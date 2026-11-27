@@ -1,0 +1,1417 @@
+#!/usr/bin/env python3
+"""R4J(#498)の比較器: 旧版 issue-body.py(本家 CPython 3.10.11)と Rust の検査用の実行物を比べる。
+
+使い方:
+    python3 -B native/ci/check_r4j.py --fixture <Rust の検査用の実行物>
+        cargo test --locked -p dev-workflow-cli --test issue_body -- --r4j-compare
+        (native/crates/cli/tests/issue_body.rs)から呼ばれる。素の cargo test --locked では呼ばれない。
+
+- 旧版を動かす Python は R4J_PYTHON(必須)。版が 3.10.11 で、動きに関わる標準ライブラリ 17 本の SHA-256 が
+  本家 3.10.11 と同じこと、旧版 3 本の SHA-256 が固定の値と同じこと、root でないこと、C コンパイラ cc が
+  あることを確かめる。どれかが違えば失敗(skip しない)。
+- 1 件は、旧版と Rust を、同じ絶対パスのフォルダで順に起動する。起動の前に毎回、作業のフォルダ・偽の gh・
+  git・ssh の状態を同じ雛形から作り直す。子は native/ci/r4j_probe.c の起動の道具を support_native.run_command で
+  起動し(疑似端末の件だけ subprocess.Popen と check_r4u.read_pty)、道具が標準入出力の向き・fd 3・資源の上限・
+  信号の扱いと mask を作ってから試す処理を exec する。
+- 比べる欄: 終了値と信号・標準出力と標準エラーのバイト列・作ったファイル(名前・種類・mode・中身)・入力が
+  変わらないこと・偽の gh・git・ssh の呼出しの記録(argv・標準入力・環境の値の集合・fd・信号の mask と扱い・
+  作業ディレクトリ・umask・RLIMIT_FSIZE)・終わった後に子が残らないこと。
+  決定で比べないとした欄だけを外す: 旧版の呼出履歴の File 欄の旧版と標準ライブラリのパス(固定名にする)・
+  起動の失敗の Current thread の値(形式だけ)・Mac の __CF_USER_TEXT_ENCODING(値と有無を記録する)。
+- 書込みの故障は、native/ci/r4u_write_shim.c を一時フォルダで作り、旧版と Rust の両方に同じ形で差し込む。
+- Mac で流せない件は、設計の閉じた一覧(/dev/full が無い・UTF-8 でない名前を作れない・共有ライブラリの差し込みが
+  効かない)だけ。件数と理由を出し、成功に数えない。入っていない地域設定の名前の件は、記録だけにする。
+- 一時フォルダは、成功でも失敗でも必ず消す。群ごとの件数と所要時間を、最後の行の前に出す。
+"""
+from __future__ import annotations
+
+import argparse
+import ast
+import concurrent.futures
+import dataclasses
+import difflib
+import errno
+import fcntl
+import hashlib
+import json
+import os
+import pty
+import re
+import shutil
+import signal
+import stat
+import struct
+import subprocess
+import sys
+import tempfile
+import termios
+import threading
+import time
+from pathlib import Path
+
+sys.dont_write_bytecode = True
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parents[1]
+sys.path.insert(0, str(ROOT / "scripts"))
+import support_native  # noqa: E402
+import support_proc  # noqa: E402
+
+sys.path.insert(0, str(HERE))
+import check_r4u  # noqa: E402
+
+SKILLS = ROOT / "plugins/dev-workflow/skills"
+LEGACY_FILES = {
+    "issue-body.py": SKILLS / "do-task/scripts/issue-body.py",
+    "task-digest.py": SKILLS / "create-task/scripts/task-digest.py",
+    "origin-repo.py": SKILLS / "ship-task/scripts/origin-repo.py",
+}
+LEGACY = LEGACY_FILES["issue-body.py"]
+LEGACY_SHA256 = {
+    "issue-body.py": "62f52c8b3da7a86a7d223808eb1adea40641119d2e1feaff82f0d4b87f938986",
+    "task-digest.py": "2ed5fb5e4fc70c1255e2622b0e9de65eef7d70fae4f6938a4507d2b7621c98c0",
+    "origin-repo.py": "e79358bbae40561296c1bee56954fea59da5f8af867c1cb86846d4ebf4ffd64e",
+}
+PYTHON_VERSION = "3.10.11"
+# 旧版 3 本の import から辿った、動きに関わる標準ライブラリ(本家 3.10.11 の値)。
+STDLIB_SHA256 = {
+    "json/__init__.py": "d5d41e2c29049515d295d81a6d40b4890fbec8d8482cfb401630f8ef2f77e4d5",
+    "json/decoder.py": "9f02654649816145bc76f8c210a5fe3ba1de142d4d97a1c93105732e747c285b",
+    "json/encoder.py": "06b881b824f71e95d72af4ab865de4c35553e791b6d959a125caac61401cc350",
+    "json/scanner.py": "8604d9d03786d0d509abb49e9f069337278ea988c244069ae8ca2c89acc2cb08",
+    "os.py": "70e420e105d021d5ba2ec4d8a9b2131561db6d93e800e8580ddeb86cbd6959c3",
+    "genericpath.py": "9d58ad64056a89f12258a62596c2073cd9e52b459dde152f710edc0cffcd865b",
+    "argparse.py": "a238b700513237e10d26056e42c5b4e42d4961ea70e15ebeef4c61c76615f004",
+    "subprocess.py": "53bb0d0780e166ef4ae94f3b2a817a8aae49a84d899db1f4c31f933d429057d6",
+    "selectors.py": "b16e673c110fd6a362414308ef73ffc3c15125c87361333b309791735931040d",
+    "pathlib.py": "936f14a3ecc4ac5e896e4d673666d76b25a9d581f3b4c8d8d424e830fda2a69b",
+    "posixpath.py": "2c770bac0680a5a180b1310102d14e1e120f2f2e8e47925b1574ec808cb8ad6d",
+    "shutil.py": "4cab312042bfca2f6ce26d7240b6762c64169f602b7d8c6629f601a956b43f1b",
+    "textwrap.py": "e1541a31ac906294f915cadd0d780e1e5b256dc1897b560cdaf3fbf46d104cf0",
+    "urllib/parse.py": "1f840c8962b0cef795c67759bd80fe988bfb360e8841da66cb0929048514edad",
+    "re.py": "018b1a2c70e8ef537cc328d1026afdeca5839392ce47235a7b8d22e1b788cdc7",
+    "sre_compile.py": "800f4c7df096e10336cd54f1aa6382721d6fcb974669463fe67f7a9189e52407",
+    "sre_parse.py": "dad10892e970f3b9d0ad874d893edde31c0303e39ea5e2678935129e29128c2f",
+}
+PROBE_SOURCE = HERE / "r4j_probe.c"
+SHIM_SOURCE = HERE / "r4u_write_shim.c"
+FIXTURE_FLAG = "--issue-body-fixture"
+FRAMES_FLAG = "--issue-body-frames"
+LINUX = sys.platform.startswith("linux")
+MAC = sys.platform == "darwin"
+PRELOAD = "DYLD_INSERT_LIBRARIES" if MAC else "LD_PRELOAD"
+CF_ENCODING = "__CF_USER_TEXT_ENCODING"
+TEMP_PREFIX = "r4j-check-"
+RESULT_PREFIX = "R4J の比較: "
+# 1 回の起動の上限(秒)。1 件(旧版と Rust の組)の上限は、2 回の和に準備の 10 秒を足した値。
+RUN_TIMEOUT = 30
+PREPARE_TIMEOUT = 10
+# 終わった後に子が残っていないかを待つ上限(秒)。親に回収された子は待たずに消えている。
+LEFTOVER_WAIT = 5
+# 単位ごとに足す群(設計の「単位の分け方」)。群の件数が 0 なら失敗にする。
+REQUIRED_GROUPS = ("args", "help", "startup", "output")
+GROUP_TITLES = {"args": "引数", "help": "help", "startup": "起動", "output": "出力"}
+
+# Mac で流せない件の閉じた一覧(設計の Task 1.3)。ほかの未実施は失敗。
+SKIP_DEVFULL = "/dev/full が無い"
+SKIP_NON_UTF8 = "UTF-8 でない名前のファイル・フォルダを作れない"
+SKIP_NO_SHIM = "共有ライブラリの差し込みが書込みに効かない"
+CLOSED_LIST = (SKIP_DEVFULL, SKIP_NON_UTF8, SKIP_NO_SHIM)
+
+FRAME_RE = re.compile(rb'  File "([^"\n]*)", line (\d+), in ([^\n]*)')
+THREAD_RE = re.compile(rb"Current thread 0x([0-9a-f]{16}) \(most recent call first\):\n")
+PROBE_ERROR = b"R4J_PROBE_ERROR: "
+
+
+class Failure(Exception):
+    """比較の不合格。"""
+
+
+class Skip(Exception):
+    """閉じた一覧に当たる未実施(Mac だけ)。理由は CLOSED_LIST のどれか。"""
+
+
+# ---------------------------------------------------------------- 旧 Python
+
+@dataclasses.dataclass(frozen=True)
+class Python:
+    path: str
+    version: str
+    dirs: tuple
+    launcher: str | None = None
+
+
+PROBE_PY = r"""
+import hashlib, json, os, platform, sys, sysconfig
+base = os.path.dirname(os.__file__)
+digest = {}
+for name in NAMES:
+    with open(os.path.join(base, name), "rb") as stream:
+        digest[name] = hashlib.sha256(stream.read()).hexdigest()
+print(json.dumps({"version": platform.python_version(), "implementation": platform.python_implementation(),
+                  "dirs": [base, sysconfig.get_path("stdlib"), sysconfig.get_path("platstdlib")],
+                  "sha256": digest, "executable": sys.executable, "base_prefix": sys.base_prefix,
+                  "framework": sysconfig.get_config_var("PYTHONFRAMEWORK") or ""}))
+"""
+
+
+def probe_python(path):
+    code = PROBE_PY.replace("NAMES", repr(sorted(STDLIB_SHA256)))
+    with tempfile.TemporaryDirectory(prefix="r4j-probe-") as temp:
+        done = support_native.run_command([path, "-I", "-B", "-c", code], cwd=temp,
+                                          env={"PATH": os.defpath, "LC_ALL": "C.UTF-8"}, timeout=60)
+    if done.returncode != 0 or done.stderr or done.timed_out:
+        raise Failure(f"旧版を動かす Python を調べられない: {done.returncode} {done.stderr!r}")
+    return json.loads(done.stdout.decode("utf-8"))
+
+
+def check_python_info(info):
+    """本家 3.10.11 と同じ中身か。違えば Failure。"""
+    if info["implementation"] != "CPython" or info["version"] != PYTHON_VERSION:
+        raise Failure(f"R4J_PYTHON は CPython {PYTHON_VERSION} にする(実際は {info['implementation']} {info['version']})")
+    wrong = sorted(name for name, digest in STDLIB_SHA256.items() if info["sha256"].get(name) != digest)
+    if wrong:
+        raise Failure(f"R4J_PYTHON の標準ライブラリが本家 {PYTHON_VERSION} と違う: {wrong}")
+
+
+def find_python():
+    given = os.environ.get("R4J_PYTHON")
+    if not given:
+        raise Failure("R4J_PYTHON(本家と同じ中身の CPython 3.10.11)を渡す")
+    info = probe_python(given)
+    try:
+        path = check_r4u.direct_executable(given, info["base_prefix"], info["framework"])
+    except check_r4u.Failure as exc:
+        raise Failure(str(exc)) from exc
+    launcher = None
+    if path != given:
+        launcher = given
+        info = probe_python(path)
+    check_python_info(info)
+    dirs = []
+    for directory in info["dirs"]:
+        for form in (directory, os.path.realpath(directory)):
+            if form not in dirs:
+                dirs.append(form)
+    return Python(path, info["version"], tuple(dirs), launcher)
+
+
+def check_legacy():
+    for name, path in LEGACY_FILES.items():
+        digest = hashlib.sha256(path.read_bytes()).hexdigest()
+        if digest != LEGACY_SHA256[name]:
+            raise Failure(f"旧版 {name} が変わった(sha256 {digest})。比較器の固定の値と設計を見直す")
+
+
+def check_environment():
+    if os.geteuid() == 0:
+        raise Failure("root で流さない(root 以外の通常利用者で流す)")
+    if shutil.which("cc") is None:
+        raise Failure("C コンパイラ cc が要る")
+
+
+# ---------------------------------------------------------------- 道具を作る
+
+def compile_tool(temp, source, name, shared):
+    out = Path(temp) / name
+    command = ["cc", "-O1", "-Wall", "-Wextra", "-Werror"]
+    if shared:
+        command += ["-fPIC", "-dynamiclib" if MAC else "-shared"]
+    command += ["-o", str(out), str(source)]
+    if shared and LINUX:
+        command.append("-ldl")
+    done = support_native.run_command(command, cwd=temp, timeout=120)
+    if done.returncode != 0 or done.timed_out:
+        raise Failure(f"{source.name} を作れない: " + done.stderr.decode("utf-8", "replace"))
+    return out
+
+
+def build_tools(temp):
+    probe = compile_tool(temp, PROBE_SOURCE, "r4j_probe", False)
+    shim = compile_tool(temp, SHIM_SOURCE, "r4u_write_shim.dylib" if MAC else "r4u_write_shim.so", True)
+    return probe, shim
+
+
+# ---------------------------------------------------------------- 呼出履歴の段の表
+
+def source_lines(path):
+    """ファイルの行の列(改行で分ける。最後の改行の後の空の行は数えない)。"""
+    lines = path.read_text(encoding="utf-8").split("\n")
+    if lines and lines[-1] == "":
+        lines.pop()
+    return lines
+
+
+def function_at(tree, line):
+    """その行を含む最も内側の関数の名前(どの関数にも入らなければ <module>)。呼出履歴の in の欄に当たる。
+
+    対応するのは、def と async def の本体と、モジュールの直下の段だけ。Python の表示と違う名前になる範囲:
+    - クラスの本体の段(Python はクラス名を出す。ここでは外側の関数か <module>)。
+    - lambda(<lambda>)・内包表記(<listcomp> など)・生成器式(<genexpr>)の段(ここでは外側の関数の名前)。
+    その種の段が表に入ると、名前が合わずに check_frame_table が不合格にする(合格の側には倒れない)。
+    今の表(旧版の 4 行と argparse.py の 32 行)には、その種の段は無い。
+    """
+    best = None
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.lineno <= line <= node.end_lineno:
+            if best is None or node.lineno > best.lineno:
+                best = node
+    return "<module>" if best is None else best.name
+
+
+def check_frames(python, rust):
+    """Rust の段の表の各行が、旧版と本家 3.10.11 の標準ライブラリのその行と同じで、関数名もその行を含む関数か。"""
+    with tempfile.TemporaryDirectory(prefix="r4j-frames-") as temp:
+        done = support_native.run_command([rust, FRAMES_FLAG], cwd=temp, env={"PATH": os.defpath}, timeout=60)
+    if done.returncode != 0 or done.timed_out:
+        raise Failure(f"段の表を取れない: {done.returncode} {done.stderr!r}")
+    table = json.loads(done.stdout)
+    return check_frame_table(python, table)
+
+
+def check_frame_table(python, table):
+    if not table:
+        raise Failure("段の表が空")
+    base = python.dirs[0]
+    cache = {}
+    for file, line, name, source in table:
+        if file in LEGACY_FILES:
+            path = LEGACY_FILES[file]
+        elif file in STDLIB_SHA256:
+            path = Path(base) / file
+        else:
+            raise Failure(f"段の表に、照らせないファイルがある: {file}")
+        if path not in cache:
+            cache[path] = (source_lines(path), ast.parse(path.read_text(encoding="utf-8"), str(path)))
+        lines, tree = cache[path]
+        if not isinstance(line, int) or isinstance(line, bool) or not 1 <= line <= len(lines):
+            raise Failure(f"段の表の {file} の行番号 {line!r} が、ファイルの行の範囲(1〜{len(lines)})の外")
+        if lines[line - 1] != source:
+            raise Failure(f"段の表の {file}:{line}({name})が元の行と違う: {source!r} / {lines[line - 1]!r}")
+        expected = function_at(tree, line)
+        if name != expected:
+            raise Failure(f"段の表の {file}:{line} の関数名 {name!r} が、その行を含む関数 {expected!r} と違う")
+    return len(table)
+
+
+# ---------------------------------------------------------------- 偽の gh・git・ssh
+
+FAKE_SOURCE = r'''
+import json, os, sys, time
+from pathlib import Path
+HERE = Path(__file__).resolve().parent
+name = sys.argv[1]
+args = [os.fsencode(a).hex() for a in sys.argv[2:]]
+path = HERE / (name + ".json")
+state = json.loads(path.read_text()) if path.exists() else {"responses": []}
+used_path = HERE / (name + ".used.json")
+used = json.loads(used_path.read_text()) if used_path.exists() else []
+
+
+def write_all(fd, data):
+    while data:
+        data = data[os.write(fd, data):]
+
+
+for index, response in enumerate(state["responses"]):
+    if response.get("once") and index in used:
+        continue
+    want = response["args"]
+    mode = response.get("mode", "exact")
+    if mode == "exact":
+        hit = args == want
+    elif mode == "suffix":
+        hit = len(want) <= len(args) and args[len(args) - len(want):] == want
+    else:
+        hit = args[:len(want)] == want
+    if not hit:
+        continue
+    if response.get("once"):
+        used.append(index)
+        used_path.write_text(json.dumps(used))
+    if response.get("sleep"):
+        time.sleep(response["sleep"])
+    write_all(1, bytes.fromhex(response.get("stdout", "")))
+    write_all(2, bytes.fromhex(response.get("stderr", "")))
+    os._exit(response.get("exit", 0))
+write_all(2, b"r4j fake " + name.encode() + b": no response\n")
+os._exit(99)
+'''
+
+SAFE_GIT = ("--no-pager", "--no-replace-objects", "-c", "core.fsmonitor=", "-c", "core.hooksPath=/dev/null",
+            "-c", "core.ignoreCase=false", "-c", "core.splitIndex=false", "-c", "core.ignoreStat=false",
+            "-c", "commit.gpgSign=false", "-c", "push.gpgSign=false", "-c", "filter.lfs.smudge=",
+            "-c", "filter.lfs.clean=", "-c", "filter.lfs.process=", "-c", "filter.lfs.required=false")
+
+
+def hexes(args):
+    return [(arg if isinstance(arg, bytes) else arg.encode("utf-8")).hex() for arg in args]
+
+
+def response(args, stdout=b"", stderr=b"", exit=0, mode="exact", once=False, sleep=None):
+    item = {"args": hexes(args), "mode": mode, "stdout": stdout.hex(), "stderr": stderr.hex(), "exit": exit}
+    if once:
+        item["once"] = True
+    if sleep:
+        item["sleep"] = sleep
+    return item
+
+
+def git_origin(url="https://github.com/example/project.git"):
+    """origin が 1 つの https の URL を返す偽の git(TLS の検証は既定のまま)。"""
+    raw = url.encode()
+    return {"responses": [
+        response(["remote"], b"origin\n", mode="suffix"),
+        response(["config", "--get", "remote.origin.vcs"], exit=1, mode="suffix"),
+        response(["remote", "get-url", "--all", "origin"], raw + b"\n", mode="suffix"),
+        response(["remote", "get-url", "--push", "--all", "origin"], raw + b"\n", mode="suffix"),
+        response(["config", "--type=bool", "--get-urlmatch", "http.sslverify", raw], exit=1, mode="suffix"),
+    ]}
+
+
+# ---------------------------------------------------------------- ケース
+
+@dataclasses.dataclass
+class Case:
+    id: str
+    group: str
+    argv: list = dataclasses.field(default_factory=list)
+    # 子の環境へ足す変数(値が None なら外す)。基準は PATH(偽物の置き場だけ)と LC_ALL=C.UTF-8。
+    env: dict = dataclasses.field(default_factory=dict)
+    stdin: str = "devnull"
+    stdout: str = "pipe"
+    stderr: str = "pipe"
+    fd3: bool = False
+    rlimit_fsize: int | None = None
+    # {信号の番号: "default" | "ignore"}
+    signals: dict = dataclasses.field(default_factory=dict)
+    block: tuple = ()
+    # 共有ライブラリの差し込みの規則(r4u_write_shim.c の R4U_SHIM_RULES)。
+    shim: str | None = None
+    # 疑似端末の窓の列の数(stdout="pty" のとき)。
+    pty_columns: int = 0
+    # 作業のフォルダの雛形 {相対パス: バイト列}。
+    files: dict = dataclasses.field(default_factory=dict)
+    # 偽物の状態 {"gh"|"git"|"ssh": {"responses": [...]}}。
+    fakes: dict = dataclasses.field(default_factory=dict)
+    timeout: float = RUN_TIMEOUT
+    # 旧版と Rust の結果を記録だけして、成功に数えない(入っていない地域設定の名前など)。
+    record_only: str | None = None
+    # 起動の失敗の Current thread の値を、形式だけで比べる(2026-11-11 17:45 の決定)。
+    fatal: bool = False
+
+
+@dataclasses.dataclass
+class Observation:
+    kind: str
+    exit: int
+    stdout: bytes
+    stderr: bytes
+    created: dict
+    records: list
+    leftover: list
+    shim_records: int | None = None
+    cf_values: tuple = ()
+
+
+class Context:
+    def __init__(self, python, rust, probe, shim, temp, fake_python=None):
+        self.python = python
+        self.rust = str(rust)
+        self.probe = Path(probe)
+        self.shim = Path(shim)
+        self.temp = Path(temp)
+        self.fake_python = fake_python or sys.executable
+        self.counter = 0
+        self.lock = threading.Lock()
+        self.cf = {}
+        self.norm = Normalizer(python)
+        # 共有ライブラリの差し込みが効くか(probe_shim の結果)。None は試していない(効くものとして扱う)。
+        self.shim_works = None
+
+    def new_case_root(self):
+        with self.lock:
+            self.counter += 1
+            number = self.counter
+        root = self.temp / f"case-{number}"
+        root.mkdir()
+        return root
+
+
+def raw(value):
+    return value if isinstance(value, bytes) else value.encode("utf-8")
+
+
+def child_env(ctx_root, case, shim_vars=None):
+    env = {b"PATH": str(ctx_root / "bin").encode(), b"LC_ALL": b"C.UTF-8"}
+    for key, value in case.env.items():
+        key = raw(key)
+        if value is None:
+            env.pop(key, None)
+        else:
+            env[key] = raw(value)
+    return env
+
+
+def prepare(root, case, ctx):
+    """作業のフォルダ・偽物・記録の置き場を、雛形から作り直す。"""
+    for name in ("work", "bin", "fake", "records", "ctl"):
+        path = root / name
+        if path.exists():
+            restore_and_remove(path)
+    (root / "work").mkdir(mode=0o700)
+    for relative, data in case.files.items():
+        path = root / "work" / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(raw(data))
+    (root / "bin").mkdir()
+    (root / "fake").mkdir()
+    (root / "records").mkdir()
+    (root / "ctl").mkdir()
+    (root / "fake" / "fake.py").write_text(FAKE_SOURCE)
+    head = b"\0".join([os.fsencode(ctx.fake_python), b"-I", b"-B", os.fsencode(str(root / "fake" / "fake.py"))]) + b"\0"
+    for name in ("gh", "git", "ssh"):
+        shutil.copy2(ctx.probe, root / "bin" / name)
+        (root / "fake" / f"{name}.argv").write_bytes(head)
+        (root / "fake" / f"{name}.json").write_text(json.dumps(case.fakes.get(name, {"responses": []})))
+
+
+def restore_and_remove(path):
+    for directory, dirs, files in os.walk(path):
+        for name in dirs:
+            try:
+                os.chmod(os.path.join(directory, name), 0o700, follow_symlinks=False)
+            except (OSError, NotImplementedError):
+                pass
+    shutil.rmtree(path)
+
+
+def snapshot(path):
+    """作業のフォルダの名前・種類・mode・中身(入力が変わらないことは mtime と inode も見る)。"""
+    result = {}
+    for directory, dirs, files in os.walk(path):
+        dirs.sort()
+        for name in sorted(dirs) + sorted(files):
+            full = os.path.join(directory, name)
+            relative = os.path.relpath(full, path)
+            st = os.lstat(full)
+            if stat.S_ISDIR(st.st_mode):
+                # フォルダの mtime は中にファイルを作ると変わるので、種類と mode だけを見る。
+                result[relative] = (stat.S_IFMT(st.st_mode), stat.S_IMODE(st.st_mode), None, None, None)
+                continue
+            if stat.S_ISREG(st.st_mode):
+                with open(full, "rb") as stream:
+                    content = stream.read()
+            elif stat.S_ISLNK(st.st_mode):
+                content = os.readlink(full)
+            else:
+                content = None
+            result[relative] = (stat.S_IFMT(st.st_mode), stat.S_IMODE(st.st_mode), content, st.st_mtime_ns,
+                                st.st_ino)
+    return result
+
+
+def launch_args(case, root):
+    args = ["--pid-file", str(root / "ctl" / "pid")]
+    for which, spec in (("stdin", case.stdin), ("stdout", case.stdout), ("stderr", case.stderr)):
+        if spec in ("pipe", "pty") or (which == "stdin" and spec == "devnull"):
+            continue
+        if spec == "devfull" and not os.path.exists("/dev/full"):
+            raise Skip(SKIP_DEVFULL)
+        if spec == "dir":
+            spec = "dir:" + str(root / "work")
+        elif spec == "file":
+            spec = "file:" + str(root / "ctl" / f"{which}.out")
+        args += [f"--{which}", spec]
+    if case.fd3:
+        args.append("--fd3")
+    if case.rlimit_fsize is not None:
+        args += ["--rlimit-fsize", str(case.rlimit_fsize)]
+    for number, how in sorted(case.signals.items()):
+        args += ["--signal", f"{int(number)}={how}"]
+    for number in case.block:
+        args += ["--block", str(int(number))]
+    if case.shim is not None:
+        args += ["--setenv", f"{PRELOAD}={root / 'ctl' / 'shim.so'}", "--setenv",
+                 f"R4U_SHIM_LOG={root / 'ctl' / 'shim.log'}", "--setenv", f"R4U_SHIM_RULES={case.shim}"]
+    return args
+
+
+def run_side(ctx, root, case, kind):
+    prepare(root, case, ctx)
+    if case.shim is not None:
+        shutil.copy2(ctx.shim, root / "ctl" / "shim.so")
+    before = snapshot(root / "work")
+    argv = [raw(arg) for arg in case.argv]
+    if kind == "legacy":
+        command = [os.fsencode(ctx.python.path), b"-B", os.fsencode(str(LEGACY)), *argv]
+    else:
+        command = [os.fsencode(ctx.rust), FIXTURE_FLAG.encode(), *argv]
+    launch = [os.fsencode(str(ctx.probe)), b"launch", *[raw(a) for a in launch_args(case, root)], b"--", *command]
+    env = child_env(root, case)
+    work = root / "work"
+    if case.stdout == "pty":
+        code, stdout, stderr, timed_out, pgid = run_pty(launch, work, env, case, root, os.fsdecode(command[0]))
+    else:
+        done = support_native.run_command(launch, cwd=work, env=env, timeout=case.timeout)
+        code, stdout, stderr, timed_out = done.returncode, done.stdout, done.stderr, done.timed_out
+        pgid = read_pid(root)
+    side = {"legacy": "旧版", "rust": "Rust"}[kind]
+    if timed_out:
+        remain = settle(root, pgid)
+        left = f"。止めても残った: {remain}" if remain else ""
+        raise Failure(f"{case.id}/{side}: 時間切れ({case.timeout} 秒の上限に当たった){left}")
+    if PROBE_ERROR in stderr:
+        raise Failure(f"{case.id}/{side}: 起動の道具が準備に失敗した: {stderr!r}")
+    if case.stdout == "file":
+        stdout = (root / "ctl" / "stdout.out").read_bytes()
+    if case.stderr == "file":
+        stderr = (root / "ctl" / "stderr.out").read_bytes()
+    records, record_paths = load_records(root / "records")
+    leftover = check_leftover(root, pgid, record_paths)
+    after = snapshot(work)
+    changed = sorted(name for name, value in before.items() if after.get(name) != value)
+    if changed:
+        raise Failure(f"{case.id}/{side}: 入力のファイルが変わった: {changed}")
+    created = {name: value[:3] for name, value in after.items() if name not in before}
+    shim_records = None
+    if case.shim is not None:
+        log = root / "ctl" / "shim.log"
+        shim_records = shim_writes(log.read_bytes() if log.exists() else b"")
+    cf = []
+    normalized = []
+    for record in records:
+        record, value = normalize_record(record)
+        normalized.append(record)
+        cf.append(value)
+    return Observation(kind, code, stdout, stderr, created, normalized, leftover, shim_records, tuple(cf))
+
+
+def shim_writes(data):
+    """共有ライブラリの差し込みが記録した write の数(環境の行は数えない。途中で切れた行は失敗)。"""
+    if data and not data.endswith(b"\n"):
+        raise Failure("書込みの記録が途中で切れた")
+    count = 0
+    for line in data.decode("ascii").splitlines():
+        if "env" not in json.loads(line):
+            count += 1
+    return count
+
+
+def read_pid(root):
+    try:
+        return int((root / "ctl" / "pid").read_text())
+    except (OSError, ValueError):
+        return None
+
+
+def run_pty(launch, work, env, case, root, owner):
+    """疑似端末を標準出力にして流す(R4U の比較器と同じく Popen と check_r4u.read_pty)。
+
+    時間切れでは、群の先頭(試す処理)が生きているうちに、support_proc.cleanup で群ごと止めて試す処理を回収する
+    (群の記録 ctl/group.json を渡す。cleanup は、先頭の pgid が記録と同じで、コマンド行に owner〈起動した実行物の
+    パス〉を含むときだけ群を止める)。続けて記録した偽物を止め、上限つきの communicate で回収する(孫がパイプを
+    持ち続けても待ち続けない)。群に残ったものは、呼出元が settle で確かめる。
+    """
+    master, slave = pty.openpty()
+    fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", 24, case.pty_columns, 0, 0))
+    sink, notes = [], []
+    stop, done = threading.Event(), threading.Event()
+    reader = threading.Thread(target=check_r4u.read_pty, args=(master, slave, sink, stop, done, notes), daemon=True)
+    proc = subprocess.Popen(launch, cwd=work, env=env, stdin=subprocess.DEVNULL, stdout=slave,
+                            stderr=subprocess.PIPE, start_new_session=True)
+    reader.start()
+    timed_out = False
+    try:
+        try:
+            _, stderr = proc.communicate(timeout=case.timeout)
+        except subprocess.TimeoutExpired:
+            timed_out = True
+            stop_group(root, proc, owner)
+            _, paths = load_records(root / "records")
+            support_proc.cleanup(root, records=paths)
+            try:
+                _, stderr = proc.communicate(timeout=LEFTOVER_WAIT)
+            except subprocess.TimeoutExpired as exc:
+                # 途中までの標準エラーは exc.stderr から取る(無ければ空)。本家 3.10.11 の subprocess.py では、
+                # communicate が最初の呼出しから読んだ分を _fileobj2output に溜め続け、_check_timeout が溜めた分を
+                # TimeoutExpired の stderr に入れる(何も読んでいなければ None)。時間切れは必ず不合格にする
+                # (run_side が Failure を投げる)ので、結果は変わらない。
+                stderr = exc.stderr or b""
+                proc.stderr.close()
+                proc.wait()
+    finally:
+        stop.set()
+        reader.join(timeout=check_r4u.PTY_MARKER_TIMEOUT + 10)
+        if not reader.is_alive():
+            os.close(master)
+            os.close(slave)
+    if reader.is_alive():
+        raise Failure(f"{case.id}: 疑似端末を読み切れない")
+    if not timed_out and not done.is_set():
+        raise Failure(f"{case.id}: 疑似端末の終わりの目印が出なかった({notes[0] if notes else '理由なし'})")
+    return proc.returncode, b"".join(sink), stderr or b"", timed_out, proc.pid
+
+
+def load_records(directory):
+    records, paths = [], []
+    for path in sorted(directory.glob("call-*.json")):
+        try:
+            records.append(json.loads(path.read_text()))
+        except ValueError as exc:
+            raise Failure(f"呼出しの記録が壊れている: {path.name}") from exc
+        paths.append(path)
+    return records, paths
+
+
+def normalize_record(record):
+    """比べる形にする。pid と pgid は外す。環境は並びを比べず(値の多重集合)、Mac の CF の変数は外して記録する。"""
+    env = [bytes.fromhex(item) for item in record["env"]]
+    cf = None
+    if MAC:
+        kept = []
+        for item in env:
+            if item.startswith(CF_ENCODING.encode() + b"="):
+                cf = item
+            else:
+                kept.append(item)
+        env = kept
+    stdin = dict(record["stdin"])
+    if "data" in stdin:
+        stdin["data"] = bytes.fromhex(stdin["data"])
+    return {
+        "name": bytes.fromhex(record["name"]).decode(),
+        "argv": [bytes.fromhex(item) for item in record["argv"]],
+        "cwd": None if record["cwd"] is None else bytes.fromhex(record["cwd"]),
+        "env": sorted(env),
+        "fds": record["fds"],
+        "blocked": record["blocked"],
+        "ignored": record["ignored"],
+        "umask": record["umask"],
+        "fsize": record["fsize"],
+        "stdin": stdin,
+    }, cf
+
+
+def stop_group(root, proc, owner):
+    """群の先頭(proc)が生きているうちに、群ごと止めて proc を回収する(support_proc.cleanup の groups と children)。
+    止められなかった番号を返す。"""
+    group = root / "ctl" / "group.json"
+    group.write_text(json.dumps({"pid": proc.pid, "pgid": proc.pid}))
+    return support_proc.cleanup(owner, children=(proc,), groups=[group])
+
+
+def settle(root, pgid):
+    """時間切れの後: 群はもう止めてある(パイプの件は support_native.run_command が群へ TERM と KILL を送り、
+    疑似端末の件は stop_group が support_proc.cleanup で止めた)。記録した偽物を support_proc.cleanup で止め、
+    群が消えるまで待つ。残った番号を返す(呼出元が不合格にする)。"""
+    _, paths = load_records(root / "records")
+    remain = support_proc.cleanup(root, records=paths)
+    if pgid is not None and not support_proc.wait_absent(pgid, timeout=LEFTOVER_WAIT * 2, send=os.killpg):
+        remain.append(pgid)
+    return remain
+
+
+def check_leftover(root, pgid, record_paths):
+    """終わった後に、同じ群に子が残っていないか。残っていれば片付けて、残っていた番号を返す。
+
+    群(起動の道具の pid)と、記録した偽物の pid を、それぞれ LEFTOVER_WAIT 秒まで待つ(親に回収された子は待たずに
+    消えている)。残っていれば、その時点の記録を読み直して support_proc.cleanup で止め、群が消えるまで待つ。
+    """
+    left = []
+    if pgid is not None and not support_proc.wait_absent(pgid, timeout=LEFTOVER_WAIT, send=os.killpg):
+        left.append(pgid)
+    for path in record_paths:
+        found = support_proc.read_record(path)
+        if found and not support_proc.wait_absent(found[0], timeout=LEFTOVER_WAIT):
+            left.append(found[0])
+    if left:
+        # 群の先頭(試す処理)は終わって回収済みなので、群ごとは止められない(support_proc.cleanup は先頭が生きて
+        # いるときだけ群を止める)。記録した偽物を止め、群が消えなければ不合格にする。
+        _, paths = load_records(root / "records")
+        remain = support_proc.cleanup(root, records=paths)
+        if pgid is not None and not support_proc.wait_absent(pgid, timeout=LEFTOVER_WAIT * 2, send=os.killpg):
+            remain.append(pgid)
+        if remain:
+            raise Failure(f"残った子を片付けられない: {remain}")
+    return sorted(set(left))
+
+
+# ---------------------------------------------------------------- 固定名
+
+class Normalizer:
+    """旧版の呼出履歴の File 欄だけを固定名にする(2026-11-11 17:58・22:26・22:38 の決定)。"""
+
+    def __init__(self, python):
+        self.exact = {os.fsencode(str(path)): name.encode() for name, path in LEGACY_FILES.items()}
+        for name, path in LEGACY_FILES.items():
+            self.exact[os.fsencode(os.path.realpath(path))] = name.encode()
+        self.dirs = [os.fsencode(directory).rstrip(b"/") + b"/" for directory in python.dirs]
+
+    def fixed(self, path):
+        if path in self.exact:
+            return self.exact[path]
+        if path in {name.encode() for name in LEGACY_FILES} | {name.encode() for name in STDLIB_SHA256}:
+            return path
+        for directory in self.dirs:
+            if path.startswith(directory) and path[len(directory):].decode("utf-8", "replace") in STDLIB_SHA256:
+                return path[len(directory):]
+        raise Failure(f"本家 3.10.11 と照らしていないファイルの段がある: {path!r}")
+
+    def map(self, data):
+        lines = data.split(b"\n")
+        for index, line in enumerate(lines):
+            if not line.startswith(b'  File "'):
+                continue
+            found = FRAME_RE.fullmatch(line)
+            if not found:
+                raise Failure(f"呼出履歴の段が途中で切れた(この単位では期待を作らない): {line!r}")
+            lines[index] = b'  File "' + self.fixed(found.group(1)) + b'", line ' + found.group(2) + b", in " + \
+                found.group(3)
+        return b"\n".join(lines)
+
+
+def mask_thread(data):
+    """起動の失敗の Current thread の値を、形式を確かめてから目印にする。"""
+    found = THREAD_RE.findall(data)
+    if len(found) != 1:
+        raise Failure(f"起動の失敗の Current thread の行が 1 つでない: {data!r}")
+    return THREAD_RE.sub(b"Current thread 0x<thread> (most recent call first):\n", data)
+
+
+# ---------------------------------------------------------------- 比べる
+
+def first_difference(left, right):
+    for index, (a, b) in enumerate(zip(left, right)):
+        if a != b:
+            return index
+    return min(len(left), len(right))
+
+
+def describe(name, left, right):
+    if isinstance(left, bytes) and isinstance(right, bytes):
+        at = first_difference(left, right)
+        lines = difflib.unified_diff(left.decode("utf-8", "backslashreplace").splitlines(),
+                                     right.decode("utf-8", "backslashreplace").splitlines(),
+                                     "旧版", "Rust", lineterm="", n=2)
+        return (f"{name} が違う(旧版 {len(left)} バイト・Rust {len(right)} バイト・最初の違いは {at} バイト目)\n"
+                + "\n".join(list(lines)[:40]))
+    return f"{name} が違う: 旧版 {left!r} / Rust {right!r}"
+
+
+def compare_obs(case, legacy, rust):
+    """比べる欄のどれかが違えば Failure。"""
+    problems = []
+    if legacy.exit != rust.exit:
+        problems.append(describe("終了値(負は信号)", legacy.exit, rust.exit))
+    if legacy.stdout != rust.stdout:
+        problems.append(describe("標準出力", legacy.stdout, rust.stdout))
+    if legacy.stderr != rust.stderr:
+        problems.append(describe("標準エラー", legacy.stderr, rust.stderr))
+    if legacy.created != rust.created:
+        problems.append(describe("作ったファイル(名前・種類・mode・中身)", legacy.created, rust.created))
+    if len(legacy.records) != len(rust.records):
+        problems.append(describe("偽物の呼出しの数", [r["name"] for r in legacy.records],
+                                 [r["name"] for r in rust.records]))
+    else:
+        for index, (left, right) in enumerate(zip(legacy.records, rust.records)):
+            for key in left:
+                if left[key] != right[key]:
+                    problems.append(describe(f"{index + 1} 回目の呼出し({left['name']})の {key}", left[key], right[key]))
+    if legacy.leftover or rust.leftover:
+        problems.append(f"終わった後に子が残った(旧版 {legacy.leftover}・Rust {rust.leftover})")
+    if problems:
+        raise Failure(f"{case.id}: " + "\n".join(problems))
+
+
+def observe(ctx, case, obs):
+    """旧版の出力を比べる形にする(File 欄の固定名と Current thread の値)。"""
+    if obs.kind == "legacy":
+        obs.stderr = ctx.norm.map(obs.stderr)
+        if case.stdout == "stdout" or case.stderr == "stdout":
+            obs.stdout = ctx.norm.map(obs.stdout)
+    if case.fatal:
+        target = "stdout" if case.stderr == "stdout" else "stderr"
+        setattr(obs, target, mask_thread(getattr(obs, target)))
+    return obs
+
+
+@dataclasses.dataclass
+class Outcome:
+    case: Case
+    status: str  # "ok" | "skip" | "record" | "fail"
+    detail: str = ""
+    seconds: float = 0.0
+
+
+def run_case(ctx, case):
+    """1 件を流して比べる。不合格は Failure、閉じた一覧の未実施は Skip。
+
+    1 件の上限は、2 回の起動の上限の和に準備の PREPARE_TIMEOUT 秒を足した値(超えたら不合格)。
+    """
+    start = time.monotonic()
+    if case.shim is not None and ctx.shim_works is False:
+        # 試しの書込みで効かないと分かった(Mac だけ。Linux は probe_shim が失敗にする)。流す前に未実施にする。
+        raise Skip(SKIP_NO_SHIM)
+    root = ctx.new_case_root()
+    legacy = observe(ctx, case, run_side(ctx, root, case, "legacy"))
+    rust = observe(ctx, case, run_side(ctx, root, case, "rust"))
+    limit = 2 * case.timeout + PREPARE_TIMEOUT
+    if time.monotonic() - start > limit:
+        raise Failure(f"{case.id}: 1 件の上限 {limit} 秒を超えた")
+    if legacy.exit == 2 and legacy.records:
+        raise Failure(f"{case.id}: 旧版が終了 2 なのに偽物が呼ばれた: {[r['name'] for r in legacy.records]}")
+    if case.shim is not None:
+        # 試しの書込みで効くと分かった後は、Mac でも記録が 0 回なら不合格(未実施に逃がさない)。
+        for obs in (legacy, rust):
+            if not obs.shim_records:
+                raise Failure(f"{case.id}: 共有ライブラリの差し込みが {obs.kind} の書込みに効かない")
+    if MAC:
+        for obs in (legacy, rust):
+            for value in obs.cf_values:
+                key = (obs.kind, value)
+                with ctx.lock:
+                    ctx.cf[key] = ctx.cf.get(key, 0) + 1
+    if case.record_only:
+        same = (legacy.exit, legacy.stdout, legacy.stderr) == (rust.exit, rust.stdout, rust.stderr)
+        return f"{case.record_only}。旧版 終了 {legacy.exit}・Rust 終了 {rust.exit}・出力は{'同じ' if same else '違う'}"
+    compare_obs(case, legacy, rust)
+    return ""
+
+
+def run_outcome(ctx, case):
+    start = time.monotonic()
+    try:
+        detail = run_case(ctx, case)
+        status = "record" if case.record_only else "ok"
+    except Skip as skip:
+        status, detail = "skip", str(skip)
+    except Failure as failure:
+        status, detail = "fail", f"{failure}\n{describe_input(case)}"
+    except Exception as exc:  # noqa: BLE001 比較器の誤りも不合格として名前を出す
+        status, detail = "fail", f"{case.id}: 比較器の例外 {type(exc).__name__}: {exc}\n{describe_input(case)}"
+    return Outcome(case, status, detail, time.monotonic() - start)
+
+
+def describe_input(case):
+    """失敗の行に添える入力(引数・環境・標準入出力・故障の注入)。"""
+    parts = [f"引数 {[raw(arg) for arg in case.argv]!r}"]
+    if case.env:
+        parts.append(f"環境 {case.env!r}")
+    parts.append(f"標準入出力 {case.stdin}/{case.stdout}/{case.stderr}")
+    for name in ("fd3", "rlimit_fsize", "signals", "block", "shim", "pty_columns", "files"):
+        value = getattr(case, name)
+        if value:
+            parts.append(f"{name} {value!r}")
+    return "入力: " + "・".join(parts)
+
+
+def check_cases(cases, required=REQUIRED_GROUPS):
+    """ケースの ID が重ならず、群が揃っていて、必須の群に 1 件以上あるか。"""
+    seen = set()
+    for case in cases:
+        if case.id in seen:
+            raise Failure(f"ケースの ID が重なっている: {case.id}")
+        seen.add(case.id)
+        if case.group not in required:
+            raise Failure(f"知らない群: {case.group}({case.id})")
+    counts = {group: 0 for group in required}
+    for case in cases:
+        if not case.record_only:
+            counts[case.group] += 1
+    empty = [group for group, count in counts.items() if count == 0]
+    if empty:
+        raise Failure(f"件数が 0 の群がある(流し忘れ): {empty}")
+    return counts
+
+
+def final_status(outcomes, required=REQUIRED_GROUPS):
+    """群ごとに、1 件以上が一致し、不一致と閉じた一覧の外の未実施が無ければ合格。"""
+    if not outcomes or not required:
+        return False, [], [], list(required)
+    failures = [o for o in outcomes if o.status == "fail"]
+    bad_skips = [o for o in outcomes if o.status == "skip" and (not MAC or o.detail not in CLOSED_LIST)]
+    passed = {group: 0 for group in required}
+    for outcome in outcomes:
+        if outcome.status == "ok":
+            passed[outcome.case.group] += 1
+    empty = [group for group, count in passed.items() if count == 0]
+    return not failures and not bad_skips and not empty, failures, bad_skips, empty
+
+
+# ---------------------------------------------------------------- 群: args
+
+ALL_DIGITS = "1" * 4301
+
+
+FLAGS = ("--for-execution", "--security-task", "--approve-public-security", "--checkbox-only", "--approve-public")
+
+
+def equals_form(argv):
+    """`--選択肢 値` を `--選択肢=値` にした列。"""
+    out, index = [], 0
+    while index < len(argv):
+        if argv[index].startswith("--") and argv[index] not in FLAGS:
+            out.append(f"{argv[index]}={argv[index + 1]}")
+            index += 2
+        else:
+            out.append(argv[index])
+            index += 1
+    return out
+
+
+def args_cases():
+    cases = []
+
+    def add(name, argv, **extra):
+        cases.append(Case(f"args-{name}", "args", argv, **extra))
+
+    add("none", [])
+    for index, value in enumerate(["x", "", "-", "--", "--foo", "-x", "--=x", "---x"]):
+        add(f"parent-{index}", [value])
+    for index, argv in enumerate([["--foo", "preflight", "--dir", "d"], ["-x", "preflight", "--dir", "d"],
+                                  ["--x", "preflight", "--dir", "d", "y"], ["--dir", "x", "snapshot"],
+                                  ["bogus", "-h"], ["-hx"], ["-hh"], ["-hhx"], ["-h=x"], ["--help=x"],
+                                  ["--help="], ["-h="], ["-hé"], ["--he=x"], ["-h", "bogus"],
+                                  ["--", "preflight"], ["--", "--help"]]):
+        add(f"parent-mix-{index}", argv)
+    for command in ("preflight", "snapshot", "update", "check-checkboxes", "create"):
+        add(f"{command}-missing", [command])
+        add(f"{command}-unknown", [command, "--nope", "v"])
+        add(f"{command}-extra-dash", [command, "-"])
+    full = {
+        "preflight": ["--dir", "d"],
+        "snapshot": ["--dir", "d", "--out", "o", "--issue", "3", "--body-out", "b", "--for-execution",
+                     "--approve-body-sha256", "s", "--edits-since", "t"],
+        "update": ["--dir", "d", "--body-file", "b", "--snapshot", "s", "--expect-body-sha256", "e",
+                   "--security-task", "--approve-public-security", "--issue", "2", "--checkbox-only",
+                   "--expect-task-digest", "t"],
+        "check-checkboxes": ["--body-file", "b", "--snapshot", "s", "--expect-body-sha256", "e"],
+        "create": ["--dir", "d", "--out", "o", "--body-file", "b", "--security-task",
+                   "--approve-public-security", "--title", "t", "--approve-public"],
+    }
+    for command, argv in full.items():
+        add(f"{command}-full-extra", [command, *argv, "extra"])
+        add(f"{command}-full-extras-both", ["--zz", command, *argv, "e1", "e2"])
+        add(f"{command}-equals", [command, *equals_form(argv), "z"])
+    for index, argv in enumerate([
+            ["create", "--approve-p"], ["create", "--approve-p=x"], ["create", "--approve-public-s"],
+            ["create", "--appro", "x"], ["update", "--exp", "x"], ["update", "--ch"], ["snapshot", "--a", "x"],
+            ["snapshot", "--e", "x"], ["create", "--s"], ["create", "--t", "T", "--dir", "d", "--out", "o",
+                                                         "--body-file", "b", "z"],
+            ["preflight", "--=x"], ["preflight", "--d=x", "z"], ["preflight", "--di", "x", "z"],
+            ["snapshot", "--for-execution=x"], ["snapshot", "--for-execution="], ["snapshot", "--for-e=x"],
+            ["update", "--checkbox-only=1"], ["create", "--approve-public="]]):
+        add(f"abbrev-{index}", argv)
+    issue_values = ["0", "-1", "abc", "01", "１", "١", "1\n", " 1", "1 ", "", "1_0", "+1", "1.0", "-x"]
+    for index, value in enumerate(issue_values):
+        add(f"issue-{index}", ["snapshot", "--issue", value])
+        add(f"issue-update-{index}", ["update", "--issue", value])
+    add("issue-equals", ["snapshot", "--issue=0"])
+    # `--選択肢=--` は、_get_values が値の列から `--` を除いて `[]` になる(型の変換をしない)。
+    for index, argv in enumerate([
+            ["snapshot", "--issue=--"], ["update", "--iss=--", "-h"], ["snapshot", "--issue=--", "-h"],
+            ["snapshot", "--issue=--", "--issue", "3", "--dir", "d", "--out", "o", "--body-out", "b", "extra"],
+            ["snapshot", "--issue", "3", "--issue=--", "--dir", "d", "--out", "o", "--body-out", "b", "extra"],
+            ["preflight", "--dir=--", "extra"], ["preflight", "--d=--", "extra"],
+            ["create", "--title=--", "--dir", "d", "--out", "o", "--body-file", "b", "extra"],
+            ["snapshot", "--dir=--", "--out=--", "--issue=--", "--body-out=--", "--approve-body-sha256=--",
+             "--edits-since=--", "extra"],
+            ["update", "--issue=--", "--expect-task-digest=--"], ["check-checkboxes", "--snapshot=--"],
+            ["snapshot", "--for-execution=--"], ["-h=--"], ["--help=--"], ["--=--"], ["preflight", "--=--"],
+            ["preflight", "--dir=---", "z"], ["preflight", "--dir=-- ", "z"], ["preflight", "--dir", "--", "z"],
+            ["preflight", "--dir=--", "--", "z"], ["--", "--", "preflight"], ["preflight", "--", "--"],
+            ["snapshot", "--issue=--", "--issue=x"]]):
+        add(f"double-dash-{index}", argv)
+    add("issue-abbrev", ["snapshot", "--iss", "abc"])
+    add("issue-abbrev-equals", ["snapshot", "--iss=0"])
+    add("issue-repeated", ["snapshot", "--issue", "1", "--issue", "0"])
+    add("issue-4301", ["snapshot", "--issue", ALL_DIGITS])
+    add("issue-4300", ["snapshot", "--issue", "1" * 4300])
+    add("issue-4301-unlimited", ["snapshot", "--issue", ALL_DIGITS], env={"PYTHONINTMAXSTRDIGITS": "0"})
+    add("issue-641-limit-640", ["update", "--issue", "1" * 641], env={"PYTHONINTMAXSTRDIGITS": "640"})
+    add("issue-640-limit-640", ["update", "--issue", "1" * 640], env={"PYTHONINTMAXSTRDIGITS": "640"})
+    add("issue-5000-limit-5000", ["snapshot", "--issue", "1" * 5000], env={"PYTHONINTMAXSTRDIGITS": "5000"})
+    add("issue-limit-invalid", ["snapshot", "--issue", "5"], env={"PYTHONINTMAXSTRDIGITS": "639"})
+    add("issue-limit-text", ["snapshot", "--issue", ALL_DIGITS], env={"PYTHONINTMAXSTRDIGITS": "x"})
+    for index, argv in enumerate([
+            ["snapshot", "--dir"], ["snapshot", "--dir", "--out", "o"], ["snapshot", "--dir", "-x"],
+            ["snapshot", "--dir", "-1"], ["snapshot", "--dir", "-a b"], ["snapshot", "--out", "--dir"],
+            ["preflight", "--dir", "-5\n", "z"], ["preflight", "--dir", "-١", "z"], ["preflight", "--dir", "-1.5", "z"],
+            ["preflight", "--dir", "-.5", "z"], ["preflight", "--dir", "- x", "z"], ["preflight", "--dir", "-1e2", "z"],
+            ["preflight", "--dir", "-5\n\n", "z"], ["preflight", "--", "--dir", "x"], ["preflight", "--dir", "x", "--"],
+            ["preflight", "--dir", "a", "--dir", "b", "extra"], ["preflight", "--dir=d", "e"],
+            ["preflight", "--dir", "d", "---x"], ["preflight", "--dir", "d", "e", "f"],
+            ["preflight", "--dir", "d", "a\nb"], ["preflight", "x", "--dir", "d"],
+            ["preflight", "--dir=", "z"], ["update", "--issue"], ["create", "--title"]]):
+        add(f"values-{index}", argv)
+    for index, argv in enumerate([[b"\xff"], [b"preflight", b"--dir", b"d", b"\xff"], [b"--\xff"], [b"-h\xff"],
+                                  [b"-\xff"], [b"\xe3\x81"], [b"\xed\xa0\x80"], [b"snapshot", b"--issue", b"\xff"],
+                                  [b"create", b"--title", b"\xff", b"--dir", b"d", b"--out", b"o", b"--body-file",
+                                   b"b", b"\xfe"], [b"preflight", b"--dir=\xff", b"x\xc3"],
+                                  [b"snapshot", b"--for-execution=\xff"], [b"-h\xc3\xa9x"]]):
+        add(f"bytes-{index}", argv)
+    return cases
+
+
+# ---------------------------------------------------------------- 群: help
+
+PARSERS = (None, "preflight", "snapshot", "update", "check-checkboxes", "create")
+
+
+def help_argv(command, flag="-h"):
+    return [flag] if command is None else [command, flag]
+
+
+def help_cases():
+    cases = []
+    for command in PARSERS:
+        label = command or "parent"
+        for columns in (1, 10, 20, 40, 60, 80, 120, 200, None, "abc"):
+            env = {} if columns is None else {"COLUMNS": str(columns)}
+            cases.append(Case(f"help-{label}-{columns}", "help", help_argv(command), env=env))
+        for columns in (50, 100, 0):
+            cases.append(Case(f"help-{label}-pty-{columns}", "help", help_argv(command), stdout="pty",
+                              pty_columns=columns))
+    cases.append(Case("help-pty-env-wins", "help", help_argv("snapshot"), env={"COLUMNS": "30"}, stdout="pty",
+                      pty_columns=100))
+    cases.append(Case("help-pty-env-zero", "help", help_argv(None), env={"COLUMNS": "0"}, stdout="pty",
+                      pty_columns=70))
+    for index, argv in enumerate([["--help"], ["--he"], ["snapshot", "--help"], ["create", "--he"],
+                                  ["update", "-h", "--dir"], ["check-checkboxes", "--h"], ["-h", "snapshot"],
+                                  ["preflight", "--dir", "d", "-h", "extra"]]):
+        cases.append(Case(f"help-forms-{index}", "help", argv))
+    values = [ALL_DIGITS, " 50 ", "\t50\n", "\x1c50", "50\x1c", "　50", "50　", "\u008550", " 50",
+              "5_0", "_50", "50_", "5__0", "+50", "-50", "0", "١٢٠", "1e2", "50.0", "\x0b50", "\x7f50",
+              "100000000000000000000000000", "", "  ", "4 0"]
+    for index, value in enumerate(values):
+        cases.append(Case(f"help-columns-{index}", "help", help_argv("snapshot"), env={"COLUMNS": value}))
+        if index < 4:
+            cases.append(Case(f"help-columns-parent-{index}", "help", help_argv(None), env={"COLUMNS": value}))
+    cases.append(Case("help-columns-bytes", "help", help_argv("snapshot"), env={"COLUMNS": b"\xff50"}))
+    cases.append(Case("help-columns-641-limit-640", "help", help_argv("snapshot"),
+                      env={"COLUMNS": "1" * 641, "PYTHONINTMAXSTRDIGITS": "640"}))
+    cases.append(Case("help-columns-641-unlimited", "help", help_argv("snapshot"),
+                      env={"COLUMNS": "1" * 641, "PYTHONINTMAXSTRDIGITS": "0"}))
+    cases.append(Case("help-columns-lines", "help", help_argv(None), env={"COLUMNS": "60", "LINES": "x"}))
+    return cases
+
+
+# ---------------------------------------------------------------- 群: startup
+
+def installed_locale():
+    """locale -a に入っている UTF-8 の名前(C・POSIX・C.UTF-8 のほか)を 1 つ。無ければ None。"""
+    try:
+        done = support_native.run_command(["locale", "-a"], cwd="/", env={"PATH": os.defpath}, timeout=30)
+    except OSError:
+        return None
+    for line in done.stdout.decode("ascii", "replace").splitlines():
+        if line.lower().endswith((".utf8", ".utf-8")) and not line.startswith(("C.", "POSIX")):
+            return line
+    return None
+
+
+def not_installed(name):
+    done = support_native.run_command(["locale", "-a"], cwd="/", env={"PATH": os.defpath}, timeout=30)
+    names = {line.lower().replace("-", "") for line in done.stdout.decode("ascii", "replace").splitlines()}
+    return name.lower().replace("-", "") not in names
+
+
+def startup_cases():
+    cases = []
+
+    def add(name, argv, **extra):
+        cases.append(Case(f"startup-{name}", "startup", argv, **extra))
+
+    for index, value in enumerate(("2", "1", "x", " 2", "0", "-1", "3")):
+        add(f"optimize-{index}-parent", ["-h"], env={"PYTHONOPTIMIZE": value})
+        add(f"optimize-{index}-sub", ["snapshot", "-h"], env={"PYTHONOPTIMIZE": value})
+    for index, value in enumerate(["x", "4294967296", "-1", " 5x", "1.5", "99999999999999999999"]):
+        add(f"hashseed-bad-{index}", ["x"], env={"PYTHONHASHSEED": value}, fatal=False)
+    for index, value in enumerate(["random", "0", "4294967295", " 7", "+3", "-0", "007"]):
+        add(f"hashseed-ok-{index}", ["x"], env={"PYTHONHASHSEED": value})
+    for index, value in enumerate(["639", "x", "-1", "1", " 640x", "99999999999"]):
+        add(f"intmax-bad-{index}", ["x"], env={"PYTHONINTMAXSTRDIGITS": value})
+    for index, value in enumerate(["640", "0", " 700", "+800"]):
+        add(f"intmax-ok-{index}", ["snapshot", "--issue", "1" * 900], env={"PYTHONINTMAXSTRDIGITS": value})
+    for index, value in enumerate(["1", "0", "x", "-1"]):
+        add(f"unbuffered-{index}", ["x"], env={"PYTHONUNBUFFERED": value})
+    add("stdin-dir", ["x"], stdin="dir", fatal=True)
+    add("stdin-dir-help", ["-h"], stdin="dir", fatal=True)
+    add("stdout-dir", ["x"], stdout="dir", fatal=True)
+    add("stderr-dir", ["x"], stderr="dir")
+    add("stdout-dir-hashseed", ["x"], stdout="dir", env={"PYTHONHASHSEED": "x"})
+    for index, (argv, env) in enumerate([(["x"], {}), (["-h"], {}), (["snapshot"], {}),
+                                         (["update", "--issue", "x"], {}), (["x"], {"PYTHONUNBUFFERED": "1"}),
+                                         (["-h"], {"PYTHONUNBUFFERED": "1"})]):
+        add(f"merged-{index}", argv, env=env, stderr="stdout")
+    add("merged-hashseed", ["x"], env={"PYTHONHASHSEED": "x"}, stderr="stdout")
+    # 地域設定の強制(LC_ALL を外す)と 2 つの警告(2026-11-12 08:55 の決定)。
+    installed = installed_locale()
+    names = [None, ("LANG", ""), ("LANG", "C"), ("LC_CTYPE", "C"), ("LC_CTYPE", "POSIX"), ("LANG", "POSIX"),
+             ("LANG", "C.UTF-8"), ("LC_CTYPE", "C.UTF-8"), ("LC_CTYPE", ""), ("LC_CTYPE", "C.UTF-8", "LANG", "C")]
+    if installed:
+        names += [("LANG", installed), ("LC_CTYPE", installed)]
+    for index, name in enumerate(names):
+        for setting in (None, "0", "warn", "1", ""):
+            env = {"LC_ALL": None}
+            if name:
+                for key, value in zip(name[::2], name[1::2]):
+                    env[key] = value
+            if setting is not None:
+                env["PYTHONCOERCECLOCALE"] = setting
+            add(f"locale-{index}-{setting}", ["x"], env=env)
+    for value in ("C", "POSIX", "C.UTF-8", "") + ((installed,) if installed else ()):
+        for setting in (None, "warn"):
+            env = {"LC_ALL": value}
+            if setting:
+                env["PYTHONCOERCECLOCALE"] = setting
+            add(f"lcall-{value or 'empty'}-{setting}", ["x"], env=env)
+    for name in ("xx_YY.UTF-8", "zz_ZZ"):
+        if not_installed(name):
+            for setting in (None, "warn"):
+                env = {"LC_ALL": None, "LANG": name}
+                if setting:
+                    env["PYTHONCOERCECLOCALE"] = setting
+                cases.append(Case(f"startup-locale-missing-{name}-{setting}", "startup", ["x"], env=env,
+                                  record_only=f"入っていない地域設定の名前 {name}(旧版だけが書き換える。08:55 の決定)"))
+    coerce = {"LC_ALL": None, "LANG": "C", "PYTHONCOERCECLOCALE": "warn"}
+    keep = {"LC_ALL": "C", "PYTHONCOERCECLOCALE": "warn"}
+    for label, env in (("coerce", coerce), ("keep", keep)):
+        add(f"warn-{label}-hashseed", ["x"], env={**env, "PYTHONHASHSEED": "x"})
+        add(f"warn-{label}-intmax", ["x"], env={**env, "PYTHONINTMAXSTRDIGITS": "1"})
+        add(f"warn-{label}-stdin-dir", ["x"], env=env, stdin="dir", fatal=True)
+        add(f"warn-{label}-help", ["-h"], env=env)
+        add(f"warn-{label}-merged", ["x"], env=env, stderr="stdout")
+        add(f"warn-{label}-merged-unbuffered", ["-h"], env={**env, "PYTHONUNBUFFERED": "1"}, stderr="stdout")
+    return cases
+
+
+# ---------------------------------------------------------------- 群: output
+
+ENOSPC = 28
+EPIPE = 32
+EIO = 5
+
+
+def hexs(text):
+    return text.encode("utf-8").hex()
+
+
+def output_cases():
+    cases = []
+
+    def add(name, argv, **extra):
+        cases.append(Case(f"output-{name}", "output", argv, **extra))
+
+    modes = (("buffered", {}), ("unbuffered", {"PYTHONUNBUFFERED": "1"}))
+    # 使い方と誤りの文(標準エラー)。
+    errors = (("parent", ["x"], "issue-body.py: error"), ("required", ["snapshot"], "issue-body.py snapshot: error"),
+              ("chain", ["update", "--issue", "x"], "issue-body.py update: error"),
+              ("value", ["snapshot", "--issue", ALL_DIGITS], "issue-body.py snapshot: error"),
+              ("choice", [b"\xff"], "issue-body.py: error"))
+    for label, argv, prefix in errors:
+        for mode, env in modes:
+            name = f"{label}-{mode}"
+            add(f"{name}-devfull", argv, env=env, stderr="devfull")
+            add(f"{name}-broken", argv, env=env, stderr="broken")
+            for quota in (0, 10, 60):
+                add(f"{name}-quota-{quota}", argv, env=env, shim=f"fd=2,action=quota,bytes={quota},errno={ENOSPC}")
+            add(f"{name}-error-line-on", argv, env=env,
+                shim=f"fd=2,prefix={hexs(prefix)},action=fail,errno={ENOSPC},persist=1")
+            for number in (ENOSPC, EPIPE, EIO):
+                add(f"{name}-error-line-once-{number}", argv, env=env,
+                    shim=f"fd=2,prefix={hexs(prefix)},action=fail,errno={number}")
+            add(f"{name}-usage-once", argv, env=env, shim=f"fd=2,prefix={hexs('usage:')},action=fail,errno={ENOSPC}")
+            add(f"{name}-short", argv, env=env, shim=f"fd=2,nth=1,action=short,bytes=5")
+            for limit in (0, 30, 150):
+                add(f"{name}-fsize-{limit}", argv, env=env, stderr="file", rlimit_fsize=limit)
+    # 呼出履歴が見える書込みの失敗(使い方か誤りの文の 1 回だけ)を、ほかの誤りの種類にも当てる
+    # (unrecognized 1836・ambiguous 1910/2230・ignored explicit 1987/2001・expected one argument 2009/2174)。
+    kinds = (("unrecognized", ["preflight", "--dir", "d", "extra"], "issue-body.py: error"),
+             ("ambiguous", ["create", "--approve-p"], "issue-body.py create: error"),
+             ("ignored-single", ["-hx"], "issue-body.py: error"),
+             ("ignored-double", ["snapshot", "--for-execution=x"], "issue-body.py snapshot: error"),
+             ("expected", ["snapshot", "--dir"], "issue-body.py snapshot: error"),
+             ("required-parent", [], "issue-body.py: error"))
+    for label, argv, prefix in kinds:
+        for mode, env in modes:
+            name = f"{label}-{mode}"
+            add(f"{name}-usage-once", argv, env=env, shim=f"fd=2,prefix={hexs('usage:')},action=fail,errno={ENOSPC}")
+            add(f"{name}-error-line-once", argv, env=env,
+                shim=f"fd=2,prefix={hexs(prefix)},action=fail,errno={EIO}")
+            add(f"{name}-error-line-on", argv, env=env,
+                shim=f"fd=2,prefix={hexs(prefix)},action=fail,errno={ENOSPC},persist=1")
+    # help(標準出力)。
+    for label, argv in (("parent", ["-h"]), ("sub", ["snapshot", "-h"])):
+        for mode, env in modes:
+            name = f"help-{label}-{mode}"
+            add(f"{name}-devfull", argv, env=env, stdout="devfull")
+            add(f"{name}-broken", argv, env=env, stdout="broken")
+            for quota in (0, 37, 199):
+                add(f"{name}-quota-{quota}", argv, env=env, shim=f"fd=1,action=quota,bytes={quota},errno={ENOSPC}")
+            add(f"{name}-once", argv, env=env, shim=f"fd=1,prefix={hexs('usage:')},action=fail,errno={EIO}")
+            add(f"{name}-once-epipe", argv, env=env, shim=f"fd=1,nth=1,action=fail,errno={EPIPE}")
+            add(f"{name}-short", argv, env=env, shim="fd=1,nth=1,action=short,bytes=11")
+            for limit in (0, 100):
+                add(f"{name}-fsize-{limit}", argv, env=env, stdout="file", rlimit_fsize=limit)
+            add(f"{name}-stderr-devfull", argv, env=env, stderr="devfull")
+            add(f"{name}-both-devfull", argv, env=env, stdout="devfull", stderr="devfull")
+            add(f"{name}-stdout-devfull-trace-fails", argv, env=env, stdout="devfull",
+                shim=f"fd=2,nth=2,action=fail,errno={ENOSPC}")
+    # 2 つの警告と標準エラーの書込みの失敗(SIGPIPE・SIGXFSZ を既定にした親と無視した親)。
+    coerce = {"LC_ALL": None, "LANG": "C", "PYTHONCOERCECLOCALE": "warn"}
+    keep = {"LC_ALL": "C", "PYTHONCOERCECLOCALE": "warn"}
+    for label, base in (("coerce", coerce), ("keep", keep)):
+        for mode, extra in modes:
+            env = {**base, **extra}
+            name = f"warn-{label}-{mode}"
+            add(f"{name}-devfull", ["x"], env=env, stderr="devfull")
+            add(f"{name}-help-devfull", ["-h"], env=env, stderr="devfull")
+            # C の標準エラーへの書込み(書き換えの警告の fprintf・C のままである警告の fputs の代わり)と差し込み。
+            # glibc の標準入出力は差し込みを通らない(Rust は Linux で rustix・Mac で libc の write)。
+            for rule_name, rule in (("first-once", f"fd=2,nth=1,action=fail,errno={ENOSPC}"),
+                                    ("first-on", f"fd=2,nth=1,action=fail,errno={ENOSPC},persist=1"),
+                                    ("second-once", f"fd=2,nth=2,action=fail,errno={EIO}"),
+                                    ("quota-0", f"fd=2,action=quota,bytes=0,errno={ENOSPC}"),
+                                    ("quota-30", f"fd=2,action=quota,bytes=30,errno={ENOSPC}"),
+                                    ("short", "fd=2,nth=1,action=short,bytes=7")):
+                add(f"{name}-shim-{rule_name}", ["x"], env=env, shim=rule)
+                add(f"{name}-shim-{rule_name}-help", ["-h"], env=env, shim=rule)
+            for how in ("default", "ignore"):
+                add(f"{name}-broken-{how}", ["x"], env=env, stderr="broken", signals={signal.SIGPIPE: how})
+                for limit in (0, 50):
+                    add(f"{name}-fsize-{limit}-{how}", ["x"], env=env, stderr="file", rlimit_fsize=limit,
+                        signals={signal.SIGXFSZ: how})
+    return cases
+
+
+def all_cases():
+    return args_cases() + help_cases() + startup_cases() + output_cases()
+
+
+# ---------------------------------------------------------------- 全体
+
+def tool_versions():
+    versions = []
+    for command in (["git", "--version"], ["ssh", "-V"], ["gh", "--version"]):
+        try:
+            done = support_native.run_command(command, cwd="/", timeout=30)
+            text = (done.stdout or done.stderr).decode("utf-8", "replace").splitlines()
+            versions.append(f"{command[0]} {text[0] if text else '(出力なし)'}")
+        except OSError:
+            versions.append(f"{command[0]} 無い")
+    return "・".join(versions)
+
+
+def probe_shim(ctx):
+    """共有ライブラリの差し込みが、旧版と Rust の書込みに効くかを試しの 1 回で確かめて、記録の行を返す。
+
+    Linux で効かなければ失敗。Mac で効かなければ、差し込みを使う件は閉じた一覧の 3 の未実施になる。
+    """
+    case = Case("shim-probe", "output", ["x"], shim="fd=2,nth=999,action=fail,errno=5")
+    counts = {}
+    for kind in ("legacy", "rust"):
+        root = ctx.new_case_root()
+        counts[kind] = run_side(ctx, root, case, kind).shim_records or 0
+    works = all(counts.values())
+    ctx.shim_works = works
+    if not works and not MAC:
+        raise Failure(f"共有ライブラリの差し込みが効かない(旧版 {counts['legacy']} 回・Rust {counts['rust']} 回)")
+    state = "効く" if works else f"効かない({SKIP_NO_SHIM}。差し込みの件は未実施)"
+    return f"共有ライブラリの差し込み: 旧版 {counts['legacy']} 回・Rust {counts['rust']} 回の書込みを記録した({state})"
+
+
+def compare_all(ctx, cases, workers=None):
+    workers = workers or max(2, os.cpu_count() or 2)
+    with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as pool:
+        return list(pool.map(lambda case: run_outcome(ctx, case), cases))
+
+
+def summary(outcomes, elapsed, required=REQUIRED_GROUPS):
+    lines = []
+    for group in required:
+        mine = [o for o in outcomes if o.case.group == group]
+        ok = sum(o.status == "ok" for o in mine)
+        skip = sum(o.status == "skip" for o in mine)
+        record = sum(o.status == "record" for o in mine)
+        fail = sum(o.status == "fail" for o in mine)
+        seconds = sum(o.seconds for o in mine)
+        lines.append(f"群 {group}({GROUP_TITLES.get(group, group)}): {len(mine)} 件(一致 {ok}・不一致 {fail}・"
+                     f"未実施 {skip}・記録だけ {record})・延べ {seconds:.1f} 秒")
+    return lines
+
+
+def select_cases(only=None):
+    """流す件。--only に合う件が 0 件なら失敗(合格 0 件で終わらせない)。"""
+    cases = all_cases()
+    if only:
+        cases = [case for case in cases if any(case.id.startswith(prefix) for prefix in only)]
+        if not cases:
+            raise Failure(f"--only に合う件が無い: {only}")
+    else:
+        check_cases(cases)
+    return cases
+
+
+def main_compare(rust, only=None):
+    start = time.monotonic()
+    cases = select_cases(only)
+    check_environment()
+    check_legacy()
+    python = find_python()
+    print(f"旧版の Python: {python.path}(CPython {python.version}"
+          f"{'・起動用 ' + python.launcher if python.launcher else ''})・標準ライブラリ {len(STDLIB_SHA256)} 本は本家と同じ")
+    print(f"道具の版(比べるのは偽物だけ。記録のため): {tool_versions()}")
+    frames = check_frames(python, rust)
+    print(f"呼出履歴の段の表: {frames} 行の行と関数名が、旧版と本家 3.10.11 の標準ライブラリと同じ")
+    temp = tempfile.mkdtemp(prefix=TEMP_PREFIX)
+    try:
+        probe, shim = build_tools(temp)
+        ctx = Context(python, rust, probe, shim, Path(temp) / "cases")
+        ctx.temp.mkdir()
+        print(probe_shim(ctx))
+        outcomes = compare_all(ctx, cases)
+    finally:
+        restore_and_remove(temp)
+    for outcome in outcomes:
+        label = {"ok": "一致", "skip": "未実施", "record": "記録だけ", "fail": "不一致"}[outcome.status]
+        detail = f": {outcome.detail}" if outcome.detail and outcome.status != "ok" else ""
+        print(f"{label} {outcome.case.id}{detail}")
+    for (kind, value), count in sorted(ctx.cf.items(), key=lambda item: repr(item)):
+        print(f"記録: {kind} の子の環境の {CF_ENCODING} = {value!r}({count} 回。02:41 の決定で比べない)")
+    required = REQUIRED_GROUPS if not only else tuple(sorted({case.group for case in cases}))
+    for line in summary(outcomes, time.monotonic() - start, required):
+        print(line)
+    ok, failures, bad_skips, empty = final_status(outcomes, required)
+    ok = ok and bool(outcomes)
+    elapsed = time.monotonic() - start
+    counts = {status: sum(o.status == status for o in outcomes) for status in ("ok", "fail", "skip", "record")}
+    tail = (f"{len(outcomes)} 件(一致 {counts['ok']}・不一致 {counts['fail']}・未実施 {counts['skip']}・"
+            f"記録だけ {counts['record']})・{elapsed:.1f} 秒")
+    if ok:
+        print(f"{RESULT_PREFIX}合格 {tail}")
+        return 0
+    reasons = []
+    if empty:
+        reasons.append(f"一致の無い群 {empty}")
+    if bad_skips:
+        reasons.append(f"閉じた一覧の外の未実施 {[o.case.id for o in bad_skips]}")
+    print(f"{RESULT_PREFIX}不合格 {tail}" + (f"・{'・'.join(reasons)}" if reasons else ""))
+    return 1
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description="R4J の比較器")
+    parser.add_argument("--fixture", required=True, help="Rust の検査用の実行物")
+    parser.add_argument("--only", action="append", help="ID の頭が一致するケースだけを流す(手元の調べ用)")
+    args = parser.parse_args(argv)
+    try:
+        return main_compare(os.path.abspath(args.fixture), args.only)
+    except Failure as failure:
+        print(f"異常: {failure}")
+        print(f"{RESULT_PREFIX}不合格(準備で止まった)")
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

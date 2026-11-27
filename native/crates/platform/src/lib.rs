@@ -41,3 +41,4 @@ pub mod adopt_candidate;
 
 /// S2E専用のenvironment-guardのOSの操作。
 pub mod environment_guard;
+pub mod issue_body;

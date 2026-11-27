@@ -1,0 +1,534 @@
+"""R4J(#498)の比較器 check_r4j.py の自己検査。わざと違う結果を返す偽の実装を、比べる欄ごとに比較器に通し、
+すべて不合格になることを確かめる。
+
+- 単体: 固定名の対応づけ・Current thread の形式・比べる欄・群の数え方・呼出しの記録の形・道具の起動の設定。
+- 実際の子: r4j_probe.c と r4u_write_shim.c を一時フォルダで作り、旧版(この Python で動かす)と、旧版をそのまま
+  動かす偽の検査対象(合格の対照)と、1 つの欄だけを変える偽の検査対象を比べる。変える欄は、終了値・信号での
+  終わり方・標準出力の 1 バイト・標準エラーだけ・ファイルの mode・余分なファイル・入力ファイルの書き換え・
+  呼出しの順・gh の argv・標準入力・子の環境(GH_PAGER を落とす)・子へ渡す fd(fd 3)・子の信号の mask
+  (空にする)・作業ディレクトリ・残った子・時間切れ。群の流し忘れは、群の数え方で確かめる。
+- 一時フォルダは成功でも失敗でも消す。0 件・skip・失敗のどれかがあれば、終了値 1 で終わる。
+"""
+from __future__ import annotations
+
+import json
+import os
+import platform
+import shutil
+import signal
+import sys
+import sysconfig
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+sys.dont_write_bytecode = True
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import check_r4j as checker  # noqa: E402
+
+LEGACY = os.fsencode(str(checker.LEGACY))
+STDLIB = os.path.dirname(os.__file__)
+
+
+def this_python():
+    dirs = []
+    for directory in (STDLIB, sysconfig.get_path("stdlib"), sysconfig.get_path("platstdlib")):
+        for form in (directory, os.path.realpath(directory)):
+            if form not in dirs:
+                dirs.append(form)
+    return checker.Python(sys.executable, platform.python_version(), tuple(dirs))
+
+
+def frame(path, line=519, name="<module>"):
+    return b'  File "' + path + b'", line ' + str(line).encode() + b", in " + name.encode()
+
+
+def obs(exit=0, stdout=b"", stderr=b"", created=None, records=None, leftover=None):
+    return checker.Observation("rust", exit, stdout, stderr, created or {}, records or [], leftover or [])
+
+
+class NormalizerTests(unittest.TestCase):
+    def setUp(self):
+        self.norm = checker.Normalizer(this_python())
+
+    def test_maps_legacy_and_stdlib_frames_only(self):
+        stdlib = os.fsencode(os.path.join(STDLIB, "argparse.py"))
+        data = b"Traceback (most recent call last):\n" + frame(LEGACY) + b"\n    sys.exit(main())\n" + \
+            frame(stdlib, 1833, "parse_args") + b"\nOSError: x\n"
+        self.assertEqual(b"Traceback (most recent call last):\n" + frame(b"issue-body.py") +
+                         b"\n    sys.exit(main())\n" + frame(b"argparse.py", 1833, "parse_args") + b"\nOSError: x\n",
+                         self.norm.map(data))
+
+    def test_unknown_or_cut_frames_fail(self):
+        for line in (frame(b"/tmp/other.py"), frame(os.fsencode(os.path.join(STDLIB, "logging/__init__.py"))),
+                     frame(LEGACY + b"x"), b'  File "' + LEGACY + b'", line 5'):
+            with self.subTest(line=line), self.assertRaises(checker.Failure):
+                self.norm.map(line + b"\n")
+
+    def test_text_that_is_not_at_a_line_start_is_kept(self):
+        data = b"error: x  File \"" + LEGACY + b"\"\n"
+        self.assertEqual(data, self.norm.map(data))
+
+    def test_thread_value_is_checked_for_form_only(self):
+        good = b"Fatal Python error: x\n\nCurrent thread 0x00007f0123456789 (most recent call first):\n"
+        self.assertIn(b"0x<thread>", checker.mask_thread(good))
+        for bad in (b"Fatal Python error: x\n", good.replace(b"0x00007f", b"0x7f"), good * 2):
+            with self.subTest(bad=bad), self.assertRaises(checker.Failure):
+                checker.mask_thread(bad)
+
+
+class CompareTests(unittest.TestCase):
+    def record(self, **change):
+        base = {"name": "gh", "argv": [b"gh"], "cwd": b"/w", "env": [b"A=1"], "fds": [{"fd": 0}],
+                "blocked": [], "ignored": [], "umask": 18, "fsize": [-1, -1], "stdin": {"kind": "chr"}}
+        base.update(change)
+        return base
+
+    def test_each_field_is_compared(self):
+        case = checker.Case("x", "args")
+        good = obs(1, b"o", b"e", {"f": (0o100000, 0o600, b"x")}, [self.record()])
+        checker.compare_obs(case, good, obs(1, b"o", b"e", {"f": (0o100000, 0o600, b"x")}, [self.record()]))
+        wrong = [
+            obs(2, b"o", b"e", good.created, good.records),
+            obs(-15, b"o", b"e", good.created, good.records),
+            obs(1, b"o!", b"e", good.created, good.records),
+            obs(1, b"o", b"e!", good.created, good.records),
+            obs(1, b"o", b"e", {"f": (0o100000, 0o644, b"x")}, good.records),
+            obs(1, b"o", b"e", {**good.created, "g": (0o100000, 0o600, b"")}, good.records),
+            obs(1, b"o", b"e", good.created, []),
+            obs(1, b"o", b"e", good.created, [self.record(argv=[b"gh", b"x"])]),
+            obs(1, b"o", b"e", good.created, [self.record(env=[b"A=2"])]),
+            obs(1, b"o", b"e", good.created, [self.record(fds=[{"fd": 0}, {"fd": 3}])]),
+            obs(1, b"o", b"e", good.created, [self.record(blocked=[10])]),
+            obs(1, b"o", b"e", good.created, [self.record(cwd=b"/")]),
+            obs(1, b"o", b"e", good.created, [self.record(stdin={"kind": "fifo", "data": b"x"})]),
+            obs(1, b"o", b"e", good.created, [self.record(name="git")]),
+            obs(1, b"o", b"e", good.created, good.records, [1234]),
+        ]
+        for value in wrong:
+            with self.subTest(value=value), self.assertRaises(checker.Failure):
+                checker.compare_obs(case, good, value)
+
+    def test_environment_is_compared_as_a_multiset(self):
+        record = {"name": "6768", "argv": [], "cwd": None, "env": ["423d32", "413d31"], "fds": [], "blocked": [],
+                  "ignored": [], "umask": 18, "fsize": [-1, -1], "stdin": {"kind": "chr"}}
+        first, _ = checker.normalize_record(record)
+        second, _ = checker.normalize_record({**record, "env": ["413d31", "423d32"]})
+        self.assertEqual(first, second)
+        third, _ = checker.normalize_record({**record, "env": ["413d31", "413d31", "423d32"]})
+        self.assertNotEqual(first, third)
+
+
+class CaseListTests(unittest.TestCase):
+    def test_missing_group_and_duplicates_fail(self):
+        cases = [checker.Case("a", "args"), checker.Case("b", "help"), checker.Case("c", "startup")]
+        with self.assertRaises(checker.Failure):
+            checker.check_cases(cases)
+        checker.check_cases(cases + [checker.Case("d", "output")])
+        with self.assertRaises(checker.Failure):
+            checker.check_cases(cases + [checker.Case("d", "output"), checker.Case("a", "args")])
+        # 記録だけの件は、群の件数に数えない。
+        with self.assertRaises(checker.Failure):
+            checker.check_cases(cases + [checker.Case("d", "output", record_only="x")])
+
+    def test_final_status_needs_a_match_in_every_group(self):
+        def outcome(group, status, detail=""):
+            return checker.Outcome(checker.Case(group + status, group), status, detail)
+        good = [outcome(group, "ok") for group in checker.REQUIRED_GROUPS]
+        self.assertTrue(checker.final_status(good)[0])
+        self.assertFalse(checker.final_status(good[1:])[0])
+        self.assertFalse(checker.final_status(good + [outcome("args", "fail")])[0])
+        skip = outcome("args", "skip", checker.SKIP_DEVFULL)
+        self.assertEqual(checker.MAC, checker.final_status(good + [skip])[0])
+        self.assertFalse(checker.final_status(good + [outcome("args", "skip", "ほかの理由")])[0])
+
+    def test_real_case_list_is_well_formed(self):
+        counts = checker.check_cases(checker.all_cases())
+        for group in checker.REQUIRED_GROUPS:
+            self.assertGreater(counts[group], 0, group)
+
+    def test_empty_selection_fails(self):
+        # --only に合う件が 0 件なら、準備の前に失敗する(合格 0 件で終わらせない)。
+        with self.assertRaises(checker.Failure):
+            checker.select_cases(["no-such-case-"])
+        self.assertTrue(checker.select_cases(["args-none"]))
+        self.assertFalse(checker.final_status([])[0])
+        self.assertFalse(checker.final_status([], ())[0])
+
+    def test_equals_form(self):
+        self.assertEqual(["--dir=d", "--for-execution", "--issue=3"],
+                         checker.equals_form(["--dir", "d", "--for-execution", "--issue", "3"]))
+
+
+class FrameTableTests(unittest.TestCase):
+    def test_rows_are_checked_for_range_source_and_function(self):
+        python = this_python()
+        good = [["issue-body.py", 519, "<module>", "    sys.exit(main())"],
+                ["issue-body.py", 467, "positive", "        raise argparse.ArgumentTypeError(\"Issue 番号は正の整数\")"],
+                ["issue-body.py", 501, "main", "    args = parser.parse_args()"]]
+        self.assertEqual(3, checker.check_frame_table(python, good))
+        lines = checker.source_lines(checker.LEGACY)
+        wrong = [
+            [["issue-body.py", 0, "<module>", lines[-1]]],
+            [["issue-body.py", -1, "<module>", lines[-1]]],
+            [["issue-body.py", len(lines) + 1, "<module>", ""]],
+            [["issue-body.py", 10 ** 6, "<module>", ""]],
+            [["issue-body.py", True, "<module>", lines[0]]],
+            [["issue-body.py", 519, "main", "    sys.exit(main())"]],
+            [["issue-body.py", 467, "main", good[1][3]]],
+            [["issue-body.py", 519, "<module>", "sys.exit(main())"]],
+            [["other.py", 1, "<module>", ""]],
+            [],
+        ]
+        for table in wrong:
+            with self.subTest(table=table), self.assertRaises(checker.Failure):
+                checker.check_frame_table(python, table)
+
+    def test_function_at_takes_the_innermost_function(self):
+        import ast
+        tree = ast.parse("x = 1\nclass A:\n    def f(self):\n        def g():\n            return 1\n        return g\n")
+        self.assertEqual(["<module>", "<module>", "f", "g", "g", "f"],
+                         [checker.function_at(tree, line) for line in range(1, 7)])
+
+
+GH_VIEW = {"name": "project", "isPrivate": True, "viewerPermission": "ADMIN"}
+BODY = "# 設計\n\n- [ ] a\n"
+GRAPHQL = {"data": {"repository": {"issue": {
+    "number": 320, "title": "設計", "body": BODY, "author": {"login": "operator"},
+    "editor": {"login": "operator"}, "lastEditedAt": "2026-01-02T03:04:05Z",
+    "userContentEdits": {"nodes": [{"editor": {"login": "operator"}, "editedAt": "2026-01-02T03:04:05Z"}],
+                         "pageInfo": {"hasNextPage": False, "endCursor": None}}}}}}
+
+
+def gh_state():
+    def body(value):
+        return json.dumps(value, ensure_ascii=False).encode()
+    return {"responses": [
+        checker.response(["repo", "view"], body(GH_VIEW), mode="prefix"),
+        checker.response(["issue", "view"], body({"number": 320, "title": "設計", "body": BODY,
+                                                  "author": {"login": "operator"}}), mode="prefix"),
+        checker.response(["api", "user"], body({"login": "operator"}), mode="prefix"),
+        checker.response(["api", "graphql"], body(GRAPHQL), mode="prefix"),
+        checker.response(["sleepy"], sleep=30),
+    ]}
+
+
+def preflight(case_id, **extra):
+    return checker.Case(case_id, "args", ["preflight", "--dir", "."], fakes={"git": checker.git_origin(),
+                                                                             "gh": gh_state()}, **extra)
+
+
+def snapshot(case_id, **extra):
+    return checker.Case(case_id, "args", ["snapshot", "--dir", ".", "--issue", "320", "--out", "o.json",
+                                          "--body-out", "b.md"],
+                        fakes={"git": checker.git_origin(), "gh": gh_state()},
+                        files={"input.txt": b"input\n"}, **extra)
+
+
+def arg_error(case_id, **extra):
+    return checker.Case(case_id, "args", ["snapshot", "--issue", "0"], **extra)
+
+
+# 旧版を runpy で動かし、MODE で 1 つの欄だけを変える偽の検査対象。
+PATCH = r'''
+import os, runpy, signal, subprocess, sys, time
+MODE = @MODE@
+# sys.argv は ['-c', <この写しのパス(コマンド行の目印)>, <旧版>, <引数…>]。
+sys.argv = sys.argv[2:]
+real_run = subprocess.run
+held = {}
+
+
+def patched(args, **kw):
+    if args and args[0] == "gh":
+        if MODE == "gh-pager":
+            env = dict(kw["env"])
+            env.pop("GH_PAGER")
+            kw["env"] = env
+        elif MODE == "gh-argv":
+            args = list(args) + ["--extra"]
+        elif MODE == "gh-stdin":
+            kw.pop("stdin", None)
+            kw["input"] = b"x"
+        elif MODE == "gh-fd3":
+            kw["close_fds"] = False
+        elif MODE == "gh-mask":
+            kw["preexec_fn"] = lambda: signal.pthread_sigmask(signal.SIG_SETMASK, [])
+        elif MODE == "gh-cwd":
+            kw["cwd"] = "/"
+        elif MODE == "leftover":
+            subprocess.Popen(["gh", "sleepy"], env=kw["env"], stdin=subprocess.DEVNULL,
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        elif MODE == "order" and "gh" in held:
+            return held.pop("gh")
+    if args and args[0] == "git" and MODE == "order" and "done" not in held:
+        held["done"] = True
+        env = dict(os.environ, GH_PROMPT_DISABLED="1", GH_PAGER="cat")
+        held["gh"] = real_run(["gh", "repo", "view", "github.com/example/project", "--json",
+                               "name,isPrivate,viewerPermission"], stdin=subprocess.DEVNULL,
+                              stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env, timeout=60, check=False)
+    return real_run(args, **kw)
+
+
+subprocess.run = patched
+if MODE == "sleep":
+    time.sleep(600)
+if MODE == "sleep-unrecorded":
+    # 記録しない孫(偽物でない)が、標準エラーのパイプを持ち続けたまま止まる。孫の pid を作業のフォルダに書く。
+    child = subprocess.Popen(["/bin/sleep", "600"], stdin=subprocess.DEVNULL)
+    with open("unrecorded.pid", "w") as stream:
+        stream.write(str(child.pid))
+    time.sleep(600)
+if MODE == "sleep-child":
+    # 標準エラーのパイプを持ち続ける孫(記録する偽物)を残したまま止まる。
+    subprocess.Popen(["gh", "sleepy"], stdin=subprocess.DEVNULL)
+    time.sleep(600)
+try:
+    runpy.run_path(sys.argv[0], run_name="__main__")
+except SystemExit as exc:
+    code = exc.code
+    if MODE == "exit":
+        sys.exit((code or 0) + 1)
+    if MODE == "stdout":
+        sys.stdout.write("x")
+    if MODE == "stderr":
+        sys.stderr.write("x")
+    if MODE == "signal":
+        sys.stdout.flush()
+        sys.stderr.flush()
+        os.kill(os.getpid(), signal.SIGTERM)
+    if MODE == "extra-file":
+        with open("extra.txt", "w") as stream:
+            stream.write("x")
+    if MODE == "mode":
+        os.chmod("o.json", 0o644)
+    if MODE == "input":
+        with open("input.txt", "r+") as stream:
+            stream.write("I")
+    raise
+'''
+
+
+class LiveTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.temp = Path(tempfile.mkdtemp(prefix="r4j-selftest-"))
+        try:
+            cls.probe, cls.shim = checker.build_tools(cls.temp)
+        except BaseException:
+            shutil.rmtree(cls.temp)
+            raise
+
+    @classmethod
+    def tearDownClass(cls):
+        checker.restore_and_remove(cls.temp)
+
+    def fixture(self, mode):
+        path = self.temp / f"fixture-{mode}"
+        if not path.exists():
+            shutil.copy2(self.probe, path)
+            code = PATCH.replace("@MODE@", repr(mode))
+            # 写しのパスをコマンド行に残す(比較器が群を止めるときの目印。起動した実行物のパスで確かめるため)。
+            head = [os.fsencode(sys.executable), b"-B", b"-c", code.encode(), os.fsencode(str(path)), LEGACY]
+            (self.temp / f"fixture-{mode}.argv").write_bytes(b"\0".join(head) + b"\0")
+        return path
+
+    def context(self, mode):
+        cases = Path(tempfile.mkdtemp(prefix="cases-", dir=self.temp))
+        return checker.Context(this_python(), self.fixture(mode), self.probe, self.shim, cases)
+
+    def test_identity_fixture_passes(self):
+        for case in (arg_error("control-args"), preflight("control-preflight"), snapshot("control-snapshot"),
+                     preflight("control-fd3", fd3=True, block=(signal.SIGUSR1,)),
+                     preflight("control-shim", shim="fd=1,nth=1,action=short,bytes=3"),
+                     checker.Case("control-help", "help", ["-h"], stdout="pty", pty_columns=60)):
+            with self.subTest(case=case.id):
+                self.assertEqual("", checker.run_case(self.context("none"), case))
+
+    def test_snapshot_control_writes_the_expected_files(self):
+        ctx = self.context("none")
+        root = ctx.new_case_root()
+        result = checker.run_side(ctx, root, snapshot("control-files"), "legacy")
+        self.assertEqual(0, result.exit, result.stderr)
+        self.assertEqual({"o.json", "b.md"}, set(result.created))
+        mask = os.umask(0o022)
+        os.umask(mask)
+        self.assertEqual({0o600 & ~mask}, {result.created[name][1] for name in ("o.json", "b.md")})
+        self.assertEqual(["git"] * 5 + ["gh"] * 3, [record["name"] for record in result.records])
+
+    def expect_failure(self, mode, case, *words):
+        ctx = self.context(mode)
+        with self.assertRaises(checker.Failure) as caught:
+            checker.run_case(ctx, case)
+        message = str(caught.exception)
+        for word in words:
+            self.assertIn(word, message, message)
+
+    def test_exit_code(self):
+        self.expect_failure("exit", arg_error("bad-exit"), "終了値")
+
+    def test_signal(self):
+        self.expect_failure("signal", arg_error("bad-signal"), "終了値")
+
+    def test_one_stdout_byte(self):
+        self.expect_failure("stdout", preflight("bad-stdout"), "標準出力")
+
+    def test_stderr_only(self):
+        self.expect_failure("stderr", arg_error("bad-stderr"), "標準エラー")
+
+    def test_file_mode(self):
+        self.expect_failure("mode", snapshot("bad-mode"), "作ったファイル")
+
+    def test_extra_file(self):
+        self.expect_failure("extra-file", arg_error("bad-extra"), "作ったファイル")
+
+    def test_input_rewritten(self):
+        self.expect_failure("input", snapshot("bad-input"), "入力のファイルが変わった")
+
+    def test_call_order(self):
+        self.expect_failure("order", preflight("bad-order"), "1 回目の呼出し")
+
+    def test_gh_argv(self):
+        self.expect_failure("gh-argv", preflight("bad-argv"), "argv")
+
+    def test_stdin(self):
+        self.expect_failure("gh-stdin", preflight("bad-stdin"), "stdin")
+
+    def test_child_environment(self):
+        self.expect_failure("gh-pager", preflight("bad-env"), "env")
+
+    def test_child_fd(self):
+        self.expect_failure("gh-fd3", preflight("bad-fd3", fd3=True), "fds")
+
+    def test_child_signal_mask(self):
+        self.expect_failure("gh-mask", preflight("bad-mask", block=(signal.SIGUSR1,)), "blocked")
+
+    def test_child_working_directory(self):
+        self.expect_failure("gh-cwd", preflight("bad-cwd"), "cwd")
+
+    def test_leftover_child(self):
+        self.expect_failure("leftover", preflight("bad-leftover"), "残った")
+
+    def test_timeout(self):
+        # 終わらない偽の検査対象の側だけを流す(旧版の速さに依らない)。
+        ctx = self.context("sleep")
+        root = ctx.new_case_root()
+        with self.assertRaises(checker.Failure) as caught:
+            checker.run_side(ctx, root, arg_error("bad-timeout", timeout=3), "rust")
+        self.assertIn("/Rust: 時間切れ", str(caught.exception))
+        self.assertNotIn("止めても残った", str(caught.exception))
+
+    def test_timeout_stops_children_holding_the_pipes(self):
+        # 時間切れで、パイプを持ち続ける孫(記録した偽物)も止まり、群が残らない(パイプと疑似端末の両方)。
+        for stdout in ("pipe", "pty"):
+            with self.subTest(stdout=stdout):
+                ctx = self.context("sleep-child")
+                root = ctx.new_case_root()
+                case = preflight(f"bad-timeout-child-{stdout}", timeout=3, stdout=stdout, pty_columns=80)
+                with self.assertRaises(checker.Failure) as caught:
+                    checker.run_side(ctx, root, case, "rust")
+                self.assertIn("/Rust: 時間切れ", str(caught.exception))
+                self.assertNotIn("止めても残った", str(caught.exception))
+                records, _ = checker.load_records(root / "records")
+                self.assertEqual(1, len(records))
+                checker.support_proc.assert_absent_now(records[0]["pid"])
+
+    def test_timeout_stops_the_whole_group(self):
+        # 時間切れで、記録しない孫も群ごと止まる(疑似端末は support_proc.cleanup の groups、パイプは run_command)。
+        for stdout in ("pipe", "pty"):
+            with self.subTest(stdout=stdout):
+                ctx = self.context("sleep-unrecorded")
+                root = ctx.new_case_root()
+                case = arg_error(f"bad-timeout-unrecorded-{stdout}", timeout=3, stdout=stdout, pty_columns=80)
+                with self.assertRaises(checker.Failure) as caught:
+                    checker.run_side(ctx, root, case, "rust")
+                self.assertIn("/Rust: 時間切れ", str(caught.exception))
+                self.assertNotIn("止めても残った", str(caught.exception))
+                pid = int((root / "work" / "unrecorded.pid").read_text())
+                checker.support_proc.assert_absent_now(pid)
+                self.assertEqual([], checker.load_records(root / "records")[0])
+
+    def test_shim_not_working_is_skipped_only_after_the_probe_says_so(self):
+        # 試しの書込みで効かないと分かったときだけ、流す前に閉じた一覧の 3 の未実施にする。
+        ctx = self.context("none")
+        ctx.shim_works = False
+        case = arg_error("shim-skip", shim="fd=2,nth=1,action=fail,errno=28")
+        with self.assertRaises(checker.Skip) as caught:
+            checker.run_case(ctx, case)
+        self.assertEqual(checker.SKIP_NO_SHIM, str(caught.exception))
+        self.assertFalse(any(ctx.temp.iterdir()))
+
+    def test_shim_without_records_fails_even_on_mac(self):
+        # 効くと分かった後(または試していないとき)に記録が 0 回なら、Mac でも不合格(未実施に逃がさない)。
+        empty = self.empty_library()
+        for mac in (False, True):
+            with self.subTest(mac=mac), patch.object(checker, "MAC", mac):
+                ctx = self.context("none")
+                ctx.shim = empty
+                ctx.shim_works = True
+                with self.assertRaises(checker.Failure) as caught:
+                    checker.run_case(ctx, arg_error(f"shim-empty-{mac}", shim="fd=2,nth=1,action=fail,errno=28"))
+                self.assertIn("効かない", str(caught.exception))
+
+    def test_probe_shim_decides_by_the_trial(self):
+        ctx = self.context("none")
+        line = checker.probe_shim(ctx)
+        self.assertTrue(ctx.shim_works, line)
+        self.assertIn("(効く)", line)
+        empty = self.empty_library()
+        with patch.object(checker, "MAC", False):
+            ctx = self.context("none")
+            ctx.shim = empty
+            with self.assertRaises(checker.Failure):
+                checker.probe_shim(ctx)
+        with patch.object(checker, "MAC", True):
+            ctx = self.context("none")
+            ctx.shim = empty
+            line = checker.probe_shim(ctx)
+            self.assertFalse(ctx.shim_works)
+            self.assertIn(checker.SKIP_NO_SHIM, line)
+
+    def empty_library(self):
+        path = self.temp / ("empty.dylib" if checker.MAC else "empty.so")
+        if not path.exists():
+            source = self.temp / "empty.c"
+            source.write_text("int r4j_empty_library;\n")
+            built = checker.compile_tool(self.temp, source, path.name, True)
+            self.assertEqual(path, built)
+        return path
+
+    def test_probe_sets_the_requested_state(self):
+        ctx = self.context("none")
+        root = ctx.new_case_root()
+        case = checker.Case("probe", "args", fd3=True, block=(signal.SIGUSR1,), rlimit_fsize=4096,
+                            signals={signal.SIGPIPE: "ignore"}, fakes={"gh": {"responses": [
+                                checker.response(["x"], b"ok")]}})
+        checker.prepare(root, case, ctx)
+        launch = [str(ctx.probe), "launch", *checker.launch_args(case, root), "--", str(root / "bin" / "gh"), "x"]
+        done = checker.support_native.run_command(launch, cwd=root / "work",
+                                                  env=checker.child_env(root, case), timeout=30)
+        self.assertEqual((0, b"ok"), (done.returncode, done.stdout), done.stderr)
+        records, _ = checker.load_records(root / "records")
+        record, _ = checker.normalize_record(records[0])
+        self.assertEqual([0, 1, 2, 3], [fd["fd"] for fd in record["fds"]])
+        self.assertEqual([signal.SIGUSR1], record["blocked"])
+        self.assertIn(signal.SIGPIPE, record["ignored"])
+        self.assertEqual([4096, 4096], record["fsize"])
+        self.assertEqual([os.fsencode(str(root / "bin" / "gh")), b"x"], record["argv"])
+        self.assertEqual(os.fsencode(str(root / "work")), record["cwd"])
+
+
+def main():
+    suite = unittest.defaultTestLoader.loadTestsFromModule(sys.modules[__name__])
+    result = unittest.TextTestRunner(verbosity=2).run(suite)
+    if result.testsRun == 0 or result.skipped or not result.wasSuccessful():
+        print("R4J の比較器の自己検査: 不合格")
+        return 1
+    print(f"R4J の比較器の自己検査: 合格({result.testsRun} 件)")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
