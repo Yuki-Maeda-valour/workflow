@@ -4,15 +4,30 @@
 //!   gh は 60 秒、`ssh -G` は 10 秒で時間切れにする。検査の入口だけが `run_with_limits` へ短い時間を渡す。
 //! - R4U の部品(`check_links/` の `pyio.rs`・`oserror.rs`・`startup.rs`)と、R4U が使う `resolve_task_dir/` の
 //!   `bytes.rs`・`unicode.rs` は `#[path]` で読み込む(元のファイルは変えない)。`display.rs` は写して足した。
-//! - 単位 1 の範囲: 起動・出力・例外の表示・終了([`run_with_limits`]・[`display`]・[`coerce`])と引数の解析
-//!   ([`args`])。本処理は単位 2〜5 で足す([`legacy`])。
+//! - 単位 1: 起動・出力・例外の表示・終了([`run_with_limits`]・[`display`]・[`coerce`])と引数の解析([`args`])。
+//! - 単位 2: 文字列・JSON・等価・日時([`values`]・[`pyjson`])、本文の読取り([`files`])、控えの確かめ
+//!   ([`snapshot`])、`check-checkboxes`([`checkbox`])。ほかのコマンドの本処理は単位 3〜5 で足す([`legacy`])。
+//! - フェンスの判定と本文ダイジェストは `crate::commands::task_digest::normalize` を使う(検査の入口が
+//!   `mod commands` の木を作る。R4A の残りの candidate_keys と同じ)。
 #![forbid(unsafe_code)]
 
 pub mod args;
+pub mod checkbox;
 pub mod coerce;
 pub mod display;
+pub mod errors;
+pub mod files;
 pub mod legacy;
+pub mod pyjson;
+pub mod snapshot;
 pub mod traceback;
+pub mod values;
+
+/// R4A の残り(#471)の JSON と Python の文字列の部品(`json.rs` が `super::chars` を読むので、1 つの子に並べる)。
+/// 2 本の `#[cfg(test)] mod tests` は `use super::*` だけで自己完結している。harness=false の入口では
+/// `#[test]` が外れて import が使われなくなるので、`unused_imports` を許す。
+#[allow(dead_code, unused_imports)]
+pub mod r4a;
 
 #[path = "../check_links/oserror.rs"]
 pub mod oserror;
@@ -51,6 +66,11 @@ pub fn code_points(raw: &[u8]) -> Vec<u32> {
 pub fn repr(raw: &[u8]) -> String {
     String::from_utf8(bytes::repr(raw))
         .expect("repr は surrogate を \\udcXX にするので UTF-8 になる")
+}
+
+/// Python 3.10(Unicode 13.0.0)の `str.isprintable`(1 字)。
+pub fn printable(code: u32) -> bool {
+    unicode::printable(code)
 }
 
 /// Python 3.10(Unicode 13.0.0)の 10 進の数字の値(`Py_UNICODE_TODECIMAL`。正規表現の `\d` も同じ表)。

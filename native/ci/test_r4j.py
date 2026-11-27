@@ -11,11 +11,13 @@
 """
 from __future__ import annotations
 
+import errno
 import json
 import os
 import platform
 import shutil
 import signal
+import stat
 import sys
 import sysconfig
 import tempfile
@@ -123,15 +125,20 @@ class CompareTests(unittest.TestCase):
 
 class CaseListTests(unittest.TestCase):
     def test_missing_group_and_duplicates_fail(self):
-        cases = [checker.Case("a", "args"), checker.Case("b", "help"), checker.Case("c", "startup")]
+        # 必須の群のどれか 1 つでも 0 件なら失敗(群ごとに 1 つずつ外して確かめる)。
+        full = [checker.Case(f"id-{group}", group) for group in checker.REQUIRED_GROUPS]
+        checker.check_cases(full)
+        for index, group in enumerate(checker.REQUIRED_GROUPS):
+            with self.subTest(group=group), self.assertRaises(checker.Failure):
+                checker.check_cases(full[:index] + full[index + 1:])
         with self.assertRaises(checker.Failure):
-            checker.check_cases(cases)
-        checker.check_cases(cases + [checker.Case("d", "output")])
+            checker.check_cases(full + [checker.Case("id-args", "args")])
         with self.assertRaises(checker.Failure):
-            checker.check_cases(cases + [checker.Case("d", "output"), checker.Case("a", "args")])
+            checker.check_cases(full + [checker.Case("other", "unknown-group")])
         # 記録だけの件は、群の件数に数えない。
+        last = checker.REQUIRED_GROUPS[-1]
         with self.assertRaises(checker.Failure):
-            checker.check_cases(cases + [checker.Case("d", "output", record_only="x")])
+            checker.check_cases(full[:-1] + [checker.Case(f"id-{last}", last, record_only="x")])
 
     def test_final_status_needs_a_match_in_every_group(self):
         def outcome(group, status, detail=""):
@@ -160,6 +167,81 @@ class CaseListTests(unittest.TestCase):
     def test_equals_form(self):
         self.assertEqual(["--dir=d", "--for-execution", "--issue=3"],
                          checker.equals_form(["--dir", "d", "--for-execution", "--issue", "3"]))
+
+
+class UnitTwoTests(unittest.TestCase):
+    def test_values_fixture_mismatch_fails(self):
+        # 作り直した固定期待と保存した固定期待が 1 項目でも違えば不合格(作り直しは偽の値で置き換える)。
+        saved = json.loads(checker.VALUES_FIXTURE.read_text(encoding="ascii"))
+        with patch.object(checker, "values_fixture", lambda python: json.dumps(saved)):
+            self.assertEqual(len(saved), checker.check_values_fixture(this_python()))
+        changed = dict(saved, lower_ascii=[])
+        with patch.object(checker, "values_fixture", lambda python: json.dumps(changed)), \
+                self.assertRaises(checker.Failure):
+            checker.check_values_fixture(this_python())
+
+    def test_make_input_kinds_and_mac_non_utf8_skip(self):
+        with tempfile.TemporaryDirectory() as temp:
+            base = os.fsencode(temp)
+            checker.make_input(base + b"/d", {"kind": "dir"})
+            checker.make_input(base + b"/f", {"kind": "fifo"})
+            checker.make_input(base + b"/l", {"kind": "symlink", "target": "x"})
+            checker.make_input(base + b"/m", {"kind": "file", "data": b"x", "mode": 0})
+            checker.make_input(base + b"/sub/b", b"y")
+            state = checker.snapshot(temp)
+            self.assertEqual(stat.S_IFIFO, state["f"][0])
+            self.assertEqual(b"x", os.readlink(os.path.join(base, b"l")))
+            self.assertEqual(("読めない", 1), state["m"][2])
+            self.assertEqual(0, state["m"][1])
+            with self.assertRaises(checker.Failure):
+                checker.make_input(base + b"/z", {"kind": "socket"})
+
+            def refuse(*args, **kwargs):
+                raise OSError(errno.EILSEQ, "Illegal byte sequence")
+            with patch.object(checker, "MAC", True), patch("builtins.open", refuse), \
+                    self.assertRaises(checker.Skip) as caught:
+                checker.make_input(base + b"/n\xff", b"x")
+            self.assertEqual(checker.SKIP_NON_UTF8, str(caught.exception))
+            # UTF-8 の名前の失敗は、Mac でも未実施にしない。
+            with patch.object(checker, "MAC", True), patch("builtins.open", refuse), \
+                    self.assertRaises(OSError):
+                checker.make_input(base + b"/ok", b"x")
+            os.chmod(os.path.join(base, b"m"), 0o600)
+
+    def test_snapshot_doc_drop_and_change(self):
+        value = checker.snapshot_doc("x\n", version=2, editor=checker.DROP)
+        self.assertEqual(2, value["version"])
+        self.assertNotIn("editor", value)
+        self.assertEqual(checker.body_sha("x\n"), value["body_sha256"])
+        self.assertIsNone(value["task_digest"])
+        self.assertEqual(14, len(value))
+
+    def test_rebuilding_with_made_snapshots_keeps_the_same_ids(self):
+        made = checker.stand_in_snapshots()
+        selected = checker.select_cases(["checkbox-made-"])
+        self.assertEqual([case.id for case in selected], [case.id for case in checker.rebuild_cases(selected, made)])
+        full = checker.all_cases()
+        self.assertEqual(len(full), len(checker.rebuild_cases(full, made)))
+
+        original = checker.all_cases
+
+        def shifted(made=None):
+            # 作り直すと 1 件の ID がずれる一覧(合格にしてはいけない)。
+            cases = original(made)
+            return [checker.dataclasses.replace(cases[0], id=cases[0].id + "-shifted"), *cases[1:]]
+        with patch.object(checker, "all_cases", shifted), self.assertRaises(checker.Failure):
+            checker.rebuild_cases(full, made)
+        # 一覧に同じ ID が 2 つできたときも失敗。
+        def doubled(made=None):
+            cases = original(made)
+            return cases + [cases[0]]
+        with patch.object(checker, "all_cases", doubled), self.assertRaises(checker.Failure) as caught:
+            checker.rebuild_cases(full, made)
+        self.assertIn(f"重なった ID ['{full[0].id}']", str(caught.exception))
+
+    def test_new_groups_are_required(self):
+        for group in ("checkbox", "snapshot-file", "json-depth"):
+            self.assertIn(group, checker.REQUIRED_GROUPS)
 
 
 class FrameTableTests(unittest.TestCase):
@@ -340,7 +422,15 @@ class LiveTests(unittest.TestCase):
         return checker.Context(this_python(), self.fixture(mode), self.probe, self.shim, cases)
 
     def test_identity_fixture_passes(self):
+        body = checker.CHECK_BODY
         for case in (arg_error("control-args"), preflight("control-preflight"), snapshot("control-snapshot"),
+                     checker.check_case("control-check", "checkbox", body, body.replace("- [ ] 変更する",
+                                                                                     "- [x] 変更する")),
+                     checker.check_case("control-check-stop", "checkbox", body, body + "x\n"),
+                     checker.check_case("control-check-fifo", "snapshot-file", body, body,
+                                        files={"p.json": {"kind": "fifo"}},
+                                        argv=["check-checkboxes", "--snapshot", "p.json", "--body-file", "b.md",
+                                              "--expect-body-sha256", checker.body_sha(body)]),
                      preflight("control-fd3", fd3=True, block=(signal.SIGUSR1,)),
                      preflight("control-shim", shim="fd=1,nth=1,action=short,bytes=3"),
                      checker.Case("control-help", "help", ["-h"], stdout="pty", pty_columns=60)):

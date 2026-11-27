@@ -1,8 +1,20 @@
 //! R4J(#498)の単体検査(Python を使わない)。部品の表と折り返しと数の読み方を、旧版と本家 3.10.11 の実測の
 //! 固定期待で確かめる。旧版と Rust の全体の比較は、tests/issue_body.rs の `--r4j-compare`(native/ci/check_r4j.py)。
 #[path = "../src/commands/issue_body/mod.rs"]
-#[allow(dead_code)]
+#[allow(dead_code, clippy::duplicate_mod)]
 mod issue_body;
+
+#[path = "../src/commands/task_digest/mod.rs"]
+// フェンスの判定と本文ダイジェスト(normalize)だけを使う。task-digest の入口の部品は使わない。
+// issue_body と同じ resolve_task_dir の bytes.rs・unicode.rs を読み込む(R4A の残りの example と同じ)。
+#[allow(dead_code, unused_imports, clippy::duplicate_mod)]
+pub mod task_digest_definition;
+
+// 製品の `commands` の形を、検査の入口の中に作る(登録表には載せない)。issue_body は
+// `crate::commands::task_digest::normalize` を使う(R4A の残りの candidate_keys と同じ経路)。
+mod commands {
+    pub use super::task_digest_definition as task_digest;
+}
 
 use issue_body::Limits;
 use issue_body::args::{self, negative_number, python_int, terminal_columns, wrap};
@@ -25,11 +37,13 @@ fn legacy_lines(relative: &str) -> Vec<String> {
 #[test]
 fn legacy_frames_match_the_legacy_lines() {
     let issue_body = legacy_lines("do-task/scripts/issue-body.py");
+    let task_digest = legacy_lines("create-task/scripts/task-digest.py");
     let mut seen = 0;
     for frame in frames::ALL {
         let lines = match frame.file {
             "issue-body.py" => &issue_body,
-            "argparse.py" => continue,
+            "task-digest.py" => &task_digest,
+            "argparse.py" | "json/__init__.py" | "json/decoder.py" => continue,
             other => panic!("表に無い固定名: {other}"),
         };
         assert_eq!(lines[frame.line as usize - 1], frame.source, "{frame:?}");
@@ -450,4 +464,377 @@ fn int_limit_message_is_the_measured_text() {
         args::int_limit_message(4300, 4301),
         "Exceeds the limit (4300) for integer string conversion: value has 4301 digits; use sys.set_int_max_str_digits() to increase the limit"
     );
+}
+
+// ---------------------------------------------------------------- 単位 2
+
+/// 本家 3.10.11 で作った固定期待(native/fixtures/r4j/values.json。比較器が作り直して一致を確かめる)。
+fn values() -> serde_json::Value {
+    let path = root().join("native/fixtures/r4j/values.json");
+    serde_json::from_slice(&std::fs::read(path).expect("固定期待を読めない"))
+        .expect("固定期待が JSON でない")
+}
+
+fn codes(value: &serde_json::Value) -> Vec<u32> {
+    value
+        .as_array()
+        .expect("符号位置の列")
+        .iter()
+        .map(|code| code.as_u64().expect("符号位置") as u32)
+        .collect()
+}
+
+#[test]
+fn fixture_is_from_upstream_3_10_11() {
+    let values = values();
+    assert_eq!(values["python"], "3.10.11");
+    assert_eq!(values["unidata_version"], "13.0.0");
+}
+
+#[test]
+fn character_tables_match_python() {
+    use issue_body::r4a::chars;
+    use issue_body::values;
+    let fixture = values();
+    let all = 0..0x110000u32;
+    let spaces: Vec<u32> = all
+        .clone()
+        .filter(|&c| issue_body::unicode_space(c))
+        .collect();
+    assert_eq!(spaces, codes(&fixture["isspace"]));
+    assert_eq!(
+        all.clone()
+            .filter(|&c| chars::is_space(c))
+            .collect::<Vec<_>>(),
+        spaces
+    );
+    assert_eq!(values::LINE_BREAKS.to_vec(), codes(&fixture["splitlines"]));
+    assert_eq!(
+        values::NFKC_NETLOC_SEPARATORS.to_vec(),
+        codes(&fixture["nfkc_netloc"])
+    );
+    assert_eq!(
+        values::NON_ASCII_LOWER_TO_ASCII.to_vec(),
+        codes(&fixture["lower_ascii"])
+    );
+    let mut printable = vec![false; 0x110000];
+    for range in fixture["printable"].as_array().unwrap() {
+        let pair = codes(range);
+        for code in pair[0]..=pair[1] {
+            printable[code as usize] = true;
+        }
+    }
+    for code in all.clone() {
+        let inside = printable[code as usize];
+        assert_eq!(issue_body::printable(code), inside, "{code:#x}");
+        assert_eq!(chars::is_printable(code), inside, "{code:#x}");
+    }
+    let mut decimals = std::collections::HashMap::new();
+    for pair in fixture["decimal"].as_array().unwrap() {
+        let pair = codes(pair);
+        decimals.insert(pair[0], pair[1]);
+    }
+    for code in all {
+        let want = decimals.get(&code).copied();
+        assert_eq!(issue_body::decimal(code).map(u32::from), want, "{code:#x}");
+        if !(0xd800..=0xdfff).contains(&code) {
+            assert_eq!(chars::decimal_value(code), want, "{code:#x}");
+        }
+    }
+}
+
+#[test]
+fn edit_time_matches_python() {
+    use issue_body::r4a::json::PyJson;
+    use issue_body::values::edit_time;
+    for case in values()["edit_time"].as_array().unwrap() {
+        let text = codes(&case[0]);
+        let got = edit_time(&PyJson::String(text.clone())).map(|t| {
+            vec![
+                t.year,
+                t.month,
+                t.day,
+                t.hour,
+                t.minute,
+                t.second,
+                t.microsecond,
+            ]
+        });
+        let want = case[1].as_array().map(|_| codes(&case[1]));
+        assert_eq!(got, want, "{text:?}");
+    }
+    // 文字列でない値は読めない。
+    assert_eq!(edit_time(&PyJson::Null), None);
+}
+
+#[test]
+fn patterns_match_python() {
+    use issue_body::values::{is_edit_time_text, is_login, is_repo, is_sha};
+    for case in values()["patterns"].as_array().unwrap() {
+        let text = codes(&case[0]);
+        assert_eq!(is_repo(&text), case[1].as_bool().unwrap(), "REPO {text:?}");
+        assert_eq!(is_sha(&text), case[2].as_bool().unwrap(), "SHA {text:?}");
+        assert_eq!(
+            is_login(&text),
+            case[3].as_bool().unwrap(),
+            "LOGIN {text:?}"
+        );
+        assert_eq!(
+            is_edit_time_text(&text),
+            case[4].as_bool().unwrap(),
+            "EDIT_TIME {text:?}"
+        );
+    }
+}
+
+#[test]
+fn checkbox_pattern_matches_python() {
+    use issue_body::values::checkbox;
+    for case in values()["checkbox"].as_array().unwrap() {
+        let line = codes(&case[0]);
+        let want = case[1].as_array().map(|pair| {
+            (
+                pair[0].as_u64().unwrap() as usize,
+                pair[1].as_u64().unwrap() as u32,
+            )
+        });
+        assert_eq!(checkbox(&line), want, "{line:?}");
+    }
+}
+
+#[test]
+fn splitlines_matches_python() {
+    use issue_body::values::splitlines;
+    for case in values()["splitlines_cases"].as_array().unwrap() {
+        let text = codes(&case[0]);
+        let keep: Vec<Vec<u32>> = case[1].as_array().unwrap().iter().map(codes).collect();
+        let drop: Vec<Vec<u32>> = case[2].as_array().unwrap().iter().map(codes).collect();
+        assert_eq!(splitlines(&text, true), keep, "{text:?}");
+        assert_eq!(splitlines(&text, false), drop, "{text:?}");
+    }
+}
+
+#[test]
+fn python_equality_matches_python() {
+    use issue_body::r4a::json::{JsonPolicy, loads_text};
+    use issue_body::values::{from_str, py_eq};
+    for case in values()["eq"].as_array().unwrap() {
+        let parse = |text: &serde_json::Value| {
+            loads_text(&from_str(text.as_str().unwrap()), JsonPolicy::default()).unwrap()
+        };
+        let (a, b) = (parse(&case[0]), parse(&case[1]));
+        assert_eq!(py_eq(&a, &b, false), case[2].as_bool().unwrap(), "{case}");
+        assert_eq!(py_eq(&a, &b, true), case[3].as_bool().unwrap(), "{case}");
+    }
+}
+
+#[test]
+fn open_containers_skips_strings_and_closed_containers() {
+    use issue_body::pyjson::open_containers;
+    use issue_body::values::from_str;
+    let count = |text: &str| open_containers(&from_str(text), text.chars().count());
+    assert_eq!(count("{\"a\": [[]], \"b\": ["), 2);
+    assert_eq!(count("{\"s\": \"a\\\"[{\", \"b\": ["), 2);
+    assert_eq!(count("{\"s\": \"\\\\\", \"b\": ["), 2);
+    assert_eq!(count("[1 "), 1);
+    // 位置の字は数えない。
+    let text = from_str("[[1 [");
+    assert_eq!(open_containers(&text, 4), 2);
+}
+
+/// 上限の近くの読取りの誤りは、r = L − c が 0・1・2 のときだけ RecursionError になる(本家 3.10.11 の実測)。
+#[test]
+fn near_limit_errors_become_recursion_errors() {
+    use issue_body::pyjson::{LoadsError, loads};
+    use issue_body::values::from_str;
+    let depth = 990;
+    let text = |c: usize| from_str(&format!("{{\"a\": {}1 2", "[".repeat(c - 1)));
+    let kind = |c: usize| match loads(&text(c), depth, 4300) {
+        Err(LoadsError::Recursion(frames, exception)) => {
+            format!("{}:{}", frames.len(), exception.value)
+        }
+        Err(LoadsError::Value(raised)) => format!("value:{}", raised.0[0].exception.type_name),
+        Ok(_) => "ok".to_owned(),
+    };
+    assert_eq!(kind(987), "value:json.decoder.JSONDecodeError");
+    assert_eq!(
+        kind(988),
+        "4:maximum recursion depth exceeded while calling a Python object"
+    );
+    assert_eq!(kind(989), "3:maximum recursion depth exceeded");
+    assert_eq!(
+        kind(990),
+        "3:maximum recursion depth exceeded while calling a Python object"
+    );
+    let value = |c: usize| from_str(&format!("{{\"a\": {}x", "[".repeat(c - 1)));
+    assert!(matches!(
+        loads(&value(990), depth, 4300),
+        Err(LoadsError::Value(_))
+    ));
+}
+
+#[test]
+fn check_checkboxes_counts_and_rejects() {
+    use issue_body::checkbox::check_checkboxes;
+    use issue_body::values::from_str;
+    let body = from_str("- [X] a\n- [ ] b\n```\n- [ ] c\n```\n");
+    let after = from_str("- [X] a\n- [x] b\n```\n- [ ] c\n```\n");
+    let counts = check_checkboxes(&body, &after, &[]).unwrap();
+    assert_eq!(
+        (counts.changed, counts.total, counts.complete_before),
+        (1, 2, 1)
+    );
+    let inside = from_str("- [X] a\n- [ ] b\n```\n- [x] c\n```\n");
+    assert!(check_checkboxes(&body, &inside, &[]).is_err());
+    let unclosed = from_str("```\n");
+    let error = check_checkboxes(&unclosed, &unclosed, &[]).unwrap_err();
+    assert_eq!(
+        error.catch,
+        issue_body::errors::Catch::Issue("閉じていないコードフェンスがある".to_owned())
+    );
+}
+
+#[test]
+fn encode_and_decode_error_messages() {
+    use issue_body::errors::{utf8_decode_error, utf8_encode_error};
+    assert_eq!(
+        utf8_decode_error(b"\xff").unwrap().value,
+        "'utf-8' codec can't decode byte 0xff in position 0: invalid start byte"
+    );
+    assert_eq!(
+        utf8_decode_error(b"ab\xe3\x81").unwrap().value,
+        "'utf-8' codec can't decode bytes in position 2-3: unexpected end of data"
+    );
+    assert_eq!(
+        utf8_decode_error(b"\xe3\x81x").unwrap().value,
+        "'utf-8' codec can't decode bytes in position 0-1: invalid continuation byte"
+    );
+    assert_eq!(
+        utf8_decode_error(b"\xed\xa0\x80").unwrap().value,
+        "'utf-8' codec can't decode byte 0xed in position 0: invalid continuation byte"
+    );
+    assert_eq!(utf8_decode_error(b"ok"), None);
+    let text = [u32::from(b'a'), 0xd800, 0xdc00];
+    assert_eq!(
+        utf8_encode_error(&text, 1, 2).value,
+        "'utf-8' codec can't encode character '\\ud800' in position 1: surrogates not allowed"
+    );
+    assert_eq!(
+        utf8_encode_error(&text, 1, 3).value,
+        "'utf-8' codec can't encode characters in position 1-2: surrogates not allowed"
+    );
+}
+
+/// 「維持する動作」4 の表の 4 つの場所ごとに、入れ子の上限と上限+1(配列・辞書・定数)。
+#[test]
+fn json_depth_limits_per_site() {
+    use issue_body::pyjson::{
+        FETCH_DEPTH, LoadsError, PERMISSION_DEPTH, PREFLIGHT_PERMISSION_DEPTH, SNAPSHOT_DEPTH,
+        loads,
+    };
+    use issue_body::values::from_str;
+    let sites = [
+        ("preflight の permission", PREFLIGHT_PERMISSION_DEPTH, 991),
+        ("update・create の permission", PERMISSION_DEPTH, 990),
+        ("fetch の gh の応答", FETCH_DEPTH, 990),
+        ("read_snapshot", SNAPSHOT_DEPTH, 990),
+    ];
+    let recursion = |text: &str, depth: usize| -> Option<String> {
+        match loads(&from_str(text), depth, 4300) {
+            Err(LoadsError::Recursion(_, exception)) => Some(exception.value),
+            _ => None,
+        }
+    };
+    for (name, depth, expected) in sites {
+        assert_eq!(depth, expected, "{name}");
+        let arrays = |total: usize| {
+            format!(
+                "{{\"a\": {}{}}}",
+                "[".repeat(total - 1),
+                "]".repeat(total - 1)
+            )
+        };
+        let dicts = |total: usize| format!("{}1{}", "{\"a\": ".repeat(total), "}".repeat(total));
+        let constant = |open: usize| {
+            format!(
+                "{{\"a\": {}NaN{}}}",
+                "[".repeat(open - 1),
+                "]".repeat(open - 1)
+            )
+        };
+        assert_eq!(recursion(&arrays(depth), depth), None, "{name}");
+        assert_eq!(
+            recursion(&arrays(depth + 1), depth).as_deref(),
+            Some(
+                "maximum recursion depth exceeded while decoding a JSON array from a unicode string"
+            ),
+            "{name}"
+        );
+        assert_eq!(recursion(&dicts(depth), depth), None, "{name}");
+        assert_eq!(
+            recursion(&dicts(depth + 1), depth).as_deref(),
+            Some(
+                "maximum recursion depth exceeded while decoding a JSON object from a unicode string"
+            ),
+            "{name}"
+        );
+        assert_eq!(
+            recursion(&constant(depth), depth).as_deref(),
+            Some("maximum recursion depth exceeded while calling a Python object"),
+            "{name}"
+        );
+        assert_eq!(recursion(&constant(depth - 1), depth), None, "{name}");
+    }
+}
+
+/// 単体検査のスレッド(2 MiB のスタック)でも、上限の近くの入れ子を読める。
+#[test]
+fn deep_json_fits_a_test_thread_stack() {
+    use issue_body::pyjson::loads;
+    use issue_body::values::from_str;
+    let text = from_str(&format!(
+        "{{\"a\": {}{}}}",
+        "[".repeat(990),
+        "]".repeat(990)
+    ));
+    let handle = std::thread::Builder::new()
+        .stack_size(2 * 1024 * 1024)
+        .spawn(move || loads(&text, 991, 4300).is_ok())
+        .unwrap();
+    assert!(handle.join().unwrap());
+}
+
+/// 孤立 surrogate を含む本文でも panic せず、U+FFFD に替えた本文と同じ判定になる(呼出元では raw_sha が先に止める)。
+#[test]
+fn check_checkboxes_does_not_panic_on_lone_surrogates() {
+    use issue_body::checkbox::{check_checkboxes, fence_text};
+    use issue_body::values::from_str;
+    assert_eq!(fence_text(&[0x60, 0xd800, 0x41]), "`\u{fffd}A");
+    let with = |text: &str| -> Vec<u32> {
+        text.chars()
+            .map(|c| {
+                if c == '\u{fffd}' {
+                    0xd800
+                } else {
+                    u32::from(c)
+                }
+            })
+            .collect()
+    };
+    for (before, after) in [
+        (
+            "```\u{fffd}\n- [ ] a\n```\n- [ ] b\u{fffd}\n",
+            "```\u{fffd}\n- [ ] a\n```\n- [x] b\u{fffd}\n",
+        ),
+        ("\u{fffd}```\n- [ ] a\n", "\u{fffd}```\n- [x] a\n"),
+        ("```\n- [ ] a\n```\u{fffd}\n", "```\n- [ ] a\n```\u{fffd}\n"),
+    ] {
+        let replaced = check_checkboxes(&from_str(before), &from_str(after), &[]);
+        let surrogate = check_checkboxes(&with(before), &with(after), &[]);
+        assert_eq!(
+            replaced.map_err(|e| e.catch),
+            surrogate.map_err(|e| e.catch),
+            "{before:?}"
+        );
+    }
 }

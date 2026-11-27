@@ -14,8 +14,20 @@
 //!   (比較の合格とは数えない)。
 #[path = "../src/commands/issue_body/mod.rs"]
 // 部品のうち、単体検査(tests/issue_body_units.rs)と後の単位だけが使う関数がある。
-#[allow(dead_code)]
+#[allow(dead_code, clippy::duplicate_mod)]
 mod issue_body;
+
+#[path = "../src/commands/task_digest/mod.rs"]
+// フェンスの判定と本文ダイジェスト(normalize)だけを使う。task-digest の入口の部品は使わない。
+// issue_body と同じ resolve_task_dir の bytes.rs・unicode.rs を読み込む(R4A の残りの example と同じ)。
+#[allow(dead_code, unused_imports, clippy::duplicate_mod)]
+pub mod task_digest_definition;
+
+// 製品の `commands` の形を、検査の入口の中に作る(登録表には載せない)。issue_body は
+// `crate::commands::task_digest::normalize` を使う(R4A の残りの candidate_keys と同じ経路)。
+mod commands {
+    pub use super::task_digest_definition as task_digest;
+}
 
 use dev_workflow_platform::check_links::{capture_before_main, captured_before_main};
 use issue_body::Limits;

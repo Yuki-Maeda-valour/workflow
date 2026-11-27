@@ -46,6 +46,9 @@ pub mod frames {
 
     pub const LEGACY: &str = "issue-body.py";
     pub const ARGPARSE: &str = "argparse.py";
+    pub const TASK_DIGEST: &str = "task-digest.py";
+    pub const JSON_INIT: &str = "json/__init__.py";
+    pub const JSON_DECODER: &str = "json/decoder.py";
 
     // ---- 旧版
     pub const MODULE: Frame = Frame::new(LEGACY, 519, "<module>", "    sys.exit(main())");
@@ -248,6 +251,329 @@ pub mod frames {
         "        self.exit(2, _('%(prog)s: error: %(message)s\\n') % args)",
     );
 
+    // ---- 単位 2(check-checkboxes・控え・JSON・本文の読取り)
+    pub const MAIN_RUN: Frame = Frame::new(LEGACY, 503, "main", "        result = run(args)");
+    pub const MAIN_STOP: Frame = Frame::new(
+        LEGACY,
+        512,
+        "main",
+        "        print(f\"停止: {message}\", file=sys.stderr)",
+    );
+    pub const MAIN_PRINT_RESULT: Frame = Frame::new(
+        LEGACY,
+        514,
+        "main",
+        "    print(json.dumps(result, ensure_ascii=False))",
+    );
+    pub const RUN_UPDATE_CALL: Frame =
+        Frame::new(LEGACY, 452, "run", "        return run_update(args)");
+    pub const RUN_UPDATE_SNAPSHOT: Frame = Frame::new(
+        LEGACY,
+        368,
+        "run_update",
+        "    before = read_snapshot(args.snapshot, args.expect_body_sha256)",
+    );
+    pub const RUN_UPDATE_BODY: Frame = Frame::new(
+        LEGACY,
+        369,
+        "run_update",
+        "    body = read_text(args.body_file)",
+    );
+    pub const RUN_UPDATE_CHECK: Frame = Frame::new(
+        LEGACY,
+        371,
+        "run_update",
+        "        return check_checkboxes(before[\"body\"], body)",
+    );
+    pub const READ_SNAPSHOT_JSON: Frame = Frame::new(
+        LEGACY,
+        286,
+        "read_snapshot",
+        "    value = json_object(read_text(path).encode(\"utf-8\"))",
+    );
+    pub const READ_SNAPSHOT_SHA: Frame = Frame::new(
+        LEGACY,
+        291,
+        "read_snapshot",
+        "            or not SHA.fullmatch(expected_sha)):",
+    );
+    pub const READ_SNAPSHOT_FORMAT: Frame = Frame::new(
+        LEGACY,
+        292,
+        "read_snapshot",
+        "        raise IssueError(\"本文の控えまたは期待する SHA-256 の形式が不正\")",
+    );
+    pub const READ_SNAPSHOT_HISTORY: Frame = Frame::new(
+        LEGACY,
+        294,
+        "read_snapshot",
+        "        raise IssueError(\"編集履歴を確認した控えが必要。snapshot で再取得してください\")",
+    );
+    pub const READ_SNAPSHOT_KEYS: Frame = Frame::new(
+        LEGACY,
+        296,
+        "read_snapshot",
+        "        raise IssueError(\"本文の控えに作者・編集者・実行者・編集履歴がない。再取得してください\")",
+    );
+    pub const READ_SNAPSHOT_FRESH: Frame = Frame::new(
+        LEGACY,
+        297,
+        "read_snapshot",
+        "    fresh = snapshot(value[\"repo\"], value[\"issue\"], value[\"title\"], value[\"body\"],",
+    );
+    pub const READ_SNAPSHOT_MISMATCH: Frame = Frame::new(
+        LEGACY,
+        302,
+        "read_snapshot",
+        "        raise IssueError(\"本文の控えが取得時の値と一致しない\")",
+    );
+    pub const READ_TEXT_READ: Frame = Frame::new(
+        LEGACY,
+        280,
+        "read_text",
+        "        return digest.read_path(path).decode(\"utf-8\")",
+    );
+    pub const READ_TEXT_RAISE: Frame = Frame::new(
+        LEGACY,
+        282,
+        "read_text",
+        "        raise IssueError(\"入力が通常ファイルでない\") from exc",
+    );
+    pub const JSON_OBJECT_LOADS: Frame = Frame::new(
+        LEGACY,
+        128,
+        "json_object",
+        "        result = json.loads(raw.decode(\"utf-8\"))",
+    );
+    pub const JSON_OBJECT_RAISE: Frame = Frame::new(
+        LEGACY,
+        130,
+        "json_object",
+        "        raise IssueError(\"JSON として読めない応答または控え\") from exc",
+    );
+    pub const JSON_OBJECT_NOT_DICT: Frame = Frame::new(
+        LEGACY,
+        132,
+        "json_object",
+        "        raise IssueError(\"JSON の応答または控えがオブジェクトでない\")",
+    );
+    pub const RAW_SHA: Frame = Frame::new(
+        LEGACY,
+        70,
+        "raw_sha",
+        "    return hashlib.sha256(body.encode(\"utf-8\")).hexdigest()",
+    );
+    pub const ACTOR_LOGIN_RAISE: Frame = Frame::new(
+        LEGACY,
+        207,
+        "actor_login",
+        "        raise IssueError(\"Issue の作者・編集者または実行者を取得できない。実行せず人に確認してください\")",
+    );
+    pub const EDIT_TIME_RAISE: Frame = Frame::new(
+        LEGACY,
+        217,
+        "edit_time",
+        "    raise IssueError(\"Issue の編集日時を確認できない。実行せず人に確認してください\")",
+    );
+    pub const SNAPSHOT_BOT: Frame = Frame::new(
+        LEGACY,
+        224,
+        "snapshot",
+        "        raise IssueError(\"Issue の作者の種類を確認できない\")",
+    );
+    pub const SNAPSHOT_AUTHOR: Frame = Frame::new(
+        LEGACY,
+        225,
+        "snapshot",
+        "    actor_login({\"login\": author, \"is_bot\": author_is_bot}, cli_author=True)",
+    );
+    pub const SNAPSHOT_VIEWER: Frame = Frame::new(
+        LEGACY,
+        226,
+        "snapshot",
+        "    actor_login({\"login\": viewer})",
+    );
+    pub const SNAPSHOT_EDITOR: Frame = Frame::new(
+        LEGACY,
+        228,
+        "snapshot",
+        "        actor_login({\"login\": editor})",
+    );
+    pub const SNAPSHOT_EDITOR_PAIR: Frame = Frame::new(
+        LEGACY,
+        231,
+        "snapshot",
+        "        raise IssueError(\"Issue の最終編集者と編集日時を確認できない。実行せず人に確認してください\")",
+    );
+    pub const SNAPSHOT_EDITS_LIST: Frame = Frame::new(
+        LEGACY,
+        233,
+        "snapshot",
+        "        raise IssueError(\"Issue の編集履歴を確認できない\")",
+    );
+    pub const SNAPSHOT_EDIT_SHAPE: Frame = Frame::new(
+        LEGACY,
+        236,
+        "snapshot",
+        "            raise IssueError(\"Issue の編集履歴を確認できない\")",
+    );
+    pub const SNAPSHOT_EDIT_EDITOR: Frame = Frame::new(
+        LEGACY,
+        237,
+        "snapshot",
+        "        actor_login({\"login\": edit[\"editor\"]})",
+    );
+    pub const SNAPSHOT_EDIT_TIME: Frame = Frame::new(
+        LEGACY,
+        238,
+        "snapshot",
+        "        edit_time(edit[\"edited_at\"])",
+    );
+    pub const SNAPSHOT_UNEDITED: Frame = Frame::new(
+        LEGACY,
+        241,
+        "snapshot",
+        "            raise IssueError(\"未編集の Issue に編集履歴がある\")",
+    );
+    pub const SNAPSHOT_LATEST: Frame = Frame::new(
+        LEGACY,
+        243,
+        "snapshot",
+        "        latest = edit_time(last_edited_at)",
+    );
+    pub const SNAPSHOT_HISTORY: Frame = Frame::new(
+        LEGACY,
+        247,
+        "snapshot",
+        "            raise IssueError(\"Issue の最終編集と編集履歴が一致しない\")",
+    );
+    pub const SNAPSHOT_SHA: Frame = Frame::new(
+        LEGACY,
+        252,
+        "snapshot",
+        "        \"body_sha256\": raw_sha(body), \"task_digest\": body_digest(body),",
+    );
+    pub const CHECK_LINES: Frame = Frame::new(
+        LEGACY,
+        310,
+        "check_checkboxes",
+        "        raise IssueError(\"チェック以外の変更がある(行数)\")",
+    );
+    pub const CHECK_FENCES: Frame = Frame::new(
+        LEGACY,
+        315,
+        "check_checkboxes",
+        "        fenced = digest._fence_flags(",
+    );
+    pub const CHECK_FENCE_RAISE: Frame = Frame::new(
+        LEGACY,
+        319,
+        "check_checkboxes",
+        "        raise IssueError(str(exc)) from exc",
+    );
+    pub const CHECK_NOT_CHECKBOX: Frame = Frame::new(
+        LEGACY,
+        331,
+        "check_checkboxes",
+        "            raise IssueError(\"チェック以外の変更がある。許すのはフェンス外の - [ ] から - [x] だけ\")",
+    );
+    pub const CHECK_CHANGED: Frame = Frame::new(
+        LEGACY,
+        334,
+        "check_checkboxes",
+        "            raise IssueError(\"チェック以外の変更がある。行の本文と改行は変えられない\")",
+    );
+    pub const READ_PATH_STAT: Frame = Frame::new(
+        TASK_DIGEST,
+        95,
+        "read_path",
+        "    if not stat.S_ISREG(os.stat(path).st_mode):",
+    );
+    pub const READ_PATH_NOT_REGULAR: Frame = Frame::new(
+        TASK_DIGEST,
+        96,
+        "read_path",
+        "        raise DigestError(\"入力パスが通常ファイルでない\")",
+    );
+    pub const READ_PATH_OPEN: Frame = Frame::new(
+        TASK_DIGEST,
+        97,
+        "read_path",
+        "    fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK)",
+    );
+    pub const READ_PATH_FSTAT: Frame = Frame::new(
+        TASK_DIGEST,
+        99,
+        "read_path",
+        "        opened = os.fstat(fd)",
+    );
+    pub const READ_PATH_NOT_REGULAR_FD: Frame = Frame::new(
+        TASK_DIGEST,
+        101,
+        "read_path",
+        "            raise DigestError(\"入力パスが通常ファイルでない\")",
+    );
+    pub const READ_PATH_READ: Frame = Frame::new(
+        TASK_DIGEST,
+        103,
+        "read_path",
+        "            return source.read()",
+    );
+    pub const FENCE_INDENT: Frame = Frame::new(
+        TASK_DIGEST,
+        40,
+        "_fence_flags",
+        "                raise DigestError(\"対応外の字下げのコードフェンスがある(半角スペースは0〜3個、タブは不可)\")",
+    );
+    pub const FENCE_UNCLOSED: Frame = Frame::new(
+        TASK_DIGEST,
+        50,
+        "_fence_flags",
+        "        raise DigestError(\"閉じていないコードフェンスがある\")",
+    );
+    pub const LOADS_BOM: Frame = Frame::new(
+        JSON_INIT,
+        335,
+        "loads",
+        "            raise JSONDecodeError(\"Unexpected UTF-8 BOM (decode using utf-8-sig)\",",
+    );
+    pub const LOADS: Frame = Frame::new(
+        JSON_INIT,
+        346,
+        "loads",
+        "        return _default_decoder.decode(s)",
+    );
+    pub const DECODE: Frame = Frame::new(
+        JSON_DECODER,
+        337,
+        "decode",
+        "        obj, end = self.raw_decode(s, idx=_w(s, 0).end())",
+    );
+    pub const DECODE_EXTRA: Frame = Frame::new(
+        JSON_DECODER,
+        340,
+        "decode",
+        "            raise JSONDecodeError(\"Extra data\", s, end)",
+    );
+    pub const RAW_DECODE_SCAN: Frame = Frame::new(
+        JSON_DECODER,
+        353,
+        "raw_decode",
+        "            obj, end = self.scan_once(s, idx)",
+    );
+    pub const RAW_DECODE_VALUE: Frame = Frame::new(
+        JSON_DECODER,
+        355,
+        "raw_decode",
+        "            raise JSONDecodeError(\"Expecting value\", s, err.value) from None",
+    );
+    pub const DECODER_INIT: Frame = Frame::new(
+        JSON_DECODER,
+        32,
+        "__init__",
+        "        lineno = doc.count('\\n', 0, pos) + 1",
+    );
+
     /// 表の全部(単体検査と比較器が、元の行と照らす)。
     pub const ALL: &[Frame] = &[
         MODULE,
@@ -286,6 +612,61 @@ pub mod frames {
         EXIT_PRINTS,
         ERROR_USAGE,
         ERROR_EXIT,
+        MAIN_RUN,
+        MAIN_STOP,
+        MAIN_PRINT_RESULT,
+        RUN_UPDATE_CALL,
+        RUN_UPDATE_SNAPSHOT,
+        RUN_UPDATE_BODY,
+        RUN_UPDATE_CHECK,
+        READ_SNAPSHOT_JSON,
+        READ_SNAPSHOT_SHA,
+        READ_SNAPSHOT_FORMAT,
+        READ_SNAPSHOT_HISTORY,
+        READ_SNAPSHOT_KEYS,
+        READ_SNAPSHOT_FRESH,
+        READ_SNAPSHOT_MISMATCH,
+        READ_TEXT_READ,
+        READ_TEXT_RAISE,
+        JSON_OBJECT_LOADS,
+        JSON_OBJECT_RAISE,
+        JSON_OBJECT_NOT_DICT,
+        RAW_SHA,
+        ACTOR_LOGIN_RAISE,
+        EDIT_TIME_RAISE,
+        SNAPSHOT_BOT,
+        SNAPSHOT_AUTHOR,
+        SNAPSHOT_VIEWER,
+        SNAPSHOT_EDITOR,
+        SNAPSHOT_EDITOR_PAIR,
+        SNAPSHOT_EDITS_LIST,
+        SNAPSHOT_EDIT_SHAPE,
+        SNAPSHOT_EDIT_EDITOR,
+        SNAPSHOT_EDIT_TIME,
+        SNAPSHOT_UNEDITED,
+        SNAPSHOT_LATEST,
+        SNAPSHOT_HISTORY,
+        SNAPSHOT_SHA,
+        CHECK_LINES,
+        CHECK_FENCES,
+        CHECK_FENCE_RAISE,
+        CHECK_NOT_CHECKBOX,
+        CHECK_CHANGED,
+        READ_PATH_STAT,
+        READ_PATH_NOT_REGULAR,
+        READ_PATH_OPEN,
+        READ_PATH_FSTAT,
+        READ_PATH_NOT_REGULAR_FD,
+        READ_PATH_READ,
+        FENCE_INDENT,
+        FENCE_UNCLOSED,
+        LOADS_BOM,
+        LOADS,
+        DECODE,
+        DECODE_EXTRA,
+        RAW_DECODE_SCAN,
+        RAW_DECODE_VALUE,
+        DECODER_INIT,
     ];
 }
 
@@ -352,6 +733,16 @@ pub struct Raised(pub Vec<Traceback>);
 impl Raised {
     pub fn single(frames: Vec<Frame>, exception: Exception) -> Self {
         Self(vec![Traceback::new(frames, exception)])
+    }
+
+    /// `raise … from 前` の例外を、今までの連鎖の後ろにつなぐ。
+    pub fn caused(mut self, frames: Vec<Frame>, exception: Exception) -> Self {
+        self.0.push(Traceback {
+            frames,
+            exception,
+            link: Link::Cause,
+        });
+        self
     }
 
     /// `except` の中で起きた例外を、今までの連鎖の後ろにつなぐ。

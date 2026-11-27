@@ -27,12 +27,14 @@ from __future__ import annotations
 
 import argparse
 import ast
+import collections
 import concurrent.futures
 import dataclasses
 import difflib
 import errno
 import fcntl
 import hashlib
+import importlib.util
 import json
 import os
 import pty
@@ -108,8 +110,10 @@ PREPARE_TIMEOUT = 10
 # 終わった後に子が残っていないかを待つ上限(秒)。親に回収された子は待たずに消えている。
 LEFTOVER_WAIT = 5
 # 単位ごとに足す群(設計の「単位の分け方」)。群の件数が 0 なら失敗にする。
-REQUIRED_GROUPS = ("args", "help", "startup", "output")
-GROUP_TITLES = {"args": "引数", "help": "help", "startup": "起動", "output": "出力"}
+REQUIRED_GROUPS = ("args", "help", "startup", "output", "checkbox", "snapshot-file", "json-depth")
+GROUP_TITLES = {"args": "引数", "help": "help", "startup": "起動", "output": "出力", "checkbox": "チェックの確かめ",
+                "snapshot-file": "控えのファイル", "json-depth": "JSON の入れ子の上限"}
+VALUES_FIXTURE = ROOT / "native/fixtures/r4j/values.json"
 
 # Mac で流せない件の閉じた一覧(設計の Task 1.3)。ほかの未実施は失敗。
 SKIP_DEVFULL = "/dev/full が無い"
@@ -460,9 +464,7 @@ def prepare(root, case, ctx):
             restore_and_remove(path)
     (root / "work").mkdir(mode=0o700)
     for relative, data in case.files.items():
-        path = root / "work" / relative
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_bytes(raw(data))
+        make_input(os.path.join(os.fsencode(str(root / "work")), raw(relative)), data)
     (root / "bin").mkdir()
     (root / "fake").mkdir()
     (root / "records").mkdir()
@@ -473,6 +475,39 @@ def prepare(root, case, ctx):
         shutil.copy2(ctx.probe, root / "bin" / name)
         (root / "fake" / f"{name}.argv").write_bytes(head)
         (root / "fake" / f"{name}.json").write_text(json.dumps(case.fakes.get(name, {"responses": []})))
+
+
+def make_input(path, data):
+    """雛形の 1 つを作る。data はバイト列か {"kind": "dir" | "fifo" | "symlink" | "file", …}。
+
+    Mac で UTF-8 でない名前が拒否されたら、閉じた一覧の 2(未実施)にする。
+    """
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    try:
+        if isinstance(data, dict):
+            kind = data["kind"]
+            if kind == "dir":
+                os.mkdir(path, 0o700)
+            elif kind == "fifo":
+                os.mkfifo(path, 0o600)
+            elif kind == "symlink":
+                os.symlink(raw(data["target"]), path)
+            elif kind == "file":
+                with open(path, "xb") as stream:
+                    stream.write(raw(data.get("data", b"")))
+                os.chmod(path, data.get("mode", 0o600))
+            else:
+                raise Failure(f"知らない雛形の種類: {kind}")
+        else:
+            with open(path, "xb") as stream:
+                stream.write(raw(data))
+    except OSError as exc:
+        if MAC and exc.errno in (errno.EILSEQ, errno.EINVAL):
+            try:
+                os.fsdecode(path).encode("utf-8")
+            except UnicodeEncodeError:
+                raise Skip(SKIP_NON_UTF8) from exc
+        raise
 
 
 def restore_and_remove(path):
@@ -499,8 +534,12 @@ def snapshot(path):
                 result[relative] = (stat.S_IFMT(st.st_mode), stat.S_IMODE(st.st_mode), None, None, None)
                 continue
             if stat.S_ISREG(st.st_mode):
-                with open(full, "rb") as stream:
-                    content = stream.read()
+                try:
+                    with open(full, "rb") as stream:
+                        content = stream.read()
+                except PermissionError:
+                    # 読めない雛形(mode 000)は、大きさだけを見る。
+                    content = ("読めない", st.st_size)
             elif stat.S_ISLNK(st.st_mode):
                 content = os.readlink(full)
             else:
@@ -1285,8 +1324,495 @@ def output_cases():
     return cases
 
 
-def all_cases():
-    return args_cases() + help_cases() + startup_cases() + output_cases()
+# ---------------------------------------------------------------- 単体検査の固定期待(本家 3.10.11 で作り直す)
+
+# Python を使わない単体検査(tests/issue_body_units.rs)の期待。比較器が R4J_PYTHON で作り直し、
+# native/fixtures/r4j/values.json と同じかを確かめる(Task 2.1)。旧版の正規表現と edit_time は旧版のモジュールの実物を使う。
+VALUES_GENERATOR = r"""
+import importlib.util, json, sys, unicodedata
+spec = importlib.util.spec_from_file_location("issue_body_legacy", sys.argv[1])
+legacy = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(legacy)
+def surrogate(c):
+    return 0xd800 <= c <= 0xdfff
+def ranges(pred):
+    out, start = [], None
+    for c in range(0x110000):
+        if pred(c):
+            if start is None:
+                start = c
+        elif start is not None:
+            out.append([start, c - 1])
+            start = None
+    if start is not None:
+        out.append([start, 0x10ffff])
+    return out
+cps = lambda text: [ord(c) for c in text]
+result = {
+    "python": sys.version.split()[0],
+    "unidata_version": unicodedata.unidata_version,
+    "isspace": [c for c in range(0x110000) if chr(c).isspace()],
+    "splitlines": [c for c in range(0x110000) if ("a" + chr(c) + "b").splitlines() == ["a", "b"]],
+    "nfkc_netloc": [c for c in range(0x80, 0x110000) if not surrogate(c)
+                    and any(x in unicodedata.normalize("NFKC", chr(c)) for x in "/?#@:")],
+    "lower_ascii": [c for c in range(0x80, 0x110000) if not surrogate(c) and chr(c).lower().isascii()],
+    "printable": ranges(lambda c: chr(c).isprintable()),
+    "decimal": [[c, unicodedata.decimal(chr(c))] for c in range(0x110000)
+                if not surrogate(c) and unicodedata.decimal(chr(c), None) is not None],
+}
+def edit(text):
+    try:
+        value = legacy.edit_time(text)
+    except legacy.IssueError:
+        return None
+    return [value.year, value.month, value.day, value.hour, value.minute, value.second, value.microsecond]
+times = ["2026-01-02T03:04:05Z", "2026-01-02T03:04:05.123Z", "2026-01-02T03:04:05.123456Z",
+         "2026-01-02T03:04:05.1Z", "2026-01-02T03:04:05.12Z", "2026-01-02T03:04:05.1234Z",
+         "2026-01-02T03:04:05.12345Z", "2026-01-02T03:04:05.1234567Z", "2026-01-02T24:00:00Z",
+         "2026-01-02T23:60:00Z", "2026-01-02T23:59:60Z", "2024-02-29T00:00:00Z", "2026-02-29T00:00:00Z",
+         "2026-02-30T00:00:00Z", "2000-02-29T00:00:00Z", "1900-02-29T00:00:00Z", "0000-01-01T00:00:00Z",
+         "0001-01-01T00:00:00Z", "9999-12-31T23:59:59.999999Z", "2026-13-01T00:00:00Z", "2026-00-01T00:00:00Z",
+         "2026-01-00T00:00:00Z", "2026-04-31T00:00:00Z", "2026-01-02T03:04:05", "2026-01-02T03:04:05z",
+         "2026-01-02 03:04:05Z", "2026-01-02T03:04:05.Z", "2026-01-02T03:04:05+00:00",
+         "\uff12\uff10\uff12\uff16-01-02T03:04:05Z", "2026-01-02T03:04:05.\u0661\u0662\u0663Z",
+         "2026-01-02T03:04:05Z\n", " 2026-01-02T03:04:05Z", "2026-1-02T03:04:05Z", "20260-01-02T03:04:05Z", ""]
+result["edit_time"] = [[cps(t), edit(t)] for t in times]
+def match(pattern, text):
+    return bool(pattern.fullmatch(text))
+words = ["github.com/a/b", "github.com/a.b-c/d_e.f", "github.com/a/b/c", "github.com//b", "git_hub.com/a/b",
+         "github.com/a/b\n", "op", "a[bot]", "a[bot]x", "[bot]", "-a", "a-b_c.d", "A", "\u212a", "a b", "",
+         "0" * 64, "0" * 63, "0" * 65, "A" * 64, "g" * 64, "0" * 63 + "\n", "\u0661" * 64]
+result["patterns"] = [[cps(w), match(legacy.REPO, w), match(legacy.SHA, w), match(legacy.LOGIN, w),
+                       match(legacy.EDIT_TIME, w)] for w in words]
+lines = ["- [ ] a", "- [x] a", "- [X]", "- [ ]", "- [ ]\n", "- [ ]\r\n", "- [ ]\x0b", "- [ ]\x1c", "- [ ]\u2028",
+         "- [ ]\u3000", "- [ ]a", " \t- [ ] a", "\u3000- [ ] a", "-  [ ] a", "- [y] a", "* [ ] a", "- [ ]\x85",
+         "    - [x] a", "- [  ] a", "- []"]
+def checkbox(line):
+    found = legacy.CHECKBOX.match(line)
+    return None if not found else [found.start(2), ord(found.group(2))]
+result["checkbox"] = [[cps(line), checkbox(line)] for line in lines]
+texts = ["", "a", "a\n", "a\r\nb", "a\rb\n", "a\n\nb", "a\x0bb\x0cc\x1cd\x1de\x1ef\x85g\u2028h\u2029i",
+         "a\r\r\nb", "\n", "\r\n\r\n", "a\x1fb\u0085"]
+result["splitlines_cases"] = [[cps(t), [cps(x) for x in t.splitlines(True)], [cps(x) for x in t.splitlines()]]
+                              for t in texts]
+pairs = [("1", "1.0"), ("1", "true"), ("0", "false"), ("0", "-0.0"), ("NaN", "NaN"), ("[NaN]", "[NaN]"),
+         ("9007199254740993", "9007199254740992.0"), ("9007199254740992", "9007199254740992.0"),
+         ("1e400", "Infinity"), ("-1e400", "-Infinity"), ("Infinity", "Infinity"),
+         ("123456789012345678901234567890", "1.2345678901234568e+29"),
+         ("123456789012345677877719597056", "1.2345678901234568e+29"), ("1.5", "1"), ("2", "2.0000000000000004"),
+         ("{\"a\": 1}", "{\"a\": 1.0}"), ("{\"a\": 1, \"b\": 2}", "{\"b\": 2, \"a\": 1}"), ("[1, 2]", "[2, 1]"),
+         ("\"a\"", "\"a\""), ("null", "null"), ("null", "false"), ("[]", "{}"), ("\"1\"", "1"),
+         ("{\"a\": NaN}", "{\"a\": NaN}"), ("[[NaN]]", "[[NaN]]"), ("-0", "0"), ("true", "1.0"),
+         ("1e16", "10000000000000000"), ("1e300", "1" + "0" * 300), ("1e22", "1" + "0" * 22),
+         ("1e23", "1" + "0" * 23), ("-5", "-5.0"), ("5", "-5.0")]
+result["eq"] = [[a, b, json.loads(a) == json.loads(b), [json.loads(a)] == [json.loads(b)]] for a, b in pairs]
+print(json.dumps(result, ensure_ascii=True, sort_keys=True))
+"""
+
+
+def values_fixture(python):
+    """R4J_PYTHON で単体検査の固定期待を作る(JSON のテキスト)。"""
+    with tempfile.TemporaryDirectory(prefix="r4j-values-") as temp:
+        done = support_native.run_command([python.path, "-I", "-B", "-c", VALUES_GENERATOR, str(LEGACY)], cwd=temp,
+                                          env={"PATH": os.defpath, "LC_ALL": "C.UTF-8"}, timeout=300)
+    if done.returncode != 0 or done.timed_out:
+        raise Failure(f"単体検査の固定期待を作れない: {done.returncode} {done.stderr!r}")
+    return done.stdout.decode("ascii")
+
+
+def check_values_fixture(python):
+    """本家 3.10.11 で作り直した固定期待が、native/fixtures/r4j/values.json と同じか。"""
+    made = json.loads(values_fixture(python))
+    saved = json.loads(VALUES_FIXTURE.read_text(encoding="ascii"))
+    if made != saved:
+        keys = sorted(key for key in set(made) | set(saved) if made.get(key) != saved.get(key))
+        raise Failure(f"単体検査の固定期待が本家 3.10.11 と違う({VALUES_FIXTURE.name} の {keys})。作り直す")
+    return len(made)
+
+
+# ---------------------------------------------------------------- 控えの組み立て
+
+def load_legacy_module(name, path):
+    spec = importlib.util.spec_from_file_location(name, path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+TASK_DIGEST = load_legacy_module("r4j_task_digest", LEGACY_FILES["task-digest.py"])
+CHECK_BODY = "# 設計\n\n## 実装\n- [ ] 変更する\n- [x] 済み\n\n## 追加修正記録\n"
+CHECK_SHA_ARG = "--expect-body-sha256"
+EDIT = {"editor": "operator", "edited_at": "2026-01-02T03:04:05Z"}
+
+
+def body_sha(body):
+    return hashlib.sha256(body.encode("utf-8", "surrogatepass")).hexdigest()
+
+
+def snapshot_doc(text, **change):
+    """旧版の snapshot() と同じ形の控えの辞書(変えたい鍵だけを change で渡す。値が DROP なら鍵を除く)。"""
+    try:
+        digest = TASK_DIGEST.digest(text)
+    except (TASK_DIGEST.DigestError, UnicodeEncodeError):
+        digest = None
+    value = {"version": 1, "repo": "github.com/example/project", "issue": 320, "title": "設計", "body": text,
+             "history_checked": True, "body_sha256": body_sha(text), "task_digest": digest,
+             "line_count": len(text.splitlines()), "author": "operator", "author_is_bot": False,
+             "editor": "operator", "last_edited_at": "2026-01-02T03:04:05Z", "viewer": "operator",
+             "edits": [dict(EDIT)]}
+    for key, item in change.items():
+        if item is DROP:
+            value.pop(key, None)
+        else:
+            value[key] = item
+    return value
+
+
+DROP = object()
+
+
+def snapshot_bytes(value):
+    return (json.dumps(value, ensure_ascii=True) + "\n").encode("ascii")
+
+
+def check_case(case_id, group, before, after, *, sha=None, snapshot=None, env=None, **extra):
+    """check-checkboxes の 1 件(控え s.json・本文 b.md)。"""
+    files = {"s.json": snapshot if snapshot is not None else snapshot_bytes(snapshot_doc(before)),
+             "b.md": raw(after)}
+    files.update(extra.pop("files", {}))
+    argv = extra.pop("argv", None) or ["check-checkboxes", "--snapshot", "s.json", "--body-file", "b.md",
+                                       CHECK_SHA_ARG, sha if sha is not None else body_sha(before)]
+    return Case(case_id, group, argv, env=env or {}, files=files, **extra)
+
+
+def gh_issue_state(body, title="設計", author="operator", viewer="operator"):
+    """snapshot を通す偽の gh の応答(Issue 320・1 ページの履歴)。"""
+    view = {"number": 320, "title": title, "body": body, "author": {"login": author}}
+    graphql = {"data": {"repository": {"issue": {
+        "number": 320, "title": title, "body": body, "author": {"login": author},
+        "editor": {"login": "operator"}, "lastEditedAt": "2026-01-02T03:04:05Z",
+        "userContentEdits": {"nodes": [{"editor": {"login": "operator"}, "editedAt": "2026-01-02T03:04:05Z"}],
+                             "pageInfo": {"hasNextPage": False, "endCursor": None}}}}}}
+    def text(value):
+        return json.dumps(value, ensure_ascii=False).encode("utf-8")
+    return {"responses": [
+        response(["repo", "view"], text({"name": "project", "isPrivate": True, "viewerPermission": "ADMIN"}),
+                 mode="prefix"),
+        response(["issue", "view"], text(view), mode="prefix"),
+        response(["api", "user"], text({"login": viewer}), mode="prefix"),
+        response(["api", "graphql"], text(graphql), mode="prefix"),
+    ]}
+
+
+# 旧版の snapshot で作る控え(本文の名前 → 本文)。比較器が流す前に旧版で作る。
+MADE_BODIES = {
+    "basic": CHECK_BODY,
+    "fences": "```\n- [ ] 例\n```\n- [ ] 実物\n\n## 追加修正記録\n",
+    "crlf": "\ufeff```\r\n- [ ] 例\r\n```\r\n  - [ ] 実物\r\n\r\n## 追加修正記録\r\n",
+    "breaks": "- [ ] a\x0b- [ ] b\x1c- [ ] c\u2028- [ ] d\n\n## 追加修正記録\n",
+}
+
+
+def made_snapshots(ctx):
+    """旧版の snapshot で控えを作る(本文の名前 → 控えのバイト列)。"""
+    made = {}
+    for label, body in MADE_BODIES.items():
+        case = Case(f"setup-{label}", "checkbox", ["snapshot", "--dir", ".", "--issue", "320", "--out", "o.json",
+                                                  "--body-out", "b.md"],
+                    fakes={"git": git_origin(), "gh": gh_issue_state(body)})
+        result = run_side(ctx, ctx.new_case_root(), case, "legacy")
+        if result.exit != 0 or "o.json" not in result.created:
+            raise Failure(f"旧版の snapshot で控え({label})を作れない: {result.exit} {result.stderr!r}")
+        made[label] = result.created["o.json"][2]
+    return made
+
+
+def stand_in_snapshots():
+    """件の並びだけを作るときの、控えの代わり(中身は流す前に旧版で作ったものに替える)。"""
+    return {label: snapshot_bytes(snapshot_doc(body)) for label, body in MADE_BODIES.items()}
+
+
+# ---------------------------------------------------------------- 群: checkbox
+
+def checkbox_cases(made):
+    cases = []
+
+    def add(name, before, after, **extra):
+        cases.append(check_case(f"checkbox-{name}", "checkbox", before, after, **extra))
+
+    body = CHECK_BODY
+    add("unchanged", body, body)
+    add("check-one", body, body.replace("- [ ] 変更する", "- [x] 変更する"))
+    # 既存テストの直接呼び(scripts/test_issue_body.py :883・:892・:900・:907)を CLI へ移した件。
+    for index, after in enumerate([body.replace("変更する", "変更した"), body.replace("- [x] 済み\n", ""),
+                                   body.replace("- [x]", "- [ ]"), body.replace("- [ ]", "- [X]"),
+                                   body.rstrip("\n"), body.replace("\n", "\r\n")]):
+        add(f"reject-{index}", body, after)
+    for index, fence in enumerate(("```", "~~~", "   ````")):
+        fenced = f"{fence}\n- [ ] 例\n{fence}\n- [ ] 実物\n"
+        add(f"fence-{index}", fenced, fenced.replace("- [ ] 実物", "- [x] 実物"))
+        add(f"fence-inside-{index}", fenced, fenced.replace("- [ ] 例", "- [x] 例"))
+    crlf = "\ufeff```\r\n- [ ] 例\r\n```\r\n  - [ ] 実物\r\n"
+    add("bom-crlf", crlf, crlf.replace("- [ ] 実物", "- [x] 実物"))
+    add("bom-crlf-inside", crlf, crlf.replace("- [ ] 例", "- [x] 例"))
+    for index, fenced in enumerate(("```\n- [ ] 例\n", "    ```\n- [ ] 例\n    ```\n", "\t```\n```\n",
+                                    "~~~\n```\n- [ ] a\n", "```\n~~~\n```\n- [ ] a\n", "````\n```\n- [ ] a\n",
+                                    "```\n- [ ] a\n````\n- [ ] b\n", "``` x\n- [ ] a\n```  \t\n- [ ] b\n",
+                                    "```\n- [ ] a\n``` x\n")):
+        add(f"fence-kind-{index}", fenced, fenced)
+        add(f"fence-kind-check-{index}", fenced, fenced.replace("- [ ] a", "- [x] a"))
+    upper = "- [X] a\n- [x] b\n- [ ] c\n"
+    add("upper-count", upper, upper.replace("- [ ] c", "- [x] c"))
+    add("upper-target", upper, upper.replace("- [ ] c", "- [X] c"))
+    add("uncheck-upper", upper, upper.replace("- [X] a", "- [ ] a"))
+    tabs = "\t- [ ] a\n \t - [ ] b\n"
+    add("tab-indent", tabs, tabs.replace("- [ ] a", "- [x] a").replace("- [ ] b", "- [x] b"))
+    add("same-line-change", "- [ ] a b\n", "- [x] a c\n")
+    add("same-line-ending", "- [ ] a\n", "- [x] a\r\n")
+    add("not-checkbox", "- [ ]a\n", "- [x]a\n")
+    add("not-checkbox-space", "-  [ ] a\n", "-  [x] a\n")
+    add("eof-no-newline", "- [ ] a", "- [x] a")
+    add("eof-checkbox-only", "- [ ]", "- [x]")
+    add("line-count", "- [ ] a\n", "- [x] a\n\n")
+    add("empty", "", "")
+    add("many", "- [ ] a\n- [ ] b\n- [x] c\n", "- [x] a\n- [x] b\n- [x] c\n")
+    for name, sep in (("vt", "\x0b"), ("fs", "\x1c"), ("gs", "\x1d"), ("rs", "\x1e"), ("nel", "\x85"),
+                      ("ls", "\u2028"), ("ps", "\u2029"), ("ff", "\x0c"), ("cr", "\r")):
+        text = f"- [ ] a{sep}- [ ] b{sep}"
+        add(f"break-{name}", text, text.replace("- [ ] b", "- [x] b"))
+    add("break-mixed-fence", "```\x0b- [ ] a\n```\n- [ ] b\n", "```\x0b- [ ] a\n```\n- [x] b\n")
+    add("space-after", "- [ ]\u3000a\n", "- [x]\u3000a\n")
+    add("space-after-1c", "- [ ]\x1ca\n", "- [x]\x1ca\n")
+    add("bom-only-first", "\ufeff- [ ] a\n\ufeff- [ ] b\n", "\ufeff- [ ] a\n\ufeff- [x] b\n")
+    # 旧版の snapshot で作った控え。
+    for label, body in MADE_BODIES.items():
+        add(f"made-{label}", body, body.replace("- [ ] ", "- [x] ", 1), snapshot=made[label])
+        add(f"made-{label}-same", body, body, snapshot=made[label])
+    # 成功の出力と「停止:」の書込みの失敗(呼出履歴が見える件を含む)。
+    modes = (("buffered", {}), ("unbuffered", {"PYTHONUNBUFFERED": "1"}))
+    stop_line = f"fd=2,prefix={hexs('停止')},action=fail,errno={EIO}"
+    for mode, env in modes:
+        add(f"result-devfull-{mode}", body, body, env=env, stdout="devfull")
+        add(f"result-once-{mode}", body, body, env=env, shim=f"fd=1,nth=1,action=fail,errno={EIO}")
+        add(f"result-fsize-{mode}", body, body, env=env, stdout="file", rlimit_fsize=10)
+        add(f"stop-devfull-{mode}", body, body + "x\n", env=env, stderr="devfull")
+        add(f"stop-once-{mode}", body, body + "x\n", env=env, shim=stop_line)
+        add(f"stop-fence-once-{mode}", "```\n", "```\n", env=env, shim=stop_line)
+        add(f"stop-broken-{mode}", body, body + "x\n", env=env, stderr="broken")
+    add("stop-merged", body, body + "x\n", stderr="stdout")
+    return cases
+
+
+# ---------------------------------------------------------------- 群: snapshot-file
+
+def snapshot_file_cases(made):
+    cases = []
+    body = CHECK_BODY
+    stop_line = f"fd=2,prefix={hexs('停止')},action=fail,errno={EIO}"
+
+    def add(name, value=None, *, snapshot=None, **extra):
+        data = snapshot if snapshot is not None else snapshot_bytes(value)
+        cases.append(check_case(f"snapshot-file-{name}", "snapshot-file", body, body, snapshot=data, **extra))
+        # 「停止:」の書込みを 1 回だけ失敗させ、捕まえた例外の呼出履歴(連鎖)を比べる。
+        if extra.get("shim") is None and extra.get("stderr") is None:
+            cases.append(check_case(f"snapshot-file-{name}-trace", "snapshot-file", body, body, snapshot=data,
+                                    shim=stop_line, **extra))
+
+    add("ok", snapshot_doc(body))
+    for index, value in enumerate([2, "1", 1.0, True, None, 0, -1]):
+        add(f"version-{index}", snapshot_doc(body, version=value))
+    add("version-missing", snapshot_doc(body, version=DROP))
+    for index, value in enumerate([None, 1, ["a"], "github.com/a", "github.com/a/b/c", "git hub.com/a/b",
+                                   "github.com/a/b\n"]):
+        add(f"repo-{index}", snapshot_doc(body, repo=value))
+    for index, value in enumerate([0, -1, True, 1.0, "320", None, 10 ** 30]):
+        add(f"issue-{index}", snapshot_doc(body, issue=value))
+    for index, value in enumerate([None, 1, ["t"], "\ud800"]):
+        add(f"title-{index}", snapshot_doc(body, title=value))
+    add("body-number", snapshot_doc(body, body=5))
+    for index, text in enumerate(["a\ud800", "a\udcff", "\ud800\udfff", "\ud800\ud801b"]):
+        value = snapshot_doc(body)
+        value["body"] = text
+        add(f"body-surrogate-{index}", value)
+    for name, sha in (("upper", body_sha(body).upper()), ("short", body_sha(body)[:63]),
+                      ("long", body_sha(body) + "0"), ("other", "0" * 64), ("newline", body_sha(body) + "\n"),
+                      ("nonhex", "g" * 64)):
+        cases.append(check_case(f"snapshot-file-sha-{name}", "snapshot-file", body, body, sha=sha))
+        cases.append(check_case(f"snapshot-file-sha-{name}-trace", "snapshot-file", body, body, sha=sha,
+                                shim=stop_line))
+    for index, value in enumerate([False, 1, "true", None]):
+        add(f"history-{index}", snapshot_doc(body, history_checked=value))
+    add("history-missing", snapshot_doc(body, history_checked=DROP))
+    for key in ("author", "author_is_bot", "editor", "last_edited_at", "viewer", "edits", "body_sha256",
+                "task_digest", "line_count"):
+        add(f"missing-{key}", snapshot_doc(body, **{key: DROP}))
+    add("extra-key", snapshot_doc(body, extra=1))
+    for index, value in enumerate([0, True, 7.0, "7", None, -7, 8]):
+        add(f"line-count-{index}", snapshot_doc(body, line_count=value))
+    add("line-count-true-one", snapshot_doc("x\n", line_count=True))
+    add("body-sha-other", snapshot_doc(body, body_sha256="0" * 64))
+    add("body-sha-number", snapshot_doc(body, body_sha256=1))
+    add("task-digest-other", snapshot_doc(body, task_digest="sha256:0000000000000000"))
+    add("task-digest-null", snapshot_doc(body, task_digest=None))
+    add("task-digest-none-body", snapshot_doc("x\n"))
+    for index, (author, bot) in enumerate([("app/robot", True), ("app/robot", False), ("robot[bot]", True),
+                                           ("op", "true"), ("op", None), ("op", 1), ("", False), ("-op", False),
+                                           (5, False), (None, False), ("app/", True), ("app/-x", True)]):
+        add(f"author-{index}", snapshot_doc(body, author=author, author_is_bot=bot))
+    for index, value in enumerate(["OPERATOR", "other", "", None, 3, "a[bot]", "a b"]):
+        add(f"viewer-{index}", snapshot_doc(body, viewer=value))
+    add("unedited", snapshot_doc(body, editor=None, last_edited_at=None, edits=[]))
+    add("unedited-with-edits", snapshot_doc(body, editor=None, last_edited_at=None))
+    add("editor-only", snapshot_doc(body, last_edited_at=None))
+    add("time-only", snapshot_doc(body, editor=None))
+    for index, value in enumerate([None, 1, "x", "Operator"]):
+        add(f"editor-{index}", snapshot_doc(body, editor=value))
+    for index, value in enumerate(["2026-01-02T03:04:05.123Z", "2026-01-02T03:04:05.12Z", "2026-02-30T00:00:00Z",
+                                   "2026-01-02T24:00:00Z", "2026-01-02T03:04:05", "\uff12026-01-02T03:04:05Z", 1,
+                                   "2026-01-02T03:04:05.1234567Z", "0000-01-01T00:00:00Z"]):
+        add(f"last-time-{index}", snapshot_doc(body, last_edited_at=value))
+    for index, edits in enumerate([
+            "x", None, [1], [[]], [{"editor": "operator"}], [{"editor": "operator", "edited_at": "x"}],
+            [dict(EDIT, extra=1)], [{"edited_at": EDIT["edited_at"], "editor": "operator"}],
+            [{"editor": "bad name", "edited_at": EDIT["edited_at"]}], [{"editor": 5, "edited_at": "x"}],
+            [{"editor": "operator", "edited_at": "2026-01-01T00:00:00Z"}],
+            [{"editor": "other", "edited_at": EDIT["edited_at"]}],
+            [{"editor": "OPERATOR", "edited_at": EDIT["edited_at"]}],
+            [dict(EDIT), {"editor": "a", "edited_at": "2026-01-01T00:00:00Z"}],
+            [{"editor": "a", "edited_at": "2026-01-01T00:00:00Z"}, dict(EDIT)],
+            [dict(EDIT), {"editor": "a", "edited_at": "2026-01-03T00:00:00Z"}],
+            [{"editor": "b", "edited_at": EDIT["edited_at"]}, {"editor": "a", "edited_at": EDIT["edited_at"]},
+             dict(EDIT)],
+            [{"editor": "a", "edited_at": "2026-01-02T03:04:05.000Z"}, dict(EDIT)],
+            [dict(EDIT), {"editor": "a", "edited_at": "2026-01-02T03:04:05.000Z"}],
+            [{"editor": "operator", "edited_at": "2026-01-02T03:04:05.000000Z"}, dict(EDIT)],
+            [dict(EDIT), dict(EDIT)],
+            []]):
+        add(f"edits-{index}", snapshot_doc(body, edits=edits))
+    add("edits-unsorted-editor", snapshot_doc(body, edits=[{"editor": "z", "edited_at": EDIT["edited_at"]},
+                                                           dict(EDIT)]))
+    valid = snapshot_bytes(snapshot_doc(body))
+    for name, data in (("not-json", b"{"), ("array", b"[]"), ("string", b"\"x\""), ("number", b"1"),
+                       ("empty", b""), ("bom", b"\xef\xbb\xbf" + valid), ("bom-text", b"\xef\xbb\xbf{}"),
+                       ("non-utf8", b"{\"a\": \"\xff\"}"), ("non-utf8-end", valid + b"\xe3\x81"),
+                       ("crlf", valid.replace(b", ", b",\r\n")), ("extra-data", valid + b"x"),
+                       ("trailing-comma", b"{\"a\": 1,}"), ("nan", valid.replace(b"\"issue\": 320", b"\"issue\": NaN")),
+                       ("dup-key", valid.replace(b"{\"version\": 1", b"{\"version\": 2, \"version\": 1")),
+                       ("dup-key-last", valid[:-2] + b", \"version\": 2}\n"),
+                       ("int-4301", valid.replace(b"\"issue\": 320", b"\"issue\": " + b"1" * 4301)),
+                       ("control", b"{\"a\": \"\x01\"}"), ("escape", b"{\"a\": \"\\q\"}"),
+                       ("unicode-escape", b"{\"a\": \"\\u12\"}"), ("tab-ws", valid.replace(b", ", b",\t")),
+                       ("ff-ws", valid.replace(b", ", b",\x0c"))):
+        add(f"text-{name}", snapshot=data)
+    add("int-4301-unlimited", snapshot=valid.replace(b"\"issue\": 320", b"\"issue\": " + b"1" * 4301),
+        env={"PYTHONINTMAXSTRDIGITS": "0"})
+    # 控えと本文のパスの種類。
+    for name, item in (("dir", {"kind": "dir"}), ("fifo", {"kind": "fifo"}),
+                       ("link", {"kind": "symlink", "target": "real.json"}),
+                       ("broken-link", {"kind": "symlink", "target": "missing.json"}),
+                       ("loop-link", {"kind": "symlink", "target": "p.json"}),
+                       ("unreadable", {"kind": "file", "data": valid, "mode": 0})):
+        files = {"p.json": item, "real.json": valid}
+        argv = ["check-checkboxes", "--snapshot", "p.json", "--body-file", "b.md", CHECK_SHA_ARG, body_sha(body)]
+        cases.append(check_case(f"snapshot-file-path-{name}", "snapshot-file", body, body, files=files, argv=argv))
+        cases.append(check_case(f"snapshot-file-path-{name}-trace", "snapshot-file", body, body, files=files,
+                                argv=argv, shim=stop_line))
+        argv = ["check-checkboxes", "--snapshot", "s.json", "--body-file", "p.json", CHECK_SHA_ARG, body_sha(body)]
+        cases.append(check_case(f"snapshot-file-body-{name}", "snapshot-file", body, body, files=files, argv=argv))
+    for name, argv in (("missing", ["--snapshot", "none.json", "--body-file", "b.md"]),
+                       ("missing-body", ["--snapshot", "s.json", "--body-file", "none.md"]),
+                       ("empty-path", ["--snapshot", "", "--body-file", "b.md"]),
+                       ("dir-slash", ["--snapshot", "s.json/", "--body-file", "b.md"]),
+                       ("list-snapshot", ["--snapshot=--", "--body-file", "b.md"]),
+                       ("list-body", ["--snapshot", "s.json", "--body-file=--"]),
+                       ("list-both", ["--snapshot=--", "--body-file=--"])):
+        full = ["check-checkboxes", *argv, CHECK_SHA_ARG, body_sha(body)]
+        cases.append(check_case(f"snapshot-file-arg-{name}", "snapshot-file", body, body, argv=full))
+        cases.append(check_case(f"snapshot-file-arg-{name}-trace", "snapshot-file", body, body, argv=full,
+                                shim=stop_line))
+    list_sha = ["check-checkboxes", "--snapshot", "s.json", "--body-file", "b.md", f"{CHECK_SHA_ARG}=--"]
+    cases.append(check_case("snapshot-file-arg-list-sha", "snapshot-file", body, body, argv=list_sha))
+    cases.append(check_case("snapshot-file-arg-list-sha-bad-version", "snapshot-file", body, body, argv=list_sha,
+                            snapshot=snapshot_bytes(snapshot_doc(body, version=2))))
+    for name, data in (("body-non-utf8", b"- [ ] \xff\n"), ("body-non-utf8-end", b"- [ ] a\n\xe3"),
+                       ("body-bom", "\ufeff" + body)):
+        cases.append(check_case(f"snapshot-file-{name}", "snapshot-file", body, data))
+        cases.append(check_case(f"snapshot-file-{name}-trace", "snapshot-file", body, data, shim=stop_line))
+    non_utf8 = {b"s\xff.json": snapshot_bytes(snapshot_doc(body))}
+    cases.append(check_case("snapshot-file-name-non-utf8", "snapshot-file", body, body, files=non_utf8,
+                            argv=["check-checkboxes", "--snapshot", b"s\xff.json", "--body-file", "b.md",
+                                  CHECK_SHA_ARG, body_sha(body)]))
+    cases.append(check_case("snapshot-file-name-missing-non-utf8", "snapshot-file", body, body,
+                            argv=["check-checkboxes", "--snapshot", b"n\xff.json", "--body-file", "b.md",
+                                  CHECK_SHA_ARG, body_sha(body)], shim=stop_line))
+    for label in MADE_BODIES:
+        add(f"made-{label}", snapshot=made[label], sha=body_sha(MADE_BODIES[label]))
+    return cases
+
+
+# ---------------------------------------------------------------- 群: json-depth(控えの分)
+
+SNAPSHOT_DEPTH = 990
+
+
+def depth_cases():
+    cases = []
+    body = CHECK_BODY
+    depth = SNAPSHOT_DEPTH
+
+    def add(name, text, **extra):
+        cases.append(check_case(f"json-depth-snapshot-{name}", "json-depth", body, body,
+                                snapshot=text.encode("utf-8"), **extra))
+
+    def arrays(total, inner):
+        # 辞書 1 段の中に配列を重ね、開いた入れ物の数が total のところに inner を置く。
+        return '{"a": ' + "[" * (total - 1) + inner
+
+    def dicts(total, inner):
+        return '{"a": ' * (total - 1) + "{" + inner
+
+    for total in (depth, depth + 1):
+        add(f"arrays-{total}", '{"a": ' + "[" * (total - 1) + "]" * (total - 1) + "}")
+        add(f"dicts-{total}", '{"a": ' * (total - 1) + '{"a": 1' + "}" * total)
+        add(f"arrays-open-{total}", arrays(total, ""))
+    for c in range(depth - 3, depth + 1):
+        add(f"delimiter-{c}", arrays(c, "1 2"))
+        add(f"key-{c}", dicts(c, "1"))
+        add(f"colon-{c}", dicts(c, '"k" 1'))
+        add(f"unterminated-{c}", arrays(c, '"abc'))
+        add(f"control-{c}", arrays(c, '"a\x01"'))
+        add(f"escape-{c}", arrays(c, '"\\q"'))
+        add(f"uescape-{c}", arrays(c, '"\\u12x"'))
+        add(f"value-{c}", arrays(c, "x"))
+        add(f"extra-{c}", arrays(c, "1" + "]" * (c - 1) + "} x"))
+        add(f"int-digits-{c}", arrays(c, "1" * 4301))
+    for r in (3, 2):
+        c = depth - r
+        add(f"closed-sibling-r{r}", '{"x": [[]], "name": ' + "[" * (c - 1) + "1 2")
+        add(f"closed-sibling-dict-r{r}", '{"x": {"y": {}}, "name": ' + "[" * (c - 1) + "1 2")
+        add(f"string-brackets-r{r}", '{"s": "a\\"[{", "t": "]}", "b": ' + "[" * (c - 1) + "1 2")
+    for r in (2, 1):
+        c = depth - r
+        add(f"position-bracket-r{r}", arrays(c, "1 ["))
+        add(f"position-brace-r{r}", dicts(c, "{"))
+        add(f"string-escape-r{r}", '{"s": "\\\\", "b": ' + "[" * (c - 1) + "1 2")
+    for r in (0, 1):
+        c = depth - r
+        for name in ("NaN", "Infinity", "-Infinity"):
+            add(f"constant-{name}-r{r}", arrays(c, name))
+        add(f"number-r{r}", arrays(c, "1"))
+    add("constant-in-dict-r0", dicts(depth, '"k": NaN'))
+    add("bom-deep", "\ufeff" + arrays(depth, "1 2"))
+    add("trace-delimiter", arrays(depth - 3, "1 2"), shim=f"fd=2,prefix={hexs('停止')},action=fail,errno={EIO}")
+    add("trace-recursion-devfull", arrays(depth, "1 2"), stderr="devfull")
+    return cases
+
+
+def all_cases(made=None):
+    """全部の件。made は旧版の snapshot で作った控え(None なら代わりの中身。件の並びと ID は同じ)。"""
+    made = made or stand_in_snapshots()
+    return (args_cases() + help_cases() + startup_cases() + output_cases() + checkbox_cases(made)
+            + snapshot_file_cases(made) + depth_cases())
 
 
 # ---------------------------------------------------------------- 全体
@@ -1353,6 +1879,19 @@ def select_cases(only=None):
     return cases
 
 
+def rebuild_cases(cases, made):
+    """旧版の snapshot で作った控えで件の一覧を作り直す。選んだ件と ID の並び(件数と集合)が違えば失敗
+    (作り直しで ID がずれた件を黙って外さない)。"""
+    wanted = [case.id for case in cases]
+    rebuilt = [case for case in all_cases(made) if case.id in set(wanted)]
+    if sorted(case.id for case in rebuilt) != sorted(wanted):
+        missing = sorted(set(wanted) - {case.id for case in rebuilt})
+        counts = collections.Counter(case.id for case in rebuilt)
+        extra = sorted(case_id for case_id, count in counts.items() if count > 1)
+        raise Failure(f"控えを作り直した後の件の一覧が、作り直す前と違う(無くなった ID {missing}・重なった ID {extra})")
+    return rebuilt
+
+
 def main_compare(rust, only=None):
     start = time.monotonic()
     cases = select_cases(only)
@@ -1364,12 +1903,17 @@ def main_compare(rust, only=None):
     print(f"道具の版(比べるのは偽物だけ。記録のため): {tool_versions()}")
     frames = check_frames(python, rust)
     print(f"呼出履歴の段の表: {frames} 行の行と関数名が、旧版と本家 3.10.11 の標準ライブラリと同じ")
+    keys = check_values_fixture(python)
+    print(f"単体検査の固定期待: {VALUES_FIXTURE.name} の {keys} 項目を本家 3.10.11 で作り直して同じ")
     temp = tempfile.mkdtemp(prefix=TEMP_PREFIX)
     try:
         probe, shim = build_tools(temp)
         ctx = Context(python, rust, probe, shim, Path(temp) / "cases")
         ctx.temp.mkdir()
         print(probe_shim(ctx))
+        made = made_snapshots(ctx)
+        print(f"旧版の snapshot で作った控え: {len(made)} 本")
+        cases = rebuild_cases(cases, made)
         outcomes = compare_all(ctx, cases)
     finally:
         restore_and_remove(temp)
@@ -1402,9 +1946,20 @@ def main_compare(rust, only=None):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description="R4J の比較器")
-    parser.add_argument("--fixture", required=True, help="Rust の検査用の実行物")
+    parser.add_argument("--fixture", help="Rust の検査用の実行物(比べるときは必須)")
     parser.add_argument("--only", action="append", help="ID の頭が一致するケースだけを流す(手元の調べ用)")
+    parser.add_argument("--write-values-fixture", action="store_true",
+                        help="R4J_PYTHON で単体検査の固定期待(native/fixtures/r4j/values.json)を作り直して書く")
     args = parser.parse_args(argv)
+    if args.write_values_fixture:
+        VALUES_FIXTURE.parent.mkdir(parents=True, exist_ok=True)
+        text = values_fixture(find_python())
+        VALUES_FIXTURE.write_text(json.dumps(json.loads(text), ensure_ascii=True, sort_keys=True, indent=1) + "\n",
+                                  encoding="ascii")
+        print(f"書いた: {VALUES_FIXTURE}")
+        return 0
+    if not args.fixture:
+        parser.error("--fixture <Rust の検査用の実行物> を渡す")
     try:
         return main_compare(os.path.abspath(args.fixture), args.only)
     except Failure as failure:
