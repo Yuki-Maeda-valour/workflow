@@ -2430,7 +2430,7 @@ APIは [native/README.md](../native/README.md#environment-guardの環境照合s2
 | 証明の書き込み | 置き場のフォルダを作り、一時ファイル`.<名>.<pid>.tmp`に本文の全体を書いて`fsync`し、`rename`で置き換え、フォルダを`fsync`する。失敗した再証明では、前の証明のバイト列を変えない |
 | 時刻(`probe.date`) | Linuxは、glibc 2.39の`tzset`・`tzfile`・`offtime`の手順をRustで作り直す(muslの`localtime_r`は`TZ=EST5EDT`で旧版と時差が違った)。Macは、旧Pythonと同じlibcの`localtime_r`と`strftime`を呼ぶ |
 | `import time` | 旧版の31行目の`import time`(CPython 3.10.11の`init_timezone`)の確かめを、引数の解析の前に同じ順と条件で行う。1月と7月の時差が±48時間の外なら`RuntimeError: invalid GMT offset`、略称の先頭の9バイトがUTF-8でなければ`UnicodeDecodeError`で、どのコマンドも何も読まず・書かずに終了1になる |
-| `errno`の文 | Linuxは、CIのUbuntu 24.04のglibcの表をRustが持って出す。MacはOSの文を使う |
+| `errno`の文 | Linuxは、CIのUbuntu 24.04のglibcの表をRustが持って出す。MacはOSの文を使う。Linuxの表は、S2Eの`errno_table.rs`の表(0〜140)を、S2Eの`error::strerror`で使う。この表は、R4Gのglibc 2.39(Ubuntu 24.04)の表`r4g_support/strerror.rs`と、0〜140のすべての番号で同じ文だった(2026-11-27に点検役が2つの表を比べた) |
 
 当てた全コマンド共通の決定(#400のコメントと、管理担当の決定の控え):
 
