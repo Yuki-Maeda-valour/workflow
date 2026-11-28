@@ -12,11 +12,13 @@
 //!   musl の静的な実行物で共有ライブラリの差し込みも効かないため(2026-11-27 の管理担当の判断。設計の「参考実装」の
 //!   「`#[path]` で読み込む」とは読み込み方だけが違う)。写しが原本とずれないことは単体検査が確かめる。
 //! - `traceback.rs`・`display.rs` は旧版の段の表が違うので、同じ形の部品をここに作った(`display.rs` の書込みも包みを通す)。
-//! - 単位 1 では、`--dir` の確かめの後の段(`publish`)を作らない。そこへ入ると、標準エラーに
-//!   `R4N の未実装の段: publish` と改行を出して終了 99 にする(単位 5 で無くす)。
+//! - 子は platform の `publish_guard::run`(旧 `subprocess.run` の写し)で起動する(`child.rs`)。
+//! - 単位 2 では、`publish` のうち `local_checked_sha` と、確かめの子より前の確かめまでを作る(`publish.rs`)。
+//!   その後の段へ入ると、標準エラーに `R4N の未実装の段: <段の名前>` と改行を出して終了 99 にする(単位 5 で無くす)。
 #![forbid(unsafe_code)]
 
 pub mod args;
+pub mod child;
 pub mod display;
 pub mod fault;
 pub mod help;
@@ -24,6 +26,7 @@ pub mod legacy;
 pub mod locale;
 // `Py::print`(旧版の `print()` を標準出力へ)は、単位 4・5 の `PUSH_ONLY` と URL の出力で使う。写しは原本と字面を同じに保つので、
 // ここで許す。
+pub mod publish;
 #[allow(dead_code)]
 pub mod pyio;
 pub mod text;

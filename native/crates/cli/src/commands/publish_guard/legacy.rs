@@ -1,7 +1,6 @@
 //! 旧版の `main`(publish-guard.py:300-325)を同じ順で行う。
 //!
-//! 単位 1 は、argparse(`args`・`help`)と `--dir` の確かめ(:318-320)まで。その後の段(`publish`)へ入ると、
-//! 標準エラーに `R4N の未実装の段: publish` と改行を出して終了 99 にする(単位 5 で無くす)。
+//! argparse(`args`・`help`)と `--dir` の確かめ(:318-320)の後、`publish`(`publish.rs`)へ進む。
 use super::Limits;
 use super::args::{self, Exit, Value};
 use super::display;
@@ -23,13 +22,9 @@ pub struct Context {
     pub int_max_str_digits: usize,
     /// `__doc__`。
     pub doc: Option<&'static str>,
-    /// 子の時間の上限。単位 2〜5 の段(子の起動)が読むので、単位 1 では読まない。
-    #[allow(dead_code)]
+    /// 子の時間の上限。
     pub limits: Limits,
 }
-
-/// 単位 1 で作っていない段の名前を出して止める(終了 99)。
-const UNFINISHED: &[u8] = "R4N の未実装の段: publish\n".as_bytes();
 
 /// 旧版の `main()`。戻り値は `raise SystemExit(main())` に渡す値。
 pub fn main(py: &mut Py, context: &Context, argv: &[Vec<u8>]) -> Result<u8, Raised> {
@@ -69,10 +64,7 @@ pub fn main(py: &mut Py, context: &Context, argv: &[Vec<u8>]) -> Result<u8, Rais
         print_stderr(py, Site::DirPrint, "--dir がディレクトリでない".as_bytes())?;
         return Ok(2);
     }
-    if let Some(stream) = py.stream(Which::Stderr) {
-        let _ = stream.write(UNFINISHED);
-    }
-    Ok(99)
+    super::publish::publish(py, context, &namespace)
 }
 
 /// `shutil.get_terminal_size().columns - 2`(`HelpFormatter` の幅)。
@@ -151,7 +143,7 @@ fn write(py: &mut Py, which: Which, data: &[u8]) -> Result<(), IoError> {
 }
 
 /// `print(body, file=sys.stderr)`(本文と改行を別々の書込みで渡し、呼出しの後に印を見る)。
-fn print_stderr(py: &mut Py, site: Site, body: &[u8]) -> Result<(), Raised> {
+pub fn print_stderr(py: &mut Py, site: Site, body: &[u8]) -> Result<(), Raised> {
     let failed = !py.write_object(Which::Stderr, body) || !py.write_string(Which::Stderr, b"\n");
     let result = if failed {
         Err(py.err.take().expect("失敗した書込みは例外を残す"))

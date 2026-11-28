@@ -140,6 +140,72 @@ pub const PRINT_HELP: Frame = frame(
 pub const PRINT_MESSAGE: Frame = frame(ARGPARSE, 2573, "_print_message", "file.write(message)");
 pub const ISDIR: Frame = frame(GENERICPATH, 42, "isdir", "st = os.stat(s)");
 
+const SUBPROCESS: &str = "subprocess.py";
+
+pub const MAIN_PUBLISH: Frame = frame(LEGACY, 322, "main", "return publish(args)");
+pub const MAIN_FAILED_PRINT: Frame = frame(LEGACY, 324, "main", "print(str(exc), file=sys.stderr)");
+pub const PUBLISH_LOCAL: Frame = frame(
+    LEGACY,
+    269,
+    "publish",
+    "local_checked_sha(args.dir, args.branch, args.sha)",
+);
+pub const LOCAL_OID: Frame = frame(
+    LEGACY,
+    96,
+    "local_checked_sha",
+    "if not OID.fullmatch(held_sha):",
+);
+pub const LOCAL_REV_PARSE: Frame = frame(
+    LEGACY,
+    100,
+    "local_checked_sha",
+    "actual = git(directory, \"rev-parse\", \"--verify\", \"--quiet\", f\"refs/heads/{branch}\").strip()",
+);
+pub const LOCAL_CAT_FILE: Frame = frame(
+    LEGACY,
+    103,
+    "local_checked_sha",
+    "git(directory, \"cat-file\", \"-e\", f\"{held_sha}^{{commit}}\")",
+);
+pub const GIT_RUN: Frame = frame(
+    LEGACY,
+    68,
+    "git",
+    "done = run([\"git\", \"-C\", directory, *SAFE_GIT_PREFIX, *args], timeout=GIT_TIMEOUT)",
+);
+pub const RUN_SUBPROCESS: Frame = frame(LEGACY, 56, "run", "return subprocess.run(");
+pub const SUBPROCESS_RUN: Frame = frame(
+    SUBPROCESS,
+    505,
+    "run",
+    "stdout, stderr = process.communicate(input, timeout=timeout)",
+);
+pub const COMMUNICATE: Frame = frame(
+    SUBPROCESS,
+    1154,
+    "communicate",
+    "stdout, stderr = self._communicate(input, endtime, timeout)",
+);
+pub const COMMUNICATE_STDOUT: Frame = frame(
+    SUBPROCESS,
+    2059,
+    "_communicate",
+    "stdout = self._translate_newlines(stdout,",
+);
+pub const COMMUNICATE_STDERR: Frame = frame(
+    SUBPROCESS,
+    2063,
+    "_communicate",
+    "stderr = self._translate_newlines(stderr,",
+);
+pub const TRANSLATE: Frame = frame(
+    SUBPROCESS,
+    1031,
+    "_translate_newlines",
+    "data = data.decode(encoding, errors)",
+);
+
 /// 全部のフレーム(比較器が旧版のソースと照らす口に使う)。
 pub const ALL: &[Frame] = &[
     MODULE,
@@ -168,7 +234,53 @@ pub const ALL: &[Frame] = &[
     PRINT_HELP,
     PRINT_MESSAGE,
     ISDIR,
+    MAIN_PUBLISH,
+    MAIN_FAILED_PRINT,
+    PUBLISH_LOCAL,
+    LOCAL_OID,
+    LOCAL_REV_PARSE,
+    LOCAL_CAT_FILE,
+    GIT_RUN,
+    RUN_SUBPROCESS,
+    SUBPROCESS_RUN,
+    COMMUNICATE,
+    COMMUNICATE_STDOUT,
+    COMMUNICATE_STDERR,
+    TRANSLATE,
 ];
+
+/// 子を起動する呼出元(旧版の行)。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CallSite {
+    /// `local_checked_sha` の `git rev-parse`(:100)。
+    RevParse,
+    /// `local_checked_sha` の `git cat-file -e`(:103)。
+    CatFile,
+}
+
+impl CallSite {
+    /// `publish` から呼出元の行までのフレーム(外側から順)。
+    fn caller(self) -> &'static [Frame] {
+        match self {
+            CallSite::RevParse => &[PUBLISH_LOCAL, LOCAL_REV_PARSE],
+            CallSite::CatFile => &[PUBLISH_LOCAL, LOCAL_CAT_FILE],
+        }
+    }
+
+    /// 呼出元から `run` までのフレーム(git は `git()` を通る)。
+    fn runner(self) -> &'static [Frame] {
+        match self {
+            CallSite::RevParse | CallSite::CatFile => &[GIT_RUN, RUN_SUBPROCESS],
+        }
+    }
+}
+
+/// 子の出力のどちらか。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Stream {
+    Stdout,
+    Stderr,
+}
 
 /// argparse の `error()` を呼んだ所。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -216,6 +328,14 @@ pub enum Site {
     IsDir,
     /// `--dir がディレクトリでない` の print。
     DirPrint,
+    /// `Failed` の文の print(:324)。
+    FailedPrint,
+    /// `--sha=--` の `[]` を `OID.fullmatch` に渡したとき(:96)。
+    ShaType,
+    /// 子の出力の厳密な UTF-8 の復号の失敗(`_translate_newlines`)。
+    Decode(CallSite, Stream),
+    /// 子を待つ間か、起動の前の SIGINT(比べるのは呼出履歴の最初の行と最後の行だけ)。
+    Interrupt(CallSite),
 }
 
 impl Site {
@@ -263,6 +383,26 @@ impl Site {
             }
             Site::IsDir => vec![MODULE, MAIN_ISDIR, ISDIR],
             Site::DirPrint => vec![MODULE, MAIN_DIR_PRINT],
+            Site::FailedPrint => vec![MODULE, MAIN_FAILED_PRINT],
+            Site::ShaType => vec![MODULE, MAIN_PUBLISH, PUBLISH_LOCAL, LOCAL_OID],
+            Site::Decode(call, stream) => {
+                let mut frames = vec![MODULE, MAIN_PUBLISH];
+                frames.extend_from_slice(call.caller());
+                frames.extend_from_slice(call.runner());
+                frames.extend_from_slice(&[SUBPROCESS_RUN, COMMUNICATE]);
+                frames.push(match stream {
+                    Stream::Stdout => COMMUNICATE_STDOUT,
+                    Stream::Stderr => COMMUNICATE_STDERR,
+                });
+                frames.push(TRANSLATE);
+                frames
+            }
+            Site::Interrupt(call) => {
+                let mut frames = vec![MODULE, MAIN_PUBLISH];
+                frames.extend_from_slice(call.caller());
+                frames.extend_from_slice(call.runner());
+                frames
+            }
         }
     }
 }

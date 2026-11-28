@@ -73,6 +73,153 @@ class CompareTests(unittest.TestCase):
     def test_pid_of_fake_calls_is_not_compared(self):
         module().compare(self.case(), result(calls=[{"name": "gh", "pid": 1}]), result(calls=[{"name": "gh", "pid": 2}]))
 
+    def test_child_environment_is_compared_as_a_set_but_values_still_count(self):
+        m = module()
+        env = [b"A=1".hex(), b"B=2".hex()]
+        m.compare(self.case(), result(calls=[{"name": "git", "env": env}]),
+                  result(calls=[{"name": "git", "env": list(reversed(env))}]))
+        with self.assertRaises(m.Failure):
+            m.compare(self.case(), result(calls=[{"name": "git", "env": env}]),
+                      result(calls=[{"name": "git", "env": [b"A=1".hex(), b"B=3".hex()]}]))
+        with self.assertRaises(m.Failure):
+            m.compare(self.case(), result(calls=[{"name": "git", "env": env}]),
+                      result(calls=[{"name": "git", "env": env + [b"C=4".hex()]}]))
+
+    def test_residue_and_signal_views_are_compared(self):
+        m = module()
+        with self.assertRaises(m.Failure):
+            m.compare(self.case(), result(), m.replace(result(), residue=["tool"]))
+        sigint = m.Case("t", "sigint-git", 2, [], kind="signal", signal=("pid", "SIGINT"))
+        first = result(code=-2, stderr=b"Traceback (most recent call last):\n  a\nKeyboardInterrupt\n")
+        # SIGINT は最初の行と最後の行だけを比べる(途中の段は比べない)。
+        m.compare(sigint, first, result(code=-2, stderr=b"Traceback (most recent call last):\n  b\n  c\nKeyboardInterrupt\n"))
+        for other in (result(code=1, stderr=first.stderr), result(code=-2, stderr=b"Traceback (most recent call last):\nx\n")):
+            with self.subTest(other):
+                with self.assertRaises(m.Failure):
+                    m.compare(sigint, first, other)
+        sigterm = m.Case("t", "sigterm-git", 2, [], kind="signal", signal=("pid", "SIGTERM"))
+        with self.assertRaises(m.Failure):
+            m.compare(sigterm, result(code=-15, stderr=b"a\nb\n"), result(code=-15, stderr=b"a\nc\nb\n"))
+
+    def test_child_records_must_carry_the_recorded_state(self):
+        m = module()
+        case = m.Case("child-x", "child", 2, [])
+        good = {"name": "git", "args": [], "state": {"signals": ["dfl"], "mask": [], "fds": [[0, 0, "chr"]]}}
+        m.require_recorded_state(case, result(calls=[good, {"act": "finished"}]))
+        for state in (None, {}, {"signals": [], "mask": [], "fds": [[0, 0, "chr"]]},
+                      {"signals": ["dfl"], "mask": None, "fds": [[0, 0, "chr"]]},
+                      {"signals": ["dfl"], "mask": [], "fds": []}):
+            with self.subTest(state):
+                with self.assertRaises(m.Failure):
+                    m.require_recorded_state(case, result(calls=[dict(good, state=state)]))
+
+    def test_sigint_wait_is_classified_loosely(self):
+        m = module()
+        self.assertEqual(m.waited_class(0.1), "0.24 秒未満")
+        self.assertEqual(m.waited_class(0.26), "0.24〜2 秒")
+        self.assertEqual(m.waited_class(2.0), "2 秒より長い")
+
+    def test_group_signal_runs_must_stay_within_the_legacy_residue(self):
+        m = module()
+        case = m.Case("group", "sigint-git", 2, [], kind="signal", signal=("group", "SIGINT"), repeat=3,
+                      last="KeyboardInterrupt")
+        call = {"name": "git", "args": [arg.encode().hex() for arg in ("rev-parse", "--verify")]}
+        plans = {"old": [[], ["tool"], []], "rust": [[], [], ["tool"]]}
+
+        class Ctx:
+            notes = []
+        saved = m.execute_signal, m.normalized
+        try:
+            def fake(ctx, case, side, env, argv, checked=None):
+                return m.Result(-2, b"", b"KeyboardInterrupt\n", [call], {"refs": "", "config": ""},
+                                residue=plans[side].pop(0))
+            m.execute_signal = fake
+            m.normalized = lambda ctx, case, side, value: value
+            m.run_signal_case(Ctx(), case, {}, [], {})
+            plans = {"old": [[], [], []], "rust": [[], ["tool"], []]}
+            with self.assertRaises(m.Failure):
+                m.run_signal_case(Ctx(), case, {}, [], {})
+        finally:
+            m.execute_signal, m.normalized = saved
+
+
+class RacyMarkTests(unittest.TestCase):
+    """群全体へ送る SIGINT(順序を決めない)の、競り合いで有無が決まる印(act=sigint)の範囲の比べ方。"""
+
+    STATE = {"signals": ["dfl"], "mask": [], "fds": [[0, 0, "chr"]]}
+
+    def record(self, pid=100, sub="rev-parse"):
+        return {"name": "git", "pid": pid, "state": self.STATE,
+                "args": [arg.encode().hex() for arg in ("-C", "d", "-c", "a=b", sub, "--verify", "x")]}
+
+    def mark(self, pid=100):
+        return {"act": "sigint", "pid": pid}
+
+    def case(self, catching=True, how="group", repeat=3):
+        m = module()
+        reply = {"mark": "@MARK@", "sleep": 30, **({"catch_sigint": True} if catching else {})}
+        return m.Case("racy", "sigint-git", 2, [], path="fake-git", state={"rev-parse": reply}, kind="signal",
+                      signal=(how, "SIGINT"), repeat=repeat, last="KeyboardInterrupt", git_calls=("rev-parse",))
+
+    def run_plans(self, case, plans):
+        m = module()
+
+        class Ctx:
+            notes = []
+        saved = m.execute_signal, m.normalized
+        try:
+            def fake(ctx, case, side, env, argv, checked=None):
+                return m.Result(-2, b"", b"KeyboardInterrupt\n", plans[side].pop(0), {"refs": "", "config": ""},
+                                waited=0.3)
+            m.execute_signal = fake
+            m.normalized = lambda ctx, case, side, value: value
+            m.run_signal_case(Ctx(), case, {}, [], {})
+        finally:
+            m.execute_signal, m.normalized = saved
+        return Ctx.notes
+
+    def test_presence_of_the_mark_alone_may_differ(self):
+        with_mark, without = [self.record(), self.mark()], [self.record()]
+        notes = self.run_plans(self.case(), {"old": [with_mark, with_mark, with_mark],
+                                             "rust": [with_mark, without, with_mark]})
+        self.assertIn("racy: SIGINT の印(act=sigint)があった回 旧版 3/3・Rust 2/3 (競り合いで有無が決まる印。06:58 の決定)",
+                      notes)
+        # 旧版の回で一度も出なかった形でも、印なしは競り合いの結果として起こりうるので範囲に入る。
+        self.run_plans(self.case(), {"old": [with_mark] * 3, "rust": [without] * 3})
+        self.run_plans(self.case(), {"old": [without] * 3, "rust": [with_mark, without, with_mark]})
+        # pid は実行ごとに変わる(同じ回の呼出しと印の pid が同じならよい)。
+        self.run_plans(self.case(), {"old": [[self.record(7), self.mark(7)]] * 3,
+                                     "rust": [[self.record(8), self.mark(8)]] * 3})
+
+    def test_forms_outside_the_legacy_range_fail(self):
+        m = module()
+        good = [self.record(), self.mark()]
+        for name, rust in (("信号の前の呼出しが欠ける", [self.mark()]),
+                           ("印が 2 回", [self.record(), self.mark(), self.mark()]),
+                           ("印が呼出しより前", [self.mark(), self.record()]),
+                           ("印の pid が違う", [self.record(100), self.mark(101)]),
+                           ("印の中身が違う", [self.record(), dict(self.mark(), extra=1)]),
+                           ("呼出しが違う", [self.record(sub="cat-file"), self.mark()]),
+                           ("呼出しが増える", [self.record(), self.mark(), self.record(101)])):
+            with self.subTest(name):
+                with self.assertRaises(m.Failure):
+                    self.run_plans(self.case(), {"old": [good] * 3, "rust": [good, rust, good]})
+        # SIGINT を捕まえない偽の git では、印は起こりえない(旧版・Rust のどちらに出ても不合格)。
+        for plans in ({"old": [[self.record()]] * 3, "rust": [[self.record()], good, [self.record()]]},
+                      {"old": [[self.record()], good, [self.record()]], "rust": [[self.record()]] * 3}):
+            with self.subTest(catching=False):
+                with self.assertRaises(m.Failure):
+                    self.run_plans(self.case(catching=False), plans)
+
+    def test_ordered_signal_cases_still_need_exact_calls(self):
+        m = module()
+        good = [self.record(), self.mark()]
+        self.run_plans(self.case(how="pid", repeat=1), {"old": [good], "rust": [good]})
+        for rust in ([self.record()], [self.record(), self.mark(), self.mark()]):
+            with self.subTest(len(rust)):
+                with self.assertRaises(m.Failure):
+                    self.run_plans(self.case(how="pid", repeat=1), {"old": [good], "rust": [rust]})
+
 
 class FixedTests(unittest.TestCase):
     """群 timeout-limits の固定期待と違う検査入口を、比較器が不合格にする。"""
@@ -116,8 +263,26 @@ class UnitAndGroupTests(unittest.TestCase):
         self.assertEqual(m.classify(result(code=1, stderr=b"???\n")), set())
         trace = (b'Traceback (most recent call last):\n  File "publish-guard.py", line 329, in <module>\n'
                  b'    raise SystemExit(main())\n  File "publish-guard.py", line 100, in local_checked_sha\n'
-                 b'    x\nValueError: v\n')
-        self.assertEqual(m.classify(result(code=1, stderr=trace)), set())
+                 b'    x\n  File "publish-guard.py", line 68, in git\n    y\nValueError: v\n')
+        # いちばん内側の、補助(git)でない旧版の行(:100 は local_checked_sha)の単位。
+        self.assertEqual(m.classify(result(code=1, stderr=trace)), {2})
+        elsewhere = b'Traceback (most recent call last):\n  File "x.py", line 3, in f\n    y\nValueError: v\n'
+        self.assertEqual(m.classify(result(code=1, stderr=elsewhere)), set())
+        # 文が単位を 1 つに決めないときは、偽の git の最後の呼出しで決める。
+        call = {"name": "git", "args": [arg.encode().hex() for arg in ("-C", "d", "-c", "x=y", "push", "origin")]}
+        self.assertEqual(m.classify(result(code=1, stderr="外部コマンドが時間切れ\n".encode(), calls=[call])), {4})
+
+    def test_git_calls_decide_the_unit(self):
+        m = module()
+        def call(*args):
+            return {"name": "git", "args": [arg.encode().hex() for arg in ("-C", "d", "-c", "a=b", *args)]}
+        self.assertEqual(m.calls_unit([call("rev-parse", "--verify", "--quiet", "refs/heads/x")]), 2)
+        self.assertEqual(m.calls_unit([call("rev-parse", "--verify"), call("cat-file", "-e", "x")]), 2)
+        self.assertEqual(m.calls_unit([call("rev-parse", "--path-format=absolute", "--git-dir")]), 3)
+        self.assertEqual(m.calls_unit([call("remote", "get-url", "--push", "--all", "origin")]), 3)
+        self.assertEqual(m.calls_unit([call("push", "origin", "x")]), 4)
+        self.assertEqual(m.calls_unit([call("config", "--local", "--replace-all", "branch.x.remote", "origin")]), 4)
+        self.assertIsNone(m.calls_unit([{"name": "gh", "args": []}]))
 
     def test_wrong_stop_unit_fails(self):
         m = module()
@@ -176,6 +341,60 @@ class UnitAndGroupTests(unittest.TestCase):
         self.assertEqual(len({case.name for case in cases}), len(cases))
         for group in m.UNIT_GROUPS[1]:
             self.assertTrue(any(case.group == group and case.unit == 1 for case in cases), group)
+
+    def test_unit2_cases_carry_their_ending_and_git_calls(self):
+        m = module()
+        for case in m.all_cases():
+            with self.subTest(case.name):
+                if case.unit == 2:
+                    self.assertIsNotNone(case.last)
+                if case.path in m.FAKE_GIT_PATHS:
+                    self.assertTrue(case.git_calls)
+        # 偽の git を使うのに git_calls が無いケースは、ケースの一覧を作る所で止める。
+        saved = m.unit2_cases
+        try:
+            m.unit2_cases = lambda: [m.Case("x", "child", 2, [], path="fake-git", last="x")]
+            with self.assertRaises(m.Failure):
+                m.all_cases()
+        finally:
+            m.unit2_cases = saved
+
+    def test_ending_must_match_the_whole_last_line(self):
+        m = module()
+        case = m.Case("t", "child", 2, [], last="PR 公開に必要な固定値が無い")
+        m.check_last(case, result(code=1, stderr="x\nPR 公開に必要な固定値が無い\n".encode()))
+        for stderr in ("Git の公開前後の照合または送信が失敗した\n", "PR 公開に必要な固定値が無い\nx\n",
+                       "PR 公開に必要な固定値が無いです\n", ""):
+            with self.subTest(stderr):
+                with self.assertRaises(m.Failure):
+                    m.check_last(case, result(code=1, stderr=stderr.encode()))
+        with self.assertRaises(m.Failure):
+            m.check_last(m.Case("t", "child", 2, []), result(code=1, stderr=b"x\n"))
+        # 単位 1 のケースは、止まる段の単位で照らす(最後の行を持たなくてよい)。
+        m.check_last(m.Case("t", "args", 1, []), result())
+        # verify_unit も、止まる段の単位が合っていても最後の行が違えば止める(Git の文は単位 2 にも当たる)。
+        with self.assertRaises(m.Failure):
+            m.verify_unit(None, case, {}, [], result(code=1, stderr="Git の公開前後の照合または送信が失敗した\n".encode()))
+
+    def test_fake_git_cases_need_the_expected_git_calls_on_both_sides(self):
+        m = module()
+        case = m.Case("t", "child", 2, [], path="fake-git", last="x", git_calls=("rev-parse", "cat-file"))
+        state = {"signals": ["dfl"], "mask": [], "fds": [[0, 0, "chr"]]}
+
+        def call(*args, **extra):
+            return dict({"name": "git", "args": [arg.encode().hex() for arg in ("-C", "d", "-c", "a=b", *args)],
+                         "state": state}, **extra)
+        good = [call("rev-parse", "--verify"), {"act": "note"}, call("cat-file", "-e", "x")]
+        m.check_git_calls(case, result(calls=good), "old")
+        for calls in ([], [call("rev-parse", "--verify")], [call("cat-file", "-e"), call("rev-parse", "--verify")],
+                      [*good, call("push")], [call("rev-parse", "--verify"), call("cat-file", "-e", state={})]):
+            with self.subTest(calls=len(calls)):
+                with self.assertRaises(m.Failure):
+                    m.check_git_calls(case, result(calls=calls), "rust")
+        with self.assertRaises(m.Failure):
+            m.check_git_calls(m.Case("t", "child", 2, [], path="search"), result(calls=good), "old")
+        # 偽の git を使わないケースは、git_calls が無ければ照らさない。
+        m.check_git_calls(m.Case("t", "child", 2, [], path="no-git"), result(), "old")
 
 
 class NormalizeTests(unittest.TestCase):
@@ -418,6 +637,45 @@ class SafetyTests(unittest.TestCase):
             self.saved(self.ctx, case, "old", env, argv, {str(self.ctx.work): "0" * 64})
         self.assertEqual(self.launched, [])
 
+    def test_path_free_cases_must_use_a_local_only_origin(self):
+        m = module()
+        argv = ["--dir", "@WORK@", "--sha", "@SHA@", "--branch", "task/x", "--config-digest", "c", "--repo", ""]
+        self.refused(m.Case("no-path", "child", 2, argv, path="none"))
+        self.refused(m.Case("no-path-https", "child", 2, argv, path="none", send_guard={"path_free": True}))
+        local = [a.replace("@WORK@", "@WORK_LOCAL@") for a in argv]
+        # 既定の gh を /bin:/usr/bin で探さないよう、--gh に偽の gh を明示で渡すか push-only にする。
+        self.refused(m.Case("no-path-default-gh", "child", 2, local, path="none", send_guard={"path_free": True}))
+        self.refused(m.Case("no-path-gh-name", "child", 2, local + ["--gh", "gh"], path="none",
+                            send_guard={"path_free": True}))
+        self.refused(m.Case("no-path-gh-later", "child", 2, local + ["--gh", "@GH@", "--gh", "gh"], path="none",
+                            send_guard={"path_free": True}))
+        for extra in (["--gh", "@GH@"], ["--g=@GH@"], ["--push-only"]):
+            with self.subTest(extra):
+                ok = m.Case("no-path-local", "child", 2, local + extra, path="none", send_guard={"path_free": True})
+                m.safety(self.ctx, ok, m.case_env(self.ctx, ok), [m.resolve(self.ctx, a) for a in ok.argv])
+        # PATH の無いケースでも、--gh に渡した本物の実行ファイルは止める。
+        self.refused(m.Case("no-path-gh", "child", 2, local + ["--gh", "/bin/true"], path="none",
+                            send_guard={"path_free": True}))
+
+    def test_comparator_made_launch_failures_are_allowed_as_gh(self):
+        m = module()
+        for fake in self.ctx.fakes.launch_fakes:
+            with self.subTest(fake):
+                case = m.Case("launch-gh", "pr", 5, self.argv("--gh", fake))
+                m.safety(self.ctx, case, m.case_env(self.ctx, case), [m.resolve(self.ctx, a) for a in case.argv])
+        copied = self.temp / "copied-no-shebang"
+        shutil.copy(self.ctx.fakes.launch_fakes[0], copied)
+        self.refused(m.Case("copied-gh", "pr", 5, self.argv("--gh", str(copied))))
+
+    def test_path_variants_keep_the_fake_gh_and_ssh(self):
+        m = module()
+        for name in self.ctx.fakes.paths:
+            with self.subTest(name):
+                case = m.Case("variant", "child", 2, self.argv(), path=name)
+                m.safety(self.ctx, case, m.case_env(self.ctx, case), [m.resolve(self.ctx, a) for a in case.argv])
+        with self.assertRaises(m.Failure):
+            m.case_env(self.ctx, m.Case("unknown", "child", 2, [], path="nowhere"))
+
     def test_variables_outside_the_allowed_set_are_refused(self):
         m = module()
         for name in ("PYTHONPATH", "PYTHONWARNINGS", "GIT_ASKPASS", "SSH_ASKPASS", "LD_PRELOAD"):
@@ -426,6 +684,43 @@ class SafetyTests(unittest.TestCase):
 
     def test_fakes_refuse_unexpected_urls_services_and_commands(self):
         module().check_fakes(self.ctx)
+
+    def test_fakes_check_fails_when_the_recorder_does_not_run(self):
+        """記録係を、何も記録せずに終了 1 する実行ファイルへ替えると、起動の前の自己検査が止める。"""
+        m = module()
+        recorder = self.ctx.fakes.bin.parent / "fakes" / "r4n_state_probe"
+        backup = recorder.with_name("r4n_state_probe.saved")
+        shutil.copy2(recorder, backup)
+        try:
+            shutil.copy2(os.path.realpath(shutil.which("false")), recorder)
+            with self.assertRaises(m.Failure) as caught:
+                m.check_fakes(self.ctx)
+            self.assertIn("偽の git", str(caught.exception))
+        finally:
+            os.replace(backup, recorder)
+        m.check_fakes(self.ctx)
+
+    def test_recorder_failure_leaves_a_mark_that_fails_the_comparator(self):
+        """記録係が失敗する(記録のファイルを開けずに終了 125)と、印のファイルが残り、記録を読む所で止める。"""
+        m = module()
+        marker = self.ctx.fakes.recorder_failed
+        broken = self.temp / "broken-tool"
+        m.write_fake(broken, self.ctx.fakes.bin.parent / "fakes" / "r4n-fake.py", self.temp / "missing-dir" / "x.jsonl",
+                     "broken", "git")
+        try:
+            done = m.run_command([str(broken), "--version"], cwd=str(self.temp), env=dict(self.ctx.base_env),
+                                 timeout=60)
+            self.assertEqual(done.returncode, 125)
+            self.assertTrue(marker.exists())
+            with self.assertRaises(m.Failure) as caught:
+                self.ctx.fakes.read()
+            self.assertIn("記録のファイルを開けない", str(caught.exception))
+            self.ctx.fakes.clear()
+            with self.assertRaises(m.Failure):
+                self.ctx.fakes.read()
+        finally:
+            marker.unlink(missing_ok=True)
+        self.ctx.fakes.read()
 
 
 class FrameTests(unittest.TestCase):
@@ -516,6 +811,55 @@ class PipelineTests(unittest.TestCase):
             with self.subTest(mode=mode, case=name):
                 with self.assertRaises(m.Failure):
                     self.run_with(mode, name)
+
+    # 記録係を壊したときに、呼出し 0 件・最後の行が Git の文のまま合格していたケース(ITER 6 の実測)。
+    RECORDER_CASES = ("child-record", "child-search", "decode-rev-parse-stdout-ff", "decode-cat-file-stderr-middle",
+                      "timeout-git-rev-parse-sleeper", "timeout-git-cat-file-holder")
+
+    def test_fake_git_cases_pass_with_a_working_recorder(self):
+        # 包みの側の標準エラーは固定名にしないので、呼出履歴の無い 2 件で確かめる(壊したときの対照)。
+        for name in ("child-record", "child-search"):
+            with self.subTest(name):
+                self.run_with("same", name)
+
+    def test_fake_git_cases_fail_when_the_recorder_does_not_run(self):
+        m = module()
+        recorder = self.temp / "fakes" / "r4n_state_probe"
+        backup = recorder.with_name("r4n_state_probe.saved")
+        shutil.copy2(recorder, backup)
+        saved = m.check_git_calls
+        try:
+            shutil.copy2(os.path.realpath(shutil.which("false")), recorder)
+            for name in self.RECORDER_CASES:
+                with self.subTest(name):
+                    with self.assertRaises(m.Failure) as caught:
+                        self.run_with("same", name)
+                    self.assertIn("偽の git の呼出しが期待と違う", str(caught.exception))
+            # git の呼出しの照らしを外しても、意図した終わり方(最後の行)の照らしが止める。
+            m.check_git_calls = lambda case, result, side: None
+            for name in self.RECORDER_CASES:
+                with self.subTest(name, only="last"):
+                    with self.assertRaises(m.Failure) as caught:
+                        self.run_with("same", name)
+                    self.assertIn("最後の行", str(caught.exception))
+        finally:
+            m.check_git_calls = saved
+            os.replace(backup, recorder)
+
+    def test_recorder_failure_in_a_case_fails_the_comparator(self):
+        m = module()
+        config = Path(self.ctx.fakes.paths["fake-git"]) / "git.r4n-config"
+        saved = config.read_text()
+        lines = saved.split("\n")
+        lines[1] = str(self.temp / "missing-dir" / "git.jsonl")
+        config.write_text("\n".join(lines))
+        try:
+            with self.assertRaises(m.Failure) as caught:
+                self.run_with("same", "child-record")
+            self.assertIn("記録係(r4n_state_probe)が失敗した", str(caught.exception))
+        finally:
+            config.write_text(saved)
+            self.ctx.fakes.recorder_failed.unlink(missing_ok=True)
 
 
 class ShimTests(unittest.TestCase):
