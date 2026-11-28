@@ -938,12 +938,12 @@ class BuildTests(TempCase):
                 target_dir = Path(env["CARGO_TARGET_DIR"])
                 self.assertEqual(list(target_dir.iterdir()), [])
                 output_dirs.append(target_dir)
-                self.assertEqual(args, ["cargo", "build", "--release", "--locked", "-p", "dev-workflow-cli", "--bin", "dev-workflow", "--example", "r4b_contract", "--example", "r4r_contract", "--example", "loop_state_fixture", "--example", "r4e_contract", "--example", "implement_guard_contract", "--example", "r4g_contract", "--example", "diff_snapshot_contract", "--example", "r4a_rest_contract", "--example", "adopt_candidate_contract", "--example", "s2e_contract", "--target", "test-target"])
+                self.assertEqual(args, ["cargo", "build", "--release", "--locked", "-p", "dev-workflow-cli", "--bin", "dev-workflow", "--example", "r4b_contract", "--example", "r4r_contract", "--example", "loop_state_fixture", "--example", "r4e_contract", "--example", "implement_guard_contract", "--example", "r4g_contract", "--example", "diff_snapshot_contract", "--example", "r4a_rest_contract", "--example", "adopt_candidate_contract", "--example", "s2e_contract", "--example", "r4h_contract", "--target", "test-target"])
                 binary = target_dir / "test-target/release/dev-workflow"
                 binary.parent.mkdir(parents=True)
                 binary.write_bytes(elf() if len(output_dirs) == 1 else second)
                 (binary.parent / "examples").mkdir()
-                for example in ("r4b_contract", "r4r_contract", "loop_state_fixture", "r4e_contract", "implement_guard_contract", "r4g_contract", "diff_snapshot_contract", "r4a_rest_contract", "adopt_candidate_contract", "s2e_contract"):
+                for example in ("r4b_contract", "r4r_contract", "loop_state_fixture", "r4e_contract", "implement_guard_contract", "r4g_contract", "diff_snapshot_contract", "r4a_rest_contract", "adopt_candidate_contract", "s2e_contract", "r4h_contract"):
                     (binary.parent / "examples" / example).write_bytes(elf())
             elif args[0] == "cmp":
                 subprocess.run(args, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -987,6 +987,7 @@ class BuildTests(TempCase):
                 self.write(f"{name}/{number}/r4a_rest_contract", b"fixture")
                 self.write(f"{name}/{number}/adopt_candidate_contract", b"fixture")
                 self.write(f"{name}/{number}/s2e_contract", b"fixture")
+                self.write(f"{name}/{number}/r4h_contract", b"fixture")
         signed = []
 
         def sign(path):
@@ -1008,9 +1009,9 @@ class BuildTests(TempCase):
                 mock.patch.object(build, "sign", side_effect=sign), \
                 mock.patch.object(build.shutil, "which", return_value=sys.executable):
             build.combine(self.root, self.root)
-        self.assertEqual(len(signed), 22)
+        self.assertEqual(len(signed), 24)
         self.assertEqual({path.name for path in signed},set(build.CI_BINARIES))
-        output = binary_tools.unpack_tar(self.root / "macos-universal.tar", self.root / "unpacked", ["dev-workflow", "r4b_contract", "r4r_contract", "loop_state_fixture", "r4e_contract", "implement_guard_contract", "r4g_contract", "diff_snapshot_contract", "r4a_rest_contract", "adopt_candidate_contract", "s2e_contract", "record.json"])
+        output = binary_tools.unpack_tar(self.root / "macos-universal.tar", self.root / "unpacked", ["dev-workflow", "r4b_contract", "r4r_contract", "loop_state_fixture", "r4e_contract", "implement_guard_contract", "r4g_contract", "diff_snapshot_contract", "r4a_rest_contract", "adopt_candidate_contract", "s2e_contract", "r4h_contract", "record.json"])
         self.assertEqual((output / "dev-workflow").read_bytes(), b"left1right1signed")
 
 
@@ -1466,10 +1467,10 @@ class R4BConnectionTests(TempCase):
             make_dist.write_json(self.root/"record.json",record)
 
     def test_fixture_is_not_a_distribution_binary(self):
-        self.assertEqual(build.CI_BINARIES,("dev-workflow","r4b_contract","r4r_contract","loop_state_fixture", "r4e_contract", "implement_guard_contract", "r4g_contract","diff_snapshot_contract","r4a_rest_contract","adopt_candidate_contract","s2e_contract"))
+        self.assertEqual(build.CI_BINARIES,("dev-workflow","r4b_contract","r4r_contract","loop_state_fixture", "r4e_contract", "implement_guard_contract", "r4g_contract","diff_snapshot_contract","r4a_rest_contract","adopt_candidate_contract","s2e_contract","r4h_contract"))
         self.assertFalse(any("r4b" in path or "r4r" in path or "r4e" in path or "r4g" in path or "r4a_rest" in path for path in make_dist.BINARY_PATHS))
         self.assertFalse(any("loop_state" in path for path in make_dist.BINARY_PATHS))
-        self.assertEqual(set(build.BUILD_FILES),{f"{number}/{name}" for number in (1,2) for name in ("dev-workflow","r4b_contract","r4r_contract","loop_state_fixture", "r4e_contract", "implement_guard_contract", "r4g_contract","diff_snapshot_contract","r4a_rest_contract","adopt_candidate_contract","s2e_contract")})
+        self.assertEqual(set(build.BUILD_FILES),{f"{number}/{name}" for number in (1,2) for name in ("dev-workflow","r4b_contract","r4r_contract","loop_state_fixture", "r4e_contract", "implement_guard_contract", "r4g_contract","diff_snapshot_contract","r4a_rest_contract","adopt_candidate_contract","s2e_contract","r4h_contract")})
 
 
 class R4RConnectionTests(TempCase):
@@ -1524,7 +1525,7 @@ class R4RConnectionTests(TempCase):
             with self.assertRaises(subprocess.CalledProcessError):build.verify_universal(self.root,self.root)
 
     def test_reproduce_builds_and_extracts_all_examples(self):
-        self.assertEqual(build.EXAMPLES,("r4b_contract","r4r_contract","loop_state_fixture", "r4e_contract", "implement_guard_contract", "r4g_contract","diff_snapshot_contract","r4a_rest_contract", "adopt_candidate_contract", "s2e_contract"))
+        self.assertEqual(build.EXAMPLES,("r4b_contract","r4r_contract","loop_state_fixture", "r4e_contract", "implement_guard_contract", "r4g_contract","diff_snapshot_contract","r4a_rest_contract", "adopt_candidate_contract", "s2e_contract", "r4h_contract"))
         self.assertTrue(set(build.EXAMPLES)<=set(build.CI_BINARIES))
 
 
@@ -2347,7 +2348,7 @@ class R4EConnectionTests(TempCase):
                     folder = Path(env["CARGO_TARGET_DIR"]) / "test-target/release"
                     (folder / "examples").mkdir(parents=True)
                     (folder / "dev-workflow").write_bytes(elf())
-                    for example in ("r4b_contract", "r4r_contract", "loop_state_fixture", "r4e_contract", "implement_guard_contract", "r4g_contract", "diff_snapshot_contract", "r4a_rest_contract", "adopt_candidate_contract", "s2e_contract"):
+                    for example in ("r4b_contract", "r4r_contract", "loop_state_fixture", "r4e_contract", "implement_guard_contract", "r4g_contract", "diff_snapshot_contract", "r4a_rest_contract", "adopt_candidate_contract", "s2e_contract", "r4h_contract"):
                         if missing and example == "r4e_contract":
                             continue
                         data = second if example == "r4e_contract" and len(count) == 2 and second is not None else elf()
@@ -3513,6 +3514,227 @@ class S2EConnectionTests(TempCase):
         self.assertIn("s2e_contract", build.CI_BINARIES)
         self.assertFalse(any("s2e" in path for path in make_dist.BINARY_PATHS))
 
+
+
+class R4HConnectionTests(TempCase):
+    """R4H-1(#550)の検査入口 r4h_contract の CI への接続。比較は別のジョブ r4h・r4h-universal で流す
+    (2026-11-12 12:59 の決定)。build に足したのは、example のビルドと単体検査だけ。比較は #516 の形で 1 回目のビルドだけ。"""
+
+    UNIT = ["cargo", "test", "--locked", "-p", "dev-workflow-cli", "--example", "r4h_contract", "--", "--skip", "environment_guard::"]
+
+    def test_quality_runs_the_example_unit_tests_without_the_s2e_copy_and_failure_is_fatal(self):
+        with mock.patch.object(build, "build_environment", return_value={}), mock.patch.object(build, "run", side_effect=lambda args, *, env=None, capture=False: "" if capture else None) as run:
+            build.quality("linux-x86_64", self.root)
+        commands = [call.args[0] for call in run.call_args_list]
+        self.assertIn(self.UNIT, commands)
+        # S2E の写しの検査は S2E の example に残す(r4h_contract では流さない)。
+        self.assertNotIn(self.UNIT[:-3], commands)
+
+        def failing(args, *, env=None, capture=False):
+            if list(args) == self.UNIT:
+                raise subprocess.CalledProcessError(101, args)
+            return "" if capture else None
+        with mock.patch.object(build, "build_environment", return_value={}), mock.patch.object(build, "run", side_effect=failing), self.assertRaises(subprocess.CalledProcessError):
+            build.quality("linux-x86_64", self.root)
+
+    def test_probe_requires_the_namespace_on_linux_only_and_failure_is_fatal(self):
+        fixture = self.root / "r4h_contract"
+        for system, extra in (("Linux", ["--require-userns"]), ("Darwin", [])):
+            with self.subTest(system=system), mock.patch.object(build.platform, "system", return_value=system), mock.patch.object(build, "run") as run:
+                build.r4h_probe(fixture)
+            self.assertEqual(run.call_args.args[0], [sys.executable, "-B", source_hash.ROOT / "native/ci/check_r4h.py", "--fixture", fixture, *extra])
+            self.assertEqual(run.call_args.kwargs["timeout"], build.R4H_TIMEOUT)
+            # 比較器自身の検査は省かない(1 回の比較に含める)。
+            self.assertNotIn("--no-selftest", run.call_args.args[0])
+        with mock.patch.object(build, "run", side_effect=subprocess.CalledProcessError(1, "comparison")):
+            with self.assertRaises(subprocess.CalledProcessError):
+                build.r4h_probe(fixture)
+
+    def test_job_timeouts_leave_room_for_one_comparison_plus_preparation(self):
+        # 内側の上限 × 比較の回数(1 回。#516)+ 準備(5 分)< ジョブの上限。比較器の内側の上限も同じ 35 分。
+        inner = build.R4H_TIMEOUT / 60
+        self.assertEqual(build.R4H_TIMEOUT, 35 * 60)
+        self.assertEqual(check_workflow.R4H_TIMEOUTS, {"r4h": 45, "r4h-universal": 45})
+        for job in ("r4h", "r4h-universal"):
+            self.assertLess(inner * 1 + 5, check_workflow.R4H_TIMEOUTS[job])
+        source = (source_hash.ROOT / "native/ci/check_r4h.py").read_text(encoding="utf-8")
+        self.assertIn("INNER_TIMEOUT = 35 * 60", source)
+        self.assertIn("R4H-1: 合格", source)
+
+    def test_prepare_allows_the_namespace_and_the_locale_on_linux_only(self):
+        restrict = self.write("restrict", b"1\n")
+        for available in (True, False):
+            with self.subTest(available=available), mock.patch.object(build, "target_config") as config, \
+                    mock.patch.object(build, "R4G_USERNS_RESTRICT", restrict), \
+                    mock.patch.object(build, "r4h_locale_available", return_value=available), mock.patch.object(build, "run") as run:
+                build.r4h_prepare("linux-x86_64")
+            config.assert_called_once_with("linux-x86_64")
+            expected = [["sudo", "sysctl", "-w", "kernel.apparmor_restrict_unprivileged_userns=0"]]
+            if not available:
+                expected.append(["sudo", "locale-gen", build.R4H_LOCALE])
+            self.assertEqual([call.args[0] for call in run.call_args_list], expected)
+        allowed = self.write("allowed", b"0\n")
+        with mock.patch.object(build, "target_config"), mock.patch.object(build, "R4G_USERNS_RESTRICT", allowed), \
+                mock.patch.object(build, "r4h_locale_available", return_value=True), mock.patch.object(build, "run") as run:
+            build.r4h_prepare("linux-arm64")
+        run.assert_not_called()
+        for name in ("macos-x86_64", "macos-arm64"):
+            with mock.patch.object(build, "target_config") as config, mock.patch.object(build, "r4h_locale_available") as locale, \
+                    mock.patch.object(build, "run") as run:
+                build.r4h_prepare(name)
+            config.assert_called_once_with(name)
+            locale.assert_not_called()
+            run.assert_not_called()
+
+    def test_build_job_checks_same_builds_and_compares_only_the_first(self):
+        folder = self.root / "folder"
+        for name in build.TARGETS:
+            with self.subTest(platform=name), mock.patch.object(build, "r4h_prepare") as prepare, \
+                    mock.patch.object(build, "extract_build", return_value=(folder, {})) as extract, \
+                    mock.patch.object(build, "run") as called, mock.patch.object(build, "r4h_probe") as probe:
+                build.r4h(name, self.root, self.root)
+            prepare.assert_called_once_with(name)
+            self.assertEqual(extract.call_args.args[0], name)
+            # 比較の前に 2 本が同じことを cmp で 1 回だけ確かめ(#516)、比較は 1 回目だけ。
+            called.assert_called_once_with(["cmp", folder / "1" / "r4h_contract", folder / "2" / "r4h_contract"])
+            self.assertEqual(probe.call_args_list, [mock.call(folder / "1" / "r4h_contract")])
+            # 2 本が違えば、比較せずに止まる。
+            with mock.patch.object(build, "r4h_prepare"), mock.patch.object(build, "extract_build", return_value=(folder, {})), \
+                    mock.patch.object(build, "run", side_effect=subprocess.CalledProcessError(1, "cmp")), mock.patch.object(build, "r4h_probe") as probe:
+                with self.assertRaises(subprocess.CalledProcessError):
+                    build.r4h(name, self.root, self.root)
+            probe.assert_not_called()
+
+    def test_universal_checks_signature_and_cpus_then_compares_on_both_macs(self):
+        fixture = self.root / "r4h_contract"
+        for name in ("macos-x86_64", "macos-arm64"):
+            commands = []
+
+            def run(args, *, env=None, capture=False, timeout=1800):
+                commands.append(list(args))
+                return "arm64 x86_64" if capture else None
+            with mock.patch.object(build, "r4h_prepare") as prepare, mock.patch.object(build, "extract_universal", return_value=(self.root, {})), \
+                    mock.patch.object(build, "run", side_effect=run), mock.patch.object(build, "r4h_probe") as probe:
+                build.r4h_universal(name, self.root, self.root)
+            prepare.assert_called_once_with(name)
+            self.assertEqual(commands, [["codesign", "--verify", "--strict", "--verbose=2", fixture], ["lipo", "-archs", fixture]])
+            probe.assert_called_once_with(fixture)
+        for archs in ("arm64", "x86_64", ""):
+            with mock.patch.object(build, "r4h_prepare"), mock.patch.object(build, "extract_universal", return_value=(self.root, {})), \
+                    mock.patch.object(build, "run", side_effect=lambda args, *, env=None, capture=False, timeout=1800: archs if capture else None), \
+                    mock.patch.object(build, "r4h_probe") as probe, self.assertRaises(ValueError):
+                build.r4h_universal("macos-arm64", self.root, self.root)
+            probe.assert_not_called()
+        for name in ("linux-x86_64", "linux-arm64"):
+            with mock.patch.object(build, "extract_universal") as extracted, mock.patch.object(build, "r4h_prepare") as prepare, \
+                    self.assertRaises(ValueError):
+                build.r4h_universal(name, self.root, self.root)
+            extracted.assert_not_called()
+            prepare.assert_not_called()
+
+    def test_main_dispatches_and_requires_a_platform(self):
+        for command, function in (("r4h", "r4h"), ("r4h-universal", "r4h_universal")):
+            with mock.patch.object(sys, "argv", ["build.py", command, "--platform", "macos-arm64"]), mock.patch.object(build, "workspace", return_value=self.root), \
+                    mock.patch.object(build, function) as called:
+                self.assertEqual(build.main(), 0)
+                called.assert_called_once_with("macos-arm64", self.root / "downloads", self.root)
+            with mock.patch.object(sys, "argv", ["build.py", command]), self.assertRaises(SystemExit):
+                build.main()
+            with mock.patch.object(sys, "argv", ["build.py", command, "--platform", "macos-arm64"]), mock.patch.object(build, "workspace", return_value=self.root), \
+                    mock.patch.object(build, function, side_effect=subprocess.CalledProcessError(1, "R4H")):
+                self.assertEqual(build.main(), 1)
+
+    def test_build_and_verify_universal_do_not_run_the_r4h_comparison(self):
+        for command in ("build", "reproduce"):
+            with mock.patch.object(sys, "argv", ["build.py", command, "--platform", "linux-x86_64"]), mock.patch.object(build, "workspace", return_value=self.root), \
+                    mock.patch.object(build, "quality"), mock.patch.object(build, "reproduce", return_value=self.root), mock.patch.object(build, "pack_tar") as pack, \
+                    mock.patch.object(build, "probe"), mock.patch.object(build, "r4b_probe"), mock.patch.object(build, "r4r_probe"), mock.patch.object(build, "loop_state_probe"), \
+                    mock.patch.object(build, "r4h_probe") as check:
+                self.assertEqual(build.main(), 0)
+                check.assert_not_called()
+                # 比較のジョブが cmp で比べるので、tar には 2 回分の r4h_contract を入れる。
+                self.assertIn("1/r4h_contract", pack.call_args.args[2])
+                self.assertIn("2/r4h_contract", pack.call_args.args[2])
+        with mock.patch.object(build, "extract_universal", return_value=(self.root, {})), mock.patch.object(build, "run", return_value="arm64 x86_64"), \
+                mock.patch.object(build, "probe"), mock.patch.object(build, "r4b_probe"), mock.patch.object(build, "r4r_probe"), mock.patch.object(build, "r4h_probe") as check:
+            build.verify_universal(self.root, self.root)
+            check.assert_not_called()
+
+    def test_workflow_runs_r4h_in_two_separate_required_jobs(self):
+        document = make_dist.read_json(source_hash.ROOT / ".github/workflows/native.yml")
+        jobs = document["jobs"]
+        self.assertEqual(check_workflow.check_document(document), [])
+        self.assertEqual(check_workflow.check_native_required(document), [])
+        for name in ("r4h", "r4h-universal"):
+            self.assertIn(name, check_workflow.REQUIRED_NATIVE_JOBS)
+        # build と verify-universal の上限は変えない(比較を入れないので)。
+        self.assertEqual((jobs["build"]["timeout-minutes"], jobs["verify-universal"]["timeout-minutes"]), (120, 60))
+        expected = {
+            "r4h": ("build", jobs["build"]["strategy"], "native-build-${{ matrix.platform }}",
+                    "python3 -B native/ci/build.py r4h --platform '${{ matrix.platform }}'"),
+            "r4h-universal": ("combine", jobs["verify-universal"]["strategy"], "native-universal",
+                              "python3 -B native/ci/build.py r4h-universal --platform '${{ matrix.platform }}'"),
+        }
+        for job, (needs, strategy, artifact, command) in expected.items():
+            with self.subTest(job=job):
+                steps = jobs[job]["steps"]
+                self.assertEqual(jobs[job]["needs"], needs)
+                self.assertEqual(jobs[job]["strategy"], strategy)
+                self.assertEqual(jobs[job]["runs-on"], "${{ matrix.runner }}")
+                self.assertEqual(jobs[job]["timeout-minutes"], check_workflow.R4H_TIMEOUTS[job])
+                self.assertEqual(steps[:3], jobs["build"]["steps"][:3])
+                self.assertEqual(steps[2]["with"]["python-version"], "3.10.11")
+                self.assertEqual(steps[3]["run"], "python3 -B native/ci/build.py prepare --platform '${{ matrix.platform }}'")
+                self.assertEqual(steps[4]["with"], {"name": artifact, "path": "${{ runner.temp }}/native-ci/downloads", "merge-multiple": True})
+                self.assertEqual(steps[-1]["run"], command)
+                self.assertEqual(len(steps), 6)
+        self.assertEqual(len(jobs["r4h"]["strategy"]["matrix"]["include"]), 4)
+        self.assertEqual({row["platform"] for row in jobs["r4h-universal"]["strategy"]["matrix"]["include"]}, set(build.R4H_UNIVERSAL_PLATFORMS))
+        # 配る物の組み立て(distribution)は、R4H の比較を待たない(S3D・R4C・S2E と同じ)。
+        self.assertNotIn("r4h", str(jobs["distribution"].get("needs")))
+
+    def test_checker_rejects_wrong_timeouts_missing_python_missing_jobs_and_wrong_platforms(self):
+        document = make_dist.read_json(source_hash.ROOT / ".github/workflows/native.yml")
+        for name in ("r4h", "r4h-universal"):
+            for value in (None, check_workflow.R4H_TIMEOUTS[name] - 1, check_workflow.R4H_TIMEOUTS[name] + 1):
+                with self.subTest(name=name, timeout=value):
+                    changed = copy.deepcopy(document)
+                    if value is None:
+                        changed["jobs"][name].pop("timeout-minutes")
+                    else:
+                        changed["jobs"][name]["timeout-minutes"] = value
+                    self.assertTrue(check_workflow.check_document(changed))
+            with self.subTest(name=name, case="python"):
+                changed = copy.deepcopy(document)
+                del changed["jobs"][name]["steps"][2]
+                self.assertTrue(check_workflow.check_document(changed))
+            with self.subTest(name=name, case="removed"):
+                changed = copy.deepcopy(document)
+                del changed["jobs"][name]
+                self.assertTrue(check_workflow.check_native_required(changed))
+            with self.subTest(name=name, case="step"):
+                changed = copy.deepcopy(document)
+                changed["jobs"][name]["steps"] = [s for s in changed["jobs"][name]["steps"] if "build.py r4h" not in s.get("run", "")]
+                self.assertTrue(check_workflow.check_native_required(changed))
+            with self.subTest(name=name, case="platform"):
+                changed = copy.deepcopy(document)
+                changed["jobs"][name]["strategy"]["matrix"]["include"][-1] = {"platform": "linux-x86_64", "runner": "ubuntu-24.04"}
+                self.assertTrue(check_workflow.check_native_required(changed))
+            with self.subTest(name=name, case="needs"):
+                changed = copy.deepcopy(document)
+                changed["jobs"][name]["needs"] = "policy"
+                self.assertTrue(check_workflow.check_native_required(changed))
+            with self.subTest(name=name, case="option-first"):
+                changed = copy.deepcopy(document)
+                changed["jobs"][name]["steps"][-1]["run"] = "python3 -B native/ci/build.py --platform '${{ matrix.platform }}' " + name
+                self.assertTrue(check_workflow.check_document(changed))
+        self.assertEqual({(name, needs) for name, _, _, needs in check_workflow.COMPARISON_JOBS if name.startswith("r4h")},
+                         {("r4h", "build"), ("r4h-universal", "combine")})
+
+    def test_example_is_built_but_never_distributed(self):
+        self.assertIn("r4h_contract", build.EXAMPLES)
+        self.assertIn("r4h_contract", build.CI_BINARIES)
+        self.assertFalse(any("r4h" in path for path in make_dist.BINARY_PATHS))
 
 if __name__ == "__main__":
     unittest.main()

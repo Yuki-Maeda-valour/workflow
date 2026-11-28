@@ -45,6 +45,9 @@ EXAMPLES += ("adopt_candidate_contract",)
 # S2E(#470)の検査専用入口。比較は build の外の別ジョブ(s2e・s2e-universal)で流す。
 CI_BINARIES += ("s2e_contract",)
 EXAMPLES += ("s2e_contract",)
+# R4H-1(#550)の検査専用入口。比較は build の外の別ジョブ(r4h・r4h-universal)で流す。
+CI_BINARIES += ("r4h_contract",)
+EXAMPLES += ("r4h_contract",)
 BUILD_FILES = tuple(f"{number}/{name}" for number in (1, 2) for name in CI_BINARIES)
 UNIVERSAL_FILES = CI_BINARIES
 # Rust 1.99.1 の src/ci/docker/scripts/musl-toolchain.sh / musl.sh で確認。
@@ -355,6 +358,11 @@ def quality(name, work):
              *[argument for module in ADOPT_IMPORTED_SKIPS for argument in ("--skip", module)]], env=env)
         # S2E の example の単体検査(比較は、新しい必須ジョブ s2e・s2e-universal で流す)。
         run(["cargo", "test", "--locked", "-p", "dev-workflow-cli", "--example", "s2e_contract"], env=env)
+        # R4H-1 の example の単体検査(比較は、新しい必須ジョブ r4h・r4h-universal で流す)。同じ example に入った S2E の写しの
+        # 検査(environment_guard::)は、S2E の example の検査に残して外す(r4h_contract は S2E の入口の信号の扱いを持たないので、
+        # 写しの一部が落ちる)。
+        run(["cargo", "test", "--locked", "-p", "dev-workflow-cli", "--example", "r4h_contract", "--", "--skip", "environment_guard::"],
+            env=env)
 
 
 def r4r_map(env, folder):
@@ -663,6 +671,64 @@ def s2e_universal(name, downloads, work):
     s2e_probe(fixture)
 
 
+# R4H-1(#550)の比較は、build と verify-universal の時間の枠に入らないので、別のジョブ(r4h・r4h-universal)で流す
+# (2026-11-12 12:59 の決定)。R4H_TIMEOUT は、build.py が比較器の起動の全体(比較器自身の検査・通常の場面・特別な場面)に
+# 掛ける内側の上限(35 分)。比較器は、通常の場面を流す間だけ、起動から 35 分の期限(check_r4h.py の INNER_TIMEOUT)を見て止まる。
+# 比較は #516 の形で 1 回だけなので、35 + 準備(約 5 分)< ジョブの上限 45 分(check_workflow.py の R4H_TIMEOUTS)。
+R4H_TIMEOUT = 35 * 60
+R4H_UNIVERSAL_PLATFORMS = ("macos-x86_64", "macos-arm64")
+# 比較器の差を認めた場面(地域設定の場面)が必須にする地域設定。
+R4H_LOCALE = "en_US.UTF-8"
+
+
+def r4h_locale_available():
+    probe = subprocess.run([sys.executable, "-I", "-c", "import locale, sys; locale.setlocale(locale.LC_CTYPE, sys.argv[1])", R4H_LOCALE],
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
+    return probe.returncode == 0
+
+
+def r4h_prepare(name):
+    """R4H-1 の比較の準備(r4h・r4h-universal のジョブの始めだけ。build・reproduce・distribution では行わない)。
+    Linux は、比較器が `/etc/localtime` を差し替える利用者とマウントの名前空間のため、GitHub の Ubuntu 24.04 が AppArmor で
+    止めている利用者の名前空間を許す(R4G と同じ)。地域設定 en_US.UTF-8 が無ければ作る。"""
+    target_config(name)  # 同じ OS・CPU の機械でだけ流す
+    if not name.startswith("linux-"):
+        return
+    if R4G_USERNS_RESTRICT.exists() and R4G_USERNS_RESTRICT.read_text(encoding="ascii").strip() != "0":
+        run(["sudo", "sysctl", "-w", "kernel.apparmor_restrict_unprivileged_userns=0"])
+    if not r4h_locale_available():
+        run(["sudo", "locale-gen", R4H_LOCALE])
+
+
+def r4h_probe(fixture):
+    """R4H-1 の専用比較(check_r4h.py。比較の前に比較器自身の検査を流す)。Linux は、`/etc/localtime` を差し替える名前空間を
+    作れなければ未実施にせず失敗にする(--require-userns)。最後の行が `R4H-1: 合格` で終了 0 のときだけ合格。"""
+    linux = platform.system() == "Linux"
+    run([sys.executable, "-B", ROOT / "native/ci/check_r4h.py", "--fixture", fixture, *(["--require-userns"] if linux else [])],
+        timeout=R4H_TIMEOUT)
+
+
+def r4h(name, downloads, work):
+    """build の tar を受け取り、2 本が同じことを確かめてから、1 回目の r4h_contract で比較する(#516)。"""
+    r4h_prepare(name)
+    folder, _ = extract_build(name, downloads, work)
+    same_builds(folder, "r4h_contract")
+    r4h_probe(folder / "1" / "r4h_contract")
+
+
+def r4h_universal(name, downloads, work):
+    """署名後の Mac の tar を受け取り、署名と CPU を確かめてから、r4h_contract で比較する。"""
+    if name not in R4H_UNIVERSAL_PLATFORMS:
+        raise ValueError("r4h-universal は Mac の 2 機種で実行してください")
+    r4h_prepare(name)
+    folder, _ = extract_universal(downloads, work)
+    fixture = folder / "r4h_contract"
+    run(["codesign", "--verify", "--strict", "--verbose=2", fixture])
+    if sorted(run(["lipo", "-archs", fixture], capture=True).split()) != ["arm64", "x86_64"]:
+        raise ValueError("Mac の最終ファイルの CPU が違います")
+    r4h_probe(fixture)
+
+
 def package(downloads, work):
     binaries, targets = [], {}
     for name in ("linux-x86_64", "linux-arm64"):
@@ -844,7 +910,7 @@ def implement_guard_universal(name, downloads, work):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=("prepare", "build", "reproduce", "combine", "verify-universal", "package", "test", "r4u", "r4d1", "r4e", "r4e-universal", "implement-guard", "implement-guard-universal", "r4g", "r4g-universal", "s3d", "s3d-universal", "r4a-rest", "r4a-rest-universal", "r4c", "r4c-universal", "s2e", "s2e-universal"))
+    parser.add_argument("command", choices=("prepare", "build", "reproduce", "combine", "verify-universal", "package", "test", "r4u", "r4d1", "r4e", "r4e-universal", "implement-guard", "implement-guard-universal", "r4g", "r4g-universal", "s3d", "s3d-universal", "r4a-rest", "r4a-rest-universal", "r4c", "r4c-universal", "s2e", "s2e-universal", "r4h", "r4h-universal"))
     parser.add_argument("--platform", choices=TARGETS)
     parser.add_argument("--downloads", type=Path)
     args = parser.parse_args()
@@ -856,6 +922,8 @@ def main():
         if args.command in ("prepare", "build", "reproduce", "r4u", "r4d1", "r4e", "r4e-universal", "implement-guard", "implement-guard-universal", "r4g", "r4g-universal", "r4a-rest", "r4a-rest-universal", "r4c", "r4c-universal", "s2e", "s2e-universal") and not args.platform:
             parser.error("--platform が必要です")
         if args.command in ("s3d", "s3d-universal") and not args.platform:
+            parser.error("--platform が必要です")
+        if args.command in ("r4h", "r4h-universal") and not args.platform:
             parser.error("--platform が必要です")
         if args.command == "prepare":
             prepare(args.platform)
@@ -911,6 +979,10 @@ def main():
             s2e(args.platform, downloads, work)
         elif args.command == "s2e-universal":
             s2e_universal(args.platform, downloads, work)
+        elif args.command == "r4h":
+            r4h(args.platform, downloads, work)
+        elif args.command == "r4h-universal":
+            r4h_universal(args.platform, downloads, work)
     except (OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
         print(f"ERROR: {error}", file=sys.stderr)
         return 1

@@ -704,6 +704,32 @@ unsafe の置き場は、次の 2 つだけです。
 契約は [設計のS2E節](../docs/design.md#environment-guardの環境照合と内部readers2e)にあります。
 [比較の手順と件数](../docs/testing.md#s2eの比較)に従ってください。通常の`cargo test --locked`だけでは、旧版との比較は完了しません。
 
+## host-checkの実体の確かめと証明(R4H-1)
+
+#550で、旧`host-check.py`の前半の6コマンド(`identity`・`same`・`proof-get`・`proof-match`・`probe-judge`・`proof-write`)と、9コマンド全部の引数の解析と同じ結果を返す部品を実装しました。
+製品CLIの登録表・help・配布・既存呼出元は変えていません。未登録・未配布です。
+
+- 本体は`crates/cli/src/commands/host_check/`にあります。役割は次のとおりです。
+  - `args`: 9コマンドの旧`argparse`(Python 3.10)と同じ引数の解析・使い方の誤り・help(`COLUMNS`と端末の幅)。
+  - `runtime`・`py`: 旧版の`main`の失敗の変換(終了3・20・2)、捕まえない例外の報告、差し込みの受け口(`Inject`。既定の`Plain`は何もしません)、旧版の31行目の`import time`の確かめの位置、Pythonの`str()`と`repr()`。
+  - `fs`・`realpath`: リンクを辿らない読み書き・一時ファイルと`rename`・`fsync`の順、Python 3.10の`posixpath.realpath`。
+  - `localtime`: 証明の日時(`time.strftime('%Y-%m-%dT%H:%M:%S%z')`)と、`import time`の確かめ(`import_time`)。Linuxはglibc 2.39の時刻帯の手順をRustで作り直し、MacはOSのlibcを呼びます。
+  - `identity`・`proof`・`probe`・`dispatch`: 6コマンドの本体と、コマンドの振り分け。残りの3コマンドは、引数の解析の後に境界の印(終了99)で止まります。
+- Python の値・JSON・例外・出力の部品は、S2E(`commands/environment_guard/`)のものを使います。S2Eに足したのは、`pyjson.rs`の名前の重複を確かめる読み方(`Hooks::Pairs`)と、`fsio.rs`の`os_err`・`enc`の公開だけです。
+- `crates/platform/src/r4h.rs`は、R4H-1だけが使うOS操作を安全な関数で公開します。`renameat`・自分への`SIGTERM`(`raise_terminate`)・Macの`strftime_probe_date`と`local_zone`(`tzset`・`localtime_r`・`strftime`)です。`unsafe`は、このファイルの関数の中だけに置きます。
+- `crates/cli/examples/r4h_contract.rs`は検査専用の入口です。`#![forbid(unsafe_code)]`で、9コマンドを動かします。
+  - 環境変数`R4H_CONTRACT_NOW`・`R4H_CONTRACT_MONOTONIC`・`R4H_CONTRACT_MAX_SECONDS`・`R4H_CONTRACT_AT`(決まった地点の信号とファイルの変更)を読むのは、この入口だけです。部品は差し込みを引数で受け取ります。
+  - 旧版が読む`COLUMNS`・`LINES`・`TZ`・`TZDIR`も、この入口が読んで値の構造体で渡します。
+  - 製品の入口には、差し込みの入口がありません。
+- 製品の`commands/mod.rs`には、登録していません。
+- Rustの単体テストは、`cargo test --locked -p dev-workflow-cli --example r4h_contract -- --skip environment_guard::`です(2026-11-28に作業機で55件が通りました)。
+  - 同じexampleに入ったS2Eのテストは`--skip`で外します。S2Eのテストは`s2e_contract`で流します。
+  - 自分へ`SIGINT`を送るテストは、テストの実行ファイルを起動し直して別プロセスで流します(プロセスで1つの`SIGINT`の印を、ほかのテストと取り合わないため)。
+
+認めた旧版との差と、比較の前提の外は、全コマンド共通の決定と、R4Hに限る管理担当の決定(2026-11-27 21:10・2026-11-28 10:50)の範囲だけです。時刻つきの一覧は [設計のR4H-1の節](../docs/design.md#r4hに限る決定)にあります。
+契約は [設計のR4H-1の節](../docs/design.md#host-checkの実体の確かめと証明の6コマンドr4h-1)にあります。
+[比較の手順と件数](../docs/testing.md#r4h-1の比較)に従ってください。通常の`cargo test --locked`だけでは、旧版との比較は完了しません。
+
 ## ソース入力の SHA256
 
 Task 2.2 の Python の計算も、次のバイト列をそのまま使います。

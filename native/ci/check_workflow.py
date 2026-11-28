@@ -74,6 +74,8 @@ def native_build_command(command):
     match = match or re.match(r"python3 -B native/ci/build\.py" r" (r4a-rest-universal|r4a-rest)(?: |$)", command)
     # S2E(#470)の比較も、別のジョブ(s2e・s2e-universal)で流す。
     match = match or re.match(r"python3 -B native/ci/build\.py" r" (s2e-universal|s2e)(?: |$)", command)
+    # R4H-1(#550)の比較も、別のジョブ(r4h・r4h-universal)で流す。
+    match = match or re.match(r"python3 -B native/ci/build\.py" r" (r4h-universal|r4h)(?: |$)", command)
     return match[1] if match else None
 
 
@@ -104,6 +106,8 @@ REQUIRED_NATIVE_JOBS = (
     "r4c-universal",
     "s2e",
     "s2e-universal",
+    "r4h",
+    "r4h-universal",
 )
 # 比較のジョブ(R4E #482・S3I-A #474): (ジョブ名, build.py の位置引数, matrix の機種の集合, needs)。
 COMPARISON_JOBS = (
@@ -114,6 +118,9 @@ COMPARISON_JOBS = (
     # R4A 残り 5 本(#471)
     ("r4a-rest", "r4a-rest", set(RUNNERS), "build"),
     ("r4a-rest-universal", "r4a-rest-universal", {"macos-x86_64", "macos-arm64"}, "combine"),
+    # R4H-1(#550)
+    ("r4h", "r4h", set(RUNNERS), "build"),
+    ("r4h-universal", "r4h-universal", {"macos-x86_64", "macos-arm64"}, "combine"),
 )
 # R4G(#479)の比較のジョブ: (ジョブ名, build.py の位置引数, matrix の機種の集合, needs)。
 R4G_JOBS = (
@@ -137,6 +144,10 @@ S2E_JOBS = (
 # 98 秒に対し 3.2 倍)、R4A の残りは Mac x86_64 298.8 秒 / Linux x86_64 117.1 秒 = 2.55 倍。手元の Mac の経路の模擬 326 秒に
 # 5.3〜7.9 倍を当てると 1 回約 29〜43 分(推測)。倍率の出典と見積りは native/ci/README.md の S2E の節。CI の実測で見直す。
 S2E_TIMEOUTS = {"s2e": 120, "s2e-universal": 60}
+# R4H-1(#550)の上限(分): 内側の上限(build.py の R4H_TIMEOUT = 35 分。比較器の自己検査を含む 1 回の比較)× 1 回 + 準備(約 5 分)
+# < 45 分。比較は #516 の形で 1 回目のビルドだけ(2 本が同じことは cmp で確かめる)。35 分の根拠は native/ci/README.md の R4H-1 の節
+# (手元の Linux x86_64 の 1 回の時間 × 8。8 は上の S2E の見積りの Mac の遅さの上端)。CI の実測で見直す。
+R4H_TIMEOUTS = {"r4h": 45, "r4h-universal": 45}
 
 
 def check_native_required(document):
@@ -242,6 +253,8 @@ def check_document(document):
         native_timeouts.update({"r4c": 30, "r4c-universal": 30})
         # S2E(#470)の比較も別のジョブ(s2e・s2e-universal)で流す。
         native_timeouts.update(S2E_TIMEOUTS)
+        # R4H-1(#550)の比較も別のジョブ(r4h・r4h-universal)で流す。
+        native_timeouts.update(R4H_TIMEOUTS)
         steps = job.get("steps")
         for step in steps if isinstance(steps, list) else []:
             command = step.get("run") if isinstance(step, dict) else None
@@ -291,6 +304,8 @@ def check_document(document):
                                and native_build_command(step.get("run")) in R4A_REST_OPERATIONS]
         comparison_indices += [index for index, step in enumerate(steps) if isinstance(step, dict)
                                and native_build_command(step.get("run")) in S2E_TIMEOUTS]
+        comparison_indices += [index for index, step in enumerate(steps) if isinstance(step, dict)
+                               and native_build_command(step.get("run")) in R4H_TIMEOUTS]
         python_indices = [index for index, step in enumerate(steps) if isinstance(step, dict)
                           and str(step.get("uses", "")).startswith("actions/setup-python@")]
         if comparison_indices and (len(python_indices) != 1 or not 2 <= python_indices[0] < min(comparison_indices)):
