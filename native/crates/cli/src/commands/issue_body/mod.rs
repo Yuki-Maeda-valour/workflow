@@ -28,6 +28,7 @@ pub mod pyjson;
 pub mod snapshot;
 pub mod subprocess;
 pub mod traceback;
+pub mod url;
 pub mod values;
 
 /// R4A の残り(#471)の JSON と Python の文字列の部品(`json.rs` が `super::chars` を読むので、1 つの子に並べる)。

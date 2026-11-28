@@ -99,7 +99,8 @@ pub fn loads(text: &[u32], depth: usize, int_max_digits: u64) -> Result<PyJson, 
                 message, position, ..
             } = failure
             else {
-                unreachable!()
+                // 届かない: この腕は JsonFailure::Decode の値だけを受ける。
+                unreachable!("JsonFailure::Decode を受けた")
             };
             if DEEP_ERRORS.contains(&message) {
                 let remaining = depth.checked_sub(open_containers(text, position));
@@ -162,6 +163,7 @@ pub fn json_object(
     let text = match std::str::from_utf8(raw) {
         Ok(text) => super::values::from_str(text),
         Err(_) => {
+            // 届かない: すぐ上の from_utf8 が失敗したので、復号の誤りの位置がある。
             let exception = utf8_decode_error(raw).expect("復号に失敗した");
             return Err(PyError::issue_from(
                 Raised::single(vec![f::JSON_OBJECT_LOADS], exception),

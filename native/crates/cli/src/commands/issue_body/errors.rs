@@ -21,7 +21,9 @@ pub enum Catch {
     Os,
     /// `UnicodeError`(`UnicodeDecodeError`・`UnicodeEncodeError`)。
     Unicode,
-    /// 捕まえない(`TypeError`・`RecursionError`・`ValueError`・`KeyboardInterrupt` など)。
+    /// `ValueError`(`main` は捕まえない。`run_create` の `except`(:443)は捕まえる)。
+    Value,
+    /// 捕まえない(`TypeError`・`RecursionError`・`KeyboardInterrupt` など)。
     Uncaught,
 }
 
@@ -80,11 +82,15 @@ impl PyError {
         }
     }
 
-    /// 捕まえない例外。
+    /// `main` が捕まえない例外(最後の例外が `ValueError` なら [`Catch::Value`])。
     pub fn uncaught(chain: Raised) -> Self {
+        let value = chain
+            .0
+            .last()
+            .is_some_and(|traceback| traceback.exception.type_name == "ValueError");
         Self {
             chain,
-            catch: Catch::Uncaught,
+            catch: if value { Catch::Value } else { Catch::Uncaught },
         }
     }
 

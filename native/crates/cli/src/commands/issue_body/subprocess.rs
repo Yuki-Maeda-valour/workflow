@@ -242,6 +242,7 @@ fn translate(data: &[u8]) -> Result<PyStr, Exception> {
     if let Some(error) = super::errors::utf8_decode_error(data) {
         return Err(error);
     }
+    // 届かない: すぐ上の utf8_decode_error が None なら、正しい UTF-8。
     let text = std::str::from_utf8(data).expect("確かめた");
     Ok(super::values::from_str(
         &text.replace("\r\n", "\n").replace('\r', "\n"),

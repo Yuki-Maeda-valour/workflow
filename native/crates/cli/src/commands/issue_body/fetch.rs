@@ -119,7 +119,7 @@ pub fn fetch(
     let with = |more: &[Frame]| [outer, more].concat();
     let depth = pyjson::FETCH_DEPTH;
     // repo は resolve_repo が REPO(ASCII の字だけ)に合わせた値なので、そのまま ASCII のバイトにできる。
-    let repo_bytes: Vec<u8> = repo.iter().map(|&code| code as u8).collect();
+    let repo_bytes = super::gh::ascii_bytes(repo, outer)?;
     // `[]` の Issue は、控えに入る前に番号の確かめ(:149)で止まる。この値は比べるだけに使う。
     let issue_json = match issue {
         Issue::Number(digits) => PyJson::Int {

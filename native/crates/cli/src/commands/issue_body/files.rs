@@ -92,6 +92,7 @@ pub fn read_text(path: &Value, outer: &[Frame]) -> Result<PyStr, PyError> {
         Ok(text) => Ok(from_str(text)),
         Err(_) => Err(PyError::unicode(
             with(&[f::READ_TEXT_READ]),
+            // 届かない: すぐ上の from_utf8 が失敗したので、復号の誤りの位置がある。
             utf8_decode_error(&data).expect("復号に失敗した"),
         )),
     }

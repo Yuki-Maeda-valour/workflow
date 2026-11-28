@@ -483,6 +483,7 @@ pub fn ssh_settings_trusted(stdout: &[u32]) -> bool {
     {
         return false;
     }
+    // 届かない: 上で CHECKED の 6 つの鍵が全部あって空でないと確かめた。
     let required = |name: &str| get(name).expect("確かめた");
     if required("hostname") != ascii("github.com") || required("port") != ascii("22") {
         return false;

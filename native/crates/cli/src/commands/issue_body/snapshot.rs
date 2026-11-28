@@ -156,6 +156,7 @@ pub fn snapshot(
                 "Issue の編集履歴を確認できない",
             ));
         }
+        // 届かない: 直前の shaped の確かめで、鍵が editor と edited_at のちょうど 2 つの辞書だと分かっている。
         let editor = get(edit, "editor").expect("鍵を確かめた");
         actor_login(
             Some(editor),
@@ -164,10 +165,12 @@ pub fn snapshot(
             &with(outer, &[f::SNAPSHOT_EDIT_EDITOR]),
         )?;
         let time = checked_edit_time(
+            // 届かない: 直前の shaped の確かめで、edited_at の鍵があると分かっている。
             get(edit, "edited_at").expect("鍵を確かめた"),
             &with(outer, &[f::SNAPSHOT_EDIT_TIME]),
         )?;
         let PyJson::String(name) = editor else {
+            // 届かない: 直前の actor_login が、editor が LOGIN に合った文字列だと確かめた(違えば ? で返した)。
             unreachable!("actor_login が文字列を確かめた")
         };
         keyed.push((time, name, edit));
@@ -182,6 +185,7 @@ pub fn snapshot(
     } else {
         let latest = checked_edit_time(fields.last_edited_at, &with(outer, &[f::SNAPSHOT_LATEST]))?;
         let PyJson::String(editor) = fields.editor else {
+            // 届かない: 上の editor と last_edited_at の組の確かめで、日時があれば編集者も null でない(actor_login で文字列)。
             unreachable!("最終編集日時があれば最終編集者もある")
         };
         let editor = casefold_ascii(editor);
@@ -268,10 +272,12 @@ pub fn read_snapshot(
     let issue = |site: Frame, message: &str| PyError::issue(with(outer, &[site]), message);
     let call = with(outer, &[f::READ_SNAPSHOT_JSON]);
     let text = super::files::read_text(path, &call)?;
+    // 届かない: read_text は厳密な UTF-8 で読んだ字を返すので、surrogate を含まない。
     let raw = super::r4a::chars::to_utf8_strict(&text).expect("UTF-8 で読んだ本文");
     let value = pyjson::json_object(&raw, &call, pyjson::SNAPSHOT_DEPTH, int_max_digits)?;
     // 旧版 :287-291 の or の並び(先に真になった所で止まる。最後の SHA.fullmatch だけが例外を投げうる)。
     let format = !is_int(get(&value, "version"))
+        // 届かない: 直前の条件(短絡の or)で version の鍵が int だと確かめてから読む。
         || !int_is(get(&value, "version").expect("確かめた"), b"1")
         || !matches!(get(&value, "repo"), Some(PyJson::String(_)))
         || !matches!(get(&value, "repo"), Some(PyJson::String(repo)) if is_repo(repo))
@@ -314,8 +320,10 @@ pub fn read_snapshot(
             "本文の控えに作者・編集者・実行者・編集履歴がない。再取得してください",
         ));
     }
+    // 届かない: 上で、控えの鍵の集合が SNAPSHOT_KEYS を含むと確かめた。
     let field = |key: &str| get(&value, key).expect("鍵を確かめた");
     let PyJson::String(body) = field("body") else {
+        // 届かない: 上の確かめ(:290)で body が文字列だと分かっている。
         unreachable!("本文の型を確かめた")
     };
     let fields = Fields {
@@ -337,6 +345,7 @@ pub fn read_snapshot(
     // (fresh は (時刻, 編集者) で安定に並べ替えた同じ要素の列なので、value の列が既にその順のときだけ等しい)。
     // line_count は、dict の比べ方で等しくても型が int でなければ次の条件で同じ文になるので、int で等しいかを見る。
     let PyJson::Object(entries) = &value else {
+        // 届かない: json_object は辞書でなければ誤りを返す。
         unreachable!("json_object が辞書を確かめた")
     };
     let same_keys = entries.len() == SNAPSHOT_KEYS.len()
@@ -349,9 +358,11 @@ pub fn read_snapshot(
             (Some(PyJson::Int { negative: false, digits }), Some(PyJson::Int { digits: want, .. }))
                 if digits == want
         )
+        // 届かない: fresh は snapshot() が 15 の鍵で組んだ辞書。
         || !super::values::py_eq(field("edits"), get(&fresh, "edits").expect("作った"), true);
     let expected_sha = match expected {
         Value::Text(raw) => PyJson::String(super::code_points(raw)),
+        // 届かない: 期待する SHA が [] のときは、上の SHA の形の確かめで TypeError を返した。
         _ => unreachable!("[] は上で TypeError にした"),
     };
     if mismatch || get(&value, "body_sha256") != Some(&expected_sha) {

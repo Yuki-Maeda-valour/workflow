@@ -53,6 +53,7 @@ pub mod frames {
     pub const SUBPROCESS: &str = "subprocess.py";
     pub const PATHLIB: &str = "pathlib.py";
     pub const POSIXPATH: &str = "posixpath.py";
+    pub const URLLIB: &str = "urllib/parse.py";
 
     // ---- 旧版
     pub const MODULE: Frame = Frame::new(LEGACY, 519, "<module>", "    sys.exit(main())");
@@ -1118,6 +1119,190 @@ pub mod frames {
         "        return self._from_parts([self._accessor.getcwd()] + self._parts)",
     );
 
+    // ---- 単位 5: run_update・run_create・check_digest・public_security(旧版)・urllib/parse.py
+    pub const RUN_CREATE: Frame = Frame::new(
+        LEGACY,
+        461,
+        "run",
+        "        result = run_create(args, repo)",
+    );
+    pub const RUN_UPDATE_ISSUE_RAISE: Frame = Frame::new(
+        LEGACY,
+        373,
+        "run_update",
+        "        raise IssueError(\"指定した Issue 番号と本文の控えの番号が違う\")",
+    );
+    pub const RUN_UPDATE_DIGEST: Frame = Frame::new(
+        LEGACY,
+        374,
+        "run_update",
+        "    check_digest(before, body, args.expect_task_digest)",
+    );
+    pub const CHECK_DIGEST_RAISE: Frame = Frame::new(
+        LEGACY,
+        344,
+        "check_digest",
+        "        raise IssueError(\"承認した本文の値と一致しない。設計の承認を取り直してください\")",
+    );
+    pub const RUN_UPDATE_CHECKBOX: Frame = Frame::new(
+        LEGACY,
+        376,
+        "run_update",
+        "        check_checkboxes(before[\"body\"], body)",
+    );
+    pub const RUN_UPDATE_RESOLVE: Frame = Frame::new(
+        LEGACY,
+        377,
+        "run_update",
+        "    repo = resolve_repo(args.dir)",
+    );
+    pub const RUN_UPDATE_REPO_RAISE: Frame = Frame::new(
+        LEGACY,
+        379,
+        "run_update",
+        "        raise IssueError(\"origin のリポジトリが本文の取得時と違う\")",
+    );
+    pub const RUN_UPDATE_PERMISSION: Frame = Frame::new(
+        LEGACY,
+        380,
+        "run_update",
+        "    public_security(permission(repo), args)",
+    );
+    pub const PUBLIC_SECURITY_RAISE: Frame = Frame::new(
+        LEGACY,
+        349,
+        "public_security",
+        "        raise IssueError(\"セキュリティ修正を公開 Issue に書く前の承認が必要(--approve-public-security)\")",
+    );
+    pub const RUN_UPDATE_FETCH: Frame = Frame::new(
+        LEGACY,
+        381,
+        "run_update",
+        "    current = fetch(repo, before[\"issue\"])",
+    );
+    pub const RUN_UPDATE_CHANGED_RAISE: Frame = Frame::new(
+        LEGACY,
+        384,
+        "run_update",
+        "        raise IssueError(\"Issue 本文または作者・編集者・実行者が取得後に変わった。書かずに停止する\")",
+    );
+    pub const RUN_UPDATE_EDIT: Frame = Frame::new(
+        LEGACY,
+        386,
+        "run_update",
+        "        gh(repo, \"issue\", \"edit\", str(args.issue), \"--body-file\", \"-\", body=body)",
+    );
+    pub const RUN_UPDATE_REFETCH: Frame = Frame::new(
+        LEGACY,
+        387,
+        "run_update",
+        "        result = fetch(repo, args.issue, check_history=False)",
+    );
+    pub const RUN_UPDATE_WRITE_RAISE: Frame = Frame::new(
+        LEGACY,
+        390,
+        "run_update",
+        "        raise IssueError(\"Issue 書込を試みた後に失敗した。変更済みの可能性がある。\"",
+    );
+    pub const RUN_UPDATE_BODY_RAISE: Frame = Frame::new(
+        LEGACY,
+        393,
+        "run_update",
+        "        raise IssueError(\"書込後の Issue 本文が意図した本文と一致しない。再書込せず確認してください\")",
+    );
+    pub const RUN_UPDATE_EDITOR_RAISE: Frame = Frame::new(
+        LEGACY,
+        397,
+        "run_update",
+        "        raise IssueError(\"書込後の最終編集者が実行者と一致しない。変更済みの可能性がある。再書込せず確認してください\")",
+    );
+    pub const RUN_CREATE_BODY: Frame = Frame::new(
+        LEGACY,
+        421,
+        "run_create",
+        "    body = read_text(args.body_file)",
+    );
+    pub const RUN_CREATE_TITLE: Frame =
+        Frame::new(LEGACY, 422, "run_create", "    if not args.title.strip():");
+    pub const RUN_CREATE_TITLE_RAISE: Frame = Frame::new(
+        LEGACY,
+        423,
+        "run_create",
+        "        raise IssueError(\"題名が空\")",
+    );
+    pub const RUN_CREATE_PERMISSION: Frame =
+        Frame::new(LEGACY, 424, "run_create", "    info = permission(repo)");
+    pub const RUN_CREATE_PUBLIC_RAISE: Frame = Frame::new(
+        LEGACY,
+        426,
+        "run_create",
+        "        raise IssueError(\"公開 Issue の新規作成には対象と題名を示した承認が必要(--approve-public)\")",
+    );
+    pub const RUN_CREATE_SECURITY: Frame =
+        Frame::new(LEGACY, 427, "run_create", "    public_security(info, args)");
+    pub const RUN_CREATE_GH: Frame = Frame::new(
+        LEGACY,
+        429,
+        "run_create",
+        "        raw = gh(repo, \"issue\", \"create\", \"--title\", args.title, \"--body-file\", \"-\", body=body)",
+    );
+    pub const RUN_CREATE_URL: Frame = Frame::new(
+        LEGACY,
+        430,
+        "run_create",
+        "        url = urlsplit(raw.decode(\"utf-8\").strip())",
+    );
+    pub const RUN_CREATE_URL_RAISE: Frame = Frame::new(
+        LEGACY,
+        435,
+        "run_create",
+        "            raise IssueError(\"作成した Issue の URL を確定できない\")",
+    );
+    pub const RUN_CREATE_FETCH: Frame = Frame::new(
+        LEGACY,
+        436,
+        "run_create",
+        "        result = fetch(repo, int(match[3]), check_history=False)",
+    );
+    pub const RUN_CREATE_MISMATCH_RAISE: Frame = Frame::new(
+        LEGACY,
+        438,
+        "run_create",
+        "            raise IssueError(\"作成後の題名または本文が一致しない\")",
+    );
+    pub const RUN_CREATE_ACTOR_RAISE: Frame = Frame::new(
+        LEGACY,
+        441,
+        "run_create",
+        "            raise IssueError(\"作成後の作者または最終編集者が実行者と一致しない\")",
+    );
+    pub const RUN_CREATE_SAVE: Frame = Frame::new(
+        LEGACY,
+        442,
+        "run_create",
+        "        save_snapshot(args.out, result)",
+    );
+    pub const RUN_CREATE_FAILED_RAISE: Frame = Frame::new(
+        LEGACY,
+        445,
+        "run_create",
+        "        raise IssueError(\"Issue 作成を試みた後に失敗した。作成済みの可能性がある。\"",
+    );
+    pub const URLSPLIT_IPV6: Frame = Frame::new(
+        URLLIB,
+        483,
+        "urlsplit",
+        "            raise ValueError(\"Invalid IPv6 URL\")",
+    );
+    pub const URLSPLIT_CHECK: Frame =
+        Frame::new(URLLIB, 488, "urlsplit", "    _checknetloc(netloc)");
+    pub const CHECKNETLOC_RAISE: Frame = Frame::new(
+        URLLIB,
+        433,
+        "_checknetloc",
+        "            raise ValueError(\"netloc '\" + netloc + \"' contains invalid \" +",
+    );
+
     /// 表の全部(単体検査と比較器が、元の行と照らす)。
     pub const ALL: &[Frame] = &[
         MODULE,
@@ -1307,6 +1492,39 @@ pub mod frames {
         MAIN_PRINT_EXECUTION,
         LEXISTS,
         PATH_ABSOLUTE,
+        RUN_CREATE,
+        RUN_UPDATE_ISSUE_RAISE,
+        RUN_UPDATE_DIGEST,
+        CHECK_DIGEST_RAISE,
+        RUN_UPDATE_CHECKBOX,
+        RUN_UPDATE_RESOLVE,
+        RUN_UPDATE_REPO_RAISE,
+        RUN_UPDATE_PERMISSION,
+        PUBLIC_SECURITY_RAISE,
+        RUN_UPDATE_FETCH,
+        RUN_UPDATE_CHANGED_RAISE,
+        RUN_UPDATE_EDIT,
+        RUN_UPDATE_REFETCH,
+        RUN_UPDATE_WRITE_RAISE,
+        RUN_UPDATE_BODY_RAISE,
+        RUN_UPDATE_EDITOR_RAISE,
+        RUN_CREATE_BODY,
+        RUN_CREATE_TITLE,
+        RUN_CREATE_TITLE_RAISE,
+        RUN_CREATE_PERMISSION,
+        RUN_CREATE_PUBLIC_RAISE,
+        RUN_CREATE_SECURITY,
+        RUN_CREATE_GH,
+        RUN_CREATE_URL,
+        RUN_CREATE_URL_RAISE,
+        RUN_CREATE_FETCH,
+        RUN_CREATE_MISMATCH_RAISE,
+        RUN_CREATE_ACTOR_RAISE,
+        RUN_CREATE_SAVE,
+        RUN_CREATE_FAILED_RAISE,
+        URLSPLIT_IPV6,
+        URLSPLIT_CHECK,
+        CHECKNETLOC_RAISE,
     ];
 }
 

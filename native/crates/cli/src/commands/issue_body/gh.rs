@@ -134,6 +134,19 @@ pub fn gh(
     Ok(done.stdout)
 }
 
+/// REPO に合った値(ASCII の字だけ)のバイト列。ASCII でない字があれば(届かない)、確かめの文の誤りにする。
+pub fn ascii_bytes(repo: &[u32], outer: &[Frame]) -> Result<Vec<u8>, PyError> {
+    repo.iter()
+        .map(|&code| u8::try_from(code).ok().filter(u8::is_ascii))
+        .collect::<Option<Vec<u8>>>()
+        .ok_or_else(|| {
+            PyError::issue(
+                [outer, &[f::RESOLVE_NOT_UNIQUE]].concat(),
+                "origin のリポジトリを一意に確定できない。origin の設定を確認してください",
+            )
+        })
+}
+
 /// `permission` の結果(`{"repo": …, "isPrivate": …, "viewerPermission": …}`)。
 pub struct Permission {
     pub repo: PyStr,
@@ -164,9 +177,7 @@ pub fn permission(
     int_max_digits: u64,
 ) -> Result<Permission, PyError> {
     let site = [outer, &[f::PERMISSION_GH]].concat();
-    let repo_bytes = values::to_string(repo)
-        .expect("REPO に合った値は ASCII")
-        .into_bytes();
+    let repo_bytes = ascii_bytes(repo, &site)?;
     let raw = gh(
         &repo_bytes,
         Target::RepoView(&[b"--json", b"name,isPrivate,viewerPermission"]),

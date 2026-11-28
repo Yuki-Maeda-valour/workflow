@@ -114,13 +114,14 @@ LEFTOVER_WAIT = 5
 # 単位ごとに足す群(設計の「単位の分け方」)。群の件数が 0 なら失敗にする。
 REQUIRED_GROUPS = ("args", "help", "startup", "output", "checkbox", "snapshot-file", "json-depth",
                    "child", "origin", "preflight", "timeout", "timeout-real", "timeout-limits", "sigint",
-                   "snapshot", "execution", "history")
+                   "snapshot", "execution", "history", "update", "create", "url")
 GROUP_TITLES = {"args": "引数", "help": "help", "startup": "起動", "output": "出力", "checkbox": "チェックの確かめ",
                 "snapshot-file": "控えのファイル", "json-depth": "JSON の入れ子の上限", "child": "子の起動",
                 "origin": "origin の判定", "preflight": "preflight の応答", "timeout": "時間切れ(短い時間)",
                 "timeout-real": "時間切れ(実時間)", "timeout-limits": "時間の書式(固定期待)",
                 "sigint": "SIGINT と SIGTERM", "snapshot": "snapshot の取得と保存",
-                "execution": "実行の確かめ", "history": "編集履歴とページ送り"}
+                "execution": "実行の確かめ", "history": "編集履歴とページ送り", "update": "update",
+                "create": "create", "url": "作成した Issue の URL"}
 # 検査の入口だけが読む短い時間(設計の「維持する動作」10)。旧版は 2 行を置き換えた写しを起動する。
 LIMITS_ENV = "R4J_TEST_LIMITS"
 LIMITS_ERROR = ("R4J_TEST_LIMITS は gh の秒,ssh の秒 の形で書く。秒は小数点以下 3 桁までの正の数(整数の部分に"
@@ -361,6 +362,9 @@ for index, response in enumerate(state["responses"]):
         used_path.write_text(json.dumps(used))
     if response.get("sleep"):
         time.sleep(response["sleep"])
+    if response.get("touch"):
+        # 作業ディレクトリに出力先を先に作る(create の控えの保存の失敗を起こす)。
+        open(response["touch"], "x").close()
     if response.get("until"):
         # 比較器が信号を送った印(<件>/ctl/signaled)ができるまで待つ(上限 until 秒)。信号の前に終わらない。
         deadline = time.monotonic() + response["until"]
@@ -395,11 +399,12 @@ def hexes(args):
 
 
 def response(args, stdout=b"", stderr=b"", exit=0, mode="exact", once=False, sleep=None, hold=None, close=None,
-             signal=None, until=None):
+             signal=None, until=None, touch=None):
     item = {"args": hexes(args), "mode": mode, "stdout": stdout.hex(), "stderr": stderr.hex(), "exit": exit}
     if once:
         item["once"] = True
-    for key, value in (("sleep", sleep), ("hold", hold), ("close", close), ("signal", signal), ("until", until)):
+    for key, value in (("sleep", sleep), ("hold", hold), ("close", close), ("signal", signal), ("until", until),
+                       ("touch", touch)):
         if value:
             item[key] = value
     return item
@@ -1813,6 +1818,8 @@ MADE_BODIES = {
     "fences": "```\n- [ ] 例\n```\n- [ ] 実物\n\n## 追加修正記録\n",
     "crlf": "\ufeff```\r\n- [ ] 例\r\n```\r\n  - [ ] 実物\r\n\r\n## 追加修正記録\r\n",
     "breaks": "- [ ] a\x0b- [ ] b\x1c- [ ] c\u2028- [ ] d\n\n## 追加修正記録\n",
+    # タスクの書式でない本文(控えの task_digest が null になる。update の --expect-task-digest の組)。
+    "plain": "メモ\n",
 }
 
 
@@ -2058,6 +2065,7 @@ def snapshot_file_cases(made):
 SNAPSHOT_DEPTH = 990
 PREFLIGHT_DEPTH = 991
 FETCH_DEPTH = 990
+PERMISSION_DEPTH = 990
 
 
 def depth_cases():
@@ -2082,6 +2090,37 @@ def depth_cases():
             cases.append(Case(f"json-depth-fetch-{site}-{name}", "json-depth", SNAP_ARGV,
                               fakes=make(text.encode("utf-8")), **extra))
         depth_variants(FETCH_DEPTH, fetch_case)
+    return cases
+
+
+def write_depth_cases(made):
+    """update・create の permission と fetch の応答の入れ子の上限(どれも 990 段)。"""
+    cases = []
+    sha = body_sha(CHECK_BODY)
+    update_argv = ["update", "--dir", ".", "--issue", "320", "--snapshot", "s.json", "--body-file", "b.md",
+                   CHECK_SHA_ARG, sha]
+    create_argv = ["create", "--dir", ".", "--out", "o.json", "--body-file", "b.md", "--title", SNAP_TITLE]
+    edit = response(["issue", "edit"], mode="prefix")
+    create = response(["issue", "create"], CREATE_URL, mode="prefix")
+    sites = {
+        "update-permission": (update_argv, lambda raw: write_fakes(permission=raw, edit=edit)),
+        "update-fetch": (update_argv, lambda raw: write_fakes(views=[view_doc()], users=[{"login": "operator"}],
+                                                              pages=[raw], edit=edit)),
+        "update-refetch": (update_argv, lambda raw: write_fakes(
+            views=[view_doc(), view_doc(NEW_BODY)], users=[{"login": "operator"}] * 2, pages=[gql_page(), raw],
+            edit=edit)),
+        "create-permission": (create_argv, lambda raw: write_fakes(permission=raw, create=create)),
+        "create-refetch": (create_argv, lambda raw: write_fakes(views=[view_doc()], users=[{"login": "operator"}],
+                                                                pages=[raw], create=create)),
+    }
+    files = {"s.json": made["basic"], "b.md": NEW_BODY.encode("utf-8")}
+    for site, (argv, make) in sites.items():
+        group_files = files if site.startswith("update") else {"b.md": CHECK_BODY.encode("utf-8")}
+
+        def write_case(name, text, site=site, argv=argv, make=make, group_files=group_files, **extra):
+            cases.append(Case(f"json-depth-{site}-{name}", "json-depth", argv, fakes=make(text.encode("utf-8")),
+                              files=group_files, **extra))
+        depth_variants(PERMISSION_DEPTH, write_case)
     return cases
 
 
@@ -2854,13 +2893,278 @@ def execution_cases():
     return cases
 
 
+# ---------------------------------------------------------------- 群: 単位 5(update・create・URL)
+
+NEW_BODY = CHECK_BODY.replace("- [ ] 変更する", "- [x] 変更する")
+LATER = "2026-01-03T00:00:00Z"
+
+
+def perm(private=True, permission="ADMIN", name="project"):
+    return {"name": name, "isPrivate": private, "viewerPermission": permission}
+
+
+def written_page(body=NEW_BODY, title=SNAP_TITLE, editor="operator", last=LATER, author="operator"):
+    """書込み・作成の後の graphql(POST_WRITE_QUERY の形。履歴は読まれない)。"""
+    return gql_page(body=body, title=title, editor=editor, last=last, author=author)
+
+
+def write_fakes(permission=None, views=None, users=None, pages=None, edit=None, create=None, git=None):
+    """update・create の偽物。issue view・api user・graphql は並べた順に 1 回ずつ。"""
+    responses = [response(["repo", "view"], as_json(perm() if permission is None else permission), mode="prefix")]
+    if edit is not None:
+        responses.append(edit)
+    if create is not None:
+        responses.append(create)
+    responses += [response(["issue", "view"], as_json(view), mode="prefix", once=True) for view in views or []]
+    responses += [response(["api", "user"], as_json(user), mode="prefix", once=True) for user in users or []]
+    responses += [response(["api", "graphql"], as_json(page), mode="prefix", once=True) for page in pages or []]
+    return {"git": git or git_origin(), "gh": {"responses": responses}}
+
+
+def view_doc(body=CHECK_BODY, title=SNAP_TITLE, author=None):
+    return {"number": 320, "title": title, "body": body, "author": author or {"login": "operator"}}
+
+
+def update_cases(made):
+    """update の件。「停止:」の書込みを失敗させる件は親だけの差し込みを使う(R4U の差し込みは、本文を標準入力へ
+    書く親と、同じ時に記録を書く子〈差し込みを受け継いだ記録の道具〉の両方が記録の 1 行を分けて書き、行が混ざる
+    ことがあるため)。"""
+    cases = []
+    snapshot_file = made["basic"]
+    sha = body_sha(CHECK_BODY)
+    digest = json.loads(snapshot_file)["task_digest"]
+
+    def add(name, more=(), body=NEW_BODY, fakes=None, argv=None, **extra):
+        fakes = fakes or write_fakes(
+            views=[view_doc(), view_doc(NEW_BODY)], users=[{"login": "operator"}] * 2,
+            pages=[gql_page(), written_page()], edit=response(["issue", "edit"], mode="prefix"))
+        argv = argv or ["update", "--dir", ".", "--issue", "320", "--snapshot", "s.json", "--body-file", "b.md",
+                        CHECK_SHA_ARG, sha, *more]
+        cases.append(Case(f"update-{name}", "update", argv, fakes=fakes,
+                          files={"s.json": snapshot_file, "b.md": body.encode("utf-8")}, **extra))
+
+    def fakes(**change):
+        base = {"views": [view_doc(), view_doc(NEW_BODY)], "users": [{"login": "operator"}] * 2,
+                "pages": [gql_page(), written_page()], "edit": response(["issue", "edit"], mode="prefix")}
+        base.update(change)
+        return write_fakes(**base)
+
+    add("ok")
+    add("ok-2to1", stderr="stdout")
+    add("ok-checkbox-only", ["--checkbox-only"])
+    add("checkbox-only-other-change", ["--checkbox-only"], body=NEW_BODY + "x\n",
+        fakes=fakes(views=[view_doc(), view_doc(NEW_BODY + "x\n")], pages=[gql_page(), written_page(NEW_BODY + "x\n")]))
+    add("other-change", body=NEW_BODY + "x\n",
+        fakes=fakes(views=[view_doc(), view_doc(NEW_BODY + "x\n")], pages=[gql_page(), written_page(NEW_BODY + "x\n")]))
+    add("issue-other", argv=["update", "--dir", ".", "--issue", "321", "--snapshot", "s.json", "--body-file", "b.md",
+                             CHECK_SHA_ARG, sha])
+    add("issue-list", argv=["update", "--dir", ".", "--issue=--", "--snapshot", "s.json", "--body-file", "b.md",
+                            CHECK_SHA_ARG, sha])
+    add("issue-list-trace", argv=["update", "--dir", ".", "--issue=--", "--snapshot", "s.json", "--body-file", "b.md",
+                                  CHECK_SHA_ARG, sha], pshim=STOP_PSHIM)
+    add("digest-ok", ["--expect-task-digest", str(digest)])
+    add("digest-wrong", ["--expect-task-digest", "sha256:0000000000000000"])
+    add("digest-list", ["--expect-task-digest=--"])
+    add("digest-null-text", ["--expect-task-digest", "null"])
+    add("digest-trace", ["--expect-task-digest", "x"], pshim=STOP_PSHIM)
+    # check_digest(:340-344)の組: 控えの値と同じ値を渡し、新しい本文の値が違う・新しい本文の値が出せない
+    # (閉じないフェンス)・控えの値が null(タスクの書式でない本文)。渡さない件は ok と plain-no-digest。
+    changed = NEW_BODY.replace("## 追加修正記録", "## 実装の補足\n- 追記\n\n## 追加修正記録")
+    add("digest-same-new-differs", ["--expect-task-digest", str(digest)], body=changed,
+        fakes=fakes(views=[view_doc(), view_doc(changed)], pages=[gql_page(), written_page(changed)]))
+    unclosed = NEW_BODY + "```\n閉じない\n"
+    add("digest-same-new-none", ["--expect-task-digest", str(digest)], body=unclosed,
+        fakes=fakes(views=[view_doc(), view_doc(unclosed)], pages=[gql_page(), written_page(unclosed)]))
+    plain = MADE_BODIES["plain"]
+    plain_fakes = fakes(views=[view_doc(plain), view_doc("メモ2\n")],
+                        pages=[gql_page(body=plain), written_page("メモ2\n")])
+    plain_argv = ["update", "--dir", ".", "--issue", "320", "--snapshot", "p.json", "--body-file", "b.md",
+                  CHECK_SHA_ARG, body_sha(plain)]
+    for label, more in (("digest-before-null", ["--expect-task-digest", str(digest)]), ("plain-no-digest", [])):
+        cases.append(Case(f"update-{label}", "update", plain_argv + more, fakes=plain_fakes,
+                          files={"p.json": made["plain"], "b.md": "メモ2\n".encode("utf-8")}))
+    # `[]`(`--選択肢=--`)が届く選択肢(捕まえない TypeError の呼出履歴を、update の流れで全バイト比べる)。
+    base = ["update", "--dir", ".", "--issue", "320", "--snapshot", "s.json", "--body-file", "b.md", CHECK_SHA_ARG, sha]
+    for option in ("--dir", "--snapshot", "--body-file", CHECK_SHA_ARG):
+        at = base.index(option)
+        add(f"list-{option.strip('-')}", argv=base[:at] + [option + "=--"] + base[at + 2:])
+    add("origin-other", fakes=fakes(git=git_origin("https://github.com/example/other.git")))
+    add("dir-not-dir", argv=["update", "--dir", "missing", "--issue", "320", "--snapshot", "s.json", "--body-file",
+                             "b.md", CHECK_SHA_ARG, sha])
+    add("permission-read", fakes=fakes(permission=perm(permission="READ")))
+    add("permission-not-json", fakes=fakes(permission=b"x"))
+    for private in (True, False):
+        for flags in ((), ("--security-task",), ("--security-task", "--approve-public-security"),
+                      ("--approve-public-security",)):
+            label = ("private" if private else "public") + "".join("-" + flag.strip("-") for flag in flags)
+            add(f"security-{label}", flags, fakes=fakes(permission=perm(private=private)))
+    for label, change in (("body", {"views": [view_doc("x\n")], "pages": [gql_page(body="x\n")]}),
+                          ("author", {"views": [view_doc(author={"login": "other"})],
+                                      "pages": [gql_page(author="other")]}),
+                          ("bot", {"views": [view_doc(author={"login": "operator", "is_bot": True})]}),
+                          ("editor", {"pages": [gql_page(editor="other", nodes=[{"editor": {"login": "other"},
+                                                                                "editedAt": SNAP_TIME}])]}),
+                          ("time", {"pages": [gql_page(last=LATER, nodes=[{"editor": {"login": "operator"},
+                                                                           "editedAt": LATER}])]}),
+                          ("viewer", {"users": [{"login": "other"}]}),
+                          ("edits", {"pages": [gql_page(nodes=[{"editor": {"login": "operator"}, "editedAt": SNAP_TIME},
+                                                               {"editor": {"login": "x"},
+                                                                "editedAt": "2026-01-01T00:00:00Z"}])]})):
+        add(f"changed-{label}", fakes=fakes(**change))
+    add("edit-fails", fakes=fakes(edit=response(["issue", "edit"], exit=1, mode="prefix")))
+    add("edit-auth", fakes=fakes(edit=response(["issue", "edit"], exit=4, mode="prefix")))
+    add("edit-fails-trace", fakes=fakes(edit=response(["issue", "edit"], exit=1, mode="prefix")), pshim=STOP_PSHIM)
+    add("edit-closes-stdin", fakes=fakes(edit=response(["issue", "edit"], mode="prefix", close=0.01)))
+    add("refetch-not-json", fakes=fakes(views=[view_doc(), b"x"]))
+    add("refetch-not-json-trace", fakes=fakes(views=[view_doc(), b"x"]), pshim=STOP_PSHIM)
+    add("refetch-missing", fakes=fakes(views=[view_doc()]))
+    add("refetch-surrogate-body", fakes=fakes(views=[view_doc(), view_doc("\ud800")],
+                                              pages=[gql_page(), written_page("\ud800")]))
+    add("refetch-surrogate-body-trace", fakes=fakes(views=[view_doc(), view_doc("\ud800")],
+                                                    pages=[gql_page(), written_page("\ud800")]), pshim=STOP_PSHIM)
+    add("written-body-other", fakes=fakes(views=[view_doc(), view_doc("y\n")], pages=[gql_page(), written_page("y\n")]))
+    add("written-editor-null", fakes=fakes(pages=[gql_page(), written_page(editor=None, last=None)]))
+    add("written-editor-other", fakes=fakes(pages=[gql_page(), written_page(editor="other")]))
+    add("written-editor-case", fakes=fakes(pages=[gql_page(), written_page(editor="OPERATOR")]))
+    add("written-viewer-other", fakes=fakes(users=[{"login": "operator"}, {"login": "other"}]))
+    for label, title in (("dcff", "\udcff"), ("dc80", "\udc80"), ("dc7f", "\udc7f"), ("d800", "\ud800"),
+                         ("d800-later", "ab\ud800c\udbff")):
+        add(f"written-title-{label}", fakes=fakes(views=[view_doc(), view_doc(NEW_BODY, title=title)],
+                                                  pages=[gql_page(), written_page(title=title)]))
+    add("snapshot-sha-wrong", argv=["update", "--dir", ".", "--issue", "320", "--snapshot", "s.json", "--body-file",
+                                    "b.md", CHECK_SHA_ARG, "0" * 64])
+    return cases
+
+
+CREATE_URL = b"https://github.com/example/project/issues/320\n"
+
+
+def create_cases():
+    cases = []
+
+    def add(name, more=(), title=SNAP_TITLE, group="create", url=CREATE_URL, fakes=None, files=None, argv=None,
+            **extra):
+        fakes = fakes or write_fakes(views=[view_doc(title=title)], users=[{"login": "operator"}],
+                                     pages=[written_page(body=CHECK_BODY, title=title)],
+                                     create=response(["issue", "create"], url, mode="prefix"))
+        argv = argv or ["create", "--dir", ".", "--out", "o.json", "--body-file", "b.md", "--title", title, *more]
+        cases.append(Case(f"{group}-{name}", group, argv, fakes=fakes,
+                          files={"b.md": CHECK_BODY.encode("utf-8"), **(files or {})}, **extra))
+
+    def fakes(create=None, permission=None, views=None, pages=None, users=None, git=None, url=CREATE_URL):
+        return write_fakes(permission=permission, views=views or [view_doc()], users=users or [{"login": "operator"}],
+                           pages=pages or [written_page(body=CHECK_BODY)],
+                           create=create or response(["issue", "create"], url, mode="prefix"), git=git)
+
+    add("ok")
+    add("ok-2to1", stderr="stdout")
+    for private in (True, False):
+        for flags in ((), ("--approve-public",), ("--security-task",), ("--security-task", "--approve-public"),
+                      ("--security-task", "--approve-public", "--approve-public-security"),
+                      ("--approve-public-security",)):
+            label = ("private" if private else "public") + "".join("-" + flag.strip("-") for flag in flags)
+            add(f"approval-{label}", flags, fakes=fakes(permission=perm(private=private)))
+    add("permission-read", fakes=fakes(permission=perm(permission="READ")))
+    for label, title in (("empty", ""), ("spaces", "  "), ("unicode-spaces", "　\x1c\x85"),
+                         ("inner-space", " a ")):
+        add(f"title-{label}", title=title)
+    add("title-non-utf8", title=b"\xff",
+        fakes=fakes(views=[view_doc(title="\udcff")], pages=[written_page(body=CHECK_BODY, title="\udcff")]))
+    add("title-non-utf8-trace", title=b"\xff", pshim=STOP_PSHIM,
+        fakes=fakes(views=[view_doc(title="\udcff")], pages=[written_page(body=CHECK_BODY, title="\udcff")]))
+    add("title-list", argv=["create", "--dir", ".", "--out", "o.json", "--body-file", "b.md", "--title=--"])
+    add("create-fails", fakes=fakes(create=response(["issue", "create"], exit=1, mode="prefix")))
+    add("create-fails-trace", fakes=fakes(create=response(["issue", "create"], exit=1, mode="prefix")),
+        pshim=STOP_PSHIM)
+    add("after-title-other", fakes=fakes(views=[view_doc(title="x")], pages=[written_page(body=CHECK_BODY, title="x")]))
+    add("after-body-other", fakes=fakes(views=[view_doc("x\n")], pages=[written_page(body="x\n")]))
+    add("after-bot", fakes=fakes(views=[view_doc(author={"login": "app/operator", "is_bot": True})]))
+    add("after-editor-other", fakes=fakes(pages=[written_page(body=CHECK_BODY, editor="other")]))
+    add("after-editor-null", fakes=fakes(pages=[written_page(body=CHECK_BODY, editor=None, last=None)]))
+    add("after-author-other-editor-null", fakes=fakes(
+        views=[view_doc(author={"login": "other"})],
+        pages=[written_page(body=CHECK_BODY, author="other", editor=None, last=None)]))
+    add("after-author-other-editor-me", fakes=fakes(
+        views=[view_doc(author={"login": "other"})], pages=[written_page(body=CHECK_BODY, author="other")]))
+    add("after-viewer-case", fakes=fakes(users=[{"login": "OPERATOR"}]))
+    add("after-fetch-not-json", fakes=fakes(views=[b"x"]))
+    add("save-out-made-by-gh", fakes=fakes(create=response(["issue", "create"], CREATE_URL, mode="prefix",
+                                                           touch="o.json")))
+    add("save-out-made-by-gh-trace", pshim=STOP_PSHIM, fakes=fakes(create=response(
+        ["issue", "create"], CREATE_URL, mode="prefix", touch="o.json")))
+    add("save-out-empty", argv=["create", "--dir", ".", "--out", "", "--body-file", "b.md", "--title", SNAP_TITLE])
+    add("save-rlimit", rlimit_fsize=20)
+    add("out-exists", files={"o.json": b"x"})
+    add("body-missing", argv=["create", "--dir", ".", "--out", "o.json", "--body-file", "missing", "--title", "t"])
+    # `[]`(`--選択肢=--`)が届く選択肢(捕まえない TypeError の呼出履歴を、create の流れで全バイト比べる)。
+    base = ["create", "--dir", ".", "--out", "o.json", "--body-file", "b.md", "--title", SNAP_TITLE]
+    for option in ("--dir", "--out", "--body-file"):
+        at = base.index(option)
+        add(f"list-{option.strip('-')}", argv=base[:at] + [option + "=--"] + base[at + 2:])
+    # 作った Issue の URL(群 url)。ValueError・OSError(文を添えない)と IssueError(添える)を名前で分ける。
+    k_git = git_origin("https://github.com/k/project.git")
+    urls = {
+        "issue-error-http": b"http://github.com/example/project/issues/320",
+        "ok-upper-scheme": b"HTTPS://github.com/example/project/issues/320",
+        "issue-error-other-host": b"https://gitlab.com/example/project/issues/320",
+        "ok-host-case": b"https://GitHub.COM/Example/PROJECT/issues/320",
+        "ok-question-only": b"https://github.com/example/project/issues/320?",
+        "ok-hash-only": b"https://github.com/example/project/issues/320#",
+        "issue-error-query": b"https://github.com/example/project/issues/320?a=1",
+        "issue-error-fragment": b"https://github.com/example/project/issues/320#c",
+        "value-error-bracket": b"https://github.com[/example/project/issues/320",
+        "value-error-close-bracket": b"https://github.com]/example/project/issues/320",
+        "ok-brackets": b"https://[github.com]/example/project/issues/320",
+        "issue-error-zero": b"https://github.com/example/project/issues/0",
+        "issue-error-leading-zero": b"https://github.com/example/project/issues/0320",
+        "issue-error-not-digits": b"https://github.com/example/project/issues/abc",
+        "issue-error-fullwidth-digits": "https://github.com/example/project/issues/３２０".encode(),
+        "issue-error-trailing-slash": b"https://github.com/example/project/issues/320/",
+        "issue-error-extra-path": b"https://github.com/a/example/project/issues/320",
+        "issue-error-pulls": b"https://github.com/example/project/pull/320",
+        "ok-tab-cr-lf": b"https://github.com/exa\tmple/pro\rject/issues/3\n20",
+        "issue-error-bom": "﻿https://github.com/example/project/issues/320".encode(),
+        "ok-spaces": "  　https://github.com/example/project/issues/320　 \n".encode(),
+        "value-error-4301-digits": b"https://github.com/example/project/issues/" + b"1" * 4301,
+        "value-error-non-utf8": b"https://github.com/example/project/issues/320\xff",
+        "issue-error-empty": b"",
+        "issue-error-userinfo": b"https://u@github.com/example/project/issues/320",
+        "issue-error-port": b"https://github.com:443/example/project/issues/320",
+        "issue-error-no-scheme": b"//github.com/example/project/issues/320",
+        "issue-error-other-owner": b"https://github.com/other/project/issues/320",
+        "issue-error-other-number": b"https://github.com/example/project/issues/321",
+        "issue-error-dotted-i": "https://github.com/example/İroject/issues/320".encode(),
+        "issue-error-non-ascii-host-ok-nfkc": "https://githüb.com/example/project/issues/320".encode(),
+    }
+    for name, url in urls.items():
+        add(name, group="url", fakes=fakes(url=url))
+    add("value-error-trace", group="url", fakes=fakes(url=urls["value-error-bracket"]), pshim=STOP_PSHIM)
+    add("value-error-4301-trace", group="url", fakes=fakes(url=urls["value-error-4301-digits"]), pshim=STOP_PSHIM)
+    add("issue-error-trace", group="url", fakes=fakes(url=urls["issue-error-query"]), pshim=STOP_PSHIM)
+    add("ok-int-limit-env", group="url", env={"PYTHONINTMAXSTRDIGITS": "0"},
+        fakes=fakes(url=b"https://github.com/example/project/issues/" + b"1" * 4301))
+    add("ok-kelvin-owner", group="url", fakes=fakes(url="https://github.com/K/project/issues/320".encode(),
+                                                    git=k_git))
+    add("ok-kelvin-host", group="url",
+        fakes=fakes(url="https://github.com/k/project/issues/320".encode(), git=k_git))
+    for code in NFKC_SEPARATORS:
+        add(f"value-error-nfkc-{code:04x}", group="url",
+            fakes=fakes(url=("https://git" + chr(code) + "hub.com/example/project/issues/320").encode()))
+    return cases
+
+
+# NFKC で `/?#@:` を含む 19 字(設計の「維持する動作」3。values.json の nfkc_netloc で本家 3.10.11 と照らす)。
+NFKC_SEPARATORS = (0x2047, 0x2048, 0x2049, 0x2100, 0x2101, 0x2105, 0x2106, 0x2A74, 0xFE13, 0xFE16, 0xFE55, 0xFE56,
+                   0xFE5F, 0xFE6B, 0xFF03, 0xFF0F, 0xFF1A, 0xFF1F, 0xFF20)
+
+
 def all_cases(made=None):
     """全部の件。made は旧版の snapshot で作った控え(None なら代わりの中身。件の並びと ID は同じ)。"""
     made = made or stand_in_snapshots()
     return (args_cases() + help_cases() + startup_cases() + output_cases() + checkbox_cases(made)
             + snapshot_file_cases(made) + depth_cases() + child_cases() + origin_cases() + preflight_cases()
             + timeout_cases() + timeout_real_cases() + timeout_limits_cases() + sigint_cases() + snapshot_cases()
-            + execution_cases() + history_cases())
+            + execution_cases() + history_cases() + update_cases(made) + create_cases() + write_depth_cases(made))
 
 
 # ---------------------------------------------------------------- 全体
