@@ -72,7 +72,7 @@ plugins/dev-workflow/
 └── skills/<name>/SKILL.md          # 各 skill(+ references/ + scripts/ + templates/)
 native/                             # Rust 1.99.1 の開発用ソース(Cargo.toml・Cargo.lock・rust-toolchain.toml・crates/{cli,core,platform,yaml-parser}・.cargo/ のビルド設定・ci/ のビルドと検査)
 .github/workflows/                  # native.yml(4 種類の機械のビルド)と dist-check.yml(配布入口の起動)の CI(変更を送るたびに自動で検査する仕組み)
-scripts/                            # 規約の検査スクリプト(validate.py)と、言葉の検査の除外の一覧(wording-exceptions.json)と、全回帰テストを 1 つのコマンドで流すスクリプト(run-all.py)と、その部品(回帰テストを並べて流す run-tests.py・loop-selftest.sh を節ごとに分けて流す run-loop-selftest.py・共通の処理の run_units.py)と、新しい git の容器で流す入口(run-all-container.sh・container/Dockerfile)と、回帰テスト(test_*.py。validate.py・タスク保存先の解決・Issue 本文の書き換え・タスクの置き場・本文ダイジェスト・既知のキーの収集・origin の URL の読み方・ローカルの git 設定のダイジェスト・シェルの必要環境・書き方の決まりのコピーの一致・完了報告の型・道具の版の確かめ・実装の担当の保存〈test_implementer_choice.py〉。Rust の配布物の検査は test_native_distribution.py、比較の補助の検査は test_support_native.py。配布入口は check_dist_launch.py、専用設定先への実導入は check_plugin_install.py)と、回帰テストの共通の補助(support_*.py。git の実行・スクリプトの読み込み・CLI の実行・プロセスの片付け。旧版と Rust 版の比較は support_native.py、診断のテストの準備は diagnostic_test_support.py)
+scripts/                            # 規約の検査スクリプト(validate.py)と、言葉の検査の除外の一覧(wording-exceptions.json)と、全回帰テストを 1 つのコマンドで流すスクリプト(run-all.py)と、その部品(回帰テストを並べて流す run-tests.py・loop-selftest.sh を節ごとに分けて流す run-loop-selftest.py・共通の処理の run_units.py)と、プロセスと時間を扱う自己検査を負荷の下で何度も流す道具(stress-tests.py)と、新しい git の容器で流す入口(run-all-container.sh・container/Dockerfile)と、回帰テスト(test_*.py。validate.py・タスク保存先の解決・Issue 本文の書き換え・タスクの置き場・本文ダイジェスト・既知のキーの収集・origin の URL の読み方・ローカルの git 設定のダイジェスト・シェルの必要環境・書き方の決まりのコピーの一致・完了報告の型・道具の版の確かめ・実装の担当の保存〈test_implementer_choice.py〉。Rust の配布物の検査は test_native_distribution.py、比較の補助の検査は test_support_native.py、プロセスの扱いの補助の検査は test_support_proc.py、負荷の下で流す道具の検査は test_stress_tests.py。配布入口は check_dist_launch.py、専用設定先への実導入は check_plugin_install.py)と、回帰テストの共通の補助(support_*.py。git の実行・スクリプトの読み込み・CLI の実行・プロセスの片付けと、比較器〈旧版と Rust 版の動きを比べる検査〉の止め方・状態の読み・疑似端末〈テスト用のまねの端末〉の読み切り〈support_proc.py〉。旧版と Rust 版の比較は support_native.py、診断のテストの準備は diagnostic_test_support.py)
 docs/design.md                      # 設計書(3 層吸収・統一規約・執筆規約・出典)
 docs/testing.md                     # テストの流し方の詳しい説明と時間の記録(AGENTS.md の「検証」の節から指す)
 docs/minutes/                       # 壁打ち・決定録(design の出典)
@@ -154,7 +154,7 @@ python3 -c "import ast,sys; ast.parse(open(sys.argv[1]).read())" plugins/dev-wor
 python3 -c "import ast,sys; ast.parse(open(sys.argv[1]).read())" plugins/dev-workflow/skills/create-task/scripts/resolve-task-store.py
 python3 -c "import ast,sys; ast.parse(open(sys.argv[1]).read())" plugins/dev-workflow/skills/do-task/scripts/restore-taskmd.py
 python3 -c 'import ast,pathlib; [ast.parse(p.read_text()) for p in pathlib.Path("plugins/dev-workflow/skills/do-task/scripts").glob("*.py")]'   # 診断入口と内部モジュールを含む全構文
-python3 -c "import ast,sys; [ast.parse(open(p).read()) for p in sys.argv[1:]]" scripts/run_units.py scripts/run-all.py scripts/run-tests.py scripts/run-loop-selftest.py
+python3 -c "import ast,sys; [ast.parse(open(p).read()) for p in sys.argv[1:]]" scripts/run_units.py scripts/run-all.py scripts/run-tests.py scripts/run-loop-selftest.py scripts/stress-tests.py
 ```
 
 `*-selftest.sh` はスタブか scratch リポジトリだけで動く(外部 CLI もネットワークも不要)。
@@ -204,6 +204,7 @@ python3 -c "import ast,sys; [ast.parse(open(p).read()) for p in sys.argv[1:]]" s
 - S2Lのloop-stateの状態観測7コマンドは#468で開発用ソースへ実装済み。未登録・未配布(開発用exampleの`loop_state_fixture`だけ)。契約は [docs/design.md](docs/design.md#loop-stateの状態観測7コマンドs2l)、比較は [docs/testing.md](docs/testing.md#s2lの比較)にある。
 - R4Uの文書のリンク検査(旧`check_links.py`のRust版)は#480で開発用ソースへ実装済み。未登録・未配布。製品の実行物は変えていない(mainの前に呼ぶ控えの処理は検査用の実行物だけにある)。旧版との比較はCIの必須ジョブ `r4u` で流し、`build` では流さない。旧版の固定期待のテストは `scripts/test_check_links.py`(`run-all.py` が集める)。契約と全コマンド共通の決定の当て方は [docs/design.md](docs/design.md#r4ucheck_linksの文書のリンク検査)、比較の流し方と件数は [docs/testing.md](docs/testing.md#check_links-の比較r4u)にある。
 - R4D-1の診断のreftable(Gitが参照を表の形のファイルに保存する形式)読み取りは#481で開発用ソースへ実装済み。未登録・未配布であり、契約は [docs/design.md](docs/design.md#診断の-reftable-の読み取りr4d-1)、比較は [docs/testing.md](docs/testing.md#r4d-1-の-reftable-の比較) にある。
+- R4D-3の保護記録(旧`take`が作る記録)の形式の検査と、参照の名前・REV・実名の検査と、参照の解決の手順(ファイルもGitも使わない部分)は#485で開発用ソースへ実装済み。未登録・未配布であり、後半(結び付け・専用の管理領域・子の起動)はR4D-3b #544で移す。比較のテストは`#[ignore]`で、Python3.10系・非root・整数の桁の上限4300が必須(Linuxでは本物の`take`のためのbash 4.0以上・git 2.45以上も)。契約は [docs/design.md](docs/design.md#保護記録の形式の検査と参照の解決r4d-3)、比較は [docs/testing.md](docs/testing.md#r4d-3-の保護記録と参照の比較) にある。
 - R4D-2の診断の厳密なJSON・base64・確認用の値・応答の符号化と、上限付きの読み取り(`Reader`)は#484で開発用ソースへ実装済み。未登録・未配布であり、契約は [docs/design.md](docs/design.md#診断の-json-と上限付きの読み取りr4d-2)、比較(CIは必須ジョブ `r4d2`。Python3.10系・非rootが必須)は [docs/testing.md](docs/testing.md#r4d-2-の-json-と-reader-の比較) にある。
 - R4Gの保護記録の探索・reviewsの配置・内蔵のGit読取り(`pending-implementation`・`reviews-dir`・`implementation-git`)は#479で開発用ソースへ実装済み。未登録・未配布。契約と決定済みの差は [docs/design.md](docs/design.md#保護記録の探索reviewsの配置内蔵のgit読取りr4g)、必須の条件と比較の手順(`check_r4g.py --fixture <r4g_contractの絶対パス>`)は [docs/testing.md](docs/testing.md#r4gの比較)にある。Python3.10系・root以外の通常利用者・旧版を動かす本家のCPython 3.10.11・道具の版の基準(bash 5.2.21・coreutils 9.4・findutils 4.9.0・sed 4.9。違うLinuxではreviews-dirの比較が失敗する)が要る。Linuxでは`strace`と、`/proc`を隠す利用者の名前空間(`unshare -rm`)も要る(CIは`--require-strace --require-userns`を付ける)。
 - R4EのMarkdownの表のXLSX出力(旧`md_tables_to_xlsx.py`)は#482で開発用ソースへ実装済み。未登録・未配布であり、製品の`dev-workflow md-tables-to-xlsx`は今までどおり「未知のコマンド」で終了2。認めた差は決定の表にあるものだけで、R4Eだけに当てる差はCSVの経路を移さないこと(2026-11-11 23:02)・XLSXを圧縮しないこと・一時ファイルを使わないこと(どちらも2026-11-12 00:28)である。契約と認めた差は [docs/design.md](docs/design.md#markdown-の表の-xlsx-出力r4e)、exampleの必須検査と比較の手順(`check_r4e.py --fixture <r4e_contractの絶対パス> --legacy-python <旧版用のvenvのpython>`。比較器はPython3.10系・root以外の通常利用者で流す。旧版用のvenvは配布元の修正が入っていないCPython 3.10.11で作り、`native/ci/r4e-requirements.txt` を `--no-deps --require-hashes` で入れる。Linuxでは`strace`が要る)は [docs/testing.md](docs/testing.md#r4eの比較)にある。
@@ -230,6 +231,7 @@ rustup toolchain install 1.99.1 --profile minimal --component rustfmt,clippy
 export CARGO_TARGET_DIR="$(mktemp -d)"
 (cd native && cargo fmt --check && cargo clippy --all-targets --locked -- -D warnings && cargo test --locked)
 (cd native && cargo test --locked -p dev-workflow-cli --test diagnostic_reftable -- --ignored --exact rust_matches_the_legacy_reftable_reader_on_every_input)
+(cd native && cargo test --locked -p dev-workflow-cli --test diagnostic_state -- --ignored --exact rust_matches_the_legacy_state_and_ref_checks_on_every_input)
 (cd native && cargo test --locked -p dev-workflow-cli --test diagnostic_runtime -- --ignored --exact rust_matches_the_legacy_runtime_parts_on_every_input)
 python3 -B native/ci/check_workflow.py
 python3 -B native/ci/build.py test
