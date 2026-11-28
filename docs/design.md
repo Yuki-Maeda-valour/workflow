@@ -1652,7 +1652,8 @@ table は reftable の 1 つのファイル、stack は `tables.list` に並ん�
 section は table の中の、種類ごとのまとまり(参照・object・log など)、block は section の中の 1 つの区切り、varint は長さが変わる整数の書き方、header と footer は table の頭と末尾の管理情報、CRC は誤りを見つけるための検査値である。
 index は、目的の block を探すための索引の block、シンボリック参照は、ほかの参照を指す参照(例 `HEAD` → `refs/heads/main`)である。
 
-R4D の単位(Issue は、R4D-1 が #481、R4D-2〜R4D-5 が #484〜#487、R4D-2b が #541。2026-11-27 に R4D-2 を 2 つに分けて 6 つになった)。
+R4D の単位(Issue は、R4D-1 が #481、R4D-2〜R4D-5 が #484〜#487、R4D-2b が #541、R4D-3b が #544)。
+2026-11-27 に、R4D-2 と R4D-3 をそれぞれ 2 つに分けて、単位は 7 つになった。
 
 | 単位 | 対象 |
 |---|---|
@@ -1660,6 +1661,7 @@ R4D の単位(Issue は、R4D-1 が #481、R4D-2〜R4D-5 が #484〜#487、R4D-2
 | R4D-2 | 厳密な JSON・base64・確認用の値・応答の符号化と `Reader`(#484) |
 | R4D-2b | `Runtime` の残り(一時フォルダ・道具の確かめ・子の監督・後始末・送出・信号)と `diagnostic-output.py`(#541) |
 | R4D-3 | 保護記録と専用の管理領域(`diagnostic-state.py`・`diagnostic-private.py`・`diagnostic-paths.py`) |
+| R4D-3b | R4D-3 の後半(保護記録と実物の結び付け・専用の管理領域・子の起動)(#544) |
 | R4D-4 | 除外の計画(`diagnostic-plan.py`・`diagnostic-git.py` の引数の解析と検査・機密指定の読み取り) |
 | R4D-5 | 観測と入口(`diagnostic-views.py` の 7 操作・除外の照合・`run` と入口全体) |
 
