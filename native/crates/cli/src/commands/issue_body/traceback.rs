@@ -49,6 +49,9 @@ pub mod frames {
     pub const TASK_DIGEST: &str = "task-digest.py";
     pub const JSON_INIT: &str = "json/__init__.py";
     pub const JSON_DECODER: &str = "json/decoder.py";
+    pub const ORIGIN: &str = "origin-repo.py";
+    pub const SUBPROCESS: &str = "subprocess.py";
+    pub const PATHLIB: &str = "pathlib.py";
 
     // ---- 旧版
     pub const MODULE: Frame = Frame::new(LEGACY, 519, "<module>", "    sys.exit(main())");
@@ -574,6 +577,282 @@ pub mod frames {
         "        lineno = doc.count('\\n', 0, pos) + 1",
     );
 
+    // ---- 単位 3: resolve_repo・gh・permission(旧版)・judge(origin-repo.py)・subprocess.py・pathlib.py
+    pub const RUN_RESOLVE: Frame =
+        Frame::new(LEGACY, 454, "run", "    repo = resolve_repo(args.dir)");
+    pub const RUN_PERMISSION: Frame =
+        Frame::new(LEGACY, 456, "run", "        return permission(repo)");
+    pub const RESOLVE_IS_DIR: Frame = Frame::new(
+        LEGACY,
+        83,
+        "resolve_repo",
+        "    if not Path(directory).is_dir():",
+    );
+    pub const RESOLVE_NOT_DIR: Frame = Frame::new(
+        LEGACY,
+        84,
+        "resolve_repo",
+        "        raise IssueError(\"--dir がディレクトリでない\")",
+    );
+    pub const RESOLVE_JUDGE: Frame = Frame::new(
+        LEGACY,
+        87,
+        "resolve_repo",
+        "        result = origin.judge(directory)",
+    );
+    pub const RESOLVE_GIT_FAILED: Frame = Frame::new(
+        LEGACY,
+        89,
+        "resolve_repo",
+        "        raise IssueError(\"origin のリポジトリを調べられない\") from exc",
+    );
+    pub const RESOLVE_NOT_UNIQUE: Frame = Frame::new(
+        LEGACY,
+        92,
+        "resolve_repo",
+        "        raise IssueError(\"origin のリポジトリを一意に確定できない。origin の設定を確認してください\")",
+    );
+    pub const GH_RUN: Frame = Frame::new(LEGACY, 107, "gh", "        done = subprocess.run(");
+    pub const GH_NOT_FOUND: Frame = Frame::new(
+        LEGACY,
+        114,
+        "gh",
+        "        raise IssueError(\"gh が見つからない。GitHub CLI を導入し、gh auth login で認証してください\") from exc",
+    );
+    pub const GH_TIMEOUT: Frame = Frame::new(
+        LEGACY,
+        116,
+        "gh",
+        "        raise IssueError(\"gh が時間切れ。書込の有無を確認し、自動で再実行しないでください\") from exc",
+    );
+    pub const GH_OS: Frame = Frame::new(
+        LEGACY,
+        118,
+        "gh",
+        "        raise IssueError(\"gh を起動できない。GitHub CLI の導入を確認してください\") from exc",
+    );
+    pub const GH_FAILED: Frame = Frame::new(
+        LEGACY,
+        122,
+        "gh",
+        "        raise IssueError(f\"gh が失敗した({reason})。gh auth login の認証と対象の権限を確認してください\")",
+    );
+    pub const PERMISSION_GH: Frame = Frame::new(
+        LEGACY,
+        137,
+        "permission",
+        "    result = json_object(gh(repo, \"repo\", \"view\", \"--json\", \"name,isPrivate,viewerPermission\"))",
+    );
+    pub const PERMISSION_RAISE: Frame = Frame::new(
+        LEGACY,
+        143,
+        "permission",
+        "        raise IssueError(\"対象の書込権限を確認できない。WRITE・MAINTAIN・ADMIN の権限が必要\")",
+    );
+    pub const GIT_RUN: Frame = Frame::new(ORIGIN, 38, "git", "        return subprocess.run(");
+    pub const GIT_RAISE: Frame = Frame::new(
+        ORIGIN,
+        46,
+        "git",
+        "        raise GitFailed(f\"git を起動できない: {exc}\") from exc",
+    );
+    pub const LINES_GIT: Frame =
+        Frame::new(ORIGIN, 50, "lines", "    done = git(directory, *args)");
+    pub const LINES_RAISE: Frame = Frame::new(
+        ORIGIN,
+        52,
+        "lines",
+        "        raise GitFailed(f\"git {args[0]} が失敗した(終了コード {done.returncode})\")",
+    );
+    pub const CONFIG_GIT: Frame = Frame::new(
+        ORIGIN,
+        58,
+        "config_value",
+        "    done = git(directory, \"config\", *args)",
+    );
+    pub const CONFIG_RAISE: Frame = Frame::new(
+        ORIGIN,
+        62,
+        "config_value",
+        "        raise GitFailed(f\"git config が失敗した(終了コード {done.returncode})\")",
+    );
+    pub const SSH_RUN: Frame = Frame::new(
+        ORIGIN,
+        103,
+        "ssh_is_github",
+        "        done = subprocess.run(",
+    );
+    pub const SSH_OVERRIDDEN_CONFIG: Frame = Frame::new(
+        ORIGIN,
+        163,
+        "ssh_overridden",
+        "    return bool(config_value(directory, \"--get\", \"core.sshCommand\"))",
+    );
+    pub const TLS_CONFIG: Frame = Frame::new(
+        ORIGIN,
+        171,
+        "tls_verify_off",
+        "    return config_value(directory, \"--type=bool\", \"--get-urlmatch\", \"http.sslverify\", url) == \"false\"",
+    );
+    pub const TRUSTED_TLS: Frame = Frame::new(
+        ORIGIN,
+        179,
+        "trusted_repo",
+        "        if tls_verify_off(directory, push_url):",
+    );
+    pub const TRUSTED_OVERRIDDEN: Frame = Frame::new(
+        ORIGIN,
+        184,
+        "trusted_repo",
+        "    if ssh_overridden(directory):",
+    );
+    pub const TRUSTED_SSH: Frame =
+        Frame::new(ORIGIN, 186, "trusted_repo", "    ok, why = ssh_is_github()");
+    pub const JUDGE_REMOTE: Frame = Frame::new(
+        ORIGIN,
+        195,
+        "judge",
+        "    if \"origin\" not in lines(directory, \"remote\"):",
+    );
+    pub const JUDGE_VCS: Frame = Frame::new(
+        ORIGIN,
+        199,
+        "judge",
+        "    if config_value(directory, \"--get\", \"remote.origin.vcs\"):",
+    );
+    pub const JUDGE_FETCH_URLS: Frame = Frame::new(
+        ORIGIN,
+        204,
+        "judge",
+        "    fetch_urls = lines(directory, \"remote\", \"get-url\", \"--all\", \"origin\")",
+    );
+    pub const JUDGE_PUSH_URLS: Frame = Frame::new(
+        ORIGIN,
+        205,
+        "judge",
+        "    push_urls = lines(directory, \"remote\", \"get-url\", \"--push\", \"--all\", \"origin\")",
+    );
+    pub const JUDGE_TRUSTED: Frame = Frame::new(
+        ORIGIN,
+        224,
+        "judge",
+        "    result[\"repo\"], result[\"reason\"] = trusted_repo(directory, push, push_url)",
+    );
+    pub const SUBPROCESS_RUN_POPEN: Frame = Frame::new(
+        SUBPROCESS,
+        503,
+        "run",
+        "    with Popen(*popenargs, **kwargs) as process:",
+    );
+    pub const SUBPROCESS_RUN_COMMUNICATE: Frame = Frame::new(
+        SUBPROCESS,
+        505,
+        "run",
+        "            stdout, stderr = process.communicate(input, timeout=timeout)",
+    );
+    pub const POPEN_EXECUTE: Frame = Frame::new(
+        SUBPROCESS,
+        971,
+        "__init__",
+        "            self._execute_child(args, executable, preexec_fn, close_fds,",
+    );
+    pub const EXECUTE_FORK: Frame = Frame::new(
+        SUBPROCESS,
+        1796,
+        "_execute_child",
+        "                    self.pid = _posixsubprocess.fork_exec(",
+    );
+    pub const EXECUTE_RAISE: Frame = Frame::new(
+        SUBPROCESS,
+        1863,
+        "_execute_child",
+        "                    raise child_exception_type(errno_num, err_msg, err_filename)",
+    );
+    pub const COMMUNICATE: Frame = Frame::new(
+        SUBPROCESS,
+        1154,
+        "communicate",
+        "                stdout, stderr = self._communicate(input, endtime, timeout)",
+    );
+    pub const COMMUNICATE_CHECK_TIMEOUT: Frame = Frame::new(
+        SUBPROCESS,
+        2022,
+        "_communicate",
+        "                    self._check_timeout(endtime, orig_timeout, stdout, stderr)",
+    );
+    pub const COMMUNICATE_WAIT: Frame = Frame::new(
+        SUBPROCESS,
+        2047,
+        "_communicate",
+        "            self.wait(timeout=self._remaining_time(endtime))",
+    );
+    pub const COMMUNICATE_TRANSLATE_STDOUT: Frame = Frame::new(
+        SUBPROCESS,
+        2059,
+        "_communicate",
+        "                    stdout = self._translate_newlines(stdout,",
+    );
+    pub const COMMUNICATE_TRANSLATE_STDERR: Frame = Frame::new(
+        SUBPROCESS,
+        2063,
+        "_communicate",
+        "                    stderr = self._translate_newlines(stderr,",
+    );
+    pub const TRANSLATE_DECODE: Frame = Frame::new(
+        SUBPROCESS,
+        1031,
+        "_translate_newlines",
+        "        data = data.decode(encoding, errors)",
+    );
+    pub const CHECK_TIMEOUT_RAISE: Frame = Frame::new(
+        SUBPROCESS,
+        1198,
+        "_check_timeout",
+        "            raise TimeoutExpired(",
+    );
+    pub const WAIT_WAIT: Frame = Frame::new(
+        SUBPROCESS,
+        1209,
+        "wait",
+        "            return self._wait(timeout=timeout)",
+    );
+    pub const WAIT_RAISE: Frame = Frame::new(
+        SUBPROCESS,
+        1951,
+        "_wait",
+        "                        raise TimeoutExpired(self.args, timeout)",
+    );
+    pub const PATH_IS_DIR: Frame = Frame::new(
+        PATHLIB,
+        1305,
+        "is_dir",
+        "            return S_ISDIR(self.stat().st_mode)",
+    );
+    pub const PATH_STAT: Frame = Frame::new(
+        PATHLIB,
+        1097,
+        "stat",
+        "        return self._accessor.stat(self, follow_symlinks=follow_symlinks)",
+    );
+    pub const PATH_NEW: Frame = Frame::new(
+        PATHLIB,
+        960,
+        "__new__",
+        "        self = cls._from_parts(args)",
+    );
+    pub const PATH_FROM_PARTS: Frame = Frame::new(
+        PATHLIB,
+        594,
+        "_from_parts",
+        "        drv, root, parts = self._parse_args(args)",
+    );
+    pub const PATH_PARSE_ARGS: Frame = Frame::new(
+        PATHLIB,
+        578,
+        "_parse_args",
+        "                a = os.fspath(a)",
+    );
+
     /// 表の全部(単体検査と比較器が、元の行と照らす)。
     pub const ALL: &[Frame] = &[
         MODULE,
@@ -667,6 +946,56 @@ pub mod frames {
         RAW_DECODE_SCAN,
         RAW_DECODE_VALUE,
         DECODER_INIT,
+        RUN_RESOLVE,
+        RUN_PERMISSION,
+        RESOLVE_IS_DIR,
+        RESOLVE_NOT_DIR,
+        RESOLVE_JUDGE,
+        RESOLVE_GIT_FAILED,
+        RESOLVE_NOT_UNIQUE,
+        GH_RUN,
+        GH_NOT_FOUND,
+        GH_TIMEOUT,
+        GH_OS,
+        GH_FAILED,
+        PERMISSION_GH,
+        PERMISSION_RAISE,
+        GIT_RUN,
+        GIT_RAISE,
+        LINES_GIT,
+        LINES_RAISE,
+        CONFIG_GIT,
+        CONFIG_RAISE,
+        SSH_RUN,
+        SSH_OVERRIDDEN_CONFIG,
+        TLS_CONFIG,
+        TRUSTED_TLS,
+        TRUSTED_OVERRIDDEN,
+        TRUSTED_SSH,
+        JUDGE_REMOTE,
+        JUDGE_VCS,
+        JUDGE_FETCH_URLS,
+        JUDGE_PUSH_URLS,
+        JUDGE_TRUSTED,
+        SUBPROCESS_RUN_POPEN,
+        SUBPROCESS_RUN_COMMUNICATE,
+        POPEN_EXECUTE,
+        EXECUTE_FORK,
+        EXECUTE_RAISE,
+        COMMUNICATE,
+        COMMUNICATE_CHECK_TIMEOUT,
+        COMMUNICATE_WAIT,
+        COMMUNICATE_TRANSLATE_STDOUT,
+        COMMUNICATE_TRANSLATE_STDERR,
+        TRANSLATE_DECODE,
+        CHECK_TIMEOUT_RAISE,
+        WAIT_WAIT,
+        WAIT_RAISE,
+        PATH_IS_DIR,
+        PATH_STAT,
+        PATH_NEW,
+        PATH_FROM_PARTS,
+        PATH_PARSE_ARGS,
     ];
 }
 

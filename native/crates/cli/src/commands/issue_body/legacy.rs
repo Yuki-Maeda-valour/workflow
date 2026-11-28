@@ -2,7 +2,8 @@
 //!
 //! - 単位 1: 引数の解析(`parser.parse_args()`)。
 //! - 単位 2: `check-checkboxes`(`run_update` の :367-371)と、`main` の `except`・「停止:」・成功の出力。
-//! - `preflight`・`snapshot`・`update`・`create` の本処理は単位 3〜5 で写す。それまでは、解析に成功したら
+//! - 単位 3: `preflight`(`run` の :453-456。`resolve_repo` → `permission`)。
+//! - `snapshot`・`update`・`create` の本処理は単位 4〜5 で写す。それまでは、解析に成功したら
 //!   [`UNIMPLEMENTED`] の 1 行を標準エラーへ書いて終了 70 にする(検査用の入口だけの仮の動き。製品には登録しない)。
 use super::Limits;
 use super::args::{self, Abort, Namespace};
@@ -21,7 +22,7 @@ pub const DOC: &str = "GitHub Issue 本文を控え、競合を確かめてか�
 取得から書込までを原子的にする API ではない。競合時は再試行も自動統合もしない。\n";
 
 /// 本処理をまだ写していないコマンドの仮の動き(解析に成功した後)の文と終了値。
-pub const UNIMPLEMENTED: &str = "R4J の入口: このコマンドの本処理は単位 3〜5 で写す(未実装)\n";
+pub const UNIMPLEMENTED: &str = "R4J の入口: このコマンドの本処理は単位 4〜5 で写す(未実装)\n";
 pub const UNIMPLEMENTED_CODE: u8 = 70;
 
 /// `main` の `except` が、`IssueError` でない例外に出す文(:511)。
@@ -69,9 +70,9 @@ pub fn main(py: &mut Py, argv: &[Vec<u8>], settings: Settings) -> Result<u8, Rai
         Err(Abort::Exit(code)) => return Ok(code),
         Err(Abort::Raised(raised)) => return Err(raised),
     };
-    let _ = settings.limits;
     let outcome = match namespace.command.as_str() {
         "check-checkboxes" => run_check_checkboxes(&namespace, settings),
+        "preflight" => run_preflight(&namespace, settings),
         _ => {
             if !py.write_object(Which::Stderr, UNIMPLEMENTED.as_bytes()) {
                 py.err = None;
@@ -123,6 +124,23 @@ fn stop(py: &mut Py, error: PyError) -> Result<u8, Raised> {
             Some(error.caught_chain()),
         )),
     }
+}
+
+/// `run`(:453-456)の `preflight` の分: `resolve_repo(args.dir)` → `permission(repo)`。
+fn run_preflight(namespace: &Namespace, settings: Settings) -> Result<PyJson, PyError> {
+    let repo = super::origin::resolve_repo(
+        namespace.get("dir"),
+        &[f::MODULE, f::MAIN_RUN, f::RUN_RESOLVE],
+        settings.limits.ssh,
+    )?;
+    let result = super::gh::permission(
+        &repo,
+        settings.limits.gh,
+        &[f::MODULE, f::MAIN_RUN, f::RUN_PERMISSION],
+        super::pyjson::PREFLIGHT_PERMISSION_DEPTH,
+        settings.int_max_digits,
+    )?;
+    Ok(result.to_json())
 }
 
 /// `run_update`(:367-371)の `check-checkboxes` の分。

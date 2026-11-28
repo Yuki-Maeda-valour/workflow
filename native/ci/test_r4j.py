@@ -18,9 +18,11 @@ import platform
 import shutil
 import signal
 import stat
+import subprocess
 import sys
 import sysconfig
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -121,6 +123,75 @@ class CompareTests(unittest.TestCase):
         self.assertEqual(first, second)
         third, _ = checker.normalize_record({**record, "env": ["413d31", "413d31", "423d32"]})
         self.assertNotEqual(first, third)
+
+
+class UnitThreeTests(unittest.TestCase):
+    def test_new_groups_are_required(self):
+        for group in ("child", "origin", "preflight", "timeout", "timeout-real", "timeout-limits", "sigint"):
+            self.assertIn(group, checker.REQUIRED_GROUPS)
+        counts = checker.check_cases(checker.all_cases())
+        for group in ("child", "origin", "preflight", "timeout", "timeout-real", "timeout-limits", "sigint"):
+            self.assertGreater(counts[group], 0, group)
+        self.assertEqual(6, counts["timeout-limits"])
+
+    def test_legacy_copy_replaces_only_the_two_lines(self):
+        temp = Path(tempfile.mkdtemp(prefix="r4j-copy-"))
+        try:
+            norm = checker.Normalizer(this_python())
+            path = checker.make_legacy_copy(temp, "1.500,0.250", norm)
+            self.assertEqual(temp / "skills/do-task/scripts/issue-body.py", path)
+            for name, source in checker.LEGACY_FILES.items():
+                copy = temp / "skills" / source.relative_to(checker.SKILLS)
+                old = source.read_text(encoding="utf-8").split("\n")
+                new = copy.read_text(encoding="utf-8").split("\n")
+                self.assertEqual(len(old), len(new), name)
+                changed = [(index + 1, b) for index, (a, b) in enumerate(zip(old, new)) if a != b]
+                expected = {"issue-body.py": [(24, "TIMEOUT = 1.500")],
+                            "origin-repo.py": [(20, "SSH_TIMEOUT = 0.250")]}.get(name, [])
+                self.assertEqual(expected, changed, name)
+                self.assertEqual(name.encode(), norm.fixed(os.fsencode(str(copy))))
+            checker.make_legacy_copy(temp / "b", "2.000,1", norm)
+            text = (temp / "b/skills/do-task/scripts/issue-body.py").read_text(encoding="utf-8")
+            self.assertIn("\nTIMEOUT = 2\n", text)
+        finally:
+            shutil.rmtree(temp)
+
+    def test_python_literal(self):
+        self.assertEqual(["2", "1.5", "0.250", "7", "59.999"],
+                         [checker.python_literal(x) for x in ("2.000", "1.5", "0.250", "7", "59.999")])
+
+    def test_sigint_compares_the_first_and_last_lines_only(self):
+        case = checker.Case("x", "sigint", compare="sigint")
+        good = b"Traceback (most recent call last):\n  File \"a\", line 1, in b\nKeyboardInterrupt\n"
+        other = b"Traceback (most recent call last):\n  File \"c\", line 9, in d\n    x\nKeyboardInterrupt\n"
+        checker.compare_obs(case, obs(-2, b"", good), obs(-2, b"", other))
+        for wrong in (b"", good[:-1], good.replace(b"KeyboardInterrupt", b"KeyError"), b"x\n" + good):
+            with self.subTest(wrong=wrong), self.assertRaises(checker.Failure):
+                checker.compare_obs(case, obs(-2, b"", good), obs(-2, b"", wrong))
+        with self.assertRaises(checker.Failure):
+            checker.compare_obs(case, obs(-2, b"", good), obs(1, b"", good))
+        with self.assertRaises(checker.Failure):
+            checker.compare_obs(case, obs(-2, b"o", good), obs(-2, b"", good))
+
+    def test_leftover_counts_and_durations_are_compared(self):
+        case = checker.Case("x", "sigint", leftover_ok=True)
+        checker.compare_obs(case, obs(-15, leftover=[1, 2]), obs(-15, leftover=[3, 4]))
+        with self.assertRaises(checker.Failure):
+            checker.compare_obs(case, obs(-15, leftover=[1, 2]), obs(-15, leftover=[3]))
+        with self.assertRaises(checker.Failure):
+            checker.compare_obs(checker.Case("y", "sigint"), obs(-15, leftover=[1]), obs(-15, leftover=[1]))
+        timed = checker.Case("z", "timeout-real", duration=(60, 80))
+        fast, slow = obs(1), obs(1)
+        fast.seconds, slow.seconds = 61.0, 81.0
+        checker.compare_obs(timed, fast, fast)
+        with self.assertRaises(checker.Failure):
+            checker.compare_obs(timed, fast, slow)
+
+    def test_root_mark_is_replaced(self):
+        root = Path("/r")
+        case = checker.Case("x", "child", env={"PATH": b"<root>/a:<root>/b"}, rawenv=("A=<root>",))
+        self.assertEqual(b"/r/a:/r/b", checker.child_env(root, case)[b"PATH"])
+        self.assertEqual(["--rawenv", b"A=/r"], checker.launch_args(case, root)[-2:])
 
 
 class CaseListTests(unittest.TestCase):
@@ -324,6 +395,21 @@ held = {}
 
 
 def patched(args, **kw):
+    limits = os.environ.get("R4J_TEST_LIMITS")
+    if limits and MODE != "limits-ignored" and args and args[0] in ("gh", "ssh"):
+        # 検査の入口の短い時間(旧版の写しと同じく、小数の部分が 0 だけなら整数)。
+        seconds = limits.split(",")[0 if args[0] == "gh" else 1]
+        whole, _, fraction = seconds.partition(".")
+        kw["timeout"] = int(whole) if not fraction.strip("0") else float(seconds)
+    if args and args[0] == "git" and MODE == "git-env":
+        kw["env"] = dict(os.environ, EXTRA="1")
+    if args and args[0] == "ssh" and MODE == "ssh-skipped":
+        raise subprocess.TimeoutExpired(args, 1)
+    if MODE == "sigint-swallow":
+        try:
+            return real_run(args, **kw)
+        except KeyboardInterrupt:
+            sys.exit(3)
     if args and args[0] == "gh":
         if MODE == "gh-pager":
             env = dict(kw["env"])
@@ -588,6 +674,149 @@ class LiveTests(unittest.TestCase):
             built = checker.compile_tool(self.temp, source, path.name, True)
             self.assertEqual(path, built)
         return path
+
+    def test_unit_three_identity_passes(self):
+        cases = {case.id: case for case in checker.all_cases()}
+        for case_id in ("child-env-duplicate", "child-gh-not-executable", "origin-ssh-ok", "origin-git-fails-2",
+                        "preflight-name-kelvin", "timeout-gh-sleep", "sigint-gh-long", "sigint-sigterm-gh"):
+            # 入れ子の上限の件は、写しの段(runpy と差し替えの関数)だけ上限が浅くなるので、ここでは流さない。
+            with self.subTest(case=case_id):
+                checker.run_case(self.context("none"), cases[case_id])
+
+    def test_unit_three_deviants_fail(self):
+        cases = {case.id: case for case in checker.all_cases()}
+        self.expect_failure("git-env", cases["child-fd3"], "env")
+        self.expect_failure("limits-ignored", cases["timeout-gh-sleep"], "終了値")
+        self.expect_failure("ssh-skipped", cases["origin-ssh-ok"], "呼出しの数")
+        self.expect_failure("sigint-swallow", cases["sigint-gh-long"], "終了値")
+        self.expect_failure("none", cases["timeout-limits-zero"], "終了値")
+
+    def test_signal_without_the_record_fails(self):
+        case = checker.Case("no-ssh", "sigint", checker.PREFLIGHT, signal_at=("ssh", signal.SIGINT),
+                            fakes={"git": checker.git_origin(), "gh": checker.gh_permission()})
+        self.expect_failure("none", case, "信号を送れなかった")
+
+    PARENT_ONLY = (
+        "import os, subprocess, sys\n"
+        "stop = '停止'.encode()\n"
+        "pid = os.fork()\n"
+        "if pid == 0:\n"
+        "    try:\n"
+        "        os.write(2, stop + b' child\\n')\n"
+        "        os._exit(0)\n"
+        "    except OSError:\n"
+        "        os._exit(1)\n"
+        "_, status = os.waitpid(pid, 0)\n"
+        "print('child-ok' if status == 0 else 'child-failed')\n"
+        "try:\n"
+        "    subprocess.run(['/nonexistent/r4j'])\n"
+        "except FileNotFoundError:\n"
+        "    print('spawn-FileNotFoundError')\n"
+        "except subprocess.SubprocessError as exc:\n"
+        "    print('spawn-' + type(exc).__name__)\n"
+        "for _ in range(2):\n"
+        "    try:\n"
+        "        os.write(2, stop + b' parent\\n')\n"
+        "        print('parent-ok')\n"
+        "    except OSError as exc:\n"
+        "        print('parent-errno-%d' % exc.errno)\n"
+    )
+
+    def test_parent_shim_fails_only_in_the_parent(self):
+        # 子(fork と、旧版の subprocess が使う vfork の子)の書込みは失敗させない。親の最初の 1 回だけを失敗させる。
+        ctx = self.context("none")
+        root = ctx.new_case_root()
+        case = checker.Case("pshim", "child", pshim=checker.STOP_PSHIM)
+        checker.prepare(root, case, ctx)
+        shutil.copy2(ctx.pshim, root / "ctl" / "pshim.so")
+        launch = [str(ctx.probe), "launch", *checker.launch_args(case, root), "--", sys.executable, "-I", "-B", "-c",
+                  self.PARENT_ONLY]
+        done = checker.support_native.run_command(launch, cwd=root / "work", env=checker.child_env(root, case),
+                                                  timeout=30)
+        self.assertEqual(0, done.returncode, done.stderr)
+        self.assertEqual(b"child-ok\nspawn-FileNotFoundError\nparent-errno-5\nparent-ok\n", done.stdout, done.stderr)
+        self.assertEqual("停止 child\n停止 parent\n".encode(), done.stderr)
+        log = (root / "ctl" / "pshim.log").read_bytes().split(b"\n")
+        self.assertEqual(1, log.count(b"f"), log)
+
+    def test_parent_shim_cases_compare_the_whole_chain(self):
+        # 親だけの差し込みで、子の起動の失敗の後の「停止:」の書込みが失敗し、例外の連鎖が出る(旧版)。
+        cases = {case.id: case for case in checker.all_cases()}
+        ctx = self.context("none")
+        result = checker.run_side(ctx, ctx.new_case_root(), cases["child-gh-missing-ptrace"], "legacy")
+        text = ctx.norm.map(result.stderr)
+        self.assertIn(b"FileNotFoundError: [Errno 2] No such file or directory: 'gh'", text)
+        self.assertNotIn(b"SubprocessError", text)
+        self.assertTrue(text.endswith(b"OSError: [Errno 5] Input/output error\n"), text)
+        self.assertEqual((result.pshim_records or (0, 0))[1], 1)
+        ptrace = [case_id for case_id in cases if case_id.endswith("-ptrace")]
+        self.assertEqual(9, len(ptrace), ptrace)
+
+    def test_fake_parent_shim_without_effect_fails(self):
+        empty = self.empty_library()
+        cases = {case.id: case for case in checker.all_cases()}
+        for mac in (False, True):
+            with self.subTest(mac=mac), patch.object(checker, "MAC", mac):
+                ctx = self.context("none")
+                ctx.pshim = empty
+                ctx.pshim_works = True
+                with self.assertRaises(checker.Failure) as caught:
+                    checker.run_case(ctx, cases["child-gh-missing-ptrace"])
+                self.assertIn("効かない", str(caught.exception))
+
+    def test_parent_shim_not_working_is_skipped_only_after_the_probe_says_so(self):
+        ctx = self.context("none")
+        ctx.pshim_works = False
+        cases = {case.id: case for case in checker.all_cases()}
+        with self.assertRaises(checker.Skip) as caught:
+            checker.run_case(ctx, cases["child-git-missing-ptrace"])
+        self.assertEqual(checker.SKIP_NO_SHIM, str(caught.exception))
+
+    def test_probe_parent_shim_decides_by_the_trial(self):
+        ctx = self.context("none")
+        line = checker.probe_parent_shim(ctx)
+        self.assertTrue(ctx.pshim_works, line)
+        self.assertIn("(効く)", line)
+        empty = self.empty_library()
+        with patch.object(checker, "MAC", False):
+            ctx = self.context("none")
+            ctx.pshim = empty
+            with self.assertRaises(checker.Failure):
+                checker.probe_parent_shim(ctx)
+        with patch.object(checker, "MAC", True):
+            ctx = self.context("none")
+            ctx.pshim = empty
+            line = checker.probe_parent_shim(ctx)
+            self.assertFalse(ctx.pshim_works)
+            self.assertIn(checker.SKIP_NO_SHIM, line)
+
+    def test_running_child_is_false_once_the_child_has_exited(self):
+        # 信号を送る前の確かめ: 終わった子(回収前)と、自分の子でない pid には送らない。
+        self.assertFalse(checker.running_child(os.getpid()))
+        proc = subprocess.Popen(["sleep", "5"], stdin=subprocess.DEVNULL)
+        try:
+            self.assertTrue(checker.running_child(proc.pid))
+        finally:
+            proc.kill()
+        while os.waitid(os.P_PID, proc.pid, os.WEXITED | os.WNOWAIT | os.WNOHANG) is None:
+            time.sleep(0.01)
+        self.assertFalse(checker.running_child(proc.pid))
+        proc.wait()
+        self.assertFalse(checker.running_child(proc.pid))
+
+    def test_probe_passes_raw_environment_entries(self):
+        ctx = self.context("none")
+        root = ctx.new_case_root()
+        case = checker.Case("raw", "child", rawenv=("A=1", "A=2", "=x", "noequals"),
+                            fakes={"gh": {"responses": [checker.response(["x"], b"ok")]}})
+        checker.prepare(root, case, ctx)
+        launch = [str(ctx.probe), "launch", *checker.launch_args(case, root), "--", str(root / "bin" / "gh"), "x"]
+        done = checker.support_native.run_command(launch, cwd=root / "work",
+                                                  env=checker.child_env(root, case), timeout=30)
+        self.assertEqual((0, b"ok"), (done.returncode, done.stdout), done.stderr)
+        records, _ = checker.load_records(root / "records")
+        env = [bytes.fromhex(item) for item in records[0]["env"]]
+        self.assertEqual([b"A=1", b"A=2", b"=x", b"noequals"], env[-4:])
 
     def test_probe_sets_the_requested_state(self):
         ctx = self.context("none")

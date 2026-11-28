@@ -38,12 +38,15 @@ fn legacy_lines(relative: &str) -> Vec<String> {
 fn legacy_frames_match_the_legacy_lines() {
     let issue_body = legacy_lines("do-task/scripts/issue-body.py");
     let task_digest = legacy_lines("create-task/scripts/task-digest.py");
+    let origin = legacy_lines("ship-task/scripts/origin-repo.py");
     let mut seen = 0;
     for frame in frames::ALL {
         let lines = match frame.file {
             "issue-body.py" => &issue_body,
             "task-digest.py" => &task_digest,
-            "argparse.py" | "json/__init__.py" | "json/decoder.py" => continue,
+            "origin-repo.py" => &origin,
+            "argparse.py" | "json/__init__.py" | "json/decoder.py" | "subprocess.py"
+            | "pathlib.py" => continue,
             other => panic!("表に無い固定名: {other}"),
         };
         assert_eq!(lines[frame.line as usize - 1], frame.source, "{frame:?}");
@@ -837,4 +840,76 @@ fn check_checkboxes_does_not_panic_on_lone_surrogates() {
             "{before:?}"
         );
     }
+}
+
+// ---------------------------------------------------------------- 単位 3
+
+/// 旧 `origin-repo.py` の `parse` と同じ結果(固定期待は本家 3.10.11 で旧 `parse` を呼んだもの)。
+#[test]
+fn origin_parse_matches_the_legacy_parse() {
+    use issue_body::origin::{Form, parse};
+    let values = values();
+    let table = values["origin_parse"].as_array().expect("origin_parse");
+    assert!(table.len() >= 40);
+    let mut matched = 0;
+    for item in table {
+        let url = codes(&item[0]);
+        let ours = parse(&url).map(|found| {
+            let form = match found.form {
+                Form::Https => "https",
+                Form::Ssh => "ssh",
+                Form::Scp => "scp",
+            };
+            serde_json::json!([form, found.user, found.host, found.owner, found.repo])
+        });
+        assert_eq!(
+            ours.unwrap_or(serde_json::Value::Null),
+            item[1],
+            "{:?}",
+            item[0]
+        );
+        matched += usize::from(!item[1].is_null());
+    }
+    // 空振りしていない: 読める形と読めない形の両方がある。
+    assert!(matched >= 10 && matched + 10 <= table.len(), "{matched}");
+}
+
+/// 旧 `ssh_is_github` の `ssh -G` の出力の確かめと同じ真偽(固定期待は、旧版の `subprocess.run` を差し替えて
+/// `ssh_is_github()` を呼んだもの)。
+#[test]
+fn ssh_settings_match_the_legacy_check() {
+    use issue_body::origin::ssh_settings_trusted;
+    let values = values();
+    let table = values["ssh_settings"].as_array().expect("ssh_settings");
+    let mut trusted = 0;
+    for item in table {
+        let expected = item[1].as_bool().expect("真偽");
+        assert_eq!(
+            ssh_settings_trusted(&codes(&item[0])),
+            expected,
+            "{:?}",
+            item[0]
+        );
+        trusted += usize::from(expected);
+    }
+    assert!(trusted >= 5 && trusted + 5 <= table.len(), "{trusted}");
+}
+
+/// `TimeoutExpired` の文の秒(旧版の写しの字面: 整数は int、ほかは float の str)。
+#[test]
+fn timeout_text_is_the_python_number() {
+    use issue_body::subprocess::Timeout;
+    let text = |seconds: f64| {
+        Timeout {
+            limit: Duration::from_secs_f64(seconds),
+        }
+        .text()
+    };
+    assert_eq!(text(60.0), "60");
+    assert_eq!(text(2.0), "2");
+    assert_eq!(text(1.5), "1.5");
+    assert_eq!(text(0.25), "0.25");
+    assert_eq!(text(59.999), "59.999");
+    assert_eq!(text(0.001), "0.001");
+    assert_eq!(text(0.1), "0.1");
 }

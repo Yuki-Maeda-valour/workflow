@@ -7,6 +7,8 @@
 //! - 単位 1: 起動・出力・例外の表示・終了([`run_with_limits`]・[`display`]・[`coerce`])と引数の解析([`args`])。
 //! - 単位 2: 文字列・JSON・等価・日時([`values`]・[`pyjson`])、本文の読取り([`files`])、控えの確かめ
 //!   ([`snapshot`])、`check-checkboxes`([`checkbox`])。ほかのコマンドの本処理は単位 3〜5 で足す([`legacy`])。
+//! - 単位 3: 子の起動([`subprocess`]。platform の `issue_body::run`)・gh の呼出しと権限の確かめ([`gh`])・
+//!   origin の判定([`origin`])・`preflight`。R4U の `path.rs`・`posix.rs` も `#[path]` で読み込む。
 //! - フェンスの判定と本文ダイジェストは `crate::commands::task_digest::normalize` を使う(検査の入口が
 //!   `mod commands` の木を作る。R4A の残りの candidate_keys と同じ)。
 #![forbid(unsafe_code)]
@@ -17,9 +19,12 @@ pub mod coerce;
 pub mod display;
 pub mod errors;
 pub mod files;
+pub mod gh;
 pub mod legacy;
+pub mod origin;
 pub mod pyjson;
 pub mod snapshot;
+pub mod subprocess;
 pub mod traceback;
 pub mod values;
 
@@ -35,6 +40,13 @@ pub mod oserror;
 pub mod pyio;
 #[path = "../check_links/startup.rs"]
 pub mod startup;
+// `PurePosixPath` の整え方(`Path(directory)`)と `posixpath.normpath`(`ssh -G` の保存先の確かめ)だけを使う。
+#[path = "../check_links/path.rs"]
+#[allow(dead_code)]
+mod path;
+#[path = "../check_links/posix.rs"]
+#[allow(dead_code)]
+mod posix;
 
 #[path = "../resolve_task_dir/bytes.rs"]
 // surrogateescape の符号位置・repr・標準エラーの backslashreplace だけを使う。JSON の表記などの関数と、

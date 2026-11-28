@@ -16,6 +16,8 @@
  *     --signal <番号>=default|ignore
  *     --block <番号>         信号の mask に足す(ほかは外す)
  *     --setenv <名前>=<値>   exec の直前に環境へ足す(共有ライブラリの差し込みの変数を、この道具に効かせないため)
+ *     --rawenv <項目>        exec に渡す環境の末尾に、項目をそのまま足す(同じ名前の重複・`=` で始まる項目・
+ *                            `=` の無い項目を作るため。setenv は通さない)
  *   準備に失敗したら、元の標準エラーへ `R4J_PROBE_ERROR: ` で始まる 1 行を書いて終了 125。
  *
  * - 記録の道具(gh・git・ssh の名前で置く): 呼ばれた子の状態を記録してから、偽物の本体を execve する。
@@ -29,6 +31,15 @@
  *
  * - 検査対象の写し(名前が fixture- で始まる。比較器の自己検査だけが使う): <自分のパス>.argv(NUL で区切った
  *   argv の頭)に、受けた引数の 2 つ目から後(--issue-body-fixture の後)を足して execve する。
+ *
+ * R4J_PARENT_SHIM を定義して共有ライブラリとして作ると、試す処理(親)の中だけで効く書込みの故障の差し込みになる
+ * (比較器の r4j_parent_shim.so・.dylib)。R4U の差し込み(r4u_write_shim.c)は、旧版の Python が子を起動する
+ * vfork の子の中の書込み(起動の失敗を親へ知らせる errpipe)でも動き、記録の fd が閉じられた子の中で止まるので、
+ * 旧版だけ SubprocessError に変わる。この差し込みは、write のたびに getpid() を見て、起動の道具が書いた pid の
+ * ファイル(R4J_SHIM_PID_FILE)の pid と違えば、何もせずに本物の write へ渡す(記録もしない。共有の状態を
+ * 書かないので vfork の子でも安全)。
+ *   R4J_SHIM_RULES  fd=<番号>,prefix=<16 進>,errno=<番号>: その fd への、その字で始まる最初の書込みだけを失敗させる
+ *   R4J_SHIM_LOG    試す処理の書込みごとに "w"、失敗させた書込みに "f" の 1 行を足す
  */
 #define _GNU_SOURCE
 #include <dirent.h>
@@ -44,6 +55,109 @@
 #include <sys/stat.h>
 #include <sys/types.h>
 #include <unistd.h>
+#ifdef R4J_PARENT_SHIM
+#ifndef __APPLE__
+#include <sys/syscall.h>
+#endif
+
+static pid_t shim_target = -1;
+static int shim_fd = -1;
+static unsigned char shim_prefix[256];
+static size_t shim_prefix_length;
+static int shim_errno = EIO;
+static int shim_done;
+static int shim_log = -1;
+
+/* 本物の write(Linux はシステムコールを直接呼ぶ。Mac は差し替えの表で元の write になる)。 */
+static ssize_t shim_real_write(int fd, const void *buf, size_t count) {
+#ifdef __APPLE__
+    return write(fd, buf, count);
+#else
+    return (ssize_t)syscall(SYS_write, fd, buf, count);
+#endif
+}
+
+static int shim_hex(char c) {
+    if (c >= '0' && c <= '9') return c - '0';
+    if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+    return -1;
+}
+
+static void shim_abort(void) { abort(); }
+
+__attribute__((constructor)) static void shim_init(void) {
+    const char *pid_file = getenv("R4J_SHIM_PID_FILE");
+    const char *rules = getenv("R4J_SHIM_RULES");
+    const char *log = getenv("R4J_SHIM_LOG");
+    if (!pid_file || !rules || !log) return;
+    int fd = open(pid_file, O_RDONLY | O_CLOEXEC);
+    if (fd < 0) return; /* 起動の道具が pid を書く前のプログラム(起動の道具そのものなど)は対象でない */
+    char text[32] = {0};
+    ssize_t n = read(fd, text, sizeof text - 1);
+    close(fd);
+    if (n <= 0) return;
+    long pid = strtol(text, NULL, 10);
+    if (pid != (long)getpid()) return; /* 試す処理でない(偽物の記録の道具など)。何もしない */
+    char *copy = strdup(rules);
+    if (!copy) shim_abort();
+    for (char *item = strtok(copy, ","); item; item = strtok(NULL, ",")) {
+        if (!strncmp(item, "fd=", 3)) {
+            shim_fd = atoi(item + 3);
+        } else if (!strncmp(item, "errno=", 6)) {
+            shim_errno = atoi(item + 6);
+        } else if (!strncmp(item, "prefix=", 7)) {
+            const char *hex = item + 7;
+            size_t length = strlen(hex);
+            if (length % 2 || length / 2 > sizeof shim_prefix) shim_abort();
+            for (size_t i = 0; i < length / 2; i++) {
+                int high = shim_hex(hex[2 * i]), low = shim_hex(hex[2 * i + 1]);
+                if (high < 0 || low < 0) shim_abort();
+                shim_prefix[i] = (unsigned char)(high * 16 + low);
+            }
+            shim_prefix_length = length / 2;
+        } else {
+            shim_abort();
+        }
+    }
+    free(copy);
+    if (shim_fd < 0 || shim_prefix_length == 0) shim_abort();
+    int opened = open(log, O_WRONLY | O_APPEND | O_CREAT | O_CLOEXEC, 0600);
+    if (opened < 0) shim_abort();
+    shim_log = fcntl(opened, F_DUPFD_CLOEXEC, 200);
+    if (shim_log < 0) shim_abort();
+    close(opened);
+    shim_target = (pid_t)pid;
+}
+
+ssize_t r4j_parent_write(int fd, const void *buf, size_t count) {
+    if (shim_target < 0 || getpid() != shim_target || fd == shim_log) return shim_real_write(fd, buf, count);
+    int saved = errno;
+    if (!shim_done && fd == shim_fd && count >= shim_prefix_length &&
+        !memcmp(buf, shim_prefix, shim_prefix_length)) {
+        shim_done = 1;
+        shim_real_write(shim_log, "f\n", 2);
+        errno = shim_errno;
+        return -1;
+    }
+    shim_real_write(shim_log, "w\n", 2);
+    errno = saved;
+    return shim_real_write(fd, buf, count);
+}
+
+#ifdef __APPLE__
+struct shim_interpose {
+    const void *replacement;
+    const void *original;
+};
+__attribute__((used, section("__DATA,__interpose"))) static const struct shim_interpose shim_interpose_write[] = {
+    {(const void *)(uintptr_t)&r4j_parent_write, (const void *)(uintptr_t)&write},
+};
+#else
+ssize_t write(int fd, const void *buf, size_t count) { return r4j_parent_write(fd, buf, count); }
+#endif
+
+#else /* R4J_PARENT_SHIM でない: 起動の道具・記録の道具・検査対象の写し */
+
 #ifdef __APPLE__
 #include <crt_externs.h>
 #include <mach-o/dyld.h>
@@ -439,6 +553,8 @@ static int launcher(int argc, char **argv) {
     long long fsize = -2;
     const char *setenvs[MAX_SETENV];
     int setenv_count = 0;
+    const char *rawenvs[MAX_SETENV];
+    int rawenv_count = 0;
     int blocks[MAX_BLOCK];
     int block_count = 0;
     int signals[MAX_SIGNALS];
@@ -461,6 +577,9 @@ static int launcher(int argc, char **argv) {
         else if (!strcmp(a, "--setenv")) {
             if (setenv_count >= MAX_SETENV) fail("--setenv が多すぎる");
             setenvs[setenv_count++] = argv[++i];
+        } else if (!strcmp(a, "--rawenv")) {
+            if (rawenv_count >= MAX_SETENV) fail("--rawenv が多すぎる");
+            rawenvs[rawenv_count++] = argv[++i];
         } else if (!strcmp(a, "--block")) {
             if (block_count >= MAX_BLOCK) fail("--block が多すぎる");
             blocks[block_count++] = (int)parse_number(argv[++i], 1, NSIG - 1, "--block の値が信号の番号でない");
@@ -530,7 +649,13 @@ static int launcher(int argc, char **argv) {
         *eq = '\0';
         if (setenv(copy, eq + 1, 1) < 0) fail("環境を足せない");
     }
-    execve(argv[i], argv + i, ENVIRON);
+    int env_count = 0;
+    while (ENVIRON[env_count]) env_count++;
+    char **envp = must(calloc((size_t)env_count + (size_t)rawenv_count + 1, sizeof(char *)));
+    for (int k = 0; k < env_count; k++) envp[k] = ENVIRON[k];
+    for (int k = 0; k < rawenv_count; k++) envp[env_count + k] = (char *)rawenvs[k];
+    envp[env_count + rawenv_count] = NULL;
+    execve(argv[i], argv + i, envp);
     fail("試す処理を起動できない");
     return 125;
 }
@@ -560,3 +685,5 @@ int main(int argc, char **argv) {
     fail("使い方: r4j_probe launch [設定…] -- <実行物> <引数…>");
     return 125;
 }
+
+#endif /* R4J_PARENT_SHIM */

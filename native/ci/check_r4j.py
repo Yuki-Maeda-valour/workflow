@@ -96,6 +96,8 @@ STDLIB_SHA256 = {
 }
 PROBE_SOURCE = HERE / "r4j_probe.c"
 SHIM_SOURCE = HERE / "r4u_write_shim.c"
+# 試す処理(親)の中だけで効く書込みの故障の差し込み(r4j_probe.c を R4J_PARENT_SHIM で作ったもの)。
+PARENT_SHIM_NAME = "r4j_parent_shim.dylib" if sys.platform == "darwin" else "r4j_parent_shim.so"
 FIXTURE_FLAG = "--issue-body-fixture"
 FRAMES_FLAG = "--issue-body-frames"
 LINUX = sys.platform.startswith("linux")
@@ -110,9 +112,30 @@ PREPARE_TIMEOUT = 10
 # 終わった後に子が残っていないかを待つ上限(秒)。親に回収された子は待たずに消えている。
 LEFTOVER_WAIT = 5
 # 単位ごとに足す群(設計の「単位の分け方」)。群の件数が 0 なら失敗にする。
-REQUIRED_GROUPS = ("args", "help", "startup", "output", "checkbox", "snapshot-file", "json-depth")
+REQUIRED_GROUPS = ("args", "help", "startup", "output", "checkbox", "snapshot-file", "json-depth",
+                   "child", "origin", "preflight", "timeout", "timeout-real", "timeout-limits", "sigint")
 GROUP_TITLES = {"args": "引数", "help": "help", "startup": "起動", "output": "出力", "checkbox": "チェックの確かめ",
-                "snapshot-file": "控えのファイル", "json-depth": "JSON の入れ子の上限"}
+                "snapshot-file": "控えのファイル", "json-depth": "JSON の入れ子の上限", "child": "子の起動",
+                "origin": "origin の判定", "preflight": "preflight の応答", "timeout": "時間切れ(短い時間)",
+                "timeout-real": "時間切れ(実時間)", "timeout-limits": "時間の書式(固定期待)",
+                "sigint": "SIGINT と SIGTERM"}
+# 検査の入口だけが読む短い時間(設計の「維持する動作」10)。旧版は 2 行を置き換えた写しを起動する。
+LIMITS_ENV = "R4J_TEST_LIMITS"
+LIMITS_ERROR = ("R4J_TEST_LIMITS は gh の秒,ssh の秒 の形で書く。秒は小数点以下 3 桁までの正の数(整数の部分に"
+                "余分な 0 を付けない)で、gh は 60 秒未満、ssh は 10 秒未満\n").encode("utf-8")
+# 環境・PATH・雛形の値の中で、件の置き場(<件>)のパスに置き換える目印。
+ROOT_MARK = b"<root>"
+TRACEBACK_FIRST = b"Traceback (most recent call last):"
+# 偽物の記録が現れてから信号を送るまでの秒数。
+# - 根拠: 記録の直後に送ると、旧版がまだ子の起動の途中(Popen の中。子は起動済みで、communicate に入る前)にいる
+#   ことがある。そこで届いた SIGINT は、旧版の子を止めずに残す(Rust は残さない)。記録の直後に送っていた版を
+#   CPU に負荷をかけて流したところ、群 sigint の 20 回のうち 8 回で、旧版だけ子が残った(2026-11-27)。
+# - 管理担当の判断(2026-11-27): 2026-11-11 22:31 の決定(SIGINT は、信号で終わること・終了値・最後の行・
+#   それまでの標準出力・子を残さないことを比べる)と 06:58 の決定(順序を決めない競り合いは比べ方を限る)の範囲と
+#   して、待ちに入った後に届くよう、記録から少し待ってから送る。起動の途中に届く競り合いは比べない。
+SIGNAL_DELAY = 0.5
+# 信号を送った後に作る印のファイル(<件>/ctl/signaled)。偽物の応答の until が、これを待ってから終わる。
+SIGNALED = "signaled"
 VALUES_FIXTURE = ROOT / "native/fixtures/r4j/values.json"
 
 # Mac で流せない件の閉じた一覧(設計の Task 1.3)。ほかの未実施は失敗。
@@ -215,9 +238,9 @@ def check_environment():
 
 # ---------------------------------------------------------------- 道具を作る
 
-def compile_tool(temp, source, name, shared):
+def compile_tool(temp, source, name, shared, defines=()):
     out = Path(temp) / name
-    command = ["cc", "-O1", "-Wall", "-Wextra", "-Werror"]
+    command = ["cc", "-O1", "-Wall", "-Wextra", "-Werror", *(f"-D{name_}" for name_ in defines)]
     if shared:
         command += ["-fPIC", "-dynamiclib" if MAC else "-shared"]
     command += ["-o", str(out), str(source)]
@@ -230,8 +253,10 @@ def compile_tool(temp, source, name, shared):
 
 
 def build_tools(temp):
+    """起動の道具・R4U の差し込み・R4J の親だけの差し込み(起動の道具と同じ置き場。Context が名前で探す)。"""
     probe = compile_tool(temp, PROBE_SOURCE, "r4j_probe", False)
     shim = compile_tool(temp, SHIM_SOURCE, "r4u_write_shim.dylib" if MAC else "r4u_write_shim.so", True)
+    compile_tool(temp, PROBE_SOURCE, PARENT_SHIM_NAME, True, defines=("R4J_PARENT_SHIM",))
     return probe, shim
 
 
@@ -334,8 +359,24 @@ for index, response in enumerate(state["responses"]):
         used_path.write_text(json.dumps(used))
     if response.get("sleep"):
         time.sleep(response["sleep"])
+    if response.get("until"):
+        # 比較器が信号を送った印(<件>/ctl/signaled)ができるまで待つ(上限 until 秒)。信号の前に終わらない。
+        deadline = time.monotonic() + response["until"]
+        while not (HERE.parent / "ctl" / "signaled").exists() and time.monotonic() < deadline:
+            time.sleep(0.005)
     write_all(1, bytes.fromhex(response.get("stdout", "")))
     write_all(2, bytes.fromhex(response.get("stderr", "")))
+    if response.get("hold") and os.fork() == 0:
+        # 孫: 標準出力と標準エラーを持ったまま眠る(記録しない。親は先に終わる)。
+        time.sleep(response["hold"])
+        os._exit(0)
+    if response.get("close"):
+        # 標準出力と標準エラーを閉じてから眠る(読み終えた後の、子の終わりの待ちで時間切れにする)。
+        os.close(1)
+        os.close(2)
+        time.sleep(response["close"])
+    if response.get("signal"):
+        os.kill(os.getpid(), response["signal"])
     os._exit(response.get("exit", 0))
 write_all(2, b"r4j fake " + name.encode() + b": no response\n")
 os._exit(99)
@@ -351,12 +392,14 @@ def hexes(args):
     return [(arg if isinstance(arg, bytes) else arg.encode("utf-8")).hex() for arg in args]
 
 
-def response(args, stdout=b"", stderr=b"", exit=0, mode="exact", once=False, sleep=None):
+def response(args, stdout=b"", stderr=b"", exit=0, mode="exact", once=False, sleep=None, hold=None, close=None,
+             signal=None, until=None):
     item = {"args": hexes(args), "mode": mode, "stdout": stdout.hex(), "stderr": stderr.hex(), "exit": exit}
     if once:
         item["once"] = True
-    if sleep:
-        item["sleep"] = sleep
+    for key, value in (("sleep", sleep), ("hold", hold), ("close", close), ("signal", signal), ("until", until)):
+        if value:
+            item[key] = value
     return item
 
 
@@ -391,6 +434,9 @@ class Case:
     block: tuple = ()
     # 共有ライブラリの差し込みの規則(r4u_write_shim.c の R4U_SHIM_RULES)。
     shim: str | None = None
+    # 親だけの差し込みの規則(r4j_probe.c の R4J_SHIM_RULES。fd=<番号>,prefix=<16 進>,errno=<番号>)。子の起動の
+    # 失敗と書込みの失敗が重なる件に使う(R4U の差し込みは旧版の vfork の子の中でも動き、旧版の知らせを壊すため)。
+    pshim: str | None = None
     # 疑似端末の窓の列の数(stdout="pty" のとき)。
     pty_columns: int = 0
     # 作業のフォルダの雛形 {相対パス: バイト列}。
@@ -402,6 +448,23 @@ class Case:
     record_only: str | None = None
     # 起動の失敗の Current thread の値を、形式だけで比べる(2026-11-11 17:45 の決定)。
     fatal: bool = False
+    # 検査の入口の短い時間 "<gh の秒>,<ssh の秒>"(Rust へ R4J_TEST_LIMITS で渡し、旧版は 2 行を置き換えた写し)。
+    limits: str | None = None
+    # 件の置き場に足す物 {相対パス: "recorder"(記録の道具の写し)| 雛形(make_input と同じ形)}。
+    bins: dict = dataclasses.field(default_factory=dict)
+    # <件>/bin から外す偽物の名前。
+    drop: tuple = ()
+    # 起動の道具が exec の環境の末尾にそのまま足す項目(同じ名前の重複・`=` で始まる項目・`=` の無い項目)。
+    rawenv: tuple = ()
+    # (偽物の名前, 信号の番号): その偽物の記録が現れたら、試す処理の pid へ os.kill で送る。
+    signal_at: tuple | None = None
+    # 標準エラーの比べ方。"all" は全バイト、"sigint" は最初の行と最後の行 KeyboardInterrupt だけ
+    # (2026-11-11 22:31 の決定)。
+    compare: str = "all"
+    # 子が残ってよい(SIGTERM の件)。残った数を旧版と Rust で比べ、片付ける。
+    leftover_ok: bool = False
+    # 1 回の起動の所要時間の範囲(秒。実時間の時間切れの件)。
+    duration: tuple | None = None
 
 
 @dataclasses.dataclass
@@ -415,6 +478,9 @@ class Observation:
     leftover: list
     shim_records: int | None = None
     cf_values: tuple = ()
+    seconds: float = 0.0
+    # 親だけの差し込みの記録(試す処理の書込みの数, 失敗させた数)。
+    pshim_records: tuple | None = None
 
 
 class Context:
@@ -431,6 +497,19 @@ class Context:
         self.norm = Normalizer(python)
         # 共有ライブラリの差し込みが効くか(probe_shim の結果)。None は試していない(効くものとして扱う)。
         self.shim_works = None
+        self.pshim = self.probe.parent / PARENT_SHIM_NAME
+        self.pshim_works = None
+        self.copies = {}
+
+    def legacy_path(self, limits):
+        """旧版のパス。limits があれば、TIMEOUT と SSH_TIMEOUT の 2 行だけを置き換えた写し(行番号は同じ)。"""
+        if not limits:
+            return LEGACY
+        with self.lock:
+            if limits not in self.copies:
+                self.copies[limits] = make_legacy_copy(Path(tempfile.mkdtemp(prefix="legacy-", dir=self.temp)),
+                                                       limits, self.norm)
+            return self.copies[limits]
 
     def new_case_root(self):
         with self.lock:
@@ -445,6 +524,42 @@ def raw(value):
     return value if isinstance(value, bytes) else value.encode("utf-8")
 
 
+def python_literal(seconds):
+    """R4J_TEST_LIMITS の秒を、旧版の写しの数の字面にする(小数の部分が 0 だけなら整数。Rust の
+    TimeoutExpired の文は、整数の秒を int、ほかを float の str で出す)。"""
+    whole, _, fraction = seconds.partition(".")
+    return whole if not fraction or not fraction.strip("0") else seconds
+
+
+def make_legacy_copy(base, limits, norm):
+    """旧版 3 本を base/skills/<原本と同じ並び> に写し、2 行だけを置き換える。固定名の対応を norm に足す。"""
+    gh, ssh = (python_literal(part) for part in limits.split(","))
+    edits = {"issue-body.py": ("TIMEOUT = 60", f"TIMEOUT = {gh}"),
+             "origin-repo.py": ("SSH_TIMEOUT = 10", f"SSH_TIMEOUT = {ssh}")}
+    out = None
+    for name, source in LEGACY_FILES.items():
+        relative = source.relative_to(SKILLS)
+        target = base / "skills" / relative
+        target.parent.mkdir(parents=True, exist_ok=True)
+        lines = source.read_text(encoding="utf-8").split("\n")
+        if name in edits:
+            old, new = edits[name]
+            hits = [index for index, line in enumerate(lines) if line == old]
+            if len(hits) != 1:
+                raise Failure(f"旧版の写しで置き換える行 {old!r} が 1 つでない: {hits}")
+            lines[hits[0]] = new
+        target.write_text("\n".join(lines), encoding="utf-8")
+        norm.exact[os.fsencode(str(target))] = name.encode()
+        norm.exact[os.fsencode(os.path.realpath(target))] = name.encode()
+        if name == "issue-body.py":
+            out = target
+    return out
+
+
+def with_root(value, root):
+    return raw(value).replace(ROOT_MARK, os.fsencode(str(root)))
+
+
 def child_env(ctx_root, case, shim_vars=None):
     env = {b"PATH": str(ctx_root / "bin").encode(), b"LC_ALL": b"C.UTF-8"}
     for key, value in case.env.items():
@@ -452,15 +567,18 @@ def child_env(ctx_root, case, shim_vars=None):
         if value is None:
             env.pop(key, None)
         else:
-            env[key] = raw(value)
+            env[key] = with_root(value, ctx_root)
     return env
 
 
 def prepare(root, case, ctx):
     """作業のフォルダ・偽物・記録の置き場を、雛形から作り直す。"""
-    for name in ("work", "bin", "fake", "records", "ctl"):
+    extra = {os.fsdecode(raw(relative)).split("/")[0] for relative in case.bins}
+    for name in ("work", "bin", "fake", "records", "ctl", *sorted(extra)):
         path = root / name
-        if path.exists():
+        if path.is_symlink() or path.is_file():
+            path.unlink()
+        elif path.exists():
             restore_and_remove(path)
     (root / "work").mkdir(mode=0o700)
     for relative, data in case.files.items():
@@ -475,6 +593,15 @@ def prepare(root, case, ctx):
         shutil.copy2(ctx.probe, root / "bin" / name)
         (root / "fake" / f"{name}.argv").write_bytes(head)
         (root / "fake" / f"{name}.json").write_text(json.dumps(case.fakes.get(name, {"responses": []})))
+    for name in case.drop:
+        (root / "bin" / name).unlink()
+    for relative, spec in case.bins.items():
+        path = os.path.join(os.fsencode(str(root)), raw(relative))
+        if spec == "recorder":
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            shutil.copy2(ctx.probe, path)
+        else:
+            make_input(path, spec)
 
 
 def make_input(path, data):
@@ -487,7 +614,10 @@ def make_input(path, data):
         if isinstance(data, dict):
             kind = data["kind"]
             if kind == "dir":
-                os.mkdir(path, 0o700)
+                # 中の雛形を先に並べたフォルダ(makedirs が作った)は、mode だけを変える。
+                if not os.path.isdir(path):
+                    os.mkdir(path, 0o700)
+                os.chmod(path, data.get("mode", 0o700))
             elif kind == "fifo":
                 os.mkfifo(path, 0o600)
             elif kind == "symlink":
@@ -572,6 +702,14 @@ def launch_args(case, root):
     if case.shim is not None:
         args += ["--setenv", f"{PRELOAD}={root / 'ctl' / 'shim.so'}", "--setenv",
                  f"R4U_SHIM_LOG={root / 'ctl' / 'shim.log'}", "--setenv", f"R4U_SHIM_RULES={case.shim}"]
+    if case.pshim is not None:
+        if case.shim is not None:
+            raise Failure(f"{case.id}: 2 つの差し込みは同時に使えない")
+        args += ["--setenv", f"{PRELOAD}={root / 'ctl' / 'pshim.so'}", "--setenv",
+                 f"R4J_SHIM_PID_FILE={root / 'ctl' / 'pid'}", "--setenv", f"R4J_SHIM_LOG={root / 'ctl' / 'pshim.log'}",
+                 "--setenv", f"R4J_SHIM_RULES={case.pshim}"]
+    for entry in case.rawenv:
+        args += ["--rawenv", with_root(entry, root)]
     return args
 
 
@@ -579,22 +717,32 @@ def run_side(ctx, root, case, kind):
     prepare(root, case, ctx)
     if case.shim is not None:
         shutil.copy2(ctx.shim, root / "ctl" / "shim.so")
+    if case.pshim is not None:
+        shutil.copy2(ctx.pshim, root / "ctl" / "pshim.so")
     before = snapshot(root / "work")
     argv = [raw(arg) for arg in case.argv]
     if kind == "legacy":
-        command = [os.fsencode(ctx.python.path), b"-B", os.fsencode(str(LEGACY)), *argv]
+        command = [os.fsencode(ctx.python.path), b"-B", os.fsencode(str(ctx.legacy_path(case.limits))), *argv]
     else:
         command = [os.fsencode(ctx.rust), FIXTURE_FLAG.encode(), *argv]
     launch = [os.fsencode(str(ctx.probe)), b"launch", *[raw(a) for a in launch_args(case, root)], b"--", *command]
     env = child_env(root, case)
+    if case.limits is not None:
+        # 旧版の写しは読まないが、同じ環境を子へ渡すために両方へ渡す。
+        env[LIMITS_ENV.encode()] = case.limits.encode()
     work = root / "work"
+    watcher = SignalAt(root, case) if case.signal_at else None
+    started = time.monotonic()
     if case.stdout == "pty":
         code, stdout, stderr, timed_out, pgid = run_pty(launch, work, env, case, root, os.fsdecode(command[0]))
     else:
         done = support_native.run_command(launch, cwd=work, env=env, timeout=case.timeout)
         code, stdout, stderr, timed_out = done.returncode, done.stdout, done.stderr, done.timed_out
         pgid = read_pid(root)
+    seconds = time.monotonic() - started
     side = {"legacy": "旧版", "rust": "Rust"}[kind]
+    if watcher is not None and not watcher.finish() and not timed_out:
+        raise Failure(f"{case.id}/{side}: {case.signal_at[0]} の記録が現れず、信号を送れなかった")
     if timed_out:
         remain = settle(root, pgid)
         left = f"。止めても残った: {remain}" if remain else ""
@@ -616,13 +764,66 @@ def run_side(ctx, root, case, kind):
     if case.shim is not None:
         log = root / "ctl" / "shim.log"
         shim_records = shim_writes(log.read_bytes() if log.exists() else b"")
+    pshim_records = None
+    if case.pshim is not None:
+        log = root / "ctl" / "pshim.log"
+        lines = (log.read_bytes() if log.exists() else b"").split(b"\n")
+        pshim_records = (lines.count(b"w") + lines.count(b"f"), lines.count(b"f"))
     cf = []
     normalized = []
     for record in records:
         record, value = normalize_record(record)
         normalized.append(record)
         cf.append(value)
-    return Observation(kind, code, stdout, stderr, created, normalized, leftover, shim_records, tuple(cf))
+    return Observation(kind, code, stdout, stderr, created, normalized, leftover, shim_records, tuple(cf), seconds,
+                       pshim_records)
+
+
+def running_child(pid):
+    """pid が、この比較器の Popen の子(起動の道具。exec の後も同じ pid)で、まだ終わっていないか。
+
+    os.waitid(WNOWAIT) は回収しないので、Popen の待ちを邪魔しない。終わった子(回収前のゾンビ)と回収済みの子
+    (ChildProcessError)は偽。回収されるまで pid は再利用されないので、真なら別のプロセスへ送らない。"""
+    try:
+        return os.waitid(os.P_PID, pid, os.WEXITED | os.WNOWAIT | os.WNOHANG) is None
+    except ChildProcessError:
+        return False
+
+
+class SignalAt(threading.Thread):
+    """偽物の記録が現れたら、試す処理の pid(起動の道具が書いた pid のファイル)へ os.kill で信号を送る。"""
+
+    def __init__(self, root, case):
+        super().__init__(daemon=True)
+        self.root, self.name, self.number = root, case.signal_at[0], case.signal_at[1]
+        self.limit = case.timeout
+        self.stop = threading.Event()
+        self.sent = False
+        self.start()
+
+    def run(self):
+        deadline = time.monotonic() + self.limit
+        while not self.stop.is_set() and time.monotonic() < deadline:
+            for path in sorted((self.root / "records").glob("call-*.json")):
+                try:
+                    record = json.loads(path.read_text())
+                except (OSError, ValueError):
+                    continue  # 書いている途中
+                if bytes.fromhex(record["name"]).decode() == self.name:
+                    pid = read_pid(self.root)
+                    if pid is not None:
+                        if self.stop.wait(SIGNAL_DELAY) or not running_child(pid):
+                            return  # もう終わっていた(送れなかった。呼出元が不合格にする)
+                        os.kill(pid, self.number)
+                        self.sent = True
+                        (self.root / "ctl" / SIGNALED).touch()
+                        return
+            time.sleep(0.002)
+
+    def finish(self):
+        self.stop.set()
+        self.join(timeout=10)
+        return self.sent
 
 
 def shim_writes(data):
@@ -844,7 +1045,13 @@ def compare_obs(case, legacy, rust):
         problems.append(describe("終了値(負は信号)", legacy.exit, rust.exit))
     if legacy.stdout != rust.stdout:
         problems.append(describe("標準出力", legacy.stdout, rust.stdout))
-    if legacy.stderr != rust.stderr:
+    if case.compare == "sigint":
+        for obs in (legacy, rust):
+            lines = obs.stderr.split(b"\n")
+            if lines[0] != TRACEBACK_FIRST or lines[-1] != b"" or lines[-2] != b"KeyboardInterrupt":
+                problems.append(f"{obs.kind} の標準エラーが、呼出履歴の最初の行と最後の行 KeyboardInterrupt でない: "
+                                f"{obs.stderr[:300]!r}…{obs.stderr[-100:]!r}")
+    elif legacy.stderr != rust.stderr:
         problems.append(describe("標準エラー", legacy.stderr, rust.stderr))
     if legacy.created != rust.created:
         problems.append(describe("作ったファイル(名前・種類・mode・中身)", legacy.created, rust.created))
@@ -856,15 +1063,24 @@ def compare_obs(case, legacy, rust):
             for key in left:
                 if left[key] != right[key]:
                     problems.append(describe(f"{index + 1} 回目の呼出し({left['name']})の {key}", left[key], right[key]))
-    if legacy.leftover or rust.leftover:
+    if case.leftover_ok:
+        if len(legacy.leftover) != len(rust.leftover):
+            problems.append(f"残った子の数が違う(旧版 {legacy.leftover}・Rust {rust.leftover})")
+    elif legacy.leftover or rust.leftover:
         problems.append(f"終わった後に子が残った(旧版 {legacy.leftover}・Rust {rust.leftover})")
+    if case.duration:
+        low, high = case.duration
+        for obs in (legacy, rust):
+            if not low <= obs.seconds <= high:
+                problems.append(f"{obs.kind} の所要時間 {obs.seconds:.1f} 秒が {low}〜{high} 秒の外")
     if problems:
         raise Failure(f"{case.id}: " + "\n".join(problems))
 
 
 def observe(ctx, case, obs):
     """旧版の出力を比べる形にする(File 欄の固定名と Current thread の値)。"""
-    if obs.kind == "legacy":
+    if obs.kind == "legacy" and case.compare != "sigint":
+        # SIGINT の件は最初と最後の行だけを比べる(途中の段は、届いた時点で変わる)。
         obs.stderr = ctx.norm.map(obs.stderr)
         if case.stdout == "stdout" or case.stderr == "stdout":
             obs.stdout = ctx.norm.map(obs.stdout)
@@ -888,10 +1104,13 @@ def run_case(ctx, case):
     1 件の上限は、2 回の起動の上限の和に準備の PREPARE_TIMEOUT 秒を足した値(超えたら不合格)。
     """
     start = time.monotonic()
-    if case.shim is not None and ctx.shim_works is False:
-        # 試しの書込みで効かないと分かった(Mac だけ。Linux は probe_shim が失敗にする)。流す前に未実施にする。
+    if (case.shim is not None and ctx.shim_works is False) or (case.pshim is not None and ctx.pshim_works is False):
+        # 試しの書込みで効かないと分かった(Mac だけ。Linux は probe_shim・probe_parent_shim が失敗にする)。
+        # 流す前に未実施にする。
         raise Skip(SKIP_NO_SHIM)
     root = ctx.new_case_root()
+    if case.group == "timeout-limits":
+        return check_limits_case(ctx, root, case)
     legacy = observe(ctx, case, run_side(ctx, root, case, "legacy"))
     rust = observe(ctx, case, run_side(ctx, root, case, "rust"))
     limit = 2 * case.timeout + PREPARE_TIMEOUT
@@ -904,6 +1123,11 @@ def run_case(ctx, case):
         for obs in (legacy, rust):
             if not obs.shim_records:
                 raise Failure(f"{case.id}: 共有ライブラリの差し込みが {obs.kind} の書込みに効かない")
+    if case.pshim is not None:
+        # 試しの書込みで効くと分かった後は、失敗させた書込みが 1 回でなければ Mac でも不合格。
+        for obs in (legacy, rust):
+            if not obs.pshim_records or obs.pshim_records[1] != 1:
+                raise Failure(f"{case.id}: 親だけの差し込みが {obs.kind} の書込みに効かない({obs.pshim_records})")
     if MAC:
         for obs in (legacy, rust):
             for value in obs.cf_values:
@@ -914,6 +1138,27 @@ def run_case(ctx, case):
         same = (legacy.exit, legacy.stdout, legacy.stderr) == (rust.exit, rust.stdout, rust.stderr)
         return f"{case.record_only}。旧版 終了 {legacy.exit}・Rust 終了 {rust.exit}・出力は{'同じ' if same else '違う'}"
     compare_obs(case, legacy, rust)
+    if case.leftover_ok:
+        if not legacy.leftover or not rust.leftover:
+            raise Failure(f"{case.id}: 子が残る件で子が残らなかった(旧版 {legacy.leftover}・Rust {rust.leftover})")
+        return f"残った子を片付けた(旧版 {len(legacy.leftover)} 個・Rust {len(rust.leftover)} 個)"
+    return ""
+
+
+def check_limits_case(ctx, root, case):
+    """群 timeout-limits: 検査の入口だけを起動し、固定期待(終了 2・標準出力なし・診断の 1 行・子を起動しない)と比べる。"""
+    rust = run_side(ctx, root, case, "rust")
+    problems = []
+    if rust.exit != 2:
+        problems.append(f"終了値 {rust.exit}(期待 2)")
+    if rust.stdout:
+        problems.append(f"標準出力がある: {rust.stdout[:200]!r}")
+    if rust.stderr != LIMITS_ERROR:
+        problems.append(describe("標準エラー", LIMITS_ERROR, rust.stderr))
+    if rust.records or rust.leftover:
+        problems.append(f"子を起動した: {[r['name'] for r in rust.records]} {rust.leftover}")
+    if problems:
+        raise Failure(f"{case.id}: " + "\n".join(problems))
     return ""
 
 
@@ -937,7 +1182,8 @@ def describe_input(case):
     if case.env:
         parts.append(f"環境 {case.env!r}")
     parts.append(f"標準入出力 {case.stdin}/{case.stdout}/{case.stderr}")
-    for name in ("fd3", "rlimit_fsize", "signals", "block", "shim", "pty_columns", "files"):
+    for name in ("fd3", "rlimit_fsize", "signals", "block", "shim", "pshim", "pty_columns", "files", "limits", "bins",
+                 "drop", "rawenv", "signal_at"):
         value = getattr(case, name)
         if value:
             parts.append(f"{name} {value!r}")
@@ -1406,6 +1652,55 @@ pairs = [("1", "1.0"), ("1", "true"), ("0", "false"), ("0", "-0.0"), ("NaN", "Na
          ("1e16", "10000000000000000"), ("1e300", "1" + "0" * 300), ("1e22", "1" + "0" * 22),
          ("1e23", "1" + "0" * 23), ("-5", "-5.0"), ("5", "-5.0")]
 result["eq"] = [[a, b, json.loads(a) == json.loads(b), [json.loads(a)] == [json.loads(b)]] for a, b in pairs]
+import pathlib, subprocess
+ospec = importlib.util.spec_from_file_location(
+    "issue_origin_repo", pathlib.Path(sys.argv[1]).resolve().parents[2] / "ship-task/scripts/origin-repo.py")
+origin = importlib.util.module_from_spec(ospec)
+ospec.loader.exec_module(origin)
+urls = ["https://github.com/o/r.git", "https://github.com/o/r", "https://github.com/o/r/", "https://github.com/o/r//",
+        "https://GitHub.COM/O/R.git", "https://t@github.com/o/r", "https://a@b@github.com/o/r", "https://@github.com/o/r",
+        "https://u:p@github.com/o/r", "https://github.com:443/o/r", "https://github.com/o/.git", "https://github.com/o/..git",
+        "https://github.com/o/...git", "https://github.com/o/r.git.git", "https://github.com/o", "https://github.com//r",
+        "https://gith_ub.com/o/r", "https://github.com/o/r/x", "https://github.com/\u4f8b/r", "https://us\0er@github.com/o/r",
+        "ssh://git@github.com/o/r.git", "ssh://github.com/o/r", "ssh://g:it@github.com/o/r", "ssh://a@b@github.com/o/r",
+        "ssh://git@github.com/o/r/", "ssh://git@github.com:22/o/r", "git@github.com:o/r.git", "git@github.com:o/r/",
+        "github.com:o/r", "a@b@c:o/r", "user:pw@host:o/r", "g/it@github.com:o/r", "git@github.com:o/.git",
+        "git@github.com:/o/r", "git@github.com:o/r:x", "file:///srv/r.git", "", "https://", "git@:o/r",
+        "HTTPS://github.com/o/r", "git@github.com:o/r\u2028"]
+def parsed(url):
+    value = origin.parse(url)
+    if value is None:
+        return None
+    return [value["form"], None if value["user"] is None else cps(value["user"]), cps(value["host"]),
+            cps(value["owner"]), cps(value["repo"])]
+result["origin_parse"] = [[cps(url), parsed(url)] for url in urls]
+G = ("hostname github.com\nport 22\nstricthostkeychecking ask\nuserknownhostsfile ~/.ssh/known_hosts\n"
+     "globalknownhostsfile /etc/ssh/ssh_known_hosts\nnohostauthenticationforlocalhost no\n")
+samples = [G, G.replace("port 22\n", ""), G.replace("port 22", "port"), G + "hostname github.com\n",
+           G + "hostkeyalias github.com\n", G + "hostkeyalias x\n", G + "hostkeyalias\n", G.upper(),
+           G.replace("stricthostkeychecking", "stricthost\u212aeychecking"), G.replace("ask", "no"),
+           G.replace("ask", "YES"), G.replace("ask", "true"), G.replace("ask", "accept-new"),
+           G.replace("ask", "accept-new").replace("~/.ssh/known_hosts", "/dev/null"),
+           G.replace("ask", "accept-new").replace("~/.ssh/known_hosts", "///dev//./null x"),
+           G.replace("ask", "accept-new").replace("~/.ssh/known_hosts", "/dev/x/../null"),
+           G.replace("ask", "accept-new").replace("~/.ssh/known_hosts", "/../dev/null"),
+           G.replace("ask", "accept-new").replace("~/.ssh/known_hosts", "dev/null"),
+           G.replace("ask", "accept-new").replace("~/.ssh/known_hosts", "/dev/nul"),
+           G.replace("~/.ssh/known_hosts", "/dev/null"), G.replace("~/.ssh/known_hosts", "None"),
+           G.replace("~/.ssh/known_hosts", "none x"), G.replace("no\n", "yes\n"), G.replace("no\n", "False\n"),
+           G.replace("port 22", "  port \t 22  "), G.replace("port 22", "port\u300022"),
+           G.replace("port 22", "port\u00a022"), G.replace("port 22", "port 22 x"), G.replace("port 22", "port 022"),
+           G.replace("hostname github.com", "hostname GitHub.com"), G.replace("\n", "\r\n"),
+           G.replace("\n", "\x0b"), G.replace("\n", "\u2028"), "", "\n\n", G + "unknown x\n",
+           G.replace("hostname github.com", "HostName github.com"), G.replace("port 22", "\u0130port 22")]
+def ssh_result(text):
+    real = subprocess.run
+    subprocess.run = lambda *args, **kwargs: subprocess.CompletedProcess(args[0], 0, text, "")
+    try:
+        return origin.ssh_is_github()[0]
+    finally:
+        subprocess.run = real
+result["ssh_settings"] = [[cps(text), ssh_result(text)] for text in samples]
 print(json.dumps(result, ensure_ascii=True, sort_keys=True))
 """
 
@@ -1753,16 +2048,28 @@ def snapshot_file_cases(made):
 # ---------------------------------------------------------------- 群: json-depth(控えの分)
 
 SNAPSHOT_DEPTH = 990
+PREFLIGHT_DEPTH = 991
 
 
 def depth_cases():
+    """JSON の入れ子の上限(控えは 990 段・preflight の gh の応答は 991 段。設計の「維持する動作」4)。"""
     cases = []
     body = CHECK_BODY
-    depth = SNAPSHOT_DEPTH
 
-    def add(name, text, **extra):
+    def snapshot_case(name, text, **extra):
         cases.append(check_case(f"json-depth-snapshot-{name}", "json-depth", body, body,
                                 snapshot=text.encode("utf-8"), **extra))
+
+    def preflight_case(name, text, **extra):
+        cases.append(Case(f"json-depth-preflight-{name}", "json-depth", PREFLIGHT,
+                          fakes={"git": git_origin(), "gh": gh_permission(text.encode("utf-8"))}, **extra))
+
+    depth_variants(SNAPSHOT_DEPTH, snapshot_case)
+    depth_variants(PREFLIGHT_DEPTH, preflight_case)
+    return cases
+
+
+def depth_variants(depth, add):
 
     def arrays(total, inner):
         # 辞書 1 段の中に配列を重ね、開いた入れ物の数が total のところに inner を置く。
@@ -1805,6 +2112,410 @@ def depth_cases():
     add("bom-deep", "\ufeff" + arrays(depth, "1 2"))
     add("trace-delimiter", arrays(depth - 3, "1 2"), shim=f"fd=2,prefix={hexs('停止')},action=fail,errno={EIO}")
     add("trace-recursion-devfull", arrays(depth, "1 2"), stderr="devfull")
+
+
+# ---------------------------------------------------------------- 群: 単位 3(子の起動・origin・preflight)
+
+GH_PERMISSION = b'{"name": "project", "isPrivate": true, "viewerPermission": "ADMIN"}'
+SSH_URL = "git@github.com:example/project.git"
+SSH_G = (b"user git\nhostname github.com\nport 22\nstricthostkeychecking ask\n"
+         b"userknownhostsfile ~/.ssh/known_hosts ~/.ssh/known_hosts2\n"
+         b"globalknownhostsfile /etc/ssh/ssh_known_hosts /etc/ssh/ssh_known_hosts2\n"
+         b"nohostauthenticationforlocalhost no\n")
+STOP_SHIM = f"fd=2,prefix={hexs('停止')},action=fail,errno={EIO}"
+# 親だけの差し込みで「停止:」の書込みを失敗させる(子の起動の失敗と重なる件)。
+STOP_PSHIM = f"fd=2,prefix={hexs('停止')},errno={EIO}"
+PREFLIGHT = ["preflight", "--dir", "."]
+
+
+def gh_permission(stdout=GH_PERMISSION, **extra):
+    return {"responses": [response(["repo", "view"], stdout, mode="prefix", **extra)]}
+
+
+def git_ssh_origin(url=SSH_URL, ssh_command=None):
+    """origin が 1 つの ssh の URL を返す偽の git(core.sshCommand は無いか、ssh_command)。"""
+    raw = url.encode()
+    command = response(["config", "--get", "core.sshCommand"], exit=1, mode="suffix") if ssh_command is None else \
+        response(["config", "--get", "core.sshCommand"], ssh_command, mode="suffix")
+    return {"responses": [
+        response(["remote"], b"origin\n", mode="suffix"),
+        response(["config", "--get", "remote.origin.vcs"], exit=1, mode="suffix"),
+        response(["remote", "get-url", "--all", "origin"], raw + b"\n", mode="suffix"),
+        response(["remote", "get-url", "--push", "--all", "origin"], raw + b"\n", mode="suffix"),
+        command,
+    ]}
+
+
+def ssh_g(stdout=SSH_G, **extra):
+    return {"responses": [response(["-G", "--", "git@github.com"], stdout, **extra)]}
+
+
+def git_seq(remote=b"origin\n", vcs=None, fetch=b"https://github.com/example/project.git\n", push=None,
+            verify=None, ssh_command=None, fail=None, err=b""):
+    """偽の git の応答の並び。fail=(何番目, 終了値) なら、その呼出しだけ失敗する(0 から数える)。"""
+    push = fetch if push is None else push
+    items = [(["remote"], remote, 0)]
+    items.append((["config", "--get", "remote.origin.vcs"], vcs or b"", 0 if vcs else 1))
+    items.append((["remote", "get-url", "--all", "origin"], fetch, 0))
+    items.append((["remote", "get-url", "--push", "--all", "origin"], push, 0))
+    url = push.split(b"\n")[0]
+    items.append((["config", "--type=bool", "--get-urlmatch", "http.sslverify", url], verify or b"",
+                  0 if verify else 1))
+    items.append((["config", "--get", "core.sshCommand"], ssh_command or b"", 0 if ssh_command else 1))
+    responses = []
+    for index, (args, stdout, code) in enumerate(items):
+        if fail and fail[0] == index:
+            stdout, code = b"", fail[1]
+        responses.append(response(args, stdout, err, exit=code, mode="suffix"))
+    return {"responses": responses}
+
+
+def full_fakes():
+    """git・ssh・gh の 3 つを全部起動する偽物(ssh の origin)。"""
+    return {"git": git_ssh_origin(), "ssh": ssh_g(), "gh": gh_permission()}
+
+
+def child_cases():
+    cases = []
+
+    def add(name, **extra):
+        extra.setdefault("fakes", {"git": git_origin(), "gh": gh_permission()})
+        cases.append(Case(f"child-{name}", "child", PREFLIGHT, **extra))
+
+    root_bin = ROOT_MARK + b"/bin"
+    noexec = {"kind": "file", "data": b"#!/bin/sh\necho x\n", "mode": 0o644}
+    add("path-none", env={"PATH": None, "GIT_CEILING_DIRECTORIES": ROOT_MARK})
+    add("path-empty", env={"PATH": ""})
+    add("path-relative", env={"PATH": "../bin"})
+    add("path-empty-element", env={"PATH": ROOT_MARK + b"/missing::" + root_bin})
+    add("gh-missing", drop=("gh",))
+    add("gh-missing-trace", drop=("gh",), stderr="devfull")
+    # 子の起動の失敗と「停止:」の書込みの失敗が重なる件(例外の連鎖を全バイトで比べる。親だけの差し込み)。
+    add("gh-missing-ptrace", drop=("gh",), pshim=STOP_PSHIM)
+    add("gh-no-shebang-ptrace", drop=("gh",), bins={"x/gh": {"kind": "file", "data": b"garbage\n", "mode": 0o755}},
+        env={"PATH": root_bin + b":" + ROOT_MARK + b"/x"}, pshim=STOP_PSHIM)
+    add("gh-not-executable-ptrace", drop=("gh",), bins={"noexec/gh": noexec},
+        env={"PATH": root_bin + b":" + ROOT_MARK + b"/noexec"}, pshim=STOP_PSHIM)
+    add("git-missing-ptrace", drop=("git",), pshim=STOP_PSHIM)
+    add("gh-exit-4-ptrace", fakes={"git": git_origin(), "gh": gh_permission(exit=4)}, pshim=STOP_PSHIM)
+    add("git-fails-ptrace", fakes={"git": git_seq(fail=(2, 128)), "gh": gh_permission()}, pshim=STOP_PSHIM)
+    add("git-non-utf8-ptrace", fakes={"git": git_seq(remote=b"orig\xffin\n"), "gh": gh_permission()},
+        pshim=STOP_PSHIM)
+    add("permission-fails-ptrace", fakes={"git": git_origin(), "gh": gh_permission(b'{"name": "x"}')},
+        pshim=STOP_PSHIM)
+    add("not-json-ptrace", fakes={"git": git_origin(), "gh": gh_permission(b"not json")}, pshim=STOP_PSHIM)
+    add("git-missing", drop=("git",))
+    add("ssh-missing", drop=("ssh",), fakes=full_fakes())
+    add("gh-not-executable", drop=("gh",), bins={"noexec/gh": noexec}, env={"PATH": root_bin + b":" + ROOT_MARK +
+                                                                           b"/noexec"})
+    add("gh-no-shebang", drop=("gh",), bins={"x/gh": {"kind": "file", "data": b"garbage\n", "mode": 0o755}},
+        env={"PATH": root_bin + b":" + ROOT_MARK + b"/x"})
+    add("gh-enotdir-last", drop=("gh",), bins={"plain": {"kind": "file", "data": b""}},
+        env={"PATH": root_bin + b":" + ROOT_MARK + b"/missing:" + ROOT_MARK + b"/plain"})
+    add("gh-eacces-then-found", bins={"noexec/gh": noexec}, env={"PATH": ROOT_MARK + b"/noexec:" + root_bin})
+    add("gh-directory-then-found", bins={"d/gh": {"kind": "dir"}}, env={"PATH": ROOT_MARK + b"/d:" + root_bin})
+    add("gh-second-dir", drop=("gh",), bins={"b2/gh": "recorder"}, env={"PATH": root_bin + b":" + ROOT_MARK + b"/b2"})
+    add("env-duplicate", rawenv=("A=1", "A=2", b"PATH=" + ROOT_MARK + b"/nothing"), fakes=full_fakes())
+    add("env-leading-equals", rawenv=("=x", "=y", "=x"), fakes=full_fakes())
+    add("env-no-equals", rawenv=("noequals", "also"), fakes=full_fakes())
+    add("env-non-utf8", env={"X": b"\xff\xfe", b"\xfeK": b"v"}, fakes=full_fakes())
+    add("env-gh-vars-present", env={"GH_PAGER": "less", "GH_PROMPT_DISABLED": "0"})
+    add("env-gh-vars-duplicate", rawenv=("GH_PAGER=more", "GH_PAGER=less"))
+    add("fd3", fd3=True, fakes=full_fakes())
+    add("block-usr1", block=(signal.SIGUSR1,), fakes=full_fakes())
+    add("block-int-term", block=(signal.SIGINT, signal.SIGTERM))
+    add("ignore-sigint", signals={signal.SIGINT: "ignore"}, fakes=full_fakes())
+    add("ignore-sigpipe-xfsz", signals={signal.SIGPIPE: "ignore", signal.SIGXFSZ: "ignore"})
+    add("ignore-sighup", signals={signal.SIGHUP: "ignore"})
+    add("ignore-sigchld-gh-fails", signals={signal.SIGCHLD: "ignore"},
+        fakes={"git": git_origin(), "gh": gh_permission(exit=1)})
+    add("rlimit-fsize", rlimit_fsize=1 << 20)
+    # LC_ALL を外した地域設定の強制(2026-11-12 08:55 の決定)。子の環境と標準エラーを比べる。
+    names = ["", "C", "POSIX", "C.UTF-8"]
+    installed = installed_locale()
+    if installed:
+        names.append(installed)
+    for variable in ("LC_CTYPE", "LANG"):
+        for index, name in enumerate(names):
+            for coerce in (None, "0", "warn"):
+                env = {"LC_ALL": None, variable: name}
+                if coerce is not None:
+                    env["PYTHONCOERCECLOCALE"] = coerce
+                add(f"locale-{variable}-{index}-{coerce or 'unset'}", env=env, fakes=full_fakes())
+    for name in ("C", "POSIX", "C.UTF-8"):
+        add(f"locale-LC_ALL-{name}-warn", env={"LC_ALL": name, "PYTHONCOERCECLOCALE": "warn"}, fakes=full_fakes())
+    if not_installed("xx_YY.UTF-8"):
+        add("locale-not-installed", env={"LC_ALL": None, "LC_CTYPE": "xx_YY.UTF-8"}, fakes=full_fakes(),
+            record_only="入っていない地域設定の名前(旧版だけが書き換える。08:55 の決定)")
+    return cases
+
+
+def origin_cases():
+    cases = []
+
+    def add(name, git, argv=PREFLIGHT, **extra):
+        fakes = {"git": git, "gh": gh_permission()}
+        fakes.update(extra.pop("fakes", {}))
+        cases.append(Case(f"origin-{name}", "origin", argv, fakes=fakes, **extra))
+
+    https = b"https://github.com/example/project.git\n"
+    add("ok", git_seq())
+    add("no-origin", git_seq(remote=b"upstream\n"))
+    add("origin-prefix", git_seq(remote=b"origin2\norigin-x\n"))
+    add("vcs", git_seq(vcs=b"hg\n"))
+    add("vcs-blank", git_seq(vcs=b"  \n"))
+    add("two-fetch", git_seq(fetch=https + https))
+    add("two-push", git_seq(push=https + https))
+    add("blank-lines", git_seq(remote=b"\n\norigin\n\n", fetch=b"\n" + https + b"\n"))
+    add("crlf", git_seq(remote=b"origin\r\n", fetch=https.rstrip(b"\n") + b"\r\n"))
+    add("cr-only", git_seq(remote=b"origin\r", fetch=https.rstrip(b"\n") + b"\r"))
+    add("line-separators", git_seq(remote="x origin\x0b".encode()))
+    add("fetch-push-differ", git_seq(push=b"https://github.com/example/other.git\n"))
+    add("fetch-push-case", git_seq(push=b"https://GitHub.com/EXAMPLE/Project\n"))
+    add("other-host-case", git_seq(fetch=b"https://example.com/A/b.git\n", push=b"https://example.com/a/b.git\n"))
+    add("other-host", git_seq(fetch=b"https://example.com/a/b.git\n"))
+    add("upper-host", git_seq(fetch=b"https://GITHUB.COM/Example/Project.git\n"))
+    add("userinfo", git_seq(fetch=b"https://token@github.com/example/project.git\n"))
+    add("two-at", git_seq(fetch=b"https://a@b@github.com/example/project.git\n"))
+    add("trailing-slash", git_seq(fetch=b"https://github.com/example/project/\n"))
+    add("two-trailing-slashes", git_seq(fetch=b"https://github.com/example/project//\n"))
+    add("port", git_seq(fetch=b"https://github.com:443/example/project.git\n"))
+    add("repo-dot-git", git_seq(fetch=b"https://github.com/example/.git\n"))
+    add("repo-dotdot", git_seq(fetch=b"https://github.com/example/...git\n"))
+    add("file-url", git_seq(fetch=b"file:///srv/project.git\n"))
+    add("unreadable-same", git_seq(fetch=b"not a url\n"))
+    add("unreadable-differ", git_seq(fetch=b"not a url\n", push=b"other\n"))
+    add("non-ascii-owner", git_seq(fetch="https://github.com/例/project.git\n".encode()))
+    add("tls-env", git_seq(), env={"GIT_SSL_NO_VERIFY": "1"})
+    add("tls-env-empty", git_seq(), env={"GIT_SSL_NO_VERIFY": ""})
+    add("tls-config-false", git_seq(verify=b"false\n"))
+    add("tls-config-true", git_seq(verify=b"true\n"))
+    add("tls-config-spaces", git_seq(verify=b"  false \n"))
+    add("tls-config-fails", git_seq(fail=(4, 2)))
+    add("nul-user", git_origin("https://us\0er@github.com/example/project.git"))
+    add("nul-user-no-verify", git_origin("https://us\0er@github.com/example/project.git"),
+        env={"GIT_SSL_NO_VERIFY": ""})
+    add("nul-user-trace", git_origin("https://us\0er@github.com/example/project.git"), shim=STOP_SHIM)
+    for index in range(4):
+        add(f"git-fails-{index}", git_seq(fail=(index, 128)))
+        add(f"git-fails-{index}-trace", git_seq(fail=(index, 128)), shim=STOP_SHIM)
+    add("vcs-config-fails-2", git_seq(fail=(1, 2)))
+    add("git-killed", {"responses": [response(["remote"], b"origin\n", mode="suffix", signal=signal.SIGKILL)]})
+    add("git-stdout-non-utf8", git_seq(remote=b"orig\xffin\n"))
+    add("git-stdout-non-utf8-trace", git_seq(remote=b"orig\xffin\n"), shim=STOP_SHIM)
+    add("git-stdout-non-utf8-fails", {"responses": [response(["remote"], b"orig\xffin\n", exit=1, mode="suffix")]})
+    add("git-stderr-non-utf8-ok", git_seq(err=b"\xfe\n"))
+    add("git-stderr-non-utf8-fails", git_seq(fail=(0, 1), err=b"\xfe\n"))
+    add("git-stderr-non-utf8-trace", git_seq(err=b"\xfe\n"), shim=STOP_SHIM)
+    add("git-truncated-utf8", git_seq(remote=b"origin\n\xe3\x81"))
+    add("git-surrogate-bytes", git_seq(remote=b"origin\n\xed\xa0\x80\n"))
+    add("dir-file", git_seq(), argv=["preflight", "--dir", "f.txt"], files={"f.txt": b"x"})
+    add("dir-missing", git_seq(), argv=["preflight", "--dir", "missing/x"])
+    add("dir-eacces", git_seq(), argv=["preflight", "--dir", "locked/x"],
+        files={"locked/x": {"kind": "dir"}, "locked": {"kind": "dir", "mode": 0}})
+    add("dir-eacces-trace", git_seq(), argv=["preflight", "--dir", "locked//./x/"],
+        files={"locked/x": {"kind": "dir"}, "locked": {"kind": "dir", "mode": 0}}, shim=STOP_SHIM)
+    add("dir-loop", git_seq(), argv=["preflight", "--dir", "loop"], files={"loop": {"kind": "symlink",
+                                                                                     "target": "loop"}})
+    add("dir-too-long", git_seq(), argv=["preflight", "--dir", "a" * 300])
+    add("dir-symlink", git_seq(), argv=["preflight", "--dir", "link/"], files={"real/x": b"",
+                                                                             "link": {"kind": "symlink",
+                                                                                      "target": "real"}})
+    add("dir-empty", git_seq(), argv=["preflight", "--dir", ""])
+    add("dir-relative", git_seq(), argv=["preflight", "--dir", "sub/../sub"], files={"sub/x": b""})
+    add("dir-double-slash", git_seq(), argv=["preflight", "--dir", "//"])
+    add("dir-non-utf8", git_seq(), argv=["preflight", "--dir", b"d\xff"], files={b"d\xff/x": b""})
+    add("dir-list", git_seq(), argv=["preflight", "--dir=--"])
+    add("dir-not-dir-trace", git_seq(), argv=["preflight", "--dir", "missing"], shim=STOP_SHIM)
+    add("not-unique-trace", git_seq(remote=b"upstream\n"), shim=STOP_SHIM)
+    # ssh の URL(scp の形と ssh:// の形)と `ssh -G` の設定。
+    add("ssh-ok", git_ssh_origin(), fakes={"ssh": ssh_g()})
+    add("ssh-url-form", git_ssh_origin("ssh://git@github.com/example/project.git"), fakes={"ssh": ssh_g()})
+    add("ssh-url-no-user", git_ssh_origin("ssh://github.com/example/project"), fakes={"ssh": ssh_g()})
+    add("ssh-other-user", git_ssh_origin("me@github.com:example/project.git"), fakes={"ssh": ssh_g()})
+    add("ssh-other-host", git_ssh_origin("git@example.com:example/project.git"), fakes={"ssh": ssh_g()})
+    add("ssh-upper-host", git_ssh_origin("git@GitHub.com:example/project.git"), fakes={"ssh": ssh_g()})
+    add("ssh-colon-user", git_ssh_origin("ssh://g:it@github.com/example/project.git"), fakes={"ssh": ssh_g()})
+    add("scp-trailing-slash", git_ssh_origin("git@github.com:example/project/"), fakes={"ssh": ssh_g()})
+    add("ssh-command-env", git_ssh_origin(), env={"GIT_SSH_COMMAND": "ssh -v"}, fakes={"ssh": ssh_g()})
+    add("ssh-command-env-empty", git_ssh_origin(), env={"GIT_SSH_COMMAND": "", "GIT_SSH": ""},
+        fakes={"ssh": ssh_g()})
+    add("ssh-env", git_ssh_origin(), env={"GIT_SSH": "/usr/bin/ssh"}, fakes={"ssh": ssh_g()})
+    add("ssh-command-config", git_ssh_origin(ssh_command=b"ssh -i key\n"), fakes={"ssh": ssh_g()})
+    add("ssh-command-config-blank", git_ssh_origin(ssh_command=b" \n"), fakes={"ssh": ssh_g()})
+    add("ssh-command-config-fails", {"responses": git_ssh_origin()["responses"][:4] + [
+        response(["config", "--get", "core.sshCommand"], exit=3, mode="suffix")]}, fakes={"ssh": ssh_g()})
+    settings = {
+        "missing-port": SSH_G.replace(b"port 22\n", b""),
+        "empty-port": SSH_G.replace(b"port 22\n", b"port\n"),
+        "duplicate": SSH_G + b"hostname github.com\n",
+        "duplicate-alias": SSH_G + b"hostkeyalias github.com\nhostkeyalias github.com\n",
+        "port-2222": SSH_G.replace(b"port 22", b"port 2222"),
+        "hostname-other": SSH_G.replace(b"hostname github.com", b"hostname gh.example"),
+        "upper-keys": SSH_G.upper().replace(b"GITHUB.COM", b"github.com").replace(b"ASK", b"ask")
+        .replace(b"NO\n", b"no\n").replace(b"~/.SSH/KNOWN_HOSTS", b"~/.ssh/known_hosts"),
+        "kelvin-key": SSH_G.replace(b"stricthostkeychecking", "stricthostKeychecking".encode()),
+        "strict-no": SSH_G.replace(b"stricthostkeychecking ask", b"stricthostkeychecking no"),
+        "strict-yes-upper": SSH_G.replace(b"stricthostkeychecking ask", b"stricthostkeychecking YES"),
+        "strict-accept-new": SSH_G.replace(b"stricthostkeychecking ask", b"stricthostkeychecking accept-new"),
+        "accept-new-dev-null": SSH_G.replace(b"stricthostkeychecking ask", b"stricthostkeychecking accept-new")
+        .replace(b"~/.ssh/known_hosts ~/.ssh/known_hosts2", b"/dev/null"),
+        "accept-new-dev-null-dots": SSH_G.replace(b"stricthostkeychecking ask", b"stricthostkeychecking accept-new")
+        .replace(b"~/.ssh/known_hosts ~/.ssh/known_hosts2", b"//dev/./x/../null x"),
+        "accept-new-relative-null": SSH_G.replace(b"stricthostkeychecking ask", b"stricthostkeychecking accept-new")
+        .replace(b"~/.ssh/known_hosts ~/.ssh/known_hosts2", b"dev/null"),
+        "known-none": SSH_G.replace(b"~/.ssh/known_hosts ~/.ssh/known_hosts2", b"NONE"),
+        "known-none-more": SSH_G.replace(b"~/.ssh/known_hosts ~/.ssh/known_hosts2", b"none ~/.ssh/x"),
+        "alias-other": SSH_G + b"hostkeyalias other\n",
+        "alias-empty": SSH_G + b"hostkeyalias\n",
+        "alias-github": SSH_G + b"hostkeyalias github.com\n",
+        "local-yes": SSH_G.replace(b"nohostauthenticationforlocalhost no", b"nohostauthenticationforlocalhost yes"),
+        "local-false": SSH_G.replace(b"nohostauthenticationforlocalhost no",
+                                     b"nohostauthenticationforlocalhost FALSE"),
+        "tabs-and-spaces": SSH_G.replace(b"port 22", b"  port\t \t22  ").replace(b"\n", b"\r\n"),
+        "unicode-space": SSH_G.replace(b"port 22", "port　22".encode()),
+        "empty": b"",
+        "non-utf8-stdout": SSH_G + b"\xff\n",
+    }
+    for name, stdout in settings.items():
+        add(f"ssh-g-{name}", git_ssh_origin(), fakes={"ssh": ssh_g(stdout)})
+    add("ssh-g-non-utf8-stderr", git_ssh_origin(), fakes={"ssh": ssh_g(stderr=b"\xff")})
+    add("ssh-g-fails", git_ssh_origin(), fakes={"ssh": ssh_g(exit=255)})
+    add("ssh-g-killed", git_ssh_origin(), fakes={"ssh": ssh_g(signal=signal.SIGTERM)})
+    add("ssh-g-not-executable", git_ssh_origin(), drop=("ssh",),
+        bins={"noexec/ssh": {"kind": "file", "data": b"x", "mode": 0o644}},
+        env={"PATH": ROOT_MARK + b"/bin:" + ROOT_MARK + b"/noexec"})
+    return cases
+
+
+def preflight_cases():
+    cases = []
+
+    def add(name, body=GH_PERMISSION, git=None, **extra):
+        gh = extra.pop("gh", None) or gh_permission(body)
+        cases.append(Case(f"preflight-{name}", "preflight", PREFLIGHT, fakes={"git": git or git_origin(), "gh": gh},
+                          **extra))
+
+    def obj(name='"project"', private="true", permission='"ADMIN"', extra=""):
+        return f'{{"name": {name}, "isPrivate": {private}, "viewerPermission": {permission}{extra}}}'.encode()
+
+    add("ok")
+    add("ok-stdout-fails", stdout="devfull")
+    add("name-upper", obj('"PROJECT"'))
+    add("name-other", obj('"other"'))
+    add("name-kelvin", obj('"KIT"'), git=git_origin("https://github.com/example/kit.git"))
+    add("name-dotted-i", obj('"İT"'), git=git_origin("https://github.com/example/it.git"))
+    add("name-missing", b'{"isPrivate": true, "viewerPermission": "ADMIN"}')
+    add("name-number", obj("1"))
+    add("name-null", obj("null"))
+    for value in ("false", "1", "0", '"true"', "null", "1.0"):
+        add(f"private-{value.strip(chr(34))}", obj(private=value))
+    add("private-missing", b'{"name": "project", "viewerPermission": "ADMIN"}')
+    for value in ("WRITE", "MAINTAIN", "ADMIN", "READ", "TRIAGE", "admin", "", "ADMIN "):
+        add(f"permission-{value.strip() or 'empty'}{'-space' if value.endswith(' ') else ''}",
+            obj(permission=f'"{value}"'))
+    add("permission-missing", b'{"name": "project", "isPrivate": true}')
+    add("permission-list", obj(permission='["ADMIN"]'))
+    add("permission-error-trace", obj(permission='"READ"'), shim=STOP_SHIM)
+    add("duplicate-keys", b'{"name": "x", "name": "project", "isPrivate": 1, "isPrivate": false, '
+                          b'"viewerPermission": "WRITE"}')
+    add("nan-extra", obj(extra=', "x": NaN, "y": -Infinity'))
+    add("nan-name", obj("NaN"))
+    add("bom", b"\xef\xbb\xbf" + obj())
+    add("bom-trace", b"\xef\xbb\xbf" + obj(), shim=STOP_SHIM)
+    add("int-4301", obj(extra=', "n": ' + "1" * 4301))
+    add("int-4300", obj(extra=', "n": ' + "1" * 4300))
+    add("int-limit-env", obj(extra=', "n": ' + "1" * 700), env={"PYTHONINTMAXSTRDIGITS": "640"})
+    add("not-object", b"[1]")
+    add("not-object-trace", b'"x"', shim=STOP_SHIM)
+    add("empty", b"")
+    add("non-utf8", b'{"name": "\xff"}')
+    add("non-utf8-trace", b'{"name": "\xff"}', shim=STOP_SHIM)
+    add("trailing-data", obj() + b" x")
+    add("whitespace", b" \n\t" + obj() + b"\n ")
+    add("escapes", obj('"pro\\u006aect"', extra=', "s": "\\ud800\\udc00\\ud800"'))
+    add("large", obj(extra=', "pad": "' + "x" * 200000 + '"'))
+    add("gh-exit-1", gh=gh_permission(exit=1))
+    add("gh-exit-4", gh=gh_permission(exit=4))
+    add("gh-exit-255", gh=gh_permission(exit=255))
+    add("gh-exit-1-trace", gh=gh_permission(exit=1), shim=STOP_SHIM)
+    add("gh-killed", gh=gh_permission(signal=signal.SIGKILL))
+    add("gh-terminated", gh=gh_permission(signal=signal.SIGTERM))
+    add("gh-stderr-only", gh=gh_permission(b"", stderr=b"secret\n", exit=1))
+    add("gh-stdout-and-stderr", gh=gh_permission(stderr=b"warning\n"))
+    add("gh-upper-host-repo", git=git_origin("https://GitHub.com/Example/Project.git"))
+    return cases
+
+
+def timeout_cases():
+    cases = []
+
+    def add(name, limits="1.5,0.8", **extra):
+        extra.setdefault("fakes", {"git": git_origin(), "gh": gh_permission()})
+        cases.append(Case(f"timeout-{name}", "timeout", PREFLIGHT, limits=limits, **extra))
+
+    add("gh-sleep", fakes={"git": git_origin(), "gh": gh_permission(sleep=5)})
+    add("gh-sleep-trace", fakes={"git": git_origin(), "gh": gh_permission(sleep=5)}, shim=STOP_SHIM)
+    add("gh-sleep-integer-trace", limits="2,1", fakes={"git": git_origin(), "gh": gh_permission(sleep=5)},
+        shim=STOP_SHIM)
+    add("gh-sleep-zero-fraction-trace", limits="1.000,1", fakes={"git": git_origin(), "gh": gh_permission(sleep=5)},
+        shim=STOP_SHIM)
+    add("gh-hold", fakes={"git": git_origin(), "gh": gh_permission(hold=3)})
+    add("gh-close", fakes={"git": git_origin(), "gh": gh_permission(b"", close=3)})
+    add("ssh-sleep", fakes={"git": git_ssh_origin(), "ssh": ssh_g(sleep=4), "gh": gh_permission()})
+    add("ssh-hold", fakes={"git": git_ssh_origin(), "ssh": ssh_g(hold=3), "gh": gh_permission()})
+    add("ssh-close", fakes={"git": git_ssh_origin(), "ssh": ssh_g(b"", close=3), "gh": gh_permission()})
+    add("both-quick", fakes=full_fakes())
+    add("accept-just-inside", limits="59.999,9.999", fakes=full_fakes())
+    return cases
+
+
+def timeout_real_cases():
+    """実時間の上限(R4J_TEST_LIMITS を渡さない)。所要時間が上限以上・上限+20 秒以下。"""
+    return [
+        Case("timeout-real-gh", "timeout-real", PREFLIGHT, timeout=100, duration=(60, 80),
+             fakes={"git": git_origin(), "gh": gh_permission(sleep=75)}),
+        Case("timeout-real-ssh", "timeout-real", PREFLIGHT, timeout=60, duration=(10, 30),
+             fakes={"git": git_ssh_origin(), "ssh": ssh_g(sleep=25), "gh": gh_permission()}),
+    ]
+
+
+def timeout_limits_cases():
+    """検査の入口の R4J_TEST_LIMITS の拒否(旧版と比べない固定期待)。"""
+    values = {"zero": "0,5", "zero-fraction": "0.000,5", "twenty-digits": "12345678901234567890,5",
+              "leading-zero": "007,5", "gh-default": "60,5", "ssh-default": "5,10"}
+    return [Case(f"timeout-limits-{name}", "timeout-limits", PREFLIGHT, limits=value, fakes=full_fakes())
+            for name, value in values.items()]
+
+
+def sigint_cases():
+    cases = []
+
+    def add(name, fakes, number=signal.SIGINT, at="gh", **extra):
+        if number == signal.SIGINT and not extra.get("signals"):
+            extra.setdefault("compare", "sigint")
+        cases.append(Case(f"sigint-{name}", "sigint", PREFLIGHT, fakes=fakes, signal_at=(at, number), **extra))
+
+    # 子の長さ: quick は、信号を送った印ができるまで待ってすぐ終わる(0.25 秒の待ちの間に終わる。印は信号の後に
+    # しかできないので、信号の前には終わらない。上限は 20 秒)。long は 5 秒眠る(0.25 秒を越えて動き、SIGKILL で止まる)。
+    quick, long = {"until": 20}, {"sleep": 5}
+
+    def git_sleep(**wait):
+        responses = git_origin()["responses"]
+        return {"responses": [response(["remote"], b"origin\n", mode="suffix", **wait)] + responses[1:]}
+
+    def ssh_fakes(**wait):
+        return {"git": git_ssh_origin(), "ssh": ssh_g(**wait), "gh": gh_permission()}
+
+    for label, wait in (("quick", quick), ("long", long)):
+        add(f"gh-{label}", {"git": git_origin(), "gh": gh_permission(**wait)})
+        add(f"git-{label}", {"git": git_sleep(**wait), "gh": gh_permission()}, at="git")
+        add(f"ssh-{label}", ssh_fakes(**wait), at="ssh")
+    add("gh-hold", {"git": git_origin(), "gh": gh_permission(hold=3)})
+    add("ignored", {"git": git_origin(), "gh": gh_permission(**quick)}, signals={signal.SIGINT: "ignore"})
+    for at, fakes in (("gh", {"git": git_origin(), "gh": gh_permission(sleep=30)}),
+                      ("git", {"git": git_sleep(sleep=30), "gh": gh_permission()}), ("ssh", ssh_fakes(sleep=30))):
+        add(f"sigterm-{at}", fakes, number=signal.SIGTERM, at=at, leftover_ok=True)
     return cases
 
 
@@ -1812,7 +2523,8 @@ def all_cases(made=None):
     """全部の件。made は旧版の snapshot で作った控え(None なら代わりの中身。件の並びと ID は同じ)。"""
     made = made or stand_in_snapshots()
     return (args_cases() + help_cases() + startup_cases() + output_cases() + checkbox_cases(made)
-            + snapshot_file_cases(made) + depth_cases())
+            + snapshot_file_cases(made) + depth_cases() + child_cases() + origin_cases() + preflight_cases()
+            + timeout_cases() + timeout_real_cases() + timeout_limits_cases() + sigint_cases())
 
 
 # ---------------------------------------------------------------- 全体
@@ -1845,6 +2557,21 @@ def probe_shim(ctx):
         raise Failure(f"共有ライブラリの差し込みが効かない(旧版 {counts['legacy']} 回・Rust {counts['rust']} 回)")
     state = "効く" if works else f"効かない({SKIP_NO_SHIM}。差し込みの件は未実施)"
     return f"共有ライブラリの差し込み: 旧版 {counts['legacy']} 回・Rust {counts['rust']} 回の書込みを記録した({state})"
+
+
+def probe_parent_shim(ctx):
+    """親だけの差し込みが、旧版と Rust の書込みに効くかを試しの 1 回で確かめて、記録の行を返す(probe_shim と同じ扱い)。"""
+    case = Case("pshim-probe", "output", ["x"], pshim=f"fd=2,prefix={'ff' * 4},errno=5")
+    counts = {}
+    for kind in ("legacy", "rust"):
+        root = ctx.new_case_root()
+        counts[kind] = (run_side(ctx, root, case, kind).pshim_records or (0, 0))[0]
+    works = all(counts.values())
+    ctx.pshim_works = works
+    if not works and not MAC:
+        raise Failure(f"親だけの差し込みが効かない(旧版 {counts['legacy']} 回・Rust {counts['rust']} 回)")
+    state = "効く" if works else f"効かない({SKIP_NO_SHIM}。差し込みの件は未実施)"
+    return f"親だけの差し込み: 旧版 {counts['legacy']} 回・Rust {counts['rust']} 回の書込みを記録した({state})"
 
 
 def compare_all(ctx, cases, workers=None):
@@ -1911,6 +2638,7 @@ def main_compare(rust, only=None):
         ctx = Context(python, rust, probe, shim, Path(temp) / "cases")
         ctx.temp.mkdir()
         print(probe_shim(ctx))
+        print(probe_parent_shim(ctx))
         made = made_snapshots(ctx)
         print(f"旧版の snapshot で作った控え: {len(made)} 本")
         cases = rebuild_cases(cases, made)
@@ -1919,7 +2647,7 @@ def main_compare(rust, only=None):
         restore_and_remove(temp)
     for outcome in outcomes:
         label = {"ok": "一致", "skip": "未実施", "record": "記録だけ", "fail": "不一致"}[outcome.status]
-        detail = f": {outcome.detail}" if outcome.detail and outcome.status != "ok" else ""
+        detail = f": {outcome.detail}" if outcome.detail else ""
         print(f"{label} {outcome.case.id}{detail}")
     for (kind, value), count in sorted(ctx.cf.items(), key=lambda item: repr(item)):
         print(f"記録: {kind} の子の環境の {CF_ENCODING} = {value!r}({count} 回。02:41 の決定で比べない)")
