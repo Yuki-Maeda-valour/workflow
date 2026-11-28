@@ -52,6 +52,7 @@ pub mod frames {
     pub const ORIGIN: &str = "origin-repo.py";
     pub const SUBPROCESS: &str = "subprocess.py";
     pub const PATHLIB: &str = "pathlib.py";
+    pub const POSIXPATH: &str = "posixpath.py";
 
     // ---- 旧版
     pub const MODULE: Frame = Frame::new(LEGACY, 519, "<module>", "    sys.exit(main())");
@@ -853,6 +854,270 @@ pub mod frames {
         "                a = os.fspath(a)",
     );
 
+    // ---- 単位 4: run_snapshot・output_available・save・fetch・check_execution(旧版)・posixpath.py・pathlib.py
+    pub const RUN_OUTPUT_AVAILABLE: Frame =
+        Frame::new(LEGACY, 457, "run", "    output_available(args.out)");
+    pub const RUN_SNAPSHOT: Frame = Frame::new(
+        LEGACY,
+        459,
+        "run",
+        "        result = run_snapshot(args, repo)",
+    );
+    pub const RUN_SNAPSHOT_APPROVE: Frame = Frame::new(
+        LEGACY,
+        403,
+        "run_snapshot",
+        "        raise IssueError(\"--approve-body-sha256 は --for-execution と併せて指定してください\")",
+    );
+    pub const RUN_SNAPSHOT_EDITS: Frame = Frame::new(
+        LEGACY,
+        405,
+        "run_snapshot",
+        "        raise IssueError(\"--edits-since は --for-execution と併せて指定してください\")",
+    );
+    pub const RUN_SNAPSHOT_BODY_OUT: Frame = Frame::new(
+        LEGACY,
+        406,
+        "run_snapshot",
+        "    output_available(args.body_out)",
+    );
+    pub const RUN_SNAPSHOT_SAME: Frame = Frame::new(
+        LEGACY,
+        407,
+        "run_snapshot",
+        "    if Path(args.out).absolute() == Path(args.body_out).absolute():",
+    );
+    pub const RUN_SNAPSHOT_SAME_RAISE: Frame = Frame::new(
+        LEGACY,
+        408,
+        "run_snapshot",
+        "        raise IssueError(\"本文と控えの出力先が同じ\")",
+    );
+    pub const RUN_SNAPSHOT_FETCH: Frame = Frame::new(
+        LEGACY,
+        409,
+        "run_snapshot",
+        "    result = fetch(repo, args.issue)",
+    );
+    pub const RUN_SNAPSHOT_SAVE: Frame = Frame::new(
+        LEGACY,
+        410,
+        "run_snapshot",
+        "    save_snapshot(args.out, result)",
+    );
+    pub const RUN_SNAPSHOT_SAVE_BODY: Frame = Frame::new(
+        LEGACY,
+        411,
+        "run_snapshot",
+        "    save(args.body_out, result[\"body\"].encode(\"utf-8\"))",
+    );
+    pub const RUN_SNAPSHOT_CHECK: Frame = Frame::new(
+        LEGACY,
+        414,
+        "run_snapshot",
+        "            check_execution(result, args.approve_body_sha256, args.edits_since)",
+    );
+    pub const RUN_SNAPSHOT_RAISE: Frame = Frame::new(
+        LEGACY,
+        416,
+        "run_snapshot",
+        "            raise ExecutionError(str(exc), result) from exc",
+    );
+    pub const OUTPUT_AVAILABLE: Frame = Frame::new(
+        LEGACY,
+        353,
+        "output_available",
+        "    if os.path.lexists(path) or not Path(path).parent.is_dir():",
+    );
+    pub const OUTPUT_AVAILABLE_RAISE: Frame = Frame::new(
+        LEGACY,
+        354,
+        "output_available",
+        "        raise IssueError(\"出力先が既にあるか、親ディレクトリがない。新しい出力先を指定してください\")",
+    );
+    pub const SAVE_OPEN: Frame = Frame::new(
+        LEGACY,
+        358,
+        "save",
+        "    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)",
+    );
+    pub const SAVE_WITH: Frame = Frame::new(
+        LEGACY,
+        359,
+        "save",
+        "    with os.fdopen(fd, \"wb\") as stream:",
+    );
+    pub const SAVE_WRITE: Frame = Frame::new(LEGACY, 360, "save", "        stream.write(raw)");
+    pub const SAVE_SNAPSHOT: Frame = Frame::new(
+        LEGACY,
+        364,
+        "save_snapshot",
+        "    save(path, (json.dumps(value, ensure_ascii=False) + \"\\n\").encode(\"utf-8\"))",
+    );
+    pub const FETCH_VIEW: Frame = Frame::new(
+        LEGACY,
+        148,
+        "fetch",
+        "    result = json_object(gh(repo, \"issue\", \"view\", str(issue), \"--json\", \"number,title,body,author\"))",
+    );
+    pub const FETCH_NUMBER_RAISE: Frame = Frame::new(
+        LEGACY,
+        151,
+        "fetch",
+        "        raise IssueError(\"Issue の番号・題名・本文を確認できない\")",
+    );
+    pub const FETCH_AUTHOR: Frame = Frame::new(
+        LEGACY,
+        152,
+        "fetch",
+        "    author = actor_login(result.get(\"author\"), cli_author=True)",
+    );
+    pub const FETCH_BOT_RAISE: Frame = Frame::new(
+        LEGACY,
+        155,
+        "fetch",
+        "        raise IssueError(\"Issue の作者の種類を確認できない\")",
+    );
+    pub const FETCH_USER: Frame = Frame::new(
+        LEGACY,
+        156,
+        "fetch",
+        "    viewer = actor_login(json_object(gh(repo, \"api\", \"user\")))",
+    );
+    pub const FETCH_GRAPHQL: Frame = Frame::new(
+        LEGACY,
+        164,
+        "fetch",
+        "        response = json_object(gh(repo, \"api\", \"graphql\", \"-f\", \"query=\" + query,",
+    );
+    pub const FETCH_EDITED: Frame = Frame::new(
+        LEGACY,
+        168,
+        "fetch",
+        "            edited = response[\"data\"][\"repository\"][\"issue\"]",
+    );
+    pub const FETCH_MISMATCH_AUTHOR: Frame = Frame::new(
+        LEGACY,
+        172,
+        "fetch",
+        "                    or actor_login(edited.get(\"author\")) != author.removeprefix(\"app/\")):",
+    );
+    pub const FETCH_MISMATCH_RAISE: Frame = Frame::new(
+        LEGACY,
+        173,
+        "fetch",
+        "                raise IssueError(\"Issue 本文と編集者の取得結果が一致しない。再取得して確認してください\")",
+    );
+    pub const FETCH_LAST: Frame = Frame::new(
+        LEGACY,
+        174,
+        "fetch",
+        "            last_edited_at = edited[\"lastEditedAt\"]",
+    );
+    pub const FETCH_EDITOR: Frame = Frame::new(
+        LEGACY,
+        175,
+        "fetch",
+        "            editor = None if edited[\"editor\"] is None else actor_login(edited[\"editor\"])",
+    );
+    pub const FETCH_CHANGED_RAISE: Frame = Frame::new(
+        LEGACY,
+        179,
+        "fetch",
+        "                raise IssueError(\"編集履歴の取得中に最終編集者か日時が変わった。再取得してください\")",
+    );
+    pub const FETCH_HISTORY: Frame = Frame::new(
+        LEGACY,
+        182,
+        "fetch",
+        "            history = edited[\"userContentEdits\"]",
+    );
+    pub const FETCH_NODES: Frame = Frame::new(
+        LEGACY,
+        183,
+        "fetch",
+        "            nodes, page = history[\"nodes\"], history[\"pageInfo\"]",
+    );
+    pub const FETCH_PAGE: Frame = Frame::new(
+        LEGACY,
+        184,
+        "fetch",
+        "            if not isinstance(nodes, list) or type(page[\"hasNextPage\"]) is not bool:",
+    );
+    pub const FETCH_HISTORY_RAISE: Frame = Frame::new(
+        LEGACY,
+        185,
+        "fetch",
+        "                raise IssueError(\"Issue の編集履歴を確認できない\")",
+    );
+    pub const FETCH_NODE: Frame = Frame::new(
+        LEGACY,
+        187,
+        "fetch",
+        "                edits.append({\"editor\": actor_login(node[\"editor\"]), \"edited_at\": node[\"editedAt\"]})",
+    );
+    pub const FETCH_CURSOR: Frame = Frame::new(
+        LEGACY,
+        190,
+        "fetch",
+        "            cursor = page[\"endCursor\"]",
+    );
+    pub const FETCH_CURSOR_RAISE: Frame = Frame::new(
+        LEGACY,
+        192,
+        "fetch",
+        "                raise IssueError(\"Issue の編集履歴を最後まで取得できない\")",
+    );
+    pub const FETCH_TRY_RAISE: Frame = Frame::new(
+        LEGACY,
+        195,
+        "fetch",
+        "            raise IssueError(\"Issue の編集者と編集履歴を取得できない。実行せず人に確認してください\") from exc",
+    );
+    pub const FETCH_SNAPSHOT: Frame = Frame::new(
+        LEGACY,
+        196,
+        "fetch",
+        "    return snapshot(repo, issue, result[\"title\"], result[\"body\"], author, author_is_bot,",
+    );
+    pub const CHECK_EXEC_SINCE: Frame = Frame::new(
+        LEGACY,
+        261,
+        "check_execution",
+        "    since = None if edits_since in {None, \"null\"} else edit_time(edits_since)",
+    );
+    pub const CHECK_EXEC_AFTER: Frame = Frame::new(
+        LEGACY,
+        264,
+        "check_execution",
+        "        raise IssueError(\"保持した編集日時が今回の最終編集より後。実行せず人に確認してください\")",
+    );
+    pub const CHECK_EXEC_SHA: Frame = Frame::new(
+        LEGACY,
+        266,
+        "check_execution",
+        "        raise IssueError(\"人が確認した本文と今回の本文が違う。実行せず確認を取り直してください\")",
+    );
+    pub const CHECK_EXEC_FOREIGN_RAISE: Frame = Frame::new(
+        LEGACY,
+        272,
+        "check_execution",
+        "        raise IssueError(\"Issue の作者または確認対象の編集者が実行者と違う。実行せず、取得した本文と\"",
+    );
+    pub const MAIN_PRINT_EXECUTION: Frame = Frame::new(
+        LEGACY,
+        506,
+        "main",
+        "            print(json.dumps({key: value for key, value in exc.value.items() if key != \"body\"},",
+    );
+    pub const LEXISTS: Frame = Frame::new(POSIXPATH, 177, "lexists", "        os.lstat(path)");
+    pub const PATH_ABSOLUTE: Frame = Frame::new(
+        PATHLIB,
+        1062,
+        "absolute",
+        "        return self._from_parts([self._accessor.getcwd()] + self._parts)",
+    );
+
     /// 表の全部(単体検査と比較器が、元の行と照らす)。
     pub const ALL: &[Frame] = &[
         MODULE,
@@ -996,6 +1261,52 @@ pub mod frames {
         PATH_NEW,
         PATH_FROM_PARTS,
         PATH_PARSE_ARGS,
+        RUN_OUTPUT_AVAILABLE,
+        RUN_SNAPSHOT,
+        RUN_SNAPSHOT_APPROVE,
+        RUN_SNAPSHOT_EDITS,
+        RUN_SNAPSHOT_BODY_OUT,
+        RUN_SNAPSHOT_SAME,
+        RUN_SNAPSHOT_SAME_RAISE,
+        RUN_SNAPSHOT_FETCH,
+        RUN_SNAPSHOT_SAVE,
+        RUN_SNAPSHOT_SAVE_BODY,
+        RUN_SNAPSHOT_CHECK,
+        RUN_SNAPSHOT_RAISE,
+        OUTPUT_AVAILABLE,
+        OUTPUT_AVAILABLE_RAISE,
+        SAVE_OPEN,
+        SAVE_WITH,
+        SAVE_WRITE,
+        SAVE_SNAPSHOT,
+        FETCH_VIEW,
+        FETCH_NUMBER_RAISE,
+        FETCH_AUTHOR,
+        FETCH_BOT_RAISE,
+        FETCH_USER,
+        FETCH_GRAPHQL,
+        FETCH_EDITED,
+        FETCH_MISMATCH_AUTHOR,
+        FETCH_MISMATCH_RAISE,
+        FETCH_LAST,
+        FETCH_EDITOR,
+        FETCH_CHANGED_RAISE,
+        FETCH_HISTORY,
+        FETCH_NODES,
+        FETCH_PAGE,
+        FETCH_HISTORY_RAISE,
+        FETCH_NODE,
+        FETCH_CURSOR,
+        FETCH_CURSOR_RAISE,
+        FETCH_TRY_RAISE,
+        FETCH_SNAPSHOT,
+        CHECK_EXEC_SINCE,
+        CHECK_EXEC_AFTER,
+        CHECK_EXEC_SHA,
+        CHECK_EXEC_FOREIGN_RAISE,
+        MAIN_PRINT_EXECUTION,
+        LEXISTS,
+        PATH_ABSOLUTE,
     ];
 }
 

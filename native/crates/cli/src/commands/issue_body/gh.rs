@@ -23,8 +23,10 @@ pub enum Target<'a> {
     RepoView(&'a [&'a [u8]]),
     /// `("issue", …)`: `gh issue … -R <repo>`。
     Issue(&'a [Vec<u8>]),
-    /// `("api", …)`: `gh api … --hostname <host>`。
-    Api(&'a [Vec<u8>]),
+    /// `("api", …)`: `gh api … --hostname <host>`。引数は Python の文字列(`fetch` のカーソルを含む)で、起動の前に
+    /// 順に surrogateescape で符号化する(旧 `_posixsubprocess.fork_exec` の `PyUnicode_FSConverter`。
+    /// 符号化できなければ `UnicodeEncodeError`、NUL があれば `ValueError: embedded null byte`)。
+    Api(&'a [PyStr]),
 }
 
 /// 旧 `gh(repo, *args, body=body)`。`outer` は `gh` を呼んだ段まで(`<module>` から)。成功すれば標準出力。
@@ -38,6 +40,7 @@ pub fn gh(
     let mut env = PythonEnviron::from_process();
     env.insert(b"GH_PROMPT_DISABLED", b"1");
     env.insert(b"GH_PAGER", b"cat");
+    let with = |more: &[Frame]| [outer, more].concat();
     let mut command = vec![b"gh".to_vec()];
     match target {
         Target::RepoView(rest) => {
@@ -49,7 +52,29 @@ pub fn gh(
             command.extend([b"-R".to_vec(), repo.to_vec()]);
         }
         Target::Api(args) => {
-            command.extend(args.iter().cloned());
+            let spawn = || {
+                with(&[
+                    f::GH_RUN,
+                    f::SUBPROCESS_RUN_POPEN,
+                    f::POPEN_EXECUTE,
+                    f::EXECUTE_FORK,
+                ])
+            };
+            for arg in args {
+                let bytes = super::r4a::chars::to_os_bytes(arg).map_err(|error| {
+                    PyError::unicode(
+                        spawn(),
+                        super::errors::utf8_encode_error(arg, error.start, error.end),
+                    )
+                })?;
+                if bytes.contains(&0) {
+                    return Err(PyError::uncaught(Raised::single(
+                        spawn(),
+                        super::traceback::Exception::new("ValueError", "embedded null byte"),
+                    )));
+                }
+                command.push(bytes);
+            }
             let host = repo.split(|byte| *byte == b'/').next().unwrap_or_default();
             command.extend([b"--hostname".to_vec(), host.to_vec()]);
         }
@@ -61,7 +86,6 @@ pub fn gh(
         input: body,
         timeout: Some(Timeout { limit }),
     };
-    let with = |more: &[Frame]| [outer, more].concat();
     let done = match sp::run(&call) {
         Ok(done) => done,
         Err(failure) => {

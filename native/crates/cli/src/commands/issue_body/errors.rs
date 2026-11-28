@@ -14,6 +14,9 @@ use super::traceback::{Exception, Frame, Raised, frames};
 pub enum Catch {
     /// `IssueError`(値は `str(exc)`)。
     Issue(String),
+    /// `ExecutionError`(`IssueError` の下位の型。`main` は、`exc.value` から本文を除いた辞書の
+    /// `json.dumps(…, ensure_ascii=False)` を標準出力へ出してから「停止:」を出す。値はその JSON の字)。
+    Execution { message: String, printed: String },
     /// `OSError` とその下位の型。
     Os,
     /// `UnicodeError`(`UnicodeDecodeError`・`UnicodeEncodeError`)。
@@ -30,6 +33,7 @@ pub struct PyError {
 }
 
 pub const ISSUE_ERROR: &str = "__main__.IssueError";
+pub const EXECUTION_ERROR: &str = "__main__.ExecutionError";
 
 impl PyError {
     /// `raise IssueError(message)`(`frames` は `<module>` から投げた段まで)。
@@ -45,6 +49,18 @@ impl PyError {
         Self {
             chain: cause.caused(frames, Exception::new(ISSUE_ERROR, message)),
             catch: Catch::Issue(message.to_owned()),
+        }
+    }
+
+    /// `raise ExecutionError(str(exc), value) from exc`(:416)。`cause` は捕まえた段から並べた連鎖、
+    /// `printed` は `main` が標準出力へ出す JSON の字。
+    pub fn execution(cause: Raised, frames: Vec<Frame>, message: &str, printed: String) -> Self {
+        Self {
+            chain: cause.caused(frames, Exception::new(EXECUTION_ERROR, message)),
+            catch: Catch::Execution {
+                message: message.to_owned(),
+                printed,
+            },
         }
     }
 
@@ -82,6 +98,16 @@ impl PyError {
         }
         chain
     }
+}
+
+/// 連鎖の最後の段の段を、捕まえた段 `frame` から並べる(`frame` より前の段を除く)。
+pub fn caught_at(mut chain: Raised, frame: &Frame) -> Raised {
+    if let Some(last) = chain.0.last_mut()
+        && let Some(at) = last.frames.iter().position(|item| item == frame)
+    {
+        last.frames.drain(..at);
+    }
+    chain
 }
 
 /// OSError の例外の行(ファイル名は repr して本文に入れる)。

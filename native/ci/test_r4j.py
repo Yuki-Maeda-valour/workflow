@@ -126,6 +126,14 @@ class CompareTests(unittest.TestCase):
 
 
 class UnitThreeTests(unittest.TestCase):
+    def test_unit_four_groups_are_required(self):
+        counts = checker.check_cases(checker.all_cases())
+        for group in ("snapshot", "execution", "history"):
+            self.assertIn(group, checker.REQUIRED_GROUPS)
+            self.assertGreater(counts[group], 0, group)
+        fetch = [case.id for case in checker.all_cases() if case.id.startswith("json-depth-fetch-")]
+        self.assertEqual(3, len({case_id.split("-")[3] for case_id in fetch}), fetch[:3])
+
     def test_new_groups_are_required(self):
         for group in ("child", "origin", "preflight", "timeout", "timeout-real", "timeout-limits", "sigint"):
             self.assertIn(group, checker.REQUIRED_GROUPS)
@@ -804,6 +812,41 @@ class LiveTests(unittest.TestCase):
         proc.wait()
         self.assertFalse(checker.running_child(proc.pid))
 
+    def test_probe_removes_the_working_directory(self):
+        # --rmdir-cwd: 試す処理は、作業ディレクトリが消えた状態で始まる(getcwd が失敗する)。
+        ctx = self.context("none")
+        root = ctx.new_case_root()
+        case = checker.Case("rmdir", "snapshot", rmdir_cwd=True)
+        checker.prepare(root, case, ctx)
+        launch = [str(ctx.probe), "launch", *checker.launch_args(case, root), "--", sys.executable, "-I", "-B", "-c",
+                  "import os\ntry:\n    os.getcwd()\nexcept FileNotFoundError:\n    print('gone')\n"]
+        done = checker.support_native.run_command(launch, cwd=root / "work", env=checker.child_env(root, case),
+                                                  timeout=30)
+        self.assertEqual((0, b"gone\n"), (done.returncode, done.stdout), done.stderr)
+        self.assertFalse((root / "work").exists())
+
+    def test_recorder_raises_its_file_size_limit_after_recording(self):
+        # --rlimit-fsize は柔らかい上限だけを変える。記録の道具は、元の値を記録してから上げ、記録を書ける。
+        ctx = self.context("none")
+        root = ctx.new_case_root()
+        case = checker.Case("fsize", "snapshot", rlimit_fsize=10,
+                            fakes={"gh": {"responses": [checker.response(["x"], b"ok")]}})
+        checker.prepare(root, case, ctx)
+        launch = [str(ctx.probe), "launch", *checker.launch_args(case, root), "--", str(root / "bin" / "gh"), "x"]
+        done = checker.support_native.run_command(launch, cwd=root / "work", env=checker.child_env(root, case),
+                                                  timeout=30)
+        self.assertEqual((0, b"ok"), (done.returncode, done.stdout), done.stderr)
+        records, _ = checker.load_records(root / "records")
+        self.assertEqual(10, records[0]["fsize"][0])
+
+    def test_root_mark_in_arguments(self):
+        cases = {case.id: case for case in checker.all_cases()}
+        ctx = self.context("none")
+        result = checker.run_side(ctx, ctx.new_case_root(), cases["snapshot-same-absolute"], "legacy")
+        self.assertEqual(1, result.exit)
+        self.assertEqual("停止: 本文と控えの出力先が同じ\n".encode(), result.stderr)
+        self.assertEqual({}, result.created)
+
     def test_probe_passes_raw_environment_entries(self):
         ctx = self.context("none")
         root = ctx.new_case_root()
@@ -834,7 +877,9 @@ class LiveTests(unittest.TestCase):
         self.assertEqual([0, 1, 2, 3], [fd["fd"] for fd in record["fds"]])
         self.assertEqual([signal.SIGUSR1], record["blocked"])
         self.assertIn(signal.SIGPIPE, record["ignored"])
-        self.assertEqual([4096, 4096], record["fsize"])
+        import resource
+        hard = resource.getrlimit(resource.RLIMIT_FSIZE)[1]
+        self.assertEqual([4096, -1 if hard == resource.RLIM_INFINITY else hard], record["fsize"])
         self.assertEqual([os.fsencode(str(root / "bin" / "gh")), b"x"], record["argv"])
         self.assertEqual(os.fsencode(str(root / "work")), record["cwd"])
 

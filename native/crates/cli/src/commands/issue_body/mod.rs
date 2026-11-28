@@ -9,6 +9,7 @@
 //!   ([`snapshot`])、`check-checkboxes`([`checkbox`])。ほかのコマンドの本処理は単位 3〜5 で足す([`legacy`])。
 //! - 単位 3: 子の起動([`subprocess`]。platform の `issue_body::run`)・gh の呼出しと権限の確かめ([`gh`])・
 //!   origin の判定([`origin`])・`preflight`。R4U の `path.rs`・`posix.rs` も `#[path]` で読み込む。
+//! - 単位 4: `fetch`([`fetch`])・出力先の確かめと保存([`files`])・`snapshot` と実行の確かめ([`legacy`])。
 //! - フェンスの判定と本文ダイジェストは `crate::commands::task_digest::normalize` を使う(検査の入口が
 //!   `mod commands` の木を作る。R4A の残りの candidate_keys と同じ)。
 #![forbid(unsafe_code)]
@@ -18,6 +19,7 @@ pub mod checkbox;
 pub mod coerce;
 pub mod display;
 pub mod errors;
+pub mod fetch;
 pub mod files;
 pub mod gh;
 pub mod legacy;

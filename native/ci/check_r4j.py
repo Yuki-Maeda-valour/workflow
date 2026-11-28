@@ -113,12 +113,14 @@ PREPARE_TIMEOUT = 10
 LEFTOVER_WAIT = 5
 # 単位ごとに足す群(設計の「単位の分け方」)。群の件数が 0 なら失敗にする。
 REQUIRED_GROUPS = ("args", "help", "startup", "output", "checkbox", "snapshot-file", "json-depth",
-                   "child", "origin", "preflight", "timeout", "timeout-real", "timeout-limits", "sigint")
+                   "child", "origin", "preflight", "timeout", "timeout-real", "timeout-limits", "sigint",
+                   "snapshot", "execution", "history")
 GROUP_TITLES = {"args": "引数", "help": "help", "startup": "起動", "output": "出力", "checkbox": "チェックの確かめ",
                 "snapshot-file": "控えのファイル", "json-depth": "JSON の入れ子の上限", "child": "子の起動",
                 "origin": "origin の判定", "preflight": "preflight の応答", "timeout": "時間切れ(短い時間)",
                 "timeout-real": "時間切れ(実時間)", "timeout-limits": "時間の書式(固定期待)",
-                "sigint": "SIGINT と SIGTERM"}
+                "sigint": "SIGINT と SIGTERM", "snapshot": "snapshot の取得と保存",
+                "execution": "実行の確かめ", "history": "編集履歴とページ送り"}
 # 検査の入口だけが読む短い時間(設計の「維持する動作」10)。旧版は 2 行を置き換えた写しを起動する。
 LIMITS_ENV = "R4J_TEST_LIMITS"
 LIMITS_ERROR = ("R4J_TEST_LIMITS は gh の秒,ssh の秒 の形で書く。秒は小数点以下 3 桁までの正の数(整数の部分に"
@@ -465,6 +467,8 @@ class Case:
     leftover_ok: bool = False
     # 1 回の起動の所要時間の範囲(秒。実時間の時間切れの件)。
     duration: tuple | None = None
+    # 起動の道具が exec の直前に作業のフォルダを消す(作業ディレクトリが消えた状態。作業のフォルダは空にする)。
+    rmdir_cwd: bool = False
 
 
 @dataclasses.dataclass
@@ -693,6 +697,8 @@ def launch_args(case, root):
         args += [f"--{which}", spec]
     if case.fd3:
         args.append("--fd3")
+    if case.rmdir_cwd:
+        args.append("--rmdir-cwd")
     if case.rlimit_fsize is not None:
         args += ["--rlimit-fsize", str(case.rlimit_fsize)]
     for number, how in sorted(case.signals.items()):
@@ -720,7 +726,7 @@ def run_side(ctx, root, case, kind):
     if case.pshim is not None:
         shutil.copy2(ctx.pshim, root / "ctl" / "pshim.so")
     before = snapshot(root / "work")
-    argv = [raw(arg) for arg in case.argv]
+    argv = [with_root(arg, root) for arg in case.argv]
     if kind == "legacy":
         command = [os.fsencode(ctx.python.path), b"-B", os.fsencode(str(ctx.legacy_path(case.limits))), *argv]
     else:
@@ -755,7 +761,7 @@ def run_side(ctx, root, case, kind):
         stderr = (root / "ctl" / "stderr.out").read_bytes()
     records, record_paths = load_records(root / "records")
     leftover = check_leftover(root, pgid, record_paths)
-    after = snapshot(work)
+    after = snapshot(work) if work.exists() else {}
     changed = sorted(name for name, value in before.items() if after.get(name) != value)
     if changed:
         raise Failure(f"{case.id}/{side}: 入力のファイルが変わった: {changed}")
@@ -814,6 +820,8 @@ class SignalAt(threading.Thread):
                     if pid is not None:
                         if self.stop.wait(SIGNAL_DELAY) or not running_child(pid):
                             return  # もう終わっていた(送れなかった。呼出元が不合格にする)
+                        # 確かめた後に子が終わっても、回収までは pid が再利用されないので、ゾンビへの kill は無害。
+                        # 比較器の Popen の子の回収は信号の後にしか起きない(until と long の件。子は信号を待つ)。
                         os.kill(pid, self.number)
                         self.sent = True
                         (self.root / "ctl" / SIGNALED).touch()
@@ -2049,6 +2057,7 @@ def snapshot_file_cases(made):
 
 SNAPSHOT_DEPTH = 990
 PREFLIGHT_DEPTH = 991
+FETCH_DEPTH = 990
 
 
 def depth_cases():
@@ -2066,6 +2075,13 @@ def depth_cases():
 
     depth_variants(SNAPSHOT_DEPTH, snapshot_case)
     depth_variants(PREFLIGHT_DEPTH, preflight_case)
+    # fetch の 3 つの gh の応答(:148・:156・:164。どれも 990 段)。
+    for site, make in (("view", lambda raw: snap_fakes(view=raw)), ("user", lambda raw: snap_fakes(user=raw)),
+                       ("graphql", lambda raw: snap_fakes(pages=[raw]))):
+        def fetch_case(name, text, site=site, make=make, **extra):
+            cases.append(Case(f"json-depth-fetch-{site}-{name}", "json-depth", SNAP_ARGV,
+                              fakes=make(text.encode("utf-8")), **extra))
+        depth_variants(FETCH_DEPTH, fetch_case)
     return cases
 
 
@@ -2519,12 +2535,332 @@ def sigint_cases():
     return cases
 
 
+# ---------------------------------------------------------------- 群: 単位 4(snapshot)
+
+SNAP_TITLE = "設計"
+SNAP_TIME = "2026-01-02T03:04:05Z"
+SNAP_ARGV = ["snapshot", "--dir", ".", "--issue", "320", "--out", "o.json", "--body-out", "b.md"]
+EXEC_ARGV = SNAP_ARGV + ["--for-execution"]
+
+
+def gql_page(number=320, title=SNAP_TITLE, body=CHECK_BODY, author="operator", editor="operator", last=SNAP_TIME,
+             nodes=None, has_next=False, cursor=None, issue_extra=None, top_extra=None):
+    """graphql の 1 ページ(:30-40 の形)。author・editor は名前の字か、そのまま入れる値(辞書・None など)。"""
+    actor = lambda value: {"login": value} if isinstance(value, str) else value  # noqa: E731
+    nodes = [{"editor": {"login": "operator"}, "editedAt": SNAP_TIME}] if nodes is None else nodes
+    issue = {"number": number, "title": title, "body": body, "author": actor(author), "editor": actor(editor),
+             "lastEditedAt": last,
+             "userContentEdits": {"nodes": nodes, "pageInfo": {"hasNextPage": has_next, "endCursor": cursor}}}
+    issue.update(issue_extra or {})
+    value = {"data": {"repository": {"issue": issue}}}
+    value.update(top_extra or {})
+    return value
+
+
+def as_json(value):
+    """偽の gh の標準出力(バイト列はそのまま。ほかは ASCII だけの JSON。単独の surrogate も \\uXXXX で書ける)。"""
+    return value if isinstance(value, bytes) else json.dumps(value, ensure_ascii=True).encode("ascii")
+
+
+def snap_fakes(view=None, user=None, pages=None, git=None, view_exit=0):
+    """snapshot の偽物(issue view・api user・graphql のページを順に 1 回ずつ)。"""
+    view = {"number": 320, "title": SNAP_TITLE, "body": CHECK_BODY, "author": {"login": "operator"}} \
+        if view is None else view
+    user = {"login": "operator"} if user is None else user
+    pages = [gql_page()] if pages is None else pages
+    responses = [response(["issue", "view"], as_json(view), mode="prefix", exit=view_exit),
+                 response(["api", "user"], as_json(user), mode="prefix")]
+    responses += [response(["api", "graphql"], as_json(page), mode="prefix", once=True) for page in pages]
+    return {"git": git or git_origin(), "gh": {"responses": responses}}
+
+
+def snapshot_cases():
+    cases = []
+
+    def add(name, argv=SNAP_ARGV, **extra):
+        extra.setdefault("fakes", snap_fakes())
+        cases.append(Case(f"snapshot-{name}", "snapshot", argv, **extra))
+
+    def argv(out="o.json", body_out="b.md", *more):
+        return ["snapshot", "--dir", ".", "--issue", "320", "--out", out, "--body-out", body_out, *more]
+
+    view = lambda **change: {**{"number": 320, "title": SNAP_TITLE, "body": CHECK_BODY,  # noqa: E731
+                                "author": {"login": "operator"}}, **change}
+    add("ok")
+    add("ok-2to1", stderr="stdout")
+    add("ok-stdout-devfull", stdout="devfull")
+    add("ok-stdout-trace", shim=f"fd=1,nth=1,action=fail,errno={EIO}")
+    long_title = "長" * 5000
+    add("long-title", fakes=snap_fakes(view=view(title=long_title), pages=[gql_page(title=long_title)]))
+    for label, body in (("empty", ""), ("crlf", "a\r\nb\r\n"), ("breaks", "a\x0bb\x0cc\x1cd\x1de\x1ef\x85g h i"),
+                        ("cr", "a\rb"), ("no-newline", "x"), ("bom", "﻿# 設計\n"), ("nul", "a\x00b\n")):
+        add(f"body-{label}", fakes=snap_fakes(view=view(body=body), pages=[gql_page(body=body)]))
+    add("title-non-ascii", fakes=snap_fakes(view=view(title="題　名\U0001f600"), pages=[gql_page(title="題　名\U0001f600")]))
+    for label, text in (("d800", "\ud800"), ("dcff", "\udcff"), ("pair-split", "\ud83d")):
+        add(f"title-surrogate-{label}", fakes=snap_fakes(view=view(title=text), pages=[gql_page(title=text)]))
+        add(f"body-surrogate-{label}", fakes=snap_fakes(view=view(body=text), pages=[gql_page(body=text)]))
+    add("title-surrogate-trace", fakes=snap_fakes(view=view(title="a\ud800b"), pages=[gql_page(title="a\ud800b")]),
+        shim=STOP_SHIM)
+    # 出力先
+    add("out-exists", files={"o.json": b"x"})
+    add("body-out-exists", files={"b.md": b"x"})
+    add("out-broken-link", files={"o.json": {"kind": "symlink", "target": "missing"}})
+    add("out-dir", files={"o.json": {"kind": "dir"}})
+    add("out-parent-missing", argv=argv("missing/o.json"))
+    add("body-out-parent-missing", argv=argv("o.json", "missing/b.md"))
+    add("out-parent-file", argv=argv("f/o.json"), files={"f": b"x"})
+    # EACCES の件は、root 以外でだけ意味がある(root は権限 0 のフォルダも読める)。check_environment が root を拒む。
+    add("out-eacces", argv=argv("locked/x/o.json"), files={"locked/x": {"kind": "dir"},
+                                                         "locked": {"kind": "dir", "mode": 0}})
+    add("out-eacces-trace", argv=argv("locked/x/o.json"), files={"locked/x": {"kind": "dir"},
+                                                               "locked": {"kind": "dir", "mode": 0}}, shim=STOP_SHIM)
+    add("body-out-eacces", argv=argv("o.json", "locked/x/b.md"), files={"locked/x": {"kind": "dir"},
+                                                                      "locked": {"kind": "dir", "mode": 0}})
+    add("out-parent-loop", argv=argv("loop/o.json"), files={"loop": {"kind": "symlink", "target": "loop"}})
+    add("same-relative-dot", argv=argv("o.json", "./o.json"))
+    add("same-double-slash", argv=argv(".//o.json", "o.json"))
+    add("same-absolute", argv=argv("o.json", ROOT_MARK + b"/work/o.json"))
+    add("same-absolute-slashes", argv=argv(ROOT_MARK + b"/work//./o.json", "o.json"))
+    add("same-dotdot-differs", argv=argv("sub/../o.json", "o.json"), files={"sub/x": b""})
+    # 先頭がちょうど 2 つの / は、POSIX の PurePath で別の根(//)として残るので、/ で始まる同じ場所とは等しくない
+    # (同じファイルなので、2 つ目の保存が O_EXCL で止まる)。3 つ以上は / と同じ根。
+    add("same-double-slash-root", argv=argv(b"/" + ROOT_MARK + b"/work/o.json", "o.json"))
+    add("same-triple-slash-root", argv=argv(b"//" + ROOT_MARK + b"/work/o.json", "o.json"))
+    add("same-trace", argv=argv("o.json", "./o.json"), shim=STOP_SHIM)
+    add("out-empty", argv=argv("", "b.md"))
+    add("body-out-empty", argv=argv("o.json", ""))
+    add("out-list", argv=["snapshot", "--dir", ".", "--issue", "320", "--out=--", "--body-out", "b.md"])
+    add("body-out-list", argv=["snapshot", "--dir", ".", "--issue", "320", "--out", "o.json", "--body-out=--"])
+    add("cwd-removed", rmdir_cwd=True)
+    add("cwd-removed-trace", rmdir_cwd=True, shim=STOP_SHIM)
+    add("absolute-paths", argv=argv(ROOT_MARK + b"/work/o.json", ROOT_MARK + b"/work/b.md"))
+    add("non-utf8-out", argv=argv(b"o\xff.json"))
+    # --issue=-- は [](型の変換をしない)。旧版は gh issue view [] を起動し、番号の確かめ(:149)で止まる。
+    list_argv = ["snapshot", "--dir", ".", "--issue=--", "--out", "o.json", "--body-out", "b.md"]
+    add("issue-list", argv=list_argv)
+    add("dir-list", argv=["snapshot", "--dir=--", "--issue", "320", "--out", "o.json", "--body-out", "b.md"])
+    add("issue-list-for-execution", argv=list_argv + ["--for-execution"])
+    add("issue-list-not-json", argv=list_argv, fakes=snap_fakes(view=b"x"))
+    add("issue-list-no-number", argv=list_argv, fakes=snap_fakes(view={"title": SNAP_TITLE, "body": CHECK_BODY}))
+    add("issue-list-trace", argv=list_argv, shim=STOP_SHIM)
+    add("issue-list-for-execution-trace", argv=list_argv + ["--for-execution"], shim=STOP_SHIM)
+    add("pair-approve", argv=argv("o.json", "b.md", "--approve-body-sha256", "0" * 64))
+    add("pair-approve-list", argv=argv("o.json", "b.md", "--approve-body-sha256=--"))
+    add("pair-since", argv=argv("o.json", "b.md", "--edits-since", SNAP_TIME))
+    add("pair-both-trace", argv=argv("o.json", "b.md", "--edits-since", "x", "--approve-body-sha256", "y"),
+        shim=STOP_SHIM)
+    # issue view の応答
+    for label, change in (("number-missing", {"number": None}), ("number-text", {"number": "320"}),
+                          ("number-bool", {"number": True}), ("number-float", {"number": 320.0}),
+                          ("number-other", {"number": 321}), ("title-missing", {"title": None}),
+                          ("title-number", {"title": 1}), ("body-missing", {"body": None}), ("body-list", {"body": []}),
+                          ("author-missing", {"author": None}), ("author-text", {"author": "operator"}),
+                          ("author-bad-login", {"author": {"login": "a b"}}),
+                          ("author-is-bot-text", {"author": {"login": "operator", "is_bot": "true"}}),
+                          ("author-is-bot-int", {"author": {"login": "operator", "is_bot": 1}}),
+                          ("author-is-bot-false", {"author": {"login": "operator", "is_bot": False}}),
+                          ("author-app-not-bot", {"author": {"login": "app/bot", "is_bot": False}})):
+        value = view(**change)
+        for key in [key for key, item in change.items() if item is None]:
+            del value[key]
+        add(f"view-{label}", fakes=snap_fakes(view=value))
+    add("view-bot", fakes=snap_fakes(view=view(author={"login": "app/bot", "is_bot": True}),
+                                     pages=[gql_page(author="bot")]))
+    add("view-bot-mismatch", fakes=snap_fakes(view=view(author={"login": "app/bot", "is_bot": True}),
+                                              pages=[gql_page(author="app/bot")]))
+    add("view-not-object", fakes=snap_fakes(view=[1]))
+    add("view-not-json", fakes=snap_fakes(view=b"x"))
+    add("view-not-json-trace", fakes=snap_fakes(view=b"x"), shim=STOP_SHIM)
+    add("view-gh-fails", fakes=snap_fakes(view_exit=1))
+    add("view-gh-fails-trace", fakes=snap_fakes(view_exit=4), shim=STOP_SHIM)
+    for label, user in (("missing", {}), ("empty", {"login": ""}), ("bad", {"login": "x y"}), ("list", []),
+                        ("bot-name", {"login": "x[bot]"})):
+        add(f"user-{label}", fakes=snap_fakes(user=user))
+    add("user-error-trace", fakes=snap_fakes(user={}), shim=STOP_SHIM)
+    # 書込みの失敗(控えと本文)
+    add("save-rlimit-50", rlimit_fsize=50)
+    add("save-rlimit-0", rlimit_fsize=0)
+    big = "大" * 3000
+    add("save-big-body-rlimit", rlimit_fsize=5000, fakes=snap_fakes(view=view(body=big), pages=[gql_page(body=big)]))
+    add("save-big-body-rlimit-small", rlimit_fsize=6000,
+        fakes=snap_fakes(view=view(body=big), pages=[gql_page(body=big)]))
+    add("save-big-ok", fakes=snap_fakes(view=view(body=big), pages=[gql_page(body=big)]))
+    head = hexs('{"version"')
+    add("save-snapshot-enospc", shim=f"fd=3,prefix={head},action=fail,errno=28")
+    add("save-snapshot-cut", shim=f"fd=3,prefix={head},action=cut,bytes=10,errno=5")
+    add("save-body-eio", shim=f"fd=3,prefix={hexs('# 設計')},action=fail,errno={EIO}")
+    add("save-big-body-cut", shim=f"fd=3,prefix={hexs('大大')},action=cut,bytes=4097,errno=28",
+        fakes=snap_fakes(view=view(body=big), pages=[gql_page(body=big)]))
+    return cases
+
+
+def history_cases():
+    cases = []
+
+    def add(name, pages, **extra):
+        cases.append(Case(f"history-{name}", "history", SNAP_ARGV, fakes=snap_fakes(pages=pages), **extra))
+
+    def edited(**change):
+        page = gql_page()
+        page["data"]["repository"]["issue"].update(change)
+        return page
+
+    def drop(*keys):
+        page = gql_page()
+        issue = page["data"]["repository"]["issue"]
+        for key in keys:
+            del issue[key]
+        return page
+
+    add("data-missing", [{"x": 1}])
+    add("data-missing-trace", [{"x": 1}], shim=STOP_SHIM)
+    add("data-list", [{"data": []}])
+    add("data-text", [{"data": "x"}])
+    add("data-null", [{"data": None}])
+    add("data-int", [{"data": 1}])
+    add("data-float", [{"data": 1.5}])
+    add("data-bool", [{"data": True}])
+    add("repository-null", [{"data": {"repository": None}}])
+    add("issue-missing", [{"data": {"repository": {}}}])
+    add("issue-text", [{"data": {"repository": {"issue": "x"}}}])
+    for label, value in (("list", [{"message": "x"}]), ("empty-list", []), ("empty-text", ""), ("zero", 0),
+                         ("zero-float", 0.0), ("nan", float("nan")), ("dict", {}), ("false", False), ("null", None)):
+        add(f"errors-{label}", [gql_page(top_extra={"errors": value})])
+    for label, change in (("number", {"number": 321}), ("number-text", {"number": "320"}),
+                          ("number-float", {"number": 320.0}), ("title", {"title": "x"}), ("body", {"body": "x"}),
+                          ("author", {"author": {"login": "other"}}), ("author-null", {"author": None}),
+                          ("author-app", {"author": {"login": "app/operator"}}),
+                          ("editor-bad", {"editor": {"login": "a b"}}), ("editor-text", {"editor": "operator"})):
+        add(f"mismatch-{label}", [edited(**change)])
+    add("mismatch-trace", [edited(title="x")], shim=STOP_SHIM)
+    for key in ("number", "lastEditedAt", "editor", "userContentEdits", "author"):
+        add(f"missing-{key}", [drop(key)])
+    add("missing-editor-trace", [drop("editor")], shim=STOP_SHIM)
+    add("unedited", [gql_page(editor=None, last=None, nodes=[])])
+    add("unedited-with-edits", [gql_page(editor=None, last=None)])
+    add("editor-null-with-time", [gql_page(editor=None)])
+    add("editor-with-null-time", [gql_page(last=None)])
+    add("history-list", [edited(userContentEdits=[])])
+    add("nodes-missing", [edited(userContentEdits={"pageInfo": {"hasNextPage": False}})])
+    add("nodes-text", [edited(userContentEdits={"nodes": "x", "pageInfo": {"hasNextPage": False}})])
+    add("nodes-text-no-page", [edited(userContentEdits={"nodes": "x"})])
+    add("page-missing", [edited(userContentEdits={"nodes": []})])
+    add("page-null", [edited(userContentEdits={"nodes": [], "pageInfo": None})])
+    add("has-next-text", [edited(userContentEdits={"nodes": [], "pageInfo": {"hasNextPage": "true"}})])
+    add("has-next-missing", [edited(userContentEdits={"nodes": [], "pageInfo": {}})])
+    for label, nodes in (("editor-missing", [{"editedAt": SNAP_TIME}]), ("editor-null", [{"editor": None,
+                                                                                          "editedAt": SNAP_TIME}]),
+                         ("list", [[1]]), ("text", ["x"]), ("null", [None]), ("time-missing", [{"editor": {"login": "operator"}}]),
+                         ("editor-bad-and-time-missing", [{"editor": {"login": "a b"}}])):
+        add(f"node-{label}", [gql_page(nodes=nodes)])
+    add("node-trace", [gql_page(nodes=[[1]])], shim=STOP_SHIM)
+    # 2 ページ
+    first = lambda cursor="c1", **extra: gql_page(has_next=True, cursor=cursor, **extra)  # noqa: E731
+    add("two-pages", [first(), gql_page(nodes=[{"editor": {"login": "other"}, "editedAt": "2026-01-01T00:00:00Z"}])])
+    add("three-pages", [first("c1"), first("c2"), gql_page()])
+    add("cursor-duplicate", [first("c1"), first("c1"), gql_page()])
+    add("cursor-empty", [first("")])
+    add("cursor-null", [first(None)])
+    add("cursor-number", [first(5)])
+    add("cursor-missing", [edited(userContentEdits={"nodes": [{"editor": {"login": "operator"}, "editedAt": SNAP_TIME}],
+                                                    "pageInfo": {"hasNextPage": True}})])
+    add("next-without-nodes", [gql_page(has_next=True, cursor="c1", nodes=[])])
+    add("page-absent", [first()])
+    add("changed-editor", [first(), gql_page(editor="other")])
+    add("changed-time", [first(), gql_page(last="2026-01-02T03:04:06Z")])
+    add("changed-title", [first(), gql_page(title="x")])
+    add("changed-errors", [first(), gql_page(top_extra={"errors": [1]})])
+    add("changed-trace", [first(), gql_page(editor="other")], shim=STOP_SHIM)
+    for label, cursor in (("d800", "\ud800"), ("dcff", "\udcff"), ("nul", "a\x00b"), ("d800-nul", "\ud800\x00"),
+                          ("nul-d800", "\x00\ud800"), ("pair", "😀"), ("non-ascii", "カーソル")):
+        add(f"cursor-{label}", [first(cursor), gql_page()])
+    add("cursor-d800-trace", [first("x\ud800y"), gql_page()], shim=STOP_SHIM)
+    for label, (one, two) in (("nan", (float("nan"), float("nan"))), ("list-nan", ([float("nan")], [float("nan")])),
+                              ("int-float", (1, 1.0)), ("int-true", (1, True)),
+                              ("big-int-float", (9007199254740993, 9007199254740992.0)),
+                              ("int-int", (2, 2)), ("text-list", ("x", ["x"]))):
+        add(f"last-{label}", [first(last=one), gql_page(last=two)])
+    for label, value in (("frac-1", "2026-01-02T03:04:05.1Z"), ("frac-3", "2026-01-02T03:04:05.123Z"),
+                         ("frac-6", "2026-01-02T03:04:05.123456Z"), ("frac-7", "2026-01-02T03:04:05.1234567Z"),
+                         ("hour-24", "2026-01-02T24:00:00Z"), ("feb-30", "2026-02-30T00:00:00Z"),
+                         ("year-0", "0000-01-01T00:00:00Z"), ("no-z", "2026-01-02T03:04:05"),
+                         ("fullwidth", "２０２６-01-02T03:04:05Z"), ("number", 1)):
+        add(f"time-{label}", [gql_page(last=value, nodes=[{"editor": {"login": "operator"}, "editedAt": value}])])
+        add(f"node-time-{label}", [gql_page(nodes=[{"editor": {"login": "operator"}, "editedAt": SNAP_TIME},
+                                                   {"editor": {"login": "other"}, "editedAt": value}])])
+    add("same-time-frac", [gql_page(last="2026-01-02T03:04:05.123Z",
+                                    nodes=[{"editor": {"login": "operator"}, "editedAt": "2026-01-02T03:04:05.123000Z"}])])
+    add("latest-missing", [gql_page(nodes=[{"editor": {"login": "operator"}, "editedAt": "2026-01-01T00:00:00Z"}])])
+    add("latest-other-editor", [gql_page(nodes=[{"editor": {"login": "other"}, "editedAt": SNAP_TIME}])])
+    add("edit-after-latest", [gql_page(nodes=[{"editor": {"login": "operator"}, "editedAt": SNAP_TIME},
+                                              {"editor": {"login": "other"}, "editedAt": "2026-01-03T00:00:00Z"}])])
+    add("no-edits", [gql_page(nodes=[])])
+    add("editor-case", [gql_page(editor="OPERATOR")])
+    add("sorted", [gql_page(nodes=[{"editor": {"login": "zed"}, "editedAt": "2026-01-01T00:00:00Z"},
+                                   {"editor": {"login": "operator"}, "editedAt": SNAP_TIME},
+                                   {"editor": {"login": "abe"}, "editedAt": "2026-01-01T00:00:00Z"},
+                                   {"editor": {"login": "abe"}, "editedAt": "2025-12-31T23:59:59.999999Z"}])])
+    return cases
+
+
+def execution_cases():
+    cases = []
+
+    def add(name, more=(), pages=None, view=None, **extra):
+        extra.setdefault("fakes", snap_fakes(view=view, pages=pages))
+        cases.append(Case(f"execution-{name}", "execution", EXEC_ARGV + list(more), **extra))
+
+    view_of = lambda author: {"number": 320, "title": SNAP_TITLE, "body": CHECK_BODY,  # noqa: E731
+                              "author": author}
+    foreign_edit = [gql_page(nodes=[{"editor": {"login": "operator"}, "editedAt": SNAP_TIME},
+                                    {"editor": {"login": "other"}, "editedAt": "2026-01-01T00:00:00Z"}])]
+    sha = body_sha(CHECK_BODY)
+    add("own")
+    add("own-null-since", ["--edits-since", "null"])
+    add("author-other", view=view_of({"login": "other"}), pages=[gql_page(author="other")])
+    add("author-other-approved", ["--approve-body-sha256", sha], view=view_of({"login": "other"}),
+        pages=[gql_page(author="other")])
+    add("author-other-wrong-approval", ["--approve-body-sha256", "0" * 64], view=view_of({"login": "other"}),
+        pages=[gql_page(author="other")])
+    add("author-case", view=view_of({"login": "OPERATOR"}), pages=[gql_page(author="OPERATOR")])
+    add("bot", view=view_of({"login": "app/operator", "is_bot": True}), pages=[gql_page(author="operator")])
+    add("bot-approved", ["--approve-body-sha256", sha], view=view_of({"login": "app/operator", "is_bot": True}),
+        pages=[gql_page(author="operator")])
+    add("foreign-edit", pages=foreign_edit)
+    add("foreign-edit-before-since", ["--edits-since", "2026-01-01T00:00:01Z"], pages=foreign_edit)
+    add("foreign-edit-at-since", ["--edits-since", "2026-01-01T00:00:00Z"], pages=foreign_edit)
+    add("foreign-edit-after-since", ["--edits-since", "2025-12-31T00:00:00Z"], pages=foreign_edit)
+    add("since-equals-last", ["--edits-since", SNAP_TIME])
+    add("since-after-last", ["--edits-since", "2026-01-02T03:04:06Z"])
+    add("since-after-last-approved", ["--edits-since", "2026-01-02T03:04:06Z", "--approve-body-sha256", sha])
+    add("since-unedited", ["--edits-since", SNAP_TIME], pages=[gql_page(editor=None, last=None, nodes=[])])
+    add("since-invalid", ["--edits-since", "x"])
+    add("since-frac", ["--edits-since", "2026-01-02T03:04:05.000Z"])
+    add("since-non-utf8", ["--edits-since", b"\xff"])
+    add("approval-mismatch-own", ["--approve-body-sha256", "x"])
+    add("approval-match-own", ["--approve-body-sha256", sha])
+    add("approval-upper", ["--approve-body-sha256", sha.upper()])
+    add("approval-list", ["--approve-body-sha256=--"])
+    add("since-list", ["--edits-since=--"])
+    add("stop-2to1", view=view_of({"login": "other"}), pages=[gql_page(author="other")], stderr="stdout")
+    add("stop-stdout-devfull", view=view_of({"login": "other"}), pages=[gql_page(author="other")], stdout="devfull")
+    add("stop-stdout-trace", view=view_of({"login": "other"}), pages=[gql_page(author="other")],
+        shim=f"fd=1,nth=1,action=fail,errno={EIO}")
+    add("stop-stderr-trace", view=view_of({"login": "other"}), pages=[gql_page(author="other")], shim=STOP_SHIM)
+    long_title = "長" * 5000
+    add("stop-long-title", view={"number": 320, "title": long_title, "body": CHECK_BODY,
+                                 "author": {"login": "other"}}, pages=[gql_page(author="other", title=long_title)])
+    add("unedited-own", pages=[gql_page(editor=None, last=None, nodes=[])])
+    return cases
+
+
 def all_cases(made=None):
     """全部の件。made は旧版の snapshot で作った控え(None なら代わりの中身。件の並びと ID は同じ)。"""
     made = made or stand_in_snapshots()
     return (args_cases() + help_cases() + startup_cases() + output_cases() + checkbox_cases(made)
             + snapshot_file_cases(made) + depth_cases() + child_cases() + origin_cases() + preflight_cases()
-            + timeout_cases() + timeout_real_cases() + timeout_limits_cases() + sigint_cases())
+            + timeout_cases() + timeout_real_cases() + timeout_limits_cases() + sigint_cases() + snapshot_cases()
+            + execution_cases() + history_cases())
 
 
 # ---------------------------------------------------------------- 全体
@@ -2560,7 +2896,11 @@ def probe_shim(ctx):
 
 
 def probe_parent_shim(ctx):
-    """親だけの差し込みが、旧版と Rust の書込みに効くかを試しの 1 回で確かめて、記録の行を返す(probe_shim と同じ扱い)。"""
+    """親だけの差し込みが、旧版と Rust の書込みに効くかを試しの 1 回で確かめて、記録の行を返す(probe_shim と同じ扱い)。
+
+    ここで確かめるのは、差し込みが試す処理の書込みを通すこと(記録の "w" の数)だけ。失敗させる働きが効くことの
+    確かめは、件の側で行う(run_case が、child-*-ptrace などの件で、失敗させた書込みの "f" がちょうど 1 回かを見る)。
+    """
     case = Case("pshim-probe", "output", ["x"], pshim=f"fd=2,prefix={'ff' * 4},errno=5")
     counts = {}
     for kind in ("legacy", "rust"):

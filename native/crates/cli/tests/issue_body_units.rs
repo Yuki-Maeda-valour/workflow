@@ -46,7 +46,7 @@ fn legacy_frames_match_the_legacy_lines() {
             "task-digest.py" => &task_digest,
             "origin-repo.py" => &origin,
             "argparse.py" | "json/__init__.py" | "json/decoder.py" | "subprocess.py"
-            | "pathlib.py" => continue,
+            | "pathlib.py" | "posixpath.py" => continue,
             other => panic!("表に無い固定名: {other}"),
         };
         assert_eq!(lines[frame.line as usize - 1], frame.source, "{frame:?}");

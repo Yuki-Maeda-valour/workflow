@@ -12,10 +12,13 @@
  *                            keep(既定)・devnull・devfull・broken(読む側を閉じたパイプ)・dir:<パス>・
  *                            file:<パス>(作り直して書く)・stdout(--stderr だけ。2>&1)
  *     --fd3                  /dev/null を fd 3 に開いたまま渡す(close-on-exec にしない)
- *     --rlimit-fsize <数>    RLIMIT_FSIZE の両方の値
+ *     --rlimit-fsize <数>    RLIMIT_FSIZE の柔らかい上限(固い上限は受け継いだまま。記録の道具が、記録を書く前に
+ *                            自分の柔らかい上限を固い上限まで上げられるように)
  *     --signal <番号>=default|ignore
  *     --block <番号>         信号の mask に足す(ほかは外す)
  *     --setenv <名前>=<値>   exec の直前に環境へ足す(共有ライブラリの差し込みの変数を、この道具に効かせないため)
+ *     --rmdir-cwd            exec の直前に、今の作業ディレクトリを消す(作業ディレクトリが消えた状態で起動する。
+ *                            空のフォルダだけを消せる)
  *     --rawenv <項目>        exec に渡す環境の末尾に、項目をそのまま足す(同じ名前の重複・`=` で始まる項目・
  *                            `=` の無い項目を作るため。setenv は通さない)
  *   準備に失敗したら、元の標準エラーへ `R4J_PROBE_ERROR: ` で始まる 1 行を書いて終了 125。
@@ -418,6 +421,11 @@ static int recorder(const char *self, const char *name, int argc, char **argv) {
     put_num(&o, limit.rlim_cur == RLIM_INFINITY ? -1 : (long long)limit.rlim_cur);
     puts_(&o, ",");
     put_num(&o, limit.rlim_max == RLIM_INFINITY ? -1 : (long long)limit.rlim_max);
+    /* 記録した後、記録と標準入力の写しを書けるよう、柔らかい上限を固い上限まで上げる(偽物の本体も上がったまま)。 */
+    if (limit.rlim_cur != limit.rlim_max) {
+        struct rlimit raised = {limit.rlim_max, limit.rlim_max};
+        if (setrlimit(RLIMIT_FSIZE, &raised) < 0) fail("RLIMIT_FSIZE を戻せない");
+    }
     puts_(&o, "],\"stdin\":{\"kind\":\"");
     struct stat in;
     int in_ok = fstat(0, &in) == 0;
@@ -550,6 +558,7 @@ static int launcher(int argc, char **argv) {
     const char *pid_file = NULL;
     const char *specs[3] = {NULL, NULL, NULL};
     int fd3 = 0;
+    int rmdir_cwd = 0;
     long long fsize = -2;
     const char *setenvs[MAX_SETENV];
     int setenv_count = 0;
@@ -567,12 +576,13 @@ static int launcher(int argc, char **argv) {
             i++;
             break;
         }
-        if (i + 1 >= argc && strcmp(a, "--fd3") != 0) fail("設定の値が無い");
+        if (i + 1 >= argc && strcmp(a, "--fd3") != 0 && strcmp(a, "--rmdir-cwd") != 0) fail("設定の値が無い");
         if (!strcmp(a, "--pid-file")) pid_file = argv[++i];
         else if (!strcmp(a, "--stdin")) specs[0] = argv[++i];
         else if (!strcmp(a, "--stdout")) specs[1] = argv[++i];
         else if (!strcmp(a, "--stderr")) specs[2] = argv[++i];
         else if (!strcmp(a, "--fd3")) fd3 = 1;
+        else if (!strcmp(a, "--rmdir-cwd")) rmdir_cwd = 1;
         else if (!strcmp(a, "--rlimit-fsize")) fsize = parse_number(argv[++i], -1, LLONG_MAX, "--rlimit-fsize の値が整数でない");
         else if (!strcmp(a, "--setenv")) {
             if (setenv_count >= MAX_SETENV) fail("--setenv が多すぎる");
@@ -638,7 +648,8 @@ static int launcher(int argc, char **argv) {
     }
     if (fsize != -2) {
         struct rlimit limit;
-        limit.rlim_cur = limit.rlim_max = fsize < 0 ? RLIM_INFINITY : (rlim_t)fsize;
+        if (getrlimit(RLIMIT_FSIZE, &limit) < 0) fail("RLIMIT_FSIZE を読めない");
+        limit.rlim_cur = fsize < 0 ? limit.rlim_max : (rlim_t)fsize;
         if (setrlimit(RLIMIT_FSIZE, &limit) < 0) fail("RLIMIT_FSIZE を変えられない");
     }
     place(specs[2], 2);
@@ -648,6 +659,11 @@ static int launcher(int argc, char **argv) {
         if (!eq) fail("--setenv の形が違う");
         *eq = '\0';
         if (setenv(copy, eq + 1, 1) < 0) fail("環境を足せない");
+    }
+    if (rmdir_cwd) {
+        char cwd[PATH_MAX];
+        if (!getcwd(cwd, sizeof cwd)) fail("作業ディレクトリを読めない");
+        if (rmdir(cwd) < 0) fail("作業ディレクトリを消せない");
     }
     int env_count = 0;
     while (ENVIRON[env_count]) env_count++;

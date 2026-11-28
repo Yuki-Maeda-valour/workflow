@@ -13,8 +13,6 @@ use super::errors::PyError;
 use super::subprocess::{self as sp, Call, Env, Kind, Timeout};
 use super::traceback::{Exception, Frame, Raised, frames as f};
 use super::values::{self, PyStr};
-use std::ffi::OsStr;
-use std::os::unix::ffi::OsStrExt;
 
 /// 旧 `SAFE_GIT`(:26-29)。
 const SAFE_GIT: [&str; 24] = [
@@ -58,16 +56,6 @@ impl From<PyError> for JudgeError {
     fn from(error: PyError) -> Self {
         Self::Py(error)
     }
-}
-
-/// 連鎖の最後の段の段を、捕まえた段 `frame` から並べる。
-fn caught_at(mut chain: Raised, frame: &Frame) -> Raised {
-    if let Some(last) = chain.0.last_mut()
-        && let Some(at) = last.frames.iter().position(|item| item == frame)
-    {
-        last.frames.drain(..at);
-    }
-    chain
 }
 
 fn ascii(text: &str) -> PyStr {
@@ -533,29 +521,6 @@ pub fn ssh_settings_trusted(stdout: &[u32]) -> bool {
     true
 }
 
-/// 旧版の `Path(directory).is_dir()`(`pathlib` の `is_dir`。無い・フォルダでない・`ELOOP` などは偽、
-/// ほかの `OSError` は投げる)。
-fn is_dir(raw: &[u8], outer: &[Frame]) -> Result<bool, PyError> {
-    // pathlib の _IGNORED_ERROS: ENOENT・ENOTDIR・EBADF・ELOOP(ELOOP だけ Linux と Mac で番号が違う)。
-    const ELOOP: i32 = if cfg!(target_os = "linux") { 40 } else { 62 };
-    const IGNORED: [i32; 4] = [2, 20, 9, ELOOP];
-    let path = super::path::PurePath::new(raw).to_bytes();
-    match std::fs::metadata(OsStr::from_bytes(&path)) {
-        Ok(metadata) => Ok(metadata.is_dir()),
-        Err(error) => {
-            let errno = error.raw_os_error().unwrap_or(0);
-            if IGNORED.contains(&errno) {
-                return Ok(false);
-            }
-            Err(PyError::os(
-                [outer, &[f::RESOLVE_IS_DIR, f::PATH_IS_DIR, f::PATH_STAT]].concat(),
-                errno,
-                Some(&path),
-            ))
-        }
-    }
-}
-
 /// 旧版の `resolve_repo(directory)`(:82-93)。`outer` は `resolve_repo` を呼んだ段まで(`<module>` から)。
 pub fn resolve_repo(
     directory: &Value,
@@ -584,7 +549,8 @@ pub fn resolve_repo(
             )));
         }
     };
-    if !is_dir(raw, outer)? {
+    let path = super::path::PurePath::new(raw).to_bytes();
+    if !super::files::path_is_dir(&path, &[outer, &[f::RESOLVE_IS_DIR]].concat())? {
         return Err(PyError::issue(
             [outer, &[f::RESOLVE_NOT_DIR]].concat(),
             "--dir がディレクトリでない",
@@ -599,7 +565,7 @@ pub fn resolve_repo(
         Ok(repo) => repo,
         Err(JudgeError::GitFailed(chain)) => {
             return Err(PyError::issue_from(
-                caught_at(chain, &f::RESOLVE_JUDGE),
+                super::errors::caught_at(chain, &f::RESOLVE_JUDGE),
                 [outer, &[f::RESOLVE_GIT_FAILED]].concat(),
                 "origin のリポジトリを調べられない",
             ));
