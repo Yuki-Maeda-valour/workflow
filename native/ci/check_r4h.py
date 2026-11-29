@@ -22,11 +22,15 @@
   RLIMIT_FSIZE・信号・pid の記録・起動の途中の SIGINT の送り手)は `r4h_fixtures/launch.py`、旧版への差し込みは
   `r4h_fixtures/wrap.py`。疑似端末は util-linux の `script` に開かせ、比較器は読まない。
 - 未起動・時間切れ・件数 0 は合格にしない。場面の組ごとの件数を、機種ごとに固定した値と完全一致で確かめる。
+- Mac(APFS)は UTF-8 でない名前の作成を EILSEQ で拒む。固定の一覧(`NON_UTF8_NAME_CASES`)の場面だけ、Mac で実在の
+  名前の作成が EILSEQ か EINVAL で拒まれたら、理由つきの未実施にする(ほかの単位の前例と同じ)。件数は「流した数 + 未実施の
+  数」を固定の値と比べる。Linux では未実施を認めない。`R4H_SIMULATE_EILSEQ=1` は Linux で Mac の拒否をまねる(終了 2)。
 - 最後の行が `R4H-1: 合格` で終了 0 なら合格。
 """
 import argparse
 import concurrent.futures
 import dataclasses
+import errno
 import hashlib
 import importlib.util
 import json
@@ -295,6 +299,88 @@ def remove(path):
         if os.path.isdir(path) and not os.path.islink(path):
             unlock(path)
         shutil.rmtree(path)
+
+
+# ---------------------------------------------------------------- Mac が作れない名前(UTF-8 でない名前)
+# Mac の APFS は、UTF-8 でない名前の作成を EILSEQ で拒む。旧版にも Rust にも渡せない入力なので、ほかの単位の前例と同じく、
+# Mac で実在の名前の作成が EILSEQ か EINVAL で拒まれた場面だけを、理由つきの未実施にする(成功に数えない)。
+# ほかの errno・ほかの OS の拒否と、一覧の外の場面の作成の失敗は、今までどおり失敗にする。Linux では必ず流す。
+
+# 場面が作る UTF-8 でない名前(準備か、流す途中で作る)。
+ODD_HOST = 'na\udcffé😀"\\\x7f\x01'
+ODD_DIR = 'h\udcffé😀"\\\x7f'
+SURROGATE_STORE = 'st\udcff'
+# 未実施にしてよい場面の固定の一覧(場面の名前 → その場面が作る UTF-8 でない名前)。通常の一致 12 件と差を認めた場面 2 件。
+NON_UTF8_NAME_CASES = {'B-odd-name': ODD_HOST, 'E-realpath-surrogate': ODD_DIR,
+                       **{f'F-python-env-{index}-surrogate': SURROGATE_STORE for index in range(10)},
+                       'F-approved-locale-get': SURROGATE_STORE, 'F-approved-locale-write': SURROGATE_STORE}
+# 未実施の理由として認める errno(前例と同じ)。
+NAME_REFUSALS = (errno.EILSEQ, errno.EINVAL)
+# Linux で Mac の拒否をまねる環境変数(比較器だけが読む。子の環境には入らず、Rust は読まない)。CI では設定しない。
+# まねた回は、不一致が無くても合格にしない(終了 2)。
+SIMULATE_EILSEQ = 'R4H_SIMULATE_EILSEQ'
+
+
+class NotRun(Exception):
+    """この機械では作れない入力の場面(理由つきの未実施。成功に数えない)。"""
+
+    def __init__(self, case, name, number, simulated):
+        super().__init__(f'{case}: UTF-8 でない名前 {name!r} の作成が errno {number} で拒まれた')
+        self.case, self.name, self.errno, self.simulated = case, name, number, simulated
+
+    def line(self):
+        mark = '・模擬' if self.simulated else ''
+        return (f'R4H-1: 未実施(Mac は UTF-8 でない名前を作れない): {self.case}。名前 {self.name!r}・'
+                f'errno {self.errno}({errno.errorcode.get(self.errno, "?")}{mark})')
+
+
+def simulating():
+    value = os.environ.get(SIMULATE_EILSEQ)
+    if value is None:
+        return False
+    if value != '1':
+        raise ValueError(f'{SIMULATE_EILSEQ} は 1 だけを受け付ける: {value!r}')
+    return True
+
+
+def refuse_eilseq(path, mode):
+    raise OSError(errno.EILSEQ, os.strerror(errno.EILSEQ), path)
+
+
+def check_name(case, work, *, platform=None, make=None):
+    """一覧の場面の UTF-8 でない名前を、場面の作業フォルダで実際に作ってみる。作れたら消して戻る(そのまま流して比べる)。
+    Mac(`sys.platform == 'darwin'`)で EILSEQ か EINVAL で拒まれたときだけ、`NotRun` を投げる。ほかは、そのまま失敗にする。
+    `platform`・`make` は自己検査が差し替える。模擬の環境変数があれば、Mac が EILSEQ で拒んだことにする。"""
+    name = NON_UTF8_NAME_CASES.get(case.name)
+    if name is None:
+        return
+    simulated = platform is None and make is None and simulating()
+    if simulated:
+        platform, make = 'darwin', refuse_eilseq
+    platform = sys.platform if platform is None else platform
+    make = os.mkdir if make is None else make
+    probe = os.path.join(os.fsencode(str(work.scratch)), os.fsencode(name))
+    try:
+        make(probe, 0o700)
+    except OSError as error:
+        if platform == 'darwin' and error.errno in NAME_REFUSALS:
+            raise NotRun(case.name, os.fsencode(name), error.errno, simulated) from None
+        raise
+    os.rmdir(probe)
+
+
+def check_not_run(items, *, platform=None, simulated=False):
+    """未実施は、一覧の場面・認めた errno・Mac(か模擬)だけ。同じ場面は 1 回だけ。違えば失敗にする。"""
+    platform = sys.platform if platform is None else platform
+    if items and platform != 'darwin' and not simulated:
+        raise AssertionError(f'Mac でないのに未実施がある: {[item.case for item in items][:5]}')
+    names = [item.case for item in items]
+    outside = sorted(set(names) - set(NON_UTF8_NAME_CASES))
+    if outside or len(set(names)) != len(names):
+        raise AssertionError(f'未実施が固定の一覧の外か重複している: 外 {outside[:5]}・{len(names)} 件中 {len(set(names))} 種')
+    bad = sorted({item.errno for item in items} - set(NAME_REFUSALS))
+    if bad:
+        raise AssertionError(f'未実施の理由の errno が認めた物でない: {bad}')
 
 
 # ---------------------------------------------------------------- 場面
@@ -628,6 +714,11 @@ def run_case(case, base, fixture, *, stdlib=None, collect=None):
     root = Path(base) / re.sub(r'[^A-Za-z0-9_.-]', '_', case.name)
     remove(root)
     work = Work(root)
+    try:
+        check_name(case, work)
+    except NotRun:
+        remove(root)
+        raise
     if case.setup:
         case.setup(work)
     before_inputs = tree(work.inputs)
@@ -861,7 +952,7 @@ def forged_held(path_of):
 
 
 def cases_b():
-    odd = 'na\udcffé😀"\\\x7f\x01'
+    odd = ODD_HOST
     cases = [
         host_case('B-elf', b'\x7fELF...'),
         host_case('B-elf-short', b'\x7fEL'),
@@ -1593,7 +1684,7 @@ def rule_cases():
 
 
 def standard_odd(work):
-    odd = 'h\udcffé😀"\\\x7f'
+    odd = ODD_DIR
     write(work.inputs / odd / 'claude', b'#!', 0o755)
     write(work.inputs / 'version', b'v\n')
     write(work.inputs / 'help', b'h\n')
@@ -1702,8 +1793,8 @@ def cases_f():
                                    {'PYTHONIOENCODING': 'latin-1'}, {'PYTHONUTF8': '0'}, {'PYTHONWARNINGS': 'error'}, {'PYTHONDEVMODE': '1'},
                                    {'LC_ALL': None, 'LANG': 'C', 'PYTHONCOERCECLOCALE': 'warn'}, {'LC_ALL': None, 'LANG': 'C', 'PYTHONCOERCECLOCALE': '0'})):
         cases.append(Case(f'F-python-env-{index}-resolver', 'F', write_args(resolver='9' * 4301), setup=lambda w: standard(w), env=extra))
-        cases.append(Case(f'F-python-env-{index}-surrogate', 'F', ['proof-get', '--store', lambda w: w.s('st\udcff'), '--identity', held, '--shape', SHAPE],
-                          setup=lambda w: (standard(w), old_run(pw_args(w.t('st\udcff'), held(w), w.i('version'), w.i('help'))))
+        cases.append(Case(f'F-python-env-{index}-surrogate', 'F', ['proof-get', '--store', lambda w: w.s(SURROGATE_STORE), '--identity', held, '--shape', SHAPE],
+                          setup=lambda w: (standard(w), old_run(pw_args(w.t(SURROGATE_STORE), held(w), w.i('version'), w.i('help'))))
                           , env=extra))
     # SIGINT(差し込みの地点)。
     for site, phase, n, args in SIGINT_SITES:
@@ -1920,12 +2011,12 @@ def approved_cases():
     def get_case(name, launch=None, env=None):
         def setup(work):
             standard(work)
-            old_run(pw_args(work.t('st\udcff'), held(work), work.i('version'), work.i('help')))
-        return Case(name, 'F', ['proof-get', '--store', lambda w: w.s('st\udcff'), '--identity', held, '--shape', SHAPE],
+            old_run(pw_args(work.t(SURROGATE_STORE), held(work), work.i('version'), work.i('help')))
+        return Case(name, 'F', ['proof-get', '--store', lambda w: w.s(SURROGATE_STORE), '--identity', held, '--shape', SHAPE],
                     setup=setup, launch=launch, env=env)
 
     def write_case(name, env=None):
-        return Case(name, 'F', write_args(store='st\udcff'), setup=lambda w: standard(w), env=env, inject={'now': TIMES[0]})
+        return Case(name, 'F', write_args(store=SURROGATE_STORE), setup=lambda w: standard(w), env=env, inject={'now': TIMES[0]})
 
     cases.append(('locale', get_case('F-approved-locale-get', env={'LC_ALL': 'en_US.UTF-8'}), None))
     cases.append(('locale', write_case('F-approved-locale-write', env={'LC_ALL': 'en_US.UTF-8'}), None))
@@ -1980,10 +2071,17 @@ def run_approved(base, fixture):
     if not locale_installed('en_US.UTF-8'):
         raise Mismatch('地域設定 en_US.UTF-8 が入っていない(skip にしない。入っていないと旧版が C の地域設定に落ち、差の経路を通らない)')
     count = 0
+    not_run = []
     for kind, case, extra in approved_cases():
         root = Path(base) / case.name
         remove(root)
         work = Work(root)
+        try:
+            check_name(case, work)
+        except NotRun as item:
+            not_run.append(item)
+            remove(root)
+            continue
         if case.setup:
             case.setup(work)
         if kind == 'locale':
@@ -2003,7 +2101,7 @@ def run_approved(base, fixture):
                 raise Mismatch(f'{case.name}: Rust が /dev/null にした旧版の結果と違う')
         remove(root)
         count += 1
-    return count
+    return count, not_run
 
 
 # ---------------------------------------------------------------- 比較の前提の外(2026-11-27 21:10 の決定。Linux だけ)
@@ -2236,6 +2334,15 @@ def counts_of(cases, machine):
     return counts
 
 
+def counts_with_not_run(done, not_run, cases, machine):
+    """組ごとの流した数・未実施の数・その和。固定の値(`EXPECTED_COUNTS`)と比べるのは和で、未実施は固定の一覧の場面だけ
+    (`check_not_run`)。"""
+    by_name = {case.name: case for case in cases}
+    ran = counts_of(done, machine)
+    skipped = counts_of([by_name[item.case] for item in not_run], machine)
+    return ran, skipped, {group: ran[group] + skipped[group] for group in GROUPS}
+
+
 def check_linux_only(cases):
     names = tuple(sorted(case.name for case in cases if case.linux_only))
     if names != EXPECTED_LINUX_ONLY:
@@ -2255,11 +2362,16 @@ def check_counts(counts, machine):
 # ---------------------------------------------------------------- 標準ライブラリの一覧
 
 def collect_stdlib(cases, base, fixture, jobs):
+    """一覧の値と、この機械で作れない入力の場面(未実施)を返す。未実施は捨てずに返す(`stdlib_not_run_exit` が止める)。"""
     collected = []
+    not_run = []
     with concurrent.futures.ThreadPoolExecutor(jobs) as pool:
         futures = [pool.submit(collect_one, case, base, fixture) for case in cases]
         for future in futures:
-            collected.extend(future.result())
+            try:
+                collected.extend(future.result())
+            except NotRun as item:
+                not_run.append(item)
     stdlib_dir = sysconfig.get_paths()['stdlib']
     files, extensions, other = classify_modules(collected, stdlib_dir)
     return {
@@ -2269,13 +2381,27 @@ def collect_stdlib(cases, base, fixture, jobs):
         'files': {rel: hashlib.sha256((Path(stdlib_dir) / rel).read_bytes()).hexdigest() for rel in sorted(files)},
         'extensions': dict(sorted(extensions.items())),
         'outside': sorted(other),
-    }
+    }, not_run
 
 
 def collect_one(case, base, fixture):
     collected = []
     run_case(case, base, fixture, collect=collected)
     return collected
+
+
+def stdlib_not_run_exit(not_run, simulated):
+    """標準ライブラリの一覧を作る・確かめる道の止め。未実施の場面があるか、まねた回なら、一覧を書かず・照らさずに、
+    未実施の行を出して 0 以外で終わる(まねた回は 2、それ以外は 1)。どちらでもなければ None(そのまま進む)。"""
+    if not not_run and not simulated:
+        return None
+    for item in sorted(not_run, key=lambda item: item.case):
+        print(item.line())
+    if simulated:
+        print(f'R4H-1: 模擬の確かめ: 標準ライブラリの一覧は作らない・確かめない({SIMULATE_EILSEQ}=1。未実施 {len(not_run)} 件)')
+        return 2
+    print(f'R4H-1: 未実施 {len(not_run)} 件があるので、標準ライブラリの一覧は作らない・確かめない(一覧は Linux で作る)')
+    return 1
 
 
 # ---------------------------------------------------------------- 実行
@@ -2306,6 +2432,7 @@ def run_all(cases, base, fixture, jobs, deadline):
     stdlib = stdlib_expectation()
     failures = []
     done = []
+    not_run = []
     with concurrent.futures.ThreadPoolExecutor(jobs) as pool:
         futures = {pool.submit(run_case, case, base, fixture, stdlib=stdlib): case for case in cases}
         for future in concurrent.futures.as_completed(futures):
@@ -2313,11 +2440,13 @@ def run_all(cases, base, fixture, jobs, deadline):
             try:
                 future.result()
                 done.append(case)
+            except NotRun as item:
+                not_run.append(item)
             except (Mismatch, AssertionError, OSError, ValueError, RuntimeError) as error:
                 failures.append((case.name, str(error)))
             if time.monotonic() > deadline:
                 raise AssertionError('1 回の比較の内側の上限(35 分)を超えた')
-    return done, failures
+    return done, failures, not_run
 
 
 def main(argv=None):
@@ -2334,6 +2463,9 @@ def main(argv=None):
     args = parser.parse_args(argv)
     global REQUIRE_USERNS
     REQUIRE_USERNS = args.require_userns
+    simulated = simulating()
+    if simulated:
+        print(f'R4H-1: 模擬: {SIMULATE_EILSEQ}=1(Mac が UTF-8 でない名前を EILSEQ で拒んだことにする。不一致が無くても合格にしない)')
     FIXTURE = fixture_path(args.fixture)
     started = time.monotonic()
     deadline = started + INNER_TIMEOUT
@@ -2346,7 +2478,10 @@ def main(argv=None):
     with tempfile.TemporaryDirectory(prefix='r4h-') as folder:
         base = Path(os.path.realpath(folder))
         if args.write_stdlib or args.check_stdlib:
-            value = collect_stdlib(selected, base, FIXTURE, args.jobs)
+            value, stdlib_not_run = collect_stdlib(selected, base, FIXTURE, args.jobs)
+            code = stdlib_not_run_exit(stdlib_not_run, simulated)
+            if code is not None:
+                return code
             text = json.dumps(value, ensure_ascii=False, indent=1, sort_keys=True) + '\n'
             if args.write_stdlib:
                 STDLIB_JSON.write_text(text, encoding='utf-8')
@@ -2360,16 +2495,18 @@ def main(argv=None):
             return 0
         if args.only:
             only = [case for case in selected if args.only in case.name]
-            done, failures = run_all(only, base, FIXTURE, args.jobs, deadline)
+            done, failures, not_run = run_all(only, base, FIXTURE, args.jobs, deadline)
             for name, message in sorted(failures):
                 print(f'R4H-1: 不一致: {name}: {message}')
-            print(f'R4H-1: 絞り込み {len(only)} 件・一致 {len(done)} 件・不一致 {len(failures)} 件(合格の判定はしない)')
+            for item in sorted(not_run, key=lambda item: item.case):
+                print(item.line())
+            print(f'R4H-1: 絞り込み {len(only)} 件・一致 {len(done)} 件・未実施 {len(not_run)} 件・不一致 {len(failures)} 件(合格の判定はしない)')
             return 1 if failures or not only else 2
         self_checks = run_self_checks(args.no_selftest)
         mapped = check_mapping([case.name for case in cases])
         print(f'R4H-1: 場面 {len(selected)} 件を流す(並び {args.jobs}・{MACHINE})')
         run_started = time.monotonic()
-        done, failures = run_all(selected, base, FIXTURE, args.jobs, deadline)
+        done, failures, not_run = run_all(selected, base, FIXTURE, args.jobs, deadline)
         run_elapsed = time.monotonic() - run_started
         for name, message in sorted(failures):
             print(f'R4H-1: 不一致: {name}: {message}')
@@ -2378,18 +2515,25 @@ def main(argv=None):
         special_started = time.monotonic()
         cross = cross_reading(base, FIXTURE)
         boundary = boundary_checks(base, FIXTURE)
-        approved = run_approved(base, FIXTURE)
+        approved, approved_not_run = run_approved(base, FIXTURE)
         outside = run_outside(base, FIXTURE) if IS_LINUX else None
         startup = startup_sigint(base, FIXTURE) if IS_LINUX else None
         special_elapsed = time.monotonic() - special_started
-    counts = counts_of(done, MACHINE)
+    check_not_run(not_run + approved_not_run, simulated=simulated)
+    counts, skipped_counts, totals = counts_with_not_run(done, not_run, cases, MACHINE)
     if sum(counts.values()) == 0:
         raise AssertionError('比べた場面が 0 件')
-    check_counts(counts, MACHINE)
+    check_counts(totals, MACHINE)
     elapsed = time.monotonic() - started
     print('R4H-1: 組ごとの通常の一致 ' + '・'.join(f'{group} {counts[group]}' for group in GROUPS) + f'(計 {sum(counts.values())})')
-    print(f'R4H-1: 相互の読み {cross} 件・境界の印 {boundary} 件・差を認めた場面 {approved} 件(通常の一致に数えない)・旧テストの対応 {mapped} 件'
-          f'・自己検査 {"省略" if args.no_selftest else f"{self_checks} 件"}')
+    if not_run:
+        print('R4H-1: 組ごとの未実施 ' + '・'.join(f'{group} {skipped_counts[group]}' for group in GROUPS) + f'(計 {sum(skipped_counts.values())}。'
+              f'流した数 + 未実施の数 = 固定の値 {sum(totals.values())})')
+    for item in sorted(not_run + approved_not_run, key=lambda item: item.case):
+        print(item.line())
+    approved_mark = f'・未実施 {len(approved_not_run)} 件' if approved_not_run else ''
+    print(f'R4H-1: 相互の読み {cross} 件・境界の印 {boundary} 件・差を認めた場面 {approved} 件{approved_mark}(通常の一致に数えない)'
+          f'・旧テストの対応 {mapped} 件・自己検査 {"省略" if args.no_selftest else f"{self_checks} 件"}')
     for case in skipped:
         print(f'R4H-1: この機種では流さない(Linux だけ): {case.name}。理由: {case.linux_only}')
     if outside is not None:
@@ -2417,6 +2561,9 @@ def main(argv=None):
     soft, hard = __import__('resource').getrlimit(__import__('resource').RLIMIT_NOFILE)
     print(f'R4H-1: 受け継いだ RLIMIT_NOFILE(比較器は設定しない): soft {soft}・hard {hard}')
     print(f'R4H-1: 所要時間 場面 {run_elapsed:.1f} 秒・特別な場面 {special_elapsed:.1f} 秒・全体 {elapsed:.1f} 秒')
+    if simulated:
+        print(f'R4H-1: 模擬の確かめ: 不一致なし({SIMULATE_EILSEQ}=1。正式の合格ではない)')
+        return 2
     print('R4H-1: 合格')
     return 0
 

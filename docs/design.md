@@ -2660,6 +2660,13 @@ APIは [native/README.md](../native/README.md#environment-guardの環境照合s2
 - 比較の場面のうち37件は、Linuxだけの印を付けた(疑似端末の幅・2 GiBの読み切り・実時間の期限・`/dev/full`・待たずに書くパイプ)。理由は比較器の各場面の`linux_only`にある。
 - 起動の途中の`SIGINT`の場面と、比較の前提の外の①②は、Linuxだけで流す。①②はglibcの未定義の読み取りに当たる入力で、MacはRustも旧Pythonと同じlibcを呼ぶので当たらない。
 - Macで確かめていないこと(CIで初めて流れる): `errno`の番号と文・リンクのerrno・パイプの溜める所の大きさ・`st_dev`の符号・既定の地域設定・Macの件数(組ごとに固定した値)。
+- Macは、UTF-8でない名前を作る14件を、理由つきの未実施にすることがある(2026-11-29の管理担当の判断。R4Aの残り・R4D-1・R4D-2・R4U・R4Gなど、ほかの単位の前例と同じ扱い)。
+  - 理由: MacのAPFS(Macのファイルの仕組み)は、UTF-8でない名前の作成を`EILSEQ`で拒む。旧版にもRustにも渡せない入力なので、旧版とRustの差を認める話ではない。
+  - 対象は、固定の一覧(`check_r4h.py`の`NON_UTF8_NAME_CASES`)の14件である。通常の一致の12件(組B 1件・組E 1件・組F 10件)と、差を認めた場面の2件(`F-approved-locale-get`・`F-approved-locale-write`)。
+  - Mac(`sys.platform == 'darwin'`)で、その名前の作成が`EILSEQ`か`EINVAL`で拒まれたときだけ、未実施にする。作れたときは、そのまま流して比べる。
+  - ほかのerrno・ほかのOSの拒否と、一覧の外の場面の作成の失敗は、今までどおり失敗にする。Linuxでは未実施を認めない。
+  - Macの件数(通常の一致の1,717件)は、流した数と未実施の数の和である。組ごとに、和を固定の値と完全一致で比べる。
+  - 場面の名前・流し方・模擬の環境変数(`R4H_SIMULATE_EILSEQ`)は、[testing.mdのR4H-1の比較](testing.md#r4h-1の比較)にある。
 
 #### R4H-2・R4H-3への引き継ぎ
 

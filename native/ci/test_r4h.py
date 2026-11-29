@@ -6,7 +6,9 @@
 偽の実行物は、旧版を流してから結果を 1 か所だけ変える Python のスクリプト(Rust の実行物は使わない。入口は `TZ` を控える sh)。
 """
 import dataclasses
+import errno
 import importlib.util
+import io
 import json
 import os
 from pathlib import Path
@@ -16,6 +18,7 @@ import sys
 import tempfile
 import textwrap
 import unittest
+from unittest import mock
 
 subject = None
 HERE = Path(__file__).resolve().parent
@@ -39,6 +42,18 @@ def result(code=0, out=b'', err=b'', timeout=False):
 def side(code=0, out=b'', err=b'', tree=None, pid=None, start=0.0, end=0.0):
     m = get_subject()
     return m.SideResult(result(code, out, err), tree if tree is not None else {b'.': ('directory', 0o700, None)}, pid, start, end, None, {})
+
+
+def created_link_mode():
+    """今作るリンクの権限の期待。`tree()` の読みとは別に、機械ごとに決める。Linux のリンクは、いつも 0o777。
+    Mac のリンクは、作ったときの umask で決まる(0o777 & ~umask。CI の umask 022 なら 0o755)。"""
+    if sys.platform.startswith('linux'):
+        return 0o777
+    if sys.platform == 'darwin':
+        mask = os.umask(0o077)  # umask は、変えないと読めない。すぐ戻す(自己検査は比較の並びより前に、1 本で流れる)
+        os.umask(mask)
+        return 0o777 & ~mask
+    raise AssertionError('リンクの権限の期待を決めていない機械: ' + sys.platform)
 
 
 # ---------------------------------------------------------------- 部品
@@ -128,6 +143,7 @@ class Parts(unittest.TestCase):
             (root / 'd').mkdir(parents=True)
             (root / 'f').write_bytes(b'x')
             (root / 'f').chmod(0o640)
+            link_mode = created_link_mode()
             os.symlink('f', root / 'l')
             os.mkfifo(root / 'p')
             (root / 'u').mkdir()
@@ -145,17 +161,131 @@ class Parts(unittest.TestCase):
             os.close(fd)
             value = self.m.tree(root)
             self.assertEqual(value[b'f'], ('file', 0o640, b'x'))
-            self.assertEqual(value[b'l'], ('symlink', 0o777, b'f'))
+            self.assertEqual(value[b'l'], ('symlink', link_mode, b'f'))
             self.assertEqual(value[b'p'][0], 'fifo')
             self.assertEqual(value[b'u'], ('directory', 0, b'<unreadable>'))
             self.assertEqual(len([k for k in value if k.startswith(b'd/')]), 25)
             copy = Path(folder, 'c')
             (root / 'u').chmod(0o700)
+            if sys.platform.startswith('linux'):
+                self.assertIn(os.mkfifo, os.supports_dir_fd)  # Linux は、名前付きパイプも写すことを必ず確かめる
+            if os.mkfifo not in os.supports_dir_fd:
+                # mkfifoat を持たない Python では、`copy_tree` は名前付きパイプを写せない(テンプレートに名前付きパイプを置く場面は無い)。
+                # CI の Mac arm64 の本家 3.10.11 がこれに当たると判断した。根拠は、公開の配布物 actions/python-versions 3.10.11 の arm64
+                # (python.org の universal2)の pyconfig.h が `/* #undef HAVE_MKFIFOAT */`(x64 は `HAVE_MKFIFOAT 1`)であること。
+                # CI ではまだこの道まで流れていない(未確認)。写せないことを確かめてから、名前付きパイプを除いて残りを写す。
+                with self.assertRaises(NotImplementedError):
+                    self.m.copy_tree(root, Path(folder, 'c-fifo'))
+                self.m.remove(Path(folder, 'c-fifo'))
+                (root / 'p').unlink()
             self.m.copy_tree(root, copy)
             self.assertEqual(self.m.tree(copy), self.m.tree(root))
             (root / 'u').chmod(0)
             self.m.remove(root)
             self.assertFalse(root.exists())
+
+    def test_non_utf8_names_are_not_run_only_on_mac_with_eilseq_or_einval(self):
+        def refuse(number):
+            def make(path, mode):
+                raise OSError(number, os.strerror(number), path)
+            return make
+        with tempfile.TemporaryDirectory() as folder, mock.patch.dict(os.environ):
+            os.environ.pop(self.m.SIMULATE_EILSEQ, None)  # 模擬の回の自己検査でも、本当の動きを確かめる
+            work = self.m.Work(folder)
+            listed = self.m.Case('B-odd-name', 'B', [])
+            for number in (errno.EILSEQ, errno.EINVAL):
+                with self.assertRaises(self.m.NotRun) as caught:
+                    self.m.check_name(listed, work, platform='darwin', make=refuse(number))
+                got = caught.exception
+                self.assertEqual((got.case, got.name, got.errno, got.simulated), ('B-odd-name', os.fsencode(self.m.ODD_HOST), number, False))
+                self.assertIn(errno.errorcode[number], got.line())
+            # ほかの errno と、Mac でない機械の拒否は、未実施にしない(そのまま失敗にする)。
+            for platform, number in (('darwin', errno.EACCES), ('darwin', errno.ENAMETOOLONG), ('linux', errno.EILSEQ), ('linux', errno.EINVAL)):
+                with self.assertRaises(OSError) as caught:
+                    self.m.check_name(listed, work, platform=platform, make=refuse(number))
+                self.assertEqual(caught.exception.errno, number)
+            # 一覧の外の場面は、作ってみない(準備の失敗は、今までどおり失敗にする)。
+            calls = []
+            self.m.check_name(self.m.Case('B-elf', 'B', []), work, platform='darwin', make=lambda path, mode: calls.append(path))
+            self.assertEqual(calls, [])
+            if self.m.IS_LINUX:
+                self.m.check_name(listed, work)  # Linux は作れる。作ったら消して、そのまま流す
+                self.assertEqual(os.listdir(work.scratch), [])
+            # 模擬: Mac が EILSEQ で拒んだことにする(名前は作らない)。1 のほかの値は止める。
+            os.environ[self.m.SIMULATE_EILSEQ] = '1'
+            with self.assertRaises(self.m.NotRun) as caught:
+                self.m.check_name(listed, work)
+            self.assertEqual((caught.exception.errno, caught.exception.simulated), (errno.EILSEQ, True))
+            self.assertIn('模擬', caught.exception.line())
+            self.assertEqual(os.listdir(work.scratch), [])
+            os.environ[self.m.SIMULATE_EILSEQ] = 'yes'
+            with self.assertRaises(ValueError):
+                self.m.check_name(listed, work)
+
+    def test_not_run_is_limited_to_the_fixed_list_and_keeps_the_fixed_counts(self):
+        def item(case, number=errno.EILSEQ):
+            return self.m.NotRun(case, b'x', number, False)
+        listed = sorted(self.m.NON_UTF8_NAME_CASES)
+        self.m.check_not_run([item(name) for name in listed], platform='darwin')
+        self.m.check_not_run([], platform='linux')
+        self.m.check_not_run([item('B-odd-name')], platform='linux', simulated=True)
+        for items, platform in (([item('B-odd-name')], 'linux'), ([item('B-elf')], 'darwin'),
+                                ([item('B-odd-name'), item('B-odd-name')], 'darwin'), ([item('B-odd-name', errno.EACCES)], 'darwin')):
+            with self.assertRaises(AssertionError, msg=str(items)):
+                self.m.check_not_run(items, platform=platform)
+        # 固定の件数は「流した数 + 未実施の数」と比べる。未実施を数えないと止まる。
+        cases = self.m.all_cases()
+        normal = [name for name in listed if not name.startswith('F-approved-')]
+        for machine in ('linux', 'mac'):
+            ran, skipped, totals = self.m.counts_with_not_run([case for case in cases if case.name not in normal],
+                                                              [item(name) for name in normal], cases, machine)
+            self.m.check_counts(totals, machine)
+            self.assertEqual(skipped, {'A': 0, 'B': 1, 'C': 0, 'D': 0, 'E': 1, 'F': 10})
+            with self.assertRaises(AssertionError):
+                self.m.check_counts(ran, machine)
+
+    def test_the_stdlib_list_is_not_written_or_checked_with_not_run_cases(self):
+        """標準ライブラリの一覧を作る・確かめる道は、未実施を捨てない。行を出して 0 以外で終わる(まねた回は 2・ほかは 1)。"""
+        listed = self.m.Case('B-odd-name', 'B', [])
+        with tempfile.TemporaryDirectory() as folder, mock.patch.dict(os.environ):
+            os.environ[self.m.SIMULATE_EILSEQ] = '1'
+            value, not_run = self.m.collect_stdlib([listed], Path(folder), None, 1)  # 準備の前に止まるので、実行物は要らない
+        self.assertEqual([(item.case, item.errno) for item in not_run], [('B-odd-name', errno.EILSEQ)])
+        self.assertEqual(value['files'], {})
+        for items, simulated, code in ((not_run, True, 2), (not_run, False, 1), ([], True, 2), ([], False, None)):
+            with mock.patch('sys.stdout', new_callable=io.StringIO) as out:
+                self.assertEqual(self.m.stdlib_not_run_exit(items, simulated), code)
+            printed = out.getvalue()
+            self.assertEqual('B-odd-name' in printed, bool(items))
+            self.assertEqual(printed == '', code is None)
+
+    def test_the_fixed_list_names_the_cases_that_make_non_utf8_names(self):
+        cases = {case.name: case for case in self.m.all_cases()}
+        approved = {case.name: case for _, case, _ in self.m.approved_cases()}
+        listed = self.m.NON_UTF8_NAME_CASES
+        self.assertEqual(len(listed), 14)
+        self.assertEqual(sorted(name for name in listed if name in approved), ['F-approved-locale-get', 'F-approved-locale-write'])
+        for name, value in listed.items():
+            case = cases.get(name) or approved.get(name)
+            self.assertIsNotNone(case, name)
+            self.assertIsNone(case.linux_only, name)  # Linux だけの場面は Mac で流さないので、一覧に入れない
+            with self.assertRaises(UnicodeEncodeError):
+                value.encode('utf-8')
+        if not self.m.IS_LINUX:
+            return  # Mac は名前を作れない(skip にすると比較器が自己検査を不合格にする)
+        with tempfile.TemporaryDirectory() as folder:
+            for name, value in sorted(listed.items()):
+                case = cases.get(name) or approved.get(name)
+                work = self.m.Work(Path(folder, name))
+                case.setup(work)
+                parts = set()
+                for top in (work.inputs, work.template):
+                    for rel in self.m.tree(top):
+                        parts.update(rel.split(b'/'))
+                args = [self.m.resolve(arg, work) for arg in case.args]
+                passed = [arg for arg in args if isinstance(arg, str) and os.fsencode(arg).split(b'/')[-1] == os.fsencode(value)]
+                self.assertTrue(os.fsencode(value) in parts or passed, name)  # 準備で作るか、流す途中で作る(置き場の引数)
+                self.m.remove(work.root)
 
     def test_counts_and_linux_only_list(self):
         cases = self.m.all_cases()
