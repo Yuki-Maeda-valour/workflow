@@ -652,3 +652,18 @@ Macの実機のCIで確かめることは次のとおりです(Linuxの手元で
 - `go`の待ちの上限`GO_TIMEOUT_MAC`の境目: 100000000以下と100000002以上を使います。100000001は旧版でも揺れると推測しています(未確認)。
 - 機種ごとの項目数(Mac 197項目。今の値は`check_s2e.py`の`EXPECTED_ITEMS`)が完全一致し、項目ごとにRustを起動した比較が1件以上あること。
 - 木の深さの端の比較は、Macでは流しません(`DEEP_REASON`でLinuxだけの印)。Macの`PATH_MAX`(1024)では約990段の絶対パスを作れないという推測で、Macでは未確認のままです。
+
+## R4H-1の必須比較と検査用実行物
+
+- `check_r4h.py`は、#550のhost-checkの6コマンドと9コマンドの引数の解析の比較器です。旧版と`r4h_contract`を同じ入力で順に流し、全バイトを比べます。
+  - 比較器自身の検査は`test_r4h.py`です。比較の前に流します(`--no-selftest`で省けますが、CIは省きません)。
+  - 固定期待と起動の補助は`r4h_fixtures/`にあります。引数の解析の固定期待(`args_cases.json`。旧版から`gen_args.py`で作ります。`gen_args.py --check`で、今の旧版から作った内容と同じかを確かめます)・旧版への差し込みの包み(`wrap.py`)・起動の形を整える補助(`launch.py`)・旧テストの対応(`test_mapping.json`)・標準ライブラリの一覧(`stdlib.json`)です。
+- 流し方・必要な環境・件数・時間は [testing.md の R4H-1 の比較](../../docs/testing.md#r4h-1の比較)にあります。
+- CIでは、新しい必須ジョブ`r4h`(`build`の後の4機種)と`r4h-universal`(`combine`の後のMac 2機種)で流します。
+  - `build.py r4h`: 2回のビルドの`r4h_contract`が同じことを`cmp`で確かめてから、1回目の1本で比べます(#516)。
+  - `build.py r4h-universal`: 署名と、CPUが`arm64 x86_64`であることを確かめてから比べます。
+  - Linuxでは、比較の前に、AppArmorが止めている利用者の名前空間を許し(R4Gと同じ)、地域設定`en_US.UTF-8`が無ければ作ります(`r4h_prepare`)。比較器には`--require-userns`を付けます。
+  - 上限: ジョブは45分ずつ(`check_workflow.py`の`R4H_TIMEOUTS`)です。内側の上限の35分(`build.py`の`R4H_TIMEOUT`)は、比較器の起動の全体(比較器自身の検査・通常の場面・特別な場面)に掛かります。比較器は、通常の場面を流す間だけ、起動から35分の期限(`INNER_TIMEOUT`)を見て止まります。
+  - 35分の根拠: 作業機のLinux x86_64の1回は81.6〜238秒(負荷で変わる。2026-11-28)で、負荷の下の最大の238秒×8が約31.7分です。8は、S2Eの節の見積りのCIのMacの遅さ(手元の5.3〜7.9倍)の上端です。CIの実測で見直します。
+- `build`の品質の工程は、`r4h_contract`の単体検査を`-- --skip environment_guard::`で流します(S2Eのテストは`s2e_contract`で流します)。
+- `r4h_contract`は配布物に入れません(`make_dist.py`の配る物の一覧に無いことを、`test_native_ci.py`の`R4HConnectionTests`が確かめます)。

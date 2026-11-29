@@ -356,6 +356,8 @@ pub fn os_strerror(code: i32) -> String {
 }
 
 /// `date '+%Y-%m-%d %H:%M:%S'`: local time of the process time zone.
+// libc の musl の `time_t` の非推奨の警告を外す(この対象では値は i64 のまま)。
+#[allow(deprecated)]
 pub fn local_time() -> String {
     let now = match std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH) {
         Ok(after) => after.as_secs() as libc::time_t,
