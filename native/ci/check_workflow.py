@@ -74,6 +74,10 @@ def native_build_command(command):
     match = match or re.match(r"python3 -B native/ci/build\.py" r" (r4a-rest-universal|r4a-rest)(?: |$)", command)
     # S2E(#470)の比較も、別のジョブ(s2e・s2e-universal)で流す。
     match = match or re.match(r"python3 -B native/ci/build\.py" r" (s2e-universal|s2e)(?: |$)", command)
+    # R4D-3(#485)の比較も、build の後の専用ジョブ(r4d3)で流す。
+    match = match or re.match(r"python3 -B native/ci/build\.py" r" (r4d3)(?: |$)", command)
+    # R4D-2(#484)の比較も、build の後の専用ジョブ(r4d2)で流す。
+    match = match or re.match(r"python3 -B native/ci/build\.py" r" (r4d2)(?: |$)", command)
     # D2(#542)の製品の実行ファイルでの比較も、別のジョブ(d2・d2-universal)で流す。
     match = match or re.match(r"python3 -B native/ci/build\.py" r" (d2-universal|d2)(?: |$)", command)
     return match[1] if match else None
@@ -106,6 +110,8 @@ REQUIRED_NATIVE_JOBS = (
     "r4c-universal",
     "s2e",
     "s2e-universal",
+    "r4d3",
+    "r4d2",
     "d2",
     "d2-universal",
 )
@@ -141,6 +147,8 @@ S2E_JOBS = (
 # 98 秒に対し 3.2 倍)、R4A の残りは Mac x86_64 298.8 秒 / Linux x86_64 117.1 秒 = 2.55 倍。手元の Mac の経路の模擬 326 秒に
 # 5.3〜7.9 倍を当てると 1 回約 29〜43 分(推測)。倍率の出典と見積りは native/ci/README.md の S2E の節。CI の実測で見直す。
 S2E_TIMEOUTS = {"s2e": 120, "s2e-universal": 60}
+# R4D-3(#485)の比較のジョブの上限(分)。R4D-1 の r4d1 と同じ 30 分(build.py の R4D3_TIMEOUT 1800 秒より先にジョブの上限に当たる)。
+R4D3_TIMEOUTS = {"r4d3": 30}
 # D2(#542)の製品の実行ファイルでの比較のジョブ。d2 は Linux の 2 機種(新しい読み込み器は memfd を使う)、d2-universal は Mac の 2 機種。
 D2_JOBS = (
     ("d2", "d2", {"linux-x86_64", "linux-arm64"}, "build"),
@@ -243,6 +251,8 @@ def check_document(document):
         native_timeouts.update(S3D_TIMEOUTS)
         # R4D-1 の比較は build の後の専用ジョブで流す。上限は 30 分。
         native_timeouts["r4d1"] = 30
+        # R4D-2 の比較も build の後の専用ジョブで流す。上限は 30 分。
+        native_timeouts["r4d2"] = 30
         # R4Gは時間の枠に入らないので、別のジョブ(r4g・r4g-universal)で比較する(2026-11-12 12:59 の決定)。
         native_timeouts.update(R4G_TIMEOUTS)
         # R4Eも時間の枠に入らないので、別のジョブ(r4e・r4e-universal)で比較する。
@@ -255,6 +265,8 @@ def check_document(document):
         native_timeouts.update({"r4c": 30, "r4c-universal": 30})
         # S2E(#470)の比較も別のジョブ(s2e・s2e-universal)で流す。
         native_timeouts.update(S2E_TIMEOUTS)
+        # R4D-3(#485)の比較も別のジョブ(r4d3)で流す。
+        native_timeouts.update(R4D3_TIMEOUTS)
         # D2(#542)の製品の実行ファイルでの比較も別のジョブ(d2・d2-universal)で流す。
         native_timeouts.update(D2_TIMEOUTS)
         steps = job.get("steps")
@@ -306,6 +318,9 @@ def check_document(document):
                                and native_build_command(step.get("run")) in R4A_REST_OPERATIONS]
         comparison_indices += [index for index, step in enumerate(steps) if isinstance(step, dict)
                                and native_build_command(step.get("run")) in S2E_TIMEOUTS]
+        comparison_indices += [index for index, step in enumerate(steps) if isinstance(step, dict)
+                               and native_build_command(step.get("run")) in R4D3_TIMEOUTS]
+        comparison_indices += [index for index, step in enumerate(steps) if isinstance(step, dict) and native_build_command(step.get("run")) == "r4d2"]
         comparison_indices += [index for index, step in enumerate(steps) if isinstance(step, dict)
                                and native_build_command(step.get("run")) in D2_TIMEOUTS]
         python_indices = [index for index, step in enumerate(steps) if isinstance(step, dict)
