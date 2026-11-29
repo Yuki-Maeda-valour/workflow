@@ -918,12 +918,12 @@ for s in plugins/dev-workflow/skills/*/scripts; do [ -d "$s" ] && grep -rhoE "$V
 ### 共通の終了値と入出力(C0a)
 
 [Issue #453](https://github.com/Yuki-Maeda-valour/workflow/issues/453)で、C0の最初の共通部品を開発用ソースへ実装した。
-配布物と呼び出し元は段階 1b のまま。C0aの完了は、C0全体や段階 2 の完了を意味しない。
+#453では、配布物と既存の呼び出し元を変えなかった。D2(#542)からは、製品のCLIの共通の入出力として、配る実行物に入っている。C0aの完了は、C0全体や段階 2 の完了を意味しない。
 
 | 依存順 | 対象 | 状態 |
 |---|---|---|
-| C0a | 数値の終了値、途中出力と `flush`、生バイトの入出力 | 実装済み。未配布 |
-| C0b | 処理量と時間の上限、開いたファイル実体の保持、再検査、必要な比較補助 | #456で実装済み。未配布 |
+| C0a | 数値の終了値、途中出力と `flush`、生バイトの入出力 | 実装済み。D2(#542)から、製品のCLIの共通の入出力として配る実行物に入っている |
+| C0b | 処理量と時間の上限、開いたファイル実体の保持、再検査、必要な比較補助 | #456で実装済み。D2(#542)から、上限の部品(`Budget`)を配る実行物の`environment-guard`が、保持実体の部品(`dev_workflow_platform::fs`)を`loop-state`が使う |
 | C0c | 単一子の実行と回収、数値の終了とシグナル終了の区別、必要な比較補助 | #458で実装済み。未配布 |
 
 - `ExitCode` は0〜255を無変換で保持する。数値の終了値をシグナル終了へ変換する処理は加えない。
@@ -942,7 +942,7 @@ for s in plugins/dev-workflow/skills/*/scripts; do [ -d "$s" ] && grep -rhoE "$V
 ### 処理量と時間の上限・保持実体の検査(C0b)
 
 [Issue #456](https://github.com/Yuki-Maeda-valour/workflow/issues/456)で、開発用の共通部品と専用比較を実装した。
-配布と既存の呼び出し元は段階 1b・プラグイン v4.53.0 のまま。単一子の実行と回収は下のC0cに記す。
+#456では、配布物と既存の呼び出し元を変えなかった。D2(#542)からは、上限の部品(`dev_workflow_core::budget`の`Budget`)を配る実行物の`environment-guard`が使い、保持実体の部品(`dev_workflow_platform::fs`の`HeldDir`・`HeldFile`・`FileSnapshot`・`SnapshotMatch`・`FsError`)を`loop-state`が使う。単一子の実行と回収は下のC0cに記す。
 
 - `core::budget` の `Budget` は、呼出元が決めた上限と絶対期限を保持する。既定値・リセット・期限の延長は持たない。
   - 項目数と総バイト数は加算後に上限を検査する。拒否した場合も消費量を戻さない。整数の桁あふれは保持し、後続の両方の加算を拒否する。
@@ -962,7 +962,7 @@ for s in plugins/dev-workflow/skills/*/scripts; do [ -d "$s" ] && grep -rhoE "$V
 #### #454・R4Sへ引き継ぐ境界
 
 [Issue #454](https://github.com/Yuki-Maeda-valour/workflow/issues/454)の読取り・上限・再検査の要件は、次の範囲まで共通部品で満たした。
-R4Sの取得済みバイト列を扱う純粋部品は、下の [R4Sの節](#loop-state用の純粋部品r4s)に記す。C0bからの接続と、S2Lの用途別の状態観測・走査は後続の作業である。
+R4Sの取得済みバイト列を扱う純粋部品は、下の [R4Sの節](#loop-state用の純粋部品r4s)に記す。#456の時点では、C0bからの接続と、S2Lの用途別の状態観測・走査は後続の作業だった。S2L(#468)で状態観測と走査を実装し、D2(#542)で製品の`loop-state`として登録した。C0bの部品は、D2から製品が使う(保持実体の部品`dev_workflow_platform::fs`を`loop-state`が、上限の部品`Budget`を`environment-guard`が使う)。
 
 | 今回実装・検査した範囲 | 後続の呼出元が決めて守る範囲 |
 |---|---|
@@ -1001,6 +1001,7 @@ YAML解析・機密指定・状態保存・走査・子プロセス監督・配�
 
 [Issue #454](https://github.com/Yuki-Maeda-valour/workflow/issues/454)は調査と互換条件の記録である。
 [Issue #462](https://github.com/Yuki-Maeda-valour/workflow/issues/462)で、R4Sのうちloop-state用YAML解析・機密指定・glob照合を開発用ソースへ実装した。
+#462では公開CLI・配布・呼出元を変えなかった。D2(#542)からは、この部品(同梱のYAML解析の`workflow-yaml-parser`を含む)を配る実行物の`loop-state`が使い、文字番号の列(`CodepointString`)を`environment-guard`も使う。
 `core::loop_state`は渡された入力だけを使う。ファイル・Git・環境・時刻を読み取らず、外部Pythonを起動しない。
 
 ```text
@@ -1057,7 +1058,7 @@ YAML解析・機密指定・状態保存・走査・子プロセス監督・配�
 ### 本文の正規化と確認用の値(R4A task-digest)
 
 [Issue #460](https://github.com/Yuki-Maeda-valour/workflow/issues/460)で、`task-digest.py`と同じ本文正規化・確認用の値・引数・入出力を開発用Rustソースへ実装した。
-製品CLIの登録表とhelpへは接続していない。配布と既存の呼び出し元は段階1b・プラグインv4.53.0のままである。
+製品CLIの登録表とhelpへは接続していない。`task-digest`のコマンドは、配る実行物に入っていない(D2〈#542〉からは、端末の幅を読む部品`dev_workflow_platform::task_digest::stdout_columns`だけを、配る実行物の`loop-state`が使う)。
 
 - `cli/src/commands/task_digest/`が、UTF-8の確認、本文の正規化、SHA-256の先頭16桁、引数の診断、専用の出力処理を持つ。
 - 先頭BOMは1個だけ除く。CRLF・CRをLFへ変え、LFで分割する。各行末の半角スペースとTABだけを除く。
@@ -1089,7 +1090,7 @@ APIは [native/README.md](../native/README.md#本文の正規化と確認用の�
 ### origin判定とGit設定の確認値(R4B)
 
 [Issue #461](https://github.com/Yuki-Maeda-valour/workflow/issues/461)で、`origin-repo.py`と`git-config-digest.py`を開発用Rustソースへ移した。
-製品CLIの登録表・help・既存呼出元へは未接続であり、未配布である。配布は段階1b・プラグインv4.53.0のまま。
+製品CLIの登録表・help・既存呼出元へは未接続である。2つのコマンドは、配る実行物に入っていない(D2〈#542〉からは、端末の幅を読む部品`dev_workflow_platform::r4b_process::stdout_columns`を配る実行物の`environment-guard`が使い、印字できる文字の表`r4b_support/unicode.rs`を`loop-state`が使う)。
 
 - `cli/src/commands/origin_repo/`がoriginを判定する。JSONは`origin`・`same`・`repo`・`form`・`vcs`・`reason`・`push_url_sha256`の順の7項目を保つ。
 - Gitは`remote`→`remote.origin.vcs`→fetch URL→push URL→同一先の判定→必要なTLSまたはSSH設定確認の順に実行する。URL書換えはGitに任せ、拒否後の追加起動を行わない。
@@ -1127,7 +1128,7 @@ APIは [native/README.md](../native/README.md#origin判定とgit設定の確認�
 ### タスク本文の復元の内部部品(R4R)
 
 [Issue #473](https://github.com/Yuki-Maeda-valour/workflow/issues/473)で、旧helper `plugins/dev-workflow/skills/do-task/scripts/restore-taskmd.py` と同じ結果を返す内部部品を、開発用Rustソースへ移した。
-製品CLIの登録表・help・既存呼出元(`implement-guard.sh`・SKILL.md など)へは未接続であり、未配布である。配布は段階1b・プラグインv4.53.0のまま。
+製品CLIの登録表・help・既存呼出元(`implement-guard.sh`・SKILL.md など)へは未接続であり、コマンド(`restore-taskmd`)は配る実行物に入っていない。D2(#542)からは、地域設定の書き換え(`coerce_c_locale`)を配る実行物の`environment-guard`・`loop-state`が使い、ファイルの種類の定数(`S_IFDIR`・`S_IFLNK`・`S_IFMT`・`S_IFREG`)を`environment-guard`が使う。
 段階3の `implement-guard restore-taskmd`(S3I-A #474)が同じプロセスで呼ぶ予定である。独立コマンド `restore-taskmd` の登録は段階4に残す。
 
 - 引数は `restore` と5つの組(`--source`・`--destination`・`--expected-mode`・`--expected-sha256`・`--cp`)を1回ずつ受け、バイト列で判定する。違えば TERM・INT・HUP の処理を設定せず、`REASON=internal-argument` と終了値33を返す。
@@ -1222,7 +1223,7 @@ APIは [native/README.md](../native/README.md#タスク本文の復元の内部�
 ### loop-stateの状態観測7コマンド(S2L)
 
 [Issue #468](https://github.com/Yuki-Maeda-valour/workflow/issues/468)で、`loop-state.py`の7コマンドを開発用Rustソースへ移した。
-製品CLIの登録表・help・配布物・`loop.sh`などの既存呼出元へは未接続であり、未配布である。配布は段階1b・プラグインv4.53.0のまま。
+#468の時点では、製品CLIの登録表・help・配布物・`loop.sh`などの既存呼出元へは未接続であり、未配布だった(配布は段階1b・プラグインv4.53.0のまま)。D2(#542)で製品の`loop-state`として登録して配り、`DEV_WORKFLOW_ENGINE=rust`の`loop.sh`だけが呼ぶ([D2の節](#loop-stateとenvironment-guardの配布d2))。
 試せる入口は、開発用exampleの`loop_state_fixture`だけである。
 
 - 対象は`snapshot`・`stop-control`・`preflight`・`derive-removed-worktree`・`state-digest`・`state-digests`・`compare`。引数・既定値・help・誤引数の診断は、旧`argparse`と同じ順に解析する。
@@ -1276,7 +1277,8 @@ APIは [native/README.md](../native/README.md#タスク本文の復元の内部�
 #### 承認された差と全コマンド共通の決定
 
 - 承認された差は、2026-11-11 12:39の利用者回答による文字コードの固定だけである。R4Bと同じ範囲で、7コマンドすべてに当てる。
-  - `PYTHONIOENCODING`・`PYTHONUTF8`・`PYTHONCOERCECLOCALE`・locale・ファイル名の文字コード設定に由来する解釈を、UTF-8と`surrogateescape`へ固定する。Rustはこれらの設定を読まない。
+  - `PYTHONIOENCODING`・`PYTHONUTF8`・`PYTHONCOERCECLOCALE`・locale・ファイル名の文字コード設定に由来する解釈を、UTF-8と`surrogateescape`へ固定する。Rustは、文字コードの解釈のためには、これらの設定を読まない。
+    - D2(#542)の管理担当の回答 Q6 の A: 子へ渡す`LC_CTYPE`の書き換えと`PYTHONCOERCECLOCALE`の2種類の警告は、この固定(11-11 22:24の決定。文字コードの解釈)の対象ではなく、2026-11-12 08:55の決定の側として扱う。Rustは、地域設定と`PYTHONCOERCECLOCALE`を、子の`LC_CTYPE`と警告のためにだけ読み、旧版と同じに再現する(D2の節)。
   - ファイル操作・Gitの引数・環境変数・保存する状態の生バイトは変えない。整数変換の上限・端末幅・バッファの扱い・再帰は旧版どおりである。
 - 全コマンド共通の利用者の決定(2026-11-11の17:45・17:58〈21:35に広げた〉・22:24・22:26・22:31・22:38・23:19と、2026-11-12の00:28・00:35・00:42)は、#468の本文の「全コマンド共通の決定の適用」の節に書いた範囲だけを当てた。
   - 出典は決定のファイルである: `rust-decision-startup-fatal-diagnostic.txt`・`rust-decision-script-path-in-diagnostic.txt`・`rust-decision-encoding-utf8.txt`・`rust-decision-runtime-env.txt`・`rust-decision-external-commands.txt`・`rust-decision-failure-modes.txt`・`rust-decision-bash-tools.txt`。
@@ -1296,7 +1298,7 @@ APIは [native/README.md](../native/README.md#loop-stateの状態観測7コマ�
 ### R4U(check_links)の文書のリンク検査
 
 [Issue #480](https://github.com/Yuki-Maeda-valour/workflow/issues/480)で、旧版 `plugins/dev-workflow/skills/update-doc/scripts/check_links.py`(93行)と同じ結果を返す専用の部品を、開発用Rustソースへ実装した。
-製品CLIの登録表(`native/crates/cli/src/commands/mod.rs`)・help・既存の呼び出し元(update-doc の `SKILL.md`)へは未接続であり、未配布である。配布は段階1b・プラグインv4.53.0のまま。
+製品CLIの登録表(`native/crates/cli/src/commands/mod.rs`)・help・既存の呼び出し元(update-doc の `SKILL.md`)へは未接続であり、配る実行物にも入っていない。
 旧版・`plugins/` の下のテスト・版・`CHANGELOG.md` は変えていない。
 旧版の誤検出も変えない。例は、複数行にまたがる `[` から数える行番号と、バッククォートの組の取り違えである。直すなら別のタスクにする。
 
@@ -1475,7 +1477,7 @@ API は [native/README.md](../native/README.md#r4ucheck_linksの文書のリン�
 ### Markdown の表の XLSX 出力(R4E)
 
 [Issue #482](https://github.com/Yuki-Maeda-valour/workflow/issues/482)で、旧スクリプト `plugins/dev-workflow/skills/export-doc/scripts/md_tables_to_xlsx.py`(Markdown の表を XLSX にする)と同じ結果を返すコマンドを、開発用Rustソースへ移した。
-製品CLIの登録表・help・`launch.sh`・既存呼出元(export-doc の `SKILL.md`)へは未接続であり、未配布である。製品の `dev-workflow md-tables-to-xlsx` は今までどおり「未知のコマンド」で終了2になる。配布は段階1b・プラグインv4.53.0のまま。
+製品CLIの登録表・help・`launch.sh`・既存呼出元(export-doc の `SKILL.md`)へは未接続であり、配る実行物にも入っていない。製品の `dev-workflow md-tables-to-xlsx` は今までどおり「未知のコマンド」で終了2になる。
 製品への接続は、後の配布の段(D4)で改めて設計する。
 
 - XLSX(Excel の表計算のファイル。中身は ZIP に入った XML)は Rust が自分で作る。Python と openpyxl(旧版が XLSX を作るのに使う Python の部品)に依存せず、新しい crate も足さない。
@@ -1921,7 +1923,7 @@ hp-pc(Linux x86_64)で 2026-11-27 に流した比較では、旧版との差は�
 ### 保護記録の探索・reviewsの配置・内蔵のGit読取り(R4G)
 
 [Issue #479](https://github.com/Yuki-Maeda-valour/workflow/issues/479)で、旧3本 `plugins/dev-workflow/skills/do-task/scripts/pending-implementation.py`・`reviews-dir.sh`・`implementation-git.py` と同じ結果を返す部品を、開発用Rustソースへ移した。
-製品CLIの登録表・help・既存呼出元(SKILL.md・references・`implement-guard.sh`・`implement-agent.sh`)へは未接続であり、未配布である。配布は段階1b・プラグインv4.53.0のまま。版と `CHANGELOG.md` も変えない。
+製品CLIの登録表・help・既存呼出元(SKILL.md・references・`implement-guard.sh`・`implement-agent.sh`)へは未接続であり、配る実行物にも入っていない。版と `CHANGELOG.md` も変えない。
 製品への接続は、後続の配布タスク(D3・D4)で行う。`implementation-git` の事前検査をRust版へ切り替えるのは、そのうちD3である。診断9本の移植(R4D)は、`implementation-git` の `SAFE_GIT` の14項目を使う予定である。
 
 ```text
@@ -2036,7 +2038,7 @@ APIは [native/README.md](../native/README.md#保護記録の探索reviewsの配
 ### implement-guardのGitを呼ばない3コマンドと記録の読み取り(S3I-A)
 
 [Issue #474](https://github.com/Yuki-Maeda-valour/workflow/issues/474)で、`plugins/dev-workflow/skills/do-task/scripts/implement-guard.sh`(以下「旧版」。sha256 `b958cc12b60c26364d3eff11d9f31a98b532363d9556221f7e58b8d2a50a6981`)のうち、Gitを呼ばない部分を開発用Rustソースへ移した(commit `c4ded694`)。
-開発中で未配布である。製品CLIの登録表・help・既存の呼出元(do-task の SKILL.md と references・`implement-agent.sh`・`diagnostic-state.py`)は変えていない。配布は段階1b・プラグインv4.53.0のまま。
+開発中で、配る実行物に入っていない。製品CLIの登録表・help・既存の呼出元(do-task の SKILL.md と references・`implement-agent.sh`・`diagnostic-state.py`)は変えていない。
 残りは、`take` の本体(S3I-B #475)と、`config-check`・`compare` の本体(S3I-C #476)である。
 
 - 移したのは、`taskmd-diff`・`restore-taskmd`・`cleanup` の3つのサブコマンドと、全6サブコマンドの使い方・引数の検査・保護領域の確かめ・記録の読み取りである。
@@ -2126,7 +2128,7 @@ APIは [native/README.md](../native/README.md#implement-guardのgitを呼ばな�
 ### diff-snapshotの全モード(S3D)
 
 [Issue #472](https://github.com/Yuki-Maeda-valour/workflow/issues/472)で、`diff-snapshot.sh`の全モードを開発用Rustソースへ移した。
-製品CLIの登録表・help・既存呼出元・版・`CHANGELOG.md`は変えていない。未登録・未配布であり、配布は段階1b・プラグインv4.53.0のままである。
+製品CLIの登録表・help・既存呼出元・版・`CHANGELOG.md`は変えていない。コマンドは製品の登録表にも配る実行物にも入っていない。D2(#542)からは、R4Sの部品が`#[path]`で読み込むYAMLの再帰の上限の部品(`core/src/s3d_profile/parser_budget.rs`と、その中の`legacy_parser.rs`・`legacy_scanner.rs`)が、配る実行物の`loop-state`の中に組み込まれる。製品の`loop-state`はこの部品の入力(`snapshot`)に`None`を渡すので、この部品は動かない。
 
 - 入口は`cli/examples/diff_snapshot_contract.rs`だけである。`cli/src/commands/diff_snapshot/`が、引数・事前検査・承認値・profile・分類・11節・patch公開を受け持つ。
 - 対象は通常・`--precheck`・`--print-exclude-ere`・`--exclude-glob`・`--exclude`・`--secret-profile-ref`・`--secret-profile-union-sha256`・`--pre-untracked`系・`--max-untracked-bytes`・`-h`・`--accept`・`--patch-out`・`--patch-base`である。
@@ -2206,7 +2208,7 @@ APIは [native/README.md](../native/README.md#diff-snapshotの全モードs3d)�
 
 [Issue #471](https://github.com/Yuki-Maeda-valour/workflow/issues/471)で、旧Pythonの5本を、開発用Rustソースへ移した。
 5本は、`resolve-task-store`・`candidate-keys`・`host-argv`・`loop-task-text`・`loop-child-output` である。
-製品CLIの登録表・help・配布・既存呼出元(`loop.sh` など)は変えていない。未登録・未配布である。配布は段階1b・プラグインv4.53.0のまま。
+製品CLIの登録表・help・配布・既存呼出元(`loop.sh` など)は変えていない。製品の登録表にも配る実行物にも入っていない。
 
 - 検査用の入口は、専用example `r4a_rest_contract` だけである。`commands/mod.rs` の `COMMANDS` へは足していない。
 - 旧版は変えていない。Rustの出力と終了値は、旧Pythonと同じバイト列にする。
@@ -2296,7 +2298,7 @@ APIは [native/README.md](../native/README.md#残り5本の解析補助r4a)、�
 ### 候補の採用と改名(R4C)
 
 [Issue #478](https://github.com/Yuki-Maeda-valour/workflow/issues/478)で、旧`adopt-candidate.py`(候補を進行中の名前へ採用する処理)を開発用Rustソースへ移した。
-製品CLIの登録表・help・既存呼出元・版・`CHANGELOG.md`は変えていない。未登録・未配布であり、配布は段階1b・プラグインv4.53.0のままである。
+製品CLIの登録表・help・既存呼出元・版・`CHANGELOG.md`は変えていない。製品の登録表にも配る実行物にも入っていない。
 
 - 入口は`cli/examples/adopt_candidate_contract.rs`だけである。`cli/src/commands/adopt_candidate/`が、引数・計画・流れ・診断・出力・検査用の注入を受け持つ。OS操作は`platform/src/adopt_candidate.rs`に置く。
 - 契約の正本は、Issue #478の本文(維持する契約・Task 2.1の接続表)である。ここには要点だけを書く。
@@ -2410,7 +2412,7 @@ APIは [native/README.md](../native/README.md#候補の採用と改名r4c)、比
 ### environment-guardの環境照合と内部reader(S2E)
 
 [Issue #470](https://github.com/Yuki-Maeda-valour/workflow/issues/470)で、旧`environment-guard.py`(以下、旧guard)の9コマンドと、`host-check.py`が使う内部reader(保持した控えから設定・部品・方針の値を読む3つの関数)を、開発用Rustソースへ移した。
-製品CLIの登録表・help・既存の呼出元・配布物・版・`CHANGELOG.md`は変えていない。未登録・未配布であり、配布は段階1b・プラグインv4.53.0のままである。
+#470では、製品CLIの登録表・help・既存の呼出元・配布物・版・`CHANGELOG.md`を変えなかった(未登録・未配布で、配布は段階1b・プラグインv4.53.0のままだった)。D2(#542)で9コマンドを製品の`environment-guard`・`environment-guard-held`として登録して配り、`DEV_WORKFLOW_ENGINE=rust`の`loop.sh`だけが呼ぶ。内部readerは製品から使わない([D2の節](#loop-stateとenvironment-guardの配布d2))。
 
 - 移した物: 9コマンド(`bootstrap`・`verify`・`read`・`exec`・`hook`・`verify-pair`・`host-paths`・`host-settings`・`host-allowlist`)と、内部reader3つ(`read_host_settings`・`read_components`・`component_policy_digest`)のRust API。
 - 移していない物: R4H(`host-check.py`の移植)・R4P(`loop-permission.py`の移植)・D2(段階2の配布)の本体。`loop.sh`・3つのSKILL.mdの固定の読み込み器・`host-check.py`・`loop-permission.py`は、旧guardを使い続ける。
@@ -2440,7 +2442,7 @@ APIは [native/README.md](../native/README.md#候補の採用と改名r4c)、比
 | 親の信号 | `SIGPIPE`・`SIGXFSZ`は旧版と同じく無視する |
 | SIGINT | 起動時に既定の扱いのときだけ、旧版の`KeyboardInterrupt`と同じ後始末をする(`exec`の子を最大0.25秒待ってから`kill`、Gitの子を`kill`)。最後の行`KeyboardInterrupt`を出し、信号で終わる。印は、予算の`tick`・`EINTR`・コマンドの正常終了の直後の3か所と、ブロックする待ちの前(`verify-pair`の`go`の待ちと`exec`・`hook`の子の待ち)で見る。印を見てから待ちに入るまでに届いた信号は待ちを`EINTR`で戻さないので、この2つの待ちは、`go`なら約100ミリ秒、子なら最大10ミリ秒の区切りで印を見直す(期限・出力・終了値は変えない。`go`の残りは、入口で決めた単調な時計の期限から区切りごとに計算し、区切りの回数では数えない。区切り1回がMacの`select`で延びても、合計は期限を大きく越えない)。無視されて起動されたときは何もしない |
 | 起動時の失敗 | 旧Pythonが起動の時点で止まる経路を、旧版の起動の順に再現する。不正な`PYTHONHASHSEED`→不正な`PYTHONINTMAXSTRDIGITS`→標準入力がディレクトリ→標準出力がディレクトリ→標準エラーがディレクトリ(診断を書けず終了コード1)。診断は標準エラーへ書き、終了コードは1 |
-| 受け継いだ`SIGPIPE`の控え | Rustの実行時は`main`の前に`SIGPIPE`を無視へ変える。旧版は、設定の段階の失敗の診断を、受け継いだ扱いのまま書く。そこで、`main`より前に受け継いだ扱いを読んで控える(Linuxは`.init_array`、Macは`__DATA,__mod_init_func`の初期化関数。書き込みも確保もしない。登録は、platformのマクロ`s2e_record_startup_state!`を展開した検査専用入口とplatformのテストの実行ファイルだけにあり、製品の`dev-workflow`には入らない)。控えが無視でなければ、診断を書く前に既定へ戻す。標準エラーが読む側の閉じたパイプのとき、親が`SIGPIPE`を無視していれば終了コード1、既定なら信号13で終わる(旧版と同じ) |
+| 受け継いだ`SIGPIPE`の控え | Rustの実行時は`main`の前に`SIGPIPE`を無視へ変える。旧版は、設定の段階の失敗の診断を、受け継いだ扱いのまま書く。そこで、`main`より前に受け継いだ扱いを読んで控える(Linuxは`.init_array`、Macは`__DATA,__mod_init_func`の初期化関数。書き込みも確保もしない。登録は、platformのマクロ`s2e_record_startup_state!`を展開した検査専用入口とplatformのテストの実行ファイルにある。D2(#542)の管理担当の回答 Q2 の A で、製品の`dev-workflow`の`main.rs`にも足した)。控えが無視でなければ、診断を書く前に既定へ戻す。標準エラーが読む側の閉じたパイプのとき、親が`SIGPIPE`を無視していれば終了コード1、既定なら信号13で終わる(旧版と同じ) |
 | 再帰の深さ | 旧Python 3.10.12の数え方(Pythonの関数・Cの呼出し・比較のそれぞれ)を測って合わせた。入口の深さは、深さ990段の木が全コマンドで通り、991段は`host-allowlist`だけが落ち、992段は全部が落ちる(旧版と同じ)。コピーの木は992段が通り、993段が落ちる |
 | guardのコピー(U2) | Rustの`bootstrap`は、同じ観測で保持した配布物の`skills/ship-task/scripts/environment-guard.py`のバイト列を控える。配布物に無いときは、出力フォルダを作る前に`ERROR [environment-guard] guard の配布元が配布物に無い`と終了コード20で止める。`verify-pair`は、最後に控えの隣のguardのコピーを読み直し、`--guard-sha256`と照らす |
 | hook(U3) | 引数の検査・照合・パスの検査・保持値の確認までを旧版どおり行う。その後、判定器を実行せず、`ERROR [environment-guard] hook は R4P まで旧版の判定器で実行する`と終了コード20で止める |
@@ -2453,6 +2455,7 @@ APIは [native/README.md](../native/README.md#候補の採用と改名r4c)、比
 差のあるケースは、旧版とRustの個別期待のそれぞれに一致することを確かめ、通常の一致件数に数えない。
 
 1. U1(11-11 16:13。S2Eに限る)・22:24の全コマンドの決定: 文字コードの設定だけに由来する解釈(引数・環境変数・ファイル名・標準出力)を、UTF-8と`surrogateescape`へ固定する。標準エラーの`backslashreplace`と生バイトは保つ。
+   - 子へ渡す`LC_CTYPE`の書き換えと`PYTHONCOERCECLOCALE`の2種類の警告は、U1・22:24の対象(文字コードの解釈)ではなく、08:55の決定の側である。D2(#542)の Q6 の A で、直接の形では旧版と同じに再現する。`environment-guard-held`は、旧版の`-I`と同じく読まない(D2の節)。
    - 旧版の標準出力はlocaleで変わる(`en_US.UTF-8`はstrict、`C.UTF-8`と`C`は`surrogateescape`)。差が出るのは、`en_US.UTF-8`でUTF-8でない引数を`host-allowlist`へ渡したときなどである。
    - 整数変換の上限・端末幅・buffering・再帰・入出力の故障は、旧版に合わせる。
 2. U2(11-11 16:13): 配布物に旧guardが無い入力と、起動したguardが配布物のguardと違う入力(テストのような直接の起動)で、旧版は自分の`__file__`を控えて成功する。Rustは配布物の保持バイト列を使い、無ければ終了コード20。2回目の`bootstrap`で、旧版は1回目のコピーを読み直し、Rustはその時点の配布物を控える(信頼の起点の移動はD2が戻す)。
@@ -2460,7 +2463,7 @@ APIは [native/README.md](../native/README.md#候補の採用と改名r4c)、比
 4. U4(11-11 16:13)・22:31の決定: 捕まえない例外の`Traceback`の見出しの行と最後の行の間の途中の行(Pythonのファイルの所在・行番号・ソースの行)は再現しない。最後の行・因果の区切り・出力の順・終了コードは合わせる。
    - 22:31の決定に従い、`SIGINT`は、信号で終わること・終了コード・最後の行`KeyboardInterrupt`・それまでの標準出力・子を残さないことを比べる。当初の設計の「`SIGINT`ではtracebackを出さない」は、この形へ改めた。
 5. U5(11-11 16:13)・22:31・00:28の決定: 基準の起動は、旧guardを`python3 -B <guard>`で直接起動した形にする。
-   - Rustが読む`PYTHON*`は3つである。`PYTHONUNBUFFERED`と`PYTHONINTMAXSTRDIGITS`は、有効な値の効果と不正な値の起動の失敗を再現する。`PYTHONHASHSEED`は、値を使わず、不正な値の起動時の失敗だけを再現する(00:28の決定。簡単に再現でき、出力を変えるため)。
+   - Rustが読む`PYTHON*`は、D2の前は3つである(D2の Q6 の A で、直接の形は`PYTHONCOERCECLOCALE`も読み、子の`LC_CTYPE`と警告だけに使う。`environment-guard-held`は`PYTHON*`を読まない)。`PYTHONUNBUFFERED`と`PYTHONINTMAXSTRDIGITS`は、有効な値の効果と不正な値の起動の失敗を再現する。`PYTHONHASHSEED`は、値を使わず、不正な値の起動時の失敗だけを再現する(00:28の決定。簡単に再現でき、出力を変えるため)。
    - `PYTHONOPTIMIZE`は読まない。00:28の決定は「簡単に再現でき、出力を変えるものは再現する」である。旧guardは`assert`を使わず、`__doc__`を読まないので、この変数は出力を変えない。再現する物が無い。旧新が一致することを比較で確かめる(値`1`・`2`・`x`・空)。
    - ほかの`PYTHON*`(`PYTHONPATH`・`PYTHONHOME`・`PYTHONMALLOC`など)は、効果を再現せず、比較の前提の外にする(22:31・00:28)。
    - 読み込み器を経る起動では、旧版は`PYTHON*`を読まず、呼出しが深い。D2で起動の形を決めるときに検査する。
@@ -2517,8 +2520,9 @@ R4H・R4P・D2の本体は作っていない。次を渡す。
   - 混在の期間も、P1〜P14を守る。失敗を再試行で成功にしない。
   - 固定の読み込み器が加える変換(guardの出力を残し、1行を足して終了コード20にする。hookは拒否のJSONと終了コード0)を、Rustの起動の形でも同じ範囲で保つ。
   - 2回目の受領の`guard_sha256`が1回目と同じことを親が確かめる(U2。信頼の起点を動かさないため)。
-  - このソースから作る製品の`dev-workflow`には、`main`より前の処理が入らない(登録は検査専用入口とplatformのテストだけ)。2026-11-26に、muslのreleaseを直す前の作りと比べ、`strace -f -e trace=rt_sigaction`の`--version`で、`main`より前の`rt_sigaction(SIGPIPE, NULL, …)`が無くなったこと(標準ライブラリが無視へ変える呼出しだけが残る)と、製品の`.init_array`の大きさがgnu 0x10・musl 0x8(R4Eの前のmainと同じ)であることを確かめた。配布中のv4.53.0も、この処理は無い。D2の前提として渡す。
+  - D2の前は、このソースから作る製品の`dev-workflow`には、`main`より前の処理が入らなかった(登録は検査専用入口とplatformのテストだけ)。D2(#542)の Q2 の A で製品の`main.rs`に登録を足した(D2の節)。2026-11-26に、muslのreleaseを直す前の作りと比べ、`strace -f -e trace=rt_sigaction`の`--version`で、`main`より前の`rt_sigaction(SIGPIPE, NULL, …)`が無くなったこと(標準ライブラリが無視へ変える呼出しだけが残る)と、製品の`.init_array`の大きさがgnu 0x10・musl 0x8(R4Eの前のmainと同じ)であることを確かめた。配布中のv4.53.0も、この処理は無い。D2の前提として渡す。
   - 製品の入口は登録を展開しないので、`inherited_sigpipe()`は`None`になる。製品へつなぐと、親が`SIGPIPE`を無視して標準エラーが閉じたパイプのとき、設定の段階の失敗は信号13で終わる(旧版は終了コード1。製品の経路では未確認〈コードの読みからの推測〉)。D2で、製品の入口での控え方(S3Dの決まりとの関係を含む)か、差として認めるかを決める。
+    - D2(#542)で決めた: 製品の入口に控えを足した(Q2 の A。S3Dの決まり〈閉じたfd 0〜2は Rust の標準の初期化のまま〉とは、fdの扱いを変えないので両立する)。製品の経路での旧版との一致は、`check_d2.py`の`startup`・`sigpipe-locale`の群で比べる。
   - スタック: 深さ990段の木の`bootstrap`は、releaseのexampleでスタック1MiBで通り、512KiBで溢れた。旧Pythonは同じ入力で1MiBのとき`SIGSEGV`になった。製品の入口のスタックの大きさをD2で決める。
   - 基準の起動(U5)と違う起動の形を使うときは、その差をD2で検査する。
 
@@ -2584,7 +2588,7 @@ APIは [native/README.md](../native/README.md#environment-guardの環境照合s2
 ### host-checkの実体の確かめと証明の6コマンド(R4H-1)
 
 [Issue #550](https://github.com/Yuki-Maeda-valour/workflow/issues/550)で、無人ループのホストCLIの証明をする旧`host-check.py`(以下、旧版)の前半の6コマンドと、9コマンド全部の引数の解析を、開発用Rustソースへ移した。
-製品CLIの登録表・help・既存の呼出元・配布物・版・`CHANGELOG.md`は変えていない。未登録・未配布であり、配布は段階1b・プラグインv4.53.0のままである。
+製品CLIの登録表・help・既存の呼出元・配布物・版・`CHANGELOG.md`は変えていない。コマンドは製品の登録表にも配る実行物にも入っていない。D2(#542)の後は、#550がS2Eのファイルに入れた変更(`pyjson.rs`の`Hooks::Pairs`と、`fsio.rs`の`os_err`・`enc`の公開)だけが作り直す配る実行物の`environment-guard`に入り、`host_check`と`platform::r4h`は入らない。
 
 - 移した物: `identity`・`same`・`proof-get`・`proof-match`・`probe-judge`・`proof-write`の6コマンドと、9コマンド全部の引数の解析(旧`argparse`の使い方の誤り・help・`COLUMNS`と端末の幅)。
 - 移していない物: 残りの3コマンド(`grants`・`component-policy`・`init-sanitize`)の本体。引数の解析が通った後に、境界の印(`ERROR [r4h-1-boundary] <コマンド> の本体は R4H-2・R4H-3 で移す`と終了99。旧版に無い終了コード)で止まる。権限の宣言の読み取りと判定はR4H-2(#548)、3コマンドの本体とS2Eの内部readerの接続はR4H-3(#549)で移す。
@@ -2680,6 +2684,66 @@ APIは [native/README.md](../native/README.md#environment-guardの環境照合s2
 - #516の形: `r4h`は、2回のビルドの`r4h_contract`のバイト列が同じことを`cmp`で確かめ、1回目のビルドだけで比べる。
 - `build`の品質の工程は、`cargo test --locked -p dev-workflow-cli --example r4h_contract -- --skip environment_guard::`を流す。同じexampleに入ったS2Eのテストは、S2Eのexampleの検査に残して外す(`r4h_contract`は、S2Eの入口が持つ`SIGPIPE`の控えのマクロを展開しないので、S2Eのテストの一部が落ちる)。
 - `distribution`の`needs`には足さない(S3D・R4C・S2Eと同じ)。
+
+### loop-stateとenvironment-guardの配布(D2)
+
+#542(D2)で、S2L(`loop-state`の7コマンド)とS2E(`environment-guard`の9コマンド)を製品の実行ファイル`dev-workflow`に登録し、無人ループの`loop.sh`から使う。
+- 呼び出し元は`loop.sh`だけである。`DEV_WORKFLOW_ENGINE=rust`のときだけRustを使い、未設定・`legacy`は旧Pythonのまま動く。v4の既定は旧Pythonで、既定を変えるのは段階7(v5.0.0)である。
+- hookの設定・`host-check.py`・`loop-permission.py`・3つのSKILL.mdの固定の読み込み器は変えない。どれも、控えの隣の旧guardのコピーを使い続ける(S2EのU3。R4H・R4Pへ送る)。
+- 出典: #542の本文(設計)と、管理担当の回答(#542のコメント。2026-11-27 13:40・14:20・14:35)。APIと比較器は[native/README.md](../native/README.md#製品への登録と新しい読み込み器d2)、検査の流し方は[docs/testing.md](testing.md#d2の検査)にある。
+
+#### 管理担当が決めたこと(D2に限る)
+
+| 番号 | 決めたこと |
+|---|---|
+| Q1 | 実行ファイルを照らす新しい読み込み器だけ、読む上限を8 MiBにする。固定の読み込み器の1 MiBは変えない。Mac共通の実行物も8 MiB以下であることを記録する |
+| Q2 | 製品の`main.rs`に`s2e_record_startup_state!()`を1行足す(`main`の前に受け継いだ`SIGPIPE`の扱いを読むだけ)。no_mainにはしない |
+| Q3 | 空・未知の`DEV_WORKFLOW_ENGINE`は、`loop.sh`の起動の最初で`ERROR [engine] DEV_WORKFLOW_ENGINE は未設定・legacy・rust のいずれかにしてください。`と終了2で止まる(段階1bの30から2へ変わる) |
+| Q4 | 起動の失敗が2つ重なると、先に動く新しい読み込み器(`-I`で`PYTHON*`を読まない)が標準入出力の失敗で先に止まる。差として認め、比較の個別の期待にする。失敗が1つだけなら旧版と同じ |
+| Q5 | `RLIMIT_FSIZE`のソフトの上限が実行ファイルより小さいときは、memfdへ書く間だけハードの上限まで上げ、起動の前に戻して読み直す。ハードの上限が実行ファイルより小さいときだけ、起動の前に止まる(差として記録する) |
+| Q6 | 子へ渡す`LC_CTYPE`と`PYTHONCOERCECLOCALE`の2種類の警告を、S2Lと直接の形のS2Eで再現する(2026-11-12 08:55の決定)。`environment-guard-held`は読まない |
+
+#### 起動の形と信頼の起点
+
+| `loop.sh`の呼び出し | 旧版の起動 | rustの起動(新しい読み込み器を経る) |
+|---|---|---|
+| 開始時の`host-paths`・`bootstrap`(2か所) | `"$PY_ABS" -B <元の配布物のguard>`・作業場所`/` | `"$PY_ABS" -I -c "$NATIVE_LOADER" environment-guard …`。元の配布物の実行ファイル |
+| 2回目の`bootstrap`・`verify`・`verify-pair`・`read`・`host-settings`(2か所)・`host-allowlist`(7か所) | `python3 -I -c "$PY_HELPER" environment-run <sha> <guardのコピー>`・`cd /`・`7>&-` | `python3 -I -c "$NATIVE_LOADER" environment-guard-held …`・`cd /`・`7>&-`。コピーの実行ファイルと、旧guardのコピーの照合 |
+| `loop-state`の8か所 | `"$PY_ABS" <loop-state.py>`・`loop.sh`の作業場所・fd 7は開いたまま | `"$PY_ABS" -I -c "$NATIVE_LOADER" loop-state …`。コピーの実行ファイル |
+
+- 起動するPython・作業場所・fd 7は、置き換える旧版の起動と同じにする。`loop.sh`は、呼ぶ所(開始時の2か所と`loop-state`の8か所)で`LOOP_NATIVE_ENGINE`が`rust`かで分け、`rust`の枝だけが関数`native_run`を呼ぶ。`environment_call`は、`rust`の枝を先頭に置く。legacyの行は旧版の字面のままで(基準の行は1行も消していない)、起動する引数の列・作業場所・fdは変わらない。照合(`verify_environment`)の30か所の位置と回数は変えない。
+- `loop.sh`の内部の値は、`loop.sh`だけが使う接頭辞の付いた名前(`LOOP_NATIVE_ENGINE`・`LOOP_NATIVE_SHA`・`LOOP_NATIVE_RELATIVE`・`LOOP_NATIVE_SOURCE`・`LOOP_NATIVE_START_GUARD_SHA`)にし、起動の最初で`unset`する。#542の設計の`NATIVE_SHA`は、コードの`LOOP_NATIVE_SHA`である。読み込み器の字面の名前`NATIVE_LOADER`は、`check_d2.py`が読む名前のまま変えない。
+- エンジンの選択: 引数の解析と検査の直後、`check_host_session`より前に、`launch.sh`と同じ規則で読む(未設定と空文字は別の設定)。
+- 起動時の検査: `ORIGINAL_PLUGIN_ROOT`と`PY_ABS`が決まった後、最初の`host-paths`の前に、元の配布物で`launch.sh`と同じ検査(OS・CPU・Linux 5.6以上・`SHA256SUMS`の形・リンクでないこと・通常ファイルで実行できること・選んだ1本のハッシュ値)をし、選んだ1本のSHA-256を親が`LOOP_NATIVE_SHA`として保持する。失敗は`launch.sh`と同じ文で`die 20 native`。
+  - 元の配布物の`bin/dev-workflow`を照らすので、`bin`の無い配置(例: skillsだけを手でコピーした配置)では、`plugin.json`の検査(`plugin-root`)より前に`native`で止まる。`setup.sh --copy`は`bin`もコピーするので、旧版と同じ`plugin-root`で止まる。
+- 新しい読み込み器(`loop.sh`の`NATIVE_LOADER`。字面は1か所だけ): 親と末尾をリンクを辿らずに開き、通常ファイルを8 MiB・15秒以内で読んで`LOOP_NATIVE_SHA`と照らす → 封を付けられるmemfdへ書いて4つの封を付ける → 封を確かめ、memfdを読み直して照らし直す → 時間切れの印を0にし、4つの信号(`trap -p`で見分けた受け継ぐ扱い)と`LC_CTYPE`(元の有無と値を引数で渡す)を戻して、memfdのfdを`execve`で起動する。失敗は起動せず、`environment-guard`の形は固定の読み込み器と同じ1行、`loop-state`は`ERROR [dev-workflow] 保持した実行ファイルを安全に起動できない`と終了20。`KeyboardInterrupt`は変換しない。
+- 2回目の`bootstrap`の後の照合(U2): `bind_environment`の後の照合に続けて、受領の`guard_sha256`が1回目と同じことと、コピーの実行ファイルが`LOOP_NATIVE_SHA`と同じことを親が確かめる(`check_native_receipt`)。違えば直前の照合と同じ文で`die 20 environment`。ふつうは直前の照合が先に止める。
+- Rustの失敗から旧版を流し直さない。製品の実行ファイルのパスを指定する環境変数を作らない(段階1bの約束)。
+
+#### rustの条件
+
+- Linux 5.6以上・memfdを作って実行できること(`vm.memfd_noexec`が2の機械と、memfdの実行を止める仕組みのある機械では`native`か読み込み器の1行で止まる)・`os.execve`がfdを受けるPython・`RLIMIT_FSIZE`のハードの上限が実行ファイル以上(Q5)。利用者向けの説明は[runtime-requirements.md](../plugins/dev-workflow/skills/do-task/references/runtime-requirements.md)にある。
+
+#### R4Pへ引き継ぐ事実(再帰の深さ)
+
+- 旧版の再帰の上限に当たる深さ(設計のレビューでの試し。2026-11-27・Python 3.10.12): 直接の起動998・hookの形996・`loop.sh`の形993。
+- 読み込み器を経た形(`environment-guard-held`)は、直接の形より5段浅い所で落ちる。利用者フォルダの深さで、直接の形は990段が全コマンドで通り、読み込み器を経た形は985段まで通る(986段は`host-allowlist`だけ、987段は全部が落ちる)。`check_d2.py`の`depth`の群が境目を固定している。
+- hookの形(996)は`loop.sh`の形(993)と違う。R4Pで`hook`をRustへ移すときは、hookの形の境目を測り直す。
+
+#### 製品の使い方の字面
+
+- D2の前(段階1b・v4.53.0): `使い方:`の下に`dev-workflow --version`・`--help`・`probe --json`・`probe --self-sha256`・`resolve-task-dir --project-root ROOT [--task-dir PATH]`の5行。
+- D2の後: 上の5行に`dev-workflow loop-state COMMAND [ARGS...]`・`dev-workflow environment-guard COMMAND [ARGS...]`・`dev-workflow environment-guard-held COMMAND [ARGS...]`の3行を足した。`launch.sh`の`legacy`の枝は変えず、未設定・`legacy`で新しい3コマンドを呼ぶと、今までどおり旧版の未登録コマンド(終了2)になる。
+
+#### 検査(#391のP1〜P15)
+
+| 性質 | 確かめる所 |
+|---|---|
+| P1・P2・P11(信頼の起点・自分を確かめない・窓) | loop-selftestのrustの単位(コピーと元の配布物の実行ファイル・`SHA256SUMS`の改変、過去の状態領域の実行ファイル)・`scripts/test_loop_startup.py`の`NativeLoaderTests`(FIFO・読む途中の差し替え・封の前の書き換え・memfdを作れない・実行できない・時間切れの印) |
+| P3・P6・P8・P12・P14・P15 | loop-selftestの全節をrustでも流す単位(`scripts/loop-selftest-rust.tsv`に節ごとの扱いと件数を固定)と`check_d2.py` |
+| P4・P5・P10・P13 | 製品の2つの形でS2Eの比較(CIの`d2`) |
+| P7・P9 | loop-selftestの`python3`の包みの記録(rustの起動は旧版のguard・loop-stateを起動しない)・`NativeLoaderTests`(fd 7と照合のパイプを渡さない・memfdが残らない) |
+| 混在・hook・エンジン・起動時の検査 | loop-selftestのrustの単位・`scripts/test_native_mixed_state.py`(旧 guard のテストの`scripts/test_environment_guard.py`とは分けた。あちらの全メソッドはS2Eの比較器の対応表が数えるため)・`scripts/test_native_launch.py`(`launch.sh`と`loop.sh`の判定が同じ) |
 
 ### Rust の構成とビルド入力(段階 0a)
 

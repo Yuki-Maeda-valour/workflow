@@ -80,6 +80,8 @@ def native_build_command(command):
     match = match or re.match(r"python3 -B native/ci/build\.py" r" (r4d2)(?: |$)", command)
     # R4H-1(#550)の比較も、別のジョブ(r4h・r4h-universal)で流す。
     match = match or re.match(r"python3 -B native/ci/build\.py" r" (r4h-universal|r4h)(?: |$)", command)
+    # D2(#542)の製品の実行ファイルでの比較も、別のジョブ(d2・d2-universal)で流す。
+    match = match or re.match(r"python3 -B native/ci/build\.py" r" (d2-universal|d2)(?: |$)", command)
     return match[1] if match else None
 
 
@@ -114,6 +116,8 @@ REQUIRED_NATIVE_JOBS = (
     "r4d2",
     "r4h",
     "r4h-universal",
+    "d2",
+    "d2-universal",
 )
 # 比較のジョブ(R4E #482・S3I-A #474): (ジョブ名, build.py の位置引数, matrix の機種の集合, needs)。
 COMPARISON_JOBS = (
@@ -156,6 +160,15 @@ R4D3_TIMEOUTS = {"r4d3": 30}
 # < 45 分。比較は #516 の形で 1 回目のビルドだけ(2 本が同じことは cmp で確かめる)。35 分の根拠は native/ci/README.md の R4H-1 の節
 # (手元の Linux x86_64 の 1 回の時間 × 8。8 は上の S2E の見積りの Mac の遅さの上端)。CI の実測で見直す。
 R4H_TIMEOUTS = {"r4h": 45, "r4h-universal": 45}
+# D2(#542)の製品の実行ファイルでの比較のジョブ。d2 は Linux の 2 機種(新しい読み込み器は memfd を使う)、d2-universal は Mac の 2 機種。
+D2_JOBS = (
+    ("d2", "d2", {"linux-x86_64", "linux-arm64"}, "build"),
+    ("d2-universal", "d2-universal", {"macos-x86_64", "macos-arm64"}, "combine"),
+)
+# 上限(分)は S3D の形: 内側の上限の和(S2E 50 分・読み込み器を経た形の S2E 30 分・S2L 30 分・D2 20 分。build.py の S2E_TIMEOUT・
+# D2_HELD_TIMEOUT・run の既定・D2_TIMEOUT)+ 準備(約 5 分)< ジョブの上限。d2 は 50 + 30 + 30 + 20 + 5 = 135 < 150 分、
+# d2-universal は 50 + 30 + 5 = 85 < 90 分(Mac は、読み込み器を経た形と D2 を流さない)。
+D2_TIMEOUTS = {"d2": 150, "d2-universal": 90}
 
 
 def check_native_required(document):
@@ -165,7 +178,7 @@ def check_native_required(document):
     jobs = document["jobs"]
     problems = [f"必須のジョブがありません: {name}" for name in REQUIRED_NATIVE_JOBS if name not in jobs]
     # 比較のジョブの一覧を足すときは、この並びに足す。
-    for name, subcommand, platforms, needs in (*COMPARISON_JOBS, *R4G_JOBS, *R4C_JOBS, *S2E_JOBS):
+    for name, subcommand, platforms, needs in (*COMPARISON_JOBS, *R4G_JOBS, *R4C_JOBS, *S2E_JOBS, *D2_JOBS):
         job = jobs.get(name)
         if not isinstance(job, dict):
             continue
@@ -267,6 +280,8 @@ def check_document(document):
         native_timeouts.update(R4D3_TIMEOUTS)
         # R4H-1(#550)の比較も別のジョブ(r4h・r4h-universal)で流す。
         native_timeouts.update(R4H_TIMEOUTS)
+        # D2(#542)の製品の実行ファイルでの比較も別のジョブ(d2・d2-universal)で流す。
+        native_timeouts.update(D2_TIMEOUTS)
         steps = job.get("steps")
         for step in steps if isinstance(steps, list) else []:
             command = step.get("run") if isinstance(step, dict) else None
@@ -321,6 +336,8 @@ def check_document(document):
         comparison_indices += [index for index, step in enumerate(steps) if isinstance(step, dict) and native_build_command(step.get("run")) == "r4d2"]
         comparison_indices += [index for index, step in enumerate(steps) if isinstance(step, dict)
                                and native_build_command(step.get("run")) in R4H_TIMEOUTS]
+        comparison_indices += [index for index, step in enumerate(steps) if isinstance(step, dict)
+                               and native_build_command(step.get("run")) in D2_TIMEOUTS]
         python_indices = [index for index, step in enumerate(steps) if isinstance(step, dict)
                           and str(step.get("uses", "")).startswith("actions/setup-python@")]
         if comparison_indices and (len(python_indices) != 1 or not 2 <= python_indices[0] < min(comparison_indices)):
