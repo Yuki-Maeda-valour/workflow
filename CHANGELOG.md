@@ -2,6 +2,21 @@
 
 v4.2.0 以前は commit 履歴を参照。
 
+## (次の版)
+
+### 追加
+
+- 段階 2 の 2 機能を、Rust 実行ファイル `dev-workflow` の `loop-state`・`environment-guard`・`environment-guard-held` として配布する。Linux 2 本と Mac 共通 1 本、`SHA256SUMS`、`build-info.json` を同じ成功 run の成果物へ更新する。([Issue #542](https://github.com/Yuki-Maeda-valour/workflow/issues/542))
+- `loop.sh` は、`DEV_WORKFLOW_ENGINE=rust` のときだけ、環境の照合(9 か所)と状態の観測(8 か所)に Rust 版を使う。起動時に配布物を共通入口と同じく検査して選んだ 1 本の SHA256 を控え、以後は照らした実行ファイルのバイト列を封をしたメモリ上のファイルへコピーして、そこから起動する。照らせない・起動できないときは決めた 1 行と終了 20 で止まり、旧 Python へ戻さない。
+- 無人ループの回帰テストの全節を `DEV_WORKFLOW_ENGINE=rust` でも流す単位を全回帰テストに足す。節ごとの扱いと件数を固定し、legacy の単位と件数を照らし合わせる。全回帰テストの結果の行は 7 行になる。
+
+### 変更
+
+- 空文字・ほかの値の `DEV_WORKFLOW_ENGINE` では、`loop.sh` は起動の最初(`--prove-host`・`--dry-run` も)で `ERROR [engine]` と終了 2 で止まる。今までは保存先の解決で終了 30 だった。
+- 起動時の検査の失敗は、共通入口と同じ文を理由コード `native` で出して終了 20 にする。
+- 未設定・`legacy` の `loop.sh` の動きは変えない。hook・ホスト CLI の検査・`loop-permission.py`・3 つの SKILL.md の固定の読み込み器は、`rust` でも旧 Python の環境の照合のコピーを使う。
+- D2 で新しく認めた旧 Python との差は 2 つ: 起動の失敗が 2 つ重なったときに先に出る診断と、書けるファイルの大きさのハードの上限が実行ファイルより小さいときに起動の前に止まること。移した 2 機能の差は、それぞれの移植で認めた差([S2L](docs/design.md#承認された差と全コマンド共通の決定)・[S2E の U1〜U7](docs/design.md#s2eに限る承認済みの差))のままである。
+
 ## v4.55.2
 
 ### 修正

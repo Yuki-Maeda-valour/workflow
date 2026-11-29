@@ -509,7 +509,7 @@ R4Rの検査用実行物はCI内の転送だけに含め、配布用の`native-d
 
 ### S2Lの比較
 
-#468の`loop-state`の7コマンドは、製品CLIへ未登録・未配布の開発用実装である。
+#468の`loop-state`の7コマンドは、#468の時点では製品CLIへ未登録・未配布の開発用実装だった。D2(#542)で製品に登録して配った(下の「D2の検査」)。
 [契約と承認された差](design.md#loop-stateの状態観測7コマンドs2l)、[専用部品と入口](../native/README.md#loop-stateの状態観測7コマンドs2l)を参照する。
 本家CPython 3.10.11・PyYAML 6.0.3・非rootを必須とし、今回のソースから作った`loop_state_fixture`を絶対パスで渡す。
 通常の`cargo test --locked`だけでは、旧版との比較は完了しない。
@@ -1806,7 +1806,7 @@ CIでの扱い(出典は2026-11-12 12:59の決定。ジョブの形と実行物�
 
 ### S2Eの比較
 
-#470のenvironment-guardの環境照合9コマンドと内部reader(旧`environment-guard.py`)は、製品CLIへ未登録・未配布の開発用実装である。
+#470のenvironment-guardの環境照合9コマンドと内部reader(旧`environment-guard.py`)は、#470の時点では製品CLIへ未登録・未配布の開発用実装だった。D2(#542)で9コマンドを製品に登録して配った(内部readerは製品から使わない。下の「D2の検査」)。
 [契約と承認済みの差](design.md#environment-guardの環境照合と内部readers2e)、[APIと入口](../native/README.md#environment-guardの環境照合s2e)を参照する。
 比較は、旧`environment-guard.py`(旧guard)と、今回のソースから作った検査用実行物`s2e_contract`を、同じ物理入力で順に動かして行う。
 旧版・Rust・固定期待の3つを使う。両側が同じ誤値でも、固定期待と違えば失敗にする。
@@ -2198,6 +2198,93 @@ python3 -B scripts/check_plugin_install.py --root .
 | Linux カーネル 5.6・macOS 11 の最低 OS | 実機では未確認。入口の版の判定と、現在の CI 環境での検査とは分ける |
 | 公開する最終 commit の Native CI・Distribution launch・全回帰テスト | この時点では未実行。配布元 CI の成功を代わりに使わない |
 
+### D2の検査
+
+#542(D2)で、`loop.sh`の`DEV_WORKFLOW_ENGINE=rust`の経路を検査する。設計と管理担当の回答は [docs/design.md](design.md#loop-stateとenvironment-guardの配布d2)、比較器の群は [native/README.md](../native/README.md#製品への登録と新しい読み込み器d2) にある。
+
+| 検査 | 置き場 | 確かめること |
+|---|---|---|
+| loop-selftestのrustの単位 | `scripts/run-loop-selftest.py --engine rust`・`run-all.py`の`loop-rust:`の単位 | 全52節を`LOOP_SELFTEST_ENGINE=rust`で流す。節ごとの扱いと「D2: 」で始まる確かめの件数・置き換えた legacy の確かめの件数は`scripts/loop-selftest-rust.tsv`に固定し、`run-all.py`が節ごとに、rustの件数から足した件数を引き、置き換えた件数を足した数がlegacyの件数と同じかを確かめる |
+| `python3`の包み | `loop-selftest.sh`の`$SAFEBIN/python3` | 新しい読み込み器と旧版のguard・loop-stateの起動を記録する。`DEV_WORKFLOW_ENGINE`がrustでない起動の新しい読み込み器と、rustの起動の旧版の起動が無いことを最後に確かめる(合格のときは件数を増やさない) |
+| 読み込み器の単体 | `scripts/test_loop_startup.py`の`NativeLoaderTests`・`HookStaysLegacyTests` | `RLIMIT_FSIZE`(戻ったこと・上げられない・戻せない)・FIFO・リンク・8 MiBを超える・読む途中の差し替え・封の前の書き換え・`MFD_EXEC`の`EINVAL`・memfdを作れない・実行できない・時間切れの印と信号・`KeyboardInterrupt`・`LC_CTYPE`・fd 7と照合のパイプ・2回目の`bootstrap`の後の確かめ・hookをRustへ向けたわざと壊したコピー |
+| 混在 | `scripts/test_native_mixed_state.py`(旧 guard のテストの`scripts/test_environment_guard.py`とは分けた。あちらの全メソッドはS2Eの比較器の対応表が数えるため) | 配る実行ファイル(`SHA256SUMS`で照らしてコピーする)が書いた控えを、旧guardの直接の形・固定の読み込み器・`host-check.py`が照合でき、逆も照合できる |
+| 起動時の検査 | `scripts/test_native_launch.py` | `launch.sh`の模擬の全場面(Macの組と入口の位置の失敗を除く)で、`loop.sh`の`native_check`が同じ判定をする |
+| 配布と導入 | `scripts/check_dist_launch.py`・`scripts/check_plugin_install.py`・`scripts/test_setup.py`・`scripts/test_native_distribution.py` | 新しい3コマンドをrustで起動し(Python 3.10系なら旧版の使い方とバイト列まで比べる)、未設定・`legacy`は終了2のまま。`setup.sh`のコピー(元の配布元を移した後)とリンクの導入で、rustの経路が保持したコピーから起動し、使う直前の改変を拒む |
+| 旧版との比較 | `native/ci/check_d2.py`(CIの`d2`) | 新しい読み込み器を経た製品と、旧版の`loop.sh`の起動の形 |
+
+#### loop-selftestの節の扱い(3つの分類)
+
+- 52節のうち51節が「同じ期待で通る」(`same`)、stopsの1節が「Rustに同じ故障を入れる検査へ置き換える」(`replace`)である。「legacyだけ」(`legacy`)の節は無い。
+  - stopsで置き換えたのは、skillsだけをコピーした`bin`の無い配置の2件(legacyは`plugin-root`と終了20)である。rustは起動時に元の配布物の`bin`を照らすので、同じ配置で`native`と終了20になる(rustを選んだときだけの動きで、旧Python版との差ではない。管理担当の判断。2026-11-28)。rustの単位では、終了20・`ERROR [native]`の1行・補助CLIも読み込み器も起動しないことを「D2: 」の3件で確かめる。`bin`も置いた配置(`setup.sh --copy`と同じ)は、両方のエンジンで`plugin-root`と終了20を確かめる。
+- 実装の前(HEAD `4b6ec04`)のlegacyの単位は、PASS 3615件・FAIL 0件だった(2026-11-28。この作業機・git 2.56.1・Python 3.10.12・`-j 4`・946.7秒)。
+- D2でlegacyの単位に足した確かめは3件で、legacyの単位の件数は3618件になる。
+  - stopsの`bin`も置いたコピーの配置の2件(上)。
+  - argvの1件: 利用者がexportした`ENGINE`を、変えずに子へ渡す(`loop.sh`の内部の値は`LOOP_NATIVE_*`の名前にした)。
+  - ほかの確かめの数と期待は、D2の前と同じにした。段階1bの期待(空・未知の`DEV_WORKFLOW_ENGINE`の30)は、Q3のAのとおり2へ直した。
+- rustの単位だけで足した確かめ(名前が「D2: 」で始まる)は132件である。rustの単位の件数は、legacyの単位の件数から置き換えた2件を引き、132件を足した数になる。
+
+| 節 | 足した件数 | 確かめること |
+|---|---|---|
+| stops | 46(置き換えた legacy の2件を除く) | `bin`の無い配置で`native`と終了20(上)。エンジンの誤りとホストの中が重なると`[engine]`と終了2。起動時の検査の8場面(`SHA256SUMS`の欠け・リンク、CPUのフォルダのリンク、実行ファイルの欠け・実行できない・違う、別のCPU、最低の版の未満)で、`loop.sh`は`native`と終了20、`launch.sh`は同じ文と終了1 |
+| link | 4 | `setup.sh --link`の配置で、開始時はcloneの実行ファイル、後は保持したコピー。コピーの実行ファイルの改変を拒む |
+| argv | 3 | hookは旧guardのコピーと固定の読み込み器のまま。Rustが書いた控えを、旧guardの固定の読み込み器とhookの判定器が照合できる |
+| between | 16 | 一方のエンジンが書いた最後に照合に通った状態を、もう一方のエンジンが読む(両方の順)。一方の`--prove-host`の証明が、もう一方で一致する |
+| environment | 63 | コピーの実行ファイルの1バイト・リンク・FIFO・8 MiBを超える大きさ(完了条件4)と、元の配布物の実行ファイル・`SHA256SUMS`の改変。2回目の`bootstrap`の前の改変で、両方のエンジンが同じ文と終了20(完了条件5)。開始時の2か所は元の配布物、後はこの実行の保持したコピーを同じSHA-256で照らし、過去の状態領域の実行ファイルを使わない |
+
+#### 配る実行物の出所(Task 3.1)
+
+配布元は [Native CI run 46086032727](https://github.com/Yuki-Maeda-valour/workflow/actions/runs/46086032727) の `native-dist.tar`(attempt 1 の `distribution`。SHA256 `722ac19101837b67a87a31462f1959a91432f6ef189c7592ad55760e70960435`)である(task/rust-d2 の `4b6ec049ec8b537f32b742a015e0a7d8d63bf369`・`workflow_dispatch`)。同じ run の成果物から手元で作った tar とバイト列が同じで、5 ファイルも同じだった。必須ジョブはすべて成功(attempt 2 で completed・success。最新の結果で 63 ジョブすべて成功)。attempt 1 は `s2e (macos-arm64, macos-15)` の 1 本だけが S2E の比較器の自己検査(SIGINT の後 30 秒の待ち)で落ち、attempt 2 でその 1 本だけを流し直して成功した(2026-11-29 04:59:22〜05:14:49 UTC)。配る tar(`distribution` のジョブ)は attempt 1 で作られ、流し直しの対象ではない。次の 5 ファイルを同時に取り込む。手元で作ったファイルを混ぜない。
+
+| `plugins/dev-workflow/bin/dev-workflow/` 内のファイル | 権限 | 大きさ | SHA256 |
+|---|---|---|---|
+| `linux-x86_64/dev-workflow` | `0755` | 2,425,720 B | `7dba0c933a2839bb3463cf97739dd7ed94c6dd1c6ec7774538c32e26d180af7d` |
+| `linux-arm64/dev-workflow` | `0755` | 2,036,056 B | `a5f4562cf4232dca74327fab867e196ee631600496436c659f6a9d597aa98351` |
+| `macos-universal/dev-workflow` | `0755` | 4,190,208 B | `a7594d5db4145c77fb4d140bc7362a5c0b88990ab5ff0a12efb7cc304b6e92b0` |
+| `SHA256SUMS` | `0644` | 278 B | `874d6d1c1b3331bf0793b20ced2ff63e1821393d7ca6198a00e804640ff9352c` |
+| `build-info.json` | `0644` | 12,770 B | `806b93a203799e225166187d27f066c5340a5b425541d3e11c1865f8a8664dda` |
+
+| 出所の記録 | 値 |
+|---|---|
+| ソースの commit | `4b6ec049ec8b537f32b742a015e0a7d8d63bf369` |
+| `native/` のソース入力の SHA256 | `0ff02f2c3497234dfa77b4f358d00f3b42c4f2eab2e8f83fee490a42a921b6a2`(取り込んだ後の作業ツリーで `source_input_hash.py` を流した値と同じ) |
+| `native/Cargo.lock` の SHA256 | `de49321f39814160446e77b1b7068d7b962dc58265ae6fc1f3ac7129b0faf211` |
+| `rustc` | `rustc 1.99.1 (58cf8f9c3 2026-10-13)` |
+| `native-dist.tar` の SHA256 | `722ac19101837b67a87a31462f1959a91432f6ef189c7592ad55760e70960435` |
+
+- 3本の合計は 8,651,984 B で、段階 1b(1,834,576 B)より 6,817,408 B 増えた。Mac共通は 4,190,208 B で、新しい読み込み器の上限 8 MiB(8,388,608 B)以下である(Q1 の条件)。
+- guardの観測1回の量と時間(完了条件10。2026-11-28・この作業機):
+  - 取り込んだ後のプラグインのファイルは114個・13,065,852 B(`__pycache__`を除く)。観測1回で数える量の最大は、その3倍(配布元・導入先・marketplaceの配布元)の39,197,556 B(37.38 MiB)で、48 MiB以下(全体の上限64 MiBまで26.62 MiBの余裕)である。
+  - 専用の`CLAUDE_CONFIG_DIR`へ実際に導入し、その一覧(dev-workflowの1行)を`--inventory`に渡した`bootstrap`の後の`verify`は、Rustが0.199秒(起動の後の最初)・0.193秒・0.158秒、旧Pythonが0.180秒・0.245秒・0.254秒だった(`bootstrap`はRust 0.614秒・旧Python 0.556秒)。どれも7.5秒以下である。実行ファイルを含む木は2つ(この導入では、marketplaceの配布元が配布元と同じリポジトリ)。
+- CIのジョブの時間(run 46086032727。UTC)。上限は `d2` が150分、`d2-universal` が90分である。
+
+| ジョブ | 時間 | 上限との余裕 |
+|---|---|---|
+| `d2 (linux-x86_64)` | 01:00:46〜01:12:27(11分41秒) | 138分19秒 |
+| `d2 (linux-arm64)` | 01:14:45〜01:29:27(14分42秒) | 135分18秒 |
+| `d2-universal (macos-x86_64)` | 05:44:35〜06:04:08(19分33秒) | 70分27秒 |
+| `d2-universal (macos-arm64)` | 06:54:01〜07:05:18(11分17秒) | 78分43秒 |
+
+#### 流し方
+
+リポジトリ直下から流す。配る実行ファイルは、リポジトリの`plugins/dev-workflow/bin/dev-workflow/`のものを`SHA256SUMS`で照らして使う(`DEV_WORKFLOW_TEST_NATIVE_BINARY`を使うのは`check_d2.py`だけ)。
+
+```bash
+python3 -B scripts/run-loop-selftest.py --engine rust                 # rust の単位(全節)
+python3 -B scripts/run-loop-selftest.py --engine rust environment link  # 選んだ節だけ
+python3 -B scripts/run-tests.py test_loop_startup.py test_native_mixed_state.py test_native_launch.py test_setup.py
+python3 -B scripts/check_dist_launch.py --root .
+python3 -B scripts/check_plugin_install.py --root .
+```
+
+- 全回帰テスト(`run-all.py`)は、legacyとrustの両方の単位を流す。結果の行は7行(`結果(run-loop-selftest.py の rust の分)`を足した)。
+- 全回帰テストの全体の時間は未確認。
+- 2026-11-28の作業の途中の試し(手元で作った実行ファイルを検査用のコピーにだけ置いた。合格には数えない。配る実行物を取り込んだ後に流し直して記録する):
+  - D2の確かめを足す前のrustの単位: PASS 3614件・FAIL 1件(stopsの`setup.sh --copy`の治具。上のとおり直した)・`-j 5`で1048.5秒。
+  - D2の確かめを足した後(legacyとrustを`-j 4`ずつ同時に流した。load の平均 30〜80): legacyの単位はPASS 3615件・FAIL 0件・2111.4秒(`python3`の包みの記録の確かめも合格)。rustの単位はPASS 3733件・FAIL 1件・2100.2秒。
+    - 落ちた1件は、killの節の`KILL(longsleep): イテレーションが始まらない`(背景の`loop.sh`がイテレーションを始めるのを30秒待つ確かめが、混んだ機械で時間切れになった)。killの節だけをrustで流し直すと、PASS 76件・FAIL 0件(legacyと同じ件数)だった。
+    - 節ごとの確かめの数は、killの節を除き、rustから足した件数を引くとlegacyと同じだった。「D2: 」の確かめの件数は表と同じだった。
+    - この試しは、上の3件(legacy)と`bin`の無い配置の置き換えを足す前のものである。
+
 ### Git 設定の観測を移行へ引き継ぐテスト(#283)
 
 [Issue #283](https://github.com/Yuki-Maeda-valour/workflow/issues/283)は、[Rust 移行計画 #400](https://github.com/Yuki-Maeda-valour/workflow/issues/400)の段階 2 に渡す入力と性質を固定する。
@@ -2324,6 +2411,7 @@ python3 -B scripts/run-all.py --reuse-file PATH    # 使い回しの記録の置
 |---|---|---|---|
 | unittest | `run-tests.py` の全ファイルとシャード(1 つのテストのファイルを分けた、別々に流す単位) | `unittest:<ファイル>`(分けたときは `unittest:<ファイル>[<番号>/<数>]`。番号は 1 から) | `unittest <ファイル>`(分けたときは `unittest <ファイル> [<番号>/<数>]`) |
 | loop-selftest | 全部の節と、節の外だけのプロセス | `loop:<節>`・`loop:(節の外だけ)` | `loop-selftest <節>`・`loop-selftest (節の外だけ)` |
+| loop-selftest の rust の単位(D2・#542) | `scripts/loop-selftest-rust.tsv` で legacy だけでない節と、節の外だけのプロセス | `loop-rust:<節>`・`loop-rust:(節の外だけ)` | `loop-selftest rust <節>`・`loop-selftest rust (節の外だけ)` |
 | implement-guard-selftest | 下の「implement-guard の分け方」の単位 | `implement-guard:<単位>`(1 本のときは `implement-guard`) | `implement-guard-selftest.sh --only <単位>`(1 本のときは `implement-guard-selftest.sh`) |
 | diff-snapshot-selftest | 1 本 | `diff-snapshot` | `diff-snapshot-selftest.sh` |
 | review-agent-selftest・implement-agent-selftest | 枠の外で 1 本ずつ | `review-agent`・`implement-agent` | `review-agent-selftest.sh`・`implement-agent-selftest.sh` |
@@ -2483,7 +2571,7 @@ python3 -B scripts/run-all.py --reuse-file PATH    # 使い回しの記録の置
   - 失敗も記録する。同じ鍵で後から落ちたら、前の合格は使わない(混んだ機械では、同じ中身でも時間切れで落ちることがある)。
   - 範囲が決まらない単位は、いつも流す。
 - 新しく流す理由は、単位ごとに 1 つ: `範囲が決まらない`・`前の回が失敗`・`記録が無い`・`道具の版が違う`・`環境変数が違う`・`入力のファイルが違う`。
-- 部ごとの件数は、使い回した単位の結果も含めて照らし合わせる(`結果(` の 6 行と `異常:` の決まりは同じ)。
+- 部ごとの件数は、使い回した単位の結果も含めて照らし合わせる(`結果(` の 7 行と `異常:` の決まりは同じ)。
 - 流し終えた後に、入力の一覧をもう一度取る。範囲の部品のハッシュ値が流す前と同じ単位だけを、流す前の鍵で記録する。
   - 流している間に入力が変わった単位は、どちらの中身を確かめたかが分からないので、記録しない。
   - 流している間に Python が書く `__pycache__` の下は、比べるときに除く。
@@ -2519,7 +2607,7 @@ python3 -B scripts/run-all.py --reuse-file PATH    # 使い回しの記録の置
 - `m` が 1 以上なら `新しく流す理由: <理由> <数> 個・…`(0 個の理由は出さない)。
 - 使い回した単位ごとに、元の順で `使い回し <秒> 秒  <表示名>  <件数>`(秒は記録の値)。
 - `<m> 個の単位を、同時に <j> 個まで流す(枠の外: <名前の並び | なし>)` は、新しく流す単位だけを数える。
-- `結果(` の 6 行の前に `使い回した単位: <n> 個 / 新しく流した単位: <m> 個`。
+- `結果(` の 7 行の前に `使い回した単位: <n> 個 / 新しく流した単位: <m> 個`。
 - 最後の行は、`n` が 1 以上で合格なら `結果: 合格(<n> 個の単位は使い回した)/ <秒> 秒`。`n` が 0 なら `結果: 合格 / <秒> 秒`。不合格の行は同じ。
 - `--plan --reuse` は、`計画:` の行の後に、使い回しと理由の行と、使い回す単位ごとの `使い回し  <表示名>` を出す。始める順の一覧には、新しく流す単位だけを並べる。単位のプロセスを始めず、記録も書かない。
 - `--reuse` の無い回の出力は変わらない(使い回しの行・注意の行を出さない。記録を書けないときの `注意:` だけは、重みと同じく出す)。
@@ -2619,6 +2707,7 @@ bash scripts/run-all-container.sh [--commit <rev> | --worktree] [--image <名前
 - 節は、`loop-selftest.sh` の最上位(ほかの `if` や関数の中でない所)に、行頭の 1 行で書いた `if want <節>; then` で始まるまとまり(2026-11-07 で 52 個。重かった 6 節を 28 節に分けた)。1 つの節を 1 つのプロセスで流す(`LOOP_SELFTEST_ONLY=<節>`)。
 - 作業の途中は、変えた所に関係する節だけを流してよい。例: `python3 -B scripts/run-loop-selftest.py perm d22`
   - 節の名前は `grep '^if want' plugins/dev-workflow/skills/ship-task/scripts/loop-selftest.sh` で見る。
+- `--engine rust`(D2・#542)は、各プロセスに `LOOP_SELFTEST_ENGINE=rust` を渡して、loop.sh を `DEV_WORKFLOW_ENGINE=rust` で流す。節の扱いは `scripts/loop-selftest-rust.tsv` に固定する(上の「D2の検査」)。
 - 同時に流すのは、使える CPU の数の 4 分の 1 まで。数は `-j <数>` で変える。
   - 既定を小さくしているのは、`run-tests.py`(CPU の数の半分)と同時に流すため。足しても CPU の数を超えない。
   - 全回帰テストで `-j 6` にすると、全体は 143 秒短くなったが、2 つ落ちた(2026-11-05 の容器。16 CPU・load の平均 17.7)。

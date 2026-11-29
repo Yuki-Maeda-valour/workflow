@@ -10,7 +10,8 @@
   python3 -B scripts/run-all.py --reuse                 # 入力が前の合格と同じ単位を流さず、前の結果を使う(容器の中だけ)
   python3 -B scripts/run-all.py --reuse-file PATH       # 使い回しの記録の置き場(既定は ~/.cache/workflow-run-all/results.json)
 
-- 流す単位: unittest のファイルとシャード(run-tests.py)・loop-selftest の節と節の外だけ(run-loop-selftest.py)・
+- 流す単位: unittest のファイルとシャード(run-tests.py)・loop-selftest の節と節の外だけ(run-loop-selftest.py。legacy と、
+  D2・#542 の rust〈LOOP_SELFTEST_ENGINE=rust。節の扱いは scripts/loop-selftest-rust.tsv〉の 2 通り)・
   implement-guard-selftest.sh の単位・diff-snapshot-selftest.sh。review-agent-selftest.sh と
   implement-agent-selftest.sh は、待ちが主なので枠の外で、最初に始める。
 - 枠の単位は、重みの大きい順に、1 つの共通の枠で流す。重みは、重みの記録 → 各ランナーの表 → 既定の 200 秒の順に引く。
@@ -192,6 +193,11 @@ def build_units(workdir):
     for unit in run_loop.build_units(sections, outside_weight=LOOP_OUTSIDE_WEIGHT, defaults=LOOP_ENV_DEFAULTS):
         unit.label = f"loop-selftest {unit.label}"
         units.append(unit)
+    # D2(#542): 同じ節を DEV_WORKFLOW_ENGINE=rust でも流す(legacy だけの節を除く。表と節の並びが違えば ValueError)。
+    rust = run_loop.rust_sections(sections, run_loop.read_rust_table())
+    for unit in run_loop.build_units(rust, outside_weight=LOOP_OUTSIDE_WEIGHT, defaults=LOOP_ENV_DEFAULTS, engine="rust"):
+        unit.label = f"loop-selftest {unit.label}"
+        units.append(unit)
     guards, warning = guard_units()
     units.extend(guards)
     units.append(selftest_unit("diff-snapshot", "diff-snapshot-selftest.sh", DIFF_SNAPSHOT))
@@ -277,7 +283,7 @@ def counts_line(name, results):
 
 
 def summarize(units, results):
-    """部ごとの結果の行 6 行と、異常の一覧を返す。"""
+    """部ごとの結果の行 7 行と、異常の一覧を返す。"""
     groups = {}
     for unit, result in zip(units, results):
         groups.setdefault(group_of(unit), []).append((unit, result))
@@ -304,6 +310,22 @@ def summarize(units, results):
         lines.append("結果(run-loop-selftest.py の分): 件数は不明(上の「異常:」を見る)")
     else:
         lines.append(f"結果(run-loop-selftest.py の分): PASS {total[0]} 件 / FAIL {total[1]} 件")
+
+    # loop-selftest の rust の単位(D2・#542): 同じ差し引きと、表の足す件数・legacy の単位との件数の照らし合わせ。
+    rust_results = [result for _, result in groups.get("loop-rust", [])]
+    try:
+        table = run_loop.read_rust_table()
+    except (OSError, ValueError) as exc:
+        table = None
+        problems.append(f"rust の単位の節の表を読めない: {exc}")
+    rust_problems, _, rust_total = run_loop.problems_of(rust_results, "rust", table)
+    problems.extend(rust_problems)
+    if table is not None:
+        problems.extend(run_loop.compare_engines(loop_results, rust_results, table))
+    if rust_total is None or table is None:
+        lines.append("結果(run-loop-selftest.py の rust の分): 件数は不明(上の「異常:」を見る)")
+    else:
+        lines.append(f"結果(run-loop-selftest.py の rust の分): PASS {rust_total[0]} 件 / FAIL {rust_total[1]} 件")
 
     # 4 本の selftest: 結果の行があり、FAIL 0 で終了コード 0。implement-guard は分けたとき単位ごとに 1 件以上。
     for group, name in (("review-agent", "review-agent-selftest.sh"), ("implement-agent", "implement-agent-selftest.sh"),
@@ -338,7 +360,7 @@ PARTS = ("runner", "top", "plugins", "all")
 # bash の selftest が読む本物のファイルは plugins/dev-workflow/ の下だけ。plugins/ の外を読むようにしたら、
 # この表と docs/testing.md の範囲の表を直す。unittest は、リポジトリの全部を読むテストがあるので all。
 BASH_PARTS = ("runner", "top", "plugins")
-SCOPES = {"loop": BASH_PARTS, "implement-guard": BASH_PARTS, "diff-snapshot": BASH_PARTS,
+SCOPES = {"loop": BASH_PARTS, "loop-rust": BASH_PARTS, "implement-guard": BASH_PARTS, "diff-snapshot": BASH_PARTS,
           "review-agent": BASH_PARTS, "implement-agent": BASH_PARTS, "unittest": ("all",)}
 MODULE_SUFFIXES = tuple(importlib.machinery.all_suffixes())
 RUNNER_TEST = re.compile(r"scripts/test_[^/]*\.py")
@@ -757,7 +779,7 @@ def main(argv=None):
 
         def on_interrupt(started_units):
             """止めたとき、loop の単位の残った一時フォルダを表示する。"""
-            futures = [future for unit, future in started_units if group_of(unit) == "loop"]
+            futures = [future for unit, future in started_units if group_of(unit) in ("loop", "loop-rust")]
             for section, path in run_loop.left_scratches(futures):
                 print(f"残った一時フォルダ({run_loop.label(section)}。確かめてから消す): {path}", flush=True)
 

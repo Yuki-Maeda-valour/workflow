@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
-  "source_commit": "3b9dfcc273f89898e13a2ccfb31f863c9a510fee",
-  "source_input_sha256": "a91c5b6bfd19352949fafec455a19f0340d8816ff102e9883aa8ec028a12742c",
-  "cargo_lock_sha256": "56e9fddd70e2d0df59ce1a254a044c082c6f5ce9b4d2b2efd521b413628f598a",
+  "source_commit": "4b6ec049ec8b537f32b742a015e0a7d8d63bf369",
+  "source_input_sha256": "0ff02f2c3497234dfa77b4f358d00f3b42c4f2eab2e8f83fee490a42a921b6a2",
+  "cargo_lock_sha256": "de49321f39814160446e77b1b7068d7b962dc58265ae6fc1f3ac7129b0faf211",
   "rustc": "rustc 1.99.1 (58cf8f9c3 2026-10-13)",
   "targets": {
     "x86_64-unknown-linux-musl": {
@@ -10,7 +10,7 @@
       "cargo": "cargo 1.99.1 (5f94df478 2026-08-27)",
       "rustc_verbose": "rustc 1.99.1 (58cf8f9c3 2026-10-13)\nbinary: rustc\ncommit-hash: 58cf8f9c35b355199727627d07ae34a4e2846d67\ncommit-date: 2026-10-13\nhost: x86_64-unknown-linux-gnu\nrelease: 1.99.1\nLLVM version: 23.1.1",
       "source_date_epoch": "0",
-      "cargo_manifest": "[workspace]\nmembers = [\"crates/cli\", \"crates/core\", \"crates/platform\"]\nresolver = \"3\"\n\n[workspace.package]\nversion = \"0.1.0\"\nedition = \"2024\"\nrust-version = \"1.99.1\"\npublish = false\n\n[workspace.dependencies]\ndev-workflow-core = { path = \"crates/core\" }\ndev-workflow-platform = { path = \"crates/platform\" }\nserde = { version = \"1.0.228\", features = [\"derive\"] }\nserde_json = \"1.0.145\"\nsha2 = \"0.10.9\"\n\n[profile.release]\ncodegen-units = 1\nopt-level = 3\nlto = \"fat\"\nstrip = \"symbols\"\ndebug = 0\nincremental = false\n",
+      "cargo_manifest": "[workspace]\nmembers = [\"crates/cli\", \"crates/core\", \"crates/platform\", \"crates/yaml-parser\"]\nresolver = \"3\"\n\n[workspace.package]\nversion = \"0.1.0\"\nedition = \"2024\"\nrust-version = \"1.99.1\"\npublish = false\n\n[workspace.dependencies]\nworkflow-yaml-parser = { path = \"crates/yaml-parser\" }\ndev-workflow-core = { path = \"crates/core\" }\ndev-workflow-platform = { path = \"crates/platform\" }\nserde = { version = \"1.0.228\", features = [\"derive\"] }\nserde_json = \"1.0.145\"\nsha2 = \"0.10.9\"\nlibc = \"0.2.191\"\nrustix = { version = \"=1.1.6\", features = [\"fs\", \"event\", \"termios\"] }\n\n[profile.release]\ncodegen-units = 1\nopt-level = 3\nlto = \"fat\"\nstrip = \"symbols\"\ndebug = 0\nincremental = false\n",
       "cargo_config": "[build]\nrustc-wrapper = \".cargo/rustc-wrapper.sh\"\nrustflags = [\"--remap-path-prefix=.=/dev-workflow/native\"]\n",
       "path_remapping": "native/.cargo/config.toml + native/.cargo/rustc-wrapper.sh",
       "linker": "GNU ld (GNU Binutils for Ubuntu) 2.42\nCopyright (C) 2024 Free Software Foundation, Inc.\nThis program is free software; you may redistribute it under the terms of\nthe GNU General Public License version 3 or (at your option) a later version.\nThis program has absolutely no warranty.",
@@ -42,7 +42,7 @@
       "cargo": "cargo 1.99.1 (5f94df478 2026-08-27)",
       "rustc_verbose": "rustc 1.99.1 (58cf8f9c3 2026-10-13)\nbinary: rustc\ncommit-hash: 58cf8f9c35b355199727627d07ae34a4e2846d67\ncommit-date: 2026-10-13\nhost: aarch64-unknown-linux-gnu\nrelease: 1.99.1\nLLVM version: 23.1.1",
       "source_date_epoch": "0",
-      "cargo_manifest": "[workspace]\nmembers = [\"crates/cli\", \"crates/core\", \"crates/platform\"]\nresolver = \"3\"\n\n[workspace.package]\nversion = \"0.1.0\"\nedition = \"2024\"\nrust-version = \"1.99.1\"\npublish = false\n\n[workspace.dependencies]\ndev-workflow-core = { path = \"crates/core\" }\ndev-workflow-platform = { path = \"crates/platform\" }\nserde = { version = \"1.0.228\", features = [\"derive\"] }\nserde_json = \"1.0.145\"\nsha2 = \"0.10.9\"\n\n[profile.release]\ncodegen-units = 1\nopt-level = 3\nlto = \"fat\"\nstrip = \"symbols\"\ndebug = 0\nincremental = false\n",
+      "cargo_manifest": "[workspace]\nmembers = [\"crates/cli\", \"crates/core\", \"crates/platform\", \"crates/yaml-parser\"]\nresolver = \"3\"\n\n[workspace.package]\nversion = \"0.1.0\"\nedition = \"2024\"\nrust-version = \"1.99.1\"\npublish = false\n\n[workspace.dependencies]\nworkflow-yaml-parser = { path = \"crates/yaml-parser\" }\ndev-workflow-core = { path = \"crates/core\" }\ndev-workflow-platform = { path = \"crates/platform\" }\nserde = { version = \"1.0.228\", features = [\"derive\"] }\nserde_json = \"1.0.145\"\nsha2 = \"0.10.9\"\nlibc = \"0.2.191\"\nrustix = { version = \"=1.1.6\", features = [\"fs\", \"event\", \"termios\"] }\n\n[profile.release]\ncodegen-units = 1\nopt-level = 3\nlto = \"fat\"\nstrip = \"symbols\"\ndebug = 0\nincremental = false\n",
       "cargo_config": "[build]\nrustc-wrapper = \".cargo/rustc-wrapper.sh\"\nrustflags = [\"--remap-path-prefix=.=/dev-workflow/native\"]\n",
       "path_remapping": "native/.cargo/config.toml + native/.cargo/rustc-wrapper.sh",
       "linker": "GNU ld (GNU Binutils for Ubuntu) 2.42\nCopyright (C) 2024 Free Software Foundation, Inc.\nThis program is free software; you may redistribute it under the terms of\nthe GNU General Public License version 3 or (at your option) a later version.\nThis program has absolutely no warranty.",
@@ -74,7 +74,7 @@
       "cargo": "cargo 1.99.1 (5f94df478 2026-08-27)",
       "rustc_verbose": "rustc 1.99.1 (58cf8f9c3 2026-10-13)\nbinary: rustc\ncommit-hash: 58cf8f9c35b355199727627d07ae34a4e2846d67\ncommit-date: 2026-10-13\nhost: x86_64-apple-darwin\nrelease: 1.99.1\nLLVM version: 23.1.1",
       "source_date_epoch": "0",
-      "cargo_manifest": "[workspace]\nmembers = [\"crates/cli\", \"crates/core\", \"crates/platform\"]\nresolver = \"3\"\n\n[workspace.package]\nversion = \"0.1.0\"\nedition = \"2024\"\nrust-version = \"1.99.1\"\npublish = false\n\n[workspace.dependencies]\ndev-workflow-core = { path = \"crates/core\" }\ndev-workflow-platform = { path = \"crates/platform\" }\nserde = { version = \"1.0.228\", features = [\"derive\"] }\nserde_json = \"1.0.145\"\nsha2 = \"0.10.9\"\n\n[profile.release]\ncodegen-units = 1\nopt-level = 3\nlto = \"fat\"\nstrip = \"symbols\"\ndebug = 0\nincremental = false\n",
+      "cargo_manifest": "[workspace]\nmembers = [\"crates/cli\", \"crates/core\", \"crates/platform\", \"crates/yaml-parser\"]\nresolver = \"3\"\n\n[workspace.package]\nversion = \"0.1.0\"\nedition = \"2024\"\nrust-version = \"1.99.1\"\npublish = false\n\n[workspace.dependencies]\nworkflow-yaml-parser = { path = \"crates/yaml-parser\" }\ndev-workflow-core = { path = \"crates/core\" }\ndev-workflow-platform = { path = \"crates/platform\" }\nserde = { version = \"1.0.228\", features = [\"derive\"] }\nserde_json = \"1.0.145\"\nsha2 = \"0.10.9\"\nlibc = \"0.2.191\"\nrustix = { version = \"=1.1.6\", features = [\"fs\", \"event\", \"termios\"] }\n\n[profile.release]\ncodegen-units = 1\nopt-level = 3\nlto = \"fat\"\nstrip = \"symbols\"\ndebug = 0\nincremental = false\n",
       "cargo_config": "[build]\nrustc-wrapper = \".cargo/rustc-wrapper.sh\"\nrustflags = [\"--remap-path-prefix=.=/dev-workflow/native\"]\n",
       "path_remapping": "native/.cargo/config.toml + native/.cargo/rustc-wrapper.sh",
       "linker": "{\n\t\"version\": \"1167.5\",\n\t\"architectures\": [\n\t\t\"armv6\",\n\t\t\"armv7\",\n\t\t\"armv7s\",\n\t\t\"arm64\",\n\t\t\"arm64e\",\n\t\t\"arm64_32\",\n\t\t\"i386\",\n\t\t\"x86_64\",\n\t\t\"x86_64h\",\n\t\t\"armv6m\",\n\t\t\"armv7k\",\n\t\t\"armv7m\",\n\t\t\"armv7em\"\n\t],\n\t\"lto\": {\n\t\t\"runtime_api_version\": 29,\n\t\t\"static_api_version\": 29,\n\t\t\"version_string\": \"LLVM version 17.0.0\"\n\t},\n\t\"tapi\": {\n\t\t\"version\": \"17.0.0\",\n\t\t\"version_string\": \"Apple TAPI version 17.0.0 (tapi-1700.0.3.5)\"\n\t}\n}",
@@ -90,7 +90,7 @@
       "cargo": "cargo 1.99.1 (5f94df478 2026-08-27)",
       "rustc_verbose": "rustc 1.99.1 (58cf8f9c3 2026-10-13)\nbinary: rustc\ncommit-hash: 58cf8f9c35b355199727627d07ae34a4e2846d67\ncommit-date: 2026-10-13\nhost: aarch64-apple-darwin\nrelease: 1.99.1\nLLVM version: 23.1.1",
       "source_date_epoch": "0",
-      "cargo_manifest": "[workspace]\nmembers = [\"crates/cli\", \"crates/core\", \"crates/platform\"]\nresolver = \"3\"\n\n[workspace.package]\nversion = \"0.1.0\"\nedition = \"2024\"\nrust-version = \"1.99.1\"\npublish = false\n\n[workspace.dependencies]\ndev-workflow-core = { path = \"crates/core\" }\ndev-workflow-platform = { path = \"crates/platform\" }\nserde = { version = \"1.0.228\", features = [\"derive\"] }\nserde_json = \"1.0.145\"\nsha2 = \"0.10.9\"\n\n[profile.release]\ncodegen-units = 1\nopt-level = 3\nlto = \"fat\"\nstrip = \"symbols\"\ndebug = 0\nincremental = false\n",
+      "cargo_manifest": "[workspace]\nmembers = [\"crates/cli\", \"crates/core\", \"crates/platform\", \"crates/yaml-parser\"]\nresolver = \"3\"\n\n[workspace.package]\nversion = \"0.1.0\"\nedition = \"2024\"\nrust-version = \"1.99.1\"\npublish = false\n\n[workspace.dependencies]\nworkflow-yaml-parser = { path = \"crates/yaml-parser\" }\ndev-workflow-core = { path = \"crates/core\" }\ndev-workflow-platform = { path = \"crates/platform\" }\nserde = { version = \"1.0.228\", features = [\"derive\"] }\nserde_json = \"1.0.145\"\nsha2 = \"0.10.9\"\nlibc = \"0.2.191\"\nrustix = { version = \"=1.1.6\", features = [\"fs\", \"event\", \"termios\"] }\n\n[profile.release]\ncodegen-units = 1\nopt-level = 3\nlto = \"fat\"\nstrip = \"symbols\"\ndebug = 0\nincremental = false\n",
       "cargo_config": "[build]\nrustc-wrapper = \".cargo/rustc-wrapper.sh\"\nrustflags = [\"--remap-path-prefix=.=/dev-workflow/native\"]\n",
       "path_remapping": "native/.cargo/config.toml + native/.cargo/rustc-wrapper.sh",
       "linker": "{\n\t\"version\": \"1167.5\",\n\t\"architectures\": [\n\t\t\"armv6\",\n\t\t\"armv7\",\n\t\t\"armv7s\",\n\t\t\"arm64\",\n\t\t\"arm64e\",\n\t\t\"arm64_32\",\n\t\t\"i386\",\n\t\t\"x86_64\",\n\t\t\"x86_64h\",\n\t\t\"armv6m\",\n\t\t\"armv7k\",\n\t\t\"armv7m\",\n\t\t\"armv7em\"\n\t],\n\t\"lto\": {\n\t\t\"runtime_api_version\": 29,\n\t\t\"static_api_version\": 29,\n\t\t\"version_string\": \"LLVM version 17.0.0\"\n\t},\n\t\"tapi\": {\n\t\t\"version\": \"17.0.0\",\n\t\t\"version_string\": \"Apple TAPI version 17.0.0 (tapi-1700.0.3.5)\"\n\t}\n}",
@@ -111,21 +111,21 @@
     "xcode": "Xcode 16.4\nBuild version 16F6"
   },
   "ci": {
-    "run_id": "42503942205",
-    "run_url": "https://github.com/Yuki-Maeda-valour/workflow/actions/runs/42503942205"
+    "run_id": "46086032727",
+    "run_url": "https://github.com/Yuki-Maeda-valour/workflow/actions/runs/46086032727"
   },
   "artifacts": [
     {
       "path": "linux-x86_64/dev-workflow",
-      "sha256": "9bcb0e3bc2bc6555d559255d7b7c7531456955d04372faef43136b77165e70d7"
+      "sha256": "7dba0c933a2839bb3463cf97739dd7ed94c6dd1c6ec7774538c32e26d180af7d"
     },
     {
       "path": "linux-arm64/dev-workflow",
-      "sha256": "8842fb8904f4f35d5450dd4a4829b774c8955b8b14bd81df8a2eabbc68ffedda"
+      "sha256": "a5f4562cf4232dca74327fab867e196ee631600496436c659f6a9d597aa98351"
     },
     {
       "path": "macos-universal/dev-workflow",
-      "sha256": "c7c99ce295f0d106b8272b5b576fcaff6bfb2a737aab0a53544dd673419415ea"
+      "sha256": "a7594d5db4145c77fb4d140bc7362a5c0b88990ab5ff0a12efb7cc304b6e92b0"
     }
   ]
 }

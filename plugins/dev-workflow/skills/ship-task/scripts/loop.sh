@@ -59,6 +59,14 @@ TASK_TEXT_HELD=0
 unset CHILD_OUTPUT_CODE CHILD_OUTPUT_HELD
 CHILD_OUTPUT_CODE=""
 CHILD_OUTPUT_HELD=0
+# D2(#542): rust の経路の内部の値。呼出元の値と export の属性を受け継がず、子へも渡さない(利用者が export した同じ名前は
+# loop.sh の中で使わないので、子へは変わらずに渡る)。NATIVE_LOADER は native/ci/check_d2.py が字面を読む名前のまま。
+unset LOOP_NATIVE_ENGINE LOOP_NATIVE_SHA LOOP_NATIVE_RELATIVE LOOP_NATIVE_SOURCE LOOP_NATIVE_START_GUARD_SHA LOOP_NATIVE_ARGS NATIVE_LOADER
+LOOP_NATIVE_ENGINE=""
+LOOP_NATIVE_SHA=""
+LOOP_NATIVE_RELATIVE=""
+LOOP_NATIVE_SOURCE=""
+LOOP_NATIVE_START_GUARD_SHA=""
 
 LOOP_START="$(date +%s)"
 TAB=$'\t'
@@ -828,6 +836,162 @@ except (Exception, SystemExit):
     raise SystemExit(20)
 PY
 
+# ── 新しい読み込み器の起動(D2・#542。DEV_WORKFLOW_ENGINE=rust のときだけ使う。legacy の呼び出しは旧版の字面のまま)──
+# loop.sh の子が受け継ぐ信号の扱い(SIGALRM・SIGINT・SIGPIPE・SIGXFSZ の順に、無視なら 1・既定なら 0 の 4 桁)。
+# trap -p は、起動時に無視で受け継いだ信号と trap '' で無視にした信号を `trap -- '' SIG<名>` と出す。サブシェル・coproc・
+# コマンド置換の中でも親と同じに出す(bash 4.4・5.1・5.2・5.3 で確かめた)。trap で処理を置いた信号は、子では既定に戻る。
+native_signals() {
+  local name out=""
+  for name in ALRM INT PIPE XFSZ; do
+    if [ "$(trap -p "$name")" = "trap -- '' SIG$name" ]; then out="${out}1"; else out="${out}0"; fi
+  done
+  printf '%s' "$out"
+}
+# 読み込み器の引数のうち、コマンドの引数より前の 8 つを LOOP_NATIVE_ARGS に入れる(呼ぶ側が local で宣言する)。
+# $1=形 $2=実行ファイル $3=旧 guard のコピーの SHA-256 か - $4=旧 guard のコピーか -
+# 元の LC_CTYPE の有無と値は、読み込み器の Python が C の地域設定で足す値を起動の前に元へ戻すために渡す(環境変数では渡さない)。
+native_args() {
+  local has=0 value=""
+  if [ "${LC_CTYPE+x}" = x ]; then has=1; value="$LC_CTYPE"; fi
+  LOOP_NATIVE_ARGS=("$1" "$has" "$value" "$(native_signals)" "$LOOP_NATIVE_SHA" "$2" "$3" "$4")
+}
+# 保持したコピーの実行ファイル(開始時の 2 か所の後は、すべてこれを LOOP_NATIVE_SHA で照らして起動する)
+native_copy() { printf '%s' "$PLUGIN_ROOT/bin/dev-workflow/$LOOP_NATIVE_RELATIVE"; }
+# rust の枝だけが呼ぶ。新しい読み込み器で製品を起動する。legacy の呼び出しは、呼ぶ所で旧版の字面のまま残す。
+# $1=Python $2=形 $3=実行ファイル $4=旧 guard のコピーの SHA-256 か - $5=旧 guard のコピーか - 残り=コマンドの引数。
+# 作業場所と fd 7 は、呼ぶ所が置き換える旧版の起動と同じにする(開始時の 2 か所は cd /。loop-state は loop.sh の作業場所のまま)。
+native_run() {
+  local python="$1" LOOP_NATIVE_ARGS=()
+  native_args "$2" "$3" "$4" "$5"
+  shift 5
+  "$python" -I -c "$NATIVE_LOADER" "${LOOP_NATIVE_ARGS[@]}" "$@"
+}
+# 通常ファイルの SHA-256(リンク・FIFO などは開かずに失敗する)。2 回目の bootstrap の後の確かめに使う。
+native_file_sha() { # $1=絶対パス
+  ( cd / && exec "$PY_ABS" -I -c '
+import hashlib, os, stat, sys
+fd = os.open(sys.argv[1], os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+if not stat.S_ISREG(os.fstat(fd).st_mode):
+    sys.exit(1)
+digest = hashlib.sha256()
+while True:
+    chunk = os.read(fd, 1048576)
+    if not chunk:
+        break
+    digest.update(chunk)
+print(digest.hexdigest())
+' "$1" 7>&- )
+}
+# 2 回目の bootstrap の後の照合(rust だけ): 受領の guard_sha256 が 1 回目と同じで、コピーの実行ファイルが LOOP_NATIVE_SHA と同じことを
+# 親が確かめる。違えば直前の照合と同じ文で止まる(ふつうは直前の照合が先に止める)。$1=1 回目の受領の guard_sha256
+check_native_receipt() {
+  local copied=""
+  copied="$(native_file_sha "$(native_copy)")" || copied=""
+  [ "$ENV_GUARD_SHA" = "$1" ] && [ "$copied" = "$LOOP_NATIVE_SHA" ] || die 20 environment "有効 plugin の一覧または実体が変わった"
+}
+# 起動時の検査(rust だけ)。launch.sh と同じ検査を元の配布物にして、選んだ 1 本の相対パスと SHA-256 を親が保持する
+# (LOOP_NATIVE_RELATIVE・LOOP_NATIVE_SHA・LOOP_NATIVE_SOURCE)。失敗の文は launch.sh と同じで、止まり方は loop.sh の決まり(終了 20)に合わせる。
+# loop.sh は Linux だけで動く(先頭で Linux 以外を止める)ので、OS と CPU の組は Linux の 2 つだけを見る。$1=元の配布物の bin/dev-workflow
+native_check() {
+  local bundle="$1" os cpu version checksums directory binary size expected actual tool
+  os="$(uname -s 2>/dev/null)" || die 20 native 'OS を読み取れません。'
+  cpu="$(uname -m 2>/dev/null)" || die 20 native 'CPU を読み取れません。'
+  case "$os/$cpu" in
+    Linux/x86_64) LOOP_NATIVE_RELATIVE=linux-x86_64/dev-workflow ;;
+    Linux/aarch64|Linux/arm64) LOOP_NATIVE_RELATIVE=linux-arm64/dev-workflow ;;
+    *) die 20 native 'この OS と CPU の組み合わせは使えません。' ;;
+  esac
+  version="$(uname -r 2>/dev/null)" || die 20 native 'Linux カーネルの版を読み取れません。'
+  # 数字をシェルの式として評価しない。Linux の配布元による接尾辞も許す(launch.sh と同じ)。
+  if ! printf '%s\n' "$version" | LC_ALL=C awk '
+    NR != 1 { bad = 1 }
+    {
+      if ($0 !~ /^[0-9]+\.[0-9]+(\.[0-9]+)*([-+][a-zA-Z0-9_.+-]*)?$/) bad = 1
+      split($0, parts, /[.+-]/)
+      if (parts[1] + 0 < 5 || (parts[1] + 0 == 5 && parts[2] + 0 < 6)) bad = 1
+    }
+    END { if (bad || NR != 1) exit 1 }
+  ' 2>/dev/null; then
+    die 20 native 'OS の版を確認できないか、下限未満です。Linux 5.6 以上・macOS 11 以上が必要です。'
+  fi
+  checksums="$bundle/SHA256SUMS"
+  if [ -L "$checksums" ] || [ ! -f "$checksums" ] || [ ! -r "$checksums" ]; then
+    die 20 native 'SHA256SUMS はリンクでない、読み取り可能な通常ファイルが必要です。'
+  fi
+  for directory in linux-x86_64 linux-arm64 macos-universal; do
+    if [ -L "$bundle/$directory" ] || [ -L "$bundle/$directory/dev-workflow" ]; then
+      die 20 native '配布物内の OS と CPU のフォルダ・実行ファイルにリンクは使えません。'
+    fi
+  done
+  binary="$bundle/$LOOP_NATIVE_RELATIVE"
+  if [ ! -f "$binary" ] || [ ! -x "$binary" ]; then
+    die 20 native '選んだ実行ファイルが無いか、通常ファイルでないか、実行できません。'
+  fi
+  # 固定 3 行の合計は 278 バイト。awk が区別しない末尾改行の欠落も拒否する。
+  size="$(wc -c <"$checksums" 2>/dev/null)" || die 20 native 'SHA256SUMS を読み取れません。'
+  if ! [ "$size" -eq 278 ] 2>/dev/null; then
+    die 20 native 'SHA256SUMS は固定の 3 行・小文字 SHA256・空白 2 個・LF の形が必要です。'
+  fi
+  expected="$(LC_ALL=C awk -v selected="$LOOP_NATIVE_RELATIVE" '
+    BEGIN {
+      paths[1] = "linux-x86_64/dev-workflow"
+      paths[2] = "linux-arm64/dev-workflow"
+      paths[3] = "macos-universal/dev-workflow"
+    }
+    {
+      hash = substr($0, 1, 64)
+      if (NR > 3 || length($0) != 66 + length(paths[NR]) ||
+          hash ~ /[^0-9a-f]/ || substr($0, 65) != "  " paths[NR]) bad = 1
+      if (paths[NR] == selected) selected_hash = hash
+    }
+    END {
+      if (bad || NR != 3 || length(selected_hash) != 64) exit 1
+      print selected_hash
+    }
+  ' "$checksums" 2>/dev/null)" || die 20 native 'SHA256SUMS は固定の 3 行・小文字 SHA256・空白 2 個・LF の形が必要です。'
+  if command -v sha256sum >/dev/null 2>&1; then
+    tool=sha256sum
+  elif command -v openssl >/dev/null 2>&1; then
+    tool=openssl
+  else
+    die 20 native 'SHA256 の道具がありません。Linux は sha256sum、Mac は shasum、代わりに openssl が必要です。'
+  fi
+  # 道具の終了結果も確かめる。出力はシェル変数に入れず、そのまま awk へ渡す(launch.sh と同じ)。
+  actual="$( { hash_status=0
+      case "$tool" in sha256sum) sha256sum || hash_status=$? ;; openssl) openssl dgst -sha256 || hash_status=$? ;; esac
+      printf '\nlaunch-status:%s\n' "$hash_status"; } 2>/dev/null <"$binary" | LC_ALL=C awk -v tool="$tool" '
+    NR == 1 {
+      if (tool == "openssl") {
+        if ($0 !~ /^SHA(2-)?256\(stdin\)= /) bad = 1
+        sub(/^SHA(2-)?256\(stdin\)= /, "")
+        hash = $0
+      } else {
+        if (substr($0, 65) != "  -" && substr($0, 65) != " *-") bad = 1
+        hash = substr($0, 1, 64)
+      }
+      if (length(hash) != 64 || hash ~ /[^0-9a-fA-F]/) bad = 1
+    }
+    NR == 2 {
+      if ($0 == "") gap = 1
+      else if ($0 == "launch-status:0") success = 1
+      else bad = 1
+    }
+    NR == 3 {
+      if (gap && $0 == "launch-status:0") success = 1
+      else bad = 1
+    }
+    NR > 3 { bad = 1 }
+    END {
+      if (bad || !success) exit 1
+      print tolower(hash)
+    }
+  ' 2>/dev/null)" || die 20 native 'SHA256 の計算に失敗したか、道具の出力が不正です。'
+  [ "$actual" = "$expected" ] \
+    || die 20 native '実行ファイルの SHA256 が SHA256SUMS と一致しません。確認済みの配布物を入れ直してください。'
+  LOOP_NATIVE_SHA="$expected"
+  LOOP_NATIVE_SOURCE="$binary"
+}
+
 # ── 報告(状態ディレクトリの <実行 ID>/report.md。要約は stdout)──
 rep() { printf '%s\n' "$@" >>"$REPORT"; }
 say() { printf '%s\n' "$@"; }
@@ -890,10 +1054,17 @@ take_snapshot() { # $1=出力 $2=そのイテレーションの worktree の管�
     for path in "${REMOVED_PARENT_WORKTREES[@]}"; do removed+=(--removed-parent-worktree "$path"); done
   fi
   err="$RUN_DIR/loop-state-snapshot.err"
+  if [ "${LOOP_NATIVE_ENGINE:-}" = rust ]; then
+    native_run "$PY_ABS" loop-state "$(native_copy)" - - snapshot --out "$1" --top "$TOP" --common "$COMMON" --repo-admin "$REPO_GIT_DIR" --wt-admin "$2" "${own[@]}" \
+      "${prior[@]}" "${fresh[@]}" "${control[@]}" "${removed[@]}" \
+      --max-items "$STATE_MAX_ITEMS" --max-bytes "$STATE_MAX_BYTES" --max-file-bytes "$STATE_MAX_FILE_BYTES" --max-seconds "$STATE_MAX_SECONDS" \
+      2>"$err" || rc=$?
+  else
   "$PY_ABS" "$LOOP_STATE_PY" snapshot --out "$1" --top "$TOP" --common "$COMMON" --repo-admin "$REPO_GIT_DIR" --wt-admin "$2" "${own[@]}" \
     "${prior[@]}" "${fresh[@]}" "${control[@]}" "${removed[@]}" \
     --max-items "$STATE_MAX_ITEMS" --max-bytes "$STATE_MAX_BYTES" --max-file-bytes "$STATE_MAX_FILE_BYTES" --max-seconds "$STATE_MAX_SECONDS" \
     2>"$err" || rc=$?
+  fi
   if [ "$rc" -ne 0 ]; then
     STATE_GIT_UNSAFE=1
     if grep -qE 'config|origin|git-dir|commondir|HEAD|worktree' "$err" 2>/dev/null; then
@@ -908,6 +1079,14 @@ take_snapshot() { # $1=出力 $2=そのイテレーションの worktree の管�
 }
 
 environment_call() {
+  if [ "${LOOP_NATIVE_ENGINE:-}" = rust ]; then
+    # 読み込み器を経た形の 7 か所(D2): 旧版の py environment-run と同じく、PATH の python3・作業場所 /・fd 7 を閉じて起動する。
+    # 旧 guard のコピーも照らす(実行はしない。旧版と同じ所で止めるため)。legacy は下の旧版の行のまま。
+    local LOOP_NATIVE_ARGS=()
+    native_args environment-guard-held "$(native_copy)" "$ENV_GUARD_SHA" "$TRUSTED_ENV_GUARD"
+    ( cd / && exec python3 -I -c "$NATIVE_LOADER" "${LOOP_NATIVE_ARGS[@]}" "$@" 7>&- ) || return
+    return 0
+  fi
   py environment-run "$ENV_GUARD_SHA" "$TRUSTED_ENV_GUARD" "$@"
 }
 host_settings_call() { # $1=host-settings | host-allowlist, 残り=reader の引数
@@ -1100,9 +1279,15 @@ recheck_component_proof() {
 state_digest() { # $1=parent-held state pathname
   local value
   verify_environment || return 1
+  if [ "${LOOP_NATIVE_ENGINE:-}" = rust ]; then
+    value="$(native_run "$PY_ABS" loop-state "$(native_copy)" - - state-digest --state "$1" \
+      --max-items "$STATE_MAX_ITEMS" --max-bytes "$STATE_MAX_BYTES" \
+      --max-file-bytes "$STATE_MAX_FILE_BYTES" --max-seconds "$STATE_MAX_SECONDS")" || return 1
+  else
   value="$("$PY_ABS" "$LOOP_STATE_PY" state-digest --state "$1" \
     --max-items "$STATE_MAX_ITEMS" --max-bytes "$STATE_MAX_BYTES" \
     --max-file-bytes "$STATE_MAX_FILE_BYTES" --max-seconds "$STATE_MAX_SECONDS")" || return 1
+  fi
   if [[ ! "$value" =~ ^[0-9a-f]{64}$ ]]; then return 1; fi
   printf '%s\n' "$value"
 }
@@ -1116,9 +1301,15 @@ state_digest_pair() { # $1,$2=parent-held state pathname
   local rc=0 lines=() d1 d2 hex='^[0-9a-f]{64}$' fd pid
   DIGEST1=""; DIGEST2=""
   verify_environment || return 1
+  if [ "${LOOP_NATIVE_ENGINE:-}" = rust ]; then
+    exec {fd}< <(native_run "$PY_ABS" loop-state "$(native_copy)" - - state-digests --state "$1" --state "$2" \
+      --max-items "$STATE_MAX_ITEMS" --max-bytes "$STATE_MAX_BYTES" \
+      --max-file-bytes "$STATE_MAX_FILE_BYTES" --max-seconds "$STATE_MAX_SECONDS")
+  else
   exec {fd}< <("$PY_ABS" "$LOOP_STATE_PY" state-digests --state "$1" --state "$2" \
     --max-items "$STATE_MAX_ITEMS" --max-bytes "$STATE_MAX_BYTES" \
     --max-file-bytes "$STATE_MAX_FILE_BYTES" --max-seconds "$STATE_MAX_SECONDS")
+  fi
   pid=$!
   mapfile -t -u "$fd" lines
   wait "$pid" || rc=$?
@@ -1168,8 +1359,13 @@ plan_stop_control() { # $1=中断前state（あれば、保持済み descriptor 
     # failed.  Wait for the bounded reader explicitly before accepting any
     # descriptor from the saved state.
     verify_environment || die 20 environment "停止ファイルの基準を読む直前に環境が変わった"
+    if [ "${LOOP_NATIVE_ENGINE:-}" = rust ]; then
+      exec {held_fd}< <(native_run "$PY_ABS" loop-state "$(native_copy)" - - stop-control --state "$prior" \
+        --max-items "$STATE_MAX_ITEMS" --max-bytes "$STATE_MAX_BYTES" --max-file-bytes "$STATE_MAX_FILE_BYTES" --max-seconds "$STATE_MAX_SECONDS")
+    else
     exec {held_fd}< <("$PY_ABS" "$LOOP_STATE_PY" stop-control --state "$prior" \
       --max-items "$STATE_MAX_ITEMS" --max-bytes "$STATE_MAX_BYTES" --max-file-bytes "$STATE_MAX_FILE_BYTES" --max-seconds "$STATE_MAX_SECONDS")
+    fi
     held_pid=$!
     mapfile -d '' -u "$held_fd" -t held
     if ! wait "$held_pid"; then
@@ -1211,11 +1407,20 @@ save_last_verified() { # $1=verify済み生state $2=verify時のsha256。照合�
     removed="${REMOVED_PARENT_WORKTREES[0]}"
     expected="$RUN_DIR/iter-${ITER_SEQ:-0}.expected-after-remove.json"
     verify_environment || die 20 environment "検証済み状態を派生する直前に環境が変わった"
+    if [ "${LOOP_NATIVE_ENGINE:-}" = rust ]; then
+      if ! native_run "$PY_ABS" loop-state "$(native_copy)" - - derive-removed-worktree --state "$verified" --out "$expected" --removed-worktree "$removed" --own-worktree "$ITER_WT" \
+        --max-items "$STATE_MAX_ITEMS" --max-bytes "$STATE_MAX_BYTES" --max-file-bytes "$STATE_MAX_FILE_BYTES" --max-seconds "$STATE_MAX_SECONDS"; then
+        STATE_GIT_UNSAFE=1
+        SNAPSHOT_DIFF="差分: 親が削除した worktree の検証済み基準を安全に作れない"
+        return 1
+      fi
+    else
     if ! "$PY_ABS" "$LOOP_STATE_PY" derive-removed-worktree --state "$verified" --out "$expected" --removed-worktree "$removed" --own-worktree "$ITER_WT" \
       --max-items "$STATE_MAX_ITEMS" --max-bytes "$STATE_MAX_BYTES" --max-file-bytes "$STATE_MAX_FILE_BYTES" --max-seconds "$STATE_MAX_SECONDS"; then
       STATE_GIT_UNSAFE=1
       SNAPSHOT_DIFF="差分: 親が削除した worktree の検証済み基準を安全に作れない"
       return 1
+    fi
     fi
   fi
   state_digest_pair "$expected" "$verified" || true
@@ -1251,8 +1456,13 @@ save_last_verified() { # $1=verify済み生state $2=verify時のsha256。照合�
     return 1
   fi
   verify_environment || die 20 environment "基準昇格の照合直前に環境が変わった"
+  if [ "${LOOP_NATIVE_ENGINE:-}" = rust ]; then
+    out="$(native_run "$PY_ABS" loop-state "$(native_copy)" - - compare --before "$expected" --after "$observed" \
+      --max-items "$STATE_MAX_ITEMS" --max-bytes "$STATE_MAX_BYTES" --max-file-bytes "$STATE_MAX_FILE_BYTES" --max-seconds "$STATE_MAX_SECONDS")" || rc=$?
+  else
   out="$("$PY_ABS" "$LOOP_STATE_PY" compare --before "$expected" --after "$observed" \
     --max-items "$STATE_MAX_ITEMS" --max-bytes "$STATE_MAX_BYTES" --max-file-bytes "$STATE_MAX_FILE_BYTES" --max-seconds "$STATE_MAX_SECONDS")" || rc=$?
+  fi
   if [ "$rc" -ne 0 ]; then
     STATE_GIT_UNSAFE=1
     SNAPSHOT_DIFF="$(printf '%s\n' "$out" | sed -n '/^差分: /p')"
@@ -1367,8 +1577,13 @@ verify_iteration() {
     return 0
   fi
   verify_environment || die 20 environment "状態比較 helper の直前に環境が変わった"
+  if [ "${LOOP_NATIVE_ENGINE:-}" = rust ]; then
+    out="$(native_run "$PY_ABS" loop-state "$(native_copy)" - - compare --before "$ITER_BASE" --after "$cur" --self-worktree "$ITER_WT" --self-ref "refs/heads/task/$ITER_NAME" \
+      --max-items "$STATE_MAX_ITEMS" --max-bytes "$STATE_MAX_BYTES" --max-file-bytes "$STATE_MAX_FILE_BYTES" --max-seconds "$STATE_MAX_SECONDS")" || rc=$?
+  else
   out="$("$PY_ABS" "$LOOP_STATE_PY" compare --before "$ITER_BASE" --after "$cur" --self-worktree "$ITER_WT" --self-ref "refs/heads/task/$ITER_NAME" \
     --max-items "$STATE_MAX_ITEMS" --max-bytes "$STATE_MAX_BYTES" --max-file-bytes "$STATE_MAX_FILE_BYTES" --max-seconds "$STATE_MAX_SECONDS")" || rc=$?
+  fi
   if [ "$rc" -ne 0 ]; then
     VERIFY_DIFF="$(printf '%s\n' "$out" | sed -n '/^差分: /p')"
     [ -n "$VERIFY_DIFF" ] || VERIFY_DIFF="差分: 照合できない(補助の終了コード $rc)"
@@ -1896,8 +2111,13 @@ handle_marks_at_start() {
     FRESH_CONFIG_BASELINE=1
     rc=0
     verify_environment || die 20 environment "状態比較 helper の直前に環境が変わった"
+    if [ "${LOOP_NATIVE_ENGINE:-}" = rust ]; then
+      out="$(native_run "$PY_ABS" loop-state "$(native_copy)" - - compare --before "$LAST_VERIFIED" --after "$cur" \
+        --max-items "$STATE_MAX_ITEMS" --max-bytes "$STATE_MAX_BYTES" --max-file-bytes "$STATE_MAX_FILE_BYTES" --max-seconds "$STATE_MAX_SECONDS")" || rc=$?
+    else
     out="$("$PY_ABS" "$LOOP_STATE_PY" compare --before "$LAST_VERIFIED" --after "$cur" \
       --max-items "$STATE_MAX_ITEMS" --max-bytes "$STATE_MAX_BYTES" --max-file-bytes "$STATE_MAX_FILE_BYTES" --max-seconds "$STATE_MAX_SECONDS")" || rc=$?
+    fi
     [ "$rc" -le 1 ] || die 30 internal "最後に照合に通った状態との比較に失敗した(補助の終了コード $rc)"
     diff="$(printf '%s\n' "$out" | sed -n '/^差分: /p')"
     if [ -n "$diff" ]; then
@@ -2939,6 +3159,19 @@ done
 [ -z "$WT_ROOT" ] || WT_ROOT="$(abs_path "$WT_ROOT")"
 [ -z "$REPO" ] || REPO="$(abs_path "$REPO")"
 
+# ── §2 の 1 の後: エンジンの選択(D2・#542。launch.sh と同じ規則。未設定と空文字は別の設定として扱う)──
+# 未設定・legacy は今の呼び出しの字面のまま、rust は Rust の実行ファイルを照らして起動する(失敗しても旧版を流し直さない)。
+# 空・ほかの値は、--prove-host・--dry-run でも、ここで終了 2 で止まる。
+if [ "${DEV_WORKFLOW_ENGINE+x}" != x ]; then
+  LOOP_NATIVE_ENGINE=legacy
+else
+  LOOP_NATIVE_ENGINE="$DEV_WORKFLOW_ENGINE"
+fi
+case "$LOOP_NATIVE_ENGINE" in
+  legacy|rust) : ;;
+  *) die 2 engine "DEV_WORKFLOW_ENGINE は未設定・legacy・rust のいずれかにしてください。" ;;
+esac
+
 # ── §2 の 2: ホストのセッションの中でない(D7)──
 check_host_session
 # イテレーションで起動するホスト CLI には渡さない(D7)
@@ -2969,10 +3202,17 @@ PLUGIN_ROOT="$(dirname -- "$(dirname -- "$(dirname -- "$(dirname -- "$SELF")")")
 ORIGINAL_PLUGIN_ROOT="$PLUGIN_ROOT"
 PY_ABS="$(command -v python3)"
 case "$PY_ABS" in /*) : ;; *) die 20 tool-missing "python3 を絶対パスに解決できない" ;; esac
+# rust: 最初の起動より前に、元の配布物で launch.sh と同じ検査をし、選んだ 1 本の SHA-256 を親が保持する(D2。失敗は native)。
+if [ "$LOOP_NATIVE_ENGINE" = rust ]; then native_check "$ORIGINAL_PLUGIN_ROOT/bin/dev-workflow"; fi
 # 設定本文を読む前に、cwd に依存しない host 用の HOME/config だけを検査する。
 ENV_GUARD_PY="$PLUGIN_ROOT/skills/ship-task/scripts/environment-guard.py"
+if [ "${LOOP_NATIVE_ENGINE:-}" = rust ]; then
+  HOST_PATHS_OUT="$(cd / && native_run "$PY_ABS" environment-guard "$LOOP_NATIVE_SOURCE" - - host-paths)" \
+    || die 20 host-config-path "HOME または CLAUDE_CONFIG_DIR のパスが起動条件を満たさない"
+else
 HOST_PATHS_OUT="$(cd / && "$PY_ABS" -B "$ENV_GUARD_PY" host-paths)" \
   || die 20 host-config-path "HOME または CLAUDE_CONFIG_DIR のパスが起動条件を満たさない"
+fi
 # 初回配布元の helper で管理入口と印だけを確認する。Git・利用者設定・
 # 保存したイテレーションの本文は読まない。未信頼の印から実行や信頼集合を復活させない。
 STATE_GIT_UNSAFE=1
@@ -3000,9 +3240,16 @@ for f in ${MCP_CONFIGS[@]+"${MCP_CONFIGS[@]}"}; do ENV_BOOT_ARGS+=(--setting "$f
 if [ -n "${DEV_WORKFLOW_LOOP_TEST_MANAGED_DIR:-}" ]; then
   ENV_BOOT_ARGS+=(--managed-dir "$DEV_WORKFLOW_LOOP_TEST_MANAGED_DIR")
 fi
+if [ "${LOOP_NATIVE_ENGINE:-}" = rust ]; then
+  ENV_RECEIPT="$(cd / && native_run "$PY_ABS" environment-guard "$LOOP_NATIVE_SOURCE" - - bootstrap --root "$ORIGINAL_PLUGIN_ROOT" --output "$ENV_TEMP/start" "${ENV_BOOT_ARGS[@]}")" \
+    || die 20 environment "配布物・利用者環境を安全に控えられない"
+else
 ENV_RECEIPT="$(cd / && "$PY_ABS" -B "$ENV_GUARD_PY" bootstrap --root "$ORIGINAL_PLUGIN_ROOT" --output "$ENV_TEMP/start" "${ENV_BOOT_ARGS[@]}")" \
   || die 20 environment "配布物・利用者環境を安全に控えられない"
+fi
 bind_environment "$ENV_RECEIPT"
+# rust: 1 回目の受領の guard_sha256 を、2 回目の bootstrap の後の確かめのために控える(D2)
+if [ "$LOOP_NATIVE_ENGINE" = rust ]; then LOOP_NATIVE_START_GUARD_SHA="$ENV_GUARD_SHA"; fi
 export PYTHONDONTWRITEBYTECODE=1
 verify_environment || die 20 environment "開始時の環境を照合できない"
 # 最初の host 補助呼出しより前に、保持した設定 bytes だけを検査する。stop-mark
@@ -3336,6 +3583,7 @@ verify_environment || die 20 environment "有効 plugin の控えの作成中に
 bind_environment "$ENV_RECEIPT"
 ENV_INVENTORY_READY=1
 verify_environment || die 20 environment "有効 plugin の一覧または実体が変わった"
+if [ "$LOOP_NATIVE_ENGINE" = rust ]; then check_native_receipt "$LOOP_NATIVE_START_GUARD_SHA"; fi
 host_settings_call host-settings
 ACTIVE_HOST_SETTINGS_OUT="$HOST_SETTINGS_REPLY"
 ACTIVE_USER_SETTINGS="$(printf '%s' "$ACTIVE_HOST_SETTINGS_OUT" | py json-get user_settings)" \
