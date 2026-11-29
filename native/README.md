@@ -3,11 +3,13 @@
 このフォルダには、段階 0a(#442)の土台、段階 1a(#448)の保存先解決、C0a(#453)の共通入出力、C0b(#456)の上限と保持実体の検査、C0c(#458)の単一子の実行と回収を実装しています。
 R4Sのうちloop-state用YAML・機密指定・globの純粋部品は、#454の調査を基に#462で追加しました。
 S3I-A(#474)の `implement-guard.sh` のGitを呼ばない3コマンドと記録の読み取りも、開発用ソースだけにあります(未登録・未配布)。
-`resolve-task-dir` は段階 1b で配布済みです。C0a・C0b・C0c・R4S・R4Aのtask-digest・R4Bのorigin判定とGit設定の確認値・R4Rのタスク本文の復元の部品・R4Gの保護記録の探索とreviewsの配置と内蔵のGit読取りの部品は開発用ソースだけにあり、製品の登録表にも配る実行物にも入っていません。C0b/C0c/R4S/task-digest/R4B/R4R/R4Gは既存のCLIへ未接続です。S2Lの`loop-state`とS2Eの環境照合は、製品の登録表に接続済みです(下の段落)。
+`resolve-task-dir` は段階 1b で配布済みです。S2Lの`loop-state`とS2Eの環境照合は、製品の登録表に接続済みです(下の段落)。
+  - D2(#542)からは、この2つが使う次の部品も配る実行物に入っています: C0aの共通入出力・C0bの`Budget`と保持実体の部品(`dev_workflow_platform::fs`)・R4Sの純粋部品と`workflow-yaml-parser`・task-digestとR4Bの`stdout_columns`・R4Bの`r4b_support/unicode.rs`・R4Rの`coerce_c_locale`と`S_IF*`の定数・S3DのYAMLの再帰の上限の部品(`s3d_profile/parser_budget.rs`。R4Sの部品が読み込む。製品では動かない)。
+  - C0cの部品と、task-digest・R4B・R4R・S3Dのコマンドと、R4Gの部品は、開発用ソースだけにあり、製品の登録表にも配る実行物にも入っていません。どれも既存のCLIへ未接続です。
 R4U(#480)の文書のリンク検査の部品も開発用ソースだけにあり、既存のCLIへ未接続・未配布です。
 R4Aの残り5本(#471)の解析補助も開発用ソースだけにあり、既存のCLIへ未接続・未配布です。
 D2(#542)で、S2Lの`loop-state`とS2Eの`environment-guard`(直接の形)・`environment-guard-held`(読み込み器を経た形)を、製品の登録表に足しました([D2の節](#製品への登録と新しい読み込み器d2))。
-  - D2のPRで、配る実行物に取り込みます。呼ぶのは、`DEV_WORKFLOW_ENGINE=rust`のときの`loop.sh`だけです。未設定・`legacy`では、旧版のPythonを使います。
+  - D2(#542)から、配る実行物に入っています。呼ぶのは、`DEV_WORKFLOW_ENGINE=rust`のときの`loop.sh`だけです。未設定・`legacy`では、旧版のPythonを使います。
 現在の配布状況は [README.md](../README.md) を参照してください。
 内部の版は `0.1.0` です。配布プラグインの版とは別に管理します。
 `probe --json` は実行環境とビルド情報を JSON で返します。
@@ -94,12 +96,12 @@ C0bのファイル保護と上限、C0cの単一子実行は下の節に記し�
 `build_info` の定数は `NATIVE_VERSION`・`SOURCE_INPUT_SHA256`・`RUSTC` です。
 `RUSTC` は `rustc --version` の末尾改行を除いた値です。
 `--version` は `dev-workflow 0.1.0 (source_input_sha256: <小文字64桁>)\n` を返します。
-`--help` は `--version`・`--help`・`probe --json`・`probe --self-sha256`・`resolve-task-dir` の 5 つの使い方を表示します。
+`--help` は `--version`・`--help`・`probe --json`・`probe --self-sha256`・`resolve-task-dir`・`loop-state`・`environment-guard`・`environment-guard-held` の 8 つの使い方を表示します(後ろの 3 つは D2〈#542〉で足しました)。
 
 ## 処理量と時間の上限・保持実体の検査(C0b)
 
 [Issue #456](https://github.com/Yuki-Maeda-valour/workflow/issues/456)で、共通部品を実装しました。
-既存のCLIへは接続していません。YAML解析、機密指定の解釈、状態の走査、子プロセス監督は含みません。
+#456では既存のCLIへ接続しませんでした。D2(#542)からは、上限の部品(`Budget`)を製品の`environment-guard`が使い、保持実体の部品(`HeldDir`・`HeldFile`・`FileSnapshot`・`SnapshotMatch`・`FsError`)を製品の`loop-state`が使います。YAML解析、機密指定の解釈、状態の走査、子プロセス監督は含みません。
 
 ### 呼出元が持つ上限と期限
 
@@ -236,6 +238,7 @@ pub fn run_child<E>(
 
 `dev_workflow_core::loop_state`は、渡された入力だけでYAML解析・機密指定・glob(パスのパターン)照合を行います。
 ファイル・Git・環境・時刻を読み取らず、外部Pythonを起動しません。
+#462では公開CLI・配布・呼出元を変えませんでした。D2(#542)からは、この部品(同梱のYAML解析の`workflow-yaml-parser`を含む)を製品の`loop-state`が使い、文字番号の列(`CodepointString`)を製品の`environment-guard`も使います(配る実行物に入っています)。
 
 | 公開API | 入力と結果 |
 |---|---|
@@ -262,7 +265,7 @@ pub fn run_child<E>(
 ## 本文の正規化と確認用の値(R4A task-digest)
 
 #460で、旧`task-digest.py`と同じ結果を返す専用部品を実装しました。
-製品CLIの登録・help・配布・既存の呼び出し元には接続していません。
+製品CLIの登録・help・配布・既存の呼び出し元には接続していません。D2(#542)からは、端末の幅を読む`dev_workflow_platform::task_digest::stdout_columns`だけを、製品の`loop-state`が使います。
 
 - `crates/cli/src/commands/task_digest/normalize.rs`の`body`が正規化本文を返し、`digest`が`sha256:`とSHA-256の先頭16桁を返します。
 - 同じ専用モジュールの`run`は`CommandIo`から入力を借り、`CommandOutput`を返します。`execute_to`はC0aを入力専用に使い、実出力は`output::emit_fd_to`へ渡します。共通の出力処理へ替えないでください。
@@ -277,7 +280,7 @@ pub fn run_child<E>(
 
 ## origin判定とGit設定の確認値(R4B)
 
-#461で旧Python2本に対応する専用モジュールを実装しました。製品CLIの登録・help・配布・既存呼出元は変えていません。
+#461で旧Python2本に対応する専用モジュールを実装しました。製品CLIの登録・help・配布・既存呼出元は変えていません。D2(#542)からは、端末の幅を読む`dev_workflow_platform::r4b_process::stdout_columns`を製品の`environment-guard`が、印字できる文字の表`r4b_support/unicode.rs`を製品の`loop-state`が使います。
 
 - `crates/cli/src/commands/origin_repo::run`は、`--dir`を受けて7項目のorigin判定を返します。Gitは無期限、`ssh -G -- git@github.com`だけ10秒です。接続は行いません。
 - `crates/cli/src/commands/git_config_digest::run`は、設定の所在・種類・リンク字面・順序付き項目のASCII JSONからSHA-256を作ります。各Gitは10秒です。
@@ -300,7 +303,7 @@ originのGit/SSH出力は厳密なUTF-8のままで、旧版の通常比較を�
 
 ## タスク本文の復元の内部部品(R4R)
 
-#473で旧helper `restore-taskmd.py` と同じ結果を返す部品を実装しました。製品CLIの登録表・help・配布・既存呼出元(`implement-guard.sh` など)は変えていません。
+#473で旧helper `restore-taskmd.py` と同じ結果を返す部品を実装しました。製品CLIの登録表・help・配布・既存呼出元(`implement-guard.sh` など)は変えていません。D2(#542)からは、地域設定の書き換え(`coerce_c_locale`)を製品の`environment-guard`・`loop-state`が使い、ファイルの種類の定数(`S_IFDIR`・`S_IFLNK`・`S_IFMT`・`S_IFREG`)を製品の`environment-guard`が使います(定数は`platform/src/environment_guard.rs`が再公開し、`coerce_c_locale`は同じファイルの同じ名前の関数が呼びます)。
 段階3の `implement-guard restore-taskmd`(S3I-A #474)が同じプロセスで呼ぶ予定です。
 
 - `crates/platform/src/restore_taskmd.rs` は、保持した親の fd を使う `openat`・`fstatat`・`mkdirat`・`unlinkat`・`renameat` などを、1回だけ呼ぶ安全な関数で公開します。`EINTR` を再試行するかは呼出元が決めます。
@@ -644,7 +647,7 @@ unsafe の置き場は、次の 2 つだけです。
 
 ## diff-snapshotの全モード(S3D)
 
-#472で、旧`diff-snapshot.sh`の全モードに対応する専用モジュールを実装しました。製品CLIの登録・help・配布・既存呼出元は変えていません。
+#472で、旧`diff-snapshot.sh`の全モードに対応する専用モジュールを実装しました。製品CLIの登録・help・配布・既存呼出元は変えていません。D2(#542)からは、R4Sの部品が`#[path]`で読み込むYAMLの再帰の上限の部品(`core/src/s3d_profile/parser_budget.rs`と、その中の`legacy_parser.rs`・`legacy_scanner.rs`)が、製品の`loop-state`の中に組み込まれます。製品の`loop-state`はこの部品の入力(`snapshot`)に`None`を渡すので、この部品は動きません。
 
 - `crates/cli/src/commands/diff_snapshot::execute(Vec<OsString>, Signals)`は、`CommandOutput`を返します。`main_entry()`は引数を`args_os()`から取り、信号の受け口を入れて最終の標準エラーを出します。
 - `crates/cli/examples/diff_snapshot_contract.rs`が`main_entry()`だけを呼びます。製品の`dev-workflow`には登録しません。`#![deny(unsafe_code)]`で、起動前の信号とfdの状態を記録する`.init_array`の初期化子だけを例外にしています。

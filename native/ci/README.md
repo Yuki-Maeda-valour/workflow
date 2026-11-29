@@ -143,7 +143,7 @@ Python 3.11 以降の子プロセスでも、例外表示の位置の印を抑�
 
 ## R4Bの必須比較と検査用実行物
 
-#461の2コマンドは未登録・未配布です。[契約](../../docs/design.md#origin判定とgit設定の確認値r4b)と [実行手順・手元実測](../../docs/testing.md#r4bの比較)を参照してください。
+#461の2コマンドは未登録・未配布です。D2(#542)からは、端末の幅を読む部品(`stdout_columns`)を製品の`environment-guard`が、印字できる文字の表(`r4b_support/unicode.rs`)を製品の`loop-state`が使います。[契約](../../docs/design.md#origin判定とgit設定の確認値r4b)と [実行手順・手元実測](../../docs/testing.md#r4bの比較)を参照してください。
 
 - `quality()`は通常のCargo検査に加え、`cargo test --locked -p dev-workflow-cli --example r4b_contract`を実行します。
 - Linux2種・Mac2種の`build`/`reproduce`は、別々の空の出力先から4本(製品用`dev-workflow`と、検査用の`r4b_contract`・`r4r_contract`・`loop_state_fixture`)を各2回作ります。4本の一覧は`build.py`の`CI_BINARIES`で、R4RとS2Lも同じ一覧で作って転送します。
@@ -161,7 +161,7 @@ R4Bの上記経路はコード上で必須にしました。今回の手元Linux
 
 ## R4Rの必須比較と検査用実行物
 
-#473のタスク本文の復元の部品は未登録・未配布です。[契約](../../docs/design.md#タスク本文の復元の内部部品r4r)と [実行手順・手元実測](../../docs/testing.md#r4rの比較)を参照してください。
+#473のタスク本文の復元のコマンド(`restore-taskmd`)は未登録・未配布です。D2(#542)からは、地域設定の書き換え(`coerce_c_locale`)を製品の`environment-guard`・`loop-state`が使い、ファイルの種類の定数(`S_IFDIR`・`S_IFLNK`・`S_IFMT`・`S_IFREG`)を製品の`environment-guard`が使います。[契約](../../docs/design.md#タスク本文の復元の内部部品r4r)と [実行手順・手元実測](../../docs/testing.md#r4rの比較)を参照してください。
 
 - `quality()`は通常のCargo検査に加え、`cargo test --locked -p dev-workflow-cli --example r4r_contract`を実行します。
 - 続けて `r4r_map()` が、同じexampleの `-- --list` と `-- --list --ignored` の出力を取り、`check_r4r.py --map-list <一覧> --map-ignored <一覧>` で対応表と照らします。46件の全件・その機械で流す対応先の存在・`#[ignore]` の不在を確かめます。
@@ -183,7 +183,7 @@ R4Rの上記経路はコード上で必須にしました。今回の手元Linux
 
 ## S2Lの必須比較と検査用実行物
 
-#468の`loop-state`の7コマンドは、D2(#542)で製品の登録表へ足しました。D2のPRで配る実行物に取り込み、`DEV_WORKFLOW_ENGINE=rust`のときの`loop.sh`だけが呼びます。[契約](../../docs/design.md)と [実行手順・件数・時間](../../docs/testing.md)を参照してください。
+#468の`loop-state`の7コマンドは、D2(#542)で製品の登録表へ足しました。D2(#542)から配る実行物に入っていて、`DEV_WORKFLOW_ENGINE=rust`のときの`loop.sh`だけが呼びます。[契約](../../docs/design.md)と [実行手順・件数・時間](../../docs/testing.md)を参照してください。
 
 - `quality()`は、各OSで1回、`check_loop_state_units.py`(Rustテスト58件。D2で1件を足した)と`check_loop_state_mutations.py`(誤りを入れた21種類)を流します。
 - D2で、比較器の決定の比較に`locale_coercion`(108組)・`locale_sigpipe`(24組)・`startup_sigpipe`(4組)・`startup_sigxfsz`(4組)を足しました(`decision_groups`)。製品の`loop-state`で比べる入口は`check_loop_state.py --product`です([D2の節](#d2の必須比較製品の実行ファイル))。
@@ -597,7 +597,7 @@ python3 -B native/ci/implement_guard_mutations.py         # Rust のソースへ
 
 ## S2Eの必須比較と検査用実行物
 
-#470の環境照合9コマンドは、D2(#542)で製品の登録表へ足しました(`environment-guard`・`environment-guard-held`)。D2のPRで配る実行物に取り込み、`DEV_WORKFLOW_ENGINE=rust`のときの`loop.sh`だけが呼びます。内部readerは製品に入れていません。検査用の入口は`s2e_contract`(cargoのexample)です。比較器は`check_s2e.py`(部品は`s2e_commands.py`。自己検査は`test_s2e.py`。固定期待は`s2e_fixtures/`)です。製品で比べる入口は`check_s2e.py --product`(直接の形)と`--product --form held`(読み込み器を経た形)です([D2の節](#d2の必須比較製品の実行ファイル))。
+#470の環境照合9コマンドは、D2(#542)で製品の登録表へ足しました(`environment-guard`・`environment-guard-held`)。D2(#542)から配る実行物に入っていて、`DEV_WORKFLOW_ENGINE=rust`のときの`loop.sh`だけが呼びます。内部readerは製品に入れていません。検査用の入口は`s2e_contract`(cargoのexample)です。比較器は`check_s2e.py`(部品は`s2e_commands.py`。自己検査は`test_s2e.py`。固定期待は`s2e_fixtures/`)です。製品で比べる入口は`check_s2e.py --product`(直接の形)と`--product --form held`(読み込み器を経た形)です([D2の節](#d2の必須比較製品の実行ファイル))。
 
 - 契約は [設計のS2E節](../../docs/design.md)、APIは [native/README.md](../README.md#environment-guardの環境照合s2e)、手順と件数は [testing.md](../../docs/testing.md)にあります。
 

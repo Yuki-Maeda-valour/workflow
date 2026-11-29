@@ -918,12 +918,12 @@ for s in plugins/dev-workflow/skills/*/scripts; do [ -d "$s" ] && grep -rhoE "$V
 ### 共通の終了値と入出力(C0a)
 
 [Issue #453](https://github.com/Yuki-Maeda-valour/workflow/issues/453)で、C0の最初の共通部品を開発用ソースへ実装した。
-配布物と呼び出し元は段階 1b のまま。C0aの完了は、C0全体や段階 2 の完了を意味しない。
+#453では、配布物と既存の呼び出し元を変えなかった。D2(#542)からは、製品のCLIの共通の入出力として、配る実行物に入っている。C0aの完了は、C0全体や段階 2 の完了を意味しない。
 
 | 依存順 | 対象 | 状態 |
 |---|---|---|
-| C0a | 数値の終了値、途中出力と `flush`、生バイトの入出力 | 実装済み。未配布 |
-| C0b | 処理量と時間の上限、開いたファイル実体の保持、再検査、必要な比較補助 | #456で実装済み。未配布 |
+| C0a | 数値の終了値、途中出力と `flush`、生バイトの入出力 | 実装済み。D2(#542)から、製品のCLIの共通の入出力として配る実行物に入っている |
+| C0b | 処理量と時間の上限、開いたファイル実体の保持、再検査、必要な比較補助 | #456で実装済み。D2(#542)から、上限の部品(`Budget`)を配る実行物の`environment-guard`が、保持実体の部品(`dev_workflow_platform::fs`)を`loop-state`が使う |
 | C0c | 単一子の実行と回収、数値の終了とシグナル終了の区別、必要な比較補助 | #458で実装済み。未配布 |
 
 - `ExitCode` は0〜255を無変換で保持する。数値の終了値をシグナル終了へ変換する処理は加えない。
@@ -942,7 +942,7 @@ for s in plugins/dev-workflow/skills/*/scripts; do [ -d "$s" ] && grep -rhoE "$V
 ### 処理量と時間の上限・保持実体の検査(C0b)
 
 [Issue #456](https://github.com/Yuki-Maeda-valour/workflow/issues/456)で、開発用の共通部品と専用比較を実装した。
-配布と既存の呼び出し元は段階 1b・プラグイン v4.53.0 のまま。単一子の実行と回収は下のC0cに記す。
+#456では、配布物と既存の呼び出し元を変えなかった。D2(#542)からは、上限の部品(`dev_workflow_core::budget`の`Budget`)を配る実行物の`environment-guard`が使い、保持実体の部品(`dev_workflow_platform::fs`の`HeldDir`・`HeldFile`・`FileSnapshot`・`SnapshotMatch`・`FsError`)を`loop-state`が使う。単一子の実行と回収は下のC0cに記す。
 
 - `core::budget` の `Budget` は、呼出元が決めた上限と絶対期限を保持する。既定値・リセット・期限の延長は持たない。
   - 項目数と総バイト数は加算後に上限を検査する。拒否した場合も消費量を戻さない。整数の桁あふれは保持し、後続の両方の加算を拒否する。
@@ -962,7 +962,7 @@ for s in plugins/dev-workflow/skills/*/scripts; do [ -d "$s" ] && grep -rhoE "$V
 #### #454・R4Sへ引き継ぐ境界
 
 [Issue #454](https://github.com/Yuki-Maeda-valour/workflow/issues/454)の読取り・上限・再検査の要件は、次の範囲まで共通部品で満たした。
-R4Sの取得済みバイト列を扱う純粋部品は、下の [R4Sの節](#loop-state用の純粋部品r4s)に記す。C0bからの接続と、S2Lの用途別の状態観測・走査は後続の作業である。
+R4Sの取得済みバイト列を扱う純粋部品は、下の [R4Sの節](#loop-state用の純粋部品r4s)に記す。#456の時点では、C0bからの接続と、S2Lの用途別の状態観測・走査は後続の作業だった。S2L(#468)で状態観測と走査を実装し、D2(#542)で製品の`loop-state`として登録した。C0bの部品は、D2から製品が使う(保持実体の部品`dev_workflow_platform::fs`を`loop-state`が、上限の部品`Budget`を`environment-guard`が使う)。
 
 | 今回実装・検査した範囲 | 後続の呼出元が決めて守る範囲 |
 |---|---|
@@ -1001,6 +1001,7 @@ YAML解析・機密指定・状態保存・走査・子プロセス監督・配�
 
 [Issue #454](https://github.com/Yuki-Maeda-valour/workflow/issues/454)は調査と互換条件の記録である。
 [Issue #462](https://github.com/Yuki-Maeda-valour/workflow/issues/462)で、R4Sのうちloop-state用YAML解析・機密指定・glob照合を開発用ソースへ実装した。
+#462では公開CLI・配布・呼出元を変えなかった。D2(#542)からは、この部品(同梱のYAML解析の`workflow-yaml-parser`を含む)を配る実行物の`loop-state`が使い、文字番号の列(`CodepointString`)を`environment-guard`も使う。
 `core::loop_state`は渡された入力だけを使う。ファイル・Git・環境・時刻を読み取らず、外部Pythonを起動しない。
 
 ```text
@@ -1057,7 +1058,7 @@ YAML解析・機密指定・状態保存・走査・子プロセス監督・配�
 ### 本文の正規化と確認用の値(R4A task-digest)
 
 [Issue #460](https://github.com/Yuki-Maeda-valour/workflow/issues/460)で、`task-digest.py`と同じ本文正規化・確認用の値・引数・入出力を開発用Rustソースへ実装した。
-製品CLIの登録表とhelpへは接続していない。配布と既存の呼び出し元は段階1b・プラグインv4.53.0のままである。
+製品CLIの登録表とhelpへは接続していない。`task-digest`のコマンドは、配る実行物に入っていない(D2〈#542〉からは、端末の幅を読む部品`dev_workflow_platform::task_digest::stdout_columns`だけを、配る実行物の`loop-state`が使う)。
 
 - `cli/src/commands/task_digest/`が、UTF-8の確認、本文の正規化、SHA-256の先頭16桁、引数の診断、専用の出力処理を持つ。
 - 先頭BOMは1個だけ除く。CRLF・CRをLFへ変え、LFで分割する。各行末の半角スペースとTABだけを除く。
@@ -1089,7 +1090,7 @@ APIは [native/README.md](../native/README.md#本文の正規化と確認用の�
 ### origin判定とGit設定の確認値(R4B)
 
 [Issue #461](https://github.com/Yuki-Maeda-valour/workflow/issues/461)で、`origin-repo.py`と`git-config-digest.py`を開発用Rustソースへ移した。
-製品CLIの登録表・help・既存呼出元へは未接続であり、未配布である。配布は段階1b・プラグインv4.53.0のまま。
+製品CLIの登録表・help・既存呼出元へは未接続である。2つのコマンドは、配る実行物に入っていない(D2〈#542〉からは、端末の幅を読む部品`dev_workflow_platform::r4b_process::stdout_columns`を配る実行物の`environment-guard`が使い、印字できる文字の表`r4b_support/unicode.rs`を`loop-state`が使う)。
 
 - `cli/src/commands/origin_repo/`がoriginを判定する。JSONは`origin`・`same`・`repo`・`form`・`vcs`・`reason`・`push_url_sha256`の順の7項目を保つ。
 - Gitは`remote`→`remote.origin.vcs`→fetch URL→push URL→同一先の判定→必要なTLSまたはSSH設定確認の順に実行する。URL書換えはGitに任せ、拒否後の追加起動を行わない。
@@ -1127,7 +1128,7 @@ APIは [native/README.md](../native/README.md#origin判定とgit設定の確認�
 ### タスク本文の復元の内部部品(R4R)
 
 [Issue #473](https://github.com/Yuki-Maeda-valour/workflow/issues/473)で、旧helper `plugins/dev-workflow/skills/do-task/scripts/restore-taskmd.py` と同じ結果を返す内部部品を、開発用Rustソースへ移した。
-製品CLIの登録表・help・既存呼出元(`implement-guard.sh`・SKILL.md など)へは未接続であり、未配布である。配布は段階1b・プラグインv4.53.0のまま。
+製品CLIの登録表・help・既存呼出元(`implement-guard.sh`・SKILL.md など)へは未接続であり、コマンド(`restore-taskmd`)は配る実行物に入っていない。D2(#542)からは、地域設定の書き換え(`coerce_c_locale`)を配る実行物の`environment-guard`・`loop-state`が使い、ファイルの種類の定数(`S_IFDIR`・`S_IFLNK`・`S_IFMT`・`S_IFREG`)を`environment-guard`が使う。
 段階3の `implement-guard restore-taskmd`(S3I-A #474)が同じプロセスで呼ぶ予定である。独立コマンド `restore-taskmd` の登録は段階4に残す。
 
 - 引数は `restore` と5つの組(`--source`・`--destination`・`--expected-mode`・`--expected-sha256`・`--cp`)を1回ずつ受け、バイト列で判定する。違えば TERM・INT・HUP の処理を設定せず、`REASON=internal-argument` と終了値33を返す。
@@ -1297,7 +1298,7 @@ APIは [native/README.md](../native/README.md#loop-stateの状態観測7コマ�
 ### R4U(check_links)の文書のリンク検査
 
 [Issue #480](https://github.com/Yuki-Maeda-valour/workflow/issues/480)で、旧版 `plugins/dev-workflow/skills/update-doc/scripts/check_links.py`(93行)と同じ結果を返す専用の部品を、開発用Rustソースへ実装した。
-製品CLIの登録表(`native/crates/cli/src/commands/mod.rs`)・help・既存の呼び出し元(update-doc の `SKILL.md`)へは未接続であり、未配布である。配布は段階1b・プラグインv4.53.0のまま。
+製品CLIの登録表(`native/crates/cli/src/commands/mod.rs`)・help・既存の呼び出し元(update-doc の `SKILL.md`)へは未接続であり、配る実行物にも入っていない。
 旧版・`plugins/` の下のテスト・版・`CHANGELOG.md` は変えていない。
 旧版の誤検出も変えない。例は、複数行にまたがる `[` から数える行番号と、バッククォートの組の取り違えである。直すなら別のタスクにする。
 
@@ -1476,7 +1477,7 @@ API は [native/README.md](../native/README.md#r4ucheck_linksの文書のリン�
 ### Markdown の表の XLSX 出力(R4E)
 
 [Issue #482](https://github.com/Yuki-Maeda-valour/workflow/issues/482)で、旧スクリプト `plugins/dev-workflow/skills/export-doc/scripts/md_tables_to_xlsx.py`(Markdown の表を XLSX にする)と同じ結果を返すコマンドを、開発用Rustソースへ移した。
-製品CLIの登録表・help・`launch.sh`・既存呼出元(export-doc の `SKILL.md`)へは未接続であり、未配布である。製品の `dev-workflow md-tables-to-xlsx` は今までどおり「未知のコマンド」で終了2になる。配布は段階1b・プラグインv4.53.0のまま。
+製品CLIの登録表・help・`launch.sh`・既存呼出元(export-doc の `SKILL.md`)へは未接続であり、配る実行物にも入っていない。製品の `dev-workflow md-tables-to-xlsx` は今までどおり「未知のコマンド」で終了2になる。
 製品への接続は、後の配布の段(D4)で改めて設計する。
 
 - XLSX(Excel の表計算のファイル。中身は ZIP に入った XML)は Rust が自分で作る。Python と openpyxl(旧版が XLSX を作るのに使う Python の部品)に依存せず、新しい crate も足さない。
@@ -1922,7 +1923,7 @@ hp-pc(Linux x86_64)で 2026-11-27 に流した比較では、旧版との差は�
 ### 保護記録の探索・reviewsの配置・内蔵のGit読取り(R4G)
 
 [Issue #479](https://github.com/Yuki-Maeda-valour/workflow/issues/479)で、旧3本 `plugins/dev-workflow/skills/do-task/scripts/pending-implementation.py`・`reviews-dir.sh`・`implementation-git.py` と同じ結果を返す部品を、開発用Rustソースへ移した。
-製品CLIの登録表・help・既存呼出元(SKILL.md・references・`implement-guard.sh`・`implement-agent.sh`)へは未接続であり、未配布である。配布は段階1b・プラグインv4.53.0のまま。版と `CHANGELOG.md` も変えない。
+製品CLIの登録表・help・既存呼出元(SKILL.md・references・`implement-guard.sh`・`implement-agent.sh`)へは未接続であり、配る実行物にも入っていない。版と `CHANGELOG.md` も変えない。
 製品への接続は、後続の配布タスク(D3・D4)で行う。`implementation-git` の事前検査をRust版へ切り替えるのは、そのうちD3である。診断9本の移植(R4D)は、`implementation-git` の `SAFE_GIT` の14項目を使う予定である。
 
 ```text
@@ -2037,7 +2038,7 @@ APIは [native/README.md](../native/README.md#保護記録の探索reviewsの配
 ### implement-guardのGitを呼ばない3コマンドと記録の読み取り(S3I-A)
 
 [Issue #474](https://github.com/Yuki-Maeda-valour/workflow/issues/474)で、`plugins/dev-workflow/skills/do-task/scripts/implement-guard.sh`(以下「旧版」。sha256 `b958cc12b60c26364d3eff11d9f31a98b532363d9556221f7e58b8d2a50a6981`)のうち、Gitを呼ばない部分を開発用Rustソースへ移した(commit `c4ded694`)。
-開発中で未配布である。製品CLIの登録表・help・既存の呼出元(do-task の SKILL.md と references・`implement-agent.sh`・`diagnostic-state.py`)は変えていない。配布は段階1b・プラグインv4.53.0のまま。
+開発中で、配る実行物に入っていない。製品CLIの登録表・help・既存の呼出元(do-task の SKILL.md と references・`implement-agent.sh`・`diagnostic-state.py`)は変えていない。
 残りは、`take` の本体(S3I-B #475)と、`config-check`・`compare` の本体(S3I-C #476)である。
 
 - 移したのは、`taskmd-diff`・`restore-taskmd`・`cleanup` の3つのサブコマンドと、全6サブコマンドの使い方・引数の検査・保護領域の確かめ・記録の読み取りである。
@@ -2127,7 +2128,7 @@ APIは [native/README.md](../native/README.md#implement-guardのgitを呼ばな�
 ### diff-snapshotの全モード(S3D)
 
 [Issue #472](https://github.com/Yuki-Maeda-valour/workflow/issues/472)で、`diff-snapshot.sh`の全モードを開発用Rustソースへ移した。
-製品CLIの登録表・help・既存呼出元・版・`CHANGELOG.md`は変えていない。未登録・未配布であり、配布は段階1b・プラグインv4.53.0のままである。
+製品CLIの登録表・help・既存呼出元・版・`CHANGELOG.md`は変えていない。コマンドは製品の登録表にも配る実行物にも入っていない。D2(#542)からは、R4Sの部品が`#[path]`で読み込むYAMLの再帰の上限の部品(`core/src/s3d_profile/parser_budget.rs`と、その中の`legacy_parser.rs`・`legacy_scanner.rs`)が、配る実行物の`loop-state`の中に組み込まれる。製品の`loop-state`はこの部品の入力(`snapshot`)に`None`を渡すので、この部品は動かない。
 
 - 入口は`cli/examples/diff_snapshot_contract.rs`だけである。`cli/src/commands/diff_snapshot/`が、引数・事前検査・承認値・profile・分類・11節・patch公開を受け持つ。
 - 対象は通常・`--precheck`・`--print-exclude-ere`・`--exclude-glob`・`--exclude`・`--secret-profile-ref`・`--secret-profile-union-sha256`・`--pre-untracked`系・`--max-untracked-bytes`・`-h`・`--accept`・`--patch-out`・`--patch-base`である。
@@ -2207,7 +2208,7 @@ APIは [native/README.md](../native/README.md#diff-snapshotの全モードs3d)�
 
 [Issue #471](https://github.com/Yuki-Maeda-valour/workflow/issues/471)で、旧Pythonの5本を、開発用Rustソースへ移した。
 5本は、`resolve-task-store`・`candidate-keys`・`host-argv`・`loop-task-text`・`loop-child-output` である。
-製品CLIの登録表・help・配布・既存呼出元(`loop.sh` など)は変えていない。未登録・未配布である。配布は段階1b・プラグインv4.53.0のまま。
+製品CLIの登録表・help・配布・既存呼出元(`loop.sh` など)は変えていない。製品の登録表にも配る実行物にも入っていない。
 
 - 検査用の入口は、専用example `r4a_rest_contract` だけである。`commands/mod.rs` の `COMMANDS` へは足していない。
 - 旧版は変えていない。Rustの出力と終了値は、旧Pythonと同じバイト列にする。
@@ -2297,7 +2298,7 @@ APIは [native/README.md](../native/README.md#残り5本の解析補助r4a)、�
 ### 候補の採用と改名(R4C)
 
 [Issue #478](https://github.com/Yuki-Maeda-valour/workflow/issues/478)で、旧`adopt-candidate.py`(候補を進行中の名前へ採用する処理)を開発用Rustソースへ移した。
-製品CLIの登録表・help・既存呼出元・版・`CHANGELOG.md`は変えていない。未登録・未配布であり、配布は段階1b・プラグインv4.53.0のままである。
+製品CLIの登録表・help・既存呼出元・版・`CHANGELOG.md`は変えていない。製品の登録表にも配る実行物にも入っていない。
 
 - 入口は`cli/examples/adopt_candidate_contract.rs`だけである。`cli/src/commands/adopt_candidate/`が、引数・計画・流れ・診断・出力・検査用の注入を受け持つ。OS操作は`platform/src/adopt_candidate.rs`に置く。
 - 契約の正本は、Issue #478の本文(維持する契約・Task 2.1の接続表)である。ここには要点だけを書く。

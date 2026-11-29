@@ -68,7 +68,7 @@ Rust の検査は、既存の全回帰テストとは別に流す。段階 0a([I
 ### 処理量と保持実体の検査(C0b)
 
 [Issue #456](https://github.com/Yuki-Maeda-valour/workflow/issues/456)で、開発用の上限・保持実体・再検査を追加した。
-配布は段階 1b・プラグイン v4.53.0 のまま。C0cの検査は下の節に記す。YAML解析、機密指定、状態走査は未着手である。
+#456では配布物を変えなかった。D2(#542)からは、上限の部品(`dev_workflow_core::budget`の`Budget`)を配る実行物の`environment-guard`が使い、保持実体の部品(`dev_workflow_platform::fs`)を`loop-state`が使う。C0cの検査は下の節に記す。#456の時点では、YAML解析・機密指定・状態走査は未着手だった(R4S #462 と S2L #468 で実装し、D2 から配る実行物に入っている)。
 契約と後続の責務は [design.md](design.md#処理量と時間の上限保持実体の検査c0b)、公開APIは [native/README.md](../native/README.md#処理量と時間の上限保持実体の検査c0b)にある。
 
 - `cargo test --locked` は、C0b時点で通常のRustテスト64件を実行する。C0aの44件を残し、予算4件・読取り10件・保持実体6件を加えた。
@@ -311,7 +311,7 @@ Linux2種・Mac2種の`build.py build`は、Python3.10.11と同じPythonへの�
 
 ### R4Bの比較
 
-#461のorigin判定とGit設定の確認値は、製品CLIへ未登録・未配布の開発用実装である。
+#461のorigin判定とGit設定の確認値は、製品CLIへ未登録・未配布の開発用実装である。D2(#542)からは、端末の幅を読む部品(`stdout_columns`)を配る実行物の`environment-guard`が、印字できる文字の表(`r4b_support/unicode.rs`)を`loop-state`が使う。
 [契約と承認済みの差](design.md#origin判定とgit設定の確認値r4b)、[専用部品と入口](../native/README.md#origin判定とgit設定の確認値r4b)を参照する。
 Python3.10系・非rootを必須とし、今回のソースから作った検査用実行物を絶対パスで渡す。
 通常の`cargo test --locked`だけでは、exampleの単体検査と旧版比較は完了しない。
@@ -358,7 +358,7 @@ R4Bの検査用実行物はCI内の転送だけに含め、配布用の`native-d
 
 ### R4Rの比較
 
-#473のタスク本文の復元の内部部品は、製品CLIへ未登録・未配布の開発用実装である。
+#473のタスク本文の復元の内部部品のコマンド(`restore-taskmd`)は、製品CLIへ未登録・未配布の開発用実装である。D2(#542)からは、地域設定の書き換え(`coerce_c_locale`)を配る実行物の`environment-guard`・`loop-state`が使い、ファイルの種類の定数(`S_IFDIR`・`S_IFLNK`・`S_IFMT`・`S_IFREG`)を`environment-guard`が使う。
 [契約とR4Rでは比べない4件](design.md#タスク本文の復元の内部部品r4r)、[部品と入口](../native/README.md#タスク本文の復元の内部部品r4r)を参照する。
 Python3.10系・非rootと、Cコンパイラ(`cc`)を必須とする。`cc` が無ければ、比較器は省略せずに失敗する。
 通常の`cargo test --locked`だけでは、exampleの単体検査と旧版比較は完了しない。
@@ -1585,7 +1585,7 @@ CIの接続は [CI入口の説明](../native/ci/README.md#s3i-aの必須比較�
 
 ### S3Dの比較
 
-#472の`diff-snapshot.sh`の開発用実装は、製品CLIへ未登録・未配布である。
+#472の`diff-snapshot.sh`の開発用実装は、製品CLIへ未登録・未配布である。D2(#542)からは、R4Sの部品が`#[path]`で読み込むYAMLの再帰の上限の部品(`core/src/s3d_profile/parser_budget.rs`と、その中の`legacy_parser.rs`・`legacy_scanner.rs`)が、配る実行物の`loop-state`の中に組み込まれる。製品の`loop-state`はこの部品の入力(`snapshot`)に`None`を渡すので、この部品は動かない。
 [契約と承認済みの差](design.md#diff-snapshotの全モードs3d)、[専用部品と入口](../native/README.md#diff-snapshotの全モードs3d)を参照する。
 比較は旧`diff-snapshot.sh`・旧`secret-profiles.py`と、今回のソースから作った検査用実行物`diff_snapshot_contract`を同じ物理入力で動かして行う。
 
@@ -2401,6 +2401,7 @@ CI の定義は `.github/workflows/native.yml` にある。対象と同じ OS・
 - テスト: `scripts/test_support_proc.py`(37 件)と `scripts/test_stress_tests.py`(5 件)を足した。直す前のコードでは、`test_support_proc.py` の足したテストが `AssertionError` で落ちることを確かめた。
 - わざと入れる誤り(変異)22 通りで、名前を挙げたテストが `AssertionError` で落ちることを確かめた(Issue #532 の完了条件 2)。
 - Mac で揺れが減ったかは未確認。merge の後の main の push の CI と、その後の PR の CI で、移した比較器の自己検査が落ちたら新しい Issue にする。移さなかった所(`diff_snapshot_fixtures/`・`loop_state_*`・`check_loop_state.py`・`test_loop_state.py`・`run_units.py`・`test_git_config_digest.py` の `killpg`、時間に頼る疑似端末の読み)と、#511・#513 の自己検査を `stress-tests.py` で流して揺れを測ることは #557、S2E の比較器は #540 で扱う。
+  - D2(#542)の `native/ci/check_d2.py` が直接呼ぶ `os.killpg`(2 か所)も移さなかった。`check_d2.py` は Linux の `d2` のジョブだけで流れる(`build.py` の `d2_probe` は `linux` が真のときだけ呼ぶ)ので、Mac の `EPERM` に当たらない。ほかの比較器の同じ形は #557 で扱う。
 
 ### タスク保存先の比較(段階 1a)
 
@@ -2563,13 +2564,39 @@ python3 -B scripts/check_plugin_install.py --root .
 ```
 
 - 全回帰テスト(`run-all.py`)は、legacyとrustの両方の単位を流す。結果の行は7行(`結果(run-loop-selftest.py の rust の分)`を足した)。
-- 全回帰テストの全体の時間は未確認。
+- 全回帰テストの全体の時間は 969.2 秒だった(2026-11-29・段 B〈D2 の 2 つ目の作業。`loop.sh`・検査・文書を変え、配る実行物を取り込んだ〉の作業ツリー〈基準 `4b6ec04`〉・容器の入口・使い回しなし)。1,800 秒(容器の入口の上限 3,600 秒の半分。超えたら流す節を絞るかを決める値)を下回った。`結果(` の内訳の行は控えていない。
 - 2026-11-28の作業の途中の試し(手元で作った実行ファイルを検査用のコピーにだけ置いた。合格には数えない。配る実行物を取り込んだ後に流し直して記録する):
   - D2の確かめを足す前のrustの単位: PASS 3614件・FAIL 1件(stopsの`setup.sh --copy`の治具。上のとおり直した)・`-j 5`で1048.5秒。
   - D2の確かめを足した後(legacyとrustを`-j 4`ずつ同時に流した。load の平均 30〜80): legacyの単位はPASS 3615件・FAIL 0件・2111.4秒(`python3`の包みの記録の確かめも合格)。rustの単位はPASS 3733件・FAIL 1件・2100.2秒。
     - 落ちた1件は、killの節の`KILL(longsleep): イテレーションが始まらない`(背景の`loop.sh`がイテレーションを始めるのを30秒待つ確かめが、混んだ機械で時間切れになった)。killの節だけをrustで流し直すと、PASS 76件・FAIL 0件(legacyと同じ件数)だった。
     - 節ごとの確かめの数は、killの節を除き、rustから足した件数を引くとlegacyと同じだった。「D2: 」の確かめの件数は表と同じだった。
     - この試しは、上の3件(legacy)と`bin`の無い配置の置き換えを足す前のものである。
+
+#### 負荷の下の確かめ(#532 の決まり)
+
+D2で足したか直した「プロセスと時間を扱う自己検査」を、`scripts/stress-tests.py`で負荷の下で何度も流した。7回の呼び出しの全部で、失敗は0回だった。
+
+- 流した日と環境: 2026-11-29・この作業機(Linux x86_64・16 CPU)・Python 3.10.12・作業ブランチの先頭 `06af063`(main `047c060` を取り込んだ後)。
+- 混み: 全担当の決まり(2026-11-28 12:05)の上限の、同時8・負荷8にした(#532 の例の同時16・負荷16より軽い)。機械全体で同時に1本だけ流し、始めと終わりを共有の記録に書いた。
+- 上限: 1回の上限は300秒(`--timeout 300`)。1回の呼び出しは15分(`timeout 900`)までにし、収まらない見込みのものはクラスごとに分けた。
+- コマンド(リポジトリ直下から): `python3 -B scripts/stress-tests.py --repeat <回数> --jobs 8 --load 8 --timeout 300 <名前…>`
+
+| 呼び出し | 名前(`scripts`の下のunittestの名前) | 回数 | 失敗 | 時間(1回の平均) |
+|---|---|---|---|---|
+| 1 | `test_loop_startup.NativeLoaderTests`(14件)・`test_native_mixed_state`(1件)・`test_setup.SetupTests.test_rust_loop_path_runs_from_the_held_copy_after_copy_and_link_installs`・`test_run_loop_selftest.RunLoopSelftestTest`のrustの5件(`test_rust_engine_`で始まる3件・`test_legacy_only_sections_are_not_run_in_the_rust_unit`・`test_compare_engines_counts_added_and_removed_checks`) | 200 | 0 | 149.0秒(6.0秒) |
+| 2 | `test_native_launch.NativeLaunchMockTest`(32件。全場面で`native_check`との判定の比べを足した) | 100 | 0 | 355.7秒(27.6秒) |
+| 3 | `test_loop_startup.HookStaysLegacyTests`(1件) | 100 | 0 | 393.1秒(30.4秒) |
+| 4 | `test_loop_startup.StartupShellTests.test_compared_record_replacement_cannot_become_the_next_baseline`(差し込む所を2つに直した) | 100 | 0 | 730.4秒(56.5秒) |
+| 5 | `test_check_dist_launch.DistLaunchTest`(24件。旧版の使い方を作る準備と、3コマンドの2件を足した) | 100 | 0 | 698.2秒(54.0秒) |
+| 6 | `test_run_all.RunAllTest`(29件。治具にrustの単位の表を足し、結果の行を7行に直した) | 100 | 0 | 262.7秒(20.3秒) |
+| 7 | `test_run_all.RunAllReuseTest`(29件。同じ) | 100 | 0 | 467.0秒(36.2秒) |
+
+- 選び方: D2の差分で足したか直したテストのうち、子のプロセスを起こすか、時間の上限か信号を扱うものを選んだ。
+- 選ばなかったもの:
+  - 子を起こさない確かめ: `test_native_distribution.py`の`NativeD2DistributionTest`・`test_run_loop_selftest.py`の`RustTableTest`・`test_native_s2e.py`・`test_pr_procedure.py`・`native/ci/scripts/test_native_ci.py`のD2の分(`build.py`の呼び出しを模擬で置き換える)。
+  - 期待の値だけを直した`test_check_plugin_install.py`と、注記だけを直した`native/ci/test_diff_snapshot.py`。
+  - 比較器(`check_d2.py`・`check_s2e.py`・`check_loop_state.py`)はCIの比較で流れる物で、自己検査ではない。
+- どれも新しく足したか、D2で期待を直したテストなので、#532のような「移す前のコード」と同じ混みで比べることはしていない。
 
 ### Git 設定の観測を移行へ引き継ぐテスト(#283)
 
