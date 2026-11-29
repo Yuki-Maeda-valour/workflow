@@ -46,6 +46,9 @@ EXAMPLES += ("adopt_candidate_contract",)
 # S2E(#470)の検査専用入口。比較は build の外の別ジョブ(s2e・s2e-universal)で流す。
 CI_BINARIES += ("s2e_contract",)
 EXAMPLES += ("s2e_contract",)
+# R4H-1(#550)の検査専用入口。比較は build の外の別ジョブ(r4h・r4h-universal)で流す。
+CI_BINARIES += ("r4h_contract",)
+EXAMPLES += ("r4h_contract",)
 # R4X-1(#545)の検査専用入口。比較は別のジョブ implement-agent・implement-agent-universal で流す。
 CI_BINARIES += ("implement_agent_contract",)
 EXAMPLES += ("implement_agent_contract",)
@@ -58,6 +61,20 @@ R4D1_TIMEOUT = 1800
 R4D1_JOIN_TIMEOUT = 10
 R4D1_TEST = "rust_matches_the_legacy_reftable_reader_on_every_input"
 R4D1_SUMMARY = re.compile(
+    r"test result: ok\. 1 passed; 0 failed; 0 ignored; 0 measured; [0-9]+ filtered out; "
+    r"finished in [0-9]+(\.[0-9]+)?s"
+)
+# R4D-3 の比較(build の後の専用ジョブ r4d3)。R4D-1 と同じ形で、検査で小さくできるように名前を付ける。
+R4D3_TIMEOUT = 1800
+R4D3_JOIN_TIMEOUT = 10
+R4D3_TEST = "rust_matches_the_legacy_state_and_ref_checks_on_every_input"
+# 要約の行の形は R4D-1 と同じ(比較のテスト 1 件だけの合格)。
+R4D3_SUMMARY = R4D1_SUMMARY
+# R4D-2 の比較(build の後の専用ジョブ r4d2)。上限 1800 秒は、ジョブの上限(30 分)の無い手元で流すときの止め。
+R4D2_TIMEOUT = 1800
+R4D2_JOIN_TIMEOUT = 10
+R4D2_TEST = "rust_matches_the_legacy_runtime_parts_on_every_input"
+R4D2_SUMMARY = re.compile(
     r"test result: ok\. 1 passed; 0 failed; 0 ignored; 0 measured; [0-9]+ filtered out; "
     r"finished in [0-9]+(\.[0-9]+)?s"
 )
@@ -142,6 +159,51 @@ def r4d1(name, work):
             env=env, timeout=R4D1_TIMEOUT, join_timeout=R4D1_JOIN_TIMEOUT, cwd=ROOT / "native",
         )
     check_r4d1_output(output)
+
+
+def check_r4d3_output(output):
+    lines = output.split("\n")
+    if lines.count(f"test {R4D3_TEST} ... ok") != 1:
+        raise ValueError(f"比較のテスト {R4D3_TEST} の ok の行がちょうど 1 行ではありません")
+    summary = [line for line in lines if line.startswith("test result:")]
+    if len(summary) != 1 or not R4D3_SUMMARY.fullmatch(summary[0]):
+        raise ValueError("test result の行が、比較のテスト 1 件だけの合格ではありません")
+
+
+def r4d3(name, work):
+    """R4D-3 の旧版との比較を、quality() と同じ環境で 1 回流し、1 件の合格を確かめる。
+    自己検査の行は比較器の標準エラーに出るので、ここでは確かめない(比較のテストが確かめる)。"""
+    target_config(name)
+    with tempfile.TemporaryDirectory(prefix="r4d3-", dir=work) as temporary:
+        env = build_environment(Path(temporary), name)
+        output = stream_command(
+            ["cargo", "test", "--locked", "-p", "dev-workflow-cli", "--test", "diagnostic_state",
+             "--", "--ignored", "--exact", R4D3_TEST],
+            env=env, timeout=R4D3_TIMEOUT, join_timeout=R4D3_JOIN_TIMEOUT, cwd=ROOT / "native",
+        )
+    check_r4d3_output(output)
+
+
+def check_r4d2_output(output):
+    lines = output.split("\n")
+    if lines.count(f"test {R4D2_TEST} ... ok") != 1:
+        raise ValueError(f"比較のテスト {R4D2_TEST} の ok の行がちょうど 1 行ではありません")
+    summary = [line for line in lines if line.startswith("test result:")]
+    if len(summary) != 1 or not R4D2_SUMMARY.fullmatch(summary[0]):
+        raise ValueError("test result の行が、比較のテスト 1 件だけの合格ではありません")
+
+
+def r4d2(name, work):
+    """R4D-2 の旧版との比較を、quality() と同じ環境で 1 回流し、1 件の合格を確かめる。"""
+    target_config(name)
+    with tempfile.TemporaryDirectory(prefix="r4d2-", dir=work) as temporary:
+        env = build_environment(Path(temporary), name)
+        output = stream_command(
+            ["cargo", "test", "--locked", "-p", "dev-workflow-cli", "--test", "diagnostic_runtime",
+             "--", "--ignored", "--exact", R4D2_TEST],
+            env=env, timeout=R4D2_TIMEOUT, join_timeout=R4D2_JOIN_TIMEOUT, cwd=ROOT / "native",
+        )
+    check_r4d2_output(output)
 
 
 def workspace():
@@ -359,6 +421,11 @@ def quality(name, work):
              *[argument for module in ADOPT_IMPORTED_SKIPS for argument in ("--skip", module)]], env=env)
         # S2E の example の単体検査(比較は、新しい必須ジョブ s2e・s2e-universal で流す)。
         run(["cargo", "test", "--locked", "-p", "dev-workflow-cli", "--example", "s2e_contract"], env=env)
+        # R4H-1 の example の単体検査(比較は、新しい必須ジョブ r4h・r4h-universal で流す)。同じ example に入った S2E の写しの
+        # 検査(environment_guard::)は、S2E の example の検査に残して外す(r4h_contract は S2E の入口の信号の扱いを持たないので、
+        # 写しの一部が落ちる)。
+        run(["cargo", "test", "--locked", "-p", "dev-workflow-cli", "--example", "r4h_contract", "--", "--skip", "environment_guard::"],
+            env=env)
         # R4X-1(#545)の example の単体検査(比較は、必須ジョブ implement-agent・implement-agent-universal で流す)。
         run(["cargo", "test", "--locked", "-p", "dev-workflow-cli", "--example", "implement_agent_contract"], env=env)
 
@@ -670,6 +737,64 @@ def s2e_universal(name, downloads, work):
     s2e_probe(fixture)
 
 
+# R4H-1(#550)の比較は、build と verify-universal の時間の枠に入らないので、別のジョブ(r4h・r4h-universal)で流す
+# (2026-11-12 12:59 の決定)。R4H_TIMEOUT は、build.py が比較器の起動の全体(比較器自身の検査・通常の場面・特別な場面)に
+# 掛ける内側の上限(35 分)。比較器は、通常の場面を流す間だけ、起動から 35 分の期限(check_r4h.py の INNER_TIMEOUT)を見て止まる。
+# 比較は #516 の形で 1 回だけなので、35 + 準備(約 5 分)< ジョブの上限 45 分(check_workflow.py の R4H_TIMEOUTS)。
+R4H_TIMEOUT = 35 * 60
+R4H_UNIVERSAL_PLATFORMS = ("macos-x86_64", "macos-arm64")
+# 比較器の差を認めた場面(地域設定の場面)が必須にする地域設定。
+R4H_LOCALE = "en_US.UTF-8"
+
+
+def r4h_locale_available():
+    probe = subprocess.run([sys.executable, "-I", "-c", "import locale, sys; locale.setlocale(locale.LC_CTYPE, sys.argv[1])", R4H_LOCALE],
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
+    return probe.returncode == 0
+
+
+def r4h_prepare(name):
+    """R4H-1 の比較の準備(r4h・r4h-universal のジョブの始めだけ。build・reproduce・distribution では行わない)。
+    Linux は、比較器が `/etc/localtime` を差し替える利用者とマウントの名前空間のため、GitHub の Ubuntu 24.04 が AppArmor で
+    止めている利用者の名前空間を許す(R4G と同じ)。地域設定 en_US.UTF-8 が無ければ作る。"""
+    target_config(name)  # 同じ OS・CPU の機械でだけ流す
+    if not name.startswith("linux-"):
+        return
+    if R4G_USERNS_RESTRICT.exists() and R4G_USERNS_RESTRICT.read_text(encoding="ascii").strip() != "0":
+        run(["sudo", "sysctl", "-w", "kernel.apparmor_restrict_unprivileged_userns=0"])
+    if not r4h_locale_available():
+        run(["sudo", "locale-gen", R4H_LOCALE])
+
+
+def r4h_probe(fixture):
+    """R4H-1 の専用比較(check_r4h.py。比較の前に比較器自身の検査を流す)。Linux は、`/etc/localtime` を差し替える名前空間を
+    作れなければ未実施にせず失敗にする(--require-userns)。最後の行が `R4H-1: 合格` で終了 0 のときだけ合格。"""
+    linux = platform.system() == "Linux"
+    run([sys.executable, "-B", ROOT / "native/ci/check_r4h.py", "--fixture", fixture, *(["--require-userns"] if linux else [])],
+        timeout=R4H_TIMEOUT)
+
+
+def r4h(name, downloads, work):
+    """build の tar を受け取り、2 本が同じことを確かめてから、1 回目の r4h_contract で比較する(#516)。"""
+    r4h_prepare(name)
+    folder, _ = extract_build(name, downloads, work)
+    same_builds(folder, "r4h_contract")
+    r4h_probe(folder / "1" / "r4h_contract")
+
+
+def r4h_universal(name, downloads, work):
+    """署名後の Mac の tar を受け取り、署名と CPU を確かめてから、r4h_contract で比較する。"""
+    if name not in R4H_UNIVERSAL_PLATFORMS:
+        raise ValueError("r4h-universal は Mac の 2 機種で実行してください")
+    r4h_prepare(name)
+    folder, _ = extract_universal(downloads, work)
+    fixture = folder / "r4h_contract"
+    run(["codesign", "--verify", "--strict", "--verbose=2", fixture])
+    if sorted(run(["lipo", "-archs", fixture], capture=True).split()) != ["arm64", "x86_64"]:
+        raise ValueError("Mac の最終ファイルの CPU が違います")
+    r4h_probe(fixture)
+
+
 def package(downloads, work):
     binaries, targets = [], {}
     for name in ("linux-x86_64", "linux-arm64"):
@@ -948,7 +1073,7 @@ def implement_agent_universal(name, downloads, work):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=("prepare", "build", "reproduce", "combine", "verify-universal", "package", "test", "r4u", "r4d1", "r4e", "r4e-universal", "implement-guard", "implement-guard-universal", "r4g", "r4g-universal", "s3d", "s3d-universal", "r4a-rest", "r4a-rest-universal", "r4c", "r4c-universal", "s2e", "s2e-universal", "implement-agent", "implement-agent-universal"))
+    parser.add_argument("command", choices=("prepare", "build", "reproduce", "combine", "verify-universal", "package", "test", "r4u", "r4d1", "r4e", "r4e-universal", "implement-guard", "implement-guard-universal", "r4g", "r4g-universal", "s3d", "s3d-universal", "r4a-rest", "r4a-rest-universal", "r4c", "r4c-universal", "s2e", "s2e-universal", "r4d3", "r4d2", "r4h", "r4h-universal", "implement-agent", "implement-agent-universal"))
     parser.add_argument("--platform", choices=TARGETS)
     parser.add_argument("--downloads", type=Path)
     args = parser.parse_args()
@@ -957,9 +1082,11 @@ def main():
             suite = unittest.defaultTestLoader.discover(str(ROOT / "native/ci/scripts"), pattern="test_native_ci.py")
             suite.addTests(unittest.defaultTestLoader.discover(str(ROOT / "native/ci/scripts"), pattern="test_s3d_ci.py"))
             return 0 if unittest.TextTestRunner(verbosity=2).run(suite).wasSuccessful() else 1
-        if args.command in ("prepare", "build", "reproduce", "r4u", "r4d1", "r4e", "r4e-universal", "implement-guard", "implement-guard-universal", "r4g", "r4g-universal", "r4a-rest", "r4a-rest-universal", "r4c", "r4c-universal", "s2e", "s2e-universal", "implement-agent", "implement-agent-universal") and not args.platform:
+        if args.command in ("prepare", "build", "reproduce", "r4u", "r4d1", "r4e", "r4e-universal", "implement-guard", "implement-guard-universal", "r4g", "r4g-universal", "r4a-rest", "r4a-rest-universal", "r4c", "r4c-universal", "s2e", "s2e-universal", "r4d3", "r4d2", "implement-agent", "implement-agent-universal") and not args.platform:
             parser.error("--platform が必要です")
         if args.command in ("s3d", "s3d-universal") and not args.platform:
+            parser.error("--platform が必要です")
+        if args.command in ("r4h", "r4h-universal") and not args.platform:
             parser.error("--platform が必要です")
         if args.command == "prepare":
             prepare(args.platform)
@@ -991,6 +1118,8 @@ def main():
             r4u(args.platform, work)
         elif args.command == "r4d1":
             r4d1(args.platform, work)
+        elif args.command == "r4d2":
+            r4d2(args.platform, work)
         elif args.command == "r4e":
             r4e(args.platform, downloads, work)
         elif args.command == "r4e-universal":
@@ -1015,6 +1144,12 @@ def main():
             s2e(args.platform, downloads, work)
         elif args.command == "s2e-universal":
             s2e_universal(args.platform, downloads, work)
+        elif args.command == "r4d3":
+            r4d3(args.platform, work)
+        elif args.command == "r4h":
+            r4h(args.platform, downloads, work)
+        elif args.command == "r4h-universal":
+            r4h_universal(args.platform, downloads, work)
         elif args.command == "implement-agent":
             implement_agent(args.platform, downloads, work)
         elif args.command == "implement-agent-universal":

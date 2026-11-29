@@ -490,7 +490,7 @@ unsafe の置き場は、次の 2 つだけです。
 ## 診断の reftable の読み取り(R4D-1)
 
 #481 で、旧 Python の `diagnostic-reftable.py` と診断の予算の型に対応する内部部品を実装しました。reftable は、Git が参照(ブランチ名などと、その指す先)を表の形のファイルに保存する形式です。table はその 1 つのファイル、stack は `tables.list` に並んだ table を古い順に重ねた全体です。
-製品 CLI の登録・help・配布・既存の呼出元は変えていません。呼出元はまだありません(R4D-3 で使います)。契約は [設計のR4D-1節](../docs/design.md#診断の-reftable-の読み取りr4d-1) にあります。
+製品 CLI の登録・help・配布・既存の呼出元は変えていません。製品の呼出元はまだありません。`Failure` は R4D-3(#485)の `state`・`paths`・`private` が使います。予算(`Budget`)は `state` と `private` が使います。`read_stack` は R4D-3b(#544。reftable の参照の読み取り)で使います。契約は [設計のR4D-1節](../docs/design.md#診断の-reftable-の読み取りr4d-1) にあります。
 
 - `crates/cli/src/commands/diagnostic_git/budget.rs`
   - `Budget`: `new()`(期限 300 秒)・`check()`・`charge(Kind, u64)`・`remaining()`・`stop_flag()`・`request_stop()`・`used(Kind)`。
@@ -516,6 +516,71 @@ unsafe の置き場は、次の 2 つだけです。
 ```
 
 比較は、reftable を作れる git(2.45 以上)と Python 3.10 系・root 以外を使います。
+
+## 保護記録の形式の検査と参照の解決(R4D-3)
+
+#485 で、旧 Python の `diagnostic-state.py`・`diagnostic-paths.py`・`diagnostic-private.py` のうち、ファイルも Git も使わない部分に対応する内部部品を実装しました。
+製品 CLI の登録・help・配布・既存の呼出元は変えていません。呼出元はまだありません(後半の R4D-3b #544 がつなぎます)。契約は [設計のR4D-3節](../docs/design.md#保護記録の形式の検査と参照の解決r4d-3) にあります。
+
+- `crates/cli/src/commands/diagnostic_git/state.rs`
+  - `Error`: `Failure(Failure)`・`Value`(旧版の `ValueError`)・`Unicode`(`UnicodeError`)・`Os(i32)`(`OSError`)。`From<Failure>` を持ちます。
+  - `cfield(raw) -> Result<Vec<u8>, Failure>`・`lines(raw) -> Result<Vec<&[u8]>, Failure>`・`integer(raw, minimum, maximum) -> Result<i64, Error>`(桁の上限 4300 を超えれば `Error::Value`)。
+  - `check_manifest(raw, budget) -> Result<(), Error>`: `manifest.tsv` の形式です。各行の先に予算を確かめます。
+  - `parse_records(meta, contexts, cwd, context_id) -> Result<Records, Error>`: `4-meta.txt` と `config-contexts.txt` を読みます。`cwd` は作業場所の実パス、`context_id` は 0 以上で `u64` に収まる番号だけ `Some` です。
+  - `Records { cwd, toplevel, contexts }`・`Context`(番号・親・深さ・有効・作業ツリー・gitdir・共通の gitdir・`HashFormat`・`Backend`・持っている object の名前)・`Records::ancestors(n) -> Option<Vec<usize>>`。
+  - `parse_origins(raw) -> Result<Origins, Error>`: `config-origins.txt` の形式です。`Origins { groups, admin }` を返します。
+- `crates/cli/src/commands/diagnostic_git/paths.rs`
+  - `literal(raw, under) -> Result<(), Failure>`・`revision(value: Option<&CodepointString>) -> Result<(), Error>`(`None` は文字列でない値)。
+- `crates/cli/src/commands/diagnostic_git/private.rs`
+  - `valid_ref(name) -> bool`・`RefMap`(Python の dict と同じ並び。`insert`・`get`・`iter`)。
+  - `parse_packed_refs(raw, width, budget, into)`・`parse_loose_ref(raw, width)`: `raw` は呼出元が読んだ中身です。`parse_loose_ref` と `head_from_file` は、旧版の `read(4097)` と同じく頭の 4097 バイトだけを見ます(長ければ切ります)。
+  - trait `GitQuery`(`run`)・`RefSource`(`refs`)・`OidSource`(`head` を足したもの)と、引数の `GitArg`(`Bytes`・`Text`。`to_bytes` は UTF-8 と surrogateescape で変換します)。
+  - `resolve_refs(common, local, same_dir, budget, git) -> Result<Resolution, Error>`・`head_from_file(raw, width, budget, refs)`・`head_from_reftable(resolution)`・`oid(value, unborn, width, budget, source)`。
+  - `Resolution { records, head }`・`RefRecord { name, oid, target, resolved }`・`Head { target, oid }`。
+
+検査は `tests/diagnostic_state.rs` が `#[path]` で読み込みます。3 つのファイルの単体検査は、`diagnostic_state` と `diagnostic_reftable` の両方の実行物の中で流れます。
+
+必須の比較は [テストの手順](../docs/testing.md#r4d-3-の保護記録と参照の比較) に従ってください。
+比較のテストには `#[ignore]` の印を付けたので、通常の `cargo test --locked` では流れません(結果は `ignored`)。比較は、次のコマンドか `build.py r4d3` で流します。
+
+```sh
+(cd native && cargo test --locked -p dev-workflow-cli --test diagnostic_state -- --ignored --exact rust_matches_the_legacy_state_and_ref_checks_on_every_input)
+```
+
+比較は、Python 3.10 系(整数の桁の上限 4300)・root 以外と、本物の `take` のための bash 4.0 以上・git 2.45 以上を使います。
+
+## 診断の JSON と上限付きの読み取り(R4D-2)
+
+#484 で、旧 Python の `diagnostic-runtime.py` の厳密な JSON・base64・確認用の値・応答の符号化(:29-70・:338-343)と、上限付きの読み取り `Reader`(:89-209)に対応する内部部品を実装しました。
+製品 CLI の登録・help・配布・既存の呼出元は変えていません。呼出元はまだありません(R4D-3 以降で使います)。`Runtime` の残りと `diagnostic-output.py` は R4D-2b(#541)で移します。契約は [設計のR4D-2節](../docs/design.md#診断の-json-と上限付きの読み取りr4d-2) にあります。
+
+- `crates/cli/src/commands/diagnostic_git/json.rs`
+  - `Value`: `Null`・`Bool`・`Int`・`Float(f64)`・`Str(CodepointString)`・`List`・`Dict` です。整数と真偽値は別の型です。
+  - `Int`: 任意の大きさの整数です。10 進の正規の字面で持ちます。`parse(&str)`・`as_str()`・`to_i64()` と、`i64`・`u64`・`i128` からの変換を持ちます。
+  - `Dict`: 入れた順を保つ鍵と値の列です。同じ鍵を入れると、位置を保って値を置き換えます。`insert`・`get`・`get_str`・`iter`・`keys`・`len` を持ちます。
+  - `decode(raw: &[u8], caller_depth: usize) -> Result<Value, DecodeError>`: `DecodeError` は `Schema`(`schema`・2)と `Recursion`(旧版の `RecursionError`)です。`caller_depth` は、呼ぶ Python のフレームの深さです。
+  - `encoded(&Value)`・`encoded_unicode(&Value) -> Result<Vec<u8>, EncodeError>`: 旧版の `encoded` と、`diagnostic-plan.py:22` の `json.dumps(…, ensure_ascii=False, …)` と同じバイトです。
+  - `response_bytes(&Value, &mut Budget) -> Result<Vec<u8>, ResponseError>`: 区切りごとに予算の `json` へ足し、最後に改行の 1 を足します。`ResponseError` は `Budget(Failure)`・`Value` です。
+  - `b64`・`unb64`・`digest`・`keys`・`fingerprint`(`Fingerprint` の 6 欄)・`metadata`・`float_repr` を持ちます。
+- `crates/cli/src/commands/diagnostic_git/reader.rs`
+  - `Reader`: `owner(budget, path, info, code)`・`check_owner`・`directory(budget, path) -> Dir`・`lstat(budget, path, missing)`・`read(budget, path, limit, kind, missing)`・`names(budget, path, kind, record)`・`verify(budget)` を持ちます。予算は持たず、毎回受けます。
+  - 記録を読む口(`files()`・`dirs()`・`missing()`・`sets()`・`owners()`)と、直接扱う 3 つの口(`file_record`・`put_file_record`・`add_missing`)を持ちます。
+  - `ReaderError`: `Failure(Failure)`・`Os(errno)`・`Nul`(パスの段に NUL。旧版の `ValueError`)の 3 種類です。`is_not_found()` は旧版の `FileNotFoundError` です。
+  - `Dir`: `directory` が返す開いたフォルダです。`close()` は閉じる失敗を返します。
+  - 既定の値は `DEFAULT_READ_LIMIT`(16MiB)・`DEFAULT_READ_KIND`・`DEFAULT_NAMES_KIND`・`DEFAULT_OWNER_CODE`(22)です。パスの組み立ての `normpath`・`dirname`・`basename` も公開します。
+- `crates/cli/src/commands/diagnostic_git/budget.rs` に、検査のときだけ使う差し込みを 2 つ足しました(`set_test_log`・`take_test_log` と、`set_test_bias(Kind, u64)`)。製品の経路は変えていません。
+- `crates/platform/src/diagnostic.rs`(新規): `open_root`・`open_dir_at`・`open_file_at`・`stat_at`・`fstat`・`read`・`close`・`names`・`geteuid`・`getcwd`・`errno_name` と、状態の値 `Stat` です。どれも安全な関数です。新しい `unsafe` は足していません(`fs.rs` の `close_owned` を `pub(crate)` にして使います)。
+
+`diagnostic_git` は `commands/mod.rs` に登録していません。検査は `tests/diagnostic_runtime.rs` が `#[path]` で読み込みます。3 つの検査のファイル(`crates/cli/tests/diagnostic_reftable.rs`・`crates/cli/tests/diagnostic_state.rs`・`crates/cli/tests/diagnostic_runtime.rs`)はどれも `mod.rs` の全体を `#[path]` で読み込むので、`budget`・`reftable`・`json`・`reader` と R4D-3 の 3 つのファイルの単体検査は、`diagnostic_reftable`・`diagnostic_state`・`diagnostic_runtime` の 3 つの実行物のすべてで流れます。
+
+必須の比較は [テストの手順](../docs/testing.md#r4d-2-の-json-と-reader-の比較) に従ってください。
+比較のテストには `#[ignore]` の印を付けたので、通常の `cargo test --locked` では流れません(結果は `ignored`)。比較は、次のコマンドか `build.py r4d2` で流します。
+
+```sh
+(cd native && cargo test --locked -p dev-workflow-cli --test diagnostic_runtime -- --ignored --exact rust_matches_the_legacy_runtime_parts_on_every_input)
+```
+
+比較は、Python 3.10 系・root 以外を使います。`requirements-dev.txt` の依存は要りません。
 
 ## 保護記録の探索・reviewsの配置・内蔵のGit読取り(R4G)
 
@@ -704,6 +769,32 @@ unsafe の置き場は、次の 2 つだけです。
 契約は [設計のS2E節](../docs/design.md#environment-guardの環境照合と内部readers2e)にあります。
 [比較の手順と件数](../docs/testing.md#s2eの比較)に従ってください。通常の`cargo test --locked`だけでは、旧版との比較は完了しません。
 
+## host-checkの実体の確かめと証明(R4H-1)
+
+#550で、旧`host-check.py`の前半の6コマンド(`identity`・`same`・`proof-get`・`proof-match`・`probe-judge`・`proof-write`)と、9コマンド全部の引数の解析と同じ結果を返す部品を実装しました。
+製品CLIの登録表・help・配布・既存呼出元は変えていません。未登録・未配布です。
+
+- 本体は`crates/cli/src/commands/host_check/`にあります。役割は次のとおりです。
+  - `args`: 9コマンドの旧`argparse`(Python 3.10)と同じ引数の解析・使い方の誤り・help(`COLUMNS`と端末の幅)。
+  - `runtime`・`py`: 旧版の`main`の失敗の変換(終了3・20・2)、捕まえない例外の報告、差し込みの受け口(`Inject`。既定の`Plain`は何もしません)、旧版の31行目の`import time`の確かめの位置、Pythonの`str()`と`repr()`。
+  - `fs`・`realpath`: リンクを辿らない読み書き・一時ファイルと`rename`・`fsync`の順、Python 3.10の`posixpath.realpath`。
+  - `localtime`: 証明の日時(`time.strftime('%Y-%m-%dT%H:%M:%S%z')`)と、`import time`の確かめ(`import_time`)。Linuxはglibc 2.39の時刻帯の手順をRustで作り直し、MacはOSのlibcを呼びます。
+  - `identity`・`proof`・`probe`・`dispatch`: 6コマンドの本体と、コマンドの振り分け。残りの3コマンドは、引数の解析の後に境界の印(終了99)で止まります。
+- Python の値・JSON・例外・出力の部品は、S2E(`commands/environment_guard/`)のものを使います。S2Eに足したのは、`pyjson.rs`の名前の重複を確かめる読み方(`Hooks::Pairs`)と、`fsio.rs`の`os_err`・`enc`の公開だけです。
+- `crates/platform/src/r4h.rs`は、R4H-1だけが使うOS操作を安全な関数で公開します。`renameat`・自分への`SIGTERM`(`raise_terminate`)・Macの`strftime_probe_date`と`local_zone`(`tzset`・`localtime_r`・`strftime`)です。`unsafe`は、このファイルの関数の中だけに置きます。
+- `crates/cli/examples/r4h_contract.rs`は検査専用の入口です。`#![forbid(unsafe_code)]`で、9コマンドを動かします。
+  - 環境変数`R4H_CONTRACT_NOW`・`R4H_CONTRACT_MONOTONIC`・`R4H_CONTRACT_MAX_SECONDS`・`R4H_CONTRACT_AT`(決まった地点の信号とファイルの変更)を読むのは、この入口だけです。部品は差し込みを引数で受け取ります。
+  - 旧版が読む`COLUMNS`・`LINES`・`TZ`・`TZDIR`も、この入口が読んで値の構造体で渡します。
+  - 製品の入口には、差し込みの入口がありません。
+- 製品の`commands/mod.rs`には、登録していません。
+- Rustの単体テストは、`cargo test --locked -p dev-workflow-cli --example r4h_contract -- --skip environment_guard::`です(2026-11-28に作業機で55件が通りました)。
+  - 同じexampleに入ったS2Eのテストは`--skip`で外します。S2Eのテストは`s2e_contract`で流します。
+  - 自分へ`SIGINT`を送るテストは、テストの実行ファイルを起動し直して別プロセスで流します(プロセスで1つの`SIGINT`の印を、ほかのテストと取り合わないため)。
+
+認めた旧版との差と、比較の前提の外は、全コマンド共通の決定と、R4Hに限る管理担当の決定(2026-11-27 21:10・2026-11-28 10:50)の範囲だけです。時刻つきの一覧は [設計のR4H-1の節](../docs/design.md#r4hに限る決定)にあります。
+契約は [設計のR4H-1の節](../docs/design.md#host-checkの実体の確かめと証明の6コマンドr4h-1)にあります。
+[比較の手順と件数](../docs/testing.md#r4h-1の比較)に従ってください。通常の`cargo test --locked`だけでは、旧版との比較は完了しません。
+
 ## implement-agentの引数の検査の区間(R4X-1)
 
 #545で、`implement-agent.sh` の1〜714行(引数・使い方・値の検査・`--log-file` の語彙の正規化・既定表・指標・保護領域の候補の解決の始め)と、候補が1つも残らないときの725行を実装しました。製品CLIの登録表・help・配布・既存の呼出元は変えていません。715行の `mkdir -p` から後は R4X-2 以降で移します。
@@ -773,9 +864,10 @@ Git の全呼び出しに `base-commit.md` の安全用のオプションを同�
 
 Rust は `rust-toolchain.toml` で `1.99.1` に固定しています。
 `Cargo.lock` は共有します。直接依存は `sha2`・`serde`・`serde_json`・C0bの `rustix`・R4Rの `libc 0.2.191`(`platform` だけ。R4Gも同じ宣言を使い、版も機能も変えません)と、R4Sのローカル部品 `workflow-yaml-parser 0.1.0`です。
-`rustix` は `=1.1.6` に固定し、`platform` だけで `fs`・C0cの `event`・task-digestの`termios`と既定の `std` を使います。子の起動・KILL・回収は `std::process` です。`rustix` の `process`・ネットワーク機能は有効にしません。
+`rustix` は `=1.1.6` に固定し、`platform` だけで使います。機能は、workspace の `fs`・C0cの `event`・task-digestの`termios`と既定の `std` に、`platform` の `process`・`rand`・`stdio`(S3D #472 で足しました)と `try_close`(R4D-1 #481 で足しました)を加えたものです。`process` は子の起動には使わず、自分のプロセスの値の関数(`getcwd`・`geteuid`・`getrlimit`・`fchdir`)だけを使います。子の起動・KILL・回収は `std::process` です。`rustix` のネットワーク機能は有効にしません。
 R4Rも子を `std::process::Command` で起動します。ただし、子だけの `RLIMIT_FSIZE`・余分な fd を継がせない印・子の信号の既定と mask・旧版と同じ `execv` は、exec の前に子の中で動く処理が要ります。そのため `platform` の `restore_taskmd` だけが `pre_exec` と `libc` を使います。最初の信号を記録する処理と mask、Mac の地域設定の判定、環境の `LC_CTYPE` の書き換えも、同じファイルの `unsafe` に置きます。`rustix` の採用の根拠と、R4Rが `libc` と `unsafe` を使う理由は、[設計の記録](../docs/design.md#c0b-で採用した-os-呼出しの部品)にあります。
 R4D-1(#481)は、閉じる失敗を返すために `platform` で `try_close` 機能も有効にしました。R4D-1 が足した自作の `unsafe` は、`platform/src/fs.rs` の `close_owned` の 1 か所です。理由は [設計のR4D-1節](../docs/design.md#診断の-reftable-の読み取りr4d-1) にあります。
+R4D-2(#484)の `platform/src/diagnostic.rs` は、`platform` で既に有効な rustix の `process` 機能の `getcwd`・`geteuid` と、`fs` の一覧の読み取り(Linux は `RawDir`、Mac は `Dir`)を使います。新しい機能も自作の `unsafe` も足していません(閉じる失敗は R4D-1 の `close_owned` を使います)。理由は [設計のR4D-2節](../docs/design.md#診断の-json-と上限付きの読み取りr4d-2) にあります。
 R4Gも `platform` の `libc` を使います。R4G が足した自作の `unsafe` は、`platform` の `r4g` の3つのファイル(`startup.rs`・`fs.rs`・`process.rs`)だけに置き、`restore_taskmd` には足しません。理由と範囲は [設計のR4G節](../docs/design.md#保護記録の探索reviewsの配置内蔵のgit読取りr4g)にあります。
 S3I-Aが起動するのは、本文の復元の GNU `cp` だけです(R4R の部品が起動します)。`platform` の `implement_guard` が、検査専用入口の OS の呼び出しに `libc` と `unsafe` を使います(並びの例は上の S3I-A の節)。Macの `strerror_text` は `restore_taskmd` に足しました。`rm -rf` の走査は `rustix` の `openat`・`Dir`・`statat`・`unlinkat` を使い、`unsafe` を増やしていません。
 YAML部品は `saphyr-parser 0.1.2`の局所修正版です。`arraydeque =0.5.1`・`thiserror =2.0.21`を固定し、ライセンス原文を保持します。[出典と更新手順](crates/yaml-parser/UPSTREAM.md)に従い、自動で上流の新版へ替えないでください。
