@@ -1,0 +1,19 @@
+{
+ "note": "scripts/test_host_check.py の R4H-1 の 14 件(IdentityTests 5・ProofTests 7・ProbeJudgeTests 2)と、同じ入力を旧版と Rust で流す比較の場面の対応。check_r4h.py が、旧テストの名前と場面の名前の実在を確かめる",
+ "tests": {
+  "IdentityTests.test_identity_resolves_link_and_hashes": ["B-link-chain", "B-script", "B-elf", "B-other", "C-cross-reading"],
+  "IdentityTests.test_identity_rejects_non_executable_fifo_and_relative": ["B-noexec", "B-fifo", "B-relative"],
+  "IdentityTests.test_same_detects_in_place_rewrite_and_replacement": ["B-same-ok", "B-same-hash-ok", "B-same-in-place-rewrite", "B-same-in-place-rewrite-hash", "B-same-replacement"],
+  "IdentityTests.test_same_detects_ctime_only_change": ["B-same-ctime-only"],
+  "IdentityTests.test_same_detects_path_retarget": ["B-same-retarget"],
+  "ProofTests.test_missing_then_written_then_matches": ["C-get-missing", "E-ok", "E-umask-002", "C-match-ok"],
+  "ProofTests.test_cli_exit_codes": ["C-get-missing", "C-get-ok-digests", "C-match-ok"],
+  "ProofTests.test_other_shape_or_entity_needs_its_own_proof": ["C-get-other-shape", "C-get-other-entity"],
+  "ProofTests.test_version_or_help_change_stops": ["C-match-version-diff", "C-match-help-diff"],
+  "ProofTests.test_component_or_policy_change_needs_a_new_proof": ["C-match-component-digests", "C-match-component-other", "C-match-policy-other", "C-match-help-diff"],
+  "ProofTests.test_forged_or_incomplete_proof_stops": ["C-get-forged-probe-hook", "C-get-forged-probe-tool", "C-get-forged-ino-other", "C-get-forged-shape-sha", "C-get-forged-version-1", "C-get-forged-resolver-2", "C-get-forged-help-sha-x", "C-get-symlink-proof"],
+  "ProofTests.test_failed_reprove_preserves_existing_proof": ["E-reprove-hook-skipped", "E-reprove-decision-allow", "E-reprove-tool-Read", "E-reprove-file_absent-false"],
+  "ProbeJudgeTests.test_hook_denied_write_is_proof": ["D-ok", "D-ok-array"],
+  "ProbeJudgeTests.test_without_hook_or_with_write_or_error_is_not_proof": ["D-no-log", "D-log-allow", "D-no-denials", "D-is-error", "D-target-file", "D-log-other-tool", "D-bad-out"]
+ }
+}
