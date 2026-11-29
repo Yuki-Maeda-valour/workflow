@@ -2520,36 +2520,38 @@ python3 -B scripts/check_plugin_install.py --root .
 
 #### 配る実行物の出所(Task 3.1)
 
-配布元は [Native CI run 46086032727](https://github.com/Yuki-Maeda-valour/workflow/actions/runs/46086032727) の `native-dist.tar`(attempt 1 の `distribution`。SHA256 `722ac19101837b67a87a31462f1959a91432f6ef189c7592ad55760e70960435`)である(task/rust-d2 の `4b6ec049ec8b537f32b742a015e0a7d8d63bf369`・`workflow_dispatch`)。同じ run の成果物から手元で作った tar とバイト列が同じで、5 ファイルも同じだった。必須ジョブはすべて成功(attempt 2 で completed・success。最新の結果で 63 ジョブすべて成功)。attempt 1 は `s2e (macos-arm64, macos-15)` の 1 本だけが S2E の比較器の自己検査(SIGINT の後 30 秒の待ち)で落ち、attempt 2 でその 1 本だけを流し直して成功した(2026-11-29 04:59:22〜05:14:49 UTC)。配る tar(`distribution` のジョブ)は attempt 1 で作られ、流し直しの対象ではない。次の 5 ファイルを同時に取り込む。手元で作ったファイルを混ぜない。
+配布元は [Native CI run 46239619366](https://github.com/Yuki-Maeda-valour/workflow/actions/runs/46239619366) の `native-dist.tar`(attempt 1 の `distribution`。成果物の番号 15308846021。SHA256 `ac53f81b6ab3a56780c1aa92426f141e3720e15db4aca018fff3f69571766187`)である(task/rust-d2 の `5bf8634b46394d4da5e1f555180151a285db7c81`。main `047c060` を取り込んだ後の文書の commit)。tar を新しい空のフォルダに展開し、5 ファイルが `SHA256SUMS` の照合に通ることと、`build-info.json` のソース入力の SHA256 が取り込んだ後の作業ツリーで `source_input_hash.py` を流した値と同じことを確かめた。次の 5 ファイルを同時に取り込む。手元で作ったファイルを混ぜない。
+- 必須ジョブの結果: attempt 2 で completed・success。最新の結果で 71 ジョブすべて成功した(成功でないもの 0)。attempt 1 は `s2e-universal (macos-x86_64, macos-15-intel)` の 1 本だけが、#540 と同じ形(S2E の比較器の `interrupted_run` の `os.killpg(pid, 0)` が Mac で `EPERM`)で落ちた。attempt 2 で、その 1 本だけを流し直して成功した(流し直したジョブの時刻は未確認。GitHub の API が 502 を返し続けて読めなかった)。配る tar(`distribution` のジョブ)は attempt 1 で作られ、流し直しの対象ではない。
+- 前に取り込んだ物(Native CI run 46086032727 の `native-dist.tar`。SHA256 `722ac19101837b67a87a31462f1959a91432f6ef189c7592ad55760e70960435`。ソースは `4b6ec049ec8b537f32b742a015e0a7d8d63bf369`・ソース入力の SHA256 `0ff02f2c3497234dfa77b4f358d00f3b42c4f2eab2e8f83fee490a42a921b6a2`)は、main を取り込んで `native/` が変わったので、この物に置き換えた。
 
 | `plugins/dev-workflow/bin/dev-workflow/` 内のファイル | 権限 | 大きさ | SHA256 |
 |---|---|---|---|
-| `linux-x86_64/dev-workflow` | `0755` | 2,425,720 B | `7dba0c933a2839bb3463cf97739dd7ed94c6dd1c6ec7774538c32e26d180af7d` |
-| `linux-arm64/dev-workflow` | `0755` | 2,036,056 B | `a5f4562cf4232dca74327fab867e196ee631600496436c659f6a9d597aa98351` |
-| `macos-universal/dev-workflow` | `0755` | 4,190,208 B | `a7594d5db4145c77fb4d140bc7362a5c0b88990ab5ff0a12efb7cc304b6e92b0` |
-| `SHA256SUMS` | `0644` | 278 B | `874d6d1c1b3331bf0793b20ced2ff63e1821393d7ca6198a00e804640ff9352c` |
-| `build-info.json` | `0644` | 12,770 B | `806b93a203799e225166187d27f066c5340a5b425541d3e11c1865f8a8664dda` |
+| `linux-x86_64/dev-workflow` | `0755` | 2,425,720 B | `217e7e9ef05873b1fe74ac01a285144d25ae44a373c586ddfcd8cab84e6695c7` |
+| `linux-arm64/dev-workflow` | `0755` | 2,036,056 B | `b611d5414dc9355e92812e3735e35832d15c7f5d216efb527bddb2094e5784ec` |
+| `macos-universal/dev-workflow` | `0755` | 4,190,208 B | `1909b43438624a7ea09a1d8ca849e547f03e587226079b46c1e8f07d9fa477b5` |
+| `SHA256SUMS` | `0644` | 278 B | `0a12d84e3f4ddb9186b73f8bc9c5867eaa63c75e846dc35f6439c00a76c2b810` |
+| `build-info.json` | `0644` | 12,770 B | `f9c2ccbf10d7644b52e77ee689426a1a13d9d5f4c21fcd465fffa541f467d75d` |
 
 | 出所の記録 | 値 |
 |---|---|
-| ソースの commit | `4b6ec049ec8b537f32b742a015e0a7d8d63bf369` |
-| `native/` のソース入力の SHA256 | `0ff02f2c3497234dfa77b4f358d00f3b42c4f2eab2e8f83fee490a42a921b6a2`(取り込んだ後の作業ツリーで `source_input_hash.py` を流した値と同じ) |
+| ソースの commit | `5bf8634b46394d4da5e1f555180151a285db7c81` |
+| `native/` のソース入力の SHA256 | `43d2ed5976c18000563401700c8639743dd3b9bf04848825dab041d152007b9d`(取り込んだ後の作業ツリーで `source_input_hash.py` を流した値と同じ) |
 | `native/Cargo.lock` の SHA256 | `de49321f39814160446e77b1b7068d7b962dc58265ae6fc1f3ac7129b0faf211` |
 | `rustc` | `rustc 1.99.1 (58cf8f9c3 2026-10-13)` |
-| `native-dist.tar` の SHA256 | `722ac19101837b67a87a31462f1959a91432f6ef189c7592ad55760e70960435` |
+| `native-dist.tar` の SHA256 | `ac53f81b6ab3a56780c1aa92426f141e3720e15db4aca018fff3f69571766187` |
 
 - 3本の合計は 8,651,984 B で、段階 1b(1,834,576 B)より 6,817,408 B 増えた。Mac共通は 4,190,208 B で、新しい読み込み器の上限 8 MiB(8,388,608 B)以下である(Q1 の条件)。
-- guardの観測1回の量と時間(完了条件10。2026-11-28・この作業機):
+- guardの観測1回の量と時間(完了条件10。2026-11-28・この作業機。前に取り込んだ物で測った。今回の3本も大きさは同じ):
   - 取り込んだ後のプラグインのファイルは114個・13,065,852 B(`__pycache__`を除く)。観測1回で数える量の最大は、その3倍(配布元・導入先・marketplaceの配布元)の39,197,556 B(37.38 MiB)で、48 MiB以下(全体の上限64 MiBまで26.62 MiBの余裕)である。
   - 専用の`CLAUDE_CONFIG_DIR`へ実際に導入し、その一覧(dev-workflowの1行)を`--inventory`に渡した`bootstrap`の後の`verify`は、Rustが0.199秒(起動の後の最初)・0.193秒・0.158秒、旧Pythonが0.180秒・0.245秒・0.254秒だった(`bootstrap`はRust 0.614秒・旧Python 0.556秒)。どれも7.5秒以下である。実行ファイルを含む木は2つ(この導入では、marketplaceの配布元が配布元と同じリポジトリ)。
-- CIのジョブの時間(run 46086032727。UTC)。上限は `d2` が150分、`d2-universal` が90分である。
+- CIのジョブの時間(run 46239619366。UTC)。上限は `d2` が150分、`d2-universal` が90分である。前に取り込んだ物の run 46086032727 では、4本が11分17秒〜19分33秒だった。
 
 | ジョブ | 時間 | 上限との余裕 |
 |---|---|---|
-| `d2 (linux-x86_64)` | 01:00:46〜01:12:27(11分41秒) | 138分19秒 |
-| `d2 (linux-arm64)` | 01:14:45〜01:29:27(14分42秒) | 135分18秒 |
-| `d2-universal (macos-x86_64)` | 05:44:35〜06:04:08(19分33秒) | 70分27秒 |
-| `d2-universal (macos-arm64)` | 06:54:01〜07:05:18(11分17秒) | 78分43秒 |
+| `d2 (linux-x86_64)` | 09:19:31〜09:31:07(11分36秒) | 138分24秒 |
+| `d2 (linux-arm64)` | 09:20:51〜09:34:29(13分38秒) | 136分22秒 |
+| `d2-universal (macos-arm64)` | 10:42:14〜10:52:03(9分49秒) | 80分11秒 |
+| `d2-universal (macos-x86_64)` | 11:09:15〜11:24:53(15分38秒) | 74分22秒 |
 
 #### 流し方
 
