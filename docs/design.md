@@ -2588,7 +2588,7 @@ APIは [native/README.md](../native/README.md#environment-guardの環境照合s2
 ### host-checkの実体の確かめと証明の6コマンド(R4H-1)
 
 [Issue #550](https://github.com/Yuki-Maeda-valour/workflow/issues/550)で、無人ループのホストCLIの証明をする旧`host-check.py`(以下、旧版)の前半の6コマンドと、9コマンド全部の引数の解析を、開発用Rustソースへ移した。
-製品CLIの登録表・help・既存の呼出元・配布物・版・`CHANGELOG.md`は変えていない。未登録・未配布であり、配布は段階1b・プラグインv4.53.0のままである。
+製品CLIの登録表・help・既存の呼出元・配布物・版・`CHANGELOG.md`は変えていない。コマンドは製品の登録表にも配る実行物にも入っていない。D2(#542)の後は、#550がS2Eのファイルに入れた変更(`pyjson.rs`の`Hooks::Pairs`と、`fsio.rs`の`os_err`・`enc`の公開)だけが作り直す配る実行物の`environment-guard`に入り、`host_check`と`platform::r4h`は入らない。
 
 - 移した物: `identity`・`same`・`proof-get`・`proof-match`・`probe-judge`・`proof-write`の6コマンドと、9コマンド全部の引数の解析(旧`argparse`の使い方の誤り・help・`COLUMNS`と端末の幅)。
 - 移していない物: 残りの3コマンド(`grants`・`component-policy`・`init-sanitize`)の本体。引数の解析が通った後に、境界の印(`ERROR [r4h-1-boundary] <コマンド> の本体は R4H-2・R4H-3 で移す`と終了99。旧版に無い終了コード)で止まる。権限の宣言の読み取りと判定はR4H-2(#548)、3コマンドの本体とS2Eの内部readerの接続はR4H-3(#549)で移す。
