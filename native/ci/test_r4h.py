@@ -287,6 +287,55 @@ class Parts(unittest.TestCase):
                 self.assertTrue(os.fsencode(value) in parts or passed, name)  # 準備で作るか、流す途中で作る(置き場の引数)
                 self.m.remove(work.root)
 
+    def test_import_dates_are_checked_only_when_import_time_passed(self):
+        """`check='import'` の回の日時の確かめは、`import time` の呼出履歴の行が無い回の新しい証明だけに当てる。"""
+        case = dataclasses.replace(self.case, name='x-import', check='import')
+        at = 1795737600  # 2026-11-27T00:00:00Z
+        template = {b'.': ('directory', 0o700, None)}
+
+        def made(date):
+            return {b'.': ('directory', 0o700, None), b'store/p.json': ('file', 0o600, b'{"probe": {"date": "%s"}}\n' % date)}
+        first, second = b'2026-11-27T00:00:00+0000', b'2026-11-27T00:00:01+0000'
+        out = b'/s/store/p.json\n'
+        with mock.patch.object(self.m, 'IMPORT_DATED', []) as dated:
+            self.m.compare_full(case, side(0, out, b'', made(first), start=at, end=at), side(0, out, b'', made(second), start=at + 1, end=at + 1),
+                                template)
+            self.assertEqual(dated, ['x-import'])
+            for bad in (b'2026-11-27T01:00:01+0100', b'2000-11-27T00:00:01+0000', b'2026-11-27 00:00:01+0000'):
+                with self.assertRaises(self.m.Mismatch, msg=bad):
+                    self.m.compare_full(case, side(0, out, b'', made(first), start=at, end=at),
+                                        side(0, out, b'', made(bad), start=at + 1, end=at + 1), template)
+            # 状態の元にある(新しく書いていない)証明の日時は照らさない(実行の間の外の日時でも、両方で同じなら通る)。違えば落ちる。
+            kept = {b'store/old.json': ('file', 0o600, b'{"probe": {"date": "2020-01-01T00:00:00+0000"}}\n')}
+            self.m.compare_full(case, side(0, out, b'', {**made(first), **kept}, start=at, end=at),
+                                side(0, out, b'', {**made(second), **kept}, start=at + 1, end=at + 1), {**template, **kept})
+            with self.assertRaises(self.m.Mismatch):
+                self.m.compare_full(case, side(0, out, b'', made(first), start=at, end=at),
+                                    side(0, out, b'', made(second), start=at + 1, end=at + 1), made(first))
+            # `import time` で止まった回(呼出履歴の行がある)は、全バイトのまま(日時を照らさない)。
+            legacy = str(self.m.LEGACY).encode()
+            stopped = self.m.IMPORT_FAILURE.replace(b'"host-check.py"', b'"' + legacy + b'"')
+            with self.assertRaises(self.m.Mismatch):
+                self.m.compare_full(case, side(1, b'', stopped, made(first), start=at, end=at),
+                                    side(1, b'', self.m.IMPORT_FAILURE, made(second), start=at + 1, end=at + 1), template)
+            self.m.compare_full(case, side(1, b'', stopped, template), side(1, b'', self.m.IMPORT_FAILURE, template), template)
+            # 状態の元を渡さない呼出しは、全バイトのまま。
+            with self.assertRaises(self.m.Mismatch):
+                self.m.compare_full(case, side(0, out, b'', made(first), start=at, end=at),
+                                    side(0, out, b'', made(second), start=at + 1, end=at + 1))
+            self.assertEqual(dated, ['x-import', 'x-import'])
+
+    def test_tree_difference_shows_where_the_bodies_differ(self):
+        body = b'{' + b'a' * 300 + b'X' + b'b' * 100 + b'}'
+        other = body.replace(b'X', b'Y')
+        text = self.m.tree_difference({b'p.json': ('file', 0o600, body)}, {b'p.json': ('file', 0o600, other)})
+        self.assertIn('301 バイト目', text)
+        self.assertIn(repr(body[221:381]), text)
+        self.assertIn(repr(other[221:381]), text)
+        # 中身がバイト列でない項目と、片方だけにある項目は、今までどおり先頭 200 文字だけを出す。
+        self.assertNotIn('バイト目', self.m.tree_difference({b'd': ('directory', 0o700, None)}, {b'd': ('directory', 0o755, None)}))
+        self.assertNotIn('バイト目', self.m.tree_difference({b'p': ('file', 0o600, b'x')}, {}))
+
     def test_counts_and_linux_only_list(self):
         cases = self.m.all_cases()
         self.assertEqual(self.m.check_linux_only(cases), len(self.m.EXPECTED_LINUX_ONLY))
@@ -398,6 +447,10 @@ if [ "${{TZ+x}}" = x ]; then R4H_FAKE_TZ="$TZ"; export R4H_FAKE_TZ; fi
 TZ=UTC exec {python} -IB {script} "$@"
 '''
 
+# 偽の実行物の入口で、次の秒の境目の 50 ミリ秒後まで眠る行(CPU は回さない)。旧版の回と偽の実行物の回の書き込みが、必ず
+# 別の秒になる。場面の `TZ` が眠る Python の `import time` を止めないよう、`TZ=UTC` で起動する。
+NEXT_SECOND = "TZ=UTC {python} -I -c 'import time; time.sleep(1.05 - time.time() % 1)'"
+
 FAKE = '''import os, re, subprocess, sys
 WRAP, LEGACY, MUTATION = {wrap!r}, {legacy!r}, {mutation!r}
 wrapped = any(key.startswith('R4H_CONTRACT_') for key in os.environ)
@@ -433,6 +486,15 @@ elif MUTATION == 'zone' and store:
             open(path, 'wb').write(re.sub(rb'[+-][0-9]{{4}}"', b'+0100"', data))
 elif MUTATION == 'leftover' and store:
     open(os.path.join(store, '.left.%d.tmp' % os.getpid()), 'wb').close()
+elif MUTATION in ('datefmt', 'datepast') and store:
+    # 証明の日時の形式を崩す(日付と時刻の間の T を空白に)か、年を 2000 にする(実行の間の外)。
+    pattern, replace = ((rb'("date": "[0-9]{{4}}-[0-9]{{2}}-[0-9]{{2}})T', rb'\\1 ') if MUTATION == 'datefmt'
+                        else (rb'"date": "[0-9]{{4}}', b'"date": "2000'))
+    for name in os.listdir(store):
+        if name.endswith('.json'):
+            path = os.path.join(store, name)
+            data = open(path, 'rb').read()
+            open(path, 'wb').write(re.sub(pattern, replace, data))
 elif MUTATION == 'sleep':
     import time
     time.sleep(30)
@@ -455,11 +517,15 @@ class FakeExecutables(unittest.TestCase):
         self.m.remove(self.base)
         self.folder.cleanup()
 
-    def fake(self, mutation):
+    def fake(self, mutation, *, next_second=False):
         script = self.base / f'fake-{mutation}.py'
         script.write_text(FAKE.format(python=sys.executable, wrap=str(self.m.WRAP), legacy=str(self.m.LEGACY), mutation=mutation))
-        path = self.base / f'fake-{mutation}'
-        path.write_text(FAKE_ENTRY.format(python=sys.executable, script=script))
+        path = self.base / (f'fake-{mutation}' + ('-next-second' if next_second else ''))
+        entry = FAKE_ENTRY.format(python=sys.executable, script=script)
+        if next_second:
+            lines = entry.split('\n')
+            entry = '\n'.join(lines[:2] + [NEXT_SECOND.format(python=sys.executable)] + lines[2:])
+        path.write_text(entry)
         path.chmod(0o755)
         return path
 
@@ -470,7 +536,32 @@ class FakeExecutables(unittest.TestCase):
     def test_an_unchanged_fake_passes(self):
         for name in ('B-elf', 'C-get-missing', 'E-time-UTC-1795737600', 'D-ok', 'E-import-off-p172801-identity',
                      'E-import-name-bad-write', 'E-rule-EST5EDT,M0.1.0,M11.1.0-1719792000'):
-            self.run_with(name, 'none')
+            with self.subTest(name=name):
+                self.run_with(name, 'none')
+
+    def import_passing(self, tz):
+        """`import time` を通る時刻帯のファイルで書く `check='import'` の場面(Mac で `IMPORT_FILES` の書き込みが通ったときの形)。"""
+        return dataclasses.replace(self.cases['E-import-name-bad-write'], name=f'self-import-passing-{tz}-write',
+                                   env={'TZ': lambda w, n=tz: w.i('tz/' + n)})
+
+    def test_an_import_passing_write_across_a_second_passes(self):
+        """`import time` を通った回の新しい証明の日時は、秒の境目をまたいでも、形式・実行の間・時差を確かめて通る。"""
+        case = self.import_passing('name-utf8')
+        with mock.patch.object(self.m, 'IMPORT_DATED', []) as dated:
+            old, new = self.m.run_case(case, self.base / 'runs', self.fake('none', next_second=True))
+        self.assertEqual(dated, [case.name])
+        dates = []
+        for result in (old, new):
+            bodies = [body for name, (kind, _, body) in result.tree.items() if name.endswith(b'.json')]
+            self.assertEqual(len(bodies), 1)
+            dates.append(re.search(rb'"date": "([^"]+)"', bodies[0])[1])
+        self.assertNotEqual(dates[0], dates[1])  # 本当に別の秒に書いた(またいだ)
+
+    def test_import_passing_date_changes_fail(self):
+        """`import time` を通った回でも、時差・日時の形式・実行の間の外を変えた偽の実行物は落ちる。"""
+        for tz, mutation in (('off-p172800', 'zone'), ('name-utf8', 'datefmt'), ('name-utf8', 'datepast')):
+            with self.subTest(tz=tz, mutation=mutation), self.assertRaises(self.m.Mismatch):
+                self.m.run_case(self.import_passing(tz), self.base / 'runs', self.fake(mutation))
 
     def test_each_mutation_fails(self):
         for name, mutation in (('B-elf', 'byte'), ('C-get-missing', 'code'), ('E-time-UTC-1795737600', 'mode'),

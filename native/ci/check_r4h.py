@@ -9,7 +9,8 @@
   SHA-256 と、旧版が読み込む標準ライブラリの `.py` の SHA-256 を固定する(`r4h_fixtures/stdlib.json`)。
 - 生の終了コード・標準出力・標準エラー・ファイルの木(中身・種類・権限・残った一時ファイル)を、加工せずに比べる。
   加工は次の決まった物だけ: 一時ファイルの名前の pid(伏せた値がその回の pid と同じことを確かめる)・差し込まない回の
-  証明の日時(形式・実行の始めから終わりの間・時差が旧版と同じことを確かめる)・起動の失敗の `Current thread` の値
+  証明の日時(形式・実行の始めから終わりの間・時差が旧版と同じことを確かめる。`import time` で止まらずに新しい証明を
+  書いた `check='import'` の回の、新しい証明の日時も同じ形で照らす)・起動の失敗の `Current thread` の値
   (位置と形式を確かめる)・SIGINT の呼出履歴の途中の行(信号での終わり方・最後の行 `KeyboardInterrupt`・それまでの
   出力を比べる)・`import time` の呼出履歴の旧スクリプトのパス(固定名 `host-check.py`。11-11 17:58 の決定)。差を認めた
   場面(地域設定・起動時に閉じた 0〜2)は、旧版の固定の個別期待と Rust の期待を別に確かめ、通常の一致の件数に数えない。
@@ -601,6 +602,18 @@ def mask_dates(side):
     return out, zones
 
 
+def mask_fresh_dates(side, tree, template):
+    """状態の元(`template`)と違う、新しく書かれた証明の日時だけを、`mask_dates` と同じ形(形式・実行の始めから終わりの
+    間)で照らして伏せる。ほかの項目は、そのまま返す。"""
+    fresh = {name: value for name, value in tree.items() if template.get(name) != value}
+    masked, zones = mask_dates(dataclasses.replace(side, tree=fresh))
+    return {**tree, **masked}, zones
+
+
+# `import time` を通った `check='import'` の回のうち、新しい証明の日時を照らした場面の名前(比較の後に 1 行ずつ出す)。
+IMPORT_DATED = []
+
+
 def describe(old, new):
     lines = []
     for label, a, b in (('終了コード', old.result.returncode, new.result.returncode), ('標準出力', old.result.stdout, new.result.stdout),
@@ -614,7 +627,15 @@ def tree_difference(a, b):
     keys = sorted(set(a) | set(b))
     for key in keys:
         if a.get(key) != b.get(key):
-            return f'ファイルの木 {key!r}: 旧 {a.get(key)!r:.200} / Rust {b.get(key)!r:.200}'
+            text = f'ファイルの木 {key!r}: 旧 {a.get(key)!r:.200} / Rust {b.get(key)!r:.200}'
+            old, new = a.get(key), b.get(key)
+            if old and new and isinstance(old[2], bytes) and isinstance(new[2], bytes) and old[2] != new[2]:
+                # 先頭 200 文字の後ろで違うときに、違う所が見えるよう、最初に違うバイトの位置と前後 80 バイトを足す。
+                at = next((i for i, (x, y) in enumerate(zip(old[2], new[2])) if x != y), min(len(old[2]), len(new[2])))
+                low = max(0, at - 80)
+                text += (f'(中身の最初の違い: {at} バイト目。前後 80 バイト: 旧 {old[2][low:at + 80]!r} / '
+                         f'Rust {new[2][low:at + 80]!r})')
+            return text
     return ''
 
 
@@ -636,7 +657,7 @@ def fixed_frame(stderr, legacy=None):
     return stderr.replace(frame, IMPORT_FRAME)
 
 
-def compare_full(case, old, new):
+def compare_full(case, old, new, template=None):
     a = (old.result.returncode, mask_pid(old.result.stdout, old.pid), mask_pid(old.result.stderr, old.pid))
     b = (new.result.returncode, mask_pid(new.result.stdout, new.pid), mask_pid(new.result.stderr, new.pid))
     if case.check == 'import':
@@ -658,6 +679,15 @@ def compare_full(case, old, new):
         new_tree, new_zones = mask_dates(dataclasses.replace(new, tree=new_tree))
         if not old_zones or old_zones != new_zones:
             raise Mismatch(f'証明の日時の時差が違う(旧 {old_zones}・Rust {new_zones})')
+    if case.check == 'import' and IMPORT_FRAME not in a[2] and template is not None and fresh_dates(old, template):
+        # `import time` で止まらずに新しい証明を書いた回(Mac で起きうる。CI の Mac x86_64 の失敗からの推測)。差し込まない
+        # 回の日時なので、11-11 22:31 の決定のとおり、新しい証明の日時だけを `check='date'` と同じ形で、両方の回に照らす。
+        # `import time` で止まる回(呼出履歴の行がある)は、今までどおり全バイトで比べる。
+        old_tree, old_zones = mask_fresh_dates(old, old_tree, template)
+        new_tree, new_zones = mask_fresh_dates(new, new_tree, template)
+        if not old_zones or old_zones != new_zones:
+            raise Mismatch(f'import time を通った回の証明の日時の時差が違う(旧 {old_zones}・Rust {new_zones})')
+        IMPORT_DATED.append(case.name)
     if old_tree != new_tree:
         raise Mismatch(tree_difference(old_tree, new_tree))
     if case.pty and old.extra['pty_stderr'] != new.extra['pty_stderr']:
@@ -747,7 +777,7 @@ def run_case(case, base, fixture, *, stdlib=None, collect=None):
     if case.check == 'signal':
         compare_signal(case, old, new)
     else:
-        compare_full(case, old, new)
+        compare_full(case, old, new, template)
     remove(root)
     return old, new
 
@@ -2495,9 +2525,12 @@ def main(argv=None):
             return 0
         if args.only:
             only = [case for case in selected if args.only in case.name]
+            IMPORT_DATED.clear()
             done, failures, not_run = run_all(only, base, FIXTURE, args.jobs, deadline)
             for name, message in sorted(failures):
                 print(f'R4H-1: 不一致: {name}: {message}')
+            for name in sorted(IMPORT_DATED):
+                print(f'R4H-1: import time を通った回の日時を照らした: {name}')
             for item in sorted(not_run, key=lambda item: item.case):
                 print(item.line())
             print(f'R4H-1: 絞り込み {len(only)} 件・一致 {len(done)} 件・未実施 {len(not_run)} 件・不一致 {len(failures)} 件(合格の判定はしない)')
@@ -2506,7 +2539,9 @@ def main(argv=None):
         mapped = check_mapping([case.name for case in cases])
         print(f'R4H-1: 場面 {len(selected)} 件を流す(並び {args.jobs}・{MACHINE})')
         run_started = time.monotonic()
+        IMPORT_DATED.clear()  # 自己検査が足した名前を消す
         done, failures, not_run = run_all(selected, base, FIXTURE, args.jobs, deadline)
+        import_dated = sorted(IMPORT_DATED)
         run_elapsed = time.monotonic() - run_started
         for name, message in sorted(failures):
             print(f'R4H-1: 不一致: {name}: {message}')
@@ -2531,6 +2566,8 @@ def main(argv=None):
               f'流した数 + 未実施の数 = 固定の値 {sum(totals.values())})')
     for item in sorted(not_run + approved_not_run, key=lambda item: item.case):
         print(item.line())
+    for name in import_dated:
+        print(f'R4H-1: import time を通った回の日時を照らした: {name}')
     approved_mark = f'・未実施 {len(approved_not_run)} 件' if approved_not_run else ''
     print(f'R4H-1: 相互の読み {cross} 件・境界の印 {boundary} 件・差を認めた場面 {approved} 件{approved_mark}(通常の一致に数えない)'
           f'・旧テストの対応 {mapped} 件・自己検査 {"省略" if args.no_selftest else f"{self_checks} 件"}')
