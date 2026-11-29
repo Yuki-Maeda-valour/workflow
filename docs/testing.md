@@ -2333,6 +2333,9 @@ python3 -B native/ci/implement_agent_mutations.py --fixture <上の implement_ag
 - `--fixture` の省略・空・相対パス・不在・実行不能・通常ファイル以外を拒否する。配布済み実行物や PATH へ切り替えない。
 - 旧版の sha256(`9486ca07…`)と、使い方の文(`usage.txt`)が旧版の2〜98行と同じことを、最初に照らす。違えば失敗する。
 - 旧版と Rust は、同じ絶対パスの作業フォルダ(ケースごとに作り直す)で順に流す。並べて流す数は `-j`(既定は CPU の数)。
+- プロセスの止め方と生死の確かめ方は、共通の補助 `scripts/support_proc.py`(#532。「[プロセスの扱いの補助(support_proc.py)](#プロセスの扱いの補助support_procpy)」)を使う。
+  - 止めるための送信(時間切れと片付け)は `signal_group(<pgid>, SIGKILL, reap=process.poll)` の1か所(`stop_group`)にまとめた。止め所で試す信号は、`os.kill` でその1つのプロセスへ送り、`reap` を渡さない。
+  - 残った観測用の包みと道具の終わりは、`wait_state` と `DEAD_STATES`(`None`・`Z`・`X`)で、1回の読みで決める(`wait_gone`)。
 - 比べるのは、終了値(信号で終わればその番号)・stdout・stderr・作業フォルダと保護領域の候補の下の全エントリ(種類・mode・中身・リンク先。どちらの側も変わらないこと)・PATH の観測用の包みが記録した道具の起動(argv・環境・fd 0〜2 の種類・信号の扱いと止め・cwd)・止め所の印である。
   - 置き換えるのは、bash の文の先頭の旧版のパス(固定名)と、旧版の bash 自身の訳した行(英語へ戻す。戻せない行は失敗)と、ジョブの知らせの行の pid(伏せて、記録した子の pid と同じかを確かめる)だけ。
   - 境界に届くケースでは、旧版の最初の `mkdir` の argv の `<cand>` と、Rust の境界の行の `<cand>` を比べ、旧版の stdout・stderr と、Rust の境界の行の前までを比べる。
@@ -2600,7 +2603,7 @@ CI の定義は `.github/workflows/native.yml` にある。対象と同じ OS・
   - `group_gone` は、比較器が止めた後のプロセスグループの確かめで、孫の終了済みを引き取った側が回収するのを待つ(Mac だけ 5 秒)。
 - 試す信号(比べる場面そのものの信号)には `reap` を渡さない。止めるための送信(時間切れ・例外・`finally`)で、この後に直接の子を回収する所は `reap=process.poll` を渡す。
 - `scripts/support_native.py` は、ほかの補助を読み込まない決まりなので、`_signal_group`(#526)をコピーとして持つ。最初の `ESRCH` の扱い(`_signal_group` は黙って戻り、`signal_group` は `ProcessLookupError` を投げる)のほかは同じ動きをすることを、`scripts/test_support_proc.py` の `SignalGroupParityTest` が確かめる。
-- `scripts/test_support_proc.py` の `KillpgCallSitesTest` は、移した比較器(R4A の残り・R4U・R4G・`test_r4g.py`・R4E・`test_r4e.py`・R4C・R4B)に、`PermissionError` か `OSError` を受け止める `try` の本体の外に、`signal_group` を通さない `os.killpg` が無いことと、ファイルごとの `signal_group(` の数と `reap=` の数を確かめる。
+- `scripts/test_support_proc.py` の `KillpgCallSitesTest` は、移した比較器(R4A の残り・R4U・R4G・`test_r4g.py`・R4E・`test_r4e.py`・R4C・R4B・R4X-1〈#545〉)に、`PermissionError` か `OSError` を受け止める `try` の本体の外に、`signal_group` を通さない `os.killpg` が無いことと、ファイルごとの `signal_group(` の数と `reap=` の数を確かめる。
 - R4A の残りの `kill_group`・`group_alive` は、記録したプロセスグループの番号が使い回されて他人のプロセスグループになったときに、止めたり残っていると数えたりしないため、`PermissionError` を「自分の子のプロセスグループではない」と読む。この決まりは変えていない。
 
 #### 負荷の下で何度も流す確かめ(stress-tests.py)

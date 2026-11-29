@@ -65,7 +65,7 @@ CLOSED_FDS = FIXTURES / 'closed_fds.json'
 PREFIX = 'R4X-1'
 
 sys.path.insert(0, str(ROOT / 'scripts'))
-import support_native  # noqa: E402  (比較器の共通の補助: プロセスの群の止め方)
+import support_proc  # noqa: E402  (比較器の共通の補助 #532: プロセスグループの止め方・状態の読み)
 
 
 class Mismatch(Exception):
@@ -725,6 +725,28 @@ def args_prefix():
     return [str(OLD)]
 
 
+def stop_group(process):
+    """止めるための送信(時間切れ・片付け)。この後に直接の子を回収するので reap=process.poll を渡す(#532 の使い分け)。
+    プロセスグループがもう無ければ何もしない。Mac の EPERM の送り直しは support_proc.signal_group の決まりのとおり。"""
+    try:
+        support_proc.signal_group(process.pid, signal.SIGKILL, reap=process.poll)
+    except ProcessLookupError:
+        pass
+
+
+def wait_gone(pids, timeout):
+    """pids のプロセスが全部終わるまで、合わせて最大 timeout 秒待つ。全部が終わったら True。
+    終わったかは support_proc.DEAD_STATES(None・Z・X)で、1 回の読みで決める。"""
+    deadline = time.monotonic() + timeout
+    for pid in pids:
+        # 期限を過ぎても、少なくとも 1 回は読む(終わっているものを残っていると読まない)。
+        left = max(deadline - time.monotonic(), 0.05)
+        done, _ = support_proc.wait_state(pid, lambda state: state in support_proc.DEAD_STATES, left)
+        if not done:
+            return False
+    return True
+
+
 def run_side(case, root, legacy):
     """1 つの側を流す。"""
     prepare(case, root)
@@ -802,18 +824,19 @@ def run_side(case, root, legacy):
             process.wait(timeout=TIMEOUT)
         except subprocess.TimeoutExpired:
             timed_out = True
-            support_native.signal_group(process, signal.SIGKILL)
+            stop_group(process)
             process.wait()
         records = records_of(root)
-        # 残った包みと道具が終わるのを待つ(比較の共通の補助)。
+        # 残った包みと道具が終わるのを待つ(比較の共通の補助 support_proc の状態の読み)。
         pids = [int(r['pid']) for items in records.values() for r in items if 'pid' in r]
-        if not support_native.wait_processes_gone(pids, TIMEOUT):
+        if not wait_gone(pids, TIMEOUT):
             timed_out = True
         records = records_of(root)
     finally:
         try:
-            support_native.signal_group(process, signal.SIGKILL)
+            stop_group(process)
         except PermissionError:
+            # 片付けの送信。止められない子が残れば、上の wait_gone が時間切れとして記録する。
             pass
     out = (root / 'io' / 'stdout').read_bytes() if case.stdout == 'file' else b''
     err = (root / 'io' / 'stderr').read_bytes() if case.stderr == 'file' else b''
