@@ -82,6 +82,8 @@ def native_build_command(command):
     match = match or re.match(r"python3 -B native/ci/build\.py" r" (r4h-universal|r4h)(?: |$)", command)
     # D2(#542)の製品の実行ファイルでの比較も、別のジョブ(d2・d2-universal)で流す。
     match = match or re.match(r"python3 -B native/ci/build\.py" r" (d2-universal|d2)(?: |$)", command)
+    # R4X-1(#545)の比較も、別のジョブ(implement-agent・implement-agent-universal)で流す。
+    match = match or re.match(r"python3 -B native/ci/build\.py" r" (implement-agent-universal|implement-agent)(?: |$)", command)
     return match[1] if match else None
 
 
@@ -118,6 +120,8 @@ REQUIRED_NATIVE_JOBS = (
     "r4h-universal",
     "d2",
     "d2-universal",
+    "implement-agent",
+    "implement-agent-universal",
 )
 # 比較のジョブ(R4E #482・S3I-A #474): (ジョブ名, build.py の位置引数, matrix の機種の集合, needs)。
 COMPARISON_JOBS = (
@@ -131,6 +135,9 @@ COMPARISON_JOBS = (
     # R4H-1(#550)
     ("r4h", "r4h", set(RUNNERS), "build"),
     ("r4h-universal", "r4h-universal", {"macos-x86_64", "macos-arm64"}, "combine"),
+    # R4X-1(#545)
+    ("implement-agent", "implement-agent", set(RUNNERS), "build"),
+    ("implement-agent-universal", "implement-agent-universal", {"macos-x86_64", "macos-arm64"}, "combine"),
 )
 # R4G(#479)の比較のジョブ: (ジョブ名, build.py の位置引数, matrix の機種の集合, needs)。
 R4G_JOBS = (
@@ -169,6 +176,10 @@ D2_JOBS = (
 # D2_HELD_TIMEOUT・run の既定・D2_TIMEOUT)+ 準備(約 5 分)< ジョブの上限。d2 は 50 + 30 + 30 + 20 + 5 = 135 < 150 分、
 # d2-universal は 50 + 30 + 5 = 85 < 90 分(Mac は、読み込み器を経た形と D2 を流さない)。
 D2_TIMEOUTS = {"d2": 150, "d2-universal": 90}
+# R4X-1(#545)の比較のジョブの上限(分)。基準の容器の 3 回の最長と CI の 1 回目の run の機種ごとの時間の、最長の 2 倍を
+# 5 分単位に切り上げる(根拠は docs/testing.md の R4X-1 の節)。run 46088618352 の最長は implement-agent 82 秒・
+# implement-agent-universal 89 秒で、2 倍の 164 秒・178 秒は、どちらも 5 分に切り上がる。
+R4X1_TIMEOUTS = {"implement-agent": 5, "implement-agent-universal": 5}
 
 
 def check_native_required(document):
@@ -282,6 +293,8 @@ def check_document(document):
         native_timeouts.update(R4H_TIMEOUTS)
         # D2(#542)の製品の実行ファイルでの比較も別のジョブ(d2・d2-universal)で流す。
         native_timeouts.update(D2_TIMEOUTS)
+        # R4X-1(#545)の比較も別のジョブ(implement-agent・implement-agent-universal)で流す。根拠は docs/testing.md の R4X-1 の節。
+        native_timeouts.update(R4X1_TIMEOUTS)
         steps = job.get("steps")
         for step in steps if isinstance(steps, list) else []:
             command = step.get("run") if isinstance(step, dict) else None
@@ -338,6 +351,8 @@ def check_document(document):
                                and native_build_command(step.get("run")) in R4H_TIMEOUTS]
         comparison_indices += [index for index, step in enumerate(steps) if isinstance(step, dict)
                                and native_build_command(step.get("run")) in D2_TIMEOUTS]
+        comparison_indices += [index for index, step in enumerate(steps) if isinstance(step, dict)
+                               and native_build_command(step.get("run")) in R4X1_TIMEOUTS]
         python_indices = [index for index, step in enumerate(steps) if isinstance(step, dict)
                           and str(step.get("uses", "")).startswith("actions/setup-python@")]
         if comparison_indices and (len(python_indices) != 1 or not 2 <= python_indices[0] < min(comparison_indices)):

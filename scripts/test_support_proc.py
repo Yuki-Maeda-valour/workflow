@@ -596,6 +596,7 @@ CALL_SITES = {
     'native/ci/test_r4e.py': (0, 0),
     'native/ci/check_adopt_candidate.py': (13, 9),
     'native/ci/check_r4b.py': (1, 1),
+    'native/ci/check_implement_agent.py': (1, 1),   # R4X-1(#545)。止めるための送信を stop_group の 1 か所にまとめた
 }
 # 素の os.killpg を置いてよい try が受け止める例外。
 GUARDS = {'PermissionError', 'OSError'}
@@ -687,8 +688,8 @@ class KillpgCallSitesTest(unittest.TestCase):
 
     def test_signal_group_calls_and_reap_per_file(self):
         self.assertEqual((2, 1), signal_group_calls(self.SAMPLE))
-        # 合わせて 30 か所(うち reap= は 20)。
-        self.assertEqual((30, 20), tuple(map(sum, zip(*CALL_SITES.values()))))
+        # 合わせて 30 か所(うち reap= は 20)。R4X-1(#545)の 1 か所(reap= 1)を足して 31 か所(うち 21)。
+        self.assertEqual((31, 21), tuple(map(sum, zip(*CALL_SITES.values()))))
         for name, expected in CALL_SITES.items():
             with self.subTest(file=name):
                 found = signal_group_calls((ROOT / name).read_text(encoding='utf-8'))
