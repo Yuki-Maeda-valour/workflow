@@ -3514,5 +3514,226 @@ class S2EConnectionTests(TempCase):
         self.assertFalse(any("s2e" in path for path in make_dist.BINARY_PATHS))
 
 
+
+class R4JConnectionTests(TempCase):
+    """R4J(#498)の比較を、build ではなくジョブ r4j(build.py r4j)で流す(2026-11-12 12:59 の決定)。"""
+
+    R4J_RUN = "python3 -B native/ci/build.py r4j --platform '${{ matrix.platform }}'"
+
+    def setUp(self):
+        super().setUp()
+        self.document = make_dist.read_json(source_hash.ROOT / ".github/workflows/native.yml")
+
+    def r4j_calls(self, rustc="rustc 1.99.1 (0123456789 2026-10-01)", implementation="CPython", version="3.10.11",
+                  failure=None):
+        """build.r4j を、道具の呼出しを控えて動かす。戻り値は (呼んだコマンドと環境の列, 起きた例外か None)。"""
+        commands = []
+
+        def run(args, *, env=None, capture=False):
+            commands.append((list(args), env))
+            if args[:2] == ["rustc", "--version"]:
+                return rustc
+            if failure is not None:
+                raise failure
+            return "" if capture else None
+        error = None
+        with mock.patch.object(build, "target_config", return_value=("test-target", None)) as target, \
+                mock.patch.object(build, "build_environment", return_value={"LC_ALL": "C"}), \
+                mock.patch.object(build.platform, "python_implementation", return_value=implementation), \
+                mock.patch.object(build.platform, "python_version", return_value=version), \
+                mock.patch.object(build, "run", side_effect=run):
+            try:
+                build.r4j("linux-x86_64", self.root)
+            except (ValueError, subprocess.CalledProcessError) as exc:
+                error = exc
+        target.assert_called_once_with("linux-x86_64")
+        return commands, error
+
+    def test_r4j_checks_rust_and_python_then_runs_the_comparison_with_that_python(self):
+        commands, error = self.r4j_calls()
+        self.assertIsNone(error)
+        self.assertEqual([command for command, _ in commands],
+                         [["rustc", "--version"],
+                          ["cargo", "test", "--locked", "-p", "dev-workflow-cli", "--test", "issue_body", "--",
+                           "--r4j-compare"]])
+        self.assertEqual(commands[1][1], {"LC_ALL": "C", "R4J_PYTHON": sys.executable})
+
+    def test_r4j_stops_before_the_comparison_for_wrong_rust_or_python(self):
+        for changes in ({"rustc": "rustc 1.99.0 (0123456789 2026-09-01)"}, {"rustc": "rustc 1.99.10 (x)"},
+                        {"version": "3.10.12"}, {"version": "3.11.4"}, {"implementation": "PyPy"}):
+            with self.subTest(changes=changes):
+                commands, error = self.r4j_calls(**changes)
+                self.assertIsInstance(error, ValueError)
+                # 版を確かめる rustc --version のほかは何も呼ばない(比較の cargo test を呼ばない)。
+                self.assertEqual([command for command, _ in commands], [["rustc", "--version"]])
+
+    def test_r4j_comparison_failure_is_fatal(self):
+        commands, error = self.r4j_calls(failure=subprocess.CalledProcessError(101, "cargo test"))
+        self.assertIsInstance(error, subprocess.CalledProcessError)
+        self.assertEqual(commands[-1][0][-1], "--r4j-compare")
+
+    def test_main_requires_platform_and_dispatches_r4j(self):
+        with mock.patch.object(sys, "argv", ["build.py", "r4j"]), mock.patch.object(build, "r4j") as r4j, \
+                mock.patch("sys.stderr"), self.assertRaises(SystemExit):
+            build.main()
+        r4j.assert_not_called()
+        for platform_name in build.TARGETS:
+            with mock.patch.object(sys, "argv", ["build.py", "r4j", "--platform", platform_name]), \
+                    mock.patch.object(build, "workspace", return_value=self.root), \
+                    mock.patch.object(build, "quality") as quality, mock.patch.object(build, "reproduce") as reproduce, \
+                    mock.patch.object(build, "r4j") as r4j:
+                self.assertEqual(build.main(), 0)
+                r4j.assert_called_once_with(platform_name, self.root)
+                quality.assert_not_called()
+                reproduce.assert_not_called()
+                r4j.side_effect = subprocess.CalledProcessError(101, "cargo test")
+                with mock.patch("sys.stderr"):
+                    self.assertEqual(build.main(), 1)
+
+    def test_build_runs_plain_cargo_test_without_the_comparison(self):
+        # build の cargo test --locked は、比較の引数を渡さない(issue_body は流していないことを 1 行出すだけ)。
+        # quality はほかの担当の手順(例: R4R の r4r_map)で出力を受け取って書くので、受け取るときは空の文字列を返す。
+        with mock.patch.object(build, "build_environment", return_value={}), \
+                mock.patch.object(build, "run", side_effect=lambda args, *, env=None, capture=False: "" if capture else None) \
+                as run:
+            build.quality("linux-x86_64", self.root)
+        commands = [call.args[0] for call in run.call_args_list]
+        self.assertIn(["cargo", "test", "--locked"], commands)
+        self.assertFalse(any("--r4j-compare" in command for command in commands))
+        for job in ("build", "verify-universal", "combine", "distribution"):
+            self.assertFalse(any(check_workflow.native_build_command(step.get("run")) == "r4j"
+                                 for step in self.document["jobs"][job]["steps"]))
+
+    def test_workflow_runs_r4j_in_its_own_job_after_build_on_four_machines(self):
+        jobs = self.document["jobs"]
+        self.assertEqual(check_workflow.check_document(self.document), [])
+        job = jobs["r4j"]
+        self.assertEqual(job["needs"], "build")
+        self.assertEqual(job["strategy"], jobs["build"]["strategy"])
+        self.assertEqual(job["strategy"]["fail-fast"], False)
+        self.assertEqual([row["platform"] for row in job["strategy"]["matrix"]["include"]], list(build.TARGETS))
+        self.assertEqual(job["runs-on"], "${{ matrix.runner }}")
+        self.assertEqual(job["timeout-minutes"], 30)
+        # checkout・最初の検査・Python 3.10.11 は build と同じ。Rust の用意は build と同じ prepare。
+        self.assertEqual(job["steps"][:3], jobs["build"]["steps"][:3])
+        self.assertEqual(job["steps"][3]["run"], "python3 -B native/ci/build.py prepare --platform '${{ matrix.platform }}'")
+        self.assertEqual(job["steps"][-1]["run"], self.R4J_RUN)
+        self.assertEqual(len(job["steps"]), 5)
+        self.assertNotIn("r4j", jobs["distribution"]["needs"])
+        # 足すだけ(既存のジョブの後ろ)。ほかの担当が後ろにジョブを足しても通るよう、最後であることは求めない。
+        self.assertGreater(list(jobs).index("r4j"), list(jobs).index("distribution"))
+
+    def test_check_workflow_knows_the_r4j_operation(self):
+        prefix = "python3 -B native/ci/build.py "
+        self.assertEqual(check_workflow.native_build_command(prefix + "r4j --platform linux-x86_64"), "r4j")
+        self.assertEqual(check_workflow.native_build_command(prefix + "r4j"), "r4j")
+        for command in ("r4jx", "r4j-", "r4j_compare", "R4J"):
+            with self.subTest(command=command):
+                self.assertIsNone(check_workflow.native_build_command(prefix + command))
+
+    def test_check_workflow_requires_the_r4j_timeout_python_and_command_form(self):
+        for renamed in (False, True):
+            base = copy.deepcopy(self.document)
+            key = "r4j"
+            if renamed:
+                # ほかの担当のジョブの名前と重ならない名前にする。
+                key = "r4j-renamed-for-test"
+                self.assertNotIn(key, base["jobs"])
+                base["jobs"][key] = base["jobs"].pop("r4j")
+            self.assertEqual(check_workflow.check_document(base), [])
+            for value in (None, 0, 15, 29, 31, 60, "30", True):
+                changed = copy.deepcopy(base)
+                if value is None:
+                    changed["jobs"][key].pop("timeout-minutes")
+                else:
+                    changed["jobs"][key]["timeout-minutes"] = value
+                with self.subTest(renamed=renamed, value=value):
+                    self.assertTrue(any("timeout-minutes は 30" in error
+                                        for error in check_workflow.check_document(changed)))
+        for mutation in ("remove", "late", "early", "version"):
+            changed = copy.deepcopy(self.document)
+            steps = changed["jobs"]["r4j"]["steps"]
+            if mutation == "remove":
+                steps.pop(2)
+            elif mutation == "late":
+                steps.append(steps.pop(2))
+            elif mutation == "early":
+                steps.insert(1, steps.pop(2))
+            else:
+                steps[2]["with"]["python-version"] = "3.10.12"
+            with self.subTest(mutation=mutation):
+                self.assertTrue(check_workflow.check_document(changed))
+        for arguments in ("--platform linux-x86_64 r4j", "--downloads downloads r4j", "-- r4j"):
+            changed = copy.deepcopy(self.document)
+            changed["jobs"]["r4j"]["steps"][-1]["run"] = "python3 -B native/ci/build.py " + arguments
+            with self.subTest(arguments=arguments):
+                self.assertTrue(any("コマンド名をオプションより先" in error
+                                    for error in check_workflow.check_document(changed)))
+        # build の枠の中で比較を流す形は、上限が合わないので拒む。
+        changed = copy.deepcopy(self.document)
+        changed["jobs"]["build"]["steps"].append({"run": self.R4J_RUN})
+        self.assertTrue(any("timeout-minutes は 30" in error for error in check_workflow.check_document(changed)))
+
+    # check_workflow.py の r4j の 4 つの行(どれも既存の行を書き換えない、r4j だけの行)。
+    R4J_LINES = {
+        "names": 'r" (r4j)(?: |$)", command)',
+        "jobs": '    "r4j",\n',
+        "timeouts": 'native_timeouts.update({"r4j": 30})',
+        "comparisons": "in R4J_OPERATIONS]",
+    }
+
+    def without_r4j(self, which):
+        """check_workflow.py から r4j の 1 つの行だけを除いた版(その行が欠けたときに何が起きるかを見る)。"""
+        import types
+        path = Path(check_workflow.__file__)
+        lines = path.read_text(encoding="utf-8").splitlines(keepends=True)
+        marker = self.R4J_LINES[which]
+        found = [index for index, line in enumerate(lines) if marker.rstrip("\n") in line
+                 and (which != "jobs" or line == marker)]
+        self.assertEqual(len(found), 1, (which, found))
+        index = found[0]
+        if which == "comparisons":
+            # comparison_indices += [... の 2 行(続きの行に目印がある)。
+            self.assertIn("comparison_indices +=", lines[index - 1])
+            del lines[index - 1:index + 1]
+        else:
+            del lines[index]
+        module = types.ModuleType("check_workflow_without_r4j")
+        module.__file__ = str(path)
+        exec(compile("".join(lines), str(path), "exec"), module.__dict__)
+        return module
+
+    def test_each_r4j_line_in_check_workflow_is_needed(self):
+        # 操作の名前に r4j が無いと、ジョブ r4j の手順を正しい形の build.py として読めず、実際のワークフローが不合格。
+        names = self.without_r4j("names")
+        self.assertTrue(any("コマンド名をオプションより先" in error for error in names.check_document(self.document)))
+        # 必須のジョブに r4j が無いと、ジョブ r4j を消したワークフローを通してしまう(実際の check_workflow.py は拒む)。
+        jobs = self.without_r4j("jobs")
+        changed = copy.deepcopy(self.document)
+        changed["jobs"].pop("r4j")
+        self.assertEqual(jobs.check_native_required(changed), [])
+        self.assertTrue(check_workflow.check_native_required(changed))
+        # 上限の表に r4j が無いと、上限の違うジョブ r4j を通してしまう。
+        timeouts = self.without_r4j("timeouts")
+        changed = copy.deepcopy(self.document)
+        changed["jobs"]["r4j"]["timeout-minutes"] = 60
+        self.assertEqual(timeouts.check_document(changed), [])
+        self.assertTrue(check_workflow.check_document(changed))
+        # 比較の操作に r4j が無いと、Python 3.10.11 を用意しないジョブ r4j を通してしまう。
+        comparisons = self.without_r4j("comparisons")
+        changed = copy.deepcopy(self.document)
+        changed["jobs"]["r4j"]["steps"].pop(2)
+        self.assertEqual(comparisons.check_document(changed), [])
+        self.assertTrue(check_workflow.check_document(changed))
+
+    def test_r4j_lines_do_not_touch_the_r4u_lines(self):
+        # r4j は r4u の行に書き足さない(R4U_ENTRIES の目印の行が 1 つずつのまま)。
+        source = Path(check_workflow.__file__).read_text(encoding="utf-8")
+        for marker, _ in R4UConnectionTests.R4U_ENTRIES.values():
+            line = next(line for line in source.splitlines() if marker in line)
+            self.assertNotIn("r4j", line)
+        self.assertEqual(build.R4J_LEGACY_PYTHON, "3.10.11")
+
+
 if __name__ == "__main__":
     unittest.main()

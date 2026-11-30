@@ -620,3 +620,18 @@ Macの実機のCIで確かめることは次のとおりです(Linuxの手元で
 - `go`の待ちの上限`GO_TIMEOUT_MAC`の境目: 100000000以下と100000002以上を使います。100000001は旧版でも揺れると推測しています(未確認)。
 - 機種ごとの項目数(Mac 197項目。今の値は`check_s2e.py`の`EXPECTED_ITEMS`)が完全一致し、項目ごとにRustを起動した比較が1件以上あること。
 - 木の深さの端の比較は、Macでは流しません(`DEEP_REASON`でLinuxだけの印)。Macの`PATH_MAX`(1024)では約990段の絶対パスを作れないという推測で、Macでは未確認のままです。
+
+## R4Jの必須比較
+
+#498 の `issue-body.py` の移植(5 コマンド)は未登録・未配布です。検査用の入口は `cargo test --test issue_body`(`harness = false`)で、製品の CLI には登録しません。比較器は `check_r4j.py`(起動と記録の道具は `r4j_probe.c`、自己検査は `test_r4j.py`、固定期待は `native/fixtures/r4j/`)です。
+
+```bash
+python3 -B native/ci/build.py r4j --platform linux-x86_64
+```
+
+- 比較は `build`・`verify-universal` に入れず、必須のジョブ `r4j` で流します(2026-11-12 12:59 の決定)。`build` の後に 4 機種で流し、`build` の成果物は受け取りません(`r4u` と同じ形)。`actions/setup-python` の 3.10.11 の後に `build.py prepare` を流し、`build.py r4j` がジョブの中で検査用の実行物を作ります。
+- `build.py r4j` は、Rust が 1.99.1 で CPython が 3.10.11 であることを確かめてから、`R4J_PYTHON` にその Python を渡して `cargo test --locked -p dev-workflow-cli --test issue_body -- --r4j-compare` を流します。比較の失敗は致命です。`build` の `cargo test --locked` は比較の引数を渡さないので、`R4J の比較は流していない: ` の 1 行を出すだけです。
+- 比較器は、旧版と Rust を同じ入力・同じ偽の gh・git・ssh で起動して全バイトで比べる群と、検査の入口の固定期待の群 `timeout-limits` と、既存のテスト `scripts/test_issue_body.py` を Rust の検査入口へ向けて流す群 `existing`(差し替えた `SCRIPT` を起動したテストがちょうど 91 件)を流します。比較器と自己検査は同時に流れ、全体の上限は 1200 秒です。
+- ジョブの上限は 30 分です。式は `build.py` の `R4J_COMMAND` の横にあります: 比較 1 回の上限 20 分 + 準備とビルド約 7 分(R4U のジョブの全体が最も長い機械の 3 分 21 秒〈run 43157591744〉の約 2 倍の見込み。未確認)+ 余裕 3 分。
+- 実測(手元の Linux x86_64。CI の実測は PR の CI で記録する): `build.py r4j` の全体 2 分 51 秒(ビルドを含む。2026-11-28)、比較 2535 件(一致 2530・記録だけ 5)・163.5 秒。
+- `distribution` の `needs` には足しません(R4U・R4D-1 と同じ)。`check_workflow.py` は、操作の名前(`r4j`)・必須のジョブ・上限 30 分・比較の前の Python 3.10.11 を、既存の行を書き換えない r4j だけの行で確かめます(`test_native_ci.py` の `R4JConnectionTests`)。

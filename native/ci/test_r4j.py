@@ -202,6 +202,106 @@ class UnitThreeTests(unittest.TestCase):
         self.assertEqual(["--rawenv", b"A=/r"], checker.launch_args(case, root)[-2:])
 
 
+class UnitSixTests(unittest.TestCase):
+    def report(self, **change):
+        base = {"ran": 96, "failures": [], "errors": [], "skipped": 0, "unexpected": 0,
+                "used": [f"t{i}" for i in range(91)]}
+        base.update(change)
+        return base
+
+    def test_existing_needs_exactly_91_tests_through_the_replaced_script_and_no_failure(self):
+        self.assertIn("91 件", checker.check_existing_report(self.report()))
+        for change in ({"used": [f"t{i}" for i in range(90)]}, {"used": [f"t{i}" for i in range(92)]},
+                       {"used": []}, {"failures": ["x"]}, {"errors": ["x"]}, {"skipped": 1}, {"unexpected": 1}):
+            with self.subTest(change=change), self.assertRaises(checker.Failure):
+                checker.check_existing_report(self.report(**change))
+
+    def test_existing_group_is_required_and_points_at_the_unchanged_tests(self):
+        self.assertIn("existing", checker.REQUIRED_GROUPS)
+        self.assertEqual(1, checker.check_cases(checker.all_cases())["existing"])
+        self.assertTrue(checker.EXISTING_TESTS.is_file())
+        self.assertEqual(91, checker.EXISTING_COUNT)
+        self.assertIn("@RUST@", checker.EXISTING_WRAPPER)
+
+
+class BasicCaseTests(unittest.TestCase):
+    """完了条件 3 の snapshot-basic の項目を、出力ごとに確かめる。"""
+
+    def good(self):
+        value = {"version": 1, "repo": "github.com/example/project", "issue": 320, "title": "設計",
+                 "history_checked": True, "body_sha256": "0" * 64, "task_digest": None, "line_count": 7,
+                 "author": "operator", "author_is_bot": False, "editor": "operator",
+                 "last_edited_at": checker.SNAP_TIME, "viewer": "operator",
+                 "edits": [{"editor": "operator", "edited_at": checker.SNAP_TIME}]}
+        return value
+
+    def obs(self, value=None, text=None, exit=0, created=None, calls=None):
+        stdout = (text if text is not None else json.dumps(value or self.good(), ensure_ascii=False) + "\n").encode()
+        mode = 0o600 & ~checker._UMASK
+        created = created or {"o.json": (0o100000, mode, b"{}"),
+                              "b.md": (0o100000, mode, checker.CHECK_BODY.encode())}
+        calls = checker.BASIC_GH if calls is None else calls
+        records = [{"name": "gh", "argv": [b"gh", *call]} for call in calls]
+        return checker.Observation("rust", exit, stdout, b"", created, records, [])
+
+    def test_good_output_passes_and_the_case_exists(self):
+        checker.check_basic(self.obs())
+        self.assertIn(checker.BASIC_CASE, {case.id for case in checker.all_cases()})
+        self.assertEqual(checker.BASIC_TIME, checker.SNAP_TIME)
+        source = (checker.ROOT / "scripts/test_issue_body.py").read_text(encoding="utf-8")
+        self.assertIn("BODY = " + json.dumps(checker.CHECK_BODY, ensure_ascii=False), source)
+
+    def test_each_item_is_checked(self):
+        swapped = self.good()
+        reordered = {"repo": swapped.pop("repo"), **swapped}
+        with_body = {**self.good(), "body": "x"}
+        mode = 0o600 & ~checker._UMASK
+        wrong = [
+            self.obs(reordered), self.obs(with_body), self.obs({**self.good(), "repo": "x/y/z"}),
+            self.obs({**self.good(), "history_checked": 1}), self.obs({**self.good(), "editor": "other"}),
+            self.obs({**self.good(), "last_edited_at": "x"}), self.obs({**self.good(), "edits": []}),
+            self.obs(exit=1), self.obs(text=json.dumps(self.good()) + "\n\n"), self.obs(text="x\n"),
+            self.obs(created={"o.json": (0o100000, mode, b"{}")}),
+            self.obs(created={"o.json": (0o100000, 0o644, b"{}"), "b.md": (0o100000, mode, checker.CHECK_BODY.encode())}),
+            self.obs(created={"o.json": (0o100000, mode, b"{}"), "b.md": (0o100000, mode, b"x")}),
+            self.obs(calls=checker.BASIC_GH[::-1]), self.obs(calls=checker.BASIC_GH[:2]),
+        ]
+        for value in wrong:
+            with self.subTest(value=value), self.assertRaises(checker.Failure):
+                checker.check_basic(value)
+
+
+class ExistingCountTests(unittest.TestCase):
+    def test_runs_in_set_up_count_for_that_test_and_runs_outside_tests_are_reported(self):
+        temp = Path(tempfile.mkdtemp(prefix="r4j-existing-"))
+        try:
+            wrapper = temp / "wrapper.py"
+            wrapper.write_text("")
+            (temp / "test_issue_body.py").write_text(
+                "import unittest\nfrom pathlib import Path\nSCRIPT = Path('/missing')\n"
+                "def run_python(script, *args, **kwargs):\n    return None\n"
+                "class A(unittest.TestCase):\n"
+                "    def setUp(self):\n        run_python(str(SCRIPT))\n"
+                "    def test_in_set_up(self):\n        pass\n"
+                "class B(unittest.TestCase):\n"
+                "    @classmethod\n    def setUpClass(cls):\n        run_python(str(SCRIPT))\n"
+                "    def test_after_class_set_up(self):\n        pass\n"
+                "    def test_no_run(self):\n        pass\n", encoding="utf-8")
+            report = temp / "report.json"
+            done = checker.support_native.run_command(
+                [sys.executable, "-B", "-c", checker.EXISTING_DRIVER, str(temp), str(wrapper), str(report)],
+                cwd=temp, env={"PATH": os.defpath, "PYTHONDONTWRITEBYTECODE": "1"}, timeout=60)
+            self.assertEqual(0, done.returncode, done.stderr)
+            value = json.loads(report.read_text())
+            self.assertEqual(["test_issue_body.A.test_in_set_up"], value["used"])
+            self.assertEqual(1, value["outside"])
+            with self.assertRaises(checker.Failure) as caught:
+                checker.check_existing_report({**value, "used": [f"t{i}" for i in range(91)]})
+            self.assertIn("テストの外", str(caught.exception))
+        finally:
+            shutil.rmtree(temp)
+
+
 class CaseListTests(unittest.TestCase):
     def test_missing_group_and_duplicates_fail(self):
         # 必須の群のどれか 1 つでも 0 件なら失敗(群ごとに 1 つずつ外して確かめる)。

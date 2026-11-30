@@ -74,11 +74,15 @@ def native_build_command(command):
     match = match or re.match(r"python3 -B native/ci/build\.py" r" (r4a-rest-universal|r4a-rest)(?: |$)", command)
     # S2E(#470)の比較も、別のジョブ(s2e・s2e-universal)で流す。
     match = match or re.match(r"python3 -B native/ci/build\.py" r" (s2e-universal|s2e)(?: |$)", command)
+    # R4J(#498)の比較も、別のジョブ(r4j)で流す。
+    match = match or re.match(r"python3 -B native/ci/build\.py" r" (r4j)(?: |$)", command)
     return match[1] if match else None
 
 
 # R4A 残り 5 本(#471)の比較の操作の名前(build.py の位置引数)。
 R4A_REST_OPERATIONS = {"r4a-rest", "r4a-rest-universal"}
+# R4J(#498)の比較の操作の名前。
+R4J_OPERATIONS = {"r4j"}
 
 
 # native.yml に必須のジョブ。ジョブを足すときは、この一覧の末尾へ足す(足し忘れで検査が通らなくなる)。
@@ -104,6 +108,7 @@ REQUIRED_NATIVE_JOBS = (
     "r4c-universal",
     "s2e",
     "s2e-universal",
+    "r4j",
 )
 # 比較のジョブ(R4E #482・S3I-A #474): (ジョブ名, build.py の位置引数, matrix の機種の集合, needs)。
 COMPARISON_JOBS = (
@@ -242,6 +247,8 @@ def check_document(document):
         native_timeouts.update({"r4c": 30, "r4c-universal": 30})
         # S2E(#470)の比較も別のジョブ(s2e・s2e-universal)で流す。
         native_timeouts.update(S2E_TIMEOUTS)
+        # R4J(#498)の比較のジョブ r4j(上限の式は build.py の R4J_COMMAND の横)。
+        native_timeouts.update({"r4j": 30})
         steps = job.get("steps")
         for step in steps if isinstance(steps, list) else []:
             command = step.get("run") if isinstance(step, dict) else None
@@ -291,6 +298,8 @@ def check_document(document):
                                and native_build_command(step.get("run")) in R4A_REST_OPERATIONS]
         comparison_indices += [index for index, step in enumerate(steps) if isinstance(step, dict)
                                and native_build_command(step.get("run")) in S2E_TIMEOUTS]
+        comparison_indices += [index for index, step in enumerate(steps) if isinstance(step, dict)
+                               and native_build_command(step.get("run")) in R4J_OPERATIONS]
         python_indices = [index for index, step in enumerate(steps) if isinstance(step, dict)
                           and str(step.get("uses", "")).startswith("actions/setup-python@")]
         if comparison_indices and (len(python_indices) != 1 or not 2 <= python_indices[0] < min(comparison_indices)):

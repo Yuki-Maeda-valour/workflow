@@ -114,14 +114,14 @@ LEFTOVER_WAIT = 5
 # 単位ごとに足す群(設計の「単位の分け方」)。群の件数が 0 なら失敗にする。
 REQUIRED_GROUPS = ("args", "help", "startup", "output", "checkbox", "snapshot-file", "json-depth",
                    "child", "origin", "preflight", "timeout", "timeout-real", "timeout-limits", "sigint",
-                   "snapshot", "execution", "history", "update", "create", "url")
+                   "snapshot", "execution", "history", "update", "create", "url", "existing")
 GROUP_TITLES = {"args": "引数", "help": "help", "startup": "起動", "output": "出力", "checkbox": "チェックの確かめ",
                 "snapshot-file": "控えのファイル", "json-depth": "JSON の入れ子の上限", "child": "子の起動",
                 "origin": "origin の判定", "preflight": "preflight の応答", "timeout": "時間切れ(短い時間)",
                 "timeout-real": "時間切れ(実時間)", "timeout-limits": "時間の書式(固定期待)",
                 "sigint": "SIGINT と SIGTERM", "snapshot": "snapshot の取得と保存",
                 "execution": "実行の確かめ", "history": "編集履歴とページ送り", "update": "update",
-                "create": "create", "url": "作成した Issue の URL"}
+                "create": "create", "url": "作成した Issue の URL", "existing": "既存のテスト"}
 # 検査の入口だけが読む短い時間(設計の「維持する動作」10)。旧版は 2 行を置き換えた写しを起動する。
 LIMITS_ENV = "R4J_TEST_LIMITS"
 LIMITS_ERROR = ("R4J_TEST_LIMITS は gh の秒,ssh の秒 の形で書く。秒は小数点以下 3 桁までの正の数(整数の部分に"
@@ -133,7 +133,7 @@ TRACEBACK_FIRST = b"Traceback (most recent call last):"
 # - 根拠: 記録の直後に送ると、旧版がまだ子の起動の途中(Popen の中。子は起動済みで、communicate に入る前)にいる
 #   ことがある。そこで届いた SIGINT は、旧版の子を止めずに残す(Rust は残さない)。記録の直後に送っていた版を
 #   CPU に負荷をかけて流したところ、群 sigint の 20 回のうち 8 回で、旧版だけ子が残った(2026-11-27)。
-# - 管理担当の判断(2026-11-27): 2026-11-11 22:31 の決定(SIGINT は、信号で終わること・終了値・最後の行・
+# - 管理担当の判断(2026-11-28): 2026-11-11 22:31 の決定(SIGINT は、信号で終わること・終了値・最後の行・
 #   それまでの標準出力・子を残さないことを比べる)と 06:58 の決定(順序を決めない競り合いは比べ方を限る)の範囲と
 #   して、待ちに入った後に届くよう、記録から少し待ってから送る。起動の途中に届く競り合いは比べない。
 SIGNAL_DELAY = 0.5
@@ -1124,6 +1124,8 @@ def run_case(ctx, case):
     root = ctx.new_case_root()
     if case.group == "timeout-limits":
         return check_limits_case(ctx, root, case)
+    if case.group == "existing":
+        return run_existing(ctx, root, case)
     legacy = observe(ctx, case, run_side(ctx, root, case, "legacy"))
     rust = observe(ctx, case, run_side(ctx, root, case, "rust"))
     limit = 2 * case.timeout + PREPARE_TIMEOUT
@@ -1151,11 +1153,153 @@ def run_case(ctx, case):
         same = (legacy.exit, legacy.stdout, legacy.stderr) == (rust.exit, rust.stdout, rust.stderr)
         return f"{case.record_only}。旧版 終了 {legacy.exit}・Rust 終了 {rust.exit}・出力は{'同じ' if same else '違う'}"
     compare_obs(case, legacy, rust)
+    if case.id == BASIC_CASE:
+        for obs in (legacy, rust):
+            check_basic(obs)
     if case.leftover_ok:
         if not legacy.leftover or not rust.leftover:
             raise Failure(f"{case.id}: 子が残る件で子が残らなかった(旧版 {legacy.leftover}・Rust {rust.leftover})")
         return f"残った子を片付けた(旧版 {len(legacy.leftover)} 個・Rust {len(rust.leftover)} 個)"
     return ""
+
+
+# 群 existing(Task 6.1): scripts/test_issue_body.py を読み込み、SCRIPT だけを Rust の検査入口を起動する小さな写しに
+# 差し替えて流す。期待値に使う ISSUE_BODY(raw_sha・body_digest)は旧版のまま。差し替えた SCRIPT を起動したテストが
+# ちょうど 91 件で、全部のテストが通れば合格(流さないのは、直接呼びの 4 件と、偽の gh をじかに起動する 1 件)。
+EXISTING_TESTS = ROOT / "scripts" / "test_issue_body.py"
+EXISTING_COUNT = 91
+EXISTING_TIMEOUT = 900
+EXISTING_WRAPPER = r"""import os, signal, sys
+# 旧 Python が起動の時に無視へ変えた SIGPIPE・SIGXFSZ を、exec の前に既定へ戻す(Rust を既定の扱いで起動する)。
+signal.signal(signal.SIGPIPE, signal.SIG_DFL)
+signal.signal(signal.SIGXFSZ, signal.SIG_DFL)
+os.execv(@RUST@, [@RUST@, "--issue-body-fixture", *sys.argv[1:]])
+"""
+EXISTING_DRIVER = r"""import json, sys, unittest
+sys.dont_write_bytecode = True
+scripts, wrapper, report = sys.argv[1:4]
+sys.path.insert(0, scripts)
+import test_issue_body as tests
+from pathlib import Path
+tests.SCRIPT = Path(wrapper)
+# テストの ID は startTest から stopTest の間だけ持つ(setUp の中の起動はそのテストに数え、setUpClass など
+# テストの外の起動は outside に数える)。
+current, used, outside = [None], set(), [0]
+real = tests.run_python
+def counting(script, *args, **kwargs):
+    if script == wrapper:
+        if current[0] is None:
+            outside[0] += 1
+        else:
+            used.add(current[0])
+    return real(script, *args, **kwargs)
+tests.run_python = counting
+class Result(unittest.TextTestResult):
+    def startTest(self, test):
+        current[0] = test.id()
+        super().startTest(test)
+    def stopTest(self, test):
+        super().stopTest(test)
+        current[0] = None
+suite = unittest.defaultTestLoader.loadTestsFromModule(tests)
+result = unittest.TextTestRunner(stream=sys.stderr, verbosity=2, resultclass=Result).run(suite)
+with open(report, "w", encoding="utf-8") as stream:
+    json.dump({"ran": result.testsRun, "failures": [test.id() for test, _ in result.failures],
+               "errors": [test.id() for test, _ in result.errors], "skipped": len(result.skipped),
+               "unexpected": len(result.unexpectedSuccesses), "used": sorted(used), "outside": outside[0]}, stream)
+"""
+
+
+def check_existing_report(report):
+    """既存のテストの結果が合格か。合格なら説明の文、違えば Failure。"""
+    problems = []
+    if report["failures"] or report["errors"]:
+        problems.append(f"落ちたテスト {report['failures'] + report['errors']}")
+    if report["skipped"] or report["unexpected"]:
+        problems.append(f"飛ばしたテスト {report['skipped']} 件・予期しない成功 {report['unexpected']} 件")
+    if report.get("outside"):
+        problems.append(f"テストの外(setUpClass など)で差し替えた SCRIPT を {report['outside']} 回起動した")
+    if len(report["used"]) != EXISTING_COUNT:
+        problems.append(f"差し替えた SCRIPT を起動したテストが {len(report['used'])} 件(ちょうど {EXISTING_COUNT} 件が必要)")
+    if problems:
+        raise Failure("既存のテスト: " + "・".join(problems))
+    return f"既存のテスト {report['ran']} 件が通った(差し替えた SCRIPT を起動した {len(report['used'])} 件を含む)"
+
+
+def run_existing(ctx, root, case):
+    """群 existing を流す(旧版を起動するテストを、Rust の検査入口へ向ける)。"""
+    wrapper = root / "ctl-existing" / "issue-body.py"
+    wrapper.parent.mkdir()
+    wrapper.write_text(EXISTING_WRAPPER.replace("@RUST@", repr(ctx.rust)), encoding="utf-8")
+    report = root / "ctl-existing" / "report.json"
+    done = support_native.run_command(
+        [sys.executable, "-B", "-c", EXISTING_DRIVER, str(EXISTING_TESTS.parent), str(wrapper), str(report)],
+        cwd=root, env={"PATH": os.defpath, "LC_ALL": "C.UTF-8", "PYTHONDONTWRITEBYTECODE": "1"},
+        timeout=EXISTING_TIMEOUT)
+    if done.timed_out:
+        raise Failure(f"既存のテストが {EXISTING_TIMEOUT} 秒の上限に当たった")
+    if not report.exists():
+        raise Failure(f"既存のテストの結果が無い: 終了 {done.returncode} {done.stderr[-2000:]!r}")
+    detail = check_existing_report(json.loads(report.read_text(encoding="utf-8")))
+    if done.returncode != 0:
+        raise Failure(f"既存のテストが終了 {done.returncode}: {done.stderr[-2000:]!r}")
+    return detail
+
+
+def existing_cases():
+    return [Case("existing-test_issue_body", "existing", timeout=EXISTING_TIMEOUT)]
+
+
+# 完了条件 3(設計)の件 snapshot-basic の標準出力の鍵の順と値、作るファイル、偽の gh の呼出しの順。
+BASIC_CASE = "snapshot-basic"
+BASIC_KEYS = ("version", "repo", "issue", "title", "history_checked", "body_sha256", "task_digest", "line_count",
+              "author", "author_is_bot", "editor", "last_edited_at", "viewer", "edits")
+BASIC_TIME = "2026-01-02T03:04:05Z"
+BASIC_VALUES = {"repo": "github.com/example/project", "history_checked": True, "editor": "operator",
+                "last_edited_at": BASIC_TIME, "edits": [{"editor": "operator", "edited_at": BASIC_TIME}]}
+BASIC_GH = [[b"issue", b"view"], [b"api", b"user"], [b"api", b"graphql"]]
+# 作るファイルの mode(0o600 から起動時の umask を除いた値。umask 022 なら 0o600)。起動時に 1 回だけ読む。
+_UMASK = os.umask(0o022)
+os.umask(_UMASK)
+
+
+def check_basic(obs):
+    """完了条件 3 の ② を 1 つの出力(旧版か Rust)について確かめる。違えば Failure。"""
+    problems = []
+    if obs.exit != 0:
+        problems.append(f"終了値 {obs.exit}(期待 0)")
+    lines = obs.stdout.split(b"\n")
+    value = None
+    if len(lines) != 2 or lines[1] != b"":
+        problems.append("標準出力が 1 行でない")
+    else:
+        try:
+            pairs = json.loads(lines[0], object_pairs_hook=lambda items: items)
+            value = dict(pairs)
+            if [key for key, _ in pairs] != list(BASIC_KEYS):
+                problems.append(f"鍵の順が違う: {[key for key, _ in pairs]}")
+        except ValueError:
+            problems.append("標準出力が JSON でない")
+    if value is not None:
+        for key, expected in BASIC_VALUES.items():
+            got = value.get(key)
+            if key == "edits" and isinstance(got, list):
+                got = [dict(item) if isinstance(item, list) else item for item in got]
+            if got != expected or (key == "history_checked" and got is not True):
+                problems.append(f"{key} が {got!r}(期待 {expected!r})")
+    files = {name: obs.created.get(name) for name in ("o.json", "b.md")}
+    for name, entry in files.items():
+        if entry is None:
+            problems.append(f"{name} が無い")
+        elif entry[1] != 0o600 & ~_UMASK:
+            problems.append(f"{name} の mode が {oct(entry[1])}")
+    if files["b.md"] is not None and files["b.md"][2] != CHECK_BODY.encode("utf-8"):
+        problems.append("b.md が BODY と違う")
+    calls = [record["argv"][1:3] for record in obs.records if record["name"] == "gh"]
+    if calls != BASIC_GH:
+        problems.append(f"偽の gh の呼出しの順が違う: {calls}")
+    if problems:
+        raise Failure(f"{BASIC_CASE}/{obs.kind}: 完了条件 3 に合わない: " + "・".join(problems))
 
 
 def check_limits_case(ctx, root, case):
@@ -2094,7 +2238,11 @@ def depth_cases():
 
 
 def write_depth_cases(made):
-    """update・create の permission と fetch の応答の入れ子の上限(どれも 990 段)。"""
+    """update・create の permission と fetch の応答の入れ子の上限(どれも 990 段)。
+
+    「停止:」の書込みを失敗させる件(depth_variants の trace-delimiter)は、親だけの差し込みに替える(update_cases の
+    説明と同じ理由。R4U の差し込みは、本文を gh の標準入力へ書く親と、同じ時に記録を書く子〈差し込みを受け継いだ
+    記録の道具〉の両方が記録の 1 行を分けて書き、行が混ざることがある)。"""
     cases = []
     sha = body_sha(CHECK_BODY)
     update_argv = ["update", "--dir", ".", "--issue", "320", "--snapshot", "s.json", "--body-file", "b.md",
@@ -2118,6 +2266,8 @@ def write_depth_cases(made):
         group_files = files if site.startswith("update") else {"b.md": CHECK_BODY.encode("utf-8")}
 
         def write_case(name, text, site=site, argv=argv, make=make, group_files=group_files, **extra):
+            if extra.pop("shim", None) is not None:
+                extra["pshim"] = STOP_PSHIM
             cases.append(Case(f"json-depth-{site}-{name}", "json-depth", argv, fakes=make(text.encode("utf-8")),
                               files=group_files, **extra))
         depth_variants(PERMISSION_DEPTH, write_case)
@@ -2526,11 +2676,14 @@ def timeout_cases():
 
 
 def timeout_real_cases():
-    """実時間の上限(R4J_TEST_LIMITS を渡さない)。所要時間が上限以上・上限+20 秒以下。"""
+    """実時間の上限(R4J_TEST_LIMITS を渡さない)。所要時間が上限以上・上限+20 秒以下。
+
+    1 回の起動の上限は設計の Task 1.3 の値: gh の件は 90 秒(60 秒の時間切れ+余裕)、ssh -G の件は 40 秒
+    (1 件の上限は 2 回の和+準備の 10 秒。gh の件は 190 秒)。"""
     return [
-        Case("timeout-real-gh", "timeout-real", PREFLIGHT, timeout=100, duration=(60, 80),
+        Case("timeout-real-gh", "timeout-real", PREFLIGHT, timeout=90, duration=(60, 80),
              fakes={"git": git_origin(), "gh": gh_permission(sleep=75)}),
-        Case("timeout-real-ssh", "timeout-real", PREFLIGHT, timeout=60, duration=(10, 30),
+        Case("timeout-real-ssh", "timeout-real", PREFLIGHT, timeout=40, duration=(10, 30),
              fakes={"git": git_ssh_origin(), "ssh": ssh_g(sleep=25), "gh": gh_permission()}),
     ]
 
@@ -2625,7 +2778,8 @@ def snapshot_cases():
 
     view = lambda **change: {**{"number": 320, "title": SNAP_TITLE, "body": CHECK_BODY,  # noqa: E731
                                 "author": {"login": "operator"}}, **change}
-    add("ok")
+    # 完了条件 3 の件(旧版と全バイトで比べたうえで、check_basic が両方の出力の項目を個別に確かめる)。
+    add("basic")
     add("ok-2to1", stderr="stdout")
     add("ok-stdout-devfull", stdout="devfull")
     add("ok-stdout-trace", shim=f"fd=1,nth=1,action=fail,errno={EIO}")
@@ -3164,7 +3318,8 @@ def all_cases(made=None):
     return (args_cases() + help_cases() + startup_cases() + output_cases() + checkbox_cases(made)
             + snapshot_file_cases(made) + depth_cases() + child_cases() + origin_cases() + preflight_cases()
             + timeout_cases() + timeout_real_cases() + timeout_limits_cases() + sigint_cases() + snapshot_cases()
-            + execution_cases() + history_cases() + update_cases(made) + create_cases() + write_depth_cases(made))
+            + execution_cases() + history_cases() + update_cases(made) + create_cases() + write_depth_cases(made)
+            + existing_cases())
 
 
 # ---------------------------------------------------------------- 全体
