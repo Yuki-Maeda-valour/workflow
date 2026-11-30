@@ -25,3 +25,8 @@ harness = false
 name = "check_links"
 path = "tests/check_links.rs"
 harness = false
+
+[[test]]
+name = "issue_body"
+path = "tests/issue_body.rs"
+harness = false

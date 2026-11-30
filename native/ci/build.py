@@ -889,6 +889,30 @@ def r4u(name, work):
         run(list(R4U_COMMAND), env=env)
 
 
+# R4J(#498)の比較も、build と verify-universal の時間の枠に入れず、別のジョブ r4j で流す(2026-11-12 12:59 の決定)。
+# r4u と同じく、build の成果物は受け取らず、ジョブの中で検査用の実行物(cargo test の issue_body)を作る。
+# ジョブの上限 30 分 = 比較 1 回の上限 20 分(tests/issue_body.rs の --r4j-compare の全体の 1200 秒。自己検査
+# test_r4j.py は比較器と同時に流れて同じ上限の中)+ 準備とビルド約 7 分(R4U のジョブの全体が最も長い機械で
+# 3 分 21 秒〈run 43157591744〉の約 2 倍の見込み。未確認)+ 余裕 3 分。Linux と Mac の実測は README の r4j の節に書く。
+R4J_LEGACY_PYTHON = "3.10.11"
+R4J_COMMAND = ("cargo", "test", "--locked", "-p", "dev-workflow-cli", "--test", "issue_body", "--", "--r4j-compare")
+
+
+def r4j(name, work):
+    """Rust 1.99.1 と本家 3.10.11 の Python を確かめ、その Python を R4J_PYTHON に渡して R4J の比較を流す。"""
+    target_config(name)
+    rustc = run(["rustc", "--version"], capture=True)
+    if not rustc.startswith("rustc " + TOOLCHAIN + " "):
+        raise ValueError(f"R4J の比較は Rust {TOOLCHAIN} が必要です: {rustc}")
+    implementation, version = platform.python_implementation(), platform.python_version()
+    if implementation != "CPython" or version != R4J_LEGACY_PYTHON:
+        raise ValueError(f"R4J の旧版用の Python は CPython {R4J_LEGACY_PYTHON} が必要です: {implementation} {version}")
+    with tempfile.TemporaryDirectory(prefix="r4j-", dir=work) as temporary:
+        env = build_environment(Path(temporary), name)
+        env["R4J_PYTHON"] = sys.executable
+        run(list(R4J_COMMAND), env=env)
+
+
 # R4G(#479)の比較は、build と verify-universal の時間の枠に入らないので、別のジョブ(r4g・r4g-universal)で流す
 # (2026-11-12 12:59 の決定)。build に残すのは、r4g_contract のビルド(tar に入れる)と example の単体検査だけ。
 R4G_UNIVERSAL_PLATFORMS = ("macos-x86_64", "macos-arm64")
@@ -1125,7 +1149,7 @@ def implement_agent_universal(name, downloads, work):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=("prepare", "build", "reproduce", "combine", "verify-universal", "package", "test", "r4u", "r4d1", "r4e", "r4e-universal", "implement-guard", "implement-guard-universal", "r4g", "r4g-universal", "s3d", "s3d-universal", "r4a-rest", "r4a-rest-universal", "r4c", "r4c-universal", "s2e", "s2e-universal", "r4d3", "r4d2", "r4h", "r4h-universal", "d2", "d2-universal", "implement-agent", "implement-agent-universal"))
+    parser.add_argument("command", choices=("prepare", "build", "reproduce", "combine", "verify-universal", "package", "test", "r4u", "r4d1", "r4e", "r4e-universal", "implement-guard", "implement-guard-universal", "r4g", "r4g-universal", "s3d", "s3d-universal", "r4a-rest", "r4a-rest-universal", "r4c", "r4c-universal", "s2e", "s2e-universal", "r4d3", "r4d2", "r4h", "r4h-universal", "d2", "d2-universal", "implement-agent", "implement-agent-universal", "r4j"))
     parser.add_argument("--platform", choices=TARGETS)
     parser.add_argument("--downloads", type=Path)
     args = parser.parse_args()
@@ -1134,7 +1158,7 @@ def main():
             suite = unittest.defaultTestLoader.discover(str(ROOT / "native/ci/scripts"), pattern="test_native_ci.py")
             suite.addTests(unittest.defaultTestLoader.discover(str(ROOT / "native/ci/scripts"), pattern="test_s3d_ci.py"))
             return 0 if unittest.TextTestRunner(verbosity=2).run(suite).wasSuccessful() else 1
-        if args.command in ("prepare", "build", "reproduce", "r4u", "r4d1", "r4e", "r4e-universal", "implement-guard", "implement-guard-universal", "r4g", "r4g-universal", "r4a-rest", "r4a-rest-universal", "r4c", "r4c-universal", "s2e", "s2e-universal", "r4d3", "r4d2", "implement-agent", "implement-agent-universal") and not args.platform:
+        if args.command in ("prepare", "build", "reproduce", "r4u", "r4d1", "r4e", "r4e-universal", "implement-guard", "implement-guard-universal", "r4g", "r4g-universal", "r4a-rest", "r4a-rest-universal", "r4c", "r4c-universal", "s2e", "s2e-universal", "r4d3", "r4d2", "implement-agent", "implement-agent-universal", "r4j") and not args.platform:
             parser.error("--platform が必要です")
         if args.command in ("d2", "d2-universal") and not args.platform:
             parser.error("--platform が必要です")
@@ -1170,6 +1194,8 @@ def main():
             package(downloads, work)
         elif args.command == "r4u":
             r4u(args.platform, work)
+        elif args.command == "r4j":
+            r4j(args.platform, work)
         elif args.command == "r4d1":
             r4d1(args.platform, work)
         elif args.command == "r4d2":

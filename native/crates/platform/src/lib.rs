@@ -45,6 +45,7 @@ pub mod environment_guard;
 /// R4D専用の診断の OS の操作。
 pub mod diagnostic;
 
+pub mod issue_body;
 pub mod r4h;
 
 /// R4X-1専用のimplement-agentの検査専用入口のOSの操作。
