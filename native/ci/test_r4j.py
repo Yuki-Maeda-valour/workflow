@@ -906,8 +906,18 @@ class LiveTests(unittest.TestCase):
             self.assertTrue(checker.running_child(proc.pid))
         finally:
             proc.kill()
-        while os.waitid(os.P_PID, proc.pid, os.WEXITED | os.WNOWAIT | os.WNOHANG) is None:
-            time.sleep(0.01)
+        if hasattr(os, "waitid"):
+            while os.waitid(os.P_PID, proc.pid, os.WEXITED | os.WNOWAIT | os.WNOHANG) is None:
+                time.sleep(0.01)
+        else:
+            # Mac(os.waitid が無い): 回収する前のゾンビになるのを待つ(ps の状態が Z)。
+            deadline = time.monotonic() + 10
+            while time.monotonic() < deadline:
+                done = checker.support_native.run_command(["ps", "-o", "stat=", "-p", str(proc.pid)], cwd="/",
+                                                          timeout=10)
+                if done.stdout.strip().startswith(b"Z"):
+                    break
+                time.sleep(0.05)
         self.assertFalse(checker.running_child(proc.pid))
         proc.wait()
         self.assertFalse(checker.running_child(proc.pid))
@@ -981,7 +991,7 @@ class LiveTests(unittest.TestCase):
         hard = resource.getrlimit(resource.RLIMIT_FSIZE)[1]
         self.assertEqual([4096, -1 if hard == resource.RLIM_INFINITY else hard], record["fsize"])
         self.assertEqual([os.fsencode(str(root / "bin" / "gh")), b"x"], record["argv"])
-        self.assertEqual(os.fsencode(str(root / "work")), record["cwd"])
+        self.assertEqual(os.fsencode(os.path.realpath(root / "work")), record["cwd"])
 
 
 def main():

@@ -5,8 +5,8 @@
 //!   旧 Python は、地域設定の書き換えの警告を `fprintf(stderr, …)` で、C のままである警告を書けなかったときの
 //!   代わりを `fputs(…, stderr)` で書く。glibc の標準入出力は、libc の中の `__write` を直接呼ぶので、共有ライブラリの
 //!   差し込み(`LD_PRELOAD` の `write`)を通らない。Linux は同じく libc を通らない rustix(linux_raw)で書く。
-//!   Mac の libSystem の標準入出力は、別の像の `write` を呼ぶので差し込みを通ると推測する(未確認。Mac の CI で
-//!   旧版と照らす)。Mac は libc の `write` で書く。
+//!   Mac: PR #564 の Mac の CI で、旧版の C の標準入出力(地域設定の警告)は `write` の差し替えを通らないと分かった。
+//!   内部で `__write_nocancel` を使うと推測し、同じ関数で書く(実機では未確認)。
 //!
 //! stdout と stderr への Python の書込み(`sys.stdout`・`sys.stderr`)と信号の印は、R4U の
 //! `platform::check_links` の公開関数を使う(印を 1 つにそろえるため)。
@@ -76,11 +76,17 @@ fn write_once(fd: i32, data: &[u8]) -> Result<usize, Errno> {
     rustix::io::write(borrowed, data).map_err(|error| error.raw_os_error())
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(target_os = "macos")]
 fn write_once(fd: i32, data: &[u8]) -> Result<usize, Errno> {
     assert!((0..=2).contains(&fd), "標準入出力の fd だけに書く");
+    // PR #564 の Mac の CI で、旧版の C の標準入出力(fprintf・fputs)は、共有ライブラリの差し込み
+    // (DYLD_INSERT_LIBRARIES の write の差し替え)を通らないと分かった。内部で __write_nocancel を使うと推測し、
+    // 同じ関数で書く(実機では未確認)。
+    unsafe extern "C" {
+        fn __write_nocancel(fd: i32, buf: *const libc::c_void, count: usize) -> isize;
+    }
     // SAFETY: data は呼出しの間だけ有効な読取り専用の領域で、長さも data から取る。
-    let written = unsafe { libc::write(fd, data.as_ptr().cast(), data.len()) };
+    let written = unsafe { __write_nocancel(fd, data.as_ptr().cast(), data.len()) };
     if written < 0 {
         Err(std::io::Error::last_os_error().raw_os_error().unwrap_or(0))
     } else {

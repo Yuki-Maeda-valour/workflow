@@ -566,7 +566,8 @@ def make_legacy_copy(base, limits, norm):
 
 
 def with_root(value, root):
-    return raw(value).replace(ROOT_MARK, os.fsencode(str(root)))
+    # 実体のパスにする(Mac の /var は /private/var への symlink で、getcwd は実体のパスを返すため)。
+    return raw(value).replace(ROOT_MARK, os.fsencode(os.path.realpath(root)))
 
 
 def child_env(ctx_root, case, shim_vars=None):
@@ -616,10 +617,10 @@ def prepare(root, case, ctx):
 def make_input(path, data):
     """雛形の 1 つを作る。data はバイト列か {"kind": "dir" | "fifo" | "symlink" | "file", …}。
 
-    Mac で UTF-8 でない名前が拒否されたら、閉じた一覧の 2(未実施)にする。
+    Mac で UTF-8 でない名前が拒否されたら、閉じた一覧の 2(未実施)にする(親のフォルダを作るときも同じ)。
     """
-    os.makedirs(os.path.dirname(path), exist_ok=True)
     try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
         if isinstance(data, dict):
             kind = data["kind"]
             if kind == "dir":
@@ -794,7 +795,16 @@ def running_child(pid):
     """pid が、この比較器の Popen の子(起動の道具。exec の後も同じ pid)で、まだ終わっていないか。
 
     os.waitid(WNOWAIT) は回収しないので、Popen の待ちを邪魔しない。終わった子(回収前のゾンビ)と回収済みの子
-    (ChildProcessError)は偽。回収されるまで pid は再利用されないので、真なら別のプロセスへ送らない。"""
+    (ChildProcessError)は偽。回収されるまで pid は再利用されないので、真なら別のプロセスへ送らない。
+
+    Mac の Python には os.waitid が無い。そこでは ps(共通の補助 support_native.run_command で起動する)で、
+    状態が Z(回収前のゾンビ)でなく、親がこの比較器であるときだけ真にする(同じ決まり。Mac の実機では未確認)。"""
+    if not hasattr(os, "waitid"):
+        done = support_native.run_command(["ps", "-o", "stat=,ppid=", "-p", str(pid)], cwd="/",
+                                          env={"PATH": os.defpath, "LC_ALL": "C"}, timeout=10)
+        fields = done.stdout.decode("ascii", "replace").split()
+        return (done.returncode == 0 and len(fields) == 2 and not fields[0].startswith("Z")
+                and fields[1] == str(os.getpid()))
     try:
         return os.waitid(os.P_PID, pid, os.WEXITED | os.WNOWAIT | os.WNOHANG) is None
     except ChildProcessError:

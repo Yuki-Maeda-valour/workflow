@@ -937,7 +937,10 @@ D2(#542)で、製品の登録表へ2つの起動の形を足しました(`run_pr
   - 待ちはスレッドを使わず`poll`で行います。fork の後の子では、確保もpanicもせず、async-signal-safeなlibcの呼出しだけで`execve`か`_exit`へ進みます。
 - `write_c_stderr(data: &[u8]) -> usize`: バッファなしのCの標準エラー(`fprintf`・`fputs`)と同じ書き方で、fd 2へ書きます。旧Pythonが地域設定の警告を書く形です。
   - Linuxは、glibcの標準入出力と同じく、libcの`write`を通らない`rustix`で書きます(共有ライブラリの差し込みを通りません)。
-  - Macは、libcの`write`で書きます。Macの旧Pythonの標準入出力は差し込みを通る、という見込みに合わせました(推測。未確認。MacのCIで旧版と照らします)。
+  - Macは、libSystemの中の`__write_nocancel`で書きます(PR #564の直しの後の形)。
+    - 分かった事実: PR #564のMac x86_64・arm64のCI(Native 46346532648)で、旧版のCの標準エラー(地域設定の書き換えの警告の`fprintf`・`fputs`)は、`write`の差し替え(`DYLD_INSERT_LIBRARIES`)を通りませんでした。
+    - 推測: その書き込みは`__write_nocancel`を通ります。Rustも、Macでは`__write_nocancel`で書きます。
+    - 未確認: Rustの新しい形(`#[cfg(target_os = "macos")]`の枝が`__write_nocancel`を宣言して呼ぶ形)がMacでリンクでき、旧版と合うかは、次のPRのCIで確かめます。手元にMacのSDKが無く、作業機ではリンクを確かめていません。
 - `Errno`(`i32`)と、R4Gの公開の型(`Completed`・`ExecFailure`・`ExecStage`・`PythonEnviron`・`RunError`・`SpawnError`・`Status`・`TimeoutStage`・`ValueError`・`environ_entries`・`python_executable_list`)をそのまま公開し直します。
 - 公開する`unsafe`関数はありません。`unsafe`はこのファイルの中だけに置きます。
 
