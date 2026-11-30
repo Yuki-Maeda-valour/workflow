@@ -2749,7 +2749,7 @@ APIは [native/README.md](../native/README.md#environment-guardの環境照合s2
 
 [Issue #498](https://github.com/Yuki-Maeda-valour/workflow/issues/498)で、旧`issue-body.py`(以下、旧版。519行)と同じ結果を返す専用の部品を、開発用Rustソースへ実装した。
 旧版は、GitHub CLI(`gh`)を起動してIssue本文を取得し、競合を確かめてから書き換える補助である。
-製品CLIの登録表・help・既存の呼出元(skillの本文とreferences)・配布物・版・`CHANGELOG.md`は変えていない。未登録・未配布であり、配布は段階1b・プラグインv4.53.0のままである。
+製品CLIの登録表・help・既存の呼出元(skillの本文とreferences)・配布物・版・`CHANGELOG.md`は変えていない。コマンドは製品の登録表にも配る実行物にも入っていない。
 旧版・`plugins/`の下のテスト・`scripts/test_issue_body.py`は変えていない。
 
 - 移した物: 旧版の5コマンド(`preflight`・`snapshot`・`update`・`check-checkboxes`・`create`)の全動作。旧版が読み込む旧`origin-repo.py`の`judge`と、旧`task-digest.py`の`read_path`の手順も含む。
@@ -2918,7 +2918,9 @@ Issue #498の「変更箇所と時点」の比較器の行(`check_r4j.py`・`tes
   - CIの実測(機種ごとの時間・runの番号・Macの未実施の件数)は未確認である(PRのCIで確かめる)。手元のLinux x86_64では、`build.py r4j --platform linux-x86_64`が終了0で、全体2分51秒だった(ビルドを含む。2026-11-28)。
   - 収まらないときは、比較器の同時に流す数を直す。それでも収まらなければ、止まってIssueに書く(理由と実測なしに上限を上げない)。
 - `distribution`の`needs`には入れない(R4U・R4D-1と同じ)。必須であることは、マージの条件で担う。
-- `check_workflow.py`は、既存の行を書き換えない`r4j`だけの4行で、操作の名前・必須のジョブ(`REQUIRED_NATIVE_JOBS`の末尾)・上限30分・比較の前のPython 3.10.11を確かめる。`test_native_ci.py`の`R4JConnectionTests`(10件)が、その形を確かめる。
+- `check_workflow.py`は、既存の行を書き換えない`r4j`だけの4行で、操作の名前・必須のジョブ(`REQUIRED_NATIVE_JOBS`)・上限30分・比較の前のPython 3.10.11を確かめる。`test_native_ci.py`の`R4JConnectionTests`(10件)が、その形を確かめる。
+  - `REQUIRED_NATIVE_JOBS`は、main `9cfa51d`を取り込んだ後に28個である。`r4j`は、並びの最後の`d2`・`d2-universal`の直前に置いた。
+  - `check_workflow.py`の注は「末尾へ足す」だが、mainの`D2ConnectionTests`が並びの最後の2つを`("d2", "d2-universal")`と確かめるので、末尾には置けない。
 - `build`の`cargo test --locked`では、比較は流れない。検査の入口は`R4J の比較は流していない: `で始まる1行を出して終了0にする。この1行は、比較の合格に数えない。
 
 #### R4Jの未確認の条件
@@ -2936,6 +2938,7 @@ Issue #498の「変更箇所と時点」の比較器の行(`check_r4j.py`・`tes
   - ただし、R4Jの経路(`issue_body`の起動の順と呼出履歴)で同じになるかは、確かめていない。
 - PR用の必須CIと、最新のmainを含む最終のSHAでの全回帰テスト(回帰テストをすべて流すこと)。どちらも未確認である(管理担当がPRの前とPRのCIで確かめる)。
 - 製品の入口へつないだときの動作。製品へつなぐときは、mainの前に`capture_before_main`を呼ぶ`static`が製品の入口にも要る。08:55の決定(製品の入口を変えない)と照らし、そのときに止まって聞く(R4Uと同じ)。
+  - D2(#542)で、製品の`main.rs`にS2Eの控え(`s2e_record_startup_state!`)が入った。R4Uの`capture_before_main`を呼ぶ`static`は、製品の入口にまだ無い(main `9cfa51d`を取り込んだ後の`main.rs`で確かめた)。
 
 APIは [native/README.md](../native/README.md#issue本文の取得更新作成r4j)、比較の流し方と件数は [testing.md](testing.md#r4jの比較)、CIの入口は [native/ci/README.md](../native/ci/README.md#r4jの必須比較)に記す。
 

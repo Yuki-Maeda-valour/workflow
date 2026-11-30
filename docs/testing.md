@@ -2509,6 +2509,10 @@ Issue #498のTask 1.3は、プロセスと時間を扱う自己検査を、CPU�
 - 群`timeout-real`の2件は、延べ140.8秒だった(単位3)。ほかの群と同時に流すので、全体の秒には足し算で効かない。
 - CIの機種ごとの時間とrunの番号は未確認である(PRのCIで確かめる)。
 
+#### R4JのCIのジョブの数
+
+- R4J(#498)の`r4j`を足した後の`native.yml`は、ジョブの定義が28個で、matrixを展開した実行が81件である(2026-11-30に、D2(#542)の`d2`・`d2-universal`を含むmain `9cfa51d`を取り込んだ後に数えた)。R4Jで増えたのは、`r4j`の定義1個・実行4件である。
+
 #### R4Jの未確認の条件
 
 - Macの実機の動き。CIの`r4j`のMacの回で確かめる(上の閉じた一覧と、[設計の未確認の条件](design.md#r4jの未確認の条件))。
@@ -2610,7 +2614,8 @@ CI の定義は `.github/workflows/native.yml` にある。対象と同じ OS・
   - マージの条件(同じ SHA の `pull_request` の CI の全ジョブの成功)で数える Native のジョブは、R4U・R4D-1・R4E の後は 23 個になる。内訳は `policy` 1・`build` 4・`combine` 1・`verify-universal` 2・`distribution` 1・`r4d1` 4・`r4u` 4・`r4e` 4・`r4e-universal` 2 である。
   - S3I-A(#474)の `implement-guard`(`build` の後・4 機種)と `implement-guard-universal`(`combine` の後・Mac 2 機種)を足した後は 29 個になる。内訳は、上の 23 個に `implement-guard` 4・`implement-guard-universal` 2 を足したものである。
   - S3I-A の取り込みの後は、`REQUIRED_NATIVE_JOBS` が 11 個になった(`policy`・`build`・`combine`・`verify-universal`・`distribution`・`r4u`・`r4d1`・`r4e`・`r4e-universal`・`implement-guard`・`implement-guard-universal`)。比較のジョブの一覧は `COMPARISON_JOBS` の 1 つにまとめ、`r4e`・`r4e-universal` の `needs`(`build`・`combine`)も確かめる。
-  - R4J(#498)の `r4j`(`build` の後・4 機種・上限 30 分)を足した後は、`REQUIRED_NATIVE_JOBS` が 22 個になった(末尾が `r4j`)。`distribution` の `needs` には入れない。
+  - R4J(#498)の `r4j`(`build` の後・4 機種・上限 30 分)を足し、main `9cfa51d` を取り込んだ後は、`REQUIRED_NATIVE_JOBS` が 28 個になった。並びの最後の4つは `r4h-universal`・`r4j`・`d2`・`d2-universal` である。`distribution` の `needs` には入れない。
+    - `r4j` を末尾でなく `d2` の直前に置いたのは、main の `D2ConnectionTests` が並びの最後の2つを `("d2", "d2-universal")` と確かめるためである(`check_workflow.py` の注の「末尾へ足す」とは違う置き方)。
 
 #### 比較のジョブの2回目の比較をやめた(#516・2026-11-25 の記録)
 
