@@ -47,3 +47,6 @@ pub mod diagnostic;
 
 pub mod issue_body;
 pub mod r4h;
+
+/// R4X-1専用のimplement-agentの検査専用入口のOSの操作。
+pub mod implement_agent;
