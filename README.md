@@ -187,6 +187,13 @@ DEV_WORKFLOW_ENGINE=rust sh "$installed_plugin/bin/dev-workflow/launch.sh" probe
 setup の更新前には上書きする管理対象を控え、元のモードに `--force` を付けて skills と `bin/dev-workflow/` を同じ版にそろえます。他の `bin/` は削除しません。
 Mac の隔離属性(ダウンロードしたファイルに macOS が付ける印)で止まった場合は、属性を消して合格にしません。
 
+D2([Issue #542](https://github.com/Yuki-Maeda-valour/workflow/issues/542))では、無人ループ `loop.sh` の環境の照合と状態の観測も、`DEV_WORKFLOW_ENGINE=rust` のときだけ Rust 版を使います。
+
+- 実行ファイルに `loop-state`・`environment-guard`・`environment-guard-held` の 3 コマンドを足しました。`loop.sh` は、起動時に配布物を共通入口と同じく検査し、照らした実行ファイルのバイト列から起動します。
+- 未設定・`legacy` の `loop.sh` は、今までどおり旧 Python を使います。共通入口で 3 コマンドを呼ぶと、未設定・`legacy` では終了 2 になります。
+- 空文字・ほかの値の `DEV_WORKFLOW_ENGINE` では、`loop.sh` は起動の最初に `ERROR [engine]` と終了 2 で止まります(段階 1b の版では終了 30)。
+- hook・ホスト CLI の検査・SKILL.md の固定の読み込み器は、`rust` でも旧 Python のままです。必要な環境(Linux 5.6 以上・memfd から実行できること・書けるファイルの大きさの上限)は [必要環境と確認手順](plugins/dev-workflow/skills/do-task/references/runtime-requirements.md#無人ループで試す条件d2) にあります。
+
 段階 1b の確認状況(2026-11-09、実装 commit `b613108953be65dc02de2491a2dbe3f9b3d0df27` 時点)は次のとおりです。
 
 | 確認する環境と方法 | 1b の結果 |

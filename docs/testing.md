@@ -68,7 +68,7 @@ Rust の検査は、既存の全回帰テストとは別に流す。段階 0a([I
 ### 処理量と保持実体の検査(C0b)
 
 [Issue #456](https://github.com/Yuki-Maeda-valour/workflow/issues/456)で、開発用の上限・保持実体・再検査を追加した。
-配布は段階 1b・プラグイン v4.53.0 のまま。C0cの検査は下の節に記す。YAML解析、機密指定、状態走査は未着手である。
+#456では配布物を変えなかった。D2(#542)からは、上限の部品(`dev_workflow_core::budget`の`Budget`)を配る実行物の`environment-guard`が使い、保持実体の部品(`dev_workflow_platform::fs`)を`loop-state`が使う。C0cの検査は下の節に記す。#456の時点では、YAML解析・機密指定・状態走査は未着手だった(R4S #462 と S2L #468 で実装し、D2 から配る実行物に入っている)。
 契約と後続の責務は [design.md](design.md#処理量と時間の上限保持実体の検査c0b)、公開APIは [native/README.md](../native/README.md#処理量と時間の上限保持実体の検査c0b)にある。
 
 - `cargo test --locked` は、C0b時点で通常のRustテスト64件を実行する。C0aの44件を残し、予算4件・読取り10件・保持実体6件を加えた。
@@ -311,7 +311,7 @@ Linux2種・Mac2種の`build.py build`は、Python3.10.11と同じPythonへの�
 
 ### R4Bの比較
 
-#461のorigin判定とGit設定の確認値は、製品CLIへ未登録・未配布の開発用実装である。
+#461のorigin判定とGit設定の確認値は、製品CLIへ未登録・未配布の開発用実装である。D2(#542)からは、端末の幅を読む部品(`stdout_columns`)を配る実行物の`environment-guard`が、印字できる文字の表(`r4b_support/unicode.rs`)を`loop-state`が使う。
 [契約と承認済みの差](design.md#origin判定とgit設定の確認値r4b)、[専用部品と入口](../native/README.md#origin判定とgit設定の確認値r4b)を参照する。
 Python3.10系・非rootを必須とし、今回のソースから作った検査用実行物を絶対パスで渡す。
 通常の`cargo test --locked`だけでは、exampleの単体検査と旧版比較は完了しない。
@@ -358,7 +358,7 @@ R4Bの検査用実行物はCI内の転送だけに含め、配布用の`native-d
 
 ### R4Rの比較
 
-#473のタスク本文の復元の内部部品は、製品CLIへ未登録・未配布の開発用実装である。
+#473のタスク本文の復元の内部部品のコマンド(`restore-taskmd`)は、製品CLIへ未登録・未配布の開発用実装である。D2(#542)からは、地域設定の書き換え(`coerce_c_locale`)を配る実行物の`environment-guard`・`loop-state`が使い、ファイルの種類の定数(`S_IFDIR`・`S_IFLNK`・`S_IFMT`・`S_IFREG`)を`environment-guard`が使う。
 [契約とR4Rでは比べない4件](design.md#タスク本文の復元の内部部品r4r)、[部品と入口](../native/README.md#タスク本文の復元の内部部品r4r)を参照する。
 Python3.10系・非rootと、Cコンパイラ(`cc`)を必須とする。`cc` が無ければ、比較器は省略せずに失敗する。
 通常の`cargo test --locked`だけでは、exampleの単体検査と旧版比較は完了しない。
@@ -509,7 +509,7 @@ R4Rの検査用実行物はCI内の転送だけに含め、配布用の`native-d
 
 ### S2Lの比較
 
-#468の`loop-state`の7コマンドは、製品CLIへ未登録・未配布の開発用実装である。
+#468の`loop-state`の7コマンドは、#468の時点では製品CLIへ未登録・未配布の開発用実装だった。D2(#542)で製品に登録して配った(下の「D2の検査」)。
 [契約と承認された差](design.md#loop-stateの状態観測7コマンドs2l)、[専用部品と入口](../native/README.md#loop-stateの状態観測7コマンドs2l)を参照する。
 本家CPython 3.10.11・PyYAML 6.0.3・非rootを必須とし、今回のソースから作った`loop_state_fixture`を絶対パスで渡す。
 通常の`cargo test --locked`だけでは、旧版との比較は完了しない。
@@ -790,11 +790,12 @@ Mac で行わなくてよいのは、次の3つの条件に当たるケースだ
   - 目印を書くかは、`select` の前に読んだ `stop` で決める。`stop` を見た後に始めた `select` が空なら、端末に読み残しは無いので、目印の書き込みは止まらない。`select` の後に読んだ `stop` で決めると、出力が残ったまま目印を書き、端末の空きが足りないと書き込みが止まる(設計レビューで、作業機で確かめた)。
   - 目印が期限(`PTY_MARKER_TIMEOUT` = 20秒)までに出ないか、読み取りが失敗したか、目印の前に端末が閉じたか、目印の書き込みが失敗したら、理由を付けて不合格にする。
   - `check_capture` の失敗の文に、旧版か Rust か・捕まえた長さ・記録の長さ・最初に違う位置と前後16バイトずつの中身を出す。
-  - 前例の `check_r4a_rest.py`(`read_terminal_until_marker`)も、`select` が空で戻った後に子の終わりを見て、目印を書く(コードで確かめた)。その時点で子の出力が端末に残っていると、目印の書き込みが止まり、期限の確かめへ戻らないおそれがある(推測。R4A の比較器では流していない)。別の Issue(#522)にした。
+  - 前例の `check_r4a_rest.py`(`read_terminal_until_marker`)も、`select` が空で戻った後に子の終わりを見て、目印を書く(コードで確かめた)。その時点で子の出力が端末に残っていると、目印の書き込みが止まり、期限の確かめへ戻らないおそれがある(推測。R4A の比較器では流していない)。別の Issue(#522)にした。#522 で、子の終わりを `select` の前に読む形に直した(記録は R4A の残りの節の「疑似端末の読み切りで、目印の書き込みが止まりうる順番(#522)」)。
 - 確かめたこと:
   - 自己検査は79件から86件になった。直す前の `check_r4u.py` では、足した7件がすべて落ちる。
   - わざと入れる誤り(変異)8個で、それぞれ名前を挙げたテストが落ちる(Issue #519 の完了条件 2)。
   - 作業機(Linux x86_64・旧 Python 3.10.11)の `--r4u-compare` は、合格508件 / 全508件・不合格0件だった。
+- その後(#532): `read_pty` の読み切りの中身は、共通の補助 `scripts/support_proc.py` の `read_until_marker` へ移した。順番(`stop` を `select` の前に読む)・待ち(0.05 秒)・目印の期限(`PTY_MARKER_TIMEOUT`)・`notes` の文は変えていない(「プロセスの扱いの補助(support_proc.py)」)。
 
 #### R4U の時間の記録
 
@@ -863,9 +864,13 @@ python3 -B -m unittest discover -s native/ci -p 'test_r4e.py'
   - `--jobs <数>`: 同時に流すケースの数。既定は使える CPU の数である。
   - `--only <ID の正規表現>`: 途中の確かめ用。選んだケースが全部一致しても、最後の行は `一部だけ: …` で終了3になり、合格にしない。
 - 最後の行が `合格: <件数> 件(未実施 <件数> 件)/ <秒> 秒` で、終了0なら合格である。不一致・未実行・想定外の失敗・時間切れ・0 件は、`不合格: …` で終了1。
-  - その前に、`生成器:` の3行・`固定期待:`・`検査入口:`・`旧版:`・`資源の上限(受け継いだ値。比較の前提の外):` の行と、`未実施:`・`不一致:` の行を出す。
+  - その前に、`生成器:` の3行・`固定期待:`・`検査入口:`・`旧版:`・`資源の上限(受け継いだ値。比較の前提の外):` の行と、`未実施:`・`不一致:`・`時間の長いケース(旧版):` の行を出す。
+  - `時間の長いケース(旧版):` の行は、一致と不一致のケースのうち、旧版の経過の長い順に上位 5 件を `<ID> <秒> 秒(Rust <秒> 秒)` の形で並べる。合格の回にも出るので、1 件あたりの上限(300 秒)までの余裕を機種ごとに見られる(#531)。
+  - ケースの旧版と Rust の起動の時間切れは、`不一致: <ID>: 時間切れ(上限 <秒> 秒): 旧版 <真偽>(<秒> 秒)/ Rust <真偽>(<秒> 秒)。旧版の止める前の様子: …` の 1 行だけで出す。「ケースの作り方の誤り」とは出さない。Rust が時間切れなら `Rust の止める前の様子: …` が付く(両方なら両方)。止める前の様子は、2 秒あけて 2 回取ったプロセスグループの `ps` の行(状態・CPU 時間・経過・常駐メモリ・コマンド。Linux では `/proc` の utime+stime も)と、負荷の平均と CPU の数である。待つ間に子が終わったときは、2 回目をその時点で取り、`止める前に終わった(終了値 <値>)` を足す(止める信号が `EPERM` なら、そのことも足す)。2 回の間に CPU 時間が増えていれば動いていた(遅かった)、増えていなければ止まっていた、負荷の平均が CPU の数より大きければ CPU の取り合いで遅かった、と読める(#531)。
+  - 通常の条件の旧版・上限を測る実行・起動前の記録の時間切れは、今までどおり別の文で出る(#532 では扱わなかった。#539 で上限と並べ方を決めるときに扱う)。
+  - 時間切れの道で止める信号は、#532 から共通の補助の `signal_group` で送る(Mac で回収前の終了済みだけが残るプロセスグループの `EPERM` を、期限つきで送り直す)。
 - 比較器は、次の順に流す。どれかが失敗すると、その場で `不合格:` で止まる(固定期待と必須のケースの不一致は、全部を流してから数える)。
-  1. 比較器の自己検査 `native/ci/test_r4e.py`(50 件)。落ちた件か、未実施の件があれば止まる。
+  1. 比較器の自己検査 `native/ci/test_r4e.py`(58 件)。落ちた件か、未実施の件があれば止まる。
   2. 旧版用の Python の確かめ(上の版と部品)。
   3. 生成器3本の `--check`(下)。`generate_unicode13.py` は数十秒かかるので、ケースと並べて流し、まとめる前に待つ。
   4. `native/fixtures/r4e/cases.json` の形・決定済みの差の名前・作ったときの旧版のスクリプトの SHA-256 の確かめ。
@@ -910,8 +915,9 @@ python3 -B -m unittest discover -s native/ci -p 'test_r4e.py'
   - CIの実測(下の表)は `合格: 785 件(未実施 30 件)` である。数え方は `check_r4e.py` の `summarize` が決める(流して一致した件数と、未実施の行の数)。
   - Macで1 件も流れなければ失敗にする。
 
-比較器の自己検査(`test_r4e.py`、50 件)は、比較器が次のものを合格にしないことを確かめる。
+比較器の自己検査(`test_r4e.py`、58 件)は、比較器が次のものを合格にしないことを確かめる。
 
+- 時間切れ(#531): 時間切れを「ケースの作り方の誤り」と出すこと・時間切れの行に上限と両側の経過と止める前の様子が無いこと・止めた後に様子を取ること・止める前の 2 秒の間に子が終わったときに時間切れにしないこと・パイプを持つ孫と持たない孫を止め残すこと・止める前の様子を `Run` の欄に入れ忘れること・時間の長いケースの行が無いか、未実施と想定外の失敗のケースを数えること。
 - 壊した結果(セル・型・太字・列幅・固定・シート名・部分の順・ZIP の欄・時刻の範囲・終了値・出力・入力の変更)。
 - 宣言の無い差と、対象外の差(利用者が渡したパスの置き換え・入力の本文の偽の `File` の行)。
 - 0 件・未実行・想定外の失敗・`--only` の回。
@@ -964,6 +970,23 @@ python3 -B native/fixtures/r4e/generate_expected.py --legacy-python "$legacy_ven
 - Mac 2機種と Linux arm64 でも、比較器の事前の確かめ(`検査入口: 起動前の記録 3 通り…が一致`)が通った。起動前の関数は4機種で呼ばれている。
 - `build` に増えた時間は、ばらつきの中だった。Mac x86_64 で、example の単体テストが約5秒、release のビルドが1回29〜31秒(R4E の前の main の run 43114316373 では35〜37秒)。`build` の全体は Mac x86_64 が39分30秒、Mac arm64 が28分32秒、Linux arm64 が29分33秒、Linux x86_64 が26分9秒だった(上限60分)。
 - 確かめ用の run の前に、Mac と CI の Linux だけで出る失敗を4つ直した(テストの子の信号の届き方・テストの errno の番号・比較器の自己検査の skip の数え方・`/proc` の `wchan` の名前に頼った判定)。経緯は [Issue #482](https://github.com/Yuki-Maeda-valour/workflow/issues/482) の追加修正記録にある。
+
+#### 旧版の時間切れ(#531・2026-11-26 の記録)
+
+- 2026-11-26 に、CI の Mac x86_64 で、ケース `tables/columns-18278`(18,278 列の表)の旧版が 1 件あたりの上限 300 秒に当たり、比較が落ちた(main の push〈PR #528 の merge〉の Native run 45677569119 の attempt 1・`r4e-universal (macos-x86_64, macos-15-intel)`・job 139463316274)。
+  - 記録の行は `旧版の終了値が想定(終了 0)と違う: ('signal', 'SIGKILL')。ケースの作り方の誤り` と `時間切れ: 旧版 True / Rust False` の 2 行で、同じ 1 回の時間切れから出ていた。
+  - 失敗した回は、同じジョブの合格した回より全体に約 1.8〜2 倍遅かった(`経過: 800 / 805 件` が 414 秒。合格した 3 回は 199〜227 秒)。
+- 手元(Linux x86_64・本家 CPython 3.10.11・openpyxl 3.1.5)では、このケースの旧版は 1 本だけで 11〜26 秒かかり、ほぼすべてが CPU 時間だった(最大 RSS 63 MB)。16,385 列と 18,279 列も 20 秒ほどかかる。
+  - CI で 300 秒に当たった理由(遅かったのか止まっていたのか)は、当時の記録からは決められない(未確認)。
+- 直し(`native/ci/check_r4e.py`): 上の「最後の行」の説明のとおり、時間切れを「ケースの作り方の誤り」と出さず、上限・両側の経過・止める前の様子を 1 行で出す。合格の回にも、旧版の経過の長いケースを出す。
+  - 上限(300 秒)・並べ方(`case_weight`。`wide_table` のケースを最初に流す)・比べる中身は変えていない。上限や並べ方を変えるかは、`時間の長いケース(旧版):` の記録で余裕が分かってから決める。
+  - 上限を過ぎた時点で時間切れと決める。止めるのは 2 秒後で、その間も出力を読み続け、止める信号は必ずプロセスグループへ送る。待つ間に旧版が終わっても時間切れのまま(上限を実質延ばさない)。
+- 確かめ:
+  - 再現(作業機。Linux x86_64): main のコピーの上限を 5 秒にして `--only '^tables/columns-18278$'` を流すと、上の 2 行が出た。直した後のコピーでは、時間切れの 1 行だけが出て、2 回の様子(CPU 時間 5.02 秒 → 7.05 秒。動いていた)と負荷の平均が入った。
+  - 上限を変えずに全体を流すと、`合格: 810 件(未実施 0 件)/ 44 秒` で、`時間の長いケース(旧版):` の 1 位は `tables/columns-18278` の 17.2 秒だった(作業機)。
+  - テストを 8 件足した(50 件から 58 件)。直す前の比較器では、孫を止める 2 件を除く 6 件が `AssertionError` で落ちる(孫を止める 2 件は、直す前も上限で必ず止めるので通る。直しで弱めないための確かめ)。
+  - わざと入れる誤り(変異)で確かめた: 7 つのどれでも、名前を挙げたテストが落ちる(Issue #531 の完了条件 2)。
+  - Mac での様子の行の実物と、Mac x86_64 の `tables/columns-18278` の秒数は未確認。PR の CI の記録で確かめる。
 
 #### 未確認の条件
 
@@ -1091,6 +1114,219 @@ python3 -B -m unittest discover -s native/ci -p 'test_diagnostic_reftable.py'
   - #488 で比較を `r4d1` のジョブへ移した。build のジョブからは、比較の分が減ると推測される。Mac Intel では、比較器の要約の行 136.4 秒と Rust の実行 40.1 秒を含む約 3 分である(推測。上の CI の値の表から取った。`diagnostic_reftable` 全体は 201 秒)。単体テスト 21 件とビルドは残る。
   - 実測は、PR の CI で確かめて PR の本文に書く。
 
+### R4D-3 の保護記録と参照の比較
+
+#485 の保護記録の形式の検査・実名と REV の検査・参照の名前と中身と解決は、製品 CLI へ未登録・未配布の開発用実装である。
+[契約](design.md#保護記録の形式の検査と参照の解決r4d-3)、[API](../native/README.md#保護記録の形式の検査と参照の解決r4d-3) を参照する。
+後半(保護記録と実物の結び付け・専用の管理領域・子の起動・本物の `take` の記録での `State` 全体の比較)は R4D-3b #544 で比べる。
+
+#### 流し方と前提
+
+比較のテストには `#[ignore]` の印を付けたので、通常の `cargo test --locked` では流れない(結果は `ignored`)。比較は、下のコマンドの `-- --ignored --exact …` の行か `build.py r4d3` で流す。CI は `r4d3` のジョブで流す。専用の実行物は要らない。
+
+```bash
+export CARGO_TARGET_DIR="$(mktemp -d)"
+(cd native && cargo test --locked -p dev-workflow-cli --test diagnostic_state -- --ignored --exact rust_matches_the_legacy_state_and_ref_checks_on_every_input)
+python3 -B native/ci/build.py r4d3 --platform <機械>
+python3 -B -m unittest discover -s native/ci -p 'test_diagnostic_state.py'
+```
+
+- 前提は Python 3.10 系・root 以外の利用者・`sys.get_int_max_str_digits()` が 4300 であることである。欠ければ失敗にする(skip しない)。
+- 本物の `take` の組(T)は、Linux では bash 4.0 以上と git 2.45 以上も前提にする。欠ければ失敗にする。
+- Mac では、`take` の前に、PATH の bash(4.0 以上)・git(2.45 以上)と、旧 `implement-guard.sh` が要る GNU の `stat`・`find`・`grep` を確かめる。
+  - 足りなければ `R4D-3 作れなかった入力: T(darwin・<足りない物>)` の行を出し、その機械では T の下限を 0 にする(4 つの repo をまとめて外す)。
+  - brew で道具は入れない。T は、本物の `take` が作った記録が形式の検査(`check_manifest`・`parse_records`・`parse_origins`)を旧版と同じ結果で通るかの確かめである。
+  - 関数ごとの比較(F〜Q)は 4 機種すべてで流すので、Mac で T が欠けても、比べる関数の範囲は減らない。CI の Mac で T を流せたかは、PR の本文に書く。
+- 比較器は標準ライブラリだけを使う。`requirements-dev.txt` の依存は要らない。
+- 流れは、比較器の `--generate` が入力と旧版の結果(`cases.json`)を作る → Rust が同じ条件で動かす → `--compare` が全件を比べる、である。
+  - `--compare` は、比較器の自己検査(`native/ci/test_diagnostic_state.py`。21 件)も中で流す。
+  - M の組の 1 件の理由を変えた Rust の結果を `--compare --expect-mismatch` へ渡し、不一致が出ることで比較が働くことを確かめる。
+- 比較の検査 1 回の中の、すべての起動の上限は 900 秒である。`build.py r4d3` の 1 回の上限は 1,800 秒、ジョブの上限は 30 分である(R4D-1 と同じ)。
+- 比較器は、本物の `take` と記録を作るための git を `scripts/support_native.py` の `run_command` で起動し、120 秒・60 秒の上限を付ける。
+- 本物の `take` の保護領域は、実 HOME の下の新しい 0700 のフォルダに作り、終わったら消す(`take` は /tmp・TMPDIR・repo の下の保護領域を拒むため)。
+- 乱数の入力は、種を固定した `random.Random(485)` で作る。
+
+#### 入力の組と件数
+
+予算の条件は「通常」「停止の印」「N 回目の確かめで期限」である。M・K・R の組は、各入力で、通常の回数 k に対して N=1〜k+1 の全部と停止の印を流す。ほかの組は通常だけを流す。
+
+| 組 | 対象 | 件数の下限 | 件数(hp-pc の実際の値) |
+|---|---|---|---|
+| F | `cfield` | 400 | 1,072 |
+| L | `lines`・`integer` | 80 | 112 |
+| M | `check_manifest` | 300 | 386 |
+| C | `parse_records` | 200 | 443 |
+| O | `parse_origins` | 120 | 161 |
+| A | `ancestors` | 20 | 71 |
+| P | `literal`・`revision` | 200 | 213 |
+| V | `valid_ref` | 100 | 114 |
+| K | `parse_packed_refs`・`parse_loose_ref` | 120 | 128 |
+| R | `resolve_refs` | 200 | 226 |
+| H | `head_from_file`・`head_from_reftable` | 60 | 118 |
+| Q | `oid` | 80 | 89 |
+| T | 本物の `take` の記録(files・sha256・reftable・linked worktree) | 4(Linux) | 4 |
+
+- 件数は入力の数である。1 つの入力を予算の条件の数だけ流しても 1 件と数える。比べた結果の数(入力 × 条件)は `R4D-3 比べた結果:` の行に出る。
+- hp-pc では、入力は合計 3,137 件、比べた結果は 9,304 件で、不一致は 0 件だった。`R4D-3 予算の条件:` は M=386・K=128・R=226 だった。
+- 件数の下限に加え、各組の名前付きの入力(境目の入力。比較器の `REQUIRED_TAGS`)が 1 件以上あることも確かめる。
+- `parse_records` と `parse_origins` は、予算の確かめの回数を比べない(旧版は `State.__init__` の中の `manifest` と、`origins` の後の結び付けで予算を使うため)。
+  - 比較器は、旧版の `origins` の回数が `candidate` の数と同じことを別に確かめる。
+- T の 3 つの関数(`check_manifest`・`parse_records`・`parse_origins`)の旧版の結果は、どれも成功でなければならない。
+
+#### 旧版の CLI の検査との分担
+
+- 旧版のテスト `scripts/test_diagnostic_state.py`(`:30`・`:50` など)は、壊した記録を旧版の CLI へ渡して終了値 22 を確かめる。
+- これらは、CLI の比較(R4D-5 #487)で比べる。R4D-3 の比較は、同じ形式の検査を関数の単位で比べる。
+
+#### 変異の確かめ(手元だけ)
+
+hp-pc で、Rust に 1 か所ずつ誤りを入れて比較を流し、どれも不一致になることを確かめた(2026-11-27。入れた誤りは戻した。件数は O の `distinct-names` を足した後で、C の `row-order-*` を足す前の入力の値)。
+
+| 入れた誤り | 不一致 |
+|---|---|
+| `integer` の桁の上限を 4299 にする | 10 件 |
+| `resolve_refs` の `cat-file` の名前を並べ替えない | 196 件 |
+| `rev-parse` の出力の上限を 4095 にする | 61 件 |
+| `check_manifest` の 1 行目の予算の確かめを省く | 1,270 件 |
+| `oid` で記録が 0 件でも値を UTF-8 に変換する | 1 件 |
+| 同じフォルダのとき、共有の値を入れ直さない | 241 件 |
+| `parse_origins` の名前の重なりを大文字と小文字を区別せずに見る | 1 件 |
+
+- 最後の誤りは、O の組に大文字と小文字だけが違う名前が無かったため、最初は見つけられなかった。名前付きの入力 `distinct-names` を足して見つけられるようにした。
+
+#### 旧版のコピーでの確かめる順の入れ替え(手元だけ)
+
+C の組が、`State.__init__` の context の行(:82-91)の確かめる順を見分けられるかを、旧版のコピーで確かめた(2026-11-27・hp-pc)。
+- コピーは作業場所の外の一時フォルダに作り、確かめた後に消した。旧版そのものは変えていない。
+- 入れ替えたコピーで C の入力を動かし、元の旧版の結果と比べた。Rust は元の旧版と全件一致したので、違った件数は、比較器が出す不一致の件数と同じになる。
+- 実装の独立レビューで、C の 363 件ではどの入れ替えも見分けられないと分かった。同じ行に結果の違う 2 つの誤りを持つ入力(名前 `row-order-*`。80 件)を足した。
+
+| 入れ替え | 足す前の 363 件 | 足した 80 件 |
+|---|---|---|
+| (1) :85 の `cfield` を :86 の形式の確かめの後へ | 0 件 | 10 件(`row-order-cfield-format`) |
+| (2) :82 の `integer` を読む順を逆に | 0 件 | 20 件(`row-order-integers`) |
+| (3) :89 の第 11 欄の確かめを :90 の `integer(f[11])` の後へ | 0 件 | 10 件(`row-order-held-size`) |
+| (4) :91 の第 13 欄の確かめを :90 の前へ | 0 件 | 10 件(`row-order-size-kind`) |
+| (5) :83 の番号と親の確かめを、深さと有効の `integer` より先に | 0 件 | 10 件(`row-order-binding-integers`) |
+| (6) `cfield` を :82 の `integer` より先に | 0 件 | 10 件(`row-order-cfield-integers`) |
+
+- 入れ替えないコピー(対照)では、どちらも 0 件だった。
+- 足した 80 件はどれも、2 つの誤りを 1 つずつ入れると旧版の結果が違う(`state-schema` と `value-error`、`state-schema` と `unsupported-format`)ことも確かめた。結果が同じになる 2 つの誤りは無い。
+- `row-order-cfield-size`(引用の誤りと第 12 欄の 4301 桁)は、`cfield` を :90 の後へ動かす入れ替えを見分けるための入力である。
+
+#### 時間の記録(hp-pc。Linux x86_64・git 2.56.1・Python 3.10.12)
+
+- 2026-11-27 に流した観測値である。ほかの担当が同時に走っていた(負荷平均は 6〜19)。
+- 生成(旧版の実行 9,224〜9,304 回と、本物の `take` 4 回): 2.7〜10.2 秒。本物の `take` と記録の読み取りは 1 つ 0.5〜2.9 秒だった。
+- Rust の実行: 0.5〜1.3 秒。
+- 比較器の要約の行の秒(生成と、比べる処理と自己検査): 15.7〜35.2 秒。
+- 比較のテスト全体(`diagnostic_state` の比較の 1 件): 17.0〜37.7 秒(長い方は負荷平均 19 のとき)。比較器の自己検査(`test_diagnostic_state.py`)を単独で流すと 11〜23 秒だった。
+- 設計の見積もり(旧版の実行は 60 秒以内・比較は 120 秒以内)より短かった。
+- CI の 4 種類の機械での時間は、この文書を書いた時点では未確認である。PR の CI で測って PR の本文に書く。
+
+### R4D-2 の JSON と Reader の比較
+
+#484 の診断の厳密な JSON・base64・確認用の値・応答の符号化と `Reader` は、製品 CLI へ未登録・未配布の開発用実装である。
+[契約](design.md#診断の-json-と上限付きの読み取りr4d-2)、[API](../native/README.md#診断の-json-と上限付きの読み取りr4d-2) を参照する。
+
+- 言葉: 筋書きは、比較器が作るフォルダの木と、その上で `Reader` に行わせる操作と、途中でファイルを変える操作の並びである。
+  - 予算の操作の列は、予算の `check` と `charge` を呼んだ順と値の列である(`charge` の記録の後に、その中の `check` の記録が並ぶ)。
+  - 二分探索は、範囲を半分ずつに狭めて境目を探すやり方である。
+
+#### 流し方と前提
+
+比較のテストには `#[ignore]` の印を付けたので、通常の `cargo test --locked` では流れない(結果は `ignored`)。比較は、下のコマンドの `-- --ignored --exact …` の行か `build.py r4d2` で流す。CI は `r4d2` のジョブで流す。
+
+```bash
+export CARGO_TARGET_DIR="$(mktemp -d)"
+(cd native && cargo test --locked -p dev-workflow-cli --test diagnostic_runtime -- --ignored --exact rust_matches_the_legacy_runtime_parts_on_every_input)
+python3 -B native/ci/build.py r4d2 --platform <機械>
+python3 -B -m unittest discover -s native/ci -p 'test_diagnostic_runtime.py'
+```
+
+- 前提は Python 3.10 系・root 以外の利用者・`sys.get_int_max_str_digits()` が 4300・`sys.getrecursionlimit()` が 1000 である。欠ければ失敗にする(skip にしない)。
+  - 比較器は `python3 -B` で起動されるので、環境の `PYTHONINTMAXSTRDIGITS`(整数の桁の上限を決める環境変数)が同じプロセスの旧版の上限を変えうる。上の確かめで、その場合を失敗にする。
+  - 比較器は標準ライブラリだけを使う。`requirements-dev.txt` の依存は要らない。git も要らない。
+- 流れは、比較器の `--generate` が入力と筋書きの一覧(`cases.json`)と旧版の結果(`legacy.json`)を作る → Rust が同じ入力と筋書きを動かす → `--compare` が全件を並びまで比べる → 差し込みの回を `--compare --expect-mismatch` で比べる、である。
+  - R の筋書きの木は、比較器が決めた同じ絶対パスに、旧版の後に消して、Rust の前に作り直す(作り直しは Rust のテストが仕様から行う)。J8 の `stable/` だけは作り直さない。筋書きの根は `os.path.realpath` でリンクを解いたパスにする(Mac の `/tmp` と `/var` はリンクのため)。
+  - 差し込みの回は、R9 の 1 つの筋書きの `management_copy` に足す量を 1 多くし(予算の `set_test_bias`)、J3 の 1 点の深さに 1 を足す。2 件とも不一致になることを確かめる。
+  - `--compare` は、比較器の自己検査(`native/ci/test_diagnostic_runtime.py` の 19 件)の合格・件数の下限・項目の名前の一覧も確かめる。
+- 上限は、比較のテストを始めてからの経過時間で 900 秒、`build.py r4d2` で 1,800 秒、ジョブで 30 分である(R4D-1 と同じ)。CI では、ジョブの 30 分が先に効く。
+  - 900 秒は、子(比較器・R10 の子)を待つ間に確かめる。経過時間には、Rust の実行時間も含む。過ぎたら、待っている直接の子を止めて回収し、失敗にする。
+- R7 の旧版は、`-I` も `-E` も付けず、環境を辞書で渡した子のプロセス(`support_native.run_command`)で、`PYTHONHASHSEED`(Python の hash の種を決める環境変数)を 0 から順に変えて流し、2 通りの結果がそろうまで種を増やす(上限 64)。本物の旧版は `-I` で起動されるので、種は毎回の乱数(Python が起動ごとに変える、文字列や bytes の hash の値の種)になり、どの種の結果も起こりうる。
+- R10 は、旧版も Rust も子のプロセスを短い場所で起動し、子の中で 1 段ずつ相対パスで作業場所を移る(4096 バイトを超えるパスは、起動の作業場所にもパスを使う mkdir にも渡せないため)。Rust の子は、比較のテストが起動する補助のテスト `r10_child_runs_scenarios_in_its_own_working_directory` で、標準出力と標準エラーはパイプで受け止める。
+- 受け継いだ資源の上限(`RLIMIT_NOFILE`・`RLIMIT_STACK`・`RLIMIT_AS`)は、要約の `R4D-2 資源の上限:` の行に出す。比較器は設定しない(2026-11-12 00:42 の決定)。
+- 自己検査は、時間とプロセスを扱う所の待つ条件を出来事(子の終わり)で決める。J3 は呼出しの深さを測るので、自己検査の小さい組は子のプロセスで作る(unittest の呼出しは C の関数の呼出しを含み、深さの測り方の確かめが失敗にするため)。
+
+#### 入力の組と件数
+
+| 組 | 入力 | 下限 | 件数(hp-pc の実際の値) |
+|---|---|---|---|
+| `j1-decode-corpus` | 名前付きの一覧(全部の型・空白・BOM・後ろのデータ・制御文字・`\` の書き方・サロゲート・UTF-8 の誤り・数・桁 4300 と 4301・`NaN` など・重複の鍵・空) | 一覧の長さ | 78 |
+| `j2-decode-random` | 種を記録した乱数の正しい文書 2,000 件(深さ 8 以下)と、それぞれの 1 バイトの変異 2 件 | 6,000 | 6,000 |
+| `j3-decode-depth` | 入れ子の道 13 × 深さ 4 点 × 境界とその前後(3 件)、入れ子に依らない道 5(BOM・UTF-8 の誤り・余分なデータ・正しい値・最上位で値が無い誤り)× 境界とその前後(3 件) | 168 | 171 |
+| `j4-encode` | 乱数の値 2,000 件(入れ子 8 段まで)と名前付きの一覧(±2^e〈e = −1074〜1023〉の全部の 4,196 件を含む 4,234 件) | 2,000 + 一覧の長さ | 6,234 |
+| `j5-response` | J4 の符号化できる値(2 の累乗を除く)・2 の累乗 16(±2^e。e は −1074・−1022・−44・−24・0・53・89・1023)・診断の結果の形 3・無限大の位置 4 × 9 条件(通常・`json` の上限=合計と合計−1・停止・期限切れ・N 回目の 4 点) | 入力の数 × 9 | 17,631 |
+| `j6-base64` | `unb64` の名前付きの一覧・乱数の正規と非正規の各 500 件・文字列でない値、`b64` の 72 件 | 1,000 + 一覧の長さ + 72 | 1,110 |
+| `j7-keys` | 鍵の過不足・型の違う値・区切りの違う名前 | 一覧の長さ | 22 |
+| `j8-metadata` | `stable/` の通常ファイル・空のファイル・時刻が 2400 年のファイル | 一覧の長さ | 3 |
+| `r1-read-limit` | 大きさ 6 通り × 上限 3 通り(大きさ 0 は 2 通り)× 量 3 通り + 16MiB の 2 件 | 53 | 53 |
+| `r2-paths` | 絶対・相対・`..`・`.`・先頭の `//`・末尾の `/`・空・NUL 2・UTF-8 でない名前 | 10 | 10 |
+| `r3-links-types` | 最後の名前のリンク・途中の段のリンク・FIFO・フォルダの `read`・ファイルの `directory`・無い親 2・権限 2 | 9 | 9 |
+| `r4-owner` | 実行者でない持ち主の `/` と `/usr` × 終了値 3 × 状態を渡す・渡さない、自分のファイルの後の 3・同じパスへ 2 回・`//` の 2 | 18 | 18 |
+| `r5-names` | 空・1 件・2,000 件・2,001 件・`worktree_entries`・`record` の真と偽・変更の後の 2 回目 | 8 | 8 |
+| `r6-verify` | 置き換え・`chmod`・1 バイトの追加・時刻・無かったパスの作成・名前の追加と削除・フォルダの改名とリンクへの置き換えと削除・変更なし・直接の口 2 | 13 | 13 |
+| `r7-missing-order` | 無かったパス 2 つが違う理由(ENOTDIR と `source-changed`)で失敗する筋書き | 1 | 1 |
+| `r8-injection` | 読み取りなどの故障 7・閉じる所 9 | 16 | 16 |
+| `r9-budget` | 3 つの筋書き × 8 条件(期限切れ・停止・N 回目の 4 点・量の上限 L と L−1) | 24 | 24 |
+| `r10-cwd` | 相対パスの読み取り・4096 バイトを超える作業場所・消えた作業場所 | 3 | 3 |
+
+- 入力は合計 31,404 件で、不一致は 0 件だった(hp-pc・Linux x86_64)。
+- J3 の件数は 13 × 4 × 3 + 5 × 3 = 171 である。下限の 168 は、設計のときの入れ子に依らない道 4 本(13 × 4 × 3 + 4 × 3)の数である。5 本目(`flat-missing-value`)の入力が欠けたら、項目の名前の一覧(`REQUIRED_TAGS`)の確かめが止める。
+- 作れない入力は、`R4D-2 作れなかった入力: <名前>(<OS の名前>)` の行を出し、件数の下限から外す。Linux では作れなければ失敗にする。
+  - 対象は、UTF-8 でない名前(`r2-paths` の `non-utf8`。Mac の APFS は作れない)・2400 年の時刻(`j8-metadata` の `year-2400`)・4096 バイトを超える作業場所(`r10-cwd` の `deep`)の 3 つである。Mac でどれが作れないかは、CI で確かめて PR の本文に書く(未確認)。
+- J3 の境界(hp-pc。比較器の自然な深さは 11)は、入れ子の道が呼出しの深さと 1 対 1 でずれ、入れ子に依らない道は BOM・UTF-8 の誤り・正しい値が 996、余分なデータが 995、最上位で値が無い誤り(`raw_decode` が `StopIteration` から作る誤り)が 994 だった。各点で `caller_depth + r` が 999(r は同じ場所から積めた普通の関数の段数)であることも確かめた。
+- R の結果は、操作ごとの結果・記録(鍵の並びと、内容の sha256・名前の列・所有者の終了値。`missing` は並べ替えた集合)・予算の操作の列を比べる。dev・ino・時刻は、木を作り直すと変わるので R では比べず、J8 で比べる。
+- R7 のほかは、確かめ直しの時点の 1 つの `Reader` の `missing` を 1 件までにする。比較器が確かめ、2 件以上の筋書きは失敗にする(旧版の `missing` の順は実行ごとに変わり、予算の操作の列が揺れるため。自己検査に 1 件ある)。
+
+#### 旧版のテストの対応表
+
+`scripts/test_diagnostic_runtime.py` の 23 件を、R4D-1・R4D-2・R4D-2b(#541)に割り振る。R4D-2 の 6 件には、同じ性質の Rust の検査を置いた(`json.rs`・`reader.rs` の `mod tests`)。
+
+| 旧版の検査(行) | 単位 | Rust の検査 |
+|---|---|---|
+| `test_each_quantity_allows_boundary_and_rejects_one_more`(:71) | R4D-1 | `budget::tests::every_quantity_allows_the_boundary_and_rejects_one_more` |
+| `test_budget_uses_original_deadline_and_stop_flag`(:85) | R4D-1 | `budget::tests::deadline_is_fixed_at_creation_and_stop_is_checked_first` |
+| `test_reader_limit_and_exact_contents`(:96) | R4D-2 | `reader::tests::read_limit_and_exact_contents` |
+| `test_reader_rejects_replacement_mode_change_missing_creation_and_set_changes`(:103) | R4D-2 | `reader::tests::verify_rejects_replacement_mode_change_missing_creation_and_set_changes` |
+| `test_reader_refuses_final_and_parent_symlinks`(:121) | R4D-2 | `reader::tests::read_refuses_final_and_parent_symlinks` |
+| `test_reader_catches_growth_during_read`(:130) | R4D-2 | `reader::tests::read_catches_growth_during_read` |
+| `test_reader_rejects_short_read_and_growth_at_exact_limit`(:157) | R4D-2 | `reader::tests::read_rejects_short_read_at_exact_limit` |
+| `test_json_limit_stops_before_a_complete_response_is_returned`(:163) | R4D-2 | `json::tests::json_limit_stops_before_a_complete_response_is_returned` |
+| `test_writer_short_writes_interrupts_and_eagain`(:143) | R4D-2b | (#541 で移す) |
+| `test_process_output_and_stderr_budgets_stop_children`(:171) | R4D-2b | (#541 で移す) |
+| `test_expired_global_budget_still_reaps_and_cleans`(:183) | R4D-2b | (#541 で移す) |
+| `test_term_ignoring_child_is_killed_and_reaped_after_deadline`(:194) | R4D-2b | (#541 で移す) |
+| `test_unreaped_child_retains_private_area_and_does_not_restart_stop_budget`(:206) | R4D-2b | (#541 で移す) |
+| `test_cleanup_failure_keeps_area_and_does_not_restart_cleanup_budget`(:224) | R4D-2b | (#541 で移す) |
+| `DiagnosticOutputTests` の 9 件(:258・:269・:288・:313・:334・:347・:362・:380・:387) | R4D-2b | (#541 で移す) |
+
+- 旧版のテストは変えていない。23 件は全回帰テスト(`run-all.py`)と `python3 -B scripts/run-tests.py test_diagnostic_runtime.py` で流れる。
+
+#### 時間の記録
+
+- 2026-11-27 に hp-pc(Linux x86_64・16 CPU)で流した観測値である。ほかの担当が同時に走っていた(負荷平均は 4〜16)。
+  - 今の組(入力 31,404 件。±2^e を足した後)の 3 回: 比較のテストの関数そのもの(`finished in`)は 15.0〜15.5 秒、比較器の要約の行の秒(生成と比べる処理と自己検査。Rust の実行を含まない)は 8.8〜9.3 秒、旧版の生成は 7.3〜7.9 秒、Rust の実行(デバッグのビルド)は 4.9 秒だった。
+  - 完了条件 1 を確かめた回(本家 3.10.11 の venv・2026-11-27 17:44): 比較のテストの関数は 41.46 秒、要約の行の秒は 23.6 秒、旧版の生成は 19.4 秒、Rust の実行は 14.2 秒だった(入力 31,404 件・不一致 0 件)。そのときの負荷は記録していない。ほかの担当のビルドと並行していたと推測される。
+  - 前の組(入力 27,061 件)の 5 回: 比較のテストの関数は 15.7〜35.8 秒、要約の行の秒は 9.2〜21.5 秒、旧版の生成は 7.8〜21.1 秒、Rust の実行は 5.1〜12.2 秒だった(負荷の違いと推測される)。
+  - 旧版の生成は、設計の見積もり(60 秒以内。推測)の内側だった。
+  - 比較器の Python は、本家 3.10.11 と Ubuntu の 3.10.12 の両方で、不一致 0 件だった(どちらも 31,404 件)。
+  - `build.py r4d2 --platform linux-x86_64`(空の出力先からビルド)は、全体で 20〜21 秒だった。
+- 自己検査(`native/ci/test_diagnostic_runtime.py` の 19 件)は、1 回 1.2〜4.3 秒だった。
+  - 負荷をかけて 20 回ずつ流した組は、全部合格した。18 件の版で 2 組(4 つを同時に 5 回ずつ流した組と、CPU を使い続ける 8 つのプロセスを足して 2 つを同時に 10 回ずつ流した組)、19 件の版で 1 組(後者と同じ形。負荷平均は 4〜11)である。
+- `cargo test --locked` 全体(書式と clippy を含む)は 202〜251 秒だった。比較のテストと R10 の補助のテストは `ignored` になる。
+- CI の 4 種類の機械の時間は未測定である。R4D-1 の倍率(Mac Intel の比較の時間は hp-pc の約 4 倍)から、Mac Intel で 1 回 2〜3 分と推測する。上限(比較のテストの中で 900 秒・`build.py r4d2` で 1,800 秒・ジョブで 30 分)の内側である。実測は、PR の CI で確かめて PR の本文に書く。
+
 ### R4Gの比較
 
 #479の3コマンド(`pending-implementation`・`reviews-dir`・`implementation-git`)は、製品CLIへ未登録・未配布の開発用実装である。
@@ -1216,6 +1452,23 @@ python3 -B -m unittest discover -s scripts -p 'test_native_r4g.py'
   - わざと入れる誤り(変異)で確かめた: `DEAD_STATES` を `(None, 'Z')` に戻すと 2 件、`wait_process_dead` が抜けた後にもう 1 回読む形にすると 1 件が FAIL になる。
   - 直した後、手元で `test_pty_run_reads_everything_the_child_wrote_before_exiting` を 20 回流して 20 回合格した(直す前も手元では落ちない。通常の経路を壊さないことの確かめ)。
 
+#### 自己検査の状態の文字の比べ方の揺れ(#524・2026-11-26 の記録)
+
+- 2026-11-25 に、比較器の自己検査 `test_process_report_collects_the_state_and_says_when_missing` が、CI の Mac x86_64 で 1 回落ちた(main の push〈PR #520 の merge〉の Native run 45539632217 の attempt 1・`r4g (macos-x86_64, macos-15-intel)`・job 138980658513)。
+  - 失敗は `native/ci/test_r4g.py` の `AssertionError: 'S' != 'R'`。流し直した attempt 2 では合格した。
+- 原因(コードを読んで確かめた。CI の回がこれによるかは推測): Mac の形(`ps` で読む形)の確かめが、自分のプロセスの状態の文字を `process_report` と `process_state` の 2 回の `ps` で読み、同じかを比べていた。
+  - テストのプロセスは、`ps` を起動して待つ間は眠っていて(`S`)、その前後は走っている(`R`)。どちらの文字になるかは、`ps` が読んだ瞬間で決まる。
+  - Linux の機械で `sys.platform` を `darwin` に差し替えて読むと、状態の欄は `S` だった(CI の回と同じ文字)。
+- 直し(`native/ci/test_r4g.py` だけ。比較器の本体 `check_r4g.py` は変えていない):
+  - 自分の行(`ps` の形。`pid <番号>: <pid> <ppid> <pgid> <stat> <args>`)は、`pid <番号>:` に続く `ps` の出力の 1〜3 番目の欄が自分・親・プロセスグループの番号で、4 番目の欄の 1 文字目が `ps` の状態の文字の 1 つであることを確かめる。状態の文字は、macOS の `ps` と procps(Linux の `ps`)の文字を合わせた `D`・`I`・`R`・`S`・`T`・`t`・`U`・`W`・`X`・`Z`。2 回目の読みとは比べない。
+  - 2 回の読みの比べは、SIGSTOP で状態が止まった状態(`T`)に決まる子で行う。`wait_state` で止まった状態を待ってから、`process_report` の状態の欄と `process_state` が同じことを確かめる。
+  - Linux の形(`/proc` で読む形)は、自分の `/proc` を自分で読む間は `R` に決まる(推測)ので、2 回の読みを比べたままにした。
+  - Linux の機械では、`ps` の形も `sys.platform` を差し替えた `subTest` で流す。今までは Mac の CI でしか流れていなかった。
+- テストの件数は変えていない(`test_r4g.py` 63 件・`test_native_r4g.py` 66 件・CI の比較器が流す `Comparator` 62 件のまま)。
+  - Linux の機械で、直す前のテストに `sys.platform` を `darwin` にする差し替えと、自分の番号への `process_state` だけ `R` を返す差し替えを入れると、`'S' != 'R'` で落ちる(`darwin` の差し替えが無いと、Linux の形の分かれ道を通るので落ちない)。直した後のテストは、同じ差し替えでも通る。
+  - わざと入れる誤り(変異)で確かめた: `ps` の欄から `stat` を外す・`pgid` と `stat` を入れ替える・`process_state` が別の欄を読む・Linux の形の `State` の行を外す・`status` を自分の番号から読む、の 5 つのどれでも、直したテストが落ちる(Issue #524 の完了条件 2)。
+  - Mac の実機の動きは、PR の CI の Mac の `r4g`・`r4g-universal` の自己検査で見る(この記録を書いた時点では未確認)。
+
 ### S3I-Aの比較
 
 #474の `implement-guard.sh` のGitを呼ばない部分は、製品CLIへ未登録・未配布の開発用実装である。
@@ -1332,7 +1585,7 @@ CIの接続は [CI入口の説明](../native/ci/README.md#s3i-aの必須比較�
 
 ### S3Dの比較
 
-#472の`diff-snapshot.sh`の開発用実装は、製品CLIへ未登録・未配布である。
+#472の`diff-snapshot.sh`の開発用実装は、製品CLIへ未登録・未配布である。D2(#542)からは、R4Sの部品が`#[path]`で読み込むYAMLの再帰の上限の部品(`core/src/s3d_profile/parser_budget.rs`と、その中の`legacy_parser.rs`・`legacy_scanner.rs`)が、配る実行物の`loop-state`の中に組み込まれる。製品の`loop-state`はこの部品の入力(`snapshot`)に`None`を渡すので、この部品は動かない。
 [契約と承認済みの差](design.md#diff-snapshotの全モードs3d)、[専用部品と入口](../native/README.md#diff-snapshotの全モードs3d)を参照する。
 比較は旧`diff-snapshot.sh`・旧`secret-profiles.py`と、今回のソースから作った検査用実行物`diff_snapshot_contract`を同じ物理入力で動かして行う。
 
@@ -1480,7 +1733,7 @@ export CARGO_TARGET_DIR="$(mktemp -d)"
   - `requires_raw_name`: 2件(`candidate-keys` 1・`loop-task-text` 1)。
 - 比較の結果は、2034/2034の合格。接続待ち0・未実施0・捕捉不能10(標準出力などがディレクトリのとき。空の観測に読み替えず、見える出力と終了値だけを比べた)。
 - 境界の組: 21組。21組のすべてで、旧版の出力が境界で変わることを確かめた。
-- 比較器の自己検査: 116件(2026-11-25 の #513 で2件足した)。
+- 比較器の自己検査: 117件(2026-11-25 の #513 で2件、2026-11-26 の #522 で1件足した)。
 - Rustの単体検査: `cargo test --locked` の全体が117件。platformの `r4a_rest` の7件を含む。cliの48件は、`--example r4a_rest_contract` を付けたときだけ流れる。
 - 実測時間(2026-11-23。自己検査114件の時点の作業機): 自己検査が約45秒、比較が約95秒だった(作業機の負荷でばらつく。以前の比較は約100〜123秒)。自己検査は、絞り込み(`--case`)の前は約1319秒(93件)だった。
 
@@ -1625,7 +1878,7 @@ commit 63e111a の push 用 CI([Native run 45097810895](https://github.com/Yuki-
 未確認(CI の結果を見てから書く):
 - 入力の渡し方を直した後の、`r4a-rest` 4機種と `r4a-rest-universal` 2機種の結果。
 - `r4a-rest-universal` の Mac x86_64 で、`child/legacy/origin-json: reason-huge` が通るか。
-- 必須 case 2034 件・自己検査 116 件での、各機種の自己検査と比較の時間。
+- 必須 case 2034 件・自己検査 117 件での、各機種の自己検査と比較の時間。
 
 自己検査の、印で子を探す確かめの揺れ(#513):
 - 自己検査 `test_a_marked_process_in_another_session_is_found_and_stopped` が、CI の Linux arm64 で1回落ちた(PR #512 の run 45307421246 の attempt 1・job 138194586040)。
@@ -1647,6 +1900,20 @@ commit 63e111a の push 用 CI([Native run 45097810895](https://github.com/Yuki-
   - 走査の速い機械をまねた手元の確かめ(直した後の確かめの回。本家 CPython 3.10.11・500回ずつ): 直す前の起こし方は208回見つからず、`start_marked_child` の後に探すと0回だった。
   - 直す前の起こし方で見つからない回数は、回ごとにばらつく(設計の時は446回、この回は208回)。
   - 直した後、手元で `test_a_marked_process_in_another_session_is_found_and_stopped` を20回流して20回合格した(直す前も手元ではふつう落ちない。通常の経路を壊さないことの確かめ)。
+
+疑似端末の読み切りで、目印の書き込みが止まりうる順番(#522・2026-11-26 の記録):
+- CI で落ちた記録ではなく、#519(R4U の疑似端末の読み切りの直し)の設計レビューで見つけた恐れである。CI でこの形で止まった記録は見ていない(未確認)。
+- 直す前の `read_terminal_until_marker` は、`select` が「読むもの無し」で戻った後に、子が終わったかを見て(`process.poll()`)、終わっていれば子の側の端(slave)へ終わりの目印を書いていた。
+  - その間に子が最後の出力を書いて終わると、目印を書く時点で、子の出力が端末に残っている。端末の空きが足りないと `os.write` が止まり、読むのは同じスレッドだけなので戻らない(期限の確かめはループの先頭にだけある)。
+- 作業機(Linux x86_64・カーネル 6.8・Python 3.10.12)での確かめ:
+  - `select` を差し替えて、最初の呼び出しで子の出力をまねた N バイトを書き、偽の子を「終わった」にする順番を起こした。N が 9・4,096・8,192・10,000〜10,450 バイトのどれでも、直す前の関数は、目印を書く時点で端末に読み残しがあった。直した形では読み残しは無かった。
+  - 1 つのプロセスで何回も試した回のうち、N = 12,000 バイトの 1 回で、直す前の関数の目印の書き込みが止まった(5 秒たっても戻らない)。新しいプロセスで同じ N を試すと、子の出力をまねた書き込み自体が端末に入りきらず、止まる場面を毎回は作れなかった。止まるかは、端末の中の溜め方で変わると推測する。
+  - #519 の設計レビューの記録では、R4U 用に同じ順番で作った読み方は、出力が 17,978〜17,982 バイトのときに止まった。
+- 直し(`native/ci/check_r4a_rest.py`): 子の終わりを `select` の前に読み(`finished`)、`select` が空で `finished` が真のときだけ目印を書く(#519 の R4U と同じ形)。終わりを見た後に始めた `select` が空なら、端末に読み残しは無い。期限・`select` の 0.02 秒・失敗の扱い・比べる中身は変えていない。
+- テストを1件足した(116件から117件)。`test_output_written_after_an_empty_wait_is_read_before_the_marker` は、`select`・`os.write`・`os.read`(1 回に 4 バイト)を差し替えて順番を決め、目印を書く時点で読み残しが無いことを確かめる。
+  - 直す前の比較器では、`AssertionError: [True] != [False]` で落ちる。
+  - わざと入れる誤り(変異)で確かめた: 終わりを `select` の後に読む・読んだ回でも目印を書く・読み残しを確かめずに先に書く、の 3 つのどれでも、足したテストが落ちる(Issue #522 の完了条件 2)。
+- その後(#532): `read_terminal_until_marker` の読み切りの中身は、共通の補助 `scripts/support_proc.py` の `read_until_marker` へ移した。順番・待ち(0.02 秒)・全体の期限・失敗の文は変えていない。目印を書けないときは、今までと同じ errno の `OSError` を投げる(「プロセスの扱いの補助(support_proc.py)」)。
 
 CIの必須ジョブ(2つ)は、[CI入口の説明](../native/ci/README.md#r4a残り5本の必須比較と検査用実行物)と[4 種類の CI と成果物](#4-種類の-ci-と成果物)にある。
 - 専用exampleはCI内の転送物に含め、配布用の `native-dist.tar` には含めない。
@@ -1776,7 +2043,7 @@ CIでの扱い(出典は2026-11-12 12:59の決定。ジョブの形と実行物�
 
 ### S2Eの比較
 
-#470のenvironment-guardの環境照合9コマンドと内部reader(旧`environment-guard.py`)は、製品CLIへ未登録・未配布の開発用実装である。
+#470のenvironment-guardの環境照合9コマンドと内部reader(旧`environment-guard.py`)は、#470の時点では製品CLIへ未登録・未配布の開発用実装だった。D2(#542)で9コマンドを製品に登録して配った(内部readerは製品から使わない。下の「D2の検査」)。
 [契約と承認済みの差](design.md#environment-guardの環境照合と内部readers2e)、[APIと入口](../native/README.md#environment-guardの環境照合s2e)を参照する。
 比較は、旧`environment-guard.py`(旧guard)と、今回のソースから作った検査用実行物`s2e_contract`を、同じ物理入力で順に動かして行う。
 旧版・Rust・固定期待の3つを使う。両側が同じ誤値でも、固定期待と違えば失敗にする。
@@ -1921,6 +2188,8 @@ CIでの扱い(出典は2026-11-12 12:59の決定。ジョブの形と実行物�
   - `build`の上限(120分)と`verify-universal`の上限(60分)は変えていない。`build`には、exampleのビルドと単体検査だけを足した。
 - `s2e`・`s2e-universal`は、`distribution`の`needs`に入れない(S3D・R4Cと同じ)。
 - `native.yml`のジョブの定義は21個で、matrixを展開した実行は59件である(2026-11-25に、`s2e`・`s2e-universal`を含めて数えた)。
+- R4D-3(#485)の`r4d3`を足した後の`native.yml`は、ジョブの定義が22個で、matrixを展開した実行が63件である(2026-11-27に数えた)。増えたのは、`r4d3`の定義1個・実行4件である。
+- R4D-2(#484)の`r4d2`を足した後は(R4D-3 #485の`r4d3`の後)、`native.yml`のジョブの定義は23個で、matrixを展開した実行は67件である(2026-11-29に、mainを取り込んだ後の`jobs`と各ジョブの`strategy.matrix.include`から数え直した)。増えたのは、`r4d2`の定義1個・実行4件である。
 - `check_workflow.py`は、`s2e`・`s2e-universal`のジョブの欠落・機種・`needs`・上限(120分・60分)を確かめる。`test_native_ci.py`の`S2EConnectionTests`は、`build.py`の流れ・署名とCPUの確かめ・workflowの形・比較の2回目が`--no-selftest`を付けること・内側の上限とジョブの上限の関係を確かめる。
 - `scripts/test_native_s2e.py`(6件。`scripts/run-all.py`が自動で集める)は、起動前の登録のマクロ`s2e_record_startup_state!`の展開が、`examples/s2e_contract.rs`の1か所と`environment_guard.rs`の`#[cfg(test)]`のテストのモジュールの中だけであることを、静的に確かめる(別名・別の括弧・許可の外からの`capture_inherited_sigpipe`の参照・テストのモジュールの外の展開は拒む)。置き場は、R4Gの`scripts/test_native_r4g.py`と同じ。比較器自身の検査(`test_s2e.py`)の84件は変えていない。
 - 製品の`dev-workflow`に`main`より前の処理が入らないことは、2026-11-26に、muslのreleaseを直す前の作りと比べて確かめた(`strace -f -e trace=rt_sigaction <bin> --version`で`rt_sigaction(SIGPIPE, NULL, …)`が無くなった。`.init_array`はgnu 0x10・musl 0x8)。製品へ印を置く変更を止めるのは、次の2つである。`scripts/test_native_s2e.py`は、マクロの展開の場所と、`link_section`・`.init_array`・`__mod_init_func`の場所(マクロの本体の中だけ)を確かめる。platformの単体テスト`inherited_sigpipe_is_recorded_before_main`は、初期化関数が呼ばれた回数(1回)を確かめる。`LoaderInitializer`(`native/ci/test_diff_snapshot.py`)は`environment_guard.rs`を名前で外し、印が「ある」ことしか見ないので、このファイルの登録は止めない。
@@ -1939,6 +2208,101 @@ CIの時間の見積り(推測。CIでは未測定):
   - 倍率が上端を超えるか、CIの機械が混むと、足りないおそれがある。上限の値は、ここでは変えない。
   - 177.0秒(自己検査を含まない)に同じ倍率を当てると約16〜23分で、Mac x86_64(Mac Intel)の`s2e`の2回目の見積り(推測)になる。Mac arm64とLinuxの機種には、この倍率は当たらない。どちらの見積りも、PRのCIの実測で確かめる。
 - 50分を超えるかどうかは、PRのCIで機種ごとの時間を記録して決める。超えるときは、内側の上限・ジョブの上限・`check_workflow.py`を同じPRで直す案を、設計に追記してレビューに通す。既存の上限は、理由と実測なしに変えない。
+
+### R4H-1の比較
+
+#550のhost-checkの6コマンドと9コマンドの引数の解析(旧`host-check.py`)は、製品CLIへ未登録・未配布の開発用実装である。
+[契約と決定](design.md#host-checkの実体の確かめと証明の6コマンドr4h-1)、[APIと入口](../native/README.md#host-checkの実体の確かめと証明r4h-1)を参照する。
+比較は、旧`host-check.py`(旧版)と、今回のソースから作った検査専用の入口`r4h_contract`を、同じ入力で順に動かして行う。
+生の終了コード・標準出力・標準エラー・ファイルの木(中身・種類・権限・残った一時ファイル)を比べる。
+
+必要な環境は次のとおり。
+
+- 比較器を動かすPythonは本家のCPython 3.10.11で、root以外の利用者であること。比較器は、このPythonで旧版を`-I -B`で起動する。違えば比較の前に止まる。旧版のSHA-256と、旧版が読み込む標準ライブラリの`.py`のSHA-256を確かめる(`r4h_fixtures/stdlib.json`)。CIは`actions/setup-python`で3.10.11に固定する。
+- 地域設定`en_US.UTF-8`があること(差を認めた場面が使う。無ければ止まり、skipにしない)。CIの`r4h`のジョブは、無ければ`locale-gen`で作る。
+- Linuxでは、疑似端末の場面にutil-linuxの`script`、`/etc/localtime`を差し替える場面に`unshare -rm`(利用者とマウントの名前空間)と`/etc/localtime`が要る。CIは`--require-userns`を付け、名前空間を作れなければ失敗にする。付けないときは、その18件を未実施と記録する。
+- 起動の途中の`SIGINT`の場面(Linuxだけ)は、孤児を引き取って回収するinitが要る。initの無い容器では失敗にする(`docker run --init`で流す)。
+- `requirements-dev.txt`の依存は、比較には要らない(比較器と旧版の`import`は標準ライブラリだけ)。
+
+```bash
+export CARGO_TARGET_DIR="$(mktemp -d)"
+(cd native && cargo test --locked -p dev-workflow-cli --example r4h_contract -- --skip environment_guard::)
+(cd native && cargo build --release --locked -p dev-workflow-cli --example r4h_contract)
+<本家 CPython 3.10.11 の python3> -B native/ci/check_r4h.py \
+  --fixture "$CARGO_TARGET_DIR/release/examples/r4h_contract" --require-userns
+```
+
+- 出力先はリポジトリの外に置く。ほかの機種は、その機械のRust対象名へ変える(CIは、`build`が作った2本が同じことを確かめてから、1回目の1本で流す。#516)。
+- `--skip environment_guard::`は、同じexampleに入ったS2Eのテストを外す。S2Eのテストは`s2e_contract`で流す(`r4h_contract`では、S2Eの入口の`SIGPIPE`の控えが無いので一部が落ちる)。
+- 比較器の引数は次のとおり。
+  - `--fixture`(必須): `r4h_contract`の絶対パス。不在・実行不能なら失敗にする。
+  - `--require-userns`: Linuxで、`/etc/localtime`を差し替える名前空間を作れなければ失敗にする。
+  - `--no-selftest`: 比較器自身の検査(`test_r4h.py`)を省く。省いたことを出力に出す。CIは付けない。
+  - `--only <名前の一部>`: 場面を絞って流す。合格の判定はしない(終了コードは0以外)。
+  - `--jobs <数>`: 同時に流す場面の数(既定は8とCPUの数の小さい方)。
+  - `--write-stdlib`・`--check-stdlib`: 標準ライブラリの一覧を作り直す・作り直した結果と同じかを確かめる。
+- 最後の行が`R4H-1: 合格`で、終了コードが0なら合格である。未起動・時間切れ・件数0は合格にしない。場面の組ごとの件数を、機種ごとに固定した値と完全一致で確かめる。
+
+件数(2026-11-28に、作業機のLinux x86_64と、Ubuntu 24.04の容器で、muslのreleaseの`r4h_contract`・本家CPython 3.10.11・非rootで流した値):
+
+| 区分 | Linux | Mac(固定した値。実機は未確認) |
+|---|---|---|
+| 通常の一致(組A 引数の解析・B `identity`と`same`・C `proof-get`と`proof-match`・D `probe-judge`・E `proof-write`と時刻・F 信号と出力の失敗) | 1,754件(A 1,063・B 119・C 173・D 57・E 244・F 98) | 1,717件(A 1,045・B 117・C 173・D 57・E 244・F 81) |
+| Linuxだけの印の場面 | 37件 | 流さない |
+| 相互の読み・境界の印・差を認めた場面 | 12件・3件・14件 | 同じ |
+| 旧テストの対応(`scripts/test_host_check.py`の14件) | 14件 | 同じ |
+| 比較器自身の検査(`test_r4h.py`) | 35件 | 35件 |
+| 比較の前提の外(①型が0個のTZif・②表を越える月) | ① 72件・② 8件 | 流さない |
+| 起動の途中の`SIGINT` | 6系列×3回 | 流さない |
+
+- 差を認めた場面と、比較の前提の外は、通常の一致の件数に数えない。
+- ①は、旧版の終わり方の組と回数を出力に出す。24.04の容器の1回では、SIGSEGV 56回・SIGABRT 2回・終了1(Rustと同じ4行)14回だった。旧版はどの回もファイルを作らなかった。Rustは72件とも終了1・4行の標準エラー・出力なしの固定の期待と同じだった。
+- ②は、旧版と比べず、Rustの証明の日時を固定の期待と照らす。
+- `check='import'`の場面で、旧版が`import time`で止まらずに新しい証明を書いた回は、新しい証明の日時だけを`check='date'`と同じ形(形式・実行の始めから終わりの間・時差が同じ)で、旧版とRustの両方に照らす。11-11 22:31の決定(実行ごとに変わる出力)の当て方で、差を認める話ではない。照らした回は`R4H-1: import time を通った回の日時を照らした: <場面>`の行を出す。`import time`で止まる回は、今までどおり全バイトで比べる。
+  - Macで`import time`が通る回があると見込んだのは、CIのMac x86_64の失敗(Native 46229998640のjob 141261831555。`E-import-name-bad-write`と見られる証明の、先頭200文字の後ろの違い)からの推測で、未確認である。Linuxでは、`IMPORT_FILES`の9件は`import time`で止まる。
+- 比較器自身の検査は、Macで落ちた所の直し(2026-11-29)で27件から35件になった。足した8件は、下のMacの未実施の確かめ4件と、`import time`を通った回の日時の確かめ3件と、ファイルの木の違う所の表示の確かめ1件である。
+  - 同じ直しで、リンクの権限の期待を機械ごとに決める形にした(Linuxは0o777、Macは作ったときのumaskで決まる`0o777 & ~umask`)。PR #560のCI(Native run 46215579627)で、Mac x86_64(job 141211642698)とMac arm64(job 141211642727)の両方が、同じ検査で、期待の0o777と実際の0o755が違って落ちたためである。
+  - CIのMac arm64で使う本家3.10.11は、`mkfifoat`を持たないと判断した。根拠は、公開の配布物`actions/python-versions`の3.10.11(3.10.11-11114431484)の`pyconfig.h`である。arm64(python.orgのuniversal2のpkg)は`/* #undef HAVE_MKFIFOAT */`で、x64は`#define HAVE_MKFIFOAT 1`だった(2026-11-29に読んだ)。
+  - そのため、Mac arm64では、比較器の木の写し(`copy_tree`)が名前付きパイプを写せない見込みである(推測)。自己検査は、`os.mkfifo`が`os.supports_dir_fd`に無い機械では、写せないことを確かめてから残りを比べる。比較で写す元に、名前付きパイプを置く場面は無い。
+  - PR #560のCIは、その前のリンクの権限の確かめで落ちたので、名前付きパイプの写しまで進んでいない。Macでこの道が通るかは未確認である。
+
+Macで未実施になりうる場面(2026-11-29の管理担当の判断。ほかの単位の前例と同じ扱い):
+- MacのAPFS(Macのファイルの仕組み)は、UTF-8でない名前の作成を`EILSEQ`で拒む。旧版にもRustにも渡せない入力なので、旧版とRustの差を認める話ではない。
+- 対象は、固定の一覧(`check_r4h.py`の`NON_UTF8_NAME_CASES`)の14件だけである。
+  - 通常の一致の12件: `B-odd-name`(組B 1件)・`E-realpath-surrogate`(組E 1件)・`F-python-env-0-surrogate`〜`F-python-env-9-surrogate`(組F 10件)。
+  - 差を認めた場面の2件: `F-approved-locale-get`・`F-approved-locale-write`。
+- 比較器は、場面の準備の前に、その場面が作るUTF-8でない名前を、場面の作業フォルダで実際に作ってみる。
+  - Mac(`sys.platform == 'darwin'`)で、作成が`EILSEQ`か`EINVAL`で拒まれたときだけ、その場面を理由つきの未実施にする。
+  - 作れたときは、名前を消して、そのまま流して比べる。
+  - ほかのerrno・ほかのOSの拒否と、一覧の外の場面の作成の失敗は、今までどおり失敗にする。Linuxでは未実施を認めない。
+- 未実施の場面は、`R4H-1: 未実施(Mac は UTF-8 でない名前を作れない): <場面>。名前 <バイト列>・errno <番号>(<名前>)`の行を1件ずつ出し、成功に数えない。
+- 件数の確かめは、組ごとに「流した数 + 未実施の数」を、機種ごとの固定の値と完全一致で比べる。
+  - Macの通常の一致の1,717件は、この和である。APFSで12件が未実施になれば、流すのは1,705件になる(推測。CIで確かめる)。
+  - 未実施が一覧の外・認めたerrnoの外・重複・Mac以外のときは、失敗にする(`check_not_run`)。
+  - 標準ライブラリの一覧を作る・確かめる道(`--write-stdlib`・`--check-stdlib`)は、未実施を捨てない。未実施の場面があるか、まねた回なら、一覧を書かず・照らさずに、未実施の行を出して止まる(まねた回は終了2、それ以外は「一覧は Linux で作る」として終了1)。
+- `R4H_SIMULATE_EILSEQ=1`は、LinuxでMacの拒否をまねる環境変数である。
+  - 比較器だけが読む。子の環境には入らず、Rustは読まない。CIでは設定しない。1のほかの値は止める。
+  - まねた回は、不一致が無くても合格にせず、最後の行を`R4H-1: 模擬の確かめ: 不一致なし(…。正式の合格ではない)`にして、終了2にする。
+  - 2026-11-29に作業機(hp-pc・Linux x86_64・`--jobs 4`・muslのreleaseの`r4h_contract`)でまねた回は、終了2・不一致0件だった。通常の一致は1,742件で、未実施は12件(B 1・E 1・F 10)、和は1,754件だった。差を認めた場面は12件と未実施2件だった。
+  - 同じ日の、まねない回は`R4H-1: 合格`で、通常の一致は1,754件・未実施は0件だった(件数は変わらない)。
+
+時間の記録(1回の比較。比較器自身の検査を含む):
+
+| 機械 | 時間 |
+|---|---|
+| 作業機(hp-pc)の22.04・負荷の平均20〜29 | 146.8秒 |
+| 作業機の24.04の容器・負荷の平均23 | 91.8秒 |
+| 作業機の22.04・負荷の平均3〜4(場面を60件足した後) | 116.7秒 |
+| 作業機の24.04の容器で4本を並べて5回ずつ(負荷の平均30〜40) | 1回219〜230秒(20回のうち19回が合格。落ちた1回は`E-store-slash`の日時の秒の揺れで、日時を伏せて比べる形に直した) |
+| 上の直しの後、同じく4本を並べて5回ずつ(負荷の平均 約28〜29) | 1回142〜236秒(20回とも合格) |
+| 場面を60件足した後(1,694件から1,754件)、同じく4本を並べて5回ずつ(負荷の平均13〜32) | 1回139〜238秒(20回とも合格) |
+
+- 1回の上限の見積り: 負荷の下の最大の238秒×8 = 約31.7分で、内側の上限35分に収まる。8は、S2Eが見積もったCIのMacの遅さ(手元の5.3〜7.9倍)の上端から取った。CIの機種ごとの時間は、PRのCIで測って記録する。
+- 比較器自身の検査のうち、プロセスと時間を扱う`test_r4h.FakeExecutables`・`test_r4h.Launcher`(9件)にも、#532の決まり(下の「負荷の下で何度も流す確かめ(stress-tests.py)」)を当てた。2026-11-29に、作業機(hp-pc・Linux x86_64)で`<本家 CPython 3.10.11> -B scripts/stress-tests.py --dir native/ci --repeat 100 --jobs 8 --load 8 --timeout 300 test_r4h.FakeExecutables test_r4h.Launcher`を流した。結果は、100回中、合格100回・失敗0回で、全体で249.1秒(1回の平均19.2秒)だった。
+  - 決まりの値(同時16・負荷16)を8にしたのは、2026-11-28 12:05の全体の管理担当の決まり(負荷の処理は8本まで・機械全体で同時に1本・1回15分まで)に合わせたためである。この決まりは作業機を11本の担当で分け合っていた時に決まり、担当を減らした後もそのまま当てる(2026-11-28 18:32の記録)。
+  - 2回目(Macの直しの後。`import time`を通った回の日時の確かめの2件を足し、`test_an_unchanged_fake_passes`に`subTest`を付けた後): 対象は11件(`FakeExecutables` 6件・`Launcher` 5件)である。2026-11-29に、作業機(hp-pc・Linux x86_64)で、同じコマンド(`<本家 CPython 3.10.11> -B scripts/stress-tests.py --dir native/ci --repeat 100 --jobs 8 --load 8 --timeout 300 test_r4h.FakeExecutables test_r4h.Launcher`)を流した。結果は、100回中、合格100回・失敗0回で、全体で272.1秒(1回の平均21.0秒)だった。同時8・負荷8にした理由は、上の行と同じ12:05の決まりである。
+- `native.yml`の必須ジョブ`r4h`・`r4h-universal`は、上限45分ずつである。`check_workflow.py`は、2つのジョブの欠落・機種・`needs`・上限・比較の前のPythonの手順の順を確かめる。`test_native_ci.py`の`R4HConnectionTests`は、exampleの単体検査の`--skip`・#516の形(`cmp`が1回だけ・比べるのは1回目だけ・2本が違えば比べない)・Macの署名とCPU・workflowの形・exampleが配布一覧に入らないことを確かめる。
+- R4H-1(#550)の`r4h`・`r4h-universal`を足した後の`native.yml`は、ジョブの定義が25個で、matrixを展開した実行が73件である(2026-11-29に、R4D-2(#484)の`r4d2`を含むmain `047c060`を取り込んだ後に数えた)。R4Hで増えたのは、`r4h`の定義1個・実行4件と、`r4h-universal`の定義1個・実行2件である。その前にR4D-2で増えたのは、`r4d2`の定義1個・実行4件である(main `8897476`の22個・63件から、main `047c060`の23個・67件へ)。
 
 ### R4Jの比較
 
@@ -2230,6 +2594,11 @@ CI の定義は `.github/workflows/native.yml` にある。対象と同じ OS・
   - 上限は 30 分である。`build.py r4d1 --platform <表の値>` が、`quality()` と同じ環境で比較のコマンドを 1 回流す。
   - 比較のテストがちょうど 1 件合格したことを確かめる。0 件・飛ばし・別のテストの合格・時間切れは、合格にしない。
   - `distribution` の `needs` には入れない。必須であることは、必須 CI の全ジョブの成功を確かめてから merge する決まりで担う。
+- `r4d3` のジョブ(R4D-3 #485)は、`r4d1` と同じ形で、`build` の後に 4 機種で R4D-3 の旧版との比較だけを流す。上限は 30 分で、`distribution` の `needs` には入れない。
+  - `build.py r4d3` は、比較のテストがちょうど 1 件合格したことを確かめる。自己検査の行は比較器の標準エラーに出るので、`build.py` では確かめず、比較のテストが確かめる。
+- `r4d2` のジョブは、`build` の後に、4 機種で R4D-2 の旧版との比較だけを流す([R4D-2 の比較](#r4d-2-の-json-と-reader-の比較))。
+  - 上限は 30 分である。`build.py r4d2 --platform <表の値>` が、`quality()` と同じ環境で比較のコマンドを 1 回流し、比較のテストがちょうど 1 件合格したことを確かめる。
+  - 比較のテストの実行物を 1 回作り、比較を 1 回だけ流す(配る実行物を 2 回作って比べるジョブではない。比較を 2 回流さない #516 の決まりと同じ)。`distribution` の `needs` には入れない。
 - CI は成果物までを作り、PR 作成や push はしない。段階 0b 以降も、配布への取り込みは人が行う。
 - S2L(#468)の検査用実行物`loop_state_fixture`も、`build`・`reproduce`の2回のビルドに`--example loop_state_fixture`で含める。各回で`check_loop_state.py`と`test_loop_state.py`を流す。
   - `quality()`は、各OSで1回、`check_loop_state_units.py`と`check_loop_state_mutations.py`を流す。
@@ -2281,7 +2650,7 @@ CI の定義は `.github/workflows/native.yml` にある。対象と同じ OS・
 - 時刻や絶対パスを出力全体から一括で消さない。時間切れを許される差にしない。
 - 時間切れでは、同じプロセスグループ(信号をまとめて送れるプロセスの集まり)へ終了信号を送り、直接の子を回収する。グループを抜けた子は停止の対象外。孫以降の回収は、その親か OS が受け持つ。
   - Mac で、プロセスグループへ送る信号が `EPERM` になったときは、直接の子が終わっていれば回収し、最大 5 秒、0.02 秒ごとに送り直す。送れたか、プロセスグループが無くなれば(`ESRCH`)戻る。5 秒たっても `EPERM` なら、今までどおり `PermissionError` を投げる。Linux などは待たずに投げる(#526・#527)。
-- Git の状態と、正常終了後の子プロセスの残存は、呼び出し側で `support_git.py`・`support_proc.py` を組み合わせて確かめる。補助は実行を隔離する仕組みではない。
+- Git の状態と、正常終了後の子プロセスの残存は、呼び出し側で `support_git.py`・`support_proc.py` を組み合わせて確かめる。補助は実行を隔離する仕組みではない。比較器の止め方・状態の読み・疑似端末の読み切りは、下の「[プロセスの扱いの補助(support_proc.py)](#プロセスの扱いの補助support_procpy)」にある。
 - `probe` に旧版は無い。補助のテストと `check_probe.py` が通っても、旧版との同等性を確認したとは扱わない。
 
 #### Mac のプロセスグループへの信号の EPERM(#526・#527・2026-11-26 の記録)
@@ -2294,13 +2663,56 @@ CI の定義は `.github/workflows/native.yml` にある。対象と同じ OS・
   - CI の 2 回は、TERM で終わったスタブの `sleep` が、引き取った先(launchd)で回収される前の一瞬に KILL が当たったと推測する(未確認。Mac で手元に再現していない)。2 回目で、後始末の KILL の時点に `EPERM` が消えていたことは、この見立てに合う。
 - 直し(`scripts/support_native.py` の `_signal_group`): 上の「旧版と Rust 版の差分テストの補助」の時間切れの箇条のとおり、Mac の `EPERM` だけを期限つきで送り直す。`EPERM` を「プロセスグループが無い」とは読み替えない。期限を過ぎても `EPERM` なら、止められない子か、回収されない終了済みの子(親がプロセスグループの外にいる)が残るとみて投げる。
   - `EPERM` が続くと、本線の KILL と後始末の KILL で 5 秒ずつ待ち、失敗が見えるまで最大約 10 秒かかる。
-  - 比較器が自分で `os.killpg` を呼ぶ所(例: `check_r4g.py`・`check_r4e.py`・`check_adopt_candidate.py`)は変えていない。Mac で同じ `EPERM` が起きうる(推測。CI で落ちた記録は #526・#527 のほかに見ていない)。#532 で、止め方の共通の補助にまとめるときに扱う。
+  - 比較器が自分で `os.killpg` を呼ぶ所(例: `check_r4g.py`・`check_r4e.py`・`check_adopt_candidate.py`)は変えていない。Mac で同じ `EPERM` が起きうる(推測。CI で落ちた記録は #526・#527 のほかに見ていない)。#532 で、R4G・`test_r4g.py`・R4E・R4C・R4B の送信を `support_proc.signal_group` に移した(下の「プロセスの扱いの補助(support_proc.py)」)。ほかの比較器の同じ形は #557、S2E の比較器は #540 で扱う。
 - テスト: `scripts/test_support_native.py` に 6 件を足した(27 件から 33 件)。
   - `SignalGroupTest`(5 件): 偽の時計と偽の `killpg` で、Mac の `EPERM` を送り直すこと・期限で投げること・Linux では待たないこと・`ESRCH` では送り直さないことを確かめる。
   - `MacZombieGroupTest`(1 件。`/proc` を読むので Linux だけ): 回収前の直接の子だけが残るプロセスグループを本物のプロセスで作り、Mac の規則(全員がゾンビなら `EPERM`)を `/proc` でまねた `killpg` で、`run_command` が例外を投げずに戻ることを確かめる。
   - 直す前の `support_native.py` では、4 件が `AssertionError` で落ちることを確かめた。
   - わざと入れる誤り(変異)で確かめた: 送り直しをやめる・Mac の確かめを外す・`EPERM` で送り直さずに戻る・`process.poll()` を外す・期限の確かめを外す、の 5 つのどれでも、名前を挙げたテストが `AssertionError` で落ちる(Issue #526 の完了条件 2)。
 - `scripts/test_support_native.py` は CI では流れない(全回帰テストで、Linux でだけ流れる)。Mac の実機の動きは、PR の CI の Mac の `r4c`・`r4c-universal` の自己検査で見る(この記録を書いた時点では未確認。時々しか起きない揺れなので、1 回の合格だけで直ったとは扱わない)。
+
+### プロセスの扱いの補助(support_proc.py)
+
+`scripts/support_proc.py` は、プロセスの不在の確かめと片付け(#388)に加えて、比較器の止め方・状態の読み・疑似端末の読み切りを持つ(#532)。標準ライブラリだけを使い、ほかの `support_*.py` を読み込まない。`native/ci` の比較器は、`Path(__file__).resolve().parents[2] / 'scripts'` を `sys.path` に足して読み込む。
+
+| 関数 | 使い方と確かめる内容 |
+|---|---|
+| `signal_group(pgid, number, *, reap=None)` | `os.killpg` と同じに送る(Linux の動きは同じ)。最初の `ESRCH` は `ProcessLookupError` を投げる。Mac の `EPERM`(送れる生きたプロセスが無いプロセスグループ。回収前の終了済みだけが残るプロセスグループ)だけ、`reap` を呼び、0.02 秒ごとに最大 5 秒(`ZOMBIE_GROUP_WAIT`)送り直す。送り直しで `ESRCH` になれば戻る。期限を過ぎても `EPERM` なら投げる |
+| `group_gone(pgid, *, wait=ZOMBIE_GROUP_WAIT, reap=None)` | 信号 0 でプロセスグループの有無を読み、`(不在か, 見た結果)` を返す。`EPERM` を不在と読まない。Mac の `EPERM` だけ `wait` 秒まで読み直す |
+| `process_state(pid)`・`DEAD_STATES` | 状態の 1 文字(Linux は `/proc`、ほかは `ps`。1 回の読み)。`DEAD_STATES` は `None`・`Z`・`X`(回収の途中)を死んだと読む |
+| `wait_state(pid, accept, timeout, *, read=None)` | 0.005 秒ごとに読み、`(合ったか, 最後の状態)` を返す。例外は投げない(失敗の文は呼び出し側が決める) |
+| `read_until_marker(master, slave, finished, *, prefix, select_wait, deadline=None, marker_timeout=None)` | 疑似端末を目印で読み切り、`MarkerRead(data, reason, errno, written)` を返す。子の終わりを `select` の前に読み、`select` が空で終わっていたときだけ目印を書く。例外は投げない |
+
+- 使い分け:
+  - `assert_absent_now` は、製品が「止めて回収した」と返した直後の確かめで、生きていれば待たずに失敗にする(`EPERM` は OS を問わず 1 秒だけ確かめ直す)。
+  - `group_gone` は、比較器が止めた後のプロセスグループの確かめで、孫の終了済みを引き取った側が回収するのを待つ(Mac だけ 5 秒)。
+- 試す信号(比べる場面そのものの信号)には `reap` を渡さない。止めるための送信(時間切れ・例外・`finally`)で、この後に直接の子を回収する所は `reap=process.poll` を渡す。
+- `scripts/support_native.py` は、ほかの補助を読み込まない決まりなので、`_signal_group`(#526)をコピーとして持つ。最初の `ESRCH` の扱い(`_signal_group` は黙って戻り、`signal_group` は `ProcessLookupError` を投げる)のほかは同じ動きをすることを、`scripts/test_support_proc.py` の `SignalGroupParityTest` が確かめる。
+- `scripts/test_support_proc.py` の `KillpgCallSitesTest` は、移した比較器(R4A の残り・R4U・R4G・`test_r4g.py`・R4E・`test_r4e.py`・R4C・R4B)に、`PermissionError` か `OSError` を受け止める `try` の本体の外に、`signal_group` を通さない `os.killpg` が無いことと、ファイルごとの `signal_group(` の数と `reap=` の数を確かめる。
+- R4A の残りの `kill_group`・`group_alive` は、記録したプロセスグループの番号が使い回されて他人のプロセスグループになったときに、止めたり残っていると数えたりしないため、`PermissionError` を「自分の子のプロセスグループではない」と読む。この決まりは変えていない。
+
+#### 負荷の下で何度も流す確かめ(stress-tests.py)
+
+- プロセスと時間を扱う自己検査を足すか直すときは、`scripts/stress-tests.py` で、同時 16・負荷 16(作業機の 16 CPU の 2 倍の混み)で、100 回以上流して失敗 0 を確かめる(#532)。
+  - 例: `python3 -B scripts/stress-tests.py --repeat 200 --jobs 16 --load 16 test_support_proc.ProcessStateTest`
+  - `native/ci` のテストは `--dir native/ci` を付けて、`test_r4g.Comparator.<テスト>` の形で渡す。R4A の残りの自己検査は、本家 CPython 3.10.11 で道具を起動し、`R4A_REST_FIXTURE` を渡す(子は道具を動かした Python で流れる)。
+  - 1 回ずつ別のセッションで流し、終わった後と時間切れ(`--timeout`。既定 3600 秒)のときに、その回のプロセスグループへ SIGKILL を送り、直接の子を回収する(孫の回収は、その親か OS が受け持つ)。`--load` の負荷の子は 1 つの別のプロセスグループで動かし、終わりに止めて、`group_gone` で残りが無いことを確かめる。
+  - 全部合格なら終了 0、1 回でも落ちれば(時間切れも)終了 1。止める合図を受けたときは 130(負荷のプロセスグループが残れば 1)。
+- 1 回あたり 1% で落ちる揺れを、200 回で 87%、100 回で 63% の確率で見つける。移す前のコードでも同じ混みで流して比べる。移す前も 0 回なら、その混みが元の揺れを起こせるとは言い切らない。
+- 道具の自己検査は `scripts/test_stress_tests.py`(5 件)。
+
+#### 比較器の止め方を共通の補助にまとめた(#532・2026-11-28 の記録)
+
+- 2026-11-23〜26 に、CI の揺れの Issue が 10 件できた(Rust の入れ直しの #509・#523 を含む)。比較器の自己検査の揺れの多くは、止め方・生死の確かめ方・疑似端末の読み切り方を、比較器ごとに別々に書いていたことによる(#511・#519・#522・#524・#526・#531 の直し。状態の文字を 2 回読んで比べない形は、製品の loop-selftest の #435 でも直した)。
+- 移した所: `signal_group(` は 30 か所(R4G 11・`test_r4g.py` 2・R4C 13・R4E 3・R4B 1)、うち `reap=` は 20 か所。R4A の残りの信号 0 の確かめ 1 か所を `group_gone` へ、R4A の残りと R4U の目印の読み切りを `read_until_marker` へ、R4G の状態の読みを `process_state`・`wait_state` へ移した。R4E の自己検査の孫の止まりの確かめは、`DEAD_STATES` で決める形にした(Linux の `/proc` は回収の途中に `X` を出すため)。
+- 比べる中身・ケース・件数・上限の秒数は変えていない。移す前と移した後で、比較器の自己検査の件数(`test_r4a_rest.py` 117・`test_r4u.py` 86・`test_r4g.py` 63・`test_native_r4g.py` 66・`test_r4e.py` 58・`native/ci/test_adopt_candidate.py` 66・`test_r4b.py` 16)と、手元の比較(R4A の残り 2034/2034・R4E 810 件・R4B 合格〈自己検査 16・旧版のテスト 46・追加の比較 23〉・R4U 508/508)は同じだった。
+- 負荷の下の確かめ(作業機の Linux x86_64・同時 16・負荷 16):
+  - 揺れた自己検査 4 つ(R4U の `PtyReaderTests`・R4A の `PtyReadAll`・R4G の `test_process_report_collects_the_state_and_says_when_missing`・R4E の `TimedOutRuns`)は、移す前と移した後のどちらでも、100 回ずつ流して失敗 0 だった。移す前も 0 回なので、この混みが元の揺れを起こせるとは言い切らない。
+  - 共通の補助のテスト 3 クラス(`ProcessStateTest`・`ReadUntilMarkerTest`・`MacZombieGroupTest`)は、移した後に 200 回流して失敗 0 だった(移す前は関数が無いので流していない)。
+- テスト: `scripts/test_support_proc.py`(37 件)と `scripts/test_stress_tests.py`(5 件)を足した。直す前のコードでは、`test_support_proc.py` の足したテストが `AssertionError` で落ちることを確かめた。
+- わざと入れる誤り(変異)22 通りで、名前を挙げたテストが `AssertionError` で落ちることを確かめた(Issue #532 の完了条件 2)。
+- Mac で揺れが減ったかは未確認。merge の後の main の push の CI と、その後の PR の CI で、移した比較器の自己検査が落ちたら新しい Issue にする。移さなかった所(`diff_snapshot_fixtures/`・`loop_state_*`・`check_loop_state.py`・`test_loop_state.py`・`run_units.py`・`test_git_config_digest.py` の `killpg`、時間に頼る疑似端末の読み)と、#511・#513 の自己検査を `stress-tests.py` で流して揺れを測ることは #557、S2E の比較器は #540 で扱う。
+  - D2(#542)の `native/ci/check_d2.py` が直接呼ぶ `os.killpg`(2 か所)も移さなかった。`check_d2.py` は Linux の `d2` のジョブだけで流れる(`build.py` の `d2_probe` は `linux` が真のときだけ呼ぶ)ので、Mac の `EPERM` に当たらない。ほかの比較器の同じ形は #557 で扱う。
 
 ### タスク保存先の比較(段階 1a)
 
@@ -2383,6 +2795,121 @@ python3 -B scripts/check_plugin_install.py --root .
 | 今回の Mac 実機への再導入 | 未確認。段階 0b の実機記録は [README.md](../README.md#e-rust-版を試す段階-1b) に分けて残す |
 | Linux カーネル 5.6・macOS 11 の最低 OS | 実機では未確認。入口の版の判定と、現在の CI 環境での検査とは分ける |
 | 公開する最終 commit の Native CI・Distribution launch・全回帰テスト | この時点では未実行。配布元 CI の成功を代わりに使わない |
+
+### D2の検査
+
+#542(D2)で、`loop.sh`の`DEV_WORKFLOW_ENGINE=rust`の経路を検査する。設計と管理担当の回答は [docs/design.md](design.md#loop-stateとenvironment-guardの配布d2)、比較器の群は [native/README.md](../native/README.md#製品への登録と新しい読み込み器d2) にある。
+
+| 検査 | 置き場 | 確かめること |
+|---|---|---|
+| loop-selftestのrustの単位 | `scripts/run-loop-selftest.py --engine rust`・`run-all.py`の`loop-rust:`の単位 | 全52節を`LOOP_SELFTEST_ENGINE=rust`で流す。節ごとの扱いと「D2: 」で始まる確かめの件数・置き換えた legacy の確かめの件数は`scripts/loop-selftest-rust.tsv`に固定し、`run-all.py`が節ごとに、rustの件数から足した件数を引き、置き換えた件数を足した数がlegacyの件数と同じかを確かめる |
+| `python3`の包み | `loop-selftest.sh`の`$SAFEBIN/python3` | 新しい読み込み器と旧版のguard・loop-stateの起動を記録する。`DEV_WORKFLOW_ENGINE`がrustでない起動の新しい読み込み器と、rustの起動の旧版の起動が無いことを最後に確かめる(合格のときは件数を増やさない) |
+| 読み込み器の単体 | `scripts/test_loop_startup.py`の`NativeLoaderTests`・`HookStaysLegacyTests` | `RLIMIT_FSIZE`(戻ったこと・上げられない・戻せない)・FIFO・リンク・8 MiBを超える・読む途中の差し替え・封の前の書き換え・`MFD_EXEC`の`EINVAL`・memfdを作れない・実行できない・時間切れの印と信号・`KeyboardInterrupt`・`LC_CTYPE`・fd 7と照合のパイプ・2回目の`bootstrap`の後の確かめ・hookをRustへ向けたわざと壊したコピー |
+| 混在 | `scripts/test_native_mixed_state.py`(旧 guard のテストの`scripts/test_environment_guard.py`とは分けた。あちらの全メソッドはS2Eの比較器の対応表が数えるため) | 配る実行ファイル(`SHA256SUMS`で照らしてコピーする)が書いた控えを、旧guardの直接の形・固定の読み込み器・`host-check.py`が照合でき、逆も照合できる |
+| 起動時の検査 | `scripts/test_native_launch.py` | `launch.sh`の模擬の全場面(Macの組と入口の位置の失敗を除く)で、`loop.sh`の`native_check`が同じ判定をする |
+| 配布と導入 | `scripts/check_dist_launch.py`・`scripts/check_plugin_install.py`・`scripts/test_setup.py`・`scripts/test_native_distribution.py` | 新しい3コマンドをrustで起動し(Python 3.10系なら旧版の使い方とバイト列まで比べる)、未設定・`legacy`は終了2のまま。`setup.sh`のコピー(元の配布元を移した後)とリンクの導入で、rustの経路が保持したコピーから起動し、使う直前の改変を拒む |
+| 旧版との比較 | `native/ci/check_d2.py`(CIの`d2`) | 新しい読み込み器を経た製品と、旧版の`loop.sh`の起動の形 |
+
+#### loop-selftestの節の扱い(3つの分類)
+
+- 52節のうち51節が「同じ期待で通る」(`same`)、stopsの1節が「Rustに同じ故障を入れる検査へ置き換える」(`replace`)である。「legacyだけ」(`legacy`)の節は無い。
+  - stopsで置き換えたのは、skillsだけをコピーした`bin`の無い配置の2件(legacyは`plugin-root`と終了20)である。rustは起動時に元の配布物の`bin`を照らすので、同じ配置で`native`と終了20になる(rustを選んだときだけの動きで、旧Python版との差ではない。管理担当の判断。2026-11-28)。rustの単位では、終了20・`ERROR [native]`の1行・補助CLIも読み込み器も起動しないことを「D2: 」の3件で確かめる。`bin`も置いた配置(`setup.sh --copy`と同じ)は、両方のエンジンで`plugin-root`と終了20を確かめる。
+- 実装の前(HEAD `4b6ec04`)のlegacyの単位は、PASS 3615件・FAIL 0件だった(2026-11-28。この作業機・git 2.56.1・Python 3.10.12・`-j 4`・946.7秒)。
+- D2でlegacyの単位に足した確かめは3件で、legacyの単位の件数は3618件になる。
+  - stopsの`bin`も置いたコピーの配置の2件(上)。
+  - argvの1件: 利用者がexportした`ENGINE`を、変えずに子へ渡す(`loop.sh`の内部の値は`LOOP_NATIVE_*`の名前にした)。
+  - ほかの確かめの数と期待は、D2の前と同じにした。段階1bの期待(空・未知の`DEV_WORKFLOW_ENGINE`の30)は、Q3のAのとおり2へ直した。
+- rustの単位だけで足した確かめ(名前が「D2: 」で始まる)は132件である。rustの単位の件数は、legacyの単位の件数から置き換えた2件を引き、132件を足した数になる。
+
+| 節 | 足した件数 | 確かめること |
+|---|---|---|
+| stops | 46(置き換えた legacy の2件を除く) | `bin`の無い配置で`native`と終了20(上)。エンジンの誤りとホストの中が重なると`[engine]`と終了2。起動時の検査の8場面(`SHA256SUMS`の欠け・リンク、CPUのフォルダのリンク、実行ファイルの欠け・実行できない・違う、別のCPU、最低の版の未満)で、`loop.sh`は`native`と終了20、`launch.sh`は同じ文と終了1 |
+| link | 4 | `setup.sh --link`の配置で、開始時はcloneの実行ファイル、後は保持したコピー。コピーの実行ファイルの改変を拒む |
+| argv | 3 | hookは旧guardのコピーと固定の読み込み器のまま。Rustが書いた控えを、旧guardの固定の読み込み器とhookの判定器が照合できる |
+| between | 16 | 一方のエンジンが書いた最後に照合に通った状態を、もう一方のエンジンが読む(両方の順)。一方の`--prove-host`の証明が、もう一方で一致する |
+| environment | 63 | コピーの実行ファイルの1バイト・リンク・FIFO・8 MiBを超える大きさ(完了条件4)と、元の配布物の実行ファイル・`SHA256SUMS`の改変。2回目の`bootstrap`の前の改変で、両方のエンジンが同じ文と終了20(完了条件5)。開始時の2か所は元の配布物、後はこの実行の保持したコピーを同じSHA-256で照らし、過去の状態領域の実行ファイルを使わない |
+
+#### 配る実行物の出所(Task 3.1)
+
+配布元は [Native CI run 46266768677](https://github.com/Yuki-Maeda-valour/workflow/actions/runs/46266768677) の `native-dist.tar`(`distribution` のジョブ。成果物の番号 15320803654。SHA256 `e07046873651c44605b4e3128f8795e38465261139918eea57783cf3b612380b`)である(task/rust-d2 の `dd43985ae360115ae191e6362544bad3897e108d`。R4H #550 を含む main `4432567` を取り込んだ commit・`workflow_dispatch`)。tar を新しい空のフォルダに展開し、5 ファイルが `SHA256SUMS` の照合に通ることと、`build-info.json` のソース入力の SHA256 が取り込んだ後の作業ツリーで `source_input_hash.py` を流した値と同じことを確かめた。次の 5 ファイルを同時に取り込む。手元で作ったファイルを混ぜない。
+- 必須ジョブの結果: attempt 1 で completed・success。77 ジョブすべて成功した(流し直しなし)。
+- 前に取り込んだ物(Native CI run 46239619366 の `native-dist.tar`。SHA256 `ac53f81b6ab3a56780c1aa92426f141e3720e15db4aca018fff3f69571766187`。ソースは `5bf8634b46394d4da5e1f555180151a285db7c81`・ソース入力の SHA256 `43d2ed5976c18000563401700c8639743dd3b9bf04848825dab041d152007b9d`)は、R4H #550 の取り込みで `native/` の製品のソースが変わったので、この物に置き換えた。
+
+| `plugins/dev-workflow/bin/dev-workflow/` 内のファイル | 権限 | 大きさ | SHA256 |
+|---|---|---|---|
+| `linux-x86_64/dev-workflow` | `0755` | 2,425,720 B | `4c9d55bdc742a386aca9796bbe6200ecdafd7ad2de52399761b1fe2dd933b77a` |
+| `linux-arm64/dev-workflow` | `0755` | 2,036,056 B | `00bd7bbda0050c56e8c0dd9008f46baf9193e949a6920d00e9bec788da74c6aa` |
+| `macos-universal/dev-workflow` | `0755` | 4,190,208 B | `0d004b41689c63b6a0e2f8a754efc48ea72cd69e1d64cbccc0270fabdf500bde` |
+| `SHA256SUMS` | `0644` | 278 B | `bea652abb54b734a96aa08af975cdd3dcb973cbee210f79d1997ab383579cdde` |
+| `build-info.json` | `0644` | 12,770 B | `310d3bd98ed84bf146fc0e8a0c5a27a33e0d311a1366a942e199765f52388be8` |
+
+| 出所の記録 | 値 |
+|---|---|
+| ソースの commit | `dd43985ae360115ae191e6362544bad3897e108d` |
+| `native/` のソース入力の SHA256 | `edfbae69ae8e0ed9bc63bb8291e91acdf31b34e382520697131a0244e1bfe813`(取り込んだ後の作業ツリーで `source_input_hash.py` を流した値と同じ) |
+| `native/Cargo.lock` の SHA256 | `de49321f39814160446e77b1b7068d7b962dc58265ae6fc1f3ac7129b0faf211` |
+| `rustc` | `rustc 1.99.1 (58cf8f9c3 2026-10-13)` |
+| `native-dist.tar` の SHA256 | `e07046873651c44605b4e3128f8795e38465261139918eea57783cf3b612380b` |
+
+- 3本の合計は 8,651,984 B で、段階 1b(1,834,576 B)より 6,817,408 B 増えた。Mac共通は 4,190,208 B で、新しい読み込み器の上限 8 MiB(8,388,608 B)以下である(Q1 の条件)。
+- guardの観測1回の量と時間(完了条件10。2026-11-28・この作業機。前に取り込んだ物で測った。今回の3本も大きさは同じ):
+  - 取り込んだ後のプラグインのファイルは114個・13,065,852 B(`__pycache__`を除く)。観測1回で数える量の最大は、その3倍(配布元・導入先・marketplaceの配布元)の39,197,556 B(37.38 MiB)で、48 MiB以下(全体の上限64 MiBまで26.62 MiBの余裕)である。
+  - 専用の`CLAUDE_CONFIG_DIR`へ実際に導入し、その一覧(dev-workflowの1行)を`--inventory`に渡した`bootstrap`の後の`verify`は、Rustが0.199秒(起動の後の最初)・0.193秒・0.158秒、旧Pythonが0.180秒・0.245秒・0.254秒だった(`bootstrap`はRust 0.614秒・旧Python 0.556秒)。どれも7.5秒以下である。実行ファイルを含む木は2つ(この導入では、marketplaceの配布元が配布元と同じリポジトリ)。
+- CIのジョブの時間(run 46266768677。UTC)。上限は `d2` が150分、`d2-universal` が90分である。`distribution` は 17:16:14〜17:16:51(37秒)だった。前に取り込んだ物の run 46239619366 では、4本が9分49秒〜15分38秒だった。
+
+| ジョブ | 時間 | 上限との余裕 |
+|---|---|---|
+| `d2 (linux-x86_64)` | 14:17:45〜14:29:28(11分43秒) | 138分17秒 |
+| `d2 (linux-arm64)` | 14:20:02〜14:35:07(15分5秒) | 134分55秒 |
+| `d2-universal (macos-arm64)` | 16:44:36〜16:53:40(9分4秒) | 80分56秒 |
+| `d2-universal (macos-x86_64)` | 16:21:41〜16:37:44(16分3秒) | 73分57秒 |
+
+#### 流し方
+
+リポジトリ直下から流す。配る実行ファイルは、リポジトリの`plugins/dev-workflow/bin/dev-workflow/`のものを`SHA256SUMS`で照らして使う(`DEV_WORKFLOW_TEST_NATIVE_BINARY`を使うのは`check_d2.py`だけ)。
+
+```bash
+python3 -B scripts/run-loop-selftest.py --engine rust                 # rust の単位(全節)
+python3 -B scripts/run-loop-selftest.py --engine rust environment link  # 選んだ節だけ
+python3 -B scripts/run-tests.py test_loop_startup.py test_native_mixed_state.py test_native_launch.py test_setup.py
+python3 -B scripts/check_dist_launch.py --root .
+python3 -B scripts/check_plugin_install.py --root .
+```
+
+- 全回帰テスト(`run-all.py`)は、legacyとrustの両方の単位を流す。結果の行は7行(`結果(run-loop-selftest.py の rust の分)`を足した)。
+- 全回帰テストの全体の時間は 969.2 秒だった(2026-11-29・段 B〈D2 の 2 つ目の作業。`loop.sh`・検査・文書を変え、配る実行物を取り込んだ〉の作業ツリー〈基準 `4b6ec04`〉・容器の入口・使い回しなし)。1,800 秒(容器の入口の上限 3,600 秒の半分。超えたら流す節を絞るかを決める値)を下回った。`結果(` の内訳の行は控えていない。
+- 2026-11-28の作業の途中の試し(手元で作った実行ファイルを検査用のコピーにだけ置いた。合格には数えない。配る実行物を取り込んだ後に流し直して記録する):
+  - D2の確かめを足す前のrustの単位: PASS 3614件・FAIL 1件(stopsの`setup.sh --copy`の治具。上のとおり直した)・`-j 5`で1048.5秒。
+  - D2の確かめを足した後(legacyとrustを`-j 4`ずつ同時に流した。load の平均 30〜80): legacyの単位はPASS 3615件・FAIL 0件・2111.4秒(`python3`の包みの記録の確かめも合格)。rustの単位はPASS 3733件・FAIL 1件・2100.2秒。
+    - 落ちた1件は、killの節の`KILL(longsleep): イテレーションが始まらない`(背景の`loop.sh`がイテレーションを始めるのを30秒待つ確かめが、混んだ機械で時間切れになった)。killの節だけをrustで流し直すと、PASS 76件・FAIL 0件(legacyと同じ件数)だった。
+    - 節ごとの確かめの数は、killの節を除き、rustから足した件数を引くとlegacyと同じだった。「D2: 」の確かめの件数は表と同じだった。
+    - この試しは、上の3件(legacy)と`bin`の無い配置の置き換えを足す前のものである。
+
+#### 負荷の下の確かめ(#532 の決まり)
+
+D2で足したか直した「プロセスと時間を扱う自己検査」を、`scripts/stress-tests.py`で負荷の下で何度も流した。7回の呼び出しの全部で、失敗は0回だった。
+
+- 流した日と環境: 2026-11-29・この作業機(Linux x86_64・16 CPU)・Python 3.10.12・作業ブランチの先頭 `06af063`(main `047c060` を取り込んだ後)。
+- 混み: 全担当の決まり(2026-11-28 12:05)の上限の、同時8・負荷8にした(#532 の例の同時16・負荷16より軽い)。機械全体で同時に1本だけ流し、始めと終わりを共有の記録に書いた。
+- 上限: 1回の上限は300秒(`--timeout 300`)。1回の呼び出しは15分(`timeout 900`)までにし、収まらない見込みのものはクラスごとに分けた。
+- コマンド(リポジトリ直下から): `python3 -B scripts/stress-tests.py --repeat <回数> --jobs 8 --load 8 --timeout 300 <名前…>`
+
+| 呼び出し | 名前(`scripts`の下のunittestの名前) | 回数 | 失敗 | 時間(1回の平均) |
+|---|---|---|---|---|
+| 1 | `test_loop_startup.NativeLoaderTests`(14件)・`test_native_mixed_state`(1件)・`test_setup.SetupTests.test_rust_loop_path_runs_from_the_held_copy_after_copy_and_link_installs`・`test_run_loop_selftest.RunLoopSelftestTest`のrustの5件(`test_rust_engine_`で始まる3件・`test_legacy_only_sections_are_not_run_in_the_rust_unit`・`test_compare_engines_counts_added_and_removed_checks`) | 200 | 0 | 149.0秒(6.0秒) |
+| 2 | `test_native_launch.NativeLaunchMockTest`(32件。全場面で`native_check`との判定の比べを足した) | 100 | 0 | 355.7秒(27.6秒) |
+| 3 | `test_loop_startup.HookStaysLegacyTests`(1件) | 100 | 0 | 393.1秒(30.4秒) |
+| 4 | `test_loop_startup.StartupShellTests.test_compared_record_replacement_cannot_become_the_next_baseline`(差し込む所を2つに直した) | 100 | 0 | 730.4秒(56.5秒) |
+| 5 | `test_check_dist_launch.DistLaunchTest`(24件。旧版の使い方を作る準備と、3コマンドの2件を足した) | 100 | 0 | 698.2秒(54.0秒) |
+| 6 | `test_run_all.RunAllTest`(29件。治具にrustの単位の表を足し、結果の行を7行に直した) | 100 | 0 | 262.7秒(20.3秒) |
+| 7 | `test_run_all.RunAllReuseTest`(29件。同じ) | 100 | 0 | 467.0秒(36.2秒) |
+
+- 選び方: D2の差分で足したか直したテストのうち、子のプロセスを起こすか、時間の上限か信号を扱うものを選んだ。
+- 選ばなかったもの:
+  - 子を起こさない確かめ: `test_native_distribution.py`の`NativeD2DistributionTest`・`test_run_loop_selftest.py`の`RustTableTest`・`test_native_s2e.py`・`test_pr_procedure.py`・`native/ci/scripts/test_native_ci.py`のD2の分(`build.py`の呼び出しを模擬で置き換える)。
+  - 期待の値だけを直した`test_check_plugin_install.py`と、注記だけを直した`native/ci/test_diff_snapshot.py`。
+  - 比較器(`check_d2.py`・`check_s2e.py`・`check_loop_state.py`)はCIの比較で流れる物で、自己検査ではない。
+- どれも新しく足したか、D2で期待を直したテストなので、#532のような「移す前のコード」と同じ混みで比べることはしていない。
 
 ### Git 設定の観測を移行へ引き継ぐテスト(#283)
 
@@ -2510,6 +3037,7 @@ python3 -B scripts/run-all.py --reuse-file PATH    # 使い回しの記録の置
 |---|---|---|---|
 | unittest | `run-tests.py` の全ファイルとシャード(1 つのテストのファイルを分けた、別々に流す単位) | `unittest:<ファイル>`(分けたときは `unittest:<ファイル>[<番号>/<数>]`。番号は 1 から) | `unittest <ファイル>`(分けたときは `unittest <ファイル> [<番号>/<数>]`) |
 | loop-selftest | 全部の節と、節の外だけのプロセス | `loop:<節>`・`loop:(節の外だけ)` | `loop-selftest <節>`・`loop-selftest (節の外だけ)` |
+| loop-selftest の rust の単位(D2・#542) | `scripts/loop-selftest-rust.tsv` で legacy だけでない節と、節の外だけのプロセス | `loop-rust:<節>`・`loop-rust:(節の外だけ)` | `loop-selftest rust <節>`・`loop-selftest rust (節の外だけ)` |
 | implement-guard-selftest | 下の「implement-guard の分け方」の単位 | `implement-guard:<単位>`(1 本のときは `implement-guard`) | `implement-guard-selftest.sh --only <単位>`(1 本のときは `implement-guard-selftest.sh`) |
 | diff-snapshot-selftest | 1 本 | `diff-snapshot` | `diff-snapshot-selftest.sh` |
 | review-agent-selftest・implement-agent-selftest | 枠の外で 1 本ずつ | `review-agent`・`implement-agent` | `review-agent-selftest.sh`・`implement-agent-selftest.sh` |
@@ -2669,7 +3197,7 @@ python3 -B scripts/run-all.py --reuse-file PATH    # 使い回しの記録の置
   - 失敗も記録する。同じ鍵で後から落ちたら、前の合格は使わない(混んだ機械では、同じ中身でも時間切れで落ちることがある)。
   - 範囲が決まらない単位は、いつも流す。
 - 新しく流す理由は、単位ごとに 1 つ: `範囲が決まらない`・`前の回が失敗`・`記録が無い`・`道具の版が違う`・`環境変数が違う`・`入力のファイルが違う`。
-- 部ごとの件数は、使い回した単位の結果も含めて照らし合わせる(`結果(` の 6 行と `異常:` の決まりは同じ)。
+- 部ごとの件数は、使い回した単位の結果も含めて照らし合わせる(`結果(` の 7 行と `異常:` の決まりは同じ)。
 - 流し終えた後に、入力の一覧をもう一度取る。範囲の部品のハッシュ値が流す前と同じ単位だけを、流す前の鍵で記録する。
   - 流している間に入力が変わった単位は、どちらの中身を確かめたかが分からないので、記録しない。
   - 流している間に Python が書く `__pycache__` の下は、比べるときに除く。
@@ -2705,7 +3233,7 @@ python3 -B scripts/run-all.py --reuse-file PATH    # 使い回しの記録の置
 - `m` が 1 以上なら `新しく流す理由: <理由> <数> 個・…`(0 個の理由は出さない)。
 - 使い回した単位ごとに、元の順で `使い回し <秒> 秒  <表示名>  <件数>`(秒は記録の値)。
 - `<m> 個の単位を、同時に <j> 個まで流す(枠の外: <名前の並び | なし>)` は、新しく流す単位だけを数える。
-- `結果(` の 6 行の前に `使い回した単位: <n> 個 / 新しく流した単位: <m> 個`。
+- `結果(` の 7 行の前に `使い回した単位: <n> 個 / 新しく流した単位: <m> 個`。
 - 最後の行は、`n` が 1 以上で合格なら `結果: 合格(<n> 個の単位は使い回した)/ <秒> 秒`。`n` が 0 なら `結果: 合格 / <秒> 秒`。不合格の行は同じ。
 - `--plan --reuse` は、`計画:` の行の後に、使い回しと理由の行と、使い回す単位ごとの `使い回し  <表示名>` を出す。始める順の一覧には、新しく流す単位だけを並べる。単位のプロセスを始めず、記録も書かない。
 - `--reuse` の無い回の出力は変わらない(使い回しの行・注意の行を出さない。記録を書けないときの `注意:` だけは、重みと同じく出す)。
@@ -2787,16 +3315,17 @@ bash scripts/run-all-container.sh [--commit <rev> | --worktree] [--image <名前
 - 失敗したプロセスの出力は、最後にまとめて出る。
 - 限界: 入れ子の実行で、内側の別のグループの子孫が合図を無視すると、外側の SIGKILL の後に残ることがある。そのときは、残ったプロセスを pid を指定して止める。
 - 件数と結果は、1 つのプロセスで順に流す `python3 -m unittest discover -s scripts -p 'test_*.py'` と同じ。
+- プロセスと時間を扱う自己検査を足すか直すときは、`scripts/stress-tests.py` で負荷の下で何度も流し、失敗 0 を確かめる(上の「負荷の下で何度も流す確かめ(stress-tests.py)」)。
 - テストのファイルを足すときは、ほかのテストと同じパスの一時フォルダ・ポートを使わない。`HOME` の下に作るときは、一意な名前のフォルダにする。同時に流すと取り合うため。
 - テストの共通の処理は、`scripts/` の `support_*.py`(共通の補助)を使う(#388)。名前を `test_` で始めないので、discover は拾わない。
   - `support_git.py`: テストが git を流す関数。git の自動の保守(`maintenance`・`gc`)を止めて流す。
   - `support_load.py`: 製品のスクリプトの読み込み(`__pycache__` を書かない)と、`__pycache__` を除いたコピー。
   - `support_cli.py`: CLI(コマンドとして起動する入口)の実行・確かめが外れたときの文・同じプロセスでの `main` の呼び出し。
-  - `support_proc.py`: プロセスの不在の確かめと片付け。
+  - `support_proc.py`: プロセスの不在の確かめと片付けと、比較器の止め方・状態の読み・疑似端末の読み切り(#532)。使い方は上の「プロセスの扱いの補助(support_proc.py)」にある。
   - `support_native.py`: 旧版と Rust 版の出力・終了コード・ファイルの比較。使い方は上の「旧版と Rust 版の差分テストの補助」にある。
   - 診断のテストの準備は `diagnostic_test_support.py`(共通の補助とは別のファイル)。
   - dotted の形(`python3 -m unittest scripts.<名前>`)では、`import support_*` が失敗する。`diagnostic_test_support.py` も同じく読み込めない。
-  - dotted の形で流す手順がある `test_check_process.py`・`test_review_guard.py` だけ、失敗したときに `from scripts import support_*` で読み込み直す。
+  - dotted の形で流す手順がある `test_check_process.py`・`test_review_guard.py` と、`test_support_native.py`・`test_support_proc.py`・`test_stress_tests.py` は、失敗したときに `from scripts import support_*` で読み込み直す。
 
 ### run-loop-selftest.py(loop-selftest)
 
@@ -2805,6 +3334,7 @@ bash scripts/run-all-container.sh [--commit <rev> | --worktree] [--image <名前
 - 節は、`loop-selftest.sh` の最上位(ほかの `if` や関数の中でない所)に、行頭の 1 行で書いた `if want <節>; then` で始まるまとまり(2026-11-07 で 52 個。重かった 6 節を 28 節に分けた)。1 つの節を 1 つのプロセスで流す(`LOOP_SELFTEST_ONLY=<節>`)。
 - 作業の途中は、変えた所に関係する節だけを流してよい。例: `python3 -B scripts/run-loop-selftest.py perm d22`
   - 節の名前は `grep '^if want' plugins/dev-workflow/skills/ship-task/scripts/loop-selftest.sh` で見る。
+- `--engine rust`(D2・#542)は、各プロセスに `LOOP_SELFTEST_ENGINE=rust` を渡して、loop.sh を `DEV_WORKFLOW_ENGINE=rust` で流す。節の扱いは `scripts/loop-selftest-rust.tsv` に固定する(上の「D2の検査」)。
 - 同時に流すのは、使える CPU の数の 4 分の 1 まで。数は `-j <数>` で変える。
   - 既定を小さくしているのは、`run-tests.py`(CPU の数の半分)と同時に流すため。足しても CPU の数を超えない。
   - 全回帰テストで `-j 6` にすると、全体は 143 秒短くなったが、2 つ落ちた(2026-11-05 の容器。16 CPU・load の平均 17.7)。

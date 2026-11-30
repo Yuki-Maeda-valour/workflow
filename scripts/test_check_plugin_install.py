@@ -33,7 +33,7 @@ class PluginInstallTests(unittest.TestCase):
         self.calls = []
         self.configs = []
         self.expected_env = {key: os.environ.get(key) for key in ("HOME", "CODEX_HOME")}
-        self.info = {"os": "linux", "arch": "x86_64", "resolve_cases": 15,
+        self.info = {"os": "linux", "arch": "x86_64", "resolve_cases": 15, "native_cases": 9, "native_compared": True,
                      "self_sha256": "a" * 64}
 
     def fake_cli(self, cli, args, *, root, env):
@@ -177,12 +177,15 @@ class PluginInstallTests(unittest.TestCase):
                 mock.patch.object(checker, "run_cli", side_effect=self.fake_cli):
             result = checker.check_plugin_install(self.root)
         self.assertEqual(result["resolve_cases"], 15)
+        # D2 の 3 コマンドを、導入先の配布入口で rust・未設定・legacy の 3 通りずつ起動した。
+        self.assertEqual(result["native_cases"], 9)
         self.assertEqual(result["plugin_id"], checker.PLUGIN_ID)
 
     def test_cli_reports_failure_and_success(self):
         with mock.patch.object(checker, "check_plugin_install", return_value={**self.info, "files": 1, "plugin_id": checker.PLUGIN_ID}), contextlib.redirect_stdout(io.StringIO()) as output:
             self.assertEqual(checker.main(["--root", str(self.root)]), 0)
             self.assertIn("合格", output.getvalue())
+            self.assertIn("D2 の 3 コマンド: 9 件合格(旧版と一致)", output.getvalue())
         with mock.patch.object(checker, "check_plugin_install", side_effect=ValueError("bad")), contextlib.redirect_stderr(io.StringIO()) as output:
             self.assertEqual(checker.main([]), 1)
             self.assertEqual(output.getvalue(), "ERROR: bad\n")
