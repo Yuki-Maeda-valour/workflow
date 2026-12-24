@@ -13,10 +13,10 @@
 //!   「`#[path]` で読み込む」とは読み込み方だけが違う)。写しが原本とずれないことは単体検査が確かめる。
 //! - `traceback.rs`・`display.rs` は旧版の段の表が違うので、同じ形の部品をここに作った(`display.rs` の書込みも包みを通す)。
 //! - 子は platform の `publish_guard::run`(旧 `subprocess.run` の写し)で起動する(`child.rs`)。
-//! - 単位 3 までで、`publish` のうち `local_checked_sha` と、送る前の確かめ(確かめの子による origin の判定と
-//!   設定の確認値・push URL の確認値)までを作る(`publish.rs`)。確かめの子は自分の実行物で、入口は `helper.rs`、
-//!   手順は `origin.rs`・`digest.rs`(R4B の写し)。その後の段へ入ると、標準エラーに `R4N の未実装の段: <段の名前>`
-//!   と改行を出して終了 99 にする(単位 5 で無くす)。
+//! - 単位 4 までで、`publish` のうち `local_checked_sha` と、送る前の確かめ(確かめの子による origin の判定と
+//!   設定の確認値・push URL の確認値)と、送信・送り先の確かめ・追跡設定・push-only の全体を作る(`publish.rs`)。
+//!   確かめの子は自分の実行物で、入口は `helper.rs`、手順は `origin.rs`・`digest.rs`(R4B の写し)。その後の段へ入ると、
+//!   標準エラーに `R4N の未実装の段: <段の名前>` と改行を出して終了 99 にする(単位 5 で無くす)。
 #![forbid(unsafe_code)]
 
 pub mod args;
@@ -30,9 +30,6 @@ pub mod legacy;
 pub mod locale;
 pub mod origin;
 pub mod publish;
-// `Py::print`(旧版の `print()` を標準出力へ)は、単位 4・5 の `PUSH_ONLY` と URL の出力で使う。写しは原本と字面を同じに保つので、
-// ここで許す。
-#[allow(dead_code)]
 pub mod pyio;
 pub mod text;
 pub mod traceback;

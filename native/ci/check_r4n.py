@@ -28,6 +28,8 @@
   群の時間は、並べて流しても 1 件ごとの時間の合計を出す。
 - 群(ケースのまとまり)ごとに件数と時間を出す。流すべき群の件数が 0 なら失敗にする。旧版の文(33 種類)のうち、
   止まる段の単位が N 以下の文には、その文を標準エラーに出すケースが 1 件以上あることを確かめる。
+- 送る件(単位 4 から)は、送り先の bare・作業ツリーの設定と ref を、ケースと側ごとに同じ状態から始める。送ったかどうかは、
+  bare の ref と、偽の `git-remote-https` と偽の `ssh` の記録で、旧版と Rust の両方を期待(`sent`)と照らしてから比べる。
 - 旧版の呼出履歴の File 欄は、旧スクリプトと本家の標準ライブラリのパスだけを固定名(publish-guard.py・argparse.py
   など。2026-11-11 17:58・21:35 の決定)にしてから比べる。起動の失敗の `Current thread` の値は形だけを比べる(17:45)。
 - 故障の注入: 旧版には native/ci/r4n_fault_shim.c を共有ライブラリにして差し込み、Rust には R4N_FAULT で同じ規則を渡す。
@@ -334,6 +336,20 @@ SSH_G = ("hostname github.com\nport 22\nstricthostkeychecking yes\nuserknownhost
          "globalknownhostsfile /etc/ssh/ssh_known_hosts\nnohostauthenticationforlocalhost no\nhostkeyalias github.com\n")
 
 
+def remote_reply(log, state_path):
+    """何回目のつなぎかを、自分の記録(つなぎの命令の行の数。今の 1 件を含む)で数えて、その応答を返す。"""
+    try:
+        with open(state_path) as handle:
+            state = json.load(handle)
+    except FileNotFoundError:
+        return {}
+    with open(log) as handle:
+        calls = [json.loads(line) for line in handle]
+    count = sum(call.get("act") == "command" and call.get("line") == b"connect git-receive-pack\n".hex()
+                for call in calls)
+    return state.get(str(count), {})
+
+
 def main():
     mode, log, pid = sys.argv[1], sys.argv[2], int(sys.argv[3])
     environ = kept(log, pid)
@@ -360,7 +376,7 @@ def main():
         note(log, pid, act="ssh-refused")
         return 255
     if mode == "remote":
-        bare, git, argv0, args = sys.argv[4], sys.argv[5], sys.argv[6], sys.argv[7:]
+        bare, git, state_path, argv0, args = sys.argv[4], sys.argv[5], sys.argv[6], sys.argv[7], sys.argv[8:]
         if os.path.basename(argv0) != "git-remote-https" or len(args) != 2 or args[1] != "https://github.com/o/r.git":
             note(log, pid, act="remote-refused-url")
             return 1
@@ -372,6 +388,13 @@ def main():
                 sys.stdout.buffer.flush()
                 continue
             if line == b"connect git-receive-pack\n":
+                # 状態の JSON の "1"・"2" が、1 回目(送信)と 2 回目(dry-run)のつなぎの応答を決める
+                # (stderr を標準エラーへ直接書く。code があれば、つながずに終わる)。無ければ、そのままつなぐ。
+                reply = remote_reply(log, state_path)
+                sys.stderr.buffer.write(bytes.fromhex(reply.get("stderr", "")))
+                sys.stderr.buffer.flush()
+                if "code" in reply:
+                    return int(reply["code"])
                 sys.stdout.buffer.write(b"\n")
                 sys.stdout.buffer.flush()
                 execve(git, [b"git", b"receive-pack", os.fsencode(bare)], environ)
@@ -518,11 +541,13 @@ class Fakes:
     recorder_failed: Path = None
     # 偽の ssh の `-G` の応答の状態のファイル。
     ssh_state: Path = None
+    # 偽の git-remote-https のつなぎの応答の状態のファイル。
+    remote_state: Path = None
 
     def clear(self):
         for item in self.logs.iterdir():
             item.unlink()
-        for state in (self.git_state, self.ssh_state):
+        for state in (self.git_state, self.ssh_state, self.remote_state):
             if state is not None and state.exists():
                 state.unlink()
 
@@ -589,11 +614,13 @@ def build_fakes(temp, real_git, bare):
     for entry in sorted(os.listdir(real_exec)):
         (exec_dir / entry).symlink_to(os.path.join(real_exec, entry))
     remote = None
+    remote_state = fakes / "remote-state.json"
     for name in ("git-remote-https", "git-remote-http", "git-remote-ftp", "git-remote-ftps"):
         target = exec_dir / name
         if target.is_symlink() or target.exists():
             target.unlink()
-        made = write_fake(target, helper, logs / "remote.jsonl", name, "remote", (bare, real_git), mark=REMOTE_MARK)
+        made = write_fake(target, helper, logs / "remote.jsonl", name, "remote", (bare, real_git, remote_state),
+                          mark=REMOTE_MARK)
         if name == "git-remote-https":
             remote = made
     gh = write_fake(fakes / "gh", helper, logs / "gh.jsonl", "gh", "gh", (fakes / "gh-state.json",))
@@ -647,7 +674,7 @@ def build_fakes(temp, real_git, bare):
     (launch / "directory").mkdir()
     return Fakes(bin_dir, exec_dir, gh, state, logs, ssh, path_gh, remote, git_state, procs, paths,
                  tuple(str(launch / name) for name in ("no-shebang", "enoexec", "no-exec", "directory")),
-                 recorder.with_name(recorder.name + ".failed"), ssh_state)
+                 recorder.with_name(recorder.name + ".failed"), ssh_state, remote_state)
 
 
 # ---------------------------------------------------------------- 旧版の写し
@@ -774,6 +801,9 @@ class Context:
     tree: str = ""
     # 決定で差を認めた件の記録(終わりに件数と中身を出す)。
     notes: list = field(default_factory=list)
+    # 流しているケースだけの作業ツリー(@CASE@)と、その初めの状態(無ければ None と空)。
+    case_dir: Path = None
+    case_initial: dict = field(default_factory=dict)
 
 
 def git(ctx, *args, cwd=None, env=None):
@@ -832,11 +862,36 @@ def build_context(temp, binary, old_python_path):
     return ctx
 
 
+def read_refs(ctx, directory):
+    """フォルダの ref の一覧(1 行に `<名前> <object ID>`)。読めなければ失敗にする(空どうしで一致させない)。"""
+    done = run_command([ctx.real_git, "-C", str(directory), "for-each-ref", "--format=%(refname) %(objectname)"],
+                       cwd=str(ctx.temp), env=ctx.base_env, timeout=RUN_TIMEOUT)
+    if done.returncode != 0:
+        raise Failure(f"ref を読めない: {directory}: {done.stderr[-300:]!r}")
+    return done.stdout.decode()
+
+
+def ref_values(text):
+    """read_refs の一覧を、名前から object ID への辞書にする(行は \n だけで分ける。U+2028 などを含む名前がある)。"""
+    return dict(line.split(" ") for line in text.split("\n") if line)
+
+
+def tree_state(ctx, directory):
+    """作業ツリー 1 つの設定と ref(追跡設定を書いたか・送った後の refs/remotes の更新の比較に使う)。"""
+    return {"config": (directory / ".git" / "config").read_bytes().hex(), "refs": read_refs(ctx, directory)}
+
+
 def world_state(ctx):
-    """送り先の ref と、作業ツリーの設定(送ったか・追跡設定を書いたかの比較に使う)。"""
-    refs = run_command([ctx.real_git, "-C", str(ctx.bare), "for-each-ref", "--format=%(refname) %(objectname)"],
-                       cwd=str(ctx.temp), env=ctx.base_env, timeout=RUN_TIMEOUT).stdout
-    return {"refs": refs.decode(), "config": (ctx.work / ".git" / "config").read_bytes().hex()}
+    """送り先の ref と、作業ツリー(ケースだけの作業ツリーがあれば、それも)の設定と ref。"""
+    state = {"refs": read_refs(ctx, ctx.bare), "work": tree_state(ctx, ctx.work)}
+    if ctx.case_dir is not None:
+        state["case"] = tree_state(ctx, ctx.case_dir)
+    return state
+
+
+def initial_state(ctx):
+    """流しているケースの初めの状態(world_state と同じ形)。"""
+    return dict(ctx.initial, **ctx.case_initial)
 
 
 def head_sha(ctx):
@@ -888,6 +943,12 @@ class Case:
     layout_last: str | None = None
     # 旧版をこの配置の写しで起動する(群 layout の比較器の中だけで使う)。
     legacy_layout: str | None = None
+    # 偽の git-remote-https のつなぎの応答(状態の JSON。"1" は送信・"2" は dry-run)。
+    remote_state: dict | None = None
+    # 送ったか: (送り先のブランチが --sha になるか, 送り先へつないだ回数)。単位 4 のケースは必須。旧版と Rust の両方で照らす。
+    sent: tuple | None = None
+    # 環境に同じ名前で重ねて置く値(DEV_WORKFLOW_LOOP_ITER だけ。この並びのまま、環境の終わりに置く)。
+    repeat_env: tuple = ()
 
 
 @dataclass
@@ -902,6 +963,8 @@ class Result:
     residue: list = field(default_factory=list)
     # 信号を送ってから親が終わるまでの秒(信号を送るケースだけ)。
     waited: float | None = None
+    # 起動の直前(準備の後)の送り先の ref(sent を持つケースだけ)。
+    start_refs: str | None = None
 
 
 def resolve(ctx, value, extra=None):
@@ -938,17 +1001,30 @@ def config_digest(ctx, directory):
     return value
 
 
+def push_url_digest(ctx, directory):
+    """作業ツリーの本当の push URL の確認値(旧版の :141-144 と同じ作り方)。"""
+    urls = read_urls(ctx, str(directory), ctx.base_env, True)
+    if urls is None or len(urls) != 1:
+        raise Failure(f"push URL の確認値を作れない: {directory}: {urls}")
+    return "sha256:" + hashlib.sha256(urls[0].encode("utf-8", "surrogateescape")).hexdigest()
+
+
 def case_marks(ctx, case):
-    """ケースの引数の印: @CASE@(ケースだけの作業ツリー)と @DIGEST@(--dir になる作業ツリーの設定の確認値)。"""
+    """ケースの引数の印: @CASE@(ケースだけの作業ツリー)・@DIGEST@(--dir になる作業ツリーの設定の確認値)・
+    @PUSH_DIGEST@(その push URL の確認値)・@HEAD@(その先頭の SHA)。ケースだけの作業ツリーの初めの状態も控える。"""
+    ctx.case_dir, ctx.case_initial = None, {}
     texts = [arg for arg in case.argv if isinstance(arg, str)]
-    if case.world is None and not any("@CASE@" in arg or "@DIGEST@" in arg for arg in texts):
+    makers = {"@DIGEST@": config_digest, "@PUSH_DIGEST@": push_url_digest,
+              "@HEAD@": lambda ctx, path: git(ctx, "-C", str(path), "rev-parse", "HEAD").decode().strip()}
+    used = [mark for mark in makers if any(mark in arg for arg in texts)]
+    own = case.world is not None or any("@CASE@" in arg for arg in texts)
+    if not own and not used:
         return {}
-    directory = case_world(ctx, case) if case.world is not None or any("@CASE@" in arg for arg in texts) \
-        else ctx.work
-    marks = {"@CASE@": str(directory)}
-    if any("@DIGEST@" in arg for arg in case.argv if isinstance(arg, str)):
-        marks["@DIGEST@"] = config_digest(ctx, directory)
-    return marks
+    directory = case_world(ctx, case) if own else ctx.work
+    if own:
+        ctx.case_dir = directory
+        ctx.case_initial = {"case": tree_state(ctx, directory)}
+    return {"@CASE@": str(directory), **{mark: makers[mark](ctx, directory) for mark in used}}
 
 
 def case_env(ctx, case):
@@ -1265,8 +1341,28 @@ for fd_text, target in sorted(spec.get("redirect", {}).items()):
     if new != fd:
         os.dup2(new, fd)
         os.close(new)
-env = {bytes.fromhex(key): bytes.fromhex(value) for key, value in spec["env"]}
-os.execve(argv[0], argv, env)
+
+
+class Pairs:
+    """同じ名前を重ねて持てる環境(os.execve は keys と values の並びをそのまま渡す)。"""
+
+    def __init__(self, items):
+        self.items = [(bytes.fromhex(key), bytes.fromhex(value)) for key, value in items]
+
+    def __len__(self):
+        return len(self.items)
+
+    def __getitem__(self, name):
+        return dict(self.items)[name]
+
+    def keys(self):
+        return [key for key, _ in self.items]
+
+    def values(self):
+        return [value for _, value in self.items]
+
+
+os.execve(argv[0], argv, Pairs(spec["env"]))
 '''
 
 
@@ -1319,6 +1415,8 @@ def launch_parts(ctx, case, side, env, argv, checked, fault):
         ctx.fakes.git_state.write_text(text)
     if case.ssh_state is not None:
         ctx.fakes.ssh_state.write_text(json.dumps(case.ssh_state).replace("@MARK@", str(mark)))
+    if case.remote_state is not None:
+        ctx.fakes.remote_state.write_text(json.dumps(case.remote_state))
     fault = case.fault if fault is ... else fault
     if side == "old":
         tree = legacy_tree(ctx.temp, case.limits)
@@ -1344,9 +1442,13 @@ def launch_parts(ctx, case, side, env, argv, checked, fault):
         redirect = {fd: (f"tty:{os.ttyname(slave)}" if target == "pty" else target)
                     for fd, target in redirect.items()}
     launcher_env = env
-    if redirect or case.launch:
+    if case.repeat_env and (set(name for name, _ in case.repeat_env) != {"DEV_WORKFLOW_LOOP_ITER"}
+                            or "DEV_WORKFLOW_LOOP_ITER" in env):
+        raise Failure(f"{case.name}: 環境に重ねて置けるのは DEV_WORKFLOW_LOOP_ITER だけ(env には書かない)")
+    if redirect or case.launch or case.repeat_env:
         spec = {"redirect": redirect, "directory": str(ctx.temp), **(case.launch or {}),
-                "env": [[os.fsencode(key).hex(), os.fsencode(value).hex()] for key, value in env.items()]}
+                "env": [[os.fsencode(key).hex(), os.fsencode(value).hex()] for key, value in
+                        (*env.items(), *case.repeat_env)]}
         command = [sys.executable, "-I", "-c", LAUNCH, json.dumps(spec), *command]
         # 起動の補助は、差し込みの変数を受け取らない(本体へは spec の環境で渡す)。
         launcher_env = {key: value for key, value in env.items() if key not in SHIM_KEYS}
@@ -1421,6 +1523,38 @@ def has_residue(residue):
     return bool(residue)
 
 
+def check_sent(case, argv, result, side):
+    """送ったかどうかの確かめ(旧版と Rust の両方に当てる。どちらも送らないまま一致した実行を合格にしない)。
+
+    手元の bare の ref が、送ったケースでは起動の前の ref のうち --branch だけを --sha に替えたもの(ほかの枝とタグは
+    変わらない)、送らないケースでは起動の前と同じであることと、偽の git-remote-https と偽の ssh の記録の、送り先へつないだ
+    回数を照らす。どの gh も起動していないことも確かめる(単位 4 の群は、PR を作る前に終わる)。
+    """
+    if case.sent is None:
+        if needs_sent(case):
+            raise Failure(f"{case.name}: 単位 4 のケースは、送ったか(sent)を持つ")
+        return
+    pushed, connects = case.sent
+    args = effective_args(argv)
+    refs = ref_values(result.start_refs)
+    if pushed:
+        refs[f"refs/heads/{args.branch}"] = args.sha
+    found = ref_values(result.state["refs"])
+    if found != refs:
+        raise Failure(f"{case.name}/{side}: 送り先の ref が期待と違う(期待 {refs}・実際 {found})")
+    connect = b"connect git-receive-pack\n".hex()
+    count = sum(call.get("act") == "ssh-connect" or (call.get("act") == "command" and call.get("line") == connect)
+                for call in result.calls)
+    if count != connects:
+        raise Failure(f"{case.name}/{side}: 送り先へつないだ回数が期待と違う(期待 {connects}・実際 {count})")
+    if any(call.get("name") in ("gh", "path-gh") for call in result.calls):
+        raise Failure(f"{case.name}/{side}: gh を起動した")
+
+
+def needs_sent(case):
+    return case.unit == 4 or case.group in UNIT_GROUPS[4]
+
+
 def execute(ctx, case, side, env, argv, checked=None, fault=...):
     """1 回の実行(旧版か Rust)。run_command で起動し、必要なら launcher で fd と信号の扱いを付け替える。
 
@@ -1428,6 +1562,7 @@ def execute(ctx, case, side, env, argv, checked=None, fault=...):
     (確かめた状態と、子が見る状態を同じにする)。fault は故障の規則(既定はケースの規則)。
     """
     command, launcher_env, masters = launch_parts(ctx, case, side, env, argv, checked, fault)
+    start_refs = None if case.sent is None else read_refs(ctx, ctx.bare)
     stop = threading.Event()
     sink, notes, done_event, reader = [], [], threading.Event(), None
     if masters:
@@ -1451,7 +1586,8 @@ def execute(ctx, case, side, env, argv, checked=None, fault=...):
         left = residue_counts(ctx)
         return Result(done.returncode, stdout, done.stderr, ctx.fakes.read(), world_state(ctx), residue=left)
     calls = ctx.fakes.read()
-    return Result(done.returncode, stdout, done.stderr, calls, world_state(ctx), residue=residue(ctx))
+    return Result(done.returncode, stdout, done.stderr, calls, world_state(ctx), residue=residue(ctx),
+                  start_refs=start_refs)
 
 
 SIGNALS = {"SIGINT": signal.SIGINT, "SIGTERM": signal.SIGTERM}
@@ -1514,14 +1650,30 @@ def waited_class(seconds):
     return "0.24〜2 秒" if seconds < 2.0 else "2 秒より長い"
 
 
+def restore_tree(ctx, directory, initial):
+    """作業ツリー 1 つの設定と ref を、初めの状態に戻す。"""
+    (directory / ".git" / "config").write_bytes(bytes.fromhex(initial["config"]))
+    wanted = ref_values(initial["refs"])
+    found = ref_values(read_refs(ctx, directory))
+    for name in sorted(set(found) - set(wanted)):
+        git(ctx, "-C", str(directory), "update-ref", "--no-deref", "-d", name)
+    for name, value in wanted.items():
+        if found.get(name) != value:
+            git(ctx, "-C", str(directory), "update-ref", name, value)
+
+
 def restore_world(ctx):
-    """送り先と作業ツリーの設定を、初めの状態に戻す(前の実行が送ったときだけ)。"""
-    if world_state(ctx) == ctx.initial:
+    """送り先と作業ツリーの設定と ref を、初めの状態に戻す(前の実行が送ったときと、準備が送り先に置いたときだけ)。
+    送り先の bare は作り直す(ケースと側ごとに、同じ状態から始める)。"""
+    initial = initial_state(ctx)
+    if world_state(ctx) == initial:
         return
     shutil.rmtree(ctx.bare)
     git(ctx, "init", "-q", "--bare", str(ctx.bare))
-    (ctx.work / ".git" / "config").write_bytes(bytes.fromhex(ctx.initial["config"]))
-    if world_state(ctx) != ctx.initial:
+    restore_tree(ctx, ctx.work, initial["work"])
+    if ctx.case_dir is not None:
+        restore_tree(ctx, ctx.case_dir, initial["case"])
+    if world_state(ctx) != initial:
         raise Failure("送り先と作業ツリーの設定を初めの状態に戻せない")
 
 
@@ -1812,7 +1964,8 @@ def verify_unit(ctx, case, env, argv, old, checked=None):
     else:
         if not visible(case):
             probe = Case(case.name + "/単位の確かめ", case.group, case.unit, case.argv, case.env, limits=case.limits,
-                         prepare=case.prepare, path=case.path, state=case.state, launch=case.launch)
+                         prepare=case.prepare, path=case.path, state=case.state, launch=case.launch,
+                         ssh_state=case.ssh_state, remote_state=case.remote_state, repeat_env=case.repeat_env)
             plain = execute(ctx, probe, "old", env, argv, checked)
             plain = Result(plain.code, plain.stdout, normalize_old(ctx, case, plain.stderr), plain.calls, plain.state)
         units = classify(plain)
@@ -2786,8 +2939,311 @@ def unit3_cases():
     return cases
 
 
+def seed_bare(branch=BRANCH, ahead=False, diverged=False):
+    """送り先に、起動の前からある枝を置く(準備の関数)。既定は作業ツリーの先頭と同じ commit、ahead はその子、diverged は
+    つながりの無い commit。日時と名前を固定するので、何度作っても同じ object ID になる。"""
+    def apply(ctx):
+        fixed = dict(ctx.base_env, GIT_AUTHOR_NAME="r4n", GIT_AUTHOR_EMAIL="r4n@example.invalid",
+                     GIT_COMMITTER_NAME="r4n", GIT_COMMITTER_EMAIL="r4n@example.invalid",
+                     GIT_AUTHOR_DATE="1700000000 +0000", GIT_COMMITTER_DATE="1700000000 +0000")
+        bare = str(ctx.bare)
+        git(ctx, "-C", bare, "fetch", "-q", "--no-tags", str(ctx.work), f"{ctx.sha}:refs/heads/{branch}")
+        if ahead or diverged:
+            parent = ["-p", ctx.sha] if ahead else []
+            made = git(ctx, "-C", bare, "commit-tree", ctx.tree, *parent, "-m", "remote", env=fixed).decode().strip()
+            git(ctx, "-C", bare, "update-ref", f"refs/heads/{branch}", made)
+    return apply
+
+
+def add_commit(ctx, path):
+    """ケースの作業ツリーの先頭を、共有の作業ツリーの先頭の子にする(--sha は @HEAD@)。"""
+    for key, value in (("user.name", "r4n"), ("user.email", "r4n@example.invalid")):
+        git(ctx, "-C", str(path), "config", key, value)
+    git(ctx, "-C", str(path), "commit", "-q", "--allow-empty", "-m", "next")
+
+
+def add_branch(name):
+    def apply(ctx, path):
+        git(ctx, "-C", str(path), "branch", name, "HEAD")
+    return apply
+
+
+def follow_tags(ctx, path):
+    """push.followTags と、先頭を指す注釈つきのタグ(--no-follow-tags が無ければ、タグも送る形)。"""
+    for key, value in (("user.name", "r4n"), ("user.email", "r4n@example.invalid"), ("push.followTags", "true")):
+        git(ctx, "-C", str(path), "config", key, value)
+    git(ctx, "-C", str(path), "tag", "-a", "-m", "r4n", "v1", "HEAD")
+
+
+def pre_push_hook(ctx, path):
+    """必ず断る pre-push の hook(安全用の指定の core.hooksPath=/dev/null で動かない)。"""
+    hook = path / ".git" / "hooks" / "pre-push"
+    hook.parent.mkdir(exist_ok=True)
+    hook.write_text("#!/bin/sh\nexit 1\n")
+    hook.chmod(0o755)
+
+
+def config_lock(ctx, path):
+    """.git/config.lock を置く。今の利用者(root 以外)の git config --local が、設定を変えずに失敗することを確かめる。"""
+    config = path / ".git" / "config"
+    before = config.read_bytes()
+    (path / ".git" / "config.lock").write_text("")
+    done = run_command([ctx.real_git, "-C", str(path), "config", "--local", "--replace-all", "r4n.lock", "x"],
+                       cwd=str(ctx.temp), env=ctx.base_env, timeout=RUN_TIMEOUT)
+    if done.returncode == 0 or config.read_bytes() != before:
+        raise Failure(f".git/config.lock を置いても git config が失敗しない(終了値 {done.returncode})")
+
+
+def unit4_cases():
+    """単位 4 の群(push・remote・tracking・pushonly)と、群 decode の送る段の呼出元(:278・:291・:157・:170・:171)。
+
+    PR の経路で追跡設定まで通るケースは、次の段(本文の読み込み)の形の誤りで止める(単位 5 で流す)。"""
+    cases = []
+
+    def add(name, group, argv, unit=4, path="fake-git", **options):
+        cases.append(Case(name, group, unit, list(argv), path=path, **options))
+
+    def hexed(data):
+        return data.hex() if isinstance(data, bytes) else data.encode().hex()
+
+    def decode_error(data):
+        try:
+            data.decode("utf-8")
+        except UnicodeDecodeError as error:
+            return f"UnicodeDecodeError: {error}"
+        raise Failure(f"壊れた UTF-8 でない: {data!r}")
+
+    def push(*extra, branch=BRANCH, sha="@SHA@", config="@DIGEST@", push_url="@PUSH_DIGEST@"):
+        return ["--dir=@CASE@", "--sha", sha, "--branch", branch, "--config-digest", config, "--push-only",
+                "--push-url-digest", push_url, *extra]
+
+    def pr(*extra, branch=BRANCH, sha="@SHA@"):
+        # 本文のパスは形の誤り(.claude/reviews/ の下でない)。送った後と追跡設定の後の、単位 5 の段の始めで止まる。
+        return ["--dir=@CASE@", "--sha", sha, "--branch", branch, "--config-digest", "@DIGEST@", "--repo",
+                "github.com/o/r", "--base", "main", "--body-file", "x", "--title", "t", "--gh", "@GH@", *extra]
+
+    # 文(意図した終わり方の最後の行)。push-only の成功は標準エラーが空。
+    done = ""
+    git_failed = "Git の公開前後の照合または送信が失敗した"
+    not_same = "送信後の remote branch がレビュー済み SHA と一致しない"
+    unattended = "無人のイテレーションでは追跡設定を変更できない"
+    bad_body = "PR 本文は worktree の .claude/reviews/ 下の通常ファイルでない"
+    # 偽の git の呼出しの並び(送る前まで)。
+    local = ("rev-parse", "cat-file")
+    origin = ("remote", "config", "remote", "remote", "config")
+    digest = ("rev-parse", "config")
+    push_before = local + digest + origin + ("remote",)
+    pr_before = local + origin + digest
+    one, two = ("push",), ("push", "push")
+    scp = origin_urls(SCP_URL)
+    sent, refused, unsent = (True, 2), (False, 1), (False, 0)
+    real_push, dry_run = "push --no-follow-tags", "push --dry-run"
+
+    # push: https と scp の形・新しい枝・進める・同じ・拒否される・受け側の標準エラーの非 UTF-8。
+    for form, world in (("https", None), ("scp", scp)):
+        steps = [] if world is None else [world]
+        add(f"push-new-{form}", "push", push(), world=world, last=done, git_calls=push_before + two, sent=sent)
+        add(f"push-new-{form}-plain-path", "push", push(), path="standard", world=world, last=done, sent=sent)
+        add(f"push-advance-{form}", "push", push(sha="@HEAD@"), world=world_steps(*steps, add_commit),
+            prepare=seed_bare(), last=done, git_calls=push_before + two, sent=sent)
+        add(f"push-already-{form}", "push", push(), world=world, prepare=seed_bare(), last=done,
+            git_calls=push_before + two, sent=sent)
+        for shape, seed in (("diverged", seed_bare(diverged=True)), ("ahead", seed_bare(ahead=True))):
+            add(f"push-rejected-{shape}-{form}", "push", push(), world=world, prepare=seed, last=git_failed,
+                git_calls=push_before + one, sent=refused)
+        add(f"push-rejected-pr-{form}", "push", pr(), world=world, prepare=seed_bare(diverged=True), last=git_failed,
+            git_calls=pr_before + one, sent=refused)
+        add(f"push-pass-pr-{form}", "push", pr(), unit=5, world=world, last=bad_body, git_calls=pr_before + two,
+            sent=sent)
+    # ほかの枝がある送り先では、送る枝だけが変わる。
+    add("push-other-branch", "push", push(), prepare=seed_bare(branch="main", ahead=True), last=done,
+        git_calls=push_before + two, sent=sent)
+    add("push-local-path", "push", push(), world=origin_urls(lambda ctx: str(ctx.bare)), last=done,
+        git_calls=push_before[:-2] + push_before[-1:] + two, sent=(True, 0))
+    add("push-follow-tags", "push", push(), world=follow_tags, last=done, git_calls=push_before + two, sent=sent)
+    add("push-hook", "push", push(), world=pre_push_hook, last=done, git_calls=push_before + two, sent=sent)
+    for label, data in (("ff", b"\xff\n"), ("middle", b"ab\xffcd\xfe\n"), ("truncated", b"ok\xe3\x81")):
+        # 1 回目(送信)は、送り終わった後の読みで止まる。偽物の文字の後に、git の文が続く。
+        broken = decode_error(data + b"To ")
+        add(f"push-remote-stderr-{label}", "push", push(), remote_state={"1": {"stderr": hexed(data)}},
+            last=broken, git_calls=push_before + one, sent=(True, 1))
+        add(f"push-remote-stderr-pr-{label}", "push", pr(), remote_state={"1": {"stderr": hexed(data)}},
+            last=broken, git_calls=pr_before + one, sent=(True, 1))
+        # dry-run の git は、偽物の文字の後に標準エラーへ何も書かない(porcelain の行は標準出力)。
+        add(f"push-remote-stderr-dry-run-{label}", "push", push(), remote_state={"2": {"stderr": hexed(data)}},
+            last=decode_error(data), git_calls=push_before + two, sent=sent)
+    add("push-remote-stderr-utf8", "push", push(),
+        remote_state={"1": {"stderr": hexed("受け側\r\n")}, "2": {"stderr": hexed("受け側\u2028\n")}}, last=done,
+        git_calls=push_before + two, sent=sent)
+    add("push-remote-dies", "push", push(), remote_state={"1": {"code": 1}}, last=git_failed,
+        git_calls=push_before + one, sent=refused)
+    add("push-remote-dies-dry-run", "push", push(), remote_state={"2": {"code": 1}}, last=git_failed,
+        git_calls=push_before + two, sent=sent)
+
+    # remote: dry-run の行の形。本物の git の `*`(送信が届いていない)・空白(遅れている)・`!`(拒否。終了 1)。
+    skipped = {real_push: {"code": 0}}
+    add("remote-real-star", "remote", push(), state=skipped, last=not_same, git_calls=push_before + two, sent=refused)
+    add("remote-real-space", "remote", push(sha="@HEAD@"), world=add_commit, prepare=seed_bare(), state=skipped,
+        last=not_same, git_calls=push_before + two, sent=refused)
+    add("remote-real-bang", "remote", push(), prepare=seed_bare(diverged=True), state=skipped, last=git_failed,
+        git_calls=push_before + two, sent=refused)
+    add("remote-real-star-pr", "remote", pr(), state=skipped, last=not_same, git_calls=pr_before + two, sent=refused)
+    # 偽の git の行。送信は本物で行い、dry-run の出力だけを決める(@SHA_HEX@ は --sha の 16 進)。
+    ref = f":refs/heads/{BRANCH}"
+
+    def row(flag="=", spec=ref, tail="\t[up to date]", end="\n", sha="@SHA_HEX@"):
+        return hexed(flag + "\t") + sha + hexed(spec + tail + end)
+
+    head, foot = hexed(f"To {HTTPS_URL}\n"), hexed("Done\n")
+    rows = {
+        "same": (head + row() + foot, done), "same-only": (row(end=""), done), "same-crlf": (row(end="\r\n"), done),
+        "same-empty-summary": (row(tail="\t"), done),
+        "same-u2028-after": (head + row(tail="\t[up\u2028to date]") + foot, done),
+        "star": (head + row("*", tail="\t[new branch]") + foot, not_same),
+        "space": (head + row(" ", tail="\ta..b") + foot, not_same),
+        "bang": (head + row("!", tail="\t[rejected] (fetch first)") + foot, not_same),
+        "plus": (row("+"), not_same), "minus": (row("-"), not_same), "no-flag": (row(""), not_same),
+        "flag-space": (row("= "), not_same), "space-flag": (row(" ="), not_same),
+        "empty": ("", not_same), "no-tab": (head + foot, not_same), "two-same": (row() + row(), not_same),
+        "two-different": (row() + row("*", spec=":refs/heads/other"), not_same),
+        "tab-line-after": (row() + hexed("x\ty\n"), not_same), "one-tab-line": (hexed("\t\n"), not_same),
+        "two-columns": (row(tail=""), not_same), "four-columns": (row(tail="\tx\ty"), not_same),
+        "other-ref": (row(spec=":refs/heads/task/y"), not_same), "longer-ref": (row(spec=ref + "2"), not_same),
+        "short-ref": (row(spec=f":{BRANCH}"), not_same), "tag-ref": (row(spec=f":refs/tags/{BRANCH}"), not_same),
+        "other-sha": (row(sha=hexed("0" * 40)), not_same), "no-sha": (row(sha=""), not_same),
+        "cr-inside": (row(spec=ref + "\r"), not_same), "u2028-inside": (row(spec=ref + "\u2028"), not_same),
+        "vt-splits-columns": (row(tail="\vx\ty"), not_same), "nel-tab-after": (row(tail="\tx\x85y\tz"), not_same),
+        "fs-tab-after": (row(tail="\tx\x1cy\tz"), not_same), "ff-after": (row(tail="\tx\fy"), done),
+        "us-is-not-a-break": (row(tail="\tx\x1fy\tz"), not_same),
+    }
+    for name, (output, last) in rows.items():
+        add(f"remote-row-{name}", "remote", push(), state={dry_run: {"stdout": output}}, last=last,
+            git_calls=push_before + two, sent=(True, 1))
+    for name in ("star", "two-same", "other-ref"):
+        add(f"remote-row-pr-{name}", "remote", pr(), state={dry_run: {"stdout": rows[name][0]}}, last=not_same,
+            git_calls=pr_before + two, sent=(True, 1))
+    add("remote-row-failed", "remote", push(), state={dry_run: {"stdout": rows["same"][0], "code": 1}},
+        last=git_failed, git_calls=push_before + two, sent=(True, 1))
+    # 区切りになる文字を含むブランチの名前は、本物の git が送れても、行が分かれて文になる。区切りでない文字は通る。
+    for name, branch, last in (("u2028", "task\u2028x", not_same), ("u2029", "task\u2029x", not_same),
+                               ("nel", "task\x85x", not_same), ("u2028-end", "task/x\u2028", not_same),
+                               ("nbsp", "task\xa0x", done), ("japanese", "作業/枝", done)):
+        add(f"remote-branch-{name}", "remote", push(branch=branch), world=add_branch(branch), last=last,
+            git_calls=push_before + two, sent=sent)
+
+    # tracking: --set-upstream の有無・DEV_WORKFLOW_LOOP_ITER の空・非空・重複・config の失敗。
+    up = "--set-upstream"
+    merge_key = f"config --local --replace-all branch.{BRANCH}.merge"
+    merge_fails = {merge_key: {"code": 1}}
+    both = two + ("config", "config")
+    loop = "DEV_WORKFLOW_LOOP_ITER"
+    for name, value in (("one", "1"), ("zero", "0"), ("blank", " ")):
+        add(f"tracking-loop-{name}", "tracking", pr(up), env={loop: value}, last=unattended,
+            git_calls=pr_before + two, sent=sent)
+    add("tracking-loop-repeat-first-set", "tracking", pr(up), repeat_env=((loop, "3"), (loop, "")), last=unattended,
+        git_calls=pr_before + two, sent=sent)
+    # 拒否されずに config へ進む形は、2 つ目の config(merge)の失敗で止める(1 つ目が書いた設定も比べる)。
+    add("tracking-merge-failed", "tracking", pr(up), state=merge_fails, last=git_failed, git_calls=pr_before + both,
+        sent=sent)
+    add("tracking-loop-empty", "tracking", pr(up), env={loop: ""}, state=merge_fails, last=git_failed,
+        git_calls=pr_before + both, sent=sent)
+    add("tracking-loop-repeat-first-empty", "tracking", pr(up), repeat_env=((loop, ""), (loop, "3")),
+        state=merge_fails, last=git_failed, git_calls=pr_before + both, sent=sent)
+    many = world_steps(*[lambda ctx, path, key=key, value=value: git(ctx, "-C", str(path), "config", "--add", key, value)
+                         for key, value in ((f"branch.{BRANCH}.remote", "a"), (f"branch.{BRANCH}.remote", "b"),
+                                            (f"branch.{BRANCH}.merge", "refs/heads/a"),
+                                            (f"branch.{BRANCH}.merge", "refs/heads/b"))])
+    add("tracking-merge-failed-many", "tracking", pr(up), world=many, state=merge_fails, last=git_failed,
+        git_calls=pr_before + both, sent=sent)
+    add("tracking-merge-failed-japanese", "tracking", pr(up, branch="作業/枝.a"), world=add_branch("作業/枝.a"),
+        state={"config --local --replace-all branch.作業/枝.a.merge": {"code": 1}}, last=git_failed,
+        git_calls=pr_before + both, sent=sent)
+    add("tracking-config-locked", "tracking", pr(up), world=config_lock, last=git_failed,
+        git_calls=pr_before + two + ("config",), sent=sent)
+    # 送り先の確かめで止まれば、追跡設定を書かない。
+    add("tracking-after-remote-check", "tracking", pr(up), state=skipped, last=not_same, git_calls=pr_before + two,
+        sent=refused)
+    # 追跡設定を通るか、行わない形(単位 5 で流す)。
+    for name, extra, options, calls in (
+            ("absent", (), {}, two), ("absent-loop", (), {"env": {loop: "1"}}, two), ("set", (up,), {}, both),
+            ("set-loop-empty", (up,), {"env": {loop: ""}}, both), ("set-many", (up,), {"world": many}, both),
+            ("set-loop-repeat-first-empty", (up,), {"repeat_env": ((loop, ""), (loop, "3"))}, both)):
+        add(f"tracking-pass-{name}", "tracking", pr(*extra), unit=5, last=bad_body, git_calls=pr_before + calls,
+            sent=sent, **options)
+
+    # pushonly: 正常(完了条件 4)・各確かめの失敗・PR の経路の引数を見ないこと。
+    add("pushonly-basic", "pushonly", push("--gh", "@GH@"), last=done, git_calls=push_before + two, sent=sent)
+    add("pushonly-ignores-pr-arguments", "pushonly",
+        push("--repo", "a/b/c/d", "--base", "a..b", "--body-file", "/etc/passwd", "--title", "", "--gh", "/r4n/no-gh"),
+        last=done, git_calls=push_before + two, sent=sent)
+    add("pushonly-loop", "pushonly", push(), env={loop: "3"}, last=done, git_calls=push_before + two, sent=sent)
+    wrong = "sha256:" + "0" * 64
+    for name, argv, unit, last, calls in (
+            ("sha-form", push(sha="x"), 2, "レビュー済み SHA が完全な object ID でない", None),
+            ("branch-form", push(branch="a..b"), 2, "固定ブランチ名の形でない", None),
+            ("branch-missing", push(branch="missing"), 2, git_failed, local[:1]),
+            ("sha-mismatch", push(sha="@TREE@"), 2, "固定ブランチがレビュー済み SHA と一致しない", local[:1]),
+            ("set-upstream", push(up), 2, "push-only では追跡設定を変更できない", local),
+            ("no-push-digest", push(push_url=""), 2, "push-only に固定 push URL ダイジェストが無い", local),
+            ("config-form", push(config="x"), 3, "固定設定ダイジェストの形でない", local),
+            ("config-mismatch", push(config=wrong), 3, "公開前のローカル照合が失敗した", local + digest),
+            ("push-digest-form", push(push_url="x"), 3, "固定 push URL ダイジェストの形でない", local + digest),
+            ("push-digest-mismatch", push(push_url=wrong), 3, "origin の push URL が開始時の値と一致しない", push_before)):
+        # git を 1 つも起動しない形は、偽の git を使わない(呼出しが 0 件であることは、旧版との一致で比べる)。
+        add(f"pushonly-stops-{name}", "pushonly", argv, unit=unit, last=last, sent=unsent,
+            **({"path": "standard"} if calls is None else {"git_calls": calls}))
+    vcs = set_config(("remote.origin.vcs", "r4n"))
+    add("pushonly-stops-origin", "pushonly", push(), unit=3, world=vcs, last="origin の送信先を一意に確認できない",
+        git_calls=local + digest + origin[:2], sent=unsent)
+    add("pushonly-stops-push", "pushonly", push(), prepare=seed_bare(diverged=True), last=git_failed,
+        git_calls=push_before + one, sent=refused)
+    add("pushonly-stops-remote", "pushonly", push(), state=skipped, last=not_same, git_calls=push_before + two,
+        sent=refused)
+
+    # 成功の後の標準出力の失敗と、子を起動した後の失敗の文の標準エラーの失敗。
+    for buffering, env in (("buffered", {}), ("unbuffered", {"PYTHONUNBUFFERED": "1"})):
+        ok = {"env": env, "last": done, "git_calls": push_before + two, "sent": sent}
+        for stdout in ("devfull", "broken"):
+            add(f"pushonly-stdout-{stdout}-{buffering}", "pushonly", push(), stdout=stdout, **ok)
+            add(f"pushonly-stdout-{stdout}-stderr-devfull-{buffering}", "pushonly", push(), stdout=stdout,
+                stderr="devfull", **ok)
+        # `PUSH_ONLY` と改行で 10 バイト。
+        for count in (0, 1, 8, 9, 10):
+            add(f"pushonly-write1-budget-{count}-{buffering}", "pushonly", push(), fault=f"write1:budget:{count}", **ok)
+        for method in ("cut-first", "short-fail"):
+            for count in (1, 9, 10):
+                add(f"pushonly-write1-{method}-{count}-{buffering}", "pushonly", push(),
+                    fault=f"write1:{method}:{count}", **ok)
+        for count in (0, 35, 60, 150, 300, 5000):
+            add(f"pushonly-write1-0-write2-budget-{count}-{buffering}", "pushonly", push(), kind="truncated",
+                fault=f"write1:budget:0,write2:budget:{count}", **ok)
+        for name, state, last in (("remote", skipped, not_same), ("dry-run", {dry_run: {"code": 1}}, git_failed)):
+            failed = {"env": env, "state": state, "last": last, "git_calls": push_before + two,
+                      "sent": refused if name == "remote" else (True, 1)}
+            for stderr in ("devfull", "broken"):
+                add(f"pushonly-failed-{name}-stderr-{stderr}-{buffering}", "pushonly", push(), stderr=stderr, **failed)
+            for count in (0, 1, 30, 1000):
+                add(f"pushonly-failed-{name}-write2-budget-{count}-{buffering}", "pushonly", push(), kind="truncated",
+                    fault=f"write2:budget:{count}", **failed)
+
+    # decode: 送る段の呼出元(push の 2 か所・dry-run の 2 つの経路・追跡設定の 2 か所)の非 UTF-8。
+    for stream in ("stdout", "stderr"):
+        for label, data in (("ff", b"\xff"), ("middle", b"ab\xffcd\xfe"), ("truncated", b"ok\xe3\x81")):
+            for where, argv, key, calls, state_sent in (
+                    ("push", push(), real_push, push_before + one, unsent),
+                    ("push-pr", pr(), real_push, pr_before + one, unsent),
+                    ("dry-run", push(), dry_run, push_before + two, (True, 1)),
+                    ("dry-run-pr", pr(), dry_run, pr_before + two, (True, 1)),
+                    ("tracking-remote", pr(up), f"config --local --replace-all branch.{BRANCH}.remote",
+                     pr_before + two + ("config",), sent),
+                    ("tracking-merge", pr(up), merge_key, pr_before + both, sent)):
+                add(f"decode-{where}-{stream}-{label}", "decode", argv, state={key: {stream: hexed(data)}},
+                    last=decode_error(data), git_calls=calls, sent=state_sent)
+    return cases
+
+
 def all_cases():
-    cases = unit1_cases() + unit2_cases() + unit3_cases()
+    cases = unit1_cases() + unit2_cases() + unit3_cases() + unit4_cases()
     names = [case.name for case in cases]
     if len(names) != len(set(names)):
         raise Failure("ケースの名前が重複している")
@@ -2796,6 +3252,8 @@ def all_cases():
             raise Failure(f"{case.name}: 未知の群 {case.group}")
         if case.path in FAKE_GIT_PATHS and not case.git_calls:
             raise Failure(f"{case.name}: 偽の git を使うケースは、期待する git の呼出し(git_calls)を持つ")
+        if needs_sent(case) and case.sent is None:
+            raise Failure(f"{case.name}: 単位 4 のケースは、送ったか(sent)を持つ")
     return cases
 
 
@@ -2931,9 +3389,11 @@ def run_case(ctx, case):
     else:
         old = normalized(ctx, case, "old", raw)
     check_git_calls(case, old, "old")
+    check_sent(case, argv, old, "old")
     verify_unit(ctx, case, env, argv, old, checked)
     rust = normalized(ctx, case, "rust", execute(ctx, case, "rust", env, argv, checked))
     check_git_calls(case, rust, "rust")
+    check_sent(case, argv, rust, "rust")
     require_recorded_state(case, old)
     require_recorded_state(case, rust)
     compare(case, old, rust, ctx.notes)
@@ -2964,7 +3424,7 @@ def run_layout_case(ctx, case, env, argv, checked):
     if broken.code != 1 or last_line(broken.stderr) != case.layout_last or broken.stdout:
         raise Failure(f"{case.name}: 配置 {case.layout} の旧版が {case.layout_last!r} と終了 1 で止まらない"
                       f"(終了 {broken.code}・最後の行 {last_line(broken.stderr)!r})")
-    if broken.state != ctx.initial:
+    if broken.state != initial_state(ctx):
         raise Failure(f"{case.name}: 配置 {case.layout} の旧版が送り先か設定を変えた")
     return broken
 
@@ -3152,10 +3612,10 @@ class StopGuard:
             signal.signal(number, handler)
 
 
-# 1 回の起動(旧版か Rust)のおおよその秒(2026-11-28 の実測)。偏りを減らすための見積もりで、合否には使わない。
+# 1 回の起動(旧版か Rust)のおおよその秒(単位 3 までは 2026-11-28、単位 4 は 2026-12-25 の実測)。偏りを減らすための見積もりで、合否には使わない。
 RUN_SECONDS = {"sigint-child": 12.7, "sigterm-child": 15.2, "timeout-child": 15.6, "timeout-real-child": 28.9,
                "timeout-real-git": 30.0, "timeout-git": 2.1, "origin": 1.2, "digest": 1.2, "pushurl": 1.3,
-               "layout": 1.4}
+               "layout": 1.4, "push": 2.3, "remote": 2.3, "tracking": 2.4, "pushonly": 3.2}
 
 
 def case_weight(case):

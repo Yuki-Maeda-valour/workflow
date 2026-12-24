@@ -193,6 +193,56 @@ pub const PUBLISH_PR_CONFIG: Frame = frame(
     "publish",
     "config_checked(args.dir, args.config_digest)",
 );
+pub const PUBLISH_PUSH_ONLY_PUSH: Frame = frame(
+    LEGACY,
+    278,
+    "publish",
+    "git(args.dir, \"push\", \"--no-follow-tags\", \"--recurse-submodules=no\", \"origin\", f\"{args.sha}:{destination}\")",
+);
+pub const PUBLISH_PUSH_ONLY_REMOTE: Frame = frame(
+    LEGACY,
+    279,
+    "publish",
+    "remote_checked(args.dir, args.branch, args.sha)",
+);
+pub const PUBLISH_PUSH_ONLY_PRINT: Frame = frame(LEGACY, 280, "publish", "print(\"PUSH_ONLY\")");
+pub const PUBLISH_PR_PUSH: Frame = frame(
+    LEGACY,
+    291,
+    "publish",
+    "git(args.dir, \"push\", \"--no-follow-tags\", \"--recurse-submodules=no\", \"origin\", f\"{args.sha}:{destination}\")",
+);
+pub const PUBLISH_PR_REMOTE: Frame = frame(
+    LEGACY,
+    292,
+    "publish",
+    "remote_checked(args.dir, args.branch, args.sha)",
+);
+pub const PUBLISH_PR_TRACKING: Frame = frame(
+    LEGACY,
+    294,
+    "publish",
+    "set_tracking(args.dir, args.branch)",
+);
+/// 2 行にまたがる呼出し(:157-158)。Python 3.10 の段の行番号は、呼出しの始めの行(群 `decode` が旧版と照らす)。
+pub const REMOTE_GIT: Frame = frame(
+    LEGACY,
+    157,
+    "remote_checked",
+    "output = git(directory, \"push\", \"--dry-run\", \"--porcelain\", \"--no-follow-tags\",",
+);
+pub const TRACKING_REMOTE: Frame = frame(
+    LEGACY,
+    170,
+    "set_tracking",
+    "git(directory, \"config\", \"--local\", \"--replace-all\", f\"branch.{branch}.remote\", \"origin\")",
+);
+pub const TRACKING_MERGE: Frame = frame(
+    LEGACY,
+    171,
+    "set_tracking",
+    "git(directory, \"config\", \"--local\", \"--replace-all\", f\"branch.{branch}.merge\", f\"refs/heads/{branch}\")",
+);
 pub const DECISION_TOOL: Frame = frame(
     LEGACY,
     108,
@@ -317,6 +367,15 @@ pub const ALL: &[Frame] = &[
     PUBLISH_PUSH_URL,
     PUBLISH_PR_ORIGIN,
     PUBLISH_PR_CONFIG,
+    PUBLISH_PUSH_ONLY_PUSH,
+    PUBLISH_PUSH_ONLY_REMOTE,
+    PUBLISH_PUSH_ONLY_PRINT,
+    PUBLISH_PR_PUSH,
+    PUBLISH_PR_REMOTE,
+    PUBLISH_PR_TRACKING,
+    REMOTE_GIT,
+    TRACKING_REMOTE,
+    TRACKING_MERGE,
     DECISION_TOOL,
     ORIGIN_DECISION,
     CONFIG_FORM,
@@ -343,6 +402,18 @@ pub enum CallSite {
     CatFile,
     /// `effective_push_url_checked` の `git remote get-url --push --all origin`(:141。push-only の順 9)。
     PushUrl,
+    /// push-only の経路の `git push`(:278)。
+    PushOnlyPush,
+    /// push-only の経路の `remote_checked` の `git push --dry-run --porcelain`(:279 → :157)。
+    PushOnlyDryRun,
+    /// PR の経路の `git push`(:291)。
+    PrPush,
+    /// PR の経路の `remote_checked` の `git push --dry-run --porcelain`(:292 → :157)。
+    PrDryRun,
+    /// `set_tracking` の `branch.<B>.remote` の書込み(:294 → :170)。
+    TrackingRemote,
+    /// `set_tracking` の `branch.<B>.merge` の書込み(:294 → :171)。
+    TrackingMerge,
     /// 確かめの子(`tool` :76)。
     Tool(ToolCall),
 }
@@ -385,6 +456,12 @@ impl CallSite {
             CallSite::RevParse => &[PUBLISH_LOCAL, LOCAL_REV_PARSE],
             CallSite::CatFile => &[PUBLISH_LOCAL, LOCAL_CAT_FILE],
             CallSite::PushUrl => &[PUBLISH_PUSH_URL, PUSH_URL_GIT],
+            CallSite::PushOnlyPush => &[PUBLISH_PUSH_ONLY_PUSH],
+            CallSite::PushOnlyDryRun => &[PUBLISH_PUSH_ONLY_REMOTE, REMOTE_GIT],
+            CallSite::PrPush => &[PUBLISH_PR_PUSH],
+            CallSite::PrDryRun => &[PUBLISH_PR_REMOTE, REMOTE_GIT],
+            CallSite::TrackingRemote => &[PUBLISH_PR_TRACKING, TRACKING_REMOTE],
+            CallSite::TrackingMerge => &[PUBLISH_PR_TRACKING, TRACKING_MERGE],
             CallSite::Tool(ToolCall::PrOrigin) => {
                 &[PUBLISH_PR_ORIGIN, ORIGIN_DECISION, DECISION_TOOL]
             }
@@ -399,10 +476,16 @@ impl CallSite {
     /// 呼出元から `run` までのフレーム(git は `git()`、確かめの子は `tool()` を通る)。
     fn runner(self) -> &'static [Frame] {
         match self {
-            CallSite::RevParse | CallSite::CatFile | CallSite::PushUrl => {
-                &[GIT_RUN, RUN_SUBPROCESS]
-            }
             CallSite::Tool(_) => &[TOOL_RUN, RUN_SUBPROCESS],
+            CallSite::RevParse
+            | CallSite::CatFile
+            | CallSite::PushUrl
+            | CallSite::PushOnlyPush
+            | CallSite::PushOnlyDryRun
+            | CallSite::PrPush
+            | CallSite::PrDryRun
+            | CallSite::TrackingRemote
+            | CallSite::TrackingMerge => &[GIT_RUN, RUN_SUBPROCESS],
         }
     }
 }
@@ -462,6 +545,8 @@ pub enum Site {
     DirPrint,
     /// `Failed` の文の print(:324)。
     FailedPrint,
+    /// push-only の成功の `print("PUSH_ONLY")`(:280。PYTHONUNBUFFERED のときに書込みの例外が出る)。
+    PushOnlyPrint,
     /// `--sha=--` の `[]` を `OID.fullmatch` に渡したとき(:96)。
     ShaType,
     /// `--config-digest=--` の `[]` を `re.fullmatch` に渡したとき(:124。re.py の `fullmatch` の中で TypeError)。
@@ -518,6 +603,7 @@ impl Site {
             Site::IsDir => vec![MODULE, MAIN_ISDIR, ISDIR],
             Site::DirPrint => vec![MODULE, MAIN_DIR_PRINT],
             Site::FailedPrint => vec![MODULE, MAIN_FAILED_PRINT],
+            Site::PushOnlyPrint => vec![MODULE, MAIN_PUBLISH, PUBLISH_PUSH_ONLY_PRINT],
             Site::ShaType => vec![MODULE, MAIN_PUBLISH, PUBLISH_LOCAL, LOCAL_OID],
             Site::ConfigType(call) => {
                 vec![

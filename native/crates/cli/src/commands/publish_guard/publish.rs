@@ -1,11 +1,13 @@
 //! 旧版の `publish`(publish-guard.py:268-297)と、その前の確かめ。
 //!
-//! 単位 3 までで、`local_checked_sha`(:95-103)と、2 つの経路の分かれ道と、送る前の確かめ(push-only の
-//! :271-276、PR の :282-289。確かめの子による origin の判定と設定の確認値・push URL の確認値)を作る。その後の段
-//! (両方の経路の push)へ入ると、標準エラーに `R4N の未実装の段: <段の名前>` と改行を出して終了 99 にする
-//! (単位 5 で無くす)。
+//! 単位 4 までで、`local_checked_sha`(:95-103)と、2 つの経路の分かれ道と、送る前の確かめ(push-only の
+//! :271-276、PR の :282-289。確かめの子による origin の判定と設定の確認値・push URL の確認値)と、送信(:278・:291)・
+//! 送り先の確かめ(`remote_checked` :149-161)・追跡設定(`set_tracking` :164-171)・push-only の経路の全体を作る。
+//! その後の段(PR の経路の本文の読み込みから後)へ入ると、標準エラーに `R4N の未実装の段: <段の名前>` と改行を出して
+//! 終了 99 にする(単位 5 で無くす)。
 use super::args::{Namespace, Value};
 use super::child::{self, Stop};
+use super::display;
 use super::helper::Helper;
 use super::legacy::{self, Context};
 use super::pyio::{Py, Which};
@@ -117,13 +119,11 @@ fn local_checked_sha(
     let Value::Str(branch) = branch else {
         unreachable!("valid_ref_name は [] を偽にする");
     };
-    let mut reference = text::lit("refs/heads/");
-    reference.extend_from_slice(branch);
     let args = [
         b"rev-parse".to_vec(),
         b"--verify".to_vec(),
         b"--quiet".to_vec(),
-        os_bytes(&reference),
+        os_bytes(&head_ref(branch)),
     ];
     let actual = child::git(context, directory, &args, CallSite::RevParse)?;
     if strip(&actual) != held_sha.as_slice() {
@@ -311,6 +311,104 @@ fn effective_push_url_checked(
     Ok(())
 }
 
+/// `f"refs/heads/{branch}"`。
+fn head_ref(branch: &[u32]) -> PyStr {
+    let mut reference = text::lit("refs/heads/");
+    reference.extend_from_slice(branch);
+    reference
+}
+
+/// `f"{sha}:refs/heads/{branch}"`(push の引数と、porcelain の行の 2 列目)。
+fn refspec(sha: &[u32], branch: &[u32]) -> PyStr {
+    let mut spec = sha.to_vec();
+    spec.push(u32::from(b':'));
+    spec.extend(head_ref(branch));
+    spec
+}
+
+/// 両方の経路の `git push`(:278・:291)。完全な SHA を 1 つのブランチへ 1 回だけ送る(再試行しない)。
+fn push(context: &Context, directory: &[u8], spec: &[u32], call: CallSite) -> Result<(), Stop> {
+    let args = [
+        b"push".to_vec(),
+        b"--no-follow-tags".to_vec(),
+        b"--recurse-submodules=no".to_vec(),
+        b"origin".to_vec(),
+        os_bytes(spec),
+    ];
+    child::git(context, directory, &args, call)?;
+    Ok(())
+}
+
+/// `git push --dry-run --porcelain` の出力の、タブを含む行(:159-160)がちょうど 1 行・3 列・1 列目が `=`・2 列目が
+/// `spec` か。ブランチの名前に U+2028 などの区切りがあれば、行が分かれて偽になる(旧版どおり)。
+fn already_up_to_date(output: &[u32], spec: &[u32]) -> bool {
+    const TAB: u32 = 0x09;
+    let mut records = output
+        .split(|&code| is_line_boundary(code))
+        .filter(|line| line.contains(&TAB))
+        .map(|line| line.split(|&code| code == TAB).collect::<Vec<_>>());
+    let (Some(record), None) = (records.next(), records.next()) else {
+        return false;
+    };
+    matches!(record.as_slice(), [flag, sent, _] if *flag == [u32::from(b'=')] && *sent == spec)
+}
+
+/// 旧版の `remote_checked(directory, branch, held_sha)`(:149-161)。送った先と同じ解決で、もう一度 dry-run で照らす。
+fn remote_checked(
+    context: &Context,
+    directory: &[u8],
+    spec: &[u32],
+    call: CallSite,
+) -> Result<(), Stop> {
+    let args = [
+        b"push".to_vec(),
+        b"--dry-run".to_vec(),
+        b"--porcelain".to_vec(),
+        b"--no-follow-tags".to_vec(),
+        b"--recurse-submodules=no".to_vec(),
+        b"origin".to_vec(),
+        os_bytes(spec),
+    ];
+    let output = child::git(context, directory, &args, call)?;
+    if !already_up_to_date(&output, spec) {
+        return Err(Stop::Failed(
+            "送信後の remote branch がレビュー済み SHA と一致しない",
+        ));
+    }
+    Ok(())
+}
+
+/// 旧版の `set_tracking(directory, branch)`(:164-171)。`DEV_WORKFLOW_LOOP_ITER` は `os.environ` の写しの値
+/// (同じ名前の重複は最初の値)で、空でなければ拒否する。
+fn set_tracking(context: &Context, directory: &[u8], branch: &[u32]) -> Result<(), Stop> {
+    if context
+        .environ
+        .get(b"DEV_WORKFLOW_LOOP_ITER")
+        .is_some_and(|value| !value.is_empty())
+    {
+        return Err(Stop::Failed(
+            "無人のイテレーションでは追跡設定を変更できない",
+        ));
+    }
+    for (key, value, call) in [
+        ("remote", text::lit("origin"), CallSite::TrackingRemote),
+        ("merge", head_ref(branch), CallSite::TrackingMerge),
+    ] {
+        let mut name = text::lit("branch.");
+        name.extend_from_slice(branch);
+        name.extend(text::lit(&format!(".{key}")));
+        let args = [
+            b"config".to_vec(),
+            b"--local".to_vec(),
+            b"--replace-all".to_vec(),
+            os_bytes(&name),
+            os_bytes(&value),
+        ];
+        child::git(context, directory, &args, call)?;
+    }
+    Ok(())
+}
+
 /// まだ作っていない段に入ったとき(終了 99)。段の名前は旧版の関数の名前。
 fn unfinished(py: &mut Py, stage: &str) -> u8 {
     let line = format!("R4N の未実装の段: {stage}\n");
@@ -320,7 +418,7 @@ fn unfinished(py: &mut Py, stage: &str) -> u8 {
     99
 }
 
-/// 旧版の `publish(args)` の、単位 3 までで作った所。戻り値は終了値(Stop は main が扱う)。
+/// 旧版の `publish(args)` の、単位 4 までで作った所。戻り値は終了値(Stop は main が扱う)。
 fn publish_inner(py: &mut Py, context: &Context, namespace: &Namespace) -> Result<u8, Stop> {
     let directory = match namespace.dir.as_ref() {
         Some(Value::Str(dir)) => os_bytes(dir),
@@ -329,6 +427,10 @@ fn publish_inner(py: &mut Py, context: &Context, namespace: &Namespace) -> Resul
     let branch = namespace.branch.as_ref().expect("--branch は必須");
     let sha = namespace.sha.as_ref().expect("--sha は必須");
     local_checked_sha(context, &directory, branch, sha)?;
+    let (Value::Str(branch), Value::Str(sha)) = (branch, sha) else {
+        unreachable!("local_checked_sha を通った --branch と --sha は文字列");
+    };
+    let spec = refspec(sha, branch);
     if namespace.push_only {
         if namespace.set_upstream {
             return Err(Stop::Failed("push-only では追跡設定を変更できない"));
@@ -343,7 +445,15 @@ fn publish_inner(py: &mut Py, context: &Context, namespace: &Namespace) -> Resul
         config_checked(context, &directory, config_digest, ConfigCall::Push)?;
         let push_url_digest = namespace.push_url_digest.as_ref().expect("falsy でない");
         effective_push_url_checked(context, &directory, push_url_digest)?;
-        return Ok(unfinished(py, "push"));
+        push(context, &directory, &spec, CallSite::PushOnlyPush)?;
+        remote_checked(context, &directory, &spec, CallSite::PushOnlyDryRun)?;
+        py.print(b"PUSH_ONLY").map_err(|error| {
+            Stop::Raised(Raised::single(
+                Site::PushOnlyPrint,
+                display::io_exception(error),
+            ))
+        })?;
+        return Ok(0);
     }
     if falsy(namespace.repo.as_ref())
         || falsy(namespace.base.as_ref())
@@ -368,7 +478,12 @@ fn publish_inner(py: &mut Py, context: &Context, namespace: &Namespace) -> Resul
         .as_ref()
         .expect("--config-digest は必須");
     config_checked(context, &directory, config_digest, ConfigCall::Pr)?;
-    Ok(unfinished(py, "push"))
+    push(context, &directory, &spec, CallSite::PrPush)?;
+    remote_checked(context, &directory, &spec, CallSite::PrDryRun)?;
+    if namespace.set_upstream {
+        set_tracking(context, &directory, branch)?;
+    }
+    Ok(unfinished(py, "created_pr_checked"))
 }
 
 /// main の `try: return publish(args) except Failed as exc: print(str(exc), file=sys.stderr); return 1`(:321-325)。
@@ -389,6 +504,17 @@ mod tests {
 
     fn s(text: &str) -> Value {
         Value::Str(text::lit(text))
+    }
+
+    fn context(executable: Option<Vec<u8>>) -> Context {
+        Context {
+            environ: Default::default(),
+            int_max_str_digits: 4300,
+            doc: None,
+            limits: super::super::Limits::PRODUCT,
+            child_limits: None,
+            executable,
+        }
     }
 
     #[test]
@@ -418,17 +544,72 @@ mod tests {
     }
 
     #[test]
+    fn dry_run_records_follow_remote_checked() {
+        let sha = "a".repeat(40);
+        let spec = refspec(&text::lit(&sha), &text::lit("task/x"));
+        assert_eq!(spec, text::lit(&format!("{sha}:refs/heads/task/x")));
+        let row = format!("=\t{sha}:refs/heads/task/x\t[up to date]");
+        let same = |output: &str| already_up_to_date(&text::lit(output), &spec);
+        for good in [
+            format!("To https://github.com/o/r.git\n{row}\nDone\n"),
+            row.clone(),
+            format!("{row}\u{2028}x\n"),
+            row.replace("[up to date]", ""),
+        ] {
+            assert!(same(&good), "{good:?}");
+        }
+        for bad in [
+            String::new(),
+            "To x\nDone\n".to_owned(),
+            format!("{row}\n{row}\n"),
+            format!("{row}\nx\ty\n"),
+            format!("{row}\tx\n"),
+            format!("=\t{sha}:refs/heads/task/x\n"),
+            row.replacen('=', "*", 1),
+            row.replacen('=', " ", 1),
+            row.replacen('=', "!", 1),
+            row.replacen('=', "= ", 1),
+            row.replacen('=', "", 1),
+            row.replace("task/x", "task/y"),
+            row.replace("task/x", "task\u{2028}/x"),
+        ] {
+            assert!(!same(&bad), "{bad:?}");
+        }
+        // ブランチの名前の区切りで、期待する 2 列目を持つ行が分かれる。
+        for boundary in ["\u{2028}", "\u{2029}", "\u{85}"] {
+            let spec = refspec(&text::lit(&sha), &text::lit(&format!("a{boundary}b")));
+            let output = format!("=\t{sha}:refs/heads/a{boundary}b\t[up to date]\n");
+            assert!(!already_up_to_date(&text::lit(&output), &spec));
+        }
+    }
+
+    #[test]
+    fn tracking_is_refused_only_for_a_non_empty_loop_iteration() {
+        // 拒否は git を起動する前。空と無しは git へ進む(PATH を空にして、起動の失敗で止める)。
+        for (value, message) in [
+            (None, child::LAUNCH_FAILED),
+            (Some(b"".as_slice()), child::LAUNCH_FAILED),
+            (Some(b"0"), "無人のイテレーションでは追跡設定を変更できない"),
+            (Some(b" "), "無人のイテレーションでは追跡設定を変更できない"),
+        ] {
+            let mut context = context(None);
+            context.environ.insert(b"PATH", b"/nonexistent");
+            if let Some(value) = value {
+                context.environ.insert(b"DEV_WORKFLOW_LOOP_ITER", value);
+            }
+            let stopped = set_tracking(&context, b".", &text::lit("task/x"));
+            assert!(
+                matches!(stopped, Err(Stop::Failed(found)) if found == message),
+                "{value:?}"
+            );
+        }
+    }
+
+    #[test]
     fn an_unknown_or_missing_executable_is_a_launch_failure() {
         // 自分の実行物のパスを決められないときと、起動が失敗したときは、旧版の起動の失敗と同じ文(:64)。
         for executable in [None, Some(b"/nonexistent/r4n".to_vec())] {
-            let context = Context {
-                environ: Default::default(),
-                int_max_str_digits: 4300,
-                doc: None,
-                limits: super::super::Limits::PRODUCT,
-                child_limits: None,
-                executable,
-            };
+            let context = context(executable);
             for helper in [Helper::Origin, Helper::Digest] {
                 let stopped = tool(&context, b".", helper, &[], ToolCall::PrOrigin);
                 assert!(matches!(

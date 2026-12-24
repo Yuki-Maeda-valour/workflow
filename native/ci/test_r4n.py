@@ -358,7 +358,7 @@ class UnitAndGroupTests(unittest.TestCase):
         m = module()
         for case in m.all_cases():
             with self.subTest(case.name):
-                if case.unit in (2, 3):
+                if case.unit in (2, 3, 4):
                     self.assertIsNotNone(case.last)
                 if case.path in m.FAKE_GIT_PATHS:
                     self.assertTrue(case.git_calls)
@@ -368,8 +368,52 @@ class UnitAndGroupTests(unittest.TestCase):
             m.unit2_cases = lambda: [m.Case("x", "child", 2, [], path="fake-git", last="x")]
             with self.assertRaises(m.Failure):
                 m.all_cases()
+            # 単位 4 のケース(と単位 4 の群のケース)は、送ったか(sent)を持つ。
+            for group, unit in (("decode", 4), ("push", 5), ("pushonly", 2)):
+                m.unit2_cases = lambda: [m.Case("x", group, unit, [], last="x")]
+                with self.assertRaises(m.Failure):
+                    m.all_cases()
         finally:
             m.unit2_cases = saved
+
+    def test_sent_is_checked_on_each_side(self):
+        """送ったかの確かめは、旧版と Rust が同じ形で送らない・ほかの物を送る実行でも、不合格にする。"""
+        m = module()
+        sha, other = "a" * 40, "b" * 40
+        argv = ["--dir", "d", "--sha", sha, "--branch", "task/x", "--config-digest", "c", "--push-only"]
+        connect = {"name": "git-remote-https", "act": "command", "line": b"connect git-receive-pack\n".hex()}
+        ssh = {"act": "ssh-connect"}
+        old = f"refs/heads/main {other}\n"
+
+        def check(sent, refs, calls, start=old):
+            case = m.Case("t", "push", 4, [], sent=sent)
+            made = result(code=0, calls=calls, state={"refs": refs})
+            made.start_refs = start
+            m.check_sent(case, argv, made, "old")
+        good = old + f"refs/heads/task/x {sha}\n"
+        check((True, 2), good, [connect, {"act": "command", "line": b"capabilities\n".hex()}, connect])
+        check((True, 2), good, [ssh, ssh])
+        check((True, 2), good, [ssh, ssh], start=old + f"refs/heads/task/x {other}\n")
+        check((False, 1), old, [ssh])
+        # 名前に U+2028 を含む枝の行を分けない。
+        check((False, 0), f"refs/heads/a\u2028b {sha}\n", [], start=f"refs/heads/a\u2028b {sha}\n")
+        for what, sent, refs, calls in (
+                ("送っていない", (True, 2), old, [connect, connect]),
+                ("違う SHA", (True, 2), old + f"refs/heads/task/x {other}\n", [connect, connect]),
+                ("違う枝", (True, 2), old + f"refs/heads/task/y {sha}\n", [connect, connect]),
+                ("タグも送った", (True, 2), good + f"refs/tags/v1 {other}\n", [connect, connect]),
+                ("ほかの枝を消した", (True, 2), f"refs/heads/task/x {sha}\n", [connect, connect]),
+                ("送った", (False, 1), good, [connect]),
+                ("つないだ回数が足りない", (True, 2), good, [connect]),
+                ("つないだ回数が多い", (True, 2), good, [connect, connect, connect]),
+                ("gh を起動した", (True, 2), good, [connect, connect, {"name": "gh"}]),
+                ("PATH の gh を起動した", (True, 2), good, [connect, connect, {"name": "path-gh"}])):
+            with self.subTest(what):
+                with self.assertRaises(m.Failure):
+                    check(sent, refs, calls)
+        with self.assertRaises(m.Failure):
+            check(None, good, [connect, connect])
+        m.check_sent(m.Case("t", "child", 2, []), argv, result(), "old")
 
     def test_ending_must_match_the_whole_last_line(self):
         m = module()
@@ -737,6 +781,80 @@ class SafetyTests(unittest.TestCase):
         done = self.run_fake(self.ctx.fakes.ssh, args, ssh_state={"G": {"code": 0}})
         self.assertEqual(done.stdout, m.SSH_G_TEXT.encode())
 
+    def test_fake_remote_answers_the_first_and_second_connection_from_its_state(self):
+        """偽の git-remote-https の応答の選び方: つないだ回数(自分の記録で数える)で選び、code があればつながない。"""
+        m = module()
+        state = {"1": {"stderr": b"\xff".hex(), "code": 7}, "2": {"code": 9}}
+        self.ctx.fakes.clear()
+        self.ctx.fakes.remote_state.write_text(json.dumps(state))
+        try:
+            for code, stderr in ((7, b"\xff"), (9, b"")):
+                done = m.run_command([str(self.ctx.fakes.remote), "origin", m.HTTPS_URL], cwd=str(self.temp),
+                                     env=dict(self.ctx.base_env), input=b"capabilities\nconnect git-receive-pack\n",
+                                     timeout=60)
+                self.assertEqual((done.returncode, done.stdout, done.stderr), (code, b"connect\n\n", stderr))
+        finally:
+            self.ctx.fakes.clear()
+        self.assertFalse(self.ctx.fakes.remote_state.exists())
+        self.assertEqual(m.world_state(self.ctx), self.ctx.initial)
+
+    def test_repeated_names_reach_the_child_in_order_and_only_for_one_name(self):
+        m = module()
+        name = "DEV_WORKFLOW_LOOP_ITER"
+        saved = self.ctx.binary
+        self.ctx.binary = shutil.which("env")
+        try:
+            case = m.Case("repeat", "tracking", 4, [], repeat_env=((name, ""), (name, "3")))
+            env = m.case_env(self.ctx, case)
+            done = self.saved(self.ctx, case, "rust", env, [])
+            lines = [line for line in done.stdout.decode().splitlines() if line.startswith(name)]
+            self.assertEqual(lines, [name + "=", name + "=3"])
+            for bad, extra in (((("PATH", "/bin"),), {}), (((name, "1"), ("GIT_SSH", "x")), {}),
+                               (((name, "1"),), {name: "2"})):
+                with self.subTest(bad):
+                    refused = m.Case("repeat-bad", "tracking", 4, [], repeat_env=bad, env=extra)
+                    with self.assertRaises(m.Failure):
+                        self.saved(self.ctx, refused, "rust", m.case_env(self.ctx, refused), [])
+        finally:
+            self.ctx.binary = saved
+
+    def test_worlds_start_from_the_same_state_every_time(self):
+        """送り先・設定・ref は、ケースと側ごとに同じ状態から始まる(準備が置く枝の object ID も同じ)。"""
+        m = module()
+        case = m.Case("restore", "push", 4, ["--dir=@CASE@", "--sha=@HEAD@"], world=m.add_commit,
+                      prepare=m.seed_bare(ahead=True))
+        try:
+            marks = m.case_marks(self.ctx, case)
+            path = Path(marks["@CASE@"])
+            self.assertNotEqual(marks["@HEAD@"], self.ctx.sha)
+            m.prepare_world(self.ctx, case)
+            first = m.world_state(self.ctx)
+            self.assertIn("refs/heads/task/x ", first["refs"])
+            self.assertEqual(first["case"], self.ctx.case_initial["case"])
+            for tree in (path, self.ctx.work):
+                m.git(self.ctx, "-C", str(tree), "config", "branch.task/x.remote", "origin")
+                m.git(self.ctx, "-C", str(tree), "update-ref", "refs/remotes/origin/new", "HEAD")
+            m.git(self.ctx, "-C", str(path), "update-ref", "refs/heads/task/x", self.ctx.sha)
+            m.git(self.ctx, "-C", str(self.ctx.bare), "update-ref", "-d", "refs/heads/task/x")
+            self.assertNotEqual(m.world_state(self.ctx), first)
+            m.prepare_world(self.ctx, case)
+            self.assertEqual(m.world_state(self.ctx), first)
+        finally:
+            self.ctx.case_dir, self.ctx.case_initial = None, {}
+            m.restore_world(self.ctx)
+
+    def test_config_lock_must_make_git_config_fail(self):
+        m = module()
+        path = m.case_world(self.ctx, m.Case("lock", "tracking", 4, [], world=m.config_lock))
+        self.assertTrue((path / ".git" / "config.lock").exists())
+        saved = m.run_command
+        try:
+            m.run_command = lambda *args, **kwargs: subprocess.CompletedProcess(args, 0, b"", b"")
+            with self.assertRaises(m.Failure):
+                m.config_lock(self.ctx, path)
+        finally:
+            m.run_command = saved
+
     def test_residue_is_counted_now_and_later(self):
         """残る物は、直後と後の 2 回数える(後の回までに終わった物は、後の回に数えない)。数えた後に片付ける。"""
         m = module()
@@ -873,6 +991,13 @@ elif mode == "stderr":
     err += b"\\n"
 elif mode == "order":
     err = b"\\n".join(reversed(err.split(b"\\n")))
+elif mode == "unsent":
+    subprocess.run([{git!r}, "-C", {bare!r}, "update-ref", "-d", "refs/heads/task/x"], check=True)
+elif mode == "extra-ref":
+    subprocess.run([{git!r}, "-C", {bare!r}, "update-ref", "refs/heads/extra", "refs/heads/task/x"], check=True)
+elif mode == "config":
+    directory = [arg for arg in sys.argv[1:] if arg.startswith("--dir=")][0][6:]
+    subprocess.run([{git!r}, "-C", directory, "config", "branch.task/x.merge", "x"], check=True)
 sys.stdout.buffer.write(out)
 sys.stdout.buffer.flush()
 sys.stderr.buffer.write(err)
@@ -899,9 +1024,10 @@ class PipelineTests(unittest.TestCase):
                                      tuple(dict.fromkeys((base, os.path.realpath(base)))))
         old = m.legacy_tree(cls.temp) / "publish-guard.py"
         cls.wrappers = {}
-        for mode in ("same", "text", "exit", "stdout", "stderr", "order"):
+        for mode in ("same", "text", "exit", "stdout", "stderr", "order", "unsent", "extra-ref", "config"):
             path = cls.temp / f"wrapper-{mode}"
-            path.write_text(WRAPPER.format(python=sys.executable, mode=mode, old=str(old)))
+            path.write_text(WRAPPER.format(python=sys.executable, mode=mode, old=str(old), git=cls.ctx.real_git,
+                                           bare=str(cls.ctx.bare)))
             path.chmod(0o755)
             cls.wrappers[mode] = str(path)
         cls.cases = {case.name: case for case in m.all_cases()}
@@ -912,7 +1038,7 @@ class PipelineTests(unittest.TestCase):
 
     def test_unchanged_wrapper_passes(self):
         for name in ("help-plain", "args-error-none", "args-accepted-prefix", "origin-https-other-repo",
-                     "digest-mismatch"):
+                     "digest-mismatch", "pushonly-basic", "tracking-merge-failed", "push-rejected-diverged-scp"):
             with self.subTest(name):
                 self.run_with("same", name)
 
@@ -920,7 +1046,8 @@ class PipelineTests(unittest.TestCase):
         m = module()
         for mode, name in (("text", "args-error-none"), ("exit", "args-accepted-prefix"), ("stdout", "help-plain"),
                            ("stderr", "help-plain"), ("order", "args-error-none"), ("stderr", "origin-https-other-repo"),
-                           ("exit", "digest-mismatch")):
+                           ("exit", "digest-mismatch"), ("unsent", "pushonly-basic"), ("extra-ref", "pushonly-basic"),
+                           ("stdout", "pushonly-basic"), ("config", "tracking-merge-failed")):
             with self.subTest(mode=mode, case=name):
                 with self.assertRaises(m.Failure):
                     self.run_with(mode, name)
