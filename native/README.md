@@ -4,10 +4,15 @@
 R4Sのうちloop-state用YAML・機密指定・globの純粋部品は、#454の調査を基に#462で追加しました。
 S3I-A(#474)の `implement-guard.sh` のGitを呼ばない3コマンドと記録の読み取りも、開発用ソースだけにあります(未登録・未配布)。
 S3I-B(#475)の `implement-guard.sh` の `take` も、開発用ソースだけにあります(未登録・未配布)。
-`resolve-task-dir` は段階 1b で配布済みです。C0a・C0b・C0c・R4S・R4Aのtask-digest・R4Bのorigin判定とGit設定の確認値・R4Rのタスク本文の復元の部品・S2Lのloop-stateの状態観測7コマンド・R4Gの保護記録の探索とreviewsの配置と内蔵のGit読取りの部品は開発用ソースだけにあり、配布は段階 1b・プラグイン v4.53.0 のままです。C0b/C0c/R4S/task-digest/R4B/R4R/S2L/R4Gは既存のCLIへ未接続です。
+`resolve-task-dir` は段階 1b で配布済みです。S2Lの`loop-state`とS2Eの環境照合は、製品の登録表に接続済みです(下の段落)。
+  - D2(#542)からは、この2つが使う次の部品も配る実行物に入っています: C0aの共通入出力・C0bの`Budget`と保持実体の部品(`dev_workflow_platform::fs`)・R4Sの純粋部品と`workflow-yaml-parser`・task-digestとR4Bの`stdout_columns`・R4Bの`r4b_support/unicode.rs`・R4Rの`coerce_c_locale`と`S_IF*`の定数・S3DのYAMLの再帰の上限の部品(`s3d_profile/parser_budget.rs`。R4Sの部品が読み込む。製品では動かない)。
+  - C0cの部品と、task-digest・R4B・R4R・S3Dのコマンドと、R4Gの部品は、開発用ソースだけにあり、製品の登録表にも配る実行物にも入っていません。どれも既存のCLIへ未接続です。
 R4U(#480)の文書のリンク検査の部品も開発用ソースだけにあり、既存のCLIへ未接続・未配布です。
 R4Aの残り5本(#471)の解析補助も開発用ソースだけにあり、既存のCLIへ未接続・未配布です。
-現在の配布状況は [README.md](../README.md#e-rust-版を試す段階-1b) を参照してください。
+D2(#542)で、S2Lの`loop-state`とS2Eの`environment-guard`(直接の形)・`environment-guard-held`(読み込み器を経た形)を、製品の登録表に足しました([D2の節](#製品への登録と新しい読み込み器d2))。
+  - D2(#542)から、配る実行物に入っています。呼ぶのは、`DEV_WORKFLOW_ENGINE=rust`のときの`loop.sh`だけです。未設定・`legacy`では、旧版のPythonを使います。
+R4J(#498)のIssue本文の取得・更新・作成の部品は、開発用ソースだけにあります。製品の登録表にも配る実行物にも入っていません。
+現在の配布状況は [README.md](../README.md) を参照してください。
 内部の版は `0.1.0` です。配布プラグインの版とは別に管理します。
 `probe --json` は実行環境とビルド情報を JSON で返します。
 `probe --self-sha256` は自己の実行ファイル全体の SHA256 を返します。
@@ -33,15 +38,19 @@ R4Aの残り5本(#471)の解析補助も開発用ソースだけにあり、既�
 - `crates/platform`: OS 固有の処理を置く境界です。C0bの保持実体と属性検査、C0cの直接子とパイプの操作、R4Rのタスク本文の復元が使うOSの操作(`restore_taskmd`)、S2Lの保持入力・保存・直接子の接続(`loop_state`)と起動時の信号の初期化(`loop_state_signal`)、Linuxのテスト用のopenの監視(`loop_state_watch`)を持ちます。
   - S3I-AとS3I-Bの検査専用入口が使うOSの操作(`implement_guard`)も持ちます。
   - R4Gの起動前の状態の記録・fd相対の読取り・旧版と同じ子の実行(`r4g`)も持ちます。
+  - R4Jの旧`subprocess.run`と同じ子の起動と待ち・Cの標準エラーと同じ書き込み(`issue_body`)も持ちます。
 - `crates/yaml-parser`: R4S用の固定したYAML解析部品です。上流の版と局所修正は [UPSTREAM.md](crates/yaml-parser/UPSTREAM.md)にあります。
 - `platform` 以外の自作 crate(Rust の部品単位)は `#![forbid(unsafe_code)]` を使います。
 - `platform` は `#![deny(unsafe_op_in_unsafe_fn)]` を使います。公開する関数は安全な関数に限ります。
   - 例外は、R4U の `check_links::capture_before_main` と、R4G の `r4g::startup::record_before_std`(`#[doc(hidden)]`)と、S2E の `environment_guard::capture_inherited_sigpipe`(`#[doc(hidden)]`)です。いずれも main の前に static から呼ぶ形でだけ使います([R4U の節](#r4ucheck_linksの文書のリンク検査))。
+  - S2E の `capture_inherited_sigpipe` は、D2(#542)から製品の入口 `src/main.rs` も、マクロ `s2e_record_startup_state!` で載せます。
 
 `crates/cli/src/commands/mod.rs` の `COMMANDS: &[Command]` が名前と関数の固定表です。
 `Command` は `name: &'static str` と `run: fn(&[OsString], &mut CommandIo<'_>) -> CommandResult` を持ちます。
 関数へ渡す引数にはコマンド名を含めません。同じ実行期間の入出力も渡します。
 登録済みの `probe` と `resolve-task-dir` は、短い変換関数から既存の本体を呼びます。
+D2(#542)で足した `loop-state`・`environment-guard`・`environment-guard-held` は、標準出力と標準エラーへ旧版と同じ順に直接書き、終了コードだけを返します(最終出力は空)。
+  - 製品の bin のテストのビルド(`cfg(test)`)では、2 つのモジュールを組みません。登録表の名前と呼出し口だけを持つ小さな置き換えを使います。2 つのモジュールの単体テストは、検査専用の入口(`cargo test --example loop_state_fixture`・`--example s2e_contract`)で流します。
 `resolve-task-dir` は `commands/resolve_task_dir/` に置きます。今後の機能も `commands/<名前>/mod.rs` に追加します。
 `probe.rs` は段階 0 の試しのコマンドとして単独ファイルに置きます。
 
@@ -90,12 +99,12 @@ C0bのファイル保護と上限、C0cの単一子実行は下の節に記し�
 `build_info` の定数は `NATIVE_VERSION`・`SOURCE_INPUT_SHA256`・`RUSTC` です。
 `RUSTC` は `rustc --version` の末尾改行を除いた値です。
 `--version` は `dev-workflow 0.1.0 (source_input_sha256: <小文字64桁>)\n` を返します。
-`--help` は `--version`・`--help`・`probe --json`・`probe --self-sha256`・`resolve-task-dir` の 5 つの使い方を表示します。
+`--help` は `--version`・`--help`・`probe --json`・`probe --self-sha256`・`resolve-task-dir`・`loop-state`・`environment-guard`・`environment-guard-held` の 8 つの使い方を表示します(後ろの 3 つは D2〈#542〉で足しました)。
 
 ## 処理量と時間の上限・保持実体の検査(C0b)
 
 [Issue #456](https://github.com/Yuki-Maeda-valour/workflow/issues/456)で、共通部品を実装しました。
-既存のCLIへは接続していません。YAML解析、機密指定の解釈、状態の走査、子プロセス監督は含みません。
+#456では既存のCLIへ接続しませんでした。D2(#542)からは、上限の部品(`Budget`)を製品の`environment-guard`が使い、保持実体の部品(`HeldDir`・`HeldFile`・`FileSnapshot`・`SnapshotMatch`・`FsError`)を製品の`loop-state`が使います。YAML解析、機密指定の解釈、状態の走査、子プロセス監督は含みません。
 
 ### 呼出元が持つ上限と期限
 
@@ -232,6 +241,7 @@ pub fn run_child<E>(
 
 `dev_workflow_core::loop_state`は、渡された入力だけでYAML解析・機密指定・glob(パスのパターン)照合を行います。
 ファイル・Git・環境・時刻を読み取らず、外部Pythonを起動しません。
+#462では公開CLI・配布・呼出元を変えませんでした。D2(#542)からは、この部品(同梱のYAML解析の`workflow-yaml-parser`を含む)を製品の`loop-state`が使い、文字番号の列(`CodepointString`)を製品の`environment-guard`も使います(配る実行物に入っています)。
 
 | 公開API | 入力と結果 |
 |---|---|
@@ -258,7 +268,7 @@ pub fn run_child<E>(
 ## 本文の正規化と確認用の値(R4A task-digest)
 
 #460で、旧`task-digest.py`と同じ結果を返す専用部品を実装しました。
-製品CLIの登録・help・配布・既存の呼び出し元には接続していません。
+製品CLIの登録・help・配布・既存の呼び出し元には接続していません。D2(#542)からは、端末の幅を読む`dev_workflow_platform::task_digest::stdout_columns`だけを、製品の`loop-state`が使います。
 
 - `crates/cli/src/commands/task_digest/normalize.rs`の`body`が正規化本文を返し、`digest`が`sha256:`とSHA-256の先頭16桁を返します。
 - 同じ専用モジュールの`run`は`CommandIo`から入力を借り、`CommandOutput`を返します。`execute_to`はC0aを入力専用に使い、実出力は`output::emit_fd_to`へ渡します。共通の出力処理へ替えないでください。
@@ -273,7 +283,7 @@ pub fn run_child<E>(
 
 ## origin判定とGit設定の確認値(R4B)
 
-#461で旧Python2本に対応する専用モジュールを実装しました。製品CLIの登録・help・配布・既存呼出元は変えていません。
+#461で旧Python2本に対応する専用モジュールを実装しました。製品CLIの登録・help・配布・既存呼出元は変えていません。D2(#542)からは、端末の幅を読む`dev_workflow_platform::r4b_process::stdout_columns`を製品の`environment-guard`が、印字できる文字の表`r4b_support/unicode.rs`を製品の`loop-state`が使います。
 
 - `crates/cli/src/commands/origin_repo::run`は、`--dir`を受けて7項目のorigin判定を返します。Gitは無期限、`ssh -G -- git@github.com`だけ10秒です。接続は行いません。
 - `crates/cli/src/commands/git_config_digest::run`は、設定の所在・種類・リンク字面・順序付き項目のASCII JSONからSHA-256を作ります。各Gitは10秒です。
@@ -296,7 +306,7 @@ originのGit/SSH出力は厳密なUTF-8のままで、旧版の通常比較を�
 
 ## タスク本文の復元の内部部品(R4R)
 
-#473で旧helper `restore-taskmd.py` と同じ結果を返す部品を実装しました。製品CLIの登録表・help・配布・既存呼出元(`implement-guard.sh` など)は変えていません。
+#473で旧helper `restore-taskmd.py` と同じ結果を返す部品を実装しました。製品CLIの登録表・help・配布・既存呼出元(`implement-guard.sh` など)は変えていません。D2(#542)からは、地域設定の書き換え(`coerce_c_locale`)を製品の`environment-guard`・`loop-state`が使い、ファイルの種類の定数(`S_IFDIR`・`S_IFLNK`・`S_IFMT`・`S_IFREG`)を製品の`environment-guard`が使います(定数は`platform/src/environment_guard.rs`が再公開し、`coerce_c_locale`は同じファイルの同じ名前の関数が呼びます)。
 段階3の `implement-guard restore-taskmd`(S3I-A #474)が同じプロセスで呼ぶ予定です。
 
 - `crates/platform/src/restore_taskmd.rs` は、保持した親の fd を使う `openat`・`fstatat`・`mkdirat`・`unlinkat`・`renameat` などを、1回だけ呼ぶ安全な関数で公開します。`EINTR` を再試行するかは呼出元が決めます。
@@ -322,10 +332,14 @@ originのGit/SSH出力は厳密なUTF-8のままで、旧版の通常比較を�
 
 ## loop-stateの状態観測7コマンド(S2L)
 
-#468で、旧`loop-state.py`の7コマンドに対応する専用モジュールを実装しました。製品CLIの登録・help・配布・`loop.sh`などの既存呼出元は変えていません。
+#468で、旧`loop-state.py`の7コマンドに対応する専用モジュールを実装しました。D2(#542)で製品の登録表へ足しました(`dev-workflow loop-state <引数>`)。`DEV_WORKFLOW_ENGINE=rust`のときの`loop.sh`が、新しい読み込み器を経て呼びます。
 
-- 未登録で試す入口は`crates/cli/examples/loop_state_fixture.rs`だけです。`args_os()`の最初の要素(実行ファイルの名前)を除いて、`commands/loop_state/mod.rs`の`main`へ渡し、その終了値で終わります。
-- 製品の`dev-workflow`は、引き続き`loop-state`を未登録のコマンドとして拒否します。
+- 検査専用の入口は`crates/cli/examples/loop_state_fixture.rs`です。`args_os()`の最初の要素(実行ファイルの名前)を除いて、`commands/loop_state/mod.rs`の`main`へ渡し、その終了値で終わります。製品の`loop-state`も、コマンド名の後の引数を同じ`main`へ渡します。
+- D2で、起動の処理を旧版に合わせて直しました。
+  - 設定の段階の起動の失敗(`PYTHONHASHSEED`・`PYTHONINTMAXSTRDIGITS`)の診断は、`main`の前に控えた受け継いだ`SIGPIPE`の扱いで書きます(読む側の閉じたパイプで、受け継いだ扱いが既定なら信号13)。そのため検査専用の入口も、マクロ`s2e_record_startup_state!`を展開します。
+  - `SIGXFSZ`を無視にするのは、設定の段階の検査の後、標準入出力の検査の前です(旧版と同じ位置。`LegacyRuntime::from_environment_with`)。書けるファイルの大きさの上限が小さい通常ファイルへ設定の段階の失敗を書くと、旧版と同じく信号25で終わります。
+  - `PYTHONCOERCECLOCALE`(無し・`0`・`1`・`warn`)を読み、子へ渡す`LC_CTYPE`を旧版と同じく書き換えます。1つ目の警告(`Python detected LC_CTYPE=C …`)は起動の失敗より前に、受け継いだ`SIGPIPE`の扱いで書きます。2つ目の警告(`LC_ALL`が`C`・`POSIX`のときの`Python runtime initialized with LC_CTYPE=C …`)は、起動の検査の後に標準エラーへ書きます。書けずにバッファへ残った分は、終わりのflushの失敗(終了値120)になります(`LegacyRuntime::stderr_pending`)。
+  - 判定と警告の文は`crates/platform/src/environment_guard.rs`の`coerce_c_locale_reading_setting`・`write_before_signal_setup`にあります(S2Eの直接の形と共通。R4Rの部品は変えていません)。
 
 | 置き場 | 主な部品と役目 |
 |---|---|
@@ -346,10 +360,10 @@ originのGit/SSH出力は厳密なUTF-8のままで、旧版の通常比較を�
 - `crates/platform/src/fs.rs`へ足したのは、`pub(crate)`のfdの借用と、openとfstatの後に旧版の比較の呼出しを挟む`pub(crate)`の入口です。既存のC0b・C0cのAPIの動作は変えていません。
 - 保持したフォルダの属性は、R4D-1(#481)が足した`HeldDir::snapshot`で取ります。fstatがEINTRで中断されたら呼び直します(旧版の`os.fstat`も呼び直します)。
 - 既存の`core::loop_state::profile_patterns`(R4S)の結果は変えていません。S2Lは`profile_patterns_for_loop`を使います。
-- 単体テストは`*_tests.rs`と各モジュールの`tests`にあります。`check_loop_state_units.py`が必須の名前と件数で照らします。
+- 単体テストは`*_tests.rs`と各モジュールの`tests`にあります。`check_loop_state_units.py`が必須の名前と件数で照らします(D2で1件を足して58件)。
 
-契約・拒否の順序・承認された差は [design.md](../docs/design.md#loop-stateの状態観測7コマンドs2l)にあります。
-[比較の手順・件数・時間](../docs/testing.md#s2lの比較)に従ってください。通常の`cargo test --locked`だけでは旧版との比較は完了しません。
+契約・拒否の順序・承認された差は [design.md](../docs/design.md) のS2Lの節にあります。
+[testing.md](../docs/testing.md) のS2Lの比較の節(手順・件数・時間)に従ってください。通常の`cargo test --locked`だけでは旧版との比較は完了しません。
 
 ## R4U(check_links)の文書のリンク検査
 
@@ -398,7 +412,7 @@ originのGit/SSH出力は厳密なUTF-8のままで、旧版の通常比較を�
 
 ### main の前に呼ぶ static
 
-入口を持つ実行物は、main の前に `capture_before_main` を呼ぶ static を置きます。今は検査用の実行物 `crates/cli/tests/check_links.rs` だけが置いています。
+入口を持つ実行物は、main の前に `capture_before_main` を呼ぶ static を置きます。今は検査用の実行物 `crates/cli/tests/check_links.rs` と、R4J の `crates/cli/tests/issue_body.rs` だけが置いています。
 Rust の起動の処理は、main の前に SIGPIPE を無視にし、閉じた fd 0〜2 へ `/dev/null` を開きます。その前に控えるためです。
 製品へつなぐときは、製品の入口にも同じ static が要ります(2026-11-12 04:20 の決定)。08:55 の決定は製品の入口(`main.rs`)を変えないと定めるので、つなぐときに照らし、止まって聞きます([設計の R4U 節](../docs/design.md#r4ucheck_linksの文書のリンク検査))。
 
@@ -491,7 +505,7 @@ unsafe の置き場は、次の 2 つだけです。
 ## 診断の reftable の読み取り(R4D-1)
 
 #481 で、旧 Python の `diagnostic-reftable.py` と診断の予算の型に対応する内部部品を実装しました。reftable は、Git が参照(ブランチ名などと、その指す先)を表の形のファイルに保存する形式です。table はその 1 つのファイル、stack は `tables.list` に並んだ table を古い順に重ねた全体です。
-製品 CLI の登録・help・配布・既存の呼出元は変えていません。呼出元はまだありません(R4D-3 で使います)。契約は [設計のR4D-1節](../docs/design.md#診断の-reftable-の読み取りr4d-1) にあります。
+製品 CLI の登録・help・配布・既存の呼出元は変えていません。製品の呼出元はまだありません。`Failure` は R4D-3(#485)の `state`・`paths`・`private` が使います。予算(`Budget`)は `state` と `private` が使います。`read_stack` は R4D-3b(#544。reftable の参照の読み取り)で使います。契約は [設計のR4D-1節](../docs/design.md#診断の-reftable-の読み取りr4d-1) にあります。
 
 - `crates/cli/src/commands/diagnostic_git/budget.rs`
   - `Budget`: `new()`(期限 300 秒)・`check()`・`charge(Kind, u64)`・`remaining()`・`stop_flag()`・`request_stop()`・`used(Kind)`。
@@ -517,6 +531,71 @@ unsafe の置き場は、次の 2 つだけです。
 ```
 
 比較は、reftable を作れる git(2.45 以上)と Python 3.10 系・root 以外を使います。
+
+## 保護記録の形式の検査と参照の解決(R4D-3)
+
+#485 で、旧 Python の `diagnostic-state.py`・`diagnostic-paths.py`・`diagnostic-private.py` のうち、ファイルも Git も使わない部分に対応する内部部品を実装しました。
+製品 CLI の登録・help・配布・既存の呼出元は変えていません。呼出元はまだありません(後半の R4D-3b #544 がつなぎます)。契約は [設計のR4D-3節](../docs/design.md#保護記録の形式の検査と参照の解決r4d-3) にあります。
+
+- `crates/cli/src/commands/diagnostic_git/state.rs`
+  - `Error`: `Failure(Failure)`・`Value`(旧版の `ValueError`)・`Unicode`(`UnicodeError`)・`Os(i32)`(`OSError`)。`From<Failure>` を持ちます。
+  - `cfield(raw) -> Result<Vec<u8>, Failure>`・`lines(raw) -> Result<Vec<&[u8]>, Failure>`・`integer(raw, minimum, maximum) -> Result<i64, Error>`(桁の上限 4300 を超えれば `Error::Value`)。
+  - `check_manifest(raw, budget) -> Result<(), Error>`: `manifest.tsv` の形式です。各行の先に予算を確かめます。
+  - `parse_records(meta, contexts, cwd, context_id) -> Result<Records, Error>`: `4-meta.txt` と `config-contexts.txt` を読みます。`cwd` は作業場所の実パス、`context_id` は 0 以上で `u64` に収まる番号だけ `Some` です。
+  - `Records { cwd, toplevel, contexts }`・`Context`(番号・親・深さ・有効・作業ツリー・gitdir・共通の gitdir・`HashFormat`・`Backend`・持っている object の名前)・`Records::ancestors(n) -> Option<Vec<usize>>`。
+  - `parse_origins(raw) -> Result<Origins, Error>`: `config-origins.txt` の形式です。`Origins { groups, admin }` を返します。
+- `crates/cli/src/commands/diagnostic_git/paths.rs`
+  - `literal(raw, under) -> Result<(), Failure>`・`revision(value: Option<&CodepointString>) -> Result<(), Error>`(`None` は文字列でない値)。
+- `crates/cli/src/commands/diagnostic_git/private.rs`
+  - `valid_ref(name) -> bool`・`RefMap`(Python の dict と同じ並び。`insert`・`get`・`iter`)。
+  - `parse_packed_refs(raw, width, budget, into)`・`parse_loose_ref(raw, width)`: `raw` は呼出元が読んだ中身です。`parse_loose_ref` と `head_from_file` は、旧版の `read(4097)` と同じく頭の 4097 バイトだけを見ます(長ければ切ります)。
+  - trait `GitQuery`(`run`)・`RefSource`(`refs`)・`OidSource`(`head` を足したもの)と、引数の `GitArg`(`Bytes`・`Text`。`to_bytes` は UTF-8 と surrogateescape で変換します)。
+  - `resolve_refs(common, local, same_dir, budget, git) -> Result<Resolution, Error>`・`head_from_file(raw, width, budget, refs)`・`head_from_reftable(resolution)`・`oid(value, unborn, width, budget, source)`。
+  - `Resolution { records, head }`・`RefRecord { name, oid, target, resolved }`・`Head { target, oid }`。
+
+検査は `tests/diagnostic_state.rs` が `#[path]` で読み込みます。3 つのファイルの単体検査は、`diagnostic_state` と `diagnostic_reftable` の両方の実行物の中で流れます。
+
+必須の比較は [テストの手順](../docs/testing.md#r4d-3-の保護記録と参照の比較) に従ってください。
+比較のテストには `#[ignore]` の印を付けたので、通常の `cargo test --locked` では流れません(結果は `ignored`)。比較は、次のコマンドか `build.py r4d3` で流します。
+
+```sh
+(cd native && cargo test --locked -p dev-workflow-cli --test diagnostic_state -- --ignored --exact rust_matches_the_legacy_state_and_ref_checks_on_every_input)
+```
+
+比較は、Python 3.10 系(整数の桁の上限 4300)・root 以外と、本物の `take` のための bash 4.0 以上・git 2.45 以上を使います。
+
+## 診断の JSON と上限付きの読み取り(R4D-2)
+
+#484 で、旧 Python の `diagnostic-runtime.py` の厳密な JSON・base64・確認用の値・応答の符号化(:29-70・:338-343)と、上限付きの読み取り `Reader`(:89-209)に対応する内部部品を実装しました。
+製品 CLI の登録・help・配布・既存の呼出元は変えていません。呼出元はまだありません(R4D-3 以降で使います)。`Runtime` の残りと `diagnostic-output.py` は R4D-2b(#541)で移します。契約は [設計のR4D-2節](../docs/design.md#診断の-json-と上限付きの読み取りr4d-2) にあります。
+
+- `crates/cli/src/commands/diagnostic_git/json.rs`
+  - `Value`: `Null`・`Bool`・`Int`・`Float(f64)`・`Str(CodepointString)`・`List`・`Dict` です。整数と真偽値は別の型です。
+  - `Int`: 任意の大きさの整数です。10 進の正規の字面で持ちます。`parse(&str)`・`as_str()`・`to_i64()` と、`i64`・`u64`・`i128` からの変換を持ちます。
+  - `Dict`: 入れた順を保つ鍵と値の列です。同じ鍵を入れると、位置を保って値を置き換えます。`insert`・`get`・`get_str`・`iter`・`keys`・`len` を持ちます。
+  - `decode(raw: &[u8], caller_depth: usize) -> Result<Value, DecodeError>`: `DecodeError` は `Schema`(`schema`・2)と `Recursion`(旧版の `RecursionError`)です。`caller_depth` は、呼ぶ Python のフレームの深さです。
+  - `encoded(&Value)`・`encoded_unicode(&Value) -> Result<Vec<u8>, EncodeError>`: 旧版の `encoded` と、`diagnostic-plan.py:22` の `json.dumps(…, ensure_ascii=False, …)` と同じバイトです。
+  - `response_bytes(&Value, &mut Budget) -> Result<Vec<u8>, ResponseError>`: 区切りごとに予算の `json` へ足し、最後に改行の 1 を足します。`ResponseError` は `Budget(Failure)`・`Value` です。
+  - `b64`・`unb64`・`digest`・`keys`・`fingerprint`(`Fingerprint` の 6 欄)・`metadata`・`float_repr` を持ちます。
+- `crates/cli/src/commands/diagnostic_git/reader.rs`
+  - `Reader`: `owner(budget, path, info, code)`・`check_owner`・`directory(budget, path) -> Dir`・`lstat(budget, path, missing)`・`read(budget, path, limit, kind, missing)`・`names(budget, path, kind, record)`・`verify(budget)` を持ちます。予算は持たず、毎回受けます。
+  - 記録を読む口(`files()`・`dirs()`・`missing()`・`sets()`・`owners()`)と、直接扱う 3 つの口(`file_record`・`put_file_record`・`add_missing`)を持ちます。
+  - `ReaderError`: `Failure(Failure)`・`Os(errno)`・`Nul`(パスの段に NUL。旧版の `ValueError`)の 3 種類です。`is_not_found()` は旧版の `FileNotFoundError` です。
+  - `Dir`: `directory` が返す開いたフォルダです。`close()` は閉じる失敗を返します。
+  - 既定の値は `DEFAULT_READ_LIMIT`(16MiB)・`DEFAULT_READ_KIND`・`DEFAULT_NAMES_KIND`・`DEFAULT_OWNER_CODE`(22)です。パスの組み立ての `normpath`・`dirname`・`basename` も公開します。
+- `crates/cli/src/commands/diagnostic_git/budget.rs` に、検査のときだけ使う差し込みを 2 つ足しました(`set_test_log`・`take_test_log` と、`set_test_bias(Kind, u64)`)。製品の経路は変えていません。
+- `crates/platform/src/diagnostic.rs`(新規): `open_root`・`open_dir_at`・`open_file_at`・`stat_at`・`fstat`・`read`・`close`・`names`・`geteuid`・`getcwd`・`errno_name` と、状態の値 `Stat` です。どれも安全な関数です。新しい `unsafe` は足していません(`fs.rs` の `close_owned` を `pub(crate)` にして使います)。
+
+`diagnostic_git` は `commands/mod.rs` に登録していません。検査は `tests/diagnostic_runtime.rs` が `#[path]` で読み込みます。3 つの検査のファイル(`crates/cli/tests/diagnostic_reftable.rs`・`crates/cli/tests/diagnostic_state.rs`・`crates/cli/tests/diagnostic_runtime.rs`)はどれも `mod.rs` の全体を `#[path]` で読み込むので、`budget`・`reftable`・`json`・`reader` と R4D-3 の 3 つのファイルの単体検査は、`diagnostic_reftable`・`diagnostic_state`・`diagnostic_runtime` の 3 つの実行物のすべてで流れます。
+
+必須の比較は [テストの手順](../docs/testing.md#r4d-2-の-json-と-reader-の比較) に従ってください。
+比較のテストには `#[ignore]` の印を付けたので、通常の `cargo test --locked` では流れません(結果は `ignored`)。比較は、次のコマンドか `build.py r4d2` で流します。
+
+```sh
+(cd native && cargo test --locked -p dev-workflow-cli --test diagnostic_runtime -- --ignored --exact rust_matches_the_legacy_runtime_parts_on_every_input)
+```
+
+比較は、Python 3.10 系・root 以外を使います。`requirements-dev.txt` の依存は要りません。
 
 ## 保護記録の探索・reviewsの配置・内蔵のGit読取り(R4G)
 
@@ -591,7 +670,7 @@ unsafe の置き場は、次の 2 つだけです。
 
 ## diff-snapshotの全モード(S3D)
 
-#472で、旧`diff-snapshot.sh`の全モードに対応する専用モジュールを実装しました。製品CLIの登録・help・配布・既存呼出元は変えていません。
+#472で、旧`diff-snapshot.sh`の全モードに対応する専用モジュールを実装しました。製品CLIの登録・help・配布・既存呼出元は変えていません。D2(#542)からは、R4Sの部品が`#[path]`で読み込むYAMLの再帰の上限の部品(`core/src/s3d_profile/parser_budget.rs`と、その中の`legacy_parser.rs`・`legacy_scanner.rs`)が、製品の`loop-state`の中に組み込まれます。製品の`loop-state`はこの部品の入力(`snapshot`)に`None`を渡すので、この部品は動きません。
 
 - `crates/cli/src/commands/diff_snapshot::execute(Vec<OsString>, Signals)`は、`CommandOutput`を返します。`main_entry()`は引数を`args_os()`から取り、信号の受け口を入れて最終の標準エラーを出します。
 - `crates/cli/examples/diff_snapshot_contract.rs`が`main_entry()`だけを呼びます。製品の`dev-workflow`には登録しません。`#![deny(unsafe_code)]`で、起動前の信号とfdの状態を記録する`.init_array`の初期化子だけを例外にしています。
@@ -691,7 +770,16 @@ unsafe の置き場は、次の 2 つだけです。
 ## environment-guardの環境照合(S2E)
 
 #470で、旧`environment-guard.py`(以下、旧guard)の9コマンドと内部reader(`host-check.py`が使う3つの関数)と同じ結果を返す部品を実装しました。
-製品CLIの登録表・help・配布・既存呼出元は変えていません。未登録・未配布です。
+D2(#542)で、製品の登録表へ2つの起動の形を足しました(`run_product`)。内部readerは製品へ入れていません(呼び出し元の`host-check.py`は、控えの隣の旧guardのコピーのreaderを使います)。
+
+- `dev-workflow environment-guard <引数>`(直接の形・`Form::Direct`): S2Eの比較の基準(U5)の`python3 -B <guard>`と同じ結果を返します。
+  - D2で、`PYTHONCOERCECLOCALE`と2種類の地域設定の警告を足しました(S2Lと同じ部品。1つ目は起動の失敗より前、2つ目は起動の検査の後に`PyStream`の標準エラーへ書きます)。
+- `dev-workflow environment-guard-held <引数>`(読み込み器を経た形・`Form::Held`): `loop.sh`の`py environment-run`(`python3 -I -c <補助> environment-run <sha> <guard> …`)と同じ結果を返します。
+  - `PYTHON*`を読みません(`PYTHONCOERCECLOCALE`も読まず、`LC_CTYPE`は環境変数だけで書き換えます)。
+  - 0以外の`SystemExit`(`main`の戻り値・`argparse`の終了2・`exec`の子の終了コード)と捕まえない例外は、guardの出力を残し、固定の読み込み器の1行(`ERROR [environment-guard] 保持した検査用コピーを安全に実行できない`)を足して終了20にします。`hook`は、代わりに拒否のJSONと終了0です(`output::run_main_held`)。
+  - 変換しない物: 終了0・`KeyboardInterrupt`・`verify-pair`の`os._exit(20)`(本体の戻り値`OS_EXIT_20`)。`-c`の起動なので、直接の形の`main`の後の`flush_io`はありません。
+  - 呼出しの深さは、直接の形より5段深くします(`dispatch::HELD_EXTRA_DEPTH`)。旧版の境目(利用者フォルダは985段まで通り、986段は`host-allowlist`だけが落ち、987段は全部が落ちる。照合のコピーの木は、987段では`RecursionError`にならずに照合が失敗し、988段は`RecursionError`で照合が失敗する)を`native/ci/check_d2.py`が比べます。
+- `run_process`は、引数の列・端末の幅・起動の形を受け取ります。検査専用の入口は`args_os().skip(1)`と`Form::Direct`を渡します。
 
 - 本体は`crates/cli/src/commands/environment_guard/`にあります。役割は次のとおりです。
   - `args`・`output`・`runtime`・`error`・`errno_table`・`startup`: 旧`argparse`(Python 3.10)相当の引数の解析・usage・help、旧Pythonのbuffering・途中のflush・終了時のflush失敗(終了コード120)、旧版の例外の型名と理由、`errno`の文(Linuxはglibcの表)、`PYTHONUNBUFFERED`・`PYTHONINTMAXSTRDIGITS`・`PYTHONHASHSEED`の扱い、旧Pythonが起動時に止まる経路(診断を標準エラーへ書き、終了コード1)。
@@ -708,22 +796,216 @@ unsafe の置き場は、次の 2 つだけです。
   - 隠しコマンド: 引数が`reader-`で始まるときだけ、内部reader3つを呼び、返した値を型の印つきの1行のJSONで出します。`reader-host-settings <state> <sha256> [呼出し側の深さ]`・`reader-components …`・`reader-policy-digest …`です。比較器が、旧版の同じ関数の値と比べます。
   - 製品の入口には、この隠しコマンドも、注入の入口もありません。
 - 細かい競合(`lstat`と`open`の間・`EINTR`の注入など)は、`cfg(test)`のフックだけで差し込みます。フックは製品と同じ関数の中にあり、フックを外した経路は製品と同じコードを通ります。単体検査は`observe_tests.rs`・`race_tests.rs`・`command_tests.rs`・`copy_tests.rs`にあります。
-- `main`より前の初期化は、検査専用入口(`examples/s2e_contract.rs`)とplatformのテストにだけあります。platformのマクロ`s2e_record_startup_state!`を展開した実行ファイルだけが、初期化の表へ`capture_inherited_sigpipe`を載せます(Linuxは`.init_array`、Macは`__DATA,__mod_init_func`)。この関数が、`main`より前に、受け継いだ`SIGPIPE`の扱いを`sigaction`で読んで控えます。
-  - 展開してよいのは、`examples/s2e_contract.rs`の1か所と、`environment_guard.rs`の`#[cfg(test)]`のテストのモジュールの中だけです。`scripts/test_native_s2e.py`が、展開の場所・別名・許可の外からの関数の参照を静的に確かめます。
+- `main`より前の初期化は、検査専用入口(`examples/s2e_contract.rs`・`examples/loop_state_fixture.rs`)と、D2からの製品の入口(`src/main.rs`)と、platformのテストにだけあります。platformのマクロ`s2e_record_startup_state!`を展開した実行ファイルだけが、初期化の表へ`capture_inherited_sigpipe`を載せます(Linuxは`.init_array`、Macは`__DATA,__mod_init_func`)。この関数が、`main`より前に、受け継いだ`SIGPIPE`の扱いを`sigaction`で読んで控えます。
+  - 展開してよいのは、この3つの入口に1か所ずつと、`environment_guard.rs`の`#[cfg(test)]`のテストのモジュールの中だけです。`scripts/test_native_s2e.py`が、展開の場所・別名・許可の外からの関数の参照を静的に確かめます。
   - 展開した側のcrateに`#[unsafe(link_section)]`の`static`が生まれます(外部のマクロの展開なので、`#![forbid(unsafe_code)]`には当たりません)。対応外のOSでは何も登録せず、`inherited_sigpipe()`は`None`です(`compile_error!`にしません。控えが無い機種は既定へ戻す、という今までの動きを変えないためです)。
   - Rustの標準ライブラリは、`main`の前に`SIGPIPE`を無視へ変えるので、受け継いだ値はこの時点でしか読めません。
   - 初期化関数は、確保・ロック・Rustの入出力を使いません。控えは`inherited_sigpipe()`で読みます。設定の段階の起動の失敗の診断を書く前に、控えが無視でなければ既定へ戻すために使います。
-  - Macの実機での動作は未確認です(clippyだけ、aarch64とx86_64のappleで通りました)。
-- 製品の`commands/mod.rs`には、登録していません。
-- このソースから作る製品の`dev-workflow`には、`main`より前の処理が入りません。
-  - 2026-11-26に、muslのreleaseを直す前の作りと比べました。`strace -f -e trace=rt_sigaction dev-workflow --version`で、直す前にあった`rt_sigaction(SIGPIPE, NULL, …)`が無くなり、標準ライブラリが`SIGPIPE`を無視へ変える呼出しだけが残りました。
-  - 製品の`.init_array`の大きさは、gnuが0x10・muslが0x8です(R4Eの前のmainと同じ)。
-  - 配布中のv4.53.0も、`main`より前の処理は無いままです。
-- Rustの単体テストは、`cargo test --locked -p dev-workflow-cli --example s2e_contract`です。作業機のdebugで、glibcは193件、muslは194件が通りました(2026-11-26。`go`の待ちの検査を足した後)。
+  - Macでは、CIの`s2e-universal`・`d2-universal`が、署名後の実行物を両CPUで比べます。
+- 製品の`commands/mod.rs`には、D2で`environment-guard`・`environment-guard-held`を登録しました。隠しのreaderコマンドと注入の入口は登録していません。
+- D2(#542)から、このソースから作る製品の`dev-workflow`には、`main`より前の処理が1つ入ります(`capture_inherited_sigpipe`。受け継いだ`SIGPIPE`の扱いを読むだけで、書き込みも確保もしません)。
+  - 2026-11-27に、muslのreleaseで確かめました。`strace -f -e trace=rt_sigaction dev-workflow --version`の最初の呼出しが`rt_sigaction(SIGPIPE, NULL, …)`(読むだけ)で、その後に標準ライブラリが`SIGPIPE`を無視へ変えます。
+  - 製品の`.init_array`の大きさは、muslで0x10です(D2の前のソースは0x8)。
+  - `probe`・`resolve-task-dir`の結果が変わらないことは、`native/ci/check_probe.py`・`check_resolve_task_dir.py`で確かめます。
+  - 2026-11-26までの記録: D2の前のソースの製品には、`main`より前の処理が入らなかった(gnu 0x10・musl 0x8。R4Eの前のmainと同じ)。
+- Rustの単体テストは、`cargo test --locked -p dev-workflow-cli --example s2e_contract`です。作業機のdebugで、glibcは193件、muslは194件が通りました(2026-11-26。`go`の待ちの検査を足した後)。D2で読み込み器を経た形の検査を4件足し、glibcは197件が通りました(2026-11-27)。
 
-認めた旧版との差と、比較の前提の外は、利用者の決定(U1〜U7と全コマンドの決定)の範囲だけです。時刻つきの一覧は [設計のS2E節](../docs/design.md#s2eに限る承認済みの差)にあります。
-契約は [設計のS2E節](../docs/design.md#environment-guardの環境照合と内部readers2e)にあります。
-[比較の手順と件数](../docs/testing.md#s2eの比較)に従ってください。通常の`cargo test --locked`だけでは、旧版との比較は完了しません。
+認めた旧版との差と、比較の前提の外は、利用者の決定(U1〜U7と全コマンドの決定)の範囲だけです。時刻つきの一覧と契約は [design.md](../docs/design.md) のS2Eの節にあります。
+[testing.md](../docs/testing.md) のS2Eの比較の節(手順と件数)に従ってください。通常の`cargo test --locked`だけでは、旧版との比較は完了しません。
+
+## 製品への登録と新しい読み込み器(D2)
+
+#542(D2)で、S2LとS2Eを製品の登録表に足し、`loop.sh`に新しい読み込み器を入れました。
+`DEV_WORKFLOW_ENGINE=rust`のときの`loop.sh`だけが、新しい読み込み器を経て3つのコマンドを呼びます。未設定・`legacy`では、旧版のPythonを使います。
+
+| コマンド | 置き換える旧版の起動 | 読む`PYTHON*` |
+|---|---|---|
+| `dev-workflow loop-state <引数>` | `"$PY_ABS" <loop-state.py> <引数>`(`loop.sh`の8か所) | `PYTHONHASHSEED`・`PYTHONINTMAXSTRDIGITS`・`PYTHONUNBUFFERED`と、D2で足した`PYTHONCOERCECLOCALE` |
+| `dev-workflow environment-guard <引数>` | `"$PY_ABS" -B <guard> <引数>`(開始時の`host-paths`・`bootstrap`) | S2EのU5の3つと`PYTHONCOERCECLOCALE` |
+| `dev-workflow environment-guard-held <引数>` | `python3 -I -c "$PY_HELPER" environment-run <sha> <guard> <引数>`(残りの7か所) | 読まない(旧版は`-I`) |
+
+- 実行ファイルの大きさと比較の時間の記録は、[docs/testing.md](../docs/testing.md) にあります。
+- スタックの大きさはOSの既定(`RLIMIT_STACK`)に任せます(`main`のスレッドで動かします)。
+
+### 新しい読み込み器
+
+- 字面は`loop.sh`の`NATIVE_LOADER`の1か所だけです(`read -r -d '' NATIVE_LOADER <<'PY'`)。引数の並びと手順は、その直前のコメントにあります。
+- 起動は`<Python> -I -c "$NATIVE_LOADER" <形> <元のLC_CTYPEの有無> <値> <受け継ぐ信号> <SHA-256> <実行ファイル> <guardのSHA-256か-> <guardか-> <引数>`です。
+  - 親と末尾をリンクを辿らずに開き、通常ファイルを8 MiB・15秒以内で読んで、SHA-256を照らします(`ENVIRONMENT_LOADER`と同じ開き方)。
+  - 封を付けられるmemfd(`MFD_EXEC`。`EINVAL`なら付けずに作り直す)へ書き、4つの封を付けます。`RLIMIT_FSIZE`のソフトの上限が足りなければ、書く間だけハードの上限まで上げ、封の後に戻して読み直します。
+  - 封を確かめ、memfdを読み直して照らし直します。時間切れの印を0にし、`SIGALRM`・`SIGINT`・`SIGPIPE`・`SIGXFSZ`と`LC_CTYPE`を`loop.sh`から受け継いだ値へ戻して、memfdのfdを`execve`で起動します。
+  - 失敗は起動せず、`environment-guard`の形は`ERROR [environment-guard] 保持した検査用コピーを安全に実行できない`、`loop-state`は`ERROR [dev-workflow] 保持した実行ファイルを安全に起動できない`と終了20です。`KeyboardInterrupt`は変換しません。
+  - `environment-guard-held`のときは、旧guardのコピーも同じ開き方(1 MiB)で照らし、実行はしません。
+  - memfd・封の名前を持たないPython(uvが入れるpython-build-standaloneなど)では、Linuxの番号と`ctypes`の`memfd_create`を使います。`os.execve`がfdを受けないPythonと、memfdを作る手段が無いPythonでは、起動せずに上と同じ1行と終了20で止まります(パスで起動し直しません)。
+
+### 旧版との比較
+
+| 入口 | 確かめること |
+|---|---|
+| `native/ci/check_s2e.py --fixture <s2e_contract> --product` | Rustの側を製品の`environment-guard`(直接の形)にしてS2Eの比較を流す。隠しのreaderを使う項目は`--fixture`の検査専用の入口のまま |
+| `native/ci/check_s2e.py --fixture <s2e_contract> --product --form held` | 旧版を`loop.sh`の`py environment-run`の形、Rustを新しい読み込み器を経た製品の`environment-guard-held`にして、9コマンドの流れ・read・exec・hook・verify-pairの流れ・上限の端・出力の故障を比べる(Linuxだけ)。旧版の固定期待には、固定の読み込み器の変換を当てる |
+| `native/ci/check_loop_state.py --product` | Rustの側を製品の`loop-state`にしてS2Lの比較を流す(`--fixture`と同時には指定しない) |
+| `native/ci/check_d2.py` | 新しい読み込み器を経た製品の3つの形を、旧版の`loop.sh`の起動の形と比べる(Linuxだけ) |
+
+- 3つとも、製品を`DEV_WORKFLOW_TEST_NATIVE_BINARY`で渡します。未設定・空・相対・不在・実行不能なら失敗です。
+- D2で、S2EとS2Lの比較器(検査専用の入口でも製品でも流れる)にも、地域設定の場面を足しました。
+  - S2E: `check_s2e.py`の`locale_cases`と、`s2e_commands.py`の項目`x-locale-copy`(全機種で必須)です。
+    - `locale_cases`は、`PYTHONCOERCECLOCALE`の4つ × 代表の地域設定6組と、警告が出る2組 × 起動の失敗3つ × 親の`SIGPIPE` × 標準エラーの24組です。
+    - `x-locale-copy`は、108組の地域設定で、`exec`のbashの子が受けた環境の全体を比べます。
+  - S2L: `loop_state_decision_cases.py`の4つの群です。
+    - `locale_coercion`: 108組の地域設定で`snapshot`を流し、gitの子が受けた`LC_CTYPE`を比べます。
+    - `locale_sigpipe`: 警告が出る2組 × 起動の失敗 × 親の`SIGPIPE` × 標準エラーの24組です。
+    - `startup_sigpipe`: 設定の段階の失敗 × 親の`SIGPIPE`の4組です。
+    - `startup_sigxfsz`: 書けるファイルの大きさの上限0の通常ファイルへ、設定の段階の失敗と警告を書く4組です。
+- `check_d2.py`の群は次のとおりです。群ごとの件数を固定しています。
+  - 通常の9コマンドとloop-stateの入力・起動の失敗(`SIGXFSZ`を含む)・`RLIMIT_FSIZE`・閉じたfd 0〜2。
+  - 受け継いだ`SIGPIPE`と地域設定の警告・地域設定の組(27組 × `PYTHONCOERCECLOCALE`の4つ × 3つの形)。
+  - 起動の失敗の重なり(標準入力・標準出力がディレクトリ)・再帰の深さの境目・`KeyboardInterrupt`。
+  - 読み込み器の性質(`cat`の実体を照らして起動し、戻した信号・`LC_CTYPE`・上限を読む。memfdの名前を持たないPythonと、`os.execve`がfdを受けないPythonの形も、名前を消した前置きで再現する)・比較器の自己検査。
+  - `--standalone-python <Python>`を渡すと、そのPython(例: uvのpython-build-standalone)で読み込み器を動かす群を足します。
+  - 最後の行は、旧新の一致・旧新それぞれの個別の期待・旧版と比べない固定の確かめ・比較器の自己検査の数を出し、その和が総数です。
+- 個別の期待(旧新それぞれ)にするのは、次の場面だけです。
+  - 起動の失敗が2つ重なり、新しい読み込み器(`-I`で`PYTHON*`を読まない)が先に標準入出力の失敗で止まる場面。
+  - 書けるファイルの大きさのハードの上限が実行ファイルより小さく、新しい読み込み器が起動の前に止まる場面。
+  - U3(`hook`)・U7(閉じたfd)。
+- CIでは、新しい必須ジョブ`d2`と`d2-universal`で流します(`build.py d2`・`d2-universal`)。
+  - `d2`: Linux 2機種・`build`の後。直接の形と読み込み器を経た形のS2E・S2L・`check_d2.py`を流します。上限は150分です。
+  - `d2-universal`: Mac 2機種・`combine`の後。直接の形のS2EとS2Lだけを流します。上限は90分です。
+  - 上限は、内側の上限の和と準備の5分より長くしました。
+
+## host-checkの実体の確かめと証明(R4H-1)
+
+#550で、旧`host-check.py`の前半の6コマンド(`identity`・`same`・`proof-get`・`proof-match`・`probe-judge`・`proof-write`)と、9コマンド全部の引数の解析と同じ結果を返す部品を実装しました。
+製品CLIの登録表・help・配布・既存呼出元は変えていません。未登録・未配布です。
+
+- 本体は`crates/cli/src/commands/host_check/`にあります。役割は次のとおりです。
+  - `args`: 9コマンドの旧`argparse`(Python 3.10)と同じ引数の解析・使い方の誤り・help(`COLUMNS`と端末の幅)。
+  - `runtime`・`py`: 旧版の`main`の失敗の変換(終了3・20・2)、捕まえない例外の報告、差し込みの受け口(`Inject`。既定の`Plain`は何もしません)、旧版の31行目の`import time`の確かめの位置、Pythonの`str()`と`repr()`。
+  - `fs`・`realpath`: リンクを辿らない読み書き・一時ファイルと`rename`・`fsync`の順、Python 3.10の`posixpath.realpath`。
+  - `localtime`: 証明の日時(`time.strftime('%Y-%m-%dT%H:%M:%S%z')`)と、`import time`の確かめ(`import_time`)。Linuxはglibc 2.39の時刻帯の手順をRustで作り直し、MacはOSのlibcを呼びます。
+  - `identity`・`proof`・`probe`・`dispatch`: 6コマンドの本体と、コマンドの振り分け。残りの3コマンドは、引数の解析の後に境界の印(終了99)で止まります。
+- Python の値・JSON・例外・出力の部品は、S2E(`commands/environment_guard/`)のものを使います。S2Eに足したのは、`pyjson.rs`の名前の重複を確かめる読み方(`Hooks::Pairs`)と、`fsio.rs`の`os_err`・`enc`の公開だけです。
+- `crates/platform/src/r4h.rs`は、R4H-1だけが使うOS操作を安全な関数で公開します。`renameat`・自分への`SIGTERM`(`raise_terminate`)・Macの`strftime_probe_date`と`local_zone`(`tzset`・`localtime_r`・`strftime`)です。`unsafe`は、このファイルの関数の中だけに置きます。
+- `crates/cli/examples/r4h_contract.rs`は検査専用の入口です。`#![forbid(unsafe_code)]`で、9コマンドを動かします。
+  - 環境変数`R4H_CONTRACT_NOW`・`R4H_CONTRACT_MONOTONIC`・`R4H_CONTRACT_MAX_SECONDS`・`R4H_CONTRACT_AT`(決まった地点の信号とファイルの変更)を読むのは、この入口だけです。部品は差し込みを引数で受け取ります。
+  - 旧版が読む`COLUMNS`・`LINES`・`TZ`・`TZDIR`も、この入口が読んで値の構造体で渡します。
+  - 製品の入口には、差し込みの入口がありません。
+- 製品の`commands/mod.rs`には、登録していません。
+- Rustの単体テストは、`cargo test --locked -p dev-workflow-cli --example r4h_contract -- --skip environment_guard::`です(2026-11-28に作業機で55件が通りました)。
+  - 同じexampleに入ったS2Eのテストは`--skip`で外します。S2Eのテストは`s2e_contract`で流します。
+  - 自分へ`SIGINT`を送るテストは、テストの実行ファイルを起動し直して別プロセスで流します(プロセスで1つの`SIGINT`の印を、ほかのテストと取り合わないため)。
+
+認めた旧版との差と、比較の前提の外は、全コマンド共通の決定と、R4Hに限る管理担当の決定(2026-11-27 21:10・2026-11-28 10:50)の範囲だけです。時刻つきの一覧は [設計のR4H-1の節](../docs/design.md#r4hに限る決定)にあります。
+契約は [設計のR4H-1の節](../docs/design.md#host-checkの実体の確かめと証明の6コマンドr4h-1)にあります。
+[比較の手順と件数](../docs/testing.md#r4h-1の比較)に従ってください。通常の`cargo test --locked`だけでは、旧版との比較は完了しません。
+
+## implement-agentの引数の検査の区間(R4X-1)
+
+#545で、`implement-agent.sh` の1〜714行(引数・使い方・値の検査・`--log-file` の語彙の正規化・既定表・指標・保護領域の候補の解決の始め)と、候補が1つも残らないときの725行を実装しました。製品CLIの登録表・help・配布・既存の呼出元は変えていません。715行の `mkdir -p` から後は R4X-2 以降で移します。
+
+- `crates/cli/src/commands/implement_agent/` に部品があります。
+  - `mod.rs`: 入口 `main_entry(argv, stop)` と、旧版の行との対応表(先頭)。最初の候補まで進んだら、境界の印(stderr の `ERROR [r4x-1-boundary] 保護領域の候補 <cand> の mkdir から後は R4X-2 で移す` と終了値99)で止めます。起動したときに、bash と同じく自分の SIGQUIT を無視にし、SIGCHLD を既定に戻します。
+  - `shell.rs`・`stdio.rs`・`sites.rs`: bash の実行時の再現(3つの罠の時点・組み込みの `echo` の書き出しと失敗・`on_err`・`die`・`fail_usage`・`on_signal`・EXIT の罠・止め所)と、失敗の場所と行番号の表。`die`・`on_err`・`on_signal` はログの有無(`LogState`)を値で持ち、R4X-2・R4X-3 がログの書き込みを足せる形です。
+  - `args.rs`・`usage.txt`: 引数・使い方(旧版の2〜98行)・値の検査・352行の空白だけかの確かめ。
+  - `paths.rs`: `[ -f ]` などの判定・論理の `cd`・`pwd -P`・`real_dir`・bash のコマンドの探し方。
+  - `locale.rs`・`tools.rs`: glibc の setlocale・`LC_CTYPE` の文字コード・gettext の選び方と翻訳ファイルの読み方・訳した errno の文、`dirname`・`basename`(GNU coreutils 9.4 と glibc の `getopt_long`)。
+  - `childenv.rs`・`launch.rs`: bash が子へ渡す環境と、道具の起動(決定の表の (1)(2) の場合だけ)・待ち方・ジョブの知らせの行。
+  - `state.rs`: `--log-file` の正規化・実装用既定表と形の検査・保護領域の候補。
+  - `tests.rs`: 単体テスト(21件。既定表の形の崩れ G1・G4・行番号の表・使い方の写し・gettext と翻訳ファイル〈2つの所に分かれた翻訳ファイルを含む〉・`dirname`・`basename` の固定期待・論理の `cd` の固定期待・EXIT の罠の時点・罠を外した後の2回目の信号・`SHLVL` の数の読み方・書き込みの誤りの文・訳した errno の文)。`locale.rs` の4件・`tools.rs` の4件と合わせて29件です(2026-11-27)。
+- `crates/platform/src/implement_agent.rs` は、起動の前の記録(信号の扱いと止め)・信号の扱いと受けた印・`raise`・fd の `fstat`・`write`・`read`・環境の読み取り・`getpwuid`・`faccessat`・道具の起動(`fork`・`dup2`・`execve`・`waitpid`・`pipe`)・Mac の `newlocale` と `nl_langinfo_l` を、安全な関数で公開します。R4X-1 の `unsafe` は、このファイルの中だけにあります。
+- `crates/cli/examples/implement_agent_contract.rs` は検査専用入口です。`args_os()` からプログラム名を除いた argv を、旧版と同じ形で受けます。
+  - `#![deny(unsafe_code)]` の中で、初期化の表への登録(Linuxは `.init_array`、Macは `__DATA,__mod_init_func`)の1項目だけを `#[allow(unsafe_code)]` にしています。製品の実行ファイルはこの関数を参照しません。
+  - 先頭の隠しの引数 `--r4x1-stop <フォルダ>`(止め所で合図を待つ)は、この実行物だけが受けます。隠しの引数は、この1つだけです。
+  - `dirname`・`basename` の Rust の再現は、隠しの引数で流さず、単体テストが固定期待 `native/ci/implement_agent_fixtures/tool_outputs.json`(基準の容器で本物の道具を測った594件)と照らします。
+- 比較器は、bash 4.0 以上が無い Mac では、Rust の結果を Mac の固定期待(`native/ci/implement_agent_fixtures/mac_fixed.json`。344件。基準の容器で旧版を流して作る)と比べます。範囲 mac の残りの99件は、名前と理由を付けて未実施にします。扱いは [設計のR4X-1節](../docs/design.md#mac-での比べ方) にあります。
+- Rust の単体テストは、`cargo test --locked -p dev-workflow-cli --example implement_agent_contract` で流れます(Linux で89件。R4R の60件を含む)。platform の3件(終わりの信号の表・受けた印・子の信号の扱い。最後の1件は Linux だけ)は `cargo test --locked` で流れます。
+
+契約と当てた決定は [設計のR4X-1節](../docs/design.md#implement-agentの引数の検査の区間r4x-1)にあります。
+[比較の手順と件数](../docs/testing.md#r4x-1の比較)に従ってください。通常の`cargo test --locked`だけでは、exampleの単体検査と旧版比較は完了しません。
+
+## Issue本文の取得・更新・作成(R4J)
+
+#498で、旧`issue-body.py`(GitHub CLI〈`gh`〉でIssue本文を取得・更新・作成する補助)の5コマンドと同じ結果を返す部品を実装しました。
+製品CLIの登録表・help・配布・既存の呼出元は変えていません。未登録・未配布です。
+製品の実行物(`dev-workflow`)には入りません。検査用の実行物だけが`#[path]`で読み込みます。
+
+### 入口(R4J)
+
+- `crates/cli/src/commands/issue_body::run(args: &[OsString]) -> ExitCode`が入口です。
+  - `python3 issue-body.py <引数…>`で旧版を起動したときと同じ動作をして、終了値を返します。`args`にプログラム名は含めません。
+  - gh は60秒、`ssh -G`は10秒で時間切れにします(`Limits::PRODUCT`)。git は上限なしで待ちます。
+  - SIGINTで中断したときは、既定の動作に戻して自分へSIGINTを送ります。それでも終わらなければ130を返します。
+  - mainの前の控え(R4Uの`capture_before_main`)が無いときは、何も書かずにpanicします(呼出元の誤り。文は`NOT_CAPTURED`)。
+- `run_with_limits(args: &[OsString], limits: Limits) -> ExitCode`は、`run`と同じ動作で、gh と`ssh -G`の時間の上限だけを`limits`にします。
+  - 検査の入口だけが使います。製品へつなぐときは`run`だけを使います。
+- `Limits { gh: Duration, ssh: Duration }`は、gh と`ssh -G`の時間の上限です。
+  - `Limits::PRODUCT`: 60秒と10秒です(旧版の`TIMEOUT = 60`と、旧`origin-repo.py`の`SSH_TIMEOUT = 10`)。
+  - `Limits::from_test_value(value: &[u8]) -> Option<Limits>`: 環境変数`R4J_TEST_LIMITS`の値(`<gh の秒>,<ssh の秒>`)を読みます。
+    - 各秒は`(0|[1-9][0-9]*)(\.[0-9]{1,3})?`に一致し、0より大きい数です。gh は60秒未満、ssh は10秒未満だけを受けます。
+    - 形が違う・0・製品の既定より短くないときは`None`です。秒の変換は`Duration::try_from_secs_f64`で、失敗も`None`にします(panicしません)。
+  - `TEST_LIMITS_ERROR`: 拒否したときに検査の入口が標準エラーへ出す1行です。
+- 同じフォルダの部品は次のとおりです。
+
+| モジュール | 受け持ち |
+|---|---|
+| `legacy` | 旧版の`main`(:471-515)と`run`(:450-462)。5コマンドの本処理を旧版の順で行う |
+| `args` | 本家3.10.11の`argparse`のうち、旧版のparserで起きる分岐(サブコマンド・前方一致・`--opt=値`・`--`・`COLUMNS`の幅・`PYTHONOPTIMIZE`・usageとhelpの折り返し) |
+| `coerce` | 旧Pythonの起動の時の`LC_CTYPE`の書き換え(PEP 538)と2つの警告。書き換えはplatformの`restore_taskmd::coerce_c_locale`を呼ぶ |
+| `display`・`traceback` | 呼出履歴・`Exception ignored`・起動の失敗の診断の書き方と、旧版と本家3.10.11の段の表(`frames::ALL`。220行)。`raise … from`のつなぎも書く |
+| `errors` | 旧版の例外(`PyError`)と、`main`の`except`のどれに当たるか(`Catch`)。型の名前は`__main__.IssueError`・`__main__.ExecutionError` |
+| `values`・`pyjson` | 文字列(`splitlines`・`strip`・正規表現・NFKCの19字)・日時(`fromisoformat`)・Pythonの等価と、`json_object`(呼出しの場所ごとの入れ子の上限) |
+| `files` | 本文の読み取り(`read_text`・旧`read_path`)、出力先の確かめ(`output_available`)と保存 |
+| `snapshot` | 控えの値の確かめ(`actor_login`・`edit_time`・`snapshot()`・`read_snapshot`) |
+| `checkbox` | `check-checkboxes`(フェンス〈コードの囲み〉の判定はR4Aの`fence_flags`の`Strict`) |
+| `subprocess` | 旧`subprocess.run`の呼出しと、それが投げる例外の形(gh・git・`ssh -G`) |
+| `gh` | 旧版の`gh()`と`permission`。gh に渡す環境(`GH_PROMPT_DISABLED=1`・`GH_PAGER=cat`を足す) |
+| `origin` | 旧版の`resolve_repo`と、旧`origin-repo.py`の`judge`の手順 |
+| `fetch` | 旧版の`fetch`(`issue view`・`api user`・`api graphql`のページ送り) |
+| `url` | 本家3.10.11の`urllib.parse.urlsplit`と、作成したIssueのURLの確かめ |
+| `r4a` | R4Aの残り(#471)の`r4a_rest_support/`の`json.rs`・`chars.rs`を読み込む子のモジュール |
+
+- 次のファイルを`#[path]`で読み込みます。元のファイルは変えていません。
+  - R4Uの`check_links/`の`pyio.rs`・`oserror.rs`・`startup.rs`・`path.rs`・`posix.rs`。
+  - `resolve_task_dir/`の`bytes.rs`(surrogateescapeの符号位置とrepr)・`unicode.rs`(`str.isprintable`と10進の数字の表)。
+- 本文ダイジェスト(本文から計算した短い値)とフェンスの判定は、`crate::commands::task_digest::normalize`を使います。検査の入口が`mod commands`の木を作ります(R4Aの残りの`candidate_keys`と同じ形)。
+- 根の`mod.rs`は、ほかに`code_points`・`repr`・`printable`・`decimal`・`unicode_space`・`strerror`(Linuxはglibcの文の固定表〈R4Uの`oserror.rs`〉、MacはOSの文)を公開します。読み込んだR4Uの部品が`super::`で呼ぶためです。
+
+### platform の部品(R4J)
+
+`crates/platform/src/issue_body.rs`は、R4Jだけが使うOSの操作を、安全な関数で公開します。
+
+- `run(command: &Command<'_>, interrupted: &mut dyn FnMut() -> bool) -> Result<Completed, RunError>`: 旧`subprocess.run(args, env=…, input=…, stdout=PIPE, stderr=PIPE, timeout=…)`と同じ子の起動と待ちです。
+  - `Command { args, env, input, timeout }`: `args`の先頭が実行するプログラムの名前で、子の`argv[0]`にもなります。`input`が`None`なら標準入力は`/dev/null`(`O_RDWR`)、`timeout`が`None`なら上限なしです。
+  - `Environment::Mapping(&PythonEnviron)`は gh に渡す`os.environ`の辞書、`Environment::Inherit(&[Vec<u8>])`は git と ssh に渡す生の環境の項目の列です(名前を確かめず、そのまま`execve`に渡します)。
+  - `interrupted`は、旧Pythonの「信号を受けた印」を読む関数です。R4J は`platform::check_links::take_interrupt`をつなぎます(印はR4Uの1つだけにそろえます)。
+  - R4Gの`r4g::process::python_run`の内部を、`r4g/process.rs`を変えずにコピーし、3点を足しました。足したのは、本文を`select.PIPE_BUF`バイトずつ渡すパイプ・時間の上限なし・生の環境です。コピーした範囲と元の行と違いは、ファイルの先頭の表にあります。
+  - 待ちはスレッドを使わず`poll`で行います。fork の後の子では、確保もpanicもせず、async-signal-safeなlibcの呼出しだけで`execve`か`_exit`へ進みます。
+- `write_c_stderr(data: &[u8]) -> usize`: バッファなしのCの標準エラー(`fprintf`・`fputs`)と同じ書き方で、fd 2へ書きます。旧Pythonが地域設定の警告を書く形です。
+  - Linuxは、glibcの標準入出力と同じく、libcの`write`を通らない`rustix`で書きます(共有ライブラリの差し込みを通りません)。
+  - Macは、libSystemの中の`__write_nocancel`で書きます(PR #564の直しの後の形)。
+    - 分かった事実: PR #564のMac x86_64・arm64のCI(Native 46346532648)で、旧版のCの標準エラー(地域設定の書き換えの警告の`fprintf`・`fputs`)は、`write`の差し替え(`DYLD_INSERT_LIBRARIES`)を通りませんでした。
+    - 推測: その書き込みは`__write_nocancel`を通ります。Rustも、Macでは`__write_nocancel`で書きます。
+    - 未確認: Rustの新しい形(`#[cfg(target_os = "macos")]`の枝が`__write_nocancel`を宣言して呼ぶ形)がMacでリンクでき、旧版と合うかは、次のPRのCIで確かめます。手元にMacのSDKが無く、作業機ではリンクを確かめていません。
+- `Errno`(`i32`)と、R4Gの公開の型(`Completed`・`ExecFailure`・`ExecStage`・`PythonEnviron`・`RunError`・`SpawnError`・`Status`・`TimeoutStage`・`ValueError`・`environ_entries`・`python_executable_list`)をそのまま公開し直します。
+- 公開する`unsafe`関数はありません。`unsafe`はこのファイルの中だけに置きます。
+
+### 検査用の実行物(R4J)
+
+- `crates/cli/tests/issue_body.rs`(`harness = false`)は、引数で動きを変えます。
+  - mainの前に、R4Uの`capture_before_main`を呼ぶ`static`を置きます(R4Uの`tests/check_links.rs`と同じ形。R4Uの節の「main の前に呼ぶ static」)。
+  - `--issue-body-fixture <引数…>`: 実際の標準入出力で、検査対象として`run`を呼びます。
+    - 環境に`R4J_TEST_LIMITS`があるときだけ、`Limits::from_test_value`で読んだ値で`run_with_limits`を呼びます。
+    - 値の形が違えば、`run`を呼ばずに、標準出力なし・終了2・標準エラーに`TEST_LIMITS_ERROR`の1行で止まります。
+  - `--issue-body-frames`: 呼出履歴の段の表(`frames::ALL`)をJSONで出します。比較器が、旧版3本と本家3.10.11の標準ライブラリの行と照らします。
+  - `--r4j-compare`(`cargo test --locked -p dev-workflow-cli --test issue_body -- --r4j-compare`): `native/ci/check_r4j.py --fixture <自分>`と`native/ci/test_r4j.py`を、PATHの`python3`で同時に起動します。どちらかの失敗・未実行・時間切れ(全体1200秒)でテストを落とします。旧版を動かすPythonは、環境変数`R4J_PYTHON`で比較器に渡します。
+  - 引数なし(`--r4j-compare`を付けない`cargo test --locked`。CIの`build`): 比較を流さず、`R4J の比較は流していない: `で始まる1行(流し方を添える)を出して終了0にします。この1行は、比較の合格に数えません。
+  - ほかの引数は受け付けません。
+- `crates/cli/tests/issue_body_units.rs`は、Pythonを使わない単体検査です。部品の表と折り返しと数の読み方を、旧版と本家3.10.11の実測の固定期待(`native/fixtures/r4j/values.json`)と比べます。流れる検査は46件です(fe8c216。このファイルの`#[test]`35件と、読み込んだ部品の単体検査11件。レビュアー2名が流して、46件の合格を確かめました)。
+- `native/fixtures/r4j/values.json`は、本家3.10.11で作った表の固定期待(15項目)です。作り直すのは`python3 -B native/ci/check_r4j.py --write-values-fixture`(`R4J_PYTHON`が要る)です。比較器は、毎回作り直して、ファイルと同じことを確かめます。
+- 製品の`commands/mod.rs`には、登録していません。
+
+契約と当てた決定は [設計のR4J節](../docs/design.md#issue本文の取得更新作成r4j)にあります。
+[比較の手順と件数](../docs/testing.md#r4jの比較)に従ってください。`--r4j-compare`を付けない`cargo test --locked`だけでは、旧版との比較は完了しません。
 
 ## ソース入力の SHA256
 
@@ -770,11 +1052,13 @@ Git の全呼び出しに `base-commit.md` の安全用のオプションを同�
 
 Rust は `rust-toolchain.toml` で `1.99.1` に固定しています。
 `Cargo.lock` は共有します。直接依存は `sha2`・`serde`・`serde_json`・C0bの `rustix`・R4Rの `libc 0.2.191`(`platform` だけ。R4Gも同じ宣言を使い、版も機能も変えません)と、R4Sのローカル部品 `workflow-yaml-parser 0.1.0`です。
-`rustix` は `=1.1.6` に固定し、`platform` だけで `fs`・C0cの `event`・task-digestの`termios`と既定の `std` を使います。C0cの子の起動・KILL・回収は `std::process` です。`platform` では、後のタスクが `process`・`rand`・`stdio`・`try_close` も有効にしました(今の一覧は `crates/platform/Cargo.toml` にあります)。ネットワーク機能は有効にしません。
+`rustix` は `=1.1.6` に固定し、`platform` だけで使います。機能は、workspace の `fs`・C0cの `event`・task-digestの`termios`と既定の `std` に、`platform` の `process`・`rand`・`stdio`(S3D #472 で足しました)と `try_close`(R4D-1 #481 で足しました)を加えたものです。`process` は子の起動には使わず、自分のプロセスの値の関数(`getcwd`・`geteuid`・`getrlimit`・`fchdir`)だけを使います。子の起動・KILL・回収は `std::process` です。`rustix` のネットワーク機能は有効にしません。
 R4Rも子を `std::process::Command` で起動します。ただし、子だけの `RLIMIT_FSIZE`・余分な fd を継がせない印・子の信号の既定と mask・旧版と同じ `execv` は、exec の前に子の中で動く処理が要ります。そのため `platform` の `restore_taskmd` だけが `pre_exec` と `libc` を使います。最初の信号を記録する処理と mask、Mac の地域設定の判定、環境の `LC_CTYPE` の書き換えも、同じファイルの `unsafe` に置きます。`rustix` の採用の根拠と、R4Rが `libc` と `unsafe` を使う理由は、[設計の記録](../docs/design.md#c0b-で採用した-os-呼出しの部品)にあります。
 R4D-1(#481)は、閉じる失敗を返すために `platform` で `try_close` 機能も有効にしました。R4D-1 が足した自作の `unsafe` は、`platform/src/fs.rs` の `close_owned` の 1 か所です。理由は [設計のR4D-1節](../docs/design.md#診断の-reftable-の読み取りr4d-1) にあります。
+R4D-2(#484)の `platform/src/diagnostic.rs` は、`platform` で既に有効な rustix の `process` 機能の `getcwd`・`geteuid` と、`fs` の一覧の読み取り(Linux は `RawDir`、Mac は `Dir`)を使います。新しい機能も自作の `unsafe` も足していません(閉じる失敗は R4D-1 の `close_owned` を使います)。理由は [設計のR4D-2節](../docs/design.md#診断の-json-と上限付きの読み取りr4d-2) にあります。
 R4Gも `platform` の `libc` を使います。R4G が足した自作の `unsafe` は、`platform` の `r4g` の3つのファイル(`startup.rs`・`fs.rs`・`process.rs`)だけに置き、`restore_taskmd` には足しません。理由と範囲は [設計のR4G節](../docs/design.md#保護記録の探索reviewsの配置内蔵のgit読取りr4g)にあります。
 S3I-Aが起動するのは、本文の復元の GNU `cp` だけです(R4R の部品が起動します)。S3I-Bが起動するのは、gitと退避の `cp -a` だけです(`platform` の `implement_guard` の `fork` と `execve` で起動します。`rustix` の機能と依存の版は増やしていません)。`platform` の `implement_guard` が、検査専用入口の OS の呼び出しに `libc` と `unsafe` を使います(並びの例は上の S3I-A の節)。Macの `strerror_text` は `restore_taskmd` に足しました。`rm -rf` の走査は `rustix` の `openat`・`Dir`・`statat`・`unlinkat` を使い、`unsafe` を増やしていません。
+R4Jも `platform` の `libc` を使います。R4J が足した自作の `unsafe` は、`platform/src/issue_body.rs` の1ファイルだけに置きます(R4G の `r4g/process.rs` からコピーした子の起動と待ちと、標準入出力への書き込み)。例外は、検査用の実行物 `crates/cli/tests/issue_body.rs` の、main の前に呼ぶ static の `#[unsafe(link_section)]` です(R4U と同じ形。Linux 用と Mac 用の2つの定義があり、組み込まれるのはどちらか1つ。`#[allow(unsafe_code)]` はこの static だけに付けます)。公開する `unsafe` 関数は足していません。範囲は [設計のR4J節](../docs/design.md#issue本文の取得更新作成r4j)にあります。
 YAML部品は `saphyr-parser 0.1.2`の局所修正版です。`arraydeque =0.5.1`・`thiserror =2.0.21`を固定し、ライセンス原文を保持します。[出典と更新手順](crates/yaml-parser/UPSTREAM.md)に従い、自動で上流の新版へ替えないでください。
 共有の `Cargo.toml`・`Cargo.lock`・CLI入口と登録表・coreの公開する型とテストは、タスクごとに変更担当を1名へ固定してください。
 
@@ -793,6 +1077,7 @@ cargo build --release --locked --target x86_64-unknown-linux-musl
 事前にリポジトリ直下で、同じPythonを使い `python3 -m pip install -r requirements-dev.txt` を実行してください。R4SはUnicode 13.0.0とPyYAML 6.0.3を要求します。
 専用比較を省略して合格にはしません。Mac実機と最低OSでのC0b/C0c/R4Sの動作は未確認です。R4SのLinux実装検証と、未実行のPR用必須CIは [検査記録](../docs/testing.md#loop-state用の純粋部品の検査r4s)で区別しています。
 R4Uの比較は、`--r4u-compare` を付けない `cargo test --locked` では流れません(`check_links` のテストは `R4U の比較は流していない: ` で始まる1行を出して終了0)。流すときは `R4U_PYTHON` に本家(CPythonの公式の版)と同じ中身の Python 3.10.11 を渡し、Cコンパイラ `cc` を用意して、`cargo test --locked -p dev-workflow-cli --test check_links -- --r4u-compare` を流してください。渡さずに作業機の Ubuntu の 3.10.12 で流すと失敗します。CIでは必須ジョブ `r4u` が流します。[手順](../docs/testing.md#check_links-の比較r4u)を参照してください。
+R4Jの比較は、`--r4j-compare` を付けない `cargo test --locked` では流れません(`issue_body` のテストは `R4J の比較は流していない: ` で始まる1行を出して終了0)。流すときは `R4J_PYTHON` に本家と同じ中身の Python 3.10.11 を渡し(必須。PATHの`python3`では代えません)、Cコンパイラ `cc` を用意して、`cargo test --locked -p dev-workflow-cli --test issue_body -- --r4j-compare` を流してください。CIでは必須ジョブ `r4j` が流します。[手順](../docs/testing.md#r4jの比較)を参照してください。
 
 release の設定は `codegen-units=1`・`opt-level=3`・`lto="fat"`・`strip="symbols"`・`debug=0`・`incremental=false` です。
 panic の設定は既定のままです。Linux のリンカーは Rust の musl 向けの既定を使います。

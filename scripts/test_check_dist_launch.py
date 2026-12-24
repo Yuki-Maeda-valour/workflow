@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 import platform
 import shlex
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -17,7 +18,22 @@ from unittest import mock
 import check_dist_launch as checker
 
 
+LEGACY_FILES = ("loop-state.py", "environment-guard.py", "loop.sh")
+
+
 class DistLaunchTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        # 旧版の使い方は、パスによらない(argparse はファイル名だけを出す)。本物の 3 ファイルで 1 回だけ作る。
+        cls.legacy_help = {}
+        env = {key: value for key, value in os.environ.items() if key != "DEV_WORKFLOW_ENGINE"}
+        for name in checker.NATIVE_COMMANDS:
+            result = subprocess.run(checker.legacy_help(checker.ROOT / "plugins/dev-workflow", name), cwd="/",
+                                    env=dict(env, COLUMNS="80"), stdin=subprocess.DEVNULL, capture_output=True, timeout=60)
+            if (result.returncode, result.stderr) != (0, b""):
+                raise AssertionError(f"旧版の使い方を作れない: {name}: {result.stderr!r}")
+            cls.legacy_help[name] = result.stdout.decode("utf-8")
+
     def setUp(self):
         temporary = tempfile.TemporaryDirectory(prefix="dist-launch-")
         self.addCleanup(temporary.cleanup)
@@ -38,6 +54,11 @@ class DistLaunchTest(unittest.TestCase):
             binary.chmod(0o755)
             self.hashes[relative] = hashlib.sha256(binary.read_bytes()).hexdigest()
         self.manifest.write_text("".join(f"{digest}  {name}\n" for name, digest in self.hashes.items()), encoding="ascii")
+        # D2 の 3 コマンドの旧版の使い方は、検査する plugin の中の旧版の字面から作る(本物の 3 ファイルをコピーする)。
+        scripts = self.root / "plugins/dev-workflow" / checker.SHIP_SCRIPTS
+        scripts.mkdir(parents=True)
+        for name in LEGACY_FILES:
+            shutil.copyfile(checker.ROOT / "plugins/dev-workflow" / checker.SHIP_SCRIPTS / name, scripts / name)
         self.configure("linux", "x86_64", checker.BINARIES[0])
         self.env = mock.patch.dict(os.environ, {
             "PATH": str(self.tools) + os.pathsep + os.environ.get("PATH", os.defpath),
@@ -53,7 +74,8 @@ class DistLaunchTest(unittest.TestCase):
                      "rustc": "rustc 1.99.1 (fixture)"}
         self.outputs = {
             ("--version",): f"dev-workflow 0.1.0 (source_input_sha256: {'a' * 64})\n",
-            ("--help",): "Usage:\n  --version\n  --help\n  probe --json\n  probe --self-sha256\n",
+            ("--help",): ("Usage:\n  --version\n  --help\n  probe --json\n  probe --self-sha256\n"
+                          "  loop-state COMMAND\n  environment-guard COMMAND\n  environment-guard-held COMMAND\n"),
             ("probe", "--json"): json.dumps(self.info) + "\n",
             ("probe", "--self-sha256"): self.hashes[relative] + "\n",
         }
@@ -62,6 +84,10 @@ class DistLaunchTest(unittest.TestCase):
             self.responses["rust", args] = (0, output, "")
             for engine in ("unset", "legacy"):
                 self.responses[engine, args] = (2, "", "ERROR [legacy-unavailable] DEV_WORKFLOW_ENGINE=rust\n")
+        for name in checker.NATIVE_COMMANDS:
+            self.responses["rust", (name, "--help")] = (0, self.legacy_help[name], "")
+            for engine in ("unset", "legacy"):
+                self.responses[engine, (name, "--help")] = (2, "", "ERROR [legacy-unavailable] DEV_WORKFLOW_ENGINE=rust\n")
         self.write_launch()
 
     def write_launch(self):
@@ -122,8 +148,13 @@ class DistLaunchTest(unittest.TestCase):
                     f"{engine}|{' '.join(args)}|{self.root.resolve()}"
                     for engine in ("rust", "unset", "legacy") for args in checker.COMMANDS
                 ])
-                resolver_calls = self.log.read_text().splitlines()[12:]
+                resolver_calls = self.log.read_text().splitlines()[12:27]
                 self.assertEqual(len(resolver_calls), 15)
+                # D2 の 3 コマンド: rust・未設定・legacy の順に 1 回ずつ。旧版の使い方は配布入口を経ずに比べる。
+                self.assertEqual(self.log.read_text().splitlines()[27:], [
+                    f"{engine}|{name} --help|/" for name in checker.NATIVE_COMMANDS for engine in ("rust", "unset", "legacy")])
+                self.assertEqual(result["native_cases"], 9)
+                self.assertIs(result["native_compared"], sys.version_info[:2] == (3, 10))
                 for engine in ("unset", "legacy", "rust"):
                     self.assertEqual(sum(line.startswith(engine + "|resolve-task-dir ") for line in resolver_calls), 5)
                 self.assertEqual(result["resolve_cases"], 15)
@@ -173,6 +204,38 @@ class DistLaunchTest(unittest.TestCase):
                     self.write_launch()
                     self.assert_rejected(message)
             self.responses["rust", args] = (0, self.outputs[args], "")
+
+    def test_each_native_command_failure_mismatch_and_legacy_output(self):
+        for name in checker.NATIVE_COMMANDS:
+            good = self.responses["rust", (name, "--help")]
+            cases = [((7, "", "failed"), "終了コード"), ((0, good[1], "unexpected"), "出力が不正"),
+                     ((0, good[1].rstrip("\n"), ""), "出力が不正")]
+            if sys.version_info[:2] == (3, 10):
+                cases.append(((0, good[1] + "extra\n", ""), "旧版と一致しません"))
+            for response, message in cases:
+                with self.subTest(name=name, response=response):
+                    self.responses["rust", (name, "--help")] = response
+                    self.write_launch()
+                    self.assert_rejected(message)
+            self.responses["rust", (name, "--help")] = good
+            for engine in ("unset", "legacy"):
+                legacy = self.responses[engine, (name, "--help")]
+                for response, message in (((0, "Rust accidentally ran\n", ""), "終了コード"),
+                                          ((2, "", "ERROR [engine] DEV_WORKFLOW_ENGINE=rust\n"), "未設定・legacy")):
+                    with self.subTest(name=name, engine=engine, response=response):
+                        self.responses[engine, (name, "--help")] = response
+                        self.write_launch()
+                        self.assert_rejected(message)
+                self.responses[engine, (name, "--help")] = legacy
+        self.write_launch()
+        self.run_check()
+
+    def test_help_must_list_the_three_native_commands(self):
+        for name in checker.NATIVE_COMMANDS:
+            with self.subTest(name=name):
+                self.responses["rust", ("--help",)] = (0, self.outputs["--help",].replace(f"  {name} COMMAND\n", ""), "")
+                self.write_launch()
+                self.assert_rejected("--help")
 
     def test_version_must_match_probe(self):
         for output in ("", "dev-workflow 9.0.0\n", self.outputs["--version",].rstrip("\n")):

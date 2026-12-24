@@ -22,6 +22,10 @@ BINARIES = (
     "macos-universal/dev-workflow",
 )
 COMMANDS = (("--version",), ("--help",), ("probe", "--json"), ("probe", "--self-sha256"))
+# D2(#542)で製品に足した 3 コマンド。loop.sh は launch.sh を経ずに新しい読み込み器で起動するが、配布入口と導入先でも
+# rust では起動し、未設定・legacy では旧版の未登録コマンド(終了 2)のままであることを確かめる。
+NATIVE_COMMANDS = ("loop-state", "environment-guard", "environment-guard-held")
+SHIP_SCRIPTS = Path("skills/ship-task/scripts")
 
 
 def host_target():
@@ -157,6 +161,54 @@ def check_resolve_launch(launch, *, cwd, env):
     return count
 
 
+def legacy_help(plugin_root, name):
+    """旧版の使い方の起動列(loop.sh の旧版の起動と同じ形)。読み込み器を経た形は、loop.sh の補助の字面で起動する。"""
+    scripts = plugin_root / SHIP_SCRIPTS
+    if name == "loop-state":
+        return [sys.executable, "-B", str(scripts / "loop-state.py"), "--help"]
+    guard = scripts / "environment-guard.py"
+    if name == "environment-guard":
+        return [sys.executable, "-B", str(guard), "--help"]
+    text = (scripts / "loop.sh").read_text(encoding="utf-8")
+    start = "read -r -d '' PY_HELPER <<'PY' || true\n"
+    if text.count(start) != 1:
+        raise ValueError("loop.sh に補助の字面がちょうど 1 か所ありません")
+    helper = text.split(start, 1)[1].split("\nPY\npy()", 1)[0]
+    digest = hashlib.sha256(guard.read_bytes()).hexdigest()
+    return [sys.executable, "-I", "-c", helper, "environment-run", digest, str(guard), "--help"]
+
+
+def check_native_commands(plugin_root, launch, *, env):
+    """D2 の 3 コマンドの使い方。rust は終了 0・標準エラーが空で、未設定・legacy は旧版の未登録コマンド(終了 2)のまま。
+    検査器の Python が 3.10 系なら、旧版の使い方(loop-state.py・environment-guard.py・固定の読み込み器を経た旧 guard)と
+    標準出力・標準エラー・終了コードまで比べる(argparse の使い方の字面は Python の版で変わるので、ほかの版では比べない)。"""
+    compared = sys.version_info[:2] == (3, 10)
+    count = 0
+    cwd = Path("/")
+    for name in NATIVE_COMMANDS:
+        rust_env = dict(env, DEV_WORKFLOW_ENGINE="rust", COLUMNS="80")
+        result = run([str(launch), name, "--help"], cwd=cwd, env=rust_env)
+        if not result.stdout.endswith(b"\n") or result.stderr:
+            raise ValueError(f"Rust 指定時の {name} --help の出力が不正です")
+        if compared:
+            legacy_env = dict(rust_env)
+            legacy_env.pop("DEV_WORKFLOW_ENGINE")
+            old = run(legacy_help(plugin_root, name), cwd=cwd, env=legacy_env)
+            if (old.returncode, old.stdout, old.stderr) != (result.returncode, result.stdout, result.stderr):
+                raise ValueError(f"{name} --help が旧版と一致しません")
+        count += 1
+        for engine in (None, "legacy"):
+            legacy_env = dict(env)
+            legacy_env.pop("DEV_WORKFLOW_ENGINE", None)
+            if engine is not None:
+                legacy_env["DEV_WORKFLOW_ENGINE"] = engine
+            result = run([str(launch), name, "--help"], cwd=cwd, env=legacy_env, code=2)
+            if result.stdout or b"ERROR [legacy-unavailable]" not in result.stderr or b"DEV_WORKFLOW_ENGINE=rust" not in result.stderr:
+                raise ValueError(f"未設定・legacy の出力が不正です: {engine}: {name} --help")
+            count += 1
+    return count, compared
+
+
 def check_dist_launch(root=ROOT):
     root = Path(root).resolve(strict=True)
     return check_plugin_launch(root / "plugins/dev-workflow", cwd=root)
@@ -195,7 +247,8 @@ def check_plugin_launch(plugin_root, *, cwd=None):
     if outputs["--version",] != expected_version.encode("utf-8"):
         raise ValueError("--version が probe JSON と一致しません")
     help_text = outputs["--help",]
-    if not help_text.endswith(b"\n") or any(" ".join(args).encode() not in help_text for args in COMMANDS):
+    if not help_text.endswith(b"\n") or any(" ".join(args).encode() not in help_text for args in COMMANDS) \
+            or any(f"{name} COMMAND".encode() not in help_text for name in NATIVE_COMMANDS):
         raise ValueError("--help の使い方が不足しています")
     if outputs["probe", "--self-sha256"] != expected_hash.encode("ascii") + b"\n":
         raise ValueError("probe --self-sha256 が SHA256SUMS と一致しません")
@@ -210,7 +263,9 @@ def check_plugin_launch(plugin_root, *, cwd=None):
             if result.stdout or b"ERROR [legacy-unavailable]" not in result.stderr or b"DEV_WORKFLOW_ENGINE=rust" not in result.stderr:
                 raise ValueError(f"未設定・legacy の出力が不正です: {engine}: {' '.join(args)}")
     resolve_cases = check_resolve_launch(launch, cwd=root, env=env)
-    return {**info, "binary": relative, "self_sha256": expected_hash, "resolve_cases": resolve_cases}
+    native_cases, compared = check_native_commands(plugin_root, launch, env=env)
+    return {**info, "binary": relative, "self_sha256": expected_hash, "resolve_cases": resolve_cases,
+            "native_cases": native_cases, "native_compared": compared}
 
 
 def main(argv=None):
@@ -224,6 +279,8 @@ def main(argv=None):
         return 1
     print(f"配布入口: 合格 ({info['os']} / {info['arch']})")
     print(f"保存先解決: {info['resolve_cases']} 件合格")
+    compared = "旧版と一致" if info["native_compared"] else f"旧版との比較は未確認(Python {platform.python_version()}。3.10 系で比べる)"
+    print(f"D2 の 3 コマンド: {info['native_cases']} 件合格({compared})")
     print(f"SHA256: {info['self_sha256']}  {info['binary']}")
     return 0
 

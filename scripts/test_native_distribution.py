@@ -686,5 +686,31 @@ class NativeMainTest(unittest.TestCase):
                 target.unlink()
 
 
+class NativeD2DistributionTest(unittest.TestCase):
+    """D2(#542): loop.sh の新しい読み込み器が照らせる大きさと、配る 3 本に D2 の 3 コマンドが入っていること(起動しない)。"""
+    LOOP = SOURCE_REPO / "plugins/dev-workflow/skills/ship-task/scripts/loop.sh"
+
+    def test_loader_limit_is_the_distribution_limit_and_the_old_loader_keeps_one_mib(self):
+        text = self.LOOP.read_text(encoding="utf-8")
+        loader = text.split("\nread -r -d '' NATIVE_LOADER <<'PY' || true\n", 1)[1].split("\nPY\n", 1)[0]
+        # 新しい読み込み器だけ 8 MiB(Q1 の A)。配布物の検査の上限と同じ値にして、配る物は必ず照らせる。
+        self.assertEqual(loader.count("raw = load(binary_sha, binary, 8388608)"), 1)
+        self.assertEqual(VALIDATE._NATIVE_LIMIT, LIMIT)
+        self.assertEqual(LIMIT, 8388608)
+        # 旧 guard のコピーの照合と、固定の読み込み器は 1 MiB のまま。
+        self.assertEqual(loader.count("load(guard_sha, guard, 1048576)"), 1)
+        self.assertEqual(text.count("before.st_size > 1048576:"), 1)
+
+    def test_repository_binaries_fit_the_loader_and_name_the_three_commands(self):
+        bundle = SOURCE_REPO / DISTRIBUTION
+        for name in BINARIES:
+            with self.subTest(name=name):
+                data = (bundle / name).read_bytes()
+                self.assertLessEqual(len(data), LIMIT)
+                missing = [command for command in (b"loop-state", b"environment-guard", b"environment-guard-held")
+                           if command not in data]
+                self.assertEqual(missing, [], f"{name} に D2 のコマンドの名前が無い")
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -137,6 +137,90 @@ class SetupTests(unittest.TestCase):
                     self.assertEqual(json.loads(result.stdout), {'task_dir': 'docs/tasks',
                                      'path': str(case.target / 'docs/tasks'), 'source': 'default'})
                     self.assertEqual(sorted(case.target.rglob('*')), before)
+                    # D2 の 3 コマンド: rust は導入先の配布入口から起動し、未設定・legacy は旧版の未登録コマンド(終了 2)のまま。
+                    for command in ('loop-state', 'environment-guard', 'environment-guard-held'):
+                        result = subprocess.run([str(installed / 'launch.sh'), command, '--help'], cwd='/', env=env,
+                                                stdin=subprocess.DEVNULL, capture_output=True, timeout=15)
+                        if engine == 'rust':
+                            self.assertEqual((result.returncode, result.stderr), (0, b''), command)
+                            self.assertTrue(result.stdout.endswith(b'\n'), command)
+                        else:
+                            self.assertEqual((result.returncode, result.stdout), (2, b''), command)
+                            self.assertIn(b'ERROR [legacy-unavailable]', result.stderr)
+
+    @unittest.skipUnless(os.uname().sysname == 'Linux', 'loop.sh と新しい読み込み器は Linux だけで動く')
+    def test_rust_loop_path_runs_from_the_held_copy_after_copy_and_link_installs(self):
+        """D2(#542): setup.sh のコピー(元の配布元を別の場所へ移した後)とリンクの導入で、loop.sh の rust の経路を、loop.sh の
+        関数を本物の字面のまま切り出して流す。起動時の検査 → 元の配布物の実行ファイルで開始時の bootstrap → 保持したコピーの
+        実行ファイルで照合と loop-state。使う直前にコピーの実行ファイルを書き換えると、起動せずに決めた 1 行と終了 20 で止まる。"""
+        real = SCRIPT.parent / 'plugins/dev-workflow'
+        loop = (real / 'skills/ship-task/scripts/loop.sh').read_text(encoding='utf-8')
+        loader = loop.split("\nread -r -d '' NATIVE_LOADER <<'PY' || true\n", 1)[1].split('\nPY\n', 1)[0].strip(' \t\n')
+        names = ('native_signals', 'native_args', 'native_copy', 'native_run', 'environment_call', 'native_check')
+        functions = ''.join(name + '() {' + loop.split('\n' + name + '() {', 1)[1].split('\n}\n', 1)[0] + '\n}\n'
+                            for name in names)
+        harness = ('set -eEuo pipefail\nshopt -s inherit_errexit\n'
+                   'die() { printf "ERROR [%s] %s\\n" "$2" "$3" >&2; exit "$1"; }\n'
+                   'NATIVE_LOADER="$(cat "$LOADER_FILE")"\n' + functions + '''
+LOOP_NATIVE_ENGINE=rust PY_ABS="$(command -v python3)"
+SELF="$(readlink -f -- "$LOOP")"
+PLUGIN_ROOT="$(dirname -- "$(dirname -- "$(dirname -- "$(dirname -- "$SELF")")")")"
+ORIGINAL_PLUGIN_ROOT="$PLUGIN_ROOT"
+native_check "$ORIGINAL_PLUGIN_ROOT/bin/dev-workflow"
+ENV_GUARD_PY="$PLUGIN_ROOT/skills/ship-task/scripts/environment-guard.py"
+(cd / && native_run "$PY_ABS" environment-guard "$LOOP_NATIVE_SOURCE" - - host-paths) >/dev/null
+RECEIPT="$(cd / && native_run "$PY_ABS" environment-guard "$LOOP_NATIVE_SOURCE" - - bootstrap --root "$ORIGINAL_PLUGIN_ROOT" --output "$OUTPUT")"
+mapfile -t FIELDS < <(printf '%s' "$RECEIPT" | "$PY_ABS" -c 'import json,sys; r=json.load(sys.stdin); print(r["state"]); print(r["sha256"]); print(r["guard"]); print(r["guard_sha256"]); print(r["plugin"])')
+ENVIRONMENT_STATE="${FIELDS[0]}" ENVIRONMENT_SHA="${FIELDS[1]}" TRUSTED_ENV_GUARD="${FIELDS[2]}" ENV_GUARD_SHA="${FIELDS[3]}" PLUGIN_ROOT="${FIELDS[4]}"
+printf 'source=%s\\ncopy=%s\\n' "$LOOP_NATIVE_SOURCE" "$(native_copy)"
+environment_call verify --state "$ENVIRONMENT_STATE" --expect-sha256 "$ENVIRONMENT_SHA"
+native_run "$PY_ABS" loop-state "$(native_copy)" - - --help >/dev/null
+echo before-change-ok
+printf x >>"$(native_copy)"
+rc=0; environment_call verify --state "$ENVIRONMENT_STATE" --expect-sha256 "$ENVIRONMENT_SHA" 2>"$OUTPUT.held.err" || rc=$?
+echo "held=$rc"
+rc=0; native_run "$PY_ABS" loop-state "$(native_copy)" - - --help >/dev/null 2>"$OUTPUT.state.err" || rc=$?
+echo "state=$rc"
+''')
+        for mode in ('--copy', '--link'):
+            with self.subTest(mode=mode), self.fixture() as case:
+                shutil.rmtree(case.bundle)
+                shutil.copytree(real / 'bin/dev-workflow', case.bundle)
+                shutil.copytree(real / 'skills/ship-task', case.source / 'ship-task')
+                result = case.run_setup(mode=mode)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                installed = case.destination(mode) / 'ship-task/scripts/loop.sh'
+                if mode == '--copy':
+                    case.repo.rename(case.root / 'moved-distribution')
+                    original = case.target / '.claude'
+                else:
+                    original = case.bundle.parent.parent
+                work = case.root / 'work'
+                work.mkdir()
+                loader_file = case.root / 'loader.py'
+                loader_file.write_text(loader, encoding='utf-8')
+                output = case.root / 'held'
+                env = dict(case.env, LOOP=str(installed), LOADER_FILE=str(loader_file), OUTPUT=str(output))
+                env.pop('DEV_WORKFLOW_ENGINE', None)
+                result = subprocess.run([BASH, '-c', harness], cwd=work, env=env, stdin=subprocess.DEVNULL,
+                                        capture_output=True, text=True, timeout=120)
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                lines = dict(line.split('=', 1) for line in result.stdout.splitlines() if '=' in line)
+                # 開始時の 2 か所は元の配布物、後は保持したコピー(bootstrap の出力先の中)の実行ファイル。
+                relative = {'x86_64': BINARY_PATHS[0], 'aarch64': BINARY_PATHS[1], 'arm64': BINARY_PATHS[1]}[os.uname().machine]
+                self.assertEqual(lines['source'], str(original / 'bin/dev-workflow' / relative))
+                self.assertTrue(Path(lines['copy']).is_relative_to(output), lines)
+                self.assertIn('before-change-ok', result.stdout)
+                self.assertEqual((lines['held'], lines['state']), ('20', '20'))
+                self.assertEqual(Path(str(output) + '.held.err').read_text(encoding='utf-8'),
+                                 'ERROR [environment-guard] 保持した検査用コピーを安全に実行できない\n')
+                self.assertEqual(Path(str(output) + '.state.err').read_text(encoding='utf-8'),
+                                 'ERROR [dev-workflow] 保持した実行ファイルを安全に起動できない\n')
+                # 元の配布物(リンクの導入では clone、コピーの導入では導入先)の実行ファイルは書き換わっていない。
+                for relative in BINARY_PATHS[:2]:
+                    source = original / 'bin/dev-workflow' / relative
+                    self.assertEqual(hashlib.sha256(source.read_bytes()).hexdigest(),
+                                     hashlib.sha256((real / 'bin/dev-workflow' / relative).read_bytes()).hexdigest())
 
     def test_required_paths_are_checked_before_consumption(self):
         operands = [[], ['']] + [[flag] for flag in MODES + ('--force', '--help', '-h', '--unknown', '-')]
