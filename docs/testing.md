@@ -1291,7 +1291,7 @@ python3 -B -m unittest discover -s native/ci -p 'test_diagnostic_runtime.py'
 
 #### 旧版のテストの対応表
 
-`scripts/test_diagnostic_runtime.py` の 23 件を、R4D-1・R4D-2・R4D-2b(#541)に割り振る。R4D-2 の 6 件には、同じ性質の Rust の検査を置いた(`json.rs`・`reader.rs` の `mod tests`)。
+`scripts/test_diagnostic_runtime.py` の 23 件を、R4D-1・R4D-2・R4D-2b(#541)に割り振る。R4D-2 の 6 件には、同じ性質の Rust の検査を置いた(`json.rs`・`reader.rs` の `mod tests`)。R4D-2b の 15 件は #541 で移した(未登録・未配布)。確かめる所は[R4D-2b の対応表](#旧版のテストの対応表r4d-2b-の-15-件)にある。
 
 | 旧版の検査(行) | 単位 | Rust の検査 |
 |---|---|---|
@@ -1303,13 +1303,13 @@ python3 -B -m unittest discover -s native/ci -p 'test_diagnostic_runtime.py'
 | `test_reader_catches_growth_during_read`(:130) | R4D-2 | `reader::tests::read_catches_growth_during_read` |
 | `test_reader_rejects_short_read_and_growth_at_exact_limit`(:157) | R4D-2 | `reader::tests::read_rejects_short_read_at_exact_limit` |
 | `test_json_limit_stops_before_a_complete_response_is_returned`(:163) | R4D-2 | `json::tests::json_limit_stops_before_a_complete_response_is_returned` |
-| `test_writer_short_writes_interrupts_and_eagain`(:143) | R4D-2b | (#541 で移す) |
-| `test_process_output_and_stderr_budgets_stop_children`(:171) | R4D-2b | (#541 で移す) |
-| `test_expired_global_budget_still_reaps_and_cleans`(:183) | R4D-2b | (#541 で移す) |
-| `test_term_ignoring_child_is_killed_and_reaped_after_deadline`(:194) | R4D-2b | (#541 で移す) |
-| `test_unreaped_child_retains_private_area_and_does_not_restart_stop_budget`(:206) | R4D-2b | (#541 で移す) |
-| `test_cleanup_failure_keeps_area_and_does_not_restart_cleanup_budget`(:224) | R4D-2b | (#541 で移す) |
-| `DiagnosticOutputTests` の 9 件(:258・:269・:288・:313・:334・:347・:362・:380・:387) | R4D-2b | (#541 で移す) |
+| `test_writer_short_writes_interrupts_and_eagain`(:143) | R4D-2b | [R4D-2b の対応表](#旧版のテストの対応表r4d-2b-の-15-件) |
+| `test_process_output_and_stderr_budgets_stop_children`(:171) | R4D-2b | [R4D-2b の対応表](#旧版のテストの対応表r4d-2b-の-15-件) |
+| `test_expired_global_budget_still_reaps_and_cleans`(:183) | R4D-2b | [R4D-2b の対応表](#旧版のテストの対応表r4d-2b-の-15-件) |
+| `test_term_ignoring_child_is_killed_and_reaped_after_deadline`(:194) | R4D-2b | [R4D-2b の対応表](#旧版のテストの対応表r4d-2b-の-15-件) |
+| `test_unreaped_child_retains_private_area_and_does_not_restart_stop_budget`(:206) | R4D-2b | [R4D-2b の対応表](#旧版のテストの対応表r4d-2b-の-15-件) |
+| `test_cleanup_failure_keeps_area_and_does_not_restart_cleanup_budget`(:224) | R4D-2b | [R4D-2b の対応表](#旧版のテストの対応表r4d-2b-の-15-件) |
+| `DiagnosticOutputTests` の 9 件(:258・:269・:288・:313・:334・:347・:362・:380・:387) | R4D-2b | [R4D-2b の対応表](#旧版のテストの対応表r4d-2b-の-15-件) |
 
 - 旧版のテストは変えていない。23 件は全回帰テスト(`run-all.py`)と `python3 -B scripts/run-tests.py test_diagnostic_runtime.py` で流れる。
 
@@ -1326,6 +1326,81 @@ python3 -B -m unittest discover -s native/ci -p 'test_diagnostic_runtime.py'
   - 負荷をかけて 20 回ずつ流した組は、全部合格した。18 件の版で 2 組(4 つを同時に 5 回ずつ流した組と、CPU を使い続ける 8 つのプロセスを足して 2 つを同時に 10 回ずつ流した組)、19 件の版で 1 組(後者と同じ形。負荷平均は 4〜11)である。
 - `cargo test --locked` 全体(書式と clippy を含む)は 202〜251 秒だった。比較のテストと R10 の補助のテストは `ignored` になる。
 - CI の 4 種類の機械の時間は未測定である。R4D-1 の倍率(Mac Intel の比較の時間は hp-pc の約 4 倍)から、Mac Intel で 1 回 2〜3 分と推測する。上限(比較のテストの中で 900 秒・`build.py r4d2` で 1,800 秒・ジョブで 30 分)の内側である。実測は、PR の CI で確かめて PR の本文に書く。
+
+### R4D-2b の子の監督と送出の比較
+
+#541 の診断の子の監督・一時フォルダと道具の確かめ・後始末・応答の送出は、製品 CLI へ未登録・未配布の開発用実装である。
+[契約](design.md#診断の子の監督と応答の送出r4d-2b)、[API](../native/README.md#診断の子の監督と応答の送出r4d-2b) を参照する。
+
+- 駆動役は、比較器が起動し、1 つの条件を実行して結果を JSON に書くプログラムである。旧版用(Python)と Rust 用がある。
+- 探り役は、起動された時の状態(引数・環境・fd・信号の扱い)を書き出す、検査用の小さな C のプログラムである。
+
+#### 流し方と前提
+
+```bash
+export CARGO_TARGET_DIR="$(mktemp -d)"
+(cd native && cargo test --locked -p dev-workflow-cli --test diagnostic_supervise -- --r4d2b-compare)
+python3 -B native/ci/build.py r4d2b --platform <機械>
+python3 -B -m unittest discover -s native/ci -p 'test_diagnostic_supervise.py'
+```
+
+- 比較のテストは、`--r4d2b-compare` を付けないと流れない。素の `cargo test --locked` では、`R4D-2b の比較は流していない: ` で始まる 1 行を出して終了 0 になる。この行は比較の合格とは数えない。
+- 前提は Python 3.10 系・root 以外の利用者・C コンパイラ `cc` である。欠ければ失敗にする(飛ばさない)。使う Python は、環境変数 `R4D2B_PYTHON`(無ければ `python3`)で選ぶ。
+  - git と `requirements-dev.txt` の依存は要らない。道具の確かめの条件は、検査用のスクリプトを `git`・`grep` として置く。
+- 比較器は、始めに自己検査を流す。1 件でも落ちれば、比較をせずに失敗にする。
+- 両方の駆動役は、探り役を通して起動する。環境は条件ごとに明示する。信号の扱いと mask は既定に戻してから、条件が指定した分だけを変える。
+  - 比較器を `nohup` から流しても、受け継いだ SIGHUP の無視は条件に混ざらない(混ざると、書く役の SIGHUP の条件が落ちる。自己検査に 1 件ある)。
+- 並べて流す条件の数は 4 までである。どの条件の後も、駆動役と記録した子が残っていないことを確かめる。
+- 手元で一部だけを流すときは、比較器に `--native <駆動役> --only <組か条件の名前の始まり>` を渡す。要約の行は出ず、合格とは数えない。
+
+#### 条件の組と件数
+
+| 組 | 条件 | 件数(hp-pc) |
+|---|---|---|
+| `spawn` | 環境・作業場所・地域設定・余分な fd・信号の扱いと mask の受け継ぎ | 23 |
+| `spawn-error` | 起動できない実行ファイル・作業場所・NUL・不正な環境の名前 | 11 |
+| `io` | 入力の大きさ・入力を読まない子・先に出力を閉じる子・終了値・信号で終わる子 | 18 |
+| `limits` | 量の上限のちょうどと 1 つ超え・2 つの上限が同時に当たる | 11 |
+| `deadline` | 期限切れと停止済みの予算・予算の期限 20 回・子の期限(省いたときの 30 秒を含む)・TERM を無視する子・パイプを閉じてから回収する順 | 32 |
+| `signals` | 子を待つ間の TERM・INT・HUP | 7 |
+| `reap-clock` | 差し込んだ時計と、終わらない子 | 9 |
+| `cleanup` | 入れ子・リンク・FIFO・読めないフォルダ・消せないフォルダ・回収できない子 | 13 |
+| `runtime-tmp` | 一時フォルダの候補の選び方・保護する場所・権限 | 24 |
+| `runtime-tools` | `PATH` の探し方・使えない `git` と `grep`・`grep` へ渡す引数と環境と作業場所 | 19 |
+| `emit` | 応答の大きさ(280MiB まで)・送出先の種類・期限・信号・確定の前後の 4 つの時点・失敗する書く役・書く役が受け継ぐ状態(引数・環境・作業場所・fd・信号・mask) | 60 |
+| `writer` | 書く役だけの起動・引数の誤り・書き込みの故障・信号 | 26 |
+
+- 入力は合計 253 件で、不一致は 0 件だった(hp-pc・Linux x86_64・Python 3.10.12)。
+- Linux だけの条件は、`emit` の 2 件・`writer` の 1 件・`runtime-tmp` の 1 件である。Mac で実際に流れる件数は未確認である。組ごとの下限は比較器の `MINIMUM` と `LINUX_ONLY` にあり、割れば失敗にする。
+- 途中で止まる条件(期限・信号・閉じたパイプ)で届く量は、実行ごとに変わる。量は比べず、届いた分が応答の先頭と同じことを両方で確かめる。
+
+#### 旧版のテストの対応表(R4D-2b の 15 件)
+
+| 旧版の検査(`scripts/test_diagnostic_runtime.py` の行) | 確かめる所 |
+|---|---|
+| `test_writer_short_writes_interrupts_and_eagain`(:143) | `output.rs` の単体・組 `writer` の EAGAIN |
+| `test_process_output_and_stderr_budgets_stop_children`(:171) | 組 `limits` |
+| `test_expired_global_budget_still_reaps_and_cleans`(:183) | 組 `deadline` の期限切れの予算と予算の期限 |
+| `test_term_ignoring_child_is_killed_and_reaped_after_deadline`(:194) | 組 `deadline` の TERM を無視する子 |
+| `test_unreaped_child_retains_private_area_and_does_not_restart_stop_budget`(:206) | 組 `reap-clock` の 2 回・組 `cleanup` の回収できない子 |
+| `test_cleanup_failure_keeps_area_and_does_not_restart_cleanup_budget`(:224) | 組 `cleanup` の `rmdir` の失敗と 2 回目 |
+| `test_complete_large_output_and_failure_exit_are_preserved`(:258) | 組 `emit` の 10MiB と、終了値 0・22 |
+| `test_full_280_mib_json_is_allowed_within_original_deadline`(:269) | 組 `emit` の 280MiB |
+| `test_already_nonblocking_sink_retries_without_changing_flags`(:288) | 組 `emit` の EAGAIN の出る fd |
+| `test_stdout_and_stderr_full_pipes_are_bounded_and_flags_unchanged`(:313) | 組 `emit` の詰まったパイプ |
+| `test_partial_stdout_survives_epipe_without_second_writer`(:334) | 組 `emit` の途中で閉じたパイプ |
+| `test_actual_signals_stop_partial_send_and_reap_direct_child`(:347) | 組 `emit` の送る間の TERM・INT・HUP |
+| `test_regular_file_and_tty_are_accepted`(:362) | 組 `emit` のファイルと端末 |
+| `test_already_expired_budget_does_not_spawn_output_child`(:380) | 組 `emit` の期限切れ |
+| `test_signal_and_mask_failures_respect_commit_boundary`(:387) | 組 `emit` の確定の前後の 4 つの時点 |
+
+- 旧版のテストは変えていない。
+
+#### 時間の記録
+
+- 2026-12-25 に hp-pc(Linux x86_64・16 CPU)で流した観測値である。ほかの担当が同時に走っていた(負荷平均は 12〜18)。
+- 比較の全体(253 件)は 24.4〜28.1 秒だった。長い組は、`deadline`(のべ約 58 秒)と `emit`(のべ約 24 秒)である。のべは、並べて流した条件の秒の合計である。
+- CI の 4 種類の機械の時間は未確認である。PR の CI で確かめる。
 
 ### R4Gの比較
 
@@ -2649,6 +2724,7 @@ Issue #498のTask 1.3は、プロセスと時間を扱う自己検査を、CPU�
 #### R4JのCIのジョブの数
 
 - R4J(#498)の`r4j`を足した後の`native.yml`は、ジョブの定義が30個で、matrixを展開した実行が87件である(2026-11-30に、R4X-1(#545)の`implement-agent`・`implement-agent-universal`を含むmain `7bc3631`を取り込んだ後に数えた。1回目の取り込み〈D2(#542)を含むmain `9cfa51d`〉の後は28個・81件だった)。R4Jで増えたのは、`r4j`の定義1個・実行4件である。
+- R4D-2b(#541)の`r4d2b`を足した後の`native.yml`は、ジョブの定義が31個で、matrixを展開した実行が91件である(2026-12-25に、main `7937d33`の上で数えた)。増えたのは、`r4d2b`の定義1個・実行4件である。
 
 #### R4Jの未確認の条件
 
@@ -2740,6 +2816,8 @@ CI の定義は `.github/workflows/native.yml` にある。対象と同じ OS・
 - `r4d2` のジョブは、`build` の後に、4 機種で R4D-2 の旧版との比較だけを流す([R4D-2 の比較](#r4d-2-の-json-と-reader-の比較))。
   - 上限は 30 分である。`build.py r4d2 --platform <表の値>` が、`quality()` と同じ環境で比較のコマンドを 1 回流し、比較のテストがちょうど 1 件合格したことを確かめる。
   - 比較のテストの実行物を 1 回作り、比較を 1 回だけ流す(配る実行物を 2 回作って比べるジョブではない。比較を 2 回流さない #516 の決まりと同じ)。`distribution` の `needs` には入れない。
+- `r4d2b` のジョブ(R4D-2b #541)は、`build` の後に、4 機種で R4D-2b の旧版との比較だけを流す([R4D-2b の比較](#r4d-2b-の子の監督と送出の比較))。
+  - 上限は 30 分である。`build.py r4d2b --platform <表の値>` が、`quality()` と同じ環境で比較のコマンドを 1 回流し、要約の行がちょうど 1 行で不一致 0 件なことを確かめる。`distribution` の `needs` には入れない。
 - CI は成果物までを作り、PR 作成や push はしない。段階 0b 以降も、配布への取り込みは人が行う。
 - S2L(#468)の検査用実行物`loop_state_fixture`も、`build`・`reproduce`の2回のビルドに`--example loop_state_fixture`で含める。各回で`check_loop_state.py`と`test_loop_state.py`を流す。
   - `quality()`は、各OSで1回、`check_loop_state_units.py`と`check_loop_state_mutations.py`を流す。

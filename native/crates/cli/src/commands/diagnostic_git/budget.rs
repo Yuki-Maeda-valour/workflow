@@ -257,6 +257,28 @@ impl Budget {
         monotonic()
     }
 
+    /// 今の時刻(旧版の `budget.clock()`)。時計を 1 回呼ぶ。
+    pub fn time(&mut self) -> f64 {
+        self.now()
+    }
+
+    /// 期限の時刻(旧版の `budget.deadline`)。作るときに決め、後から変わらない。
+    pub fn deadline(&self) -> f64 {
+        self.deadline
+    }
+
+    /// 量の上限(旧版の `budget.limits[kind]`)。
+    pub fn limit(&self, kind: Kind) -> u64 {
+        self.limits[kind.slot()]
+    }
+
+    /// 停止・期限・上限を確かめずに量を足し、足した後の量を返す(旧版の `emit` が `used` へ直接足すのと同じ)。
+    pub fn add_unchecked(&mut self, kind: Kind, count: u64) -> u64 {
+        let slot = kind.slot();
+        self.used[slot] = self.used[slot].saturating_add(count);
+        self.used[slot]
+    }
+
     /// 残り時間(秒)。`max(0.0, 期限 - 時計())`。時計を 1 回呼ぶ。
     pub fn remaining(&mut self) -> f64 {
         let now = self.now();
@@ -407,6 +429,24 @@ mod tests {
         let flag = budget.stop_flag();
         flag.store(false, Ordering::SeqCst);
         assert_eq!(budget.check(), Err(Failure::new("time-limit", 20)));
+    }
+
+    #[test]
+    fn unchecked_addition_ignores_stop_deadline_and_limit() {
+        let now = Rc::new(Cell::new(10.0));
+        let mut budget = Budget::for_test(1.0, fake(&now), defaults());
+        assert_eq!(budget.time(), 10.0);
+        assert_eq!(budget.deadline(), 11.0);
+        assert_eq!(budget.limit(Kind::Stderr), MIB);
+        now.set(20.0);
+        budget.request_stop();
+        assert_eq!(budget.add_unchecked(Kind::Stderr, MIB), MIB);
+        assert_eq!(budget.add_unchecked(Kind::Stderr, 1), MIB + 1);
+        assert_eq!(budget.used(Kind::Stderr), MIB + 1);
+        assert_eq!(budget.used(Kind::Json), 0);
+        assert_eq!(budget.add_unchecked(Kind::Stderr, u64::MAX), u64::MAX);
+        assert_eq!(budget.check(), Err(Failure::new("interrupted", 20)));
+        assert_eq!(budget.deadline(), 11.0);
     }
 
     #[test]

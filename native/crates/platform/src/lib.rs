@@ -44,6 +44,8 @@ pub mod environment_guard;
 
 /// R4D専用の診断の OS の操作。
 pub mod diagnostic;
+/// R4D-2b専用の診断の子の起動・信号・待ちの OS の操作。
+pub mod diagnostic_process;
 
 pub mod issue_body;
 pub mod r4h;

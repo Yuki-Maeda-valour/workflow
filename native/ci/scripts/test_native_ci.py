@@ -2592,6 +2592,147 @@ class R4D2Tests(TempCase):
                        "--", "--list", "--ignored"], commands)
 
 
+class R4D2BTests(TempCase):
+    """R4D-2b(#541)の比較のジョブ r4d2b の接続。"""
+
+    SUMMARY = "R4D-2b の比較: 入力 243 件・不一致 0 件・23.1 秒"
+    GOOD = "R4D-2b の自己検査: 14 件合格\nR4D-2b の組 spawn: 23 件・のべ 2.7 秒\n" + SUMMARY + "\n"
+    COMMAND = ["cargo", "test", "--locked", "-p", "dev-workflow-cli", "--test", "diagnostic_supervise",
+               "--", "--r4d2b-compare"]
+
+    def setUp(self):
+        super().setUp()
+        self.document = make_dist.read_json(source_hash.ROOT / ".github/workflows/native.yml")
+
+    # (a) 実際の native.yml の r4d2b のジョブ
+    def test_actual_r4d2b_job_has_the_required_shape(self):
+        jobs = self.document["jobs"]
+        job = jobs["r4d2b"]
+        # r4d2 と違うのは、最後の手順の名前とコマンドだけ。
+        expected = copy.deepcopy(jobs["r4d2"])
+        expected["steps"][4] = {
+            "name": "R4D-2b の旧版との比較",
+            "run": "python3 -B native/ci/build.py r4d2b --platform '${{ matrix.platform }}'",
+        }
+        self.assertEqual(job, expected)
+        self.assertEqual(job["needs"], "build")
+        self.assertEqual(job["strategy"]["matrix"], jobs["build"]["strategy"]["matrix"])
+        self.assertEqual(len(job["strategy"]["matrix"]["include"]), 4)
+        self.assertEqual(job["timeout-minutes"], 30)
+        callers = [name for name, value in jobs.items()
+                   if any(check_workflow.native_build_command(step.get("run")) == "r4d2b" for step in value["steps"])]
+        self.assertEqual(callers, ["r4d2b"])
+        self.assertNotIn("r4d2b", jobs["distribution"]["needs"])
+
+    def test_r4d2b_job_is_required(self):
+        self.assertIn("r4d2b", check_workflow.REQUIRED_NATIVE_JOBS)
+        self.assertEqual(check_workflow.check_document(self.document), [])
+        changed = copy.deepcopy(self.document)
+        del changed["jobs"]["r4d2b"]
+        self.assertEqual(check_workflow.check_native_required(self.document), [])
+        self.assertIn("必須のジョブがありません: r4d2b", check_workflow.check_native_required(changed))
+
+    # (b) 上限
+    def test_r4d2b_timeout_is_fixed_at_30(self):
+        for value in (None, 0, 29, 31, "30", True):
+            changed = copy.deepcopy(self.document)
+            if value is None:
+                changed["jobs"]["r4d2b"].pop("timeout-minutes")
+            else:
+                changed["jobs"]["r4d2b"]["timeout-minutes"] = value
+            with self.subTest(value=value):
+                self.assertTrue(check_workflow.check_document(changed))
+        changed = copy.deepcopy(self.document)
+        changed["jobs"]["build"]["steps"].append(
+            {"name": "x", "run": "python3 -B native/ci/build.py r4d2b --platform '${{ matrix.platform }}'"})
+        self.assertTrue(any("timeout-minutes は 30 が必要です" in error
+                            for error in check_workflow.check_document(changed)))
+
+    # (c) 工程の並びとオプション先行形
+    def test_r4d2b_requires_python_before_the_comparison(self):
+        for mutation in ("missing", "late", "version"):
+            changed = copy.deepcopy(self.document)
+            steps = changed["jobs"]["r4d2b"]["steps"]
+            if mutation == "missing":
+                del steps[2]
+            elif mutation == "late":
+                steps.append(steps.pop(2))
+            else:
+                steps[2]["with"]["python-version"] = "3.10.12"
+            with self.subTest(mutation=mutation):
+                self.assertTrue(check_workflow.check_document(changed))
+
+    def test_r4d2b_option_first_forms_are_rejected(self):
+        for arguments in ("--platform linux-x86_64 r4d2b", "--downloads downloads r4d2b", "-- r4d2b"):
+            changed = copy.deepcopy(self.document)
+            changed["jobs"]["r4d2b"]["steps"][4]["run"] = "python3 -B native/ci/build.py " + arguments
+            with self.subTest(arguments=arguments):
+                self.assertTrue(any("コマンド名をオプションより先" in error
+                                    for error in check_workflow.check_document(changed)))
+
+    # (d) r4d2b() が流すコマンドと、要約の行の確かめ
+    def run_r4d2b(self, output):
+        with mock.patch.object(build, "target_config", return_value=("t", None)) as target, \
+                mock.patch.object(build, "build_environment", return_value={"MARK": "1"}) as environment, \
+                mock.patch.object(build, "stream_command", return_value=output) as stream:
+            build.r4d2b("linux-x86_64", self.root)
+        target.assert_called_once_with("linux-x86_64")
+        return environment, stream
+
+    def test_r4d2b_runs_the_comparison_once_with_the_quality_environment(self):
+        environment, stream = self.run_r4d2b(self.GOOD)
+        self.assertEqual((build.R4D2B_TIMEOUT, build.R4D2B_JOIN_TIMEOUT), (1800, 10))
+        stream.assert_called_once_with(self.COMMAND, env={"MARK": "1"}, timeout=1800, join_timeout=10,
+                                       cwd=source_hash.ROOT / "native")
+        self.assertEqual(environment.call_args.args[1], "linux-x86_64")
+        self.assertEqual(environment.call_args.args[0].parent, self.root)
+
+    def test_r4d2b_rejects_outputs_without_exactly_one_passing_summary(self):
+        cases = {
+            "empty": "",
+            "not run": "R4D-2b の比較は流していない: 流すときは …\n",
+            "partial": "R4D-2b の一部だけを流した: 26 件・不一致 0 件・1.1 秒\n",
+            "mismatch": self.SUMMARY.replace("不一致 0", "不一致 1") + "\n",
+            "zero inputs": self.SUMMARY.replace("入力 243", "入力 0") + "\n",
+            "twice": self.GOOD + self.SUMMARY + "\n",
+            "trailing text": self.SUMMARY + " extra\n",
+            "leading space": " " + self.SUMMARY + "\n",
+            "carriage return": self.SUMMARY + "\r\n",
+        }
+        for label, output in cases.items():
+            with self.subTest(label=label), self.assertRaises(ValueError):
+                self.run_r4d2b(output)
+
+    # (e) main() の呼び分け
+    def test_main_dispatches_r4d2b_and_requires_platform(self):
+        for platform_name in build.TARGETS:
+            argv = ["build.py", "r4d2b", "--platform", platform_name]
+            with self.subTest(platform=platform_name), mock.patch.object(sys, "argv", argv), \
+                    mock.patch.object(build, "workspace", return_value=self.root):
+                with mock.patch.object(build, "r4d2b") as called:
+                    self.assertEqual(build.main(), 0)
+                called.assert_called_once_with(platform_name, self.root)
+                with mock.patch.object(build, "r4d2b", side_effect=ValueError("x")), \
+                        contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                    self.assertEqual(build.main(), 1)
+        errors = io.StringIO()
+        with mock.patch.object(sys, "argv", ["build.py", "r4d2b"]), mock.patch.object(build, "r4d2b") as called, \
+                contextlib.redirect_stderr(errors), self.assertRaises(SystemExit):
+            build.main()
+        called.assert_not_called()
+        self.assertIn("--platform が必要です", errors.getvalue())
+
+    # (f) quality() は比較を流さない
+    def test_quality_does_not_run_the_r4d2b_comparison(self):
+        with mock.patch.object(build, "build_environment", return_value={}), \
+                mock.patch.object(build, "run", side_effect=lambda args, *, env=None, capture=False: "" if capture else None) as called, \
+                mock.patch.object(build, "r4d2b") as comparison, mock.patch.object(build, "stream_command") as stream:
+            build.quality("linux-x86_64", self.root)
+        comparison.assert_not_called()
+        stream.assert_not_called()
+        self.assertFalse(any("--r4d2b-compare" in map(str, call.args[0]) for call in called.call_args_list))
+
+
 class R4EConnectionTests(TempCase):
     """R4E(#482)の検査入口 r4e_contract の CI への接続。比較は別のジョブ r4e・r4e-universal で流す。"""
 

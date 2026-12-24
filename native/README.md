@@ -566,7 +566,7 @@ unsafe の置き場は、次の 2 つだけです。
 ## 診断の JSON と上限付きの読み取り(R4D-2)
 
 #484 で、旧 Python の `diagnostic-runtime.py` の厳密な JSON・base64・確認用の値・応答の符号化(:29-70・:338-343)と、上限付きの読み取り `Reader`(:89-209)に対応する内部部品を実装しました。
-製品 CLI の登録・help・配布・既存の呼出元は変えていません。呼出元はまだありません(R4D-3 以降で使います)。`Runtime` の残りと `diagnostic-output.py` は R4D-2b(#541)で移します。契約は [設計のR4D-2節](../docs/design.md#診断の-json-と上限付きの読み取りr4d-2) にあります。
+製品 CLI の登録・help・配布・既存の呼出元は変えていません。呼出元はまだありません(R4D-3 以降で使います)。`Runtime` の残りと `diagnostic-output.py` は R4D-2b(#541)で開発用ソースへ移しました(未登録・未配布。[R4D-2b の節](#診断の子の監督と応答の送出r4d-2b))。契約は [設計のR4D-2節](../docs/design.md#診断の-json-と上限付きの読み取りr4d-2) にあります。
 
 - `crates/cli/src/commands/diagnostic_git/json.rs`
   - `Value`: `Null`・`Bool`・`Int`・`Float(f64)`・`Str(CodepointString)`・`List`・`Dict` です。整数と真偽値は別の型です。
@@ -595,6 +595,36 @@ unsafe の置き場は、次の 2 つだけです。
 ```
 
 比較は、Python 3.10 系・root 以外を使います。`requirements-dev.txt` の依存は要りません。
+
+## 診断の子の監督と応答の送出(R4D-2b)
+
+#541 で、旧 Python の `diagnostic-runtime.py` の `Runtime` と `diagnostic-output.py` に対応する内部部品を実装しました。
+製品 CLI の登録・help・配布・既存の呼出元は変えていません。呼出元はまだありません(R4D-3b #544 と R4D-5 #487 で使います)。契約は [設計のR4D-2b節](../docs/design.md#診断の子の監督と応答の送出r4d-2b) にあります。
+
+- `crates/cli/src/commands/diagnostic_git/runtime.rs`
+  - `Runtime::new(budget)`: 予算の停止の印を、TERM・INT・HUP の処理につなぎます。2 つ作ると、後から作った方の印だけが信号で立ちます。
+  - `check_runtime()`: 一時フォルダを作り、`git` と GNU の `grep` を確かめます。
+  - `process(&Request) -> Result<(i32, Vec<u8>), ReaderError>`: 子を監督し、終了値と標準出力を返します。信号で終わった子は負の番号です。
+    - `Request::new(argv)` の既定は、入力なし・環境の受け継ぎ・30 秒(`DEFAULT_TIMEOUT`)・`git_output` の量です。実行ファイルは `/` を含むパスで渡します。
+  - `reap(index)`: 1 つの子を止めて、終了状態を受け取ります。
+  - `cleanup()`: 残った子を回収し、一時フォルダを消します。`Drop` では、子を止めず、一時フォルダも消しません。呼出元が必ず `cleanup()` を呼んでください。
+  - `emit(raw, code, writer) -> u8`: `writer` は、書く役の子を起動する引数の列です。最後に `stdout` か `stderr` を足して起動します。どの失敗も 20 を返します。
+- `crates/cli/src/commands/diagnostic_git/output.rs`
+  - `run(args) -> u8`: 書く役の子の本体です。引数はちょうど 1 つで、`stdout` か `stderr` です。
+- `crates/cli/src/commands/diagnostic_git/budget.rs` に、`time()`・`deadline()`・`limit(Kind)`・`add_unchecked(Kind, u64)` を足しました。`add_unchecked` は、停止と期限を確かめずに量を足し、合計を返します。既存の関数は変えていません。
+- `crates/platform/src/diagnostic_process.rs`(新規): 起動(`spawn`)・子(`Child`)・パイプの読み書きと待ち(`read`・`write`・`wait_ready`・`wait_writable`)・信号の処理と mask・一時フォルダの確かめの OS の操作です。どれも安全な関数です。この単位の新しい `unsafe` は、このファイルの中だけにあります。
+  - `Child` を落としても、止めも待ちもしません。
+
+単体検査は、`runtime`・`output`・`budget` が `diagnostic_runtime` などの 3 つの実行物で、`diagnostic_process` が `dev-workflow-platform` で流れます。
+`tests/diagnostic_supervise.rs` は `harness = false`(標準のテストの枠を使わない設定)なので、単体検査は流れません。
+
+必須の比較は [テストの手順](../docs/testing.md#r4d-2b-の子の監督と送出の比較) に従ってください。比較は `--r4d2b-compare` を付けたときだけ流れます。
+
+```sh
+(cd native && cargo test --locked -p dev-workflow-cli --test diagnostic_supervise -- --r4d2b-compare)
+```
+
+比較は、Python 3.10 系・root 以外・C コンパイラ `cc` を使います。`requirements-dev.txt` の依存は要りません。
 
 ## 保護記録の探索・reviewsの配置・内蔵のGit読取り(R4G)
 
