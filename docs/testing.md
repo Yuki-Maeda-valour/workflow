@@ -2009,7 +2009,7 @@ export CARGO_TARGET_DIR="$(mktemp -d)"
 - 観点A05(`candidate_keys_normal_and_skip_attack`)は、比較器の検査が無い。候補解析は、E04とE04bで旧版と比べる。
 - 旧テストの観点は、26メソッドの全部と追加の群(E01〜E24)に対応づける。比較器の自己検査(`test_adopt_candidate.py`)と、全回帰テストに入る`scripts/test_native_adopt_candidate.py`が、観点の表・引数の固定期待・errnoの表・固定のJSON表の一致を確かめる。
 
-時間: 作業機で比較1回あたり約228秒である(E24を足した後。足す前は約215秒。作業機の負荷でばらつく)。CIでは未測定で、PRの後に足す。
+時間: 作業機で比較1回あたり約228秒である(E24を足した後。足す前は約215秒。作業機の負荷でばらつく)。CIの時間は、下の「CIでの扱い」に書いた。
 
 基準の版でない機械での結果:
 - 版に依るケースは、基準(Ubuntu 24.04の版)と違う機械で、設計どおり失敗する(Macでは未実施にする)。対象は、E20c(旧`bash`の起動の警告の中継)と、E21のうち版に依る3ケース(旧`diff-snapshot.sh`が無い・読めない、GNUの道具がPATHに無い)である。
@@ -2021,8 +2021,13 @@ CIでの扱い(出典は2026-11-12 12:59の決定。ジョブの形と実行物�
 - 比較は`build`と`verify-universal`へ入れず、必須ジョブ`r4c`と`r4c-universal`で流す。
   - `r4c`は`build`の後に、4機種で、各ビルド2回の`adopt_candidate_contract`を比べる。Linuxでは`--require-userns`を付ける。
   - `r4c-universal`は`combine`の後に、Mac 2機種で、署名後の一致した実行物を比べる。
-  - どちらも上限は30分で、`build.py`の`prepare_r4c`(`r4c`・`r4c-universal`が比較の前に呼ぶ)が、S3Dの`s3d`と同じ道具の準備(Macはbrewのbash・GNUの道具・git-lfs)をする。Linuxでは、`/proc`を隠す組をAppArmorの制限から外す。
-- 上限30分は、見積もり(約25分)に対して余裕が小さい。CIでは未測定で、PRのCIで機種ごとの時間を記録してから見直す。
+  - どちらも上限は60分で、`build.py`の`prepare_r4c`(`r4c`・`r4c-universal`が比較の前に呼ぶ)が、S3Dの`s3d`と同じ道具の準備(Macはbrewのbash・GNUの道具・git-lfs)をする。Linuxでは、`/proc`を隠す組をAppArmorの制限から外す。
+- 上限は、30分から60分へ上げた。
+  - 2026-12-25に、PR #552のCI(Nativeのrun 51659784503)で、macos-x86_64の`r4c`が30分の上限で時間切れになった。
+  - この回は、道具の準備だけで約22分かかった。
+  - 理由は、HomebrewにIntel Mac向けのビルド済みが無く、readline・bash・coreutils・openssl@4などをソースから組み立てたためである。
+  - 2026-11-30のmainのrun 46405935880では、同じ準備は約7秒で、ジョブ全体は15分だった。
+  - 今の見込みは、macos-x86_64の`r4c`が約37分、macos-x86_64の`r4c-universal`が約30分である(推測)。実測は次のCIで確かめる。
 - `r4c`・`r4c-universal`は、`distribution`の`needs`に入れない。理由は、S3Dの`s3d`と同じである。例の実行物は配布物に入らず、必須であることはマージの条件で担う。
 - `build`には、exampleのビルドと単体検査だけを足した。Macの`build`でも流れる。
   - 単体検査は、取り込んだS3DとR4Aの部品の検査を外す。外す名前は5つ(`build.py`の`ADOPT_IMPORTED_SKIPS`)。
@@ -2031,7 +2036,7 @@ CIでの扱い(出典は2026-11-12 12:59の決定。ジョブの形と実行物�
   - `--skip`は名前の一部に一致したものを外す。そのため、R4Cの検査の名前に、この5つを含めない。
   - S3DとR4Aの部品を取り込んだことによる、exampleのビルドと`build`の時間の増加は、未測定である。PRのCIで機種ごとに記録する。
 - `native.yml`のジョブの定義は19個で、matrixを展開した実行は53件である(2026-11-24に、`r4a-rest`・`r4a-rest-universal`・`r4c`・`r4c-universal`を含めて数えた)。
-- `check_workflow.py`は、`r4c`・`r4c-universal`のジョブの欠落・機種・`needs`・上限30分・比較の前のPythonの手順の順を確かめる。
+- `check_workflow.py`は、`r4c`・`r4c-universal`のジョブの欠落・機種・`needs`・上限60分・比較の前のPythonの手順の順を確かめる。
 - `test_native_ci.py`の`AdoptConnectionTests`は、exampleの単体検査の`--skip`の5つ・2つのジョブの比較の呼び出し・workflowの形・exampleが配布一覧に入らないこと(`test_example_is_built_but_never_distributed`)を確かめる。
 
 自己検査の補足:

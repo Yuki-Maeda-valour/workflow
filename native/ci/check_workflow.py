@@ -293,7 +293,7 @@ def check_document(document):
         # R4A 残り 5 本は、1 回の比較の上限 900 秒 × 比較の回数 + 比較器の自己検査(900 秒)+ 準備と余裕で決める(r4a-rest は 2 回の時の値のまま 60 分〈比較は 1 回になった。#516〉、r4a-rest-universal は 1 回で 45 分)。
         native_timeouts.update({"r4a-rest": 60, "r4a-rest-universal": 45})
         # R4C(#478)の比較も別のジョブ(r4c・r4c-universal)で流す。
-        native_timeouts.update({"r4c": 30, "r4c-universal": 30})
+        native_timeouts.update({"r4c": 60, "r4c-universal": 60})
         # S2E(#470)の比較も別のジョブ(s2e・s2e-universal)で流す。
         native_timeouts.update(S2E_TIMEOUTS)
         # R4D-3(#485)の比較も別のジョブ(r4d3)で流す。

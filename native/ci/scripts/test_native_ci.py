@@ -3800,7 +3800,7 @@ class AdoptConnectionTests(TempCase):
                 ("r4c","build","native-build-${{ matrix.platform }}","python3 -B native/ci/build.py r4c --platform '${{ matrix.platform }}'",set(build.TARGETS)),
                 ("r4c-universal","combine","native-universal","python3 -B native/ci/build.py r4c-universal --platform '${{ matrix.platform }}'",{"macos-x86_64","macos-arm64"})):
             job=document["jobs"][name]
-            self.assertEqual((job["needs"],job["timeout-minutes"]),(needs,30))
+            self.assertEqual((job["needs"],job["timeout-minutes"]),(needs,60))
             self.assertEqual({row["platform"] for row in job["strategy"]["matrix"]["include"]},platforms)
             self.assertEqual(job["steps"][4]["with"]["name"],artifact)
             self.assertEqual(job["steps"][5]["run"],command)
@@ -3809,7 +3809,7 @@ class AdoptConnectionTests(TempCase):
     def test_checker_requires_the_r4c_timeout_and_python_order(self):
         document=json.loads((source_hash.ROOT/".github/workflows/native.yml").read_text())
         for name in ("r4c","r4c-universal"):
-            for value in (None,29,31):
+            for value in (None,30,59,61):
                 changed=json.loads(json.dumps(document))
                 if value is None:changed["jobs"][name].pop("timeout-minutes")
                 else:changed["jobs"][name]["timeout-minutes"]=value
