@@ -56,6 +56,8 @@ pub const SAFE_GIT_PREFIX: [&str; 26] = [
 pub enum Stop {
     /// `Failed(文)`(main が標準エラーへ 1 行を出して終了 1)。
     Failed(&'static str),
+    /// 文に PR の URL を含む `Failed(f"…")`(標準エラーの符号化は main の print で行う)。
+    FailedText(PyStr),
     /// 捕まえない例外(呼出履歴と終了 1。KeyboardInterrupt なら SIGINT で終わる)。
     Raised(Raised),
 }

@@ -12,7 +12,7 @@
 //     read(本文の read。open・openat で O_NOFOLLOW と O_NONBLOCK を付け、O_DIRECTORY なしに開いた fd。close・dup2・
 //       dup3 で忘れる): eio:N(N 回目を EIO)・
 //       change:N(N 回目の後に、そのファイルの末尾へ改行を 1 つ足す)・pause:N(N 回目の前に SIGSTOP で自分を止める)。
-//     fstat(本文の fd の fstat): eio:N(N 回目を EIO)。
+//     fstat(本文の fd の fstat。旧版が呼ぶのは 2 回): eio:N(N 回目を EIO)。
 //   働いたときは、LD_PRELOAD・DYLD_INSERT_LIBRARIES・R4N_SHIM_EXE・R4N_SHIM_RULE を消す(旧版の子に渡さないため)。
 //   規則を読めないときは、標準エラーへ 1 行を出して終了 97(比較器の誤り)。
 #define _GNU_SOURCE
@@ -178,7 +178,7 @@ ssize_t HOOK(write)(int fd, const void *data, size_t size) {
   return real_write(fd, data, size);
 }
 
-// ---- 本文の読み込み(単位 5 の比較で使う)。
+// ---- 本文の読み込み(群 body と sigterm-body で使う。旧版に効くことは、比較器が先に確かめる)。
 // 本文の fd は、開いたときに覚え、close か dup2・dup3 で上書きされたときに忘れる(同じ番号を後の別の fd が使っても、
 // 本文の read と数えない)。
 static int note_open(int fd, int flags) {

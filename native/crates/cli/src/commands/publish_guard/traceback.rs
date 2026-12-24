@@ -329,6 +329,128 @@ pub const TRANSLATE: Frame = frame(
     "data = data.decode(encoding, errors)",
 );
 
+// 単位 5(本文・PR の作成と照合・URL・JSON)のフレーム。
+const PARSE: &str = "parse.py";
+const JSON_INIT: &str = "__init__.py";
+const JSON_DECODER: &str = "decoder.py";
+const POSIXPATH: &str = "posixpath.py";
+
+pub const PUBLISH_CREATED: Frame = frame(
+    LEGACY,
+    295,
+    "publish",
+    "url = created_pr_checked(args.dir, args.gh, args.repo, args.branch, args.base, args.sha, args.body_file, args.title)",
+);
+pub const PUBLISH_URL_PRINT: Frame = frame(LEGACY, 296, "publish", "print(url)");
+pub const CREATED_BODY: Frame = frame(
+    LEGACY,
+    235,
+    "created_pr_checked",
+    "body_text = read_body(directory, body)",
+);
+pub const CREATED_CREATE: Frame = frame(
+    LEGACY,
+    236,
+    "created_pr_checked",
+    "create = run([gh, \"pr\", \"create\", \"-R\", repo, \"--base\", base, \"--head\", branch,",
+);
+pub const CREATED_URL: Frame = frame(
+    LEGACY,
+    240,
+    "created_pr_checked",
+    "url, number = exact_pr_url(create.stdout, repo)",
+);
+pub const CREATED_API: Frame = frame(
+    LEGACY,
+    242,
+    "created_pr_checked",
+    "view = run([gh, \"api\", \"--hostname\", host, f\"repos/{owner}/{name}/pulls/{number}\"], timeout=GH_TIMEOUT)",
+);
+pub const CREATED_JSON: Frame = frame(
+    LEGACY,
+    246,
+    "created_pr_checked",
+    "data = json.loads(view.stdout)",
+);
+pub const CREATED_HEAD: Frame = frame(
+    LEGACY,
+    250,
+    "created_pr_checked",
+    "head = data.get(\"head\") or {}",
+);
+pub const BODY_FIRST_FSTAT: Frame = frame(LEGACY, 195, "read_body", "found = os.fstat(leaf)");
+pub const BODY_READ: Frame = frame(
+    LEGACY,
+    201,
+    "read_body",
+    "piece = os.read(leaf, min(65536, remaining))",
+);
+pub const BODY_LAST_FSTAT: Frame = frame(LEGACY, 207, "read_body", "after = os.fstat(leaf)");
+pub const URL_PARSE: Frame = frame(LEGACY, 224, "exact_pr_url", "parsed = urlparse(url)");
+pub const URL_NUMBER: Frame = frame(
+    LEGACY,
+    229,
+    "exact_pr_url",
+    "or not pieces[4].isdigit() or int(pieces[4]) <= 0):",
+);
+pub const PARSE_URLPARSE: Frame = frame(
+    PARSE,
+    392,
+    "urlparse",
+    "splitresult = urlsplit(url, scheme, allow_fragments)",
+);
+pub const PARSE_IPV6: Frame = frame(
+    PARSE,
+    483,
+    "urlsplit",
+    "raise ValueError(\"Invalid IPv6 URL\")",
+);
+pub const PARSE_CHECK: Frame = frame(PARSE, 488, "urlsplit", "_checknetloc(netloc)");
+pub const PARSE_NFKC: Frame = frame(
+    PARSE,
+    433,
+    "_checknetloc",
+    "raise ValueError(\"netloc '\" + netloc + \"' contains invalid \" +",
+);
+pub const JSON_LOADS: Frame = frame(JSON_INIT, 346, "loads", "return _default_decoder.decode(s)");
+pub const JSON_DECODE: Frame = frame(
+    JSON_DECODER,
+    337,
+    "decode",
+    "obj, end = self.raw_decode(s, idx=_w(s, 0).end())",
+);
+pub const JSON_RAW_DECODE: Frame = frame(
+    JSON_DECODER,
+    353,
+    "raw_decode",
+    "obj, end = self.scan_once(s, idx)",
+);
+pub const JSON_ERROR_INIT: Frame = frame(
+    JSON_DECODER,
+    32,
+    "__init__",
+    "lineno = doc.count('\\n', 0, pos) + 1",
+);
+pub const SUBPROCESS_POPEN: Frame = frame(
+    SUBPROCESS,
+    503,
+    "run",
+    "with Popen(*popenargs, **kwargs) as process:",
+);
+pub const POPEN_INIT: Frame = frame(
+    SUBPROCESS,
+    971,
+    "__init__",
+    "self._execute_child(args, executable, preexec_fn, close_fds,",
+);
+pub const POPEN_EXECUTE: Frame = frame(
+    SUBPROCESS,
+    1738,
+    "_execute_child",
+    "and os.path.dirname(executable)",
+);
+pub const POSIXPATH_DIRNAME: Frame = frame(POSIXPATH, 152, "dirname", "p = os.fspath(p)");
+
 /// 全部のフレーム(比較器が旧版のソースと照らす口に使う)。
 pub const ALL: &[Frame] = &[
     MODULE,
@@ -391,6 +513,31 @@ pub const ALL: &[Frame] = &[
     COMMUNICATE_STDOUT,
     COMMUNICATE_STDERR,
     TRANSLATE,
+    PUBLISH_CREATED,
+    PUBLISH_URL_PRINT,
+    CREATED_BODY,
+    CREATED_CREATE,
+    CREATED_URL,
+    CREATED_API,
+    CREATED_JSON,
+    CREATED_HEAD,
+    BODY_FIRST_FSTAT,
+    BODY_READ,
+    BODY_LAST_FSTAT,
+    URL_PARSE,
+    URL_NUMBER,
+    PARSE_URLPARSE,
+    PARSE_IPV6,
+    PARSE_CHECK,
+    PARSE_NFKC,
+    JSON_LOADS,
+    JSON_DECODE,
+    JSON_RAW_DECODE,
+    JSON_ERROR_INIT,
+    SUBPROCESS_POPEN,
+    POPEN_INIT,
+    POPEN_EXECUTE,
+    POSIXPATH_DIRNAME,
 ];
 
 /// 子を起動する呼出元(旧版の行)。
@@ -416,6 +563,10 @@ pub enum CallSite {
     TrackingMerge,
     /// 確かめの子(`tool` :76)。
     Tool(ToolCall),
+    /// `created_pr_checked` の `gh pr create`(:236)。
+    GhCreate,
+    /// `created_pr_checked` の `gh api`(:242)。
+    GhApi,
 }
 
 /// 確かめの子を起動する経路。
@@ -470,10 +621,12 @@ impl CallSite {
             CallSite::Tool(ToolCall::PushOrigin) => {
                 &[PUBLISH_PUSH_URL, PUSH_URL_DECISION, DECISION_TOOL]
             }
+            CallSite::GhCreate => &[PUBLISH_CREATED, CREATED_CREATE],
+            CallSite::GhApi => &[PUBLISH_CREATED, CREATED_API],
         }
     }
 
-    /// 呼出元から `run` までのフレーム(git は `git()`、確かめの子は `tool()` を通る)。
+    /// 呼出元から `run` までのフレーム(git は `git()`、確かめの子は `tool()` を通る。gh は `run` を直接呼ぶ)。
     fn runner(self) -> &'static [Frame] {
         match self {
             CallSite::Tool(_) => &[TOOL_RUN, RUN_SUBPROCESS],
@@ -486,8 +639,42 @@ impl CallSite {
             | CallSite::PrDryRun
             | CallSite::TrackingRemote
             | CallSite::TrackingMerge => &[GIT_RUN, RUN_SUBPROCESS],
+            CallSite::GhCreate | CallSite::GhApi => &[RUN_SUBPROCESS],
         }
     }
+}
+
+/// 本文の読み込み(`read_body`)の途中の例外の所。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BodyCall {
+    /// 読む前の `os.fstat`(:195)。
+    FirstFstat,
+    /// `os.read`(:201)。
+    Read,
+    /// 読んだ後の `os.fstat`(:207)。
+    LastFstat,
+    /// 途中の SIGINT(比べるのは呼出履歴の最初の行と最後の行だけ)。
+    Interrupt,
+}
+
+/// PR の URL の分解と番号の例外の所。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum UrlCall {
+    /// `Invalid IPv6 URL`(:224 → parse.py 392 → 483)。
+    Ipv6,
+    /// NFKC の確かめ(:224 → parse.py 392 → 488 → 433)。
+    Nfkc,
+    /// 番号の `int()`(:229)。
+    Number,
+}
+
+/// 照合の JSON の読み込み(:246)の、捕まえない例外の所。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum JsonCall {
+    /// C の走査の中(decoder.py 353)。
+    Scan,
+    /// 走査の中で作る `JSONDecodeError` の `__init__`(decoder.py 32)。
+    DecodeErrorInit,
 }
 
 /// 子の出力のどちらか。
@@ -555,6 +742,18 @@ pub enum Site {
     Decode(CallSite, Stream),
     /// 子を待つ間か、起動の前の SIGINT(比べるのは呼出履歴の最初の行と最後の行だけ)。
     Interrupt(CallSite),
+    /// 本文の読み込みの途中(:235 → `read_body`)。
+    Body(BodyCall),
+    /// PR の URL(:240 → `exact_pr_url`)。
+    Url(UrlCall),
+    /// 照合の JSON の読み込み(:246)。
+    Json(JsonCall),
+    /// 照合の JSON が dict でない(:250 の `data.get`)。
+    ViewType,
+    /// `--gh=--` の `[]` を `subprocess.run` に渡したとき(:236)。
+    GhType,
+    /// 成功の URL の print(:296)。
+    UrlPrint,
 }
 
 impl Site {
@@ -632,6 +831,45 @@ impl Site {
                 frames.extend_from_slice(call.runner());
                 frames
             }
+            Site::Body(call) => {
+                let mut frames = vec![MODULE, MAIN_PUBLISH, PUBLISH_CREATED, CREATED_BODY];
+                frames.push(match call {
+                    BodyCall::FirstFstat => BODY_FIRST_FSTAT,
+                    BodyCall::Read | BodyCall::Interrupt => BODY_READ,
+                    BodyCall::LastFstat => BODY_LAST_FSTAT,
+                });
+                frames
+            }
+            Site::Url(call) => {
+                let mut frames = vec![MODULE, MAIN_PUBLISH, PUBLISH_CREATED, CREATED_URL];
+                frames.extend_from_slice(match call {
+                    UrlCall::Ipv6 => &[URL_PARSE, PARSE_URLPARSE, PARSE_IPV6],
+                    UrlCall::Nfkc => &[URL_PARSE, PARSE_URLPARSE, PARSE_CHECK, PARSE_NFKC],
+                    UrlCall::Number => &[URL_NUMBER],
+                });
+                frames
+            }
+            Site::Json(call) => {
+                let mut frames = vec![MODULE, MAIN_PUBLISH, PUBLISH_CREATED, CREATED_JSON];
+                frames.extend_from_slice(&[JSON_LOADS, JSON_DECODE, JSON_RAW_DECODE]);
+                if call == JsonCall::DecodeErrorInit {
+                    frames.push(JSON_ERROR_INIT);
+                }
+                frames
+            }
+            Site::ViewType => vec![MODULE, MAIN_PUBLISH, PUBLISH_CREATED, CREATED_HEAD],
+            Site::GhType => vec![
+                MODULE,
+                MAIN_PUBLISH,
+                PUBLISH_CREATED,
+                CREATED_CREATE,
+                RUN_SUBPROCESS,
+                SUBPROCESS_POPEN,
+                POPEN_INIT,
+                POPEN_EXECUTE,
+                POSIXPATH_DIRNAME,
+            ],
+            Site::UrlPrint => vec![MODULE, MAIN_PUBLISH, PUBLISH_URL_PRINT],
         }
     }
 }

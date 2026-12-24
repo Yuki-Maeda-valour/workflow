@@ -406,7 +406,19 @@ def main():
             state = json.load(handle)
         key = "create" if args[:2] == ["pr", "create"] else "api" if args[:1] == ["api"] else "other"
         reply = state.get(key, {"code": 1})
-        if reply.get("read_stdin", key == "create"):
+        if reply.get("read_bytes") is not None:
+            # 決めた量だけ読んで、標準入力を閉じる(残りを書く側は EPIPE になる)。
+            data = b""
+            while len(data) < reply["read_bytes"]:
+                piece = os.read(0, reply["read_bytes"] - len(data))
+                if not piece:
+                    break
+                data += piece
+            null = os.open(os.devnull, os.O_RDONLY)
+            os.dup2(null, 0)
+            os.close(null)
+            note(log, pid, act="stdin-closed", data=data.hex())
+        elif reply.get("read_stdin", key == "create"):
             note(log, pid, act="stdin", data=sys.stdin.buffer.read().hex())
         return behave(log, pid, reply)
     if mode == "git":
@@ -945,10 +957,14 @@ class Case:
     legacy_layout: str | None = None
     # 偽の git-remote-https のつなぎの応答(状態の JSON。"1" は送信・"2" は dry-run)。
     remote_state: dict | None = None
-    # 送ったか: (送り先のブランチが --sha になるか, 送り先へつないだ回数)。単位 4 のケースは必須。旧版と Rust の両方で照らす。
+    # 送ったか: (送り先のブランチが --sha になるか, 送り先へつないだ回数)。単位 4 から後のケースは必須。旧版と Rust の両方で照らす。
     sent: tuple | None = None
     # 環境に同じ名前で重ねて置く値(DEV_WORKFLOW_LOOP_ITER だけ。この並びのまま、環境の終わりに置く)。
     repeat_env: tuple = ()
+    # 偽の gh の応答(命令 create・api ごと。"text" は標準出力の字面で、@SHA@ を先頭の SHA に替える)。
+    gh: dict | None = None
+    # 旧版と Rust のそれぞれの結果に当てる、ケースだけの確かめ(ctx, case, result, side)。
+    check: object = None
 
 
 @dataclass
@@ -972,7 +988,7 @@ def resolve(ctx, value, extra=None):
         return value
     marks = {"@WORK_LOCAL@": str(ctx.work_local), "@WORK@": str(ctx.work), "@MISSING@": str(ctx.missing),
              "@FILE@": str(ctx.afile), "@SHA@": ctx.sha, "@TREE@": ctx.tree, "@GH@": str(ctx.fakes.gh),
-             "@TEMP@": str(ctx.temp), "@SSH@": str(ctx.fakes.ssh), **(extra or {})}
+             "@TEMP@": str(ctx.temp), "@SSH@": str(ctx.fakes.ssh), "@LONG_GH@": str(long_gh(ctx)), **(extra or {})}
     for mark, replacement in marks.items():
         value = value.replace(mark, replacement)
     return value
@@ -1013,6 +1029,8 @@ def case_marks(ctx, case):
     """ケースの引数の印: @CASE@(ケースだけの作業ツリー)・@DIGEST@(--dir になる作業ツリーの設定の確認値)・
     @PUSH_DIGEST@(その push URL の確認値)・@HEAD@(その先頭の SHA)。ケースだけの作業ツリーの初めの状態も控える。"""
     ctx.case_dir, ctx.case_initial = None, {}
+    # 前のケースが共有の作業ツリーに書いた追跡設定を消してから、確認値を作る(ケースの順で結果が変わらないように)。
+    restore_world(ctx)
     texts = [arg for arg in case.argv if isinstance(arg, str)]
     makers = {"@DIGEST@": config_digest, "@PUSH_DIGEST@": push_url_digest,
               "@HEAD@": lambda ctx, path: git(ctx, "-C", str(path), "rev-parse", "HEAD").decode().strip()}
@@ -1400,8 +1418,10 @@ def launch_parts(ctx, case, side, env, argv, checked, fault):
 
     戻り値は (起動の argv, 起動の環境, 疑似端末の組)。launcher を使うときは、本体の環境は spec で渡す。
     """
+    if checked is None:
+        raise Failure(f"{case.name}/{side}: 安全の確かめ(safety)の前に起動しようとした")
     prepare_world(ctx, case)
-    for directory, fingerprint in (checked or {}).items():
+    for directory, fingerprint in checked.items():
         if config_fingerprint(ctx, directory, env) != fingerprint:
             raise Failure(f"{case.name}/{side}: 安全の確かめの後に、git の設定が変わった: {directory}")
     ctx.fakes.clear()
@@ -1417,6 +1437,8 @@ def launch_parts(ctx, case, side, env, argv, checked, fault):
         ctx.fakes.ssh_state.write_text(json.dumps(case.ssh_state).replace("@MARK@", str(mark)))
     if case.remote_state is not None:
         ctx.fakes.remote_state.write_text(json.dumps(case.remote_state))
+    # 応答の無いケースは空にする(前のケースの応答を残さない)。
+    ctx.fakes.gh_state.write_text(json.dumps(gh_replies(ctx, case)).replace("@MARK@", str(mark)))
     fault = case.fault if fault is ... else fault
     if side == "old":
         tree = legacy_tree(ctx.temp, case.limits)
@@ -1454,6 +1476,19 @@ def launch_parts(ctx, case, side, env, argv, checked, fault):
         launcher_env = {key: value for key, value in env.items() if key not in SHIM_KEYS}
         launcher_env.setdefault("PATH", os.defpath)
     return [os.fsencode(item) if isinstance(item, str) else item for item in command], launcher_env, masters
+
+
+def gh_replies(ctx, case):
+    """偽の gh の状態の JSON(ケースの "text" を標準出力の 16 進にする)。"""
+    replies = {}
+    for key, reply in (case.gh or {}).items():
+        reply = dict(reply)
+        if "text" in reply:
+            text = reply.pop("text")
+            data = text if isinstance(text, bytes) else text.replace("@SHA@", ctx.sha).encode()
+            reply["stdout"] = data.hex()
+        replies[key] = reply
+    return replies
 
 
 def read_terminal(case, side, masters, sink, done_event, notes, stdout):
@@ -1528,11 +1563,12 @@ def check_sent(case, argv, result, side):
 
     手元の bare の ref が、送ったケースでは起動の前の ref のうち --branch だけを --sha に替えたもの(ほかの枝とタグは
     変わらない)、送らないケースでは起動の前と同じであることと、偽の git-remote-https と偽の ssh の記録の、送り先へつないだ
-    回数を照らす。どの gh も起動していないことも確かめる(単位 4 の群は、PR を作る前に終わる)。
+    回数を照らす。gh の呼出しも照らす: 応答(gh)の無いケースは PR を作る前に終わるので 0 件、応答のあるケースは作成と照合の
+    順に高々 1 回ずつ(作った PR を閉じるなど、ほかの命令を起動しない)。
     """
     if case.sent is None:
         if needs_sent(case):
-            raise Failure(f"{case.name}: 単位 4 のケースは、送ったか(sent)を持つ")
+            raise Failure(f"{case.name}: 単位 4 から後のケースは、送ったか(sent)を持つ")
         return
     pushed, connects = case.sent
     args = effective_args(argv)
@@ -1547,15 +1583,28 @@ def check_sent(case, argv, result, side):
                 for call in result.calls)
     if count != connects:
         raise Failure(f"{case.name}/{side}: 送り先へつないだ回数が期待と違う(期待 {connects}・実際 {count})")
-    if any(call.get("name") in ("gh", "path-gh") for call in result.calls):
+    words = [[bytes.fromhex(arg) for arg in call.get("args", [])] for call in result.calls
+             if call.get("name") in ("gh", "path-gh")]
+    kinds = [b"create" if args[:2] == [b"pr", b"create"] else b"".join(args[:1]) for args in words]
+    if case.gh is None and kinds:
         raise Failure(f"{case.name}/{side}: gh を起動した")
+    if kinds != [b"create", b"api"][:len(kinds)]:
+        raise Failure(f"{case.name}/{side}: gh の呼出しが、作成と照合の順でない: {kinds}")
 
 
 def needs_sent(case):
-    return case.unit == 4 or case.group in UNIT_GROUPS[4]
+    return case.unit in (4, 5) or case.group in UNIT_GROUPS[4]
 
 
-def execute(ctx, case, side, env, argv, checked=None, fault=...):
+def check_side(ctx, case, argv, result, side):
+    """1 つの側の結果に当てる確かめ(偽の git の呼出しの並び・送ったか・ケースだけの確かめ)。"""
+    check_git_calls(case, result, side)
+    check_sent(case, argv, result, side)
+    if case.check is not None:
+        case.check(ctx, case, result, side)
+
+
+def execute(ctx, case, side, env, argv, checked, fault=...):
     """1 回の実行(旧版か Rust)。run_command で起動し、必要なら launcher で fd と信号の扱いを付け替える。
 
     checked は安全の確かめが返した、フォルダごとの設定の確認値。起動の直前に同じであることを確かめる
@@ -1584,7 +1633,8 @@ def execute(ctx, case, side, env, argv, checked=None, fault=...):
         raise Failure(f"{case.name}/{side}: {RUN_TIMEOUT} 秒で終わらない")
     if case.group in TWICE_GROUPS:
         left = residue_counts(ctx)
-        return Result(done.returncode, stdout, done.stderr, ctx.fakes.read(), world_state(ctx), residue=left)
+        return Result(done.returncode, stdout, done.stderr, ctx.fakes.read(), world_state(ctx), residue=left,
+                      start_refs=start_refs)
     calls = ctx.fakes.read()
     return Result(done.returncode, stdout, done.stderr, calls, world_state(ctx), residue=residue(ctx),
                   start_refs=start_refs)
@@ -1593,23 +1643,29 @@ def execute(ctx, case, side, env, argv, checked=None, fault=...):
 SIGNALS = {"SIGINT": signal.SIGINT, "SIGTERM": signal.SIGTERM}
 
 
-def execute_signal(ctx, case, side, env, argv, checked=None):
+def execute_signal(ctx, case, side, env, argv, checked):
     """信号を送るケースの 1 回の実行。
 
     設計の「参考実装」の比較器の行の例外 (1)(2) の形: `subprocess.Popen(start_new_session=True)` で起動し、偽の git が
     待ちに入った印のファイルを待ってから、試す処理の pid へ `os.kill` で送る(pid2 は 0.05 秒の後にもう 1 回)。
     群全体へ送る(group)ときだけ、試す処理の群へ `os.killpg` で送る。片付けは support_proc.cleanup で行う。
+    stop は、故障の規則 read:pause で試す処理が自分を SIGSTOP で止めるのを待ってから送り、SIGCONT で続けさせる。
     """
     how, name = case.signal
     command, launcher_env, masters = launch_parts(ctx, case, side, env, argv, checked, ...)
     if masters:
         raise Failure(f"{case.name}: 信号を送るケースは疑似端末を使わない")
     mark = ctx.temp / "marks" / "mark"
+    start_refs = None if case.sent is None else read_refs(ctx, ctx.bare)
     process = subprocess.Popen(command, cwd=str(ctx.temp), env=launcher_env, start_new_session=True,
                                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     try:
         deadline = time.monotonic() + RUN_TIMEOUT
-        while not mark.exists():
+        while how == "stop" and not stopped(process):
+            if process.returncode is not None or time.monotonic() > deadline:
+                raise Failure(f"{case.name}/{side}: 試す処理が本文の読み込みで止まらない(終了 {process.returncode})")
+            time.sleep(0.005)
+        while how != "stop" and not mark.exists():
             if process.poll() is not None or time.monotonic() > deadline:
                 raise Failure(f"{case.name}/{side}: 偽の git が待ちに入らない")
             time.sleep(0.005)
@@ -1624,6 +1680,8 @@ def execute_signal(ctx, case, side, env, argv, checked=None):
         send = os.killpg if how in ("group", "group2") else os.kill
         sent = time.monotonic()
         send(target, number)
+        if how == "stop":
+            os.kill(target, signal.SIGCONT)
         if how in ("pid2", "group2", "child2"):
             time.sleep(0.05)
             try:
@@ -1638,9 +1696,21 @@ def execute_signal(ctx, case, side, env, argv, checked=None):
     if case.group in TWICE_GROUPS:
         left = residue_counts(ctx)
         return Result(process.returncode, stdout, stderr, ctx.fakes.read(), world_state(ctx), residue=left,
-                      waited=waited)
+                      waited=waited, start_refs=start_refs)
     calls = ctx.fakes.read()
-    return Result(process.returncode, stdout, stderr, calls, world_state(ctx), residue=residue(ctx), waited=waited)
+    return Result(process.returncode, stdout, stderr, calls, world_state(ctx), residue=residue(ctx), waited=waited,
+                  start_refs=start_refs)
+
+
+def stopped(process):
+    """試す処理(比較器の直接の子)が信号で止まっているか(待たずに見る)。終わっていれば終了値を process に入れる。"""
+    pid, status = os.waitpid(process.pid, os.WNOHANG | os.WUNTRACED)
+    if pid == 0:
+        return False
+    if os.WIFSTOPPED(status):
+        return os.WSTOPSIG(status) == signal.SIGSTOP
+    process.returncode = os.waitstatus_to_exitcode(status)
+    return False
 
 
 def waited_class(seconds):
@@ -1855,7 +1925,7 @@ def classify(result):
         return found
     if result.code == 0 and stdout == b"PUSH_ONLY\n":
         return {4}
-    if result.code == 0 and stdout.startswith(b"https://"):
+    if result.code == 0 and stdout.lower().startswith(b"https://"):
         return {5}
     return set()
 
@@ -1915,6 +1985,12 @@ def calls_unit(calls):
     return units[-1] if units else None
 
 
+def gh_calls(calls):
+    """偽の gh(--gh と PATH)の呼出しの引数の並び。"""
+    return [[bytes.fromhex(arg) for arg in call["args"]] for call in calls
+            if call.get("name") in ("gh", "path-gh") and "args" in call]
+
+
 def last_line(stderr):
     lines = stderr.decode("utf-8", "replace").rstrip("\n").split("\n")
     return lines[-1] if lines else ""
@@ -1950,22 +2026,26 @@ def check_git_calls(case, result, side):
 
 
 def visible(case):
-    return case.stdout == "pipe" and case.stderr == "pipe" and not case.fault and case.stdin in ("devnull",)
+    """旧版の出力をそのまま読めるか(本文の read・fstat の故障は、出力を変えないので読める)。"""
+    return (case.stdout == "pipe" and case.stderr == "pipe" and case.stdin in ("devnull",)
+            and not any(rule.startswith("write") for rule in (case.fault or "").split(",")))
 
 
-def verify_unit(ctx, case, env, argv, old, checked=None):
+def verify_unit(ctx, case, env, argv, old, checked):
     """ケースに書いた「旧版が止まる段の単位」が、旧版の実際の終わり方と合うか。見えない出力のケースは、出力を
     見える形にして(同じ引数と環境で、付け替えと故障だけを外して)旧版を流し直して決める。"""
     plain = old
     if case.kind == "signal":
         # 信号のケースは、信号を受けた時に待っていた git の段(偽の git の記録)で決める。
-        called = calls_unit(old.calls)
+        # gh を待っていたか、本文の読み込みで止まった(stop)ときは単位 5。
+        called = 5 if case.signal[0] == "stop" or gh_calls(old.calls) else calls_unit(old.calls)
         units = set() if called is None else {called}
     else:
         if not visible(case):
             probe = Case(case.name + "/単位の確かめ", case.group, case.unit, case.argv, case.env, limits=case.limits,
-                         prepare=case.prepare, path=case.path, state=case.state, launch=case.launch,
-                         ssh_state=case.ssh_state, remote_state=case.remote_state, repeat_env=case.repeat_env)
+                         prepare=case.prepare, path=case.path, state=case.state, launch=case.launch, world=case.world,
+                         ssh_state=case.ssh_state, remote_state=case.remote_state, repeat_env=case.repeat_env,
+                         gh=case.gh)
             plain = execute(ctx, probe, "old", env, argv, checked)
             plain = Result(plain.code, plain.stdout, normalize_old(ctx, case, plain.stderr), plain.calls, plain.state)
         units = classify(plain)
@@ -2997,7 +3077,7 @@ def config_lock(ctx, path):
 def unit4_cases():
     """単位 4 の群(push・remote・tracking・pushonly)と、群 decode の送る段の呼出元(:278・:291・:157・:170・:171)。
 
-    PR の経路で追跡設定まで通るケースは、次の段(本文の読み込み)の形の誤りで止める(単位 5 で流す)。"""
+    PR の経路で追跡設定まで通るケースは、次の段(本文の読み込み)の形の誤りで止める(単位 5 の段なので unit は 5)。"""
     cases = []
 
     def add(name, group, argv, unit=4, path="fake-git", **options):
@@ -3163,7 +3243,7 @@ def unit4_cases():
     # 送り先の確かめで止まれば、追跡設定を書かない。
     add("tracking-after-remote-check", "tracking", pr(up), state=skipped, last=not_same, git_calls=pr_before + two,
         sent=refused)
-    # 追跡設定を通るか、行わない形(単位 5 で流す)。
+    # 追跡設定を通るか、行わない形(本文の読み込みの始めで止まる)。
     for name, extra, options, calls in (
             ("absent", (), {}, two), ("absent-loop", (), {"env": {loop: "1"}}, two), ("set", (up,), {}, both),
             ("set-loop-empty", (up,), {"env": {loop: ""}}, both), ("set-many", (up,), {"world": many}, both),
@@ -3242,8 +3322,684 @@ def unit4_cases():
     return cases
 
 
+# ---------------------------------------------------------------- 単位 5 の前提(本文の故障の差し込み・固定期待)
+
+BODY_PROBE = r"""
+import json, os, sys
+parent = os.open(sys.argv[1], os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+leaf = os.open("body", os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW, dir_fd=parent)
+out = []
+for call in (lambda: os.fstat(leaf).st_size, lambda: len(os.read(leaf, 65536)), lambda: len(os.read(leaf, 65536)),
+             lambda: os.fstat(leaf).st_size):
+    try:
+        out.append(call())
+    except OSError as error:
+        out.append(-error.errno)
+print(json.dumps(out))
+"""
+# 規則と、3 バイトの本文への fstat・read・read・fstat の結果(失敗は errno の負の数)。
+BODY_RULES = {
+    "read:eio:1": [3, -5, 3, 3], "read:eio:2": [3, 3, -5, 3], "read:change:1": [3, 3, 1, 4],
+    "read:change:2": [3, 3, 0, 4], "fstat:eio:1": [-5, 3, 0, 3], "fstat:eio:2": [3, 3, 0, -5],
+}
+
+
+def check_body_shim(ctx):
+    """差し込みの read と fstat の規則が、旧版を動かす Python の本文の開き方に効くこと(どの OS でも、効かなければ不合格)。"""
+    folder = ctx.temp / "body-probe"
+    folder.mkdir()
+    command = [ctx.python.path, "-I", "-c", BODY_PROBE, str(folder)]
+    for rule, expected in BODY_RULES.items():
+        (folder / "body").write_bytes(b"abc")
+        done = run_command(command, cwd=str(ctx.temp), env=dict(ctx.base_env, **shim_env(ctx, rule)),
+                           timeout=RUN_TIMEOUT)
+        if done.returncode != 0 or json.loads(done.stdout or b"null") != expected:
+            raise Failure(f"差し込みの規則 {rule} が旧版の Python に効かない(終了 {done.returncode}・{done.stdout!r}・"
+                          f"{done.stderr[-200:]!r}。期待 {expected})")
+    (folder / "body").write_bytes(b"abc")
+    process = subprocess.Popen(command, cwd=str(ctx.temp), env=dict(ctx.base_env, **shim_env(ctx, "read:pause:2")),
+                               start_new_session=True, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                               stderr=subprocess.PIPE)
+    try:
+        deadline = time.monotonic() + RUN_TIMEOUT
+        while not stopped(process):
+            if process.returncode is not None or time.monotonic() > deadline:
+                raise Failure(f"差し込みの規則 read:pause:2 が旧版の Python に効かない(終了 {process.returncode})")
+            time.sleep(0.005)
+        os.kill(process.pid, signal.SIGCONT)
+        stdout, _ = process.communicate(timeout=RUN_TIMEOUT)
+        if process.returncode != 0 or json.loads(stdout) != [3, 3, 0, 3]:
+            raise Failure(f"差し込みの規則 read:pause:2 の後に続かない(終了 {process.returncode}・{stdout!r})")
+    finally:
+        if process.returncode is None:
+            support_proc.cleanup(ctx.temp, children=[process])
+
+
+# 本家 3.10.11 で、旧版の関数と標準ライブラリから固定期待を作る。渡された入力(標準入力の JSON)に、結果を付けて返す。
+# 照合の JSON の入れ子の上限は Python の段の数で決まるので、`created_pr_checked` を旧版と同じ 4 段目で呼ぶ
+# (<module> → main → publish → created_pr_checked)。
+UNIT5_GENERATOR = r"""
+import importlib.util, json, sys, types, unicodedata
+spec = importlib.util.spec_from_file_location("legacy", sys.argv[1])
+legacy = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(legacy)
+sys.stdin.reconfigure(encoding="utf-8")
+sys.stdout.reconfigure(encoding="utf-8")
+given = json.load(sys.stdin)
+
+def ranges(test):
+    out = []
+    for code in range(0x110000):
+        if test(chr(code)):
+            if out and out[-1][1] == code - 1:
+                out[-1][1] = code
+            else:
+                out.append([code, code])
+    return out
+
+def unicode_tables():
+    marks = "/?#@:"
+    return {"version": unicodedata.unidata_version, "digit": ranges(str.isdigit),
+            "decimal_zero": [code for code in range(0x110000) if unicodedata.decimal(chr(code), None) == 0],
+            "space": ranges(str.isspace), "line_boundary": ranges(lambda ch: len(("a" + ch + "b").splitlines()) == 2),
+            "nfkc_delimiter": [code for code in range(0x110000) if chr(code) not in marks
+                               and any(mark in unicodedata.normalize("NFKC", chr(code)) for mark in marks)]}
+
+def raised(error):
+    trace = error.__traceback__
+    while trace.tb_next is not None:
+        trace = trace.tb_next
+    return ["raised", type(error).__name__, str(error), str(trace.tb_lineno)]
+
+def url_case(text, digits):
+    sys.set_int_max_str_digits(digits)
+    try:
+        url, number = legacy.exact_pr_url(text, given["url"]["repo"])
+        sys.set_int_max_str_digits(0)
+        return ["ok", url, str(number)]
+    except legacy.Failed as error:
+        return ["failed", str(error)]
+    except Exception as error:
+        return raised(error)
+
+def parse_case(url):
+    try:
+        return list(legacy.urlparse(url))
+    except ValueError as error:
+        return [str(error)]
+
+def publish(case, view):
+    facts = given["json"]
+    url = facts["url"] + case.get("number", "17")
+    outputs = [url + "\n", view]
+    legacy.read_body = lambda directory, body: ""
+    legacy.run = lambda argv, **options: types.SimpleNamespace(returncode=0, stdout=outputs.pop(0), stderr="")
+    legacy.created_pr_checked(".", "gh", facts["repo"], facts["branch"], facts["base"].replace("?", "\udcff"),
+                              facts["sha"], "", "t")
+
+def view_case(case, view):
+    sys.set_int_max_str_digits(case.get("max_digits", 4300))
+    try:
+        publish(case, view)
+        return ["ok"]
+    except legacy.Failed as error:
+        return ["failed", str(error)]
+    except Exception as error:
+        return raised(error)
+
+if "unicode" in given:
+    given["unicode"] = unicode_tables()
+if "url" in given:
+    for case in given["url"]["cases"]:
+        case["result"] = url_case(case["text"], case["max_digits"])
+    for case in given["url"]["parse"]:
+        case["result"] = parse_case(case["url"])
+if "json" in given:
+    # view_case を <module> の直下で呼ぶ(段の数を旧版と同じにする)。
+    for case in given["json"]["cases"]:
+        case["result"] = view_case(case, case["text"])
+    for case in given["json"]["nests"]:
+        case["result"] = view_case(case, case["open"] * case["depth"] + case["inner"] + case["close"] * case["depth"])
+sys.set_int_max_str_digits(0)
+json.dump(given, sys.stdout, ensure_ascii=False)
+"""
+UNIT5_FIXTURES = {name: ROOT / f"native/fixtures/r4n/{name}.json" for name in ("unicode", "url", "json")}
+
+
+def make_unit5_fixtures(python_path, given):
+    """入力(unicode・url・json の組。前の結果が付いていてもよい)から、固定期待を本家 3.10.11 で作り直す。
+
+    固定期待のファイルを書き直すときは、入力を足したファイルを読んでこの関数へ渡し、戻り値を
+    `unit5_fixture_text` の形で書く。
+    """
+    done = run_command([python_path, "-I", "-B", "-c", UNIT5_GENERATOR, str(SCRIPTS / "publish-guard.py")], cwd="/",
+                       env={"PATH": "/usr/bin:/bin", "LC_ALL": "C"}, input=json.dumps(given).encode(), timeout=600)
+    if done.returncode != 0:
+        raise Failure(f"単位 5 の固定期待を作り直せない: {done.stderr[-600:]!r}")
+    return json.loads(done.stdout)
+
+
+def unit5_fixture_text(value):
+    """固定期待のファイルの字面(1 件を 1 行にする)。"""
+    def one(item):
+        return json.dumps(item, ensure_ascii=False)
+    lines = []
+    for key, item in value.items():
+        if isinstance(item, list) and item and isinstance(item[0], dict):
+            lines.append(f" {one(key)}: [\n  " + ",\n  ".join(one(entry) for entry in item) + "\n ]")
+        else:
+            lines.append(f" {one(key)}: {one(item)}")
+    return "{\n" + ",\n".join(lines) + "\n}\n"
+
+
+def check_unit5_fixtures(ctx):
+    """単体検査の固定期待(Unicode の表・URL・照合の JSON)が、本家 3.10.11 で作り直した値と同じこと。"""
+    texts = {name: path.read_text(encoding="utf-8") for name, path in UNIT5_FIXTURES.items()}
+    made = make_unit5_fixtures(ctx.python.path, {name: json.loads(text) for name, text in texts.items()})
+    for name, text in texts.items():
+        if unit5_fixture_text(made[name]) != text:
+            at = first_difference(unit5_fixture_text(made[name]), text)
+            raise Failure(f"固定期待 {UNIT5_FIXTURES[name].name} が本家 3.10.11 で作り直した値と違う({at} 文字目から "
+                          f"{text[max(0, at - 80):at + 80]!r})")
+
+
+# ---------------------------------------------------------------- 単位 5 の群
+
+PR_URL = "https://github.com/o/r/pull/17"
+REVIEWS = ".claude/reviews/u5"
+DROP = object()
+
+
+def pr_view(changes=None, url=PR_URL, number=17):
+    """照合の合う `gh api` の JSON の値に、`head.repo.owner` の形の名前で違いを当てたもの(DROP は欄を消す)。"""
+    repo = {"full_name": "o/r", "owner": {"login": "o"}}
+    value = {"html_url": url, "number": number, "state": "open",
+             "head": {"ref": BRANCH, "sha": "@SHA@", "repo": repo},
+             "base": {"ref": "main", "repo": json.loads(json.dumps(repo))}}
+    for name, changed in (changes or {}).items():
+        *path, last = name.split(".")
+        target = value
+        for part in path:
+            target = target[part]
+        if changed is DROP:
+            del target[last]
+        else:
+            target[last] = changed
+    return value
+
+
+def gh_ok(create=PR_URL + "\n", api=None, **more):
+    """PR の経路の偽の gh の応答(create と api の標準出力。api の既定は照合の合う JSON)。"""
+    if api is None:
+        api = pr_view()
+    return {"create": {"text": create, **more.get("create_reply", {})},
+            "api": {"text": api if isinstance(api, (str, bytes)) else json.dumps(api), **more.get("api_reply", {})}}
+
+
+def body_files(build):
+    """本文のファイルの準備(各実行の前に .claude/reviews/u5 を作り直す)。"""
+    def prepare(ctx):
+        folder = ctx.work / REVIEWS
+        shutil.rmtree(folder, ignore_errors=True)
+        folder.mkdir()
+        build(folder)
+    return prepare
+
+
+def body_data(data):
+    return body_files(lambda folder: (folder / "b.md").write_bytes(data))
+
+
+def make_socket(path):
+    """socket のファイルを作る(パスの長さの上限を受けないよう、フォルダを作業ディレクトリにした子で作る)。"""
+    done = run_command([sys.executable, "-I", "-c",
+                        "import socket, sys; socket.socket(socket.AF_UNIX).bind(sys.argv[1])", path.name],
+                       cwd=str(path.parent), timeout=RUN_TIMEOUT)
+    if done.returncode != 0:
+        raise Failure(f"socket を作れない: {done.stderr[-300:]!r}")
+
+
+def linked_claude(ctx, path):
+    """`.claude` を symlink にした作業ツリー。"""
+    (path / ".claude").rename(path / "real-claude")
+    (path / ".claude").symlink_to("real-claude")
+
+
+def work_link(ctx):
+    link = ctx.temp / "work-link"
+    if not link.is_symlink():
+        link.symlink_to(ctx.work)
+
+
+# 起動の失敗(E2BIG)に使う、偽の gh への長いパス(PATH_MAX の手前)。
+def long_gh(ctx):
+    limit = 4000 if LINUX else 1000
+    folder = ctx.temp / "long"
+    while len(str(folder)) + 110 < limit:
+        folder = folder / ("d" * min(100, limit - len(str(folder)) - 5))
+    return folder / "gh"
+
+
+def make_long_gh(ctx):
+    path = long_gh(ctx)
+    if not path.is_symlink():
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.symlink_to(ctx.fakes.gh)
+
+
+def big_env(total):
+    """環境を total バイト大きくする変数(BIG_ENV_<n>。1 つの上限があるので 10 万バイトずつに分ける)。"""
+    return {f"BIG_ENV_{index}": "x" * min(100_000, total - start)
+            for index, start in enumerate(range(0, total, 100_000))}
+
+
+def e2big_gh_padding(ctx, case, env, argv, checked):
+    """gh だけが `E2BIG` で起動できない大きさにする変数(BIG_ENV_<n>)。
+
+    git の引数には大きな --title も長い --gh も無いので、git は起動できる。gh は #! の行を持つスクリプトで、起動のときに
+    自分の長いパスがもう 1 回積まれるので、親より大きくなる。親が起動できるいちばん大きい値から少しずつ下げて、旧版が
+    `外部コマンドを起動できない` で止まる大きさを選ぶ。
+    """
+    # 親が起動できるかは、旧版と同じ長さのパスの、何もしないスクリプトで見る(起動の大きさは同じで、旧版を動かさない)。
+    script = legacy_tree(ctx.temp, case.limits) / "publish-guard.py"
+    idle = script.with_name("publish-guard.no")
+    idle.write_text("")
+
+    def starts(total):
+        try:
+            done = run_command([ctx.python.path, str(idle), *argv], cwd=str(ctx.temp), env=dict(env, **big_env(total)),
+                               timeout=RUN_TIMEOUT)
+        except OSError:
+            return False
+        if done.returncode != 0:
+            raise Failure(f"{case.name}: 何もしないスクリプトが終了 {done.returncode}: {done.stderr[-300:]!r}")
+        return True
+
+    low, high = 0, E2BIG_LIMIT
+    if starts(high) or not starts(low):
+        raise Failure(f"{case.name}: 起動できる大きさの境目が 0〜{E2BIG_LIMIT} バイトに無い")
+    while high - low > 1:
+        middle = (low + high) // 2
+        low, high = (middle, high) if starts(middle) else (low, middle)
+    probe = replace(case, kind="compare")
+    for step in (100, 300, 600, 1000, 1500, 2000, 3000):
+        trial = big_env(low - step)
+        result = execute(ctx, probe, "old", dict(env, **trial), argv, checked)
+        if last_line(result.stderr) == case.last:
+            return trial
+    raise Failure(f"{case.name}: 旧版と git が起動でき、gh だけが E2BIG になる大きさが無い")
+
+
+def check_pr_basic(ctx, case, result, side):
+    """完了条件 3: 終了 0・URL だけの標準出力・空の標準エラー・gh の 2 回の引数・`pr create` の標準入力が b.md。"""
+    if (result.code, result.stdout, result.stderr) != (0, PR_URL.encode() + b"\n", b""):
+        raise Failure(f"{case.name}/{side}: 成功の結果でない: {result.code} {result.stdout!r} {result.stderr[-300:]!r}")
+    expected = [["pr", "create", "-R", "github.com/o/r", "--base", "main", "--head", BRANCH, "--title", "t",
+                 "--body-file", "-"], ["api", "--hostname", "github.com", "repos/o/r/pulls/17"]]
+    if gh_calls(result.calls) != [[word.encode() for word in args] for args in expected]:
+        raise Failure(f"{case.name}/{side}: gh の引数が違う: {gh_calls(result.calls)}")
+    check_body(ctx.work / ".claude/reviews/b.md")(ctx, case, result, side)
+
+
+def check_body(source):
+    """`pr create` の標準入力が、本文のファイルのバイト列(か渡したバイト列)と同じこと。"""
+    def check(ctx, case, result, side):
+        data = source if isinstance(source, bytes) else source.read_bytes()
+        found = [call["data"] for call in result.calls if call.get("act") == "stdin"]
+        if found != [data.hex()]:
+            raise Failure(f"{case.name}/{side}: pr create の標準入力が本文と違う({len(found)} 件)")
+    return check
+
+
+def unit5_cases():
+    """単位 5 の群(body・pr・url・json・timeout-gh・timeout-real-gh・sigint-gh・sigterm-gh・sigterm-body)と、
+    群 decode の gh の 2 つの呼出元(:236・:242)。どのケースも、手元の bare へ送った後の段で終わる。"""
+    cases = []
+
+    def add(name, group, argv=(), last="", gh=None, body=None, base=None, **options):
+        chosen = {"--repo": "github.com/o/r", "--base": "main", "--body-file": ".claude/reviews/b.md", "--title": "t",
+                  "--gh": "@GH@", "--dir": "@WORK@", **(base or {})}
+        if body is not None:
+            chosen["--body-file"] = body
+        words = ["--sha", "@SHA@", "--branch", BRANCH, "--config-digest", "@DIGEST@"]
+        for key, value in chosen.items():
+            if value is not None:
+                words += [key, value]
+        # どのケースも、送った後(送信と dry-run の 2 回つないだ後)の段で終わる。
+        cases.append(Case(name, group, 5, words + list(argv), last=last, gh=gh_ok() if gh is None else gh,
+                          sent=(True, 2), **options))
+
+    def decode_error(data):
+        try:
+            data.decode("utf-8")
+        except UnicodeDecodeError as error:
+            return f"UnicodeDecodeError: {error}"
+        raise Failure(f"壊れた UTF-8 でない: {data!r}")
+
+    not_review = "PR 本文は worktree の .claude/reviews/ 下の通常ファイルでない"
+    unreadable = "PR 本文を読めない"
+    not_regular = "PR 本文が通常ファイルでない"
+    too_large = "PR 本文が上限を超える"
+    not_utf8 = "PR 本文が UTF-8 でない"
+    io_error = "OSError: [Errno 5] Input/output error"
+    no_create = "PR を作成できない"
+    no_launch = "外部コマンドを起動できない"
+    timed_out = "外部コマンドが時間切れ"
+    not_one = "PR 作成結果が URL 1 件でない"
+    not_repo = "PR 作成結果が固定リポジトリの URL 1 件でない"
+
+    def created(rest, url=PR_URL):
+        return f"作成済み PR {url}{rest}"
+
+    view_failed, view_unreadable = created(" を照合できない"), created(" の照合結果を読めない")
+    mismatch = created(" が固定した repository/head/base/SHA と一致しない")
+
+    # body: 形の誤り・開けないもの・通常のファイルでないもの・大きさ・文字・読む途中の変化と失敗。
+    for name, value in (("bare-name", "b.md"), ("folder-only", ".claude/reviews"), ("folder-slash", ".claude/reviews/"),
+                        ("dot", ".claude/reviews/./b.md"), ("dotdot", ".claude/reviews/../reviews/b.md"),
+                        ("double-slash", ".claude/reviews//b.md"), ("last-slash", ".claude/reviews/b.md/"),
+                        ("absolute", "@WORK@/.claude/reviews/b.md"), ("dot-first", "./.claude/reviews/b.md"),
+                        ("other-folder", ".claude/review/b.md"), ("root", "/"), ("space", " .claude/reviews/b.md"),
+                        ("surrogate", b".claude/reviews\xff/b.md")):
+        add(f"body-form-{name}", "body", last=not_review, base={"--body-file": value})
+    inside = REVIEWS + "/b.md"
+
+    def build(action):
+        return body_files(action)
+
+    add("body-symlink", "body", body=inside, last=unreadable,
+        prepare=build(lambda folder: (folder / "b.md").symlink_to("../b.md")))
+    add("body-symlink-middle", "body", body=REVIEWS + "/way/b.md", last=unreadable,
+        prepare=build(lambda folder: (folder / "way").symlink_to("..")))
+    add("body-symlink-claude", "body", base={"--dir": "@CASE@"}, last=unreadable, world=linked_claude)
+    add("body-dir-symlink", "body", base={"--dir": "@TEMP@/work-link"}, last=unreadable, prepare=work_link)
+    add("body-dir-symlink-slash", "body", base={"--dir": "@TEMP@/work-link/"}, prepare=work_link)
+    add("body-dir-relative", "body", base={"--dir": "work"})
+    add("body-socket", "body", body=inside, last=unreadable, prepare=build(lambda folder: make_socket(folder / "b.md")))
+    add("body-fifo", "body", body=inside, last=not_regular, prepare=build(lambda folder: os.mkfifo(folder / "b.md")))
+    add("body-folder", "body", body=REVIEWS, last=not_regular, prepare=build(lambda folder: None))
+    add("body-missing", "body", body=inside, last=unreadable, prepare=build(lambda folder: None))
+    add("body-missing-folder", "body", body=REVIEWS + "/none/b.md", last=unreadable, prepare=build(lambda folder: None))
+    add("body-file-as-folder", "body", body=inside + "/x", last=unreadable, prepare=body_data(b"x"))
+    add("body-name-too-long", "body", body=REVIEWS + "/" + "x" * 300, last=unreadable, prepare=build(lambda folder: None))
+    add("body-no-permission", "body", body=inside, last=unreadable, prepare=build(
+        lambda folder: ((folder / "b.md").write_text("x"), (folder / "b.md").chmod(0))))
+    add("body-surrogate-name", "body", body=os.fsencode(REVIEWS) + b"/\xff.md", last=unreadable,
+        prepare=build(lambda folder: None))
+    add("body-dots-name", "body", body=REVIEWS + "/...", prepare=build(
+        lambda folder: (folder / "...").write_bytes(b"dots")), check=check_body(b"dots"))
+    full = b"0123456789abcde\n" * (1 << 16)
+    for name, data in (("exact-limit", full), ("piece", full[:65536]), ("piece-more", full[:65537]),
+                       ("empty", b""), ("bom", b"\xef\xbb\xbf# x\n"), ("crlf", b"a\r\nb\rc\n"), ("nul", b"a\0b"),
+                       ("four-bytes", "😀𠮷\u2028\x85".encode())):
+        add(f"body-{name}", "body", body=inside, prepare=body_data(data), check=check_body(data))
+    add("body-over-limit", "body", body=inside, last=not_regular, prepare=body_data(full + b"x"))
+    for name, data in (("ff", b"ok\xff"), ("surrogate", b"\xed\xa0\x80"), ("truncated", b"ok\xe3\x81"),
+                       ("overlong", b"\xc0\xaf"), ("utf16", "あ".encode("utf-16"))):
+        add(f"body-invalid-{name}", "body", body=inside, last=not_utf8, prepare=body_data(data))
+    # 読む途中の変化と失敗(故障の注入。1 回目の read で全部を読み、2 回目で終わりを見る。1 MiB は 16 回と 1 回)。
+    for rule, last in (("read:change:1", too_large), ("read:change:2", too_large), ("read:change:3", ""),
+                       ("read:eio:1", io_error), ("read:eio:2", io_error), ("read:eio:3", ""),
+                       ("fstat:eio:1", io_error), ("fstat:eio:2", io_error), ("fstat:eio:3", "")):
+        add("body-fault-" + rule.replace(":", "-"), "body", body=inside, last=last, prepare=body_data(b"abc\n"),
+            fault=rule)
+    add("body-fault-invalid-and-changed", "body", body=inside, last=too_large, prepare=body_data(b"\xff"),
+        fault="read:change:2")
+    for rule, last in (("read:change:16", too_large), ("read:change:17", too_large), ("read:eio:17", io_error),
+                       ("read:eio:18", "")):
+        add("body-fault-limit-" + rule.replace(":", "-"), "body", body=inside, last=last, prepare=body_data(full),
+            fault=rule)
+
+    # pr: 正常・gh の失敗・照合の各欄・標準入力・起動の失敗・成功の出力の失敗。
+    local = ("rev-parse", "cat-file")
+    origin = ("remote", "config", "remote", "remote", "config")
+    git_all = local + origin + ("rev-parse", "config", "push", "push")
+    add("pr-basic", "pr", path="fake-git", git_calls=git_all, check=check_pr_basic)
+    add("pr-scp", "pr", base={"--dir": "@CASE@"}, world=origin_urls(SCP_URL))
+    add("pr-set-upstream", "pr", ["--set-upstream"], path="fake-git", git_calls=git_all + ("config", "config"))
+    add("pr-push-url-digest-ignored", "pr", ["--push-url-digest", "x"])
+    add("pr-title-forms", "pr", base={"--title": "見出し \"x\" $(y)\n2 行目"})
+    add("pr-title-surrogate", "pr", base={"--title": b"t\xff"})
+    add("pr-create-failed", "pr", gh={"create": {"code": 1, "text": PR_URL + "\n", "stderr": b"secret\n".hex()}},
+        last=no_create)
+    add("pr-create-code-255", "pr", gh={"create": {"code": 255}}, last=no_create)
+    add("pr-default-gh", "pr", base={"--gh": None}, last=no_create)
+    add("pr-api-failed", "pr", gh=gh_ok(api_reply={"code": 1}), last=view_failed)
+    add("pr-api-failed-invalid-json", "pr", gh=gh_ok(api="x", api_reply={"code": 4}), last=view_failed)
+    add("pr-api-stderr", "pr", gh=gh_ok(api_reply={"stderr": b"warning\n".hex()},
+                                        create_reply={"stderr": b"Creating pull request\n".hex()}))
+    different = {"html_url": PR_URL + "/", "number": 18, "head": "x", "head.ref": "task/y", "head.sha": "0" * 40,
+                 "head.repo": "o/r", "head.repo.full_name": "x/r", "head.repo.owner": "o", "head.repo.owner.login": "O",
+                 "base": ["main"], "base.ref": "Main", "base.repo": [], "base.repo.full_name": "o/R"}
+    for name, value in different.items():
+        label = name.replace(".", "-")
+        for kind, changed in (("different", value), ("null", None), ("missing", DROP)):
+            add(f"pr-{label}-{kind}", "pr", gh=gh_ok(api=pr_view({name: changed})), last=mismatch)
+    add("pr-unused-fields", "pr", gh=gh_ok(api=pr_view({"base.repo.owner": DROP, "state": "closed", "extra": [1]})))
+    for name, value in (("false", "false"), ("zero", "0"), ("zero-float", "0.0"), ("minus-zero", "-0.0"),
+                        ("empty-string", '""'), ("empty-list", "[]"), ("empty-dict", "{}"), ("true", "true"),
+                        ("one", "1"), ("nan", "NaN"), ("list", "[{}]")):
+        for part in ("head", "base"):
+            text = json.dumps(pr_view({part: "@HERE@"})).replace('"@HERE@"', value)
+            add(f"pr-{part}-{name}", "pr", gh=gh_ok(api=text), last=mismatch)
+    # 標準入力: PIPE_BUF をまたぐ本文・途中で閉じる gh・読まない gh。
+    for name, size in (("pipe-buf", 4096), ("pipe-buf-more", 4097), ("large", 200_000)):
+        add(f"pr-body-{name}", "pr", body=inside, prepare=body_data(full[:size]), check=check_body(full[:size]))
+    for name, count in (("at-once", 0), ("midway", 5000)):
+        add(f"pr-stdin-closed-{name}", "pr", body=inside, prepare=body_data(full),
+            gh=gh_ok(create_reply={"read_bytes": count}))
+    add("pr-stdin-unread", "pr", body=inside, prepare=body_data(b"abc\n"), gh=gh_ok(create_reply={"read_stdin": False}))
+    # gh の起動の失敗。
+    for name, value in (("missing", "@TEMP@/none"), ("empty", ""), ("directory", "@TEMP@/launch-fakes/directory"),
+                        ("no-exec", "@TEMP@/launch-fakes/no-exec"), ("no-shebang", "@TEMP@/launch-fakes/no-shebang"),
+                        ("enoexec", "@TEMP@/launch-fakes/enoexec"), ("not-on-path", "r4n-no-such-gh"),
+                        ("too-long-path", "/" + "x" * 5000), ("too-long-name", "x" * 300)):
+        add(f"pr-gh-{name}", "pr", base={"--gh": value}, last=no_launch)
+    add("pr-gh-list", "pr", ["--gh=--"], base={"--gh": None},
+        last="TypeError: expected str, bytes or os.PathLike object, not list")
+    add("pr-gh-e2big-title", "pr", base={"--title": "t" * 120_000, "--gh": "@LONG_GH@"}, prepare=make_long_gh,
+        kind="e2big-gh", last=no_launch)
+    # 成功の URL の出力の失敗。
+    whole = len(PR_URL) + 1
+    for label, env in (("", {}), ("-unbuffered", {"PYTHONUNBUFFERED": "1"})):
+        for kind in ("devfull", "broken"):
+            add(f"pr-stdout-{kind}{label}", "pr", stdout=kind, env=env)
+        for rule in (*(f"budget:{count}" for count in (0, 1, whole - 1, whole)), "cut-first:5", "short-fail:5"):
+            add(f"pr-fault-{rule.replace(':', '-')}{label}", "pr", fault="write1:" + rule, env=env)
+    for kind in ("devfull", "broken"):
+        add(f"pr-mismatch-stderr-{kind}", "pr", gh=gh_ok(api="{}"), stderr=kind, last=mismatch)
+
+    # url: 通ったもの・落ちたもの・例外のもの。番号が 17 のものは照合まで進む。
+    def url_case(name, text, last=None, url=None, number=17, **options):
+        """last が無ければ、出た URL(url か、前後の空白を除いた text)で照合を通って成功する。"""
+        shown = url if url is not None else text.strip()
+        add(f"url-{name}", "url", gh=gh_ok(create=text, api=pr_view(url=shown, number=number)), last=last or "",
+            **options)
+
+    head = "https://github.com/o/r/pull/"
+    url_case("ideographic-space", "\n\u3000 " + PR_URL + " \u3000\n\n")
+    url_case("nel", PR_URL + "\x85")
+    url_case("cr", PR_URL + "\r", url=PR_URL)
+    url_case("crlf", "\r\n" + PR_URL + "\r\n", url=PR_URL)
+    url_case("tab-inside", "https://github.com/o/\tr/pull/1\t7")
+    url_case("upper-scheme", "HTTPS://github.com/o/r/pull/17")
+    url_case("zeros", head + "017")
+    for name, digits in (("fullwidth", "１７"), ("arabic", "١٧"), ("mixed", "1７"), ("bold", "𝟏𝟕")):
+        url_case(f"digits-{name}", head + digits)
+    for name, mark in (("query", "?"), ("params", ";"), ("fragment", "#"), ("all", ";?#")):
+        # 空の ?・;・# は形を通り、照合の html_url との一致で決まる(同じ字面なら通る)。
+        url_case(f"empty-{name}", PR_URL + mark)
+        text = PR_URL + mark
+        add(f"url-empty-{name}-mismatch", "url", gh=gh_ok(create=text + "\n"),
+            last=created(" が固定した repository/head/base/SHA と一致しない", text))
+    for name, text in (("empty", ""), ("blank", " \n\u3000\n"), ("two", PR_URL + "\n" + PR_URL + "\n"),
+                       ("note-first", "Creating pull request\n" + PR_URL + "\n"), ("line-separator", PR_URL + "\u2028x"),
+                       ("paragraph", PR_URL + "\u2029x"), ("form-feed", PR_URL + "\fx"), ("file-separator", PR_URL + "\x1cx")):
+        url_case(f"lines-{name}", text, not_one)
+    for name, text in (("zero", head + "0"), ("zero-zero", head + "000"), ("user", "https://u@github.com/o/r/pull/17"),
+                       ("port", "https://github.com:443/o/r/pull/17"), ("last-slash", PR_URL + "/"),
+                       ("files", PR_URL + "/files"), ("upper-owner", "https://github.com/O/r/pull/17"),
+                       ("upper-host", "https://GitHub.com/o/r/pull/17"), ("other-repo", "https://github.com/o/x/pull/17"),
+                       ("issues", "https://github.com/o/r/issues/17"), ("no-slashes", "https:github.com/o/r/pull/17"),
+                       ("three-slashes", "https:///o/r/pull/17"), ("underscore", head + "1_7"), ("plus", head + "+17"),
+                       ("minus", head + "-1"), ("letters", head + "x"), ("no-number", head), ("short", "https://github.com/o/r"),
+                       ("control-first", "\x01" + PR_URL), ("http", "http://github.com/o/r/pull/17"),
+                       ("no-scheme", "github.com/o/r/pull/17"), ("bad-scheme", "ht_tps://github.com/o/r/pull/17"),
+                       ("params", PR_URL + ";x"), ("query", PR_URL + "?x"), ("fragment", PR_URL + "#x"),
+                       ("space-inside", head + "1 7"), ("percent", head + "%31"), ("brackets", "https://[::1]/o/r/pull/17"),
+                       ("brackets-empty", "https://a[]b/o/r/pull/17"), ("nfkc-harmless", "https://ｇithub.com/o/r/pull/17"),
+                       ("nfkc-in-path", "https://github.com/o/r/pull/℀"), ("text", "x")):
+        url_case(f"form-{name}", text + "\n", not_repo)
+    ipv6 = "ValueError: Invalid IPv6 URL"
+    for name, text in (("open", "https://[github.com/o/r/pull/17"), ("close", "https://github.com]/o/r/pull/17"),
+                       ("other-scheme", "x://["), ("no-scheme", "//[/x"), ("before-nfkc", "https://[℀/x")):
+        url_case(f"ipv6-{name}", text, ipv6)
+    for code in json.loads(UNIT5_FIXTURES["unicode"].read_text(encoding="utf-8"))["nfkc_delimiter"]:
+        host = f"github{chr(code)}com"
+        url_case(f"nfkc-{code:x}", f"https://{host}/o/r/pull/17",
+                 f"ValueError: netloc '{host}' contains invalid characters under NFKC normalization")
+    invalid = "ValueError: invalid literal for int() with base 10: "
+    for name, digits in (("superscript", "²"), ("circled", "①"), ("after-digit", "1²"), ("subscript", "₇"),
+                         ("ethiopic", "፩"), ("kharosthi", "𐩀")):
+        url_case(f"int-{name}", head + digits, invalid + repr(digits))
+    url_case("int-long-repr", head + "²" * 300, invalid + "'" + "²" * 199)
+    over = "ValueError: Exceeds the limit ({}) for integer string conversion: value has {} digits; use " \
+           "sys.set_int_max_str_digits() to increase the limit"
+    url_case("int-4301", head + "1" * 4301, over.format(4300, 4301))
+    url_case("int-4301-zeros", head + "0" * 4300 + "1", over.format(4300, 4301))
+    url_case("int-4301-then-superscript", head + "1" * 4301 + "²", over.format(4300, 4301))
+    big = "1" * 4300
+    text = json.dumps(pr_view(url=head + big, number="@N@"))
+    add("url-int-4300", "url", gh=gh_ok(create=head + big, api=text.replace('"@N@"', big)))
+    for label, limit, count, last in (("0", "0", 4301, ""), ("0-long", "0", 9000, ""), ("640", "640", 641, None),
+                                      ("640-exact", "640", 640, ""), ("5000", "5000", 4301, "")):
+        value = "7" * count
+        text = json.dumps(pr_view(url=head + value, number="@N@")).replace('"@N@"', value)
+        add(f"url-int-limit-{label}", "url", gh=gh_ok(create=head + value, api=text),
+            last=over.format(640, 641) if last is None else last, env={"PYTHONINTMAXSTRDIGITS": limit})
+    if LINUX:
+        # 番号が 1 つの引数の上限(128 KiB)を超えると、`gh api` だけが E2BIG になる(Mac には 1 つの引数の上限が無い)。
+        add("url-int-e2big", "url", gh=gh_ok(create=head + "7" * 140_000), last=no_launch,
+            env={"PYTHONINTMAXSTRDIGITS": "0"})
+
+    # json: 数の等価・同じ鍵・NaN・BOM・制御文字・入れ子の上限・桁数の上限・dict でない値。
+    def json_case(name, text, last="", number="17", **options):
+        add(f"json-{name}", "json", gh=gh_ok(create=head + number + "\n", api=text), last=last, **options)
+
+    def numbered(value, number="17"):
+        """`number` の字面だけを変えた、照合の合う JSON。"""
+        return json.dumps(pr_view(url=head + number, number="@N@")).replace('"@N@"', value)
+
+    def missed(number="17"):
+        return created(" が固定した repository/head/base/SHA と一致しない", head + number)
+
+    for name, value, number, ok in (
+            ("float", "17.0", "17", True), ("exponent", "1.7e1", "17", True), ("true", "true", "1", True),
+            ("true-17", "true", "17", False), ("false", "false", "1", False), ("string", '"17"', "17", False),
+            ("minus", "-17", "17", False), ("fraction", "17.5", "17", False), ("nan", "NaN", "17", False),
+            ("infinity", "Infinity", "17", False), ("huge-exponent", "1e999", "17", False),
+            ("one-float", "1.0", "1", True), ("list", "[17]", "17", False)):
+        json_case(f"number-{name}", numbered(value, number), "" if ok else missed(number), number)
+    for name, value, number, ok in (
+            ("39", "1" * 39, "1" * 39, True), ("39-other", "1" * 38 + "2", "1" * 39, False),
+            ("60-other", "1" * 59 + "2", "1" * 60, False), ("zeros", "9" * 50, "00" + "9" * 50, True),
+            ("exact-float", "1e23", "99999999999999991611392", True), ("near-float", "1e23", "1" + "0" * 23, False),
+            ("2-53", "9007199254740993.0", "9007199254740992", True),
+            ("2-53-other", "9007199254740993.0", "9007199254740993", False)):
+        json_case(f"long-{name}", numbered(value, number), "" if ok else missed(number), number)
+    for name, last_digit in (("same", "1"), ("other", "2")):
+        number = "1" * 4400
+        json_case(f"unlimited-{name}", numbered("1" * 4399 + last_digit, number),
+                  "" if last_digit == "1" else missed(number), number, env={"PYTHONINTMAXSTRDIGITS": "0"})
+    good = json.dumps(pr_view())
+    json_case("same-key-last-wins", good[:-1] + ', "number": 18, "number": 17}')
+    json_case("same-key-last-differs", good[:-1] + ', "number": 18}', mismatch)
+    json_case("spaces", " \t\r\n" + good + "\r\n ")
+    json_case("escaped", good.replace("html_url", "html\\u005furl").replace("main", "m\\u0061in"))
+    json_case("nan-elsewhere", good[:-1] + ', "x": [NaN, -Infinity, 1e999, -0]}')
+    json_case("surrogate-base", json.dumps(pr_view({"base.ref": "m\udcff"})), base={"--base": b"m\xff"})
+    json_case("surrogate-other", json.dumps(pr_view({"base.ref": "m\udcfe"})), mismatch, base={"--base": b"m\xff"})
+    json_case("surrogate-pair", json.dumps(pr_view({"base.ref": "m😀"})), base={"--base": "m😀"})
+    for name, text in (("bom", "\ufeff" + good), ("control", good[:-1] + ', "x": "a\x01b"}'), ("empty", ""),
+                       ("text", "not json"), ("cut", good[:-1]), ("extra", good + " x"), ("single-quote", "{'a': 1}"),
+                       ("last-comma", good[:-1] + ",}"), ("newline-in-string", good[:-1] + ', "x": "a\nb"}'),
+                       ("bad-escape", '{"a": "\\q"}'), ("leading-zero", numbered("017")), ("minus-nan", "-NaN")):
+        json_case(name, text, view_unreadable)
+    for name, text, kind in (("list", "[]", "list"), ("list-of-view", f"[{good}]", "list"), ("string", '"x"', "str"),
+                             ("int", "1", "int"), ("float", "1.5", "float"), ("nan", "NaN", "float"),
+                             ("true", "true", "bool"), ("null", "null", "NoneType")):
+        json_case(f"top-{name}", text, f"AttributeError: '{kind}' object has no attribute 'get'")
+    exceeded = "RecursionError: maximum recursion depth exceeded"
+    calling = exceeded + " while calling a Python object"
+    for kind, left, right, passed in (("array", "[", "]", "AttributeError: 'list' object has no attribute 'get'"),
+                                      ("object", '{"a":', "}", mismatch)):
+        deep = f"{exceeded} while decoding a JSON {kind} from a unicode string"
+        json_case(f"depth-{kind}-992", left * 992 + "1" + right * 992, passed)
+        json_case(f"depth-{kind}-993", left * 993 + "1" + right * 993, deep)
+        json_case(f"depth-{kind}-992-nan", left * 992 + "NaN" + right * 992, calling)
+        # 上限の近くの誤りは、JSONDecodeError を作る途中で RecursionError になる。
+        for depth, last in ((989, view_unreadable), (990, calling), (991, exceeded), (992, calling)):
+            json_case(f"depth-{kind}-{depth}-error", left * depth + "1 1" + right * depth, last)
+        json_case(f"depth-{kind}-992-no-value", left * 992 + "x" + right * 992, view_unreadable)
+    json_case("depth-in-the-view", good[:-1] + ', "x": ' + "[" * 991 + "]" * 991 + "}")
+    json_case("digits-4301", numbered("1" * 4301), over.format(4300, 4301))
+    json_case("digits-4300-elsewhere", good[:-1] + ', "x": ' + "1" * 4300 + "}")
+    json_case("digits-640", numbered("1" * 641), over.format(640, 641), env={"PYTHONINTMAXSTRDIGITS": "640"})
+    json_case("digits-float", good[:-1] + ', "x": ' + "1" * 4301 + ".0}")
+
+    # decode: gh の 2 つの呼出元(:236・:242)の標準出力と標準エラーの非 UTF-8(終了値の確かめより先)。
+    for key in ("create", "api"):
+        for stream in ("stdout", "stderr"):
+            for label, data in (("ff", b"\xff"), ("middle", b"ab\xffcd\xfe"), ("truncated", b"ok\xe3\x81")):
+                gh = gh_ok()
+                gh[key] = {"text": data} if stream == "stdout" else dict(gh[key], stderr=data.hex())
+                add(f"decode-gh-{key}-{stream}-{label}", "decode", gh=gh, last=decode_error(data))
+        gh = gh_ok()
+        gh[key] = {"text": b"\xff", "code": 1}
+        add(f"decode-gh-{key}-failed-and-invalid", "decode", gh=gh, last=decode_error(b"\xff"))
+
+    # timeout-gh(短い上限。gh は 2 秒。git は、送る段が混んだ機械でも終わる長さ)と、実時間の 30 秒。
+    limits = ("25", "2", "9", "9")
+    shapes = (("sleeper", {"sleep": 3.5}), ("holder", {"grandchild": True}), ("closed", {"close": True, "sleep": 3.5}))
+    for key in ("create", "api"):
+        for shape, reply in shapes:
+            add(f"timeout-gh-{key}-{shape}", "timeout-gh", gh=gh_ok(**{f"{key}_reply": reply}), limits=limits,
+                last=timed_out)
+    # 標準入力を読まない gh へ、パイプの容量を超える本文を書く途中で時間切れになる。
+    add("timeout-gh-unread-body", "timeout-gh", body=inside, prepare=body_data(full), limits=limits, last=timed_out,
+        gh=gh_ok(create_reply={"read_stdin": False, "sleep": 3.5}))
+    add("timeout-gh-fast", "timeout-gh", limits=limits)
+    add("timeout-real-gh", "timeout-real-gh", gh=gh_ok(create_reply={"sleep": 31.5}), last=timed_out)
+
+    # sigterm-gh・sigint-gh: gh を待つ間。
+    waiting = {"mark": "@MARK@", "sleep": 30}
+    for key in ("create", "api"):
+        gh = gh_ok(**{f"{key}_reply": waiting})
+        add(f"sigterm-gh-{key}", "sigterm-gh", gh=gh, kind="signal", signal=("pid", "SIGTERM"))
+        add(f"sigint-gh-{key}", "sigint-gh", gh=gh, kind="signal", signal=("pid", "SIGINT"), last="KeyboardInterrupt")
+        add(f"sigint-gh-{key}-twice", "sigint-gh", gh=gh, kind="signal", signal=("pid2", "SIGINT"),
+            last="KeyboardInterrupt")
+        add(f"sigint-gh-{key}-finish", "sigint-gh", kind="signal", signal=("pid", "SIGINT"), last="KeyboardInterrupt",
+            gh=gh_ok(**{f"{key}_reply": {"mark": "@MARK@", "sleep": 1.5, "finished": True}}))
+        # SIGINT を無視して起動された親は、gh の 1 秒の眠りの後も続けて成功する。
+        add(f"sigint-gh-{key}-ignored", "sigint-gh", kind="signal", signal=("pid", "SIGINT"),
+            launch={"ignore_sigint": True}, gh=gh_ok(**{f"{key}_reply": dict(waiting, sleep=1)}))
+    # 本文を書く途中(標準入力を読まない gh)の SIGINT。
+    add("sigint-gh-unread-body", "sigint-gh", body=inside, prepare=body_data(full), kind="signal",
+        signal=("pid", "SIGINT"), last="KeyboardInterrupt", gh=gh_ok(create_reply=dict(waiting, read_stdin=False)))
+    for shape, reply in (("default", waiting), ("catching", dict(waiting, catch_sigint=True))):
+        add(f"sigint-gh-group-{shape}", "sigint-gh", gh=gh_ok(create_reply=reply), kind="signal",
+            signal=("group", "SIGINT"), repeat=20, last="KeyboardInterrupt")
+
+    # sigterm-body: 本文の read の前で自分を止めた所(故障の注入の read:pause)へ SIGTERM を送る。
+    for count in (1, 2):
+        add(f"sigterm-body-read-{count}", "sigterm-body", fault=f"read:pause:{count}", kind="signal",
+            signal=("stop", "SIGTERM"))
+    return cases
+
+
 def all_cases():
-    cases = unit1_cases() + unit2_cases() + unit3_cases() + unit4_cases()
+    cases = unit1_cases() + unit2_cases() + unit3_cases() + unit4_cases() + unit5_cases()
     names = [case.name for case in cases]
     if len(names) != len(set(names)):
         raise Failure("ケースの名前が重複している")
@@ -3253,7 +4009,7 @@ def all_cases():
         if case.path in FAKE_GIT_PATHS and not case.git_calls:
             raise Failure(f"{case.name}: 偽の git を使うケースは、期待する git の呼出し(git_calls)を持つ")
         if needs_sent(case) and case.sent is None:
-            raise Failure(f"{case.name}: 単位 4 のケースは、送ったか(sent)を持つ")
+            raise Failure(f"{case.name}: 単位 4 から後のケースは、送ったか(sent)を持つ")
     return cases
 
 
@@ -3284,16 +4040,20 @@ def split_racy(case, side, calls):
     """群全体へ送る SIGINT のケースの呼出しの記録を、信号の前の記録(全部の回で完全に一致を求める)と、競り合いの印の
     有無に分ける。印は、SIGINT を捕まえる偽の道具を置いたケースでだけ、その偽の道具の呼出しの記録(同じ pid)の直後に、
     高々 1 回置ける(印あり・印なしの 2 つの形)。それ以外の形は不合格。"""
-    catching = any(isinstance(reply, dict) and reply.get("catch_sigint") for reply in (case.state or {}).values())
+    replies = [*(case.state or {}).values(), *(case.gh or {}).values()]
+    catching = any(isinstance(reply, dict) and reply.get("catch_sigint") for reply in replies)
     fixed, marks = [], 0
     for index, call in enumerate(calls):
         if {key: value for key, value in call.items() if key != "pid"} != RACY_MARK:
             fixed.append(call)
             continue
+        # 偽の gh は、呼出しの記録と印の間に、読んだ標準入力の記録(act=stdin)を書く。
         before = calls[index - 1] if index else {}
-        if (not catching or "pid" not in call or "args" not in before or before.get("name") != "git"
+        if index >= 2 and before.get("act") == "stdin" and before.get("pid") == call.get("pid"):
+            before = calls[index - 2]
+        if (not catching or "pid" not in call or "args" not in before or before.get("name") not in ("git", "gh")
                 or before.get("pid") != call["pid"]):
-            raise Failure(f"{case.name}/{side}: SIGINT の印(act=sigint)が、捕まえる偽の git の呼出しの直後に無い"
+            raise Failure(f"{case.name}/{side}: SIGINT の印(act=sigint)が、捕まえる偽の道具の呼出しの直後に無い"
                           f"(旧版で起こりうる形の範囲の外。{index} 件目)")
         marks += 1
     if marks > 1:
@@ -3312,7 +4072,7 @@ def run_signal_case(ctx, case, env, argv, checked):
             runs[side].append(normalized(ctx, case, side, execute_signal(ctx, case, side, env, argv, checked)))
     for side in ("old", "rust"):
         for result in runs[side]:
-            check_git_calls(case, result, side)
+            check_side(ctx, case, argv, result, side)
     first = runs["old"][0]
     verify_unit(ctx, case, env, argv, first, checked)
     if case.repeat == 1:
@@ -3356,13 +4116,19 @@ def run_case(ctx, case):
     for key in case.rust_env:
         if key != "R4N_TEST_LIMITS":
             raise Failure(f"{case.name}: 比較器が Rust にだけ足してよいのは R4N_TEST_LIMITS だけ: {key}")
-    if case.kind == "e2big":
-        env = dict(env, **e2big_padding(ctx, case, env, argv))
     prepare_world(ctx, case)
     checked = safety(ctx, case, env, argv)
+    padding = {"e2big": e2big_padding, "e2big-gh": e2big_gh_padding}.get(case.kind)
+    if padding is not None:
+        # 大きさを探す実行も旧版を起動するので、安全の確かめの後に行う。探した後は状態を戻し、大きさの変数を足した
+        # 最後の環境で確かめ直す(偽の道具の記録は、各実行の前に launch_parts が消す)。
+        env = dict(env, **padding(ctx, case, env, argv, checked))
+        prepare_world(ctx, case)
+        checked = safety(ctx, case, env, argv)
     if case.kind == "fixed":
         rust = execute(ctx, case, "rust", env, argv, checked)
         expected_fixed(case, rust)
+        check_side(ctx, case, argv, rust, "rust")
         return None
     if case.kind == "signal":
         return run_signal_case(ctx, case, env, argv, checked)
@@ -3388,12 +4154,10 @@ def run_case(ctx, case):
             old = replace(raw, stderr=whole.stderr[:cut])
     else:
         old = normalized(ctx, case, "old", raw)
-    check_git_calls(case, old, "old")
-    check_sent(case, argv, old, "old")
+    check_side(ctx, case, argv, old, "old")
     verify_unit(ctx, case, env, argv, old, checked)
     rust = normalized(ctx, case, "rust", execute(ctx, case, "rust", env, argv, checked))
-    check_git_calls(case, rust, "rust")
-    check_sent(case, argv, rust, "rust")
+    check_side(ctx, case, argv, rust, "rust")
     require_recorded_state(case, old)
     require_recorded_state(case, rust)
     compare(case, old, rust, ctx.notes)
@@ -3412,10 +4176,10 @@ def run_layout_case(ctx, case, env, argv, checked):
     if case.layout not in LAYOUTS or case.layout_last != LAYOUTS[case.layout]:
         raise Failure(f"{case.name}: 配置と、その配置の旧版の最後の行が合わない")
     old = normalized(ctx, case, "old", execute(ctx, case, "old", env, argv, checked))
-    check_git_calls(case, old, "old")
+    check_side(ctx, case, argv, old, "old")
     verify_unit(ctx, case, env, argv, old, checked)
     rust = normalized(ctx, case, "rust", execute(ctx, case, "rust", env, argv, checked))
-    check_git_calls(case, rust, "rust")
+    check_side(ctx, case, argv, rust, "rust")
     require_recorded_state(case, old)
     require_recorded_state(case, rust)
     compare(case, old, rust, ctx.notes)
@@ -3441,28 +4205,18 @@ def require_recorded_state(case, result):
 E2BIG_LIMIT = 8 << 20
 
 
-def e2big_padding(ctx, case, env, argv):
+def e2big_padding(ctx, case, env, argv, checked):
     """引数と環境が大きすぎる(E2BIG)ケースの、大きさを合わせる変数(BIG_ENV_<n>)。
 
     旧版の Python と Rust の検査入口は起動でき、その直接の子(git)だけが `E2BIG` で起動できない大きさを、旧版を流して
     二分探索で決める(子へは os.environ に 2 つの変数を足し、argv も長いので、親より子の方が大きい)。
     Rust の起動の大きさは旧版より小さい(argv に旧スクリプトのパスが無い)ので、同じ大きさで Rust も起動できる。
     """
-    def padding(total):
-        values, left, index = {}, total, 0
-        while left > 0:
-            size = min(left, 100_000)
-            values[f"BIG_ENV_{index}"] = "x" * size
-            left -= size
-            index += 1
-        return values
-
     probe = replace(case, kind="compare")
 
     def outcome(total):
-        trial = dict(env, **padding(total))
         try:
-            result = execute(ctx, probe, "old", trial, argv)
+            result = execute(ctx, probe, "old", dict(env, **big_env(total)), argv, checked)
         except OSError:
             return "start"
         lines = result.stderr.decode("utf-8", "replace").rstrip("\n").split("\n")
@@ -3479,7 +4233,7 @@ def e2big_padding(ctx, case, env, argv):
             high = middle
     if outcome(high) != "child":
         raise Failure(f"{case.name}: 旧版が起動でき、git だけが E2BIG になる大きさが無い")
-    return padding(high)
+    return big_env(high)
 
 
 # ---------------------------------------------------------------- 入口
@@ -3615,7 +4369,9 @@ class StopGuard:
 # 1 回の起動(旧版か Rust)のおおよその秒(単位 3 までは 2026-11-28、単位 4 は 2026-12-25 の実測)。偏りを減らすための見積もりで、合否には使わない。
 RUN_SECONDS = {"sigint-child": 12.7, "sigterm-child": 15.2, "timeout-child": 15.6, "timeout-real-child": 28.9,
                "timeout-real-git": 30.0, "timeout-git": 2.1, "origin": 1.2, "digest": 1.2, "pushurl": 1.3,
-               "layout": 1.4, "push": 2.3, "remote": 2.3, "tracking": 2.4, "pushonly": 3.2}
+               "layout": 1.4, "push": 2.3, "remote": 2.3, "tracking": 2.4, "pushonly": 3.2, "body": 1.4, "pr": 1.4,
+               "url": 1.4, "json": 1.4, "timeout-gh": 3.0, "timeout-real-gh": 31.0, "sigint-gh": 1.6, "sigterm-gh": 1.6,
+               "sigterm-body": 1.6}
 
 
 def case_weight(case):
@@ -3824,6 +4580,8 @@ def compare_all(args, binary, guard=None):
         check_helpers(ctx)
         check_frames(ctx)
         check_help_fixture(ctx)
+        check_body_shim(ctx)
+        check_unit5_fixtures(ctx)
         check_entry_refusals(ctx)
         cases = select(all_cases(), args.through_unit, args.only)
         notes = list(ctx.notes)

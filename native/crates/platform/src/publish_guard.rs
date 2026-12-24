@@ -7,7 +7,7 @@
 //!   - 標準入力の本文(`subprocess.run(input=…)`。`select.PIPE_BUF` ずつ書く・空なら書かずに閉じる・`EPIPE` は捨てて閉じる)。
 //!   - 実行するパスと `argv[0]` を分けて渡す口(確かめの子のため。PATH を探さない)。
 //!   - 割込み(SIGINT)の印は、呼出元が渡す関数で読む(R4N は R4U の印 1 つを使う)。
-//! - 単位 5 で本文の読み込みを足す。
+//! - 単位 5: PR の本文の読み込み(旧版の `read_body`)の、開く・`fstat`・`read` の 1 回ずつ。順と文は cli の `body.rs` が持つ。
 //! - 書込みは platform の `check_links::write`(libc の `write` を 1 回)を使い、ここには置かない。
 //!   検査入口だけが当てる故障の規則は、cli の側の包みが持つ。
 //! - fork の後の子は、確保も panic もせず、libc の呼出しだけで `execve` か `_exit` へ進む。
@@ -1022,6 +1022,103 @@ pub fn run(
     }
 }
 
+// ---------------------------------------------------------------- 本文の読み込み(旧版の read_body の OS の呼び出し)
+
+/// 本文の `os.fstat` のうち、旧版が見る値。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BodyStat {
+    /// `stat.S_ISREG(st_mode)`。
+    pub regular: bool,
+    pub size: i128,
+    pub mtime_ns: i128,
+    pub ctime_ns: i128,
+}
+
+fn body_name(name: &[u8]) -> &std::ffi::OsStr {
+    use std::os::unix::ffi::OsStrExt;
+    std::ffi::OsStr::from_bytes(name)
+}
+
+/// 途中のフォルダの flags(`O_RDONLY|O_DIRECTORY|O_NOFOLLOW`。`O_CLOEXEC` は `os.open` が足す)。
+fn body_directory_flags() -> rustix::fs::OFlags {
+    use rustix::fs::OFlags;
+    OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC
+}
+
+/// `os.open(directory, O_RDONLY|O_DIRECTORY|O_NOFOLLOW)`。`openat` を 1 回だけ呼ぶ(EINTR もそのまま返す)。
+pub fn open_body_root(directory: &[u8]) -> Result<OwnedFd, Errno> {
+    rustix::fs::open(
+        body_name(directory),
+        body_directory_flags(),
+        rustix::fs::Mode::empty(),
+    )
+}
+
+/// `os.open(part, O_RDONLY|O_DIRECTORY|O_NOFOLLOW, dir_fd=parent)`。
+pub fn open_body_directory(parent: &OwnedFd, name: &[u8]) -> Result<OwnedFd, Errno> {
+    rustix::fs::openat(
+        parent,
+        body_name(name),
+        body_directory_flags(),
+        rustix::fs::Mode::empty(),
+    )
+}
+
+/// `os.open(leaf, O_RDONLY|O_NONBLOCK|O_NOFOLLOW, dir_fd=parent)`。
+pub fn open_body_file(parent: &OwnedFd, name: &[u8]) -> Result<OwnedFd, Errno> {
+    use rustix::fs::OFlags;
+    rustix::fs::openat(
+        parent,
+        body_name(name),
+        OFlags::RDONLY | OFlags::NONBLOCK | OFlags::NOFOLLOW | OFlags::CLOEXEC,
+        rustix::fs::Mode::empty(),
+    )
+}
+
+/// 本文の `os.fstat`。
+pub fn fstat_body(file: &OwnedFd) -> Result<BodyStat, Errno> {
+    let stat = rustix::fs::fstat(file)?;
+    let nanoseconds = |seconds: i128, rest: i128| seconds * 1_000_000_000 + rest;
+    Ok(BodyStat {
+        regular: rustix::fs::FileType::from_raw_mode(stat.st_mode)
+            == rustix::fs::FileType::RegularFile,
+        size: stat.st_size as i128,
+        mtime_ns: nanoseconds(stat.st_mtime as i128, stat.st_mtime_nsec as i128),
+        ctime_ns: nanoseconds(stat.st_ctime as i128, stat.st_ctime_nsec as i128),
+    })
+}
+
+/// 本文の `os.read`(`read` を 1 回だけ呼ぶ。EINTR もそのまま返す)。
+pub fn read_body(file: &OwnedFd, buffer: &mut [u8]) -> Result<usize, Errno> {
+    rustix::io::read(file, buffer)
+}
+
+/// 開いている本文のファイルの末尾へ改行を 1 つ足す(検査入口の故障の規則 `read:change:N` だけが使う。
+/// 旧版の側は `native/ci/r4n_fault_shim.c` の `append_newline`)。
+pub fn append_newline_to_body(file: &OwnedFd) -> std::io::Result<()> {
+    use std::io::Write;
+    #[cfg(target_os = "macos")]
+    let path = {
+        use std::os::unix::ffi::OsStringExt;
+        let path = rustix::fs::getpath(file).map_err(std::io::Error::from)?;
+        std::path::PathBuf::from(std::ffi::OsString::from_vec(path.into_bytes()))
+    };
+    #[cfg(not(target_os = "macos"))]
+    let path = std::fs::read_link(format!("/proc/self/fd/{}", file.as_raw_fd()))?;
+    std::fs::OpenOptions::new()
+        .append(true)
+        .open(path)?
+        .write_all(b"\n")
+}
+
+/// 自分を SIGSTOP で止める(検査入口の故障の規則 `read:pause:N` だけが使う。旧版の側は `raise(SIGSTOP)`)。
+pub fn stop_self() {
+    // SAFETY: 自分へ信号を送るだけで、メモリに触れない。
+    unsafe {
+        libc::raise(libc::SIGSTOP);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1740,5 +1837,75 @@ open(report, 'w').write(json.dumps([outcome, ended - (first[0] if first else sta
             }
             assert!(reasons.len() < 3, "{reasons:?}");
         }
+    }
+
+    /// 単体検査ごとの一時フォルダ(成功でも失敗でも消す)。
+    struct BodyFolder(std::path::PathBuf);
+
+    impl BodyFolder {
+        fn new(name: &str) -> Self {
+            let path = std::env::temp_dir().join(format!("r4n-body-{name}-{}", std::process::id()));
+            std::fs::create_dir(&path).unwrap();
+            Self(path)
+        }
+
+        fn bytes(&self) -> &[u8] {
+            use std::os::unix::ffi::OsStrExt;
+            self.0.as_os_str().as_bytes()
+        }
+    }
+
+    impl Drop for BodyFolder {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    #[test]
+    fn body_opens_do_not_follow_links_and_do_not_wait_for_a_fifo() {
+        let folder = BodyFolder::new("open");
+        std::fs::create_dir(folder.0.join("d")).unwrap();
+        std::fs::write(folder.0.join("d/file"), b"x").unwrap();
+        std::os::unix::fs::symlink("d", folder.0.join("link")).unwrap();
+        std::os::unix::fs::symlink("file", folder.0.join("d/leaf-link")).unwrap();
+        let root = open_body_root(folder.bytes()).unwrap();
+        assert!(open_body_directory(&root, b"link").is_err());
+        assert_eq!(
+            open_body_directory(&root, b"missing").unwrap_err(),
+            Errno::NOENT
+        );
+        let directory = open_body_directory(&root, b"d").unwrap();
+        assert_eq!(
+            open_body_file(&directory, b"leaf-link").unwrap_err(),
+            Errno::LOOP
+        );
+        assert!(fstat_body(&open_body_file(&directory, b"file").unwrap()).is_ok_and(|s| s.regular));
+        let fifo = std::ffi::CString::new([folder.bytes(), b"/d/fifo"].concat()).unwrap();
+        // SAFETY: NUL で終わるパスを渡すだけ。
+        assert_eq!(unsafe { libc::mkfifo(fifo.as_ptr(), 0o600) }, 0);
+        let opened = open_body_file(&directory, b"fifo").unwrap();
+        assert!(!fstat_body(&opened).unwrap().regular);
+        assert!(
+            !fstat_body(&open_body_file(&root, b"d").unwrap())
+                .unwrap()
+                .regular
+        );
+    }
+
+    #[test]
+    fn body_reads_and_the_test_append_change_the_observed_size() {
+        let folder = BodyFolder::new("read");
+        std::fs::write(folder.0.join("file"), b"abc").unwrap();
+        let root = open_body_root(folder.bytes()).unwrap();
+        let file = open_body_file(&root, b"file").unwrap();
+        let before = fstat_body(&file).unwrap();
+        assert_eq!(before.size, 3);
+        let mut buffer = [0_u8; 8];
+        assert_eq!(read_body(&file, &mut buffer), Ok(3));
+        assert_eq!(&buffer[..3], b"abc");
+        append_newline_to_body(&file).unwrap();
+        assert_eq!(read_body(&file, &mut buffer), Ok(1));
+        assert_eq!(read_body(&file, &mut buffer), Ok(0));
+        assert_eq!(fstat_body(&file).unwrap().size, 4);
     }
 }

@@ -219,6 +219,18 @@ class RacyMarkTests(unittest.TestCase):
                 with self.assertRaises(m.Failure):
                     self.run_plans(self.case(catching=False), plans)
 
+    def test_mark_of_the_fake_gh_comes_after_its_stdin(self):
+        m = module()
+        case = m.replace(self.case(), state=None, unit=5, group="sigint-gh", git_calls=None, path="standard",
+                         gh={"create": {"mark": "@MARK@", "sleep": 30, "catch_sigint": True}})
+        call = dict(self.record(), name="gh")
+        stdin = {"act": "stdin", "pid": 100, "data": ""}
+        self.assertEqual(m.split_racy(case, "old", [call, stdin, self.mark()]), ([call, stdin], True))
+        self.assertEqual(m.split_racy(case, "old", [call, stdin]), ([call, stdin], False))
+        for calls in ([stdin, self.mark()], [call, dict(stdin, pid=101), self.mark()], [call, stdin, stdin, self.mark()]):
+            with self.assertRaises(m.Failure):
+                m.split_racy(case, "rust", calls)
+
     def test_group_twice_is_also_compared_by_range(self):
         good, without = [self.record(), self.mark()], [self.record()]
         self.run_plans(self.case(how="group2"), {"old": [good] * 3, "rust": [good, without, good]})
@@ -300,7 +312,7 @@ class UnitAndGroupTests(unittest.TestCase):
         m = module()
         case = m.Case("t", "args", 2, [])
         with self.assertRaises(m.Failure):
-            m.verify_unit(None, case, {}, [], result())
+            m.verify_unit(None, case, {}, [], result(), {})
 
     def test_empty_required_group_fails(self):
         m = module()
@@ -358,7 +370,7 @@ class UnitAndGroupTests(unittest.TestCase):
         m = module()
         for case in m.all_cases():
             with self.subTest(case.name):
-                if case.unit in (2, 3, 4):
+                if case.unit in (2, 3, 4, 5):
                     self.assertIsNotNone(case.last)
                 if case.path in m.FAKE_GIT_PATHS:
                     self.assertTrue(case.git_calls)
@@ -430,7 +442,7 @@ class UnitAndGroupTests(unittest.TestCase):
         m.check_last(m.Case("t", "args", 1, []), result())
         # verify_unit も、止まる段の単位が合っていても最後の行が違えば止める(Git の文は単位 2 にも当たる)。
         with self.assertRaises(m.Failure):
-            m.verify_unit(None, case, {}, [], result(code=1, stderr="Git の公開前後の照合または送信が失敗した\n".encode()))
+            m.verify_unit(None, case, {}, [], result(code=1, stderr="Git の公開前後の照合または送信が失敗した\n".encode()), {})
 
     def test_fake_git_cases_need_the_expected_git_calls_on_both_sides(self):
         m = module()
@@ -532,6 +544,72 @@ class SafetyTests(unittest.TestCase):
 
     def digest(self, url):
         return "sha256:" + hashlib.sha256(url.encode()).hexdigest()
+
+    def test_marks_do_not_depend_on_what_the_previous_case_left(self):
+        m = module()
+        case = m.Case("t", "pr", 5, ["@DIGEST@"])
+        first = m.case_marks(self.ctx, case)
+        m.git(self.ctx, "-C", str(self.ctx.work), "config", f"branch.{m.BRANCH}.remote", "left")
+        self.assertEqual(m.case_marks(self.ctx, case), first)
+
+    def test_e2big_searches_start_nothing_before_the_safety_check(self):
+        """大きさを探す実行も、安全の確かめの後。断る入力では、旧版も何もしないスクリプトも 1 回も起動しない。"""
+        m = module()
+        saved = m.run_command
+        started = []
+
+        def recorded(argv, **options):
+            if any("publish-guard" in os.fsdecode(item) for item in argv):
+                started.append(argv)
+            return saved(argv, **options)
+        try:
+            m.run_command = recorded
+            for kind in ("e2big", "e2big-gh"):
+                for name, argv, env, reason in (
+                        ("本物の gh", ["--gh", sys.executable], {}, "偽の gh でない"),
+                        ("許可一覧に無い origin", ["--repo", "github.com/o/r"],
+                         {"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "url.https://example.invalid/.pushInsteadOf",
+                          "GIT_CONFIG_VALUE_0": "https://github.com/"}, "許可一覧に無い")):
+                    with self.subTest(kind=kind, name=name):
+                        case = m.Case("big", "pr", 5, self.argv(*argv), env, kind=kind, sent=(True, 2), last="")
+                        self.assertIn(reason, self.refused(case))
+                        self.assertEqual(started, [])
+        finally:
+            m.run_command = saved
+
+    def test_nothing_starts_without_the_result_of_the_safety_check(self):
+        m = module()
+        case = m.Case("unchecked", "args", 2, self.argv())
+        for start in (self.saved, m.execute_signal):
+            with self.assertRaisesRegex(m.Failure, "安全の確かめ"):
+                start(self.ctx, m.replace(case, signal=("pid", "SIGINT")), "old", {}, case.argv, None)
+
+    def test_e2big_runs_use_the_checked_state_and_check_the_final_environment(self):
+        """探す実行へ確かめた状態を渡し、探した後に、足した環境でもう一度確かめる。"""
+        m = module()
+        steps = []
+        saved = m.safety, m.e2big_padding, m.e2big_gh_padding, m.execute
+        try:
+            m.safety = lambda ctx, case, env, argv: steps.append(("safety", "BIG_ENV_0" in env)) or {"d": len(steps)}
+
+            def search(ctx, case, env, argv, checked):
+                steps.append(("search", checked))
+                m.git(ctx, "-C", str(ctx.work), "config", "r4n.left", "x")
+                return {"BIG_ENV_0": "x"}
+            m.e2big_padding = m.e2big_gh_padding = search
+
+            def execute(ctx, case, side, env, argv, checked, fault=...):
+                steps.append(("execute", checked, "BIG_ENV_0" in env, m.world_state(ctx) == m.initial_state(ctx)))
+                raise m.Failure("ここまで")
+            m.execute = execute
+            for kind in ("e2big", "e2big-gh"):
+                steps.clear()
+                with self.assertRaisesRegex(m.Failure, "ここまで"):
+                    m.run_case(self.ctx, m.Case("big", "pr", 5, self.argv(), kind=kind, sent=(True, 2), last=""))
+                self.assertEqual(steps, [("safety", False), ("search", {"d": 1}), ("safety", True),
+                                         ("execute", {"d": 3}, True, True)])
+        finally:
+            m.safety, m.e2big_padding, m.e2big_gh_padding, m.execute = saved
 
     def test_push_instead_of_from_the_environment_alone_is_refused(self):
         m = module()
@@ -806,7 +884,7 @@ class SafetyTests(unittest.TestCase):
         try:
             case = m.Case("repeat", "tracking", 4, [], repeat_env=((name, ""), (name, "3")))
             env = m.case_env(self.ctx, case)
-            done = self.saved(self.ctx, case, "rust", env, [])
+            done = self.saved(self.ctx, case, "rust", env, [], {})
             lines = [line for line in done.stdout.decode().splitlines() if line.startswith(name)]
             self.assertEqual(lines, [name + "=", name + "=3"])
             for bad, extra in (((("PATH", "/bin"),), {}), (((name, "1"), ("GIT_SSH", "x")), {}),
@@ -814,7 +892,7 @@ class SafetyTests(unittest.TestCase):
                 with self.subTest(bad):
                     refused = m.Case("repeat-bad", "tracking", 4, [], repeat_env=bad, env=extra)
                     with self.assertRaises(m.Failure):
-                        self.saved(self.ctx, refused, "rust", m.case_env(self.ctx, refused), [])
+                        self.saved(self.ctx, refused, "rust", m.case_env(self.ctx, refused), [], {})
         finally:
             self.ctx.binary = saved
 
@@ -858,19 +936,26 @@ class SafetyTests(unittest.TestCase):
     def test_residue_is_counted_now_and_later(self):
         """残る物は、直後と後の 2 回数える(後の回までに終わった物は、後の回に数えない)。数えた後に片付ける。"""
         m = module()
-        script = ("import json, os, sys, time; path = os.path.join(sys.argv[2], '%d.json' % os.getpid()); "
-                  "open(path, 'w').write(json.dumps({'pid': os.getpid(), 'pgid': os.getpgid(0), 'role': 'tool'})); "
-                  "time.sleep(float(sys.argv[1]))")
+        # 記録は別の名前に書いてから置く(途中まで書いた記録を読まない)。残り時間は、2 つの記録がそろってから数える。
+        # 直後の回は 1 件に 1 秒ずつ見るので最長 2 秒かかる。短い子は 4 秒で終わり、後の回は 5 秒より後に見る。
+        script = ("import json, os, sys, time; path = os.path.join(sys.argv[2], '%d.json' % os.getpid())\n"
+                  "with open(path + '.new', 'w') as out:\n"
+                  "    out.write(json.dumps({'pid': os.getpid(), 'pgid': os.getpgid(0), 'role': 'tool'}))\n"
+                  "os.replace(path + '.new', path)\n"
+                  "deadline = time.monotonic() + 60\n"
+                  "while sum(name.endswith('.json') for name in os.listdir(sys.argv[2])) < 2 and "
+                  "time.monotonic() < deadline:\n    time.sleep(0.02)\n"
+                  "time.sleep(float(sys.argv[1]))\n")
         for item in self.ctx.fakes.procs.iterdir():
             item.unlink()
         # sh の背景の子にして、親(sh)が先に終わる(終わった物は init が回収する。ゾンビを数えない)。
-        command = f'"{sys.executable}" -I -c "{script}" 1.5 "{self.ctx.fakes.procs}" & ' \
+        command = f'"{sys.executable}" -I -c "{script}" 4 "{self.ctx.fakes.procs}" & ' \
                   f'"{sys.executable}" -I -c "{script}" 30 "{self.ctx.fakes.procs}" &'
         subprocess.run(["sh", "-c", command], check=True)
-        deadline = time.monotonic() + 10
+        deadline = time.monotonic() + 60
         while len(list(self.ctx.fakes.procs.glob("*.json"))) < 2 and time.monotonic() < deadline:
             time.sleep(0.02)
-        self.assertEqual(m.residue_counts(self.ctx, later=2.5), (("tool", "tool"), ("tool",)))
+        self.assertEqual(m.residue_counts(self.ctx, later=5), (("tool", "tool"), ("tool",)))
         self.assertEqual(list(self.ctx.fakes.procs.iterdir()), [])
         self.assertTrue(m.has_residue(((), ("tool",))))
         self.assertFalse(m.has_residue(((), ())))
@@ -1414,6 +1499,167 @@ class ShimTests(unittest.TestCase):
         self.assertEqual(done.returncode, 0)
         self.assertTrue(done.stdout.startswith(b"x"))
         self.assertIn(b"R4N_SHIM_RULE", done.stdout)
+
+
+
+class Unit5Tests(unittest.TestCase):
+    """単位 5 の部品(偽の gh の応答・送った後の確かめ・本文の故障の差し込みの確かめ・固定期待)が、違いを合格にしない。"""
+
+    SHA = "a" * 40
+
+    def context(self, temp=None):
+        return types.SimpleNamespace(sha=self.SHA, temp=temp, work=temp, base_env={"PATH": "/usr/bin:/bin"})
+
+    def gh_call(self, *args):
+        return {"name": "gh", "pid": 1, "args": [arg.encode().hex() for arg in args]}
+
+    def test_replies_are_written_as_bytes_with_the_sha(self):
+        m = module()
+        case = m.Case("t", "pr", 5, [], gh={"create": {"text": "x@SHA@\n", "code": 3}, "api": {"text": b"\xff"}})
+        self.assertEqual(m.gh_replies(self.context(), case),
+                         {"create": {"code": 3, "stdout": f"x{self.SHA}\n".encode().hex()}, "api": {"stdout": "ff"}})
+        self.assertEqual(m.gh_replies(self.context(), m.replace(case, gh=None)), {})
+
+    def test_views_change_one_field(self):
+        m = module()
+        self.assertEqual(m.pr_view({"head.repo.owner.login": "x"})["base"]["repo"]["owner"]["login"], "o")
+        self.assertNotIn("ref", m.pr_view({"head.ref": m.DROP})["head"])
+
+    def sent_run(self, refs, calls):
+        """送った後の 1 回の結果(送る前の送り先は空。つないだ記録は 2 回)。"""
+        connect = {"name": "git-remote-https", "act": "command", "line": b"connect git-receive-pack\n".hex()}
+        made = result(code=-2, stderr=b"KeyboardInterrupt\n", calls=[connect, connect, *calls], state={"refs": refs})
+        made.start_refs, made.waited = "", 0.3
+        return made
+
+    def test_gh_is_only_create_then_api(self):
+        m = module()
+        argv = ["--dir", "d", "--sha", self.SHA, "--branch", m.BRANCH, "--config-digest", "c"]
+        create, api = self.gh_call("pr", "create"), self.gh_call("api", "x")
+        good = f"refs/heads/{m.BRANCH} {self.SHA}\n"
+        case = m.Case("t", "pr", 5, [], sent=(True, 2), gh={"create": {}})
+        for calls in ([], [create], [create, api]):
+            m.check_side(self.context(), case, argv, self.sent_run(good, calls), "old")
+        for calls in ([api], [create, create], [create, api, api], [create, api, self.gh_call("pr", "close")]):
+            with self.subTest(calls=len(calls)), self.assertRaises(m.Failure):
+                m.check_side(self.context(), case, argv, self.sent_run(good, calls), "old")
+        # 応答の無いケースでは、gh を起動しない。
+        with self.assertRaisesRegex(m.Failure, "gh を起動した"):
+            m.check_side(self.context(), m.replace(case, gh=None), argv, self.sent_run(good, [create]), "old")
+
+        def refuse(ctx, case, result, side):
+            raise m.Failure("ケースの確かめ")
+        with self.assertRaisesRegex(m.Failure, "ケースの確かめ"):
+            m.check_side(self.context(), m.replace(case, check=refuse), argv, self.sent_run(good, [create]), "old")
+
+    def test_signal_runs_are_checked_against_sent_on_each_side(self):
+        m = module()
+        argv = ["--dir", "d", "--sha", self.SHA, "--branch", m.BRANCH, "--config-digest", "c"]
+        case = m.Case("t", "sigint-gh", 5, [], sent=(True, 2), gh={"create": {}}, kind="signal",
+                      signal=("pid", "SIGINT"), last="KeyboardInterrupt")
+        state = {"signals": ["dfl"], "mask": [], "fds": [[0, 0, "chr"]]}
+        good = f"refs/heads/{m.BRANCH} {self.SHA}\n"
+        saved = m.execute_signal, m.normalized
+        try:
+            m.normalized = lambda ctx, case, side, value: value
+            for wrong in (None, "old", "rust"):
+                m.execute_signal = lambda ctx, case, side, env, argv, checked=None: self.sent_run(
+                    "" if side == wrong else good, [dict(self.gh_call("pr", "create"), state=state)])
+                context = types.SimpleNamespace(notes=[])
+                with self.subTest(wrong):
+                    if wrong is None:
+                        m.run_signal_case(context, case, {}, argv, {})
+                        continue
+                    with self.assertRaisesRegex(m.Failure, f"t/{wrong}: 送り先の ref が期待と違う"):
+                        m.run_signal_case(context, case, {}, argv, {})
+        finally:
+            m.execute_signal, m.normalized = saved
+
+    def test_stdin_of_create_must_be_the_body(self):
+        m = module()
+        case = m.Case("t", "pr", 5, [])
+        check = m.check_body(b"abc")
+        check(None, case, result(calls=[{"act": "stdin", "pid": 1, "data": b"abc".hex()}]), "old")
+        for calls in ([], [{"act": "stdin", "pid": 1, "data": b"abd".hex()}],
+                      [{"act": "stdin", "pid": 1, "data": b"abc".hex()}] * 2):
+            with self.assertRaises(m.Failure):
+                check(None, case, result(calls=calls), "old")
+
+    def test_output_stays_visible_with_read_faults(self):
+        m = module()
+        for fault, expected in ((None, True), ("read:eio:1", True), ("fstat:eio:2,read:change:1", True),
+                                ("write1:budget:0", False), ("read:eio:1,write2:budget:0", False)):
+            with self.subTest(fault):
+                self.assertEqual(m.visible(m.Case("t", "body", 5, [], fault=fault)), expected)
+
+    def test_stopped_tells_a_stop_from_an_end(self):
+        m = module()
+        for code, stops in (("import os, signal; os.kill(os.getpid(), signal.SIGSTOP)", True), ("raise SystemExit(3)", False)):
+            process = subprocess.Popen([sys.executable, "-I", "-c", code])
+            try:
+                deadline = time.monotonic() + 60
+                seen = False
+                while not seen and process.returncode is None and time.monotonic() < deadline:
+                    seen = m.stopped(process)
+                    time.sleep(0.005)
+                self.assertEqual((seen, process.returncode), (stops, None if stops else 3))
+            finally:
+                if process.returncode is None:
+                    process.kill()
+                    process.wait()
+
+    def test_body_faults_that_do_not_work_fail(self):
+        m = module()
+        with tempfile.TemporaryDirectory(prefix="r4n-body-") as folder:
+            temp = Path(folder)
+            ctx = self.context(temp)
+            ctx.python = types.SimpleNamespace(path=sys.executable, real=os.path.realpath(sys.executable))
+            ctx.shim = m.build_shim(temp)
+            m.check_body_shim(ctx)
+            shutil.rmtree(temp / "body-probe")
+            saved = m.shim_env
+            try:
+                m.shim_env = lambda ctx, rule: {}
+                with self.assertRaisesRegex(m.Failure, "read:eio:1 が旧版の Python に効かない"):
+                    m.check_body_shim(ctx)
+                shutil.rmtree(temp / "body-probe")
+                m.shim_env = lambda ctx, rule: {} if "pause" in rule else saved(ctx, rule)
+                with self.assertRaisesRegex(m.Failure, "read:pause:2 が旧版の Python に効かない"):
+                    m.check_body_shim(ctx)
+            finally:
+                m.shim_env = saved
+
+    def test_fixtures_must_equal_the_regenerated_values(self):
+        m = module()
+        texts = {name: path.read_text(encoding="utf-8") for name, path in m.UNIT5_FIXTURES.items()}
+        given = {name: json.loads(text) for name, text in texts.items()}
+        for name, value in given.items():
+            self.assertEqual(m.unit5_fixture_text(value), texts[name])  # 字面も決まった形
+        saved = m.make_unit5_fixtures
+        ctx = types.SimpleNamespace(python=types.SimpleNamespace(path="x"))
+        try:
+            m.make_unit5_fixtures = lambda path, value: value
+            m.check_unit5_fixtures(ctx)
+            for name, key in (("unicode", "digit"), ("url", "cases"), ("json", "nests")):
+                def changed(path, value, name=name, key=key):
+                    value[name][key].pop()
+                    return value
+                m.make_unit5_fixtures = changed
+                with self.subTest(name), self.assertRaisesRegex(m.Failure, f"{name}.json"):
+                    m.check_unit5_fixtures(ctx)
+        finally:
+            m.make_unit5_fixtures = saved
+
+    def test_the_groups_hold_what_the_design_lists(self):
+        m = module()
+        cases = m.unit5_cases()
+        for group in m.UNIT_GROUPS[5]:
+            self.assertTrue(any(case.group == group for case in cases), group)
+        self.assertEqual({case.unit for case in cases}, {5})
+        nfkc = [case for case in cases if case.name.startswith("url-nfkc-")]
+        self.assertEqual(len(nfkc), 19)
+        repeats = {case.name: case.repeat for case in cases if case.signal and case.signal[0] == "group"}
+        self.assertEqual(repeats, {"sigint-gh-group-default": 20, "sigint-gh-group-catching": 20})
 
 
 if __name__ == "__main__":

@@ -11,9 +11,12 @@
 //!   - `short-fail:K`: 最初の書込みを K バイトで切り(K は 1 以上)、その後の書込みはすべて ENOSPC で失敗する。
 //!     最初の書込みが K バイト以下なら、切らずに通し、その後も失敗させない。
 //! - 対象 `read`(本文の `read`)。方式は `eio:N`(N 回目の `read` を EIO にする)・`change:N`(N 回目の `read` の後に
-//!   本文のファイルを書き換える)・`pause:N`(N 回目の `read` の前で止まり、信号を待つ)。N は 1 以上。単位 5 で当てる。
-//! - 対象 `fstat`(本文の 2 回目の `fstat`)。方式は `eio:N`(N は 1 以上。N 回目の、本文の 2 回目の `fstat`)。単位 5 で当てる。
+//!   本文のファイルを書き換える)・`pause:N`(N 回目の `read` の前で止まり、信号を待つ)。N は 1 以上。
+//! - 対象 `fstat`(本文の fd の `fstat`)。方式は `eio:N`(N 回目の `fstat` を EIO にする。N は 1 以上。旧版が本文の fd に
+//!   呼ぶのは 2 回で、読んだ後の確かめは `fstat:eio:2`)。
 use dev_workflow_platform::check_links as os;
+use dev_workflow_platform::publish_guard::{self as body, BodyStat, Errno};
+use std::os::fd::OwnedFd;
 use std::sync::{Mutex, OnceLock};
 
 const ENOSPC: i32 = 28;
@@ -194,4 +197,41 @@ pub fn write(fd: i32, data: &[u8]) -> Result<usize, i32> {
         }
         Method::Eio | Method::Change | Method::Pause => os::write(fd, data),
     }
+}
+
+/// 本文の対象の規則と、その対象への何回目の呼出しか(呼ぶたびに 1 つ進める)。規則が無ければ None。
+fn next_call(target: Target) -> Option<(Rule, u64)> {
+    let (installed, rule) = (INSTALLED.get()?, rule(target)?);
+    let mut states = installed
+        .states
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let state = &mut states[index(target)];
+    state.sequence += 1;
+    Some((rule, state.sequence))
+}
+
+/// 本文の `read` を 1 回呼ぶ(platform の `read_body`)。規則があれば、その回にだけ当てる。
+pub fn read_body(file: &OwnedFd, buffer: &mut [u8]) -> Result<usize, Errno> {
+    let hit = next_call(Target::Read)
+        .filter(|(rule, sequence)| *sequence == rule.count)
+        .map(|(rule, _)| rule.method);
+    match hit {
+        Some(Method::Eio) => return Err(Errno::IO),
+        Some(Method::Pause) => body::stop_self(),
+        _ => {}
+    }
+    let result = body::read_body(file, buffer);
+    if hit == Some(Method::Change) {
+        body::append_newline_to_body(file).expect("故障の規則 read:change の書き換え");
+    }
+    result
+}
+
+/// 本文の `fstat` を 1 回呼ぶ(platform の `fstat_body`)。規則があれば、その回だけ EIO にする。
+pub fn fstat_body(file: &OwnedFd) -> Result<BodyStat, Errno> {
+    if next_call(Target::Fstat).is_some_and(|(rule, sequence)| sequence == rule.count) {
+        return Err(Errno::IO);
+    }
+    body::fstat_body(file)
 }

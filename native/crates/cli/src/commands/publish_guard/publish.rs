@@ -1,16 +1,15 @@
 //! 旧版の `publish`(publish-guard.py:268-297)と、その前の確かめ。
 //!
-//! 単位 4 までで、`local_checked_sha`(:95-103)と、2 つの経路の分かれ道と、送る前の確かめ(push-only の
-//! :271-276、PR の :282-289。確かめの子による origin の判定と設定の確認値・push URL の確認値)と、送信(:278・:291)・
-//! 送り先の確かめ(`remote_checked` :149-161)・追跡設定(`set_tracking` :164-171)・push-only の経路の全体を作る。
-//! その後の段(PR の経路の本文の読み込みから後)へ入ると、標準エラーに `R4N の未実装の段: <段の名前>` と改行を出して
-//! 終了 99 にする(単位 5 で無くす)。
+//! `local_checked_sha`(:95-103)と、2 つの経路の分かれ道と、送る前の確かめ(push-only の :271-276、PR の :282-289。
+//! 確かめの子による origin の判定と設定の確認値・push URL の確認値)と、送信(:278・:291)・送り先の確かめ
+//! (`remote_checked` :149-161)・追跡設定(`set_tracking` :164-171)を作る。PR の経路の終わり(`created_pr_checked` と
+//! URL の出力。:295-296)は `created.rs` にある。
 use super::args::{Namespace, Value};
 use super::child::{self, Stop};
 use super::display;
 use super::helper::Helper;
 use super::legacy::{self, Context};
-use super::pyio::{Py, Which};
+use super::pyio::Py;
 use super::pyjson::chars;
 use super::pyjson::chars::PyStr;
 use super::pyjson::json::{self as pyjson, JsonFailure, JsonPolicy, PyJson};
@@ -77,7 +76,7 @@ fn falsy(value: Option<&Value>) -> bool {
 }
 
 /// `str.strip()`(Python の空白を両端から落とす)。
-fn strip(text: &[u32]) -> &[u32] {
+pub(super) fn strip(text: &[u32]) -> &[u32] {
     let start = text
         .iter()
         .position(|&code| !chars::is_space(code))
@@ -89,7 +88,7 @@ fn strip(text: &[u32]) -> &[u32] {
     &text[start..end.max(start)]
 }
 
-fn os_bytes(text: &[u32]) -> Vec<u8> {
+pub(super) fn os_bytes(text: &[u32]) -> Vec<u8> {
     chars::to_os_bytes(text).expect("引数は surrogateescape で戻せる")
 }
 
@@ -170,7 +169,7 @@ fn tool(
 }
 
 /// `dict.get(key)`(同じ鍵は後の値。`json.loads` の dict と同じ)。
-fn get<'a>(object: &'a [(Vec<u32>, PyJson)], key: &str) -> Option<&'a PyJson> {
+pub(super) fn get<'a>(object: &'a [(Vec<u32>, PyJson)], key: &str) -> Option<&'a PyJson> {
     let key = text::lit(key);
     object
         .iter()
@@ -266,7 +265,7 @@ fn config_checked(
 }
 
 /// Python の `str.splitlines()` の境目(改行の変換の後なので `\r\n` は来ない)。
-fn is_line_boundary(code: u32) -> bool {
+pub(super) fn is_line_boundary(code: u32) -> bool {
     matches!(
         code,
         0x0a | 0x0b | 0x0c | 0x0d | 0x1c | 0x1d | 0x1e | 0x85 | 0x2028 | 0x2029
@@ -409,16 +408,7 @@ fn set_tracking(context: &Context, directory: &[u8], branch: &[u32]) -> Result<(
     Ok(())
 }
 
-/// まだ作っていない段に入ったとき(終了 99)。段の名前は旧版の関数の名前。
-fn unfinished(py: &mut Py, stage: &str) -> u8 {
-    let line = format!("R4N の未実装の段: {stage}\n");
-    if let Some(stream) = py.stream(Which::Stderr) {
-        let _ = stream.write(line.as_bytes());
-    }
-    99
-}
-
-/// 旧版の `publish(args)` の、単位 4 までで作った所。戻り値は終了値(Stop は main が扱う)。
+/// 旧版の `publish(args)`。戻り値は終了値(Stop は main が扱う)。
 fn publish_inner(py: &mut Py, context: &Context, namespace: &Namespace) -> Result<u8, Stop> {
     let directory = match namespace.dir.as_ref() {
         Some(Value::Str(dir)) => os_bytes(dir),
@@ -483,7 +473,7 @@ fn publish_inner(py: &mut Py, context: &Context, namespace: &Namespace) -> Resul
     if namespace.set_upstream {
         set_tracking(context, &directory, branch)?;
     }
-    Ok(unfinished(py, "created_pr_checked"))
+    super::created::publish_created(py, context, &directory, namespace)
 }
 
 /// main の `try: return publish(args) except Failed as exc: print(str(exc), file=sys.stderr); return 1`(:321-325)。
@@ -492,6 +482,10 @@ pub fn publish(py: &mut Py, context: &Context, namespace: &Namespace) -> Result<
         Ok(code) => Ok(code),
         Err(Stop::Failed(message)) => {
             legacy::print_stderr(py, Site::FailedPrint, message.as_bytes())?;
+            Ok(1)
+        }
+        Err(Stop::FailedText(message)) => {
+            legacy::print_stderr(py, Site::FailedPrint, &text::encode_stderr(&message))?;
             Ok(1)
         }
         Err(Stop::Raised(raised)) => Err(raised),
