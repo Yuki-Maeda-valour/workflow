@@ -3062,7 +3062,7 @@ APIは [native/README.md](../native/README.md#issue本文の取得更新作成r4
 
 [Issue #494](https://github.com/Yuki-Maeda-valour/workflow/issues/494)で、旧版 `plugins/dev-workflow/skills/ship-task/scripts/check-process.py`(337行)と `loop-supervisor.py`(152行)と同じ結果を返す専用の部品を、開発用Rustソースへ実装した。
 2本は、品質コマンド(書式・型・テストなどの検査のコマンド)の子を監督し、子孫を最後まで止めて回収する。
-製品CLIの登録表(`native/crates/cli/src/commands/mod.rs`)・help・配布・既存の呼び出し元(`review-guard.py`・`loop.sh`)へは未接続であり、未配布である。配布は段階1b・プラグインv4.53.0のまま。
+製品CLIの登録表(`native/crates/cli/src/commands/mod.rs`)・help・配布・既存の呼び出し元(`review-guard.py`・`loop.sh`)へは未接続であり、未配布である。D2(#542)が広げた配る実行物にも入っていない。
 旧版・`plugins/` の下のテスト・版・`CHANGELOG.md` は変えていない。
 
 - 保証の範囲は広げない。
