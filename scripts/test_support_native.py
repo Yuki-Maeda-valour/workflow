@@ -718,8 +718,8 @@ class ProcessStateTest(unittest.TestCase):
         self.assertIn(state, ('S', 'R'))
 
 
-class SignalGroupTest(unittest.TestCase):
-    """support_proc の signal_group・group_gone(#532 の名前と形)。"""
+class SupportProcGroupTest(unittest.TestCase):
+    """support_proc の signal_group・group_gone(#532 の名前と形)。main の SignalGroupTest は support_native の方を確かめる。"""
 
     def test_a_group_is_signalled_and_then_gone(self):
         child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'], start_new_session=True)
