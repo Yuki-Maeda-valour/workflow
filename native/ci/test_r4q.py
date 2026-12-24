@@ -14,8 +14,10 @@
 """
 from __future__ import annotations
 
+import contextlib
 import ctypes
 import importlib.util
+import io
 import json
 import os
 import re
@@ -703,6 +705,226 @@ def open_ctx(rust):
     report = checker.check_python(python)
     return checker.open_context(os.path.realpath(rust), python, report, checker.LOCALE_OF[checker.platform_name()],
                                 base_for("ctx"))
+
+
+def writer_obs(result, **changes):
+    """群の外の書き手のケースの 1 つの組の観測(rc_side の形。結果のほかは決まった値)。"""
+    obs = {"exit": 0, "parent_stderr": b"", "result": result, "modes": {"recovery.json": None, "stdout": 0o644,
+                                                                      "stderr": 0o644},
+           "stdout": "@WRITER@", "stderr": b"", "leftover": 1}
+    obs.update(changes)
+    return obs
+
+
+def writer_dict(**values):
+    """群の外の書き手のケースの辞書の結果(既定は旧版の決まった辞書。values で欄の値を替え、None なら鍵を外す)。"""
+    pairs = []
+    for key, value in checker.writer_dict():
+        name = bytes.fromhex(key["str"]).decode()
+        if name in values:
+            if values[name] is None:
+                continue
+            value = values[name]
+        pairs.append([key, value])
+    return {"result": pairs}
+
+
+def writer_streams(size="12", tail=b"wwww", sha="0" * 64):
+    """群の外の書き手のケースの辞書の stdout_* の欄(伏せる前。check_streams に渡す形)。"""
+    return [[{"str": checker.hexs("stdout_sha256")}, {"str": checker.hexs(sha)}],
+            [{"str": checker.hexs("stdout_bytes")}, {"int": size}],
+            [{"str": checker.hexs("stdout_tail")}, {"bytes": tail.hex()}]]
+
+
+WRITER_ERROR_RESULT = {"error": {"type": "RecoveryError", "message": "停止後の品質出力が短くなった"}}
+
+
+class OutsideWriterTests(unittest.TestCase):
+    """群の外の書き手のケース(06:58。順序を決めない流し方): 組ごとに、条件を満たす辞書か旧版の出しうる誤りの
+    どちらでもよく、組どうしで形の一致は求めない。形のほかの欄と、同じ形どうしの全部は比べる(PR #552 の 2 回目の
+    PR 用の CI で、基準だけが誤りになって落ちた形)。"""
+
+    def test_dict_or_error_either_passes(self):
+        error, ok = writer_obs(dict(WRITER_ERROR_RESULT)), writer_obs(writer_dict())
+        self.assertEqual("誤り", checker.writer_kind(error["result"], "legacy×legacy"))
+        self.assertEqual("辞書", checker.writer_kind(ok["result"], "rust×rust"))
+        # 基準の固定期待は、どちらの形でもよい。
+        self.assertIsNone(checker.writer_expect(error))
+        self.assertIsNone(checker.writer_expect(ok))
+        # 基準が誤りで、ほかの組が辞書(とその逆)は合格。形を外したことを緩めた欄として数える。
+        for left, right in ((error, ok), (ok, error)):
+            relax = checker.Relax()
+            checker.compare_values(*checker.writer_pair(left, right, relax))
+            self.assertEqual({"群の外の書き手": 1}, relax.counts)
+        # 同じ形どうしは全部を比べる(外す欄は無い)。
+        for same in (error, ok):
+            relax = checker.Relax()
+            checker.compare_values(*checker.writer_pair(same, writer_obs(same["result"]), relax))
+            self.assertEqual({}, relax.counts)
+
+    def test_wrong_error_or_short_bytes_fails(self):
+        for error in ({"type": "RecoveryError", "message": "回収結果の照合に失敗"},
+                      {"type": "OSError", "message": "停止後の品質出力が短くなった"}):
+            with self.subTest(error=error), self.assertRaisesRegex(checker.Failure, "旧版の出しうる文でない"):
+                checker.writer_kind({"error": error}, "rust×rust")
+            with self.subTest(expect=error):
+                self.assertIsNotNone(checker.writer_expect(writer_obs({"error": error})))
+        self.assertIsNotNone(checker.writer_expect(writer_obs(writer_dict(returncode={"int": "1"}))))
+        # 辞書の stdout_bytes が、始めの印の時点で書いた長さ(10)より短ければ不合格。
+        params = {"outside_writer": 10, "keep": 4}
+        files = {"stdout": b"o" * 10 + b"w" * 30}
+        for size, fails in (("9", True), ("10", False), ("34", False)):
+            result = writer_streams(size=size)
+            with self.subTest(size=size):
+                if fails:
+                    with self.assertRaisesRegex(checker.Failure, "始めの長さより短い"):
+                        checker.check_streams(None, params, result, files, False, checker.Relax(), "rust×rust")
+                else:
+                    checker.check_streams(None, params, result, files, False, checker.Relax(), "rust×rust")
+                    self.assertEqual({"int": "@WRITER@"}, checker.pair_value(result, "stdout_bytes"))
+
+    def test_stdout_is_checked_against_the_legacy_range_before_masking(self):
+        # 06:58 の残りうる物の範囲: ファイルと stdout_tail は o と w だけ、stdout_bytes は始めの長さ以上で最後の
+        # ファイルの長さ以下、stdout_sha256 は 64 桁の小文字の 16 進。伏せる前に確かめる。
+        params = {"outside_writer": 10, "keep": 4}
+        files = {"stdout": b"o" * 6 + b"w" * 9}
+        self.assertEqual({ord("o"): 6, ord("w"): 9}, checker.writer_file_counts(files["stdout"], 10, "rust×rust"))
+        for content in (b"oooooooooox", b"ooooo\0wwww", b"ooooooooooe"):
+            with self.subTest(content=content), self.assertRaisesRegex(checker.Failure, "o と w のほかのバイト"):
+                checker.writer_file_counts(content, 10, "rust×rust")
+        # ファイルの長さは、始めの印の時点で書いた長さ(10)以上(ちょうど 10 は合格)。
+        self.assertEqual({ord("o"): 10, ord("w"): 0}, checker.writer_file_counts(b"o" * 10, 10, "rust×rust"))
+        for content in (b"", b"o" * 9):
+            with self.subTest(content=content), self.assertRaisesRegex(checker.Failure, "始めの長さ 10 より短い"):
+                checker.writer_file_counts(content, 10, "rust×rust")
+        checker.check_streams(None, params, writer_streams(size="15", tail=b"owww"), files, False, checker.Relax(),
+                              "rust×rust")
+        for result, word in ((writer_streams(size="15", tail=b"owwx"), "stdout_tail"),
+                             (writer_streams(size="12", tail=b"ww"), "stdout_tail"),
+                             (writer_streams(size="16"), "最後のファイルの長さ"),
+                             (writer_streams(size="1x"), "整数でない"),
+                             (writer_streams(sha="xyz"), "16 進でない"),
+                             (writer_streams(sha="A" * 64), "16 進でない"),
+                             (writer_streams(sha="0" * 63), "16 進でない")):
+            with self.subTest(word=word, result=result), self.assertRaisesRegex(checker.Failure, word):
+                checker.check_streams(None, params, result, files, False, checker.Relax(), "rust×rust")
+        with self.assertRaisesRegex(checker.Failure, "stdout のファイルが無い"):
+            checker.check_streams(None, params, writer_streams(), {}, False, checker.Relax(), "rust×rust")
+
+    def test_fields_besides_the_form_are_still_compared(self):
+        error, ok = writer_obs(dict(WRITER_ERROR_RESULT)), writer_obs(writer_dict())
+        # 形が違っても、ほかの欄(権限・stderr・残ったプロセスの数・終了値)は全部を比べる。
+        for changes in ({"modes": {"recovery.json": None, "stdout": 0o600, "stderr": 0o644}}, {"stderr": b"x"},
+                        {"leftover": 0}, {"exit": 1}):
+            with self.subTest(changes=changes), self.assertRaises(checker.Failure):
+                checker.compare_values(*checker.writer_pair(error, writer_obs(writer_dict(), **changes),
+                                                            checker.Relax()))
+        # 辞書どうしは、伏せた欄のほか(stderr_sha256・returncode)も比べる。
+        for other in (writer_dict(stderr_sha256={"str": "ff"}), writer_dict(returncode={"int": "3"})):
+            with self.subTest(other=other), self.assertRaises(checker.Failure):
+                checker.compare_values(*checker.writer_pair(ok, writer_obs(other), checker.Relax()))
+
+    def test_dict_is_checked_against_the_fixed_dict_when_the_base_is_an_error(self):
+        # 基準が誤りで形が違うと、writer_pair は結果の欄を外す。辞書になった組(Rust を含む)は、writer_kind が
+        # 旧版の決まった辞書と全部比べる(決まった欄の値・鍵の有無・鍵の並び)。
+        self.assertEqual("辞書", checker.writer_kind(writer_dict(), "rust×rust"))
+        swapped = writer_dict()
+        swapped["result"][0], swapped["result"][1] = swapped["result"][1], swapped["result"][0]
+        extra = writer_dict()
+        extra["result"].append([{"str": checker.hexs("extra")}, {"int": "1"}])
+        for name, wrong in (("returncode", writer_dict(returncode={"int": "3"})),
+                            ("recovery_scope", writer_dict(recovery_scope={"str": checker.hexs("owned-descendants")})),
+                            ("timed_out", writer_dict(timed_out={"bool": True})),
+                            ("signal の鍵が無い", writer_dict(signal=None)), ("鍵の並び", swapped),
+                            ("余分な鍵", extra), ("stderr_bytes", writer_dict(stderr_bytes={"int": "1"}))):
+            with self.subTest(name=name):
+                with self.assertRaisesRegex(checker.Failure, "旧版の決まった辞書と違う"):
+                    checker.writer_kind(wrong, "rust×rust")
+                self.assertIsNotNone(checker.writer_expect(writer_obs(wrong)))
+
+
+def writer_data(size="12", tail=b"wwww", sha="0" * 64, **values):
+    """群の外の書き手のケースで比べる親が出す辞書(伏せる前。stdout_* の欄は writer_streams の値)。"""
+    streams = {bytes.fromhex(key["str"]).decode(): value for key, value in writer_streams(size, tail, sha)}
+    return writer_dict(**{**streams, **values})
+
+
+class OutsideWriterWiringTests(unittest.TestCase):
+    """群の外の書き手のケースの確かめ(writer_kind・writer_file_counts・writer_pair・値の記録)が、rc_side と case_rc で
+    実際に呼ばれること。本物のケースの設定で流し、親の起動(launch)だけを、決めた結果とファイルを置く物に替える。"""
+
+    def setUp(self):
+        self.case = {case.id: case for case in checker.rc_cases()}["rc-posix-outside-writer-rust-rust"]
+        self.dir = base_for("writer")
+        self.addCleanup(checker.remove_tree, self.dir)
+        self.ctx = checker.Ctx(rust="rust", rust_head=["rust"], python=PYTHON, stdlib="/stdlib", temp=self.dir,
+                               probe="probe", locale="C.UTF-8", token=f"r4qmark-writer-{os.getpid()}")
+
+    def side(self, data, stdout):
+        """rc_side を 1 回流す。戻り値は (観測, 出した記録)。stdout が None なら、出力のファイルを作らない。"""
+        case_dir = tempfile.mkdtemp(dir=self.dir)
+        if "error" in data:  # 比べる親は、誤りの文を 16 進で出す
+            data = {"error": dict(data["error"], message=checker.hexs(data["error"]["message"]))}
+
+        def launch(ctx, argv, **options):
+            os.write(options["stdout"], json.dumps(data).encode())
+            if stdout is not None:
+                Path(case_dir, "control", "stdout").write_bytes(stdout)
+            Path(case_dir, "control", "stderr").write_bytes(b"")
+            return checker.Run(0, 0, 0.0, 0.0)
+        text = io.StringIO()
+        with mock.patch.object(checker, "launch", launch), contextlib.redirect_stdout(text):
+            obs = checker.rc_side(self.ctx, self.case, "rust", "rust", case_dir, self.ctx.token, checker.Relax())
+        return obs, text.getvalue()
+
+    def test_rc_side_accepts_and_records_both_forms(self):
+        content = b"o" * 10 + b"w" * 5
+        obs, text = self.side(writer_data(sha="ab" * 32), content)
+        self.assertEqual(writer_dict(), obs["result"])
+        self.assertEqual("@WRITER@", obs["stdout"])
+        # 伏せる前の 3 つの値と、最後のファイルの長さと数と、結果の形を、組の名前を付けて出す。
+        for line in (f"  記録(rust×rust): 群の外の書き手のケースの辞書の stdout_sha256 {'ab' * 32}・stdout_bytes 12・"
+                     "stdout_tail b'wwww'\n",
+                     "  記録(rust×rust): 群の外の書き手のケースの結果は辞書\n",
+                     "  記録(rust×rust): 群の外の書き手の後の stdout のファイル 15 バイト(o 10・w 5)・"):
+            self.assertIn(line, text)
+        obs, text = self.side(WRITER_ERROR_RESULT, content)
+        self.assertEqual(WRITER_ERROR_RESULT, obs["result"])
+        self.assertIn("  記録(rust×rust): 群の外の書き手のケースの結果は誤り\n", text)
+        self.assertNotIn("stdout_sha256", text)
+        self.assertEqual({"辞書": 1, "誤り": 1}, self.ctx.writer_outcomes)
+
+    def test_rc_side_rejects_a_wrong_result_or_file(self):
+        content = b"o" * 10 + b"w" * 5
+        other = {"error": {"type": "RecoveryError", "message": "回収結果の照合に失敗"}}
+        for name, data, stdout, word in (
+                ("誤った辞書", writer_data(returncode={"int": "3"}), content, "旧版の決まった辞書と違う"),
+                ("誤った誤りの文", other, content, "旧版の出しうる文でない"),
+                ("辞書でほかのバイト", writer_data(), content + b"x", "o と w のほかのバイト"),
+                ("誤りでほかのバイト", WRITER_ERROR_RESULT, content + b"x", "o と w のほかのバイト"),
+                ("辞書で短いファイル", writer_data(size="9"), b"o" * 9, "始めの長さより短い"),
+                ("誤りで短いファイル", WRITER_ERROR_RESULT, b"o" * 9, "始めの長さ 10 より短い"),
+                ("誤りでファイルが無い", WRITER_ERROR_RESULT, None, "stdout のファイルが無い")):
+            with self.subTest(name=name), self.assertRaisesRegex(checker.Failure, word):
+                self.side(data, stdout)
+
+    def test_case_rc_does_not_compare_the_form_across_pairs(self):
+        error, ok = writer_obs(WRITER_ERROR_RESULT), writer_obs(writer_dict())
+
+        def run(base, observed):
+            self.ctx.bases.clear()
+            os.makedirs(os.path.join(self.dir, "c"), exist_ok=True)
+            relax = checker.Relax()
+            with mock.patch.object(checker, "rc_side", side_effect=[base, observed]) as side:
+                checker.case_rc(self.ctx, self.case, relax)
+            self.assertEqual([("legacy", "legacy"), ("rust", "rust")], [call.args[2:4] for call in side.call_args_list])
+            return relax.counts
+        self.assertEqual({"群の外の書き手": 1}, run(error, ok))
+        self.assertEqual({"群の外の書き手": 1}, run(ok, error))
+        self.assertEqual({}, run(ok, writer_obs(writer_dict())))
+        # 形が違っても、結果のほかの欄の違いは不合格。
+        with self.assertRaisesRegex(checker.Failure, "leftover"):
+            run(error, writer_obs(writer_dict(), leftover=0))
 
 
 def load_gen_injected():

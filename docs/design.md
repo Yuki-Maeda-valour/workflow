@@ -2512,7 +2512,7 @@ R4Q で認めた旧版との差は、`__CF_USER_TEXT_ENCODING`(02:41)と、閉�
   - CI は `actions/setup-python` の 3.10.11 を使う。4機種(Linux 2種・Mac 2種)の確かめで、標準ライブラリの固定の一覧66件が本家と同じだった。Linux 2種は pidfd があり、Mac 2種は pidfd が無い(Mac では使わない)。
 - 必須のケースの件数: Linux は832件。内訳は、前提の strerror の確かめ1・差し替え(`inj-`)198・`ls-` 75・`cp-` 46・`rc-` 408・`probe-` 72・`py-` 29・`loop-` 3。Mac は589件。Linux の832件から Linux の方式の248件(`rc-linux-*` 212件・`probe-linux-*` 36件)を外し、Mac だけの5件(`ls-mac-setup` 1件・`rc-linux-reject-*` 4件)を足した数である(832−248+5=589)。Mac で流さない閉じた一覧の `ls-` の37件は、一覧に残して未実施として数える。Mac で出るはずの未実施は、`ls-` 37件・`py-stderr-devfull` 1件と、条件つきの `rc-posix-directory-non-utf8-*` 4件(UTF-8 でない名前を作れないとき)と `rc-posix-anchor-killed-after-notice-*` 4件(pause に入ったことを期限内に確かめられないとき)まで。Mac の589件は、PR #552 の1回目の PR 用の CI(Native の run 45962269782)で Mac 2台とも流した。固定期待の OS 依存などで落ちたので直した。直した後の結果は Issue #494 と PR の本文に書く。
 - ケースの一覧は、件数と SHA-256 を比較器の `CASE_LIST` に固定している。欠けと重なりは不合格にする。
-- 自己検査の件数: 47件。
+- 自己検査の件数: 55件。
 - 比較は、テストの引数 `--r4q-compare` を付けたときだけ流れる。`--r4q-compare` を付けない `cargo test --locked`(CI の `build`)では、`R4Q の比較は流していない: ` で始まる1行を出して終了0になる。この1行は比較の合格に数えない。
 - CI では必須ジョブ `r4q`(`build` の後・Linux 2種・Mac 2種)で流す(2026-11-12 12:59 の決定)。`distribution` の `needs` には入れず、Mac 共通の実行物は比べないので、`combine` の後のジョブは作らない。ジョブの上限はいま60分、`build.py` の `R4Q_TIMEOUT` は3300秒である。CI の4機種の所要時間と、ジョブ `r4q` の上限をこの値に決めた理由は、Issue #494 と PR の本文に書く。作業機の Linux x86_64 の所要時間は [testing.md](testing.md#r4qの比較) にある。
 

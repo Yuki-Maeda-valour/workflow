@@ -93,7 +93,7 @@ RELAXED = (
     "SIGINT の呼出履歴",  # SIGINT で中断した呼出履歴の途中の行(22:31)
     "nonce",  # 親が作る nonce(22:31)
     "pid",  # KeyError の pid・品質コマンドが見る pid と pgid と sid(06:58)
-    "群の外の書き手",  # *_sha256・*_tail・最後のファイル(06:58)
+    "群の外の書き手",  # stdout_sha256・stdout_bytes(上下限と形は確かめる)・stdout_tail・最後の stdout のファイル・辞書か誤りか(06:58)
     "TERM の回数",  # 実プロセスの TERM を送り直す回数(22:31)
     "__CF_USER_TEXT_ENCODING",  # Mac の品質コマンドが見る値(02:41)
     "閉じた fd 0〜2",  # 監督を直接起動して閉じた fd 0〜2(08:55)
@@ -183,6 +183,8 @@ class Ctx:
     notes: list = field(default_factory=list)
     # 旧版の Python(python)を起動したときに、品質コマンドが読む親の argv の 1 つ目(find_legacy_exec で確かめた値)。
     legacy_exec: str = ""
+    # 群の外の書き手のケースで、組ごとの結果が辞書・誤りのどちらだったかの件数(06:58。記録して出す)。
+    writer_outcomes: dict = field(default_factory=dict)
 
 
 def platform_name():
@@ -1472,15 +1474,17 @@ def rc_side(ctx, case, parent, monitor, case_dir, token, relax):
             nonces.add(check_nonce(bytes.fromhex(value["str"]).decode("utf-8", "surrogatepass"), f"{parent} の辞書"))
             value["str"] = "@NONCE@"
             relax.add("nonce")
-        check_streams(ctx, params, result, files, legacy_monitor, relax, parent)
+        check_streams(ctx, params, result, files, legacy_monitor, relax, f"{parent}×{monitor}")
     else:
         message = bytes.fromhex(data["error"]["message"]).decode("utf-8", "surrogatepass")
         if parent == "legacy" and monitor in ("legacy", "rust", "fake"):
             message = normalize_timeout_text(ctx, message, relax, monitor)
         data["error"]["message"] = message
-        if params.get("outside_writer") and data["error"]["message"] != "停止後の品質出力が短くなった":
-            raise Failure(f"群の外の書き手のケースの誤りが、旧版の出しうる文でない: {data['error']['message']}")
     obs["result"] = data
+    if params.get("outside_writer"):
+        kind = writer_kind(data, f"{parent}×{monitor}")
+        ctx.writer_outcomes[kind] = ctx.writer_outcomes.get(kind, 0) + 1
+        print(f"  記録({parent}×{monitor}): 群の外の書き手のケースの結果は{kind}", flush=True)
     record_path = os.path.join(directory, "recovery.json")
     # 記録(旧版は O_EXCL・0o600)と出力のファイル(旧版は open('w+b') の 0o666)の権限。umask は両側で同じ。
     obs["modes"] = {name: file_mode(os.path.join(directory, name)) for name in ("recovery.json", "stdout", "stderr")}
@@ -1497,9 +1501,13 @@ def rc_side(ctx, case, parent, monitor, case_dir, token, relax):
         obs["record"] = raw
     elif os.path.lexists(record_path):
         obs["record"] = ("種類", stat.S_IFMT(os.lstat(record_path).st_mode))
+    if params.get("outside_writer") and "stdout" not in files:
+        raise Failure(f"{parent}×{monitor}: 群の外の書き手のケースで、stdout のファイルが無い")
     for name, content in files.items():
         if params.get("outside_writer") and name == "stdout":
-            print(f"  記録({parent}×{monitor}): 群の外の書き手の後の stdout のファイル {len(content)} バイト・"
+            counts = writer_file_counts(content, params["outside_writer"], f"{parent}×{monitor}")
+            print(f"  記録({parent}×{monitor}): 群の外の書き手の後の stdout のファイル {len(content)} バイト"
+                  f"(o {counts[ord('o')]}・w {counts[ord('w')]})・"
                   f"sha256 {hashlib.sha256(content).hexdigest()}", flush=True)
             obs[name] = "@WRITER@"
             relax.add("群の外の書き手")
@@ -1543,7 +1551,7 @@ def rc_side(ctx, case, parent, monitor, case_dir, token, relax):
     return obs
 
 
-def check_streams(ctx, params, result, files, legacy_monitor, relax, parent):
+def check_streams(ctx, params, result, files, legacy_monitor, relax, where):
     """辞書の *_sha256・*_bytes・*_tail が出力のファイルと合うこと。旧版の監督の出力に固定名があれば、
     固定名にした中身から値を作り直す(固定名の欄の派生)。群の外の書き手は 06:58 の規則。"""
     keep = params.get("keep", 0)
@@ -1552,9 +1560,7 @@ def check_streams(ctx, params, result, files, legacy_monitor, relax, parent):
         if sha is None:
             continue
         if params.get("outside_writer") and name == "stdout":
-            size = pair_value(result, "stdout_bytes")
-            if size is None or int(size["int"]) < params["outside_writer"]:
-                raise Failure(f"{parent}: 群の外の書き手のケースで stdout_bytes が始めの長さより短い: {size}")
+            check_writer_streams(result, files, params, where)
             for item_name in ("stdout_sha256", "stdout_tail", "stdout_bytes"):
                 item = pair_value(result, item_name)
                 if item is not None:
@@ -1564,14 +1570,14 @@ def check_streams(ctx, params, result, files, legacy_monitor, relax, parent):
             continue
         content = files.get(name)
         if content is None:
-            raise Failure(f"{parent}: 辞書に {name}_sha256 があるのに、出力のファイルが無い")
+            raise Failure(f"{where}: 辞書に {name}_sha256 があるのに、出力のファイルが無い")
         if bytes.fromhex(sha["str"]).decode() != hashlib.sha256(content).hexdigest():
-            raise Failure(f"{parent}: {name}_sha256 が出力のファイルの SHA-256 と違う")
+            raise Failure(f"{where}: {name}_sha256 が出力のファイルの SHA-256 と違う")
         if keep:
             size = pair_value(result, name + "_bytes")
             tail = pair_value(result, name + "_tail")
             if size != {"int": str(len(content))} or tail != {"bytes": content[-keep:].hex()}:
-                raise Failure(f"{parent}: {name}_bytes・{name}_tail が出力のファイルと違う")
+                raise Failure(f"{where}: {name}_bytes・{name}_tail が出力のファイルと違う")
         if legacy_monitor:
             fixed = fixed_names(ctx, content, Relax())
             if fixed != content:
@@ -1618,8 +1624,10 @@ def case_rc(ctx, case, relax):
             observed = rc_side(ctx, case, parent, monitor, case_dir, ctx.token, relax)
         finally:
             clear(case_dir)
-        compare_values(base, observed, f"旧版の親×{'偽の' if monitor == 'fake' else '旧版の'}監督(基準)と "
-                                       f"{parent}×{monitor} ")
+        left, right = (writer_pair(base, observed, relax) if case.params.get("outside_writer")
+                       else (base, observed))
+        compare_values(left, right, f"旧版の親×{'偽の' if monitor == 'fake' else '旧版の'}監督(基準)と "
+                                    f"{parent}×{monitor} ")
         check = case.params.get("check")
         if check is not None:
             problem = check(observed)
@@ -1649,6 +1657,114 @@ def rc_expect(kind, value=None, message=None):
             return f"誤りの文 {data['error']['message']!r}(期待の頭 {message!r})"
         return None
     return check
+
+
+# 群の外の書き手のケース(06:58。順序を決めない流し方)で、旧版の出しうる誤り。書き手が親の seek(0) で動いた
+# ファイルの位置を共有するので、計った長さを読み切る前に EOF になる回がある。
+WRITER_SHORT = "停止後の品質出力が短くなった"
+WRITER_ERROR = {"type": "RecoveryError", "message": WRITER_SHORT}
+
+
+# 群の外の書き手のケースの stdout に書かれうるバイト(r4q_probe.c の --write-stdout の o と writer の w)。旧版は
+# このファイルを open('w+b') で 1 回だけ切り詰め(check-process.py:242)、measure_stream(:215-230)は読むだけで
+# 書かず、ほかに stdout へ書く所が無い。書き手は親の seek(0) で動いた位置に書くが、位置はファイルの終わりを
+# 越えないので、穴(0 のバイト)もできない。
+WRITER_BYTES = b"ow"
+HEX64 = re.compile(r"[0-9a-f]{64}")
+
+
+def writer_file_counts(content, floor, where):
+    """最後の stdout のファイルが o と w だけで、始めの印の時点で書いた長さ(floor)以上であることを確かめ、バイトごとの
+    数を返す(06:58 の残りうる物の範囲)。ファイルは開くときにしか切り詰めず、書き手は始めの長さの後に動くので、
+    結果が辞書でも誤りでも短くならない。"""
+    if len(content) < floor:
+        raise Failure(f"{where}: 群の外の書き手のケースの stdout のファイルの長さ {len(content)} が、"
+                      f"始めの長さ {floor} より短い")
+    other = sorted(set(content) - set(WRITER_BYTES))
+    if other:
+        raise Failure(f"{where}: 群の外の書き手のケースの stdout のファイルに、o と w のほかのバイトがある: "
+                      f"{bytes(other[:10])!r}")
+    return {byte: content.count(byte) for byte in WRITER_BYTES}
+
+
+def check_writer_streams(result, files, params, where):
+    """群の外の書き手のケースの辞書の stdout_* を、伏せる前に旧版の取りうる範囲で確かめ、値を記録する(06:58)。
+    stdout_bytes は始めの長さ以上で、最後のファイルの長さ以下(ファイルは伸びるだけ)。stdout_tail は o と w だけで、
+    長さは keep と stdout_bytes の小さい方。stdout_sha256 は 64 桁の小文字の 16 進。"""
+    content = files.get("stdout")
+    if content is None:
+        raise Failure(f"{where}: 群の外の書き手のケースで、stdout のファイルが無い")
+    size = pair_value(result, "stdout_bytes")
+    if size is None or set(size) != {"int"} or not size["int"].isdigit():
+        raise Failure(f"{where}: 群の外の書き手のケースの stdout_bytes が整数でない: {size}")
+    if int(size["int"]) < params["outside_writer"]:
+        raise Failure(f"{where}: 群の外の書き手のケースで stdout_bytes が始めの長さより短い: {size}")
+    if int(size["int"]) > len(content):
+        raise Failure(f"{where}: 群の外の書き手のケースで stdout_bytes が最後のファイルの長さ {len(content)} より長い: "
+                      f"{size}")
+    tail = pair_value(result, "stdout_tail")
+    raw = bytes.fromhex(tail["bytes"]) if tail is not None and set(tail) == {"bytes"} else None
+    want = min(params.get("keep", 0), int(size["int"]))
+    if raw is None or len(raw) != want or set(raw) - set(WRITER_BYTES):
+        raise Failure(f"{where}: 群の外の書き手のケースの stdout_tail が、o と w だけの {want} バイトでない: {tail}")
+    sha = pair_value(result, "stdout_sha256")
+    text = bytes.fromhex(sha["str"]).decode("utf-8", "replace") if sha is not None and set(sha) == {"str"} else None
+    if text is None or not HEX64.fullmatch(text):
+        raise Failure(f"{where}: 群の外の書き手のケースの stdout_sha256 が 64 桁の小文字の 16 進でない: {sha}")
+    print(f"  記録({where}): 群の外の書き手のケースの辞書の stdout_sha256 {text}・stdout_bytes {size['int']}・"
+          f"stdout_tail {raw!r}", flush=True)
+
+
+def writer_dict():
+    """群の外の書き手のケースで旧版が返す辞書(check-process.py:210-212 の posix_command の辞書と、:250-255 の
+    run_command が足す出力の欄。keep=4)。check_streams が範囲を確かめて伏せた stdout_sha256・stdout_bytes・
+    stdout_tail のほかは決まった値で、鍵の並びも決まっている(PR #552 の 2 回目の PR 用の CI のログの辞書と同じ)。
+    品質コマンドは stderr に書かないので、stderr の欄は空のファイルの値。"""
+    def pair(name, value):
+        return [{"str": hexs(name)}, value]
+    return [pair("clean", {"bool": True}), pair("returncode", {"int": "0"}), pair("timed_out", {"bool": False}),
+            pair("signal", {"int": "0"}), pair("recovery_method", {"str": hexs("posix-process-group")}),
+            pair("recovery_scope", {"str": hexs("original-process-group-only")}),
+            pair("stdout_sha256", {"str": "@WRITER@"}), pair("stdout_bytes", {"int": "@WRITER@"}),
+            pair("stdout_tail", {"bytes": "@WRITER@"}),
+            pair("stderr_sha256", {"str": hexs(hashlib.sha256(b"").hexdigest())}), pair("stderr_bytes", {"int": "0"}),
+            pair("stderr_tail", {"bytes": ""})]
+
+
+def writer_kind(data, where):
+    """群の外の書き手のケースの 1 つの組の結果が、06:58 の 2 つの形のどちらかを確かめて返す(辞書・誤り)。
+    辞書は、check_streams が stdout_* の範囲を確かめて伏せた後に、旧版の決まった辞書(writer_dict。
+    鍵の有無と並びを含む)と全部が同じでなければ不合格。組どうしで形が違うと writer_pair が結果の欄を外すので、
+    辞書になった組は、どの組もここで決まった値と比べる。誤りは型と文の全部が WRITER_ERROR でなければ不合格。"""
+    if "result" in data:
+        if data["result"] != writer_dict():
+            raise Failure(f"{where}: 群の外の書き手のケースの辞書が、旧版の決まった辞書と違う: {short(data['result'])}")
+        return "辞書"
+    if data.get("error") != WRITER_ERROR:
+        raise Failure(f"{where}: 群の外の書き手のケースの誤りが、旧版の出しうる文でない: {data.get('error')}")
+    return "誤り"
+
+
+def writer_pair(base, observed, relax):
+    """群の外の書き手のケースの比べる形(06:58)。組どうしで辞書か誤りかの一致は求めない。両方が同じ形なら全部を
+    比べ(辞書どうしは check_streams が伏せた欄のほかの全部、誤りどうしは型と文の全部)、形が違うときだけ結果の欄を
+    外して、ほかの欄を全部比べる(結果は writer_kind で組ごとに確かめてある)。"""
+    if ("result" in base["result"]) == ("result" in observed["result"]):
+        return base, observed
+    relax.add("群の外の書き手")
+    return ({key: value for key, value in base.items() if key != "result"},
+            {key: value for key, value in observed.items() if key != "result"})
+
+
+def writer_expect(obs):
+    """群の外の書き手のケースの基準の固定期待: 旧版の決まった辞書(writer_dict)か、WRITER_ERROR の誤り(どちらでも
+    よい)。"""
+    data = obs["result"]
+    if "result" in data:
+        return None if data["result"] == writer_dict() else f"辞書が旧版の決まった辞書と違う: {short(data['result'])}"
+    if data.get("error") != WRITER_ERROR:
+        return f"誤り {data.get('error')}(期待は旧版の決まった辞書か、RecoveryError: {WRITER_SHORT})"
+    return None
 
 
 # ---- 動き(run_command の途中の操作) ----
@@ -2226,7 +2342,7 @@ def rc_cases():
         else ok("RecoveryError", message=MAC_EPERM))
     add("outside-writer", "posix", probe_cmd("--write-stdout", "10", "--grandchild", "writer", "--grandchild-pid",
                                              "@D@/grand", "--exit", "0"), keep=4, outside_writer=10,
-        leftover_ok=True, expect=ok("ok", 0))
+        leftover_ok=True, expect=writer_expect)
     if MAC:
         add("reject", "linux", ["true", "@T@"], expect=ok("RecoveryError", message="Linux の監督に必要な pidfd がない"))
     rc_fake_cases(add)
@@ -2608,6 +2724,9 @@ def main(argv=None):
             print("未実施の理由(成功に数えない): " + "・".join(f"{r} {n} 件" for r, n in reasons.items()), flush=True)
         if MAC:
             print(f"Mac で流さない ls- のケース(固定の一覧): {len(MAC_SKIPPED_LS)} 件", flush=True)
+        if ctx.writer_outcomes:
+            print("群の外の書き手のケースの結果(組ごと。06:58 で一致を求めない): " + "・".join(
+                f"{kind} {ctx.writer_outcomes.get(kind, 0)} 件" for kind in ("辞書", "誤り")), flush=True)
         print(f"子の実行: {ctx.executions} 回", flush=True)
         status = final_status(outcomes, [case.id for case in cases])
         if status:
