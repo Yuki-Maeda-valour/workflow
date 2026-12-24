@@ -1,13 +1,16 @@
 """起動前の管理入口と、終了・再開時の設定先読みに対する回帰。"""
 import ctypes
 import fcntl
+import hashlib
 import importlib.util
 import json
 import os
 from pathlib import Path
 import re
+import resource
 import shlex
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -531,7 +534,8 @@ cmp -s "$REC/last-before.json" "$SD/last-verified.json" || { cat "$OUT"; exit 82
                     end = source.index('\n}\n', start)
                     function = source[start:end]
                     point = '--max-seconds "$STATE_MAX_SECONDS")" || rc=$?\n'
-                    self.assertEqual(function.count(point), 1)
+                    # D2(#542): rust の枝と legacy の枝(旧版の字面)に 1 つずつある。流れる方の後に差し込む。
+                    self.assertEqual(function.count(point), 2)
                     action = (point + '  if [ "$ITER_COUNT" = 2 ]; then\n'
                               '    cp "$LAST_VERIFIED" "$SELFTEST_PROMOTION_CAPTURE/last-before.json"\n'
                               '    python3 -c \'import json,sys; p=sys.argv[1]; v=json.load(open(p)); '
@@ -1127,6 +1131,356 @@ echo "rc=$rc"
                 result, log, fds = self.run_pair(bash, FAKE_GUARD='killed', FAKE_AUX='slow')
                 self.assertEqual(result.stdout.strip(), 'rc=1', (bash, result.stderr))
                 self.assertNotIn('Broken pipe', result.stderr)
+
+
+LOOP_SH = ROOT / 'plugins/dev-workflow/skills/ship-task/scripts/loop.sh'
+LOADER_LINE = 'ERROR [environment-guard] 保持した検査用コピーを安全に実行できない\n'.encode()
+NATIVE_LINE = 'ERROR [dev-workflow] 保持した実行ファイルを安全に起動できない\n'.encode()
+SIGNALS = ('SIGALRM', 'SIGINT', 'SIGPIPE', 'SIGXFSZ')
+
+
+def loop_heredoc(text, name):
+    """loop.sh の `read -r -d '' <名前> <<'PY' || true` の本文(bash の read と同じく前後の空白と改行を除く)。"""
+    start = f"\nread -r -d '' {name} <<'PY' || true\n"
+    if text.count(start) != 1:
+        raise AssertionError(f'loop.sh に {name} の字面がちょうど 1 か所ない')
+    return text.split(start, 1)[1].split('\nPY\n', 1)[0].strip(' \t\n')
+
+
+def loop_function(text, name):
+    if text.count('\n' + name + '() {') != 1:
+        raise AssertionError(f'loop.sh に関数 {name} がちょうど 1 つない')
+    return name + '() {' + text.split('\n' + name + '() {', 1)[1].split('\n}\n', 1)[0] + '\n}\n'
+
+
+@unittest.skipUnless(sys.platform.startswith('linux'), 'memfd を使う(Linux だけ)')
+class NativeLoaderTests(unittest.TestCase):
+    """D2(#542)の新しい読み込み器(loop.sh の NATIVE_LOADER)の単体の検査。製品の代わりに、手元の道具(cat・ls・bash)の
+    実体をコピーして、その SHA-256 を保持値として渡す。止め所や記録は、本番の字面に足さず、テストの側の前置き(prelude)か、
+    テストの側のわざと壊したコピーで作る。"""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.text = LOOP_SH.read_text(encoding='utf-8')
+        cls.loader = loop_heredoc(cls.text, 'NATIVE_LOADER')
+        cls.tmp = tempfile.TemporaryDirectory(prefix='native-loader-')
+        cls.root = Path(os.path.realpath(cls.tmp.name))
+        cls.tools = {}
+        for name, source in (('cat', shutil.which('cat')), ('ls', shutil.which('ls')), ('bash', shutil.which('bash'))):
+            path = cls.root / 'probe' / name
+            path.parent.mkdir(exist_ok=True)
+            shutil.copyfile(source, path)
+            path.chmod(0o755)
+            cls.tools[name] = (path, hashlib.sha256(path.read_bytes()).hexdigest())
+        cls.guard = cls.root / 'guard/environment-guard.py'
+        cls.guard.parent.mkdir()
+        cls.guard.write_text('print("guard")\n')
+        cls.guard_sha = hashlib.sha256(cls.guard.read_bytes()).hexdigest()
+        cls.work = cls.root / 'work'
+        cls.work.mkdir()
+        (cls.work / 'loop-state').write_bytes(b'')   # `cat loop-state <ファイル>` の 1 つ目(空)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.tmp.cleanup()
+
+    def run_loader(self, kind, args, *, tool='cat', binary=None, sha=None, guard=None, prelude='', loader=None,
+                   env=None, ctype=None, signals='0000', fsize=None, cwd=None, ignore=()):
+        path, digest = self.tools[tool]
+        if guard is None:
+            guard = (self.guard_sha, str(self.guard)) if kind == 'environment-guard-held' else ('-', '-')
+        has, value = ('0', '') if ctype is None else ('1', ctype)
+        argv = [sys.executable, '-I', '-c', prelude + (loader or self.loader), kind, has, value, signals,
+                sha or digest, str(binary or path), *guard, *args]
+
+        def child():
+            for number in ignore:
+                signal.signal(number, signal.SIG_IGN)
+            if fsize is not None:
+                resource.setrlimit(resource.RLIMIT_FSIZE, fsize)
+        environment = env if env is not None else {'PATH': os.environ.get('PATH', '/usr/bin:/bin'), 'LANG': 'C.UTF-8'}
+        return subprocess.run(argv, env=environment, cwd=cwd or (str(self.work) if kind == 'loop-state' else '/'),
+                              stdin=subprocess.DEVNULL, capture_output=True, timeout=60, preexec_fn=child)
+
+    def assert_stopped(self, result, kind='loop-state'):
+        line = NATIVE_LINE if kind == 'loop-state' else LOADER_LINE
+        self.assertEqual((result.returncode, result.stdout, result.stderr), (20, b'', line))
+
+    def test_the_held_bytes_run_and_the_file_size_limit_is_restored(self):
+        # ソフトの上限が実行ファイルより小さく、ハードの上限が足りるとき、書く間だけ上げ、起動の前に元の値へ戻す(Q5)。
+        for soft in (1, 20000):
+            with self.subTest(soft=soft):
+                result = self.run_loader('loop-state', ['/proc/self/limits'], fsize=(soft, resource.RLIM_INFINITY))
+                self.assertEqual(result.returncode, 0, result.stderr)
+                row = re.search(rb'^Max file size\s+(\S+)\s+(\S+)', result.stdout, re.M)
+                self.assertEqual(row.groups(), (str(soft).encode(), b'unlimited'))
+
+    def test_a_hard_limit_smaller_than_the_binary_stops_before_launch(self):
+        for form in ('loop-state', 'environment-guard', 'environment-guard-held'):
+            with self.subTest(form=form):
+                self.assert_stopped(self.run_loader(form, ['/proc/self/limits'], fsize=(1, 1)), form)
+
+    def test_a_limit_that_cannot_be_raised_or_restored_stops(self):
+        # 上げられない・戻せない・戻した値を読み直すと違う、のどれでも起動せずに止まる(黙って続けない)。
+        preludes = {
+            'raise-fails': ('import resource\n_real = resource.setrlimit\n_calls = []\n'
+                            'def _set(which, limit):\n    _calls.append(limit)\n'
+                            '    if len(_calls) == 1: raise OSError(1, "denied")\n    return _real(which, limit)\n'
+                            'resource.setrlimit = _set\n'),
+            'restore-fails': ('import resource\n_real = resource.setrlimit\n_calls = []\n'
+                              'def _set(which, limit):\n    _calls.append(limit)\n'
+                              '    if len(_calls) == 2: raise OSError(1, "denied")\n    return _real(which, limit)\n'
+                              'resource.setrlimit = _set\n'),
+            'restore-differs': ('import resource\n_real = resource.setrlimit\n_calls = []\n'
+                                'def _set(which, limit):\n    _calls.append(limit)\n'
+                                '    if len(_calls) == 2: return _real(which, (limit[0] + 1, limit[1]))\n'
+                                '    return _real(which, limit)\nresource.setrlimit = _set\n'),
+        }
+        for label, prelude in preludes.items():
+            with self.subTest(label=label):
+                self.assert_stopped(self.run_loader('loop-state', ['/proc/self/limits'], prelude=prelude,
+                                                    fsize=(1, resource.RLIM_INFINITY)))
+
+    def test_fifo_link_large_and_replaced_binaries_stop(self):
+        folder = self.root / 'kinds'
+        folder.mkdir(exist_ok=True)
+        cat, digest = self.tools['cat']
+        fifo = folder / 'fifo'
+        if not fifo.exists():
+            os.mkfifo(fifo)
+        link = folder / 'link'
+        if not link.exists():
+            link.symlink_to(cat)
+        large = folder / 'large'
+        with open(large, 'wb') as handle:
+            handle.truncate(8 * 1024 * 1024 + 1)
+        large_sha = hashlib.sha256(large.read_bytes()).hexdigest()
+        broken = folder / 'broken'
+        data = bytearray(cat.read_bytes())
+        data[len(data) // 2] ^= 1
+        broken.write_bytes(bytes(data))
+        broken.chmod(0o755)
+        linked_parent = folder / 'linked-parent'
+        if not linked_parent.exists():
+            linked_parent.symlink_to(cat.parent)
+        cases = [('fifo', fifo, digest), ('link', link, digest), ('large', large, large_sha), ('broken', broken, digest),
+                 ('missing', folder / 'missing', digest), ('linked-parent', linked_parent / 'cat', digest),
+                 ('relative', Path('probe/cat'), digest), ('bad-sha', cat, 'x' * 64)]
+        for label, binary, sha in cases:
+            for form in ('loop-state', 'environment-guard', 'environment-guard-held'):
+                with self.subTest(label=label, form=form):
+                    self.assert_stopped(self.run_loader(form, ['/proc/self/limits'], binary=binary, sha=sha), form)
+
+    def test_a_binary_replaced_or_rewritten_while_reading_stops(self):
+        # 読む途中に、パスを別の実体へ替える・同じ実体に書き足す。どちらも照らす前に止まる(P2)。
+        for mode in ('replace', 'append'):
+            with self.subTest(mode=mode):
+                folder = self.root / f'race-{mode}'
+                folder.mkdir(exist_ok=True)
+                cat, digest = self.tools['cat']
+                target = folder / 'dev-workflow'
+                shutil.copyfile(cat, target)
+                target.chmod(0o755)
+                other = folder / 'other'
+                shutil.copyfile(cat, other)
+                action = (f'os.replace({str(other)!r}, {str(target)!r})' if mode == 'replace'
+                          else f'open({str(target)!r}, "ab").write(b"x")')
+                prelude = ('import os\n_real = os.read\n_done = []\n'
+                           'def _read(fd, size):\n    data = _real(fd, size)\n'
+                           f'    if not _done and size > 1:\n        _done.append(1)\n        {action}\n'
+                           '    return data\nos.read = _read\n')
+                self.assert_stopped(self.run_loader('loop-state', ['/proc/self/limits'], binary=target, sha=digest,
+                                                    prelude=prelude))
+
+    def test_a_rewrite_before_the_seals_is_caught_by_the_second_hash(self):
+        # テストの側のわざと壊したコピー: 封の直前に memfd の 1 バイトを書き換える。封の後の照らし直しで止まる(P11)。
+        point = '    fcntl.fcntl(memfd, getattr(fcntl, "F_ADD_SEALS", 1033), seals)\n'
+        self.assertEqual(self.loader.count(point), 1)
+        broken = self.loader.replace(point, '    os.pwrite(memfd, b"\\x7e", 0)\n' + point)
+        self.assert_stopped(self.run_loader('loop-state', ['/proc/self/limits'], loader=broken))
+        # 正常対照: 壊していない字面は起動する。
+        self.assertEqual(self.run_loader('loop-state', ['/proc/self/limits']).returncode, 0)
+
+    @unittest.skipUnless(hasattr(os, 'memfd_create'), 'この Python は os.memfd_create を持たない(包んで EINVAL を返す相手が無い)')
+    def test_mfd_exec_einval_retries_without_the_flag(self):
+        record = self.root / 'memfd-flags'
+        prelude = ('import os, errno\n_real = os.memfd_create\n'
+                   'def _create(name, flags=0):\n'
+                   f'    open({str(record)!r}, "a").write(str(flags) + "\\n")\n'
+                   '    if flags & 0x10: raise OSError(errno.EINVAL, "no MFD_EXEC")\n'
+                   '    return _real(name, flags)\nos.memfd_create = _create\n')
+        result = self.run_loader('loop-state', ['/proc/self/limits'], prelude=prelude)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        flags = [int(line) for line in record.read_text().split()]
+        self.assertEqual(len(flags), 2)
+        self.assertTrue(flags[0] & 0x10)
+        self.assertEqual(flags[1], flags[0] & ~0x10)
+
+    def test_memfd_that_cannot_be_made_or_executed_stops(self):
+        preludes = {
+            'no-memfd': ('import os, ctypes\nif hasattr(os, "memfd_create"): del os.memfd_create\n'
+                         'def _refuse(*unused, **also):\n    raise OSError(38, "no memfd")\nctypes.CDLL = _refuse\n'),
+            'other-error': ('import os, errno\ndef _create(name, flags=0):\n    raise OSError(errno.EMFILE, "too many")\n'
+                            'os.memfd_create = _create\n'),
+            'noexec': ('import os, errno\ndef _execve(*unused):\n    raise PermissionError(errno.EACCES, "noexec memfd")\n'
+                       'os.execve = _execve\nos.supports_fd.add(os.execve)\n'),
+        }
+        for label, prelude in preludes.items():
+            for form in ('loop-state', 'environment-guard-held'):
+                with self.subTest(label=label, form=form):
+                    self.assert_stopped(self.run_loader(form, ['/proc/self/limits'], prelude=prelude), form)
+
+    def test_no_timer_and_the_inherited_signals_are_left_at_launch(self):
+        # 起動の直前の時間切れの印と信号の扱いを、os.execve を包んで記録する(起動はそのまま行う)。
+        record = self.root / 'at-exec.json'
+        prelude = ('import os, signal, json\nsignal.setitimer(signal.ITIMER_REAL, 30)\n_real = os.execve\n'
+                   'def _execve(path, argv, env):\n'
+                   f'    json.dump({{"timer": signal.getitimer(signal.ITIMER_REAL), "signals": [str(signal.getsignal(getattr(signal, n))) for n in {SIGNALS!r}]}}, open({str(record)!r}, "w"))\n'
+                   '    return _real(path, argv, env)\nos.execve = _execve\nos.supports_fd.add(os.execve)\n')
+        for signals, ignore in (('0000', ()), ('1111', ()), ('0110', (signal.SIGALRM,))):
+            with self.subTest(signals=signals):
+                result = self.run_loader('loop-state', ['/proc/self/status'], prelude=prelude, signals=signals, ignore=ignore)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                seen = json.loads(record.read_text())
+                self.assertEqual(seen['timer'], [0.0, 0.0])
+                want = ['Handlers.SIG_IGN' if flag == '1' else 'Handlers.SIG_DFL' for flag in signals]
+                self.assertEqual(seen['signals'], want)
+                mask = int(re.search(rb'^SigIgn:\s*([0-9a-f]+)$', result.stdout, re.M).group(1), 16)
+                got = ''.join('1' if mask >> (getattr(signal, name) - 1) & 1 else '0' for name in SIGNALS)
+                self.assertEqual(got, signals)
+
+    def test_keyboard_interrupt_is_not_converted(self):
+        prelude = 'import os\ndef _execve(*unused):\n    raise KeyboardInterrupt\nos.execve = _execve\nos.supports_fd.add(os.execve)\n'
+        for form in ('loop-state', 'environment-guard'):
+            with self.subTest(form=form):
+                result = self.run_loader(form, ['/proc/self/limits'], prelude=prelude)
+                self.assertEqual(result.returncode, -signal.SIGINT, result.stderr)
+                self.assertTrue(result.stderr.endswith(b'KeyboardInterrupt\n'), result.stderr)
+                self.assertNotIn(b'ERROR [', result.stderr)
+
+    def test_the_original_lc_ctype_is_given_back_byte_for_byte(self):
+        base = {b'PATH': os.fsencode(os.environ.get('PATH', '/usr/bin:/bin')), b'FIRST': b'1', b'LANG': b'C', b'LAST': b'2'}
+        for label, value in (('unset', None), ('c', b'C'), ('empty', b''), ('newline', b'a\nb'), ('equals', b'x=y'),
+                             ('not-utf8', b'\xff\xfe'), ('utf8', b'C.UTF-8')):
+            with self.subTest(label=label):
+                env = dict(base)
+                if value is not None:
+                    env = {b'PATH': base[b'PATH'], b'LC_CTYPE': value, **{k: v for k, v in base.items() if k != b'PATH'}}
+                result = self.run_loader('loop-state', ['/proc/self/environ'], env=env,
+                                         ctype=None if value is None else os.fsdecode(value))
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual([item for item in result.stdout.split(b'\0') if item], [k + b'=' + v for k, v in env.items()])
+
+    def test_the_held_form_checks_the_old_guard_copy_without_running_it(self):
+        link = self.root / 'guard/link.py'
+        if not link.exists():
+            link.symlink_to(self.guard)
+        for label, guard in (('hash', ('0' * 64, str(self.guard))), ('link', (self.guard_sha, str(link))),
+                             ('missing', (self.guard_sha, str(self.root / 'guard/missing.py')))):
+            with self.subTest(label=label):
+                self.assert_stopped(self.run_loader('environment-guard-held', ['/proc/self/limits'], guard=guard),
+                                    'environment-guard-held')
+        # 直接の形と loop-state は、旧 guard のコピーを受け取らない。
+        for form in ('loop-state', 'environment-guard'):
+            with self.subTest(form=form):
+                self.assert_stopped(self.run_loader(form, ['/proc/self/limits'], guard=(self.guard_sha, str(self.guard))), form)
+        result = self.run_loader('environment-guard-held', ['/proc/self/limits'])
+        self.assertNotIn(b'guard', result.stdout)
+
+    def shell(self, body, env=None):
+        """loop.sh の起動の関数を、本物の字面のまま切り出して流す bash。製品の代わりは bash の実体(BASH_ENV の台本を先に読む)。"""
+        bash, digest = self.tools['bash']
+        plugin = self.root / 'plugin'
+        binary = plugin / 'bin/dev-workflow/linux-x86_64/dev-workflow'
+        binary.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(bash, binary)
+        binary.chmod(0o755)
+        functions = ''.join(loop_function(self.text, name) for name in (
+            'native_signals', 'native_args', 'native_copy', 'native_run', 'environment_call',
+            'native_file_sha', 'check_native_receipt', 'verify_environment_pair'))
+        script = ('set -eEuo pipefail\nshopt -s inherit_errexit\n'
+                  f'NATIVE_LOADER={shlex.quote(self.loader)}\n'
+                  f'LOOP_NATIVE_ENGINE=rust LOOP_NATIVE_SHA={digest} LOOP_NATIVE_RELATIVE=linux-x86_64/dev-workflow PLUGIN_ROOT={shlex.quote(str(plugin))}\n'
+                  f'LOOP_NATIVE_SOURCE={shlex.quote(str(binary))} PY_ABS={shlex.quote(sys.executable)}\n'
+                  f'ENV_GUARD_SHA={self.guard_sha} TRUSTED_ENV_GUARD={shlex.quote(str(self.guard))}\n'
+                  'die() { printf "ERROR [%s] %s\\n" "$2" "$3" >&2; exit "$1"; }\n'
+                  + functions + body)
+        environment = {'PATH': os.environ.get('PATH', '/usr/bin:/bin'), 'LANG': 'C.UTF-8', **(env or {})}
+        return subprocess.run(['bash', '-c', script], env=environment, cwd=str(self.work), stdin=subprocess.DEVNULL,
+                              capture_output=True, text=True, timeout=60)
+
+    def test_the_held_form_passes_neither_fd_7_nor_the_pair_pipes_and_no_memfd_is_left(self):
+        # BASH_ENV の台本が、起動した実体の fd と引数を書く。verify-pair の約束(verified → go → 終了)も真似る。
+        probe = self.root / 'probe.sh'
+        log = self.root / 'probe.log'
+        # find は子のプロセスなので、書き出しの向け先は親(起動した実体)の fd を変えない。
+        probe.write_text('find /proc/$$/fd -mindepth 1 -maxdepth 1 -printf "%f %l\\n" >>"$PROBE_LOG"\n'
+                         'printf "args %s\\n" "$*" >>"$PROBE_LOG"\n'
+                         'case "$1" in verify-pair) printf "verified\\n"; IFS= read -r line; [ "$line" = go ] && exit 0; exit 20 ;; esac\n'
+                         'exit 0\n')
+        # BASH_ENV は、起動した実体だけが読むように、切り出した関数の bash が起動した後に足す。
+        body = ('export BASH_ENV="$PROBE_BASH_ENV"\nexec 7>"$PROBE_LOG.lock"\n'
+                'AUX_PLUGINS=(plugin list) ENVIRONMENT_STATE=state ENVIRONMENT_SHA=held NET_TIMEOUT=10\n'
+                'aux() { return 0; }\n'
+                'environment_call verify --state x\n'
+                'rc=0; ( verify_environment_pair /tmp/unused ) || rc=$?\n'
+                'echo "pair=$rc"\n'
+                'native_run "$PY_ABS" loop-state "$(native_copy)" - - stop-control --state x\n')
+        log.unlink(missing_ok=True)
+        result = self.shell(body, {'PROBE_BASH_ENV': str(probe), 'PROBE_LOG': str(log)})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('pair=0', result.stdout)
+        blocks = log.read_text().split('args ')
+        # 1 つ目(environment_call verify)・2 つ目(verify-pair)は fd 7 を持たない。3 つ目(loop-state)は旧版と同じく持つ。
+        self.assertEqual(len(blocks), 4, log.read_text())
+        for index, block in enumerate(blocks[:3]):
+            fds = dict(line.split(' ', 1) for line in block.splitlines() if line and not line.startswith(('verify', 'stop-control')))
+            with self.subTest(index=index):
+                self.assertFalse(any('memfd:' in target for target in fds.values()), fds)
+                if index < 2:
+                    self.assertNotIn('7', fds)
+                    self.assertTrue(set(fds) <= {'0', '1', '2', '255'}, fds)
+                else:
+                    self.assertIn('7', fds)
+        self.assertIn('verify --state x', blocks[1])
+        self.assertIn('verify-pair --state state', blocks[2])
+        self.assertIn('stop-control --state x', blocks[3])
+
+    def test_the_receipt_check_stops_when_only_the_guard_sha_differs(self):
+        # 2 回目の bootstrap の後の確かめ(決めたことの 5): 1 回目の guard_sha256 と違えば、直前の照合と同じ文で止まる。
+        cases = (('same', self.guard_sha, '', 0), ('guard-differs', '0' * 64, '', 20),
+                 ('binary-differs', self.guard_sha, 'printf x >>"$(native_copy)"\n', 20))
+        for label, first, mutate, code in cases:
+            with self.subTest(label=label):
+                result = self.shell(mutate + f'check_native_receipt {first}\necho passed\n')
+                self.assertEqual(result.returncode, code, result.stderr)
+                if code:
+                    self.assertEqual(result.stderr, 'ERROR [environment] 有効 plugin の一覧または実体が変わった\n')
+                else:
+                    self.assertEqual(result.stdout, 'passed\n')
+
+
+@unittest.skipUnless(sys.platform.startswith('linux'), 'loop-selftest.sh の rust の単位は Linux だけで流す')
+class HookStaysLegacyTests(unittest.TestCase):
+    """D2(#542)の完了条件 6: hook の設定の起動列を Rust の実行ファイルに向けた、わざと壊した loop.sh のコピーで、
+    loop-selftest.sh の hook の検査(rust の単位の argv の節)が落ちる。"""
+
+    def test_a_copy_that_points_the_hook_at_rust_fails_the_hook_check(self):
+        text = LOOP_SH.read_text(encoding='utf-8')
+        point = "    argv = [python_bin, '-I', '-B', '-c', ENVIRONMENT_LOADER, guard_sha, guard,\n"
+        self.assertEqual(text.count(point), 1)
+        relative = {'aarch64': 'linux-arm64', 'arm64': 'linux-arm64'}.get(os.uname().machine, 'linux-x86_64')
+        broken = text.replace(point, "    argv = [script.rsplit('/skills/', 1)[0] + '/bin/dev-workflow/" + relative
+                              + "/dev-workflow', 'environment-guard-held',\n")
+        with tempfile.TemporaryDirectory(prefix='hook-rust-') as tmp:
+            copy = Path(tmp) / 'loop.sh'
+            copy.write_text(broken, encoding='utf-8')
+            env = {**os.environ, 'LOOP_SH': str(copy), 'LOOP_SELFTEST_ENGINE': 'rust', 'LOOP_SELFTEST_ONLY': 'argv'}
+            env.setdefault('RUN_TIMEOUT', str(case_timeout()))
+            result = subprocess.run(['bash', str(LOOP_SH.with_name('loop-selftest.sh'))], env=env, capture_output=True,
+                                    text=True, timeout=case_timeout() * 4)
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn('FAIL  D2: hook は旧 guard のコピーと固定の読み込み器のまま(Rust を含まない)', result.stdout)
 
 
 if __name__ == '__main__':

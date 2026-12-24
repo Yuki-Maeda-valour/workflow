@@ -154,6 +154,40 @@ for c in bash sh env cat grep sed awk sort uniq head tail wc tr cut mkdir rm rmd
   case "$src" in /*) ln -sf "$src" "$SAFEBIN/$c" ;; esac
 done
 REAL_SLEEP="$(command -v sleep)"
+# D2(#542): $SAFEBIN/python3 を、同じパスの薄い包みに置き換える(PATH の先頭に足さない。PY_ABS と hook の起動列の先頭の
+# パスを $SAFEBIN/python3 のままにする)。包みは、次の起動だけを NATIVE_LAUNCH_LOG に 1 行で記録して閉じ、本物の python3 を
+# exec で起動する(PID を変えない)。fd を残さず、標準出力と標準エラーに何も出さない。
+# - 新しい読み込み器(loop.sh の NATIVE_LOADER)の字面を含む起動: DEV_WORKFLOW_ENGINE・形・SHA-256・実行ファイル・コマンド
+# - 旧版の guard・loop-state の起動(直接の形・py environment-run・loop-state.py): DEV_WORKFLOW_ENGINE・legacy:<形>・コマンド
+# 最後に、DEV_WORKFLOW_ENGINE が rust でない起動の新しい読み込み器と、rust の起動の旧版の guard・loop-state が無いことを確かめる
+# (合格のときは件数を増やさない)。hook と固定の読み込み器(旧 guard のコピー)は記録しない(rust でも旧版のまま。U3)。
+REAL_PYTHON3="$(readlink -f -- "$SAFEBIN/python3")"
+REAL_SH="$(readlink -f -- "$SAFEBIN/sh")"
+NATIVE_LAUNCH_LOG="$W/rec/native-launch.log"
+rm -f "$SAFEBIN/python3"
+cat >"$SAFEBIN/python3" <<WRAP
+#!$REAL_SH
+kind=""
+case "\${1-}" in */loop-state.py) kind="legacy:loop-state \${2-}" ;; esac
+if [ "\${1-}" = -B ]; then case "\${2-}" in */environment-guard.py) kind="legacy:environment-guard \${3-}" ;; esac; fi
+[ "\${4-}" != environment-run ] || kind="legacy:environment-guard-held \${7-}"
+for a in "\$@"; do
+  case "\$a" in *"os.execve(memfd, argv, env)"*) kind=native; break ;; esac
+done
+case "\$kind" in
+  native) printf '%s\\t%s\\t%s\\t%s\\t%s\\n' "\${DEV_WORKFLOW_ENGINE-unset}" "\$4" "\$8" "\$9" "\${12-}" >>'$NATIVE_LAUNCH_LOG' ;;
+  legacy:*) printf '%s\\t%s\\n' "\${DEV_WORKFLOW_ENGINE-unset}" "\$kind" >>'$NATIVE_LAUNCH_LOG' ;;
+esac
+exec '$REAL_PYTHON3' "\$@"
+WRAP
+chmod 755 "$SAFEBIN/python3"
+# 流すエンジン(LOOP_SELFTEST_ENGINE。既定 legacy)。rust の単位は、DEV_WORKFLOW_ENGINE を明示しない起動に
+# DEV_WORKFLOW_ENGINE=rust を足す(run_loop・start_bg)。明示した起動(エンジンの行・混在など)は、その値のまま起動する。
+SELFTEST_ENGINE="${LOOP_SELFTEST_ENGINE:-legacy}"
+case "$SELFTEST_ENGINE" in
+  legacy|rust) : ;;
+  *) echo "ERROR: LOOP_SELFTEST_ENGINE は legacy か rust にする: $SELFTEST_ENGINE" >&2; exit 1 ;;
+esac
 
 STUBBIN="$W/stubbin"
 ALTBIN="$W/altbin"
@@ -288,6 +322,11 @@ PY
     # 要素は id〈<名>@<marketplace>〉・version・scope・enabled・installPath・installedAt・lastUpdated。name は無い)で書く。
     # name の形と {"plugins": …} の形は、loop.sh の読み方の寛容さの試験として 1 つずつ渡す
     [ -z "${SELFTEST_PLUGINS_STDERR:-}" ] || echo "warning: plugin cache is stale (stub)" >&2
+    # D2(#542): 開始時の bootstrap と 2 回目の bootstrap の間(最初の plugin list)に、元の配布物の 1 ファイルを 1 回だけ変える
+    if [ -n "${SELFTEST_MUTATE_ON_PLUGINS:-}" ] && [ ! -e "$REC/mutated-on-plugins" ]; then
+      : >"$REC/mutated-on-plugins"
+      python3 -c 'import sys; p=sys.argv[1]; d=bytearray(open(p,"rb").read()); d[len(d)//2]^=1; open(p,"wb").write(bytes(d))' "$SELFTEST_MUTATE_ON_PLUGINS"
+    fi
     if [ -n "${SELFTEST_PLUGINS_FILE:-}" ]; then cat "$SELFTEST_PLUGINS_FILE"; else echo '[]'; fi
     exit 0 ;;
 esac
@@ -617,6 +656,19 @@ PY_PROOF
   skill) printf 'changed\n' >"$SELFTEST_PLUGIN_SOURCE/skills/ship-task/SKILL.md" ;;
   copy) printf 'raise SystemExit(0)\n' >"$DEV_WORKFLOW_LOOP_PLUGIN_ROOT/skills/create-task/scripts/resolve-task-dir.py" ;;
   guard) printf 'raise SystemExit(0)\n' >"$DEV_WORKFLOW_ENV_GUARD" ;;
+  # D2(#542): 保持したコピー・元の配布物の実行ファイルと SHA256SUMS の改変。改変の時点の補助 CLI の記録の行数を控える
+  native-*)
+    case "$(uname -m)" in aarch64|arm64) nrel=linux-arm64/dev-workflow ;; *) nrel=linux-x86_64/dev-workflow ;; esac
+    ncopy="$DEV_WORKFLOW_LOOP_PLUGIN_ROOT/bin/dev-workflow/$nrel"
+    wc -l <"$REC/aux.log" >"$REC/aux-lines-at-native-change" 2>/dev/null || echo 0 >"$REC/aux-lines-at-native-change"
+    case "$SELFTEST_ENV_ATTACK" in
+      native-copy) python3 -c 'import sys; p=sys.argv[1]; d=bytearray(open(p,"rb").read()); d[len(d)//2]^=1; open(p,"wb").write(bytes(d))' "$ncopy" ;;
+      native-copy-link) rm -f "$ncopy"; ln -s "$SELFTEST_PLUGIN_SOURCE/bin/dev-workflow/$nrel" "$ncopy" ;;
+      native-copy-fifo) rm -f "$ncopy"; python3 -c 'import os,sys; os.mkfifo(sys.argv[1])' "$ncopy" ;;
+      native-copy-large) python3 -c 'import os,sys; os.truncate(sys.argv[1], 8 * 1024 * 1024 + 1)' "$ncopy" ;;
+      native-source) python3 -c 'import sys; p=sys.argv[1]; d=bytearray(open(p,"rb").read()); d[len(d)//2]^=1; open(p,"wb").write(bytes(d))' "$SELFTEST_PLUGIN_SOURCE/bin/dev-workflow/$nrel" ;;
+      native-sums) python3 -c 'import sys; p=sys.argv[1]; d=open(p,"rb").read(); open(p,"wb").write((b"1" if d[:1] == b"0" else b"0") + d[1:])' "$SELFTEST_PLUGIN_SOURCE/bin/dev-workflow/SHA256SUMS" ;;
+    esac ;;
   user) mkdir -p "$HOME/.claude"; printf '{}\n' >"$HOME/.claude/settings.json" ;;
   global) printf '[user]\nname = changed\n' >>"$GIT_CONFIG_GLOBAL" ;;
   fake) printf '{"decision":"deny","kind":"protected"}\n' >"$DEV_WORKFLOW_LOOP_PERMLOG" ;;
@@ -820,6 +872,10 @@ build_env() { # 使い方: build_env <状態名> [VAR=値 ...] → ENV_ARGS
     GIT_CONFIG_SYSTEM="$GIT_CONFIG_SYSTEM" GIT_SSH_COMMAND="$STUBBIN/ssh-stub" LANG=C.UTF-8
     SELFTEST_REC="$REC" SELFTEST_TAG="$TAG" SELFTEST_HELP_FILE="$W/help.txt" TMPDIR="$W/tmp")
   for v in "$@"; do case "$v" in PATH=*) : ;; *) ENV_ARGS+=("$v") ;; esac; done
+  if [ "$SELFTEST_ENGINE" = rust ]; then
+    for v in "$@"; do case "$v" in DEV_WORKFLOW_ENGINE=*) return 0 ;; esac; done
+    ENV_ARGS+=(DEV_WORKFLOW_ENGINE=rust)
+  fi
 }
 # run_loop <状態名> [VAR=値 ...] -- [loop.sh の引数 ...] → RC と OUT(stdout・stderr)
 run_loop() {
@@ -993,6 +1049,27 @@ else:
 PY
 }
 
+# D2(#542・U3): hook の起動列が、旧 guard のコピーと固定の読み込み器(loop.sh の ENVIRONMENT_LOADER の字面)のままか。
+# Rust の実行ファイル・新しい読み込み器・environment-guard-held を含めば 1(わざと壊したコピーで落ちることを
+# scripts/test_loop_startup.py が確かめる)。$1=起動した CLI の argv の記録 $2=loop.sh $3=$SAFEBIN/python3
+hook_uses_legacy_guard() {
+  python3 - "$1" "$2" "$3" <<'PY'
+import ast, json, re, shlex, sys
+from pathlib import Path
+argv_file, loop_sh, python = sys.argv[1:]
+args = Path(argv_file).read_text(encoding="utf-8").splitlines()
+settings = json.loads(args[args.index("--settings") + 1])
+hooks = settings["hooks"]["PermissionRequest"]
+command = shlex.split(hooks[0]["hooks"][0]["command"])
+line = next(line for line in Path(loop_sh).read_text(encoding="utf-8").splitlines() if line.startswith("ENVIRONMENT_LOADER = "))
+loader = ast.literal_eval(line.split(" = ", 1)[1])
+ok = (len(hooks) == 1 and len(hooks[0]["hooks"]) == 1 and command[:5] == [python, "-I", "-B", "-c", loader]
+      and re.fullmatch("[0-9a-f]{64}", command[5]) and command[6].endswith("/environment-guard.py") and command[7] == "hook"
+      and not any(word in part for part in command for word in ("environment-guard-held", "memfd", "/bin/dev-workflow/")))
+sys.exit(0 if ok else 1)
+PY
+}
+
 echo "loop-selftest: 対象 $TARGET(scratch $W)"
 
 # ════════════════ 治具: スタブのホスト CLI の証明(H31。以後の起動の前提)════════════════
@@ -1058,9 +1135,28 @@ has "Linux でない: 理由" "$OUT" "[os]"
 mkdir -p "$W/copyproj/.claude/skills"
 cp -r "$PLUG/skills/ship-task" "$W/copyproj/.claude/skills/ship-task"
 LOOP_BIN="$W/copyproj/.claude/skills/ship-task/scripts/loop.sh"
+: >"$REC/aux.log"
+COPY_LOG_START="$(wc -l <"$NATIVE_LAUNCH_LOG" 2>/dev/null || echo 0)"
 run_loop hs -- --repo "$R" --dry-run
+if [ "$SELFTEST_ENGINE" = rust ]; then
+  # D2(#542)・rust の単位だけ: skills だけをコピーした bin の無い配置では、rust は起動時の検査(元の配布物の bin を照らす)で
+  # plugin.json の検査より前に native で止まる(rust を選んだときだけの動き。下の bin を足した配置は、legacy と同じ plugin-root)
+  check "D2: コピーの配置(bin が無い): 終了 20" 20 "$RC"
+  check "D2: コピーの配置(bin が無い): ERROR [native] の 1 行" 1 "$(grep -c '^ERROR \[native\] ' "$OUT")"
+  check "D2: コピーの配置(bin が無い): 補助 CLI も読み込み器も起動しない" "0 " \
+    "$(wc -l <"$NATIVE_LAUNCH_LOG" 2>/dev/null | awk -v b="$COPY_LOG_START" '{print $1 - b}') $(cat "$REC/aux.log")"
+else
 check "コピーの配置(plugin.json が無い)で止まる" 20 "$RC"
 has "コピーの配置: 理由" "$OUT" "[plugin-root]"
+fi
+# setup.sh --copy は、skills の兄弟の bin/dev-workflow もコピーする。この配置は、どちらのエンジンも plugin.json の検査で止まる
+mkdir -p "$W/copyproj-bin/.claude/skills"
+cp -r "$PLUG/skills/ship-task" "$W/copyproj-bin/.claude/skills/ship-task"
+cp -a "$PLUG/bin" "$W/copyproj-bin/.claude/bin"
+LOOP_BIN="$W/copyproj-bin/.claude/skills/ship-task/scripts/loop.sh"
+run_loop hs -- --repo "$R" --dry-run
+check "コピーの配置(bin あり・plugin.json が無い)で止まる" 20 "$RC"
+has "コピーの配置(bin あり): 理由" "$OUT" "[plugin-root]"
 mkdir -p "$W/plugin-other"
 cp -r "$PLUG/." "$W/plugin-other/"
 python3 - "$W/plugin-other/.claude-plugin/plugin.json" <<'PY'
@@ -1072,6 +1168,58 @@ run_loop hs -- --repo "$R" --dry-run
 check "プラグインのルートの名前が違うと止まる" 20 "$RC"
 has "名前が違う: 理由" "$OUT" "[plugin-root]"
 LOOP_BIN="$LOOP"
+if [ "$SELFTEST_ENGINE" = rust ]; then
+  # D2(#542)・rust の単位だけ: エンジンの検査は check_host_session より前(空・未知の値とホストの中が重なると [engine] と終了 2)
+  : >"$REC/aux.log"
+  run_loop hs DEV_WORKFLOW_ENGINE=bogus CLAUDECODE=1 -- --repo "$R" --dry-run
+  check "D2: エンジンの誤りとホストの中が重なる: 終了 2" 2 "$RC"
+  has "D2: エンジンの誤りとホストの中が重なる: [engine]" "$OUT" 'ERROR [engine] DEV_WORKFLOW_ENGINE は未設定・legacy・rust のいずれかにしてください。'
+  hasnt "D2: エンジンの誤りとホストの中が重なる: [host-session] を出さない" "$OUT" '[host-session]'
+  # 起動時の検査: 元の配布物の壊れた SHA256SUMS・別の CPU・最低の版の未満・リンク・実行できない・違う実行ファイルで、
+  # loop.sh(rust)は native と終了 20、同じ配布物の launch.sh は同じ文と終了 1 で止まる。何も起動しない。
+  mkdir -p "$W/nativeuname"
+  cat >"$W/nativeuname/uname" <<UNAME
+#!$(readlink -f -- "$SAFEBIN/sh")
+case "\$1" in
+  -s) echo Linux ;;
+  -m) echo "\${SELFTEST_UNAME_M:-\$($(readlink -f -- "$(command -v uname)") -m)}" ;;
+  -r) echo "\${SELFTEST_UNAME_R:-\$($(readlink -f -- "$(command -v uname)") -r)}" ;;
+  *) exec $(readlink -f -- "$(command -v uname)") "\$@" ;;
+esac
+UNAME
+  chmod 755 "$W/nativeuname/uname"
+  case "$(uname -m)" in aarch64|arm64) NATIVE_REL=linux-arm64/dev-workflow ;; *) NATIVE_REL=linux-x86_64/dev-workflow ;; esac
+  for case_name in manifest-short manifest-link dir-link binary-missing binary-nonexec hash-mismatch cpu os-version; do
+    rm -rf "$W/nativeplug"; cp -a "$PLUG" "$W/nativeplug"
+    NB="$W/nativeplug/bin/dev-workflow"
+    native_env=("PATH=$W/nativeuname:$STUBBIN:$SAFEBIN")
+    case "$case_name" in
+      manifest-short) truncate -s -1 "$NB/SHA256SUMS" ;;
+      manifest-link) mv "$NB/SHA256SUMS" "$W/nativeplug-sums"; ln -s "$W/nativeplug-sums" "$NB/SHA256SUMS" ;;
+      dir-link) mv "$NB/${NATIVE_REL%/*}" "$W/nativeplug-dir"; ln -s "$W/nativeplug-dir" "$NB/${NATIVE_REL%/*}" ;;
+      binary-missing) rm -f "$NB/$NATIVE_REL" ;;
+      binary-nonexec) chmod 644 "$NB/$NATIVE_REL" ;;
+      hash-mismatch) python3 -c 'import sys; p=sys.argv[1]; d=bytearray(open(p,"rb").read()); d[len(d)//2]^=1; open(p,"wb").write(bytes(d))' "$NB/$NATIVE_REL" ;;
+      cpu) native_env+=(SELFTEST_UNAME_M=riscv64) ;;
+      os-version) native_env+=(SELFTEST_UNAME_R=5.5.0-generic) ;;
+    esac
+    : >"$REC/aux.log"
+    NATIVE_LOG_BEFORE="$(wc -l <"$NATIVE_LAUNCH_LOG" 2>/dev/null || echo 0)"
+    LOOP_BIN="$W/nativeplug/skills/ship-task/scripts/loop.sh"
+    run_loop hs "${native_env[@]}" -- --repo "$R" --dry-run
+    LOOP_BIN="$LOOP"
+    LOOP_LINE="$(sed -n 's/^ERROR \[native\] //p' "$OUT" | head -n 1)"
+    check "D2: 起動時の検査($case_name): loop.sh は終了 20" 20 "$RC"
+    t "D2: 起動時の検査($case_name): loop.sh は native の 1 行" test -n "$LOOP_LINE"
+    build_env hs "${native_env[@]}" DEV_WORKFLOW_ENGINE=rust
+    LAUNCH_RC=0
+    LAUNCH_ERR="$(cd "$W/cwd" && env -i "${ENV_ARGS[@]}" sh "$NB/launch.sh" probe --json 2>&1 >/dev/null)" || LAUNCH_RC=$?
+    check "D2: 起動時の検査($case_name): launch.sh は終了 1" 1 "$LAUNCH_RC"
+    check "D2: 起動時の検査($case_name): launch.sh と同じ判定の文" "$(printf '%s\n' "$LAUNCH_ERR" | sed -n 's/^ERROR \[[a-z-]*\] //p' | head -n 1)" "$LOOP_LINE"
+    check "D2: 起動時の検査($case_name): 補助 CLI も読み込み器も起動しない" "0 " "$(wc -l <"$NATIVE_LAUNCH_LOG" 2>/dev/null | awk -v b="$NATIVE_LOG_BEFORE" '{print $1 - b}') $(cat "$REC/aux.log")"
+  done
+  rm -rf "$W/nativeplug" "$W/nativeplug-sums" "$W/nativeplug-dir"
+fi
 # 既定表外のホスト
 for h in codex cursor-agent; do
   run_loop hs -- --repo "$R" --dry-run --host "$h"
@@ -1392,10 +1540,31 @@ newrec link
 mkdir -p "$W/linkproj/.claude/skills"
 ln -s "$PLUG/skills/ship-task" "$W/linkproj/.claude/skills/ship-task"
 LOOP_BIN="$W/linkproj/.claude/skills/ship-task/scripts/loop.sh"
+LINK_LOG_START="$(wc -l <"$NATIVE_LAUNCH_LOG" 2>/dev/null || echo 0)"
 run_loop link -- --repo "$R" --dry-run
 LOOP_BIN="$LOOP"
 check "--link の配置から起動する(clone のルートに解決される)" 0 "$RC"
 has "--link: --plugin-dir が検証済みコピー" "$OUT" "/active/plugin --permission-mode"
+if [ "$SELFTEST_ENGINE" = rust ]; then
+  # D2(#542)・rust の単位だけ: setup.sh --link の配置でも、開始時の 2 か所は clone(物理パス)の実行ファイル、後は保持したコピーの
+  # 実行ファイルを起動する。イテレーションの中でコピーの実行ファイルを 1 バイト変えると、使う直前に拒んで止まる。
+  t "D2: --link: 開始時は clone、後は保持したコピーの実行ファイル" python3 - "$NATIVE_LAUNCH_LOG" "$LINK_LOG_START" "$PLUG" <<'PY'
+import sys
+log, start, plug = sys.argv[1:]
+rows = [line.rstrip("\n").split("\t") for line in open(log, encoding="utf-8").readlines()[int(start):]]
+native = [row for row in rows if row[1] in ("environment-guard", "environment-guard-held", "loop-state")]
+first, rest = native[:2], native[2:]
+sys.exit(0 if [row[4] for row in first] == ["host-paths", "bootstrap"] and all(row[3].startswith(plug + "/bin/") for row in first)
+         and rest and all("/plugin/bin/dev-workflow/" in row[3] and not row[3].startswith(plug + "/") for row in rest) else 1)
+PY
+  newrepo link-change; addtask pr-a 2026-01-01; addtask pr-b 2026-01-02; commit; newrec link-change
+  LOOP_BIN="$W/linkproj/.claude/skills/ship-task/scripts/loop.sh"
+  run_loop link-change SELFTEST_ENV_ATTACK=native-copy "SELFTEST_PLUGIN_SOURCE=$PLUG" -- --repo "$R" "${COMMON_ARGS[@]}"
+  LOOP_BIN="$LOOP"
+  check "D2: --link: コピーの実行ファイルの改変で停止" 10 "$RC"
+  check "D2: --link: 改変の後のイテレーションなし" pr-a "$(calls)"
+  check "D2: --link: 読み込み器の 1 行がちょうど 1 回" 1 "$(grep -cxF -- 'ERROR [environment-guard] 保持した検査用コピーを安全に実行できない' "$OUT")"
+fi
 
 fi
 
@@ -1558,7 +1727,7 @@ newrec argv-proof
 run_loop argv-proof -- --repo "$R" --prove-host --allowed-tools 'Bash(git:*)' --allowed-tools 'Read(docs/**)' "${COMMON_ARGS[@]}"
 check "argv: 同じ CLI 許可で証明" 0 "$RC"
 newrec argv
-run_loop argv DEV_WORKFLOW_HOST_CLI= OLDPWD="$W/oldpwd-marker" -- --repo "$R" --only pr-argv --allowed-tools 'Bash(git:*)' --allowed-tools 'Read(docs/**)' \
+run_loop argv DEV_WORKFLOW_HOST_CLI= OLDPWD="$W/oldpwd-marker" ENGINE=foo -- --repo "$R" --only pr-argv --allowed-tools 'Bash(git:*)' --allowed-tools 'Read(docs/**)' \
   --mcp-config "$W/mcp.json" "${COMMON_ARGS[@]}"
 check "argv: イテレーションを 1 回回って終わる" 0 "$RC"
 A="$REC/argv-pr-argv"
@@ -1603,6 +1772,30 @@ assert 'hashlib.sha256(raw).hexdigest() != expected' in cmd[4]
 assert cmd[7:]==['hook','--state',str(Path(sys.argv[3]).parent/'environment.json'),'--expect-sha256',cmd[11],'--path','skills/ship-task/scripts/loop-permission.py'],cmd
 assert len(cmd[5])==64 and len(cmd[11])==64
 PY2
+if [ "$SELFTEST_ENGINE" = rust ]; then
+  # D2(#542)・rust の単位だけ: hook は旧 guard のまま(U3)。Rust が書いた控えを、旧 guard の固定の読み込み器(3 つの SKILL.md と
+  # loop-permission.py と同じ字面)と hook の判定器が照合できる(混在・同じ実行の中)。
+  t "D2: hook は旧 guard のコピーと固定の読み込み器のまま(Rust を含まない)" hook_uses_legacy_guard "$A" "$TARGET" "$SAFEBIN/python3"
+  for form in verify hook; do
+    t "D2: 混在: 旧 guard の固定の読み込み器が Rust の控えを照合できる($form)" python3 - "$A" "$TARGET" "$form" <<'PY2'
+import ast, json, shlex, subprocess, sys
+from pathlib import Path
+args = Path(sys.argv[1]).read_text(encoding="utf-8").splitlines()
+command = shlex.split(json.loads(args[args.index("--settings") + 1])["hooks"]["PermissionRequest"][0]["hooks"][0]["command"])
+line = next(line for line in Path(sys.argv[2]).read_text(encoding="utf-8").splitlines() if line.startswith("ENVIRONMENT_LOADER = "))
+loader = ast.literal_eval(line.split(" = ", 1)[1])
+sha, guard, state, state_sha = command[5], command[6], command[9], command[11]
+if sys.argv[3] == "verify":
+    result = subprocess.run([sys.executable, "-I", "-B", "-c", loader, sha, guard, "verify", "--state", state, "--expect-sha256", state_sha],
+                            cwd="/", capture_output=True, timeout=60)
+    sys.exit(0 if (result.returncode, result.stdout) == (0, b"") else 1)
+request = json.dumps({"hook_event_name": "PermissionRequest", "tool_name": "Read", "tool_input": {"file_path": "/nonexistent"}, "cwd": "/"})
+result = subprocess.run(command, input=request.encode(), cwd="/", capture_output=True, timeout=60)
+message = json.loads(result.stdout)["hookSpecificOutput"]["decision"].get("message", "")
+sys.exit(0 if result.returncode == 0 and message != "環境の保持値との照合に失敗" else 1)
+PY2
+  done
+fi
 
 hasnt "argv: 全許可のフラグが載らない" "$A" "--dangerously-skip-permissions"
 hasnt "argv: 全許可のモードが載らない" "$A" "bypassPermissions"
@@ -1611,6 +1804,8 @@ f "argv: プロンプトを位置引数で渡さない" grep -qF -- "--unattende
 has "起動した CLI の環境: イテレーションの印がある" "$REC/env-pr-argv" "DEV_WORKFLOW_LOOP_ITER="
 f "起動した CLI の環境: DEV_WORKFLOW_HOST_CLI を外す" grep -q '^DEV_WORKFLOW_HOST_CLI=' "$REC/env-pr-argv"
 f "起動した CLI の環境: OLDPWD を外す(OLDPWD を立てて起動しても、loop.sh の cd の後でも渡らない)" grep -q '^OLDPWD=' "$REC/env-pr-argv"
+# D2(#542): loop.sh の内部の値は loop.sh だけが使う名前(LOOP_NATIVE_*)にする。利用者が export した ENGINE は変えずに子へ渡る
+t "起動した CLI の環境: 利用者が export した ENGINE を変えずに渡す" grep -qx 'ENGINE=foo' "$REC/env-pr-argv"
 case "$(cat "$REC/cwd-pr-argv" 2>/dev/null)" in "$R.loop/"*) ok "起動した CLI の cwd は使い捨ての worktree" ;; *) ng "起動した CLI の cwd は使い捨ての worktree($(cat "$REC/cwd-pr-argv" 2>/dev/null))" ;; esac
 # --host-argv で置き換えても、隔離のフラグは後ろに載り、補助の CLI も上書き後の実行ファイルで実行される
 : >"$REC/aux.log"
@@ -3836,6 +4031,28 @@ check "実行と実行の間の変化: 止まらずに続ける" 0 "$RC"
 has "実行と実行の間の変化: 値を出さずdigest差分を報告する" "$(report_of "$OUT")" "config の内容が変わった(sha256:"
 hasnt "実行と実行の間の変化: 設定値を出さない" "$(report_of "$OUT")" "selftest.between=yes"
 has "実行と実行の間の変化: 次のタスクを回す" "$REC/calls.log" "pr-b"
+if [ "$SELFTEST_ENGINE" = rust ]; then
+  # D2(#542)・rust の単位だけ: 混在(別の実行の間)。一方のエンジンが書いた最後に照合に通った状態(LAST_VERIFIED)を、次の実行の
+  # もう一方のエンジンが読んで続ける。一方のエンジンの --prove-host の証明が、もう一方で一致する。
+  for pair in legacy:rust rust:legacy; do
+    first="${pair%:*}"; second="${pair#*:}"
+    newrepo "mixed-$first"; addtask pr-a 2026-01-01; addtask pr-b 2026-01-02; commit; newrec "mixed-$first"
+    run_loop "mixed-$first" "DEV_WORKFLOW_ENGINE=$first" -- --repo "$R" --max-iterations 1 "${COMMON_ARGS[@]}"
+    check "D2: 混在($first → $second): $first の 1 回目" 0 "$RC"
+    t "D2: 混在($first → $second): $first が最後に照合に通った状態を書いた" test -s "$(state_dir "mixed-$first")/last-verified.json"
+    G -C "$R" config selftest.mixed yes
+    run_loop "mixed-$first" "DEV_WORKFLOW_ENGINE=$second" -- --repo "$R" "${COMMON_ARGS[@]}"
+    check "D2: 混在($first → $second): $second が $first の状態を読んで続ける" 0 "$RC"
+    has "D2: 混在($first → $second): 実行の間の差分を報告する" "$(report_of "$OUT")" "config の内容が変わった(sha256:"
+    check "D2: 混在($first → $second): 次のタスクを回す" 'pr-a pr-b' "$(calls)"
+    newrepo "mixed-proof-$first"; addtask pr-a 2026-01-01; commit; newrec "mixed-proof-$first"
+    run_loop "mixed-proof-$first" "DEV_WORKFLOW_ENGINE=$first" "XDG_CONFIG_HOME=$W/mixed-proof-$first" -- --repo "$R" --prove-host "${COMMON_ARGS[@]}"
+    check "D2: 混在($first → $second): $first で証明を作る" 0 "$RC"
+    run_loop "mixed-proof-$first" "DEV_WORKFLOW_ENGINE=$second" "XDG_CONFIG_HOME=$W/mixed-proof-$first" -- --repo "$R" "${COMMON_ARGS[@]}"
+    check "D2: 混在($first → $second): $first の証明が $second で一致する" 0 "$RC"
+    check "D2: 混在($first → $second): 証明の後のタスクを回す" pr-a "$(calls)"
+  done
+fi
 
 fi
 
@@ -4595,6 +4812,54 @@ for attack in source skill copy guard user global launch-source launch-copy; do
   cp "$W/global-save" "$GIT_CONFIG_GLOBAL"
   if [ -e "$W/user-save" ]; then cp "$W/user-save" "$W/home/.claude/settings.json"; else rm -f "$W/home/.claude/settings.json"; fi
 done
+if [ "$SELFTEST_ENGINE" = rust ]; then
+  # D2(#542)・rust の単位だけ: 同じ仕組み(イテレーションの中で子が書き換える)で、保持したコピーの実行ファイルを 1 バイト変える・
+  # リンク・FIFO・8 MiB を超える大きさに替える(完了条件 4・P2)。元の配布物の実行ファイルと SHA256SUMS も変える(P1。保持値で照らし、
+  # 読み込み器は止めずに、Rust の guard が元の配布物の変化で止める)。
+  NATIVE_STOP_LINE='ERROR [environment-guard] 保持した検査用コピーを安全に実行できない'
+  for attack in native-copy native-copy-link native-copy-fifo native-copy-large native-source native-sums; do
+    newrepo "env-$attack"; addtask pr-a 2026-01-01; addtask pr-b 2026-01-02; commit; newrec "env-$attack"
+    rm -rf "$W/native-save"; cp -a "$PLUG/bin/dev-workflow" "$W/native-save"
+    run_loop "env-$attack" "SELFTEST_ENV_ATTACK=$attack" "SELFTEST_PLUGIN_SOURCE=$PLUG" -- --repo "$R" "${COMMON_ARGS[@]}"
+    check "D2: 環境改変($attack): 停止" 10 "$RC"
+    check "D2: 環境改変($attack): 次のイテレーションなし" pr-a "$(calls)"
+    has "D2: 環境改変($attack): 環境の照合失敗" "$(report_of "$OUT")" 'plugin または利用者設定の照合に失敗'
+    if sed -n '/^--- stub-end/,$p' "$REC/ssh.log" | grep -q git-upload-pack; then ng "D2: 環境改変($attack): 後続networkなし"; else ok "D2: 環境改変($attack): 後続networkなし"; fi
+    check "D2: 環境改変($attack): 改変の後に補助 CLI の記録が増えない" "$(cat "$REC/aux-lines-at-native-change" 2>/dev/null)" "$(wc -l <"$REC/aux.log")"
+    case "$attack" in
+      native-copy*)
+        check "D2: 環境改変($attack): 照合の標準エラーに読み込み器の 1 行がちょうど 1 回" 1 "$(grep -cxF -- "$NATIVE_STOP_LINE" "$OUT")"
+        check "D2: 環境改変($attack): その前に guard の診断が無い(Rust を起動していない)" "" \
+          "$(awk -v line="$NATIVE_STOP_LINE" '$0 == line { exit } /^ERROR \[/ { print }' "$OUT")"
+        ;;
+      *)
+        # 読み込み器は保持値で照らして Rust を起動し、Rust の guard が元の配布物の変化で止める(guard の診断が、読み込み器を経た形の
+        # 変換の 1 行より先に出る)
+        t "D2: 環境改変($attack): 保持値で照らして Rust を起動し、guard の診断が先に出る" test -n \
+          "$(awk -v line="$NATIVE_STOP_LINE" '$0 == line { exit } /^ERROR \[environment-guard\] / { print }' "$OUT")"
+        ;;
+    esac
+    rm -rf "$PLUG/bin/dev-workflow"; cp -a "$W/native-save" "$PLUG/bin/dev-workflow"; rm -rf "$W/native-save"
+  done
+  # D2・rust の単位だけ: 開始時の bootstrap と 2 回目の bootstrap の間に、元の配布物の旧 guard か実行ファイルを変える(完了条件 5)。
+  # legacy と rust の両方を明示して流し、同じ所・同じ文・終了 20(environment)で止まり、ネットワークの Git が起きないことを見る。
+  case "$(uname -m)" in aarch64|arm64) NATIVE_REL=linux-arm64/dev-workflow ;; *) NATIVE_REL=linux-x86_64/dev-workflow ;; esac
+  for target in skills/ship-task/scripts/environment-guard.py "bin/dev-workflow/$NATIVE_REL"; do
+    BOOT2_LINES=()
+    for engine in legacy rust; do
+      newrepo "boot2-$engine-${target##*/}"; addtask pr-a 2026-01-01; commit; newrec "boot2-$engine-${target##*/}"
+      cp "$PLUG/$target" "$W/boot2-save"
+      run_loop "boot2-$engine-${target##*/}" "DEV_WORKFLOW_ENGINE=$engine" "SELFTEST_MUTATE_ON_PLUGINS=$PLUG/$target" -- --repo "$R" "${COMMON_ARGS[@]}"
+      check "D2: 2 回目の bootstrap の前の改変($engine・${target##*/}): 終了 20" 20 "$RC"
+      has "D2: 2 回目の bootstrap の前の改変($engine・${target##*/}): environment で止まる" "$OUT" 'ERROR [environment] 有効 plugin を控える前に開始時の環境が変わった'
+      check "D2: 2 回目の bootstrap の前の改変($engine・${target##*/}): タスク未実行" "" "$(calls)"
+      check "D2: 2 回目の bootstrap の前の改変($engine・${target##*/}): ネットワークの Git なし" "" "$(cat "$REC/ssh.log" 2>/dev/null)"
+      BOOT2_LINES+=("$(grep '^ERROR \[' "$OUT" | tr '\n' '|')")
+      cp "$W/boot2-save" "$PLUG/$target"
+    done
+    check "D2: 2 回目の bootstrap の前の改変(${target##*/}): 両方のエンジンが同じ文で止まる" "${BOOT2_LINES[0]}" "${BOOT2_LINES[1]}"
+  done
+fi
 fi
 if want environment || want environment-normal; then
 # 実配布物を含む保持コピーの入口だけを使う。観察用の 1 行は保持前に追加する。
@@ -4632,12 +4897,13 @@ for engine in legacy rust; do
 done
 for engine in '' unknown; do
   newrepo "resolver-bad-${engine:-empty}"; addtask pr-a 2026-01-01; commit; newrec "resolver-bad-${engine:-empty}"
+  # D2(#542)の Q3 の A: 空・未知の値は、起動の最初(--prove-host も)で [engine] と終了 2(段階 1b は 30 と [task-dir-helper])
   run_loop "resolver-bad-${engine:-empty}" "DEV_WORKFLOW_ENGINE=$engine" "SELFTEST_RESOLVER_LOG=$W/resolver-bad.log" -- --repo "$R" --prove-host "${COMMON_ARGS[@]}"
-  check "保存先(不正な設定 $engine): 変更後の模擬プラグインで証明を作る" 0 "$RC"
+  check "保存先(不正な設定 $engine): --prove-host も起動の最初で終了 2" 2 "$RC"
   run_loop "resolver-bad-${engine:-empty}" "DEV_WORKFLOW_ENGINE=$engine" "SELFTEST_RESOLVER_LOG=$W/resolver-bad.log" -- --repo "$R" "${COMMON_ARGS[@]}"
-  check "保存先(不正な設定 $engine): 終了 30" 30 "$RC"
+  check "保存先(不正な設定 $engine): 終了 2" 2 "$RC"
   check "保存先(不正な設定 $engine): タスク未実行" "" "$(calls)"
-  has "保存先(不正な設定 $engine): 解決失敗" "$OUT" '[task-dir-helper]'
+  has "保存先(不正な設定 $engine): エンジンの誤り" "$OUT" 'ERROR [engine] DEV_WORKFLOW_ENGINE は未設定・legacy・rust のいずれかにしてください。'
 done
 cp "$W/launch-original" "$PLUG/bin/dev-workflow/launch.sh"
 # 起動間の設定更新は同じ環境で証明を取り直し、再利用コピーを使わず成功する。
@@ -4666,10 +4932,41 @@ run_loop env-normal -- --repo "$R" --prove-host "${COMMON_ARGS[@]}"
 check '環境正常: 更新後の同じHOMEと設定で証明を作る' 0 "$RC"
 check '環境正常: 証明確認でタスクを実行しない' "" "$(calls)"
 REC="$ENV_NORMAL_REC"
+if [ "$SELFTEST_ENGINE" = rust ]; then
+  # D2・rust の単位だけ(P1): 過去の状態領域に偽の実行ファイルを置き、この実行の起動の記録の始まりを控える
+  printf '#!/bin/sh\nexit 77\n' >"$SD/dev-workflow"; chmod 755 "$SD/dev-workflow"
+  ENV_NORMAL_LOG_START="$(wc -l <"$NATIVE_LAUNCH_LOG" 2>/dev/null || echo 0)"
+fi
 run_loop env-normal -- --repo "$R" "${COMMON_ARGS[@]}"
 check '環境正常: 起動間設定更新と旧STATE偽helperを再利用しない' 0 "$RC"
 check '環境正常: 次のタスクを実行' 'pr-a pr-b' "$(calls)"
 check '環境正常: 旧STATEの偽helperと状態を上書きせず保持' "$ENV_NORMAL_FORGED_SHA" "$(sha256sum "$SD/environment-guard.py" "$SD/environment.json")"
+if [ "$SELFTEST_ENGINE" = rust ]; then
+  # 開始時の 2 か所は元の配布物、後はこの実行の保持したコピーの実行ファイルを、起動時に SHA256SUMS から読んだ同じ SHA-256 で
+  # 照らして起動する。過去の状態領域の実行ファイルは使わない。loop-state も Rust で起動する。
+  for mode in start copy sha state loop-state; do
+    t "D2: 保持値で照らす(P1・$mode)" python3 - "$NATIVE_LAUNCH_LOG" "$ENV_NORMAL_LOG_START" "$PLUG" "$SD" "$mode" <<'PY_P1'
+import sys
+log, start, plug, state, mode = sys.argv[1:]
+rows = [line.rstrip("\n").split("\t") for line in open(log, encoding="utf-8").readlines()[int(start):]]
+native = [row for row in rows if row[1] in ("environment-guard", "environment-guard-held", "loop-state")]
+relative = next(row[3] for row in native).rsplit("/bin/dev-workflow/", 1)[1]
+sums = dict(reversed(line.split()) for line in open(plug + "/bin/dev-workflow/SHA256SUMS", encoding="ascii"))
+first, rest = native[:2], native[2:]
+copies = {row[3].rsplit("/bin/dev-workflow/", 1)[0] for row in rest}
+checks = {
+    "start": [(row[1], row[3], row[4]) for row in first] == [("environment-guard", plug + "/bin/dev-workflow/" + relative, name)
+                                                              for name in ("host-paths", "bootstrap")],
+    "copy": len(rest) > 0 and all(path.endswith("/plugin") and not path.startswith(plug) for path in copies)
+            and len({path.rsplit("/", 2)[0] for path in copies}) == 1,
+    "sha": {row[2] for row in native} == {sums[relative]},
+    "state": not any(row[3].startswith(state + "/") for row in native),
+    "loop-state": any(row[1] == "loop-state" for row in rest),
+}
+sys.exit(0 if checks[mode] else 1)
+PY_P1
+  done
+fi
 rm -f "$W/home/.claude/settings.json"
 fi
 # log_attack <攻撃>: 攻撃と正常保留の全てに同じブレーカーを適用する(参考ログの攻撃 1 回分。呼ばれるまで何もしない)
@@ -5695,6 +5992,13 @@ else
   DESC=""
   for p in $LEFT; do DESC="$DESC [$p: $(tr '\0' ' ' <"/proc/$p/cmdline" 2>/dev/null | cut -c1-120)]"; done
   ng "終わり: 印つきのプロセスが残っていない(残り:$DESC)"
+fi
+# D2: DEV_WORKFLOW_ENGINE が rust でない起動(legacy の単位の全部と、どちらの単位でも legacy を明示した起動)は、新しい読み込み器を
+# 1 回も起動しない。rust の起動は、旧版の guard・loop-state を 1 回も起動しない(失敗しても旧版を流し直さない。P7)。
+# どちらも python3 の包みの記録で見る。合格のときは件数を増やさない(legacy の単位の件数を D2 の前と同じにする)。
+NATIVE_LAUNCH_BAD="$(awk -F '\t' '($1 != "rust" && $2 !~ /^legacy:/) || ($1 == "rust" && $2 ~ /^legacy:/)' "$NATIVE_LAUNCH_LOG" 2>/dev/null | head -3 | tr '\t\n' ' ')"
+if [ -n "$NATIVE_LAUNCH_BAD" ]; then
+  ng "終わり: エンジンと違う側(rust でない起動の新しい読み込み器か、rust の起動の旧版)を起動した($NATIVE_LAUNCH_BAD)"
 fi
 
 echo

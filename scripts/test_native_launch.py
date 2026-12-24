@@ -17,6 +17,21 @@ import unittest
 
 LAUNCH = (Path(__file__).resolve().parents[1]
           / "plugins/dev-workflow/bin/dev-workflow/launch.sh")
+LOOP_SH = (Path(__file__).resolve().parents[1]
+           / "plugins/dev-workflow/skills/ship-task/scripts/loop.sh")
+# loop.sh の起動時の検査(D2・#542。native_check)が出す理由のうち、launch.sh と同じ判定をする物。
+NATIVE_REASONS = ("platform", "os-version", "manifest", "symlink", "binary", "hash-tool", "hash", "hash-mismatch")
+
+
+def native_check_harness():
+    """loop.sh の native_check を、本物の字面のまま切り出して流す bash の本文($1=配布物の bin/dev-workflow)。"""
+    text = LOOP_SH.read_text(encoding="utf-8")
+    if text.count("\nnative_check() {") != 1:
+        raise AssertionError("loop.sh に native_check がちょうど 1 つ無い")
+    function = "native_check() {" + text.split("\nnative_check() {", 1)[1].split("\n}\n", 1)[0] + "\n}\n"
+    return ("set -eEuo pipefail\nshopt -s inherit_errexit\n"
+            "die() { printf 'ERROR [%s] %s\\n' \"$2\" \"$3\" >&2; exit \"$1\"; }\n" + function
+            + 'native_check "$1"\nprintf "%s\\n%s\\n%s\\n" "$LOOP_NATIVE_RELATIVE" "$LOOP_NATIVE_SHA" "$LOOP_NATIVE_SOURCE"\n')
 BINARIES = (
     "linux-x86_64/dev-workflow",
     "linux-arm64/dev-workflow",
@@ -190,6 +205,7 @@ class NativeLaunchMockTest(unittest.TestCase):
                 if reason:
                     self.assertIn(f"ERROR [{reason}]".encode(), result.stderr)
                 self.assertFalse(self.native_log.exists(), result.stderr)
+        self.assert_same_judgment_as_loop(result, kwargs.get("launch"))
 
     def assert_started(self, target="linux-x86_64", args=("probe", "--json"), **kwargs):
         for name, shell in self.shells:
@@ -203,6 +219,32 @@ class NativeLaunchMockTest(unittest.TestCase):
                 self.assertEqual(record["cwd"], str(self.cwd))
                 self.assertEqual(record["pid"], self.last_pid)
                 self.assertEqual(base64.b64decode(record["stdin"]), kwargs.get("data", b""))
+        self.assert_same_judgment_as_loop(result, kwargs.get("launch"))
+
+    def assert_same_judgment_as_loop(self, launched, launch=None):
+        """D2(#542): 同じ配布物・道具・環境で、loop.sh の起動時の検査(native_check)が launch.sh と同じ判定をする。
+        合格なら同じ 1 本と SHA256SUMS の値を選び、不合格なら同じ文を `ERROR [native]` と終了 20 で出す。
+        loop.sh は Linux だけで動き、rust のときだけ検査するので、Mac の組と rust でない設定と、入口の位置の失敗は比べない。"""
+        if self.env.get("MOCK_OS") == "Darwin" or self.env.get("DEV_WORKFLOW_ENGINE") != "rust" or launch is not None:
+            return
+        reason = launched.stderr.decode("utf-8", "replace").split("]", 1)[0].removeprefix("ERROR [")
+        if launched.returncode != 0 and reason not in NATIVE_REASONS:
+            return
+        # 道具の記録は、配布物の外の別のフォルダへ書く(launch.sh の呼び出しと、作るファイルを数えるテストを変えない)。
+        with tempfile.TemporaryDirectory(prefix="native-check-") as records:
+            env = dict(self.env, MOCK_LOG=str(Path(records) / "tools.jsonl"), MOCK_NATIVE_LOG=str(Path(records) / "native.json"))
+            loop = subprocess.run([shutil.which("bash"), "-c", native_check_harness(), "native-check", str(self.bundle)],
+                                  cwd=self.cwd, env=env, capture_output=True, timeout=10)
+        with self.subTest(loop="native_check"):
+            if launched.returncode == 0:
+                relative = json.loads(launched.stdout)["target"] + "/dev-workflow"
+                digest = hashlib.sha256((self.bundle / relative).read_bytes()).hexdigest()
+                self.assertEqual((loop.returncode, loop.stderr), (0, b""))
+                self.assertEqual(loop.stdout.decode().splitlines(), [relative, digest, str(self.bundle / relative)])
+            else:
+                message = launched.stderr.decode("utf-8").split("] ", 1)[1]
+                self.assertEqual((loop.returncode, loop.stdout, loop.stderr.decode("utf-8")),
+                                 (20, b"", "ERROR [native] " + message))
 
     def test_posix_syntax_and_executable_mode(self):
         # 作業ツリーのモードは umask で変わる(002 なら 0775、077 なら 0700)。
