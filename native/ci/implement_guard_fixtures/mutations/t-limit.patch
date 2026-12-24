@@ -1,0 +1,11 @@
+--- a/native/crates/cli/src/commands/implement_guard/untracked.rs
++++ b/native/crates/cli/src/commands/implement_guard/untracked.rs
+@@ -159,7 +159,7 @@
+                     self.set_num("total", total);
+                 }
+             }
+-            if entries > MAX_ENTRIES || total > MAX_BYTES {
++            if false && (entries > MAX_ENTRIES || total > MAX_BYTES) {
+                 let text = format!(
+                     "退避の上限を超えた(上限: {MAX_ENTRIES} 件・{MAX_BYTES} バイト。.gitignore が薄い可能性がある)"
+                 );

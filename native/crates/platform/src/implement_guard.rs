@@ -981,6 +981,559 @@ pub fn tree_unlink(parent: Option<BorrowedFd<'_>>, name: &[u8], directory: bool)
     .map_err(tree_errno)
 }
 
+// ---- S3I-B: take の子の起動(bash 5.2.21 の子と同じ形) ----
+//
+// - 子は `fork` と `execve` で起動する(`std::process::Command` は子の止めを空にし、0〜2 番を決めるため
+//   使わない)。fork の前に、子が使う物(argv・環境・文・sigaction)を全部用意し、子の中では確保しない。
+// - 子の中では、親が処理を置いた信号を既定へ戻し、止めを「fork の前の止めから SIGCHLD を外したもの」に
+//   して(bash 5.2.21 は起動時に SIGCHLD の止めを外し、子はその止めを継ぐ。実測)、fd を割り当て、`execve`
+//   する。起動時に無視だった信号は、親が処理を置かないので無視のまま渡る(実測)。
+// - 親の fd は、Rust が開いた物には CLOEXEC が付く(std と下の関数)。呼出元から受け継いだ fd は子へ渡る
+//   (bash の子と同じ。実測)。
+
+/// errno ごとの文(子の中で確保しないように、fork の前に作る)。
+#[derive(Clone, Debug, Default)]
+pub struct ErrnoText {
+    /// (errno, 文)。文は改行で終わる。
+    pub table: Vec<(i32, Vec<u8>)>,
+    /// 表に無い errno の文。
+    pub other: Vec<u8>,
+}
+
+impl ErrnoText {
+    fn find(&self, errno: i32) -> &[u8] {
+        for (number, text) in &self.table {
+            if *number == errno {
+                return text;
+            }
+        }
+        &self.other
+    }
+}
+
+/// 子の fd の割り当て(書いた順に行う)。
+#[derive(Debug)]
+pub enum ChildFd {
+    /// 親の fd を子の `to` へ複製する(同じ番号なら CLOEXEC を外す)。
+    Dup { from: RawFd, to: RawFd },
+    /// 子の中で開いて `to` へ移す(裏のサブシェルが開く FIFO の書き口)。開けなければ、`failure` の文を
+    /// その時の fd 2 へ書き、終了値 1 で終わる(bash のリダイレクトの失敗)。
+    Open {
+        path: CString,
+        flags: i32,
+        mode: u32,
+        to: RawFd,
+        failure: ErrnoText,
+    },
+    /// 子の中のリダイレクトが失敗した(差し込み点で起こした失敗)。`text` をその時の fd 2 へ書き、終了値 1 で
+    /// 終わる。
+    Fail { text: Vec<u8> },
+}
+
+/// 子の起動の指定。
+#[derive(Debug)]
+pub struct ChildSpec {
+    /// `execve` に渡すパス(無ければ `not_found` の文を書いて 127)。
+    pub program: Option<CString>,
+    pub argv: Vec<CString>,
+    pub env: Vec<CString>,
+    pub fds: Vec<ChildFd>,
+    /// `execve` の失敗の (errno, 文, 終了値)。
+    pub exec_failure: Vec<(i32, Vec<u8>, i32)>,
+    /// 表に無い errno の (文, 終了値)。
+    pub exec_other: (Vec<u8>, i32),
+    /// `program` が無いときの文(`command not found`)。
+    pub not_found: Vec<u8>,
+    /// 子で既定へ戻す信号(親が処理を置いた信号)。
+    pub reset: Vec<i32>,
+}
+
+/// 子の終わり方。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ChildStatus {
+    Exited(i32),
+    Signaled(i32),
+}
+
+impl ChildStatus {
+    /// bash の `$?`(信号なら 128 + 番号)。
+    pub fn code(self) -> i32 {
+        match self {
+            Self::Exited(code) => code,
+            Self::Signaled(signal) => 128 + signal,
+        }
+    }
+}
+
+/// 子の中で書く(全部書けるか失敗するまで。確保しない)。
+fn child_write(fd: libc::c_int, data: &[u8]) {
+    let mut done = 0usize;
+    while done < data.len() {
+        let rest = data.get(done..).unwrap_or_default();
+        // SAFETY: 有効な領域と長さを渡す。fork の後の子でも async-signal-safe。
+        let n = unsafe { libc::write(fd, rest.as_ptr().cast(), rest.len()) };
+        if n <= 0 {
+            if n < 0 && io::Error::last_os_error().raw_os_error() == Some(libc::EINTR) {
+                continue;
+            }
+            return;
+        }
+        done += n as usize;
+    }
+}
+
+fn child_errno() -> i32 {
+    io::Error::last_os_error()
+        .raw_os_error()
+        .unwrap_or(libc::EIO)
+}
+
+/// fork の後の子の処理。戻らない。
+///
+/// # Safety
+/// fork の直後の子からだけ呼ぶ。`argv`・`envp` は NULL で終わる有効な配列。
+unsafe fn child_main(
+    spec: &ChildSpec,
+    argv: &[*const libc::c_char],
+    envp: &[*const libc::c_char],
+    default_action: &libc::sigaction,
+    mask: &libc::sigset_t,
+) -> ! {
+    for &signal in &spec.reset {
+        // SAFETY: fork の前に作った有効な sigaction を渡す。
+        unsafe { libc::sigaction(signal, default_action, std::ptr::null_mut()) };
+    }
+    // SAFETY: fork の前に作った有効な sigset_t を渡す。
+    unsafe { libc::sigprocmask(libc::SIG_SETMASK, mask, std::ptr::null_mut()) };
+    // SAFETY: fork の直後の子。
+    unsafe { child_fds(&spec.fds) };
+    let Some(program) = spec.program.as_ref() else {
+        child_write(2, &spec.not_found);
+        // SAFETY: 子を終える。
+        unsafe { libc::_exit(127) };
+    };
+    // SAFETY: NUL で終わるパスと、NULL で終わる配列を渡す。
+    unsafe { libc::execve(program.as_ptr(), argv.as_ptr(), envp.as_ptr()) };
+    let errno = child_errno();
+    let mut text: &[u8] = &spec.exec_other.0;
+    let mut code = spec.exec_other.1;
+    for (number, message, exit) in &spec.exec_failure {
+        if *number == errno {
+            text = message;
+            code = *exit;
+            break;
+        }
+    }
+    child_write(2, text);
+    // SAFETY: 子を終える。
+    unsafe { libc::_exit(code) }
+}
+
+/// 子を起動する(bash の子と同じ形)。戻り値は子の pid。
+pub fn spawn_child(spec: &ChildSpec) -> io::Result<i32> {
+    let mut argv: Vec<*const libc::c_char> = spec.argv.iter().map(|a| a.as_ptr()).collect();
+    argv.push(std::ptr::null());
+    let mut envp: Vec<*const libc::c_char> = spec.env.iter().map(|e| e.as_ptr()).collect();
+    envp.push(std::ptr::null());
+    // SAFETY: sigaction を 0 で埋め、既定の扱いにする。
+    let mut default_action: libc::sigaction = unsafe { std::mem::zeroed() };
+    default_action.sa_sigaction = libc::SIG_DFL;
+    // SAFETY: 有効な sigset_t を渡す。
+    unsafe { libc::sigemptyset(&mut default_action.sa_mask) };
+    // 全部を止めて fork し(子が親の処理を走らせないように)、親はすぐ戻す。
+    // SAFETY: sigset_t を 0 で埋めて全部を入れる。
+    let mut all: libc::sigset_t = unsafe { std::mem::zeroed() };
+    // SAFETY: sigset_t を 0 で埋める。
+    let mut old: libc::sigset_t = unsafe { std::mem::zeroed() };
+    // SAFETY: 有効な sigset_t を渡す。
+    unsafe { libc::sigfillset(&mut all) };
+    // SAFETY: 有効な sigset_t を渡し、古い止めを受け取る。
+    let code = unsafe { libc::pthread_sigmask(libc::SIG_SETMASK, &all, &mut old) };
+    if code != 0 {
+        return Err(io::Error::from_raw_os_error(code));
+    }
+    let mut child_mask = old;
+    // SAFETY: 有効な sigset_t を渡す。
+    unsafe { libc::sigdelset(&mut child_mask, libc::SIGCHLD) };
+    // SAFETY: 子は child_main だけを走らせ、確保しない(上で全部用意した)。
+    let pid = unsafe { libc::fork() };
+    if pid == 0 {
+        // SAFETY: fork の直後の子。配列は NULL で終わる。
+        unsafe { child_main(spec, &argv, &envp, &default_action, &child_mask) };
+    }
+    let error = io::Error::last_os_error();
+    // SAFETY: 上で受け取った古い止めへ戻す。
+    unsafe { libc::pthread_sigmask(libc::SIG_SETMASK, &old, std::ptr::null_mut()) };
+    if pid < 0 {
+        return Err(error);
+    }
+    Ok(pid)
+}
+
+/// `O_WRONLY|O_CREAT|O_TRUNC`(bash の `>` のリダイレクト。子が開く FIFO の書き口)。
+pub fn open_flags_write_truncate() -> i32 {
+    libc::O_WRONLY | libc::O_CREAT | libc::O_TRUNC
+}
+
+/// env を通す起動の指定(子の中で glibc の `execvp` と同じ順に候補を試す)。
+#[derive(Debug)]
+pub struct ExecvpSpec {
+    pub argv: Vec<CString>,
+    pub env: Vec<CString>,
+    pub fds: Vec<ChildFd>,
+    /// 試すパスの並び。
+    pub candidates: Vec<CString>,
+    pub reset: Vec<i32>,
+}
+
+/// env を通す起動。見つからなければ env と同じく 127(`EACCES` などは 126)で終わる(env の文は
+/// どの地点も `2>/dev/null` なので書かない)。
+pub fn spawn_execvp(spec: &ExecvpSpec) -> io::Result<i32> {
+    let child = ChildSpec {
+        program: None,
+        argv: spec.argv.clone(),
+        env: spec.env.clone(),
+        fds: Vec::new(),
+        exec_failure: Vec::new(),
+        exec_other: (Vec::new(), 126),
+        not_found: Vec::new(),
+        reset: spec.reset.clone(),
+    };
+    let mut argv: Vec<*const libc::c_char> = child.argv.iter().map(|a| a.as_ptr()).collect();
+    argv.push(std::ptr::null());
+    let mut envp: Vec<*const libc::c_char> = child.env.iter().map(|e| e.as_ptr()).collect();
+    envp.push(std::ptr::null());
+    // SAFETY: sigaction を 0 で埋め、既定の扱いにする。
+    let mut default_action: libc::sigaction = unsafe { std::mem::zeroed() };
+    default_action.sa_sigaction = libc::SIG_DFL;
+    // SAFETY: 有効な sigset_t を渡す。
+    unsafe { libc::sigemptyset(&mut default_action.sa_mask) };
+    // SAFETY: sigset_t を 0 で埋める。
+    let mut all: libc::sigset_t = unsafe { std::mem::zeroed() };
+    // SAFETY: sigset_t を 0 で埋める。
+    let mut old: libc::sigset_t = unsafe { std::mem::zeroed() };
+    // SAFETY: 有効な sigset_t を渡す。
+    unsafe { libc::sigfillset(&mut all) };
+    // SAFETY: 有効な sigset_t を渡し、古い止めを受け取る。
+    let code = unsafe { libc::pthread_sigmask(libc::SIG_SETMASK, &all, &mut old) };
+    if code != 0 {
+        return Err(io::Error::from_raw_os_error(code));
+    }
+    let mut child_mask = old;
+    // SAFETY: 有効な sigset_t を渡す。
+    unsafe { libc::sigdelset(&mut child_mask, libc::SIGCHLD) };
+    // SAFETY: 子は下の処理だけを走らせ、確保しない(上で全部用意した)。
+    let pid = unsafe { libc::fork() };
+    if pid == 0 {
+        for &signal in &child.reset {
+            // SAFETY: fork の前に作った有効な sigaction を渡す。
+            unsafe { libc::sigaction(signal, &default_action, std::ptr::null_mut()) };
+        }
+        // SAFETY: fork の前に作った有効な sigset_t を渡す。
+        unsafe { libc::sigprocmask(libc::SIG_SETMASK, &child_mask, std::ptr::null_mut()) };
+        // SAFETY: fork の直後の子。
+        unsafe { child_fds(&spec.fds) };
+        let mut got_eacces = false;
+        for candidate in &spec.candidates {
+            // SAFETY: NUL で終わるパスと、NULL で終わる配列を渡す。
+            unsafe { libc::execve(candidate.as_ptr(), argv.as_ptr(), envp.as_ptr()) };
+            match child_errno() {
+                libc::EACCES => got_eacces = true,
+                libc::ENOENT | libc::ESTALE | libc::ENOTDIR | libc::ENODEV | libc::ETIMEDOUT => {}
+                errno => {
+                    let code = if errno == libc::ENOENT { 127 } else { 126 };
+                    // SAFETY: 子を終える。
+                    unsafe { libc::_exit(code) };
+                }
+            }
+        }
+        // SAFETY: 子を終える。
+        unsafe { libc::_exit(if got_eacces { 126 } else { 127 }) };
+    }
+    let error = io::Error::last_os_error();
+    // SAFETY: 上で受け取った古い止めへ戻す。
+    unsafe { libc::pthread_sigmask(libc::SIG_SETMASK, &old, std::ptr::null_mut()) };
+    if pid < 0 {
+        return Err(error);
+    }
+    Ok(pid)
+}
+
+/// 子の fd の割り当て(child_main と spawn_execvp で共通)。
+///
+/// # Safety
+/// fork の直後の子からだけ呼ぶ。
+unsafe fn child_fds(fds: &[ChildFd]) {
+    for item in fds {
+        match item {
+            ChildFd::Dup { from, to } => {
+                if from == to {
+                    // SAFETY: 整数だけを使う。
+                    let flags = unsafe { libc::fcntl(*from, libc::F_GETFD) };
+                    if flags >= 0 {
+                        // SAFETY: 整数だけを使う。
+                        unsafe { libc::fcntl(*from, libc::F_SETFD, flags & !libc::FD_CLOEXEC) };
+                    }
+                } else {
+                    // SAFETY: 整数だけを使う。
+                    unsafe { libc::dup2(*from, *to) };
+                }
+            }
+            ChildFd::Open {
+                path,
+                flags,
+                mode,
+                to,
+                failure,
+            } => {
+                let fd = loop {
+                    // SAFETY: NUL で終わるパスを渡す。
+                    let fd = unsafe { libc::open(path.as_ptr(), *flags, *mode as libc::c_uint) };
+                    if fd < 0 && child_errno() == libc::EINTR {
+                        continue;
+                    }
+                    break fd;
+                };
+                if fd < 0 {
+                    let errno = child_errno();
+                    child_write(2, failure.find(errno));
+                    // SAFETY: 子を終える。
+                    unsafe { libc::_exit(1) };
+                }
+                if fd != *to {
+                    // SAFETY: 整数だけを使う。
+                    unsafe {
+                        libc::dup2(fd, *to);
+                        libc::close(fd);
+                    }
+                }
+            }
+            ChildFd::Fail { text } => {
+                child_write(2, text);
+                // SAFETY: 子を終える。
+                unsafe { libc::_exit(1) };
+            }
+        }
+    }
+}
+
+/// fd を 10 番以上へ CLOEXEC で複製する(bash がリダイレクトの前に元の fd を控える `F_DUPFD`)。
+/// 開いていなければ `Ok(None)`。
+pub fn save_fd(fd: RawFd) -> io::Result<Option<OwnedFd>> {
+    // SAFETY: 整数だけを使う。
+    let copy = unsafe { libc::fcntl(fd, libc::F_DUPFD_CLOEXEC, 10) };
+    if copy < 0 {
+        let error = io::Error::last_os_error();
+        if error.raw_os_error() == Some(libc::EBADF) {
+            return Ok(None);
+        }
+        return Err(error);
+    }
+    // SAFETY: 複製したばかりの fd の持ち主になる。
+    Ok(Some(unsafe {
+        <OwnedFd as std::os::fd::FromRawFd>::from_raw_fd(copy)
+    }))
+}
+
+/// 自分で開いた fd を 10 番以上へ移す(低い番号を、bash と同じく呼出元の番号とリダイレクトに空ける)。
+pub fn move_high(fd: OwnedFd) -> io::Result<OwnedFd> {
+    if fd.as_raw_fd() >= 10 {
+        return Ok(fd);
+    }
+    match save_fd(fd.as_raw_fd())? {
+        Some(moved) => Ok(moved),
+        None => Err(io::Error::from_raw_os_error(libc::EBADF)),
+    }
+}
+
+/// `dup2(src, dst)`(bash のリダイレクト。dst に CLOEXEC は付かない)。
+/// bash のリダイレクトと同じ fd の置き方。開いた fd が `target` と同じ番号なら、移さず閉じず、close-on-exec
+/// だけを外す(dup2 で移したときと同じ扱い)。違う番号なら dup2 で移して、開いた fd を閉じる。
+pub fn install_fd(fd: OwnedFd, target: RawFd) -> io::Result<()> {
+    use std::os::fd::IntoRawFd;
+    let raw = fd.as_raw_fd();
+    if raw == target {
+        // SAFETY: 整数だけを使う。
+        let flags = unsafe { libc::fcntl(raw, libc::F_GETFD) };
+        if flags < 0 {
+            return Err(io::Error::last_os_error());
+        }
+        // SAFETY: 整数だけを使う。
+        if unsafe { libc::fcntl(raw, libc::F_SETFD, flags & !libc::FD_CLOEXEC) } < 0 {
+            return Err(io::Error::last_os_error());
+        }
+        let _ = fd.into_raw_fd();
+        return Ok(());
+    }
+    dup_onto(raw, target)?;
+    drop(fd);
+    Ok(())
+}
+
+pub fn dup_onto(src: RawFd, dst: RawFd) -> io::Result<()> {
+    // SAFETY: 整数だけを使う。
+    if unsafe { libc::dup2(src, dst) } < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(())
+}
+
+/// fd を閉じる(`exec 6<&-`)。
+pub fn close_raw(fd: RawFd) {
+    // SAFETY: 整数だけを使う。閉じた番号を Rust の持ち物として使わない。
+    unsafe { libc::close(fd) };
+}
+
+/// `waitpid` を 1 回(`EINTR` はそのまま返す。待ち直すかは呼び出し側が決める)。
+pub fn wait_child(pid: i32) -> io::Result<ChildStatus> {
+    let mut status: libc::c_int = 0;
+    // SAFETY: 有効な受け取り先を渡す。
+    let found = unsafe { libc::waitpid(pid, &mut status, 0) };
+    if found < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    if libc::WIFSIGNALED(status) {
+        return Ok(ChildStatus::Signaled(libc::WTERMSIG(status)));
+    }
+    Ok(ChildStatus::Exited(libc::WEXITSTATUS(status)))
+}
+
+/// 子へ信号を送る(上限つきの読み取りで、読み口を開けない失敗の経路だけが使う。旧版の `kill "$writer"`)。
+pub fn send_signal(pid: i32, signal: i32) -> io::Result<()> {
+    // SAFETY: 整数だけを使う。
+    if unsafe { libc::kill(pid, signal) } != 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(())
+}
+
+/// `mkfifo`(2)(std に無い)。
+pub fn make_fifo(path: &[u8], mode: u32) -> io::Result<()> {
+    let path = CString::new(path).map_err(|_| io::Error::from_raw_os_error(libc::EINVAL))?;
+    // SAFETY: NUL で終わるパスを渡す。
+    if unsafe { libc::mkfifo(path.as_ptr(), mode as libc::mode_t) } != 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(())
+}
+
+/// 読み取り専用で開く(FIFO なら書き手が開くまで待つ。`EINTR` はそのまま返す)。CLOEXEC を付ける。
+pub fn open_read(path: &[u8]) -> io::Result<OwnedFd> {
+    let path = CString::new(path).map_err(|_| io::Error::from_raw_os_error(libc::EINVAL))?;
+    // SAFETY: NUL で終わるパスを渡す。
+    let fd = unsafe { libc::open(path.as_ptr(), libc::O_RDONLY | libc::O_CLOEXEC) };
+    if fd < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    // SAFETY: 開いたばかりの fd の持ち主になる。
+    Ok(unsafe { <OwnedFd as std::os::fd::FromRawFd>::from_raw_fd(fd) })
+}
+
+/// bash のリダイレクトと同じ flags と mode 0666 で開く(CLOEXEC を付ける。子へは Dup で渡す)。
+/// `EINTR` は開き直す(通常のファイルは割り込まれない)。
+pub fn open_redirect(path: &[u8], kind: Redirect) -> io::Result<OwnedFd> {
+    let path = CString::new(path).map_err(|_| io::Error::from_raw_os_error(libc::EINVAL))?;
+    let flags = match kind {
+        Redirect::Read => libc::O_RDONLY,
+        Redirect::Write => libc::O_WRONLY | libc::O_CREAT | libc::O_TRUNC,
+        Redirect::Append => libc::O_WRONLY | libc::O_CREAT | libc::O_APPEND,
+    } | libc::O_CLOEXEC;
+    loop {
+        // SAFETY: NUL で終わるパスを渡す。
+        let fd = unsafe { libc::open(path.as_ptr(), flags, 0o666 as libc::c_uint) };
+        if fd < 0 {
+            let error = io::Error::last_os_error();
+            if error.raw_os_error() == Some(libc::EINTR) {
+                continue;
+            }
+            return Err(error);
+        }
+        // SAFETY: 開いたばかりの fd の持ち主になる。
+        return Ok(unsafe { <OwnedFd as std::os::fd::FromRawFd>::from_raw_fd(fd) });
+    }
+}
+
+/// リダイレクトの種類(`<`・`>`・`>>`)。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Redirect {
+    Read,
+    Write,
+    Append,
+}
+
+/// 子の書き口を受ける CLOEXEC のパイプ(読み口, 書き口)。
+pub fn pipe_cloexec() -> io::Result<(OwnedFd, OwnedFd)> {
+    let mut fds = [0 as libc::c_int; 2];
+    #[cfg(target_os = "linux")]
+    {
+        // SAFETY: 2 個の int の領域を渡す。
+        if unsafe { libc::pipe2(fds.as_mut_ptr(), libc::O_CLOEXEC) } != 0 {
+            return Err(io::Error::last_os_error());
+        }
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        // SAFETY: 2 個の int の領域を渡す。
+        if unsafe { libc::pipe(fds.as_mut_ptr()) } != 0 {
+            return Err(io::Error::last_os_error());
+        }
+        for fd in fds {
+            // SAFETY: 整数だけを使う。
+            unsafe { libc::fcntl(fd, libc::F_SETFD, libc::FD_CLOEXEC) };
+        }
+    }
+    // SAFETY: 開いたばかりの 2 つの fd の持ち主になる。
+    unsafe {
+        Ok((
+            <OwnedFd as std::os::fd::FromRawFd>::from_raw_fd(fds[0]),
+            <OwnedFd as std::os::fd::FromRawFd>::from_raw_fd(fds[1]),
+        ))
+    }
+}
+
+/// 1 回の `read`(`EINTR` はそのまま返す)。
+pub fn read_once(fd: BorrowedFd<'_>, buffer: &mut [u8]) -> io::Result<usize> {
+    rustix::io::read(fd, buffer).map_err(|error| io::Error::from_raw_os_error(error.raw_os_error()))
+}
+
+/// fd の位置を決める(`lseek(SEEK_SET)`)。
+pub fn seek_to(fd: BorrowedFd<'_>, offset: u64) -> io::Result<()> {
+    rustix::fs::seek(fd, rustix::fs::SeekFrom::Start(offset))
+        .map(|_| ())
+        .map_err(|error| io::Error::from_raw_os_error(error.raw_os_error()))
+}
+
+/// 今の止め(1〜64 の番号のうち止めているもの)。
+pub fn blocked_signal_numbers() -> io::Result<Vec<i32>> {
+    // SAFETY: sigset_t を 0 で埋め、今の mask だけを受け取る。
+    unsafe {
+        let mut set: libc::sigset_t = std::mem::zeroed();
+        let code = libc::pthread_sigmask(libc::SIG_BLOCK, std::ptr::null(), &mut set);
+        if code != 0 {
+            return Err(io::Error::from_raw_os_error(code));
+        }
+        let mut out = Vec::new();
+        for number in 1..65 {
+            if libc::sigismember(&set, number) == 1 {
+                out.push(number);
+            }
+        }
+        Ok(out)
+    }
+}
+
+/// `link`(2)(フラグなしの `linkat`。名前が在れば何も作らずに失敗する)。
+pub fn hard_link(from: &[u8], to: &[u8]) -> io::Result<()> {
+    rustix::fs::linkat(
+        rustix::fs::CWD,
+        from,
+        rustix::fs::CWD,
+        to,
+        rustix::fs::AtFlags::empty(),
+    )
+    .map_err(|error| io::Error::from_raw_os_error(error.raw_os_error()))
+}
+
 #[cfg(test)]
 mod tests {
     //! 信号・環境・fd 0 を変える検査は、このテスト実行物を子として起動し、その中だけで行う。
@@ -1262,5 +1815,295 @@ mod tests {
         assert_eq!(lc_all(b"qq_QQ.utf8", Some(locpath)), Locale::Found);
         assert_eq!(lc_all(b"qq_QQ.UTF-8", None), Locale::Missing);
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    // ---- S3I-B: take の子の起動 ----
+
+    fn c(text: &str) -> CString {
+        CString::new(text).unwrap()
+    }
+
+    /// `/bin/sh -c <script>` を起動して、stdout と stderr(パイプ)と終わり方を返す。
+    fn run_sh(
+        script: &str,
+        extra: Vec<ChildFd>,
+        reset: Vec<i32>,
+    ) -> (Vec<u8>, Vec<u8>, ChildStatus) {
+        let (out_read, out_write) = pipe_cloexec().unwrap();
+        let (err_read, err_write) = pipe_cloexec().unwrap();
+        let mut fds = vec![
+            ChildFd::Dup {
+                from: out_write.as_raw_fd(),
+                to: 1,
+            },
+            ChildFd::Dup {
+                from: err_write.as_raw_fd(),
+                to: 2,
+            },
+        ];
+        fds.extend(extra);
+        let spec = ChildSpec {
+            program: Some(c("/bin/sh")),
+            argv: vec![c("sh"), c("-c"), c(script)],
+            env: vec![c("PATH=/usr/bin:/bin")],
+            fds,
+            exec_failure: Vec::new(),
+            exec_other: (b"fail\n".to_vec(), 126),
+            not_found: b"nf\n".to_vec(),
+            reset,
+        };
+        let pid = spawn_child(&spec).unwrap();
+        drop(out_write);
+        drop(err_write);
+        let read_all = |fd: OwnedFd| {
+            let mut out = Vec::new();
+            let mut buffer = [0u8; 4096];
+            loop {
+                match read_once(fd.as_fd(), &mut buffer) {
+                    Ok(0) => break,
+                    Ok(n) => out.extend_from_slice(&buffer[..n]),
+                    Err(e) if e.raw_os_error() == Some(libc::EINTR) => continue,
+                    Err(_) => break,
+                }
+            }
+            out
+        };
+        let out = read_all(out_read);
+        let err = read_all(err_read);
+        let status = loop {
+            match wait_child(pid) {
+                Ok(status) => break status,
+                Err(e) if e.raw_os_error() == Some(libc::EINTR) => continue,
+                Err(e) => panic!("{e}"),
+            }
+        };
+        (out, err, status)
+    }
+
+    use std::os::fd::AsFd;
+
+    #[test]
+    fn child_gets_the_fd_at_its_position_and_the_exit_code() {
+        let dir = std::env::temp_dir().join(format!("s3ib-plat-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("list.z");
+        std::fs::write(&file, b"one\0two\0").unwrap();
+        let reader = open_read(file.as_os_str().as_bytes()).unwrap();
+        seek_to(reader.as_fd(), 4).unwrap();
+        let (out, _, status) = run_sh(
+            "cat <&3; exit 3",
+            vec![ChildFd::Dup {
+                from: reader.as_raw_fd(),
+                to: 3,
+            }],
+            Vec::new(),
+        );
+        assert_eq!(out, b"two\0");
+        assert_eq!(status, ChildStatus::Exited(3));
+        assert_eq!(status.code(), 3);
+        std::fs::remove_file(&file).unwrap();
+        std::fs::remove_dir(&dir).unwrap();
+    }
+
+    #[test]
+    fn exec_failure_writes_the_prepared_text_and_code() {
+        let (err_read, err_write) = pipe_cloexec().unwrap();
+        let spec = ChildSpec {
+            program: Some(c("/nonexistent/s3ib-git")),
+            argv: vec![c("git")],
+            env: Vec::new(),
+            fds: vec![ChildFd::Dup {
+                from: err_write.as_raw_fd(),
+                to: 2,
+            }],
+            exec_failure: vec![(
+                libc::ENOENT,
+                b"implement-guard.sh: line 1: x: No such file or directory\n".to_vec(),
+                127,
+            )],
+            exec_other: (b"other\n".to_vec(), 126),
+            not_found: Vec::new(),
+            reset: Vec::new(),
+        };
+        let pid = spawn_child(&spec).unwrap();
+        drop(err_write);
+        let mut buffer = [0u8; 256];
+        let n = read_once(err_read.as_fd(), &mut buffer).unwrap();
+        assert_eq!(
+            &buffer[..n],
+            b"implement-guard.sh: line 1: x: No such file or directory\n"
+        );
+        assert_eq!(wait_child(pid).unwrap(), ChildStatus::Exited(127));
+        // 探して見つからない(program が無い)ときは command not found の文と 127。
+        let spec = ChildSpec {
+            program: None,
+            not_found: b"nf\n".to_vec(),
+            ..spec
+        };
+        let pid = spawn_child(&spec).unwrap();
+        assert_eq!(wait_child(pid).unwrap(), ChildStatus::Exited(127));
+    }
+
+    #[test]
+    fn child_mask_drops_sigchld_and_keeps_others_and_ignored_signals_stay() {
+        if !in_child(
+            "child_mask_drops_sigchld_and_keeps_others_and_ignored_signals_stay",
+            None,
+        ) {
+            return;
+        }
+        if !cfg!(target_os = "linux") {
+            println!("CHILD-OK");
+            return;
+        }
+        // SAFETY: このテストの子のプロセスの中だけで、止めと無視を決める。
+        unsafe {
+            let mut set: libc::sigset_t = std::mem::zeroed();
+            libc::sigemptyset(&mut set);
+            libc::sigaddset(&mut set, libc::SIGUSR1);
+            libc::sigaddset(&mut set, libc::SIGCHLD);
+            libc::pthread_sigmask(libc::SIG_BLOCK, &set, std::ptr::null_mut());
+        }
+        set_disposition(SIGINT, Disposition::Ignore).unwrap();
+        install_trap(SIGTERM).unwrap();
+        // シェルを通すと、シェルが止めを変えうるので、grep を直接起動する。
+        let (out_read, out_write) = pipe_cloexec().unwrap();
+        let spec = ChildSpec {
+            program: Some(c("/bin/grep")),
+            argv: vec![
+                c("grep"),
+                c("-E"),
+                c("^Sig(Blk|Ign|Cgt):"),
+                c("/proc/self/status"),
+            ],
+            env: Vec::new(),
+            fds: vec![ChildFd::Dup {
+                from: out_write.as_raw_fd(),
+                to: 1,
+            }],
+            exec_failure: Vec::new(),
+            exec_other: (Vec::new(), 126),
+            not_found: Vec::new(),
+            reset: vec![SIGTERM],
+        };
+        let pid = spawn_child(&spec).unwrap();
+        drop(out_write);
+        let mut out = Vec::new();
+        let mut buffer = [0u8; 4096];
+        loop {
+            match read_once(out_read.as_fd(), &mut buffer) {
+                Ok(0) => break,
+                Ok(n) => out.extend_from_slice(&buffer[..n]),
+                Err(e) if e.raw_os_error() == Some(libc::EINTR) => continue,
+                Err(e) => panic!("{e}"),
+            }
+        }
+        let status = wait_child(pid).unwrap();
+        assert_eq!(status, ChildStatus::Exited(0));
+        let text = String::from_utf8_lossy(&out).to_string();
+        let field = |name: &str| -> u64 {
+            let line = text.lines().find(|l| l.starts_with(name)).unwrap();
+            u64::from_str_radix(line.split_whitespace().nth(1).unwrap(), 16).unwrap()
+        };
+        let bit = |n: i32| 1u64 << (n - 1);
+        assert_ne!(field("SigBlk:") & bit(libc::SIGUSR1), 0);
+        assert_eq!(field("SigBlk:") & bit(libc::SIGCHLD), 0);
+        assert_ne!(field("SigIgn:") & bit(libc::SIGINT), 0);
+        assert_eq!(field("SigCgt:") & bit(libc::SIGTERM), 0);
+        println!("CHILD-OK");
+    }
+
+    #[test]
+    fn foreground_wait_sees_eintr_and_waits_again() {
+        if !in_child("foreground_wait_sees_eintr_and_waits_again", None) {
+            return;
+        }
+        install_trap(SIGTERM).unwrap();
+        // 待っているこのスレッドへ信号を送る(ほかのスレッドへ届くと waitpid は割り込まれない)。
+        // SAFETY: 今のスレッドの番号を読むだけ。
+        let me = unsafe { libc::pthread_self() } as usize;
+        std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(100));
+            // SAFETY: 生きているスレッド(待っているテストのスレッド)へ信号を送る。
+            unsafe { libc::pthread_kill(me as libc::pthread_t, libc::SIGTERM) };
+        });
+        let spec = ChildSpec {
+            program: Some(c("/bin/sh")),
+            argv: vec![c("sh"), c("-c"), c("sleep 0.4; exit 4")],
+            env: vec![c("PATH=/usr/bin:/bin")],
+            fds: Vec::new(),
+            exec_failure: Vec::new(),
+            exec_other: (Vec::new(), 126),
+            not_found: Vec::new(),
+            reset: vec![SIGTERM],
+        };
+        let pid = spawn_child(&spec).unwrap();
+        let mut interrupted = 0;
+        let status = loop {
+            match wait_child(pid) {
+                Ok(status) => break status,
+                Err(e) if e.raw_os_error() == Some(libc::EINTR) => interrupted += 1,
+                Err(e) => panic!("{e}"),
+            }
+        };
+        assert_eq!(status, ChildStatus::Exited(4));
+        assert!(interrupted >= 1, "待ちが EINTR で戻らなかった");
+        assert_ne!(pending_traps() & (1 << SIGTERM), 0);
+        println!("CHILD-OK");
+    }
+
+    #[test]
+    fn install_fd_keeps_the_same_number_open_and_inheritable() {
+        // 番号が同じなら閉じない(bash の `exec 6<` で開いた fd が 6 だった場合)。close-on-exec は外す。
+        let fd = open_read(b"/dev/null").unwrap();
+        let raw = fd.as_raw_fd();
+        install_fd(fd, raw).unwrap();
+        // SAFETY: 整数だけを使う。
+        let flags = unsafe { libc::fcntl(raw, libc::F_GETFD) };
+        assert!(flags >= 0, "fd が閉じた");
+        assert_eq!(flags & libc::FD_CLOEXEC, 0);
+        // 違う番号なら移して、元を閉じる。
+        let other = open_read(b"/dev/null").unwrap();
+        let from = other.as_raw_fd();
+        let target = 700;
+        install_fd(other, target).unwrap();
+        // SAFETY: 整数だけを使う。
+        assert!(unsafe { libc::fcntl(target, libc::F_GETFD) } >= 0);
+        // SAFETY: 整数だけを使う。
+        assert!(unsafe { libc::fcntl(from, libc::F_GETFD) } < 0);
+        close_raw(target);
+        close_raw(raw);
+    }
+
+    #[test]
+    fn fifo_writer_opened_by_the_child_meets_the_reader() {
+        let dir = std::env::temp_dir().join(format!("s3ib-fifo-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let fifo = dir.join("stream");
+        make_fifo(fifo.as_os_str().as_bytes(), 0o666).unwrap();
+        let spec = ChildSpec {
+            program: Some(c("/bin/sh")),
+            argv: vec![c("sh"), c("-c"), c("printf hello")],
+            env: vec![c("PATH=/usr/bin:/bin")],
+            fds: vec![ChildFd::Open {
+                path: CString::new(fifo.as_os_str().as_bytes()).unwrap(),
+                flags: open_flags_write_truncate(),
+                mode: 0o666,
+                to: 1,
+                failure: ErrnoText::default(),
+            }],
+            exec_failure: Vec::new(),
+            exec_other: (Vec::new(), 126),
+            not_found: Vec::new(),
+            reset: Vec::new(),
+        };
+        let pid = spawn_child(&spec).unwrap();
+        let reader = open_read(fifo.as_os_str().as_bytes()).unwrap();
+        let mut buffer = [0u8; 16];
+        let n = read_once(reader.as_fd(), &mut buffer).unwrap();
+        assert_eq!(&buffer[..n], b"hello");
+        assert_eq!(wait_child(pid).unwrap(), ChildStatus::Exited(0));
+        std::fs::remove_file(&fifo).unwrap();
+        std::fs::remove_dir(&dir).unwrap();
     }
 }

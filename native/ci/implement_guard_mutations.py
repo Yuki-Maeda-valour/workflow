@@ -6,6 +6,13 @@
   a: ダイジェストの照合を外す / f: チェックの正規化で任意の 1 文字を受ける / m: `..` の正規化を外す /
   e: R4R の段の検査を外す(旧版の変異 e と同じく、親のリンクを辿らない開き方〈O_NOFOLLOW〉と、段ごとの確かめ
      〈check_chains〉の両方を外す)
+S3I-B #475 の take 用の 7 つ(t-<名前>.patch):
+  t-unmerged: unmerged の検査を外す / t-limit: 上限の検査を外す / t-mark: 書いた印の確かめを外す /
+  t-digest: ダイジェストの対象を減らす(snapshot の 4-meta.txt を数えない) / t-index: 使い捨てのインデックスをやめる /
+  t-budget-read: 設定本文の累積の読み取りの上限を外す(旧版の `# MUT:p` と同じ考え。旧 selftest M23 の代わり) /
+  t-budget-git: 実効の git の予定の読み取りの予約を外す(旧版の `# MUT:r` と同じ考え。旧 selftest M24 の代わり)
+  take の変異は、表 TAKE_TARGETS の見張り(take の比較器の群・Rust 流しの旧 selftest の ID・Rust の単体テスト)の
+  全部が落ちることを見る。どれかが落ちなければ、その変異は生き残った(不合格)。
 各変異で「当てたことを確かめる(patch が当たる・ビルドが通る)」「狙った群の比較が不一致を出す」「Rust 流しの
 selftest の狙ったケースが FAIL を出す」の 3 つを見る。どれかが落ちなければ、その変異は生き残った(不合格)。
 
@@ -31,7 +38,18 @@ TARGETS = {
     'm': '保護領域の確かめ',
     'e': 'restore-taskmd',
 }
-EXPECTED = 4
+# take の変異 → (take の比較器の群, Rust 流しの旧 selftest の ID, 落ちるはずの Rust の単体テストの名前)
+TAKE_TARGETS = {
+    't-unmerged': (('失敗',), (), ()),
+    't-limit': (('失敗',), (), ()),
+    't-mark': (('失敗',), (),
+               ('implement_guard::take_tests::take_faults_match_the_measured_old_version',)),
+    't-digest': (('記録',), (), ()),
+    't-index': (('記録',), (), ()),
+    't-budget-read': (('設定の出典',), ('M23',), ()),
+    't-budget-git': (('設定の出典',), ('M24',), ()),
+}
+EXPECTED = 4 + len(TAKE_TARGETS)
 
 
 def tracked_files():
@@ -100,25 +118,120 @@ def selftest_ids(copy):
 
 
 def selftest_fails(copy, fixture, base):
+    """S3I-A の Rust 流し(S3I-B #475 から take も Rust へ渡す。比較器の包みと同じ)。"""
     log = base / 'wrapper.log'
     wrapper = base / 'wrapper.sh'
     old = copy / 'plugins/dev-workflow/skills/do-task/scripts/implement-guard.sh'
-    wrapper.write_text('#!/usr/bin/env bash\ncase "${1-}" in\n  take|config-check|compare) exec bash \'%s\' "$@" ;;\n'
+    wrapper.write_text('#!/usr/bin/env bash\ncase "${1-}" in\n  config-check|compare) exec bash \'%s\' "$@" ;;\n'
                        '  *) printf \'%%s\\n\' "${1-<none>}" >> \'%s\'; exec \'%s\' "$@" ;;\nesac\n' % (old, log, fixture))
     wrapper.chmod(0o755)
     done = subprocess.run(['bash', str(copy / 'plugins/dev-workflow/skills/do-task/scripts/implement-guard-selftest.sh'),
                            '--only', ','.join(selftest_ids(copy))], env={**os.environ, 'IMPLEMENT_GUARD': str(wrapper)},
                           capture_output=True, timeout=3600, stdin=subprocess.DEVNULL)
     allowed = allowed_lines(copy)
+    key = load_module(copy / 'native/ci/check_implement_guard.py', 'mutation_s3ia').selftest_text_key
     failures = 0
     for line in done.stdout.decode(errors='replace').splitlines():
         match = re.match(r'^FAIL  (\S+) (.*)$', line)
-        if match and (match.group(1), match.group(2)) not in allowed:
+        if match and (match.group(1), key(match.group(2))) not in allowed:
             failures += 1
     return failures, log.exists()
 
 
+def load_module(path, name):
+    import importlib.util
+    sys.path.insert(0, str(path.parent))
+    spec = importlib.util.spec_from_file_location(name, path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def take_group_failures(copy, fixture, group):
+    # --require-strace: t-mark を見張るケースは strace で差し替える(流せない環境で「落ちた」と数えないよう、下で分ける)
+    done = subprocess.run([sys.executable, '-B', str(copy / 'native/ci/check_implement_guard_take.py'), '--fixture',
+                           str(fixture), '--group', group, '--skip-selftest', '--require-strace'], capture_output=True, timeout=3600)
+    text = done.stdout.decode(errors='replace') + done.stderr.decode(errors='replace')
+    match = re.search(r'群 ' + re.escape(group) + r': 比べた \d+ 件・失敗 (\d+) 件', text)
+    if not match:
+        raise AssertionError(f'take の比較器の結果の行が無い: {text[-1500:]}')
+    if '(--require-strace)' in text:
+        raise AssertionError('strace が無いか使えない(変異の確かめは strace のある環境で流す)')
+    return int(match.group(1))
+
+
+def take_selftest_problems(copy, fixture, base, ids):
+    """take の比較器の Rust 流しを、決めた ID だけで流す(許す FAIL は、その ID の行だけに絞る)。"""
+    C = load_module(copy / 'native/ci/check_implement_guard_take.py', 'mutation_take')
+    root = base / 'take-selftest'
+    root.mkdir()
+    log = root / 'rust-launches.log'
+    wrapper = root / 'wrapper.sh'
+    C.write_wrapper(wrapper, fixture, log)
+    old = C.A.run_selftest(None, list(ids), root)
+    rust = C.A.run_selftest(wrapper, list(ids), root, log)
+    data = json.loads((copy / 'native/ci/implement_guard_take_fixtures/selftest_allowed.json').read_text(encoding='utf-8'))
+    allowed = {(e['case'], e['line']) for e in data['items'] if e['case'] in ids}
+    _, _, problems = C.A.judge_selftest(old, rust, allowed, 1)
+    return problems
+
+
+def unit_tests_fail(copy, target_dir):
+    env = {**os.environ, 'CARGO_TARGET_DIR': str(target_dir)}
+    done = subprocess.run(['cargo', 'test', '--locked', '-p', 'dev-workflow-cli', '--example', 'implement_guard_contract'],
+                          cwd=copy / 'native', env=env, capture_output=True, timeout=3600)
+    return failed_tests(done.returncode, done.stdout.decode(errors='replace'), done.stderr.decode(errors='replace'))
+
+
+def failed_tests(code, stdout, stderr):
+    """cargo test の結果から、落ちたテストの名前の一覧を返す。テストが流れずに終わった失敗(コンパイルの失敗など)は、
+    見張りが落ちたのではなく変異の誤りなので、AssertionError にする。"""
+    results = re.findall(r'^test result: (ok|FAILED)\.', stdout, re.M)
+    if not results:
+        raise AssertionError(f'変異のコピーの単体テストが流れない(変異の誤り。終了値 {code}): {stderr[-2000:]}')
+    failed = re.findall(r'^test (\S+)(?: - should panic)? \.\.\. FAILED$', stdout, re.M)
+    if (code != 0) != ('FAILED' in results) or bool(failed) != ('FAILED' in results):
+        raise AssertionError(f'cargo test の終了値 {code} と結果の行が合わない: {stdout[-2000:]}')
+    return failed
+
+
+def unit_test_problems(name, expected, failed):
+    """決めた単体テストの全部が落ちたか(ほかのテストが落ちただけでは、見張りが働いたと見ない)。"""
+    return [f'{name}: Rust の単体テスト {test} が落ちない(生き残った。落ちたのは {failed})'
+            for test in expected if test not in failed]
+
+
+def run_take_one(patch, base):
+    name = patch.name[:-len('.patch')]
+    groups, ids, tests = TAKE_TARGETS[name]
+    copy = make_copy(base)
+    applied = subprocess.run(['git', '-C', str(copy), 'apply', '--unidiff-zero', str(patch)], capture_output=True)
+    if applied.returncode:
+        return f'{name}: 当たらない(patch の誤り): ' + applied.stderr.decode(errors='replace')
+    fixture = build(copy, base / 'target')
+    seen = []
+    problems = []
+    for group in groups:
+        failures = take_group_failures(copy, fixture, group)
+        seen.append(f'take の比較器の失敗 {failures} 件({group})')
+        if failures == 0:
+            problems.append(f'{name}: take の比較器の群 {group} が落ちない(生き残った)')
+    if ids:
+        found = take_selftest_problems(copy, fixture, base, ids)
+        seen.append(f'Rust 流しの旧 selftest の問題 {len(found)} 件({",".join(ids)})')
+        if not found:
+            problems.append(f'{name}: Rust 流しの旧 selftest({",".join(ids)})が落ちない(生き残った)')
+    if tests:
+        failed = unit_tests_fail(copy, base / 'target')
+        seen.append(f'Rust の単体テストの失敗 {len(failed)} 件({", ".join(failed[:3])})')
+        problems.extend(unit_test_problems(name, tests, failed))
+    print(f'S3I-B 変異 {name}: ' + '・'.join(seen), flush=True)
+    return '; '.join(problems) or None
+
+
 def run_one(patch, base):
+    if patch.name.startswith('t-'):
+        return run_take_one(patch, base)
     symbol = patch.name.split('-', 1)[0]
     group = TARGETS[symbol]
     copy = make_copy(base)
@@ -148,7 +261,7 @@ def main(argv=None):
         raise SystemExit(f'変異の数が {EXPECTED} でない: {len(patches)}')
     problems = []
     for patch in patches:
-        if args.only and not patch.name.startswith(args.only + '-'):
+        if args.only and not (patch.name.startswith(args.only + '-') or patch.name == args.only + '.patch'):
             continue
         # 比較器と selftest が作る保護領域は /tmp・$TMPDIR の外でなければ作れないので、HOME の下に作る。
         base = Path(tempfile.mkdtemp(prefix='s3ia-mutation-', dir=str(Path.home())))
@@ -162,7 +275,7 @@ def main(argv=None):
         print(f'S3I-A 変異: 不合格: {problem}', file=sys.stderr)
     if problems:
         return 1
-    print('S3I-A 変異: 合格(全部の変異で比較器と Rust 流しが落ちた)')
+    print('S3I-A・S3I-B 変異: 合格(全部の変異で、決めた見張りが落ちた)')
     return 0
 
 

@@ -1,0 +1,735 @@
+#!/usr/bin/env python3
+"""S3I-B の比較器(check_implement_guard_take.py)自身の検査。正しい例を先に通し、1 つずつを壊した結果を
+すべて失敗と判定することを確かめる(壊した入口・時間切れ・実行不能・0 件・境界の印の誤用・版の違う文・
+許す FAIL の外れ・Rust を通った行の不足)。プロセスを起動する検査は、観測器の自己検査と、偽の実行物を
+--fixture に渡す 1 件だけ。"""
+import copy
+import dataclasses
+import hashlib
+import importlib.util
+import json
+import os
+from pathlib import Path
+import stat
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import unittest
+from unittest import mock
+
+HERE = Path(__file__).resolve().parent
+
+
+def load(path, name):
+    spec = importlib.util.spec_from_file_location(name, path)
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+# 比較器の中から流すときは、比較器が渡した自分を使う(読み込み直さない)。単独で流すときだけ読み込む。
+C = sys.modules.get('implement_guard_take_subject') or load(HERE / 'check_implement_guard_take.py',
+                                                           'check_implement_guard_take_under_test')
+M = load(HERE / 'implement_guard_mutations.py', 'implement_guard_mutations_under_test')
+
+
+def record(seq, tool, argv, *, env=(b'PATH=/x', b'HOME=/h'), fds=None, blk=(), ign=(), umask=0o77, cwd=b'/w/repo'):
+    return {'seq': seq, 'tool': tool, 'argv': list(argv), 'env': list(env), 'cwd': cwd, 'exe': b'/o/bin/' + tool.encode(),
+            'fds': fds if fds is not None else {0: {'kind': 'chr', 'flags': 0o100000, 'pos': 0, 'target': b'/dev/null'},
+                                                1: {'kind': 'fifo', 'flags': 1, 'pos': None, 'target': b'pipe:[1]'}},
+            'sigblk': tuple(blk), 'sigign': tuple(ign), 'umask': umask}
+
+
+@dataclasses.dataclass
+class FakeResult:
+    code: int
+    stdout: bytes
+    stderr: bytes
+    timed_out: bool = False
+
+
+def good_pair(world):
+    base = os.fsencode(str(world.base))
+    state_old = str(world.base / 'state/dev-workflow/guard-AAAAAA')
+    state_new = str(world.base / 'state/dev-workflow/guard-BBBBBB')
+
+    def run(state, pid, pipe):
+        out = b'STATE_DIR=' + os.fsencode(state) + b'\nMANIFEST_SHA256=ab\nOWNER_MARK=yes\n'
+        records = [
+            record(1, 'git', [b'git', b'-C', base + b'/repo', b'rev-parse', b'--show-toplevel']),
+            record(2, 'git', [b'git', b'-C', os.fsencode(state) + b'/.work/config-parse', b'config', b'--file',
+                              base + b'/repo/.git/config', b'--no-includes', b'--null', b'--get', b'core.k'],
+                   fds={1: {'kind': 'fifo', 'flags': 0o100001, 'pos': None,
+                            'target': os.fsencode(state) + b'/.work/config-stream-1-%d' % pid}}),
+            record(3, 'cp', [b'cp', b'-a', b'--', b'./u1', os.fsencode(state) + b'/files/u1'],
+                   fds={3: {'kind': 'file', 'flags': 0o100000, 'pos': 3, 'target': os.fsencode(state) + b'/.work/untracked.z'}}),
+        ]
+        for r in records:
+            for fd in r['fds'].values():
+                fd['target'] = fd['target'].replace(b'pipe:[1]', b'pipe:[%d]' % pipe)
+        tree = {b'manifest.tsv': (stat.S_IFREG, 0o600, b'T\t644\tab\t/w/t.md\n'), b'.': (stat.S_IFDIR, 0o700, b'')}
+        mark = (0o600, 1, [b'version\t1', b'guard_dev\t<guard>', b'guard_ino\t<guard>', b'top\t2f'])
+        return C.Run(FakeResult(0, out, b'NOTE: x\n'), pid, records, state, tree, mark, ids=[(b'1:2', b'<guard-id>')])
+    _ = base
+    return run(state_old, 101, 7), run(state_new, 202, 9)
+
+
+class CompareTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        base = Path(self.temp.name)
+        self.world = C.World(base, base / 'repo', base / 'home', base / 'state', base / 'repo', 'task/t.md')
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def problems(self, old, new):
+        found = []
+        C.compare_runs(old, new, self.world, found)
+        return found
+
+    def test_the_good_pair_passes(self):
+        old, new = good_pair(self.world)
+        self.assertEqual(self.problems(old, new), [])
+
+    def mutate(self, change):
+        old, new = good_pair(self.world)
+        change(new)
+        return self.problems(old, new)
+
+    def test_each_broken_item_is_caught(self):
+        cases = {
+            'stdout の 1 行': lambda r: setattr(r, 'result', FakeResult(0, r.result.stdout.replace(b'ab', b'ac'), r.result.stderr)),
+            '終了値': lambda r: setattr(r, 'result', FakeResult(1, r.result.stdout, r.result.stderr)),
+            '版の違う文(stderr)': lambda r: setattr(r, 'result', FakeResult(0, r.result.stdout, b'NOTE: y\n')),
+            '記録の 1 ファイル': lambda r: r.tree.__setitem__(b'manifest.tsv', (stat.S_IFREG, 0o600, b'T\t644\tac\t/w/t.md\n')),
+            '記録の mode': lambda r: r.tree.__setitem__(b'manifest.tsv', (stat.S_IFREG, 0o644, b'T\t644\tab\t/w/t.md\n')),
+            '記録のファイルが多い': lambda r: r.tree.__setitem__(b'extra', (stat.S_IFREG, 0o600, b'')),
+            '印の 1 行': lambda r: r.mark[2].__setitem__(3, b'top\t30'),
+            '印の guard の番号': lambda r: r.mark[2].__setitem__(1, b'guard_dev\t<other>'),
+            '起動の argv': lambda r: r.records[0]['argv'].append(b'-x'),
+            '起動の環境': lambda r: r.records[0]['env'].append(b'X=1'),
+            '起動の fd の位置': lambda r: r.records[2]['fds'][3].__setitem__('pos', 4),
+            '起動の fd の flags': lambda r: r.records[2]['fds'][3].__setitem__('flags', 0o100002),
+            '起動の止め': lambda r: r.records[0].__setitem__('sigblk', (10,)),
+            '起動の無視': lambda r: r.records[0].__setitem__('sigign', (2,)),
+            '起動の umask': lambda r: r.records[0].__setitem__('umask', 0o22),
+            '起動の cwd': lambda r: r.records[0].__setitem__('cwd', b'/elsewhere'),
+            'cp の起動が無い': lambda r: r.records.pop(),
+            'ほかの道具の起動': lambda r: r.records.append(record(4, 'git', [b'git', b'version'])),
+            'Rust の cp -L': lambda r: r.records.append(record(4, 'cp', [b'cp', b'-L', b'--', b'/a', b'/b'])),
+        }
+        for label, change in cases.items():
+            with self.subTest(label=label):
+                self.assertTrue(self.mutate(change), f'{label} を見逃した')
+
+    def test_name_mapping_is_not_too_wide(self):
+        # guard の 6 文字のほかの違いは伏せない(置き場の字面が違えば失敗)。
+        old, new = good_pair(self.world)
+        new.result = FakeResult(0, new.result.stdout.replace(b'/state/', b'/stat2/'), new.result.stderr)
+        self.assertTrue(self.problems(old, new))
+        # pipe の番号だけは伏せる。
+        old, new = good_pair(self.world)
+        self.assertEqual(self.problems(old, new), [])
+
+    def test_fifo_pid_must_be_the_runs_pid(self):
+        old, new = good_pair(self.world)
+        new.pid = 999
+        with self.assertRaises(C.Mismatch):
+            C.normalize_launches(new.records, new, self.world)
+
+    def test_epoch_values_are_checked_for_form(self):
+        old, new = good_pair(self.world)
+        new.records[0]['env'].append(b'EPOCHSECONDS=abc')
+        with self.assertRaises(C.Mismatch):
+            C.normalize_launches(new.records, new, self.world)
+
+    def test_skipped_cp_l_is_counted_on_the_old_side(self):
+        old, new = good_pair(self.world)
+        sel = os.fsencode(old.state) + b'/.work/selector-1.git/HEAD'
+        old.records.append(record(9, 'cp', [b'cp', b'-L', b'--', os.fsencode(str(self.world.base)) + b'/repo/.git/HEAD', sel]))
+        found = []
+        skipped = C.compare_runs(old, new, self.world, found)
+        self.assertEqual((found, skipped), ([], 1))
+
+
+class RunnerTests(unittest.TestCase):
+    def test_time_out_is_a_failure(self):
+        temp = tempfile.TemporaryDirectory()
+        base = Path(temp.name)
+        world = C.World(base, base / 'repo', base / 'home', base / 'state', base, 't.md')
+        observer = mock.Mock()
+        observer.records.return_value = []
+        result = C.A.Result(-9, b'', b'', True, 1.0)
+        with mock.patch.object(C.A, 'launch', return_value=result), mock.patch.object(C, 'FIXTURE', Path('/x')):
+            with self.assertRaises(C.Mismatch):
+                C.run_take(world, False, observer, env_entries=[])
+        temp.cleanup()
+
+    def test_fixture_path_is_validated(self):
+        with tempfile.TemporaryDirectory() as temp:
+            plain = Path(temp) / 'plain'
+            plain.write_text('x')
+            for value in ('', 'relative/path', str(Path(temp) / 'missing'), str(plain), temp):
+                with self.subTest(value=value), self.assertRaises((ValueError, SystemExit, OSError)):
+                    C.A.fixture_path(value)
+
+    def test_zero_cases_is_a_failure(self):
+        # 比べた件数が 0 なら失敗(group を空にした実行)。
+        with tempfile.TemporaryDirectory() as temp:
+            fake = Path(temp) / 'fixture'
+            fake.write_text('#!/bin/sh\nexit 0\n')
+            fake.chmod(0o755)
+            with mock.patch.object(C, 'check_sources'), mock.patch.object(C.A, 'work_root', return_value=Path(temp) / 'root'), \
+                    mock.patch.object(C.A, 'Tools'), mock.patch.object(C.A, 'find_bash4', return_value='/bin/bash'), \
+                    mock.patch.object(C.A, 'baseline', return_value={}), mock.patch.object(C, 'check_case_lists', return_value=[]), \
+                    mock.patch.object(C, 'run_launch_set'), mock.patch.object(C, 'run_self_tests'), \
+                    mock.patch('builtins.print'), \
+                    mock.patch.object(C.sys, 'version_info', (3, 10, 11)):
+                (Path(temp) / 'root').mkdir()
+                self.assertEqual(C.main(['--fixture', str(fake), '--group', 'なし', '--skip-selftest']), 1)
+
+    def test_boundary_misuse_is_a_failure(self):
+        # 比べるケースで Rust が境界の印(99)を返したら、終了値の違いで失敗になる。
+        base = Path(tempfile.mkdtemp())
+        world = C.World(base, base, base, base, base, 't.md')
+        old, new = good_pair(world)
+        new.result = FakeResult(99, b'', 'ERROR [s3i-a-boundary] take の本体は S3I-B・S3I-C で移す\n'.encode())
+        found = []
+        C.compare_runs(old, new, world, found)
+        self.assertTrue(found)
+
+
+class SelfTestCallTests(unittest.TestCase):
+    """比較器が、どの範囲でも自分の検査を流し、失敗と 0 件を問題に、省いた件を未実施にすること。"""
+
+    def main(self, *args):
+        with tempfile.TemporaryDirectory() as temp:
+            fake = Path(temp) / 'fixture'
+            fake.write_text('#!/bin/sh\nexit 0\n')
+            fake.chmod(0o755)
+            (Path(temp) / 'root').mkdir()
+            kept = C.FIXTURE, C.BASH, C.REQUIRE_STRACE, C.A.FIXTURE, C.A.BASH, C.A.TOOLS
+            try:
+                with mock.patch.object(C, 'check_sources'), mock.patch.object(C, 'run_self_tests') as own, \
+                        mock.patch.object(C.A, 'work_root', return_value=Path(temp) / 'root'), \
+                        mock.patch.object(C.A, 'Tools'), mock.patch.object(C.A, 'find_bash4', return_value='/bin/bash'), \
+                        mock.patch.object(C.A, 'baseline', return_value={}), mock.patch.object(C, 'collect_groups', return_value={}), \
+                        mock.patch.object(C, 'check_case_lists', return_value=[]), mock.patch.object(C, 'run_selftests'), \
+                        mock.patch.object(C, 'run_launch_set', side_effect=self.one), \
+                        mock.patch.object(C, 'run_signed', side_effect=self.one), \
+                        mock.patch.dict(os.environ, {'S3IB_SIMULATE_NO_BASH4': ''}), \
+                        mock.patch('builtins.print'), mock.patch.object(C.sys, 'version_info', (3, 10, 11)):
+                    own.side_effect = self.own
+                    code = C.main(['--fixture', str(fake), '--group', '起動するもの', *args])
+                    return own.call_count, code
+            finally:
+                C.FIXTURE, C.BASH, C.REQUIRE_STRACE, C.A.FIXTURE, C.A.BASH, C.A.TOOLS = kept
+
+    @staticmethod
+    def one(root, outcome):
+        outcome.count += 1
+
+    own = None
+
+    def test_every_scope_runs_the_self_tests_once(self):
+        for scope in ('full', 'mac', 'signed'):
+            with self.subTest(scope=scope):
+                self.own = None
+                self.assertEqual(self.main('--scope', scope), (1, 3))       # 3: --group の絞り込み(問題は無い)
+                self.own = lambda problems, not_run: problems.append('比較器の自己検査が通らない')
+                self.assertEqual(self.main('--scope', scope), (1, 1))
+
+    def run_file(self, body):
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / 'test_small.py'
+            path.write_text('import sys, unittest\nC = sys.modules["implement_guard_take_subject"]\n'
+                            'class T(unittest.TestCase):\n' + body)
+            problems, not_run = [], []
+            with mock.patch('builtins.print'), open(os.devnull, 'w') as sink, mock.patch.object(C.sys, 'stderr', sink):
+                C.run_self_tests(problems, not_run, path)
+        return problems, not_run
+
+    def test_failures_and_no_tests_are_problems_and_skips_are_reported(self):
+        self.assertEqual(self.run_file('    def test_a(self): pass\n'), ([], []))
+        self.assertEqual(len(self.run_file('    def test_a(self): self.fail()\n')[0]), 1)
+        self.assertEqual(len(self.run_file('    def test_a(self): raise ValueError\n')[0]), 1)
+        self.assertEqual(len(self.run_file('    x = 1\n')[0]), 1)
+        problems, not_run = self.run_file('    def test_a(self): pass\n    def test_b(self): self.skipTest("理由")\n')
+        self.assertEqual((problems, not_run), ([], ['比較器の自己検査 test_b: 理由']))
+        self.assertEqual(len(self.run_file('    def test_b(self): self.skipTest("理由")\n')[0]), 1)   # 全部を省いた
+
+    def test_the_subject_is_shared_and_its_values_are_restored(self):
+        with mock.patch.object(C, 'FIXTURE', '前の値'), mock.patch.object(C, 'SITE_HITS', {'take-01-git'}):
+            found = self.run_file('    def test_a(self):\n        C.FIXTURE = 1\n        C.SITE_HITS.add("take-02-git")\n')
+            self.assertEqual(found, ([], []))
+            self.assertEqual((C.FIXTURE, C.SITE_HITS), ('前の値', {'take-01-git'}))
+
+
+class LeftoverTests(unittest.TestCase):
+    """終わった後の置き場に残った物を見つけること(作りかけの記録・.work・印)。"""
+
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        base = Path(self.temp.name)
+        self.world = C.World(base, base / 'repo', base / 'home', base / 'state', base / 'repo', 't.md')
+        self.place = base / 'state/dev-workflow'
+        self.place.mkdir(parents=True, mode=0o700)
+
+    def judge(self, code, change=None, **kw):
+        runs = []
+        for change_now in (None, change):
+            if change_now is not None:
+                change_now()
+            run = C.Run(FakeResult(code, b'', b''), 1, [], '', {}, None)
+            run.places = C.place_entries(self.world)
+            runs.append(run)
+        problems = []
+        C.judge_places(*runs, problems, **kw)
+        return problems
+
+    def test_an_empty_place_passes(self):
+        self.assertEqual(self.judge(30), [])
+
+    def test_each_leftover_is_a_failure(self):
+        for name, make in {'guard-AbC123': Path.mkdir, 'owner-AbC123': Path.touch, 'other': Path.touch}.items():
+            with self.subTest(name=name):
+                path = self.place / name
+                self.assertEqual(len(self.judge(20, lambda path=path, make=make: make(path))), 2)
+                # 両側に同じ物が残っても、失敗した終わり方なら失敗(両側の「残った」の 2 件)
+                self.assertEqual(len(self.judge(20)), 2)
+                self.assertEqual(self.judge(0), [])
+                path.rmdir() if path.is_dir() else path.unlink()
+
+    def test_a_work_folder_a_mode_and_the_home_place_are_seen(self):
+        guard = self.place / 'guard-AbC123'
+        guard.mkdir()
+        self.assertEqual(len(self.judge(0, (guard / '.work').mkdir)), 1)
+        self.assertEqual(len(self.judge(0, lambda: guard.chmod(0o500))), 1)
+        guard.chmod(0o700)
+        self.assertEqual(len(self.judge(0, (self.world.home / '.local/state/dev-workflow').mkdir)
+                             if (self.world.home / '.local/state').mkdir(parents=True) is None else []), 1)
+
+    def test_every_place_of_the_old_script_is_seen(self):
+        places = C.state_places(self.world)
+        self.assertEqual(places, (self.place, self.world.home / '.local/state/dev-workflow',
+                                  self.world.home / '.cache/dev-workflow'))
+        third = places[2]
+        third.mkdir(parents=True)
+        self.assertEqual(self.judge(20), [])                 # 空の置き場だけなら残りではない
+        found = self.judge(20, (third / 'guard-AbC123').mkdir)
+        self.assertEqual(len(found), 2)                      # 旧版との違いと、Rust の側の残り
+        self.assertIn('Rustが失敗した', found[1])
+
+    def test_only_the_six_characters_are_hidden(self):
+        (self.place / 'guard-AbC123').mkdir()
+        (self.place / 'owner-AbC1234').touch()
+        self.assertEqual([entry[1] for entry in C.place_entries(self.world)], [b'.', b'guard-<name>', b'owner-AbC1234'])
+
+
+class SelftestJudgeTests(unittest.TestCase):
+    def results(self, rust_fail=None, launches=3):
+        old = [('B1', [('PASS', 'B1', 'a'), ('PASS', 'B1', 'b')], 0)]
+        lines = [('PASS', 'B1', 'a'), ('PASS', 'B1', 'b')]
+        if rust_fail:
+            lines[1] = ('FAIL', 'B1', rust_fail)
+        return old, [('B1', lines, launches)]
+
+    def test_allowed_fail_outside_the_list_is_a_failure(self):
+        old, rust = self.results(rust_fail='b')
+        _, _, problems = C.A.judge_selftest(old, rust, set(), 1)
+        self.assertTrue(problems)
+        _, _, problems = C.A.judge_selftest(old, rust, {('B1', 'b')}, 1)
+        self.assertEqual(problems, [])
+
+    def test_allowed_entry_that_passes_is_a_failure(self):
+        old, rust = self.results()
+        _, _, problems = C.A.judge_selftest(old, rust, {('B1', 'b')}, 1)
+        self.assertTrue(problems)
+
+    def test_volatile_names_in_a_line_match_the_allowed_entry(self):
+        line = 'x(stdout に行が無い: P={}/tmp.{}/p5/t.md)'
+        allowed = {('B1', line.format('<TMP>', '<XXXXXXXXXX>'))}
+        env = {'HOME': '/h', 'TMPDIR': '/var/t'}
+        with mock.patch.dict(os.environ, env, clear=False):
+            os.environ.pop('XDG_STATE_HOME', None)
+            for prefix, name in (('/tmp', 'D8HymHNSyt'), ('/var/t', 'a1B2c3D4e5')):
+                old, rust = self.results(rust_fail=line.format(prefix, name))
+                _, _, problems = C.A.judge_selftest(old, rust, allowed, 1)
+                self.assertEqual(problems, [])
+            old, rust = self.results(rust_fail=line.format('/tmp', 'short'))
+            _, _, problems = C.A.judge_selftest(old, rust, allowed, 1)
+            self.assertTrue(problems)
+            state = 'S=/h/.local/state/dev-workflow/selftest-guard-{}/dev-workflow/guard-p2dir'
+            allowed = {('B1', state.format('<XXXXXX>').replace('/h/.local/state', '<STATE>'))}
+            old, rust = self.results(rust_fail=state.format('NqD75H'))
+            _, _, problems = C.A.judge_selftest(old, rust, allowed, 1)
+            self.assertEqual(problems, [])
+
+    def test_volatile_replacement_does_not_touch_other_text(self):
+        # mktemp の名前と HOME の下の状態の置き場・一時フォルダのパスだけを置き換える。
+        env = {'HOME': '/h', 'TMPDIR': '/var/t'}
+        key = C.A.selftest_text_key
+        for text in ('P=/other/tmp.abcdefghij/x', 'S=/x/dev-workflow/selftest-guard-abcdef/y',
+                     'P=/tmp/tmp.abc/x', 'tmp.abcdefghij を消した', 'S=/h/.local/state/dev-workflow/guard-abcdef/'):
+            self.assertEqual(key(text, env), text)
+        self.assertEqual(key('P=/var/t/tmp.abcdefghij/x', env), 'P=<TMP>/tmp.<XXXXXXXXXX>/x')
+        self.assertEqual(key('S=/h/.local/state/dev-workflow/selftest-guard-abcdef/y', env),
+                         'S=<STATE>/dev-workflow/selftest-guard-<XXXXXX>/y')
+
+    def test_too_few_rust_lines_is_a_failure(self):
+        old, rust = self.results(launches=3)
+        _, _, problems = C.A.judge_selftest(old, rust, set(), 99)
+        self.assertTrue(problems)
+
+    def test_fixed_lists_are_checked(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / 'x.json'
+            path.write_text(json.dumps({'count': 2, 'sha256': '0', 'items': ['a']}))
+            with self.assertRaises(AssertionError):
+                C.load_fixed_json(path, 'x')
+
+    def test_fixed_files_match_the_pins_in_the_comparator(self):
+        for name, pin in C.FIXED_PINS.items():
+            C.load_fixed_json(C.FIXTURES / name, name, pin)
+        self.assertEqual(len(C.script_names()), C.SCRIPT_NAMES_FIXED[0])
+        data = json.loads((C.FIXTURES / 'selftest_allowed.json').read_bytes())
+        self.assertEqual({e['case'] for e in data['items']}, {'P4', 'M23', 'M24'})
+        # 1 行を足して、ファイルの中の件数と sha256 も合わせても、比較器の中の固定で落ちる
+        data['items'].append({'case': 'B1', 'line': 'x', 'reason': 'y'})
+        body = json.dumps(data['items'], ensure_ascii=False, sort_keys=True).encode()
+        data['count'] = len(data['items'])
+        data['sha256'] = hashlib.sha256(body).hexdigest()
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / 'selftest_allowed.json'
+            path.write_text(json.dumps(data, ensure_ascii=False))
+            with self.assertRaises(AssertionError):
+                C.load_fixed_json(path, 'selftest_allowed.json', C.FIXED_PINS['selftest_allowed.json'])
+
+    def test_case_list_change_is_a_failure(self):
+        with tempfile.TemporaryDirectory() as temp:
+            fixed = Path(temp) / 'case_lists.json'
+            now = C.case_lists('full')
+            changed = copy.deepcopy(now)
+            first = next(iter(changed))
+            changed[first]['count'] += 1
+            fixed.write_text(json.dumps({'full': changed}))
+            with mock.patch.object(C, 'CASE_LISTS', fixed):
+                self.assertTrue(C.check_case_lists('full'))
+            fixed.write_text(json.dumps({'full': now}))
+            with mock.patch.object(C, 'CASE_LISTS', fixed):
+                self.assertEqual(C.check_case_lists('full'), [])
+
+
+class AllowedWatchTests(unittest.TestCase):
+    """許す FAIL の一覧の行ごとに、その挙動を見張る先(Rust の単体テスト・固定期待の項目・比較器の群やケース・
+    わざと壊したコピー)が書かれ、実在すること。"""
+    RUST_TESTS = (C.ROOT / 'native/crates/cli/src/commands/implement_guard/take_tests.rs',
+                  C.ROOT / 'native/crates/cli/src/commands/implement_guard/tests.rs')
+
+    def resolve(self, spec):
+        kind, _, rest = spec.partition(':')
+        if kind == 'rust-test':
+            return any(f'fn {rest}(' in path.read_text(encoding='utf-8') for path in self.RUST_TESTS)
+        if kind == 'expected':
+            name, section, cond = rest.split(':', 2)
+            field, value = cond.split('=', 1)
+            data = json.loads((C.FIXTURES / name).read_text(encoding='utf-8'))
+            return any(item.get(field) == value for item in data[section])
+        if kind == 'group':
+            return rest in C.collect_groups('full') or rest in ('起動するもの', '旧 selftest')
+        if kind == 'case':
+            group, label = rest.split(':', 1)
+            return any(c.label == label for c in C.collect_groups('full').get(group, ([], None))[0])
+        if kind == 'mutation':
+            return (C.HERE / 'implement_guard_fixtures/mutations' / f'{rest}.patch').exists()
+        return False
+
+    def test_every_allowed_line_names_a_watch_that_exists(self):
+        take = json.loads((C.FIXTURES / 'selftest_allowed.json').read_text(encoding='utf-8'))['items']
+        s3ia = json.loads((C.HERE / 'implement_guard_fixtures/selftest_allowed.json').read_text(encoding='utf-8'))
+        # take の一覧の全部と、S3I-B #475 で足した S3I-A の一覧の行(P2・P3・P5・P6・P8・P9)に見張りが要る
+        needed = take + [e for e in s3ia if e['case'] in ('P2', 'P3', 'P5', 'P6', 'P8', 'P9')]
+        self.assertEqual(len(needed), 10 + 57)
+        for entry in needed:
+            with self.subTest(case=entry['case'], line=entry['line'][:40]):
+                self.assertTrue(entry.get('watch'), '見張りが無い')
+                for spec in entry['watch']:
+                    self.assertTrue(self.resolve(spec), f'見張りが無い: {spec}')
+
+    def test_a_missing_watch_is_found(self):
+        self.assertFalse(self.resolve('rust-test:no_such_test'))
+        self.assertFalse(self.resolve('expected:expected_old_take.json:faults:fault=無い故障'))
+        self.assertFalse(self.resolve('mutation:t-nothing'))
+        self.assertFalse(self.resolve('case:子の環境:無いケース'))
+
+
+class LaunchSiteTests(unittest.TestCase):
+    def test_table_matches_the_old_script_and_the_pin(self):
+        self.assertEqual(len(C.load_launch_sites()), C.LAUNCH_SITES_PIN[0])
+
+    def test_a_line_without_the_tool_is_rejected(self):
+        lines = C.OLD.read_text(encoding='utf-8').split('\n')
+        lines[2099 - 1] = '  : 書き換えた行'
+        with self.assertRaises(AssertionError):
+            C.load_launch_sites('\n'.join(lines))
+
+    def test_known_launches_hit_and_unknown_ones_fail(self):
+        pre = [b'git', b'--no-pager', b'--no-replace-objects', b'-c', b'core.fsmonitor=']
+        self.assertEqual(C.sites_of('git', pre + [b'write-tree']), ['take-19-git'])
+        self.assertEqual(C.sites_of('cp', [b'cp', b'-L', b'--', b'$BASE/repo/.git/HEAD',
+                                           b'$BASE/state/dev-workflow/<guard>/.work/selector-1.git/HEAD']),
+                         ['take-29-cp'])
+        self.assertEqual(C.sites_of('cp', [b'cp', b'-a', b'--', b'./a\nb', b'$BASE/s/<guard>/files/a\nb']),
+                         ['take-30-cp'])
+        with self.assertRaises(C.Mismatch):
+            C.check_site('git', pre + [b'gc'])
+        with self.assertRaises(C.Mismatch):
+            C.check_site('cp', [b'cp', b'-r', b'--', b'a', b'b'])
+
+
+class DirectChildrenTests(unittest.TestCase):
+    """strace の記録から Rust の入口の直接の子を読み、git と cp のほかの起動と、子の無い記録を失敗にすること。"""
+    ALLOWED = {'git': b'/o/git', 'cp': b'/o/cp'}
+    HEAD = b'10 execve("/x/fixture", ["fixture"], 0x7f /* 5 vars */) = 0\n'
+    GIT = (b'10 clone(child_stack=NULL, flags=CLONE_CHILD_CLEARTID|SIGCHLD, child_tidptr=0x7f) = 11\n'
+           b'11 execve("/o/git", ["git", "version"], 0x7f /* 5 vars */) = 0\n')
+    # 分かれた行(ほかの pid の行がはさまった記録)
+    CP = (b'10 clone(child_stack=NULL, flags=SIGCHLD <unfinished ...>\n'
+          b'12 execve("/o/cp", ["cp", "-a"], 0x7f /* 5 vars */ <unfinished ...>\n'
+          b'10 <... clone resumed>, child_tidptr=0x7f) = 12\n'
+          b'12 <... execve resumed>)          = 0\n')
+
+    def judge(self, trace):
+        return C.judge_children(trace, self.ALLOWED)
+
+    def test_git_and_cp_pass_and_split_lines_are_read(self):
+        trace = self.HEAD + self.GIT + self.CP
+        self.assertEqual(C.direct_children(trace), [(11, b'/o/git'), (12, b'/o/cp')])
+        self.assertEqual(self.judge(trace), [])
+
+    def test_grandchildren_are_not_counted(self):
+        # git が起動する道具(git の子)は、Rust の入口の直接の子ではない。
+        inner = (b'11 clone(child_stack=NULL, flags=SIGCHLD) = 20\n'
+                 b'20 execve("/usr/lib/git-core/git", ["git"], 0x7f /* 5 vars */) = 0\n')
+        self.assertEqual(self.judge(self.HEAD + self.GIT + inner + self.CP), [])
+
+    def test_another_program_is_a_failure(self):
+        for call in (b'clone(flags=SIGCHLD)', b'clone3({flags=0}, 88)', b'fork()', b'vfork()'):
+            other = b'10 ' + call + b' = 13\n13 execve("/usr/bin/stat", ["stat"], 0x7f /* 5 vars */) = 0\n'
+            with self.subTest(call=call):
+                found = self.judge(self.HEAD + self.GIT + self.CP + other)
+                self.assertEqual(len(found), 1)
+                self.assertIn('/usr/bin/stat', found[0])
+
+    def test_the_program_that_started_is_judged(self):
+        # PATH を順に試した失敗(ENOENT)は数えず、始まった物で判定する。何も始まらなかった子も失敗。
+        tried = b'10 vfork() = 13\n13 execve("/a/git", ["git"], 0x7f) = -1 ENOENT (No such file or directory)\n'
+        ok = tried + b'13 execve("/o/git", ["git"], 0x7f) = 0\n'
+        self.assertEqual(self.judge(self.HEAD + ok + self.CP), [])
+        self.assertTrue(self.judge(self.HEAD + self.GIT + self.CP + tried))
+
+    def test_no_children_and_a_missing_tool_are_failures(self):
+        self.assertTrue(self.judge(b''))
+        self.assertTrue(self.judge(self.HEAD))
+        self.assertEqual(self.judge(self.HEAD + self.GIT), ['Rust の入口の子に cp が無い'])
+        self.assertEqual(self.judge(self.HEAD + self.CP), ['Rust の入口の子に git が無い'])
+
+
+class CleanupTests(unittest.TestCase):
+    """パイプを持ったまま残る孫がいても、時間切れと during の例外の後始末が期限の中で戻ること。"""
+    LIMIT = 10              # 孫は 60 秒残る。後始末が孫を待つと、この秒数を超える
+
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.base = Path(self.temp.name)
+        self.pid_file = self.base / 'grandchild'
+        self.fake = self.base / 'fake'
+        self.fake.write_text(f'#!/bin/sh\nsleep 60 &\necho $! > {self.pid_file}.part\n'
+                             f'mv {self.pid_file}.part {self.pid_file}\necho started\nwait\n')
+        self.fake.chmod(0o755)
+        for patch in (mock.patch.object(C.A, 'TOOLS', C.A.Tools(self.base / 'tools')),
+                      mock.patch.object(C, 'FIXTURE', self.fake)):
+            patch.start()
+            self.addCleanup(patch.stop)
+        self.addCleanup(self.temp.cleanup)
+        self.addCleanup(self.stop_grandchild)
+
+    def stop_grandchild(self):
+        if self.pid_file.exists():
+            try:
+                os.kill(int(self.pid_file.read_text()), C.signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+
+    def wait_grandchild(self, _process=None):
+        deadline = time.monotonic() + 30
+        while not self.pid_file.exists():
+            self.assertLess(time.monotonic(), deadline, '偽の実行物が孫を起動しない')
+            time.sleep(.01)
+        return int(self.pid_file.read_text())
+
+    def take(self, **kw):
+        world = C.World(self.base, self.base, self.base, self.base, self.base, 't.md')
+        observer = mock.Mock()
+        observer.records.return_value = []
+        return C.run_take(world, False, observer, env_entries=[b'PATH=/usr/bin:/bin'], **kw)
+
+    def assert_group_is_gone(self):
+        gone, state = C.support_proc.wait_state(self.wait_grandchild(), lambda s: s in C.support_proc.DEAD_STATES, 5)
+        self.assertTrue(gone, f'孫が残った({state})')
+
+    def test_time_out_with_a_grandchild_returns(self):
+        started = time.monotonic()
+        with self.assertRaisesRegex(C.Mismatch, '時間切れ'):
+            self.take(timeout=2)
+        self.assertLess(time.monotonic() - started, 2 + self.LIMIT)
+        self.assert_group_is_gone()
+
+    def test_during_error_with_a_grandchild_returns(self):
+        def during(process):
+            self.wait_grandchild()
+            raise C.Mismatch('途中の失敗')
+        started = time.monotonic()
+        with self.assertRaisesRegex(C.Mismatch, '途中の失敗'):
+            self.take(during=during)
+        self.assertLess(time.monotonic() - started, 30 + self.LIMIT)
+        self.assert_group_is_gone()
+
+    def test_s3ia_launch_without_a_group_returns(self):
+        # S3I-A の起動(新しいセッションを作らず、止め方を渡さない)も、孫のパイプを待ち続けない。出た分は受ける。
+        for during, error in ((None, None), (self.fail_after_grandchild, C.Mismatch)):
+            with self.subTest(during=during), mock.patch.object(C.A, 'STOP_WAIT', 1):
+                if self.pid_file.exists():
+                    self.pid_file.unlink()
+                started = time.monotonic()
+                args = (self.fake, str(self.fake), [], [b'PATH=/usr/bin:/bin'])
+                if error is None:
+                    result = C.A.launch(*args, cwd=str(self.base), timeout=2)
+                    self.assertTrue(result.timed_out)
+                    self.assertEqual(result.stdout, b'started\n')
+                else:
+                    with self.assertRaises(error):
+                        C.A.launch(*args, cwd=str(self.base), during=during)
+                self.assertLess(time.monotonic() - started, 2 + self.LIMIT)
+                self.stop_grandchild()
+
+    def fail_after_grandchild(self, _process):
+        self.wait_grandchild()
+        raise C.Mismatch('途中の失敗')
+
+
+class SignalPointTests(unittest.TestCase):
+    def test_every_launched_site_is_a_point_or_has_a_reason(self):
+        points = {C.site_id(n) for _, sites in C.SIGNAL_LAYOUTS.values() for n in sites}
+        table = {site['id'] for site, _ in C.load_launch_sites()}
+        self.assertEqual(table - points, {'take-08-git', 'take-20-git', 'take-23-git', 'take-27-git', 'take-29-cp', 'take-32-git'})
+        self.assertEqual(points - table, set())
+        cases = C.group_signal()
+        self.assertEqual(len(cases), 3 * sum(len(sites) + 1 for _, sites in C.SIGNAL_LAYOUTS.values()))
+        self.assertEqual(len({c.label for c in cases}), len(cases))
+
+    def test_side_by_side_keeps_the_order_and_the_counts(self):
+        active, most, lock = [0], [0], threading.Lock()
+
+        def runner(case, root, outcome):
+            with lock:
+                active[0] += 1
+                most[0] = max(most[0], active[0])
+            time.sleep(.02 if case % 2 else .001)
+            with lock:
+                active[0] -= 1
+            if case % 3:
+                outcome.count += 1
+            else:
+                outcome.failures.append(f'{case}')
+        outcome = C.Outcome()
+        C.run_side_by_side(range(20), runner, '/', outcome)
+        self.assertEqual(outcome.count, 13)
+        self.assertEqual(outcome.failures, ['0', '3', '6', '9', '12', '15', '18'])
+        self.assertLessEqual(most[0], C.SIGNAL_JOBS)
+
+
+class StraceNeedTests(unittest.TestCase):
+    def run_without_strace(self, require):
+        outcome = C.Outcome()
+        case = next(c for c in C.group_failure() if c.strace)
+        with mock.patch.dict(C._STRACE, {'works': False}), mock.patch.object(C, 'REQUIRE_STRACE', require):
+            C.run_case(case, '/nonexistent', outcome)
+        return outcome
+
+    def test_missing_strace_is_not_counted_as_a_pass(self):
+        outcome = self.run_without_strace(False)
+        self.assertEqual((outcome.count, len(outcome.failures), len(outcome.not_run)), (0, 0, 1))
+        outcome = self.run_without_strace(True)
+        self.assertEqual((outcome.count, len(outcome.failures), len(outcome.not_run)), (0, 1, 0))
+
+
+class MutationJudgeTests(unittest.TestCase):
+    NAME = 'implement_guard::take_tests::take_faults_match_the_measured_old_version'
+    FAILED = (f'test implement_guard::tests::other ... ok\ntest {NAME} ... FAILED\n\n'
+              'test result: FAILED. 54 passed; 1 failed; 0 ignored\n')
+
+    def test_only_the_named_failure_counts(self):
+        failed = M.failed_tests(101, self.FAILED, '')
+        self.assertEqual(failed, [self.NAME])
+        self.assertEqual(M.unit_test_problems('t-mark', (self.NAME,), failed), [])
+        # ほかのテストが落ちただけ・全部が通ったときは、生き残り
+        other = M.failed_tests(101, self.FAILED.replace(self.NAME, 'implement_guard::tests::other2'), '')
+        self.assertTrue(M.unit_test_problems('t-mark', (self.NAME,), other))
+        self.assertEqual(M.failed_tests(0, 'test a ... ok\n\ntest result: ok. 1 passed\n', ''), [])
+        self.assertTrue(M.unit_test_problems('t-mark', (self.NAME,), []))
+
+    def test_a_compile_error_is_a_broken_mutation(self):
+        with self.assertRaisesRegex(AssertionError, '変異の誤り'):
+            M.failed_tests(101, '', 'error[E0425]: cannot find value `x`\nerror: could not compile\n')
+        with self.assertRaises(AssertionError):     # 途中で落ちた(結果の行が合わない)
+            M.failed_tests(101, 'test a ... ok\n\ntest result: ok. 1 passed\n', 'signal: 6')
+
+    def test_every_take_mutation_has_a_watch_that_exists(self):
+        self.assertEqual({p.name[:-len('.patch')] for p in M.MUTATIONS.glob('t-*.patch')}, set(M.TAKE_TARGETS))
+        source = (C.ROOT / 'native/crates/cli/src/commands/implement_guard/take_tests.rs').read_text(encoding='utf-8')
+        for name, (groups, ids, tests) in M.TAKE_TARGETS.items():
+            with self.subTest(name=name):
+                self.assertTrue(groups or ids or tests)
+                self.assertLessEqual(set(groups), set(C.collect_groups('full')))
+                for test in tests:
+                    module, _, function = test.rpartition('::')
+                    self.assertEqual(module, 'implement_guard::take_tests')
+                    self.assertIn(f'fn {function}(', source)
+
+
+class ObserverTests(unittest.TestCase):
+    def test_observer_self_test(self):
+        if not sys.platform.startswith(('linux', 'darwin')):
+            self.skipTest('Linux と Mac だけ')
+        with tempfile.TemporaryDirectory() as temp:
+            self.assertEqual(C.OBS.self_test(temp), 2)
+
+    def test_stopped_launch_ends_at_the_release_deadline(self):
+        # 解放を書かれないまま期限を過ぎた観測器は、本物を起動せずに 125 で終わる(残らない)。
+        if not sys.platform.startswith(('linux', 'darwin')):
+            self.skipTest('Linux と Mac だけ')
+        with tempfile.TemporaryDirectory() as temp:
+            obs = C.OBS.Observer(Path(temp) / 'obs', tools=('git',), release_wait=1)
+            obs.stop_at(1)
+            started = time.monotonic()
+            done = subprocess.run([str(obs.bin / 'git'), '--version'], capture_output=True, timeout=30)
+            self.assertEqual(done.returncode, 125)
+            self.assertIn(b'observer: release timed out', done.stderr)
+            self.assertEqual(done.stdout, b'')
+            self.assertGreaterEqual(time.monotonic() - started, 1)
+            self.assertLess(time.monotonic() - started, 10)
+            self.assertIsNotNone(obs.stopped(1))
+
+    def test_broken_observer_record_is_rejected(self):
+        with self.assertRaises(C.OBS.ObserverError):
+            C.OBS.parse(b'seq\t1\ntool\tgit\nbogus\t1\n')
+
+
+if __name__ == '__main__':
+    unittest.main()

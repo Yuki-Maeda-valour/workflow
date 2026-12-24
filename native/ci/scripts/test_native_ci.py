@@ -1848,9 +1848,10 @@ class R4D1Tests(TempCase):
 
     def test_distribution_needs_do_not_include_r4d1(self):
         # R4E(#482)と S3I-A(#474)の 2 つずつのジョブを足した後の値(r4d1 は入れない)。R4G(#479)の 2 つは後ろに足した。
+        # S3I-B(#475)の 2 つも後ろに足した。
         self.assertEqual(self.document["jobs"]["distribution"]["needs"],
                          ["build", "combine", "verify-universal", "r4e", "r4e-universal", "implement-guard", "implement-guard-universal",
-                          "r4g", "r4g-universal"])
+                          "r4g", "r4g-universal", "implement-guard-take", "implement-guard-take-universal"])
         self.assertNotIn("r4d1", self.document["jobs"]["distribution"]["needs"])
 
     # (b) 上限
@@ -2505,7 +2506,8 @@ class R4EConnectionTests(TempCase):
         jobs = document["jobs"]
         self.assertEqual(check_workflow.check_document(document), [])
         self.assertEqual(jobs["distribution"]["needs"], ["build", "combine", "verify-universal", "r4e", "r4e-universal",
-                                                          "implement-guard", "implement-guard-universal", "r4g", "r4g-universal"])
+                                                          "implement-guard", "implement-guard-universal", "r4g", "r4g-universal",
+                                                          "implement-guard-take", "implement-guard-take-universal"])
         expected = {
             "r4e": ("build", jobs["build"]["strategy"], "native-build-${{ matrix.platform }}",
                     "python3 -B native/ci/build.py r4e --platform '${{ matrix.platform }}'"),
@@ -3040,7 +3042,8 @@ class R4GConnectionTests(TempCase):
         self.assertEqual(check_workflow.check_document(document), [])
         # R4G の比較が落ちたら配布の tar を作らない(R4B・R4R と同じ)。既存の並びの後ろに足した。
         self.assertEqual(jobs["distribution"]["needs"][:3], ["build", "combine", "verify-universal"])
-        self.assertEqual(jobs["distribution"]["needs"][-2:], ["r4g", "r4g-universal"])
+        # S3I-B(#475)の 2 つを R4G の 2 つの後ろに足した。
+        self.assertEqual(jobs["distribution"]["needs"][-4:-2], ["r4g", "r4g-universal"])
         # R4G は build と verify-universal の上限を変えない(比較を外したので。main の値のまま)。
         self.assertEqual((jobs["build"]["timeout-minutes"], jobs["verify-universal"]["timeout-minutes"]), (120, 60))
         expected = {
@@ -3328,6 +3331,187 @@ class AdoptConnectionTests(TempCase):
     def test_example_is_built_but_never_distributed(self):
         self.assertIn("adopt_candidate_contract",build.EXAMPLES)
         self.assertFalse(any("adopt" in path for path in make_dist.BINARY_PATHS))
+
+
+class ImplementGuardTakeConnectionTests(TempCase):
+    """S3I-B(#475)の take の比較の CI への接続。比較は別のジョブ implement-guard-take(build の後・4 機種)と
+    implement-guard-take-universal(combine の後・Mac 2 機種)で流す。Linux では strace を必須にする。"""
+
+    def setUp(self):
+        super().setUp()
+        self.document = make_dist.read_json(source_hash.ROOT / ".github/workflows/native.yml")
+
+    def call(self, function, name, calls, *, fail=None, archs="arm64 x86_64"):
+        def run(args, *, env=None, capture=False, timeout=1800):
+            args = list(args)
+            calls.append(args)
+            if fail is not None and fail(args):
+                raise subprocess.CalledProcessError(1, args)
+            if args[0] == "lipo":
+                return archs
+            return "" if capture else None
+        received = self.root / "received"
+        with mock.patch.object(build, "target_config", return_value=("test-target", None)), \
+                mock.patch.object(build, "extract_build", return_value=(received, {})), \
+                mock.patch.object(build, "extract_universal", return_value=(received, {})), \
+                mock.patch.object(build, "run", side_effect=run):
+            function(name, self.root / "downloads", self.root)
+        return received
+
+    @staticmethod
+    def comparisons(calls):
+        return [c for c in calls if c[:3] == [sys.executable, "-B", source_hash.ROOT / "native/ci/check_implement_guard_take.py"]]
+
+    # take の比較器を標準ライブラリだけで読み込み(-S で site-packages を外す)、比較の群を差し替えた main を範囲ごとに
+    # 1 回流して、run_self_tests を呼んだ回数と終了値を出す。
+    MAIN_CALLS = """
+import importlib.util, json, os, sys
+from unittest import mock
+script, root, fixture = sys.argv[1:]
+spec = importlib.util.spec_from_file_location("take_comparator", script)
+C = importlib.util.module_from_spec(spec)
+sys.modules[spec.name] = C
+spec.loader.exec_module(C)
+def one(_root, outcome):
+    outcome.count += 1
+out = {}
+for scope in ("full", "mac", "signed"):
+    os.makedirs(root, exist_ok=True)
+    with mock.patch.object(C, "run_self_tests") as own, mock.patch.object(C, "check_sources"), \\
+            mock.patch.object(C.A, "work_root", return_value=root), mock.patch.object(C.A, "Tools"), \\
+            mock.patch.object(C.A, "find_bash4", return_value="/bin/bash"), \\
+            mock.patch.object(C.A, "baseline", return_value={}), \\
+            mock.patch.object(C, "collect_groups", return_value={}), \\
+            mock.patch.object(C, "check_case_lists", return_value=[]), \\
+            mock.patch.object(C, "load_launch_sites", return_value=[]), \\
+            mock.patch.object(C, "run_launch_set", side_effect=one), \\
+            mock.patch.object(C, "run_selftests", side_effect=one), \\
+            mock.patch.object(C, "run_signed", side_effect=one), \\
+            mock.patch.object(C.os, "geteuid", return_value=1000), \\
+            mock.patch.object(C.sys, "version_info", (3, 10, 11)), mock.patch("builtins.print"):
+        code = C.main(["--fixture", fixture, "--scope", scope])
+    out[scope] = [own.call_count, code]
+print(json.dumps(out))
+"""
+
+    def test_the_comparator_loads_without_packages_and_runs_its_self_tests_in_every_scope(self):
+        fixture = self.root / "fixture"
+        fixture.write_text("#!/bin/sh\nexit 0\n")
+        fixture.chmod(0o755)
+        env = {key: value for key, value in os.environ.items() if key != "S3IB_SIMULATE_NO_BASH4"}
+        done = subprocess.run([sys.executable, "-I", "-S", "-B", "-c", self.MAIN_CALLS,
+                               str(source_hash.ROOT / "native/ci/check_implement_guard_take.py"),
+                               str(self.root / "work"), str(fixture)],
+                              capture_output=True, text=True, timeout=120, env=env)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(json.loads(done.stdout), {scope: [1, 0] for scope in ("full", "mac", "signed")})
+
+    def test_the_comparison_has_its_own_time_limit_inside_the_job_limit(self):
+        self.assertEqual(build.IMPLEMENT_GUARD_TAKE_TIMEOUT, 3000)
+        self.assertLess(build.IMPLEMENT_GUARD_TAKE_TIMEOUT / 60 + 5,
+                        check_workflow.IMPLEMENT_GUARD_TAKE_TIMEOUTS["implement-guard-take"])
+        for options in ({}, {"scope": "signed"}, {"require_strace": True}):
+            with self.subTest(options=options), mock.patch.object(build, "run") as run:
+                build.implement_guard_take_probe(self.root / "implement_guard_contract", **options)
+                self.assertEqual(run.call_args.kwargs, {"timeout": build.IMPLEMENT_GUARD_TAKE_TIMEOUT})
+
+    def test_compares_the_first_built_binary_and_requires_strace_on_linux(self):
+        for name in build.TARGETS:
+            calls = []
+            with self.subTest(platform=name):
+                received = self.call(build.implement_guard_take, name, calls)
+                expected = [sys.executable, "-B", source_hash.ROOT / "native/ci/check_implement_guard_take.py",
+                            "--fixture", received / "1" / "implement_guard_contract"]
+                if name.startswith("linux-"):
+                    expected.append("--require-strace")
+                cmp_call = ["cmp", received / "1" / "implement_guard_contract", received / "2" / "implement_guard_contract"]
+                self.assertEqual(calls, [cmp_call, expected])
+        with self.assertRaises(subprocess.CalledProcessError):
+            self.call(build.implement_guard_take, "linux-x86_64", [], fail=lambda args: "check_implement_guard_take.py" in str(args))
+
+    def test_universal_checks_signature_and_cpus_then_runs_the_signed_scope(self):
+        for name in build.IMPLEMENT_GUARD_TAKE_UNIVERSAL_PLATFORMS:
+            calls = []
+            with self.subTest(platform=name):
+                received = self.call(build.implement_guard_take_universal, name, calls)
+                fixture = received / "implement_guard_contract"
+                self.assertEqual(self.comparisons(calls), [[sys.executable, "-B",
+                                                            source_hash.ROOT / "native/ci/check_implement_guard_take.py",
+                                                            "--fixture", fixture, "--scope", "signed"]])
+                self.assertLess(calls.index(["codesign", "--verify", "--strict", "--verbose=2", fixture]),
+                                calls.index(["lipo", "-archs", fixture]))
+        for name in ("linux-x86_64", "linux-arm64"):
+            with self.subTest(platform=name), self.assertRaises(ValueError):
+                self.call(build.implement_guard_take_universal, name, [])
+        with self.assertRaises(ValueError):
+            self.call(build.implement_guard_take_universal, "macos-arm64", [], archs="arm64")
+
+    def test_main_dispatches_the_two_commands(self):
+        for command, called in (("implement-guard-take", "implement_guard_take"),
+                                ("implement-guard-take-universal", "implement_guard_take_universal")):
+            with self.subTest(command=command):
+                with mock.patch.object(sys, "argv", ["build.py", command]), \
+                        mock.patch.object(build, "workspace", return_value=self.root), \
+                        mock.patch.object(build, called) as target, \
+                        mock.patch("sys.stderr"), self.assertRaises(SystemExit) as stopped:
+                    build.main()
+                self.assertEqual(stopped.exception.code, 2)
+                target.assert_not_called()
+                with mock.patch.object(sys, "argv", ["build.py", command, "--platform", "macos-arm64"]), \
+                        mock.patch.object(build, "workspace", return_value=self.root), \
+                        mock.patch.object(build, called) as target:
+                    self.assertEqual(build.main(), 0)
+                    target.assert_called_once_with("macos-arm64", self.root / "downloads", self.root)
+
+    def test_workflow_has_the_two_required_jobs(self):
+        jobs = self.document["jobs"]
+        self.assertEqual(check_workflow.check_document(self.document), [])
+        self.assertEqual(check_workflow.check_native_required(self.document), [])
+        self.assertEqual(check_workflow.IMPLEMENT_GUARD_TAKE_TIMEOUTS,
+                         {"implement-guard-take": 60, "implement-guard-take-universal": 20})
+        expected = {
+            "implement-guard-take": ("build", set(build.TARGETS), "native-build-${{ matrix.platform }}"),
+            "implement-guard-take-universal": ("combine", set(build.IMPLEMENT_GUARD_TAKE_UNIVERSAL_PLATFORMS),
+                                               "native-universal"),
+        }
+        for name, (needs, platforms, artifact) in expected.items():
+            with self.subTest(job=name):
+                job = jobs[name]
+                self.assertEqual(job["needs"], needs)
+                self.assertEqual(job["timeout-minutes"], check_workflow.IMPLEMENT_GUARD_TAKE_TIMEOUTS[name])
+                self.assertEqual({row["platform"] for row in job["strategy"]["matrix"]["include"]}, platforms)
+                self.assertEqual(job["steps"][-1]["run"],
+                                 f"python3 -B native/ci/build.py {name} --platform '${{{{ matrix.platform }}}}'")
+                self.assertEqual(job["steps"][-2]["with"]["name"], artifact)
+                self.assertEqual(job["steps"][2]["with"], {"python-version": "3.10.11"})
+                self.assertIn(name, jobs["distribution"]["needs"])
+        # 既存のジョブの上限は変えない。
+        self.assertEqual(jobs["implement-guard"]["timeout-minutes"], 45)
+        self.assertEqual(jobs["implement-guard-universal"]["timeout-minutes"], 20)
+        self.assertEqual(jobs["build"]["timeout-minutes"], 120)
+
+    def test_shape_is_checked(self):
+        for name in ("implement-guard-take", "implement-guard-take-universal"):
+            for label, change in (
+                    ("step", lambda job: job.__setitem__("steps", [s for s in job["steps"]
+                                                                   if "build.py implement-guard-take" not in s.get("run", "")])),
+                    ("platform", lambda job: job["strategy"]["matrix"]["include"].pop()),
+                    ("needs", lambda job: job.__setitem__("needs", "policy"))):
+                with self.subTest(job=name, change=label):
+                    changed = copy.deepcopy(self.document)
+                    change(changed["jobs"][name])
+                    self.assertTrue(check_workflow.check_native_required(changed))
+            with self.subTest(job=name, change="timeout"):
+                changed = copy.deepcopy(self.document)
+                changed["jobs"][name]["timeout-minutes"] += 1
+                self.assertTrue(check_workflow.check_document(changed))
+        prefix = "python3 -B native/ci/build.py "
+        self.assertEqual(check_workflow.native_build_command(prefix + "implement-guard-take --platform x"), "implement-guard-take")
+        self.assertEqual(check_workflow.native_build_command(prefix + "implement-guard-take-universal"),
+                         "implement-guard-take-universal")
+        self.assertEqual(check_workflow.native_build_command(prefix + "implement-guard --platform x"), "implement-guard")
+        for command in ("implement-guard-takex", "implement-guard-take-", "implement-guard-take-universalx"):
+            self.assertIsNone(check_workflow.native_build_command(prefix + command))
 
 
 class S2EConnectionTests(TempCase):
