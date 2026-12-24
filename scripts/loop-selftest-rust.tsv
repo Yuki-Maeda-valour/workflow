@@ -1,0 +1,57 @@
+# loop-selftest.sh の節ごとの、rust の単位(LOOP_SELFTEST_ENGINE=rust。loop.sh を DEV_WORKFLOW_ENGINE=rust で流す)での扱い。
+# D2(#542)の Task 4.1 で固定した。run-loop-selftest.py(--engine rust)と run-all.py が、節の並び・件数を完全一致で確かめる。
+# 列(タブ区切り): 節 / 分類 / rust の単位だけで足す確かめの件数(名前が「D2: 」で始まる) / rust の単位で流さない legacy の確かめの件数
+# 分類: same = 同じ期待で通る / replace = Rust に同じ故障を入れる検査へ置き換える / legacy = legacy だけ(rust の単位で流さない)
+# 節を足すときは、この表にも 1 行を足す。legacy だけにする確かめは、ほかの rust の検査が同じ性質(#391 の P1〜P15)を守ることを確かめてから置く。
+sync	same	0	0
+stops	replace	46	2
+stops-repo	same	0	0
+link	same	4	0
+memory	same	0	0
+h28	same	0	0
+argv	same	3	0
+order	same	0	0
+skip	same	0	0
+locked	same	0	0
+judge	same	0	0
+judge-fail	same	0	0
+judge-hang	same	0	0
+judge-git	same	0	0
+judge-array	same	0	0
+judge-profile	same	0	0
+breakers	same	0	0
+breakers-reset	same	0	0
+breakers-g1	same	0	0
+breakers-normal	same	0	0
+breakers-shared	same	0	0
+breakers-shared2	same	0	0
+signals	same	0	0
+kill	same	0	0
+hooks	same	0	0
+perm	same	0	0
+d22	same	0	0
+between	same	16	0
+discover	same	0	0
+discover-state	same	0	0
+discover-judge	same	0	0
+discover-judge2	same	0	0
+discover-judge3	same	0	0
+discover-judge4	same	0	0
+discover-stop	same	0	0
+humanconfig	same	0	0
+humanconfig-clean	same	0	0
+humanconfig-restart	same	0	0
+humanconfig-between	same	0	0
+environment	same	63	0
+environment-log	same	0	0
+environment-log2	same	0	0
+host	same	0	0
+shell-prefix	same	0	0
+h50	same	0	0
+h46	same	0	0
+h46skillsdir	same	0	0
+h46recheck	same	0	0
+h46market	same	0	0
+h47	same	0	0
+h47enterprise	same	0	0
+h47proof	same	0	0

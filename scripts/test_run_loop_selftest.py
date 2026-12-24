@@ -33,6 +33,7 @@ PASS  $1"; }
 ng() { FAIL=$((FAIL + 1)); RESULTS="$RESULTS
 FAIL  $1"; }
 [ -z "${RUN_LOOP_SELFTEST_LOG:-}" ] || printf '%s\n' "${LOOP_SELFTEST_ONLY:-(空)}" >>"$RUN_LOOP_SELFTEST_LOG"
+[ -z "${RUN_LOOP_SELFTEST_ENGINE_LOG:-}" ] || printf '%s\n' "${LOOP_SELFTEST_ENGINE:-(空)}" >>"$RUN_LOOP_SELFTEST_ENGINE_LOG"
 ok "準備: 前"
 want() { [ -z "${LOOP_SELFTEST_ONLY:-}" ] && return 0; case ",$LOOP_SELFTEST_ONLY," in *",$1,"*) return 0 ;; esac; return 1; }
 ok "準備: want の後"
@@ -146,6 +147,91 @@ class RunLoopSelftestTest(unittest.TestCase):
         self.assertNotIn("異常:", result.stdout)
         self.assertNotIn("=====", result.stdout)
         self.assertEqual([], list(self.root.rglob("__pycache__")))
+
+    # ---- rust の単位(D2・#542) ----
+    DELTA = ('if want delta; then\n'
+             'if [ "${LOOP_SELFTEST_ENGINE:-}" = rust ]; then ok "D2: delta だけ"; fi\n'
+             'ok "delta 1"\nfi\n')
+    TABLE = "# 表の説明\nalpha\tsame\t0\t0\nbeta\tsame\t0\t0\ngamma\tsame\t0\t0\ndelta\tsame\t1\t0\n"
+
+    def write_table(self, text):
+        (self.root / "scripts/loop-selftest-rust.tsv").write_text(text, encoding="utf-8")
+
+    def test_rust_engine_passes_the_engine_and_checks_the_d2_counts(self):
+        self.write_selftest(SECTIONS + self.DELTA)
+        self.write_table(self.TABLE)
+        engines = self.root / "engines.txt"
+        # 呼び出し元の LOOP_SELFTEST_ENGINE は使わず、--engine の値を渡す。
+        result = self.run_runner("--engine", "rust", "-j", "2", LOOP_SELFTEST_ENGINE="legacy",
+                                 RUN_LOOP_SELFTEST_ENGINE_LOG=str(engines))
+        self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+        self.assertIn("loop-selftest.sh の 4 節を、5 個のプロセスに分けて、同時に 2 個まで流す(エンジン rust)", result.stdout)
+        self.assertEqual({"rust"}, set(engines.read_text(encoding="utf-8").split()))
+        self.assertIn("rust delta  PASS 5 件 / FAIL 0 件", result.stdout)
+        self.assertIn("rust (節の外だけ)  PASS 3 件 / FAIL 0 件", result.stdout)
+        self.assertNotIn("異常:", result.stdout)
+        # legacy(既定)は表を読まず、LOOP_SELFTEST_ENGINE=legacy を渡す。
+        engines.unlink()
+        result = self.run_runner(LOOP_SELFTEST_ENGINE="rust", RUN_LOOP_SELFTEST_ENGINE_LOG=str(engines))
+        self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+        self.assertEqual({"legacy"}, set(engines.read_text(encoding="utf-8").split()))
+
+    def test_rust_engine_reports_a_d2_count_that_differs_from_the_table(self):
+        self.write_selftest(SECTIONS + self.DELTA)
+        self.write_table(self.TABLE.replace("delta\tsame\t1\t0", "delta\tsame\t2\t0").replace("alpha\tsame\t0", "alpha\tsame\t1"))
+        result = self.run_runner("--engine", "rust")
+        self.assertEqual(1, result.returncode, result.stdout + result.stderr)
+        self.assertIn("異常: rust delta: 「D2: 」の確かめが 1 件(表は 2 件)", result.stdout)
+        self.assertIn("異常: rust alpha: 「D2: 」の確かめが 0 件(表は 1 件)", result.stdout)
+
+    def test_rust_engine_stops_before_running_when_the_table_does_not_fit(self):
+        self.write_selftest(SECTIONS + self.DELTA)
+        for label, text, message in (
+                ("missing", self.TABLE.replace("gamma\tsame\t0\t0\n", ""), "表に無い: gamma"),
+                ("order", self.TABLE.replace("alpha\tsame\t0\t0\nbeta\tsame\t0\t0\n", "beta\tsame\t0\t0\nalpha\tsame\t0\t0\n"),
+                 "同じ並びでない"),
+                ("extra", self.TABLE + "omega\tsame\t0\t0\n", "表だけにある: omega"),
+                ("class", self.TABLE.replace("beta\tsame", "beta\tmaybe"), "3 行目の形が違う"),
+                ("fields", self.TABLE.replace("beta\tsame\t0\t0", "beta\tsame\t0"), "3 行目の形が違う"),
+                ("number", self.TABLE.replace("beta\tsame\t0\t0", "beta\tsame\t01\t0"), "3 行目の形が違う"),
+                ("same-removed", self.TABLE.replace("beta\tsame\t0\t0", "beta\tsame\t0\t1"), "件数が分類と合わない(beta)"),
+                ("legacy-added", self.TABLE.replace("beta\tsame\t0\t0", "beta\tlegacy\t1\t0"), "件数が分類と合わない(beta)"),
+                ("absent", None, "読めない")):
+            with self.subTest(label=label):
+                table = self.root / "scripts/loop-selftest-rust.tsv"
+                table.unlink(missing_ok=True)
+                if text is not None:
+                    self.write_table(text)
+                self.log.unlink(missing_ok=True)
+                result = self.run_runner("--engine", "rust")
+                self.assertEqual(1, result.returncode, result.stdout + result.stderr)
+                self.assertIn("異常: rust の単位の節の表を読めない", result.stdout)
+                self.assertIn(message, result.stdout)
+                self.assertEqual([], self.ran())
+
+    def test_legacy_only_sections_are_not_run_in_the_rust_unit(self):
+        self.write_selftest(SECTIONS + self.DELTA)
+        self.write_table(self.TABLE.replace("gamma\tsame", "gamma\tlegacy"))
+        result = self.run_runner("--engine", "rust")
+        self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+        self.assertEqual([",", "alpha", "beta", "delta"], self.ran())
+
+    def test_compare_engines_counts_added_and_removed_checks(self):
+        runner = load_runner()
+
+        def result(section, passed, failed=0, varying=0):
+            lines = [f"PASS  {section} {index}" for index in range(passed)] + [f"FAIL  {section} 落ちた {index}" for index in range(failed)]
+            lines += [f"PASS  {section} 中断: 人の確認後にテスト用に起動したプロセスを片付けた"] * varying
+            return (section, 0, "\n".join(lines) + "\n", 0, (passed + varying, failed))
+        table = {"alpha": ("same", 0, 0), "beta": ("replace", 2, 1), "gamma": ("legacy", 0, 0)}
+        legacy = [result(None, 3), result("alpha", 5), result("beta", 4), result("gamma", 7)]
+        rust = [result(None, 3), result("alpha", 5), result("beta", 5)]
+        self.assertEqual([], runner.compare_engines(legacy, rust, table))
+        rust[1] = result("alpha", 4, 1, varying=2)
+        self.assertEqual([], runner.compare_engines(legacy, rust, table))
+        rust[2] = result("beta", 6)
+        self.assertEqual(["rust beta: 件数 6 が、legacy の 4 件・足す 2 件・流さない 1 件と合わない"],
+                         runner.compare_engines(legacy, rust, table))
 
     def test_failure_shows_output_and_exits_1(self):
         self.write_selftest(SECTIONS.replace('ok "beta 1"', 'ok "beta 1"\nng "beta の失敗"'))
@@ -395,6 +481,17 @@ def load_runner():
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
+
+
+class RustTableTest(unittest.TestCase):
+    """本物の loop-selftest.sh の節と、rust の単位の表(scripts/loop-selftest-rust.tsv)が同じ並びで、形が正しい。"""
+
+    def test_the_repository_table_lists_every_section_in_order(self):
+        runner = load_runner()
+        sections = runner.read_sections(runner.SELFTEST.read_bytes())
+        table = runner.read_rust_table()
+        self.assertEqual(sections, list(table))
+        self.assertEqual(sections, runner.rust_sections(sections, table))
 
 
 class LeftScratchesTest(unittest.TestCase):

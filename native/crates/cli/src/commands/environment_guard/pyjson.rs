@@ -384,6 +384,9 @@ pub enum Hooks {
         duplicate: &'static str,
         constant: &'static str,
     },
+    /// `object_pairs_hook` だけを渡した読み方(R4H の `strict_json`)。重複キーは、その object を閉じたときに
+    /// `Stop(duplicate)`。`NaN`・`Infinity` は既定の decoder と同じく受ける。
+    Pairs { duplicate: &'static str },
 }
 
 enum Failure {
@@ -455,6 +458,11 @@ impl Scanner<'_> {
         match self.hooks {
             Hooks::None => {
                 // 既定の decoder の `_CONSTANTS.__getitem__` は、C の呼出し 1 回分。
+                enter_call(self.depth + 1, Call::Native)?;
+                Ok(PyValue::Float(value))
+            }
+            Hooks::Pairs { .. } => {
+                // `parse_constant` は既定のまま(`_CONSTANTS.__getitem__` の C の呼出し 1 回分)。
                 enter_call(self.depth + 1, Call::Native)?;
                 Ok(PyValue::Float(value))
             }
@@ -682,6 +690,18 @@ impl Scanner<'_> {
             Hooks::None => {
                 for (key, value) in pairs {
                     dict.insert(PyValue::Str(key), value)?;
+                }
+            }
+            Hooks::Pairs { duplicate } => {
+                // `object_pairs_hook(pairs)` の呼出し(Python のフレーム 1 つ)と、重複のときの例外の型の呼出し。
+                enter_call(self.depth + 1, Call::Frame)?;
+                for (key, value) in pairs {
+                    let key = PyValue::Str(key);
+                    if dict.get(&key)?.is_some() {
+                        enter_call(self.depth + 2, Call::Native)?;
+                        return Err(Failure::Error(PyException::stop(duplicate)));
+                    }
+                    dict.insert(key, value)?;
                 }
             }
             Hooks::Strict { duplicate, .. } => {

@@ -113,6 +113,8 @@ def main(argv=None):
         return 1
     print(f"plugin 導入: 合格 ({info['plugin_id']} / {info['os']} / {info['arch']})")
     print(f"導入物: {info['files']} 項目一致 / 保存先解決: {info['resolve_cases']} 件 / 試しの 4 コマンド合格")
+    compared = "旧版と一致" if info["native_compared"] else "旧版との比較は未確認(Python が 3.10 系でない)"
+    print(f"D2 の 3 コマンド: {info['native_cases']} 件合格({compared})")
     print(f"SHA256: {info['self_sha256']}")
     return 0
 

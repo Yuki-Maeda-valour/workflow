@@ -81,6 +81,7 @@
 **検査**
 
 1. 引数の検査(使い方の誤りは exit 2。`--mcp-config` のファイルが無いときを含む)
+   - 続けて、環境変数 `DEV_WORKFLOW_ENGINE` を、共通入口 `launch.sh` と同じ規則で読む(未設定と空文字は別の設定)。未設定・`legacy` は旧 Python のまま動く。`rust` は下の「rust の経路」で動く。空文字・ほかの値は、`--prove-host`・`--dry-run` でも、ここで `ERROR [engine] DEV_WORKFLOW_ENGINE は未設定・legacy・rust のいずれかにしてください。` と exit 2 で止まる(2 のホストの判定より先。段階 1b の版では、保存先の解決で exit 30 だった)
 2. ホストのセッションの中でない: [external-runners.md](../../do-task/references/external-runners.md) §3 判定 2 の環境変数の列のどれか 1 つでも立っていれば止まる。`DEV_WORKFLOW_HOST_CLI` は非空なら止まる向きに読む(判定 2 では「どのホストか」を知るための上書きだが、`loop.sh` には「ホストの中か」だけが要る)。判定はベストエフォートで、判定できないホストでは確認が働かない(決定録 2026-09-23 の決定 12)。列が external-runners.md と一致することは `loop-selftest.sh` が照合(照らし合わせて確かめること)する
 3. 道具(OS・`bash` は最優先で検査済み): `setsid`・`flock`・`python3`・`timeout`・`realpath`・`stat` がある(無ければ理由コード `tool-missing`。`git` は下準備で確かめる。ホスト CLI の実在は 12)。初回の状態取得で system config の既定パスを使うときは、同じ `git` の `git var GIT_CONFIG_SYSTEM` が実パスを返せることも要る。返せなければイテレーションを始めず、利用者が `GIT_CONFIG_SYSTEM` に実パスを明示してからやり直す。
 4. プラグインのルートと名前(§1)。兄弟の `host-argv.py`・`loop-supervisor.py`・`host-check.py`(12 のホスト CLI の証明と `allowed-tools` の検査)・共通入口 `bin/dev-workflow/launch.sh` と旧版 `create-task/scripts/resolve-task-dir.py`・許可の仲介の `loop-permission.py`・`origin-repo.py`(10 の後の origin の URL の検査で実行する。イテレーションの skill も使う)・`git-config-digest.py`(イテレーションの skill がローカルの git 設定の照合に使う。`loop.sh` は実行しない)が在る(無ければ理由コード `plugin-root`)。`python3` を絶対パスに解決する(`/` で始まらなければ `tool-missing`。許可の仲介の hook のコマンドに使う — §9)
@@ -121,6 +122,18 @@
   - origin があって `same` が偽なら exit 20(`origin-url-mismatch`。fetch と push の URL を揃える案内)。`loop.sh` の `ls-remote` は fetch 側の URL を見るので、イテレーションの push 先と食い違わないように
   - origin が無ければ続ける(イテレーションは push しないので、実装モードで PR まで進むイテレーションと、発見モードで候補があるイテレーションの結末は `縮退`)。検査の結果は起動時の報告に出す(§7)
 - `--dry-run` は 12 と許可の仲介の起動時の検査まで行い(12 の照合は `--version`・`--help`・プラグイン一覧だけで、セッションを起動しない。ホスト CLI の証明は要る)、13 を実行せずに §3 の 2〜5(2a・3a を含む)で対象の一覧を出し、その worktree を消して終わる。イテレーションで起動するホスト CLI の解決後の argv と、`loop.sh` がイテレーションで起動する CLI に渡す自動メモリ無効化(§4)と §9 の環境変数(イテレーションの worktree の分は仮の値)も出す(実走のプローブで使う)
+
+
+**rust の経路(`DEV_WORKFLOW_ENGINE=rust`。D2・#542)**
+
+- 4 でプラグインのルートを決めた後、最初の起動(HOME と設定ディレクトリのパスの検査)より前に、元の配布物の `bin/dev-workflow/` で共通入口と同じ検査(OS・CPU・Linux 5.6 以上・`SHA256SUMS` の形・リンクでないこと・実行できること・選んだ 1 本のハッシュ値)をし、選んだ 1 本の SHA-256 を控える。失敗は共通入口と同じ文を `ERROR [native]` で出して exit 20。`bin` の無い配置では、プラグインのルートの名前の検査(`plugin-root`)より前にここで止まる
+- 環境の照合の起動(開始時の 2 か所・それより後の 7 か所)と、状態の観測の 8 か所は、控えた SHA-256 で実行ファイルを照らし、そのバイト列から Rust 版を起動する(開始時の 2 か所は元の配布物、後は保持したコピーの実行ファイル)。照らせない・起動できないときは起動せず、環境の照合は `ERROR [environment-guard] 保持した検査用コピーを安全に実行できない`、状態の観測は `ERROR [dev-workflow] 保持した実行ファイルを安全に起動できない` を出し、照合を呼んだ所の理由コードで止まる。旧 Python へ戻さない
+- 許可の仲介の hook・ホスト CLI の検査(`host-check.py`)・`loop-permission.py`・SKILL.md の固定の読み込み器は、`rust` でも旧 Python の環境の照合のコピーを使う。Rust が書いた控えは、旧版と同じ形式で、どちらも読める
+- 有効 plugin を控え直した後の照合に続けて、控えた guard の SHA-256 が開始時と同じで、コピーの実行ファイルが控えた SHA-256 と同じことを確かめる(違えば `environment` で exit 20)
+- D2 で新しく認めた旧 Python との差(管理担当の回答。#542)は、次の 2 つである。移した 2 機能の差は、それぞれの移植で認めた差(リポジトリの docs/design.md の S2L の「承認された差と全コマンド共通の決定」と、S2E の「S2Eに限る承認済みの差」の U1〜U7)のままである。
+  - 起動の失敗が 2 つ重なったとき(不正な `PYTHONHASHSEED` か `PYTHONINTMAXSTRDIGITS`、地域設定の警告と、標準入力・標準出力がディレクトリ)は、先に動く照らす処理が標準入出力の失敗で止まり、旧 Python と先に出る診断が違う。どちらも exit 1 で、`loop.sh` は止まる
+  - 書けるファイルの大きさのハードの上限が実行ファイルより小さいときは、起動の前に止まる(旧 Python はコピーを書く所で `environment` で止まる)。ソフトの上限だけが小さいときは、書く間だけハードの上限まで上げて戻すので、旧 Python と同じ所で止まる
+- 必要な環境は [runtime-requirements.md](../../do-task/references/runtime-requirements.md) の「無人ループで試す条件(D2)」にある
 
 ## 3. キューと選定(イテレーションごと)
 
@@ -454,7 +467,7 @@ stdout の JSON は、利用者の設定(`verbose`)によっては結果 1 つ�
 | 終了コード | 意味 |
 |---|---|
 | 0 | イテレーションの前の停止条件(最大イテレーション数・時間予算・停止ファイル)かキューが空で終わった。`--dry-run` が一覧を出して終わった。`--prove-host` が証明を書いて終わった |
-| 2 | 使い方の誤り(引数) |
+| 2 | 使い方の誤り(引数)と、空文字・ほかの値の `DEV_WORKFLOW_ENGINE`(理由コード `engine`) |
 | 10 | ループの途中で止まった(連続失敗・許可の拒否の保留の連続・片付けで残ったプロセス・共有の状態の変化・EXIT の trap で差分か残りがあった) |
 | 20 | 起動時の検査で止まった(§2・§3 の 2a と 3 と 3a・§4 の「次の起動」)。ループの途中でも、イテレーションを始める前の検査(ホスト CLI の実体の照合・環境の照合・状態の控え)で止まれば 20 になる |
 | 30 | 途中の全体の失敗(上の表) |

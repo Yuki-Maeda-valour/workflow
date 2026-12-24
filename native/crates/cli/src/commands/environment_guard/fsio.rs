@@ -117,7 +117,7 @@ fn stop(message: &str) -> PyException {
 }
 
 /// OS の誤りを旧版の例外にする。`SIGINT` を受けて中断した呼出しは `KeyboardInterrupt`。
-fn os_err(error: io::Error, filename: Option<&[u32]>) -> PyException {
+pub fn os_err(error: io::Error, filename: Option<&[u32]>) -> PyException {
     if error.raw_os_error() == Some(os::EINTR) && os::take_sigint() {
         return PyException::new("KeyboardInterrupt", "");
     }
@@ -125,7 +125,7 @@ fn os_err(error: io::Error, filename: Option<&[u32]>) -> PyException {
 }
 
 /// `os.fsencode(name)` と、NUL の確認(旧版の `path_converter` の順)。
-fn enc(name: &[u32]) -> Result<Vec<u8>, PyException> {
+pub fn enc(name: &[u32]) -> Result<Vec<u8>, PyException> {
     let bytes = encode_fs(name).map_err(|failure| encode_error(&failure))?;
     if bytes.contains(&0) {
         return Err(PyException::value_error("embedded null byte"));

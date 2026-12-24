@@ -123,6 +123,29 @@ DEV_WORKFLOW_ENGINE=rust sh "$installed_plugin/bin/dev-workflow/launch.sh" probe
 - 成功しても、旧版との同等性や OS の保護機能を確かめたことにはならない。無人ループは引き続き Linux 専用である。
 - 配布した版の確認状況は `README.md` の「Rust 版を試す(段階 1b)」に記す。CI(変更を送るたびに自動で検査する仕組み)での起動、実機でのプラグイン導入、最低 OS での確認は分けて記録する。
 
+### 無人ループで試す条件(D2)
+
+`loop.sh` は、`DEV_WORKFLOW_ENGINE=rust` のときだけ、環境の照合(照らし合わせて確かめること。`environment-guard`)と状態の観測(`loop-state`)に Rust 版を使う。未設定・`legacy` では、今までどおり旧 Python を使う。
+
+| 設定・状況 | `loop.sh` の動き |
+|---|---|
+| 未設定・`legacy` | 旧 Python で動く。Rust の実行ファイルを照らさず、起動しない |
+| `rust` | 起動時に、元の配布物で `launch.sh` と同じ検査をし、選んだ 1 本の SHA256 を控える。以後は、照らした実行ファイルのバイト列をメモリ上の封をしたファイルへコピーし、そのファイルから起動する |
+| 空文字・ほかの値 | 起動の最初で `ERROR [engine]` と終了 2(`--prove-host`・`--dry-run` も同じ)。段階 1b では終了 30 だった |
+| 起動時の検査の失敗 | `launch.sh` と同じ文を `ERROR [native]` で出して終了 20 |
+| 照らした実行ファイルを起動できない | 決めた 1 行と終了 20。環境の照合は `ERROR [environment-guard] 保持した検査用コピーを安全に実行できない`、状態の観測は `ERROR [dev-workflow] 保持した実行ファイルを安全に起動できない`。旧 Python へ戻さない |
+
+`rust` の条件は次のとおりである。足りないときは、上の 1 行か `native` で止まる。
+
+- Linux カーネル 5.6 以上(`loop.sh` は Linux だけで動く)。
+- memfd(メモリ上の名前の無いファイル)を作り、そのファイルから実行できること。`vm.memfd_noexec` が 2 の機械と、memfd からの実行を止める仕組みのある機械では使えない。
+- `os.execve` がファイルの番号を受け取る Python 3.10 以上。memfd を作る関数を持たない Python(uv が入れる版など)では、C ライブラリの `memfd_create` を直接呼んで作る。ファイルの番号で起動できない Python では止まる(パスで起動し直さない)。
+- 書けるファイルの大きさの上限(`ulimit -f`)のハードの上限が、実行ファイル(Linux で約 2.4 MB)以上であること。
+  - ソフトの上限だけが小さいときは、書く間だけハードの上限まで上げ、起動の前に元へ戻す。
+  - ハードの上限も小さいときは、起動の前に止まる。旧 Python は、配布物のコピーを書く所で `environment` で止まる(管理担当が認めた差)。
+- hook・`host-check.py`・`loop-permission.py`・3 つの SKILL.md の固定の読み込み器は、`rust` でも旧 Python のまま動く。
+- 試し方: `DEV_WORKFLOW_ENGINE=rust bash <ship-task の scripts>/loop.sh --repo <リポジトリ> --dry-run` で起動時の検査までを確かめ、続けて通常どおり流す。理由コードと止まり方は [loop.md](../../ship-task/references/loop.md) にある。
+
 ### 失敗したときに戻す手順
 
 1. Rust の試用を止める場合は `unset DEV_WORKFLOW_ENGINE`、または `export DEV_WORKFLOW_ENGINE=legacy` を実行し、既存の skill を使う。`probe` は旧版に無いので、終了 2 のままである。

@@ -30,6 +30,10 @@
 - 終了コード: run-tests.py と同じ。全部のプロセスが成功なら 0。FAIL・結果の行の欠け・件数の食い違い・
   節を読めないことが 1 つでもあれば 1。引数の誤りは 2。止めたときは 128 + シグナルの番号。
 - 止め方・失敗したプロセスの出力の出し方も run-tests.py と同じ(同じフォルダの run_units.py の仕組みを使う)。
+- `--engine rust`(D2・#542): 各プロセスに `LOOP_SELFTEST_ENGINE=rust` を渡し、loop.sh を `DEV_WORKFLOW_ENGINE=rust` で流す。
+  節の扱いは、同じフォルダの loop-selftest-rust.tsv(節・分類・rust の単位だけで足す確かめの件数・流さない legacy の確かめの件数)に
+  固定する。表の節が loop-selftest.sh の節と同じ並びでないとき、流す前に止める。流した後は、節ごとの「D2: 」で始まる確かめの件数が
+  表と同じかを確かめる。legacy の単位と件数を比べる(足した分と流さない分を除いて同じ)のは、両方を流す run-all.py が行う。
 - 限界: 止めたときに、loop-selftest.sh が別のプロセスグループで起動した子プロセス(loop.sh など)が、
   `RUN_TIMEOUT` の秒数まで残ることがある。そのときは、残ったプロセスを pid を指定して止める。
   loop-selftest.sh の一時フォルダ(`mktemp -d` で作る。既定は /tmp/tmp.*)も、後片付けが走らずに残ることがある。
@@ -110,6 +114,17 @@ WRAPPER = "__run_loop_selftest_body"
 RESULT = re.compile(r"^結果: PASS (\d+) 件 / FAIL (\d+) 件$", re.M)
 PASSED = re.compile(r"^PASS  (.*)$", re.M)
 SCRATCH = re.compile(r"^loop-selftest: 対象 .*\(scratch (.+)\)$", re.M)
+# D2(#542): 流すエンジン。rust の単位の節の扱いの表と、rust の単位だけで足す確かめ(名前が「D2: 」で始まる)。
+ENGINE_VAR = "LOOP_SELFTEST_ENGINE"
+ENGINES = ("legacy", "rust")
+RUST_TABLE = SCRIPTS / "loop-selftest-rust.tsv"
+# 分類: same = 同じ期待で通る / replace = Rust に同じ故障を入れる検査へ置き換える / legacy = legacy だけ(rust の単位で流さない)
+CLASSES = ("same", "replace", "legacy")
+RUST_ONLY = re.compile(r"^(?:PASS|FAIL)  D2: ", re.M)
+CHECK_LINE = re.compile(r"^(?:PASS|FAIL)  ", re.M)
+# 生きているテスト用のプロセスの数だけ出る確かめ(1 本で流しても揺れる。docs/testing.md の run-loop-selftest.py の節)。
+# 2 つのエンジンの件数を比べるときは数えない。
+VARYING = re.compile(r"^(?:PASS|FAIL)  .*: (?:人の確認後にテスト用に起動したプロセスを片付けた|テスト用に起動したプロセスが残った)$", re.M)
 
 
 def bash_env():
@@ -231,28 +246,63 @@ def default_jobs():
     return max(1, run_units.cpu_count() // 4)
 
 
-def label(section):
-    return OUTSIDE if section is None else section
+def label(section, engine="legacy"):
+    base = OUTSIDE if section is None else section
+    return base if engine == "legacy" else f"{engine} {base}"
 
 
-def key_of(section):
-    """重みの記録の鍵(run-all.py と同じ)。"""
-    return "loop:(節の外だけ)" if section is None else f"loop:{section}"
+def key_of(section, engine="legacy"):
+    """重みの記録の鍵(run-all.py と同じ)。rust の単位は loop-rust: で始まる。"""
+    group = "loop" if engine == "legacy" else f"loop-{engine}"
+    return f"{group}:(節の外だけ)" if section is None else f"{group}:{section}"
 
 
-def run_job(section, children, log_dir, defaults=None):
+def read_rust_table(path=None):
+    """loop-selftest-rust.tsv を読み、{節: (分類, 足す件数, 流さない件数)} を書いた順で返す。形が違えば ValueError。
+
+    same は流さない件数が 0、legacy は 2 つの件数がどちらも 0 でなければならない。
+    """
+    path = path or RUST_TABLE
+    rows = {}
+    for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+        if not line or line.startswith("#"):
+            continue
+        fields = line.split("\t")
+        if (len(fields) != 4 or fields[1] not in CLASSES or not all(re.fullmatch(r"0|[1-9][0-9]*", field) for field in fields[2:])
+                or fields[0] in rows):
+            raise ValueError(f"{path.name} の {number} 行目の形が違う(節・分類・2 つの件数のタブ区切り。同じ節は 1 行)")
+        added, removed = int(fields[2]), int(fields[3])
+        if (fields[1] == "same" and removed) or (fields[1] == "legacy" and (added or removed)):
+            raise ValueError(f"{path.name} の {number} 行目の件数が分類と合わない({fields[0]})")
+        rows[fields[0]] = (fields[1], added, removed)
+    return rows
+
+
+def rust_sections(sections, table):
+    """表の節が loop-selftest.sh の節と同じ並びかを確かめ、rust の単位で流す節(legacy だけの節を除く)を返す。"""
+    if list(table) != list(sections):
+        missing = [name for name in sections if name not in table]
+        extra = [name for name in table if name not in sections]
+        raise ValueError(f"{RUST_TABLE.name} の節が、loop-selftest.sh の節と同じ並びでない"
+                         f"(表に無い: {' '.join(missing) or 'なし'} / 表だけにある: {' '.join(extra) or 'なし'})")
+    return [name for name in sections if table[name][0] != "legacy"]
+
+
+def run_job(section, children, log_dir, defaults=None, engine="legacy"):
     """1 つの節(None は節の外だけ)を流し、(節, 終了コード, 出力, 秒, 件数) を返す。件数は (PASS, FAIL) か None。
 
     defaults は、環境に無いときだけ足す環境変数(run-all.py が LOOP_SELFTEST_TIMEOUT などを渡す)。
+    engine は LOOP_SELFTEST_ENGINE に渡す(呼び出し元の値は使わない)。
     """
     env = dict(defaults or {})
     env.update(os.environ)
     env["LOOP_SELFTEST_ONLY"] = NO_SECTION if section is None else section
+    env[ENGINE_VAR] = engine
     # -v: FAIL の項目に、loop.sh の出力の末尾を添える(成功した項目の出力は変わらない)。
     code, output, elapsed = run_units.run_command(children, ["bash", str(SELFTEST), "-v"], env=env)
     if log_dir is not None:
         name = OUTSIDE_LOG if section is None else f"{section}.log"
-        (log_dir / name).write_text(output, encoding="utf-8")
+        (log_dir / (name if engine == "legacy" else f"{engine}-{name.lstrip('_')}")).write_text(output, encoding="utf-8")
     found = RESULT.findall(output)
     counts = (int(found[-1][0]), int(found[-1][1])) if found else None
     return section, code, output, elapsed, counts
@@ -269,22 +319,22 @@ def describe(result):
     return ("結果の行が無い" if counts is None else f"PASS {counts[0]} 件 / FAIL {counts[1]} 件"), job_ok(result)
 
 
-def build_units(sections, log_dir=None, outside_weight=float("inf"), defaults=None):
+def build_units(sections, log_dir=None, outside_weight=float("inf"), defaults=None, engine="legacy"):
     """節(と節の外だけ)から単位を作る。節の外だけの単位を、最初に並べる。
 
-    重みは、表の値(載っていない節は既定の 200 秒)。節の外だけの単位は outside_weight(既定は最も重い。
+    重みは、表の値(載っていない節は既定の 200 秒。rust の単位も同じ表を使う)。節の外だけの単位は outside_weight(既定は最も重い。
     単独で流すときは、今どおり最初に始める)。run-all.py は、表の値(14 秒)を渡す。
     ident は節の名前(節の外だけは None)、entry は loop-selftest.sh(run-all.py の使い回しが使う)。
     """
     entry = SELFTEST.relative_to(REPO).as_posix()
     units = [run_units.Unit(
-        key=key_of(None), label=label(None), in_slot=True, weight=outside_weight, table_weight=outside_weight,
-        run=lambda children: run_job(None, children, log_dir, defaults), describe=describe, ident=None, entry=entry)]
+        key=key_of(None, engine), label=label(None, engine), in_slot=True, weight=outside_weight, table_weight=outside_weight,
+        run=lambda children: run_job(None, children, log_dir, defaults, engine), describe=describe, ident=None, entry=entry)]
     for section in sections:
         weight = WEIGHTS.get(section)
         units.append(run_units.Unit(
-            key=key_of(section), label=label(section), in_slot=True, weight=weight, table_weight=weight,
-            run=lambda children, section=section: run_job(section, children, log_dir, defaults), describe=describe,
+            key=key_of(section, engine), label=label(section, engine), in_slot=True, weight=weight, table_weight=weight,
+            run=lambda children, section=section: run_job(section, children, log_dir, defaults, engine), describe=describe,
             ident=section, entry=entry))
     return units
 
@@ -308,6 +358,44 @@ def left_scratches(futures):
         section, code, output, elapsed, counts = future.result()
         left.extend((section, path) for path in SCRATCH.findall(output) if Path(path).is_dir())
     return left
+
+
+def rust_only_counts(results):
+    """節ごとの、rust の単位だけで足した確かめ(名前が「D2: 」で始まる PASS と FAIL)の件数。"""
+    return {item[0]: len(RUST_ONLY.findall(item[2])) for item in results if item[0] is not None}
+
+
+def rust_problems(results, table):
+    """rust の単位の結果が、表の足す件数と同じかを確かめた異常の一覧。節の外だけのプロセスは「D2: 」の確かめを持たない。"""
+    problems = []
+    outside = next((item for item in results if item[0] is None), None)
+    if outside is not None and RUST_ONLY.search(outside[2]):
+        problems.append("rust (節の外だけ): 「D2: 」の確かめが節の外にある")
+    for section, count in rust_only_counts(results).items():
+        expected = table.get(section, (None, 0, 0))[1]
+        if count != expected:
+            problems.append(f"rust {section}: 「D2: 」の確かめが {count} 件(表は {expected} 件)")
+    return problems
+
+
+def stable_count(output):
+    """確かめの行(PASS と FAIL)の数。生きているテスト用のプロセスの数だけ出る確かめ(VARYING)は数えない。"""
+    return len(CHECK_LINE.findall(output)) - len(VARYING.findall(output))
+
+
+def compare_engines(legacy_results, rust_results, table):
+    """両方を流したとき、節ごとの確かめの数(stable_count)を比べた異常の一覧。rust は、足す件数を引き、流さない件数を足して
+    legacy と同じでなければならない。legacy だけの節と、結果の行が無い節は比べない(結果の行の欠けは別の異常になる)。"""
+    problems = []
+    legacy = {item[0]: stable_count(item[2]) for item in legacy_results if item[0] is not None and item[4] is not None}
+    rust = {item[0]: stable_count(item[2]) for item in rust_results if item[0] is not None and item[4] is not None}
+    for section, (kind, added, removed) in table.items():
+        if kind == "legacy" or section not in legacy or section not in rust:
+            continue
+        if rust[section] - added + removed != legacy[section]:
+            problems.append(f"rust {section}: 件数 {rust[section]} が、legacy の {legacy[section]} 件"
+                            f"・足す {added} 件・流さない {removed} 件と合わない")
+    return problems
 
 
 def totals(results, problems):
@@ -339,20 +427,25 @@ def totals(results, problems):
     return (total_pass, total_fail, *outside_counts) if known else None
 
 
-def problems_of(results):
-    """結果の一覧から、(problems, 失敗した結果の一覧, 件数の合計) を作る。合計は totals の結果(None なら不明)。"""
+def problems_of(results, engine="legacy", table=None):
+    """結果の一覧から、(problems, 失敗した結果の一覧, 件数の合計) を作る。合計は totals の結果(None なら不明)。
+
+    rust の単位では、表(table)の足す件数とも比べる。
+    """
     problems = []
     failed = []
     for item in results:
         section, code, output, elapsed, counts = item
         if counts is None:
-            problems.append(f"{label(section)}: 結果の行が無い(終了コード {code})")
+            problems.append(f"{label(section, engine)}: 結果の行が無い(終了コード {code})")
         elif code != 0 or counts[1] != 0:
-            problems.append(f"{label(section)}: 失敗(終了コード {code})")
+            problems.append(f"{label(section, engine)}: 失敗(終了コード {code})")
         else:
             continue
         failed.append(item)
     total = totals(results, problems)
+    if engine != "legacy" and table is not None:
+        problems.extend(rust_problems(results, table))
     return problems, failed, total
 
 
@@ -376,6 +469,8 @@ def main(argv=None):
     parser.add_argument("-j", "--jobs", type=int, default=default_jobs(),
                         help="同時に流すプロセスの数(既定は使える CPU の数の 4 分の 1)")
     parser.add_argument("--log-dir", type=Path, help="各プロセスの出力を、このフォルダの <節>.log に書く")
+    parser.add_argument("--engine", choices=ENGINES, default="legacy",
+                        help="loop.sh のエンジン(rust は LOOP_SELFTEST_ENGINE=rust で流す。既定 legacy)")
     args = parser.parse_args(argv)
     if args.jobs < 1:
         parser.error("-j は 1 以上にする")
@@ -387,6 +482,14 @@ def main(argv=None):
     except (OSError, subprocess.SubprocessError, ValueError) as exc:
         print(f"異常: loop-selftest.sh の節を読めない: {exc}", flush=True)
         return 1
+    table = None
+    if args.engine != "legacy":
+        try:
+            table = read_rust_table()
+            sections = rust_sections(sections, table)
+        except (OSError, ValueError) as exc:
+            print(f"異常: rust の単位の節の表を読めない: {exc}", flush=True)
+            return 1
     if args.sections:
         unknown = [name for name in args.sections if name not in sections]
         if unknown:
@@ -395,17 +498,18 @@ def main(argv=None):
     else:
         chosen = sections
     # 節の外だけのプロセスを最初に始め、残りは重い節から始める(並べ方は run_units が決める。表に無い節は既定の重み)。
-    units = build_units(sorted(chosen, key=sections.index), args.log_dir)
+    units = build_units(sorted(chosen, key=sections.index), args.log_dir, engine=args.engine)
 
     started = time.monotonic()
-    print(f"loop-selftest.sh の {len(chosen)} 節を、{len(units)} 個のプロセスに分けて、同時に {args.jobs} 個まで流す",
+    engine_note = "" if args.engine == "legacy" else f"(エンジン {args.engine})"
+    print(f"loop-selftest.sh の {len(chosen)} 節を、{len(units)} 個のプロセスに分けて、同時に {args.jobs} 個まで流す{engine_note}",
           flush=True)
     results, code = run_units.run_units(units, args.jobs, on_interrupt=interrupt_report)
     if code is not None:
         return code
 
-    problems, failed, total = problems_of(results)
-    run_units.print_failures([(label(item[0]), item[1], item[2]) for item in failed])
+    problems, failed, total = problems_of(results, args.engine, table)
+    run_units.print_failures([(label(item[0], args.engine), item[1], item[2]) for item in failed])
     elapsed = time.monotonic() - started
     print()
     for problem in problems:

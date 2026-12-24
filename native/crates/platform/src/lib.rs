@@ -42,4 +42,13 @@ pub mod adopt_candidate;
 /// S2E専用のenvironment-guardのOSの操作。
 pub mod environment_guard;
 
+/// R4D専用の診断の OS の操作。
+pub mod diagnostic;
+
+pub mod issue_body;
+pub mod r4h;
+
+/// R4X-1専用のimplement-agentの検査専用入口のOSの操作。
+pub mod implement_agent;
+
 pub mod r4q_process;
