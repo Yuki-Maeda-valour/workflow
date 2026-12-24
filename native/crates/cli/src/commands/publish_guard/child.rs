@@ -102,7 +102,7 @@ fn translate(data: &[u8], call: CallSite, stream: Stream) -> Result<PyStr, Stop>
     Ok(out)
 }
 
-/// 旧版の `run(argv, timeout=…, input_data=…)`(:54-64)。`executable` は確かめの子(単位 3)だけが渡す。
+/// 旧版の `run(argv, timeout=…, input_data=…)`(:54-64)。`executable` は確かめの子(`tool`)だけが渡す。
 pub fn run(
     context: &Context,
     args: &[Vec<u8>],
@@ -118,13 +118,20 @@ pub fn run(
     let mut env = context.environ.clone();
     env.insert(b"GIT_NO_LAZY_FETCH", b"1");
     env.insert(b"GIT_TERMINAL_PROMPT", b"0");
+    // 確かめの子(自分の実行物)へだけ、検査の上限の後の 2 つの秒を渡す(検査入口が R4N_TEST_LIMITS を受けたときだけ)。
+    if let (Some(_), Some(limits)) = (executable, context.child_limits) {
+        env.insert(
+            super::helper::CHILD_LIMITS_NAME.as_bytes(),
+            limits.test_value().as_bytes(),
+        );
+    }
     let command = os::ChildCommand {
         args,
         env: &env,
         executable,
         input,
     };
-    match os::run(&command, timeout, &mut signals::take_interrupt) {
+    match os::run(&command, Some(timeout), &mut signals::take_interrupt) {
         Ok(completed) => {
             let stdout = translate(&completed.stdout, call, Stream::Stdout)?;
             translate(&completed.stderr, call, Stream::Stderr)?;

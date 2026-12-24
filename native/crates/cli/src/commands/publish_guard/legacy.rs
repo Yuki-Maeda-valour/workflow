@@ -24,6 +24,10 @@ pub struct Context {
     pub doc: Option<&'static str>,
     /// 子の時間の上限。
     pub limits: Limits,
+    /// 確かめの子へ `R4N_TEST_CHILD_LIMITS` で渡す上限(検査入口が `R4N_TEST_LIMITS` を受けたときだけ)。
+    pub child_limits: Option<super::helper::ChildLimits>,
+    /// 確かめの子として起動する、自分の実行物のパス(起動した直後に決めた値。決められなければ None)。
+    pub executable: Option<Vec<u8>>,
 }
 
 /// 旧版の `main()`。戻り値は `raise SystemExit(main())` に渡す値。

@@ -2,6 +2,9 @@
 //! R4N(#546)専用の検査入口。製品の登録表を変えず、`publish_guard` を `#[path]` で取り込む。
 //!
 //! - 引数は、旧版を `python3 publish-guard.py <引数…>` で起動したときの `<引数…>` と同じ。
+//! - `argv[0]` が `origin-repo.py` か `git-config-digest.py` に完全に一致するときだけ、`main` の最初で確かめの子の
+//!   入口へ入る(親が自分の実行物を確かめの子として起動したとき)。`R4N_TEST_CHILD_LIMITS` があれば検査用の入口
+//!   (その値を上限にし、写しから消す)、無ければ固定の上限の入口を使う。
 //! - `R4N_TEST_LIMITS`(検査だけの短い時間の上限)があれば `run_with_limits`、無ければ `run` を呼ぶ。
 //!   形が違えば `run` を呼ばずに、標準出力なし・終了 2・標準エラーに 1 行で止まる。
 //! - `R4N_FAULT`(検査だけの故障の規則)があれば、書込み・読込み・`fstat` の包みへ渡す。形が違えば同じく 1 行と終了 2。
@@ -73,6 +76,21 @@ fn refuse(message: &str) -> std::process::ExitCode {
 }
 
 fn main() -> std::process::ExitCode {
+    let mut all = std::env::args_os();
+    if let Some(helper) = all
+        .next()
+        .as_deref()
+        .and_then(publish_guard::helper::Helper::from_argv0)
+    {
+        let args = all.collect::<Vec<_>>();
+        return match std::env::var_os(publish_guard::helper::CHILD_LIMITS_NAME) {
+            None => publish_guard::helper::run(helper, &args),
+            Some(value) => {
+                publish_guard::helper::run_with_test_limits(helper, &args, value.as_bytes())
+            }
+        }
+        .into();
+    }
     if std::env::var_os(FRAMES_PROBE).is_some() {
         return frames_probe();
     }

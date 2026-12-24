@@ -5,17 +5,25 @@
 書き違い・0 件の群・標準エラーに出ない旧版の文・対応づけられない呼出履歴のパスを、比較器が合格にしないことを確かめる。
 送らない代役の安全の確かめ(環境の設定だけの pushInsteadOf・ケースの環境の予約の名前・許可一覧に無い origin で
 送りに届く形・本物の ssh を指す上書きで送りに届く形)が、旧版も Rust も起動せずに止めることも確かめる。
+並べて流す形(--jobs)は、件の欠け・重なり・子の失敗・子の異常終了を不合格にすることと、親か子が途中で止まっても
+子・偽の道具・一時フォルダが残らないことを確かめる。
 
 使い方(リポジトリの直下で): python3 -B native/ci/test_r4n.py
 比較器(check_r4n.py)は、比べる前にこの検査を先に流す(subject に比較器のモジュールを入れる)。
 """
+import contextlib
 import hashlib
+import json
 import importlib.util
 import os
 from pathlib import Path
 import shutil
+import signal
+import subprocess
 import sys
 import tempfile
+import time
+import types
 import unittest
 
 # 比較器(check_r4n.py)を読み込むときに、__pycache__ を作らない(-B を付けずに流しても)。
@@ -211,6 +219,10 @@ class RacyMarkTests(unittest.TestCase):
                 with self.assertRaises(m.Failure):
                     self.run_plans(self.case(catching=False), plans)
 
+    def test_group_twice_is_also_compared_by_range(self):
+        good, without = [self.record(), self.mark()], [self.record()]
+        self.run_plans(self.case(how="group2"), {"old": [good] * 3, "rust": [good, without, good]})
+
     def test_ordered_signal_cases_still_need_exact_calls(self):
         m = module()
         good = [self.record(), self.mark()]
@@ -346,7 +358,7 @@ class UnitAndGroupTests(unittest.TestCase):
         m = module()
         for case in m.all_cases():
             with self.subTest(case.name):
-                if case.unit == 2:
+                if case.unit in (2, 3):
                     self.assertIsNotNone(case.last)
                 if case.path in m.FAKE_GIT_PATHS:
                     self.assertTrue(case.git_calls)
@@ -451,11 +463,8 @@ class SafetyTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.temp = Path(tempfile.mkdtemp(prefix="r4n-safety-"))
+        cls.addClassCleanup(shutil.rmtree, cls.temp, ignore_errors=True)  # 準備が途中で落ちても残さない
         cls.ctx = module().build_world(cls.temp, "/nonexistent-r4n-binary")
-
-    @classmethod
-    def tearDownClass(cls):
-        shutil.rmtree(cls.temp, ignore_errors=True)
 
     def setUp(self):
         self.launched = []
@@ -685,6 +694,111 @@ class SafetyTests(unittest.TestCase):
     def test_fakes_refuse_unexpected_urls_services_and_commands(self):
         module().check_fakes(self.ctx)
 
+    def run_fake(self, path, args, state=None, ssh_state=None):
+        m = module()
+        self.ctx.fakes.clear()
+        if state is not None:
+            self.ctx.fakes.git_state.write_text(json.dumps(state))
+        if ssh_state is not None:
+            self.ctx.fakes.ssh_state.write_text(json.dumps(ssh_state))
+        try:
+            # sh の子として起動する(偽の道具は、起動したものを片付けの記録に残すことがある。比較器自身を残さない)。
+            return m.run_command(["/bin/sh", "-c", '"$0" "$@"', str(path), *args], cwd=str(self.temp),
+                                 env=dict(self.ctx.base_env), timeout=60)
+        finally:
+            self.ctx.fakes.clear()
+            m.residue(self.ctx)
+
+    def test_fake_git_replies_by_the_longest_prefix_and_the_caller(self):
+        """偽の git の応答の選び方: 長い前方一致・呼んだ側の印(parent: か child:)・末尾の $ は全体の一致だけ。"""
+        fake = Path(self.ctx.fakes.paths["fake-git"]) / "git"
+        state = {"child:remote$": {"stdout": b"A\n".hex()}, "child:remote": {"stdout": b"B\n".hex()},
+                 "parent:remote get-url": {"stdout": b"C\n".hex()}, "remote get-url": {"stdout": b"D\n".hex()}}
+        child = ["-C", str(self.temp), "-c", "core.fsmonitor="]
+        parent = ["-C", str(self.temp), "-c", "core.quotePath=false"]
+        for args, expected in ((child + ["remote"], b"A\n"), (child + ["remote", "show"], b"B\n"),
+                               (child + ["remote", "get-url", "--all", "origin"], b"D\n"),
+                               (parent + ["remote", "get-url", "--push"], b"C\n"), (parent + ["remote"], None)):
+            with self.subTest(args=args[4:], parent="core.quotePath=false" in args):
+                done = self.run_fake(fake, args, state)
+                if expected is None:
+                    # 応答が無ければ本物の git へ替わる(作業ツリーでないので失敗する)。
+                    self.assertNotEqual(done.returncode, 0)
+                else:
+                    self.assertEqual((done.returncode, done.stdout), (0, expected))
+
+    def test_fake_ssh_answers_g_from_its_state(self):
+        m = module()
+        args = ["-G", "--", "git@github.com"]
+        done = self.run_fake(self.ctx.fakes.ssh, args)
+        self.assertEqual((done.returncode, done.stdout), (0, m.SSH_G_TEXT.encode()))
+        done = self.run_fake(self.ctx.fakes.ssh, args, ssh_state={"G": {"stdout": b"x\n".hex(), "code": 3}})
+        self.assertEqual((done.returncode, done.stdout), (3, b"x\n"))
+        done = self.run_fake(self.ctx.fakes.ssh, args, ssh_state={"G": {"code": 0}})
+        self.assertEqual(done.stdout, m.SSH_G_TEXT.encode())
+
+    def test_residue_is_counted_now_and_later(self):
+        """残る物は、直後と後の 2 回数える(後の回までに終わった物は、後の回に数えない)。数えた後に片付ける。"""
+        m = module()
+        script = ("import json, os, sys, time; path = os.path.join(sys.argv[2], '%d.json' % os.getpid()); "
+                  "open(path, 'w').write(json.dumps({'pid': os.getpid(), 'pgid': os.getpgid(0), 'role': 'tool'})); "
+                  "time.sleep(float(sys.argv[1]))")
+        for item in self.ctx.fakes.procs.iterdir():
+            item.unlink()
+        # sh の背景の子にして、親(sh)が先に終わる(終わった物は init が回収する。ゾンビを数えない)。
+        command = f'"{sys.executable}" -I -c "{script}" 1.5 "{self.ctx.fakes.procs}" & ' \
+                  f'"{sys.executable}" -I -c "{script}" 30 "{self.ctx.fakes.procs}" &'
+        subprocess.run(["sh", "-c", command], check=True)
+        deadline = time.monotonic() + 10
+        while len(list(self.ctx.fakes.procs.glob("*.json"))) < 2 and time.monotonic() < deadline:
+            time.sleep(0.02)
+        self.assertEqual(m.residue_counts(self.ctx, later=2.5), (("tool", "tool"), ("tool",)))
+        self.assertEqual(list(self.ctx.fakes.procs.iterdir()), [])
+        self.assertTrue(m.has_residue(((), ("tool",))))
+        self.assertFalse(m.has_residue(((), ())))
+        self.assertTrue(m.has_residue(["tool"]))
+        self.assertFalse(m.has_residue([]))
+
+    def test_helper_outputs_must_match_the_legacy_scripts(self):
+        """確かめの子の出力そのものの比べ方: 同じなら通り、標準出力の 1 バイト・成否・Rust の標準エラーで落ちる。"""
+        m = module()
+        saved = m.helper_outputs
+        try:
+            for change in (None, "stdout", "code", "stderr"):
+                def fake(ctx, script, args, env, change=change):
+                    old = (0, b'{"origin": true}\n', b"")
+                    rust = {"stdout": (0, b'{"origin": false}\n', b""), "code": (2, old[1], b""),
+                            "stderr": (0, old[1], b"x")}.get(change, old)
+                    return old, rust
+                m.helper_outputs = fake
+                with self.subTest(change):
+                    if change is None:
+                        m.check_helpers(self.ctx)
+                    else:
+                        with self.assertRaises(m.Failure):
+                            m.check_helpers(self.ctx)
+        finally:
+            m.helper_outputs = saved
+
+    def test_layout_trees_break_only_the_named_part(self):
+        m = module()
+        base = m.legacy_tree(self.temp)
+        names = {variant: sorted(path.name for path in m.layout_tree(self.temp, variant, base).iterdir())
+                 for variant in m.LAYOUTS}
+        self.assertEqual(names["missing-origin"], ["git-config-digest.py", "publish-guard.py"])
+        self.assertEqual(names["missing-digest"], ["origin-repo.py", "publish-guard.py"])
+        self.assertEqual(names["symlink"], ["publish-guard.py"])
+        symlink = m.layout_tree(self.temp, "symlink", base) / "publish-guard.py"
+        self.assertTrue(symlink.is_symlink())
+        for variant, expected in (("origin-list", b"[]\n"), ("origin-text", b"not json\n")):
+            tree = m.layout_tree(self.temp, variant, base)
+            done = m.run_command([sys.executable, "-I", str(tree / "origin-repo.py")], cwd=str(self.temp),
+                                 env=dict(self.ctx.base_env), timeout=60)
+            self.assertEqual(done.stdout, expected)
+            self.assertEqual((tree / "git-config-digest.py").read_bytes(), (base / "git-config-digest.py").read_bytes())
+        with self.assertRaises(m.Failure):
+            m.layout_tree(self.temp, "unknown", base)
+
     def test_fakes_check_fails_when_the_recorder_does_not_run(self):
         """記録係を、何も記録せずに終了 1 する実行ファイルへ替えると、起動の前の自己検査が止める。"""
         m = module()
@@ -778,6 +892,7 @@ class PipelineTests(unittest.TestCase):
     def setUpClass(cls):
         m = module()
         cls.temp = Path(tempfile.mkdtemp(prefix="r4n-pipeline-"))
+        cls.addClassCleanup(shutil.rmtree, cls.temp, ignore_errors=True)  # 準備が途中で落ちても残さない
         cls.ctx = m.build_world(cls.temp, None)
         base = os.path.dirname(os.__file__)
         cls.ctx.python = m.OldPython(sys.executable, os.path.realpath(sys.executable), base,
@@ -791,23 +906,21 @@ class PipelineTests(unittest.TestCase):
             cls.wrappers[mode] = str(path)
         cls.cases = {case.name: case for case in m.all_cases()}
 
-    @classmethod
-    def tearDownClass(cls):
-        shutil.rmtree(cls.temp, ignore_errors=True)
-
     def run_with(self, mode, name):
         self.ctx.binary = self.wrappers[mode]
         module().run_case(self.ctx, self.cases[name])
 
     def test_unchanged_wrapper_passes(self):
-        for name in ("help-plain", "args-error-none", "args-accepted-prefix"):
+        for name in ("help-plain", "args-error-none", "args-accepted-prefix", "origin-https-other-repo",
+                     "digest-mismatch"):
             with self.subTest(name):
                 self.run_with("same", name)
 
     def test_each_single_change_fails(self):
         m = module()
         for mode, name in (("text", "args-error-none"), ("exit", "args-accepted-prefix"), ("stdout", "help-plain"),
-                           ("stderr", "help-plain"), ("order", "args-error-none")):
+                           ("stderr", "help-plain"), ("order", "args-error-none"), ("stderr", "origin-https-other-repo"),
+                           ("exit", "digest-mismatch")):
             with self.subTest(mode=mode, case=name):
                 with self.assertRaises(m.Failure):
                     self.run_with(mode, name)
@@ -862,17 +975,257 @@ class PipelineTests(unittest.TestCase):
             self.ctx.fakes.recorder_failed.unlink(missing_ok=True)
 
 
+# 並べて流す形の試験の台本。`run_jobs`(親)か `--worker`(子)を、本物の check_r4n.py の関数で流す。子の比較の場は、
+# PipelineTests と同じく比較器を動かす Python を旧版の側に使う(本家 3.10.11 が無い単独の実行でも流せるように)。
+JOBS_SCRIPT = """
+import importlib.util, json, os, signal, sys, time
+from pathlib import Path
+spec = importlib.util.spec_from_file_location("check_r4n_jobs", {checker!r})
+m = importlib.util.module_from_spec(spec)
+sys.modules["check_r4n_jobs"] = m
+spec.loader.exec_module(m)
+mode, root, names = sys.argv[1], Path(sys.argv[2]), sys.argv[3].split(",")
+
+def build(temp, binary, old_python):
+    ctx = m.build_world(temp, binary)
+    base = os.path.dirname(os.__file__)
+    ctx.python = m.OldPython(sys.executable, os.path.realpath(sys.executable), base,
+                             tuple(dict.fromkeys((base, os.path.realpath(base)))))
+    old = m.legacy_tree(temp) / "publish-guard.py"
+    wrapper = temp / "wrapper"
+    wrapper.write_text("#!" + sys.executable + " -I\\nimport os, sys\\nos.execv(" + repr(sys.executable) + ", ["
+                       + repr(sys.executable) + ", " + repr(str(old)) + ", *sys.argv[1:]])\\n")
+    wrapper.chmod(0o755)
+    ctx.binary = str(wrapper)
+    return ctx
+
+m.build_context = build
+if "--worker" in sys.argv:
+    path = sys.argv[sys.argv.index("--worker") + 1]
+    job = json.loads(Path(path).read_text())
+    if mode == "crash" and path.endswith("job-1.json"):
+        os._exit(7)
+    if mode == "killed" and path.endswith("job-1.json"):
+        os.kill(os.getpid(), signal.SIGKILL)
+    if mode == "raise" and path.endswith("job-1.json"):
+        m.run_case = lambda ctx, case: 1 // 0
+    if mode == "failure" and path.endswith("job-1.json"):
+        def refuse(ctx, case):
+            raise m.Failure("わざと落とした")
+        m.run_case = refuse
+    code = m.run_worker(path, None, None)
+    if mode in ("missing", "duplicate", "unreadable", "exit") and path.endswith("job-1.json"):
+        result = Path(job["result"])
+        data = json.loads(result.read_text())
+        if mode == "missing":
+            data["runs"].pop()
+        elif mode == "duplicate":
+            data["runs"].append(data["runs"][0])
+        result.write_text("{{" if mode == "unreadable" else json.dumps(data))
+        code = 3 if mode == "exit" else code
+    sys.exit(code)
+known = {{case.name: case for case in m.all_cases()}}
+cases = [known[name] for name in names]
+command = [sys.executable, "-B", os.path.abspath(sys.argv[0]), mode, str(root), sys.argv[3]]
+try:
+    with m.StopGuard() as guard:
+        try:
+            runs = m.run_jobs(root, cases, 2, command)
+            print(json.dumps([run.name for run in runs]))
+        finally:
+            guard.close()
+            m.shutil.rmtree(root, ignore_errors=True)
+except m.Failure as error:
+    sys.exit(f"不合格: {{error}}")
+except m.Stopped as error:
+    sys.exit(f"止められた: {{error}}")
+"""
+
+
+class JobsTests(unittest.TestCase):
+    """並べて流す形(--jobs): 配り方・まとめ方と、途中で止まったときの片付け。"""
+
+    NAMES = ("args-error-none", "help-plain", "args-accepted-prefix")
+
+    def setUp(self):
+        self.temp = Path(tempfile.mkdtemp(prefix="r4n-jobs-"))
+        self.addCleanup(shutil.rmtree, self.temp, ignore_errors=True)  # 準備が途中で落ちても残さない
+        self.script = self.temp / "jobs.py"
+        self.script.write_text(JOBS_SCRIPT.format(checker=str(HERE / "check_r4n.py")))
+        self.root = self.temp / "root"
+        self.root.mkdir()
+
+    def tearDown(self):
+        m = module()
+        for procs in self.temp.glob("root/w*/procs"):
+            m.support_proc.cleanup(procs.parent, records=sorted(procs.glob("*.json")))
+
+    def argv(self, mode, names=NAMES):
+        return [sys.executable, "-B", str(self.script), mode, str(self.root), ",".join(names)]
+
+    def run_mode(self, mode):
+        return module().run_command(self.argv(mode), cwd=str(self.temp), timeout=120)
+
+    def test_assign_gives_every_case_once_and_heavy_cases_first(self):
+        m = module()
+        cases = m.all_cases()
+        for jobs in (1, 2, 6, 7):
+            with self.subTest(jobs):
+                parts = m.assign(cases, jobs)
+                self.assertEqual(len(parts), jobs)
+                self.assertEqual(sorted(case.name for part in parts for case in part),
+                                 sorted(case.name for case in cases))
+                loads = [sum(map(m.case_weight, part)) for part in parts]
+                heaviest = max(map(m.case_weight, cases))
+                self.assertLessEqual(max(loads), max(heaviest, sum(loads) / jobs) + heaviest / 10)
+                self.assertTrue(all(part == sorted(part, key=m.case_weight, reverse=True) for part in parts))
+        self.assertEqual(len(m.assign(cases[:2], 6)), 2)
+
+    def merged(self, change=None, *, part=("b",), returncode=0, timed_out=False, text=None):
+        """2 つの子(a・c と b)の結果を作り、2 つ目の子だけを変えてまとめる。"""
+        m = module()
+        cases = [m.Case(name, "args", 1, []) for name in ("a", "b", "c")]
+        rows = [[self.row("a"), self.row("c")], [self.row(name) for name in part]]
+        outcomes = []
+        for index, row in enumerate(rows):
+            path = self.temp / f"result-{index}.json"
+            data = {"failure": None, "runs": row}
+            if index and change:
+                change(data)
+            done = types.SimpleNamespace(returncode=returncode if index else 0, stdout=b"", stderr=b"x",
+                                         timed_out=bool(index) and timed_out)
+            path.write_text(text if index and text is not None else json.dumps(data))
+            outcomes.append((done, path))
+        return [run.name for run in m.merge_jobs(cases, [[cases[0], cases[2]], [cases[1]]], outcomes)]
+
+    @staticmethod
+    def row(name):
+        return {"name": name, "seconds": 0.5, "stderr": None, "notes": []}
+
+    def test_merge_keeps_the_order_and_refuses_missing_duplicate_and_broken_results(self):
+        m = module()
+        self.assertEqual(self.merged(), ["a", "b", "c"])
+        broken = {
+            "欠け": (dict(part=()), "流れていないケースが 1 件"),
+            "同じ子の中の重なり": (dict(part=("b", "b")), "余分に流れたケースが 1 件"),
+            "ほかの子との重なり": (dict(part=("b", "a")), "余分に流れたケースが 1 件"),
+            "入れ替わり": (dict(part=("a",)), "流れていないケースが 1 件"),
+            "選んでいないケース": (dict(part=("b", "z")), "余分に流れたケースが 1 件"),
+            "子の失敗": (dict(change=lambda data: data.update(failure="わざと")), "わざと"),
+            "失敗の形の違い": (dict(change=lambda data: data.update(failure=1)), "結果を読めない"),
+            "失敗の欄が無い": (dict(change=lambda data: data.pop("failure")), "結果を読めない"),
+            "異常終了": (dict(returncode=3), "異常終了"),
+            "信号で終了": (dict(returncode=-9), "異常終了"),
+            "時間切れ": (dict(timed_out=True), "時間切れ"),
+            "読めない結果": (dict(text="{"), "結果を読めない"),
+            "形の違う結果": (dict(text='{"failure": null, "runs": [1]}'), "結果を読めない"),
+        }
+        for what, (options, message) in broken.items():
+            with self.subTest(what):
+                with self.assertRaises(m.Failure) as caught:
+                    self.merged(options.pop("change", None), **options)
+                self.assertIn(message, str(caught.exception))
+
+    def test_report_checks_groups_and_messages_after_merging(self):
+        """0 件の群と、文の網羅の欠けは、まとめた後の全体で不合格にする。"""
+        m = module()
+        cases = [m.Case(group, group, 1, []) for group in m.UNIT_GROUPS[1]]
+        runs = [m.CaseRun(case.name, 0.1, "--dir がディレクトリでない\n".encode(), []) for case in cases]
+        with open(os.devnull, "w") as null, contextlib.redirect_stdout(null):
+            self.assertEqual(m.report(cases, runs, [], 1, None), len(cases))
+            with self.assertRaises(m.Failure):
+                m.report(cases, runs[1:], [], 1, None)
+            with self.assertRaises(m.Failure):
+                m.report(cases, [m.replace(run, stderr=b"") for run in runs], [], 1, None)
+            with self.assertRaises(m.Failure):
+                m.report(cases, [], [], 1, "args")
+
+    def test_workers_run_every_case_and_leave_nothing(self):
+        done = self.run_mode("same")
+        self.assertEqual((done.returncode, done.stderr), (0, b""))
+        self.assertEqual(json.loads(done.stdout), list(self.NAMES))
+        self.assertFalse(self.root.exists())
+
+    def test_worker_failures_fail_the_run(self):
+        for mode, message in (("missing", "流れていないケースが 1 件"), ("duplicate", "余分に流れたケースが 1 件"),
+                              ("failure", "わざと落とした"), ("exit", "異常終了"), ("unreadable", "結果を読めない"),
+                              ("crash", "終了 7"), ("killed", "終了 -9"), ("raise", "ZeroDivisionError")):
+            with self.subTest(mode):
+                self.root.mkdir(exist_ok=True)
+                done = self.run_mode(mode)
+                self.assertEqual(done.returncode, 1, done.stderr)
+                self.assertIn(message, done.stderr.decode())
+                self.assertFalse(self.root.exists())
+
+    def stopped_midway(self, number):
+        """偽の git が 31.5 秒眠るケースを 2 つの子で流し、両方が待ちに入った後に、親へ信号を送る。
+        記録は、偽の git 2 つと、その 1 つを起動した確かめの子(ここでは旧版の子の Python)の 3 つ。"""
+        m = module()
+        process = subprocess.Popen(self.argv("same", ("timeout-real-git", "timeout-real-child-whole")), cwd=str(self.temp),
+                                   start_new_session=True, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                   stderr=subprocess.PIPE)
+        try:
+            deadline = time.monotonic() + 60
+            pids = set()
+            while len(pids) < 3 and time.monotonic() < deadline and process.poll() is None:
+                pids = {value[0] for value in map(m.support_proc.read_record, self.root.glob("w*/procs/*.json")) if value}
+                time.sleep(0.02)
+            self.assertEqual(len(pids), 3, "2 つの子の偽の git と、確かめの子の記録がそろわない")
+            workers = self.children(process.pid)
+            self.assertEqual(len(workers), 2)
+            os.kill(process.pid, number)
+            stderr = process.communicate(timeout=60)[1]
+        finally:
+            m.support_proc.cleanup(self.temp, children=[process])
+            process.stdout.close()
+            process.stderr.close()
+        for pid in sorted(pids | workers):
+            self.assertTrue(m.support_proc.wait_absent(pid), f"{pid} が残った")
+        deadline = time.monotonic() + 30
+        while self.root.exists() and time.monotonic() < deadline:
+            time.sleep(0.05)
+        self.assertFalse(self.root.exists(), "親の一時フォルダが残った")
+        return process.returncode, stderr.decode()
+
+    @staticmethod
+    def children(parent):
+        found = subprocess.run(["ps", "-A", "-o", "pid=,ppid="], stdout=subprocess.PIPE, check=True, text=True).stdout
+        return {int(pid) for pid, ppid in map(str.split, found.splitlines()) if int(ppid) == parent}
+
+    def test_stopping_the_parent_stops_the_workers_and_cleans_up(self):
+        for number in (signal.SIGINT, signal.SIGTERM):
+            with self.subTest(number.name):
+                self.root.mkdir(exist_ok=True)
+                code, stderr = self.stopped_midway(number)
+                self.assertEqual((code, stderr), (1, f"止められた: {number.name}\n"))
+
+    def test_killing_the_parent_stops_the_workers_and_cleans_up(self):
+        self.assertEqual(self.stopped_midway(signal.SIGKILL)[0], -signal.SIGKILL)
+
+    def test_worker_stops_at_its_time_limit(self):
+        m = module()
+        result = self.root / "result.json"
+        spec = self.root / "job.json"
+        spec.write_text(json.dumps({"root": str(self.root), "temp": str(self.root / "w0"), "stop": str(self.root / "stop"),
+                                    "result": str(result), "parent": os.getpid(), "limit": 5,
+                                    "cases": ["help-plain"]}))
+        # 比較の代わりに 60 秒眠る形にして、上限(5 秒)に当てる。
+        self.script.write_text(self.script.read_text().replace(
+            "m.build_context = build\n", "m.build_context = build\nm.run_case = lambda ctx, case: time.sleep(60)\n"))
+        done = m.run_command([*self.argv("same"), "--worker", str(spec)], cwd=str(self.temp), timeout=60)
+        self.assertEqual(done.returncode, 1, done.stderr)
+        self.assertIn("時間の上限(5 秒)", json.loads(result.read_text())["failure"])
+        self.assertFalse((self.root / "w0").exists())
+
+
 class ShimTests(unittest.TestCase):
     """故障の共有ライブラリが、Rust の R4N_FAULT と同じ形だけを受け、違う形を止めること。"""
 
     @classmethod
     def setUpClass(cls):
         cls.temp = Path(tempfile.mkdtemp(prefix="r4n-shim-"))
+        cls.addClassCleanup(shutil.rmtree, cls.temp, ignore_errors=True)  # 準備が途中で落ちても残さない
         cls.shim = module().build_shim(cls.temp)
-
-    @classmethod
-    def tearDownClass(cls):
-        shutil.rmtree(cls.temp, ignore_errors=True)
 
     def run_python(self, rule, code="import sys; sys.exit(0)"):
         m = module()

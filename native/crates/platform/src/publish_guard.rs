@@ -816,14 +816,15 @@ fn exchange(
     stdin: &mut Option<OwnedFd>,
     input: &[u8],
     streams: &mut [Option<OwnedFd>; 2],
-    deadline: Instant,
+    deadline: Option<Instant>,
     interrupted: &mut dyn FnMut() -> bool,
 ) -> Exchange {
     let mut outputs = [Vec::new(), Vec::new()];
     let mut offset = 0;
+    // 期限なし(`timeout=None`)では、旧 `_communicate` の `selector.select(None)` と同じく期限なしで待つ。
+    let expired = |deadline: Option<Instant>| deadline.is_some_and(|at| seconds_until(at) < 0.0);
     while stdin.is_some() || streams.iter().any(Option::is_some) {
-        let remaining = seconds_until(deadline);
-        if remaining < 0.0 {
+        if expired(deadline) {
             let [out, err] = outputs;
             return Exchange::Timeout(out, err);
         }
@@ -831,12 +832,13 @@ fn exchange(
             return Exchange::Interrupted;
         }
         // 旧版の PollSelector と同じく、ミリ秒へ切り上げる。
-        let milliseconds = (remaining * 1e3).ceil();
-        let timeout =
+        let timeout = deadline.map(|at| {
+            let milliseconds = (seconds_until(at) * 1e3).ceil();
             Timespec::try_from(Duration::from_millis(milliseconds as u64)).unwrap_or(Timespec {
                 tv_sec: i64::MAX,
                 tv_nsec: 0,
-            });
+            })
+        });
         // 旧版の登録の順(標準入力・標準出力・標準エラー)で、起きた物を扱う。
         let mut ready = [false; 3];
         {
@@ -852,7 +854,7 @@ fn exchange(
                     indices.push(index + 1);
                 }
             }
-            match poll(&mut fds, Some(&timeout)) {
+            match poll(&mut fds, timeout.as_ref()) {
                 Ok(_) => {}
                 Err(Errno::INTR) => {
                     if interrupted() {
@@ -866,7 +868,7 @@ fn exchange(
                 ready[index] = !fd.revents().is_empty();
             }
         }
-        if seconds_until(deadline) < 0.0 {
+        if expired(deadline) {
             let [out, err] = outputs;
             return Exchange::Timeout(out, err);
         }
@@ -928,6 +930,7 @@ fn exchange(
 /// (`text=True` の復号は呼出元が行う。ここは生のバイト列を返す)。
 ///
 /// 期限は起動の後から数え、本文の書込みを含む。期限までは孫が持つ pipe の終わりも待ち、期限の後は待たない。
+/// `timeout` が None なら旧版の `timeout=None` と同じく期限なしで待つ(確かめの子の中の origin の git)。
 /// 時間切れでは、直接の子がまだ動いていれば `SIGKILL` を送って回収する(孫は止めない)。
 ///
 /// `interrupted` は、旧 Python の「信号を受けた印」を読む関数。poll・眠り・回収の待ちの前と、それらが信号で
@@ -936,7 +939,7 @@ fn exchange(
 /// 打ち切る)。
 pub fn run(
     command: &ChildCommand<'_>,
-    timeout: Duration,
+    timeout: Option<Duration>,
     interrupted: &mut dyn FnMut() -> bool,
 ) -> Result<Completed, RunError> {
     let Spawned {
@@ -949,7 +952,9 @@ pub fn run(
         // `with` に入る前の KeyboardInterrupt: 子は止めず、待たず、回収しない。
         PopenError::Interrupted => RunError::Interrupted,
     })?;
-    let deadline = Instant::now() + timeout;
+    let deadline = timeout.map(|timeout| Instant::now() + timeout);
+    // 期限の残りの秒(期限なしは無限)。
+    let left = |deadline: Option<Instant>| deadline.map_or(f64::INFINITY, seconds_until);
     let input = command.input.unwrap_or_default();
     // 旧 `_communicate`: 本文が空なら、書かずに閉じる。
     let mut stdin = stdin.filter(|_| !input.is_empty());
@@ -969,7 +974,7 @@ pub fn run(
         }
         Exchange::Interrupted => {
             // communicate の except KeyboardInterrupt と run の kill の後に、__exit__ が閉じる。
-            let limit = seconds_until(deadline);
+            let limit = left(deadline);
             let error = after_interrupt(&mut child, limit, false, true, interrupted);
             drop((streams, stdin));
             return Err(error);
@@ -989,8 +994,14 @@ pub fn run(
             });
         }
     };
-    let remaining_seconds = seconds_until(deadline);
-    match wait_with_timeout(&mut child, remaining_seconds, interrupted) {
+    let remaining_seconds = left(deadline);
+    // 期限なしは旧 `Popen.wait()`(`os.waitpid` で待つ)。期限ありは `_wait(timeout)` の眠りと確かめの繰り返し。
+    let waited = if deadline.is_some() {
+        wait_with_timeout(&mut child, remaining_seconds, interrupted)
+    } else {
+        wait_blocking(&mut child, interrupted)
+    };
+    match waited {
         Ok(WaitOutcome::Done(returncode)) => Ok(Completed {
             returncode,
             stdout: out,
@@ -1265,7 +1276,7 @@ for probe in json.loads(sys.argv[3]):\n    executable, args, body = probe\n    d
                     executable: (!executable.is_empty()).then_some(executable.as_bytes()),
                     input: body.as_deref(),
                 },
-                Duration::from_secs(30),
+                Some(Duration::from_secs(30)),
                 &mut never,
             )
             .unwrap();
@@ -1380,9 +1391,9 @@ spawned = []\n\
 if mode == 'sigint-exec':\n    original = subprocess.Popen._execute_child\n    def patched(self, *args, **kwargs):\n        original(self, *args, **kwargs)\n        spawned.append(self.pid)\n        first.append(time.monotonic())\n        raise KeyboardInterrupt\n    subprocess.Popen._execute_child = patched\n\
 def send(count):\n    signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGINT})\n    while not os.path.exists(mark):\n        time.sleep(0.005)\n    for index in range(count):\n        if index:\n            time.sleep(0.05)\n        first.append(time.monotonic())\n        os.kill(os.getpid(), signal.SIGINT)\n\
 outcome = 'done'\n\
-if mode in ('sigint', 'sigint2'):\n    threading.Thread(target=send, args=(2 if mode == 'sigint2' else 1,), daemon=True).start()\n\
+if mode in ('sigint', 'sigint2', 'sigint-none'):\n    threading.Thread(target=send, args=(2 if mode == 'sigint2' else 1,), daemon=True).start()\n\
 started = time.monotonic()\n\
-try:\n    subprocess.run(['sh', '-c', script], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=0.5 if mode == 'timeout' else 30)\n\
+try:\n    subprocess.run(['sh', '-c', script], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=None if mode == 'sigint-none' else 0.5 if mode == 'timeout' else 30)\n\
 except subprocess.TimeoutExpired:\n    outcome = 'timeout'\n\
 except KeyboardInterrupt:\n    outcome = 'interrupted'\n\
 ended = time.monotonic()\n\
@@ -1483,7 +1494,7 @@ open(report, 'w').write(json.dumps([outcome, ended - (first[0] if first else sta
                     executable: None,
                     input: None,
                 },
-                Duration::from_secs(30),
+                Some(Duration::from_secs(30)),
                 &mut crate::check_links::take_interrupt,
             );
             let waited = started.elapsed().as_secs_f64();
@@ -1545,7 +1556,8 @@ open(report, 'w').write(json.dumps([outcome, ended - (first[0] if first else sta
                 executable: None,
                 input: None,
             },
-            Duration::from_secs(30),
+            // sigint-none は期限なし(旧 `subprocess.run(…)` の `timeout=None`。待ちは期限なしの poll と waitpid)。
+            (action != "sigint-none").then_some(Duration::from_secs(30)),
             &mut crate::check_links::take_interrupt,
         );
         let ended = Instant::now();
@@ -1608,7 +1620,7 @@ open(report, 'w').write(json.dumps([outcome, ended - (first[0] if first else sta
                     executable: None,
                     input: None,
                 },
-                Duration::from_millis(500),
+                Some(Duration::from_millis(500)),
                 &mut never,
             );
             let elapsed = started.elapsed().as_secs_f64();
@@ -1666,8 +1678,8 @@ open(report, 'w').write(json.dumps([outcome, ended - (first[0] if first else sta
         } else {
             // 子は SIGKILL を受け、回収されずに残る(旧 run の except は kill だけ。__exit__ も待たない)。
             assert_eq!(state, "zombie:-9", "{mode}");
-            if mode == "sigint" {
-                // 1 回の SIGINT: 0.25 秒待ってから SIGKILL を送る(待ちすぎない。上限は 1 秒)。
+            if mode == "sigint" || mode == "sigint-none" {
+                // 1 回の SIGINT: 0.25 秒待ってから SIGKILL を送る(待ちすぎない。上限は 1 秒)。期限なしでも同じ。
                 (0.24..1.0).contains(&waited) && (0.24..1.0).contains(&oracle_waited)
             } else {
                 // 0.25 秒の間の 2 回目の SIGINT(0.05 秒後): 待ちを打ち切って、すぐに SIGKILL を送る。
@@ -1684,10 +1696,38 @@ open(report, 'w').write(json.dumps([outcome, ended - (first[0] if first else sta
     }
 
     #[test]
+    fn run_without_a_timeout_waits_for_the_outputs_and_the_child() {
+        // 期限なし(確かめの子の中の origin の git): 孫が出力を持つ間も待ち、子の終わりを waitpid で待つ。
+        let args = vec![
+            b"sh".to_vec(),
+            b"-c".to_vec(),
+            b"(sleep 0.3; printf late) & printf early; exit 3".to_vec(),
+        ];
+        let mut env = PythonEnviron::default();
+        env.insert(b"PATH", b"/usr/bin:/bin");
+        let started = Instant::now();
+        let done = run(
+            &ChildCommand {
+                args: &args,
+                env: &env,
+                executable: None,
+                input: None,
+            },
+            None,
+            &mut || false,
+        )
+        .unwrap();
+        assert!(started.elapsed() >= Duration::from_millis(250));
+        assert_eq!(done.returncode, 3);
+        assert_eq!(done.stdout, b"earlylate");
+        assert_eq!(done.stderr, b"");
+    }
+
+    #[test]
     fn interrupts_match_subprocess() {
         // 時間の区分は、機械が混むと送る側のスレッドの眠りが延びて崩れうる(2 回目が 0.25 秒の後になるなど)。
         // そのときだけ、3 回まで流し直す(結果の種類と子の状態は毎回比べる)。
-        for mode in ["sigint", "sigint2", "sigint-exec"] {
+        for mode in ["sigint", "sigint2", "sigint-exec", "sigint-none"] {
             let mut reasons = Vec::new();
             for attempt in 0..3 {
                 match interrupt_attempt(mode, attempt) {

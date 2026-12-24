@@ -13,20 +13,25 @@
 //!   「`#[path]` で読み込む」とは読み込み方だけが違う)。写しが原本とずれないことは単体検査が確かめる。
 //! - `traceback.rs`・`display.rs` は旧版の段の表が違うので、同じ形の部品をここに作った(`display.rs` の書込みも包みを通す)。
 //! - 子は platform の `publish_guard::run`(旧 `subprocess.run` の写し)で起動する(`child.rs`)。
-//! - 単位 2 では、`publish` のうち `local_checked_sha` と、確かめの子より前の確かめまでを作る(`publish.rs`)。
-//!   その後の段へ入ると、標準エラーに `R4N の未実装の段: <段の名前>` と改行を出して終了 99 にする(単位 5 で無くす)。
+//! - 単位 3 までで、`publish` のうち `local_checked_sha` と、送る前の確かめ(確かめの子による origin の判定と
+//!   設定の確認値・push URL の確認値)までを作る(`publish.rs`)。確かめの子は自分の実行物で、入口は `helper.rs`、
+//!   手順は `origin.rs`・`digest.rs`(R4B の写し)。その後の段へ入ると、標準エラーに `R4N の未実装の段: <段の名前>`
+//!   と改行を出して終了 99 にする(単位 5 で無くす)。
 #![forbid(unsafe_code)]
 
 pub mod args;
 pub mod child;
+pub mod digest;
 pub mod display;
 pub mod fault;
 pub mod help;
+pub mod helper;
 pub mod legacy;
 pub mod locale;
+pub mod origin;
+pub mod publish;
 // `Py::print`(旧版の `print()` を標準出力へ)は、単位 4・5 の `PUSH_ONLY` と URL の出力で使う。写しは原本と字面を同じに保つので、
 // ここで許す。
-pub mod publish;
 #[allow(dead_code)]
 pub mod pyio;
 pub mod text;
@@ -38,6 +43,12 @@ pub mod oserror;
 pub mod startup;
 
 pub mod pyjson;
+
+// R4B の子の argparse の判定(`args::parse`)・`SAFE_GIT`・JSON の字面・Python の `splitlines` を、確かめの子が使う。
+// 使わない関数(std の `Command` で子を起動する `git`・`capture` など)のために警告を許す。
+#[allow(dead_code, unused_imports)]
+#[path = "../r4b_support/mod.rs"]
+mod r4b_support;
 
 use dev_workflow_core::ExitCode;
 use dev_workflow_platform::check_links as os;
@@ -91,36 +102,45 @@ impl Limits {
         let [git, gh, ssh, digest_git] = fields.as_slice() else {
             return None;
         };
-        let seconds = |field: &[u8], product: Duration| -> Option<Duration> {
-            let text = std::str::from_utf8(field).ok()?;
-            let (whole, fraction) = match text.split_once('.') {
-                Some((whole, fraction)) => (whole, Some(fraction)),
-                None => (text, None),
-            };
-            let whole_ok = whole == "0"
-                || (!whole.is_empty()
-                    && whole.bytes().all(|byte| byte.is_ascii_digit())
-                    && !whole.starts_with('0'));
-            let fraction_ok = fraction.is_none_or(|fraction| {
-                (1..=3).contains(&fraction.len())
-                    && fraction.bytes().all(|byte| byte.is_ascii_digit())
-            });
-            if !whole_ok || !fraction_ok {
-                return None;
-            }
-            let number: f64 = text.parse().ok()?;
-            if !(number > 0.0 && number < product.as_secs_f64()) {
-                return None;
-            }
-            Duration::try_from_secs_f64(number).ok()
-        };
         Some(Self {
-            git: seconds(git, Self::PRODUCT.git)?,
-            gh: seconds(gh, Self::PRODUCT.gh)?,
-            ssh: seconds(ssh, Self::PRODUCT.ssh)?,
-            digest_git: seconds(digest_git, Self::PRODUCT.digest_git)?,
+            git: test_seconds(git, Self::PRODUCT.git)?,
+            gh: test_seconds(gh, Self::PRODUCT.gh)?,
+            ssh: test_seconds(ssh, Self::PRODUCT.ssh)?,
+            digest_git: test_seconds(digest_git, Self::PRODUCT.digest_git)?,
         })
     }
+
+    /// 確かめの子へ渡す後の 2 つの秒。
+    pub fn child(self) -> helper::ChildLimits {
+        helper::ChildLimits {
+            ssh: self.ssh,
+            digest_git: self.digest_git,
+        }
+    }
+}
+
+/// 検査の上限の 1 つの秒(`(0|[1-9][0-9]*)(\.[0-9]{1,3})?` に一致する 0 より大きい数で、製品の上限より短いこと)。
+fn test_seconds(field: &[u8], product: Duration) -> Option<Duration> {
+    let text = std::str::from_utf8(field).ok()?;
+    let (whole, fraction) = match text.split_once('.') {
+        Some((whole, fraction)) => (whole, Some(fraction)),
+        None => (text, None),
+    };
+    let whole_ok = whole == "0"
+        || (!whole.is_empty()
+            && whole.bytes().all(|byte| byte.is_ascii_digit())
+            && !whole.starts_with('0'));
+    let fraction_ok = fraction.is_none_or(|fraction| {
+        (1..=3).contains(&fraction.len()) && fraction.bytes().all(|byte| byte.is_ascii_digit())
+    });
+    if !whole_ok || !fraction_ok {
+        return None;
+    }
+    let number: f64 = text.parse().ok()?;
+    if !(number > 0.0 && number < product.as_secs_f64()) {
+        return None;
+    }
+    Duration::try_from_secs_f64(number).ok()
 }
 
 /// `R4N_TEST_LIMITS` の誤りの 1 行(改行を含まない)。検査入口が標準エラーへ出して終了 2 にする。
@@ -152,15 +172,26 @@ pub const NOT_CAPTURED: &str = "R4N の入口: main の前の控えが無い。\
 /// # Panics
 /// main の前の控え(`capture_before_main`)が無いときは、何も書かずに panic する(呼出元の誤り)。
 pub fn run(args: &[OsString]) -> ExitCode {
-    run_with_limits(args, Limits::PRODUCT)
+    run_inner(args, Limits::PRODUCT, None)
 }
 
 /// `run` と同じ。子の時間の上限だけを `limits` にする(検査入口が `R4N_TEST_LIMITS` を受けたときだけ使う)。
+/// 確かめの子へは、後の 2 つの秒を `R4N_TEST_CHILD_LIMITS` で渡す(確かめの子の検査用の入口が読む)。
 ///
 /// # Panics
 /// main の前の控え(`capture_before_main`)が無いときは、何も書かずに panic する(呼出元の誤り)。
 pub fn run_with_limits(args: &[OsString], limits: Limits) -> ExitCode {
+    run_inner(args, limits, Some(limits.child()))
+}
+
+fn run_inner(
+    args: &[OsString],
+    limits: Limits,
+    child_limits: Option<helper::ChildLimits>,
+) -> ExitCode {
     assert!(os::captured_before_main(), "{NOT_CAPTURED}");
+    // 確かめの子として起動する自分の実行物のパスは、起動した直後(子を起動する前)に決めて持つ。
+    let executable = dev_workflow_platform::adopt_candidate::own_executable_path().ok();
     // 旧 Python は SIGPIPE を無視にする前(起動の判定)の診断を、親から受け継いだ扱いのまま書く。
     os::restore_start_sigpipe();
     let config = startup::Config::from_env();
@@ -232,6 +263,8 @@ pub fn run_with_limits(args: &[OsString], limits: Limits) -> ExitCode {
         int_max_str_digits: int_max_str_digits(config.int_max_str_digits.as_deref()),
         doc: config.doc(),
         limits,
+        child_limits,
+        executable,
     };
     let argv: Vec<Vec<u8>> = args.iter().cloned().map(OsString::into_vec).collect();
     let outcome = legacy::main(&mut py, &context, &argv);

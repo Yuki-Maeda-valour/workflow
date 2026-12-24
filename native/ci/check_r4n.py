@@ -3,7 +3,7 @@
 
 使い方(リポジトリの直下で):
     python3.10 -B native/ci/check_r4n.py --binary <検査入口の絶対パス> --old-python <本家 3.10.11 の python>
-        [--through-unit <N>] [--only <ケース名>] [--require-netns]
+        [--through-unit <N>] [--only <ケース名>] [--require-netns] [--jobs <N>]
 
 - 前提: 比較器を動かす Python が 3.10 系・root 以外・`cc` がある・旧版を動かす Python が 3.10.11 で、標準ライブラリの
   SHA-256 が本家と同じ。欠ければ失敗にする(skip しない)。
@@ -22,6 +22,10 @@
   ファイルの中身が確かめた時と同じことを確かめる(キャッシュしない)。
 - 各ケースに「旧版が止まる段の単位」を持たせ、旧版の実際の終わり方から確かめる。`--through-unit <N>` は、その単位が
   N 以下のケースだけを流す。`--only <ケース名>` は、そのケースだけを流す。既定は全部を流す。
+- `--jobs <N>`(既定 1)は、自己検査と前提の確かめを 1 回流した後、ケースを N 個の子の比較器(このスクリプトの内部用の引数
+  `--worker`)に分けて流す。子はそれぞれ自分の一時フォルダ・代役・bare を持つ。選んだケースが全体でちょうど 1 回ずつ
+  流れたことを名前の集合と件数で確かめ、群の件数・記録の行・旧版の文の網羅は、まとめた後の全体で確かめる。
+  群の時間は、並べて流しても 1 件ごとの時間の合計を出す。
 - 群(ケースのまとまり)ごとに件数と時間を出す。流すべき群の件数が 0 なら失敗にする。旧版の文(33 種類)のうち、
   止まる段の単位が N 以下の文には、その文を標準エラーに出すケースが 1 件以上あることを確かめる。
 - 旧版の呼出履歴の File 欄は、旧スクリプトと本家の標準ライブラリのパスだけを固定名(publish-guard.py・argparse.py
@@ -44,6 +48,7 @@ import pty
 import re
 import shutil
 import signal
+import stat
 import struct
 import subprocess
 import sys
@@ -52,6 +57,8 @@ import termios
 import threading
 import time
 import unittest
+from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
@@ -334,10 +341,18 @@ def main():
         sys.stderr.write("r4n: 偽の gh(PATH)は使わない\n")
         return 1
     if mode == "ssh":
-        bare, git, args = sys.argv[4], sys.argv[5], sys.argv[7:]
+        bare, git, state_path, args = sys.argv[4], sys.argv[5], sys.argv[6], sys.argv[8:]
         if args == ["-G", "--", "git@github.com"]:
-            sys.stdout.write(SSH_G)
-            return 0
+            # 状態の JSON の "G" が応答を決める(無ければ、判定を通る既定の設定を出して終了 0)。
+            try:
+                with open(state_path) as handle:
+                    reply = json.load(handle).get("G")
+            except FileNotFoundError:
+                reply = None
+            if reply is None:
+                sys.stdout.write(SSH_G)
+                return 0
+            return behave(log, pid, dict({"stdout": SSH_G.encode().hex()}, **reply), caller=True)
         if len(args) >= 2 and args[-2:] == ["git@github.com", "git-receive-pack 'o/r.git'"] and all(
                 arg in ("-o", "SendEnv=GIT_PROTOCOL") for arg in args[:-2]):
             note(log, pid, act="ssh-connect")
@@ -378,16 +393,19 @@ def main():
                 state = json.load(handle)
         except FileNotFoundError:
             state = {}
-        reply = state.get(subcommand(args))
+        reply = lookup(state, args)
+        forward = lambda: execve(real, [b"git", *[os.fsencode(arg) for arg in args]], environ)
         if reply is None:
-            execve(real, [b"git", *[os.fsencode(arg) for arg in args]], environ)
-        return behave(log, pid, reply)
+            forward()
+        # 確かめの子(24 語の大域の指定)が起動した偽の git だけ、起動したもの(確かめの子)を記録する。
+        return behave(log, pid, reply, then=forward if reply.get("forward") else None,
+                      caller="core.quotePath=false" not in args)
     note(log, pid, act="unknown-mode")
     return 125
 
 
-def subcommand(args):
-    """git の引数のうち、大域の指定(-C <フォルダ>・-c <設定>・--で始まる指定)の後の最初の語。"""
+def words(args):
+    """git の引数のうち、大域の指定(-C <フォルダ>・-c <設定>・--で始まる指定)の後の語の並び。"""
     index = 0
     while index < len(args):
         if args[index] in ("-C", "-c"):
@@ -396,8 +414,23 @@ def subcommand(args):
         if args[index].startswith("-"):
             index += 1
             continue
-        return args[index]
-    return ""
+        return args[index:]
+    return []
+
+
+def lookup(state, args):
+    """応答の選び方: 大域の指定の後の語の並びの、長い前方一致から順に探す。同じ長さでは、呼んだ側の印の付いた鍵
+    (`parent:`〈publish-guard。core.quotePath=false の 26 語〉か `child:`〈確かめの子。24 語〉)を先に見る。
+    末尾が `$` の鍵は、語の並びの全体と一致するときだけ選ぶ(`child:remote$` は `remote get-url …` に当てない)。"""
+    who = "parent" if "core.quotePath=false" in args else "child"
+    found = words(args)
+    for length in range(len(found), 0, -1):
+        for prefix in (who + ":", ""):
+            key = prefix + " ".join(found[:length])
+            for candidate in ((key + "$", key) if length == len(found) else (key,)):
+                if candidate in state:
+                    return state[candidate]
+    return None
 
 
 def proc_record(pid, role):
@@ -408,9 +441,15 @@ def proc_record(pid, role):
     os.replace(path + ".part", path)
 
 
-def behave(log, pid, reply):
-    """偽の道具の応答: SIGINT を捕まえる・孫を残す・出力を閉じる・待ちに入った印・眠る・出力・終了値。"""
+def behave(log, pid, reply, then=None, caller=False):
+    """偽の道具の応答: SIGINT を捕まえる・孫を残す・出力を閉じる・待ちに入った印・眠る・出力・終了値。
+    片付けの記録には自分を残し、caller なら自分を起動した確かめの子も残す(親より長く生きうるため)。"""
     proc_record(pid, "tool")
+    if caller:
+        try:
+            proc_record(os.getppid(), "caller")
+        except OSError:
+            pass
     if reply.get("catch_sigint"):
         signal.signal(signal.SIGINT, lambda number, frame: note(log, pid, act="sigint"))
     if reply.get("grandchild"):
@@ -424,13 +463,16 @@ def behave(log, pid, reply):
         os.dup2(null, 2)
     if reply.get("mark"):
         with open(reply["mark"] + ".part", "w") as handle:
-            handle.write(str(os.getpid()))
+            handle.write(json.dumps({"pid": os.getpid(), "ppid": os.getppid()}))
         os.replace(reply["mark"] + ".part", reply["mark"])
     if reply.get("sleep"):
         time.sleep(float(reply["sleep"]))
     if reply.get("finished"):
         # 眠りを終えて自分で終わった印(親が 0.25 秒で SIGKILL を送れば書かれない)。
         note(log, pid, act="finished")
+    if then is not None:
+        # 眠った後に本物の道具へ替わる(出力と終了値は本物の道具のもの)。
+        then()
     sys.stdout.buffer.write(bytes.fromhex(reply.get("stdout", "")))
     sys.stderr.buffer.write(bytes.fromhex(reply.get("stderr", "")))
     sys.stdout.buffer.flush()
@@ -474,12 +516,15 @@ class Fakes:
     launch_fakes: tuple = ()
     # 記録係が失敗したときに理由を足すファイル(<記録係>.failed)。clear では消さない(見つけたら不合格)。
     recorder_failed: Path = None
+    # 偽の ssh の `-G` の応答の状態のファイル。
+    ssh_state: Path = None
 
     def clear(self):
         for item in self.logs.iterdir():
             item.unlink()
-        if self.git_state is not None and self.git_state.exists():
-            self.git_state.unlink()
+        for state in (self.git_state, self.ssh_state):
+            if state is not None and state.exists():
+                state.unlink()
 
     def read(self):
         if self.recorder_failed is not None and self.recorder_failed.exists():
@@ -531,7 +576,8 @@ def build_fakes(temp, real_git, bare):
     bin_dir.mkdir()
     # 専用の PATH: 本物の git への symlink・偽の ssh・呼ばれたら失敗して記録する偽の gh だけ。
     (bin_dir / "git").symlink_to(real_git)
-    ssh = write_fake(bin_dir / "ssh", helper, logs / "ssh.jsonl", "ssh", "ssh", (bare, real_git))
+    ssh_state = fakes / "ssh-state.json"
+    ssh = write_fake(bin_dir / "ssh", helper, logs / "ssh.jsonl", "ssh", "ssh", (bare, real_git, ssh_state))
     path_gh = write_fake(bin_dir / "gh", helper, logs / "path-gh.jsonl", "path-gh", "gh-fail")
     # GIT_EXEC_PATH: 本物の exec path の中身への symlink と、偽の git-remote-https(と http・ftp・ftps)。
     exec_dir = temp / "exec"
@@ -601,7 +647,7 @@ def build_fakes(temp, real_git, bare):
     (launch / "directory").mkdir()
     return Fakes(bin_dir, exec_dir, gh, state, logs, ssh, path_gh, remote, git_state, procs, paths,
                  tuple(str(launch / name) for name in ("no-shebang", "enoexec", "no-exec", "directory")),
-                 recorder.with_name(recorder.name + ".failed"))
+                 recorder.with_name(recorder.name + ".failed"), ssh_state)
 
 
 # ---------------------------------------------------------------- 旧版の写し
@@ -622,6 +668,39 @@ def legacy_tree(temp, limits=None):
             if values is not None:
                 lines[number - 1] = replaced.format(**values) + "\n"
         (scripts / name).write_text("".join(lines))
+    return scripts
+
+
+# 群 layout の旧版の配置(兄弟のスクリプトが無い・symlink から起動する・origin-repo.py が dict でない JSON か
+# JSON でない行を出す)。Rust は兄弟がそろった旧版と同じ結果になる(23:19 の決定と D5)。
+LAYOUTS = {
+    "missing-origin": "公開前のローカル照合が失敗した",
+    "missing-digest": "公開前のローカル照合が失敗した",
+    "symlink": "公開前のローカル照合が失敗した",
+    "origin-list": "origin の判定を読めない",
+    "origin-text": "origin の判定を読めない",
+}
+
+
+def layout_tree(temp, variant, base):
+    """旧版の写しの配置を 1 つ作る(base は時間の上限を当てた写し)。"""
+    if variant not in LAYOUTS:
+        raise Failure(f"未知の配置: {variant}")
+    scripts = temp / "legacy" / f"layout-{variant}-{base.parents[2].name}" / "skills" / "ship-task" / "scripts"
+    if scripts.is_dir():
+        return scripts
+    scripts.mkdir(parents=True)
+    if variant == "symlink":
+        # 兄弟の無いフォルダに、旧版への symlink だけを置く(`Path(__file__).with_name` は symlink の隣を見る)。
+        (scripts / "publish-guard.py").symlink_to(base / "publish-guard.py")
+        return scripts
+    for name in LEGACY_NAMES:
+        if (variant, name) in (("missing-origin", "origin-repo.py"), ("missing-digest", "git-config-digest.py")):
+            continue
+        shutil.copyfile(base / name, scripts / name)
+    if variant in ("origin-list", "origin-text"):
+        line = "[]" if variant == "origin-list" else "not json"
+        (scripts / "origin-repo.py").write_text(f"print({line!r})\n")
     return scripts
 
 
@@ -800,6 +879,15 @@ class Case:
     last: str | None = None
     # 偽の git の呼出しの命令の並び(path が fake-git か search のケースは必須。旧版と Rust の両方で照らす)。
     git_calls: tuple | None = None
+    # ケースだけの作業ツリー(@CASE@。作業ツリーの写しを作った後に当てる関数。単位 3 の origin・設定の形)。
+    world: object = None
+    # 偽の ssh の `-G` の応答(状態の JSON の "G"。@MARK@ は待ちに入った印のファイル)。
+    ssh_state: dict | None = None
+    # 群 layout: 旧版の写しの配置の形と、その配置の旧版の最後の行(Rust は兄弟がそろった旧版と比べる)。
+    layout: str | None = None
+    layout_last: str | None = None
+    # 旧版をこの配置の写しで起動する(群 layout の比較器の中だけで使う)。
+    legacy_layout: str | None = None
 
 
 @dataclass
@@ -816,15 +904,51 @@ class Result:
     waited: float | None = None
 
 
-def resolve(ctx, value):
+def resolve(ctx, value, extra=None):
     if isinstance(value, bytes):
         return value
     marks = {"@WORK_LOCAL@": str(ctx.work_local), "@WORK@": str(ctx.work), "@MISSING@": str(ctx.missing),
              "@FILE@": str(ctx.afile), "@SHA@": ctx.sha, "@TREE@": ctx.tree, "@GH@": str(ctx.fakes.gh),
-             "@TEMP@": str(ctx.temp)}
+             "@TEMP@": str(ctx.temp), "@SSH@": str(ctx.fakes.ssh), **(extra or {})}
     for mark, replacement in marks.items():
         value = value.replace(mark, replacement)
     return value
+
+
+def case_world(ctx, case):
+    """ケースだけの作業ツリー(作業ツリーの写し。origin は HTTPS_URL)を 1 回だけ作り、ケースの形を当てる。"""
+    path = ctx.temp / "worlds" / case.name
+    if path.is_dir():
+        return path
+    path.parent.mkdir(exist_ok=True)
+    git(ctx, "clone", "-q", "--no-local", str(ctx.work), str(path))
+    git(ctx, "-C", str(path), "remote", "set-url", "origin", HTTPS_URL)
+    if case.world is not None:
+        case.world(ctx, path)
+    return path
+
+
+def config_digest(ctx, directory):
+    """作業ツリーの設定の確認値(旧 git-config-digest.py を、比較器の Python と本物の git で流した値)。"""
+    done = run_command([sys.executable, "-B", str(SCRIPTS / "git-config-digest.py"), "--dir", str(directory)],
+                       cwd=str(ctx.temp), env=ctx.base_env, timeout=RUN_TIMEOUT)
+    value = done.stdout.decode().strip()
+    if done.returncode != 0 or not re.fullmatch(r"sha256:[0-9a-f]{64}", value):
+        raise Failure(f"設定の確認値を作れない: {directory}: {done.stderr[-300:]!r}")
+    return value
+
+
+def case_marks(ctx, case):
+    """ケースの引数の印: @CASE@(ケースだけの作業ツリー)と @DIGEST@(--dir になる作業ツリーの設定の確認値)。"""
+    texts = [arg for arg in case.argv if isinstance(arg, str)]
+    if case.world is None and not any("@CASE@" in arg or "@DIGEST@" in arg for arg in texts):
+        return {}
+    directory = case_world(ctx, case) if case.world is not None or any("@CASE@" in arg for arg in texts) \
+        else ctx.work
+    marks = {"@CASE@": str(directory)}
+    if any("@DIGEST@" in arg for arg in case.argv if isinstance(arg, str)):
+        marks["@DIGEST@"] = config_digest(ctx, directory)
+    return marks
 
 
 def case_env(ctx, case):
@@ -942,7 +1066,14 @@ def config_fingerprint(ctx, directory, env):
     for path in paths:
         digest.update(os.fsencode(path) + b"\0")
         try:
-            digest.update(Path(path).read_bytes())
+            # 通常のファイル(か、それを指す symlink)だけを読む(FIFO などを開いて止まらない)。種類も確認値に入れる。
+            info = os.lstat(path)
+            digest.update(f"<{stat.S_IFMT(info.st_mode)}>".encode())
+            if stat.S_ISLNK(info.st_mode):
+                digest.update(os.fsencode(os.readlink(path)))
+                info = os.stat(path)
+            if stat.S_ISREG(info.st_mode):
+                digest.update(Path(path).read_bytes())
         except OSError as error:
             digest.update(f"<{error.errno}>".encode())
         digest.update(b"\0")
@@ -1186,9 +1317,13 @@ def launch_parts(ctx, case, side, env, argv, checked, fault):
     if case.state is not None:
         text = json.dumps(case.state).replace("@MARK@", str(mark)).replace("@SHA_HEX@", ctx.sha.encode().hex())
         ctx.fakes.git_state.write_text(text)
+    if case.ssh_state is not None:
+        ctx.fakes.ssh_state.write_text(json.dumps(case.ssh_state).replace("@MARK@", str(mark)))
     fault = case.fault if fault is ... else fault
     if side == "old":
         tree = legacy_tree(ctx.temp, case.limits)
+        if case.legacy_layout is not None:
+            tree = layout_tree(ctx.temp, case.legacy_layout, tree)
         command = [ctx.python.path, str(tree / "publish-guard.py"), *argv]
         if fault:
             env = dict(env, **shim_env(ctx, fault))
@@ -1247,6 +1382,45 @@ def residue(ctx):
     return sorted(left)
 
 
+# 残る子と孫を、直後と 11 秒後の 2 回数える群(確かめの子が親より長く生きうる。親だけへの SIGTERM の後は判定を続け、
+# `ssh -G` に 10 秒の上限で SIGKILL を送る)。2 回目の後に偽の道具の記録を読む(続けた子の呼出しも比べる)。
+TWICE_GROUPS = frozenset({"sigint-child", "sigterm-child", "timeout-child", "timeout-real-child"})
+RESIDUE_LATER = 11.0
+
+
+def residue_counts(ctx, later=RESIDUE_LATER):
+    """偽の道具と孫と、それを起動したもののうち、残る物の役の名前の並びを、直後と later 秒後に数える(各回の生死は
+    support_proc の wait_absent の 1 秒で決める)。後の回は、その間に新しく記録された物も数える。数えた後に片付ける。"""
+    def count():
+        left = []
+        records = sorted(ctx.fakes.procs.glob("*.json"))
+        for path in records:
+            value = support_proc.read_record(path)
+            try:
+                role = json.loads(path.read_text()).get("role", "tool")
+            except (OSError, ValueError):
+                role = "tool"
+            if value is not None and not support_proc.wait_absent(value[0], timeout=1.0):
+                left.append(role)
+        return records, tuple(sorted(left))
+    _, first = count()
+    time.sleep(later)
+    records, second = count()
+    remaining = support_proc.cleanup(ctx.temp, records=records)
+    if remaining:
+        raise Failure(f"偽の道具と孫を片付けられない: {remaining}")
+    for path in records:
+        path.unlink(missing_ok=True)
+    return (first, second)
+
+
+def has_residue(residue):
+    """残った物があるか(2 回数えた群は、どちらかの回)。"""
+    if residue and isinstance(residue[0], tuple):
+        return any(residue)
+    return bool(residue)
+
+
 def execute(ctx, case, side, env, argv, checked=None, fault=...):
     """1 回の実行(旧版か Rust)。run_command で起動し、必要なら launcher で fd と信号の扱いを付け替える。
 
@@ -1273,6 +1447,9 @@ def execute(ctx, case, side, env, argv, checked=None, fault=...):
     stdout = read_terminal(case, side, masters, sink, done_event, notes, done.stdout)
     if done.timed_out:
         raise Failure(f"{case.name}/{side}: {RUN_TIMEOUT} 秒で終わらない")
+    if case.group in TWICE_GROUPS:
+        left = residue_counts(ctx)
+        return Result(done.returncode, stdout, done.stderr, ctx.fakes.read(), world_state(ctx), residue=left)
     calls = ctx.fakes.read()
     return Result(done.returncode, stdout, done.stderr, calls, world_state(ctx), residue=residue(ctx))
 
@@ -1301,22 +1478,31 @@ def execute_signal(ctx, case, side, env, argv, checked=None):
                 raise Failure(f"{case.name}/{side}: 偽の git が待ちに入らない")
             time.sleep(0.005)
         number = SIGNALS[name]
+        # 送り先: 試す処理(pid・pid2)、その群(group・group2)、偽の道具を起動した確かめの子(child・child2。
+        # 待ちに入った印の ppid)。2 が付くものは 0.05 秒の後にもう 1 回送る。
+        target = process.pid
+        if how in ("child", "child2"):
+            target = json.loads(mark.read_text())["ppid"]
+            if target == process.pid:
+                raise Failure(f"{case.name}/{side}: 印を書いた偽の道具を、確かめの子でなく試す処理が起動した")
+        send = os.killpg if how in ("group", "group2") else os.kill
         sent = time.monotonic()
-        if how == "group":
-            os.killpg(process.pid, number)
-        else:
-            os.kill(process.pid, number)
-            if how == "pid2":
-                time.sleep(0.05)
-                try:
-                    os.kill(process.pid, number)
-                except ProcessLookupError:
-                    pass
+        send(target, number)
+        if how in ("pid2", "group2", "child2"):
+            time.sleep(0.05)
+            try:
+                send(target, number)
+            except ProcessLookupError:
+                pass
         stdout, stderr = process.communicate(timeout=RUN_TIMEOUT)
         waited = time.monotonic() - sent
     finally:
         if process.poll() is None:
             support_proc.cleanup(ctx.temp, children=[process])
+    if case.group in TWICE_GROUPS:
+        left = residue_counts(ctx)
+        return Result(process.returncode, stdout, stderr, ctx.fakes.read(), world_state(ctx), residue=left,
+                      waited=waited)
     calls = ctx.fakes.read()
     return Result(process.returncode, stdout, stderr, calls, world_state(ctx), residue=residue(ctx), waited=waited)
 
@@ -1743,6 +1929,54 @@ def check_fakes(ctx):
         raise Failure("偽の道具の自己検査で送り先が変わった")
 
 
+# 確かめの子を、`argv[0]` を兄弟のスクリプトの名前にして直接起動する(親と同じ形。PATH を探さない)。
+EXEC_AS = "import os, sys; os.execv(sys.argv[1], sys.argv[2:])"
+
+
+def helper_outputs(ctx, script, args, env):
+    """確かめの子 1 回分の、旧版の兄弟のスクリプト(旧版の Python で -B)と Rust(検査入口の固定の上限の入口)の
+    (終了値, 標準出力, 標準エラー)。"""
+    old = run_command([ctx.python.path, "-B", str(legacy_tree(ctx.temp) / script), *args], cwd=str(ctx.temp),
+                      env=env, timeout=RUN_TIMEOUT)
+    rust = run_command([sys.executable, "-I", "-c", EXEC_AS, ctx.binary, script, *args], cwd=str(ctx.temp),
+                       env=env, timeout=RUN_TIMEOUT)
+    return (old.returncode, old.stdout, old.stderr), (rust.returncode, rust.stdout, rust.stderr)
+
+
+def check_helpers(ctx):
+    """確かめの子の出力そのもの(origin の判定の 7 欄の JSON の字面・設定の確認値)が、旧版の兄弟のスクリプトと同じこと。
+    親が使わない欄(reason・form・push_url_sha256)も比べる。Rust の確かめの子は標準エラーに何も書かない。"""
+    env = dict(ctx.base_env, GIT_NO_LAZY_FETCH="1", GIT_TERMINAL_PROMPT="0")
+    worlds = {"https": ctx.work, "scp": case_world(ctx, Case("helpers-scp", "origin", 3, [], world=origin_urls(SCP_URL))),
+              "none": case_world(ctx, Case("helpers-none", "origin", 3, [], world=no_origin)),
+              "vcs": case_world(ctx, Case("helpers-vcs", "origin", 3, [], world=set_config(("remote.origin.vcs", "x"))))}
+    expected = config_digest(ctx, ctx.work)
+    checks = [("origin-repo.py", ["--dir", str(path)], f"origin {name}") for name, path in worlds.items()]
+    checks += [("origin-repo.py", ["--dir", str(ctx.missing)], "origin の --dir が無い"),
+               ("origin-repo.py", ["--dir", "-x"], "origin の --dir が引数の形"),
+               ("git-config-digest.py", ["--dir", str(ctx.work)], "確認値"),
+               ("git-config-digest.py", ["--dir", str(ctx.work), "--expect", expected], "確認値の一致"),
+               ("git-config-digest.py", ["--dir", str(ctx.work), "--expect", "sha256:" + "1" * 64], "確認値の不一致"),
+               ("git-config-digest.py", ["--dir", str(ctx.work), "--expect", "x"], "確認値の形の誤り")]
+    for script, args, what in checks:
+        old, rust = helper_outputs(ctx, script, args, env)
+        if rust[2]:
+            raise Failure(f"確かめの子({what})が標準エラーに書いた: {rust[2][-200:]!r}")
+        if (old[0] == 0) != (rust[0] == 0) or old[1] != rust[1]:
+            raise Failure(f"確かめの子({what})の結果が旧版の兄弟のスクリプトと違う(旧版 {old[0]} {old[1][-300:]!r}・"
+                          f"Rust {rust[0]} {rust[1][-300:]!r})")
+    ctx.fakes.ssh_state.write_text(json.dumps({"G": {"code": 255}}))
+    try:
+        old, rust = helper_outputs(ctx, "origin-repo.py", ["--dir", str(worlds["scp"])], env)
+    finally:
+        ctx.fakes.clear()
+        residue(ctx)
+    if old != (0, rust[1], old[2]) or rust[0] != 0:
+        raise Failure(f"確かめの子の ssh -G の失敗の判定が旧版と違う(旧版 {old[1]!r}・Rust {rust[1]!r})")
+    if world_state(ctx) != ctx.initial:
+        raise Failure("確かめの子の自己検査で送り先が変わった")
+
+
 def check_frames(ctx):
     """検査入口の呼出履歴の段の表が、旧版と本家の標準ライブラリのソースの行と同じこと。"""
     done = run_command([ctx.binary], cwd=str(ctx.temp), env=dict(ctx.base_env, R4N_CONTRACT_FRAMES="1"),
@@ -2104,9 +2338,12 @@ def unit2_cases():
                         ("newline", "github.com/o/r\n"), ("fullwidth", "ｇ/o/r"), ("empty-owner", "a//r")):
         add(f"local-pr-repo-{name}", "local", good + rest + ["--repo", value], last="固定リポジトリ名の形でない")
     # 確かめを抜けて単位 3 の段(確かめの子)へ進む形(単位 3 で流す)。
+    # origin の判定(PR の経路)を通り、設定の確認値の形("c")で止まる。push-only は形の誤りで先に止まる。
     add("local-pass-pr", "local", good + ["--repo", "github.com/o/r", "--base", "main", "--body-file",
-                                           ".claude/reviews/b.md", "--title", "t"], unit=3)
-    add("local-pass-push-only", "local", good + ["--push-only", "--push-url-digest", "x"], unit=3)
+                                           ".claude/reviews/b.md", "--title", "t"], unit=3,
+        last="固定設定ダイジェストの形でない")
+    add("local-pass-push-only", "local", good + ["--push-only", "--push-url-digest", "x"], unit=3,
+        last="固定設定ダイジェストの形でない")
 
     # decode: 各呼出元(:100・:103)の標準出力と標準エラーの非 UTF-8・`\r` の変換。
     for sub in ("rev-parse", "cat-file"):
@@ -2193,8 +2430,364 @@ def unit2_cases():
     return cases
 
 
+# 偽の ssh の `-G` の既定の出力(FAKE_HELPER の SSH_G と同じ字面。自己検査が照らす)。
+SSH_G_TEXT = ("hostname github.com\nport 22\nstricthostkeychecking yes\nuserknownhostsfile ~/.ssh/known_hosts\n"
+              "globalknownhostsfile /etc/ssh/ssh_known_hosts\nnohostauthenticationforlocalhost no\nhostkeyalias github.com\n")
+
+
+def ssh_g(replace_lines=None, drop=(), add=""):
+    """`ssh -G` の出力の 1 つの形(既定の字面の行を置き換え・外し・足す)。"""
+    lines = []
+    for line in SSH_G_TEXT.splitlines():
+        key = line.split(" ", 1)[0]
+        if key in drop:
+            continue
+        lines.append((replace_lines or {}).get(key, line))
+    return "\n".join(lines) + "\n" + add
+
+
+def world_steps(*steps):
+    """ケースだけの作業ツリーへ、順に当てる形。"""
+    def apply(ctx, path):
+        for step in steps:
+            step(ctx, path)
+    return apply
+
+
+def set_config(*pairs):
+    def apply(ctx, path):
+        for key, value in pairs:
+            git(ctx, "-C", str(path), "config", key, value(ctx) if callable(value) else value)
+    return apply
+
+
+def origin_urls(fetch, push=None, add=()):
+    def apply(ctx, path):
+        resolved = fetch(ctx) if callable(fetch) else fetch
+        git(ctx, "-C", str(path), "remote", "set-url", "origin", resolved)
+        for url in add:
+            git(ctx, "-C", str(path), "remote", "set-url", "--add", "origin", url)
+        if push is not None:
+            git(ctx, "-C", str(path), "remote", "set-url", "--push", "origin", push)
+    return apply
+
+
+def no_origin(ctx, path):
+    git(ctx, "-C", str(path), "remote", "remove", "origin")
+
+
+def config_symlink(ctx, path):
+    """.git/config を、作業ツリーの外の通常のファイルを指す symlink にする(git は辿って読む)。"""
+    target = path.parent / (path.name + ".config")
+    (path / ".git" / "config").rename(target)
+    (path / ".git" / "config").symlink_to(target)
+
+
+def worktree_file(ctx, path):
+    (path / ".git" / "config.worktree").write_text("[r4n]\n\tvalue = 1\n")
+
+
+def worktree_fifo(ctx, path):
+    # extensions.worktreeConfig が無いので、git は読まない(確認値の lstat だけが見る)。
+    os.mkfifo(path / ".git" / "config.worktree")
+
+
+def worktree_dangling(ctx, path):
+    (path / ".git" / "config.worktree").symlink_to(path / ".git" / "missing")
+
+
+def dash_dir(ctx, path):
+    """`--dir=-x`(子の argparse では引数の形)で指す、ケースの作業ツリーへの symlink を ctx.temp に置く。"""
+    link = ctx.temp / "-x"
+    if not link.is_symlink():
+        link.symlink_to(path)
+
+
+def unit3_cases():
+    """単位 3 の群(origin・digest・pushurl・layout・timeout-child・timeout-real-child・sigint-child・sigterm-child)と、
+    群 decode の push-only の順 9 の呼出元(:141)。"""
+    cases = []
+
+    def add(name, group, argv, unit=3, **options):
+        cases.append(Case(name, group, unit, list(argv), **options))
+
+    def hexed(data):
+        return data.hex() if isinstance(data, bytes) else data.encode().hex()
+
+    def decode_error(data):
+        try:
+            data.decode("utf-8")
+        except UnicodeDecodeError as error:
+            return f"UnicodeDecodeError: {error}"
+        raise Failure(f"壊れた UTF-8 でない: {data!r}")
+
+    bad_form = "sha256:bad"
+    wrong_push = "sha256:" + "0" * 64
+    other_digest = "sha256:" + "1" * 64
+
+    def pr(repo="github.com/o/r", config=bad_form, directory="--dir=@CASE@"):
+        return [directory, "--sha", "@SHA@", "--branch", BRANCH, "--repo", repo, "--base", "main",
+                "--body-file", ".claude/reviews/b.md", "--title", "t", "--config-digest", config]
+
+    def push(config="@DIGEST@", push_url=wrong_push):
+        return ["--dir=@CASE@", "--sha", "@SHA@", "--branch", BRANCH, "--config-digest", config, "--push-only",
+                "--push-url-digest", push_url]
+
+    # 文(意図した終わり方の最後の行)。
+    tool_failed = "公開前のローカル照合が失敗した"
+    mismatch = "origin の送信先が固定リポジトリと一致しない"
+    form = "固定設定ダイジェストの形でない"
+    not_unique = "origin の送信先を一意に確認できない"
+    push_not_unique = "origin の push URL を一意に確認できない"
+    push_changed = "origin の push URL が開始時の値と一致しない"
+    timed_out = "外部コマンドが時間切れ"
+    # 偽の git の呼出しの並び。
+    local = ("rev-parse", "cat-file")
+    origin = ("remote", "config", "remote", "remote")
+    tail = ("config",)  # https の http.sslverify か、ssh の core.sshCommand
+    digest = ("rev-parse", "config")
+    push_url = ("remote",)
+    scp = origin_urls(SCP_URL)
+    path = "fake-git"
+
+    # origin: 判定の分かれ道の全部と、確かめの子の失敗。
+    add("origin-https-pass", "origin", pr(), path=path, last=form, git_calls=local + origin + tail)
+    add("origin-https-other-repo", "origin", pr(repo="github.com/o/x"), path=path, last=mismatch,
+        git_calls=local + origin + tail)
+    add("origin-https-repo-case", "origin", pr(repo="github.com/O/R"), path=path, last=mismatch,
+        git_calls=local + origin + tail)
+    add("origin-https-push-only", "origin", push(), path=path, last=push_changed,
+        git_calls=local + digest + origin + tail + push_url)
+    add("origin-scp-pass", "origin", pr(), path=path, world=scp, last=form, git_calls=local + origin + tail)
+    add("origin-scp-push-only", "origin", push(), path=path, world=scp, last=push_changed,
+        git_calls=local + digest + origin + tail + push_url)
+    ssh_url = origin_urls("ssh://git@github.com/o/r.git")
+    add("origin-ssh-url-push-only", "origin", push(), path=path, world=ssh_url, last=push_changed,
+        git_calls=local + digest + origin + tail + push_url, send_guard={"push_url_digest": wrong_push})
+    add("origin-ssh-url-pr", "origin", pr(repo="github.com/o/x"), path=path, world=ssh_url, last=mismatch,
+        git_calls=local + origin + tail, send_guard={"repo": "github.com/o/x"})
+    add("origin-local-path", "origin", pr(), path=path, world=origin_urls(lambda ctx: str(ctx.bare)),
+        last=mismatch, git_calls=local + origin)
+    add("origin-none-pr", "origin", pr(), path=path, world=no_origin, last=mismatch, git_calls=local + ("remote",),
+        send_guard={"repo": "github.com/o/r"})
+    add("origin-none-push-only", "origin", push(), path=path, world=no_origin, last=not_unique,
+        git_calls=local + digest + ("remote",), send_guard={"push_url_digest": wrong_push})
+    vcs = set_config(("remote.origin.vcs", "r4n"))
+    add("origin-vcs-pr", "origin", pr(), path=path, world=vcs, last=mismatch, git_calls=local + ("remote", "config"))
+    add("origin-vcs-push-only", "origin", push(), path=path, world=vcs, last=not_unique,
+        git_calls=local + digest + ("remote", "config"))
+    add("origin-push-differs", "origin", pr(), path=path,
+        world=origin_urls(HTTPS_URL, push="https://github.com/o/other.git"), last=mismatch,
+        git_calls=local + origin, send_guard={"repo": "github.com/o/r"})
+    two = origin_urls(HTTPS_URL, add=(SCP_URL,))
+    add("origin-two-urls-pr", "origin", pr(), path=path, world=two, last=mismatch, git_calls=local + origin)
+    add("origin-two-urls-push-only", "origin", push(), path=path, world=two, last=not_unique,
+        git_calls=local + digest + origin)
+    add("origin-case-github", "origin", push(), path=path,
+        world=origin_urls("https://github.com/O/R.git", push=HTTPS_URL), last=push_changed,
+        git_calls=local + digest + origin + tail + push_url, send_guard={"push_url_digest": wrong_push})
+    add("origin-case-other-host", "origin", push(), path=path,
+        world=origin_urls("https://example.com/O/R.git", push="https://example.com/o/r.git"), last=not_unique,
+        git_calls=local + digest + origin, send_guard={"push_url_digest": wrong_push})
+    add("origin-ssl-no-verify-env", "origin", pr(), path=path, env={"GIT_SSL_NO_VERIFY": ""}, last=mismatch,
+        git_calls=local + origin)
+    add("origin-sslverify-false", "origin", pr(), path=path, world=set_config(("http.sslverify", "false")),
+        last=mismatch, git_calls=local + origin + tail)
+    add("origin-sslverify-true", "origin", pr(), path=path, world=set_config(("http.sslverify", "true")),
+        last=form, git_calls=local + origin + tail)
+    add("origin-ssh-command-env", "origin", pr(), path=path, world=scp, env={"GIT_SSH_COMMAND": "@SSH@"},
+        last=mismatch, git_calls=local + origin)
+    add("origin-ssh-env", "origin", pr(), path=path, world=scp, env={"GIT_SSH": "@SSH@"}, last=mismatch,
+        git_calls=local + origin)
+    add("origin-ssh-command-empty", "origin", pr(), path=path, world=scp, env={"GIT_SSH_COMMAND": ""}, last=form,
+        git_calls=local + origin + tail)
+    add("origin-core-ssh-command", "origin", pr(), path=path,
+        world=world_steps(scp, set_config(("core.sshCommand", lambda ctx: str(ctx.fakes.ssh)))), last=mismatch,
+        git_calls=local + origin + tail)
+    add("origin-ssh-user-not-git", "origin", pr(), path=path, world=origin_urls("ssh://other@github.com/o/r.git"),
+        last=mismatch, git_calls=local + origin, send_guard={"repo": "github.com/o/r"})
+    # ssh -G の値の違いと失敗(PR の経路は repo が決まらずに止まる。push-only は 3 欄だけを見るので先へ進む)。
+    for name, reply in (
+            ("hostname", {"stdout": hexed(ssh_g({"hostname": "hostname example.com"}))}),
+            ("port", {"stdout": hexed(ssh_g({"port": "port 2222"}))}),
+            ("missing", {"stdout": hexed(ssh_g(drop=("globalknownhostsfile",)))}),
+            ("empty", {"stdout": hexed(ssh_g({"port": "port"}))}),
+            ("duplicate", {"stdout": hexed(ssh_g(add="port 22\n"))}),
+            ("strict-no", {"stdout": hexed(ssh_g({"stricthostkeychecking": "stricthostkeychecking no"}))}),
+            ("accept-new-null", {"stdout": hexed(ssh_g({"stricthostkeychecking": "stricthostkeychecking accept-new",
+                                                       "userknownhostsfile": "userknownhostsfile /tmp/../dev/null"}))}),
+            ("alias", {"stdout": hexed(ssh_g({"hostkeyalias": "hostkeyalias example.com"}))}),
+            ("localhost", {"stdout": hexed(ssh_g({"nohostauthenticationforlocalhost":
+                                                  "nohostauthenticationforlocalhost yes"}))}),
+            ("user-files", {"stdout": hexed(ssh_g({"userknownhostsfile": "userknownhostsfile none other"}))}),
+            ("failed", {"code": 255}),
+            ("stdout-invalid", {"stdout": hexed(b"\xff\n")}),
+            ("stderr-invalid", {"stderr": hexed(b"\xff")})):
+        add(f"origin-ssh-g-{name}", "origin", pr(), path=path, world=scp, ssh_state={"G": reply}, last=mismatch,
+            git_calls=local + origin + tail)
+    add("origin-ssh-g-upper-keys", "origin", pr(), path=path, world=scp,
+        ssh_state={"G": {"stdout": hexed(SSH_G_TEXT.replace("hostname ", "HostName ").replace("port ", "Port "))}},
+        last=form, git_calls=local + origin + tail)
+    add("origin-ssh-g-failed-push-only", "origin", push(), path=path, world=scp, ssh_state={"G": {"code": 255}},
+        last=push_changed, git_calls=local + digest + origin + tail + push_url)
+    # 確かめの子の失敗: --dir が子の argparse で引数の形・git の出力の非 UTF-8・git の失敗。
+    add("origin-child-dir-option", "origin", pr(directory="--dir=-x"), path=path, world=dash_dir, last=tool_failed,
+        git_calls=local)
+    add("origin-child-decode", "origin", pr(), path=path, state={"child:remote$": {"stdout": hexed(b"\xff\n")}},
+        last=tool_failed, git_calls=local + ("remote",))
+    add("origin-child-decode-stderr", "origin", pr(), path=path,
+        state={"child:remote get-url --all origin": {"stdout": hexed(HTTPS_URL + "\n"), "stderr": hexed(b"\xed")}},
+        last=tool_failed, git_calls=local + ("remote", "config", "remote"))
+    add("origin-child-git-failed", "origin", pr(), path=path,
+        state={"child:remote get-url --all origin": {"code": 128}}, last=tool_failed,
+        git_calls=local + ("remote", "config", "remote"))
+    add("origin-child-config-failed", "origin", pr(), path=path,
+        state={"child:config --get remote.origin.vcs": {"code": 3}}, last=tool_failed,
+        git_calls=local + ("remote", "config"))
+    add("origin-child-config-blank", "origin", pr(), path=path,
+        state={"child:config --get remote.origin.vcs": {"stdout": hexed(" \u3000\n")}}, last=form,
+        git_calls=local + origin + tail)
+    add("origin-child-remote-other", "origin", pr(), path=path,
+        state={"child:remote$": {"stdout": hexed("upstream\norigin2\n")}}, last=mismatch,
+        git_calls=local + ("remote",))
+    add("origin-child-remote-u2028", "origin", pr(), path=path,
+        state={"child:remote$": {"stdout": hexed("x\u2028origin\n")}}, last=form, git_calls=local + origin + tail)
+
+    # digest: 一致・不一致・形の誤り・config.worktree・symlink の設定・設定が FIFO。
+    add("digest-match", "digest", push(), path=path, last=push_changed,
+        git_calls=local + digest + origin + tail + push_url)
+    add("digest-mismatch", "digest", push(config=other_digest), path=path, last=tool_failed, git_calls=local + digest)
+    add("digest-mismatch-pr", "digest", pr(config=other_digest), path=path, last=tool_failed,
+        git_calls=local + origin + tail + digest)
+    for name, value in (("short", "sha256:" + "a" * 63), ("long", "sha256:" + "a" * 65), ("upper", "sha256:" + "A" * 64),
+                        ("newline", "sha256:" + "a" * 64 + "\n"), ("empty", ""), ("prefix", "SHA256:" + "a" * 64)):
+        add(f"digest-form-{name}", "digest", push(config=value), path=path, last=form, git_calls=local)
+    type_error = "TypeError: expected string or bytes-like object"
+    add("digest-form-list", "digest", ["--dir=@CASE@", "--sha", "@SHA@", "--branch", BRANCH, "--config-digest=--",
+                                       "--push-only", "--push-url-digest", wrong_push], path=path, last=type_error,
+        git_calls=local)
+    add("digest-form-list-pr", "digest", pr()[:-2] + ["--config-digest=--"], path=path, last=type_error,
+        git_calls=local + origin + tail)
+    for name, step in (("worktree-file", worktree_file), ("config-symlink", config_symlink),
+                       ("worktree-fifo", worktree_fifo), ("worktree-dangling", worktree_dangling)):
+        files = digest + (("config",) if name == "worktree-file" else ())
+        add(f"digest-{name}", "digest", push(), path=path, world=step, last=push_changed,
+            git_calls=local + files + origin + tail + push_url)
+    add("digest-git-failed", "digest", push(), path=path, state={"child:rev-parse": {"code": 1}}, last=tool_failed,
+        git_calls=local + ("rev-parse",))
+    add("digest-rev-parse-lines", "digest", push(), path=path, state={"child:rev-parse": {"stdout": hexed("a\nb\n")}},
+        last=tool_failed, git_calls=local + ("rev-parse",))
+    add("digest-config-failed", "digest", push(), path=path, state={"child:config --file": {"code": 1}},
+        last=tool_failed, git_calls=local + digest)
+
+    # pushurl: 確認値の形・URL が 0 行と 2 行・違う URL・U+2028 を含む URL・git の失敗。
+    reply_key = "parent:remote get-url --push --all origin"
+    full = local + digest + origin + tail + push_url
+    add("pushurl-form", "pushurl", push(push_url="sha256:xyz"), path=path, last="固定 push URL ダイジェストの形でない",
+        git_calls=local + digest)
+    add("pushurl-form-upper", "pushurl", push(push_url="sha256:" + "A" * 64), path=path,
+        last="固定 push URL ダイジェストの形でない", git_calls=local + digest)
+    for name, data in (("empty", ""), ("two", HTTPS_URL + "\n" + SCP_URL + "\n"),
+                       ("u2028", HTTPS_URL + "\u2028x\n"), ("blank-only", "\n\n")):
+        add(f"pushurl-{name}", "pushurl", push(), path=path, state={reply_key: {"stdout": hexed(data)}},
+            last=push_not_unique, git_calls=full)
+    for name, data in (("different", "https://github.com/o/other.git\n"), ("blank-lines", "\n\n" + HTTPS_URL + "\n\n"),
+                       ("crlf", HTTPS_URL + "\r\n")):
+        add(f"pushurl-{name}", "pushurl", push(), path=path, state={reply_key: {"stdout": hexed(data)}},
+            last=push_changed, git_calls=full)
+    add("pushurl-git-failed", "pushurl", push(), path=path, state={reply_key: {"code": 1}},
+        last="Git の公開前後の照合または送信が失敗した", git_calls=full)
+    # decode: push-only の順 9 の呼出元(:141)の標準出力と標準エラーの非 UTF-8。
+    for stream in ("stdout", "stderr"):
+        for label, data in (("ff", b"\xff"), ("middle", b"ab\xffcd\xfe"), ("truncated", b"ok\xe3\x81")):
+            add(f"decode-push-url-{stream}-{label}", "decode", push(), path=path,
+                state={reply_key: {stream: hexed(data)}}, last=decode_error(data), git_calls=full)
+
+    # layout(個別期待): 兄弟が無い・symlink から起動・origin-repo.py が dict でない JSON か JSON でない行。
+    for variant, argv, last, calls in (
+            ("missing-origin", pr(), form, local + origin + tail),
+            ("missing-digest", push(), push_changed, full),
+            ("symlink", pr(), form, local + origin + tail),
+            ("origin-list", pr(), form, local + origin + tail),
+            ("origin-text", pr(), form, local + origin + tail),
+            ("origin-list-push-only", push(), push_changed, full)):
+        layout = variant.replace("-push-only", "")
+        add(f"layout-{variant}", "layout", argv, path=path, last=last, git_calls=calls, layout=layout,
+            layout_last=LAYOUTS[layout])
+
+    # timeout-child(短い上限。git と gh は 5 秒、ssh と設定の確認値の git は 2 秒)。
+    limits = ("5", "5", "2", "2")
+    for name, reply in (("whole", {"sleep": 6.5}), ("holder", {"grandchild": True}),
+                        ("closed", {"close": True, "sleep": 6.5})):
+        add(f"timeout-child-{name}", "timeout-child", pr(), path=path, state={"child:remote$": reply}, limits=limits,
+            last=timed_out, git_calls=local + ("remote",))
+    for name, reply in (("ssh", {"sleep": 3.5}), ("ssh-holder", {"grandchild": True}),
+                        ("ssh-closed", {"close": True, "sleep": 3.5})):
+        add(f"timeout-child-{name}", "timeout-child", pr(), path=path, world=scp, ssh_state={"G": reply},
+            limits=limits, last=mismatch, git_calls=local + origin + tail)
+    add("timeout-child-ssh-push-only", "timeout-child", push(), path=path, world=scp, ssh_state={"G": {"sleep": 3.5}},
+        limits=limits, last=push_changed, git_calls=full)
+    for name, reply in (("digest", {"sleep": 3.5}), ("digest-holder", {"grandchild": True})):
+        add(f"timeout-child-{name}", "timeout-child", push(), path=path, state={"child:rev-parse": reply},
+            limits=limits, last=tool_failed, git_calls=local + ("rev-parse",))
+    add("timeout-child-fast", "timeout-child", pr(), path=path, world=scp, limits=limits, last=form,
+        git_calls=local + origin + tail)
+    # timeout-real-child(実時間): 確かめの子の 30 秒・ssh -G の 10 秒・設定の確認値の git の 10 秒。
+    add("timeout-real-child-whole", "timeout-real-child", pr(), path=path, state={"child:remote$": {"sleep": 31.5}},
+        last=timed_out, git_calls=local + ("remote",))
+    add("timeout-real-child-ssh", "timeout-real-child", pr(), path=path, world=scp, ssh_state={"G": {"sleep": 11.5}},
+        last=mismatch, git_calls=local + origin + tail)
+    add("timeout-real-child-digest", "timeout-real-child", push(), path=path,
+        state={"child:rev-parse": {"sleep": 11.5}}, last=tool_failed, git_calls=local + ("rev-parse",))
+
+    # sigint-child・sigterm-child: 確かめの子の各孫を待つ間(PR の経路・設定の確認値は正しい値)。
+    def points(sleep, ssh_sleep):
+        # git の孫は、眠った後に本物の git へ替わる(判定を続けた子が、本当の値で次へ進むため)。
+        wait = {"mark": "@MARK@", "sleep": sleep, "forward": True}
+        ssh_wait = {"mark": "@MARK@", "sleep": ssh_sleep}
+        return (
+            ("remote", scp, {"child:remote$": wait}, None, ("remote",)),
+            ("vcs", scp, {"child:config --get remote.origin.vcs": wait}, None, ("remote", "config")),
+            ("fetch-url", scp, {"child:remote get-url --all origin": wait}, None, ("remote", "config", "remote")),
+            ("push-url", scp, {"child:remote get-url --push --all origin": wait}, None, origin),
+            ("ssh-command", scp, {"child:config --get core.sshCommand": wait}, None, origin + tail),
+            ("ssh", scp, None, {"G": ssh_wait}, origin + tail),
+            ("sslverify", None, {"child:config --type=bool": wait}, None, origin + tail),
+            ("digest-rev-parse", scp, {"child:rev-parse": wait}, None, origin + tail + ("rev-parse",)),
+            ("digest-config", scp, {"child:config --file": wait}, None, origin + tail + digest),
+        )
+    for point, world, state, ssh_state, calls in points(30, 30):
+        add(f"sigint-child-{point}", "sigint-child", pr(config="@DIGEST@"), path=path, world=world, state=state,
+            ssh_state=ssh_state, kind="signal", signal=("pid", "SIGINT"), last="KeyboardInterrupt",
+            git_calls=local + calls)
+    # 確かめの子だけへ送る(孫を待つ間・ssh -G を待つ間・2 回続けて)。子は SIGINT で終わり、親は確かめの子の文で止まる。
+    wait = {"mark": "@MARK@", "sleep": 30}
+    add("sigint-child-to-child", "sigint-child", pr(config="@DIGEST@"), path=path, world=scp,
+        state={"child:remote$": wait}, kind="signal", signal=("child", "SIGINT"), last=tool_failed,
+        git_calls=local + ("remote",))
+    add("sigint-child-to-child-ssh", "sigint-child", pr(config="@DIGEST@"), path=path, world=scp,
+        ssh_state={"G": wait}, kind="signal", signal=("child", "SIGINT"), last=tool_failed,
+        git_calls=local + origin + tail)
+    add("sigint-child-to-child-twice", "sigint-child", pr(config="@DIGEST@"), path=path, world=scp,
+        state={"child:remote$": wait}, kind="signal", signal=("child2", "SIGINT"), last=tool_failed,
+        git_calls=local + ("remote",))
+    # 群全体へ送る(1 回と 2 回続けて。順序を決めない。各 20 回)。
+    for how in ("group", "group2"):
+        add(f"sigint-child-{how}", "sigint-child", pr(config="@DIGEST@"), path=path, world=scp,
+            state={"child:remote$": wait}, kind="signal", signal=(how, "SIGINT"), repeat=20, last="KeyboardInterrupt",
+            git_calls=local + ("remote",))
+    # 親だけへの SIGTERM: 親は既定の扱いで終わり、確かめの子は判定を続ける(孫は 4 秒で終わり、子は後の git と
+    # ssh -G を起動する。ssh -G を待つ間は、10 秒の上限で ssh に SIGKILL を送る)。設定の確認値の子は、親が先に
+    # 止まるので、origin の判定の間に送ったときは起動しない。
+    for point, world, state, ssh_state, calls in points(4, 30):
+        done = origin + tail + (digest if point.startswith("digest") else ())
+        add(f"sigterm-child-{point}", "sigterm-child", pr(config="@DIGEST@"), path=path, world=world, state=state,
+            ssh_state=ssh_state, kind="signal", signal=("pid", "SIGTERM"), last="", git_calls=local + done)
+    return cases
+
+
 def all_cases():
-    cases = unit1_cases() + unit2_cases()
+    cases = unit1_cases() + unit2_cases() + unit3_cases()
     names = [case.name for case in cases]
     if len(names) != len(set(names)):
         raise Failure("ケースの名前が重複している")
@@ -2273,7 +2866,7 @@ def run_signal_case(ctx, case, env, argv, checked):
                 raise Failure(f"{case.name}: SIGINT から親が終わるまでの時間の区分が違う(旧版 {first.waited:.3f} 秒・"
                               f"Rust {runs['rust'][0].waited:.3f} 秒)")
         return first
-    if case.signal[0] != "group":
+    if case.signal[0] not in ("group", "group2"):
         raise Failure(f"{case.name}: 何回も流す信号のケースは、群全体へ送る件だけ")
     marked = {"old": 0, "rust": 0}
     for side in ("old", "rust"):
@@ -2289,7 +2882,7 @@ def run_signal_case(ctx, case, env, argv, checked):
                      f"Rust {marked['rust']}/{case.repeat} (競り合いで有無が決まる印。06:58 の決定)")
     old_left = {tuple(result.residue) for result in runs["old"]}
     rust_left = {tuple(result.residue) for result in runs["rust"]}
-    counts = {side: sum(1 for result in runs[side] if result.residue) for side in runs}
+    counts = {side: sum(1 for result in runs[side] if has_residue(result.residue)) for side in runs}
     ctx.notes.append(f"{case.name}: 残った回 旧版 {counts['old']}/{case.repeat}・Rust {counts['rust']}/{case.repeat}"
                      " (順序を決めない SIGINT。06:58 の決定)")
     if not rust_left <= old_left:
@@ -2300,7 +2893,8 @@ def run_signal_case(ctx, case, env, argv, checked):
 def run_case(ctx, case):
     """1 件の比較。戻り値は旧版の結果(固定期待のケースは None)。"""
     env = case_env(ctx, case)
-    argv = [resolve(ctx, arg) for arg in case.argv]
+    marks = case_marks(ctx, case)
+    argv = [resolve(ctx, arg, marks) for arg in case.argv]
     for key in case.rust_env:
         if key != "R4N_TEST_LIMITS":
             raise Failure(f"{case.name}: 比較器が Rust にだけ足してよいのは R4N_TEST_LIMITS だけ: {key}")
@@ -2314,6 +2908,8 @@ def run_case(ctx, case):
         return None
     if case.kind == "signal":
         return run_signal_case(ctx, case, env, argv, checked)
+    if case.group == "layout":
+        return run_layout_case(ctx, case, env, argv, checked)
     raw = execute(ctx, case, "old", env, argv, checked)
     if case.kind == "truncated":
         # 2026-11-11 22:26・22:38 の決定: 途中で切れる出力は、切らない旧版の出力を固定名にしてから同じバイト数で切る。
@@ -2348,6 +2944,29 @@ def recorded_state_ok(state):
     """記録係の記録の state に、信号の扱い(空でない)・mask(並び)・fd(空でない)があるか。"""
     state = state or {}
     return bool(state.get("signals")) and isinstance(state.get("mask"), list) and bool(state.get("fds"))
+
+
+def run_layout_case(ctx, case, env, argv, checked):
+    """群 layout の個別期待: 兄弟のスクリプトが無い・壊れた配置の旧版は layout_last の文で止まり、Rust は兄弟が
+    そろった旧版と全部が一致する(23:19 の決定と D5)。戻り値は壊れた配置の旧版の結果(旧版の文の網羅に数える)。"""
+    if case.layout not in LAYOUTS or case.layout_last != LAYOUTS[case.layout]:
+        raise Failure(f"{case.name}: 配置と、その配置の旧版の最後の行が合わない")
+    old = normalized(ctx, case, "old", execute(ctx, case, "old", env, argv, checked))
+    check_git_calls(case, old, "old")
+    verify_unit(ctx, case, env, argv, old, checked)
+    rust = normalized(ctx, case, "rust", execute(ctx, case, "rust", env, argv, checked))
+    check_git_calls(case, rust, "rust")
+    require_recorded_state(case, old)
+    require_recorded_state(case, rust)
+    compare(case, old, rust, ctx.notes)
+    broken_case = replace(case, legacy_layout=case.layout)
+    broken = normalized(ctx, broken_case, "old", execute(ctx, broken_case, "old", env, argv, checked))
+    if broken.code != 1 or last_line(broken.stderr) != case.layout_last or broken.stdout:
+        raise Failure(f"{case.name}: 配置 {case.layout} の旧版が {case.layout_last!r} と終了 1 で止まらない"
+                      f"(終了 {broken.code}・最後の行 {last_line(broken.stderr)!r})")
+    if broken.state != ctx.initial:
+        raise Failure(f"{case.name}: 配置 {case.layout} の旧版が送り先か設定を変えた")
+    return broken
 
 
 def require_recorded_state(case, result):
@@ -2453,6 +3072,253 @@ def binary_path(value):
     return value
 
 
+@dataclass
+class CaseRun:
+    """流し終えたケース 1 件の結果(群の件数と時間・旧版の文の網羅・記録の行に使う)。"""
+    name: str
+    seconds: float
+    # 旧版の標準エラー(固定期待のケースは None)。
+    stderr: bytes | None
+    notes: list
+
+
+def run_cases(ctx, cases, done):
+    """ケースを順に流し、終わったものを done へ足す(途中で落ちても、そこまでの結果が残る)。"""
+    for case in cases:
+        begin, noted = time.monotonic(), len(ctx.notes)
+        old = run_case(ctx, case)
+        done.append(CaseRun(case.name, time.monotonic() - begin, None if old is None else old.stderr,
+                            ctx.notes[noted:]))
+
+
+def report(cases, runs, notes, through, only):
+    """群ごとの件数と時間・記録の行を出し、0 件の群と旧版の文の網羅を確かめる。戻り値は流した件数。"""
+    groups = {case.name: case.group for case in cases}
+    counts, seconds, stderrs, notes = {}, {}, [], list(notes)
+    for run in runs:
+        group = groups[run.name]
+        seconds[group] = seconds.get(group, 0.0) + run.seconds
+        counts[group] = counts.get(group, 0) + 1
+        notes += run.notes
+        if run.stderr is not None:
+            # 旧版の文の網羅は、旧版を流したケースの旧版の標準エラーだけで数える(固定期待のケースを数えない)。
+            stderrs.append(run.stderr)
+    for group in sorted(counts, key=lambda name: (GROUP_UNIT[name], name)):
+        print(f"群 {group}(単位 {GROUP_UNIT[group]}): {counts[group]} 件・{seconds[group]:.1f} 秒")
+    for line in notes:
+        print(f"記録: {line}")
+    print(f"記録: {len(notes)} 件(決定で差を認めた件と、順序を決めない件の残った回数と印のあった回数)")
+    if only is None:
+        check_groups(counts, through)
+        check_coverage(stderrs, through)
+    total = sum(counts.values())
+    if total == 0:
+        raise Failure("流したケースが 0 件")
+    return total
+
+
+# ---------------------------------------------------------------- 並べて流す(--jobs)
+
+class Stopped(BaseException):
+    """止める信号・親の終わり・時間の上限で、流すのを止める(片付けの後に不合格にする)。"""
+
+
+class StopGuard:
+    """SIGINT・SIGTERM・SIGHUP を、最初の 1 回だけ Stopped に変える。片付けを途中で止めないよう、2 回目と close の後は
+    何もしない。無視されている信号は、無視のままにする。"""
+
+    def __init__(self):
+        self.reason = None
+        self.closed = False
+        self.saved = {}
+
+    def __enter__(self):
+        for number in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+            if signal.getsignal(number) is not signal.SIG_IGN:
+                self.saved[number] = signal.signal(number, self.handle)
+        return self
+
+    def handle(self, number, _frame):
+        if not self.closed:
+            self.closed = True
+            raise Stopped(self.reason or signal.Signals(number).name)
+
+    def close(self):
+        self.closed = True
+
+    def __exit__(self, *_):
+        self.closed = True
+        for number, handler in self.saved.items():
+            signal.signal(number, handler)
+
+
+# 1 回の起動(旧版か Rust)のおおよその秒(2026-11-28 の実測)。偏りを減らすための見積もりで、合否には使わない。
+RUN_SECONDS = {"sigint-child": 12.7, "sigterm-child": 15.2, "timeout-child": 15.6, "timeout-real-child": 28.9,
+               "timeout-real-git": 30.0, "timeout-git": 2.1, "origin": 1.2, "digest": 1.2, "pushurl": 1.3,
+               "layout": 1.4}
+
+
+def case_weight(case):
+    """ケースの時間の見積もり(秒)。両側を repeat 回ずつ流す。"""
+    return 2 * case.repeat * RUN_SECONDS.get(case.group, 0.3)
+
+
+def assign(cases, jobs):
+    """重い件から順に、その時点でいちばん軽い子へ配る。ケースの無い子は作らない。"""
+    parts = [[] for _ in range(min(jobs, len(cases)))]
+    loads = [0.0] * len(parts)
+    for case in sorted(cases, key=case_weight, reverse=True):
+        index = loads.index(min(loads))
+        parts[index].append(case)
+        loads[index] += case_weight(case)
+    return parts
+
+
+# 子の比較器の時間の上限(秒)。見積もりの 4 倍に、準備の分を足す。子は上限で自分から止まって片付け、親は、その
+# 余裕(WORKER_GRACE)の後に run_command の時間切れで止める。
+WORKER_BASE = 900
+WORKER_GRACE = 120
+
+
+def run_jobs(root, cases, jobs, command):
+    """cases を jobs 個の子の比較器(command に `--worker <指定のファイル>` を足したもの)で流し、cases の順にまとめる。
+
+    子の一時フォルダは root の下の w<番号>。親が止まるときは root/stop を作り、子が自分で片付けて終わるのを待つ。
+    親が片付けられずに終わったときは、子が親の pid の変化で気付いて止まり、最後の子が root を消す。
+    """
+    parts = assign(cases, jobs)
+    stop = root / "stop"
+
+    def one(index, part):
+        limit = WORKER_BASE + 4 * sum(case_weight(case) for case in part)
+        spec = root / f"job-{index}.json"
+        result = root / f"result-{index}.json"
+        spec.write_text(json.dumps({"root": str(root), "temp": str(root / f"w{index}"), "stop": str(stop),
+                                    "result": str(result), "parent": os.getpid(), "limit": limit,
+                                    "cases": [case.name for case in part]}))
+        return run_command([*command, "--worker", str(spec)], cwd=str(root), timeout=limit + WORKER_GRACE), result
+
+    try:
+        with ThreadPoolExecutor(max_workers=max(1, len(parts))) as pool:
+            try:
+                futures = [pool.submit(one, index, part) for index, part in enumerate(parts)]
+                outcomes = [future.result() for future in futures]
+            except BaseException:
+                stop.touch()
+                raise
+    finally:
+        # 自分で片付けられずに終わった子(SIGKILL など)の、偽の道具と孫と一時フォルダ。
+        for temp in sorted(root.glob("w*")):
+            clean_worker(temp)
+    return merge_jobs(cases, parts, outcomes)
+
+
+def read_worker_result(path):
+    """子の比較器の結果のファイル。戻り値は (流した件の並び, 不合格の理由か None)。形が違えば例外。"""
+    data = json.loads(path.read_text())
+    failure = data["failure"]
+    if failure is not None and not isinstance(failure, str):
+        raise ValueError("failure が文字列でも null でもない")
+    runs = []
+    for row in data["runs"]:
+        stderr, notes = row["stderr"], row["notes"]
+        if not isinstance(row["name"], str) or not isinstance(notes, list):
+            raise ValueError("件の形が違う")
+        runs.append(CaseRun(row["name"], float(row["seconds"]), None if stderr is None else bytes.fromhex(stderr), notes))
+    return runs, failure
+
+
+def merge_jobs(cases, parts, outcomes):
+    """子の結果を 1 つにまとめる。子の失敗・異常終了・時間切れ・読めない結果と、件の欠け・重なり・余りは不合格。"""
+    problems, merged = [], []
+    for index, (part, (done, path)) in enumerate(zip(parts, outcomes, strict=True)):
+        ending = (f"終了 {done.returncode}{'・時間切れ' if done.timed_out else ''}・"
+                  f"標準エラーの終わり {done.stderr[-600:].decode(errors='replace')!r}")
+        try:
+            runs, failure = read_worker_result(path)
+        except (OSError, ValueError, KeyError, TypeError) as error:
+            problems.append(f"子の比較器 {index}: 結果を読めない({error!r}・{ending})")
+            continue
+        merged += runs
+        if failure is not None:
+            problems.append(f"子の比較器 {index}: {failure}")
+        elif done.returncode != 0 or done.timed_out:
+            problems.append(f"子の比較器 {index}: 異常終了({ending})")
+        elif Counter(run.name for run in runs) != Counter(case.name for case in part):
+            problems.append(f"子の比較器 {index}: 渡したケースと、流したケースが違う")
+    wanted, found = Counter(case.name for case in cases), Counter(run.name for run in merged)
+    for label, names in (("流れていないケース", wanted - found), ("余分に流れたケース", found - wanted)):
+        if names:
+            shown = sorted(names)[:5]
+            problems.append(f"{label}が {sum(names.values())} 件: {shown}{' など' if len(names) > 5 else ''}")
+    if problems:
+        raise Failure("\n".join(problems))
+    order = {case.name: index for index, case in enumerate(cases)}
+    return sorted(merged, key=lambda run: order[run.name])
+
+
+def watch_parent(spec, guard, done):
+    """親の終わり・親が止める印・時間の上限を見て、主スレッドへ SIGTERM を送る(StopGuard が Stopped にする)。"""
+    deadline = time.monotonic() + spec["limit"]
+    while not done.wait(0.2):
+        if os.getppid() != spec["parent"]:
+            guard.reason = "親の比較器が先に終わった"
+        elif os.path.exists(spec["stop"]):
+            guard.reason = "親の比較器が止めた"
+        elif time.monotonic() > deadline:
+            guard.reason = f"時間の上限({spec['limit']:.0f} 秒)に当たった"
+        else:
+            continue
+        signal.pthread_kill(threading.main_thread().ident, signal.SIGTERM)
+        return
+
+
+def clean_worker(temp):
+    """途中で止まったときに残る偽の道具と孫を片付けてから、子の一時フォルダを消す。戻り値は不合格の理由か None。"""
+    left = support_proc.cleanup(temp, records=sorted((temp / "procs").glob("*.json")))
+    shutil.rmtree(temp, ignore_errors=True)
+    if left:
+        return f"偽の道具と孫を片付けられない: {left}"
+    return f"一時フォルダを消せない: {temp}" if temp.exists() else None
+
+
+def run_worker(spec_path, binary, old_python):
+    """子の比較器: 指定のファイルのケースを、自分の一時フォルダ・代役・bare で流し、結果をファイルに書く。"""
+    spec = json.loads(Path(spec_path).read_text())
+    root, temp = Path(spec["root"]), Path(spec["temp"])
+    runs, failure, finished = [], None, threading.Event()
+    with StopGuard() as guard:
+        watcher = threading.Thread(target=watch_parent, args=(spec, guard, finished), daemon=True)
+        try:
+            watcher.start()
+            temp.mkdir(mode=0o700)
+            known = {case.name: case for case in all_cases()}
+            unknown = sorted(set(spec["cases"]) - set(known))
+            if unknown:
+                raise Failure(f"知らないケース: {unknown}")
+            run_cases(build_context(temp, binary, old_python), [known[name] for name in spec["cases"]], runs)
+        except Failure as error:
+            failure = str(error)
+        except Stopped as error:
+            failure = f"止められた: {error}"
+        finally:
+            guard.close()
+            finished.set()
+            left = clean_worker(temp)
+        failure = failure or left
+        if os.getppid() != spec["parent"]:
+            # 親が片付けられずに終わった: 最後の子が、親の一時フォルダを消す。
+            if not any(root.glob("w*")):
+                shutil.rmtree(root, ignore_errors=True)
+            return 1
+        rows = [{"name": run.name, "seconds": run.seconds, "stderr": None if run.stderr is None else run.stderr.hex(),
+                 "notes": run.notes} for run in runs]
+        part = Path(spec["result"] + ".part")
+        part.write_text(json.dumps({"failure": failure, "runs": rows}))
+        os.replace(part, spec["result"])
+    return 1 if failure else 0
+
+
 def main(argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
     parser = argparse.ArgumentParser(description="R4N の比較器")
@@ -2461,52 +3327,60 @@ def main(argv=None):
     parser.add_argument("--through-unit", type=int, default=max(UNIT_GROUPS))
     parser.add_argument("--only")
     parser.add_argument("--require-netns", action="store_true")
+    parser.add_argument("--jobs", type=int, default=1, help="ケースを分けて流す子の比較器の数(既定 1 は分けない)")
+    # 内部用: 親の比較器が、子の比較器を起動するときだけ付ける。
+    parser.add_argument("--worker", help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
     if not 1 <= args.through_unit <= max(UNIT_GROUPS):
         raise Failure(f"--through-unit は 1〜{max(UNIT_GROUPS)}")
+    if args.jobs < 1:
+        raise Failure("--jobs は 1 以上")
     check_runner()
     binary = binary_path(args.binary)
     netns = enter_netns(args.require_netns, argv)
+    if args.worker is not None:
+        return run_worker(args.worker, binary, args.old_python)
     print(f"R4N: {netns}")
     started = time.monotonic()
     run_self_tests()
     check_messages()
+    if args.jobs == 1:
+        total = compare_all(args, binary)
+    else:
+        with StopGuard() as guard:
+            total = compare_all(args, binary, guard)
+    scope = f"--only {args.only}" if args.only else f"単位 {args.through_unit} まで"
+    print(f"R4N: 合格({scope}・{total} 件・{time.monotonic() - started:.1f} 秒)")
+    return 0
+
+
+def compare_all(args, binary, guard=None):
+    """前提を確かめ、選んだケースを流して、まとめる。戻り値は流した件数。"""
     temp = Path(tempfile.mkdtemp(prefix=TEMP_PREFIX))
     try:
         ctx = build_context(temp, binary, args.old_python)
         check_shim(ctx)
         check_fakes(ctx)
+        check_helpers(ctx)
         check_frames(ctx)
         check_help_fixture(ctx)
         check_entry_refusals(ctx)
         cases = select(all_cases(), args.through_unit, args.only)
-        counts, seconds, stderrs = {}, {}, []
-        for case in cases:
-            begin = time.monotonic()
-            old = run_case(ctx, case)
-            seconds[case.group] = seconds.get(case.group, 0.0) + time.monotonic() - begin
-            counts[case.group] = counts.get(case.group, 0) + 1
-            if old is not None:
-                # 旧版の文の網羅は、旧版を流したケースの旧版の標準エラーだけで数える(固定期待のケースを数えない)。
-                stderrs.append(old.stderr)
-        for group in sorted(counts, key=lambda name: (GROUP_UNIT[name], name)):
-            print(f"群 {group}(単位 {GROUP_UNIT[group]}): {counts[group]} 件・{seconds[group]:.1f} 秒")
-        for line in ctx.notes:
-            print(f"記録: {line}")
-        print(f"記録: {len(ctx.notes)} 件(決定で差を認めた件と、順序を決めない件の残った回数と印のあった回数)")
-        if args.only is None:
-            check_groups(counts, args.through_unit)
-            check_coverage(stderrs, args.through_unit)
-        total = sum(counts.values())
-        if total == 0:
-            raise Failure("流したケースが 0 件")
+        notes = list(ctx.notes)
+        if args.jobs == 1:
+            runs = []
+            run_cases(ctx, cases, runs)
+        else:
+            command = [sys.executable, "-B", str(Path(__file__).resolve()), "--binary", binary, "--old-python",
+                       args.old_python, *(["--require-netns"] if LINUX and in_netns() else [])]
+            runs = run_jobs(temp, cases, args.jobs, command)
+        return report(cases, runs, notes, args.through_unit, args.only)
     finally:
+        if guard is not None:
+            guard.close()
         shutil.rmtree(temp, ignore_errors=True)
         if temp.exists():
             print(f"R4N: 一時フォルダを消せない: {temp}", file=sys.stderr)
-    scope = f"--only {args.only}" if args.only else f"単位 {args.through_unit} まで"
-    print(f"R4N: 合格({scope}・{total} 件・{time.monotonic() - started:.1f} 秒)")
-    return 0
 
 
 if __name__ == "__main__":
@@ -2514,4 +3388,7 @@ if __name__ == "__main__":
         sys.exit(main())
     except Failure as error:
         print(f"R4N: 不合格: {error}", file=sys.stderr)
+        sys.exit(1)
+    except Stopped as error:
+        print(f"R4N: 不合格: 止められた: {error}", file=sys.stderr)
         sys.exit(1)

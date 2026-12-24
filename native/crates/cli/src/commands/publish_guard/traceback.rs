@@ -141,6 +141,7 @@ pub const PRINT_MESSAGE: Frame = frame(ARGPARSE, 2573, "_print_message", "file.w
 pub const ISDIR: Frame = frame(GENERICPATH, 42, "isdir", "st = os.stat(s)");
 
 const SUBPROCESS: &str = "subprocess.py";
+const RE: &str = "re.py";
 
 pub const MAIN_PUBLISH: Frame = frame(LEGACY, 322, "main", "return publish(args)");
 pub const MAIN_FAILED_PRINT: Frame = frame(LEGACY, 324, "main", "print(str(exc), file=sys.stderr)");
@@ -167,6 +168,78 @@ pub const LOCAL_CAT_FILE: Frame = frame(
     103,
     "local_checked_sha",
     "git(directory, \"cat-file\", \"-e\", f\"{held_sha}^{{commit}}\")",
+);
+pub const PUBLISH_PUSH_CONFIG: Frame = frame(
+    LEGACY,
+    275,
+    "publish",
+    "config_checked(args.dir, args.config_digest)",
+);
+pub const PUBLISH_PUSH_URL: Frame = frame(
+    LEGACY,
+    276,
+    "publish",
+    "effective_push_url_checked(args.dir, args.push_url_digest)",
+);
+pub const PUBLISH_PR_ORIGIN: Frame = frame(
+    LEGACY,
+    288,
+    "publish",
+    "origin_checked(args.dir, args.repo)",
+);
+pub const PUBLISH_PR_CONFIG: Frame = frame(
+    LEGACY,
+    289,
+    "publish",
+    "config_checked(args.dir, args.config_digest)",
+);
+pub const DECISION_TOOL: Frame = frame(
+    LEGACY,
+    108,
+    "origin_decision",
+    "data = json.loads(tool(directory, \"origin-repo.py\"))",
+);
+pub const ORIGIN_DECISION: Frame = frame(
+    LEGACY,
+    117,
+    "origin_checked",
+    "data = origin_decision(directory)",
+);
+pub const CONFIG_FORM: Frame = frame(
+    LEGACY,
+    124,
+    "config_checked",
+    "if not re.fullmatch(r\"sha256:[0-9a-f]{64}\", expected):",
+);
+pub const CONFIG_TOOL: Frame = frame(
+    LEGACY,
+    126,
+    "config_checked",
+    "tool(directory, \"git-config-digest.py\", \"--expect\", expected)",
+);
+pub const PUSH_URL_DECISION: Frame = frame(
+    LEGACY,
+    138,
+    "effective_push_url_checked",
+    "data = origin_decision(directory)",
+);
+pub const PUSH_URL_GIT: Frame = frame(
+    LEGACY,
+    141,
+    "effective_push_url_checked",
+    "urls = [line for line in git(directory, \"remote\", \"get-url\", \"--push\", \"--all\", \"origin\").splitlines() if line]",
+);
+pub const TOOL_RUN: Frame = frame(
+    LEGACY,
+    76,
+    "tool",
+    "done = run([sys.executable, \"-B\", str(Path(__file__).with_name(script)), \"--dir\", directory, *args],",
+);
+pub const RE_FULLMATCH: Frame = frame(
+    RE,
+    195,
+    "fullmatch",
+    "return _compile(pattern, flags).fullmatch(string)",
 );
 pub const GIT_RUN: Frame = frame(
     LEGACY,
@@ -240,6 +313,18 @@ pub const ALL: &[Frame] = &[
     LOCAL_OID,
     LOCAL_REV_PARSE,
     LOCAL_CAT_FILE,
+    PUBLISH_PUSH_CONFIG,
+    PUBLISH_PUSH_URL,
+    PUBLISH_PR_ORIGIN,
+    PUBLISH_PR_CONFIG,
+    DECISION_TOOL,
+    ORIGIN_DECISION,
+    CONFIG_FORM,
+    CONFIG_TOOL,
+    PUSH_URL_DECISION,
+    PUSH_URL_GIT,
+    TOOL_RUN,
+    RE_FULLMATCH,
     GIT_RUN,
     RUN_SUBPROCESS,
     SUBPROCESS_RUN,
@@ -256,6 +341,41 @@ pub enum CallSite {
     RevParse,
     /// `local_checked_sha` の `git cat-file -e`(:103)。
     CatFile,
+    /// `effective_push_url_checked` の `git remote get-url --push --all origin`(:141。push-only の順 9)。
+    PushUrl,
+    /// 確かめの子(`tool` :76)。
+    Tool(ToolCall),
+}
+
+/// 確かめの子を起動する経路。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ToolCall {
+    /// PR の経路の origin の判定(:288 → :117 → :108)。
+    PrOrigin,
+    /// PR の経路の設定の確認値(:289 → :126)。
+    PrConfig,
+    /// push-only の経路の設定の確認値(:275 → :126)。
+    PushConfig,
+    /// push-only の経路の origin の判定(:276 → :138 → :108)。
+    PushOrigin,
+}
+
+/// 設定の確認値の確かめ(`config_checked`)を呼ぶ経路。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ConfigCall {
+    /// PR の経路(:289)。
+    Pr,
+    /// push-only の経路(:275)。
+    Push,
+}
+
+impl ConfigCall {
+    fn publish(self) -> Frame {
+        match self {
+            ConfigCall::Pr => PUBLISH_PR_CONFIG,
+            ConfigCall::Push => PUBLISH_PUSH_CONFIG,
+        }
+    }
 }
 
 impl CallSite {
@@ -264,13 +384,25 @@ impl CallSite {
         match self {
             CallSite::RevParse => &[PUBLISH_LOCAL, LOCAL_REV_PARSE],
             CallSite::CatFile => &[PUBLISH_LOCAL, LOCAL_CAT_FILE],
+            CallSite::PushUrl => &[PUBLISH_PUSH_URL, PUSH_URL_GIT],
+            CallSite::Tool(ToolCall::PrOrigin) => {
+                &[PUBLISH_PR_ORIGIN, ORIGIN_DECISION, DECISION_TOOL]
+            }
+            CallSite::Tool(ToolCall::PrConfig) => &[PUBLISH_PR_CONFIG, CONFIG_TOOL],
+            CallSite::Tool(ToolCall::PushConfig) => &[PUBLISH_PUSH_CONFIG, CONFIG_TOOL],
+            CallSite::Tool(ToolCall::PushOrigin) => {
+                &[PUBLISH_PUSH_URL, PUSH_URL_DECISION, DECISION_TOOL]
+            }
         }
     }
 
-    /// 呼出元から `run` までのフレーム(git は `git()` を通る)。
+    /// 呼出元から `run` までのフレーム(git は `git()`、確かめの子は `tool()` を通る)。
     fn runner(self) -> &'static [Frame] {
         match self {
-            CallSite::RevParse | CallSite::CatFile => &[GIT_RUN, RUN_SUBPROCESS],
+            CallSite::RevParse | CallSite::CatFile | CallSite::PushUrl => {
+                &[GIT_RUN, RUN_SUBPROCESS]
+            }
+            CallSite::Tool(_) => &[TOOL_RUN, RUN_SUBPROCESS],
         }
     }
 }
@@ -332,6 +464,8 @@ pub enum Site {
     FailedPrint,
     /// `--sha=--` の `[]` を `OID.fullmatch` に渡したとき(:96)。
     ShaType,
+    /// `--config-digest=--` の `[]` を `re.fullmatch` に渡したとき(:124。re.py の `fullmatch` の中で TypeError)。
+    ConfigType(ConfigCall),
     /// 子の出力の厳密な UTF-8 の復号の失敗(`_translate_newlines`)。
     Decode(CallSite, Stream),
     /// 子を待つ間か、起動の前の SIGINT(比べるのは呼出履歴の最初の行と最後の行だけ)。
@@ -385,6 +519,15 @@ impl Site {
             Site::DirPrint => vec![MODULE, MAIN_DIR_PRINT],
             Site::FailedPrint => vec![MODULE, MAIN_FAILED_PRINT],
             Site::ShaType => vec![MODULE, MAIN_PUBLISH, PUBLISH_LOCAL, LOCAL_OID],
+            Site::ConfigType(call) => {
+                vec![
+                    MODULE,
+                    MAIN_PUBLISH,
+                    call.publish(),
+                    CONFIG_FORM,
+                    RE_FULLMATCH,
+                ]
+            }
             Site::Decode(call, stream) => {
                 let mut frames = vec![MODULE, MAIN_PUBLISH];
                 frames.extend_from_slice(call.caller());
