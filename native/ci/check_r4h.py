@@ -62,7 +62,7 @@ GEN_ARGS = FIXTURES / 'gen_args.py'
 STDLIB_JSON = FIXTURES / 'stdlib.json'
 MAPPING_JSON = FIXTURES / 'test_mapping.json'
 EXISTING_TESTS = ROOT / 'scripts/test_host_check.py'
-INNER_TIMEOUT = 35 * 60
+INNER_TIMEOUT = 25 * 60
 CASE_TIMEOUT = 120
 EXEC_FAILED = 113
 WRAP_FAILED = 97
@@ -2470,7 +2470,7 @@ def run_all(cases, base, fixture, jobs, deadline):
             except (Mismatch, AssertionError, OSError, ValueError, RuntimeError) as error:
                 failures.append((case.name, str(error)))
             if time.monotonic() > deadline:
-                raise AssertionError('1 回の比較の内側の上限(35 分)を超えた')
+                raise AssertionError('1 回の比較の内側の上限(25 分)を超えた')
     return done, failures, not_run
 
 

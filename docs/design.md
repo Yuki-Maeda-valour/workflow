@@ -2569,15 +2569,19 @@ APIは [native/README.md](../native/README.md#候補の採用と改名r4c)、比
 
 #### R4H・R4P・D2との引き渡し契約
 
-R4H・R4P・D2の本体は作っていない。次を渡す。
+S2E(#470)の時点の引き渡しである。R4Hの本体はR4H-1(#550)・R4H-2(#548)・R4H-3(#549)で、D2の本体は#542で作った。R4Pの本体はまだ無い。
 
 - 控え: 旧新が`version 3`の同じ形式を読み書きする。1回の実行の中で旧版とRustが同じ控えを交互に使える形にする。どの呼出しをどちらにするかは、D2の設計で決めて検査する。
-- guardのコピー: Rustの`bootstrap`が控えるのは、配布物のPythonの`environment-guard.py`である(U2)。R4Hが移るまで、`host-check.py`と固定の読み込み器は、控えの隣のこのファイルを照合して実行し続ける。
+- guardのコピー: Rustの`bootstrap`が控えるのは、配布物のPythonの`environment-guard.py`である(U2)。R4Hを製品へつなぐまで、`host-check.py`と固定の読み込み器は、控えの隣のこのファイルを照合して実行し続ける。
   - Rustの実行ファイル自身の信頼は、控えのguard欄に入れない。D2で、親が配布の`SHA256SUMS`で確かめたSHA-256を別に保持し、照らしたバイト列か実体そのものを起動する(パスを照らしてから同じパスを起動する形にしない)。
 - 内部reader(R4H): `reader.rs`の3つのAPIを、R4Hが同じプロセスで呼ぶ。R4Hは返した値だけを使い、ファイルを読み直さない。
   - `host-check.py`の3か所の失敗の変換が同じ結果になることを、旧版を`host-check.py`と同じ深さで呼んで比べた。
-  - 控えの隣のguardのコピーを書き換えた入力では、旧readerは書き換えたコピーを実行し、Rustのreaderはコピーを使わない。どちらの期待にするかは、R4HとD2の設計で決める。今は比較から外し、理由を出力に出している。
-  - `host-check.py`の`verified_components`・`verified_component_digest`が返す値そのものは、Rustのreaderの出力から作れないので、比べていない。R4Hで扱う。
+  - 控えの隣のguardのコピーを書き換えた入力では、旧readerは書き換えたコピーを実行し、Rustのreaderはコピーを使わない。R4Hでの期待は、2026-12-25に決めた([R4H-3の節](#host-checkのgrantsとcomponent-policyとinit-sanitizer4h-3)の「決めたこと1」)。
+    - Rustは、コピーの読み取りとSHA-256の照合を旧版と同じ順・同じ文で行い、コピーは実行しない。
+    - コピーだけを書き換えた入力は、旧版と全件比べる。コピーと2つのハッシュ値をそろえて書き換えた入力だけを、比較の前提の外にする。
+    - S2Eの比較では、今もこの入力を外し、理由を出力に出している。
+  - 実行ファイルとコピーが同じ配布物の物であることは、つなぐ側が確かめる。Rustは、2つの版が違うことを見つけない。
+  - `host-check.py`の`verified_components`・`verified_component_digest`が返す値そのものは、Rustのreaderの出力から作れないので、S2Eの比較では比べていない。R4H-3の比較(`check_r4h3.py`の組E)で比べる。
 - permission hook(R4P): Rustの`hook`は確認の後に必ず終了コード20になる(U3)。D2は、R4Pの前は、hookの起動列を旧guardのまま残す。R4Pの前に起動列をRustへ向ける変更は、D2の検査で止める(すべての判定が拒否になるため)。
   - R4Pは、Rustの`hook`が同じプロセスでRustの判定器を呼ぶ形と、保持値の確認の形を決める。判定するPythonを、hookの時点のPATHで決めない(判定の強さが弱まるため。U3のBは採らなかった)。
 - D2へ渡す条件:
@@ -2655,7 +2659,9 @@ APIは [native/README.md](../native/README.md#environment-guardの環境照合s2
 製品CLIの登録表・help・既存の呼出元・配布物・版・`CHANGELOG.md`は変えていない。コマンドは製品の登録表にも配る実行物にも入っていない。D2(#542)の後は、#550がS2Eのファイルに入れた変更(`pyjson.rs`の`Hooks::Pairs`と、`fsio.rs`の`os_err`・`enc`の公開)だけが作り直す配る実行物の`environment-guard`に入り、`host_check`と`platform::r4h`は入らない。
 
 - 移した物: `identity`・`same`・`proof-get`・`proof-match`・`probe-judge`・`proof-write`の6コマンドと、9コマンド全部の引数の解析(旧`argparse`の使い方の誤り・help・`COLUMNS`と端末の幅)。
-- 移していない物: 残りの3コマンド(`grants`・`component-policy`・`init-sanitize`)の本体。引数の解析が通った後に、境界の印(`ERROR [r4h-1-boundary] <コマンド> の本体は R4H-2・R4H-3 で移す`と終了99。旧版に無い終了コード)で止まる。権限の宣言の読み取りと判定の部品は、R4H-2(#548)で移した(下の [R4H-2の節](#host-checkの権限の宣言の読み取りと許可の判定r4h-2))。3コマンドの本体とS2Eの内部readerの接続はR4H-3(#549)で移す。
+- この単位で移さなかった物: 残りの3コマンド(`grants`・`component-policy`・`init-sanitize`)の本体。後の2つの単位で移した。
+  - 権限の宣言の読み取りと判定の部品は、R4H-2(#548)で移した([R4H-2の節](#host-checkの権限の宣言の読み取りと許可の判定r4h-2))。
+  - 3コマンドの本体とS2Eの内部readerの接続は、R4H-3(#549)で移した([R4H-3の節](#host-checkのgrantsとcomponent-policyとinit-sanitizer4h-3))。それまで3コマンドを止めていた境界の印(終了99)は、このとき外した。
 - 契約は、Issue #550の本文にある。ここには要点だけを書く。旧版は変えていない。Rustの標準出力と標準エラーの全バイト・終了コード・作ったファイルは、旧版と同じにする。差は、下の2つの表にあるものだけである。
 
 入口と部品の境界:
@@ -2706,7 +2712,7 @@ APIは [native/README.md](../native/README.md#environment-guardの環境照合s2
 
 当たらない決定:
 
-- 11-11 23:19(外部の道具)と11-12 02:41(子の環境)。旧版もRustも子を起動しない。
+- 11-11 23:19(外部の道具)と11-12 02:41(子の環境)。この節の6コマンドは、旧版もRustも子を起動しない。R4H-3の3コマンドは`git`を起動することがあるので、R4H-3では当てる。
 - 11-12 00:35(bashの道具)・09:58・14:24(bashの変数)。旧版はbashを使わない。
 - 11-11 17:58の、標準ライブラリの行番号。`import time`の呼出履歴のほかに旧スクリプトのパスと行番号が出るのは`SIGINT`の呼出履歴の途中の行だけで、比べない。
 - S2Eだけに当てた差(U1〜U7)と、ほかのコマンドだけに当てた差。
@@ -2733,12 +2739,12 @@ APIは [native/README.md](../native/README.md#environment-guardの環境照合s2
   - 対象は、固定の一覧(`check_r4h.py`の`NON_UTF8_NAME_CASES`)の14件である。通常の一致の12件(組B 1件・組E 1件・組F 10件)と、差を認めた場面の2件(`F-approved-locale-get`・`F-approved-locale-write`)。
   - Mac(`sys.platform == 'darwin'`)で、その名前の作成が`EILSEQ`か`EINVAL`で拒まれたときだけ、未実施にする。作れたときは、そのまま流して比べる。
   - ほかのerrno・ほかのOSの拒否と、一覧の外の場面の作成の失敗は、今までどおり失敗にする。Linuxでは未実施を認めない。
-  - Macの件数(通常の一致の1,717件)は、流した数と未実施の数の和である。組ごとに、和を固定の値と完全一致で比べる。
+  - Macの件数(通常の一致の1,744件。R4H-3 #549で1,717件から27件増えた)は、流した数と未実施の数の和である。組ごとに、和を固定の値と完全一致で比べる。
   - 場面の名前・流し方・模擬の環境変数(`R4H_SIMULATE_EILSEQ`)は、[testing.mdのR4H-1の比較](testing.md#r4h-1の比較)にある。
 
 #### R4H-1のCIの形
 
-- 比較は`build`に入れず、必須ジョブ`r4h`(`build`の後の4機種)と`r4h-universal`(`combine`の後のMac 2機種。署名を確かめ、CPUが`arm64 x86_64`)で流す。上限は45分ずつで、1回の比較の内側の上限は35分(比較器自身の検査を含む)である。
+- 比較は`build`に入れず、必須ジョブ`r4h`(`build`の後の4機種)と`r4h-universal`(`combine`の後のMac 2機種。署名を確かめ、CPUが`arm64 x86_64`)で流す。上限は45分ずつで、1回の比較の内側の上限は25分(比較器自身の検査を含む)である。R4H-3(#549)を足すときに35分から下げた(根拠は [R4H-3のCIの形](#r4h-3のciの形))。同じジョブの中で、R4H-2・R4H-3の比較を先に流す。
 - #516の形: `r4h`は、2回のビルドの`r4h_contract`のバイト列が同じことを`cmp`で確かめ、1回目のビルドだけで比べる。
 - `build`の品質の工程は、`cargo test --locked -p dev-workflow-cli --example r4h_contract -- --skip environment_guard::`を流す。同じexampleに入ったS2Eのテストは、S2Eのexampleの検査に残して外す(`r4h_contract`は、S2Eの入口が持つ`SIGPIPE`の控えのマクロを展開しないので、S2Eのテストの一部が落ちる)。
 - `distribution`の`needs`には足さない(S3D・R4C・S2Eと同じ)。
@@ -2751,7 +2757,7 @@ APIは [native/README.md](../native/README.md#environment-guardの環境照合s2
 - skillとcommandの先頭の設定の欄(frontmatter)から、`allowed-tools`の規則を読む処理。
 - 許可の規則の解析と、skillの規則が許可リストより広いかの判定。
 
-3コマンド(`grants`・`component-policy`・`init-sanitize`)の本体はつないでいない。今も境界の印と終了99で止まる(本体はR4H-3 #549)。
+3コマンド(`grants`・`component-policy`・`init-sanitize`)の本体は、R4H-3(#549)でつないだ。この単位は部品だけである。
 製品CLIの登録表・配布物・既存の呼出元・版・`CHANGELOG.md`は変えていない。旧版も変えていない。
 
 言葉:
@@ -2789,7 +2795,7 @@ PyYAMLが無い環境でも、Rustはいつも照らし合わせる。理由は�
 
 - 旧版onとの差は1件も認めない。拒否の理由の文と、入力を理由に出さないことも含める。
 - 旧版offとの差は、旧版の照らし合わせが止める入力をRustが止めることだけに限る。理由の文は旧版onと同じである。
-- `grants`の出力が`yaml=on`になる差は、出力をつなぐR4H-3で扱う。
+- `grants`の出力が`yaml=on`になる差は、出力をつないだR4H-3で扱う([R4H-3の認めた差](#r4h-3の認めた差))。
 - 逆向き(旧版が止めてRustが通す)は認めない。出たら比較を失敗にする。
 - 照らし合わせを省く形は`frontmatter_grants_for_comparison`だけにあり、検査専用の入口からだけ呼ぶ。省く形を製品の経路で選べる引数・環境変数・設定は無い。`test_r4h2.py`が、ほかから呼んでいないことをソースの検索で確かめる。
 
@@ -2810,26 +2816,140 @@ PyYAMLが無い環境でも、Rustはいつも照らし合わせる。理由は�
 
 比較の流し方・件数・時間は [testing.mdのR4H-2の比較](testing.md#r4h-2の比較)、APIは [native/README.md](../native/README.md#host-checkの権限の宣言と許可の判定r4h-2)にある。
 
-#### R4H-3への引き継ぎ
+#### R4H-3への引き継ぎ(#549で済んだ)
 
-- 9コマンドの引数の解析(R4H-1)と、frontmatterと許可の判定の部品(R4H-2)は済んでいる。R4H-3は、境界の印の所に、3コマンドの本体とS2Eの内部readerをつなぐ。
+- R4H-3は、R4H-1が境界の印で止めていた所に、3コマンドの本体とS2Eの内部readerをつないだ。
 - `frontmatter_grants(raw, depth)`の`depth`は、照らし合わせを呼ぶ旧版のフレームの深さである。`.md`は5、pluginのマニフェストの`content`は、`grants`の`try`の中からは6、`checked_component_security`からは7を渡す。
 - `Unclear`の理由を固定の1行に置き換えるのは、`grants`の`try`の中だけである。`checked_component_security`から出た`Unclear`は、理由の文をそのまま出す。
-- `yaml=`の値を読む呼出元は`loop.sh`だけで、報告の1行に出す。止まるかどうかは分けない。Rustは`yaml=on`を出す。
-- `ship-task/references/loop.md`には「PyYAMLが無ければ、この照合は行わない」という説明が2か所ある。Rustの経路を配るときに直す。
-- コマンドの場面(`check_r4h.py`の組A〜F)は、R4H-3でも同じ形で足す。関数だけの比較は`check_r4h2.py`に足す。
-- `import time`の確かめと時刻の部品は、9コマンドに共通である(引数の解析の前に流す)。
+- `yaml=`を読む呼出元と、`loop.md`の説明の扱いは、[R4H-3の節](#host-checkのgrantsとcomponent-policyとinit-sanitizer4h-3)の「つなぐ単位への引き渡し」へ移した。
+- 3コマンドの比較は、別の比較器`check_r4h3.py`に置いた。控えを作る手順が、R4H-1の比較と違うためである。
 
 #### R4H-2のCIの形
 
-- 新しいジョブは作らない。必須ジョブ`r4h`・`r4h-universal`の中で、`check_r4h2.py`を先に流し、次に`check_r4h.py`を流す。
-- 上限は、R4H-2が4分、R4H-1が35分である。準備の5分を足して44分で、ジョブの上限45分に収まる。
+- 新しいジョブは作らない。必須ジョブ`r4h`・`r4h-universal`の中で、`check_r4h2.py`を最初に流す。その後に、R4H-3とR4H-1の比較を流す。
+- 上限は4分である。3つの上限の和は、[R4H-3のCIの形](#r4h-3のciの形)にある。
+
+### host-checkのgrantsとcomponent-policyとinit-sanitize(R4H-3)
+
+[Issue #549](https://github.com/Yuki-Maeda-valour/workflow/issues/549)で、旧`host-check.py`(以下、旧版)の残りの3コマンドを、開発用Rustソースへ移した。
+これで、9コマンドの全部が検査専用の入口で動く。境界の印(終了99)は無くなった。
+製品CLIの登録表・配布物・既存の呼出元・`plugins/`・版・`CHANGELOG.md`は変えていない。旧版とS2Eのファイルも変えていない。
+製品の`dev-workflow`に3コマンドを渡すと、今までどおり「未知のコマンド」で終了2になる。
+
+言葉:
+
+- 控え: 旧`environment-guard.py`(以下、旧guard)の`bootstrap`が書く、`version 3`のJSONのファイル。
+- コピー: 控えの隣に置かれた、旧guardと同じ中身のファイル。
+- 部品: 控えから読み出した、skill・command・agent・pluginのファイル1つ分の値。
+- 組: 比較器が流す入力のまとまり。
+
+| コマンド | すること | 成功したときの出力 |
+|---|---|---|
+| `grants` | 直接の許可と、部品の`allowed-tools`が、許可リストより広くないかを確かめる | `files=<数> yaml=on`の1行 |
+| `component-policy` | 部品の安全・名前の重なり・ホストに固定する設定を確かめ、公開名と確認用の値を出す | JSONの1行 |
+| `init-sanitize` | `component-policy`と同じ計算の後に標準入力を読み、起動時の出力から残してよい欄だけを出す | JSONの1行 |
+
+```mermaid
+flowchart TD
+    S["控え(JSON)"] --> L["形とSHA-256を確かめる"]
+    L --> C["コピーを読み、SHA-256を照らす"]
+    C -->|"違う"| X["旧版と同じ文で終了20"]
+    C -->|"同じ"| R["S2EのRustの内部reader(コピーは実行しない)"]
+    R -->|"失敗"| F["呼び出しごとの対応表で、固定の理由にする"]
+    F --> X
+    R --> Q["部品の安全の検査"]
+    Q --> G["allowed-toolsの判定"]
+    Q --> N["名前空間・固定する設定・確認用の値"]
+    G --> O1["grantsの1行"]
+    N --> O2["component-policyのJSON"]
+    N --> O3["init-sanitizeのJSON"]
+```
+
+部品の場所(`cli/src/commands/host_check/`の下):
+
+| ファイル | 受け持つこと |
+|---|---|
+| `held.rs` | 控えの読み取り・コピーの照合・S2Eの内部readerの呼び出し・失敗の理由の3つの対応表 |
+| `manifest.rs` | 重複を拒むJSON・参照のパス・pluginとMCPとmarketplaceの設定の検査・このpluginのhookの除外 |
+| `component.rs` | 部品の先頭の欄と安全の検査・agentが使うskill・マニフェストの中の`allowed-tools` |
+| `namespace.rs` | 名前の決め方(主名・別名・勝つ定義)と、公開名の一覧 |
+| `policy.rs`・`sanitize.rs` | ホストに固定する設定と、その競合・標準入力の読み取りと、残す欄の選び方 |
+| `grants.rs`・`refuse.rs` | 2つの本体(`grants`・`component_policy`)・`Unclear`とほかの例外を区別する型 |
+| `dispatch.rs`・`mod.rs` | 3コマンドの出力・起動のときの`LC_CTYPE`の書き換え |
+
+#### 決めたこと1: 書き換えたコピー(2026-12-25・全体の管理担当の回答。R4Hに限る)
+
+Rustは、コピーの読み取りとSHA-256の照合を、旧版と同じ順・同じ文で行う。コピーは実行せず、S2EのRustの内部readerを使う。
+理由は2つある。書き換えられたコードを実行しなくなる向きの差で、安全の性質を弱めない。Pythonへの依存を無くす決定(#400のD5)にも合う。
+
+- コピーだけを書き換えた入力(`guard_sha256`は元のまま)は、旧版と全件比べる。設定・部品・確認用の値の3つの呼び出しの、それぞれで比べる。
+- 比較の前提の外は、次の2つがそろった入力だけである。比較器は、実際のハッシュ値で判定する。
+  - コピーのバイト列が、移植元の旧guardと違う。
+  - `guard_sha256`と`--expect-sha256`が、書き換えた後の値にそろっている。
+- 前提の外の入力で、Rustは、元のコピーのときと同じ結果になる(4 MiBを超えるコピーは、旧版と同じ文で止まる)。コピーの中の処理は動かない。固定の期待と、目印のファイルの有無で確かめる。
+- コピーをPythonで実行する入口と、照合を省く入口(引数・環境変数・設定)は無い。`test_r4h3.py`が、ソースの検索で確かめる。
+- Rustは、実行ファイルとコピーの版が違うことを見つけない。確かめるのは、つなぐ側である(下の「つなぐ単位への引き渡し」)。
+- この決定は、R4P(`loop-permission.py`の移植)へ広げない。
+
+#### 決めたこと2: PyYAMLが無い機械(2026-12-25・全体の管理担当の回答。#548と共通)
+
+- Rustは、いつもYAMLとの照らし合わせをして、`grants`の出力に`yaml=on`と出す。`yaml=off`を出す道は無い。
+- PyYAMLがある旧版とは、照らし合わせの結果も出力も同じにする。差は1件も認めない。
+- PyYAMLが無い旧版との差は、「照らし合わせが止める入力をRustが止める」と「`yaml=on`の出力」の2つだけである。
+- 逆向き(旧版が止めてRustが通す)は認めない。出たら比較を失敗にする。
+
+#### R4H-3の認めた差
+
+比較の場面で認めた差は、次の3種類・7件だけである。比較器の固定の一覧(`APPROVED_CASES`)に無い差は、失敗にする。
+
+| 差 | 旧版 | Rust | 件数 |
+|---|---|---|---|
+| 閉じた標準入力(fd 0)での`init-sanitize` | `sys.stdin`が無いので`AttributeError`の文で終了20 | `/dev/null`を渡した旧版と同じ文で終了20(2026-11-12 08:55の決定) | 1 |
+| PyYAMLが無い旧版の`yaml=`の値 | `yaml=off` | `yaml=on` | 3 |
+| PyYAMLが無い旧版と、照らし合わせが止める入力 | 通す | `kind=personal-skill: allowed-tools を解釈できない`で終了20 | 3 |
+
+#### R4H-3の契約の要点
+
+| 区分 | 要点 |
+|---|---|
+| 検査の順 | 出る理由を決めるので、旧版の順のまま。`init-sanitize`は、方針の計算が通るまで標準入力を読まない |
+| 失敗の変換 | 旧版の`main`が捕まえる型は終了20と1行。`grants`の規則の判定の中の`Unclear`だけは、`kind=…: allowed-tools を解釈できない`の1行に置き換える |
+| 内部readerの失敗 | 設定18組・部品3組・確認用の値1つの対応表で、固定の理由へ置き換える。表に無い文も、固定の1文にする |
+| 秘匿 | 規則・値・欄の中身は、旧版が出さない所に出さない。印の文字列を入れた場面で確かめる |
+| 呼び出しの深さ | Pythonの上限1,000に当たる段を、旧版と同じにする。`grants`と`component_policy`は3、控えの照合は4から数える |
+| 標準入力 | 4 MiBまで。待たずに読むパイプは、読めた分だけを読む。待たずに読む空のパイプは、旧版と同じ`TypeError`の文になる |
+| 子の起動 | 保持したGit設定に`include`があると、内部readerが`git config`を起動する。子の環境は旧版に合わせる。Cの地域設定のときの`LC_CTYPE`の書き換えも、旧Pythonと同じ条件で行う |
+
+当てた全コマンド共通の決定は、[R4H-1の表](#host-checkの実体の確かめと証明の6コマンドr4h-1)と同じである。3コマンドで加わる当て方は次のとおり。
+
+- 11-11 22:31(`SIGINT`): 標準入力を待つ間と、読み取りの途中の`SIGINT`は、終わり方・最後の行・それまでの出力だけを比べる。
+- 11-11 23:19(外部の道具): `git`が無い・失敗する・読めない出力を返すときの文と終了値も比べる。
+- 11-12 02:41と08:55(子の環境): 子の`git`の引数・環境・標準入力を、偽の`git`で記録して比べる。Macの`__CF_USER_TEXT_ENCODING`は比べない。
+- 11-12 00:28と00:42(記憶域の不足・資源の上限): 比較の前提の外。呼び出しの深さの上限には当てず、比べる。
+- bashの決定(00:35・09:58・14:24)と、S2Eだけの差(U1〜U7)は当てない。
+
+#### つなぐ単位への引き渡し
+
+3コマンドは、検査専用の入口だけで動く。製品へつなぐ単位は、次をする。
+
+- 実行ファイルとコピーが同じ配布物の物であることを、つなぐ側が確かめる。版が食い違う経路を見つけたら、認めずに質問する。
+- `ship-task/references/loop.md`には、PyYAMLが使えるときだけ照らし合わせるという説明が2か所ある。「PyYAMLが無ければ、この照合は行わない」の行と、「許可規則はPyYAMLが使える場合に追加照合する」の行である。Rustの経路を配るときに直す。今の利用者は旧版を使うので、今の記述は正しい。
+- `yaml=`の値を読む呼出元は、`loop.sh`の`GRANTS_YAML`を決める行だけである。報告の1行に出すだけで、止まるかどうかは分けない。Rustはいつも`yaml=on`なので、報告は「有」になる。
+- `loop.sh`は、9コマンドを旧版の`python3 -I -B host-check.py`で起動している。今は変えていない。
+
+#### R4H-3のCIの形
+
+- 新しいジョブは作らない。必須ジョブ`r4h`・`r4h-universal`の中で、R4H-2・R4H-3・R4H-1の順に流す。1つでも失敗すれば、ジョブを失敗にする。
+- 上限は、R4H-2が4分、R4H-3が10分、R4H-1が25分である。準備の5分を足して44分で、ジョブの上限45分に収まる。
+- R4H-1の上限は、R4H-3を足すときに35分から25分へ下げた。CIの6機種のジョブ全体の実測が、最長で5分50秒だったためである。
+
+比較の流し方・件数・時間は [testing.mdのR4H-3の比較](testing.md#r4h-3の比較)、APIは [native/README.md](../native/README.md#host-checkのgrantsとcomponent-policyとinit-sanitizer4h-3)にある。
 
 ### loop-stateとenvironment-guardの配布(D2)
 
 #542(D2)で、S2L(`loop-state`の7コマンド)とS2E(`environment-guard`の9コマンド)を製品の実行ファイル`dev-workflow`に登録し、無人ループの`loop.sh`から使う。
 - 呼び出し元は`loop.sh`だけである。`DEV_WORKFLOW_ENGINE=rust`のときだけRustを使い、未設定・`legacy`は旧Pythonのまま動く。v4の既定は旧Pythonで、既定を変えるのは段階7(v5.0.0)である。
-- hookの設定・`host-check.py`・`loop-permission.py`・3つのSKILL.mdの固定の読み込み器は変えない。どれも、控えの隣の旧guardのコピーを使い続ける(S2EのU3。R4H・R4Pへ送る)。
+- hookの設定・`host-check.py`・`loop-permission.py`・3つのSKILL.mdの固定の読み込み器は変えない。どれも、控えの隣の旧guardのコピーを使い続ける(S2EのU3。R4H・R4Pへ送る。R4Hの9コマンドは#549までに開発用ソースへ移したが、製品へはつないでいない)。
 - 出典: #542の本文(設計)と、管理担当の回答(#542のコメント。2026-11-27 13:40・14:20・14:35)。APIと比較器は[native/README.md](../native/README.md#製品への登録と新しい読み込み器d2)、検査の流し方は[docs/testing.md](testing.md#d2の検査)にある。
 
 #### 管理担当が決めたこと(D2に限る)

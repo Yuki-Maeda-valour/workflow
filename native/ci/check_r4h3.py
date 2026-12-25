@@ -5,8 +5,9 @@
 
 - 旧版の側は `r4h_fixtures/r4h3_driver.py`(この比較器を動かす Python で動かす)、Rust の側は `r4h_contract` の部品の検査
   (`R4H_CONTRACT_PARTS=3`)。返す値と、例外の型と文を、加工せずに比べる。
-- 比べるのは関数の分(控えの読みと reader の接続・マニフェストの検査・部品の欄と安全の検査・名前空間・方針と init の縮約・
-  `grants` と `component_policy` の本体)。
+- 比べるのは、関数の分(組 A〜F。控えの読みと reader の接続・マニフェストの検査・部品の欄と安全の検査・名前空間・方針と
+  init の縮約・`grants` と `component_policy` の本体)と、3 コマンドの全体の分(組 G。終了コード・標準出力・標準エラー・
+  フォルダが変わらないこと)。
   - 組 A: 旧テスト(`scripts/test_host_check.py`)の 3 つのクラスが、移した関数を直接呼ぶときの入力
     (`r4h_fixtures/r4h3_cases.json`。ここでは読むだけ。旧テストを変えたら、手元で `--record` を付けて作り直す)。
     同じファイルに、3 つのクラスの全部のテストの名前を「関数の比較」「コマンドの場面」(名前 → コマンド)「対象外」(名前 →
@@ -18,28 +19,57 @@
     (値を返すか、どの理由か)も固定の表と照らす(場面の作り方が壊れて、何も変わらなくなったことを見つけるため)。
   - 組 F: 失敗の理由の 3 つの対応表の全部の行と、表に無い文。旧版には、その文の例外を出すコピーをハッシュ値をそろえて渡し、
     Rust は対応表の関数を呼ぶ。reader の戻りの形の確かめ(`checked_components`)も、値を返すコピーで同じように比べる。
+  - 組 G: `grants`・`component-policy`・`init-sanitize` を、2 つの側で同じ引数・同じ環境で起動する。
+    - 旧テスト: 「コマンドの場面」に割り当てたテストの全部を動かし、テストが呼ぶ 3 コマンドを Rust と照らす。
+    - loop: `loop-selftest.sh` の、3 コマンドを使う節の全部の行を、場面か「対象外の理由」に結び付けた一覧で動かす。
+    - 変化・差し込み: 控えた後と、読み取りの途中の変更(消す・リンク・書き換え・権限・`SIGINT`)。
+    - コピー: `guard_sha256` を変えない、コピーだけの書き換え。
+    - 標準入力・深さ: `init-sanitize` の入力の形・大きさ・壊れ方と、3 コマンドの入れ子の境目。
+    - git: 保持した Git 設定の `include` で起動する `git`(無い・失敗する・偽物で見る引数と環境・地域設定の 3 通り)。
+    - PyYAML: PyYAML のある旧版と同じことと、PyYAML の無い旧版との差が固定の一覧だけなこと。
+    - 秘匿・名前: 値の印を、旧版が出さない所に Rust も出さないことと、UTF-8 でない名前(Mac では作れないので未実施に数える)。
+  - 壊した旧版: 旧版の写しの 1 か所を変えた物を、比べる行と起動で見つける。毎回流すのは固定の件数(`MUTANTS`)で、残りは
+    手元で `--mutants all` を付けて流す。
+  - 比較器自身の検査: `test_r4h3.py`。件数の不足・逆向きの差・前提の外の誤った判定・子の失敗が、失敗になることを確かめる。
+- 認めた差は `APPROVED_CASES` の 3 種類だけ(閉じた fd 0 と、PyYAML の無い旧版との 2 つ)。ほかの差と、逆向きの差は失敗にする。
+- Mac では、素の旧 `bootstrap` が控えを作れない(`/etc` がリンク)ので、監視先だけを実パスに替えた旧版で控える。Linux では
+  `R4H3_SIMULATE_MAC=1` で同じ経路を流せる(終了 3。合格にはならない)。
 - 比較の前提の外は、コピーの中身が移植元の `environment-guard.py` と違い、かつ `guard_sha256` と渡すハッシュ値が、書き換えた後の
   値にそろっている入力だけ。実際のハッシュ値で判定し、件数と理由を `EXCLUDED_CASES` と照らす。通常の件数に数えない。
   この入力では、Rust の結果が、コピーを変えない控えの結果と(返す値の全部で)一致し、コピーの中の目印の処理が、旧版でだけ
   動くことを確かめる。
-- 組ごとの件数を固定する。0 件・不足・子の失敗・時間切れは合格にしない。最後の行が `R4H-3(部品): 合格` で始まり、
-  終了 0 なら合格。コマンドの全体の比較はまだ無く、割り当てた旧テストの件数を「場面がまだ無い」と最後の行に出す。
+- 組ごとの件数を固定する。0 件・不足・子の失敗・時間切れは合格にしない。最後の行が `R4H-3: 合格` で、終了 0 なら合格。
 """
 import argparse
 import ast
 import collections
 import concurrent.futures
+import contextlib
+import errno
+import fcntl
+import functools
 import hashlib
 import importlib.util
 import json
+import multiprocessing
+import multiprocessing.connection
 import os
 from pathlib import Path
 import random
+import re
+import resource
+import select
+import shlex
 import shutil
 import signal
+import struct
+import subprocess
 import sys
 import tempfile
+import termios
+import threading
 import time
+import traceback
 import unittest
 
 HERE = Path(__file__).resolve().parent
@@ -57,13 +87,20 @@ LEGACY_SHA256 = {
 CASES_JSON = HERE / 'r4h_fixtures/r4h3_cases.json'
 OLD_TESTS = ROOT / 'scripts/test_host_check.py'
 DRIVER = HERE / 'r4h_fixtures/r4h3_driver.py'
+WRAP = HERE / 'r4h_fixtures/wrap.py'
 S2E_COMMANDS = HERE / 's2e_commands.py'
+LOOP_SELFTEST = SCRIPTS / 'loop-selftest.sh'
 WORKERS = min(4, os.cpu_count() or 1)
+# 全部の組を合わせて、同時に動かす子の数。
+SLOTS = max(2, min(7, os.cpu_count() or 1))
+SIMULATE = 'R4H3_SIMULATE_MAC'
+SIMULATE_MAC = os.environ.get(SIMULATE) == '1'
+MAC = sys.platform == 'darwin' or SIMULATE_MAC
 SEED = 549
 BLOCK = 500          # 組 C の 1 つの塊の件数(関数 1 つにつき)
 BLOCKS = 3           # `--scale 1` のときの、関数 1 つの塊の数
-INNER_TIMEOUT = 20 * 60
-CHILD_TIMEOUT = 10 * 60
+INNER_TIMEOUT = 570
+CHILD_TIMEOUT = 5 * 60
 # 値に混ぜる印。失敗の文に出たら、旧版と同じでも失敗にする。
 MARK = 'SECRET_R4H3'
 KIB = 1024
@@ -79,6 +116,7 @@ class Mismatch(AssertionError):
 def load_module(path, name):
     spec = importlib.util.spec_from_file_location(name, path)
     module = importlib.util.module_from_spec(spec)
+    sys.modules[name] = module  # `@dataclass` を持つ部品が、読み込みの途中で自分を引く
     spec.loader.exec_module(module)
     return module
 
@@ -114,7 +152,7 @@ def fixture_path(value):
 def base_env(home):
     """2 つの側に渡す環境。利用者の設定を読まない。"""
     return {'PATH': os.environ.get('PATH', os.defpath), 'HOME': str(home), 'XDG_CONFIG_HOME': str(home) + '/.config',
-            'GIT_CONFIG_NOSYSTEM': '1', 'LC_ALL': 'C.UTF-8' if sys.platform.startswith('linux') else 'en_US.UTF-8'}
+            'GIT_CONFIG_NOSYSTEM': '1', 'LC_ALL': 'en_US.UTF-8' if MAC else 'C.UTF-8'}
 
 
 def show(value, limit=400):
@@ -136,25 +174,140 @@ def classify(row, reply):
 class Checker:
     """行を 2 つの側に流し、違いを失敗にし、件数を数える。"""
 
-    def __init__(self, fixture, work, legacy=LEGACY):
+    def __init__(self, fixture, work, legacy=LEGACY, slots=None, stop=None, deadline=None):
         self.fixture, self.work, self.legacy = fixture, work, legacy
-        self.deadline = time.monotonic() + INNER_TIMEOUT
+        self.slots, self.stop = slots or threading.BoundedSemaphore(SLOTS), stop or threading.Event()
+        self.deadline = deadline or time.monotonic() + INNER_TIMEOUT
         self.home = work / 'home'
-        self.home.mkdir()
+        self.home.mkdir(parents=True)
+        # Mac の `/etc` の実パス。模擬では、代わりの空のフォルダ。
+        self.real_etc = work / 'etc' if SIMULATE_MAC else os.path.realpath('/etc')
+        if SIMULATE_MAC:
+            self.real_etc.mkdir()
         self.counts = collections.Counter()
         self.kinds = collections.defaultdict(collections.Counter)
         self.lines = set()
-        self.excluded = collections.Counter()
-        self.no_scenes = 0
+        self.excluded = collections.Counter()   # 比較の前提の外: 理由 → 件数
+        self.approved = collections.Counter()   # 差を認めた場面: 種類 → 件数
+        self.copies = collections.Counter()     # コピーだけの書き換え: 呼び出し → 件数
+        self.not_run = []                       # Mac で作れない名前の場面
+        self.mutants = (0, 0)
+        self.servers = []                       # 旧版を使い回すプロセス(手の空いている物)
+        self.scenes = self.tested = 0
+
+    def merge(self, other):
+        for name in ('counts', 'excluded', 'approved', 'copies'):
+            getattr(self, name).update(getattr(other, name))
+        for key, kinds in other.kinds.items():
+            self.kinds[key].update(kinds)
+        self.lines |= other.lines
+        self.not_run += other.not_run
+        self.scenes, self.tested = self.scenes + other.scenes, self.tested + other.tested
+        self.mutants = tuple(map(sum, zip(self.mutants, other.mutants)))
+
+    @contextlib.contextmanager
+    def slot(self):
+        """子を 1 つ動かす枠。全部の組で分け合う。"""
+        while not self.slots.acquire(timeout=0.2):
+            self.check_time()
+        try:
+            self.check_time()
+            yield
+        finally:
+            self.slots.release()
+
+    def check_time(self):
+        if self.stop.is_set():
+            raise Mismatch('ほかの組が失敗したので止めた')
+        if time.monotonic() >= self.deadline:
+            raise Mismatch('比較の全体の時間の上限に当たった')
+
+    def run(self, argv, env, raw=None):
+        with self.slot():
+            run = run_command(argv, cwd=str(self.work), env=env, input=raw, timeout=max(0, min(self.deadline - time.monotonic(), CHILD_TIMEOUT)))
+        if run.timed_out:
+            raise Mismatch(f'子が時間切れになった: {run.stderr[-2000:]!r}')
+        return run
 
     def child(self, argv, env, raw=None):
-        left = self.deadline - time.monotonic()
-        if left <= 0:
-            raise Mismatch('比較の全体の時間の上限に当たった')
-        run = run_command(argv, cwd=str(self.work), env=env, input=raw, timeout=min(left, CHILD_TIMEOUT))
-        if run.timed_out or run.returncode != 0 or run.stderr:
-            raise Mismatch(f'子が失敗した: 終了 {run.returncode}・時間切れ {run.timed_out}・{run.stderr[-2000:]!r}')
+        run = self.run(argv, env, raw)
+        if run.returncode != 0 or run.stderr:
+            raise Mismatch(f'子が失敗した: 終了 {run.returncode}・{run.stderr[-2000:]!r}')
         return run.stdout
+
+    def command(self, side, flags=('-I', '-B'), legacy=None, wrap=False):
+        """コマンドの全体を起動する argv の先頭。"""
+        if side == 'new':
+            return [str(self.fixture)]
+        return [sys.executable, *flags, *([str(WRAP)] if wrap else []), str(legacy or self.legacy)]
+
+    def reuses(self, side, run, options):
+        """旧版を使い回すプロセスで動かす起動か。標準入力の形・起動のしかた・地域設定を変える場面と、深さの境目の場面(`fresh`)は除く。"""
+        return side == 'old' and not options and not run.form and not run.fresh and run.env.get('LC_ALL') == base_env(self.home)['LC_ALL']
+
+    def launch(self, side, run, **options):
+        """3 コマンドの 1 回の起動。(終了コード, 標準出力, 標準エラー) を返す。
+
+        旧版は、`reuses` の場面では、読み込んだ旧版を使い回して、分けたプロセスで動かす(`serve`)。結果が素の起動と同じことは、
+        `group_loop` が確かめる。
+        """
+        try:
+            if self.reuses(side, run, options):
+                return self.served(run)
+            argv = [*self.command(side, **options), *run.args]
+            if run.form:
+                argv = [sys.executable, '-I', '-B', str(DRIVER), 'feed', run.form, *argv]
+            done = self.run(argv, run.env, run.raw)
+        except Mismatch as error:
+            raise Mismatch(f'{run.name}: {error}') from error
+        return done.returncode, done.stdout, done.stderr
+
+    def served(self, run):
+        with self.slot():
+            try:
+                server = self.servers.pop()
+            except IndexError:
+                # 旧版を動かす子(server の子)ごと止められるように、プロセスグループを分ける。
+                server = subprocess.Popen([sys.executable, '-I', '-B', str(DRIVER), 'serve', str(self.legacy), str(GUARD)], cwd=self.work, env=base_env(self.home),
+                                          stdin=subprocess.PIPE, stdout=subprocess.PIPE, bufsize=0, start_new_session=True)
+                server.folder = tempfile.TemporaryDirectory(dir=self.work)
+                os.set_blocking(server.stdin.fileno(), False)
+            try:
+                paths = {name: Path(server.folder.name, name) for name in ('stdin', 'stdout', 'stderr')}
+                for name, path in paths.items():
+                    path.write_bytes(run.raw or b'' if name == 'stdin' else b'')
+                reply = self.exchange(server, json.dumps({'args': run.args, 'env': run.env, **{name: str(path) for name, path in paths.items()}}).encode() + b'\n')
+                if not re.fullmatch(rb'-?[0-9]+\n', reply):
+                    raise Mismatch(f'旧版を使い回すプロセスの返事の形が違う: {reply[:200]!r}')
+                found = int(reply), paths['stdout'].read_bytes(), paths['stderr'].read_bytes()
+            except BaseException:
+                stop_server(server)
+                raise
+            self.servers.append(server)
+        return found
+
+    def exchange(self, server, request):
+        """`server` へ 1 行を書き、返事の 1 行を待つ。書く側が詰まるときも、読む側が来ないときも、同じ上限で止まる。"""
+        limit = min(self.deadline, time.monotonic() + CHILD_TIMEOUT)
+        writer, reader, reply = server.stdin.fileno(), server.stdout.fileno(), b''
+        while not reply.endswith(b'\n'):
+            if self.stop.is_set():
+                raise Mismatch('ほかの組が失敗したので止めた')
+            left = limit - time.monotonic()
+            if left <= 0:
+                raise Mismatch(f'旧版を使い回すプロセスが時間切れになった(書き残し {len(request)} バイト・返事 {reply[:200]!r})')
+            readable, writable, _ = select.select([reader], [writer] if request else [], [], min(left, 0.2))
+            if writable:
+                try:
+                    request = request[os.write(writer, request):]
+                except BrokenPipeError:
+                    request = b''  # 終わったことは、読む側の終わりで分かる
+            if readable:
+                part = os.read(reader, 65536)
+                if not part:
+                    raise Mismatch('旧版を使い回すプロセスが、返事をせずに終わった')
+                reply += part
+        return reply
 
     def side(self, argv, env, rows):
         raw = b''.join(json.dumps(row, separators=(',', ':')).encode() + b'\n' for row in rows)
@@ -199,7 +352,9 @@ class Checker:
         """比較の前提の外か。書き換えたコピーのハッシュ値が、控えと渡す値の両方にそろっているかで決める。"""
         if row['op'] not in STATE_OPS[1:]:
             return False
-        state, expected = (driver.value_in(row['args'][name]) for name in ('state', 'expected'))
+        return self.outside_files(*(driver.value_in(row['args'][name]) for name in ('state', 'expected')))
+
+    def outside_files(self, state, expected):
         try:
             files = Path(state), Path(state).parent / 'environment-guard.py'
             if not all(path.is_file() for path in files):  # FIFO を開いて止まらないように、先に種類を見る
@@ -230,6 +385,22 @@ class Checker:
         for item in found:
             self.judge(group, *item)
         return found
+
+
+def stop_server(server):
+    """使い回すプロセスを、旧版を動かしている子ごと止めて回収する。"""
+    with contextlib.suppress(ProcessLookupError, PermissionError):
+        os.killpg(server.pid, signal.SIGKILL)
+    server.wait()
+    server.stdin.close()
+    server.stdout.close()
+    server.folder.cleanup()
+
+
+def close_servers(checker):
+    # 残っているのは手の空いている物だけなので、止めてよい。
+    while checker.servers:
+        stop_server(checker.servers.pop())
 
 
 def case(op, **args):
@@ -293,7 +464,6 @@ FIELD_TEXTS = ('', '-', '--', '---', '---\n', '---\n---', '---\n---\n', '---\n\n
                '---\na: b---c\n---\n', '---\na: b\n ---\nhooks: x\n---\n', '---\na: b\n--- \t\nhooks: x\n---\n', '--- \t\nhooks: x\n---\n', '---\u3000\nhooks: x\n---\n', '---\u3000\na: x\n---\n', '---\ufeff\nhooks: {}\n---\n', '---\r\nhooks: {}\r\n---\r\n', '---\r\nhooks: x\r\n---', '---\rhooks: x\r---\r', '\r\n---\nhooks: x\n---\n',
                ' ---\nhooks: x\n---\n', '\ufeff---\nhooks: x\n---\n', '\ufeff\ufeff\u200b \t---\nhooks: x\n---\n', '\u3000---\nhooks: x\n---\n', '\x0b---\nhooks: x\n---\n', 'a\n---\nhooks: x\n---\n', '---\n\n\nhooks: {}\n\n\n---\n', '---\n---\nhooks: x\n---\n', '---\na: 1\n...\nhooks: x\n---\n', '---\n\\---\n---\n', '---\na: ---\n---\n',
                '---\n%s\n---\n' % ('x' * 65536), '---\n%s\n---\n' % ('x' * 65537), '---\n%s\n---\n' % ('é' * 65536), '---\n%s\n---\n' % ('\U0001f600' * 65537), '---\na: \x00\n---\n', '---\nhooks\x00: x\n---\n')
-FIELD_OPS = ('component_fields', 'component_frontmatter', 'component_frontmatter_security')
 
 
 def raw_hex(value):
@@ -600,9 +770,9 @@ def check_old_tests(book, calls):
     direct = set().union(*calls.values())
     if direct != set(RECORDED) & direct | set(NOT_RECORDED) or set(RECORDED) & set(NOT_RECORDED):
         raise Mismatch(f'旧テストが直接呼ぶ関数の扱いが違う: 決めていない {sorted(direct - set(RECORDED) - set(NOT_RECORDED))}・呼ばれない {sorted(set(NOT_RECORDED) - direct)}')
-    wrong = sorted(name for name, note in book['tests']['コマンドの場面'].items() if not set(note.split('・')) <= set(COMMANDS))
+    wrong = sorted(name for name, runs in book['tests']['コマンドの場面'].items() if not runs or not set(runs) <= set(COMMANDS) or min(runs.values()) < 1)
     if wrong:
-        raise Mismatch(f'「コマンドの場面」のコマンドの名前が違う: {wrong}')
+        raise Mismatch(f'「コマンドの場面」のコマンドの名前か、起動の数が違う: {wrong}')
     empty = [name for group in ('コマンドの場面', '対象外') for name, note in dict(book['tests'][group]).items() if not note]
     if empty:
         raise Mismatch(f'場面の名前か理由が空の割り当て: {empty}')
@@ -637,10 +807,9 @@ def record_cases():
         if not result.wasSuccessful() or result.skipped or not current:
             raise Mismatch(f'旧テスト {name} を記録できない: {result.errors}{result.failures}{result.skipped}')
         cases += [{'test': name, **row} for row in current]
-    book = json.loads(CASES_JSON.read_text(encoding='utf-8'))
     lines = ',\n'.join('  ' + json.dumps(row, separators=(',', ':')) for row in cases)
-    head = json.dumps({name: item for name, item in book.items() if name != 'cases'}, ensure_ascii=False, indent=1)
-    CASES_JSON.write_text(f'{head[:-2]},\n "cases": [\n{lines}\n ]\n}}\n', encoding='utf-8')
+    head, mark, _ = CASES_JSON.read_text(encoding='utf-8').partition(' "cases": [\n')
+    CASES_JSON.write_text(f'{head}{mark}{lines}\n ]\n}}\n', encoding='utf-8')
     return len(cases)
 
 
@@ -648,8 +817,6 @@ def group_a(checker):
     book = json.loads(CASES_JSON.read_text(encoding='utf-8'))
     counts = check_old_tests(book, old_test_calls(OLD_TESTS.read_text(encoding='utf-8')))
     print('旧テストの割り当て: ' + '・'.join(f'{name} {count}' for name, count in counts.items()))
-    checker.no_scenes = counts['コマンドの場面']
-    print(f'旧テストのうち、場面がまだ無い: {checker.no_scenes} 件(コマンドの場面。ここでは比べていない)')
     checker.compare('A', [{'op': row['op'], 'args': row['args']} for row in book['cases']])
 
 
@@ -1535,24 +1702,48 @@ def hex_of(raw):
     return hashlib.sha256(raw).hexdigest()
 
 
+@functools.lru_cache(maxsize=None)
+@functools.cache
+def s2e_commands():
+    return load_module(S2E_COMMANDS, 's2e_commands')
+
+
 class Bed:
     """旧版の `bootstrap` が控えた、利用者の環境の 1 つ。"""
 
-    def __init__(self, checker, name, prepare=None):
+    def __init__(self, checker, name, prepare=None, bare=False, stops=False):
+        """`bare` は、loop-selftest と同じ、配布物だけの環境。`stops` は、控えを作る段階で止まることを確かめる。"""
         self.checker, self.base = checker, checker.work / name
         self.home, self.plugin, self.market, self.managed = self.base / 'home', self.base / 'plugin', self.base / 'market', self.base / 'managed'
-        self.config = self.home / '.claude'
+        self.config = self.base / 'config' if bare else self.home / '.claude'
+        self.user = self.config / 'settings.json'
         self.env = base_env(self.home)
-        self.build()
+        if bare:
+            self.env['CLAUDE_CONFIG_DIR'] = str(self.config)
+            self.build_bare()
+        else:
+            self.build()
         if prepare:
             prepare(self)
+        if stops:
+            done = checker.run(self.bootstrap(), self.env)
+            if done.returncode != 20 or done.stdout:
+                raise Mismatch(f'控えを作る段階で止まらない: {name}: {done.returncode} {done.stderr[-500:]!r}')
+            return
         run = json.loads(checker.child(self.bootstrap(), self.env))
         self.state, self.sha = Path(run['state']), run['sha256']
         self.value = json.loads(self.state.read_bytes())
         self.guard = self.state.parent / 'environment-guard.py'
         if self.guard.read_bytes() != GUARD.read_bytes() or self.value['guard_sha256'] != LEGACY_SHA256[GUARD]:
             raise Mismatch('控えのコピーが移植元と違う')
-        self.variants = 0
+        self.variants, self.lock = 0, threading.Lock()
+
+    def build_bare(self):
+        write(self.plugin / PLUGIN_JSON, '{"name": "dev-workflow"}')
+        write(self.plugin / 'skills/a/SKILL.md', '---\nname: a\ndescription: x\n---\n')
+        write(self.base / 'inventory.json', '[]')
+        for folder in (self.home, self.config / 'skills', self.managed):
+            folder.mkdir(parents=True, exist_ok=True)
 
     def build(self):
         skill = '---\nname: %s\ndescription: x\n---\n本文\n'
@@ -1562,7 +1753,7 @@ class Bed:
         write(self.plugin / 'skills/a/references/x.md', 'x')
         write(self.plugin / 'commands/c.md', 'c')
         write(self.plugin / 'agents/g.md', '---\nname: g\ndescription: x\n---\n')
-        write(self.config / 'settings.json', json.dumps({'permissions': {'allow': ['Read']}, 'skillOverrides': {'b': 'off'}, 'env': {'A': MARK}}))
+        write(self.config / 'settings.json', json.dumps({'permissions': {'allow': ['Bash(ls)', 'Read(docs/**)']}, 'skillOverrides': {'b': 'off'}, 'env': {'A': MARK}}))
         write(self.config / 'skills/s/SKILL.md', skill % 's')
         write(self.base / 'linked/SKILL.md', skill % 'linked')
         (self.config / 'skills/link').symlink_to(self.base / 'linked')
@@ -1586,10 +1777,11 @@ class Bed:
 
     def bootstrap(self):
         args = ['bootstrap', '--root', str(self.plugin), '--output', str(self.base / 'held'), '--inventory', str(self.base / 'inventory.json'), '--managed-dir', str(self.managed)]
-        if sys.platform == 'darwin':
+        if MAC:
             # Mac の `/etc` はリンクなので、既定の監視先だけを実パスへ置き換えた旧版で控える(コピーは元のまま)。
+            module = s2e_commands()
             wrapper = self.base / 'bootstrap.py'
-            wrapper.write_text(load_module(S2E_COMMANDS, 's2e_commands').OLD_PATCHED, encoding='utf-8')
+            wrapper.write_text(module.OLD_PATCHED.replace(module.REAL_ETC_LINE, f'real = {str(self.checker.real_etc)!r}'), encoding='utf-8')
             return [sys.executable, '-I', '-B', str(wrapper), str(GUARD), *args]
         return [sys.executable, '-I', '-B', str(GUARD), *args]
 
@@ -1622,10 +1814,11 @@ class Bed:
     def deep_state(self, op, shape, count, depth):
         folder = self.base / f'deep-{shape}-{count}'
         state = folder / 'environment.json'
-        if not folder.exists():
-            raw = self.state.read_bytes().rstrip()
-            write(state, raw[:-1] + b', "z": ' + driver.nested_json(shape, count, '0').encode() + b'}')
-            write(folder / 'environment-guard.py', self.guard.read_bytes())
+        with self.lock:  # 同じ控えを使う場面が、同時に作らないように
+            if not folder.exists():
+                raw = self.state.read_bytes().rstrip()
+                write(state, raw[:-1] + b', "z": ' + driver.nested_json(shape, count, '0').encode() + b'}')
+                write(folder / 'environment-guard.py', self.guard.read_bytes())
         return case(op, state=value_out(str(state)), expected=value_out(hex_of(state.read_bytes())), depth=depth)
 
 
@@ -1682,14 +1875,22 @@ def premise_rows(bed):
         yield from bed.variant_rows(having(guard_sha256=item, host_settings=None))
     # コピーだけの書き換え
     for copy in (b'', guard + b'\n', guard[:-1], guard.replace(b'host-settings', b'host-Settings', 1), b'x' * MAX_TEXT, pad(MAX_TEXT), pad(MAX_TEXT + 1)):
-        yield from bed.variant_rows(having(), copy)
+        yield from tagged(bed.variant_rows(having(), copy))
     locked = lambda target: (write(target, guard), target.chmod(0))
     for place in (lambda target: None, lambda target: target.symlink_to(bed.guard), lambda target: target.symlink_to('none'), os.mkfifo, lambda target: target.mkdir(), locked):
-        yield from bed.variant_rows(having(), place=place)
+        yield from tagged(bed.variant_rows(having(), place=place))
+
+
+def tagged(rows):
+    """コピーだけの書き換えの行の印(件数を分けて出すため)。"""
+    return [{**row, 'tag': 'コピーだけ'} for row in rows]
 
 
 # 前提の外の場面の件数(3 つの呼び出しずつ)。
-EXCLUDED_CASES = {'コピーの末尾に注釈を足して 4 MiB ちょうどにした': 3, 'コピーの末尾に、目印を書く処理を足した': 3, 'コピーを、目印を書いて別の値を返す物に替えた': 3, 'コピーを 4 MiB より大きくした': 3}
+EXCLUDED_CASES = {
+    'コピーの末尾に注釈を足して 4 MiB ちょうどにした': 3, 'コピーの末尾に、目印を書く処理を足した': 3, 'コピーを、目印を書いて別の値を返す物に替えた': 3,
+    'コピーを 4 MiB より大きくした': 3, '別の値を返すコピー(コマンド)': 3, '例外を出すコピー(コマンド)': 3, '目印のファイルを作るコピー(コマンド)': 3,
+}
 TOO_LARGE = '読み取りの上限を超える'
 
 
@@ -1840,7 +2041,15 @@ def scene_results(checker, scene):
     bed = Bed(checker, f'scene-{index}', prepare and (lambda bed: changed_tree(bed, prepare, name)))
     if change:
         changed_tree(bed, change, name)
-    return checker.pairs(bed.rows(), {**bed.env, **extra(bed)}, workers=1)
+    found = checker.pairs(bed.rows(), {**bed.env, **extra(bed)}, workers=1)
+    before = tree_marks(bed.base)
+    runs = bed_runs(bed, name, env=extra(bed))
+    with concurrent.futures.ThreadPoolExecutor(2 * len(runs)) as pool:
+        jobs = [(run, pool.submit(checker.launch, 'old', run), pool.submit(checker.launch, 'new', run)) for run in runs]
+        commands = [(run, old.result(), new.result()) for run, old, new in jobs]
+    if tree_marks(bed.base) != before:
+        raise Mismatch(f'組 E の場面の起動が、フォルダを変えた: {name}')
+    return found, commands
 
 
 def judge_scene(checker, name, found, wanted):
@@ -1887,7 +2096,7 @@ def body_rows(bed):
 
 
 def allowed_settings(files=(), **settings):
-    """直接の許可が検査を通る設定と、足す部品。元の控えの設定は `Read` を許すので、`component_policy` が途中で止まる。"""
+    """直接の許可が検査を通る設定と、足す部品。"""
     def prepare(bed):
         write(bed.config / 'settings.json', json.dumps({'permissions': {'allow': ['Bash(ls)', 'Read(docs/**)']}, 'skillOverrides': {'s': 'off'}, **settings}))
         for name, raw in files:
@@ -1905,6 +2114,7 @@ POLICY_SCENES = {
     '固定する値との競合': (allowed_settings(disableBundledSkills=False), False),
     '知らない skill を使う agent': (allowed_settings([('agents/q.md', front('skills: [zz]'))]), False),
     '知っている skill を使う agent': (allowed_settings([('agents/q.md', front('skills: [m]'))]), True),
+    '広い許可': (allowed_settings(permissions={'allow': ['Read']}), False),
     '許可の要る欄': (allowed_settings([('skills/w/SKILL.md', front('hooks: x'))]), False),
     '使えない公開名': (allowed_settings([('commands/k.md', front()), ('commands/K/SKILL.md', front('name: K k'))]), False),
     '広い allowed-tools': (allowed_settings([('skills/w/SKILL.md', front('allowed-tools: Bash(rm *)'))]), True),
@@ -1939,14 +2149,17 @@ def group_e(checker, bed):
     scenes += [(name, prepare, None, nothing, wanted) for name, (prepare, wanted) in PREPARED.items()]
     with concurrent.futures.ThreadPoolExecutor(WORKERS) as pool:
         results = pool.map(lambda item: scene_results(checker, (item[0], *item[1][:4])), enumerate(scenes))
-        for (name, *_, wanted), found in zip(scenes, results):
+        launched = []
+        for (name, *_, wanted), (found, commands) in zip(scenes, results):
             judge_scene(checker, name, found, wanted)
+            launched.append(commands)
+    group_changes(checker, launched)
     with concurrent.futures.ThreadPoolExecutor(WORKERS) as pool:
         for found in pool.map(lambda item: policy_scene(checker, item), enumerate(POLICY_SCENES.items())):
             for row, old, new in found:
                 checker.judge('E', row, old, new)
-    if checker.excluded != EXCLUDED_CASES:
-        raise Mismatch(f'比較の前提の外の件数が違う: {dict(checker.excluded)}')
+    for op, name in zip(STATE_OPS[1:], ('設定', '部品', 'digest')):
+        checker.copies[f'{name}(関数)'] += sum(checker.kinds['E', f'{op}(コピーだけ)'].values())
 
 
 # ---------------------------------------------------------------- 組 F
@@ -2015,27 +2228,1096 @@ def group_f(checker, bed):
     checker.compare('F(戻りの形)', list(shape_rows(bed)), bed.env)
 
 
+# ---------------------------------------------------------------- 組 G(コマンドの全体)
+
+# コマンドの 1 回の起動。`raw` は標準入力のバイト列(無ければ空)、`form` は `feed` の形(fd 0 の付け替え)。
+# `shown` は、旧版が標準出力に出す名前に印を入れた場面。
+Run = collections.namedtuple('Run', 'name args env raw form shown fresh', defaults=(None, None, False, False))
+PREFIX = 'ERROR [host-check] '
+
+
+def command_args(command, state, sha, *, user='/none', allow=(), classifier=False):
+    args = [command, '--state', str(state), '--expect-sha256', sha]
+    if command == 'grants':
+        args += ['--user-settings', str(user)] + ['--classifier'] * classifier
+    return args + [item for rule in allow for item in ('--allowed-tools', rule)]
+
+
+def bed_runs(bed, name, *, state=None, sha=None, allow=(), raw=None, env=None, commands=COMMANDS, **values):
+    """1 つの控えを、3 コマンドに渡す起動。"""
+    raw = init_stream([]) if raw is None else raw
+    return [Run(f'{name}/{command}', command_args(command, state or bed.state, sha or bed.sha, user=bed.user, allow=allow), {**bed.env, **(env or {})}, raw if command == 'init-sanitize' else None, **values)
+            for command in commands]
+
+
+def init_stream(names, mode='', result='deny'):
+    """loop-selftest のスタブが出す、起動時の出力。`mode` は `SELFTEST_INIT_MODE`、`result` は確認の結果の種類。"""
+    init = {'type': 'system', 'subtype': 'init', 'skills': names, 'account': {'id': MARK}, 'session_id': MARK}
+    denials = [{'tool_name': 'Write', 'tool_use_id': 'stub', 'tool_input': {'file_path': '/probe', 'content': MARK}}] if result == 'deny' else []
+    last = {'type': 'result', 'subtype': 'error' if result == 'autherr' else 'success', 'is_error': result == 'autherr', 'result': 'DENIED' if result == 'deny' else result, 'permission_denials': denials}
+    init.update({'wrong-type': {'skills': {}}, 'unknown': {'skills': [*names, 'unknown-native']}, 'duplicate-name': {'skills': ['repeat', 'repeat']}, 'large': {'account': {'id': 'x' * (5 * MIB)}}, 'extra': {'skills': [*names, 'mapped:hello']}}.get(mode, {}))
+    return json.dumps({'missing': [last], 'duplicate': [init, init, last], 'missing-result': [init]}.get(mode, [init, last])).encode()
+
+
+def reason_of(checker, outcome):
+    """起動の結果の種類。失敗の文からは、一時フォルダのパスを除く。"""
+    code, _, err = outcome
+    if code == 0:
+        return 'ok'
+    return err.decode('utf-8', 'replace').removeprefix(PREFIX).rstrip('\n').replace(str(checker.work), '…')
+
+
+def judge_run(checker, group, run, old, new):
+    """1 回の起動の、旧版と Rust の (終了コード, 標準出力, 標準エラー) を照らして数える。"""
+    if old != new:
+        raise Mismatch(f'組 {group} の {run.name} が違う\n引数 {show(run.args, 2000)}\n旧版 {str(old)[:1500]}\nRust {str(new)[:1500]}')
+    if old[0] not in (0, 20):
+        raise Mismatch(f'組 {group} の {run.name} の終了コードが、見込みと違う: {str(old)[:1500]}')
+    if MARK.encode() in new[2] or MARK.encode() in new[1] and not run.shown:
+        raise Mismatch(f'組 {group} の {run.name} の出力に、値の印が出た: {str(new)[:600]}')
+    if checker.outside_files(run.args[2], run.args[4]):
+        raise Mismatch(f'比較の前提の外の入力を、ふつうの比較に混ぜた: {run.name}')
+    checker.counts[group] += 1
+    checker.kinds[group, run.args[0]][reason_of(checker, old)] += 1
+
+
+def compare_runs(checker, group, bases, runs):
+    """`runs` を両方の側で流して照らす。前後で、`bases` の下のフォルダが変わらないことも確かめる。結果(旧版の側)を返す。"""
+    before = [tree_marks(base) for base in bases]
+    with concurrent.futures.ThreadPoolExecutor(SLOTS) as pool:
+        jobs = [(run, *(pool.submit(checker.launch, side, run) for side in ('old', 'new'))) for run in runs]
+        found = [(run, old.result(), new.result()) for run, old, new in jobs]
+    if [tree_marks(base) for base in bases] != before:
+        raise Mismatch(f'組 {group} の起動が、フォルダを変えた')
+    for run, old, new in found:
+        judge_run(checker, group, run, old, new)
+    return [old for _, old, _ in found]
+
+
+# ---- 旧テストの場面
+
+# 重い順。並べて流すときに、最後に 1 つだけ残らないように先に始める。
+HEAVY_TESTS = ('DirectAllowTests.test_file_component_routes_and_scoped_controls', 'DirectAllowTests.test_selected_marketplace_routes_reach_shared_validator', 'DirectAllowTests.test_settings_types_are_strict_at_all_sources',
+               'DirectAllowTests.test_bare_held_sources_rejected_despite_deny', 'GrantsTests.test_odd_settings_shapes_stop_with_the_contract')
+
+
+def group_old_tests(checker):
+    """旧テストの「コマンドの場面」の全部を動かし、テストが呼ぶ 3 コマンドを、同じ引数・同じ環境で Rust と照らす。"""
+    wanted = json.loads(CASES_JSON.read_text(encoding='utf-8'))['tests']['コマンドの場面']
+    heavy = [name for name in HEAVY_TESTS if name in wanted]
+    rest = [name for name in wanted if name not in heavy]
+    chunks = [[name] for name in heavy] + [rest[start::6] for start in range(6)]
+    real_etc = str(checker.real_etc) if MAC else ''
+    env = {**base_env(checker.home), 'TMPDIR': str(checker.work)}
+
+    def one(names):
+        argv = [sys.executable, '-I', '-B', str(DRIVER), 'tests', str(OLD_TESTS), str(checker.fixture), real_etc, *names]
+        return [json.loads(line) for line in checker.child(argv, env).splitlines()]
+    with concurrent.futures.ThreadPoolExecutor(SLOTS) as pool:
+        replies = [reply for found in pool.map(one, chunks) for reply in found]
+    judge_old_tests(checker, replies, wanted)
+
+
+def judge_old_tests(checker, replies, wanted):
+    if sorted(reply['test'] for reply in replies) != sorted(wanted):
+        raise Mismatch('旧テストの結果が足りない')
+    for reply in replies:
+        name = reply['test']
+        if reply['problem']:
+            raise Mismatch(f'旧テスト {name} が通らない: {reply["problem"][0][-1500:]}')
+        for command, old, new, same in reply['calls']:
+            if old != new:
+                raise Mismatch(f'旧テスト {name} の {command} が違う\n旧版 {old[0]} {bytes.fromhex(old[1])[:600]!r} {bytes.fromhex(old[2])[:600]!r}\nRust {new[0]} {bytes.fromhex(new[1])[:600]!r} {bytes.fromhex(new[2])[:600]!r}')
+            if not same:
+                raise Mismatch(f'旧テスト {name} の {command} が、フォルダを変えた')
+            checker.counts['G(旧テスト)'] += 1
+            checker.kinds['G(旧テスト)', command][reason_of(checker, (old[0], b'', bytes.fromhex(old[2])))] += 1
+    found = {reply['test']: dict(sorted(collections.Counter(command for command, *_ in reply['calls']).items())) for reply in replies}
+    if found != wanted:
+        raise Mismatch('旧テストのコマンドの起動の数が、固定した値と違う: ' + json.dumps({name: runs for name, runs in found.items() if runs != wanted[name]}))
+    checker.scenes = len(replies)
+
+
+# ---- loop-selftest の場面
+
+def files(texts, inventory=None):
+    """控えの環境に、ファイルを足す準備。パスは控えの環境のフォルダから。`{base}` は、そのフォルダに替わる。"""
+    def prepare(bed):
+        for name, raw in texts.items():
+            write(bed.base / name, raw.replace('{base}', str(bed.base)))
+        if inventory:
+            write(bed.base / 'inventory.json', json.dumps([{'scope': 'user', 'enabled': True, **item, 'installPath': str(bed.base / item['installPath'])} for item in inventory]))
+    return prepare
+
+
+def also(*steps):
+    return lambda bed: [step(bed) for step in steps] and None
+
+
+def link(path, target):
+    def prepare(bed):
+        (bed.base / path).parent.mkdir(parents=True, exist_ok=True)
+        (bed.base / path).symlink_to(bed.base / target)
+    return prepare
+
+
+def skill_text(name, line):
+    return f'---\nname: {name}\ndescription: h34\n{line}\n---\nbody\n'
+
+
+WRITERS = ('Read', 'Grep', 'Glob', 'Write', 'Edit', 'NotebookEdit', 'MultiEdit')
+SCOPED = ('Read(docs/**)',)
+PROOF_ALLOW = ('Read(docs/**)', 'Glob(src/**)', 'Read(report:2026.txt)', 'Read(docs/report$2026.txt)')
+INIT_MODES = ('missing', 'duplicate', 'wrong-type', 'unknown', 'duplicate-name', 'missing-result', 'large')
+
+
+def loop_scenes():
+    """場面の名前 → (控えの名前, 控える前の準備, 旧版で止まる所, 設定)。同じ控えの名前の場面は、控えを 1 つだけ作って使う。
+
+    旧版で止まる所は、`loop.sh` が呼ぶ順(`component-policy`・`grants`・`init-sanitize`)で最初に失敗するコマンド。
+    `控え` は、控えを作る段階で止まる場面。None は 3 つとも通る。設定は、`allow`(CLI の許可)・`mode` と `result`
+    (起動時の出力)・`env`(照合のときだけの環境変数)・`change`(控えた後の変更)。
+    """
+    scenes = {}
+
+    def add(name, prepare=None, stops=None, bed=None, **options):
+        scenes[name] = (bed or name, prepare, stops, options)
+    settings = lambda value, path='config/settings.json': files({path: json.dumps(value)})
+    allow = lambda rule: {'permissions': {'allow': [rule]}}
+    add('host/正常')
+    for result in ('allow', 'autherr', 'noattempt'):
+        add(f'host/確認の結果 {result}', bed='host/正常', result=result)
+    add('h34/許可に含まれる skill', files({'config/skills/reader/SKILL.md': skill_text('reader', 'allowed-tools: Read(docs/**)')}), allow=SCOPED)
+    add('h34/権限を足す skill', files({'config/skills/runner/SKILL.md': skill_text('runner', 'allowed-tools: Bash(node:*)')}), 'grants', allow=SCOPED)
+    add('h34/権限を足す command', files({'config/commands/w.md': '---\nallowed-tools: Write\n---\n'}), 'grants')
+    rescue = {'plug/commands/rescue.md': '---\ndescription: x\nallowed-tools: Bash(node:*), AskUserQuestion\n---\n'}
+    add('h34/有効な plugin', files(rescue, [{'id': 'codex', 'version': '1.0', 'installPath': 'plug'}]), 'grants')
+    add('h34/無効の plugin', files(rescue, [{'id': 'codex', 'version': '1.0', 'enabled': False, 'installPath': 'plug'}]))
+    status = files({'config/skills/status/SKILL.md': skill_text('status', 'allowed-tools: Bash(git status)')})
+    add('h34/同じ exact', status, allow=('Bash(git status)',))
+    add('h34/違う exact', bed='h34/同じ exact', stops='grants', allow=('Bash(git status --short)',))
+    clone = files({'clone/do-task/SKILL.md': skill_text('do-task', 'allowed-tools: Read(docs/**)'), 'clone/evil/SKILL.md': skill_text('evil', 'allowed-tools: Bash(rm *)')})
+    add('h34/導入のリンク', also(clone, link('config/skills/do-task', 'clone/do-task')), allow=SCOPED)
+    add('h34/権限を足すリンク先', also(clone, link('config/skills/do-task', 'clone/do-task'), link('config/skills/evil', 'clone/evil')), 'grants', allow=SCOPED)
+    add('h34/FIFO', lambda bed: os.mkfifo(bed.config / 'skills/pipe.md'), '控え')
+    add('h34/内側のリンク', also(clone, files({'config/skills/in/SKILL.md': skill_text('in', 'allowed-tools: Read(docs/**)')}), link('config/skills/in/other.md', 'clone/evil/SKILL.md')), '控え')
+    for key in ('CLAUDE_CONFIG_DIR', 'HOME', 'XDG_CONFIG_HOME', 'CLAUDE_CODE_SIMPLE', 'CLAUDE_CODE_SAFE_MODE', 'CLAUDE_CODE_SHELL_PREFIX'):
+        add(f'h50/設定の env {key}', settings({'env': {key: MARK}}), 'component-policy')
+    add('h50/設定の補助', settings({'policyHelper': MARK}), 'component-policy')
+    for key in ('CLAUDE_CODE_REMOTE_SETTINGS_PATH', 'CLAUDE_CODE_MANAGED_SETTINGS_PATH', 'CLAUDE_CODE_MOCK_REMOTE_SETTINGS'):
+        add(f'h50/起動の環境 {key}', bed='host/正常', env={key: MARK})
+        add(f'h50/空の環境 {key}', bed='host/正常', env={key: ''})
+    for name, env in (('CLAUDE_CONFIG_DIR が相対', {'CLAUDE_CONFIG_DIR': 'relative'}), ('CLAUDE_CONFIG_DIR が空', {'CLAUDE_CONFIG_DIR': ''}), ('HOME が相対', {'HOME': 'relative'})):
+        add(f'h50/照合のときの {name}', bed='host/正常', env=env)
+        add(f'h50/控えるときの {name}', lambda bed, env=env: bed.env.update(env), '控え')
+    add('h50/管理者の設定の分割', settings({'env': {'CLAUDE_CODE_SAFE_MODE': MARK}}, 'managed/managed-settings.d/a.json'), 'component-policy')
+    add('h50/受け取った設定', settings({'env': {'CLAUDE_CODE_SHELL_PREFIX': MARK}}, 'config/remote-settings.json'), 'component-policy')
+    add('h46/skill の hook', files({'config/skills/one/SKILL.md': f'---\nhooks:\n  PreToolUse: [{{command: {MARK}}}]\n---\nbody\n'}), 'component-policy')
+    add('h46/agent の権限', files({'config/agents/unsafe.md': '---\npermissionMode: bypassPermissions\n---\nbody\n'}), 'component-policy')
+    add('h46/管理者の skill', files({'managed/.claude/skills/one/SKILL.md': '---\nallowed-tools: Bash\n---\nbody\n'}), 'grants')
+    add('h46/固定する設定との競合', settings({'syncClaudeAiSkills': True}), 'component-policy')
+    normal = also(files({'config/skills/doctor/SKILL.md': '---\nname: doctor\nuser-invocable: false\n---\nplain\n', 'target/SKILL.md': '---\nname: linked\n---\nplain\n', 'managed/.claude/skills/team/review/SKILL.md': '---\nname: review\n---\nplain\n',
+                         'managed/.claude/agents/reader.md': '---\nname: reader\ntools: Read, Grep, Glob\n---\nplain\n'}), link('middle', 'target'), link('config/skills/linked', 'middle'))
+    add('h46/正常', normal)
+    for mode in INIT_MODES:
+        add(f'h46/不正な init {mode}', bed='h46/正常', stops='init-sanitize', mode=mode)
+    add('h46/本文を変えて控え直す', also(normal, lambda bed: write(bed.base / 'target/SKILL.md', '---\nname: linked\n---\nplain\n\nchanged\n')))
+    active = [{'id': 'h46-local', 'installPath': 'active'}]
+    local = lambda **more: json.dumps({'name': 'h46-local', **more})
+    hook = {'PreToolUse': [{'command': MARK}]}
+    add('h46/有効な plugin の manifest の hook', files({f'active/{PLUGIN_JSON}': local(hooks=hook)}, active), 'component-policy')
+    add('h46/有効な plugin の module', files({f'active/{PLUGIN_JSON}': local(modules=['./run.js'])}, active), 'component-policy')
+    add('h46/有効な plugin の既定の hook', files({f'active/{PLUGIN_JSON}': local(), 'active/hooks/hooks.json': json.dumps({'hooks': hook})}, active), 'component-policy')
+    add('h46/有効な plugin が安全', files({f'active/{PLUGIN_JSON}': local(), 'active/skills/safe/SKILL.md': '---\nname: safe\n---\nplain\n'}, active))
+    add('h46/有効な plugin の本文を変えて控え直す', files({f'active/{PLUGIN_JSON}': local(), 'active/skills/safe/SKILL.md': '---\nname: safe\n---\nplain\n\nchanged\n'}, active))
+    fixed = bytes.fromhex(driver.HOOKS_HEX).decode()
+    others = {f'{{}}hooks/{name}': (ROOT / 'plugins/dev-workflow/hooks' / name).read_text(encoding='utf-8') for name in ('tool-versions.sh', 'tool-requirements.tsv')}
+    own = lambda root, raw=fixed: {f'{root}/hooks/hooks.json': raw, **{name.replace('{}', f'{root}/'): body for name, body in others.items()}}
+    add('h46/自身の決まった hook', files(own('plugin')))
+    add('h46/自身の hook の写し', files({**own('plugin'), **own('active'), f'active/{PLUGIN_JSON}': local()}, active), 'component-policy')
+    add('h46/自身の hook の字面が違う', files(own('plugin', fixed + '\n')), 'component-policy')
+    folder = {f'{PLUGIN_JSON}': '{"name":"safe-plugin","mcpServers":{"safe":{"command":"must-not-start"}}}', 'SKILL.md': 'root skill\n', 'skills/nested/SKILL.md': 'nested skill\n'}
+    at = lambda root, identity, path: files({f'{root}/{name}': raw for name, raw in folder.items()}, [{'id': identity, 'installPath': path}])
+    add('h46skillsdir/正常', at('config/skills/local', 'safe-plugin@skills-dir', 'config/skills/local'))
+    chain = lambda identity, path: also(at('target', identity, path), link('middle', 'target'), link('config/skills/local', 'middle'))
+    add('h46skillsdir/多段のリンク', chain('safe-plugin@skills-dir', 'config/skills/local'))
+    add('h46skillsdir/name', chain('wrong@skills-dir', 'config/skills/local'), '控え')
+    add('h46skillsdir/outside', chain('safe-plugin@skills-dir', 'target'), '控え')
+    add('h46skillsdir/unknown', chain('safe-plugin@unknown', 'config/skills/local'), '控え')
+    plain = files({'config/skills/plain/SKILL.md': 'plain\n'})
+    add('h46recheck/正常', plain)
+    add('h46recheck/控えた後の変更', plain, 'component-policy', change=lambda bed: write(bed.config / 'skills/plain/SKILL.md', 'plain\nchanged\n'))
+    commands = {'allowed-tools': {'content': 'plain', 'allowedTools': ['Bash']}, 'content': {'content': '---\nallowed-tools: Bash\n---\nplain'}, 'safe': {'content': 'plain'}, 'source': {'source': './private/from-map.md'}}
+    for mode, command in commands.items():
+        entries = [{'name': 'mapped', 'source': './mapped', 'strict': False, 'commands': {'hello': command}}, {'name': 'inactive', 'source': './absent', 'hooks': hook}]
+        texts = {'market/.claude-plugin/marketplace.json': json.dumps({'plugins': entries}), 'config/plugins/known_marketplaces.json': '{"m": {"installLocation": "{base}/market"}}',
+                 'config/plugins/installed_plugins.json': '{"plugins": {"mapped@m": [{"scope": "user", "installPath": "{base}/installed"}]}}'}
+        for root in ('market/mapped', 'installed'):
+            texts.update({f'{root}/{PLUGIN_JSON}': '{"name":"mapped"}', f'{root}/private/from-map.md': 'plain\n'})
+        passes = mode in ('safe', 'source')
+        add(f'h46market/{mode}', files(texts, [{'id': 'mapped@m', 'version': '1', 'installPath': 'installed'}]), None if passes else 'grants')
+        if passes:
+            add(f'h46market/{mode} の init に余分な名前', bed=f'h46market/{mode}', stops='init-sanitize', mode='extra')
+    for tool in WRITERS:
+        for rule in (tool, f'{tool}(*)'):
+            add(f'h47/CLI {rule}', bed='host/正常', stops='component-policy', allow=(rule,))
+            add(f'h47/設定 {rule}', settings({'permissions': {'allow': [rule], 'deny': [rule], 'ask': [rule]}}), 'component-policy')
+            add(f'h47enterprise/{rule}', files({'managed/.claude/commands/nested/one.md': f'---\nallowed-tools: {rule}\n---\nbody\n'}), 'grants')
+        add(f'h47/有効な plugin {tool}', files({f'active/{PLUGIN_JSON}': '{"name":"h47-active"}', 'active/commands/one.md': f'---\nallowed-tools: {tool}(*)\n---\nbody\n'}, [{'id': 'h47-active', 'installPath': 'active'}]), 'grants')
+    for name, path in (('cache', 'config/remote-settings.json'), ('managed', 'managed/managed-settings.json'), ('dropin', 'managed/managed-settings.d/one.json')):
+        add(f'h47/{name}', settings(allow('Read(*)'), path), 'component-policy')
+    for rule in ('Read (*)', 'Read( * )', f'Read(file_path:{MARK})', f'Edit(new_string:{MARK})', 'Read()', 'Read((docs/**))'):
+        add(f'h47/あいまい {rule}', bed='host/正常', stops='component-policy', allow=(rule,))
+    add('h47enterprise/hook', files({'managed/.claude/commands/nested/one.md': f'---\nhooks: {{PreToolUse: [{{command: {MARK}}}]}}\n---\nbody\n'}), 'component-policy')
+    scoped = {'managed/.claude/commands/nested/one.md': '---\nallowed-tools: Read(docs/**)\n---\nenterprise\n', 'config/commands/nested/one.md': 'personal\n'}
+    add('h47enterprise/正常', files(scoped), allow=SCOPED)
+    add('h47enterprise/本文を変えて控え直す', files({**scoped, 'managed/.claude/commands/nested/one.md': '---\nallowed-tools: Read(docs/**)\n---\nenterprise\n\nchanged\n'}), allow=SCOPED)
+    for name, rules in (('正常', PROOF_ALLOW), ('add', (*PROOF_ALLOW, 'Edit(src/**)')), ('remove', ()), ('scope', ('Read(other/**)',))):
+        add(f'h47proof/CLI {name}', bed='host/正常', allow=rules)
+    add('h47proof/設定を足す', settings(allow('Read(notes/**)')), allow=PROOF_ALLOW)
+    add('h47proof/設定だけ', bed='h47proof/設定を足す')
+    add('h47proof/設定の scope', settings(allow('Read(other/**)')), allow=PROOF_ALLOW)
+    add('h47proof/控えた後の設定の変更', settings(allow('Read(notes/**)')), 'component-policy', change=lambda bed: write(bed.config / 'settings.json', json.dumps(allow('Read(**)'))))
+    return scenes
+
+
+def loop_lines(source, sections):
+    """loop-selftest の節ごとの、起動の行と `for` の行。"""
+    found, section = {name: [] for name in sections}, None
+    for line in source.splitlines():
+        if line.startswith('if want '):
+            name = line.split()[2].rstrip(';')
+            section = name if name in found else None
+        elif line == 'fi':
+            section = None
+        elif section and line.split()[:1] and line.split()[0] in ('run_loop', 'h46_early', 'h50_rejected', 'h50_path_rejected', 'for'):
+            found[section].append(line.strip())
+    return found
+
+
+def check_loop_lines(book, source, scenes):
+    """節の行と場面の対応の一覧の確かめ。(行の数, 対象外の行の数) を返す。"""
+    found = loop_lines(source, book)
+    used, outside = set(), 0
+    for section, rows in book.items():
+        lines = [line for line, _ in rows]
+        if not lines or lines != found[section]:
+            raise Mismatch(f'loop-selftest の節 {section} と、場面の対応の一覧が違う: 一覧に無い行 {[line for line in found[section] if line not in lines]}・節に無い行 {[line for line in lines if line not in found[section]]}(順と数も見る)')
+        for line, target in rows:
+            if isinstance(target, str):
+                if not target:
+                    raise Mismatch(f'loop-selftest の節 {section} の行に、理由が無い: {line}')
+                outside += 1
+                continue
+            unknown = [name for name in target if name not in scenes]
+            if unknown or not target:
+                raise Mismatch(f'loop-selftest の節 {section} の行の場面が無い: {line}: {unknown}')
+            used.update(target)
+    if used != set(scenes):
+        raise Mismatch(f'loop-selftest のどの行にも結び付かない場面: {sorted(set(scenes) - used)}')
+    return sum(map(len, book.values())), outside
+
+
+def loop_bed(checker, item):
+    """控えを 1 つ作り、その控えを使う場面を全部流す。戻りは (場面, 起動, 旧版, Rust) の列。"""
+    index, scenes = item
+    (_, prepare, stops, _), *_ = scenes.values()
+    bed = Bed(checker, f'loop-{index}', prepare, bare=True, stops=stops == '控え')
+    found = []
+    for name, (_, _, stops, options) in scenes.items():
+        if stops == '控え':
+            found.append((name, None, None, None))
+            continue
+        if 'change' in options:
+            changed_tree(bed, options['change'], name)
+        before = tree_marks(bed.base)
+        values = {'allow': options.get('allow', ()), 'env': options.get('env')}
+        policy, grants = bed_runs(bed, name, commands=COMMANDS[1::-1], **values)
+        rows = [(name, run, checker.launch('old', run), checker.launch('new', run)) for run in (policy, grants)]
+        code, out, _ = rows[0][2]
+        names = json.loads(out)['public_names'] if code == 0 else []
+        run, = bed_runs(bed, name, commands=COMMANDS[2:], raw=init_stream(names, options.get('mode'), options.get('result', 'deny')), **values)
+        found += [*rows, (name, run, checker.launch('old', run), checker.launch('new', run))]
+        if tree_marks(bed.base) != before:
+            raise Mismatch(f'loop-selftest の場面が、フォルダを変えた: {name}')
+    return found
+
+
+def wrong_stops(codes, scenes):
+    """旧版で止まる所が、期待と違う場面。`codes` は場面ごとの `component-policy`・`grants`・`init-sanitize` の終了コード。"""
+    wrong = []
+    for name, (_, _, stops, _) in scenes.items():
+        if stops != '控え':
+            policy, grants, init = codes[name]
+            good = {None: (policy, grants, init) == (0, 0, 0), 'component-policy': policy == 20 and init == 20, 'grants': (policy, grants, init) == (0, 20, 0), 'init-sanitize': (policy, grants, init) == (0, 0, 20)}[stops]
+            if not good:
+                wrong.append(f'{name}: {codes[name]}(期待 {stops})')
+    return wrong
+
+
+def group_loop(checker):
+    scenes = loop_scenes()
+    book = json.loads(CASES_JSON.read_text(encoding='utf-8'))['loop']
+    lines, outside = check_loop_lines(book, LOOP_SELFTEST.read_text(encoding='utf-8'), scenes)
+    beds = collections.defaultdict(dict)
+    for name, scene in scenes.items():
+        beds[scene[0]][name] = scene
+    with concurrent.futures.ThreadPoolExecutor(SLOTS) as pool:
+        found = [row for rows in pool.map(lambda item: loop_bed(checker, item), enumerate(beds.values())) for row in rows]
+    codes = collections.defaultdict(list)
+    for name, run, old, new in found:
+        if run is None:
+            checker.counts['G(控えで止まる)'] += 1
+            continue
+        judge_run(checker, 'G(loop)', run, old, new)
+        codes[name].append(old[0])
+    # 旧版を使い回した結果が、素の起動と同じこと(通る場面と、コマンドごとに止まる場面)。
+    chosen = [item for item in found if item[0] in ('host/正常', 'h34/権限を足す skill', 'h46/skill の hook', 'h46/不正な init unknown', 'h46/正常')]
+    plain = [checker.launch('old', run, flags=('-I', '-B')) for _, run, _, _ in chosen]
+    if len(chosen) != 15 or plain != [old for _, _, old, _ in chosen]:
+        raise Mismatch('旧版を使い回した結果が、素の起動と違う')
+    wrong = wrong_stops(codes, scenes)
+    if wrong:
+        raise Mismatch('loop-selftest の場面の、旧版の結果が違う: ' + '・'.join(wrong))
+    print(f'loop-selftest の節 {len(book)}・行 {lines}(場面に結び付けた {lines - outside}・理由を書いて外した {outside})・場面 {len(scenes)}')
+
+
+# ---- 控えた後と、読み取りの途中の変更
+
+# 組 E の環境の場面で、3 コマンドが出す失敗の文の全部。
+CHANGE_REASONS = {
+    'component-policy': {**dict.fromkeys(('component が UTF-8 でない', 'hooks-disabled'), 1), 'component の保持 reader を検査できない': 19, 'host-settings': 5, 'host-settings の reader を検査できない': 7, 'ok': 10, '配布物または利用者の設定の内容が変わった': 7},
+    'grants': {**dict.fromkeys(('component が UTF-8 でない', 'hooks-disabled'), 1), 'host-settings': 5, 'host-settings の reader を検査できない': 9, 'ok': 10, '控えた時から component の実体が変わった': 17, '配布物または利用者の設定の内容が変わった': 7},
+    'init-sanitize': {**dict.fromkeys(('component が UTF-8 でない', 'hooks-disabled'), 1), 'component の保持 reader を検査できない': 19, 'host-settings': 5, 'host-settings の reader を検査できない': 7, 'init の公開 skill 名が検査済み component と違う': 10,
+                      '配布物または利用者の設定の内容が変わった': 7},
+}
+
+
+def group_changes(checker, scenes):
+    """組 E の環境の場面の控えを使って、3 コマンドを比べた結果。"""
+    for found in scenes:
+        for run, old, new in found:
+            judge_run(checker, 'G(変化)', run, old, new)
+    check_reasons(checker, 'G(変化)', CHANGE_REASONS)
+
+
+def check_reasons(checker, group, wanted):
+    """旧版が出した失敗の文と、コマンドごとの件数を、固定の表と照らす。"""
+    found = {command: dict(sorted(kinds.items())) for (name, command), kinds in sorted(checker.kinds.items()) if name == group}
+    if found != wanted:
+        raise Mismatch(f'{group} の、旧版の結果の種類が違う: {json.dumps(found, ensure_ascii=False)}\n期待 {json.dumps(wanted, ensure_ascii=False)}')
+
+
+# 読み取りの途中の変更: 名前 → (地点(地点の種類, 前か後, 数え方), 動作)。数え方は、何番目の読み取り(0 から)と、
+# 1 回の読み取りで開く回数から、差し込む回を返す。`open` は `/` から 1 段ずつ数え、`read` と `fstat` は 2 回ずつ。
+INJECTIONS = {
+    '見る前に消す': (('open', 'before', lambda index, opens: index * opens + 1), [('remove', {})], 'gone'),
+    '見る前にリンクへ': (('open', 'before', lambda index, opens: index * opens + 1), [('remove', {}), ('symlink', {'to': '{spare}'})], '通常ファイルでない'),
+    '見る前に書き換える': (('open', 'before', lambda index, opens: index * opens + 1), [('write', {'data_hex': b'{}'.hex()})], 'digest'),
+    '見る前に権限を外す': (('open', 'before', lambda index, opens: index * opens + 1), [('chmod', {'mode': 0})], 'denied'),
+    '開く前に足す': (('open', 'before', lambda index, opens: (index + 1) * opens), [('append', {'data_hex': '20'})], '開く間に変わった'),
+    '開く前に差し替える': (('open', 'before', lambda index, opens: (index + 1) * opens), [('rename', {'path': '{spare}', 'to': '{path}'})], '開く間に変わった'),
+    '開いた後に足す': (('open', 'after', lambda index, opens: (index + 1) * opens), [('append', {'data_hex': '20'})], '開く間に変わった'),
+    '読む前に縮める': (('read', 'before', lambda index, opens: 2 * index + 1), [('truncate', {'len': 10})], '読み取り中に短くなった'),
+    '読んだ後に足す': (('read', 'after', lambda index, opens: 2 * index + 1), [('append', {'data_hex': '20'})], '読み取り中に大きくなった'),
+    '読んだ後に触る': (('read', 'after', lambda index, opens: 2 * index + 2), [('touch', {'mtime_ns': 10 ** 18})], '読み取り中に変わった'),
+    '読む前の SIGINT': (('read', 'before', lambda index, opens: 2 * index + 1), [('sigint', {})], None),
+}
+STATE_FILE, GUARD_FILE = 'environment.json', 'environment-guard.py'
+# コマンドごとの、控えの側の読み取りの順。`component-policy` と `init-sanitize` は、部品・設定・digest の順に、控えとコピーを読む。
+READS = {'component-policy': (STATE_FILE, GUARD_FILE) * 3, 'init-sanitize': (STATE_FILE, GUARD_FILE) * 3, 'grants': (STATE_FILE,) + (STATE_FILE, GUARD_FILE) * 2}
+
+
+def injected_run(checker, bed, folder, command, index, name):
+    """1 つの場面。側ごとに、同じパスの控えのフォルダを作り直して流す。戻りは (起動, 旧版, Rust)。"""
+    (site, phase, count), actions, _ = INJECTIONS[name]
+    path, spare = folder / READS[command][index], folder / 'spare'
+    fill = lambda value: value.replace('{path}', str(path)).replace('{spare}', str(spare)) if isinstance(value, str) else value
+    at = [{'site': site, 'phase': phase, 'n': count(index, len(path.parts)), 'action': action, 'path': str(path), **{key: fill(value) for key, value in more.items()}} for action, more in actions]
+    label = f'{command}/{index + 1} 番目の読み取り({READS[command][index]})/{name}'
+    run, = bed_runs(bed, label, state=folder / STATE_FILE, commands=(command,), env={'R4H_CONTRACT_AT': json.dumps(at)})
+    sides, trees = [], []
+    for side in ('old', 'new'):
+        shutil.rmtree(folder, ignore_errors=True)
+        folder.mkdir()
+        for target in (folder / STATE_FILE, folder / GUARD_FILE):
+            shutil.copyfile(bed.state.parent / target.name, target)
+        shutil.copyfile(bed.state.parent / path.name, spare)
+        sides.append(checker.launch(side, run, wrap=True))
+        trees.append({item.name: (item.lstat().st_mode, os.readlink(item) if item.is_symlink() else item.read_bytes() if item.lstat().st_mode & 0o400 else b'') for item in folder.iterdir()})
+    if trees[0] != trees[1]:
+        raise Mismatch(f'差し込みの後のフォルダが、旧版と Rust で違う: {run.name}')
+    return run, *sides
+
+
+def judge_interrupt(checker, group, run, old, new):
+    """待つ間か読み取りの途中の `SIGINT`。信号で終わること・それまでの出力・最後の行だけを比べる(呼び出しの履歴は比べない)。"""
+    parts = []
+    for code, out, err in (old, new):
+        head, _, _ = err.partition(b'Traceback (most recent call last):\n')
+        lines = err.rstrip(b'\n').rsplit(b'\n', 1)
+        if code != -signal.SIGINT or lines[-1] != b'KeyboardInterrupt':
+            raise Mismatch(f'{group} の {run.name} が、SIGINT で終わっていない: {code} {err[-300:]!r}')
+        parts.append((out, head if head != err else b''))
+    if parts[0] != parts[1] or MARK.encode() in new[2]:
+        raise Mismatch(f'{group} の {run.name} の、SIGINT までの出力が違う: {parts}')
+    checker.counts[group] += 1
+    checker.kinds[group, run.args[0]]['SIGINT'] += 1
+
+
+def injected_reason(name, command, index):
+    """差し込みの場面の、旧版の失敗の文。"""
+    kind, target = INJECTIONS[name][2], READS[command][index]
+    if kind == 'digest':
+        # `grants` は、設定・部品の順に読む(最初に控えだけを読む)。
+        call = (1, 0)[index // 2 - 1] if command == 'grants' else index // 2
+        return '環境の控えが保持値と一致しない' if target == STATE_FILE else GUARD_MISMATCH[call]
+    if kind == 'gone':
+        return f"検査を完了できない(FileNotFoundError: [Errno 2] No such file or directory: '{target}')"
+    if kind == 'denied':
+        return f"検査を完了できない(PermissionError: [Errno 13] Permission denied: '{target}')"
+    return kind
+
+
+# コピーの SHA-256 が合わないときの文(部品・設定・digest の順)。
+GUARD_MISMATCH = ('component の保持 reader が保持値と違う', 'host-settings の reader が保持値と違う', 'component の保持 reader が保持値と違う')
+
+
+def group_injections(checker, bed):
+    items = [(command, index, name) for command in COMMANDS for index in range(len(READS[command])) for name in INJECTIONS
+             # `init-sanitize` は `component-policy` と同じ経路を通るので、書き換えと SIGINT だけを見る。
+             if command != 'init-sanitize' or name in ('見る前に書き換える', '読む前の SIGINT')]
+    with concurrent.futures.ThreadPoolExecutor(SLOTS) as pool:
+        found = list(pool.map(lambda item: injected_run(checker, bed, bed.base / f'inject-{item[0]}', *item[1]), enumerate(items)))
+    for (command, index, name), (run, old, new) in zip(items, found):
+        if INJECTIONS[name][2] is None:
+            judge_interrupt(checker, 'G(差し込み)', run, old, new)
+            continue
+        judge_run(checker, 'G(差し込み)', run, old, new)
+        if reason_of(checker, old) != injected_reason(name, command, index):
+            raise Mismatch(f'差し込みの場面の、旧版の結果が違う: {run.name}: {reason_of(checker, old)}(期待 {injected_reason(name, command, index)})')
+    checker.copies['digest(コマンド)'] += sum(READS[command][index] == GUARD_FILE and index == 5 and name == '見る前に書き換える' for command, index, name in items)
+
+
+# ---- 書き換えたコピー
+
+def copy_changes(bed):
+    """コピーだけの書き換え(`guard_sha256` は元のまま): (名前, 中身, 置き方)。"""
+    guard = GUARD.read_bytes()
+    pad = lambda size: guard + b'#' * (size - len(guard) - 1) + b'\n'
+    yield from (('空', b'', None), ('末尾に改行', guard + b'\n', None), ('末尾を削る', guard[:-1], None), ('1 文字を変える', guard.replace(b'host-settings', b'host-Settings', 1), None), ('別の 4 MiB', b'x' * MAX_TEXT, None), ('4 MiB ちょうど', pad(MAX_TEXT), None),
+                ('4 MiB と 1 バイト', pad(MAX_TEXT + 1), None))
+    yield from (('無い', None, lambda target: None), ('リンク', None, lambda target: target.symlink_to(bed.guard)), ('切れたリンク', None, lambda target: target.symlink_to('none')), ('FIFO', None, os.mkfifo), ('フォルダ', None, lambda target: target.mkdir()),
+                ('権限が無い', None, lambda target: (write(target, guard), target.chmod(0))))
+
+
+# 前提の外の場面: 名前 → (コピーに足すか替える処理, 旧版で変わるか)。目印は、どれも旧版でだけ作られる。
+OUTSIDE_COMMANDS = ('別の値を返すコピー', '例外を出すコピー', '目印のファイルを作るコピー')
+
+
+def group_copies(checker, bed):
+    runs = [run for name, copy, place in copy_changes(bed) for state, sha in [bed.variant(having(), copy, place)] for run in bed_runs(bed, f'コピーだけの書き換え: {name}', state=state, sha=sha)]
+    for run, (code, *_) in zip(runs, compare_runs(checker, 'G(コピー)', [bed.base], runs)):
+        if code != 20:
+            raise Mismatch(f'書き換えたコピーを、旧版が拒まない: {run.name}')
+        checker.copies['設定(コマンド)' if run.args[0] == 'grants' else '部品(コマンド)'] += 1
+    names = json.loads(checker.launch('old', bed_runs(bed, '元', commands=COMMANDS[1:2])[0])[1])['public_names']
+    raw = init_stream(names)
+    normal = [checker.launch('old', run) for run in bed_runs(bed, '元', raw=raw)]
+    if [code for code, *_ in normal] != [0, 0, 0]:
+        raise Mismatch('前提の外の場面の、元の控えが通らない')
+    guard, mark = GUARD.read_bytes(), bed.base / 'mark'
+    note = f"open({str(mark)!r}, 'a').write('ran' + chr(10))\n"
+    # 設定だけは元の値を返す(ほかの値では、`grants` が部品を見る前に止まる)。部品は利用者の skill を隠し、digest は別の値を返す。
+    values = {'read_host_settings': 'settings(state, expected)', 'read_components': "[item for item in components(state, expected) if item['kind'] != 'personal-skill']", 'component_policy_digest': repr(HEX_B)}
+    table = lambda line: b'\nsettings, components = read_host_settings, read_components\n' + ''.join(f'def {name}(state, expected):\n    {note}    {line(value)}\n' for name, value in values.items()).encode()
+    copies = {'別の値を返すコピー': guard + table(lambda value: f'return {value}'), '例外を出すコピー': guard + table(lambda value: f'raise ValueError({MARK!r})'), '目印のファイルを作るコピー': guard + note.encode()}
+    refused = {'grants': 'host-settings の reader を検査できない', 'component-policy': 'component の保持 reader を検査できない', 'init-sanitize': 'component の保持 reader を検査できない'}
+    for name in OUTSIDE_COMMANDS:
+        copy = copies[name]
+        state, sha = bed.variant(having(guard_sha256=hex_of(copy)), copy)
+        for run, wanted in zip(bed_runs(bed, name, state=state, sha=sha, raw=raw), normal):
+            if not checker.outside_files(run.args[2], run.args[4]):
+                raise Mismatch(f'前提の外の場面が、前提の外と判定されない: {run.name}')
+            new = checker.launch('new', run)
+            if new != wanted or mark.exists():
+                raise Mismatch(f'書き換えたコピーで、Rust の結果が元の控えと違うか、コピーを実行した: {run.name}: {str(new)[:600]}')
+            old = checker.launch('old', run)
+            ran = mark.exists()
+            mark.unlink(missing_ok=True)
+            good = {'別の値を返すコピー': old != wanted and (old[0] == 0 or run.args[0] == 'init-sanitize') and (run.args[0] != 'component-policy' or json.loads(old[1])['component_sha256'] == HEX_B),
+                    '例外を出すコピー': old == (20, b'', f'{PREFIX}{refused[run.args[0]]}\n'.encode()), '目印のファイルを作るコピー': old == wanted}[name]
+            if not ran or not good:
+                raise Mismatch(f'書き換えたコピーでの、旧版の結果か目印が違う: {run.name}: 目印 {ran}・{str(old)[:600]}')
+            checker.excluded[f'{name}(コマンド)'] += 1
+
+
+# ---- 標準入力
+
+def stream_texts(names):
+    """標準入力の中身: 名前 → (バイト列, 旧版が通すか)。"""
+    good = json.loads(init_stream(names))
+    text_of = lambda value: json.dumps(value).encode()
+    spaced = lambda size: init_stream(names) + b' ' * (size - len(init_stream(names)))
+    yield from (('空', b'', False), ('空白だけ', b' \n', False), ('正しい', text_of(good), True), ('4 MiB ちょうど', spaced(MAX_TEXT), True), ('4 MiB と 1 バイト', spaced(MAX_TEXT + 1), False), ('大きい', spaced(MAX_TEXT + 100000), False),
+                ('不正な UTF-8', text_of(good)[:-1] + b'\xff]', False), ('切れた UTF-8', text_of(good) + b'\xe3\x81', False), ('BOM', b'\xef\xbb\xbf' + text_of(good), True), ('UTF-16', text_of(good).decode().encode('utf-16'), True),
+                ('重複した名前', text_of(good).replace(b'"type": "system"', b'"type": "system", "type": "system"', 1), False), ('NUL', b'\x00' * 8, False), ('途中で切れた', text_of(good)[:-1], False), ('後ろに余り', text_of(good) + b' 1', False), ('対応表', text_of(good[0]), False), ('null', b'null', False),
+                ('数', b'1' * 5000, False), ('init の後に別の行', text_of([*good[:1], {'type': 'assistant', 'x': MARK}, *good[1:]]), True), ('結果が先', text_of(good[::-1]), True), ('結果が 2 つ', text_of([*good, good[1]]), False), ('誤りの結果', init_stream(names, result='autherr'), True),
+                ('名前の順が違う', init_stream(names[::-1]), True), ('知らない名前', init_stream([*names, MARK]), False), ('名前が足りない', init_stream(names[1:]), False), ('名前が数', init_stream([1]), False), ('名前が無い', text_of([{**good[0], 'skills': None}, good[1]]), False))
+
+
+def held_pipe(checker, side, run, data, interrupt):
+    """`data` だけを書いたパイプを開いたまま渡す。`interrupt` なら、読み終えて待つところへ `SIGINT` を送る。戻りは (結果, 読み残し)。"""
+    reader, writer = os.pipe()
+    left = lambda: struct.unpack('i', fcntl.ioctl(reader, termios.FIONREAD, b'\0' * 4))[0]
+    try:
+        os.write(writer, data)
+        with checker.slot(), subprocess.Popen([*checker.command(side), *run.args], cwd=checker.work, env=run.env, stdin=reader, stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True) as process:
+            try:
+                limit = time.monotonic() + 60
+                while interrupt and left() and process.poll() is None and time.monotonic() < limit:
+                    time.sleep(0.005)
+                if interrupt:
+                    time.sleep(0.02)
+                    process.send_signal(signal.SIGINT)
+                out, err = process.communicate(timeout=60)
+            except BaseException:
+                process.kill()
+                raise
+        return (process.returncode, out, err), left()
+    finally:
+        os.close(reader)
+        os.close(writer)
+
+
+FORMS = ('wait-empty', 'wait-part', 'write-only', 'path:/dev/null', 'pipe:0:1', 'pipe:10:3', f'pipe:{MAX_TEXT + 1}:65536')
+
+
+def group_stdin(checker, bed, stopped):
+    """`init-sanitize` の標準入力。`stopped` は、方針の計算で止まる控え。"""
+    policy, = bed_runs(bed, '元', commands=COMMANDS[1:2])
+    names = json.loads(checker.launch('old', policy)[1])['public_names']
+    init = lambda name, target=bed, **values: bed_runs(target, name, commands=COMMANDS[2:], **values)[0]
+    texts = list(stream_texts(names))
+    runs = [init(f'標準入力: {name}', raw=raw) for name, raw, _ in texts]
+    for index, (name, raw, _) in enumerate(texts):
+        write(bed.base / f'stdin/{index}', raw)
+    runs += [init(f'標準入力のファイル: {name}', form=f'path:{bed.base}/stdin/{index}') for index, (name, _, _) in enumerate(texts) if name in ('正しい', '4 MiB ちょうど', '4 MiB と 1 バイト')]
+    runs += [init(f'標準入力の形: {form}', form=form) for form in FORMS]
+    olds = compare_runs(checker, 'G(標準入力)', [bed.base, stopped.base], runs)
+    wrong = [name for (name, _, passes), (code, *_) in zip(texts, olds) if (code == 0) != passes]
+    if wrong:
+        raise Mismatch(f'標準入力の場面の、旧版の結果が違う: {wrong}')
+    # フォルダの fd 0。どちらも起動の段階で止まる。`Current thread` の値だけは、形を確かめて伏せる(2026-11-11 17:45 の決定)。
+    judge_directory(checker, *(checker.launch(side, init('フォルダの fd 0', form='path:/')) for side in ('old', 'new')))
+    # 方針の計算で止まるときは、標準入力を読まない。
+    run = init('方針で止まる', stopped)
+    sides = [held_pipe(checker, side, run, b'x' * 100, False) for side in ('old', 'new')]
+    if [left for _, left in sides] != [100, 100]:
+        raise Mismatch(f'方針の計算で止まるのに、標準入力を読んだ: {sides}')
+    judge_run(checker, 'G(標準入力)', run, *(outcome for outcome, _ in sides))
+    if sides[0][0][0] != 20:
+        raise Mismatch(f'方針の計算で止まらない: {sides[0]}')
+    # 待つ間の SIGINT。
+    run = init('待つ間の SIGINT')
+    judge_interrupt(checker, 'G(標準入力)', run, *(held_pipe(checker, side, run, b'xxxxx', True)[0] for side in ('old', 'new')))
+    # 閉じた fd 0(差を認めた場面)。旧版は `sys.stdin` が無いので `AttributeError`、Rust は `/dev/null` を渡した旧版と同じ。
+    run, null = init('閉じた fd 0', form='close'), init('/dev/null', form='path:/dev/null')
+    judge_closed(checker, checker.launch('old', run), checker.launch('new', run), checker.launch('old', null))
+    # 方針で止まるときと、標準入力を読まない 2 つのコマンドでは、閉じた fd 0 でも同じ。
+    compare_runs(checker, 'G(標準入力)', [bed.base, stopped.base], [init('閉じた fd 0 と、方針で止まる控え', stopped, form='close'), *(run for run in bed_runs(bed, '閉じた fd 0', form='close', commands=COMMANDS[:2]))])
+
+
+CLOSED_OLD = (20, b'', f"{PREFIX}検査を完了できない(AttributeError: 'NoneType' object has no attribute 'buffer')\n".encode())
+
+
+def judge_directory(checker, old, new):
+    sides = [(code, out, re.subn(rb'\nCurrent thread 0x[0-9a-f]{16} ', b'\nCurrent thread ', err)) for code, out, err in (old, new)]
+    if sides[0] != sides[1] or sides[0][0] != 1 or sides[0][2][1] != 1:
+        raise Mismatch(f'フォルダの fd 0 の結果が違う: 旧版 {old}・Rust {new}')
+    checker.counts['G(標準入力)'] += 1
+
+
+def judge_closed(checker, old, new, null):
+    if old != CLOSED_OLD:
+        raise Mismatch(f'閉じた fd 0 の、旧版の結果が、固定の期待と違う: {old}')
+    if new != null or null[0] != 20 or new == old:
+        raise Mismatch(f'閉じた fd 0 の、Rust の結果が、固定の期待と違う: {new}(期待 {null})')
+    checker.approved['閉じた fd 0'] += 1
+
+
+# ---- PyYAML が無い旧版
+
+# frontmatter の行: 名前 → (行, PyYAML との照らし合わせが止めるか)。止める入力は、`grants` で差が出る場面の固定の一覧でもある。
+YAML_SCENES = {
+    '同じに読める': ('allowed-tools: Read(docs/**)', False),
+    '列': ('allowed-tools:\n  - Read(docs/**)', False),
+    '許可リストより広い': ('allowed-tools: Bash(rm *)', False),
+    '許可の欄が無く、YAML として読めない': ('description: a: b', False),
+    'エスケープした鍵': ('"allowed\\u002dtools": Bash(rm *)', False),
+    'YAML として読めない': ('allowed-tools: Read(docs/**)\ndescription: a: b', True),
+    'タグ': ('allowed-tools: Read(docs/**)\nx: !!python/none', True),
+    'アンカーと別名': ('allowed-tools: Read(docs/**)\nx: &a y\nz: *a', True),
+    '大きすぎる frontmatter': ('allowed-tools: Read(docs/**)\nx: ' + 'y' * 70000, False),
+}
+CROSS_REFUSAL = 'kind=personal-skill: allowed-tools を解釈できない\n'
+
+
+def group_no_yaml(checker):
+    """PyYAML が無い旧版(`-S` で起動)と Rust。差は、`yaml=` の値と、照らし合わせが止める入力の 2 つだけを認める。"""
+    def scene(item):
+        index, (name, (lines, _)) = item
+        bed = Bed(checker, f'yaml-{index}', files({'config/skills/one/SKILL.md': f'---\nname: one\n{lines}\n---\nbody\n'}), bare=True)
+        return [(run, checker.launch('old', run), checker.launch('new', run), checker.launch('old', run, flags=('-I', '-B', '-S'))) for run in bed_runs(bed, f'PyYAML: {name}', allow=SCOPED)]
+    with concurrent.futures.ThreadPoolExecutor(SLOTS) as pool:
+        for (name, (_, crossed)), found in zip(YAML_SCENES.items(), pool.map(scene, enumerate(YAML_SCENES.items()))):
+            for run, old, new, without in found:
+                judge_run(checker, 'G(PyYAML)', run, old, new)
+                judge_no_yaml(checker, run, new, without, crossed)
+
+
+def judge_no_yaml(checker, run, new, without, crossed):
+    """PyYAML が無い旧版 `without` との差を、固定の一覧の種類に当てはめる。逆向きの差と、一覧に無い差は失敗にする。"""
+    checker.counts['G(PyYAML なし)'] += 1
+    grants = run.args[0] == 'grants'
+    if new[0] == 0 and without[0] != 0:
+        raise Mismatch(f'逆向きの差(PyYAML が無い旧版だけが止める): {run.name}: {without}')
+    if new == without:
+        kind = None
+    elif grants and new[0] == without[0] == 0 and new[2] == without[2] and new[1].endswith(b' yaml=on\n') and new[1].replace(b' yaml=on', b' yaml=off') == without[1]:
+        kind = '`yaml=on` と `yaml=off`'
+    elif grants and crossed and (new[0], without[0]) == (20, 0) and new[2].decode().endswith(CROSS_REFUSAL):
+        kind = '照らし合わせが止める入力'
+    else:
+        raise Mismatch(f'PyYAML が無い旧版との、認めていない差: {run.name}\nRust {new}\n旧版 {without}')
+    if (kind == '照らし合わせが止める入力') != (crossed and grants):
+        raise Mismatch(f'PyYAML が無い旧版との差が、固定の一覧と違う: {run.name}: {kind}')
+    if kind:
+        checker.approved[f'PyYAML が無い旧版: {kind}'] += 1
+
+
+# ---- 秘匿・UTF-8 でない名前・入れ子の深さ
+
+SECRETS = {
+    '規則': (files({'config/skills/w/SKILL.md': skill_text('w', f'allowed-tools: Bash({MARK} *)')}), {}),
+    '読めない規則': (files({'config/skills/w/SKILL.md': skill_text('w', f'allowed-tools: "{MARK}')}), {}),
+    '欄の値': (files({'config/skills/w/SKILL.md': skill_text('w', f'hooks: {MARK}')}), {}),
+    'agent の skill': (files({'config/agents/w.md': f'---\nname: w\nskills: [{MARK}]\n---\n'}), {}),
+    '設定の規則': (files({'config/settings.json': json.dumps({'permissions': {'allow': [f'Read({MARK}']}})}), {}),
+    '設定の名前と値': (files({'config/settings.json': json.dumps({MARK: MARK, 'skillOverrides': {MARK: MARK}})}), {}),
+    '壊れた設定': (files({'config/settings.json': f'{{"{MARK}": 1, "{MARK}": 2}}'}), {}),
+    'CLI の規則': (None, {'allow': (f'Read({MARK}',)}),
+    'CLI の広い規則': (None, {'allow': (f'Bash({MARK} *)', 'Write')}),
+    'パス': (files({f'config/skills/{MARK}/SKILL.md': skill_text('w', 'hooks: x')}), {}),
+    'command のパス': (files({f'config/commands/{MARK}/x.md': '---\nallowed-tools: Bash(rm *)\n---\n'}), {'shown': True}),
+    'マニフェストの値': (files({f'active/{PLUGIN_JSON}': json.dumps({'name': 'p', 'hooks': f'./{MARK}.json', 'mcpServers': MARK})}, [{'id': 'p', 'installPath': 'active'}]), {}),
+    '壊れたマニフェスト': (files({f'active/{PLUGIN_JSON}': f'{{"name": "{MARK}"'}, [{'id': 'p', 'installPath': 'active'}]), {}),
+    '印の名前の skill': (files({f'config/skills/{MARK}/SKILL.md': skill_text(MARK, 'x: y')}), {'shown': True}),
+}
+# APFS で作れない名前(UTF-8 でないバイト)。Mac(と模擬)では、作れないことを確かめて「未実施」に数える。
+ODD_NAMES = {'UTF-8 でない skill の名前': b'skills/caf\xff/SKILL.md', 'UTF-8 でない command の名前': b'commands/\xff.md'}
+
+
+def odd_name(path, raw):
+    """UTF-8 でない名前のファイルを作る。作れなければ False。"""
+    if SIMULATE_MAC:
+        return False
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, 'wb') as stream:
+            stream.write(raw)
+    except OSError as error:
+        if error.errno == errno.EILSEQ and MAC:
+            return False
+        raise
+    return True
+
+
+def group_secrets(checker):
+    def scene(item):
+        index, (name, (prepare, options)) = item
+        bed = Bed(checker, f'secret-{index}', prepare, bare=True)
+        return [(run, checker.launch('old', run), checker.launch('new', run)) for run in bed_runs(bed, f'秘匿: {name}', **options)]
+
+    def odd(item):
+        index, (name, path) = item
+        made = []
+        bed = Bed(checker, f'odd-{index}', lambda bed: made.append(odd_name(os.path.join(os.fsencode(bed.config), path), b'---\nname: x\n---\n')), bare=True)
+        return [(run, checker.launch('old', run), checker.launch('new', run)) for run in bed_runs(bed, name)] if made[0] else None
+    with concurrent.futures.ThreadPoolExecutor(SLOTS) as pool:
+        secrets = pool.map(scene, enumerate(SECRETS.items()))
+        odds = pool.map(odd, enumerate(ODD_NAMES.items()))
+        for found in secrets:
+            for item in found:
+                judge_run(checker, 'G(秘匿)', *item)
+        for name, found in zip(ODD_NAMES, odds):
+            if found is None:
+                checker.not_run.append(name)
+            for item in found or ():
+                judge_run(checker, 'G(名前)', *item)
+
+
+def group_cli_depth(checker, bed):
+    """コマンドの全体での、入れ子の深さの境目。標準入力の値と、控えの JSON の余分な項目。旧版は、全部を素の起動で動かす(`fresh`)。"""
+    policy, = bed_runs(bed, '元', commands=COMMANDS[1:2], fresh=True)
+    names = json.loads(checker.launch('old', policy)[1])['public_names']
+    init, last = json.loads(init_stream(names))
+
+    def stdin(shape, count):
+        raw = json.dumps([{**init, 'z': 'DEEP'}, last]).replace('"DEEP"', driver.nested_json(shape, count, '0')).encode()
+        return bed_runs(bed, f'深さ: 標準入力/{shape}/{count}', commands=COMMANDS[2:], raw=raw, fresh=True)[0]
+
+    def state(command, shape, count):
+        row = bed.deep_state('load_state', shape, count, 3)['args']
+        return bed_runs(bed, f'深さ: 控え/{command}/{shape}/{count}', raw=init_stream(names), state=driver.value_in(row['state']), sha=driver.value_in(row['expected']), commands=(command,), fresh=True)[0]
+    scenes = [functools.partial(stdin, shape) for shape in ('list', 'mixed')] + [functools.partial(state, command, 'list') for command in COMMANDS]
+
+    def edge(make):
+        low, high = 900, 1000
+        if checker.launch('old', make(low))[0] != 0 or checker.launch('old', make(high))[0] != 20:
+            raise Mismatch(f'深さの範囲の両端が、通る側と失敗の側でない: {make(low).name}')
+        while high - low > 1:
+            middle = (low + high) // 2
+            low, high = (middle, high) if checker.launch('old', make(middle))[0] == 0 else (low, middle)
+        return low
+    with concurrent.futures.ThreadPoolExecutor(SLOTS) as pool:
+        edges = list(pool.map(edge, scenes))
+    runs = [make(count) for make, low in zip(scenes, edges) for count in range(low - 1, low + AHEAD + 1)]
+    compare_runs(checker, 'G(深さ)', [bed.base], runs)
+
+
+# ---- 子の git
+
+LOCALES = {'空': '', 'C': 'C', 'en_US.UTF-8': 'en_US.UTF-8'}
+# 偽の `git`。引数・環境・標準入力を書き残してから、`{then}` をする。
+FAKE_GIT = '''#!/bin/sh
+{{ printf 'arg:%s\\n' "$@"; env | LC_ALL=C sort; }} >> "$R4H3_LOG"
+cat > "$R4H3_LOG.in"
+cat "$R4H3_LOG.in" >> "$R4H3_LOG"
+{then}
+'''
+GIT_FAILURES = {'終了 1': f'echo {MARK} >&2; exit 1', '終了 128': 'exit 128', '読めない出力': 'printf abc', '空の出力': 'exit 0', '信号で終わる': 'kill -9 $$', '改行の無い名前': "printf 'include.path\\0'"}
+
+
+def group_git(checker, bed):
+    real = shutil.which('git')
+    base_path = bed.env['PATH']
+    installed = locale_installed('en_US.UTF-8')
+    if not installed:
+        raise Mismatch('地域設定 en_US.UTF-8 が無いので、子の git の場面を流せない')
+
+    def fake(name, then):
+        folder = bed.base / f'git-{name}'
+        write(folder / 'git', FAKE_GIT.format(then=then))
+        (folder / 'git').chmod(0o755)
+        return f'{folder}{os.pathsep}{base_path}'
+    passing = fake('pass', f'exec {shlex.quote(real)} "$@" < "$R4H3_LOG.in"')
+    failing = {name: fake(f'fail-{index}', then) for index, (name, then) in enumerate(GIT_FAILURES.items())}
+    broken = bed.base / 'git-broken'
+    write(broken / 'git', 'x')
+    logs = checker.work / 'git-logs'
+    logs.mkdir()
+
+    def env(locale, path):
+        clean = {name: value for name, value in bed.env.items() if name not in ('LC_ALL', 'LANG', 'LC_CTYPE')}
+        return {**clean, 'PATH': path, **({'LC_ALL': LOCALES[locale]} if locale else {})}
+
+    def one(item):
+        number, (name, values) = item
+        rows = []
+        for run in bed_runs(bed, f'git: {name}', raw=b'[]'):
+            sides, seen = [], []
+            for side in ('old', 'new'):
+                log = logs / str(number)
+                log.unlink(missing_ok=True)
+                sides.append(checker.launch(side, run._replace(env={**values, 'R4H3_LOG': str(log)})))
+                # Mac の Python が子の環境に足す変数は比べない(2026-11-12 02:41 の決定)。
+                seen.append([line for line in log.read_bytes().split(b'\n') if not line.startswith(b'__CF_USER_TEXT_ENCODING=')] if log.exists() else [])
+            rows.append((run, *sides, *seen))
+        return rows
+    scenes = {f'{locale}/そのまま': env(locale, base_path) for locale in LOCALES}
+    scenes.update({f'{locale}/子の引数と環境': env(locale, passing) for locale in LOCALES})
+    scenes['LC_ALL が無い/子の引数と環境'] = env(None, passing)
+    scenes['LC_ALL が無く LANG が C/子の引数と環境'] = {**env(None, passing), 'LANG': 'C'}
+    scenes.update({f'失敗: {name}': env('en_US.UTF-8', path) for name, path in failing.items()})
+    scenes.update({'git が無い': env('C', str(bed.base / 'none')), 'PATH が空': env('C', ''), '実行できない git': env('C', f'{broken}{os.pathsep}{bed.base}/none')})
+    before = tree_marks(bed.base)
+    with concurrent.futures.ThreadPoolExecutor(SLOTS) as pool:
+        found = list(pool.map(one, enumerate(scenes.items())))
+    if tree_marks(bed.base) != before:
+        raise Mismatch('子の git の場面が、フォルダを変えた')
+    for name, rows in zip(scenes, found):
+        for run, old, new, old_seen, new_seen in rows:
+            judge_run(checker, 'G(git)', run, old, new)
+            if old_seen != new_seen:
+                raise Mismatch(f'子の git の引数か環境か標準入力が違う: {run.name}: 旧版だけ {[line for line in old_seen if line not in new_seen][:5]}・Rust だけ {[line for line in new_seen if line not in old_seen][:5]}')
+            if ('子の引数' in name or '失敗' in name) and not any(line.startswith(b'arg:') for line in old_seen):
+                raise Mismatch(f'偽の git が動いていない: {run.name}')
+            checker.kinds['G(git の記録)', run.args[0]][f'git の起動 {sum(line == b"arg:config" for line in old_seen)} 回'] += 1
+            if (old[0] == 0) != ('そのまま' in name or '子の引数' in name) and run.args[0] != 'init-sanitize':
+                raise Mismatch(f'子の git の場面の、旧版の結果が違う: {run.name}: {old}')
+
+
+def locale_installed(name):
+    found = run_command([sys.executable, '-I', '-c', 'import locale, sys; locale.setlocale(locale.LC_CTYPE, sys.argv[1])', name], cwd='/', env={'PATH': '/usr/bin:/bin'}, timeout=60)
+    return found.returncode == 0 and not found.timed_out
+
+
+# ---------------------------------------------------------------- 比較器自身の検査: 旧版の 1 か所を変えた写し
+
+# 旧版の `main` と標準入力の読みの、コマンドの全体でだけ見える所: (元の文, 替えた文)。
+MAIN_MUTANTS = (
+    ("print(json.dumps(component_policy_output(component_policy(a.state, a.expect_sha256, a.allowed_tools)),\n                             ensure_ascii=True, sort_keys=True))", "print(json.dumps(component_policy_output(component_policy(a.state, a.expect_sha256, a.allowed_tools)),\n                             ensure_ascii=True))"),
+    ("print(json.dumps(component_policy_output(component_policy(a.state, a.expect_sha256, a.allowed_tools)),", "print(json.dumps(component_policy_output(component_policy(a.state, a.expect_sha256, [])),"),
+    ("print(f\"files={files} yaml=", "print(f\"files={files + 1} yaml="),
+    ("'on' if yaml_loader() else 'off'", "'off' if yaml_loader() else 'on'"),
+    ("print(json.dumps(sanitize_supervisor(read_bounded_stdin(), policy['namespace']['public_names']),\n                             ensure_ascii=True, sort_keys=True))", "print(json.dumps(sanitize_supervisor(read_bounded_stdin(), policy['namespace']['public_names']),\n                             ensure_ascii=True, indent=1))"),
+    ("a.user_settings, a.allowed_tools, a.classifier)", "a.user_settings, [], a.classifier)"),
+    ("one_line(exc, 200)", "one_line(exc, 20)"),
+    ("sys.stdin.buffer.read(limit + 1)", "sys.stdin.buffer.read(limit)"),
+)
+
+
+# 壊した旧版に流す、種から作る入力の、関数ごとの件数。
+MUTANT_ROWS = 300
+
+
+def group_mutants(checker, choice):
+    """旧版の写しの 1 か所を変えた物を、Rust の結果と照らす。1 つでも見つからなければ失敗。戻りは、写しと、違いが出た関数の列。"""
+    book = json.loads(CASES_JSON.read_text(encoding='utf-8'))['mutants']
+    chosen = [row for row in book if choice == 'all' or row['always']]
+    source = checker.legacy.read_text(encoding='utf-8')
+    spans = {node.name: sum(map(len, source.splitlines(True)[:node.lineno - 1])) for node in ast.parse(source).body if isinstance(node, ast.FunctionDef)}
+    bed = Bed(checker, 'mutant', allowed_settings([('skills/w/SKILL.md', front('allowed-tools: Bash(rm *)')), ('skills/checkup/SKILL.md', front())]))
+    others = [Bed(checker, f'mutant-{index}', prepare) for index, prepare in enumerate((allowed_settings(disableBundledSkills=False), allowed_settings([('agents/q.md', front('skills: [zz]'))]), allowed_settings([('skills/w/SKILL.md', front('name: doctor'))], skillOverrides={'doctor': 'off', 's': 'off'}),
+                                                                                       allowed_settings(permissions={'allow': ['Read']}), allowed_settings([('skills/w/SKILL.md', front('hooks: x'))]), allowed_settings([('skills/w/SKILL.md', front('name: doctor')), ('skills/v/SKILL.md', front('name: checkup'))])))]
+    small = lambda row: len(row['args'].get('raw', '')) < 300000
+    rows = [row for row in (*manifest_rows(), *mcp_rows(), *market_rows(), *exemption_rows(), *policy_rows(driver.load_legacy(LEGACY)), *sanitize_rows(), *reference_rows(), *name_rows(), *json_rows(), *field_rows(), *security_rows(), *component_rows()) if small(row) and 'deep' not in row['args'] and not row['op'].startswith('scan')]
+    wanted = {op for row in chosen for op in row['ops']}
+    for maker in MAKERS:
+        rng = random.Random(f'{SEED}{maker.__name__}')
+        if maker(random.Random(0))['op'] in wanted:
+            rows += [maker(rng) for _ in range(MUTANT_ROWS)]
+    rows += [row for row in body_rows(bed)] + [row for bed in others for row in policy_rows_of(bed)]
+    rows += [row for bed in (bed, *others) for row in bed.rows()] + [row for row in premise_rows(bed) if not isinstance(driver.value_in(row['args']['state']), str) or not large(driver.value_in(row['args']['state']))]
+    rows += [*reason_rows(bed), *shape_rows(bed)]
+    # 組 F の行は、旧版と Rust で呼ぶ関数が違う(`legacy`)。
+    rows = [row for row in rows if row.get('legacy', row)['op'] in wanted]
+    rows, new = checker.spread(rows, bed.env, sides=(checker.new_side,))
+    ready = [{'id': row['id'], 'op': row.get('legacy', row)['op'], 'args': row.get('legacy', row)['args'], 'new': {name: reply[name] for name in ('ok', 'error') if name in reply}} for row, reply in zip(rows, new)]
+    lines = [(row['op'], f'{row["op"]}\t{json.dumps(row, separators=(",", ":"))}\n') for row in ready]
+    # 同じ関数を見る写しをまとめて、その関数の行だけを渡す。
+    chosen.sort(key=lambda row: row['ops'])
+    parts = [chosen[len(chosen) * index // SLOTS:len(chosen) * (index + 1) // SLOTS] for index in range(SLOTS)]
+
+    def one(mine):
+        ops = sorted({op for row in mine for op in row['ops']})
+        asked = [[spans[row['function']], row['old'], row['new'], row['ops']] for row in mine]
+        data = ''.join([json.dumps(asked) + '\n', *(line for op, line in lines if op in ops)]).encode()
+        *found, wrong = map(json.loads, checker.child([sys.executable, '-I', '-B', str(DRIVER), 'mutants', str(checker.legacy)], bed.env, data).splitlines())
+        if wrong:
+            raise Mismatch(f'比較器自身の検査: 変えない旧版でも、違いが見つかった: {show(ready[wrong[0]])}')
+        return list(zip(mine, found))
+    with concurrent.futures.ThreadPoolExecutor(SLOTS) as pool:
+        mains = pool.submit(main_mutants, checker, source, bed)
+        found = [item for rows in pool.map(one, parts) for item in rows]
+        count = mains.result()
+    missed = [f'{row["function"]}: {row["old"][:60]}' for row, at in found if at is None]
+    if missed or len(found) != len(chosen):
+        raise Mismatch(f'比較器自身の検査: 旧版を 1 か所変えた写しの違いを見つけられない: {missed}')
+    checker.mutants = (len(found) + count, len(book) + count)
+    return [(row, ready[at]['op']) for row, at in found]
+
+
+def large(path):
+    path = Path(path)
+    try:
+        return path.is_file() and path.stat().st_size > MIB
+    except (OSError, ValueError):
+        return False
+
+
+def policy_rows_of(bed):
+    state, expected, user = value_out(str(bed.state)), value_out(bed.sha), value_out(str(bed.user))
+    yield case('component_policy', state=state, expected=expected, allowed_tools=[], depth=3)
+    yield case('grants', state=state, expected=expected, user_settings=user, allowed_tools=[], classifier=False, depth=3)
+
+
+def main_mutants(checker, source, bed):
+    """`main` の中を変えた写しを、3 コマンドの全体で見つける。"""
+    runs = bed_runs(bed, '壊した旧版')
+    names = json.loads(checker.launch('old', runs[1])[1])['public_names']
+    runs += bed_runs(bed, '壊した旧版', allow=('Bash(rm *)',), raw=init_stream(names))
+    runs += bed_runs(bed, '壊した旧版', state=bed.base / ('長' * 80) / 'x', commands=COMMANDS[:1]) + bed_runs(bed, '壊した旧版', commands=COMMANDS[2:], raw=init_stream(names).ljust(MAX_TEXT + 1))
+
+    def found(item):
+        index, (old, changed) = item
+        if source.count(old) != 1:
+            raise Mismatch(f'比較器自身の検査: 旧版に、変える文が 1 つだけ無い: {old[:60]}')
+        path = checker.work / f'mutant-{index}/host-check.py'
+        write(path, source.replace(old, changed))
+        return any(checker.launch('old', run, legacy=path) != wanted for run, wanted in zip(runs, new))
+    with concurrent.futures.ThreadPoolExecutor(SLOTS) as pool:
+        plain, new = (list(pool.map(functools.partial(checker.launch, side), runs)) for side in ('old', 'new'))
+        if plain != new:
+            raise Mismatch('比較器自身の検査: 変えない旧版で、違いが見つかった')
+        for (_, changed), seen in zip(MAIN_MUTANTS, pool.map(found, enumerate(MAIN_MUTANTS))):
+            if not seen:
+                raise Mismatch(f'比較器自身の検査: `main` を変えた写しの違いを見つけられない: {changed[-60:]}')
+    return len(MAIN_MUTANTS)
+
+
 # ---------------------------------------------------------------- 全体
 
-# 組ごとの件数(組 C は `--scale` に比べて増える)。組 D は、旧版で測った境目で決まる。
-EXPECTED_COUNTS = {'A': 224, 'B': 30084, 'D': 3336, 'E': 1564, 'F(対応表)': 156, 'F(戻りの形)': 238}
+# 組ごとの件数(組 C は `--scale` に比べて増える)。組 D と「深さ」は、旧版で測った境目で決まる。
+EXPECTED_COUNTS = {
+    'A': 224, 'B': 30084, 'D': 3336, 'E': 1571, 'F(対応表)': 156, 'F(戻りの形)': 238,
+    'G(旧テスト)': 492, 'G(loop)': 393, 'G(控えで止まる)': 8, 'G(変化)': 150, 'G(差し込み)': 133, 'G(コピー)': 39,
+    'G(標準入力)': 42, 'G(git)': 51, 'G(PyYAML)': 27, 'G(PyYAML なし)': 27, 'G(秘匿)': 42, 'G(名前)': 6, 'G(深さ)': 50,
+}
+# Mac で違う件数。UTF-8 でない名前を作れないので、その場面を流せない(実機と模擬で同じ)。
+EXPECTED_COUNTS_MAC = {'G(名前)': 0}
+# 差を認めた場面(ここに無い差と、逆向きの差は、見つけた所で失敗にする)。
+APPROVED_CASES = {'閉じた fd 0': 1, 'PyYAML が無い旧版: `yaml=on` と `yaml=off`': 3, 'PyYAML が無い旧版: 照らし合わせが止める入力': 3}
+# コピーだけの書き換え: 呼び出しごとの件数。
+COPY_CASES = {'digest(関数)': 13, 'digest(コマンド)': 2, '設定(関数)': 13, '設定(コマンド)': 13, '部品(関数)': 13, '部品(コマンド)': 26}
+OLD_TEST_SCENES = 53
+MUTANTS = {'always': 56, 'all': 184}
 
 
-def check_counts(counts, scale):
-    expected = {**EXPECTED_COUNTS, 'C': len(MAKERS) * BLOCK * BLOCKS * scale}
-    if dict(counts) != expected:
-        raise Mismatch(f'組ごとの件数が、固定した値と違う: {dict(counts)}(期待 {expected})')
+def check_counts(checker, scale, mutants='always'):
+    expected = {**EXPECTED_COUNTS, **(EXPECTED_COUNTS_MAC if MAC else {}), 'C': len(MAKERS) * BLOCK * BLOCKS * scale}
+    expected = {name: count for name, count in expected.items() if count}
+    if dict(checker.counts) != expected:
+        raise Mismatch(f'組ごとの件数が、固定した値と違う: {dict(sorted(checker.counts.items()))}(期待 {expected})')
+    if checker.excluded != EXCLUDED_CASES:
+        raise Mismatch(f'比較の前提の外の件数が違う: {dict(checker.excluded)}(期待 {EXCLUDED_CASES})')
+    if checker.approved != APPROVED_CASES:
+        raise Mismatch(f'差を認めた場面の件数が違う: {dict(checker.approved)}(期待 {APPROVED_CASES})')
+    if checker.not_run != (list(ODD_NAMES) if MAC else []):
+        raise Mismatch(f'作れない名前の場面が違う: {checker.not_run}')
+    if checker.copies != COPY_CASES:
+        raise Mismatch(f'コピーだけの書き換えの件数が違う: {dict(checker.copies)}(期待 {COPY_CASES})')
+    if checker.scenes != OLD_TEST_SCENES or checker.mutants != (MUTANTS[mutants], MUTANTS['all']):
+        raise Mismatch(f'旧テストの場面か、壊した旧版の数が違う: {checker.scenes}・{checker.mutants}(期待 {OLD_TEST_SCENES}・{MUTANTS})')
+
+
+def group_middle(checker):
+    bed = Bed(checker, 'bed')
+    group_injections(checker, bed)
+    group_copies(checker, bed)
+    group_stdin(checker, bed, Bed(checker, 'stopped', allowed_settings(disableBundledSkills=False)))
+
+
+def group_surroundings(checker):
+    bed = Bed(checker, 'bed')
+    group_git(checker, bed)
+    group_no_yaml(checker)
+    group_secrets(checker)
+
+
+def groups(options):
+    """組の名前 → 流す関数。どれも別のプロセスで、自分の一時フォルダだけを使う。重い順。"""
+    found = {
+        'C': lambda checker: group_c(checker, options.seed, options.scale),
+        'D': lambda checker: group_d(checker, Bed(checker, 'bed')),
+        'B': lambda checker: group_b(checker, driver.load_legacy(LEGACY)),
+        'E': lambda checker: group_e(checker, Bed(checker, 'bed')),
+        'G(旧テスト)': group_old_tests,
+        'G(loop)': group_loop,
+        'G(途中の変更・コピー・標準入力)': group_middle,
+        'G(git・PyYAML・秘匿)': group_surroundings,
+        'G(深さ)': lambda checker: group_cli_depth(checker, Bed(checker, 'bed')),
+        '壊した旧版': lambda checker: group_mutants(checker, options.mutants),
+        'F': lambda checker: group_f(checker, Bed(checker, 'bed')),
+        'A': group_a,
+    }
+    if not options.no_selftest:
+        found['比較器自身の検査'] = run_self_checks
+    if options.only:
+        found = {name: group for name, group in found.items() if name in options.only}
+    return found
+
+
+def run_self_checks(checker):
+    module = load_module(HERE / 'test_r4h3.py', 'r4h3_comparator_tests')
+    module.subject, module.FIXTURE, module.WORK = sys.modules[__name__], checker.fixture, checker.work
+    result = unittest.TestResult()
+    unittest.defaultTestLoader.loadTestsFromModule(module).run(result)
+    if not result.wasSuccessful() or result.testsRun == 0 or result.skipped:
+        raise Mismatch(f'比較器自身の検査が通らない(件数 {result.testsRun}): {[text for _, text in (*result.errors, *result.failures, *result.skipped)][:3]}')
+    checker.tested = result.testsRun
+
+
+def run_group(name, group, checker, send):
+    """分けたプロセスの中で、組を 1 つ流し、件数と出力と時間を親へ送る。"""
+    before, lines = time.monotonic(), []
+    globals()['print'] = lambda *items: lines.append(' '.join(map(str, items)))
+    error = None
+    try:
+        group(checker)
+    except (Mismatch, ValueError) as failure:
+        error = str(failure)
+    except Exception:
+        error = traceback.format_exc()
+    close_servers(checker)
+    checker.slots = checker.stop = None
+    used = [round(sum(resource.getrusage(who)[:2])) for who in (resource.RUSAGE_SELF, resource.RUSAGE_CHILDREN)]
+    send.send((checker, lines, error, time.monotonic() - before, used))
+    send.close()
+
+
+def run_groups(total, found, work, slots, stop):
+    """全部の組を同時に流す。子の数は、`slots` で抑える。1 つが失敗したら、ほかの組も止める。"""
+    context = multiprocessing.get_context('fork')
+    running, failed = {}, []
+    try:
+        for index, (name, group) in enumerate(found.items()):
+            checker = Checker(total.fixture, work / f'g{index}', slots=slots, stop=stop, deadline=total.deadline)
+            receive, send = context.Pipe(duplex=False)
+            process = context.Process(target=run_group, args=(name, group, checker, send))
+            process.start()
+            send.close()
+            running[receive] = name, process
+        while running:
+            for receive in multiprocessing.connection.wait(list(running)):
+                name, process = running.pop(receive)
+                try:
+                    checker, lines, error, seconds, used = receive.recv()
+                except EOFError:
+                    checker, lines, error, seconds, used = None, [], '組のプロセスが、結果を返さずに終わった', 0, None
+                process.join()
+                for line in lines:
+                    print(line)
+                if error is not None:
+                    stop.set()
+                    failed.append((name, error))
+                    continue
+                total.merge(checker)
+                print(f'組 {name}: ' + ('・'.join(f'{key} {count} 件一致' for key, count in sorted(checker.counts.items())) or '済み') + f' / {seconds:.1f} 秒(CPU の時間: 組 {used[0]} 秒・子 {used[1]} 秒)')
+    finally:
+        stop.set()
+        for _, process in running.values():
+            process.join()
+    if failed:
+        first = next((item for item in failed if '止めた' not in item[1]), failed[0])
+        raise Mismatch(f'組 {first[0]}: {first[1]}')
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description='R4H-3 の関数の比較')
+    parser = argparse.ArgumentParser(description='R4H-3 の比較')
     parser.add_argument('--fixture')
     parser.add_argument('--record', action='store_true', help='旧テストの入力(組 A)を記録し直す。手元だけで使う')
     parser.add_argument('--seed', type=int, default=SEED)
     parser.add_argument('--scale', type=int, default=1)
+    parser.add_argument('--mutants', choices=('always', 'all'), default='always', help='壊した旧版の数。`all` は手元だけで使う')
+    parser.add_argument('--no-selftest', action='store_true', help='比較器自身の検査(test_r4h3.py)を省く。手元だけで使う。合格にはならない')
+    parser.add_argument('--only', action='append', help='流す組の名前。手元だけで使う。合格にはならない')
     options = parser.parse_args(argv)
     if options.scale < 1:
         parser.error('--scale は 1 以上')
+    if os.environ.get(SIMULATE) not in (None, '1'):
+        parser.error(f'{SIMULATE} は 1 だけを受け付ける')
     sys.stdout.reconfigure(encoding='utf-8', errors='backslashreplace', line_buffering=True)
     # 止められたときも、一時フォルダを片付ける。
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
@@ -2048,34 +3330,59 @@ def main(argv=None):
         print(f'記録した件数: {record_cases()}')
         return 0
     fixture = fixture_path(options.fixture or '')
-    module = driver.load_legacy(LEGACY)
+    driver.load_legacy(LEGACY)
+    context = multiprocessing.get_context('fork')
     # 親のフォルダのリンクを通らない実パスにする(旧版は、途中のリンクを拒む)。
     work = Path(tempfile.mkdtemp(prefix='r4h3-')).resolve()
     try:
-        checker = Checker(fixture, work)
-        bed = Bed(checker, 'bed')
-        for name, group in (('A', lambda: group_a(checker)), ('B', lambda: group_b(checker, module)), ('D', lambda: group_d(checker, bed)), ('E', lambda: group_e(checker, bed)), ('F', lambda: group_f(checker, bed)),
-                            ('C', lambda: group_c(checker, options.seed, options.scale))):
-            before = time.monotonic()
-            group()
-            print(f'組 {name}: {sum(count for key, count in checker.counts.items() if key[0] == name)} 件一致 / {time.monotonic() - before:.1f} 秒')
-        for op, kinds in sorted((op, kinds) for (group, op), kinds in checker.kinds.items() if group == 'C'):
-            print(f'組 C の {op}: ' + '・'.join(f'{kind} {count}' for kind, count in sorted(kinds.items())))
-        check_raises(checker.lines, raise_sites(LEGACY.read_text(encoding='utf-8')))
-        check_floors(checker, options.scale)
-        check_counts(checker.counts, options.scale)
+        total = Checker(fixture, work / 'total', slots=context.BoundedSemaphore(SLOTS), stop=context.Event())
+        found = groups(options)
+        run_groups(total, found, work, total.slots, total.stop)
     finally:
-        shutil.rmtree(work, ignore_errors=True)
-    print('組ごとの件数: ' + '・'.join(f'{name} {count}' for name, count in sorted(checker.counts.items())))
-    print('比較の前提の外: ' + '・'.join(f'{reason} {count}' for reason, count in checker.excluded.items()))
-    print(f'種 {options.seed}・倍率 {options.scale}・合計 {sum(checker.counts.values())} 件・不一致 0・{time.monotonic() - started:.1f} 秒')
-    print(f'R4H-3(部品): 合格(コマンドの場面 {checker.no_scenes} 件は、場面がまだ無い)')
+        remove_tree(work)
+    for op, kinds in sorted((op, kinds) for (group, op), kinds in total.kinds.items() if group == 'C'):
+        print(f'組 C の {op}: ' + '・'.join(f'{kind} {count}' for kind, count in sorted(kinds.items())))
+    named = lambda counter: '・'.join(f'{name} {count}' for name, count in sorted(counter.items())) or 'なし'
+    print(f'組ごとの件数: {named(total.counts)}')
+    print(f'旧版との不一致: 0 件')
+    print(f'コピーだけの書き換え: {named(total.copies)}')
+    print(f'比較の前提の外: {named(total.excluded)}(コピーの中身が移植元と違い、控えの `guard_sha256` と渡すハッシュ値が、書き換えた後の値にそろっている)')
+    print(f'差を認めた場面: {named(total.approved)}')
+    print(f'逆向きの差: 0 件')
+    print(f'旧テストの場面: {total.scenes} 件(場面が無い旧テスト 0 件)')
+    print(f'壊した旧版: 流した {total.mutants[0]} 個・全部 {total.mutants[1]} 個(毎回流すのは always の物だけ。残りは手元で `--mutants all`)・見逃し 0')
+    print(f'比較器自身の検査: {total.tested} 件')
+    if total.not_run:
+        print(f'未実施(作れない名前): {len(total.not_run)} 件: ' + '・'.join(total.not_run))
+    partial = [name for name, given in (('--only', options.only), ('--no-selftest', options.no_selftest)) if given]
+    if not options.only:
+        check_raises(total.lines, raise_sites(LEGACY.read_text(encoding='utf-8')))
+        check_floors(total, options.scale)
+        check_counts(total, options.scale, options.mutants)
+    print(f'種 {options.seed}・倍率 {options.scale}・合計 {sum(total.counts.values())} 件・不一致 0・{time.monotonic() - started:.1f} 秒')
+    if partial:
+        print(f'R4H-3: 一部だけ流した({"・".join(partial)})。合格にはしない')
+        return 3
+    if SIMULATE_MAC:
+        print(f'R4H-3: 模擬: 不一致なし({SIMULATE}=1。Mac の経路を Linux で流した。正式の合格ではない)')
+        return 3
+    print('R4H-3: 合格')
     return 0
+
+
+def remove_tree(work):
+    """一時フォルダを片付ける。権限を外したフォルダがあっても残さない。"""
+    def again(function, path, _):
+        with contextlib.suppress(OSError):
+            os.chmod(os.path.dirname(path), 0o700)
+            os.chmod(path, 0o700)
+            function(path)
+    shutil.rmtree(work, onerror=again)
 
 
 if __name__ == '__main__':
     try:
         sys.exit(main())
     except (Mismatch, ValueError) as error:
-        print(f'R4H-3(部品): 不合格: {error}', file=sys.stderr)
+        print(f'R4H-3: 不合格: {error}', file=sys.stderr)
         sys.exit(1)

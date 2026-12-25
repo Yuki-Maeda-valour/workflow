@@ -10,6 +10,7 @@ R4U(#480)の文書のリンク検査の部品も開発用ソースだけにあ�
 R4Aの残り5本(#471)の解析補助も開発用ソースだけにあり、既存のCLIへ未接続・未配布です。
 D2(#542)で、S2Lの`loop-state`とS2Eの`environment-guard`(直接の形)・`environment-guard-held`(読み込み器を経た形)を、製品の登録表に足しました([D2の節](#製品への登録と新しい読み込み器d2))。
   - D2(#542)から、配る実行物に入っています。呼ぶのは、`DEV_WORKFLOW_ENGINE=rust`のときの`loop.sh`だけです。未設定・`legacy`では、旧版のPythonを使います。
+R4H(#548・#549・#550)の`host-check.py`の9コマンドは、開発用ソースだけにあります。製品の登録表にも配る実行物にも入っていません。
 R4J(#498)のIssue本文の取得・更新・作成の部品は、開発用ソースだけにあります。製品の登録表にも配る実行物にも入っていません。
 現在の配布状況は [README.md](../README.md) を参照してください。
 内部の版は `0.1.0` です。配布プラグインの版とは別に管理します。
@@ -862,7 +863,7 @@ D2(#542)で、製品の登録表へ2つの起動の形を足しました(`run_pr
   - `runtime`・`py`: 旧版の`main`の失敗の変換(終了3・20・2)、捕まえない例外の報告、差し込みの受け口(`Inject`。既定の`Plain`は何もしません)、旧版の31行目の`import time`の確かめの位置、Pythonの`str()`と`repr()`。
   - `fs`・`realpath`: リンクを辿らない読み書き・一時ファイルと`rename`・`fsync`の順、Python 3.10の`posixpath.realpath`。
   - `localtime`: 証明の日時(`time.strftime('%Y-%m-%dT%H:%M:%S%z')`)と、`import time`の確かめ(`import_time`)。Linuxはglibc 2.39の時刻帯の手順をRustで作り直し、MacはOSのlibcを呼びます。
-  - `identity`・`proof`・`probe`・`dispatch`: 6コマンドの本体と、コマンドの振り分け。残りの3コマンドは、引数の解析の後に境界の印(終了99)で止まります。
+  - `identity`・`proof`・`probe`・`dispatch`: 6コマンドの本体と、コマンドの振り分け。残りの3コマンドの本体は、R4H-3(#549)で足した部品です。下のR4H-3の節に書きます。
   - `frontmatter`・`rules`: R4H-2(#548)で足した部品です。次の節に書きます。
 - Python の値・JSON・例外・出力の部品は、S2E(`commands/environment_guard/`)のものを使います。S2Eに足したのは、`pyjson.rs`の名前の重複を確かめる読み方(`Hooks::Pairs`)と、`fsio.rs`の`os_err`・`enc`の公開だけです。
 - `crates/platform/src/r4h.rs`は、R4H-1だけが使うOS操作を安全な関数で公開します。`renameat`・自分への`SIGTERM`(`raise_terminate`)・Macの`strftime_probe_date`と`local_zone`(`tzset`・`localtime_r`・`strftime`)です。`unsafe`は、このファイルの関数の中だけに置きます。
@@ -900,6 +901,34 @@ D2(#542)で、製品の登録表へ2つの起動の形を足しました(`run_pr
 - 単体テストは、R4H-1と同じ`cargo test --locked -p dev-workflow-cli --example r4h_contract -- --skip environment_guard::`で流れます(R4H-1の分を含めて66件。2026-12-25に作業機で数えました)。
 
 契約と決定は [設計のR4H-2の節](../docs/design.md#host-checkの権限の宣言の読み取りと許可の判定r4h-2)、比較は [testing.mdのR4H-2の比較](../docs/testing.md#r4h-2の比較)にあります。
+
+## host-checkのgrantsとcomponent-policyとinit-sanitize(R4H-3)
+
+#549で、旧`host-check.py`の残りの3コマンドと同じ結果を返す部品を実装しました。Pythonを起動しません。
+製品CLIの登録表・配布・既存の呼出元は変えていません。未登録・未配布です。
+
+| 公開API | 入力と結果 |
+|---|---|
+| `host_check::grants::grants(cx, host, args, depth)` | 控え・許可リスト・利用者の設定のパスから、調べたファイルの数を返す。許可リストより広ければ止める |
+| `host_check::grants::component_policy(…)` | 控えと許可リストから、名前空間・固定する設定・確認用の値を持つ`ComponentPolicy`を返す |
+| `host_check::sanitize::read_bounded_stdin()` | 標準入力を4 MiBまで読む。`std::io::stdin()`は使わず、fd 0を直接読む |
+| `host_check::sanitize::sanitize_supervisor(raw, public_names, depth)` | 起動時の出力から、残してよい欄だけを返す |
+| `host_check::held::load_state(…)` | 控えを読み、SHA-256と形を確かめる |
+| `host_check::held::verified_host_settings(…)`・`verified_components(…)`・`verified_component_digest(…)` | コピーを読んでSHA-256を照らし、S2Eの内部readerを呼ぶ。失敗は固定の理由に置き換える。コピーは実行しない |
+| `host_check::namespace::component_namespace(components, depth)` | 部品の列から、主名・別名・公開名を決める |
+| `host_check::component::checked_component_security(components, depth)` | 部品の列の、先頭の欄・hook・MCP・マニフェストの安全を確かめる |
+| `host_check::refuse::Refuse` | 失敗。`Unclear`とほかの例外を区別する。`PyException`へ変えられる |
+
+- `depth`は、旧版で呼ぶ側のフレームの深さです。`main`は2です。
+- `host`は、環境変数・今のフォルダ・利用者の検索を渡す値です。検査用の入口は、S2Eの`HeldProcessHost`(`-I`の起動に合う形)を渡します。
+- 保持したGit設定に`include`があると、S2Eの内部readerが`git config`を起動します。
+  - そのため`run_process`は、旧Pythonと同じ条件で、起動の最初に`LC_CTYPE`を書き換えます。`PYTHONCOERCECLOCALE`は読みません。
+- YAMLとの照らし合わせと、コピーの照合を省く引数・環境変数・設定はありません。
+- 実行ファイルとコピーが同じ配布物の物かは確かめません。つなぐ側が確かめます。
+- `r4h_contract`は、環境変数`R4H_CONTRACT_PARTS=3`のときだけ、標準入力のJSONの行ごとに部品を呼びます(`examples/r4h3/parts.rs`)。知らない`op`・引数の過不足は、終了97で止まります。
+- 単体テストは、R4H-1と同じ`cargo test --locked -p dev-workflow-cli --example r4h_contract -- --skip environment_guard::`で流れます(R4H-1・R4H-2の分を含めて112件。2026-12-25に作業機で数えました)。
+
+契約と決定は [設計のR4H-3の節](../docs/design.md#host-checkのgrantsとcomponent-policyとinit-sanitizer4h-3)、比較は [testing.mdのR4H-3の比較](../docs/testing.md#r4h-3の比較)にあります。
 
 ## implement-agentの引数の検査の区間(R4X-1)
 

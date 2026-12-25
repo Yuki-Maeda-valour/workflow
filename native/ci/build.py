@@ -737,14 +737,18 @@ def s2e_universal(name, downloads, work):
     s2e_probe(fixture)
 
 
-# R4H-1(#550)の比較は、build と verify-universal の時間の枠に入らないので、別のジョブ(r4h・r4h-universal)で流す
-# (2026-11-12 12:59 の決定)。R4H_TIMEOUT は、build.py が比較器の起動の全体(比較器自身の検査・通常の場面・特別な場面)に
-# 掛ける内側の上限(35 分)。比較器は、通常の場面を流す間だけ、起動から 35 分の期限(check_r4h.py の INNER_TIMEOUT)を見て止まる。
-# 同じジョブの中で、先に R4H-2(#548)の比較を流す。R4H2_TIMEOUT(4 分)は、比較器自身の検査と比較の合計に掛ける
-# (check_r4h2.py の内側の期限は 220 秒)。
-# 比較は #516 の形で 1 回ずつなので、35 + 4 + 準備(約 5 分)= 44 分 < ジョブの上限 45 分(check_workflow.py の R4H_TIMEOUTS)。
-R4H_TIMEOUT = 35 * 60
+# R4H(#548・#549・#550)の比較は、build と verify-universal の時間の枠に入らないので、別のジョブ(r4h・r4h-universal)で流す
+# (2026-11-12 12:59 の決定)。1 つのジョブの中で、R4H-2 → R4H-3 → R4H-1 の順に 1 回ずつ流す(#516 の形)。下の 3 つは、build.py が
+# 比較器の起動の全体(比較器自身の検査を含む)に掛ける内側の上限。
+# - R4H2_TIMEOUT: 4 分(check_r4h2.py の内側の期限は 220 秒)。
+# - R4H3_TIMEOUT: 10 分(check_r4h3.py の内側の期限は 570 秒)。
+# - R4H_TIMEOUT: R4H-1 の 25 分。比較器は、通常の場面を流す間だけ、起動から 25 分の期限(check_r4h.py の INNER_TIMEOUT)を見て
+#   止まる。CI の 6 機種のジョブ全体の実測が最長 5 分 50 秒だったので、R4H-3 を足すときに 35 分から下げた(35 分は、CI の実測が
+#   無いときに、手元の最長 238 秒の 8 倍で見積もった値)。
+# 4 + 10 + 25 + 準備(約 5 分)= 44 分 < ジョブの上限 45 分(check_workflow.py の R4H_TIMEOUTS)。
 R4H2_TIMEOUT = 4 * 60
+R4H3_TIMEOUT = 10 * 60
+R4H_TIMEOUT = 25 * 60
 R4H_UNIVERSAL_PLATFORMS = ("macos-x86_64", "macos-arm64")
 # 比較器の差を認めた場面(地域設定の場面)が必須にする地域設定。
 R4H_LOCALE = "en_US.UTF-8"
@@ -770,11 +774,12 @@ def r4h_prepare(name):
 
 
 def r4h_probe(fixture):
-    """R4H-2 の専用比較(check_r4h2.py)を先に流し、次に R4H-1 の専用比較(check_r4h.py)を流す。どちらも、比較の前に
-    比較器自身の検査を流す。R4H-1 の Linux は、`/etc/localtime` を差し替える名前空間を作れなければ未実施にせず失敗にする
-    (--require-userns)。最後の行が `R4H-2: 合格`・`R4H-1: 合格` で、どちらも終了 0 のときだけ合格。"""
+    """R4H-2(check_r4h2.py)→ R4H-3(check_r4h3.py)→ R4H-1(check_r4h.py)の順に、専用の比較を流す。どれも比較器自身の検査を
+    含む。1 つでも失敗したら、残りを流さずに失敗にする。R4H-1 の Linux は、`/etc/localtime` を差し替える名前空間を作れなければ
+    未実施にせず失敗にする(--require-userns)。最後の行が `R4H-2: 合格`・`R4H-3: 合格`・`R4H-1: 合格` で、どれも終了 0 のときだけ合格。"""
     linux = platform.system() == "Linux"
     run([sys.executable, "-B", ROOT / "native/ci/check_r4h2.py", "--fixture", fixture], timeout=R4H2_TIMEOUT)
+    run([sys.executable, "-B", ROOT / "native/ci/check_r4h3.py", "--fixture", fixture], timeout=R4H3_TIMEOUT)
     run([sys.executable, "-B", ROOT / "native/ci/check_r4h.py", "--fixture", fixture, *(["--require-userns"] if linux else [])],
         timeout=R4H_TIMEOUT)
 
