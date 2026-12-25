@@ -740,8 +740,11 @@ def s2e_universal(name, downloads, work):
 # R4H-1(#550)の比較は、build と verify-universal の時間の枠に入らないので、別のジョブ(r4h・r4h-universal)で流す
 # (2026-11-12 12:59 の決定)。R4H_TIMEOUT は、build.py が比較器の起動の全体(比較器自身の検査・通常の場面・特別な場面)に
 # 掛ける内側の上限(35 分)。比較器は、通常の場面を流す間だけ、起動から 35 分の期限(check_r4h.py の INNER_TIMEOUT)を見て止まる。
-# 比較は #516 の形で 1 回だけなので、35 + 準備(約 5 分)< ジョブの上限 45 分(check_workflow.py の R4H_TIMEOUTS)。
+# 同じジョブの中で、先に R4H-2(#548)の比較を流す。R4H2_TIMEOUT(4 分)は、比較器自身の検査と比較の合計に掛ける
+# (check_r4h2.py の内側の期限は 220 秒)。
+# 比較は #516 の形で 1 回ずつなので、35 + 4 + 準備(約 5 分)= 44 分 < ジョブの上限 45 分(check_workflow.py の R4H_TIMEOUTS)。
 R4H_TIMEOUT = 35 * 60
+R4H2_TIMEOUT = 4 * 60
 R4H_UNIVERSAL_PLATFORMS = ("macos-x86_64", "macos-arm64")
 # 比較器の差を認めた場面(地域設定の場面)が必須にする地域設定。
 R4H_LOCALE = "en_US.UTF-8"
@@ -767,9 +770,11 @@ def r4h_prepare(name):
 
 
 def r4h_probe(fixture):
-    """R4H-1 の専用比較(check_r4h.py。比較の前に比較器自身の検査を流す)。Linux は、`/etc/localtime` を差し替える名前空間を
-    作れなければ未実施にせず失敗にする(--require-userns)。最後の行が `R4H-1: 合格` で終了 0 のときだけ合格。"""
+    """R4H-2 の専用比較(check_r4h2.py)を先に流し、次に R4H-1 の専用比較(check_r4h.py)を流す。どちらも、比較の前に
+    比較器自身の検査を流す。R4H-1 の Linux は、`/etc/localtime` を差し替える名前空間を作れなければ未実施にせず失敗にする
+    (--require-userns)。最後の行が `R4H-2: 合格`・`R4H-1: 合格` で、どちらも終了 0 のときだけ合格。"""
     linux = platform.system() == "Linux"
+    run([sys.executable, "-B", ROOT / "native/ci/check_r4h2.py", "--fixture", fixture], timeout=R4H2_TIMEOUT)
     run([sys.executable, "-B", ROOT / "native/ci/check_r4h.py", "--fixture", fixture, *(["--require-userns"] if linux else [])],
         timeout=R4H_TIMEOUT)
 

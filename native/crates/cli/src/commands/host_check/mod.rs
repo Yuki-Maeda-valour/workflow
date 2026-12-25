@@ -1,14 +1,17 @@
-//! host-check(旧 `plugins/dev-workflow/skills/ship-task/scripts/host-check.py`)の移植(R4H-1・#550)。開発用ソースで、
+//! host-check(旧 `plugins/dev-workflow/skills/ship-task/scripts/host-check.py`)の移植(R4H-1 #550・R4H-2 #548)。開発用ソースで、
 //! 製品の登録表にはつなげない(検査専用の入口 `examples/r4h_contract.rs` だけが使う)。
 //!
 //! - 6 コマンド(`identity`・`same`・`proof-get`・`proof-match`・`probe-judge`・`proof-write`)の本体と、9 コマンド全部の
-//!   引数の解析。`grants`・`component-policy`・`init-sanitize` は、引数の解析の後に境界の印で止める(R4H-2・R4H-3 で移す)。
+//!   引数の解析。`grants`・`component-policy`・`init-sanitize` は、引数の解析の後に境界の印で止める(本体は R4H-3 で移す)。
+//! - R4H-3 の本体が使う部品(R4H-2)。`frontmatter` は frontmatter の `allowed-tools` の読み取り(旧版の 422〜765 行)、
+//!   `rules` は許可の規則の解析と判定(旧版の 768〜974 行)。どちらもファイルを読まない。今は検査専用の入口だけが呼ぶ。
 //! - 旧版の起動の形は `python3 -I -B host-check.py …`。`-I` なので `PYTHON*` を読まない。
 //! - Python の値・JSON・例外・出力の部品は S2E(`environment_guard`)のものを使う。呼出しは `crate::commands::…` で書き、
 //!   検査専用の入口が `commands` の中継を置く(R4C の形)。
 //! - 差し込み(時計・期限・信号・ファイルの変更)は `runtime::Inject` の引数で受け取る。既定の `Plain` は何もしない。
 pub mod args;
 pub mod dispatch;
+pub mod frontmatter;
 pub mod fs;
 pub mod held;
 pub mod identity;
@@ -20,6 +23,7 @@ pub mod proof;
 pub mod py;
 pub mod realpath;
 pub mod refuse;
+pub mod rules;
 pub mod runtime;
 pub mod sanitize;
 // Python 3.10(Unicode 13)の小文字化の表。R4E の生成物を、変えずに読む。
