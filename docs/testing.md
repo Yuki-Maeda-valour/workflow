@@ -1512,11 +1512,11 @@ python3 -B native/ci/implement_guard_mutations.py            # Rust のソース
   - 子の環境は、追加の決定4の6個(`CAP`・`RP`・`SP_DIR`・`helper`・`helper_dir`・`python_path`)だけを両方の集合から外して比べる。外した名前ごとの旧版とRustの有無と値は、`S3I-A: 決定 4 の名前の記録:` の行にケースごとに出す。Rustの側は、受け継いだ値と同じか、受け継いでいなければ無いことを確かめる。
 - ケースの一覧(範囲ごとに、群ごとの件数とラベルの一覧の sha256)は `native/ci/implement_guard_fixtures/case_lists.json` に固定する。ほかの固定期待と一覧も、同じフォルダに件数と sha256 で固定する。
 
-範囲 `full` の群ごとの件数(2026-11-12・commit `c4ded694`):
+範囲 `full` の群ごとの件数(2026-12-25。S3I-B #475 で `take` を移した後):
 
 | 群 | 比べた件数 | 境界の印の件数 |
 |---|---|---|
-| 引数と使い方 | 115 | 2 |
+| 引数と使い方 | 117 | 0 |
 | 保護領域の確かめ | 143 | 16 |
 | 記録の読み取り | 65 | 2 |
 | taskmd-diff | 31 | 0 |
@@ -1526,9 +1526,11 @@ python3 -B native/ci/implement_guard_mutations.py            # Rust のソース
 | 起動の状態 | 39 | 0 |
 | 旧版の記録の相互読み | 15 | 0 |
 | Git と道具の不起動 | 3 | 0 |
-| 合計 | 597 | 20 |
+| 合計 | 599 | 18 |
 
-- 境界の印の件数は、引数が正しい `take` と、記録の読み取りまで通った `config-check`・`compare` で、Rustが印(終了値99)で止まった件である。比べる件で印を受けたら失敗にする。
+- 境界の印の件数は、記録の読み取りまで通った `config-check`・`compare` で、Rustが印(終了値99)で止まった件である。
+  - `take` を移す前(commit `c4ded694`)は、比べた件数が597、印の件数が20だった。引数が正しい `take` の2件が、印で止まる件から比べる件へ移った。`take` の本体の比較は [S3I-Bの比較](#s3i-bの比較)にある。
+  - 比べる件で印を受けたら失敗にする。
 - 群のほかの段: 決定D5の3件・PATHを絞ったRustの3件・詰めたFIFO(読み手が読まないパイプ)で止めて TERM・INT・HUP を送る48件・Pythonで書く記録の14件の配置・strace(プロセスの起動を記録する道具)の3件・`/dev/null` を開けない起動の4件・fd 0〜2を閉じた起動の32件(旧版とRustをそれぞれの固定期待で照らす)。
   - Pythonで書く記録の段(`run_record_writer`)は、bash 4.0以上が無いMacで比較器が書く記録が、旧版の `take` の記録と同じことを確かめる。配置は、固定期待のうち配置の要る8件と、保護領域の置き場の候補を変えた `taskmd-diff`・`cleanup` の6件(`..` を含む `XDG_STATE_HOME`・HOMEの `.local/state`・HOMEの `.cache`)である。
     - 同じ配置で、旧版の `take` の後に記録をPythonで書き直す。記録の中のファイル(名前・種類・mode・リンクの数・中身)・所属の印・`take` の stdout と stderr を比べる。
@@ -1542,12 +1544,13 @@ python3 -B native/ci/implement_guard_mutations.py            # Rust のソース
     - 見分けられるのに、ケースの片側でも止まりを確かめられなければ、問題に数える。問題の文に、最後に読んだ値を出す。止まりを見分けられずに15秒を待ち切った片側が4回になったら、残りのケースを流さずに問題にする。
   - strace の段は、strace が無いか ptrace(他のプロセスを見張る仕組み)が使えなければ、未実施と記録する。試し(`/bin/true` を記録する)が20秒で終わらないか、strace を起動できないときも、未実施と記録する。
   - `/dev/null` を開けない起動は、利用者の名前空間(`unshare -U -m`。権限なしで、そのプロセスだけのファイルの見え方を作る仕組み)を作れる機械だけで流す。作れなければ、未実施と記録する。名前空間の試しが20秒で終わらないか、起動できないときも、未実施と記録する。手元の基準の容器では、`--security-opt seccomp=unconfined --security-opt apparmor=unconfined` を付けて流した。
-- 旧selftestは、旧版流しとRust流しの2通りで流す(群Lの変異は含めない)。Rust流しは、`taskmd-diff`・`restore-taskmd`・`cleanup` と使い方をRustへ、`take`・`config-check`・`compare` を旧版へ渡す包みを使う。
-  - 確かめの行は611行で、Rustを通った行は583行・旧版だけの行は28行である。Rustを通った行の最低件数(583)を固定する。
-  - Rust流しで FAIL を許すのは、固定の一覧(`selftest_allowed.json`。J9・J10・P8の28行)だけである。一覧の外の FAIL と、一覧の中の PASS は失敗にする。
+- 旧selftestは、旧版流しとRust流しの2通りで流す(群Lの変異は含めない)。Rust流しは、`take`・`taskmd-diff`・`restore-taskmd`・`cleanup` と使い方をRustへ、`config-check`・`compare` を旧版へ渡す包みを使う。
+  - 確かめの行は611行で、全部がRustを通る。Rustを通った行の最低件数(611)を固定する(S3I-Bの前は583行。`take` は旧版へ渡していた)。
+  - Rust流しで FAIL を許すのは、固定の一覧(`selftest_allowed.json`)の82行だけである(S3I-Bの前は28行)。増えた行は、`take` で起動しなくなった道具の偽が効かない行などである。一覧の外の FAIL と、一覧の中の PASS は失敗にする。
 - 管理担当の検証(2026-11-12 22:45に終わった回。機密と既存の未追跡を持ち込まない検証用コピー)では、範囲 `full` が旧版と比べた597件・境界20件・未実施0・不一致0・532秒で合格した。
 - 実装担当の回(2026-11-13。CIの直しの後。手元の基準の容器)では、範囲 `full` が旧版と比べた597件・境界20件・未実施0・不一致0・554秒で合格した。Pythonで書く記録の段は20.8秒だった。
 - 実装担当の回(2026-11-19。詰めたFIFOの段の見分け方の直しの後。手元の基準の容器)では、範囲 `full` が旧版と比べた597件・境界20件・未実施0・不一致0・問題0・650.6秒で合格した。詰めたFIFOの段は48件・49.1秒だった(試しは0.5秒。`wchan` は `pipe_write`)。比較器の自己検査は38件・31.0秒だった。
+- 実装担当の回(2026-12-25。S3I-Bの `take` を移した後。手元の基準の容器)では、範囲 `full` が旧版と比べた599件・境界18件・未実施0・不一致0・問題0・536.2秒で合格した。管理担当の最後の回(ほかの検査と同時に流した)は、同じ件数で694.8秒だった。
 
 #### 旧版の測定の照らし(手元だけ)
 
@@ -1563,7 +1566,9 @@ python3 -B native/ci/implement_guard_mutations.py            # Rust のソース
 
 #### 変異の確かめ(手元だけ)
 
-- `implement_guard_mutations.py` は、`native/ci/implement_guard_fixtures/mutations/` の4つの変異を1つずつ当てたコピーを組み、比較器の狙った群と、旧selftestのRust流しが落ちることを確かめる。CIでは流さない。cargo 1.99.1 が要る。
+- `implement_guard_mutations.py` は、`native/ci/implement_guard_fixtures/mutations/` の変異11個(S3I-Aの `a`・`e`・`f`・`m` の4つと、[S3I-B](#s3i-bの比較)の `t-` で始まる7つ)を1つずつ当てたコピーを組む。CIでは流さない。cargo 1.99.1 が要る。
+  - S3I-Aの4つは、比較器の狙った群と、旧selftestのRust流しが落ちることを確かめる。
+  - S3I-Bの7つは、takeの比較器の狙った群が落ちることを確かめる。`t-budget-read` と `t-budget-git` は旧selftestのRust流し、`t-mark` はRustの単体テストも落ちることを確かめる。
   - a: ダイジェストの照合を外す。f: チェックの正規化で任意の1文字を受ける。m: `..` の正規化を外す。e: R4Rの段の検査を外す(親のリンクを辿らない開き方と、段ごとの確かめの両方)。
 - 実装担当の回(2026-11-12・572秒)では、4つとも落ちた。比較器の不一致は a 24件・e 29件・f 2件・m 2件、Rust流しの一覧の外の FAIL は 4・5・4・4行だった。管理担当の検証の回も合格した。
 
@@ -1582,6 +1587,93 @@ python3 -B native/ci/implement_guard_mutations.py            # Rust のソース
 - 旧版の規則の外の遅い罠が起きる仕組み。
 
 CIの接続は [CI入口の説明](../native/ci/README.md#s3i-aの必須比較と検査専用入口)にある。検査専用入口はCI内の転送だけに含め、配布用の`native-dist.tar`には含めない。
+
+### S3I-Bの比較
+
+#475の `implement-guard.sh` の `take` は、製品CLIへ未登録・未配布の開発用実装である。
+[契約と認めた差](design.md#implement-guardのtakes3i-b)、[部品と入口](../native/README.md#implement-guardのtakes3i-b)を参照する。
+
+- 比較は、Python3.10系・root以外の通常利用者・Cコンパイラ(`cc`)で行う。
+- 範囲 `full` は、[S3I-Aの比較](#s3i-aの比較)と同じ基準の環境(Ubuntu 24.04の版)で流す。道具の版が違えば失敗にする。
+- `strace`(プロセスの起動を記録する道具)は、`--require-strace` を付けると必須になる。
+
+リポジトリ直下で実行する。出力先はリポジトリ外に置く。
+
+```bash
+export CARGO_TARGET_DIR="$(mktemp -d)"
+(cd native && cargo test --locked -p dev-workflow-cli --example implement_guard_contract)
+(cd native && cargo build --release --locked -p dev-workflow-cli --example implement_guard_contract --target x86_64-unknown-linux-musl)
+python3 -B native/ci/check_implement_guard_take.py --require-strace --fixture "$CARGO_TARGET_DIR/x86_64-unknown-linux-musl/release/examples/implement_guard_contract"
+```
+
+- 合格は、`S3I-B: 結果(…)` の行が `問題 0 件` で、終了値が0のときである。
+- `--group`・`--case`・`--skip-selftest` は開発用の絞り込みである。終了値は3で、合格に数えない。
+- `S3IB_SIMULATE_NO_BASH4=1` は、bash 4.0以上が無いMacの流れをLinuxでまねる。終了値は3で、Macの合格に数えない。
+
+#### 比べるもの(S3I-B)
+
+- 終了値・stdout・stderr・記録の全部のファイル(種類・権限・中身。退避したファイルは時刻と拡張属性も)・所属の印。
+- gitとcpの起動の列。順・回数・引数・環境の集合・作業フォルダ・開いているfd・信号の扱い・umaskを見る。
+  - 記録するのは、PATHの先頭に置いた観測器(起動を記録してから本物を動かす小さなCのプログラム)である。
+  - 旧版だけが起動する `cp -L` は外し、外した数を出す。
+- 終わった後の置き場に残ったもの。旧版とRustで同じことを確かめる。終了値が0でなければ、置き場のフォルダのほかに何も残らないことも確かめる。
+- 起動の場所の表32件(`launch_sites.json`)。どの起動も表に当たり、範囲 `full` では表の全部が1回は起動されること。
+
+#### 範囲と件数(S3I-B)
+
+- `full`(Linuxの既定): 下の群の全部。
+- `mac`(Macの既定): bash 4.0以上があれば、出力の故障・信号・`strace` の確かめなどを除いて旧版と比べる。除いたものは「未実施」の行に理由を出す。
+  - bash 4.0以上が無ければ、旧版との比較を未実施と記録する。代わりに、`signed` の3件と、7つの配置でRustの記録のつじつまを確かめる。Mac の標準の `cp`(BSD)での `restore-taskmd` は、旧版の補助と同じく、終了値33・`REASON=runtime-unavailable` で止まり、本文を変えないことを確かめる。
+- `signed`: 署名後の実行物の確かめ(引数の誤り・`take`・`taskmd-diff` の3件)。
+- 比較器の自己検査(`test_implement_guard_take.py`。50件)は、どの範囲でも始めに流す。旧版と比べた件数には足さない。
+
+範囲 `full` の群ごとの件数(2026-12-25。`case_lists.json` に固定した件数と、比較器の実測):
+
+| 群 | 旧版と比べた件数 | それ以外で確かめた件数 |
+|---|---|---|
+| 記録 | 26 | 0 |
+| 失敗 | 35 | 0 |
+| 設定の出典 | 56 | 0 |
+| 子の環境 | 14 | 2 |
+| 元のリポジトリ | 4 | 0 |
+| 相互読み | 26 | 0 |
+| 出力の故障 | 20 | 0 |
+| 信号 | 153 | 0 |
+| 起動するもの | 0 | 2 |
+| 旧selftest | 0 | 1 |
+| 合計 | 334 | 5 |
+
+- 設定の出典: 読み取り量の上限の境目を、ちょうど通る量と1バイト多い量で比べる。境目は、変更の無いリポジトリで14地点、HEADが無い・stashがある・衝突が残る・下のリポジトリの配置で6地点である。
+- 信号: 代表の2つの配置で、起動の場所ごとの最初の1回を止め、TERM・INT・HUP を送る。
+- 相互読み: 旧版とRustの記録を、旧版とRustの後続のコマンドが読めることを確かめる。
+- 旧selftest: `take` を通る78ケースを、旧版流しとRust流しの2通りで流す。確かめの行は994行で、Rustを通った行は943行(最低件数も943)である。許すFAILは、固定の一覧の10行(P4の4行・M23の3行・M24の3行)だけである。
+- 実装担当の回(2026-12-25・基準の容器)の時間は、984秒(331件とほかの5件で合格)と1,150秒(330件とほかの5件で、問題が1件あり不合格。直した後が984秒の回)だった。どちらも、「失敗」の3件と比較器の中の自己検査を足す前の値である。足した後の管理担当の回(同じ日。ほかの検査と同時に流した)は、334件とほかの5件・問題0で1,160.7秒だった。
+
+#### 旧版の測定の照らし(S3I-B。手元だけ)
+
+比較器で同じ時点を作れない結果は、旧版を測った固定期待と、Rustの単体テストで照らす。CIでは流さない。
+
+```bash
+python3 -B native/ci/implement_guard_measure.py --check-take
+python3 -B native/ci/implement_guard_measure.py --check-take-signals --rust-test-binary <単体テストの実行物>
+```
+
+- `<単体テストの実行物>` は、`cargo test --locked -p dev-workflow-cli --example implement_guard_contract --no-run` が出すパスである。
+- `--check-take`: 故障20件・記録8件・上限つきの読み取りの境目12件・設定を調べるためのコピー8件。実装担当の回(2026-12-25)は52秒、管理担当の最後の回は68秒で一致した。
+- `--check-take-signals`: 旧版だけが起動する道具の地点の信号234件。旧版を1,404回流して1,274秒(管理担当の最後の回は1,391秒)で一致した。結果が揺れた地点は0件だった。
+
+#### わざと壊す確かめ(S3I-B。手元だけ)
+
+- `implement_guard_mutations.py` は、Rustのソースを1か所わざと壊したコピーを作り、比較が不合格になることを確かめる。`--only <名前>` で1つずつ流せる。
+- `take` 用は7つである。`t-unmerged`・`t-limit`・`t-mark`・`t-digest`・`t-index`・`t-budget-read`・`t-budget-git`。2026-12-25の回で、7つとも不合格になった。
+
+#### 未確認の条件(S3I-B)
+
+- Macの本体での比較。CIが初めての実行になる。Linuxの模擬(10件・問題0)は、Macの合格に数えない。
+- CIのジョブ `implement-guard-take`・`implement-guard-take-universal` の時間。
+- 呼出元がPATHを渡さない起動で、Macの `env -u … git` がgitを探す既定の場所。
+
+CIの接続は [CI入口の説明](../native/ci/README.md#s3i-bの必須比較と検査専用入口)にある。
 
 ### S3Dの比較
 
@@ -2853,6 +2945,7 @@ CI の定義は `.github/workflows/native.yml` にある。対象と同じ OS・
   - S3I-A の取り込みの後は、`REQUIRED_NATIVE_JOBS` が 11 個になった(`policy`・`build`・`combine`・`verify-universal`・`distribution`・`r4u`・`r4d1`・`r4e`・`r4e-universal`・`implement-guard`・`implement-guard-universal`)。比較のジョブの一覧は `COMPARISON_JOBS` の 1 つにまとめ、`r4e`・`r4e-universal` の `needs`(`build`・`combine`)も確かめる。
   - R4J(#498)の `r4j`(`build` の後・4 機種・上限 30 分)を足し、main `7bc3631` を取り込んだ後は、`REQUIRED_NATIVE_JOBS` が 30 個になった。並びの最後の6つは `r4h-universal`・`r4j`・`d2`・`d2-universal`・`implement-agent`・`implement-agent-universal` である。`distribution` の `needs` には入れない。
     - `r4j` を末尾でなく `d2` の直前に置いたのは、main の `D2ConnectionTests` が並びの最後の4つを `("d2", "d2-universal", "implement-agent", "implement-agent-universal")` と確かめるためである(`check_workflow.py` の注の「末尾へ足す」とは違う置き方)。
+  - S3I-B(#475)の `implement-guard-take`(`build` の後・4 機種・上限 60 分)と `implement-guard-take-universal`(`combine` の後・Mac 2 機種・上限 20 分)を足し、main `7937d33` を取り込んだ後は、`REQUIRED_NATIVE_JOBS` とジョブの定義が 32 個、機種ごとに数えた実行が 93 個になる(2026-12-25 に `native.yml` を数えた)。`r4q`(#494)の入った main `6b0c936` を取り込んだ後は、33 個と 97 個になる(同じ日に数えた)。`REQUIRED_NATIVE_JOBS` では `s2e-universal` の直後に置き、`distribution` の `needs` では末尾に足した。
 
 #### 比較のジョブの2回目の比較をやめた(#516・2026-11-25 の記録)
 

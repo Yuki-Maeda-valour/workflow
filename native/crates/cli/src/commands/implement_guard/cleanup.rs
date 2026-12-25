@@ -199,7 +199,7 @@ fn remove_directory(
 }
 
 /// `owner_mark_of`(コマンド置換なので、末尾の改行は落ちる)。
-fn owner_mark_of(state: &[u8]) -> Vec<u8> {
+pub(super) fn owner_mark_of(state: &[u8]) -> Vec<u8> {
     let slash = state.iter().rposition(|b| *b == b'/');
     let parent = match slash {
         Some(index) => state.get(..index).unwrap_or_default(),
@@ -223,7 +223,7 @@ fn find_last(haystack: &[u8], needle: &[u8]) -> Option<usize> {
 }
 
 /// `name_absent`: 親の一覧を読めて、その名前が無いと確かめられた。
-fn name_absent(shell: &mut Shell, mark: &[u8]) -> Flow<bool> {
+pub(super) fn name_absent(shell: &mut Shell, mark: &[u8]) -> Flow<bool> {
     if paths::exists(mark) || paths::is_link(mark) {
         return Ok(false);
     }
@@ -262,7 +262,7 @@ fn name_absent(shell: &mut Shell, mark: &[u8]) -> Flow<bool> {
 }
 
 /// `grep -qxF -e <line> -- <file>`(読めなければ偽。NUL を含むファイルは NUL も行の区切りにする)。
-fn has_line(shell: &mut Shell, file: &[u8], line: &[u8]) -> Flow<bool> {
+pub(super) fn has_line(shell: &mut Shell, file: &[u8], line: &[u8]) -> Flow<bool> {
     let injected = shell.point("fail:grep");
     let data = match injected.filter(|e| *e > 0) {
         Some(_) => None,

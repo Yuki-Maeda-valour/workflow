@@ -1,8 +1,8 @@
 //! S3I-A: `implement-guard.sh`(以下「旧版」。sha256 `b958cc12…`)のうち、Git を呼ばない部分の内部部品。
 //! 製品のコマンド登録には接続しない(検査専用入口 `implement_guard_contract` だけが呼ぶ)。
-//! `take`・`config-check`・`compare` の本体は S3I-B #475・S3I-C #476 で移す。検査専用入口は、引数が
-//! 正しい `take` と、記録の読み取りまで通った `config-check`・`compare` を、境界の印(stderr の
-//! `ERROR [s3i-a-boundary] …` と終了値 99)で止める。
+//! `take` の本体は S3I-B #475 で移した(`take` とその下のモジュール)。`config-check`・`compare` の本体は
+//! S3I-C #476 で移す。検査専用入口は、記録の読み取りまで通った `config-check`・`compare` を、境界の印
+//! (stderr の `ERROR [s3i-a-boundary] …` と終了値 99)で止める。
 //!
 //! # 旧版の関数との対応
 //!
@@ -17,8 +17,8 @@
 //! | `arg_error` :350・`need_val` :356-366 | `args::arg_error`・`args::parse` |
 //! | `resolve_tools` :422-427 | `prelude`(道具を使わないので確かめない。`stat` の地点だけ) |
 //! | `needs_quote`・`cquote`・`path_field` :429-462 | `text::needs_quote`・`text::cquote`・`text::path_field` |
-//! | `cunquote` :469-491・`field_value` :492 | `text::cunquote_*`・`meta::field_value_*` |
-//! | `pwd_of`・`split_path` :502-509 | `paths::phys_dir`・`paths::split_path` |
+//! | `cunquote` :469-490・`field_value` :491 | `text::cunquote_*`・`meta::field_value_*` |
+//! | `pwd_of` :510・`split_path` :511-517 | `paths::phys_dir`・`paths::split_path` |
 //! | `abs_existing_dir`・`real_path` :521-540 | `paths::realpath` |
 //! | `real_dir`・`under_dir`・`init_excl` :549-564 | `paths::phys_dir`・`state::init_excl` |
 //! | `norm_rest`・`resolve_future_path` :571-614 | `paths::norm_rest`・`paths::resolve_future_path` |
@@ -35,20 +35,32 @@
 //! | `restore_fail`・`cmd_restore_taskmd` :2977-3038 | `restore::run`(exec の先は R4R の部品) |
 //! | `cmd_cleanup` :3041-3053 | `cleanup::run`(`rm -rf` は `cleanup::remove_tree`) |
 //! | 引数の解析 :3055-3105 | `args::parse`・`main_entry` |
+//! | `cmd_take` :2545-2674(S3I-B) | `take::run`(置き場 `base`・印 `owner`・設定の出典 `config_origins`・5 要素 `snapshot`・列挙と退避 `untracked`・起動 `git`・子の環境の変数 `vars`・`take_vars`) |
 pub mod args;
+pub mod base;
 pub mod childenv;
 pub mod cleanup;
+pub mod config_origins;
+pub mod git;
 pub mod meta;
+pub mod owner;
 pub mod paths;
 pub mod restore;
 pub mod shell;
 pub mod sites;
+pub mod snapshot;
 pub mod state;
 pub mod stdio;
+pub mod take;
+#[cfg(test)]
+mod take_tests;
+pub mod take_vars;
 pub mod taskmd_diff;
 #[cfg(test)]
 mod tests;
 pub mod text;
+pub mod untracked;
+pub mod vars;
 
 use args::Args;
 use childenv::Startup;
@@ -219,11 +231,22 @@ fn strtol_int(value: &[u8]) -> Option<i32> {
 
 /// 検査専用入口の本体。argv はプログラム名を除いたもの。終了値を返す(信号で終わるときは戻らない)。
 pub fn main_entry(argv: &[OsString]) -> u8 {
+    entry(argv, |_| {})
+}
+
+/// `main_entry` と同じ。差し込み点を付けて流す(単体テストだけ)。
+#[cfg(test)]
+pub fn main_entry_with(argv: &[OsString], hook: Option<shell::Hook>) -> u8 {
+    entry(argv, move |shell| shell.hook = hook)
+}
+
+fn entry(argv: &[OsString], setup: impl FnOnce(&mut Shell)) -> u8 {
     // 起動の前に記録した SIGPIPE の扱いへ戻す。
     if let Some(disposition) = os::inherited_pipe() {
         let _ = os::set_disposition(os::SIGPIPE, disposition);
     }
     let mut shell = Shell::new(Box::new(stdio::RealIo));
+    setup(&mut shell);
     shell.pipe = os::disposition(os::SIGPIPE).unwrap_or(os::Disposition::Default);
     shell.file_size = os::disposition(os::SIGXFSZ).unwrap_or(os::Disposition::Default);
     let raw = os::raw_environment();
@@ -269,6 +292,13 @@ pub fn main_entry(argv: &[OsString]) -> u8 {
         Err(Exit::Signal(signal)) => u8::try_from(128 + signal).unwrap_or(255),
     };
     shell.flush_all();
+    // 親が終わった後に、残ったプロセス置換の子が出す文(take の罠の後だけ)。子の書き込みの失敗は親の終了値に
+    // 効かない。
+    let orphan = std::mem::take(&mut shell.take.orphan_err);
+    if !orphan.is_empty() {
+        let _ = shell.echo_raw(sites::ERR_TRAP_ECHO, 2, &orphan);
+        shell.flush_all();
+    }
     code
 }
 
@@ -276,7 +306,10 @@ fn run(shell: &mut Shell, context: &mut Context, argv: &[OsString]) -> Flow<u8> 
     let (sub, args) = args::parse(shell, argv)?;
     context.args = args;
     match sub {
-        Sub::Take => Err(boundary(shell, sub)),
+        Sub::Take => {
+            take::run(shell, context)?;
+            Ok(0)
+        }
         Sub::ConfigCheck | Sub::Compare => {
             boundary_after_meta(shell, context, sub)?;
             Ok(0)

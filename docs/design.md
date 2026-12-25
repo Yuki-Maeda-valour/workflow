@@ -2039,11 +2039,11 @@ APIは [native/README.md](../native/README.md#保護記録の探索reviewsの配
 
 [Issue #474](https://github.com/Yuki-Maeda-valour/workflow/issues/474)で、`plugins/dev-workflow/skills/do-task/scripts/implement-guard.sh`(以下「旧版」。sha256 `b958cc12b60c26364d3eff11d9f31a98b532363d9556221f7e58b8d2a50a6981`)のうち、Gitを呼ばない部分を開発用Rustソースへ移した(commit `c4ded694`)。
 開発中で、配る実行物に入っていない。製品CLIの登録表・help・既存の呼出元(do-task の SKILL.md と references・`implement-agent.sh`・`diagnostic-state.py`)は変えていない。
-残りは、`take` の本体(S3I-B #475)と、`config-check`・`compare` の本体(S3I-C #476)である。
+`take` の本体は S3I-B #475 で移した([次の節](#implement-guardのtakes3i-b))。残りは、`config-check`・`compare` の本体(S3I-C #476)である。
 
 - 移したのは、`taskmd-diff`・`restore-taskmd`・`cleanup` の3つのサブコマンドと、全6サブコマンドの使い方・引数の検査・保護領域の確かめ・記録の読み取りである。
-- 検査専用入口 `implement_guard_contract`(cargoのexample)だけが呼ぶ。引数が正しい `take` と、記録の読み取りまで通った `config-check`・`compare` は、境界の印(stderr の `ERROR [s3i-a-boundary] <サブコマンド> の本体は S3I-B・S3I-C で移す` の1行と終了値99)で止める。99は旧版のどの終わり方にも無い(単体テストが旧版のバイト列で確かめる)。
-- Rustは道具を起動しない。起動するのは、本文の復元のGNU `cp` だけである(2026-11-11 23:19・2026-11-12 02:54の決定)。旧版が起動する `stat`・`sha256sum`・`realpath`・`cmp`・`sed`・`rm`・`find`・`grep`・`mktemp` などの結果と、旧版の地点で出る道具の文(`LC_ALL=C` の英語)を、Rustが作る。
+- 検査専用入口 `implement_guard_contract`(cargoのexample)だけが呼ぶ。記録の読み取りまで通った `config-check`・`compare` は、境界の印(stderr の `ERROR [s3i-a-boundary] <サブコマンド> の本体は S3I-B・S3I-C で移す` の1行と終了値99)で止める。99は旧版のどの終わり方にも無い(単体テストが旧版のバイト列で確かめる)。
+- S3I-Aの部分では、Rustは道具を起動しない。起動するのは、本文の復元のGNU `cp` だけである(2026-11-11 23:19・2026-11-12 02:54の決定)。旧版が起動する `stat`・`sha256sum`・`realpath`・`cmp`・`sed`・`rm`・`find`・`grep`・`mktemp` などの結果と、旧版の地点で出る道具の文(`LC_ALL=C` の英語)を、Rustが作る。
 
 #### 維持する契約
 
@@ -2092,7 +2092,7 @@ APIは [native/README.md](../native/README.md#保護記録の探索reviewsの配
 - 子の環境に処理系が足す値(02:41): Macの旧Pythonが cp の子に足す `__CF_USER_TEXT_ENCODING` の扱いは、R4Rと同じ決定である。S3I-Aの比較器は、Macでは restore-taskmd の停止の件だけを比べ、cp の子の環境を比べない。
 - 旧版の実行環境のパス(2026-11-11 17:58・21:35・22:26・22:38): bashの文の先頭のスクリプトの呼出名は固定名 `implement-guard.sh`、bashの起動時の警告の先頭は固定名 `bash`、旧helperの呼出履歴のファイル名は固定名 `restore-taskmd.py` にする。比較器は既知の欄だけを対応づけ、残りをバイト単位で比べる。途中で切れる出力は、22:26・22:38の3つの場合に分ける。
 - bashが子に渡す `BASH_VERSION`(2026-11-12 00:35): 呼出元がこれを export した起動で、Rustは基準の版の値 `5.2.21(1)-release` を渡す。ほかの版のbashとの差は認める。
-- 外部の道具(2026-11-11 23:19・2026-11-12 02:54): 道具がPATHに無い・GNUでない・壊れているときの差は認める(Rustは cp のほかの道具を起動しない)。
+- 外部の道具(2026-11-11 23:19・2026-11-12 02:54): 道具がPATHに無い・GNUでない・壊れているときの差は認める(S3I-Aの3コマンドでは、Rustは cp のほかの道具を起動しない。`take` が起動する道具は次の節)。
 - 記憶域の不足と処理系の資源の上限(2026-11-12 00:28・00:42): 比較の前提の外とする。
 - 詰めたFIFOの段の、書き込みの止まりの確かめ方(2026-11-19 03:44。管理担当の判断。出典は Issue #474 の `## 追加修正記録`): 旧版との差ではなく、比較の確かめ方(Task 4.1)の読み替えである。Issue の決定の表と Task 4.1 の本文は変えていない。
   - Linuxで送る前に確かめる `/proc/<pid>/wchan` の値は、`pipe_write` に加えて `anon_pipe_write`・`fifo_pipe_write` も受ける。コンパイラが付ける `.` から後ろの接尾辞は落として比べる。新しいカーネルでは、パイプへの書き込みの待ちがこれらの名前で出る見込みのためである(推測)。
@@ -2124,6 +2124,66 @@ implement_guard_contract <サブコマンド> … ──────┘
 ```
 
 APIは [native/README.md](../native/README.md#implement-guardのgitを呼ばない3コマンドs3i-a)、比較の手順と件数は [testing.md](testing.md#s3i-aの比較)に記す。
+
+### implement-guardのtake(S3I-B)
+
+[Issue #475](https://github.com/Yuki-Maeda-valour/workflow/issues/475)で、`implement-guard.sh`(以下「旧版」。sha256はS3I-Aと同じ)の `take` の本体を開発用Rustソースへ移した。`take` は、実装を任せる前のリポジトリの状態を、保護領域に記録するサブコマンドである。
+開発中で未配布である。製品CLIの登録表・help・既存の呼出元・配布物・プラグインの版は変えていない。
+残りは、`config-check`・`compare` の本体(S3I-C #476)である。
+
+- 検査専用入口は、S3I-Aと同じ `implement_guard_contract` である。
+- 記録のファイル・所属の印(どのリポジトリの記録かを示すファイル)・stdout・stderr・終了値を、旧版と同じにした。
+- Rustが起動するのは、gitと、退避(元のファイルを記録の中へコピーしておくこと)の `cp -a` だけである。`mktemp`・`stat`・sha256の道具・`find`・`sort` などは起動せず、同じ結果と文をRustが作る。
+
+#### 維持する契約(S3I-B)
+
+- git の起動: 旧版と同じ引数・作業フォルダ・環境の集合・入出力の向き・順・回数にする。
+- 設定の出典(どの設定ファイルが効いているか): 旧版は設定の本文を自分で解釈せず、gitの出力で決める。Rustも同じgitを起動する。
+  - 下のリポジトリの順は、bash 5.2.21の連想配列(名前で値を引く表)の並びで決まる。その並びも再現する。
+  - 読み取り量の上限(全体200 MiB・1ファイル16 MiB)は、旧版と同じ所で同じ額を数える。
+- 未追跡ファイル: 2,000件と200 MiBの上限と、退避の順を旧版と同じにする。
+- 後始末: 失敗か TERM・INT・HUP で終わるときは、作った記録と所属の印を、旧版と同じ順で消す。
+- 書き込みの故障: gitが書くか後で読む中間のファイルは、旧版と同じパスに書き、失敗も合わせる。
+- 子の環境: 呼出元が旧版の変数と同じ名前を export していたとき、`take` の経路の338個は、起動の地点ごとに旧版と同じ値を渡す(2026-11-12 14:24の決定)。`take` で再現しない名前は無い。
+
+#### 足した決定(S3I-B)
+
+[S3I-Aで当てた決定](#当てた決定と認めた差)は、`take` にも同じに当てた。次の2つは、このタスクで足した決定である。
+
+| 決定(日時・決めた人) | 内容 | 理由と範囲 |
+|---|---|---|
+| 退避の `cp -a` を起動する(2026-11-27 15:45・管理担当が利用者の委任で決めた。設計の決定Q1) | GNU `cp` の起動を認めた2026-11-12 02:54の例外(R4R)を、S3I-Bの退避へ広げる。旧版と同じ引数・環境・入出力の向きで起動する | 理由は1つで、`cp -a` と同じコピーのしかた(中身・権限・ナノ秒の時刻・持ち主・拡張属性・ACL・リンクのまま)をRustの中で作れないためである。退避した `taskmd-body` の時刻と拡張属性は、後の `restore-taskmd` が復元先へコピーするので、結果に効く。02:54のもう1つの理由(呼ばれる回数が少ない)は、最大2,001回の退避には当てはまらない。範囲は `taskmd-body` と `files/` の退避だけで、ほかのコマンドへ広げない。cpが無い・起動できない・失敗したときは旧版と同じ所で止まり、Rustのコピーへは切り替えない |
+| 旧selftestのM23・M24の失敗を許す(2026-11-27・管理担当の判断) | 旧selftestのRust流しで、この2ケースの6行のFAILを許す。旧版との差としては数えない | M23・M24は、旧版の本文を書き換えたコピーを流して、読み取り量の上限が効くことを確かめる。`take` はRustへ渡るので、書き換えが効かない。S3I-AのJ10と同じ、テストの仕掛けの差である。Rustの側は、上限の検査をわざと外した2つのソース(`t-budget-read`・`t-budget-git`)が不合格になることで確かめる |
+
+#### 認めた差と、比較の前提の外(S3I-B)
+
+ここに無い差は認めていない。全部は Issue #475 の表にある。
+
+- 外部の道具(2026-11-11 23:19):
+  - 道具が PATH に無い・GNU でない・壊れているときの差は認める。例は、`link` か `od` が無いと旧版だけが所属の印を書かないこと、旧selftestの偽の道具がRustに効かないことである。
+  - 旧版は、設定を調べるために `.git` の一部をコピーするときに `cp -L` を起動する。Rustは起動せず、同じ中身を自分でコピーする。比較器は、旧版の `cp -L` の起動だけを起動の列から外し、外した数を出す。
+  - `#!` の無いスクリプトを git か cp として PATH に置いたとき、旧版の再実行は再現しない。Rustは起動の失敗の文を出し、その起動を終了値126にする。
+- 中間の書き込みの故障(2026-11-12 00:35): Rustだけが読む中間の物(`untracked.sel.z`・`hooks.list`・`config-before-<n>`・`config-after-<n>`)はメモリに持つ。その書き込みの故障の差を認める。
+- 子を作れない失敗(`fork` の `ENOMEM`・`EAGAIN`。2026-11-12 00:42): 資源の不足なので、比較の前提の外とする。Rustは、止まったままにならずに終わることだけを守る。
+  - 終了値254と `fork:` の文は、旧版を測った固定期待4件と合わせてある。
+  - `wait_for` の文のプロセス番号は、旧版では待った子、Rustでは直前に作った子である。最初のgitで失敗したとき、Rustはこの文を出さない。
+- 実行ごとに変わる値(2026-11-11 22:31・22:35、2026-11-12 06:58): 記録と印の名前の6文字・プロセス番号・時刻は、値を伏せるか、形と範囲を確かめて比べる。
+- 記録の権限の欄: 旧版は権限000を `0` と書く。Rustも同じに書く(差ではない)。読む側の扱いは #543 で決める。
+- 連想配列の並びは、機械の文字の符号で変わる。Linux aarch64は符号なしで、x86_64とMacは符号つきである。変わるのはASCIIでない名前の位置だけで、Rustはその機械の符号に従う。bash 5.2.21で両方を測り(aarch64はCPUの模擬で流した)、両方を固定期待にした。
+
+#### 未確認の条件(S3I-B)
+
+- Macの本体での動きは未確認である。CIが初めての実行になる。
+- CIでの比較の時間は測っていない。
+- 呼出元がPATHを渡さない起動で、`env -u … git` がgitを探す既定の場所は、Macでは確かめていない。Linuxは `/bin:/usr/bin` で、基準の容器で確かめた。Macは、bashのPATHの値で探す形にしてある。
+
+```text
+旧版 take ── git・退避の cp -a・ほかの道具 ─┐
+                                          ├─ git と cp の起動の列・記録・所属の印・stdout・stderr・終了値を比べる
+Rust take ── git・退避の cp -a ────────────┘
+```
+
+APIは [native/README.md](../native/README.md#implement-guardのtakes3i-b)、比較の手順と件数は [testing.md](testing.md#s3i-bの比較)に記す。
 
 ### diff-snapshotの全モード(S3D)
 
@@ -3215,7 +3275,7 @@ R4Q で認めた旧版との差は、`__CF_USER_TEXT_ENCODING`(02:41)と、閉�
 
 - 2026-11-09のC0bで `rustix` を採用した。段階 0 の候補記録は上に残す。`native/Cargo.toml` で `=1.1.6` に固定し、`platform` だけに `fs` と既定の `std` を追加した。
 - R4Aのtask-digestではstdoutの端末幅取得に`termios`を加えた。
-- C0cでは匿名パイプの待機確認に `event` を加えた。起動・単一子KILL・回収は `std::process` を使う。`rustix` の `process`・ネットワーク機能は有効にせず、依存の版と自作のunsafeは増やさない。
+- C0cでは匿名パイプの待機確認に `event` を加えた。起動・単一子KILL・回収は `std::process` を使う。C0cの時点では `rustix` の `process`・ネットワーク機能は有効にせず、依存の版と自作のunsafeは増やさない(後のタスクが `process` を有効にした。今の一覧は `native/crates/platform/Cargo.toml` にある)。
 - R4R(#473)では、既存の `Cargo.lock` の版の `libc 0.2.191` を `platform` の直接依存に加え、R4Rの自作の `unsafe` を `native/crates/platform/src/restore_taskmd.rs` だけに置いた。cli と検査専用入口は `unsafe` を使わない。
   - 旧helperの `_posixsubprocess` と同じ子の準備が要るためである。子だけの `RLIMIT_FSIZE`、`close_range` か列挙した fd への exec の時に閉じる印、`SIGPIPE`・`SIGXFSZ` の既定、mask、`execv` は、exec の前に子の中で動く。`std::process::Command` の `pre_exec` と `libc` でしか書けない。
   - std の `execvp` は ENOEXEC で `/bin/sh` へ切り替えるので、旧helperと同じ `execv` を自分で呼ぶ。
@@ -3234,10 +3294,11 @@ R4Q で認めた旧版との差は、`__CF_USER_TEXT_ENCODING`(02:41)と、閉�
   - `rustix` の機能と、依存の版は増やしていない。
 - R4G(#479)でも、R4Rの `libc 0.2.191` の宣言をそのまま使った。R4G が足した自作の `unsafe` は、`native/crates/platform/src/r4g/` の `startup.rs`・`fs.rs`・`process.rs` だけに置く(`restore_taskmd.rs` には足さない)。旧Pythonの `subprocess`・旧bashの子の起動と信号・起動前の状態の記録が、`std::process::Command` と `rustix` だけでは書けないためである。`rustix` の機能と依存の版は増やしていない。
 - S3I-A(#474)では、自作の `unsafe`(OS の呼び出し)を `native/crates/platform/src/implement_guard.rs` の安全な関数の中に置いた。cli は `unsafe` を使わない。
-  - 例は、信号の扱いと mask・`raise`・umask・fd の差し替えと種類(`dup2`・`fstat`・`fcntl`・`BorrowedFd::borrow_raw`)・環境の読み取りと置き換え(`environ`・`clearenv`・`setenv`)・利用者の番号とログインのシェル(`getuid`・`geteuid`・`getpwuid`)・`faccessat`・`pthread_self`・Macの `newlocale` である。これは全部の並びではない。全部は、そのファイルの `unsafe` の所(`grep -n unsafe`)で見る。
+  - 例は、信号の扱いと mask・`raise`・umask・fd の差し替えと種類(`dup2`・`fstat`・`fcntl`・`BorrowedFd::borrow_raw`)・環境の読み取りと置き換え(`environ`・`clearenv`・`setenv`)・利用者の番号とログインのシェル(`getuid`・`geteuid`・`getpwuid`)・`faccessat`・`pthread_self`・Macの `newlocale` と、S3I-B(#475)が足した子の起動(`fork`・`execve`・`waitpid`)・`mkfifo` である。これは全部の並びではない。全部は、そのファイルの `unsafe` の所(`grep -n unsafe`)で見る。
   - Macの errno の文の `strerror_r` は、R4Rの `native/crates/platform/src/restore_taskmd.rs` の `strerror_text` に足した(S3I-Aが足した `unsafe`)。
   - 検査専用入口 `implement_guard_contract.rs` は `#![deny(unsafe_code)]` で、初期化の表への登録(Linuxは `.init_array`、Macは `__DATA,__mod_init_func`)の1項目だけを許す。`main` の前に、引き継いだ `SIGPIPE` の扱いなどを記録するためである。製品の実行ファイルはこの関数を参照しない。
   - `rm -rf` の走査は、`rustix` の `openat`・`Dir::new`(開き直さずに読む)・`statat`・`unlinkat` で書いた。`rustix` の機能と、依存の版は増やしていない。
+  - S3I-B(#475)は、旧bashと同じ子の起動(継いだfdを閉じない・信号の扱いを戻す・起動の失敗の文)のために、同じファイルへ `unsafe` を足した。`std::process::Command` では同じ形にできないためである。`rustix` の機能と、依存の版は増やしていない。
 - [公式の `openat`](https://docs.rs/rustix/1.1.6/rustix/fs/fn.openat.html)と [公式の `statat`](https://docs.rs/rustix/1.1.6/rustix/fs/fn.statat.html)は、保持した親の識別子を受ける。所有する型で閉鎖を管理でき、自作の危険なOS呼出しを増やさずに済むため選んだ。
 - 依存の根拠は [1.1.6のパッケージ](https://docs.rs/crate/rustix/1.1.6/source/Cargo.toml.orig)と、配布ソースの [OS呼出し実装](https://github.com/bytecodealliance/rustix/blob/4a563ad698b2c20ff848515821023d2265a788d0/src/backend/libc/fs/syscalls.rs)・[ビルド設定](https://github.com/bytecodealliance/rustix/blob/4a563ad698b2c20ff848515821023d2265a788d0/build.rs)である。Linuxは `linux_raw`、Macは `libc` の既定を使う。
 - `Cargo.lock` に必要な間接依存を加え、既存依存の版は上げていない。Rustは1.99.1のまま。YAMLは後のR4Sで局所修正版を採用した。Landlock・kqueueの部品は未採用である。

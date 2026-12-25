@@ -1,0 +1,11 @@
+--- a/native/crates/cli/src/commands/implement_guard/take.rs
++++ b/native/crates/cli/src/commands/implement_guard/take.rs
+@@ -642,7 +642,7 @@
+             text.extend_from_slice(&self.g.collect_err);
+             return Err(state::fail_internal(self.shell, &text));
+         }
+-        if self.g.collect_unmerged {
++        if false && self.g.collect_unmerged {
+             return Err(degrade(
+                 self.shell,
+                 "unmerged",
