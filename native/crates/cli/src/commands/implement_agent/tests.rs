@@ -1148,7 +1148,7 @@ fn stuck_cwd_stops_with_20_and_leaves_relative_state() {
                 })
                 .is_err()
             );
-            let _ = std::fs::remove_dir_all("st");
+            let _ = std::fs::remove_dir_all(root.join("st"));
         }
     }
     println!("CHILD-OK");
@@ -1189,26 +1189,28 @@ fn link_placed_between_stat_and_open_is_not_followed() {
     }
     std::fs::write("outside", b"keep\n").unwrap();
     std::fs::create_dir_all(".claude/reviews").unwrap();
-    let target = std::env::current_dir().unwrap().join("outside");
-    let log = std::path::Path::new(".claude/reviews/implementer-codex-iter1.md");
+    // Mac は固定の間、このスレッドの cwd が移るので、起動時の cwd からの絶対パスで触れる。
+    let root = std::env::current_dir().unwrap();
+    let outside = root.join("outside");
+    let log = root.join(".claude/reviews/implementer-codex-iter1.md");
     let (mut shell, _, _guard) = shell_with(None);
     let context = ready(&mut shell);
     let mut placed = false;
+    let (target, link) = (outside.clone(), log.clone());
     shell.hook = Some(Box::new(move |point| {
         if point == "open-gap" && !placed {
             placed = true;
-            std::os::unix::fs::symlink(&target, log).unwrap();
+            std::os::unix::fs::symlink(&target, &link).unwrap();
         }
         None
     }));
     log_place::open(&mut shell, &context).unwrap();
-    assert_eq!(std::fs::read("outside").unwrap(), b"keep\n");
+    assert_eq!(std::fs::read(&outside).unwrap(), b"keep\n");
     assert!(log.is_symlink());
     // 次の番号へ進む。
     assert!(shell.log.file.ends_with(b"implementer-codex-iter2.md"));
-    // 逆向き(通常ファイルでない物が、通常ファイルへ替わった)も、中身を変えない。
-    std::fs::remove_file(log).unwrap();
-    std::os::unix::fs::symlink("/dev/null", ".claude/reviews/n.md").unwrap();
+    // `--log-file` の経路: 何も無い所へ置かれたリンクも辿らず、次の番号は探さずに止まる。
+    std::fs::remove_file(&log).unwrap();
     drop(shell);
     drop(_guard);
     let (mut shell, _, _guard) = shell_with(None);
@@ -1217,10 +1219,10 @@ fn link_placed_between_stat_and_open_is_not_followed() {
     context.log_name = b"implementer-codex-iter1.md".to_vec();
     context.log_norm = [context.log_dir.as_slice(), b"/implementer-codex-iter1.md"].concat();
     shell.world.args.log_file.clone_from(&context.log_norm);
-    let target = std::env::current_dir().unwrap().join("outside");
+    let (target, link) = (outside.clone(), log.clone());
     shell.hook = Some(Box::new(move |point| {
         if point == "open-gap" {
-            std::os::unix::fs::symlink(&target, log).unwrap();
+            std::os::unix::fs::symlink(&target, &link).unwrap();
         }
         None
     }));
@@ -1228,7 +1230,57 @@ fn link_placed_between_stat_and_open_is_not_followed() {
         log_place::open(&mut shell, &context).err(),
         Some(Exit::Code(2))
     );
-    assert_eq!(std::fs::read("outside").unwrap(), b"keep\n");
+    assert_eq!(std::fs::read(&outside).unwrap(), b"keep\n");
+    drop(shell);
+    drop(_guard);
+    // 逆向き: 調べた時は通常ファイルでない物(`O_EXCL` なしで開く)が、開くまでに通常ファイルか別の物へ替わった。
+    // 開いた物を調べた物と照らして閉じる。`O_TRUNC` を付けないので、開いた先の中身も変わらない。
+    for replacement in [outside.as_path(), std::path::Path::new("/dev/zero")] {
+        for named in [false, true] {
+            let label = format!("{} {named}", replacement.display());
+            std::fs::remove_dir_all(root.join(".claude/reviews")).unwrap();
+            std::fs::create_dir(root.join(".claude/reviews")).unwrap();
+            let (mut shell, out, _guard) = shell_with(None);
+            let mut context = ready(&mut shell);
+            if named {
+                context.log_dir = bytes(&root.join(".claude/reviews"));
+                context.log_name = b"implementer-codex-iter1.md".to_vec();
+                context.log_norm = bytes(&log);
+                shell.world.args.log_file.clone_from(&context.log_norm);
+            }
+            let (target, link) = (replacement.to_path_buf(), log.clone());
+            let mut step = 0;
+            shell.hook = Some(Box::new(move |point| {
+                if point == Point::OpenBefore.name() && step == 0 {
+                    step = 1;
+                    std::os::unix::fs::symlink("/dev/null", &link).unwrap();
+                } else if point == "open-gap" && step == 1 {
+                    step = 2;
+                    std::fs::remove_file(&link).unwrap();
+                    std::os::unix::fs::symlink(&target, &link).unwrap();
+                }
+                None
+            }));
+            let result = log_place::open(&mut shell, &context);
+            let text = String::from_utf8(written(&out, 2)).unwrap();
+            if named {
+                assert_eq!(result.err(), Some(Exit::Code(2)), "{label}");
+                assert!(
+                    text.contains("検査と作成の間に同じ名前が置かれた"),
+                    "{label}: {text}"
+                );
+            } else {
+                assert!(result.is_ok(), "{label}: {text}");
+                assert!(
+                    shell.log.file.ends_with(b"implementer-codex-iter2.md"),
+                    "{label}"
+                );
+            }
+            assert_eq!(std::fs::read(&outside).unwrap(), b"keep\n", "{label}");
+            // 差し替えまで進み、置かれたリンクはそのまま残る。
+            assert_eq!(std::fs::read_link(&log).unwrap(), replacement, "{label}");
+        }
+    }
     println!("CHILD-OK");
 }
 
