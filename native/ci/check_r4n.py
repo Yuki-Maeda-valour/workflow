@@ -679,6 +679,8 @@ def build_fakes(temp, real_git, bare):
     path_dir("search", fake_git, extra=(first, second))
     # 起動の失敗: git が無い・実行権が無い・shebang の無いテキスト・形の違う実行ファイル(ENOEXEC)。
     path_dir("no-git")
+    # gh だけの E2BIG: 本物の git のある既定の形の後ろに、長いパスのフォルダ(make_long_gh が作る)を足す。
+    paths["long-gh"] = f"{bin_dir}:{long_folder(temp)}"
     path_dir("no-exec", text_file(0o644, b"#!/bin/sh\nexit 0\n"))
     path_dir("no-shebang", text_file(0o755, b"echo not a script\n"))
     path_dir("enoexec", text_file(0o755, b"\x7fELF\x02\x01\x01" + b"\0" * 57))
@@ -993,7 +995,7 @@ def resolve(ctx, value, extra=None):
         return value
     marks = {"@WORK_LOCAL@": str(ctx.work_local), "@WORK@": str(ctx.work), "@MISSING@": str(ctx.missing),
              "@FILE@": str(ctx.afile), "@SHA@": ctx.sha, "@TREE@": ctx.tree, "@GH@": str(ctx.fakes.gh),
-             "@TEMP@": str(ctx.temp), "@SSH@": str(ctx.fakes.ssh), "@LONG_GH@": str(long_gh(ctx)), **(extra or {})}
+             "@TEMP@": str(ctx.temp), "@SSH@": str(ctx.fakes.ssh), **(extra or {})}
     for mark, replacement in marks.items():
         value = value.replace(mark, replacement)
     return value
@@ -3586,13 +3588,21 @@ def work_link(ctx):
         link.symlink_to(ctx.work)
 
 
-# 起動の失敗(E2BIG)に使う、偽の gh への長いパス(PATH_MAX の手前)。
-def long_gh(ctx):
+# 起動の失敗(E2BIG)に使う、偽の gh への長いパス(PATH_MAX の手前)。`--gh` には名前(LONG_GH)だけを渡し、PATH の形
+# long-gh から探させる(長いパスが親の引数に入ると、子の大きさとの差が消える)。PATH の `gh` は偽の gh(失敗する方)のまま。
+LONG_GH = "r4n-gh"
+
+
+def long_folder(temp):
     limit = 4000 if LINUX else 1000
-    folder = ctx.temp / "long"
+    folder = temp / "long"
     while len(str(folder)) + 110 < limit:
         folder = folder / ("d" * min(100, limit - len(str(folder)) - 5))
-    return folder / "gh"
+    return folder
+
+
+def long_gh(ctx):
+    return long_folder(ctx.temp) / LONG_GH
 
 
 def make_long_gh(ctx):
@@ -3611,10 +3621,13 @@ def big_env(total):
 def e2big_gh_padding(ctx, case, env, argv, checked):
     """gh だけが `E2BIG` で起動できない大きさにする変数(BIG_ENV_<n>)。
 
-    git の引数には大きな --title も長い --gh も無いので、git は起動できる。gh は #! の行を持つスクリプトで、起動のときに
-    自分の長いパスがもう 1 回積まれるので、親より大きくなる。親が起動できるいちばん大きい値から少しずつ下げて、旧版が
-    `外部コマンドを起動できない` で止まる大きさを選ぶ。
+    git の引数には大きな --title が無いので、git は起動できる。gh は #! の行を持つスクリプトで、起動のときに、PATH から
+    見つけた自分の長いパスが引数に積まれるので、名前だけを受け取る親より大きくなる。親が起動できるいちばん大きい値から
+    少しずつ下げて、旧版が `外部コマンドを起動できない` で止まる大きさを選ぶ。
     """
+    # 見つからない gh も同じ最後の行になるので、PATH から偽の gh が見つかることを先に確かめる。
+    if shutil.which(LONG_GH, path=env["PATH"]) != str(long_gh(ctx)):
+        raise Failure(f"{case.name}: PATH から長いパスの gh({LONG_GH})が見つからない")
     # 親が起動できるかは、旧版と同じ長さのパスの、何もしないスクリプトで見る(起動の大きさは同じで、旧版を動かさない)。
     script = legacy_tree(ctx.temp, case.limits) / "publish-guard.py"
     idle = script.with_name("publish-guard.no")
@@ -3812,8 +3825,8 @@ def unit5_cases():
         add(f"pr-gh-{name}", "pr", base={"--gh": value}, last=no_launch)
     add("pr-gh-list", "pr", ["--gh=--"], base={"--gh": None},
         last="TypeError: expected str, bytes or os.PathLike object, not list")
-    add("pr-gh-e2big-title", "pr", base={"--title": "t" * 120_000, "--gh": "@LONG_GH@"}, prepare=make_long_gh,
-        kind="e2big-gh", last=no_launch)
+    add("pr-gh-e2big-title", "pr", base={"--title": "t" * 120_000, "--gh": LONG_GH}, prepare=make_long_gh,
+        path="long-gh", kind="e2big-gh", last=no_launch)
     # 成功の URL の出力の失敗。
     whole = len(PR_URL) + 1
     for label, env in (("", {}), ("-unbuffered", {"PYTHONUNBUFFERED": "1"})):
@@ -4326,6 +4339,9 @@ def require_recorded_state(case, result):
 
 
 E2BIG_LIMIT = 8 << 20
+# git だけが起動できない範囲の幅の下限(バイト)。真ん中から端まで(幅の半分の 75)が、__CF_USER_TEXT_ENCODING の分
+# (値を入れて約 50)より大きくなるように決めた。
+E2BIG_WIDTH = 150
 
 
 def e2big_padding(ctx, case, env, argv, checked):
@@ -4333,7 +4349,8 @@ def e2big_padding(ctx, case, env, argv, checked):
 
     旧版の Python と Rust の検査入口は起動でき、その直接の子(git)だけが `E2BIG` で起動できない大きさを、旧版を流して
     二分探索で決める(子へは os.environ に 2 つの変数を足し、argv も長いので、親より子の方が大きい)。
-    Rust の起動の大きさは旧版より小さい(argv に旧スクリプトのパスが無い)ので、同じ大きさで Rust も起動できる。
+    端の値は使わず、そうなる範囲の真ん中を選ぶ。旧版と Rust の起動の大きさは少し違うためである(argv の旧スクリプトの
+    パスと実行物のパス。Mac では、旧版の子にだけ付く __CF_USER_TEXT_ENCODING〈02:41 の決定〉)。
     """
     probe = replace(case, kind="compare")
 
@@ -4356,7 +4373,13 @@ def e2big_padding(ctx, case, env, argv, checked):
             high = middle
     if outcome(high) != "child":
         raise Failure(f"{case.name}: 旧版が起動でき、git だけが E2BIG になる大きさが無い")
-    return big_env(high)
+    first, low, high = high, high, E2BIG_LIMIT
+    while high - low > 1:
+        middle = (low + high) // 2
+        low, high = (low, middle) if outcome(middle) == "start" else (middle, high)
+    if low - first < E2BIG_WIDTH:
+        raise Failure(f"{case.name}: git だけが E2BIG になる範囲が {low - first} バイトで狭すぎる({E2BIG_WIDTH} 以上が要る)")
+    return big_env((first + low) // 2)
 
 
 # ---------------------------------------------------------------- 入口
