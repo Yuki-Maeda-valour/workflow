@@ -2009,7 +2009,7 @@ export CARGO_TARGET_DIR="$(mktemp -d)"
 - 観点A05(`candidate_keys_normal_and_skip_attack`)は、比較器の検査が無い。候補解析は、E04とE04bで旧版と比べる。
 - 旧テストの観点は、26メソッドの全部と追加の群(E01〜E24)に対応づける。比較器の自己検査(`test_adopt_candidate.py`)と、全回帰テストに入る`scripts/test_native_adopt_candidate.py`が、観点の表・引数の固定期待・errnoの表・固定のJSON表の一致を確かめる。
 
-時間: 作業機で比較1回あたり約228秒である(E24を足した後。足す前は約215秒。作業機の負荷でばらつく)。CIでは未測定で、PRの後に足す。
+時間: 作業機で比較1回あたり約228秒である(E24を足した後。足す前は約215秒。作業機の負荷でばらつく)。CIの時間は、下の「CIでの扱い」に書いた。
 
 基準の版でない機械での結果:
 - 版に依るケースは、基準(Ubuntu 24.04の版)と違う機械で、設計どおり失敗する(Macでは未実施にする)。対象は、E20c(旧`bash`の起動の警告の中継)と、E21のうち版に依る3ケース(旧`diff-snapshot.sh`が無い・読めない、GNUの道具がPATHに無い)である。
@@ -2021,8 +2021,13 @@ CIでの扱い(出典は2026-11-12 12:59の決定。ジョブの形と実行物�
 - 比較は`build`と`verify-universal`へ入れず、必須ジョブ`r4c`と`r4c-universal`で流す。
   - `r4c`は`build`の後に、4機種で、各ビルド2回の`adopt_candidate_contract`を比べる。Linuxでは`--require-userns`を付ける。
   - `r4c-universal`は`combine`の後に、Mac 2機種で、署名後の一致した実行物を比べる。
-  - どちらも上限は30分で、`build.py`の`prepare_r4c`(`r4c`・`r4c-universal`が比較の前に呼ぶ)が、S3Dの`s3d`と同じ道具の準備(Macはbrewのbash・GNUの道具・git-lfs)をする。Linuxでは、`/proc`を隠す組をAppArmorの制限から外す。
-- 上限30分は、見積もり(約25分)に対して余裕が小さい。CIでは未測定で、PRのCIで機種ごとの時間を記録してから見直す。
+  - どちらも上限は60分で、`build.py`の`prepare_r4c`(`r4c`・`r4c-universal`が比較の前に呼ぶ)が、S3Dの`s3d`と同じ道具の準備(Macはbrewのbash・GNUの道具・git-lfs)をする。Linuxでは、`/proc`を隠す組をAppArmorの制限から外す。
+- 上限は、30分から60分へ上げた。
+  - 2026-12-25に、PR #552のCI(Nativeのrun 51659784503)で、macos-x86_64の`r4c`が30分の上限で時間切れになった。
+  - この回は、道具の準備だけで約22分かかった。
+  - 理由は、HomebrewにIntel Mac向けのビルド済みが無く、readline・bash・coreutils・openssl@4などをソースから組み立てたためである。
+  - 2026-11-30のmainのrun 46405935880では、同じ準備は約7秒で、ジョブ全体は15分だった。
+  - 今の見込みは、macos-x86_64の`r4c`が約37分、macos-x86_64の`r4c-universal`が約30分である(推測)。実測は次のCIで確かめる。
 - `r4c`・`r4c-universal`は、`distribution`の`needs`に入れない。理由は、S3Dの`s3d`と同じである。例の実行物は配布物に入らず、必須であることはマージの条件で担う。
 - `build`には、exampleのビルドと単体検査だけを足した。Macの`build`でも流れる。
   - 単体検査は、取り込んだS3DとR4Aの部品の検査を外す。外す名前は5つ(`build.py`の`ADOPT_IMPORTED_SKIPS`)。
@@ -2031,7 +2036,7 @@ CIでの扱い(出典は2026-11-12 12:59の決定。ジョブの形と実行物�
   - `--skip`は名前の一部に一致したものを外す。そのため、R4Cの検査の名前に、この5つを含めない。
   - S3DとR4Aの部品を取り込んだことによる、exampleのビルドと`build`の時間の増加は、未測定である。PRのCIで機種ごとに記録する。
 - `native.yml`のジョブの定義は19個で、matrixを展開した実行は53件である(2026-11-24に、`r4a-rest`・`r4a-rest-universal`・`r4c`・`r4c-universal`を含めて数えた)。
-- `check_workflow.py`は、`r4c`・`r4c-universal`のジョブの欠落・機種・`needs`・上限30分・比較の前のPythonの手順の順を確かめる。
+- `check_workflow.py`は、`r4c`・`r4c-universal`のジョブの欠落・機種・`needs`・上限60分・比較の前のPythonの手順の順を確かめる。
 - `test_native_ci.py`の`AdoptConnectionTests`は、exampleの単体検査の`--skip`の5つ・2つのジョブの比較の呼び出し・workflowの形・exampleが配布一覧に入らないこと(`test_example_is_built_but_never_distributed`)を確かめる。
 
 自己検査の補足:
@@ -2659,6 +2664,101 @@ Issue #498のTask 1.3は、プロセスと時間を扱う自己検査を、CPU�
 
 CIでの必須の経路(ジョブ`r4j`と`build.py r4j`)は、[CI入口の説明](../native/ci/README.md#r4jの必須比較)にある。
 R4Jは検査用の実行物を別に作らない。CIの転送と、配布用の`native-dist.tar`は変わらない。
+
+
+### R4Qの比較
+
+#494 の品質の実行の子の監督(旧 `check-process.py` と `loop-supervisor.py`)は、製品CLIへ未登録・未配布の開発用実装である。
+[契約と全コマンド共通の決定の当て方](design.md#r4q品質の実行の子の監督)、[部品と入口](../native/README.md#r4q品質の実行の子の監督)を参照する。
+比較は、テストの引数 `--r4q-compare` を付けたときだけ流れる。`--r4q-compare` を付けない `cargo test --locked`(CI の `build`)では流れない。
+CI では必須ジョブ `r4q` で流れる(2026-11-12 12:59 の決定)。別に作る検査用の実行物(example)は無い。
+
+```text
+cargo test --locked                                   (CI の build。比較は流さない)
+  -> r4q(harness = false。crates/cli/tests/r4q.rs)
+     -> 「R4Q の比較は流していない: 」で始まる 1 行を出して終了 0(比較の合格に数えない)
+  -> r4q_units(固定期待と差し替えの単体テスト)
+
+cargo test --locked -p dev-workflow-cli --test r4q -- --r4q-compare
+                                                      (CI のジョブ r4q の build.py r4q)
+  -> r4q
+     -> python3 -B native/ci/check_r4q.py --rust <今回のテスト実行物>
+        -> 旧版(R4Q_PYTHON)・固定期待・Rust の比較 832 件(Linux)
+     -> python3 -B native/ci/test_r4q.py(比較器の自己検査 55 件)
+```
+
+#### 流し方
+
+要るものは次のとおりである。どれかが欠けると、省かずに失敗する。
+
+- 本家 CPython 3.10.11 と同じ中身で、Linux では pidfd(`os.pidfd_open` と `signal.pidfd_send_signal`)がある Python。旧版を動かす。`R4Q_PYTHON` で渡す。
+  - 標準ライブラリの行番号を比べるので、比較器は、旧版の動きに関わる標準ライブラリの固定の一覧を、本家の SHA-256 の表と照らす。違えば失敗にする(skip にしない)。
+  - 作業機の uv の 3.10.11 には pidfd が無い。作業機の Ubuntu の 3.10.12 は `argparse.py` の行番号が違う。どちらも失敗する。
+  - CI は `actions/setup-python` の 3.10.11 を使う。Linux 2種は pidfd がある。
+- 作業機では、本家のソースから 3.10.11 を作る。`libffi-dev` が要る。
+  - 本家のソース `Python-3.10.11.tgz` を、空の一時フォルダへ取り出す。
+  - 取り出したフォルダで `./configure --prefix=<リポジトリの外の置き場> --without-ensurepip` → `make` → `make install` を流す。
+  - 置き場の `bin/python3.10` を `R4Q_PYTHON` に渡す。
+  - 作った Python は、`argparse.py`・`subprocess.py`・`json`・`signal.py`・`pathlib.py`・`posixpath.py` を含む8ファイルが、CI の 3.10.11 と同じ中身だった。
+- root 以外の通常利用者。
+- C コンパイラ `cc`。品質コマンドの代わりに動く観測用のプログラム `r4q_probe.c` を、比較器が一時フォルダで組む。
+- 比較器と自己検査を動かす PATH の `python3`(3.10系)。
+- `TMPDIR`(リポジトリの外の、自分だけが書けるフォルダ。CI は `RUNNER_TEMP`)。比較器と自己検査は、この下にだけ一時フォルダを作り、作って控えた正確なパスだけを消す。どちらも無ければ止まる(`/tmp` などの共有の場所へは作らない)。
+
+リポジトリ直下で実行する。出力先はリポジトリの外に置く。
+
+```bash
+export CARGO_TARGET_DIR="$(mktemp -d)"
+rustup target add --toolchain 1.99.1 x86_64-unknown-linux-musl
+(cd native && TMPDIR=<リポジトリの外の、自分だけが書けるフォルダ> R4Q_PYTHON=<本家のソースから作った 3.10.11 の python3.10> \
+  cargo test --locked --target x86_64-unknown-linux-musl -p dev-workflow-cli --test r4q -- --r4q-compare)
+TMPDIR=<同じフォルダ> R4Q_PYTHON=<同じ python3.10> python3 -B native/ci/test_r4q.py
+(cd native && cargo test --locked -p dev-workflow-cli --test r4q_units)
+```
+
+- Linux は、配布と同じ musl の対象で作る(CI の `build.py r4q` も同じ)。
+- `--r4q-compare` を付けない `cargo test --locked` では比較が流れない。`r4q` のテストは `R4Q の比較は流していない: ` で始まる1行を出して終了0になる。これを比較の合格の代わりにしない。
+- `--r4q-compare` の入口は `PR_SET_CHILD_SUBREAPER` を設定しない。自己検査の、比較器を KILL した後の補助の回収の確かめが、この前提を使うためである。
+- 作業機は、通常の環境か `docker run --init` の容器で流す。子を回収する者のいない環境(init の無い容器など)では、自己検査の確かめが失敗として見つかる。
+- 手元の Linux x86_64 での結果: 比較832件・未実施0件・自己検査55件。時間は下の「件数と時間」にある。
+
+#### 比べる中身
+
+- 実プロセスのケースは、旧版と Rust を同じ入力・同じ環境で流し、旧版の親・Rust の親 × 旧版の監督・Rust の監督の4つの組で比べる。返す辞書・誤りの文・出力のファイル・記録のバイト列・品質コマンドが見る状態・残るプロセスを見る。
+  - 監督の argv は、Linux は `/proc/<pid>/cmdline` で、Mac は `r4q_probe` が `sysctl` の KERN_PROCARGS2 で親の argv を NUL 区切りのまま読む(`ps -o command=` は引数を空白で連ねるので、切れ目を戻せないため)。PR #552 の1回目の PR 用の CI(Native の run 45962269782)で、Mac 2台とも親の argv を読めた。親が生きているはずのケースで読めなければ、両側とも読めなくても不合格にする。
+  - Mac の framework 版の Python では、旧版の監督の argv の1つ目が `Python.app` の中の実行物になる。比較器は、比較の前に1回だけその値を確かめて(`旧版の Python の実行物` の行に出す)、旧版の頭の1つ目として、その値だけを受ける。
+  - loop.sh の `supervisor-result` を、`scripts/test_loop_supervisor.py` と同じ形で loop.sh から取り出し、旧版と Rust の記録の両方に当てる。
+- 実プロセスで起こせない経路(記録の ENOSPC と EIO・pid の再使用・`/proc` の読取りの失敗・EPERM が続く・時計に依る回数など)は、OS の操作と時計を差し替えた単体の比較で比べる。
+  - 固定期待は `native/fixtures/r4q/injected.json`(旧版の関数の mock で `gen_injected.py` が作る)。Rust の単体テスト `r4q_units.rs` が、ケースごとに照らす。
+  - 比較器は、`R4Q_PYTHON` で `gen_injected.py` を流し直し、`injected.json` とバイト列で同じことを確かめる。
+  - Linux と Mac で同じバイト列にするため、`gen_injected.py` は、OS で番号の違う errno と、Linux と Mac の wait の macro で `os.waitstatus_to_exitcode` の結果が違う waitpid の状態を拒む。
+  - 自己検査の `InjectedGeneratorTests` が、この拒否(`0x137f`・`0xff`・`0x1157f`・int32 の外などを拒み、21(Linux の SIGTTIN)の停止の `0x157f` を通す)と、その機械の OS の判定が本物の `os.waitstatus_to_exitcode` と同じことを確かめる。Mac の判定(Mac の SDK のヘッダーを読まずに写したもの。未確認)は、Mac の CI のこの検査で本物と照らす。
+- 緩める欄は、Issue #494 の閉じた一覧の欄だけである。比較器は、緩めた欄の名前と件数をケースごとに出す。
+  - 例: POSIX の方式の grace=0 の時間切れで品質コマンドが受けた TERM の数は、TERM の直後に KILL が来る競り合いで決まるので、両方とも0か1であることを確かめて両方の数を記録する(06:58)。Linux の方式の grace=0 は0回をそのまま比べる。POSIX の方式で grace=0 のときに TERM を送らない誤りは、差し替えの `inj-rc-posix-timeout-grace0` の呼出しの並びで見つける。
+  - 例: 群の外の書き手が書き続けるケース(`rc-posix-outside-writer-*`)も、順序を決めない流し方である(06:58)。比べずに記録する欄は、`stdout_sha256`・`stdout_bytes`・`stdout_tail`・最後の stdout のファイルである。これらは、伏せる前に、旧版の残しうる範囲にあることを確かめる。辞書になった組は、`stdout_*` の3つの値を、組の名前を付けて出す。
+    - 最後の stdout のファイルの全バイトが、品質コマンドが書く `o` か、群の外の書き手が書く `w` だけ(組ごとに数を記録する)。長さは、結果が辞書でも誤りでも、始めの印の時点の長さ(10)以上。旧版はこのファイルを1回だけ切り詰め(`check-process.py:242`)、読むだけで書かない(`:215-230`)。
+    - 辞書の `stdout_bytes` は、始めの印の時点の長さ(10)以上で、最後の stdout のファイルの長さ以下(ファイルは伸びるだけ)。`stdout_tail` は `o` か `w` だけで、長さは keep と `stdout_bytes` の小さい方。`stdout_sha256` は64桁の小文字の16進。
+    - 組ごとに、結果が次のどちらかであることを確かめ、組どうしで辞書か誤りかの一致は求めない。どちらになったかを組ごとに記録し、件数を出す。
+      - 辞書: 上の欄を伏せた後に、旧版が返す決まった辞書(`clean` true・`returncode` 0・`timed_out` false・`signal` 0・`recovery_method` `posix-process-group`・`recovery_scope` `original-process-group-only`・空の stderr の欄。鍵の有無と並びを含む)と全部が同じ。辞書になった組は、基準の組が誤りでも、どの組もこの値と比べる。
+      - 誤り: `停止後の品質出力が短くなった` の `RecoveryError`(型と文の全部)。
+    - 形が同じ組どうしは全部を比べ、形が違えば結果の欄のほかを全部比べる。
+- 旧版の不具合に当たる動き(SIGCHLD を無視で受け継いだ起動。[設計](design.md#旧版の不具合に当たる動きも合わせる))は、旧版と同じ結果になることを、ケースで比べる。旧版の親 × Rust の監督の組は `rc-posix-sigchld-ignored-legacy-rust` で流す。
+- 実時間で効く上限は、実プロセスのケースで確かめる。品質コマンドの所要時間は、期限の10分の1以下か10倍以上にする。
+- Mac で行わなくてよいケースは、閉じた一覧(`/dev/full` が無い・UTF-8 でない名前を作れない・setup の後で結果が決まる `ls-` のケース・anchor の KILL の通知の後で推定が成り立たないとき)だけである。この一覧に無い未実施は失敗にする。
+- 子の環境は、前提の外の変数(`PYTHONPATH` など)を外して起動する。入力のファイルが変わらないことと、残るプロセスが無いこと(保証の外のケースは、旧版と同じこと)も確かめる。
+- 一時フォルダは、比較器が作って控えた正確なパスだけを消す。
+
+#### 件数と時間
+
+- 必須のケースの件数: Linux は832件。内訳は、前提の strerror の確かめ1・差し替え(`inj-`)198・`ls-` 75・`cp-` 46・`rc-` 408・`probe-` 72・`py-` 29・`loop-` 3。
+  - Mac は589件。Linux の832件から Linux の方式の248件(`rc-linux-*` 212件・`probe-linux-*` 36件)を外し、Mac だけの5件(`ls-mac-setup` 1件・`rc-linux-reject-*` 4件)を足した数である(832−248+5=589)。PR #552 の1回目の PR 用の CI(Native の run 45962269782)で Mac 2台とも流した。固定期待の OS 依存などで落ちたので直した。直した後の結果は Issue #494 と PR の本文に書く。
+  - Mac で流さない閉じた一覧の `ls-` の37件は、一覧に残して未実施として数える。Mac で出るはずの未実施は、`ls-` 37件・`py-stderr-devfull` 1件と、条件つきの `rc-posix-directory-non-utf8-*` 4件(UTF-8 でない名前を作れないとき)と `rc-posix-anchor-killed-after-notice-*` 4件(pause に入ったことを期限内に確かめられないとき)まで。
+  - ケースの一覧は、件数と SHA-256 を比較器の `CASE_LIST` に固定している。欠けと重なりは不合格になる。
+- 自己検査の件数: 55件。作業機の Linux で、43件の時に58.1秒(ほかの作業で混んだ時〈負荷平均約20〉は107.5秒)。50件の時は、負荷平均約7〜9で62.3秒(`--r4q-compare` の全体は173秒・比較器166.8秒)、単独で流すと負荷平均約9〜16で73.7秒。52件にした後は77.7秒(`--r4q-compare` の全体は190秒・比較器184.8秒。終わりの負荷平均約16)。55件にした後は、自己検査だけを流して79.8秒(終わりの負荷平均約12)。
+- 手元の Linux x86_64 の所要時間: `--r4q-compare` の全体(比較器と自己検査を並べて流す)は2分39秒(比較器158.7秒・自己検査57.9秒)。ほかの作業で混んだ時(負荷平均約10)は3分5秒(比較器185.0秒)。`build.py r4q --platform linux-x86_64` の全体は、混んだ時に3分11秒。さらに混んだ時(負荷平均約20)は、`--r4q-compare` が4分21秒(比較器257.1秒・自己検査108.2秒)、`build.py r4q` が4分32秒だった(差し替えのケースを1件足した後の832件)。未実施は0件。
+- CI の4機種の所要時間と、ジョブ `r4q` の上限をこの値に決めた理由は、Issue #494 と PR の本文に書く。上限はいま60分(ジョブ)、`R4Q_TIMEOUT` は3300秒である。最も長い所要時間が上限の3分の2を超えたときは、上限を直す。
+- Mac の CI の errno の表の確かめ(108〜1024が `Unknown error: <n>` になること・SDK の `ELAST` が表の最後の番号 107 を超えないこと)は、Issue #494 と PR の本文に書く。
+- 比較に要る時間は、作業機の Linux x86_64 は実測(上の値)。CI の4機種は PR 用の CI で測り、Issue #494 と PR の本文に書く。
 
 ### 4 種類の CI と成果物
 

@@ -86,6 +86,9 @@ def native_build_command(command):
     match = match or re.match(r"python3 -B native/ci/build\.py" r" (implement-agent-universal|implement-agent)(?: |$)", command)
     # R4J(#498)の比較も、別のジョブ(r4j)で流す。
     match = match or re.match(r"python3 -B native/ci/build\.py" r" (r4j)(?: |$)", command)
+    if match is None:
+        # R4Q(#494)の比較の操作(ジョブ r4q)。既存の名前の並びとは別の行で足す。
+        match = re.match(r"python3 -B native/ci/build[.]py (r4q)(?: |$)", command)
     return match[1] if match else None
 
 
@@ -123,6 +126,7 @@ REQUIRED_NATIVE_JOBS = (
     "r4h",
     "r4h-universal",
     "r4j",
+    "r4q",
     "d2",
     "d2-universal",
     "implement-agent",
@@ -289,7 +293,7 @@ def check_document(document):
         # R4A 残り 5 本は、1 回の比較の上限 900 秒 × 比較の回数 + 比較器の自己検査(900 秒)+ 準備と余裕で決める(r4a-rest は 2 回の時の値のまま 60 分〈比較は 1 回になった。#516〉、r4a-rest-universal は 1 回で 45 分)。
         native_timeouts.update({"r4a-rest": 60, "r4a-rest-universal": 45})
         # R4C(#478)の比較も別のジョブ(r4c・r4c-universal)で流す。
-        native_timeouts.update({"r4c": 30, "r4c-universal": 30})
+        native_timeouts.update({"r4c": 60, "r4c-universal": 60})
         # S2E(#470)の比較も別のジョブ(s2e・s2e-universal)で流す。
         native_timeouts.update(S2E_TIMEOUTS)
         # R4D-3(#485)の比較も別のジョブ(r4d3)で流す。
@@ -302,6 +306,8 @@ def check_document(document):
         native_timeouts.update(R4X1_TIMEOUTS)
         # R4J(#498)の比較のジョブ r4j(上限の式は build.py の R4J_COMMAND の横)。
         native_timeouts.update({"r4j": 30})
+        # R4Q(#494)の比較はジョブ r4q で流す。上限は最初の CI で所要時間を測るまで仮に 60 分(設計の Task 3.3)。
+        native_timeouts["r4q"] = 60
         steps = job.get("steps")
         for step in steps if isinstance(steps, list) else []:
             command = step.get("run") if isinstance(step, dict) else None
@@ -362,6 +368,9 @@ def check_document(document):
                                and native_build_command(step.get("run")) in R4X1_TIMEOUTS]
         comparison_indices += [index for index, step in enumerate(steps) if isinstance(step, dict)
                                and native_build_command(step.get("run")) in R4J_OPERATIONS]
+        # R4Q(#494)の比較も、checkout 直後の検査の後に Python 3.10.11 を用意してから流す。
+        comparison_indices += [index for index, step in enumerate(steps) if isinstance(step, dict)
+                               and native_build_command(step.get("run")) == "r4q"]
         python_indices = [index for index, step in enumerate(steps) if isinstance(step, dict)
                           and str(step.get("uses", "")).startswith("actions/setup-python@")]
         if comparison_indices and (len(python_indices) != 1 or not 2 <= python_indices[0] < min(comparison_indices)):
