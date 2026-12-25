@@ -12,16 +12,23 @@ use std::os::raw::c_char;
 const FNV_OFFSET: u32 = 2_166_136_261;
 const FNV_PRIME: u32 = 16_777_619;
 
-/// bash の `hash_string`。
+/// bash の `hash_string`。この機械の C の `char` の符号に従う。
 pub fn hash_string(key: &[u8]) -> u32 {
+    hash_with_sign(key, c_char::MIN != 0)
+}
+
+/// `hash_string` の中身。`signed` は C の `char` が符号つきか(どの機械でも両方の並びを確かめるため、
+/// 引数に取る)。
+pub fn hash_with_sign(key: &[u8], signed: bool) -> u32 {
     let mut value = FNV_OFFSET;
     for &byte in key {
         value = value.wrapping_mul(FNV_PRIME);
         // C の `char` として広げる(符号つきなら負の値を 32 ビットへ符号を広げる)。
-        let ch = byte as c_char;
-        #[allow(clippy::unnecessary_cast)]
-        let widened = ch as i32 as u32;
-        value ^= widened;
+        value ^= if signed {
+            i32::from(byte as i8) as u32
+        } else {
+            u32::from(byte)
+        };
     }
     value
 }
@@ -36,6 +43,7 @@ struct Item<V> {
 pub struct Assoc<V> {
     buckets: Vec<Vec<Item<V>>>,
     entries: usize,
+    hash: fn(&[u8]) -> u32,
 }
 
 impl<V: Clone> Default for Assoc<V> {
@@ -57,11 +65,17 @@ impl<V: Clone> Assoc<V> {
     }
 
     pub fn with_buckets(count: usize) -> Self {
+        Self::with_hash(count, hash_string)
+    }
+
+    /// 鍵の値の求め方を指定する(製品は `hash_string` だけを使う)。
+    pub fn with_hash(count: usize, hash: fn(&[u8]) -> u32) -> Self {
         let mut buckets = Vec::with_capacity(count);
         buckets.resize_with(count, Vec::new);
         Self {
             buckets,
             entries: 0,
+            hash,
         }
     }
 
@@ -71,7 +85,7 @@ impl<V: Clone> Assoc<V> {
 
     /// 値(無ければ `None`)。
     pub fn get(&self, key: &[u8]) -> Option<&V> {
-        let hash = hash_string(key);
+        let hash = (self.hash)(key);
         let index = self.bucket(hash);
         self.buckets
             .get(index)?
@@ -86,7 +100,7 @@ impl<V: Clone> Assoc<V> {
 
     /// `arr[key]=value`。
     pub fn insert(&mut self, key: &[u8], value: V) {
-        let hash = hash_string(key);
+        let hash = (self.hash)(key);
         let index = self.bucket(hash);
         if let Some(bucket) = self.buckets.get_mut(index)
             && let Some(item) = bucket

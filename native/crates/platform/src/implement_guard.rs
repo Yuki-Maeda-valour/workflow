@@ -2054,6 +2054,13 @@ mod tests {
 
     #[test]
     fn install_fd_keeps_the_same_number_open_and_inheritable() {
+        // fd の番号を確かめるので、ほかのテストのスレッドが fd を開かない子のプロセスで流す。
+        if !in_child(
+            "install_fd_keeps_the_same_number_open_and_inheritable",
+            None,
+        ) {
+            return;
+        }
         // 番号が同じなら閉じない(bash の `exec 6<` で開いた fd が 6 だった場合)。close-on-exec は外す。
         let fd = open_read(b"/dev/null").unwrap();
         let raw = fd.as_raw_fd();
@@ -2065,7 +2072,8 @@ mod tests {
         // 違う番号なら移して、元を閉じる。
         let other = open_read(b"/dev/null").unwrap();
         let from = other.as_raw_fd();
-        let target = 700;
+        // Mac の fd の上限の既定(256)より小さい番号にする。
+        let target = 250;
         install_fd(other, target).unwrap();
         // SAFETY: 整数だけを使う。
         assert!(unsafe { libc::fcntl(target, libc::F_GETFD) } >= 0);
@@ -2073,6 +2081,7 @@ mod tests {
         assert!(unsafe { libc::fcntl(from, libc::F_GETFD) } < 0);
         close_raw(target);
         close_raw(raw);
+        println!("CHILD-OK");
     }
 
     #[test]

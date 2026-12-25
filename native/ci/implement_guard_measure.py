@@ -64,6 +64,7 @@ FAKE_C = r'''/* 偽の道具(測る道具の観測器)。自分の置き場所�
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/file.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -82,6 +83,10 @@ int main(int argc, char **argv) {
     char *slash = strrchr(self, '/');
     if (!slash) return 126;
     *slash = 0;
+    /* パイプラインでは偽が同時に動く。数えて calls に足すまでを排他にする(しないと数が戻る)。 */
+    snprintf(path, sizeof path, "%s/lock", self);
+    int lock = open(path, O_RDWR | O_CREAT | O_CLOEXEC, 0600);
+    if (lock < 0 || flock(lock, LOCK_EX) != 0) return 126;
     snprintf(path, sizeof path, "%s/count", self);
     long n = read_number(path);
     n = n < 0 ? 1 : n + 1;
@@ -102,6 +107,7 @@ int main(int argc, char **argv) {
         if (write(fd, line, used) < 0) {}
         close(fd);
     }
+    close(lock);
     snprintf(path, sizeof path, "%s/block", self);
     if (read_number(path) == n) {
         snprintf(path, sizeof path, "%s/ready", self);

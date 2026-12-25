@@ -1,14 +1,18 @@
 //! S3I-B の単体テスト。`cargo test -p dev-workflow-cli --example implement_guard_contract` で流れる。
 //! - take の失敗の場所の表の各行が、固定した旧版のその行番号の行にあること。
-//! - 連想配列の並びが、基準の容器の bash 5.2.21 で測った並び(`implement_guard_take_fixtures/assoc_order.tsv`。
-//!   2,735 個の鍵と、ASCII でない鍵)と同じこと。新しく作った表と、スカラーを `declare -A` で変えた表の両方。
+//! - 連想配列の並びが、bash 5.2.21 で測った並び(2,743 個の鍵。ASCII でない鍵を含む)と同じこと。新しく作った表と、
+//!   スカラーを `declare -A` で変えた表の両方。C の `char` が符号つきの機械(x86_64・Mac)の並びは
+//!   `implement_guard_take_fixtures/assoc_order.tsv`、符号なしの機械(Linux aarch64)の並びは
+//!   `assoc_order_unsigned.tsv`。どの機械でも両方を照らし、入口がこの機械の方を選ぶことも確かめる。
 //! - 予算の境目・`execve` の失敗の文(基準の容器の bash で確かめた形)・子の環境の変数の規則。
 //! - 記録の書き手(`4-meta.txt`・`config-origins.txt`・`config-contexts.txt`・`manifest.tsv`)と、道具のモックか
 //!   LD_PRELOAD でしか起こせない失敗: 旧版で測った固定期待(`implement_guard_take_fixtures/expected_old_take.json`。
 //!   番号・パス・sha256 を伏せた形)と、この実行物を子のプロセスとして起動した take の結果を照らす。
 //! 番号と時刻まで含む記録のバイト列の一致は、比較器 `check_implement_guard_take.py` が、同じ配置の旧版の記録と
 //! バイト単位で比べる。
-use super::config_origins::assoc::{Assoc, DEFAULT_HASH_BUCKETS};
+use super::config_origins::assoc::{
+    ASSOC_HASH_BUCKETS, Assoc, DEFAULT_HASH_BUCKETS, hash_string, hash_with_sign,
+};
 use super::config_origins::budget::{Budget, CONFIG_LIMIT};
 use super::sites;
 use super::vars::Vars;
@@ -18,6 +22,8 @@ const OLD: &[u8] = include_bytes!(
 );
 const ASSOC_ORDER: &str =
     include_str!("../../../../../ci/implement_guard_take_fixtures/assoc_order.tsv");
+const ASSOC_ORDER_UNSIGNED: &str =
+    include_str!("../../../../../ci/implement_guard_take_fixtures/assoc_order_unsigned.tsv");
 const ASSOC_KEYS: &str =
     include_str!("../../../../../ci/implement_guard_take_fixtures/assoc_keys.txt");
 
@@ -47,8 +53,8 @@ fn take_sites_match_the_old_script() {
     assert_eq!(names.len(), total, "失敗の場所の名前が重なる");
 }
 
-fn measured(kind: &str) -> Vec<Vec<u8>> {
-    ASSOC_ORDER
+fn measured(order: &str, kind: &str) -> Vec<Vec<u8>> {
+    order
         .lines()
         .filter_map(|line| line.strip_prefix(kind))
         .filter_map(|rest| rest.strip_prefix('\t'))
@@ -60,14 +66,41 @@ fn measured(kind: &str) -> Vec<Vec<u8>> {
 fn assoc_order_matches_the_measured_bash() {
     let keys: Vec<&str> = ASSOC_KEYS.lines().collect();
     assert_eq!(keys.len(), 2743);
-    for (kind, buckets) in [("fresh", 1024usize), ("conv", DEFAULT_HASH_BUCKETS)] {
-        let mut table: Assoc<()> = Assoc::with_buckets(buckets);
+    let order_of = |mut table: Assoc<()>| {
         for key in &keys {
             table.insert(key.as_bytes(), ());
         }
-        let want = measured(kind);
-        assert_eq!(want.len(), keys.len(), "{kind} の測った件数");
-        assert!(table.keys() == want, "{kind} の並びが bash と違う");
+        table.keys()
+    };
+    // この機械の C の `char` の符号(0xff を `char` にして負になるか)。
+    let native_signed = (0xffu8 as std::os::raw::c_char) < 1;
+    for (kind, buckets) in [
+        ("fresh", ASSOC_HASH_BUCKETS),
+        ("conv", DEFAULT_HASH_BUCKETS),
+    ] {
+        let signed = measured(ASSOC_ORDER, kind);
+        let unsigned = measured(ASSOC_ORDER_UNSIGNED, kind);
+        assert_eq!(signed.len(), keys.len(), "{kind} の測った件数(符号つき)");
+        assert_eq!(unsigned.len(), keys.len(), "{kind} の測った件数(符号なし)");
+        assert!(signed != unsigned, "{kind} の 2 つの固定期待が同じ");
+        assert!(
+            order_of(Assoc::with_hash(buckets, |k| hash_with_sign(k, true))) == signed,
+            "{kind} の並びが bash と違う(char が符号つき)"
+        );
+        assert!(
+            order_of(Assoc::with_hash(buckets, |k| hash_with_sign(k, false))) == unsigned,
+            "{kind} の並びが bash と違う(char が符号なし)"
+        );
+        // 製品の入口は、この機械の `char` の符号の方を選ぶ。
+        let native = if native_signed { &signed } else { &unsigned };
+        assert!(
+            order_of(Assoc::with_buckets(buckets)) == *native,
+            "{kind} の並びが、この機械の char の符号(符号つき: {native_signed})の bash と違う"
+        );
+    }
+    for key in &keys {
+        let key = key.as_bytes();
+        assert_eq!(hash_string(key), hash_with_sign(key, native_signed));
     }
 }
 
