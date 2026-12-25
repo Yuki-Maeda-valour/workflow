@@ -746,7 +746,9 @@ python3 -B native/ci/implement_agent_mutations.py --fixture <implement_agent_con
 
 #565 の区間(保護領域の作成から `--dry-run` の終わりまで)は、新しいジョブを足さず、上の2つのジョブで流します。[契約](../../docs/design.md#implement-agentの保護領域の作成からdry-runまでr4x-2)と [件数](../../docs/testing.md#r4x-2の比較)を参照してください。
 
-- 期待する最後の行は、Linux が `合格: 2464 件(未実施 0 件)`、Mac が `合格: 944 件(未実施 907 件)` です。CI では未確認です(PR の CI で確かめます)。
+- 期待する最後の行は、Linux が `合格: 2464 件(未実施 0 件)`、Mac が `合格: 944 件(未実施 907 件)` です。
+  - Mac の行は、`implement-agent` の実機2機種で確かめました(run 51849644776・2026-12-26)。その後の自己検査は1件が落ち、直しました。直した後の Mac での流し直しはまだです。
+  - Linux の行と、`implement-agent-universal` の Mac の行は、CI では未確認です(PR の CI で確かめます)。
 - 比較の根は、`/tmp` と `TMPDIR` の外に要ります。CI では `RUNNER_TEMP` の下を使います。
 - Mac の2つのジョブは、フォルダの固定(スレッドの cwd を移す方法)を、置き場の権限5種・差し替え・信号のケースで固定期待と比べます。
 

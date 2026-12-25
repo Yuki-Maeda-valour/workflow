@@ -304,7 +304,8 @@ class MaskTest(unittest.TestCase):
     def setUp(self):
         check.BACK = check.Back(bash={}, libc={})
         self.addCleanup(setattr, check, 'BACK', None)
-        self.root = Path(tempfile.mkdtemp())
+        # 実体のパスで持つ。Mac の `/var` は `/private/var` へのリンクなので、そのままだと実体の長さを照らすテストがずれる。
+        self.root = Path(tempfile.mkdtemp()).resolve()
         self.addCleanup(lambda: check.remove_root(self.root))
 
     def problems(self, c, value):
