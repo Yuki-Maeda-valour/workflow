@@ -233,18 +233,12 @@ fn optimize_level(environ: &[(Vec<u8>, Vec<u8>)]) -> i32 {
     }
 }
 
-/// 起動の時点の fd 2 へ直接書く(旧 Python の C の `stderr`。溜めない)。失敗は表に出さない。
-/// 途中まで書けたら残りを続け、失敗したらそこでやめる。`EINTR` でも呼び直さず、`SIGINT` の印にも触れない(C の `fputs` と同じ)。
-fn raw_stderr(bytes: &[u8]) {
-    let mut rest = bytes;
-    while !rest.is_empty() {
-        let written =
-            marks::around_write(|| fs::write(std::io::stderr().as_fd(), rest, &mut || true));
-        match written {
-            Some(Ok(count)) if count > 0 => rest = &rest[count..],
-            _ => return,
-        }
-    }
+/// 起動の時点の fd 2 へ直接書く(旧 Python の C の `stderr`。溜めない)。失敗は表に出さず、全部を書けたかだけを返す。
+/// `EINTR` でも呼び直さず、`SIGINT` の印にも触れない(C の `fputs` と同じ)。
+fn raw_stderr(bytes: &[u8]) -> bool {
+    early::c_write(bytes, &mut |rest| {
+        marks::around_write(|| fs::write(std::io::stderr().as_fd(), rest, &mut || true))?.ok()
+    })
 }
 
 /// 設定の段階の失敗の診断を、起動の時点の fd 2 へ書く(小片ごとの `write`。`EINTR` は呼び直す)。
@@ -339,7 +333,10 @@ fn run_process_inner(args: &[OsString], hooks: TestHooks) -> u8 {
     if let startup_py::Coercion::Coerce { warn: true } = coercion
         && let Some(warning) = startup_py::coercion_warning(&coercion)
     {
-        with_inherited_sigpipe(|| raw_stderr(warning.as_bytes()));
+        // この警告だけは `fprintf` で書く(`Python/pylifecycle.c` の `_coerce_default_locale_settings`)。ほかの C の `stderr` への文は `fputs`。
+        with_inherited_sigpipe(|| {
+            early::c_printf(warning.as_bytes(), early::PRINTF_STAGE, &mut raw_stderr);
+        });
     }
     let config = match startup_py::config(&environ) {
         Ok(config) => config,
@@ -370,8 +367,10 @@ fn run_process_inner(args: &[OsString], hooks: TestHooks) -> u8 {
         startup_py::Coercion::None { warn: true } => startup_py::coercion_warning(&coercion),
         _ => None,
     };
-    if let Some(code) = early::before_script(&mut stdio.stderr, &mut raw_stderr, warning.as_deref())
-    {
+    let mut c_stderr = |text: &[u8]| {
+        raw_stderr(text);
+    };
+    if let Some(code) = early::before_script(&mut stdio.stderr, &mut c_stderr, warning.as_deref()) {
         return finalize::finalize(&mut stdio, u8::try_from(code).unwrap_or(1));
     }
     let settings = runtime::Settings {

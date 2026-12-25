@@ -52,7 +52,9 @@ LAUNCH = HERE / 'loop_startup_launch.py'
 HOOKS = HERE / 'loop_startup_hooks.py'
 LINUX = sys.platform.startswith('linux')
 PYTHON = sys.executable
-BASE_ENV = {'LC_ALL': 'C.UTF-8', 'PATH': '/usr/bin:/bin:/usr/local/bin'}
+# `PYTHONDONTWRITEBYTECODE`: 旧版に `.pyc` を書かせない。CI の Python は `.pyc` が古く、旧版が初めて読む部品の `.pyc` を書き直すので、
+# 「1 回目の write」への故障の注入が、標準エラーでなくその write に当たる。古い `.pyc` は、比べる前に `warm_bytecode` で 1 回だけ作り直す。
+BASE_ENV = {'LC_ALL': 'C.UTF-8', 'PATH': '/usr/bin:/bin:/usr/local/bin', 'PYTHONDONTWRITEBYTECODE': '1'}
 LIB = sysconfig.get_paths()['stdlib']
 # Mac で確かめられない事例(strace・inotify・`/dev/full`・疑似端末の先の `strace` を使う)の名前の接頭辞。固定の一覧を作るときだけ使う
 # (`mac_rule_names`)。比較の中で飛ばすかどうかは、名前の集合の固定の一覧 `MAC_FIXED` だけで決める。
@@ -120,6 +122,40 @@ def require_tools():
             ctypes.CDLL(None).inotify_init1
         except (OSError, AttributeError):
             raise Mismatch('Linux の比較には inotify が必要です') from None
+
+
+# 旧版が読む標準ライブラリ: 旧スクリプトの import・`argparse` が本体の中で読む物・`json` が保存ファイルの文字コードを決めて読む物。
+WARM_MODULES = ('argparse', 'errno', 'fcntl', 'hashlib', 'json', 'os', 'stat', 'sys', 'time', 'gettext', 'locale', 'shutil', 'textwrap', 'traceback',
+                'encodings.ascii', 'encodings.latin_1', 'encodings.utf_8', 'encodings.utf_8_sig', 'encodings.utf_16', 'encodings.utf_16_le',
+                'encodings.utf_16_be', 'encodings.utf_32', 'encodings.utf_32_le', 'encodings.utf_32_be')
+
+
+def warm_bytecode(env=None):
+    """比べる前に 1 回だけ、旧版が読む部品を、`.pyc` を書ける形で読み込む。`.pyc` が古いままだと、起動のたびにソースを解析し直して遅くなり、
+    読み込みの間の系呼出しも増える。書けない置き場では Python が黙って書かずに続ける。`.pyc` が古いままでも、比較の結果は変わらないので、問題にしない。"""
+    env = {key: value for key, value in dict(BASE_ENV, **(env or {})).items() if key != 'PYTHONDONTWRITEBYTECODE'}
+    result = support_native.run_command([PYTHON, '-c', 'import ' + ', '.join(WARM_MODULES)], cwd='/', env=env, timeout=120)
+    if result.timed_out or result.returncode != 0:
+        raise Mismatch('旧版が読む標準ライブラリを読み込めない: ' + short(result.stderr))
+
+
+REFERENCE_GLIBC = '2.39'
+
+
+def glibc_version():
+    """この機械の glibc の版(`2.39` の形)。glibc でなければ空。"""
+    try:
+        return (os.confstr('CS_GNU_LIBC_VERSION') or '').replace('glibc', '').strip()
+    except (AttributeError, OSError, ValueError):
+        return ''
+
+
+def glibc_problem(version=None):
+    """C の stdio の書き方が glibc の版で変わる事例の前提。基準(CI の Ubuntu 24.04)と違う機械では、理由つきの不合格にする(飛ばさない)。"""
+    version = glibc_version() if version is None else version
+    if version == REFERENCE_GLIBC:
+        return None
+    return '基準の glibc %s でない(この機械は %s)。`fprintf` の write の区切りが版で変わるので、Ubuntu 24.04 の容器で流す' % (REFERENCE_GLIBC, version or '不明')
 
 
 # ---------------------------------------------------------------- Stop の文の抜き出し
@@ -245,6 +281,10 @@ def check_stop_table(counter, names, table=None, source=None):
 
 # ---------------------------------------------------------------- 起動
 
+# 起動の入口(`loop_startup_launch.py`)が、アドレスの乱数化を止められなかったときに出す文の始まり。
+NO_RANDOMIZE_FAILED = 'アドレスの乱数化を止められない'.encode()
+
+
 class Runner:
     def __init__(self, fixture, copy_path=None):
         self.fixture = str(fixture)
@@ -302,6 +342,7 @@ class Runner:
                 'fsize': case.get('fsize'),
                 'umask': case.get('umask'), 'sigint_ignore': case.get('sigint_ignore', False), 'sigpipe_ignore': case.get('sigpipe_ignore', False),
                 'sigint_blocked': case.get('sigint_blocked', False), 'sigint_pending': case.get('sigint_pending', False),
+                'no_randomize': case.get('no_randomize', False),
                 'strace': None}
         record = None
         if strace_args is not None:
@@ -310,6 +351,8 @@ class Runner:
         result = self.launch(spec, case.get('timeout', 120))
         if result.timed_out:
             raise Mismatch('%s: 時間切れ(%s)' % (case['name'], who))
+        if spec['no_randomize'] and NO_RANDOMIZE_FAILED in result.stderr:
+            raise Mismatch('%s: %s' % (case['name'], result.stderr.decode('utf-8', 'replace').strip()))
         lines = record.read_text(encoding='utf-8', errors='replace').splitlines() if record and record.exists() else None
         out, err = result.stdout, result.stderr
         if who == 'old' or self.copy_path:
@@ -617,6 +660,31 @@ def probe_problems(name, case, result, old):
     return problems
 
 
+def fault_hits(lines):
+    """`write` への故障の注入が当たった行。"""
+    return [line for index, line in enumerate(lines or [])
+            if (trace.parse_line(line) or [''])[0] == 'write' and trace.injected_line(lines[index:index + 2]) == 0]
+
+
+def fail_aim_problems(who, lines):
+    """`write` への故障の注入が、標準出力か標準エラーの write に当たったこと。ほかのファイル(`.pyc` など)に当たると、狙った書き出しの失敗を確かめていない。"""
+    wrong = [line for line in fault_hits(lines) if trace.split_args(trace.parse_line(line)[1])[0].split('<')[0] not in ('1', '2')]
+    return ['注入が標準出力・標準エラーでない write に当たった(%s): %s' % (who, line[:200]) for line in wrong]
+
+
+# 旧版の write が 1 回だけなので、2 回目の write への故障が起きない事例。
+FAULT_NEVER_HITS = ('書き出しの失敗: 引数 -h --bad の 2 回目', '書き出しの失敗: 引数 -h --bad の 2 回目(PYTHONUNBUFFERED=1)')
+
+
+def fault_count_problems(name, old, new):
+    """故障が当たった回数が旧新で同じで、当たらないと決まった事例のほかでは 1 回以上当たったこと。"""
+    hits = len(fault_hits(old)), len(fault_hits(new))
+    problems = [] if hits[0] == hits[1] else ['故障が当たった回数 旧 %d / 新 %d' % hits]
+    if 0 in hits and name not in FAULT_NEVER_HITS:
+        problems.append('故障が 1 回も当たらなかった(旧 %d・新 %d)' % hits)
+    return problems
+
+
 def fired_count(log):
     """差し込みの記録 `<時計を読んだ回数> <効果を行った規則の数>` の、規則の数。"""
     try:
@@ -755,6 +823,10 @@ def compare_case(runner, case, counter, letter, strace_units=False, expect_equal
             for who, result in (('旧', old), ('新', new)):
                 if fired_count(result[4]) < 1:
                     problems.append('差し込みが働かなかった(%s。記録 %r)' % (who, result[4]))
+        if case.get('fail') and case.get('strace'):
+            for who, result in (('旧', old), ('新', new)):
+                problems += fail_aim_problems(who, result[3])
+            problems += fault_count_problems(case['name'], old[3], new[3])
         if strace_units:
             sized = b'Traceback' not in old[2]
             uo, un = normalize_trace(old[3] or [], root, sized), normalize_trace(new[3] or [], root, sized)
@@ -1310,6 +1382,12 @@ def write_faults_compared(tree, case, faults, counter):
             sizes = [size for _fd, size, _done in write_sizes(result[5])]
             if sizes != case['sizes']:
                 problems.append('注入なしの write の大きさの並び(%s)が固定値と違う: %s / 固定値 %s' % (who, sizes, case['sizes']))
+    if case.get('err_sizes'):
+        # 標準エラーへの write だけの並び(標準出力の大きさは、木のパスで変わる)。
+        for who, result in (('旧', plain), ('新', plain_new)):
+            sizes = [size for fd, size, _done in write_sizes(result[5]) if fd == '2']
+            if sizes != case['err_sizes']:
+                problems.append('注入なしの標準エラーへの write の大きさの並び(%s)が固定値と違う: %s / 固定値 %s' % (who, sizes, case['err_sizes']))
     if case.get('contains') and case['contains'] not in plain[2]:
         raise Mismatch('%s: 旧版の標準エラーに、狙った文が出ていない: %s' % (case['name'], case['contains'].decode('utf-8', 'replace')))
     for fault, (old, new) in zip(faults, tree.run_all(faults)):
@@ -1334,6 +1412,9 @@ def compare_writes(runner, case, counter, letter):
         return
     if mac_skip(name):
         counter.skipped.append(name)
+        return
+    if case.get('reference_glibc') and glibc_problem():
+        counter.add(letter, False, name, glibc_problem())
         return
     tree = WriteTree(runner, case)
     try:
@@ -1392,14 +1473,15 @@ def write_cases():
                      for k in range(2, 8)] if env else []
             cases.append({'name': 'I:strace 警告の書き出しの故障 %s %s' % (label, buffering), 'ops': ops, 'argv': argv, 'env': dict(WARNING_ENV, **env),
                           'contains': b'Python runtime initialized with LC_CTYPE=C', 'faults': pairs + both + marks})
-    # もう 1 つの警告 `Python detected LC_CTYPE=C …`(地域設定を C.UTF-8 に替えた)は、C の `stderr` へ 1 回だけ書く(`LC_ALL` が空でないと出ない)。
-    # `SIGINT` は Python の処理を入れる前なので、信号で終わる。失敗は `EINTR` でも呼び直さず、警告だけが欠ける。
+    # もう 1 つの警告 `Python detected LC_CTYPE=C …`(地域設定を C.UTF-8 に替えた)は、C の `fprintf` で書く(`LC_ALL` が空でないと出ない)。
+    # 基準の glibc 2.39 は、144 バイトを 128 + 16 の 2 回で書く(2.36 までは 1 回)。`SIGINT` は Python の処理を入れる前なので、信号で終わる。
+    # 失敗は `EINTR` でも呼び直さず、残りを書かずに、旧スクリプトへ進む。
     for buffering, env in BUFFERINGS:
-        lost = {'rc': 0, 'err': 0, 'out': 'all'}
+        faults = [Fault('SIGINT', at, mode='bytes', expect={'rc': -2, 'err': err, 'out': 'none'}) for at, err in ((1, 128), (2, 144))]
+        faults += [Fault(kind, at, mode='bytes', expect={'rc': 0, 'err': err, 'out': 'all'}) for at, err in ((1, 0), (2, 128)) for kind in ('ENOSPC', 'EIO', 'EINTR')]
         cases.append({'name': 'I:strace 警告(地域設定の置き換え)の書き出しの故障 %s' % buffering, 'ops': BASE_OPS, 'argv': FULL_ARGV,
                       'env': dict({'LC_ALL': '', 'LANG': 'C', 'PYTHONCOERCECLOCALE': 'warn'}, **env), 'contains': b'Python detected LC_CTYPE=C',
-                      'faults': [Fault('SIGINT', 1, mode='bytes', expect={'rc': -2, 'err': 144, 'out': 'none'})]
-                      + [Fault(kind, 1, mode='bytes', expect=lost) for kind in ('ENOSPC', 'EIO', 'EINTR')]})
+                      'reference_glibc': True, 'err_sizes': [128, 16], 'faults': faults})
     # 旧版の、溜めない形の `--help` は、2 回目から後の write(呼出履歴)のどこに届いても終了コード 1。
     def full_faults(always_one):
         return lambda total: [Fault('SIGINT', first, mode='bytes', expect={'rc': 1} if always_one and first > 1 else None) for first in range(1, total + 1)]
@@ -1723,6 +1805,8 @@ class Shots:
     """記録した位置の一覧(`windows`)の 1 つずつに、`SIGINT` を 1 回入れて流す。並べて流せるように、木を `WORKERS` 本に分ける(`--bind` は保存ファイルを作る)。
     `sides` は、側の名前から (旧新のどちらか, 足す環境変数)。`windows(側, 記録, 木)` は、区間の名前から行の番号の並びへの辞書を返す。
     記録と注入の回は、標準入出力の向き先を同じ(パイプ)にする。`SIGINT` を止めない、ふつうの起動で流す。
+    どちらの回も、アドレスの乱数化を止めて流す(`no_randomize`)。共有ライブラリが 64KiB にそろえてある機械(arm64)では、動的リンカが前後の余りを
+    `munmap` で返す回数と大きさが、置かれたアドレスで変わり、記録と注入の回の並びがそろわない。
     Rust はスレッドが 2 本あり、strace の `when=` はスレッドごとに数えるので、同じ番号がもう 1 本に先に当たる位置がある(`collides`)。
     その位置だけは、回数をずらす差し込み(検査専用の環境変数 `DEV_WORKFLOW_R4L_TEST_PADDING`)を、狙うスレッドの側に入れた起動で流す。環境変数の大きさで、記憶域の確保の回数が変わりうるので、
     ほかの位置も、何もしない同じ大きさの指定(`none`)を入れてそろえる。差し込みを入れても、注入なしの結果と、区間の系呼出しの並びが同じ
@@ -1749,7 +1833,8 @@ class Shots:
     def launch(self, tree, side, strace_args, padding='none'):
         """1 回流す。戻りは (終了コード, 標準出力, 標準エラー, 残ったファイル) と、対象の起動の後の記録。"""
         who, extra = self.sides[side]
-        result = self.runner.run(who, dict(tree.case, env=dict(tree.case['env'], **extra), padding=padding if who == 'new' else None), tree.root, strace_args)
+        result = self.runner.run(who, dict(tree.case, env=dict(tree.case['env'], **extra), no_randomize=True, padding=padding if who == 'new' else None),
+                                 tree.root, strace_args)
         after = tree_state(tree.root)
         files = created_files(tree.before, after)
         remove_created(tree.before, after)
@@ -3358,6 +3443,7 @@ def main(argv=None):
     started = time.monotonic()
     requirements()
     require_tools() if LINUX else None
+    warm_bytecode()
     if not options.no_selftest and not options.only:
         import unittest
         suite = unittest.defaultTestLoader.discover(str(HERE), pattern='test_loop_startup.py')

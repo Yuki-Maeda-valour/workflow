@@ -114,7 +114,7 @@ class PureTests(unittest.TestCase):
                 counter.add(item['letter'], True, item['name'], '', reasons)
         out = tempfile.TemporaryFile('w+')
         fixture = str(HERE / 'check_loop_startup.py')
-        with mock.patch.object(check, 'requirements'), mock.patch.object(check, 'require_tools'), mock.patch.object(check.os, 'access', return_value=True), \
+        with mock.patch.object(check, 'requirements'), mock.patch.object(check, 'require_tools'), mock.patch.object(check, 'warm_bytecode'), mock.patch.object(check.os, 'access', return_value=True), \
                 mock.patch.object(check, 'LINUX', linux), mock.patch.object(check, 'MATCH', []), mock.patch.object(check, 'plan', lambda lengths=None, blocked_lengths=None: items), \
                 mock.patch.object(check, 'execute', stub or default), mock.patch.object(check, 'environment_facts', return_value=(fd_soft, 4096)), \
                 mock.patch.object(check, 'solve_lengths', return_value=([(label, 1, 1) for label in check.SIZED_LABELS], 1)), \
@@ -137,7 +137,7 @@ class PureTests(unittest.TestCase):
         self.assertIn('D: 事例が少ない', text)
         # 事例が 1 件も無い(未知の文字だけ)と失敗。
         out = tempfile.TemporaryFile('w+')
-        with mock.patch.object(check, 'requirements'), mock.patch.object(check, 'require_tools'), mock.patch.object(check.os, 'access', return_value=True), \
+        with mock.patch.object(check, 'requirements'), mock.patch.object(check, 'require_tools'), mock.patch.object(check, 'warm_bytecode'), mock.patch.object(check.os, 'access', return_value=True), \
                 mock.patch.object(check, 'environment_facts', return_value=(1024, 4096)), mock.patch.object(sys, 'stdout', out):
             self.assertEqual(check.main(['--fixture', str(HERE / 'check_loop_startup.py'), '--only', 'Z', '--no-selftest']), 1)
         out.close()
@@ -832,7 +832,10 @@ class PureTests(unittest.TestCase):
         # 警告の write と、4 行の write k(2〜7)の 2 回の SIGINT。
         self.assertTrue({'SIGINT when=1..%d+%d' % (k, k - 1) for k in range(3, 8)} <= warned)
         detected = items['I:strace 警告(地域設定の置き換え)の書き出しの故障 溜める']['case']
-        self.assertEqual(detected['env']['LC_ALL'], '')
+        self.assertEqual((detected['env']['LC_ALL'], detected['err_sizes'], detected['reference_glibc']), ('', [128, 16], True))
+        self.assertEqual({fault.label(): (fault.mode, fault.expect['rc'], fault.expect['err'], fault.expect['out']) for fault in detected['faults']},
+                         dict({'SIGINT when=1': ('bytes', -2, 128, 'none'), 'SIGINT when=2': ('bytes', -2, 144, 'none')},
+                              **{'%s when=%d' % (kind, at): ('bytes', 0, err, 'all') for kind in ('ENOSPC', 'EIO', 'EINTR') for at, err in ((1, 0), (2, 128))}))
         # 掃き出しは、すべての位置に 5 種類を 1 回ずつと、続けて 2 回・以後全部(成功と --help は 3〜7 回も)。
         swept = {fault.label() for fault in items['I:strace 書き込みの故障 成功 溜める']['case']['faults'](2)}
         self.assertTrue({'%s when=%d' % (kind, at) for kind in check.SINGLE_FAULTS for at in (1, 2)} <= swept)
@@ -911,6 +914,110 @@ class PureTests(unittest.TestCase):
         problems, _text = check.write_faults_compared(tree, dict(case, contains=b''), [], check.Counter())
         self.assertTrue(any('固定値と違う' in problem and '(新)' in problem for problem in problems), problems)
         self.assertFalse(any('(旧)' in problem for problem in problems), problems)
+
+    def test_a_formatted_warning_written_at_once_or_after_a_failure_is_found(self):
+        # わざと壊す形「地域設定の置き換えの警告を 1 回で書く」と「最初の 128 バイトの失敗の後も書く」。警告は処理系(C)が書くので、記録を比較の関数へ直接渡す。
+        case = next(item['case'] for item in check.plan() if item['name'] == 'I:strace 警告(地域設定の置き換え)の書き出しの故障 溜める')
+        text = b'Python detected LC_CTYPE=C'.ljust(144, b'x')
+
+        def side(sizes):
+            lines = ['7 write(2</s/e>, "x", %d) = %d' % (size, size) for size in sizes] + ['7 write(1</s/o>, "x", 900) = 900']
+            return (0, b'out', text, *check.write_records(lines)), {}
+
+        def problems(old, new):
+            tree = mock.Mock()
+            tree.run = lambda who, fault=None: old if who == 'old' else new
+            tree.run_all = lambda faults: []
+            return check.write_faults_compared(tree, case, [], check.Counter())[0]
+        staged, whole = side([128, 16]), side([144])
+        self.assertEqual(problems(staged, staged), [])
+        self.assertTrue(any('固定値と違う' in problem and '(新)' in problem for problem in problems(staged, whole)))
+        # 旧新が同じ区切りでも、基準の形でなければ不一致。
+        self.assertEqual(len(problems(whole, whole)), 2)
+        fault = next(fault for fault in case['faults'] if fault.label() == 'ENOSPC when=1')
+        stopped, went_on = self.write_result(0, b'out', b''), self.write_result(0, b'out', text[128:])
+        self.assertEqual(check.write_differences(fault, stopped, stopped, staged[0]), [])
+        self.assertTrue(check.write_differences(fault, stopped, went_on, staged[0]))
+
+    def test_another_glibc_fails_the_cases_that_depend_on_it_with_the_reason(self):
+        self.assertIsNone(check.glibc_problem('2.39'))
+        for version in ('2.35', '2.36', '2.41', ''):
+            self.assertIn('基準の glibc 2.39 でない', check.glibc_problem(version))
+        items = [item for item in check.plan() if item['case'].get('reference_glibc')]
+        self.assertEqual(len(items), 2)
+        counter = check.Counter()
+        with mock.patch.object(check, 'MATCH', []), mock.patch.object(check, 'glibc_version', lambda: '2.35'), mock.patch.object(check, 'MAC_FIXED', frozenset()), \
+                mock.patch.object(check, 'WriteTree', side_effect=AssertionError('流さない')):
+            for item in items:
+                check.compare_writes(None, item['case'], counter, 'I')
+        self.assertEqual((counter.ok, len(counter.failed), counter.skipped), (0, 2, []))
+        self.assertTrue(all('基準の glibc 2.39 でない(この機械は 2.35)' in detail for _name, detail in counter.failed))
+
+    def test_a_fault_that_hits_a_bytecode_file_is_found(self):
+        failed = ' = -1 ENOSPC (No space left on device) (INJECTED)'
+        good = ['7 write(5</l/a.pyc>, "x", 1) = 1', '7 write(2<pipe:[7]>, "x", 1)' + failed]
+        wrong = ['7 write(5</l/__pycache__/utf_8_sig.cpython-310.pyc.1>, "x", 1)' + failed, '7 write(2<pipe:[7]>, "x", 1) = 1']
+        self.assertEqual(check.fail_aim_problems('旧', good), [])
+        self.assertEqual(len(check.fail_aim_problems('旧', wrong)), 1)
+
+    def test_a_fault_that_hits_nothing_or_a_different_number_of_times_is_found(self):
+        hit = ['7 write(2<pipe:[7]>, "x", 1) = -1 ENOSPC (No space left on device) (INJECTED)']
+        miss = ['7 write(2<pipe:[7]>, "x", 1) = 1']
+        self.assertEqual(check.fault_count_problems('書き出しの失敗', hit, hit), [])
+        self.assertEqual(len(check.fault_count_problems('書き出しの失敗', miss, miss)), 1)
+        self.assertEqual(len(check.fault_count_problems('書き出しの失敗', hit, hit + hit)), 1)
+        self.assertEqual(len(check.fault_count_problems('書き出しの失敗', hit, miss)), 2)
+        # 当たらないと決まった 2 件は、計画に実際にある名前で、旧新とも 0 回なら合格にする。
+        cases = [item['case'] for item in check.plan() if item['case'].get('fail') and item['case'].get('strace')]
+        self.assertLessEqual(set(check.FAULT_NEVER_HITS), {case['name'] for case in cases})
+        for name in check.FAULT_NEVER_HITS:
+            self.assertEqual(check.fault_count_problems(name, miss, miss), [])
+            self.assertEqual(len(check.fault_count_problems(name, hit, miss)), 1)
+
+    def test_the_library_is_warmed_once_with_bytecode_writing_on_and_compared_with_it_off(self):
+        self.assertEqual(check.BASE_ENV['PYTHONDONTWRITEBYTECODE'], '1')
+        # 変数そのものを試す事例は無い(あれば、比べる起動の環境で意味が変わる)。
+        self.assertEqual([item['name'] for item in check.plan() if 'PYTHONDONTWRITEBYTECODE' in (item['case'].get('env') or {})], [])
+        result = mock.Mock(timed_out=False, returncode=0, stderr=b'')
+        with mock.patch.object(check.support_native, 'run_command', return_value=result) as run:
+            check.warm_bytecode()
+        self.assertEqual(run.call_count, 1)
+        self.assertNotIn('PYTHONDONTWRITEBYTECODE', run.call_args.kwargs['env'])
+        result.returncode = 1
+        with mock.patch.object(check.support_native, 'run_command', return_value=result), self.assertRaises(check.Mismatch):
+            check.warm_bytecode()
+
+    def test_the_entry_refuses_to_go_on_when_the_randomizing_cannot_be_stopped(self):
+        launch = check.load(check.LAUNCH, 'r4l_launch_tested')
+
+        def kernel(state, allowed=True):
+            def personality(value):
+                before = state[0]
+                if value != launch.PERSONALITY_QUERY:
+                    if not allowed:
+                        return -1
+                    state[0] = value
+                return before
+            return personality
+        state = [0x8]
+        launch.stop_randomizing(kernel(state))
+        self.assertEqual(state, [0x8 | launch.ADDR_NO_RANDOMIZE])
+        for refused in (kernel([0], allowed=False), lambda value: -1, lambda value: 0):
+            with self.assertRaises(SystemExit) as raised:
+                launch.stop_randomizing(refused)
+            self.assertTrue(str(raised.exception).encode().startswith(check.NO_RANDOMIZE_FAILED))
+
+    def test_every_shot_and_every_recording_runs_without_randomizing(self):
+        shots, seen = object.__new__(check.Shots), []
+        shots.name, shots.sides = 'x', {'旧版': ('old', {}), 'Rust': ('new', {})}
+        shots.runner = mock.Mock()
+        shots.runner.run = lambda who, case, root, args: seen.append((who, case.get('no_randomize'))) or (0, b'', b'', [], None)
+        tree = mock.Mock(case={'env': {}}, root='/x', before={})
+        with mock.patch.object(check, 'tree_state', lambda root: {}), mock.patch.object(check, 'created_files', lambda a, b: {}), \
+                mock.patch.object(check, 'remove_created', lambda a, b: None), mock.patch.object(check.trace, 'after_last_execve', lambda lines: lines):
+            for side in shots.sides:
+                shots.launch(tree, side, [])
+        self.assertEqual(seen, [('old', True), ('new', True)])
 
     def test_the_write_comparison_sees_each_part_and_checks_the_aim(self):
         fault, plain = check.Fault('EIO', 1), self.write_result(0, b'all', b'')[0]
@@ -1504,6 +1611,44 @@ class CopyTests(unittest.TestCase):
         # 標準入力は、求めればディレクトリ(`cat` は読めずに失敗する)。
         result = self.launch_tool(['/usr/bin/stat', '-L', '-c', '%F', '/proc/self/fd/0'], stdin='dir:/tmp')
         self.assertEqual(result.stdout.decode().strip(), 'directory')
+
+    def test_the_randomizing_is_stopped_only_when_asked_and_reaches_the_target_under_strace(self):
+        for wrapper in (None, ['/usr/bin/strace', '-f', '-o', os.path.join(self.root, 'record.txt')]):
+            for asked in (False, True):
+                with self.subTest(asked=asked, strace=bool(wrapper)):
+                    result = self.launch_tool(['/bin/cat', '/proc/self/personality'], strace=wrapper, no_randomize=asked)
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertEqual(bool(int(result.stdout, 16) & 0x0040000), asked)
+
+    def test_a_refused_personality_becomes_a_failure_with_the_reason(self):
+        runner = check.Runner('/bin/true')
+        try:
+            refused = mock.Mock(timed_out=False, returncode=1, stdout=b'', stderr=check.NO_RANDOMIZE_FAILED + b'(x)\n')
+            with mock.patch.object(runner, 'launch', return_value=refused), self.assertRaisesRegex(check.Mismatch, 'アドレスの乱数化を止められない'):
+                runner.run('old', {'name': 'x', 'argv': [], 'no_randomize': True}, self.root)
+        finally:
+            runner.close()
+
+    def test_the_compared_runs_write_no_bytecode_and_the_warming_does(self):
+        # `.pyc` の置き場を空のフォルダにして、CI の古い `.pyc`(旧版が書き直す形)を作る。
+        def written(remove):
+            cache = tempfile.mkdtemp(prefix='cache-', dir=self.root)
+            runner = check.Runner('/bin/true')
+            env = {key: value for key, value in check.BASE_ENV.items() if key != remove}
+            try:
+                with mock.patch.object(check, 'BASE_ENV', env):
+                    result = runner.run('old', {'name': 'x', 'argv': ['--help'], 'env': {'PYTHONPYCACHEPREFIX': cache}}, self.root)
+                self.assertEqual(result[0], 0, result[2])
+            finally:
+                runner.close()
+            return len(list(Path(cache).rglob('*.pyc')))
+        self.assertEqual(written(None), 0)
+        # 変数を外す(わざと壊す)と書く。
+        self.assertGreater(written('PYTHONDONTWRITEBYTECODE'), 0)
+        cache = tempfile.mkdtemp(prefix='cache-', dir=self.root)
+        check.warm_bytecode({'PYTHONPYCACHEPREFIX': cache})
+        names = {path.name.split('.')[0] for path in Path(cache).rglob('*.pyc')}
+        self.assertTrue({'argparse', 'encoder', 'gettext', 'utf_8_sig', 'utf_16_le', 'utf_16_be', 'utf_32_le', 'utf_32_be'} <= names, names)
 
     def test_the_recording_scope_excludes_python_startup_and_library_loading(self):
         # 根の外に置いた短いスクリプト(LS と同じ読み込みをし、argparse の使い方の誤りと `json.dumps` を 1 回ずつ行う)を、旧版と同じ起動の形で流すと、

@@ -775,11 +775,11 @@ python3 -B native/ci/build.py r4l-universal --platform macos-arm64
 | ファイル | 役割 |
 |---|---|
 | `check_loop_startup.py` | 比較器。事例A〜Lの1464件を、旧版とRustで流して比べます |
-| `loop_startup_launch.py` | 起動の入口。標準入出力・上限・信号の扱い・環境を準備してから、対象へ`execve`します |
+| `loop_startup_launch.py` | 起動の入口。標準入出力・上限・信号の扱い・環境を準備し、求められたらアドレスの乱数化を止めてから、対象へ`execve`します |
 | `loop_startup_trace.py` | `strace`の記録の読取りと、故障を入れる位置の計算 |
 | `loop_startup_hooks.py` | 旧版に、検査専用の差し込み(時計・故障・差し替え)を与える包み |
 | `loop_startup_probe.py` | 旧版の計装(刻みと、開いたfdの数の記録) |
-| `test_loop_startup.py` | 比較器自身の検査(92件) |
+| `test_loop_startup.py` | 比較器自身の検査(102件) |
 | `loop_startup_fixtures/` | 固定期待・Macで飛ばす事例の一覧・要るfdの数・作り直しのスクリプト |
 
 - `quality()`は、`cargo test --locked -p dev-workflow-cli --example loop_startup_contract`を、取り込んだ部品の単体検査を外して実行します。外す名前は、`build.py`の`R4L_IMPORTED_SKIPS`の2つ(`r4g_support::`・`environment_guard::`)です。
@@ -793,7 +793,10 @@ python3 -B native/ci/build.py r4l-universal --platform macos-arm64
 - `check_workflow.py`は、2つのジョブの機種と`needs`(`R4L_JOBS`)・上限(`R4L_TIMEOUTS`)・比較の前のPython 3.10.11を確かめます。`test_native_ci.py`の`R4LConnectionTests`が、`build.py`の流れとワークフローの形を確かめます。
 - 上限は、`r4l`が60分、`r4l-universal`が55分です。比較器1回の上限(`R4L_TIMEOUT`)は2400秒(40分)です。
   - 準備の見込み(`R4L_PREPARATION_MINUTES`)は、`r4l`が10分、`r4l-universal`が5分です。40分に足した値は50分と45分で、どちらもジョブの上限より小さいです。
-  - 手元のLinuxの実測は602秒、Macの見積りは約1530秒です(推測。CIでは未測定)。根拠は [testing.md](../../docs/testing.md#r4lの比較)にあります。
+  - Ubuntu 24.04の容器の実測は659秒、Macの見積りは約1530秒です(推測。CIでは未測定)。根拠は [testing.md](../../docs/testing.md#r4lの比較)にあります。
+- Linuxで全件に合格するには、CIと同じ版の環境(Ubuntu 24.04・glibc 2.39)が要ります。違う版の機械では、`I`の2件が理由つきで不合格になります。
+  - dockerの容器で流すときは、`--security-opt seccomp=unconfined`(アドレスの乱数化を止めるため)と`--cap-add SYS_PTRACE`を付け、`/tmp`をtmpfsにしません。
+- 比較器は、比べる前に旧版の標準ライブラリの`.pyc`を1回だけ作り直します。比べる起動では、旧版に`.pyc`を書かせません。
 - Macでは、固定の一覧(`mac-unsupported.json`)の376件を飛ばします。飛ばした事例が一覧とちょうど同じときだけ合格にし、成功に数えません。Linuxでは、未実施は0件が必須です。
 
 MacのCIで確かめることは次のとおりです(手元では確かめられていません)。

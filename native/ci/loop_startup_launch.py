@@ -12,6 +12,7 @@
 準備: 標準入出力の向き先・`RLIMIT_FSIZE`・umask・止めている信号の集まり(空にする)・`SIGPIPE` と `SIGXFSZ`(既定へ戻す)・`SIGINT`
 (事例が無視を求めるときだけ無視)・`SIGPIPE`(事例が無視を求めるときだけ無視)。Python の入口が立てた無視を、対象へ受け継がせないため。
 事例が求めるときだけ、`SIGINT` を止め(`sigint_blocked`)、止めた後に自分のプロセスへ `SIGINT` を 1 回送る(`sigint_pending`)。止めも保留も `exec` で受け継がれる。
+事例が求めるときだけ、アドレスの乱数化を止める(`no_randomize`。Linux だけ)。止めは `exec` で `strace` と対象へ受け継がれる。止められなければ、対象を起動せずに失敗する。
 このファイルは、ほかのプロセスへ信号を送る処理・生死の確かめ・疑似端末を読む処理を持たない。疑似端末は、窓の大きさを決めて従側を fd 1 にし、
 主側を閉じずに対象へ受け継がせる(誰も読まない)。
 """
@@ -54,12 +55,32 @@ def target(kind, fd, directory_fds):
         raise SystemExit('未知の向き先: ' + kind)
 
 
+ADDR_NO_RANDOMIZE = 0x0040000
+PERSONALITY_QUERY = 0xffffffff
+
+
+def stop_randomizing(personality=None):
+    """`personality(ADDR_NO_RANDOMIZE)` を立て、読み返して確かめる。"""
+    if personality is None:
+        import ctypes
+        personality = ctypes.CDLL(None).personality
+        personality.argtypes, personality.restype = [ctypes.c_ulong], ctypes.c_int
+    now = personality(PERSONALITY_QUERY)
+    if now != -1:
+        personality(now | ADDR_NO_RANDOMIZE)
+        now = personality(PERSONALITY_QUERY)
+    if now == -1 or not now & ADDR_NO_RANDOMIZE:
+        raise SystemExit('アドレスの乱数化を止められない(personality が使えない。docker では --security-opt seccomp=unconfined が要る)')
+
+
 def main():
     spec = json.load(open(sys.argv[1], encoding='utf-8'))
     two_stage = bool(spec.get('strace')) and (spec.get('fsize') is not None or bool(spec.get('sigint_blocked')))
     if two_stage and '--stage2' not in sys.argv:
         argv = spec['strace'] + [sys.executable, '-I', '-B', os.path.abspath(__file__), sys.argv[1], '--stage2']
         os.execv(argv[0], argv)
+    if spec.get('no_randomize'):
+        stop_randomizing()
     if spec.get('cwd'):
         os.chdir(spec['cwd'])
     for name, fd in (('stdin', 0), ('stdout', 1), ('stderr', 2)):

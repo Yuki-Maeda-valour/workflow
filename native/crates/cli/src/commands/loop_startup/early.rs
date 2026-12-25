@@ -15,6 +15,37 @@ use dev_workflow_platform::r4g::fs::WriteError;
 /// C の `stderr`(溜めない fd 2)への `fputs`。失敗は表に出ない。
 pub type CStderr<'a> = &'a mut dyn FnMut(&[u8]);
 
+/// C の `fprintf(stderr, …)` が、溜めない `stderr` へ 1 度に渡す大きさ。基準の glibc 2.39(2.37 以降)は、`vfprintf` の 128 バイトの
+/// 溜め場所がいっぱいになるたびに書き出す(`stdio-common/printf_buffer_to_file.c`)。Mac は 1 回で書くと推測した(未確認)。
+/// `fputs` はこの溜め場所を通らず、文を 1 回で渡す。
+pub const PRINTF_STAGE: usize = if cfg!(target_os = "linux") {
+    128
+} else {
+    usize::MAX
+};
+
+/// C の `fprintf(stderr, …)`。`stage` バイトごとに `put` へ渡し、書き切れなかったら(偽)、残りの段を書かない。
+pub fn c_printf(text: &[u8], stage: usize, put: &mut dyn FnMut(&[u8]) -> bool) {
+    for piece in text.chunks(stage) {
+        if !put(piece) {
+            return;
+        }
+    }
+}
+
+/// C の溜めない `stderr` への 1 度の書き出し(glibc の `_IO_new_file_write`)。途中まで書けたら残りを続け、失敗(`write` が `None`)したらやめる。
+/// 全部を書けたら真。
+pub fn c_write(bytes: &[u8], write: &mut dyn FnMut(&[u8]) -> Option<usize>) -> bool {
+    let mut rest = bytes;
+    while !rest.is_empty() {
+        match write(rest) {
+            Some(count) if count > 0 => rest = &rest[count..],
+            _ => return false,
+        }
+    }
+    true
+}
+
 /// fd 2 への `write` 1 回分。`EINTR` のたびに渡した関数を呼び、偽なら呼び直す(`r4g::fs::write` と同じ約束)。
 pub type RawWrite<'a> =
     &'a mut dyn FnMut(&[u8], &mut dyn FnMut() -> bool) -> std::result::Result<usize, WriteError>;

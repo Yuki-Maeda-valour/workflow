@@ -204,3 +204,52 @@ fn a_mark_outside_the_warning_writes_is_kept_and_ends_the_script_by_sigint() {
         }
     }
 }
+
+/// `c_printf` と `c_write` をつないで動かす。`script` は `write` の n 回目(1 から)の戻り(無ければ全部を書く)。戻りは渡した大きさの並びと、書けたバイト。
+fn print(text: &[u8], stage: usize, script: &[(usize, Option<usize>)]) -> (Vec<usize>, Vec<u8>) {
+    let (mut sizes, mut written) = (Vec::new(), Vec::new());
+    c_printf(text, stage, &mut |piece| {
+        c_write(piece, &mut |rest| {
+            sizes.push(rest.len());
+            let count = script
+                .iter()
+                .find(|(at, _)| *at == sizes.len())
+                .map_or(Some(rest.len()), |(_, count)| *count)?;
+            written.extend_from_slice(&rest[..count]);
+            Some(count)
+        })
+    });
+    (sizes, written)
+}
+
+#[test]
+fn a_formatted_message_is_written_in_stages_and_stops_at_the_first_failure() {
+    let text: Vec<u8> = (0..144).collect();
+    // 地域設定の置き換えの警告(144 バイト)は、基準の glibc 2.39 で 128 + 16 の 2 回。
+    assert_eq!(print(&text, 128, &[]), (vec![128, 16], text.clone()));
+    assert_eq!(print(&text[..128], 128, &[]).0, [128]);
+    assert_eq!(print(&text[..129], 128, &[]).0, [128, 1]);
+    // 失敗したら、残りの段を書かない。
+    assert_eq!(print(&text, 128, &[(1, None)]), (vec![128], Vec::new()));
+    assert_eq!(
+        print(&text, 128, &[(2, None)]),
+        (vec![128, 16], text[..128].to_vec())
+    );
+    // 1 段の中の短い書き込みは、その段の残りだけを続ける(次の段とまとめない)。続きが失敗したら、そこでやめる。
+    assert_eq!(
+        print(&text, 128, &[(1, Some(100))]),
+        (vec![128, 28, 16], text.clone())
+    );
+    assert_eq!(
+        print(&text, 128, &[(1, Some(100)), (2, None)]),
+        (vec![128, 28], text[..100].to_vec())
+    );
+    // 区切りの無い機械(Mac)は 1 回。
+    assert_eq!(print(&text, usize::MAX, &[]).0, [144]);
+    let expected = if cfg!(target_os = "linux") {
+        128
+    } else {
+        usize::MAX
+    };
+    assert_eq!(PRINTF_STAGE, expected);
+}
