@@ -900,7 +900,8 @@ class SafetyTests(unittest.TestCase):
             self.ctx.fakes.ssh_state.write_text(json.dumps(ssh_state))
         try:
             # sh の子として起動する(偽の道具は、起動したものを片付けの記録に残すことがある。比較器自身を残さない)。
-            return m.run_command(["/bin/sh", "-c", '"$0" "$@"', str(path), *args], cwd=str(self.temp),
+            # 後ろに exit を置く。Mac の /bin/sh(bash)は、最後の命令を子にせず自分が替わり、偽の道具の親が比較器になる。
+            return m.run_command(["/bin/sh", "-c", '"$0" "$@"; exit $?', str(path), *args], cwd=str(self.temp),
                                  env=dict(self.ctx.base_env), timeout=60)
         finally:
             self.ctx.fakes.clear()
