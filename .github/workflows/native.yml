@@ -28,7 +28,7 @@
         }
       },
       "runs-on": "${{ matrix.runner }}",
-      "timeout-minutes": 30,
+      "timeout-minutes": 90,
       "steps": [
         {
           "name": "ソース SHA を取得",
@@ -51,8 +51,13 @@
           "run": "python3 -B native/ci/build.py prepare --platform '${{ matrix.platform }}'"
         },
         {
-          "name": "EPERM の調べ",
-          "run": "python3 -B native/ci/r4q_eperm_build.py '${{ matrix.platform }}'"
+          "name": "R4Q の比較(旧版・固定期待・Rust)",
+          "run": "python3 -B native/ci/build.py r4q --platform '${{ matrix.platform }}'"
+        },
+        {
+          "name": "時間切れのケースを 20 回",
+          "if": "${{ !cancelled() && matrix.platform == 'macos-x86_64' }}",
+          "run": "python3 -B native/ci/r4q_repeat.py '${{ matrix.platform }}'"
         }
       ]
     }

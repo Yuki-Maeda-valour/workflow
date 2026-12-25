@@ -25,6 +25,9 @@
   比較の前に 1 回だけ確かめた実行物(Mac の framework 版の Python では Python.app の中の実行物)の 1 つの値だけを
   受ける。品質コマンドが監督の argv を読めなければ(r4q_probe の parent_argv が null)、親が先に消えるケースの
   固定の一覧(PARENT_GONE_IDS)のほかは不合格にする。
+- 時間切れを待つケースは、品質コマンドの代わりの用意が、時間切れより前に済んだことを時刻で確かめてから比べる(#577)。
+  済んでいない回は合格にも未実施にもせず、時間切れを READY_TIMEOUTS の順に長くして、基準の組から流し直す。最も長い
+  時間切れでも済まなければ不合格にする(judge_ready)。
 - Mac で行わなくてよいケースは、設計の閉じた一覧(CLOSED_LIST・MAC_SKIPPED_LS)だけ。件数と理由を出し、
   成功に数えない。
 """
@@ -48,7 +51,7 @@ import tempfile
 import termios
 import time
 import traceback
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 sys.dont_write_bytecode = True
@@ -77,6 +80,12 @@ MAC = sys.platform == "darwin"
 LOCALE_OF = {"linux": "C.UTF-8", "macos": "en_US.UTF-8"}
 CHILD_PATH = "/usr/bin:/bin"
 RUN_TIMEOUT = [120]  # 1 回の起動の上限(秒)。自己検査だけが --run-timeout で縮める。
+# 用意を確かめるケースの時間切れ(秒)。用意が間に合わなければ、次の値で基準の組から流し直す(#577)。自己検査だけが縮める。
+READY_TIMEOUTS = ["1.5", "6.5", "25.5"]
+STAGE = "@TIMEOUT@"  # 監督の引数の中で、READY_TIMEOUTS の今の値に置き換える所
+# 時刻を比べる時計。比べる親が時間切れを数える時計(旧版の time.monotonic と Rust の Instant)・r4q_probe.c の STAMP_CLOCK と
+# 同じにする。
+CLOCK = time.CLOCK_UPTIME_RAW if MAC else time.CLOCK_MONOTONIC
 FLAGS = {"ls": "--r4q-loop-supervisor", "cp": "--r4q-check-process"}
 SCRIPT_OF = {"ls": LS_SCRIPT, "cp": CP_SCRIPT}
 FIXED_SCRIPT = {"ls": "loop-supervisor.py", "cp": "check-process.py"}
@@ -131,6 +140,11 @@ class Skip(Exception):
     """閉じた一覧に当たる未実施(Mac だけ)。理由は CLOSED_LIST のどれか。"""
 
 
+class NotReady(Exception):
+    """品質コマンドの用意が、時間切れより前に済んでいない回(#577)。case_rc と case_cli だけが受け、時間切れを長くして
+    流し直す。文は、組・時間切れ・用意にかかった時間・結果。"""
+
+
 @dataclass
 class Relax:
     """ケースごとの緩めた欄の数。名前は RELAXED のどれかに限る。"""
@@ -141,6 +155,10 @@ class Relax:
             raise Failure(f"緩める欄の閉じた一覧に無い欄を緩めようとした: {name}")
         if count:
             self.counts[name] = self.counts.get(name, 0) + count
+
+    def merge(self, other):
+        for name, count in other.counts.items():
+            self.add(name, count)
 
     def text(self):
         return "・".join(f"{name} {count}" for name, count in self.counts.items())
@@ -185,6 +203,9 @@ class Ctx:
     legacy_exec: str = ""
     # 群の外の書き手のケースで、組ごとの結果が辞書・誤りのどちらだったかの件数(06:58。記録して出す)。
     writer_outcomes: dict = field(default_factory=dict)
+    # 用意を確かめるケースの、内容ごとの今の段(READY_TIMEOUTS の番号)と、流し直した回数(#577)。
+    stages: dict = field(default_factory=dict)
+    retries: int = 0
 
 
 def platform_name():
@@ -331,19 +352,24 @@ def wait_for(predicate, what, timeout=30):
         time.sleep(0.01)
 
 
+def now():
+    """時刻を比べる時計(CLOCK)の今の秒。"""
+    return time.clock_gettime(CLOCK)
+
+
 @dataclass
 class Run:
     exit: int
     pid: int
-    seconds: float
-    ended: float  # 終わりを確かめた時刻(time.time)
+    begun: float  # 起動の前の時刻(now)
+    ended: float  # 終わりを確かめた時刻(now)
 
 
 def launch(ctx, argv, *, env, cwd, stdin, stdout, stderr, preexec=None, during=None, pass_fds=(),
            close_after=(), new_session=False, timeout=None):
     """子を起動し、during(proc) の後に終わりを待つ。stdin・stdout・stderr は開いた fd か subprocess.DEVNULL。"""
-    started = time.monotonic()
     ctx.executions += 1
+    begun = now()
     proc = subprocess.Popen(argv, cwd=cwd, env=env, stdin=stdin, stdout=stdout, stderr=stderr,
                             preexec_fn=preexec, pass_fds=pass_fds, close_fds=True, start_new_session=new_session)
     for fd in close_after:
@@ -361,7 +387,7 @@ def launch(ctx, argv, *, env, cwd, stdin, stdout, stderr, preexec=None, during=N
             proc.kill()
         proc.wait()
         raise
-    return Run(proc.returncode, proc.pid, time.monotonic() - started, time.time())
+    return Run(proc.returncode, proc.pid, begun, now())
 
 
 def preexec_of(params):
@@ -542,7 +568,7 @@ def read_state(case_dir):
 
 
 def term_times(case_dir):
-    """品質コマンドが受けた TERM の時刻(time.time と同じ秒)の並び。"""
+    """品質コマンドが受けた TERM の時刻(now と同じ時計の秒)の並び。"""
     path = os.path.join(case_dir, "terms")
     if not os.path.exists(path):
         return []
@@ -550,6 +576,150 @@ def term_times(case_dir):
     if len(raw) % 16:
         raise Failure("TERM の記録の長さが 16 の倍数でない")
     return [seconds + nanos / 1e9 for seconds, nanos in struct.iter_unpack("=qq", raw)]
+
+
+# ---- 用意の確かめ(#577) ----
+
+def mark_time(case_dir, name):
+    """印のファイルの時刻(now と同じ時計の秒)。無いか、16 バイトでなければ(書く途中で止まった回)None。"""
+    try:
+        raw = Path(case_dir, name).read_bytes()
+    except FileNotFoundError:
+        return None
+    if len(raw) != 16:
+        return None
+    seconds, nanos = struct.unpack("=qq", raw)
+    return seconds + nanos / 1e9
+
+
+def as_expected(case, obs):
+    try:
+        check_expect(case, obs)
+    except Failure:
+        return False
+    return True
+
+
+def timeout_dict(method, returncode, nonce):
+    """時間切れになった run_command が返す辞書の全部(鍵の並びを含む。品質コマンドは何も出力せず、keep は 0)。"""
+    empty = {"str": hexs(hashlib.sha256(b"").hexdigest())}
+    linux = method == "linux"
+    items = [("clean", {"bool": True}), ("returncode", {"int": str(returncode)}), ("timed_out", {"bool": True}),
+             ("signal", {"int": "0"}), *([("nonce", nonce)] if linux else []),
+             ("recovery_method", {"str": hexs("linux-subreaper" if linux else "posix-process-group")}),
+             ("recovery_scope", {"str": hexs("owned-descendants" if linux else "original-process-group-only")}),
+             ("stdout_sha256", empty), ("stderr_sha256", empty)]
+    return [[{"str": hexs(name)}, value] for name, value in items]
+
+
+def timeout_record(kind, returncode):
+    """時間切れになった監督の記録の全部(loop-supervisor は鍵の名前の順、check-process は作った順)。"""
+    record = {"clean": True, "returncode": returncode, "timed_out": True, "signal": 0, "nonce": "n"}
+    return (json.dumps(record, sort_keys=kind == "ls") + "\n").encode()
+
+
+def not_ready_form(case, obs, marks, state_seen, mac=None):
+    """用意が済んでいない回の結果が、決まった形のどれかならその名前。どれでもなければ None。
+    流し直すかを決めるときだけに使い、合格の条件には使わない。"""
+    mac = MAC if mac is None else mac
+    params = case.params
+    if case.kind == "rc":
+        method, data = params["method"], obs["result"]
+        if obs["exit"] != 0 or obs["parent_stderr"]:
+            return None
+        if "result" in data:
+            nonce = pair_value(data["result"], "nonce")
+            if method == "linux" and (nonce is None or set(nonce) != {"str"} or not NONCE_RE.fullmatch(
+                    bytes.fromhex(nonce["str"]).decode("utf-8", "replace"))):
+                return None
+            for code in ((-9, -15) if method == "linux" else (-9,)):
+                if data["result"] == timeout_dict(method, code, nonce):
+                    return f"時間切れの辞書(returncode {code})"
+        elif mac and method == "posix" and not state_seen and marks["ready"] is None \
+                and data["error"] == {"type": "RecoveryError", "message": MAC_EPERM}:
+            return "EPERM の誤り(state.json も用意の印も無い)"
+    elif obs["exit"] == 0 and not obs["stdout"] and not obs["stderr"]:
+        for code in (-9, -15):
+            if obs["record"] == timeout_record(params["kind"], code):
+                return f"時間切れの記録(returncode {code})"
+    if params.get("ready_expect") and as_expected(case, obs):
+        return "固定期待どおりの結果"
+    return None
+
+
+MARK_LABELS = {"ready": "用意", "stopped": "監督を止めるまで"}
+
+
+def judge_ready(case, begun, ended, marks, state_seen, obs, where, mac=None):
+    """用意を確かめるケースの 1 回の起動を判定する。戻り値は、用意が時間切れより前に済んだなら None、済んでいなければ
+    その回の説明(流し直す)。早すぎる終わりと、決まった形の外の結果は Failure。
+
+    親が時間切れを数え始めるのは起動の後なので、印が「起動の前の時刻 + 時間切れ」より前なら、用意は必ず時間切れより
+    前に済んでいる。"""
+    params = case.params
+    timeout = float(params["stage"])
+    grace = float(next(iter(params["grace"].values()))) if params.get("method") == "posix" else 0.0
+    spent = ended - begun
+    if spent < timeout + grace:
+        raise Failure(f"{where}: 早すぎる終わり: 起動から終わりまでが {spent:.3f} 秒で、時間切れ {timeout} 秒 + "
+                      f"grace {grace} 秒より短い")
+    if all(at is not None and at < begun + timeout for at in marks.values()):
+        return None
+    form = not_ready_form(case, obs, marks, state_seen, mac)
+    if form is None:
+        raise Failure(f"{where}: 用意が時間切れ {timeout} 秒より前に済んでいない回の結果が、決まった形のどれでもない: "
+                      f"{short(obs)}")
+    used = "・".join(f"{MARK_LABELS[name]} " + ("印なし" if at is None else f"{at - begun:.2f} 秒")
+                     for name, at in marks.items())
+    return f"{where}: 時間切れ {timeout} 秒・{used}・結果 {form}"
+
+
+def check_ready(ctx, case, run, case_dir, obs, where):
+    """用意を確かめるケース(params の ready)の 1 回を判定し、用意が済んでいなければ NotReady にする。用意が済んだ前提の
+    確かめ(品質コマンドが見る状態・TERM の回数と経過・KeyError の pid)より先に呼ぶ。"""
+    if not case.params.get("ready"):
+        return
+    marks = {name: mark_time(case_dir, name) for name in case.params["ready"]}
+    line = judge_ready(case, run.begun, run.ended, marks, read_state(case_dir) is not None, obs, where)
+    if line is None:
+        return
+    left = sweep(ctx.token)
+    if left and not case.params.get("leftover_ok"):
+        raise Failure(f"{where}: 残ったプロセスが {left} 件ある({line})")
+    raise NotReady(line)
+
+
+def at_stage(ctx, case, key):
+    """今の段の時間切れを入れたケースの写し(用意を確かめないケースはそのまま)。"""
+    if not case.params.get("ready"):
+        return case
+    timeout = READY_TIMEOUTS[ctx.stages.get(key, 0)]
+    params = dict(case.params, stage=timeout)
+    if case.kind == "rc":
+        params["timeout"] = {"float": timeout}
+    else:
+        params["args"] = [timeout if item == STAGE else item for item in params["args"]]
+    return replace(case, params=params)
+
+
+def run_stages(ctx, case, key, relax, once):
+    """once(今の段のケース, 緩めた欄) を、用意が済むまで、時間切れを長くして流し直す。段は内容(key)ごとに持ち、後の組も
+    進めた段から始める。長くしたら基準の組も流し直す。緩めた欄は、採用した回だけを足す。"""
+    while True:
+        trial = Relax()
+        try:
+            once(at_stage(ctx, case, key), trial)
+        except NotReady as exc:
+            ctx.bases.pop(key, None)
+            stage = ctx.stages.get(key, 0) + 1
+            if stage >= len(READY_TIMEOUTS):
+                raise Failure(f"最も長い時間切れでも、品質コマンドの用意が時間切れより前に済まない: {exc}") from exc
+            ctx.stages[key] = stage
+            ctx.retries += 1
+            print(f"  流し直し({key}・{exc})→ 時間切れ {READY_TIMEOUTS[stage]} 秒で、基準の組から流し直す", flush=True)
+            continue
+        relax.merge(trial)
+        return
 
 
 def check_terms(rule, terms, relax, side):
@@ -900,6 +1070,14 @@ def probe_cmd(*options):
     return ["@P@", "state", "@D@/state.json", "--mark", "@T@", *options]
 
 
+READY = ("ready",)
+
+
+def ready_cmd(*options):
+    """用意が済んだ時刻を ready に書く品質コマンドの代わり(ケースの ready=READY と組にする)。"""
+    return probe_cmd("--ready", "@D@/ready", *options)
+
+
 def sh(script):
     return ["sh", "-c", script, "@T@"]
 
@@ -1069,6 +1247,7 @@ def cli_side(ctx, case, side, case_dir, token, relax, *, fsize=True):
     if notice_fd is not None:
         obs["notice"] = targets.get("notice")
         obs["survived"] = targets.get("survived")
+    check_ready(ctx, case, run, case_dir, obs, side)
     view, _ = state_view(ctx, read_state(case_dir), run.pid, relax, params["kind"],
                          allowed_env_names(declared_names(params.get("env"))), side, side, case_id=case.id)
     if view is not None:
@@ -1132,24 +1311,28 @@ def case_cli(ctx, case, relax):
     case_dir = os.path.join(ctx.temp, "c", case.id)
     os.makedirs(case_dir)
     try:
-        observed = {}
-        for side in ("legacy", "rust"):
-            try:
-                if case.params.get("fsize_cut") and side == "legacy":
-                    observed[side] = fsize_cut_legacy(ctx, case, case_dir, relax)
-                else:
-                    observed[side] = cli_side(ctx, case, side, case_dir, ctx.token, relax)
-            finally:
-                clear(case_dir)
-        post = case.params.get("post")
-        if post is not None:
-            post(ctx, case, observed, relax)
-        for side in ("legacy", "rust"):
-            observed[side].pop("state_pid", None)
-        compare_values(observed["legacy"], observed["rust"])
-        check_expect(case, observed["legacy"])
+        run_stages(ctx, case, case.id, relax, lambda staged, trial: cli_once(ctx, staged, case_dir, trial))
     finally:
         remove_tree(case_dir)
+
+
+def cli_once(ctx, case, case_dir, relax):
+    observed = {}
+    for side in ("legacy", "rust"):
+        try:
+            if case.params.get("fsize_cut") and side == "legacy":
+                observed[side] = fsize_cut_legacy(ctx, case, case_dir, relax)
+            else:
+                observed[side] = cli_side(ctx, case, side, case_dir, ctx.token, relax)
+        finally:
+            clear(case_dir)
+    post = case.params.get("post")
+    if post is not None:
+        post(ctx, case, observed, relax)
+    for side in ("legacy", "rust"):
+        observed[side].pop("state_pid", None)
+    compare_values(observed["legacy"], observed["rust"])
+    check_expect(case, observed["legacy"])
 
 
 def fsize_cut_legacy(ctx, case, case_dir, relax):
@@ -1460,6 +1643,10 @@ def rc_side(ctx, case, parent, monitor, case_dir, token, relax):
     except ValueError as exc:
         raise Failure(f"{parent}: 親の結果が JSON でない: {raw[:400]!r}") from exc
     obs = {"exit": run.exit, "parent_stderr": Path(os.path.join(case_dir, "parent-err")).read_bytes()}
+    if params.get("ready"):
+        seen = data if "result" in data else {"error": dict(
+            data["error"], message=bytes.fromhex(data["error"]["message"]).decode("utf-8", "surrogatepass"))}
+        check_ready(ctx, case, run, case_dir, dict(obs, result=seen), f"{parent}×{monitor}")
     nonces = set()
     legacy_monitor = monitor in ("legacy", "fake", "missing")
     files = {}
@@ -1538,7 +1725,7 @@ def rc_side(ctx, case, parent, monitor, case_dir, token, relax):
                 raise Failure(f"{parent}×{monitor}: TERM を受けていないので、片付けの経過を確かめられない")
             spent = run.ended - times[0]
             if spent < floor:
-                raise Failure(f"{parent}×{monitor}: TERM から親の終わりまでが {spent:.3f} 秒で、grace {floor} 秒より短い")
+                raise Failure(f"{parent}×{monitor}: TERM から親の終わりまでが {spent:.3f} 秒で、下限 {floor} 秒より短い")
     obs["leftover"] = sweep(token)
     if not params.get("leftover_ok") and obs["leftover"]:
         raise Failure(f"{parent}×{monitor}: 残ったプロセスが {obs['leftover']} 件ある")
@@ -1602,40 +1789,44 @@ def check_keyerror_file(obs, parent, monitor, relax):
 
 def case_rc(ctx, case, relax):
     """1 つの組(親 × 監督)を流し、旧版の親 × 旧版の監督(偽の監督のケースは旧版の親 × 偽の監督)と比べる。
-    基準は同じ内容の組で 1 回だけ流し、同じフォルダ(同じパス)で全部の組を流す。"""
-    parent, monitor = case.params["parent"], case.params["monitor"]
+    基準は同じ内容の組で 1 回だけ流し(時間切れを長くしたら流し直し)、同じフォルダ(同じパス)で全部の組を流す。"""
     key = case.params["base_key"]
     case_dir = os.path.join(ctx.temp, "c", key)
     if not os.path.isdir(case_dir):
         os.makedirs(case_dir)
     try:
-        base = ctx.bases.get(key)
-        if base is None:
-            base_monitor = monitor if monitor in ("fake", "missing") else "legacy"
-            try:
-                base = rc_side(ctx, case, "legacy", base_monitor, case_dir, ctx.token, relax)
-            finally:
-                clear(case_dir)
-            ctx.bases[key] = base
-            check_expect(case, base)
-        if parent == "legacy" and monitor in ("legacy", "fake", "missing"):
-            return
-        try:
-            observed = rc_side(ctx, case, parent, monitor, case_dir, ctx.token, relax)
-        finally:
-            clear(case_dir)
-        left, right = (writer_pair(base, observed, relax) if case.params.get("outside_writer")
-                       else (base, observed))
-        compare_values(left, right, f"旧版の親×{'偽の' if monitor == 'fake' else '旧版の'}監督(基準)と "
-                                    f"{parent}×{monitor} ")
-        check = case.params.get("check")
-        if check is not None:
-            problem = check(observed)
-            if problem:
-                raise Failure(problem)
+        run_stages(ctx, case, key, relax, lambda staged, trial: rc_once(ctx, staged, key, case_dir, trial))
     finally:
         if case.params.get("last"):
             remove_tree(case_dir)
+
+
+def rc_once(ctx, case, key, case_dir, relax):
+    parent, monitor = case.params["parent"], case.params["monitor"]
+    base = ctx.bases.get(key)
+    if base is None:
+        base_monitor = monitor if monitor in ("fake", "missing") else "legacy"
+        try:
+            base = rc_side(ctx, case, "legacy", base_monitor, case_dir, ctx.token, relax)
+        finally:
+            clear(case_dir)
+        ctx.bases[key] = base
+        check_expect(case, base)
+    if parent == "legacy" and monitor in ("legacy", "fake", "missing"):
+        return
+    try:
+        observed = rc_side(ctx, case, parent, monitor, case_dir, ctx.token, relax)
+    finally:
+        clear(case_dir)
+    left, right = (writer_pair(base, observed, relax) if case.params.get("outside_writer")
+                   else (base, observed))
+    compare_values(left, right, f"旧版の親×{'偽の' if monitor == 'fake' else '旧版の'}監督(基準)と "
+                                f"{parent}×{monitor} ")
+    check = case.params.get("check")
+    if check is not None:
+        problem = check(observed)
+        if problem:
+            raise Failure(problem)
 
 
 def rc_expect(kind, value=None, message=None):
@@ -1789,8 +1980,16 @@ def burst_parent(ctx, proc, case_dir, *rest):
 
 
 def stop_monitor(ctx, proc, case_dir, *rest):
-    wait_started(case_dir, proc)
-    os.kill(read_state(case_dir)["ppid"], signal.SIGSTOP)
+    """監督を止め、止めた時刻の印を置く。止める前に親か監督が終わったら、印を置かない(用意が済んでいない回になる)。"""
+    wait_for(lambda: started(case_dir) or proc.poll() is not None, "品質コマンドの始めの印", timeout=60)
+    if not started(case_dir):
+        return
+    try:
+        os.kill(read_state(case_dir)["ppid"], signal.SIGSTOP)
+    except ProcessLookupError:
+        return
+    stopped = time.clock_gettime_ns(CLOCK)
+    Path(case_dir, "stopped").write_bytes(struct.pack("=qq", *divmod(stopped, 10 ** 9)))
 
 
 def fionread(fd):
@@ -2039,21 +2238,21 @@ def cli_cases():
         env={"PATH": None}, expect=0)
     add("ls-path-last-enotdir", "ls", ls_args(command=["nonexistent-r4q", "@T@"]), record="rec", linux=True,
         env={"PATH": "@D@/x:@D@/plain"}, prepare=[("dir", "x"), ("file", "plain", b"x")], expect=97)
-    add("ls-timeout-term", "ls", ls_args(timeout="0.3", grace="1", command=probe_cmd("--sleep", "30")),
-        record="rec", linux=True, loop=True, expect=0)
-    add("ls-timeout-ignore-term", "ls", ls_args(timeout="0.3", grace="0.5", command=probe_cmd(
-        "--ignore-term", "--term-log", "@D@/terms", "--sleep", "30")), record="rec", linux=True, loop=True,
-        term_rule="many", expect=0)
-    add("ls-timeout-grace0", "ls", ls_args(timeout="0.3", grace="0", command=probe_cmd(
-        "--ignore-term", "--term-log", "@D@/terms", "--sleep", "30")), record="rec", linux=True, loop=True,
-        term_rule="exact", expect=0)
+    add("ls-timeout-term", "ls", ls_args(timeout=STAGE, grace="1", command=ready_cmd("--sleep", "300")),
+        record="rec", linux=True, loop=True, ready=READY, expect=0)
+    add("ls-timeout-ignore-term", "ls", ls_args(timeout=STAGE, grace="0.5", command=ready_cmd(
+        "--ignore-term", "--term-log", "@D@/terms", "--sleep", "300")), record="rec", linux=True, loop=True,
+        term_rule="many", ready=READY, expect=0)
+    add("ls-timeout-grace0", "ls", ls_args(timeout=STAGE, grace="0", command=ready_cmd(
+        "--ignore-term", "--term-log", "@D@/terms", "--sleep", "300")), record="rec", linux=True, loop=True,
+        term_rule="exact", ready=READY, expect=0)
     add("ls-timeout-nan", "ls", ls_args(timeout="nan", command=probe_cmd("--exit", "5")), record="rec",
         linux=True, loop=True, expect=0)
     add("ls-timeout-inf", "ls", ls_args(timeout="inf", command=probe_cmd("--exit", "6")), record="rec",
         linux=True, loop=True, expect=0)
-    add("ls-grace-nan", "ls", ls_args(timeout="0.3", grace="nan", command=probe_cmd(
-        "--ignore-term", "--term-log", "@D@/terms", "--sleep", "30")), record="rec", linux=True, loop=True,
-        term_rule="exact", expect=0)
+    add("ls-grace-nan", "ls", ls_args(timeout=STAGE, grace="nan", command=ready_cmd(
+        "--ignore-term", "--term-log", "@D@/terms", "--sleep", "300")), record="rec", linux=True, loop=True,
+        term_rule="exact", ready=READY, expect=0)
     for shape in ("double", "setsid", "hold"):
         add(f"ls-grandchild-{shape}", "ls", ls_args(command=probe_cmd("--grandchild", shape, "--grandchild-pid",
                                                                       "@D@/grand", "--exit", "0")),
@@ -2074,8 +2273,8 @@ def cli_cases():
             fsize=size, stdout="pipe", stderr="pipe", expect=97)
     add("ls-nonce-non-ascii", "ls", ls_args(nonce="é日\udcff\"\\\x01", command=["true", "@T@"]), record="rec",
         linux=True, expect=0)
-    add("ls-sigchld-ignored", "ls", ls_args(timeout="0.3", command=probe_cmd("--exit", "0")), record="rec",
-        linux=True, sigchld_ignored=True, post=keyerror_pid, expect=1)
+    add("ls-sigchld-ignored", "ls", ls_args(timeout=STAGE, command=ready_cmd("--exit", "0")), record="rec",
+        linux=True, sigchld_ignored=True, post=keyerror_pid, ready=READY, ready_expect=True, expect=1)
     add("ls-mask", "ls", ls_args(command=probe_cmd("--exit", "0")), record="rec", linux=True,
         block=[signal.SIGUSR1], sigquit_ignored=True, sigpipe_ignored=True, sigxfsz_ignored=True, expect=0)
     add("ls-env-order", "ls", ls_args(command=probe_cmd("--exit", "0")), record="rec", linux=True,
@@ -2131,8 +2330,11 @@ def cli_cases():
     add("cp-linux-exit3", "cp", cp_linux(command=sh("exit 3")), record="rec", expect=on_mac_97)
     add("cp-linux-missing", "cp", cp_linux(command=["nonexistent-r4q", "@T@"]), record="rec", expect=on_mac_97)
     add("cp-linux-probe", "cp", cp_linux(command=probe_cmd("--exit", "0")), record="rec", expect=on_mac_97)
-    add("cp-linux-sigchld-ignored", "cp", cp_linux(timeout="0.3", grace="0", command=probe_cmd("--exit", "0")),
-        record="rec", sigchld_ignored=True, post=keyerror_pid, expect={"linux": 1, "macos": 97})
+    # Mac は setup で 97 になり品質コマンドを始めないので、用意を確かめるのは Linux だけ(下の loop-timeout も同じ)。
+    waits = {"ready": READY, "ready_expect": True} if LINUX else {}
+    add("cp-linux-sigchld-ignored", "cp", cp_linux(timeout=STAGE if LINUX else "0.3", grace="0", command=(
+        ready_cmd if LINUX else probe_cmd)("--exit", "0")), record="rec", sigchld_ignored=True, post=keyerror_pid,
+        expect={"linux": 1, "macos": 97}, **waits)
     anchor_ok = {"linux": -9, "macos": -9}
     add("cp-anchor-exit3", "cp", ["--anchor-fd", "@FD@", "--nonce", "n", "--", "sh", "-c", "exit 3", "@T@"],
         anchor_pipe=True, expect=anchor_ok)
@@ -2181,10 +2383,13 @@ def cli_cases():
         anchor_pipe=True, env={"LANG": "C", "LC_ALL": "C"}, expect=anchor_ok)
     # loop.sh の照合(loop-)。旧版と Rust の記録の両方に supervisor-result を当てる(Mac も、記録の無い経路で比べる)。
     for name, command, extra in (("exit3", sh("exit 3"), {}),
-                                 ("timeout", probe_cmd("--sleep", "30"), {"timeout": "0.3"}),
+                                 ("timeout", ready_cmd("--sleep", "300") if LINUX else probe_cmd("--sleep", "30"),
+                                  {"timeout": STAGE if LINUX else "0.3"}),
                                  ("signal", probe_cmd("--started", "@D@/started", "--sleep", "30"), {})):
         # Mac は setup で 97 になり品質コマンドが始まらないので、信号を送る動きは Linux だけ。
         params = {"action": cli_signal(signal.SIGHUP)} if name == "signal" and LINUX else {}
+        if name == "timeout" and LINUX:
+            params["ready"] = READY
         add(f"loop-{name}", "ls", ls_args(command=command, **extra), record="rec", loop=True,
             expect=on_mac_97 if name != "signal" else {"linux": 0, "macos": 97}, **params)
     return cases
@@ -2235,20 +2440,20 @@ def rc_cases():
         add("output-1mib-plus1", method, probe_cmd("--write-stdout", str(1024 * 1024 + 1)), keep=3,
             expect=ok("ok", 0))
         if linux:
-            add("timeout-term", method, probe_cmd("--sleep", "30"), timeout={"float": "0.3"},
-                grace={"float": "0.5"}, expect=ok("ok", -15))
+            add("timeout-term", method, ready_cmd("--sleep", "300"), ready=READY, grace={"float": "0.5"},
+                expect=ok("ok", -15))
         else:
-            add("timeout-term", method, probe_cmd("--term-log", "@D@/terms", "--sleep", "30"),
-                timeout={"float": "0.3"}, grace={"float": "0.5"}, term_rule="exact", grace_floor=0.5,
-                expect=ok("ok", -9))
-        add("timeout-ignore-term", method, probe_cmd("--ignore-term", "--term-log", "@D@/terms", "--sleep", "30"),
-            timeout={"float": "0.3"}, grace={"float": "0.5"}, term_rule="many" if linux else "exact",
-            grace_floor=None if linux else 0.5, expect=ok("ok", -9))
+            # 品質コマンドが TERM を受けた時刻は、親が送った時刻より遅れる。だから、経過の下限は grace の半分にする。
+            add("timeout-term", method, ready_cmd("--term-log", "@D@/terms", "--sleep", "300"), ready=READY,
+                grace={"float": "1.5"}, term_rule="exact", grace_floor=0.75, expect=ok("ok", -9))
+        add("timeout-ignore-term", method, ready_cmd("--ignore-term", "--term-log", "@D@/terms", "--sleep", "300"),
+            ready=READY, grace={"float": "0.5" if linux else "1.5"}, term_rule="many" if linux else "exact",
+            grace_floor=None if linux else 0.75, expect=ok("ok", -9))
         # grace=0: Linux の supervise は TERM を送らず KILL だけ(受けた TERM は 0 回で決まり、そのまま比べる)。
         # POSIX の stop_group は TERM の直後に KILL を送るので、品質コマンドが TERM の処理を走らせるかは競り合いで
         # 決まる(緩める欄の閉じた一覧の「POSIX の方式の grace=0 の TERM の数」。0 か 1 を確かめて記録する)。
-        add("timeout-grace0", method, probe_cmd("--ignore-term", "--term-log", "@D@/terms", "--sleep", "30"),
-            timeout={"float": "0.3"}, grace={"int": "0"}, term_rule="exact" if linux else "zero-or-one",
+        add("timeout-grace0", method, ready_cmd("--ignore-term", "--term-log", "@D@/terms", "--sleep", "300"),
+            ready=READY, grace={"int": "0"}, term_rule="exact" if linux else "zero-or-one",
             expect=ok("ok", -9))
         for name, number in (("term", signal.SIGTERM), ("int", signal.SIGINT), ("hup", signal.SIGHUP)):
             add(f"parent-{name}", method, probe_cmd("--started", "@D@/started", "--sleep", "30"),
@@ -2309,8 +2514,11 @@ def rc_cases():
         # 3 つの組も同じ結果)。macos-arm64 は監督の argv の頭の不一致で先に落ちたので未確認(PR 用の CI で
         # 確かめる)。anchor の wait が終了値を受け取ったと推測される(未確認。exec の後に SIGCHLD の無視が残るかは
         # POSIX では決まっていない)。
-        add("sigchld-ignored", method, probe_cmd("--exit", "3"), sigchld_ignored=True, keyerror=linux,
-            timeout={"float": "0.3"}, grace={"int": "0"},
+        # Linux の方式は必ず時間切れまで待つので、用意を確かめる。POSIX の方式は時間切れを待たずに終わるので、時間切れは
+        # ほかの終わるケースと同じ 5 秒(既定)にする。
+        waits = {"ready": READY, "ready_expect": True} if linux else {}
+        add("sigchld-ignored", method, (ready_cmd if linux else probe_cmd)("--exit", "3"), sigchld_ignored=True,
+            keyerror=linux, grace={"int": "0"}, **waits,
             expect=ok("RecoveryError", message="品質プロセスの回収を確認できない: Expecting value")
             if linux else ok("ok", 0 if LINUX else 3))
         for shape in ("double", "setsid", "hold"):
@@ -2333,8 +2541,10 @@ def rc_cases():
         add("mask", method, probe_cmd(), group="probe", block=[signal.SIGUSR1], sigquit_ignored=True,
             sigpipe_ignored=True, sigxfsz_ignored=True, expect=ok("ok", 0))
     if LINUX:
-        add("supervisor-stopped", "linux", probe_cmd("--started", "@D@/started", "--sleep", "30"),
-            timeout={"float": "0.3"}, grace={"float": "0.2"}, action=stop_monitor, run_timeout=60, leftover_ok=True,
+        # 親は「時間切れ + grace + 7 秒」まで監督を待つ(最も長い時間切れで約 33 秒)。
+        add("supervisor-stopped", "linux", ready_cmd("--started", "@D@/started", "--sleep", "300"),
+            ready=(*READY, "stopped"), ready_expect=True, grace={"float": "0.2"}, action=stop_monitor,
+            run_timeout=120, leftover_ok=True,
             expect=ok("RecoveryError", message="監督の終了を期限内に確認できない"))
     add("anchor-killed-after-notice", "posix", probe_cmd("--started", "@D@/started", "--sleep", "600"),
         timeout={"int": "600"}, action=anchor_after_notice, run_timeout=200,
@@ -2728,6 +2938,7 @@ def main(argv=None):
             print("群の外の書き手のケースの結果(組ごと。06:58 で一致を求めない): " + "・".join(
                 f"{kind} {ctx.writer_outcomes.get(kind, 0)} 件" for kind in ("辞書", "誤り")), flush=True)
         print(f"子の実行: {ctx.executions} 回", flush=True)
+        print(f"品質コマンドの用意が間に合わず、時間切れを長くして流し直した回数: {ctx.retries} 回", flush=True)
         status = final_status(outcomes, [case.id for case in cases])
         if status:
             print("不合格の ID: " + ", ".join(i for i, o in outcomes.items() if o.status == "不合格"), flush=True)
