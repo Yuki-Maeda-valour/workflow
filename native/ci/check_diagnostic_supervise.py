@@ -223,6 +223,7 @@ if __name__ == '__main__' and sys.argv[1:2] == ['--legacy-driver']:
 # ================================================================ 比較器
 
 import argparse  # noqa: E402
+from collections import defaultdict  # noqa: E402
 from concurrent.futures import ThreadPoolExecutor  # noqa: E402
 import pty  # noqa: E402
 import select  # noqa: E402
@@ -239,6 +240,8 @@ from support_native import run_command, snapshot_tree  # noqa: E402
 LINUX = sys.platform.startswith('linux')
 # macOS は、fd に書いただけで F_GETFL に 0x10000 を立てる(利用者が設定する値ではない)。両方から除く。
 WRITTEN_FLAG = 0 if LINUX else 0x10000
+# 旧 Python が Mac で子の環境へ足す変数。これだけを比較から外す(2026-11-12 02:41 の決定)。
+ADDED = '__CF_USER_TEXT_ENCODING='
 WORKERS = 4
 TEMP_NAME = re.compile(r'diagnostic-[a-z0-9_]{8}(?![a-z0-9_])')
 TEMP_FIXED = 'diagnostic-<8 文字>'
@@ -309,19 +312,28 @@ def path_text(value):
     return None if value is None else fixed_names(bytes.fromhex(value).decode('latin-1'))
 
 
-def probe_state(raw):
-    """探り役の 1 行。環境は、並びを除いた項目の集まり(重複は残す)にする。"""
+def probe_state(raw, added=None):
+    """探り役の 1 行。環境は、並びを除いた項目の集まり(重複は残す)にする。Mac で外した値は added に足す。"""
     state = json.loads(raw)
     env = [bytes.fromhex(item).decode('latin-1') for item in state['env']]
     if not LINUX:
-        # 旧 Python が Mac で子の環境へ足す変数だけを外す(2026-11-12 02:41 の決定)。
-        env = [item for item in env if not item.startswith('__CF_USER_TEXT_ENCODING=')]
+        if added is not None: added += [item[len(ADDED):] for item in env if item.startswith(ADDED)]
+        env = [item for item in env if not item.startswith(ADDED)]
     state['env'] = sorted(env)
     state['cwd'] = path_text(state['cwd'])
     return state
 
 
-def normalize(raw, *, state=False):
+def added_bytes(raw):
+    """探り役の出力のうち、probe_state が外す項目が占めるバイト数(引用符と、余る区切りのカンマを含む)。"""
+    if LINUX: return 0
+    items = re.search(rb'"env":\[([^\]]*)\]', raw)[1]
+    kept = [item for item in items.split(b',')
+            if not bytes.fromhex(item.strip(b'"').decode()).startswith(ADDED.encode())]
+    return len(items) - len(b','.join(kept))
+
+
+def normalize(raw, *, state=False, added=None):
     """駆動役の結果を、比べる形にする。"""
     value = dict(raw)
     value.pop('pids', None)
@@ -331,7 +343,11 @@ def normalize(raw, *, state=False):
         if isinstance(inner, dict):
             inner = dict(inner)
             if state and 'hex' in inner:
-                inner = {'rc': inner['rc'], 'state': probe_state(bytes.fromhex(inner['hex']))}
+                output = bytes.fromhex(inner['hex'])
+                inner = {'rc': inner['rc'], 'state': probe_state(output, added)}
+                extra = added_bytes(output)
+                # 外した項目の分は、読んだ量からも引く。
+                if extra: value['used'] = dict(value['used'], git_output=value['used']['git_output'] - extra)
             for name in ('git', 'grep'):
                 if name in inner: inner[name] = path_text(inner[name])
             result = {'ok': inner}
@@ -443,10 +459,12 @@ class Case:
         self.on_file = None             # (パス, 信号)。ファイルができた後に送る
         self.partial = None             # 届く量が毎回変わる送出先(先頭が応答と同じことだけを見る)
         self.reopen = []                # 残った物を読む前に、権限を戻すフォルダ
+        self.left_unreadable = False    # Mac で、一時フォルダに読めない link と probe が残る
         self.count_only = False         # 残った物の名前を見ず、数だけを比べる
         self.state = False              # process の出力が探り役の状態
         self.state_sink = None          # 探り役が状態を 1 行書く送出先
         self.state_log = None           # 探り役が状態を 1 行ずつ足すファイル
+        self.added = defaultdict(list)  # 旧版か Rust か → 環境から外した値。条件ごとに持ち、スレッドで共有しない
         self.rule = {}
         self.max_seconds = DEFAULT_SECONDS
         # 書く役だけを流す条件(組 writer)
@@ -803,6 +821,9 @@ def build_cases(tools):
     c.ops.insert(0, {'op': 'vanish', 'path': hexed(c.dir / 'gone')})
     c.expect(temp=None)
     c = temporary('umask-0777', TMPDIR=('one',)); chosen(c, c.dir / 'one').umask = 0o777
+    if not LINUX:
+        # Mac は link の権限にも umask を当てるので、readlink が EACCES になり、link と probe が残る。
+        c.expect('os:EACCES', children=[]).left_unreadable = True
     c = temporary('expired', 'time-limit', TMPDIR=('one',)).expect(temp=None, children=[])
     c.seconds = 0.0
     c = temporary('stopped', None, 'interrupted', TMPDIR=('one',)).expect(temp=None, children=[])
@@ -1171,7 +1192,7 @@ def execute(case, argv, side):
                 value[name + '_len'] = value[name + '_sha'] = None
             if case.state_sink == name:
                 # 環境の並びは比べないので、中身は状態として比べる。
-                value['records'] = [probe_state(line) for line in bytes(sink.data).splitlines()]
+                value['records'] = [probe_state(line, case.added[side]) for line in bytes(sink.data).splitlines()]
                 value[name + '_len'] = value[name + '_sha'] = None
         return value
     finally:
@@ -1209,8 +1230,26 @@ def remove_outside_temp(case, raw):
     os.rmdir(path)
 
 
+def reopen_left(case, raw):
+    """一時フォルダに残った link と probe だけを読めるようにし、元の権限(相対パス → 権限)を返す。リンクは辿らない。"""
+    folder = Path(os.fsdecode(bytes.fromhex(raw['temp'] or '')))
+    if (folder.parent != case.dir / 'one' or not TEMP_NAME.fullmatch(folder.name)
+            or not stat.S_ISDIR(os.lstat(folder).st_mode)):
+        raise CheckError('知らない場所の一時フォルダ: %r' % str(folder))
+    modes = {}
+    for name, right_kind in (('link', stat.S_ISLNK), ('probe', stat.S_ISREG)):
+        item = folder / name
+        if not os.path.lexists(item):
+            raise CheckError('%s が残っていない(操作の結果 %s)' % (name, outcomes(raw['ops'])))
+        mode = os.lstat(item).st_mode
+        if not right_kind(mode): raise CheckError('%s の種類が違う: %o' % (name, mode))
+        modes[item.relative_to(case.dir).as_posix()] = stat.S_IMODE(mode)
+        os.chmod(item, 0o600, follow_symlinks=False)
+    return modes
+
+
 def run_side(case, side):
-    tools = case.tools
+    tools, modes = case.tools, {}
     remove_tree(case.dir)
     case.dir.mkdir(parents=True)
     case.setup()
@@ -1232,13 +1271,17 @@ def run_side(case, side):
         raw = json.loads(text)
         value['leftover'] += ['子 %d' % pid for pid in raw['pids'] if not support_proc.wait_absent(pid, timeout=10)]
         remove_outside_temp(case, raw)
-        raw = normalize(raw, state=case.state)
+        if case.left_unreadable: modes = reopen_left(case, raw)
+        raw = normalize(raw, state=case.state, added=case.added[side])
     for folder in case.reopen: os.chmod(folder, 0o700)
     if case.state_log is not None and case.state_log.exists():
-        value['records'] = [probe_state(line) for line in case.state_log.read_bytes().splitlines()]
+        value['records'] = [probe_state(line, case.added[side])
+                            for line in case.state_log.read_bytes().splitlines()]
         # 一時フォルダの名前を含むので、木としては比べない。
         case.state_log.unlink()
-    tree = {fixed_names(name): item for name, item in snapshot_tree(case.dir).items()}
+    tree = snapshot_tree(case.dir)
+    for name, mode in modes.items(): tree[name]['mode'] = mode
+    tree = {fixed_names(name): item for name, item in tree.items()}
     value['tree'] = sorted(item['kind'] for item in tree.values()) if case.count_only else tree
     value.update(raw)
     remove_tree(case.dir)
@@ -1254,6 +1297,15 @@ def run_case(case):
     except (CheckError, OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
         problems = ['流せなかった: %s: %s' % (type(error).__name__, error)]
     return case, problems, time.monotonic() - started
+
+
+def added_line(cases):
+    """環境の比較から外した変数の、回数と値の種類の 1 行。要約の行とは違う頭にする(build.py が要約の行を数える)。"""
+    parts = []
+    for side, label in (('legacy', '旧版'), ('native', 'Rust')):
+        values = [value for case in cases for value in case.added[side]]
+        parts.append('%s %d 回(値 %s)' % (label, len(values), short(sorted(set(values))) if values else 'なし'))
+    return 'R4D-2b で比較から外した %s: %s' % (ADDED[:-1], '・'.join(parts))
 
 
 def run_selftest():
@@ -1289,6 +1341,7 @@ def run_all(native, only):
         for group in GROUPS:
             if group in counts:
                 print('R4D-2b の組 %s: %d 件・のべ %.1f 秒' % (group, counts[group], spent[group]), flush=True)
+        if not LINUX: print(added_line(cases), flush=True)
         shortage = check_counts(counts) if only is None else []
         for problem in shortage: print(problem, file=sys.stderr, flush=True)
     finally:
