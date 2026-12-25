@@ -267,12 +267,17 @@ pub fn normalized_yaml_key(value: &[u32], depth: usize) -> Result<Vec<u32>, PyEx
     native(depth + 4)?;
     enter_call(depth + 5, Call::InstanceCheck)?;
     native(depth + 6)?;
+    Ok(squeezed_key(value))
+}
+
+/// [`normalized_yaml_key`] の結果(深さを数えない。いつも浅い所で使う側のため)。
+pub fn squeezed_key(value: &[u32]) -> Vec<u32> {
     let kept: Vec<u32> = value
         .iter()
         .copied()
         .filter(|&c| c != 0x2d && c != 0x5f)
         .collect();
-    Ok(lower(&kept))
+    lower(&kept)
 }
 
 /// 旧版の `manifest_paths_ok(value)`: 文字列か文字列の列で、どれも installPath の中の相対パスか。
@@ -301,9 +306,17 @@ pub fn manifest_paths_ok(value: &PyValue, depth: usize) -> Result<bool, PyExcept
 }
 
 /// 先頭の `./` を、無くなるまで外す。
-fn without_dot_slash(mut path: &[u32]) -> &[u32] {
+pub fn without_dot_slash(mut path: &[u32]) -> &[u32] {
     while starts_with(path, "./") {
         path = &path[2..];
+    }
+    path
+}
+
+/// 末尾の `/` を、無くなるまで外す。
+pub fn without_slashes(mut path: &[u32]) -> &[u32] {
+    while let [rest @ .., 0x2f] = path {
+        path = rest;
     }
     path
 }
@@ -322,10 +335,7 @@ pub fn held_reference<'a>(
         Some(text) if manifest_paths_ok(source, depth + 1)? => text,
         _ => return Err(Refuse::unclear("component の参照が root 内相対パスでない")),
     };
-    let mut relative = without_dot_slash(source);
-    while let [rest @ .., 0x2f] = relative {
-        relative = rest;
-    }
+    let relative = without_slashes(without_dot_slash(source));
     let below = [relative, &[0x2f]].concat();
     let matches: Vec<&Component> = components
         .iter()
@@ -670,19 +680,13 @@ pub fn workflow_hook_exemptions(
 ) -> Result<HashSet<Vec<u32>>, Refuse> {
     frame(depth + 1)?;
     let mut exempt = HashSet::new();
-    let source_is = |item: &Component, name: &str| {
-        item.source
-            .as_ref()
-            .and_then(as_text)
-            .is_some_and(|source| source == cps(name))
-    };
     let plugins: Vec<&Component> = expanded
         .iter()
         .filter(|item| item.kind == cps("plugin"))
         .collect();
     let workflow_roots: HashSet<&[u32]> = plugins
         .iter()
-        .filter(|item| source_is(item, "workflow"))
+        .filter(|item| item.source_is("workflow"))
         .map(|item| item.root.as_slice())
         .collect();
     let Some(&workflow_root) = workflow_roots
@@ -706,7 +710,7 @@ pub fn workflow_hook_exemptions(
         return Ok(exempt);
     }
     for item in &plugins {
-        if source_is(item, "skill-folder-plugin")
+        if item.source_is("skill-folder-plugin")
             || item.relative != relative
             || item.raw[..] != *WORKFLOW_HOOKS_JSON.as_bytes()
             || hook_files(&item.root) != own

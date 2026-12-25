@@ -14,6 +14,7 @@ import array
 import hashlib
 import json
 import os
+import re
 import sys
 import time
 import types
@@ -117,7 +118,11 @@ def component_out(item):
     out = {name: points(item[name]) for name in COMPONENT_TEXTS}
     out['raw'] = item['raw'].hex()
     out.update({name: value_out(item[name]) for name in COMPONENT_VALUES if item.get(name) is not None})
-    out['held_directories'] = list(map(points, item['held_directories']))
+    out['held_directories'] = list(map(points, item.get('held_directories', ())))
+    if type(item.get('entry')) in (list, dict):
+        out['entry'] = typed_sha256(item['entry'])  # 深い項目は、入れ子のままでは渡せない
+    if 'namespace_source' in item:
+        out['namespace_source'] = item['namespace_source']
     return out
 
 
@@ -135,8 +140,17 @@ def namespace_in(value):
             **{name: list(map(text, value[name])) for name in NAME_LISTS}}
 
 
+def definition_out(item):
+    if set(item) != {*LOADED, 'path'}:
+        raise ValueError(f'定義の項目が違う: {sorted(item)}')
+    return {name: points(value) if type(value) is str and name not in ('loader', 'content_sha256') else value for name, value in item.items()}
+
+
 def namespace_out(value):
-    return {'primaries': [points(item['primary']) for item in value['definitions']],
+    # `loaded_commands` は Rust に無い(どのコマンドの出力にも使わない)ので、`definitions` から作れることを確かめる。
+    if list(value['loaded_commands'].items()) != [(item['primary'], {name: item[name] for name in LOADED}) for item in value['definitions']]:
+        raise ValueError('loaded_commands が definitions と違う')
+    return {'definitions': list(map(definition_out, value['definitions'])),
             'routes': [[points(name), points(route['target']), route['user'], route['model']]
                        for name, route in value['invocation_routes'].items()],
             **{name: list(map(points, value[name])) for name in NAME_LISTS}}
@@ -212,6 +226,57 @@ def deep_market(where):
     return build
 
 
+def deep_plugin(*extra, depth=3, leaf='0', **values):
+    """マニフェストの `z` が深い plugin と、`extra` の (相対パス, 中身) の部品。"""
+    def build(shape, count):
+        raw = '{"name": "p", "agents": "./a.md", "z": ' + nested_json(shape, count, leaf) + '}'
+        return {'components': [deep_component('.claude-plugin/plugin.json', raw), deep_component('a.md', 'x'), *(deep_component(*item) for item in extra)], 'depth': depth, **values}
+    return build
+
+
+def deep_folder(shape, count):
+    """skill のフォルダの中の、深いマニフェスト。"""
+    parts = [deep_component('f/.claude-plugin/plugin.json', '{"name": "p", "z": ' + nested_json(shape, count, '0') + '}'), deep_component('f/SKILL.md', 'x')]
+    return {'components': [dict(item, kind=points('personal-skill')) for item in parts], 'depth': 3}
+
+
+def deep_entry(kind):
+    """選んだ marketplace の項目が深い。照合(`json.dumps` と読み取り)と、足すマニフェストの `json.dumps` を通る。"""
+    def build(_, count):
+        entry = '{"name": "p", "source": "./r", "z": ' + nested_json(kind, count, '0') + '}'
+        chosen = {'d': [[value_out('name'), value_out('p')], [value_out('source'), value_out('./r')], [value_out('z'), {'n': [kind, count, {'i': '0'}]}]]}
+        market = dict(deep_component('m.json', '{"plugins": [' + entry + ']}'), kind=points('marketplace-manifest'), source=value_out('/'),
+                      entry={'l': [{'d': [[value_out('plugin'), value_out('p@m')], [value_out('entry'), chosen]]}]})
+        return {'components': [market, dict(deep_component('a.md', 'x'), plugin=value_out('p@m'))], 'depth': 3}
+    return build
+
+
+def deep_front(shape, count):
+    return '---\nx: ' + nested_json(shape, count, '0') + '\nallowed-tools: Read(d/**)\n---\n'
+
+
+def deep_content(shape, count):
+    return {'raw': json.dumps({'commands': {'r': {'content': deep_front(shape, count)}}}).encode().hex(), 'depth': 3}
+
+
+def deep_judge(content):
+    """`grants` の後半での、深い frontmatter。"""
+    def build(shape, count):
+        parts = [deep_component('a.md', deep_front(shape, count))]
+        if content:
+            parts = [deep_component('.claude-plugin/plugin.json', json.dumps({'name': 'p', 'commands': {'r': {'content': deep_front(shape, count)}}}))]
+        return {'components': parts, 'held': value_out({}), 'allow': [points('Read(d/**)')], 'classifier': False, 'depth': 3}
+    return build
+
+
+def deep_security(label, form, leaf='0'):
+    return lambda shape, count: {'raw': (form % nested_json(shape, count, leaf)).encode().hex(), 'label': points(label), 'agent': False, 'depth': 3}
+
+
+SPACE = {'definitions': [], 'routes': [], **{name: [] for name in NAME_LISTS}}
+JUDGED = {'held': {'d': []}, 'allow': [], 'classifier': False}
+
+
 def deep_init(shape, count):
     return {'raw': ('{"type": "init", "skills": ' + nested_json(shape, count, '0') + '}').encode().hex(), 'public': [], 'depth': 3}
 
@@ -258,12 +323,38 @@ DEEP = {
     'market-raw': ('marketplace_security', deep_market('raw')),
     'market-entry': ('marketplace_security', deep_market('entry')),
     'market-both': ('marketplace_security', deep_market('both')),
+    'folder': ('component_manifests', deep_folder),
+    'entry-list': ('component_manifests', deep_entry('list')),
+    'entry-dict': ('component_manifests', deep_entry('dict')),
+    'agents': ('plugin_agents', deep_plugin()),
+    'agents-folder': ('plugin_agents', deep_folder),
+    'preloads': ('agent_preloads', deep_plugin(namespace=SPACE)),
+    'only-paths': ('plugin_agent_only_paths', deep_plugin()),
+    'entry-only-paths': ('plugin_agent_only_paths', deep_entry('list')),
+    'namespace': ('component_namespace', deep_plugin(('commands/c.md', 'x'))),
+    'entry-namespace': ('component_namespace', deep_entry('list')),
+    'command-names': ('plugin_command_names', deep_plugin(('commands/c.md', 'x'))),
+    'checked': ('checked_component_security', deep_plugin()),
+    'checked-hooks': ('checked_component_security', deep_plugin(leaf='{"hooks": 1}')),
+    'judge': ('judge_components', deep_plugin(**JUDGED)),
+    'judge-front': ('judge_components', deep_judge(False)),
+    'judge-content': ('judge_components', deep_judge(True)),
+    'grants-plugin': ('manifest_grants', lambda shape, count: {'raw': ('{"z": ' + nested_json(shape, count, '0') + '}').encode().hex(), 'depth': 3}),
+    'grants-content': ('manifest_grants', deep_content),
+    'security-hooks': ('component_security', deep_security('hooks.json', '{"hooks": {}, "z": %s}')),
+    'security-plugin': ('component_security', deep_security('plugin.json', '{"z": %s}')),
+    'security-plugin-empty': ('component_security', deep_security('plugin.json', '{"z": %s}', '{}')),
+    'security-plugin-hooks': ('component_security', deep_security('plugin.json', '{"z": %s}', '{"hooks": 1}')),
+    'security-plugin-mcp': ('component_security', deep_security('plugin.json', '{"z": %s}', '{"mcpServers": 1}')),
     'init': ('sanitize_init', deep_init),
     'supervisor': ('sanitize_supervisor', deep_supervisor('{"type": "result", "is_error": false, "z": %s}')),
     'supervisor-skills': ('sanitize_supervisor', deep_supervisor('[{"type": "init", "skills": %s}, {"type": "result", "is_error": true}]')),
 }
+# 境目を探す範囲。1 段で 2 つか 3 つのフレームを使う場面だけが、ほかと違う。
+NEAR = (960, 1010)
+RANGES = {**dict.fromkeys(('judge-front', 'judge-content', 'grants-content'), (486, 491)), **dict.fromkeys(('mcp-chain', 'mcp-chain-list'), (470, 510)), 'mcp-chain-server': (310, 350)}
 # 段の数だけを変え、4 つの形を持たない場面。
-ONE_SHAPE = tuple(name for name in DEEP if name.startswith('mcp-'))
+ONE_SHAPE = tuple(name for name in DEEP if name.startswith(('mcp-', 'entry-')))
 
 
 # ---------------------------------------------------------------- 旧版の呼び出し
@@ -283,6 +374,46 @@ def scan_lower(module):
         # `encode('utf-32-le')` は、符号化のモジュールを読み込んで、後の行の深さの境目を変えるので使わない。
         digest.update(array.array('I', map(ord, module.normalized_yaml_key(block))).tobytes())
     return digest.hexdigest()
+
+
+def scan_marker(module):
+    """名前の目印の英字ごとに、代わりになる文字番号の列。目印の正規表現は、旧版の関数の定数から取る。"""
+    pattern, = (item for item in module.component_fields.__code__.co_consts if type(item) is str and item.startswith('(?i)'))
+    marker, seen, out = re.compile(pattern), set(), []
+    for word in ('hooks', 'mcpservers', 'permissionmode', 'name', 'userinvocable'):
+        for at, letter in enumerate(word):
+            if letter not in seen:
+                seen.add(letter)
+                size = len(word) + 1
+                block = ''.join(f'{word[:at]}{char}{word[at + 1:]}\n' for char in map(chr, range(0x20000)))
+                out.append([ord(letter), [found.start() // size for found in marker.finditer(block)]])
+    return out
+
+
+def scan_fields(module):
+    """文字番号ごとの、行の分け方・空白・鍵の前後の文字の読み方。"""
+    def read(shape, char):
+        try:
+            return fields_out(module.component_fields(('---\n' + shape.replace('%', char) + '\n---\n').encode()))
+        except module.Unclear as error:
+            return str(error)
+    return [[read(shape, chr(code)) for shape in ('z: a%hooks: x', '%name%:%a%', 'skills:\n -%a%\n%- b')] for code in (*range(0x3100), *range(0xfe00, 0x10000))]
+
+
+def fields_out(fields):
+    return {key: {'list': list(map(points, value))} if type(value) is list else points(value) for key, value in fields.items()}
+
+
+def frontmatter_out(found):
+    flags = {None: None, 'true': True, 'false': False}
+    return [points(found['name']) if 'name' in found else None, flags[found.get('userinvocable')], flags[found.get('disablemodelinvocation')]]
+
+
+def judge_components(module, held, components, allow):
+    """旧版の `grants` の、控えを読んだ後の部分。控えを読む関数だけを、値を返す物に替えて、`grants` をそのまま動かす。"""
+    replaced = {'load_state': lambda *_: held, 'verified_host_settings': lambda *_: {'user_settings': '/u'}, 'verified_components': lambda *_: components,
+                'direct_allow_policy': lambda *_: (None, allow)}
+    return types.FunctionType(module.grants.__code__, {**module.__dict__, **replaced}, argdefs=module.grants.__defaults__)
 
 
 def constants(module):
@@ -323,6 +454,39 @@ def calls(module, op, args):
         if op == 'strict_plugin_mcp':
             return depth, module.strict_plugin_mcp, (components,), plain
         return depth, module.workflow_hook_exemptions, (components,), lambda found: sorted(map(points, found))
+    if op in ('scan_marker', 'scan_fields'):
+        return depth, globals()[op], (module,), plain
+    if op in ('component_fields', 'component_frontmatter', 'component_frontmatter_security', 'component_security', 'manifest_grants'):
+        raw, function = bytes.fromhex(args['raw']), getattr(module, op)
+        if op == 'component_fields':
+            return depth, function, (raw,), fields_out
+        if op == 'component_frontmatter':
+            return depth, function, (raw, 'x'), frontmatter_out
+        if op == 'component_frontmatter_security':
+            return depth, function, (raw, 'x', args['agent']), plain
+        if op == 'component_security':
+            return depth, function, (raw, text(args['label']), args['agent']), plain
+        return depth, function, (raw,), lambda found: [[points(label), list(map(points, rules))] for label, rules in found]
+    if op in ('component_manifests', 'plugin_agents'):
+        return depth, getattr(module, op), (list(map(component_in, args['components'])),), lambda items: list(map(component_out, items))
+    if op == 'agent_preloads':
+        return depth, module.agent_preloads, (list(map(component_in, args['components'])), namespace_in(args['namespace'])), plain
+    if op in ('plugin_agent_only_paths', 'plugin_command_names'):
+        return depth, getattr(module, op), (list(map(component_in, args['components'])),), lambda found: sorted(map(points, found))
+    if op == 'checked_component_security':
+        return depth, module.checked_component_security, (list(map(component_in, args['components'])),), plain
+    if op == 'component_namespace':
+        return depth, module.component_namespace, (list(map(component_in, args['components'])),), namespace_out
+    if op == 'judge_components':
+        # `depth` は `grants` のフレームの深さなので、呼ぶ側は 1 段浅い。
+        components, allow = list(map(component_in, args['components'])), list(map(text, args['allow']))
+        return depth - 1, judge_components(module, value_in(args['held']), components, allow), ('/s', '', '/u', (), args['classifier']), plain
+    if op == 'grants':
+        return depth, module.grants, (value_in(args['state']), value_in(args['expected']), value_in(args['user_settings']), list(map(text, args['allowed_tools'])),
+                                      args['classifier']), plain
+    if op == 'component_policy':
+        shape = lambda found: {'component': points(found['component_sha256']), 'policy': found['policy_sha256'], 'fixed': value_out(found['fixed']), 'namespace': namespace_out(found['namespace'])}
+        return depth, module.component_policy, (value_in(args['state']), value_in(args['expected']), list(map(text, args['allowed_tools']))), shape
     if op == 'fixed_host_policy':
         return depth, module.fixed_host_policy, (namespace_in(args['namespace']),), value_out
     if op == 'policy_digest':
@@ -432,6 +596,8 @@ def main():
         return
     # 実際の経路では、浅い所の最初の名前で 1 回使った後なので、正規表現は作り済み。
     module.normalized_yaml_key('a-b')
+    # PyYAML の読み込みも、実際の経路では浅い所で 1 回だけ起きる。
+    module.frontmatter_grants(b'---\nallowed-tools: x\n---\n')
     sys.setrecursionlimit(CONVERT_LIMIT)
     for line in sys.stdin:
         row = expand(json.loads(line))

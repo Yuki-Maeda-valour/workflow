@@ -47,6 +47,16 @@ pub struct Component {
     pub entry: Option<PyValue>,
     /// `held_directories`(控えにあるフォルダの相対パス。鍵が無いときは空)。
     pub held_directories: Rc<[Vec<u32>]>,
+    /// `namespace_source`(`component_manifests` が、選んだ marketplace の項目にだけ付ける)。
+    pub namespace_source: Option<&'static str>,
+}
+
+impl Component {
+    /// `item.get('source') == name`。
+    pub fn source_is(&self, name: &str) -> bool {
+        let source = self.source.as_ref().and_then(as_text);
+        source.is_some_and(|source| source == cps(name))
+    }
 }
 
 /// 旧版の `load_state(path, expected)`。
@@ -356,6 +366,7 @@ pub fn checked_components(
             plugin: optional("plugin"),
             entry: optional("entry"),
             held_directories,
+            namespace_source: None,
         });
     }
     Ok(checked)
@@ -424,6 +435,7 @@ pub(super) mod tests {
             plugin: None,
             entry: None,
             held_directories: Rc::new([]),
+            namespace_source: None,
         }
     }
 

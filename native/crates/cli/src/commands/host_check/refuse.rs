@@ -2,6 +2,7 @@
 //!
 //! 旧版の `grants`(:2126-2135)と `workflow_hook_exemptions`(:1753)は、`Unclear` だけを捕まえる。`main` は
 //! `Unclear` を `Stop` と同じに扱うので、そこまで上げる側は [`Refuse::into_exception`] で区別を落とす。
+use super::frontmatter::Refusal;
 use crate::commands::environment_guard::error::PyException;
 use dev_workflow_core::loop_state::CodepointString;
 
@@ -51,6 +52,16 @@ impl From<PyException> for Refuse {
     }
 }
 
+/// R4H-2 の部品の理由。`Unclear` の区別を残すために、`PyException` への変換(`Unclear` も `Stop` にする)を使わない。
+impl From<Refusal> for Refuse {
+    fn from(refusal: Refusal) -> Self {
+        match refusal {
+            Refusal::Unclear(_) | Refusal::UnclearKind(..) => Self::unclear(&refusal.message()),
+            Refusal::Stop(_) => Self::Other(refusal.into()),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::super::runtime::caught_by_main;
@@ -66,6 +77,16 @@ mod tests {
         // `Stop` は `Unclear` にならない。
         let refuse = Refuse::from(PyException::stop("理由"));
         assert_eq!(refuse.type_name(), "Stop");
+        // R4H-2 の部品の理由も、区別を残す。
+        for (refusal, name, message) in [
+            (Refusal::Unclear("a"), "Unclear", "a"),
+            (Refusal::UnclearKind("cli", "b"), "Unclear", "kind=cli: b"),
+            (Refusal::Stop("c"), "Stop", "c"),
+        ] {
+            let refuse = Refuse::from(refusal);
+            assert_eq!(refuse.type_name(), name);
+            assert_eq!(*refuse.message(), CodepointString::from(message));
+        }
         let deep = PyException::recursion("");
         assert_eq!(Refuse::from(deep.clone()).into_exception(), deep);
     }

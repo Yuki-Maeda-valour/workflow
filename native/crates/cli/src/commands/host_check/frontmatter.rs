@@ -311,7 +311,7 @@ fn single_rules(items: &[Cps]) -> Result<Vec<Cps>, Refusal> {
 // ---------------------------------------------------------------- frontmatter の範囲
 
 /// `HOST_FRONTMATTER[0]`: `---[\s\ufeff]*\n(.*?)---`(`.` は改行を含む)。
-fn host_region_loose(text: &[u32]) -> Option<&[u32]> {
+pub(super) fn host_region_loose(text: &[u32]) -> Option<&[u32]> {
     if !starts(text, "---") {
         return None;
     }
@@ -326,7 +326,7 @@ fn host_region_loose(text: &[u32]) -> Option<&[u32]> {
 }
 
 /// `HOST_FRONTMATTER[1]`: `---[ \t]*\r?\n(.*?)\r?\n---[ \t]*(?:\r?\n|$)`(`.` は改行を含む)。
-fn host_region_lines(text: &[u32]) -> Option<&[u32]> {
+pub(super) fn host_region_lines(text: &[u32]) -> Option<&[u32]> {
     /// `\r?\n` の長さ。
     fn line_break(text: &[u32]) -> Option<usize> {
         match text {

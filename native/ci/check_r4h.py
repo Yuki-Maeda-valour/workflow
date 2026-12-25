@@ -894,14 +894,27 @@ def gen_args_module():
     return module
 
 
+# 引数の固定期待で、解析が通る 3 コマンドの件数。
+LATER_SUCCESSES = 16
+# 引数の解析が通る、最小の引数の 3 コマンド(本体の比較は `check_r4h2.py`・`check_r4h3.py`。ここでは、控えが無いときの終わり方)。
+LATER_COMMANDS = [
+    ('grants', ['grants', '--state', '/s', '--expect-sha256', '0' * 64, '--user-settings', '/u']),
+    ('component-policy', ['component-policy', '--state', '/s', '--expect-sha256', '0' * 64]),
+    ('init-sanitize', ['init-sanitize', '--state', '/s', '--expect-sha256', '0' * 64]),
+]
+
+
 def later_command_successes():
-    """引数の固定期待(段 A の args_cases.json)で、解析が通った 3 コマンド(grants・component-policy・init-sanitize)の引数。"""
+    """引数の固定期待(`args_cases.json`)で、解析が通った 3 コマンドの (引数, 環境)。"""
     data = json.loads((FIXTURES / 'args_cases.json').read_text(encoding='utf-8'))
-    out = set()
+    found = []
     for case in data['cases']:
-        if case['exit'] is None and case['command'] in ('grants', 'component-policy', 'init-sanitize'):
-            out.add(tuple(bytes.fromhex(a) for a in case['args']))
-    return out
+        if case['exit'] is None and case['command'] in dict(LATER_COMMANDS):
+            env = {name.upper(): case[name] and bytes.fromhex(case[name]) for name in ('columns', 'lines')}
+            found.append(([bytes.fromhex(a) for a in case['args']], env))
+    if len(found) != LATER_SUCCESSES:
+        raise ValueError(f'解析が通る 3 コマンドの引数が {LATER_SUCCESSES} 件でない: {len(found)}')
+    return found
 
 
 WIDTHS_A = ['1', '2', '5', '10', '11', '12', '20', '21', '22', '24', '30', '40', '50', '60', '70', '78', '79', '80', '81', '90', '100',
@@ -916,20 +929,19 @@ def cases_a():
             cases.append(Case(f'A-help-{label}-{width}', 'A', ([command] if command else []) + ['-h'], env={'COLUMNS': width}))
             cases.append(Case(f'A-usage-{label}-{width}', 'A', [command] if command else [], env={'COLUMNS': width}))
     gen = gen_args_module()
-    later = later_command_successes()
     for index, parts in enumerate(gen.fixed_cases()):
         raw = [p.encode('utf-8', 'surrogateescape') for p in parts]
-        if tuple(raw) in later:
-            continue  # 3 コマンドの比較は、引数の解析で止まる場面(help・使い方の誤り)だけにする(R4H-2・R4H-3 の本体)
         cases.append(Case(f'A-fixed-{index}', 'A', raw))
+    for name, args in LATER_COMMANDS:
+        cases.append(Case(f'A-later-{name}', 'A', args))
+    for index, (args, env) in enumerate(later_command_successes()):
+        cases.append(Case(f'A-later-parsed-{index}', 'A', args, env=env))
     import random
     r = random.Random('r4h-args')
     for index, parts in enumerate(gen.random_cases(r, 300)):
         raw = [p.encode('utf-8', 'surrogateescape') for p in parts]
         if index % 20 == 0 and raw:
             raw[r.randrange(len(raw))] = bytes(r.choice([0xFF, 0xC3, 0x41, 0xED, 0xA0, 0x80]) for _ in range(r.randint(1, 4)))
-        if tuple(raw) in later:
-            continue
         cases.append(Case(f'A-random-{index}', 'A', raw, env={'COLUMNS': r.choice(['80', '20', '60', '120', '15', '45'])}))
     for value in ['', '0', '-5', 'abc', '100.0', ' 100 ', '1_00', '١٠٠', '+80', '　100　', '99999999999999999999999', '9' * 4301, '\udcff']:
         raw = value.encode('utf-8', 'surrogateescape')
@@ -1812,7 +1824,7 @@ def cases_f():
                 ('usage', ['identity'], None),
                 ('stop', ['identity', '--host', 'rel'], None),
                 ('missing', get_args(), lambda w: standard(w)),
-                ('boundary', ['grants', '--state', '/s', '--expect-sha256', '0' * 64, '--user-settings', '/u'], None),
+                ('grants', LATER_COMMANDS[0][1], None),
                 ('help', ['-h'], None)):
             cases.append(Case(f'F-stderr-{mode}-{label}', 'F', args, setup=setup, launch={'stderr': mode}, linux_only=mark))
     for fd, key in ((0, 'stdin'), (1, 'stdout'), (2, 'stderr')):
@@ -1969,7 +1981,7 @@ def startup_sigint(base, fixture, *, runs=SIGINT_RUNS, delays=SIGINT_DELAYS):
     return record
 
 
-# ---------------------------------------------------------------- 相互の読み・境界の印・差を認めた場面
+# ---------------------------------------------------------------- 相互の読み・差を認めた場面
 
 def cross_reading(base, fixture):
     """Rust の identity を旧版の same・proof-get に、旧版の証明を Rust の proof-match に渡す。その逆も。すべて終了 0。"""
@@ -2005,23 +2017,6 @@ def cross_reading(base, fixture):
                      '--help-file', work.i('help'), '--component-sha256', HEX, '--policy-sha256', HEX])
     remove(root)
     return checks
-
-
-BOUNDARY = [
-    ('grants', ['grants', '--state', '/s', '--expect-sha256', '0' * 64, '--user-settings', '/u']),
-    ('component-policy', ['component-policy', '--state', '/s', '--expect-sha256', '0' * 64]),
-    ('init-sanitize', ['init-sanitize', '--state', '/s', '--expect-sha256', '0' * 64]),
-]
-
-
-def boundary_checks(base, fixture):
-    """完了条件 5: 3 コマンドは、引数の解析が通った後に境界の印と終了 99(旧版に無い終了コード)。"""
-    for name, args in BOUNDARY:
-        result = run_command([str(fixture)] + args, cwd=base, env={'PATH': '/usr/bin:/bin', 'LC_ALL': 'C'}, timeout=CASE_TIMEOUT)
-        expected = f'ERROR [r4h-1-boundary] {name} の本体は R4H-2・R4H-3 で移す\n'.encode()
-        if result.timed_out or (result.returncode, result.stdout, result.stderr) != (99, b'', expected):
-            raise Mismatch(f'境界の印が違う({name}): {result!r:.300}')
-    return len(BOUNDARY)
 
 
 def locale_installed(name):
@@ -2343,14 +2338,14 @@ def check_mapping(case_names):
 GROUPS = ('A', 'B', 'C', 'D', 'E', 'F')
 # 機種ごとの場面の数(通常の一致)。Linux だけの場面は Mac の経路で流さない。
 EXPECTED_COUNTS = {
-    'linux': {'A': 1063, 'B': 119, 'C': 173, 'D': 57, 'E': 244, 'F': 98},
-    'mac': {'A': 1045, 'B': 117, 'C': 173, 'D': 57, 'E': 244, 'F': 81},
+    'linux': {'A': 1090, 'B': 119, 'C': 173, 'D': 57, 'E': 244, 'F': 98},
+    'mac': {'A': 1072, 'B': 117, 'C': 173, 'D': 57, 'E': 244, 'F': 81},
 }
 # Linux だけの印を付けた場面(Mac の経路では流さない。理由は各場面の `linux_only`)。37 件。
 EXPECTED_LINUX_ONLY = tuple(sorted(
     [f'A-tty-{cols}-{columns}-{index}' for cols in (0, 50, 120) for columns in (None, '100') for index in range(3)]
     + ['B-2gib', 'B-deadline-real-time']
-    + [f'F-stderr-full-{label}' for label in ('boundary', 'help', 'missing', 'stop', 'usage')]
+    + [f'F-stderr-full-{label}' for label in ('grants', 'help', 'missing', 'stop', 'usage')]
     + ['F-stdout-eagain-9000', 'F-stdout-eagain-help', 'F-stdout-eagain-identity']
     + [f'F-stdout-full-{length}' for length in (300, 4095, 4096, 4097, 8191, 8192, 8193, 10000)] + ['F-stdout-full-help']))
 
@@ -2549,7 +2544,6 @@ def main(argv=None):
             raise AssertionError(f'不一致が {len(failures)} 件ある')
         special_started = time.monotonic()
         cross = cross_reading(base, FIXTURE)
-        boundary = boundary_checks(base, FIXTURE)
         approved, approved_not_run = run_approved(base, FIXTURE)
         outside = run_outside(base, FIXTURE) if IS_LINUX else None
         startup = startup_sigint(base, FIXTURE) if IS_LINUX else None
@@ -2569,7 +2563,7 @@ def main(argv=None):
     for name in import_dated:
         print(f'R4H-1: import time を通った回の日時を照らした: {name}')
     approved_mark = f'・未実施 {len(approved_not_run)} 件' if approved_not_run else ''
-    print(f'R4H-1: 相互の読み {cross} 件・境界の印 {boundary} 件・差を認めた場面 {approved} 件{approved_mark}(通常の一致に数えない)'
+    print(f'R4H-1: 相互の読み {cross} 件・差を認めた場面 {approved} 件{approved_mark}(通常の一致に数えない)'
           f'・旧テストの対応 {mapped} 件・自己検査 {"省略" if args.no_selftest else f"{self_checks} 件"}')
     for case in skipped:
         print(f'R4H-1: この機種では流さない(Linux だけ): {case.name}。理由: {case.linux_only}')

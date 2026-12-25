@@ -5,16 +5,16 @@
 
 - 旧版の側は `r4h_fixtures/r4h3_driver.py`(この比較器を動かす Python で動かす)、Rust の側は `r4h_contract` の部品の検査
   (`R4H_CONTRACT_PARTS=3`)。返す値と、例外の型と文を、加工せずに比べる。
-- 今ある組は、控えの読みと reader の接続・マニフェストの検査・方針と init の縮約の関数の分。
+- 比べるのは関数の分(控えの読みと reader の接続・マニフェストの検査・部品の欄と安全の検査・名前空間・方針と init の縮約・
+  `grants` と `component_policy` の本体)。
   - 組 A: 旧テスト(`scripts/test_host_check.py`)の 3 つのクラスが、移した関数を直接呼ぶときの入力
     (`r4h_fixtures/r4h3_cases.json`。ここでは読むだけ。旧テストを変えたら、手元で `--record` を付けて作り直す)。
-    同じファイルに、3 つのクラスの全部のテストの名前を「関数の比較」「コマンドの場面」「対象外」(理由つき)に割り当てた
-    一覧がある。残りの関数とコマンドの比較を作った後で割り当てる名前は「未割り当て(Phase 2)」に置き、件数を出す。
-    どこにも無い名前・2 か所にある名前・旧テストに無い名前は、失敗にする。
+    同じファイルに、3 つのクラスの全部のテストの名前を「関数の比較」「コマンドの場面」(名前 → コマンド)「対象外」(名前 →
+    理由)に割り当てた一覧がある。どこにも無い名前・2 か所にある名前・旧テストに無い名前は、失敗にする。
   - 組 B: 手で選んだ境目。旧版のこの範囲の `raise` を、行の番号ごとに 1 回以上通す(通せない行は `UNREACHABLE`)。
   - 組 C: 種から作る入力。関数ごとに、成功と失敗の種類の件数の下限(`FLOORS`)を確かめる。`--scale` で増やせる。
   - 組 D: 入れ子の深さの境目。旧版で最後に通る段を測り、1 段手前から 8 段先までと、結果が変わらなくなるまでを比べる。
-  - 組 E: `load_state` と `verified_*` を、旧版の `bootstrap` が作った控えで直接比べる。環境を変える場面は、旧版の結果
+  - 組 E: `load_state` と `verified_*` と、それを使う `grants`・`component_policy` を、旧版の `bootstrap` が作った控えで直接比べる。環境を変える場面は、旧版の結果
     (値を返すか、どの理由か)も固定の表と照らす(場面の作り方が壊れて、何も変わらなくなったことを見つけるため)。
   - 組 F: 失敗の理由の 3 つの対応表の全部の行と、表に無い文。旧版には、その文の例外を出すコピーをハッシュ値をそろえて渡し、
     Rust は対応表の関数を呼ぶ。reader の戻りの形の確かめ(`checked_components`)も、値を返すコピーで同じように比べる。
@@ -22,7 +22,8 @@
   値にそろっている入力だけ。実際のハッシュ値で判定し、件数と理由を `EXCLUDED_CASES` と照らす。通常の件数に数えない。
   この入力では、Rust の結果が、コピーを変えない控えの結果と(返す値の全部で)一致し、コピーの中の目印の処理が、旧版でだけ
   動くことを確かめる。
-- 組ごとの件数を固定する。0 件・不足・子の失敗・時間切れは合格にしない。最後の行が `R4H-3(部品): 合格` で終了 0 なら合格。
+- 組ごとの件数を固定する。0 件・不足・子の失敗・時間切れは合格にしない。最後の行が `R4H-3(部品): 合格` で始まり、
+  終了 0 なら合格。コマンドの全体の比較はまだ無く、割り当てた旧テストの件数を「場面がまだ無い」と最後の行に出す。
 """
 import argparse
 import ast
@@ -126,7 +127,8 @@ def classify(row, reply):
     if 'error' in reply:
         kind = reply['error'][0]
         return f'{kind}@{reply["lines"][0]}' if kind in ('Stop', 'Unclear') and reply['lines'] else kind
-    if row['op'] in ('manifest_paths_ok', 'workflow_hook_exemptions', 'held_reference', 'manifest_reference', 'policy_digest'):
+    if row['op'] in ('manifest_paths_ok', 'workflow_hook_exemptions', 'held_reference', 'manifest_reference', 'policy_digest', 'component_fields', 'manifest_grants', 'plugin_agents',
+                     'plugin_agent_only_paths', 'plugin_command_names', 'judge_components'):
         return 'ok' if reply['ok'] else 'ok(空)'
     return 'ok'
 
@@ -143,6 +145,7 @@ class Checker:
         self.kinds = collections.defaultdict(collections.Counter)
         self.lines = set()
         self.excluded = collections.Counter()
+        self.no_scenes = 0
 
     def child(self, argv, env, raw=None):
         left = self.deadline - time.monotonic()
@@ -220,7 +223,7 @@ class Checker:
         if 'error' in new and MARK in text(new['error'][1]):
             raise Mismatch(f'組 {group} の {row["op"]} の失敗の文に、値の印が出た: {show(row)}')
         self.counts[group] += 1
-        self.kinds[group, row['op']][classify(row, old)] += 1
+        self.kinds[group, row['op'] + (f'({row["tag"]})' if 'tag' in row else '')][classify(row, old)] += 1
 
     def compare(self, group, rows, env=None):
         found = self.pairs(rows, env)
@@ -265,10 +268,257 @@ def namespace(definitions=(), routes=(), lookup=(), invocation=(), model=(), pub
             'lookup_names': names(lookup), 'invocation_names': names(invocation), 'model_invocation_names': names(model), 'public_names': names(public)}
 
 
+# ---------------------------------------------------------------- 部品の一覧(Phase 2)
+
+def front(*lines, body='本文\n'):
+    return '---\n' + ''.join(line + '\n' for line in lines) + '---\n' + body
+
+
+# frontmatter の本文(`---` の間)の境目。`component_fields` と、その結果を使う 3 つの関数に渡す。
+FIELD_KEYS = ('hooks', 'Hooks', 'ho-oks', 'modules', 'mcpServers', 'mcp_servers', 'MCP-SERVERS', 'permissionMode', 'permission-mode', 'skills', 'name', 'user-invocable', 'userInvocable', 'disable-model-invocation', 'description', 'a')
+FIELD_VALUES = ('', '{}', '[]', 'null', '~', 'x', 'true', 'false', 'True', '"true"', "'plan'", 'plan', 'default', 'manual', 'acceptEdits', 'dontAsk', 'auto', 'bypassPermissions', '# x', 'x # y', 'plan # y', 'plan#y', '|', '>', '>-', '{a: 1}', '[a]', '[a, b]',
+                '"a"', '"a', '&a x', '*a', '!x', '@x', 'a: b', ' x ', '\tx\t', 'x\ty', 'a\u3000', '\\', '-', '- a', 'é', 'A', 'a_b:c', '-a', 'yes')
+FIELD_LINES = (
+    ('hooks:', '  x: 1'), ('hooks:', '\tx: 1'), ('hooks:', '- x'), ('hooks:', '-'), ('hooks:', '-x'), ('hooks:', '-\tx'), ('hooks:', '', '# c', '  - x'), ('hooks:', 'x'), ('hooks: {}', '  x'), ('hooks: {}', 'a: 1', '  x: 1'),
+    ('skills:', '- a', '- b'), ('skills:', '  - a', '  - b'), ('skills:', '- a', '  x'), ('skills:', '  x', '- a'), ('skills: x', '- a'), ('skills: []', '- a'), ('skills:', '- "a"', "- 'b'", '-   c  '), ('skills:', '-', '- '), ('skills:', '-a'),
+    ('skills:', '- a # c'), ('skills:', '-\u3000a'), ('skills:', '- a', 'name: b'), ('skills:', '- a', 'skills: b'), ('name: a', 'name: a'), ('name: a', 'Na-me: b'), ('hooks: {}', 'Hooks: {}'), ('  hooks: x',), ('\thooks: x',), ('  a: x',), ('  a\\b',),
+    ('  <<: *a',), ('<<: *a',), ('{a: b}',), ('[a: b',), ('? a: b',), ('"hooks": x',), ("'hooks': x",), ('"h\\u006foks": x',), ('"a": x',), ('a b: x',), ('hooks x: 1',), ('1a: x',), ('é: x',), ('x\\: 1',), ('hooks',), ('x hooks',), ('x\\',), ('x',), ('- hooks: x',), ('- a',),
+    ('d: |', '  hooks: x', '  y', 'name: a'), ('d: >', '- hooks: x'), ('d: |', '  a', 'hooks: x'), ('d: x', '  hooks: y'), ('d: x', '  y'), ('d:', '  mcp.servers: 1'), ('d:', '  mcp servers'), ('d:', '  mcp  servers'), ('d:', '  permission\u2003mode'),
+    (': x',), (' : x',), ('name : a',), ('name\u3000: a',), ('\u3000name: a',), ('\x1fname: a',), ('na\u200bme: a',), ('hook\u017f: x',), ('s\u212aills: x',), ('user\u0131nvocable: true',), ('user\u0130nvocable: true',), ('d: a\x1chooks: x',), ('d: a\x1dhooks: x',),
+    ('d: a\x1ehooks: x',), ('d: a\x85hooks: x',), ('d: a\u2028hooks: x',), ('d: a\u2029b',), ('d: a\x0bb',), ('d: a\x0cb',), ('d: a\rhooks: x',), ('d: a\r', 'name: b\r'), ('d: a\x1c', '\x1chooks: {}'), ('d: a\x1c- b',), ('skills:\x1c- b',), ('hooks:\x1c x',), ('#hooks: x',), ('  # hooks',), ('hooks: #x',),
+    ('user-invocable: false', 'disable-model-invocation: true', 'name: a'), ('user-invocable:', '- true'), ('user-invocable: maybe',), ('disable-model-invocation: 1',), ('name:',), ('name: "a"',), ('name: "a\\n"',), ('name: a b',), ('name: [a]',), ('permissionMode:', '  plan'), ('permissionMode: "auto"',),
+    ('permissionMode: [plan]',), ('modules: x', 'hooks: {}'), ('modules: x', 'mcpServers: x'), ('hooks: x', 'modules: x', 'mcpServers: x', 'permissionMode: x'), ('mcpServers: x', 'permissionMode: auto'), ('hooks: ""',), ("hooks: ''",), ('hooks: Null',), ('hooks: {}  # x',), ('hooks: {} #',), ('hooks: { }',))
+# 範囲の読み方が分かれる形(開きと閉じの `---`・先頭の空白)と、大きさの境目。
+FIELD_TEXTS = ('', '-', '--', '---', '---\n', '---\n---', '---\n---\n', '---\n\n---\n', 'x', 'hooks: x', '---x\nhooks: x\n---\n', '---x\na: x\n---\n', '----\nhooks: x\n----\n', '---\nhooks: x', '---\na: x', '---\nhooks: x\n--- x\n', '---\na: x\n--- x\n', '---\nhooks: x\n---x', '---\na: b---\nhooks: x\n---\n',
+               '---\na: b---c\n---\n', '---\na: b\n ---\nhooks: x\n---\n', '---\na: b\n--- \t\nhooks: x\n---\n', '--- \t\nhooks: x\n---\n', '---\u3000\nhooks: x\n---\n', '---\u3000\na: x\n---\n', '---\ufeff\nhooks: {}\n---\n', '---\r\nhooks: {}\r\n---\r\n', '---\r\nhooks: x\r\n---', '---\rhooks: x\r---\r', '\r\n---\nhooks: x\n---\n',
+               ' ---\nhooks: x\n---\n', '\ufeff---\nhooks: x\n---\n', '\ufeff\ufeff\u200b \t---\nhooks: x\n---\n', '\u3000---\nhooks: x\n---\n', '\x0b---\nhooks: x\n---\n', 'a\n---\nhooks: x\n---\n', '---\n\n\nhooks: {}\n\n\n---\n', '---\n---\nhooks: x\n---\n', '---\na: 1\n...\nhooks: x\n---\n', '---\n\\---\n---\n', '---\na: ---\n---\n',
+               '---\n%s\n---\n' % ('x' * 65536), '---\n%s\n---\n' % ('x' * 65537), '---\n%s\n---\n' % ('é' * 65536), '---\n%s\n---\n' % ('\U0001f600' * 65537), '---\na: \x00\n---\n', '---\nhooks\x00: x\n---\n')
+FIELD_OPS = ('component_fields', 'component_frontmatter', 'component_frontmatter_security')
+
+
+def raw_hex(value):
+    return (value if isinstance(value, bytes) else value.encode('utf-8', 'surrogatepass')).hex()
+
+
+def field_cases(raw):
+    """1 つの本文を、欄を読む 3 つの関数に渡す(`component_frontmatter_security` は 2 つの役割で)。"""
+    raw = raw_hex(raw)
+    yield case('component_fields', raw=raw)
+    yield case('component_frontmatter', raw=raw)
+    for agent in (False, True):
+        yield case('component_frontmatter_security', raw=raw, agent=agent)
+
+
+def field_rows():
+    texts = [front(f'{key}: {value}' if value else f'{key}:') for key in FIELD_KEYS for value in FIELD_VALUES]
+    texts += [front(*lines) for lines in FIELD_LINES] + [front(*lines).replace('\n', '\r\n') for lines in FIELD_LINES] + [front(*lines, 'name: z') for lines in FIELD_LINES] + list(FIELD_TEXTS)
+    for raw in (*texts, b'\xff', b'---\nhooks: \xff\n---\n', b'---\na: x\n---\n\xff', b'---\nhooks: \xed\xa0\x80\n---\n'):
+        yield from field_cases(raw)
+    yield case('scan_marker')
+    yield case('scan_fields')
+
+
+JSON_FILES = ('null', '{}', '[]', '""', '0', '0.0', 'false', '1', '{"hooks": {}}', '{"hooks": []}', '{"hooks": null}', '{"hooks": {}, "a": 1}', '{"hooks": {"a": []}}', '[1]', '{', '', '{"a":1,"a":2}')
+LABEL_PATHS = ('SKILL.md', 'hooks.json', 'hooks/hooks.json', 'a\\hooks.json', 'a/Hooks.json', 'xhooks.json', 'a/hooks.json.md', 'mods/a.js', 'x/modules/a.ts', 'x\\mods\\a.tsx', 'mods/.js', 'mods/a.jsx', 'mods/a.mjs', 'mods/a.cjs', 'mods/a.cts', 'mods/a.mts', 'mods/a.mtsx', 'mods/a.b.js', 'mods/a/b.js', 'xmods/a.js', 'Mods/a.js',
+               'mods/a.js\n', 'mods/a\nb.js', 'mods//a.js', 'mods/a.JS', 'mods.js', 'a.js', 'plugin.json', 'a/xplugin.json', '.claude-plugin/plugin.json', 'plugin.jsonx', '')
+
+
+def security_rows():
+    row = lambda raw, label, agent=False, depth=4: case('component_security', raw=raw_hex(raw), label=points(label), agent=agent, depth=depth)
+    for label in LABEL_PATHS:
+        for raw in (*JSON_FILES, front('hooks: x'), front('hooks: {}'), '{"hooks": 1, "mods": 1}'):
+            yield row(raw, label)
+        yield row(front('hooks: x'), label, True)
+    values = ('null', '{}', '[]', '""', '0', 'false', 'true', '1', '"x"', '{"a": 1}', '[1]', '[null]', '{"hooks": 1}', '[{"hooks": 1}]', '[[], {"x-y": {"modules": "a"}}]', '[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, {"mcpServers": 0}]')
+    for name in ('hooks', 'Ho_oks', 'modules', 'mcpServers', 'mcp-servers', 'x', '', 'é', '\ud800', 'hook\u017f'):
+        for value in values:
+            for form in ('{%s: %s}', '[{%s: %s}]', '{"a.b": [{%s: %s}]}'):
+                yield row(form % (json.dumps(name), value), 'plugin.json')
+
+
+COMMAND_ITEMS = ('1', 'null', '[]', '{}', '{"source": null}', '{"source": "./a.md"}', '{"source": "a.md"}', '{"source": "/a.md"}', '{"source": "../a.md"}', '{"source": ["a.md"]}', '{"source": 1}', '{"source": ""}', '{"content": ""}', '{"content": null}', '{"content": 1}', '{"content": "x"}',
+                 '{"source": "./a.md", "content": "a"}', '{"source": "./a.md", "content": "b"}', '{"source": "./two.md"}', '{"source": "./none.md"}', '{"source": "commands"}', '{"content": "\\ud800"}', '{"allowedTools": null}', '{"allowedTools": []}', '{"allowedTools": ["Read(a)", "Bash(ls, x)"], "content": "x"}',
+                 '{"allowedTools": "Read"}', '{"allowedTools": ["Read", 1]}', '{"allowedTools": ["Read(a", "b)"]}', '{"allowedTools": [""]}', '{"allowedTools": ["a b", ",", "Read(\\u00e9)"]}', *('{"content": %s}' % json.dumps(front(*lines)) for lines in (
+                     ('allowed-tools: Read(a), Write(b)',), ('allowed-tools:',), ('allowed-tools: [Read(a)]',), ('allowed-tools:', '  - Read(a)', '  - Bash(ls)'), ('Allowed-Tools: x',), ('allowed-tools: x', 'allowed-tools: y'), ('a: "\\x41"',), ('hooks: x',), ('hooks: {}', 'allowed-tools: Read(a)'), ('name: A',), ('name: q',), ('user-invocable: false',), ('mcpServers: x',))))
+MANIFEST_VALUES = ('null', '{}', '[]', '""', '0', 'false', 'true', '1', '"./a.md"', '"a.md"', '"./commands"', '"commands/"', '"./"', '"."', '"./skills"', '"./skills/s"', '"././skills/s/"', '"skills/s/SKILL.md"', '"./agents"', '"./agents/g.md"', '"./empty"', '"./none"', '"../x"', '"/x"', '["./a.md", "./commands"]', '["./a.md", 1]', '[1]', '["./skills", "./skills/s"]',
+                   '["./SKILL.md"]', '["./custom/x"]', '["./custom"]', '["./custom/x", "./custom"]', '["./commands/d", "./a.md"]', *('{"r": %s}' % item for item in COMMAND_ITEMS), '{"P:r": {"content": "x"}}', '{"p:r": {"content": "x"}}', '{"r": {"content": "x"}, "s": {"content": "y"}}', '{"": {"content": "x"}}', '{"A": {"content": "x"}}')
+
+
+def plugin_files(manifest, *, root='/p', plugin=None, source=None, extra=()):
+    """plugin 1 つ分の部品。`a.md`・`commands`・`skills`・`agents`・`custom` のほか、`two.md` が 2 つ重なる。"""
+    values = {name: value for name, value in (('plugin', plugin), ('source', source)) if value is not None}
+    held = ['', 'commands', 'skills', 'skills/s', 'agents', 'empty', 'custom']
+    files = [(PLUGIN_JSON, manifest), ('a.md', 'a'), ('two.md', '1'), ('two.md', '2'), ('SKILL.md', front('name: root')), ('commands/c.md', front('name: c2')), ('commands/d/e.MD', 'e'), ('skills/s/SKILL.md', front('name: s2')), ('skills/s/x.md', 'x'), ('agents/g.md', front('skills:', '- s')),
+             ('custom/x/SKILL.md', front('name: cx')), ('custom/y/skill.md', 'y')]
+    return [part(name, raw, root=root, held=held, **values) for name, raw in files] + list(extra)
+
+
+TREE_OPS = ('component_manifests', 'plugin_agents', 'plugin_agent_only_paths', 'checked_component_security', 'component_namespace', 'plugin_command_names')
+ALLOW = ('Read(docs/**)', 'Bash(git log *)', 'Bash(ls)')
+
+
+def tree_cases(components, ops=TREE_OPS, allow=ALLOW, classifier=False, namespace_=None):
+    """1 つの部品の一覧を、一覧を受ける関数の全部に渡す。`depth` は、`grants` か `component_policy` のフレームから。"""
+    for op in ops:
+        yield case(op, components=components, depth=3)
+    yield case('agent_preloads', components=components, namespace=namespace_ or namespace(lookup=['p:s', 'p:c', 's', 'c']), depth=3)
+    yield case('judge_components', held=value_out({}), components=components, allow=list(map(points, allow)), classifier=classifier, depth=3)
+
+
+def manifest_trees():
+    """plugin のマニフェストの形ごとの一覧。"""
+    for field in ('commands', 'skills', 'agents'):
+        for value in MANIFEST_VALUES:
+            yield plugin_files('{"name": "p", "%s": %s}' % (field, value))
+    for raw in ('', '{', 'null', '[]', '1', '{"name": "p", "name": "p"}', '{}', '{"name": 1}', '{"name": "P"}', '{"name": "q"}', '{"name": "p", "agents": "./agents/g.md", "commands": "./agents/g.md"}', '{"name": "p", "agents": "./agents/g.md", "skills": "./agents"}', '{"name": "p", "agents": "./a.md", "commands": {"r": {"source": "./a.md"}}}',
+                '{"name": "p", "agents": "./skills/s/SKILL.md"}', '{"name": "p", "agents": "./SKILL.md"}', '{"name": "p", "agents": "./commands"}', '{"name": "p", "agents": "./custom/y", "skills": "./custom/y"}', '{"name": "p", "hooks": 1}', '{"name": "p", "mcpServers": 1}'):
+        for plugin in (None, 'p@m', 'p', 'q@m', 'p@a@m', '@m', '', 1, 'P@m'):
+            yield plugin_files(raw, plugin=plugin)
+
+
+def alias_part(kind, name, alias=None, *more, body='本文\n'):
+    relative = f'{name}/SKILL.md' if kind.endswith('-skill') else f'{name}.md'
+    return part(relative, front(*([f'name: {alias}'] if alias else []), *more, body=body), root='/' + kind, kind=kind)
+
+
+RANKED = ('personal-command', 'personal-skill', 'enterprise-command', 'enterprise-skill')
+
+
+def space_trees():
+    """利用者と組織の設定の、名前・別名・順位の一覧。"""
+    for relative in ('a.md', 'a/b.md', '.md', 'a/.md', 'A.md', 'a.MD', 'a.txt', 'a..md', 'a/SKILL.md', 'a/skill.md', 'a/s\u212aill.md', 'a/b/SKILL.md', 'SKILL.md', '/SKILL.md', 'synced/SKILL.md', 'Synced/SKILL.md', 'synced.md', 'anthropic-skills/SKILL.md', 'Anthropic-Skills/a.md', 'anthropic-skills:x.md', 'x/anthropic-skills:y.md', 'anthropic-skillsx.md', 'a b/SKILL.md', 'é.md'):
+        for kind in (*RANKED, 'personal-agent', 'plugin', 'marketplace-manifest', 'x-skill', '-command'):
+            for lines in ((), ('name: z',), ('name: anthropic-skills',), ('name: Z',)):
+                yield [part(relative, front(*lines), kind=kind, root='/u')] + ([part(PLUGIN_JSON, '{"name": "p"}', root='/u')] if kind == 'plugin' else [])
+    for first in RANKED:
+        for second in RANKED:
+            for lines in ((), ('user-invocable: false',), ('disable-model-invocation: true',)):
+                yield [alias_part(first, 'a'), alias_part(second, 'a', None, *lines)]
+                yield [alias_part(first, 'a', 'z'), alias_part(second, 'b', 'z', *lines)]
+                yield [alias_part(first, 'a', 'b'), alias_part(second, 'b', 'a', *lines)]
+                yield [alias_part(first, 'a', 'z'), alias_part(second, 'a', 'y', *lines), alias_part('personal-skill', 'c', 'z')]
+    for order in ((0, 1, 2, 3), (3, 2, 1, 0), (1, 3, 0, 2)):
+        yield [alias_part(RANKED[index], 'abcd'[index], 'z') for index in order]
+        yield [alias_part(RANKED[index], 'a', 'wxyz'[index]) for index in order]
+    yield [alias_part('personal-skill', 'a', None, body='1'), alias_part('personal-skill', 'a', None, body='2')]
+    yield [alias_part('personal-skill', 'a'), dict(alias_part('personal-skill', 'a'), path=points('/other'))]
+    yield []
+
+
+def folder_trees():
+    """skill のフォルダの中の plugin と、plugin の名前の頭の決まり方の一覧。"""
+    for kind in (*RANKED, 'plugin'):
+        for relative in ('f/' + PLUGIN_JSON, 'f//' + PLUGIN_JSON, 'f/g/' + PLUGIN_JSON, '/' + PLUGIN_JSON, PLUGIN_JSON, 'Synced/' + PLUGIN_JSON, 'synced/' + PLUGIN_JSON, 'Anthropic-skills/' + PLUGIN_JSON, 'anthropic-skills:x/' + PLUGIN_JSON, 'fx.claude-plugin/plugin.json'):
+            for raw in ('{"name": "p"}', '{"name": "P"}', '{"name": 1}', '{}', '[]', '{', '{"name": "p", "skills": "./skills", "agents": "./n.md"}'):
+                yield [part(relative, raw, kind=kind, root='/u'), *(part('f/' + name, body, kind=kind, root='/u', held=['f', 'f/skills', 'g', 'f/']) for name, body in (
+                    ('SKILL.md', front('name: s1')), ('skills/t/SKILL.md', front('name: t1')), ('commands/c.md', 'c'), ('n.md', front('hooks: x')), ('.mcp.json', '{}'))), part('g/SKILL.md', 'g', kind=kind, root='/u')]
+    manifest = lambda name, plugin=None, root='/p', **values: part(PLUGIN_JSON, json.dumps({'name': name}), root=root, **({'plugin': plugin} if plugin is not None else {}), **values)
+    skill = lambda **values: part('skills/s/SKILL.md', 's', root='/p', **values)
+    yield from ([skill()], [skill(plugin='p@m')], [skill(plugin=0)], [skill(plugin=1)], [skill(plugin=['p'])], [skill(plugin='')], [manifest('p'), manifest('q'), skill()], [manifest('p'), manifest('p'), skill()], [manifest('p', 'p@m'), manifest('p', 'p@n'), skill()], [manifest('p', 'p@m'), manifest('p', 'p@m'), skill()],
+                [manifest('p', 'p@m'), manifest('p', 'q@n'), skill(plugin='p')], [manifest('q', 'p@m'), skill()], [manifest(1, 'p@m'), skill()], [manifest('p', 'p@m', root='/q'), skill()], [manifest('p', ['x']), skill()], [manifest('p', {'x': 1}), manifest('p', 1), skill()], [manifest('p', 1), manifest('p', 1.0), skill()], [manifest('p', True), manifest('p', 1), skill()],
+                [manifest('p', source='marketplace-source'), skill(source='marketplace-source')], [manifest('p'), manifest('p', source='marketplace-source'), skill()], [part('SKILL.md', 'x', root='/p/.x', plugin='p')], [part('SKILL.md', 'x', root='/', plugin='p')], [part('SKILL.md', 'x', root='/p/a', plugin='p', source='skill-folder-plugin')], [part('SKILL.md', front('name: z'), root='/p/A', plugin='p')],
+                [part('skills/s/SKILL.md', front('name: p:s'), plugin='p')], [part('commands/p:c.md', 'x', plugin='p')], [part('commands/p.md', 'x', plugin='p')], [part('commands/pc.md', front('name: p'), plugin='p')])
+
+
+def market_trees():
+    """選んだ marketplace の項目を、plugin の root に結ぶ一覧。"""
+    entry = {'name': 'p', 'source': './p'}
+    installed = plugin_files('{"name": "p"}', root='/i', plugin='p@m')
+    held = plugin_files('{"name": "p"}', root='/mk/p', plugin='p@m', source='marketplace-source')
+    def market(entry=entry, source='/mk', plugin='p@m', **values):
+        source = {} if source is None else {'source': source}
+        return part('.claude-plugin/marketplace.json', json.dumps({'plugins': [entry]}), kind='marketplace-manifest', root='/mk', entry=[{'plugin': plugin, 'entry': entry}], **source, **values)
+    for parts in ([], installed, held, [*installed, *held], [*held, *installed]):
+        for value in (entry, dict(entry, source='p'), dict(entry, source='././p/'), dict(entry, source='./q'), dict(entry, source='.'), dict(entry, source=None), {'name': 'p'}, dict(entry, source=['./p']), dict(entry, source=[]), dict(entry, strict=True), dict(entry, strict=1), dict(entry, commands={'r': {'content': 'x', 'allowedTools': ['Write']}}),
+                      dict(entry, commands='./commands'), dict(entry, skills=['./custom']), dict(entry, agents='./a.md'), dict(entry, name='q'), dict(entry, hooks='./a.md'), dict(entry, z=[1.5, 'é\ud800', None, True])):
+            yield [market(value), *parts]
+        for source in ('/mk/', '/mk//', '/', 'mk', '', '/mk/x', None, 1, ['/mk']):
+            yield [market(source=source), *parts]
+        yield [market(plugin='q@m'), *parts]
+    yield [market(), *held, *(dict(item, plugin=value_out(['p@m'])) for item in installed)]
+    yield [market(dict(entry, source='/mk/p')), *held]
+    two = part('.claude-plugin/marketplace.json', json.dumps({'plugins': [entry, dict(entry, name='q', source='./q')]}), kind='marketplace-manifest', root='/mk', source='/mk', entry=[{'plugin': 'p@m', 'entry': entry}, {'plugin': 'q@m', 'entry': dict(entry, name='q', source='./q')}])
+    yield [two, *held, *plugin_files('{"name": "q"}', root='/mk/q', plugin='q@m'), *installed]
+
+
+def edge_trees():
+    """役割の重なり・順位の置き換え・字面の大文字と小文字など、上の一覧では結果が分かれない形。"""
+    manifest = lambda raw, **values: part(PLUGIN_JSON, raw, root='/p', held=['', 'commands'], **values)
+    bad = front('hooks: x')
+    # ID が空の部品は、同じ root のマニフェストの ID を使う。
+    for plugin in ('', 0, None, False):
+        for name in ('p', 'q'):
+            yield [manifest('{"name": "%s"}' % name, plugin='p@m'), part('skills/s/SKILL.md', 's', root='/p', plugin=plugin)]
+    # root そのものを指す参照。
+    for source in ('./', '././', './commands', './commands/'):
+        yield [manifest('{"name": "p", "commands": "%s"}' % source), part('a.md', 'a', root='/p'), part('commands/c.md', 'c', root='/p'), part('x/y.md', 'y', root='/p')]
+    # 同じ本文を、別名のある読み方と無い読み方で登録する。
+    for name in ('s', 't'):
+        yield [manifest('{"name": "p", "skills": "./skills/s"}'), part('skills/s/SKILL.md', front(f'name: {name}'), root='/p')]
+    # 順位の高い定義は、置き換えた先の位置に残る。別名の競合は、その並びで決まる。
+    low = [alias_part('personal-skill', name, alias) for name, alias in (('a', None), ('b', 'z'), ('c', 'z'))]
+    for order in ((0, 1, 2, 3), (1, 0, 2, 3), (1, 2, 0, 3), (3, 0, 1, 2), (1, 2, 3, 0)):
+        yield [[*low, alias_part('enterprise-skill', 'a', 'z')][index] for index in order]
+    for relative in ('agents/g.md', 'agents/G.MD', 'agents/x/g.Md', 'agents/g.txt'):
+        for raw in (front('skills: [zz]'), bad, front('skills:', '- s')):
+            yield [part(relative, raw, root='/p')]
+            # 同じファイルを、command か skill としても読む。
+            for kind, other in (('personal-command', 'g.md'), ('personal-skill', 'x/SKILL.md'), ('personal-agent', 'g.md')):
+                yield [part(relative, raw, root='/p'), dict(part(other, raw, root='/p/agents', kind=kind), path=points('/p/' + relative))]
+    for name in ('skill.md', 'SKILL.md', 'Skill.md', 'x/skill.md', 'xskill.md'):
+        for skills in ('./' + name, './'):
+            yield [manifest(json.dumps({'name': 'p', 'agents': './' + name, 'skills': skills})), part(name, bad, root='/p')]
+    for name in ('x.md', 'x.MD', 'x.Md', 'x.txt', 'hooks.json', 'a/hooks.json', 'xhooks.json', 'Hooks.json', 'mods/a.js', 'modules/a.js', 'x/modules/a.ts', 'modules/a/b.js', 'modules/a.jsx', 'Modules/a.js'):
+        for raw in (bad, '{"hooks": 1}', '{"hooks": {}}', '{}'):
+            yield [part(name, raw, root='/p')]
+
+
+def preload_rows():
+    known = namespace(lookup=['a', 'b', 'p:a', ''])
+    for lines in (('skills:',), ('skills: []',), ('skills: null',), ('skills: ~',), ('skills: a',), ('skills: [a]',), ('skills: [a, b]',), ('skills: ["a", \'p:a\']',), ('skills: [a',), ('skills: a]',), ('skills: []]',), ('skills: [[a]]',), ('skills: ["\\"a\\""]',), ("skills: ['\"a\"']",), ('skills: [a,]',), ('skills: [,]',), ('skills: [a, z]',), ('skills: [A]',), ('skills: [""]',),
+                  ('skills:', '- a', '- b'), ('skills:', '- z'), ('skills:', '- "a"'), ('skills:', '- "a'), ('skills:', '- [a]'), ('skills:', '-'), ('skills:', '- a b'), ('skills:', '  a'), ('skills: [', '  a]'), ('skills: {}',), ('name: a',), ()):
+        for kind, relative, root in (('personal-agent', 'x.md', '/u'), ('enterprise-agent', 'x', '/u'), ('plugin', 'agents/x.md', '/p'), ('plugin', 'x.md', '/p'), ('personal-skill', 'x.md', '/u')):
+            yield case('agent_preloads', components=[part(relative, front(*lines), kind=kind, root=root), part(PLUGIN_JSON, '{"name": "p", "agents": ["./x.md"]}' if relative == 'x.md' else '{}', root='/p')], namespace=known, depth=3)
+
+
+def grant_trees():
+    """`grants` の後半の、部品ごとの判定の一覧。"""
+    lines = (('allowed-tools: Read(docs/**)',), ('allowed-tools: Read',), ('allowed-tools: Bash(git log --oneline)',), ('allowed-tools: Bash(rm *), Bash(ls), Write(x)',), ('allowed-tools: Bash(ls), Monitor(x)',), ('allowed-tools: "Read(docs/**)"',), ('allowed-tools:', '  - Bash(ls)', '  - Bash(rm)'), ('allowed-tools: ',), ('allowed-tools: Read(%s)' % MARK,), ('Allowed-Tools: x',),
+             ('allowed-tools: x', 'allowed-tools: y'), ('a: "\\x"',), ('a: b',))
+    for item in lines:
+        for relative in ('a/SKILL.md', 'a/x.md', 'a/x.MD', 'a/x.txt', 'a\\SKILL.md', 'a/.md'):
+            yield [part(relative, front(*item), kind='personal-skill', root='/u')]
+        yield [part('x.md', front(*item), kind='personal-command', root='/u'), part('y.md', front(*item), kind='enterprise-agent', root='/u'), part('a.txt', front(*item), kind='personal-skill', root='/u')]
+    bad, wide = front('allowed-tools: x', 'allowed-tools: y'), front('allowed-tools: Bash(rm), Bash(cp)')
+    for count in (24, 25, 26, 49, 50, 51, 60):
+        yield [part(f'c{index}.md', bad if index % 2 else wide, kind='personal-command', root='/u') for index in range(count)]
+        yield [part(f'c{index}.md', bad, kind='personal-command', root='/u') for index in range(count)]
+    yield [part('b.md', bad, kind='personal-command', root='/u', key='k2'), part('a.md', wide, kind='enterprise-command', root='/u', key='k1'), part('c.md', wide, kind='personal-agent', root='/u', key='k1')]
+    yield [part('x\\.claude-plugin\\plugin.json', raw, root='/p') for raw in ('{"commands": {"r": {"allowedTools": ["Write(x)"]}}}',)]
+    for raw in ('{', '[]', '{"skills": 1}', '{"commands": {"r": 1}}', '{"commands": {"r": {"allowedTools": ["Bash(ls)", "Bash(rm)"]}}}'):
+        yield [part('x\\.claude-plugin\\plugin.json', raw, root='/p')]
+
+
+def component_rows():
+    for raw in ('', '{', '[]', 'null', '{}', '{"a":1,"a":1}'):
+        yield case('manifest_grants', raw=raw_hex(raw), depth=3)
+    for field in ('commands', 'skills', 'agents', 'Commands'):
+        for value in MANIFEST_VALUES:
+            for depth in (3, 4):
+                yield case('manifest_grants', raw=raw_hex('{"%s": %s}' % (field, value)), depth=depth)
+    yield from preload_rows()
+    for components in (*manifest_trees(), *space_trees(), *folder_trees(), *market_trees(), *edge_trees()):
+        yield from tree_cases(components)
+    for components in grant_trees():
+        for classifier in (False, True):
+            yield from list(tree_cases(components, (), classifier=classifier))[1:]
+
+
 # ---------------------------------------------------------------- 組 A
 
 OLD_CLASSES = ('ComponentPolicyTests', 'GrantsTests', 'DirectAllowTests')
-ASSIGNED, UNASSIGNED = ('関数の比較', 'コマンドの場面', '対象外'), '未割り当て(Phase 2)'
+ASSIGNED = ('関数の比較', 'コマンドの場面', '対象外')
+COMMANDS = ('grants', 'component-policy', 'init-sanitize')
 
 
 def recorded_component(item):
@@ -311,8 +561,18 @@ RECORDED = {
     'sanitize_init': lambda raw, public: {'raw': raw.hex(), 'public': list(map(points, public)), 'depth': 3},
     'sanitize_supervisor': lambda raw, public: {'raw': raw.hex(), 'public': list(map(points, public)), 'depth': 2},
 }
-# 直接呼ばれるが、記録しない関数: 名前 → 理由。
-NOT_RECORDED = {'verified_host_settings': '引数が一時フォルダの控えのパスなので、記録しても動かせない。組 E が、控えを作って比べる'}
+for _op in ('component_namespace', 'plugin_command_names'):
+    RECORDED[_op] = lambda components: {'components': list(map(recorded_component, components)), 'depth': 3}
+RECORDED['agent_preloads'] = lambda components, space: {'components': list(map(recorded_component, components)), 'namespace': recorded_space(space), 'depth': 3}
+RECORDED['component_security'] = lambda raw, label, agent=False: {'raw': raw.hex(), 'label': points(label), 'agent': agent, 'depth': 4}
+# 直接呼ばれるが、記録しない関数: 名前 → 理由。これを呼ぶテストは、「関数の比較」には割り当てられない。
+NOT_RECORDED = {
+    'verified_host_settings': '引数が一時フォルダの控えのパスなので、記録しても動かせない。組 E が、控えを作って比べる',
+    'component_policy': '引数が一時フォルダの控えのパスなので、記録しても動かせない。組 E が、控えを作って比べる',
+    'validate_direct_allow_rules': 'R4H-2 の比較(`check_r4h2.py`)が、同じ呼び出しを記録して比べる',
+    'read_regular': '読み取りの共通の部品。R4H-1 の比較(`check_r4h.py`)が受け持つ',
+    'sha256': 'テストの中で期待の値を作るためだけに呼ぶ',
+}
 
 
 def old_test_calls(source):
@@ -328,7 +588,7 @@ def old_test_calls(source):
 
 def check_old_tests(book, calls):
     """旧テストの名前の一覧と、記録した名前の確かめ。一覧ごとの件数を返す。"""
-    if set(book['tests']) != {*ASSIGNED, UNASSIGNED}:
+    if set(book['tests']) != set(ASSIGNED):
         raise Mismatch(f'旧テストの一覧の見出しが違う: {sorted(book["tests"])}')
     names = [name for group in book['tests'].values() for name in group]
     doubled = sorted(name for name, count in collections.Counter(names).items() if count > 1)
@@ -337,6 +597,12 @@ def check_old_tests(book, calls):
     for name in book['tests']['関数の比較']:
         if not calls[name] or not calls[name] <= set(RECORDED):
             raise Mismatch(f'「関数の比較」のテストが、比べていない関数を呼ぶ: {name}: {sorted(calls[name] - set(RECORDED))}')
+    direct = set().union(*calls.values())
+    if direct != set(RECORDED) & direct | set(NOT_RECORDED) or set(RECORDED) & set(NOT_RECORDED):
+        raise Mismatch(f'旧テストが直接呼ぶ関数の扱いが違う: 決めていない {sorted(direct - set(RECORDED) - set(NOT_RECORDED))}・呼ばれない {sorted(set(NOT_RECORDED) - direct)}')
+    wrong = sorted(name for name, note in book['tests']['コマンドの場面'].items() if not set(note.split('・')) <= set(COMMANDS))
+    if wrong:
+        raise Mismatch(f'「コマンドの場面」のコマンドの名前が違う: {wrong}')
     empty = [name for group in ('コマンドの場面', '対象外') for name, note in dict(book['tests'][group]).items() if not note]
     if empty:
         raise Mismatch(f'場面の名前か理由が空の割り当て: {empty}')
@@ -382,18 +648,22 @@ def group_a(checker):
     book = json.loads(CASES_JSON.read_text(encoding='utf-8'))
     counts = check_old_tests(book, old_test_calls(OLD_TESTS.read_text(encoding='utf-8')))
     print('旧テストの割り当て: ' + '・'.join(f'{name} {count}' for name, count in counts.items()))
+    checker.no_scenes = counts['コマンドの場面']
+    print(f'旧テストのうち、場面がまだ無い: {checker.no_scenes} 件(コマンドの場面。ここでは比べていない)')
     checker.compare('A', [{'op': row['op'], 'args': row['args']} for row in book['cases']])
 
 
 # ---------------------------------------------------------------- 組 B
 
 # 場面を足しても通せない `raise`(行の番号 → 理由)。
-UNREACHABLE = {}
+UNREACHABLE = {1340: '`component_manifests` の `strict` の確かめ。同じ値を、先に呼ぶ `marketplace_security` が止める'}
 # 組 B・E・F で通す旧版の関数。ほかの関数の `raise` は、その関数を移す単位の比較が受け持つ。
 COVERED_FUNCTIONS = (
     'load_state', 'verified_host_settings', 'strict_json', 'verified_components', 'verified_component_digest', 'held_reference',
     'assert_fixed_policy', 'apply_user_skill_off', 'manifest_reference', 'manifest_security', 'strict_plugin_mcp', 'sanitize_init',
-    'sanitize_supervisor', 'read_bounded_stdin', 'marketplace_security', 'digest_value')
+    'sanitize_supervisor', 'read_bounded_stdin', 'marketplace_security', 'digest_value', 'component_fields', 'component_frontmatter', 'component_manifests', 'plugin_prefix',
+    '_namespace_manifest_commands', '_namespace_manifest_skills', '_namespace_definitions', '_namespace_winners', '_namespace_routes', 'component_namespace', 'plugin_agents', 'agent_preloads',
+    'plugin_agent_only_paths', 'component_frontmatter_security', 'component_security', 'manifest_grants', 'grants')
 
 
 def raise_sites(source):
@@ -644,7 +914,7 @@ def first_codec_cases(checker):
 
 
 def group_b(checker, module):
-    rows = [*json_rows(), *name_rows(), *reference_rows(), *manifest_rows(), *mcp_rows(), *market_rows(), *exemption_rows(), *policy_rows(module), *sanitize_rows(), *sweep_rows()]
+    rows = [*json_rows(), *name_rows(), *reference_rows(), *manifest_rows(), *mcp_rows(), *market_rows(), *exemption_rows(), *policy_rows(module), *sanitize_rows(), *sweep_rows(), *field_rows(), *security_rows(), *component_rows()]
     checker.compare('B', rows)
     first_codec_cases(checker)
     stdin_cases(checker)
@@ -936,19 +1206,219 @@ def make_supervisor(rng):
     return case('sanitize_supervisor', raw=broken(rng, json.dumps(stream if rng.random() < 0.98 else stream[0])).hex(), public=public, depth=2)
 
 
-MAKERS = (make_strict_json, make_name, make_paths, make_held, make_reference, make_manifest, make_mcp, make_market, make_exemption, make_fixed, make_digest, make_assert, make_off, make_output, make_init, make_supervisor)
+def random_front(rng, chance=0.4):
+    """`---` の間の本文。欄の組と、読み方が分かれる文字を混ぜる。"""
+    def line():
+        pick = rng.random()
+        if pick < 0.62:
+            key = rng.choice(FIELD_KEYS)
+            if rng.random() < 0.06:
+                key = key.translate(rng.choice(({0x73: 0x17f}, {0x6b: 0x212a}, {0x69: 0x130}, {0x69: 0x131}, {0x6d: '"m'}, {0x61: '\\x61'})))
+            good = {'name': ('a', 'b', '"c"', 'p:a'), 'permissionMode': ('plan', 'default', '"manual"'), 'permission-mode': ('plan',), 'user-invocable': ('true', 'false'), 'userInvocable': ('true', 'false'), 'disable-model-invocation': ('true', 'false'), 'skills': ('', '[a]', '[a, "b"]')}
+            value = rng.choice(good.get(key, ('', '{}', '[]', 'null', '~')) if rng.random() < 0.85 else FIELD_VALUES)
+            return key + rng.choice((': ', ': ', ': ', ':', ' : ')) + value + rng.choice(('', '', '', '', ' # x', '#x', ' '))
+        if pick < 0.76:
+            return rng.choice(('  ', '\t', '', '', ' ')) + rng.choice(('- a', '- "b"', '-', '- hooks: x', '-x', '-\tc'))
+        if pick < 0.86:
+            return rng.choice(('  ', '\t')) + rng.choice(('x', 'y: 1', 'hooks: x', '<<: *a', '\\', '# hooks', 'z'))
+        if pick < 0.94:
+            return rng.choice(('', '# hooks: x', 'd: |', 'd: >-', 'd: x', 'x', 'x: hooks'))
+        return rng.choice(('<<: *a', '{a: 1}', '[a]: 1', '? a', 'hooks', '"name": a', 'a b: 1', 'x\\', 'é: 1', '- a', '...', '---', '--- x', 'x---', '---\u3000'))
+    ends = lambda: '\n' if rng.random() < 0.97 else rng.choice(('\r\n', '\r', '\x1c', '\x1d', '\x1e', '\x85', '\u2028', '\u2029', '\x0b', '\x0c', '\u3000', '\x1f'))
+    text_ = ''.join(line() + ends() for _ in range(rng.choice((1, 1, 2, 3, 4) if rng.random() > chance else (2, 4, 6))))
+    head = '---\n' if rng.random() < 0.94 else rng.choice(('--- \n', '---\r\n', '---x\n', '\ufeff---\n', ' ---\n', '\n---\n', 'x---\n', '---\u3000\n', '----\n'))
+    tail = '---\n' if rng.random() < 0.94 else rng.choice(('', '--- \n', '---x\n', '...\n', ' ---\n', '---\r\n', '----'))
+    return head + text_ + tail + rng.choice(('', '本文\n', 'hooks: x\n'))
+
+
+def tidy_front(rng, *, agent=False, grants=0.3):
+    """ふつうの形の frontmatter。まれに `random_front`。"""
+    if rng.random() < 0.02:
+        return random_front(rng)
+    lines = []
+    if rng.random() < 0.35:
+        lines.append('name: ' + (rng.choice(PLAIN) if rng.random() < 0.97 else rng.choice(SKILL_NAMES)))
+    if rng.random() < 0.15:
+        lines.append('user-invocable: ' + rng.choice(('true', 'false', 'false')))
+    if rng.random() < 0.15:
+        lines.append('disable-model-invocation: ' + rng.choice(('true', 'false')))
+    if rng.random() < (0.3 if agent else 0.04):
+        lines.append(rng.choice(('hooks: {}', 'hooks: x', 'mcpServers: x', 'permissionMode: plan', 'permissionMode: auto', 'modules: []')))
+    if agent and rng.random() < 0.6:
+        lines += rng.choice((['skills: []'], ['skills: [a]'], ['skills: [a, b]'], ['skills:', '- a'], ['skills:', '  - p:a', '  - b'], ['skills: "a"']))
+    if rng.random() < grants:
+        lines.append('allowed-tools: ' + rng.choice(('Read(docs/**)', 'Bash(ls)', 'Bash(git log -1)', 'Read(docs/**), Bash(ls)', 'Write(x)', 'Bash(rm)', 'Read')))
+    return front(*lines) if lines or rng.random() < 0.5 else 'x'
+
+
+PLAIN = ('a', 'b', 'c', 'x-y', 'p:a')
+KINDS = ('personal', 'personal', 'enterprise')
+
+
+def user_parts(rng, count):
+    """利用者と組織の skill・command・agent。"""
+    found = []
+    for _ in range(count):
+        owner, name = rng.choice(KINDS), rng.choice(PLAIN) if rng.random() < 0.95 else rng.choice(('synced', 'Anthropic-skills', 'anthropic-skills:x', 'A', 'é', 'd'))
+        role = rng.choice(('skill', 'skill', 'command', 'command', 'agent'))
+        relative = {'skill': rng.choice((f'{name}/SKILL.md',) * 8 + (f'{name}/skill.md', f'{name}/x.md', f'{name}/b/SKILL.md', 'SKILL.md')), 'command': rng.choice((f'{name}.md',) * 5 + (f'd/{name}.md', f'{name}.MD', f'{name}.txt', '.md')), 'agent': f'{name}.md'}[role]
+        found.append(part(relative, tidy_front(rng, agent=role == 'agent'), kind=f'{owner}-{role}', root=f'/{owner}/{role}'))
+    return found
+
+
+def random_manifest(rng, name):
+    paths = {'commands': ('./commands', './a.md', './custom', './commands/a.md'), 'skills': ('./skills', './custom', './custom/x', './skills/a', './'), 'agents': ('./agents', './agents/a.md', './a.md', './custom/x/SKILL.md')}
+    data = {'name': name} if rng.random() < 0.97 else rng.choice(({}, {'name': 1}, {'name': 'P'}, {'name': 'z'}))
+    for field, choices in paths.items():
+        pick = rng.random()
+        if pick < 0.3:
+            data[field] = rng.choice(choices) if rng.random() < 0.5 else [rng.choice(choices) for _ in range(rng.randrange(3))]
+        elif pick < 0.33:
+            data[field] = rng.choice(('./none', '../x', 1, [1], {'x': 1}, ['']))
+    if rng.random() < 0.25:
+        items = {}
+        for _ in range(rng.randrange(1, 4)):
+            item = {}
+            if rng.random() < 0.5:
+                item['source'] = rng.choice(('./a.md', './commands/a.md', './a.md', './none')) if rng.random() < 0.95 else random_value(rng)
+            if rng.random() < 0.6 or not item:
+                item['content'] = rng.choice(('x', 'x', tidy_front(rng))) if rng.random() < 0.96 else random_value(rng)
+            if rng.random() < 0.3:
+                item['allowedTools'] = [rng.choice(('Bash(ls)', 'Bash(rm)', 'Read(docs/**)', 'Read', '')) for _ in range(rng.randrange(3))] if rng.random() < 0.95 else random_value(rng)
+            items[rng.choice(PLAIN) if rng.random() < 0.95 else random_name(rng)] = item if rng.random() < 0.98 else random_value(rng)
+        data['commands'] = items
+    if rng.random() < 0.05:
+        data[random_name(rng)] = random_value(rng)
+    return data
+
+
+def plugin_tree(rng, root, name, prefix='', kind='plugin', **values):
+    """plugin 1 つ分の部品。`prefix` は、skill のフォルダの中に置くときの名前。"""
+    held = [prefix + item for item in ('', 'commands', 'skills', 'agents', 'custom', 'custom/x')]
+    files = [('a.md', False), ('SKILL.md', False), ('commands/a.md', False), ('commands/d/b.md', False), ('skills/a/SKILL.md', False), ('skills/b/SKILL.md', False), ('agents/a.md', True), ('custom/x/SKILL.md', False), ('custom/c/skill.md', False), ('agents/n/b.md', True)]
+    parts = [part(prefix + PLUGIN_JSON, broken(rng, json.dumps(random_manifest(rng, name)), 0.01), root=root, kind=kind, held=held, **values)] if rng.random() < 0.97 else []
+    parts += [part(prefix + path, tidy_front(rng, agent=agent, grants=0.1), root=root, kind=kind, held=held, **values) for path, agent in files if rng.random() < 0.45]
+    if rng.random() < 0.05:
+        parts.append(part(prefix + rng.choice(('hooks/hooks.json', '.mcp.json', 'mods/x.js')), rng.choice(('{}', '{"hooks": {"x": 1}}', '{"s": {"command": "x"}}')), root=root, kind=kind, **values))
+    return parts
+
+
+def random_tree(rng):
+    parts = user_parts(rng, rng.randrange(4))
+    if rng.random() < 0.55:
+        values = {} if rng.random() < 0.5 else {'plugin': 'p@m' if rng.random() < 0.95 else rng.choice(('q@m', 'p', '', 1))}
+        parts += plugin_tree(rng, '/p', 'p', **values)
+    if rng.random() < 0.2:
+        folder = rng.choice(('f/', 'f/', 'f/', 'f/', 'synced/', 'f/g/'))
+        parts += plugin_tree(rng, '/personal/skill', rng.choice(('p', 'f')), folder, rng.choice(('personal-skill', 'personal-skill', 'enterprise-skill')))
+    if rng.random() < 0.25:
+        entry = {'name': 'q', 'source': './q' if rng.random() < 0.95 else rng.choice(('./z', None, ['./q'], '../q'))}
+        if rng.random() < 0.6:
+            entry.update({key: value for key, value in random_manifest(rng, 'q').items() if key != 'name'})
+        copied = json.dumps({'plugins': [entry, {'name': 'other'}]})
+        parts.append(part('.claude-plugin/marketplace.json', broken(rng, copied, 0.01), kind='marketplace-manifest', root='/mk', source='/mk' if rng.random() < 0.97 else 'mk', entry=[{'plugin': 'q@m', 'entry': entry}]))
+        parts += plugin_tree(rng, '/mk/q', 'q', plugin='q@m', source=rng.choice(('marketplace-source', 'marketplace-source', 'installed')))
+        if rng.random() < 0.5:
+            parts += plugin_tree(rng, '/i/q', 'q', plugin='q@m')
+    if rng.random() < 0.5:
+        rng.shuffle(parts)
+    return parts
+
+
+def make_fields(rng):
+    return case('component_fields', raw=raw_hex(random_front(rng)))
+
+
+def make_frontmatter(rng):
+    return case('component_frontmatter', raw=raw_hex(random_front(rng)))
+
+
+def make_front_security(rng):
+    return case('component_frontmatter_security', raw=raw_hex(random_front(rng)), agent=rng.random() < 0.4)
+
+
+def make_security(rng):
+    label = rng.choice(('SKILL.md', 'hooks.json', 'x/hooks.json', 'plugin.json', 'plugin.json', '.claude-plugin/plugin.json')) if rng.random() < 0.85 else rng.choice(LABEL_PATHS)
+    if label.endswith('hooks.json'):
+        raw = broken(rng, hooks_contents(rng))
+    elif label.endswith('.json'):
+        # この枝の文は、旧版が名前をそのまま出す(コマンドからは通らない)。印は値にだけ使うので、名前から除く。
+        raw = broken(rng, (manifest_text(rng) if rng.random() < 0.6 else random_json(rng, 4)).replace(MARK, 'k'))
+    else:
+        raw = random_front(rng)
+    return case('component_security', raw=raw_hex(raw), label=points(label), agent=rng.random() < 0.3, depth=rng.choice((3, 4, 5)))
+
+
+def make_grants(rng):
+    return case('manifest_grants', raw=broken(rng, json.dumps(random_manifest(rng, 'p'))).hex(), depth=rng.choice((3, 4)))
+
+
+def tree_maker(op):
+    def make(rng):
+        return case(op, components=random_tree(rng), depth=3)
+    make.__name__ = 'make_' + op
+    return make
+
+
+def make_preloads(rng):
+    return case('agent_preloads', components=random_tree(rng), namespace=namespace(lookup=[name for name in (*PLAIN, 'p:b', 'q:a') if rng.random() < 0.9]), depth=3)
+
+
+def make_judge(rng):
+    allow = [rule for rule in (*ALLOW, 'Bash(rm)', 'Write(x)') if rng.random() < 0.8]
+    return case('judge_components', held=value_out({}), components=random_tree(rng), allow=list(map(points, allow)), classifier=rng.random() < 0.3, depth=3)
+
+
+def make_winners(rng):
+    """同じ主名の定義が、低い順位から高い順位へ置き換わる名前空間。ほかの名前の間に挟み、並びの保ち方も見る。"""
+    low, high = sorted(rng.sample(range(4), 2))
+    name = rng.choice(PLAIN[:4])
+    found = [alias_part(RANKED[index], name, rng.choice((None, 'z', 'y')), *rng.choice(((), ('user-invocable: false',)))) for index in (low, high)]
+    others = [alias_part(rng.choice(RANKED), other, rng.choice((None, 'z', name))) for other in rng.sample(PLAIN[:4], rng.randrange(3)) if other != name]
+    rows = [*others[:1], found[0], *others[1:], found[1]]
+    return {**case('component_namespace', components=rows, depth=3), 'tag': '勝者の置き換え'}
+
+
+def make_aliases(rng):
+    """3 つ以上の定義が同じ別名を持つ名前空間。別名の順位の置き換えと、同じ順位の衝突の両方が出る。"""
+    ranks = sorted(range(4), key=lambda _: rng.random())[:rng.choice((3, 4))]
+    if rng.random() < 0.5:
+        ranks.sort()
+    if rng.random() < 0.4:
+        ranks.insert(rng.randrange(len(ranks)), rng.choice(ranks))
+    names = rng.sample(('a', 'b', 'c', 'd', 'e', 'f'), len(ranks))
+    return {**case('component_namespace', components=[alias_part(RANKED[rank], name, 'z', *rng.choice(((), ('user-invocable: false',), ('disable-model-invocation: true',)))) for rank, name in zip(ranks, names)], depth=3), 'tag': '3 つ以上の同じ別名'}
+
+
+MAKERS = (make_strict_json, make_name, make_paths, make_held, make_reference, make_manifest, make_mcp, make_market, make_exemption, make_fixed, make_digest, make_assert, make_off, make_output, make_init, make_supervisor,
+          make_fields, make_frontmatter, make_front_security, make_security, make_grants, make_preloads, make_judge, make_winners, make_aliases, *map(tree_maker, TREE_OPS))
 # 組 C の関数ごとの、結果の種類(`classify`)の件数の下限(`--scale 1`。倍率に比べて増やす)。
 FLOORS = {
+    'agent_preloads': {'Unclear@1308': 19, 'Unclear@1384': 90, 'Unclear@1666': 70, 'Unclear@1668': 26, 'ok': 608},
     'apply_user_skill_off': {'Stop@1623': 100, 'TypeError': 8, 'ok': 766},
     'assert_fixed_policy': {'Stop@1596': 12, 'Stop@1601': 78, 'Stop@1604': 104, 'Stop@1608': 34, 'Stop@1611': 37, 'TypeError': 10, 'ok': 564},
+    'checked_component_security': {'Unclear@1308': 15, 'Unclear@1376': 14, 'Unclear@1384': 199, 'Unclear@1980': 64, 'ok': 459},
+    'component_fields': {'Unclear@1229': 94, 'Unclear@1234': 16, 'Unclear@1257': 63, 'Unclear@1263': 3, 'Unclear@1268': 54, 'Unclear@1273': 77, 'ok': 382, 'ok(空)': 121},
+    'component_frontmatter': {'Unclear@1229': 85, 'Unclear@1234': 16, 'Unclear@1257': 59, 'Unclear@1263': 5, 'Unclear@1268': 55, 'Unclear@1273': 75, 'Unclear@1291': 2, 'Unclear@1293': 48, 'ok': 463},
+    'component_frontmatter_security': {'Unclear@1229': 82, 'Unclear@1234': 8, 'Unclear@1257': 64, 'Unclear@1263': 1, 'Unclear@1268': 59, 'Unclear@1273': 79, 'Unclear@1980': 78, 'ok': 426},
+    'component_manifests': {'Unclear@1308': 14, 'ok': 846},
+    'component_namespace': {'Unclear@1308': 12, 'Unclear@1376': 6, 'Unclear@1384': 101, 'Unclear@1410': 6, 'Unclear@1467': 77, 'Unclear@1511': 34, 'ok': 504},
+    'component_namespace(3 つ以上の同じ別名)': {'Unclear@1525': 226, 'ok': 646},
+    'component_namespace(勝者の置き換え)': {'Unclear@1525': 7, 'ok': 872},
     'component_policy_output': {'ok': 900},
+    'component_security': {'Unclear@1124': 2, 'Unclear@1132': 17, 'Unclear@1229': 14, 'Unclear@1257': 4, 'Unclear@1268': 3, 'Unclear@1273': 11, 'Unclear@1980': 17, 'Unclear@2028': 49, 'Unclear@2030': 7, 'Unclear@2034': 82, 'Unclear@2041': 90, 'ok': 458},
     'fixed_host_policy': {'ok': 900},
     'held_reference': {'Unclear@1376': 133, 'Unclear@1384': 604, 'ok': 109, 'ok(空)': 28},
+    'judge_components': {'Stop@2144': 71, 'Unclear@1308': 15, 'Unclear@1376': 17, 'Unclear@1384': 203, 'Unclear@1467': 4, 'Unclear@1511': 2, 'Unclear@1666': 7, 'Unclear@1668': 64, 'Unclear@1980': 70, 'ok': 163, 'ok(空)': 55},
+    'manifest_grants': {'Unclear@1132': 2, 'Unclear@2068': 51, 'ok': 89, 'ok(空)': 706},
     'manifest_paths_ok': {'ok': 532, 'ok(空)': 357},
     'manifest_reference': {'Unclear@1376': 31, 'Unclear@1384': 325, 'Unclear@1799': 271, 'ok': 253},
     'manifest_security': {'Unclear@1124': 6, 'Unclear@1132': 8, 'Unclear@1384': 58, 'Unclear@1815': 49, 'Unclear@1822': 7, 'Unclear@1830': 75, 'ok': 634},
     'marketplace_security': {'Unclear@1132': 1, 'Unclear@1997': 151, 'Unclear@2002': 10, 'Unclear@2008': 45, 'Unclear@2011': 11, 'Unclear@2013': 10, 'Unclear@2018': 48, 'ok': 554},
     'normalized_yaml_key': {'ok': 900},
+    'plugin_agent_only_paths': {'Unclear@1308': 18, 'Unclear@1376': 17, 'Unclear@1384': 199, 'ok': 223, 'ok(空)': 338},
+    'plugin_agents': {'Unclear@1308': 21, 'Unclear@1376': 4, 'Unclear@1384': 96, 'ok': 437, 'ok(空)': 252},
+    'plugin_command_names': {'Unclear@1308': 18, 'Unclear@1368': 3, 'Unclear@1376': 7, 'Unclear@1384': 98, 'Unclear@1410': 3, 'Unclear@1467': 76, 'Unclear@1511': 40, 'ok': 263, 'ok(空)': 195},
     'policy_digest': {'Stop@310': 37, 'ok': 855},
     'sanitize_init': {'Stop@1903': 11, 'Stop@1905': 48, 'Stop@1910': 57, 'Stop@1913': 58, 'Unclear@1132': 2, 'ok': 685},
     'sanitize_supervisor': {'Stop@1905': 8, 'Stop@1910': 66, 'Stop@1913': 47, 'Stop@1922': 6, 'Stop@1927': 55, 'Stop@1932': 9, 'Stop@1936': 2, 'Stop@1941': 52, 'Unclear@1132': 1, 'ok': 579},
@@ -988,11 +1458,13 @@ STEADY = 8           # 続けて同じ結果なら、もう変わらないとみ
 
 
 def recursed(reply):
-    return reply.get('error', [None])[0] == 'RecursionError' or text(reply.get('error', [None, []])[1]) in DEEP_FALLBACKS
+    message = text(reply.get('error', [None, []])[1])
+    return reply.get('error', [None])[0] == 'RecursionError' or any(line in message for line in DEEP_FALLBACKS)
 
 
-# 深い控えで reader の側が上限に当たると、`verified_*` は固定の理由に置き換える。
-DEEP_FALLBACKS = ('host-settings の reader を検査できない', 'component の保持 reader を検査できない', 'component の digest を検査できない')
+# 深い控えで reader の側が上限に当たると、`verified_*` は固定の理由に置き換える。深い frontmatter で PyYAML が上限に当たると、
+# `cross_check_yaml` は固定の理由に置き換え、`grants` はそれも固定の行に置き換える。
+DEEP_FALLBACKS = ('allowed-tools のある frontmatter を YAML として読めない', 'allowed-tools を解釈できない', 'host-settings の reader を検査できない', 'component の保持 reader を検査できない', 'component の digest を検査できない')
 
 
 def last_passing(checker, scenes, env=None, within=(1, DEEPEST)):
@@ -1031,12 +1503,14 @@ def compare_depths(checker, scenes, env=None, within=(1, DEEPEST)):
 
 
 def group_d(checker, bed):
-    scenes = {}
+    groups = collections.defaultdict(dict)
     for name in driver.DEEP:
         for shape in driver.SHAPES[:1] if name in driver.ONE_SHAPE else driver.SHAPES:
             op = driver.DEEP[name][0]
-            scenes[f'{name}/{shape}'] = lambda count, op=op, name=name, shape=shape: case(op, deep=[name, shape, count])
-    compare_depths(checker, scenes)
+            groups[driver.RANGES.get(name, driver.NEAR)][f'{name}/{shape}'] = lambda count, op=op, name=name, shape=shape: case(op, deep=[name, shape, count])
+    # 境目の近くだけを探す(範囲の両端が、通る側と失敗の側かは確かめる)。
+    for within, scenes in groups.items():
+        compare_depths(checker, scenes, within=within)
     # 控えの JSON の中の深さ。余分な項目として足すので、reader の照合の結果は変わらない。
     def states(ops, depths):
         return {f'{op}/{shape}/{depth}': lambda count, op=op, shape=shape, depth=depth: bed.deep_state(op, shape, count, depth)
@@ -1379,12 +1853,85 @@ def judge_scene(checker, name, found, wanted):
         raise Mismatch(f'組 E の場面の、旧版の結果が違う: {name}: {results}(期待 {wanted})')
 
 
+def body_rows(bed):
+    """`grants` と `component_policy` を、そのまま動かす。コマンドの全体の比較とは別に、引数と、控えの中の plugin の読み取りを見る。"""
+    state, expected = value_out(str(bed.state)), value_out(bed.sha)
+    held = str(bed.config / 'settings.json')
+    tools = ([], ['Read(docs/**)'], [''], ['Read(docs/**), Bash(ls)', 'Bash(git log *)'], ['Read'], ['Bash(ls'], [MARK], ['é\ud800'])
+    for allowed in tools:
+        allowed = list(map(points, allowed))
+        yield case('component_policy', state=state, expected=expected, allowed_tools=allowed, depth=3)
+        for classifier in (False, True):
+            yield case('grants', state=state, expected=expected, user_settings=value_out(held), allowed_tools=allowed, classifier=classifier, depth=3)
+    for path in ('', 'settings.json', held + '/', '/none', held + '\ud800', None, [], 1, {}):
+        yield case('grants', state=state, expected=expected, user_settings=value_out(path), allowed_tools=[], classifier=False, depth=3)
+    for path, sha in ((str(bed.state), HEX_A), ('/none', bed.sha), ([], bed.sha), (str(bed.state), [])):
+        yield case('component_policy', state=value_out(path), expected=value_out(sha), allowed_tools=[], depth=3)
+        yield case('grants', state=value_out(path), expected=value_out(sha), user_settings=value_out(held), allowed_tools=[], classifier=False, depth=3)
+    # 控えの中の plugin の写し。`copy` と `entries` だけを変え、読む先は、この場面のために作ったフォルダにする。
+    copy = bed.base / 'copy'
+    for name, raw in (('a.md', front('allowed-tools: Write(x)')), ('b.md', 'x'), ('.claude-plugin/plugin.json', '{"name": "p"}'), ('d/c.txt', 'x'), ('big.md', b'x' * (MAX_TEXT + 1)), ('empty.md', ''), ('n\n\x7fl.md', 'x')):
+        write(copy / name, raw)
+    (copy / 'link.md').symlink_to(copy / 'b.md')
+    os.mkfifo(copy / 'fifo.md')
+    good = lambda name: ['file', 420, hex_of((copy / name).read_bytes())]
+    entries = [{}, {'plugin/a.md': good('a.md')}, {'plugin/b.md': good('b.md'), 'plugin/' + PLUGIN_JSON: good(PLUGIN_JSON), 'plugin/d/c.txt': good('d/c.txt'), 'plugin/d': ['directory', 493]}, {'plugin/empty.md': good('empty.md')}]
+    entries += [{key: value} for key in ('plugin/b.md', 'plugin/none.md') for value in (['file', 420, HEX_A], ['file', 420, None], ['file', 420], ['file'], [], ['directory'], None, 'file', 1, {'0': 'file'}, ['File', 420, HEX_A], [['file'], 1, 2])]
+    entries += [{key: ['file', 420, hex_of(b'x')]} for key in ('plugin', 'plugin/', 'pluginx/b.md', 'Plugin/b.md', 'plugin//b.md', 'plugin/../copy/b.md', 'plugin/./b.md', 'plugin/d', 'plugin/link.md', 'plugin/fifo.md', 'plugin/big.md', 'plugin/b.md\x00', 'plugin/\ud800', 'x', '')]
+    entries += [{'plugin/b.md': ['file', 420, HEX_A], 'plugin/none.md': ['file', 1, HEX_A]}, {'plugin/' + name: ['file', 420, HEX_A] for name in ('b.md\n', 'd/c.txt')}, {'plugin/d/../' * 30 + 'b.md': ['file', 420, HEX_A]}]
+    entries += [{key: ['file', 420, HEX_A]} for key in ('plugin/n\n\x7fl.md', *('plugin' + '/d/..' * count + '/b.md' for count in (56, 57, 58, 59, 80)))]
+    for value in entries:
+        for where in (str(copy), None, 1, str(copy) + '/', '', 'copy', '/none'):
+            yield case('judge_components', held=value_out({'copy': where, 'entries': value}), components=[], allow=[], classifier=False, depth=3)
+    yield case('judge_components', held=value_out({'entries': entries[1]}), components=[], allow=[], classifier=False, depth=3)
+
+
+def allowed_settings(files=(), **settings):
+    """直接の許可が検査を通る設定と、足す部品。元の控えの設定は `Read` を許すので、`component_policy` が途中で止まる。"""
+    def prepare(bed):
+        write(bed.config / 'settings.json', json.dumps({'permissions': {'allow': ['Bash(ls)', 'Read(docs/**)']}, 'skillOverrides': {'s': 'off'}, **settings}))
+        for name, raw in files:
+            write(bed.config / name, raw)
+    return prepare
+
+
+# 控えの全体から `component_policy` と `grants` を最後まで動かす場面: 名前 → (準備, `component_policy` が通るか)。
+POLICY_SCENES = {
+    '通る設定': (allowed_settings(), True),
+    '決まった名前の skill': (allowed_settings([('skills/checkup/SKILL.md', front()), ('skills/design/SKILL.md', front())]), True),
+    '決まった名前の別名': (allowed_settings([('skills/w/SKILL.md', front('name: doctor')), ('skills/v/SKILL.md', front('name: checkup'))]), True),
+    '決まった名前を利用者も止める': (allowed_settings([('skills/w/SKILL.md', front('name: doctor'))], skillOverrides={'doctor': 'off', 'w': 'on'}), True),
+    '決まった名前を利用者が使う': (allowed_settings(skillOverrides={'doctor': 'on'}), False),
+    '固定する値との競合': (allowed_settings(disableBundledSkills=False), False),
+    '知らない skill を使う agent': (allowed_settings([('agents/q.md', front('skills: [zz]'))]), False),
+    '知っている skill を使う agent': (allowed_settings([('agents/q.md', front('skills: [m]'))]), True),
+    '許可の要る欄': (allowed_settings([('skills/w/SKILL.md', front('hooks: x'))]), False),
+    '使えない公開名': (allowed_settings([('commands/k.md', front()), ('commands/K/SKILL.md', front('name: K k'))]), False),
+    '広い allowed-tools': (allowed_settings([('skills/w/SKILL.md', front('allowed-tools: Bash(rm *)'))]), True),
+}
+
+
+def policy_scene(checker, item):
+    """場面 1 つ。`component_policy` と `grants` を、許可の渡し方を変えて比べる。"""
+    index, (name, (prepare, passes)) = item
+    bed = Bed(checker, f'policy-{index}', prepare)
+    state, expected = value_out(str(bed.state)), value_out(bed.sha)
+    rows = [case('component_policy', state=state, expected=expected, allowed_tools=list(map(points, allowed)), depth=3) for allowed in ([], ['Bash(git log *)'], ['Read'])]
+    rows += [case('grants', state=state, expected=expected, user_settings=value_out(str(bed.config / 'settings.json')), allowed_tools=list(map(points, allowed)), classifier=classifier, depth=3)
+             for allowed in ([], ['Bash(rm *)']) for classifier in (False, True)]
+    found = checker.pairs(rows, bed.env, workers=1)
+    if ('ok' in found[0][1]) != passes:
+        raise Mismatch(f'組 E の場面で、旧版の結果が見込みと違う: {name}: {str(found[0][1])[:300]}')
+    return found
+
+
 def group_e(checker, bed):
     normal = checker.compare('E', bed.rows(ops=STATE_OPS[1:]), bed.env)
     normal = [outcome_of(old) for _, old, _ in normal]
     if any('ok' not in reply for reply in normal):
         raise Mismatch('組 E の元の控えが、旧版で通らない')
     checker.compare('E', list(premise_rows(bed)), bed.env)
+    checker.compare('E', list(body_rows(bed)), bed.env)
     outside_cases(checker, bed, normal)
     nothing = lambda bed: {}
     scenes = [(name, None, None, extra, wanted) for name, (extra, wanted) in ENVIRONMENTS.items()]
@@ -1394,6 +1941,10 @@ def group_e(checker, bed):
         results = pool.map(lambda item: scene_results(checker, (item[0], *item[1][:4])), enumerate(scenes))
         for (name, *_, wanted), found in zip(scenes, results):
             judge_scene(checker, name, found, wanted)
+    with concurrent.futures.ThreadPoolExecutor(WORKERS) as pool:
+        for found in pool.map(lambda item: policy_scene(checker, item), enumerate(POLICY_SCENES.items())):
+            for row, old, new in found:
+                checker.judge('E', row, old, new)
     if checker.excluded != EXCLUDED_CASES:
         raise Mismatch(f'比較の前提の外の件数が違う: {dict(checker.excluded)}')
 
@@ -1467,7 +2018,7 @@ def group_f(checker, bed):
 # ---------------------------------------------------------------- 全体
 
 # 組ごとの件数(組 C は `--scale` に比べて増える)。組 D は、旧版で測った境目で決まる。
-EXPECTED_COUNTS = {'A': 120, 'B': 6313, 'D': 2144, 'E': 1081, 'F(対応表)': 156, 'F(戻りの形)': 238}
+EXPECTED_COUNTS = {'A': 224, 'B': 30084, 'D': 3336, 'E': 1564, 'F(対応表)': 156, 'F(戻りの形)': 238}
 
 
 def check_counts(counts, scale):
@@ -1518,7 +2069,7 @@ def main(argv=None):
     print('組ごとの件数: ' + '・'.join(f'{name} {count}' for name, count in sorted(checker.counts.items())))
     print('比較の前提の外: ' + '・'.join(f'{reason} {count}' for reason, count in checker.excluded.items()))
     print(f'種 {options.seed}・倍率 {options.scale}・合計 {sum(checker.counts.values())} 件・不一致 0・{time.monotonic() - started:.1f} 秒')
-    print('R4H-3(部品): 合格')
+    print(f'R4H-3(部品): 合格(コマンドの場面 {checker.no_scenes} 件は、場面がまだ無い)')
     return 0
 
 

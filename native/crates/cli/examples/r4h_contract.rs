@@ -1,8 +1,6 @@
 #![forbid(unsafe_code)]
-//! R4H-1(#550)と R4H-2(#548)専用の検査入口。製品の登録表(`commands/mod.rs`)を変えず、旧版 `host-check.py` と同じ argv
-//! (プログラム名の後ろ)を受ける。6 コマンド(`identity`・`same`・`proof-get`・`proof-match`・`probe-judge`・
-//! `proof-write`)を動かし、`grants`・`component-policy`・`init-sanitize` は引数の解析の後に
-//! `ERROR [r4h-1-boundary] <名> の本体は R4H-2・R4H-3 で移す` と終了 99 で止まる。
+//! R4H-1(#550)・R4H-2(#548)・R4H-3(#549)専用の検査入口。製品の登録表(`commands/mod.rs`)を変えず、旧版 `host-check.py`
+//! と同じ argv(プログラム名の後ろ)を受け、9 コマンドを全部動かす。
 //!
 //! 旧版が起動時に読む環境変数(`COLUMNS`・`LINES`・`TZ`・`TZDIR`)は、この入口だけが読み、値の構造体で部品へ渡す。
 //! `PYTHON*` は読まない(旧版の起動の形は `python3 -I -B`)。

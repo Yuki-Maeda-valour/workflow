@@ -20,8 +20,11 @@ use crate::environment_guard::pystr::to_string;
 use crate::environment_guard::pyvalue::{PyDict, PyInt, PyValue, float_repr};
 use crate::environment_guard::reader::typed_json;
 use crate::fail;
+use crate::host_check::component::{self, Field};
+use crate::host_check::grants::{self, GrantsArgs};
 use crate::host_check::held::{self, Component};
 use crate::host_check::manifest::{self, Label};
+use crate::host_check::namespace;
 use crate::host_check::policy::{self, ComponentPolicy, Definition, FixedPolicy, Namespace, Route};
 use crate::host_check::py::{ctx, sha256_hex};
 use crate::host_check::refuse::Refuse;
@@ -29,6 +32,7 @@ use crate::host_check::runtime::{Cx, Plain};
 use crate::host_check::sanitize;
 use serde_json::{Map, Value, json};
 use std::cell::Cell;
+use std::collections::BTreeSet;
 use std::io::{BufRead, Write};
 
 /// 1 行の引数。使った数を数え、余りを見つける。
@@ -241,6 +245,7 @@ fn component_in(value: &Value) -> Component {
             .get("held_directories")
             .map_or_else(Vec::new, |held| list(held).iter().map(codes).collect())
             .into(),
+        namespace_source: None,
     }
 }
 
@@ -254,6 +259,9 @@ fn component_out(item: &Component) -> Value {
         "raw": hex_out(&item.raw),
         "held_directories": item.held_directories.to_vec(),
     });
+    if let Some(source) = item.namespace_source {
+        out["namespace_source"] = json!(source);
+    }
     for (name, value) in [
         ("source", &item.source),
         ("plugin", &item.plugin),
@@ -264,7 +272,11 @@ fn component_out(item: &Component) -> Value {
             .as_ref()
             .filter(|value| !matches!(value, PyValue::None))
         {
-            out[name] = value_out(value);
+            // 選んだ marketplace の項目は深いことがあり、入れ子のままでは渡せない。
+            out[name] = match value {
+                PyValue::List(_) | PyValue::Dict(_) if name == "entry" => typed_sha256(value),
+                _ => value_out(value),
+            };
         }
     }
     out
@@ -363,10 +375,10 @@ fn definition_in(value: &Value) -> Definition {
     }
 }
 
-/// 旧版の辞書と照らす形(比べない `definitions` のほかは、出力の形そのまま)。
+/// 旧版の辞書と照らす形。旧版の `loaded_commands` は、`definitions` から作れることを旧版の側で確かめる。
 fn namespace_out(namespace: &Namespace) -> Value {
     json!({
-        "primaries": namespace.definitions.iter().map(|item| &item.primary).collect::<Vec<_>>(),
+        "definitions": namespace.definitions.iter().map(definition_out).collect::<Vec<_>>(),
         "routes": namespace
             .invocation_routes
             .iter()
@@ -377,6 +389,88 @@ fn namespace_out(namespace: &Namespace) -> Value {
         "model_invocation_names": namespace.model_invocation_names,
         "public_names": namespace.public_names,
     })
+}
+
+fn definition_out(item: &Definition) -> Value {
+    json!({
+        "primary": item.primary,
+        "alias": item.alias,
+        "kind": item.kind,
+        "loader": item.loader,
+        "path": item.path,
+        "public": item.public,
+        "model": item.model,
+        "plugin": item.plugin,
+        "content_sha256": item.content_sha256,
+    })
+}
+
+/// 名前の目印の英字ごとに、代わりになる文字番号の列(大小文字の違いだけの文字は、0x20000 より前にしか無い)。
+fn scan_marker() -> Value {
+    let mut seen = BTreeSet::new();
+    let words = [
+        "hooks",
+        "mcpservers",
+        "permissionmode",
+        "name",
+        "userinvocable",
+    ];
+    words
+        .into_iter()
+        .flat_map(|word| {
+            word.bytes()
+                .enumerate()
+                .map(move |(at, letter)| (word, at, letter))
+        })
+        .filter(|(_, _, letter)| seen.insert(*letter))
+        .map(|(word, at, letter)| {
+            let mut text: Vec<u32> = word.bytes().map(u32::from).collect();
+            let found: Vec<u32> = (0..0x2_0000)
+                .filter(|code| {
+                    text[at] = *code;
+                    component::has_marker(&text)
+                })
+                .collect();
+            json!([letter, found])
+        })
+        .collect()
+}
+
+/// 文字番号ごとの、行の分け方・空白・鍵の前後の文字の読み方。空白と改行の仲間がある範囲だけを見る。
+fn scan_fields() -> Value {
+    (0..0x3100)
+        .chain(0xfe00..0x1_0000)
+        .map(|code| {
+            let char = char::from_u32(code).expect("サロゲートの外");
+            let shapes = ["z: a%hooks: x", "%name%:%a%", "skills:\n -%a%\n%- b"];
+            let read = |shape: &str| {
+                let raw = format!("---\n{}\n---\n", shape.replace('%', &char.to_string()));
+                match component::component_fields(raw.as_bytes()) {
+                    Ok(fields) => fields_out(&fields),
+                    Err(refuse) => json!(to_string(refuse.message().as_codepoints())),
+                }
+            };
+            shapes.map(read).to_vec()
+        })
+        .collect()
+}
+
+fn fields_out(fields: &component::Fields) -> Value {
+    let value = |value: &Field| match value {
+        Field::Text(text) => json!(text),
+        Field::List(items) => json!({"list": items}),
+    };
+    fields
+        .iter()
+        .map(|(key, item)| ((*key).to_owned(), value(item)))
+        .collect::<Map<_, _>>()
+        .into()
+}
+
+fn sorted(found: impl IntoIterator<Item = Vec<u32>>) -> Value {
+    let mut found: Vec<_> = found.into_iter().collect();
+    found.sort();
+    json!(found)
 }
 
 /// 全部の文字番号と、語末のシグマの組の `normalized_yaml_key` をつないだ文字番号の列の SHA-256。改行はシグマの前後の
@@ -515,9 +609,89 @@ fn run_op(args: &Args<'_>) -> Result<Value, Refuse> {
         }
         "workflow_hook_exemptions" => {
             let found = manifest::workflow_hook_exemptions(&args.components(), args.depth())?;
-            let mut found: Vec<_> = found.into_iter().collect();
-            found.sort();
-            json!(found)
+            sorted(found)
+        }
+        // 部品の欄と、安全の検査
+        "scan_marker" => scan_marker(),
+        "scan_fields" => scan_fields(),
+        "component_fields" => fields_out(&component::component_fields(&args.raw("raw"))?),
+        "component_frontmatter" => {
+            let found = component::component_frontmatter(&args.raw("raw"))?;
+            json!([
+                found.name,
+                found.user_invocable,
+                found.disable_model_invocation
+            ])
+        }
+        "component_frontmatter_security" => {
+            component::component_frontmatter_security(&args.raw("raw"), args.flag("agent"))
+                .map(done)?
+        }
+        "component_security" => component::component_security(
+            &args.raw("raw"),
+            &args.text("label"),
+            args.flag("agent"),
+            args.depth(),
+        )
+        .map(done)?,
+        "manifest_grants" => json!(component::manifest_grants(&args.raw("raw"), args.depth())?),
+        "component_manifests" => components_out(&component::component_manifests(
+            &args.components(),
+            args.depth(),
+        )?),
+        "plugin_agents" => {
+            components_out(&component::plugin_agents(&args.components(), args.depth())?)
+        }
+        "agent_preloads" => {
+            component::agent_preloads(&args.components(), &args.namespace(), args.depth())
+                .map(done)?
+        }
+        "plugin_agent_only_paths" => sorted(component::plugin_agent_only_paths(
+            &args.components(),
+            args.depth(),
+        )?),
+        "checked_component_security" => {
+            component::checked_component_security(&args.components(), args.depth()).map(done)?
+        }
+        // 名前空間
+        "component_namespace" => namespace_out(&namespace::component_namespace(
+            &args.components(),
+            args.depth(),
+        )?),
+        "plugin_command_names" => sorted(namespace::plugin_command_names(
+            &args.components(),
+            args.depth(),
+        )?),
+        // コマンドの本体(`judge_components` の `depth` は、`grants` のフレームの深さ)
+        "judge_components" => json!(grants::judge_components(
+            &cx,
+            args.value("held").as_dict().unwrap_or_else(|| bad("held")),
+            args.components(),
+            &args.texts("allow"),
+            args.flag("classifier"),
+            args.depth(),
+        )?),
+        "grants" => {
+            let (state, expected, depth) = state();
+            let args = GrantsArgs {
+                state: &state,
+                expected: &expected,
+                user_settings: &args.value("user_settings"),
+                allowed_tools: &args.texts("allowed_tools"),
+                classifier: args.flag("classifier"),
+            };
+            json!(grants::grants(&cx, &host, &args, depth)?)
+        }
+        "component_policy" => {
+            let (state, expected, depth) = state();
+            let tools = args.texts("allowed_tools");
+            let found = grants::component_policy(&cx, &host, &state, &expected, &tools, depth)?;
+            json!({
+                "component": found.component_sha256.as_codepoints(),
+                "policy": found.policy_sha256,
+                "fixed": value_out(&found.fixed.to_value()),
+                "namespace": namespace_out(&found.namespace),
+            })
         }
         // 方針
         "fixed_host_policy" => value_out(&policy::fixed_host_policy(&args.namespace()).to_value()),
