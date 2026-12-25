@@ -1,6 +1,6 @@
 //! 記録の頭とプロンプトの長さ(867〜902 行)。
 use super::Context;
-use super::paths::{self, CdError, Logical};
+use super::paths::{self, CdError};
 use super::shell::{Flow, Part, Point, Shell, ToolWrite};
 use super::sites::{self, Site};
 use super::state;
@@ -47,17 +47,21 @@ pub fn absolute_prompt(shell: &mut Shell) -> Flow<()> {
     let dir = state::comsub_value(shell, line, stdout);
     let place = &shell.world.place;
     let moved = paths::cd(&place.here, &place.logical, &dir);
+    let after = paths::pwd_after_cd(&moved);
+    let pwd_error = after.is_none().then(|| paths::pwd_error(&moved)).flatten();
+    shell.placed()?;
     let mut value = moved.stdout;
     if let Some(error) = &moved.error {
         cd_error(shell, line, error);
     } else {
-        let after = Logical {
-            cwd: moved.cwd,
-            ..shell.world.place.logical.clone()
-        };
-        if let Ok(path) = paths::pwd_physical(&shell.world.place.here, &after) {
+        if let Some(errno) = moved.lost {
+            shell.getcwd_error(b"cd", errno);
+        }
+        if let Some(path) = after {
             value.extend_from_slice(&path);
             value.push(b'\n');
+        } else if let Some(errno) = pwd_error {
+            shell.getcwd_error(b"pwd", errno);
         }
     }
     let mut value = state::comsub_value(shell, line, value);
@@ -314,6 +318,7 @@ pub fn check_length(shell: &mut Shell) -> Flow<()> {
     let fd = match opened {
         Ok(fd) => fd,
         Err(error) => {
+            shell.placed()?;
             // `<` の失敗は、パイプの中の子の bash が出す。
             let mut text = file;
             text.extend_from_slice(b": ");

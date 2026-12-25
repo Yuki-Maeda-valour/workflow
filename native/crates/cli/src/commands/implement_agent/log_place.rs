@@ -287,6 +287,7 @@ fn named_file(shell: &mut Shell, context: &Context) -> Flow<Vec<u8>> {
     extra.set("PIN_LABEL", &pin.label);
     extra.set("PIN_BASE", b"");
     extra.set("PIN_REL", b"");
+    shell.place_label = Some(pin.label.clone());
     // 浅い順に見て、最初に基点の候補と一致した接頭辞より後ろの階層を全部検査する。
     let mut base: Option<(Vec<u8>, Vec<u8>)> = None;
     let mut acc = b"/".to_vec();
@@ -294,7 +295,7 @@ fn named_file(shell: &mut Shell, context: &Context) -> Flow<Vec<u8>> {
     loop {
         shell.world.extra.set("pf_acc", &acc);
         shell.world.extra.set("pf_rem", &rest);
-        let real = shell.world.place.real_dir(&acc).unwrap_or_default();
+        let real = state::real_dir(shell, &acc).unwrap_or_default();
         shell.world.extra.set("pf_real", &real);
         shell.checkpoint()?;
         if !real.is_empty() && (real == context.phys_pwd || real == context.excl_cwd) {
@@ -381,6 +382,9 @@ fn go_back(shell: &mut Shell, context: &Context, origin: &[u8]) -> Flow<()> {
             &text(&["元の作業ディレクトリへ戻れない: ".as_bytes(), origin]),
         ));
     }
+    if let Ok(Some(errno)) = back {
+        shell.getcwd_error(b"cd", errno);
+    }
     shell.pinned = false;
     shell.checkpoint()?;
     let real = state::pwd_comsub(shell).unwrap_or_default();
@@ -430,5 +434,6 @@ pub fn open(shell: &mut Shell, context: &Context) -> Flow<()> {
     debug_assert!(paths::is_absolute(&file));
     shell.world.args.log_file.clone_from(&file);
     shell.log.file = file;
+    shell.place_label = None;
     go_back(shell, context, &origin)
 }

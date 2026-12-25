@@ -10,9 +10,11 @@
 //!   各所に安全の理由を書く。
 #![deny(unsafe_op_in_unsafe_fn)]
 
+use std::cell::RefCell;
 use std::ffi::CString;
 use std::io;
-use std::os::fd::{AsRawFd, BorrowedFd, FromRawFd, OwnedFd, RawFd};
+use std::os::fd::{AsFd, AsRawFd, BorrowedFd, FromRawFd, OwnedFd, RawFd};
+use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 
 /// 信号の扱い。exec で受け継げるのは既定と無視だけ。
@@ -125,6 +127,9 @@ pub mod errno {
     pub const EINVAL: i32 = libc::EINVAL;
     pub const EILSEQ: i32 = libc::EILSEQ;
 }
+
+/// パスの長さの上限(終わりの NUL を含む。Linux は 4096、Mac は 1024)。
+pub const PATH_MAX: usize = libc::PATH_MAX as usize;
 
 // ---- 起動の前の記録 ----
 
@@ -506,6 +511,62 @@ pub enum CwdFault {
     Stuck,
     /// 1 回目だけ、起動時のフォルダへ戻せない。
     StuckOnce,
+    /// Mac の `getcwd` のための子を作れない。`descend` で作った値にも届く。Linux でも同じ形で止まる。
+    Fork,
+    /// 次に移る先のフォルダが、差し替えられていたことにする。
+    Replaced,
+    /// 子を起動する直前の、親の照らしを飛ばす(照らした後に差し替えられたときと同じになる)。
+    Late,
+}
+
+/// 途中で気付いた、先へ進めない事情。初めの 1 つを覚えて残す(後の操作が成功しても消えない)。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Trouble {
+    /// 字で持つフォルダが、最初に確かめた物と違うか、確かめられない(値はその字)。
+    Replaced(Vec<u8>),
+    /// スレッドの cwd を外せなかった。
+    Stuck,
+}
+
+/// Mac: スレッドの cwd を移さずに持つフォルダ。読み取りで開ければ fd だけで持つ(差し替えの影響を受けない)。
+/// 開けないときは、`fd`(無ければプロセスの cwd)から順に入る字と、最初に入ったときの番号で持つ。
+#[cfg(any(test, target_os = "macos"))]
+#[derive(Debug)]
+struct Folder {
+    fd: Option<OwnedFd>,
+    steps: Vec<CString>,
+    id: (u64, u64),
+    /// 人に見せる字(操作には使わない)。
+    shown: Vec<u8>,
+}
+
+#[cfg(any(test, target_os = "macos"))]
+impl Folder {
+    fn by_text(&self) -> bool {
+        !self.steps.is_empty()
+    }
+
+    /// スレッドの cwd で入り、入った先の番号を照らす。1 階層ずつ入るので、字の長さの上限には当たらない。
+    fn enter(&self) -> io::Result<()> {
+        if let Some(fd) = &self.fd {
+            thread_cwd::enter_fd(fd.as_raw_fd())?;
+        }
+        for step in &self.steps {
+            thread_cwd::enter(step)?;
+        }
+        if current_id()? != self.id {
+            return Err(io::Error::from_raw_os_error(libc::ESTALE));
+        }
+        Ok(())
+    }
+}
+
+/// いま居るフォルダ(スレッドの cwd)の番号。検索の権限も要る。
+#[cfg(any(test, target_os = "macos"))]
+fn current_id() -> io::Result<(u64, u64)> {
+    let stat = rustix::fs::stat(".").map_err(os_error)?;
+    let stat = entry_stat(&stat);
+    Ok((stat.dev, stat.ino))
 }
 
 #[derive(Debug)]
@@ -516,14 +577,12 @@ enum Place {
     #[cfg(not(target_os = "macos"))]
     Held(OwnedFd),
     /// Mac: スレッドの cwd が移っている。
-    #[cfg(target_os = "macos")]
+    #[cfg(any(test, target_os = "macos"))]
     Thread,
-    /// Mac: 固定していないが、起動時の cwd とは別のフォルダに居る(字面。861 行で戻った先が別物だったとき)。
-    #[cfg(target_os = "macos")]
-    At(Vec<u8>),
-    /// Mac: `mkdir -p` の階層を下る別の値。開けたフォルダの fd と、読めずに開けなかった階層の字面(その fd から)。
-    #[cfg(target_os = "macos")]
-    Walk(Option<OwnedFd>, Vec<u8>),
+    /// Mac: 固定していないが、起動時の cwd とは別のフォルダに居る(861 行で戻った先が別物だったときと、`descend` で
+    /// 作った値)。
+    #[cfg(any(test, target_os = "macos"))]
+    Folder(Folder),
 }
 
 /// いま居るフォルダ。
@@ -535,6 +594,10 @@ pub struct Cwd {
     /// 外せなかった(以後は子を起動せず、相対のパスに触れない)。
     stuck: bool,
     fault: CwdFault,
+    /// 検査だけが使う: `Fork` の値を `descend` で受け継いだときの、下った先の字(ふだんは空)。
+    fault_name: Vec<u8>,
+    /// `descend` で作った値とも分け合う。
+    trouble: Rc<RefCell<Option<Trouble>>>,
 }
 
 /// 子の始めの cwd。
@@ -542,8 +605,9 @@ enum ChildDirectory {
     Inherit,
     #[cfg(not(target_os = "macos"))]
     Fd(RawFd),
-    #[cfg(target_os = "macos")]
-    Path(CString),
+    /// 開いた fd と、そこから入る字と、照らす番号(字が無ければ照らさない)。
+    #[cfg(any(test, target_os = "macos"))]
+    Folder(Option<RawFd>, Vec<CString>, (u64, u64)),
 }
 
 /// Mac のスレッドの cwd の関数(無ければ `None`)。
@@ -551,6 +615,15 @@ enum ChildDirectory {
 mod thread_cwd {
     use std::ffi::CStr;
     use std::io;
+
+    std::thread_local! {
+        /// このスレッドの cwd を移している間か。
+        static MOVED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    }
+
+    pub fn moved() -> bool {
+        MOVED.get()
+    }
 
     type Chdir = unsafe extern "C" fn(*const libc::c_char) -> libc::c_int;
     type Fchdir = unsafe extern "C" fn(libc::c_int) -> libc::c_int;
@@ -583,6 +656,18 @@ mod thread_cwd {
         if unsafe { chdir(name.as_ptr()) } != 0 {
             return Err(io::Error::last_os_error());
         }
+        MOVED.set(true);
+        Ok(())
+    }
+
+    /// 開いたフォルダへ入る。
+    pub fn enter_fd(fd: libc::c_int) -> io::Result<()> {
+        let (_, fchdir) = functions().ok_or_else(|| io::Error::from_raw_os_error(libc::ENOTSUP))?;
+        // SAFETY: 開いているフォルダの fd を渡す。変わるのは、このスレッドの cwd だけ。
+        if unsafe { fchdir(fd) } != 0 {
+            return Err(io::Error::last_os_error());
+        }
+        MOVED.set(true);
         Ok(())
     }
 
@@ -593,7 +678,53 @@ mod thread_cwd {
         if unsafe { fchdir(-1) } != 0 {
             return Err(io::Error::last_os_error());
         }
+        MOVED.set(false);
         Ok(())
+    }
+}
+
+/// Linux の単体テストだけ: 子のテスト実行物のプロセスの cwd で、Mac のスレッドの cwd の代わりをする。
+#[cfg(all(test, not(target_os = "macos")))]
+mod thread_cwd {
+    use super::os_error;
+    use std::ffi::CStr;
+    use std::io;
+    use std::os::fd::{BorrowedFd, OwnedFd};
+    use std::sync::Mutex;
+
+    /// 移る前のフォルダ(移している間だけ持つ)。
+    static START: Mutex<Option<OwnedFd>> = Mutex::new(None);
+
+    fn remember() -> io::Result<()> {
+        let mut start = START.lock().unwrap();
+        if start.is_none() {
+            let flags = rustix::fs::OFlags::PATH | rustix::fs::OFlags::CLOEXEC;
+            let open = rustix::fs::open(".", flags, rustix::fs::Mode::empty());
+            *start = Some(open.map_err(os_error)?);
+        }
+        Ok(())
+    }
+
+    pub fn moved() -> bool {
+        START.lock().unwrap().is_some()
+    }
+
+    pub fn enter(name: &CStr) -> io::Result<()> {
+        remember()?;
+        rustix::process::chdir(name).map_err(os_error)
+    }
+
+    pub fn enter_fd(fd: libc::c_int) -> io::Result<()> {
+        remember()?;
+        // SAFETY: 呼び出し側が持っている fd を、この呼び出しの間だけ借りる。
+        rustix::process::fchdir(unsafe { BorrowedFd::borrow_raw(fd) }).map_err(os_error)
+    }
+
+    pub fn leave() -> io::Result<()> {
+        match START.lock().unwrap().take() {
+            Some(start) => rustix::process::fchdir(start).map_err(os_error),
+            None => Ok(()),
+        }
     }
 }
 
@@ -601,6 +732,90 @@ impl Default for Cwd {
     fn default() -> Self {
         Self::startup()
     }
+}
+
+/// プロセスの cwd の `getcwd`。Linux は、長くて kernel が答えないときも、旧版(glibc)と同じく値を出す。
+pub fn getcwd() -> io::Result<Vec<u8>> {
+    let path = std::env::current_dir();
+    #[cfg(not(target_os = "macos"))]
+    return or_walk_up(path, rustix::fs::CWD);
+    #[cfg(target_os = "macos")]
+    path.map(|p| p.into_os_string().into_encoded_bytes())
+}
+
+/// kernel は、パスが 4096 バイト以上だと `ENAMETOOLONG` で答えない。そのときだけ、`start` から親をたどって組み立てる。
+#[cfg(not(target_os = "macos"))]
+fn or_walk_up(path: io::Result<std::path::PathBuf>, start: BorrowedFd<'_>) -> io::Result<Vec<u8>> {
+    match path {
+        Err(error) if error.raw_os_error() == Some(libc::ENAMETOOLONG) => walk_up(start),
+        path => path.map(|p| p.into_os_string().into_encoded_bytes()),
+    }
+}
+
+/// glibc 2.39 の `generic_getcwd`(`sysdeps/posix/getcwd.c`)と同じ手順。`..` を順に開き、番号が同じフォルダの名前を親の
+/// 一覧から探す。親を読めない・検索できないとき、名前が見つからないときの失敗の番号も同じになる。musl の `getcwd` には、
+/// この続きが無い。
+#[cfg(not(target_os = "macos"))]
+fn walk_up(start: BorrowedFd<'_>) -> io::Result<Vec<u8>> {
+    use rustix::fs::{AtFlags, Dir, FileType, Mode, OFlags};
+    let no_follow = AtFlags::SYMLINK_NOFOLLOW;
+    let stat = rustix::fs::statat(start, ".", no_follow).map_err(os_error)?;
+    let mut this = (stat.st_dev, stat.st_ino);
+    let stat = rustix::fs::lstat("/").map_err(os_error)?;
+    let root = (stat.st_dev, stat.st_ino);
+    let mut names: Vec<Vec<u8>> = Vec::new();
+    let mut below: Option<Dir> = None;
+    while this != root {
+        let from = match &below {
+            Some(dir) => dir.fd().map_err(os_error)?,
+            None => start,
+        };
+        let flags = OFlags::RDONLY | OFlags::CLOEXEC;
+        let parent = rustix::fs::openat(from, "..", flags, Mode::empty()).map_err(os_error)?;
+        let stat = rustix::fs::fstat(&parent).map_err(os_error)?;
+        let above = (stat.st_dev, stat.st_ino);
+        let mut dir = Dir::new(parent).map_err(os_error)?;
+        // 始めは、一覧の番号が同じ物だけを見る。マウント点では一覧の番号が違うので、全部を見る。それでも見つからなければ、
+        // 初めに戻して全部を見る。
+        let mut by_listed = true;
+        let name = loop {
+            let entry = match dir.read() {
+                Some(entry) => entry.map_err(os_error)?,
+                None if by_listed => {
+                    by_listed = false;
+                    dir.rewind();
+                    continue;
+                }
+                None => return Err(io::Error::from_raw_os_error(libc::ENOENT)),
+            };
+            let name = entry.file_name();
+            if matches!(name.to_bytes(), b"." | b"..")
+                || (by_listed && entry.ino() != this.1 && above.0 == this.0)
+            {
+                continue;
+            }
+            // 見られない物は飛ばす(探している物なら、最後まで見つからない)。
+            let found = rustix::fs::statat(dir.fd().map_err(os_error)?, name, no_follow);
+            if found.is_ok_and(|stat| {
+                FileType::from_raw_mode(stat.st_mode) == FileType::Directory
+                    && (stat.st_dev, stat.st_ino) == this
+            }) {
+                break name.to_bytes().to_vec();
+            }
+        };
+        names.push(name);
+        this = above;
+        below = Some(dir);
+    }
+    if names.is_empty() {
+        return Ok(b"/".to_vec());
+    }
+    Ok(names
+        .iter()
+        .rev()
+        .flat_map(|name| [b"/".as_slice(), name])
+        .collect::<Vec<_>>()
+        .concat())
 }
 
 impl Cwd {
@@ -615,6 +830,8 @@ impl Cwd {
             start,
             stuck: false,
             fault: CwdFault::None,
+            fault_name: Vec::new(),
+            trouble: Rc::default(),
         }
     }
 
@@ -640,27 +857,56 @@ impl Cwd {
 
     /// 外せなかったか。
     pub fn is_stuck(&self) -> bool {
-        self.stuck
+        self.stuck || *self.trouble.borrow() == Some(Trouble::Stuck)
+    }
+
+    /// 覚えた、先へ進めない事情(`descend` で作った値で気付いた物も含む)。
+    pub fn trouble(&self) -> Option<Trouble> {
+        self.trouble.borrow().clone()
+    }
+
+    fn note(&self, found: Trouble) {
+        let mut trouble = self.trouble.borrow_mut();
+        if trouble.is_none() || found == Trouble::Stuck {
+            *trouble = Some(found);
+        }
+    }
+
+    /// 読めないフォルダを字と番号で持っているか(Mac だけ)。
+    pub fn held_by_text(&self) -> bool {
+        #[cfg(any(test, target_os = "macos"))]
+        if let Place::Folder(folder) = &self.place {
+            return folder.by_text();
+        }
+        false
+    }
+
+    /// 字で持つフォルダに入って、番号を照らす(ほかの持ち方なら何もしない)。違えば `trouble` に残る。
+    pub fn verify(&self) -> io::Result<()> {
+        #[cfg(any(test, target_os = "macos"))]
+        if let Place::Folder(folder) = &self.place
+            && folder.by_text()
+        {
+            return self.inside(folder, || Ok(()));
+        }
+        Ok(())
     }
 
     /// 固定している間か(Mac では、この間は子を起動しない)。
     pub fn thread_moved(&self) -> bool {
-        #[cfg(target_os = "macos")]
-        {
-            matches!(self.place, Place::Thread)
+        #[cfg(any(test, target_os = "macos"))]
+        if matches!(self.place, Place::Thread) {
+            return true;
         }
-        #[cfg(not(target_os = "macos"))]
-        {
-            false
-        }
+        false
     }
 
     /// 相対の名前を操作できるか(外せなかった後は、絶対のパスだけ)。
     pub fn can_touch(&self, name: &[u8]) -> bool {
-        !self.stuck || name.first() == Some(&b'/')
+        !self.is_stuck() || name.first() == Some(&b'/')
     }
 
-    /// OS へ渡す (フォルダ, 名前)。
+    /// OS へ渡す (フォルダ, 名前)。字で持つフォルダからの相対の名前は渡せない(`run` か `enter` を使う)。
     pub fn at<'a>(
         &'a self,
         name: &'a [u8],
@@ -672,25 +918,71 @@ impl Cwd {
             Place::Startup => (None, name.into()),
             #[cfg(not(target_os = "macos"))]
             Place::Held(fd) => (Some(std::os::fd::AsFd::as_fd(fd)), name.into()),
-            #[cfg(target_os = "macos")]
+            #[cfg(any(test, target_os = "macos"))]
             Place::Thread => (None, name.into()),
-            #[cfg(target_os = "macos")]
-            Place::At(base) => {
-                if name.first() == Some(&b'/') || name.is_empty() {
-                    (None, name.into())
-                } else {
-                    (None, [base.as_slice(), b"/", name].concat().into())
+            #[cfg(any(test, target_os = "macos"))]
+            Place::Folder(folder) => {
+                if folder.by_text() && name.first() != Some(&b'/') {
+                    return Err(io::Error::from_raw_os_error(libc::ESTALE));
                 }
+                (folder.fd.as_ref().map(AsFd::as_fd), name.into())
             }
-            #[cfg(target_os = "macos")]
-            Place::Walk(dir, prefix) => {
-                let dir = dir.as_ref().map(std::os::fd::AsFd::as_fd);
-                if prefix.is_empty() || name.first() == Some(&b'/') || name.is_empty() {
-                    (dir, name.into())
-                } else {
-                    (dir, [prefix.as_slice(), b"/", name].concat().into())
-                }
-            }
+        })
+    }
+
+    /// `name` に 1 つの操作をする。字で持つフォルダからの相対の名前なら、入って番号を照らしてから操作し、外す。
+    fn run<T>(
+        &self,
+        name: &[u8],
+        operate: impl FnOnce(BorrowedFd<'_>, &[u8]) -> io::Result<T>,
+    ) -> io::Result<T> {
+        #[cfg(any(test, target_os = "macos"))]
+        if let Place::Folder(folder) = &self.place
+            && folder.by_text()
+            && name.first() != Some(&b'/')
+        {
+            return self.inside(folder, || operate(rustix::fs::CWD, name));
+        }
+        let (dir, path) = self.at(name)?;
+        operate(dir.unwrap_or(rustix::fs::CWD), &path)
+    }
+
+    /// Mac: スレッドの cwd を移す 1 つの操作。終わったら必ず外す。すでに移している間は、固定を壊さないように断る。
+    #[cfg(any(test, target_os = "macos"))]
+    fn moving<T>(&self, text: &[u8], work: impl FnOnce() -> io::Result<T>) -> io::Result<T> {
+        if self.is_stuck() {
+            return Err(io::Error::from_raw_os_error(libc::EPERM));
+        }
+        if thread_cwd::moved() || !self.can_pin() {
+            self.note(Trouble::Replaced(text.to_vec()));
+            return Err(io::Error::from_raw_os_error(libc::ENOTSUP));
+        }
+        let result = work();
+        let left = if thread_cwd::moved() {
+            thread_cwd::leave()
+        } else {
+            Ok(())
+        };
+        if left.is_err() || self.fault == CwdFault::Stuck {
+            self.note(Trouble::Stuck);
+            return Err(io::Error::from_raw_os_error(libc::EIO));
+        }
+        result
+    }
+
+    /// Mac: 持っているフォルダに入り、番号を照らしてから操作する。入れないか違えば、覚えて失敗する。
+    #[cfg(any(test, target_os = "macos"))]
+    fn inside<T>(&self, folder: &Folder, work: impl FnOnce() -> io::Result<T>) -> io::Result<T> {
+        self.moving(&folder.shown, || {
+            self.enter_folder(folder)?;
+            work()
+        })
+    }
+
+    #[cfg(any(test, target_os = "macos"))]
+    fn enter_folder(&self, folder: &Folder) -> io::Result<()> {
+        folder.enter().inspect_err(|_| {
+            self.note(Trouble::Replaced(folder.shown.clone()));
         })
     }
 
@@ -703,67 +995,154 @@ impl Cwd {
         }
         #[cfg(target_os = "macos")]
         {
-            let path = {
-                let (_, path) = self.at(name)?;
-                c_string(&path)?
-            };
-            thread_cwd::enter(&path)?;
-            self.place = Place::Thread;
-            // Linux の経路と同じく、入った所の検索の権限を確かめる。
-            rustix::fs::stat(".").map_err(os_error)?;
-            Ok(())
+            self.enter_thread(name)
         }
     }
 
-    /// ここから 1 つ下った別の値を作る(`mkdir -p` の階層。居るフォルダは変えない)。`follow` が偽なら、名前が
-    /// symlink のとき失敗する。Mac は、スレッドの cwd を移さない。
+    /// Mac の `enter`。
+    #[cfg(any(test, target_os = "macos"))]
+    fn enter_thread(&mut self, name: &[u8]) -> io::Result<()> {
+        if !self.can_touch(name) {
+            return Err(io::Error::from_raw_os_error(libc::EPERM));
+        }
+        let path = c_string(name)?;
+        let pinned = matches!(self.place, Place::Thread);
+        let entered = match &self.place {
+            Place::Folder(folder) if name.first() != Some(&b'/') => self.enter_folder(folder),
+            _ => Ok(()),
+        }
+        .and_then(|()| thread_cwd::enter(&path));
+        if let Err(error) = entered {
+            // 居る所は変えない(持っているフォルダへ入っただけなら、外す)。
+            if !pinned && thread_cwd::moved() && thread_cwd::leave().is_err() {
+                self.note(Trouble::Stuck);
+            }
+            return Err(error);
+        }
+        self.place = Place::Thread;
+        // Linux の経路と同じく、入った所の検索の権限を確かめる。
+        current_id().map(|_| ())
+    }
+
+    /// ここから `name` へ移った別の値を作る(`mkdir -p` の階層と、サブシェルの `cd`。居るフォルダは変えない)。
+    /// `follow` が偽なら、名前が symlink のとき失敗する。Mac がスレッドの cwd を移すのは、読めないフォルダに入って
+    /// 番号を見る間だけ。
     pub fn descend(&self, name: &[u8], follow: bool) -> io::Result<Self> {
+        if self.fault == CwdFault::Replaced {
+            self.note(Trouble::Replaced(name.to_vec()));
+            return Err(io::Error::from_raw_os_error(libc::ESTALE));
+        }
         #[cfg(not(target_os = "macos"))]
         let place = Place::Held(self.open_search(name, follow)?);
         #[cfg(target_os = "macos")]
-        let place = self.walk(name, follow)?;
-        Ok(Self {
+        let place = Place::Folder(self.hold(name, follow)?);
+        let mut moved = self.descended(place);
+        if self.fault == CwdFault::Fork {
+            moved.fault = CwdFault::Fork;
+            moved.fault_name = name.to_vec();
+        }
+        Ok(moved)
+    }
+
+    fn descended(&self, place: Place) -> Self {
+        Self {
             place,
             start: None,
             stuck: false,
             fault: CwdFault::None,
-        })
+            fault_name: Vec::new(),
+            trouble: Rc::clone(&self.trouble),
+        }
     }
 
     /// Mac の `descend`: フォルダを開いて fd を持つ(後から上の階層を差し替えられても、下る先は変わらない)。
-    /// 読み取り権限が無くて開けないときだけ、種類と検索の権限を確かめて字面で持つ。
-    #[cfg(target_os = "macos")]
-    fn walk(&self, name: &[u8], follow: bool) -> io::Result<Place> {
-        let (dir, path) = self.at(name)?;
-        let base = dir.unwrap_or(rustix::fs::CWD);
+    /// 読み取り権限が無くて開けないときだけ、字と番号で持つ。
+    #[cfg(any(test, target_os = "macos"))]
+    fn hold(&self, name: &[u8], follow: bool) -> io::Result<Folder> {
         let mut flags = rustix::fs::OFlags::RDONLY
             | rustix::fs::OFlags::DIRECTORY
             | rustix::fs::OFlags::CLOEXEC;
         if !follow {
             flags |= rustix::fs::OFlags::NOFOLLOW;
         }
-        match rustix::fs::openat(base, &*path, flags, rustix::fs::Mode::empty()) {
+        let opened = self.run(name, |dir, name| {
+            rustix::fs::openat(dir, name, flags, rustix::fs::Mode::empty()).map_err(os_error)
+        });
+        match opened {
             Ok(fd) => {
-                rustix::fs::statat(&fd, ".", rustix::fs::AtFlags::empty()).map_err(os_error)?;
-                Ok(Place::Walk(Some(fd), Vec::new()))
+                let stat =
+                    rustix::fs::statat(&fd, ".", rustix::fs::AtFlags::empty()).map_err(os_error)?;
+                let stat = entry_stat(&stat);
+                Ok(Folder {
+                    fd: Some(fd),
+                    steps: Vec::new(),
+                    id: (stat.dev, stat.ino),
+                    shown: self.shown(name),
+                })
             }
-            Err(rustix::io::Errno::ACCESS) => {
-                let look = if follow {
-                    rustix::fs::AtFlags::empty()
-                } else {
-                    rustix::fs::AtFlags::SYMLINK_NOFOLLOW
-                };
-                let stat = rustix::fs::statat(base, &*path, look).map_err(os_error)?;
-                if entry_stat(&stat).kind != EntryKind::Directory {
+            Err(error) if matches!(error.raw_os_error(), Some(libc::EACCES | libc::EPERM)) => {
+                self.hold_by_text(name, follow)
+            }
+            Err(error) => Err(error),
+        }
+    }
+
+    /// ここから見た `name` の、人に見せる字。
+    #[cfg(any(test, target_os = "macos"))]
+    fn shown(&self, name: &[u8]) -> Vec<u8> {
+        match &self.place {
+            Place::Folder(folder) if name.first() != Some(&b'/') => {
+                [folder.shown.as_slice(), b"/", name].concat()
+            }
+            _ => name.to_vec(),
+        }
+    }
+
+    /// 読めないフォルダに入って番号を取り、字と一緒に持つ。番号は、入った先の `.` から取る。
+    #[cfg(any(test, target_os = "macos"))]
+    fn hold_by_text(&self, name: &[u8], follow: bool) -> io::Result<Folder> {
+        let step = c_string(name)?;
+        let base = match &self.place {
+            Place::Folder(folder) if name.first() != Some(&b'/') => Some(folder),
+            _ => None,
+        };
+        let shown = self.shown(name);
+        let id = self.moving(&shown, || {
+            if let Some(base) = base {
+                self.enter_folder(base)?;
+            }
+            // リンクを辿らないときは、名前そのものの番号と、入った先の番号が同じことを確かめる。
+            let named = if follow {
+                None
+            } else {
+                let stat = rustix::fs::lstat(step.as_c_str()).map_err(os_error)?;
+                let stat = entry_stat(&stat);
+                if stat.kind != EntryKind::Directory {
                     return Err(io::Error::from_raw_os_error(libc::ENOTDIR));
                 }
-                let inside = [&*path, b"/."].concat();
-                rustix::fs::statat(base, inside, rustix::fs::AtFlags::empty()).map_err(os_error)?;
-                let dir = dir.map(|fd| fd.try_clone_to_owned()).transpose()?;
-                Ok(Place::Walk(dir, path.into_owned()))
+                Some((stat.dev, stat.ino))
+            };
+            thread_cwd::enter(&step)?;
+            let id = current_id()?;
+            if named.is_some_and(|named| named != id) {
+                self.note(Trouble::Replaced(shown.clone()));
+                return Err(io::Error::from_raw_os_error(libc::ESTALE));
             }
-            Err(error) => Err(os_error(error)),
+            Ok(id)
+        })?;
+        let mut fd = None;
+        let mut steps = Vec::new();
+        if let Some(base) = base {
+            fd = base.fd.as_ref().map(OwnedFd::try_clone).transpose()?;
+            steps.clone_from(&base.steps);
         }
+        steps.push(step);
+        Ok(Folder {
+            fd,
+            steps,
+            id,
+            shown,
+        })
     }
 
     /// `O_PATH` で開き、検索の権限を確かめる(`O_PATH` の open は、開くフォルダ自身の検索の権限を見ない)。
@@ -786,20 +1165,6 @@ impl Cwd {
         Ok(fd)
     }
 
-    /// `chdir` できるフォルダか(できれば OS へ渡す字面)。
-    #[cfg(target_os = "macos")]
-    fn searchable(&self, name: &[u8]) -> io::Result<Vec<u8>> {
-        let (_, path) = self.at(name)?;
-        let path = path.into_owned();
-        let stat = rustix::fs::stat(path.as_slice()).map_err(os_error)?;
-        if entry_stat(&stat).kind != EntryKind::Directory {
-            return Err(io::Error::from_raw_os_error(libc::ENOTDIR));
-        }
-        // フォルダの中の `.` を調べられれば、検索の権限がある。
-        rustix::fs::stat([path.as_slice(), b"/."].concat()).map_err(os_error)?;
-        Ok(path)
-    }
-
     /// 起動時の cwd へ戻る(861 行の `cd "$ORIG_PWD"` の `chdir`)。`name` が起動時のフォルダと別の物なら、
     /// そこに居ることにする(旧版と同じ)。固定は、どちらでも外す。外せなければ `is_stuck` が真になる。
     pub fn return_to(&mut self, name: &[u8]) -> io::Result<()> {
@@ -815,25 +1180,52 @@ impl Cwd {
         }
         #[cfg(target_os = "macos")]
         {
-            let path = self.searchable(name)?;
-            let stat = entry_stat(&rustix::fs::stat(path.as_slice()).map_err(os_error)?);
-            self.release()?;
-            if self.start != Some((stat.dev, stat.ino)) {
-                self.place = Place::At(path);
-            }
-            Ok(())
+            self.return_by_thread(name)
         }
+    }
+
+    /// Mac の `return_to`: 入った先の番号を見てから外す。起動時と別の物なら、読み取りで開いた fd で持つ。開けない
+    /// ときだけ、字と番号で持つ。
+    #[cfg(any(test, target_os = "macos"))]
+    fn return_by_thread(&mut self, name: &[u8]) -> io::Result<()> {
+        if !self.can_pin() {
+            // 入って確かめられない(固定もしていない)。起動時のフォルダと同じ物のときだけ成功にする。
+            let inside = [name, b"/."].concat();
+            let stat = entry_stat(&rustix::fs::stat(inside).map_err(os_error)?);
+            self.release()?;
+            if self.start == Some((stat.dev, stat.ino)) {
+                return Ok(());
+            }
+            self.note(Trouble::Replaced(name.to_vec()));
+            return Err(io::Error::from_raw_os_error(libc::ENOTSUP));
+        }
+        let step = c_string(name)?;
+        self.enter_thread(name)?;
+        let id = current_id()?;
+        let flags = rustix::fs::OFlags::RDONLY | rustix::fs::OFlags::CLOEXEC;
+        let fd = rustix::fs::open(".", flags, rustix::fs::Mode::empty()).ok();
+        self.release()?;
+        if self.start != Some(id) {
+            let steps = if fd.is_some() { Vec::new() } else { vec![step] };
+            self.place = Place::Folder(Folder {
+                fd,
+                steps,
+                id,
+                shown: name.to_vec(),
+            });
+        }
+        Ok(())
     }
 
     /// 固定を外す。外せなければ、以後は相対のパスに触れない。
     pub fn release(&mut self) -> io::Result<()> {
-        #[cfg(target_os = "macos")]
+        #[cfg(any(test, target_os = "macos"))]
         let left = if matches!(self.place, Place::Thread) {
             thread_cwd::leave()
         } else {
             Ok(())
         };
-        #[cfg(not(target_os = "macos"))]
+        #[cfg(not(any(test, target_os = "macos")))]
         let left: io::Result<()> = Ok(());
         let left = match self.fault {
             CwdFault::Stuck => Err(io::Error::from_raw_os_error(libc::EIO)),
@@ -841,7 +1233,7 @@ impl Cwd {
                 self.fault = CwdFault::None;
                 Err(io::Error::from_raw_os_error(libc::EIO))
             }
-            CwdFault::None | CwdFault::Missing => left,
+            _ => left,
         };
         if left.is_err() {
             self.stuck = true;
@@ -856,78 +1248,109 @@ impl Cwd {
         !matches!(self.place, Place::Startup)
     }
 
-    /// `getcwd`。
+    /// `getcwd`。`descend` で作った値では、そのフォルダへ移ったときの値(パスから引き直さないので、親に検索の権限が
+    /// 無くても、旧版の `getcwd` と同じ値か同じ失敗になる)。
     pub fn path(&self) -> io::Result<Vec<u8>> {
-        use std::os::unix::ffi::OsStrExt;
-        if self.stuck {
+        if self.is_stuck() {
             return Err(io::Error::from_raw_os_error(libc::EPERM));
         }
         match &self.place {
+            #[cfg(not(target_os = "macos"))]
+            Place::Held(_) if self.fault == CwdFault::Fork => {
+                self.note(Trouble::Replaced(self.fault_name.clone()));
+                Err(io::Error::from_raw_os_error(libc::ESTALE))
+            }
             #[cfg(not(target_os = "macos"))]
             Place::Held(fd) => {
                 let stat = rustix::fs::fstat(fd).map_err(os_error)?;
                 if stat.st_nlink == 0 {
                     return Err(io::Error::from_raw_os_error(libc::ENOENT));
                 }
-                std::fs::read_link(format!("/proc/self/fd/{}", fd.as_raw_fd()))
-                    .map(|p| p.as_os_str().as_bytes().to_vec())
+                let link = std::fs::read_link(format!("/proc/self/fd/{}", fd.as_raw_fd()));
+                or_walk_up(link, fd.as_fd())
             }
-            #[cfg(target_os = "macos")]
-            Place::At(base) => std::fs::canonicalize(std::ffi::OsStr::from_bytes(base))
-                .map(|p| p.as_os_str().as_bytes().to_vec()),
-            #[cfg(target_os = "macos")]
-            Place::Walk(..) => Err(io::Error::from_raw_os_error(libc::ENOTSUP)),
-            _ => std::env::current_dir().map(|p| p.as_os_str().as_bytes().to_vec()),
+            #[cfg(any(test, target_os = "macos"))]
+            Place::Folder(folder) => self.getcwd_in_child(folder),
+            _ => getcwd(),
+        }
+    }
+
+    /// Mac: 持っているフォルダの `getcwd`。旧版の `$(…)` と同じく、fork した子の中で移って本物を呼ぶ(スレッドの cwd は
+    /// 移さない)。移れない・番号が違う・子を作れない・子の答えが欠けた・バッファーの上限を超えたときは、確かめられない物として覚える
+    /// (値が無いまま先へ進まず、外へ書かずに止まる)。`Err` で覚えが無いのは、本物の `getcwd` の失敗だけ。
+    #[cfg(any(test, target_os = "macos"))]
+    fn getcwd_in_child(&self, folder: &Folder) -> io::Result<Vec<u8>> {
+        self.getcwd_with(folder, GETCWD_SIZES)
+    }
+
+    /// `sizes` は、子へ渡すバッファーの (始めの大きさ, 上限)。足りないとき(`ERANGE`)だけ、倍にしてやり直す。
+    #[cfg(any(test, target_os = "macos"))]
+    fn getcwd_with(&self, folder: &Folder, sizes: (usize, usize)) -> io::Result<Vec<u8>> {
+        let (mut size, limit) = sizes;
+        let answer = loop {
+            // 固定している間は子を作らない(スレッドの cwd が子へ渡る)。別のスレッドが居るか数えられないときも
+            // 作らない(`answer_in_child` の安全の理由)。
+            if thread_cwd::moved() || self.fault == CwdFault::Fork || thread_count() != Some(1) {
+                break None;
+            }
+            match ask_child(folder, size) {
+                Ok(Some(Err(libc::ERANGE))) if size < limit => {
+                    size = size.saturating_mul(2).min(limit);
+                }
+                Ok(Some(Err(libc::ERANGE))) | Ok(None) | Err(_) => break None,
+                Ok(Some(result)) => break Some(result),
+            }
+        };
+        match answer {
+            Some(result) => result.map_err(io::Error::from_raw_os_error),
+            None => {
+                self.note(Trouble::Replaced(folder.shown.clone()));
+                Err(io::Error::from_raw_os_error(libc::ESTALE))
+            }
         }
     }
 
     /// `stat`(`follow`)か `lstat`。
     pub fn stat(&self, name: &[u8], follow: bool) -> io::Result<EntryStat> {
-        let (dir, path) = self.at(name)?;
         let flags = if follow {
             rustix::fs::AtFlags::empty()
         } else {
             rustix::fs::AtFlags::SYMLINK_NOFOLLOW
         };
-        rustix::fs::statat(dir.unwrap_or(rustix::fs::CWD), &*path, flags)
-            .map(|stat| entry_stat(&stat))
-            .map_err(os_error)
+        self.run(name, |dir, name| {
+            rustix::fs::statat(dir, name, flags)
+                .map(|stat| entry_stat(&stat))
+                .map_err(os_error)
+        })
     }
 
     /// 実効の uid での可否(`effective_access` と同じ)。
     pub fn access(&self, name: &[u8], mode: Access) -> bool {
-        let Ok((dir, path)) = self.at(name) else {
-            return false;
-        };
-        let Ok(path) = CString::new(&*path) else {
-            return false;
-        };
-        let dir = dir.map_or(libc::AT_FDCWD, |fd| fd.as_raw_fd());
-        // SAFETY: 開いているフォルダの fd か AT_FDCWD と、NUL で終わるパスを渡す。
-        unsafe { libc::faccessat(dir, path.as_ptr(), mode.raw(), libc::AT_EACCESS) == 0 }
+        self.run(name, |dir, name| {
+            let path = c_string(name)?;
+            // SAFETY: 開いているフォルダの fd か AT_FDCWD と、NUL で終わるパスを渡す。
+            let code = unsafe {
+                libc::faccessat(dir.as_raw_fd(), path.as_ptr(), mode.raw(), libc::AT_EACCESS)
+            };
+            Ok(code == 0)
+        })
+        .unwrap_or(false)
     }
 
     /// `mkdir`(umask が効く)。
     pub fn mkdir(&self, name: &[u8], mode: u32) -> io::Result<()> {
-        let (dir, path) = self.at(name)?;
-        rustix::fs::mkdirat(
-            dir.unwrap_or(rustix::fs::CWD),
-            &*path,
-            rustix::fs::Mode::from_raw_mode(mode as rustix::fs::RawMode),
-        )
-        .map_err(os_error)
+        let mode = rustix::fs::Mode::from_raw_mode(mode as rustix::fs::RawMode);
+        self.run(name, |dir, name| {
+            rustix::fs::mkdirat(dir, name, mode).map_err(os_error)
+        })
     }
 
     /// `chmod`(リンクを辿る)。
     pub fn chmod(&self, name: &[u8], mode: u32) -> io::Result<()> {
-        let (dir, path) = self.at(name)?;
-        rustix::fs::chmodat(
-            dir.unwrap_or(rustix::fs::CWD),
-            &*path,
-            rustix::fs::Mode::from_raw_mode(mode as rustix::fs::RawMode),
-            rustix::fs::AtFlags::empty(),
-        )
-        .map_err(os_error)
+        let mode = rustix::fs::Mode::from_raw_mode(mode as rustix::fs::RawMode);
+        self.run(name, |dir, name| {
+            rustix::fs::chmodat(dir, name, mode, rustix::fs::AtFlags::empty()).map_err(os_error)
+        })
     }
 
     /// ログを開く(bash の `>` の `open`。`O_TRUNC` は付けない)。1 回だけ呼び、`EINTR` でもやり直さない
@@ -938,48 +1361,45 @@ impl Cwd {
         if exclusive {
             flags |= rustix::fs::OFlags::EXCL;
         }
-        let (dir, path) = self.at(name)?;
-        rustix::fs::openat(
-            dir.unwrap_or(rustix::fs::CWD),
-            &*path,
-            flags,
-            rustix::fs::Mode::from_raw_mode(0o666),
-        )
-        .map_err(os_error)
+        self.run(name, |dir, name| {
+            rustix::fs::openat(dir, name, flags, rustix::fs::Mode::from_raw_mode(0o666))
+                .map_err(os_error)
+        })
     }
 
     /// `< <パス>` の `open`。
     pub fn open_read(&self, name: &[u8]) -> io::Result<OwnedFd> {
-        let (dir, path) = self.at(name)?;
-        rustix::fs::openat(
-            dir.unwrap_or(rustix::fs::CWD),
-            &*path,
-            rustix::fs::OFlags::RDONLY | rustix::fs::OFlags::CLOEXEC,
-            rustix::fs::Mode::empty(),
-        )
-        .map_err(os_error)
+        let flags = rustix::fs::OFlags::RDONLY | rustix::fs::OFlags::CLOEXEC;
+        self.run(name, |dir, name| {
+            rustix::fs::openat(dir, name, flags, rustix::fs::Mode::empty()).map_err(os_error)
+        })
     }
 
     /// 子の始めの cwd。スレッドの cwd を移している間と、外せなかった後は、起動させない。
     fn child_directory(&self) -> io::Result<ChildDirectory> {
-        if self.stuck {
+        if self.is_stuck() {
             return Err(io::Error::from_raw_os_error(libc::EPERM));
+        }
+        if self.fault != CwdFault::Late {
+            self.verify()?;
         }
         match &self.place {
             Place::Startup => Ok(ChildDirectory::Inherit),
             #[cfg(not(target_os = "macos"))]
             Place::Held(fd) => Ok(ChildDirectory::Fd(fd.as_raw_fd())),
-            #[cfg(target_os = "macos")]
+            #[cfg(any(test, target_os = "macos"))]
             Place::Thread => Err(io::Error::from_raw_os_error(libc::EPERM)),
-            #[cfg(target_os = "macos")]
-            Place::At(path) => Ok(ChildDirectory::Path(c_string(path)?)),
-            #[cfg(target_os = "macos")]
-            Place::Walk(..) => Err(io::Error::from_raw_os_error(libc::ENOTSUP)),
+            #[cfg(any(test, target_os = "macos"))]
+            Place::Folder(folder) => Ok(ChildDirectory::Folder(
+                folder.fd.as_ref().map(AsRawFd::as_raw_fd),
+                folder.steps.clone(),
+                folder.id,
+            )),
         }
     }
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(any(test, target_os = "macos"))]
 impl Drop for Cwd {
     fn drop(&mut self) {
         // `release` を通らない抜け方でも、スレッドの cwd を残さない。
@@ -1139,18 +1559,25 @@ pub fn spawn(spec: &Spawn<'_>) -> io::Result<Child> {
             return Err(io::Error::last_os_error());
         }
     }
+    // 持っているフォルダへ子が入れたかを知らせるパイプ(入れなければ 1 バイト書く)。fd で持つときも、後から検索の
+    // 権限を外されると入れない。
+    #[cfg(any(test, target_os = "macos"))]
+    let report = match &directory {
+        ChildDirectory::Folder(..) => match close_on_exec_pipe() {
+            Ok(report) => Some(report),
+            Err(error) => {
+                close_pipe(pipe_fds);
+                return Err(error);
+            }
+        },
+        _ => None,
+    };
     // SAFETY: このプロセスはスレッドを 1 つしか持たない。子は下の非同期信号安全な呼出しだけを行い、
     // 確保をしない(引数は fork の前に用意した)。
     let pid = unsafe { libc::fork() };
     if pid < 0 {
         let error = io::Error::last_os_error();
-        if spec.stdout == ChildOut::Pipe {
-            // SAFETY: 上で開いた 2 つの fd を閉じる。
-            unsafe {
-                libc::close(pipe_fds[0]);
-                libc::close(pipe_fds[1]);
-            }
-        }
+        close_pipe(pipe_fds);
         return Err(error);
     }
     if pid == 0 {
@@ -1160,11 +1587,19 @@ pub fn spawn(spec: &Spawn<'_>) -> io::Result<Child> {
                 ChildDirectory::Inherit => 0,
                 #[cfg(not(target_os = "macos"))]
                 ChildDirectory::Fd(fd) => libc::fchdir(*fd),
-                #[cfg(target_os = "macos")]
-                ChildDirectory::Path(path) => libc::chdir(path.as_ptr()),
+                #[cfg(any(test, target_os = "macos"))]
+                ChildDirectory::Folder(fd, steps, id) => enter_in_child(*fd, steps, *id),
             };
             if entered != 0 {
+                #[cfg(any(test, target_os = "macos"))]
+                if let Some((_, write)) = &report {
+                    libc::write(write.as_raw_fd(), c"!".as_ptr().cast(), 1);
+                }
                 libc::_exit(126);
+            }
+            #[cfg(any(test, target_os = "macos"))]
+            if let Some((_, write)) = &report {
+                libc::close(write.as_raw_fd());
             }
             if let Some(fd) = stdin {
                 if fd == 0 {
@@ -1223,7 +1658,310 @@ pub fn spawn(spec: &Spawn<'_>) -> io::Result<Child> {
     } else {
         None
     };
+    #[cfg(any(test, target_os = "macos"))]
+    if let Some((read, write)) = report {
+        drop(write);
+        let mut byte = [0u8];
+        let failed = loop {
+            match read_once(read.as_fd(), &mut byte) {
+                Err(error) if error.raw_os_error() == Some(libc::EINTR) => {}
+                Ok(0) => break false,
+                Ok(_) | Err(_) => break true,
+            }
+        };
+        if failed {
+            // 子は何も起動せずに終わる。
+            while wait_once(pid).is_err_and(|error| error.raw_os_error() == Some(libc::EINTR)) {}
+            if let Some(cwd) = spec.directory
+                && let Place::Folder(folder) = &cwd.place
+            {
+                cwd.note(Trouble::Replaced(folder.shown.clone()));
+            }
+            return Err(io::Error::from_raw_os_error(libc::ESTALE));
+        }
+    }
     Ok(Child { pid, stdout })
+}
+
+/// `pipe` の 2 つの fd を閉じる(開いていなければ何もしない)。
+fn close_pipe(fds: [libc::c_int; 2]) {
+    for fd in fds.into_iter().filter(|fd| *fd >= 0) {
+        // SAFETY: `spawn` が開いて、まだ誰にも渡していない fd を閉じる。
+        unsafe { libc::close(fd) };
+    }
+}
+
+/// exec で閉じるパイプ(読み口, 書き口)。
+#[cfg(any(test, target_os = "macos"))]
+fn close_on_exec_pipe() -> io::Result<(OwnedFd, OwnedFd)> {
+    let mut fds = [-1 as libc::c_int; 2];
+    // SAFETY: 2 つの fd を受ける配列を渡す。成功したら、その 2 つを所有する。
+    let (read, write) = unsafe {
+        if libc::pipe(fds.as_mut_ptr()) != 0 {
+            return Err(io::Error::last_os_error());
+        }
+        (OwnedFd::from_raw_fd(fds[0]), OwnedFd::from_raw_fd(fds[1]))
+    };
+    for fd in [&read, &write] {
+        rustix::io::fcntl_setfd(fd, rustix::io::FdFlags::CLOEXEC).map_err(os_error)?;
+    }
+    Ok((read, write))
+}
+
+/// fork の後の子が、持っているフォルダへ入る。字で入ったら `.` の番号を照らす。入れなければ 0 以外。
+///
+/// # Safety
+/// fork の後の子だけが呼ぶ。非同期信号安全な呼出しだけを行い、確保をしない。
+#[cfg(any(test, target_os = "macos"))]
+unsafe fn enter_in_child(fd: Option<RawFd>, steps: &[CString], id: (u64, u64)) -> libc::c_int {
+    // SAFETY: 開いている fd と、NUL で終わる字と、有効な受け取り先だけを渡す。
+    unsafe {
+        if let Some(fd) = fd
+            && libc::fchdir(fd) != 0
+        {
+            return -1;
+        }
+        for step in steps {
+            if libc::chdir(step.as_ptr()) != 0 {
+                return -1;
+            }
+        }
+        if steps.is_empty() {
+            return 0;
+        }
+        let mut info: libc::stat = std::mem::zeroed();
+        #[allow(clippy::unnecessary_cast)]
+        if libc::stat(c".".as_ptr(), &mut info) != 0
+            || (info.st_dev as u64, info.st_ino as u64) != id
+        {
+            return -1;
+        }
+        0
+    }
+}
+
+/// `getcwd` の子へ渡すバッファーの (始めの大きさ, 上限)。
+#[cfg(any(test, target_os = "macos"))]
+const GETCWD_SIZES: (usize, usize) = (64 * 1024, 1024 * 1024);
+
+/// テストだけの口: このスレッドから見える「プロセスのスレッドの数」を差し替える(テストの枠組みは自分のスレッドを
+/// 作るため)。release の実行物には無い。製品のソースが使わないことは、cli の単体テスト
+/// `thread_count_hook_is_used_only_by_tests` が確かめる。
+#[cfg(any(test, debug_assertions))]
+pub mod test_threads {
+    std::thread_local! {
+        static COUNT: std::cell::Cell<Option<Option<i32>>> = const { std::cell::Cell::new(None) };
+    }
+
+    /// `Some(n)` は数えた数、`None` は数えられなかったこと。このスレッドだけに効く。
+    pub fn pretend(count: Option<i32>) {
+        COUNT.set(Some(count));
+    }
+
+    /// 本当の数に戻す。
+    pub fn restore() {
+        COUNT.set(None);
+    }
+
+    #[cfg(any(test, target_os = "macos"))]
+    pub(super) fn get() -> Option<Option<i32>> {
+        COUNT.get()
+    }
+}
+
+/// このプロセスのスレッドの数(数えられなければ `None`)。
+#[cfg(any(test, target_os = "macos"))]
+fn thread_count() -> Option<i32> {
+    #[cfg(any(test, debug_assertions))]
+    if let Some(count) = test_threads::get() {
+        return count;
+    }
+    kernel_thread_count()
+}
+
+/// kernel が数えた、今のスレッドの数。`pthread_is_threaded_np` は使わない: `pthread_create` を呼んだことがあるかの
+/// 印で、今の数ではなく、kernel が作る作業スレッドを数えるかも決まっていない。数が 1 なら、居るのは数えている自分だけ
+/// なので、fork までの間に増えることも無い。
+#[cfg(target_os = "macos")]
+fn kernel_thread_count() -> Option<i32> {
+    let size = libc::c_int::try_from(size_of::<libc::proc_taskinfo>()).ok()?;
+    // SAFETY: 0 で埋めた受け取り先と、その大きさを渡す。
+    let (got, info) = unsafe {
+        let mut info: libc::proc_taskinfo = std::mem::zeroed();
+        let got = libc::proc_pidinfo(
+            libc::getpid(),
+            libc::PROC_PIDTASKINFO,
+            0,
+            (&raw mut info).cast(),
+            size,
+        );
+        (got, info)
+    };
+    (got == size).then_some(info.pti_threadnum)
+}
+
+/// Linux の単体テストだけ。
+#[cfg(all(test, not(target_os = "macos")))]
+fn kernel_thread_count() -> Option<i32> {
+    i32::try_from(std::fs::read_dir("/proc/self/task").ok()?.count()).ok()
+}
+
+/// 子の答え: 移れないか番号が違えば `None`、ほかは `getcwd` の結果(失敗は番号)。
+#[cfg(any(test, target_os = "macos"))]
+type Answer = Option<Result<Vec<u8>, i32>>;
+
+/// fork した子が、フォルダへ移って番号を照らし、`size` バイトのバッファーで `getcwd` を呼んだ結果。`Err` は、子を
+/// 作れないか、答えが欠けたとき。
+#[cfg(any(test, target_os = "macos"))]
+fn ask_child(folder: &Folder, size: usize) -> io::Result<Answer> {
+    // 子の中では確保しないので、置き場は親が用意する。
+    let mut space = vec![0u8; size];
+    let (start, fd) = (
+        space.as_mut_ptr(),
+        folder.fd.as_ref().map(AsRawFd::as_raw_fd),
+    );
+    let answer = run_child(|out| {
+        // SAFETY: fork の後の子。fd と置き場は、親が持つ物の複製で、大きさは `size`。
+        unsafe { answer_in_child(fd, &folder.steps, folder.id, (start, size), out) }
+    })?;
+    parse_answer(&answer)
+}
+
+/// 子で `work` を呼び、書いた物を全部読んで、子を回収する。`work` は、fork の後に許される処理だけをし、戻るか
+/// `_exit` で終わる(戻っても、すぐ `_exit` する)。
+#[cfg(any(test, target_os = "macos"))]
+fn run_child(work: impl FnOnce(RawFd)) -> io::Result<Vec<u8>> {
+    let (read, write) = close_on_exec_pipe()?;
+    // 子が信号の記録の処理を動かさないように、fork の間だけ全部の信号を止める。親に届いた信号は、止めを戻した
+    // ときに届く(失わない)。子は止めたまま終わる。
+    // SAFETY: sigset_t を 0 で埋めてから使い、元の止めを受け取る。
+    let before = unsafe {
+        let mut all: libc::sigset_t = std::mem::zeroed();
+        let mut before: libc::sigset_t = std::mem::zeroed();
+        libc::sigfillset(&mut all);
+        let code = libc::pthread_sigmask(libc::SIG_SETMASK, &all, &mut before);
+        if code != 0 {
+            return Err(io::Error::from_raw_os_error(code));
+        }
+        before
+    };
+    let (read_fd, write_fd) = (read.as_raw_fd(), write.as_raw_fd());
+    // SAFETY: 子は読み口を閉じ、`work` を呼び、必ず `_exit` で終わる(後片付けの Drop も、終わりの処理も通らない)。
+    let pid = unsafe { libc::fork() };
+    if pid == 0 {
+        // SAFETY: 上のとおり。読み口は、この子の中の複製だけを閉じる。
+        unsafe {
+            libc::close(read_fd);
+            work(write_fd);
+            libc::_exit(1);
+        }
+    }
+    let failed = (pid < 0).then(io::Error::last_os_error);
+    // SAFETY: 上で受け取った止めへ戻す。
+    unsafe { libc::pthread_sigmask(libc::SIG_SETMASK, &before, std::ptr::null_mut()) };
+    if let Some(error) = failed {
+        return Err(error);
+    }
+    drop(write);
+    // `read_to_end` は `EINTR` で読み続ける。
+    let mut answer = Vec::new();
+    let got = io::Read::read_to_end(&mut std::fs::File::from(read), &mut answer);
+    // 書き口は閉じたので、子はすぐに終わる。読み取りの成否に関わらず回収する。
+    while wait_once(pid).is_err_and(|error| error.raw_os_error() == Some(libc::EINTR)) {}
+    got.map(|_| answer)
+}
+
+/// `getcwd` の子の答えの種類(続く 8 バイトは、失敗の番号かパスの長さ)。
+#[cfg(any(test, target_os = "macos"))]
+const CHILD_LOST: u8 = 0;
+#[cfg(any(test, target_os = "macos"))]
+const CHILD_FAILED: u8 = 1;
+#[cfg(any(test, target_os = "macos"))]
+const CHILD_PATH: u8 = 2;
+
+/// 子の答え(種類 1 バイト・数 8 バイト・パス)を読む。欠けているか余れば `Err`(子が途中で死んだとき)。
+#[cfg(any(test, target_os = "macos"))]
+fn parse_answer(answer: &[u8]) -> io::Result<Answer> {
+    let broken = || io::Error::from_raw_os_error(libc::EIO);
+    let (kind, rest) = answer.split_first().ok_or_else(broken)?;
+    let (number, path) = rest.split_first_chunk::<8>().ok_or_else(broken)?;
+    let number = u64::from_ne_bytes(*number);
+    match *kind {
+        CHILD_LOST if number == 0 && path.is_empty() => Ok(None),
+        CHILD_FAILED if path.is_empty() => {
+            let errno = i32::try_from(number).map_err(|_| broken())?;
+            Ok(Some(Err(errno)))
+        }
+        CHILD_PATH if number == path.len() as u64 && !path.is_empty() => {
+            Ok(Some(Ok(path.to_vec())))
+        }
+        _ => Err(broken()),
+    }
+}
+
+/// `ask_child` の子: 移って番号を照らし、`space`(置き場と大きさ)で `getcwd` を呼び、結果を `out` へ書いて終わる。
+///
+/// バッファーを渡しても、NULL を渡す bash の `getcwd(0, 0)` と値も失敗の番号も変わらない。根拠は Apple の公開ソース
+/// `Libc-1752.120.2`・`Libc-1507.100.9` の `gen/FreeBSD/getcwd.c`:
+/// - 前半(`F_GETPATH`)は、大きさが MAXPATHLEN(1024)以上なら、渡した置き場へそのまま書く。NULL のときも
+///   同じ大きさを確保して書くので、同じ道になる。
+/// - 続き(親をたどる)は、置き場の後ろから名前を書く。違いは、足りないときだけである。NULL なら広げ、渡した
+///   置き場なら `ERANGE` で終わる。だから、`ERANGE` のときは親が大きくしてやり直す。
+///
+/// # Safety
+/// fork の後の子だけが呼ぶ。`getcwd` のほかは非同期信号安全な呼出しだけで、確保・panic・Rust の標準の入出力・Drop を
+/// 通らず、必ず `_exit` で終わる。`space` は書ける領域。
+/// Mac の `getcwd` は、前半では確保をしない。続きは `fdopendir` で確保とロックを使う。だから、fork の直前に、この
+/// プロセスのスレッドが 1 つだけなことを確かめる(`getcwd_with`)。1 つなら、fork のときにほかのスレッドがロックを
+/// 持っていることは無い。信号の処理も確保をしない。
+#[cfg(any(test, target_os = "macos"))]
+unsafe fn answer_in_child(
+    fd: Option<RawFd>,
+    steps: &[CString],
+    id: (u64, u64),
+    space: (*mut u8, usize),
+    out: libc::c_int,
+) -> ! {
+    // SAFETY: 開いている fd と、NUL で終わる字と、書ける領域とその大きさだけを渡す。成功した `getcwd` は、領域の中に
+    // NUL で終わる字を書く。
+    unsafe {
+        let mut kind = CHILD_LOST;
+        let mut number = 0u64;
+        let mut length = 0usize;
+        if enter_in_child(fd, steps, id) == 0 {
+            if libc::getcwd(space.0.cast(), space.1).is_null() {
+                kind = CHILD_FAILED;
+                number = errno_value() as u64;
+            } else {
+                kind = CHILD_PATH;
+                length = libc::strlen(space.0.cast());
+                number = length as u64;
+            }
+        }
+        write_in_child(out, (&raw const kind).cast(), 1);
+        write_in_child(out, (&raw const number).cast(), size_of::<u64>());
+        write_in_child(out, space.0.cast(), length);
+        libc::_exit(0)
+    }
+}
+
+/// 子の書き込み。全部を書けなければ終わる(親は、欠けた答えとして扱う)。
+///
+/// # Safety
+/// fork の後の子だけが呼ぶ。`data` から `left` バイトは読める領域。
+#[cfg(any(test, target_os = "macos"))]
+unsafe fn write_in_child(out: libc::c_int, mut data: *const u8, mut left: usize) {
+    // SAFETY: 残りの長さの中だけを渡して進める。あふれの検査(panic)を通らない演算を使う。
+    unsafe {
+        while left > 0 {
+            let wrote = libc::write(out, data.cast(), left);
+            if wrote <= 0 {
+                libc::_exit(1);
+            }
+            data = data.wrapping_add(wrote as usize);
+            left = left.wrapping_sub(wrote as usize);
+        }
+    }
 }
 
 #[cfg(target_os = "macos")]
@@ -1376,6 +2114,617 @@ mod tests {
         simulate_signal(SIGINT);
         assert_eq!(pending(), 1 << SIGINT);
         clear_all_pending();
+        println!("CHILD-OK");
+    }
+
+    /// 作業フォルダ。テストの枠組みのスレッドは数えないことにする。
+    fn scratch(label: &str) -> std::path::PathBuf {
+        test_threads::pretend(Some(1));
+        let base = std::env::temp_dir().canonicalize().unwrap();
+        let dir = base.join(format!("r4x2-getcwd-{label}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn set_mode(path: &std::path::Path, mode: u32) {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap();
+    }
+
+    fn raw(path: &std::path::Path) -> Vec<u8> {
+        path.as_os_str().as_encoded_bytes().to_vec()
+    }
+
+    /// Mac の `descend`(Linux でも同じ形で流す)。
+    fn held(here: &Cwd, name: &[u8]) -> io::Result<Cwd> {
+        Ok(here.descended(Place::Folder(here.hold(name, true)?)))
+    }
+
+    /// プロセスの cwd の、本物の getcwd(bash と同じ呼び方。失敗は errno)。
+    fn real_getcwd() -> Result<Vec<u8>, i32> {
+        // SAFETY: NULL を渡して確保させ、NUL で終わる字を写してから解放する。
+        unsafe {
+            let path = libc::getcwd(std::ptr::null_mut(), 0);
+            if path.is_null() {
+                return Err(errno_value());
+            }
+            let value = std::ffi::CStr::from_ptr(path).to_bytes().to_vec();
+            libc::free(path.cast());
+            Ok(value)
+        }
+    }
+
+    /// `path` をプロセスの cwd にして呼んだ、本物の getcwd。
+    fn real_at(path: &std::path::Path) -> Result<Vec<u8>, i32> {
+        let before = std::env::current_dir().unwrap();
+        std::env::set_current_dir(path).unwrap();
+        let real = real_getcwd();
+        std::env::set_current_dir(before).unwrap();
+        real
+    }
+
+    /// 移った先の値(失敗は errno)。子で読むので、プロセスの cwd は変わらない。
+    fn asked(here: &Cwd) -> Result<Vec<u8>, i32> {
+        assert!(matches!(here.place, Place::Folder(_)));
+        here.path().map_err(|error| error.raw_os_error().unwrap())
+    }
+
+    #[test]
+    fn getcwd_in_child_finds_the_real_path() {
+        if !in_child("getcwd_in_child_finds_the_real_path") {
+            return;
+        }
+        // 普通のフォルダ・深いフォルダ・リンクを通した先・根・根の直下・マウント点(`/dev`)。
+        let dir = scratch("walk");
+        let deep = dir.join(vec!["n"; 40].join("/"));
+        std::fs::create_dir_all(&deep).unwrap();
+        std::os::unix::fs::symlink(&deep, dir.join("link")).unwrap();
+        for path in [&dir, &deep, &dir.join("link")]
+            .into_iter()
+            .map(std::path::PathBuf::as_path)
+            .chain(["/", "/usr", "/dev"].map(std::path::Path::new))
+        {
+            let want = path.canonicalize().unwrap();
+            let moved = held(&Cwd::startup(), &raw(path)).unwrap();
+            assert_eq!(asked(&moved), Ok(raw(&want)), "{path:?}");
+            assert_eq!(asked(&moved), real_at(path), "{path:?}");
+        }
+        // 861 行で別の物へ戻った後の値も、同じ手順で読む。
+        let mut back = Cwd::startup();
+        back.return_by_thread(&raw(&deep)).unwrap();
+        assert!(!back.held_by_text());
+        assert_eq!(asked(&back), Ok(raw(&deep)));
+        // 失敗の番号は、本物の getcwd の物になる(消したフォルダ)。差し替えとは扱わない。
+        let gone = dir.join("gone");
+        std::fs::create_dir(&gone).unwrap();
+        let moved = held(&Cwd::startup(), &raw(&gone)).unwrap();
+        let before = std::env::current_dir().unwrap();
+        std::env::set_current_dir(&gone).unwrap();
+        std::fs::remove_dir(&gone).unwrap();
+        let real = real_getcwd();
+        std::env::set_current_dir(before).unwrap();
+        assert!(real.is_err());
+        if cfg!(target_os = "macos") {
+            // 消したフォルダへ `fchdir` で入れるかは、Mac の実機で確かめていない。入れなければ差し替えの側になる。
+            assert!(asked(&moved).is_err());
+        } else {
+            assert_eq!(asked(&moved), real);
+            assert_eq!(moved.trouble(), None);
+        }
+        std::fs::remove_dir_all(dir).unwrap();
+        println!("CHILD-OK");
+    }
+
+    #[test]
+    fn getcwd_in_child_has_the_same_length_limit() {
+        // PATH_MAX(Linux 4096・Mac 1024)を超えるパス。同じ所で呼んだ本物の getcwd と同じ結果になる
+        // (glibc と libSystem は値を返す。musl は失敗する)。
+        if !in_child("getcwd_in_child_has_the_same_length_limit") {
+            return;
+        }
+        let dir = scratch("long");
+        let name = "x".repeat(200);
+        let before = std::env::current_dir().unwrap();
+        let mut want = raw(&dir);
+        let mut here = held(&Cwd::startup(), &want).unwrap();
+        std::env::set_current_dir(&dir).unwrap();
+        for _ in 0..25 {
+            here.mkdir(name.as_bytes(), 0o755).unwrap();
+            here = held(&here, name.as_bytes()).unwrap();
+            std::env::set_current_dir(&name).unwrap();
+            want = [want.as_slice(), b"/", name.as_bytes()].concat();
+        }
+        let real = real_getcwd();
+        std::env::set_current_dir(before).unwrap();
+        let got = asked(&here);
+        std::fs::remove_dir_all(dir).unwrap();
+        assert_eq!(got, real);
+        assert_eq!(here.trouble(), None);
+        if cfg!(not(target_env = "musl")) {
+            assert_eq!(got, Ok(want));
+        }
+        println!("CHILD-OK");
+    }
+
+    /// `dir` の下に、PATH_MAX を超える木(200 字 × 25 段)を作り、いちばん下をプロセスの cwd にする。値は、下のフォルダのパス。
+    #[cfg(not(target_os = "macos"))]
+    fn enter_long_tree(dir: &std::path::Path) -> Vec<u8> {
+        let name = "x".repeat(200);
+        std::env::set_current_dir(dir).unwrap();
+        let mut want = raw(dir);
+        for _ in 0..25 {
+            std::fs::create_dir(&name).unwrap();
+            std::env::set_current_dir(&name).unwrap();
+            want = [want.as_slice(), b"/", name.as_bytes()].concat();
+        }
+        want
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    #[test]
+    fn long_paths_are_built_from_the_parents_like_glibc() {
+        if !in_child("long_paths_are_built_from_the_parents_like_glibc") {
+            return;
+        }
+        let glibc = cfg!(not(target_env = "musl"));
+        let number = |value: io::Result<Vec<u8>>| value.map_err(|e| e.raw_os_error().unwrap());
+        let dir = scratch("parents");
+        // 短いパス・根・マウント点でも、組み立てた値は本物と同じになる(製品は、長いときだけ組み立てる)。
+        for path in [&*dir, "/".as_ref(), "/dev".as_ref(), "/proc".as_ref()] {
+            let fd = rustix::fs::open(path, rustix::fs::OFlags::PATH, rustix::fs::Mode::empty());
+            assert_eq!(number(walk_up(fd.unwrap().as_fd())), real_at(path));
+        }
+        let want = enter_long_tree(&dir);
+        assert!(want.len() > PATH_MAX);
+        let here = Cwd::startup().descend(b".", true).unwrap();
+        assert!(matches!(here.place, Place::Held(_)));
+        let same = |label: &str, want: Result<Vec<u8>, i32>| {
+            assert_eq!(number(here.path()), want, "Held {label}");
+            assert_eq!(number(Cwd::startup().path()), want, "Startup {label}");
+            assert_eq!(number(getcwd()), want, "getcwd {label}");
+            if glibc {
+                assert_eq!(real_getcwd(), want, "glibc {label}");
+            }
+            assert_eq!(here.trouble(), None);
+        };
+        same("普通", Ok(want));
+        // 親の mode: 読めない・検索できない(一覧は読めるが、stat も次の `..` もできない)・何もできない。cwd そのもの: 検索できない。
+        for (place, mode, error) in [
+            ("..", 0o311, Err(libc::EACCES)),
+            ("..", 0o600, Err(libc::ENOENT)),
+            ("..", 0, Err(libc::EACCES)),
+            (".", 0o600, Err(libc::EACCES)),
+        ] {
+            // 権限を外した後は `..` を通れないことがあるので、fd で戻す。
+            let flags = rustix::fs::OFlags::RDONLY;
+            let fd = rustix::fs::open(place, flags, rustix::fs::Mode::empty()).unwrap();
+            let bits = rustix::fs::Mode::from_bits_truncate(mode);
+            rustix::fs::fchmod(&fd, bits).unwrap();
+            same(&format!("{place} {mode:o}"), error);
+            rustix::fs::fchmod(&fd, rustix::fs::Mode::from_bits_truncate(0o755)).unwrap();
+        }
+        // 消したフォルダは、長さより先に ENOENT になる。
+        let name = "x".repeat(200);
+        std::fs::remove_dir(format!("../{name}")).unwrap();
+        same("消した", Err(libc::ENOENT));
+        std::env::set_current_dir("/").unwrap();
+        std::fs::remove_dir_all(dir).unwrap();
+        println!("CHILD-OK");
+    }
+
+    #[test]
+    fn getcwd_in_child_needs_the_same_permissions() {
+        // 値も errno も、同じフォルダを cwd にした本物の getcwd と同じになる。Linux の kernel の getcwd は親の権限に
+        // 依らない。Mac の getcwd は、親を読めないか検索できないと失敗する見込み(Apple の公開ソース)。
+        if !in_child("getcwd_in_child_needs_the_same_permissions") {
+            return;
+        }
+        let dir = scratch("modes");
+        let parent = dir.join("p");
+        let work = parent.join("work");
+        std::fs::create_dir_all(work.join("sub")).unwrap();
+        std::env::set_current_dir(&work).unwrap();
+        set_mode(&work, 0o333);
+        let mac = cfg!(target_os = "macos");
+        // 親の mode: 普通・検索だけ(読めない)・読めるが検索できない・何もできない。
+        for mode in [0o755, 0o311, 0o600, 0] {
+            let moved = held(&Cwd::startup(), b".").unwrap();
+            assert!(moved.held_by_text());
+            set_mode(&parent, mode);
+            let got = asked(&moved);
+            let real = real_getcwd();
+            set_mode(&parent, 0o755);
+            assert_eq!(got, real, "{mode:o}");
+            if mac && mode != 0o755 {
+                assert_eq!(got, Err(libc::EACCES), "{mode:o}");
+            } else {
+                assert_eq!(got, Ok(raw(&work)), "{mode:o}");
+            }
+            assert_eq!(moved.trouble(), None);
+        }
+        // 読めないフォルダの中の、読めないフォルダ(Mac は親を読めないので失敗する)。
+        set_mode(&work.join("sub"), 0o333);
+        let sub = held(&Cwd::startup(), &raw(&work.join("sub"))).unwrap();
+        assert!(sub.held_by_text());
+        assert_eq!(asked(&sub), real_at(&work.join("sub")));
+        assert_eq!(asked(&sub).is_ok(), !mac);
+        set_mode(&work.join("sub"), 0o755);
+        set_mode(&work, 0o755);
+        std::fs::remove_dir_all(dir).unwrap();
+        println!("CHILD-OK");
+    }
+
+    #[test]
+    fn getcwd_in_child_leaves_nothing_behind() {
+        if !in_child("getcwd_in_child_leaves_nothing_behind") {
+            return;
+        }
+        let dir = scratch("clean");
+        let here = held(&Cwd::startup(), &raw(&dir)).unwrap();
+        let fds = || std::fs::read_dir("/dev/fd").unwrap().count();
+        let (before, mask) = (fds(), current_mask());
+        clear_all_pending();
+        install_recorder(libc::SIGALRM).unwrap();
+        // 1 ミリ秒ごとの信号を受けながら読む。
+        let every = libc::timeval {
+            tv_sec: 0,
+            tv_usec: 1000,
+        };
+        let timer = |value| {
+            let timer = libc::itimerval {
+                it_interval: value,
+                it_value: value,
+            };
+            // SAFETY: 有効な値を渡し、古い値は受け取らない。
+            assert_eq!(
+                unsafe { libc::setitimer(libc::ITIMER_REAL, &timer, std::ptr::null_mut()) },
+                0
+            );
+        };
+        timer(every);
+        for _ in 0..200 {
+            assert_eq!(asked(&here), Ok(raw(&dir)));
+        }
+        timer(libc::timeval {
+            tv_sec: 0,
+            tv_usec: 0,
+        });
+        // 親に届いた信号は、記録に残る。
+        assert_eq!(pending(), 1 << libc::SIGALRM);
+        assert_eq!((fds(), current_mask()), (before, mask));
+        // SAFETY: 回収していない子が無いことを見るだけ。
+        let left = unsafe { libc::waitpid(-1, std::ptr::null_mut(), libc::WNOHANG) };
+        assert_eq!((left, errno_value()), (-1, libc::ECHILD));
+        // 子を作れなければ、値が無いまま進まず、確かめられない物として覚える。
+        let mut here = held(&Cwd::startup(), &raw(&dir)).unwrap();
+        here.set_fault(CwdFault::Fork);
+        assert!(here.path().is_err());
+        assert_eq!(here.trouble(), Some(Trouble::Replaced(raw(&dir))));
+        // スレッドが 1 つだけと確かめられないとき(テストの枠組みの本当の数・数えられない)も同じ。
+        for count in [None, Some(None), Some(Some(0)), Some(Some(2))] {
+            match count {
+                Some(count) => test_threads::pretend(count),
+                None => test_threads::restore(),
+            }
+            let here = held(&Cwd::startup(), &raw(&dir)).unwrap();
+            assert!(count.is_some() || kernel_thread_count().is_some_and(|count| count > 1));
+            assert!(here.path().is_err(), "{count:?}");
+            assert_eq!(here.trouble(), Some(Trouble::Replaced(raw(&dir))));
+        }
+        test_threads::pretend(Some(1));
+        // 固定している間も、子を作らずに断る(固定は外れない)。
+        let here = held(&Cwd::startup(), &raw(&dir)).unwrap();
+        let mut pinned = Cwd::startup();
+        pinned.enter_thread(&raw(&dir)).unwrap();
+        assert!(here.path().is_err() && here.trouble().is_some());
+        assert_eq!(std::env::current_dir().unwrap(), dir);
+        pinned.release().unwrap();
+        std::fs::remove_dir_all(dir).unwrap();
+        println!("CHILD-OK");
+    }
+
+    #[test]
+    fn getcwd_in_child_grows_the_buffer_only_when_it_is_too_small() {
+        if !in_child("getcwd_in_child_grows_the_buffer_only_when_it_is_too_small") {
+            return;
+        }
+        let dir = scratch("grow");
+        let ask = |sizes| {
+            let here = held(&Cwd::startup(), &raw(&dir)).unwrap();
+            let Place::Folder(folder) = &here.place else {
+                panic!("Folder でない")
+            };
+            let got = here.getcwd_with(folder, sizes);
+            (got.ok(), here.trouble())
+        };
+        let want = raw(&dir);
+        let need = want.len() + 1;
+        // 2 バイトから倍にしていく・ちょうど足りる上限・始めから足りる。
+        for sizes in [(2, 1 << 20), (2, need), (need, need)] {
+            assert_eq!(ask(sizes), (Some(want.clone()), None), "{sizes:?}");
+        }
+        // 上限でも足りなければ、値を作らずに止まる側になる。
+        for sizes in [(2, need - 1), (need - 1, need - 1)] {
+            let lost = Some(Trouble::Replaced(want.clone()));
+            assert_eq!(ask(sizes), (None, lost), "{sizes:?}");
+        }
+        std::fs::remove_dir_all(dir).unwrap();
+        println!("CHILD-OK");
+    }
+
+    #[test]
+    fn broken_answer_of_the_child_is_an_error() {
+        let whole = |kind: u8, number: u64, path: &[u8]| {
+            [&[kind][..], &number.to_ne_bytes(), path].concat()
+        };
+        let path = whole(CHILD_PATH, 4, b"/a/b");
+        assert_eq!(parse_answer(&path).unwrap(), Some(Ok(b"/a/b".to_vec())));
+        let failed = whole(CHILD_FAILED, libc::EACCES as u64, b"");
+        assert_eq!(parse_answer(&failed).unwrap(), Some(Err(libc::EACCES)));
+        assert_eq!(parse_answer(&whole(CHILD_LOST, 0, b"")).unwrap(), None);
+        // 空・種類だけ・数の途中・長さより短い。
+        for answer in [&path, &failed] {
+            for length in 0..answer.len() {
+                assert!(
+                    parse_answer(answer.get(..length).unwrap()).is_err(),
+                    "{length}"
+                );
+            }
+        }
+        // 長さより長い・空のパス・知らない種類・番号に入らない数。
+        for answer in [
+            whole(CHILD_PATH, 3, b"/a/b"),
+            whole(CHILD_PATH, 0, b""),
+            whole(CHILD_FAILED, 2, b"x"),
+            whole(CHILD_FAILED, u64::MAX, b""),
+            whole(CHILD_LOST, 1, b""),
+            whole(9, 0, b""),
+        ] {
+            assert!(parse_answer(&answer).is_err(), "{answer:?}");
+        }
+    }
+
+    #[test]
+    fn child_killed_half_way_is_collected_and_leaves_a_broken_answer() {
+        if !in_child("child_killed_half_way_is_collected_and_leaves_a_broken_answer") {
+            return;
+        }
+        let whole = [&[CHILD_PATH][..], &4u64.to_ne_bytes(), b"/a/b"].concat();
+        let start = whole.as_ptr();
+        for length in [0, 1, 5, 9, 12] {
+            let answer = run_child(|out| {
+                // SAFETY: 子の中で、残っている領域の始めの `length` バイトを書き、自分を止める。
+                unsafe {
+                    write_in_child(out, start, length);
+                    libc::kill(libc::getpid(), libc::SIGKILL);
+                }
+            })
+            .unwrap();
+            assert_eq!(answer.len(), length);
+            assert!(parse_answer(&answer).is_err(), "{length}");
+            // SAFETY: 回収していない子が無いことを見るだけ。
+            let left = unsafe { libc::waitpid(-1, std::ptr::null_mut(), libc::WNOHANG) };
+            assert_eq!((left, errno_value()), (-1, libc::ECHILD));
+        }
+        println!("CHILD-OK");
+    }
+
+    #[test]
+    fn folder_held_by_fd_stops_when_the_child_cannot_enter() {
+        // 開いて持った後に、検索の権限を外された。getcwd の子も道具の子も入れないので、覚えて断る。
+        if !in_child("folder_held_by_fd_stops_when_the_child_cannot_enter") {
+            return;
+        }
+        let dir = scratch("closed-later");
+        let place = dir.join("place");
+        std::fs::create_dir(&place).unwrap();
+        for back in [false, true] {
+            for action in ["getcwd", "spawn"] {
+                let label = format!("{action} back={back}");
+                let mut here = Cwd::startup();
+                if back {
+                    here.return_by_thread(&raw(&place)).unwrap();
+                } else {
+                    here = held(&here, &raw(&place)).unwrap();
+                }
+                assert!(!here.held_by_text(), "{label}");
+                set_mode(&place, 0o600);
+                let done = if action == "getcwd" {
+                    here.path()
+                } else {
+                    run_pwd(&here)
+                };
+                set_mode(&place, 0o755);
+                assert!(done.is_err(), "{label}");
+                let want = Some(Trouble::Replaced(raw(&place)));
+                assert_eq!(here.trouble(), want, "{label}");
+            }
+        }
+        std::fs::remove_dir_all(dir).unwrap();
+        println!("CHILD-OK");
+    }
+
+    fn run_pwd(directory: &Cwd) -> io::Result<Vec<u8>> {
+        let child = spawn(&Spawn {
+            path: b"/bin/pwd",
+            argv: &[b"pwd".to_vec(), b"-P".to_vec()],
+            env: &[],
+            stdout: ChildOut::Pipe,
+            stderr: ChildErr::DevNull,
+            stdin: None,
+            directory: Some(directory),
+        })?;
+        let mut text = Vec::new();
+        io::Read::read_to_end(&mut std::fs::File::from(child.stdout.unwrap()), &mut text)?;
+        wait_once(child.pid)?;
+        Ok(text.strip_suffix(b"\n").unwrap_or(&text).to_vec())
+    }
+
+    type Operation = fn(&mut Cwd) -> bool;
+
+    /// 相対の名前を使う全部の操作(成功したか)。
+    const OPERATIONS: [(&str, Operation); 12] = [
+        ("stat", |here| here.stat(b"f", true).is_ok()),
+        ("lstat", |here| here.stat(b"f", false).is_ok()),
+        ("access", |here| here.access(b"f", Access::Read)),
+        ("mkdir", |here| here.mkdir(b"made", 0o755).is_ok()),
+        ("chmod", |here| here.chmod(b"f", 0o600).is_ok()),
+        ("open_log", |here| here.open_log(b"log", true).is_ok()),
+        ("open_read", |here| here.open_read(b"f").is_ok()),
+        ("descend", |here| held(here, b"sub").is_ok()),
+        ("path", |here| here.path().is_ok()),
+        ("spawn", |here| run_pwd(here).is_ok()),
+        ("late spawn", |here| {
+            here.set_fault(CwdFault::Late);
+            run_pwd(here).is_ok()
+        }),
+        // 後片付けが、消し終わるまで居るとき。
+        ("enter", |here| {
+            here.enter_thread(b".").is_ok() && here.release().is_ok()
+        }),
+    ];
+
+    #[test]
+    fn folder_held_by_text_is_checked_by_number_on_every_use() {
+        // 読めないフォルダ(`descend`)と、読めない別の物へ戻った後(861 行)。使う前に、字は同じで別のフォルダに
+        // 差し替えると、どの操作も失敗し、差し替え先には何も起きず、差し替えを覚えて残す。
+        if !in_child("folder_held_by_text_is_checked_by_number_on_every_use") {
+            return;
+        }
+        let dir = scratch("swap");
+        let before = std::env::current_dir().unwrap();
+        let closed = dir.join("top/closed");
+        let fill = |mode| {
+            std::fs::create_dir_all(closed.join("sub")).unwrap();
+            std::fs::write(closed.join("f"), b"x").unwrap();
+            set_mode(&closed.join("f"), 0o640);
+            set_mode(&closed, mode);
+        };
+        for back in [false, true] {
+            for swapped in [false, true] {
+                for (name, operate) in OPERATIONS {
+                    let label = format!("{name} back={back} swapped={swapped}");
+                    fill(0o333);
+                    let startup = Cwd::startup();
+                    let mut here = if back {
+                        let mut here = Cwd::startup();
+                        here.return_by_thread(&raw(&closed)).unwrap();
+                        here
+                    } else {
+                        held(&startup, &raw(&closed)).unwrap()
+                    };
+                    assert!(here.held_by_text(), "{label}");
+                    if swapped {
+                        std::fs::rename(dir.join("top"), dir.join("old")).unwrap();
+                        fill(0o755);
+                    }
+                    assert_eq!(operate(&mut here), !swapped, "{label}");
+                    assert!(!thread_cwd::moved(), "{label}");
+                    assert_eq!(std::env::current_dir().unwrap(), before, "{label}");
+                    if swapped {
+                        let want = Some(Trouble::Replaced(raw(&closed)));
+                        assert_eq!(here.trouble(), want, "{label}");
+                        // 元の値からも見える。
+                        assert!(back || startup.trouble() == want, "{label}");
+                        assert_eq!(std::fs::read_dir(&closed).unwrap().count(), 2, "{label}");
+                        assert_eq!(
+                            Cwd::startup()
+                                .stat(&raw(&closed.join("f")), true)
+                                .unwrap()
+                                .mode,
+                            0o640
+                        );
+                        // 絶対のパスには、これまでどおり触れる。
+                        assert!(here.stat(&raw(&closed.join("f")), true).is_ok());
+                        std::fs::remove_dir_all(dir.join("top")).unwrap();
+                        std::fs::rename(dir.join("old"), dir.join("top")).unwrap();
+                    } else {
+                        assert_eq!(here.trouble(), None, "{label}");
+                    }
+                    set_mode(&closed, 0o755);
+                    std::fs::remove_dir_all(dir.join("top")).unwrap();
+                }
+            }
+        }
+        std::fs::remove_dir_all(dir).unwrap();
+        println!("CHILD-OK");
+    }
+
+    #[test]
+    fn folder_held_by_text_never_breaks_a_pin() {
+        if !in_child("folder_held_by_text_never_breaks_a_pin") {
+            return;
+        }
+        let dir = scratch("nested");
+        let closed = dir.join("closed");
+        std::fs::create_dir(&closed).unwrap();
+        set_mode(&closed, 0o333);
+        let before = std::env::current_dir().unwrap();
+        // 固定している間は断る(固定は外れない)。
+        let here = held(&Cwd::startup(), &raw(&closed)).unwrap();
+        let mut pinned = Cwd::startup();
+        pinned.enter_thread(&raw(&dir)).unwrap();
+        assert!(here.mkdir(b"made", 0o755).is_err());
+        assert!(here.trouble().is_some());
+        assert_eq!(std::env::current_dir().unwrap(), dir);
+        pinned.release().unwrap();
+        assert_eq!(std::env::current_dir().unwrap(), before);
+        // 外せなければ、覚えて、以後は相対の名前にも子にも触れない。
+        let mut here = held(&Cwd::startup(), &raw(&closed)).unwrap();
+        here.set_fault(CwdFault::Stuck);
+        assert!(here.stat(b".", true).is_err());
+        assert_eq!(here.trouble(), Some(Trouble::Stuck));
+        assert!(here.is_stuck() && !here.can_touch(b"x") && run_pwd(&here).is_err());
+        // 固定する関数が無ければ、確かめられないので断る。
+        let mut here = Cwd::startup();
+        here.set_fault(CwdFault::Missing);
+        assert!(held(&here, &raw(&closed)).is_err());
+        assert!(matches!(here.trouble(), Some(Trouble::Replaced(_))));
+        set_mode(&closed, 0o755);
+        std::fs::remove_dir_all(dir).unwrap();
+        println!("CHILD-OK");
+    }
+
+    #[test]
+    fn folder_held_by_text_reaches_the_path_limit() {
+        // 確かめのための字を足さないので、OS の上限ちょうどのパスでも、旧版の `cd` と同じく使える。
+        if !in_child("folder_held_by_text_reaches_the_path_limit") {
+            return;
+        }
+        let dir = scratch("limit");
+        let limit = libc::PATH_MAX as usize - 1;
+        let mut place = raw(&dir);
+        while limit - place.len() > 255 {
+            place = [place.as_slice(), b"/", &[b'x'; 200]].concat();
+        }
+        let last = vec![b'y'; limit - place.len() - 1];
+        place = [place.as_slice(), b"/", &last].concat();
+        assert_eq!(place.len(), limit);
+        let path: &std::path::Path = std::path::Path::new(std::str::from_utf8(&place).unwrap());
+        std::fs::create_dir_all(path).unwrap();
+        set_mode(path, 0o333);
+        let mut here = held(&Cwd::startup(), &place).unwrap();
+        assert!(here.held_by_text());
+        assert_eq!(here.path().unwrap(), place);
+        assert_eq!(run_pwd(&here).unwrap(), place);
+        // 読めないフォルダが続いて、つないだ字が上限を超えても使える。
+        for _ in 0..3 {
+            here.mkdir(&[b'z'; 200], 0o333).unwrap();
+            here = held(&here, &[b'z'; 200]).unwrap();
+            assert!(here.held_by_text());
+        }
+        let mut back = Cwd::startup();
+        back.return_by_thread(&place).unwrap();
+        assert!(back.held_by_text() && back.stat(&[b'z'; 200], true).is_ok());
+        // 片付け。
+        let mut open = held(&Cwd::startup(), &place).unwrap();
+        set_mode(path, 0o755);
+        for _ in 0..3 {
+            open.chmod(&[b'z'; 200], 0o755).unwrap();
+            open = held(&open, &[b'z'; 200]).unwrap();
+        }
+        std::fs::remove_dir_all(dir).unwrap();
         println!("CHILD-OK");
     }
 

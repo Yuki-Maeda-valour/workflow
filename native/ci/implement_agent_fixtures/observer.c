@@ -179,9 +179,9 @@ static void record(int fd) {
         n = snprintf(text, sizeof text, "fd%d %s\n", f, fd_kind(f));
         put(fd, text, (size_t)n);
     }
-    char cwd[PATH_MAX];
-    if (getcwd(cwd, sizeof cwd)) put_field(fd, "cwd", cwd, strlen(cwd));
-    else put_field(fd, "cwd", "", 0);
+    char *cwd = getcwd(NULL, 0);   /* 4096 バイト以上の値も記録する */
+    put_field(fd, "cwd", cwd ? cwd : "", cwd ? strlen(cwd) : 0);
+    free(cwd);
     n = snprintf(text, sizeof text, "pid %ld\nppid %ld\n", (long)getpid(), (long)getppid());
     put(fd, text, (size_t)n);
 }

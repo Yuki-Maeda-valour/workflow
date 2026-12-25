@@ -8,7 +8,7 @@ use dev_workflow_platform::implement_agent as os;
 use os::Cwd;
 use std::ffi::OsStr;
 use std::fs;
-use std::os::unix::ffi::OsStrExt;
+use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::os::unix::fs::MetadataExt;
 use std::path::Path;
 
@@ -53,9 +53,7 @@ pub fn executable(p: &[u8]) -> bool {
 
 /// 現在のフォルダの物理パス(`getcwd`)。失敗の番号も返す。
 pub fn getcwd() -> Result<Vec<u8>, i32> {
-    std::env::current_dir()
-        .map(|p| p.as_os_str().as_bytes().to_vec())
-        .map_err(|e| e.raw_os_error().unwrap_or(os::errno::ENOENT))
+    os::getcwd().map_err(|e| e.raw_os_error().unwrap_or(os::errno::ENOENT))
 }
 
 /// リンクを辿った (device, inode)(`same_file`)。
@@ -63,14 +61,82 @@ pub fn identity_follow(p: &[u8]) -> Option<(u64, u64)> {
     fs::metadata(path(p)).ok().map(|m| (m.dev(), m.ino()))
 }
 
-/// bash の `sh_physpath`(リンクを辿って解いた絶対パス。最後の要素まで在ること)。
+/// bash がリンクを辿る段数の上限(`pathphys.c` の `MAXSYMLINKS`。値は `sys/param.h` のもので、glibc は 20、
+/// Mac は 32)。
+#[cfg(not(target_os = "macos"))]
+pub const MAX_SYMLINKS: usize = 20;
+#[cfg(target_os = "macos")]
+pub const MAX_SYMLINKS: usize = 32;
+
+/// 先頭の `/` の数(ちょうど 2 つなら 2、ほかは 1。`DOUBLE_SLASH`)。
+fn root_length(p: &[u8]) -> usize {
+    if p.starts_with(b"//") && !p.starts_with(b"///") {
+        2
+    } else {
+        1
+    }
+}
+
+/// bash 5.2 の `sh_physpath`(`lib/sh/pathphys.c`): 要素を前から 1 つずつ足し、symlink ならリンク先に替えて解く。
+/// C ライブラリの `realpath` は、先頭の `//` の扱いが種類で違うので使わない。`realpath` と違う所:
+/// - 先頭のちょうど 2 つの `/` を残す。絶対のリンク先では、リンク先と残りをつないだ字で数え直す(`/` を指す
+///   リンクの後に `/x` が続くと `//x` になる)。
+/// - 要素が在るかは `readlink` だけで見る。`.` と `..` の前がフォルダかは見ない。
+/// - リンクの段数と長さの上限を超えたら失敗する(kernel では辿れる段数でも失敗する)。
 pub fn physpath(p: &[u8]) -> Option<Vec<u8>> {
     if p.is_empty() {
         return None;
     }
-    fs::canonicalize(path(p))
-        .ok()
-        .map(|r| r.as_os_str().as_bytes().to_vec())
+    let mut work = p.to_vec();
+    let mut at = root_length(&work);
+    let mut base = at;
+    let mut out = work.get(..at)?.to_vec();
+    let mut links = 0usize;
+    while let Some(&first) = work.get(at) {
+        if first == b'/' {
+            at += 1;
+            continue;
+        }
+        let tail = work.get(at..)?;
+        let length = tail.iter().position(|b| *b == b'/').unwrap_or(tail.len());
+        let (name, rest) = tail.split_at(length);
+        at += length;
+        if name == b"." {
+            continue;
+        }
+        if name == b".." {
+            while out.len() > base && out.pop() != Some(b'/') {}
+            continue;
+        }
+        let before = out.len();
+        if before != base {
+            out.push(b'/');
+        }
+        if out.len() + name.len() > os::PATH_MAX {
+            return None;
+        }
+        out.extend_from_slice(name);
+        let target = match fs::read_link(path(&out)) {
+            Ok(target) => target.into_os_string().into_vec(),
+            // symlink でない。
+            Err(error) if error.raw_os_error() == Some(os::errno::EINVAL) => continue,
+            Err(_) => return None,
+        };
+        links += 1;
+        if links > MAX_SYMLINKS || rest.len() + target.len() + 2 >= os::PATH_MAX {
+            return None;
+        }
+        work = [target.as_slice(), rest].concat();
+        if target.first() == Some(&b'/') {
+            at = root_length(&work);
+            base = at;
+            out = work.get(..at)?.to_vec();
+        } else {
+            at = 0;
+            out.truncate(before);
+        }
+    }
+    Some(out)
 }
 
 /// bash の `sh_canonpath(path, PATH_CHECKDOTDOT|PATH_CHECKEXISTS)`: 字面で `.` と `..` と重なった `/`
@@ -144,7 +210,7 @@ pub struct Logical {
 }
 
 /// `cd` の結果。
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Debug)]
 pub struct Cd {
     /// 成功したか(終了値 0)。
     pub ok: bool,
@@ -152,8 +218,12 @@ pub struct Cd {
     pub stdout: Vec<u8>,
     /// 移った後の論理の cwd。
     pub cwd: Option<Vec<u8>>,
+    /// 移った先のフォルダ(サブシェルが居る所。失敗なら無し)。
+    pub place: Option<Cwd>,
     /// 失敗の理由(bash が文を出す。`real_dir` は捨てる)。
     pub error: Option<CdError>,
+    /// 移れたが、移った先の getcwd が失敗したときの番号(bash が文を出す。`real_dir` は捨てる)。
+    pub lost: Option<i32>,
 }
 
 /// `cd` の失敗の理由。
@@ -173,14 +243,16 @@ pub enum CdError {
 pub const CD_HELP: &[u8] = include_bytes!("cd_help.txt");
 
 /// サブシェルの中の論理の `cd <arg>`(`-P` の無い `cd "$1"`。CDPATH は 107 行で消してある)。`state` は移る前の
-/// 論理の cwd、`here` はいま居るフォルダ(字面の絶対パスで移れないときだけ使う)。移れるかを確かめるだけで、
-/// 居るフォルダは変えない。
+/// 論理の cwd、`here` はいま居るフォルダ(字面の絶対パスで移れないときだけ使う)。移った先は `Cd::place` に持ち、
+/// `here` は変えない。
 pub fn cd(here: &Cwd, state: &Logical, arg: &[u8]) -> Cd {
     let fail = |error: CdError| Cd {
         ok: false,
         stdout: Vec::new(),
         cwd: state.cwd.clone(),
+        place: None,
         error: Some(error),
+        lost: None,
     };
     // internal_getopt(list, "eLP"): `-` だけと、`-` で始まらない字は選択肢ではない。
     let mut no_symlinks = false;
@@ -219,9 +291,22 @@ pub fn cd(here: &Cwd, state: &Logical, arg: &[u8]) -> Cd {
         },
         Some(other) => other.to_vec(),
     };
-    let mut chdir = |target: &[u8]| can_chdir(here, target);
-    let resolve = |target: &[u8]| physpath(target);
-    let cwd = match change_to_directory(state, &dirname, no_symlinks, &mut chdir, &resolve) {
+    let place = std::cell::RefCell::new(None);
+    let mut chdir = |target: &[u8]| {
+        let moved = here
+            .descend(target, true)
+            .map_err(|error| error.raw_os_error().unwrap_or(os::errno::EIO))?;
+        *place.borrow_mut() = Some(moved);
+        Ok(())
+    };
+    let lost = std::cell::Cell::new(None);
+    let resetpwd = |_: &[u8]| {
+        let place = place.borrow();
+        getcwd_of(place.as_ref()?)
+            .inspect_err(|errno| lost.set(Some(*errno)))
+            .ok()
+    };
+    let cwd = match change_to_directory(state, &dirname, no_symlinks, &mut chdir, &resetpwd) {
         Ok(cwd) => cwd,
         Err(errno) => return fail(CdError::Os(dirname, errno)),
     };
@@ -234,20 +319,10 @@ pub fn cd(here: &Cwd, state: &Logical, arg: &[u8]) -> Cd {
         ok: true,
         stdout,
         cwd: Some(cwd),
+        place: place.into_inner(),
         error: None,
+        lost: lost.get(),
     }
-}
-
-/// 移れるか(`chdir` が通るか)。失敗の番号を返す。
-fn can_chdir(here: &Cwd, p: &[u8]) -> Result<(), i32> {
-    let number = |error: std::io::Error| error.raw_os_error().unwrap_or(os::errno::EIO);
-    if here.stat(p, true).map_err(number)?.kind != os::EntryKind::Directory {
-        return Err(os::errno::ENOTDIR);
-    }
-    if !here.access(p, os::Access::Execute) {
-        return Err(os::errno::EACCES);
-    }
-    Ok(())
 }
 
 /// `change_to_directory`(移った後の論理の cwd を返す)。`chdir` は移る操作、`resetpwd` は、字面を整えられなかった
@@ -326,7 +401,9 @@ impl Place {
     }
 
     /// 861 行の `cd "$ORIG_PWD"`(起動時のフォルダへ戻る)。固定も外す(外せなければ `here.is_stuck()` が真)。
-    pub fn cd_back(&mut self, name: &[u8]) -> Result<(), i32> {
+    /// 成功の値は、戻った先の getcwd の失敗の番号(bash が文を出して続ける)。
+    pub fn cd_back(&mut self, name: &[u8]) -> Result<Option<i32>, i32> {
+        let lost = std::cell::Cell::new(None);
         let logical = self.logical.clone();
         let cwd = {
             let here = std::cell::RefCell::new(&mut self.here);
@@ -335,11 +412,15 @@ impl Place {
                     .return_to(target)
                     .map_err(|error| error.raw_os_error().unwrap_or(os::errno::EIO))
             };
-            let resetpwd = |_: &[u8]| here.borrow().path().ok();
+            let resetpwd = |_: &[u8]| {
+                getcwd_of(&here.borrow())
+                    .inspect_err(|errno| lost.set(Some(*errno)))
+                    .ok()
+            };
             change_to_directory(&logical, name, false, &mut chdir, &resetpwd)
         }?;
         self.bind(cwd, false);
-        Ok(())
+        Ok(lost.get())
     }
 
     /// いま居るフォルダからの `[ -e ]`・`[ -d ]`(リンクを辿る)。
@@ -364,40 +445,53 @@ impl Place {
 
     /// `pwd -P`。
     pub fn pwd_physical(&self) -> Result<Vec<u8>, i32> {
-        pwd_physical(&self.here, &self.logical)
-    }
-
-    /// 699 行の `real_dir`。
-    pub fn real_dir(&self, arg: &[u8]) -> Option<Vec<u8>> {
-        real_dir(&self.here, &self.logical, arg)
+        pwd_physical(&self.here, self.logical.cwd.as_deref())
     }
 }
 
 /// `pwd -P`(`sh_physpath(the_current_working_directory)`。無いか解けなければ getcwd)。
 /// 失敗の番号は getcwd のもの(bash は `pwd: error retrieving current directory: …` を出す)。
-pub fn pwd_physical(here: &Cwd, state: &Logical) -> Result<Vec<u8>, i32> {
-    if let Some(cwd) = &state.cwd
+/// `here` は、論理の cwd が `cwd` の、いま居るフォルダ。
+fn pwd_physical(here: &Cwd, cwd: Option<&[u8]>) -> Result<Vec<u8>, i32> {
+    if let Some(cwd) = cwd
         && let Some(resolved) = physpath(cwd)
     {
         return Ok(resolved);
     }
+    getcwd_of(here)
+}
+
+/// 居るフォルダの getcwd(失敗の番号は文に出る)。
+fn getcwd_of(here: &Cwd) -> Result<Vec<u8>, i32> {
     here.path()
         .map_err(|error| error.raw_os_error().unwrap_or(os::errno::ENOENT))
 }
 
-/// 699 行の `real_dir`: `$( ( cd "$1" 2>/dev/null && pwd -P ) || return 1 )` の値(末尾の改行を
+/// サブシェルの中の `cd` の後の `pwd -P`。字面を解けないとき(リンクの段数の上限・親に検索の権限が無いなど)は、
+/// 移った先のフォルダの getcwd。
+pub fn pwd_after_cd(moved: &Cd) -> Option<Vec<u8>> {
+    pwd_physical(moved.place.as_ref()?, moved.cwd.as_deref()).ok()
+}
+
+/// 単体テストが使う。699 行の `real_dir`: `$( ( cd "$1" 2>/dev/null && pwd -P ) || return 1 )` の値(末尾の改行を
 /// 除いたもの)。失敗なら `None`。
+#[cfg(test)]
 pub fn real_dir(here: &Cwd, state: &Logical, arg: &[u8]) -> Option<Vec<u8>> {
-    let moved = cd(here, state, arg);
+    captured(&cd(here, state, arg))
+}
+
+/// 移った後の `pwd -P` の失敗の番号(サブシェルの bash が文を出す)。
+pub fn pwd_error(moved: &Cd) -> Option<i32> {
+    pwd_physical(moved.place.as_ref()?, moved.cwd.as_deref()).err()
+}
+
+/// `real_dir` の値(移った結果から)。
+pub fn captured(moved: &Cd) -> Option<Vec<u8>> {
     if !moved.ok {
         return None;
     }
-    let after = Logical {
-        cwd: moved.cwd.clone(),
-        ..state.clone()
-    };
-    let resolved = pwd_physical(here, &after).ok()?;
-    let mut out = moved.stdout;
+    let resolved = pwd_after_cd(moved)?;
+    let mut out = moved.stdout.clone();
     out.extend_from_slice(&resolved);
     out.push(b'\n');
     Some(strip_newlines(out))

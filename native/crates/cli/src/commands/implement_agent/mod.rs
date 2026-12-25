@@ -32,7 +32,7 @@
 //! | `on_signal`・罠 496〜519 | `Shell::on_signal`・`Shell::set_signal_traps` |
 //! | `initialize_shell_signals`(SIGQUIT を無視・SIGCHLD を回収) | `main_entry` |
 //! | `build_cmd`・`quote_cmd`・`tokens_in_argv`・`effective_bin` 569〜685 | `state::build_cmd`・`judge::quote_cmd`・`state::tokens_in_argv`・`judge::effective_bin` |
-//! | `real_dir`・`under_dir`・候補 699〜725 | `paths::real_dir`・`state::under_dir`・`state::candidates` |
+//! | `real_dir`・`under_dir`・候補 699〜725 | `state::real_dir`・`state::under_dir`・`state::candidates` |
 //! | `mktemp -d` 726 | `state::make_state_dir` |
 //! | `open_log` 735〜746 | `log_place::open_log` |
 //! | `pin_dir` 763〜795 | `log_place::pin_dir`(居るフォルダは platform の `Cwd`) |

@@ -249,12 +249,23 @@ pub fn pwd_comsub(shell: &mut Shell) -> Option<Vec<u8>> {
     match shell.world.place.pwd_physical() {
         Ok(path) => Some(paths::strip_newlines(path)),
         Err(errno) => {
-            let mut text = b"pwd: error retrieving current directory: getcwd: cannot access parent directories: ".to_vec();
-            text.extend_from_slice(super::strerror(errno).as_bytes());
-            shell.raw_stderr_line(&text);
+            shell.getcwd_error(b"pwd", errno);
             None
         }
     }
+}
+
+/// 699 行の `real_dir`(`cd` の文は捨てる。`pwd -P` の文は出る)。
+pub fn real_dir(shell: &mut Shell, arg: &[u8]) -> Option<Vec<u8>> {
+    let place = &shell.world.place;
+    let moved = paths::cd(&place.here, &place.logical, arg);
+    let value = paths::captured(&moved);
+    if value.is_none()
+        && let Some(errno) = paths::pwd_error(&moved)
+    {
+        shell.getcwd_error(b"pwd", errno);
+    }
+    value
 }
 
 /// 387〜398 行。
@@ -366,11 +377,10 @@ pub fn mkdir_parents(shell: &mut Shell, path: &[u8]) -> bool {
     if path.is_empty() {
         return false;
     }
-    let Ok((dir, name)) = shell.world.place.here.at(path) else {
+    if !shell.world.place.here.can_touch(path) {
         return false;
-    };
-    debug_assert!(dir.is_none() || !shell.world.place.here.thread_moved());
-    let name = name.into_owned();
+    }
+    let name = path.to_vec();
     let umask = os::read_umask();
     // 階層を下る別の値(居るフォルダは変えない)。始めの階層だけ、居るフォルダから開く。
     let mut walk: Option<os::Cwd> = None;
@@ -440,15 +450,15 @@ fn chmod_private(shell: &Shell, cand: &[u8]) {
 pub fn candidates(shell: &mut Shell, context: &mut Context) -> Flow<Vec<u8>> {
     let cwd = shell.world.args.cwd.clone();
     shell.world.extra.set("PROBE_CWD", &cwd);
-    context.excl_tmp = shell.world.place.real_dir(b"/tmp").unwrap_or_default();
+    context.excl_tmp = real_dir(shell, b"/tmp").unwrap_or_default();
     shell.world.extra.set("EXCL_TMP", &context.excl_tmp);
     shell.checkpoint()?;
     if let Some(tmpdir) = context.places.tmpdir.clone().filter(|v| !v.is_empty()) {
-        context.excl_tmpdir = shell.world.place.real_dir(&tmpdir).unwrap_or_default();
+        context.excl_tmpdir = real_dir(shell, &tmpdir).unwrap_or_default();
         shell.checkpoint()?;
     }
     shell.world.extra.set("EXCL_TMPDIR", &context.excl_tmpdir);
-    match shell.world.place.real_dir(&cwd) {
+    match real_dir(shell, &cwd) {
         Some(value) => context.excl_cwd = value,
         None => {
             shell.world.extra.set("EXCL_CWD", b"");
@@ -488,7 +498,7 @@ pub fn candidates(shell: &mut Shell, context: &mut Context) -> Flow<Vec<u8>> {
         }
         chmod_private(shell, &cand);
         shell.stop_point(Point::Chmod, false)?;
-        let Some(real) = shell.world.place.real_dir(&cand) else {
+        let Some(real) = real_dir(shell, &cand) else {
             shell.world.extra.set("cand_real", b"");
             shell.checkpoint()?;
             continue;

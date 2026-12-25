@@ -551,6 +551,7 @@ class Case:
     raw_env: list = None      # 環境の項目の並び(これを渡す。重複・名前の無い項目も)
     setup: object = None      # setup(root: Path)
     cwd: str = 'work'         # 根からの相対。'GONE' は起動の前に消したフォルダ
+    seal: str = None          # 根からの相対。起動の包みが cwd に入った後、exec の前に権限を 0000 にするフォルダ
     stdin: bytes = None       # None は /dev/null
     stdout: str = 'file'      # 'file'・'devfull'・'closed'・'devnull'・'pipe'(RLIMIT_FSIZE の外)
     stderr: str = 'file'
@@ -572,6 +573,7 @@ class Case:
     eucjp: bool = False       # Rust が dirname・basename を起動する(決定の表の (2))
     allowed_env: tuple = ()   # 比較の入力に使わない環境変数のうち、このケースだけで使うもの
     mac: bool = True          # Mac の範囲で流すか
+    mac_reason: str = None    # Mac で流さない理由(OS の動きの違いで決まるもの)
     gnu_rm: bool = False      # 保護領域の途中がフォルダでない(GNU の `rm -f` は成功、BSD は失敗)
     repeat: int = 1
     needs: tuple = ()         # 旧版が必ず起動する道具(比べる前提が成り立ったことの確かめ)
@@ -684,6 +686,23 @@ def records_of(root):
     return {tool: [record for _, record in sorted(items)] for tool, items in out.items()}
 
 
+FIXED_LINK_MODE = 0o777   # Mac の固定期待(Linux で作る)の symlink の mode
+
+
+def link_mode(info):
+    """symlink の mode。Linux は常に 0777。Mac は作ったときの umask が効く(比較器の umask は 022 なので 0755)。模擬では、
+    symlink の mode を取り違えた比べ方を Linux で見つけるため、Mac の値として読む。"""
+    return 0o755 if SIMULATE_MAC else stat.S_IMODE(info.st_mode)
+
+
+def made_link_mode():
+    """この機械で、比較器が今の umask で作る symlink の mode(実際に 1 つ作って測る)。"""
+    with tempfile.TemporaryDirectory() as folder:
+        link = Path(folder, 'link')
+        os.symlink('none', link)
+        return link_mode(link.lstat())
+
+
 def snapshot(root, force=True):
     """根の下の全エントリ(包み・印・入出力のフォルダを除く)の種類・mode・中身・リンク先。`@TMP` も含める。
 
@@ -692,23 +711,27 @@ def snapshot(root, force=True):
     止めている間は force=False(権限を変えない。読めない物は `unreadable` と記録する)。"""
     out = {}
 
-    def opened(path, mode, extra, action):
+    def opened(name, folder, mode, extra, action):
         if mode & extra == extra or not force:
             return action()
-        os.chmod(path, mode | extra)
+        os.chmod(name, mode | extra, dir_fd=folder)
         try:
             return action()
         finally:
-            os.chmod(path, mode)
+            os.chmod(name, mode, dir_fd=folder)
 
-    def visit(path, key):
-        info = path.lstat()
+    def visit(name, folder, key):
+        """folder は、name が在るフォルダの fd(パスの長さの上限を超える木も取れるように、名前だけでたどる)。"""
+        info = os.lstat(name, dir_fd=folder)
         mode = stat.S_IMODE(info.st_mode)
         if stat.S_ISLNK(info.st_mode):
-            out[key] = ('symlink', mode, os.fsencode(os.readlink(path)))
+            out[key] = ('symlink', link_mode(info), os.fsencode(os.readlink(name, dir_fd=folder)))
         elif stat.S_ISREG(info.st_mode):
+            def read():
+                with os.fdopen(os.open(name, os.O_RDONLY, dir_fd=folder), 'rb') as handle:
+                    return handle.read()
             try:
-                data = opened(path, mode, 0o400, path.read_bytes)
+                data = opened(name, folder, mode, 0o400, read)
             except PermissionError:
                 data = 'unreadable'
             out[key] = ('file', mode, data)
@@ -716,10 +739,14 @@ def snapshot(root, force=True):
             out[key] = ('directory', mode, None)
 
             def walk():
-                for child in sorted(path.iterdir()):
-                    visit(child, f'{key}/{child.name}')
+                inner = os.open(name, os.O_RDONLY | os.O_DIRECTORY, dir_fd=folder)
+                try:
+                    for child in sorted(os.listdir(inner)):
+                        visit(child, inner, f'{key}/{child}')
+                finally:
+                    os.close(inner)
             try:
-                opened(path, mode, 0o500, walk)
+                opened(name, folder, mode, 0o500, walk)
             except PermissionError:
                 out[key] = ('directory', mode, 'unreadable')
         elif stat.S_ISFIFO(info.st_mode):
@@ -730,9 +757,9 @@ def snapshot(root, force=True):
     for item in sorted(root.iterdir()):
         if item.name in ('obs', 'stop', 'io'):
             continue
-        visit(item, item.name)
+        visit(str(item), None, item.name)
     if outside_of(root).is_dir():
-        visit(outside_of(root), '@TMP')
+        visit(str(outside_of(root)), None, '@TMP')
     return out
 
 
@@ -811,24 +838,23 @@ def remove_root(root):
 
 def make_writable(path):
     """消す前に、根の下のフォルダとファイルを読み書きできるようにする(symlink は辿らず、当てない)。"""
-    for current, dirs, files in os.walk(path):
-        for name in dirs:
-            entry = os.path.join(current, name)
-            if os.path.islink(entry):
-                continue
-            try:
-                os.chmod(entry, 0o755)
-            except OSError:
-                pass
-        for name in files:
-            entry = os.path.join(current, name)
-            if os.path.islink(entry):
-                continue
-            try:
-                if not os.access(entry, os.R_OK | os.W_OK):
-                    os.chmod(entry, 0o644)
-            except OSError:
-                pass
+    def allow(name, folder, need, mode):
+        try:
+            info = os.lstat(name, dir_fd=folder)
+            if not stat.S_ISLNK(info.st_mode) and info.st_mode & need != need:
+                os.chmod(name, mode, dir_fd=folder)
+        except OSError:
+            pass
+
+    try:
+        # パスの長さの上限を超える木も直せるように、名前とフォルダの fd でたどる。
+        for _, dirs, files, folder in os.fwalk(path):
+            for name in dirs:
+                allow(name, folder, 0o700, 0o755)
+            for name in files:
+                allow(name, folder, 0o600, 0o644)
+    except OSError:
+        pass
     try:
         if stat.S_ISDIR(os.lstat(path).st_mode):
             os.chmod(path, 0o755)
@@ -1029,6 +1055,8 @@ def run_side(case, root, legacy):
         options += ['--close', str(int(number))]
     if case.cwd == 'GONE':
         options += ['--rmdir', str(root / 'gone')]
+    if case.seal:
+        options += ['--seal', str(root / case.seal)]
     options += ['--env-file', str(env_file)]
     args = [expand(a, root) for a in case.args]
     if legacy and getattr(case, 'strace', None):
@@ -1605,6 +1633,18 @@ def layout(prompt=b'hello\n', files=None, dirs=(), links=None, fifos=(), modes=N
     return setup
 
 
+def expect_cwd_resolved(side, root, legacy):
+    """起動時の cwd の親が 0000: `--cwd` の実体は解け、起動時の cwd へ絶対のパスで入り直す所で止まる(前提の確かめ)。"""
+    if side.returncode != 2 or 'の基点へ入れない: '.encode() not in side.stderr:
+        return [f'基点へ入れずに終了値 2 で止まっていない: {side.returncode} {side.stderr[-200:]!r}']
+    return []
+
+
+def link_chain(folder, last, steps):
+    """folder の下の、last へ着く steps 段の symlink(`n1` → last、`n2` → `n1` …)。"""
+    return {f'{folder}/n{step}': f'n{step - 1}' if step > 1 else last for step in range(1, steps + 1)}
+
+
 def fake_codex(root):
     """PATH の先頭の偽の codex(観測用の包みの写し。旧版が境界で起動したら、そこで止まる)。"""
     (root / 'fake').mkdir()
@@ -1810,6 +1850,14 @@ def group_cwd():
         allowed_env=('CDPATH',))
     add('CDPATHと-', ['--runner', 'codex', '--prompt-file', P, '--cwd', '-'], setup=layout(dirs=('work/-', 'cdp/-')),
         env={'CDPATH': '@R/cdp', 'OLDPWD': '@R/home'}, allowed_env=('CDPATH',))
+    # `cd` は字面の絶対パスでは移れず、相対の値で移る。実体は、移った先の getcwd で決まる。
+    for value in ('.', 'sub'):
+        add(f'起動時のcwdの親が0000[{value}]', with_args(cwd=value), cwd='q/work', seal='q',
+            setup=layout(dirs=('q/work/sub',)), expect=expect_cwd_resolved,
+            mac_reason='起動時の cwd の親に検索の権限が無いと、Mac の getcwd は失敗する見込み(Apple の公開ソース)')
+    # Linux の kernel の上限ちょうど。bash の上限(20 段)を超えるので、実体は移った先の getcwd で決まる。
+    add('リンク40段', with_args(cwd='@R/n40'), setup=layout(links=link_chain('.', 'work', 40)),
+        mac_reason='リンクが 40 段(Mac の kernel の上限は 32 段で、cd が失敗する)')
     return cases
 
 
@@ -2490,6 +2538,9 @@ def group_dry_run():
         env={'LC_ALL': 'xx_YY.UTF-8'})
     add('linkの中のプロンプト', with_args('link/p2.md'), setup=layout(files={'d/sub/p2.md': b'd\n'}, **link))
     add('検索だけのフォルダのプロンプト', with_args('x/p2.md'), setup=layout(files={'work/x/p2.md': b'd\n'}, modes={'work/x': 0o111}))
+    # bash の上限(Linux は 20 段)を 1 つ超える置き場。実体は、起動時の cwd ではなく、移った先の getcwd で決まる。
+    add('置き場がリンク21段のプロンプト', with_args('n21/p2.md'),
+        setup=layout(files={'work/d/p2.md': b'd\n'}, links=link_chain('work', 'd', 21)))
     zones = (('空', ''), ('UTC', 'UTC'), ('Asia/Tokyo', 'Asia/Tokyo'), (':Asia/Tokyo', ':Asia/Tokyo'),
              ('EST5EDT', 'EST5EDT'), ('America/New_York', 'America/New_York'), ('Europe/London', 'Europe/London'),
              ('JST-9', 'JST-9'), ('<+0530>-5:30', '<+0530>-5:30'), ('EST5EDT,M3.2.0,M11.1.0', 'EST5EDT,M3.2.0,M11.1.0'),
@@ -2620,6 +2671,23 @@ def remove_folder(name):
     return lambda root: os.rmdir(root / name)
 
 
+def remove_tree(name):
+    return lambda root: shutil.rmtree(root / name)
+
+
+def expect_lost_cwd(code, *names):
+    """getcwd の失敗の文が、旧版と Rust のどちらでも `names` の順に出たか(前提の確かめ)。`code` は終了値。"""
+    text = b': error retrieving current directory: getcwd: cannot access parent directories: No such file or directory'
+
+    def check(side, root, legacy):
+        lines = [line for line in side.stderr.split(b'\n') if b'error retrieving current directory' in line]
+        out = [] if lines == [name + text for name in names] else [f'getcwd の失敗の文が違う: {lines!r}']
+        if code is not None and side.returncode != code:
+            out.append(f'終了値が {code} でない: {side.returncode}')
+        return out
+    return check
+
+
 def state_dir_of(root, base='home/.local/state/dev-workflow'):
     """止めている間の保護領域(1 つだけある)。"""
     found = [p for p in (root / base).iterdir() if p.name.startswith('implement-')]
@@ -2656,6 +2724,111 @@ def state_to_link(root):
 
 
 PARENT_TO_FILE = swapped(move(STATE_BASE, 'home/moved'), write(STATE_BASE))
+
+
+LONG_NAME = 'x' * 200
+
+
+def long_place(place, total):
+    """`place` の下に、実体のパスがちょうど `total` バイトのフォルダを作り、2 段の短いリンク(`half`・`rest`)で着けるようにする。
+    根のパスの長さに依らず、同じ長さになる。値は、いちばん下へ着く `place` からの相対のパス。"""
+    room = total - len(os.fsencode(place))
+    names = []
+    while room > 0:
+        # 残りが 1 バイトだと、`/` だけで名前が無くなる。
+        size = min(len(LONG_NAME), room - 1 if room - 1 <= len(LONG_NAME) else room - 3)
+        names.append(LONG_NAME[:size])
+        room -= size + 1
+    place.mkdir()
+    folder = os.open(place, os.O_RDONLY)
+    for name in names:
+        os.mkdir(name, dir_fd=folder)
+        inner = os.open(name, os.O_RDONLY, dir_fd=folder)
+        os.close(folder)
+        folder = inner
+    os.close(folder)
+    head = len(names) // 2
+    os.symlink(place.joinpath(*names[:head]), place / 'half')
+    os.symlink('/'.join(names[head:]), place / 'half/rest')
+    return 'half/rest'
+
+
+def long_layout(total=5000, files=(), modes=None, after=None, **kw):
+    """`@R/s` が、`@R/deep` の下の長いフォルダを指す。files はその中に置く。"""
+    def build(root):
+        os.symlink('deep/' + long_place(root / 'deep', total), root / 's')
+        for name in files:
+            (root / 's' / name).parent.mkdir(exist_ok=True)
+            (root / 's' / name).write_bytes(b'long\n')
+        if after:
+            after(root)
+        for name, mode in (modes or {}).items():
+            os.chmod(root / name, mode)
+    return layout(after=build, **kw)
+
+
+LONG_REASON = 'パスの長さの上限が違う(Linux は 4096 バイト、Mac は 1024 バイト)'
+
+
+def expect_code(code, *texts):
+    """終了値が code で、stderr に texts が入る(前提の確かめ)。"""
+    def check(side, root, legacy):
+        out = [] if side.returncode == code else [f'終了値が {code} でない: {side.returncode} {side.stderr[-300:]!r}']
+        return out + [f'stderr に無い: {text}' for text in texts if text.encode() not in side.stderr]
+    return check
+
+
+def group_long_paths():
+    """実体のパスが kernel の答える長さ(4095 バイト)を超えるフォルダ。旧版は、glibc の `getcwd` の続きで値を得る。"""
+    cases = []
+    def add(label, args=D, setup=None, **kw):
+        cases.append(Case('長いパス', label, args, setup=setup or long_layout(), mac_reason=LONG_REASON, **kw))
+    # (a) `--cwd` の先が長い。
+    for total in (4094, 4095, 4096, 4097, 5000):
+        add(f'相対の--cwd[{total}]', with_args(cwd='../s'), setup=long_layout(total))
+        add(f'起動時のcwd[{total}]', cwd='s', setup=long_layout(total))
+    add('絶対の--cwd', with_args(cwd='@R/s'))
+    add('相対の--cwd-境界', with_args(cwd='../s')[:-1])
+    add('相対の--cwd-親が読めない', with_args(cwd='../s'), setup=long_layout(modes={'deep': 0o311}))
+    add('相対の--cwd-親が検索できない', with_args(cwd='../s'), setup=long_layout(modes={'deep': 0o600}))
+    add('相対の--cwdの中の候補', with_args(cwd='../s'), env={'XDG_STATE_HOME': '@R/s/state'})
+    add('相対の--cwdの中のログ', with_args(cwd='../s') + ['--log-file', '../s/l/x.md'])
+    add('相対の--cwdの中のログ-絶対', with_args(cwd='../s') + ['--log-file', '@R/s/l/x.md'])
+    # (b) プロンプトの置き場が長い。`/.dockerenv` は、基準の容器に在る空のファイル(実体が解けないと、そちらを読む)。
+    for name in ('p2.md', '.dockerenv'):
+        add(f'相対のプロンプト[{name}]', with_args(f'../s/{name}'), setup=long_layout(files=(name,)),
+            expect=expect_code(20, 'File name too long'))
+        # 868 行まで進むように、ログは起動時の cwd の外に置く。
+        add(f'相対のプロンプト[{name}]-起動時のcwdが長い', with_args(name) + ['--log-file', '@R/out/x.md'], cwd='s',
+            env={'PWD': '@R/s'}, setup=long_layout(files=(name,)), expect=expect_code(20, 'File name too long'))
+        add(f'相対のプロンプト[{name}]-親が読めない', with_args(f'../s/{name}'),
+            setup=long_layout(files=(name,), modes={'deep': 0o311}))
+    add('絶対のプロンプト', with_args('@R/s/p2.md'), setup=long_layout(files=('p2.md',)))
+    # (c) 起動時の cwd が長い。
+    for label, env in (('PWDなし', {}), ('PWDがリンク', {'PWD': '@R/s'}), ('PWDが違う', {'PWD': '@R/home'})):
+        kw = {'cwd': 's', 'env': env}
+        add(f'起動時のcwd-{label}-境界', VALID, **kw)
+        add(f'起動時のcwd-{label}-置き場あり', setup=long_layout(files=('.claude/x',)), **kw)
+        add(f'起動時のcwd-{label}---cwdが.', with_args(cwd='.'), **kw)
+        add(f'起動時のcwd-{label}---cwdが..', with_args(cwd='..'), **kw)
+        add(f'起動時のcwd-{label}-ログが中', D + ['--log-file', 'l/x.md'], **kw)
+        add(f'起動時のcwd-{label}-ログが中-階層なし', D + ['--log-file', 'x.md'], **kw)
+        add(f'起動時のcwd-{label}-ログがリンクの中', D + ['--log-file', '@R/s/l/x.md'], **kw)
+        add(f'起動時のcwd-{label}-ログが--cwdの中', D + ['--log-file', '@R/work/l/x.md'], **kw)
+        add(f'起動時のcwd-{label}-ログが外', D + ['--log-file', '@R/out/l/x.md'], **kw)
+        add(f'起動時のcwd-{label}-ログが外-境界', VALID + ['--log-file', '@R/out/l/x.md'], **kw)
+        add(f'起動時のcwd-{label}-grep起動', ['--runner', 'codex', '--prompt-file', '-v', '--cwd', '.'],
+            setup=long_layout(files=('-v',)), stdin=b'x\n', **kw)
+        add(f'起動時のcwd-{label}-usage', ['--runner'], **kw)
+        rel = {**env, 'XDG_STATE_HOME': 'rel'}
+        add(f'起動時のcwd-{label}-相対のXDG', cwd='s', env=rel)
+        add(f'起動時のcwd-{label}-相対のXDG-ログが外', D + ['--log-file', '@R/out/x.md'], cwd='s', env=rel)
+    for label, env in (('PWDなし', {}), ('PWDがリンク', {'PWD': '@R/s'})):
+        # 起動の包みが cwd に入った後に、上のフォルダを 0000 にする。PWD の字でも、親からも、たどれない。
+        add(f'起動時のcwd-{label}-親が0000', cwd='s', env=env, seal='deep')
+        add(f'起動時のcwd-{label}-親が0000---cwdが.', with_args(cwd='.'), cwd='s', env=env, seal='deep')
+        add(f'起動時のcwd-{label}-親が読めない', cwd='s', env=env, setup=long_layout(modes={'deep': 0o311}))
+    return cases
 
 
 def group_swaps():
@@ -2745,6 +2918,14 @@ def group_swaps():
     add('プロンプトのフォルダに入れなく', 'prompt-dirname', mode_of('work/sub', 0o600), sub, setup=subs)
     add('プロンプトのフォルダを改名-LC_ALL', 'prompt-dirname', move('work/sub', 'work/gone'), sub, setup=subs,
         env={'LC_ALL': 'xx_YY'})
+    # 起動時の cwd を消した後の getcwd の失敗の文(708 行の `real_dir`・862 行・868 行)。861 行の `cd` の文は、字面を
+    # 整えられないのに絶対のパスで移れたときだけ出るので、止め所では起こせない。
+    add('cwdを消す-相対の--cwd', 'dirname', remove_tree('work'), with_args(P, '.', '--log-file', 'l/x.md'),
+        expect=expect_lost_cwd(20, b'pwd'), mac_reason='bash 自身の行が出る(文は基準の bash 5.2.21 で決まる)')
+    add('cwdを消す', 'prompt-dirname', remove_tree('work'), with_args('p2.md', '@R/other'),
+        setup=layout(files={'work/p2.md': b'x\n'}, dirs=('other',)), expect=expect_lost_cwd(None, b'cd', b'pwd'))
+    add('cwdを消す-PWDが/proc', 'open-before', remove_tree('work'), with_args(P, '@R/other', '--log-file', '@R/o/l/x.md'),
+        setup=layout(dirs=('other',)), env={'PWD': '/proc/self/cwd'}, expect=expect_lost_cwd(20, b'pwd', b'pwd'))
     # date: ログ・プロンプト・保護領域の親の差し替え。後で失敗する起動では NOTE が出る。
     logs = {'改名': move(one, 'moved.md'), '改名して改名先のsymlink': swapped(move(one, 'moved.md'), link(one, '@R/moved.md')),
             '改名して別の物のsymlink': swapped(move(one, 'moved.md'), link(one, '@R/p.md')),
@@ -2966,7 +3147,8 @@ def gtimeout_only(setup):
 
 GROUPS = (group_arguments, group_runner_model, group_prompt, group_cwd, group_timeouts, group_log_file,
           group_candidates, group_signals, group_faults, group_startup, group_locale, group_unexpected,
-          group_state_dir, group_default_log, group_named_log, group_dry_run, group_length, group_judge, group_swaps)
+          group_state_dir, group_default_log, group_named_log, group_dry_run, group_length, group_judge,
+          group_long_paths, group_swaps)
 
 
 GLIBC_ZONES = ('TZのファイル[', 'TZDIR[', 'TZ[right/', 'TZ[不正-', 'TZ[大きな差]', 'TZ[月', 'TZ[週', 'TZ[曜日')
@@ -2983,6 +3165,8 @@ LOCALE_WARNING = re.compile(rb'^(?:bash|implement-agent\.sh: line [0-9]+): warni
 
 def static_mac_reason(case):
     """Mac で流さない理由(ケースの形から決まるもの)。無ければ None。"""
+    if case.mac_reason:
+        return case.mac_reason
     env = case.env or {}
     values = ' '.join(str(v) for v in env.values() if v is not None) + ' '.join(map(str, case.raw_env or ()))
     if (case.group == '地域設定' and not missing_locale(case)) or 'ja_JP' in values or 'ja' == env.get('LANGUAGE'):
@@ -3253,7 +3437,10 @@ FIXED_PID = 1   # 固定期待から作る旧版の側の pid(記録の親が旧
 
 
 def side_from_fixed(entry, root, rust):
-    """固定期待から旧版の側を作る。木は、Rust の起動前の木に、旧版が変えたエントリ(伏せた後の値)を当てたもの。"""
+    """固定期待から旧版の側を作る。木は、Rust の起動前の木に、旧版が変えたエントリ(伏せた後の値)を当てたもの。
+
+    symlink は旧版も Rust も作らず、比較器だけが作る。その mode は機械で違うので、固定期待の値(Linux の 0777)を、
+    この機械で比較器が作る symlink の mode に替える。比べるのは今までどおり mode も含む。"""
     code = entry['returncode']
     code = code if isinstance(code, int) else -int(getattr(signal, code))
     records = {tool: [{'argv': [from_fixed_text(a, root) for a in item['argv']],
@@ -3265,7 +3452,12 @@ def side_from_fixed(entry, root, rust):
         if value is None:
             tree.pop(key, None)
         else:
-            tree[key] = tuple(value)
+            kind, mode, content = value
+            if kind == 'symlink':
+                if mode != FIXED_LINK_MODE:
+                    raise Mismatch(f'Mac の固定期待の symlink の mode が 0777 でない: {key} が {mode:04o}')
+                mode = made_link_mode()
+            tree[key] = (kind, mode, content)
     out, err = (from_fixed_text(entry[name], root) for name in ('stdout', 'stderr'))
     masked = Masked(out, err, tree, dict(rust.masked.initial), None, [], [])
     return Side(code, out, err, {}, records, list(entry['marks']), FIXED_PID, False, {}, entry['boundary'], masked=masked)

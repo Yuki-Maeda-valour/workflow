@@ -1,8 +1,8 @@
 {
  "full": {
   "--cwd": {
-   "count": 61,
-   "sha256": "9e5269a244ea90eb93560cdfd88902f3b1c4d963247969385fc8777205b76bb5"
+   "count": 64,
+   "sha256": "ba4f1743dff7bca97111b5f6722be5655b617229fbb577a1f72b6b49e5b8807e"
   },
   "--log-file の正規化": {
    "count": 76,
@@ -49,8 +49,8 @@
    "sha256": "af9f185df1b20911b25c52925d322e4b7ca9e323f7a7a6c5d716f0bb9471a739"
   },
   "差し替え": {
-   "count": 136,
-   "sha256": "fdc6025a669589a06fa8195bc22d67e391aaa92311721ec9583673161337030c"
+   "count": 139,
+   "sha256": "9cfc43491d736c499e2258165c549311c0d3c6fcebaeb233664fabd59403c598"
   },
   "引数": {
    "count": 60,
@@ -73,8 +73,12 @@
    "sha256": "dbcc0db5a61e1a35965d487a04a4b019e15f73b56f4d94664a924510478e8be2"
   },
   "記録と dry-run": {
-   "count": 112,
-   "sha256": "de31a88bed2245976c06d79a650a2d40f23cd3fb5d28a76b600fd6e0a2910212"
+   "count": 113,
+   "sha256": "abf4a2e0f4c46a293889cb802a50de4f8babcfade20d9d1c5a166a6004514edd"
+  },
+  "長いパス": {
+   "count": 72,
+   "sha256": "07affc0e4575f3d8a4ad0ddaf760834876802b2182d0634ac07545f98af70d89"
   }
  },
  "mac": {
@@ -147,8 +151,8 @@
    "sha256": "5369db2fa45fde3c3ee66af632517b627eab93e0a8242409f7059847d42d12c7"
   },
   "記録と dry-run": {
-   "count": 61,
-   "sha256": "9ec1e4515bf215ed2ec6941fdc8ca1e3a00b459196a14f8839823b5199adcce9"
+   "count": 62,
+   "sha256": "60f72dadf16d693159d7f85668bb307cdb364bda86b353ff1e0dfc4e52a3bfed"
   }
  }
 }

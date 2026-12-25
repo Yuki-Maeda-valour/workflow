@@ -26,10 +26,10 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[2]
 MUTATIONS = Path(__file__).with_name('implement_agent_fixtures') / 'mutations'
 CHECKER = ROOT / 'native/ci/check_implement_agent.py'
-EXPECTED = 48
+EXPECTED = 50
 GROUPS = ('引数', 'runner と model', 'プロンプトのファイル', '--cwd', '時間', '--log-file の正規化', '候補の解決の始め',
           '中止の信号', '書き込みの故障', 'bash の起動', '地域設定', '想定外の失敗', '保護領域', '既定名のログ',
-          '--log-file の置き場', '記録と dry-run', 'プロンプトの長さ', '判定', '差し替え')
+          '--log-file の置き場', '記録と dry-run', 'プロンプトの長さ', '判定', '長いパス', '差し替え')
 PREFIX = 'R4X-1・R4X-2 変異'
 
 

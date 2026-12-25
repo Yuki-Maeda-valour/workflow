@@ -105,6 +105,10 @@ pub fn start(shell: &mut Shell, command: &Command<'_>) -> Started {
 
 /// 子を待つ。bash が子を待たずに終わる信号を受けたら、その信号で終わる(子はそのまま残る)。
 pub fn wait(shell: &mut Shell, started: Started, kind: Kind) -> Flow<Status> {
+    if !matches!(started, Started::Child(_)) {
+        // 起動できなかった理由が、居るフォルダの差し替えなら止まる。
+        shell.placed()?;
+    }
     let child = match started {
         Started::NotFound => {
             return Ok(Status {

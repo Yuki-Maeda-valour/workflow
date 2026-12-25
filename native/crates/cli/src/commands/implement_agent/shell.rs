@@ -260,8 +260,14 @@ pub struct Shell {
     pub log: LogState,
     /// 終わりの信号で終わる途中か(EXIT の罠の中で 2 つ目を受けたら、すぐに終わる)。
     dying: bool,
+    /// 信号で終わる途中か(中止の処理か、終わりの信号)。差し替えに気付いても、終了値も文も替えない。
+    by_signal: bool,
     /// ログの置き場を固定しているか(`pin_dir` の始めから、起動時の cwd へ戻るまで)。
     pub pinned: bool,
+    /// 固定の外で `--log-file` の置き場を扱っている間の `PIN_LABEL`(差し替えで止まるときの文に使う)。
+    pub place_label: Option<Vec<u8>>,
+    /// 差し替えで止まる文を出したか。
+    place_reported: bool,
     /// プロセスの信号の扱いを変えるか(単体テストでは変えない)。
     pub real_signals: bool,
     /// 止め所の呼び返し。
@@ -288,7 +294,10 @@ impl Shell {
             terminating: Vec::new(),
             log: LogState::default(),
             dying: false,
+            by_signal: false,
             pinned: false,
+            place_label: None,
+            place_reported: false,
             real_signals: true,
             stop: None,
             job_cwd_unknown: false,
@@ -543,6 +552,7 @@ impl Shell {
     /// termsig_handler: EXIT の罠を走らせてから、その信号で終わる。
     pub fn die_by(&mut self, signal: i32) -> Exit {
         os::clear_pending(signal);
+        self.by_signal = true;
         if !self.dying {
             self.dying = true;
             // 罠の中の `exit` の値は使わない(終わり方は信号のまま)。起動時のフォルダへ戻せなかったときだけ、
@@ -589,7 +599,40 @@ impl Shell {
         {
             return Err(self.on_signal(signal));
         }
-        Ok(())
+        self.placed()
+    }
+
+    /// Mac で字と番号で持つフォルダが差し替えられていたら、ここで止まる(2026-12-26 の決定)。調べた結果の「無い」や
+    /// 「失敗」のまま先へ進まないように、命令の区切りごとに見る。
+    pub fn placed(&mut self) -> Flow<()> {
+        if self.place_reported {
+            return Ok(());
+        }
+        let Some(trouble) = self.world.place.here.trouble() else {
+            return Ok(());
+        };
+        if self.by_signal && matches!(trouble, os::Trouble::Replaced(_)) {
+            return Ok(());
+        }
+        self.place_reported = true;
+        let path = match trouble {
+            os::Trouble::Stuck => {
+                let text = STUCK_TEXT.strip_prefix("ERROR [internal] ");
+                return Err(self.die(20, "internal", text.unwrap_or(STUCK_TEXT).as_bytes()));
+            }
+            os::Trouble::Replaced(path) => path,
+        };
+        let tail = "(検査の後に差し替えられたか、同じフォルダと確かめられない)".as_bytes();
+        Err(match self.place_label.take() {
+            Some(label) => {
+                let middle = " を固定できない。置き場の経路が symlink か差し替えられた: ";
+                self.fail_usage(&[&label, middle.as_bytes(), &path, tail].concat())
+            }
+            None => {
+                let head = "フォルダを固定できない。経路が symlink か差し替えられた: ";
+                self.die(20, "internal", &[head.as_bytes(), &path, tail].concat())
+            }
+        })
     }
 
     /// 受けた、罠のある信号(run_pending_traps は番号の順に走らせる。HUP・INT・TERM)。
@@ -701,6 +744,20 @@ impl Shell {
             }
             self.stop = Some(stop);
         }
+    }
+
+    /// 組み込みの `cd`・`pwd` の中の getcwd の失敗の文(bash の `get_working_directory`)。差し替えに気付いたときは
+    /// 出さない(すぐ後の区切りで `placed` が止める)。
+    pub fn getcwd_error(&mut self, who: &[u8], errno: i32) {
+        if self.world.place.here.trouble().is_some() {
+            return;
+        }
+        let mut text = who.to_vec();
+        text.extend_from_slice(
+            b": error retrieving current directory: getcwd: cannot access parent directories: ",
+        );
+        text.extend_from_slice(super::strerror(errno).as_bytes());
+        self.raw_stderr_line(&text);
     }
 
     /// ジョブを作るときの bash の cwd(`job_working_directory`): `PWD` が無く、論理の cwd も無く、getcwd が
@@ -922,11 +979,26 @@ impl Shell {
         if !self.world.place.here.can_touch(&target) {
             return Ok(());
         }
+        // 字で持つフォルダが差し替えられていたら、そこからの相対のパスを消さない(保護領域は残る)。
+        let inside = self.world.place.here.held_by_text() && target.first() != Some(&b'/');
+        if self.world.place.here.verify().is_err() && inside {
+            return self.placed();
+        }
+        let known = self.world.place.here.trouble().is_some();
         let mut locale = self.tool_locale(sites::CLEANUP_RM.line, b"rm");
         let needs_tool = matches!(locale.codeset, Codeset::Other(_))
             || super::tools::rm_error(&mut locale, &target, os::errno::EACCES).is_err();
-        // Mac で固定したままのときは、子を起動しない(文も Rust が作る)。
-        let status = if needs_tool && !self.world.place.here.thread_moved() {
+        // Mac で固定したままのときと、差し替えに気付いた後は、子を起動しない(文も Rust が作る)。
+        let here = &mut self.world.place.here;
+        let launches = needs_tool && !here.thread_moved() && here.trouble().is_none();
+        if inside && !launches {
+            // 消し終わるまで、確かめたフォルダに居る(外すのは EXIT の罠の終わり)。
+            if here.enter(b".").is_err() {
+                return self.placed();
+            }
+            self.pinned = true;
+        }
+        let status = if launches {
             let argv = vec![b"rm".to_vec(), b"-rf".to_vec(), target];
             let started = launch::start(
                 self,
@@ -950,6 +1022,11 @@ impl Shell {
             self.stop_point(Point::Rm, false)?;
             status
         };
+        self.placed()?;
+        if !known && self.world.place.here.trouble().is_some() {
+            // 信号で終わる途中に差し替えに気付いた: `rm` は動いていないので、その終了値で終わり方を替えない。
+            return Ok(());
+        }
         self.after(sites::CLEANUP_RM, status == 0, status)?;
         Ok(())
     }
@@ -978,6 +1055,7 @@ impl Shell {
             _ => ("INT", 130u8),
         };
         os::clear_pending(signal);
+        self.by_signal = true;
         self.world.extra.set("os_sig", name.as_bytes());
         self.world.extra.set("os_code", code.to_string().as_bytes());
         // trap - TERM HUP INT ERR: 罠を外す。EXIT の罠があるので、bash 5.2.21 は外した信号に終わりの信号の処理を

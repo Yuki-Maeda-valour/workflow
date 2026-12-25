@@ -13,6 +13,7 @@ import os
 from pathlib import Path
 import re
 import signal
+import stat
 import subprocess
 import sys
 import tempfile
@@ -389,6 +390,20 @@ class MaskTest(unittest.TestCase):
             old = self.locked(mode, b'log 1\n')
             self.assertTrue(check.compare_sides(case(), self.root, old, self.locked(mode, None)), 'ログが無い')
 
+    def test_a_tree_longer_than_the_path_limit_is_read_and_removed(self):
+        total = os.pathconf('/', 'PC_PATH_MAX') + 500
+        place = self.root / 'deep' / check.long_place(self.root / 'deep', total)
+        self.assertEqual(len(os.fsencode(os.path.realpath(place))), total)
+        (place / 'f').write_bytes(b'x')
+        (place / 'f').chmod(0o640)
+        place.chmod(0o333)
+        tree = check.snapshot(self.root)
+        self.assertEqual(stat.S_IMODE(place.stat().st_mode), 0o333)
+        self.assertEqual([value for name, value in tree.items() if name.endswith('/f')], [('file', 0o640, b'x')])
+        self.assertEqual(max(map(len, tree)), total - len(os.fsencode(self.root)) - 1 + len('/f'))
+        check.remove_root(self.root)
+        self.assertFalse(self.root.exists())
+
     def test_a_running_side_is_read_without_changing_modes(self):
         folder = self.root / 'work'
         folder.mkdir()
@@ -600,6 +615,49 @@ class StageTest(unittest.TestCase):
         names = side(1, stderr=b'/implement-Ab12Cd /implement-Ab12Ce\n')
         self.assertIn('伏せられない', self.fixed_entry(c, root, names))
 
+    def test_mac_fixed_link_mode_is_the_mode_of_this_machine(self):
+        # 固定期待の symlink の mode(Linux の 0777)だけを、この機械で作る symlink の mode に替える。リンク先・種類・
+        # mode の違いは、今までどおり不合格。
+        initial = {'work': ('directory', 0o755, None)}
+        entry = {'returncode': 0, 'stdout': '', 'stderr': '', 'records': {}, 'marks': [], 'boundary': False,
+                 'tree': {'work/l': ['symlink', 0o777, 'a'], 'work/f': ['file', 0o644, 'x']}}
+        root = Path('/x/mac-root')
+
+        def compared(link, entry=entry, plain=('file', 0o644, 'x')):
+            value = side(tree={**initial, 'work/l': link, 'work/f': plain})
+            value.initial = dict(initial)
+            value.masked = check.mask_side(case(), root, value)
+            return check.compare_sides(case(), root, check.side_from_fixed(entry, root, value), value)
+
+        for made, other in ((0o755, 0o777), (0o777, 0o755)):
+            with self.subTest(oct(made)), mock.patch.object(check, 'made_link_mode', return_value=made):
+                self.assertEqual(compared(('symlink', made, 'a')), [])
+                self.assertTrue(compared(('symlink', other, 'a')), 'mode が違う')
+                self.assertTrue(compared(('symlink', made, 'b')), 'リンク先が違う')
+                self.assertTrue(compared(('file', made, 'a')), '種類が違う')
+                self.assertTrue(compared(('symlink', made, 'a'), plain=('file', 0o755, 'x')), 'ファイルの mode は替えない')
+        # 固定期待の値が 0777 でなければ、替えずに止める。
+        broken = {**entry, 'tree': {'work/l': ['symlink', 0o755, 'a']}}
+        with self.assertRaises(check.Mismatch):
+            compared(('symlink', 0o755, 'a'), entry=broken)
+
+    def test_link_mode_is_measured_and_simulated(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder).resolve() / 'root'
+            (root / 'work').mkdir(parents=True)
+            os.symlink('a', root / 'work/l')
+            (root / 'work/f').write_bytes(b'x')
+            (root / 'work/f').chmod(0o640)
+            real = (root / 'work/l').lstat().st_mode & 0o7777
+            with mock.patch.object(check, 'SIMULATE_MAC', False):
+                self.assertEqual(check.made_link_mode(), real)
+                self.assertEqual(check.snapshot(root)['work/l'], ('symlink', real, b'a'))
+            # 模擬は、symlink の mode だけを Mac の値で読む。
+            with mock.patch.object(check, 'SIMULATE_MAC', True):
+                self.assertEqual(check.made_link_mode(), 0o755)
+                self.assertEqual(check.snapshot(root)['work/l'], ('symlink', 0o755, b'a'))
+                self.assertEqual(check.snapshot(root)['work/f'], ('file', 0o640, b'x'))
+
     def test_stale_mac_fixed_is_found(self):
         # 範囲 full の旧版の結果から作り直した Mac の固定期待が、固定したファイルと違えば不合格。群に 1 件も無くても不合格。
         entry = {'returncode': 2, 'stdout': '', 'stderr': 'ERROR [usage] x\n', 'records': {}, 'marks': []}
@@ -640,6 +698,7 @@ class StageTest(unittest.TestCase):
         self.assertTrue(check.static_mac_reason(case(fsize_line=(1, 0))))
         self.assertIsNone(check.static_mac_reason(case(stop=('date', 'TERM'))))
         self.assertIsNone(check.static_mac_reason(case()))
+        self.assertEqual(check.static_mac_reason(case(mac_reason='OS の動きの違い')), 'OS の動きの違い')
         # 地域設定の群は、入っていない LC_ALL の警告(errno の文が付かない形)だけを Mac でも比べる。
         self.assertTrue(check.static_mac_reason(case(group='地域設定', label='C[境界]', mac=False)))
         missing = case(group='地域設定', label='入っていない[境界]', mac=False, env={'LC_ALL': 'xx_YY.UTF-8'})
