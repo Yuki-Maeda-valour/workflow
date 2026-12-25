@@ -86,6 +86,8 @@ def native_build_command(command):
     match = match or re.match(r"python3 -B native/ci/build\.py" r" (implement-agent-universal|implement-agent)(?: |$)", command)
     # R4J(#498)の比較も、別のジョブ(r4j)で流す。
     match = match or re.match(r"python3 -B native/ci/build\.py" r" (r4j)(?: |$)", command)
+    # R4N(#546)の比較も、別のジョブ(r4n・r4n-universal)で流す。
+    match = match or re.match(r"python3 -B native/ci/build\.py" r" (r4n-universal|r4n)(?: |$)", command)
     return match[1] if match else None
 
 
@@ -127,6 +129,8 @@ REQUIRED_NATIVE_JOBS = (
     "d2-universal",
     "implement-agent",
     "implement-agent-universal",
+    "r4n",
+    "r4n-universal",
 )
 # 比較のジョブ(R4E #482・S3I-A #474): (ジョブ名, build.py の位置引数, matrix の機種の集合, needs)。
 COMPARISON_JOBS = (
@@ -143,6 +147,9 @@ COMPARISON_JOBS = (
     # R4X-1(#545)
     ("implement-agent", "implement-agent", set(RUNNERS), "build"),
     ("implement-agent-universal", "implement-agent-universal", {"macos-x86_64", "macos-arm64"}, "combine"),
+    # R4N(#546)
+    ("r4n", "r4n", set(RUNNERS), "build"),
+    ("r4n-universal", "r4n-universal", {"macos-x86_64", "macos-arm64"}, "combine"),
 )
 # R4G(#479)の比較のジョブ: (ジョブ名, build.py の位置引数, matrix の機種の集合, needs)。
 R4G_JOBS = (
@@ -185,6 +192,8 @@ D2_TIMEOUTS = {"d2": 150, "d2-universal": 90}
 # 5 分単位に切り上げる(根拠は docs/testing.md の R4X-1 の節)。run 46088618352 の最長は implement-agent 82 秒・
 # implement-agent-universal 89 秒で、2 倍の 164 秒・178 秒は、どちらも 5 分に切り上がる。
 R4X1_TIMEOUTS = {"implement-agent": 5, "implement-agent-universal": 5}
+# R4N(#546)の比較のジョブの上限(分)。比較の上限 200 分 × 1 回 + 準備 5 分 + 余裕 15 分(式と根拠は build.py の R4N_TIMEOUT の横)。
+R4N_TIMEOUTS = {"r4n": 220, "r4n-universal": 220}
 
 
 def check_native_required(document):
@@ -302,6 +311,8 @@ def check_document(document):
         native_timeouts.update(R4X1_TIMEOUTS)
         # R4J(#498)の比較のジョブ r4j(上限の式は build.py の R4J_COMMAND の横)。
         native_timeouts.update({"r4j": 30})
+        # R4N(#546)の比較も別のジョブ(r4n・r4n-universal)で流す。
+        native_timeouts.update(R4N_TIMEOUTS)
         steps = job.get("steps")
         for step in steps if isinstance(steps, list) else []:
             command = step.get("run") if isinstance(step, dict) else None
@@ -362,6 +373,8 @@ def check_document(document):
                                and native_build_command(step.get("run")) in R4X1_TIMEOUTS]
         comparison_indices += [index for index, step in enumerate(steps) if isinstance(step, dict)
                                and native_build_command(step.get("run")) in R4J_OPERATIONS]
+        comparison_indices += [index for index, step in enumerate(steps) if isinstance(step, dict)
+                               and native_build_command(step.get("run")) in R4N_TIMEOUTS]
         python_indices = [index for index, step in enumerate(steps) if isinstance(step, dict)
                           and str(step.get("uses", "")).startswith("actions/setup-python@")]
         if comparison_indices and (len(python_indices) != 1 or not 2 <= python_indices[0] < min(comparison_indices)):

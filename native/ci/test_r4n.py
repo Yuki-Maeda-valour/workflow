@@ -11,8 +11,11 @@
 使い方(リポジトリの直下で): python3 -B native/ci/test_r4n.py
 比較器(check_r4n.py)は、比べる前にこの検査を先に流す(subject に比較器のモジュールを入れる)。
 """
+from collections import Counter
 import contextlib
+import errno
 import hashlib
+import io
 import json
 import importlib.util
 import os
@@ -25,11 +28,20 @@ import tempfile
 import time
 import types
 import unittest
+from unittest import mock
 
 # 比較器(check_r4n.py)を読み込むときに、__pycache__ を作らない(-B を付けずに流しても)。
 sys.dont_write_bytecode = True
 subject = None
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+from check_r4u import this_python  # noqa: E402
+
+# 自分を動かしている Python の本体。Mac の framework の Python では sys.executable は起動用のプログラムで、差し込みの変数が
+# そこで消費され、替わった後の本体に効かない。
+PYTHON = this_python()
+# 偽の gh でない、どの機械にもある実行ファイル(/bin/true は Mac に無い)。
+EXECUTABLE = "/bin/cat"
 
 
 def module():
@@ -41,6 +53,14 @@ def module():
         spec.loader.exec_module(loaded)
         subject = loaded
     return subject
+
+
+def build_silent_recorder(target):
+    """何も記録せずに終了 1 する実行ファイルを作る(Mac は、system の `false` の写しの起動を止めることがある)。"""
+    source = target.with_name("silent.c")
+    source.write_text("int main(void) { return 1; }\n")
+    subprocess.run(["cc", "-o", str(target), str(source)], check=True)
+    source.unlink()
 
 
 def result(code=2, stdout=b"", stderr=b"usage: publish-guard.py [-h]\npublish-guard.py: error: x\n", calls=(),
@@ -313,6 +333,61 @@ class UnitAndGroupTests(unittest.TestCase):
         case = m.Case("t", "args", 2, [])
         with self.assertRaises(m.Failure):
             m.verify_unit(None, case, {}, [], result(), {})
+
+    def on(self, mac):
+        """この機械に関わらず、Mac か Linux のケースの一覧にする。"""
+        m = module()
+        stack = contextlib.ExitStack()
+        stack.enter_context(mock.patch.object(m, "MAC", mac))
+        stack.enter_context(mock.patch.object(m, "LINUX", not mac))
+        return stack
+
+    def test_only_dev_full_cases_are_unavailable_and_only_on_the_mac(self):
+        """未実施の件数を固定する: Linux は 1,400 件のすべてを流し、Mac は 1,378 件を流して 21 件を未実施にする。"""
+        m = module()
+        with self.on(mac=False), mock.patch.object(os.path, "exists", return_value=True):
+            linux = m.all_cases()
+            self.assertEqual(m.split_unavailable(linux), (linux, []))
+        self.assertEqual(len(linux), 1400)
+        with self.on(mac=True):
+            mac = m.all_cases()
+            cases, skipped = m.split_unavailable(mac)
+        # Mac には 1 つの引数の長さの上限が無いので、そのケースは始めから作らない。
+        self.assertEqual({case.name for case in linux} ^ {case.name for case in mac}, {"url-int-e2big"})
+        self.assertEqual((len(cases), len(skipped)), (1378, 21))
+        self.assertTrue(all("devfull" in (case.stdout, case.stderr) for case in skipped))
+        self.assertFalse(any("devfull" in (case.stdin, case.stdout, case.stderr) for case in cases))
+        self.assertEqual(Counter(case.group for case in skipped), {"help": 2, "output": 6, "pushonly": 10, "pr": 3})
+        # 書けない出力の確かめは、読み手を閉じた pipe のケースが、同じ 4 つの群に残る。
+        broken = Counter(case.group for case in cases if "broken" in (case.stdout, case.stderr))
+        self.assertEqual(sum(broken.values()), 15)
+        self.assertEqual(set(broken), {"help", "output", "pushonly", "pr"})
+        m.check_groups(Counter(case.group for case in cases), 6)
+
+    def test_linux_without_dev_full_fails(self):
+        m = module()
+        with self.on(mac=False), mock.patch.object(os.path, "exists", return_value=False):
+            with self.assertRaisesRegex(m.Failure, "/dev/full が無い"):
+                m.split_unavailable(m.all_cases())
+            plain = [m.Case("a", "args", 1, []), m.Case("b", "output", 1, [], stdout="broken")]
+            self.assertEqual(m.split_unavailable(plain), (plain, []))
+
+    def test_unavailable_cases_are_shown_and_not_counted(self):
+        m = module()
+        case = m.Case("x-devfull", "output", 1, [], stderr="devfull")
+        out = io.StringIO()
+        args = ["--binary", "/bin/sh", "--old-python", "x", "--jobs", "1"]
+        with contextlib.redirect_stdout(out), mock.patch.object(m, "run_self_tests"), \
+                mock.patch.object(m, "enter_netns", return_value="x"), \
+                mock.patch.object(m, "compare_all", return_value=(5, 1)):
+            m.report_unavailable([case])
+            self.assertEqual(m.main(args), 0)
+        lines = out.getvalue().splitlines()
+        self.assertEqual(lines[0], "未実施: x-devfull(群 output): /dev/full が無い")
+        self.assertIn("5 件・未実施 1 件(成功に数えない)・", lines[-1])
+        # 流せるケースが 1 件も無い回(--only で未実施のケースだけを選んだ回)は不合格。
+        with contextlib.redirect_stdout(out), self.assertRaises(m.Failure):
+            m.report([], [], [], 1, "x-devfull")
 
     def test_empty_required_group_fails(self):
         m = module()
@@ -721,7 +796,7 @@ class SafetyTests(unittest.TestCase):
         self.refused(m.Case("abbrev-repo-repeat", "origin", 3, base + ["--repo", "github.com/o/r", "--rep",
                                                                       "example.com/o/r"],
                             send_guard={"repo": "github.com/o/r"}))
-        for gh in (["--g", "/bin/true"], ["--gh=/bin/true"], ["--gh", "x", "--g", "/bin/true"]):
+        for gh in (["--g", EXECUTABLE], ["--gh=" + EXECUTABLE], ["--gh", "x", "--g", EXECUTABLE]):
             with self.subTest(gh):
                 self.refused(m.Case("abbrev-gh", "args", 1, self.argv(*gh)))
         self.assertIsNone(m.effective_args(["--p"]))
@@ -739,8 +814,8 @@ class SafetyTests(unittest.TestCase):
             with self.subTest(argv):
                 self.assertIsNone(m.effective_args([m.resolve(self.ctx, a) for a in argv]))
                 self.assertIn("許可一覧に無い", self.refused(m.Case("argparse-dir", "args", 1, argv)))
-        for argv in (["--gh", "/bin/true", *self.argv()[:-2], "--zzz"], ["--g=/bin/true", "--zzz"],
-                     ["--gh", "/bin/true"]):
+        for argv in (["--gh", EXECUTABLE, *self.argv()[:-2], "--zzz"], ["--g=" + EXECUTABLE, "--zzz"],
+                     ["--gh", EXECUTABLE]):
             with self.subTest(argv):
                 self.refused(m.Case("argparse-gh", "args", 1, argv))
         # 許可一覧の中の origin と偽の gh なら、argparse で止まる形は確かめを通る(起動の代わりの lambda が失敗にする)。
@@ -785,7 +860,7 @@ class SafetyTests(unittest.TestCase):
                 ok = m.Case("no-path-local", "child", 2, local + extra, path="none", send_guard={"path_free": True})
                 m.safety(self.ctx, ok, m.case_env(self.ctx, ok), [m.resolve(self.ctx, a) for a in ok.argv])
         # PATH の無いケースでも、--gh に渡した本物の実行ファイルは止める。
-        self.refused(m.Case("no-path-gh", "child", 2, local + ["--gh", "/bin/true"], path="none",
+        self.refused(m.Case("no-path-gh", "child", 2, local + ["--gh", EXECUTABLE], path="none",
                             send_guard={"path_free": True}))
 
     def test_comparator_made_launch_failures_are_allowed_as_gh(self):
@@ -1009,7 +1084,7 @@ class SafetyTests(unittest.TestCase):
         backup = recorder.with_name("r4n_state_probe.saved")
         shutil.copy2(recorder, backup)
         try:
-            shutil.copy2(os.path.realpath(shutil.which("false")), recorder)
+            build_silent_recorder(recorder)
             with self.assertRaises(m.Failure) as caught:
                 m.check_fakes(self.ctx)
             self.assertIn("偽の git", str(caught.exception))
@@ -1105,13 +1180,13 @@ class PipelineTests(unittest.TestCase):
         cls.addClassCleanup(shutil.rmtree, cls.temp, ignore_errors=True)  # 準備が途中で落ちても残さない
         cls.ctx = m.build_world(cls.temp, None)
         base = os.path.dirname(os.__file__)
-        cls.ctx.python = m.OldPython(sys.executable, os.path.realpath(sys.executable), base,
+        cls.ctx.python = m.OldPython(PYTHON, os.path.realpath(PYTHON), base,
                                      tuple(dict.fromkeys((base, os.path.realpath(base)))))
         old = m.legacy_tree(cls.temp) / "publish-guard.py"
         cls.wrappers = {}
         for mode in ("same", "text", "exit", "stdout", "stderr", "order", "unsent", "extra-ref", "config"):
             path = cls.temp / f"wrapper-{mode}"
-            path.write_text(WRAPPER.format(python=sys.executable, mode=mode, old=str(old), git=cls.ctx.real_git,
+            path.write_text(WRAPPER.format(python=PYTHON, mode=mode, old=str(old), git=cls.ctx.real_git,
                                            bare=str(cls.ctx.bare)))
             path.chmod(0o755)
             cls.wrappers[mode] = str(path)
@@ -1126,6 +1201,60 @@ class PipelineTests(unittest.TestCase):
                      "digest-mismatch", "pushonly-basic", "tracking-merge-failed", "push-rejected-diverged-scp"):
             with self.subTest(name):
                 self.run_with("same", name)
+
+    def test_existing_tests_pass_with_the_same_output_and_fail_with_a_broken_entry(self):
+        """群 existing: 旧版のままの包みは通り、標準出力か終了値を変えた包みと、何もせず終わる入口は不合格になる。"""
+        m = module()
+        case = self.cases["existing-test-publish-guard"]
+        self.ctx.binary = self.wrappers["same"]
+        self.assertIsNone(m.run_case(self.ctx, case))
+        silent = self.temp / "wrapper-silent"
+        silent.write_text("#!/bin/sh\nexit 0\n")
+        silent.chmod(0o755)
+        for binary in (self.wrappers["stdout"], self.wrappers["exit"], str(silent)):
+            with self.subTest(binary):
+                self.ctx.binary = binary
+                with self.assertRaises(m.Failure) as caught:
+                    m.run_case(self.ctx, case)
+                self.assertIn("落ちたテスト", str(caught.exception))
+
+    def existing_module(self, count, extra="", body="        subprocess.run(['python3', str(GUARD)], check=True)\n"):
+        """GUARD を起動するだけの、小さなテストのモジュールを作る。"""
+        path = self.temp / "test_small_existing.py"
+        path.write_text("import os, subprocess, unittest\nGUARD = '/missing'\nclass Small(unittest.TestCase):\n    pass\n"
+                        + "".join(f"    def test_{index}(self):\n{body}" for index in range(count)) + extra)
+        return path
+
+    def test_existing_needs_exactly_19_tests_that_launch_the_entry(self):
+        m = module()
+        entry = self.temp / "wrapper-true"
+        entry.write_text("#!/bin/sh\nexit 0\n")
+        entry.chmod(0o755)
+        self.ctx.binary = str(entry)
+        m.run_existing(self.ctx, self.existing_module(19))
+        launch = "        subprocess.run(['python3', str(GUARD)], check=True)\n"
+        outside = "    @classmethod\n    def setUpClass(cls):\n" + launch
+        broken = {
+            "1 件少ない": ((18,), "流したテストが 18 件"),
+            "1 件多い": ((20,), "流したテストが 20 件"),
+            "0 件": ((0,), "流したテストが 0 件"),
+            "起動しないテスト": ((18, "    def test_idle(self):\n        pass\n"), "起動したテストが 18 件"),
+            "起動しないテストの余り": ((19, "    def test_idle(self):\n        pass\n"), "流したテストが 20 件"),
+            "skip": ((18, "    def test_skip(self):\n" + launch + "        self.skipTest('x')\n"), "飛ばしたテスト 1 件"),
+            "失敗の予期": ((18, "    @unittest.expectedFailure\n    def test_bad(self):\n" + launch
+                       + "        self.fail()\n"), "失敗を予期したテスト 1 件"),
+            "予期しない成功": ((18, "    @unittest.expectedFailure\n    def test_good(self):\n" + launch), "予期しない成功 1 件"),
+            "テストの外の起動": ((19, outside), "テストの外での GUARD の起動 1 件"),
+            "落ちるテスト": ((18, "    def test_bad(self):\n" + launch + "        self.fail()\n"), "落ちたテスト"),
+            "読み込めないモジュール": ((19, "raise RuntimeError\n"), "流し終えられない"),
+            "途中で終わる": ((19, "    def test_z(self):\n        os._exit(0)\n"), "流し終えられない"),
+            "本物の外への道具": ((19, "", launch + "        subprocess.run(['ssh', '-G', 'x'], check=False)\n"), "偽の ssh"),
+        }
+        for what, (given, message) in broken.items():
+            with self.subTest(what):
+                with self.assertRaises(m.Failure) as caught:
+                    m.run_existing(self.ctx, self.existing_module(*given))
+                self.assertIn(message, str(caught.exception))
 
     def test_each_single_change_fails(self):
         m = module()
@@ -1154,7 +1283,7 @@ class PipelineTests(unittest.TestCase):
         shutil.copy2(recorder, backup)
         saved = m.check_git_calls
         try:
-            shutil.copy2(os.path.realpath(shutil.which("false")), recorder)
+            build_silent_recorder(recorder)
             for name in self.RECORDER_CASES:
                 with self.subTest(name):
                     with self.assertRaises(m.Failure) as caught:
@@ -1201,12 +1330,12 @@ mode, root, names = sys.argv[1], Path(sys.argv[2]), sys.argv[3].split(",")
 def build(temp, binary, old_python):
     ctx = m.build_world(temp, binary)
     base = os.path.dirname(os.__file__)
-    ctx.python = m.OldPython(sys.executable, os.path.realpath(sys.executable), base,
+    ctx.python = m.OldPython({python!r}, os.path.realpath({python!r}), base,
                              tuple(dict.fromkeys((base, os.path.realpath(base)))))
     old = m.legacy_tree(temp) / "publish-guard.py"
     wrapper = temp / "wrapper"
-    wrapper.write_text("#!" + sys.executable + " -I\\nimport os, sys\\nos.execv(" + repr(sys.executable) + ", ["
-                       + repr(sys.executable) + ", " + repr(str(old)) + ", *sys.argv[1:]])\\n")
+    wrapper.write_text("#!" + {python!r} + " -I\\nimport os, sys\\nos.execv(" + repr({python!r}) + ", ["
+                       + repr({python!r}) + ", " + repr(str(old)) + ", *sys.argv[1:]])\\n")
     wrapper.chmod(0o755)
     ctx.binary = str(wrapper)
     return ctx
@@ -1263,7 +1392,7 @@ class JobsTests(unittest.TestCase):
         self.temp = Path(tempfile.mkdtemp(prefix="r4n-jobs-"))
         self.addCleanup(shutil.rmtree, self.temp, ignore_errors=True)  # 準備が途中で落ちても残さない
         self.script = self.temp / "jobs.py"
-        self.script.write_text(JOBS_SCRIPT.format(checker=str(HERE / "check_r4n.py")))
+        self.script.write_text(JOBS_SCRIPT.format(checker=str(HERE / "check_r4n.py"), python=PYTHON))
         self.root = self.temp / "root"
         self.root.mkdir()
 
@@ -1292,6 +1421,22 @@ class JobsTests(unittest.TestCase):
                 self.assertLessEqual(max(loads), max(heaviest, sum(loads) / jobs) + heaviest / 10)
                 self.assertTrue(all(part == sorted(part, key=m.case_weight, reverse=True) for part in parts))
         self.assertEqual(len(m.assign(cases[:2], 6)), 2)
+
+    def test_existing_is_one_case_that_only_one_worker_runs(self):
+        """群 existing は 1 件で、分けて流しても 1 つの子だけが流す。流れなければ、まとめた後に 0 件の群で落ちる。"""
+        m = module()
+        cases = m.all_cases()
+        found = [case.name for case in cases if case.group == "existing"]
+        self.assertEqual(found, ["existing-test-publish-guard"])
+        self.assertEqual((m.EXISTING_COUNT, m.EXISTING_TESTS), (19, m.ROOT / "scripts" / "test_publish_guard.py"))
+        for jobs in (1, 2, 3, 4, 6):
+            self.assertEqual([case.name for part in m.assign(cases, jobs) for case in part if case.group == "existing"],
+                             found)
+        counts = {group: 1 for groups in m.UNIT_GROUPS.values() for group in groups}
+        m.check_groups(counts, 6)
+        with self.assertRaises(m.Failure):
+            m.check_groups(dict(counts, existing=0), 6)
+        self.assertNotIn("existing", [case.group for case in m.select(cases, 5, None)])
 
     def merged(self, change=None, *, part=("b",), returncode=0, timed_out=False, text=None):
         """2 つの子(a・c と b)の結果を作り、2 つ目の子だけを変えてまとめる。"""
@@ -1442,8 +1587,8 @@ class ShimTests(unittest.TestCase):
     def run_python(self, rule, code="import sys; sys.exit(0)"):
         m = module()
         env = {"PATH": "/usr/bin:/bin", "LC_ALL": "C", m.PRELOAD: str(self.shim),
-               "R4N_SHIM_EXE": os.path.realpath(sys.executable), "R4N_SHIM_RULE": rule}
-        return m.run_command([sys.executable, "-I", "-c", code], cwd=str(self.temp), env=env, timeout=60)
+               "R4N_SHIM_EXE": os.path.realpath(PYTHON), "R4N_SHIM_RULE": rule}
+        return m.run_command([PYTHON, "-I", "-c", code], cwd=str(self.temp), env=env, timeout=60)
 
     def test_rule_grammar_matches_the_rust_parser(self):
         for good in ("write1:budget:0", "write2:cut-first:1", "write2:short-fail:30", "read:eio:1", "read:change:3",
@@ -1483,8 +1628,8 @@ class ShimTests(unittest.TestCase):
         target.write_text("本文\n")
         m = module()
         env = {"PATH": "/usr/bin:/bin", "LC_ALL": "C", m.PRELOAD: str(self.shim),
-               "R4N_SHIM_EXE": os.path.realpath(sys.executable), "R4N_SHIM_RULE": "read:eio:1"}
-        done = m.run_command([sys.executable, "-I", "-c", code, str(target)], cwd=str(self.temp), env=env, timeout=60)
+               "R4N_SHIM_EXE": os.path.realpath(PYTHON), "R4N_SHIM_RULE": "read:eio:1"}
+        done = m.run_command([PYTHON, "-I", "-c", code, str(target)], cwd=str(self.temp), env=env, timeout=60)
         self.assertEqual(done.stderr.decode(), "['ok', 'ok', 5]")
 
     def test_environment_is_cleaned_and_other_executables_are_left_alone(self):
@@ -1494,7 +1639,7 @@ class ShimTests(unittest.TestCase):
         self.assertFalse(set(m.SHIM_KEYS) & set(__import__("json").loads(done.stderr)))
         env = {"PATH": "/usr/bin:/bin", "LC_ALL": "C", m.PRELOAD: str(self.shim), "R4N_SHIM_EXE": "/nonexistent",
                "R4N_SHIM_RULE": "write1:budget:0"}
-        done = m.run_command([sys.executable, "-I", "-c", "import os; os.write(1, b'x'); print(sorted(os.environ))"],
+        done = m.run_command([PYTHON, "-I", "-c", "import os; os.write(1, b'x'); print(sorted(os.environ))"],
                              cwd=str(self.temp), env=env, timeout=60)
         self.assertEqual(done.returncode, 0)
         self.assertTrue(done.stdout.startswith(b"x"))
@@ -1608,12 +1753,50 @@ class Unit5Tests(unittest.TestCase):
                     process.kill()
                     process.wait()
 
+    def run_group2(self, m, temp, killpg):
+        """印を書いて SIGINT で終わる子へ、execute_signal の group2 で 2 回送る。killpg と sys.platform を差し替える。"""
+        (temp / "marks").mkdir()
+        code = ("import signal, sys, time; signal.signal(signal.SIGINT, signal.SIG_DFL); "
+                "open(sys.argv[1], 'w').close(); time.sleep(60)")
+        command = [sys.executable, "-I", "-c", code, str(temp / "marks" / "mark")]
+        ctx = types.SimpleNamespace(temp=temp, fakes=types.SimpleNamespace(read=lambda: []))
+        case = m.Case("t", "t", 3, [], signal=("group2", "SIGINT"))
+        with mock.patch.object(m, "launch_parts", return_value=(command, dict(os.environ), [])), \
+                mock.patch.object(m, "world_state", return_value=None), mock.patch.object(m, "residue", return_value=[]), \
+                mock.patch.object(os, "killpg", killpg), mock.patch.object(sys, "platform", "darwin"):
+            return m.execute_signal(ctx, case, "rust", {}, [], None)
+
+    def test_second_group_signal_survives_the_mac_eperm_of_a_finished_group(self):
+        # Mac(XNU)の規則のまね: 回収前の終了済みだけの群には EPERM、回収した後は ESRCH を返す。群にいるのは直接の子だけ。
+        m = module()
+        real, calls = os.killpg, []
+
+        def killpg(pgid, number):
+            if not calls:
+                calls.append("sent")
+                return real(pgid, number)
+            deadline = time.monotonic() + 30
+            while (state := m.support_proc.process_state(pgid)) not in ("Z", None) and time.monotonic() < deadline:
+                time.sleep(0.005)
+            calls.append("ESRCH" if state is None else "EPERM")
+            raise ProcessLookupError(errno.ESRCH, "") if state is None else PermissionError(errno.EPERM, "")
+        with tempfile.TemporaryDirectory(prefix="r4n-group2-") as folder:
+            result = self.run_group2(m, Path(folder), killpg)
+        self.assertEqual(calls, ["sent", "EPERM", "ESRCH"])
+        self.assertEqual(result.code, -signal.SIGINT)
+
+    def test_first_group_signal_to_a_missing_group_fails(self):
+        def killpg(pgid, number):
+            raise ProcessLookupError(errno.ESRCH, "")
+        with tempfile.TemporaryDirectory(prefix="r4n-group2-") as folder, self.assertRaises(ProcessLookupError):
+            self.run_group2(module(), Path(folder), killpg)
+
     def test_body_faults_that_do_not_work_fail(self):
         m = module()
         with tempfile.TemporaryDirectory(prefix="r4n-body-") as folder:
             temp = Path(folder)
             ctx = self.context(temp)
-            ctx.python = types.SimpleNamespace(path=sys.executable, real=os.path.realpath(sys.executable))
+            ctx.python = types.SimpleNamespace(path=PYTHON, real=os.path.realpath(PYTHON))
             ctx.shim = m.build_shim(temp)
             m.check_body_shim(ctx)
             shutil.rmtree(temp / "body-probe")

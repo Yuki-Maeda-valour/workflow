@@ -32,6 +32,8 @@
   bare の ref と、偽の `git-remote-https` と偽の `ssh` の記録で、旧版と Rust の両方を期待(`sent`)と照らしてから比べる。
 - 旧版の呼出履歴の File 欄は、旧スクリプトと本家の標準ライブラリのパスだけを固定名(publish-guard.py・argparse.py
   など。2026-11-11 17:58・21:35 の決定)にしてから比べる。起動の失敗の `Current thread` の値は形だけを比べる(17:45)。
+- 群 existing は、既存のテスト scripts/test_publish_guard.py の 19 件を、検査入口へ向けて流す 1 件のケース。
+  `GUARD` を起動したテストがちょうど 19 件で、全件が通ったときだけ合格にする(skip も不合格)。
 - 故障の注入: 旧版には native/ci/r4n_fault_shim.c を共有ライブラリにして差し込み、Rust には R4N_FAULT で同じ規則を渡す。
 - 呼出履歴が途中で切れるケース(write2:budget:N)は、2026-11-11 22:26・22:38 の決定のとおり、切る規則を外した旧版の
   標準エラーを固定名にしてから N バイトで切ったものを期待にする。固定名の出力が N バイトに収まる(旧版だけが切れる)ときは、
@@ -48,6 +50,7 @@ import json
 import os
 import pty
 import re
+import shlex
 import shutil
 import signal
 import stat
@@ -81,7 +84,9 @@ HELP_FIXTURE = ROOT / "native/fixtures/r4n/help.json"
 LINUX = sys.platform.startswith("linux")
 MAC = sys.platform == "darwin"
 PRELOAD = "DYLD_INSERT_LIBRARIES" if MAC else "LD_PRELOAD"
-RUN_TIMEOUT = 60
+# 1 回の起動が止まったときに打ち切るための上限(比べる値ではない)。手元の最長は、実時間の 30 秒を待つ件で約 31 秒、
+# それ以外で約 6 秒。CI の Mac は手元の最大 7.9 倍遅い見込みなので、約 45 秒の 2 倍より長くした。
+RUN_TIMEOUT = 120
 TEMP_PREFIX = "r4n-check-"
 BRANCH = "task/x"
 HTTPS_URL = "https://github.com/o/r.git"
@@ -1519,10 +1524,11 @@ def residue(ctx):
     return sorted(left)
 
 
-# 残る子と孫を、直後と 11 秒後の 2 回数える群(確かめの子が親より長く生きうる。親だけへの SIGTERM の後は判定を続け、
+# 残る子と孫を、直後と 11 秒後(Mac は 20 秒後)の 2 回数える群(確かめの子が親より長く生きうる。親だけへの SIGTERM の後は判定を続け、
 # `ssh -G` に 10 秒の上限で SIGKILL を送る)。2 回目の後に偽の道具の記録を読む(続けた子の呼出しも比べる)。
+# Mac は起動が遅い見込みなので、続けた子が後の git を起動し終えるまで長く待つ(偽の道具の眠りの 30 秒よりは短い)。
 TWICE_GROUPS = frozenset({"sigint-child", "sigterm-child", "timeout-child", "timeout-real-child"})
-RESIDUE_LATER = 11.0
+RESIDUE_LATER = 20.0 if MAC else 11.0
 
 
 def residue_counts(ctx, later=RESIDUE_LATER):
@@ -1648,7 +1654,8 @@ def execute_signal(ctx, case, side, env, argv, checked):
 
     設計の「参考実装」の比較器の行の例外 (1)(2) の形: `subprocess.Popen(start_new_session=True)` で起動し、偽の git が
     待ちに入った印のファイルを待ってから、試す処理の pid へ `os.kill` で送る(pid2 は 0.05 秒の後にもう 1 回)。
-    群全体へ送る(group)ときだけ、試す処理の群へ `os.killpg` で送る。片付けは support_proc.cleanup で行う。
+    群全体へ送る(group・group2)ときだけ、試す処理の群へ support_proc.signal_group で送る(Mac は、回収前の終了済みだけが
+    残る群へ EPERM を返すため。2 回目の前に群の全員が終わっていることがある)。片付けは support_proc.cleanup で行う。
     stop は、故障の規則 read:pause で試す処理が自分を SIGSTOP で止めるのを待ってから送り、SIGCONT で続けさせる。
     """
     how, name = case.signal
@@ -1677,15 +1684,19 @@ def execute_signal(ctx, case, side, env, argv, checked):
             target = json.loads(mark.read_text())["ppid"]
             if target == process.pid:
                 raise Failure(f"{case.name}/{side}: 印を書いた偽の道具を、確かめの子でなく試す処理が起動した")
-        send = os.killpg if how in ("group", "group2") else os.kill
+        def send():
+            if how in ("group", "group2"):
+                support_proc.signal_group(target, number, reap=process.poll)
+            else:
+                os.kill(target, number)
         sent = time.monotonic()
-        send(target, number)
+        send()
         if how == "stop":
             os.kill(target, signal.SIGCONT)
         if how in ("pid2", "group2", "child2"):
             time.sleep(0.05)
             try:
-                send(target, number)
+                send()
             except ProcessLookupError:
                 pass
         stdout, stderr = process.communicate(timeout=RUN_TIMEOUT)
@@ -2630,7 +2641,8 @@ def unit2_cases():
                              ("closed", {"close": True, "sleep": 3.5})):
             add(f"timeout-git-{sub}-{shape}", "timeout-git", good + stop5, path="fake-git", state={sub: reply},
                 limits=limits, last=timed_out, git_calls=calls_for[sub])
-    add("timeout-git-fast", "timeout-git", good + stop5, path="fake-git", limits=limits, last=pr_missing,
+    # 上限に当てない件は、遅い機械でも当たらない長さにする。
+    add("timeout-git-fast", "timeout-git", good + stop5, path="fake-git", limits=("9",) * 4, last=pr_missing,
         git_calls=both)
     # timeout-real-git: 実時間の 30 秒(製品の上限)。
     add("timeout-real-git", "timeout-real-git", good + stop5, path="fake-git", state={"rev-parse": {"sleep": 31.5}},
@@ -2948,22 +2960,25 @@ def unit3_cases():
         add(f"layout-{variant}", "layout", argv, path=path, last=last, git_calls=calls, layout=layout,
             layout_last=LAYOUTS[layout])
 
-    # timeout-child(短い上限。git と gh は 5 秒、ssh と設定の確認値の git は 2 秒)。
-    limits = ("5", "5", "2", "2")
+    # timeout-child(短い上限)。当てる上限だけを短くする(確かめの子は 5 秒、ssh と設定の確認値の git は 2 秒)。
+    # ほかの上限は、遅い機械でも先に当たらない長さにする。
+    limits = ("5", "5", "9", "9")
     for name, reply in (("whole", {"sleep": 6.5}), ("holder", {"grandchild": True}),
                         ("closed", {"close": True, "sleep": 6.5})):
         add(f"timeout-child-{name}", "timeout-child", pr(), path=path, state={"child:remote$": reply}, limits=limits,
             last=timed_out, git_calls=local + ("remote",))
+    limits = ("25", "25", "2", "9")
     for name, reply in (("ssh", {"sleep": 3.5}), ("ssh-holder", {"grandchild": True}),
                         ("ssh-closed", {"close": True, "sleep": 3.5})):
         add(f"timeout-child-{name}", "timeout-child", pr(), path=path, world=scp, ssh_state={"G": reply},
             limits=limits, last=mismatch, git_calls=local + origin + tail)
     add("timeout-child-ssh-push-only", "timeout-child", push(), path=path, world=scp, ssh_state={"G": {"sleep": 3.5}},
         limits=limits, last=push_changed, git_calls=full)
+    limits = ("25", "25", "9", "2")
     for name, reply in (("digest", {"sleep": 3.5}), ("digest-holder", {"grandchild": True})):
         add(f"timeout-child-{name}", "timeout-child", push(), path=path, state={"child:rev-parse": reply},
             limits=limits, last=tool_failed, git_calls=local + ("rev-parse",))
-    add("timeout-child-fast", "timeout-child", pr(), path=path, world=scp, limits=limits, last=form,
+    add("timeout-child-fast", "timeout-child", pr(), path=path, world=scp, limits=("25", "25", "9", "9"), last=form,
         git_calls=local + origin + tail)
     # timeout-real-child(実時間): 確かめの子の 30 秒・ssh -G の 10 秒・設定の確認値の git の 10 秒。
     add("timeout-real-child-whole", "timeout-real-child", pr(), path=path, state={"child:remote$": {"sleep": 31.5}},
@@ -3968,7 +3983,7 @@ def unit5_cases():
     # 標準入力を読まない gh へ、パイプの容量を超える本文を書く途中で時間切れになる。
     add("timeout-gh-unread-body", "timeout-gh", body=inside, prepare=body_data(full), limits=limits, last=timed_out,
         gh=gh_ok(create_reply={"read_stdin": False, "sleep": 3.5}))
-    add("timeout-gh-fast", "timeout-gh", limits=limits)
+    add("timeout-gh-fast", "timeout-gh", limits=("25", "9", "9", "9"))
     add("timeout-real-gh", "timeout-real-gh", gh=gh_ok(create_reply={"sleep": 31.5}), last=timed_out)
 
     # sigterm-gh・sigint-gh: gh を待つ間。
@@ -3998,8 +4013,114 @@ def unit5_cases():
     return cases
 
 
+# ---------------------------------------------------------------- 単位 6 のケース(既存のテストを Rust へ向ける)
+
+EXISTING_TESTS = ROOT / "scripts" / "test_publish_guard.py"
+EXISTING_COUNT = 19
+# 手元の 1 回は約 12 秒。CI の Mac の遅さの見込み(最大 7.9 倍)でも約 97 秒。
+EXISTING_TIMEOUT = 900
+# 差し替えた GUARD: 起動の印を 1 バイト足してから、受け取った引数のまま検査入口へ替わる(信号を仲介しない)。
+# 旧 Python が起動のときに無視へ変えた SIGPIPE と SIGXFSZ は、替わる前に既定へ戻す(検査入口を直接起動したときと同じ)。
+EXISTING_GUARD = r"""import os, signal, sys
+mark = os.open(@MARK@, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
+os.write(mark, b"x")
+os.close(mark)
+signal.signal(signal.SIGPIPE, signal.SIG_DFL)
+signal.signal(signal.SIGXFSZ, signal.SIG_DFL)
+os.execv(@RUST@, [@RUST@, *sys.argv[1:]])
+"""
+# テストのモジュールを読み込み、GUARD だけを差し替えて流す。テストごとに、起動の印の増えた数を数える。
+EXISTING_DRIVER = r"""import json, os, sys, unittest
+from pathlib import Path
+sys.dont_write_bytecode = True
+tests_path, guard, mark, report = map(Path, sys.argv[1:5])
+sys.path.insert(0, str(tests_path.parent))
+tests = __import__(tests_path.stem)
+tests.GUARD = guard
+def launches():
+    return mark.stat().st_size if mark.exists() else 0
+class Result(unittest.TextTestResult):
+    inside, used, before = 0, [], 0
+    def startTest(self, test):
+        self.before = launches()
+        super().startTest(test)
+    def stopTest(self, test):
+        super().stopTest(test)
+        count = launches() - self.before
+        Result.inside += count
+        if count:
+            Result.used.append(test.id())
+suite = unittest.defaultTestLoader.loadTestsFromModule(tests)
+result = unittest.TextTestRunner(stream=sys.stderr, verbosity=1, resultclass=Result).run(suite)
+report.write_text(json.dumps({
+    "ran": result.testsRun, "failed": [str(test) for test, _ in result.failures + result.errors],
+    "skipped": len(result.skipped), "expected_failures": len(result.expectedFailures),
+    "unexpected_successes": len(result.unexpectedSuccesses), "used": Result.used,
+    "outside": launches() - Result.inside}))
+"""
+
+
+def check_existing_report(report):
+    """既存のテストの結果が合格か(ちょうど 19 件が検査入口を起動して通り、skip も余りも無い)。違えば Failure。"""
+    problems = []
+    if report["failed"]:
+        problems.append(f"落ちたテスト {report['failed']}")
+    for key, label in (("skipped", "飛ばしたテスト"), ("expected_failures", "失敗を予期したテスト"),
+                       ("unexpected_successes", "予期しない成功"), ("outside", "テストの外での GUARD の起動")):
+        if report[key]:
+            problems.append(f"{label} {report[key]} 件")
+    if report["ran"] != EXISTING_COUNT:
+        problems.append(f"流したテストが {report['ran']} 件(ちょうど {EXISTING_COUNT} 件が必要)")
+    if len(set(report["used"])) != EXISTING_COUNT or len(report["used"]) != EXISTING_COUNT:
+        problems.append(f"差し替えた GUARD を起動したテストが {len(report['used'])} 件(ちょうど {EXISTING_COUNT} 件が必要)")
+    if problems:
+        raise Failure("既存のテスト: " + "・".join(problems))
+
+
+def run_existing(ctx, tests=EXISTING_TESTS):
+    """群 existing: 既存のテストを、検査入口へ向けて流す。戻り値は無い(旧版を流さないので、文の網羅に数えない)。
+
+    PATH は、比較器の専用の PATH(本物の git・偽の ssh・失敗して記録する偽の gh)に、テストが使う python3・cat・touch だけを
+    足したもの。流した後に、偽の ssh・PATH の gh・git-remote-https が 1 度も呼ばれていないことを確かめる。
+    """
+    folder = Path(tempfile.mkdtemp(prefix="existing-", dir=ctx.temp))
+    tools, scratch = folder / "tools", folder / "tmp"
+    tools.mkdir()
+    scratch.mkdir()
+    (tools / "python3").write_text(f'#!/bin/sh\nexec {shlex.quote(sys.executable)} "$@"\n')
+    (tools / "python3").chmod(0o755)
+    for name in ("cat", "touch"):
+        found = shutil.which(name)
+        if found is None:
+            raise Failure(f"既存のテストに要る {name} が無い")
+        (tools / name).symlink_to(found)
+    guard, mark, report = folder / "publish-guard.py", folder / "launches", folder / "report.json"
+    guard.write_text(EXISTING_GUARD.replace("@MARK@", repr(str(mark))).replace("@RUST@", repr(ctx.binary)))
+    ctx.fakes.clear()
+    env = dict(ctx.base_env, PATH=f"{ctx.base_env['PATH']}:{tools}", TMPDIR=str(scratch), PYTHONDONTWRITEBYTECODE="1")
+    done = run_command([sys.executable, "-B", "-c", EXISTING_DRIVER, str(tests), str(guard), str(mark), str(report)],
+                       cwd=str(folder), env=env, timeout=EXISTING_TIMEOUT)
+    ending = f"終了 {done.returncode}・標準エラーの終わり {done.stderr[-2000:].decode(errors='replace')!r}"
+    if done.timed_out:
+        raise Failure(f"既存のテストが {EXISTING_TIMEOUT} 秒の上限に当たった({ending})")
+    if done.returncode != 0 or not report.exists():
+        raise Failure(f"既存のテストを流し終えられない({ending})")
+    try:
+        check_existing_report(json.loads(report.read_text()))
+    except Failure as error:
+        raise Failure(f"{error}({ending})") from None
+    if ctx.fakes.read():
+        raise Failure("既存のテストが、偽の ssh・PATH の gh・git-remote-https のどれかを呼んだ")
+    shutil.rmtree(folder)
+
+
+def unit6_cases():
+    """単位 6 の群(existing)。19 件のテストを 1 件のケースで流す(--jobs で分けても、1 つの子がまとめて流す)。"""
+    return [Case("existing-test-publish-guard", "existing", 6, [], kind="existing")]
+
+
 def all_cases():
-    cases = unit1_cases() + unit2_cases() + unit3_cases() + unit4_cases() + unit5_cases()
+    cases = unit1_cases() + unit2_cases() + unit3_cases() + unit4_cases() + unit5_cases() + unit6_cases()
     names = [case.name for case in cases]
     if len(names) != len(set(names)):
         raise Failure("ケースの名前が重複している")
@@ -4109,7 +4230,9 @@ def run_signal_case(ctx, case, env, argv, checked):
 
 
 def run_case(ctx, case):
-    """1 件の比較。戻り値は旧版の結果(固定期待のケースは None)。"""
+    """1 件の比較。戻り値は旧版の結果(固定期待のケースと既存のテストは None)。"""
+    if case.kind == "existing":
+        return run_existing(ctx)
     env = case_env(ctx, case)
     marks = case_marks(ctx, case)
     argv = [resolve(ctx, arg, marks) for arg in case.argv]
@@ -4260,6 +4383,27 @@ def select(cases, through, only):
     return [case for case in cases if case.unit <= through]
 
 
+# Mac で流せないケースの、ただ 1 つの理由と条件: 標準出力か標準エラーの行き先が /dev/full(Mac に無い)。書けない出力の
+# 確かめは、読み手を閉じた pipe(broken)のケースが Mac にも残る。ほかの未実施は無い。
+SKIP_DEVFULL = "/dev/full が無い"
+
+
+def split_unavailable(cases):
+    """流すケースと、未実施にするケースに分ける。Linux では外さず、/dev/full が無ければ不合格にする。"""
+    full = [case for case in cases if "devfull" in (case.stdout, case.stderr)]
+    if MAC:
+        return [case for case in cases if case not in full], full
+    if full and not os.path.exists("/dev/full"):
+        raise Failure(f"/dev/full が無い(要るケース {len(full)} 件)")
+    return cases, []
+
+
+def report_unavailable(skipped):
+    """未実施のケースの名前と理由を出す(合格の件数に数えない)。"""
+    for case in skipped:
+        print(f"未実施: {case.name}(群 {case.group}): {SKIP_DEVFULL}")
+
+
 def check_groups(counts, through):
     required = [group for unit in range(1, through + 1) for group in UNIT_GROUPS.get(unit, ())]
     empty = [group for group in required if counts.get(group, 0) == 0]
@@ -4318,7 +4462,9 @@ def report(cases, runs, notes, through, only):
             # 旧版の文の網羅は、旧版を流したケースの旧版の標準エラーだけで数える(固定期待のケースを数えない)。
             stderrs.append(run.stderr)
     for group in sorted(counts, key=lambda name: (GROUP_UNIT[name], name)):
-        print(f"群 {group}(単位 {GROUP_UNIT[group]}): {counts[group]} 件・{seconds[group]:.1f} 秒")
+        # 群 existing のケースは、ちょうど EXISTING_COUNT 件のテストが通ったときだけ、流し終えた件に入る。
+        detail = f"(既存のテスト {EXISTING_COUNT} 件)" if group == "existing" else ""
+        print(f"群 {group}(単位 {GROUP_UNIT[group]}): {counts[group]} 件{detail}・{seconds[group]:.1f} 秒")
     for line in notes:
         print(f"記録: {line}")
     print(f"記録: {len(notes)} 件(決定で差を認めた件と、順序を決めない件の残った回数と印のあった回数)")
@@ -4371,7 +4517,7 @@ RUN_SECONDS = {"sigint-child": 12.7, "sigterm-child": 15.2, "timeout-child": 15.
                "timeout-real-git": 30.0, "timeout-git": 2.1, "origin": 1.2, "digest": 1.2, "pushurl": 1.3,
                "layout": 1.4, "push": 2.3, "remote": 2.3, "tracking": 2.4, "pushonly": 3.2, "body": 1.4, "pr": 1.4,
                "url": 1.4, "json": 1.4, "timeout-gh": 3.0, "timeout-real-gh": 31.0, "sigint-gh": 1.6, "sigterm-gh": 1.6,
-               "sigterm-body": 1.6}
+               "sigterm-body": 1.6, "existing": 6.2}
 
 
 def case_weight(case):
@@ -4390,9 +4536,11 @@ def assign(cases, jobs):
     return parts
 
 
-# 子の比較器の時間の上限(秒)。見積もりの 4 倍に、準備の分を足す。子は上限で自分から止まって片付け、親は、その
+# 子の比較器の時間の上限(秒)。見積もりの WORKER_FACTOR 倍に、準備の分を足す。6 倍は、CI の Mac の見込みの最大
+# (`--jobs 3` で約 161 分、`--jobs 4` で約 121 分。native/ci/README.md の R4N の節)を上回る値。子は上限で自分から止まって片付け、親は、その
 # 余裕(WORKER_GRACE)の後に run_command の時間切れで止める。
 WORKER_BASE = 900
+WORKER_FACTOR = 6
 WORKER_GRACE = 120
 
 
@@ -4406,7 +4554,7 @@ def run_jobs(root, cases, jobs, command):
     stop = root / "stop"
 
     def one(index, part):
-        limit = WORKER_BASE + 4 * sum(case_weight(case) for case in part)
+        limit = WORKER_BASE + WORKER_FACTOR * sum(case_weight(case) for case in part)
         spec = root / f"job-{index}.json"
         result = root / f"result-{index}.json"
         spec.write_text(json.dumps({"root": str(root), "temp": str(root / f"w{index}"), "stop": str(stop),
@@ -4561,17 +4709,18 @@ def main(argv=None):
     run_self_tests()
     check_messages()
     if args.jobs == 1:
-        total = compare_all(args, binary)
+        total, skipped = compare_all(args, binary)
     else:
         with StopGuard() as guard:
-            total = compare_all(args, binary, guard)
+            total, skipped = compare_all(args, binary, guard)
     scope = f"--only {args.only}" if args.only else f"単位 {args.through_unit} まで"
-    print(f"R4N: 合格({scope}・{total} 件・{time.monotonic() - started:.1f} 秒)")
+    unavailable = f"・未実施 {skipped} 件(成功に数えない)" if skipped else ""
+    print(f"R4N: 合格({scope}・{total} 件{unavailable}・{time.monotonic() - started:.1f} 秒)")
     return 0
 
 
 def compare_all(args, binary, guard=None):
-    """前提を確かめ、選んだケースを流して、まとめる。戻り値は流した件数。"""
+    """前提を確かめ、選んだケースを流して、まとめる。戻り値は流した件数と未実施の件数。"""
     temp = Path(tempfile.mkdtemp(prefix=TEMP_PREFIX))
     try:
         ctx = build_context(temp, binary, args.old_python)
@@ -4583,7 +4732,7 @@ def compare_all(args, binary, guard=None):
         check_body_shim(ctx)
         check_unit5_fixtures(ctx)
         check_entry_refusals(ctx)
-        cases = select(all_cases(), args.through_unit, args.only)
+        cases, skipped = split_unavailable(select(all_cases(), args.through_unit, args.only))
         notes = list(ctx.notes)
         if args.jobs == 1:
             runs = []
@@ -4592,7 +4741,8 @@ def compare_all(args, binary, guard=None):
             command = [sys.executable, "-B", str(Path(__file__).resolve()), "--binary", binary, "--old-python",
                        args.old_python, *(["--require-netns"] if LINUX and in_netns() else [])]
             runs = run_jobs(temp, cases, args.jobs, command)
-        return report(cases, runs, notes, args.through_unit, args.only)
+        report_unavailable(skipped)
+        return report(cases, runs, notes, args.through_unit, args.only), len(skipped)
     finally:
         if guard is not None:
             guard.close()

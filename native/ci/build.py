@@ -52,6 +52,9 @@ EXAMPLES += ("r4h_contract",)
 # R4X-1(#545)の検査専用入口。比較は別のジョブ implement-agent・implement-agent-universal で流す。
 CI_BINARIES += ("implement_agent_contract",)
 EXAMPLES += ("implement_agent_contract",)
+# R4N(#546)の検査専用入口。比較は build の外の別ジョブ(r4n・r4n-universal)で流す。
+CI_BINARIES += ("publish_guard_contract",)
+EXAMPLES += ("publish_guard_contract",)
 BUILD_FILES = tuple(f"{number}/{name}" for number in (1, 2) for name in CI_BINARIES)
 UNIVERSAL_FILES = CI_BINARIES
 # Rust 1.99.1 の src/ci/docker/scripts/musl-toolchain.sh / musl.sh で確認。
@@ -428,6 +431,8 @@ def quality(name, work):
             env=env)
         # R4X-1(#545)の example の単体検査(比較は、必須ジョブ implement-agent・implement-agent-universal で流す)。
         run(["cargo", "test", "--locked", "-p", "dev-workflow-cli", "--example", "implement_agent_contract"], env=env)
+        # R4N(#546)の example の単体検査(比較は、必須ジョブ r4n・r4n-universal で流す)。
+        run(["cargo", "test", "--locked", "-p", "dev-workflow-cli", "--example", "publish_guard_contract"], env=env)
 
 
 def r4r_map(env, folder):
@@ -1147,9 +1152,69 @@ def implement_agent_universal(name, downloads, work):
     implement_agent_probe(fixture, "mac", job="implement-agent-universal")
 
 
+# R4N(#546)の比較も、build と verify-universal の時間の枠に入れず、別のジョブ(r4n・r4n-universal)で流す(2026-11-12 12:59 の決定)。
+# ジョブの上限(check_workflow.py の R4N_TIMEOUTS)の式: 比較の上限 200 分 × 回数 1 回(#516 の形)+ 準備 5 分 + 余裕 15 分 = 220 分。
+# 200 分の根拠(Mac と CI の時間は見込み・未確認。PR の CI の実測で見直す。計算は native/ci/README.md の R4N の節):
+#   - 実測(2026-12-25・手元): 16 CPU の `--jobs 6` で 806 秒(CPU 時間 2,046 秒)、4 CPU に絞った `--jobs 4` で 1,729 秒
+#     (CPU 時間 約 3,121 秒。ほかの処理と同時)。1 件ごとの時間の合計は約 5,000 秒で、約 3,000 秒は眠りの待ち。
+#   - 見込み: 眠りの待ちは、Mac だけ残る子を長く待つ分(148 回 × 9 秒)を足して約 4,330 秒、CPU 時間と自己検査だけが手元の 5.3〜7.9 倍(S2E の見積りと同じ R4E の倍率)になるとする。
+#     最も遅いのは CPU が 3 個の Mac arm64(Mac x86_64 と同じ遅さと仮定)。自己検査を足した最大は、CPU 時間 2,046 秒からは
+#     約 129 分、CI の形に近い 3,121 秒からは約 176 分。上限は、大きいほうから決めた。
+R4N_TIMEOUT = 200 * 60
+R4N_PREPARE_MINUTES = 5
+R4N_SPARE_MINUTES = 15
+# 比較器を分けて流す数の上限。CI の機械の CPU の数(4。Mac arm64 は 3)に合わせる。短い上限と信号の件は起動が遅れると
+# 境目に近づくので、CPU の数より多くは流さない。
+R4N_MAX_JOBS = 4
+R4N_UNIVERSAL_PLATFORMS = ("macos-x86_64", "macos-arm64")
+
+
+def r4n_jobs():
+    """比較器の `--jobs`: この機械の CPU の数(R4N_MAX_JOBS まで)。"""
+    return min(os.cpu_count() or 1, R4N_MAX_JOBS)
+
+
+def r4n_prepare(name):
+    """機械を確かめ、Linux では、比較器がネットワークの名前空間を作れるように、GitHub の Ubuntu 24.04 が AppArmor で
+    止めている利用者の名前空間を許す(R4G・R4C と同じ。r4n のジョブの始めだけ)。"""
+    target_config(name)  # 同じ OS・CPU の機械でだけ流す
+    if name.startswith("linux-") and R4G_USERNS_RESTRICT.exists() and R4G_USERNS_RESTRICT.read_text(encoding="ascii").strip() != "0":
+        run(["sudo", "sysctl", "-w", "kernel.apparmor_restrict_unprivileged_userns=0"])
+
+
+def r4n_probe(fixture):
+    """R4N の専用比較(check_r4n.py。比較の前に比較器の自己検査 test_r4n.py を流す)。旧版は、この Python
+    (CI の setup-python の 3.10.11)で動かす。版と標準ライブラリが本家と違えば、比較器が止まる。
+    Linux は、ネットワークの名前空間を作れなければ失敗にする(--require-netns。Mac には同じ仕組みが無いので付けない)。"""
+    linux = platform.system() == "Linux"
+    run([sys.executable, "-B", ROOT / "native/ci/check_r4n.py", "--binary", fixture, "--old-python", sys.executable,
+         "--jobs", str(r4n_jobs()), *(["--require-netns"] if linux else [])], timeout=R4N_TIMEOUT)
+
+
+def r4n(name, downloads, work):
+    """build の tar を受け取り、2 本が同じことを確かめてから、1 回目の publish_guard_contract で比較する(#516)。"""
+    r4n_prepare(name)
+    folder, _ = extract_build(name, downloads, work)
+    same_builds(folder, "publish_guard_contract")
+    r4n_probe(folder / "1" / "publish_guard_contract")
+
+
+def r4n_universal(name, downloads, work):
+    """署名後の Mac の tar を受け取り、署名と CPU を確かめてから、publish_guard_contract で比較する。"""
+    if name not in R4N_UNIVERSAL_PLATFORMS:
+        raise ValueError("r4n-universal は Mac の 2 機種で実行してください")
+    r4n_prepare(name)
+    folder, _ = extract_universal(downloads, work)
+    fixture = folder / "publish_guard_contract"
+    run(["codesign", "--verify", "--strict", "--verbose=2", fixture])
+    if sorted(run(["lipo", "-archs", fixture], capture=True).split()) != ["arm64", "x86_64"]:
+        raise ValueError("Mac の最終ファイルの CPU が違います")
+    r4n_probe(fixture)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=("prepare", "build", "reproduce", "combine", "verify-universal", "package", "test", "r4u", "r4d1", "r4e", "r4e-universal", "implement-guard", "implement-guard-universal", "r4g", "r4g-universal", "s3d", "s3d-universal", "r4a-rest", "r4a-rest-universal", "r4c", "r4c-universal", "s2e", "s2e-universal", "r4d3", "r4d2", "r4h", "r4h-universal", "d2", "d2-universal", "implement-agent", "implement-agent-universal", "r4j"))
+    parser.add_argument("command", choices=("prepare", "build", "reproduce", "combine", "verify-universal", "package", "test", "r4u", "r4d1", "r4e", "r4e-universal", "implement-guard", "implement-guard-universal", "r4g", "r4g-universal", "s3d", "s3d-universal", "r4a-rest", "r4a-rest-universal", "r4c", "r4c-universal", "s2e", "s2e-universal", "r4d3", "r4d2", "r4h", "r4h-universal", "d2", "d2-universal", "implement-agent", "implement-agent-universal", "r4j", "r4n", "r4n-universal"))
     parser.add_argument("--platform", choices=TARGETS)
     parser.add_argument("--downloads", type=Path)
     args = parser.parse_args()
@@ -1165,6 +1230,8 @@ def main():
         if args.command in ("s3d", "s3d-universal") and not args.platform:
             parser.error("--platform が必要です")
         if args.command in ("r4h", "r4h-universal") and not args.platform:
+            parser.error("--platform が必要です")
+        if args.command in ("r4n", "r4n-universal") and not args.platform:
             parser.error("--platform が必要です")
         if args.command == "prepare":
             prepare(args.platform)
@@ -1238,6 +1305,10 @@ def main():
             implement_agent(args.platform, downloads, work)
         elif args.command == "implement-agent-universal":
             implement_agent_universal(args.platform, downloads, work)
+        elif args.command == "r4n":
+            r4n(args.platform, downloads, work)
+        elif args.command == "r4n-universal":
+            r4n_universal(args.platform, downloads, work)
     except (OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
         print(f"ERROR: {error}", file=sys.stderr)
         return 1
