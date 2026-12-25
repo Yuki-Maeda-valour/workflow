@@ -2006,13 +2006,18 @@ def group_faults():
         for language, env in (('C', None), ('ja', {'LANG': 'ja_JP.UTF-8'})):
             for ignored in ((), (signal.SIGXFSZ,)):
                 # 知らせの行が出るのは `--help`(1000 バイトを超える)で SIGXFSZ が既定の 2 件だけ。`--version` は
-                # 1000 バイトに届かず、SIGXFSZ を無視すると grep は書き込みの誤りの終了値 2 で終わる(死なない形の確かめ)。
+                # 1000 バイトに届かない。SIGXFSZ を無視すると、`grep -q` は書き込みに失敗しても終了値 0 で終わり、旧版は先へ
+                # 進む(どちらも死なない形の確かめ)。
                 # 死ぬ 2 件は RLIMIT_CORE を 1 にして、`(core dumped)` の有無を環境(core_pipe_limit など)に左右させない。
+                # SIGXFSZ を無視する形は 868 行の cd の失敗の文まで進む。その行の先頭のスクリプトのパスの長さは旧版と Rust で
+                # 違う(決定済みの差)ので、stderr は上限の外のパイプで受け、1000 バイトに届く行が根のパスの長さで分かれない
+                # ようにする(stdout とログの上限は残る。stderr の上限は `境界-FSIZE…` などで確かめる)。
                 dies = name == '--help' and not ignored
                 add(f'grep{name}-知らせ-{language}{"-XFSZ無視" if ignored else ""}',
                     ['--runner', 'codex', '--prompt-file', name, '--cwd', '.'],
                     setup=layout(files={f'work/{name}': b'x\n'}), fsize=1000, core0=not dies, core1=dies,
-                    ignore=ignored, env=env, needs=('grep',), expect=expect_grep_notice if dies else None)
+                    ignore=ignored, env=env, needs=('grep',), stderr='pipe' if ignored else 'file',
+                    expect=expect_grep_notice if dies else None)
         add(f'grep{name}-stdoutclosed', ['--runner', 'codex', '--prompt-file', name, '--cwd', '.'],
             setup=layout(files={f'work/{name}': b'x\n'}), stdout='closed')
         add(f'grep{name}-stdoutclosed-PIPE無視', ['--runner', 'codex', '--prompt-file', name, '--cwd', '.'],
