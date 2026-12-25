@@ -1,0 +1,8 @@
+{
+ "name": "p9-ignore-cd-back",
+ "group": "差し替え",
+ "about": "起動時の cwd へ戻る `cd` の失敗(861 行)を無視する",
+ "file": "native/crates/cli/src/commands/implement_agent/log_place.rs",
+ "old": "    let back = shell.world.place.cd_back(origin);\n",
+ "new": "    let mut back = shell.world.place.cd_back(origin);\n    if back.is_err() && shell.world.place.here.release().is_ok() {\n        back = Ok(());\n    }\n"
+}

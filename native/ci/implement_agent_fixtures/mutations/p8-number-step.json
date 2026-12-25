@@ -1,0 +1,8 @@
+{
+ "name": "p8-number-step",
+ "group": "既定名のログ",
+ "about": "既定名の番号を 2 つずつ進める",
+ "file": "native/crates/cli/src/commands/implement_agent/log_place.rs",
+ "old": "            number += 1;\n            continue;",
+ "new": "            number += 2;\n            continue;"
+}

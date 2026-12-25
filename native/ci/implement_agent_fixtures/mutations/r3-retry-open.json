@@ -1,0 +1,8 @@
+{
+ "name": "r3-retry-open",
+ "group": "中止の信号",
+ "about": "信号で止まった `open`(FIFO の待ち)をやり直す",
+ "file": "native/crates/cli/src/commands/implement_agent/log_place.rs",
+ "old": "    let opened = noclobber_open(shell, name);\n",
+ "new": "    let mut opened = noclobber_open(shell, name);\n    while matches!(&opened, Err(error) if error.raw_os_error() == Some(os::errno::EINTR)) {\n        opened = noclobber_open(shell, name);\n    }\n"
+}

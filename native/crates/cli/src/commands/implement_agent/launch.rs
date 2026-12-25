@@ -1,11 +1,9 @@
 //! 道具の起動(決定の表の (1)(2) の場合だけ)。bash と同じ PATH の探し方で探し、bash が子へ渡す
 //! 環境で起動し、bash と同じ規則で待つ(待つ間に受けた信号・ジョブの知らせの行・コマンド置換の
 //! 読み取り)。exec の前に、受け継いだ信号の扱いと止めへ戻す(platform の `spawn`)。
-use super::Context;
-use super::childenv;
 use super::shell::{Flow, Shell, Wait};
 use dev_workflow_platform::implement_agent as os;
-use std::os::fd::AsFd;
+use std::os::fd::{AsFd, BorrowedFd};
 
 /// 起動する命令。
 pub struct Command<'a> {
@@ -18,6 +16,8 @@ pub struct Command<'a> {
     pub temporary: &'a [(&'a str, &'a [u8])],
     pub stdout: os::ChildOut,
     pub stderr: os::ChildErr,
+    /// 子の fd 0(`< <パス>`)。
+    pub stdin: Option<BorrowedFd<'a>>,
 }
 
 /// 起動の結果。
@@ -80,28 +80,23 @@ fn epoch() -> (u64, u32) {
 }
 
 /// 子を起動する(bash の `search_for_command` と `make_child`)。
-pub fn start(_shell: &mut Shell, context: &mut Context, command: &Command<'_>) -> Started {
-    let path_list = context.path_value();
-    let home = childenv::lookup(&context.imported, "HOME").map(<[u8]>::to_vec);
-    let Some(found) = super::paths::search_for_command(command.name, &path_list, home.as_deref())
+pub fn start(shell: &mut Shell, command: &Command<'_>) -> Started {
+    let world = &shell.world;
+    let path_list = world.path_value();
+    let Some(found) =
+        super::paths::search_for_command(&world.place.here, command.name, &path_list, world.home())
     else {
         return Started::NotFound;
     };
-    let script = context.script_values();
-    let env = childenv::child_environment(
-        &context.startup,
-        &script,
-        command.line,
-        &found,
-        command.temporary,
-        epoch(),
-    );
+    let env = world.child_environment(command.line, &found, command.temporary, epoch());
     match os::spawn(&os::Spawn {
         path: &found,
         argv: command.argv,
         env: &env,
         stdout: command.stdout,
         stderr: command.stderr,
+        stdin: command.stdin,
+        directory: Some(&world.place.here),
     }) {
         Ok(child) => Started::Child(child),
         Err(_) => Started::Failed,

@@ -1,0 +1,8 @@
+{
+ "name": "p3-mktemp-status",
+ "group": "差し替え",
+ "about": "`mktemp` の失敗の終了値を 20 から 2 に変える",
+ "file": "native/crates/cli/src/commands/implement_agent/state.rs",
+ "old": "        text.extend_from_slice(base);\n        return Err(shell.die(20,",
+ "new": "        text.extend_from_slice(base);\n        return Err(shell.die(2,"
+}

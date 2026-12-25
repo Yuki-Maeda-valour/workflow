@@ -1,5 +1,6 @@
-//! R4X-1 の単体テスト。旧版との比較で見えない部分(論理の `cd` の値・EXIT の罠の時点・翻訳ファイルを探す順・
-//! 組み込みの書き込みの誤りの文・訳した errno の文)と、入力からは届かない分岐(既定表の形の崩れ G1・G4)を確かめる。
+//! R4X-1・R4X-2 の単体テスト。旧版との比較で見えない部分(論理の `cd` の値・EXIT の罠の時点・翻訳ファイルを探す順・
+//! 組み込みの書き込みの誤りの文・訳した errno の文)と、入力からは届かない分岐(既定表の形の崩れ G1・G4)と、
+//! 旧版を止められない隙間・Mac のフォルダの固定・時刻帯の決定・境界の終わり方を確かめる。
 //! 論理の `cd` の値は、基準の容器の bash 5.2.21 で測った固定期待。
 use super::locale::{Catalog, Codeset, ToolLocale, catalog_candidates, select_languages};
 use super::shell::{Exit, Phase, Shell};
@@ -32,6 +33,8 @@ struct Capture {
     fail: Option<(i32, usize, i32)>,
     count: usize,
     raise: Option<i32>,
+    /// ログ(fd 7)へ結んだファイル。書いた物は `out` にも覚える。
+    log: Option<std::fs::File>,
 }
 
 impl Io for Capture {
@@ -47,8 +50,17 @@ impl Io for Capture {
                 return Err(std::io::Error::from_raw_os_error(errno));
             }
         }
+        if fd == super::stdio::LOG_FD
+            && let Some(log) = self.log.as_mut()
+        {
+            std::io::Write::write_all(log, data)?;
+        }
         self.out.borrow_mut().push((fd, data.to_vec()));
         Ok(data.len())
+    }
+
+    fn attach_log(&mut self, fd: std::os::fd::OwnedFd) {
+        self.log = Some(fd.into());
     }
 
     fn blksize(&mut self, _fd: i32) -> Option<i64> {
@@ -75,6 +87,7 @@ fn shell_raising(
         fail,
         count: 0,
         raise,
+        log: None,
     };
     let mut shell = Shell::new(Box::new(capture));
     shell.real_signals = false;
@@ -202,24 +215,31 @@ fn fail_usage_and_die_lines() {
     );
 }
 
+/// 保護領域に見立てたフォルダ(EXIT の罠が走れば消える)。
+fn state_folder(shell: &mut Shell, dir: &std::path::Path) -> PathBuf {
+    let state = dir.join("state");
+    std::fs::create_dir_all(state.join("inside")).unwrap();
+    shell.state_dir = bytes(&state);
+    state
+}
+
 #[test]
 fn exit_trap_runs_once_at_exit_and_signal_death() {
+    let dir = tempdir("exit-trap");
     let (mut shell, _, _guard) = shell_with(None);
-    shell.state_dir = b"/nonexistent/state".to_vec();
+    let state = state_folder(&mut shell, &dir);
     assert_eq!(shell.exit(2), Exit::Code(2));
-    assert!(shell.state_dir.is_empty(), "EXIT の罠が cleanup を走らせた");
-    shell.state_dir = b"again".to_vec();
+    assert!(!state.exists(), "EXIT の罠が cleanup を走らせた");
+    let state = state_folder(&mut shell, &dir);
     assert_eq!(shell.exit(3), Exit::Code(3));
-    assert_eq!(shell.state_dir, b"again", "EXIT の罠は 1 回だけ");
+    assert!(state.exists(), "EXIT の罠は 1 回だけ");
     // 受けた信号の印の鍵は入れ子にできないので、次の Shell を作る前に放す。
     drop(_guard);
     let (mut shell, _, _guard) = shell_with(None);
-    shell.state_dir = b"x".to_vec();
+    let state = state_folder(&mut shell, &dir);
     assert_eq!(shell.die_by(os::SIGPIPE), Exit::Signal(os::SIGPIPE));
-    assert!(
-        shell.state_dir.is_empty(),
-        "終わりの信号でも EXIT の罠が走る"
-    );
+    assert!(!state.exists(), "終わりの信号でも EXIT の罠が走る");
+    std::fs::remove_dir_all(dir).unwrap();
 }
 
 #[test]
@@ -281,16 +301,18 @@ fn job_notice_line_matches_bash_format() {
 #[test]
 fn second_signal_after_trap_reset_runs_exit_trap_and_dies() {
     // trap - TERM HUP INT ERR の後に同じ信号をもう一度受けると、bash 5.2.21 は EXIT の罠を走らせてからその信号で終わる。
+    let dir = tempdir("second-signal");
     for signal in [os::SIGTERM, os::SIGHUP, os::SIGINT] {
         let (mut shell, out, _guard) = shell_raising(None, Some(signal));
         shell.set_signal_traps();
-        shell.state_dir = b"x".to_vec();
+        let state = state_folder(&mut shell, &dir);
         assert_eq!(shell.on_signal(signal), Exit::Signal(signal));
-        assert!(shell.state_dir.is_empty(), "EXIT の罠が走った");
+        assert!(!state.exists(), "EXIT の罠が走った");
         // 1 回目の中止の行は、書いた所まで出る。
         assert!(written(&out, 2).starts_with("ERROR [aborted]".as_bytes()));
         os::clear_all_pending();
     }
+    std::fs::remove_dir_all(dir).unwrap();
 }
 
 #[test]
@@ -723,7 +745,7 @@ fn logical_cd_matches_measured_bash() {
                 home: home.map(at),
                 oldpwd: oldpwd.map(at).filter(|v| paths::is_dir(v)),
             };
-            let got = paths::real_dir(&state, &at(value));
+            let got = paths::real_dir(&os::Cwd::startup(), &state, &at(value));
             assert_eq!(got, want.map(at), "{name}");
         }
         println!("CHILD-OK");
@@ -759,48 +781,663 @@ fn logical_cd_matches_measured_bash() {
 
 #[test]
 fn candidates_skip_the_three_fixed_names() {
+    // どれも作れない候補なので、試した候補の並びが文に出る(空・`/.local/state`・`/.cache` は試さない)。
     for (xdg, home, want) in [
         (
-            Some(&b"/x"[..]),
-            Some(&b"/h"[..]),
-            Some(&b"/x/dev-workflow"[..]),
+            Some(&b"/nonexistent-r4x2/x"[..]),
+            Some(&b"/nonexistent-r4x2/h"[..]),
+            " /nonexistent-r4x2/x/dev-workflow /nonexistent-r4x2/h/.local/state/dev-workflow /nonexistent-r4x2/h/.cache/dev-workflow",
         ),
-        (None, Some(b"/h"), Some(b"/h/.local/state/dev-workflow")),
-        (Some(b""), Some(b""), None),
         (
-            Some(b"/.local/state"),
-            Some(b"/"),
-            Some(b"//.local/state/dev-workflow"),
+            None,
+            Some(b"/nonexistent-r4x2"),
+            " /nonexistent-r4x2/.local/state/dev-workflow /nonexistent-r4x2/.cache/dev-workflow",
         ),
-        (Some(b"/.cache"), None, None),
-        (Some(b"rel"), None, Some(b"rel/dev-workflow")),
+        (Some(b""), Some(b""), " なし"),
+        (Some(b"/.cache"), None, " なし"),
+        (Some(b"/.local/state"), None, " なし"),
+        (Some(b"-x"), None, " -x/dev-workflow"),
     ] {
         let (mut shell, out, _guard) = shell_with(None);
         shell.set_signal_traps();
-        let mut context = Context::new(Vec::new());
+        let mut context = Context::new(&shell.world);
         context.places.xdg_state_home = xdg.map(<[u8]>::to_vec);
         context.places.home = home.map(<[u8]>::to_vec);
-        context.args.cwd = b"/".to_vec();
-        context.logical.cwd = Some(b"/".to_vec());
+        shell.world.args.cwd = b"/".to_vec();
+        shell.world.place.logical.cwd = Some(b"/".to_vec());
         let result = state::candidates(&mut shell, &mut context);
-        match want {
-            Some(cand) => assert_eq!(result.unwrap(), cand),
-            None => {
-                assert_eq!(result.err(), Some(Exit::Code(20)));
-                assert!(String::from_utf8(written(&out, 2)).unwrap().contains(
-                    "(試した候補: なし。/tmp・$TMPDIR・--cwd の配下は使えない。$XDG_STATE_HOME を書き込み範囲外へ設定する)"
-                ));
-            }
-        }
+        assert_eq!(result.err(), Some(Exit::Code(20)));
+        assert_eq!(
+            String::from_utf8(written(&out, 2)).unwrap(),
+            format!(
+                "ERROR [internal] 本実行の生出力を置く保護領域を外部の書き込み範囲外に解決できない(試した候補:{want}。/tmp・$TMPDIR・--cwd の配下は使えない。$XDG_STATE_HOME を書き込み範囲外へ設定する)\n"
+            )
+        );
     }
 }
 
 #[test]
 fn boundary_text_is_fixed() {
     assert_eq!(
-        String::from_utf8(boundary_text(b"/h/.local/state/dev-workflow")).unwrap(),
-        "ERROR [r4x-1-boundary] 保護領域の候補 /h/.local/state/dev-workflow の mkdir から後は R4X-2 で移す"
+        BOUNDARY_TEXT,
+        "ERROR [r4x-2-boundary] ヘルプ照合から後は R4X-3 で移す"
     );
+}
+
+/// プロセスの umask・cwd に触れるテストを、cwd を `dir` にした子のテスト実行物の中で流す。子の中なら真。
+fn in_child(name: &str, dir: Option<&std::path::Path>) -> bool {
+    const CHILD: &str = "R4X2_UNIT_CHILD";
+    if std::env::var(CHILD).as_deref() == Ok(name) {
+        return true;
+    }
+    let mut command = std::process::Command::new(std::env::current_exe().unwrap());
+    if let Some(dir) = dir {
+        command.current_dir(dir);
+    }
+    let output = command
+        .env(CHILD, name)
+        .args([
+            format!("implement_agent::tests::{name}").as_str(),
+            "--exact",
+            "--nocapture",
+            "--test-threads=1",
+        ])
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        output.status.success() && stdout.contains("CHILD-OK"),
+        "{name}: {stdout}\n{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    false
+}
+
+fn mode(path: &std::path::Path) -> u32 {
+    use std::os::unix::fs::MetadataExt;
+    std::fs::symlink_metadata(path).unwrap().mode() & 0o7777
+}
+
+fn set_mode(path: &std::path::Path, mode: u32) {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap();
+}
+
+fn bytes(path: &std::path::Path) -> Vec<u8> {
+    path.as_os_str().as_encoded_bytes().to_vec()
+}
+
+#[test]
+fn mkdir_parents_modes_follow_gnu() {
+    // 途中の階層は u+wx が残り、最後の階層だけが umask のとおりになる(GNU の mkdir -p)。
+    if !in_child("mkdir_parents_modes_follow_gnu", None) {
+        return;
+    }
+    let dir = tempdir("mkdir");
+    let mut shell = Shell::new(Box::new(Capture::default()));
+    for (umask, middle, last) in [
+        (0o022, 0o755, 0o755),
+        (0o077, 0o700, 0o700),
+        (0o333, 0o744, 0o444),
+        (0o777, 0o300, 0o000),
+        (0o000, 0o777, 0o777),
+    ] {
+        let base = dir.join(format!("{umask:o}"));
+        os::replace_umask(umask);
+        let made = state::mkdir_parents(&mut shell, &bytes(&base.join("b/./c//")));
+        assert_eq!(os::replace_umask(0o022), umask, "umask が元に戻る");
+        assert!(made);
+        assert_eq!(mode(&base), middle, "{umask:o}");
+        assert_eq!(mode(&base.join("b")), middle, "{umask:o}");
+        set_mode(&base, 0o755);
+        set_mode(&base.join("b"), 0o755);
+        assert_eq!(mode(&base.join("b/c")), last, "{umask:o}");
+        set_mode(&base.join("b/c"), 0o755);
+        // 既にあるフォルダは成功し、mode を変えない。
+        assert!(state::mkdir_parents(&mut shell, &bytes(&base.join("b/c"))));
+    }
+    std::fs::write(dir.join("f"), b"x").unwrap();
+    assert!(!state::mkdir_parents(&mut shell, &bytes(&dir.join("f"))));
+    assert!(!state::mkdir_parents(&mut shell, &bytes(&dir.join("f/x"))));
+    std::fs::remove_dir_all(dir).unwrap();
+    println!("CHILD-OK");
+}
+
+#[test]
+fn link_placed_on_a_folder_just_made_is_not_followed() {
+    // 旧版をこの隙間(作った直後から、そこへ下るまで)で止める手段が無いので、差し込み点で差し替える。
+    let name = "link_placed_on_a_folder_just_made_is_not_followed";
+    let dir = tempdir("mkdir-gap");
+    if !in_child(name, Some(&dir)) {
+        std::fs::remove_dir_all(dir).unwrap();
+        return;
+    }
+    let root = std::env::current_dir().unwrap();
+    let outside = root.join("outside");
+    std::fs::create_dir(&outside).unwrap();
+    // 差し替える時点: 作った階層へ下る前(`new`)と、その 1 つ下を作った後(`new/a`)。
+    for (umask, made, passes) in [
+        (0o022, "new", false),
+        (0o777, "new", false),
+        (0o022, "new/a", true),
+    ] {
+        for path in [b"new/a/b".to_vec(), bytes(&root.join("new/a/b"))] {
+            let mut shell = Shell::new(Box::new(Capture::default()));
+            let mut done = false;
+            let target = outside.clone();
+            shell.hook = Some(Box::new(move |point| {
+                if point == "mkdir-gap" && !done && std::path::Path::new(made).is_dir() {
+                    done = true;
+                    std::fs::rename("new", "moved").unwrap();
+                    std::os::unix::fs::symlink(&target, "new").unwrap();
+                }
+                None
+            }));
+            os::replace_umask(umask);
+            let ok = state::mkdir_parents(&mut shell, &path);
+            os::replace_umask(0o022);
+            assert_eq!(ok, passes, "{umask:o} {made}");
+            assert_eq!(std::fs::read_dir(&outside).unwrap().count(), 0);
+            set_mode(std::path::Path::new("moved"), 0o755);
+            assert_eq!(std::path::Path::new("moved/a/b").is_dir(), passes);
+            std::fs::remove_file("new").unwrap();
+            std::fs::remove_dir_all("moved").unwrap();
+        }
+    }
+    // もとから在る階層のリンクは、旧版と同じく辿る。
+    std::os::unix::fs::symlink("outside", "link").unwrap();
+    let mut shell = Shell::new(Box::new(Capture::default()));
+    assert!(state::mkdir_parents(&mut shell, b"link/x/y"));
+    assert!(outside.join("x/y").is_dir());
+    println!("CHILD-OK");
+}
+
+#[test]
+fn state_below_a_regular_file_counts_as_missing_only_for_gnu_rm() {
+    // GNU rm の `-f` は ENOTDIR も黙って成功にし、Mac の BSD の rm は失敗にする。
+    let dir = tempdir("rm-notdir");
+    std::fs::write(dir.join("f"), b"x").unwrap();
+    let (mut shell, out, _guard) = shell_with(None);
+    let mut locale = shell.tool_locale(150, b"rm");
+    let status = remove::remove(&mut shell, &mut locale, &bytes(&dir.join("f/implement-x")));
+    let expected = i32::from(cfg!(target_os = "macos"));
+    assert_eq!(status, expected);
+    assert_eq!(written(&out, 2).is_empty(), expected == 0);
+    assert_eq!(
+        remove::remove(&mut shell, &mut locale, &bytes(&dir.join("none"))),
+        0
+    );
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn entering_a_folder_needs_only_search_permission() {
+    let dir = tempdir("enter");
+    let mut here = os::Cwd::startup();
+    for (mode, enters) in [(0o333, true), (0o111, true), (0o444, false), (0o000, false)] {
+        let place = dir.join(format!("{mode:o}"));
+        std::fs::create_dir(&place).unwrap();
+        set_mode(&place, mode);
+        assert_eq!(here.enter(&bytes(&place)).is_ok(), enters, "{mode:o}");
+        if enters {
+            assert!(here.moved());
+        }
+        here.release().unwrap();
+        assert!(!here.moved());
+        set_mode(&place, 0o755);
+    }
+    drop(here);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn pinning_does_not_move_the_process_cwd() {
+    // 固定している間も、別のスレッドから見たプロセスの cwd は変わらない。外した後の子の cwd も、元のまま。
+    let dir = tempdir("process-cwd");
+    let before = std::env::current_dir().unwrap();
+    let mut here = os::Cwd::startup();
+    here.enter(&bytes(&dir)).unwrap();
+    assert_eq!(here.path().unwrap(), bytes(&dir));
+    here.mkdir(b"made", 0o700).unwrap();
+    assert!(dir.join("made").is_dir());
+    let seen = std::thread::spawn(|| std::env::current_dir().unwrap())
+        .join()
+        .unwrap();
+    assert_eq!(seen, before);
+    here.release().unwrap();
+    assert_eq!(std::env::current_dir().unwrap(), before);
+    let child = os::spawn(&os::Spawn {
+        path: b"/bin/pwd",
+        argv: &[b"pwd".to_vec(), b"-P".to_vec()],
+        env: &[],
+        stdout: os::ChildOut::Pipe,
+        stderr: os::ChildErr::Inherit,
+        stdin: None,
+        directory: Some(&here),
+    })
+    .unwrap();
+    let mut text = Vec::new();
+    std::io::Read::read_to_end(&mut std::fs::File::from(child.stdout.unwrap()), &mut text).unwrap();
+    assert_eq!(
+        os::wait_once(child.pid).unwrap(),
+        os::ChildStatus::Exited(0)
+    );
+    let mut want = bytes(&before.canonicalize().unwrap());
+    want.push(b'\n');
+    assert_eq!(text, want);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// ログの置き場を開くところまでの準備(起動時の cwd は、今のフォルダ)。
+fn ready(shell: &mut Shell) -> Context {
+    shell.set_signal_traps();
+    let cwd = bytes(&std::env::current_dir().unwrap());
+    shell.world.args.runner = b"codex".to_vec();
+    shell.world.args.cwd.clone_from(&cwd);
+    shell.world.args.prompt_file = b"p.md".to_vec();
+    shell.world.place.pwd = Some(cwd.clone());
+    shell.world.place.logical.cwd = Some(cwd.clone());
+    let mut context = Context::new(&shell.world);
+    context.phys_pwd.clone_from(&cwd);
+    context.excl_cwd = cwd;
+    context.table = state::lookup(b"codex");
+    context
+}
+
+#[test]
+fn missing_pin_function_stops_before_writing() {
+    let name = "missing_pin_function_stops_before_writing";
+    let dir = tempdir("missing");
+    if !in_child(name, Some(&dir)) {
+        std::fs::remove_dir_all(dir).unwrap();
+        return;
+    }
+    for (log_file, label) in [
+        (false, "既定のログ置き場 '.claude/reviews'".to_owned()),
+        (
+            true,
+            format!(
+                "--log-file の置き場 '{}/logs'",
+                std::env::current_dir().unwrap().display()
+            ),
+        ),
+    ] {
+        let (mut shell, out, _guard) = shell_with(None);
+        let mut context = ready(&mut shell);
+        shell.world.place.here.set_fault(os::CwdFault::Missing);
+        if log_file {
+            shell.world.args.log_file = b"logs/x.md".to_vec();
+            context.log_dir = [context.phys_pwd.as_slice(), b"/logs"].concat();
+            context.log_name = b"x.md".to_vec();
+            context.log_norm = [context.log_dir.as_slice(), b"/x.md"].concat();
+        }
+        assert_eq!(
+            log_place::open(&mut shell, &context).err(),
+            Some(Exit::Code(2))
+        );
+        assert_eq!(
+            String::from_utf8(written(&out, 2)).unwrap(),
+            format!(
+                "ERROR [usage] {label} を固定できない。この macOS にフォルダを固定する関数が無い\n"
+            )
+        );
+        assert_eq!(std::fs::read_dir(".").unwrap().count(), 0, "何も作らない");
+    }
+    println!("CHILD-OK");
+}
+
+#[test]
+fn stuck_cwd_stops_with_20_and_leaves_relative_state() {
+    let name = "stuck_cwd_stops_with_20_and_leaves_relative_state";
+    let dir = tempdir("stuck");
+    if !in_child(name, Some(&dir)) {
+        std::fs::remove_dir_all(dir).unwrap();
+        return;
+    }
+    let root = std::env::current_dir().unwrap();
+    // 成功して戻るとき(861 行)と、固定したまま終わるとき(EXIT の罠)。
+    // 1 回だけ外せないとき、`cd` の移り直しで 2 回目に外せても、先へ進まない。
+    for (label, early, fault) in [
+        ("戻るとき", false, os::CwdFault::Stuck),
+        ("固定したまま", true, os::CwdFault::Stuck),
+        ("戻るとき(1 回だけ)", false, os::CwdFault::StuckOnce),
+        ("固定したまま(1 回だけ)", true, os::CwdFault::StuckOnce),
+    ] {
+        for absolute in [true, false] {
+            let _ = std::fs::remove_dir_all(".claude");
+            std::fs::create_dir_all("st/keep").unwrap();
+            if early {
+                std::fs::create_dir(".claude").unwrap();
+                std::fs::write(".claude/reviews", b"x").unwrap();
+            }
+            let (mut shell, out, _guard) = shell_with(None);
+            let context = ready(&mut shell);
+            shell.state_dir = if absolute {
+                bytes(&root.join("st"))
+            } else {
+                b"st".to_vec()
+            };
+            shell.world.place.here.set_fault(fault);
+            assert_eq!(
+                log_place::open(&mut shell, &context).err(),
+                Some(Exit::Code(20)),
+                "{label}"
+            );
+            let text = String::from_utf8(written(&out, 2)).unwrap();
+            assert!(
+                text.ends_with(
+                    "ERROR [internal] 起動時のフォルダへ戻せない(スレッドの cwd を外せない)\n"
+                ),
+                "{label}: {text}"
+            );
+            assert!(shell.world.place.here.is_stuck());
+            // 固定したまま終わるときの `rm -rf` は、固定したフォルダから相対の名前を探す(起動時の cwd の物は残る)。
+            assert_eq!(root.join("st").exists(), !absolute, "{label}");
+            // 以後は、子を起動せず、相対のパスに触れない。
+            assert!(shell.world.place.here.mkdir(b"after", 0o700).is_err());
+            assert!(!root.join("after").exists());
+            assert!(
+                os::spawn(&os::Spawn {
+                    path: b"/bin/pwd",
+                    argv: &[b"pwd".to_vec()],
+                    env: &[],
+                    stdout: os::ChildOut::Inherit,
+                    stderr: os::ChildErr::Inherit,
+                    stdin: None,
+                    directory: Some(&shell.world.place.here),
+                })
+                .is_err()
+            );
+            let _ = std::fs::remove_dir_all("st");
+        }
+    }
+    println!("CHILD-OK");
+}
+
+#[test]
+fn cleanup_runs_inside_the_pinned_folder_and_then_releases() {
+    let name = "cleanup_runs_inside_the_pinned_folder_and_then_releases";
+    let dir = tempdir("pinned");
+    if !in_child(name, Some(&dir)) {
+        std::fs::remove_dir_all(dir).unwrap();
+        return;
+    }
+    let (mut shell, _, _guard) = shell_with(None);
+    shell.set_signal_traps();
+    for place in ["pin/st/x", "st/x"] {
+        std::fs::create_dir_all(place).unwrap();
+    }
+    shell.state_dir = b"st".to_vec();
+    shell.world.place.here.enter(b"pin").unwrap();
+    shell.pinned = true;
+    assert_eq!(shell.exit(2), Exit::Code(2));
+    // 終わる時点のフォルダ(固定したフォルダ)の中の `st` だけが消え、その後で外れる。
+    assert!(!std::path::Path::new("pin/st").exists());
+    assert!(std::path::Path::new("st/x").exists());
+    assert!(!shell.world.place.here.moved());
+    println!("CHILD-OK");
+}
+
+#[test]
+fn link_placed_between_stat_and_open_is_not_followed() {
+    // 旧版をこの隙間で止める手段が無いので、差し込み点で差し替える。
+    let name = "link_placed_between_stat_and_open_is_not_followed";
+    let dir = tempdir("gap");
+    if !in_child(name, Some(&dir)) {
+        std::fs::remove_dir_all(dir).unwrap();
+        return;
+    }
+    std::fs::write("outside", b"keep\n").unwrap();
+    std::fs::create_dir_all(".claude/reviews").unwrap();
+    let target = std::env::current_dir().unwrap().join("outside");
+    let log = std::path::Path::new(".claude/reviews/implementer-codex-iter1.md");
+    let (mut shell, _, _guard) = shell_with(None);
+    let context = ready(&mut shell);
+    let mut placed = false;
+    shell.hook = Some(Box::new(move |point| {
+        if point == "open-gap" && !placed {
+            placed = true;
+            std::os::unix::fs::symlink(&target, log).unwrap();
+        }
+        None
+    }));
+    log_place::open(&mut shell, &context).unwrap();
+    assert_eq!(std::fs::read("outside").unwrap(), b"keep\n");
+    assert!(log.is_symlink());
+    // 次の番号へ進む。
+    assert!(shell.log.file.ends_with(b"implementer-codex-iter2.md"));
+    // 逆向き(通常ファイルでない物が、通常ファイルへ替わった)も、中身を変えない。
+    std::fs::remove_file(log).unwrap();
+    std::os::unix::fs::symlink("/dev/null", ".claude/reviews/n.md").unwrap();
+    drop(shell);
+    drop(_guard);
+    let (mut shell, _, _guard) = shell_with(None);
+    let mut context = ready(&mut shell);
+    context.log_dir = [context.phys_pwd.as_slice(), b"/.claude/reviews"].concat();
+    context.log_name = b"implementer-codex-iter1.md".to_vec();
+    context.log_norm = [context.log_dir.as_slice(), b"/implementer-codex-iter1.md"].concat();
+    shell.world.args.log_file.clone_from(&context.log_norm);
+    let target = std::env::current_dir().unwrap().join("outside");
+    shell.hook = Some(Box::new(move |point| {
+        if point == "open-gap" {
+            std::os::unix::fs::symlink(&target, log).unwrap();
+        }
+        None
+    }));
+    assert_eq!(
+        log_place::open(&mut shell, &context).err(),
+        Some(Exit::Code(2))
+    );
+    assert_eq!(std::fs::read("outside").unwrap(), b"keep\n");
+    println!("CHILD-OK");
+}
+
+#[test]
+fn boundary_always_ends_with_99_unless_a_signal_arrives() {
+    let name = "boundary_always_ends_with_99_unless_a_signal_arrives";
+    let dir = tempdir("boundary");
+    if !in_child(name, Some(&dir)) {
+        std::fs::remove_dir_all(dir).unwrap();
+        return;
+    }
+    // 保護領域を消せなくても、終了値は 99 のまま(旧版に無い `on_err` の行も出さない)。
+    std::fs::create_dir_all("st/k").unwrap();
+    std::fs::write("st/k/f", b"x").unwrap();
+    set_mode(std::path::Path::new("st/k"), 0o555);
+    let (mut shell, out, _guard) = shell_with(None);
+    shell.set_signal_traps();
+    shell.state_dir = b"st".to_vec();
+    shell.world.args = args::Args::default();
+    assert_eq!(boundary(&mut shell), Exit::Code(99));
+    let text = String::from_utf8(written(&out, 2)).unwrap();
+    assert!(
+        text.starts_with(&format!("{BOUNDARY_TEXT}\nrm: ")),
+        "{text}"
+    );
+    assert_eq!(text.lines().count(), 2, "{text}");
+    set_mode(std::path::Path::new("st/k"), 0o755);
+    drop(_guard);
+    // 境界で信号を受けたら、中止の処理(境界の行は出ない)。
+    for (signal, code) in [(os::SIGTERM, 143), (os::SIGHUP, 129), (os::SIGINT, 130)] {
+        let (mut shell, out, _guard) = shell_with(None);
+        shell.set_signal_traps();
+        shell.hook = Some(Box::new(move |point| {
+            (point == Point::Boundary.name()).then_some(signal)
+        }));
+        assert_eq!(boundary(&mut shell), Exit::Code(code));
+        let text = String::from_utf8(written(&out, 2)).unwrap();
+        assert!(text.starts_with("ERROR [aborted] "), "{text}");
+        assert!(!text.contains("r4x-2-boundary"), "{text}");
+        os::clear_all_pending();
+    }
+    println!("CHILD-OK");
+}
+
+#[test]
+fn rm_reports_what_it_cannot_remove() {
+    let dir = tempdir("rm");
+    std::fs::create_dir_all(dir.join("st/k")).unwrap();
+    std::fs::create_dir_all(dir.join("st/gone")).unwrap();
+    std::fs::write(dir.join("st/k/f"), b"x").unwrap();
+    std::fs::write(dir.join("keep"), b"x").unwrap();
+    std::os::unix::fs::symlink(dir.join("keep"), dir.join("st/l")).unwrap();
+    set_mode(&dir.join("st/k"), 0o555);
+    let (mut shell, out, _guard) = shell_with(None);
+    let mut locale = ToolLocale::fixed(b"C", &[], Codeset::Ascii);
+    let target = bytes(&dir.join("st"));
+    assert_eq!(remove::remove(&mut shell, &mut locale, &target), 1);
+    assert_eq!(
+        String::from_utf8(written(&out, 2)).unwrap(),
+        format!(
+            "rm: cannot remove '{}/st/k/f': {}\n",
+            dir.display(),
+            strerror(os::errno::EACCES)
+        )
+    );
+    assert!(!dir.join("st/gone").exists() && !dir.join("st/l").is_symlink());
+    assert!(dir.join("keep").exists(), "symlink の先は消さない");
+    // 無ければ黙って成功。
+    let missing = bytes(&dir.join("none"));
+    assert_eq!(remove::remove(&mut shell, &mut locale, &missing), 0);
+    set_mode(&dir.join("st/k"), 0o755);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn log_printf_write_error_names_the_old_line() {
+    // ログ(fd 7)と stdout の `printf` の失敗は、行の番号と文を出して ERR の罠へ進む。
+    let (mut shell, out, _guard) = shell_with(Some((super::stdio::LOG_FD, 1, 28)));
+    shell.set_signal_traps();
+    shell.log.open = true;
+    let result = shell.printf(
+        sites::HEAD_TITLE,
+        super::stdio::LOG_FD,
+        &[shell::Part::Text(b"x\n")],
+    );
+    assert_eq!(result.err(), Some(Exit::Code(20)));
+    let text = String::from_utf8(written(&out, 2)).unwrap();
+    assert!(
+        text.starts_with(
+            "implement-agent.sh: line 878: printf: write error: No space left on device\nERROR [internal] 予期しない失敗(終了コード 1・行 878)\n"
+        ),
+        "{text}"
+    );
+    drop(_guard);
+    let (mut shell, out, _guard) = shell_with(Some((1, 1, 28)));
+    shell.set_signal_traps();
+    assert_eq!(judge::dry_run(&mut shell, b"codex"), Exit::Code(20));
+    assert_eq!(
+        String::from_utf8(written(&out, 2)).unwrap(),
+        "implement-agent.sh: line 972: printf: write error: No space left on device\nERROR [internal] 予期しない失敗(終了コード 1・行 972)\n"
+    );
+}
+
+#[test]
+fn argv_without_the_write_flag_dies_11() {
+    // 今の既定表では入力から届かない分岐(934 行)。
+    let (mut shell, out, _guard) = shell_with(None);
+    shell.set_signal_traps();
+    let mut context = Context::new(&shell.world);
+    context.table = state::lookup(b"codex");
+    context.shape = state::check_shape(&mut shell, &state::TABLE[0]).unwrap();
+    let cmd = state::build_cmd(b"codex exec", b"", b"x");
+    assert_eq!(
+        judge::argv_check(&mut shell, &context, &cmd).err(),
+        Some(Exit::Code(11))
+    );
+    assert_eq!(
+        String::from_utf8(written(&out, 2)).unwrap(),
+        "ERROR [no-writemode] 起動コマンドの argv に書き込みフラグ '--sandbox workspace-write' が無い(実装用既定表の退行。書き込み範囲が確立できないため起動しない)\n"
+    );
+}
+
+#[test]
+fn signal_between_two_substitutions_ends_with_2() {
+    // 868 行の 1 つ目のコマンド置換の間の信号(bash 5.2.21 は、2 つ目の `$(` を読む間に罠を走らせ、構文の誤りになる)。
+    for (signal, name) in [
+        (os::SIGTERM, "trap"),
+        (os::SIGHUP, "trap"),
+        (os::SIGINT, "interrupt trap"),
+    ] {
+        let (mut shell, out, _guard) = shell_with(None);
+        shell.set_signal_traps();
+        shell.state_dir = b"/nonexistent-r4x2".to_vec();
+        assert!(shell.trap_inside_word().is_ok());
+        os::simulate_signal(signal);
+        assert_eq!(shell.trap_inside_word().err(), Some(Exit::Code(2)));
+        assert_eq!(
+            String::from_utf8(written(&out, 2)).unwrap(),
+            format!(
+                "implement-agent.sh: {name}: line 2: unexpected EOF while looking for matching `)'\n"
+            )
+        );
+        os::clear_all_pending();
+    }
+}
+
+/// 遷移の無い版 2 の TZif。types は (差の秒, 夏時間か, 略称の位置)。
+#[cfg(not(target_os = "macos"))]
+fn tzif(types: &[(i32, u8, u8)], names: &[u8], footer: &str) -> Vec<u8> {
+    let mut block = b"TZif2".to_vec();
+    block.extend_from_slice(&[0; 15]);
+    for count in [0, 0, 0, 0, types.len() as u32, names.len() as u32] {
+        block.extend_from_slice(&count.to_be_bytes());
+    }
+    for (offset, dst, index) in types {
+        block.extend_from_slice(&offset.to_be_bytes());
+        block.extend_from_slice(&[*dst, *index]);
+    }
+    block.extend_from_slice(names);
+    let mut data = block.clone();
+    data.extend_from_slice(&block);
+    data.extend_from_slice(format!("\n{footer}\n").as_bytes());
+    data
+}
+
+#[cfg(not(target_os = "macos"))]
+#[test]
+fn undefined_glibc_time_zones_have_fixed_dates() {
+    // 2026-12-25 の時刻帯の決定の 3 種類(旧版と比べられない入力)。止まらず、範囲の外を読まない。
+    const NOW: i64 = 1_800_000_000; // 2027-01-15 08:00:00 UTC
+    let dir = tempdir("tz");
+    let file = |name: &str, data: Vec<u8>| {
+        let path = dir.join(name);
+        std::fs::write(&path, data).unwrap();
+        bytes(&path)
+    };
+    let text = |tz: &[u8]| String::from_utf8(record::date_text(Some(tz), None, NOW)).unwrap();
+    assert_eq!(text(b"UTC"), "2027-01-15 08:00:00");
+    // 型が 0 個のファイル: 日時の値だけが空。
+    assert_eq!(text(&file("zero", tzif(&[], b"", ""))), "");
+    // 略称の並びの外を指すファイル: 日時に略称は出ない。
+    assert_eq!(
+        text(&file("names", tzif(&[(32400, 0, 4)], b"JST\0", ""))),
+        "2027-01-15 17:00:00"
+    );
+    // 月の番号が表を越える規則: 表の外は 0。14 月の 5 週目の土曜は 1 月 30 日、15 月の 1 週目の日曜は 1 月 3 日に当たる。
+    assert_eq!(text(b"EST5EDT,M14.5.6,M15.1.0"), "2027-01-15 03:00:00");
+    assert_eq!(text(b"EST5EDT,M3.2.0,M14.5.6"), "2027-01-15 04:00:00");
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[cfg(not(target_os = "macos"))]
+#[test]
+fn file_without_types_keeps_the_log_line() {
+    // 型が 0 個の時刻帯のファイル: 日時の行は残り、値だけが空。stderr には何も出さない。
+    let dir = tempdir("tz-line");
+    let zone = dir.join("zero");
+    std::fs::write(&zone, tzif(&[], b"", "")).unwrap();
+    let (mut shell, out, _guard) = shell_with(None);
+    shell.world = World::new(vec![[b"TZ=".to_vec(), bytes(&zone)].concat()]);
+    shell.set_signal_traps();
+    let mut context = Context::new(&shell.world);
+    context.table = state::lookup(b"codex");
+    record::head(&mut shell, &context).unwrap();
+    let log = String::from_utf8(written(&out, super::stdio::LOG_FD)).unwrap();
+    assert_eq!(log.lines().nth(2), Some("- 実行日時: "));
+    assert!(log.lines().nth(3).unwrap().starts_with("- ランナー: "));
+    assert_eq!(written(&out, 2), "NOTE: ログ: \n".as_bytes());
+    std::fs::remove_dir_all(dir).unwrap();
 }
 
 #[test]
@@ -823,6 +1460,7 @@ fn child_environment_follows_bash_rules() {
         ],
         shell_level: 2,
         pwd: Some(b"/w".to_vec()),
+        oldpwd: None,
         bash: b"/usr/bin/bash".to_vec(),
         root: false,
     };

@@ -749,6 +749,13 @@ impl ToolLocale {
     /// `dgettext(domain, msgid)` を、道具の出力の文字コードに変えて返す。訳が UTF-8 でない翻訳ファイルに
     /// あれば `NeedTool`。
     pub fn gettext(&mut self, domain: &str, msgid: &[u8]) -> Result<Vec<u8>, NeedTool> {
+        Ok(self
+            .translated(domain, msgid)?
+            .unwrap_or_else(|| msgid.to_vec()))
+    }
+
+    /// 訳(翻訳ファイルに無ければ `None`)。
+    pub fn translated(&mut self, domain: &str, msgid: &[u8]) -> Result<Option<Vec<u8>>, NeedTool> {
         if let Codeset::Other(_) = self.codeset {
             return Err(NeedTool);
         }
@@ -767,15 +774,14 @@ impl ToolLocale {
                     if !catalog.utf8 {
                         return Err(NeedTool);
                     }
-                    return Ok(convert(&text, &codeset));
+                    return Ok(Some(convert(&text, &codeset)));
                 }
             }
         }
-        Ok(msgid.to_vec())
+        Ok(None)
     }
 
-    /// 訳した errno の文(`strerror` を `libc.mo` で訳したもの。R4X-2 の `mktemp` の文で使う)。
-    #[allow(dead_code)]
+    /// 訳した errno の文(`strerror` を `libc.mo` で訳したもの)。
     pub fn strerror(&mut self, errno: i32) -> Result<Vec<u8>, NeedTool> {
         let english = super::strerror(errno);
         self.gettext("libc", english.as_bytes())
@@ -825,6 +831,38 @@ pub fn convert(text: &[u8], codeset: &Codeset) -> Vec<u8> {
             out
         }
     }
+}
+
+/// 旧 bash 自身の `LC_CTYPE` の文字コード(`cd` の失敗の文の引用に使う)。bash は `LC_ALL` が空でなければその値、
+/// 空なら `LC_CTYPE`・`LANG` の順に選び、入っていなければ `C` のままにする。
+pub fn bash_codeset(lookup: &dyn Fn(&[u8]) -> Option<Vec<u8>>) -> Codeset {
+    let present = |name: &[u8]| lookup(name).filter(|value| !value.is_empty());
+    let name = present(b"LC_ALL")
+        .or_else(|| present(b"LC_CTYPE"))
+        .or_else(|| present(b"LANG"))
+        .unwrap_or_else(|| b"C".to_vec());
+    if cfg!(target_os = "macos") {
+        return match mac_codeset(&name).as_deref() {
+            Some(b"UTF-8") => Codeset::Utf8,
+            Some(b"US-ASCII") | None => Codeset::Ascii,
+            Some(other) => Codeset::Other(other.to_vec()),
+        };
+    }
+    let mut glibc = Glibc::new(present(b"LOCPATH").as_deref());
+    glibc
+        .setlocale_all(&|category: &str| {
+            if category == "LC_CTYPE" {
+                name.clone()
+            } else {
+                b"C".to_vec()
+            }
+        })
+        .and_then(|list| {
+            list.first()
+                .and_then(|(_, source)| codeset_of(source))
+                .map(|name| Codeset::from_name(&name))
+        })
+        .unwrap_or(Codeset::Ascii)
 }
 
 /// 旧 bash の起動の `LC_ALL` の警告と、352 行の `LC_ALL=C` を戻すときの警告を決める状態。

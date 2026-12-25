@@ -1,0 +1,8 @@
+{
+ "name": "p7-no-regular-check",
+ "group": "差し替え",
+ "about": "開いた物が通常ファイルかの確かめを落とす",
+ "file": "native/crates/cli/src/commands/implement_agent/log_place.rs",
+ "old": "Ok(stat) if stat.kind == os::EntryKind::File => {",
+ "new": "Ok(stat) => {"
+}

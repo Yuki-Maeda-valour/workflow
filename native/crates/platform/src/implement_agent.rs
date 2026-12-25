@@ -5,7 +5,8 @@
 //! - R4X-1 の OS の呼び出し(`libc` の関数と `unsafe`)は、このファイルの安全な関数の中だけに置く。
 //!   例: 信号の扱いと mask・`raise`・fd の種類と書き込み(`fstat`・`fcntl`・`BorrowedFd::borrow_raw`)・
 //!   環境の読み取り(`environ`)・利用者の番号とログインのシェル(`getuid`・`geteuid`・`getpwuid`)・
-//!   `faccessat`・道具の起動(`fork`・`dup2`・`execve`・`waitpid`・`pipe`)・Mac の `newlocale`。
+//!   `faccessat`・道具の起動(`fork`・`dup2`・`execve`・`waitpid`・`pipe`)・Mac の `newlocale`・`umask`・
+//!   Mac のスレッドの cwd(`dlsym` で探す `pthread_chdir_np`・`pthread_fchdir_np`)。
 //!   各所に安全の理由を書く。
 #![deny(unsafe_op_in_unsafe_fn)]
 
@@ -112,6 +113,9 @@ pub mod errno {
     pub const EACCES: i32 = libc::EACCES;
     pub const ENOTDIR: i32 = libc::ENOTDIR;
     pub const EIO: i32 = libc::EIO;
+    pub const EEXIST: i32 = libc::EEXIST;
+    pub const EISDIR: i32 = libc::EISDIR;
+    pub const ENOTEMPTY: i32 = libc::ENOTEMPTY;
     pub const EPIPE: i32 = libc::EPIPE;
     pub const ENOSPC: i32 = libc::ENOSPC;
     pub const EFBIG: i32 = libc::EFBIG;
@@ -119,6 +123,7 @@ pub mod errno {
     pub const ENOEXEC: i32 = libc::ENOEXEC;
     pub const ENAMETOOLONG: i32 = libc::ENAMETOOLONG;
     pub const EINVAL: i32 = libc::EINVAL;
+    pub const EILSEQ: i32 = libc::EILSEQ;
 }
 
 // ---- 起動の前の記録 ----
@@ -411,13 +416,8 @@ pub fn effective_access(path: &[u8], mode: Access) -> bool {
     let Ok(path) = CString::new(path) else {
         return false;
     };
-    let mode = match mode {
-        Access::Read => libc::R_OK,
-        Access::Write => libc::W_OK,
-        Access::Execute => libc::X_OK,
-    };
     // SAFETY: NUL で終わるパスを渡す。
-    unsafe { libc::faccessat(libc::AT_FDCWD, path.as_ptr(), mode, libc::AT_EACCESS) == 0 }
+    unsafe { libc::faccessat(libc::AT_FDCWD, path.as_ptr(), mode.raw(), libc::AT_EACCESS) == 0 }
 }
 
 /// `effective_access` の種類。
@@ -426,6 +426,606 @@ pub enum Access {
     Read,
     Write,
     Execute,
+}
+
+impl Access {
+    fn raw(self) -> libc::c_int {
+        match self {
+            Self::Read => libc::R_OK,
+            Self::Write => libc::W_OK,
+            Self::Execute => libc::X_OK,
+        }
+    }
+}
+
+// ---- いま居るフォルダ(R4X-2) ----
+//
+// 旧版は `cd -P` で実際に移ってから、相対の名前で作り・開く。Rust はプロセスの cwd を移さず、いま居る
+// フォルダを `Cwd` の値として持つ。中身は呼出側に見せない。
+//
+// - Linux: `O_PATH|O_DIRECTORY` の fd。検索の権限だけで開け、`fstatat(fd, ".")` で検索の権限を確かめる。
+// - Mac: 処理するスレッドの cwd(`pthread_chdir_np`・`pthread_fchdir_np`。Apple の非公開のヘッダ `private.h` の
+//   関数なので、強く結び付けずに実行時に探す)。フォルダを固定する間だけ移し、`release` か drop で必ず外す。
+
+/// リンクを辿るかを選ぶ `fstatat` の結果。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct EntryStat {
+    pub kind: EntryKind,
+    pub mode: u32,
+    pub size: u64,
+    pub dev: u64,
+    pub ino: u64,
+}
+
+/// エントリの種類。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EntryKind {
+    File,
+    Directory,
+    Symlink,
+    Other,
+}
+
+// st_dev・st_ino・st_mode の型は OS ごとに違う。
+#[allow(clippy::unnecessary_cast)]
+fn entry_stat(stat: &rustix::fs::Stat) -> EntryStat {
+    let kind = match rustix::fs::FileType::from_raw_mode(stat.st_mode as rustix::fs::RawMode) {
+        rustix::fs::FileType::RegularFile => EntryKind::File,
+        rustix::fs::FileType::Directory => EntryKind::Directory,
+        rustix::fs::FileType::Symlink => EntryKind::Symlink,
+        _ => EntryKind::Other,
+    };
+    EntryStat {
+        kind,
+        mode: stat.st_mode as u32 & 0o7777,
+        size: u64::try_from(stat.st_size).unwrap_or(0),
+        dev: stat.st_dev as u64,
+        ino: stat.st_ino as u64,
+    }
+}
+
+fn os_error(error: rustix::io::Errno) -> io::Error {
+    io::Error::from_raw_os_error(error.raw_os_error())
+}
+
+/// 開いた fd の種類と番号。
+pub fn fd_stat(fd: BorrowedFd<'_>) -> io::Result<EntryStat> {
+    rustix::fs::fstat(fd)
+        .map(|stat| entry_stat(&stat))
+        .map_err(os_error)
+}
+
+/// 検査から起こす失敗(製品の経路では `None` のまま)。Mac の関数が無い場合と、外せない場合を、どの OS でも起こせる。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum CwdFault {
+    #[default]
+    None,
+    /// フォルダを固定する関数が見つからない。
+    Missing,
+    /// 起動時のフォルダへ戻せない。
+    Stuck,
+    /// 1 回目だけ、起動時のフォルダへ戻せない。
+    StuckOnce,
+}
+
+#[derive(Debug)]
+enum Place {
+    /// 起動時の cwd(プロセスの cwd)。
+    Startup,
+    /// Linux: 入ったフォルダの fd。
+    #[cfg(not(target_os = "macos"))]
+    Held(OwnedFd),
+    /// Mac: スレッドの cwd が移っている。
+    #[cfg(target_os = "macos")]
+    Thread,
+    /// Mac: 固定していないが、起動時の cwd とは別のフォルダに居る(字面。861 行で戻った先が別物だったとき)。
+    #[cfg(target_os = "macos")]
+    At(Vec<u8>),
+    /// Mac: `mkdir -p` の階層を下る別の値。開けたフォルダの fd と、読めずに開けなかった階層の字面(その fd から)。
+    #[cfg(target_os = "macos")]
+    Walk(Option<OwnedFd>, Vec<u8>),
+}
+
+/// いま居るフォルダ。
+#[derive(Debug)]
+pub struct Cwd {
+    place: Place,
+    /// 起動時の cwd の (デバイス番号, i ノード番号)。
+    start: Option<(u64, u64)>,
+    /// 外せなかった(以後は子を起動せず、相対のパスに触れない)。
+    stuck: bool,
+    fault: CwdFault,
+}
+
+/// 子の始めの cwd。
+enum ChildDirectory {
+    Inherit,
+    #[cfg(not(target_os = "macos"))]
+    Fd(RawFd),
+    #[cfg(target_os = "macos")]
+    Path(CString),
+}
+
+/// Mac のスレッドの cwd の関数(無ければ `None`)。
+#[cfg(target_os = "macos")]
+mod thread_cwd {
+    use std::ffi::CStr;
+    use std::io;
+
+    type Chdir = unsafe extern "C" fn(*const libc::c_char) -> libc::c_int;
+    type Fchdir = unsafe extern "C" fn(libc::c_int) -> libc::c_int;
+
+    fn find(name: &CStr) -> Option<*mut libc::c_void> {
+        // SAFETY: NUL で終わる名前を渡し、読み込み済みの部品から番地を探すだけ。
+        let address = unsafe { libc::dlsym(libc::RTLD_DEFAULT, name.as_ptr()) };
+        (!address.is_null()).then_some(address)
+    }
+
+    fn functions() -> Option<(Chdir, Fchdir)> {
+        let chdir = find(c"pthread_chdir_np")?;
+        let fchdir = find(c"pthread_fchdir_np")?;
+        // SAFETY: private.h の宣言(int pthread_chdir_np(const char *)・int pthread_fchdir_np(int))と同じ型にする。
+        Some(unsafe {
+            (
+                std::mem::transmute::<*mut libc::c_void, Chdir>(chdir),
+                std::mem::transmute::<*mut libc::c_void, Fchdir>(fchdir),
+            )
+        })
+    }
+
+    pub fn available() -> bool {
+        functions().is_some()
+    }
+
+    pub fn enter(name: &CStr) -> io::Result<()> {
+        let (chdir, _) = functions().ok_or_else(|| io::Error::from_raw_os_error(libc::ENOTSUP))?;
+        // SAFETY: NUL で終わるパスを渡す。変わるのは、このスレッドの cwd だけ。
+        if unsafe { chdir(name.as_ptr()) } != 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(())
+    }
+
+    /// 外す(プロセスの cwd に戻る)。
+    pub fn leave() -> io::Result<()> {
+        let (_, fchdir) = functions().ok_or_else(|| io::Error::from_raw_os_error(libc::ENOTSUP))?;
+        // SAFETY: -1 は、スレッドの cwd を外す決まりの値。
+        if unsafe { fchdir(-1) } != 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(())
+    }
+}
+
+impl Default for Cwd {
+    fn default() -> Self {
+        Self::startup()
+    }
+}
+
+impl Cwd {
+    /// 起動時の cwd。
+    pub fn startup() -> Self {
+        let start = rustix::fs::stat(".")
+            .ok()
+            .map(|stat| entry_stat(&stat))
+            .map(|stat| (stat.dev, stat.ino));
+        Self {
+            place: Place::Startup,
+            start,
+            stuck: false,
+            fault: CwdFault::None,
+        }
+    }
+
+    /// 検査だけが使う。
+    pub fn set_fault(&mut self, fault: CwdFault) {
+        self.fault = fault;
+    }
+
+    /// フォルダを固定する手段があるか(Mac の関数が見つからなければ偽)。
+    pub fn can_pin(&self) -> bool {
+        if self.fault == CwdFault::Missing {
+            return false;
+        }
+        #[cfg(target_os = "macos")]
+        {
+            thread_cwd::available()
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            true
+        }
+    }
+
+    /// 外せなかったか。
+    pub fn is_stuck(&self) -> bool {
+        self.stuck
+    }
+
+    /// 固定している間か(Mac では、この間は子を起動しない)。
+    pub fn thread_moved(&self) -> bool {
+        #[cfg(target_os = "macos")]
+        {
+            matches!(self.place, Place::Thread)
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            false
+        }
+    }
+
+    /// 相対の名前を操作できるか(外せなかった後は、絶対のパスだけ)。
+    pub fn can_touch(&self, name: &[u8]) -> bool {
+        !self.stuck || name.first() == Some(&b'/')
+    }
+
+    /// OS へ渡す (フォルダ, 名前)。
+    pub fn at<'a>(
+        &'a self,
+        name: &'a [u8],
+    ) -> io::Result<(Option<BorrowedFd<'a>>, std::borrow::Cow<'a, [u8]>)> {
+        if !self.can_touch(name) {
+            return Err(io::Error::from_raw_os_error(libc::EPERM));
+        }
+        Ok(match &self.place {
+            Place::Startup => (None, name.into()),
+            #[cfg(not(target_os = "macos"))]
+            Place::Held(fd) => (Some(std::os::fd::AsFd::as_fd(fd)), name.into()),
+            #[cfg(target_os = "macos")]
+            Place::Thread => (None, name.into()),
+            #[cfg(target_os = "macos")]
+            Place::At(base) => {
+                if name.first() == Some(&b'/') || name.is_empty() {
+                    (None, name.into())
+                } else {
+                    (None, [base.as_slice(), b"/", name].concat().into())
+                }
+            }
+            #[cfg(target_os = "macos")]
+            Place::Walk(dir, prefix) => {
+                let dir = dir.as_ref().map(std::os::fd::AsFd::as_fd);
+                if prefix.is_empty() || name.first() == Some(&b'/') || name.is_empty() {
+                    (dir, name.into())
+                } else {
+                    (dir, [prefix.as_slice(), b"/", name].concat().into())
+                }
+            }
+        })
+    }
+
+    /// 入る(旧版の `chdir`)。検索の権限だけが要る。失敗したら居る所は変わらない。
+    pub fn enter(&mut self, name: &[u8]) -> io::Result<()> {
+        #[cfg(not(target_os = "macos"))]
+        {
+            self.place = Place::Held(self.open_search(name, true)?);
+            Ok(())
+        }
+        #[cfg(target_os = "macos")]
+        {
+            let path = {
+                let (_, path) = self.at(name)?;
+                c_string(&path)?
+            };
+            thread_cwd::enter(&path)?;
+            self.place = Place::Thread;
+            // Linux の経路と同じく、入った所の検索の権限を確かめる。
+            rustix::fs::stat(".").map_err(os_error)?;
+            Ok(())
+        }
+    }
+
+    /// ここから 1 つ下った別の値を作る(`mkdir -p` の階層。居るフォルダは変えない)。`follow` が偽なら、名前が
+    /// symlink のとき失敗する。Mac は、スレッドの cwd を移さない。
+    pub fn descend(&self, name: &[u8], follow: bool) -> io::Result<Self> {
+        #[cfg(not(target_os = "macos"))]
+        let place = Place::Held(self.open_search(name, follow)?);
+        #[cfg(target_os = "macos")]
+        let place = self.walk(name, follow)?;
+        Ok(Self {
+            place,
+            start: None,
+            stuck: false,
+            fault: CwdFault::None,
+        })
+    }
+
+    /// Mac の `descend`: フォルダを開いて fd を持つ(後から上の階層を差し替えられても、下る先は変わらない)。
+    /// 読み取り権限が無くて開けないときだけ、種類と検索の権限を確かめて字面で持つ。
+    #[cfg(target_os = "macos")]
+    fn walk(&self, name: &[u8], follow: bool) -> io::Result<Place> {
+        let (dir, path) = self.at(name)?;
+        let base = dir.unwrap_or(rustix::fs::CWD);
+        let mut flags = rustix::fs::OFlags::RDONLY
+            | rustix::fs::OFlags::DIRECTORY
+            | rustix::fs::OFlags::CLOEXEC;
+        if !follow {
+            flags |= rustix::fs::OFlags::NOFOLLOW;
+        }
+        match rustix::fs::openat(base, &*path, flags, rustix::fs::Mode::empty()) {
+            Ok(fd) => {
+                rustix::fs::statat(&fd, ".", rustix::fs::AtFlags::empty()).map_err(os_error)?;
+                Ok(Place::Walk(Some(fd), Vec::new()))
+            }
+            Err(rustix::io::Errno::ACCESS) => {
+                let look = if follow {
+                    rustix::fs::AtFlags::empty()
+                } else {
+                    rustix::fs::AtFlags::SYMLINK_NOFOLLOW
+                };
+                let stat = rustix::fs::statat(base, &*path, look).map_err(os_error)?;
+                if entry_stat(&stat).kind != EntryKind::Directory {
+                    return Err(io::Error::from_raw_os_error(libc::ENOTDIR));
+                }
+                let inside = [&*path, b"/."].concat();
+                rustix::fs::statat(base, inside, rustix::fs::AtFlags::empty()).map_err(os_error)?;
+                let dir = dir.map(|fd| fd.try_clone_to_owned()).transpose()?;
+                Ok(Place::Walk(dir, path.into_owned()))
+            }
+            Err(error) => Err(os_error(error)),
+        }
+    }
+
+    /// `O_PATH` で開き、検索の権限を確かめる(`O_PATH` の open は、開くフォルダ自身の検索の権限を見ない)。
+    #[cfg(not(target_os = "macos"))]
+    fn open_search(&self, name: &[u8], follow: bool) -> io::Result<OwnedFd> {
+        let mut flags =
+            rustix::fs::OFlags::PATH | rustix::fs::OFlags::DIRECTORY | rustix::fs::OFlags::CLOEXEC;
+        if !follow {
+            flags |= rustix::fs::OFlags::NOFOLLOW;
+        }
+        let (dir, path) = self.at(name)?;
+        let fd = rustix::fs::openat(
+            dir.unwrap_or(rustix::fs::CWD),
+            &*path,
+            flags,
+            rustix::fs::Mode::empty(),
+        )
+        .map_err(os_error)?;
+        rustix::fs::statat(&fd, ".", rustix::fs::AtFlags::empty()).map_err(os_error)?;
+        Ok(fd)
+    }
+
+    /// `chdir` できるフォルダか(できれば OS へ渡す字面)。
+    #[cfg(target_os = "macos")]
+    fn searchable(&self, name: &[u8]) -> io::Result<Vec<u8>> {
+        let (_, path) = self.at(name)?;
+        let path = path.into_owned();
+        let stat = rustix::fs::stat(path.as_slice()).map_err(os_error)?;
+        if entry_stat(&stat).kind != EntryKind::Directory {
+            return Err(io::Error::from_raw_os_error(libc::ENOTDIR));
+        }
+        // フォルダの中の `.` を調べられれば、検索の権限がある。
+        rustix::fs::stat([path.as_slice(), b"/."].concat()).map_err(os_error)?;
+        Ok(path)
+    }
+
+    /// 起動時の cwd へ戻る(861 行の `cd "$ORIG_PWD"` の `chdir`)。`name` が起動時のフォルダと別の物なら、
+    /// そこに居ることにする(旧版と同じ)。固定は、どちらでも外す。外せなければ `is_stuck` が真になる。
+    pub fn return_to(&mut self, name: &[u8]) -> io::Result<()> {
+        #[cfg(not(target_os = "macos"))]
+        {
+            let fd = self.open_search(name, true)?;
+            let stat = fd_stat(std::os::fd::AsFd::as_fd(&fd))?;
+            self.release()?;
+            if self.start != Some((stat.dev, stat.ino)) {
+                self.place = Place::Held(fd);
+            }
+            Ok(())
+        }
+        #[cfg(target_os = "macos")]
+        {
+            let path = self.searchable(name)?;
+            let stat = entry_stat(&rustix::fs::stat(path.as_slice()).map_err(os_error)?);
+            self.release()?;
+            if self.start != Some((stat.dev, stat.ino)) {
+                self.place = Place::At(path);
+            }
+            Ok(())
+        }
+    }
+
+    /// 固定を外す。外せなければ、以後は相対のパスに触れない。
+    pub fn release(&mut self) -> io::Result<()> {
+        #[cfg(target_os = "macos")]
+        let left = if matches!(self.place, Place::Thread) {
+            thread_cwd::leave()
+        } else {
+            Ok(())
+        };
+        #[cfg(not(target_os = "macos"))]
+        let left: io::Result<()> = Ok(());
+        let left = match self.fault {
+            CwdFault::Stuck => Err(io::Error::from_raw_os_error(libc::EIO)),
+            CwdFault::StuckOnce => {
+                self.fault = CwdFault::None;
+                Err(io::Error::from_raw_os_error(libc::EIO))
+            }
+            CwdFault::None | CwdFault::Missing => left,
+        };
+        if left.is_err() {
+            self.stuck = true;
+            return left;
+        }
+        self.place = Place::Startup;
+        Ok(())
+    }
+
+    /// 起動時の cwd から離れているか。
+    pub fn moved(&self) -> bool {
+        !matches!(self.place, Place::Startup)
+    }
+
+    /// `getcwd`。
+    pub fn path(&self) -> io::Result<Vec<u8>> {
+        use std::os::unix::ffi::OsStrExt;
+        if self.stuck {
+            return Err(io::Error::from_raw_os_error(libc::EPERM));
+        }
+        match &self.place {
+            #[cfg(not(target_os = "macos"))]
+            Place::Held(fd) => {
+                let stat = rustix::fs::fstat(fd).map_err(os_error)?;
+                if stat.st_nlink == 0 {
+                    return Err(io::Error::from_raw_os_error(libc::ENOENT));
+                }
+                std::fs::read_link(format!("/proc/self/fd/{}", fd.as_raw_fd()))
+                    .map(|p| p.as_os_str().as_bytes().to_vec())
+            }
+            #[cfg(target_os = "macos")]
+            Place::At(base) => std::fs::canonicalize(std::ffi::OsStr::from_bytes(base))
+                .map(|p| p.as_os_str().as_bytes().to_vec()),
+            #[cfg(target_os = "macos")]
+            Place::Walk(..) => Err(io::Error::from_raw_os_error(libc::ENOTSUP)),
+            _ => std::env::current_dir().map(|p| p.as_os_str().as_bytes().to_vec()),
+        }
+    }
+
+    /// `stat`(`follow`)か `lstat`。
+    pub fn stat(&self, name: &[u8], follow: bool) -> io::Result<EntryStat> {
+        let (dir, path) = self.at(name)?;
+        let flags = if follow {
+            rustix::fs::AtFlags::empty()
+        } else {
+            rustix::fs::AtFlags::SYMLINK_NOFOLLOW
+        };
+        rustix::fs::statat(dir.unwrap_or(rustix::fs::CWD), &*path, flags)
+            .map(|stat| entry_stat(&stat))
+            .map_err(os_error)
+    }
+
+    /// 実効の uid での可否(`effective_access` と同じ)。
+    pub fn access(&self, name: &[u8], mode: Access) -> bool {
+        let Ok((dir, path)) = self.at(name) else {
+            return false;
+        };
+        let Ok(path) = CString::new(&*path) else {
+            return false;
+        };
+        let dir = dir.map_or(libc::AT_FDCWD, |fd| fd.as_raw_fd());
+        // SAFETY: 開いているフォルダの fd か AT_FDCWD と、NUL で終わるパスを渡す。
+        unsafe { libc::faccessat(dir, path.as_ptr(), mode.raw(), libc::AT_EACCESS) == 0 }
+    }
+
+    /// `mkdir`(umask が効く)。
+    pub fn mkdir(&self, name: &[u8], mode: u32) -> io::Result<()> {
+        let (dir, path) = self.at(name)?;
+        rustix::fs::mkdirat(
+            dir.unwrap_or(rustix::fs::CWD),
+            &*path,
+            rustix::fs::Mode::from_raw_mode(mode as rustix::fs::RawMode),
+        )
+        .map_err(os_error)
+    }
+
+    /// `chmod`(リンクを辿る)。
+    pub fn chmod(&self, name: &[u8], mode: u32) -> io::Result<()> {
+        let (dir, path) = self.at(name)?;
+        rustix::fs::chmodat(
+            dir.unwrap_or(rustix::fs::CWD),
+            &*path,
+            rustix::fs::Mode::from_raw_mode(mode as rustix::fs::RawMode),
+            rustix::fs::AtFlags::empty(),
+        )
+        .map_err(os_error)
+    }
+
+    /// ログを開く(bash の `>` の `open`。`O_TRUNC` は付けない)。1 回だけ呼び、`EINTR` でもやり直さない
+    /// (FIFO で読み手を待つ間の信号を、bash と同じに扱うため)。
+    pub fn open_log(&self, name: &[u8], exclusive: bool) -> io::Result<OwnedFd> {
+        let mut flags =
+            rustix::fs::OFlags::WRONLY | rustix::fs::OFlags::CREATE | rustix::fs::OFlags::CLOEXEC;
+        if exclusive {
+            flags |= rustix::fs::OFlags::EXCL;
+        }
+        let (dir, path) = self.at(name)?;
+        rustix::fs::openat(
+            dir.unwrap_or(rustix::fs::CWD),
+            &*path,
+            flags,
+            rustix::fs::Mode::from_raw_mode(0o666),
+        )
+        .map_err(os_error)
+    }
+
+    /// `< <パス>` の `open`。
+    pub fn open_read(&self, name: &[u8]) -> io::Result<OwnedFd> {
+        let (dir, path) = self.at(name)?;
+        rustix::fs::openat(
+            dir.unwrap_or(rustix::fs::CWD),
+            &*path,
+            rustix::fs::OFlags::RDONLY | rustix::fs::OFlags::CLOEXEC,
+            rustix::fs::Mode::empty(),
+        )
+        .map_err(os_error)
+    }
+
+    /// 子の始めの cwd。スレッドの cwd を移している間と、外せなかった後は、起動させない。
+    fn child_directory(&self) -> io::Result<ChildDirectory> {
+        if self.stuck {
+            return Err(io::Error::from_raw_os_error(libc::EPERM));
+        }
+        match &self.place {
+            Place::Startup => Ok(ChildDirectory::Inherit),
+            #[cfg(not(target_os = "macos"))]
+            Place::Held(fd) => Ok(ChildDirectory::Fd(fd.as_raw_fd())),
+            #[cfg(target_os = "macos")]
+            Place::Thread => Err(io::Error::from_raw_os_error(libc::EPERM)),
+            #[cfg(target_os = "macos")]
+            Place::At(path) => Ok(ChildDirectory::Path(c_string(path)?)),
+            #[cfg(target_os = "macos")]
+            Place::Walk(..) => Err(io::Error::from_raw_os_error(libc::ENOTSUP)),
+        }
+    }
+}
+
+#[cfg(target_os = "macos")]
+impl Drop for Cwd {
+    fn drop(&mut self) {
+        // `release` を通らない抜け方でも、スレッドの cwd を残さない。
+        if matches!(self.place, Place::Thread) {
+            let _ = thread_cwd::leave();
+        }
+    }
+}
+
+/// 今の umask を読む(ほかのスレッドが無い所で呼ぶ)。
+pub fn read_umask() -> u32 {
+    let old = replace_umask(0o077);
+    replace_umask(old);
+    old
+}
+
+/// umask を替え、前の値を返す。
+pub fn replace_umask(mask: u32) -> u32 {
+    #[allow(clippy::unnecessary_cast)]
+    {
+        // SAFETY: umask は失敗せず、メモリに触れない。
+        (unsafe { libc::umask(mask as libc::mode_t) }) as u32
+    }
+}
+
+/// `mkdtemp` の名前のための乱数。
+pub fn random_bytes(buffer: &mut [u8]) -> io::Result<()> {
+    let mut done = 0usize;
+    while let Some(rest) = buffer.get_mut(done..).filter(|rest| !rest.is_empty()) {
+        #[cfg(target_os = "macos")]
+        {
+            // SAFETY: rest の長さ(256 バイトまで)だけを書かせる。
+            let length = rest.len().min(256);
+            if unsafe { libc::getentropy(rest.as_mut_ptr().cast(), length) } != 0 {
+                return Err(io::Error::last_os_error());
+            }
+            done += length;
+        }
+        #[cfg(not(target_os = "macos"))]
+        match rustix::rand::getrandom(rest, rustix::rand::GetRandomFlags::empty()) {
+            Ok(count) => done += count,
+            Err(rustix::io::Errno::INTR) => continue,
+            Err(error) => return Err(os_error(error)),
+        }
+    }
+    Ok(())
 }
 
 // ---- 道具の起動 ----
@@ -457,6 +1057,10 @@ pub struct Spawn<'a> {
     pub env: &'a [Vec<u8>],
     pub stdout: ChildOut,
     pub stderr: ChildErr,
+    /// 子の fd 0(`< <パス>`。無ければ親の fd 0 を受け継ぐ)。
+    pub stdin: Option<BorrowedFd<'a>>,
+    /// 子の cwd にするフォルダ(無ければプロセスの cwd)。
+    pub directory: Option<&'a Cwd>,
 }
 
 /// 起動した子。
@@ -482,6 +1086,11 @@ fn c_string(bytes: &[u8]) -> io::Result<CString> {
 /// 戻してから execve する。execve が失敗したら、`ENOENT` なら 127、ほかは 126 で終わる(bash の
 /// `EX_NOTFOUND`・`EX_NOEXEC`)。fork の前に引数を全部 C の文字列にする(fork の後は確保しない)。
 pub fn spawn(spec: &Spawn<'_>) -> io::Result<Child> {
+    let directory = match spec.directory {
+        Some(cwd) => cwd.child_directory()?,
+        None => ChildDirectory::Inherit,
+    };
+    let stdin = spec.stdin.map(|fd| fd.as_raw_fd());
     let path = c_string(spec.path)?;
     let argv = spec
         .argv
@@ -547,6 +1156,23 @@ pub fn spawn(spec: &Spawn<'_>) -> io::Result<Child> {
     if pid == 0 {
         // SAFETY: fork の後の子。非同期信号安全な呼出しだけを行い、戻らない。
         unsafe {
+            let entered = match &directory {
+                ChildDirectory::Inherit => 0,
+                #[cfg(not(target_os = "macos"))]
+                ChildDirectory::Fd(fd) => libc::fchdir(*fd),
+                #[cfg(target_os = "macos")]
+                ChildDirectory::Path(path) => libc::chdir(path.as_ptr()),
+            };
+            if entered != 0 {
+                libc::_exit(126);
+            }
+            if let Some(fd) = stdin {
+                if fd == 0 {
+                    libc::fcntl(0, libc::F_SETFD, 0);
+                } else {
+                    libc::dup2(fd, 0);
+                }
+            }
             if spec.stdout == ChildOut::Pipe {
                 libc::close(pipe_fds[0]);
                 if pipe_fds[1] != 1 {
@@ -784,6 +1410,8 @@ mod tests {
             env: &[b"PATH=/usr/bin:/bin".to_vec()],
             stdout: ChildOut::Pipe,
             stderr: ChildErr::DevNull,
+            stdin: None,
+            directory: None,
         })
         .unwrap();
         let mut out = Vec::new();
@@ -815,6 +1443,8 @@ mod tests {
             env: &[],
             stdout: ChildOut::Inherit,
             stderr: ChildErr::DevNull,
+            stdin: None,
+            directory: None,
         })
         .unwrap();
         assert_eq!(wait_once(exited.pid).unwrap(), ChildStatus::Exited(7));
@@ -824,6 +1454,8 @@ mod tests {
             env: &[],
             stdout: ChildOut::Inherit,
             stderr: ChildErr::DevNull,
+            stdin: None,
+            directory: None,
         })
         .unwrap();
         assert_eq!(wait_once(missing.pid).unwrap(), ChildStatus::Exited(127));

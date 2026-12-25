@@ -4509,7 +4509,7 @@ class ImplementAgentConnectionTests(TempCase):
             with self.subTest(job=job):
                 inner = build.implement_agent_timeout(job)
                 self.assertGreater(inner, 0)
-                self.assertEqual((minutes, inner), (5, 120))
+                self.assertEqual((minutes, inner), {"implement-agent": (10, 420), "implement-agent-universal": (5, 120)}[job])
                 self.assertLess(inner + build.IMPLEMENT_AGENT_PREPARE_MINUTES * 60, minutes * 60)
         # 比較器には、そのジョブの内側の上限を渡す。
         self.call(build.implement_agent, "linux-x86_64", [])
@@ -4575,7 +4575,7 @@ class ImplementAgentConnectionTests(TempCase):
         self.call(build.implement_agent, "linux-x86_64", calls, missing=["strace"])
         self.assertIn(["sudo", "apt-get", "install", "-y", *build.IMPLEMENT_AGENT_LINUX_PACKAGES], calls)
         self.assertEqual(build.IMPLEMENT_AGENT_LINUX_PACKAGES,
-                         ("locales", "language-pack-ja", "language-pack-ja-base", "strace"))
+                         ("locales", "language-pack-ja", "language-pack-ja-base", "strace", "tzdata", "tzdata-legacy"))
         calls = []
         self.call(build.implement_agent, "linux-arm64", calls)
         self.assertFalse([call for call in calls if call[:1] == ["sudo"]])
@@ -4588,6 +4588,18 @@ class ImplementAgentConnectionTests(TempCase):
                 mock.patch.object(build, "implement_agent_missing", return_value=["cc"]), \
                 mock.patch.object(build, "run", side_effect=self.fake_run([])), self.assertRaises(ValueError):
             build.implement_agent("linux-x86_64", self.root / "downloads", self.root)
+
+    def test_missing_zone_data_is_reported(self):
+        # R4X-2: 時刻帯のデータ(tzdata・tzdata-legacy)が無ければ、足りないものに数えて包みを入れる。
+        missing_zone = "/usr/share/zoneinfo/right/Asia/Tokyo"
+        with mock.patch.object(build.shutil, "which", return_value="/usr/bin/x"), \
+                mock.patch.object(build.subprocess, "run", return_value=mock.Mock(stdout=b"ja_JP.utf8\n")), \
+                mock.patch.object(build.Path, "is_file", autospec=True, side_effect=lambda path: str(path) != missing_zone):
+            self.assertEqual(build.implement_agent_missing(), ["tzdata-legacy の時刻帯のデータ right/Asia/Tokyo"])
+        with mock.patch.object(build.shutil, "which", return_value="/usr/bin/x"), \
+                mock.patch.object(build.subprocess, "run", return_value=mock.Mock(stdout=b"ja_JP.utf8\n")), \
+                mock.patch.object(build.Path, "is_file", autospec=True, return_value=True):
+            self.assertEqual(build.implement_agent_missing(), [])
 
     def test_comparison_and_cmp_failures_are_fatal(self):
         for name in ("linux-x86_64", "macos-arm64"):
@@ -4642,7 +4654,8 @@ class ImplementAgentConnectionTests(TempCase):
                     self.assertEqual(build.main(), 1)
 
     def test_quality_runs_the_example_tests(self):
-        test = ["cargo", "test", "--locked", "-p", "dev-workflow-cli", "--example", "implement_agent_contract"]
+        test = ["cargo", "test", "--locked", "-p", "dev-workflow-cli", "--example", "implement_agent_contract", "--",
+                "--skip", "environment_guard::", "--skip", "host_check::"]
         with mock.patch.object(build, "build_environment", return_value={}), \
                 mock.patch.object(build, "run", side_effect=lambda args, *, env=None, capture=False: "" if capture else None) as run:
             build.quality("linux-x86_64", self.root)

@@ -1,0 +1,8 @@
+{
+ "name": "q8-first-candidate",
+ "group": "判定",
+ "about": "自ホストの候補を、最初の 1 つだけ見る",
+ "file": "native/crates/cli/src/commands/implement_agent/judge.rs",
+ "old": ".split(|b| *b == b'\\n') {\n        shell.world.extra.set(\"hc\"",
+ "new": ".split(|b| *b == b'\\n').take(1) {\n        shell.world.extra.set(\"hc\""
+}

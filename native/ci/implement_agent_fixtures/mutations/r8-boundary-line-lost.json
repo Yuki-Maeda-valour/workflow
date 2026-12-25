@@ -1,0 +1,8 @@
+{
+ "name": "r8-boundary-line-lost",
+ "group": "記録と dry-run",
+ "about": "境界まで進む起動で、境界の前の stderr の 1 行(`NOTE: ログ: …`)を落とす",
+ "file": "native/crates/cli/src/commands/implement_agent/record.rs",
+ "old": "    shell.echo_err(sites::LOG_NOTE, &note)?;\n",
+ "new": "    if shell.world.args.dry_run {\n        shell.echo_err(sites::LOG_NOTE, &note)?;\n    }\n"
+}
