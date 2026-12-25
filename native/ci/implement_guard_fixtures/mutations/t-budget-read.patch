@@ -1,0 +1,12 @@
+--- a/native/crates/cli/src/commands/implement_guard/config_origins/budget.rs
++++ b/native/crates/cli/src/commands/implement_guard/config_origins/budget.rs
+@@ -69,7 +69,8 @@
+     /// `reserve_config_bytes`。
+     pub fn reserve_bytes(&mut self, n: u64) -> bool {
+         self.read_bytes = self.add(self.read_bytes, n);
+-        self.read_bytes <= CONFIG_LIMIT
++        let _ = CONFIG_LIMIT;
++        true
+     }
+ 
+     /// `reserve_config_read`(`stat -Lc %s` が失敗するか 16 MiB を超えれば失敗。予約は足さない)。

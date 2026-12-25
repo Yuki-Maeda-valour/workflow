@@ -1,0 +1,20 @@
+--- a/native/crates/cli/src/commands/implement_guard/snapshot.rs
++++ b/native/crates/cli/src/commands/implement_guard/snapshot.rs
+@@ -459,7 +459,7 @@
+                 Out::Inherit,
+                 Out::File(git_err.clone()),
+             ),
+-            vec![("GIT_INDEX_FILE", index_tmp.clone())],
++            Vec::new(),
+             "update-index",
+         )? != 0
+         {
+@@ -475,7 +475,7 @@
+             Form::Substitution,
+             args,
+             Out::File(git_err.clone()),
+-            vec![("GIT_INDEX_FILE", index_tmp.clone())],
++            Vec::new(),
+             "write-tree",
+         )?;
+         self.set("tree", &tree);

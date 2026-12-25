@@ -1,0 +1,97 @@
+{
+ "about": "S3I-B の比較器の旧 selftest の Rust 流しで FAIL を許す行(ケース・確かめの行の文面・理由)。決定の表の「外部の道具」の差と 22:31 の決定の行と、旧版の本文を書き換えた写しを流す確かめ(M23・M24)の行だけ",
+ "count": 10,
+ "sha256": "52081ee10e860693e2642f4ea12da3d0227999a3a3eda86f90d860efdea16581",
+ "items": [
+  {
+   "case": "P4",
+   "line": "link の直後の TERM(前提): link の中で止まっている",
+   "reason": "外部の道具(2026-11-11 23:19・S3I-B #475 の決定の表): selftest の link のモック(linkslow)は Rust に効かない(Rust は link を起動せず linkat を 1 回呼ぶ)",
+   "watch": [
+    "expected:expected_old_take_signals.json:signals:tool=link",
+    "rust-test:take_signals_match_the_measured_old_version"
+   ]
+  },
+  {
+   "case": "P4",
+   "line": "link の直後の TERM: exit 20(実際: 0 / 期待: 20)",
+   "reason": "外部の道具(2026-11-11 23:19・S3I-B #475 の決定の表): selftest の link のモック(linkslow)は Rust に効かない(Rust は link を起動せず linkat を 1 回呼ぶ)",
+   "watch": [
+    "expected:expected_old_take_signals.json:signals:tool=link",
+    "rust-test:take_signals_match_the_measured_old_version"
+   ]
+  },
+  {
+   "case": "P4",
+   "line": "link の直後の TERM: 記録が残らない(実際: 1 / 期待: 0)",
+   "reason": "外部の道具(2026-11-11 23:19・S3I-B #475 の決定の表): selftest の link のモック(linkslow)は Rust に効かない(Rust は link を起動せず linkat を 1 回呼ぶ)",
+   "watch": [
+    "expected:expected_old_take_signals.json:signals:tool=link",
+    "rust-test:take_signals_match_the_measured_old_version"
+   ]
+  },
+  {
+   "case": "P4",
+   "line": "link の直後の TERM: 印が残らない(実際: 1 / 期待: 0)",
+   "reason": "外部の道具(2026-11-11 23:19・S3I-B #475 の決定の表): selftest の link のモック(linkslow)は Rust に効かない(Rust は link を起動せず linkat を 1 回呼ぶ)",
+   "watch": [
+    "expected:expected_old_take_signals.json:signals:tool=link",
+    "rust-test:take_signals_match_the_measured_old_version"
+   ]
+  },
+  {
+   "case": "M23",
+   "line": "設定本文予算: 上限なし版だけが20候補の state を作れる(実際: 20 / 期待: 0)",
+   "reason": "旧版の本文の書き換え(M23 の `# MUT:p`)。Rust の側は t-budget-read",
+   "watch": [
+    "mutation:t-budget-read",
+    "group:設定の出典"
+   ]
+  },
+  {
+   "case": "M23",
+   "line": "設定本文予算: 累積超過 state の config-check は33(実際: 2 / 期待: 33)",
+   "reason": "旧版の本文の書き換え(M23 の `# MUT:p`)。Rust の側は t-budget-read",
+   "watch": [
+    "mutation:t-budget-read",
+    "group:設定の出典"
+   ]
+  },
+  {
+   "case": "M23",
+   "line": "設定本文予算: 累積超過 state の compare は33(実際: 2 / 期待: 33)",
+   "reason": "旧版の本文の書き換え(M23 の `# MUT:p`)。Rust の側は t-budget-read",
+   "watch": [
+    "mutation:t-budget-read",
+    "group:設定の出典"
+   ]
+  },
+  {
+   "case": "M24",
+   "line": "実効設定予算: Git予約なし版は対照stateを作れる(実際: 20 / 期待: 0)",
+   "reason": "旧版の本文の書き換え(M24 の `# MUT:r`)。Rust の側は t-budget-git",
+   "watch": [
+    "mutation:t-budget-git",
+    "group:設定の出典"
+   ]
+  },
+  {
+   "case": "M24",
+   "line": "実効設定予算: compareでも全Git予定読取の超過を止める(実際: 2 / 期待: 33)",
+   "reason": "旧版の本文の書き換え(M24 の `# MUT:r`)。Rust の側は t-budget-git",
+   "watch": [
+    "mutation:t-budget-git",
+    "group:設定の出典"
+   ]
+  },
+  {
+   "case": "M24",
+   "line": "実効設定予算: compareはretake-failed(stdout に行が無い: REASON=retake-failed)",
+   "reason": "旧版の本文の書き換え(M24 の `# MUT:r`)。Rust の側は t-budget-git",
+   "watch": [
+    "mutation:t-budget-git",
+    "group:設定の出典"
+   ]
+  }
+ ]
+}
