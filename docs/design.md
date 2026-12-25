@@ -3057,6 +3057,131 @@ Issue #498の「変更箇所と時点」の比較器の行(`check_r4j.py`・`tes
 
 APIは [native/README.md](../native/README.md#issue本文の取得更新作成r4j)、比較の流し方と件数は [testing.md](testing.md#r4jの比較)、CIの入口は [native/ci/README.md](../native/ci/README.md#r4jの必須比較)に記す。
 
+### 確認済みSHAの公開(R4N)
+
+[Issue #546](https://github.com/Yuki-Maeda-valour/workflow/issues/546)で、旧`publish-guard.py`(以下、旧版。329行)と同じ結果を返す専用の部品を、開発用Rustソースへ実装した。
+旧版は、確かめたcommitのSHAだけを送り(push)、送った先を確かめてからPRを開く補助である。
+コマンドは製品の登録表にも配る実行物にも入っていない。版と`CHANGELOG.md`は変えていない。
+旧版・`plugins/`の下・`scripts/test_publish_guard.py`・製品の`main.rs`も変えていない。
+
+- 移した物: 旧版の2つの経路(PRを開く経路と`--push-only`)の全動作。旧版が子として起動する2本の確かめの手順も含む。
+- 移していない物: 製品への登録・`launch.sh`・skillからの呼出しの切り替え。
+- 契約の正本(ほかが合わせる元)は、Issue #546の本文である。ここには要点と、実装で決めたことだけを書く。
+- 比較の基準にした旧版(`plugins/dev-workflow/skills/ship-task/scripts/`)のSHA-256は次のとおり。
+  - `publish-guard.py`: `85f9c2a9b35b301e8225b488af8d5608bb49bf977a29c7193ec81a969248d59a`
+  - `origin-repo.py`: `e79358bbae40561296c1bee56954fea59da5f8af867c1cb86846d4ebf4ffd64e`
+  - `git-config-digest.py`: `811e7e50d5ba4e82bcf1709e72c1649e725d7bcc10dbf1b60c1c378f3370526a`
+
+| 場所 | 責務 |
+|---|---|
+| `cli/src/commands/publish_guard/` | 引数・起動と出力と例外の表示・確かめ・送信・本文・PRの作成と照合。`#![forbid(unsafe_code)]` |
+| `platform/src/publish_guard.rs` | 旧`subprocess.run`と同じ子の起動と待ち、本文を開く操作と読む操作。R4Nの`unsafe`はここと、下の検査入口の`static`だけに置く |
+| `cli/examples/publish_guard_contract.rs` | 検査専用の入口(以下、検査入口)。mainの前に、R4Uの`capture_before_main`を呼ぶ`static`を置く |
+| `native/ci/check_r4n.py`・`test_r4n.py` | 比較器(旧版とRust版の結果を比べる道具)と、その自己検査 |
+| `native/ci/r4n_fault_shim.c`・`r4n_state_probe.c` | 旧版へ故障を起こす共有ライブラリと、偽の道具の起動時の状態を書く記録係 |
+
+#### R4Nの契約の要点
+
+```text
+--push-only: SHA → 設定の確認値 → origin の判定 → push URL の確認値 → push → 送り先の確かめ → PUSH_ONLY
+PR を開く  : SHA → 固定値・base・repo の形 → origin の判定 → 設定の確認値 → push → 送り先の確かめ
+             → (--set-upstream なら追跡設定)→ 本文の読み込み → gh pr create → URL → gh api → 照合 → URL を出す
+```
+
+| 区分 | 要点 |
+|---|---|
+| 引数 | 本家CPython 3.10.11の`argparse`と同じに受ける。必須は`--dir`・`--sha`・`--branch`・`--config-digest`。誤りと、フォルダでない`--dir`は終了2 |
+| 終了値 | 旧版の`Failed`は終了1と1行の文。旧版の文は33種類ある。出力の書き出しの失敗は終了120 |
+| 失敗の後 | 再試行しない。違うPRができても閉じない。本文の誤りは、旧版と同じく送った後に見つかって止まる |
+| 子の環境 | gitと、確かめの子と、ghに、`GIT_NO_LAZY_FETCH=1`と`GIT_TERMINAL_PROMPT=0`を足した環境を渡す |
+| 時間の上限 | git・gh・確かめの子は30秒。`ssh -G`と、設定の確認値のgitは10秒。originの判定のgitは上限なし |
+| 追跡設定 | `--set-upstream`は、環境変数`DEV_WORKFLOW_LOOP_ITER`が空でなければ拒否する |
+| 本文 | `--dir`から`O_NOFOLLOW`で1段ずつ開く。通常ファイル・1 MiBまで・厳密なUTF-8だけを受ける。読む前後の`fstat`で、変わっていないことを確かめる |
+| 照合 | PRのURLは3.10.11の`urlparse`と同じに読む。`gh api`のJSONの入れ子の上限は992段である |
+| 子の待ち | 時間切れでは直接の子だけをSIGKILLで止めて回収する。孫は止めない。SIGINTでは最大0.25秒待ってからSIGKILLを送る。SIGTERMは捕まえない |
+
+#### 確かめの子を別のプロセスにした理由(R4N)
+
+確かめの子とは、旧版が`origin-repo.py`と`git-config-digest.py`を起動して作る子のプロセスである。
+Rustは、Pythonの代わりに自分の実行物を直接の子として起動する。
+子の`argv[0]`は`origin-repo.py`か`git-config-digest.py`にする。`PATH`は探さない。
+
+- 同じプロセスの中で確かめると、次の2つの動きを同じにできない(Issue #546の設計の時の実測)。
+  - 親だけがSIGTERMを受けた後も、旧版の子は判定を続ける。
+  - SIGINTの0.25秒の待ちの後は、子だけがSIGKILLを受け、孫が残る。
+- 根拠は、製品からPythonへの依存を無くす決定(#400のD5)と、2026-11-11 23:19の決定である。R4Cと同じ形である。
+- 子の中の手順は、R4Bのoriginの判定と設定の確認値のコピーである。子の起動だけを替えた。R4Bの`judge`と`digest`は公開されておらず、標準ライブラリの`Command`を使うためである。
+- `ssh -G`の失敗は、判定の`reason`に入る。PRの経路は不一致で止まる。`--push-only`は3つの欄だけを見るので進む。
+- 自分のパスは、起動した直後にR4Cの`own_executable_path`で決める。決められなければ、旧版の「外部コマンドを起動できない」の失敗にする。
+
+#### 設計から変えた所(R4N)
+
+- `pyio.rs`(Pythonの出力の書き方をコピーした部品)は、R4Uの物を`#[path]`で読み込まず、コピーにした。
+  - 変えたのは、`raw_write`の`os::write`の1か所だけである。検査で故障を起こす包み`fault::write`へ替えた。
+  - 原本には差し替えの口が無い。muslの静的な実行物には、共有ライブラリの差し込みも効かない。
+  - 原本との差がこの1か所だけであることは、単体検査が確かめる。
+- 端末の幅が0のときは、0のまま使う。設計に書いた「80にする」は、Python 3.11からの動きである。
+- `--<選択肢>=--`は、旧`argparse`が空の列`[]`にする。
+  - `--dir=--`・`--sha=--`・`--config-digest=--`・`--gh=--`は、旧版と同じ`TypeError`の呼出履歴(失敗した所までの関数の並び)と終了1になる。
+  - `--gh=--`だけは、送信(push)と本文の読み込みの後に止まる。旧版と同じである。
+  - `--branch`・`--repo`・`--base`・`--body-file`・`--title`・`--push-url-digest`では、旧版の文で止まる。
+
+#### R4Nで当てた決定と認めた差
+
+出典は#400の2026-11-11〜13のコメントである。当て方の全文は、Issue #546の「全コマンド共通の決定の当て方」にある。
+旧版はbashを使わないので、bashだけの決定(22:31のbash自身の行・09:58・14:24)は当たらない。
+利用者に新しく聞いた質問は無い。「委任」は、利用者の委任で管理担当が決めた決定である。
+
+| 決定 | R4Nでの当て方 |
+|---|---|
+| D5・11-11 23:19 | 旧版の補助2本のPythonを起動しない。兄弟のスクリプトが無い・壊れている・symlinkから起動して見つからない配置と、子のPythonを起動できない場合の差を認める。群`layout`の個別の期待で確かめる |
+| 11-11 17:45 | 起動の失敗の`Current thread`の値は、位置と形だけを比べる |
+| 11-11 17:58・21:35・22:26・22:38 | 旧版のパスは固定名、標準ライブラリの行番号は3.10.11の値にする。途中で切れる出力は、固定名にした出力を同じバイト数で切る |
+| 11-11 22:24 | 引数・環境変数・ファイル名・出力・子の出力の復号・ghへ渡す本文をUTF-8に固定する |
+| 11-11 22:31 | `PYTHONUNBUFFERED`と`PYTHONINTMAXSTRDIGITS`は再現する。SIGINTは安定した部分を、SIGTERMは全バイトを比べる。検査だけに短い時間の上限を渡す。決定の一覧にあるほかの環境変数は再現しない |
+| 11-12 00:28 | `PYTHONOPTIMIZE`と不正な`PYTHONHASHSEED`は再現する。記憶域の不足は比べない |
+| 11-12 00:35 | 当たる所が無い(中間のファイルを書かず、bashもcoreutilsも使わない) |
+| 11-12 00:42(委任) | `RLIMIT_AS`などの資源の上限は比べない。`RLIMIT_FSIZE`の書き込みの失敗は旧版に合わせる |
+| 11-12 02:41(委任) | Macの`__CF_USER_TEXT_ENCODING`を、子の環境の比較から外して記録する |
+| 11-12 06:58(委任) | 順序を決めて送る信号の件は全部を比べる。群全体へ送るSIGINTは各20回流し、残る子を範囲で比べて回数を記録する |
+| 11-12 08:55(委任) | 閉じたfd 0〜2は、`/dev/null`を渡した旧版と一致させる。`LC_CTYPE`と警告は、環境変数だけで決まる場合を再現する。入っている地域設定で変わる値と、表に無いエラー番号の文は、差を認めて記録する |
+| 11-12 11:57・12:59、11-13 04:23 | 共有ファイルは足すだけにする。mergeは1本ずつ行う。比較は必須のジョブで流す |
+
+R4Nに限る管理担当の判断(2026-11-27)は、次の3つである。
+
+- 確かめの子を、自分の実行物で作る(上の節)。
+- 子へ渡す`LC_CTYPE`と警告には、22:24ではなく08:55の決定を当てる。R4Jと同じ読み方である。
+- `pyio.rs`はコピーにする(上の節)。
+
+比較の前提の外(比べない条件)は、次のとおりである。
+
+- 記憶域の不足と、`RLIMIT_AS`・`RLIMIT_NOFILE`・`RLIMIT_NPROC`などの資源の上限。
+- 上の表で「再現しない」とした環境変数。旧版の子のPythonだけに効く場合も含む。
+- 旧版の配置が壊れている場合の、旧版との一致(Rustの結果は個別の期待で確かめる)。
+
+#### R4NのCIの形
+
+- `r4n`は`build`の後に4機種で、`r4n-universal`は`combine`の後にMacの2機種で流す。どちらも必須である。
+- `build`に足したのは、検査入口のビルドと単体検査だけである。`verify-universal`には足していない。
+- 検査入口は配布物に入れない。`distribution`の`needs`にも2つのジョブを入れない。
+
+#### 製品へつなぐときの注意(R4N)
+
+- 入口は`run`と、確かめの子の`helper::run`だけを使う。どちらも時間の上限が固定で、検査用の環境変数を読まない。
+- `run_with_limits`・`helper::run_with_test_limits`・`install_test_hooks`は、検査だけの口である。製品から呼ばない。
+- 製品の`main.rs`には、`argv[0]`が`origin-repo.py`か`git-config-digest.py`に完全に一致するときだけ`helper::run`へ入る分かれ道が要る。この分かれ道が無いと、確かめの子が正しく動かない。
+- mainの前に`capture_before_main`を呼ぶ`static`も要る。08:55の決定(製品の入口を変えない)と合うかを、つなぐときに確かめる。
+
+#### R4Nの未確認の条件
+
+- MacでのビルドとCIの2つのジョブの結果。手元で流したのはLinux x86_64だけである。
+- Macの実機での比較の結果。Macに無い`/dev/full`を使う21件は、Macだけ未実施として記録する。扱いは [docs/testing.md](testing.md#macで未実施にする件r4n) にある。
+- Linux arm64での結果と、CIの機種ごとの時間。
+- PR用の必須CIと、最新のmainを含む最終のSHAでの全回帰テスト(回帰テストをすべて流すこと)。
+- 製品の入口へつないだときの動作。
+
+APIは [native/README.md](../native/README.md#確認済みshaの公開r4n)、比較の流し方と件数は [testing.md](testing.md#r4nの比較)、CIの入口は [native/ci/README.md](../native/ci/README.md#r4nの必須比較と検査用実行物)に記す。
+
 ### Rust の構成とビルド入力(段階 0a)
 
 - `native/Cargo.toml` は、`native/` 内の `crates/cli`・`crates/core`・`crates/platform`・R4Sの `crates/yaml-parser` をまとめる。公開コマンドへ移植する機能は `native/crates/cli/src/commands/<名前>/mod.rs` に追加する。試しの `probe.rs` は単独ファイルとする。
