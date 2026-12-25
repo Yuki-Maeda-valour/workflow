@@ -3,8 +3,11 @@
 比較器が、比較の始めに `python3 -B test_diagnostic_supervise.py` で流す。旧版のテスト
 scripts/test_diagnostic_runtime.py とは別の物で、旧版も Rust も起動しない。
 """
+import contextlib
 import copy
+import io
 import json
+import os
 import signal
 import sys
 import tempfile
@@ -27,15 +30,18 @@ STATE_CHANGES = {'argv': [hexed('/p')], 'env': [hexed('A=1'), hexed('B=2')], 'cw
                  'stdio': ['pipe:0:0', 'pipe:1:0', 'pipe:1:1'], 'handlers': ['default', 'default'], 'mask': [],
                  'same_group': False, 'same_session': False, 'umask': 0}
 TEMP = '/t/diagnostic-abcd_123'
+# 旧 Python が Mac で足す項目。
+ADDED = '__CF_USER_TEXT_ENCODING=0x1F5:0x0:0x0'
 
 
 def raw(state=None):
     """駆動役が書く結果。"""
-    text = json.dumps(STATE if state is None else state)
+    # 探り役と同じく、空白を入れない。
+    text = json.dumps(STATE if state is None else state, separators=(',', ':'))
     return {'ops': [{'ok': {'rc': 0, 'len': 9, 'sha': 'x', 'hex': text.encode().hex()}},
                     {'failure': ['time-limit', 20]}, {'os': 2}, {'nul': True}, None],
-            'pids': [123], 'children': [0, -15], 'unreaped': False, 'output_started': True, 'used': {'stderr': 5},
-            'temp': hexed(TEMP), 'temp_exists': True, 'sleeps': [0.05], 'clocks': [0.0, 1.0],
+            'pids': [123], 'children': [0, -15], 'unreaped': False, 'output_started': True,
+            'used': {'stderr': 5, 'git_output': len(text)}, 'temp': hexed(TEMP), 'temp_exists': True, 'sleeps': [0.05], 'clocks': [0.0, 1.0],
             'signals': [['TERM', 1.0]], 'mask_commit': [True] * 3, 'mask_before': False, 'mask_after': [False] * 3,
             'dirs': [hexed('/t'), hexed(TEMP)]}
 
@@ -116,10 +122,35 @@ class CompareTests(unittest.TestCase):
         self.assertEqual(checker.compare({}, result(), result(raw(dict(STATE, env=STATE['env'][::-1])))), [])
 
     def test_only_the_mac_variable_is_removed_and_only_on_mac(self):
-        extra = raw(dict(STATE, env=STATE['env'] + [hexed('__CF_USER_TEXT_ENCODING=0x1F5:0x0:0x0')]))
+        extra = raw(dict(STATE, env=STATE['env'] + [hexed(ADDED)]))
         for linux in (True, False):
             with mock.patch.object(checker, 'LINUX', linux), self.subTest(linux=linux):
                 self.assertEqual(bool(checker.compare({}, result(extra), result())), linux)
+
+    def test_the_bytes_of_the_removed_items_are_subtracted_at_every_position(self):
+        plain, added = STATE['env'], hexed(ADDED)
+        for env, rest in (([added, *plain], plain), ([plain[0], added, *plain[1:]], plain), ([*plain, added], plain),
+                          ([added], []), ([added, *plain, hexed(ADDED + '0')], plain), ([added, added], [])):
+            old, new = raw(dict(STATE, env=env)), raw(dict(STATE, env=rest))
+            with mock.patch.object(checker, 'LINUX', False), self.subTest(env=env):
+                self.assertEqual(checker.compare({}, result(old), result(new)), [])
+                # 外した項目の分のほかは、1 バイトの差でも、別の量の差でも不一致にする。
+                for name, change in (('git_output', 1), ('git_output', -1), ('stderr', 1)):
+                    other = copy.deepcopy(old)
+                    other['used'][name] += change
+                    self.assertEqual(len(checker.compare({}, result(other), result(new))), 1)
+            with mock.patch.object(checker, 'LINUX', True):
+                self.assertEqual(result(old)['used'], old['used'])
+
+    def test_nothing_is_subtracted_without_the_mac_variable(self):
+        for env in ([], STATE['env'], [hexed('__CF_USER_TEXT_ENCODING_X=1')], [hexed('X' + ADDED)]):
+            source = raw(dict(STATE, env=env))
+            with mock.patch.object(checker, 'LINUX', False), self.subTest(env=env):
+                self.assertEqual(result(source)['used'], source['used'])
+        # 探り役の状態として読まない出力からは引かない。
+        source = raw(dict(STATE, env=[hexed(ADDED)]))
+        with mock.patch.object(checker, 'LINUX', False):
+            self.assertEqual(checker.normalize(source)['used'], source['used'])
 
     def test_missing_and_extra_fields_are_mismatches_even_on_both_sides(self):
         for name in checker.FIELDS:
@@ -197,6 +228,126 @@ class ReceivedStateTests(unittest.TestCase):
             lines = [checker.probe_state(line) for line in case.state_log.read_bytes().splitlines()]
             self.assertEqual([[bytes.fromhex(a).decode() for a in line['argv'][1:]] for line in lines],
                              [['-E', '-z'], ['--version']])
+
+
+class MacTests(unittest.TestCase):
+    """Mac の扱いを、LINUX を偽にして確かめる。"""
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory(prefix='r4d2b-self-')
+        self.addCleanup(folder.cleanup)
+        linux = mock.patch.object(checker, 'LINUX', False)
+        linux.start()
+        self.addCleanup(linux.stop)
+        self.tools = checker.Tools(os.path.realpath(folder.name), sys.executable, checker.check_prerequisites())
+        self.cases = {case.name: case for case in checker.build_cases(self.tools)}
+
+    def side(self, case, source, act=lambda: None):
+        """駆動役の代わりに act を行い、source を結果として書いて、run_side を流す。"""
+        def execute(case, argv, side):
+            act()
+            checker.Path(argv[-1]).write_text(json.dumps(dict(source, pids=[])))
+            return {'exit': 0, 'leftover': [], 'records': []}
+        case.key = case.name.replace('/', '.')
+        with mock.patch.object(checker, 'execute', execute):
+            return checker.run_side(case, 'legacy')
+
+    def test_the_removed_values_are_recorded_by_side(self):
+        extra = dict(STATE, env=[hexed(ADDED), *STATE['env']])
+        case = self.cases['spawn/locale-lang-c']
+        self.side(case, dict(raw(extra), temp=None))
+        self.assertEqual(case.added, {'legacy': ['0x1F5:0x0:0x0']})
+        case = self.cases['runtime-tools/grep-invocation']
+        self.side(case, dict(raw(), temp=None), lambda: case.state_log.write_text(json.dumps(extra) + '\n'))
+        self.assertEqual(case.added, {'legacy': ['0x1F5:0x0:0x0']})
+        case = self.cases['emit/writer-state-locale']
+        case.key = case.name.replace('/', '.')
+        case.dir.mkdir(parents=True)
+        environment = self.tools.root / 'environment'
+        environment.write_bytes(ADDED.encode() + b'\0')
+        probe = str(self.tools.probe)
+        checker.execute(case, [probe, 'launch', '--env', str(environment), '--', probe, '-I', '-B', 'state', 'stdout'],
+                        'native')
+        self.assertEqual(case.added, {'native': ['0x1F5:0x0:0x0']})
+
+    def test_the_removed_values_are_printed_once_and_only_on_mac(self):
+        def run_case(case):
+            case.added['legacy'] += ['0x1F5:0x0:0x0', '0x0:0x1:0xE']
+            return case, [], 0.0
+        for linux in (False, True):
+            cases = [checker.Case(self.tools, 'spawn', str(number)) for number in range(200)]
+            out = io.StringIO()
+            with mock.patch.multiple(checker, LINUX=linux, Tools=mock.Mock(), build_cases=lambda _: cases,
+                                     run_case=run_case), contextlib.redirect_stdout(out):
+                self.assertEqual(checker.run_all(sys.executable, 'spawn'), 0)
+            lines = [line for line in out.getvalue().splitlines() if '__CF_USER_TEXT_ENCODING' in line]
+            with self.subTest(linux=linux):
+                self.assertEqual(lines, [] if linux else [
+                    'R4D-2b で比較から外した __CF_USER_TEXT_ENCODING: '
+                    '旧版 400 回(値 ["0x0:0x1:0xE", "0x1F5:0x0:0x0"])・Rust 0 回(値 なし)'])
+        # build.py が数える要約の行とは、違う頭にする。
+        self.assertFalse(checker.added_line([]).startswith('R4D-2b の比較: '))
+
+    def test_the_unreadable_files_left_by_umask_0777_are_read_with_their_modes(self):
+        case = self.cases['runtime-tmp/umask-0777']
+        self.assertEqual(case.rule['expect'], {
+            'outcomes': ['os:EACCES'], 'children': [], 'temp_exists': True,
+            'temp': str(case.dir / 'one' / checker.TEMP_FIXED)})
+        self.assertEqual([c.name for c in self.cases.values() if c.left_unreadable], [case.name])
+        self.assertEqual(len(self.cases), sum(checker.MINIMUM.values()))
+        temp, outside = case.dir / 'one/diagnostic-abcd_123', self.tools.root / 'outside'
+        source = dict(raw(), temp=hexed(str(temp)), ops=[{'os': 13}])
+        outside.write_text('x')
+        outside.chmod(0o640)
+        calls, chmod, link_modes = [], os.chmod, []
+
+        def record(path, mode, **options):
+            # Linux は symlink の権限を変えられないので、呼び出しだけを控える。
+            if not options: return chmod(path, mode)
+            calls.append((str(path), options))
+            if not os.path.islink(path): chmod(path, mode)
+
+        def leave(mode=0):
+            temp.mkdir()
+            (temp / 'probe').write_text('ok')
+            (temp / 'probe').chmod(mode)
+            (temp / 'link').symlink_to(outside)
+            # Mac では umask で変わる。
+            link_modes.append((temp / 'link').lstat().st_mode & 0o777)
+            (temp / 'other').write_text('x')
+            (temp / 'other').chmod(0o604)
+
+        with mock.patch.object(checker.os, 'chmod', record):
+            tree = self.side(case, source, leave)['tree']
+            self.assertEqual(calls, [(str(temp / name), {'follow_symlinks': False}) for name in ('link', 'probe')])
+            name = 'one/%s/' % checker.TEMP_FIXED
+            self.assertEqual([tree[name + n]['mode'] for n in ('probe', 'link', 'other')], [0, link_modes[0], 0o604])
+            self.assertEqual([tree[name + n]['kind'] for n in ('probe', 'link')], ['file', 'symlink'])
+            self.assertNotEqual(tree, self.side(case, source, lambda: leave(0o200))['tree'])
+            # 対象の外は変えず、後始末で全部消える。
+            self.assertEqual((outside.stat().st_mode & 0o777, outside.read_text()), (0o640, 'x'))
+            self.assertFalse(case.dir.exists())
+            # 残っていない・種類が違う・場所が違うときは、読まずに失敗にする。
+            del calls[:]
+            for act in (temp.mkdir, lambda: [temp.mkdir(), (temp / 'link').write_text('x')],
+                        lambda: temp.symlink_to(self.tools.root)):
+                with self.assertRaises(checker.CheckError): self.side(case, source, act)
+            with self.assertRaises(checker.CheckError):
+                self.side(case, dict(source, temp=hexed(str(self.tools.root))))
+            self.assertEqual(calls, [])
+
+    def test_the_unreadable_files_are_removed_without_reopening(self):
+        folder, outside = self.tools.root / 'left', self.tools.root / 'outside'
+        (folder / 'in').mkdir(parents=True)
+        outside.mkdir()
+        outside.chmod(0o750)
+        (folder / 'in/link').symlink_to(outside)
+        (folder / 'in/probe').write_text('ok')
+        (folder / 'in/probe').chmod(0)
+        (folder / 'in').chmod(0)
+        checker.remove_tree(folder)
+        self.assertFalse(folder.exists())
+        self.assertEqual(outside.stat().st_mode & 0o777, 0o750)
 
 
 class NameTests(unittest.TestCase):
