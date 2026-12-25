@@ -986,6 +986,45 @@ D2(#542)で、製品の登録表へ2つの起動の形を足しました(`run_pr
 契約と当てた決定は [設計のR4J節](../docs/design.md#issue本文の取得更新作成r4j)にあります。
 [比較の手順と件数](../docs/testing.md#r4jの比較)に従ってください。`--r4j-compare`を付けない`cargo test --locked`だけでは、旧版との比較は完了しません。
 
+## loop-startupの起動先の解決(R4L)
+
+#547で、旧`loop-startup.py`(Gitを起動せずに、`loop.sh`の起動先と状態の置き場を決めるスクリプト)と同じ結果を返す部品を実装しました。
+製品CLIの登録表・help・配布・既存呼出元は変えていません。未登録・未配布です。
+
+- 本体は`crates/cli/src/commands/loop_startup/`にあります。役割は次のとおりです。
+  - `args`: 旧`argparse`(Python 3.10)相当の引数の解析・usage・help・端末の幅。引数は生バイトのまま持ちます。
+  - `observe`: `Observation`。`/`から1段ずつ、リンクを辿らず待たずに開きます。刻みは512回、時間は5秒までです。
+  - `resolve`: 起動先の解決(`resolve`)・保存ファイルの読取り(`read_binding`)・保存(`bind`)。
+  - `runtime`: `main`の振り分け(`python_main`)と、終わりの順(`finish`)。
+  - `system`・`pathops`: OSと時計の呼出し1回ずつの層と、`os.path`の再現・再帰の深さの数え方。
+  - `error`・`jsonmap`・`sources`: 例外と呼出履歴・`json`の誤りとフレームの対応・呼出履歴に出すソースの行。`sources.rs`は`gen_sources.py`が作るので、手で直しません。
+  - `stream`・`finalize`: 標準出力と標準エラーの溜め方(満杯のパイプの`EAGAIN`を含む)と、終了の処理の書き出し。
+  - `early`・`marks`: `main`の前の警告と起動の失敗の診断・届いた`SIGINT`の印の持ち方。
+  - `faults`: 検査専用の故障と差し替え(下)。
+- 入口は2つです。
+  - `loop_startup::main(args)`: 公開の入口。実時間の時計と、本物のファイルだけを使います。検査専用の環境変数を読みません。
+  - `loop_startup::main_with_hooks(args, hooks)`: 検査専用の入口。exampleだけが使います。
+- `crates/platform/src/loop_startup.rs`は、R4Lだけが使うOS操作を、安全な関数で公開します。
+  - ファイル: `open_at`・`create_exclusive_at`・`fsync`・`try_lock_exclusive`・`unlock`・`close_keeping_eintr`。`close_keeping_eintr`は、`EINTR`を成功に直さずに返します。
+  - 信号の処理(`signal`モジュール): `startup`・`take_pending`・`restore_default`・`exit_by_interrupt`。`take_pending`は、届いた`SIGINT`の印を、消しながら受け取ります。
+  - 信号のマスク: `block_interrupt_in_this_thread`と`restore_signal_mask_in_this_thread`。本体のスレッドだけが`SIGINT`を受けるようにします。
+  - 起動前の控え: `record_startup_sigpipe`と`startup_sigpipe`。受け継いだ`SIGPIPE`の扱いを、`main`より前に控えます。
+  - 検査だけが使う物: `make_fifo`・`shift_call_counts`・`interrupt_is_blocked_in_this_thread`。
+- `crates/cli/examples/loop_startup_contract.rs`は検査専用入口です。
+  - R4Gの`r4g_support`と、S2Eの`environment_guard`の一部(JSON・値・文字列・パスなどの7ファイル)を、変えずに`#[path]`で取り込みます。
+  - `#![deny(unsafe_code)]`で、起動前の登録の`static`の1項目だけを許します(Linuxは`.init_array`、Macは`__DATA,__mod_init_func`)。S2Eのマクロは使いません。
+  - 登録は、このexampleだけにあります。製品の`main.rs`にあるのは、D2(#542)で入ったS2Eの控えだけです。製品へつなぐD4では、R4Lの部品が受け継いだ扱いを読める形が、製品にも要ります。
+- 検査専用の差し込みは、環境変数で渡します。2つは一緒に使いません。
+  - `DEV_WORKFLOW_R4L_TEST_HOOKS`: 台本の時計・故障・差し替えを書いたファイルのパス。形は`faults.rs`の`parse_hooks`にあります。
+  - `DEV_WORKFLOW_R4L_TEST_PADDING`: `main:<数>`・`body:<数>`・`none:<数>`。動きを変えない系呼出しを先に行い、straceの注入の回数をずらします。
+- 製品の`commands/mod.rs`には、登録していません。
+- Rustの単体テストは、`cargo test --locked -p dev-workflow-cli --example loop_startup_contract -- --skip r4g_support:: --skip environment_guard::`です。`loop_startup`の87件が通りました。取り込んだ部品の単体テストは、R4GとS2Eのexampleの検査に残します。platformの`loop_startup`は9件です。
+- Macの実機での動作は未確認です。
+
+認めた旧版との差と、比較の前提の外は、全コマンドの決定と、R4Lに限る決定の範囲だけです。一覧は [設計のR4L節](../docs/design.md#r4lに限る決定と残った差)にあります。
+契約は [設計のR4L節](../docs/design.md#loop-startupの起動先の解決r4l)にあります。
+[比較の手順と件数](../docs/testing.md#r4lの比較)に従ってください。通常の`cargo test --locked`だけでは、旧版との比較は完了しません。
+
 ## ソース入力の SHA256
 
 Task 2.2 の Python の計算も、次のバイト列をそのまま使います。

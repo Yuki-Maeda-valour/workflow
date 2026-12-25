@@ -2660,6 +2660,191 @@ Issue #498のTask 1.3は、プロセスと時間を扱う自己検査を、CPU�
 CIでの必須の経路(ジョブ`r4j`と`build.py r4j`)は、[CI入口の説明](../native/ci/README.md#r4jの必須比較)にある。
 R4Jは検査用の実行物を別に作らない。CIの転送と、配布用の`native-dist.tar`は変わらない。
 
+### R4Lの比較
+
+#547のloop-startupの起動先の解決(旧`loop-startup.py`)は、製品CLIへ未登録・未配布の開発用実装である。
+[契約と残った差](design.md#loop-startupの起動先の解決r4l)、[APIと入口](../native/README.md#loop-startupの起動先の解決r4l)を参照する。
+比較は、旧版と、今回のソースから作った検査用実行物`loop_startup_contract`を、同じ物理入力で順に動かして行う。
+終了コード・標準出力・標準エラー・保存ファイル(バイト列とmode)・入力の無変更を比べる。Linuxでは、OSへの操作の並びも比べる。
+
+必要な環境は次のとおり。
+
+- 比較器のPythonは、本家のCPython 3.10.11であること。比較器を動かしたPythonで旧版を動かす。標準ライブラリの23ファイルのSHA-256も確かめる。3.10.12などでは、比較の前に止まる。
+- root以外の利用者であること。
+- Linuxでは、`strace`(プログラムがOSに頼む操作を記録し、故障を入れる道具)とinotify(ファイルの変化の通知)が要る。無ければ失敗にする。手元の`strace`は5.16である。
+- Linuxでは、`ulimit -n`(同時に開けるファイルの数)のsoftの上限が1540以上であること。深い木の6件が1024を超え、最大1540を使う。上限が1024の環境では、足りない事例が未実施になり、不合格になる。手元は1048576、CIのLinuxは65536である(2026-11-30のNativeのrun 46405935880の、S2Eの比較器の記録)。
+- `requirements-dev.txt`の依存・Git・Cコンパイラは、比較には要らない。
+
+```bash
+export CARGO_TARGET_DIR="$(mktemp -d)"
+(cd native && cargo test --locked -p dev-workflow-cli --example loop_startup_contract -- --skip r4g_support:: --skip environment_guard::)
+(cd native && cargo build --release --locked -p dev-workflow-cli --example loop_startup_contract --target x86_64-unknown-linux-musl)
+<本家 CPython 3.10.11 の python> -B native/ci/check_loop_startup.py \
+  --fixture "$CARGO_TARGET_DIR/x86_64-unknown-linux-musl/release/examples/loop_startup_contract"
+```
+
+- 終了コードが0なら合格である。Linuxでは、`事例:`の行の不一致・未実施・fdの上限による未実施が、どれも0であることが条件である。
+- 比較器の引数は次のとおり。
+  - `--fixture`(必須): `loop_startup_contract`の絶対パス。未指定・不在・実行不能なら失敗にする。
+  - `--only E,G,K`: 流す事例の文字。付けると、比較器自身の検査は流れない。
+  - `--match <部分文字列>`: 名前にその文字列を含む事例だけを流す。`,`で区切る。
+  - `--no-selftest`: 比較器自身の検査を省く。省いたことを出力に出す。CIでは付けない。
+  - `--write-mac-list`・`--write-fd-need`: 固定の一覧を作り直す(保守用)。
+- 比較器自身の検査だけを流すときは、`<本家 CPython 3.10.11 の python> -B -m unittest discover -s native/ci -p 'test_loop_startup.py'`を使う。
+
+件数(2026-12-25。作業機のLinux x86_64・releaseのmusl):
+
+| 文字 | 事例 | 件数 |
+|---|---|---|
+| A | 引数・help・端末の幅 | 716 |
+| B | 成功 | 35 |
+| C | 決まった理由での停止とOSの故障 | 37 |
+| D | 刻み・大きさ・深さの境目 | 59 |
+| E | 5秒の期限 | 12 |
+| F | 保存ファイル | 24 |
+| G | 検査中の差し替え | 20 |
+| H | 読まないこと | 3 |
+| I | 入出力の故障 | 240 |
+| J | 起動の環境変数 | 122 |
+| K | 信号 | 107 |
+| L | OSへの操作の並びと、`loop.sh`での値の取り出し | 89 |
+| 計 | | 1464 |
+
+- 1つの事例の中で、多くの位置を流す物がある。
+  - `SIGINT`の掃き出し(系呼出しの位置を1つずつ順に試すこと): 777位置。書き込みの故障: 900組。
+  - 標準ライブラリの読み込みの間の`SIGINT`: 旧版1680位置・Rust 407位置。「`SIGINT` 1回の例外」に当たった件数は0件。
+  - 出力の前後の`SIGINT`(旧版/Rust): 最初のwriteの前が6/55、最後のwriteから既定に戻すまでが14/27、既定に戻した後が10/65。
+- 待たずに書くパイプの事例は80件である。
+- 比較器自身の検査は89件である。純粋な検査が62件、旧版をわざと壊したコピーによる検査が27件である。
+- Rustの単体検査は、exampleの`loop_startup`が87件、platformの`loop_startup`が9件である。
+- `scripts/test_native_loop_startup.py`は68件である。純粋な検査62件と、起動前の登録の静的な検査6件で、`scripts/run-all.py`が集める。
+
+Macの経路:
+
+- Macでは、1464件のうち376件を飛ばし、1088件を流す。飛ばすのは、`strace`・inotify・`/dev/full`などが要る事例である。
+  - 内訳は、I 173・K 95・L 89・C 15・H 3・E 1である。
+  - 名前の一覧は`native/ci/loop_startup_fixtures/mac-unsupported.json`にある。飛ばした事例が一覧とちょうど同じときだけ合格にし、成功の件数に数えない。
+- fdの上限が足りない事例は、別に「fdの上限による未実施」と数える。要る数の一覧は`fd-need.json`にある(51件。最大1540)。Macでは不合格にしないが、成功に数えない。CIのMacのsoftの上限は10240(同じrunの記録)なので、この未実施は0件になる見込みである(R4LのCIでは未確認)。
+- 比較器自身の検査は、コピーによる27件を飛ばし、62件を流す。
+- 未記入: MacのCIのパイプの`st_blksize`の値。まだ測っていない。PRのCIの`受け継いだ RLIMIT_NOFILE …`の行から、`r4l`の2機種と`r4l-universal`の2機種の値をここに書く。
+
+旧版との残った差([設計](design.md#r4lに限る決定と残った差)に理由がある):
+
+1. 旧版の本体に入る前の読み込みの途中に届いた`SIGINT`は、比べる事例が無い。旧版は、終了コード1・`SIGINT`・続ける(終了コード0)の3通りになる。Rustは`SIGINT`で終わる。
+2. 重ねた`SIGINT`は、代表の224組に、終わり方の違う組は無かった。ほかの組は確かめていない。違う組が出たら、組の名前と終わり方をここに書く。
+3. 本体に入った後の読み込みの間の`SIGINT` 1回で、旧版だけが続けることがある。
+   - 時刻を決めて送った実測では、当たった1140回のうち1回だった。系呼出し94か所への注入では再現しない。
+   - 差の向きは「旧版は成功・Rustは失敗」だけである。
+
+揺れの対策:
+
+- 本体のスレッドが先に終わると、主スレッドの`join`の待ち(`FUTEX_WAIT_PRIVATE`)が`strace`の記録に出ないことがある。比較器は、この待ちを区間の目印に使う。
+- 記録は、待ちが無いとき(`MissingWait`)だけ、最初の回を含めて8回まで取り直す(`LOAD_ATTEMPTS`)。記録のほかの問題は、すぐ不合格にする。
+- `SIGINT`を入れる回が狙った位置に当たらないときも、記録を取り直して、合わせて8回まで試す。当たらなければ不合格にする。
+- 待ちが無い記録になった頻度は、700回のうち2〜5回だった(2つの実行物で700回ずつ測り、2回と5回)。
+- 記録し直しを足した後に、`出力の前後の SIGINT`の事例を36回流した。5回で記録し直しが1回ずつ起き、36回ともすべて合格した。
+
+負荷の下の20回:
+
+- プロセスと時間を扱う事例(E・G・Kの139件)と、比較器自身の検査を、CPUの1つに絞って20回流す。同じCPUに負荷を2つ置く。
+- 事例は2つの組に分ける。組1は57件、組2は`SIGINT`の掃き出しの82件である。
+- PRを開く前に、組1と比較器自身の検査を20回、組2を4回流す。組2の残りの16回は、PRのCIを待つ間に流す。合計20回が終了コード0になるまでmergeしない。
+- 1回でも落ちたら、流し直して済ませない。原因を調べて直す。Rust・比較器・事例のどれかを変えたら、0回から数え直す。
+
+リポジトリ直下で、root以外の利用者で流す。`F`は`loop_startup_contract`の絶対パス、`PY`は本家CPython 3.10.11である。
+`GROUP`は`1`・`2`・`self`(比較器自身の検査)、`TIMES`は回数、`PARTS`は分ける数、`PART`は何番目か(0から)である。`self`は`PART=0 PARTS=1`だけで流す。
+
+```bash
+taskset -c <CPU> env F=<絶対パス> PY=<python> GROUP=1 TIMES=1 PART=0 PARTS=1 bash -s <<'EOF'
+case "$GROUP" in 1|2) ;; self) [ "$PART/$PARTS" = 0/1 ] || { echo 不合格; exit 1; } ;; *) echo 不合格; exit 1 ;; esac
+[ "$TIMES" -ge 1 ] && [ "$PARTS" -ge 1 ] && [ "$PART" -ge 0 ] && [ "$PART" -lt "$PARTS" ] || { echo 不合格; exit 1; }
+if [ "$GROUP" != self ]; then
+  names="$(PYTHONPATH=native/ci "$PY" -B -c "import sys, check_loop_startup as c
+group, part, parts = sys.argv[1], int(sys.argv[2]), int(sys.argv[3])
+two = ('sweep', 'loading', 'edges', 'held', 'stacked', 'double')
+names = [i['name'] for i in c.plan() if i['letter'] in 'EGK' and (i['kind'] in two) == (group == '2')]
+# --match は部分一致なので、名前が別の名前の一部になる事例は、その別の事例と同じ部分に入れる
+heads = [n for n in names if not any(m != n and m in n for m in names)]
+mine = [n for n in names if next(k for k, h in enumerate(heads) if h in n) % parts == part]
+assert len(names) == {'1': 57, '2': 82}[group] and mine, len(names)
+assert mine == [n for n in names if any(m in n for m in mine)]
+print('組 %s の %d 件のうち %d 件' % (group, len(names), len(mine)), file=sys.stderr)
+print(','.join(mine))" "$GROUP" "$PART" "$PARTS")" || { echo 不合格; exit 1; }
+fi
+cpu="$(taskset -pc $$ | sed -E 's/.*: *//; s/[-,].*//')"
+loads=""
+trap 'kill $loads 2>/dev/null' EXIT
+for n in 1 2; do taskset -c "$cpu" sh -c 'while :; do :; done' & loads="$loads $!"; done
+rc=0; t0="$(date +%s)"
+for i in $(seq "$TIMES"); do
+  for p in $loads; do kill -0 "$p" 2>/dev/null || { echo "失敗: $i 回目の前に負荷が無い"; rc=1; }; done
+  [ "$rc" = 0 ] || break
+  s="$(date +%s)"
+  if [ "$GROUP" = self ]; then
+    taskset -c "$cpu" "$PY" -B -m unittest discover -s native/ci -p 'test_loop_startup.py' || { echo "失敗: $i 回目(自己検査)"; rc=1; break; }
+  else
+    taskset -c "$cpu" "$PY" -B native/ci/check_loop_startup.py --fixture "$F" --only E,G,K --match "$names" --no-selftest || { echo "失敗: $i 回目(比較)"; rc=1; break; }
+  fi
+  echo "$i 回目: $(( $(date +%s) - s )) 秒"
+done
+kill $loads; wait $loads 2>/dev/null
+echo "全体: $(( $(date +%s) - t0 )) 秒"
+[ "$rc" = 0 ] && echo 合格 || { echo 不合格; exit 1; }
+EOF
+```
+
+PRを開く前の結果(2026-12-25。作業機hp-pc・Linux x86_64・16 CPU。main `7937d33`にR4Lを足した形):
+
+| 対象 | 件数 | 回数 | 失敗 | 分けた数 | 部分ごとの最長の秒数 |
+|---|---|---|---|---|---|
+| 組1 | 57 | 20 | 0 | 1 | 102 |
+| 組2 | 82 | 4 | 0 | 10 | 65・254・199・269・206・73・27・70・15・67 |
+| 比較器自身の検査(コピーを使わない物) | 62 | 20 | 0 | 1 | 25 |
+| 比較器自身の検査(コピーによる物) | 27 | 20 | 0 | 5 | 202・196・89・95・91 |
+
+- 4つのCPUで並べて流した。どのCPUにも、負荷を2つ置いた(合わせて8つ)。
+- 比較器自身の検査は、時間を短くするため、テストの名前で6つに分けて流した。上のコマンドの`self`は、分けずに全部を流す。
+- 組2の残りの16回は、まだ流し終えていない。PRのCIを待つ間に流し、結果はPRとIssue #547に書く。
+
+`scripts/stress-tests.py`での確かめ(#532の決まり。2026-12-25・同じ作業機):
+
+- 対象は、コピーによる検査(`test_loop_startup.CopyTests`)の27件のうち23件である。
+- コマンド(リポジトリ直下から): `<本家 CPython 3.10.11 の python> -B scripts/stress-tests.py --dir native/ci --repeat 25 --jobs 8 --load 8 --timeout 800 <23件の名前>`
+- 4回に分けて流し、合わせて100回で失敗は0回だった。時間は373 + 415 + 411 + 404 = 1603秒である。
+- 同時の数と負荷は、全担当の決まり(2026-11-28 12:05。負荷の処理は8本まで)の上限の8にした。#532の決まりの16より少ない。
+- 残りの次の4件は、1回が15秒以上かかるので(混んだ機械での実測で18〜71秒)、ここでは流していない。上の負荷の下の20回で確かめた。
+  - `test_an_unchanged_copy_passes`
+  - `test_a_copy_that_writes_around_the_buffer_is_found_by_the_blocked_pipe_cases`
+  - `test_the_hooks_variable_only_works_when_it_is_given`
+  - `test_swallowing_a_sigint_after_a_call_is_found_by_the_k_cases_and_the_sweep`
+
+固定期待の作り直し:
+
+- 作り直すのは、旧版か契約を変えたときだけである。リポジトリ直下で、本家CPython 3.10.11で流す。CIでは流さない。
+- `native/ci/loop_startup_fixtures/`の`gen_arg_cases.py`・`gen_scenarios.py`・`gen_sources.py`・`gen_d_boundary.py`・`gen_fd_need.py`を使う。引数は、各ファイルの冒頭にある。かかる時間は、`gen_arg_cases.py`・`gen_d_boundary.py`(約25分)・`gen_fd_need.py` の冒頭だけにある。
+- `gen_d_boundary.py`を流した後は、`gen_fd_need.py`も流す。事例の名前が変わるためである。
+- 事例を足すか名前を変えたら、`check_loop_startup.py --write-mac-list`で、Macで飛ばす一覧を作り直す。
+
+時間(作業機のLinux x86_64。比較器自身の検査を含む1回):
+
+| 条件 | 秒 | 内訳 |
+|---|---|---|
+| 空いた機械(1460件・自己検査88件の時点) | 602 | 比較 約402・自己検査 約200 |
+| 負荷平均25〜30の混んだ機械(1464件。3回) | 1015・1023・1046 | 自己検査は262〜285 |
+
+CIの形:
+
+- `r4l`は、`build`の後に4機種で流す。`build`の2回のビルドの`loop_startup_contract`が同じことを確かめ、1回目だけを比べる(#516の形)。上限は60分である。
+- `r4l-universal`は、`combine`の後にMac 2機種で流す。署名と2種類のCPUを確かめ、署名後の1本を比べる。上限は55分である。
+- どちらも、比較器自身の検査を含めて1回だけ流す。1回の上限は2400秒(40分。`build.py`の`R4L_TIMEOUT`)である。
+- ジョブの上限は、1回の上限に準備の見込み(`r4l`は10分・`r4l-universal`は5分)を足した値より大きくした。準備の見込みは推測である。
+- `build`と`verify-universal`の上限は変えていない。`build`には、exampleのビルドと単体検査だけを足した。
+- `native.yml`のジョブの定義は32個で、matrixを展開した実行は93件である(2026-12-25に、main `7937d33`にR4Lを足した形で数えた)。R4Lで増えたのは、`r4l`の定義1個・実行4件と、`r4l-universal`の定義1個・実行2件である。
+- Macの時間の見積りは、1回が約1530秒(約25分)である(推測。CIでは未測定)。
+  - 元の値は、LinuxでMacと同じ事例の集合(当時1068件)を流した178秒と、純粋な自己検査の10秒である。
+  - これに、R4Eで記録した倍率(CIのMac x86_64は手元の5.3〜7.9倍)の上限を当てた。
+- 機種ごとの時間は、PRのCIで記録してから、上限を見直す。
+
 ### 4 種類の CI と成果物
 
 CI の定義は `.github/workflows/native.yml` にある。対象と同じ OS・CPU でビルドする。
@@ -2753,6 +2938,8 @@ CI の定義は `.github/workflows/native.yml` にある。対象と同じ OS・
   - S3I-A の取り込みの後は、`REQUIRED_NATIVE_JOBS` が 11 個になった(`policy`・`build`・`combine`・`verify-universal`・`distribution`・`r4u`・`r4d1`・`r4e`・`r4e-universal`・`implement-guard`・`implement-guard-universal`)。比較のジョブの一覧は `COMPARISON_JOBS` の 1 つにまとめ、`r4e`・`r4e-universal` の `needs`(`build`・`combine`)も確かめる。
   - R4J(#498)の `r4j`(`build` の後・4 機種・上限 30 分)を足し、main `7bc3631` を取り込んだ後は、`REQUIRED_NATIVE_JOBS` が 30 個になった。並びの最後の6つは `r4h-universal`・`r4j`・`d2`・`d2-universal`・`implement-agent`・`implement-agent-universal` である。`distribution` の `needs` には入れない。
     - `r4j` を末尾でなく `d2` の直前に置いたのは、main の `D2ConnectionTests` が並びの最後の4つを `("d2", "d2-universal", "implement-agent", "implement-agent-universal")` と確かめるためである(`check_workflow.py` の注の「末尾へ足す」とは違う置き方)。
+  - R4L(#547)は `r4l`(`build` の後・4 機種・1 回目のビルドだけ・上限60分)と `r4l-universal`(`combine` の後・Mac 2 機種・署名後・上限55分)を足した。`distribution` の `needs` には入れない([R4Lの比較](#r4lの比較))。
+    - main `7937d33` にR4Lを足した後は、`REQUIRED_NATIVE_JOBS` が 32 個になった。`r4l`・`r4l-universal` は、`r4j` と同じ理由で `d2` の直前に置いた。
 
 #### 比較のジョブの2回目の比較をやめた(#516・2026-11-25 の記録)
 

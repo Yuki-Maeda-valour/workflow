@@ -41,6 +41,8 @@ python3 -B native/ci/build.py r4d2 --platform linux-x86_64
 - `r4a-rest-universal`: `combine`の後に、署名後のMac共通の`r4a_rest_contract`を、Intel/Apple Siliconの両CPUで専用比較します(署名し直しません)。
 - `r4c`: `build`の後に、同じ機種の2回のビルドの`adopt_candidate_contract`を、同じ番号の`diff_snapshot_contract`と組にして専用比較します(R4C)。Linux 2種・Mac 2種です。
 - `r4c-universal`: `combine`の後に、署名後のMac共通の`adopt_candidate_contract`を、Intel/Apple Siliconの両CPUで専用比較します(署名し直しません)。
+- `r4l`: `build`の後に、同じ機種の2回のビルドの`loop_startup_contract`が同じことを`cmp`で確かめてから、`1/`を専用比較します(R4L)。Linux 2種・Mac 2種です。
+- `r4l-universal`: `combine`の後に、署名後のMac共通の`loop_startup_contract`を、Intel/Apple Siliconの両CPUで専用比較します(署名し直しません)。
 - `package`: Linux 2 本と最終 Mac 1 本を集め、`make_dist.py` の検査を通して tar に包みます。
 - `d2`・`d2-universal`: D2(#542)の製品の実行ファイルでの比較の必須ジョブです([D2の節](#d2の必須比較製品の実行ファイル))。
 - `r4d1`: `build` の後の必須ジョブです。上限は 30 分です。次の比較のコマンドを `quality()` と同じ環境で流し、比較のテストがちょうど 1 件合格したことを確かめます。比較のテストには `#[ignore]` の印があり、通常の `cargo test` では流れません(結果は `ignored`)。
@@ -756,3 +758,46 @@ python3 -B native/ci/build.py r4j --platform linux-x86_64
 - ジョブの上限は 30 分です。式は `build.py` の `R4J_COMMAND` の横にあります: 比較 1 回の上限 20 分 + 準備とビルド約 7 分(R4U のジョブの全体が最も長い機械の 3 分 21 秒〈run 43157591744〉の約 2 倍の見込み。未確認)+ 余裕 3 分。
 - 実測(手元の Linux x86_64。CI の実測は PR の CI で記録する): `build.py r4j` の全体 2 分 51 秒(ビルドを含む。2026-11-28)、比較 2535 件(一致 2530・記録だけ 5)・163.5 秒。
 - `distribution` の `needs` には足しません(R4U・R4D-1 と同じ)。`check_workflow.py` は、操作の名前(`r4j`)・必須のジョブ・上限 30 分・比較の前の Python 3.10.11 を、既存の行を書き換えない r4j だけの行で確かめます(`test_native_ci.py` の `R4JConnectionTests`)。
+
+## R4Lの必須比較と検査用実行物
+
+#547のloop-startupの起動先の解決(旧`loop-startup.py`)は未登録・未配布です。検査用の入口は`loop_startup_contract`(cargoのexample)で、製品のCLIには登録しません。
+
+- 契約は [設計のR4L節](../../docs/design.md#loop-startupの起動先の解決r4l)、APIは [native/README.md](../README.md#loop-startupの起動先の解決r4l)、手順と件数は [testing.md](../../docs/testing.md#r4lの比較)にあります。
+
+```bash
+python3 -B native/ci/build.py r4l --platform linux-x86_64
+python3 -B native/ci/build.py r4l-universal --platform macos-arm64
+```
+
+比較器のファイルは次のとおりです。
+
+| ファイル | 役割 |
+|---|---|
+| `check_loop_startup.py` | 比較器。事例A〜Lの1464件を、旧版とRustで流して比べます |
+| `loop_startup_launch.py` | 起動の入口。標準入出力・上限・信号の扱い・環境を準備してから、対象へ`execve`します |
+| `loop_startup_trace.py` | `strace`の記録の読取りと、故障を入れる位置の計算 |
+| `loop_startup_hooks.py` | 旧版に、検査専用の差し込み(時計・故障・差し替え)を与える包み |
+| `loop_startup_probe.py` | 旧版の計装(刻みと、開いたfdの数の記録) |
+| `test_loop_startup.py` | 比較器自身の検査(89件) |
+| `loop_startup_fixtures/` | 固定期待・Macで飛ばす事例の一覧・要るfdの数・作り直しのスクリプト |
+
+- `quality()`は、`cargo test --locked -p dev-workflow-cli --example loop_startup_contract`を、取り込んだ部品の単体検査を外して実行します。外す名前は、`build.py`の`R4L_IMPORTED_SKIPS`の2つ(`r4g_support::`・`environment_guard::`)です。
+- Linux2種・Mac2種の`build`/`reproduce`は、`loop_startup_contract`を`CI_BINARIES`の1つとして各2回作り、tarに入れます。配布物には入りません。
+- 比較は`build`・`verify-universal`には入れず、必須の2ジョブで流します(2026-11-12 12:59の決定)。
+  - `r4l`: `build`の後に4機種で流します。2回のビルドが同じことを`same_builds`で確かめてから、`1/`だけを比べます。Linuxで`strace`が無ければ、`apt-get`で入れます。
+  - `r4l-universal`: `combine`の後にMac 2機種で流します。署名と2種類のCPUを確かめてから比べます。Linuxの名前を渡すと失敗します。
+  - どちらも、`actions/setup-python`の3.10.11の後に`build.py prepare`を流します。比較器は、自分を動かしたPythonで旧版を動かします。本家の3.10.11でなければ止まります。
+  - どちらも、比較器自身の検査を省かずに、1回だけ流します。
+- `distribution`の`needs`には足しません(S3D・R4C・S2Eと同じ)。必須のジョブの一覧(`REQUIRED_NATIVE_JOBS`)には足しました。
+- `check_workflow.py`は、2つのジョブの機種と`needs`(`R4L_JOBS`)・上限(`R4L_TIMEOUTS`)・比較の前のPython 3.10.11を確かめます。`test_native_ci.py`の`R4LConnectionTests`が、`build.py`の流れとワークフローの形を確かめます。
+- 上限は、`r4l`が60分、`r4l-universal`が55分です。比較器1回の上限(`R4L_TIMEOUT`)は2400秒(40分)です。
+  - 準備の見込み(`R4L_PREPARATION_MINUTES`)は、`r4l`が10分、`r4l-universal`が5分です。40分に足した値は50分と45分で、どちらもジョブの上限より小さいです。
+  - 手元のLinuxの実測は602秒、Macの見積りは約1530秒です(推測。CIでは未測定)。根拠は [testing.md](../../docs/testing.md#r4lの比較)にあります。
+- Macでは、固定の一覧(`mac-unsupported.json`)の376件を飛ばします。飛ばした事例が一覧とちょうど同じときだけ合格にし、成功に数えません。Linuxでは、未実施は0件が必須です。
+
+MacのCIで確かめることは次のとおりです(手元では確かめられていません)。
+
+- 2つのジョブが、上限の中で終わること。
+- パイプの`st_blksize`の値。比較器が始めに出力します。値は [testing.md](../../docs/testing.md#r4lの比較)に書きます。
+- fdの上限による未実施が0件であること。CIのMacのsoftの上限は10240(2026-11-30のNativeのrun 46405935880の、S2Eの比較器の記録)で、要る数の最大1540より大きいため、0件になる見込みです。
