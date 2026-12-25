@@ -355,3 +355,939 @@ pub const ALL: &[Site] = &[
     CLEANUP_RM,
     CLEANUP_NOTE,
 ];
+
+// ---- S3I-B: take ----
+// 行の字面は旧版のその行の先頭の 50 字ほど(単体テストが照らす)。
+pub const DEGRADE_ECHO: Site = site("degrade-echo", 353, "echo \"ERROR [$reason] $*\" >&2", true);
+pub const FAIL_CONFIG_ORIGIN_1: Site = site(
+    "fail-config-origin-1",
+    341,
+    "echo \"ERROR [internal] 設定の出典を安全に収集・保存できない: $deta",
+    true,
+);
+pub const FAIL_CONFIG_ORIGIN_2: Site = site(
+    "fail-config-origin-2",
+    342,
+    "echo \"NOTE: 選べる実行条件 1: その読み込み先が system 設定として読まれる",
+    true,
+);
+pub const FAIL_CONFIG_ORIGIN_3: Site = site(
+    "fail-config-origin-3",
+    343,
+    "echo \"NOTE: 選べる実行条件 2: 設定の読み込み先をすべて保持候補にできる Git ",
+    true,
+);
+pub const FAIL_CONFIG_ORIGIN_4: Site = site(
+    "fail-config-origin-4",
+    345,
+    "echo \"NOTE: 選べる実行条件 3: /etc/gitconfig などの system",
+    true,
+);
+pub const CLEANUP_MARK_LEFT: Site = site(
+    "cleanup-mark-left",
+    310,
+    "own) echo \"NOTE: 所属の印を消せずに残った(対応する記録は消したので、開始前の確",
+    true,
+);
+pub const CLEANUP_MARK_OTHER: Site = site(
+    "cleanup-mark-other",
+    311,
+    "*) echo \"NOTE: 所属の印の名前に、自分の印と確かめられないエントリが残った(消さな",
+    true,
+);
+pub const WRITE_GENERATED: Site = site(
+    "write-generated",
+    763,
+    "printf '%s' \"$content\" >\"$target\"",
+    false,
+);
+pub const INIT_PARSER_CONFIG: Site = site(
+    "init-parser-config",
+    778,
+    ": >\"$CONFIG_PARSE_CWD/repo.git/config\" || return",
+    false,
+);
+pub const INIT_PARSER_HEAD: Site = site(
+    "init-parser-head",
+    779,
+    "printf 'ref: refs/heads/guard\\n' >\"$CONFIG_PARSE",
+    false,
+);
+pub const PROBE_DEPTH_TEST: Site = site(
+    "probe-depth-test",
+    791,
+    "[ \"${CONFIG_DEPTH_PROBED:-0}\" -eq 0 ] || return 0",
+    false,
+);
+pub const PROBE_DEPTH_FIRST: Site = site(
+    "probe-depth-first",
+    803,
+    "if isolated_config_git config --file \"$CONFIG_PA",
+    false,
+);
+pub const PROBE_DEPTH_SECOND: Site = site(
+    "probe-depth-second",
+    815,
+    "isolated_config_git config --file \"$CONFIG_PARSE",
+    false,
+);
+pub const PROBE_DEPTH_CAT: Site = site(
+    "probe-depth-cat",
+    816,
+    "[ \"$(cat \"$WORK/depth.out\")\" = reached ] || retu",
+    false,
+);
+pub const HELD_BRANCH_CAT: Site = site(
+    "held-branch-cat",
+    833,
+    "raw=\"$(cat -- \"$p\")\" || return 1",
+    false,
+);
+pub const EDGE_ACTIVE_GIT: Site = site(
+    "edge-active-git",
+    868,
+    "if isolated_config_git config --file \"$CONFIG_PA",
+    false,
+);
+pub const EDGE_ACTIVE_CAT: Site = site(
+    "edge-active-cat",
+    870,
+    "0) [ \"$(cat \"$WORK/condition.out\")\" = active ] |",
+    false,
+);
+pub const PLAN_HEAD: Site = site(
+    "plan-head",
+    883,
+    "printf 'ref: %s\\n' \"$CONFIG_BRANCH\" >\"$CONFIG_PA",
+    false,
+);
+pub const DRAIN_CANDIDATE: Site = site(
+    "drain-candidate",
+    1101,
+    "printf 'candidate\\t%s\\n' \"$(path_field \"$p\")\" >>",
+    false,
+);
+pub const ADMIN_READ_CAT: Site = site(
+    "admin-read-cat",
+    1124,
+    "ADMIN_TEXT=\"$(cat -- \"$p\")\" || return 1",
+    false,
+);
+pub const RESOLVE_CHILD_CAT: Site = site(
+    "resolve-child-cat",
+    1133,
+    "reserve_config_read \"$entry\" || return 1; raw=\"$",
+    false,
+);
+pub const MODULES_CAT: Site = site(
+    "modules-cat",
+    1186,
+    "[ \"$(cat \"$WORK/blob-type\")\" = blob ] || return ",
+    false,
+);
+pub const SELECT_TREE_TRUNCATE: Site = site(
+    "select-tree-truncate",
+    1239,
+    "tree=\"$WORK/context-$id-tree.z\"; : >\"$tree\"",
+    false,
+);
+pub const CONTEXT_SAVE_HEADER: Site = site(
+    "context-save-header",
+    1289,
+    "printf 'context-plan-v1\\n' >\"$out\" || return 1",
+    false,
+);
+pub const CONTEXT_SAVE_ROW: Site = site(
+    "context-save-row",
+    1291,
+    "printf 'context\\t%s\\t%s\\t%s\\t%s\\t%s\\t%s\\t%s\\t%s",
+    false,
+);
+pub const CONTEXT_SAVE_ROOT: Site = site(
+    "context-save-root",
+    1299,
+    "printf 'root\\t%s\\t%s\\n' \"$pair\" \"$(path_field \"$",
+    false,
+);
+pub const VALIDATE_FORMATS_GIT: Site = site(
+    "validate-formats-git",
+    1376,
+    "env -u GIT_OBJECT_DIRECTORY -u GIT_ALTERNATE_OBJ",
+    false,
+);
+pub const VALIDATE_FORMATS_CAT: Site = site(
+    "validate-formats-cat",
+    1377,
+    "case \"$(cat \"$WORK/context-format\")\" in true|fal",
+    false,
+);
+pub const CONTEXTS_TRUNCATE: Site = site(
+    "contexts-truncate",
+    1411,
+    ": >\"$out/6-contexts.txt\" || return 1",
+    false,
+);
+pub const CONTEXTS_CONTEXT: Site = site(
+    "contexts-context",
+    1414,
+    "printf 'context\\t%s\\n' \"$(path_field \"${CTX_WT[$",
+    false,
+);
+pub const CONTEXTS_HEAD: Site = site(
+    "contexts-head",
+    1415,
+    "printf 'head\\t%s\\n' \"${CTX_HEAD[$id]}\" >>\"$out/6",
+    false,
+);
+pub const CONTEXTS_INDEX: Site = site(
+    "contexts-index",
+    1418,
+    "printf 'index\\t%s\\n' \"$hash\" >>\"$out/6-contexts.",
+    false,
+);
+pub const CONTEXTS_HASH_OBJECT: Site = site(
+    "contexts-hash-object",
+    1422,
+    "base=\"$(context_real_git \"$id\" hash-object -t tr",
+    false,
+);
+pub const CONTEXTS_DIFF: Site = site(
+    "contexts-diff",
+    1426,
+    "context_real_git \"$id\" \"${DIFF_CFG[@]}\" diff --b",
+    false,
+);
+pub const CONTEXTS_DIFF_ROW: Site = site(
+    "contexts-diff-row",
+    1427,
+    "hash=\"$(sha256_file \"$file\")\" || return 1; print",
+    false,
+);
+pub const CONTEXTS_STATUS: Site = site(
+    "contexts-status",
+    1430,
+    "context_real_git \"$id\" -c core.ignoreStat=false ",
+    false,
+);
+pub const CONTEXTS_STATUS_ROW: Site = site(
+    "contexts-status-row",
+    1431,
+    "hash=\"$(sha256_file \"$file\")\" || return 1; print",
+    false,
+);
+pub const CONFIG_ENV_ROW: Site = site(
+    "config-env-row",
+    1497,
+    "printf 'env\\t%s\\t%s\\t%s\\n' \"$name\" \"$state\" \"$(s",
+    false,
+);
+pub const CANDIDATE_ROW: Site = site(
+    "candidate-row",
+    1515,
+    "if [ \"$ORIGIN_MODE\" = take ]; then printf '%s\\n'",
+    false,
+);
+pub const BOUNDED_TRUNCATE: Site = site(
+    "bounded-truncate",
+    1681,
+    ": >\"$out\" || { rm -f -- \"$fifo\"; return 125; }",
+    false,
+);
+pub const BOUNDED_SELECTOR: Site = site(
+    "bounded-selector",
+    1683,
+    "( selector_git_raw \"$@\" >\"$fifo\" 2>/dev/null ) &",
+    false,
+);
+pub const BOUNDED_ISOLATED: Site = site(
+    "bounded-isolated",
+    1685,
+    "( isolated_config_git \"$@\" >\"$fifo\" 2>/dev/null ",
+    false,
+);
+pub const BOUNDED_EFFECTIVE: Site = site(
+    "bounded-effective",
+    1687,
+    "( git \"${GIT_PRE[@]}\" -C \"$TOP\" \"$@\" >\"$fifo\" 2>",
+    false,
+);
+pub const BOUNDED_OPEN: Site = site(
+    "bounded-open",
+    1692,
+    "exec 6<\"$fifo\" || { kill \"$writer\" 2>/dev/null |",
+    false,
+);
+pub const BOUNDED_DD: Site = site(
+    "bounded-dd",
+    1704,
+    "dd bs=\"$bs\" count=\"$count\" <&6 >>\"$out\" 2>/dev/n",
+    false,
+);
+pub const BOUNDED_PROBE: Site = site(
+    "bounded-probe",
+    1710,
+    "if [ \"$rc\" -eq 0 ]; then dd bs=1 count=1 <&6 >\"$",
+    false,
+);
+pub const INCLUDE_KEYS_LOOP: Site = Site {
+    name: "include-keys-loop",
+    line: 1718,
+    err_line: 1741,
+    text: "parse_candidate_includes() { # $1=通常ファイル $2=経路上の",
+    errexit: false,
+};
+pub const ROOTS_GIT_PATH_CONFIG: Site = site(
+    "roots-git-path-config",
+    1781,
+    "capture_path git \"${GIT_PRE[@]}\" -C \"$TOP\" rev-p",
+    false,
+);
+pub const ROOTS_GIT_PATH_WORKTREE: Site = site(
+    "roots-git-path-worktree",
+    1783,
+    "rc=0; capture_path git \"${GIT_PRE[@]}\" -C \"$TOP\"",
+    false,
+);
+pub const ROOTS_COMMON_DIR: Site = site(
+    "roots-common-dir",
+    1785,
+    "rc=0; capture_path git \"${GIT_PRE[@]}\" -C \"$TOP\"",
+    false,
+);
+pub const ROOTS_GIT_DIR: Site = site(
+    "roots-git-dir",
+    1787,
+    "rc=0; capture_path git \"${GIT_PRE[@]}\" -C \"$TOP\"",
+    false,
+);
+pub const ROOTS_PLAN_ADMIN: Site = site(
+    "roots-plan-admin",
+    1790,
+    "printf 'plan-admin\\t%s\\t%s\\n' \"$(path_field \"$gi",
+    false,
+);
+pub const ROOTS_NOSYSTEM_BOOL: Site = site(
+    "roots-nosystem-bool",
+    1807,
+    "if bool=\"$(env -u GIT_CONFIG -u GIT_CONFIG_GLOBA",
+    false,
+);
+pub const ROOTS_VAR_SYSTEM: Site = site(
+    "roots-var-system",
+    1814,
+    "rc=0; capture_path git \"${GIT_PRE[@]}\" -C \"$TOP\"",
+    false,
+);
+pub const ROOTS_VERSION: Site = site(
+    "roots-version",
+    1824,
+    "rc=0; capture_path git \"${GIT_PRE[@]}\" -C \"$TOP\"",
+    false,
+);
+pub const ROOTS_MAN_PATH: Site = site(
+    "roots-man-path",
+    1830,
+    "rc=0; capture_path git \"${GIT_PRE[@]}\" -C \"$TOP\"",
+    false,
+);
+pub const CONFIG_RECORD_HEADER: Site = site(
+    "config-record-header",
+    1885,
+    "printf 'config-origins-v3\\n' >\"$CONFIG_RECORD\" |",
+    false,
+);
+pub const CONFIG_ADD_ROOTS: Site = site(
+    "config-add-roots",
+    1889,
+    "add_config_roots >>\"$CONFIG_RECORD\" || return 1",
+    false,
+);
+pub const CONFIG_PLAN_ROOT: Site = site(
+    "config-plan-root",
+    1893,
+    "printf 'plan-root\\t%s\\n' \"$(path_field \"${CONFIG",
+    false,
+);
+pub const CONFIG_CANDIDATE: Site = site(
+    "config-candidate",
+    1898,
+    "printf 'candidate\\t%s\\n' \"$(path_field \"$p\")\" >>",
+    false,
+);
+pub const META_HOOKS_PATH: Site = site(
+    "meta-hooks-path",
+    1981,
+    "printf 'hooks-path\\t%s\\n' \"$(path_field \"$hp\")\"",
+    false,
+);
+pub const META_HOOKS_REAL: Site = site(
+    "meta-hooks-real",
+    1982,
+    "printf 'hooks-real\\t%s\\n' \"$(path_field \"$hreal\"",
+    false,
+);
+pub const META_HOOKS_DIGEST: Site = site(
+    "meta-hooks-digest",
+    1983,
+    "printf 'hooks-digest\\t%s\\n' \"$hdig\"",
+    false,
+);
+pub const META_CONFIG_PATH: Site = site(
+    "meta-config-path",
+    1994,
+    "printf 'config-path\\t%s\\n' \"$(path_field \"$2\")\"",
+    false,
+);
+pub const META_CONFIG_DIGEST: Site = site(
+    "meta-config-digest",
+    1995,
+    "printf 'config-digest\\t%s\\n' \"$config_digest\"",
+    false,
+);
+pub const META_CONFIG_WORKTREE_PATH: Site = site(
+    "meta-config-worktree-path",
+    1996,
+    "printf 'config-worktree-path\\t%s\\n' \"$(path_fiel",
+    false,
+);
+pub const META_CONFIG_WORKTREE_DIGEST: Site = site(
+    "meta-config-worktree-digest",
+    1997,
+    "printf 'config-worktree-digest\\t%s\\n' \"$config_w",
+    false,
+);
+pub const GIT_PATH_HOOKS: Site = site(
+    "git-path-hooks",
+    2055,
+    "capture_path git \"${GIT_PRE_HOOKS[@]}\" rev-parse",
+    false,
+);
+pub const GIT_PATH_STD: Site = site(
+    "git-path-std",
+    2057,
+    "capture_path git \"${GIT_PRE[@]}\" rev-parse $fmt ",
+    false,
+);
+pub const COLLECT_HEAD: Site = site(
+    "collect-head",
+    2079,
+    "head=\"$(git \"${GIT_PRE[@]}\" rev-parse --verify -",
+    false,
+);
+pub const COLLECT_LS_FILES: Site = site(
+    "collect-ls-files",
+    2089,
+    "if ! git \"${GIT_PRE[@]}\" ls-files -s -z >\"$WORK/",
+    false,
+);
+pub const COLLECT_UPDATE_INDEX: Site = site(
+    "collect-update-index",
+    2094,
+    "if ! GIT_INDEX_FILE=\"$WORK/index.tmp\" git \"${GIT",
+    false,
+);
+pub const COLLECT_WRITE_TREE: Site = site(
+    "collect-write-tree",
+    2099,
+    "tree=\"$(GIT_INDEX_FILE=\"$WORK/index.tmp\" git \"${",
+    false,
+);
+pub const COLLECT_LS_UNMERGED: Site = site(
+    "collect-ls-unmerged",
+    2102,
+    "if ! git \"${GIT_PRE[@]}\" ls-files -u -z >\"$WORK/",
+    false,
+);
+pub const COLLECT_SYMBOLIC_REF: Site = site(
+    "collect-symbolic-ref",
+    2114,
+    "branch=\"$(git \"${GIT_PRE[@]}\" symbolic-ref -q HE",
+    false,
+);
+pub const COLLECT_FOR_EACH_REF: Site = site(
+    "collect-for-each-ref",
+    2121,
+    "if ! git \"${GIT_PRE[@]}\" for-each-ref --format='",
+    false,
+);
+pub const COLLECT_META_BLOCK: Site = Site {
+    name: "collect-meta-block",
+    line: 2070,
+    err_line: 2131,
+    text: "collect_git() { # $1=出力先ディレクトリ $2=take|compare →",
+    errexit: false,
+};
+pub const META_TOPLEVEL: Site = site(
+    "meta-toplevel",
+    2134,
+    "printf 'toplevel\\t%s\\n' \"$(path_field \"$TOP\")\"",
+    false,
+);
+pub const META_CWD: Site = site(
+    "meta-cwd",
+    2135,
+    "printf 'cwd\\t%s\\n' \"$(path_field \"$CWD_PHYS\")\"",
+    false,
+);
+pub const META_EXCLUDE: Site = site(
+    "meta-exclude",
+    2136,
+    "printf 'exclude\\t%s\\n' \"$(path_field \"$EXCL\")\"",
+    false,
+);
+pub const META_HEAD: Site = site("meta-head", 2137, "printf 'head\\t%s\\n' \"$head\"", false);
+pub const META_INDEX_TREE: Site = site(
+    "meta-index-tree",
+    2138,
+    "printf 'index-tree\\t%s\\n' \"$tree\"",
+    false,
+);
+pub const META_BRANCH: Site = site(
+    "meta-branch",
+    2139,
+    "printf 'branch\\t%s\\n' \"$branch\"",
+    false,
+);
+pub const META_REF: Site = site(
+    "meta-ref",
+    2141,
+    "while IFS= read -r line; do printf 'ref\\t%s\\n' \"",
+    false,
+);
+pub const COLLECT_HASH_OBJECT: Site = site(
+    "collect-hash-object",
+    2146,
+    "if [ \"$head\" = \"(HEAD 無し)\" ]; then reserve_confi",
+    false,
+);
+pub const COLLECT_DIFF: Site = site(
+    "collect-diff",
+    2149,
+    "if ! git \"${GIT_PRE[@]}\" \"${DIFF_CFG[@]}\" diff -",
+    false,
+);
+pub const COLLECT_STATUS: Site = site(
+    "collect-status",
+    2155,
+    "if ! GIT_OPTIONAL_LOCKS=0 git \"${GIT_PRE[@]}\" -c",
+    false,
+);
+pub const COLLECT_STASH_VERIFY: Site = site(
+    "collect-stash-verify",
+    2162,
+    "git \"${GIT_PRE[@]}\" rev-parse --verify --quiet r",
+    false,
+);
+pub const COLLECT_STASH_REFLOG: Site = site(
+    "collect-stash-reflog",
+    2166,
+    "if ! git \"${GIT_PRE[@]}\" reflog show --format='%",
+    false,
+);
+pub const COLLECT_STASH_NONE: Site = site(
+    "collect-stash-none",
+    2169,
+    "1) printf 'stash 無し\\n' >\"$out/5-stash.txt\" || { ",
+    false,
+);
+pub const UNTRACKED_LS_FILES: Site = site(
+    "untracked-ls-files",
+    2180,
+    "if ! git \"${GIT_PRE[@]}\" ls-files -o --exclude-s",
+    false,
+);
+pub const UNTRACKED_SELECT_LOOP: Site = Site {
+    name: "untracked-select-loop",
+    line: 2177,
+    err_line: 2182,
+    text: "enumerate_untracked() {",
+    errexit: false,
+};
+pub const UNTRACKED_SORT: Site = site(
+    "untracked-sort",
+    2187,
+    "if ! LC_ALL=C sort -z <\"$WORK/untracked.sel.z\" >\"$out\"",
+    false,
+);
+pub const ROW_CP_LINK: Site = site(
+    "row-cp-link",
+    2210,
+    "if [ \"$how\" = take ] && ! cp -a -- \"$p\" \"$dest\" ",
+    false,
+);
+pub const ROW_CP_FILE: Site = site(
+    "row-cp-file",
+    2218,
+    "if ! cp -a -- \"$p\" \"$dest\" 2>/dev/null; then rm ",
+    false,
+);
+pub const OWNER_COMMON_DIR: Site = site(
+    "owner-common-dir",
+    2379,
+    "capture_path git \"${GIT_PRE[@]}\" -C \"$TOP\" rev-p",
+    true,
+);
+pub const DROP_MARK_OWN: Site = site(
+    "drop-mark-own",
+    2438,
+    "echo \"ERROR [internal] 所属の印を消せない($1。外部委託を行わない): ",
+    true,
+);
+pub const DROP_MARK_OTHER: Site = site(
+    "drop-mark-other",
+    2441,
+    "echo \"ERROR [internal] 所属の印の名前に、自分の印でないエントリが在る($",
+    true,
+);
+pub const DROP_MARK_UNKNOWN: Site = site(
+    "drop-mark-unknown",
+    2444,
+    "echo \"ERROR [internal] 所属の印を消せたか確かめられない($1。外部委託を",
+    true,
+);
+pub const DROP_MARK_NOTE: Site = site(
+    "drop-mark-note",
+    2449,
+    "echo \"NOTE: 所属の印を書けない: $1\" >&2",
+    true,
+);
+pub const WRITE_MARK_SKIP: Site = site(
+    "write-mark-skip",
+    2454,
+    "if [ -n \"$OWNER_SKIP\" ]; then echo \"NOTE: 所属の印を書",
+    true,
+);
+pub const WRITE_MARK_GID: Site = site(
+    "write-mark-gid",
+    2458,
+    "if [[ ! $gid =~ $id_re ]]; then echo \"NOTE: 所属の印",
+    true,
+);
+pub const WRITE_MARK_HEX: Site = site(
+    "write-mark-hex",
+    2462,
+    "echo \"NOTE: 所属の印を書けない: パスを 16 進にできない\" >&2",
+    true,
+);
+pub const WRITE_MARK_PRINTF: Site =
+    site("write-mark-printf", 2467, "printf 'version\\t1\\n'", false);
+pub const WRITE_MARK_PRINTF_2: Site = site(
+    "write-mark-printf-2",
+    2468,
+    "printf 'guard_dev\\t%s\\nguard_ino\\t%s\\n' \"${gid%%",
+    false,
+);
+pub const WRITE_MARK_PRINTF_3: Site = site(
+    "write-mark-printf-3",
+    2469,
+    "printf 'top\\t%s\\ntop_dev\\t%s\\ntop_ino\\t%s\\n' \"$h",
+    false,
+);
+pub const WRITE_MARK_PRINTF_4: Site = site(
+    "write-mark-printf-4",
+    2470,
+    "printf 'common\\t%s\\ncommon_dev\\t%s\\ncommon_ino\\t",
+    false,
+);
+pub const WRITE_MARK_PRINTF_5: Site = site(
+    "write-mark-printf-5",
+    2471,
+    "printf 'taskdir\\t%s\\ntaskdir_dev\\t%s\\ntaskdir_in",
+    false,
+);
+pub const WRITE_MARK_PRINTF_6: Site = site(
+    "write-mark-printf-6",
+    2472,
+    "printf 'tmpdir\\t%s\\n' \"$hex_tmpdir\"",
+    false,
+);
+pub const WRITE_MARK_TEMP: Site = site(
+    "write-mark-temp",
+    2475,
+    "echo \"NOTE: 所属の印を書けない: 一時ファイルを書けない\" >&2",
+    true,
+);
+pub const WRITE_MARK_SIZE: Site = site(
+    "write-mark-size",
+    2482,
+    "echo \"NOTE: 所属の印を書けない: 64 KiB を超える\" >&2",
+    true,
+);
+pub const WRITE_MARK_EXISTS: Site = site(
+    "write-mark-exists",
+    2491,
+    "echo \"NOTE: 所属の印を書けない: 印の名前に既にエントリが在る: $(path_fi",
+    true,
+);
+pub const WRITE_MARK_ID: Site = site(
+    "write-mark-id",
+    2499,
+    "echo \"NOTE: 所属の印を書けない: 一時ファイルの番号を求められない\" >&2",
+    true,
+);
+pub const TAKE_TOPLEVEL: Site = site(
+    "take-toplevel",
+    2555,
+    "capture_path git \"${GIT_PRE[@]}\" -C \"$CWD\" rev-p",
+    true,
+);
+pub const TAKE_CHMOD: Site = site("take-chmod", 2572, "chmod 700 \"$NEW_STATE\"", true);
+pub const TAKE_MKDIR: Site = site(
+    "take-mkdir",
+    2574,
+    "mkdir -- \"$WORK\" \"$NEW_STATE/snapshot\" \"$NEW_STA",
+    true,
+);
+pub const TAKE_TASKMD_TXT: Site = Site {
+    name: "take-taskmd-txt",
+    line: 2545,
+    err_line: 2596,
+    text: "cmd_take() {",
+    errexit: true,
+};
+pub const TAKE_TASKMD_SELECTED: Site = site(
+    "take-taskmd-selected",
+    2598,
+    "printf 'selected\\t%s\\n' \"$(path_field \"$TASKMD_S",
+    true,
+);
+pub const TAKE_TASKMD_REAL: Site = site(
+    "take-taskmd-real",
+    2599,
+    "printf 'real\\t%s\\n' \"$(path_field \"$TASKMD_REAL\"",
+    true,
+);
+pub const TAKE_TASKMD_KIND: Site = site(
+    "take-taskmd-kind",
+    2600,
+    "printf 'kind\\t%s\\n' \"$TASKMD_KIND\"",
+    true,
+);
+pub const TAKE_CD: Site = site("take-cd", 2603, "CDPATH= cd -P -- \"$TOP\"", true);
+pub const TAKE_LIMIT_LOOP: Site = Site {
+    name: "take-limit-loop",
+    line: 2545,
+    err_line: 2619,
+    text: "cmd_take() {",
+    errexit: true,
+};
+pub const TAKE_CP_TASKMD: Site = site(
+    "take-cp-taskmd",
+    2636,
+    "if cp -a -- \"$TASKMD_REAL\" \"$NEW_STATE/taskmd-bo",
+    false,
+);
+pub const TAKE_MANIFEST_T: Site = site(
+    "take-manifest-t",
+    2647,
+    "printf '%s\\t%s\\t%s\\t%s\\n' \"$t_kind\" \"$t_mode\" \"$",
+    true,
+);
+pub const TAKE_BACKUP_LOOP: Site = Site {
+    name: "take-backup-loop",
+    line: 2545,
+    err_line: 2647,
+    text: "cmd_take() {",
+    errexit: true,
+};
+pub const TAKE_MANIFEST_ROW: Site = site(
+    "take-manifest-row",
+    2651,
+    "printf '%s\\t%s\\t%s\\t%s\\n' \"$ROW_KIND\" \"$ROW_MODE",
+    true,
+);
+pub const TAKE_UNREADABLE_NOTE: Site = site(
+    "take-unreadable-note",
+    2654,
+    "echo \"NOTE: unreadable $pf\" >&2",
+    true,
+);
+pub const TAKE_RM_WORK: Site = site("take-rm-work", 2659, "rm -rf -- \"$WORK\"", true);
+pub const TAKE_OUT_STATE: Site = site(
+    "take-out-state",
+    2665,
+    "printf 'STATE_DIR=%s\\n' \"$(path_field \"$NEW_STAT",
+    true,
+);
+pub const TAKE_OUT_MANIFEST: Site = site(
+    "take-out-manifest",
+    2666,
+    "printf 'MANIFEST_SHA256=%s\\n' \"$man_sha\"",
+    true,
+);
+pub const TAKE_OUT_SNAPSHOT: Site = site(
+    "take-out-snapshot",
+    2667,
+    "printf 'SNAPSHOT_SHA256=%s\\n' \"$snap_sha\"",
+    true,
+);
+pub const TAKE_OUT_ENTRIES: Site = site(
+    "take-out-entries",
+    2668,
+    "printf 'ENTRIES=%s\\n' \"$n_ent\"",
+    true,
+);
+pub const TAKE_OUT_BYTES: Site = site(
+    "take-out-bytes",
+    2669,
+    "printf 'BYTES=%s\\n' \"$total\"",
+    true,
+);
+pub const TAKE_OUT_UNREADABLE: Site = site(
+    "take-out-unreadable",
+    2670,
+    "printf 'UNREADABLE=%s\\n' \"$unreadable\"",
+    true,
+);
+pub const TAKE_OUT_TASKMD: Site = site(
+    "take-out-taskmd",
+    2671,
+    "printf 'TASKMD_REAL=%s\\n' \"$(path_field \"$TASKMD",
+    true,
+);
+pub const TAKE_OUT_MARK: Site = site(
+    "take-out-mark",
+    2672,
+    "printf 'OWNER_MARK=%s\\n' \"$OWNER_MARK\"",
+    true,
+);
+
+/// take の表の全部(単体テストが旧版の行と照らす)。
+pub const TAKE_ALL: &[Site] = &[
+    DEGRADE_ECHO,
+    FAIL_CONFIG_ORIGIN_1,
+    FAIL_CONFIG_ORIGIN_2,
+    FAIL_CONFIG_ORIGIN_3,
+    FAIL_CONFIG_ORIGIN_4,
+    CLEANUP_MARK_LEFT,
+    CLEANUP_MARK_OTHER,
+    WRITE_GENERATED,
+    INIT_PARSER_CONFIG,
+    INIT_PARSER_HEAD,
+    PROBE_DEPTH_TEST,
+    PROBE_DEPTH_FIRST,
+    PROBE_DEPTH_SECOND,
+    PROBE_DEPTH_CAT,
+    HELD_BRANCH_CAT,
+    EDGE_ACTIVE_GIT,
+    EDGE_ACTIVE_CAT,
+    PLAN_HEAD,
+    DRAIN_CANDIDATE,
+    ADMIN_READ_CAT,
+    RESOLVE_CHILD_CAT,
+    MODULES_CAT,
+    SELECT_TREE_TRUNCATE,
+    CONTEXT_SAVE_HEADER,
+    CONTEXT_SAVE_ROW,
+    CONTEXT_SAVE_ROOT,
+    VALIDATE_FORMATS_GIT,
+    VALIDATE_FORMATS_CAT,
+    CONTEXTS_TRUNCATE,
+    CONTEXTS_CONTEXT,
+    CONTEXTS_HEAD,
+    CONTEXTS_INDEX,
+    CONTEXTS_HASH_OBJECT,
+    CONTEXTS_DIFF,
+    CONTEXTS_DIFF_ROW,
+    CONTEXTS_STATUS,
+    CONTEXTS_STATUS_ROW,
+    CONFIG_ENV_ROW,
+    CANDIDATE_ROW,
+    BOUNDED_TRUNCATE,
+    BOUNDED_SELECTOR,
+    BOUNDED_ISOLATED,
+    BOUNDED_EFFECTIVE,
+    BOUNDED_OPEN,
+    BOUNDED_DD,
+    BOUNDED_PROBE,
+    INCLUDE_KEYS_LOOP,
+    ROOTS_GIT_PATH_CONFIG,
+    ROOTS_GIT_PATH_WORKTREE,
+    ROOTS_COMMON_DIR,
+    ROOTS_GIT_DIR,
+    ROOTS_PLAN_ADMIN,
+    ROOTS_NOSYSTEM_BOOL,
+    ROOTS_VAR_SYSTEM,
+    ROOTS_VERSION,
+    ROOTS_MAN_PATH,
+    CONFIG_RECORD_HEADER,
+    CONFIG_ADD_ROOTS,
+    CONFIG_PLAN_ROOT,
+    CONFIG_CANDIDATE,
+    META_HOOKS_PATH,
+    META_HOOKS_REAL,
+    META_HOOKS_DIGEST,
+    META_CONFIG_PATH,
+    META_CONFIG_DIGEST,
+    META_CONFIG_WORKTREE_PATH,
+    META_CONFIG_WORKTREE_DIGEST,
+    GIT_PATH_HOOKS,
+    GIT_PATH_STD,
+    COLLECT_HEAD,
+    COLLECT_LS_FILES,
+    COLLECT_UPDATE_INDEX,
+    COLLECT_WRITE_TREE,
+    COLLECT_LS_UNMERGED,
+    COLLECT_SYMBOLIC_REF,
+    COLLECT_FOR_EACH_REF,
+    COLLECT_META_BLOCK,
+    META_TOPLEVEL,
+    META_CWD,
+    META_EXCLUDE,
+    META_HEAD,
+    META_INDEX_TREE,
+    META_BRANCH,
+    META_REF,
+    COLLECT_HASH_OBJECT,
+    COLLECT_DIFF,
+    COLLECT_STATUS,
+    COLLECT_STASH_VERIFY,
+    COLLECT_STASH_REFLOG,
+    COLLECT_STASH_NONE,
+    UNTRACKED_LS_FILES,
+    UNTRACKED_SELECT_LOOP,
+    UNTRACKED_SORT,
+    ROW_CP_LINK,
+    ROW_CP_FILE,
+    OWNER_COMMON_DIR,
+    DROP_MARK_OWN,
+    DROP_MARK_OTHER,
+    DROP_MARK_UNKNOWN,
+    DROP_MARK_NOTE,
+    WRITE_MARK_SKIP,
+    WRITE_MARK_GID,
+    WRITE_MARK_HEX,
+    WRITE_MARK_PRINTF,
+    WRITE_MARK_PRINTF_2,
+    WRITE_MARK_PRINTF_3,
+    WRITE_MARK_PRINTF_4,
+    WRITE_MARK_PRINTF_5,
+    WRITE_MARK_PRINTF_6,
+    WRITE_MARK_TEMP,
+    WRITE_MARK_SIZE,
+    WRITE_MARK_EXISTS,
+    WRITE_MARK_ID,
+    TAKE_TOPLEVEL,
+    TAKE_CHMOD,
+    TAKE_MKDIR,
+    TAKE_TASKMD_TXT,
+    TAKE_TASKMD_SELECTED,
+    TAKE_TASKMD_REAL,
+    TAKE_TASKMD_KIND,
+    TAKE_CD,
+    TAKE_LIMIT_LOOP,
+    TAKE_CP_TASKMD,
+    TAKE_MANIFEST_T,
+    TAKE_BACKUP_LOOP,
+    TAKE_MANIFEST_ROW,
+    TAKE_UNREADABLE_NOTE,
+    TAKE_RM_WORK,
+    TAKE_OUT_STATE,
+    TAKE_OUT_MANIFEST,
+    TAKE_OUT_SNAPSHOT,
+    TAKE_OUT_ENTRIES,
+    TAKE_OUT_BYTES,
+    TAKE_OUT_UNREADABLE,
+    TAKE_OUT_TASKMD,
+    TAKE_OUT_MARK,
+];

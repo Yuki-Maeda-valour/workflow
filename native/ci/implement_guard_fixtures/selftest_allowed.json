@@ -126,17 +126,578 @@
  },
  {
   "case": "P8",
-  "line": "cleanup で属性だけ取れない: exit 20(実際: 0 / 期待: 20)",
-  "reason": "BASH_ENV: 2026-11-11 22:31 の決定で効果を再現しない(cleanup の部分)"
- },
- {
-  "case": "P8",
   "line": "cleanup で属性だけ取れない: ERROR を出す(stderr に無い: ERROR [internal] 保護領域は消したが、所属の印が残ったか確かめられない)",
-  "reason": "BASH_ENV: 2026-11-11 22:31 の決定で効果を再現しない(cleanup の部分)"
+  "reason": "BASH_ENV: 2026-11-11 22:31 の決定で効果を再現しない(cleanup の部分)",
+  "watch": [
+   "case:子の環境:BASH_ENV を渡しても読まない(Rust だけを確かめる)"
+  ]
  },
  {
   "case": "P8",
   "line": "cleanup で属性だけ取れない: 印は残る(消せたと言わない)",
-  "reason": "BASH_ENV: 2026-11-11 22:31 の決定で効果を再現しない(cleanup の部分)"
+  "reason": "BASH_ENV: 2026-11-11 22:31 の決定で効果を再現しない(cleanup の部分)",
+  "watch": [
+   "case:子の環境:BASH_ENV を渡しても読まない(Rust だけを確かめる)"
+  ]
+ },
+ {
+  "case": "P2",
+  "line": "印の名前にフォルダ: STATE_DIR は決めた名前(stdout に行が無い: STATE_DIR=<STATE>/dev-workflow/selftest-guard-<XXXXXX>/dev-workflow/guard-p2dir)",
+  "reason": "外部の道具(2026-11-11 23:19・S3I-B #475 の決定の表): selftest の mktemp のモック(fixedtmp)は Rust の take に効かない(記録の名前を決められない)",
+  "watch": [
+   "expected:expected_old_take.json:faults:fault=印の名前にフォルダ",
+   "expected:expected_old_take.json:faults:fault=印の名前にリンク",
+   "rust-test:take_faults_match_the_measured_old_version"
+  ]
+ },
+ {
+  "case": "P2",
+  "line": "印の名前にフォルダ: OWNER_MARK=no(stdout に行が無い: OWNER_MARK=no)",
+  "reason": "外部の道具(2026-11-11 23:19・S3I-B #475 の決定の表): selftest の mktemp のモック(fixedtmp)は Rust の take に効かない(記録の名前を決められない)",
+  "watch": [
+   "expected:expected_old_take.json:faults:fault=印の名前にフォルダ",
+   "expected:expected_old_take.json:faults:fault=印の名前にリンク",
+   "rust-test:take_faults_match_the_measured_old_version"
+  ]
+ },
+ {
+  "case": "P2",
+  "line": "印の名前にフォルダ: NOTE を出す(stderr に無い: NOTE: 所属の印を書けない:)",
+  "reason": "外部の道具(2026-11-11 23:19・S3I-B #475 の決定の表): selftest の mktemp のモック(fixedtmp)は Rust の take に効かない(記録の名前を決められない)",
+  "watch": [
+   "expected:expected_old_take.json:faults:fault=印の名前にフォルダ",
+   "expected:expected_old_take.json:faults:fault=印の名前にリンク",
+   "rust-test:take_faults_match_the_measured_old_version"
+  ]
+ },
+ {
+  "case": "P2",
+  "line": "印の名前にフォルダ: cleanup は exit 0(実際: 2 / 期待: 0)",
+  "reason": "外部の道具(2026-11-11 23:19・S3I-B #475 の決定の表): selftest の mktemp のモック(fixedtmp)は Rust の take に効かない(記録の名前を決められない)",
+  "watch": [
+   "expected:expected_old_take.json:faults:fault=印の名前にフォルダ",
+   "expected:expected_old_take.json:faults:fault=印の名前にリンク",
+   "rust-test:take_faults_match_the_measured_old_version"
+  ]
+ },
+ {
+  "case": "P2",
+  "line": "印の名前にフォルダを指すリンク: OWNER_MARK=no(stdout に行が無い: OWNER_MARK=no)",
+  "reason": "外部の道具(2026-11-11 23:19・S3I-B #475 の決定の表): selftest の mktemp のモック(fixedtmp)は Rust の take に効かない(記録の名前を決められない)",
+  "watch": [
+   "expected:expected_old_take.json:faults:fault=印の名前にフォルダ",
+   "expected:expected_old_take.json:faults:fault=印の名前にリンク",
+   "rust-test:take_faults_match_the_measured_old_version"
+  ]
+ },
+ {
+  "case": "P2",
+  "line": "印の名前にフォルダを指すリンク: cleanup は exit 0(実際: 2 / 期待: 0)",
+  "reason": "外部の道具(2026-11-11 23:19・S3I-B #475 の決定の表): selftest の mktemp のモック(fixedtmp)は Rust の take に効かない(記録の名前を決められない)",
+  "watch": [
+   "expected:expected_old_take.json:faults:fault=印の名前にフォルダ",
+   "expected:expected_old_take.json:faults:fault=印の名前にリンク",
+   "rust-test:take_faults_match_the_measured_old_version"
+  ]
+ },
+ {
+  "case": "P2",
+  "line": "印の名前が空いている(対照): 印が在る",
+  "reason": "外部の道具(2026-11-11 23:19・S3I-B #475 の決定の表): selftest の mktemp のモック(fixedtmp)は Rust の take に効かない(記録の名前を決められない)",
+  "watch": [
+   "expected:expected_old_take.json:faults:fault=印の名前にフォルダ",
+   "expected:expected_old_take.json:faults:fault=印の名前にリンク",
+   "rust-test:take_faults_match_the_measured_old_version"
+  ]
+ },
+ {
+  "case": "P2",
+  "line": "印の名前が空いている(対照): cleanup は exit 0(実際: 2 / 期待: 0)",
+  "reason": "外部の道具(2026-11-11 23:19・S3I-B #475 の決定の表): selftest の mktemp のモック(fixedtmp)は Rust の take に効かない(記録の名前を決められない)",
+  "watch": [
+   "expected:expected_old_take.json:faults:fault=印の名前にフォルダ",
+   "expected:expected_old_take.json:faults:fault=印の名前にリンク",
+   "rust-test:take_faults_match_the_measured_old_version"
+  ]
+ },
+ {
+  "case": "P2",
+  "line": "番号の違う印(guard_dev): cleanup は exit 0(実際: 2 / 期待: 0)",
+  "reason": "外部の道具(2026-11-11 23:19・S3I-B #475 の決定の表): selftest の mktemp のモック(fixedtmp)は Rust の take に効かない(記録の名前を決められない)",
+  "watch": [
+   "expected:expected_old_take.json:faults:fault=印の名前にフォルダ",
+   "expected:expected_old_take.json:faults:fault=印の名前にリンク",
+   "rust-test:take_faults_match_the_measured_old_version"
+  ]
+ },
+ {
+  "case": "P2",
+  "line": "番号の違う印(guard_dev): NOTE を出す(stderr に無い: NOTE: 所属の印の名前に、この記録の印と確かめられないものが在る(消さない))",
+  "reason": "外部の道具(2026-11-11 23:19・S3I-B #475 の決定の表): selftest の mktemp のモック(fixedtmp)は Rust の take に効かない(記録の名前を決められない)",
+  "watch": [
+   "expected:expected_old_take.json:faults:fault=印の名前にフォルダ",
+   "expected:expected_old_take.json:faults:fault=印の名前にリンク",
+   "rust-test:take_faults_match_the_measured_old_version"
+  ]
+ },
+ {
+  "case": "P2",
+  "line": "番号の違う印(guard_ino): cleanup は exit 0(実際: 2 / 期待: 0)",
+  "reason": "外部の道具(2026-11-11 23:19・S3I-B #475 の決定の表): selftest の mktemp のモック(fixedtmp)は Rust の take に効かない(記録の名前を決められない)",
+  "watch": [
+   "expected:expected_old_take.json:faults:fault=印の名前にフォルダ",
+   "expected:expected_old_take.json:faults:fault=印の名前にリンク",
+   "rust-test:take_faults_match_the_measured_old_version"
+  ]
+ },
+ {
+  "case": "P2",
+  "line": "番号の違う印(guard_ino): NOTE を出す(stderr に無い: NOTE: 所属の印の名前に、この記録の印と確かめられないものが在る(消さない))",
+  "reason": "外部の道具(2026-11-11 23:19・S3I-B #475 の決定の表): selftest の mktemp のモック(fixedtmp)は Rust の take に効かない(記録の名前を決められない)",
+  "watch": [
+   "expected:expected_old_take.json:faults:fault=印の名前にフォルダ",
+   "expected:expected_old_take.json:faults:fault=印の名前にリンク",
+   "rust-test:take_faults_match_the_measured_old_version"
+  ]
+ },
+ {
+  "case": "P3",
+  "line": "link なし: OWNER_MARK=no(stdout に行が無い: OWNER_MARK=no)",
+  "reason": "外部の道具(2026-11-11 23:19・S3I-B #475 の決定の表): PATH に link が無いと旧版だけが印を書かない(Rust は type -P link を探さない)",
+  "watch": [
+   "group:起動するもの"
+  ]
+ },
+ {
+  "case": "P3",
+  "line": "link なし: 理由の NOTE(stderr に無い: NOTE: 所属の印を書けない: link が無い)",
+  "reason": "外部の道具(2026-11-11 23:19・S3I-B #475 の決定の表): PATH に link が無いと旧版だけが印を書かない(Rust は type -P link を探さない)",
+  "watch": [
+   "group:起動するもの"
+  ]
+ },
+ {
+  "case": "P3",
+  "line": "link なし: 印を作らない",
+  "reason": "外部の道具(2026-11-11 23:19・S3I-B #475 の決定の表): PATH に link が無いと旧版だけが印を書かない(Rust は type -P link を探さない)",
+  "watch": [
+   "group:起動するもの"
+  ]
+ },
+ {
+  "case": "P5",
+  "line": "フォルダの変化(対照): 指す先が張り替わった(stdout に行が無い: TASKMD_REAL=<TMP>/tmp.<XXXXXXXXXX>/p5/taskB/t.md)",
+  "reason": "外部の道具(2026-11-11 23:19・S3I-B #475 の決定の表): selftest の道具のモック(swaplink・rmfail・statfail・fixedtmp)は Rust の take に効かない",
+  "watch": [
+   "expected:expected_old_take.json:faults:fault=書いた印の stat が失敗する",
+   "expected:expected_old_take.json:faults:fault=印の一時ファイルを消せない",
+   "expected:expected_old_take.json:faults:fault=link が失敗する",
+   "rust-test:take_faults_match_the_measured_old_version"
+  ]
+ },
+ {
+  "case": "P5",
+  "line": "フォルダの変化(対照): OWNER_MARK=no(stdout に行が無い: OWNER_MARK=no)",
+  "reason": "外部の道具(2026-11-11 23:19・S3I-B #475 の決定の表): selftest の道具のモック(swaplink・rmfail・statfail・fixedtmp)は Rust の take に効かない",
+  "watch": [
+   "expected:expected_old_take.json:faults:fault=書いた印の stat が失敗する",
+   "expected:expected_old_take.json:faults:fault=印の一時ファイルを消せない",
+   "expected:expected_old_take.json:faults:fault=link が失敗する",
+   "rust-test:take_faults_match_the_measured_old_version"
+  ]
+ },
+ {
+  "case": "P5",
+  "line": "フォルダの変化(対照): NOTE を出す(stderr に無い: NOTE: 所属の印を書けない: タスク MD の在るフォルダが、印を書いた後に変わった)",
+  "reason": "外部の道具(2026-11-11 23:19・S3I-B #475 の決定の表): selftest の道具のモック(swaplink・rmfail・statfail・fixedtmp)は Rust の take に効かない",
+  "watch": [
+   "expected:expected_old_take.json:faults:fault=書いた印の stat が失敗する",
+   "expected:expected_old_take.json:faults:fault=印の一時ファイルを消せない",
+   "expected:expected_old_take.json:faults:fault=link が失敗する",
+   "rust-test:take_faults_match_the_measured_old_version"
+  ]
+ },
+ {
+  "case": "P5",
+  "line": "フォルダの変化(対照): cleanup は exit 0(実際: 2 / 期待: 0)",
+  "reason": "外部の道具(2026-11-11 23:19・S3I-B #475 の決定の表): selftest の道具のモック(swaplink・rmfail・statfail・fixedtmp)は Rust の take に効かない",
+  "watch": [
+   "expected:expected_old_take.json:faults:fault=書いた印の stat が失敗する",
+   "expected:expected_old_take.json:faults:fault=印の一時ファイルを消せない",
+   "expected:expected_old_take.json:faults:fault=link が失敗する",
+   "rust-test:take_faults_match_the_measured_old_version"
+  ]
+ },
+ {
+  "case": "P5",
+  "line": "印を消せない: take が exit 20(実際: 0 / 期待: 20)",
+  "reason": "外部の道具(2026-11-11 23:19・S3I-B #475 の決定の表): selftest の道具のモック(swaplink・rmfail・statfail・fixedtmp)は Rust の take に効かない",
+  "watch": [
+   "expected:expected_old_take.json:faults:fault=書いた印の stat が失敗する",
+   "expected:expected_old_take.json:faults:fault=印の一時ファイルを消せない",
+   "expected:expected_old_take.json:faults:fault=link が失敗する",
+   "rust-test:take_faults_match_the_measured_old_version"
+  ]
+ },
+ {
+  "case": "P5",
+  "line": "印を消せない: ERROR を出す(stderr に無い: ERROR [internal] 所属の印を消せない(タスク MD の在るフォルダが、印を書いた後に変わった)",
+  "reason": "外部の道具(2026-11-11 23:19・S3I-B #475 の決定の表): selftest の道具のモック(swaplink・rmfail・statfail・fixedtmp)は Rust の take に効かない",
+  "watch": [
+   "expected:expected_old_take.json:faults:fault=書いた印の stat が失敗する",
+   "expected:expected_old_take.json:faults:fault=印の一時ファイルを消せない",
+   "expected:expected_old_take.json:faults:fault=link が失敗する",
+   "rust-test:take_faults_match_the_measured_old_version"
+  ]
+ },
+ {
+  "case": "P5",
+  "line": "印を消せない: stdout に STATE_DIR を出さない(実際: 1 / 期待: 0)",
+  "reason": "外部の道具(2026-11-11 23:19・S3I-B #475 の決定の表): selftest の道具のモック(swaplink・rmfail・statfail・fixedtmp)は Rust の take に効かない",
+  "watch": [
+   "expected:expected_old_take.json:faults:fault=書いた印の stat が失敗する",
+   "expected:expected_old_take.json:faults:fault=印の一時ファイルを消せない",
+   "expected:expected_old_take.json:faults:fault=link が失敗する",
+   "rust-test:take_faults_match_the_measured_old_version"
+  ]
+ },
+ {
+  "case": "P5",
+  "line": "印を消せない: stdout に OWNER_MARK を出さない(実際: 1 / 期待: 0)",
+  "reason": "外部の道具(2026-11-11 23:19・S3I-B #475 の決定の表): selftest の道具のモック(swaplink・rmfail・statfail・fixedtmp)は Rust の take に効かない",
+  "watch": [
+   "expected:expected_old_take.json:faults:fault=書いた印の stat が失敗する",
+   "expected:expected_old_take.json:faults:fault=印の一時ファイルを消せない",
+   "expected:expected_old_take.json:faults:fault=link が失敗する",
+   "rust-test:take_faults_match_the_measured_old_version"
+  ]
+ },
+ {
+  "case": "P5",
+  "line": "印を消せない: 記録が残らない(実際: 2 / 期待: 0)",
+  "reason": "外部の道具(2026-11-11 23:19・S3I-B #475 の決定の表): selftest の道具のモック(swaplink・rmfail・statfail・fixedtmp)は Rust の take に効かない",
+  "watch": [
+   "expected:expected_old_take.json:faults:fault=書いた印の stat が失敗する",
+   "expected:expected_old_take.json:faults:fault=印の一時ファイルを消せない",
+   "expected:expected_old_take.json:faults:fault=link が失敗する",
+   "rust-test:take_faults_match_the_measured_old_version"
+  ]
+ },
+ {
+  "case": "P5",
+  "line": "印を消せない: 残った印を NOTE で知らせる(stderr に無い: NOTE: 所属の印を消せずに残った)",
+  "reason": "外部の道具(2026-11-11 23:19・S3I-B #475 の決定の表): selftest の道具のモック(swaplink・rmfail・statfail・fixedtmp)は Rust の take に効かない",
+  "watch": [
+   "expected:expected_old_take.json:faults:fault=書いた印の stat が失敗する",
+   "expected:expected_old_take.json:faults:fault=印の一時ファイルを消せない",
+   "expected:expected_old_take.json:faults:fault=link が失敗する",
+   "rust-test:take_faults_match_the_measured_old_version"
+  ]
+ },
+ {
+  "case": "P5",
+  "line": "印を消せない: 残った印は対応する記録の無い 1 つだけ(実際: 2 / 期待: 1)",
+  "reason": "外部の道具(2026-11-11 23:19・S3I-B #475 の決定の表): selftest の道具のモック(swaplink・rmfail・statfail・fixedtmp)は Rust の take に効かない",
+  "watch": [
+   "expected:expected_old_take.json:faults:fault=書いた印の stat が失敗する",
+   "expected:expected_old_take.json:faults:fault=印の一時ファイルを消せない",
+   "expected:expected_old_take.json:faults:fault=link が失敗する",
+   "rust-test:take_faults_match_the_measured_old_version"
+  ]
+ },
+ {
+  "case": "P5",
+  "line": "確かめられない(前提): rm が owner-* の削除を断った",
+  "reason": "外部の道具(2026-11-11 23:19・S3I-B #475 の決定の表): selftest の道具のモック(swaplink・rmfail・statfail・fixedtmp)は Rust の take に効かない",
+  "watch": [
+   "expected:expected_old_take.json:faults:fault=書いた印の stat が失敗する",
+   "expected:expected_old_take.json:faults:fault=印の一時ファイルを消せない",
+   "expected:expected_old_take.json:faults:fault=link が失敗する",
+   "rust-test:take_faults_match_the_measured_old_version"
+  ]
+ },
+ {
+  "case": "P5",
+  "line": "確かめられない: take が exit 20(実際: 0 / 期待: 20)",
+  "reason": "外部の道具(2026-11-11 23:19・S3I-B #475 の決定の表): selftest の道具のモック(swaplink・rmfail・statfail・fixedtmp)は Rust の take に効かない",
+  "watch": [
+   "expected:expected_old_take.json:faults:fault=書いた印の stat が失敗する",
+   "expected:expected_old_take.json:faults:fault=印の一時ファイルを消せない",
+   "expected:expected_old_take.json:faults:fault=link が失敗する",
+   "rust-test:take_faults_match_the_measured_old_version"
+  ]
+ },
+ {
+  "case": "P5",
+  "line": "確かめられない: ERROR を出す(stderr に無い: ERROR [internal] 所属の印を消せたか確かめられない(タスク MD の在るフォルダが、印を書いた後に変わった)",
+  "reason": "外部の道具(2026-11-11 23:19・S3I-B #475 の決定の表): selftest の道具のモック(swaplink・rmfail・statfail・fixedtmp)は Rust の take に効かない",
+  "watch": [
+   "expected:expected_old_take.json:faults:fault=書いた印の stat が失敗する",
+   "expected:expected_old_take.json:faults:fault=印の一時ファイルを消せない",
+   "expected:expected_old_take.json:faults:fault=link が失敗する",
+   "rust-test:take_faults_match_the_measured_old_version"
+  ]
+ },
+ {
+  "case": "P5",
+  "line": "確かめられない: stdout に STATE_DIR を出さない(実際: 1 / 期待: 0)",
+  "reason": "外部の道具(2026-11-11 23:19・S3I-B #475 の決定の表): selftest の道具のモック(swaplink・rmfail・statfail・fixedtmp)は Rust の take に効かない",
+  "watch": [
+   "expected:expected_old_take.json:faults:fault=書いた印の stat が失敗する",
+   "expected:expected_old_take.json:faults:fault=印の一時ファイルを消せない",
+   "expected:expected_old_take.json:faults:fault=link が失敗する",
+   "rust-test:take_faults_match_the_measured_old_version"
+  ]
+ },
+ {
+  "case": "P5",
+  "line": "確かめられない: stdout に OWNER_MARK を出さない(実際: 1 / 期待: 0)",
+  "reason": "外部の道具(2026-11-11 23:19・S3I-B #475 の決定の表): selftest の道具のモック(swaplink・rmfail・statfail・fixedtmp)は Rust の take に効かない",
+  "watch": [
+   "expected:expected_old_take.json:faults:fault=書いた印の stat が失敗する",
+   "expected:expected_old_take.json:faults:fault=印の一時ファイルを消せない",
+   "expected:expected_old_take.json:faults:fault=link が失敗する",
+   "rust-test:take_faults_match_the_measured_old_version"
+  ]
+ },
+ {
+  "case": "P5",
+  "line": "確かめられない: 記録が残らない(実際: 3 / 期待: 0)",
+  "reason": "外部の道具(2026-11-11 23:19・S3I-B #475 の決定の表): selftest の道具のモック(swaplink・rmfail・statfail・fixedtmp)は Rust の take に効かない",
+  "watch": [
+   "expected:expected_old_take.json:faults:fault=書いた印の stat が失敗する",
+   "expected:expected_old_take.json:faults:fault=印の一時ファイルを消せない",
+   "expected:expected_old_take.json:faults:fault=link が失敗する",
+   "rust-test:take_faults_match_the_measured_old_version"
+  ]
+ },
+ {
+  "case": "P5",
+  "line": "確かめられない: 残ったエントリを NOTE で知らせる(stderr に無い: NOTE: 所属の印の名前に、自分の印と確かめられないエントリが残った)",
+  "reason": "外部の道具(2026-11-11 23:19・S3I-B #475 の決定の表): selftest の道具のモック(swaplink・rmfail・statfail・fixedtmp)は Rust の take に効かない",
+  "watch": [
+   "expected:expected_old_take.json:faults:fault=書いた印の stat が失敗する",
+   "expected:expected_old_take.json:faults:fault=印の一時ファイルを消せない",
+   "expected:expected_old_take.json:faults:fault=link が失敗する",
+   "rust-test:take_faults_match_the_measured_old_version"
+  ]
+ },
+ {
+  "case": "P5",
+  "line": "確かめられない: 残った印は対応する記録の無い 1 つだけ(実際: 3 / 期待: 1)",
+  "reason": "外部の道具(2026-11-11 23:19・S3I-B #475 の決定の表): selftest の道具のモック(swaplink・rmfail・statfail・fixedtmp)は Rust の take に効かない",
+  "watch": [
+   "expected:expected_old_take.json:faults:fault=書いた印の stat が失敗する",
+   "expected:expected_old_take.json:faults:fault=印の一時ファイルを消せない",
+   "expected:expected_old_take.json:faults:fault=link が失敗する",
+   "rust-test:take_faults_match_the_measured_old_version"
+  ]
+ },
+ {
+  "case": "P6",
+  "line": "link の後に属性を取れない(前提): link が印を付けた",
+  "reason": "外部の道具(2026-11-11 23:19・S3I-B #475 の決定の表): selftest の道具のモック(statlink・statfail・swaplink・fixedtmp)は Rust の take に効かない",
+  "watch": [
+   "expected:expected_old_take.json:faults:fault=書いた印の stat が失敗する",
+   "expected:expected_old_take.json:faults:fault=印の名前にリンク",
+   "rust-test:take_faults_match_the_measured_old_version"
+  ]
+ },
+ {
+  "case": "P6",
+  "line": "link の後に属性を取れない(前提): タスク MD は作業ツリーの外を指す",
+  "reason": "外部の道具(2026-11-11 23:19・S3I-B #475 の決定の表): selftest の道具のモック(statlink・statfail・swaplink・fixedtmp)は Rust の take に効かない",
+  "watch": [
+   "expected:expected_old_take.json:faults:fault=書いた印の stat が失敗する",
+   "expected:expected_old_take.json:faults:fault=印の名前にリンク",
+   "rust-test:take_faults_match_the_measured_old_version"
+  ]
+ },
+ {
+  "case": "P6",
+  "line": "link の後に属性を取れない: take が exit 20(実際: 0 / 期待: 20)",
+  "reason": "外部の道具(2026-11-11 23:19・S3I-B #475 の決定の表): selftest の道具のモック(statlink・statfail・swaplink・fixedtmp)は Rust の take に効かない",
+  "watch": [
+   "expected:expected_old_take.json:faults:fault=書いた印の stat が失敗する",
+   "expected:expected_old_take.json:faults:fault=印の名前にリンク",
+   "rust-test:take_faults_match_the_measured_old_version"
+  ]
+ },
+ {
+  "case": "P6",
+  "line": "link の後に属性を取れない: ERROR を出す(stderr に無い: ERROR [internal] 所属の印を消せたか確かめられない(書いた印を確かめられない)",
+  "reason": "外部の道具(2026-11-11 23:19・S3I-B #475 の決定の表): selftest の道具のモック(statlink・statfail・swaplink・fixedtmp)は Rust の take に効かない",
+  "watch": [
+   "expected:expected_old_take.json:faults:fault=書いた印の stat が失敗する",
+   "expected:expected_old_take.json:faults:fault=印の名前にリンク",
+   "rust-test:take_faults_match_the_measured_old_version"
+  ]
+ },
+ {
+  "case": "P6",
+  "line": "link の後に属性を取れない: stdout に STATE_DIR を出さない(実際: 1 / 期待: 0)",
+  "reason": "外部の道具(2026-11-11 23:19・S3I-B #475 の決定の表): selftest の道具のモック(statlink・statfail・swaplink・fixedtmp)は Rust の take に効かない",
+  "watch": [
+   "expected:expected_old_take.json:faults:fault=書いた印の stat が失敗する",
+   "expected:expected_old_take.json:faults:fault=印の名前にリンク",
+   "rust-test:take_faults_match_the_measured_old_version"
+  ]
+ },
+ {
+  "case": "P6",
+  "line": "link の後に属性を取れない: stdout に OWNER_MARK を出さない(実際: 1 / 期待: 0)",
+  "reason": "外部の道具(2026-11-11 23:19・S3I-B #475 の決定の表): selftest の道具のモック(statlink・statfail・swaplink・fixedtmp)は Rust の take に効かない",
+  "watch": [
+   "expected:expected_old_take.json:faults:fault=書いた印の stat が失敗する",
+   "expected:expected_old_take.json:faults:fault=印の名前にリンク",
+   "rust-test:take_faults_match_the_measured_old_version"
+  ]
+ },
+ {
+  "case": "P6",
+  "line": "link の後に属性を取れない: 記録が残らない(実際: 1 / 期待: 0)",
+  "reason": "外部の道具(2026-11-11 23:19・S3I-B #475 の決定の表): selftest の道具のモック(statlink・statfail・swaplink・fixedtmp)は Rust の take に効かない",
+  "watch": [
+   "expected:expected_old_take.json:faults:fault=書いた印の stat が失敗する",
+   "expected:expected_old_take.json:faults:fault=印の名前にリンク",
+   "rust-test:take_faults_match_the_measured_old_version"
+  ]
+ },
+ {
+  "case": "P6",
+  "line": "link の後に属性を取れない: 残ったエントリを NOTE で知らせる(stderr に無い: NOTE: 所属の印の名前に、自分の印と確かめられないエントリが残った)",
+  "reason": "外部の道具(2026-11-11 23:19・S3I-B #475 の決定の表): selftest の道具のモック(statlink・statfail・swaplink・fixedtmp)は Rust の take に効かない",
+  "watch": [
+   "expected:expected_old_take.json:faults:fault=書いた印の stat が失敗する",
+   "expected:expected_old_take.json:faults:fault=印の名前にリンク",
+   "rust-test:take_faults_match_the_measured_old_version"
+  ]
+ },
+ {
+  "case": "P6",
+  "line": "属性を取れる(対照): OWNER_MARK=no(stdout に行が無い: OWNER_MARK=no)",
+  "reason": "外部の道具(2026-11-11 23:19・S3I-B #475 の決定の表): selftest の道具のモック(statlink・statfail・swaplink・fixedtmp)は Rust の take に効かない",
+  "watch": [
+   "expected:expected_old_take.json:faults:fault=書いた印の stat が失敗する",
+   "expected:expected_old_take.json:faults:fault=印の名前にリンク",
+   "rust-test:take_faults_match_the_measured_old_version"
+  ]
+ },
+ {
+  "case": "P6",
+  "line": "属性を取れる(対照): cleanup は exit 0(実際: 2 / 期待: 0)",
+  "reason": "外部の道具(2026-11-11 23:19・S3I-B #475 の決定の表): selftest の道具のモック(statlink・statfail・swaplink・fixedtmp)は Rust の take に効かない",
+  "watch": [
+   "expected:expected_old_take.json:faults:fault=書いた印の stat が失敗する",
+   "expected:expected_old_take.json:faults:fault=印の名前にリンク",
+   "rust-test:take_faults_match_the_measured_old_version"
+  ]
+ },
+ {
+  "case": "P8",
+  "line": "属性だけ取れない(前提): rm が owner-* の削除を断った",
+  "reason": "外部の道具(swaplink・rmfail・fixedtmp のモックは Rust の take に効かない。2026-11-11 23:19・S3I-B #475 の決定の表)と BASH_ENV(2026-11-11 22:31 の決定で効果を再現しない)",
+  "watch": [
+   "expected:expected_old_take.json:faults:fault=書いた印の stat が失敗する",
+   "expected:expected_old_take.json:faults:fault=印の一時ファイルを消せない",
+   "rust-test:take_faults_match_the_measured_old_version"
+  ]
+ },
+ {
+  "case": "P8",
+  "line": "属性だけ取れない(前提): 印は名前に残っている",
+  "reason": "外部の道具(swaplink・rmfail・fixedtmp のモックは Rust の take に効かない。2026-11-11 23:19・S3I-B #475 の決定の表)と BASH_ENV(2026-11-11 22:31 の決定で効果を再現しない)",
+  "watch": [
+   "expected:expected_old_take.json:faults:fault=書いた印の stat が失敗する",
+   "expected:expected_old_take.json:faults:fault=印の一時ファイルを消せない",
+   "rust-test:take_faults_match_the_measured_old_version"
+  ]
+ },
+ {
+  "case": "P8",
+  "line": "属性だけ取れない: take が exit 20(実際: 0 / 期待: 20)",
+  "reason": "外部の道具(swaplink・rmfail・fixedtmp のモックは Rust の take に効かない。2026-11-11 23:19・S3I-B #475 の決定の表)と BASH_ENV(2026-11-11 22:31 の決定で効果を再現しない)",
+  "watch": [
+   "expected:expected_old_take.json:faults:fault=書いた印の stat が失敗する",
+   "expected:expected_old_take.json:faults:fault=印の一時ファイルを消せない",
+   "rust-test:take_faults_match_the_measured_old_version"
+  ]
+ },
+ {
+  "case": "P8",
+  "line": "属性だけ取れない: ERROR を出す(stderr に無い: ERROR [internal] 所属の印を消せたか確かめられない(タスク MD の在るフォルダが、印を書いた後に変わった)",
+  "reason": "外部の道具(swaplink・rmfail・fixedtmp のモックは Rust の take に効かない。2026-11-11 23:19・S3I-B #475 の決定の表)と BASH_ENV(2026-11-11 22:31 の決定で効果を再現しない)",
+  "watch": [
+   "expected:expected_old_take.json:faults:fault=書いた印の stat が失敗する",
+   "expected:expected_old_take.json:faults:fault=印の一時ファイルを消せない",
+   "rust-test:take_faults_match_the_measured_old_version"
+  ]
+ },
+ {
+  "case": "P8",
+  "line": "属性だけ取れない: stdout に STATE_DIR を出さない(実際: 1 / 期待: 0)",
+  "reason": "外部の道具(swaplink・rmfail・fixedtmp のモックは Rust の take に効かない。2026-11-11 23:19・S3I-B #475 の決定の表)と BASH_ENV(2026-11-11 22:31 の決定で効果を再現しない)",
+  "watch": [
+   "expected:expected_old_take.json:faults:fault=書いた印の stat が失敗する",
+   "expected:expected_old_take.json:faults:fault=印の一時ファイルを消せない",
+   "rust-test:take_faults_match_the_measured_old_version"
+  ]
+ },
+ {
+  "case": "P8",
+  "line": "属性だけ取れない: 記録が残らない(実際: 1 / 期待: 0)",
+  "reason": "外部の道具(swaplink・rmfail・fixedtmp のモックは Rust の take に効かない。2026-11-11 23:19・S3I-B #475 の決定の表)と BASH_ENV(2026-11-11 22:31 の決定で効果を再現しない)",
+  "watch": [
+   "expected:expected_old_take.json:faults:fault=書いた印の stat が失敗する",
+   "expected:expected_old_take.json:faults:fault=印の一時ファイルを消せない",
+   "rust-test:take_faults_match_the_measured_old_version"
+  ]
+ },
+ {
+  "case": "P8",
+  "line": "cleanup で属性だけ取れない: exit 20(実際: 2 / 期待: 20)",
+  "reason": "外部の道具(swaplink・rmfail・fixedtmp のモックは Rust の take に効かない。2026-11-11 23:19・S3I-B #475 の決定の表)と BASH_ENV(2026-11-11 22:31 の決定で効果を再現しない)",
+  "watch": [
+   "expected:expected_old_take.json:faults:fault=書いた印の stat が失敗する",
+   "expected:expected_old_take.json:faults:fault=印の一時ファイルを消せない",
+   "rust-test:take_faults_match_the_measured_old_version"
+  ]
+ },
+ {
+  "case": "P8",
+  "line": "属性だけ取れない: 試験の後に印が増えていない(実際: 2 / 期待: 0)",
+  "reason": "外部の道具(swaplink・rmfail・fixedtmp のモックは Rust の take に効かない。2026-11-11 23:19・S3I-B #475 の決定の表)と BASH_ENV(2026-11-11 22:31 の決定で効果を再現しない)",
+  "watch": [
+   "expected:expected_old_take.json:faults:fault=書いた印の stat が失敗する",
+   "expected:expected_old_take.json:faults:fault=印の一時ファイルを消せない",
+   "rust-test:take_faults_match_the_measured_old_version"
+  ]
+ },
+ {
+  "case": "P9",
+  "line": "tmpdir の変換の失敗: OWNER_MARK=no(stdout に行が無い: OWNER_MARK=no)",
+  "reason": "外部の道具(2026-11-11 23:19・S3I-B #475 の決定の表): od のモック(odfail)は Rust に効かない(16 進は Rust が作る)",
+  "watch": [
+   "expected:expected_old_take.json:faults:fault=od が失敗する(TOP の 16 進)",
+   "rust-test:take_faults_match_the_measured_old_version"
+  ]
+ },
+ {
+  "case": "P9",
+  "line": "tmpdir の変換の失敗: 理由の NOTE(stderr に無い: NOTE: 所属の印を書けない: パスを 16 進にできない)",
+  "reason": "外部の道具(2026-11-11 23:19・S3I-B #475 の決定の表): od のモック(odfail)は Rust に効かない(16 進は Rust が作る)",
+  "watch": [
+   "expected:expected_old_take.json:faults:fault=od が失敗する(TOP の 16 進)",
+   "rust-test:take_faults_match_the_measured_old_version"
+  ]
+ },
+ {
+  "case": "P9",
+  "line": "tmpdir の変換の失敗: 印を作らない",
+  "reason": "外部の道具(2026-11-11 23:19・S3I-B #475 の決定の表): od のモック(odfail)は Rust に効かない(16 進は Rust が作る)",
+  "watch": [
+   "expected:expected_old_take.json:faults:fault=od が失敗する(TOP の 16 進)",
+   "rust-test:take_faults_match_the_measured_old_version"
+  ]
  }
 ]

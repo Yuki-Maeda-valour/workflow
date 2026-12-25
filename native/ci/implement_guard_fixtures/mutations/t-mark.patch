@@ -1,0 +1,11 @@
+--- a/native/crates/cli/src/commands/implement_guard/owner.rs
++++ b/native/crates/cli/src/commands/implement_guard/owner.rs
+@@ -519,7 +519,7 @@
+                 .unwrap_or_default();
+             verified = found == self.shell.take.new_mark_id;
+         }
+-        if !verified {
++        if false && !verified {
+             self.drop_owner_mark("書いた印を確かめられない".as_bytes())?;
+             self.remove_temp(&tmp)?;
+             return Ok(());

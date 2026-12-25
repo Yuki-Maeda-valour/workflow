@@ -1,0 +1,12 @@
+--- a/native/crates/cli/src/commands/implement_guard/state.rs
++++ b/native/crates/cli/src/commands/implement_guard/state.rs
+@@ -232,6 +232,9 @@
+         let entry = entry.map_err(|_| DigestFail::Unreadable)?;
+         let name = entry.file_name().as_bytes().to_vec();
+         if name.first() == Some(&b'.') {
++            continue;
++        }
++        if name.as_slice() == b"4-meta.txt" {
+             continue;
+         }
+         names.push(name);

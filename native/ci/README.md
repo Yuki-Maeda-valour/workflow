@@ -502,6 +502,39 @@ python3 -B native/ci/implement_guard_measure.py --check   # 旧版の測定の�
 python3 -B native/ci/implement_guard_mutations.py         # Rust のソースへの変異の確かめ
 ```
 
+## S3I-Bの必須比較と検査専用入口
+
+- 比較器`check_implement_guard_take.py`は、新しい2つの必須ジョブ`implement-guard-take`(`build`の後・4機種)と`implement-guard-take-universal`(`combine`の後・Mac2機種)で流します。`build`と`verify-universal`では流しません(2026-11-12 12:59の決定)。
+- #475の`take`は開発用で、未登録・未配布です。検査専用入口は、S3I-Aと同じ`implement_guard_contract`です。新しい実行物は増やしていません。
+- CIでの成功と所要時間は未確認です。
+
+比較はPython3.10系・root以外の利用者で行い、Cコンパイラ(`cc`)が要ります。[契約](../../docs/design.md#implement-guardのtakes3i-b)と [実行手順・件数](../../docs/testing.md#s3i-bの比較)を参照してください。
+
+- `implement-guard-take`: `build`のtarを受け取り、2本の`implement_guard_contract`が同じバイト列かを`cmp`で確かめてから、1本目で比較します。範囲はLinuxが`full`、Macが`mac`です。
+  - Linuxでは`--require-strace`を付けます。`strace`(プロセスの起動を記録する道具)が使えなければ失敗にします。
+- `implement-guard-take-universal`: 署名と2種類のCPUを確かめてから、範囲`signed`(3件)で流します。Linuxの名前を渡すと失敗します。
+- どの範囲でも、始めに比較器の自己検査(`test_implement_guard_take.py`。50件)を流します。失敗か0件なら不合格です。
+- 観測器`implement_guard_take_observer.py`は、gitとcpの起動を記録する小さなCのプログラムを作ります。記録した後に、本物のgitかcpを動かします。信号の比較では、起動の直前で止める役も持ちます。
+- 上限は、ジョブが`implement-guard-take`60分・`implement-guard-take-universal`20分です。比較1回は3000秒(`build.py`の`IMPLEMENT_GUARD_TAKE_TIMEOUT`)で、ジョブの60分より先に効きます。
+  - 根拠は、手元の基準の容器(Linux x86_64・範囲`full`)の実測984〜1,161秒です(2026-12-25)。3000秒は、長いほうの約2.6倍です。
+- `distribution`の`needs`の末尾に2つのジョブを足しました。main `7937d33`を取り込んだ後の`check_workflow.py`の`REQUIRED_NATIVE_JOBS`は32個、`r4q`の入ったmain `6b0c936`を取り込んだ後は33個です。`IMPLEMENT_GUARD_TAKE_JOBS`が、機種・工程・`needs`を確かめます。
+- `implement_guard_contract`は、`native-dist.tar`の5ファイルへ入りません。
+
+CIのジョブの手元での再現(リポジトリ直下):
+
+```sh
+python3 -B native/ci/build.py implement-guard-take --platform linux-x86_64
+python3 -B native/ci/build.py implement-guard-take-universal --platform macos-arm64
+```
+
+次はCIでは流しません。旧版か道具の版が変わったときに、手元の基準の容器で流します。
+
+```sh
+python3 -B native/ci/implement_guard_measure.py --check-take                                   # 旧版の故障と記録の測定の照らし
+python3 -B native/ci/implement_guard_measure.py --check-take-signals --rust-test-binary <単体テストの実行物>   # 旧版の信号の測定の照らし
+python3 -B native/ci/implement_guard_mutations.py --only t-digest                               # Rust のソースをわざと壊す確かめ(名前を 1 つずつ)
+```
+
 ## R4A残り5本の必須比較と検査用実行物
 
 - 5本(`resolve-task-store`・`candidate-keys`・`host-argv`・`loop-task-text`・`loop-child-output`)の移植は、未登録・未配布です。
