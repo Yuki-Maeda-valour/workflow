@@ -1192,7 +1192,7 @@ D2(#542)で、製品の登録表へ2つの起動の形を足しました(`run_pr
   - `DEV_WORKFLOW_R4L_TEST_PADDING`: `main:<数>`・`body:<数>`・`none:<数>`。動きを変えない系呼出しを先に行い、straceの注入の回数をずらします。
 - 製品の`commands/mod.rs`には、登録していません。
 - Rustの単体テストは、`cargo test --locked -p dev-workflow-cli --example loop_startup_contract -- --skip r4g_support:: --skip environment_guard::`です。`loop_startup`の88件が通りました。取り込んだ部品の単体テストは、R4GとS2Eのexampleの検査に残します。platformの`loop_startup`は9件です。
-- Macの実機での動作は未確認です。
+- Macの実機では、`r4l`の2機種で1088件が旧版と一致しました(2026-12-26)。376件はMacでは流しません。署名後の`r4l-universal`は未確認です。
 
 認めた旧版との差と、比較の前提の外は、全コマンドの決定と、R4Lに限る決定の範囲だけです。一覧は [設計のR4L節](../docs/design.md#r4lに限る決定と残った差)にあります。
 契約は [設計のR4L節](../docs/design.md#loop-startupの起動先の解決r4l)にあります。

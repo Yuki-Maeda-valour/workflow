@@ -931,14 +931,14 @@ python3 -B native/ci/build.py r4l-universal --platform macos-arm64
 - `check_workflow.py`は、2つのジョブの機種と`needs`(`R4L_JOBS`)・上限(`R4L_TIMEOUTS`)・比較の前のPython 3.10.11を確かめます。`test_native_ci.py`の`R4LConnectionTests`が、`build.py`の流れとワークフローの形を確かめます。
 - 上限は、`r4l`が60分、`r4l-universal`が55分です。比較器1回の上限(`R4L_TIMEOUT`)は2400秒(40分)です。
   - 準備の見込み(`R4L_PREPARATION_MINUTES`)は、`r4l`が10分、`r4l-universal`が5分です。40分に足した値は50分と45分で、どちらもジョブの上限より小さいです。
-  - Ubuntu 24.04の容器の実測は659秒、Macの見積りは約1530秒です(推測。CIでは未測定)。根拠は [testing.md](../../docs/testing.md#r4lの比較)にあります。
+  - Ubuntu 24.04の容器の実測は659秒、CIの実測(2026-12-26)はLinuxが954秒・789秒、Macが485秒・175秒です。根拠は [testing.md](../../docs/testing.md#r4lの比較)にあります。
 - Linuxで全件に合格するには、CIと同じ版の環境(Ubuntu 24.04・glibc 2.39)が要ります。違う版の機械では、`I`の2件が理由つきで不合格になります。
   - dockerの容器で流すときは、`--security-opt seccomp=unconfined`(アドレスの乱数化を止めるため)と`--cap-add SYS_PTRACE`を付け、`/tmp`をtmpfsにしません。
 - 比較器は、比べる前に旧版の標準ライブラリの`.pyc`を1回だけ作り直します。比べる起動では、旧版に`.pyc`を書かせません。
 - Macでは、固定の一覧(`mac-unsupported.json`)の376件を飛ばします。飛ばした事例が一覧とちょうど同じときだけ合格にし、成功に数えません。Linuxでは、未実施は0件が必須です。
 
-MacのCIで確かめることは次のとおりです(手元では確かめられていません)。
+`r4l`のMac 2機種では、次の3つを確かめました(2026-12-26のNativeのrun 51803868072)。`r4l-universal`の2機種では未確認で、PRのCIで確かめます。
 
-- 2つのジョブが、上限の中で終わること。
-- パイプの`st_blksize`の値。比較器が始めに出力します。値は [testing.md](../../docs/testing.md#r4lの比較)に書きます。
-- fdの上限による未実施が0件であること。CIのMacのsoftの上限は10240(2026-11-30のNativeのrun 46405935880の、S2Eの比較器の記録)で、要る数の最大1540より大きいため、0件になる見込みです。
+- ジョブが上限の中で終わること。比較は485秒(x86_64)と175秒(arm64)でした。
+- パイプの`st_blksize`の値。比較器が始めに出力します。どちらも16384でした。
+- fdの上限による未実施が0件であること。softの上限はどちらも10240で、要る数の最大1540より大きいためです。
