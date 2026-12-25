@@ -1,0 +1,1234 @@
+{
+ "base_versions": {
+  "bash": "5.2.21",
+  "coreutils": "9.4",
+  "git": "2.43.0"
+ },
+ "bounded": [
+  {
+   "bounded_size": "0",
+   "limit": 10,
+   "n": 0,
+   "old_fault": "",
+   "out_len": 0,
+   "rc": 0,
+   "rust_fault": "",
+   "stderr": ""
+  },
+  {
+   "bounded_size": "10",
+   "limit": 10,
+   "n": 10,
+   "old_fault": "",
+   "out_len": 10,
+   "rc": 0,
+   "rust_fault": "",
+   "stderr": ""
+  },
+  {
+   "bounded_size": "10",
+   "limit": 10,
+   "n": 11,
+   "old_fault": "",
+   "out_len": 10,
+   "rc": 125,
+   "rust_fault": "",
+   "stderr": ""
+  },
+  {
+   "bounded_size": "9",
+   "limit": 10,
+   "n": 9,
+   "old_fault": "",
+   "out_len": 9,
+   "rc": 0,
+   "rust_fault": "",
+   "stderr": ""
+  },
+  {
+   "bounded_size": "10",
+   "limit": 10,
+   "n": 300000,
+   "old_fault": "",
+   "out_len": 10,
+   "rc": 141,
+   "rust_fault": "",
+   "stderr": ""
+  },
+  {
+   "bounded_size": "65536",
+   "limit": 65536,
+   "n": 65536,
+   "old_fault": "",
+   "out_len": 65536,
+   "rc": 0,
+   "rust_fault": "",
+   "stderr": ""
+  },
+  {
+   "bounded_size": "65536",
+   "limit": 65536,
+   "n": 65537,
+   "old_fault": "",
+   "out_len": 65536,
+   "rc": 125,
+   "rust_fault": "",
+   "stderr": ""
+  },
+  {
+   "bounded_size": "65536",
+   "limit": 65537,
+   "n": 65536,
+   "old_fault": "",
+   "out_len": 65536,
+   "rc": 0,
+   "rust_fault": "",
+   "stderr": ""
+  },
+  {
+   "bounded_size": "200000",
+   "limit": 200000,
+   "n": 300000,
+   "old_fault": "",
+   "out_len": 200000,
+   "rc": 141,
+   "rust_fault": "",
+   "stderr": ""
+  },
+  {
+   "bounded_size": "",
+   "limit": 10,
+   "n": 5,
+   "old_fault": "dd",
+   "out_len": 0,
+   "rc": 125,
+   "rust_fault": "fail:dd-read",
+   "stderr": ""
+  },
+  {
+   "bounded_size": "",
+   "limit": 100000,
+   "n": 300000,
+   "old_fault": "dd",
+   "out_len": 0,
+   "rc": 125,
+   "rust_fault": "fail:dd-read",
+   "stderr": ""
+  },
+  {
+   "bounded_size": "0",
+   "limit": 10,
+   "n": 5,
+   "old_fault": "devnull",
+   "out_len": 0,
+   "rc": 1,
+   "rust_fault": "fail:open:bounded-writer",
+   "stderr": "/dev/null: Input/output error\n"
+  }
+ ],
+ "faults": [
+  {
+   "errno": 5,
+   "fault": "link が失敗する",
+   "layout": "clean",
+   "marks": 0,
+   "old": "fake:link",
+   "point": "fail:link",
+   "rc": 0,
+   "side": "",
+   "states": 1,
+   "stderr": "NOTE: 所属の印を書けない: 印の名前を作れない\n",
+   "stdout": "STATE_DIR=<base>/state/dev-workflow/guard-<id>\nMANIFEST_SHA256=<sha>\nSNAPSHOT_SHA256=<sha>\nENTRIES=3\nBYTES=47\nUNREADABLE=0\nTASKMD_REAL=<base>/repo/task/t.md\nOWNER_MARK=no\n"
+  },
+  {
+   "errno": 5,
+   "fault": "書いた印の stat が失敗する",
+   "layout": "clean",
+   "marks": 0,
+   "old": "fake:stat-mark",
+   "point": "fail:stat:mark-verify",
+   "rc": 0,
+   "side": "",
+   "states": 1,
+   "stderr": "NOTE: 所属の印を書けない: 書いた印を確かめられない\n",
+   "stdout": "STATE_DIR=<base>/state/dev-workflow/guard-<id>\nMANIFEST_SHA256=<sha>\nSNAPSHOT_SHA256=<sha>\nENTRIES=3\nBYTES=47\nUNREADABLE=0\nTASKMD_REAL=<base>/repo/task/t.md\nOWNER_MARK=no\n"
+  },
+  {
+   "errno": 5,
+   "fault": "od が失敗する(TOP の 16 進)",
+   "layout": "clean",
+   "marks": 0,
+   "old": "fake:od-first",
+   "point": "fail:od:hex_top",
+   "rc": 0,
+   "side": "",
+   "states": 1,
+   "stderr": "NOTE: 所属の印を書けない: パスを 16 進にできない\n",
+   "stdout": "STATE_DIR=<base>/state/dev-workflow/guard-<id>\nMANIFEST_SHA256=<sha>\nSNAPSHOT_SHA256=<sha>\nENTRIES=3\nBYTES=47\nUNREADABLE=0\nTASKMD_REAL=<base>/repo/task/t.md\nOWNER_MARK=no\n"
+  },
+  {
+   "errno": 5,
+   "fault": "印の一時ファイルの chmod が失敗する",
+   "layout": "clean",
+   "marks": 0,
+   "old": "fake:chmod-mark",
+   "point": "fail:chmod-mark",
+   "rc": 0,
+   "side": "",
+   "states": 1,
+   "stderr": "NOTE: 所属の印を書けない: 一時ファイルを書けない\n",
+   "stdout": "STATE_DIR=<base>/state/dev-workflow/guard-<id>\nMANIFEST_SHA256=<sha>\nSNAPSHOT_SHA256=<sha>\nENTRIES=3\nBYTES=47\nUNREADABLE=0\nTASKMD_REAL=<base>/repo/task/t.md\nOWNER_MARK=no\n"
+  },
+  {
+   "errno": 5,
+   "fault": "印の一時ファイルを消せない",
+   "layout": "clean",
+   "marks": 0,
+   "old": "fake:rm-mark-temp",
+   "point": "fail:rm-mark-temp",
+   "rc": 0,
+   "side": "",
+   "states": 1,
+   "stderr": "NOTE: 所属の印を書けない: 一時ファイルを消せない\n",
+   "stdout": "STATE_DIR=<base>/state/dev-workflow/guard-<id>\nMANIFEST_SHA256=<sha>\nSNAPSHOT_SHA256=<sha>\nENTRIES=3\nBYTES=47\nUNREADABLE=0\nTASKMD_REAL=<base>/repo/task/t.md\nOWNER_MARK=no\n"
+  },
+  {
+   "errno": 0,
+   "fault": "印の名前にフォルダ",
+   "layout": "clean",
+   "marks": 1,
+   "old": "fixedtmp:dir",
+   "point": "fail:stat:owner-guard",
+   "rc": 0,
+   "side": "dir",
+   "states": 1,
+   "stderr": "NOTE: 所属の印を書けない: 印の名前に既にエントリが在る: <base>/state/dev-workflow/owner-<id>\n",
+   "stdout": "STATE_DIR=<base>/state/dev-workflow/guard-<id>\nMANIFEST_SHA256=<sha>\nSNAPSHOT_SHA256=<sha>\nENTRIES=3\nBYTES=47\nUNREADABLE=0\nTASKMD_REAL=<base>/repo/task/t.md\nOWNER_MARK=no\n"
+  },
+  {
+   "errno": 0,
+   "fault": "印の名前にリンク",
+   "layout": "clean",
+   "marks": 1,
+   "old": "fixedtmp:link",
+   "point": "fail:stat:owner-guard",
+   "rc": 0,
+   "side": "link",
+   "states": 1,
+   "stderr": "NOTE: 所属の印を書けない: 印の名前に既にエントリが在る: <base>/state/dev-workflow/owner-<id>\n",
+   "stdout": "STATE_DIR=<base>/state/dev-workflow/guard-<id>\nMANIFEST_SHA256=<sha>\nSNAPSHOT_SHA256=<sha>\nENTRIES=3\nBYTES=47\nUNREADABLE=0\nTASKMD_REAL=<base>/repo/task/t.md\nOWNER_MARK=no\n"
+  },
+  {
+   "errno": 13,
+   "fault": "罠の中の rm の rmdir が EACCES(.work)",
+   "layout": "unmerged",
+   "marks": 1,
+   "old": "preload:rmdir:.work",
+   "point": "fail:rm-rmdir:.work",
+   "rc": 1,
+   "side": "",
+   "states": 1,
+   "stderr": "ERROR [unmerged] index がコンフリクト中(unmerged のエントリがある)\nrm: cannot remove '<base>/state/dev-workflow/guard-<id>/.work': Permission denied\n",
+   "stdout": ""
+  },
+  {
+   "errno": 13,
+   "fault": "リダイレクトが開けない(stage.z)",
+   "layout": "clean",
+   "marks": 0,
+   "old": "preload:open:/.work/stage.z",
+   "point": "fail:open:ls-files-stage",
+   "rc": 20,
+   "side": "",
+   "states": 0,
+   "stderr": "implement-guard.sh: line 2089: <base>/state/dev-workflow/guard-<id>/.work/stage.z: Permission denied\nERROR [internal] スナップショットを取れない: ls-files -s が失敗した\n",
+   "stdout": ""
+  },
+  {
+   "errno": 5,
+   "fault": "config の sha256 が失敗する(config-digest)",
+   "layout": "clean",
+   "marks": 1,
+   "meta": "toplevel\t<base>/repo\ncwd\t<base>/repo\nexclude\t.claude/reviews\nhead\t<oid>\nindex-tree\t<oid>\nbranch\trefs/heads/main\nhooks-path\t<base>/repo/.git/hooks\nhooks-real\t(無し)\nhooks-digest\t(無し)\nconfig-path\t<base>/repo/.git/config\nconfig-digest\t(読めない)\nconfig-worktree-path\t<base>/repo/.git/config.worktree\nconfig-worktree-digest\t(無し)\nref\t<oid> refs/heads/main\n",
+   "old": "nth:sha256sum@1964",
+   "point": "fail:sha256:config-digest",
+   "rc": 0,
+   "side": "",
+   "states": 1,
+   "stderr": "",
+   "stdout": "STATE_DIR=<base>/state/dev-workflow/guard-<id>\nMANIFEST_SHA256=<sha>\nSNAPSHOT_SHA256=<sha>\nENTRIES=3\nBYTES=47\nUNREADABLE=0\nTASKMD_REAL=<base>/repo/task/t.md\nOWNER_MARK=yes\n"
+  },
+  {
+   "errno": 5,
+   "fault": "manifest の sha256 が失敗する",
+   "layout": "clean",
+   "marks": 0,
+   "meta": "",
+   "old": "nth:sha256sum@2660",
+   "point": "fail:sha256:manifest",
+   "rc": 20,
+   "side": "",
+   "states": 0,
+   "stderr": "ERROR [internal] 予期しない失敗(終了コード 1・行 386)\nERROR [internal] 予期しない失敗(終了コード 20・行 2661)\n",
+   "stdout": ""
+  },
+  {
+   "errno": 5,
+   "fault": "snapshot のファイルの sha256 が失敗する",
+   "layout": "clean",
+   "marks": 0,
+   "old": "fake:sha-snapshot",
+   "point": "fail:sha256:snapshot",
+   "rc": 20,
+   "side": "",
+   "states": 0,
+   "stderr": "ERROR [internal] 予期しない失敗(終了コード 1・行 682)\nERROR [internal] 予期しない失敗(終了コード 20・行 2662)\n",
+   "stdout": ""
+  },
+  {
+   "errno": 0,
+   "fault": "snapshot に通常でない物がある",
+   "layout": "clean",
+   "marks": 0,
+   "old": "fake:rm-fifo",
+   "point": "rm-work-end",
+   "rc": 20,
+   "side": "fifo",
+   "states": 0,
+   "stderr": "ERROR [internal] 予期しない失敗(終了コード 1・行 682)\nERROR [internal] 予期しない失敗(終了コード 20・行 2662)\n",
+   "stdout": ""
+  },
+  {
+   "errno": 28,
+   "fault": "config-origins.txt",
+   "layout": "clean",
+   "marks": 1,
+   "old": "nthopen:config-origins.txt@1515",
+   "point": "fail:open:config-record#15",
+   "rc": 0,
+   "side": "",
+   "states": 1,
+   "stderr": "implement-guard.sh: line 1515: <base>/state/dev-workflow/guard-<id>/snapshot/config-origins.txt: No space left on device\n",
+   "stdout": "STATE_DIR=<base>/state/dev-workflow/guard-<id>\nMANIFEST_SHA256=<sha>\nSNAPSHOT_SHA256=<sha>\nENTRIES=3\nBYTES=47\nUNREADABLE=0\nTASKMD_REAL=<base>/repo/task/t.md\nOWNER_MARK=yes\n"
+  },
+  {
+   "errno": 13,
+   "fault": "config-keys.z を読めない",
+   "layout": "include と includeIf",
+   "marks": 0,
+   "old": "readfail:config-keys.z",
+   "point": "fail:open:config-keys#0",
+   "rc": 20,
+   "side": "",
+   "states": 0,
+   "stderr": "implement-guard.sh: line 1718: <base>/state/dev-workflow/guard-<id>/.work/config-keys.z: Permission denied\nERROR [internal] 設定の出典を安全に収集・保存できない: 保持候補に無い設定ファイルを Git が読む: <base>/inc.cfg\nNOTE: 選べる実行条件 1: その読み込み先が system 設定として読まれるなら、system 設定を外す影響を確かめたうえで、take から cleanup までを同じ GIT_CONFIG_NOSYSTEM=1 の環境で実行する\nNOTE: 選べる実行条件 2: 設定の読み込み先をすべて保持候補にできる Git を PATH で選ぶ\n",
+   "stdout": ""
+  },
+  {
+   "errno": 13,
+   "fault": "untracked.raw.z を読めない",
+   "layout": "clean",
+   "marks": 0,
+   "old": "readfail:untracked.raw.z",
+   "point": "fail:open:untracked-raw#0",
+   "rc": 20,
+   "side": "",
+   "states": 0,
+   "stderr": "implement-guard.sh: line 2177: <base>/state/dev-workflow/guard-<id>/.work/untracked.raw.z: Permission denied\nimplement-guard.sh: line 2187: <base>/state/dev-workflow/guard-<id>/.work/untracked.sel.z: No such file or directory\nERROR [internal] 未追跡ファイルを列挙できない: 一覧を並べ替えられない\n",
+   "stdout": ""
+  },
+  {
+   "errno": 12,
+   "fault": "上限つきの読み取りの書き手の fork が ENOMEM",
+   "layout": "clean",
+   "marks": 0,
+   "old": "fork:config-keys.z@1",
+   "point": "fail:fork:bounded-writer",
+   "rc": 254,
+   "side": "",
+   "states": 0,
+   "stderr": "implement-guard.sh: fork: Cannot allocate memory\nimplement-guard.sh: line 299: wait_for: No record of process <pid>\n",
+   "stdout": ""
+  },
+  {
+   "errno": 11,
+   "fault": "上限つきの読み取りの書き手の fork が EAGAIN のまま",
+   "layout": "clean",
+   "marks": 0,
+   "old": "fork:config-keys.z@5",
+   "point": "fail:fork:bounded-writer#0",
+   "rc": 254,
+   "side": "",
+   "states": 0,
+   "stderr": "implement-guard.sh: fork: retry: Resource temporarily unavailable\nimplement-guard.sh: fork: retry: Resource temporarily unavailable\nimplement-guard.sh: fork: retry: Resource temporarily unavailable\nimplement-guard.sh: fork: retry: Resource temporarily unavailable\nimplement-guard.sh: fork: Resource temporarily unavailable\nimplement-guard.sh: line 299: wait_for: No record of process <pid>\n",
+   "stdout": ""
+  },
+  {
+   "errno": 11,
+   "fault": "上限つきの読み取りの書き手の fork が 1 回だけ EAGAIN",
+   "layout": "clean",
+   "marks": 1,
+   "old": "fork:config-keys.z@1",
+   "point": "fail:fork:bounded-writer",
+   "rc": 0,
+   "side": "",
+   "states": 1,
+   "stderr": "implement-guard.sh: fork: retry: Resource temporarily unavailable\n",
+   "stdout": "STATE_DIR=<base>/state/dev-workflow/guard-<id>\nMANIFEST_SHA256=<sha>\nSNAPSHOT_SHA256=<sha>\nENTRIES=3\nBYTES=47\nUNREADABLE=0\nTASKMD_REAL=<base>/repo/task/t.md\nOWNER_MARK=yes\n"
+  },
+  {
+   "errno": 12,
+   "fault": "前景の git(ls-files -o)の fork が ENOMEM",
+   "layout": "clean",
+   "marks": 0,
+   "old": "fork:6-contexts.txt@1",
+   "point": "fail:fork:ls-files-other",
+   "rc": 254,
+   "side": "",
+   "states": 0,
+   "stderr": "implement-guard.sh: fork: Cannot allocate memory\nimplement-guard.sh: line 299: wait_for: No record of process <pid>\n",
+   "stdout": ""
+  }
+ ],
+ "records": [
+  {
+   "files": {
+    "manifest.tsv": "T\t644\t<sha>\t<base>/repo/task/t.md\nf\t644\t<sha>\ttask/t.md\nf\t644\t<sha>\tu1.txt\nf\t644\t<sha>\tu2.txt\n",
+    "snapshot/4-meta.txt": "toplevel\t<base>/repo\ncwd\t<base>/repo\nexclude\t.claude/reviews\nhead\t<oid>\nindex-tree\t<oid>\nbranch\trefs/heads/main\nhooks-path\t<base>/repo/.git/hooks\nhooks-real\t(無し)\nhooks-digest\t(無し)\nconfig-path\t<base>/repo/.git/config\nconfig-digest\t<sha>\nconfig-worktree-path\t<base>/repo/.git/config.worktree\nconfig-worktree-digest\t(無し)\nref\t<oid> refs/heads/main\n",
+    "snapshot/config-contexts.txt": "context-plan-v1\ncontext\t0\t-1\t0\t1\t<base>/repo\t<base>/repo/.git\t<base>/repo/.git\tsha1\tfiles\t<oid>\t0\tnone\t-\t-\nroot\t0:0\t<base>/repo/.git/config\nroot\t0:0\t<base>/repo/.git/config.worktree\nroot\t0:0\t<base>/home/.gitconfig\nroot\t0:0\t<base>/home/.config/git/config\n",
+    "snapshot/config-origins.txt": "config-origins-v3\nenv\tHOME\tset\t<sha>\nenv\tXDG_CONFIG_HOME\tunset\t<sha>\nenv\tGIT_CONFIG\tunset\t<sha>\nenv\tGIT_CONFIG_GLOBAL\tunset\t<sha>\nenv\tGIT_CONFIG_SYSTEM\tunset\t<sha>\nenv\tGIT_CONFIG_NOSYSTEM\tset\t<sha>\nenv\tGIT_CONFIG_COUNT\tunset\t<sha>\nenv\tGIT_CONFIG_PARAMETERS\tunset\t<sha>\nplan-admin\t<base>/repo/.git\t<base>/repo/.git\nplan-root\t<base>/repo/.git/config\nplan-root\t<base>/repo/.git/config.worktree\nplan-root\t<base>/home/.gitconfig\nplan-root\t<base>/home/.config/git/config\ncandidate\t<base>/repo/.git/config\nnode\td\t<id>\t-\t<base>\nnode\td\t<id>\t-\t<base>/repo\nnode\td\t<id>\t-\t<base>/repo/.git\nnode\tf\t<id>\t-\t<base>/repo/.git/config\ndata\t<sha>\ncandidate\t<base>/repo/.git/config.worktree\nnode\td\t<id>\t-\t<base>\nnode\td\t<id>\t-\t<base>/repo\nnode\td\t<id>\t-\t<base>/repo/.git\nmissing\t<base>/repo/.git/config.worktree\ncandidate\t<base>/repo/.git/.implement-guard-admin-entry\nnode\td\t<id>\t-\t<base>\nnode\td\t<id>\t-\t<base>/repo\nnode\td\t<id>\t-\t<base>/repo/.git\nmissing\t<base>/repo/.git/.implement-guard-admin-entry\ncandidate\t<base>/repo/.git/commondir\nnode\td\t<id>\t-\t<base>\nnode\td\t<id>\t-\t<base>/repo\nnode\td\t<id>\t-\t<base>/repo/.git\nmissing\t<base>/repo/.git/commondir\ncandidate\t<base>/home/.gitconfig\nnode\td\t<id>\t-\t<base>\nnode\td\t<id>\t-\t<base>/home\nmissing\t<base>/home/.gitconfig\ncandidate\t<base>/home/.config/git/config\nnode\td\t<id>\t-\t<base>\nnode\td\t<id>\t-\t<base>/home\nmissing\t<base>/home/.config\ncandidate\t<base>/repo/.gitmodules\nnode\td\t<id>\t-\t<base>\nnode\td\t<id>\t-\t<base>/repo\nmissing\t<base>/repo/.gitmodules\n"
+   },
+   "layout": "清潔"
+  },
+  {
+   "files": {
+    "manifest.tsv": "T\t644\t<sha>\t<base>/repo/task/t.md\nf\t644\t<sha>\ttask/t.md\nf\t644\t<sha>\tu1.txt\nf\t644\t<sha>\tu2.txt\n",
+    "snapshot/4-meta.txt": "toplevel\t<base>/repo\ncwd\t<base>/repo\nexclude\t.claude/reviews\nhead\t(HEAD 無し)\nindex-tree\t<oid>\nbranch\trefs/heads/main\nhooks-path\t<base>/repo/.git/hooks\nhooks-real\t(無し)\nhooks-digest\t(無し)\nconfig-path\t<base>/repo/.git/config\nconfig-digest\t<sha>\nconfig-worktree-path\t<base>/repo/.git/config.worktree\nconfig-worktree-digest\t(無し)\n",
+    "snapshot/config-contexts.txt": "context-plan-v1\ncontext\t0\t-1\t0\t1\t<base>/repo\t<base>/repo/.git\t<base>/repo/.git\tsha1\tfiles\t-\t0\tnone\t-\t-\nroot\t0:0\t<base>/repo/.git/config\nroot\t0:0\t<base>/repo/.git/config.worktree\nroot\t0:0\t<base>/home/.gitconfig\nroot\t0:0\t<base>/home/.config/git/config\n",
+    "snapshot/config-origins.txt": "config-origins-v3\nenv\tHOME\tset\t<sha>\nenv\tXDG_CONFIG_HOME\tunset\t<sha>\nenv\tGIT_CONFIG\tunset\t<sha>\nenv\tGIT_CONFIG_GLOBAL\tunset\t<sha>\nenv\tGIT_CONFIG_SYSTEM\tunset\t<sha>\nenv\tGIT_CONFIG_NOSYSTEM\tset\t<sha>\nenv\tGIT_CONFIG_COUNT\tunset\t<sha>\nenv\tGIT_CONFIG_PARAMETERS\tunset\t<sha>\nplan-admin\t<base>/repo/.git\t<base>/repo/.git\nplan-root\t<base>/repo/.git/config\nplan-root\t<base>/repo/.git/config.worktree\nplan-root\t<base>/home/.gitconfig\nplan-root\t<base>/home/.config/git/config\ncandidate\t<base>/repo/.git/config\nnode\td\t<id>\t-\t<base>\nnode\td\t<id>\t-\t<base>/repo\nnode\td\t<id>\t-\t<base>/repo/.git\nnode\tf\t<id>\t-\t<base>/repo/.git/config\ndata\t<sha>\ncandidate\t<base>/repo/.git/config.worktree\nnode\td\t<id>\t-\t<base>\nnode\td\t<id>\t-\t<base>/repo\nnode\td\t<id>\t-\t<base>/repo/.git\nmissing\t<base>/repo/.git/config.worktree\ncandidate\t<base>/repo/.git/.implement-guard-admin-entry\nnode\td\t<id>\t-\t<base>\nnode\td\t<id>\t-\t<base>/repo\nnode\td\t<id>\t-\t<base>/repo/.git\nmissing\t<base>/repo/.git/.implement-guard-admin-entry\ncandidate\t<base>/repo/.git/commondir\nnode\td\t<id>\t-\t<base>\nnode\td\t<id>\t-\t<base>/repo\nnode\td\t<id>\t-\t<base>/repo/.git\nmissing\t<base>/repo/.git/commondir\ncandidate\t<base>/home/.gitconfig\nnode\td\t<id>\t-\t<base>\nnode\td\t<id>\t-\t<base>/home\nmissing\t<base>/home/.gitconfig\ncandidate\t<base>/home/.config/git/config\nnode\td\t<id>\t-\t<base>\nnode\td\t<id>\t-\t<base>/home\nmissing\t<base>/home/.config\ncandidate\t<base>/repo/.gitmodules\nnode\td\t<id>\t-\t<base>\nnode\td\t<id>\t-\t<base>/repo\nmissing\t<base>/repo/.gitmodules\n"
+   },
+   "layout": "HEAD 無し"
+  },
+  {
+   "files": {
+    "manifest.tsv": "T\t644\t<sha>\t<base>/repo/task/t.md\nf\t644\t<sha>\ttask/t.md\nf\t644\t<sha>\tu1.txt\nf\t644\t<sha>\tu2.txt\n",
+    "snapshot/4-meta.txt": "toplevel\t<base>/repo\ncwd\t<base>/repo\nexclude\t.claude/reviews\nhead\t<oid>\nindex-tree\t<oid>\nbranch\trefs/heads/main\nhooks-path\t<base>/repo/.git/hooks\nhooks-real\t(無し)\nhooks-digest\t(無し)\nconfig-path\t<base>/repo/.git/config\nconfig-digest\t<sha>\nconfig-worktree-path\t<base>/repo/.git/config.worktree\nconfig-worktree-digest\t(無し)\nref\t<oid> refs/heads/main\n",
+    "snapshot/config-contexts.txt": "context-plan-v1\ncontext\t0\t-1\t0\t1\t<base>/repo\t<base>/repo/.git\t<base>/repo/.git\tsha1\tfiles\t<oid>\t0\tnone\t-\t-\nroot\t0:0\t<base>/repo/.git/config\nroot\t0:0\t<base>/repo/.git/config.worktree\nroot\t0:0\t<base>/home/.gitconfig\nroot\t0:0\t<base>/home/.config/git/config\n",
+    "snapshot/config-origins.txt": "config-origins-v3\nenv\tHOME\tset\t<sha>\nenv\tXDG_CONFIG_HOME\tunset\t<sha>\nenv\tGIT_CONFIG\tunset\t<sha>\nenv\tGIT_CONFIG_GLOBAL\tunset\t<sha>\nenv\tGIT_CONFIG_SYSTEM\tunset\t<sha>\nenv\tGIT_CONFIG_NOSYSTEM\tset\t<sha>\nenv\tGIT_CONFIG_COUNT\tunset\t<sha>\nenv\tGIT_CONFIG_PARAMETERS\tunset\t<sha>\nplan-admin\t<base>/repo/.git\t<base>/repo/.git\nplan-root\t<base>/repo/.git/config\nplan-root\t<base>/repo/.git/config.worktree\nplan-root\t<base>/home/.gitconfig\nplan-root\t<base>/home/.config/git/config\ncandidate\t<base>/repo/.git/config\nnode\td\t<id>\t-\t<base>\nnode\td\t<id>\t-\t<base>/repo\nnode\td\t<id>\t-\t<base>/repo/.git\nnode\tf\t<id>\t-\t<base>/repo/.git/config\ndata\t<sha>\ncandidate\t<base>/repo/.git/config.worktree\nnode\td\t<id>\t-\t<base>\nnode\td\t<id>\t-\t<base>/repo\nnode\td\t<id>\t-\t<base>/repo/.git\nmissing\t<base>/repo/.git/config.worktree\ncandidate\t<base>/repo/.git/.implement-guard-admin-entry\nnode\td\t<id>\t-\t<base>\nnode\td\t<id>\t-\t<base>/repo\nnode\td\t<id>\t-\t<base>/repo/.git\nmissing\t<base>/repo/.git/.implement-guard-admin-entry\ncandidate\t<base>/repo/.git/commondir\nnode\td\t<id>\t-\t<base>\nnode\td\t<id>\t-\t<base>/repo\nnode\td\t<id>\t-\t<base>/repo/.git\nmissing\t<base>/repo/.git/commondir\ncandidate\t<base>/home/.gitconfig\nnode\td\t<id>\t-\t<base>\nnode\td\t<id>\t-\t<base>/home\nmissing\t<base>/home/.gitconfig\ncandidate\t<base>/home/.config/git/config\nnode\td\t<id>\t-\t<base>\nnode\td\t<id>\t-\t<base>/home\nmissing\t<base>/home/.config\ncandidate\t<base>/inc.cfg\nnode\td\t<id>\t-\t<base>\nnode\tf\t<id>\t-\t<base>/inc.cfg\ndata\t<sha>\ncandidate\t<base>/onbranch.cfg\nnode\td\t<id>\t-\t<base>\nnode\tf\t<id>\t-\t<base>/onbranch.cfg\ndata\t<sha>\ncandidate\t<base>/repo/.git/missing.cfg\nnode\td\t<id>\t-\t<base>\nnode\td\t<id>\t-\t<base>/repo\nnode\td\t<id>\t-\t<base>/repo/.git\nmissing\t<base>/repo/.git/missing.cfg\ncandidate\t<base>/inc2.cfg\nnode\td\t<id>\t-\t<base>\nnode\tf\t<id>\t-\t<base>/inc2.cfg\ndata\t<sha>\ncandidate\t<base>/repo/.gitmodules\nnode\td\t<id>\t-\t<base>\nnode\td\t<id>\t-\t<base>/repo\nmissing\t<base>/repo/.gitmodules\n"
+   },
+   "layout": "include と includeIf"
+  },
+  {
+   "files": {
+    "manifest.tsv": "T\t644\t<sha>\t<base>/repo/task/t.md\nf\t644\t<sha>\ttask/t.md\nf\t644\t<sha>\tu1.txt\nf\t644\t<sha>\tu2.txt\n",
+    "snapshot/4-meta.txt": "toplevel\t<base>/repo\ncwd\t<base>/repo\nexclude\t.claude/reviews\nhead\t<oid>\nindex-tree\t<oid>\nbranch\trefs/heads/main\nhooks-path\t<base>/repo/.git/hooks\nhooks-real\t(無し)\nhooks-digest\t(無し)\nconfig-path\t<base>/repo/.git/config\nconfig-digest\t<sha>\nconfig-worktree-path\t<base>/repo/.git/config.worktree\nconfig-worktree-digest\t(無し)\nref\t<oid> refs/heads/main\n",
+    "snapshot/config-contexts.txt": "context-plan-v1\ncontext\t0\t-1\t0\t1\t<base>/repo\t<base>/repo/.git\t<base>/repo/.git\tsha1\tfiles\t<oid>\t0\tnone\t-\t-\nroot\t0:0\t<base>/repo/.git/config\nroot\t0:0\t<base>/repo/.git/config.worktree\nroot\t0:0\t<base>/home/.gitconfig\nroot\t0:0\t<base>/home/.config/git/config\n",
+    "snapshot/config-origins.txt": "config-origins-v3\nenv\tHOME\tset\t<sha>\nenv\tXDG_CONFIG_HOME\tunset\t<sha>\nenv\tGIT_CONFIG\tunset\t<sha>\nenv\tGIT_CONFIG_GLOBAL\tunset\t<sha>\nenv\tGIT_CONFIG_SYSTEM\tunset\t<sha>\nenv\tGIT_CONFIG_NOSYSTEM\tset\t<sha>\nenv\tGIT_CONFIG_COUNT\tunset\t<sha>\nenv\tGIT_CONFIG_PARAMETERS\tunset\t<sha>\nplan-admin\t<base>/repo/.git\t<base>/repo/.git\nplan-root\t<base>/repo/.git/config\nplan-root\t<base>/repo/.git/config.worktree\nplan-root\t<base>/home/.gitconfig\nplan-root\t<base>/home/.config/git/config\ncandidate\t<base>/repo/.git/config\nnode\td\t<id>\t-\t<base>\nnode\td\t<id>\t-\t<base>/repo\nnode\td\t<id>\t-\t<base>/repo/.git\nnode\tf\t<id>\t-\t<base>/repo/.git/config\ndata\t<sha>\ncandidate\t<base>/repo/.git/config.worktree\nnode\td\t<id>\t-\t<base>\nnode\td\t<id>\t-\t<base>/repo\nnode\td\t<id>\t-\t<base>/repo/.git\nmissing\t<base>/repo/.git/config.worktree\ncandidate\t<base>/repo/.git/.implement-guard-admin-entry\nnode\td\t<id>\t-\t<base>\nnode\td\t<id>\t-\t<base>/repo\nnode\td\t<id>\t-\t<base>/repo/.git\nmissing\t<base>/repo/.git/.implement-guard-admin-entry\ncandidate\t<base>/repo/.git/commondir\nnode\td\t<id>\t-\t<base>\nnode\td\t<id>\t-\t<base>/repo\nnode\td\t<id>\t-\t<base>/repo/.git\nmissing\t<base>/repo/.git/commondir\ncandidate\t<base>/home/.gitconfig\nnode\td\t<id>\t-\t<base>\nnode\td\t<id>\t-\t<base>/home\nmissing\t<base>/home/.gitconfig\ncandidate\t<base>/home/.config/git/config\nnode\td\t<id>\t-\t<base>\nnode\td\t<id>\t-\t<base>/home\nmissing\t<base>/home/.config\ncandidate\t<base>/alias/a.cfg\nnode\td\t<id>\t-\t<base>\nnode\tl\t<id>\tcfgdir\t<base>/alias\nnode\td\t<id>\t-\t<base>\nnode\td\t<id>\t-\t<base>/cfgdir\nnode\tf\t<id>\t-\t<base>/cfgdir/a.cfg\ndata\t<sha>\ncandidate\t<base>/alias/b.cfg\nnode\td\t<id>\t-\t<base>\nnode\tl\t<id>\tcfgdir\t<base>/alias\nnode\td\t<id>\t-\t<base>\nnode\td\t<id>\t-\t<base>/cfgdir\nnode\tf\t<id>\t-\t<base>/cfgdir/b.cfg\ndata\t<sha>\ncandidate\t<base>/repo/.gitmodules\nnode\td\t<id>\t-\t<base>\nnode\td\t<id>\t-\t<base>/repo\nmissing\t<base>/repo/.gitmodules\n"
+   },
+   "layout": "リンクを通る include"
+  },
+  {
+   "files": {
+    "manifest.tsv": "T\t644\t<sha>\t<base>/repo/task/t.md\nf\t644\t<sha>\ttask/t.md\nf\t644\t<sha>\tu1.txt\nf\t644\t<sha>\tu2.txt\n",
+    "snapshot/4-meta.txt": "toplevel\t<base>/repo\ncwd\t<base>/repo\nexclude\t.claude/reviews\nhead\t<oid>\nindex-tree\t<oid>\nbranch\trefs/heads/main\nhooks-path\t<base>/repo/.git/hooks\nhooks-real\t(無し)\nhooks-digest\t(無し)\nconfig-path\t<base>/repo/.git/config\nconfig-digest\t<sha>\nconfig-worktree-path\t<base>/repo/.git/config.worktree\nconfig-worktree-digest\t(無し)\nref\t<oid> refs/heads/main\n",
+    "snapshot/config-contexts.txt": "context-plan-v1\ncontext\t0\t-1\t0\t1\t<base>/repo\t<base>/repo/.git\t<base>/repo/.git\tsha1\tfiles\t<oid>\t47\tfile\t-\t<sha>\ncontext\t1\t0\t1\t1\t<base>/repo/sub\t<base>/repo/.git/modules/sub\t<base>/repo/.git/modules/sub\tsha1\tfiles\t<oid>\t0\tnone\t-\t-\nroot\t0:0\t<base>/repo/.git/config\nroot\t0:0\t<base>/repo/.git/config.worktree\nroot\t0:0\t<base>/home/.gitconfig\nroot\t0:0\t<base>/home/.config/git/config\nroot\t1:0\t<base>/repo/.git/modules/sub/config\nroot\t1:0\t<base>/repo/.git/modules/sub/config.worktree\nroot\t1:0\t<base>/home/.gitconfig\nroot\t1:0\t<base>/home/.config/git/config\nroot\t1:1\t<base>/repo/.git/modules/sub/config\nroot\t1:1\t<base>/repo/.git/modules/sub/config.worktree\nroot\t1:1\t<base>/home/.gitconfig\nroot\t1:1\t<base>/home/.config/git/config\n",
+    "snapshot/config-origins.txt": "config-origins-v3\nenv\tHOME\tset\t<sha>\nenv\tXDG_CONFIG_HOME\tunset\t<sha>\nenv\tGIT_CONFIG\tunset\t<sha>\nenv\tGIT_CONFIG_GLOBAL\tunset\t<sha>\nenv\tGIT_CONFIG_SYSTEM\tunset\t<sha>\nenv\tGIT_CONFIG_NOSYSTEM\tset\t<sha>\nenv\tGIT_CONFIG_COUNT\tunset\t<sha>\nenv\tGIT_CONFIG_PARAMETERS\tunset\t<sha>\nplan-admin\t<base>/repo/.git\t<base>/repo/.git\nplan-root\t<base>/repo/.git/config\nplan-root\t<base>/repo/.git/config.worktree\nplan-root\t<base>/home/.gitconfig\nplan-root\t<base>/home/.config/git/config\ncandidate\t<base>/repo/.git/config\nnode\td\t<id>\t-\t<base>\nnode\td\t<id>\t-\t<base>/repo\nnode\td\t<id>\t-\t<base>/repo/.git\nnode\tf\t<id>\t-\t<base>/repo/.git/config\ndata\t<sha>\ncandidate\t<base>/repo/.git/config.worktree\nnode\td\t<id>\t-\t<base>\nnode\td\t<id>\t-\t<base>/repo\nnode\td\t<id>\t-\t<base>/repo/.git\nmissing\t<base>/repo/.git/config.worktree\ncandidate\t<base>/repo/.git/.implement-guard-admin-entry\nnode\td\t<id>\t-\t<base>\nnode\td\t<id>\t-\t<base>/repo\nnode\td\t<id>\t-\t<base>/repo/.git\nmissing\t<base>/repo/.git/.implement-guard-admin-entry\ncandidate\t<base>/repo/.git/commondir\nnode\td\t<id>\t-\t<base>\nnode\td\t<id>\t-\t<base>/repo\nnode\td\t<id>\t-\t<base>/repo/.git\nmissing\t<base>/repo/.git/commondir\ncandidate\t<base>/home/.gitconfig\nnode\td\t<id>\t-\t<base>\nnode\td\t<id>\t-\t<base>/home\nmissing\t<base>/home/.gitconfig\ncandidate\t<base>/home/.config/git/config\nnode\td\t<id>\t-\t<base>\nnode\td\t<id>\t-\t<base>/home\nmissing\t<base>/home/.config\ncandidate\t<base>/repo/.gitmodules\nnode\td\t<id>\t-\t<base>\nnode\td\t<id>\t-\t<base>/repo\nnode\tf\t<id>\t-\t<base>/repo/.gitmodules\ndata\t<sha>\ncandidate\t<base>/repo/sub/.git\nnode\td\t<id>\t-\t<base>\nnode\td\t<id>\t-\t<base>/repo\nnode\td\t<id>\t-\t<base>/repo/sub\nnode\tf\t<id>\t-\t<base>/repo/sub/.git\ndata\t<sha>\ncandidate\t<base>/repo/sub/../.git/modules/sub/.implement-guard-admin-entry\nnode\td\t<id>\t-\t<base>\nnode\td\t<id>\t-\t<base>/repo\nnode\td\t<id>\t-\t<base>/repo/sub\nnode\td\t<id>\t-\t<base>/repo/sub/..\nnode\td\t<id>\t-\t<base>/repo/sub/../.git\nnode\td\t<id>\t-\t<base>/repo/sub/../.git/modules\nnode\td\t<id>\t-\t<base>/repo/sub/../.git/modules/sub\nmissing\t<base>/repo/sub/../.git/modules/sub/.implement-guard-admin-entry\ncandidate\t<base>/repo/.git/modules/sub/commondir\nnode\td\t<id>\t-\t<base>\nnode\td\t<id>\t-\t<base>/repo\nnode\td\t<id>\t-\t<base>/repo/.git\nnode\td\t<id>\t-\t<base>/repo/.git/modules\nnode\td\t<id>\t-\t<base>/repo/.git/modules/sub\nmissing\t<base>/repo/.git/modules/sub/commondir\ncandidate\t<base>/repo/.git/modules/sub/config\nnode\td\t<id>\t-\t<base>\nnode\td\t<id>\t-\t<base>/repo\nnode\td\t<id>\t-\t<base>/repo/.git\nnode\td\t<id>\t-\t<base>/repo/.git/modules\nnode\td\t<id>\t-\t<base>/repo/.git/modules/sub\nnode\tf\t<id>\t-\t<base>/repo/.git/modules/sub/config\ndata\t<sha>\ncandidate\t<base>/repo/.git/modules/sub/config.worktree\nnode\td\t<id>\t-\t<base>\nnode\td\t<id>\t-\t<base>/repo\nnode\td\t<id>\t-\t<base>/repo/.git\nnode\td\t<id>\t-\t<base>/repo/.git/modules\nnode\td\t<id>\t-\t<base>/repo/.git/modules/sub\nmissing\t<base>/repo/.git/modules/sub/config.worktree\ncandidate\t<base>/repo/sub/.gitmodules\nnode\td\t<id>\t-\t<base>\nnode\td\t<id>\t-\t<base>/repo\nnode\td\t<id>\t-\t<base>/repo/sub\nmissing\t<base>/repo/sub/.gitmodules\n"
+   },
+   "layout": "下のリポジトリと .gitmodules"
+  },
+  {
+   "files": {
+    "manifest.tsv": "T\t644\t<sha>\t<base>/repo/task/t.md\nl\t777\tnowhere\tdangling\nl\t777\ta.txt\tln\no\t755\t-\tnested/\nf\t644\t<sha>\ttask/t.md\nf\t644\t<sha>\tu1.txt\nf\t644\t<sha>\tu2.txt\n",
+    "snapshot/4-meta.txt": "toplevel\t<base>/repo\ncwd\t<base>/repo\nexclude\t.claude/reviews\nhead\t<oid>\nindex-tree\t<oid>\nbranch\trefs/heads/main\nhooks-path\t<base>/repo/.git/hooks\nhooks-real\t(無し)\nhooks-digest\t(無し)\nconfig-path\t<base>/repo/.git/config\nconfig-digest\t<sha>\nconfig-worktree-path\t<base>/repo/.git/config.worktree\nconfig-worktree-digest\t(無し)\nref\t<oid> refs/heads/main\n",
+    "snapshot/config-contexts.txt": "context-plan-v1\ncontext\t0\t-1\t0\t1\t<base>/repo\t<base>/repo/.git\t<base>/repo/.git\tsha1\tfiles\t<oid>\t0\tnone\t-\t-\nroot\t0:0\t<base>/repo/.git/config\nroot\t0:0\t<base>/repo/.git/config.worktree\nroot\t0:0\t<base>/home/.gitconfig\nroot\t0:0\t<base>/home/.config/git/config\n",
+    "snapshot/config-origins.txt": "config-origins-v3\nenv\tHOME\tset\t<sha>\nenv\tXDG_CONFIG_HOME\tunset\t<sha>\nenv\tGIT_CONFIG\tunset\t<sha>\nenv\tGIT_CONFIG_GLOBAL\tunset\t<sha>\nenv\tGIT_CONFIG_SYSTEM\tunset\t<sha>\nenv\tGIT_CONFIG_NOSYSTEM\tset\t<sha>\nenv\tGIT_CONFIG_COUNT\tunset\t<sha>\nenv\tGIT_CONFIG_PARAMETERS\tunset\t<sha>\nplan-admin\t<base>/repo/.git\t<base>/repo/.git\nplan-root\t<base>/repo/.git/config\nplan-root\t<base>/repo/.git/config.worktree\nplan-root\t<base>/home/.gitconfig\nplan-root\t<base>/home/.config/git/config\ncandidate\t<base>/repo/.git/config\nnode\td\t<id>\t-\t<base>\nnode\td\t<id>\t-\t<base>/repo\nnode\td\t<id>\t-\t<base>/repo/.git\nnode\tf\t<id>\t-\t<base>/repo/.git/config\ndata\t<sha>\ncandidate\t<base>/repo/.git/config.worktree\nnode\td\t<id>\t-\t<base>\nnode\td\t<id>\t-\t<base>/repo\nnode\td\t<id>\t-\t<base>/repo/.git\nmissing\t<base>/repo/.git/config.worktree\ncandidate\t<base>/repo/.git/.implement-guard-admin-entry\nnode\td\t<id>\t-\t<base>\nnode\td\t<id>\t-\t<base>/repo\nnode\td\t<id>\t-\t<base>/repo/.git\nmissing\t<base>/repo/.git/.implement-guard-admin-entry\ncandidate\t<base>/repo/.git/commondir\nnode\td\t<id>\t-\t<base>\nnode\td\t<id>\t-\t<base>/repo\nnode\td\t<id>\t-\t<base>/repo/.git\nmissing\t<base>/repo/.git/commondir\ncandidate\t<base>/home/.gitconfig\nnode\td\t<id>\t-\t<base>\nnode\td\t<id>\t-\t<base>/home\nmissing\t<base>/home/.gitconfig\ncandidate\t<base>/home/.config/git/config\nnode\td\t<id>\t-\t<base>\nnode\td\t<id>\t-\t<base>/home\nmissing\t<base>/home/.config\ncandidate\t<base>/repo/.gitmodules\nnode\td\t<id>\t-\t<base>\nnode\td\t<id>\t-\t<base>/repo\nmissing\t<base>/repo/.gitmodules\n"
+   },
+   "layout": "リンクと下のリポジトリと FIFO の未追跡"
+  },
+  {
+   "files": {
+    "manifest.tsv": "T\t644\t<sha>\t<base>/repo/task/t.md\nf\t444\t<sha>\tm444.txt\nu\t0\t-\tsecret.txt\nf\t644\t<sha>\ttask/t.md\nf\t644\t<sha>\tu1.txt\nf\t644\t<sha>\tu2.txt\n",
+    "snapshot/4-meta.txt": "toplevel\t<base>/repo\ncwd\t<base>/repo\nexclude\t.claude/reviews\nhead\t<oid>\nindex-tree\t<oid>\nbranch\trefs/heads/main\nhooks-path\t<base>/repo/.git/hooks\nhooks-real\t(無し)\nhooks-digest\t(無し)\nconfig-path\t<base>/repo/.git/config\nconfig-digest\t<sha>\nconfig-worktree-path\t<base>/repo/.git/config.worktree\nconfig-worktree-digest\t(無し)\nref\t<oid> refs/heads/main\n",
+    "snapshot/config-contexts.txt": "context-plan-v1\ncontext\t0\t-1\t0\t1\t<base>/repo\t<base>/repo/.git\t<base>/repo/.git\tsha1\tfiles\t<oid>\t0\tnone\t-\t-\nroot\t0:0\t<base>/repo/.git/config\nroot\t0:0\t<base>/repo/.git/config.worktree\nroot\t0:0\t<base>/home/.gitconfig\nroot\t0:0\t<base>/home/.config/git/config\n",
+    "snapshot/config-origins.txt": "config-origins-v3\nenv\tHOME\tset\t<sha>\nenv\tXDG_CONFIG_HOME\tunset\t<sha>\nenv\tGIT_CONFIG\tunset\t<sha>\nenv\tGIT_CONFIG_GLOBAL\tunset\t<sha>\nenv\tGIT_CONFIG_SYSTEM\tunset\t<sha>\nenv\tGIT_CONFIG_NOSYSTEM\tset\t<sha>\nenv\tGIT_CONFIG_COUNT\tunset\t<sha>\nenv\tGIT_CONFIG_PARAMETERS\tunset\t<sha>\nplan-admin\t<base>/repo/.git\t<base>/repo/.git\nplan-root\t<base>/repo/.git/config\nplan-root\t<base>/repo/.git/config.worktree\nplan-root\t<base>/home/.gitconfig\nplan-root\t<base>/home/.config/git/config\ncandidate\t<base>/repo/.git/config\nnode\td\t<id>\t-\t<base>\nnode\td\t<id>\t-\t<base>/repo\nnode\td\t<id>\t-\t<base>/repo/.git\nnode\tf\t<id>\t-\t<base>/repo/.git/config\ndata\t<sha>\ncandidate\t<base>/repo/.git/config.worktree\nnode\td\t<id>\t-\t<base>\nnode\td\t<id>\t-\t<base>/repo\nnode\td\t<id>\t-\t<base>/repo/.git\nmissing\t<base>/repo/.git/config.worktree\ncandidate\t<base>/repo/.git/.implement-guard-admin-entry\nnode\td\t<id>\t-\t<base>\nnode\td\t<id>\t-\t<base>/repo\nnode\td\t<id>\t-\t<base>/repo/.git\nmissing\t<base>/repo/.git/.implement-guard-admin-entry\ncandidate\t<base>/repo/.git/commondir\nnode\td\t<id>\t-\t<base>\nnode\td\t<id>\t-\t<base>/repo\nnode\td\t<id>\t-\t<base>/repo/.git\nmissing\t<base>/repo/.git/commondir\ncandidate\t<base>/home/.gitconfig\nnode\td\t<id>\t-\t<base>\nnode\td\t<id>\t-\t<base>/home\nmissing\t<base>/home/.gitconfig\ncandidate\t<base>/home/.config/git/config\nnode\td\t<id>\t-\t<base>\nnode\td\t<id>\t-\t<base>/home\nmissing\t<base>/home/.config\ncandidate\t<base>/repo/.gitmodules\nnode\td\t<id>\t-\t<base>\nnode\td\t<id>\t-\t<base>/repo\nmissing\t<base>/repo/.gitmodules\n"
+   },
+   "layout": "読めない未追跡と mode 444"
+  },
+  {
+   "files": {
+    "manifest.tsv": "T\t644\t<sha>\t<base>/repo/task/t.md\nf\t644\t<sha>\ttask/t.md\nf\t644\t<sha>\tu1.txt\nf\t644\t<sha>\tu2.txt\n",
+    "snapshot/4-meta.txt": "toplevel\t<base>/repo\ncwd\t<base>/repo\nexclude\t.claude/reviews\nhead\t<oid>\nindex-tree\t<oid>\nbranch\t(detached)\nhooks-path\t<base>/repo/.git/hooks\nhooks-real\t<base>/repo/.git/hooks\nhooks-digest\t(ディレクトリでない)\nconfig-path\t<base>/repo/.git/config\nconfig-digest\t<sha>\nconfig-worktree-path\t<base>/repo/.git/config.worktree\nconfig-worktree-digest\t(無し)\nref\t<oid> refs/heads/main\n",
+    "snapshot/config-contexts.txt": "context-plan-v1\ncontext\t0\t-1\t0\t1\t<base>/repo\t<base>/repo/.git\t<base>/repo/.git\tsha1\tfiles\t<oid>\t0\tnone\t-\t-\nroot\t0:0\t<base>/repo/.git/config\nroot\t0:0\t<base>/repo/.git/config.worktree\nroot\t0:0\t<base>/home/.gitconfig\nroot\t0:0\t<base>/home/.config/git/config\n",
+    "snapshot/config-origins.txt": "config-origins-v3\nenv\tHOME\tset\t<sha>\nenv\tXDG_CONFIG_HOME\tunset\t<sha>\nenv\tGIT_CONFIG\tunset\t<sha>\nenv\tGIT_CONFIG_GLOBAL\tunset\t<sha>\nenv\tGIT_CONFIG_SYSTEM\tunset\t<sha>\nenv\tGIT_CONFIG_NOSYSTEM\tset\t<sha>\nenv\tGIT_CONFIG_COUNT\tunset\t<sha>\nenv\tGIT_CONFIG_PARAMETERS\tunset\t<sha>\nplan-admin\t<base>/repo/.git\t<base>/repo/.git\nplan-root\t<base>/repo/.git/config\nplan-root\t<base>/repo/.git/config.worktree\nplan-root\t<base>/home/.gitconfig\nplan-root\t<base>/home/.config/git/config\ncandidate\t<base>/repo/.git/config\nnode\td\t<id>\t-\t<base>\nnode\td\t<id>\t-\t<base>/repo\nnode\td\t<id>\t-\t<base>/repo/.git\nnode\tf\t<id>\t-\t<base>/repo/.git/config\ndata\t<sha>\ncandidate\t<base>/repo/.git/config.worktree\nnode\td\t<id>\t-\t<base>\nnode\td\t<id>\t-\t<base>/repo\nnode\td\t<id>\t-\t<base>/repo/.git\nmissing\t<base>/repo/.git/config.worktree\ncandidate\t<base>/repo/.git/.implement-guard-admin-entry\nnode\td\t<id>\t-\t<base>\nnode\td\t<id>\t-\t<base>/repo\nnode\td\t<id>\t-\t<base>/repo/.git\nmissing\t<base>/repo/.git/.implement-guard-admin-entry\ncandidate\t<base>/repo/.git/commondir\nnode\td\t<id>\t-\t<base>\nnode\td\t<id>\t-\t<base>/repo\nnode\td\t<id>\t-\t<base>/repo/.git\nmissing\t<base>/repo/.git/commondir\ncandidate\t<base>/home/.gitconfig\nnode\td\t<id>\t-\t<base>\nnode\td\t<id>\t-\t<base>/home\nmissing\t<base>/home/.gitconfig\ncandidate\t<base>/home/.config/git/config\nnode\td\t<id>\t-\t<base>\nnode\td\t<id>\t-\t<base>/home\nmissing\t<base>/home/.config\ncandidate\t<base>/repo/.gitmodules\nnode\td\t<id>\t-\t<base>\nnode\td\t<id>\t-\t<base>/repo\nmissing\t<base>/repo/.gitmodules\n"
+   },
+   "layout": "detached と hooks がファイル"
+  }
+ ],
+ "schema": 1,
+ "selector": [
+  {
+   "case": "深さ 40",
+   "rc": 0,
+   "select_copy_bytes": 2,
+   "stderr": "",
+   "tree": [
+    [
+     "tree",
+     "d",
+     "755",
+     ""
+    ],
+    [
+     "tree/d1",
+     "d",
+     "755",
+     ""
+    ],
+    [
+     "tree/d1/d2",
+     "d",
+     "755",
+     ""
+    ],
+    [
+     "tree/d1/d2/d3",
+     "d",
+     "755",
+     ""
+    ],
+    [
+     "tree/d1/d2/d3/d4",
+     "d",
+     "755",
+     ""
+    ],
+    [
+     "tree/d1/d2/d3/d4/d5",
+     "d",
+     "755",
+     ""
+    ],
+    [
+     "tree/d1/d2/d3/d4/d5/d6",
+     "d",
+     "755",
+     ""
+    ],
+    [
+     "tree/d1/d2/d3/d4/d5/d6/d7",
+     "d",
+     "755",
+     ""
+    ],
+    [
+     "tree/d1/d2/d3/d4/d5/d6/d7/d8",
+     "d",
+     "755",
+     ""
+    ],
+    [
+     "tree/d1/d2/d3/d4/d5/d6/d7/d8/d9",
+     "d",
+     "755",
+     ""
+    ],
+    [
+     "tree/d1/d2/d3/d4/d5/d6/d7/d8/d9/d10",
+     "d",
+     "755",
+     ""
+    ],
+    [
+     "tree/d1/d2/d3/d4/d5/d6/d7/d8/d9/d10/d11",
+     "d",
+     "755",
+     ""
+    ],
+    [
+     "tree/d1/d2/d3/d4/d5/d6/d7/d8/d9/d10/d11/d12",
+     "d",
+     "755",
+     ""
+    ],
+    [
+     "tree/d1/d2/d3/d4/d5/d6/d7/d8/d9/d10/d11/d12/d13",
+     "d",
+     "755",
+     ""
+    ],
+    [
+     "tree/d1/d2/d3/d4/d5/d6/d7/d8/d9/d10/d11/d12/d13/d14",
+     "d",
+     "755",
+     ""
+    ],
+    [
+     "tree/d1/d2/d3/d4/d5/d6/d7/d8/d9/d10/d11/d12/d13/d14/d15",
+     "d",
+     "755",
+     ""
+    ],
+    [
+     "tree/d1/d2/d3/d4/d5/d6/d7/d8/d9/d10/d11/d12/d13/d14/d15/d16",
+     "d",
+     "755",
+     ""
+    ],
+    [
+     "tree/d1/d2/d3/d4/d5/d6/d7/d8/d9/d10/d11/d12/d13/d14/d15/d16/d17",
+     "d",
+     "755",
+     ""
+    ],
+    [
+     "tree/d1/d2/d3/d4/d5/d6/d7/d8/d9/d10/d11/d12/d13/d14/d15/d16/d17/d18",
+     "d",
+     "755",
+     ""
+    ],
+    [
+     "tree/d1/d2/d3/d4/d5/d6/d7/d8/d9/d10/d11/d12/d13/d14/d15/d16/d17/d18/d19",
+     "d",
+     "755",
+     ""
+    ],
+    [
+     "tree/d1/d2/d3/d4/d5/d6/d7/d8/d9/d10/d11/d12/d13/d14/d15/d16/d17/d18/d19/d20",
+     "d",
+     "755",
+     ""
+    ],
+    [
+     "tree/d1/d2/d3/d4/d5/d6/d7/d8/d9/d10/d11/d12/d13/d14/d15/d16/d17/d18/d19/d20/d21",
+     "d",
+     "755",
+     ""
+    ],
+    [
+     "tree/d1/d2/d3/d4/d5/d6/d7/d8/d9/d10/d11/d12/d13/d14/d15/d16/d17/d18/d19/d20/d21/d22",
+     "d",
+     "755",
+     ""
+    ],
+    [
+     "tree/d1/d2/d3/d4/d5/d6/d7/d8/d9/d10/d11/d12/d13/d14/d15/d16/d17/d18/d19/d20/d21/d22/d23",
+     "d",
+     "755",
+     ""
+    ],
+    [
+     "tree/d1/d2/d3/d4/d5/d6/d7/d8/d9/d10/d11/d12/d13/d14/d15/d16/d17/d18/d19/d20/d21/d22/d23/d24",
+     "d",
+     "755",
+     ""
+    ],
+    [
+     "tree/d1/d2/d3/d4/d5/d6/d7/d8/d9/d10/d11/d12/d13/d14/d15/d16/d17/d18/d19/d20/d21/d22/d23/d24/d25",
+     "d",
+     "755",
+     ""
+    ],
+    [
+     "tree/d1/d2/d3/d4/d5/d6/d7/d8/d9/d10/d11/d12/d13/d14/d15/d16/d17/d18/d19/d20/d21/d22/d23/d24/d25/d26",
+     "d",
+     "755",
+     ""
+    ],
+    [
+     "tree/d1/d2/d3/d4/d5/d6/d7/d8/d9/d10/d11/d12/d13/d14/d15/d16/d17/d18/d19/d20/d21/d22/d23/d24/d25/d26/d27",
+     "d",
+     "755",
+     ""
+    ],
+    [
+     "tree/d1/d2/d3/d4/d5/d6/d7/d8/d9/d10/d11/d12/d13/d14/d15/d16/d17/d18/d19/d20/d21/d22/d23/d24/d25/d26/d27/d28",
+     "d",
+     "755",
+     ""
+    ],
+    [
+     "tree/d1/d2/d3/d4/d5/d6/d7/d8/d9/d10/d11/d12/d13/d14/d15/d16/d17/d18/d19/d20/d21/d22/d23/d24/d25/d26/d27/d28/d29",
+     "d",
+     "755",
+     ""
+    ],
+    [
+     "tree/d1/d2/d3/d4/d5/d6/d7/d8/d9/d10/d11/d12/d13/d14/d15/d16/d17/d18/d19/d20/d21/d22/d23/d24/d25/d26/d27/d28/d29/d30",
+     "d",
+     "755",
+     ""
+    ],
+    [
+     "tree/d1/d2/d3/d4/d5/d6/d7/d8/d9/d10/d11/d12/d13/d14/d15/d16/d17/d18/d19/d20/d21/d22/d23/d24/d25/d26/d27/d28/d29/d30/d31",
+     "d",
+     "755",
+     ""
+    ],
+    [
+     "tree/d1/d2/d3/d4/d5/d6/d7/d8/d9/d10/d11/d12/d13/d14/d15/d16/d17/d18/d19/d20/d21/d22/d23/d24/d25/d26/d27/d28/d29/d30/d31/d32",
+     "d",
+     "755",
+     ""
+    ],
+    [
+     "tree/d1/d2/d3/d4/d5/d6/d7/d8/d9/d10/d11/d12/d13/d14/d15/d16/d17/d18/d19/d20/d21/d22/d23/d24/d25/d26/d27/d28/d29/d30/d31/d32/d33",
+     "d",
+     "755",
+     ""
+    ],
+    [
+     "tree/d1/d2/d3/d4/d5/d6/d7/d8/d9/d10/d11/d12/d13/d14/d15/d16/d17/d18/d19/d20/d21/d22/d23/d24/d25/d26/d27/d28/d29/d30/d31/d32/d33/d34",
+     "d",
+     "755",
+     ""
+    ],
+    [
+     "tree/d1/d2/d3/d4/d5/d6/d7/d8/d9/d10/d11/d12/d13/d14/d15/d16/d17/d18/d19/d20/d21/d22/d23/d24/d25/d26/d27/d28/d29/d30/d31/d32/d33/d34/d35",
+     "d",
+     "755",
+     ""
+    ],
+    [
+     "tree/d1/d2/d3/d4/d5/d6/d7/d8/d9/d10/d11/d12/d13/d14/d15/d16/d17/d18/d19/d20/d21/d22/d23/d24/d25/d26/d27/d28/d29/d30/d31/d32/d33/d34/d35/d36",
+     "d",
+     "755",
+     ""
+    ],
+    [
+     "tree/d1/d2/d3/d4/d5/d6/d7/d8/d9/d10/d11/d12/d13/d14/d15/d16/d17/d18/d19/d20/d21/d22/d23/d24/d25/d26/d27/d28/d29/d30/d31/d32/d33/d34/d35/d36/d37",
+     "d",
+     "755",
+     ""
+    ],
+    [
+     "tree/d1/d2/d3/d4/d5/d6/d7/d8/d9/d10/d11/d12/d13/d14/d15/d16/d17/d18/d19/d20/d21/d22/d23/d24/d25/d26/d27/d28/d29/d30/d31/d32/d33/d34/d35/d36/d37/d38",
+     "d",
+     "755",
+     ""
+    ],
+    [
+     "tree/d1/d2/d3/d4/d5/d6/d7/d8/d9/d10/d11/d12/d13/d14/d15/d16/d17/d18/d19/d20/d21/d22/d23/d24/d25/d26/d27/d28/d29/d30/d31/d32/d33/d34/d35/d36/d37/d38/d39",
+     "d",
+     "755",
+     ""
+    ],
+    [
+     "tree/d1/d2/d3/d4/d5/d6/d7/d8/d9/d10/d11/d12/d13/d14/d15/d16/d17/d18/d19/d20/d21/d22/d23/d24/d25/d26/d27/d28/d29/d30/d31/d32/d33/d34/d35/d36/d37/d38/d39/d40",
+     "d",
+     "755",
+     ""
+    ],
+    [
+     "tree/d1/d2/d3/d4/d5/d6/d7/d8/d9/d10/d11/d12/d13/d14/d15/d16/d17/d18/d19/d20/d21/d22/d23/d24/d25/d26/d27/d28/d29/d30/d31/d32/d33/d34/d35/d36/d37/d38/d39/d40/x",
+     "f",
+     "644",
+     "73cb3858a687a8494ca3323053016282f3dad39d42cf62ca4e79dda2aac7d9ac"
+    ]
+   ]
+  },
+  {
+   "case": "深さ 41",
+   "rc": 1,
+   "select_copy_bytes": 0,
+   "stderr": "",
+   "tree": [
+    [
+     "tree",
+     "d",
+     "755",
+     ""
+    ],
+    [
+     "tree/d1",
+     "d",
+     "755",
+     ""
+    ],
+    [
+     "tree/d1/d2",
+     "d",
+     "755",
+     ""
+    ],
+    [
+     "tree/d1/d2/d3",
+     "d",
+     "755",
+     ""
+    ],
+    [
+     "tree/d1/d2/d3/d4",
+     "d",
+     "755",
+     ""
+    ],
+    [
+     "tree/d1/d2/d3/d4/d5",
+     "d",
+     "755",
+     ""
+    ],
+    [
+     "tree/d1/d2/d3/d4/d5/d6",
+     "d",
+     "755",
+     ""
+    ],
+    [
+     "tree/d1/d2/d3/d4/d5/d6/d7",
+     "d",
+     "755",
+     ""
+    ],
+    [
+     "tree/d1/d2/d3/d4/d5/d6/d7/d8",
+     "d",
+     "755",
+     ""
+    ],
+    [
+     "tree/d1/d2/d3/d4/d5/d6/d7/d8/d9",
+     "d",
+     "755",
+     ""
+    ],
+    [
+     "tree/d1/d2/d3/d4/d5/d6/d7/d8/d9/d10",
+     "d",
+     "755",
+     ""
+    ],
+    [
+     "tree/d1/d2/d3/d4/d5/d6/d7/d8/d9/d10/d11",
+     "d",
+     "755",
+     ""
+    ],
+    [
+     "tree/d1/d2/d3/d4/d5/d6/d7/d8/d9/d10/d11/d12",
+     "d",
+     "755",
+     ""
+    ],
+    [
+     "tree/d1/d2/d3/d4/d5/d6/d7/d8/d9/d10/d11/d12/d13",
+     "d",
+     "755",
+     ""
+    ],
+    [
+     "tree/d1/d2/d3/d4/d5/d6/d7/d8/d9/d10/d11/d12/d13/d14",
+     "d",
+     "755",
+     ""
+    ],
+    [
+     "tree/d1/d2/d3/d4/d5/d6/d7/d8/d9/d10/d11/d12/d13/d14/d15",
+     "d",
+     "755",
+     ""
+    ],
+    [
+     "tree/d1/d2/d3/d4/d5/d6/d7/d8/d9/d10/d11/d12/d13/d14/d15/d16",
+     "d",
+     "755",
+     ""
+    ],
+    [
+     "tree/d1/d2/d3/d4/d5/d6/d7/d8/d9/d10/d11/d12/d13/d14/d15/d16/d17",
+     "d",
+     "755",
+     ""
+    ],
+    [
+     "tree/d1/d2/d3/d4/d5/d6/d7/d8/d9/d10/d11/d12/d13/d14/d15/d16/d17/d18",
+     "d",
+     "755",
+     ""
+    ],
+    [
+     "tree/d1/d2/d3/d4/d5/d6/d7/d8/d9/d10/d11/d12/d13/d14/d15/d16/d17/d18/d19",
+     "d",
+     "755",
+     ""
+    ],
+    [
+     "tree/d1/d2/d3/d4/d5/d6/d7/d8/d9/d10/d11/d12/d13/d14/d15/d16/d17/d18/d19/d20",
+     "d",
+     "755",
+     ""
+    ],
+    [
+     "tree/d1/d2/d3/d4/d5/d6/d7/d8/d9/d10/d11/d12/d13/d14/d15/d16/d17/d18/d19/d20/d21",
+     "d",
+     "755",
+     ""
+    ],
+    [
+     "tree/d1/d2/d3/d4/d5/d6/d7/d8/d9/d10/d11/d12/d13/d14/d15/d16/d17/d18/d19/d20/d21/d22",
+     "d",
+     "755",
+     ""
+    ],
+    [
+     "tree/d1/d2/d3/d4/d5/d6/d7/d8/d9/d10/d11/d12/d13/d14/d15/d16/d17/d18/d19/d20/d21/d22/d23",
+     "d",
+     "755",
+     ""
+    ],
+    [
+     "tree/d1/d2/d3/d4/d5/d6/d7/d8/d9/d10/d11/d12/d13/d14/d15/d16/d17/d18/d19/d20/d21/d22/d23/d24",
+     "d",
+     "755",
+     ""
+    ],
+    [
+     "tree/d1/d2/d3/d4/d5/d6/d7/d8/d9/d10/d11/d12/d13/d14/d15/d16/d17/d18/d19/d20/d21/d22/d23/d24/d25",
+     "d",
+     "755",
+     ""
+    ],
+    [
+     "tree/d1/d2/d3/d4/d5/d6/d7/d8/d9/d10/d11/d12/d13/d14/d15/d16/d17/d18/d19/d20/d21/d22/d23/d24/d25/d26",
+     "d",
+     "755",
+     ""
+    ],
+    [
+     "tree/d1/d2/d3/d4/d5/d6/d7/d8/d9/d10/d11/d12/d13/d14/d15/d16/d17/d18/d19/d20/d21/d22/d23/d24/d25/d26/d27",
+     "d",
+     "755",
+     ""
+    ],
+    [
+     "tree/d1/d2/d3/d4/d5/d6/d7/d8/d9/d10/d11/d12/d13/d14/d15/d16/d17/d18/d19/d20/d21/d22/d23/d24/d25/d26/d27/d28",
+     "d",
+     "755",
+     ""
+    ],
+    [
+     "tree/d1/d2/d3/d4/d5/d6/d7/d8/d9/d10/d11/d12/d13/d14/d15/d16/d17/d18/d19/d20/d21/d22/d23/d24/d25/d26/d27/d28/d29",
+     "d",
+     "755",
+     ""
+    ],
+    [
+     "tree/d1/d2/d3/d4/d5/d6/d7/d8/d9/d10/d11/d12/d13/d14/d15/d16/d17/d18/d19/d20/d21/d22/d23/d24/d25/d26/d27/d28/d29/d30",
+     "d",
+     "755",
+     ""
+    ],
+    [
+     "tree/d1/d2/d3/d4/d5/d6/d7/d8/d9/d10/d11/d12/d13/d14/d15/d16/d17/d18/d19/d20/d21/d22/d23/d24/d25/d26/d27/d28/d29/d30/d31",
+     "d",
+     "755",
+     ""
+    ],
+    [
+     "tree/d1/d2/d3/d4/d5/d6/d7/d8/d9/d10/d11/d12/d13/d14/d15/d16/d17/d18/d19/d20/d21/d22/d23/d24/d25/d26/d27/d28/d29/d30/d31/d32",
+     "d",
+     "755",
+     ""
+    ],
+    [
+     "tree/d1/d2/d3/d4/d5/d6/d7/d8/d9/d10/d11/d12/d13/d14/d15/d16/d17/d18/d19/d20/d21/d22/d23/d24/d25/d26/d27/d28/d29/d30/d31/d32/d33",
+     "d",
+     "755",
+     ""
+    ],
+    [
+     "tree/d1/d2/d3/d4/d5/d6/d7/d8/d9/d10/d11/d12/d13/d14/d15/d16/d17/d18/d19/d20/d21/d22/d23/d24/d25/d26/d27/d28/d29/d30/d31/d32/d33/d34",
+     "d",
+     "755",
+     ""
+    ],
+    [
+     "tree/d1/d2/d3/d4/d5/d6/d7/d8/d9/d10/d11/d12/d13/d14/d15/d16/d17/d18/d19/d20/d21/d22/d23/d24/d25/d26/d27/d28/d29/d30/d31/d32/d33/d34/d35",
+     "d",
+     "755",
+     ""
+    ],
+    [
+     "tree/d1/d2/d3/d4/d5/d6/d7/d8/d9/d10/d11/d12/d13/d14/d15/d16/d17/d18/d19/d20/d21/d22/d23/d24/d25/d26/d27/d28/d29/d30/d31/d32/d33/d34/d35/d36",
+     "d",
+     "755",
+     ""
+    ],
+    [
+     "tree/d1/d2/d3/d4/d5/d6/d7/d8/d9/d10/d11/d12/d13/d14/d15/d16/d17/d18/d19/d20/d21/d22/d23/d24/d25/d26/d27/d28/d29/d30/d31/d32/d33/d34/d35/d36/d37",
+     "d",
+     "755",
+     ""
+    ],
+    [
+     "tree/d1/d2/d3/d4/d5/d6/d7/d8/d9/d10/d11/d12/d13/d14/d15/d16/d17/d18/d19/d20/d21/d22/d23/d24/d25/d26/d27/d28/d29/d30/d31/d32/d33/d34/d35/d36/d37/d38",
+     "d",
+     "755",
+     ""
+    ],
+    [
+     "tree/d1/d2/d3/d4/d5/d6/d7/d8/d9/d10/d11/d12/d13/d14/d15/d16/d17/d18/d19/d20/d21/d22/d23/d24/d25/d26/d27/d28/d29/d30/d31/d32/d33/d34/d35/d36/d37/d38/d39",
+     "d",
+     "755",
+     ""
+    ],
+    [
+     "tree/d1/d2/d3/d4/d5/d6/d7/d8/d9/d10/d11/d12/d13/d14/d15/d16/d17/d18/d19/d20/d21/d22/d23/d24/d25/d26/d27/d28/d29/d30/d31/d32/d33/d34/d35/d36/d37/d38/d39/d40",
+     "d",
+     "755",
+     ""
+    ]
+   ]
+  },
+  {
+   "case": "予算の残りちょうど",
+   "rc": 0,
+   "select_copy_bytes": 14,
+   "stderr": "",
+   "tree": [
+    [
+     "tree",
+     "d",
+     "755",
+     ""
+    ],
+    [
+     "tree/sub",
+     "d",
+     "755",
+     ""
+    ],
+    [
+     "tree/..x",
+     "f",
+     "644",
+     "5dde896887f6754c9b15bfe3a441ae4806df2fde94001311e08bf110622e0bbe"
+    ],
+    [
+     "tree/.h",
+     "f",
+     "644",
+     "24d166cd6c8b826c779040b49d5b6708d649b236558e8744339dfee6afe11999"
+    ],
+    [
+     "tree/a",
+     "f",
+     "644",
+     "ed968e840d10d2d313a870bc131a4e2c311d7ad09bdf32b3418147221f51a6e2"
+    ],
+    [
+     "tree/sub/b",
+     "f",
+     "644",
+     "81cc5b17018674b401b42f35ba07bb79e211239c23bffe658da1577e3e646877"
+    ]
+   ]
+  },
+  {
+   "case": "予算の残り + 1",
+   "rc": 1,
+   "select_copy_bytes": 12,
+   "stderr": "",
+   "tree": [
+    [
+     "tree",
+     "d",
+     "755",
+     ""
+    ],
+    [
+     "tree/sub",
+     "d",
+     "755",
+     ""
+    ],
+    [
+     "tree/.h",
+     "f",
+     "644",
+     "24d166cd6c8b826c779040b49d5b6708d649b236558e8744339dfee6afe11999"
+    ],
+    [
+     "tree/a",
+     "f",
+     "644",
+     "ed968e840d10d2d313a870bc131a4e2c311d7ad09bdf32b3418147221f51a6e2"
+    ],
+    [
+     "tree/sub/b",
+     "f",
+     "644",
+     "81cc5b17018674b401b42f35ba07bb79e211239c23bffe658da1577e3e646877"
+    ]
+   ]
+  },
+  {
+   "case": "読めない元",
+   "rc": 1,
+   "select_copy_bytes": 2,
+   "stderr": "",
+   "tree": [
+    [
+     "tree",
+     "d",
+     "755",
+     ""
+    ],
+    [
+     "tree/a",
+     "f",
+     "644",
+     "87428fc522803d31065e7bce3cf03fe475096631e5e07bbd7a0fde60c4cf25c7"
+    ]
+   ]
+  },
+  {
+   "case": "壊れたリンク",
+   "rc": 1,
+   "select_copy_bytes": 2,
+   "stderr": "",
+   "tree": [
+    [
+     "tree",
+     "d",
+     "755",
+     ""
+    ],
+    [
+     "tree/a",
+     "f",
+     "644",
+     "87428fc522803d31065e7bce3cf03fe475096631e5e07bbd7a0fde60c4cf25c7"
+    ]
+   ]
+  },
+  {
+   "case": "リンクを通る元",
+   "rc": 0,
+   "select_copy_bytes": 6,
+   "stderr": "",
+   "tree": [
+    [
+     "tree",
+     "d",
+     "755",
+     ""
+    ],
+    [
+     "tree/dir",
+     "d",
+     "755",
+     ""
+    ],
+    [
+     "tree/file",
+     "f",
+     "644",
+     "768c71d785bf6bbbf8c4d6af6582041f2659027140a962cd0c55b11eddfd5e3d"
+    ],
+    [
+     "tree/dir/inner",
+     "d",
+     "755",
+     ""
+    ],
+    [
+     "tree/dir/g",
+     "f",
+     "644",
+     "768c71d785bf6bbbf8c4d6af6582041f2659027140a962cd0c55b11eddfd5e3d"
+    ],
+    [
+     "tree/dir/inner/f",
+     "f",
+     "644",
+     "092fcfbbcfca3b5be7ae1b5e58538e92c35ab273ae13664fed0d67484c8e78a6"
+    ]
+   ]
+  },
+  {
+   "case": "gd と common が違う worktree",
+   "rc": 0,
+   "select_copy_bytes": 240,
+   "stderr": "",
+   "tree": [
+    [
+     "selector-1.git",
+     "d",
+     "755",
+     ""
+    ],
+    [
+     "selector-home",
+     "d",
+     "755",
+     ""
+    ],
+    [
+     "selector-1.git/objects",
+     "d",
+     "755",
+     ""
+    ],
+    [
+     "selector-1.git/refs",
+     "d",
+     "755",
+     ""
+    ],
+    [
+     "selector-1.git/HEAD",
+     "f",
+     "644",
+     "0bb4ec535fd1301dbd79599fb6795a8ec998e9c26aca8ab51c470d498dc4bb40"
+    ],
+    [
+     "selector-1.git/config",
+     "f",
+     "644",
+     "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    ],
+    [
+     "selector-1.git/index",
+     "f",
+     "644",
+     "<index>"
+    ],
+    [
+     "selector-1.git/refs/heads",
+     "d",
+     "755",
+     ""
+    ],
+    [
+     "selector-1.git/refs/tags",
+     "d",
+     "755",
+     ""
+    ],
+    [
+     "selector-1.git/refs/heads/main",
+     "f",
+     "644",
+     "44abf8296efdc01d7e9ecf3db5b16cf993003bfe5416cd639161de162b8fcd32"
+    ],
+    [
+     "selector-1.git/refs/heads/side",
+     "f",
+     "644",
+     "44abf8296efdc01d7e9ecf3db5b16cf993003bfe5416cd639161de162b8fcd32"
+    ]
+   ]
+  }
+ ],
+ "unmeasured": [
+  {
+   "point": "道具の地点の信号の 2 回目からの回",
+   "reason": "2026-11-27 の決定で、旧版の行ごとに最初の 1 回だけを測る(--write-take-signals。expected_old_take_signals.json)。git と退避の cp の地点の信号は、比較器の群「信号」で旧版と Rust を直接比べる"
+  },
+  {
+   "point": "起こせない読み取りの失敗(EIO)",
+   "reason": "take の旧版の bash が読むのは、記録の中の一時ファイル(stage.z・untracked.z・config-keys.z など)と設定の本文で、LD_PRELOAD で EIO にすると git や cp の側も同じファイルを読むため、失敗の地点が 1 つに決まらない"
+  }
+ ]
+}

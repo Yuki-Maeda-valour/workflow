@@ -1,0 +1,62 @@
+{
+ "full": {
+  "信号": {
+   "count": 153,
+   "labels_sha256": "77bc6aa9e293908ab4559a0b4a1e43ab8deb765bb2bf390abba2590046acd3ca"
+  },
+  "元のリポジトリ": {
+   "count": 4,
+   "labels_sha256": "4008f7c70ff8026bab965d10763773862cb224c2976dff577668b0e2a8a58219"
+  },
+  "出力の故障": {
+   "count": 20,
+   "labels_sha256": "7cef0ca36abe9a593b5d38e777de86f8cfa0f94df5d13a214f02f45131d71ce1"
+  },
+  "失敗": {
+   "count": 35,
+   "labels_sha256": "0ca409e7857b5d960317696c3b7dfeb33a7d364b8d5152ab6f12c049c4ed179b"
+  },
+  "子の環境": {
+   "count": 16,
+   "labels_sha256": "5cb654c053cb7b1b45ac8be5f062b4fb7f0fa0a4cb2aea0f235187448fd9355f"
+  },
+  "相互読み": {
+   "count": 26,
+   "labels_sha256": "c271f286966917fed8280095b95afddc203806d119d6101dbb94d17a663d7157"
+  },
+  "記録": {
+   "count": 26,
+   "labels_sha256": "f5232182b84f3f60f71a52be0714ee8603a3fe91d9065d4ee684a2a36ad3e29f"
+  },
+  "設定の出典": {
+   "count": 56,
+   "labels_sha256": "0241c3973869179677007a97830432ab81bea09813444c97b8893f218d22d599"
+  }
+ },
+ "mac": {
+  "元のリポジトリ": {
+   "count": 4,
+   "labels_sha256": "4008f7c70ff8026bab965d10763773862cb224c2976dff577668b0e2a8a58219"
+  },
+  "失敗": {
+   "count": 34,
+   "labels_sha256": "63ef43e1a1abaf9ec0623bf34d46ae50e11021d806e6f9554b988b3338dd8f12"
+  },
+  "子の環境": {
+   "count": 15,
+   "labels_sha256": "80558838b349da52309b3bfa2408c9ef07560b152a98ad5054ac0c2a70a2c3e1"
+  },
+  "相互読み": {
+   "count": 26,
+   "labels_sha256": "c271f286966917fed8280095b95afddc203806d119d6101dbb94d17a663d7157"
+  },
+  "記録": {
+   "count": 23,
+   "labels_sha256": "87e3c91b9040bbde3d82624c9d3083853fa2ae9d29b820a4c53f4d04791014a3"
+  },
+  "設定の出典": {
+   "count": 56,
+   "labels_sha256": "0241c3973869179677007a97830432ab81bea09813444c97b8893f218d22d599"
+  }
+ }
+}

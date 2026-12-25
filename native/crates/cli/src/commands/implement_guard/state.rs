@@ -209,12 +209,27 @@ fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
+/// `snapshot_digest` の失敗の種類(take の ERR の罠の文が変わる。S3I-B #475)。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DigestFail {
+    /// ファイルを読めない(旧版は `h="$(sha256_file "$f")"` の中のパイプの失敗)。
+    Unreadable,
+    /// 通常ファイルでない物がある(旧版は `exit 1`)。
+    NotRegular,
+}
+
 /// `snapshot_digest`。`.` で始まる名前を除いた `snapshot/*` を、C の地域設定の順に読む。
 pub fn snapshot_digest(dir: &[u8]) -> Option<String> {
-    let entries = fs::read_dir(Path::new(OsStr::from_bytes(dir))).ok()?;
+    snapshot_digest_detail(dir).ok()
+}
+
+/// `snapshot_digest`(失敗の種類つき)。
+pub fn snapshot_digest_detail(dir: &[u8]) -> Result<String, DigestFail> {
+    let entries =
+        fs::read_dir(Path::new(OsStr::from_bytes(dir))).map_err(|_| DigestFail::Unreadable)?;
     let mut names: Vec<Vec<u8>> = Vec::new();
     for entry in entries {
-        let entry = entry.ok()?;
+        let entry = entry.map_err(|_| DigestFail::Unreadable)?;
         let name = entry.file_name().as_bytes().to_vec();
         if name.first() == Some(&b'.') {
             continue;
@@ -231,15 +246,15 @@ pub fn snapshot_digest(dir: &[u8]) -> Option<String> {
             continue;
         }
         if paths::is_link(&full) || !paths::is_file(&full) {
-            return None;
+            return Err(DigestFail::NotRegular);
         }
-        let digest = file_sha256(&full)?;
+        let digest = file_sha256(&full).ok_or(DigestFail::Unreadable)?;
         listing.extend_from_slice(digest.as_bytes());
         listing.extend_from_slice(b"  ");
         listing.extend_from_slice(&name);
         listing.push(b'\n');
     }
-    Some(hex(&Sha256::digest(&listing)))
+    Ok(hex(&Sha256::digest(&listing)))
 }
 
 /// `open_state` と `verify_digests`。合格なら `STATE` の実体パス。

@@ -3,6 +3,7 @@
 このフォルダには、段階 0a(#442)の土台、段階 1a(#448)の保存先解決、C0a(#453)の共通入出力、C0b(#456)の上限と保持実体の検査、C0c(#458)の単一子の実行と回収を実装しています。
 R4Sのうちloop-state用YAML・機密指定・globの純粋部品は、#454の調査を基に#462で追加しました。
 S3I-A(#474)の `implement-guard.sh` のGitを呼ばない3コマンドと記録の読み取りも、開発用ソースだけにあります(未登録・未配布)。
+S3I-B(#475)の `implement-guard.sh` の `take` も、開発用ソースだけにあります(未登録・未配布)。
 `resolve-task-dir` は段階 1b で配布済みです。S2Lの`loop-state`とS2Eの環境照合は、製品の登録表に接続済みです(下の段落)。
   - D2(#542)からは、この2つが使う次の部品も配る実行物に入っています: C0aの共通入出力・C0bの`Budget`と保持実体の部品(`dev_workflow_platform::fs`)・R4Sの純粋部品と`workflow-yaml-parser`・task-digestとR4Bの`stdout_columns`・R4Bの`r4b_support/unicode.rs`・R4Rの`coerce_c_locale`と`S_IF*`の定数・S3DのYAMLの再帰の上限の部品(`s3d_profile/parser_budget.rs`。R4Sの部品が読み込む。製品では動かない)。
   - C0cの部品と、task-digest・R4B・R4R・S3Dのコマンドと、R4Gの部品は、開発用ソースだけにあり、製品の登録表にも配る実行物にも入っていません。どれも既存のCLIへ未接続です。
@@ -35,7 +36,7 @@ R4J(#498)のIssue本文の取得・更新・作成の部品は、開発用ソー
 - `crates/cli`: 引数を `OsString` のまま受け取る入口です。
 - `crates/core`: 終了コード・入出力処理・処理量と時間の上限・検査付き読取り・単一子実行・loop-stateの純粋部品・ビルド情報を持ちます。
 - `crates/platform`: OS 固有の処理を置く境界です。C0bの保持実体と属性検査、C0cの直接子とパイプの操作、R4Rのタスク本文の復元が使うOSの操作(`restore_taskmd`)、S2Lの保持入力・保存・直接子の接続(`loop_state`)と起動時の信号の初期化(`loop_state_signal`)、Linuxのテスト用のopenの監視(`loop_state_watch`)を持ちます。
-  - S3I-Aの検査専用入口が使うOSの操作(`implement_guard`)も持ちます。
+  - S3I-AとS3I-Bの検査専用入口が使うOSの操作(`implement_guard`)も持ちます。
   - R4Gの起動前の状態の記録・fd相対の読取り・旧版と同じ子の実行(`r4g`)も持ちます。
   - R4Jの旧`subprocess.run`と同じ子の起動と待ち・Cの標準エラーと同じ書き込み(`issue_body`)も持ちます。
 - `crates/yaml-parser`: R4S用の固定したYAML解析部品です。上流の版と局所修正は [UPSTREAM.md](crates/yaml-parser/UPSTREAM.md)にあります。
@@ -653,10 +654,10 @@ unsafe の置き場は、次の 2 つだけです。
 
 ## implement-guardのGitを呼ばない3コマンド(S3I-A)
 
-#474で、`implement-guard.sh` のうちGitを呼ばない `taskmd-diff`・`restore-taskmd`・`cleanup` の3つと、全6サブコマンドの使い方・引数の検査・保護領域の確かめ・記録の読み取りを実装しました。製品CLIの登録表・help・配布・既存の呼出元は変えていません。`take` は S3I-B #475、`config-check`・`compare` は S3I-C #476 で移します。
+#474で、`implement-guard.sh` のうちGitを呼ばない `taskmd-diff`・`restore-taskmd`・`cleanup` の3つと、全6サブコマンドの使い方・引数の検査・保護領域の確かめ・記録の読み取りを実装しました。製品CLIの登録表・help・配布・既存の呼出元は変えていません。`take` は S3I-B #475 で移しました([下の節](#implement-guardのtakes3i-b))。`config-check`・`compare` は S3I-C #476 で移します。
 
 - `crates/cli/src/commands/implement_guard/` に部品があります。
-  - `mod.rs`: 入口 `main_entry` と、旧版の関数との対応表(先頭)。引数が正しい `take` と、記録の読み取りまで通った `config-check`・`compare` は、境界の印(stderr の `ERROR [s3i-a-boundary] …` と終了値99)で止めます。
+  - `mod.rs`: 入口 `main_entry` と、旧版の関数との対応表(先頭)。記録の読み取りまで通った `config-check`・`compare` は、境界の印(stderr の `ERROR [s3i-a-boundary] …` と終了値99)で止めます。
   - `shell.rs`・`stdio.rs`・`sites.rs`: bashの実行時の再現(組み込みの `echo`・`printf` の書き出しと失敗・`ERR`・`EXIT`・TERM・INT・HUP の罠・罠を確かめる区切り)と、失敗の場所と行番号の表。
   - `args.rs`・`usage.txt`: 引数の検査と使い方の文(旧版の2〜202行)。
   - `paths.rs`・`state.rs`・`meta.rs`: パスの解決(`cd -P`・GNU `realpath`・`command -v`)・保護領域の確かめ・記録の読み取り。
@@ -667,15 +668,35 @@ unsafe の置き場は、次の 2 つだけです。
     - 故障の固定期待と照らす1件(`faults_match_the_measured_old_version`)は、Linuxだけで流します。Linuxで測ったerrnoの文が、Macの文と違うためです。Macでは22件です。
 - `restore.rs` は、exec の時点に当たる所で、R4Rの公開関数(`start`・`parse_request`・`Restore`・`emit`・`exit_flush`・`exit_close` など)を、`examples/r4r_contract.rs` と同じ順に、同じプロセスで呼びます。R4Rの中身は変えていません。errno の文は `restore_taskmd/errno_text.rs`(Linuxは生成物の `errno_glibc.rs`、Macは `platform` の `strerror_text`)から出します。
 - `crates/platform/src/implement_guard.rs` は、起動の前の記録・信号の扱いと mask・umask・`/dev/null` への差し替え・fd の種類・環境の置き換え・`faccessat`・地域設定の判定・`rm -rf` の走査(`openat`・getdents・`fstatat`・`unlinkat`)を、安全な関数で公開します。
-  - S3I-A の OS の呼び出し(`libc` の関数と `unsafe`)は、このファイルの安全な関数の中だけにあります。例は、信号の扱いと mask・`raise`・umask・fd の差し替えと種類(`dup2`・`fstat`・`fcntl`・`BorrowedFd::borrow_raw`)・環境の読み取りと置き換え(`environ`・`clearenv`・`setenv`)・利用者の番号とログインのシェル(`getuid`・`geteuid`・`getpwuid`)・`faccessat`・`pthread_self`・Macの `newlocale` です。全部の並びではありません。全部は、そのファイルの `unsafe` の所で見てください。
+  - S3I-A の OS の呼び出し(`libc` の関数と `unsafe`)は、このファイルの安全な関数の中だけにあります。例は、信号の扱いと mask・`raise`・umask・fd の差し替えと種類(`dup2`・`fstat`・`fcntl`・`BorrowedFd::borrow_raw`)・環境の読み取りと置き換え(`environ`・`clearenv`・`setenv`)・利用者の番号とログインのシェル(`getuid`・`geteuid`・`getpwuid`)・`faccessat`・`pthread_self`・Macの `newlocale` と、S3I-Bが足した子の起動(`fork`・`execve`・`waitpid`)・`mkfifo` です。全部の並びではありません。全部は、そのファイルの `unsafe` の所で見てください。
   - Macの errno の文の `strerror_r` は、R4Rの `platform/src/restore_taskmd.rs` の `strerror_text` に足しました(S3I-A が足した `unsafe`)。
 - `crates/cli/examples/implement_guard_contract.rs` は検査専用入口です。`args_os()` からプログラム名を除いた argv を、旧版と同じ形で受けます。
   - `#![deny(unsafe_code)]` の中で、初期化の表への登録(Linuxは `.init_array`、Macは `__DATA,__mod_init_func`)の1項目だけを `#[allow(unsafe_code)]` にしています。`main` の前に、引き継いだ `SIGPIPE` の扱いなどを記録するためです。製品の実行ファイルはこの関数を参照しないので、`main` の前に何も走りません。
   - 故障を注入する環境変数や、時間を縮める入口はありません。差し込み点は単体テストの中だけで働きます。
-- Rustの単体テストは、`cargo test --locked -p dev-workflow-cli --example implement_guard_contract` で流れます(Linuxで83件。R4Rの件を含む)。platformの6件は `cargo test --locked` で流れます。
+- Rustの単体テストは、`cargo test --locked -p dev-workflow-cli --example implement_guard_contract` で流れます(S3I-Aの時点のLinuxで83件。R4Rの件を含む。S3I-Bを足した後は115件)。platformの6件(S3I-Bを足した後は12件)は `cargo test --locked` で流れます。
 
 契約と当てた決定は [設計のS3I-A節](../docs/design.md#implement-guardのgitを呼ばない3コマンドと記録の読み取りs3i-a)にあります。
 [比較の手順と件数](../docs/testing.md#s3i-aの比較)に従ってください。通常の`cargo test --locked`だけでは、exampleの単体検査と旧版比較は完了しません。
+
+## implement-guardのtake(S3I-B)
+
+#475で、`implement-guard.sh`(以下「旧版」)の `take`(実装を任せる前の状態を保護領域に記録するサブコマンド)の本体を実装しました。開発用ソースだけにあり、未登録・未配布です。製品CLIの登録表・help・配布・既存の呼出元は変えていません。`config-check`・`compare` は S3I-C #476 で移します。
+
+- `crates/cli/src/commands/implement_guard/` に、S3I-Aの部品と並べて置きました。
+  - `take.rs`: `take` の本体。旧版と同じ順に進みます。
+  - `git.rs`: gitと、退避(元のファイルを記録の中へコピーしておくこと)の `cp -a` の起動。子の環境・PATHの探し方・入出力の向き・起動の失敗の文を旧版に合わせます。
+  - `base.rs`・`owner.rs`: 記録の置き場の解決と作成・所属の印(どのリポジトリの記録かを示すファイル)。
+  - `snapshot.rs`・`untracked.rs`: gitで取る5つの要素の記録・未追跡ファイルの列挙と上限と退避。
+  - `vars.rs`・`take_vars.rs`: 旧版の変数のうち、子の環境に出るものの再現。
+  - `config_origins/`: 設定の出典(どの設定ファイルが効いているか)の収集。`assoc.rs`(bashの連想配列の並び)・`budget.rs`(読み取り量の上限)・`bounded.rs`(上限つきの読み取り)・`parser.rs`・`roots.rs`・`walk.rs`・`context.rs`・`selector.rs`・`effective.rs` に分けました。
+  - `take_tests.rs`: 単体テスト。旧版を測った固定期待(`native/ci/implement_guard_take_fixtures/`)と照らします。
+- S3I-Aの `mod.rs`・`shell.rs`・`sites.rs`・`state.rs`・`cleanup.rs` に、`take` の入口・後始末・失敗の場所の表を足しました。
+- `crates/platform/src/implement_guard.rs` に、子の起動(`fork`・`execve`・`waitpid`)と `mkfifo` などの安全な関数を足しました。
+- 検査専用入口は、S3I-Aと同じ `crates/cli/examples/implement_guard_contract.rs` です。`take` は本体まで動きます。
+- Rustの単体テストは、S3I-Aと同じ `cargo test --locked -p dev-workflow-cli --example implement_guard_contract` で流れます(Linuxで115件。S3I-AとR4Rの83件を含みます)。
+
+契約と認めた差は [設計のS3I-B節](../docs/design.md#implement-guardのtakes3i-b)にあります。
+[比較の手順と件数](../docs/testing.md#s3i-bの比較)に従ってください。通常の`cargo test --locked`だけでは、exampleの単体検査と旧版比較は完了しません。
 
 ## diff-snapshotの全モード(S3D)
 
@@ -1016,6 +1037,62 @@ D2(#542)で、製品の登録表へ2つの起動の形を足しました(`run_pr
 契約と当てた決定は [設計のR4J節](../docs/design.md#issue本文の取得更新作成r4j)にあります。
 [比較の手順と件数](../docs/testing.md#r4jの比較)に従ってください。`--r4j-compare`を付けない`cargo test --locked`だけでは、旧版との比較は完了しません。
 
+## R4Q(品質の実行の子の監督)
+
+#494で、旧版 `plugins/dev-workflow/skills/ship-task/scripts/check-process.py` と `loop-supervisor.py` と同じ結果を返す専用の部品を実装しました。
+製品CLIの登録表・help・配布・既存の呼び出し元(`review-guard.py`・`loop.sh`)は変えていません。未登録・未配布です。
+製品の実行物(`dev-workflow`)には入りません。検査用の実行物(`crates/cli/tests/r4q.rs`)だけが読み込みます。
+
+### 入口
+
+- `crates/cli/src/commands/loop_supervisor::run(args: &[OsString]) -> u8` が、`python3 loop-supervisor.py <引数…>` と同じ動作をして終了値を返します。`args` にプログラム名は含めません。
+- `crates/cli/src/commands/check_process::run(args: &[OsString]) -> u8` が、`python3 check-process.py <引数…>`(監督の内部 CLI。anchor と linux worker)と同じ動作をして終了値を返します。
+- `check_process::run_command::run_command(request: &RunRequest, stop: &StopSignals) -> Result<Vec<(PyValue, PyValue)>, RunError>` が、旧版の親の `run_command` と同じ結果を返します。
+  - `RunRequest` は、argv・cwd・env(渡した順。渡さないこともできる)・timeout・directory・grace・method・keep・監督の起動の仕方(`Monitor`)・JSON の整数の桁の上限・呼出元のフレームの数と再帰の上限を持ちます。
+  - timeout と grace は、Python の int と float を区別する値(`PyNumber`)で渡します。`--timeout` の字面を旧版の `str(timeout)` と同じにするためです。
+  - 返す値は、順序付きの辞書を表す `PyValue` の並びです。鍵の順と型を旧版と同じにします。
+  - 誤りは `RunError` の3つです。`Recovery`(回収を確かめられない)・`Interrupted`(停止の信号を受けた)・`Unwrapped`(旧版が包まずに外へ出す例外の型の名前と文)。
+  - `StopSignals::enter()` が TERM・INT・HUP の最初の1つを記録する処理を置き、drop で前の処理へ戻します。
+- 呼び出し側は、長く生きるスレッド(ふつうは main のスレッド)から `run_command` を呼びます。親の死の通知は、監督を起動したスレッドが終わると届くためです。
+
+### 部品
+
+| 場所 | 受け持ち |
+|---|---|
+| `crates/platform/src/r4q_process.rs` | OS の部品。subreaper と親の死の通知・pidfd(`libc::syscall`)・`waitpid`・プロセスグループへの信号・信号の処理の置き方と戻し方・子の起動(fork と exec の誤りを返すパイプ・信号の mask の受け継ぎ・PATH の候補へ順に試す・0〜2のほかの fd を閉じる) |
+| `crates/cli/src/commands/r4q_python/` | Python の再現の純粋な部品。argparse・`int()`・`float()`・`json.dumps`・`json.loads(bytes)`・`OSError` などの文・`TimeoutExpired` の文・pathlib の整え方・呼出履歴の定型 |
+| `crates/cli/src/commands/loop_supervisor/` | loop-supervisor の CLI と `supervise`。OS の操作と時計は trait(差し替えのための型の約束)で受け、製品は本物の実装を使う |
+| `crates/cli/src/commands/check_process/` | check-process の監督と、親の `run_command` |
+
+- `unsafe` は `platform/src/r4q_process.rs` の安全な関数の中だけに置きます。`cli` の R4Q の部品は `#![forbid(unsafe_code)]` です。
+- 子の起動は std の `Command` を使いません。std は子の信号の mask を空にし、SIGCHLD を無視で受け継いだときの起動の失敗で panic するためです。
+- 外部の crate・`rustix` の機能・依存の版は増やしていません。
+- 回収した子の終わり方は、C0c の公開の型 `core::process::ChildStatus` で持ちます。C0c の `run_child` は、子の標準入出力が必ずパイプになるので使いません([設計](../docs/design.md#c0c-との関係))。
+
+### 検査用の実行物
+
+`crates/cli/tests/r4q.rs`(`harness = false`)は、引数で動きを変えます。
+
+- `--r4q-loop-supervisor <旧版と同じ引数…>`: loop-supervisor として動きます。
+- `--r4q-check-process <旧版と同じ引数…>`: check-process の監督として動きます。
+- `--r4q-run-command <要求の JSON のパス>`: `run_command` を呼び、結果か誤りを JSON で出します。
+- `--r4q-strerror <最大>`: errno 0〜最大の文を JSON で出します(比較器が0〜1024で、旧版の `os.strerror` と照らします)。
+- `--r4q-compare`(`cargo test --locked -p dev-workflow-cli --test r4q -- --r4q-compare`): `native/ci/check_r4q.py --rust <自分>` と `native/ci/test_r4q.py` を起動します。どちらかの失敗・未実行・時間切れでテストを落とします。`PR_SET_CHILD_SUBREAPER` は設定しません。
+- 引数が無いとき: 比較を流さず、`R4Q の比較は流していない: ` で始まる1行(流し方を添える)を出して終了0にします。比較の合格には数えません。
+- ほかの引数は受け付けません。
+
+単体テストは `crates/cli/tests/r4q_units.rs`(harness あり)です。固定期待(`native/fixtures/r4q/units.json`)と、OS の操作と時計を差し替えた比較(`native/fixtures/r4q/injected.json`)を照らします。
+
+### 保証の範囲
+
+- Linux は、監督が所有する子孫だけを回収します。同じ利用者の権限の完全な隔離ではありません。
+- Linux 以外は、元のプロセスグループだけを回収します。子孫が setsid で群を抜けた場合は保証しません。
+- Rust にしたことで、この範囲は広がっていません。旧版の不具合に当たる動き(SIGCHLD を無視で受け継いだ起動)も、旧版と同じにしています。
+
+認めた旧版との差と、比較の前提の外は、全コマンドの決定の範囲だけです。時刻つきの一覧は [設計のR4Q節](../docs/design.md#全コマンド共通の決定の当て方r4q)にあります。
+契約は [設計のR4Q節](../docs/design.md#r4q品質の実行の子の監督)にあります。
+[比較の手順と件数](../docs/testing.md#r4qの比較)に従ってください。通常の`cargo test --locked`だけでは、旧版との比較は完了しません。
+
 ## ソース入力の SHA256
 
 Task 2.2 の Python の計算も、次のバイト列をそのまま使います。
@@ -1066,7 +1143,7 @@ R4Rも子を `std::process::Command` で起動します。ただし、子だけ�
 R4D-1(#481)は、閉じる失敗を返すために `platform` で `try_close` 機能も有効にしました。R4D-1 が足した自作の `unsafe` は、`platform/src/fs.rs` の `close_owned` の 1 か所です。理由は [設計のR4D-1節](../docs/design.md#診断の-reftable-の読み取りr4d-1) にあります。
 R4D-2(#484)の `platform/src/diagnostic.rs` は、`platform` で既に有効な rustix の `process` 機能の `getcwd`・`geteuid` と、`fs` の一覧の読み取り(Linux は `RawDir`、Mac は `Dir`)を使います。新しい機能も自作の `unsafe` も足していません(閉じる失敗は R4D-1 の `close_owned` を使います)。理由は [設計のR4D-2節](../docs/design.md#診断の-json-と上限付きの読み取りr4d-2) にあります。
 R4Gも `platform` の `libc` を使います。R4G が足した自作の `unsafe` は、`platform` の `r4g` の3つのファイル(`startup.rs`・`fs.rs`・`process.rs`)だけに置き、`restore_taskmd` には足しません。理由と範囲は [設計のR4G節](../docs/design.md#保護記録の探索reviewsの配置内蔵のgit読取りr4g)にあります。
-S3I-Aが起動するのは、本文の復元の GNU `cp` だけです(R4R の部品が起動します)。`platform` の `implement_guard` が、検査専用入口の OS の呼び出しに `libc` と `unsafe` を使います(並びの例は上の S3I-A の節)。Macの `strerror_text` は `restore_taskmd` に足しました。`rm -rf` の走査は `rustix` の `openat`・`Dir`・`statat`・`unlinkat` を使い、`unsafe` を増やしていません。
+S3I-Aが起動するのは、本文の復元の GNU `cp` だけです(R4R の部品が起動します)。S3I-Bが起動するのは、gitと退避の `cp -a` だけです(`platform` の `implement_guard` の `fork` と `execve` で起動します。`rustix` の機能と依存の版は増やしていません)。`platform` の `implement_guard` が、検査専用入口の OS の呼び出しに `libc` と `unsafe` を使います(並びの例は上の S3I-A の節)。Macの `strerror_text` は `restore_taskmd` に足しました。`rm -rf` の走査は `rustix` の `openat`・`Dir`・`statat`・`unlinkat` を使い、`unsafe` を増やしていません。
 R4Jも `platform` の `libc` を使います。R4J が足した自作の `unsafe` は、`platform/src/issue_body.rs` の1ファイルだけに置きます(R4G の `r4g/process.rs` からコピーした子の起動と待ちと、標準入出力への書き込み)。例外は、検査用の実行物 `crates/cli/tests/issue_body.rs` の、main の前に呼ぶ static の `#[unsafe(link_section)]` です(R4U と同じ形。Linux 用と Mac 用の2つの定義があり、組み込まれるのはどちらか1つ。`#[allow(unsafe_code)]` はこの static だけに付けます)。公開する `unsafe` 関数は足していません。範囲は [設計のR4J節](../docs/design.md#issue本文の取得更新作成r4j)にあります。
 YAML部品は `saphyr-parser 0.1.2`の局所修正版です。`arraydeque =0.5.1`・`thiserror =2.0.21`を固定し、ライセンス原文を保持します。[出典と更新手順](crates/yaml-parser/UPSTREAM.md)に従い、自動で上流の新版へ替えないでください。
 共有の `Cargo.toml`・`Cargo.lock`・CLI入口と登録表・coreの公開する型とテストは、タスクごとに変更担当を1名へ固定してください。
