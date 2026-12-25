@@ -26,6 +26,7 @@ argv の `{"expect": "top"|"repo_admin"|"common"|"management_sha256", "repo": �
 標準出力と標準エラーの代わりが数を共有して、N 回目だけ失敗させる)。`stream` は記録用で、数え方には効かない。
 """
 import argparse
+import contextlib
 import fcntl
 import hashlib
 import json
@@ -48,10 +49,122 @@ def normalize(text, root):
     return text
 
 
+# 1 回の系呼出しに渡すパスの上限(バイト)。Mac は 1 つのパスが 1024 バイト(終わりの NUL を含む)まで、Linux は 4096 バイトまでなので、これより長いパスは、
+# 親フォルダを開いた fd からの相対で扱う(木を作る・読む・消す側だけ。比べる対象の引数は、長い絶対パスのまま渡す)。
+PATH_PART = 900
+
+
+def path_parts(path):
+    """絶対パスを、つなげて `PATH_PART` バイト以下になる要素の並びごとに分ける。最後の並びは、最後の 1 要素だけ。"""
+    names = [name for name in path.split('/') if name]
+    parts, part, size = [], [], 0
+    for name in names[:-1]:
+        length = len(os.fsencode(name)) + 1
+        if part and size + length > PATH_PART:
+            parts.append('/'.join(part))
+            part, size = [], 0
+        part.append(name)
+        size += length
+    return parts + ['/'.join(part)] * bool(part) + names[-1:]
+
+
+@contextlib.contextmanager
+def parent_of(path):
+    """系呼出しに渡す (名前, dir_fd)。短いパスは (path, None)。長いパスは、親フォルダまで順に開いて、その fd と最後の要素。"""
+    if len(os.fsencode(path)) <= PATH_PART:
+        yield path, None
+        return
+    *parents, name = path_parts(path)
+    fd = os.open('/', os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        for part in parents:
+            child = os.open(part, os.O_RDONLY | os.O_DIRECTORY, dir_fd=fd)
+            os.close(fd)
+            fd = child
+        yield name, fd
+    finally:
+        os.close(fd)
+
+
+def make_dirs(path, exist_ok=False):
+    """`os.makedirs`(長いパスは、1 要素ずつ相対で作る)。"""
+    if len(os.fsencode(path)) <= PATH_PART:
+        os.makedirs(path, exist_ok=exist_ok)
+        return
+    names = [name for name in path.split('/') if name]
+    fd = os.open('/', os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        for index, name in enumerate(names):
+            try:
+                os.mkdir(name, dir_fd=fd)
+            except OSError:
+                # 途中の要素は、もうあればそのまま使う(`/` の下の書けない所では `EEXIST` でない失敗になりうるので、開けるかどうかで決める)。
+                if index == len(names) - 1 and not exist_ok:
+                    raise
+            child = os.open(name, os.O_RDONLY | os.O_DIRECTORY, dir_fd=fd)
+            os.close(fd)
+            fd = child
+    finally:
+        os.close(fd)
+
+
+def open_path(path, mode='r'):
+    """組込みの `open`(長いパスは、親フォルダからの相対で開く)。"""
+    with parent_of(path) as (name, dir_fd):
+        return open(name, mode, opener=lambda target, flags: os.open(target, flags, 0o666, dir_fd=dir_fd))
+
+
+def remove_path(path):
+    """フォルダ(空)かファイルを 1 つ消す。リンクは、リンク自身を消す。"""
+    with parent_of(path) as (name, dir_fd):
+        if stat.S_ISDIR(os.lstat(name, dir_fd=dir_fd).st_mode):
+            os.rmdir(name, dir_fd=dir_fd)
+        else:
+            os.unlink(name, dir_fd=dir_fd)
+
+
+def read_link(path):
+    with parent_of(path) as (name, dir_fd):
+        return os.readlink(name, dir_fd=dir_fd)
+
+
+def tree_entries(root):
+    """木の中の物を (パス, 名前, lstat の値) で 1 つずつ返す(リンクはたどらない。開けないフォルダの中は、`os.walk` と同じく飛ばす)。
+    各フォルダは、親を開いた fd からの相対で開く。"""
+    stack = []
+
+    def push(target, dir_fd, path):
+        try:
+            fd = os.open(target, os.O_RDONLY | os.O_DIRECTORY, dir_fd=dir_fd)
+        except OSError:
+            return
+        stack.append((fd, path, os.listdir(fd)))
+    try:
+        push(root, None, root)
+        while stack:
+            fd, path, waiting = stack[-1]
+            if not waiting:
+                stack.pop()
+                os.close(fd)
+                continue
+            name = waiting.pop()
+            info = os.lstat(name, dir_fd=fd)
+            entry = os.path.join(path, name)
+            if stat.S_ISDIR(info.st_mode):
+                push(name, fd, entry)
+            yield entry, name, info
+    finally:
+        for fd, _path, _waiting in stack:
+            os.close(fd)
+
+
 def nested(root, prefix, total, leaf):
-    """`root/prefix/d/d/…/leaf` の、`/` から数えた要素の数がちょうど `total` になるパス。"""
+    """`root/prefix/d/d/…/leaf` の、`/` から数えた要素の数がちょうど `total` になるパス。
+    根が 1 段深い機械(Mac の `/tmp` は `/private/tmp` へのリンク)で、`total` に 1 段だけ足りないときは、`prefix` を省いて `root/leaf` にする。"""
     fixed = [c for c in root.split('/') if c] + [c for c in (prefix + '/' + leaf).split('/') if c]
     extra = total - len(fixed)
+    if extra == -1:
+        return os.path.join(root, leaf)
     if extra < 0:
         raise SystemExit('root が深すぎる: %d > %d' % (len(fixed), total))
     return os.path.join(root, prefix, *(['d'] * extra), leaf)
@@ -71,35 +184,37 @@ def build(root, ops, state_run):
     for op in ops:
         kind = op[0]
         if kind == 'mkdir':
-            os.makedirs(os.path.join(root, op[1]), exist_ok=True)
+            make_dirs(os.path.join(root, op[1]), exist_ok=True)
         elif kind == 'file':
             path = os.path.join(root, op[1])
-            os.makedirs(os.path.dirname(path), exist_ok=True)
-            with open(path, 'wb') as handle:
+            make_dirs(os.path.dirname(path), exist_ok=True)
+            with open_path(path, 'wb') as handle:
                 handle.write(bytes.fromhex(op[2]).replace(b'{ROOT}', root.encode()))
         elif kind == 'symlink':
             path = os.path.join(root, op[1])
-            os.makedirs(os.path.dirname(path), exist_ok=True)
+            make_dirs(os.path.dirname(path), exist_ok=True)
             os.symlink(op[2].replace('{ROOT}', root), path)
         elif kind == 'nest':
             leaf = nested(root, op[1], op[2], op[3])
-            os.makedirs(leaf, exist_ok=True)
+            make_dirs(leaf, exist_ok=True)
             mode = op[4] if len(op) > 4 else None
             if mode == 'gitfile':
                 # `.git` がファイル(8193 バイト。`gitdir: .` と `/` の並び。読みが 3 回になる)。`.` は作業場所自身を指す。
-                with open(os.path.join(leaf, '.git'), 'wb') as handle:
+                with open_path(os.path.join(leaf, '.git'), 'wb') as handle:
                     handle.write(b'gitdir: .' + b'/' * (8193 - 9))
             elif mode:
                 # 葉を作業ツリーにする(`.git`・`HEAD`・`objects/`・`refs/`)。
-                os.makedirs(os.path.join(leaf, '.git', 'objects'))
-                os.makedirs(os.path.join(leaf, '.git', 'refs'))
-                with open(os.path.join(leaf, '.git', 'HEAD'), 'w') as handle:
+                make_dirs(os.path.join(leaf, '.git', 'objects'))
+                make_dirs(os.path.join(leaf, '.git', 'refs'))
+                with open_path(os.path.join(leaf, '.git', 'HEAD'), 'w') as handle:
                     handle.write('ref: refs/heads/main\n')
                 if mode == 'commondir':
                     # `commondir` が 8193 バイト(読みが 3 回になる)。共有の管理先は、根の直下の `cm`(浅い)。
-                    os.makedirs(os.path.join(root, 'cm'), exist_ok=True)
-                    head = (os.path.join(root, 'cm')).encode()
-                    with open(os.path.join(leaf, '.git', 'commondir'), 'wb') as handle:
+                    # 刻みの数は、共有の管理先の `/` からの段の数でも変わる。いつも 3 段にするため、根がもう 3 段の機械(Mac)では、根そのものを使う。
+                    shared = os.path.join(root, 'cm') if len([c for c in root.split('/') if c]) == 2 else root
+                    make_dirs(shared, exist_ok=True)
+                    head = shared.encode()
+                    with open_path(os.path.join(leaf, '.git', 'commondir'), 'wb') as handle:
                         handle.write(head + b'/' * (8193 - len(head)))
         elif kind == 'bindn':
             # `bind` の入れ子の版: 入れ子のパスは [接頭辞, 全体の要素の数, 葉の名前]。
@@ -110,7 +225,7 @@ def build(root, ops, state_run):
             # 保存した起動先の記録の置き場所に、`op[3]` バイトの `{}` と空白のファイルを作る(中身は読まれるだけで、読んだ後に「不正」で止まる)。
             repo, state = nested(root, *op[1]), nested(root, *op[2])
             name = '.repo-bind-' + hashlib.sha256(os.fsencode(repo)).hexdigest() + '.json'
-            with open(os.path.join(state, name), 'wb') as handle:
+            with open_path(os.path.join(state, name), 'wb') as handle:
                 handle.write(b'{}' + b' ' * (op[3] - 2))
         elif kind == 'statedir':
             # 状態の置き場(`<state>/<state_id>`)の中身を作る。`op[3]` は共有の管理先(`common`)の、`--repo` からの相対(`.git` か空)。
@@ -118,19 +233,19 @@ def build(root, ops, state_run):
             common = os.path.join(repo, op[3]) if op[3] else repo
             sid = hashlib.sha256(os.fsencode(common)).hexdigest()[:16]
             base = os.path.join(state, sid)
-            os.makedirs(base, exist_ok=True)
+            make_dirs(base, exist_ok=True)
             for entry in op[4]:
                 path = os.path.join(base, entry[1])
                 if entry[0] == 'mkdir':
-                    os.makedirs(path, exist_ok=True)
+                    make_dirs(path, exist_ok=True)
                 else:
-                    os.makedirs(os.path.dirname(path), exist_ok=True)
-                    with open(path, 'wb') as handle:
+                    make_dirs(os.path.dirname(path), exist_ok=True)
+                    with open_path(path, 'wb') as handle:
                         handle.write(bytes.fromhex(entry[2]))
         elif kind == 'chain':
             # 向き先 `op[3]` へ、`op[2]` 個のリンクをつなぐ(`c1` → `c2` → … → 向き先)。先頭は `op[1]/c1`。
             base = os.path.join(root, op[1])
-            os.makedirs(base, exist_ok=True)
+            make_dirs(base, exist_ok=True)
             for i in range(1, op[2] + 1):
                 target = ('c%d' % (i + 1)) if i < op[2] else op[3].replace('{ROOT}', root)
                 os.symlink(target, os.path.join(base, 'c%d' % i))
@@ -138,9 +253,9 @@ def build(root, ops, state_run):
             os.mkfifo(os.path.join(root, op[1]))
         elif kind == 'repo':
             base = os.path.join(root, op[1], '.git')
-            os.makedirs(os.path.join(base, 'objects'))
-            os.makedirs(os.path.join(base, 'refs'))
-            with open(os.path.join(base, 'HEAD'), 'w') as handle:
+            make_dirs(os.path.join(base, 'objects'))
+            make_dirs(os.path.join(base, 'refs'))
+            with open_path(os.path.join(base, 'HEAD'), 'w') as handle:
                 handle.write('ref: refs/heads/main\n')
         elif kind == 'lock':
             fd = os.open(os.path.join(root, op[1]), os.O_RDONLY)
@@ -156,10 +271,10 @@ def build(root, ops, state_run):
                 found = [n for n in os.listdir(state) if n.startswith('.repo-bind-')]
                 path = os.path.join(state, found[0])
                 if kind == 'binding_raw':
-                    with open(path, 'wb') as handle:
+                    with open_path(path, 'wb') as handle:
                         handle.write(bytes.fromhex(op[3]))
                 else:
-                    with open(path) as handle:
+                    with open_path(path) as handle:
                         value = json.load(handle)
                     for keys, new in op[3]:
                         target = value
@@ -169,7 +284,7 @@ def build(root, ops, state_run):
                             del target[keys[-1]]
                         else:
                             target[keys[-1]] = new
-                    with open(path, 'w') as handle:
+                    with open_path(path, 'w') as handle:
                         json.dump(value, handle)
         else:
             raise SystemExit('未知の手順: %r' % (op,))
@@ -206,12 +321,10 @@ def argv_of(root, tokens, state_run):
 def snapshot_files(root):
     """木の中の保存ファイル(`.repo-bind-*.json`)の名前・mode・中身。"""
     found = []
-    for base, _dirs, names in os.walk(root):
-        for name in sorted(names):
-            if name.startswith('.repo-bind-'):
-                path = os.path.join(base, name)
-                found.append([os.path.relpath(path, root), stat.S_IMODE(os.lstat(path).st_mode),
-                              open(path, 'rb').read().decode('utf-8', 'surrogateescape')])
+    for path, name, info in sorted(tree_entries(root)):
+        if name.startswith('.repo-bind-'):
+            with open_path(path, 'rb') as handle:
+                found.append([os.path.relpath(path, root), stat.S_IMODE(info.st_mode), handle.read().decode('utf-8', 'surrogateescape')])
     return found
 
 

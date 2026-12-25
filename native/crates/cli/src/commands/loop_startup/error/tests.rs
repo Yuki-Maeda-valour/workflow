@@ -43,9 +43,15 @@ fn an_exception_without_frames_prints_only_its_line() {
         rendered(&Exc::os(17, Some(b"x"))),
         "FileExistsError: [Errno 17] File exists: 'x'\n"
     );
+    // `ENOLCK` の番号は機種で違う(Linux は 37、Mac は 77。Mac の 37 は `EALREADY` で、型も文も変わる)。
+    let nolck = dev_workflow_platform::r4g::Errno::NOLCK.raw_os_error();
+    #[cfg(target_os = "linux")]
+    assert_eq!(nolck, 37);
+    #[cfg(target_os = "macos")]
+    assert_eq!(nolck, 77);
     assert_eq!(
-        rendered(&Exc::os(37, None)),
-        "OSError: [Errno 37] No locks available\n"
+        rendered(&Exc::os(nolck, None)),
+        format!("OSError: [Errno {nolck}] No locks available\n")
     );
 }
 

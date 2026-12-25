@@ -638,7 +638,8 @@ fn the_lock_is_reported_and_released() {
             .locked
     );
     // `flock` の失敗(`ENOLCK`)・外す失敗・閉じる失敗は `OSError`(151・154・157 行)。
-    for (op, nth, errno, line) in [(Op::Lock, 1, 37, 151u32), (Op::Unlock, 1, 5, 154)] {
+    let nolck = dev_workflow_platform::r4g::Errno::NOLCK.raw_os_error();
+    for (op, nth, errno, line) in [(Op::Lock, 1, nolck, 151u32), (Op::Unlock, 1, 5, 154)] {
         let mut system = faulty(vec![rule(
             op,
             None,

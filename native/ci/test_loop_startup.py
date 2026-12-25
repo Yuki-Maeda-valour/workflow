@@ -14,6 +14,7 @@ import os
 import re
 import shutil
 import stat
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -277,6 +278,18 @@ class PureTests(unittest.TestCase):
         self.assertGreater(multiple, 1)
         self.assertEqual(model(result[0][1], result[0][2]) % 512, 0)
 
+        # B が大きいとき(Mac で考えられる値)も、実際の木のパスで当たり、`--repo` の要素の数は刻みの上限(6 × 要素の数 + 40 ほど)に収まる。
+        def by_path(length, state_length):
+            return 700 + 4 * len(json.dumps(check.sized_rel(length))) + 3 * state_length
+        for blksize in (0, 1, 4096, 8192, 16384, 65536):
+            with self.subTest(blksize=blksize):
+                size = blksize if blksize > 1 else 8192
+                result, _multiple = check.solve_lengths(None, blksize, measure=by_path)
+                self.assertEqual([by_path(length, state) for _label, length, state in result], [size, size + 1, 2 * size - 1, 2 * size])
+                self.assertLess(6 * (3 + max(check.sized_rel(length).count('/') + 2 for _label, length, _state in result)) + 40, 512)
+        # Linux の B(4096)の長さでは、制御文字の要素を使わない。
+        self.assertNotIn('\x01', check.sized_rel(check.SIZED_PLAIN))
+
     def test_loop_sh_cases_have_the_features_the_extractions_need(self):
         cases = check.loop_sh_cases()
         self.assertEqual([c['expect'][1] for c in cases],
@@ -373,6 +386,91 @@ class PureTests(unittest.TestCase):
         check.guarded(counter, 'E', 'x', broken)
         self.assertEqual(len(counter.failed), 1)
         self.assertEqual(counter.ok, 0)
+
+    def test_an_exception_in_a_case_fails_it_and_the_rest_still_runs(self):
+        reasons = '\n'.join(r for r in check.stop_branches().values() if r)
+        errors = [SystemExit('root が深すぎる'), OSError(63, 'File name too long'), subprocess.TimeoutExpired(['x'], 1), ValueError('x')]
+        total = len(check.plan())
+        with mock.patch.object(check, 'LINUX', True):
+            targets = [item['name'] for item in check.plan() if item['letter'] == 'A'][:len(errors)]
+
+        def stub(runner, counter, item):
+            def body():
+                if item['name'] in targets:
+                    raise errors[targets.index(item['name'])]
+                counter.add(item['letter'], True, item['name'], '', reasons)
+            check.guarded(counter, item['letter'], item['name'], body)
+        code, text = self.run_main(stub=stub)
+        self.assertEqual(code, 1)
+        self.assertIn('事例: %d 件(一致 %d・不一致 %d・' % (total, total - len(errors), len(errors)), text)
+        for name, error in zip(targets, errors):
+            self.assertIn('不一致: %s\n例外で流れなかった(%s): %s' % (name, type(error).__name__, error), text)
+        # 長さを決められないときは、その長さを使う事例だけが不合格になり、残りは流れる。
+        sized = [case['name'] for case in check.sized_cases(check.SIZED_PLACEHOLDER)]
+        broken = {}
+        self.assertIsNone(check.solved(broken, sized, mock.Mock(side_effect=OSError(63, 'File name too long'))))
+        self.assertEqual(set(broken), set(sized))
+        with mock.patch.object(check, 'solved', lambda broken, names, function, *args: broken.update(dict.fromkeys(names, '理由'))):
+            code, text = self.run_main()
+        self.assertEqual(code, 1)
+        failed = {line[len('不一致: '):] for line in text.splitlines() if line.startswith('不一致: ')}
+        self.assertEqual(failed, set(sized) | {name for name in (item['name'] for item in check.plan()) if name.startswith('I:待たずに書くパイプ JSON')})
+        # `KeyboardInterrupt` は、数えずに通す(すぐ止まる)。
+        counter = check.Counter()
+        with self.assertRaises(KeyboardInterrupt):
+            check.guarded(counter, 'A', 'x', mock.Mock(side_effect=KeyboardInterrupt))
+        self.assertEqual(counter.failed, [])
+
+    def test_the_tree_is_built_read_and_removed_without_a_path_longer_than_the_mac_limit(self):
+        def limited(function):
+            def call(path, *args, **kwargs):
+                if not isinstance(path, int) and len(os.fsencode(path)) >= 1024:
+                    raise OSError(63, 'File name too long')
+                return function(path, *args, **kwargs)
+            return call
+        root = os.path.realpath(tempfile.mkdtemp(prefix='r4l-selftest-'))
+        try:
+            total = len(root.split('/')) + 600
+            repo, state = ['n', total, 'r'], ['m', total, 's']
+            ops = [['nest'] + repo + ['gitfile'], ['nest'] + state, ['bindfile', repo, state, 8193], ['statedir', repo, state, '', check.STATE_ENTRIES],
+                   ['nest', 'c', total, 'r', 'commondir']]
+            names = ('open', 'mkdir', 'lstat', 'stat', 'unlink', 'rmdir', 'readlink', 'listdir', 'scandir')
+            patches = [mock.patch.object(os, name, limited(getattr(os, name))) for name in names]
+            for patch in patches:
+                patch.start()
+            try:
+                with self.assertRaises(OSError):
+                    os.lstat(check.GEN.nested(root, *repo))
+                check.GEN.build(root, ops, None)
+                before = check.tree_state(root)
+                leaf = check.GEN.nested(root, *state)
+                self.assertEqual(before[check.GEN.nested(root, *repo) + '/.git'][4], 8193)
+                with check.GEN.open_path(leaf + '/made', 'w') as handle:
+                    handle.write('x')
+                after = check.tree_state(root)
+                self.assertEqual([content for _mode, content in check.created_files(before, after).values()], [b'x'])
+                check.remove_created(before, after)
+                self.assertEqual(check.tree_state(root), before)
+                self.assertEqual(len(check.tree_shape(root)), len(before))
+                self.assertEqual(len(check.GEN.snapshot_files(root)), 1)
+                check.clear_tree(root)
+                self.assertEqual(os.listdir(root), [])
+            finally:
+                for patch in patches:
+                    patch.stop()
+        finally:
+            shutil.rmtree(root, ignore_errors=True)
+
+    def test_a_root_one_level_deeper_still_gives_the_same_number_of_components(self):
+        for root in ('/tmp/x', '/private/tmp/x'):
+            for prefix, total, leaf in (('m', 4, 's'), ('n', 5, 'r'), ('n', 9, 'r')):
+                path = check.GEN.nested(root, prefix, total, leaf)
+                self.assertEqual(len(path.split('/')) - 1, total)
+                self.assertTrue(path.startswith(root + '/') and path.endswith('/' + leaf))
+        self.assertEqual(check.GEN.nested('/tmp/x', 'm', 4, 's'), '/tmp/x/m/s')
+        self.assertEqual(check.GEN.nested('/private/tmp/x', 'm', 4, 's'), '/private/tmp/x/s')
+        with self.assertRaises(SystemExit):
+            check.GEN.nested('/a/b/c/x', 'm', 4, 's')
 
     def test_loop_sh_snippets_are_still_in_loop_sh(self):
         source = (check.LEGACY.parent / 'loop.sh').read_text(encoding='utf-8')

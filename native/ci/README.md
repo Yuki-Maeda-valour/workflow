@@ -779,7 +779,7 @@ python3 -B native/ci/build.py r4l-universal --platform macos-arm64
 | `loop_startup_trace.py` | `strace`の記録の読取りと、故障を入れる位置の計算 |
 | `loop_startup_hooks.py` | 旧版に、検査専用の差し込み(時計・故障・差し替え)を与える包み |
 | `loop_startup_probe.py` | 旧版の計装(刻みと、開いたfdの数の記録) |
-| `test_loop_startup.py` | 比較器自身の検査(89件) |
+| `test_loop_startup.py` | 比較器自身の検査(92件) |
 | `loop_startup_fixtures/` | 固定期待・Macで飛ばす事例の一覧・要るfdの数・作り直しのスクリプト |
 
 - `quality()`は、`cargo test --locked -p dev-workflow-cli --example loop_startup_contract`を、取り込んだ部品の単体検査を外して実行します。外す名前は、`build.py`の`R4L_IMPORTED_SKIPS`の2つ(`r4g_support::`・`environment_guard::`)です。

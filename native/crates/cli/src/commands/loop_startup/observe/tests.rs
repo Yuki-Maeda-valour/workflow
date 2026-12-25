@@ -94,12 +94,15 @@ fn a_missing_part_is_recorded_only_when_asked() {
 #[test]
 fn a_directory_replaced_between_lstat_and_open_is_caught() {
     let scratch = Scratch::new("obs-swap");
-    std::fs::create_dir_all(scratch.path("a/b")).unwrap();
-    let (from, to) = (bytes(&scratch.path("a/b")), bytes(&scratch.path("a/old")));
-    // `b` の `lstat` の後、`open` の前に、別のフォルダへ差し替える(i-node が変わる)。
+    std::fs::create_dir_all(scratch.path("a/swapped")).unwrap();
+    let (from, to) = (
+        bytes(&scratch.path("a/swapped")),
+        bytes(&scratch.path("a/old")),
+    );
+    // `swapped` の `lstat` の後、`open` の前に、別のフォルダへ差し替える(i-node が変わる)。
     let mut system = plain(vec![rule(
         Op::Stat,
-        Some(b"b"),
+        Some(b"swapped"),
         1,
         Phase::After,
         vec![
@@ -112,7 +115,7 @@ fn a_directory_replaced_between_lstat_and_open_is_caught() {
     )]);
     let mut observation = Observation::new(&mut system);
     let error = observation
-        .directory(&mut system, &bytes(&scratch.path("a/b")), false)
+        .directory(&mut system, &bytes(&scratch.path("a/swapped")), false)
         .unwrap_err();
     assert_eq!(
         last_line(&error),

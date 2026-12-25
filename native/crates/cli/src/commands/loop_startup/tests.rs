@@ -116,6 +116,31 @@ fn nested(root: &str, prefix: &str, total: usize, leaf: &str) -> String {
     format!("{path}/{leaf}")
 }
 
+/// `scenario_cases.json` を作った機械の根(`/tmp/r4l-gen-…`。`gen_scenarios.py` の `main`)と、要素の数が同じパス。
+const GENERATED_ROOT: &str = "/tmp/r4l-gen";
+
+/// 期待の文字列の中の入れ子のパスを、この機械の根で `nested` が作るパスに置き換える(根の深さが違うと、`d` の数だけが変わる)。
+/// 作った機械の `d` の数とちょうど同じパスだけを置き換える。根の深さが同じ機械では、何も変わらない。
+fn at_this_depth(expected: &str, case: &Value, root: &str) -> String {
+    let mut text = expected.to_owned();
+    for op in case["ops"].as_array().unwrap() {
+        if op[0] != "nest" {
+            continue;
+        }
+        let relative = |base: &str| {
+            let path = nested(
+                base,
+                op[1].as_str().unwrap(),
+                op[2].as_u64().unwrap() as usize,
+                op[3].as_str().unwrap(),
+            );
+            format!("{{ROOT}}{}", path.strip_prefix(base).unwrap())
+        };
+        text = text.replace(&relative(GENERATED_ROOT), &relative(root));
+    }
+    text
+}
+
 fn make_repo(path: &std::path::Path) {
     std::fs::create_dir_all(path.join(".git/objects")).unwrap();
     std::fs::create_dir_all(path.join(".git/refs")).unwrap();
@@ -124,6 +149,7 @@ fn make_repo(path: &std::path::Path) {
 
 /// 実行の結果の欄(終了コード・標準出力・標準エラー)と、実行が作った保存ファイル。
 struct Observed {
+    root: String,
     code: u8,
     stdout: String,
     stderr: String,
@@ -390,6 +416,7 @@ fn play(case: &Value) -> Observed {
         stdout: normalize(&String::from_utf8_lossy(&output.stdout), &root),
         stderr: normalize(&String::from_utf8_lossy(&output.stderr), &root),
         created,
+        root,
     }
 }
 
@@ -403,9 +430,23 @@ fn scenarios_match() {
     let document: Value = serde_json::from_str(CASES).unwrap();
     let cases = document["cases"].as_array().unwrap();
     assert!(cases.len() >= 130);
+    // 期待の置き換えは、根の深さの差の分だけ `d` を減らし、数の違う `d` の列は直さない(検査を弱めていないことの確かめ)。
+    let nest = serde_json::json!({"ops": [["nest", "n", 6, "r", true]]});
+    let deeper = |text: &str| at_this_depth(text, &nest, "/a/b/c");
+    assert_eq!(deeper("{ROOT}/n/d/d/r/.git"), "{ROOT}/n/d/r/.git");
+    for wrong in ["{ROOT}/n/d/r", "{ROOT}/n/d/d/d/r", "{ROOT}/m/d/d/r"] {
+        assert_eq!(deeper(wrong), wrong);
+    }
+    assert!(cases.iter().all(|case| at_this_depth(
+        case["stdout"].as_str().unwrap(),
+        case,
+        "/tmp/other"
+    ) == case["stdout"].as_str().unwrap()));
     let mut failures = Vec::new();
     for case in cases {
         let observed = play(case);
+        let expected = |text: &Value| at_this_depth(text.as_str().unwrap(), case, &observed.root);
+        let (stdout, stderr) = (expected(&case["stdout"]), expected(&case["stderr"]));
         let expected_created: Vec<(String, u32, String)> = case["created"]
             .as_array()
             .unwrap()
@@ -414,18 +455,18 @@ fn scenarios_match() {
                 (
                     c[0].as_str().unwrap().to_owned(),
                     c[1].as_u64().unwrap() as u32,
-                    c[2].as_str().unwrap().to_owned(),
+                    expected(&c[2]),
                 )
             })
             .collect();
         let same = i64::from(observed.code) == case["code"].as_i64().unwrap()
-            && observed.stdout == case["stdout"].as_str().unwrap()
-            && observed.stderr == case["stderr"].as_str().unwrap()
+            && observed.stdout == stdout
+            && observed.stderr == stderr
             && observed.created == expected_created;
         if !same {
             failures.push(format!(
                 "{}\n  終了コード {} / 期待 {}\n  標準出力 {:?} / 期待 {:?}\n  標準エラー {:?} / 期待 {:?}\n  保存 {:?} / 期待 {:?}",
-                case["name"], observed.code, case["code"], observed.stdout, case["stdout"], observed.stderr, case["stderr"], observed.created, expected_created
+                case["name"], observed.code, case["code"], observed.stdout, stdout, observed.stderr, stderr, observed.created, expected_created
             ));
         }
     }

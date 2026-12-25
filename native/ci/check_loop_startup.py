@@ -22,6 +22,7 @@ import ast
 import fcntl
 import hashlib
 import importlib.util
+import io
 import itertools
 import json
 import os
@@ -33,6 +34,7 @@ import sys
 import sysconfig
 import tempfile
 import time
+import traceback
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -339,19 +341,16 @@ def fix_names(data, script):
 def tree_state(root):
     """木の全体の記録。ファイルは lstat の値(dev・ino・mode・size・mtime_ns・ctime_ns)と内容の SHA-256、フォルダは同一性だけ。"""
     state = {}
-    for base, dirs, names in os.walk(root):
-        for name in dirs + names:
-            path = os.path.join(base, name)
-            info = os.lstat(path)
-            if stat.S_ISDIR(info.st_mode):
-                state[path] = ('dir', info.st_dev, info.st_ino, info.st_mode)
-            else:
-                digest = None
-                if stat.S_ISREG(info.st_mode):
-                    with open(path, 'rb') as handle:
-                        digest = hashlib.sha256(handle.read()).hexdigest()
-                state[path] = ('file', info.st_dev, info.st_ino, info.st_mode, info.st_size, info.st_mtime_ns,
-                               info.st_ctime_ns, digest)
+    for path, _name, info in GEN.tree_entries(root):
+        if stat.S_ISDIR(info.st_mode):
+            state[path] = ('dir', info.st_dev, info.st_ino, info.st_mode)
+        else:
+            digest = None
+            if stat.S_ISREG(info.st_mode):
+                with GEN.open_path(path, 'rb') as handle:
+                    digest = hashlib.sha256(handle.read()).hexdigest()
+            state[path] = ('file', info.st_dev, info.st_ino, info.st_mode, info.st_size, info.st_mtime_ns,
+                           info.st_ctime_ns, digest)
     return state
 
 
@@ -360,17 +359,14 @@ def created_files(before, after):
     made = {}
     for path, value in after.items():
         if path not in before and value[0] == 'file':
-            with open(path, 'rb') as handle:
+            with GEN.open_path(path, 'rb') as handle:
                 made[path] = (stat.S_IMODE(value[3]), handle.read())
     return made
 
 
 def remove_created(before, after):
     for path in sorted((p for p in after if p not in before), reverse=True):
-        if os.path.isdir(path) and not os.path.islink(path):
-            os.rmdir(path)
-        else:
-            os.unlink(path)
+        GEN.remove_path(path)
 
 
 def normalize_trace(lines, root, sized=True):
@@ -555,23 +551,20 @@ def mask_rebuilt(data):
 def tree_shape(root):
     """木の形(i-node と時刻を除く): 相対パス → 種類・mode・内容の SHA-256(保存ファイルは、観察値を伏せた内容)・リンクの向き先。"""
     shape = {}
-    for base, dirs, names in os.walk(root):
-        for name in dirs + names:
-            path = os.path.join(base, name)
-            info = os.lstat(path)
-            rel = os.path.relpath(path, root)
-            if stat.S_ISDIR(info.st_mode):
-                shape[rel] = ('dir', stat.S_IMODE(info.st_mode))
-            elif stat.S_ISLNK(info.st_mode):
-                shape[rel] = ('link', os.readlink(path))
-            elif stat.S_ISREG(info.st_mode):
-                with open(path, 'rb') as handle:
-                    data = handle.read()
-                if name.startswith('.repo-bind-'):
-                    data = mask_rebuilt(data)[0]
-                shape[rel] = ('file', stat.S_IMODE(info.st_mode), hashlib.sha256(data).hexdigest())
-            else:
-                shape[rel] = ('other', stat.S_IFMT(info.st_mode))
+    for path, name, info in GEN.tree_entries(root):
+        rel = os.path.relpath(path, root)
+        if stat.S_ISDIR(info.st_mode):
+            shape[rel] = ('dir', stat.S_IMODE(info.st_mode))
+        elif stat.S_ISLNK(info.st_mode):
+            shape[rel] = ('link', GEN.read_link(path))
+        elif stat.S_ISREG(info.st_mode):
+            with GEN.open_path(path, 'rb') as handle:
+                data = handle.read()
+            if name.startswith('.repo-bind-'):
+                data = mask_rebuilt(data)[0]
+            shape[rel] = ('file', stat.S_IMODE(info.st_mode), hashlib.sha256(data).hexdigest())
+        else:
+            shape[rel] = ('other', stat.S_IFMT(info.st_mode))
     return shape
 
 
@@ -2554,9 +2547,21 @@ SIZED_LABELS = ('T=B', 'T=B+1', 'T=2B-1', 'T=2B')
 SIZED_PLACEHOLDER = tuple((label, 1, 1) for label in SIZED_LABELS)
 
 
+# パスの長さがこれを超えたら、1200 ごとに、制御文字だけの 200 文字の要素 1 つに代える(Mac のパイプの `st_blksize` が大きいとき。Linux では使わない)。
+# JSON は制御文字の 1 文字を `\u0001` の 6 文字にするので、出力の長さは `x` の 1200 文字とほぼ同じで、要素の数が減る(`x` だけでは、刻みの上限の 512 回を超える)。
+SIZED_PLAIN, SIZED_ESCAPED = 6000, 1200
+
+
+def sized_rel(length):
+    """出力の長さを決めるパス。200 文字ごとに区切る。"""
+    escaped = max(0, -(-(length - SIZED_PLAIN) // SIZED_ESCAPED))
+    length -= escaped * SIZED_ESCAPED
+    return '/'.join(['\x01' * 200] * escaped + ['x' * min(200, length - start) for start in range(0, length, 200)])
+
+
 def sized_tree(length, state_length):
     """パスの長さと、状態の置き場の名前の長さから、木の作り方と引数。"""
-    rel, state = '/'.join('x' * min(200, length - start) for start in range(0, length, 200)), 's' * state_length
+    rel, state = sized_rel(length), 's' * state_length
     return [['repo', rel + '/r'], ['mkdir', state]], ['--repo', '{ROOT}/' + rel + '/r', '--state-base', '{ROOT}/' + state]
 
 
@@ -2587,13 +2592,9 @@ def output_length(runner, length, state_length):
     """旧版の成功の出力の長さ T(改行を含む)。パスの長さ `length` と状態の置き場の名前の長さ `state_length` で決まる。"""
     root = os.path.realpath(tempfile.mkdtemp(prefix='r4l-cmp-', dir='/tmp'))
     try:
-        rel = '/'.join('x' * min(200, length - 200 * i) for i in range((length + 199) // 200))
-        os.makedirs(os.path.join(root, rel, 'r', '.git', 'objects'))
-        os.makedirs(os.path.join(root, rel, 'r', '.git', 'refs'))
-        with open(os.path.join(root, rel, 'r', '.git', 'HEAD'), 'w') as handle:
-            handle.write('x')
-        os.makedirs(os.path.join(root, 's' * state_length))
-        code, out, err, _, _ = runner.run('old', {'name': 'size', 'argv': ['--repo', root + '/' + rel + '/r', '--state-base', root + '/' + 's' * state_length]}, root)
+        ops, argv = sized_tree(length, state_length)
+        GEN.build(root, ops, None)
+        code, out, err, _, _ = runner.run('old', {'name': 'size', 'argv': argv}, root)
         if code != 0:
             raise Mismatch('出力の長さの測定が失敗: ' + short(err, 200))
         return len(out)
@@ -2606,6 +2607,9 @@ def solve_lengths(runner, blksize, measure=None):
     パスの長さは 1 文字ごとに T を 4 増やし(区切りの `/` で飛ぶ所がある)、状態の置き場の名前の長さは 3 増やすので、2 つの組で全部の値に届く。
     実測の T が目標に当たらなければ失敗にする(近い値で代用しない)。B が小さく、T の最小より小さいときは、B の倍数 m×B へ上げる(m は記録に出す)。"""
     measure = measure or (lambda length, state_length: output_length(runner, length, state_length))
+    if blksize <= 1:
+        # CPython の `open` は、`st_blksize` が 1 以下なら、溜める箱を 8192 バイトにする。
+        blksize = io.DEFAULT_BUFFER_SIZE
     floor = measure(1, 1)
     m = max(1, -(-(floor + 8) // blksize))
     targets = [(SIZED_LABELS[0], m * blksize), (SIZED_LABELS[1], m * blksize + 1), (SIZED_LABELS[2], (m + 1) * blksize - 1), (SIZED_LABELS[3], (m + 1) * blksize)]
@@ -2616,6 +2620,9 @@ def solve_lengths(runner, blksize, measure=None):
         found = None
         for state_length in (1, 2, 3, 4):
             guess = int(400 + (target - measure(400, state_length)) / slope)
+            # 長いパス(`SIZED_PLAIN` より先)は傾きが少し違うので、近くに寄せ直す(短いパスでは、当たりが範囲の中なので寄せない)。
+            for _ in range(4 if guess > SIZED_PLAIN else 0):
+                guess += round((target - measure(guess, state_length)) / slope)
             for length in range(max(1, guess - 20), guess + 21):
                 if measure(length, state_length) == target:
                     found = (label, length, state_length)
@@ -3149,12 +3156,30 @@ MIN_CASES = {'A': 600, 'B': 25, 'C': 25, 'D': 15, 'E': 10, 'F': 18, 'G': 10, 'H'
 ALL_LETTERS = 'ABCDEFGHIJKL'
 
 
+def failure_text(error):
+    """事例の不合格の理由。`Mismatch` は文だけ。ほかの例外は、型・文と、起きた所の呼出履歴の終わり。"""
+    if isinstance(error, Mismatch):
+        return str(error)
+    trail = ''.join(traceback.format_exception(type(error), error, error.__traceback__))
+    return '例外で流れなかった(%s): %s\n%s' % (type(error).__name__, error, trail[-1500:])
+
+
 def guarded(counter, letter, name, function, *args):
-    """事例が例外(時間切れなど)で流れなかったら、不一致に数える(黙って飛ばさない)。"""
+    """事例が例外(時間切れ・準備の失敗など)で流れなかったら、不一致に数えて、残りの事例へ進む(黙って飛ばさない)。`KeyboardInterrupt` は通して止める。"""
     try:
         function(*args)
-    except Mismatch as error:
-        counter.add(letter, False, name, str(error))
+    except (Exception, SystemExit) as error:
+        counter.add(letter, False, name, failure_text(error))
+
+
+def solved(broken, names, function, *args):
+    """事例の長さを実測で決める。決められなければ、`names` の事例を不合格にする理由を `broken` に入れて None を返す(ほかの事例は流す)。"""
+    try:
+        return function(*args)
+    except (Exception, SystemExit) as error:
+        reason = '出力の長さを決められず、流せなかった\n' + failure_text(error)
+        broken.update(dict.fromkeys(names, reason))
+        return None
 
 
 def plan(lengths=None, blocked_lengths=None):
@@ -3343,6 +3368,7 @@ def main(argv=None):
     elif options.no_selftest:
         print('比較器自身の検査は省いた(--no-selftest)')
     letters = set(filter(None, options.only.split(','))) or set(ALL_LETTERS)
+    broken = {}   # 長さを決められなかった事例の名前 → 理由
     runner = Runner(options.fixture, options.rename_fixture or None)
     counter = Counter()
     try:
@@ -3351,13 +3377,19 @@ def main(argv=None):
         print('受け継いだ RLIMIT_NOFILE の soft の上限: %d / fd 1 のパイプの st_blksize: %d' % (soft, blksize))
         lengths = blocked_lengths = None
         if 'I' in letters and LINUX:
-            blocked_lengths = solve_blocked_lengths(runner)
-        if 'I' in letters:
-            lengths, multiple = solve_lengths(runner, blksize)
+            blocked_lengths = solved(broken, [case['name'] for case in blocked_cases(BLOCKED_PLACEHOLDER) if ' JSON' in case['name']],
+                                     solve_blocked_lengths, runner)
+        found = solved(broken, [case['name'] for case in sized_cases(SIZED_PLACEHOLDER)], solve_lengths, runner, blksize) if 'I' in letters else None
+        if found:
+            lengths, multiple = found
             print('出力の長さ T の目標: B=%d の %d 倍から(パスの長さ・状態の置き場の名前の長さ: %s)' % (blksize, multiple, ', '.join('%s=%d/%d' % x for x in lengths)))
         items = plan(lengths, blocked_lengths)
         for item in items:
-            if item['letter'] in letters:
+            if item['letter'] not in letters:
+                continue
+            if item['name'] in broken and wanted(item['name']) and not mac_skip(item['name']):
+                counter.add(item['letter'], False, item['name'], broken[item['name']])
+            else:
                 execute(runner, counter, item)
         for problem in final_problems(counter, letters, [item['name'] for item in items]):
             counter.failed.append(('全体の確かめ', problem))
