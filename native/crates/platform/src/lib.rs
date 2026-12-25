@@ -50,3 +50,6 @@ pub mod r4h;
 
 /// R4X-1専用のimplement-agentの検査専用入口のOSの操作。
 pub mod implement_agent;
+
+/// R4L専用の`loop-startup`のOSの操作(`flock`・`open`・排他の新規作成・`fsync`の`EINTR`の呼び直し〈呼び直す前に割り込みの印を確かめる〉・本体のスレッドへ`SIGINT`を届けるスレッドごとの止め・検査用のFIFOの作成・起動前に受け継いだ`SIGPIPE`の扱いの控え)。
+pub mod loop_startup;

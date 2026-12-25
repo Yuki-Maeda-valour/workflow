@@ -1,0 +1,378 @@
+{
+ "cases": [
+  {
+   "kind": "bind",
+   "t": 20,
+   "k": 4,
+   "partial": 499,
+   "total": 512,
+   "s511": "check:108<bind:296",
+   "s512": null,
+   "code": 0,
+   "label": "512回目=check:108<bind:296 513回目=None"
+  },
+  {
+   "kind": "bind",
+   "t": 20,
+   "k": 4,
+   "partial": 500,
+   "total": 513,
+   "s511": "check:108<bind:296",
+   "s512": "check:108<bind:296",
+   "code": 0,
+   "label": "512回目=check:108<bind:296 513回目=check:108<bind:296"
+  },
+  {
+   "kind": "bind",
+   "t": 20,
+   "k": 4,
+   "partial": 503,
+   "total": 516,
+   "s511": "bind:287",
+   "s512": "check:108<bind:296",
+   "code": 0,
+   "label": "512回目=bind:287 513回目=check:108<bind:296"
+  },
+  {
+   "kind": "bind",
+   "t": 20,
+   "k": 4,
+   "partial": 504,
+   "total": 517,
+   "s511": "bind:287",
+   "s512": "bind:287",
+   "code": 0,
+   "label": "512回目=bind:287 513回目=bind:287"
+  },
+  {
+   "kind": "bindf",
+   "t": 4,
+   "k": 508,
+   "total": 512,
+   "s511": "pointer:95<read_binding:172<resolve:205",
+   "s512": null,
+   "code": 20,
+   "label": "512回目=pointer:95<read_binding:172<resolve:205 513回目=None"
+  },
+  {
+   "kind": "bindf",
+   "t": 4,
+   "k": 509,
+   "total": 513,
+   "s511": "pointer:95<read_binding:172<resolve:205",
+   "s512": "pointer:95<read_binding:172<resolve:205",
+   "code": 20,
+   "label": "512回目=pointer:95<read_binding:172<resolve:205 513回目=pointer:95<read_binding:172<resolve:205"
+  },
+  {
+   "kind": "bindf",
+   "t": 4,
+   "k": 511,
+   "total": 515,
+   "s511": "entry:78<read_binding:168<resolve:205",
+   "s512": "pointer:95<read_binding:172<resolve:205",
+   "code": 20,
+   "label": "512回目=entry:78<read_binding:168<resolve:205 513回目=pointer:95<read_binding:172<resolve:205"
+  },
+  {
+   "kind": "bindf",
+   "t": 4,
+   "k": 512,
+   "total": 516,
+   "s511": "directory:59<read_binding:165<resolve:205",
+   "s512": "entry:78<read_binding:168<resolve:205",
+   "code": 20,
+   "label": "512回目=directory:59<read_binding:165<resolve:205 513回目=entry:78<read_binding:168<resolve:205"
+  },
+  {
+   "kind": "bindf",
+   "t": 4,
+   "k": 513,
+   "total": 517,
+   "s511": "directory:59<read_binding:165<resolve:205",
+   "s512": "directory:59<read_binding:165<resolve:205",
+   "code": 20,
+   "label": "512回目=directory:59<read_binding:165<resolve:205 513回目=directory:59<read_binding:165<resolve:205"
+  },
+  {
+   "kind": "bindmid",
+   "t": 4,
+   "k": 256,
+   "total": 769,
+   "s511": "check:108<bind:282",
+   "s512": "bind:287",
+   "code": 0,
+   "label": "512回目=check:108<bind:282 513回目=bind:287"
+  },
+  {
+   "kind": "bindmid",
+   "t": 4,
+   "k": 257,
+   "total": 772,
+   "s511": "check:108<bind:282",
+   "s512": "check:108<bind:282",
+   "code": 0,
+   "label": "512回目=check:108<bind:282 513回目=check:108<bind:282"
+  },
+  {
+   "kind": "bindmid",
+   "t": 4,
+   "k": 512,
+   "total": 1537,
+   "s511": "directory:59<bind:278",
+   "s512": "check:108<bind:282",
+   "code": 0,
+   "label": "512回目=directory:59<bind:278 513回目=check:108<bind:282"
+  },
+  {
+   "kind": "bindmid",
+   "t": 4,
+   "k": 513,
+   "total": 1540,
+   "s511": "directory:59<bind:278",
+   "s512": "directory:59<bind:278",
+   "code": 0,
+   "label": "512回目=directory:59<bind:278 513回目=directory:59<bind:278"
+  },
+  {
+   "kind": "commondir",
+   "t": 249,
+   "k": 4,
+   "total": 1031,
+   "s511": "directory:59<resolve:235",
+   "s512": "directory:59<resolve:239",
+   "code": 0,
+   "label": "512回目=directory:59<resolve:235 513回目=directory:59<resolve:239"
+  },
+  {
+   "kind": "commondir",
+   "t": 251,
+   "k": 4,
+   "total": 1039,
+   "s511": "pointer:95<resolve:232",
+   "s512": "pointer:95<resolve:232",
+   "code": 0,
+   "label": "512回目=pointer:95<resolve:232 513回目=pointer:95<resolve:232"
+  },
+  {
+   "kind": "commondir",
+   "t": 252,
+   "k": 4,
+   "total": 1043,
+   "s511": "entry:78<resolve:230",
+   "s512": "pointer:95<resolve:232",
+   "code": 0,
+   "label": "512回目=entry:78<resolve:230 513回目=pointer:95<resolve:232"
+  },
+  {
+   "kind": "commondir",
+   "t": 253,
+   "k": 4,
+   "total": 1047,
+   "s511": "directory:59<resolve:228",
+   "s512": "directory:59<resolve:228",
+   "code": 0,
+   "label": "512回目=directory:59<resolve:228 513回目=directory:59<resolve:228"
+  },
+  {
+   "kind": "gitfile",
+   "t": 503,
+   "k": 4,
+   "total": 3045,
+   "s511": "pointer:95<resolve:225",
+   "s512": "directory:59<resolve:228",
+   "code": 0,
+   "label": "512回目=pointer:95<resolve:225 513回目=directory:59<resolve:228"
+  },
+  {
+   "kind": "gitfile",
+   "t": 504,
+   "k": 4,
+   "total": 3051,
+   "s511": "pointer:95<resolve:225",
+   "s512": "pointer:95<resolve:225",
+   "code": 0,
+   "label": "512回目=pointer:95<resolve:225 513回目=pointer:95<resolve:225"
+  },
+  {
+   "kind": "gitfile",
+   "t": 506,
+   "k": 4,
+   "total": 3063,
+   "s511": "entry:78<resolve:209",
+   "s512": "pointer:95<resolve:225",
+   "code": 0,
+   "label": "512回目=entry:78<resolve:209 513回目=pointer:95<resolve:225"
+  },
+  {
+   "kind": "gitfile",
+   "t": 507,
+   "k": 4,
+   "total": 3069,
+   "s511": "directory:59<resolve:208",
+   "s512": "entry:78<resolve:209",
+   "code": 0,
+   "label": "512回目=directory:59<resolve:208 513回目=entry:78<resolve:209"
+  },
+  {
+   "kind": "gitfile",
+   "t": 508,
+   "k": 4,
+   "total": 3075,
+   "s511": "directory:59<resolve:208",
+   "s512": "directory:59<resolve:208",
+   "code": 0,
+   "label": "512回目=directory:59<resolve:208 513回目=directory:59<resolve:208"
+  },
+  {
+   "kind": "gitmarks",
+   "t": 41,
+   "k": 40,
+   "total": 515,
+   "s511": "check:108<resolve:259",
+   "s512": "check:108<resolve:259",
+   "code": 0,
+   "label": "512回目=check:108<resolve:259 513回目=check:108<resolve:259"
+  },
+  {
+   "kind": "gitmarks",
+   "t": 126,
+   "k": 40,
+   "total": 1025,
+   "s511": "directory:59<resolve:253",
+   "s512": "entry:78<resolve:255",
+   "code": 0,
+   "label": "512回目=directory:59<resolve:253 513回目=entry:78<resolve:255"
+  },
+  {
+   "kind": "gitmarks",
+   "t": 127,
+   "k": 40,
+   "total": 1031,
+   "s511": "directory:59<resolve:253",
+   "s512": "directory:59<resolve:253",
+   "code": 0,
+   "label": "512回目=directory:59<resolve:253 513回目=directory:59<resolve:253"
+  },
+  {
+   "kind": "gitmarks",
+   "t": 164,
+   "k": 4,
+   "total": 1037,
+   "s511": "entry:78<resolve:250",
+   "s512": "directory:59<resolve:253",
+   "code": 0,
+   "label": "512回目=entry:78<resolve:250 513回目=directory:59<resolve:253"
+  },
+  {
+   "kind": "gitmarks",
+   "t": 165,
+   "k": 4,
+   "total": 1043,
+   "s511": "entry:78<resolve:247",
+   "s512": "entry:78<resolve:248",
+   "code": 0,
+   "label": "512回目=entry:78<resolve:247 513回目=entry:78<resolve:248"
+  },
+  {
+   "kind": "gitmarks",
+   "t": 166,
+   "k": 4,
+   "total": 1049,
+   "s511": "directory:59<resolve:239",
+   "s512": "directory:59<resolve:239",
+   "code": 0,
+   "label": "512回目=directory:59<resolve:239 513回目=directory:59<resolve:239"
+  },
+  {
+   "kind": "gitmarks",
+   "t": 168,
+   "k": 4,
+   "total": 1061,
+   "s511": "directory:59<resolve:235",
+   "s512": "directory:59<resolve:235",
+   "code": 0,
+   "label": "512回目=directory:59<resolve:235 513回目=directory:59<resolve:235"
+  },
+  {
+   "kind": "marks",
+   "t": 126,
+   "k": 40,
+   "total": 1026,
+   "s511": "entry:78<resolve:255",
+   "s512": "entry:78<resolve:255",
+   "code": 0,
+   "label": "512回目=entry:78<resolve:255 513回目=entry:78<resolve:255"
+  },
+  {
+   "kind": "marks",
+   "t": 165,
+   "k": 4,
+   "total": 1044,
+   "s511": "entry:78<resolve:248",
+   "s512": "entry:78<resolve:250",
+   "code": 0,
+   "label": "512回目=entry:78<resolve:248 513回目=entry:78<resolve:250"
+  },
+  {
+   "kind": "marks",
+   "t": 166,
+   "k": 4,
+   "total": 1050,
+   "s511": "directory:59<resolve:239",
+   "s512": "entry:78<resolve:246",
+   "code": 0,
+   "label": "512回目=directory:59<resolve:239 513回目=entry:78<resolve:246"
+  },
+  {
+   "kind": "notgit",
+   "t": 31,
+   "k": 4,
+   "total": 533,
+   "s511": "directory:59<resolve:217",
+   "s512": "entry:78<resolve:218",
+   "code": 20,
+   "label": "512回目=directory:59<resolve:217 513回目=entry:78<resolve:218"
+  },
+  {
+   "kind": "notgit",
+   "t": 32,
+   "k": 4,
+   "total": 566,
+   "s511": "entry:78<resolve:218",
+   "s512": "directory:59<resolve:217",
+   "code": 20,
+   "label": "512回目=entry:78<resolve:218 513回目=directory:59<resolve:217"
+  },
+  {
+   "kind": "notgit",
+   "t": 33,
+   "k": 4,
+   "total": 600,
+   "s511": "directory:59<resolve:217",
+   "s512": "directory:59<resolve:217",
+   "code": 20,
+   "label": "512回目=directory:59<resolve:217 513回目=directory:59<resolve:217"
+  },
+  {
+   "kind": "plain",
+   "t": 4,
+   "k": 511,
+   "total": 2080,
+   "s511": "entry:78<read_binding:168<resolve:205",
+   "s512": "directory:59<resolve:208",
+   "code": 0,
+   "label": "512回目=entry:78<read_binding:168<resolve:205 513回目=directory:59<resolve:208"
+  },
+  {
+   "kind": "plain",
+   "t": 166,
+   "k": 4,
+   "total": 1024,
+   "s511": "directory:59<resolve:239",
+   "s512": "check:108<resolve:259",
+   "code": 0,
+   "label": "512回目=directory:59<resolve:239 513回目=check:108<resolve:259"
+  }
+ ]
+}

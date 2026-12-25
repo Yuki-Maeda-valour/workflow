@@ -52,6 +52,12 @@ EXAMPLES += ("r4h_contract",)
 # R4X-1(#545)の検査専用入口。比較は別のジョブ implement-agent・implement-agent-universal で流す。
 CI_BINARIES += ("implement_agent_contract",)
 EXAMPLES += ("implement_agent_contract",)
+# R4L(#547)の検査専用入口。比較は build の外の別ジョブ(r4l・r4l-universal)で流す。
+# R4L の example が取り込んだ R4G・S2E の部品のモジュールの名前(単体検査を R4L の example の検査から外す `--skip` の値)。
+# 取り込んだ部品の単体検査は、R4G(r4g_contract)と S2E(s2e_contract)の検査に残す(2 回流して build の時間を増やさない)。
+R4L_IMPORTED_SKIPS = ("r4g_support::", "environment_guard::")
+CI_BINARIES += ("loop_startup_contract",)
+EXAMPLES += ("loop_startup_contract",)
 BUILD_FILES = tuple(f"{number}/{name}" for number in (1, 2) for name in CI_BINARIES)
 UNIVERSAL_FILES = CI_BINARIES
 # Rust 1.99.1 の src/ci/docker/scripts/musl-toolchain.sh / musl.sh で確認。
@@ -428,6 +434,10 @@ def quality(name, work):
             env=env)
         # R4X-1(#545)の example の単体検査(比較は、必須ジョブ implement-agent・implement-agent-universal で流す)。
         run(["cargo", "test", "--locked", "-p", "dev-workflow-cli", "--example", "implement_agent_contract"], env=env)
+        # R4L の example の単体検査(比較は、新しい必須ジョブ r4l・r4l-universal で流す)。取り込んだ R4G・S2E の部品の単体検査
+        # (`R4L_IMPORTED_SKIPS`)は、R4G・S2E の example の検査に残し、ここからは外す。
+        run(["cargo", "test", "--locked", "-p", "dev-workflow-cli", "--example", "loop_startup_contract", "--",
+             *[argument for module in R4L_IMPORTED_SKIPS for argument in ("--skip", module)]], env=env)
 
 
 def r4r_map(env, folder):
@@ -946,6 +956,54 @@ def r4g_universal(name, downloads, work):
     r4g_probe(fixture)
 
 
+# R4L(#547)の比較は、build と verify-universal の時間の枠に入らないので、別のジョブ(r4l・r4l-universal)で流す。
+# どちらのジョブも、比較器(自己検査を含む)を 1 回だけ流す。r4l は build の tar を受け取るだけで、ビルドはしない(Linux の strace の用意と、
+# 2 本のビルドが同じことの確かめが足される)。r4l-universal は署名と CPU の確かめの後に、同じ比較器を流す(apt は使わない)。
+# 比較器の 1 回の上限は 2400 秒。今の件数(2026-12-25)は、全事例が 1464 件、自己検査が 89 件。手元の Linux x86_64(musl の release)の実測は、
+# 全事例が(足した 4 件を入れる前で)約 402 秒、自己検査が 200 秒で、合わせて 602 秒(上限は約 4.0 倍)。Mac は、Linux で Mac と同じ事例の集合
+# (1068 件。今は 1088 件で、足した 20 件は数秒)を流した前の実測が 178 秒、純粋な自己検査が 61 件で 10 秒(今は 62 件)で、R4E で記録した倍率
+# (CI の Mac x86_64 が手元の 5.3〜7.9 倍)の上限を当てると約 1530 秒(上限の約 64%。以前の 1800 秒では約 85% で近かったので上げた)。
+# ジョブの上限(分)は check_workflow.py の `R4L_TIMEOUTS` にあり、この上限と準備の時間を足した値より大きくする。
+# 実測の記録は docs/testing.md の R4L の節に書く。
+R4L_TIMEOUT = 2400
+R4L_UNIVERSAL_PLATFORMS = ("macos-x86_64", "macos-arm64")
+
+
+def r4l_prepare(name):
+    """機械を確かめ、Linux では strace を用意する(比較器は Linux で strace を必須にする。名前空間は使わない)。"""
+    target_config(name)
+    if name.startswith("linux-") and shutil.which("strace") is None:
+        run(["sudo", "apt-get", "update"])
+        run(["sudo", "apt-get", "install", "-y", "--no-install-recommends", "strace"])
+
+
+def r4l_probe(fixture):
+    """R4L の専用比較(check_loop_startup.py)。比較器は Python 3.10 系・root 以外で動かす(ジョブが Python 3.10.11 を前に置く)。
+    比較器自身の検査は、いつも流す(`--no-selftest` は付けない。手元の短い確かめだけが付ける)。"""
+    run([sys.executable, "-B", ROOT / "native/ci/check_loop_startup.py", "--fixture", fixture], env=dict(os.environ), timeout=R4L_TIMEOUT)
+
+
+def r4l(name, downloads, work):
+    """build の tar を受け取り、2 本が同じことを確かめてから、1 回目の loop_startup_contract で比較する(#516 の形)。"""
+    r4l_prepare(name)
+    folder, _ = extract_build(name, downloads, work)
+    same_builds(folder, "loop_startup_contract")
+    r4l_probe(folder / "1" / "loop_startup_contract")
+
+
+def r4l_universal(name, downloads, work):
+    """署名後の Mac の tar を受け取り、署名と CPU を確かめてから、loop_startup_contract で比較する。"""
+    if name not in R4L_UNIVERSAL_PLATFORMS:
+        raise ValueError("r4l-universal は Mac の 2 機種で実行してください")
+    r4l_prepare(name)
+    folder, _ = extract_universal(downloads, work)
+    fixture = folder / "loop_startup_contract"
+    run(["codesign", "--verify", "--strict", "--verbose=2", fixture])
+    if sorted(run(["lipo", "-archs", fixture], capture=True).split()) != ["arm64", "x86_64"]:
+        raise ValueError("Mac の最終ファイルの CPU が違います")
+    r4l_probe(fixture)
+
+
 # R4E(#482)の比較は、build と verify-universal の時間の枠に入らないので、別のジョブで流す。
 R4E_LEGACY_PYTHON = "3.10.11"
 R4E_UNIVERSAL_PLATFORMS = ("macos-x86_64", "macos-arm64")
@@ -1149,7 +1207,7 @@ def implement_agent_universal(name, downloads, work):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=("prepare", "build", "reproduce", "combine", "verify-universal", "package", "test", "r4u", "r4d1", "r4e", "r4e-universal", "implement-guard", "implement-guard-universal", "r4g", "r4g-universal", "s3d", "s3d-universal", "r4a-rest", "r4a-rest-universal", "r4c", "r4c-universal", "s2e", "s2e-universal", "r4d3", "r4d2", "r4h", "r4h-universal", "d2", "d2-universal", "implement-agent", "implement-agent-universal", "r4j"))
+    parser.add_argument("command", choices=("prepare", "build", "reproduce", "combine", "verify-universal", "package", "test", "r4u", "r4d1", "r4e", "r4e-universal", "implement-guard", "implement-guard-universal", "r4g", "r4g-universal", "s3d", "s3d-universal", "r4a-rest", "r4a-rest-universal", "r4c", "r4c-universal", "s2e", "s2e-universal", "r4d3", "r4d2", "r4h", "r4h-universal", "d2", "d2-universal", "implement-agent", "implement-agent-universal", "r4j", "r4l", "r4l-universal"))
     parser.add_argument("--platform", choices=TARGETS)
     parser.add_argument("--downloads", type=Path)
     args = parser.parse_args()
@@ -1158,7 +1216,7 @@ def main():
             suite = unittest.defaultTestLoader.discover(str(ROOT / "native/ci/scripts"), pattern="test_native_ci.py")
             suite.addTests(unittest.defaultTestLoader.discover(str(ROOT / "native/ci/scripts"), pattern="test_s3d_ci.py"))
             return 0 if unittest.TextTestRunner(verbosity=2).run(suite).wasSuccessful() else 1
-        if args.command in ("prepare", "build", "reproduce", "r4u", "r4d1", "r4e", "r4e-universal", "implement-guard", "implement-guard-universal", "r4g", "r4g-universal", "r4a-rest", "r4a-rest-universal", "r4c", "r4c-universal", "s2e", "s2e-universal", "r4d3", "r4d2", "implement-agent", "implement-agent-universal", "r4j") and not args.platform:
+        if args.command in ("prepare", "build", "reproduce", "r4u", "r4d1", "r4e", "r4e-universal", "implement-guard", "implement-guard-universal", "r4g", "r4g-universal", "r4a-rest", "r4a-rest-universal", "r4c", "r4c-universal", "s2e", "s2e-universal", "r4d3", "r4d2", "implement-agent", "implement-agent-universal", "r4j", "r4l", "r4l-universal") and not args.platform:
             parser.error("--platform が必要です")
         if args.command in ("d2", "d2-universal") and not args.platform:
             parser.error("--platform が必要です")
@@ -1238,6 +1296,10 @@ def main():
             implement_agent(args.platform, downloads, work)
         elif args.command == "implement-agent-universal":
             implement_agent_universal(args.platform, downloads, work)
+        elif args.command == "r4l":
+            r4l(args.platform, downloads, work)
+        elif args.command == "r4l-universal":
+            r4l_universal(args.platform, downloads, work)
     except (OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
         print(f"ERROR: {error}", file=sys.stderr)
         return 1

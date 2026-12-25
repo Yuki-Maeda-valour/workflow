@@ -86,6 +86,8 @@ def native_build_command(command):
     match = match or re.match(r"python3 -B native/ci/build\.py" r" (implement-agent-universal|implement-agent)(?: |$)", command)
     # R4J(#498)の比較も、別のジョブ(r4j)で流す。
     match = match or re.match(r"python3 -B native/ci/build\.py" r" (r4j)(?: |$)", command)
+    # R4L(#547)の比較も、別のジョブ(r4l・r4l-universal)で流す。
+    match = match or re.match(r"python3 -B native/ci/build\.py" r" (r4l-universal|r4l)(?: |$)", command)
     return match[1] if match else None
 
 
@@ -123,6 +125,8 @@ REQUIRED_NATIVE_JOBS = (
     "r4h",
     "r4h-universal",
     "r4j",
+    "r4l",
+    "r4l-universal",
     "d2",
     "d2-universal",
     "implement-agent",
@@ -159,6 +163,11 @@ S2E_JOBS = (
     ("s2e", "s2e", set(RUNNERS), "build"),
     ("s2e-universal", "s2e-universal", {"macos-x86_64", "macos-arm64"}, "combine"),
 )
+# R4L(#547)の比較のジョブ。
+R4L_JOBS = (
+    ("r4l", "r4l", set(RUNNERS), "build"),
+    ("r4l-universal", "r4l-universal", {"macos-x86_64", "macos-arm64"}, "combine"),
+)
 # 上限(分)は S3D の形で決める: 内側の上限(build.py の S2E_TIMEOUT = 3000 秒 = 50 分)× 比較の回数 + 準備(約 5 分)< ジョブの上限。
 # s2e は 2 回(2 回目は比較器自身の検査を省く)で 50 × 2 + 5 = 105 < 120 分、s2e-universal は 1 回で 50 + 5 = 55 < 60 分。
 # 内側の上限が先に効く。ジョブの上限は既存の build(120 分)・verify-universal(60 分)と同じ枠にした。
@@ -185,6 +194,20 @@ D2_TIMEOUTS = {"d2": 150, "d2-universal": 90}
 # 5 分単位に切り上げる(根拠は docs/testing.md の R4X-1 の節)。run 46088618352 の最長は implement-agent 82 秒・
 # implement-agent-universal 89 秒で、2 倍の 164 秒・178 秒は、どちらも 5 分に切り上がる。
 R4X1_TIMEOUTS = {"implement-agent": 5, "implement-agent-universal": 5}
+# R4L の上限(分)。どちらのジョブも比較器(自己検査を含む)を 1 回だけ流す。r4l はビルドしない(build の tar を受け取る)。
+# 今の件数(2026-12-25)は、比較器が 1464 件、自己検査が 89 件。手元(Linux x86_64・musl の release)の実測は、比較器(SIGINT の掃き出し 777 位置・
+# 書き込みの故障 900 組・読み込みの間の SIGINT 2087 位置・待たずに書くパイプ 80 件を含む)が、足した 4 件と 63 組を入れる前で約 402 秒、自己検査が 200 秒で、合わせて 602 秒。
+# 比較器の 1 回の上限(build.py の R4L_TIMEOUT = 2400 秒 = 40 分)は、約 4.0 倍(前の 1265 件・64 件での実測は、混んだ機械で約 680 秒)。
+# Mac の見積り(r4l-universal): Linux で Mac と同じ事例の集合(掃き出しなど strace の要る事例を飛ばした 1068 件)を流すと 178 秒
+# (前の 1265 件のうち 197 件を飛ばしたときの実測。今は固定の一覧の 376 件を飛ばし、1088 件を流す。足した 20 件〈満杯のパイプ 14 件・SIGINT を止めた起動 6 件〉は、手元で合わせて数秒)、
+# 純粋な自己検査は 10 秒(61 件での実測。今は 62 件。コピーによる自己検査は Mac では飛ばす)。R4E で記録した倍率(CI の Mac x86_64 は手元の 5.3〜7.9 倍)の上限 7.9 倍を当てると、
+# (178 + 5) × 7.9 ≈ 1446 秒 + 10 × 7.9 ≈ 79 秒 で約 1530 秒(約 25 分)。以前の上限 1800 秒の約 85% で近いので、上限を 2400 秒(約 64%)へ上げ、
+# Mac のジョブの上限を 45 分から 55 分へ上げた(CI の Mac の fd の soft の上限は 10240〈2026-11-30 の Native run 46405935880 の s2e の記録〉で、要る数の最大 1540 より大きいので、fd の上限で飛ばす事例は無い見込み)。
+# ジョブの上限は、この 40 分 + 準備(R4L_PREPARATION_MINUTES)より大きくする。2 つを分けるのは準備の違い:
+# r4l は apt での strace の用意と 2 本のビルドの一致の確かめがあり(10 分見込み)、r4l-universal は署名と CPU の確かめだけ(5 分見込み)。
+# 準備の分は推測で、CI の実測で見直す(docs/testing.md の R4L の節)。
+R4L_PREPARATION_MINUTES = {"r4l": 10, "r4l-universal": 5}
+R4L_TIMEOUTS = {"r4l": 60, "r4l-universal": 55}
 
 
 def check_native_required(document):
@@ -194,7 +217,7 @@ def check_native_required(document):
     jobs = document["jobs"]
     problems = [f"必須のジョブがありません: {name}" for name in REQUIRED_NATIVE_JOBS if name not in jobs]
     # 比較のジョブの一覧を足すときは、この並びに足す。
-    for name, subcommand, platforms, needs in (*COMPARISON_JOBS, *R4G_JOBS, *R4C_JOBS, *S2E_JOBS, *D2_JOBS):
+    for name, subcommand, platforms, needs in (*COMPARISON_JOBS, *R4G_JOBS, *R4C_JOBS, *S2E_JOBS, *D2_JOBS, *R4L_JOBS):
         job = jobs.get(name)
         if not isinstance(job, dict):
             continue
@@ -302,6 +325,8 @@ def check_document(document):
         native_timeouts.update(R4X1_TIMEOUTS)
         # R4J(#498)の比較のジョブ r4j(上限の式は build.py の R4J_COMMAND の横)。
         native_timeouts.update({"r4j": 30})
+        # R4L(#547)の比較も別のジョブ(r4l・r4l-universal)で流す。
+        native_timeouts.update(R4L_TIMEOUTS)
         steps = job.get("steps")
         for step in steps if isinstance(steps, list) else []:
             command = step.get("run") if isinstance(step, dict) else None
@@ -362,6 +387,8 @@ def check_document(document):
                                and native_build_command(step.get("run")) in R4X1_TIMEOUTS]
         comparison_indices += [index for index, step in enumerate(steps) if isinstance(step, dict)
                                and native_build_command(step.get("run")) in R4J_OPERATIONS]
+        comparison_indices += [index for index, step in enumerate(steps) if isinstance(step, dict)
+                               and native_build_command(step.get("run")) in R4L_TIMEOUTS]
         python_indices = [index for index, step in enumerate(steps) if isinstance(step, dict)
                           and str(step.get("uses", "")).startswith("actions/setup-python@")]
         if comparison_indices and (len(python_indices) != 1 or not 2 <= python_indices[0] < min(comparison_indices)):
