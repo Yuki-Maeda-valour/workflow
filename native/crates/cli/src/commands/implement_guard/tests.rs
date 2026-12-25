@@ -532,7 +532,8 @@ fn boundary_code_is_not_an_old_exit_code() {
         );
     }
     let _guard = serial();
-    let (mut shell, _) = fake_shell(Sub::Take);
+    // S3I-B #475 から take は本体を流すので、境界の印は config-check で確かめる。
+    let (mut shell, _) = fake_shell(Sub::ConfigCheck);
     assert_eq!(shell.finish(99), Exit::Code(99));
 }
 

@@ -681,5 +681,81 @@ class CompareRunsTest(TemporaryScripts):
         self.assertEqual('do not replace', (self.work / 'keep').read_text())
 
 
+class ProcessStateTest(unittest.TestCase):
+    """support_proc の process_state・wait_state・DEAD_STATES(#532 の名前と形。本物の子で確かめる)。"""
+
+    def start(self):
+        child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'], start_new_session=True)
+        self.addCleanup(lambda: (child.poll() is None and child.kill(), child.wait()))
+        return child
+
+    def test_stopped_child_is_read_as_stopped(self):
+        child = self.start()
+        os.kill(child.pid, signal.SIGSTOP)
+        ok, state = support_proc.wait_state(child.pid, lambda s: s in ('T', 't'), 10)
+        self.assertEqual((ok, state in ('T', 't')), (True, True))
+        os.kill(child.pid, signal.SIGCONT)
+
+    def test_reaped_child_is_none_and_dead(self):
+        child = self.start()
+        child.kill()
+        child.wait()
+        self.assertIsNone(support_proc.process_state(child.pid))
+        self.assertIn(None, support_proc.DEAD_STATES)
+        self.assertEqual(support_proc.DEAD_STATES, (None, 'Z', 'X'))
+
+    def test_unreaped_child_is_a_zombie(self):
+        child = self.start()
+        child.kill()
+        ok, state = support_proc.wait_state(child.pid, lambda s: s in support_proc.DEAD_STATES, 10)
+        self.assertTrue(ok)
+        self.assertIn(state, support_proc.DEAD_STATES)
+
+    def test_wait_state_returns_the_last_state_at_the_deadline(self):
+        seen = iter(['S', 'S', 'S'] + ['R'] * 1000)
+        ok, state = support_proc.wait_state(1, lambda s: s == 'Z', 0.01, read=lambda _pid: next(seen))
+        self.assertFalse(ok)
+        self.assertIn(state, ('S', 'R'))
+
+
+class SupportProcGroupTest(unittest.TestCase):
+    """support_proc の signal_group・group_gone(#532 の名前と形)。main の SignalGroupTest は support_native の方を確かめる。"""
+
+    def test_a_group_is_signalled_and_then_gone(self):
+        child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'], start_new_session=True)
+        self.addCleanup(lambda: (child.poll() is None and child.kill(), child.wait()))
+        self.assertEqual(support_proc.group_gone(child.pid), (False, 'alive'))
+        support_proc.signal_group(child.pid, signal.SIGTERM, reap=child.poll)
+        child.wait(timeout=10)
+        self.assertEqual(support_proc.group_gone(child.pid, reap=child.poll), (True, 'ESRCH'))
+        with self.assertRaises(ProcessLookupError):
+            support_proc.signal_group(child.pid, signal.SIGTERM)
+
+    @unittest.skipIf(sys.platform == 'darwin', 'Mac は EPERM を待つ')
+    def test_eperm_off_mac_is_not_waited_for(self):
+        def denied(_pgid, _number):
+            raise PermissionError(errno.EPERM, 'denied')
+        started = time.monotonic()
+        with mock.patch.object(support_proc.os, 'killpg', denied):
+            with self.assertRaises(PermissionError):
+                support_proc.signal_group(12345, signal.SIGTERM)
+            self.assertEqual(support_proc.group_gone(12345), (False, 'EPERM'))
+        self.assertLess(time.monotonic() - started, 1)
+
+    def test_mac_eperm_then_esrch_returns(self):
+        calls = []
+
+        def killpg(_pgid, _number):
+            calls.append(1)
+            if len(calls) == 1:
+                raise PermissionError(errno.EPERM, 'denied')
+            raise ProcessLookupError(errno.ESRCH, 'gone')
+        reaped = []
+        with mock.patch.object(support_proc.sys, 'platform', 'darwin'), \
+                mock.patch.object(support_proc.os, 'killpg', killpg):
+            support_proc.signal_group(12345, signal.SIGTERM, reap=lambda: reaped.append(1))
+        self.assertEqual((len(calls), len(reaped)), (2, 1))
+
+
 if __name__ == '__main__':
     unittest.main()

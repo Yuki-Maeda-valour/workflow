@@ -1,0 +1,370 @@
+{
+ "schema": 1,
+ "base_versions": {
+  "bash": "5.2.21",
+  "git": "2.43.0",
+  "coreutils": "9.4"
+ },
+ "about": "S3I-B: 旧版の take が起動する git と cp の場所(旧版の行・argv の形・入出力の向き)。match は観測した argv (先頭のプログラムを除き、空白でつないだもの。比較器の名前の置き換えの後)に当てる",
+ "sites": [
+  {
+   "id": "take-01-git",
+   "lines": [
+    2555
+   ],
+   "tool": "git",
+   "launched": true,
+   "match": "^(?:--no-pager |--no-replace-objects |-c \\S* )*-C \\S+ rev-parse --show-toplevel$",
+   "stdio": "capture_path(コマンド置換)",
+   "note": "cd_top"
+  },
+  {
+   "id": "take-02-git",
+   "lines": [
+    1785,
+    2379
+   ],
+   "tool": "git",
+   "launched": true,
+   "match": "^(?:--no-pager |--no-replace-objects |-c \\S* )*-C \\S+ rev-parse --git-common-dir$",
+   "stdio": "capture_path(コマンド置換)",
+   "note": "設定の出典の root と所属の印"
+  },
+  {
+   "id": "take-03-git",
+   "lines": [
+    1781
+   ],
+   "tool": "git",
+   "launched": true,
+   "match": "^(?:--no-pager |--no-replace-objects |-c \\S* )*-C \\S+ rev-parse --git-path config$",
+   "stdio": "capture_path(コマンド置換)",
+   "note": ""
+  },
+  {
+   "id": "take-04-git",
+   "lines": [
+    1783
+   ],
+   "tool": "git",
+   "launched": true,
+   "match": "^(?:--no-pager |--no-replace-objects |-c \\S* )*-C \\S+ rev-parse --git-path config\\.worktree$",
+   "stdio": "capture_path(コマンド置換)",
+   "note": ""
+  },
+  {
+   "id": "take-05-git",
+   "lines": [
+    1787
+   ],
+   "tool": "git",
+   "launched": true,
+   "match": "^(?:--no-pager |--no-replace-objects |-c \\S* )*-C \\S+ rev-parse --git-dir$",
+   "stdio": "capture_path(コマンド置換)",
+   "note": ""
+  },
+  {
+   "id": "take-06-git",
+   "lines": [
+    1814
+   ],
+   "tool": "git",
+   "launched": true,
+   "match": "^(?:--no-pager |--no-replace-objects |-c \\S* )*-C \\S+ var GIT_CONFIG_SYSTEM$",
+   "stdio": "capture_path(コマンド置換)",
+   "note": ""
+  },
+  {
+   "id": "take-07-git",
+   "lines": [
+    1824
+   ],
+   "tool": "git",
+   "launched": true,
+   "match": "^(?:--no-pager |--no-replace-objects |-c \\S* )*-C \\S+ version$",
+   "stdio": "capture_path(コマンド置換)",
+   "note": ""
+  },
+  {
+   "id": "take-08-git",
+   "lines": [
+    1830
+   ],
+   "tool": "git",
+   "launched": true,
+   "match": "^(?:--no-pager |--no-replace-objects |-c \\S* )*-C \\S+ --man-path$",
+   "stdio": "capture_path(コマンド置換)",
+   "note": "Apple Git と判定したときだけ(比較器は偽の git で起こす)"
+  },
+  {
+   "id": "take-09-git",
+   "lines": [
+    2055,
+    2057
+   ],
+   "tool": "git",
+   "launched": true,
+   "match": "^(?:--no-pager |--no-replace-objects |-c \\S* )*rev-parse (?:--path-format=absolute )?--git-path \\S+$",
+   "stdio": "capture_path(コマンド置換)",
+   "note": "2055 は GIT_PRE_HOOKS(core.hooksPath の -c が無い)。名前は config・config.worktree・hooks"
+  },
+  {
+   "id": "take-10-git",
+   "lines": [
+    785,
+    788
+   ],
+   "tool": "git",
+   "launched": true,
+   "match": "^(?:--no-pager |--no-replace-objects |-c \\S* )*-C \\S+/\\.work/config-parse config --file \\S+ (?:--includes --get .+|--no-includes --null (?:--get .+|--get-regexp .+|--name-only --get-regexp .+|--type=path --get-all .+))$",
+   "stdio": "裏のサブシェルから FIFO(上限つきの読み取り)か、ファイル",
+   "note": "isolated_config_git(隔離 parser)"
+  },
+  {
+   "id": "take-11-git",
+   "lines": [
+    1809
+   ],
+   "tool": "git",
+   "launched": true,
+   "match": "^(?:--no-pager |--no-replace-objects |-c \\S* )*-C \\S+/\\.work/config-parse -c config\\.guard\\.bool=\\S* config --type=bool --get config\\.guard\\.bool$",
+   "stdio": "コマンド置換",
+   "note": "GIT_CONFIG_NOSYSTEM の真偽の判定(GIT_DIR の一時の代入つき)"
+  },
+  {
+   "id": "take-12-git",
+   "lines": [
+    1003,
+    1007
+   ],
+   "tool": "git",
+   "launched": true,
+   "match": "^(?:--no-pager |--no-replace-objects |-c \\S* )*-C \\S+ (?:ls-files --stage -z|ls-tree -r -z [0-9a-f]+|rev-parse --verify --quiet HEAD|cat-file (?:-t|-s|blob) [0-9a-f]+)$",
+   "stdio": "裏のサブシェルから FIFO(上限つきの読み取り)",
+   "note": "selector_git_raw(env -i)"
+  },
+  {
+   "id": "take-13-git",
+   "lines": [
+    1376
+   ],
+   "tool": "git",
+   "launched": true,
+   "match": "^(?:--no-pager |--no-replace-objects |-c \\S* )*--git-dir=\\S+ -C \\S+ rev-parse --is-bare-repository$",
+   "stdio": "コマンド置換",
+   "note": "env -u GIT_OBJECT_DIRECTORY -u GIT_ALTERNATE_OBJECT_DIRECTORIES"
+  },
+  {
+   "id": "take-14-git",
+   "lines": [
+    1406,
+    1407
+   ],
+   "tool": "git",
+   "launched": true,
+   "match": "^(?:--no-pager |--no-replace-objects |-c \\S* )*-C \\S+ (?:-c \\S+ )*(?:status --porcelain=v1 -z -uall --ignore-submodules=dirty -- \\.|diff --binary --no-ext-diff --no-textconv --submodule=short --ignore-submodules=dirty \\S+ -- \\.)$",
+   "stdio": "ファイル",
+   "note": "context_real_git(env -u。下のリポジトリ)"
+  },
+  {
+   "id": "take-15-git",
+   "lines": [
+    1687
+   ],
+   "tool": "git",
+   "launched": true,
+   "match": "^(?:--no-pager |--no-replace-objects |-c \\S* )*-C \\S+ config --null --show-origin --name-only --includes --list$",
+   "stdio": "裏のサブシェルから FIFO(上限つきの読み取り)",
+   "note": "実効の出典(bounded_effective)"
+  },
+  {
+   "id": "take-16-git",
+   "lines": [
+    2079
+   ],
+   "tool": "git",
+   "launched": true,
+   "match": "^(?:--no-pager |--no-replace-objects |-c \\S* )*rev-parse --verify --quiet HEAD$",
+   "stdio": "コマンド置換・stderr は /dev/null",
+   "note": ""
+  },
+  {
+   "id": "take-17-git",
+   "lines": [
+    2089
+   ],
+   "tool": "git",
+   "launched": true,
+   "match": "^(?:--no-pager |--no-replace-objects |-c \\S* )*ls-files -s -z$",
+   "stdio": "ファイル(stage.z)・stderr は git.err",
+   "note": ""
+  },
+  {
+   "id": "take-18-git",
+   "lines": [
+    2094
+   ],
+   "tool": "git",
+   "launched": true,
+   "match": "^(?:--no-pager |--no-replace-objects |-c \\S* )*update-index -z --index-info$",
+   "stdio": "stdin は stage.z・stderr は git.err",
+   "note": "GIT_INDEX_FILE=.work/index.tmp"
+  },
+  {
+   "id": "take-19-git",
+   "lines": [
+    2099
+   ],
+   "tool": "git",
+   "launched": true,
+   "match": "^(?:--no-pager |--no-replace-objects |-c \\S* )*write-tree$",
+   "stdio": "コマンド置換・stderr は git.err",
+   "note": "GIT_INDEX_FILE=.work/index.tmp"
+  },
+  {
+   "id": "take-20-git",
+   "lines": [
+    2102
+   ],
+   "tool": "git",
+   "launched": true,
+   "match": "^(?:--no-pager |--no-replace-objects |-c \\S* )*ls-files -u -z$",
+   "stdio": "ファイル(unmerged.z)・stderr は /dev/null",
+   "note": ""
+  },
+  {
+   "id": "take-21-git",
+   "lines": [
+    2114
+   ],
+   "tool": "git",
+   "launched": true,
+   "match": "^(?:--no-pager |--no-replace-objects |-c \\S* )*symbolic-ref -q HEAD$",
+   "stdio": "コマンド置換・stderr は /dev/null",
+   "note": ""
+  },
+  {
+   "id": "take-22-git",
+   "lines": [
+    2121
+   ],
+   "tool": "git",
+   "launched": true,
+   "match": "^(?:--no-pager |--no-replace-objects |-c \\S* )*for-each-ref --format=%\\(objectname\\) %\\(refname\\)$",
+   "stdio": "ファイル(refs.txt)・stderr は git.err",
+   "note": ""
+  },
+  {
+   "id": "take-23-git",
+   "lines": [
+    2146
+   ],
+   "tool": "git",
+   "launched": true,
+   "match": "^(?:--no-pager |--no-replace-objects |-c \\S* )*hash-object -t tree /dev/null$",
+   "stdio": "コマンド置換・stderr は /dev/null",
+   "note": "HEAD が無いときだけ"
+  },
+  {
+   "id": "take-24-git",
+   "lines": [
+    2149
+   ],
+   "tool": "git",
+   "launched": true,
+   "match": "^(?:--no-pager |--no-replace-objects |-c \\S* )*diff --binary --no-ext-diff --no-textconv --submodule=short --ignore-submodules=dirty \\S+ -- \\. .+$",
+   "stdio": "ファイル・stderr は git.err",
+   "note": "DIFF_CFG の -c は前に付く"
+  },
+  {
+   "id": "take-25-git",
+   "lines": [
+    2155
+   ],
+   "tool": "git",
+   "launched": true,
+   "match": "^(?:--no-pager |--no-replace-objects |-c \\S* )*-c core\\.ignoreStat=false status --porcelain=v1 -z -uall --ignore-submodules=dirty -- \\. .+$",
+   "stdio": "ファイル・stderr は git.err",
+   "note": "GIT_OPTIONAL_LOCKS=0"
+  },
+  {
+   "id": "take-26-git",
+   "lines": [
+    2162
+   ],
+   "tool": "git",
+   "launched": true,
+   "match": "^(?:--no-pager |--no-replace-objects |-c \\S* )*rev-parse --verify --quiet refs/stash$",
+   "stdio": "stdout と stderr は /dev/null",
+   "note": ""
+  },
+  {
+   "id": "take-27-git",
+   "lines": [
+    2166
+   ],
+   "tool": "git",
+   "launched": true,
+   "match": "^(?:--no-pager |--no-replace-objects |-c \\S* )*reflog show --format=%H %gd %gs refs/stash$",
+   "stdio": "ファイル(5-stash.txt)・stderr は git.err",
+   "note": "stash があるときだけ"
+  },
+  {
+   "id": "take-28-git",
+   "lines": [
+    2180
+   ],
+   "tool": "git",
+   "launched": true,
+   "match": "^(?:--no-pager |--no-replace-objects |-c \\S* )*ls-files -o --exclude-standard -z$",
+   "stdio": "ファイル(untracked.raw.z)・stderr は git.err",
+   "note": ""
+  },
+  {
+   "id": "take-29-cp",
+   "lines": [
+    988
+   ],
+   "tool": "cp",
+   "launched": true,
+   "match": "^-L -- .+ \\S*/\\.work/selector-\\d+\\.git/.+$",
+   "stdio": "stderr は /dev/null",
+   "note": "selector のコピー。Rust は起動しない(比べる列から外して数える)"
+  },
+  {
+   "id": "take-30-cp",
+   "lines": [
+    2210,
+    2218
+   ],
+   "tool": "cp",
+   "launched": true,
+   "match": "^-a -- \\./.+ \\S+/files/.+$",
+   "stdio": "stderr は /dev/null",
+   "note": "退避(決定 Q1)。fd 3 は untracked.z"
+  },
+  {
+   "id": "take-31-cp",
+   "lines": [
+    2636
+   ],
+   "tool": "cp",
+   "launched": true,
+   "match": "^-a -- .+ \\S+/taskmd-body$",
+   "stdio": "stderr は .work/cp.err",
+   "note": "タスク MD の本文の退避"
+  },
+  {
+   "id": "take-32-git",
+   "lines": [
+    1406,
+    1407
+   ],
+   "tool": "git",
+   "launched": true,
+   "match": "^(?:--no-pager |--no-replace-objects |-c \\S* )*-C \\S+ hash-object -t tree /dev/null$",
+   "stdio": "コマンド置換・stderr は /dev/null",
+   "note": "context_real_git(env -u。呼ぶ行は 1422)。下のリポジトリに HEAD が無いときだけ"
+  }
+ ]
+}

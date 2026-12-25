@@ -255,10 +255,32 @@ def stream_spec(kind, base, label):
     raise ValueError(kind)
 
 
+STOP_WAIT = 10   # 止めた後に、出力のパイプが閉じるのを待つ秒
+
+
+def collect_stopped(process, stop):
+    """時間切れか例外の後始末: 止めてから、期限つきで出力を集める。stop は止め方(無ければ起動した 1 つだけを止める)。
+    止めなかった孫がパイプを持ち続けても、期限で戻る。"""
+    try:
+        if stop is not None:
+            stop(process)
+    finally:
+        process.kill()
+    try:
+        return process.communicate(timeout=STOP_WAIT)
+    except subprocess.TimeoutExpired as error:
+        for pipe in (process.stdout, process.stderr):
+            if pipe is not None:
+                pipe.close()
+        process.wait(timeout=STOP_WAIT)
+        return error.output, error.stderr
+
+
 def launch(program, argv0, args, env, *, cwd, stdout='pipe', stderr='pipe', base=None, timeout=60,
-           preexec=None, during=None, label='x', wrapper=()):
+           preexec=None, during=None, label='x', wrapper=(), stop=None):
     """新しいセッションを作らず、stdin は /dev/null。環境は bytes の並びのまま渡す。wrapper は起動器の前に
-    置くコマンド(/dev/null を開けない起動だけ)。"""
+    置くコマンド(/dev/null を開けない起動だけ)。stop は、時間切れと during の例外のときの止め方(出力を集める前に
+    呼ぶ。新しいセッションで起動した S3I-B の take は、群ごと止める)。"""
     command = [*wrapper, str(TOOLS.launcher), *env, '--', str(program), argv0, *args]
     out, out_close, out_path = stream_spec(stdout, base or cwd, label + '-1')
     err, err_close, err_path = stream_spec(stderr, base or cwd, label + '-2')
@@ -274,16 +296,14 @@ def launch(program, argv0, args, env, *, cwd, stdout='pipe', stderr='pipe', base
         try:
             during(process)
         except BaseException:
-            process.kill()
-            process.communicate()
+            collect_stopped(process, stop)
             raise
     timed_out = False
     try:
         got_out, got_err = process.communicate(timeout=timeout)
     except subprocess.TimeoutExpired:
         timed_out = True
-        process.kill()
-        got_out, got_err = process.communicate()
+        got_out, got_err = collect_stopped(process, stop)
     if out_path is not None:
         got_out = out_path.read_bytes()
         out_path.unlink()
@@ -1680,7 +1700,7 @@ def group_arguments():
             if name != '--run-rc':
                 argv[index + 1] = ''
                 add(f'{sub} {name} が空', argv)
-        add(f'{sub} -- で始まる値', [sub, '--cwd', '--state'] + full_args(sub)[1:], compare=sub != 'take')
+        add(f'{sub} -- で始まる値', [sub, '--cwd', '--state'] + full_args(sub)[1:])
         add(f'{sub} 同じ名前の重複', [sub, '--state', 'x'] + full_args(sub)[1:])
         add(f'{sub} UTF-8 でない値', [sub, '--state', b'/x\xff/guard-a'] + full_args(sub)[1:])
     for value in ('', '-1', '1.5', ' 1', 'abc', '1\n2', '007', '12a'):
@@ -1688,7 +1708,9 @@ def group_arguments():
         argv[argv.index('--run-rc') + 1] = value
         argv[argv.index('--state') + 1] = '/nonexistent/guard-a'
         add(f'compare --run-rc {value!r}', argv)
-    add('take 正しい引数(境界)', ['take', '--cwd', '.', '--task-md', 't.md'], compare=False)
+    # S3I-B #475 から take は本体を流す。Git のリポジトリの外なので記録を作らずに not-git で止まる(記録を作る
+    # take の比較は check_implement_guard_take.py)。
+    add('take 正しい引数(Git のリポジトリの外)', ['take', '--cwd', '.', '--task-md', 't.md'])
     return cases
 
 
@@ -2457,15 +2479,15 @@ def group_git_and_tools():
 SELFTEST_IDS = ('A', 'G', 'H2', 'I', 'J', 'K', 'M6', 'P2', 'P3', 'P5', 'P6', 'P7', 'P8', 'P9', 'B2', 'B4', 'B5', 'B6',
                 'B10', 'B11', 'B12', 'C10', 'E9')
 SELFTEST_ALLOWED = FIXTURES / 'selftest_allowed.json'
-SELFTEST_ALLOWED_FIXED = (28, '5ff804da4e4e2a3c9ceea6ca02dffad3be7243ce1e5d5d96124fdadb646a544a')  # (件数, sha256)
-SELFTEST_MIN_RUST_LINES = 583           # Rust を通った起動を含む確かめの行の最低件数(基準の容器の実測)。
+SELFTEST_ALLOWED_FIXED = (82, '7334ccddda82d706952c72b1c34227cefb810ce379eeeda244a6e93c33c7c439')  # (件数, sha256)
+SELFTEST_MIN_RUST_LINES = 611           # Rust を通った起動を含む確かめの行の最低件数(基準の容器の実測。S3I-B #475 で take も Rust へ渡すので 583 から 611)。
 RESULT_LINE = re.compile(r'^(PASS|FAIL)  (\S+) (.*)$')
 
 WRAPPER = '''#!/usr/bin/env bash
-# S3I-A の Rust 流しの包み。taskmd-diff・restore-taskmd・cleanup と、引数なし・不明なサブコマンド・
-# -h・--help は Rust の検査専用入口へ、take・config-check・compare は旧版へ渡す。Rust へ渡した起動を記録する。
+# S3I-A の Rust 流しの包み。take(S3I-B #475 から)・taskmd-diff・restore-taskmd・cleanup と、引数なし・不明な
+# サブコマンド・-h・--help は Rust の検査専用入口へ、config-check・compare は旧版へ渡す。Rust へ渡した起動を記録する。
 case "${{1-}}" in
-  take|config-check|compare) exec bash '{old}' "$@" ;;
+  config-check|compare) exec bash '{old}' "$@" ;;
   *) printf '%s\\n' "${{1-<none>}}" >> '{log}'; exec '{rust}' "$@" ;;
 esac
 '''
@@ -2506,6 +2528,35 @@ def load_allowed():
     return {(e['case'], e['line']) for e in entries}
 
 
+# 旧 selftest の確かめの行のうち、流すたびに変わる部分(mktemp の名前と、その前の置き場のパス)。S3I-B #475 で
+# take も Rust へ渡すと、期待のパスを含む行(P2・P5)が FAIL になるので、許す失敗の一覧と照らす前に置き換える。
+def selftest_volatile(environ=None):
+    """流すたびに変わる部分の置き換え(mktemp の名前と、その前の HOME の下の状態の置き場・一時フォルダのパスだけ)。
+    状態の置き場は XDG_STATE_HOME(あれば)か HOME/.local/state、一時フォルダは TMPDIR(あれば)か /tmp。"""
+    environ = os.environ if environ is None else environ
+    states = []
+    if environ.get('XDG_STATE_HOME'):
+        states.append(environ['XDG_STATE_HOME'].rstrip('/'))
+    if environ.get('HOME'):
+        states.append(environ['HOME'].rstrip('/') + '/.local/state')
+    temps = [environ['TMPDIR'].rstrip('/')] if environ.get('TMPDIR') else []
+    temps.append('/tmp')
+    out = []
+    for state in states:
+        out.append((re.compile('=' + re.escape(state) + r'/dev-workflow/selftest-guard-[A-Za-z0-9]{6}/'),
+                    '=<STATE>/dev-workflow/selftest-guard-<XXXXXX>/'))
+    for temp in temps:
+        out.append((re.compile('=' + re.escape(temp) + r'/tmp\.[A-Za-z0-9]{10}/'), '=<TMP>/tmp.<XXXXXXXXXX>/'))
+    return tuple(out)
+
+
+def selftest_text_key(text, environ=None):
+    """確かめの行の文面から、流すたびに変わる部分を置き換えた値(許す失敗の一覧と照らす鍵)。"""
+    for pattern, replacement in selftest_volatile(environ):
+        text = pattern.sub(replacement, text)
+    return text
+
+
 def judge_selftest(old, rust, allowed, minimum):
     """2 通りの結果を判定する。旧版流しは全部 PASS、Rust 流しの FAIL は一覧の中だけ・一覧の中は FAIL、
     確かめの行の数が同じ、Rust を通った行が最低件数以上。(Rust を通った行, 旧版だけの行) を返す。"""
@@ -2523,7 +2574,7 @@ def judge_selftest(old, rust, allowed, minimum):
             if verdict != 'PASS':
                 problems.append(f'{case_id}: 旧版流しの FAIL: {text}')
         for verdict, cid, text in new_lines:
-            key = (cid, text)
+            key = (cid, selftest_text_key(text))
             if verdict == 'FAIL' and key not in allowed:
                 problems.append(f'{case_id}: 一覧の外の FAIL: {text}')
             if verdict == 'PASS' and key in allowed:
@@ -3417,7 +3468,7 @@ def selected_cases(scope, names=(), skipped=None):
 
 # ケースの一覧(範囲ごとに、群ごとの件数とラベルの一覧の sha256)。設計 Task 4.1 の注意事項。
 CASE_LISTS = FIXTURES / 'case_lists.json'
-CASE_LISTS_FIXED = (19, '3c19ac2de1794a6ed275d706a281b1ab75376bf5938aaad422d6527a7781cb45')   # (範囲と群の組の数, sha256)
+CASE_LISTS_FIXED = (19, '8263162d21803f842ab70c0a40d2b357869825087b92f0c17073792bc6033c8f')   # (範囲と群の組の数, sha256)
 
 
 def case_lists():
