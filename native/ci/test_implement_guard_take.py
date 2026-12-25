@@ -16,6 +16,7 @@ import sys
 import tempfile
 import threading
 import time
+import types
 import unittest
 from unittest import mock
 
@@ -621,6 +622,20 @@ class CleanupTests(unittest.TestCase):
     def fail_after_grandchild(self, _process):
         self.wait_grandchild()
         raise C.Mismatch('途中の失敗')
+
+
+class RestoreCheckTests(unittest.TestCase):
+    def test_each_cp_accepts_only_its_own_result(self):
+        # GNU の cp は本文を戻す。BSD の cp(Mac の標準)は決まった応答で止まり、本文を変えない。
+        good = (types.SimpleNamespace(code=0, stdout=b'x', stderr=b''), C.TASK_TEXT)
+        stop = (types.SimpleNamespace(code=33, stdout=C.BSD_CP_STOP, stderr=b''), b'changed\n')
+        C.check_restored(*good, False)
+        C.check_restored(*stop, True)
+        touched = (stop[0], b'')
+        other = (types.SimpleNamespace(code=33, stdout=C.BSD_CP_STOP.replace(b'none', b'task', 1), stderr=b''), stop[1])
+        for result, bsd_cp in ((good, True), (stop, False), (touched, True), (other, True)):
+            with self.subTest(bsd_cp=bsd_cp, code=result[0].code), self.assertRaises(C.Mismatch):
+                C.check_restored(*result, bsd_cp)
 
 
 class SignalPointTests(unittest.TestCase):
