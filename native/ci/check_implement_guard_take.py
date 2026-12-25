@@ -637,8 +637,10 @@ def side_env(world, extra=None, drop=()):
 
 
 def run_take(world, legacy, observer, *, env_entries, argv=None, stdout='pipe', stderr='pipe', preexec=None,
-             during=None, timeout=120, wrapper=()):
+             during=None, timeout=120, wrapper=(), stop_at=()):
     observer.reset()
+    if stop_at:
+        observer.stop_at(*stop_at)      # 起動の前に書く(後で書くと、1 番目の起動が先に通り過ぎうる)
     if legacy:
         program, argv0, prefix = A.old_command()
     else:
@@ -1833,7 +1835,6 @@ def run_signal(case, root, outcome):
             died = [False]
 
             def during(process, seq=seq, died=died):
-                observer.stop_at(seq)
                 try:
                     observer.wait_stopped(seq, timeout=60)
                     if support_proc.process_state(process.pid) in support_proc.DEAD_STATES:
@@ -1844,7 +1845,8 @@ def run_signal(case, root, outcome):
                     # 失敗しても解放する(観測器の子が残らない。観測器も期限で終わる)。
                     observer.release(seq)
 
-            run = run_take(world, legacy, observer, env_entries=env, during=during, preexec=case.preexec)
+            run = run_take(world, legacy, observer, env_entries=env, during=during, preexec=case.preexec,
+                           stop_at=(seq,))
             runs[legacy] = run
             stopped = next((r for r in run.records if r['seq'] == seq), None)
             if stopped is None or site not in record_sites(stopped, run, world):

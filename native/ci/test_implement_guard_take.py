@@ -633,6 +633,28 @@ class SignalPointTests(unittest.TestCase):
         self.assertEqual(len(cases), 3 * sum(len(sites) + 1 for _, sites in C.SIGNAL_LAYOUTS.values()))
         self.assertEqual(len({c.label for c in cases}), len(cases))
 
+    def test_stop_number_is_written_before_the_launch(self):
+        # 止める回を起動の後に書くと、1 番目の起動が先に通り過ぎて、60 秒待っても止まらない。
+        seen = []
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            observer = C.OBS.Observer(root / 'obs', tools=())
+            site = C.site_id(1)
+
+            def launch(*_args, **_kw):
+                stop = observer.dir / 'stop'
+                seen.append(stop.read_text() if stop.exists() else None)
+                raise C.Mismatch('ここまで')
+            case = C.Case('信号', 'x', lambda base: C.World(base, base, base, base, base, 't.md'),
+                          check=(C.signal.SIGHUP, site, '清潔'))
+            outcome = C.Outcome()
+            with mock.patch.object(C, 'probe_launches', return_value={True: {site: 1}, False: {site: 1}}), \
+                    mock.patch.object(C, 'make_observer', return_value=observer), \
+                    mock.patch.object(C, 'side_env', return_value=[]), \
+                    mock.patch.object(C.A, 'launch', side_effect=launch):
+                C.run_signal(case, root, outcome)
+        self.assertEqual(seen, ['1\n'], outcome.failures)
+
     def test_side_by_side_keeps_the_order_and_the_counts(self):
         active, most, lock = [0], [0], threading.Lock()
 

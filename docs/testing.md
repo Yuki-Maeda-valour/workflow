@@ -1625,7 +1625,7 @@ python3 -B native/ci/check_implement_guard_take.py --require-strace --fixture "$
 - `mac`(Macの既定): bash 4.0以上があれば、出力の故障・信号・`strace` の確かめなどを除いて旧版と比べる。除いたものは「未実施」の行に理由を出す。
   - bash 4.0以上が無ければ、旧版との比較を未実施と記録する。代わりに、`signed` の3件と、7つの配置でRustの記録のつじつまを確かめる。
 - `signed`: 署名後の実行物の確かめ(引数の誤り・`take`・`taskmd-diff` の3件)。
-- 比較器の自己検査(`test_implement_guard_take.py`。48件)は、どの範囲でも始めに流す。旧版と比べた件数には足さない。
+- 比較器の自己検査(`test_implement_guard_take.py`。49件)は、どの範囲でも始めに流す。旧版と比べた件数には足さない。
 
 範囲 `full` の群ごとの件数(2026-12-25。`case_lists.json` に固定した件数と、比較器の実測):
 
@@ -2945,7 +2945,7 @@ CI の定義は `.github/workflows/native.yml` にある。対象と同じ OS・
   - S3I-A の取り込みの後は、`REQUIRED_NATIVE_JOBS` が 11 個になった(`policy`・`build`・`combine`・`verify-universal`・`distribution`・`r4u`・`r4d1`・`r4e`・`r4e-universal`・`implement-guard`・`implement-guard-universal`)。比較のジョブの一覧は `COMPARISON_JOBS` の 1 つにまとめ、`r4e`・`r4e-universal` の `needs`(`build`・`combine`)も確かめる。
   - R4J(#498)の `r4j`(`build` の後・4 機種・上限 30 分)を足し、main `7bc3631` を取り込んだ後は、`REQUIRED_NATIVE_JOBS` が 30 個になった。並びの最後の6つは `r4h-universal`・`r4j`・`d2`・`d2-universal`・`implement-agent`・`implement-agent-universal` である。`distribution` の `needs` には入れない。
     - `r4j` を末尾でなく `d2` の直前に置いたのは、main の `D2ConnectionTests` が並びの最後の4つを `("d2", "d2-universal", "implement-agent", "implement-agent-universal")` と確かめるためである(`check_workflow.py` の注の「末尾へ足す」とは違う置き方)。
-  - S3I-B(#475)の `implement-guard-take`(`build` の後・4 機種・上限 60 分)と `implement-guard-take-universal`(`combine` の後・Mac 2 機種・上限 20 分)を足し、main `7937d33` を取り込んだ後は、`REQUIRED_NATIVE_JOBS` とジョブの定義が 32 個、機種ごとに数えた実行が 93 個になる(2026-12-25 に `native.yml` を数えた)。`REQUIRED_NATIVE_JOBS` では `s2e-universal` の直後に置き、`distribution` の `needs` では末尾に足した。
+  - S3I-B(#475)の `implement-guard-take`(`build` の後・4 機種・上限 60 分)と `implement-guard-take-universal`(`combine` の後・Mac 2 機種・上限 20 分)を足し、main `7937d33` を取り込んだ後は、`REQUIRED_NATIVE_JOBS` とジョブの定義が 32 個、機種ごとに数えた実行が 93 個になる(2026-12-25 に `native.yml` を数えた)。`r4q`(#494)の入った main `6b0c936` を取り込んだ後は、33 個と 97 個になる(同じ日に数えた)。`REQUIRED_NATIVE_JOBS` では `s2e-universal` の直後に置き、`distribution` の `needs` では末尾に足した。
 
 #### 比較のジョブの2回目の比較をやめた(#516・2026-11-25 の記録)
 

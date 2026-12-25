@@ -513,11 +513,11 @@ python3 -B native/ci/implement_guard_mutations.py         # Rust のソースへ
 - `implement-guard-take`: `build`のtarを受け取り、2本の`implement_guard_contract`が同じバイト列かを`cmp`で確かめてから、1本目で比較します。範囲はLinuxが`full`、Macが`mac`です。
   - Linuxでは`--require-strace`を付けます。`strace`(プロセスの起動を記録する道具)が使えなければ失敗にします。
 - `implement-guard-take-universal`: 署名と2種類のCPUを確かめてから、範囲`signed`(3件)で流します。Linuxの名前を渡すと失敗します。
-- どの範囲でも、始めに比較器の自己検査(`test_implement_guard_take.py`。48件)を流します。失敗か0件なら不合格です。
+- どの範囲でも、始めに比較器の自己検査(`test_implement_guard_take.py`。49件)を流します。失敗か0件なら不合格です。
 - 観測器`implement_guard_take_observer.py`は、gitとcpの起動を記録する小さなCのプログラムを作ります。記録した後に、本物のgitかcpを動かします。信号の比較では、起動の直前で止める役も持ちます。
 - 上限は、ジョブが`implement-guard-take`60分・`implement-guard-take-universal`20分です。比較1回は3000秒(`build.py`の`IMPLEMENT_GUARD_TAKE_TIMEOUT`)で、ジョブの60分より先に効きます。
   - 根拠は、手元の基準の容器(Linux x86_64・範囲`full`)の実測984〜1,161秒です(2026-12-25)。3000秒は、長いほうの約2.6倍です。
-- `distribution`の`needs`の末尾に2つのジョブを足しました。main `7937d33`を取り込んだ後の`check_workflow.py`の`REQUIRED_NATIVE_JOBS`は32個です。`IMPLEMENT_GUARD_TAKE_JOBS`が、機種・工程・`needs`を確かめます。
+- `distribution`の`needs`の末尾に2つのジョブを足しました。main `7937d33`を取り込んだ後の`check_workflow.py`の`REQUIRED_NATIVE_JOBS`は32個、`r4q`の入ったmain `6b0c936`を取り込んだ後は33個です。`IMPLEMENT_GUARD_TAKE_JOBS`が、機種・工程・`needs`を確かめます。
 - `implement_guard_contract`は、`native-dist.tar`の5ファイルへ入りません。
 
 CIのジョブの手元での再現(リポジトリ直下):
