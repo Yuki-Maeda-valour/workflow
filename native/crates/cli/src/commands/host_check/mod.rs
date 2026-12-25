@@ -10,13 +10,21 @@
 pub mod args;
 pub mod dispatch;
 pub mod fs;
+pub mod held;
 pub mod identity;
 pub mod localtime;
+pub mod manifest;
+pub mod policy;
 pub mod probe;
 pub mod proof;
 pub mod py;
 pub mod realpath;
+pub mod refuse;
 pub mod runtime;
+pub mod sanitize;
+// Python 3.10(Unicode 13)の小文字化の表。R4E の生成物を、変えずに読む。
+#[path = "../md_tables_to_xlsx/unicode13.rs"]
+mod unicode13;
 
 use crate::commands::environment_guard::pystr::decode_fs;
 use crate::commands::environment_guard::runtime::{PyStream, StreamKind};

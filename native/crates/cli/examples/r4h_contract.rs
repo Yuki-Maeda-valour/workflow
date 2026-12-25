@@ -25,6 +25,7 @@
 //!     `mtime_ns` にする)・`symlink`(`to` を指すリンクを `path` に作る)・`mkdir`(`path` を作る)。
 //!   - 動作の失敗は、標準エラーへ `r4h_contract: ` で始まる 1 行を書き、終了コード 97 で止まる(旧版と Rust の
 //!     どちらも返さない値)。指定の読み取りの失敗も同じ。
+//! - `R4H_CONTRACT_PARTS=3`: コマンドを動かさず、R4H-3(#549)の部品を 1 つずつ呼ぶ(`r4h3/parts.rs`)。
 #[path = "../src/commands/environment_guard/mod.rs"]
 mod environment_guard;
 
@@ -36,6 +37,9 @@ mod host_check;
 mod commands {
     pub(crate) use super::environment_guard;
 }
+
+#[path = "r4h3/parts.rs"]
+mod r4h3_parts;
 
 use host_check::runtime::{HostEnv, Inject, Phase, Plain, Site};
 use std::cell::RefCell;
@@ -309,6 +313,9 @@ fn host_env() -> HostEnv {
 }
 
 fn main() -> std::process::ExitCode {
+    if std::env::var_os("R4H_CONTRACT_PARTS").is_some_and(|value| value == "3") {
+        return r4h3_parts::run();
+    }
     let inject = contract();
     let env = host_env();
     let args: Vec<OsString> = std::env::args_os().skip(1).collect();
