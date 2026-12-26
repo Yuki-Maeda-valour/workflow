@@ -20,6 +20,7 @@ from make_dist import BINARY_PATHS, make_dist, read_json, write_json
 from source_input_hash import ROOT, git, source_input_hash
 import s3d_ci
 import check_workflow
+import mac_tools
 
 
 TOOLCHAIN = "1.99.1"
@@ -252,13 +253,17 @@ def check_r4d3b_output(output):
 
 
 def prepare_r4d3b(name, work):
-    """本物の take に要る道具を用意し、使う PATH を返す。Mac は brew の bash と GNU の道具(Git の実体は変えない)。"""
+    """本物の take に要る道具を用意し、使う PATH を返す。Mac は brew の bash と GNU の道具(Git の実体は変えない)。
+    Intel Mac は、mac-tools のジョブが用意した物を置く(#569)。"""
     if name.startswith("macos-"):
         before = shutil.which("git")
         if before is None:
             raise ValueError("Git がありません")
         before = os.path.realpath(before)
-        run(["brew", "install", "bash", "grep", "coreutils", "findutils"])
+        if name == mac_tools.PLATFORM:
+            mac_tools.restore(work)
+        else:
+            run(["brew", "install", "bash", "grep", "coreutils", "findutils"])
         # s3d_ci.environment は、PATH を足す前後の Git しか確かめない。
         if os.path.realpath(shutil.which("git") or "") != before:
             raise ValueError("必要な道具の準備が Git の実体を変えました")
@@ -728,7 +733,7 @@ S3D_UNIVERSAL_PLATFORMS = ("macos-x86_64", "macos-arm64")
 def s3d(name, downloads, work):
     """build の tar を受け取り、2 本が同じことを確かめ、型検査の記録を作ってから、1 回目の diff_snapshot_contract で全体を比較する(#516)。"""
     target_config(name)
-    s3d_ci.prepare_tools(name)
+    s3d_ci.prepare_tools(name, work)
     folder, _ = extract_build(name, downloads, work)
     same_builds(folder, "diff_snapshot_contract")
     report = s3d_ci.typed_report(name, work, root=ROOT, build_environment=build_environment, run=run)
@@ -740,7 +745,7 @@ def s3d_universal(name, downloads, work):
     if name not in S3D_UNIVERSAL_PLATFORMS:
         raise ValueError("s3d-universal は Mac の 2 機種で実行してください")
     target_config(name)
-    s3d_ci.prepare_tools(name)
+    s3d_ci.prepare_tools(name, work)
     folder, _ = extract_universal(downloads, work)
     fixture = folder / "diff_snapshot_contract"
     run(["codesign", "--verify", "--strict", "--verbose=2", fixture])
@@ -754,7 +759,7 @@ def prepare_r4c(name, work):
     """R4C の比較の準備。旧 adopt は Git があるケースで旧 diff-snapshot.sh を bash で動かすので、S3D と同じ道具の準備
     (Mac は brew の bash・GNU の道具・git-lfs)と GNU の道具だけの PATH を使う。Linux は、/proc を隠す組
     (利用者の名前空間)を GitHub の Ubuntu 24.04 の AppArmor の制限から外す。返す環境は比較器へ渡す。"""
-    s3d_ci.prepare_tools(name)
+    s3d_ci.prepare_tools(name, work)
     if name.startswith("linux-") and R4G_USERNS_RESTRICT.exists() and R4G_USERNS_RESTRICT.read_text(encoding="ascii").strip() != "0":
         run(["sudo", "sysctl", "-w", "kernel.apparmor_restrict_unprivileged_userns=0"])
     return s3d_ci.environment(work)
@@ -1643,16 +1648,23 @@ def r4n_universal(name, downloads, work):
     r4n_probe(fixture)
 
 
+def mac_tools_pack(name, work):
+    """Intel Mac の比較の道具を 1 回だけ用意し、比較のジョブへ渡す tar と記録を作る(#569)。"""
+    if name != mac_tools.PLATFORM:
+        raise ValueError(f"mac-tools は {mac_tools.PLATFORM} で実行してください")
+    target_config(name)
+    mac_tools.pack(work)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=("prepare", "build", "reproduce", "combine", "verify-universal", "package", "test", "r4u", "r4d1", "r4e", "r4e-universal", "implement-guard", "implement-guard-universal", "r4g", "r4g-universal", "s3d", "s3d-universal", "r4a-rest", "r4a-rest-universal", "r4c", "r4c-universal", "s2e", "s2e-universal", "r4d3", "r4d2", "r4d2b", "r4d3b", "r4h", "r4h-universal", "d2", "d2-universal", "implement-agent", "implement-agent-universal", "r4j", "implement-guard-take", "implement-guard-take-universal", "r4q", "r4n", "r4n-universal", "r4l", "r4l-universal", "implement-guard-compare", "implement-guard-compare-universal"))
+    parser.add_argument("command", choices=("prepare", "build", "reproduce", "combine", "verify-universal", "package", "test", "r4u", "r4d1", "r4e", "r4e-universal", "implement-guard", "implement-guard-universal", "r4g", "r4g-universal", "s3d", "s3d-universal", "r4a-rest", "r4a-rest-universal", "r4c", "r4c-universal", "s2e", "s2e-universal", "r4d3", "r4d2", "r4d2b", "r4d3b", "r4h", "r4h-universal", "d2", "d2-universal", "implement-agent", "implement-agent-universal", "r4j", "implement-guard-take", "implement-guard-take-universal", "r4q", "r4n", "r4n-universal", "r4l", "r4l-universal", "implement-guard-compare", "implement-guard-compare-universal", "mac-tools"))
     parser.add_argument("--platform", choices=TARGETS)
     parser.add_argument("--downloads", type=Path)
     args = parser.parse_args()
     try:
         if args.command == "test":
-            suite = unittest.defaultTestLoader.discover(str(ROOT / "native/ci/scripts"), pattern="test_native_ci.py")
-            suite.addTests(unittest.defaultTestLoader.discover(str(ROOT / "native/ci/scripts"), pattern="test_s3d_ci.py"))
+            suite = unittest.defaultTestLoader.discover(str(ROOT / "native/ci/scripts"), pattern="test_*.py")
             return 0 if unittest.TextTestRunner(verbosity=2).run(suite).wasSuccessful() else 1
         if args.command in ("prepare", "build", "reproduce", "r4u", "r4d1", "r4e", "r4e-universal", "implement-guard", "implement-guard-universal", "r4g", "r4g-universal", "r4a-rest", "r4a-rest-universal", "r4c", "r4c-universal", "s2e", "s2e-universal", "r4d3", "r4d2", "r4d2b", "r4d3b", "implement-agent", "implement-agent-universal", "r4j", "implement-guard-take", "implement-guard-take-universal", "r4q", "r4l", "r4l-universal") and not args.platform:
             parser.error("--platform が必要です")
@@ -1665,6 +1677,8 @@ def main():
         if args.command in ("r4n", "r4n-universal") and not args.platform:
             parser.error("--platform が必要です")
         if args.command in ("implement-guard-compare", "implement-guard-compare-universal") and not args.platform:
+            parser.error("--platform が必要です")
+        if args.command == "mac-tools" and not args.platform:
             parser.error("--platform が必要です")
         if args.command == "prepare":
             prepare(args.platform)
@@ -1760,6 +1774,8 @@ def main():
             r4l(args.platform, downloads, work)
         elif args.command == "r4l-universal":
             r4l_universal(args.platform, downloads, work)
+        elif args.command == "mac-tools":
+            mac_tools_pack(args.platform, work)
     except (OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
         print(f"ERROR: {error}", file=sys.stderr)
         return 1

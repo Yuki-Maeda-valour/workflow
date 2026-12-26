@@ -10,6 +10,8 @@ import sys
 import tempfile
 import time
 
+import mac_tools
+
 # 全体の専用比較1回の時間。2026-11-12の実測は作業機974秒・基準の版の容器1085秒、
 # ほかの担当の検査と並んだ容器で1415秒(いちばん遅い値を使う)。
 MEASURED_SECONDS = 1415
@@ -65,14 +67,20 @@ def run_limited(argv, *, env, timeout):
     subprocess.run(list(map(str, argv)), env=env, check=True, stdin=subprocess.DEVNULL, timeout=timeout)
 
 
-def prepare_tools(name):
-    """比較の道具を入れる。MacはGNUの道具とgit-lfs、Linuxはgit-lfsとstrace。"""
+def prepare_tools(name, work):
+    """比較の道具を入れる。MacはGNUの道具とgit-lfs、Linuxはgit-lfsとstrace。
+
+    Intel MacのGNUの道具は、mac-toolsのジョブが用意した物を置く(brewがソースから組み立てて20分以上かかるため。#569)。
+    """
     before = shutil.which('git')
     if before is None:
         raise RuntimeError('Gitがありません')
     before = os.path.realpath(before)
     if name.startswith('macos-'):
-        execute(['brew', 'install', 'bash', 'grep', 'coreutils', 'findutils'])
+        if name == mac_tools.PLATFORM:
+            mac_tools.restore(work)
+        else:
+            execute(['brew', 'install', 'bash', 'grep', 'coreutils', 'findutils'])
         if shutil.which('git-lfs') is None:
             execute(['brew', 'install', 'git-lfs'])
     else:

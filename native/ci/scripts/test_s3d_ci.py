@@ -42,7 +42,7 @@ class S3DCiTests(unittest.TestCase):
                     if failure == 'typed': typed.side_effect = error
                     if failure == 'comparison': probe.side_effect = error
                     self.assertEqual(build.main(), int(failure is not None))
-                    tools.assert_called_once_with(name)
+                    tools.assert_called_once_with(name, self.root)
                     if failure is None:
                         extract.assert_called_once_with(name, self.root/'downloads', self.root)
                         run.assert_called_once_with(['cmp', self.root/'1/diff_snapshot_contract', self.root/'2/diff_snapshot_contract'])
@@ -76,11 +76,12 @@ class S3DCiTests(unittest.TestCase):
                 stack.enter_context(mock.patch.object(build, 'target_config', return_value=('target', None)))
                 stack.enter_context(mock.patch.object(build, 'extract_universal', return_value=(self.root, {})))
                 run = stack.enter_context(mock.patch.object(build, 'run', return_value='arm64 x86_64'))
-                stack.enter_context(mock.patch.object(s3d_ci, 'prepare_tools'))
+                tools = stack.enter_context(mock.patch.object(s3d_ci, 'prepare_tools'))
                 typed = stack.enter_context(mock.patch.object(s3d_ci, 'typed_report', return_value=self.root/'typed.json'))
                 compare = stack.enter_context(mock.patch.object(s3d_ci, 'probe'))
                 build.s3d_universal(name, self.root, self.root)
                 build.target_config.assert_called_once_with(name)
+                tools.assert_called_once_with(name, self.root)
                 compare.assert_called_once()
                 self.assertEqual(compare.call_args.args[:2], (self.root/'diff_snapshot_contract', self.root/'typed.json'))
                 self.assertEqual(typed.call_args.args[0], name)
@@ -210,35 +211,35 @@ class S3DCiTests(unittest.TestCase):
 
     def test_tool_preparation_does_not_install_into_git_configuration(self):
         with mock.patch.object(s3d_ci.shutil,'which',return_value='/usr/bin/tool'),mock.patch.object(s3d_ci,'execute') as execute:
-            s3d_ci.prepare_tools('macos-arm64')
+            s3d_ci.prepare_tools('macos-arm64', self.root)
         self.assertEqual(execute.call_args_list,[mock.call(['brew','install','bash','grep','coreutils','findutils'])])
         # 比較のジョブのLinuxは、git-lfsとstraceが無ければ入れる。
         with mock.patch.object(s3d_ci.shutil,'which',side_effect=lambda tool:'/usr/bin/git' if tool=='git' else None),mock.patch.object(s3d_ci,'execute') as execute,\
                 mock.patch.object(s3d_ci,'japanese_missing',return_value=[]):
-            s3d_ci.prepare_tools('linux-arm64')
+            s3d_ci.prepare_tools('linux-arm64', self.root)
             self.assertEqual(execute.call_args_list,[mock.call(['sudo','apt-get','update']),mock.call(['sudo','apt-get','install','-y','git-lfs','strace'])])
         with mock.patch.object(s3d_ci.shutil,'which',side_effect=['/usr/bin/git','/usr/bin/git-lfs','/other/git']),mock.patch.object(s3d_ci,'execute'),self.assertRaisesRegex(RuntimeError,'Gitの実体'):
-            s3d_ci.prepare_tools('macos-arm64')
+            s3d_ci.prepare_tools('macos-arm64', self.root)
 
     def test_linux_installs_japanese_locale_and_translations_only_when_missing(self):
         git_only = lambda tool: '/usr/bin/git' if tool == 'git' else '/usr/bin/' + tool
         # 要るものが揃っているときは、何も入れない。
         with mock.patch.object(s3d_ci.shutil, 'which', side_effect=git_only), mock.patch.object(s3d_ci, 'execute') as execute, \
                 mock.patch.object(s3d_ci, 'japanese_missing', return_value=[]):
-            s3d_ci.prepare_tools('linux-x86_64')
+            s3d_ci.prepare_tools('linux-x86_64', self.root)
         execute.assert_not_called()
         # 欠けているときは、基準の版の容器と同じ組を入れ、入れた後に揃えば通る。
         states = [['ja_JP.UTF-8のlocale'], []]
         with mock.patch.object(s3d_ci.shutil, 'which', side_effect=git_only), mock.patch.object(s3d_ci, 'execute') as execute, \
                 mock.patch.object(s3d_ci, 'japanese_missing', side_effect=lambda: states.pop(0)):
-            s3d_ci.prepare_tools('linux-x86_64')
+            s3d_ci.prepare_tools('linux-x86_64', self.root)
         self.assertEqual(execute.call_args_list, [mock.call(['sudo', 'apt-get', 'update']),
                          mock.call(['sudo', 'apt-get', 'install', '-y', 'locales', 'language-pack-ja', 'language-pack-ja-base'])])
         # 入れても揃わなければ失敗にする。
         with mock.patch.object(s3d_ci.shutil, 'which', side_effect=git_only), mock.patch.object(s3d_ci, 'execute'), \
                 mock.patch.object(s3d_ci, 'japanese_missing', return_value=['gitの日本語の翻訳ファイル']), \
                 self.assertRaisesRegex(RuntimeError, '翻訳ファイル'):
-            s3d_ci.prepare_tools('linux-x86_64')
+            s3d_ci.prepare_tools('linux-x86_64', self.root)
 
     def test_case_insensitive_store_not_run_is_recorded_only_on_a_real_case_insensitive_mac_store(self):
         item = [{'id': 'legacy-3404-01', 'reason': 'case-insensitive-store'}]
@@ -392,8 +393,8 @@ class S3DWorkflowTests(unittest.TestCase):
         jobs = self.document['jobs']
         self.assertEqual(self.jobs_running(self.document, 's3d'), ['s3d'])
         self.assertEqual(self.jobs_running(self.document, 's3d-universal'), ['s3d-universal'])
-        self.assertEqual(jobs['s3d']['needs'], 'build')
-        self.assertEqual(jobs['s3d-universal']['needs'], 'combine')
+        self.assertEqual(jobs['s3d']['needs'], ['build', 'mac-tools'])
+        self.assertEqual(jobs['s3d-universal']['needs'], ['combine', 'mac-tools'])
         platforms = lambda job: {row['platform'] for row in jobs[job]['strategy']['matrix']['include']}
         self.assertEqual(platforms('s3d'), set(build.TARGETS))
         self.assertEqual(platforms('s3d-universal'), set(build.S3D_UNIVERSAL_PLATFORMS))
