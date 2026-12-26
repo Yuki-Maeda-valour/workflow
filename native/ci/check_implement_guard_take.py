@@ -2100,10 +2100,26 @@ SELF_LAYOUTS = ('清潔', '汚れた作業ツリー', 'HEAD 無し', 'stash 有�
                 '下のリポジトリと .gitmodules')
 
 
+# Mac の標準の cp(BSD)での restore-taskmd の応答。GNU の cp でなければ、旧版の helper(restore-taskmd.py の版の
+# 確かめ)と同じく、本文に触れる前に終了値 33 で止まる。
+BSD_CP_STOP = b'RESTORED=no\nTOUCHED=none\nTEMP=none\nREASON=runtime-unavailable\n'
+
+
+def check_restored(restored, text, bsd_cp):
+    """restore-taskmd の結果。GNU の cp なら本文を戻す。BSD の cp なら、決まった応答で止まり、本文を変えない。"""
+    if bsd_cp:
+        if (restored.code, restored.stdout, restored.stderr) != (33, BSD_CP_STOP, b'') or text != b'changed\n':
+            raise Mismatch(f'BSD の cp の restore-taskmd の止まり方が違う: {restored.code} {restored.stdout!r} '
+                           f'{restored.stderr!r}')
+    elif restored.code != 0 or text != TASK_TEXT:
+        raise Mismatch(f'restore-taskmd が戻さない: {restored.code} {restored.stdout!r} {restored.stderr!r}')
+
+
 def run_self_layouts(root, outcome):
     """旧版と比べられない機械(Mac で bash 4.0 以上が無い)の代わりの確かめ。配置ごとに、Rust の take の記録の
     自己整合と、Rust の後続(taskmd-diff・restore-taskmd・cleanup)と読者(pending-implementation.py scan)が
-    その記録を読めること。"""
+    その記録を読めること。Mac の restore-taskmd は、標準の cp(/bin/cp)での停止を確かめる。"""
+    bsd_cp = A.SYSTEM == 'darwin'
     for label in SELF_LAYOUTS:
         base = Path(root) / f'self-{outcome.count + len(outcome.failures)}'
         base.mkdir(parents=True)
@@ -2128,9 +2144,9 @@ def run_self_layouts(root, outcome):
             if done.returncode != 10 or os.fsencode(os.path.basename(state_of(taken))).hex().encode() not in done.stdout:
                 raise Mismatch(f'pending-implementation.py scan が記録を読めない: {done.returncode} {done.stdout[:300]!r}')
             (Path(world.cwd) / world.task).write_bytes(b'changed\n')
-            restored = run_reader(world, False, reader_argv('restore-taskmd', world, fields, None), env)
-            if restored.code != 0 or (Path(world.cwd) / world.task).read_bytes() != TASK_TEXT:
-                raise Mismatch(f'restore-taskmd が戻さない: {restored.code} {restored.stdout!r} {restored.stderr!r}')
+            restore_env = side_env(world, {'PATH': '/usr/bin:/bin'}) if bsd_cp else env
+            restored = run_reader(world, False, reader_argv('restore-taskmd', world, fields, None), restore_env)
+            check_restored(restored, (Path(world.cwd) / world.task).read_bytes(), bsd_cp)
             cleaned = run_reader(world, False, reader_argv('cleanup', world, fields, None), env)
             if cleaned.code != 0 or os.path.exists(state_of(taken)):
                 raise Mismatch(f'cleanup が記録を消さない: {cleaned.code} {cleaned.stderr!r}')
