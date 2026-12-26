@@ -5,6 +5,7 @@
  *       残りの引数で execve する。比較の駆動役は、必ずこの役を通して起動する。
  *   probe child <動作> [<値>] …
  *       監督される子。動作を並びの順に行う(下の run_child)。
+ *       `out-until-closed`・`err-until-closed` は、`out`・`err` と同じ中身を書き、読み口が閉じられていたら次の動作へ進む。
  *   probe -I -B <役> <stdout か stderr>
  *       書く役の代わり。旧版が起動する引数の並びと同じ形で受ける。
  *       <役> は `drain:<終了値>`(読み切ってから終わる)・`noread:<終了値>`(読まずに終わる)・
@@ -42,25 +43,34 @@ static long number(const char *text) {
     return value;
 }
 
-static void write_all(int fd, const unsigned char *data, size_t size) {
+/* 全部を書けたら 0。失敗したら -1(理由は errno)。 */
+static int try_write_all(int fd, const unsigned char *data, size_t size) {
     while (size > 0) {
         ssize_t count = write(fd, data, size);
         if (count < 0) {
             if (errno == EINTR) continue;
-            die("write");
+            return -1;
         }
         data += count;
         size -= (size_t)count;
     }
+    return 0;
 }
 
-/* 比較器と駆動役と同じ並びの中身。 */
-static void write_pattern(int fd, long size) {
+static void write_all(int fd, const unsigned char *data, size_t size) {
+    if (try_write_all(fd, data, size) != 0) die("write");
+}
+
+/* 比較器と駆動役と同じ並びの中身。until_closed が真なら、読み口が閉じられた(EPIPE)ときだけ、書くのをやめて戻る。 */
+static void write_pattern(int fd, long size, int until_closed) {
     unsigned char block[251 * 16];
     for (size_t i = 0; i < sizeof block; i++) block[i] = (unsigned char)(i % 251);
     while (size > 0) {
         size_t part = size < (long)sizeof block ? (size_t)size : sizeof block;
-        write_all(fd, block, part);
+        if (try_write_all(fd, block, part) != 0) {
+            if (until_closed && errno == EPIPE) return;
+            die("write");
+        }
         size -= (long)part;
     }
 }
@@ -84,6 +94,15 @@ static void set_disposition(int sig, void (*handler)(int)) {
     memset(&action, 0, sizeof action);
     action.sa_handler = handler;
     if (sigaction(sig, &action, NULL) != 0) die("sigaction");
+}
+
+/* 読み口が閉じられていても SIGPIPE で終わらずに書く。SIGPIPE の扱いは、書く間だけ変える。 */
+static void write_until_closed(int fd, long size) {
+    struct sigaction before;
+    if (sigaction(SIGPIPE, NULL, &before) != 0) die("sigaction");
+    set_disposition(SIGPIPE, SIG_IGN);
+    write_pattern(fd, size, 1);
+    if (sigaction(SIGPIPE, &before, NULL) != 0) die("sigaction");
 }
 
 /* ---------------------------------------------------------------- launch */
@@ -283,9 +302,13 @@ static int run_child(int argc, char **argv) {
             die(action);
         }
         if (!strcmp(action, "out")) {
-            write_pattern(1, number(argv[i]));
+            write_pattern(1, number(argv[i]), 0);
         } else if (!strcmp(action, "err")) {
-            write_pattern(2, number(argv[i]));
+            write_pattern(2, number(argv[i]), 0);
+        } else if (!strcmp(action, "out-until-closed")) {
+            write_until_closed(1, number(argv[i]));
+        } else if (!strcmp(action, "err-until-closed")) {
+            write_until_closed(2, number(argv[i]));
         } else if (!strcmp(action, "close")) {
             close((int)number(argv[i]));
         } else if (!strcmp(action, "ignore")) {

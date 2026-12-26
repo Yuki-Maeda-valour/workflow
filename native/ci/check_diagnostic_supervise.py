@@ -633,7 +633,9 @@ def build_cases(tools):
     limited('output-limit-zero', {}, 'out', 1, 'pause', limit=0).expect('output-limit', children=[-15])
     # 量の上限は、出力の上限より先に比べる。
     limited('kind-before-output-limit', small, 'out', 17, 'pause', limit=16).expect('git_output-limit', children=[-15])
-    c = limited('both-over', small, 'out', 17, 'err', 17, 'pause').expect(children=[-15])
+    # 監督する側は、1 つ目の量で上限を超えると、読み口を閉じてから TERM を送る。その間に 2 つ目を書いても、
+    # SIGPIPE で終わらない書き方にする。だから、終了値は必ず TERM の番号になる。
+    c = limited('both-over', small, 'out-until-closed', 17, 'err-until-closed', 17, 'pause').expect(children=[-15])
     c.rule['either'] = [{'outcomes': ['git_output-limit'], 'used': {'git_output': 17}},
                         {'outcomes': ['stderr-limit'], 'used': {'stderr': 17}}]
 
