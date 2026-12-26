@@ -1562,7 +1562,7 @@ READERS = (
     ('Rust taskmd-diff', False, 'taskmd-diff', None),
     ('Rust restore-taskmd', False, 'restore-taskmd', None),
     ('Rust cleanup', False, 'cleanup', None),
-    ('Rust config-check(境界)', False, 'config-check', None),
+    ('Rust config-check(旧版と同じ)', False, 'config-check', None),
     ('Rust compare(境界)', False, 'compare', ('0', None)),
 )
 
@@ -1664,9 +1664,13 @@ def run_cross_read(case, root, outcome):
                     (world.repo / 'a.txt').write_bytes(b'changed after take\n')
                 argv = reader_argv(sub, world, fields, extra)
                 result = run_reader(world, legacy, argv, env)
-                if not legacy and sub in ('config-check', 'compare'):
-                    if result.code != BOUNDARY or b'ERROR [s3i-a-boundary] ' not in result.stderr:
-                        raise Mismatch(f'Rust の {sub} が記録の読み取りの後に境界で止まらない: {result.code} {result.stderr!r}')
+                if not legacy and sub == 'config-check':        # S3I-C #476 から、全部を Rust が行う
+                    old = run_reader(world, True, argv, env)
+                    if result.code != 0 or (result.code, result.stdout, result.stderr) != (old.code, old.stdout, old.stderr):
+                        raise Mismatch(f'Rust の config-check が旧版と違う: {result.code} {result.stdout!r} {result.stderr!r}')
+                if not legacy and sub == 'compare':             # 照合が同じなので、取り直しの前の境界で止まる
+                    if result.code != BOUNDARY or result.stderr != A.BOUNDARY_LINE or result.stdout:
+                        raise Mismatch(f'Rust の compare が照合の後に境界で止まらない: {result.code} {result.stderr!r}')
                 after = record_tree(taken.state, False)
                 results[legacy_take] = (result.code, scrub(result.stdout), scrub(result.stderr),
                                         sorted((k, v[:2]) for k, v in after.items()))

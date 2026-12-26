@@ -198,7 +198,7 @@ class RunnerTests(unittest.TestCase):
         base = Path(tempfile.mkdtemp())
         world = C.World(base, base, base, base, base, 't.md')
         old, new = good_pair(world)
-        new.result = FakeResult(99, b'', 'ERROR [s3i-a-boundary] take の本体は S3I-B・S3I-C で移す\n'.encode())
+        new.result = FakeResult(99, b'', C.A.BOUNDARY_LINE)
         found = []
         C.compare_runs(old, new, world, found)
         self.assertTrue(found)

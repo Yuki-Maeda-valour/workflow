@@ -1,0 +1,966 @@
+{
+ "base_versions": {
+  "bash": "5.2.21",
+  "coreutils": "9.4",
+  "git": "2.43.0"
+ },
+ "faults": [
+  {
+   "errno": 13,
+   "fault": "作業用のフォルダの mktemp が EACCES",
+   "layout": "include も下のリポジトリも無い",
+   "old": "preload:mkdir:.work-:mktemp",
+   "outcome": {
+    "rc": 20,
+    "stderr": "mktemp: failed to create directory via template '<base>/state/dev-workflow/guard-<id>/.work-<name>': Permission denied\nERROR [internal] 保護領域に一時ディレクトリを作れない\n",
+    "stdout": "",
+    "work": 0
+   },
+   "point": "fail:mktemp",
+   "scenario": "same",
+   "sub": "config-check"
+  },
+  {
+   "errno": 13,
+   "fault": "作業用のフォルダの mktemp が EACCES",
+   "layout": "include も下のリポジトリも無い",
+   "old": "preload:mkdir:.work-:mktemp",
+   "outcome": {
+    "rc": 20,
+    "stderr": "mktemp: failed to create directory via template '<base>/state/dev-workflow/guard-<id>/.work-<name>': Permission denied\nERROR [internal] 保護領域に一時ディレクトリを作れない\n",
+    "stdout": "",
+    "work": 0
+   },
+   "point": "fail:mktemp",
+   "scenario": "same",
+   "sub": "compare"
+  },
+  {
+   "errno": 13,
+   "fault": "終わりの rm の rmdir が EACCES(同じ)",
+   "layout": "include も下のリポジトリも無い",
+   "old": "preload:rmdir:.work-:rm",
+   "outcome": {
+    "rc": 1,
+    "stderr": "rm: cannot remove '<base>/state/dev-workflow/guard-<id>/.work-<name>': Permission denied\n",
+    "stdout": "CONFIG=same\nGIT_SKIPPED=no\n",
+    "work": 1
+   },
+   "point": "fail:rm-rmdir:.work-*#0",
+   "scenario": "same",
+   "sub": "config-check"
+  },
+  {
+   "errno": 13,
+   "fault": "終わりの rm の rmdir が EACCES(hooks の違い)",
+   "layout": "include も下のリポジトリも無い",
+   "old": "preload:rmdir:.work-:rm",
+   "outcome": {
+    "rc": 1,
+    "stderr": "ERROR [hooks-changed] hooks が起動前から変わっている(以後の git を実行しない)\nrm: cannot remove '<base>/state/dev-workflow/guard-<id>/.work-<name>': Permission denied\n",
+    "stdout": "RESULT=incomparable\nWORKTREE_CHANGED=unknown\nGITMETA_CHANGED=yes\nREASON=hooks-changed\nGIT_SKIPPED=yes\nCHANGE=hooks\t<base>/repo/.git/hooks/added\n",
+    "work": 1
+   },
+   "point": "fail:rm-rmdir:.work-*#0",
+   "scenario": "hooks",
+   "sub": "compare"
+  },
+  {
+   "errno": 5,
+   "fault": "mkfifo が失敗する",
+   "layout": "include も下のリポジトリも無い",
+   "old": "nth:mkfifo",
+   "outcome": {
+    "rc": 33,
+    "stderr": "mkfifo: cannot create fifo '<base>/state/dev-workflow/guard-<id>/.work-<name>/config-stream-0-<pid>': Input/output error\n",
+    "stdout": "RESULT=incomparable\nREASON=config-changed\nGIT_SKIPPED=no\nCHANGE=config\t<base>/repo/.gitmodules\n",
+    "work": 0
+   },
+   "point": "fail:mkfifo",
+   "scenario": "same",
+   "sub": "config-check"
+  },
+  {
+   "errno": 5,
+   "fault": "mkfifo が失敗する",
+   "layout": "include も下のリポジトリも無い",
+   "old": "nth:mkfifo",
+   "outcome": {
+    "rc": 33,
+    "stderr": "mkfifo: cannot create fifo '<base>/state/dev-workflow/guard-<id>/.work-<name>/config-stream-0-<pid>': Input/output error\n",
+    "stdout": "RESULT=incomparable\nWORKTREE_CHANGED=unknown\nGITMETA_CHANGED=yes\nREASON=config-changed\nGIT_SKIPPED=no\nCHANGE=config\t<base>/repo/.gitmodules\n",
+    "work": 0
+   },
+   "point": "fail:mkfifo",
+   "scenario": "same",
+   "sub": "compare"
+  },
+  {
+   "errno": 5,
+   "fault": "候補の stat が失敗する",
+   "layout": "include も下のリポジトリも無い",
+   "old": "nth:stat-identity:candidate",
+   "outcome": {
+    "rc": 33,
+    "stderr": "ERROR [config-changed] 起動前の設定候補が変わっている(以後の git を実行しない)\n",
+    "stdout": "RESULT=incomparable\nREASON=config-changed\nGIT_SKIPPED=yes\nCHANGE=config\t<base>/repo/.git/config\n",
+    "work": 0
+   },
+   "point": "fail:stat:candidate",
+   "scenario": "same",
+   "sub": "config-check"
+  },
+  {
+   "errno": 5,
+   "fault": "候補の sha256sum が失敗する",
+   "layout": "include も下のリポジトリも無い",
+   "old": "nth:sha256:candidate",
+   "outcome": {
+    "rc": 33,
+    "stderr": "ERROR [config-changed] 起動前の設定候補が変わっている(以後の git を実行しない)\n",
+    "stdout": "RESULT=incomparable\nREASON=config-changed\nGIT_SKIPPED=yes\nCHANGE=config\t<base>/repo/.git/config\n",
+    "work": 0
+   },
+   "point": "fail:sha256:candidate",
+   "scenario": "same",
+   "sub": "config-check"
+  },
+  {
+   "errno": 5,
+   "fault": "解析の前の sha256sum が失敗する",
+   "layout": "include も下のリポジトリも無い",
+   "old": "nth:sha256:parse-before",
+   "outcome": {
+    "rc": 33,
+    "stderr": "",
+    "stdout": "RESULT=incomparable\nREASON=config-changed\nGIT_SKIPPED=no\nCHANGE=config\t<base>/repo/.gitmodules\n",
+    "work": 0
+   },
+   "point": "fail:sha256:parse-before",
+   "scenario": "same",
+   "sub": "config-check"
+  },
+  {
+   "errno": 5,
+   "fault": "解析の後の sha256sum が失敗する",
+   "layout": "include も下のリポジトリも無い",
+   "old": "nth:sha256:parse-after",
+   "outcome": {
+    "rc": 33,
+    "stderr": "",
+    "stdout": "RESULT=incomparable\nREASON=config-changed\nGIT_SKIPPED=no\nCHANGE=config\t<base>/repo/.gitmodules\n",
+    "work": 0
+   },
+   "point": "fail:sha256:parse-after",
+   "scenario": "same",
+   "sub": "config-check"
+  },
+  {
+   "errno": 5,
+   "fault": "設定の sha256sum が失敗する",
+   "layout": "include も下のリポジトリも無い",
+   "old": "nth:sha256:config-digest",
+   "outcome": {
+    "rc": 33,
+    "stderr": "ERROR [config-changed] リポジトリの config が起動前から変わっている(以後の git を実行しない)\n",
+    "stdout": "RESULT=incomparable\nWORKTREE_CHANGED=unknown\nGITMETA_CHANGED=yes\nREASON=config-changed\nGIT_SKIPPED=yes\nCHANGE=config\t<base>/repo/.git/config\n",
+    "work": 0
+   },
+   "point": "fail:sha256:config-digest",
+   "scenario": "same",
+   "sub": "compare"
+  },
+  {
+   "errno": 5,
+   "fault": "hooks のファイルの sha256sum が失敗する",
+   "layout": "include も下のリポジトリも無い",
+   "old": "nth:sha256:hook",
+   "outcome": {
+    "rc": 33,
+    "stderr": "ERROR [hooks-changed] hooks が起動前から変わっている(以後の git を実行しない)\n",
+    "stdout": "RESULT=incomparable\nWORKTREE_CHANGED=unknown\nGITMETA_CHANGED=yes\nREASON=hooks-changed\nGIT_SKIPPED=yes\nCHANGE=hooks\t<base>/repo/.git/hooks/post-update.sample\n",
+    "work": 0
+   },
+   "point": "fail:sha256:hook",
+   "scenario": "same",
+   "sub": "compare"
+  },
+  {
+   "errno": 5,
+   "fault": "hooks のファイルの stat が失敗する",
+   "layout": "include も下のリポジトリも無い",
+   "old": "nth:stat-mode:hook",
+   "outcome": {
+    "rc": 33,
+    "stderr": "ERROR [hooks-changed] hooks が起動前から変わっている(以後の git を実行しない)\n",
+    "stdout": "RESULT=incomparable\nWORKTREE_CHANGED=unknown\nGITMETA_CHANGED=yes\nREASON=hooks-changed\nGIT_SKIPPED=yes\nCHANGE=hooks\t<base>/repo/.git/hooks/post-update.sample\n",
+    "work": 0
+   },
+   "point": "fail:stat:hook",
+   "scenario": "same",
+   "sub": "compare"
+  },
+  {
+   "errno": 5,
+   "fault": "dd が失敗する",
+   "layout": "include も下のリポジトリも無い",
+   "old": "nth:dd-read",
+   "outcome": {
+    "rc": 33,
+    "stderr": "",
+    "stdout": "RESULT=incomparable\nREASON=config-changed\nGIT_SKIPPED=no\nCHANGE=config\t<base>/repo/.gitmodules\n",
+    "work": 0
+   },
+   "point": "fail:dd-read",
+   "scenario": "same",
+   "sub": "config-check"
+  },
+  {
+   "errno": 0,
+   "fault": "hooks の find が失敗する",
+   "layout": "include も下のリポジトリも無い",
+   "old": "nth:find-hooks",
+   "outcome": {
+    "rc": 33,
+    "stderr": "ERROR [internal] 予期しない失敗(終了コード 1・行 1945)\nERROR [hooks-changed] hooks が起動前から変わっている(以後の git を実行しない)\n",
+    "stdout": "RESULT=incomparable\nWORKTREE_CHANGED=unknown\nGITMETA_CHANGED=yes\nREASON=hooks-changed\nGIT_SKIPPED=yes\nCHANGE=hooks\t<base>/repo/.git/hooks/post-update.sample\nCHANGE=hooks\t<base>/repo/.git/hooks/pre-commit\n",
+    "work": 0
+   },
+   "point": "",
+   "scenario": "same",
+   "sub": "compare"
+  }
+ ],
+ "held_work": [
+  {
+   "call": 1,
+   "end": "normal",
+   "hold": "cmp-same",
+   "layout": "include も下のリポジトリも無い",
+   "outcome": {
+    "rc": 1,
+    "stderr": "rm: cannot remove '<base>/state/dev-workflow/guard-<id>/.work-<name>/zz/q': Permission denied\n",
+    "stdout": "TASKMD=same\nDOD=<base>/state/dev-workflow/guard-<id>/taskmd-body\n",
+    "work": 1
+   },
+   "point": "",
+   "runs": 6,
+   "scenario": "same",
+   "signal": "",
+   "signal_number": 0,
+   "sub": "taskmd-diff",
+   "tool": "cmp"
+  },
+  {
+   "call": 1,
+   "end": "middle",
+   "hold": "cmp-same",
+   "layout": "include も下のリポジトリも無い",
+   "outcome": {
+    "rc": 1,
+    "stderr": "rm: cannot remove '<base>/state/dev-workflow/guard-<id>/.work-<name>/zz/q': Permission denied\nERROR [internal] 予期しない失敗(終了コード 1・行 300)\nrm: cannot remove '<base>/state/dev-workflow/guard-<id>/.work-<name>/zz/q': Permission denied\n",
+    "stdout": "",
+    "work": 1
+   },
+   "point": "cmp-same",
+   "runs": 6,
+   "scenario": "same",
+   "signal": "TERM",
+   "signal_number": 15,
+   "sub": "taskmd-diff",
+   "tool": "cmp"
+  },
+  {
+   "call": 1,
+   "end": "middle",
+   "hold": "cmp-same",
+   "layout": "include も下のリポジトリも無い",
+   "outcome": {
+    "rc": 1,
+    "stderr": "rm: cannot remove '<base>/state/dev-workflow/guard-<id>/.work-<name>/zz/q': Permission denied\nERROR [internal] 予期しない失敗(終了コード 1・行 300)\nrm: cannot remove '<base>/state/dev-workflow/guard-<id>/.work-<name>/zz/q': Permission denied\n",
+    "stdout": "",
+    "work": 1
+   },
+   "point": "cmp-same",
+   "runs": 6,
+   "scenario": "same",
+   "signal": "INT",
+   "signal_number": 2,
+   "sub": "taskmd-diff",
+   "tool": "cmp"
+  },
+  {
+   "call": 1,
+   "end": "middle",
+   "hold": "cmp-same",
+   "layout": "include も下のリポジトリも無い",
+   "outcome": {
+    "rc": 1,
+    "stderr": "rm: cannot remove '<base>/state/dev-workflow/guard-<id>/.work-<name>/zz/q': Permission denied\nERROR [internal] 予期しない失敗(終了コード 1・行 300)\nrm: cannot remove '<base>/state/dev-workflow/guard-<id>/.work-<name>/zz/q': Permission denied\n",
+    "stdout": "",
+    "work": 1
+   },
+   "point": "cmp-same",
+   "runs": 6,
+   "scenario": "same",
+   "signal": "HUP",
+   "signal_number": 1,
+   "sub": "taskmd-diff",
+   "tool": "cmp"
+  },
+  {
+   "call": 1,
+   "end": "middle",
+   "hold": "cmp-same",
+   "layout": "include も下のリポジトリも無い",
+   "outcome": {
+    "rc": -10,
+    "stderr": "rm: cannot remove '<base>/state/dev-workflow/guard-<id>/.work-<name>/zz/q': Permission denied\nERROR [internal] 予期しない失敗(終了コード 1・行 300)\n",
+    "stdout": "",
+    "work": 1
+   },
+   "point": "cmp-same",
+   "runs": 6,
+   "scenario": "same",
+   "signal": "USR1",
+   "signal_number": 10,
+   "sub": "taskmd-diff",
+   "tool": "cmp"
+  },
+  {
+   "call": 1,
+   "end": "middle",
+   "hold": "cmp-same",
+   "layout": "include も下のリポジトリも無い",
+   "outcome": {
+    "rc": -14,
+    "stderr": "rm: cannot remove '<base>/state/dev-workflow/guard-<id>/.work-<name>/zz/q': Permission denied\nERROR [internal] 予期しない失敗(終了コード 1・行 300)\n",
+    "stdout": "",
+    "work": 1
+   },
+   "point": "cmp-same",
+   "runs": 6,
+   "scenario": "same",
+   "signal": "ALRM",
+   "signal_number": 14,
+   "sub": "taskmd-diff",
+   "tool": "cmp"
+  },
+  {
+   "call": 1,
+   "end": "exit",
+   "hold": "cmp-same",
+   "layout": "include も下のリポジトリも無い",
+   "outcome": {
+    "rc": 1,
+    "stderr": "rm: cannot remove '<base>/state/dev-workflow/guard-<id>/.work-<name>/zz/q': Permission denied\nrm: cannot remove '<base>/state/dev-workflow/guard-<id>/.work-<name>/zz/q': Permission denied\nimplement-guard.sh: line 1: pop_var_context: head of shell_variables not a function context\n",
+    "stdout": "TASKMD=same\nDOD=<base>/state/dev-workflow/guard-<id>/taskmd-body\n",
+    "work": 1
+   },
+   "point": "rm-work",
+   "runs": 6,
+   "scenario": "same",
+   "signal": "TERM",
+   "signal_number": 15,
+   "sub": "taskmd-diff",
+   "tool": "rm"
+  },
+  {
+   "call": 1,
+   "end": "exit",
+   "hold": "cmp-same",
+   "layout": "include も下のリポジトリも無い",
+   "outcome": {
+    "rc": 1,
+    "stderr": "rm: cannot remove '<base>/state/dev-workflow/guard-<id>/.work-<name>/zz/q': Permission denied\nrm: cannot remove '<base>/state/dev-workflow/guard-<id>/.work-<name>/zz/q': Permission denied\nimplement-guard.sh: line 1: pop_var_context: head of shell_variables not a function context\n",
+    "stdout": "TASKMD=same\nDOD=<base>/state/dev-workflow/guard-<id>/taskmd-body\n",
+    "work": 1
+   },
+   "point": "rm-work",
+   "runs": 6,
+   "scenario": "same",
+   "signal": "INT",
+   "signal_number": 2,
+   "sub": "taskmd-diff",
+   "tool": "rm"
+  },
+  {
+   "call": 1,
+   "end": "exit",
+   "hold": "cmp-same",
+   "layout": "include も下のリポジトリも無い",
+   "outcome": {
+    "rc": 1,
+    "stderr": "rm: cannot remove '<base>/state/dev-workflow/guard-<id>/.work-<name>/zz/q': Permission denied\nrm: cannot remove '<base>/state/dev-workflow/guard-<id>/.work-<name>/zz/q': Permission denied\nimplement-guard.sh: line 1: pop_var_context: head of shell_variables not a function context\n",
+    "stdout": "TASKMD=same\nDOD=<base>/state/dev-workflow/guard-<id>/taskmd-body\n",
+    "work": 1
+   },
+   "point": "rm-work",
+   "runs": 6,
+   "scenario": "same",
+   "signal": "HUP",
+   "signal_number": 1,
+   "sub": "taskmd-diff",
+   "tool": "rm"
+  },
+  {
+   "call": 1,
+   "end": "exit",
+   "hold": "cmp-same",
+   "layout": "include も下のリポジトリも無い",
+   "outcome": {
+    "rc": -10,
+    "stderr": "rm: cannot remove '<base>/state/dev-workflow/guard-<id>/.work-<name>/zz/q': Permission denied\n",
+    "stdout": "TASKMD=same\nDOD=<base>/state/dev-workflow/guard-<id>/taskmd-body\n",
+    "work": 1
+   },
+   "point": "rm-work",
+   "runs": 6,
+   "scenario": "same",
+   "signal": "USR1",
+   "signal_number": 10,
+   "sub": "taskmd-diff",
+   "tool": "rm"
+  },
+  {
+   "call": 1,
+   "end": "exit",
+   "hold": "cmp-same",
+   "layout": "include も下のリポジトリも無い",
+   "outcome": {
+    "rc": -14,
+    "stderr": "rm: cannot remove '<base>/state/dev-workflow/guard-<id>/.work-<name>/zz/q': Permission denied\n",
+    "stdout": "TASKMD=same\nDOD=<base>/state/dev-workflow/guard-<id>/taskmd-body\n",
+    "work": 1
+   },
+   "point": "rm-work",
+   "runs": 6,
+   "scenario": "same",
+   "signal": "ALRM",
+   "signal_number": 14,
+   "sub": "taskmd-diff",
+   "tool": "rm"
+  },
+  {
+   "call": 21,
+   "end": "normal",
+   "hold": "sha256:parse-before",
+   "layout": "include も下のリポジトリも無い",
+   "outcome": {
+    "rc": 1,
+    "stderr": "rm: cannot remove '<base>/state/dev-workflow/guard-<id>/.work-<name>/zz/q': Permission denied\n",
+    "stdout": "CONFIG=same\nGIT_SKIPPED=no\n",
+    "work": 1
+   },
+   "point": "",
+   "runs": 6,
+   "scenario": "same",
+   "signal": "",
+   "signal_number": 0,
+   "sub": "config-check",
+   "tool": "sha256sum"
+  },
+  {
+   "call": 21,
+   "end": "middle",
+   "hold": "sha256:parse-before",
+   "layout": "include も下のリポジトリも無い",
+   "outcome": {
+    "rc": 1,
+    "stderr": "rm: cannot remove '<base>/state/dev-workflow/guard-<id>/.work-<name>/zz/q': Permission denied\nERROR [internal] 予期しない失敗(終了コード 1・行 300)\nrm: cannot remove '<base>/state/dev-workflow/guard-<id>/.work-<name>/zz/q': Permission denied\n",
+    "stdout": "",
+    "work": 1
+   },
+   "point": "sha256:parse-before",
+   "runs": 6,
+   "scenario": "same",
+   "signal": "TERM",
+   "signal_number": 15,
+   "sub": "config-check",
+   "tool": "sha256sum"
+  },
+  {
+   "call": 21,
+   "end": "middle",
+   "hold": "sha256:parse-before",
+   "layout": "include も下のリポジトリも無い",
+   "outcome": {
+    "rc": 1,
+    "stderr": "rm: cannot remove '<base>/state/dev-workflow/guard-<id>/.work-<name>/zz/q': Permission denied\nERROR [internal] 予期しない失敗(終了コード 1・行 300)\nrm: cannot remove '<base>/state/dev-workflow/guard-<id>/.work-<name>/zz/q': Permission denied\n",
+    "stdout": "",
+    "work": 1
+   },
+   "point": "sha256:parse-before",
+   "runs": 6,
+   "scenario": "same",
+   "signal": "INT",
+   "signal_number": 2,
+   "sub": "config-check",
+   "tool": "sha256sum"
+  },
+  {
+   "call": 21,
+   "end": "middle",
+   "hold": "sha256:parse-before",
+   "layout": "include も下のリポジトリも無い",
+   "outcome": {
+    "rc": 1,
+    "stderr": "rm: cannot remove '<base>/state/dev-workflow/guard-<id>/.work-<name>/zz/q': Permission denied\nERROR [internal] 予期しない失敗(終了コード 1・行 300)\nrm: cannot remove '<base>/state/dev-workflow/guard-<id>/.work-<name>/zz/q': Permission denied\n",
+    "stdout": "",
+    "work": 1
+   },
+   "point": "sha256:parse-before",
+   "runs": 6,
+   "scenario": "same",
+   "signal": "HUP",
+   "signal_number": 1,
+   "sub": "config-check",
+   "tool": "sha256sum"
+  },
+  {
+   "call": 21,
+   "end": "middle",
+   "hold": "sha256:parse-before",
+   "layout": "include も下のリポジトリも無い",
+   "outcome": {
+    "rc": -10,
+    "stderr": "rm: cannot remove '<base>/state/dev-workflow/guard-<id>/.work-<name>/zz/q': Permission denied\nERROR [internal] 予期しない失敗(終了コード 1・行 300)\n",
+    "stdout": "",
+    "work": 1
+   },
+   "point": "sha256:parse-before",
+   "runs": 6,
+   "scenario": "same",
+   "signal": "USR1",
+   "signal_number": 10,
+   "sub": "config-check",
+   "tool": "sha256sum"
+  },
+  {
+   "call": 21,
+   "end": "middle",
+   "hold": "sha256:parse-before",
+   "layout": "include も下のリポジトリも無い",
+   "outcome": {
+    "rc": -14,
+    "stderr": "rm: cannot remove '<base>/state/dev-workflow/guard-<id>/.work-<name>/zz/q': Permission denied\nERROR [internal] 予期しない失敗(終了コード 1・行 300)\n",
+    "stdout": "",
+    "work": 1
+   },
+   "point": "sha256:parse-before",
+   "runs": 6,
+   "scenario": "same",
+   "signal": "ALRM",
+   "signal_number": 14,
+   "sub": "config-check",
+   "tool": "sha256sum"
+  },
+  {
+   "call": 9,
+   "end": "exit",
+   "hold": "sha256:parse-before",
+   "layout": "include も下のリポジトリも無い",
+   "outcome": {
+    "rc": 1,
+    "stderr": "rm: cannot remove '<base>/state/dev-workflow/guard-<id>/.work-<name>/zz/q': Permission denied\nrm: cannot remove '<base>/state/dev-workflow/guard-<id>/.work-<name>/zz/q': Permission denied\nimplement-guard.sh: line 1: pop_var_context: head of shell_variables not a function context\n",
+    "stdout": "CONFIG=same\nGIT_SKIPPED=no\n",
+    "work": 1
+   },
+   "point": "rm-work",
+   "runs": 6,
+   "scenario": "same",
+   "signal": "TERM",
+   "signal_number": 15,
+   "sub": "config-check",
+   "tool": "rm"
+  },
+  {
+   "call": 9,
+   "end": "exit",
+   "hold": "sha256:parse-before",
+   "layout": "include も下のリポジトリも無い",
+   "outcome": {
+    "rc": 1,
+    "stderr": "rm: cannot remove '<base>/state/dev-workflow/guard-<id>/.work-<name>/zz/q': Permission denied\nrm: cannot remove '<base>/state/dev-workflow/guard-<id>/.work-<name>/zz/q': Permission denied\nimplement-guard.sh: line 1: pop_var_context: head of shell_variables not a function context\n",
+    "stdout": "CONFIG=same\nGIT_SKIPPED=no\n",
+    "work": 1
+   },
+   "point": "rm-work",
+   "runs": 6,
+   "scenario": "same",
+   "signal": "INT",
+   "signal_number": 2,
+   "sub": "config-check",
+   "tool": "rm"
+  },
+  {
+   "call": 9,
+   "end": "exit",
+   "hold": "sha256:parse-before",
+   "layout": "include も下のリポジトリも無い",
+   "outcome": {
+    "rc": 1,
+    "stderr": "rm: cannot remove '<base>/state/dev-workflow/guard-<id>/.work-<name>/zz/q': Permission denied\nrm: cannot remove '<base>/state/dev-workflow/guard-<id>/.work-<name>/zz/q': Permission denied\nimplement-guard.sh: line 1: pop_var_context: head of shell_variables not a function context\n",
+    "stdout": "CONFIG=same\nGIT_SKIPPED=no\n",
+    "work": 1
+   },
+   "point": "rm-work",
+   "runs": 6,
+   "scenario": "same",
+   "signal": "HUP",
+   "signal_number": 1,
+   "sub": "config-check",
+   "tool": "rm"
+  },
+  {
+   "call": 9,
+   "end": "exit",
+   "hold": "sha256:parse-before",
+   "layout": "include も下のリポジトリも無い",
+   "outcome": {
+    "rc": -10,
+    "stderr": "rm: cannot remove '<base>/state/dev-workflow/guard-<id>/.work-<name>/zz/q': Permission denied\n",
+    "stdout": "CONFIG=same\nGIT_SKIPPED=no\n",
+    "work": 1
+   },
+   "point": "rm-work",
+   "runs": 6,
+   "scenario": "same",
+   "signal": "USR1",
+   "signal_number": 10,
+   "sub": "config-check",
+   "tool": "rm"
+  },
+  {
+   "call": 9,
+   "end": "exit",
+   "hold": "sha256:parse-before",
+   "layout": "include も下のリポジトリも無い",
+   "outcome": {
+    "rc": -14,
+    "stderr": "rm: cannot remove '<base>/state/dev-workflow/guard-<id>/.work-<name>/zz/q': Permission denied\n",
+    "stdout": "CONFIG=same\nGIT_SKIPPED=no\n",
+    "work": 1
+   },
+   "point": "rm-work",
+   "runs": 6,
+   "scenario": "same",
+   "signal": "ALRM",
+   "signal_number": 14,
+   "sub": "config-check",
+   "tool": "rm"
+  },
+  {
+   "call": 20,
+   "end": "normal",
+   "hold": "sha256:hook",
+   "layout": "include も下のリポジトリも無い",
+   "outcome": {
+    "rc": 1,
+    "stderr": "ERROR [hooks-changed] hooks が起動前から変わっている(以後の git を実行しない)\nrm: cannot remove '<base>/state/dev-workflow/guard-<id>/.work-<name>/zz/q': Permission denied\n",
+    "stdout": "RESULT=incomparable\nWORKTREE_CHANGED=unknown\nGITMETA_CHANGED=yes\nREASON=hooks-changed\nGIT_SKIPPED=yes\nCHANGE=hooks\t<base>/repo/.git/hooks/added\n",
+    "work": 1
+   },
+   "point": "",
+   "runs": 6,
+   "scenario": "hooks",
+   "signal": "",
+   "signal_number": 0,
+   "sub": "compare",
+   "tool": "sha256sum"
+  },
+  {
+   "call": 20,
+   "end": "middle",
+   "hold": "sha256:hook",
+   "layout": "include も下のリポジトリも無い",
+   "outcome": {
+    "rc": 1,
+    "stderr": "rm: cannot remove '<base>/state/dev-workflow/guard-<id>/.work-<name>/zz/q': Permission denied\nERROR [internal] 予期しない失敗(終了コード 1・行 300)\nrm: cannot remove '<base>/state/dev-workflow/guard-<id>/.work-<name>/zz/q': Permission denied\n",
+    "stdout": "",
+    "work": 1
+   },
+   "point": "sha256:hook",
+   "runs": 6,
+   "scenario": "hooks",
+   "signal": "TERM",
+   "signal_number": 15,
+   "sub": "compare",
+   "tool": "sha256sum"
+  },
+  {
+   "call": 20,
+   "end": "middle",
+   "hold": "sha256:hook",
+   "layout": "include も下のリポジトリも無い",
+   "outcome": {
+    "rc": 1,
+    "stderr": "rm: cannot remove '<base>/state/dev-workflow/guard-<id>/.work-<name>/zz/q': Permission denied\nERROR [internal] 予期しない失敗(終了コード 1・行 300)\nrm: cannot remove '<base>/state/dev-workflow/guard-<id>/.work-<name>/zz/q': Permission denied\n",
+    "stdout": "",
+    "work": 1
+   },
+   "point": "sha256:hook",
+   "runs": 6,
+   "scenario": "hooks",
+   "signal": "INT",
+   "signal_number": 2,
+   "sub": "compare",
+   "tool": "sha256sum"
+  },
+  {
+   "call": 20,
+   "end": "middle",
+   "hold": "sha256:hook",
+   "layout": "include も下のリポジトリも無い",
+   "outcome": {
+    "rc": 1,
+    "stderr": "rm: cannot remove '<base>/state/dev-workflow/guard-<id>/.work-<name>/zz/q': Permission denied\nERROR [internal] 予期しない失敗(終了コード 1・行 300)\nrm: cannot remove '<base>/state/dev-workflow/guard-<id>/.work-<name>/zz/q': Permission denied\n",
+    "stdout": "",
+    "work": 1
+   },
+   "point": "sha256:hook",
+   "runs": 6,
+   "scenario": "hooks",
+   "signal": "HUP",
+   "signal_number": 1,
+   "sub": "compare",
+   "tool": "sha256sum"
+  },
+  {
+   "call": 20,
+   "end": "middle",
+   "hold": "sha256:hook",
+   "layout": "include も下のリポジトリも無い",
+   "outcome": {
+    "rc": -10,
+    "stderr": "rm: cannot remove '<base>/state/dev-workflow/guard-<id>/.work-<name>/zz/q': Permission denied\nERROR [internal] 予期しない失敗(終了コード 1・行 300)\n",
+    "stdout": "",
+    "work": 1
+   },
+   "point": "sha256:hook",
+   "runs": 6,
+   "scenario": "hooks",
+   "signal": "USR1",
+   "signal_number": 10,
+   "sub": "compare",
+   "tool": "sha256sum"
+  },
+  {
+   "call": 20,
+   "end": "middle",
+   "hold": "sha256:hook",
+   "layout": "include も下のリポジトリも無い",
+   "outcome": {
+    "rc": -14,
+    "stderr": "rm: cannot remove '<base>/state/dev-workflow/guard-<id>/.work-<name>/zz/q': Permission denied\nERROR [internal] 予期しない失敗(終了コード 1・行 300)\n",
+    "stdout": "",
+    "work": 1
+   },
+   "point": "sha256:hook",
+   "runs": 6,
+   "scenario": "hooks",
+   "signal": "ALRM",
+   "signal_number": 14,
+   "sub": "compare",
+   "tool": "sha256sum"
+  },
+  {
+   "call": 1,
+   "end": "exit",
+   "hold": "sha256:hook",
+   "layout": "include も下のリポジトリも無い",
+   "outcome": {
+    "rc": 1,
+    "stderr": "ERROR [hooks-changed] hooks が起動前から変わっている(以後の git を実行しない)\nrm: cannot remove '<base>/state/dev-workflow/guard-<id>/.work-<name>/zz/q': Permission denied\nrm: cannot remove '<base>/state/dev-workflow/guard-<id>/.work-<name>/zz/q': Permission denied\nimplement-guard.sh: line 1: pop_var_context: head of shell_variables not a function context\n",
+    "stdout": "RESULT=incomparable\nWORKTREE_CHANGED=unknown\nGITMETA_CHANGED=yes\nREASON=hooks-changed\nGIT_SKIPPED=yes\nCHANGE=hooks\t<base>/repo/.git/hooks/added\n",
+    "work": 1
+   },
+   "point": "rm-work",
+   "runs": 6,
+   "scenario": "hooks",
+   "signal": "TERM",
+   "signal_number": 15,
+   "sub": "compare",
+   "tool": "rm"
+  },
+  {
+   "call": 1,
+   "end": "exit",
+   "hold": "sha256:hook",
+   "layout": "include も下のリポジトリも無い",
+   "outcome": {
+    "rc": 1,
+    "stderr": "ERROR [hooks-changed] hooks が起動前から変わっている(以後の git を実行しない)\nrm: cannot remove '<base>/state/dev-workflow/guard-<id>/.work-<name>/zz/q': Permission denied\nrm: cannot remove '<base>/state/dev-workflow/guard-<id>/.work-<name>/zz/q': Permission denied\nimplement-guard.sh: line 1: pop_var_context: head of shell_variables not a function context\n",
+    "stdout": "RESULT=incomparable\nWORKTREE_CHANGED=unknown\nGITMETA_CHANGED=yes\nREASON=hooks-changed\nGIT_SKIPPED=yes\nCHANGE=hooks\t<base>/repo/.git/hooks/added\n",
+    "work": 1
+   },
+   "point": "rm-work",
+   "runs": 6,
+   "scenario": "hooks",
+   "signal": "INT",
+   "signal_number": 2,
+   "sub": "compare",
+   "tool": "rm"
+  },
+  {
+   "call": 1,
+   "end": "exit",
+   "hold": "sha256:hook",
+   "layout": "include も下のリポジトリも無い",
+   "outcome": {
+    "rc": 1,
+    "stderr": "ERROR [hooks-changed] hooks が起動前から変わっている(以後の git を実行しない)\nrm: cannot remove '<base>/state/dev-workflow/guard-<id>/.work-<name>/zz/q': Permission denied\nrm: cannot remove '<base>/state/dev-workflow/guard-<id>/.work-<name>/zz/q': Permission denied\nimplement-guard.sh: line 1: pop_var_context: head of shell_variables not a function context\n",
+    "stdout": "RESULT=incomparable\nWORKTREE_CHANGED=unknown\nGITMETA_CHANGED=yes\nREASON=hooks-changed\nGIT_SKIPPED=yes\nCHANGE=hooks\t<base>/repo/.git/hooks/added\n",
+    "work": 1
+   },
+   "point": "rm-work",
+   "runs": 6,
+   "scenario": "hooks",
+   "signal": "HUP",
+   "signal_number": 1,
+   "sub": "compare",
+   "tool": "rm"
+  },
+  {
+   "call": 1,
+   "end": "exit",
+   "hold": "sha256:hook",
+   "layout": "include も下のリポジトリも無い",
+   "outcome": {
+    "rc": -10,
+    "stderr": "ERROR [hooks-changed] hooks が起動前から変わっている(以後の git を実行しない)\nrm: cannot remove '<base>/state/dev-workflow/guard-<id>/.work-<name>/zz/q': Permission denied\n",
+    "stdout": "RESULT=incomparable\nWORKTREE_CHANGED=unknown\nGITMETA_CHANGED=yes\nREASON=hooks-changed\nGIT_SKIPPED=yes\nCHANGE=hooks\t<base>/repo/.git/hooks/added\n",
+    "work": 1
+   },
+   "point": "rm-work",
+   "runs": 6,
+   "scenario": "hooks",
+   "signal": "USR1",
+   "signal_number": 10,
+   "sub": "compare",
+   "tool": "rm"
+  },
+  {
+   "call": 1,
+   "end": "exit",
+   "hold": "sha256:hook",
+   "layout": "include も下のリポジトリも無い",
+   "outcome": {
+    "rc": -14,
+    "stderr": "ERROR [hooks-changed] hooks が起動前から変わっている(以後の git を実行しない)\nrm: cannot remove '<base>/state/dev-workflow/guard-<id>/.work-<name>/zz/q': Permission denied\n",
+    "stdout": "RESULT=incomparable\nWORKTREE_CHANGED=unknown\nGITMETA_CHANGED=yes\nREASON=hooks-changed\nGIT_SKIPPED=yes\nCHANGE=hooks\t<base>/repo/.git/hooks/added\n",
+    "work": 1
+   },
+   "point": "rm-work",
+   "runs": 6,
+   "scenario": "hooks",
+   "signal": "ALRM",
+   "signal_number": 14,
+   "sub": "compare",
+   "tool": "rm"
+  }
+ ],
+ "roots": [
+  {
+   "outcome": {
+    "rc": 0,
+    "stderr": "implement-guard.sh: line 1339: 08: value too great for base (error token is \"08\")\n",
+    "stdout": "",
+    "work": 0
+   },
+   "pair": "08:08",
+   "sub": "config-check"
+  },
+  {
+   "outcome": {
+    "rc": 0,
+    "stderr": "implement-guard.sh: line 1339: 08: value too great for base (error token is \"08\")\n",
+    "stdout": "",
+    "work": 0
+   },
+   "pair": "08:08",
+   "sub": "compare"
+  },
+  {
+   "outcome": {
+    "rc": 1,
+    "stderr": "implement-guard.sh: line 1339: CTX_GD[$id]: unbound variable\n",
+    "stdout": "",
+    "work": 0
+   },
+   "pair": "5:5",
+   "sub": "config-check"
+  },
+  {
+   "outcome": {
+    "rc": 1,
+    "stderr": "implement-guard.sh: line 1339: CTX_GD[$id]: unbound variable\n",
+    "stdout": "",
+    "work": 0
+   },
+   "pair": "5:5",
+   "sub": "compare"
+  },
+  {
+   "outcome": {
+    "rc": 0,
+    "stderr": "implement-guard.sh: line 1343: 0:0: syntax error in expression (error token is \":0\")\n",
+    "stdout": "",
+    "work": 0
+   },
+   "pair": "0:0:0",
+   "sub": "config-check"
+  },
+  {
+   "outcome": {
+    "rc": 0,
+    "stderr": "implement-guard.sh: line 1343: 0:0: syntax error in expression (error token is \":0\")\n",
+    "stdout": "",
+    "work": 0
+   },
+   "pair": "0:0:0",
+   "sub": "compare"
+  },
+  {
+   "outcome": {
+    "rc": 1,
+    "stderr": "implement-guard.sh: line 1339: CTX_GD[$id]: unbound variable\n",
+    "stdout": "",
+    "work": 0
+   },
+   "pair": "010:010",
+   "sub": "config-check"
+  },
+  {
+   "outcome": {
+    "rc": 1,
+    "stderr": "implement-guard.sh: line 1339: CTX_GD[$id]: unbound variable\n",
+    "stdout": "",
+    "work": 0
+   },
+   "pair": "010:010",
+   "sub": "compare"
+  },
+  {
+   "outcome": {
+    "rc": 0,
+    "stderr": "",
+    "stdout": "CONFIG=same\nGIT_SKIPPED=no\n",
+    "work": 0
+   },
+   "pair": "18446744073709551616:18446744073709551616",
+   "sub": "config-check"
+  },
+  {
+   "outcome": {
+    "rc": 0,
+    "stderr": "",
+    "stdout": "RESULT=normal\nWORKTREE_CHANGED=no\nGITMETA_CHANGED=no\n",
+    "work": 0
+   },
+   "pair": "18446744073709551616:18446744073709551616",
+   "sub": "compare"
+  }
+ ],
+ "schema": 1
+}

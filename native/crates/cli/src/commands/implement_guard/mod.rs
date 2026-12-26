@@ -1,8 +1,9 @@
 //! S3I-A: `implement-guard.sh`(以下「旧版」。sha256 `b958cc12…`)のうち、Git を呼ばない部分の内部部品。
 //! 製品のコマンド登録には接続しない(検査専用入口 `implement_guard_contract` だけが呼ぶ)。
-//! `take` の本体は S3I-B #475 で移した(`take` とその下のモジュール)。`config-check`・`compare` の本体は
-//! S3I-C #476 で移す。検査専用入口は、記録の読み取りまで通った `config-check`・`compare` を、境界の印
-//! (stderr の `ERROR [s3i-a-boundary] …` と終了値 99)で止める。
+//! `take` の本体は S3I-B #475 で移した(`take` とその下のモジュール)。`config-check` の全部と、`compare` の
+//! Git を呼ぶ前の照合は S3I-C #476 で移した(`config_check`・`hooks_config`・`config_origins::verify`)。
+//! `compare` の取り直しと判定は S3I-C2 で移す。検査専用入口は、照合が同じだった `compare` を、境界の印
+//! (stderr の `ERROR [s3i-c-boundary] …` と終了値 99)で止める。
 //!
 //! # 旧版の関数との対応
 //!
@@ -30,7 +31,10 @@
 //! | `name_absent` :2362-2372・`owner_mark_of` | `cleanup::name_absent`・`cleanup::owner_mark_of` |
 //! | `remove_owner_mark` :2521-2543 | `cleanup::remove_owner_mark` |
 //! | `emit_incomparable` :2677-2686 | `state::emit_incomparable` |
-//! | `cmd_config_check` :2714-2720・`cmd_compare` :2877-2885 | `boundary_after_meta` |
+//! | `check_hooks_config` :2687-2713・`fs_meta_filter`・`diff_fs_meta` :1999-2046 | `hooks_config`(行を作る `fs_meta_lines` は `snapshot`) |
+//! | `load_config_plan_roots`・`rebuild_config_plan` :926-966・`context_load` :1303-1331・`check_context_plan` :1392-1404・`verify_config_origins`・`check_config_origins` :1908-1942 | `config_origins::verify`(記録の行との比べは `config_origins::walk`) |
+//! | `cmd_config_check` :2714-2742 | `config_check::config_check` |
+//! | `cmd_compare` :2877-2886(`check_hooks_config` が戻るまで) | `config_check::compare` |
 //! | `cmd_taskmd_diff` :2928-2975 | `taskmd_diff::run` |
 //! | `restore_fail`・`cmd_restore_taskmd` :2977-3038 | `restore::run`(exec の先は R4R の部品) |
 //! | `cmd_cleanup` :3041-3053 | `cleanup::run`(`rm -rf` は `cleanup::remove_tree`) |
@@ -40,8 +44,10 @@ pub mod args;
 pub mod base;
 pub mod childenv;
 pub mod cleanup;
+pub mod config_check;
 pub mod config_origins;
 pub mod git;
+pub mod hooks_config;
 pub mod meta;
 pub mod owner;
 pub mod paths;
@@ -61,6 +67,8 @@ mod tests;
 pub mod text;
 pub mod untracked;
 pub mod vars;
+#[cfg(test)]
+mod verify_tests;
 
 use args::Args;
 use childenv::Startup;
@@ -96,33 +104,6 @@ pub fn prelude(shell: &mut Shell, context: &mut Context) -> Flow<()> {
 /// `resolve_stat` の地点(Rust は道具を使わないので確かめない)。
 pub fn prelude_tools(shell: &mut Shell) -> Flow<()> {
     shell.tool_point("resolve-stat")
-}
-
-/// 境界の印(検査専用入口だけの動き)。`WORK` は EXIT の罠で消す。
-fn boundary(shell: &mut Shell, sub: Sub) -> Exit {
-    let mut text = b"ERROR [s3i-a-boundary] ".to_vec();
-    text.extend_from_slice(sub.name());
-    text.extend_from_slice(" の本体は S3I-B・S3I-C で移す".as_bytes());
-    shell.boundary_message(&text);
-    shell.finish(99)
-}
-
-/// `config-check`・`compare`: `load_meta` までを旧版と同じに行い、境界で止める。
-fn boundary_after_meta(shell: &mut Shell, context: &mut Context, sub: Sub) -> Flow<()> {
-    prelude(shell, context)?;
-    let checked = state::open_state(
-        shell,
-        &context.args.state,
-        &context.places,
-        &context.excluded,
-        &context.args.manifest_sha256,
-        &context.args.snapshot_sha256,
-    )?;
-    let state = checked.state.clone();
-    context.checked = Some(checked);
-    state::make_work(shell, &state)?;
-    meta::load_meta(shell, &state, &context.args.cwd)?;
-    Err(boundary(shell, sub))
 }
 
 /// bash の起動時の警告(この順。基準の容器の bash 5.2.21 で測った)。
@@ -305,15 +286,19 @@ fn entry(argv: &[OsString], setup: impl FnOnce(&mut Shell)) -> u8 {
 fn run(shell: &mut Shell, context: &mut Context, argv: &[OsString]) -> Flow<u8> {
     let (sub, args) = args::parse(shell, argv)?;
     context.args = args;
+    if matches!(sub, Sub::ConfigCheck | Sub::Compare) {
+        let _ = os::wait_for_children();
+    }
     match sub {
         Sub::Take => {
             take::run(shell, context)?;
             Ok(0)
         }
-        Sub::ConfigCheck | Sub::Compare => {
-            boundary_after_meta(shell, context, sub)?;
-            Ok(0)
+        Sub::ConfigCheck => {
+            config_check::config_check(shell, context)?;
+            Err(shell.finish(0))
         }
+        Sub::Compare => Err(config_check::compare(shell, context)),
         Sub::TaskmdDiff => {
             taskmd_diff::run(shell, context)?;
             Err(shell.finish(0))

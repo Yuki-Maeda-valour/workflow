@@ -1115,6 +1115,44 @@ def implement_guard_take_universal(name, downloads, work):
     implement_guard_take_probe(fixture, "signed")
 
 
+# S3I-C(#476)の config-check と compare の比較も、別のジョブ(implement-guard-compare・
+# implement-guard-compare-universal)で流す。Linux は範囲 full で strace の確かめを必須にし、Mac は範囲 mac で流す。
+IMPLEMENT_GUARD_COMPARE_UNIVERSAL_PLATFORMS = ("macos-x86_64", "macos-arm64")
+# 比較 1 回の上限(秒)。ジョブの上限(60 分と 20 分)より先に効く。
+IMPLEMENT_GUARD_COMPARE_TIMEOUT = 3000
+IMPLEMENT_GUARD_COMPARE_UNIVERSAL_TIMEOUT = 900
+
+
+def implement_guard_compare_probe(fixture, scope, require_strace=False):
+    """check_implement_guard_compare.py の比較を必須で流す。結果の行は CI の記録に残る。"""
+    args = [sys.executable, "-B", ROOT / "native/ci/check_implement_guard_compare.py", "--fixture", fixture, "--scope", scope]
+    if require_strace:
+        args.append("--require-strace")
+    run(args, timeout=IMPLEMENT_GUARD_COMPARE_UNIVERSAL_TIMEOUT if scope == "signed" else IMPLEMENT_GUARD_COMPARE_TIMEOUT)
+
+
+def implement_guard_compare(name, downloads, work):
+    """build の tar を受け取り、2 本が同じことを確かめてから、1 本目の implement_guard_contract で config-check と compare を比較する。"""
+    target_config(name)
+    folder, _ = extract_build(name, downloads, work)
+    same_builds(folder, "implement_guard_contract")
+    linux = name.startswith("linux-")
+    implement_guard_compare_probe(folder / "1" / "implement_guard_contract", "full" if linux else "mac", require_strace=linux)
+
+
+def implement_guard_compare_universal(name, downloads, work):
+    """署名後の Mac の tar を受け取り、署名と CPU を確かめてから、範囲 signed で config-check と compare を比較する。"""
+    if name not in IMPLEMENT_GUARD_COMPARE_UNIVERSAL_PLATFORMS:
+        raise ValueError("implement-guard-compare-universal は Mac の 2 機種で実行してください")
+    target_config(name)
+    folder, _ = extract_universal(downloads, work)
+    fixture = folder / "implement_guard_contract"
+    run(["codesign", "--verify", "--strict", "--verbose=2", fixture])
+    if sorted(run(["lipo", "-archs", fixture], capture=True).split()) != ["arm64", "x86_64"]:
+        raise ValueError("Mac の最終ファイルの CPU が違います")
+    implement_guard_compare_probe(fixture, "signed")
+
+
 # R4X-1(#545)の比較も、build と verify-universal の時間の枠に入らないので、別のジョブで流す。
 IMPLEMENT_AGENT_UNIVERSAL_PLATFORMS = ("macos-x86_64", "macos-arm64")
 # 比較器が Linux の範囲 full で使う道具: 日本語の包み(bash・coreutils・libc の翻訳ファイル)と strace。
@@ -1426,7 +1464,7 @@ def r4q(name, work):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=("prepare", "build", "reproduce", "combine", "verify-universal", "package", "test", "r4u", "r4d1", "r4e", "r4e-universal", "implement-guard", "implement-guard-universal", "r4g", "r4g-universal", "s3d", "s3d-universal", "r4a-rest", "r4a-rest-universal", "r4c", "r4c-universal", "s2e", "s2e-universal", "r4d3", "r4d2", "r4d2b", "r4h", "r4h-universal", "d2", "d2-universal", "implement-agent", "implement-agent-universal", "r4j", "implement-guard-take", "implement-guard-take-universal", "r4q"))
+    parser.add_argument("command", choices=("prepare", "build", "reproduce", "combine", "verify-universal", "package", "test", "r4u", "r4d1", "r4e", "r4e-universal", "implement-guard", "implement-guard-universal", "r4g", "r4g-universal", "s3d", "s3d-universal", "r4a-rest", "r4a-rest-universal", "r4c", "r4c-universal", "s2e", "s2e-universal", "r4d3", "r4d2", "r4d2b", "r4h", "r4h-universal", "d2", "d2-universal", "implement-agent", "implement-agent-universal", "r4j", "implement-guard-take", "implement-guard-take-universal", "r4q", "implement-guard-compare", "implement-guard-compare-universal"))
     parser.add_argument("--platform", choices=TARGETS)
     parser.add_argument("--downloads", type=Path)
     args = parser.parse_args()
@@ -1442,6 +1480,8 @@ def main():
         if args.command in ("s3d", "s3d-universal") and not args.platform:
             parser.error("--platform が必要です")
         if args.command in ("r4h", "r4h-universal") and not args.platform:
+            parser.error("--platform が必要です")
+        if args.command in ("implement-guard-compare", "implement-guard-compare-universal") and not args.platform:
             parser.error("--platform が必要です")
         if args.command == "prepare":
             prepare(args.platform)
@@ -1507,6 +1547,10 @@ def main():
             implement_guard_take(args.platform, downloads, work)
         elif args.command == "implement-guard-take-universal":
             implement_guard_take_universal(args.platform, downloads, work)
+        elif args.command == "implement-guard-compare":
+            implement_guard_compare(args.platform, downloads, work)
+        elif args.command == "implement-guard-compare-universal":
+            implement_guard_compare_universal(args.platform, downloads, work)
         elif args.command == "r4d3":
             r4d3(args.platform, work)
         elif args.command == "r4h":

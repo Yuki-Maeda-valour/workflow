@@ -22,7 +22,7 @@ use std::sync::Mutex;
 
 static SERIAL: Mutex<()> = Mutex::new(());
 
-fn serial() -> std::sync::MutexGuard<'static, ()> {
+pub(super) fn serial() -> std::sync::MutexGuard<'static, ()> {
     SERIAL
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -298,7 +298,7 @@ fn child_environment_follows_bash_import_rules() {
 
 /// 偽の書き込み先。fd ごとに書けたバイト列と、`write` ごとの結果の予定を持つ。
 #[derive(Default)]
-struct Fake {
+pub(super) struct Fake {
     written: [Vec<u8>; 3],
     calls: Vec<(i32, Vec<u8>)>,
     plan: VecDeque<(i32, Option<i32>)>,
@@ -334,7 +334,7 @@ impl Io for FakeIo {
     }
 }
 
-fn fake_shell(sub: Sub) -> (Shell, Rc<RefCell<Fake>>) {
+pub(super) fn fake_shell(sub: Sub) -> (Shell, Rc<RefCell<Fake>>) {
     let fake = Rc::new(RefCell::new(Fake {
         blksize: 4096,
         ..Fake::default()
@@ -543,9 +543,9 @@ const EXPECTED_OLD: &str =
     include_str!("../../../../../ci/implement_guard_fixtures/expected_old.json");
 
 /// 単体テストの配置(旧版の take の記録と同じ形の最小の記録を、ファイルで作る)。
-struct World {
+pub(super) struct World {
     base: std::path::PathBuf,
-    repo: Vec<u8>,
+    pub(super) repo: Vec<u8>,
     xdg: Vec<u8>,
     state: Vec<u8>,
     real: Vec<u8>,
@@ -577,7 +577,7 @@ fn sha_hex(data: &[u8]) -> String {
 
 static WORLDS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
-fn make_world() -> World {
+pub(super) fn make_world() -> World {
     use std::os::unix::fs::{MetadataExt, PermissionsExt};
     let home = std::env::var_os("HOME").expect("HOME");
     let n = WORLDS.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
@@ -684,7 +684,7 @@ fn make_world() -> World {
     }
 }
 
-fn context_for(world: &World) -> super::Context {
+pub(super) fn context_for(world: &World) -> super::Context {
     let mut context = super::Context::default();
     context.args.cwd = world.repo.clone();
     context.args.state = world.state.clone();

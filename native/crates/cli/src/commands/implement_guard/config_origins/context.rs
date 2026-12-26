@@ -2,12 +2,13 @@
 //! git の順は、bash の連想配列の並びで決まる(`assoc`)。
 use super::super::git::{Form, Launch, Out};
 use super::super::paths;
-use super::super::shell::{Flow, Part};
+use super::super::shell::{Flow, Part, Sub};
 use super::super::sites;
 use super::super::take::{DIFF_CFG, GIT_PRE, Take, argv};
 use super::super::text::path_field;
 use super::assoc::Assoc;
 use super::budget::{CONFIG_FILE_LIMIT, sat_add, sat_mul};
+use super::verify::{Subscript, subscript};
 use super::{Ctx, Kind};
 
 fn read_nul_fields(data: &[u8]) -> Vec<Vec<u8>> {
@@ -59,11 +60,11 @@ fn bad_name(name: &[u8]) -> bool {
 }
 
 impl Take<'_> {
-    fn ctx(&self, id: usize) -> Ctx {
+    pub(super) fn ctx(&self, id: usize) -> Ctx {
         self.config.ctx.list.get(id).cloned().unwrap_or_default()
     }
 
-    fn ctx_mut(&mut self, id: usize) -> Option<&mut Ctx> {
+    pub(super) fn ctx_mut(&mut self, id: usize) -> Option<&mut Ctx> {
         self.config.ctx.list.get_mut(id)
     }
 
@@ -87,7 +88,7 @@ impl Take<'_> {
     }
 
     /// `context_new` :1217-1225。新しい id。
-    fn context_new(
+    pub(super) fn context_new(
         &mut self,
         wt: &[u8],
         gd: &[u8],
@@ -119,6 +120,7 @@ impl Take<'_> {
             held_head: b"-".to_vec(),
             head: b"-".to_vec(),
             msize: 0,
+            msize_bad: None,
             msource: b"none".to_vec(),
             moid: b"-".to_vec(),
             mhash: b"-".to_vec(),
@@ -546,7 +548,13 @@ impl Take<'_> {
 
     /// `selector_git` の結果のファイルを読む(`$(cat …)`)。
     fn selector_cat(&mut self, file: &[u8], label: &str) -> Flow<Option<Vec<u8>>> {
-        self.cat_substitution(sites::MODULES_CAT.line, file, label)
+        // 警告の行番号。take は S3I-B の動き(3 か所とも blob-type の行)のまま変えない。
+        let site = match label {
+            "blob-size" if self.shell.sub != Some(Sub::Take) => sites::MODULES_SIZE_CAT,
+            "context-head" if self.shell.sub != Some(Sub::Take) => sites::SELECT_HEAD_CAT,
+            _ => sites::MODULES_CAT,
+        };
+        self.cat_substitution(site.line, file, label)
     }
 
     /// `context_modules` :1157-1216。
@@ -588,9 +596,17 @@ impl Take<'_> {
         mut file: Vec<u8>,
     ) -> Flow<bool> {
         let ctx = self.ctx(id);
-        self.set("oldsource", &ctx.msource);
-        self.set("oldoid", &ctx.moid);
-        self.set("oldhash", &ctx.mhash);
+        // `${CTX_MSOURCE[$id]:-none}`・`${CTX_MOID[$id]:--}`・`${CTX_MHASH[$id]:--}`
+        let or = |value: &[u8], empty: &[u8]| -> Vec<u8> {
+            let chosen = if value.is_empty() { empty } else { value };
+            chosen.to_vec()
+        };
+        let oldsource = or(&ctx.msource, b"none");
+        let oldoid = or(&ctx.moid, b"-");
+        let oldhash = or(&ctx.mhash, b"-");
+        self.set("oldsource", &oldsource);
+        self.set("oldoid", &oldoid);
+        self.set("oldhash", &oldhash);
         self.config.module_name.clear();
         let stage_data = std::fs::read(std::path::Path::new(
             <std::ffi::OsStr as std::os::unix::ffi::OsStrExt>::from_bytes(stage_file),
@@ -621,6 +637,7 @@ impl Take<'_> {
             |take: &mut Take<'_>, size: u64, source: &[u8], oid: &[u8], hash: &[u8]| {
                 if let Some(ctx) = take.ctx_mut(id) {
                     ctx.msize = size;
+                    ctx.msize_bad = None;
                     ctx.msource = source.to_vec();
                     ctx.moid = oid.to_vec();
                     ctx.mhash = hash.to_vec();
@@ -672,6 +689,10 @@ impl Take<'_> {
         let size: u64;
         let hash: Vec<u8>;
         if source == b"blob" {
+            if self.config.select_compare && (oldsource != b"blob" || oldoid != oid) {
+                self.set_origin_changed([ctx.wt.as_slice(), b"/.gitmodules"].concat());
+                return Ok(false);
+            }
             if !hex_only(&oid) {
                 return Ok(false);
             }
@@ -728,6 +749,10 @@ impl Take<'_> {
             let Some(digest) = self.sha256_file(&file, "module-blob")? else {
                 return Ok(false);
             };
+            if self.config.select_compare && oldhash != digest {
+                self.set_origin_changed([ctx.wt.as_slice(), b"/.gitmodules"].concat());
+                return Ok(false);
+            }
             hash = digest;
         } else {
             if !(paths::is_file(&file) && paths::readable(&file)) {
@@ -811,7 +836,7 @@ impl Take<'_> {
     }
 
     /// `context_select` :1226-1286。
-    fn context_select(&mut self, id: usize) -> Flow<bool> {
+    pub(super) fn context_select(&mut self, id: usize) -> Flow<bool> {
         // local id="$1" row path meta mode oid stage head rc=0 tree out held wt child name i
         // local -A paths=() gitlinks=()
         self.vars.enter();
@@ -864,6 +889,10 @@ impl Take<'_> {
         }
         if let Some(ctx) = self.ctx_mut(id) {
             ctx.head.clone_from(&head);
+        }
+        if !self.config.select_compare
+            && let Some(ctx) = self.ctx_mut(id)
+        {
             ctx.held_head.clone_from(&head);
         }
         let tree = [work.as_slice(), format!("/context-{id}-tree.z").as_bytes()].concat();
@@ -900,30 +929,55 @@ impl Take<'_> {
             }
         }
         self.vars.mark();
-        // current と held の木(held は take では current と同じなので飛ばす)。
-        let tree_data = std::fs::read(std::path::Path::new(
-            <std::ffi::OsStr as std::os::unix::ffi::OsStrExt>::from_bytes(&tree),
-        ))
-        .unwrap_or_default();
-        self.set("i", "current");
-        for row in read_nul_fields(&tree_data) {
-            let Some(tab) = row.iter().position(|b| *b == b'\t') else {
-                return Ok(false);
+        // current と held の木(held が current と同じなら飛ばす。take では常に同じ)。
+        for which in ["current", "held"] {
+            self.set("i", which);
+            let source = if which == "current" {
+                tree.clone()
+            } else {
+                let held = self.ctx(id).held_head;
+                self.set("held", &held);
+                if held == b"-" || held == head {
+                    continue;
+                }
+                let out = [
+                    work.as_slice(),
+                    format!("/context-{id}-held-tree.z").as_bytes(),
+                ]
+                .concat();
+                self.set("out", &out);
+                let rest = vec![b"ls-tree".to_vec(), b"-r".to_vec(), b"-z".to_vec(), held];
+                if self.selector_git(&out, 0, rest)? != 0 {
+                    return Ok(false);
+                }
+                out
             };
-            let meta = row.get(..tab).unwrap_or_default().to_vec();
-            let path = row.get(tab + 1..).unwrap_or_default().to_vec();
-            let (mode, _, _) = split3(&meta);
-            paths_map.insert(&[b":".as_slice(), path.as_slice()].concat(), path.clone());
-            if mode == b"160000" {
-                gitlinks.insert(path);
+            let tree_data = std::fs::read(std::path::Path::new(
+                <std::ffi::OsStr as std::os::unix::ffi::OsStrExt>::from_bytes(&source),
+            ))
+            .unwrap_or_default();
+            for row in read_nul_fields(&tree_data) {
+                let Some(tab) = row.iter().position(|b| *b == b'\t') else {
+                    return Ok(false);
+                };
+                let meta = row.get(..tab).unwrap_or_default().to_vec();
+                let path = row.get(tab + 1..).unwrap_or_default().to_vec();
+                let (mode, _, _) = split3(&meta);
+                paths_map.insert(&[b":".as_slice(), path.as_slice()].concat(), path.clone());
+                if mode == b"160000" {
+                    gitlinks.insert(path);
+                }
             }
+            self.vars.mark();
         }
-        self.vars.mark();
-        self.set("i", "held");
         // take: worktree の .gitmodules を通常の候補へ入れる。
-        let gitmodules = [self.ctx(id).wt.as_slice(), b"/.gitmodules"].concat();
-        if !self.config.enqueue_admin_candidate(&gitmodules) || !self.drain_context_candidates()? {
-            return Ok(false);
+        if !self.config.select_compare {
+            let gitmodules = [self.ctx(id).wt.as_slice(), b"/.gitmodules"].concat();
+            if !self.config.enqueue_admin_candidate(&gitmodules)
+                || !self.drain_context_candidates()?
+            {
+                return Ok(false);
+            }
         }
         if !self.context_modules(id, &stage_out, &tree)? {
             return Ok(false);
@@ -962,6 +1016,10 @@ impl Take<'_> {
             let child = match self.config.ctx.by_wt.get(&wt).copied() {
                 Some(child) => child,
                 None => {
+                    if self.config.select_compare {
+                        self.set_origin_changed([wt.as_slice(), b"/.git"].concat());
+                        return Ok(false);
+                    }
                     let name = self
                         .config
                         .module_name
@@ -1103,8 +1161,36 @@ impl Take<'_> {
         Ok(true)
     }
 
+    /// `ORIGIN_CHANGED=…`。
+    pub(super) fn set_origin_changed(&mut self, value: Vec<u8>) {
+        self.set("ORIGIN_CHANGED", &value);
+        self.g.origin_changed = value;
+    }
+
+    /// `${CTX_GD[$id]}` の添え字。旧版が止まる形なら、同じ文を出して同じ終わり方をする
+    /// (記録の `root` の行の字面は、数字とコロンだけなら何でも通る)。
+    fn plan_subscript(&mut self, site: sites::Site, text: &[u8], shown: &str) -> Flow<usize> {
+        match subscript(text, self.config.ctx.list.len()) {
+            Subscript::Index(index) => Ok(index),
+            Subscript::Unbound => {
+                Err(self.fatal(site, format!("{shown}: unbound variable").as_bytes(), 1))
+            }
+            Subscript::Bad => Err(self.fatal(site, b"CTX_GD: bad array subscript", 1)),
+            Subscript::Base(token) => Err(self.arithmetic_error(site, &token, &token)),
+            Subscript::Syntax { operand, token } => {
+                let message: &[u8] = if operand {
+                    b": syntax error: operand expected (error token is \""
+                } else {
+                    b": syntax error in expression (error token is \""
+                };
+                let text = [text, message, &token, b"\")"].concat();
+                Err(self.fatal(site, &text, 0))
+            }
+        }
+    }
+
     /// `context_plan_costs` :1332-1363。
-    fn context_plan_costs(&mut self) -> Flow<bool> {
+    pub(super) fn context_plan_costs(&mut self) -> Flow<bool> {
         self.vars.enter();
         self.vars
             .local(&["id", "owner", "pair", "n", "cost", "total", "child"]);
@@ -1132,17 +1218,16 @@ impl Take<'_> {
     fn context_plan_costs_body(&mut self) -> Flow<bool> {
         for (pair, list) in self.config.ctx.root_list.items() {
             self.set("pair", &pair);
-            let colon = pair.iter().position(|b| *b == b':').unwrap_or(0);
-            let id: usize = std::str::from_utf8(pair.get(..colon).unwrap_or_default())
-                .ok()
-                .and_then(|t| t.parse().ok())
-                .unwrap_or(0);
-            let owner: usize = std::str::from_utf8(pair.get(colon + 1..).unwrap_or_default())
-                .ok()
-                .and_then(|t| t.parse().ok())
-                .unwrap_or(0);
-            self.set_num("id", id as u64);
-            self.set_num("owner", owner as u64);
+            // id="${pair%%:*}"; owner="${pair#*:}"(`:` が無ければ、どちらも全部)
+            let (id_text, owner_text) = match pair.iter().position(|b| *b == b':') {
+                Some(colon) => (
+                    pair.get(..colon).unwrap_or_default().to_vec(),
+                    pair.get(colon + 1..).unwrap_or_default().to_vec(),
+                ),
+                None => (pair.clone(), pair.clone()),
+            };
+            self.set("id", &id_text);
+            self.set("owner", &owner_text);
             self.config.roots = list
                 .iter()
                 .map(|n| {
@@ -1154,6 +1239,7 @@ impl Take<'_> {
                         .unwrap_or_default()
                 })
                 .collect();
+            let id = self.plan_subscript(sites::PLAN_COSTS_ID, &id_text, "CTX_GD[$id]")?;
             self.config.gitdir = self.ctx(id).gd;
             self.config.common = self.ctx(id).common;
             let (gd, common) = (self.config.gitdir.clone(), self.config.common.clone());
@@ -1164,7 +1250,9 @@ impl Take<'_> {
             }
             let mut cost = self.config.budget.graph_cost.unwrap_or(0);
             self.set_num("cost", cost);
-            if id != owner {
+            if id_text != owner_text {
+                let owner =
+                    self.plan_subscript(sites::PLAN_COSTS_OWNER, &owner_text, "CTX_GD[$owner]")?;
                 self.config.gitdir = self.ctx(owner).gd;
                 self.config.common = self.ctx(owner).common;
                 let (gd, common) = (self.config.gitdir.clone(), self.config.common.clone());
@@ -1201,6 +1289,9 @@ impl Take<'_> {
                 total = sat_add(total, part);
                 self.config.budget.sat = Some(total);
                 self.set_num("total", total);
+            }
+            if let Some(bad) = self.ctx(id).msize_bad {
+                return Err(self.arithmetic_error(sites::SAT_MUL, &bad, &bad));
             }
             let part = sat_mul(self.ctx(id).msize, 2);
             let value = sat_add(total, part);
@@ -1310,6 +1401,7 @@ impl Take<'_> {
     fn collect_context_plan_body(&mut self) -> Flow<bool> {
         let main_roots = self.config.roots.clone();
         self.context_reset();
+        self.config.select_compare = false;
         self.set("SELECT_MODE", "take");
         let (top, gitdir, common) = (
             self.g.top.clone(),

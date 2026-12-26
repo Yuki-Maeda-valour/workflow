@@ -24,6 +24,10 @@ S3I-B #475(take): 道具のモックか LD_PRELOAD でしか起こせない take
   道具の地点の信号(take が起動する道具の回ごと)は、地点の数が多く 60 分を超えるので、件数と時間の見積もりを
   出すだけにする(--estimate-take-signals。「未測定」として記録する)。
 
+S3I-C #476(config-check・compare の取り直しの前まで): 道具の地点の信号・道具の失敗・root の行の 5 つの形を測り、
+  native/ci/implement_guard_compare_fixtures/ に固定する(--write-compare・--check-compare。--rust-test-binary に、Rust の
+  単体テストの実行物を渡す)。
+
 使い方(手元の基準の容器。CI では流さない):
   1. 規則の 2 通りを書き出す: Rust の単体テスト
      `S3IA_EXPORT_RULE_OUTCOMES=<rules.json> cargo test --locked -p dev-workflow-cli --example
@@ -46,6 +50,7 @@ import stat as stat_module
 import subprocess
 import sys
 import time
+from concurrent.futures import ThreadPoolExecutor
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -1485,6 +1490,465 @@ def compare_measurement(fixed, data, notes=None):
     return problems
 
 
+# ---- S3I-C #476: config-check と compare(取り直しの前まで)の、旧版だけが起動する道具の地点 ----
+#
+# 信号: S3I-B と同じ 2 配置で、旧版の行ごとに最初の 1 回だけ道具を止め、TERM・INT・HUP を送って 6 回測る(Rust の
+# 結果が出なければ 30 回まで)。compare は、取り直し(retake_elements)の前までの行だけを測る。hooks の違いの場面は、
+# 同じ場面の無い行(hooks の違いで初めて通る行)だけを足す。記録は旧版の take で 1 回だけ作り、読み手を何度も流す。
+# 道具の失敗: 同じ対応づけで、決めた地点の道具だけを失敗させる。root の行の 5 つの形も、ここで測って固定する。
+
+COMPARE_FIXTURES = HERE / 'implement_guard_compare_fixtures'
+COMPARE_EXPECTED = COMPARE_FIXTURES / 'expected_old_compare.json'
+COMPARE_SIGNAL_EXPECTED = COMPARE_FIXTURES / 'expected_old_compare_signals.json'
+COMPARE_CHILD = 'implement_guard::verify_tests::reader_child'
+COMPARE_POINT_CLASS = dict(TAKE_POINT_CLASS, sha256sum=('sha256',), cat=('cat',), stat=('stat', 'resolve-stat'),
+                           find=('find-hooks',), sort=('find-hooks',))
+COMPARE_SCENES = (('config-check', 'same'), ('compare', 'same'), ('compare', 'hooks'))
+COMPARE_JOBS = 6
+COMPARE_FAULTS = (
+    # (名前, サブコマンド, 場面, 旧版の起こし方, Rust の差し込み点, errno)
+    # 起こし方: ('nth', Rust の道具の地点の名前) はその地点の最初の回の道具だけを、何も出さずに終了値 1 で終わらせる。
+    # ('preload', 操作, 道具) は LD_PRELOAD で道具のシステムコールだけを失敗させる(道具の文も旧版のまま出る)。
+    ('作業用のフォルダの mktemp が EACCES', 'config-check', 'same', ('preload', 'mkdir:.work-', 'mktemp'), 'fail:mktemp', 13),
+    ('作業用のフォルダの mktemp が EACCES', 'compare', 'same', ('preload', 'mkdir:.work-', 'mktemp'), 'fail:mktemp', 13),
+    ('終わりの rm の rmdir が EACCES(同じ)', 'config-check', 'same', ('preload', 'rmdir:.work-', 'rm'),
+     'fail:rm-rmdir:.work-*#0', 13),
+    ('終わりの rm の rmdir が EACCES(hooks の違い)', 'compare', 'hooks', ('preload', 'rmdir:.work-', 'rm'),
+     'fail:rm-rmdir:.work-*#0', 13),
+    ('mkfifo が失敗する', 'config-check', 'same', ('nth', 'mkfifo'), 'fail:mkfifo', 5),
+    ('mkfifo が失敗する', 'compare', 'same', ('nth', 'mkfifo'), 'fail:mkfifo', 5),
+    ('候補の stat が失敗する', 'config-check', 'same', ('nth', 'stat-identity:candidate'), 'fail:stat:candidate', 5),
+    ('候補の sha256sum が失敗する', 'config-check', 'same', ('nth', 'sha256:candidate'), 'fail:sha256:candidate', 5),
+    ('解析の前の sha256sum が失敗する', 'config-check', 'same', ('nth', 'sha256:parse-before'), 'fail:sha256:parse-before', 5),
+    ('解析の後の sha256sum が失敗する', 'config-check', 'same', ('nth', 'sha256:parse-after'), 'fail:sha256:parse-after', 5),
+    ('設定の sha256sum が失敗する', 'compare', 'same', ('nth', 'sha256:config-digest'), 'fail:sha256:config-digest', 5),
+    ('hooks のファイルの sha256sum が失敗する', 'compare', 'same', ('nth', 'sha256:hook'), 'fail:sha256:hook', 5),
+    ('hooks のファイルの stat が失敗する', 'compare', 'same', ('nth', 'stat-mode:hook'), 'fail:stat:hook', 5),
+    ('dd が失敗する', 'config-check', 'same', ('nth', 'dd-read'), 'fail:dd-read', 5),
+    # hooks の find は、エラーの文を /dev/null へ捨て、一覧が空になる。Rust の差し込み点は無い(フォルダを読めない
+    # 場面と同じ結果で、比較器の群 D の「hooks のフォルダが読めなくなる」が旧版と直接比べる)
+    ('hooks の find が失敗する', 'compare', 'same', ('nth', 'find-hooks'), '', 0),
+)
+# `.work-*` の中に消せない物(書けないフォルダの中のファイル)があるとき。終わりの 3 つの道(ふつうの終わり・罠の信号・
+# 終わりの信号)を、本物の rm の失敗で測る。(サブコマンド, 場面, 途中の Rust の地点)。旧版と Rust のどちらも、途中の
+# 地点で同じ物を置く。
+HELD_WORK = (('taskmd-diff', 'same', 'cmp-same'), ('config-check', 'same', 'sha256:parse-before'),
+             ('compare', 'hooks', 'sha256:hook'))
+HELD_SIGNALS = (*SIGNALS, ('USR1', signal.SIGUSR1), ('ALRM', signal.SIGALRM))
+HELD_ENDS = (('normal', (('', 0),)), ('middle', HELD_SIGNALS), ('exit', HELD_SIGNALS))
+ROOT_PAIRS = ('08:08', '5:5', '0:0:0', '010:010', '18446744073709551616:18446744073709551616')
+
+
+class Held:
+    """旧版の take で作った記録と、読み手を流すための配置。"""
+
+    def __init__(self, root, build, scene):
+        self.root = Path(root)
+        self.world = build(fresh(self.root / 'held') / 'w')
+        self.env = signal_env(self.world)
+        code, out, err, _ = old_take(self.world, self.env)
+        if code != 0:
+            raise AssertionError(f'旧版の take が終了値 {code}: {err!r}')
+        fields = dict(line.split('=', 1) for line in out.decode().splitlines() if '=' in line)
+        self.state, self.man, self.snap = (fields[k] for k in ('STATE_DIR', 'MANIFEST_SHA256', 'SNAPSHOT_SHA256'))
+        if scene == 'hooks':
+            added = Path(self.world.repo) / '.git/hooks/added'
+            added.write_bytes(b'x\n')
+            added.chmod(0o755)
+
+    def argv(self, sub):
+        out = [sub, '--cwd', str(self.world.cwd), '--state', self.state, '--manifest-sha256', self.man,
+               '--snapshot-sha256', self.snap]
+        return out + (['--run-rc', '0'] if sub == 'compare' else [])
+
+    def work(self):
+        return sorted(n for n in os.listdir(self.state) if n.startswith('.work-'))
+
+    def outcome(self, code, out, err):
+        """結果。残った `.work-*` は数えてから消す(次の流しが同じ状態から始まるように)。"""
+        left = self.work()
+        for name in left:
+            base.make_writable(Path(self.state) / name)
+            shutil.rmtree(Path(self.state) / name)
+
+        def text(data):
+            data = re.sub(rb'(config-stream-\d+-)\d+', rb'\1<pid>', data)
+            return re.sub(r'\.work-[A-Za-z0-9]{6}', '.work-<name>', normalize_take_text(data, [self.world.base]))
+        return {'rc': code, 'stdout': text(out), 'stderr': text(err), 'work': len(left)}
+
+    def old(self, sub, env=None, during=None):
+        entries = [f'{k}={v}'.encode() for k, v in {**self.env, **(env or {})}.items()]
+        got = base.launch(shutil.which('bash'), 'bash', [str(base.OLD), *self.argv(sub)], entries, cwd=self.world.cwd,
+                          during=during, timeout=300)
+        got = base.normalize(got, True)
+        if got.timed_out:
+            raise AssertionError(f'旧版の {sub} が時間切れ')
+        return got.code, got.stdout, got.stderr
+
+    def trace(self, sub, env):
+        """bash -x の (道具, 行, 引数) の並び(取り直しの前まで)と、取り直しまで進んだか。"""
+        path = self.root / 'trace'
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        try:
+            subprocess.run([shutil.which('bash'), '-x', str(base.OLD), *self.argv(sub)],
+                           env=dict(self.env, **env, PS4='+${LINENO}: ', BASH_XTRACEFD='9'), cwd=str(self.world.cwd),
+                           capture_output=True, stdin=subprocess.DEVNULL, timeout=300,
+                           preexec_fn=lambda: os.dup2(fd, 9), close_fds=False)
+        finally:
+            os.close(fd)
+        out = []
+        for line in path.read_text(errors='replace').splitlines():
+            m = re.match(r'^\++(\d+): (\S+)(.*)$', line)
+            if m and m.group(2) == 'retake_elements':
+                return out, True
+            if m and os.path.basename(m.group(2)) in TAKE_SIGNAL_TOOLS:
+                out.append((os.path.basename(m.group(2)), int(m.group(1)), m.group(3)))
+        return out, False
+
+    def rust(self, binary, sub, point, number, side):
+        spec, out, err = (self.root / name for name in ('child.spec', 'child.out', 'child.err'))
+        for path in (out, err):
+            if path.exists():
+                path.unlink()
+        spec.write_text('\n'.join([point, str(int(number)), side, str(out), str(err), sub, str(self.world.cwd), self.state,
+                                   self.man, self.snap]))
+        done = subprocess.run([binary, '--exact', COMPARE_CHILD, '--nocapture', '--test-threads=1'],
+                              env=dict(self.env, S3IC_READER_CHILD=str(spec)), cwd=str(self.world.cwd), capture_output=True,
+                              stdin=subprocess.DEVNULL, timeout=300)
+        if not out.exists():
+            raise AssertionError(f'Rust の子が動かない: {done.stdout[-500:]!r}')
+        return done.returncode, out.read_bytes(), err.read_bytes()
+
+
+def align_compare_points(trace_seq, rust_names, retaken):
+    """旧版の道具の起動の並びを Rust の差し込み点(名前・何回目)へ対応づける。パイプの find と sort は 1 つの地点、
+    snapshot のダイジェストの sha256sum のまとまりは 1 つの地点。どちらかが余れば失敗にする。"""
+    rust = [n for n in rust_names if not n.startswith(('fail:', 'git:'))]
+    if retaken and rust and rust[-1] == 'rm-work':
+        rust.pop()          # Rust は境界で終わるので、終わりの片付けは旧版の取り直しの前には無い
+    out, counts, at = [], collections.Counter(), 0
+    last, pair, digest, digest_line = None, False, False, None
+    for tool, line, _ in trace_seq:
+        if tool in ('find', 'sort') and pair:
+            out.append(last)
+            pair = False
+            continue
+        if tool == 'sha256sum' and digest:
+            if at < len(rust) and rust[at].startswith('sha256') and line != digest_line:
+                digest = False
+            else:
+                out.append(last)
+                continue
+        digest = False
+        if at >= len(rust) or not rust[at].startswith(COMPARE_POINT_CLASS[tool]) and not (
+                tool == 'sha256sum' and rust[at] == 'snapshot-digest'):
+            raise AssertionError(f'旧版の {tool}({line} 行)に対応する Rust の差し込み点が無い: {rust[at:at + 3]}')
+        name = rust[at]
+        at += 1
+        counts[name] += 1
+        last = (name, counts[name])
+        pair = tool in ('find', 'sort')
+        if name == 'snapshot-digest':
+            digest, digest_line = True, line
+        out.append(last)
+    if at != len(rust):
+        raise AssertionError(f'Rust の差し込み点が余った: {rust[at:at + 5]}')
+    return out
+
+
+def compare_fakes(root):
+    fresh(Path(root) / 'fakes')
+    for tool in TAKE_SIGNAL_TOOLS:
+        (Path(root) / 'fakes' / tool).mkdir()
+        shutil.copy2(FAKEBIN / tool, Path(root) / 'fakes' / tool / tool)
+    return {'PATH': fake_path(root)}
+
+
+def clear_fakes(root):
+    for tool in TAKE_SIGNAL_TOOLS:
+        for name in ('count', 'calls', 'ready', 'release', 'block'):
+            target = Path(root) / 'fakes' / tool / name
+            if target.exists():
+                target.unlink()
+
+
+def compare_sites(held, root, sub, binary):
+    """(道具, 行, 引数, 道具の何回目の起動, Rust の地点, 何回目) を、起動の順に全部。"""
+    env = compare_fakes(root)
+    seq, retaken = held.trace(sub, env)
+    log = Path(root) / 'points.log'
+    if log.exists():
+        log.unlink()
+    held.outcome(0, b'', b'')
+    held.rust(binary, sub, 'none', 0, f'log:{log}')
+    points = align_compare_points(seq, log.read_text().splitlines(), retaken)
+    counts = collections.Counter()
+    out = []
+    for (tool, line, args), point in zip(seq, points):
+        counts[tool] += 1
+        text = re.sub(r'\.work-[A-Za-z0-9]{6}', '.work-<name>', normalize_take_text(args.strip().encode(), [held.world.base]))
+        out.append((tool, line, text, counts[tool], *point))
+    return out
+
+
+def compare_attempt(held, root, sub, tool, call, number, hold=False):
+    """1 回流す。止まったと確かめて信号を送れた回だけ結果を返す。hold なら、止めている間に `.work-*` の中へ消せない
+    物を置く(number が 0 なら信号は送らない)。"""
+    clear_fakes(root)
+    fakes = Path(root) / 'fakes' / tool
+    (fakes / 'block').write_text(str(call))
+    sent = [False]
+
+    def during(process):
+        deadline = time.monotonic() + 120
+        while not (fakes / 'ready').exists():
+            if process.poll() is not None or time.monotonic() > deadline:
+                return
+            time.sleep(0.005)
+        if settled(process.pid, deadline):
+            if hold:
+                hold_work(held.state)
+            if number:
+                os.kill(process.pid, number)
+            sent[0] = True
+            time.sleep(0.2)
+        (fakes / 'release').write_text('')
+    code, out, err = held.old(sub, {'PATH': fake_path(root)}, during)
+    got = held.outcome(code, out, err)
+    return got if sent[0] else None
+
+
+def measure_compare_site(root, build, scene, sub, layout, site, binary):
+    """1 つの地点の 3 つの信号。"""
+    held = Held(root, build, scene)
+    compare_fakes(root)
+    tool, line, args, call, point, occurrence = site
+    records, problems = [], []
+    for name, number in SIGNALS:
+        want = held.outcome(*held.rust(binary, sub, f'{point}#{occurrence}', number, 'signal'))
+        counts, items, runs, retries = collections.Counter(), {}, 0, 0
+        while runs < REPEAT or (key_of(want) not in counts and runs < MAX_REPEAT):
+            got = compare_attempt(held, root, sub, tool, call, number)
+            if got is None:
+                retries += 1
+                if retries > 3 * MAX_REPEAT:
+                    raise AssertionError(f'{layout} {sub} {tool} {line} 行: 止まったと確かめられない回が多すぎる')
+                continue
+            runs += 1
+            counts[key_of(got)] += 1
+            items[key_of(got)] = got
+        if key_of(want) not in counts:
+            problems.append(f'{layout} {sub} {scene} {tool} {line} 行 {name}: Rust の結果が旧版の {runs} 回の測定で出ない: '
+                            f'{want} / 旧版 {list(items.values())}')
+        outcomes = [dict(items[k], count=counts[k]) for k in sorted(counts)]
+        records.append({'layout': layout, 'sub': sub, 'scenario': scene, 'tool': tool, 'line': line, 'args': args, 'call': call,
+                        'rust_point': point, 'occurrence': occurrence, 'signal': name, 'runs': runs,
+                        'stable': len(outcomes) == 1, 'outcomes': outcomes})
+    return records, problems
+
+
+def hold_work(state):
+    """`.work-*` の中に、rm が消せない物を置く(Rust の単体テストの hold_work と同じ形)。"""
+    for name in os.listdir(state):
+        if name.startswith('.work-'):
+            place = Path(state) / name / 'zz'
+            place.mkdir()
+            (place / 'q').write_bytes(b'')
+            place.chmod(0o500)
+
+
+def held_sites(held, root, sub, middle, binary):
+    """途中の地点と、終わりの rm の (道具, 道具の何回目の起動)。"""
+    if sub != 'taskmd-diff':
+        sites = compare_sites(held, root, sub, binary)
+        return [next((s[0], s[3]) for s in sites if (s[4], s[5]) == (name, 1)) for name in (middle, 'rm-work')]
+    seq, _ = held.trace(sub, compare_fakes(root))       # 道具の並びが短いので、名前で決める(cmp と rm は 1 回ずつ)
+    if [t for t, _, _ in seq if t in ('cmp', 'rm')] != ['cmp', 'rm']:
+        raise AssertionError(f'taskmd-diff の道具の並びが違う: {seq}')
+    return [('cmp', 1), ('rm', 1)]
+
+
+def measure_held_work(root, build, layout, binary):
+    """旧版の 1 件ごとに REPEAT 回流し、結果が 1 つに決まることと、Rust が同じことを確かめる。"""
+    records, problems = [], []
+    for sub, scene, middle in HELD_WORK:
+        place = fresh(Path(root) / 'held-work')
+        held = Held(place, build, scene)
+        first, last = held_sites(held, place, sub, middle, binary)
+        for end, signals in HELD_ENDS:
+            tool, call = last if end == 'exit' else first
+            for name, number in signals:
+                counts, runs = collections.Counter(), 0
+                while runs < REPEAT:
+                    got = compare_attempt(held, place, sub, tool, call, number, hold=True)
+                    if got is None:
+                        raise AssertionError(f'{sub} {end} {name}: 旧版が止まったと確かめられない')
+                    counts[key_of(got)] += 1
+                    runs += 1
+                label = f'消せない .work({sub}・{end}・{name or "信号なし"})'
+                if len(counts) != 1:
+                    problems.append(f'{label}: 旧版の結果が揺れた: {dict(counts)}')
+                point = 'rm-work' if end == 'exit' else middle if number else ''
+                rust = held.outcome(*held.rust(binary, sub, point, number, f'hold:{middle}'))
+                if rust != got:
+                    problems.append(f'{label}: 旧版 {got} / Rust {rust}')
+                records.append({'layout': layout, 'sub': sub, 'scenario': scene, 'end': end, 'signal': name,
+                                'signal_number': int(number), 'tool': tool, 'call': call, 'hold': middle, 'point': point,
+                                'runs': runs, 'outcome': got})
+        base.make_writable(place)
+    return records, problems
+
+
+def compare_prepare(root):
+    global FAKEBIN
+    missing = base.baseline()
+    if missing:
+        raise AssertionError(f'基準の版と違う道具がある(測らない): {missing}')
+    base.TOOLS = base.Tools(Path(root) / 'tools')
+    FAKEBIN = fresh(Path(root) / 'fakebin-compare')
+    source = FAKEBIN / 'fake.c'
+    source.write_text(FAKE_C)
+    for tool in TAKE_SIGNAL_TOOLS:
+        subprocess.run([base.compiler(), '-O1', f'-DTOOL="{tool}"', f'-DREAL="{os.path.realpath(shutil.which(tool))}"', '-o',
+                        str(FAKEBIN / tool), str(source)], check=True, capture_output=True)
+
+
+def measure_compare_signals(root, binary, jobs):
+    take = take_module()
+    work = []
+    for layout, build in signal_layouts(take):
+        lines = set()
+        for sub, scene in COMPARE_SCENES:
+            place = fresh(Path(root) / 'sites')
+            held = Held(place, build, scene)
+            for site in compare_sites(held, place, sub, binary):
+                key = (sub, site[0], site[1])
+                if key not in lines:
+                    lines.add(key)
+                    work.append((build, scene, sub, layout, site))
+            base.make_writable(place)
+    print(f'S3I-C 測定: 信号の地点 {len(work)} 個', flush=True)
+
+    def one(item):
+        index, (build, scene, sub, layout, site) = item
+        place = fresh(Path(root) / f'site-{index:04d}')
+        try:
+            return measure_compare_site(place, build, scene, sub, layout, site, binary)
+        finally:
+            base.make_writable(place)
+            shutil.rmtree(place, ignore_errors=True)
+    records, problems = [], []
+    with ThreadPoolExecutor(max_workers=jobs) as pool:
+        for got, bad in pool.map(one, enumerate(work)):
+            records += got
+            problems += bad
+    return {'schema': 1, 'base_versions': {'bash': '5.2.21', 'git': '2.43.0', 'coreutils': '9.4'}, 'repeat': REPEAT,
+            'max_repeat': MAX_REPEAT, 'signals': records}, problems
+
+
+def measure_compare_faults(root, binary):
+    take = take_module()
+    library = build_preload(root)
+    layout, build = signal_layouts(take)[0]
+    records, problems = [], []
+    for name, sub, scene, how, point, errno_value in COMPARE_FAULTS:
+        place = fresh(Path(root) / 'fault')
+        held = Held(place, build, scene)
+        env = {}
+        if how[0] == 'preload':
+            env = {'LD_PRELOAD': str(library), 'S3IA_FAIL': f'{how[1]}:{errno_value}', 'S3IA_FAIL_COMM': how[2]}
+        else:
+            site = next(s for s in compare_sites(held, place, sub, binary) if s[4] == how[1])
+            fakes = fresh(place / 'fail')
+            target = fakes / site[0]
+            # パイプラインでは同じ道具が同時に動くので、数えるのを排他にする。mkfifo は、本物の失敗と同じ文を出す
+            say = 'echo "mkfifo: cannot create fifo \'$1\': Input/output error" >&2; ' if site[0] == 'mkfifo' else ''
+            target.write_text(f'#!/bin/sh\nexec 9>"{fakes}/lock"; "{shutil.which("flock")}" 9\n'
+                              f'n=$(cat "{fakes}/n" 2>/dev/null || echo 0); n=$((n + 1)); echo "$n" > "{fakes}/n"; exec 9>&-\n'
+                              f'[ "$n" -eq {site[3]} ] && {{ {say}exit 1; }}\nexec "{shutil.which(site[0])}" "$@"\n')
+            target.chmod(0o755)
+            env = {'PATH': f'{fakes}:{os.environ.get("PATH", "")}'}
+        got = held.outcome(*held.old(sub, env))
+        record = {'fault': name, 'layout': layout, 'sub': sub, 'scenario': scene, 'old': ':'.join(how), 'point': point,
+                  'errno': errno_value, 'outcome': got}
+        records.append(record)
+        if point:
+            rust = held.outcome(*held.rust(binary, sub, point, errno_value, ''))
+            if rust['rc'] == 99 and got['rc'] != 99:        # 失敗しても照合が同じなら、Rust は境界で止まる
+                record['border'] = True
+                problems.append(f'{name}({sub}): Rust は境界で止まる: 旧版 {got}')
+            elif rust != got:
+                problems.append(f'{name}({sub}): 旧版 {got} / Rust {rust}')
+        base.make_writable(place)
+    held_work, bad = measure_held_work(root, build, layout, binary)
+    problems += bad
+    roots = []
+    for pair in ROOT_PAIRS:
+        held = Held(fresh(Path(root) / 'fault'), build, 'same')
+        path = Path(held.state) / 'snapshot/config-contexts.txt'
+        path.write_bytes(re.sub(rb'^root\t[^\t]*\t', b'root\t' + pair.encode() + b'\t', path.read_bytes(), count=1, flags=re.M))
+        held.snap = base.snapshot_digest(held.state)
+        for sub in ('config-check', 'compare'):
+            roots.append({'pair': pair, 'sub': sub, 'outcome': held.outcome(*held.old(sub))})
+    return {'schema': 1, 'base_versions': {'bash': '5.2.21', 'git': '2.43.0', 'coreutils': '9.4'}, 'faults': records,
+            'held_work': held_work, 'roots': roots}, problems
+
+
+def check_compare_signals(fixed, data):
+    def key(r):
+        return r['layout'], r['sub'], r['scenario'], r['tool'], r['line'], r['signal']
+    old, new = {key(r): r for r in fixed['signals']}, {key(r): r for r in data['signals']}
+    problems = ['測った地点の集合が違う'] if set(old) != set(new) else []
+    for name in sorted(set(old) & set(new)):
+        a, b = old[name], new[name]
+        # 記録のダイジェストは、まとめの sha256sum と、ファイルごとの sha256sum がパイプラインで同時に動く。何回目の
+        # 起動になるかは競合で変わるので、この地点だけは回数を照らさない(Rust の地点と結果は照らす)。
+        fields = ('rust_point', 'occurrence') if a['rust_point'] == 'snapshot-digest' else ('call', 'rust_point', 'occurrence')
+        if [a[f] for f in fields] != [b[f] for f in fields]:
+            problems.append(f'{name}: 地点が違う: 固定 {[a[f] for f in fields]} / 今 {[b[f] for f in fields]}')
+        now = [plain(o) for o in b['outcomes']]
+        if a['stable'] and plain(a['outcomes'][0]) not in now:
+            problems.append(f'{name}: 揺れない地点の固定期待の結果が、今の測定に出ない')
+    return problems
+
+
+def main_compare(args, started):
+    if not args.rust_test_binary:
+        raise ValueError('--rust-test-binary が要る')
+    root = base.work_root()
+    binary = os.path.realpath(args.rust_test_binary)
+    try:
+        compare_prepare(root)
+        faults, problems = measure_compare_faults(root, binary)
+        signals = None
+        if not args.faults_only:
+            signals, bad = measure_compare_signals(root, binary, args.jobs)
+            problems += bad
+    finally:
+        base.make_writable(root)
+        shutil.rmtree(root, ignore_errors=True)
+    if args.write_compare:
+        out = Path(args.write_compare)
+        out.mkdir(parents=True, exist_ok=True)
+        for name, data in ((COMPARE_EXPECTED.name, faults), (COMPARE_SIGNAL_EXPECTED.name, signals)):
+            if data is not None:
+                (out / name).write_text(json.dumps(data, ensure_ascii=False, indent=1, sort_keys=True) + '\n', encoding='utf-8')
+    else:
+        if json.loads(COMPARE_EXPECTED.read_text(encoding='utf-8')) != faults:
+            problems.append('道具の失敗か、消せない .work か、root の行の結果が固定期待と違う')
+        if signals is not None:
+            problems += check_compare_signals(json.loads(COMPARE_SIGNAL_EXPECTED.read_text(encoding='utf-8')), signals)
+    for problem in problems:
+        print(f'S3I-C 測定: 不合格: {problem}', file=sys.stderr)
+    count = len(signals['signals']) if signals else 0
+    unstable = sum(not r['stable'] for r in signals['signals']) if signals else 0
+    print(f'S3I-C 測定: 道具の失敗 {len(faults["faults"])} 件・消せない .work {len(faults["held_work"])} 件・root の行 {len(faults["roots"])} 件・信号 {count} 件(揺れた {unstable} 件)・'
+          f'問題 {len(problems)} 件・{time.monotonic() - started:.0f} 秒')
+    if problems:
+        return 1
+    return 3 if args.faults_only else 0
+
+
 def rules_of(path):
     data = json.loads(Path(path).read_text(encoding='utf-8'))
     return data['points']
@@ -1502,6 +1966,10 @@ def main(argv=None):
                        help='S3I-B: take の道具の地点の信号を測り直して固定期待と照らす')
     parser.add_argument('--rust-test-binary', help='S3I-B: take の信号の測定で使う Rust の単体テストの実行物'
                         '(cargo test --example implement_guard_contract --no-run の出力)')
+    group.add_argument('--write-compare', metavar='フォルダ', help='S3I-C: config-check と compare の道具の失敗と信号の固定期待を書く')
+    group.add_argument('--check-compare', action='store_true', help='S3I-C: 同じ物を旧版で測り直して固定期待と照らす')
+    parser.add_argument('--faults-only', action='store_true', help='S3I-C: 開発用。信号を測らない(終了値 3)')
+    parser.add_argument('--jobs', type=int, default=COMPARE_JOBS, help='S3I-C: 同時に測る地点の数')
     group.add_argument('--estimate-take-signals', action='store_true',
                        help='S3I-B: take の道具の地点の数と、信号の測定の時間の見積もりを出す')
     group.add_argument('--check', nargs='?', const=str(HERE / 'implement_guard_fixtures' / 'expected_old.json'),
@@ -1515,6 +1983,8 @@ def main(argv=None):
         raise ValueError('--write には --rules が要る')
     base.check_sources()
     started = time.monotonic()
+    if args.write_compare or args.check_compare:
+        return main_compare(args, started)
     if args.write_take or args.check_take or args.estimate_take_signals:
         return main_take(args, started)
     if args.write_take_signals or args.check_take_signals:

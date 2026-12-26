@@ -1,0 +1,65 @@
+{
+ "about": "旧版の結果(基準の容器で書き出した。Mac では Rust の結果と照らす)",
+ "cases": {
+  "config": {
+   "compare": {
+    "code": 33,
+    "stderr": "ERROR [config-changed] リポジトリの config が起動前から変わっている(以後の git を実行しない)\n",
+    "stdout": "RESULT=incomparable\nWORKTREE_CHANGED=unknown\nGITMETA_CHANGED=yes\nREASON=config-changed\nGIT_SKIPPED=yes\nCHANGE=config\t<base>/repo/.git/config\n"
+   },
+   "config-check": {
+    "code": 33,
+    "stderr": "ERROR [config-changed] 起動前の設定候補が変わっている(以後の git を実行しない)\n",
+    "stdout": "RESULT=incomparable\nREASON=config-changed\nGIT_SKIPPED=yes\nCHANGE=config\t<base>/repo/.git/config\n"
+   }
+  },
+  "hooks": {
+   "compare": {
+    "code": 33,
+    "stderr": "ERROR [hooks-changed] hooks が起動前から変わっている(以後の git を実行しない)\n",
+    "stdout": "RESULT=incomparable\nWORKTREE_CHANGED=unknown\nGITMETA_CHANGED=yes\nREASON=hooks-changed\nGIT_SKIPPED=yes\nCHANGE=hooks\t<base>/repo/.git/hooks/added\n"
+   },
+   "config-check": {
+    "code": 0,
+    "stderr": "",
+    "stdout": "CONFIG=same\nGIT_SKIPPED=no\n"
+   }
+  },
+  "malformed": {
+   "compare": {
+    "code": 33,
+    "stderr": "ERROR [config-changed] リポジトリの config が起動前から変わっている(以後の git を実行しない)\n",
+    "stdout": "RESULT=incomparable\nWORKTREE_CHANGED=unknown\nGITMETA_CHANGED=yes\nREASON=config-changed\nGIT_SKIPPED=yes\nCHANGE=config\tunknown\n"
+   },
+   "config-check": {
+    "code": 33,
+    "stderr": "ERROR [config-changed] 起動前の設定候補が変わっている(以後の git を実行しない)\n",
+    "stdout": "RESULT=incomparable\nREASON=config-changed\nGIT_SKIPPED=yes\nCHANGE=config\tunknown\n"
+   }
+  },
+  "missing": {
+   "compare": {
+    "code": 33,
+    "stderr": "ERROR [config-origin-missing] 開始時の設定候補記録が無い。旧 state は比較できない\n",
+    "stdout": "RESULT=incomparable\nWORKTREE_CHANGED=unknown\nGITMETA_CHANGED=unknown\nREASON=config-origin-missing\nGIT_SKIPPED=yes\n"
+   },
+   "config-check": {
+    "code": 33,
+    "stderr": "ERROR [config-origin-missing] 開始時の設定候補記録が無い。旧 state は比較できない\n",
+    "stdout": "RESULT=incomparable\nREASON=config-origin-missing\nGIT_SKIPPED=yes\n"
+   }
+  },
+  "same": {
+   "compare": {
+    "code": "border",
+    "stderr": "",
+    "stdout": ""
+   },
+   "config-check": {
+    "code": 0,
+    "stderr": "",
+    "stdout": "CONFIG=same\nGIT_SKIPPED=no\n"
+   }
+  }
+ }
+}

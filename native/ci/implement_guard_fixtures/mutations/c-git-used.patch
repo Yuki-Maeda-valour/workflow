@@ -1,0 +1,40 @@
+--- a/native/crates/cli/src/commands/implement_guard/config_origins/selector.rs
++++ b/native/crates/cli/src/commands/implement_guard/config_origins/selector.rs
+@@ -235,7 +235,6 @@
+             return Ok(125);
+         }
+         let remaining = remaining as u64;
+-        self.g.git_used = true;
+         self.set("GIT_USED", "1");
+         let mut rc = self.bounded_stdout(out, remaining, Mode::Selector, rest)?;
+         if rc != 0 {
+--- a/native/crates/cli/src/commands/implement_guard/config_origins/parser.rs
++++ b/native/crates/cli/src/commands/implement_guard/config_origins/parser.rs
+@@ -255,7 +255,6 @@
+         if !ok {
+             return Ok(false);
+         }
+-        self.g.git_used = true;
+         self.set("GIT_USED", "1");
+         let work = self.shell.work.clone().unwrap_or_default();
+         let out = [work.as_slice(), b"/depth.out"].concat();
+--- a/native/crates/cli/src/commands/implement_guard/config_origins/context.rs
++++ b/native/crates/cli/src/commands/implement_guard/config_origins/context.rs
+@@ -1352,7 +1352,6 @@
+             if !ok {
+                 return Ok(false);
+             }
+-            self.g.git_used = true;
+             self.set("GIT_USED", "1");
+             let work = self.shell.work.clone().unwrap_or_default();
+             let out = [work.as_slice(), b"/context-format"].concat();
+--- a/native/crates/cli/src/commands/implement_guard/config_origins/bounded.rs
++++ b/native/crates/cli/src/commands/implement_guard/config_origins/bounded.rs
+@@ -494,7 +494,6 @@
+             return Ok(125);
+         }
+         if !reserve {
+-            self.g.git_used = true;
+             self.set("GIT_USED", "1");
+         }
+         let mut rc = self.bounded_stdout(out, remaining, mode, rest)?;

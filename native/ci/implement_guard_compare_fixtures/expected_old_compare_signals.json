@@ -1,0 +1,6912 @@
+{
+ "base_versions": {
+  "bash": "5.2.21",
+  "coreutils": "9.4",
+  "git": "2.43.0"
+ },
+ "max_repeat": 30,
+ "repeat": 6,
+ "schema": 1,
+ "signals": [
+  {
+   "args": "-c %a -- /",
+   "call": 1,
+   "layout": "include も下のリポジトリも無い",
+   "line": 404,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "resolve-stat",
+   "scenario": "same",
+   "signal": "TERM",
+   "stable": true,
+   "sub": "config-check",
+   "tool": "stat"
+  },
+  {
+   "args": "-c %a -- /",
+   "call": 1,
+   "layout": "include も下のリポジトリも無い",
+   "line": 404,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "resolve-stat",
+   "scenario": "same",
+   "signal": "INT",
+   "stable": true,
+   "sub": "config-check",
+   "tool": "stat"
+  },
+  {
+   "args": "-c %a -- /",
+   "call": 1,
+   "layout": "include も下のリポジトリも無い",
+   "line": 404,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "resolve-stat",
+   "scenario": "same",
+   "signal": "HUP",
+   "stable": true,
+   "sub": "config-check",
+   "tool": "stat"
+  },
+  {
+   "args": "-c %a -- <base>/state/dev-workflow/guard-<id>",
+   "call": 2,
+   "layout": "include も下のリポジトリも無い",
+   "line": 410,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "stat-mode-state",
+   "scenario": "same",
+   "signal": "TERM",
+   "stable": true,
+   "sub": "config-check",
+   "tool": "stat"
+  },
+  {
+   "args": "-c %a -- <base>/state/dev-workflow/guard-<id>",
+   "call": 2,
+   "layout": "include も下のリポジトリも無い",
+   "line": 410,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "stat-mode-state",
+   "scenario": "same",
+   "signal": "INT",
+   "stable": true,
+   "sub": "config-check",
+   "tool": "stat"
+  },
+  {
+   "args": "-c %a -- <base>/state/dev-workflow/guard-<id>",
+   "call": 2,
+   "layout": "include も下のリポジトリも無い",
+   "line": 410,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "stat-mode-state",
+   "scenario": "same",
+   "signal": "HUP",
+   "stable": true,
+   "sub": "config-check",
+   "tool": "stat"
+  },
+  {
+   "args": "",
+   "call": 1,
+   "layout": "include も下のリポジトリも無い",
+   "line": 386,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "sha256-manifest",
+   "scenario": "same",
+   "signal": "TERM",
+   "stable": true,
+   "sub": "config-check",
+   "tool": "sha256sum"
+  },
+  {
+   "args": "",
+   "call": 1,
+   "layout": "include も下のリポジトリも無い",
+   "line": 386,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "sha256-manifest",
+   "scenario": "same",
+   "signal": "INT",
+   "stable": true,
+   "sub": "config-check",
+   "tool": "sha256sum"
+  },
+  {
+   "args": "",
+   "call": 1,
+   "layout": "include も下のリポジトリも無い",
+   "line": 386,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "sha256-manifest",
+   "scenario": "same",
+   "signal": "HUP",
+   "stable": true,
+   "sub": "config-check",
+   "tool": "sha256sum"
+  },
+  {
+   "args": "",
+   "call": 2,
+   "layout": "include も下のリポジトリも無い",
+   "line": 394,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "snapshot-digest",
+   "scenario": "same",
+   "signal": "TERM",
+   "stable": true,
+   "sub": "config-check",
+   "tool": "sha256sum"
+  },
+  {
+   "args": "",
+   "call": 2,
+   "layout": "include も下のリポジトリも無い",
+   "line": 394,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "snapshot-digest",
+   "scenario": "same",
+   "signal": "INT",
+   "stable": true,
+   "sub": "config-check",
+   "tool": "sha256sum"
+  },
+  {
+   "args": "",
+   "call": 2,
+   "layout": "include も下のリポジトリも無い",
+   "line": 394,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "snapshot-digest",
+   "scenario": "same",
+   "signal": "HUP",
+   "stable": true,
+   "sub": "config-check",
+   "tool": "sha256sum"
+  },
+  {
+   "args": "-d <base>/state/dev-workflow/guard-<id>/.work-<name>",
+   "call": 1,
+   "layout": "include も下のリポジトリも無い",
+   "line": 2719,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "mktemp",
+   "scenario": "same",
+   "signal": "TERM",
+   "stable": true,
+   "sub": "config-check",
+   "tool": "mktemp"
+  },
+  {
+   "args": "-d <base>/state/dev-workflow/guard-<id>/.work-<name>",
+   "call": 1,
+   "layout": "include も下のリポジトリも無い",
+   "line": 2719,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "mktemp",
+   "scenario": "same",
+   "signal": "INT",
+   "stable": true,
+   "sub": "config-check",
+   "tool": "mktemp"
+  },
+  {
+   "args": "-d <base>/state/dev-workflow/guard-<id>/.work-<name>",
+   "call": 1,
+   "layout": "include も下のリポジトリも無い",
+   "line": 2719,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "mktemp",
+   "scenario": "same",
+   "signal": "HUP",
+   "stable": true,
+   "sub": "config-check",
+   "tool": "mktemp"
+  },
+  {
+   "args": "-- <base>/repo",
+   "call": 1,
+   "layout": "include も下のリポジトリも無い",
+   "line": 503,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "realpath-cwd",
+   "scenario": "same",
+   "signal": "TERM",
+   "stable": true,
+   "sub": "config-check",
+   "tool": "realpath"
+  },
+  {
+   "args": "-- <base>/repo",
+   "call": 1,
+   "layout": "include も下のリポジトリも無い",
+   "line": 503,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "realpath-cwd",
+   "scenario": "same",
+   "signal": "INT",
+   "stable": true,
+   "sub": "config-check",
+   "tool": "realpath"
+  },
+  {
+   "args": "-- <base>/repo",
+   "call": 1,
+   "layout": "include も下のリポジトリも無い",
+   "line": 503,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "realpath-cwd",
+   "scenario": "same",
+   "signal": "HUP",
+   "stable": true,
+   "sub": "config-check",
+   "tool": "realpath"
+  },
+  {
+   "args": "-c %d:%i -- /",
+   "call": 3,
+   "layout": "include も下のリポジトリも無い",
+   "line": 698,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "stat-identity:candidate",
+   "scenario": "same",
+   "signal": "TERM",
+   "stable": true,
+   "sub": "config-check",
+   "tool": "stat"
+  },
+  {
+   "args": "-c %d:%i -- /",
+   "call": 3,
+   "layout": "include も下のリポジトリも無い",
+   "line": 698,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "stat-identity:candidate",
+   "scenario": "same",
+   "signal": "INT",
+   "stable": true,
+   "sub": "config-check",
+   "tool": "stat"
+  },
+  {
+   "args": "-c %d:%i -- /",
+   "call": 3,
+   "layout": "include も下のリポジトリも無い",
+   "line": 698,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "stat-identity:candidate",
+   "scenario": "same",
+   "signal": "HUP",
+   "stable": true,
+   "sub": "config-check",
+   "tool": "stat"
+  },
+  {
+   "args": "-Lc %s -- <base>/repo/.git/config",
+   "call": 18,
+   "layout": "include も下のリポジトリも無い",
+   "line": 710,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "stat-target-size",
+   "scenario": "same",
+   "signal": "TERM",
+   "stable": true,
+   "sub": "config-check",
+   "tool": "stat"
+  },
+  {
+   "args": "-Lc %s -- <base>/repo/.git/config",
+   "call": 18,
+   "layout": "include も下のリポジトリも無い",
+   "line": 710,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "stat-target-size",
+   "scenario": "same",
+   "signal": "INT",
+   "stable": true,
+   "sub": "config-check",
+   "tool": "stat"
+  },
+  {
+   "args": "-Lc %s -- <base>/repo/.git/config",
+   "call": 18,
+   "layout": "include も下のリポジトリも無い",
+   "line": 710,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "stat-target-size",
+   "scenario": "same",
+   "signal": "HUP",
+   "stable": true,
+   "sub": "config-check",
+   "tool": "stat"
+  },
+  {
+   "args": "-p -- <base>/state/dev-workflow/guard-<id>/.work-<name>/config-parse/repo.git/objects <base>/state/dev-workflow/guard-<id>/.work-<name>/config-parse/repo.git/refs",
+   "call": 1,
+   "layout": "include も下のリポジトリも無い",
+   "line": 776,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "mkdir:config-parse",
+   "scenario": "same",
+   "signal": "TERM",
+   "stable": true,
+   "sub": "config-check",
+   "tool": "mkdir"
+  },
+  {
+   "args": "-p -- <base>/state/dev-workflow/guard-<id>/.work-<name>/config-parse/repo.git/objects <base>/state/dev-workflow/guard-<id>/.work-<name>/config-parse/repo.git/refs",
+   "call": 1,
+   "layout": "include も下のリポジトリも無い",
+   "line": 776,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "mkdir:config-parse",
+   "scenario": "same",
+   "signal": "INT",
+   "stable": true,
+   "sub": "config-check",
+   "tool": "mkdir"
+  },
+  {
+   "args": "-p -- <base>/state/dev-workflow/guard-<id>/.work-<name>/config-parse/repo.git/objects <base>/state/dev-workflow/guard-<id>/.work-<name>/config-parse/repo.git/refs",
+   "call": 1,
+   "layout": "include も下のリポジトリも無い",
+   "line": 776,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "mkdir:config-parse",
+   "scenario": "same",
+   "signal": "HUP",
+   "stable": true,
+   "sub": "config-check",
+   "tool": "mkdir"
+  },
+  {
+   "args": "-p -- <base>/state/dev-workflow/guard-<id>/.work-<name>/selector-1.git/objects <base>/state/dev-workflow/guard-<id>/.work-<name>/selector-1.git/refs <base>/state/dev-workflow/guard-<id>/.work-<name>/selector-home",
+   "call": 2,
+   "layout": "include も下のリポジトリも無い",
+   "line": 1042,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "mkdir:selector",
+   "scenario": "same",
+   "signal": "TERM",
+   "stable": true,
+   "sub": "config-check",
+   "tool": "mkdir"
+  },
+  {
+   "args": "-p -- <base>/state/dev-workflow/guard-<id>/.work-<name>/selector-1.git/objects <base>/state/dev-workflow/guard-<id>/.work-<name>/selector-1.git/refs <base>/state/dev-workflow/guard-<id>/.work-<name>/selector-home",
+   "call": 2,
+   "layout": "include も下のリポジトリも無い",
+   "line": 1042,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "mkdir:selector",
+   "scenario": "same",
+   "signal": "INT",
+   "stable": true,
+   "sub": "config-check",
+   "tool": "mkdir"
+  },
+  {
+   "args": "-p -- <base>/state/dev-workflow/guard-<id>/.work-<name>/selector-1.git/objects <base>/state/dev-workflow/guard-<id>/.work-<name>/selector-1.git/refs <base>/state/dev-workflow/guard-<id>/.work-<name>/selector-home",
+   "call": 2,
+   "layout": "include も下のリポジトリも無い",
+   "line": 1042,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "mkdir:selector",
+   "scenario": "same",
+   "signal": "HUP",
+   "stable": true,
+   "sub": "config-check",
+   "tool": "mkdir"
+  },
+  {
+   "args": "-L -- <base>/repo/.git/HEAD <base>/state/dev-workflow/guard-<id>/.work-<name>/selector-1.git/HEAD",
+   "call": 1,
+   "layout": "include も下のリポジトリも無い",
+   "line": 988,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "cp-L",
+   "scenario": "same",
+   "signal": "TERM",
+   "stable": true,
+   "sub": "config-check",
+   "tool": "cp"
+  },
+  {
+   "args": "-L -- <base>/repo/.git/HEAD <base>/state/dev-workflow/guard-<id>/.work-<name>/selector-1.git/HEAD",
+   "call": 1,
+   "layout": "include も下のリポジトリも無い",
+   "line": 988,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "cp-L",
+   "scenario": "same",
+   "signal": "INT",
+   "stable": true,
+   "sub": "config-check",
+   "tool": "cp"
+  },
+  {
+   "args": "-L -- <base>/repo/.git/HEAD <base>/state/dev-workflow/guard-<id>/.work-<name>/selector-1.git/HEAD",
+   "call": 1,
+   "layout": "include も下のリポジトリも無い",
+   "line": 988,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "cp-L",
+   "scenario": "same",
+   "signal": "HUP",
+   "stable": true,
+   "sub": "config-check",
+   "tool": "cp"
+  },
+  {
+   "args": "-p -- <base>/state/dev-workflow/guard-<id>/.work-<name>/selector-1.git/refs",
+   "call": 3,
+   "layout": "include も下のリポジトリも無い",
+   "line": 994,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "mkdir:selector-tree",
+   "scenario": "same",
+   "signal": "TERM",
+   "stable": true,
+   "sub": "config-check",
+   "tool": "mkdir"
+  },
+  {
+   "args": "-p -- <base>/state/dev-workflow/guard-<id>/.work-<name>/selector-1.git/refs",
+   "call": 3,
+   "layout": "include も下のリポジトリも無い",
+   "line": 994,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "mkdir:selector-tree",
+   "scenario": "same",
+   "signal": "INT",
+   "stable": true,
+   "sub": "config-check",
+   "tool": "mkdir"
+  },
+  {
+   "args": "-p -- <base>/state/dev-workflow/guard-<id>/.work-<name>/selector-1.git/refs",
+   "call": 3,
+   "layout": "include も下のリポジトリも無い",
+   "line": 994,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "mkdir:selector-tree",
+   "scenario": "same",
+   "signal": "HUP",
+   "stable": true,
+   "sub": "config-check",
+   "tool": "mkdir"
+  },
+  {
+   "args": "-f -- <base>/state/dev-workflow/guard-<id>/.work-<name>/config-stream-0-48303 <base>/state/dev-workflow/guard-<id>/.work-<name>/config-stream-0-48303-over",
+   "call": 1,
+   "layout": "include も下のリポジトリも無い",
+   "line": 1680,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "rm-fifo",
+   "scenario": "same",
+   "signal": "TERM",
+   "stable": true,
+   "sub": "config-check",
+   "tool": "rm"
+  },
+  {
+   "args": "-f -- <base>/state/dev-workflow/guard-<id>/.work-<name>/config-stream-0-48303 <base>/state/dev-workflow/guard-<id>/.work-<name>/config-stream-0-48303-over",
+   "call": 1,
+   "layout": "include も下のリポジトリも無い",
+   "line": 1680,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "rm-fifo",
+   "scenario": "same",
+   "signal": "INT",
+   "stable": true,
+   "sub": "config-check",
+   "tool": "rm"
+  },
+  {
+   "args": "-f -- <base>/state/dev-workflow/guard-<id>/.work-<name>/config-stream-0-48303 <base>/state/dev-workflow/guard-<id>/.work-<name>/config-stream-0-48303-over",
+   "call": 1,
+   "layout": "include も下のリポジトリも無い",
+   "line": 1680,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "rm-fifo",
+   "scenario": "same",
+   "signal": "HUP",
+   "stable": true,
+   "sub": "config-check",
+   "tool": "rm"
+  },
+  {
+   "args": "<base>/state/dev-workflow/guard-<id>/.work-<name>/config-stream-0-48303",
+   "call": 1,
+   "layout": "include も下のリポジトリも無い",
+   "line": 1680,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "mkfifo",
+   "scenario": "same",
+   "signal": "TERM",
+   "stable": true,
+   "sub": "config-check",
+   "tool": "mkfifo"
+  },
+  {
+   "args": "<base>/state/dev-workflow/guard-<id>/.work-<name>/config-stream-0-48303",
+   "call": 1,
+   "layout": "include も下のリポジトリも無い",
+   "line": 1680,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "mkfifo",
+   "scenario": "same",
+   "signal": "INT",
+   "stable": true,
+   "sub": "config-check",
+   "tool": "mkfifo"
+  },
+  {
+   "args": "<base>/state/dev-workflow/guard-<id>/.work-<name>/config-stream-0-48303",
+   "call": 1,
+   "layout": "include も下のリポジトリも無い",
+   "line": 1680,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "mkfifo",
+   "scenario": "same",
+   "signal": "HUP",
+   "stable": true,
+   "sub": "config-check",
+   "tool": "mkfifo"
+  },
+  {
+   "args": "-c %s -- <base>/state/dev-workflow/guard-<id>/.work-<name>/context-0-stage.z",
+   "call": 103,
+   "layout": "include も下のリポジトリも無い",
+   "line": 417,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "stat-size:bounded-before",
+   "scenario": "same",
+   "signal": "TERM",
+   "stable": true,
+   "sub": "config-check",
+   "tool": "stat"
+  },
+  {
+   "args": "-c %s -- <base>/state/dev-workflow/guard-<id>/.work-<name>/context-0-stage.z",
+   "call": 103,
+   "layout": "include も下のリポジトリも無い",
+   "line": 417,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "stat-size:bounded-before",
+   "scenario": "same",
+   "signal": "INT",
+   "stable": true,
+   "sub": "config-check",
+   "tool": "stat"
+  },
+  {
+   "args": "-c %s -- <base>/state/dev-workflow/guard-<id>/.work-<name>/context-0-stage.z",
+   "call": 103,
+   "layout": "include も下のリポジトリも無い",
+   "line": 417,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "stat-size:bounded-before",
+   "scenario": "same",
+   "signal": "HUP",
+   "stable": true,
+   "sub": "config-check",
+   "tool": "stat"
+  },
+  {
+   "args": "bs=65536 count=3200",
+   "call": 1,
+   "layout": "include も下のリポジトリも無い",
+   "line": 1704,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "dd-read",
+   "scenario": "same",
+   "signal": "TERM",
+   "stable": true,
+   "sub": "config-check",
+   "tool": "dd"
+  },
+  {
+   "args": "bs=65536 count=3200",
+   "call": 1,
+   "layout": "include も下のリポジトリも無い",
+   "line": 1704,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "dd-read",
+   "scenario": "same",
+   "signal": "INT",
+   "stable": true,
+   "sub": "config-check",
+   "tool": "dd"
+  },
+  {
+   "args": "bs=65536 count=3200",
+   "call": 1,
+   "layout": "include も下のリポジトリも無い",
+   "line": 1704,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "dd-read",
+   "scenario": "same",
+   "signal": "HUP",
+   "stable": true,
+   "sub": "config-check",
+   "tool": "dd"
+  },
+  {
+   "args": "bs=1 count=1",
+   "call": 3,
+   "layout": "include も下のリポジトリも無い",
+   "line": 1710,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "dd-probe",
+   "scenario": "same",
+   "signal": "TERM",
+   "stable": true,
+   "sub": "config-check",
+   "tool": "dd"
+  },
+  {
+   "args": "bs=1 count=1",
+   "call": 3,
+   "layout": "include も下のリポジトリも無い",
+   "line": 1710,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "dd-probe",
+   "scenario": "same",
+   "signal": "INT",
+   "stable": true,
+   "sub": "config-check",
+   "tool": "dd"
+  },
+  {
+   "args": "bs=1 count=1",
+   "call": 3,
+   "layout": "include も下のリポジトリも無い",
+   "line": 1710,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "dd-probe",
+   "scenario": "same",
+   "signal": "HUP",
+   "stable": true,
+   "sub": "config-check",
+   "tool": "dd"
+  },
+  {
+   "args": "-f -- <base>/state/dev-workflow/guard-<id>/.work-<name>/config-stream-0-48303 <base>/state/dev-workflow/guard-<id>/.work-<name>/config-stream-0-48303-over",
+   "call": 2,
+   "layout": "include も下のリポジトリも無い",
+   "line": 1715,
+   "occurrence": 2,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "rm-fifo",
+   "scenario": "same",
+   "signal": "TERM",
+   "stable": true,
+   "sub": "config-check",
+   "tool": "rm"
+  },
+  {
+   "args": "-f -- <base>/state/dev-workflow/guard-<id>/.work-<name>/config-stream-0-48303 <base>/state/dev-workflow/guard-<id>/.work-<name>/config-stream-0-48303-over",
+   "call": 2,
+   "layout": "include も下のリポジトリも無い",
+   "line": 1715,
+   "occurrence": 2,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "rm-fifo",
+   "scenario": "same",
+   "signal": "INT",
+   "stable": true,
+   "sub": "config-check",
+   "tool": "rm"
+  },
+  {
+   "args": "-f -- <base>/state/dev-workflow/guard-<id>/.work-<name>/config-stream-0-48303 <base>/state/dev-workflow/guard-<id>/.work-<name>/config-stream-0-48303-over",
+   "call": 2,
+   "layout": "include も下のリポジトリも無い",
+   "line": 1715,
+   "occurrence": 2,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "rm-fifo",
+   "scenario": "same",
+   "signal": "HUP",
+   "stable": true,
+   "sub": "config-check",
+   "tool": "rm"
+  },
+  {
+   "args": "<base>/state/dev-workflow/guard-<id>/.work-<name>/context-0-head",
+   "call": 1,
+   "layout": "include も下のリポジトリも無い",
+   "line": 1235,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "cat:context-head",
+   "scenario": "same",
+   "signal": "TERM",
+   "stable": true,
+   "sub": "config-check",
+   "tool": "cat"
+  },
+  {
+   "args": "<base>/state/dev-workflow/guard-<id>/.work-<name>/context-0-head",
+   "call": 1,
+   "layout": "include も下のリポジトリも無い",
+   "line": 1235,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "cat:context-head",
+   "scenario": "same",
+   "signal": "INT",
+   "stable": true,
+   "sub": "config-check",
+   "tool": "cat"
+  },
+  {
+   "args": "<base>/state/dev-workflow/guard-<id>/.work-<name>/context-0-head",
+   "call": 1,
+   "layout": "include も下のリポジトリも無い",
+   "line": 1235,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "cat:context-head",
+   "scenario": "same",
+   "signal": "HUP",
+   "stable": true,
+   "sub": "config-check",
+   "tool": "cat"
+  },
+  {
+   "args": "-s <base>/state/dev-workflow/guard-<id>/.work-<name>/config-before-1 <base>/state/dev-workflow/guard-<id>/.work-<name>/config-after-1",
+   "call": 1,
+   "layout": "include も下のリポジトリも無い",
+   "line": 1772,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "cmp",
+   "scenario": "same",
+   "signal": "TERM",
+   "stable": true,
+   "sub": "config-check",
+   "tool": "cmp"
+  },
+  {
+   "args": "-s <base>/state/dev-workflow/guard-<id>/.work-<name>/config-before-1 <base>/state/dev-workflow/guard-<id>/.work-<name>/config-after-1",
+   "call": 1,
+   "layout": "include も下のリポジトリも無い",
+   "line": 1772,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "cmp",
+   "scenario": "same",
+   "signal": "INT",
+   "stable": true,
+   "sub": "config-check",
+   "tool": "cmp"
+  },
+  {
+   "args": "-s <base>/state/dev-workflow/guard-<id>/.work-<name>/config-before-1 <base>/state/dev-workflow/guard-<id>/.work-<name>/config-after-1",
+   "call": 1,
+   "layout": "include も下のリポジトリも無い",
+   "line": 1772,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "cmp",
+   "scenario": "same",
+   "signal": "HUP",
+   "stable": true,
+   "sub": "config-check",
+   "tool": "cmp"
+  },
+  {
+   "args": "<base>/state/dev-workflow/guard-<id>/.work-<name>/depth.out",
+   "call": 2,
+   "layout": "include も下のリポジトリも無い",
+   "line": 816,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "cat:depth",
+   "scenario": "same",
+   "signal": "TERM",
+   "stable": true,
+   "sub": "config-check",
+   "tool": "cat"
+  },
+  {
+   "args": "<base>/state/dev-workflow/guard-<id>/.work-<name>/depth.out",
+   "call": 2,
+   "layout": "include も下のリポジトリも無い",
+   "line": 816,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "cat:depth",
+   "scenario": "same",
+   "signal": "INT",
+   "stable": true,
+   "sub": "config-check",
+   "tool": "cat"
+  },
+  {
+   "args": "<base>/state/dev-workflow/guard-<id>/.work-<name>/depth.out",
+   "call": 2,
+   "layout": "include も下のリポジトリも無い",
+   "line": 816,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "cat:depth",
+   "scenario": "same",
+   "signal": "HUP",
+   "stable": true,
+   "sub": "config-check",
+   "tool": "cat"
+  },
+  {
+   "args": "-- <base>/repo/.git/HEAD",
+   "call": 3,
+   "layout": "include も下のリポジトリも無い",
+   "line": 833,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "cat:held-head",
+   "scenario": "same",
+   "signal": "TERM",
+   "stable": true,
+   "sub": "config-check",
+   "tool": "cat"
+  },
+  {
+   "args": "-- <base>/repo/.git/HEAD",
+   "call": 3,
+   "layout": "include も下のリポジトリも無い",
+   "line": 833,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "cat:held-head",
+   "scenario": "same",
+   "signal": "INT",
+   "stable": true,
+   "sub": "config-check",
+   "tool": "cat"
+  },
+  {
+   "args": "-- <base>/repo/.git/HEAD",
+   "call": 3,
+   "layout": "include も下のリポジトリも無い",
+   "line": 833,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "cat:held-head",
+   "scenario": "same",
+   "signal": "HUP",
+   "stable": true,
+   "sub": "config-check",
+   "tool": "cat"
+  },
+  {
+   "args": "-rf -- <base>/state/dev-workflow/guard-<id>/.work-<name>",
+   "call": 9,
+   "layout": "include も下のリポジトリも無い",
+   "line": 300,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "CONFIG=same\nGIT_SKIPPED=no\n",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "rm-work",
+   "scenario": "same",
+   "signal": "TERM",
+   "stable": true,
+   "sub": "config-check",
+   "tool": "rm"
+  },
+  {
+   "args": "-rf -- <base>/state/dev-workflow/guard-<id>/.work-<name>",
+   "call": 9,
+   "layout": "include も下のリポジトリも無い",
+   "line": 300,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "CONFIG=same\nGIT_SKIPPED=no\n",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "rm-work",
+   "scenario": "same",
+   "signal": "INT",
+   "stable": true,
+   "sub": "config-check",
+   "tool": "rm"
+  },
+  {
+   "args": "-rf -- <base>/state/dev-workflow/guard-<id>/.work-<name>",
+   "call": 9,
+   "layout": "include も下のリポジトリも無い",
+   "line": 300,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "CONFIG=same\nGIT_SKIPPED=no\n",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "rm-work",
+   "scenario": "same",
+   "signal": "HUP",
+   "stable": true,
+   "sub": "config-check",
+   "tool": "rm"
+  },
+  {
+   "args": "-c %a -- /",
+   "call": 1,
+   "layout": "include も下のリポジトリも無い",
+   "line": 404,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "resolve-stat",
+   "scenario": "same",
+   "signal": "TERM",
+   "stable": true,
+   "sub": "compare",
+   "tool": "stat"
+  },
+  {
+   "args": "-c %a -- /",
+   "call": 1,
+   "layout": "include も下のリポジトリも無い",
+   "line": 404,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "resolve-stat",
+   "scenario": "same",
+   "signal": "INT",
+   "stable": true,
+   "sub": "compare",
+   "tool": "stat"
+  },
+  {
+   "args": "-c %a -- /",
+   "call": 1,
+   "layout": "include も下のリポジトリも無い",
+   "line": 404,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "resolve-stat",
+   "scenario": "same",
+   "signal": "HUP",
+   "stable": true,
+   "sub": "compare",
+   "tool": "stat"
+  },
+  {
+   "args": "-c %a -- <base>/state/dev-workflow/guard-<id>",
+   "call": 2,
+   "layout": "include も下のリポジトリも無い",
+   "line": 410,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "stat-mode-state",
+   "scenario": "same",
+   "signal": "TERM",
+   "stable": true,
+   "sub": "compare",
+   "tool": "stat"
+  },
+  {
+   "args": "-c %a -- <base>/state/dev-workflow/guard-<id>",
+   "call": 2,
+   "layout": "include も下のリポジトリも無い",
+   "line": 410,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "stat-mode-state",
+   "scenario": "same",
+   "signal": "INT",
+   "stable": true,
+   "sub": "compare",
+   "tool": "stat"
+  },
+  {
+   "args": "-c %a -- <base>/state/dev-workflow/guard-<id>",
+   "call": 2,
+   "layout": "include も下のリポジトリも無い",
+   "line": 410,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "stat-mode-state",
+   "scenario": "same",
+   "signal": "HUP",
+   "stable": true,
+   "sub": "compare",
+   "tool": "stat"
+  },
+  {
+   "args": "",
+   "call": 1,
+   "layout": "include も下のリポジトリも無い",
+   "line": 386,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "sha256-manifest",
+   "scenario": "same",
+   "signal": "TERM",
+   "stable": true,
+   "sub": "compare",
+   "tool": "sha256sum"
+  },
+  {
+   "args": "",
+   "call": 1,
+   "layout": "include も下のリポジトリも無い",
+   "line": 386,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "sha256-manifest",
+   "scenario": "same",
+   "signal": "INT",
+   "stable": true,
+   "sub": "compare",
+   "tool": "sha256sum"
+  },
+  {
+   "args": "",
+   "call": 1,
+   "layout": "include も下のリポジトリも無い",
+   "line": 386,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "sha256-manifest",
+   "scenario": "same",
+   "signal": "HUP",
+   "stable": true,
+   "sub": "compare",
+   "tool": "sha256sum"
+  },
+  {
+   "args": "",
+   "call": 2,
+   "layout": "include も下のリポジトリも無い",
+   "line": 394,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "snapshot-digest",
+   "scenario": "same",
+   "signal": "TERM",
+   "stable": true,
+   "sub": "compare",
+   "tool": "sha256sum"
+  },
+  {
+   "args": "",
+   "call": 2,
+   "layout": "include も下のリポジトリも無い",
+   "line": 394,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "snapshot-digest",
+   "scenario": "same",
+   "signal": "INT",
+   "stable": true,
+   "sub": "compare",
+   "tool": "sha256sum"
+  },
+  {
+   "args": "",
+   "call": 2,
+   "layout": "include も下のリポジトリも無い",
+   "line": 394,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "snapshot-digest",
+   "scenario": "same",
+   "signal": "HUP",
+   "stable": true,
+   "sub": "compare",
+   "tool": "sha256sum"
+  },
+  {
+   "args": "-d <base>/state/dev-workflow/guard-<id>/.work-<name>",
+   "call": 1,
+   "layout": "include も下のリポジトリも無い",
+   "line": 2884,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "mktemp",
+   "scenario": "same",
+   "signal": "TERM",
+   "stable": true,
+   "sub": "compare",
+   "tool": "mktemp"
+  },
+  {
+   "args": "-d <base>/state/dev-workflow/guard-<id>/.work-<name>",
+   "call": 1,
+   "layout": "include も下のリポジトリも無い",
+   "line": 2884,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "mktemp",
+   "scenario": "same",
+   "signal": "INT",
+   "stable": true,
+   "sub": "compare",
+   "tool": "mktemp"
+  },
+  {
+   "args": "-d <base>/state/dev-workflow/guard-<id>/.work-<name>",
+   "call": 1,
+   "layout": "include も下のリポジトリも無い",
+   "line": 2884,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "mktemp",
+   "scenario": "same",
+   "signal": "HUP",
+   "stable": true,
+   "sub": "compare",
+   "tool": "mktemp"
+  },
+  {
+   "args": "-- <base>/repo",
+   "call": 1,
+   "layout": "include も下のリポジトリも無い",
+   "line": 503,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "realpath-cwd",
+   "scenario": "same",
+   "signal": "TERM",
+   "stable": true,
+   "sub": "compare",
+   "tool": "realpath"
+  },
+  {
+   "args": "-- <base>/repo",
+   "call": 1,
+   "layout": "include も下のリポジトリも無い",
+   "line": 503,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "realpath-cwd",
+   "scenario": "same",
+   "signal": "INT",
+   "stable": true,
+   "sub": "compare",
+   "tool": "realpath"
+  },
+  {
+   "args": "-- <base>/repo",
+   "call": 1,
+   "layout": "include も下のリポジトリも無い",
+   "line": 503,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "realpath-cwd",
+   "scenario": "same",
+   "signal": "HUP",
+   "stable": true,
+   "sub": "compare",
+   "tool": "realpath"
+  },
+  {
+   "args": "-c %d:%i -- /",
+   "call": 3,
+   "layout": "include も下のリポジトリも無い",
+   "line": 698,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "stat-identity:candidate",
+   "scenario": "same",
+   "signal": "TERM",
+   "stable": true,
+   "sub": "compare",
+   "tool": "stat"
+  },
+  {
+   "args": "-c %d:%i -- /",
+   "call": 3,
+   "layout": "include も下のリポジトリも無い",
+   "line": 698,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "stat-identity:candidate",
+   "scenario": "same",
+   "signal": "INT",
+   "stable": true,
+   "sub": "compare",
+   "tool": "stat"
+  },
+  {
+   "args": "-c %d:%i -- /",
+   "call": 3,
+   "layout": "include も下のリポジトリも無い",
+   "line": 698,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "stat-identity:candidate",
+   "scenario": "same",
+   "signal": "HUP",
+   "stable": true,
+   "sub": "compare",
+   "tool": "stat"
+  },
+  {
+   "args": "-Lc %s -- <base>/repo/.git/config",
+   "call": 18,
+   "layout": "include も下のリポジトリも無い",
+   "line": 710,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "stat-target-size",
+   "scenario": "same",
+   "signal": "TERM",
+   "stable": true,
+   "sub": "compare",
+   "tool": "stat"
+  },
+  {
+   "args": "-Lc %s -- <base>/repo/.git/config",
+   "call": 18,
+   "layout": "include も下のリポジトリも無い",
+   "line": 710,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "stat-target-size",
+   "scenario": "same",
+   "signal": "INT",
+   "stable": true,
+   "sub": "compare",
+   "tool": "stat"
+  },
+  {
+   "args": "-Lc %s -- <base>/repo/.git/config",
+   "call": 18,
+   "layout": "include も下のリポジトリも無い",
+   "line": 710,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "stat-target-size",
+   "scenario": "same",
+   "signal": "HUP",
+   "stable": true,
+   "sub": "compare",
+   "tool": "stat"
+  },
+  {
+   "args": "<base>/repo/.git/hooks -mindepth 1 -print0",
+   "call": 1,
+   "layout": "include も下のリポジトリも無い",
+   "line": 1945,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "ERROR [internal] 予期しない失敗(終了コード 141・行 1945)\n",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "find-hooks",
+   "scenario": "same",
+   "signal": "TERM",
+   "stable": true,
+   "sub": "compare",
+   "tool": "find"
+  },
+  {
+   "args": "<base>/repo/.git/hooks -mindepth 1 -print0",
+   "call": 1,
+   "layout": "include も下のリポジトリも無い",
+   "line": 1945,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "ERROR [internal] 予期しない失敗(終了コード 141・行 1945)\n",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "find-hooks",
+   "scenario": "same",
+   "signal": "INT",
+   "stable": true,
+   "sub": "compare",
+   "tool": "find"
+  },
+  {
+   "args": "<base>/repo/.git/hooks -mindepth 1 -print0",
+   "call": 1,
+   "layout": "include も下のリポジトリも無い",
+   "line": 1945,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "ERROR [internal] 予期しない失敗(終了コード 141・行 1945)\n",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "find-hooks",
+   "scenario": "same",
+   "signal": "HUP",
+   "stable": true,
+   "sub": "compare",
+   "tool": "find"
+  },
+  {
+   "args": "-z",
+   "call": 1,
+   "layout": "include も下のリポジトリも無い",
+   "line": 1945,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "ERROR [internal] 予期しない失敗(終了コード 141・行 1945)\n",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "find-hooks",
+   "scenario": "same",
+   "signal": "TERM",
+   "stable": true,
+   "sub": "compare",
+   "tool": "sort"
+  },
+  {
+   "args": "-z",
+   "call": 1,
+   "layout": "include も下のリポジトリも無い",
+   "line": 1945,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "ERROR [internal] 予期しない失敗(終了コード 141・行 1945)\n",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "find-hooks",
+   "scenario": "same",
+   "signal": "INT",
+   "stable": true,
+   "sub": "compare",
+   "tool": "sort"
+  },
+  {
+   "args": "-z",
+   "call": 1,
+   "layout": "include も下のリポジトリも無い",
+   "line": 1945,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "ERROR [internal] 予期しない失敗(終了コード 141・行 1945)\n",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "find-hooks",
+   "scenario": "same",
+   "signal": "HUP",
+   "stable": true,
+   "sub": "compare",
+   "tool": "sort"
+  },
+  {
+   "args": "<base>/state/dev-workflow/guard-<id>/.work-<name>/hooks.list",
+   "call": 1,
+   "layout": "include も下のリポジトリも無い",
+   "line": 1984,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "cat-hooks",
+   "scenario": "same",
+   "signal": "TERM",
+   "stable": true,
+   "sub": "compare",
+   "tool": "cat"
+  },
+  {
+   "args": "<base>/state/dev-workflow/guard-<id>/.work-<name>/hooks.list",
+   "call": 1,
+   "layout": "include も下のリポジトリも無い",
+   "line": 1984,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "cat-hooks",
+   "scenario": "same",
+   "signal": "INT",
+   "stable": true,
+   "sub": "compare",
+   "tool": "cat"
+  },
+  {
+   "args": "<base>/state/dev-workflow/guard-<id>/.work-<name>/hooks.list",
+   "call": 1,
+   "layout": "include も下のリポジトリも無い",
+   "line": 1984,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "cat-hooks",
+   "scenario": "same",
+   "signal": "HUP",
+   "stable": true,
+   "sub": "compare",
+   "tool": "cat"
+  },
+  {
+   "args": "-s <base>/state/dev-workflow/guard-<id>/.work-<name>/fsmeta.old <base>/state/dev-workflow/guard-<id>/.work-<name>/fsmeta.new",
+   "call": 1,
+   "layout": "include も下のリポジトリも無い",
+   "line": 2702,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "cmp-fsmeta",
+   "scenario": "same",
+   "signal": "TERM",
+   "stable": true,
+   "sub": "compare",
+   "tool": "cmp"
+  },
+  {
+   "args": "-s <base>/state/dev-workflow/guard-<id>/.work-<name>/fsmeta.old <base>/state/dev-workflow/guard-<id>/.work-<name>/fsmeta.new",
+   "call": 1,
+   "layout": "include も下のリポジトリも無い",
+   "line": 2702,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "cmp-fsmeta",
+   "scenario": "same",
+   "signal": "INT",
+   "stable": true,
+   "sub": "compare",
+   "tool": "cmp"
+  },
+  {
+   "args": "-s <base>/state/dev-workflow/guard-<id>/.work-<name>/fsmeta.old <base>/state/dev-workflow/guard-<id>/.work-<name>/fsmeta.new",
+   "call": 1,
+   "layout": "include も下のリポジトリも無い",
+   "line": 2702,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "cmp-fsmeta",
+   "scenario": "same",
+   "signal": "HUP",
+   "stable": true,
+   "sub": "compare",
+   "tool": "cmp"
+  },
+  {
+   "args": "-p -- <base>/state/dev-workflow/guard-<id>/.work-<name>/config-parse/repo.git/objects <base>/state/dev-workflow/guard-<id>/.work-<name>/config-parse/repo.git/refs",
+   "call": 1,
+   "layout": "include も下のリポジトリも無い",
+   "line": 776,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "mkdir:config-parse",
+   "scenario": "same",
+   "signal": "TERM",
+   "stable": true,
+   "sub": "compare",
+   "tool": "mkdir"
+  },
+  {
+   "args": "-p -- <base>/state/dev-workflow/guard-<id>/.work-<name>/config-parse/repo.git/objects <base>/state/dev-workflow/guard-<id>/.work-<name>/config-parse/repo.git/refs",
+   "call": 1,
+   "layout": "include も下のリポジトリも無い",
+   "line": 776,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "mkdir:config-parse",
+   "scenario": "same",
+   "signal": "INT",
+   "stable": true,
+   "sub": "compare",
+   "tool": "mkdir"
+  },
+  {
+   "args": "-p -- <base>/state/dev-workflow/guard-<id>/.work-<name>/config-parse/repo.git/objects <base>/state/dev-workflow/guard-<id>/.work-<name>/config-parse/repo.git/refs",
+   "call": 1,
+   "layout": "include も下のリポジトリも無い",
+   "line": 776,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "mkdir:config-parse",
+   "scenario": "same",
+   "signal": "HUP",
+   "stable": true,
+   "sub": "compare",
+   "tool": "mkdir"
+  },
+  {
+   "args": "-p -- <base>/state/dev-workflow/guard-<id>/.work-<name>/selector-1.git/objects <base>/state/dev-workflow/guard-<id>/.work-<name>/selector-1.git/refs <base>/state/dev-workflow/guard-<id>/.work-<name>/selector-home",
+   "call": 2,
+   "layout": "include も下のリポジトリも無い",
+   "line": 1042,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "mkdir:selector",
+   "scenario": "same",
+   "signal": "TERM",
+   "stable": true,
+   "sub": "compare",
+   "tool": "mkdir"
+  },
+  {
+   "args": "-p -- <base>/state/dev-workflow/guard-<id>/.work-<name>/selector-1.git/objects <base>/state/dev-workflow/guard-<id>/.work-<name>/selector-1.git/refs <base>/state/dev-workflow/guard-<id>/.work-<name>/selector-home",
+   "call": 2,
+   "layout": "include も下のリポジトリも無い",
+   "line": 1042,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "mkdir:selector",
+   "scenario": "same",
+   "signal": "INT",
+   "stable": true,
+   "sub": "compare",
+   "tool": "mkdir"
+  },
+  {
+   "args": "-p -- <base>/state/dev-workflow/guard-<id>/.work-<name>/selector-1.git/objects <base>/state/dev-workflow/guard-<id>/.work-<name>/selector-1.git/refs <base>/state/dev-workflow/guard-<id>/.work-<name>/selector-home",
+   "call": 2,
+   "layout": "include も下のリポジトリも無い",
+   "line": 1042,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "mkdir:selector",
+   "scenario": "same",
+   "signal": "HUP",
+   "stable": true,
+   "sub": "compare",
+   "tool": "mkdir"
+  },
+  {
+   "args": "-L -- <base>/repo/.git/HEAD <base>/state/dev-workflow/guard-<id>/.work-<name>/selector-1.git/HEAD",
+   "call": 1,
+   "layout": "include も下のリポジトリも無い",
+   "line": 988,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "cp-L",
+   "scenario": "same",
+   "signal": "TERM",
+   "stable": true,
+   "sub": "compare",
+   "tool": "cp"
+  },
+  {
+   "args": "-L -- <base>/repo/.git/HEAD <base>/state/dev-workflow/guard-<id>/.work-<name>/selector-1.git/HEAD",
+   "call": 1,
+   "layout": "include も下のリポジトリも無い",
+   "line": 988,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "cp-L",
+   "scenario": "same",
+   "signal": "INT",
+   "stable": true,
+   "sub": "compare",
+   "tool": "cp"
+  },
+  {
+   "args": "-L -- <base>/repo/.git/HEAD <base>/state/dev-workflow/guard-<id>/.work-<name>/selector-1.git/HEAD",
+   "call": 1,
+   "layout": "include も下のリポジトリも無い",
+   "line": 988,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "cp-L",
+   "scenario": "same",
+   "signal": "HUP",
+   "stable": true,
+   "sub": "compare",
+   "tool": "cp"
+  },
+  {
+   "args": "-p -- <base>/state/dev-workflow/guard-<id>/.work-<name>/selector-1.git/refs",
+   "call": 3,
+   "layout": "include も下のリポジトリも無い",
+   "line": 994,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "mkdir:selector-tree",
+   "scenario": "same",
+   "signal": "TERM",
+   "stable": true,
+   "sub": "compare",
+   "tool": "mkdir"
+  },
+  {
+   "args": "-p -- <base>/state/dev-workflow/guard-<id>/.work-<name>/selector-1.git/refs",
+   "call": 3,
+   "layout": "include も下のリポジトリも無い",
+   "line": 994,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "mkdir:selector-tree",
+   "scenario": "same",
+   "signal": "INT",
+   "stable": true,
+   "sub": "compare",
+   "tool": "mkdir"
+  },
+  {
+   "args": "-p -- <base>/state/dev-workflow/guard-<id>/.work-<name>/selector-1.git/refs",
+   "call": 3,
+   "layout": "include も下のリポジトリも無い",
+   "line": 994,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "mkdir:selector-tree",
+   "scenario": "same",
+   "signal": "HUP",
+   "stable": true,
+   "sub": "compare",
+   "tool": "mkdir"
+  },
+  {
+   "args": "-f -- <base>/state/dev-workflow/guard-<id>/.work-<name>/config-stream-0-50205 <base>/state/dev-workflow/guard-<id>/.work-<name>/config-stream-0-50205-over",
+   "call": 1,
+   "layout": "include も下のリポジトリも無い",
+   "line": 1680,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "rm-fifo",
+   "scenario": "same",
+   "signal": "TERM",
+   "stable": true,
+   "sub": "compare",
+   "tool": "rm"
+  },
+  {
+   "args": "-f -- <base>/state/dev-workflow/guard-<id>/.work-<name>/config-stream-0-50205 <base>/state/dev-workflow/guard-<id>/.work-<name>/config-stream-0-50205-over",
+   "call": 1,
+   "layout": "include も下のリポジトリも無い",
+   "line": 1680,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "rm-fifo",
+   "scenario": "same",
+   "signal": "INT",
+   "stable": true,
+   "sub": "compare",
+   "tool": "rm"
+  },
+  {
+   "args": "-f -- <base>/state/dev-workflow/guard-<id>/.work-<name>/config-stream-0-50205 <base>/state/dev-workflow/guard-<id>/.work-<name>/config-stream-0-50205-over",
+   "call": 1,
+   "layout": "include も下のリポジトリも無い",
+   "line": 1680,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "rm-fifo",
+   "scenario": "same",
+   "signal": "HUP",
+   "stable": true,
+   "sub": "compare",
+   "tool": "rm"
+  },
+  {
+   "args": "<base>/state/dev-workflow/guard-<id>/.work-<name>/config-stream-0-50205",
+   "call": 1,
+   "layout": "include も下のリポジトリも無い",
+   "line": 1680,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "mkfifo",
+   "scenario": "same",
+   "signal": "TERM",
+   "stable": true,
+   "sub": "compare",
+   "tool": "mkfifo"
+  },
+  {
+   "args": "<base>/state/dev-workflow/guard-<id>/.work-<name>/config-stream-0-50205",
+   "call": 1,
+   "layout": "include も下のリポジトリも無い",
+   "line": 1680,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "mkfifo",
+   "scenario": "same",
+   "signal": "INT",
+   "stable": true,
+   "sub": "compare",
+   "tool": "mkfifo"
+  },
+  {
+   "args": "<base>/state/dev-workflow/guard-<id>/.work-<name>/config-stream-0-50205",
+   "call": 1,
+   "layout": "include も下のリポジトリも無い",
+   "line": 1680,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "mkfifo",
+   "scenario": "same",
+   "signal": "HUP",
+   "stable": true,
+   "sub": "compare",
+   "tool": "mkfifo"
+  },
+  {
+   "args": "-c %s -- <base>/state/dev-workflow/guard-<id>/.work-<name>/context-0-stage.z",
+   "call": 106,
+   "layout": "include も下のリポジトリも無い",
+   "line": 417,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "stat-size:bounded-before",
+   "scenario": "same",
+   "signal": "TERM",
+   "stable": true,
+   "sub": "compare",
+   "tool": "stat"
+  },
+  {
+   "args": "-c %s -- <base>/state/dev-workflow/guard-<id>/.work-<name>/context-0-stage.z",
+   "call": 106,
+   "layout": "include も下のリポジトリも無い",
+   "line": 417,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "stat-size:bounded-before",
+   "scenario": "same",
+   "signal": "INT",
+   "stable": true,
+   "sub": "compare",
+   "tool": "stat"
+  },
+  {
+   "args": "-c %s -- <base>/state/dev-workflow/guard-<id>/.work-<name>/context-0-stage.z",
+   "call": 106,
+   "layout": "include も下のリポジトリも無い",
+   "line": 417,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "stat-size:bounded-before",
+   "scenario": "same",
+   "signal": "HUP",
+   "stable": true,
+   "sub": "compare",
+   "tool": "stat"
+  },
+  {
+   "args": "bs=65536 count=3200",
+   "call": 1,
+   "layout": "include も下のリポジトリも無い",
+   "line": 1704,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "dd-read",
+   "scenario": "same",
+   "signal": "TERM",
+   "stable": true,
+   "sub": "compare",
+   "tool": "dd"
+  },
+  {
+   "args": "bs=65536 count=3200",
+   "call": 1,
+   "layout": "include も下のリポジトリも無い",
+   "line": 1704,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "dd-read",
+   "scenario": "same",
+   "signal": "INT",
+   "stable": true,
+   "sub": "compare",
+   "tool": "dd"
+  },
+  {
+   "args": "bs=65536 count=3200",
+   "call": 1,
+   "layout": "include も下のリポジトリも無い",
+   "line": 1704,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "dd-read",
+   "scenario": "same",
+   "signal": "HUP",
+   "stable": true,
+   "sub": "compare",
+   "tool": "dd"
+  },
+  {
+   "args": "bs=1 count=1",
+   "call": 3,
+   "layout": "include も下のリポジトリも無い",
+   "line": 1710,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "dd-probe",
+   "scenario": "same",
+   "signal": "TERM",
+   "stable": true,
+   "sub": "compare",
+   "tool": "dd"
+  },
+  {
+   "args": "bs=1 count=1",
+   "call": 3,
+   "layout": "include も下のリポジトリも無い",
+   "line": 1710,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "dd-probe",
+   "scenario": "same",
+   "signal": "INT",
+   "stable": true,
+   "sub": "compare",
+   "tool": "dd"
+  },
+  {
+   "args": "bs=1 count=1",
+   "call": 3,
+   "layout": "include も下のリポジトリも無い",
+   "line": 1710,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "dd-probe",
+   "scenario": "same",
+   "signal": "HUP",
+   "stable": true,
+   "sub": "compare",
+   "tool": "dd"
+  },
+  {
+   "args": "-f -- <base>/state/dev-workflow/guard-<id>/.work-<name>/config-stream-0-50205 <base>/state/dev-workflow/guard-<id>/.work-<name>/config-stream-0-50205-over",
+   "call": 2,
+   "layout": "include も下のリポジトリも無い",
+   "line": 1715,
+   "occurrence": 2,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "rm-fifo",
+   "scenario": "same",
+   "signal": "TERM",
+   "stable": true,
+   "sub": "compare",
+   "tool": "rm"
+  },
+  {
+   "args": "-f -- <base>/state/dev-workflow/guard-<id>/.work-<name>/config-stream-0-50205 <base>/state/dev-workflow/guard-<id>/.work-<name>/config-stream-0-50205-over",
+   "call": 2,
+   "layout": "include も下のリポジトリも無い",
+   "line": 1715,
+   "occurrence": 2,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "rm-fifo",
+   "scenario": "same",
+   "signal": "INT",
+   "stable": true,
+   "sub": "compare",
+   "tool": "rm"
+  },
+  {
+   "args": "-f -- <base>/state/dev-workflow/guard-<id>/.work-<name>/config-stream-0-50205 <base>/state/dev-workflow/guard-<id>/.work-<name>/config-stream-0-50205-over",
+   "call": 2,
+   "layout": "include も下のリポジトリも無い",
+   "line": 1715,
+   "occurrence": 2,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "rm-fifo",
+   "scenario": "same",
+   "signal": "HUP",
+   "stable": true,
+   "sub": "compare",
+   "tool": "rm"
+  },
+  {
+   "args": "<base>/state/dev-workflow/guard-<id>/.work-<name>/context-0-head",
+   "call": 2,
+   "layout": "include も下のリポジトリも無い",
+   "line": 1235,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "cat:context-head",
+   "scenario": "same",
+   "signal": "TERM",
+   "stable": true,
+   "sub": "compare",
+   "tool": "cat"
+  },
+  {
+   "args": "<base>/state/dev-workflow/guard-<id>/.work-<name>/context-0-head",
+   "call": 2,
+   "layout": "include も下のリポジトリも無い",
+   "line": 1235,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "cat:context-head",
+   "scenario": "same",
+   "signal": "INT",
+   "stable": true,
+   "sub": "compare",
+   "tool": "cat"
+  },
+  {
+   "args": "<base>/state/dev-workflow/guard-<id>/.work-<name>/context-0-head",
+   "call": 2,
+   "layout": "include も下のリポジトリも無い",
+   "line": 1235,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "cat:context-head",
+   "scenario": "same",
+   "signal": "HUP",
+   "stable": true,
+   "sub": "compare",
+   "tool": "cat"
+  },
+  {
+   "args": "-s <base>/state/dev-workflow/guard-<id>/.work-<name>/config-before-1 <base>/state/dev-workflow/guard-<id>/.work-<name>/config-after-1",
+   "call": 2,
+   "layout": "include も下のリポジトリも無い",
+   "line": 1772,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "cmp",
+   "scenario": "same",
+   "signal": "TERM",
+   "stable": true,
+   "sub": "compare",
+   "tool": "cmp"
+  },
+  {
+   "args": "-s <base>/state/dev-workflow/guard-<id>/.work-<name>/config-before-1 <base>/state/dev-workflow/guard-<id>/.work-<name>/config-after-1",
+   "call": 2,
+   "layout": "include も下のリポジトリも無い",
+   "line": 1772,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "cmp",
+   "scenario": "same",
+   "signal": "INT",
+   "stable": true,
+   "sub": "compare",
+   "tool": "cmp"
+  },
+  {
+   "args": "-s <base>/state/dev-workflow/guard-<id>/.work-<name>/config-before-1 <base>/state/dev-workflow/guard-<id>/.work-<name>/config-after-1",
+   "call": 2,
+   "layout": "include も下のリポジトリも無い",
+   "line": 1772,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "cmp",
+   "scenario": "same",
+   "signal": "HUP",
+   "stable": true,
+   "sub": "compare",
+   "tool": "cmp"
+  },
+  {
+   "args": "<base>/state/dev-workflow/guard-<id>/.work-<name>/depth.out",
+   "call": 3,
+   "layout": "include も下のリポジトリも無い",
+   "line": 816,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "cat:depth",
+   "scenario": "same",
+   "signal": "TERM",
+   "stable": true,
+   "sub": "compare",
+   "tool": "cat"
+  },
+  {
+   "args": "<base>/state/dev-workflow/guard-<id>/.work-<name>/depth.out",
+   "call": 3,
+   "layout": "include も下のリポジトリも無い",
+   "line": 816,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "cat:depth",
+   "scenario": "same",
+   "signal": "INT",
+   "stable": true,
+   "sub": "compare",
+   "tool": "cat"
+  },
+  {
+   "args": "<base>/state/dev-workflow/guard-<id>/.work-<name>/depth.out",
+   "call": 3,
+   "layout": "include も下のリポジトリも無い",
+   "line": 816,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "cat:depth",
+   "scenario": "same",
+   "signal": "HUP",
+   "stable": true,
+   "sub": "compare",
+   "tool": "cat"
+  },
+  {
+   "args": "-- <base>/repo/.git/HEAD",
+   "call": 4,
+   "layout": "include も下のリポジトリも無い",
+   "line": 833,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "cat:held-head",
+   "scenario": "same",
+   "signal": "TERM",
+   "stable": true,
+   "sub": "compare",
+   "tool": "cat"
+  },
+  {
+   "args": "-- <base>/repo/.git/HEAD",
+   "call": 4,
+   "layout": "include も下のリポジトリも無い",
+   "line": 833,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "cat:held-head",
+   "scenario": "same",
+   "signal": "INT",
+   "stable": true,
+   "sub": "compare",
+   "tool": "cat"
+  },
+  {
+   "args": "-- <base>/repo/.git/HEAD",
+   "call": 4,
+   "layout": "include も下のリポジトリも無い",
+   "line": 833,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "cat:held-head",
+   "scenario": "same",
+   "signal": "HUP",
+   "stable": true,
+   "sub": "compare",
+   "tool": "cat"
+  },
+  {
+   "args": "-rf -- <base>/state/dev-workflow/guard-<id>/.work-<name>",
+   "call": 1,
+   "layout": "include も下のリポジトリも無い",
+   "line": 300,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "ERROR [hooks-changed] hooks が起動前から変わっている(以後の git を実行しない)\n",
+     "stdout": "RESULT=incomparable\nWORKTREE_CHANGED=unknown\nGITMETA_CHANGED=yes\nREASON=hooks-changed\nGIT_SKIPPED=yes\nCHANGE=hooks\t<base>/repo/.git/hooks/added\n",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "rm-work",
+   "scenario": "hooks",
+   "signal": "TERM",
+   "stable": true,
+   "sub": "compare",
+   "tool": "rm"
+  },
+  {
+   "args": "-rf -- <base>/state/dev-workflow/guard-<id>/.work-<name>",
+   "call": 1,
+   "layout": "include も下のリポジトリも無い",
+   "line": 300,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "ERROR [hooks-changed] hooks が起動前から変わっている(以後の git を実行しない)\n",
+     "stdout": "RESULT=incomparable\nWORKTREE_CHANGED=unknown\nGITMETA_CHANGED=yes\nREASON=hooks-changed\nGIT_SKIPPED=yes\nCHANGE=hooks\t<base>/repo/.git/hooks/added\n",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "rm-work",
+   "scenario": "hooks",
+   "signal": "INT",
+   "stable": true,
+   "sub": "compare",
+   "tool": "rm"
+  },
+  {
+   "args": "-rf -- <base>/state/dev-workflow/guard-<id>/.work-<name>",
+   "call": 1,
+   "layout": "include も下のリポジトリも無い",
+   "line": 300,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "ERROR [hooks-changed] hooks が起動前から変わっている(以後の git を実行しない)\n",
+     "stdout": "RESULT=incomparable\nWORKTREE_CHANGED=unknown\nGITMETA_CHANGED=yes\nREASON=hooks-changed\nGIT_SKIPPED=yes\nCHANGE=hooks\t<base>/repo/.git/hooks/added\n",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "rm-work",
+   "scenario": "hooks",
+   "signal": "HUP",
+   "stable": true,
+   "sub": "compare",
+   "tool": "rm"
+  },
+  {
+   "args": "-c %a -- /",
+   "call": 1,
+   "layout": "include と下のリポジトリ",
+   "line": 404,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "resolve-stat",
+   "scenario": "same",
+   "signal": "TERM",
+   "stable": true,
+   "sub": "config-check",
+   "tool": "stat"
+  },
+  {
+   "args": "-c %a -- /",
+   "call": 1,
+   "layout": "include と下のリポジトリ",
+   "line": 404,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "resolve-stat",
+   "scenario": "same",
+   "signal": "INT",
+   "stable": true,
+   "sub": "config-check",
+   "tool": "stat"
+  },
+  {
+   "args": "-c %a -- /",
+   "call": 1,
+   "layout": "include と下のリポジトリ",
+   "line": 404,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "resolve-stat",
+   "scenario": "same",
+   "signal": "HUP",
+   "stable": true,
+   "sub": "config-check",
+   "tool": "stat"
+  },
+  {
+   "args": "-c %a -- <base>/state/dev-workflow/guard-<id>",
+   "call": 2,
+   "layout": "include と下のリポジトリ",
+   "line": 410,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "stat-mode-state",
+   "scenario": "same",
+   "signal": "TERM",
+   "stable": true,
+   "sub": "config-check",
+   "tool": "stat"
+  },
+  {
+   "args": "-c %a -- <base>/state/dev-workflow/guard-<id>",
+   "call": 2,
+   "layout": "include と下のリポジトリ",
+   "line": 410,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "stat-mode-state",
+   "scenario": "same",
+   "signal": "INT",
+   "stable": true,
+   "sub": "config-check",
+   "tool": "stat"
+  },
+  {
+   "args": "-c %a -- <base>/state/dev-workflow/guard-<id>",
+   "call": 2,
+   "layout": "include と下のリポジトリ",
+   "line": 410,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "stat-mode-state",
+   "scenario": "same",
+   "signal": "HUP",
+   "stable": true,
+   "sub": "config-check",
+   "tool": "stat"
+  },
+  {
+   "args": "",
+   "call": 1,
+   "layout": "include と下のリポジトリ",
+   "line": 386,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "sha256-manifest",
+   "scenario": "same",
+   "signal": "TERM",
+   "stable": true,
+   "sub": "config-check",
+   "tool": "sha256sum"
+  },
+  {
+   "args": "",
+   "call": 1,
+   "layout": "include と下のリポジトリ",
+   "line": 386,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "sha256-manifest",
+   "scenario": "same",
+   "signal": "INT",
+   "stable": true,
+   "sub": "config-check",
+   "tool": "sha256sum"
+  },
+  {
+   "args": "",
+   "call": 1,
+   "layout": "include と下のリポジトリ",
+   "line": 386,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "sha256-manifest",
+   "scenario": "same",
+   "signal": "HUP",
+   "stable": true,
+   "sub": "config-check",
+   "tool": "sha256sum"
+  },
+  {
+   "args": "",
+   "call": 2,
+   "layout": "include と下のリポジトリ",
+   "line": 394,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "snapshot-digest",
+   "scenario": "same",
+   "signal": "TERM",
+   "stable": true,
+   "sub": "config-check",
+   "tool": "sha256sum"
+  },
+  {
+   "args": "",
+   "call": 2,
+   "layout": "include と下のリポジトリ",
+   "line": 394,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "snapshot-digest",
+   "scenario": "same",
+   "signal": "INT",
+   "stable": true,
+   "sub": "config-check",
+   "tool": "sha256sum"
+  },
+  {
+   "args": "",
+   "call": 2,
+   "layout": "include と下のリポジトリ",
+   "line": 394,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "snapshot-digest",
+   "scenario": "same",
+   "signal": "HUP",
+   "stable": true,
+   "sub": "config-check",
+   "tool": "sha256sum"
+  },
+  {
+   "args": "-d <base>/state/dev-workflow/guard-<id>/.work-<name>",
+   "call": 1,
+   "layout": "include と下のリポジトリ",
+   "line": 2719,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "mktemp",
+   "scenario": "same",
+   "signal": "TERM",
+   "stable": true,
+   "sub": "config-check",
+   "tool": "mktemp"
+  },
+  {
+   "args": "-d <base>/state/dev-workflow/guard-<id>/.work-<name>",
+   "call": 1,
+   "layout": "include と下のリポジトリ",
+   "line": 2719,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "mktemp",
+   "scenario": "same",
+   "signal": "INT",
+   "stable": true,
+   "sub": "config-check",
+   "tool": "mktemp"
+  },
+  {
+   "args": "-d <base>/state/dev-workflow/guard-<id>/.work-<name>",
+   "call": 1,
+   "layout": "include と下のリポジトリ",
+   "line": 2719,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "mktemp",
+   "scenario": "same",
+   "signal": "HUP",
+   "stable": true,
+   "sub": "config-check",
+   "tool": "mktemp"
+  },
+  {
+   "args": "-- <base>/repo",
+   "call": 1,
+   "layout": "include と下のリポジトリ",
+   "line": 503,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "realpath-cwd",
+   "scenario": "same",
+   "signal": "TERM",
+   "stable": true,
+   "sub": "config-check",
+   "tool": "realpath"
+  },
+  {
+   "args": "-- <base>/repo",
+   "call": 1,
+   "layout": "include と下のリポジトリ",
+   "line": 503,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "realpath-cwd",
+   "scenario": "same",
+   "signal": "INT",
+   "stable": true,
+   "sub": "config-check",
+   "tool": "realpath"
+  },
+  {
+   "args": "-- <base>/repo",
+   "call": 1,
+   "layout": "include と下のリポジトリ",
+   "line": 503,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "realpath-cwd",
+   "scenario": "same",
+   "signal": "HUP",
+   "stable": true,
+   "sub": "config-check",
+   "tool": "realpath"
+  },
+  {
+   "args": "-c %d:%i -- /",
+   "call": 3,
+   "layout": "include と下のリポジトリ",
+   "line": 698,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "stat-identity:candidate",
+   "scenario": "same",
+   "signal": "TERM",
+   "stable": true,
+   "sub": "config-check",
+   "tool": "stat"
+  },
+  {
+   "args": "-c %d:%i -- /",
+   "call": 3,
+   "layout": "include と下のリポジトリ",
+   "line": 698,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "stat-identity:candidate",
+   "scenario": "same",
+   "signal": "INT",
+   "stable": true,
+   "sub": "config-check",
+   "tool": "stat"
+  },
+  {
+   "args": "-c %d:%i -- /",
+   "call": 3,
+   "layout": "include と下のリポジトリ",
+   "line": 698,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "stat-identity:candidate",
+   "scenario": "same",
+   "signal": "HUP",
+   "stable": true,
+   "sub": "config-check",
+   "tool": "stat"
+  },
+  {
+   "args": "-Lc %s -- <base>/repo/.git/config",
+   "call": 18,
+   "layout": "include と下のリポジトリ",
+   "line": 710,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "stat-target-size",
+   "scenario": "same",
+   "signal": "TERM",
+   "stable": true,
+   "sub": "config-check",
+   "tool": "stat"
+  },
+  {
+   "args": "-Lc %s -- <base>/repo/.git/config",
+   "call": 18,
+   "layout": "include と下のリポジトリ",
+   "line": 710,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "stat-target-size",
+   "scenario": "same",
+   "signal": "INT",
+   "stable": true,
+   "sub": "config-check",
+   "tool": "stat"
+  },
+  {
+   "args": "-Lc %s -- <base>/repo/.git/config",
+   "call": 18,
+   "layout": "include と下のリポジトリ",
+   "line": 710,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "stat-target-size",
+   "scenario": "same",
+   "signal": "HUP",
+   "stable": true,
+   "sub": "config-check",
+   "tool": "stat"
+  },
+  {
+   "args": "-p -- <base>/state/dev-workflow/guard-<id>/.work-<name>/config-parse/repo.git/objects <base>/state/dev-workflow/guard-<id>/.work-<name>/config-parse/repo.git/refs",
+   "call": 1,
+   "layout": "include と下のリポジトリ",
+   "line": 776,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "mkdir:config-parse",
+   "scenario": "same",
+   "signal": "TERM",
+   "stable": true,
+   "sub": "config-check",
+   "tool": "mkdir"
+  },
+  {
+   "args": "-p -- <base>/state/dev-workflow/guard-<id>/.work-<name>/config-parse/repo.git/objects <base>/state/dev-workflow/guard-<id>/.work-<name>/config-parse/repo.git/refs",
+   "call": 1,
+   "layout": "include と下のリポジトリ",
+   "line": 776,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "mkdir:config-parse",
+   "scenario": "same",
+   "signal": "INT",
+   "stable": true,
+   "sub": "config-check",
+   "tool": "mkdir"
+  },
+  {
+   "args": "-p -- <base>/state/dev-workflow/guard-<id>/.work-<name>/config-parse/repo.git/objects <base>/state/dev-workflow/guard-<id>/.work-<name>/config-parse/repo.git/refs",
+   "call": 1,
+   "layout": "include と下のリポジトリ",
+   "line": 776,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "mkdir:config-parse",
+   "scenario": "same",
+   "signal": "HUP",
+   "stable": true,
+   "sub": "config-check",
+   "tool": "mkdir"
+  },
+  {
+   "args": "-p -- <base>/state/dev-workflow/guard-<id>/.work-<name>/selector-1.git/objects <base>/state/dev-workflow/guard-<id>/.work-<name>/selector-1.git/refs <base>/state/dev-workflow/guard-<id>/.work-<name>/selector-home",
+   "call": 2,
+   "layout": "include と下のリポジトリ",
+   "line": 1042,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "mkdir:selector",
+   "scenario": "same",
+   "signal": "TERM",
+   "stable": true,
+   "sub": "config-check",
+   "tool": "mkdir"
+  },
+  {
+   "args": "-p -- <base>/state/dev-workflow/guard-<id>/.work-<name>/selector-1.git/objects <base>/state/dev-workflow/guard-<id>/.work-<name>/selector-1.git/refs <base>/state/dev-workflow/guard-<id>/.work-<name>/selector-home",
+   "call": 2,
+   "layout": "include と下のリポジトリ",
+   "line": 1042,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "mkdir:selector",
+   "scenario": "same",
+   "signal": "INT",
+   "stable": true,
+   "sub": "config-check",
+   "tool": "mkdir"
+  },
+  {
+   "args": "-p -- <base>/state/dev-workflow/guard-<id>/.work-<name>/selector-1.git/objects <base>/state/dev-workflow/guard-<id>/.work-<name>/selector-1.git/refs <base>/state/dev-workflow/guard-<id>/.work-<name>/selector-home",
+   "call": 2,
+   "layout": "include と下のリポジトリ",
+   "line": 1042,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "mkdir:selector",
+   "scenario": "same",
+   "signal": "HUP",
+   "stable": true,
+   "sub": "config-check",
+   "tool": "mkdir"
+  },
+  {
+   "args": "-L -- <base>/repo/.git/HEAD <base>/state/dev-workflow/guard-<id>/.work-<name>/selector-1.git/HEAD",
+   "call": 1,
+   "layout": "include と下のリポジトリ",
+   "line": 988,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "cp-L",
+   "scenario": "same",
+   "signal": "TERM",
+   "stable": true,
+   "sub": "config-check",
+   "tool": "cp"
+  },
+  {
+   "args": "-L -- <base>/repo/.git/HEAD <base>/state/dev-workflow/guard-<id>/.work-<name>/selector-1.git/HEAD",
+   "call": 1,
+   "layout": "include と下のリポジトリ",
+   "line": 988,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "cp-L",
+   "scenario": "same",
+   "signal": "INT",
+   "stable": true,
+   "sub": "config-check",
+   "tool": "cp"
+  },
+  {
+   "args": "-L -- <base>/repo/.git/HEAD <base>/state/dev-workflow/guard-<id>/.work-<name>/selector-1.git/HEAD",
+   "call": 1,
+   "layout": "include と下のリポジトリ",
+   "line": 988,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "cp-L",
+   "scenario": "same",
+   "signal": "HUP",
+   "stable": true,
+   "sub": "config-check",
+   "tool": "cp"
+  },
+  {
+   "args": "-p -- <base>/state/dev-workflow/guard-<id>/.work-<name>/selector-1.git/refs",
+   "call": 3,
+   "layout": "include と下のリポジトリ",
+   "line": 994,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "mkdir:selector-tree",
+   "scenario": "same",
+   "signal": "TERM",
+   "stable": true,
+   "sub": "config-check",
+   "tool": "mkdir"
+  },
+  {
+   "args": "-p -- <base>/state/dev-workflow/guard-<id>/.work-<name>/selector-1.git/refs",
+   "call": 3,
+   "layout": "include と下のリポジトリ",
+   "line": 994,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "mkdir:selector-tree",
+   "scenario": "same",
+   "signal": "INT",
+   "stable": true,
+   "sub": "config-check",
+   "tool": "mkdir"
+  },
+  {
+   "args": "-p -- <base>/state/dev-workflow/guard-<id>/.work-<name>/selector-1.git/refs",
+   "call": 3,
+   "layout": "include と下のリポジトリ",
+   "line": 994,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "mkdir:selector-tree",
+   "scenario": "same",
+   "signal": "HUP",
+   "stable": true,
+   "sub": "config-check",
+   "tool": "mkdir"
+  },
+  {
+   "args": "-f -- <base>/state/dev-workflow/guard-<id>/.work-<name>/config-stream-0-54719 <base>/state/dev-workflow/guard-<id>/.work-<name>/config-stream-0-54719-over",
+   "call": 1,
+   "layout": "include と下のリポジトリ",
+   "line": 1680,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "rm-fifo",
+   "scenario": "same",
+   "signal": "TERM",
+   "stable": true,
+   "sub": "config-check",
+   "tool": "rm"
+  },
+  {
+   "args": "-f -- <base>/state/dev-workflow/guard-<id>/.work-<name>/config-stream-0-54719 <base>/state/dev-workflow/guard-<id>/.work-<name>/config-stream-0-54719-over",
+   "call": 1,
+   "layout": "include と下のリポジトリ",
+   "line": 1680,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "rm-fifo",
+   "scenario": "same",
+   "signal": "INT",
+   "stable": true,
+   "sub": "config-check",
+   "tool": "rm"
+  },
+  {
+   "args": "-f -- <base>/state/dev-workflow/guard-<id>/.work-<name>/config-stream-0-54719 <base>/state/dev-workflow/guard-<id>/.work-<name>/config-stream-0-54719-over",
+   "call": 1,
+   "layout": "include と下のリポジトリ",
+   "line": 1680,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "rm-fifo",
+   "scenario": "same",
+   "signal": "HUP",
+   "stable": true,
+   "sub": "config-check",
+   "tool": "rm"
+  },
+  {
+   "args": "<base>/state/dev-workflow/guard-<id>/.work-<name>/config-stream-0-54719",
+   "call": 1,
+   "layout": "include と下のリポジトリ",
+   "line": 1680,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "mkfifo",
+   "scenario": "same",
+   "signal": "TERM",
+   "stable": true,
+   "sub": "config-check",
+   "tool": "mkfifo"
+  },
+  {
+   "args": "<base>/state/dev-workflow/guard-<id>/.work-<name>/config-stream-0-54719",
+   "call": 1,
+   "layout": "include と下のリポジトリ",
+   "line": 1680,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "mkfifo",
+   "scenario": "same",
+   "signal": "INT",
+   "stable": true,
+   "sub": "config-check",
+   "tool": "mkfifo"
+  },
+  {
+   "args": "<base>/state/dev-workflow/guard-<id>/.work-<name>/config-stream-0-54719",
+   "call": 1,
+   "layout": "include と下のリポジトリ",
+   "line": 1680,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "mkfifo",
+   "scenario": "same",
+   "signal": "HUP",
+   "stable": true,
+   "sub": "config-check",
+   "tool": "mkfifo"
+  },
+  {
+   "args": "-c %s -- <base>/state/dev-workflow/guard-<id>/.work-<name>/context-0-stage.z",
+   "call": 217,
+   "layout": "include と下のリポジトリ",
+   "line": 417,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "stat-size:bounded-before",
+   "scenario": "same",
+   "signal": "TERM",
+   "stable": true,
+   "sub": "config-check",
+   "tool": "stat"
+  },
+  {
+   "args": "-c %s -- <base>/state/dev-workflow/guard-<id>/.work-<name>/context-0-stage.z",
+   "call": 217,
+   "layout": "include と下のリポジトリ",
+   "line": 417,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "stat-size:bounded-before",
+   "scenario": "same",
+   "signal": "INT",
+   "stable": true,
+   "sub": "config-check",
+   "tool": "stat"
+  },
+  {
+   "args": "-c %s -- <base>/state/dev-workflow/guard-<id>/.work-<name>/context-0-stage.z",
+   "call": 217,
+   "layout": "include と下のリポジトリ",
+   "line": 417,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "stat-size:bounded-before",
+   "scenario": "same",
+   "signal": "HUP",
+   "stable": true,
+   "sub": "config-check",
+   "tool": "stat"
+  },
+  {
+   "args": "bs=65536 count=3200",
+   "call": 1,
+   "layout": "include と下のリポジトリ",
+   "line": 1704,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "dd-read",
+   "scenario": "same",
+   "signal": "TERM",
+   "stable": true,
+   "sub": "config-check",
+   "tool": "dd"
+  },
+  {
+   "args": "bs=65536 count=3200",
+   "call": 1,
+   "layout": "include と下のリポジトリ",
+   "line": 1704,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "dd-read",
+   "scenario": "same",
+   "signal": "INT",
+   "stable": true,
+   "sub": "config-check",
+   "tool": "dd"
+  },
+  {
+   "args": "bs=65536 count=3200",
+   "call": 1,
+   "layout": "include と下のリポジトリ",
+   "line": 1704,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "dd-read",
+   "scenario": "same",
+   "signal": "HUP",
+   "stable": true,
+   "sub": "config-check",
+   "tool": "dd"
+  },
+  {
+   "args": "bs=1 count=1",
+   "call": 3,
+   "layout": "include と下のリポジトリ",
+   "line": 1710,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "dd-probe",
+   "scenario": "same",
+   "signal": "TERM",
+   "stable": true,
+   "sub": "config-check",
+   "tool": "dd"
+  },
+  {
+   "args": "bs=1 count=1",
+   "call": 3,
+   "layout": "include と下のリポジトリ",
+   "line": 1710,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "dd-probe",
+   "scenario": "same",
+   "signal": "INT",
+   "stable": true,
+   "sub": "config-check",
+   "tool": "dd"
+  },
+  {
+   "args": "bs=1 count=1",
+   "call": 3,
+   "layout": "include と下のリポジトリ",
+   "line": 1710,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "dd-probe",
+   "scenario": "same",
+   "signal": "HUP",
+   "stable": true,
+   "sub": "config-check",
+   "tool": "dd"
+  },
+  {
+   "args": "-f -- <base>/state/dev-workflow/guard-<id>/.work-<name>/config-stream-0-54719 <base>/state/dev-workflow/guard-<id>/.work-<name>/config-stream-0-54719-over",
+   "call": 2,
+   "layout": "include と下のリポジトリ",
+   "line": 1715,
+   "occurrence": 2,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "rm-fifo",
+   "scenario": "same",
+   "signal": "TERM",
+   "stable": true,
+   "sub": "config-check",
+   "tool": "rm"
+  },
+  {
+   "args": "-f -- <base>/state/dev-workflow/guard-<id>/.work-<name>/config-stream-0-54719 <base>/state/dev-workflow/guard-<id>/.work-<name>/config-stream-0-54719-over",
+   "call": 2,
+   "layout": "include と下のリポジトリ",
+   "line": 1715,
+   "occurrence": 2,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "rm-fifo",
+   "scenario": "same",
+   "signal": "INT",
+   "stable": true,
+   "sub": "config-check",
+   "tool": "rm"
+  },
+  {
+   "args": "-f -- <base>/state/dev-workflow/guard-<id>/.work-<name>/config-stream-0-54719 <base>/state/dev-workflow/guard-<id>/.work-<name>/config-stream-0-54719-over",
+   "call": 2,
+   "layout": "include と下のリポジトリ",
+   "line": 1715,
+   "occurrence": 2,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "rm-fifo",
+   "scenario": "same",
+   "signal": "HUP",
+   "stable": true,
+   "sub": "config-check",
+   "tool": "rm"
+  },
+  {
+   "args": "<base>/state/dev-workflow/guard-<id>/.work-<name>/context-0-head",
+   "call": 1,
+   "layout": "include と下のリポジトリ",
+   "line": 1235,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "cat:context-head",
+   "scenario": "same",
+   "signal": "TERM",
+   "stable": true,
+   "sub": "config-check",
+   "tool": "cat"
+  },
+  {
+   "args": "<base>/state/dev-workflow/guard-<id>/.work-<name>/context-0-head",
+   "call": 1,
+   "layout": "include と下のリポジトリ",
+   "line": 1235,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "cat:context-head",
+   "scenario": "same",
+   "signal": "INT",
+   "stable": true,
+   "sub": "config-check",
+   "tool": "cat"
+  },
+  {
+   "args": "<base>/state/dev-workflow/guard-<id>/.work-<name>/context-0-head",
+   "call": 1,
+   "layout": "include と下のリポジトリ",
+   "line": 1235,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "cat:context-head",
+   "scenario": "same",
+   "signal": "HUP",
+   "stable": true,
+   "sub": "config-check",
+   "tool": "cat"
+  },
+  {
+   "args": "-s <base>/state/dev-workflow/guard-<id>/.work-<name>/config-before-1 <base>/state/dev-workflow/guard-<id>/.work-<name>/config-after-1",
+   "call": 1,
+   "layout": "include と下のリポジトリ",
+   "line": 1772,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "cmp",
+   "scenario": "same",
+   "signal": "TERM",
+   "stable": true,
+   "sub": "config-check",
+   "tool": "cmp"
+  },
+  {
+   "args": "-s <base>/state/dev-workflow/guard-<id>/.work-<name>/config-before-1 <base>/state/dev-workflow/guard-<id>/.work-<name>/config-after-1",
+   "call": 1,
+   "layout": "include と下のリポジトリ",
+   "line": 1772,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "cmp",
+   "scenario": "same",
+   "signal": "INT",
+   "stable": true,
+   "sub": "config-check",
+   "tool": "cmp"
+  },
+  {
+   "args": "-s <base>/state/dev-workflow/guard-<id>/.work-<name>/config-before-1 <base>/state/dev-workflow/guard-<id>/.work-<name>/config-after-1",
+   "call": 1,
+   "layout": "include と下のリポジトリ",
+   "line": 1772,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "cmp",
+   "scenario": "same",
+   "signal": "HUP",
+   "stable": true,
+   "sub": "config-check",
+   "tool": "cmp"
+  },
+  {
+   "args": "<base>/state/dev-workflow/guard-<id>/.work-<name>/depth.out",
+   "call": 3,
+   "layout": "include と下のリポジトリ",
+   "line": 816,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "cat:depth",
+   "scenario": "same",
+   "signal": "TERM",
+   "stable": true,
+   "sub": "config-check",
+   "tool": "cat"
+  },
+  {
+   "args": "<base>/state/dev-workflow/guard-<id>/.work-<name>/depth.out",
+   "call": 3,
+   "layout": "include と下のリポジトリ",
+   "line": 816,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "cat:depth",
+   "scenario": "same",
+   "signal": "INT",
+   "stable": true,
+   "sub": "config-check",
+   "tool": "cat"
+  },
+  {
+   "args": "<base>/state/dev-workflow/guard-<id>/.work-<name>/depth.out",
+   "call": 3,
+   "layout": "include と下のリポジトリ",
+   "line": 816,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "cat:depth",
+   "scenario": "same",
+   "signal": "HUP",
+   "stable": true,
+   "sub": "config-check",
+   "tool": "cat"
+  },
+  {
+   "args": "-- <base>/repo/.git/HEAD",
+   "call": 4,
+   "layout": "include と下のリポジトリ",
+   "line": 833,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "cat:held-head",
+   "scenario": "same",
+   "signal": "TERM",
+   "stable": true,
+   "sub": "config-check",
+   "tool": "cat"
+  },
+  {
+   "args": "-- <base>/repo/.git/HEAD",
+   "call": 4,
+   "layout": "include と下のリポジトリ",
+   "line": 833,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "cat:held-head",
+   "scenario": "same",
+   "signal": "INT",
+   "stable": true,
+   "sub": "config-check",
+   "tool": "cat"
+  },
+  {
+   "args": "-- <base>/repo/.git/HEAD",
+   "call": 4,
+   "layout": "include と下のリポジトリ",
+   "line": 833,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "cat:held-head",
+   "scenario": "same",
+   "signal": "HUP",
+   "stable": true,
+   "sub": "config-check",
+   "tool": "cat"
+  },
+  {
+   "args": "-rf -- <base>/state/dev-workflow/guard-<id>/.work-<name>",
+   "call": 23,
+   "layout": "include と下のリポジトリ",
+   "line": 300,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "CONFIG=same\nGIT_SKIPPED=no\n",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "rm-work",
+   "scenario": "same",
+   "signal": "TERM",
+   "stable": true,
+   "sub": "config-check",
+   "tool": "rm"
+  },
+  {
+   "args": "-rf -- <base>/state/dev-workflow/guard-<id>/.work-<name>",
+   "call": 23,
+   "layout": "include と下のリポジトリ",
+   "line": 300,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "CONFIG=same\nGIT_SKIPPED=no\n",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "rm-work",
+   "scenario": "same",
+   "signal": "INT",
+   "stable": true,
+   "sub": "config-check",
+   "tool": "rm"
+  },
+  {
+   "args": "-rf -- <base>/state/dev-workflow/guard-<id>/.work-<name>",
+   "call": 23,
+   "layout": "include と下のリポジトリ",
+   "line": 300,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "CONFIG=same\nGIT_SKIPPED=no\n",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "rm-work",
+   "scenario": "same",
+   "signal": "HUP",
+   "stable": true,
+   "sub": "config-check",
+   "tool": "rm"
+  },
+  {
+   "args": "-c %a -- /",
+   "call": 1,
+   "layout": "include と下のリポジトリ",
+   "line": 404,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "resolve-stat",
+   "scenario": "same",
+   "signal": "TERM",
+   "stable": true,
+   "sub": "compare",
+   "tool": "stat"
+  },
+  {
+   "args": "-c %a -- /",
+   "call": 1,
+   "layout": "include と下のリポジトリ",
+   "line": 404,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "resolve-stat",
+   "scenario": "same",
+   "signal": "INT",
+   "stable": true,
+   "sub": "compare",
+   "tool": "stat"
+  },
+  {
+   "args": "-c %a -- /",
+   "call": 1,
+   "layout": "include と下のリポジトリ",
+   "line": 404,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "resolve-stat",
+   "scenario": "same",
+   "signal": "HUP",
+   "stable": true,
+   "sub": "compare",
+   "tool": "stat"
+  },
+  {
+   "args": "-c %a -- <base>/state/dev-workflow/guard-<id>",
+   "call": 2,
+   "layout": "include と下のリポジトリ",
+   "line": 410,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "stat-mode-state",
+   "scenario": "same",
+   "signal": "TERM",
+   "stable": true,
+   "sub": "compare",
+   "tool": "stat"
+  },
+  {
+   "args": "-c %a -- <base>/state/dev-workflow/guard-<id>",
+   "call": 2,
+   "layout": "include と下のリポジトリ",
+   "line": 410,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "stat-mode-state",
+   "scenario": "same",
+   "signal": "INT",
+   "stable": true,
+   "sub": "compare",
+   "tool": "stat"
+  },
+  {
+   "args": "-c %a -- <base>/state/dev-workflow/guard-<id>",
+   "call": 2,
+   "layout": "include と下のリポジトリ",
+   "line": 410,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "stat-mode-state",
+   "scenario": "same",
+   "signal": "HUP",
+   "stable": true,
+   "sub": "compare",
+   "tool": "stat"
+  },
+  {
+   "args": "",
+   "call": 1,
+   "layout": "include と下のリポジトリ",
+   "line": 386,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "sha256-manifest",
+   "scenario": "same",
+   "signal": "TERM",
+   "stable": true,
+   "sub": "compare",
+   "tool": "sha256sum"
+  },
+  {
+   "args": "",
+   "call": 1,
+   "layout": "include と下のリポジトリ",
+   "line": 386,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "sha256-manifest",
+   "scenario": "same",
+   "signal": "INT",
+   "stable": true,
+   "sub": "compare",
+   "tool": "sha256sum"
+  },
+  {
+   "args": "",
+   "call": 1,
+   "layout": "include と下のリポジトリ",
+   "line": 386,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "sha256-manifest",
+   "scenario": "same",
+   "signal": "HUP",
+   "stable": true,
+   "sub": "compare",
+   "tool": "sha256sum"
+  },
+  {
+   "args": "",
+   "call": 2,
+   "layout": "include と下のリポジトリ",
+   "line": 394,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "snapshot-digest",
+   "scenario": "same",
+   "signal": "TERM",
+   "stable": true,
+   "sub": "compare",
+   "tool": "sha256sum"
+  },
+  {
+   "args": "",
+   "call": 2,
+   "layout": "include と下のリポジトリ",
+   "line": 394,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "snapshot-digest",
+   "scenario": "same",
+   "signal": "INT",
+   "stable": true,
+   "sub": "compare",
+   "tool": "sha256sum"
+  },
+  {
+   "args": "",
+   "call": 2,
+   "layout": "include と下のリポジトリ",
+   "line": 394,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "snapshot-digest",
+   "scenario": "same",
+   "signal": "HUP",
+   "stable": true,
+   "sub": "compare",
+   "tool": "sha256sum"
+  },
+  {
+   "args": "-d <base>/state/dev-workflow/guard-<id>/.work-<name>",
+   "call": 1,
+   "layout": "include と下のリポジトリ",
+   "line": 2884,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "mktemp",
+   "scenario": "same",
+   "signal": "TERM",
+   "stable": true,
+   "sub": "compare",
+   "tool": "mktemp"
+  },
+  {
+   "args": "-d <base>/state/dev-workflow/guard-<id>/.work-<name>",
+   "call": 1,
+   "layout": "include と下のリポジトリ",
+   "line": 2884,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "mktemp",
+   "scenario": "same",
+   "signal": "INT",
+   "stable": true,
+   "sub": "compare",
+   "tool": "mktemp"
+  },
+  {
+   "args": "-d <base>/state/dev-workflow/guard-<id>/.work-<name>",
+   "call": 1,
+   "layout": "include と下のリポジトリ",
+   "line": 2884,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "mktemp",
+   "scenario": "same",
+   "signal": "HUP",
+   "stable": true,
+   "sub": "compare",
+   "tool": "mktemp"
+  },
+  {
+   "args": "-- <base>/repo",
+   "call": 1,
+   "layout": "include と下のリポジトリ",
+   "line": 503,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "realpath-cwd",
+   "scenario": "same",
+   "signal": "TERM",
+   "stable": true,
+   "sub": "compare",
+   "tool": "realpath"
+  },
+  {
+   "args": "-- <base>/repo",
+   "call": 1,
+   "layout": "include と下のリポジトリ",
+   "line": 503,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "realpath-cwd",
+   "scenario": "same",
+   "signal": "INT",
+   "stable": true,
+   "sub": "compare",
+   "tool": "realpath"
+  },
+  {
+   "args": "-- <base>/repo",
+   "call": 1,
+   "layout": "include と下のリポジトリ",
+   "line": 503,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "realpath-cwd",
+   "scenario": "same",
+   "signal": "HUP",
+   "stable": true,
+   "sub": "compare",
+   "tool": "realpath"
+  },
+  {
+   "args": "-c %d:%i -- /",
+   "call": 3,
+   "layout": "include と下のリポジトリ",
+   "line": 698,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "stat-identity:candidate",
+   "scenario": "same",
+   "signal": "TERM",
+   "stable": true,
+   "sub": "compare",
+   "tool": "stat"
+  },
+  {
+   "args": "-c %d:%i -- /",
+   "call": 3,
+   "layout": "include と下のリポジトリ",
+   "line": 698,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "stat-identity:candidate",
+   "scenario": "same",
+   "signal": "INT",
+   "stable": true,
+   "sub": "compare",
+   "tool": "stat"
+  },
+  {
+   "args": "-c %d:%i -- /",
+   "call": 3,
+   "layout": "include と下のリポジトリ",
+   "line": 698,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "stat-identity:candidate",
+   "scenario": "same",
+   "signal": "HUP",
+   "stable": true,
+   "sub": "compare",
+   "tool": "stat"
+  },
+  {
+   "args": "-Lc %s -- <base>/repo/.git/config",
+   "call": 18,
+   "layout": "include と下のリポジトリ",
+   "line": 710,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "stat-target-size",
+   "scenario": "same",
+   "signal": "TERM",
+   "stable": true,
+   "sub": "compare",
+   "tool": "stat"
+  },
+  {
+   "args": "-Lc %s -- <base>/repo/.git/config",
+   "call": 18,
+   "layout": "include と下のリポジトリ",
+   "line": 710,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "stat-target-size",
+   "scenario": "same",
+   "signal": "INT",
+   "stable": true,
+   "sub": "compare",
+   "tool": "stat"
+  },
+  {
+   "args": "-Lc %s -- <base>/repo/.git/config",
+   "call": 18,
+   "layout": "include と下のリポジトリ",
+   "line": 710,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "stat-target-size",
+   "scenario": "same",
+   "signal": "HUP",
+   "stable": true,
+   "sub": "compare",
+   "tool": "stat"
+  },
+  {
+   "args": "<base>/repo/.git/hooks -mindepth 1 -print0",
+   "call": 1,
+   "layout": "include と下のリポジトリ",
+   "line": 1945,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "ERROR [internal] 予期しない失敗(終了コード 141・行 1945)\n",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "find-hooks",
+   "scenario": "same",
+   "signal": "TERM",
+   "stable": true,
+   "sub": "compare",
+   "tool": "find"
+  },
+  {
+   "args": "<base>/repo/.git/hooks -mindepth 1 -print0",
+   "call": 1,
+   "layout": "include と下のリポジトリ",
+   "line": 1945,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "ERROR [internal] 予期しない失敗(終了コード 141・行 1945)\n",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "find-hooks",
+   "scenario": "same",
+   "signal": "INT",
+   "stable": true,
+   "sub": "compare",
+   "tool": "find"
+  },
+  {
+   "args": "<base>/repo/.git/hooks -mindepth 1 -print0",
+   "call": 1,
+   "layout": "include と下のリポジトリ",
+   "line": 1945,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "ERROR [internal] 予期しない失敗(終了コード 141・行 1945)\n",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "find-hooks",
+   "scenario": "same",
+   "signal": "HUP",
+   "stable": true,
+   "sub": "compare",
+   "tool": "find"
+  },
+  {
+   "args": "-z",
+   "call": 1,
+   "layout": "include と下のリポジトリ",
+   "line": 1945,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "ERROR [internal] 予期しない失敗(終了コード 141・行 1945)\n",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "find-hooks",
+   "scenario": "same",
+   "signal": "TERM",
+   "stable": true,
+   "sub": "compare",
+   "tool": "sort"
+  },
+  {
+   "args": "-z",
+   "call": 1,
+   "layout": "include と下のリポジトリ",
+   "line": 1945,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "ERROR [internal] 予期しない失敗(終了コード 141・行 1945)\n",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "find-hooks",
+   "scenario": "same",
+   "signal": "INT",
+   "stable": true,
+   "sub": "compare",
+   "tool": "sort"
+  },
+  {
+   "args": "-z",
+   "call": 1,
+   "layout": "include と下のリポジトリ",
+   "line": 1945,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "ERROR [internal] 予期しない失敗(終了コード 141・行 1945)\n",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "find-hooks",
+   "scenario": "same",
+   "signal": "HUP",
+   "stable": true,
+   "sub": "compare",
+   "tool": "sort"
+  },
+  {
+   "args": "<base>/state/dev-workflow/guard-<id>/.work-<name>/hooks.list",
+   "call": 1,
+   "layout": "include と下のリポジトリ",
+   "line": 1984,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "cat-hooks",
+   "scenario": "same",
+   "signal": "TERM",
+   "stable": true,
+   "sub": "compare",
+   "tool": "cat"
+  },
+  {
+   "args": "<base>/state/dev-workflow/guard-<id>/.work-<name>/hooks.list",
+   "call": 1,
+   "layout": "include と下のリポジトリ",
+   "line": 1984,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "cat-hooks",
+   "scenario": "same",
+   "signal": "INT",
+   "stable": true,
+   "sub": "compare",
+   "tool": "cat"
+  },
+  {
+   "args": "<base>/state/dev-workflow/guard-<id>/.work-<name>/hooks.list",
+   "call": 1,
+   "layout": "include と下のリポジトリ",
+   "line": 1984,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "cat-hooks",
+   "scenario": "same",
+   "signal": "HUP",
+   "stable": true,
+   "sub": "compare",
+   "tool": "cat"
+  },
+  {
+   "args": "-s <base>/state/dev-workflow/guard-<id>/.work-<name>/fsmeta.old <base>/state/dev-workflow/guard-<id>/.work-<name>/fsmeta.new",
+   "call": 1,
+   "layout": "include と下のリポジトリ",
+   "line": 2702,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "cmp-fsmeta",
+   "scenario": "same",
+   "signal": "TERM",
+   "stable": true,
+   "sub": "compare",
+   "tool": "cmp"
+  },
+  {
+   "args": "-s <base>/state/dev-workflow/guard-<id>/.work-<name>/fsmeta.old <base>/state/dev-workflow/guard-<id>/.work-<name>/fsmeta.new",
+   "call": 1,
+   "layout": "include と下のリポジトリ",
+   "line": 2702,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "cmp-fsmeta",
+   "scenario": "same",
+   "signal": "INT",
+   "stable": true,
+   "sub": "compare",
+   "tool": "cmp"
+  },
+  {
+   "args": "-s <base>/state/dev-workflow/guard-<id>/.work-<name>/fsmeta.old <base>/state/dev-workflow/guard-<id>/.work-<name>/fsmeta.new",
+   "call": 1,
+   "layout": "include と下のリポジトリ",
+   "line": 2702,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "cmp-fsmeta",
+   "scenario": "same",
+   "signal": "HUP",
+   "stable": true,
+   "sub": "compare",
+   "tool": "cmp"
+  },
+  {
+   "args": "-p -- <base>/state/dev-workflow/guard-<id>/.work-<name>/config-parse/repo.git/objects <base>/state/dev-workflow/guard-<id>/.work-<name>/config-parse/repo.git/refs",
+   "call": 1,
+   "layout": "include と下のリポジトリ",
+   "line": 776,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "mkdir:config-parse",
+   "scenario": "same",
+   "signal": "TERM",
+   "stable": true,
+   "sub": "compare",
+   "tool": "mkdir"
+  },
+  {
+   "args": "-p -- <base>/state/dev-workflow/guard-<id>/.work-<name>/config-parse/repo.git/objects <base>/state/dev-workflow/guard-<id>/.work-<name>/config-parse/repo.git/refs",
+   "call": 1,
+   "layout": "include と下のリポジトリ",
+   "line": 776,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "mkdir:config-parse",
+   "scenario": "same",
+   "signal": "INT",
+   "stable": true,
+   "sub": "compare",
+   "tool": "mkdir"
+  },
+  {
+   "args": "-p -- <base>/state/dev-workflow/guard-<id>/.work-<name>/config-parse/repo.git/objects <base>/state/dev-workflow/guard-<id>/.work-<name>/config-parse/repo.git/refs",
+   "call": 1,
+   "layout": "include と下のリポジトリ",
+   "line": 776,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "mkdir:config-parse",
+   "scenario": "same",
+   "signal": "HUP",
+   "stable": true,
+   "sub": "compare",
+   "tool": "mkdir"
+  },
+  {
+   "args": "-p -- <base>/state/dev-workflow/guard-<id>/.work-<name>/selector-1.git/objects <base>/state/dev-workflow/guard-<id>/.work-<name>/selector-1.git/refs <base>/state/dev-workflow/guard-<id>/.work-<name>/selector-home",
+   "call": 2,
+   "layout": "include と下のリポジトリ",
+   "line": 1042,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "mkdir:selector",
+   "scenario": "same",
+   "signal": "TERM",
+   "stable": true,
+   "sub": "compare",
+   "tool": "mkdir"
+  },
+  {
+   "args": "-p -- <base>/state/dev-workflow/guard-<id>/.work-<name>/selector-1.git/objects <base>/state/dev-workflow/guard-<id>/.work-<name>/selector-1.git/refs <base>/state/dev-workflow/guard-<id>/.work-<name>/selector-home",
+   "call": 2,
+   "layout": "include と下のリポジトリ",
+   "line": 1042,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "mkdir:selector",
+   "scenario": "same",
+   "signal": "INT",
+   "stable": true,
+   "sub": "compare",
+   "tool": "mkdir"
+  },
+  {
+   "args": "-p -- <base>/state/dev-workflow/guard-<id>/.work-<name>/selector-1.git/objects <base>/state/dev-workflow/guard-<id>/.work-<name>/selector-1.git/refs <base>/state/dev-workflow/guard-<id>/.work-<name>/selector-home",
+   "call": 2,
+   "layout": "include と下のリポジトリ",
+   "line": 1042,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "mkdir:selector",
+   "scenario": "same",
+   "signal": "HUP",
+   "stable": true,
+   "sub": "compare",
+   "tool": "mkdir"
+  },
+  {
+   "args": "-L -- <base>/repo/.git/HEAD <base>/state/dev-workflow/guard-<id>/.work-<name>/selector-1.git/HEAD",
+   "call": 1,
+   "layout": "include と下のリポジトリ",
+   "line": 988,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "cp-L",
+   "scenario": "same",
+   "signal": "TERM",
+   "stable": true,
+   "sub": "compare",
+   "tool": "cp"
+  },
+  {
+   "args": "-L -- <base>/repo/.git/HEAD <base>/state/dev-workflow/guard-<id>/.work-<name>/selector-1.git/HEAD",
+   "call": 1,
+   "layout": "include と下のリポジトリ",
+   "line": 988,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "cp-L",
+   "scenario": "same",
+   "signal": "INT",
+   "stable": true,
+   "sub": "compare",
+   "tool": "cp"
+  },
+  {
+   "args": "-L -- <base>/repo/.git/HEAD <base>/state/dev-workflow/guard-<id>/.work-<name>/selector-1.git/HEAD",
+   "call": 1,
+   "layout": "include と下のリポジトリ",
+   "line": 988,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "cp-L",
+   "scenario": "same",
+   "signal": "HUP",
+   "stable": true,
+   "sub": "compare",
+   "tool": "cp"
+  },
+  {
+   "args": "-p -- <base>/state/dev-workflow/guard-<id>/.work-<name>/selector-1.git/refs",
+   "call": 3,
+   "layout": "include と下のリポジトリ",
+   "line": 994,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "mkdir:selector-tree",
+   "scenario": "same",
+   "signal": "TERM",
+   "stable": true,
+   "sub": "compare",
+   "tool": "mkdir"
+  },
+  {
+   "args": "-p -- <base>/state/dev-workflow/guard-<id>/.work-<name>/selector-1.git/refs",
+   "call": 3,
+   "layout": "include と下のリポジトリ",
+   "line": 994,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "mkdir:selector-tree",
+   "scenario": "same",
+   "signal": "INT",
+   "stable": true,
+   "sub": "compare",
+   "tool": "mkdir"
+  },
+  {
+   "args": "-p -- <base>/state/dev-workflow/guard-<id>/.work-<name>/selector-1.git/refs",
+   "call": 3,
+   "layout": "include と下のリポジトリ",
+   "line": 994,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "mkdir:selector-tree",
+   "scenario": "same",
+   "signal": "HUP",
+   "stable": true,
+   "sub": "compare",
+   "tool": "mkdir"
+  },
+  {
+   "args": "-f -- <base>/state/dev-workflow/guard-<id>/.work-<name>/config-stream-0-58791 <base>/state/dev-workflow/guard-<id>/.work-<name>/config-stream-0-58791-over",
+   "call": 1,
+   "layout": "include と下のリポジトリ",
+   "line": 1680,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "rm-fifo",
+   "scenario": "same",
+   "signal": "TERM",
+   "stable": true,
+   "sub": "compare",
+   "tool": "rm"
+  },
+  {
+   "args": "-f -- <base>/state/dev-workflow/guard-<id>/.work-<name>/config-stream-0-58791 <base>/state/dev-workflow/guard-<id>/.work-<name>/config-stream-0-58791-over",
+   "call": 1,
+   "layout": "include と下のリポジトリ",
+   "line": 1680,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "rm-fifo",
+   "scenario": "same",
+   "signal": "INT",
+   "stable": true,
+   "sub": "compare",
+   "tool": "rm"
+  },
+  {
+   "args": "-f -- <base>/state/dev-workflow/guard-<id>/.work-<name>/config-stream-0-58791 <base>/state/dev-workflow/guard-<id>/.work-<name>/config-stream-0-58791-over",
+   "call": 1,
+   "layout": "include と下のリポジトリ",
+   "line": 1680,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "rm-fifo",
+   "scenario": "same",
+   "signal": "HUP",
+   "stable": true,
+   "sub": "compare",
+   "tool": "rm"
+  },
+  {
+   "args": "<base>/state/dev-workflow/guard-<id>/.work-<name>/config-stream-0-58791",
+   "call": 1,
+   "layout": "include と下のリポジトリ",
+   "line": 1680,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "mkfifo",
+   "scenario": "same",
+   "signal": "TERM",
+   "stable": true,
+   "sub": "compare",
+   "tool": "mkfifo"
+  },
+  {
+   "args": "<base>/state/dev-workflow/guard-<id>/.work-<name>/config-stream-0-58791",
+   "call": 1,
+   "layout": "include と下のリポジトリ",
+   "line": 1680,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "mkfifo",
+   "scenario": "same",
+   "signal": "INT",
+   "stable": true,
+   "sub": "compare",
+   "tool": "mkfifo"
+  },
+  {
+   "args": "<base>/state/dev-workflow/guard-<id>/.work-<name>/config-stream-0-58791",
+   "call": 1,
+   "layout": "include と下のリポジトリ",
+   "line": 1680,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "mkfifo",
+   "scenario": "same",
+   "signal": "HUP",
+   "stable": true,
+   "sub": "compare",
+   "tool": "mkfifo"
+  },
+  {
+   "args": "-c %s -- <base>/state/dev-workflow/guard-<id>/.work-<name>/context-0-stage.z",
+   "call": 220,
+   "layout": "include と下のリポジトリ",
+   "line": 417,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "stat-size:bounded-before",
+   "scenario": "same",
+   "signal": "TERM",
+   "stable": true,
+   "sub": "compare",
+   "tool": "stat"
+  },
+  {
+   "args": "-c %s -- <base>/state/dev-workflow/guard-<id>/.work-<name>/context-0-stage.z",
+   "call": 220,
+   "layout": "include と下のリポジトリ",
+   "line": 417,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "stat-size:bounded-before",
+   "scenario": "same",
+   "signal": "INT",
+   "stable": true,
+   "sub": "compare",
+   "tool": "stat"
+  },
+  {
+   "args": "-c %s -- <base>/state/dev-workflow/guard-<id>/.work-<name>/context-0-stage.z",
+   "call": 220,
+   "layout": "include と下のリポジトリ",
+   "line": 417,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "stat-size:bounded-before",
+   "scenario": "same",
+   "signal": "HUP",
+   "stable": true,
+   "sub": "compare",
+   "tool": "stat"
+  },
+  {
+   "args": "bs=65536 count=3200",
+   "call": 1,
+   "layout": "include と下のリポジトリ",
+   "line": 1704,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "dd-read",
+   "scenario": "same",
+   "signal": "TERM",
+   "stable": true,
+   "sub": "compare",
+   "tool": "dd"
+  },
+  {
+   "args": "bs=65536 count=3200",
+   "call": 1,
+   "layout": "include と下のリポジトリ",
+   "line": 1704,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "dd-read",
+   "scenario": "same",
+   "signal": "INT",
+   "stable": true,
+   "sub": "compare",
+   "tool": "dd"
+  },
+  {
+   "args": "bs=65536 count=3200",
+   "call": 1,
+   "layout": "include と下のリポジトリ",
+   "line": 1704,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "dd-read",
+   "scenario": "same",
+   "signal": "HUP",
+   "stable": true,
+   "sub": "compare",
+   "tool": "dd"
+  },
+  {
+   "args": "bs=1 count=1",
+   "call": 3,
+   "layout": "include と下のリポジトリ",
+   "line": 1710,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "dd-probe",
+   "scenario": "same",
+   "signal": "TERM",
+   "stable": true,
+   "sub": "compare",
+   "tool": "dd"
+  },
+  {
+   "args": "bs=1 count=1",
+   "call": 3,
+   "layout": "include と下のリポジトリ",
+   "line": 1710,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "dd-probe",
+   "scenario": "same",
+   "signal": "INT",
+   "stable": true,
+   "sub": "compare",
+   "tool": "dd"
+  },
+  {
+   "args": "bs=1 count=1",
+   "call": 3,
+   "layout": "include と下のリポジトリ",
+   "line": 1710,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "dd-probe",
+   "scenario": "same",
+   "signal": "HUP",
+   "stable": true,
+   "sub": "compare",
+   "tool": "dd"
+  },
+  {
+   "args": "-f -- <base>/state/dev-workflow/guard-<id>/.work-<name>/config-stream-0-58791 <base>/state/dev-workflow/guard-<id>/.work-<name>/config-stream-0-58791-over",
+   "call": 2,
+   "layout": "include と下のリポジトリ",
+   "line": 1715,
+   "occurrence": 2,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "rm-fifo",
+   "scenario": "same",
+   "signal": "TERM",
+   "stable": true,
+   "sub": "compare",
+   "tool": "rm"
+  },
+  {
+   "args": "-f -- <base>/state/dev-workflow/guard-<id>/.work-<name>/config-stream-0-58791 <base>/state/dev-workflow/guard-<id>/.work-<name>/config-stream-0-58791-over",
+   "call": 2,
+   "layout": "include と下のリポジトリ",
+   "line": 1715,
+   "occurrence": 2,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "rm-fifo",
+   "scenario": "same",
+   "signal": "INT",
+   "stable": true,
+   "sub": "compare",
+   "tool": "rm"
+  },
+  {
+   "args": "-f -- <base>/state/dev-workflow/guard-<id>/.work-<name>/config-stream-0-58791 <base>/state/dev-workflow/guard-<id>/.work-<name>/config-stream-0-58791-over",
+   "call": 2,
+   "layout": "include と下のリポジトリ",
+   "line": 1715,
+   "occurrence": 2,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "rm-fifo",
+   "scenario": "same",
+   "signal": "HUP",
+   "stable": true,
+   "sub": "compare",
+   "tool": "rm"
+  },
+  {
+   "args": "<base>/state/dev-workflow/guard-<id>/.work-<name>/context-0-head",
+   "call": 2,
+   "layout": "include と下のリポジトリ",
+   "line": 1235,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "cat:context-head",
+   "scenario": "same",
+   "signal": "TERM",
+   "stable": true,
+   "sub": "compare",
+   "tool": "cat"
+  },
+  {
+   "args": "<base>/state/dev-workflow/guard-<id>/.work-<name>/context-0-head",
+   "call": 2,
+   "layout": "include と下のリポジトリ",
+   "line": 1235,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "cat:context-head",
+   "scenario": "same",
+   "signal": "INT",
+   "stable": true,
+   "sub": "compare",
+   "tool": "cat"
+  },
+  {
+   "args": "<base>/state/dev-workflow/guard-<id>/.work-<name>/context-0-head",
+   "call": 2,
+   "layout": "include と下のリポジトリ",
+   "line": 1235,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "cat:context-head",
+   "scenario": "same",
+   "signal": "HUP",
+   "stable": true,
+   "sub": "compare",
+   "tool": "cat"
+  },
+  {
+   "args": "-s <base>/state/dev-workflow/guard-<id>/.work-<name>/config-before-1 <base>/state/dev-workflow/guard-<id>/.work-<name>/config-after-1",
+   "call": 2,
+   "layout": "include と下のリポジトリ",
+   "line": 1772,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "cmp",
+   "scenario": "same",
+   "signal": "TERM",
+   "stable": true,
+   "sub": "compare",
+   "tool": "cmp"
+  },
+  {
+   "args": "-s <base>/state/dev-workflow/guard-<id>/.work-<name>/config-before-1 <base>/state/dev-workflow/guard-<id>/.work-<name>/config-after-1",
+   "call": 2,
+   "layout": "include と下のリポジトリ",
+   "line": 1772,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "cmp",
+   "scenario": "same",
+   "signal": "INT",
+   "stable": true,
+   "sub": "compare",
+   "tool": "cmp"
+  },
+  {
+   "args": "-s <base>/state/dev-workflow/guard-<id>/.work-<name>/config-before-1 <base>/state/dev-workflow/guard-<id>/.work-<name>/config-after-1",
+   "call": 2,
+   "layout": "include と下のリポジトリ",
+   "line": 1772,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "cmp",
+   "scenario": "same",
+   "signal": "HUP",
+   "stable": true,
+   "sub": "compare",
+   "tool": "cmp"
+  },
+  {
+   "args": "<base>/state/dev-workflow/guard-<id>/.work-<name>/depth.out",
+   "call": 4,
+   "layout": "include と下のリポジトリ",
+   "line": 816,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "cat:depth",
+   "scenario": "same",
+   "signal": "TERM",
+   "stable": true,
+   "sub": "compare",
+   "tool": "cat"
+  },
+  {
+   "args": "<base>/state/dev-workflow/guard-<id>/.work-<name>/depth.out",
+   "call": 4,
+   "layout": "include と下のリポジトリ",
+   "line": 816,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "cat:depth",
+   "scenario": "same",
+   "signal": "INT",
+   "stable": true,
+   "sub": "compare",
+   "tool": "cat"
+  },
+  {
+   "args": "<base>/state/dev-workflow/guard-<id>/.work-<name>/depth.out",
+   "call": 4,
+   "layout": "include と下のリポジトリ",
+   "line": 816,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "cat:depth",
+   "scenario": "same",
+   "signal": "HUP",
+   "stable": true,
+   "sub": "compare",
+   "tool": "cat"
+  },
+  {
+   "args": "-- <base>/repo/.git/HEAD",
+   "call": 5,
+   "layout": "include と下のリポジトリ",
+   "line": 833,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "cat:held-head",
+   "scenario": "same",
+   "signal": "TERM",
+   "stable": true,
+   "sub": "compare",
+   "tool": "cat"
+  },
+  {
+   "args": "-- <base>/repo/.git/HEAD",
+   "call": 5,
+   "layout": "include と下のリポジトリ",
+   "line": 833,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "cat:held-head",
+   "scenario": "same",
+   "signal": "INT",
+   "stable": true,
+   "sub": "compare",
+   "tool": "cat"
+  },
+  {
+   "args": "-- <base>/repo/.git/HEAD",
+   "call": 5,
+   "layout": "include と下のリポジトリ",
+   "line": 833,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "cat:held-head",
+   "scenario": "same",
+   "signal": "HUP",
+   "stable": true,
+   "sub": "compare",
+   "tool": "cat"
+  },
+  {
+   "args": "-rf -- <base>/state/dev-workflow/guard-<id>/.work-<name>",
+   "call": 1,
+   "layout": "include と下のリポジトリ",
+   "line": 300,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "ERROR [hooks-changed] hooks が起動前から変わっている(以後の git を実行しない)\n",
+     "stdout": "RESULT=incomparable\nWORKTREE_CHANGED=unknown\nGITMETA_CHANGED=yes\nREASON=hooks-changed\nGIT_SKIPPED=yes\nCHANGE=hooks\t<base>/repo/.git/hooks/added\n",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "rm-work",
+   "scenario": "hooks",
+   "signal": "TERM",
+   "stable": true,
+   "sub": "compare",
+   "tool": "rm"
+  },
+  {
+   "args": "-rf -- <base>/state/dev-workflow/guard-<id>/.work-<name>",
+   "call": 1,
+   "layout": "include と下のリポジトリ",
+   "line": 300,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "ERROR [hooks-changed] hooks が起動前から変わっている(以後の git を実行しない)\n",
+     "stdout": "RESULT=incomparable\nWORKTREE_CHANGED=unknown\nGITMETA_CHANGED=yes\nREASON=hooks-changed\nGIT_SKIPPED=yes\nCHANGE=hooks\t<base>/repo/.git/hooks/added\n",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "rm-work",
+   "scenario": "hooks",
+   "signal": "INT",
+   "stable": true,
+   "sub": "compare",
+   "tool": "rm"
+  },
+  {
+   "args": "-rf -- <base>/state/dev-workflow/guard-<id>/.work-<name>",
+   "call": 1,
+   "layout": "include と下のリポジトリ",
+   "line": 300,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "ERROR [hooks-changed] hooks が起動前から変わっている(以後の git を実行しない)\n",
+     "stdout": "RESULT=incomparable\nWORKTREE_CHANGED=unknown\nGITMETA_CHANGED=yes\nREASON=hooks-changed\nGIT_SKIPPED=yes\nCHANGE=hooks\t<base>/repo/.git/hooks/added\n",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "rm-work",
+   "scenario": "hooks",
+   "signal": "HUP",
+   "stable": true,
+   "sub": "compare",
+   "tool": "rm"
+  }
+ ]
+}

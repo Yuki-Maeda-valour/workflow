@@ -1,0 +1,11 @@
+--- a/native/crates/cli/src/commands/implement_guard/config_origins/walk.rs
++++ b/native/crates/cli/src/commands/implement_guard/config_origins/walk.rs
+@@ -95,7 +95,7 @@
+         let Some(expected) = self.config.expected.pop_front() else {
+             return false;
+         };
+-        if expected == actual {
++        if expected == actual || (expected.starts_with(b"data\t") && actual.starts_with(b"data\t")) {
+             return true;
+         }
+         // 末端の通常ファイルは、番号の欄だけが違ってもよい(同じ中身での置き換え)。
