@@ -141,7 +141,7 @@ fn state_fail_output(shell: &mut Shell, reason: &str, text: &[u8]) -> Flow<()> {
         }
         Some(Sub::Compare) => {
             shell.echo_err(sites::STATE_FAIL_COMPARE, &line)?;
-            emit_incomparable(shell, reason)?;
+            emit_incomparable(shell, reason, false, &[])?;
         }
         Some(Sub::TaskmdDiff) => {
             shell.echo_err(sites::STATE_FAIL_TASKMD, &line)?;
@@ -160,8 +160,13 @@ fn state_fail_output(shell: &mut Shell, reason: &str, text: &[u8]) -> Flow<()> {
     Ok(())
 }
 
-/// `emit_incomparable` :2677-2686(S3I-A の経路では `GIT_USED=0`・`CHANGES` は空)。
-fn emit_incomparable(shell: &mut Shell, reason: &str) -> Flow<()> {
+/// `emit_incomparable` :2677-2686 の出力(`git_used` は `GIT_USED`、`changes` は `CHANGES`)。
+pub fn emit_incomparable(
+    shell: &mut Shell,
+    reason: &str,
+    git_used: bool,
+    changes: &[Vec<u8>],
+) -> Flow<()> {
     let gm: &[u8] = match reason {
         "hooks-changed" | "config-changed" => b"yes",
         _ => b"unknown",
@@ -184,8 +189,18 @@ fn emit_incomparable(shell: &mut Shell, reason: &str) -> Flow<()> {
     )?;
     shell.printf(
         sites::EMIT_INCOMPARABLE_SKIPPED,
-        &[Part::Text(b"GIT_SKIPPED=yes\n")],
+        &[Part::Text(if git_used {
+            b"GIT_SKIPPED=no\n"
+        } else {
+            b"GIT_SKIPPED=yes\n"
+        })],
     )?;
+    for change in changes {
+        shell.printf(
+            sites::EMIT_INCOMPARABLE_CHANGE,
+            &[Part::Arg(change), Part::Text(b"\n")],
+        )?;
+    }
     Ok(())
 }
 

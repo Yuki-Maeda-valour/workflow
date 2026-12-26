@@ -4,8 +4,8 @@
 //! 判定・実効の出典は、すべて git の出力。Rust も同じ git を同じ引数・環境・入出力の向きで起動する。
 //! どれも旧版の `if !` の中なので、明示の `|| return 1` が無い失敗は黙って続く(Rust で新しく失敗にしない)。
 //!
-//! S3I-C(`verify_config_origins`・`rebuild_config_plan`)が使えるように、予算・歩き・隔離 parser・文脈の
-//! 読み書きは、take の状態に依らない部品(`State` とその関数)にする。このタスクで呼ぶのは take だけ。
+//! 予算・歩き・隔離 parser・文脈の読み書きは、take の状態に依らない部品(`State` とその関数)にする。
+//! S3I-C(`config-check`・`compare`)の照合は `verify`(記録の行は `State::expected` に持つ)。
 //!
 //! # 旧版の関数との対応
 //!
@@ -29,6 +29,7 @@
 //! | `parse_candidate_includes` :1718-1773 | `parser::parse_candidate_includes` |
 //! | `add_config_roots` :1774-1841 | `roots::add_config_roots` |
 //! | `verify_effective_origins` :1842-1876 | `effective::verify_effective_origins` |
+//! | `load_config_plan_roots`・`rebuild_config_plan` :926-966・`context_load` :1303-1331・`check_context_plan` :1392-1404・`verify_config_origins`・`check_config_origins` :1908-1942 | `verify` |
 //! | `collect_config_origins` :1877-1907 | `Take::collect_config_origins` |
 //!
 //! `origin_walk`・`origin_row`(:1435-1493)は、どこからも呼ばれていないので移さない。
@@ -40,6 +41,7 @@ pub mod effective;
 pub mod parser;
 pub mod roots;
 pub mod selector;
+pub mod verify;
 pub mod walk;
 
 use super::shell::{Flow, Part};
@@ -48,7 +50,7 @@ use super::take::Take;
 use super::text::path_field;
 use assoc::Assoc;
 use budget::Budget;
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 
 /// 候補の種類(`CONFIG_QUEUE_KIND`)。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -69,6 +71,8 @@ pub struct Cand {
     pub missing_accepted: bool,
     pub missing_pending: bool,
     pub missing_first: Vec<u8>,
+    /// `CAND_CURRENT_MISSING`(compare だけが使う)。
+    pub current_missing: Vec<u8>,
 }
 
 /// 1 つの文脈(`CTX_*` の 1 つの id)。
@@ -85,6 +89,8 @@ pub struct Ctx {
     pub held_head: Vec<u8>,
     pub head: Vec<u8>,
     pub msize: u64,
+    /// 記録の大きさの字面を bash の算術で読めないとき、その字面(`08` など。S3I-C)。
+    pub msize_bad: Option<Vec<u8>>,
     pub msource: Vec<u8>,
     pub moid: Vec<u8>,
     pub mhash: Vec<u8>,
@@ -124,6 +130,11 @@ pub struct State {
     /// `CONFIG_RECORD`(歩きの記録をメモリに持つときは `memory`)。
     pub record: Vec<u8>,
     pub memory: Option<Vec<u8>>,
+    /// `ORIGIN_MODE=compare` か。歩きは記録へ書かず、`expected`(FD 4 の残りの行)と比べる。
+    pub compare: bool,
+    pub expected: VecDeque<Vec<u8>>,
+    /// `SELECT_MODE=compare` か。
+    pub select_compare: bool,
     pub parse_cwd: Vec<u8>,
     pub parse_seq: u64,
     pub values: u64,

@@ -1,0 +1,9 @@
+{
+ "about": "`git var GIT_CONFIG_SYSTEM` を知らない古い git での旧版の take の結果(基準の容器で書き出した)",
+ "take": {
+  "code": 20,
+  "left": [],
+  "stderr": "ERROR [internal] 設定の出典を安全に収集・保存できない: Git が system 設定の場所を返さない(git var GIT_CONFIG_SYSTEM が失敗した)\nNOTE: 選べる実行条件 1: その読み込み先が system 設定として読まれるなら、system 設定を外す影響を確かめたうえで、take から cleanup までを同じ GIT_CONFIG_NOSYSTEM=1 の環境で実行する\nNOTE: 選べる実行条件 2: 設定の読み込み先をすべて保持候補にできる Git を PATH で選ぶ\nNOTE: 選べる実行条件 3: /etc/gitconfig などの system 設定を読まなくてよいなら、take から cleanup までを同じ GIT_CONFIG_SYSTEM=/dev/null の環境で実行する\n",
+  "stdout": ""
+ }
+}

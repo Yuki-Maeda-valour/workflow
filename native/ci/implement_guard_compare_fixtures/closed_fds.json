@@ -1,0 +1,229 @@
+{
+ "about": "08:55 の決定: 起動時に閉じた fd 0〜2 は、旧版と Rust の固定期待をそれぞれ記録し、互いには比べない",
+ "cases": {
+  "compare hooks の違い: fd 0 を閉じた": {
+   "old": {
+    "code": 33,
+    "stderr": "ERROR [hooks-changed] hooks が起動前から変わっている(以後の git を実行しない)\n",
+    "stdout": "RESULT=incomparable\nWORKTREE_CHANGED=unknown\nGITMETA_CHANGED=yes\nREASON=hooks-changed\nGIT_SKIPPED=yes\nCHANGE=hooks\t<base>/repo/.git/hooks/zz\n",
+    "work_left": 0
+   },
+   "rust": {
+    "code": 33,
+    "stderr": "ERROR [hooks-changed] hooks が起動前から変わっている(以後の git を実行しない)\n",
+    "stdout": "RESULT=incomparable\nWORKTREE_CHANGED=unknown\nGITMETA_CHANGED=yes\nREASON=hooks-changed\nGIT_SKIPPED=yes\nCHANGE=hooks\t<base>/repo/.git/hooks/zz\n",
+    "work_left": 0
+   }
+  },
+  "compare hooks の違い: fd 0,1,2 を閉じた": {
+   "old": {
+    "code": 1,
+    "stderr": "",
+    "stdout": "",
+    "work_left": 0
+   },
+   "rust": {
+    "code": 33,
+    "stderr": "",
+    "stdout": "",
+    "work_left": 0
+   }
+  },
+  "compare hooks の違い: fd 1 を閉じた": {
+   "old": {
+    "code": 20,
+    "stderr": "ERROR [hooks-changed] hooks が起動前から変わっている(以後の git を実行しない)\nimplement-guard.sh: line 2680: printf: write error: Bad file descriptor\nERROR [internal] 予期しない失敗(終了コード 1・行 2680)\n",
+    "stdout": "",
+    "work_left": 0
+   },
+   "rust": {
+    "code": 33,
+    "stderr": "ERROR [hooks-changed] hooks が起動前から変わっている(以後の git を実行しない)\n",
+    "stdout": "",
+    "work_left": 0
+   }
+  },
+  "compare hooks の違い: fd 2 を閉じた": {
+   "old": {
+    "code": 1,
+    "stderr": "",
+    "stdout": "",
+    "work_left": 0
+   },
+   "rust": {
+    "code": 33,
+    "stderr": "",
+    "stdout": "RESULT=incomparable\nWORKTREE_CHANGED=unknown\nGITMETA_CHANGED=yes\nREASON=hooks-changed\nGIT_SKIPPED=yes\nCHANGE=hooks\t<base>/repo/.git/hooks/zz\n",
+    "work_left": 0
+   }
+  },
+  "compare 同じ: fd 0 を閉じた": {
+   "old": {
+    "code": 0,
+    "stderr": "",
+    "stdout": "RESULT=normal\nWORKTREE_CHANGED=no\nGITMETA_CHANGED=no\n",
+    "work_left": 0
+   },
+   "rust": {
+    "code": 99,
+    "stderr": "ERROR [s3i-c-boundary] compare の取り直しと判定は S3I-C2 で移す\n",
+    "stdout": "",
+    "work_left": 0
+   }
+  },
+  "compare 同じ: fd 0,1,2 を閉じた": {
+   "old": {
+    "code": 1,
+    "stderr": "",
+    "stdout": "",
+    "work_left": 0
+   },
+   "rust": {
+    "code": 99,
+    "stderr": "",
+    "stdout": "",
+    "work_left": 0
+   }
+  },
+  "compare 同じ: fd 1 を閉じた": {
+   "old": {
+    "code": 20,
+    "stderr": "implement-guard.sh: line 2915: printf: write error: Bad file descriptor\nERROR [internal] 予期しない失敗(終了コード 1・行 2915)\n",
+    "stdout": "",
+    "work_left": 0
+   },
+   "rust": {
+    "code": 99,
+    "stderr": "ERROR [s3i-c-boundary] compare の取り直しと判定は S3I-C2 で移す\n",
+    "stdout": "",
+    "work_left": 0
+   }
+  },
+  "compare 同じ: fd 2 を閉じた": {
+   "old": {
+    "code": 0,
+    "stderr": "",
+    "stdout": "RESULT=normal\nWORKTREE_CHANGED=no\nGITMETA_CHANGED=no\n",
+    "work_left": 0
+   },
+   "rust": {
+    "code": 99,
+    "stderr": "",
+    "stdout": "",
+    "work_left": 0
+   }
+  },
+  "config-check 同じ: fd 0 を閉じた": {
+   "old": {
+    "code": 0,
+    "stderr": "",
+    "stdout": "CONFIG=same\nGIT_SKIPPED=no\n",
+    "work_left": 0
+   },
+   "rust": {
+    "code": 0,
+    "stderr": "",
+    "stdout": "CONFIG=same\nGIT_SKIPPED=no\n",
+    "work_left": 0
+   }
+  },
+  "config-check 同じ: fd 0,1,2 を閉じた": {
+   "old": {
+    "code": 1,
+    "stderr": "",
+    "stdout": "",
+    "work_left": 0
+   },
+   "rust": {
+    "code": 0,
+    "stderr": "",
+    "stdout": "",
+    "work_left": 0
+   }
+  },
+  "config-check 同じ: fd 1 を閉じた": {
+   "old": {
+    "code": 20,
+    "stderr": "implement-guard.sh: line 2739: printf: write error: Bad file descriptor\nERROR [internal] 予期しない失敗(終了コード 1・行 2739)\n",
+    "stdout": "",
+    "work_left": 0
+   },
+   "rust": {
+    "code": 0,
+    "stderr": "",
+    "stdout": "",
+    "work_left": 0
+   }
+  },
+  "config-check 同じ: fd 2 を閉じた": {
+   "old": {
+    "code": 0,
+    "stderr": "",
+    "stdout": "CONFIG=same\nGIT_SKIPPED=no\n",
+    "work_left": 0
+   },
+   "rust": {
+    "code": 0,
+    "stderr": "",
+    "stdout": "CONFIG=same\nGIT_SKIPPED=no\n",
+    "work_left": 0
+   }
+  },
+  "config-check 設定の違い: fd 0 を閉じた": {
+   "old": {
+    "code": 33,
+    "stderr": "ERROR [config-changed] 起動前の設定候補が変わっている(以後の git を実行しない)\n",
+    "stdout": "RESULT=incomparable\nREASON=config-changed\nGIT_SKIPPED=yes\nCHANGE=config\t<base>/repo/.git/config\n",
+    "work_left": 0
+   },
+   "rust": {
+    "code": 33,
+    "stderr": "ERROR [config-changed] 起動前の設定候補が変わっている(以後の git を実行しない)\n",
+    "stdout": "RESULT=incomparable\nREASON=config-changed\nGIT_SKIPPED=yes\nCHANGE=config\t<base>/repo/.git/config\n",
+    "work_left": 0
+   }
+  },
+  "config-check 設定の違い: fd 0,1,2 を閉じた": {
+   "old": {
+    "code": 1,
+    "stderr": "",
+    "stdout": "",
+    "work_left": 0
+   },
+   "rust": {
+    "code": 33,
+    "stderr": "",
+    "stdout": "",
+    "work_left": 0
+   }
+  },
+  "config-check 設定の違い: fd 1 を閉じた": {
+   "old": {
+    "code": 20,
+    "stderr": "ERROR [config-changed] 起動前の設定候補が変わっている(以後の git を実行しない)\nimplement-guard.sh: line 2729: printf: write error: Bad file descriptor\nERROR [internal] 予期しない失敗(終了コード 1・行 2729)\n",
+    "stdout": "",
+    "work_left": 0
+   },
+   "rust": {
+    "code": 33,
+    "stderr": "ERROR [config-changed] 起動前の設定候補が変わっている(以後の git を実行しない)\n",
+    "stdout": "",
+    "work_left": 0
+   }
+  },
+  "config-check 設定の違い: fd 2 を閉じた": {
+   "old": {
+    "code": 1,
+    "stderr": "",
+    "stdout": "",
+    "work_left": 0
+   },
+   "rust": {
+    "code": 33,
+    "stderr": "",
+    "stdout": "RESULT=incomparable\nREASON=config-changed\nGIT_SKIPPED=yes\nCHANGE=config\t<base>/repo/.git/config\n",
+    "work_left": 0
+   }
+  }
+ }
+}
