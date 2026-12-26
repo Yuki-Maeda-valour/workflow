@@ -659,6 +659,41 @@ unsafe の置き場は、次の 2 つだけです。
 
 比較は、Python 3.10 系・root 以外・C コンパイラ `cc`・bash 4.0 以上・git 2.45 以上を使います。Mac では GNU の `stat`・`find`・`grep` も使います。`requirements-dev.txt` の依存は要りません。
 
+## 除外の計画(R4D-4)
+
+#486 で、旧 Python の `diagnostic-plan.py`・`diagnostic-git.py`(引数の解析と操作の検査)・`diagnostic-paths.py`(式の変換と検査)・`secret-profiles.py`(機密指定の読み取り)に対応する内部部品を実装しました。
+製品 CLI の登録・help・配布・既存の呼出元は変えていません。呼出元はまだありません(R4D-5 #487 で使います)。契約は [設計のR4D-4節](../docs/design.md#除外の計画r4d-4) にあります。
+
+- `crates/cli/src/commands/diagnostic_git/args.rs`
+  - `parse(argv)`: `plan`・`extend-plan`・`run` の引数を読みます。`argv` はコマンド名を除いた生のバイトです。
+  - `Stop`: この単位の失敗です。`Failure`・`Os`・`Value`・`Unicode` のほかに、旧版の `internal` に当たる `Internal` があります。
+- `crates/cli/src/commands/diagnostic_git/request.rs`
+  - `options(&Operation)`・`validate_options(…)`・`resolve(…)`・`validate_request(…)`: 操作の指定を作り、確かめ、REV を object の名前にします。
+  - `same(left, right)`: 旧版の `==` と同じ決まりで、JSON の値を比べます。
+- `crates/cli/src/commands/diagnostic_git/profile.rs`
+  - `current(…)`・`from_ref(…)`: 今のファイルと、commit の中の機密指定を読みます。`patterns(raw)` は、中身から指定の並びを取り出します。
+- `crates/cli/src/commands/diagnostic_git/matcher.rs`
+  - `Matcher::new(&mut Runtime, &State, Plan)`: 計画の全部の式を `grep` で確かめます。先に `Runtime::check_runtime()` で一時フォルダと `grep` を決めておいてください。
+  - `matches(…)` は、式に当たる名前を返します。`glob_ere(glob)` は、glob を ERE に直します。
+- `crates/cli/src/commands/diagnostic_git/plan.rs`
+  - `load(…, depth)`: 計画を読みます。`depth` は、旧版で同じ関数を呼ぶ所のフレームの深さです。
+  - `prepare_initial(…)`・`extend(…)`: 最初の計画を作り、出典を足して操作を準備します。context ごとの `Private` は `Privates` が 1 回だけ作ります。
+  - `publish(&mut Runtime, &State, &Matcher, out)`: 計画を、新しい 0600 のファイルに書きます。`Matcher` を通っていない計画は渡せません。
+  - `verify_prepared(…)`: 観測の直前に、指紋を今の実物と照らします。
+  - `created_response(…)`・`extended_response(…)`: 応答の値です。送るのは呼び出し側です。
+- `crates/platform/src/diagnostic_process.rs` に、開いたフォルダの中へ 0600 で排他に作る `create_new_at(dir, name)` と、`fchmod`・`fsync` を足しました。新しい `unsafe` はありません。
+
+単体検査は、5 つの部品が `diagnostic_runtime` で、`diagnostic_process` が `dev-workflow-platform` で流れます。
+`tests/diagnostic_plan.rs` は `harness = false` なので、単体検査は流れません。
+
+必須の比較は [テストの手順](../docs/testing.md#r4d-4-の除外の計画の比較) に従ってください。比較は `--r4d4-compare` を付けたときだけ流れます。
+
+```sh
+(cd native && R4D4_PYTHON=<python の絶対パス> cargo test --locked -p dev-workflow-cli --test diagnostic_plan -- --r4d4-compare)
+```
+
+比較は、R4D-3b と同じ道具と、`requirements-dev.txt` の依存(PyYAML 6.0.3)を使います。
+
 ## 保護記録の探索・reviewsの配置・内蔵のGit読取り(R4G)
 
 #479で旧 `pending-implementation.py`・`reviews-dir.sh`・`implementation-git.py` と同じ結果を返す部品を実装しました。製品CLIの登録表・help・配布・既存呼出元は変えていません。

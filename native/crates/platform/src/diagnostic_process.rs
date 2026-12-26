@@ -721,6 +721,26 @@ pub fn create_new(path: &[u8]) -> Result<OwnedFd, i32> {
     rustix::io::retry_on_intr(|| rfs::open(path, flags, Mode::RUSR | Mode::WUSR)).map_err(number)
 }
 
+/// `os.open(name, O_CREAT|O_EXCL|O_RDWR|O_NOFOLLOW, 0o600, dir_fd=dir)`(Python は `O_CLOEXEC` を足す)。R4D-4(#486)が、
+/// 計画のファイルを作るために使う。名前は bytes のまま受ける(旗は [`create_at`] と同じ)。
+pub fn create_new_at(dir: BorrowedFd<'_>, name: &[u8]) -> Result<OwnedFd, i32> {
+    let flags = OFlags::CREATE | OFlags::EXCL | OFlags::RDWR | OFlags::NOFOLLOW | OFlags::CLOEXEC;
+    rustix::io::retry_on_intr(|| rfs::openat(dir, name, flags, Mode::RUSR | Mode::WUSR))
+        .map_err(number)
+}
+
+/// `os.fchmod(fd, mode)`。
+pub fn fchmod(fd: BorrowedFd<'_>, mode: u32) -> Result<(), i32> {
+    // Mac の `mode_t` は 16 bit。権限の 12 bit だけを渡すので、どの OS でも値は変わらない。
+    let mode = Mode::from_raw_mode((mode & 0o7777) as rustix::fs::RawMode);
+    rustix::io::retry_on_intr(|| rfs::fchmod(fd, mode)).map_err(number)
+}
+
+/// `os.fsync(fd)`。
+pub fn fsync(fd: BorrowedFd<'_>) -> Result<(), i32> {
+    rustix::io::retry_on_intr(|| rfs::fsync(fd)).map_err(number)
+}
+
 /// `os.lseek(fd, 0, 0)`。
 pub fn rewind(fd: BorrowedFd<'_>) -> Result<(), i32> {
     rfs::seek(fd, rfs::SeekFrom::Start(0))
@@ -1029,5 +1049,38 @@ mod tests {
         assert!(access_execute(b"/bin/sh"));
         assert!(!access_execute(b"/dev/null"));
         assert!(!access_execute(b"/nonexistent-r4d2b"));
+    }
+
+    #[test]
+    fn new_files_by_bytes_name_are_exclusive_and_never_follow_links() {
+        let base = std::env::temp_dir().join(format!("dwf-r4d4-create-{}", std::process::id()));
+        std::fs::create_dir(&base).unwrap();
+        let dir = std::fs::File::open(&base).unwrap();
+        let file = create_new_at(dir.as_fd(), b"new").unwrap();
+        // 読み書きの両方で開いている(同じ fd で読み直せる)。
+        assert_eq!(write(file.as_fd(), b"held"), Ok(4));
+        rewind(file.as_fd()).unwrap();
+        let mut buffer = [0; 8];
+        assert_eq!(read(file.as_fd(), &mut buffer), Ok(4));
+        let mode = |name: &str| base.join(name).metadata().unwrap().permissions().mode() & 0o7777;
+        fchmod(file.as_fd(), 0o400).unwrap();
+        assert_eq!(mode("new"), 0o400);
+        fchmod(file.as_fd(), 0o600).unwrap();
+        assert_eq!(mode("new"), 0o600);
+        fsync(file.as_fd()).unwrap();
+        fsync(dir.as_fd()).unwrap();
+        std::os::unix::fs::symlink("new", base.join("link")).unwrap();
+        std::os::unix::fs::symlink("absent", base.join("dangling")).unwrap();
+        for name in ["new", "link", "dangling"] {
+            let found = create_new_at(dir.as_fd(), name.as_bytes());
+            assert_eq!(found.unwrap_err(), libc::EEXIST, "{name}");
+        }
+        assert!(!base.join("absent").exists());
+        assert_eq!(std::fs::read(base.join("new")).unwrap(), b"held");
+        assert_eq!(
+            create_new_at(dir.as_fd(), b"none/new").unwrap_err(),
+            libc::ENOENT
+        );
+        std::fs::remove_dir_all(&base).unwrap();
     }
 }

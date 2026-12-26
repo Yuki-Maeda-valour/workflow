@@ -1664,7 +1664,7 @@ R4D の単位(Issue は、R4D-1 が #481、R4D-2〜R4D-5 が #484〜#487、R4D-2
 | R4D-2b | `Runtime` の残り(一時フォルダ・道具の確かめ・子の監督・後始末・送出・信号)と `diagnostic-output.py`(#541) |
 | R4D-3 | 保護記録と専用の管理領域(`diagnostic-state.py`・`diagnostic-private.py`・`diagnostic-paths.py`) |
 | R4D-3b | R4D-3 の後半(保護記録と実物の結び付け・専用の管理領域・子の起動)(#544) |
-| R4D-4 | 除外の計画(`diagnostic-plan.py`・`diagnostic-git.py` の引数の解析と検査・機密指定の読み取り) |
+| R4D-4 | 除外の計画(`diagnostic-plan.py`・`diagnostic-git.py` の引数の解析と検査・`diagnostic-paths.py` の式の変換と検査・機密指定の読み取り)(#486。[R4D-4 の節](#除外の計画r4d-4)) |
 | R4D-5 | 観測と入口(`diagnostic-views.py` の 7 操作・除外の照合・`run` と入口全体) |
 
 - R4D-3 は 2 つに分けた(2026-11-27 の #485 の設計)。前半の R4D-3(#485)はファイルも Git も使わない形式の検査と参照の解決の手順、後半の R4D-3b(#544)は結び付け・専用の管理領域(診断が一時フォルダに作る、保持した管理データだけのコピー)・子の起動である。`diagnostic-paths.py:24-100`(`glob_ere`・`Matcher`・`selected`)は R4D-4 #486 と R4D-5 #487 の範囲である。
@@ -2078,6 +2078,90 @@ reap: 終わりを確かめる → TERM → 最大 5 秒 → KILL → 最初の�
 旧版と Rust を、同じ場所の同じ材料に順に当てて比べる。比較器は `native/ci/check_diagnostic_private.py` である。
 保護記録は、条件ごとに本物の `take` で作る。Git の起動は、起動された時の状態を記録する検査用の Git で比べる。
 条件は 10 組である。件数・前提・流し方は [testing.md](testing.md#r4d-3b-の結び付けと専用の管理領域の比較)、API は [native/README.md](../native/README.md#保護記録の結び付けと専用の管理領域r4d-3b) に記す。
+
+### 除外の計画(R4D-4)
+
+[Issue #486](https://github.com/Yuki-Maeda-valour/workflow/issues/486) で、旧 `diagnostic-plan.py` の全体と、旧 `diagnostic-git.py` の引数の解析・操作の検査(:40-162)と、旧 `diagnostic-paths.py` の式の変換と検査(:24-72)と、旧 `secret-profiles.py` の機密指定の読み取り(:91-153・:162-249)と同じ動きをする部品を、開発用ソースへ実装した。
+製品のコマンドへは登録しない。配布・`plugins/` の下・版・`CHANGELOG.md` は変えない。呼出元は無い(R4D-5 #487 で使う)。
+
+- 除外の計画は、診断に出さないパスの指定と、その指定を集めた元の記録を書いた JSON のファイルである。
+- 機密指定は、`.claude/project-profile.yml` の `secret_paths` である。
+- 方針は、計画の中の、作業ツリーの根 1 つ分の指定である。出典・glob・ERE(`grep -E` の式)を持つ。
+- 出典は、機密指定をどの commit かファイルから読んだかの記録である。
+- 指紋は、計画を準備したときの、機密指定のファイル・`HEAD`・参照の先の記録である。
+
+```text
+引数の列 ─ args::parse ─ request::options ─┐
+                                           ├ plan::prepare_initial(最初の計画)
+機密指定 ─ profile::current・from_ref ─────┤ plan::extend(出典を足し、操作と指紋を準備する)
+                                           └ 計画の型の検査(作った計画も、読んだ計画も同じ)
+                                                    │
+                    matcher::Matcher::new(式を grep で確かめる)
+                                                    │
+                    plan::publish(0600 の新しいファイルを 1 つだけ書く)
+
+観測の前(#487): plan::load ─ plan::verify_prepared(指紋が全部同じ)
+```
+
+#### 維持する安全の性質
+
+- 除外は足すだけで、減らす口は無い。渡した計画の方針・出典・glob・ERE は、作った計画に、同じ順で全部残る。
+- 既定の 3 件(`.env`・`.env.*`・`.dev.vars`)が無い計画は、読まずに止める。
+- `--exclude-root management` の方針を作らないときは、その指定を `worktree` の方針へ足す。黙って捨てない。
+- 計画の公開は、親が 0700・ファイルが 0600・排他の作成である。在るファイルを上書きせず、リンクを辿らない。
+  - 65536 バイトずつ書き、`fsync` し、同じ fd で頭から読み直して sha256 を照らす。最後に親を `fsync` する。
+  - 出力先が、保護記録か、全部の context(使っていない submodule も)の作業ツリー・管理フォルダ・共有の管理フォルダと同じか中なら止める。
+- 式の検査は、公開より前に終わる。`Matcher` を渡さないと `publish` を呼べない。
+- 機密指定が読めないか、誤っているときは止まる。除外を弱めて進まない。
+- `verify_prepared` は、機密指定の 6 欄と sha256・`HEAD`・参照の先が、準備したときと同じことを確かめる。違えば `preparation-stale`(22)で止まる。
+- 失敗の値(`Stop`)と失敗の文に、パス・指定の字面・ファイルの中身を入れない。
+
+#### 旧版の動作の移し方
+
+- 計画は、型の付いた構造体でなく JSON の値で持つ。旧版は、作った計画と読んだ計画に、同じ検査を同じ順で当てるためである。外へは、検査を通った `Plan` だけを出す。
+- 引数の解析は、CPython 3.10 の `argparse` と同じ順で理由を決める。値が空の並びになる `--名前=--` も再現した。
+- YAML は、`core::s3d_profile::snapshot_patterns`(#472)で読む。再帰の上限は 998 にする。診断では、読む関数が単体の道具より 2 段深い所で呼ばれるためである。
+- `loop_state::profile_patterns`(R4S #462)は使わない。最上位が辞書でないとき・既定の 3 件の追加・重複の扱いが違うためである。
+- `plan::load` は、呼ぶ所のフレームの深さを引数で受ける。計画の JSON の入れ子の境目が、呼ぶ所で変わるためである(入口から 992 段、`--carry-plan` から 991 段まで)。
+
+#### 失敗の種類
+
+| 旧版 | Rust(`args::Stop`) |
+|---|---|
+| `Failure`(理由と終了値)・`OSError`・`ValueError`・`UnicodeError` | R4D-3b と同じ |
+| `TypeError`・`AttributeError`・`RecursionError`(入口では `internal`・20) | `Internal` |
+
+#### 当てた決定
+
+| 決定 | この単位での当て方 |
+|---|---|
+| 2026-11-11 22:24(文字コード) | パス・引数は生のバイトのまま扱う。UTF-8 でない値も旧版と同じに読む |
+| 2026-11-11 22:31(実行環境) | 子の環境は値の集合を比べる。時間の上限は、差し込んだ時計で比べる |
+| 2026-11-11 23:19(外部コマンド) | 起動するのは `git` と `grep` だけにする。引数・環境・作業場所・標準入力は旧版と同じにする |
+| 2026-11-12 00:28・00:42(故障) | 書き込みの故障(EFBIG)は旧版に合わせる。記憶域の不足は比べない |
+| 2026-11-12 02:41(Mac の環境変数) | 旧 Python が Mac で子の環境へ足す `__CF_USER_TEXT_ENCODING` だけを、比較から外す |
+| 2026-11-12 08:55(`LC_CTYPE`) | 子の環境は全部を指定する。`LC_CTYPE` が子に届かないことを比べる |
+| 2026-11-12 12:59(CI の時間) | 比較は `build` に入れず、専用の必須ジョブ `r4d4` で流す |
+
+- 認めた差は足していない。比べた範囲で、旧版との差は 0 件だった(hp-pc・Linux x86_64)。Mac は未確認である。
+- 旧版との比較をしていない失敗は次のとおり。本物のファイルでは起こせない。
+  - `fsync`・`fchmod` の失敗・0 バイトの書き込み・書いた後の照合の不一致(`out-changed`)。`plan.rs` の単体検査で、失敗を外へ出すことと呼び出しの順を確かめる。
+  - `close` の失敗。閉じる失敗は本物のファイルで起こせないので、旧版との比較は未実施である。
+
+#### OS の部品と unsafe
+
+- `crates/platform/src/diagnostic_process.rs` に、開いたフォルダの中へ 0600 で排他に作る `create_new_at` と、`fchmod`・`fsync` を足した。
+- 新しい `unsafe` は足していない。
+- 製品の経路に、故障や時計を差し込む口は無い。公開の書き込みの故障は、`#[cfg(test)]` の中だけで起こす。
+
+#### R4D-5 へ残した範囲
+
+- 入口(`diagnostic-git.py:166-217`)・7 つの観測・`Matcher` の `excluded` と `scope`・`selected`・`run` で操作を解決し直して照らす所は、#487 で移す。
+
+#### 比較
+
+比較器は `native/ci/check_diagnostic_plan.py` である。組 `cli` の旧版は、本物の入口 `diagnostic-git.py` を起動する。
+条件は 13 組である。件数・前提・流し方は [testing.md](testing.md#r4d-4-の除外の計画の比較)、API は [native/README.md](../native/README.md#除外の計画r4d-4) に記す。
 
 ### 保護記録の探索・reviewsの配置・内蔵のGit読取り(R4G)
 

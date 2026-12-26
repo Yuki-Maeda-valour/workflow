@@ -1,6 +1,7 @@
 //! 実名と REV の検査(R4D-3)。旧版 `diagnostic-paths.py` の `literal`・`revision`(:11-22)と同じ順で処理する。
 //!
-//! 残り(:24-100。`glob_ere`・`Matcher`・`selected`)は R4D-4 #486・R4D-5 #487 の範囲である。
+//! `glob_ere` と `Matcher` の式の検査(:24-72)は `matcher.rs`(R4D-4 #486)にある。
+//! 残り(:73-100。`excluded`・`scope`・`selected`)は R4D-5 #487 の範囲である。
 use super::budget::Failure;
 use super::state::{Error, is_lower_hex};
 use dev_workflow_core::loop_state::CodepointString;

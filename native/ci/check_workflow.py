@@ -84,6 +84,8 @@ def native_build_command(command):
     match = match or re.match(r"python3 -B native/ci/build\.py" r" (r4d2b)(?: |$)", command)
     # R4D-3b(#544)の比較も、build の後の専用ジョブ(r4d3b)で流す。
     match = match or re.match(r"python3 -B native/ci/build\.py" r" (r4d3b)(?: |$)", command)
+    # R4D-4(#486)の比較も、build の後の専用ジョブ(r4d4)で流す。
+    match = match or re.match(r"python3 -B native/ci/build\.py" r" (r4d4)(?: |$)", command)
     # R4H-1(#550)の比較も、別のジョブ(r4h・r4h-universal)で流す。
     match = match or re.match(r"python3 -B native/ci/build\.py" r" (r4h-universal|r4h)(?: |$)", command)
     # D2(#542)の製品の実行ファイルでの比較も、別のジョブ(d2・d2-universal)で流す。
@@ -133,6 +135,7 @@ REQUIRED_NATIVE_JOBS = (
     "r4d2",
     "r4d2b",
     "r4d3b",
+    "r4d4",
     "r4h",
     "r4h-universal",
     "r4j",
@@ -308,6 +311,8 @@ def check_document(document):
         # R4D-3b の比較も build の後の専用ジョブで流す。上限は 60 分。Intel の Mac の brew が部品をソースから組み、
         # 約 24 分かかったため(run 51901933578)。
         native_timeouts["r4d3b"] = 60
+        # R4D-4 の比較も build の後の専用ジョブで流す。Mac の道具の用意が R4D-3b と同じなので、上限も 60 分。
+        native_timeouts["r4d4"] = 60
         # R4Gは時間の枠に入らないので、別のジョブ(r4g・r4g-universal)で比較する(2026-11-12 12:59 の決定)。
         native_timeouts.update(R4G_TIMEOUTS)
         # R4Eも時間の枠に入らないので、別のジョブ(r4e・r4e-universal)で比較する。
@@ -390,6 +395,7 @@ def check_document(document):
         comparison_indices += [index for index, step in enumerate(steps) if isinstance(step, dict) and native_build_command(step.get("run")) == "r4d2"]
         comparison_indices += [index for index, step in enumerate(steps) if isinstance(step, dict) and native_build_command(step.get("run")) == "r4d2b"]
         comparison_indices += [index for index, step in enumerate(steps) if isinstance(step, dict) and native_build_command(step.get("run")) == "r4d3b"]
+        comparison_indices += [index for index, step in enumerate(steps) if isinstance(step, dict) and native_build_command(step.get("run")) == "r4d4"]
         comparison_indices += [index for index, step in enumerate(steps) if isinstance(step, dict)
                                and native_build_command(step.get("run")) in R4H_TIMEOUTS]
         comparison_indices += [index for index, step in enumerate(steps) if isinstance(step, dict)

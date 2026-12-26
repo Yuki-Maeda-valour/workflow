@@ -1510,6 +1510,101 @@ python3 -B -m unittest discover -s native/ci -p 'test_diagnostic_private.py'
 
 - 旧版のテストは変えていない。
 
+### R4D-4 の除外の計画の比較
+
+#486 の引数の解析・操作の検査・機密指定の読み取り・式の検査・除外の計画の作成と公開は、製品 CLI へ未登録・未配布の開発用実装である。
+[契約](design.md#除外の計画r4d-4)、[API](../native/README.md#除外の計画r4d-4) を参照する。
+
+#### 流し方と前提
+
+```bash
+export CARGO_TARGET_DIR="$(mktemp -d)"
+(cd native && R4D4_PYTHON=<python の絶対パス> cargo test --locked -p dev-workflow-cli --test diagnostic_plan -- --r4d4-compare)
+python3 -B native/ci/build.py r4d4 --platform <機械>
+python3 -B -m unittest discover -s native/ci -p 'test_diagnostic_plan.py'
+```
+
+- 比較のテストは、`--r4d4-compare` を付けないと流れない。素の `cargo test --locked` では、`R4D-4 の比較は流していない: ` で始まる 1 行を出して終了 0 になる。この行は比較の合格とは数えない。
+- 前提は [R4D-3b の比較](#r4d-3b-の結び付けと専用の管理領域の比較) と同じで、次の 2 つが加わる。欠ければ失敗にする(飛ばさない)。
+  - `python3 -I -B` で読める PyYAML 6.0.3(`requirements-dev.txt`)。利用者別の置き場に入れた物は読めない。
+  - 整数の桁の上限が 4300 の Python 3.10 系。
+  - 使う Python は、環境変数 `R4D4_PYTHON`(無ければ `python3`)で選ぶ。`build.py r4d4` では、PATH の先頭にその Python を置く。
+- 作る物は、実 HOME の下の新しい 0700 のフォルダ 1 つ(`r4d4-` で始まる名前)の中だけに置く。終わりに、そのフォルダだけを消す。
+- 並べて流す条件の数は 4 までである。
+- 手元で一部だけを流すときは、比較器に `--native <駆動役> --only <組か条件の名前の始まり>` を渡す。要約の行は出ず、合格とは数えない。
+
+#### 比べ方
+
+- 材料の作り方・検査用の Git・元の物の検査は、`check_diagnostic_private.py` を読み込んで使う。`grep` の記録にも、同じ検査用のプログラムを使う。
+- 1 つの条件の材料を 1 回だけ作り、同じ場所で旧版 → Rust の順に流す。出力先のフォルダも同じ物を使う。旧版の後は、できたファイルだけを別の場所へ移す。だから、応答の中のパスも、置き換えずに全部比べる。
+- 比べるのは、操作ごとの結果・計画のバイト・9 種の量・時計の回数・子の終了値・`Reader` の記録・出力先と一時フォルダの木・`git` と `grep` の起動の記録である。
+- 組 `cli` の旧版は、本物の入口 `diagnostic-git.py` である。標準出力・標準エラー・終了値・計画ファイルを比べる。量と一時フォルダは比べない(一時フォルダの名前を入口が決めるため)。
+- 比較から外す値は、次の 3 つだけである。
+  - 途中で名前を変えて触った機密指定のファイルの ctime(`current` を 2 回呼ぶ条件だけ)。
+  - 流している間に作った計画を次の操作で読む条件(`extend/twice`)の、その計画の `ino`・`mtime`・`ctime`。中身の sha256 は比べる。
+  - Mac の `__CF_USER_TEXT_ENCODING`。
+- 旧版との比較のほかに、それぞれの版の結果だけで、安全の性質を確かめる。
+  - 渡した計画の方針・出典・glob・ERE が、作った計画に同じ順で全部残る。
+  - `--exclude`・`--exclude-glob` の指定が、足した方針に入っている。
+  - 作業場所の下に機密指定を置いた条件では、`worktree` と `management` の方針の glob が、決めた並びとちょうど同じである。欠けと、方針どうしの混ざりを見つける。
+  - 公開したファイルは 0600、親は 0700、sha256 は返した値と同じ。失敗したときは、出力先に何も増えない(作った後の失敗を調べる条件を除く)。
+  - 機密のファイルと、機密指定の注釈に書いた目印が、計画・応答・標準エラー・一時フォルダ・子への入力のどこにも無い。誤った指定に書いた目印が、失敗の文に無い。
+
+#### 条件の組と件数
+
+| 組 | 条件 | 件数(hp-pc) |
+|---|---|---|
+| `args` | 引数の列(必須の不足・知らない引数・重なり・空の並び・`int()` の字面・UTF-8 でない値・理由の順) | 1742 |
+| `options` | 7 つの操作の値と誤り・2 つの誤りを重ねた組・型の違う値の等しさ | 3155 |
+| `glob` | 式の変換と、glob の検査の境 | 2216 |
+| `yaml` | R4S と #472 の固定の入力・再帰の 421 件と、その前後の深さ | 1256 |
+| `profile` | 今のファイルと、commit の中の機密指定の形・大きさの境・読む間の変化・Git の答えの誤り・作業場所の下の機密指定の誤り | 93 |
+| `matcher` | 全部に当たる式・誤った式・改行と NUL・先祖の式・`grep` の終了値と起動の失敗 | 28 |
+| `plan-error` | 計画の欄を 1 つずつ変えた入力・JSON の誤り・深い入れ子・件数と長さと 16 MiB の境 | 3068 |
+| `prepare` | 最初の計画(形式・submodule の引き継ぎ・出典の組・追加の指定・起点の誤り・作業場所の下の機密指定) | 83 |
+| `extend` | 7 つの操作・REV の形・機密指定を減らした後の追加・2 回続けた追加・方針の欠け・作業場所の下の機密指定の変化 | 64 |
+| `prepared` | 準備した計画の照合(機密指定・`HEAD`・参照・指紋の書き換え・作業場所の下の機密指定だけの変化) | 51 |
+| `publish` | 出力先の場所と権限・在る物・umask・大きさの上限・16 MiB の境 | 62 |
+| `cli` | 本物の入口との比較(成功と、理由ごとの失敗) | 76 |
+| `deadline` | 期限を 1 回ずつずらした読み込み・公開・最初の計画。停止の印 | 7 |
+
+- 入力は合計 11,901 件である。入力だけの条件は、入力の数で数える。
+  - 全件を流したのは、11,859 件の版である。不一致は 0 件だった(hp-pc・Linux x86_64・Python 3.10.12・git 2.56.1。2026-12-26)。
+  - その後に、作業場所の下の機密指定の条件を 42 件足した(`profile` 11・`prepare` 15・`extend` 9・`prepared` 7)。この 4 組は、組ごとに流して不一致 0 件だった。
+- Linux だけの条件は、UTF-8 でない名前へ公開する 1 件(`publish/non-utf8-name`)である。組ごとの下限は比較器の `MINIMUM` と `LINUX_ONLY` にあり、割れば失敗にする。
+- Mac の件数と結果は未確認である。
+- `fsync`・`fchmod`・`close` の失敗と、書いた後の照合の不一致は、旧版との比較をしていない(未実施)。`close` のほかは、`plan.rs` の単体検査で確かめる。
+
+#### 時間の記録
+
+- 2026-12-26 に hp-pc(16 CPU)で流した観測値である。比較の全体(11,859 件)は、2 回で 243.2 秒・194.5 秒だった。1 回目は、ほかの担当が同時に走っていた(終わりの近くの負荷平均は 12.9)。自己検査は、この版では 30 件、42 件を足した版では 31 件である。
+- 組ごとの、条件の時間を足した秒(243.2 秒の回)は、`yaml` が 173.6 秒、`publish` が 162.1 秒、`cli` が 97.3 秒、`profile` が 86.3 秒、`extend` が 81.2 秒、`prepare` が 77.0 秒で、ほかは 68 秒以下だった。
+- 上限は、比較のコマンドで 1,800 秒、ジョブで 60 分である。Mac の道具の用意が R4D-3b と同じなので、ジョブの上限も同じにした。
+- CI の 4 種類の機械の時間は未確認である。
+
+#### 旧版のテストの対応表(R4D-4)
+
+| 旧版の検査(`scripts/` のファイルの行) | 確かめる所 |
+|---|---|
+| `test_diagnostic_contexts.py:45`・`:65`・`:75` 親子の引き継ぎ・別の記録の計画 | 組 `prepare`・`plan-error` |
+| `test_diagnostic_contract.py:24` 起点を先に持つ | 対象外(skill の文書の文言の検査。動作を見ない) |
+| `test_diagnostic_contract.py:150` 計画と操作の鍵 | 組 `prepare`・`options` |
+| `test_diagnostic_formats.py:212` `management` の座標の profile | 組 `prepare`・`matcher`(名前の照合の結果は #487) |
+| `test_diagnostic_protection.py:130` 広げた計画に除外が残る | 組 `extend`・`prepared`(`run` の観測は #487) |
+| `test_diagnostic_matrix.py:31` 準備していない計画 | 組 `prepared` |
+| `test_diagnostic_input_boundaries.py:222` 参照の名前 1024 と 1025 バイト | 組 `options`・`extend`(管理領域の深さ 40 は #544 で比べた) |
+| `test_diagnostic_input_boundaries.py:29`・`:79`・`:91`・`:108` 開始の 4 つの形・`management` の座標・追加だけの profile・1 MiB の境 | 組 `prepare`・`matcher`・`profile`・`yaml` |
+| `test_diagnostic_input_boundaries.py:128` 準備の後の変化 | 組 `prepared` |
+| `test_diagnostic_input_boundaries.py:166`・`:198` 16 MiB と 2000 件・ERE の長さ | 組 `plan-error`・`publish` |
+| `test_diagnostic_matrix.py:43`・`:53`・`:60`・`:66`・`:79`・`:89`・`:110` 計画の値・在る出力先・引数・操作・REV・実名 | 組 `plan-error`・`publish`・`args`・`options` |
+| `test_diagnostic_matrix.py:131`・`:148`・`:165`・`:176`・`:186`・`:367` 除外の維持と合わせ方・準備のやり直し・誤った profile・厳密な JSON | 組 `extend`・`prepare`・`prepared`・`profile`・`yaml`・`plan-error` |
+| `test_diagnostic_protection.py:17`・`:53`・`:68`・`:74`・`:94`・`:104`・`:114`・`:121`・`:145` 除外の確認用の値・出力先・リンクの計画・commit と親の profile・追加の指定・複数行の ERE・件数の上限・誤った計画 | 組 `extend`・`publish`・`plan-error`・`prepare`・`matcher`・`args`・`options` |
+| `test_diagnostic_publication.py:19`・`:56`・`:108`・`:117`・`:123` 出力先の守り | 組 `publish` |
+| `test_diagnostic_io_boundaries.py:145` 公開の失敗 | 書き込みの誤りは組 `publish`。0 バイトの書き込み・2 つの `fsync`・読み直しの不一致は `plan.rs` の単体検査 |
+| `test_diagnostic_state.py:108`・`:119` 計画と出力先の所有者 | `Reader` の記録(`owners`)。所有者が違うときの失敗は #484 で比べた |
+
+- 旧版のテストは変えていない。
+
 ### R4Gの比較
 
 #479の3コマンド(`pending-implementation`・`reviews-dir`・`implementation-git`)は、製品CLIへ未登録・未配布の開発用実装である。
@@ -2931,6 +3026,7 @@ Issue #498のTask 1.3は、プロセスと時間を扱う自己検査を、CPU�
 - R4J(#498)の`r4j`を足した後の`native.yml`は、ジョブの定義が30個で、matrixを展開した実行が87件である(2026-11-30に、R4X-1(#545)の`implement-agent`・`implement-agent-universal`を含むmain `7bc3631`を取り込んだ後に数えた。1回目の取り込み〈D2(#542)を含むmain `9cfa51d`〉の後は28個・81件だった)。R4Jで増えたのは、`r4j`の定義1個・実行4件である。
 - R4D-2b(#541)の`r4d2b`を足した後の`native.yml`は、ジョブの定義が31個で、matrixを展開した実行が91件である(2026-12-25に、main `7937d33`の上で数えた)。増えたのは、`r4d2b`の定義1個・実行4件である。#475の`implement-guard-take`・`implement-guard-take-universal`(定義2個・実行6件)と、#494の`r4q`(定義1個・実行4件)を含めて数えた値は、定義34個・実行101件である。`check_workflow.py`の`REQUIRED_NATIVE_JOBS`も34個である(どちらも2026-12-25に数えた)。
 - R4D-3b(#544)の`r4d3b`を足した後の`native.yml`は、ジョブの定義が35個で、matrixを展開した実行が105件である(2026-12-26に、main `ad7b99b`の上で数えた)。増えたのは、`r4d3b`の定義1個・実行4件である。`REQUIRED_NATIVE_JOBS`も35個である。
+- R4D-4(#486)の`r4d4`を足した後の`native.yml`は、ジョブの定義が36個で、matrixを展開した実行が109件である(2026-12-26に、R4D-3bの`168a5f2`の上で数えた)。増えたのは、`r4d4`の定義1個・実行4件である。`REQUIRED_NATIVE_JOBS`も36個である。
 
 #### R4Jの未確認の条件
 
@@ -3122,6 +3218,8 @@ CI の定義は `.github/workflows/native.yml` にある。対象と同じ OS・
 - `r4d3b` のジョブ(R4D-3b #544)は、`build` の後に、4 機種で R4D-3b の旧版との比較だけを流す([R4D-3b の比較](#r4d-3b-の結び付けと専用の管理領域の比較))。
   - 上限は 60 分である(Intel の Mac で、brew が部品をソースから組むのに約 24 分かかったため。[時間の記録](#r4d-3b-の結び付けと専用の管理領域の比較))。`build.py r4d3b --platform <表の値>` が、比較のコマンドを 1 回流し、要約の行がちょうど 1 行で不一致 0 件なことを確かめる。`distribution` の `needs` には入れない。
   - Mac では、先に `brew install bash grep coreutils findutils` を行い、GNU の道具だけを足した `PATH` を使う。`git` の実体が変わらないことも確かめる。
+- `r4d4` のジョブ(R4D-4 #486)は、`build` の後に、4 機種で R4D-4 の旧版との比較だけを流す([R4D-4 の比較](#r4d-4-の除外の計画の比較))。
+  - 上限は 60 分である。Mac の道具の用意は `r4d3b` と同じ関数で行う。`build.py r4d4 --platform <表の値>` が、比較のコマンドを 1 回流し、要約の行がちょうど 1 行で不一致 0 件なことを確かめる。`distribution` の `needs` には入れない。
 - CI は成果物までを作り、PR 作成や push はしない。段階 0b 以降も、配布への取り込みは人が行う。
 - S2L(#468)の検査用実行物`loop_state_fixture`も、`build`・`reproduce`の2回のビルドに`--example loop_state_fixture`で含める。各回で`check_loop_state.py`と`test_loop_state.py`を流す。
   - `quality()`は、各OSで1回、`check_loop_state_units.py`と`check_loop_state_mutations.py`を流す。

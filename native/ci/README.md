@@ -13,6 +13,7 @@
 `r4d2` も、Python 3.10 系と root 以外の通常利用者での実行が必要です。
 `r4d2b` には、Python 3.10 系・root 以外の通常利用者・C コンパイラ `cc` が必要です。欠ければ失敗にします。
 `r4d3b` には、Python 3.10 系・root 以外の通常利用者・C コンパイラ `cc`・bash 4.0 以上・git 2.45 以上が必要です。Mac では GNU の `stat`・`find`・`grep` も必要です。欠ければ失敗にします。
+`r4d4` には、`r4d3b` と同じ物と、`requirements-dev.txt` の依存(`python3 -I` で読める PyYAML 6.0.3)が必要です。欠ければ失敗にします。
 `r4a-rest`・`r4a-rest-universal` も、Python 3.10 系と root 以外の通常利用者での実行が必要です。
 `CARGO_TARGET_DIR` にはリポジトリの外のフォルダを指定してください。
 CIの`build.py`呼出しは、コマンド名を先に置き、その後にオプションを指定します。オプション先行形と`--`を先に置く形はCI定義の検査で拒否します。
@@ -29,6 +30,7 @@ python3 -B native/ci/build.py r4d3 --platform linux-x86_64
 python3 -B native/ci/build.py r4d2 --platform linux-x86_64
 python3 -B native/ci/build.py r4d2b --platform linux-x86_64
 python3 -B native/ci/build.py r4d3b --platform linux-x86_64
+python3 -B native/ci/build.py r4d4 --platform linux-x86_64
 ```
 
 - `prepare`: 実行中のPythonで`pip install -r requirements-dev.txt`を行い、Rust `1.99.1`・`rustfmt`・`clippy`・対象の標準ライブラリを用意します。
@@ -57,6 +59,8 @@ python3 -B native/ci/build.py r4d3b --platform linux-x86_64
   - `cargo test --locked -p dev-workflow-cli --test diagnostic_supervise -- --r4d2b-compare`
 - `r4d3b`: `build` の後の必須ジョブです(R4D-3b #544)。上限は 60 分です。次の比較のコマンドを 1 回流し、要約の行がちょうど 1 行で不一致 0 件なことを確かめます。Mac では、先に brew で bash と GNU の道具を入れます。
   - `cargo test --locked -p dev-workflow-cli --test diagnostic_private -- --r4d3b-compare`
+- `r4d4`: `build` の後の必須ジョブです(R4D-4 #486)。上限は 60 分です。次の比較のコマンドを 1 回流し、要約の行がちょうど 1 行で不一致 0 件なことを確かめます。Mac の道具の用意は `r4d3b` と同じです。
+  - `cargo test --locked -p dev-workflow-cli --test diagnostic_plan -- --r4d4-compare`
 
 Linux で指定する名前は `linux-x86_64`・`linux-arm64` です。
 Mac は `macos-x86_64`・`macos-arm64` です。対象と同じ OS・CPU でビルドします。
@@ -360,6 +364,18 @@ attempt 1 は、build (macos-x86_64) の成果物の保存が GitHub 側の通�
 - 比較器は、実 HOME の下に新しいフォルダを 1 つ作り、終わりに消します。
 - `distribution` の `needs` には入れません。merge の前に、管理担当が `r4d3b` を含む全ジョブの成功を確かめます。
 - 件数と時間は [testing.md](../../docs/testing.md#r4d-3b-の結び付けと専用の管理領域の比較) にあります。
+
+## R4D-4の必須比較
+
+#486 の除外の計画の比較は、build の後の専用ジョブ `r4d4` で流します。4 機種(Linux 2 種・Mac 2 種)で、`build.py r4d4 --platform <機械>` を流します。
+- 通常の `cargo test --locked` では、比較は流れません。`quality()` も比較を流しません。
+- 比較器は `check_diagnostic_plan.py`、自己検査は `test_diagnostic_plan.py` です。材料と検査用の Git は、R4D-3b の `check_diagnostic_private.py` と `r4d3b_git.c` を使います。
+- Mac の道具の用意は、`prepare_r4d3b()` を呼びます。旧版が YAML を読むので、`prepare` が入れる `requirements-dev.txt` の依存も要ります。
+- `r4d4()` は、`R4D-4 の比較: 入力 <件数> 件・不一致 0 件・<秒> 秒` の行がちょうど 1 行あることを確かめます。0 件・不一致・一部だけの実行・時間切れは、合格にしません。
+- 比較のコマンドの上限は 1,800 秒(`R4D4_TIMEOUT`)、ジョブの上限は 60 分です。
+- 比較器は、実 HOME の下に新しいフォルダを 1 つ作り、終わりに消します。
+- `distribution` の `needs` には入れません。merge の前に、管理担当が `r4d4` を含む全ジョブの成功を確かめます。
+- 件数と時間は [testing.md](../../docs/testing.md#r4d-4-の除外の計画の比較) にあります。
 
 ## R4Gの必須比較と検査用実行物
 
