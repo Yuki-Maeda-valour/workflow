@@ -951,25 +951,57 @@ def finish(report, wanted):
     return 0
 
 
+# ---- Mac の比べる相手の bash ----
+#
+# Mac の期待は、gettext の libintl とつながった bash だけで測る(管理担当の決定 2026-12-27)。Homebrew の bash はつながっている。
+# つながっていない bash は、使える地域設定が 1 つも無いときに UTF-8 でなく C を選ぶ(Mac arm64 で実測)ので、相手にしない。
+# CI の Mac は bash を流さず、測った期待と比べる。だから、測った bash の記録を期待と一緒に置き、比べる前に確かめる。
+
+LIBINTL = re.compile(r'^\s+(/\S*/libintl(?:\.[0-9]+)*\.dylib) \(', re.M)
+
+
+def mac_bash_record(bash):
+    """この bash の版と、つながっている libintl。つながっていなければ、測る前に止める。"""
+    clean = {'PATH': '/usr/bin:/bin'}
+    linked = subprocess.run(['/usr/bin/otool', '-L', bash], capture_output=True, text=True, env=clean, timeout=TIMEOUT)
+    found = LIBINTL.search(linked.stdout)
+    if linked.returncode != 0 or found is None:
+        raise Failure(f'この bash は libintl とつながっていないので、Mac の比べる相手にしない(gettext つきで組み直す): {bash}')
+    version = subprocess.run([bash, '-c', 'echo "$BASH_VERSION"'], capture_output=True, text=True, env=clean, timeout=TIMEOUT)
+    return {'version': version.stdout.strip(), 'libintl': found[1]}
+
+
+def bash_record_problem(record):
+    """測った期待に付けた bash の記録が、libintl とつながった 5.2.21 の物でなければ、理由の文。"""
+    if not isinstance(record, dict) or not isinstance(record.get('libintl'), str) \
+            or not LIBINTL.match(f'\t{record["libintl"]} (') or not str(record.get('version')).startswith(BASH_VERSION + '('):
+        return f'測った期待の bash の記録が、libintl とつながった bash {BASH_VERSION} でない: {record!r}'
+    return None
+
+
 # ---- 固定期待の読み書き ----
 
 def load_expected(path):
     """この機種の固定期待。"""
     try:
         machines = json.loads(Path(path).read_text(encoding='utf-8'))['machines']
-        return machines[platform.machine()]
+        expected = machines[platform.machine()]
     except (OSError, ValueError, KeyError, TypeError) as error:
         raise Failure(f'固定期待を読めない({platform.machine()}): {error!r}') from error
+    problem = bash_record_problem(expected.get('bash'))
+    if problem:
+        raise Failure(problem)
+    return expected
 
 
-def write_expected(path, record):
+def write_expected(path, record, bash):
     """この機種の結果を書く。ほかの機種の結果は、同じ値で測った物なら残す。"""
     path = Path(path)
     machines = {}
     if path.exists():
         machines = {name: old for name, old in json.loads(path.read_text(encoding='utf-8'))['machines'].items()
                     if old['input'] == record['input']}
-    machines[platform.machine()] = dict(record, system=platform.platform())
+    machines[platform.machine()] = dict(record, system=platform.platform(), bash=bash)
     path.write_text(json.dumps({'machines': machines}, ensure_ascii=False, indent=1, sort_keys=False) + '\n',
                     encoding='utf-8')
 
@@ -999,6 +1031,7 @@ def main(argv=None):
         fixture = executable(args.fixture, '--fixture')
         bash = executable(args.bash, '--bash') if args.bash is not None else None
         expected = load_expected(args.expected) if args.expected is not None else None
+        source = mac_bash_record(bash) if MAC and bash is not None else None
         with tempfile.TemporaryDirectory(prefix='bash-text-', dir=os.environ.get('R4X4_WORK')) as work:
             base = {'PATH': '/usr/bin:/bin', 'HOME': work, 'LANGUAGE': 'en'}
             if system == 'linux':
@@ -1009,7 +1042,7 @@ def main(argv=None):
             report, record = check(system, Bash(bash, base) if bash else None, Fixture(fixture, base), expected)
         if args.write_mac is not None:
             # 不一致があっても書く(Mac の bash の結果そのものなので)。合否は下で決める。
-            write_expected(args.write_mac, record)
+            write_expected(args.write_mac, record, source)
         return finish(report, EXPECTED_COUNT[system])
     except Failure as error:
         print(f'不合格: {error}')

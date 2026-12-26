@@ -67,6 +67,9 @@ def empty_stop(pairs):
     return next((used for key, name, used in target.EMPTY_STOPS if [(key, name)] == pairs), None)
 
 
+LINKED = {'version': '5.2.21(1)-release', 'libintl': '/opt/homebrew/opt/gettext/lib/libintl.8.dylib'}
+
+
 class FakeBash:
     def __init__(self, system):
         self.system, self.marks = system, dict(MARKS)
@@ -422,21 +425,48 @@ class CheckBashText(unittest.TestCase):
             with self.assertRaisesRegex(target.Failure, '5.2.21 でない'):
                 self.run_check(bash=bash)
 
+    def test_only_a_bash_linked_to_libintl_is_measured(self):
+        line = '\t/opt/homebrew/opt/gettext/lib/libintl.8.dylib (compatibility version 13.0.0, current version 13.6.0)\n'
+        other = './bash:\n\t/usr/lib/libiconv.2.dylib (compatibility version 7.0.0, current version 7.0.0)\n'
+
+        def record(shown, code=0):
+            def run(argv, **_):
+                if argv[0] == '/usr/bin/otool':
+                    return target.subprocess.CompletedProcess(argv, code, shown, '')
+                return target.subprocess.CompletedProcess(argv, 0, '5.2.21(1)-release\n', '')
+            with mock.patch.object(target.subprocess, 'run', run):
+                return target.mac_bash_record('/x/bash')
+        self.assertEqual(record(other + line), LINKED)
+        # つながっていない・フォルダの名前にだけ在る・otool が失敗した。
+        for shown, code in ((other, 0), ('/x/libintl.8.dylib/bash:\n' + other, 0), (other + line, 1), ('', 0)):
+            with self.subTest(shown), self.assertRaisesRegex(target.Failure, 'つながっていない'):
+                record(shown, code)
+        self.assertIsNone(target.bash_record_problem(LINKED))
+        for wrong in (None, {}, dict(LINKED, version='5.3.20(1)-release'), dict(LINKED, libintl=''), dict(LINKED, libintl='/usr/lib/libiconv.2.dylib')):
+            self.assertIn('つながった bash', target.bash_record_problem(wrong))
+
     def test_measured_results_are_written_and_compared(self):
         _, _, record = self.run_check('mac')
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / 'mac.json'
             with mock.patch.object(target.platform, 'machine', return_value='arm64'):
-                target.write_expected(path, record)
+                target.write_expected(path, record, LINKED)
                 expected = target.load_expected(path)
             with mock.patch.object(target.platform, 'machine', return_value='x86_64'):
                 with self.assertRaisesRegex(target.Failure, '固定期待を読めない'):
                     target.load_expected(path)
-                target.write_expected(path, record)
+                target.write_expected(path, record, LINKED)
             self.assertEqual(sorted(json.loads(path.read_text(encoding='utf-8'))['machines']), ['arm64', 'x86_64'])
+            # つながった bash の記録が無い期待とは、比べない。
+            bare = json.loads(path.read_text(encoding='utf-8'))
+            del bare['machines']['arm64']['bash']
+            other = Path(folder) / 'bare.json'
+            other.write_text(json.dumps(bare), encoding='utf-8')
+            with mock.patch.object(target.platform, 'machine', return_value='arm64'), self.assertRaisesRegex(target.Failure, 'つながった bash'):
+                target.load_expected(other)
             # 別の値で測った、ほかの機種の結果は残さない。
             with mock.patch.object(target.platform, 'machine', return_value='x86_64'):
-                target.write_expected(path, dict(record, input='別の値'))
+                target.write_expected(path, dict(record, input='別の値'), LINKED)
             self.assertEqual(list(json.loads(path.read_text(encoding='utf-8'))['machines']), ['x86_64'])
         code, line, _ = self.run_check('mac', expected=expected)
         self.assertEqual((code, line), (0, f'合格: {target.planned_count("mac")} 件(不一致 0 件)'))
