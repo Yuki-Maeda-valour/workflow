@@ -1,7 +1,18 @@
 {
   "name": "Native",
   "on": {
-    "workflow_dispatch": {}
+    "workflow_dispatch": {
+      "inputs": {
+        "platform": {
+          "type": "choice",
+          "required": true,
+          "options": [
+            "macos-x86_64",
+            "macos-arm64"
+          ]
+        }
+      }
+    }
   },
   "permissions": {
     "contents": "read"
@@ -9,21 +20,13 @@
   "jobs": {
     "mac-probe": {
       "strategy": {
-        "fail-fast": false,
         "matrix": {
-          "include": [
-            {
-              "platform": "macos-x86_64",
-              "runner": "macos-15-intel"
-            },
-            {
-              "platform": "macos-arm64",
-              "runner": "macos-15"
-            }
+          "platform": [
+            "${{ inputs.platform }}"
           ]
         }
       },
-      "runs-on": "${{ matrix.runner }}",
+      "runs-on": "${{ inputs.platform == 'macos-arm64' && 'macos-15' || 'macos-15-intel' }}",
       "timeout-minutes": 240,
       "steps": [
         {
