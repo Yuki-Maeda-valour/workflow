@@ -1,0 +1,10 @@
+{
+ "name": "f-host-newline",
+ "group": "判定 2",
+ "required": null,
+ "about": "複数行の値の最初の行だけを見る",
+ "file": "native/crates/cli/src/commands/review_agent/judge.rs",
+ "function": "run(判定 2)",
+ "old": "    let host = paths::strip_newlines(host_cli(&shell.world.imported));",
+ "new": "    let host = host_cli(&shell.world.imported)\n        .split(|b| *b == b'\\n')\n        .next()\n        .unwrap_or_default()\n        .to_vec();"
+}
