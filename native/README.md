@@ -535,7 +535,7 @@ unsafe の置き場は、次の 2 つだけです。
 ## 保護記録の形式の検査と参照の解決(R4D-3)
 
 #485 で、旧 Python の `diagnostic-state.py`・`diagnostic-paths.py`・`diagnostic-private.py` のうち、ファイルも Git も使わない部分に対応する内部部品を実装しました。
-製品 CLI の登録・help・配布・既存の呼出元は変えていません。呼出元はまだありません(後半の R4D-3b #544 がつなぎます)。契約は [設計のR4D-3節](../docs/design.md#保護記録の形式の検査と参照の解決r4d-3) にあります。
+製品 CLI の登録・help・配布・既存の呼出元は変えていません。呼出元は、後半の R4D-3b #544 の部品だけです([R4D-3b の節](#保護記録の結び付けと専用の管理領域r4d-3b))。契約は [設計のR4D-3節](../docs/design.md#保護記録の形式の検査と参照の解決r4d-3) にあります。
 
 - `crates/cli/src/commands/diagnostic_git/state.rs`
   - `Error`: `Failure(Failure)`・`Value`(旧版の `ValueError`)・`Unicode`(`UnicodeError`)・`Os(i32)`(`OSError`)。`From<Failure>` を持ちます。
@@ -600,7 +600,7 @@ unsafe の置き場は、次の 2 つだけです。
 ## 診断の子の監督と応答の送出(R4D-2b)
 
 #541 で、旧 Python の `diagnostic-runtime.py` の `Runtime` と `diagnostic-output.py` に対応する内部部品を実装しました。
-製品 CLI の登録・help・配布・既存の呼出元は変えていません。呼出元はまだありません(R4D-3b #544 と R4D-5 #487 で使います)。契約は [設計のR4D-2b節](../docs/design.md#診断の子の監督と応答の送出r4d-2b) にあります。
+製品 CLI の登録・help・配布・既存の呼出元は変えていません。呼出元は、R4D-3b #544 の部品だけです([R4D-3b の節](#保護記録の結び付けと専用の管理領域r4d-3b))。R4D-5 #487 でも使います。契約は [設計のR4D-2b節](../docs/design.md#診断の子の監督と応答の送出r4d-2b) にあります。
 
 - `crates/cli/src/commands/diagnostic_git/runtime.rs`
   - `Runtime::new(budget)`: 予算の停止の印を、TERM・INT・HUP の処理につなぎます。2 つ作ると、後から作った方の印だけが信号で立ちます。
@@ -626,6 +626,38 @@ unsafe の置き場は、次の 2 つだけです。
 ```
 
 比較は、Python 3.10 系・root 以外・C コンパイラ `cc` を使います。`requirements-dev.txt` の依存は要りません。
+
+## 保護記録の結び付けと専用の管理領域(R4D-3b)
+
+#544 で、旧 Python の `diagnostic-state.py` の `State` と `diagnostic-private.py` の `Private` の残りに対応する内部部品を実装しました。R4D-3 の部品と同じファイルに足しています。
+製品 CLI の登録・help・配布・既存の呼出元は変えていません。呼出元はまだありません(R4D-4 #486 と R4D-5 #487 で使います)。契約は [設計のR4D-3b節](../docs/design.md#保護記録の結び付けと専用の管理領域r4d-3b) にあります。
+
+- `crates/cli/src/commands/diagnostic_git/state.rs`
+  - `State::new(state, cwd, manifest_sha256, snapshot_sha256, context_id, &mut Runtime)`: 保護記録を読み、確認用の値・形式・実物の順に確かめます。
+    - 値は `path`・`cwd`・2 つの確認用の値・`records`・`origin_bytes`・`management` です。使用中の context の `wt`・`gd`・`common` は、実パスに置き換えてあります。
+  - `contexts()`・`ancestors(n)`: context の並びと、根から `n` までの番号です。
+  - `origins(&mut Runtime, raw)`: 記録を今の実物と照らします。診断の結果を作った後に、`origin_bytes` を渡してもう一度呼びます。
+  - `Management::to_json()`: 作業場所の位置を、旧版の辞書と同じ JSON の値にします。
+- `crates/cli/src/commands/diagnostic_git/private.rs`
+  - `Private::new(&mut Runtime, &Context, safe)`: 専用の管理領域を作ります。`safe` は Git の安全用のオプションの並びです。先に `Runtime::check_runtime()` で一時フォルダと `git` を決めておいてください。
+    - 読める値は `context`・`width`・`safe`・`path`・`gd`・`common`・`work`・`home`・`env`・`odb` です。
+  - `command(…, allow, limit)`・`git(…, limit)`・`profile_backend(…)`: Git を起動します。許さない終了値は `git-failed` です。
+  - `write(target, raw)`: 専用の管理領域の中に、新しいファイルを 0600 で作ります。
+  - `refs()`・`head()`・`oid(value, unborn)`: 参照の解決・`HEAD`・REV の object の名前です。`Resolution::to_json()` と `Head::to_json()` は、旧版の値と同じ JSON の値です。
+  - どの関数も `&mut Runtime` を受けます。失敗しても、作りかけの物を片付けません。片付けは `Runtime::cleanup()` で行ってください。
+- `crates/cli/src/commands/diagnostic_git/reader.rs` に、開いたフォルダの番号を読む `Dir::identity()` を足しました。
+- `crates/platform/src/diagnostic_process.rs` に、新しいファイルを 0600 で作る `create_new(path)` を足しました。新しい `unsafe` はありません。
+
+単体検査は、`state`・`private` が `diagnostic_runtime` などの 3 つの実行物で、`diagnostic_process` が `dev-workflow-platform` で流れます。
+`tests/diagnostic_private.rs` は `harness = false` なので、単体検査は流れません。
+
+必須の比較は [テストの手順](../docs/testing.md#r4d-3b-の結び付けと専用の管理領域の比較) に従ってください。比較は `--r4d3b-compare` を付けたときだけ流れます。
+
+```sh
+(cd native && cargo test --locked -p dev-workflow-cli --test diagnostic_private -- --r4d3b-compare)
+```
+
+比較は、Python 3.10 系・root 以外・C コンパイラ `cc`・bash 4.0 以上・git 2.45 以上を使います。Mac では GNU の `stat`・`find`・`grep` も使います。`requirements-dev.txt` の依存は要りません。
 
 ## 保護記録の探索・reviewsの配置・内蔵のGit読取り(R4G)
 

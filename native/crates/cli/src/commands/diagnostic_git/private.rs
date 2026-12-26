@@ -1,25 +1,56 @@
-//! 参照の名前・参照のファイルの中身・参照の解決・`HEAD`・REV の object の名前(R4D-3)。
+//! 参照の名前・参照のファイルの中身・参照の解決・`HEAD`・REV の object の名前(R4D-3)と、専用の管理領域(R4D-3b)。
 //! 旧版 `diagnostic-private.py` の `valid_ref`(:13-17)・`Private.oid`(:119-133)・`Private.refs`(:143-173)・
 //! `Private.file_refs` の中身の読み取り(:177-183・:191-194)・`Private.head`(:196-212)と同じ順で処理する。
 //!
-//! ファイルを開いて読む所・フォルダをたどる所・2 回目からの参照の解決で前の結果を返す所・子の起動は R4D-3b(#544)が受け持つ。
-//! 子の起動と参照の解決の結果は trait で受け取る。予算は呼出元のものを毎回 `&mut Budget` で受け取り、作り直さない。
+//! ここまでの関数は、ファイルを開かず、子も起動しない。子の起動と参照の解決の結果は trait で受け取る。
+//! 予算は呼出元のものを毎回 `&mut Budget` で受け取り、作り直さない。
+//!
+//! 専用の管理領域は [`Private`] にある(:20-118・:134-142・:174-195・:196-205)。元の `.git` から要る物だけを
+//! 一時フォルダの `context-<番号>` へコピーし、Git にはそこだけを読ませる。元の設定は読まない。元のパスを Git に渡すのは
+//! `alternates` の中身だけである。失敗しても、作りかけの物は片付けない(片付けるのは `Runtime::cleanup`)。
 use super::budget::{Budget, Failure};
+use super::json::{Dict, Value, b64};
 use super::paths::encode_utf8;
-use super::state::{Error, is_lower_hex};
+use super::reader::{DEFAULT_NAMES_KIND, DEFAULT_READ_KIND, DEFAULT_READ_LIMIT, basename, dirname};
+use super::reftable::{ReadError, Stack, read_stack};
+use super::runtime::{Request, Runtime, join, realpath};
+use super::state::{Backend, Context, Error, HashFormat, cfield, io_error, is_lower_hex, path};
 use dev_workflow_core::loop_state::CodepointString;
+use dev_workflow_platform::{diagnostic, diagnostic_process};
 use std::collections::{HashMap, HashSet};
+use std::ffi::OsStr;
+use std::io::{ErrorKind, Read};
+use std::os::fd::AsFd;
+use std::os::unix::ffi::{OsStrExt, OsStringExt};
+use std::os::unix::fs::DirBuilderExt;
 
 const INVALID_REF: Failure = Failure::new("invalid-ref", 23);
 const SYMBOLIC_REF_CYCLE: Failure = Failure::new("symbolic-ref-cycle", 23);
 const INCOMPLETE_METADATA: Failure = Failure::new("incomplete-metadata", 23);
 const REVISION_UNAVAILABLE: Failure = Failure::new("revision-unavailable", 23);
 const GIT_FAILED: Failure = Failure::new("git-failed", 23);
+const UNSUPPORTED_ENVIRONMENT: Failure = Failure::new("unsupported-object-environment", 23);
+const UNSUPPORTED_FORMAT: Failure = Failure::new("unsupported-format", 23);
+const RUNTIME_UNAVAILABLE: Failure = Failure::new("runtime-unavailable", 20);
+const WRITE_FAILED: Failure = Failure::new("write-failed", 20);
+const DEPTH_LIMIT: Failure = Failure::new("management-depth-limit", 20);
 
 /// `rev-parse` の標準出力の上限(旧版の `limit=4096`)。
 pub const REV_PARSE_LIMIT: u64 = 4096;
 /// 1 つの参照のファイルと `HEAD` から呼出元が読む頭のバイト数(旧版の `read(4097)`)。
 pub const LOOSE_REF_HEAD: usize = 4097;
+
+/// 1 つのファイルをコピーするときの上限(200MiB)。
+const COPY_LIMIT: u64 = 200 * 1024 * 1024;
+/// 1 回に書く最大のバイト数。
+const CHUNK: usize = 65536;
+/// フォルダの入れ子と、`alternates` の連なりの深さの上限(先頭が 0)。
+const MAX_DEPTH: usize = 40;
+/// `git version` の標準出力の上限(旧版の `limit=4096`)。
+const VERSION_LIMIT: u64 = 4096;
+/// `profile_backend` の標準出力の上限(`cat-file blob` だけ 1MiB)。
+const PROFILE_BLOB_LIMIT: u64 = 1024 * 1024;
+const PROFILE_LIMIT: u64 = 16 * 1024;
 
 fn contains(raw: &[u8], needle: &[u8]) -> bool {
     raw.windows(needle.len()).any(|window| window == needle)
@@ -195,7 +226,7 @@ pub fn parse_loose_ref(
     }
 }
 
-/// 子の起動に渡す引数。`Text` は R4D-3b の本物の実装が UTF-8 と surrogateescape で bytes にする。
+/// 子の起動に渡す引数。`Text` は、起動の時に UTF-8 と surrogateescape で bytes にする。
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum GitArg {
     Bytes(Vec<u8>),
@@ -227,7 +258,7 @@ impl GitArg {
 
 /// 子の起動(git の場所と Git の安全用のオプションの並び `SAFE` は、実装が前に付ける)。
 ///
-/// 契約(R4D-3b の本物の実装が守る): 旧版の `rt.process` と同じく、最初に `budget.check()` をし、次に `Text` の引数を
+/// 契約(本物の実装は [`Private`] の中の `Session`): 旧版の `rt.process` と同じく、最初に `budget.check()` をし、次に `Text` の引数を
 /// UTF-8 と surrogateescape で bytes にする(変換できなければ `Error::Unicode`)。起動の失敗は `Error::Os`。
 /// `input` は標準入力(無しは空)、`limit` は標準出力の上限(無しは既定)。終了値の許す範囲の確かめは呼ぶ側が行う。
 pub trait GitQuery {
@@ -259,7 +290,37 @@ pub struct Resolution {
     pub head: Option<RefValue>,
 }
 
+fn optional_text(value: Option<&str>) -> Value {
+    value.map_or(Value::Null, Value::str)
+}
+
+fn optional_b64(value: Option<&[u8]>) -> Value {
+    value.map_or(Value::Null, |raw| Value::str(&b64(raw)))
+}
+
+impl RefRecord {
+    /// 旧版の `ref_records` の 1 項目と同じ辞書(入れた順も同じ)。
+    pub fn to_json(&self) -> Value {
+        let mut item = Dict::new();
+        item.insert_str("name_b64", Value::str(&b64(&self.name)));
+        item.insert_str("oid", optional_text(self.oid.as_deref()));
+        item.insert_str("symbolic_target_b64", optional_b64(self.target.as_deref()));
+        let resolution = if self.resolved {
+            "resolved"
+        } else {
+            "unresolved"
+        };
+        item.insert_str("resolution", Value::str(resolution));
+        Value::Dict(item)
+    }
+}
+
 impl Resolution {
+    /// 旧版の `refs()` の戻り値と同じ値の並び。
+    pub fn to_json(&self) -> Value {
+        Value::List(self.records.iter().map(RefRecord::to_json).collect())
+    }
+
     /// 記録を前から見て、名前が同じ最初の記録の object の名前(旧版の `next((r['oid'] for r in records if …), None)`)。
     fn oid_of(&self, name: &[u8]) -> Option<String> {
         self.records
@@ -269,7 +330,7 @@ impl Resolution {
     }
 }
 
-/// 参照の解決の結果を受け取る。R4D-3b の本物の実装は、2 回目からは前の結果を返す(旧版の :135)。
+/// 参照の解決の結果を受け取る。本物の実装は、2 回目からは前の結果を返す(旧版の :135)。
 pub trait RefSource {
     fn refs(&mut self, budget: &mut Budget) -> Result<Resolution, Error>;
 }
@@ -279,6 +340,16 @@ pub trait RefSource {
 pub struct Head {
     pub target: Option<Vec<u8>>,
     pub oid: Option<String>,
+}
+
+impl Head {
+    /// 旧版の `head()` の戻り値と同じ辞書(入れた順も同じ)。
+    pub fn to_json(&self) -> Value {
+        let mut value = Dict::new();
+        value.insert_str("symbolic_target_b64", optional_b64(self.target.as_deref()));
+        value.insert_str("oid", optional_text(self.oid.as_deref()));
+        Value::Dict(value)
+    }
 }
 
 /// REV の object の名前を求めるときに使う部品(子の起動・参照の解決・`HEAD`)。
@@ -558,6 +629,600 @@ pub fn oid(
     Ok(Some(ascii_text(stripped)))
 }
 
+// ---------------------------------------------------------------- 専用の管理領域(R4D-3b)
+
+/// 1 つの context の専用の管理領域(旧版の `Private`)。
+///
+/// どの関数も、使う予算と `Reader` と子の列は、渡された [`Runtime`] のものである。
+pub struct Private {
+    pub context: Context,
+    /// object の名前の 16 進の桁数。
+    pub width: usize,
+    /// Git の安全用のオプション(呼出元が渡した並び)。
+    pub safe: Vec<Vec<u8>>,
+    /// 専用の管理領域の根(`<一時フォルダ>/context-<番号>`)。
+    pub path: Vec<u8>,
+    pub gd: Vec<u8>,
+    pub common: Vec<u8>,
+    /// Git を起動する作業場所(空のフォルダ)。
+    pub work: Vec<u8>,
+    pub home: Vec<u8>,
+    /// Git に渡す環境の全部(17 個)。
+    pub env: Vec<(Vec<u8>, Vec<u8>)>,
+    /// 元の object の置き場。`alternates` をたどった順で、先頭が元の `objects`。
+    pub odb: Vec<Vec<u8>>,
+    /// 成功した参照の解決の結果(旧版の `ref_records` と `head_value`)。
+    resolution: Option<Resolution>,
+}
+
+impl Private {
+    /// 専用の管理領域を作り、そこで Git が動くことと、object の名前の形式を確かめる(旧版の `Private.__init__`)。
+    ///
+    /// `runtime` の一時フォルダと `git` は、`check_runtime` が決めた後であること。同じ番号で 2 回呼ぶと `EEXIST` になる。
+    pub fn new(runtime: &mut Runtime, context: &Context, safe: &[Vec<u8>]) -> Result<Self, Error> {
+        if ["GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES"]
+            .iter()
+            .any(|name| std::env::var_os(name).is_some_and(|value| !value.is_empty()))
+        {
+            return Err(UNSUPPORTED_ENVIRONMENT.into());
+        }
+        let (Some(temp), Some(git)) = (runtime.temp.clone(), runtime.git.clone()) else {
+            return Err(RUNTIME_UNAVAILABLE.into());
+        };
+        let root = join(&temp, format!("context-{}", context.id).as_bytes());
+        let at = |name: &str| join(&root, name.as_bytes());
+        let (gd, common, work, home) = (at("gitdir"), at("common"), at("worktree"), at("home"));
+        make_dir(&root, 0o700)?;
+        for folder in [&gd, &common, &work, &home] {
+            make_dir(folder, 0o700)?;
+        }
+        let private_objects = join(&common, b"objects");
+        for folder in [
+            &join(&gd, b"refs"),
+            &join(&common, b"refs"),
+            &private_objects,
+        ] {
+            make_dir(folder, 0o700)?;
+        }
+        write(
+            runtime,
+            &join(&gd, b"commondir"),
+            &[common.as_slice(), b"\n"].concat(),
+        )?;
+        let copy_named = |runtime: &mut Runtime, from: &[u8], to: &[u8], name: &[u8], missing| {
+            copy(runtime, &join(from, name), &join(to, name), missing)
+        };
+        copy_named(runtime, &context.gd, &gd, b"HEAD", false)?;
+        copy_named(runtime, &context.gd, &gd, b"index", true)?;
+        // 選んだ作業ツリーの sharedindex だけを、同じ専用の gitdir へ置く。
+        for name in
+            runtime
+                .reader
+                .names(&mut runtime.budget, &context.gd, DEFAULT_NAMES_KIND, true)?
+        {
+            if name.starts_with(b"sharedindex.") {
+                copy_named(runtime, &context.gd, &gd, &name, false)?;
+            }
+        }
+        // `gd` と `common` が同じでも 2 回コピーする(旧版と同じ。Git は共有の参照を common から読む)。
+        for (source, target) in [(&context.common, &common), (&context.gd, &gd)] {
+            for name in [b"refs".as_slice(), b"reftable"] {
+                copy_tree(runtime, &join(source, name), &join(target, name), 0)?;
+            }
+        }
+        for name in [b"packed-refs".as_slice(), b"shallow", b"logs/refs/stash"] {
+            copy_named(runtime, &context.common, &common, name, true)?;
+        }
+        write(
+            runtime,
+            &join(&common, b"config"),
+            config_text(context.format, context.backend).as_bytes(),
+        )?;
+        let objects = realpath(&mut runtime.reader, &join(&context.common, b"objects"))?;
+        let mut odb = Vec::new();
+        trace_odb(runtime, &objects, &mut odb, &mut HashSet::new(), 0)?;
+        // 元の objects は読むだけである。Git が書く object は、専用の objects へ置かせる。
+        write(
+            runtime,
+            &join(&private_objects, b"info/alternates"),
+            &alternates_text(&odb, &objects),
+        )?;
+        let env = [
+            ("PATH", dirname(&git)),
+            ("HOME", &home),
+            ("LC_ALL", b"C"),
+            ("GIT_CONFIG_NOSYSTEM", b"1"),
+            ("GIT_CONFIG_SYSTEM", b"/dev/null"),
+            ("GIT_CONFIG_GLOBAL", b"/dev/null"),
+            ("GIT_CONFIG_COUNT", b"0"),
+            ("GIT_DIR", &gd),
+            ("GIT_COMMON_DIR", &common),
+            ("GIT_INDEX_FILE", &join(&gd, b"index")),
+            ("GIT_WORK_TREE", &work),
+            ("GIT_OBJECT_DIRECTORY", &private_objects),
+            ("GIT_OPTIONAL_LOCKS", b"0"),
+            ("GIT_NO_LAZY_FETCH", b"1"),
+            ("GIT_TERMINAL_PROMPT", b"0"),
+            ("GIT_LITERAL_PATHSPECS", b"1"),
+            ("GIT_ATTR_NOSYSTEM", b"1"),
+        ]
+        .map(|(name, value): (&str, &[u8])| (name.as_bytes().to_vec(), value.to_vec()))
+        .to_vec();
+        let private = Self {
+            context: context.clone(),
+            width: context.format.width(),
+            safe: safe.to_vec(),
+            path: root,
+            gd,
+            common,
+            work,
+            home,
+            env,
+            odb,
+            resolution: None,
+        };
+        let (_, version) = private.command(runtime, &[b"version"], &[0], Some(VERSION_LIMIT))?;
+        if !is_git_version(&version) {
+            return Err(RUNTIME_UNAVAILABLE.into());
+        }
+        let query: [&[u8]; 2] = [b"rev-parse", b"--show-object-format"];
+        let (code, format) = private.command(runtime, &query, &[0, 128], None)?;
+        if code != 0 || strip(&format) != context.format.name().as_bytes() {
+            return Err(UNSUPPORTED_FORMAT.into());
+        }
+        Ok(private)
+    }
+
+    /// `git <安全用のオプション> <args>` を、専用の管理領域だけを指す環境で起動する。
+    fn launch(
+        &self,
+        runtime: &mut Runtime,
+        args: &[Vec<u8>],
+        input: &[u8],
+        limit: Option<u64>,
+    ) -> Result<(i32, Vec<u8>), Error> {
+        let git = runtime.git.clone().ok_or(RUNTIME_UNAVAILABLE)?;
+        let mut argv = vec![git];
+        argv.extend_from_slice(&self.safe);
+        argv.extend_from_slice(args);
+        Ok(runtime.process(&Request {
+            input,
+            env: Some(&self.env),
+            cwd: Some(&self.work),
+            output_limit: limit,
+            ..Request::new(&argv)
+        })?)
+    }
+
+    /// 終了値が `allow` に無ければ `git-failed`。値は終了値と標準出力。`limit` は標準出力の、この呼出しだけの上限。
+    pub fn command(
+        &self,
+        runtime: &mut Runtime,
+        args: &[&[u8]],
+        allow: &[i32],
+        limit: Option<u64>,
+    ) -> Result<(i32, Vec<u8>), Error> {
+        let args: Vec<Vec<u8>> = args.iter().map(|arg| arg.to_vec()).collect();
+        let (code, out) = self.launch(runtime, &args, b"", limit)?;
+        if !allow.contains(&code) {
+            return Err(GIT_FAILED.into());
+        }
+        Ok((code, out))
+    }
+
+    /// 終了値 0 だけを許し、標準出力を返す。
+    pub fn git(
+        &self,
+        runtime: &mut Runtime,
+        args: &[&[u8]],
+        limit: Option<u64>,
+    ) -> Result<Vec<u8>, Error> {
+        Ok(self.command(runtime, args, &[0], limit)?.1)
+    }
+
+    /// profile を読むための Git(標準出力の上限は、`cat-file blob` が 1MiB、ほかは 16KiB)。
+    pub fn profile_backend(&self, runtime: &mut Runtime, args: &[&[u8]]) -> Result<Vec<u8>, Error> {
+        let limit = if args.starts_with(&[b"cat-file", b"blob"]) {
+            PROFILE_BLOB_LIMIT
+        } else {
+            PROFILE_LIMIT
+        };
+        self.git(runtime, args, Some(limit))
+    }
+
+    /// 専用の管理領域の中に、新しいファイルを 0600 で作って書く。在れば失敗する。
+    pub fn write(&self, runtime: &mut Runtime, target: &[u8], raw: &[u8]) -> Result<(), Error> {
+        write(runtime, target, raw)
+    }
+
+    /// 参照を解決する。成功した結果だけを保持し、2 回目からは同じ値を返す。
+    pub fn refs(&mut self, runtime: &mut Runtime) -> Result<Resolution, Error> {
+        self.with_session(runtime, |session, budget| session.refs(budget))
+    }
+
+    /// `HEAD` の値。
+    pub fn head(&mut self, runtime: &mut Runtime) -> Result<Head, Error> {
+        self.with_session(runtime, |session, budget| session.head(budget))
+    }
+
+    /// REV の object の名前([`oid`])。
+    pub fn oid(
+        &mut self,
+        runtime: &mut Runtime,
+        value: &CodepointString,
+        unborn: bool,
+    ) -> Result<Option<String>, Error> {
+        let width = self.width;
+        self.with_session(runtime, |session, budget| {
+            oid(value, unborn, width, budget, session)
+        })
+    }
+
+    /// trait は予算を別の引数で受けるので、`runtime` の予算を取り出して渡し、終わったら(失敗でも)戻す。
+    /// 子を起動する間だけ、[`Session::run`] が取り出した予算を `runtime` へ戻す。
+    fn with_session<T>(
+        &mut self,
+        runtime: &mut Runtime,
+        body: impl FnOnce(&mut Session<'_>, &mut Budget) -> Result<T, Error>,
+    ) -> Result<T, Error> {
+        let mut budget = std::mem::take(&mut runtime.budget);
+        let mut session = Session {
+            runtime: &mut *runtime,
+            private: self,
+        };
+        let result = body(&mut session, &mut budget);
+        runtime.budget = budget;
+        result
+    }
+
+    fn reftable_refs(&self, directory: &[u8], budget: &mut Budget) -> Result<RefMap, Error> {
+        let stack = join(directory, b"reftable");
+        let format = self.context.format.name();
+        match read_stack(OsStr::from_bytes(&stack), format, budget) {
+            Ok(stack) => Ok(ref_map(&stack)),
+            Err(ReadError::Reftable(failure) | ReadError::Budget(failure)) => Err(failure.into()),
+            // パスに NUL を含むときだけ(旧版の `ValueError`)。
+            Err(ReadError::Other(_)) => Err(Error::Value),
+        }
+    }
+
+    /// `packed-refs` と `refs` の下を読む(旧版の `file_refs`)。同じ名前は後の値になる。
+    /// 専用の管理領域の中だけを読むので、`Reader` を通さず、量にも足さない。
+    fn file_refs(&self, directory: &[u8], budget: &mut Budget) -> Result<RefMap, Error> {
+        let mut values = RefMap::new();
+        let packed = join(directory, b"packed-refs");
+        // 旧版の `os.path.exists` は、調べる失敗の種類を問わず「無い」とする。
+        if std::fs::metadata(path(&packed)).is_ok() {
+            let raw = std::fs::read(path(&packed)).map_err(io_error)?;
+            parse_packed_refs(&raw, self.width, budget, &mut values)?;
+        }
+        self.visit_refs(&join(directory, b"refs"), b"refs", budget, &mut values)?;
+        Ok(values)
+    }
+
+    /// 1 つのフォルダの項目を、一覧の順に読む。項目ごとに予算を確かめる。
+    fn visit_refs(
+        &self,
+        folder: &[u8],
+        prefix: &[u8],
+        budget: &mut Budget,
+        values: &mut RefMap,
+    ) -> Result<(), Error> {
+        if !std::fs::metadata(path(folder)).is_ok_and(|info| info.is_dir()) {
+            return Ok(());
+        }
+        for entry in std::fs::read_dir(path(folder)).map_err(io_error)? {
+            let entry = entry.map_err(io_error)?;
+            budget.check()?;
+            let own = entry.file_name().into_vec();
+            let (item, name) = (join(folder, &own), join(prefix, &own));
+            let is_dir = match entry.file_type() {
+                Ok(kind) => kind.is_dir(),
+                Err(error) if error.kind() == ErrorKind::NotFound => false,
+                Err(error) => return Err(io_error(error)),
+            };
+            if is_dir {
+                self.visit_refs(&item, &name, budget, values)?;
+            } else {
+                let (oid, target) = parse_loose_ref(&read_head(&item)?, self.width)?;
+                values.insert(name, oid, target);
+            }
+        }
+        Ok(())
+    }
+}
+
+/// `Runtime` と `Private` を一緒に借りて、3 つの trait を本物の Git とファイルで実装する。
+struct Session<'a> {
+    runtime: &'a mut Runtime,
+    private: &'a mut Private,
+}
+
+impl GitQuery for Session<'_> {
+    fn run(
+        &mut self,
+        budget: &mut Budget,
+        args: &[GitArg],
+        input: Option<&[u8]>,
+        limit: Option<u64>,
+    ) -> Result<(i32, Vec<u8>), Error> {
+        let args: Result<Vec<Vec<u8>>, Error> = args.iter().map(GitArg::to_bytes).collect();
+        let args = match args {
+            Ok(args) => args,
+            // 旧版は、予算を確かめてから引数を変換する。変換できたときは `Runtime::process` が始めに確かめる。
+            Err(error) => {
+                budget.check()?;
+                return Err(error);
+            }
+        };
+        // 停止の印は予算の中の共有の値なので、入れ替えても信号が届く。
+        std::mem::swap(budget, &mut self.runtime.budget);
+        let result = self
+            .private
+            .launch(self.runtime, &args, input.unwrap_or_default(), limit);
+        std::mem::swap(budget, &mut self.runtime.budget);
+        result
+    }
+}
+
+impl RefSource for Session<'_> {
+    fn refs(&mut self, budget: &mut Budget) -> Result<Resolution, Error> {
+        if let Some(held) = &self.private.resolution {
+            return Ok(held.clone());
+        }
+        let private = &*self.private;
+        let (common, local) = match private.context.backend {
+            Backend::Reftable => (
+                private.reftable_refs(&private.common, budget)?,
+                private.reftable_refs(&private.gd, budget)?,
+            ),
+            Backend::Files => (
+                private.file_refs(&private.common, budget)?,
+                private.file_refs(&private.gd, budget)?,
+            ),
+        };
+        let same_dir = private.context.gd == private.context.common;
+        let resolution = resolve_refs(&common, &local, same_dir, budget, self)?;
+        // 失敗は保持しない。次の呼出しは初めから読み直す。
+        self.private.resolution = Some(resolution.clone());
+        Ok(resolution)
+    }
+}
+
+impl OidSource for Session<'_> {
+    fn head(&mut self, budget: &mut Budget) -> Result<Head, Error> {
+        if self.private.context.backend == Backend::Reftable {
+            return Ok(head_from_reftable(&self.refs(budget)?)?);
+        }
+        let raw = read_head(&join(&self.private.gd, b"HEAD"))?;
+        let width = self.private.width;
+        head_from_file(&raw, width, budget, self)
+    }
+}
+
+/// ファイルの頭の 4097 バイト(旧版の `open(path,'rb').read(4097)`)。
+fn read_head(name: &[u8]) -> Result<Vec<u8>, Error> {
+    let file = std::fs::File::open(path(name)).map_err(io_error)?;
+    let mut raw = Vec::new();
+    file.take(LOOSE_REF_HEAD as u64)
+        .read_to_end(&mut raw)
+        .map_err(io_error)?;
+    Ok(raw)
+}
+
+fn ref_map(stack: &Stack) -> RefMap {
+    let mut values = RefMap::new();
+    for entry in stack.iter() {
+        values.insert(entry.name.clone(), entry.oid.clone(), entry.target.clone());
+    }
+    values
+}
+
+fn make_dir(folder: &[u8], mode: u32) -> Result<(), Error> {
+    std::fs::DirBuilder::new()
+        .mode(mode)
+        .create(path(folder))
+        .map_err(io_error)
+}
+
+/// `os.makedirs(folder, mode=mode, exist_ok=True)`。途中のフォルダは 0777 から umask を引いた権限になる。
+fn make_dirs(folder: &[u8], mode: u32) -> Result<(), Error> {
+    let (mut head, mut tail) = (dirname(folder), basename(folder));
+    if tail.is_empty() {
+        (head, tail) = (dirname(head), basename(head));
+    }
+    if !head.is_empty() && !tail.is_empty() && std::fs::metadata(path(head)).is_err() {
+        match make_dirs(head, 0o777) {
+            Err(Error::Os(diagnostic_process::EEXIST)) => {}
+            other => other?,
+        }
+        if tail == b"." {
+            return Ok(());
+        }
+    }
+    match make_dir(folder, mode) {
+        Err(error) if !std::fs::metadata(path(folder)).is_ok_and(|info| info.is_dir()) => {
+            Err(error)
+        }
+        _ => Ok(()),
+    }
+}
+
+/// 親のフォルダを作り、新しいファイルを 0600 で作って書く(旧版の `write`)。1 回書くごとに予算を確かめる。
+fn write(runtime: &mut Runtime, target: &[u8], raw: &[u8]) -> Result<(), Error> {
+    make_dirs(dirname(target), 0o700)?;
+    let file = diagnostic_process::create_new(target).map_err(Error::Os)?;
+    let result = (|| {
+        let mut rest = raw;
+        while !rest.is_empty() {
+            runtime.budget.check()?;
+            let block = &rest[..rest.len().min(CHUNK)];
+            let count = loop {
+                match diagnostic_process::write(file.as_fd(), block) {
+                    Err(diagnostic_process::EINTR) => continue,
+                    other => break other.map_err(Error::Os)?,
+                }
+            };
+            if count == 0 {
+                return Err(WRITE_FAILED.into());
+            }
+            rest = &rest[count..];
+        }
+        Ok(())
+    })();
+    // finally: 閉じる失敗が、元の失敗に代わる。
+    diagnostic::close(file)
+        .map_err(|error| Error::from(super::reader::ReaderError::from(error)))?;
+    result
+}
+
+/// 1 つのファイルをコピーする。`missing` が真なら、無ければ何もしない。
+fn copy(runtime: &mut Runtime, source: &[u8], target: &[u8], missing: bool) -> Result<(), Error> {
+    let kind = Some(DEFAULT_READ_KIND);
+    let raw = runtime
+        .reader
+        .read(&mut runtime.budget, source, COPY_LIMIT, kind, missing)?;
+    match raw {
+        Some(raw) => write(runtime, target, &raw),
+        None => Ok(()),
+    }
+}
+
+/// フォルダを中身ごとコピーする。無ければ何もしない。フォルダと通常のファイルのほかが在れば失敗する。
+fn copy_tree(
+    runtime: &mut Runtime,
+    source: &[u8],
+    target: &[u8],
+    depth: usize,
+) -> Result<(), Error> {
+    if depth > MAX_DEPTH {
+        return Err(DEPTH_LIMIT.into());
+    }
+    let Some(info) = runtime.reader.lstat(&mut runtime.budget, source, true)? else {
+        return Ok(());
+    };
+    if !info.is_dir() {
+        return Err(INCOMPLETE_METADATA.into());
+    }
+    make_dirs(target, 0o700)?;
+    for name in runtime
+        .reader
+        .names(&mut runtime.budget, source, DEFAULT_NAMES_KIND, true)?
+    {
+        let (from, to) = (join(source, &name), join(target, &name));
+        let info = runtime
+            .reader
+            .lstat(&mut runtime.budget, &from, false)?
+            .ok_or(Error::Os(diagnostic::ENOENT))?;
+        if info.is_dir() {
+            copy_tree(runtime, &from, &to, depth + 1)?;
+        } else if info.is_regular() {
+            copy(runtime, &from, &to, false)?;
+        } else {
+            return Err(INCOMPLETE_METADATA.into());
+        }
+    }
+    Ok(())
+}
+
+/// 元の object の置き場から、`info/alternates` を深さ優先でたどる(旧版の `odb`)。`order` は見つけた順の実パス。
+fn trace_odb(
+    runtime: &mut Runtime,
+    start: &[u8],
+    order: &mut Vec<Vec<u8>>,
+    seen: &mut HashSet<Vec<u8>>,
+    depth: usize,
+) -> Result<(), Error> {
+    if depth > MAX_DEPTH {
+        return Err(DEPTH_LIMIT.into());
+    }
+    let place = realpath(&mut runtime.reader, start)?;
+    if !seen.insert(place.clone()) {
+        return Ok(());
+    }
+    order.push(place.clone());
+    let Runtime { budget, reader, .. } = &mut *runtime;
+    reader.directory(budget, &place)?.close()?;
+    let raw = reader.read(
+        budget,
+        &join(&place, b"info/alternates"),
+        DEFAULT_READ_LIMIT,
+        Some(DEFAULT_READ_KIND),
+        true,
+    )?;
+    for line in splitlines(&raw.unwrap_or_default()) {
+        runtime.budget.check()?;
+        if line.is_empty() {
+            continue;
+        }
+        let line = if line.starts_with(b"\"") {
+            cfield(line)?
+        } else {
+            line.to_vec()
+        };
+        trace_odb(runtime, &join(&place, &line), order, seen, depth + 1)?;
+    }
+    Ok(())
+}
+
+/// 専用の管理領域の `config` の中身。元の設定は写さない。
+fn config_text(format: HashFormat, backend: Backend) -> String {
+    let (sha256, reftable) = (format == HashFormat::Sha256, backend == Backend::Reftable);
+    let mut text = format!(
+        "[core]\nrepositoryformatversion = {}\nbare = false\n",
+        u8::from(sha256 || reftable)
+    );
+    if sha256 || reftable {
+        text.push_str("[extensions]\n");
+    }
+    if sha256 {
+        text.push_str("objectformat = sha256\n");
+    }
+    if reftable {
+        text.push_str("refstorage = reftable\n");
+    }
+    text
+}
+
+/// 専用の `info/alternates` の中身。たどった置き場を 1 行ずつ書き、Git が読める段数を減らさない。
+///
+/// たどった順(Git と同じ深さ優先)のまま書き、元の `objects` は最後に書く。先に書いたり名前で並べたりすると、
+/// 連なりによっては Git が毎回「nesting too deep」を標準エラーへ出し、子の標準エラーの上限を使う。
+fn alternates_text(odb: &[Vec<u8>], objects: &[u8]) -> Vec<u8> {
+    let mut text = Vec::new();
+    for place in odb
+        .iter()
+        .map(Vec::as_slice)
+        .filter(|place| *place != objects)
+        .chain([objects])
+    {
+        text.push(b'"');
+        for &byte in place {
+            match byte {
+                b'\\' => text.extend_from_slice(b"\\\\"),
+                b'"' => text.extend_from_slice(b"\\\""),
+                b'\n' => text.extend_from_slice(b"\\n"),
+                _ => text.push(byte),
+            }
+        }
+        text.extend_from_slice(b"\"\n");
+    }
+    text
+}
+
+/// 旧版の `re.match(rb'git version ([0-9]+)\.([0-9]+)(?:\.|[ \n])', raw)` が一致するか。
+fn is_git_version(raw: &[u8]) -> bool {
+    fn digits(raw: &[u8]) -> Option<&[u8]> {
+        let count = raw.iter().take_while(|byte| byte.is_ascii_digit()).count();
+        (count > 0).then(|| &raw[count..])
+    }
+    raw.strip_prefix(b"git version ")
+        .and_then(digits)
+        .and_then(|rest| rest.strip_prefix(b"."))
+        .and_then(digits)
+        .is_some_and(|rest| matches!(rest.first(), Some(b'.' | b' ' | b'\n')))
+}
+
 #[cfg(test)]
 mod tests {
     use super::super::budget::Kind;
@@ -650,6 +1315,70 @@ mod tests {
             );
         }
         out
+    }
+
+    #[test]
+    fn config_has_an_extension_only_when_it_is_needed() {
+        let head = |version| format!("[core]\nrepositoryformatversion = {version}\nbare = false\n");
+        for (format, backend, expected) in [
+            (HashFormat::Sha1, Backend::Files, head(0)),
+            (
+                HashFormat::Sha256,
+                Backend::Files,
+                head(1) + "[extensions]\nobjectformat = sha256\n",
+            ),
+            (
+                HashFormat::Sha1,
+                Backend::Reftable,
+                head(1) + "[extensions]\nrefstorage = reftable\n",
+            ),
+            (
+                HashFormat::Sha256,
+                Backend::Reftable,
+                head(1) + "[extensions]\nobjectformat = sha256\nrefstorage = reftable\n",
+            ),
+        ] {
+            assert_eq!(config_text(format, backend), expected);
+        }
+    }
+
+    #[test]
+    fn alternates_are_quoted_and_the_own_objects_come_last() {
+        let own = b"/own".to_vec();
+        let places = [own.clone(), b"/b".to_vec(), b"/a\\\"\n\t\xff".to_vec()];
+        assert_eq!(
+            alternates_text(&places, &own),
+            b"\"/b\"\n\"/a\\\\\\\"\\n\t\xff\"\n\"/own\"\n"
+        );
+        assert_eq!(alternates_text(&places[..1], &own), b"\"/own\"\n");
+    }
+
+    #[test]
+    fn git_versions_match_the_legacy_pattern() {
+        for good in [
+            &b"git version 2.45.1\n"[..],
+            b"git version 2.45\n",
+            b"git version 2.39 (Apple Git-154)\n",
+            b"git version 10.0.windows.1",
+            b"git version 2.45 \xff",
+        ] {
+            assert!(is_git_version(good), "{good:?}");
+        }
+        for bad in [
+            &b""[..],
+            b"git version ",
+            b"git version 2\n",
+            b"git version 2.\n",
+            b"git version .45.1",
+            b"git version 2.45",
+            b"git version 2.45-rc1\n",
+            b"git version 2.45\r\n",
+            b" git version 2.45.1\n",
+            b"git Version 2.45.1\n",
+            b"git version  2.45.1\n",
+        ] {
+            assert!(!is_git_version(bad), "{bad:?}");
+        }
     }
 
     #[test]
