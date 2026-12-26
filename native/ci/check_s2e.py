@@ -33,6 +33,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'scripts'))
 from support_native import RunResult  # noqa: E402
+import support_proc  # noqa: E402
 
 GUARD = ROOT / 'plugins/dev-workflow/skills/ship-task/scripts/environment-guard.py'
 GUARD_SHA256 = '5770210377a1c5ef79effbcbf8f5f0678946f14ad9f75143fd1c219daf64d796'
@@ -71,6 +72,15 @@ def product_path(environ=None):
 def has_dev_full():
     """`/dev/full`(書くと ENOSPC になる装置)を使えるか。Linux だけにある(Mac に無い)。Mac の経路の模擬(S2E_SIMULATE_MAC=1)では、無い物として扱う。"""
     return sys.platform.startswith('linux') and os.environ.get('S2E_SIMULATE_MAC') != '1' and os.path.exists('/dev/full')
+
+
+def stop_group(process, number=signal.SIGKILL):
+    """止めるための送信(時間切れ・例外の片付け)。プロセスグループがもう無ければ何もしない。この後に直接の子を回収するので
+    `reap=process.poll` を渡す。Mac の EPERM(回収前の終了済みだけが残るプロセスグループ)の送り直しは `support_proc.signal_group` の決まりのとおり(#540)。"""
+    try:
+        support_proc.signal_group(process.pid, number, reap=process.poll)
+    except ProcessLookupError:
+        pass
 
 
 def run_process(argv, *, env, cwd, redirects=None, stdin=None, timeout=OLD_TIMEOUT):
@@ -118,10 +128,7 @@ def run_process(argv, *, env, cwd, redirects=None, stdin=None, timeout=OLD_TIMEO
                 except subprocess.TimeoutExpired:
                     timed_out = True
                     for number in (signal.SIGTERM, signal.SIGKILL):
-                        try:
-                            os.killpg(process.pid, number)
-                        except ProcessLookupError:
-                            pass
+                        stop_group(process, number)
                         try:
                             process.communicate(timeout=1)
                             break
@@ -130,10 +137,7 @@ def run_process(argv, *, env, cwd, redirects=None, stdin=None, timeout=OLD_TIMEO
                     out, err = process.communicate()
                 return RunResult(process.returncode, out or b'', err or b'', timed_out)
             except BaseException:
-                try:
-                    os.killpg(process.pid, signal.SIGKILL)
-                except ProcessLookupError:
-                    pass
+                stop_group(process)
                 raise
     finally:
         for handle in handles:

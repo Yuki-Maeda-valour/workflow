@@ -2233,7 +2233,7 @@ CIでの扱い(出典は2026-11-12 12:59の決定。ジョブの形と実行物�
 必要な環境は次のとおり。
 
 - 比較器のPythonは3.10系で、root以外の利用者であること。違えば、比較の前に止まる。CIは`actions/setup-python`で3.10.11に固定する。手元の3.10.12でも通った(2026-11-25)。
-- `requirements-dev.txt`の依存は、比較には要らない。比較器(`check_s2e.py`・`s2e_commands.py`・`test_s2e.py`・`scripts/support_native.py`)と旧guard・`gen_cases.py`の`import`は、標準ライブラリだけである(2026-11-25に`import`の行を読んで確かめた)。`host-check.py`は任意の`import yaml`(`yaml_loader()`。無ければ`None`)を持つが、比較が通る`verified_*`の経路では呼ばない(2026-11-26に確かめた)。CIの`build.py prepare`が依存も入れるのは、`prepare`の共通の手順だからで、S2Eの比較のためではない。`prepare`が要る理由は、受け取ったtarの記録を照らす`read_record`→`identity()`が`rustc 1.99.1`を使うことである。
+- `requirements-dev.txt`の依存は、比較には要らない。比較器(`check_s2e.py`・`s2e_commands.py`・`test_s2e.py`・`scripts/support_native.py`)と旧guard・`gen_cases.py`の`import`は、標準ライブラリだけである(2026-11-25に`import`の行を読んで確かめた)。`scripts/support_proc.py`は#540から読み込む。この`import`も標準ライブラリだけである(2026-12-27に`import`の行を確かめた)。`host-check.py`は任意の`import yaml`(`yaml_loader()`。無ければ`None`)を持つが、比較が通る`verified_*`の経路では呼ばない(2026-11-26に確かめた)。CIの`build.py prepare`が依存も入れるのは、`prepare`の共通の手順だからで、S2Eの比較のためではない。`prepare`が要る理由は、受け取ったtarの記録を照らす`read_record`→`identity()`が`rustc 1.99.1`を使うことである。
 - `git`・`python3`・`bash`がPATHにあること。`exec`の子と、Git設定の解析の比較が使う。
 - `cc`(Cコンパイラ)は、比較の手順(`cargo test -p dev-workflow-cli --example s2e_contract`と`check_s2e.py`)には要らない。使うのは、`platform`crateの単体検査`signal_cases_match_python_3_10`(ワークスペースの`cargo test --locked`)だけで、信号の状態を読む小さなCのプログラムを組む。Macでは必須で、`xcode-select --install`で入れる。Linuxは、無ければ`/proc/self/status`だけで流す。
 - 旧guardは変えない。比較器は、旧guardのバイト列のSHA-256(`5770210377a1c5ef79effbcbf8f5f0678946f14ad9f75143fd1c219daf64d796`)を確かめる。
@@ -2271,7 +2271,7 @@ Macの経路の`bootstrap`:
 |---|---|---|
 | 比較 | 710件(通常の一致691・認めた差19。うちU4が8) | 660件(通常の一致645・認めた差15。うちU4が4) |
 | 未実装の印・予定の枠 | 0件・0件 | 0件・0件 |
-| 比較器自身の検査(`test_s2e.py`) | 84件 | 84件 |
+| 比較器自身の検査(`test_s2e.py`。この行だけは、#540で8件を足した後の値) | 92件 | 92件 |
 | 9コマンドの項目 | 233項目(全機種で必須197・Linuxだけ36) | 197項目 |
 | Rustを起動した比較 | 1751件 | 1357件 |
 | 起動の一致 | 1062件 | 775件 |
@@ -2303,7 +2303,17 @@ Macの経路の`bootstrap`:
 - 上限の端(項目数の足し数・読取りバイト数の足し数)は、旧版を上限の定数だけ変えて流して測る。項目数の足し数は、一時フォルダの深さで変わるので、毎回旧版で測る(`calibrate_entry_edge`。作業機では9,880〜9,904を観測した)。読取りバイト数の足し数は67,042,031だった(2026-11-25の実測)。測った足し数は、出力の`測った値:`の行に出る。
 - U1〜U7などの認めた差は、通常の一致の件数に入れず、旧新それぞれの固定期待を別に検査する。認めていない差は不合格にする。
 
-比較器自身の検査(`native/ci/test_s2e.py`。84件):
+中断(`SIGINT`)を送る時点と、プロセスグループの確かめ(#540):
+- `exec`と`verify-pair`の中断は、止まり所を見つけてから0.5秒待って送る(`s2e_commands.py`の`SIGNAL_DELAY`)。止まり所は、`exec`では子が観測用のファイルを書いた時、`verify-pair`では`verified`が出た時である。
+  - 理由: 旧版が`select`(`go`を待つ所)に入る直前に`SIGINT`が届くと、待ちが中断されない。旧版は`go`の期限まで待ち続け、比較が30秒の上限で落ちる。
+  - 待つ間にguardが終わったら、送らずに「SIGINT を送る前に終わった」で不合格にする。
+  - 0.5秒より長く旧版が止まるほど機械が混むと、同じ形が起きうる。そのときは不合格になり、誤って合格にはならない。
+- `bootstrap`と`verify`の中断は、待たずに送る。旧版のGitの待ちは最長0.1秒で回るので、この形は起きない。
+- 中断の後にプロセスグループが消えたかは、3秒待ち、消えなければ`group_gone`で確かめ直す(Macの`EPERM`だけ最大5秒)。`EPERM`を「無い」と読み替えない。期限を過ぎても`EPERM`なら「子が残った」と数え、不合格にする。
+- 時間の増え方(2026-12-27。作業機のLinux x86_64。ほかの検査も動いていた): 待ちは、比較で4回・2.0秒、前からある自己検査で18回・9.0秒である。足した自己検査8件は、合わせて約17秒だった。合計で約28秒増える。内側の上限(50分)は変えない。
+- Macの実機で揺れが無くなったかは未確認である。
+
+比較器自身の検査(`native/ci/test_s2e.py`。92件):
 - 不具合を1つずつ入れた偽のRustを、比較器が不合格にすることを確かめる。入れるのは、順序・予算・再照合・include・Gitの起動回数・部品の集合・guardのコピー・受領のJSON・readerの型・読取りだけの前後確認・出力の途中書き込み・SIGINTの後始末・子の残りなどである。
 - 比較器は、最初にこの検査を流す。落ちたら本体の比較へ進まない(`--no-selftest`を付けたときを除く)。
 - 検査を足すときの決まり: 壊し方ごとに、落ちた比較の文面を`assertRaisesRegex`で固定する。
@@ -2372,7 +2382,7 @@ CIでの扱い(出典は2026-11-12 12:59の決定。ジョブの形と実行物�
 - R4D-3(#485)の`r4d3`を足した後の`native.yml`は、ジョブの定義が22個で、matrixを展開した実行が63件である(2026-11-27に数えた)。増えたのは、`r4d3`の定義1個・実行4件である。
 - R4D-2(#484)の`r4d2`を足した後は(R4D-3 #485の`r4d3`の後)、`native.yml`のジョブの定義は23個で、matrixを展開した実行は67件である(2026-11-29に、mainを取り込んだ後の`jobs`と各ジョブの`strategy.matrix.include`から数え直した)。増えたのは、`r4d2`の定義1個・実行4件である。
 - `check_workflow.py`は、`s2e`・`s2e-universal`のジョブの欠落・機種・`needs`・上限(120分・60分)を確かめる。`test_native_ci.py`の`S2EConnectionTests`は、`build.py`の流れ・署名とCPUの確かめ・workflowの形・比較の2回目が`--no-selftest`を付けること・内側の上限とジョブの上限の関係を確かめる。
-- `scripts/test_native_s2e.py`(6件。`scripts/run-all.py`が自動で集める)は、起動前の登録のマクロ`s2e_record_startup_state!`の展開が、`examples/s2e_contract.rs`の1か所と`environment_guard.rs`の`#[cfg(test)]`のテストのモジュールの中だけであることを、静的に確かめる(別名・別の括弧・許可の外からの`capture_inherited_sigpipe`の参照・テストのモジュールの外の展開は拒む)。置き場は、R4Gの`scripts/test_native_r4g.py`と同じ。比較器自身の検査(`test_s2e.py`)の84件は変えていない。
+- `scripts/test_native_s2e.py`(6件。`scripts/run-all.py`が自動で集める)は、起動前の登録のマクロ`s2e_record_startup_state!`の展開が、`examples/s2e_contract.rs`の1か所と`environment_guard.rs`の`#[cfg(test)]`のテストのモジュールの中だけであることを、静的に確かめる(別名・別の括弧・許可の外からの`capture_inherited_sigpipe`の参照・テストのモジュールの外の展開は拒む)。置き場は、R4Gの`scripts/test_native_r4g.py`と同じ。この検査を足したとき、比較器自身の検査(`test_s2e.py`)の84件は変えていない(#540の後は92件)。
 - 製品の`dev-workflow`に`main`より前の処理が入らないことは、2026-11-26に、muslのreleaseを直す前の作りと比べて確かめた(`strace -f -e trace=rt_sigaction <bin> --version`で`rt_sigaction(SIGPIPE, NULL, …)`が無くなった。`.init_array`はgnu 0x10・musl 0x8)。製品へ印を置く変更を止めるのは、次の2つである。`scripts/test_native_s2e.py`は、マクロの展開の場所と、`link_section`・`.init_array`・`__mod_init_func`の場所(マクロの本体の中だけ)を確かめる。platformの単体テスト`inherited_sigpipe_is_recorded_before_main`は、初期化関数が呼ばれた回数(1回)を確かめる。`LoaderInitializer`(`native/ci/test_diff_snapshot.py`)は`environment_guard.rs`を名前で外し、印が「ある」ことしか見ないので、このファイルの登録は止めない。
 
 CIの時間の見積り(推測。CIでは未測定):
@@ -3492,7 +3502,7 @@ CI の定義は `.github/workflows/native.yml` にある。対象と同じ OS・
   - CI の 2 回は、TERM で終わったスタブの `sleep` が、引き取った先(launchd)で回収される前の一瞬に KILL が当たったと推測する(未確認。Mac で手元に再現していない)。2 回目で、後始末の KILL の時点に `EPERM` が消えていたことは、この見立てに合う。
 - 直し(`scripts/support_native.py` の `_signal_group`): 上の「旧版と Rust 版の差分テストの補助」の時間切れの箇条のとおり、Mac の `EPERM` だけを期限つきで送り直す。`EPERM` を「プロセスグループが無い」とは読み替えない。期限を過ぎても `EPERM` なら、止められない子か、回収されない終了済みの子(親がプロセスグループの外にいる)が残るとみて投げる。
   - `EPERM` が続くと、本線の KILL と後始末の KILL で 5 秒ずつ待ち、失敗が見えるまで最大約 10 秒かかる。
-  - 比較器が自分で `os.killpg` を呼ぶ所(例: `check_r4g.py`・`check_r4e.py`・`check_adopt_candidate.py`)は変えていない。Mac で同じ `EPERM` が起きうる(推測。CI で落ちた記録は #526・#527 のほかに見ていない)。#532 で、R4G・`test_r4g.py`・R4E・R4C・R4B の送信を `support_proc.signal_group` に移した(下の「プロセスの扱いの補助(support_proc.py)」)。ほかの比較器の同じ形は #557、S2E の比較器は #540 で扱う。
+  - 比較器が自分で `os.killpg` を呼ぶ所(例: `check_r4g.py`・`check_r4e.py`・`check_adopt_candidate.py`)は変えていない。Mac で同じ `EPERM` が起きうる(推測。CI で落ちた記録は #526・#527 のほかに見ていない)。#532 で、R4G・`test_r4g.py`・R4E・R4C・R4B の送信を `support_proc.signal_group` に移した(下の「プロセスの扱いの補助(support_proc.py)」)。ほかの比較器の同じ形は #557 で扱う。S2E の比較器は #540 で移した。
 - テスト: `scripts/test_support_native.py` に 6 件を足した(27 件から 33 件)。
   - `SignalGroupTest`(5 件): 偽の時計と偽の `killpg` で、Mac の `EPERM` を送り直すこと・期限で投げること・Linux では待たないこと・`ESRCH` では送り直さないことを確かめる。
   - `MacZombieGroupTest`(1 件。`/proc` を読むので Linux だけ): 回収前の直接の子だけが残るプロセスグループを本物のプロセスで作り、Mac の規則(全員がゾンビなら `EPERM`)を `/proc` でまねた `killpg` で、`run_command` が例外を投げずに戻ることを確かめる。
@@ -3517,7 +3527,7 @@ CI の定義は `.github/workflows/native.yml` にある。対象と同じ OS・
   - `group_gone` は、比較器が止めた後のプロセスグループの確かめで、孫の終了済みを引き取った側が回収するのを待つ(Mac だけ 5 秒)。
 - 試す信号(比べる場面そのものの信号)には `reap` を渡さない。止めるための送信(時間切れ・例外・`finally`)で、この後に直接の子を回収する所は `reap=process.poll` を渡す。
 - `scripts/support_native.py` は、ほかの補助を読み込まない決まりなので、`_signal_group`(#526)をコピーとして持つ。最初の `ESRCH` の扱い(`_signal_group` は黙って戻り、`signal_group` は `ProcessLookupError` を投げる)のほかは同じ動きをすることを、`scripts/test_support_proc.py` の `SignalGroupParityTest` が確かめる。
-- `scripts/test_support_proc.py` の `KillpgCallSitesTest` は、移した比較器(R4A の残り・R4U・R4G・`test_r4g.py`・R4E・`test_r4e.py`・R4C・R4B・R4X-1〈#545〉)に、`PermissionError` か `OSError` を受け止める `try` の本体の外に、`signal_group` を通さない `os.killpg` が無いことと、ファイルごとの `signal_group(` の数と `reap=` の数を確かめる。
+- `scripts/test_support_proc.py` の `KillpgCallSitesTest` は、移した比較器(R4A の残り・R4U・R4G・`test_r4g.py`・R4E・`test_r4e.py`・R4C・R4B・R4X-1〈#545〉・S2E〈#540〉など。一覧は `CALL_SITES`)に、`PermissionError` か `OSError` を受け止める `try` の本体の外に、`signal_group` を通さない `os.killpg` が無いことと、ファイルごとの `signal_group(` の数と `reap=` の数を確かめる。
 - R4A の残りの `kill_group`・`group_alive` は、記録したプロセスグループの番号が使い回されて他人のプロセスグループになったときに、止めたり残っていると数えたりしないため、`PermissionError` を「自分の子のプロセスグループではない」と読む。この決まりは変えていない。
 
 #### 負荷の下で何度も流す確かめ(stress-tests.py)
@@ -3540,7 +3550,8 @@ CI の定義は `.github/workflows/native.yml` にある。対象と同じ OS・
   - 共通の補助のテスト 3 クラス(`ProcessStateTest`・`ReadUntilMarkerTest`・`MacZombieGroupTest`)は、移した後に 200 回流して失敗 0 だった(移す前は関数が無いので流していない)。
 - テスト: `scripts/test_support_proc.py`(37 件)と `scripts/test_stress_tests.py`(5 件)を足した。直す前のコードでは、`test_support_proc.py` の足したテストが `AssertionError` で落ちることを確かめた。
 - わざと入れる誤り(変異)22 通りで、名前を挙げたテストが `AssertionError` で落ちることを確かめた(Issue #532 の完了条件 2)。
-- Mac で揺れが減ったかは未確認。merge の後の main の push の CI と、その後の PR の CI で、移した比較器の自己検査が落ちたら新しい Issue にする。移さなかった所(`diff_snapshot_fixtures/`・`loop_state_*`・`check_loop_state.py`・`test_loop_state.py`・`run_units.py`・`test_git_config_digest.py` の `killpg`、時間に頼る疑似端末の読み)と、#511・#513 の自己検査を `stress-tests.py` で流して揺れを測ることは #557、S2E の比較器は #540 で扱う。
+- Mac で揺れが減ったかは未確認。merge の後の main の push の CI と、その後の PR の CI で、移した比較器の自己検査が落ちたら新しい Issue にする。移さなかった所(`diff_snapshot_fixtures/`・`loop_state_*`・`check_loop_state.py`・`test_loop_state.py`・`run_units.py`・`test_git_config_digest.py` の `killpg`、時間に頼る疑似端末の読み)と、#511・#513 の自己検査を `stress-tests.py` で流して揺れを測ることは #557 で扱う。
+  - S2E の比較器(`s2e_commands.py`・`check_s2e.py`)は #540 で移した。止めるための送信を、それぞれの `stop_group` の 1 か所にまとめた。`signal_group(` は合わせて 34 か所、うち `reap=` は 24 か所になった(R4X-1 と R4N の 1 か所ずつを含む)。中断の後の確かめは `wait_absent` と `group_gone` へ移した。Mac の実機で揺れが無くなったかは未確認。
   - D2(#542)の `native/ci/check_d2.py` が直接呼ぶ `os.killpg`(2 か所)も移さなかった。`check_d2.py` は Linux の `d2` のジョブだけで流れる(`build.py` の `d2_probe` は `linux` が真のときだけ呼ぶ)ので、Mac の `EPERM` に当たらない。ほかの比較器の同じ形は #557 で扱う。
 
 ### タスク保存先の比較(段階 1a)

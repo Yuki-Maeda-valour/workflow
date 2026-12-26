@@ -34,6 +34,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 sys.path.insert(0, str(ROOT / 'scripts'))
 from support_native import RunResult  # noqa: E402
+import support_proc  # noqa: E402
 
 ALL, LINUX_ONLY = 'all', 'linux'
 COPY_COMMANDS = ('read', 'exec', 'hook', 'verify-pair')
@@ -181,6 +182,15 @@ def reset_hangup():
     signal.signal(signal.SIGHUP, signal.SIG_DFL)
 
 
+def stop_group(process, number=signal.SIGKILL):
+    """止めるための送信(時間切れ・例外・中断の後の片付け)。プロセスグループがもう無ければ何もしない。直接の子を回収する `reap=process.poll` を渡す。
+    Mac の EPERM(回収前の終了済みだけが残るプロセスグループ)の送り直しは `support_proc.signal_group` の決まりのとおり(#540)。"""
+    try:
+        support_proc.signal_group(process.pid, number, reap=process.poll)
+    except ProcessLookupError:
+        pass
+
+
 def run_tool(argv, *, env, cwd, timeout=None, stdin=None, fsize=None, close=()):
     """別のプロセスグループで起動する。`fsize` は書けるファイルの大きさの上限(RLIMIT_FSIZE。None なら変えない)。
     上限を設定できなければ AssertionError(黙って続けない)。NOFILE などの処理系の資源は設定しない。`close` は、子で閉じる標準の fd(U7。
@@ -207,10 +217,7 @@ def run_tool(argv, *, env, cwd, timeout=None, stdin=None, fsize=None, close=()):
             except subprocess.TimeoutExpired:
                 timed_out = True
                 for number in (signal.SIGTERM, signal.SIGKILL):
-                    try:
-                        os.killpg(process.pid, number)
-                    except ProcessLookupError:
-                        pass
+                    stop_group(process, number)
                     try:
                         process.communicate(timeout=1)
                         break
@@ -219,10 +226,7 @@ def run_tool(argv, *, env, cwd, timeout=None, stdin=None, fsize=None, close=()):
                 out, err = process.communicate()
             return RunResult(process.returncode, out or b'', err or b'', timed_out)
         except BaseException:
-            try:
-                os.killpg(process.pid, signal.SIGKILL)
-            except ProcessLookupError:
-                pass
+            stop_group(process)
             raise
 
 
@@ -264,10 +268,7 @@ def run_with_stdin(argv, *, env, cwd, spec, between=None, timeout=None):
         except subprocess.TimeoutExpired:
             timed_out = True
             for number in (signal.SIGTERM, signal.SIGKILL):
-                try:
-                    os.killpg(process.pid, number)
-                except ProcessLookupError:
-                    pass
+                stop_group(process, number)
                 try:
                     process.wait(timeout=1)
                     break
@@ -276,10 +277,7 @@ def run_with_stdin(argv, *, env, cwd, spec, between=None, timeout=None):
         out, err = process.stdout.read(), process.stderr.read()
         return RunResult(process.returncode, seen + out, err, timed_out)
     except BaseException:
-        try:
-            os.killpg(process.pid, signal.SIGKILL)
-        except ProcessLookupError:
-            pass
+        stop_group(process)
         raise
     finally:
         for handle in (process.stdin, process.stdout, process.stderr):
@@ -1905,6 +1903,10 @@ def run_u1(fixture, tmp_parent):
     return tally
 
 
+GROUP_ABSENT_WAIT = 3    # 中断した guard を回収した後、そのプロセスグループが消えるのを待つ秒数
+GROUP_RECHECK_WAIT = 5   # 待っても消えないとき、Mac の EPERM(回収前の終了済みだけが残るプロセスグループ)だけを確かめ直す秒数
+
+
 def interrupted_run(flow, argv):
     """偽の git の 1 回目の起動で止めて、そこへ信号 2(SIGINT)を送る(利用者の中断)。結果の記録を返す。
     記録: 終了値・標準出力・標準エラーの最後の行・子(同じプロセスグループ)が残ったか・呼出回数。"""
@@ -1924,27 +1926,20 @@ def interrupted_run(flow, argv):
         os.kill(process.pid, signal.SIGINT)
         out, err = process.communicate(timeout=30)
     except BaseException:
-        try:
-            os.killpg(process.pid, signal.SIGKILL)
-        except ProcessLookupError:
-            pass
+        stop_group(process)
         process.communicate()
         raise
     finally:
         (flow.base / 'race.json').unlink()
-    left = True
-    for _ in range(100):
-        try:
-            os.killpg(process.pid, 0)
-        except ProcessLookupError:
-            left = False
-            break
-        time.sleep(0.03)
+    # EPERM を「無い」と読み替えない。待っても消えなければ確かめ直し、生きたプロセスがあるか、期限を過ぎても EPERM なら「残った」と数える。
+    left = not support_proc.wait_absent(process.pid, timeout=GROUP_ABSENT_WAIT, send=os.killpg)
+    if left:
+        left = not support_proc.group_gone(process.pid, wait=GROUP_RECHECK_WAIT)[0]
     if left:
         try:
-            os.killpg(process.pid, signal.SIGKILL)
-        except ProcessLookupError:
-            pass
+            stop_group(process)
+        except PermissionError:
+            pass   # 「残った」と数えた後の片付けなので、送れなくても記録を返して比較を不合格にする
     lines = [line for line in err.decode('utf-8', 'replace').splitlines() if line.strip()]
     return {'code': process.returncode, 'stdout': out, 'last': lines[-1] if lines else '', 'left': left, 'calls': flow.call_count()}
 
@@ -2157,20 +2152,30 @@ def default_sigint():
 SIGINT_WAIT = 30   # SIGINT を送ってから、中断した guard 自身が終わるまで待つ秒数
 
 
+# 止まり所を見つけてから SIGINT を送るまでの秒数(#540)。
+# - 根拠: 旧版は、`verified` を書いた後に残り時間を計算して select に入る。その間に届いた SIGINT は、Python が印を付けるだけで、select は
+#   中断されない。旧版は `go` の期限(60 秒)まで待ち続け、SIGINT_WAIT に当たる。`exec` は、旧版が子の起動の途中なら、旧版だけに子が残りうる。
+# - 実測(2026-12-27。Linux x86_64・CPython 3.10.11。待ちと同じ形の小さな子): 直後に送ると 6000 回中 22 回終わらず、0.5 秒待つと 3000 回中 0 回だった。
+# - 管理担当の判断(2026-12-27): R4J の判断(2026-11-28。`check_r4j.py` の SIGNAL_DELAY)を当てる。待ちに入った後に届くように送り、待ちに入る前に届く
+#   競り合いは比べない。0.5 秒より長く止まるほど混むと同じ形が起きうるが、不合格になるだけで、誤って合格にはならない。
+# - `interrupted_run` には当てない。旧版の Git の待ちは最長 0.1 秒で回るのでこの形は起きず、待つと Git 1 回の上限(3 秒)を使ってしまう。
+SIGNAL_DELAY = 0.5
+
+
 def stop_remaining(process, child):
-    """中断の比較の後始末: guard のプロセスグループと、分かっていれば子の pid(別のプロセスグループにいても)へ SIGKILL を送る。"""
-    for kill, target in ((os.killpg, process.pid), (os.kill, child)):
-        if target is None:
-            continue
+    """中断の比較の後始末: 分かっていれば子の pid(別のプロセスグループにいても)と、guard のプロセスグループへ SIGKILL を送る。
+    プロセスグループへの送信は例外で終わりうる(Mac の EPERM の期限切れ)ので、子を先に止める。"""
+    if child is not None:
         try:
-            kill(target, signal.SIGKILL)
+            os.kill(child, signal.SIGKILL)
         except ProcessLookupError:
             pass
+    stop_group(process)
 
 
 def interrupted_copy(flow, argv, kind):
-    """exec は子が観測用のファイルを書いた時(子が動いている決まった止まり所)、verify-pair は `verified` が出た時(`go` を待つ決まった止まり所)に、
-    信号 2(SIGINT)を送る。記録: 終了値・標準出力・標準エラーの最後の行・子が残ったか(exec)。"""
+    """exec は子が観測用のファイルを書いた時(子が動いている決まった止まり所)、verify-pair は `verified` が出た時(`go` を待つ決まった止まり所)から
+    `SIGNAL_DELAY` 秒待って、信号 2(SIGINT)を送る。記録: 終了値・標準出力・標準エラーの最後の行・子が残ったか(exec)。"""
     ready = flow.root / 'probe' / 'ready'
     if ready.exists():
         ready.unlink()
@@ -2198,6 +2203,9 @@ def interrupted_copy(flow, argv, kind):
                     break
             if process.poll() is not None or time.monotonic() > deadline:
                 raise AssertionError(f'決まった止まり所に届かなかった(終了値 {process.poll()})')
+        time.sleep(SIGNAL_DELAY)
+        if process.poll() is not None:
+            raise AssertionError(f'SIGINT を送る前に終わった(終了値 {process.returncode}。止まり所から {SIGNAL_DELAY} 秒待つ間)')
         os.kill(process.pid, signal.SIGINT)
         # 子が残ると、残った子が標準出力・標準エラーのパイプを持ち続けて EOF が来ないので、パイプではなく guard 自身の終了を待つ。
         try:

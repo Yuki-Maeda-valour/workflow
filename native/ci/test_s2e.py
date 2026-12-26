@@ -2,6 +2,7 @@
 """S2E 比較器(check_s2e.py)自身の検査。不具合を入れた結果・未起動・時間切れを不合格にすることを確かめる。"""
 import contextlib
 import dataclasses
+import errno
 import importlib.util
 import io
 import json
@@ -14,6 +15,7 @@ import subprocess
 import sys
 import tempfile
 import textwrap
+import time
 import unittest
 from unittest import mock
 
@@ -713,6 +715,7 @@ class ComparatorFoundations(unittest.TestCase):
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import s2e_commands  # noqa: E402
+import support_proc  # noqa: E402(s2e_commands が scripts/ を sys.path に足した後に読む)
 
 FAKE_COMMANDS = r'''#!{python}
 import json, os, subprocess, sys, time
@@ -897,10 +900,13 @@ raise SystemExit(module.main())
 FAKE_SIGINT = r"""#!{python}
 import os, signal, subprocess, sys
 MODE = {mode!r}
-child = subprocess.Popen(['git', '--version'], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL)
+child, early = None, []
 
 
 def stop(number, frame):
+    if child is None:
+        early.append(1)
+        return
     if MODE != 'leave-child':
         os.kill(child.pid, signal.SIGKILL)   # `child.wait()` は、主の流れが待っている最中に同じ鍵を取るので使わない
     sys.stderr.write('Traceback (most recent call last):\n  File "x", line 1, in <module>\nKeyboardInterrupt\n')
@@ -910,9 +916,28 @@ def stop(number, frame):
     os.kill(os.getpid(), signal.SIGINT)
 
 
-signal.signal(signal.SIGINT, stop)
+signal.signal(signal.SIGINT, stop)   # git を起動する前に入れる(混んだ機械で、止まり所の観測の方が先に進んでも、既定の動きで終わらない)
+child = subprocess.Popen(['git', '--version'], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL)
+if early:
+    stop(2, None)   # 代入の前に届いていたときは、ここで処理する
 child.wait()
 """
+
+
+class DeniedKillpg:
+    """Mac の EPERM(回収前の終了済みだけが残るプロセスグループへの killpg)のまね。`stop(回数, プロセスグループが本当に無いか)` が真になるまで
+    EPERM を返し、その後は本物の os.killpg へ渡す。`numbers` の信号だけに当てる(None なら全部)。`denied` は返した回数。"""
+
+    def __init__(self, stop, numbers=(0,)):
+        self.real, self.stop, self.numbers, self.denied, self.over = os.killpg, stop, numbers, 0, False
+
+    def __call__(self, pgid, number):
+        if self.numbers is None or number in self.numbers:
+            self.over = self.over or self.stop(self.denied, support_proc.probe(self.real, pgid) == 'absent')
+            if not self.over:
+                self.denied += 1
+                raise PermissionError(errno.EPERM, os.strerror(errno.EPERM))
+        return self.real(pgid, number)
 
 
 class SelfCheckGate(unittest.TestCase):
@@ -1394,6 +1419,70 @@ class CommandComparison(unittest.TestCase):
                     with self.assertRaisesRegex(AssertionError, r'sigint-' + command + r': 旧新が一致しない'):
                         s2e_commands.run_sigint(command, self.sigint_fake(fake), self.work, **kwargs)
 
+    def interrupted_with_eperm(self, mode, stop, numbers=(0,), **waits):
+        """verify の中断の比較を、interrupted_run の間だけ Mac の EPERM のまねにして流す。(記録の並び, まねの並び, 比較の不合格) を返す。"""
+        real = s2e_commands.interrupted_run
+        records, fakes = [], []
+
+        def run(flow, argv):
+            fake = DeniedKillpg(stop, numbers)
+            fakes.append(fake)
+            changed = mock.patch.multiple(s2e_commands, **waits) if waits else contextlib.nullcontext()
+            with mock.patch.object(sys, 'platform', 'darwin'), mock.patch.object(os, 'killpg', fake), changed:
+                records.append(real(flow, argv))
+            return records[-1]
+        failure = None
+        with mock.patch.object(s2e_commands, 'interrupted_run', run):
+            try:
+                s2e_commands.run_sigint('verify', self.sigint_fake(mode), self.work, mode='patched')
+            except AssertionError as error:
+                failure = str(error)
+            except PermissionError as error:
+                self.fail(f'Mac の EPERM で例外のまま落ちた: {error!r}(EPERM {fakes[-1].denied} 回)')
+        for fake in fakes:
+            self.assertGreaterEqual(fake.denied, 1, 'EPERM の場面ができていない')
+        return records, fakes, failure
+
+    def test_a_group_with_only_finished_processes_on_mac_is_read_as_gone(self):
+        # 最初の 3 回だけ EPERM: 待つ間に読み直して「残っていない」と記録する(#540 の形 1)。
+        records, fakes, failure = self.interrupted_with_eperm('good', lambda denied, gone: denied >= 3)
+        self.assertIsNone(failure)
+        self.assertEqual([record['left'] for record in records], [False, False])
+        self.assertEqual([fake.denied for fake in fakes], [3, 3])
+        # 待つ秒数を過ぎても EPERM のとき: 確かめ直しの間に消えれば「残っていない」と記録する。
+        records, _, failure = self.interrupted_with_eperm('good', lambda denied, gone: denied >= 3 and gone, GROUP_ABSENT_WAIT=0)
+        self.assertIsNone(failure)
+        self.assertEqual([record['left'] for record in records], [False, False])
+
+    def test_an_eperm_that_never_ends_is_counted_as_left_behind(self):
+        # EPERM を「無い」と読み替えない。片付けの信号も EPERM のまま、例外でなく記録を返して比較を不合格にする。
+        with mock.patch.object(support_proc, 'ZOMBIE_GROUP_WAIT', 0.1):
+            records, _, failure = self.interrupted_with_eperm('good', lambda denied, gone: False, numbers=None, GROUP_ABSENT_WAIT=0.1, GROUP_RECHECK_WAIT=0.1)
+        self.assertEqual([record['left'] for record in records], [True, True])   # 旧版と Rust
+        self.assertRegex(failure or '', r'sigint-verify: 旧版が信号 2 で終わらない・最後の行が KeyboardInterrupt でない・子が残った')
+
+    def test_a_live_child_is_seen_even_when_the_first_answers_are_eperm(self):
+        records, _, failure = self.interrupted_with_eperm('leave-child', lambda denied, gone: denied >= 3)
+        self.assertEqual([record['left'] for record in records], [False, True])
+        self.assertRegex(failure or '', r'sigint-verify: 旧新が一致しない')
+
+    def test_the_child_is_stopped_even_when_the_group_cannot_be_signalled(self):
+        # プロセスグループへの送信が例外で終わっても、別のグループにいる子は先に止めてある。
+        guard = subprocess.Popen(['sleep', '60'], start_new_session=True)
+        child = subprocess.Popen(['sleep', '60'], start_new_session=True)
+        try:
+            with mock.patch.object(sys, 'platform', 'linux'), mock.patch.object(os, 'killpg', DeniedKillpg(lambda denied, gone: False, numbers=None)):
+                with self.assertRaises(PermissionError):
+                    s2e_commands.stop_remaining(guard, child.pid)
+            try:
+                self.assertEqual(child.wait(timeout=10), -signal.SIGKILL)
+            except subprocess.TimeoutExpired:
+                self.fail('プロセスグループへの送信の例外で、子を止めずに終わった')
+        finally:
+            for process in (guard, child):
+                process.kill()
+                process.wait()
+
     def test_the_fsize_comparison_rejects_a_different_failure(self):
         if not self.rust_bootstrap:
             return   # 書込みの失敗は Rust の bootstrap で比べる(Linux の経路)
@@ -1498,6 +1587,25 @@ if MODE == 'sigint-ignore' and cmd == 'verify-pair':
     sys.stdout.write('verified\n')
     sys.stdout.flush()
     time.sleep(120)
+if MODE.startswith('sigint-drop-') and cmd == 'verify-pair':
+    # `verified` を出してから決まった秒数の間に届いた SIGINT を落とす(待ちに入る直前に届いた信号で、待ちが中断されない形のまね)。後に届けば旧版と同じに終わる
+    def handler(number, frame):
+        if shown is None or time.monotonic() - shown < float(MODE[len('sigint-drop-'):]):
+            return
+        sys.stderr.write('KeyboardInterrupt\n')
+        sys.stderr.flush()
+        signal.signal(signal.SIGINT, signal.SIG_DFL)
+        os.kill(os.getpid(), signal.SIGINT)
+    shown = None
+    signal.signal(signal.SIGINT, handler)
+    shown = time.monotonic()   # 出す直前に測る(出した後に測ると、混んだ機械で、落とす秒数が後ろへずれる)
+    sys.stdout.write('verified\n')
+    sys.stdout.flush()
+    time.sleep(60)
+    sys.exit(3)
+if MODE == 'pair-exit-early' and cmd == 'verify-pair':
+    os.write(1, b'verified\n')   # `go` を待たずに終わる
+    os._exit(0)
 if cmd == 'verify-pair' and MODE == 'pre-stderr':
     done = subprocess.run([PY, '-B', GUARD] + args, capture_output=True)
     out, err, code = done.stdout, done.stderr, done.returncode
@@ -1769,6 +1877,72 @@ class CopyCommandComparison(unittest.TestCase):
         with mock.patch.object(s2e_commands, 'SIGINT_WAIT', 1):
             with self.assertRaisesRegex(AssertionError, r'SIGINT を送っても 1 秒以内に終わらない'):
                 s2e_commands.run_sigint_copy('pair', self.fake('sigint-ignore'), self.work)
+
+    def with_new_side(self, mode, change):
+        """verify-pair の中断の比較を流す。`change()` の差し替えは、偽の Rust の回だけに当てる(旧版の回の失敗と取り違えない)。"""
+        real, fake = s2e_commands.interrupted_copy, self.fake(mode)
+
+        def run(flow, argv, kind):
+            if os.fsdecode(argv[0]) != str(fake):
+                return real(flow, argv, kind)
+            with change():
+                return real(flow, argv, kind)
+        with mock.patch.object(s2e_commands, 'interrupted_copy', run):
+            return s2e_commands.run_sigint_copy('pair', fake, self.work)
+
+    def test_sigint_is_sent_after_the_old_guard_has_entered_its_wait(self):
+        # 直後の 0.2 秒に届いた SIGINT を落とす Rust でも、待ってから送るので旧版と同じ記録になる(#540 の形 2)。
+        with mock.patch.object(s2e_commands, 'SIGINT_WAIT', 10):
+            self.assertGreater(s2e_commands.run_sigint_copy('pair', self.fake('sigint-drop-0.2'), self.work).runs, 0)
+
+    def test_sigint_sent_without_the_delay_is_lost(self):
+        # 待ちを 0 に戻すと、5 秒の間落とす Rust は終わらない(上の検査が、待ちの有無を見分けることの確かめ)。
+        with self.assertRaisesRegex(AssertionError, r'SIGINT を送っても 1 秒以内に終わらない'):
+            self.with_new_side('sigint-drop-5', lambda: mock.patch.multiple(s2e_commands, SIGNAL_DELAY=0, SIGINT_WAIT=1))
+
+    def test_the_delay_is_half_a_second_between_the_stop_and_the_signal(self):
+        self.assertEqual(getattr(s2e_commands, 'SIGNAL_DELAY', None), 0.5)
+        real, real_sleep, real_kill = s2e_commands.interrupted_copy, time.sleep, os.kill
+        for kind in ('exec', 'pair'):
+            runs = []
+
+            def run(flow, argv, kind):
+                events = []
+                ready = flow.root / 'probe' / 'ready'
+                real_read = os.read
+
+                def sleep(seconds):
+                    if kind == 'exec' and ready.exists() and ready.read_text():
+                        events.append('stopped')
+                    events.append(('sleep', seconds))
+                    real_sleep(seconds)
+
+                def read(fd, size):
+                    data = real_read(fd, size)
+                    if data == b'verified\n':
+                        events.append('stopped')
+                    return data
+
+                def kill(pid, number):
+                    if number:
+                        events.append(('kill', number))
+                    real_kill(pid, number)
+                with mock.patch.object(time, 'sleep', sleep), mock.patch.object(os, 'read', read), mock.patch.object(os, 'kill', kill):
+                    record = real(flow, argv, kind)
+                runs.append(events)
+                return record
+            with self.subTest(kind=kind), mock.patch.object(s2e_commands, 'interrupted_copy', run):
+                s2e_commands.run_sigint_copy(kind, self.fake('direct'), self.work)
+                self.assertEqual(len(runs), 2)   # 旧版と Rust
+                for events in runs:
+                    at = events.index(('kill', signal.SIGINT))
+                    self.assertEqual(events[at - 2:at], ['stopped', ('sleep', 0.5)])
+                    self.assertEqual(events.count(('kill', signal.SIGINT)), 1)
+
+    def test_a_guard_that_ends_before_the_signal_is_reported_as_such(self):
+        # 送る前に終わった guard は、送った結果と取り違えず、理由の分かる文で落ちる。
+        with self.assertRaisesRegex(AssertionError, r'SIGINT を送る前に終わった\(終了値 0。止まり所から 3 秒待つ間\)'):
+            self.with_new_side('pair-exit-early', lambda: mock.patch.object(s2e_commands, 'SIGNAL_DELAY', 3))
 
     def test_u3_and_u7_check_the_fixed_expectation_of_the_old_side_by_themselves(self):
         # U3: 判定器の本文を変えた配置(旧版の判定器が別の終了コードで終わる)では、旧版の固定期待の文面で落ちる。旧版の側の照合を外した実装は、ここで通ってしまう。
