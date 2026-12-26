@@ -9,11 +9,14 @@
   一時フォルダとプロセス、緩め方の誤り(一覧に無い欄・nonce と pid の確かめを省く)を不合格にすることを確かめる。
 - Linux では、比較器を補助(r4q_probe の hold)の保持の途中で KILL し、補助と保持した子が 30 秒以内に消えることを
   確かめる(自己検査は自分の subreaper を 0 に戻し、waitpid(-1) を使わない)。
+- 起動の遅れを差し込み、用意が時間切れに間に合わない回を流し直すこと・最後まで間に合わなければ不合格にすること・
+  誤った Rust の代わり(TERM を送らない・早く止める)を流し直しで見逃さないことを確かめる(#577)。
 - 一時フォルダは TMPDIR(無ければ RUNNER_TEMP)の下にだけ作り、作って控えた正確なパスだけを消す。
 - 0 件・skip・失敗のどれかがあれば、終了値 1 で終わる。
 """
 from __future__ import annotations
 
+import concurrent.futures
 import contextlib
 import ctypes
 import importlib.util
@@ -40,7 +43,7 @@ import check_r4q as checker  # noqa: E402
 LINUX = checker.LINUX
 MAC = checker.MAC
 PYTHON = os.environ.get("R4Q_PYTHON", "")
-STATE = {"temp": None, "fakes": {}, "runs": 0}
+STATE = {"temp": None, "fakes": {}}
 
 
 def temp():
@@ -49,10 +52,7 @@ def temp():
 
 def base_for(name):
     """比較器の子に渡す、専用の一時の場所(TMPDIR)。"""
-    path = os.path.join(temp(), "base-" + name + f"-{STATE['runs']}")
-    STATE["runs"] += 1
-    os.makedirs(path)
-    return path
+    return tempfile.mkdtemp(prefix=f"base-{name}-", dir=temp())
 
 
 def edit(text, edits):
@@ -101,11 +101,34 @@ def make_fake(name, ls=(), cp=(), extra="", rust_head=None):
     return rust
 
 
-def run_checker(rust, ids, *options, timeout=900):
-    """比較器を子として流す。戻り値は (終了値, 出力, ID ごとの結果)。"""
+# 起動の遅れを差し込んで比較器を流す入口。遅れの目印のファイルは、比較の前の確かめ(r4q_probe を 1 回起動する)の後に置く。
+SLOW_DRIVER = """\
+import json, sys
+from pathlib import Path
+sys.dont_write_bytecode = True
+spec = json.loads(sys.argv[1])
+sys.path.insert(0, spec["here"])
+import check_r4q as checker
+if spec["probe"]:
+    checker.PROBE_SOURCE = Path(spec["probe"])
+if spec["timeouts"]:
+    checker.READY_TIMEOUTS[:] = spec["timeouts"]
+original = checker.open_context
+def open_context(*args, **kwargs):
+    ctx = original(*args, **kwargs)
+    Path(spec["flag"]).touch()
+    return ctx
+checker.open_context = open_context
+sys.exit(checker.main(sys.argv[2:]))
+"""
+
+
+def run_checker(rust, ids, *options, timeout=900, slow=None):
+    """比較器を子として流す。戻り値は (終了値, 出力, ID ごとの結果)。slow は SLOW_DRIVER に渡す遅れの差し込み。"""
+    entry = [str(HERE / "check_r4q.py")] if slow is None else ["-c", SLOW_DRIVER, json.dumps(slow)]
     env = {"PATH": os.environ.get("PATH", checker.CHILD_PATH), "R4Q_PYTHON": PYTHON, "TMPDIR": base_for("run"),
            "LANG": os.environ.get("LANG", "C.UTF-8")}
-    done = subprocess.run([sys.executable, "-B", str(HERE / "check_r4q.py"), "--rust", rust, *options, "--only", *ids],
+    done = subprocess.run([sys.executable, "-B", *entry, "--rust", rust, *options, "--only", *ids],
                           env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                           timeout=timeout)
     text = done.stdout.decode("utf-8", "replace")
@@ -181,6 +204,9 @@ CP_TERM_TWICE = [("""    try:
     except ProcessLookupError:
         pass
     time.sleep(grace)""")]
+CP_NO_TERM = [("        os.killpg(process.pid, signal.SIGTERM)\n", "        os.killpg(process.pid, 0)\n")]
+CP_EARLY_STOP = [("        deadline = time.monotonic() + timeout\n        while not stop.number:",
+                  "        deadline = time.monotonic() + 0.3\n        while not stop.number:")]
 CP_PIDFD_FALLBACK = [("""        raise RecoveryError("Linux の監督に必要な pidfd がない")""", """        method = 'posix'""")]
 
 # 合格の対照に使うケース(呼出履歴が出ないもの。偽の Rust は旧版のコピーのパスを呼出履歴に出すため)。
@@ -330,6 +356,257 @@ class WrongRustTests(unittest.TestCase):
         # 規則と違う緩め方(pid を記録した値と照らさずに伏せる)なら通ってしまう誤り。
         if not self.linux_only(["ls-sigchld-ignored"]):
             self.assert_found(make_fake("keyerror", ls=LS_KEYERROR_PID), ["ls-sigchld-ignored"], "KeyError の pid")
+
+
+def slow_spec(name, *, probe=None, timeouts=None):
+    """遅れの差し込みの設定。目印のファイルは、ケースのフォルダと、残り物を調べる一時の場所の外に置く。
+    probe は r4q_probe.c の始まりに入れる文(FLAG は目印のパス)。"""
+    folder = os.path.join(temp(), "slow-" + name)
+    os.makedirs(folder)
+    flag = os.path.join(folder, "flag")
+    spec = {"here": str(HERE), "flag": flag, "probe": None, "timeouts": timeouts}
+    if probe is not None:
+        head = "static int state_mode(int argc, char **argv) {\n"
+        source = Path(folder, "r4q_probe.c")
+        source.write_text(edit(checker.PROBE_SOURCE.read_text(encoding="utf-8"),
+                               [(head, head + probe.replace("FLAG", json.dumps(flag)))]), encoding="utf-8")
+        spec["probe"] = str(source)
+    return spec
+
+
+def combos(key):
+    return [f"{key}-{parent}-{monitor}" for parent in ("legacy", "rust") for monitor in ("legacy", "rust")]
+
+
+class ReadyRunTests(unittest.TestCase):
+    """用意の確かめ(#577)の実プロセスの検査。Linux と Mac の両方で流れる POSIX の方式のケースを使う。時間切れを待つ間は
+    眠るだけなので、並べて流す。"""
+
+    CONTENTS = ("timeout-term", "timeout-ignore-term", "timeout-grace0")
+
+    @classmethod
+    def setUpClass(cls):
+        same = make_fake("same")
+        jobs = {}
+        for content in cls.CONTENTS:
+            jobs[content] = (same, combos(f"rc-posix-{content}"), slow_spec(
+                content, probe="    if (unlink(FLAG) == 0) sleep(3);\n"))
+        spec = slow_spec("monitor")
+        head = "def anchor(fd, nonce, argv):\n"
+        jobs["monitor"] = (make_fake("slow-monitor", cp=[(head, head + (
+            f"    try:\n        os.unlink({spec['flag']!r})\n        time.sleep(3)\n"
+            "    except FileNotFoundError:\n        pass\n"))]), combos("rc-posix-timeout-grace0"), spec)
+        jobs["always"] = (same, combos("rc-posix-timeout-grace0"), slow_spec(
+            "always", probe="    if (access(FLAG, F_OK) == 0) sleep(30);\n", timeouts=["0.2", "0.4", "0.6"]))
+        jobs["no-term"] = (make_fake("no-term", cp=CP_NO_TERM), ["rc-posix-timeout-term-rust-rust"], None)
+        jobs["early"] = (make_fake("early-stop", cp=CP_EARLY_STOP), ["rc-posix-timeout-grace0-rust-rust"], None)
+        with concurrent.futures.ThreadPoolExecutor(4) as pool:
+            futures = {name: pool.submit(run_checker, rust, ids, slow=slow) for name, (rust, ids, slow) in jobs.items()}
+        cls.jobs, cls.futures = jobs, futures
+
+    def result(self, name):
+        code, text, results = self.futures[name].result()
+        self.assertEqual(sorted(self.jobs[name][1]), sorted(results), text[-3000:])
+        return code, text, results
+
+    def assert_run_again(self, name):
+        code, text, results = self.result(name)
+        self.assertEqual(0, code, text[-4000:])
+        self.assertEqual({"合格"}, {status for status, _ in results.values()})
+        self.assertFalse(os.path.exists(self.jobs[name][2]["flag"]), "遅れが 1 回も起きていない")
+        self.assertRegex(text, r"\n  流し直し\(rc-posix-timeout-\S+・\S+×\S+: 時間切れ 1\.5 秒・用意 .*・結果 .*\)→ 時間切れ 6\.5 秒")
+        self.assertRegex(text, r"時間切れを長くして流し直した回数: [12] 回\n(不合格|R4Q の比較: )")
+
+    def test_command_that_starts_late_once_is_run_again(self):
+        for content in self.CONTENTS:
+            with self.subTest(content=content):
+                self.assert_run_again(content)
+
+    def test_monitor_that_starts_late_once_is_run_again(self):
+        # 監督が TERM の処理を置く前に終わる(Mac では、続く KILL の killpg が EPERM になる)。
+        self.assert_run_again("monitor")
+
+    def test_command_that_is_always_late_fails_with_the_reason(self):
+        code, text, results = self.result("always")
+        self.assertEqual(1, code)
+        for status, line in results.values():
+            self.assertEqual("不合格", status)
+            self.assertRegex(line, r"最も長い時間切れでも.*時間切れ 0\.6 秒・用意 印なし・結果 ")
+        self.assertIn("時間切れを長くして流し直した回数: 2 回", text)
+
+    def test_missing_term_and_early_stop_are_not_hidden_by_the_check(self):
+        for name, word in (("no-term", "TERM を受けていない"), ("early", "早すぎる終わり")):
+            with self.subTest(name=name):
+                code, text, results = self.result(name)
+                self.assertEqual(1, code)
+                (status, line), = results.values()
+                self.assertEqual("不合格", status)
+                self.assertIn(word, line)
+
+
+class ReadyRuleTests(unittest.TestCase):
+    """用意の確かめ(#577)の判定と流し直しの決まりを、作った観測で確かめる。"""
+
+    NONCE = {"str": checker.hexs("a" * 64)}
+
+    def setUp(self):
+        with mock.patch.object(checker, "LINUX", True), mock.patch.object(checker, "MAC", False):
+            self.cases = {case.id: case for case in [*checker.cli_cases(), *checker.rc_cases()]}
+
+    def judge(self, case_id, obs, *, ended=103.1, ready=None, stopped=None, state=False, mac=False):
+        """起動の前の時刻が 100 秒・時間切れが 1.5 秒の回を判定する。"""
+        case = checker.at_stage(mock.Mock(stages={}), self.cases[case_id], "key")
+        marks = dict({"ready": ready}, **({"stopped": stopped} if "stopped" in case.params["ready"] else {}))
+        return checker.judge_ready(case, 100.0, ended, marks, state, obs, "rust×rust", mac)
+
+    @staticmethod
+    def rc(data):
+        return {"exit": 0, "parent_stderr": b"", "result": data}
+
+    def timed_out(self, method="posix", code=-9, **changes):
+        pairs = checker.timeout_dict(method, code, self.NONCE)
+        return self.rc({"result": [[key, changes.get(bytes.fromhex(key["str"]).decode(), value)] for key, value in pairs]})
+
+    @staticmethod
+    def error(message, kind="RecoveryError"):
+        return ReadyRuleTests.rc({"error": {"type": kind, "message": message}})
+
+    def test_targets_are_the_cases_that_wait_for_the_timeout(self):
+        linux = {f"rc-{method}-{content}" for method in ("linux", "posix") for content in ReadyRunTests.CONTENTS}
+        linux |= {"rc-linux-sigchld-ignored", "rc-linux-supervisor-stopped"}
+        want = {case_id for key in linux for case_id in combos(key)} | {
+            "ls-timeout-term", "ls-timeout-ignore-term", "ls-timeout-grace0", "ls-grace-nan", "ls-sigchld-ignored",
+            "cp-linux-sigchld-ignored", "loop-timeout"}
+        self.assertEqual(want, {case.id for case in self.cases.values() if case.params.get("ready")})
+        self.assertNotIn("timeout", self.cases["rc-posix-sigchld-ignored-rust-rust"].params)
+        with mock.patch.object(checker, "LINUX", False), mock.patch.object(checker, "MAC", True):
+            mac = [case for case in [*checker.cli_cases(), *checker.rc_cases()] if case.mac_skip is None]
+        self.assertEqual({case_id for content in ReadyRunTests.CONTENTS for case_id in combos(f"rc-posix-{content}")},
+                         {case.id for case in mac if case.params.get("ready")})
+        # 時間切れを段の値に替える所があるのは、用意を確かめるケースだけ。
+        for case in [*self.cases.values(), *mac]:
+            if case.kind == "cli":
+                self.assertEqual(bool(case.params.get("ready")), checker.STAGE in case.params["args"], case.id)
+
+    def test_ready_before_the_timeout_is_compared_and_early_end_fails(self):
+        case_id = "rc-posix-timeout-term-rust-rust"
+        # 用意が済んだ回は、結果がどうでも流し直しにしない(今までどおり比べる)。
+        self.assertIsNone(self.judge(case_id, self.error("ほかの誤り"), ready=101.49, state=True))
+        # 起動から終わりまでは、時間切れ 1.5 秒 + grace 1.5 秒以上。早すぎれば、用意が済んだかによらず不合格。
+        for ready in (None, 100.5, 101.6):
+            with self.subTest(ready=ready), self.assertRaisesRegex(checker.Failure, "早すぎる終わり"):
+                self.judge(case_id, self.timed_out(), ended=102.99, ready=ready)
+        # Linux の方式は grace を足さない。
+        linux = "rc-linux-timeout-term-rust-rust"
+        self.assertIsNone(self.judge(linux, self.timed_out("linux", -15), ended=101.51, ready=100.5, state=True))
+        with self.assertRaisesRegex(checker.Failure, "早すぎる終わり"):
+            self.judge(linux, self.timed_out("linux", -15), ended=101.49, ready=100.5, state=True)
+
+    def test_late_or_missing_mark_is_run_again_only_with_a_known_form(self):
+        term, linux = "rc-posix-timeout-term-rust-rust", "rc-linux-timeout-term-rust-rust"
+        for case_id, obs in ((term, self.timed_out()), (linux, self.timed_out("linux", -9)),
+                             (linux, self.timed_out("linux", -15))):
+            for ready, word in ((None, "用意 印なし"), (101.5, "用意 1.50 秒")):
+                with self.subTest(case_id=case_id, ready=ready):
+                    line = self.judge(case_id, obs, ready=ready, state=ready is not None)
+                    self.assertIn(word, line)
+                    self.assertIn("時間切れの辞書", line)
+        swapped = self.timed_out()
+        swapped["result"]["result"].reverse()
+        for name, case_id, obs in (
+                ("ほかの誤りの文", term, self.error("anchor が終了通知の前に失われた")),
+                ("timed_out が false", term, self.timed_out(timed_out={"bool": False})),
+                ("clean が false", term, self.timed_out(clean={"bool": False})),
+                ("POSIX の方式の -15", term, self.timed_out(code=-15)),
+                ("回収の方法の違い", term, self.timed_out(recovery_method={"str": checker.hexs("linux-subreaper")})),
+                ("出力がある", term, self.timed_out(stdout_sha256={"str": checker.hexs("0" * 64)})),
+                ("鍵の並び", term, swapped),
+                ("nonce の形", linux, self.timed_out("linux", nonce={"str": checker.hexs("A" * 64)})),
+                ("親の終了値", term, dict(self.timed_out(), exit=1)),
+                ("親の stderr", term, dict(self.timed_out(), parent_stderr=b"x")),
+                ("固定期待どおりの結果を許さないケース", linux,
+                 self.error("品質プロセスの回収を確認できない: Expecting value"))):
+            with self.subTest(name=name), self.assertRaisesRegex(checker.Failure, "決まった形のどれでもない"):
+                self.judge(case_id, obs)
+
+    def test_eperm_is_accepted_only_on_mac_posix_without_state_and_mark(self):
+        term, linux = "rc-posix-timeout-term-rust-rust", "rc-linux-timeout-term-rust-rust"
+        eperm = self.error(checker.MAC_EPERM)
+        self.assertIn("EPERM", self.judge(term, eperm, mac=True))
+        for name, case_id, obs, options in (
+                ("Linux", term, eperm, {}), ("state.json がある", term, eperm, {"mac": True, "state": True}),
+                ("用意の印がある", term, eperm, {"mac": True, "ready": 102.0}),
+                ("Linux の方式", linux, eperm, {"mac": True}),
+                ("文の続き", term, self.error(checker.MAC_EPERM + "x"), {"mac": True}),
+                ("型", term, self.error(checker.MAC_EPERM, "Interrupted"), {"mac": True})):
+            with self.subTest(name=name), self.assertRaisesRegex(checker.Failure, "決まった形のどれでもない"):
+                self.judge(case_id, obs, **options)
+
+    def test_forms_of_the_monitor_and_of_the_fixed_results(self):
+        def cli(code, record, stderr=b""):
+            return {"exit": code, "stdout": b"", "stderr": stderr, "record": record}
+        ls = b'{"clean": true, "nonce": "n", "returncode": -15, "signal": 0, "timed_out": true}\n'
+        cp = b'{"clean": true, "returncode": -9, "timed_out": true, "signal": 0, "nonce": "n"}\n'
+        self.assertIn("時間切れの記録", self.judge("ls-timeout-term", cli(0, ls)))
+        self.assertIn("時間切れの記録", self.judge("cp-linux-sigchld-ignored", cli(0, cp)))
+        self.assertIn("固定期待どおり", self.judge("ls-sigchld-ignored", cli(1, b"", b"KeyError: 5\n")))
+        for name, case_id, obs in (("終了値", "ls-timeout-term", cli(1, ls)), ("記録が無い", "ls-timeout-term", cli(0, None)),
+                                   ("鍵の並び", "ls-timeout-term", cli(0, cp)),
+                                   ("stderr", "ls-timeout-term", cli(0, ls, b"x")),
+                                   ("固定期待と違う終了値", "ls-sigchld-ignored", cli(97, b"", b"x"))):
+            with self.subTest(name=name), self.assertRaisesRegex(checker.Failure, "決まった形のどれでもない"):
+                self.judge(case_id, obs)
+        # 監督を止めるケースは、止めた時刻も時間切れより前でなければ流し直す。
+        stopped = "rc-linux-supervisor-stopped-rust-rust"
+        fixed = self.error("監督の終了を期限内に確認できない")
+        self.assertIsNone(self.judge(stopped, fixed, ready=100.2, stopped=100.3, state=True))
+        for at, word in ((None, "監督を止めるまで 印なし"), (101.6, "監督を止めるまで 1.60 秒")):
+            self.assertIn(word, self.judge(stopped, fixed, ready=100.2, stopped=at, state=True))
+        self.assertIn("時間切れの辞書", self.judge(stopped, self.timed_out("linux", -15), ready=100.2, state=True))
+        with self.assertRaisesRegex(checker.Failure, "決まった形のどれでもない"):
+            self.judge(stopped, dict(fixed, exit=1), ready=100.2, state=True)
+
+    def test_mark_file_must_be_16_bytes(self):
+        folder = base_for("mark")
+        path = Path(folder, "ready")
+        self.assertIsNone(checker.mark_time(folder, "ready"))
+        for size in (0, 8, 15, 17, 32):
+            path.write_bytes(b"\1" * size)
+            self.assertIsNone(checker.mark_time(folder, "ready"), size)
+        path.write_bytes(checker.struct.pack("=qq", 7, 500000000))
+        self.assertEqual(7.5, checker.mark_time(folder, "ready"))
+
+    def test_longer_timeout_reruns_the_base_and_is_kept_for_the_next_pair(self):
+        folder = base_for("stages")
+        ctx = checker.Ctx(rust="rust", rust_head=["rust"], python=PYTHON, stdlib="/stdlib", temp=folder, probe="probe",
+                          locale="C.UTF-8", token=f"r4qmark-stages-{os.getpid()}")
+        calls = []
+        late = {("legacy", "rust", "1.5")}
+
+        def side(ctx, case, parent, monitor, case_dir, token, relax):
+            stage = case.params["stage"]
+            self.assertEqual({"float": stage}, case.params["timeout"])
+            calls.append((parent, monitor, stage))
+            relax.add("pid")
+            if (parent, monitor, stage) in late:
+                raise checker.NotReady(f"{parent}×{monitor}")
+            return {"exit": 0, "result": {"result": [[{"str": checker.hexs("returncode")}, {"int": "-9"}]]}}
+        cases = [self.cases[case_id] for case_id in combos("rc-posix-timeout-grace0")]
+        text = io.StringIO()
+        with mock.patch.object(checker, "rc_side", side), contextlib.redirect_stdout(text):
+            counts = []
+            for case in cases:
+                relax = checker.Relax()
+                checker.case_rc(ctx, case, relax)
+                counts.append(relax.counts)
+        self.assertEqual([("legacy", "legacy", "1.5"), ("legacy", "rust", "1.5"), ("legacy", "legacy", "6.5"),
+                          ("legacy", "rust", "6.5"), ("rust", "legacy", "6.5"), ("rust", "rust", "6.5")], calls)
+        # 捨てた回の緩めた欄は数えない(2 つ目の組は、流し直した基準と自分の 2 回だけ)。
+        self.assertEqual([{"pid": 1}, {"pid": 2}, {"pid": 1}, {"pid": 1}], counts)
+        self.assertEqual(1, ctx.retries)
+        self.assertEqual(1, text.getvalue().count("流し直し("))
+        # ケースそのものは変えない(写しに段の値を入れる)。
+        self.assertNotIn("stage", cases[0].params)
 
 
 class CaseListTests(unittest.TestCase):
