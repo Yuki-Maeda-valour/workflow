@@ -1,0 +1,8 @@
+{
+ "name": "s3-write-error-text",
+ "group": "書き込みの故障",
+ "about": "組み込みの書き込みの誤りの文を変える",
+ "file": "native/crates/cli/src/commands/implement_agent/shell.rs",
+ "old": "b\"write error: \"",
+ "new": "b\"write failed: \""
+}

@@ -1,0 +1,8 @@
+{
+ "name": "t1-pin-base-cwd",
+ "group": "--log-file の置き場",
+ "about": "置き場の基点の候補から、--cwd の実体を落とす",
+ "file": "native/crates/cli/src/commands/implement_agent/log_place.rs",
+ "old": "(real == context.phys_pwd || real == context.excl_cwd)",
+ "new": "real == context.phys_pwd"
+}

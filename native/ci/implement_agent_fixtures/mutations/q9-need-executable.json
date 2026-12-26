@@ -1,0 +1,8 @@
+{
+ "name": "q9-need-executable",
+ "group": "判定",
+ "about": "実行権限の無いファイルを、見つからない扱いにする",
+ "file": "native/crates/cli/src/commands/implement_agent/paths.rs",
+ "old": "    search_for_command(here, name, path_list, home).is_some()\n",
+ "new": "    has_executable(here, name, path_list, home)\n"
+}

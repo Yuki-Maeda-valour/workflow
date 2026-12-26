@@ -2,8 +2,9 @@
 //! `getopt_long` の規則で再現する(選択肢の読み方・短縮・`=値`・`--help`・`--version` とその出力・
 //! 誤りの文と、その訳)。地域設定の文字コードが UTF-8 でも ASCII でもないとき、または訳が UTF-8 で
 //! ない翻訳ファイルにあるときは、`NeedTool` を返す(呼び出し側が道具を起動する。決定の表の (2))。
-//! R4X-2 の `mktemp` の文も、同じ `ToolLocale` で作る。
-use super::locale::{NeedTool, ToolLocale};
+//! R4X-2 の `mktemp`(726 行)・`rm`(150 行)・`wc`(899 行)の文も、同じ `ToolLocale` で作る。
+use super::locale::{Codeset, NeedTool, ToolLocale};
+use super::quoting;
 
 /// coreutils の版(00:35 の決定の基準)。
 pub const COREUTILS_VERSION: &[u8] = b"9.4";
@@ -512,6 +513,66 @@ fn remove_suffix(name: &mut Vec<u8>, suffix: &[u8]) {
     if name.ends_with(suffix) {
         name.truncate(name.len() - suffix.len());
     }
+}
+
+/// GNU の `error (0, errno, <文>)` の 1 回ずつ書く単位: 名前と `: `・本文・`: <strerror>`・改行。
+fn error_pieces(
+    locale: &mut ToolLocale,
+    program: &[u8],
+    text: Vec<u8>,
+    errno: i32,
+) -> Result<Vec<Vec<u8>>, NeedTool> {
+    let mut tail = b": ".to_vec();
+    tail.extend_from_slice(&locale.strerror(errno)?);
+    Ok(vec![[program, b": "].concat(), text, tail, b"\n".to_vec()])
+}
+
+/// gnulib の `gettext_quote`: 訳があればその引用符、無ければ UTF-8 なら `‘`・`’`、ほかは `'`。
+fn gettext_quote(locale: &mut ToolLocale, msgid: &[u8]) -> Result<Vec<u8>, NeedTool> {
+    if let Some(text) = locale.translated("coreutils", msgid)? {
+        return Ok(text);
+    }
+    Ok(match (&locale.codeset, msgid) {
+        (Codeset::Utf8, b"`") => "‘".as_bytes().to_vec(),
+        (Codeset::Utf8, _) => "’".as_bytes().to_vec(),
+        _ => b"'".to_vec(),
+    })
+}
+
+/// `mktemp: failed to create directory via template '<型>': <strerror>`。
+pub fn mktemp_error(
+    locale: &mut ToolLocale,
+    template: &[u8],
+    errno: i32,
+) -> Result<Vec<Vec<u8>>, NeedTool> {
+    let text = locale.gettext("coreutils", b"failed to create directory via template %s")?;
+    let left = gettext_quote(locale, b"`")?;
+    let right = gettext_quote(locale, b"'")?;
+    let quoted = quoting::quote(template, &left, &right, &locale.codeset);
+    error_pieces(locale, b"mktemp", format(&text, &[&quoted]), errno)
+}
+
+/// `rm: cannot remove '<パス>': <strerror>`。
+pub fn rm_error(
+    locale: &mut ToolLocale,
+    path: &[u8],
+    errno: i32,
+) -> Result<Vec<Vec<u8>>, NeedTool> {
+    let text = locale.gettext("coreutils", b"cannot remove %s")?;
+    let quoted = quoting::quoteaf(path, &locale.codeset);
+    error_pieces(locale, b"rm", format(&text, &[&quoted]), errno)
+}
+
+/// `wc: 'standard input': <strerror>`(引数の無い `wc -c` の読み取りの失敗)。
+pub fn wc_error(locale: &mut ToolLocale, errno: i32) -> Result<Vec<Vec<u8>>, NeedTool> {
+    let name = locale.gettext("coreutils", b"standard input")?;
+    // quotef: シェルの特別な字を含むときだけ `'…'` で囲む(訳の「標準入力」は囲まない。ASCII へ変えた `????` は囲む)。
+    let shown = if name.iter().any(|b| matches!(b, b' ' | b'?')) {
+        quoting::quoteaf(&name, &locale.codeset)
+    } else {
+        name
+    };
+    error_pieces(locale, b"wc", shown, errno)
 }
 
 /// 道具の 1 回の実行(引数は `argv[1..]`)。

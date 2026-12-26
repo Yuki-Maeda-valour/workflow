@@ -401,3 +401,73 @@ pub(crate) fn snapshot_input(
         _ => Ok(SnapshotInput::Patterns(PatternInput::NotList)),
     }
 }
+
+/// The top-level view of a constructed document for the frontmatter cross check.
+pub(super) enum HostRoot {
+    /// The document is empty or its value is None.
+    Empty,
+    NotMapping,
+    /// Every key in dictionary insertion order (duplicates kept). `None` marks a key that is not a string.
+    /// The value is the last one stored under the requested key.
+    Mapping {
+        keys: Vec<Option<CodepointString>>,
+        value: Option<HostValue>,
+    },
+}
+pub(super) enum HostValue {
+    Null,
+    Text(CodepointString),
+    /// `None` marks an item that is not a string.
+    List(Vec<Option<CodepointString>>),
+    Other,
+}
+/// Construct the document exactly like `yaml.safe_load` and read one key of the top-level mapping.
+/// Purpose-specific like `snapshot_input`; the loop-state adapters above remain unchanged.
+pub(super) fn host_root(
+    graph: &mut Graph,
+    limit: LegacyIntLimit,
+    context: super::legacy_recursion::LegacyRecursionContext,
+    wanted: &str,
+) -> Result<HostRoot, ()> {
+    if graph.nodes.is_empty() {
+        return Ok(HostRoot::Empty);
+    }
+    let mut c = Constructor {
+        values: vec![None; graph.nodes.len()],
+        graph,
+        pending: VecDeque::new(),
+        limit,
+        recursion: Some(context),
+        snapshot: None,
+        scalar_frames: 10,
+    };
+    c.ensure(0, context.entry_depth + 5)?;
+    c.finish()?;
+    match &c.values[0] {
+        Some(Value::Null) => return Ok(HostRoot::Empty),
+        Some(Value::Map(_)) => {}
+        _ => return Ok(HostRoot::NotMapping),
+    }
+    let text = |id: usize| match &c.values[id] {
+        Some(Value::Text(text)) => Some(text.clone()),
+        _ => None,
+    };
+    let mut keys = Vec::new();
+    let mut value = None;
+    // The mapping node already holds the merged order that the constructor used.
+    for &(key, id) in c.mapping(0)?.borrow().iter() {
+        let key = text(key);
+        if key.as_ref().is_some_and(|k| scalar::equals(&k.0, wanted)) {
+            value = Some(match &c.values[id] {
+                Some(Value::Null) => HostValue::Null,
+                Some(Value::Text(text)) => HostValue::Text(text.clone()),
+                Some(Value::List(items)) => {
+                    HostValue::List(items.iter().map(|item| item.and_then(text)).collect())
+                }
+                _ => HostValue::Other,
+            });
+        }
+        keys.push(key);
+    }
+    Ok(HostRoot::Mapping { keys, value })
+}

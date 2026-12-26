@@ -1,0 +1,8 @@
+{
+ "name": "q2-cleanup-status",
+ "group": "書き込みの故障",
+ "about": "`cleanup` の `rm` の失敗を無視して、元の終了値で終わる",
+ "file": "native/crates/cli/src/commands/implement_agent/shell.rs",
+ "old": "self.after(sites::CLEANUP_RM, status == 0, status)?;",
+ "new": "self.after(sites::CLEANUP_RM, true, status)?;"
+}

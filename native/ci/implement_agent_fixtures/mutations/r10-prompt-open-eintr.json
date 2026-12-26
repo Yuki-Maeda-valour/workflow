@@ -1,0 +1,8 @@
+{
+ "name": "r10-prompt-open-eintr",
+ "group": "中止の信号",
+ "about": "プロンプトの FIFO を待つ間の信号で、`open` をやり直さずに失敗にする",
+ "file": "native/crates/cli/src/commands/implement_agent/record.rs",
+ "old": "Err(error) if error.raw_os_error() == Some(os::errno::EINTR) => {}\n            other => break other,",
+ "new": "other => break other,"
+}

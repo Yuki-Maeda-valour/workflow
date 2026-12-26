@@ -4353,7 +4353,7 @@ class S2EConnectionTests(TempCase):
 
 
 class R4HConnectionTests(TempCase):
-    """R4H-1(#550)の検査入口 r4h_contract の CI への接続。比較は別のジョブ r4h・r4h-universal で流す
+    """R4H-1(#550)・R4H-2(#548)・R4H-3(#549)の検査入口 r4h_contract の CI への接続。比較は別のジョブ r4h・r4h-universal で流す
     (2026-11-12 12:59 の決定)。build に足したのは、example のビルドと単体検査だけ。比較は #516 の形で 1 回目のビルドだけ。"""
 
     UNIT = ["cargo", "test", "--locked", "-p", "dev-workflow-cli", "--example", "r4h_contract", "--", "--skip", "environment_guard::"]
@@ -4386,15 +4386,66 @@ class R4HConnectionTests(TempCase):
             with self.assertRaises(subprocess.CalledProcessError):
                 build.r4h_probe(fixture)
 
+    def test_probe_runs_r4h2_then_r4h3_then_r4h1_with_their_self_checks(self):
+        # R4H-2(#548)→ R4H-3(#549)→ R4H-1 の順。比較器自身の検査・組・固定の件数を省く引数は渡さない。
+        fixture = self.root / "r4h_contract"
+        first, second = ([sys.executable, "-B", source_hash.ROOT / f"native/ci/{name}", "--fixture", fixture] for name in ("check_r4h2.py", "check_r4h3.py"))
+        for system in ("Linux", "Darwin"):
+            with self.subTest(system=system), mock.patch.object(build.platform, "system", return_value=system), mock.patch.object(build, "run") as run:
+                build.r4h_probe(fixture)
+            self.assertEqual(len(run.call_args_list), 3)
+            self.assertEqual(run.call_args_list[0], mock.call(first, timeout=build.R4H2_TIMEOUT))
+            self.assertEqual(run.call_args_list[1], mock.call(second, timeout=build.R4H3_TIMEOUT))
+            self.assertEqual(run.call_args_list[2].args[0][2], source_hash.ROOT / "native/ci/check_r4h.py")
+
+    def test_any_comparison_failure_is_fatal(self):
+        fixture = self.root / "r4h_contract"
+        order = ["check_r4h2.py", "check_r4h3.py", "check_r4h.py"]
+        for failing in order:
+            for error in (subprocess.CalledProcessError(1, failing), subprocess.TimeoutExpired(failing, 1)):
+                started = []
+
+                def run(args, **kwargs):
+                    started.append(Path(args[2]).name)
+                    if started[-1] == failing:
+                        raise error
+                with self.subTest(failing=failing, error=error), mock.patch.object(build, "run", side_effect=run), self.assertRaises(type(error)):
+                    build.r4h_probe(fixture)
+                self.assertEqual(started, order[:order.index(failing) + 1])
+
+    def test_r4h2_comparator_keeps_its_deadline_self_checks_and_ending(self):
+        source = (source_hash.ROOT / "native/ci/check_r4h2.py").read_text(encoding="utf-8")
+        self.assertEqual(build.R4H2_TIMEOUT, 4 * 60)
+        self.assertIn("INNER_TIMEOUT = 220\n", source)
+        self.assertLess(220, build.R4H2_TIMEOUT)
+        self.assertIn("'R4H-2: 合格' if fixed", source)
+        # 比較器に、自身の検査を省く引数は無い。
+        self.assertNotIn("selftest", source)
+        self.assertIn("else run_self_checks()", source)
+
+    def test_r4h3_comparator_keeps_its_deadline_self_checks_and_ending(self):
+        source = (source_hash.ROOT / "native/ci/check_r4h3.py").read_text(encoding="utf-8")
+        self.assertEqual(build.R4H3_TIMEOUT, 10 * 60)
+        self.assertIn("INNER_TIMEOUT = 570\n", source)
+        self.assertLess(570, build.R4H3_TIMEOUT)
+        self.assertIn("print('R4H-3: 合格')", source)
+        # 手元だけの引数と、Mac の経路の模擬は、合格にならない(終了 3)。CI の入口は、どちらも渡さない。
+        self.assertIn("SIMULATE = 'R4H3_SIMULATE_MAC'", source)
+        entry = (source_hash.ROOT / "native/ci/build.py").read_text(encoding="utf-8")
+        workflow = (source_hash.ROOT / ".github/workflows/native.yml").read_text(encoding="utf-8")
+        for name in ("R4H3_SIMULATE_MAC", "--only"):
+            self.assertNotIn(name, entry)
+            self.assertNotIn(name, workflow)
+
     def test_job_timeouts_leave_room_for_one_comparison_plus_preparation(self):
-        # 内側の上限 × 比較の回数(1 回。#516)+ 準備(5 分)< ジョブの上限。比較器の内側の上限も同じ 35 分。
-        inner = build.R4H_TIMEOUT / 60
-        self.assertEqual(build.R4H_TIMEOUT, 35 * 60)
+        # 内側の上限の和(R4H-2・R4H-3・R4H-1 を 1 回ずつ。#516)+ 準備(5 分)< ジョブの上限。R4H-1 の比較器の内側の上限も同じ 25 分。
+        inner = (build.R4H_TIMEOUT + build.R4H2_TIMEOUT + build.R4H3_TIMEOUT) / 60
+        self.assertEqual(build.R4H_TIMEOUT, 25 * 60)
         self.assertEqual(check_workflow.R4H_TIMEOUTS, {"r4h": 45, "r4h-universal": 45})
         for job in ("r4h", "r4h-universal"):
             self.assertLess(inner * 1 + 5, check_workflow.R4H_TIMEOUTS[job])
         source = (source_hash.ROOT / "native/ci/check_r4h.py").read_text(encoding="utf-8")
-        self.assertIn("INNER_TIMEOUT = 35 * 60", source)
+        self.assertIn("INNER_TIMEOUT = 25 * 60", source)
         self.assertIn("R4H-1: 合格", source)
 
     def test_prepare_allows_the_namespace_and_the_locale_on_linux_only(self):
@@ -4838,7 +4889,7 @@ class ImplementAgentConnectionTests(TempCase):
             with self.subTest(job=job):
                 inner = build.implement_agent_timeout(job)
                 self.assertGreater(inner, 0)
-                self.assertEqual((minutes, inner), (5, 120))
+                self.assertEqual((minutes, inner), {"implement-agent": (10, 420), "implement-agent-universal": (5, 120)}[job])
                 self.assertLess(inner + build.IMPLEMENT_AGENT_PREPARE_MINUTES * 60, minutes * 60)
         # 比較器には、そのジョブの内側の上限を渡す。
         self.call(build.implement_agent, "linux-x86_64", [])
@@ -4904,7 +4955,7 @@ class ImplementAgentConnectionTests(TempCase):
         self.call(build.implement_agent, "linux-x86_64", calls, missing=["strace"])
         self.assertIn(["sudo", "apt-get", "install", "-y", *build.IMPLEMENT_AGENT_LINUX_PACKAGES], calls)
         self.assertEqual(build.IMPLEMENT_AGENT_LINUX_PACKAGES,
-                         ("locales", "language-pack-ja", "language-pack-ja-base", "strace"))
+                         ("locales", "language-pack-ja", "language-pack-ja-base", "strace", "tzdata", "tzdata-legacy"))
         calls = []
         self.call(build.implement_agent, "linux-arm64", calls)
         self.assertFalse([call for call in calls if call[:1] == ["sudo"]])
@@ -4917,6 +4968,18 @@ class ImplementAgentConnectionTests(TempCase):
                 mock.patch.object(build, "implement_agent_missing", return_value=["cc"]), \
                 mock.patch.object(build, "run", side_effect=self.fake_run([])), self.assertRaises(ValueError):
             build.implement_agent("linux-x86_64", self.root / "downloads", self.root)
+
+    def test_missing_zone_data_is_reported(self):
+        # R4X-2: 時刻帯のデータ(tzdata・tzdata-legacy)が無ければ、足りないものに数えて包みを入れる。
+        missing_zone = "/usr/share/zoneinfo/right/Asia/Tokyo"
+        with mock.patch.object(build.shutil, "which", return_value="/usr/bin/x"), \
+                mock.patch.object(build.subprocess, "run", return_value=mock.Mock(stdout=b"ja_JP.utf8\n")), \
+                mock.patch.object(build.Path, "is_file", autospec=True, side_effect=lambda path: str(path) != missing_zone):
+            self.assertEqual(build.implement_agent_missing(), ["tzdata-legacy の時刻帯のデータ right/Asia/Tokyo"])
+        with mock.patch.object(build.shutil, "which", return_value="/usr/bin/x"), \
+                mock.patch.object(build.subprocess, "run", return_value=mock.Mock(stdout=b"ja_JP.utf8\n")), \
+                mock.patch.object(build.Path, "is_file", autospec=True, return_value=True):
+            self.assertEqual(build.implement_agent_missing(), [])
 
     def test_comparison_and_cmp_failures_are_fatal(self):
         for name in ("linux-x86_64", "macos-arm64"):
@@ -4971,7 +5034,8 @@ class ImplementAgentConnectionTests(TempCase):
                     self.assertEqual(build.main(), 1)
 
     def test_quality_runs_the_example_tests(self):
-        test = ["cargo", "test", "--locked", "-p", "dev-workflow-cli", "--example", "implement_agent_contract"]
+        test = ["cargo", "test", "--locked", "-p", "dev-workflow-cli", "--example", "implement_agent_contract", "--",
+                "--skip", "environment_guard::", "--skip", "host_check::"]
         with mock.patch.object(build, "build_environment", return_value={}), \
                 mock.patch.object(build, "run", side_effect=lambda args, *, env=None, capture=False: "" if capture else None) as run:
             build.quality("linux-x86_64", self.root)

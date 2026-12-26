@@ -2,22 +2,23 @@
 //!
 //! 引数の評価の順は旧版のまま(例: `same(a.host, parse_identity(a.identity), a.hash)` は `parse_identity` が先に止まる)。
 //! `--x=--` の値は旧版で空の list になり、その値のまま各関数へ渡る(`AttributeError`・`TypeError` などになる)。
-//! `grants`・`component-policy`・`init-sanitize` は、引数の解析の後に境界の印で止まる(検査専用の入口だけの動き。
-//! 旧版に無い終了コード 99)。
+//! `--allowed-tools=--` だけは、規則の無い空の文と同じに扱う(旧版の 2 つの切り方は、空の列でも空の文でも空の列を返す)。
 use super::args::{ArgValue, Command, Namespace, Parsed};
+use super::grants::{GrantsArgs, component_policy, grants};
 use super::identity::{identity, parse_identity, same};
+use super::policy::{ComponentPolicy, component_policy_output};
 use super::probe::probe_judge;
 use super::proof::{Digests, WriteArgs, load_proof, proof_match, proof_write};
 use super::py::{ctx, encode_strict, one_line, strict_json};
+use super::refuse::Refuse;
 use super::runtime::Cx;
+use super::sanitize::{read_bounded_stdin, sanitize_supervisor};
+use crate::commands::environment_guard::dispatch::HeldProcessHost;
 use crate::commands::environment_guard::error::PyException;
 use crate::commands::environment_guard::pyjson::{DumpOptions, Hooks, dumps, loads_str};
 use crate::commands::environment_guard::pystr::cps;
 use crate::commands::environment_guard::pyvalue::PyValue;
 use crate::commands::environment_guard::runtime::PyStream;
-
-/// 境界の印の終了コード。
-pub const BOUNDARY_EXIT: i64 = 99;
 
 fn arg_value(value: &ArgValue) -> PyValue {
     match value {
@@ -37,6 +38,29 @@ fn arg_list(ns: &Namespace, dest: &str) -> PyValue {
     PyValue::List(ns.many(dest).iter().map(arg_value).collect())
 }
 
+/// `a.allowed_tools`(値の列は、空の文にする)。
+fn allowed_tools(ns: &Namespace) -> Vec<Vec<u32>> {
+    let texts = ns.many("allowed_tools").iter().map(|value| match value {
+        ArgValue::Str(text) => text.as_codepoints().to_vec(),
+        ArgValue::EmptyList | ArgValue::Int(_) => Vec::new(),
+    });
+    texts.collect()
+}
+
+/// `component_policy(a.state, a.expect_sha256, a.allowed_tools)`。
+fn policy(ns: &Namespace, cx: &Cx<'_>) -> Result<ComponentPolicy, PyException> {
+    let (state, expected) = (arg(ns, "state"), arg(ns, "expect_sha256"));
+    component_policy(
+        cx,
+        &HeldProcessHost,
+        &state,
+        &expected,
+        &allowed_tools(ns),
+        2,
+    )
+    .map_err(Refuse::into_exception)
+}
+
 /// `json.dumps(value, sort_keys=True)` を `main` から。
 fn dumps_sorted(value: PyValue) -> Result<Vec<u32>, PyException> {
     dumps(&value, DumpOptions::SORT_KEY, ctx(2))
@@ -47,7 +71,6 @@ pub fn dispatch(
     parsed: &Parsed,
     cx: &Cx<'_>,
     stdout: &mut PyStream<'_>,
-    stderr: &mut PyStream<'_>,
 ) -> Result<i64, PyException> {
     let ns = &parsed.namespace;
     match parsed.command {
@@ -156,12 +179,30 @@ pub fn dispatch(
             let path = proof_write(cx, &args)?;
             cx.print(stdout, &path)?;
         }
-        Command::Grants | Command::ComponentPolicy | Command::InitSanitize => {
-            let mut line = cps("ERROR [r4h-1-boundary] ");
-            line.extend(cps(parsed.command.name()));
-            line.extend(cps(" の本体は R4H-2・R4H-3 で移す"));
-            cx.print(stderr, &line)?;
-            return Ok(BOUNDARY_EXIT);
+        Command::Grants => {
+            let args = GrantsArgs {
+                state: &arg(ns, "state"),
+                expected: &arg(ns, "expect_sha256"),
+                user_settings: &arg(ns, "user_settings"),
+                allowed_tools: &allowed_tools(ns),
+                classifier: ns.flag("classifier"),
+            };
+            let files = grants(cx, &HeldProcessHost, &args, 2).map_err(Refuse::into_exception)?;
+            // 旧版の `yaml=off` は PyYAML の無い機械だけの出力で、Rust はいつも照らし合わせる(2026-12-25 の決定)。
+            cx.print(stdout, &cps(&format!("files={files} yaml=on")))?;
+        }
+        Command::ComponentPolicy => {
+            let line = dumps_sorted(PyValue::Dict(component_policy_output(&policy(ns, cx)?)))?;
+            cx.print(stdout, &line)?;
+        }
+        Command::InitSanitize => {
+            // 標準入力は、方針の計算が通った後に読む。
+            let policy = policy(ns, cx)?;
+            let raw = read_bounded_stdin()?;
+            let clean = sanitize_supervisor(&raw, &policy.namespace.public_names, 2)
+                .map_err(Refuse::into_exception)?;
+            let line = dumps_sorted(PyValue::Dict(clean))?;
+            cx.print(stdout, &line)?;
         }
     }
     Ok(0)
@@ -189,8 +230,8 @@ mod tests {
         let (code, _) = {
             let mut stdout = PyStream::new(&mut out, StreamKind::Stdout, false, 4096, false);
             let mut stderr = PyStream::new(&mut err, StreamKind::Stderr, false, 4096, false);
-            run_main(&args, &cx, &mut stdout, &mut stderr, &mut |p, cx, o, e| {
-                dispatch(p, cx, o, e)
+            run_main(&args, &cx, &mut stdout, &mut stderr, &mut |p, cx, o, _| {
+                dispatch(p, cx, o)
             })
         };
         Run {
@@ -206,48 +247,127 @@ mod tests {
         run_with(&Fixed, &env, &args)
     }
 
-    #[test]
-    fn the_three_later_commands_stop_at_the_boundary() {
-        let _serial = serial();
-        let zero = "0".repeat(64);
-        for (name, args) in [
-            (
-                "grants",
-                vec![
-                    "grants",
-                    "--state",
-                    "/s",
-                    "--expect-sha256",
-                    &zero,
-                    "--user-settings",
-                    "/u",
-                ],
-            ),
-            (
-                "component-policy",
-                vec![
-                    "component-policy",
-                    "--state",
-                    "/s",
-                    "--expect-sha256",
-                    &zero,
-                ],
-            ),
-            (
-                "init-sanitize",
-                vec!["init-sanitize", "--state", "/s", "--expect-sha256", &zero],
-            ),
-        ] {
+    /// 3 コマンドの、控えと引数の値を渡した結果(標準エラーと、終了 20)。
+    fn later_commands(options: &[&str]) -> [String; 3] {
+        ["grants", "component-policy", "init-sanitize"].map(|name| {
+            let mut args = vec![name];
+            args.extend(options);
+            if name == "grants" {
+                args.push("--user-settings=/u");
+            }
             let result = run(&args);
-            assert_eq!(result.code, 99);
-            assert_eq!(result.stdout, "");
+            assert_eq!((result.code, result.stdout.as_str()), (20, ""), "{args:?}");
+            let line = result.stderr.strip_prefix("ERROR [host-check] ").unwrap();
+            line.trim_end().to_owned()
+        })
+    }
+
+    #[test]
+    fn the_three_later_commands_run_their_bodies() {
+        let _serial = serial();
+        let zero = format!("--expect-sha256={}", "0".repeat(64));
+        let every = |line: &str| [(); 3].map(|()| line.to_owned());
+        assert_eq!(
+            later_commands(&["--state=/s", &zero]),
+            every(
+                "検査を完了できない(FileNotFoundError: [Errno 2] No such file or directory: 's')"
+            )
+        );
+        // 空の列になる値は、旧版の検査の順のまま止まる(ハッシュ値の形が、パスより先)。
+        assert_eq!(
+            later_commands(&["--state=--", &zero]),
+            every("絶対パスが必要")
+        );
+        for state in ["--state=/s", "--state=--"] {
             assert_eq!(
-                result.stderr,
-                format!("ERROR [r4h-1-boundary] {name} の本体は R4H-2・R4H-3 で移す\n")
+                later_commands(&[state, "--expect-sha256=--"]),
+                every("環境の控えの保持値が必要")
             );
         }
-        // 引数の誤りは境界の前に止まる。
+        // 引数の誤りは本体の前に止まる。
         assert_eq!(run(&["grants"]).code, 2);
+        // 控えとコピーがそろえば、`grants` は設定の、ほかの 2 つは部品の reader まで進む。
+        let scratch = Scratch::new("dispatch-later");
+        let sha256 = super::super::py::sha256_hex;
+        let copy = b"x";
+        std::fs::write(scratch.path("environment-guard.py"), copy).unwrap();
+        let state = format!(
+            r#"{{"version": 3, "entries": {{}}, "host_settings": [], "guard_sha256": "{}"}}"#,
+            sha256(copy)
+        );
+        std::fs::write(scratch.path("environment.json"), &state).unwrap();
+        let path = scratch.path("environment.json");
+        let path = format!("--state={}", path.to_str().unwrap());
+        let sha = format!("--expect-sha256={}", sha256(state.as_bytes()));
+        for tools in ["--allowed-tools=--", "--allowed-tools=Read(a)"] {
+            assert_eq!(
+                later_commands(&[&path, &sha, tools]),
+                [
+                    "host-settings の reader を検査できない",
+                    "component の保持 reader を検査できない",
+                    "component の保持 reader を検査できない",
+                ]
+            );
+        }
+    }
+
+    #[test]
+    fn an_empty_list_of_allowed_tools_is_the_same_as_an_empty_text() {
+        let parse = |args: &[&str]| {
+            let args: Vec<Vec<u32>> = args.iter().map(|a| cps(a)).collect();
+            super::super::args::parse_args(&args, &Default::default()).unwrap()
+        };
+        let parsed = parse(&["component-policy", "--state=/s", "--expect-sha256=x"]);
+        assert!(allowed_tools(&parsed.namespace).is_empty());
+        let parsed = parse(&[
+            "component-policy",
+            "--state=/s",
+            "--expect-sha256=x",
+            "--allowed-tools=--",
+            "--allowed-tools=Read(a)",
+        ]);
+        assert_eq!(allowed_tools(&parsed.namespace), [vec![], cps("Read(a)")]);
+    }
+
+    /// 控えの項目に 3 つ目の値が無いとき。コマンドからは、先に走る控えの照合が止めるので届かない。旧版の `main` が
+    /// 捕まえない型なので、見出しと最後の行だけを出して、終了 1 になる。
+    #[test]
+    fn an_index_error_is_not_caught() {
+        let _serial = serial();
+        let scratch = Scratch::new("dispatch-index");
+        std::fs::write(scratch.path("a.md"), b"x").unwrap();
+        let copy = scratch.0.to_str().unwrap();
+        let held = format!(r#"{{"copy": "{copy}", "entries": {{"plugin/a.md": ["file", 420]}}}}"#);
+        let held = loads_str(&cps(&held), Hooks::None, ctx(2)).unwrap();
+        let env = plain_env();
+        let cx = Cx {
+            inject: &Fixed,
+            env: &env,
+        };
+        let args = [
+            "grants",
+            "--state=/s",
+            "--expect-sha256=x",
+            "--user-settings=/u",
+        ];
+        let args: Vec<Vec<u32>> = args.iter().map(|a| cps(a)).collect();
+        let (mut out, mut err) = (Vec::new(), Vec::new());
+        let code = {
+            let mut stdout = PyStream::new(&mut out, StreamKind::Stdout, false, 4096, false);
+            let mut stderr = PyStream::new(&mut err, StreamKind::Stderr, false, 4096, false);
+            let mut body = |_: &Parsed, cx: &Cx<'_>, _: &mut PyStream<'_>, _: &mut PyStream<'_>| {
+                let held = held.as_dict().unwrap();
+                super::super::grants::judge_components(cx, held, Vec::new(), &[], false, 3)
+                    .map(|_| 0)
+                    .map_err(Refuse::into_exception)
+            };
+            run_main(&args, &cx, &mut stdout, &mut stderr, &mut body).0
+        };
+        assert_eq!((code, out.as_slice()), (1, &b""[..]));
+        assert_eq!(
+            String::from_utf8(err).unwrap(),
+            "Traceback (most recent call last):\nIndexError: list index out of range\n"
+        );
     }
 
     #[test]
