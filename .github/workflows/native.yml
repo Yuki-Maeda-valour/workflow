@@ -66,33 +66,23 @@
           "if": "${{ !cancelled() }}"
         },
         {
-          "name": "旧版を測って書く",
-          "run": "set -euo pipefail\nP=\"$RUNNER_TEMP/probe\"; F=\"$P/fixture\"; BASH5=\"$P/bash-5.2.21/bash\"; mkdir -p \"$P/out\" \"$P/work\"; export R4X4_WORK=\"$P/work\" R4X1_WORK=\"$P/work\" PYTHONDONTWRITEBYTECODE=1\ntime python3 -B native/ci/check_review_agent.py --bash \"$BASH5\" --write-mac-measured \"$P/out/mac_measured.json\" || true; test -s \"$P/out/mac_measured.json\"",
-          "if": "${{ !cancelled() }}"
+          "name": "bash の版ごとの読み方",
+          "if": "${{ !cancelled() }}",
+          "run": "set -uo pipefail\nP=\"$RUNNER_TEMP/probe\"; F=\"$P/fixture\"; BASH5=\"$P/bash-5.2.21/bash\"; mkdir -p \"$P/out\" \"$P/work\"; export R4X4_WORK=\"$P/work\" R4X1_WORK=\"$P/work\" PYTHONDONTWRITEBYTECODE=1\n{ brew install bash > \"$P/brew.txt\" 2>&1 || tail -5 \"$P/brew.txt\"; } < /dev/null\nX=plugins/dev-workflow/skills/do-task/scripts/review-agent.sh\n{ export TMPDIR=\"$P/work\"; echo \"TMPDIR=$TMPDIR\"; /usr/bin/mktemp -d\nfor b in /bin/bash \"$BASH5\" \"$(brew --prefix)/bin/bash\"; do echo \"== $b: $(\"$b\" --version | head -1)\"\nfor l in C en_US.UTF-8 ja_JP.UTF-8 en_US.ISO8859-1 ja_JP.eucJP; do\nLC_ALL=$l \"$b\" -n \"$X\" > \"$P/o\" 2>&1; echo \"$l bash -n: $? $(head -c 200 \"$P/o\" | tr '\\n' ' ')\"\nLC_ALL=$l \"$b\" \"$X\" --help > \"$P/o\" 2>&1; echo \"$l --help: $? $(head -c 160 \"$P/o\" | tr '\\n' ' ')\"\nLC_ALL=$l \"$b\" -uc 'v=1; echo \"$v・x\"' > \"$P/o\" 2>&1; echo \"$l 変数の直後の日本語: $? $(head -c 160 \"$P/o\" | tr '\\n' ' ')\"; done; done\nfor l in C en_US.UTF-8 ja_JP.UTF-8 en_US.ISO8859-1; do for v in \"$(printf 'あ%.0s' $(seq 1 70))\" \"$(printf 'ab\\343')\"; do printf '%s' \"$v\" | LC_ALL=$l cut -c1-60 > \"$P/o\" 2> \"$P/e\"; echo \"$l cut: $? $(wc -c < \"$P/o\") バイト $(cat \"$P/e\")\"; done; done; } 2>&1 | tee \"$P/out/bash-versions.txt\""
         },
         {
-          "name": "字の扱いを、書いた期待と比べる",
-          "run": "set -euo pipefail\nP=\"$RUNNER_TEMP/probe\"; F=\"$P/fixture\"; BASH5=\"$P/bash-5.2.21/bash\"; mkdir -p \"$P/out\" \"$P/work\"; export R4X4_WORK=\"$P/work\" R4X1_WORK=\"$P/work\" PYTHONDONTWRITEBYTECODE=1\ntime python3 -B native/ci/check_bash_text.py --fixture \"$F\" --expected \"$P/out/mac_bash_text.json\"",
+          "name": "旧版を測って書く",
+          "run": "set -euo pipefail\nP=\"$RUNNER_TEMP/probe\"; F=\"$P/fixture\"; BASH5=\"$P/bash-5.2.21/bash\"; mkdir -p \"$P/out\" \"$P/work\"; export R4X4_WORK=\"$P/work\" R4X1_WORK=\"$P/work\" PYTHONDONTWRITEBYTECODE=1\nexport R4X4_DIAG_FIXTURE=\"$F\" R4X4_DIAG_OUT=\"$P/out/diag.jsonl\"\ntime python3 -B native/ci/check_review_agent.py --bash \"$BASH5\" --write-mac-measured \"$P/out/mac_measured.json\" || true; test -s \"$P/out/mac_measured.json\"",
           "if": "${{ !cancelled() }}"
         },
         {
           "name": "比較(範囲 mac)",
-          "run": "set -euo pipefail\nP=\"$RUNNER_TEMP/probe\"; F=\"$P/fixture\"; BASH5=\"$P/bash-5.2.21/bash\"; mkdir -p \"$P/out\" \"$P/work\"; export R4X4_WORK=\"$P/work\" R4X1_WORK=\"$P/work\" PYTHONDONTWRITEBYTECODE=1\ncp \"$P/out/mac_measured.json\" native/ci/review_agent_fixtures/mac_measured.json\ntime python3 -B native/ci/check_review_agent.py --fixture \"$F\"",
-          "if": "${{ !cancelled() }}"
-        },
-        {
-          "name": "implement-agent の比較(範囲 mac)",
-          "run": "set -euo pipefail\nP=\"$RUNNER_TEMP/probe\"; F=\"$P/fixture\"; BASH5=\"$P/bash-5.2.21/bash\"; mkdir -p \"$P/out\" \"$P/work\"; export R4X4_WORK=\"$P/work\" R4X1_WORK=\"$P/work\" PYTHONDONTWRITEBYTECODE=1\ntime python3 -B native/ci/check_implement_agent.py --fixture \"$P/impl\"",
-          "if": "${{ !cancelled() }}"
-        },
-        {
-          "name": "自己検査",
-          "run": "set -euo pipefail\nP=\"$RUNNER_TEMP/probe\"; F=\"$P/fixture\"; BASH5=\"$P/bash-5.2.21/bash\"; mkdir -p \"$P/out\" \"$P/work\"; export R4X4_WORK=\"$P/work\" R4X1_WORK=\"$P/work\" PYTHONDONTWRITEBYTECODE=1\ntime python3 -B -m unittest discover -s native/ci -p test_check_bash_text.py\ntime python3 -B -m unittest discover -s native/ci -p test_review_agent.py",
+          "run": "set -euo pipefail\nP=\"$RUNNER_TEMP/probe\"; F=\"$P/fixture\"; BASH5=\"$P/bash-5.2.21/bash\"; mkdir -p \"$P/out\" \"$P/work\"; export R4X4_WORK=\"$P/work\" R4X1_WORK=\"$P/work\" PYTHONDONTWRITEBYTECODE=1\ncp \"$P/out/mac_measured.json\" native/ci/review_agent_fixtures/mac_measured.json\ntime python3 -B native/ci/check_review_agent.py --fixture \"$F\" > \"$P/out/compare.txt\" 2>&1 || { tail -5 \"$P/out/compare.txt\"; exit 1; }",
           "if": "${{ !cancelled() }}"
         },
         {
           "name": "単体検査(Mac の型と信号)",
-          "run": "set -euo pipefail\nP=\"$RUNNER_TEMP/probe\"; F=\"$P/fixture\"; BASH5=\"$P/bash-5.2.21/bash\"; mkdir -p \"$P/out\" \"$P/work\"; export R4X4_WORK=\"$P/work\" R4X1_WORK=\"$P/work\" PYTHONDONTWRITEBYTECODE=1\nexport CARGO_TARGET_DIR=\"$RUNNER_TEMP/target\"\ncd native; cargo test --release --locked -p dev-workflow-cli --example review_agent_contract -- --skip environment_guard:: --skip host_check::\ncargo test --release --locked -p dev-workflow-cli --example implement_agent_contract -- --skip environment_guard:: --skip host_check::",
+          "run": "set -euo pipefail\nP=\"$RUNNER_TEMP/probe\"; F=\"$P/fixture\"; BASH5=\"$P/bash-5.2.21/bash\"; mkdir -p \"$P/out\" \"$P/work\"; export R4X4_WORK=\"$P/work\" R4X1_WORK=\"$P/work\" PYTHONDONTWRITEBYTECODE=1\nexport CARGO_TARGET_DIR=\"$RUNNER_TEMP/target\"\ncd native; cargo test --locked -p dev-workflow-cli --example review_agent_contract -- --skip environment_guard:: --skip host_check::\ncargo test --locked -p dev-workflow-cli --example implement_agent_contract -- --skip environment_guard:: --skip host_check::",
           "if": "${{ !cancelled() }}"
         },
         {

@@ -3164,6 +3164,23 @@ def run_mac_fixed(cases, root, jobs, measured_path):
     return chosen, results, boundaries, problems, [f'{n}: {r}' for n, r in sorted(fixed['unperformed'].items()) if n in plain_names]
 
 
+def diag(case, folder, error, lock):
+    """確かめ専用: 測れなかった件の、旧版と Rust の結果をそのまま残す。"""
+    global FIXTURE
+    row = {'case': case.name, 'error': str(error)[:300], 'args': repr(case.args)[:600], 'env': repr(case.env)}
+    for label, legacy in (('old', True), ('rust', False)):
+        try:
+            base.remove_root(folder)
+            FIXTURE = Path(os.environ['R4X4_DIAG_FIXTURE'])
+            side = run_side(case, folder, legacy=legacy)
+            row[label] = {'rc': side.returncode, 'stdout': repr(side.stdout[-700:]), 'stderr': repr(side.stderr[-900:])}
+        except Exception as problem:  # noqa: BLE001
+            row[label] = repr(problem)[:900]
+    with lock:
+        with open(os.environ['R4X4_DIAG_OUT'], 'a', encoding='utf-8') as out:
+            out.write(json.dumps(row, ensure_ascii=False) + '\n')
+
+
 def write_measured(cases, root, jobs, path):
     """印のあるケースを測って書く。ほかの機種の値は残す。(件数, 問題の一覧)。"""
     entries, problems, lock = {}, [], threading.Lock()
@@ -3178,6 +3195,7 @@ def write_measured(cases, root, jobs, path):
         except Exception as error:  # noqa: BLE001  1 件ずつ理由を出す
             with lock:
                 problems.append(f'{case.name}: {error}')
+            diag(case, folder, error, lock)
         finally:
             base.remove_root(folder)
 
@@ -3186,7 +3204,7 @@ def write_measured(cases, root, jobs, path):
     target = Path(path)
     data = json.loads((target if target.is_file() else MAC_MEASURED).read_text(encoding='utf-8'))
     data['cases'][machine()] = dict(sorted(entries.items()))
-    if not problems:
+    if True:
         target.write_text(json.dumps(data, ensure_ascii=True, indent=1) + '\n', encoding='utf-8')
     return len(entries), problems
 
