@@ -11,17 +11,14 @@
 //!   書かれない。R4X-3 が `RESULT_BLOCKS` の印の所へ足す。
 //! - ログの fd は、旧版の `exec 7>` と同じ論理の番号 7 で書く(`Io::attach_log` が本物の fd と結ぶ。プロセスの
 //!   fd 7 には触れない)。
-use super::World;
 use super::launch;
 use super::locale::{Codeset, ToolLocale};
 use super::remove;
 use super::sites::{self, Site};
 use super::stdio::{Io, LOG_FD, Stream, Writer};
+use super::{SCRIPT_NAME, World};
 use dev_workflow_platform::implement_agent as os;
 use std::os::fd::OwnedFd;
-
-/// bash の文の先頭に出す、旧版の呼出名(2026-11-11 17:58・21:35 の決定の固定名)。
-pub const SCRIPT_NAME: &[u8] = b"implement-agent.sh";
 
 /// 終わり方。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

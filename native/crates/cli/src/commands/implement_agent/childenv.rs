@@ -12,7 +12,7 @@
 //!   値が旧版の置き場所や python3 の場所で決まる `LOG_SWAP_PY` は、2026-11-12 14:24 の決定のとおり、
 //!   受け継いだ値をそのまま渡す。
 //! - bash は、子の環境に `_=<起動したパス>` を足す。一時的な代入(352 行の `LC_ALL=C`)は、その子にだけ渡す。
-use super::paths;
+use super::{ARRAYS, paths};
 use dev_workflow_platform::implement_agent::Cwd;
 
 /// 基準の bash の版(00:35 の決定)。
@@ -37,9 +37,6 @@ const NOT_PASSED: &[&str] = &[
     "POSIXLY_CORRECT",
     "CDPATH",
 ];
-
-/// 旧版が配列にする名前(bash は配列を渡さない)。
-const ARRAYS: &[&str] = &["CMD", "WRITE_TOKENS", "PROBE_TOKENS"];
 
 /// 値が旧版の置き場所か python3 の場所で決まる名前(2026-11-12 14:24 の決定)。受け継いだ値を
 /// そのまま子へ渡す(受け継いでいなければ渡さない)。

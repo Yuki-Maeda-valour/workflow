@@ -4,9 +4,9 @@
 //! 置き場は外部の書き込み範囲の中にあるので、検査と操作の間に差し替えられうる。旧版は、実際に `cd` したフォルダ
 //! から相対の名前で作り・開く。Rust も、固定したフォルダ(platform の `Cwd`)から相対の名前で操作し、検査と操作の
 //! 順を旧版と同じにする(順を変えると、差し替えたときの結果が変わる)。
-use super::Context;
 use super::shell::{Exit, Flow, Point, Shell};
 use super::sites;
+use super::{Context, LOG_PREFIX};
 use super::{paths, state};
 use dev_workflow_platform::implement_agent as os;
 use std::os::fd::AsFd;
@@ -247,7 +247,7 @@ fn default_name(shell: &mut Shell, context: &Context) -> Flow<Vec<u8>> {
     loop {
         shell.world.extra.set("iter", number.to_string().as_bytes());
         let name = [
-            b"implementer-",
+            LOG_PREFIX,
             runner.as_slice(),
             format!("-iter{number}.md").as_bytes(),
         ]

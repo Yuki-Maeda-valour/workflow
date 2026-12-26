@@ -73,6 +73,14 @@ use dev_workflow_platform::implement_agent as os;
 use shell::{Exit, Flow, Point, Shell, StopHook};
 use std::ffi::OsString;
 
+// 旧版のスクリプトごとに違う値。部品(`shell`・`childenv`・`log_place`)は `super::` から読む。
+/// bash の文の先頭に出す、旧版の呼出名(2026-11-11 17:58・21:35 の決定の固定名)。
+pub const SCRIPT_NAME: &[u8] = b"implement-agent.sh";
+/// 旧版が配列にする名前(bash は配列を渡さない)。
+pub const ARRAYS: &[&str] = &["CMD", "WRITE_TOKENS", "PROBE_TOKENS"];
+/// 既定名のログの先頭。
+pub const LOG_PREFIX: &[u8] = b"implementer-";
+
 /// errno の文(R4R の `errno_text`。Linux は glibc 2.39 の生成した表、Mac は libSystem)。
 pub fn strerror(number: i32) -> String {
     super::restore_taskmd::errno_text::strerror(number)
