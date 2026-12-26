@@ -45,7 +45,7 @@ impl Take<'_> {
     }
 
     /// `resolve_future_path`(`RP` に入れる)。
-    fn resolve_future_path(&mut self, target: &[u8]) -> Option<Vec<u8>> {
+    pub fn resolve_future_path(&mut self, target: &[u8]) -> Option<Vec<u8>> {
         // local p="$1" rest="" base
         self.vars.enter();
         self.vars.local_set("p", target);

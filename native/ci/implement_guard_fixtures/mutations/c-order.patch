@@ -1,0 +1,20 @@
+--- a/native/crates/cli/src/commands/implement_guard/hooks_config.rs
++++ b/native/crates/cli/src/commands/implement_guard/hooks_config.rs
+@@ -141,12 +141,12 @@
+         let new = filter_rows(&read_lines(&raw), META_KEYS);
+         if !self.g.fs_config_changed {
+             self.shell.tool_point("cmp-fsmeta")?;
++            if !self.check_context_plan()? {
++                let changed = self.origin_changed_field();
++                self.add_change("config", &changed);
++                return Err(self.incomparable("config-changed"));
++            }
+             if old == new {
+-                if !self.check_context_plan()? {
+-                    let changed = self.origin_changed_field();
+-                    self.add_change("config", &changed);
+-                    return Err(self.incomparable("config-changed"));
+-                }
+                 self.vars.leave();
+                 return Ok(());
+             }

@@ -1,0 +1,14 @@
+--- a/native/crates/cli/src/commands/implement_guard/config_origins/verify.rs
++++ b/native/crates/cli/src/commands/implement_guard/config_origins/verify.rs
+@@ -187,7 +187,10 @@
+         self.config.expected = lines.into();
+         let result = self.verify_config_origins();
+         self.config.expected.clear();
+-        result
++        result.map(|found| match found {
++            Origins::Changed => Origins::Same,
++            other => other,
++        })
+     }
+ 
+     /// `verify_config_origins` :1908-1935。FD 4 の残りの行は `State::expected`(歩きも同じ列から読む)。

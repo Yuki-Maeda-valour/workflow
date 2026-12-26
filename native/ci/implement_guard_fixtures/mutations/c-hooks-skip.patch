@@ -1,0 +1,12 @@
+--- a/native/crates/cli/src/commands/implement_guard/hooks_config.rs
++++ b/native/crates/cli/src/commands/implement_guard/hooks_config.rs
+@@ -152,6 +152,9 @@
+             }
+         }
+         self.diff_fs_meta(&old, &new)?;
++        if self.g.fs_hooks_changed && !self.g.fs_config_changed {
++            return Ok(());
++        }
+         if self.g.fs_hooks_changed {
+             return Err(self.incomparable_with(
+                 sites::HOOKS_CONFIG_HOOKS,

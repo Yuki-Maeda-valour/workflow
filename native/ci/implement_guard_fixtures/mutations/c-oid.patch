@@ -1,0 +1,11 @@
+--- a/native/crates/cli/src/commands/implement_guard/config_origins/context.rs
++++ b/native/crates/cli/src/commands/implement_guard/config_origins/context.rs
+@@ -689,7 +689,7 @@
+         let size: u64;
+         let hash: Vec<u8>;
+         if source == b"blob" {
+-            if self.config.select_compare && (oldsource != b"blob" || oldoid != oid) {
++            if self.config.select_compare && oldsource != b"blob" {
+                 self.set_origin_changed([ctx.wt.as_slice(), b"/.gitmodules"].concat());
+                 return Ok(false);
+             }

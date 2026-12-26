@@ -1,0 +1,150 @@
+{
+ "groups": {
+  "A 同じ": {
+   "cases": 24,
+   "reads": 96,
+   "skipped": {
+    "compare": 0,
+    "config-check": 0
+   }
+  },
+  "B 設定の違い": {
+   "cases": 38,
+   "reads": 152,
+   "skipped": {
+    "compare": 76,
+    "config-check": 76
+   }
+  },
+  "C 許す違い": {
+   "cases": 17,
+   "reads": 68,
+   "skipped": {
+    "compare": 12,
+    "config-check": 12
+   }
+  },
+  "D hooks の違い": {
+   "cases": 26,
+   "reads": 104,
+   "skipped": {
+    "compare": 48,
+    "config-check": 10
+   }
+  },
+  "E 使用先の違い": {
+   "cases": 24,
+   "reads": 96,
+   "skipped": {
+    "compare": 6,
+    "config-check": 6
+   }
+  },
+  "F 記録の形": {
+   "cases": 120,
+   "reads": 480,
+   "skipped": {
+    "compare": 162,
+    "config-check": 136
+   }
+  },
+  "H 信号": {
+   "cases": 24,
+   "reads": 126,
+   "skipped": {
+    "compare": 0,
+    "config-check": 0
+   }
+  },
+  "H 出力の故障": {
+   "cases": 60,
+   "reads": 120,
+   "skipped": {
+    "compare": 8,
+    "config-check": 8
+   }
+  },
+  "H 子の環境": {
+   "cases": 13,
+   "reads": 50,
+   "skipped": {
+    "compare": 2,
+    "config-check": 0
+   }
+  },
+  "H 起動の状態": {
+   "cases": 24,
+   "reads": 96,
+   "skipped": {
+    "compare": 24,
+    "config-check": 0
+   }
+  },
+  "I 予算": {
+   "cases": 5,
+   "reads": 88,
+   "skipped": {
+    "compare": 0,
+    "config-check": 0
+   }
+  },
+  "K 計画だけが変わる": {
+   "cases": 7,
+   "reads": 28,
+   "skipped": {
+    "compare": 0,
+    "config-check": 0
+   }
+  }
+ },
+ "lists": {
+  "A 同じ": {
+   "count": 24,
+   "labels_sha256": "a3191697cc511e33b8873a9e0bf0854e460786b202a639788cdc2359afa6ae49"
+  },
+  "B 設定の違い": {
+   "count": 38,
+   "labels_sha256": "fd3a02b0c4f9481be8827471c23961394b55a040456ecdd3e363a146ee83c3ae"
+  },
+  "C 許す違い": {
+   "count": 17,
+   "labels_sha256": "f85cfcb0f402ba4b6a408422d00b5e86c6a4095db8944f8b308a1f0caedc0e3c"
+  },
+  "D hooks の違い": {
+   "count": 26,
+   "labels_sha256": "8172ad3f0301989371fa6ff330200f4e3d17a80d953724dc5e4884cb4d6d91a1"
+  },
+  "E 使用先の違い": {
+   "count": 24,
+   "labels_sha256": "15e8a3116c51a6f353abc5f6c7f526afb1741295601f0966acb23e6d29dff12f"
+  },
+  "F 記録の形": {
+   "count": 120,
+   "labels_sha256": "eeb1b4545e6c489e8eb79877db5b04464fa1f4058249dc73d84d734d33c097ff"
+  },
+  "H 信号": {
+   "count": 24,
+   "labels_sha256": "183b8039437857b8369dd001d89906f8a49fce5869a04ff27aa53fc5da3024f2"
+  },
+  "H 出力の故障": {
+   "count": 60,
+   "labels_sha256": "1c62b8093fe40695642d1d96eebf0691d56de2961b2d6e2515601a43c611867b"
+  },
+  "H 子の環境": {
+   "count": 13,
+   "labels_sha256": "43571a99bd4430616af64cd799eff9e52fc7245ce46cbb1306aab136685a489d"
+  },
+  "H 起動の状態": {
+   "count": 24,
+   "labels_sha256": "13e2ae10f027e325bb578d5c20948895dcd1fc2dd5d2176874b87cc1beb84bac"
+  },
+  "I 予算": {
+   "count": 5,
+   "labels_sha256": "353d071902f133dc5a259618e66b48b9b250a3f1528be8a5d59bdc13f7168123"
+  },
+  "K 計画だけが変わる": {
+   "count": 7,
+   "labels_sha256": "9a2b21d57f100a68221b447ea03f597dab6387258a3f38f2d797370ad34f4333"
+  }
+ }
+}

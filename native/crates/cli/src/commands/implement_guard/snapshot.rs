@@ -6,7 +6,7 @@ use super::git::{Form, In, Launch, Out};
 use super::paths;
 use super::shell::{Flow, Part};
 use super::sites;
-use super::take::{DIFF_CFG, GIT_PRE, GIT_PRE_HOOKS, Take, argv};
+use super::take::{DIFF_CFG, GIT_PRE, GIT_PRE_HOOKS, Take, argv, fault};
 use super::text::path_field;
 use sha2::{Digest, Sha256};
 use std::ffi::OsStr;
@@ -91,6 +91,30 @@ fn find_sorted(dir: &[u8]) -> (Vec<Vec<u8>>, bool) {
     }
     out.sort();
     (out, failed)
+}
+
+/// 4-meta.txt の設定の行の鍵。
+pub const CONFIG_KEYS: &[&[u8]] = &[
+    b"config-path",
+    b"config-digest",
+    b"config-worktree-path",
+    b"config-worktree-digest",
+];
+
+/// `while IFS=$'\t' read -r key rest; do case "$key" in <鍵>) printf '%s\t%s\n' "$key" "$rest"`。
+pub fn filter_rows(lines: &[Vec<u8>], keys: &[&[u8]]) -> Vec<u8> {
+    let mut out = Vec::new();
+    for line in lines {
+        if let [key, rest] = super::meta::fields(line, 2).as_slice()
+            && keys.contains(&key.as_slice())
+        {
+            out.extend_from_slice(key);
+            out.push(b'\t');
+            out.extend_from_slice(rest);
+            out.push(b'\n');
+        }
+    }
+    out
 }
 
 impl Take<'_> {
@@ -181,7 +205,10 @@ impl Take<'_> {
             .to_vec();
         self.shell.tool_point("find-hooks")?;
         self.shell.take.orphan_err.clear();
-        let (found, failed) = find_sorted(dir);
+        let (found, failed) = match fault(self.shell, "fail:find-hooks") {
+            Some(_) => (Vec::new(), true),
+            None => find_sorted(dir),
+        };
         if failed {
             // `find … 2>/dev/null | sort -z` が pipefail で 1 になり、プロセス置換の子で ERR の罠が文を出して終わる。
             // 親のループは、届いた名前で続く(終了値と記録は変わらない。基準の容器で測った)。
@@ -264,8 +291,40 @@ impl Take<'_> {
         Ok(digest)
     }
 
-    /// `fs_meta_lines`(take。fd 1 は 4-meta.txt)。
-    fn fs_meta_lines(&mut self, hp: &[u8], cfg: &[u8], cfgw: &[u8]) -> Flow<()> {
+    /// `fs_meta_lines … >"$WORK/fsmeta.raw"`(S3I-C)。行はメモリに持つ。`held`(記録の行)があれば、設定の
+    /// ファイルを開かず、記録の設定の行をそのまま使う。
+    pub fn fs_meta_memory(
+        &mut self,
+        [hp, cfg, cfgw]: [&[u8]; 3],
+        held: Option<&[Vec<u8>]>,
+    ) -> Flow<Vec<u8>> {
+        self.meta_sink = Some(Vec::new());
+        let result = self.fs_meta_lines(hp, cfg, cfgw, held);
+        let rows = self.meta_sink.take().unwrap_or_default();
+        result.map(|()| rows)
+    }
+
+    /// `fs_meta_lines` の `printf`(take は fd 1 = 4-meta.txt へ、S3I-C の照合はメモリへ)。
+    fn meta_printf(&mut self, site: sites::Site, parts: &[Part<'_>]) -> Flow<bool> {
+        let Some(sink) = self.meta_sink.as_mut() else {
+            return self.printf(site, parts);
+        };
+        for part in parts {
+            match part {
+                Part::Text(t) | Part::Arg(t) => sink.extend_from_slice(t),
+            }
+        }
+        self.shell.after(site, true, 0)
+    }
+
+    /// `fs_meta_lines` :1968-1998。
+    fn fs_meta_lines(
+        &mut self,
+        hp: &[u8],
+        cfg: &[u8],
+        cfgw: &[u8],
+        held: Option<&[Vec<u8>]>,
+    ) -> Flow<()> {
         self.vars.enter();
         self.vars.local_set("hp", hp);
         self.vars.local_set("hreal", "(無し)".as_bytes());
@@ -275,12 +334,18 @@ impl Take<'_> {
             .local_set("list", [work.as_slice(), b"/hooks.list"].concat());
         self.vars
             .local(&["key", "rest", "config_digest", "config_worktree_digest"]);
-        let result = self.fs_meta_lines_body(hp, cfg, cfgw);
+        let result = self.fs_meta_lines_body(hp, cfg, cfgw, held);
         self.vars.leave();
         result
     }
 
-    fn fs_meta_lines_body(&mut self, hp: &[u8], cfg: &[u8], cfgw: &[u8]) -> Flow<()> {
+    fn fs_meta_lines_body(
+        &mut self,
+        hp: &[u8],
+        cfg: &[u8],
+        cfgw: &[u8],
+        held: Option<&[Vec<u8>]>,
+    ) -> Flow<()> {
         let mut hreal = "(無し)".as_bytes().to_vec();
         let mut hdig = "(無し)".as_bytes().to_vec();
         let mut listing: Vec<u8> = Vec::new();
@@ -300,7 +365,7 @@ impl Take<'_> {
         }
         let hp_field = path_field(hp);
         let hreal_field = path_field(&hreal);
-        self.printf(
+        self.meta_printf(
             sites::META_HOOKS_PATH,
             &[
                 Part::Text(b"hooks-path\t"),
@@ -308,7 +373,7 @@ impl Take<'_> {
                 Part::Text(b"\n"),
             ],
         )?;
-        self.printf(
+        self.meta_printf(
             sites::META_HOOKS_REAL,
             &[
                 Part::Text(b"hooks-real\t"),
@@ -316,7 +381,7 @@ impl Take<'_> {
                 Part::Text(b"\n"),
             ],
         )?;
-        self.printf(
+        self.meta_printf(
             sites::META_HOOKS_DIGEST,
             &[
                 Part::Text(b"hooks-digest\t"),
@@ -326,17 +391,26 @@ impl Take<'_> {
         )?;
         // cat "$list"(1 回の書き出し)。
         self.parent_fork(1984);
-        if !listing.is_empty() {
+        if let Some(sink) = self.meta_sink.as_mut() {
+            sink.extend_from_slice(&listing);
+        } else if !listing.is_empty() {
             self.shell.raw_write_stdout(b"cat", &listing);
         }
         self.shell.tool_point("cat-hooks")?;
+        if let Some(held) = held {
+            let rows = filter_rows(held, CONFIG_KEYS);
+            if let Some(sink) = self.meta_sink.as_mut() {
+                sink.extend_from_slice(&rows);
+            }
+            return Ok(());
+        }
         let config_digest = self.config_file_digest(cfg)?;
         self.set("config_digest", &config_digest);
         let worktree_digest = self.config_file_digest(cfgw)?;
         self.set("config_worktree_digest", &worktree_digest);
         let cfg_field = path_field(cfg);
         let cfgw_field = path_field(cfgw);
-        self.printf(
+        self.meta_printf(
             sites::META_CONFIG_PATH,
             &[
                 Part::Text(b"config-path\t"),
@@ -344,7 +418,7 @@ impl Take<'_> {
                 Part::Text(b"\n"),
             ],
         )?;
-        self.printf(
+        self.meta_printf(
             sites::META_CONFIG_DIGEST,
             &[
                 Part::Text(b"config-digest\t"),
@@ -352,7 +426,7 @@ impl Take<'_> {
                 Part::Text(b"\n"),
             ],
         )?;
-        self.printf(
+        self.meta_printf(
             sites::META_CONFIG_WORKTREE_PATH,
             &[
                 Part::Text(b"config-worktree-path\t"),
@@ -360,7 +434,7 @@ impl Take<'_> {
                 Part::Text(b"\n"),
             ],
         )?;
-        self.printf(
+        self.meta_printf(
             sites::META_CONFIG_WORKTREE_DIGEST,
             &[
                 Part::Text(b"config-worktree-digest\t"),
@@ -658,7 +732,7 @@ impl Take<'_> {
                         Part::Text(b"\n"),
                     ],
                 )?;
-                take.fs_meta_lines(&hooks_p, &cfg_p, &cfgw_p)?;
+                take.fs_meta_lines(&hooks_p, &cfg_p, &cfgw_p, None)?;
                 // while IFS= read -r line; do printf 'ref\t%s\n' "$line"; done <"$WORK/refs.txt"
                 let mut last = true;
                 match &refs_data {

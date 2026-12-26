@@ -367,8 +367,9 @@ impl Shell {
             self.exit_trap = false;
             if self.sub == Some(Sub::Take) {
                 let _ = super::owner::cleanup_tmp(self);
-            } else {
-                self.cleanup_tmp();
+            } else if !self.cleanup_tmp() {
+                // ERR の罠がまだ外れていないので、`rm` の失敗で文が出る(終わり方は信号のまま)。
+                self.err_echo(1, sites::CLEANUP_TMP_RM.line);
             }
         }
         self.flush_all();
@@ -511,11 +512,15 @@ impl Shell {
                     Err(exit) => exit,
                 };
             }
-            self.cleanup_tmp();
+            let removed = self.cleanup_tmp();
             // EXIT の罠の `rm -rf -- "$WORK"` は前面の道具なので、bash は終わった後に罠の信号を確かめる
             // (受けていれば on_signal で終了値 20)。
             if has_work && let Err(exit) = self.tool_point("rm-work") {
                 return exit;
+            }
+            // `rm` の失敗は、罠の中の errexit で終了値 1(基準の容器で測った)。
+            if !removed {
+                return Exit::Code(1);
             }
         }
         Exit::Code(code)
@@ -526,12 +531,11 @@ impl Shell {
         self.exit(code)
     }
 
-    /// `cleanup_tmp` :299-313(S3I-A の経路では `WORK` だけを持つ)。
-    pub fn cleanup_tmp(&mut self) {
-        if let Some(work) = self.work.clone()
-            && !work.is_empty()
-        {
-            super::cleanup::remove_tree(self, &work);
+    /// `cleanup_tmp` :299-313(take のほかは `WORK` だけを持つ)。`rm` が失敗したら偽。
+    pub fn cleanup_tmp(&mut self) -> bool {
+        match self.work.clone() {
+            Some(work) if !work.is_empty() => super::cleanup::remove_tree(self, &work),
+            _ => true,
         }
     }
 
@@ -556,7 +560,17 @@ impl Shell {
             self.exit_trap = false;
             return Exit::Code(20);
         }
-        self.cleanup_tmp();
+        if !self.cleanup_tmp() {
+            // `rm` の失敗(基準の容器で測った): EXIT の罠の中で受けた信号なら、罠の中の errexit で終了値 1。
+            // bash 5.2 は、このとき自分の内部の文を 1 行出す(行の番号は 1)。
+            // まだ終わりへ進んでいなければ、ERR の罠の文を出し、exit 20 の EXIT の罠がもう一度消す。
+            if !self.exit_trap {
+                let text = b"pop_var_context: head of shell_variables not a function context";
+                self.builtin_error(1, b"", text);
+                return Exit::Code(1);
+            }
+            return self.err_trap(1, sites::CLEANUP_TMP_RM.err_line);
+        }
         if restore {
             let touched = self.touched_state.clone();
             let ok = self.printf_raw(

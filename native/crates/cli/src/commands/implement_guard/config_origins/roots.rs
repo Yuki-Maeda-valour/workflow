@@ -60,6 +60,32 @@ pub fn man_layout(value: &[u8]) -> bool {
         && value.len() > b"/share/man".len() + 1
 }
 
+/// `sha256_str "$name:$state:$value"` の材料と値。
+fn env_digest(name: &[u8], value: Option<&[u8]>) -> (&'static [u8], Vec<u8>) {
+    let state: &[u8] = if value.is_some() { b"set" } else { b"unset" };
+    let input = [name, b":", state, b":", value.unwrap_or_default()].concat();
+    (state, hex(&Sha256::digest(&input)))
+}
+
+/// `${!name}` に使える名前か(名前・数字だけ・特別な 1 文字・配列の要素)。
+fn indirect_name(name: &[u8]) -> bool {
+    let identifier = super::super::childenv::identifier;
+    if identifier(name) || (!name.is_empty() && name.iter().all(u8::is_ascii_digit)) {
+        return true;
+    }
+    if let [one] = name {
+        return b"@*#?-$!".contains(one);
+    }
+    match name.iter().position(|b| *b == b'[') {
+        Some(open) => {
+            identifier(name.get(..open).unwrap_or_default())
+                && name.last() == Some(&b']')
+                && name.len() > open + 2
+        }
+        None => false,
+    }
+}
+
 impl Take<'_> {
     fn env_value(&self, name: &str) -> Option<Vec<u8>> {
         super::super::childenv::lookup(
@@ -67,6 +93,25 @@ impl Take<'_> {
             name,
         )
         .map(<[u8]>::to_vec)
+    }
+
+    /// `config_env_row` の行(`env\t<名前>\t<set か unset>\t<sha256>`。改行なし)。compare の側だけが使う。
+    /// 名前が `${!name}` に使えなければ、bash の文を出して空(コマンド置換の子がそこで終わる)。
+    pub fn env_row_text(&mut self, name: &[u8]) -> Flow<Vec<u8>> {
+        if !indirect_name(name) {
+            let mut text = name.to_vec();
+            text.extend_from_slice(b": invalid variable name");
+            self.shell
+                .redirect_error_text(sites::ENV_ROW_INDIRECT.line, b"", &text);
+            self.shell.checkpoint()?;
+            return Ok(Vec::new());
+        }
+        let value = std::str::from_utf8(name)
+            .ok()
+            .and_then(|name| self.env_value(name));
+        let (state, digest) = env_digest(name, value.as_deref());
+        self.shell.tool_point("sha256-env")?;
+        Ok([b"env\t", name, b"\t", state, b"\t", &digest].concat())
     }
 
     /// `config_env_row`(値を保存せず、設定・未設定と sha256 だけ)。
@@ -77,17 +122,11 @@ impl Take<'_> {
         self.vars.local_set("value", b"");
         self.vars.local_set("state", "unset");
         let value = self.env_value(name);
-        let state: &[u8] = if value.is_some() { b"set" } else { b"unset" };
         if let Some(v) = &value {
             self.set("value", v);
             self.set("state", "set");
         }
-        let mut input = name.as_bytes().to_vec();
-        input.push(b':');
-        input.extend_from_slice(state);
-        input.push(b':');
-        input.extend_from_slice(value.as_deref().unwrap_or_default());
-        let digest = hex(&Sha256::digest(&input));
+        let (state, digest) = env_digest(name.as_bytes(), value.as_deref());
         self.shell.tool_point("sha256-env")?;
         let result = self.printf(
             sites::CONFIG_ENV_ROW,

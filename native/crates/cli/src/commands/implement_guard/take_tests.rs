@@ -176,9 +176,9 @@ const GIT_ENV: [(&str, &str); 8] = [
     ("LC_ALL", "C"),
 ];
 
-struct TakeWorld {
-    base: std::path::PathBuf,
-    repo: std::path::PathBuf,
+pub(super) struct TakeWorld {
+    pub(super) base: std::path::PathBuf,
+    pub(super) repo: std::path::PathBuf,
 }
 
 impl Drop for TakeWorld {
@@ -207,7 +207,7 @@ fn git_in(cwd: &std::path::Path, args: &[&str], check: bool) {
 }
 
 /// 比較器の `new_world`(と `layout_unmerged`)と同じ配置。
-fn take_world(layout: &str) -> TakeWorld {
+pub(super) fn take_world(layout: &str) -> TakeWorld {
     let home = std::env::var_os("HOME").expect("HOME");
     let n = TAKE_WORLDS.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
     let base =
@@ -345,7 +345,7 @@ fn fix_modes(dir: &std::path::Path) {
 }
 
 /// `implement_guard_measure.py` の `normalize_take_text` と同じ置き換え。
-fn normalize_take(data: &[u8], base: &std::path::Path) -> String {
+pub(super) fn normalize_take(data: &[u8], base: &std::path::Path) -> String {
     let mut text = String::from_utf8_lossy(data).into_owned();
     text = text.replace(&base.to_string_lossy().into_owned(), "<base>");
     for head in ["guard-", "owner-"] {
@@ -394,7 +394,7 @@ fn normalize_take(data: &[u8], base: &std::path::Path) -> String {
 }
 
 /// PATH の先頭に置く git の包み(`base/pids` に自分の pid を足してから、本物を同じ pid で動かす)。PATH の値を返す。
-fn pid_recording_git(world: &TakeWorld) -> String {
+pub(super) fn pid_recording_git(world: &TakeWorld) -> String {
     use std::os::unix::fs::PermissionsExt;
     let path = std::env::var("PATH").unwrap();
     let real = path
@@ -441,7 +441,7 @@ fn take_child_name() -> String {
 }
 
 /// 子のプロセスで take を差し込み点つきで流す。終了値・stdout・stderr を返す。
-fn run_take_child(
+pub(super) fn run_take_child(
     world: &TakeWorld,
     point: &str,
     errno: i64,
@@ -801,6 +801,7 @@ fn bounded_child() {
         config: super::config_origins::State::default(),
         fd6_replaced: false,
         loop_fds: Vec::new(),
+        meta_sink: None,
     };
     take.g.top = top.as_bytes().to_vec();
     take.config.parse_seq = 1;
@@ -1101,6 +1102,7 @@ fn selector_child() {
         config: super::config_origins::State::default(),
         fd6_replaced: false,
         loop_fds: Vec::new(),
+        meta_sink: None,
     };
     let preset: u64 = preset.parse().unwrap();
     take.config.budget.select_copy = preset;
@@ -1214,7 +1216,7 @@ fn fixed_hooks(repo: &std::path::Path) {
     }
 }
 
-fn signal_world(layout: &str) -> TakeWorld {
+pub(super) fn signal_world(layout: &str) -> TakeWorld {
     let world = if layout == "include と下のリポジトリ" {
         let world = take_world("下のリポジトリと .gitmodules");
         use std::io::Write;

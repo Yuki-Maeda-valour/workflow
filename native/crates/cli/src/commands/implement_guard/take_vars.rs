@@ -134,8 +134,8 @@ const GLOBALS: &[(&str, Option<&str>)] = &[
     ("NEWMETA", None),
 ];
 
-/// 起動から `cmd_take` の手前までの変数。
-pub fn initial(vars: &mut Vars, context: &Context) {
+/// 起動から各サブコマンドの関数の手前までの変数。
+pub fn initial(vars: &mut Vars, context: &Context, sub: Sub) {
     // export LC_ALL=C・GIT_NO_LAZY_FETCH=1・GIT_OPTIONAL_LOCKS=0(値は子の環境の表で決める)。
     vars.set("LC_ALL", "C");
     vars.set("GIT_NO_LAZY_FETCH", "1");
@@ -151,11 +151,15 @@ pub fn initial(vars: &mut Vars, context: &Context) {
     }
     // 引数の解析。
     let parsed = &context.args;
-    vars.set("SUB", "take");
+    vars.set("SUB", sub.name());
     vars.set("CWD", &parsed.cwd);
     vars.set("TASK_MD", &parsed.task_md);
+    vars.set("STATE_ARG", &parsed.state);
+    vars.set("MAN_SHA", &parsed.manifest_sha256);
+    vars.set("SNAP_SHA", &parsed.snapshot_sha256);
+    vars.set("RUN_RC", &parsed.run_rc);
     vars.set("GIVEN", parsed.given_text());
-    let allowed = args::allowed_text(Sub::Take);
+    let allowed = args::allowed_text(sub);
     vars.set("ALLOWED", &allowed);
     // `for opt in $GIVEN`・`for opt in $ALLOWED` の最後の値。
     let last = allowed
