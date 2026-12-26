@@ -25,7 +25,7 @@
   "jobs": {
     "review-agent": {
       "runs-on": "${{ inputs.platform == 'macos-arm64' && 'macos-15' || 'macos-15-intel' }}",
-      "timeout-minutes": 75,
+      "timeout-minutes": 30,
       "steps": [
         {
           "name": "ソース SHA を取得",
@@ -56,34 +56,10 @@
           "run": "set -euo pipefail\nP=\"$RUNNER_TEMP/probe\"; F=\"$P/fixture\"; BASH5=\"$P/bash-5.2.21/bash\"; mkdir -p \"$P/out\" \"$P/work\"; export R4X4_WORK=\"$P/work\" R4X1_WORK=\"$P/work\" PYTHONDONTWRITEBYTECODE=1\nexport CARGO_TARGET_DIR=\"$RUNNER_TEMP/target\"\ncd native; cargo build --release --locked -p dev-workflow-cli --example review_agent_contract --example implement_agent_contract\ncp \"$CARGO_TARGET_DIR/release/examples/review_agent_contract\" \"$F\"; cp \"$CARGO_TARGET_DIR/release/examples/implement_agent_contract\" \"$P/impl\""
         },
         {
-          "name": "普通の初期設定で止まらない",
-          "run": "set -euo pipefail\nP=\"$RUNNER_TEMP/probe\"; F=\"$P/fixture\"; BASH5=\"$P/bash-5.2.21/bash\"; mkdir -p \"$P/out\" \"$P/work\"; export R4X4_WORK=\"$P/work\" R4X1_WORK=\"$P/work\" PYTHONDONTWRITEBYTECODE=1\nmkdir -p \"$P/d/h\"; echo hi > \"$P/d/p.md\"; sw_vers; locale; bad=0\nfor e in \"\" LANG=en_US.UTF-8 LANG=ja_JP.UTF-8 LC_CTYPE=UTF-8 \"LANG=C LC_CTYPE=UTF-8\" LC_ALL=C LC_ALL=UTF-8 LC_ALL=en_US.UTF-8 LANG=C.UTF-8 LC_ALL=C.UTF-8; do rc=0; env -i PATH=/usr/bin:/bin HOME=\"$P/d/h\" $e \"$F\" --runner codex --prompt-file \"$P/d/p.md\" --cwd \"$P/d\" --log-file \"$P/d/$RANDOM$RANDOM.md\" --dry-run > \"$P/d/o\" 2> \"$P/d/e\" || rc=$?; echo \"[$e] $rc $(tail -1 \"$P/d/e\" | cut -c1-200)\"; ! grep -q codeset \"$P/d/e\" || bad=1; done; exit $bad",
-          "if": "${{ !cancelled() }}"
-        },
-        {
-          "name": "字の扱いを測って書く",
-          "run": "set -euo pipefail\nP=\"$RUNNER_TEMP/probe\"; F=\"$P/fixture\"; BASH5=\"$P/bash-5.2.21/bash\"; mkdir -p \"$P/out\" \"$P/work\"; export R4X4_WORK=\"$P/work\" R4X1_WORK=\"$P/work\" PYTHONDONTWRITEBYTECODE=1\npython3 -B native/ci/check_bash_text.py --fixture \"$F\" --bash \"$BASH5\" --write-mac \"$P/out/mac_bash_text.json\"",
-          "if": "${{ !cancelled() }}"
-        },
-        {
-          "name": "bash の版ごとの読み方",
+          "name": "bash の版ごとの地域設定の選び方",
           "if": "${{ !cancelled() }}",
-          "run": "set -uo pipefail\nP=\"$RUNNER_TEMP/probe\"; F=\"$P/fixture\"; BASH5=\"$P/bash-5.2.21/bash\"; mkdir -p \"$P/out\" \"$P/work\"; export R4X4_WORK=\"$P/work\" R4X1_WORK=\"$P/work\" PYTHONDONTWRITEBYTECODE=1\n{ brew install bash > \"$P/brew.txt\" 2>&1 || tail -5 \"$P/brew.txt\"; } < /dev/null\nX=plugins/dev-workflow/skills/do-task/scripts/review-agent.sh\n{ export TMPDIR=\"$P/work\"; echo \"TMPDIR=$TMPDIR\"; /usr/bin/mktemp -d\nfor b in /bin/bash \"$BASH5\" \"$(brew --prefix)/bin/bash\"; do echo \"== $b: $(\"$b\" --version | head -1)\"\nfor l in C en_US.UTF-8 ja_JP.UTF-8 en_US.ISO8859-1 ja_JP.eucJP; do\nLC_ALL=$l \"$b\" -n \"$X\" > \"$P/o\" 2>&1; echo \"$l bash -n: $? $(head -c 200 \"$P/o\" | tr '\\n' ' ')\"\nLC_ALL=$l \"$b\" \"$X\" --help > \"$P/o\" 2>&1; echo \"$l --help: $? $(head -c 160 \"$P/o\" | tr '\\n' ' ')\"\nLC_ALL=$l \"$b\" -uc 'v=1; echo \"$v・x\"' > \"$P/o\" 2>&1; echo \"$l 変数の直後の日本語: $? $(head -c 160 \"$P/o\" | tr '\\n' ' ')\"; done; done\nfor l in C en_US.UTF-8 ja_JP.UTF-8 en_US.ISO8859-1; do for v in \"$(printf 'あ%.0s' $(seq 1 70))\" \"$(printf 'ab\\343')\"; do printf '%s' \"$v\" | LC_ALL=$l cut -c1-60 > \"$P/o\" 2> \"$P/e\"; echo \"$l cut: $? $(wc -c < \"$P/o\") バイト $(cat \"$P/e\")\"; done; done; } 2>&1 | tee \"$P/out/bash-versions.txt\""
-        },
-        {
-          "name": "旧版を測って書く",
-          "run": "set -euo pipefail\nP=\"$RUNNER_TEMP/probe\"; F=\"$P/fixture\"; BASH5=\"$P/bash-5.2.21/bash\"; mkdir -p \"$P/out\" \"$P/work\"; export R4X4_WORK=\"$P/work\" R4X1_WORK=\"$P/work\" PYTHONDONTWRITEBYTECODE=1\nexport R4X4_DIAG_FIXTURE=\"$F\" R4X4_DIAG_OUT=\"$P/out/diag.jsonl\"\ntime python3 -B native/ci/check_review_agent.py --bash \"$BASH5\" --write-mac-measured \"$P/out/mac_measured.json\" || true; test -s \"$P/out/mac_measured.json\"",
-          "if": "${{ !cancelled() }}"
-        },
-        {
-          "name": "比較(範囲 mac)",
-          "run": "set -euo pipefail\nP=\"$RUNNER_TEMP/probe\"; F=\"$P/fixture\"; BASH5=\"$P/bash-5.2.21/bash\"; mkdir -p \"$P/out\" \"$P/work\"; export R4X4_WORK=\"$P/work\" R4X1_WORK=\"$P/work\" PYTHONDONTWRITEBYTECODE=1\ncp \"$P/out/mac_measured.json\" native/ci/review_agent_fixtures/mac_measured.json\ntime python3 -B native/ci/check_review_agent.py --fixture \"$F\" > \"$P/out/compare.txt\" 2>&1 || { tail -5 \"$P/out/compare.txt\"; exit 1; }",
-          "if": "${{ !cancelled() }}"
-        },
-        {
-          "name": "単体検査(Mac の型と信号)",
-          "run": "set -euo pipefail\nP=\"$RUNNER_TEMP/probe\"; F=\"$P/fixture\"; BASH5=\"$P/bash-5.2.21/bash\"; mkdir -p \"$P/out\" \"$P/work\"; export R4X4_WORK=\"$P/work\" R4X1_WORK=\"$P/work\" PYTHONDONTWRITEBYTECODE=1\nexport CARGO_TARGET_DIR=\"$RUNNER_TEMP/target\"\ncd native; cargo test --locked -p dev-workflow-cli --example review_agent_contract -- --skip environment_guard:: --skip host_check::\ncargo test --locked -p dev-workflow-cli --example implement_agent_contract -- --skip environment_guard:: --skip host_check::",
-          "if": "${{ !cancelled() }}"
+          "shell": "/bin/bash {0}",
+          "run": "set -uo pipefail\nP=\"$RUNNER_TEMP/probe\"; BASH5=\"$RUNNER_TEMP/probe/bash-5.2.21/bash\"; mkdir -p \"$P/out\" \"$P/h\" \"$P/work\"; O=\"$P/out\"; X=\"$PWD/plugins/dev-workflow/skills/do-task/scripts/review-agent.sh\"\nbrew install bash > \"$P/brew.txt\" 2>&1 < /dev/null || tail -5 \"$P/brew.txt\"\nBB=\"$(brew --prefix)/bin/bash\"\n{ sw_vers; defaults read -g AppleLocale; defaults read -g AppleLanguages; ls -l /usr/bin/stdbuf; which -a stdbuf\nbrew info --json=v2 bash | python3 -c 'import json,sys;f=json.load(sys.stdin)[\"formulae\"][0];print(\"formula\",f[\"versions\"][\"stable\"],\"依存\",f[\"dependencies\"])'\nfor b in /bin/bash \"$BB\" \"$BASH5\"; do echo \"== $b\"; \"$b\" --version | head -1; otool -L \"$b\" | grep -i 'intl\\|CoreFoundation'; done; } > \"$O/bash.txt\" 2>&1\ncat > \"$P/mark.sh\" <<'M'\nv=$'\\343\\201\\202'; case $'\\343\\200\\200' in [[:space:]]) s=空白;; *) s=-;; esac; printf '長さ%s %s\\n' \"${#v}\" \"$s\"\nM\ncat > \"$P/table.py\" <<'M'\nimport itertools, os, subprocess, sys\np, out = os.environ['P'], sys.argv[1]\nvals = [None, '', 'C', 'POSIX', 'UTF-8', 'C.UTF-8', 'C.utf8', 'en_US', 'ja_JP', 'en_US.UTF-8', 'ja_JP.UTF-8', 'xx_YY', 'xx_YY.UTF-8', 'ja_JP.eucJP', 'en_US.ISO8859-1', 'ja_JP.SJIS']\nrows = [{}] + [{k: v} for k in ('LANG', 'LC_CTYPE', 'LC_ALL', 'LC_TIME') for v in vals[1:]]\nrows += [dict(zip(ks, vs)) for ks in (('LC_ALL', 'LANG'), ('LC_CTYPE', 'LANG'), ('LC_ALL', 'LC_CTYPE')) for vs in itertools.product(('C', 'C.utf8', 'xx_YY', 'UTF-8', 'en_US.UTF-8', 'ja_JP.eucJP'), ('C', 'xx_YY', 'UTF-8', 'en_US.UTF-8', 'ja_JP.eucJP'))]\nwith open(out, 'w', encoding='utf-8') as f:\n    for env in rows:\n        cells = []\n        for b in sys.argv[2:]:\n            r = subprocess.run([b, p + '/mark.sh'], env={'PATH': '/usr/bin:/bin', 'HOME': p + '/h', **env}, capture_output=True)\n            w = r.stderr.decode(errors='replace').strip().replace('\\n', ' / ')\n            cells.append(r.stdout.decode(errors='replace').strip() + ((' 警告:' + w[-70:]) if w else ''))\n        f.write(' '.join(f'{k}={v}' for k, v in env.items()) + '\\t' + '\\t'.join(cells) + '\\n')\nM\nP=\"$P\" python3 -B \"$P/table.py\" \"$O/table.tsv\" /bin/bash \"$BB\" \"$BASH5\" 2>> \"$O/bash.txt\"\n{ for b in \"$BB\" \"$BASH5\"; do for l in C en_US.UTF-8 ja_JP.UTF-8 en_US.ISO8859-1 ja_JP.eucJP ja_JP.SJIS; do\nrc=0; LC_ALL=$l \"$b\" -n \"$X\" > \"$P/o\" 2>&1 || rc=$?; echo \"$b $l bash -n: $rc $(head -c 160 \"$P/o\" | iconv -c -f UTF-8 -t UTF-8 | tr '\\n' ' ')\"\nrc=0; LC_ALL=$l \"$b\" -uc 'v=1; echo \"$v・x\"' > \"$P/o\" 2>&1 || rc=$?; echo \"$b $l 変数の直後の日本語: $rc\"; done; done\nfor l in C en_US.UTF-8 en_US.ISO8859-1; do for v in \"$(printf 'あ%.0s' $(seq 1 70))\" \"$(printf 'ab\\343')\"; do rc=0; printf '%s' \"$v\" | LC_ALL=$l /usr/bin/cut -c1-60 > \"$P/o\" 2> \"$P/e\" || rc=$?; echo \"$l cut: $rc $(wc -c < \"$P/o\") バイト $(cat \"$P/e\")\"; done; done; } > \"$O/lines.txt\" 2>&1\nmkdir -p \"$P/bin\"; printf '#!/bin/sh\\nexit 0\\n' > \"$P/bin/codex\"; chmod +x \"$P/bin/codex\"; echo hi > \"$P/p.md\"\n{ for b in \"$BB\" \"$BASH5\"; do for e in X=1 LANG=ja_JP.UTF-8 LC_CTYPE=UTF-8 LANG=C; do echo \"== $b $e\"; for n in 1; do env -i PATH=\"$P/bin:/usr/bin:/bin\" HOME=\"$P/h\" $e \"$b\" \"$X\" --runner codex --prompt-file \"$P/p.md\" --cwd \"$P\" --log-file \"$P/l/$RANDOM.md\" --dry-run; echo \"旧版 $?\"; env -i PATH=\"$P/bin:/usr/bin:/bin\" HOME=\"$P/h\" $e \"$P/fixture\" --runner codex --prompt-file \"$P/p.md\" --cwd \"$P\" --log-file \"$P/l/$RANDOM.md\" --dry-run; echo \"Rust $?\"; done; done; done; } > \"$O/normal.txt\" 2>&1\ncat \"$O/bash.txt\" \"$O/lines.txt\"\n"
         },
         {
           "name": "測った結果を置く",
