@@ -2752,17 +2752,19 @@ class R4D3BTests(TempCase):
     def test_actual_r4d3b_job_has_the_required_shape(self):
         jobs = self.document["jobs"]
         job = jobs["r4d3b"]
-        # r4d2 と違うのは、最後の手順の名前とコマンドだけ。
+        # r4d2 と違うのは、最後の手順の名前とコマンドと、上限だけ。
         expected = copy.deepcopy(jobs["r4d2"])
         expected["steps"][4] = {
             "name": "R4D-3b の旧版との比較",
             "run": "python3 -B native/ci/build.py r4d3b --platform '${{ matrix.platform }}'",
         }
+        # Intel の Mac の brew に約 24 分かかるため、30 分では足りない。
+        expected["timeout-minutes"] = 60
         self.assertEqual(job, expected)
         self.assertEqual(job["needs"], "build")
         self.assertEqual(job["strategy"]["matrix"], jobs["build"]["strategy"]["matrix"])
         self.assertEqual(len(job["strategy"]["matrix"]["include"]), 4)
-        self.assertEqual(job["timeout-minutes"], 30)
+        self.assertEqual(job["timeout-minutes"], 60)
         callers = [name for name, value in jobs.items()
                    if any(check_workflow.native_build_command(step.get("run")) == "r4d3b" for step in value["steps"])]
         self.assertEqual(callers, ["r4d3b"])
@@ -2777,8 +2779,8 @@ class R4D3BTests(TempCase):
         self.assertIn("必須のジョブがありません: r4d3b", check_workflow.check_native_required(changed))
 
     # (b) 上限
-    def test_r4d3b_timeout_is_fixed_at_30(self):
-        for value in (None, 0, 29, 31, "30", True):
+    def test_r4d3b_timeout_is_fixed_at_60(self):
+        for value in (None, 0, 30, 59, 61, "60", True):
             changed = copy.deepcopy(self.document)
             if value is None:
                 changed["jobs"]["r4d3b"].pop("timeout-minutes")
@@ -2789,7 +2791,7 @@ class R4D3BTests(TempCase):
         changed = copy.deepcopy(self.document)
         changed["jobs"]["build"]["steps"].append(
             {"name": "x", "run": "python3 -B native/ci/build.py r4d3b --platform '${{ matrix.platform }}'"})
-        self.assertTrue(any("timeout-minutes は 30 が必要です" in error
+        self.assertTrue(any("timeout-minutes は 60 が必要です" in error
                             for error in check_workflow.check_document(changed)))
 
     # (c) 工程の並びとオプション先行形

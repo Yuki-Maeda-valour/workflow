@@ -305,8 +305,9 @@ def check_document(document):
         native_timeouts["r4d2"] = 30
         # R4D-2b の比較も build の後の専用ジョブで流す。上限は 30 分。
         native_timeouts["r4d2b"] = 30
-        # R4D-3b の比較も build の後の専用ジョブで流す。上限は 30 分。
-        native_timeouts["r4d3b"] = 30
+        # R4D-3b の比較も build の後の専用ジョブで流す。上限は 60 分。Intel の Mac の brew が部品をソースから組み、
+        # 約 24 分かかったため(run 51901933578)。
+        native_timeouts["r4d3b"] = 60
         # R4Gは時間の枠に入らないので、別のジョブ(r4g・r4g-universal)で比較する(2026-11-12 12:59 の決定)。
         native_timeouts.update(R4G_TIMEOUTS)
         # R4Eも時間の枠に入らないので、別のジョブ(r4e・r4e-universal)で比較する。

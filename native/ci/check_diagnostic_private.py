@@ -255,8 +255,8 @@ GROUPS = ('bind', 'state-error', 'origins', 'management', 'env', 'private-error'
 # 差し替えない旧版でも流し、成功の結果と失敗の種類を照らす組。
 PLAIN_GROUPS = ('bind', 'origins')
 # 組ごとの件数の下限(両 OS に共通の件数)。割れば失敗にする。
-MINIMUM = {'bind': 20, 'state-error': 55, 'origins': 41, 'management': 8, 'env': 13, 'private-error': 45,
-           'odb': 27, 'git-reply': 46, 'refs': 93, 'deadline': 11}
+MINIMUM = {'bind': 20, 'state-error': 55, 'origins': 41, 'management': 8, 'env': 13, 'private-error': 51,
+           'odb': 29, 'git-reply': 46, 'refs': 93, 'deadline': 11}
 # Mac で流さない条件の閉じた一覧(APFS は UTF-8 でない名前を作れない)。
 LINUX_ONLY = ('bind/non-utf8-names', 'odb/non-utf8-path')
 
@@ -284,6 +284,11 @@ class CheckError(Exception):
 
 # ---------------------------------------------------------------- 前提
 
+# GNU の道具の表示(`grep (GNU grep) 3.11` など)。括弧の始まりからの表記だけに一致させる。
+# Mac の標準の grep は `grep (BSD grep, GNU compatible) 2.6.0-FreeBSD` と出すので、GNU の語を探すだけでは通ってしまう。
+GNU_VERSION = rb'\(GNU [^)\n]*\) ([0-9]+)\.([0-9]+)'
+
+
 def tool_version(argv, pattern):
     """道具の版の (大, 小)。無いか読めなければ None。"""
     # 訳した表示(日本語など)では字面が変わるので、C にする。
@@ -308,7 +313,7 @@ def check_prerequisites(version=None, euid=None, linux=LINUX, which=shutil.which
         if found is None or found < least: problems.append('%s %d.%d 以上が要る(今は %s)' % (name, *least, found))
     if not linux:
         for name in ('stat', 'find', 'grep'):
-            if not which(name) or tool([name, '--version'], rb'GNU [^\n]*?([0-9]+)\.([0-9]+)') is None:
+            if not which(name) or tool([name, '--version'], GNU_VERSION) is None:
                 problems.append('GNU の %s が要る' % name)
     if problems: raise CheckError('R4D-3b の前提が満たされない: ' + ' / '.join(problems))
     return compiler
@@ -988,7 +993,9 @@ def _(case):
     return {'state': hexed(link)}
 
 
-@state_error('parent-link', 'os:ENOTDIR|os:ELOOP')
+# リンクを O_DIRECTORY と O_NOFOLLOW で開いた失敗。Linux は ENOTDIR になる。Mac の open(2) の説明は、O_NOFOLLOW で
+# 最後の段がリンクなら ELOOP とする。Mac で実際に出る値は未確認なので、Mac だけ 2 つを並べる。
+@state_error('parent-link', 'os:ENOTDIR' if LINUX else 'os:ENOTDIR|os:ELOOP')
 def _(case):
     (case.keep / 'link').symlink_to(case.state.parent)
     return {'state': hexed(case.keep / 'link' / case.state.name)}
@@ -1432,7 +1439,7 @@ def lost(label, expected, leave):
 
 
 lost('folder-missing', 'os:ENOENT', lambda cwd: None)
-lost('folder-is-file', 'os:ENOTDIR|os:ELOOP', lambda cwd: cwd.write_text('x'))
+lost('folder-is-file', 'os:ENOTDIR', lambda cwd: cwd.write_text('x'))
 
 
 # ---------------------------------------------------------------- env
@@ -1615,7 +1622,34 @@ def _(case):
         case.ops.append({'op': 'write', 'path': hexed(case.area / name), 'size': size})
     case.change('symlink', case.area / 'worktree/link', to='none')
     case.ops.append({'op': 'write', 'path': hexed(case.area / 'worktree/link'), 'size': 1})
-    case.expect('ok', 'ok', 'ok', 'os:EEXIST', 'os:EEXIST|os:ENOTDIR', 'ok', None, 'os:EEXIST')
+    case.expect('ok', 'ok', 'ok', 'os:EEXIST', 'os:EEXIST', 'ok', None, 'os:EEXIST')
+
+
+# NUL を含む段の手前までのフォルダは作られ、NUL の段で ValueError になる。
+for _label, _name in (('leaf', b'a\0b'), ('leaf-below-new', b'new/deep/a\0b'),
+                      ('step', b'a\0b/c'), ('step-below-new', b'new/deep/a\0b/c/d')):
+    @condition('private-error', 'write-nul-' + _label)
+    def _(case, name=_name):
+        case.make_repo()
+        case.private()
+        case.ops.append({'op': 'write', 'path': hexed(os.fsencode(case.area / 'worktree') + b'/' + name), 'size': 1})
+        case.expect('ok', 'value')
+
+
+# `gd` か `common` が根。元の `/` は読むだけである。
+@condition('private-error', 'gd-root')
+def _(case):
+    case.make_repo()
+    case.private(gd='/', common=case.repo / '.git')
+    case.expect('os:ENOENT')
+
+
+@condition('private-error', 'common-root')
+def _(case):
+    # Reader の記録は、`/` に `/<名前>` をそのままつないだ `//<名前>` になる。
+    case.make_repo()
+    case.private(gd=case.repo / '.git', common='/')
+    case.expect('os:ENOENT')
 
 
 # ---------------------------------------------------------------- odb
@@ -1702,8 +1736,11 @@ def _(case):
     return os.fsencode(case.work / 'link') + b'\n' + path + b'\n'
 
 
+for _label, _line in (('root', b'/\n'), ('root-twice', b'//\n/\n')):
+    # 根を置き場にする。無い `info/alternates` は、`//info/alternates` として記録に残る。
+    pointing(_label)(lambda case, line=_line: line)
 pointing('missing-store', 'os:ENOENT')(lambda case: b'../../../none\n')
-pointing('file-store', 'os:ENOTDIR|os:ELOOP')(lambda case: b'../../../repo/seed.txt\n')
+pointing('file-store', 'os:ENOTDIR')(lambda case: b'../../../repo/seed.txt\n')
 pointing('nul', 'value')(lambda case: b'../../../a\0b\n')
 
 
@@ -2121,7 +2158,7 @@ def _(case):
     case.put(case.area / 'gitdir/HEAD', 'x')
     case.oid('HEAD')
     case.oid('main')
-    case.expect('ok', None, 'invalid-ref', 'invalid-ref|revision-unavailable|ok')
+    case.expect('ok', None, 'invalid-ref', NO_REVISION)
 
 
 # ---------------------------------------------------------------- deadline

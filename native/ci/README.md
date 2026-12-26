@@ -55,7 +55,7 @@ python3 -B native/ci/build.py r4d3b --platform linux-x86_64
   - `cargo test --locked -p dev-workflow-cli --test diagnostic_runtime -- --ignored --exact rust_matches_the_legacy_runtime_parts_on_every_input`
 - `r4d2b`: `build` の後の必須ジョブです(R4D-2b #541)。上限は 30 分です。次の比較のコマンドを `quality()` と同じ環境で 1 回流し、要約の行がちょうど 1 行で不一致 0 件なことを確かめます。
   - `cargo test --locked -p dev-workflow-cli --test diagnostic_supervise -- --r4d2b-compare`
-- `r4d3b`: `build` の後の必須ジョブです(R4D-3b #544)。上限は 30 分です。次の比較のコマンドを 1 回流し、要約の行がちょうど 1 行で不一致 0 件なことを確かめます。Mac では、先に brew で bash と GNU の道具を入れます。
+- `r4d3b`: `build` の後の必須ジョブです(R4D-3b #544)。上限は 60 分です。次の比較のコマンドを 1 回流し、要約の行がちょうど 1 行で不一致 0 件なことを確かめます。Mac では、先に brew で bash と GNU の道具を入れます。
   - `cargo test --locked -p dev-workflow-cli --test diagnostic_private -- --r4d3b-compare`
 
 Linux で指定する名前は `linux-x86_64`・`linux-arm64` です。
@@ -355,7 +355,8 @@ attempt 1 は、build (macos-x86_64) の成果物の保存が GitHub 側の通�
 - 比較器は `check_diagnostic_private.py`、自己検査は `test_diagnostic_private.py`、検査用の Git は `r4d3b_git.c` です。比較器が、始めに自己検査を流し、`cc` で検査用の Git を組みます。
 - Mac では、`r4d3b()` が `brew install bash grep coreutils findutils` を行い、`s3d_ci.environment()` の `PATH` を使います。本物の `take` が、新しい bash と GNU の道具を使うためです。`git` の実体が、入れる前と違えば失敗にします。
 - `r4d3b()` は、`R4D-3b の比較: 入力 <件数> 件・不一致 0 件・<秒> 秒` の行がちょうど 1 行あることを確かめます。0 件・不一致・一部だけの実行・時間切れは、合格にしません。
-- 上限は 1,800 秒(`R4D3B_TIMEOUT`)で、CI ではジョブの上限 30 分が先に効きます。
+- 比較のコマンドの上限は 1,800 秒(`R4D3B_TIMEOUT`)、ジョブの上限は 60 分です。準備が 30 分以内に終われば、比較のコマンドの上限が先に効きます。
+- ジョブの上限を 60 分にしたのは、Intel の Mac で、brew が部品をソースから組むのに約 24 分かかり、30 分では比較が打ち切られたためです(Native run 51901933578)。
 - 比較器は、実 HOME の下に新しいフォルダを 1 つ作り、終わりに消します。
 - `distribution` の `needs` には入れません。merge の前に、管理担当が `r4d3b` を含む全ジョブの成功を確かめます。
 - 件数と時間は [testing.md](../../docs/testing.md#r4d-3b-の結び付けと専用の管理領域の比較) にあります。

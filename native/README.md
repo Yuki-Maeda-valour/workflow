@@ -567,7 +567,7 @@ unsafe の置き場は、次の 2 つだけです。
 ## 診断の JSON と上限付きの読み取り(R4D-2)
 
 #484 で、旧 Python の `diagnostic-runtime.py` の厳密な JSON・base64・確認用の値・応答の符号化(:29-70・:338-343)と、上限付きの読み取り `Reader`(:89-209)に対応する内部部品を実装しました。
-製品 CLI の登録・help・配布・既存の呼出元は変えていません。呼出元はまだありません(R4D-3 以降で使います)。`Runtime` の残りと `diagnostic-output.py` は R4D-2b(#541)で開発用ソースへ移しました(未登録・未配布。[R4D-2b の節](#診断の子の監督と応答の送出r4d-2b))。契約は [設計のR4D-2節](../docs/design.md#診断の-json-と上限付きの読み取りr4d-2) にあります。
+製品 CLI の登録・help・配布・既存の呼出元は変えていません。製品の呼出元はまだありません。`Reader` は R4D-2b #541 の `Runtime` が、`Reader` と `json` は R4D-3b #544 の `State` と `Private` が使います([R4D-3b の節](#保護記録の結び付けと専用の管理領域r4d-3b))。`Runtime` の残りと `diagnostic-output.py` は R4D-2b(#541)で開発用ソースへ移しました(未登録・未配布。[R4D-2b の節](#診断の子の監督と応答の送出r4d-2b))。契約は [設計のR4D-2節](../docs/design.md#診断の-json-と上限付きの読み取りr4d-2) にあります。
 
 - `crates/cli/src/commands/diagnostic_git/json.rs`
   - `Value`: `Null`・`Bool`・`Int`・`Float(f64)`・`Str(CodepointString)`・`List`・`Dict` です。整数と真偽値は別の型です。

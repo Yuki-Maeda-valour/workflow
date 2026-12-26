@@ -14,7 +14,9 @@ use super::paths::encode_utf8;
 use super::reader::{DEFAULT_NAMES_KIND, DEFAULT_READ_KIND, DEFAULT_READ_LIMIT, basename, dirname};
 use super::reftable::{ReadError, Stack, read_stack};
 use super::runtime::{Request, Runtime, join, realpath};
-use super::state::{Backend, Context, Error, HashFormat, cfield, io_error, is_lower_hex, path};
+use super::state::{
+    Backend, Context, Error, HashFormat, cfield, io_error, is_lower_hex, path, under,
+};
 use dev_workflow_core::loop_state::CodepointString;
 use dev_workflow_platform::{diagnostic, diagnostic_process};
 use std::collections::{HashMap, HashSet};
@@ -670,27 +672,27 @@ impl Private {
             return Err(RUNTIME_UNAVAILABLE.into());
         };
         let root = join(&temp, format!("context-{}", context.id).as_bytes());
-        let at = |name: &str| join(&root, name.as_bytes());
+        let at = |name: &str| under(&root, name.as_bytes());
         let (gd, common, work, home) = (at("gitdir"), at("common"), at("worktree"), at("home"));
         make_dir(&root, 0o700)?;
         for folder in [&gd, &common, &work, &home] {
             make_dir(folder, 0o700)?;
         }
-        let private_objects = join(&common, b"objects");
+        let private_objects = under(&common, b"objects");
         for folder in [
-            &join(&gd, b"refs"),
-            &join(&common, b"refs"),
+            &under(&gd, b"refs"),
+            &under(&common, b"refs"),
             &private_objects,
         ] {
             make_dir(folder, 0o700)?;
         }
         write(
             runtime,
-            &join(&gd, b"commondir"),
+            &under(&gd, b"commondir"),
             &[common.as_slice(), b"\n"].concat(),
         )?;
         let copy_named = |runtime: &mut Runtime, from: &[u8], to: &[u8], name: &[u8], missing| {
-            copy(runtime, &join(from, name), &join(to, name), missing)
+            copy(runtime, &under(from, name), &under(to, name), missing)
         };
         copy_named(runtime, &context.gd, &gd, b"HEAD", false)?;
         copy_named(runtime, &context.gd, &gd, b"index", true)?;
@@ -707,7 +709,7 @@ impl Private {
         // `gd` と `common` が同じでも 2 回コピーする(旧版と同じ。Git は共有の参照を common から読む)。
         for (source, target) in [(&context.common, &common), (&context.gd, &gd)] {
             for name in [b"refs".as_slice(), b"reftable"] {
-                copy_tree(runtime, &join(source, name), &join(target, name), 0)?;
+                copy_tree(runtime, &under(source, name), &under(target, name), 0)?;
             }
         }
         for name in [b"packed-refs".as_slice(), b"shallow", b"logs/refs/stash"] {
@@ -715,16 +717,16 @@ impl Private {
         }
         write(
             runtime,
-            &join(&common, b"config"),
+            &under(&common, b"config"),
             config_text(context.format, context.backend).as_bytes(),
         )?;
-        let objects = realpath(&mut runtime.reader, &join(&context.common, b"objects"))?;
+        let objects = realpath(&mut runtime.reader, &under(&context.common, b"objects"))?;
         let mut odb = Vec::new();
         trace_odb(runtime, &objects, &mut odb, &mut HashSet::new(), 0)?;
         // 元の objects は読むだけである。Git が書く object は、専用の objects へ置かせる。
         write(
             runtime,
-            &join(&private_objects, b"info/alternates"),
+            &under(&private_objects, b"info/alternates"),
             &alternates_text(&odb, &objects),
         )?;
         let env = [
@@ -737,7 +739,7 @@ impl Private {
             ("GIT_CONFIG_COUNT", b"0"),
             ("GIT_DIR", &gd),
             ("GIT_COMMON_DIR", &common),
-            ("GIT_INDEX_FILE", &join(&gd, b"index")),
+            ("GIT_INDEX_FILE", &under(&gd, b"index")),
             ("GIT_WORK_TREE", &work),
             ("GIT_OBJECT_DIRECTORY", &private_objects),
             ("GIT_OPTIONAL_LOCKS", b"0"),
@@ -876,7 +878,7 @@ impl Private {
     }
 
     fn reftable_refs(&self, directory: &[u8], budget: &mut Budget) -> Result<RefMap, Error> {
-        let stack = join(directory, b"reftable");
+        let stack = under(directory, b"reftable");
         let format = self.context.format.name();
         match read_stack(OsStr::from_bytes(&stack), format, budget) {
             Ok(stack) => Ok(ref_map(&stack)),
@@ -890,13 +892,13 @@ impl Private {
     /// 専用の管理領域の中だけを読むので、`Reader` を通さず、量にも足さない。
     fn file_refs(&self, directory: &[u8], budget: &mut Budget) -> Result<RefMap, Error> {
         let mut values = RefMap::new();
-        let packed = join(directory, b"packed-refs");
+        let packed = under(directory, b"packed-refs");
         // 旧版の `os.path.exists` は、調べる失敗の種類を問わず「無い」とする。
         if std::fs::metadata(path(&packed)).is_ok() {
             let raw = std::fs::read(path(&packed)).map_err(io_error)?;
             parse_packed_refs(&raw, self.width, budget, &mut values)?;
         }
-        self.visit_refs(&join(directory, b"refs"), b"refs", budget, &mut values)?;
+        self.visit_refs(&under(directory, b"refs"), b"refs", budget, &mut values)?;
         Ok(values)
     }
 
@@ -915,7 +917,8 @@ impl Private {
             let entry = entry.map_err(io_error)?;
             budget.check()?;
             let own = entry.file_name().into_vec();
-            let (item, name) = (join(folder, &own), join(prefix, &own));
+            // `item` は旧版の `os.scandir` の `e.path` で、`os.path.join` と同じつなぎ方である。
+            let (item, name) = (join(folder, &own), under(prefix, &own));
             let is_dir = match entry.file_type() {
                 Ok(kind) => kind.is_dir(),
                 Err(error) if error.kind() == ErrorKind::NotFound => false,
@@ -994,7 +997,7 @@ impl OidSource for Session<'_> {
         if self.private.context.backend == Backend::Reftable {
             return Ok(head_from_reftable(&self.refs(budget)?)?);
         }
-        let raw = read_head(&join(&self.private.gd, b"HEAD"))?;
+        let raw = read_head(&under(&self.private.gd, b"HEAD"))?;
         let width = self.private.width;
         head_from_file(&raw, width, budget, self)
     }
@@ -1051,6 +1054,10 @@ fn make_dirs(folder: &[u8], mode: u32) -> Result<(), Error> {
 /// 親のフォルダを作り、新しいファイルを 0600 で作って書く(旧版の `write`)。1 回書くごとに予算を確かめる。
 fn write(runtime: &mut Runtime, target: &[u8], raw: &[u8]) -> Result<(), Error> {
     make_dirs(dirname(target), 0o700)?;
+    // 旧版の `os.open` は、NUL を含むパスで `ValueError` になる(`create_new` では EINVAL になり、見分けられない)。
+    if target.contains(&0) {
+        return Err(Error::Value);
+    }
     let file = diagnostic_process::create_new(target).map_err(Error::Os)?;
     let result = (|| {
         let mut rest = raw;
@@ -1109,7 +1116,7 @@ fn copy_tree(
         .reader
         .names(&mut runtime.budget, source, DEFAULT_NAMES_KIND, true)?
     {
-        let (from, to) = (join(source, &name), join(target, &name));
+        let (from, to) = (under(source, &name), under(target, &name));
         let info = runtime
             .reader
             .lstat(&mut runtime.budget, &from, false)?
@@ -1145,7 +1152,7 @@ fn trace_odb(
     reader.directory(budget, &place)?.close()?;
     let raw = reader.read(
         budget,
-        &join(&place, b"info/alternates"),
+        &under(&place, b"info/alternates"),
         DEFAULT_READ_LIMIT,
         Some(DEFAULT_READ_KIND),
         true,

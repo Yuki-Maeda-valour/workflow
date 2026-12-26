@@ -345,6 +345,26 @@ class PrerequisiteTests(unittest.TestCase):
                         *({'missing': (name,), 'linux': False} for name in ('stat', 'find', 'grep'))):
             with self.subTest(options=options), self.assertRaises(checker.CheckError): self.check(**options)
 
+    def test_only_the_displays_of_the_gnu_tools_pass(self):
+        # 道具の表示だけをまねて、版を読む所と正規表現は本物を通す。
+        gnu = {'stat': 'stat (GNU coreutils) 9.4', 'find': 'find (GNU findutils) 4.9.0', 'grep': 'grep (GNU grep) 3.11'}
+        folder = tempfile.TemporaryDirectory(prefix='r4d3b-self-')
+        self.addCleanup(folder.cleanup)
+
+        def check(displays):
+            for name, text in displays.items():
+                path = Path(folder.name) / name
+                path.write_text("#!/bin/sh\necho '%s'\n" % text)
+                path.chmod(0o700)
+            with mock.patch.dict(os.environ, PATH='%s:%s' % (folder.name, os.environ['PATH'])):
+                return checker.check_prerequisites((3, 10), 1000, linux=False)
+
+        self.assertTrue(check(gnu))
+        for name, text in (('grep', 'grep (BSD grep, GNU compatible) 2.6.0-FreeBSD'), ('grep', 'grep (GNU grep)'),
+                           ('stat', 'stat 9.4'), ('find', 'find GNU 4.9.0')):
+            with self.subTest(text=text), self.assertRaisesRegex(checker.CheckError, 'GNU の %s が要る$' % name):
+                check(dict(gnu, **{name: text}))
+
 
 class RunTests(unittest.TestCase):
     """流し方。駆動役の代わりに、決まった結果を使う。"""

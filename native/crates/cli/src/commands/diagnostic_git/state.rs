@@ -16,6 +16,7 @@ use super::runtime::{Runtime, is_within, join, realpath};
 use dev_workflow_platform::diagnostic::{EIO, ENOENT};
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::ffi::OsStr;
+use std::io::ErrorKind;
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::os::unix::fs::MetadataExt;
 use std::path::Path;
@@ -49,9 +50,19 @@ impl From<ReaderError> for Error {
     }
 }
 
-/// std の入出力の失敗を、errno の番号にする。
+/// std の入出力の失敗を、errno の番号にする。std は、NUL を含むパスを、OS を呼ばずに errno の無い `InvalidInput` で拒む。
+/// これは旧版の `ValueError` に当たる。
 pub(super) fn io_error(error: std::io::Error) -> Error {
-    Error::Os(error.raw_os_error().unwrap_or(EIO))
+    match error.raw_os_error() {
+        Some(number) => Error::Os(number),
+        None if error.kind() == ErrorKind::InvalidInput => Error::Value,
+        None => Error::Os(EIO),
+    }
+}
+
+/// 旧版の `folder+b'/'+name`。`os.path.join` と違い、`folder` が `/` で終わっていても `/` を足す。
+pub(super) fn under(folder: &[u8], name: &[u8]) -> Vec<u8> {
+    [folder, b"/", name].concat()
 }
 
 pub(super) fn path(bytes: &[u8]) -> &Path {
@@ -605,12 +616,12 @@ impl State {
         if given != real {
             return Err(STATE_BINDING.into());
         }
-        let manifest = read_whole(runtime, &join(&real, b"manifest.tsv"))?;
+        let manifest = read_whole(runtime, &under(&real, b"manifest.tsv"))?;
         if digest(&manifest) != manifest_sha256 {
             return Err(STATE_BINDING.into());
         }
         check_manifest(&manifest, &mut runtime.budget)?;
-        let snapshot = join(&real, b"snapshot");
+        let snapshot = under(&real, b"snapshot");
         let mut aggregate = Vec::new();
         let (mut meta, mut plan, mut origins) = (None, None, None);
         let names =
@@ -621,7 +632,7 @@ impl State {
             if name.starts_with(b".") {
                 continue;
             }
-            let data = read_whole(runtime, &join(&snapshot, &name))?;
+            let data = read_whole(runtime, &under(&snapshot, &name))?;
             aggregate.extend_from_slice(digest(&data).as_bytes());
             aggregate.extend_from_slice(b"  ");
             aggregate.extend_from_slice(&name);
@@ -878,6 +889,24 @@ mod tests {
         });
         let limits = super::super::budget::Kind::ALL.map(super::super::budget::Kind::default_limit);
         (Budget::for_test(300.0, clock, limits), calls)
+    }
+
+    #[test]
+    fn only_a_nul_becomes_a_value_error() {
+        let nul = std::fs::metadata(path(b"/a\0b")).unwrap_err();
+        assert_eq!(io_error(nul), Error::Value);
+        // OS が返した EINVAL は `OSError` のままである。
+        for number in [ENOENT, 22] {
+            let error = std::io::Error::from_raw_os_error(number);
+            assert_eq!(io_error(error), Error::Os(number));
+        }
+        assert_eq!(io_error(ErrorKind::Other.into()), Error::Os(EIO));
+    }
+
+    #[test]
+    fn under_always_adds_a_slash() {
+        assert_eq!(under(b"/", b"info/alternates"), b"//info/alternates");
+        assert_eq!(under(b"/a", b"b"), b"/a/b");
     }
 
     #[test]
