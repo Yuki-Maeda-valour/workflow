@@ -298,6 +298,111 @@ fn job_notice_line_matches_bash_format() {
     }
 }
 
+/// 罠のある信号で死んだ子の知らせは、信号の名前の 1 行だけ。罠の前と、罠を外した後は、番号つきの行に戻る。
+#[test]
+fn notice_of_a_trapped_signal_is_only_its_name() {
+    let notice = |shell: &mut Shell, signal| {
+        let status = launch::Status {
+            pid: 20,
+            status: os::ChildStatus::Signaled(signal, false),
+            stdout: Vec::new(),
+        };
+        launch::notify(shell, 150, &status, b"x");
+    };
+    let numbered = |name: &str| format!("implement-agent.sh: line 150:    20 {name:<24}x\n");
+    // (信号, 罠が無いとき, 罠があるとき)
+    for (signal, before, during) in [
+        (os::SIGHUP, numbered("Hangup"), "Hangup\n".to_owned()),
+        (os::SIGTERM, "Terminated\n".into(), "Terminated\n".into()),
+        (os::SIGINT, String::new(), String::new()),
+        (os::SIGPIPE, String::new(), String::new()),
+        (9, numbered("Killed"), numbered("Killed")),
+        (
+            25,
+            numbered("File size limit exceeded"),
+            numbered("File size limit exceeded"),
+        ),
+    ] {
+        let (mut shell, out, _guard) = shell_with(None);
+        notice(&mut shell, signal);
+        assert_eq!(String::from_utf8(written(&out, 2)).unwrap(), before);
+        out.borrow_mut().clear();
+        shell.set_signal_traps();
+        notice(&mut shell, signal);
+        assert_eq!(String::from_utf8(written(&out, 2)).unwrap(), during);
+        // 起動時に無視されていて罠を置けなかった信号は、番号つきの行のまま。
+        let hooked = std::mem::take(&mut shell.hooked);
+        out.borrow_mut().clear();
+        notice(&mut shell, signal);
+        assert_eq!(String::from_utf8(written(&out, 2)).unwrap(), before);
+        shell.hooked = hooked;
+        // 中止の処理は、始めに罠を外す。
+        assert_eq!(shell.on_signal(os::SIGTERM), Exit::Code(143));
+        out.borrow_mut().clear();
+        notice(&mut shell, signal);
+        assert_eq!(String::from_utf8(written(&out, 2)).unwrap(), before);
+    }
+}
+
+/// Mac の信号の番号の読み替えは、darwin の `signal.h` の名前と Linux の名前の組で決まる(どの OS でも確かめる)。
+#[test]
+fn mac_signal_numbers_map_to_the_same_names() {
+    let same = (1..=31).filter(|n| ![7, 10, 12, 16, 17, 18, 19, 20, 23, 29, 30, 31].contains(n));
+    let table = [
+        (7, None),      // SIGEMT(Linux に無い)
+        (10, Some(7)),  // SIGBUS
+        (12, Some(31)), // SIGSYS
+        (16, Some(23)), // SIGURG
+        (17, Some(19)), // SIGSTOP
+        (18, Some(20)), // SIGTSTP
+        (19, Some(18)), // SIGCONT
+        (20, Some(17)), // SIGCHLD
+        (23, Some(29)), // SIGIO
+        (29, None),     // SIGINFO(Linux に無い)
+        (30, Some(10)), // SIGUSR1
+        (31, Some(12)), // SIGUSR2
+    ];
+    for (signal, want) in table.into_iter().chain(same.map(|n| (n, Some(n)))) {
+        assert_eq!(launch::linux_number(signal, true), want, "{signal}");
+        assert_eq!(launch::linux_number(signal, false), Some(signal));
+    }
+}
+
+/// 知らせの行は、OS の信号の番号の違いを吸収して、Linux の旧版と同じ文になる。
+#[test]
+fn notices_use_the_names_of_this_systems_numbers() {
+    #[cfg(target_os = "macos")]
+    let table = [
+        (7, "Unknown signal 7"),
+        (10, "Bus error"),
+        (12, "Bad system call"),
+        (30, "User defined signal 1"),
+        (31, "User defined signal 2"),
+    ];
+    #[cfg(not(target_os = "macos"))]
+    let table = [
+        (7, "Bus error"),
+        (10, "User defined signal 1"),
+        (12, "User defined signal 2"),
+    ];
+    for (signal, text) in table
+        .into_iter()
+        .chain([(9, "Killed"), (14, "Alarm clock")])
+    {
+        let status = launch::Status {
+            pid: 20,
+            status: os::ChildStatus::Signaled(signal, false),
+            stdout: Vec::new(),
+        };
+        let (mut shell, out, _guard) = shell_with(None);
+        launch::notify(&mut shell, 534, &status, b"x");
+        assert_eq!(
+            String::from_utf8(written(&out, 2)).unwrap(),
+            format!("implement-agent.sh: line 534:    20 {text:<24}x\n")
+        );
+    }
+}
+
 #[test]
 fn second_signal_after_trap_reset_runs_exit_trap_and_dies() {
     // trap - TERM HUP INT ERR の後に同じ信号をもう一度受けると、bash 5.2.21 は EXIT の罠を走らせてからその信号で終わる。

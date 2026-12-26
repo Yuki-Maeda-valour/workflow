@@ -632,6 +632,15 @@ impl Shell {
         })
     }
 
+    /// 今、その信号に罠があるか(`signal_is_trapped`)。
+    pub fn trapped(&self, signal: i32) -> bool {
+        self.phase == Phase::Traps
+            && os::TRAP_SIGNALS
+                .iter()
+                .zip(self.hooked)
+                .any(|(known, hooked)| *known == signal && hooked)
+    }
+
     /// 受けた、罠のある信号(run_pending_traps は番号の順に走らせる。HUP・INT・TERM)。
     fn trapped_signal(&self) -> Option<i32> {
         let pending = os::pending();

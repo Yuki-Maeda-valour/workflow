@@ -168,6 +168,27 @@ pub fn wait(shell: &mut Shell, started: Started, kind: Kind) -> Flow<Status> {
     }
 }
 
+/// 信号の番号を、`strsignal` の表の番号(Linux)にする。Linux に同じ信号が無ければ `None`(Mac の SIGEMT・SIGINFO)。
+pub fn linux_number(signal: i32, mac: bool) -> Option<i32> {
+    if !mac {
+        return Some(signal);
+    }
+    Some(match signal {
+        7 | 29 => return None, // SIGEMT・SIGINFO
+        10 => 7,               // SIGBUS
+        12 => 31,              // SIGSYS
+        16 => 23,              // SIGURG
+        17 => 19,              // SIGSTOP
+        18 => 20,              // SIGTSTP
+        19 => 18,              // SIGCONT
+        20 => 17,              // SIGCHLD
+        23 => 29,              // SIGIO
+        30 => 10,              // SIGUSR1
+        31 => 12,              // SIGUSR2
+        same => same,
+    })
+}
+
 /// glibc 2.39 の `strsignal`(C の地域設定)。
 pub fn strsignal(signal: i32) -> String {
     let text = match signal {
@@ -208,7 +229,7 @@ pub fn strsignal(signal: i32) -> String {
 }
 
 /// 前面の子が信号で死んだときの bash の知らせの行(`notify_of_job_status` と `print_pipeline`)。
-/// SIGINT・SIGPIPE は出さない。SIGTERM は `Terminated` の 1 行(基準の容器で測った)。
+/// SIGINT・SIGPIPE は出さない。SIGTERM と罠のある信号は、`Terminated`・`Hangup` の 1 行(基準の容器で測った)。
 pub fn notify(shell: &mut Shell, line: u32, status: &Status, command: &[u8]) {
     let os::ChildStatus::Signaled(signal, core) = status.status else {
         return;
@@ -216,11 +237,12 @@ pub fn notify(shell: &mut Shell, line: u32, status: &Status, command: &[u8]) {
     if signal == os::SIGINT || signal == os::SIGPIPE {
         return;
     }
-    if signal == os::SIGTERM {
-        shell.raw_stderr_line(b"Terminated");
+    if signal == os::SIGTERM || shell.trapped(signal) {
+        shell.raw_stderr_line(strsignal(signal).as_bytes());
         return;
     }
-    let description = strsignal(signal);
+    let description = linux_number(signal, cfg!(target_os = "macos"))
+        .map_or_else(|| format!("Unknown signal {signal}"), strsignal);
     let mut text = format!("{:5} {description}", status.pid).into_bytes();
     // LONGEST_SIGNAL_DESC(24)に満たない分を空白で詰める(負なら左に寄せた 24 桁)。
     let pad = 24i64 - description.len() as i64;
