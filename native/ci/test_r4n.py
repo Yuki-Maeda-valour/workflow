@@ -55,6 +55,31 @@ def module():
     return subject
 
 
+# 信号を受ける時点で動きが変わる偽の親。子を起動して印を書き、印から window 秒の間に信号が届くと子を残して終わり、その後に
+# 届くと子を止めて終わる(旧版の Popen の途中と、子の待ちの中のまね)。how が stop なら、印の後に自分を止める。
+EARLY_PARENT = """
+import json, os, signal, subprocess, sys, time
+root, name, window, life, how = sys.argv[1:]
+number = getattr(signal, name)
+child = subprocess.Popen([sys.executable, "-I", "-c", "import time; time.sleep(60)", root], stdin=subprocess.DEVNULL,
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+with open(os.path.join(root, "procs", "child.json"), "w") as handle:
+    json.dump({"pid": child.pid, "pgid": os.getpgid(child.pid), "role": "tool"}, handle)
+def receive(received, frame):
+    if time.monotonic() - written >= float(window):
+        child.kill()
+        child.wait()
+    signal.signal(received, signal.SIG_DFL)
+    os.kill(os.getpid(), received)
+signal.signal(number, receive)
+written = time.monotonic()
+open(os.path.join(root, "marks", "mark"), "w").close()
+if how == "stop":
+    os.kill(os.getpid(), signal.SIGSTOP)
+time.sleep(float(life))
+"""
+
+
 def build_silent_recorder(target):
     """何も記録せずに終了 1 する実行ファイルを作る(Mac は、system の `false` の写しの起動を止めることがある)。"""
     source = target.with_name("silent.c")
@@ -1791,6 +1816,63 @@ class Unit5Tests(unittest.TestCase):
             raise ProcessLookupError(errno.ESRCH, "")
         with tempfile.TemporaryDirectory(prefix="r4n-group2-") as folder, self.assertRaises(ProcessLookupError):
             self.run_group2(module(), Path(folder), killpg)
+
+    def signaled_early(self, window, delay=None, *, name="SIGINT", how="pid", life=60):
+        """偽の親(EARLY_PARENT)へ execute_signal で信号を送り、早く届いて子が残ったかを返す。delay は待ちの秒数の差し替え。"""
+        m = module()
+        with tempfile.TemporaryDirectory(prefix="r4n-delay-") as folder:
+            temp = Path(folder)
+            (temp / "marks").mkdir()
+            (temp / "procs").mkdir()
+            command = [PYTHON, "-I", "-c", EARLY_PARENT, folder, name, str(window), str(life), how]
+            ctx = types.SimpleNamespace(temp=temp, fakes=types.SimpleNamespace(read=lambda: [], procs=temp / "procs"))
+            case = m.Case("t", "t", 2, [], signal=(how, name))
+            try:
+                with mock.patch.object(m, "launch_parts", return_value=(command, dict(os.environ), [])), \
+                        mock.patch.object(m, "world_state", return_value=None), \
+                        mock.patch.object(m, "SIGNAL_DELAY", m.SIGNAL_DELAY if delay is None else delay):
+                    done = m.execute_signal(ctx, case, "old", {}, [], None)
+            finally:
+                m.support_proc.cleanup(temp, records=sorted((temp / "procs").glob("*.json")))
+        self.assertEqual(done.code, -m.SIGNALS[name], done.stderr)
+        self.assertIn(done.residue, ([], ["tool"]))
+        return bool(done.residue)
+
+    def test_sigint_is_sent_after_the_wait_has_begun(self):
+        # 印の直後(旧版の Popen の途中のまね)に届くと、偽の親は子を残す。決まった秒数だけ待って送れば残らない。
+        self.assertFalse(self.signaled_early(0.2))
+        # 待ちを 0 にすると残る(検査が、早く送る版を見分けることの確かめ。区切りは、混んだ機械でも越えない長さにする)。
+        self.assertTrue(self.signaled_early(5, 0))
+
+    def test_sigterm_and_stop_are_sent_without_the_delay(self):
+        # 待つ版なら、区切りの 5 秒を過ぎてから届くので、子が残らない。
+        for how, name in (("pid", "SIGTERM"), ("stop", "SIGTERM"), ("stop", "SIGINT")):
+            with self.subTest(how=how, name=name):
+                self.assertTrue(self.signaled_early(5, 8, name=name, how=how))
+
+    def test_a_parent_that_ends_before_the_signal_fails(self):
+        with self.assertRaisesRegex(module().Failure, "信号を送る前に、試す処理が終わった"):
+            self.signaled_early(5, 3, life=1)
+
+    def test_short_sleeps_leave_the_same_time_after_the_signal(self):
+        """眠りの短い 7 件は、信号の後に残る眠り(1 秒か 1.5 秒)が、待ちを足す前と同じ。ほかの件は 30 秒眠る。"""
+        m = module()
+        self.assertEqual(m.SIGNAL_DELAY, 0.5)
+        found = {}
+        for case in m.all_cases():
+            if case.signal is None or case.signal[1] != "SIGINT":
+                continue
+            tables = [table for table in (case.state, case.ssh_state, case.gh) if table]
+            replies = [reply for table in tables for reply in table.values()
+                       if isinstance(reply, dict) and "mark" in reply]
+            self.assertEqual(len(replies), 1, case.name)
+            if replies[0]["sleep"] != 30:
+                found[case.name] = replies[0]["sleep"]
+        ignored = ("sigint-git-ignored", "sigint-gh-create-ignored", "sigint-gh-api-ignored")
+        finish = ("sigint-git-rev-parse-finish", "sigint-git-cat-file-finish", "sigint-gh-create-finish",
+                  "sigint-gh-api-finish")
+        self.assertEqual(found, {**{name: 1 + m.SIGNAL_DELAY for name in ignored},
+                                 **{name: 1.5 + m.SIGNAL_DELAY for name in finish}})
 
     def test_body_faults_that_do_not_work_fail(self):
         m = module()
