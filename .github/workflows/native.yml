@@ -1680,7 +1680,7 @@
         }
       },
       "runs-on": "${{ matrix.runner }}",
-      "timeout-minutes": 60,
+      "timeout-minutes": 90,
       "steps": [
         {
           "name": "ソース SHA を取得",

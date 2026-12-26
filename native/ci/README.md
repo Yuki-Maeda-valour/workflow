@@ -59,7 +59,7 @@ python3 -B native/ci/build.py r4d4 --platform linux-x86_64
   - `cargo test --locked -p dev-workflow-cli --test diagnostic_supervise -- --r4d2b-compare`
 - `r4d3b`: `build` の後の必須ジョブです(R4D-3b #544)。上限は 60 分です。次の比較のコマンドを 1 回流し、要約の行がちょうど 1 行で不一致 0 件なことを確かめます。Mac では、先に brew で bash と GNU の道具を入れます。
   - `cargo test --locked -p dev-workflow-cli --test diagnostic_private -- --r4d3b-compare`
-- `r4d4`: `build` の後の必須ジョブです(R4D-4 #486)。上限は 60 分です。次の比較のコマンドを 1 回流し、要約の行がちょうど 1 行で不一致 0 件なことを確かめます。Mac の道具の用意は `r4d3b` と同じです。
+- `r4d4`: `build` の後の必須ジョブです(R4D-4 #486)。上限は 90 分です。次の比較のコマンドを 1 回流し、要約の行がちょうど 1 行で不一致 0 件なことを確かめます。Mac の道具の用意は `r4d3b` と同じです。
   - `cargo test --locked -p dev-workflow-cli --test diagnostic_plan -- --r4d4-compare`
 
 Linux で指定する名前は `linux-x86_64`・`linux-arm64` です。
@@ -372,7 +372,7 @@ attempt 1 は、build (macos-x86_64) の成果物の保存が GitHub 側の通�
 - 比較器は `check_diagnostic_plan.py`、自己検査は `test_diagnostic_plan.py` です。材料と検査用の Git は、R4D-3b の `check_diagnostic_private.py` と `r4d3b_git.c` を使います。
 - Mac の道具の用意は、`prepare_r4d3b()` を呼びます。旧版が YAML を読むので、`prepare` が入れる `requirements-dev.txt` の依存も要ります。
 - `r4d4()` は、`R4D-4 の比較: 入力 <件数> 件・不一致 0 件・<秒> 秒` の行がちょうど 1 行あることを確かめます。0 件・不一致・一部だけの実行・時間切れは、合格にしません。
-- 比較のコマンドの上限は 1,800 秒(`R4D4_TIMEOUT`)、ジョブの上限は 60 分です。
+- 比較のコマンドの上限は 2,700 秒(`R4D4_TIMEOUT`)、ジョブの上限は 90 分です。
 - 比較器は、実 HOME の下に新しいフォルダを 1 つ作り、終わりに消します。
 - `distribution` の `needs` には入れません。merge の前に、管理担当が `r4d4` を含む全ジョブの成功を確かめます。
 - 件数と時間は [testing.md](../../docs/testing.md#r4d-4-の除外の計画の比較) にあります。
