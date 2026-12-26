@@ -13,6 +13,7 @@
 //!   変えずに道具を起動する(呼び出し側)。
 //! - 変え方: 文字コードが `UTF-8` ならそのまま、`ANSI_X3.4-1968` なら ASCII で表せない字を 1 字ずつ `?`
 //!   にする(glibc の `//TRANSLIT`。coreutils と libc の日本語の文で、基準の容器の道具と同じことを確かめた)。
+use dev_workflow_platform::implement_agent as os;
 use std::collections::HashMap;
 use std::ffi::OsStr;
 use std::io::Read;
@@ -930,6 +931,7 @@ impl ToolLocale {
         let present = |name: &[u8]| lookup(name).filter(|value| !value.is_empty());
         if cfg!(target_os = "macos") {
             // Mac の道具は BSD の dirname・basename で、gettext を使わない。文字コードだけを libSystem で決める。
+            // 下の `mac_ctype_name` の規則は libintl を使う bash だけの物なので、道具には当てない。
             let name = present(b"LC_ALL")
                 .or_else(|| present(b"LC_CTYPE"))
                 .or_else(|| present(b"LANG"))
@@ -1050,6 +1052,65 @@ fn mac_codeset(_name: &[u8]) -> Option<Vec<u8>> {
     None
 }
 
+/// Mac の `newlocale` に頼む種類。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MacMask {
+    /// 全部の種類(`LC_ALL_MASK`)。
+    All,
+    /// `LC_CTYPE` だけ(`UTF-8` のように、これだけが入っている名前がある)。
+    Ctype,
+}
+
+#[cfg(target_os = "macos")]
+fn mac_installed(mask: MacMask, name: &[u8]) -> bool {
+    match mask {
+        MacMask::All => dev_workflow_platform::implement_agent::mac_all_installed(name),
+        MacMask::Ctype => mac_codeset(name).is_some(),
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+fn mac_installed(_mask: MacMask, _name: &[u8]) -> bool {
+    false
+}
+
+/// Mac の旧 bash の `LC_CTYPE` の地域設定の名前。`installed` は、その名前が入っているか。空の値は、無いのと同じ。
+///
+/// - `LC_ALL` が在る: `C`・`POSIX` なら `C`、全部の種類が入っていればその値、なければ `en_US.UTF-8`。
+/// - `LC_ALL` が無い: `LC_CTYPE`・`LANG` の順で、`LC_CTYPE` の種類が入っている最初の値。無ければ `en_US.UTF-8`。
+///
+/// 規則の出どころは、gettext の libintl の `setlocale`(名前が使えないとき、Mac の言語の設定から選ぶ)。Homebrew の
+/// bash 5.3.20 と、組んだ 5.2.21 で測った(2026-12-27・macOS 15.8.3・x86_64・言語の設定は英語)。gettext を
+/// 使わない bash は範囲の外で、未確認。ほかの言語の設定も未確認。
+pub fn mac_ctype_name(
+    lookup: &dyn Fn(&[u8]) -> Option<Vec<u8>>,
+    installed: &mut dyn FnMut(MacMask, &[u8]) -> bool,
+) -> Vec<u8> {
+    let present = |name: &[u8]| lookup(name).filter(|value| !value.is_empty());
+    let candidates = match present(b"LC_ALL") {
+        Some(value) => vec![(MacMask::All, value)],
+        None => [present(b"LC_CTYPE"), present(b"LANG")]
+            .into_iter()
+            .flatten()
+            .map(|value| (MacMask::Ctype, value))
+            .collect(),
+    };
+    for (mask, value) in candidates {
+        if matches!(value.as_slice(), b"C" | b"POSIX") {
+            return b"C".to_vec();
+        }
+        if installed(mask, &value) {
+            return value;
+        }
+    }
+    b"en_US.UTF-8".to_vec()
+}
+
+/// Mac の旧 bash が、空でない `LC_ALL` の値で警告を出すか(`setlocale(LC_ALL, 値)` が失敗するか)。
+pub fn mac_lc_all_fails(value: &[u8], installed: &mut dyn FnMut(MacMask, &[u8]) -> bool) -> bool {
+    !matches!(value, b"C" | b"POSIX") && !installed(MacMask::All, value)
+}
+
 /// `C`・`POSIX`・`C.UTF-8`(gettext は `LANGUAGE` を見ずに訳さない。基準の容器で確かめた)。
 pub fn is_c_locale(name: &[u8]) -> bool {
     matches!(name, b"C" | b"POSIX")
@@ -1086,20 +1147,21 @@ pub fn convert(text: &[u8], codeset: &Codeset) -> Vec<u8> {
 }
 
 /// 旧 bash 自身の `LC_CTYPE` の文字コード(`cd` の失敗の文の引用に使う)。bash は `LC_ALL` が空でなければその値、
-/// 空なら `LC_CTYPE`・`LANG` の順に選び、入っていなければ `C` のままにする。
+/// 空なら `LC_CTYPE`・`LANG` の順に選び、入っていなければ `C` のままにする。Mac は `mac_ctype_name` の規則で選ぶ。
 pub fn bash_codeset(lookup: &dyn Fn(&[u8]) -> Option<Vec<u8>>) -> Codeset {
-    let present = |name: &[u8]| lookup(name).filter(|value| !value.is_empty());
-    let name = present(b"LC_ALL")
-        .or_else(|| present(b"LC_CTYPE"))
-        .or_else(|| present(b"LANG"))
-        .unwrap_or_else(|| b"C".to_vec());
     if cfg!(target_os = "macos") {
+        let name = mac_ctype_name(lookup, &mut mac_installed);
         return match mac_codeset(&name).as_deref() {
             Some(b"UTF-8") => Codeset::Utf8,
             Some(b"US-ASCII") | None => Codeset::Ascii,
             Some(other) => Codeset::Other(other.to_vec()),
         };
     }
+    let present = |name: &[u8]| lookup(name).filter(|value| !value.is_empty());
+    let name = present(b"LC_ALL")
+        .or_else(|| present(b"LC_CTYPE"))
+        .or_else(|| present(b"LANG"))
+        .unwrap_or_else(|| b"C".to_vec());
     let mut glibc = Glibc::new(present(b"LOCPATH").as_deref());
     glibc
         .setlocale_all(&|category: &str| {
@@ -1122,10 +1184,14 @@ pub struct BashLocale {
 }
 
 impl BashLocale {
-    /// 起動: `set_default_locale` の `setlocale(LC_ALL, "")`(名前は環境の最初の値)。
+    /// 起動: `set_default_locale` の `setlocale(LC_ALL, "")`(名前は環境の最初の値)。Mac では何も探さない(結果を
+    /// 覚えて後の errno が変わるのは、glibc だけ)。
     pub fn start(first: &dyn Fn(&[u8]) -> Option<Vec<u8>>) -> Self {
         let present = |name: &[u8]| first(name).filter(|value| !value.is_empty());
         let mut glibc = Glibc::new(present(b"LOCPATH").as_deref());
+        if cfg!(target_os = "macos") {
+            return Self { glibc };
+        }
         let _ = glibc.setlocale_all(&|category: &str| {
             present(b"LC_ALL")
                 .or_else(|| present(category.as_bytes()))
@@ -1137,9 +1203,16 @@ impl BashLocale {
 
     /// `set_locale_var("LC_ALL", 値)`: 空でない値の `setlocale` が失敗したら、警告の文
     /// (`setlocale: LC_ALL: cannot change locale (<名前>)` と、errno が 0 でなければ `: <strerror>`)。
+    ///
+    /// Mac では `newlocale` で決め、errno はいつも `ENOENT`(2 回目からも同じ。実測)。`C.utf8` だけは旧版が `EBADF` の文に
+    /// なるが、字面だけの差として認めた(2026-12-27 の決定)。
     pub fn set_lc_all(&mut self, value: &[u8]) -> Option<(Vec<u8>, i32)> {
         if value.is_empty() {
             return None;
+        }
+        if cfg!(target_os = "macos") {
+            return mac_lc_all_fails(value, &mut mac_installed)
+                .then(|| (cannot_change(value), os::errno::ENOENT));
         }
         self.glibc.clear_errno();
         let ok = if value == b"C" || value == b"POSIX" {
@@ -1152,11 +1225,17 @@ impl BashLocale {
         if ok {
             return None;
         }
-        let mut text = b"setlocale: LC_ALL: cannot change locale (".to_vec();
-        text.extend_from_slice(value);
-        text.push(b')');
-        Some((text, self.glibc.errno()))
+        Some((cannot_change(value), self.glibc.errno()))
     }
+}
+
+fn cannot_change(value: &[u8]) -> Vec<u8> {
+    [
+        b"setlocale: LC_ALL: cannot change locale (".as_slice(),
+        value,
+        b")",
+    ]
+    .concat()
 }
 
 /// 正しい形のデータ。どの項目も、4 バイトの境目に置いた文字コードの名前を指す。
@@ -1221,6 +1300,160 @@ mod tests {
         assert!(is_c_locale(b"C.utf8"));
         assert!(is_c_locale(b"POSIX"));
         assert!(!is_c_locale(b"ja_JP.UTF-8"));
+    }
+
+    /// Mac の実測の表(2026-12-27。組んだ bash 5.2.21。151 行)。行は、起動の環境に在る変数。1 つ目は、選んだ地域設定の
+    /// 文字コードか名前、2 つ目は、`LC_ALL` の警告が出るか。
+    #[test]
+    fn mac_names_are_chosen_like_the_measured_bash() {
+        let mut installed = |mask: MacMask, name: &[u8]| match name {
+            b"UTF-8" => mask == MacMask::Ctype,
+            b"C" | b"POSIX" | b"C.UTF-8" | b"en_US" | b"ja_JP" | b"en_US.UTF-8"
+            | b"ja_JP.UTF-8" | b"ja_JP.eucJP" | b"en_US.ISO8859-1" | b"ja_JP.SJIS" => true,
+            _ => false,
+        };
+        let mut count = 0;
+        for (want, warns, rows) in [
+            (
+                "UTF-8",
+                false,
+                "(なし) | LANG= | LANG=UTF-8 | LANG=C.UTF-8 | LANG=C.utf8 | LANG=en_US | LANG=ja_JP |\
+                LANG=en_US.UTF-8 | LANG=ja_JP.UTF-8 | LANG=xx_YY | LANG=xx_YY.UTF-8 | LC_CTYPE= |\
+                LC_CTYPE=UTF-8 | LC_CTYPE=C.UTF-8 | LC_CTYPE=C.utf8 | LC_CTYPE=en_US | LC_CTYPE=ja_JP |\
+                LC_CTYPE=en_US.UTF-8 | LC_CTYPE=ja_JP.UTF-8 | LC_CTYPE=xx_YY | LC_CTYPE=xx_YY.UTF-8 |\
+                LC_ALL= | LC_ALL=C.UTF-8 | LC_ALL=en_US | LC_ALL=ja_JP | LC_ALL=en_US.UTF-8 |\
+                LC_ALL=ja_JP.UTF-8 | LC_TIME= | LC_TIME=C | LC_TIME=POSIX | LC_TIME=UTF-8 | LC_TIME=C.UTF-8 |\
+                LC_TIME=C.utf8 | LC_TIME=en_US | LC_TIME=ja_JP | LC_TIME=en_US.UTF-8 | LC_TIME=ja_JP.UTF-8 |\
+                LC_TIME=xx_YY | LC_TIME=xx_YY.UTF-8 | LC_TIME=ja_JP.eucJP | LC_TIME=en_US.ISO8859-1 |\
+                LC_TIME=ja_JP.SJIS | LC_ALL=en_US.UTF-8 LANG=C | LC_ALL=en_US.UTF-8 LANG=xx_YY |\
+                LC_ALL=en_US.UTF-8 LANG=UTF-8 | LC_ALL=en_US.UTF-8 LANG=en_US.UTF-8 |\
+                LC_ALL=en_US.UTF-8 LANG=ja_JP.eucJP | LC_CTYPE=C.utf8 LANG=xx_YY |\
+                LC_CTYPE=C.utf8 LANG=UTF-8 | LC_CTYPE=C.utf8 LANG=en_US.UTF-8 | LC_CTYPE=xx_YY LANG=xx_YY |\
+                LC_CTYPE=xx_YY LANG=UTF-8 | LC_CTYPE=xx_YY LANG=en_US.UTF-8 | LC_CTYPE=UTF-8 LANG=C |\
+                LC_CTYPE=UTF-8 LANG=xx_YY | LC_CTYPE=UTF-8 LANG=UTF-8 | LC_CTYPE=UTF-8 LANG=en_US.UTF-8 |\
+                LC_CTYPE=UTF-8 LANG=ja_JP.eucJP | LC_CTYPE=en_US.UTF-8 LANG=C |\
+                LC_CTYPE=en_US.UTF-8 LANG=xx_YY | LC_CTYPE=en_US.UTF-8 LANG=UTF-8 |\
+                LC_CTYPE=en_US.UTF-8 LANG=en_US.UTF-8 | LC_CTYPE=en_US.UTF-8 LANG=ja_JP.eucJP |\
+                LC_ALL=en_US.UTF-8 LC_CTYPE=C | LC_ALL=en_US.UTF-8 LC_CTYPE=xx_YY |\
+                LC_ALL=en_US.UTF-8 LC_CTYPE=UTF-8 | LC_ALL=en_US.UTF-8 LC_CTYPE=en_US.UTF-8 |\
+                LC_ALL=en_US.UTF-8 LC_CTYPE=ja_JP.eucJP",
+            ),
+            (
+                "UTF-8",
+                true,
+                "LC_ALL=UTF-8 | LC_ALL=C.utf8 | LC_ALL=xx_YY | LC_ALL=xx_YY.UTF-8 | LC_ALL=C.utf8 LANG=C |\
+                LC_ALL=C.utf8 LANG=xx_YY | LC_ALL=C.utf8 LANG=UTF-8 | LC_ALL=C.utf8 LANG=en_US.UTF-8 |\
+                LC_ALL=C.utf8 LANG=ja_JP.eucJP | LC_ALL=xx_YY LANG=C | LC_ALL=xx_YY LANG=xx_YY |\
+                LC_ALL=xx_YY LANG=UTF-8 | LC_ALL=xx_YY LANG=en_US.UTF-8 | LC_ALL=xx_YY LANG=ja_JP.eucJP |\
+                LC_ALL=UTF-8 LANG=C | LC_ALL=UTF-8 LANG=xx_YY | LC_ALL=UTF-8 LANG=UTF-8 |\
+                LC_ALL=UTF-8 LANG=en_US.UTF-8 | LC_ALL=UTF-8 LANG=ja_JP.eucJP | LC_ALL=C.utf8 LC_CTYPE=C |\
+                LC_ALL=C.utf8 LC_CTYPE=xx_YY | LC_ALL=C.utf8 LC_CTYPE=UTF-8 |\
+                LC_ALL=C.utf8 LC_CTYPE=en_US.UTF-8 | LC_ALL=C.utf8 LC_CTYPE=ja_JP.eucJP |\
+                LC_ALL=xx_YY LC_CTYPE=C | LC_ALL=xx_YY LC_CTYPE=xx_YY | LC_ALL=xx_YY LC_CTYPE=UTF-8 |\
+                LC_ALL=xx_YY LC_CTYPE=en_US.UTF-8 | LC_ALL=xx_YY LC_CTYPE=ja_JP.eucJP |\
+                LC_ALL=UTF-8 LC_CTYPE=C | LC_ALL=UTF-8 LC_CTYPE=xx_YY | LC_ALL=UTF-8 LC_CTYPE=UTF-8 |\
+                LC_ALL=UTF-8 LC_CTYPE=en_US.UTF-8 | LC_ALL=UTF-8 LC_CTYPE=ja_JP.eucJP",
+            ),
+            (
+                "1 バイト",
+                false,
+                "LANG=C | LANG=POSIX | LANG=en_US.ISO8859-1 | LC_CTYPE=C | LC_CTYPE=POSIX |\
+                LC_CTYPE=en_US.ISO8859-1 | LC_ALL=C | LC_ALL=POSIX | LC_ALL=en_US.ISO8859-1 |\
+                LC_ALL=C LANG=C | LC_ALL=C LANG=xx_YY | LC_ALL=C LANG=UTF-8 | LC_ALL=C LANG=en_US.UTF-8 |\
+                LC_ALL=C LANG=ja_JP.eucJP | LC_CTYPE=C LANG=C | LC_CTYPE=C LANG=xx_YY |\
+                LC_CTYPE=C LANG=UTF-8 | LC_CTYPE=C LANG=en_US.UTF-8 | LC_CTYPE=C LANG=ja_JP.eucJP |\
+                LC_CTYPE=C.utf8 LANG=C | LC_CTYPE=xx_YY LANG=C | LC_ALL=C LC_CTYPE=C |\
+                LC_ALL=C LC_CTYPE=xx_YY | LC_ALL=C LC_CTYPE=UTF-8 | LC_ALL=C LC_CTYPE=en_US.UTF-8 |\
+                LC_ALL=C LC_CTYPE=ja_JP.eucJP",
+            ),
+            (
+                "ja_JP.eucJP",
+                false,
+                "LANG=ja_JP.eucJP | LC_CTYPE=ja_JP.eucJP | LC_ALL=ja_JP.eucJP | LC_ALL=ja_JP.eucJP LANG=C |\
+                LC_ALL=ja_JP.eucJP LANG=xx_YY | LC_ALL=ja_JP.eucJP LANG=UTF-8 |\
+                LC_ALL=ja_JP.eucJP LANG=en_US.UTF-8 | LC_ALL=ja_JP.eucJP LANG=ja_JP.eucJP |\
+                LC_CTYPE=ja_JP.eucJP LANG=C | LC_CTYPE=ja_JP.eucJP LANG=xx_YY |\
+                LC_CTYPE=ja_JP.eucJP LANG=UTF-8 | LC_CTYPE=ja_JP.eucJP LANG=en_US.UTF-8 |\
+                LC_CTYPE=ja_JP.eucJP LANG=ja_JP.eucJP | LC_ALL=ja_JP.eucJP LC_CTYPE=C |\
+                LC_ALL=ja_JP.eucJP LC_CTYPE=xx_YY | LC_ALL=ja_JP.eucJP LC_CTYPE=UTF-8 |\
+                LC_ALL=ja_JP.eucJP LC_CTYPE=en_US.UTF-8 | LC_ALL=ja_JP.eucJP LC_CTYPE=ja_JP.eucJP |\
+                LC_CTYPE=C.utf8 LANG=ja_JP.eucJP | LC_CTYPE=xx_YY LANG=ja_JP.eucJP",
+            ),
+            (
+                "ja_JP.SJIS",
+                false,
+                "LANG=ja_JP.SJIS | LC_CTYPE=ja_JP.SJIS | LC_ALL=ja_JP.SJIS",
+            ),
+        ] {
+            for row in rows.split('|').map(str::trim) {
+                let lookup = |name: &[u8]| {
+                    row.split(' ')
+                        .filter_map(|pair| pair.split_once('='))
+                        .find(|(key, _)| key.as_bytes() == name)
+                        .map(|(_, value)| value.as_bytes().to_vec())
+                };
+                let name = mac_ctype_name(&lookup, &mut installed);
+                let got = match name.as_slice() {
+                    b"C" | b"en_US.ISO8859-1" => "1 バイト",
+                    b"UTF-8" | b"C.UTF-8" | b"en_US" | b"ja_JP" | b"en_US.UTF-8"
+                    | b"ja_JP.UTF-8" => "UTF-8",
+                    other => std::str::from_utf8(other).unwrap(),
+                };
+                assert_eq!(got, want, "{row}");
+                let failed = lookup(b"LC_ALL")
+                    .filter(|value| !value.is_empty())
+                    .is_some_and(|value| mac_lc_all_fails(&value, &mut installed));
+                assert_eq!(failed, warns, "{row}");
+                count += 1;
+            }
+        }
+        assert_eq!(count, 151);
+    }
+
+    /// `LC_CTYPE` だけが入っている名前は、`LC_CTYPE` と `LANG` では使い、`LC_ALL` では使わない。
+    #[test]
+    fn mac_name_with_only_the_ctype_data_is_not_used_for_lc_all() {
+        let mut installed = |mask: MacMask, name: &[u8]| name == b"UTF-8" && mask == MacMask::Ctype;
+        for (variable, want) in [
+            ("LC_ALL", &b"en_US.UTF-8"[..]),
+            ("LC_CTYPE", b"UTF-8"),
+            ("LANG", b"UTF-8"),
+        ] {
+            let lookup = |name: &[u8]| (name == variable.as_bytes()).then(|| b"UTF-8".to_vec());
+            let name = mac_ctype_name(&lookup, &mut installed);
+            assert_eq!(name, want, "{variable}");
+        }
+    }
+
+    /// 本物の `newlocale` で、警告と文字コードを決める。
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn mac_warnings_and_codesets_follow_newlocale() {
+        let mut state = BashLocale::start(&|_: &[u8]| None);
+        for value in ["C", "POSIX", "en_US.UTF-8", "ja_JP.UTF-8", "C.UTF-8", ""] {
+            assert_eq!(state.set_lc_all(value.as_bytes()), None, "{value}");
+        }
+        // 同じ値の 2 回目も、errno は同じ。
+        for value in ["xx_YY", "xx_YY", "UTF-8", "C.utf8", "a/b"] {
+            let text = format!("setlocale: LC_ALL: cannot change locale ({value})");
+            assert_eq!(
+                state.set_lc_all(value.as_bytes()),
+                Some((text.into_bytes(), os::errno::ENOENT)),
+                "{value}"
+            );
+        }
+        for (variable, value, want) in [
+            ("X", "", Codeset::Utf8),
+            ("LC_ALL", "C", Codeset::Ascii),
+            ("LC_ALL", "xx_YY", Codeset::Utf8),
+            ("LC_CTYPE", "UTF-8", Codeset::Utf8),
+            ("LANG", "POSIX", Codeset::Ascii),
+            ("LANG", "xx_YY", Codeset::Utf8),
+        ] {
+            let lookup =
+                |name: &[u8]| (name == variable.as_bytes()).then(|| value.as_bytes().to_vec());
+            assert_eq!(bash_codeset(&lookup), want, "{variable}={value}");
+        }
     }
 
     #[test]

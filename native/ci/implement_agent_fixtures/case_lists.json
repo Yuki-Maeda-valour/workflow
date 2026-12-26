@@ -154,5 +154,11 @@
    "count": 62,
    "sha256": "60f72dadf16d693159d7f85668bb307cdb364bda86b353ff1e0dfc4e52a3bfed"
   }
+ },
+ "mac_locale": {
+  "地域設定": {
+   "count": 11,
+   "sha256": "c4955e4c557c4f7d3b053628f2997cac72acd37767714a2fc27bd25bf0b7cfdf"
+  }
  }
 }

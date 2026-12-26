@@ -659,6 +659,56 @@ class StageTest(unittest.TestCase):
                 self.assertEqual(check.snapshot(root)['work/l'], ('symlink', 0o755, b'a'))
                 self.assertEqual(check.snapshot(root)['work/f'], ('file', 0o640, b'x'))
 
+    def mac_locale(self, changes, errno=True):
+        """Mac の地域設定の件の期待と、期待どおりの結果に changes を当てた Rust の結果を比べる(名前 → 問題)。"""
+        shapes = json.loads(check.MAC_LOCALE_FIXED.read_text(encoding='utf-8'))['shapes']
+        check.BACK = check.Back(bash={}, libc={})
+        self.addCleanup(setattr, check, 'BACK', None)
+        listed, root, found = check.mac_locale_cases(), Path('/x/mac-root'), {}
+        entries = check.mac_locale_entries(listed, shapes, errno)
+        for c, _, _ in listed:
+            blank = check.Side(0, b'', b'', {}, {}, [], 1, False, {}, False, masked=check.Masked(b'', b'', {}, {}, None, [], []))
+            old, rust = (check.side_from_fixed(entries[c.name], root, blank) for _ in range(2))
+            rust.records = {}
+            rust.masked.stderr = changes(rust.masked.stderr.replace(str(check.OLD).encode(), check.FIXED_NAME))
+            found[c.label] = check.compare_sides(c, root, old, rust)
+        return found
+
+    def test_mac_locales_are_compared_with_the_measured_rules(self):
+        tail = b': No such file or directory'
+        labels = {c.label for c, _, _ in check.mac_locale_cases()}
+        self.assertEqual(labels, {f'Macの実測[{name}]' for name in (
+            'LC_ALL=en_US.UTF-8', 'LC_ALL=ja_JP.UTF-8', 'LC_ALL=en_US', 'LC_ALL=C.UTF-8', 'LC_ALL=UTF-8', 'LC_ALL=xx_YY', 'LC_ALL=xx_YY.UTF-8',
+            'LC_ALL=C', 'LC_ALL=', '変数なし', 'LANG=xx_YY')})
+        warned = {f'Macの実測[LC_ALL={name}]' for name in ('UTF-8', 'xx_YY', 'xx_YY.UTF-8')}
+        moved = {'Macの実測[変数なし]', 'Macの実測[LANG=xx_YY]'}
+        wrong = lambda changes: {label for label, problems in self.mac_locale(changes).items() if problems}  # noqa: E731
+        self.assertEqual(wrong(lambda err: err), set())
+        # 警告が無い・末尾の errno の文が無い・名前が違うと、警告の 3 件が落ちる。
+        self.assertEqual(wrong(lambda err: re.sub(rb'(?m)^.*warning: setlocale.*\n', b'', err)), warned)
+        self.assertEqual(wrong(lambda err: re.sub(rb'(?m)(warning: .*)' + tail + b'$', rb'\1', err)), warned)
+        self.assertEqual(wrong(lambda err: err.replace(b'locale (', b'locale (x')), warned)
+        # 入っている地域設定に警告を出すと落ちる(直す前の Rust の形)。
+        self.assertEqual(wrong(lambda err: b'bash: warning: setlocale: LC_ALL: cannot change locale (en_US.UTF-8)' + tail + b'\n' + err), labels)
+        # cd の失敗の文の名前を、ASCII の引用で出すと落ちる。
+        self.assertEqual(wrong(lambda err: err.replace("q'é".encode(), rb"$'q\'\303\251'")), moved)
+
+    def test_mac_locale_shapes_are_fixed(self):
+        shapes = json.loads(check.MAC_LOCALE_FIXED.read_text(encoding='utf-8'))['shapes']
+        self.assertEqual(set(shapes), {shape for _, shape, _ in check.MAC_LOCALES})
+        plain, warned = shapes['警告なし'], shapes['警告']
+        self.assertGreater(len(check.WARNING_LINE.findall(warned['stderr'])), 1)
+        self.assertEqual(dict(warned, stderr=re.sub(check.WARNING_LINE.pattern + r'\n', '', warned['stderr'])), plain)
+        # 固定した型が今の旧版の結果と違えば不合格。
+        with mock.patch.object(check, 'mac_locale_shapes', return_value=shapes):
+            self.assertEqual(check.run_mac_locale_stage(None), (3, []))
+        with mock.patch.object(check, 'mac_locale_shapes', return_value={**shapes, '警告': plain}):
+            self.assertTrue(check.run_mac_locale_stage(None)[1])
+        # Linux から作った「入っていない」の期待は、Mac の実機だけ末尾を足す。
+        entry = {'stderr': 'bash: warning: setlocale: LC_ALL: cannot change locale (xx_YY.UTF-8)\nNOTE: a\n'}
+        self.assertEqual(check.mac_warnings(entry)['stderr'], 'bash: warning: setlocale: LC_ALL: cannot change locale (xx_YY.UTF-8): '
+                         'No such file or directory\nNOTE: a\n')
+
     def test_stale_mac_fixed_is_found(self):
         # 範囲 full の旧版の結果から作り直した Mac の固定期待が、固定したファイルと違えば不合格。群に 1 件も無くても不合格。
         entry = {'returncode': 2, 'stdout': '', 'stderr': 'ERROR [usage] x\n', 'records': {}, 'marks': []}

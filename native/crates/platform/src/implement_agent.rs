@@ -2035,6 +2035,23 @@ pub fn mac_codeset(name: &[u8]) -> Option<Vec<u8>> {
     }
 }
 
+/// Mac の `newlocale(LC_ALL_MASK, name)` が成り立つか(全部の種類が入っているか)。
+#[cfg(target_os = "macos")]
+pub fn mac_all_installed(name: &[u8]) -> bool {
+    let Ok(name) = CString::new(name) else {
+        return false;
+    };
+    // SAFETY: NUL で終わる名前と null の基を渡す。null でなければ、下で 1 回だけ解放する。
+    unsafe {
+        let locale = libc::newlocale(libc::LC_ALL_MASK, name.as_ptr(), std::ptr::null_mut());
+        if locale.is_null() {
+            return false;
+        }
+        libc::freelocale(locale);
+    }
+    true
+}
+
 #[cfg(test)]
 mod tests {
     //! 信号・fd を変える検査は、このテスト実行物を子として起動し、その中だけで行う。

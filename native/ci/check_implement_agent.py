@@ -61,6 +61,7 @@ SIGNALS = {'TERM': signal.SIGTERM, 'HUP': signal.SIGHUP, 'INT': signal.SIGINT}
 EXCLUDED_ENV = FIXTURES / 'excluded_env.json'
 MAC_UNPERFORMED = FIXTURES / 'mac_unperformed.json'
 MAC_FIXED = FIXTURES / 'mac_fixed.json'
+MAC_LOCALE_FIXED = FIXTURES / 'mac_locale_fixed.json'
 # Mac の経路の模擬(Linux で、bash 4.0 以上が無い Mac と同じ流れを確かめる。合格に数えない。終了値 3)。
 SIMULATE_MAC = os.environ.get('R4X1_SIMULATE_MAC') == '1'
 SIMULATION_EXIT = 3
@@ -3390,13 +3391,13 @@ def from_fixed_text(text, root):
 FIXED_TOOLS = ('grep', 'dirname', 'basename')
 
 
-def mac_fixed_entry(case, root, old):
+def mac_fixed_entry(case, root, old, errno=False):
     """旧版の結果を Mac の固定期待の形にする。入れないときは理由の文字列を返す。
 
     旧版が起動した道具は、Rust が起動しない形(Rust が同じ結果を中で作る形)だけを認める: 352 行の grep は
     `-` で始まらないパス(C の地域設定の `[^[:space:]]` の有無は GNU と BSD の grep で同じ。範囲 mac は NUL と
     8 ビットの字のケースを外してある)、390・391 行の dirname・basename は `-` と `//` で始まらない値(POSIX が
-    結果を決めている。`//` で始まる値は処理系が決める)。"""
+    結果を決めている。`//` で始まる値は処理系が決める)。errno は、errno の文を含んでよいか(Mac の文が同じと実測した件だけ)。"""
     if old.timed_out:
         return '旧版が時間切れになった'
     unknown = sorted(set(old.records) - set(TOOL_NAMES) - {'codex'})
@@ -3419,7 +3420,7 @@ def mac_fixed_entry(case, root, old):
     changes = {key: list(after[key]) if key in after else None
                for key in sorted(set(before) | set(after)) if before.get(key) != after.get(key)}
     for data in (old.stdout, old.stderr):
-        if ERRNO_TEXT.search(data):
+        if not errno and ERRNO_TEXT.search(data):
             return 'C ライブラリの errno の文が出る(glibc と Mac の libSystem で文が違いうる)'
     code = old.returncode
     records = {}
@@ -3491,6 +3492,78 @@ def check_mac_fixed(names, groups):
     return problems
 
 
+# ---- Mac の地域設定(実測から作る固定期待) ----
+#
+# Mac の旧版は、地域設定の選び方が Linux と違う(管理担当の決定 2026-12-27。#567 の質問15 の 1・2)。出どころは、Mac x86_64
+# (macOS 15.8.3。Actions の run 51993153113)で、組んだ bash 5.2.21 を約 150 通りの変数の組で流した実測の表(Homebrew の 5.3.20 も同じ)。
+# 期待は、基準の容器で旧版を流した 3 つの型(mac_locale_fixed.json)に、実測した警告の行を当てて作る(Rust の出力は使わない)。
+#
+# (変数, 型, 警告に出る名前)。警告の末尾は ENOENT の文(実測)。
+MAC_LOCALES = (
+    ({'LC_ALL': 'en_US.UTF-8'}, '警告なし', None), ({'LC_ALL': 'ja_JP.UTF-8'}, '警告なし', None), ({'LC_ALL': 'en_US'}, '警告なし', None),
+    ({'LC_ALL': 'C.UTF-8'}, '警告なし', None), ({'LC_ALL': 'UTF-8'}, '警告', 'UTF-8'), ({'LC_ALL': 'xx_YY'}, '警告', 'xx_YY'),
+    ({'LC_ALL': 'xx_YY.UTF-8'}, '警告', 'xx_YY.UTF-8'), ({'LC_ALL': 'C'}, '警告なし', None), ({'LC_ALL': ''}, '警告なし', None),
+    # 変数が無いときと、入っていない LANG だけのとき、旧版は UTF-8 を選ぶ。868 行の cd の失敗の文は、名前をそのまま出す。
+    ({}, 'cdの失敗-UTF-8', None), ({'LANG': 'xx_YY'}, 'cdの失敗-UTF-8', None),
+)
+MAC_LOCALE_ENV = {'警告なし': {'LC_ALL': 'C'}, '警告': {'LC_ALL': 'xx_YY.UTF-8'}, 'cdの失敗-UTF-8': {'LC_ALL': 'C.UTF-8'}}   # 型を作るときの変数
+MAC_LOCALE_SIMULATED = ('', 'C', 'C.UTF-8', 'UTF-8', 'xx_YY', 'xx_YY.UTF-8')   # Linux でも同じ選び方になる LC_ALL(模擬で流す)
+WARNING_LINE = re.compile(r'(?m)^((?:bash|@OLD@: line [0-9]+): warning: setlocale: LC_ALL: cannot change locale )\(([^()\n]*)\)$')
+
+
+def mac_warnings(entry, name=None, errno=True):
+    """固定期待の警告の行の名前を替え、Mac の旧版の末尾(errno の文)を足す。"""
+    tail = ': No such file or directory' if errno else ''
+    return dict(entry, stderr=WARNING_LINE.sub(lambda m: f'{m[1]}({m[2] if name is None else name}){tail}', entry['stderr']))
+
+
+def mac_locale_case(shape, env, label):
+    if shape.startswith('cdの失敗'):
+        return Case('地域設定', label, with_args("q'é/p2.md"), env=env, stop=('prompt-dirname', None), swap=move("work/q'é", 'work/gone'),
+                    setup=layout(files={"work/q'é/p2.md": b'x\n'}))
+    return Case('地域設定', label, D, env=env)
+
+
+def mac_locale_cases(simulated=False):
+    """Mac だけで流すケースと、固定期待の作り方: [(ケース, 型, 警告に出る名前)]。"""
+    return [(mac_locale_case(shape, env, f'Macの実測[{" ".join(f"{k}={v}" for k, v in env.items()) or "変数なし"}]'), shape, name)
+            for env, shape, name in MAC_LOCALES if not simulated or env.get('LC_ALL') in MAC_LOCALE_SIMULATED]
+
+
+def mac_locale_shapes(root):
+    """基準の容器の旧版で、固定期待の 3 つの型を作る。"""
+    shapes = {}
+    for index, (shape, env) in enumerate(MAC_LOCALE_ENV.items()):
+        case, base = mac_locale_case(shape, env, f'型[{shape}]'), root / 'mac-locale' / f'c{index}'
+        try:
+            old = run_side(case, base, legacy=True)
+            old.masked = mask_side(case, base, old)
+            entry = mac_fixed_entry(case, base, old, errno=shape.startswith('cdの失敗'))
+        finally:
+            remove_root(base)
+        if isinstance(entry, str):
+            raise AssertionError(f'Mac の地域設定の型 {shape} を作れない: {entry}')
+        shapes[shape] = entry
+    return shapes
+
+
+def mac_locale_text(shapes):
+    return json.dumps({'about': 'Mac の地域設定の件の固定期待の型(基準の容器で旧版を流して作る。Rust の出力は使わない)。警告の名前と末尾は、'
+                                'Mac の実測に合わせて比較器が当てる', 'shapes': shapes}, ensure_ascii=True, indent=1) + '\n'
+
+
+def run_mac_locale_stage(root):
+    """範囲 full: 今の旧版から作った型が、固定したファイルと同じこと。"""
+    shapes = mac_locale_shapes(root)
+    same = MAC_LOCALE_FIXED.is_file() and MAC_LOCALE_FIXED.read_text(encoding='utf-8') == mac_locale_text(shapes)
+    return len(shapes), [] if same else ['Mac の地域設定の型が、今の旧版の結果と違う']
+
+
+def mac_locale_entries(cases, shapes, errno=True):
+    """ケースの名前 → 固定期待。"""
+    return {case.name: mac_warnings(shapes[shape], name, errno) for case, shape, name in cases}
+
+
 def run_mac_fixed(cases, root, jobs):
     """bash 4.0 以上が無い Mac: Rust の結果を、Mac の固定期待と比べる。(比べたケース, 結果, 境界, 問題, 未実施)。"""
     fixed = json.loads(MAC_FIXED.read_text(encoding='utf-8'))
@@ -3503,13 +3576,23 @@ def run_mac_fixed(cases, root, jobs):
         problems.append(f'Mac の固定期待の一覧が範囲 mac のケースと違う(固定期待に無い {outside[:4]}・範囲 mac に無い '
                         f'{extra[:4]})')
     chosen = [case for case in cases if case.name in entries]
+    if sys.platform == 'darwin':
+        # Mac の旧版の警告は、末尾に errno の文が付く(実測)。
+        entries = {**entries, **{case.name: mac_warnings(entries[case.name]) for case in chosen if missing_locale(case)}}
+    results, boundaries = compare_fixed(chosen, entries, root / 'mac', jobs)
+    unperformed = [f'{name}: {reason}' for name, reason in sorted(skipped.items()) if name in names]
+    return chosen, results, boundaries, problems, unperformed
+
+
+def compare_fixed(chosen, entries, folder, jobs):
+    """Rust の結果を、固定期待(ケースの名前 → 期待)と比べる。(結果, 境界)。"""
     results = {}
     boundaries = {}
     lock = threading.Lock()
 
     def one(item):
         index, case = item
-        base = root / 'mac' / f'c{index}'
+        base = folder / f'c{index}'
         try:
             rust = run_side(case, base, legacy=False)
             old = side_from_fixed(entries[case.name], base, rust)
@@ -3528,8 +3611,7 @@ def run_mac_fixed(cases, root, jobs):
 
     with concurrent.futures.ThreadPoolExecutor(max_workers=jobs) as pool:
         list(pool.map(one, enumerate(chosen)))
-    unperformed = [f'{name}: {reason}' for name, reason in sorted(skipped.items()) if name in names]
-    return chosen, results, boundaries, problems, unperformed
+    return results, boundaries
 
 
 def run_cases(cases, root, jobs):
@@ -3582,6 +3664,8 @@ def main(argv=None):
     parser.add_argument('--write-tool-fixture', help='開発用: 道具の固定期待(tool_outputs.json)を書く(合格に数えない)')
     parser.add_argument('--write-mac-fixed', help='開発用: Mac の固定期待(mac_fixed.json)を書く(範囲 full の旧版から。'
                                                   '合格に数えない)')
+    parser.add_argument('--write-mac-locale-fixed', help='開発用: Mac の地域設定の型(mac_locale_fixed.json)を書く(基準の容器の旧版から。'
+                                                         '合格に数えない)')
     args = parser.parse_args(argv)
     if SIMULATE_MAC:
         # Linux で、bash 4.0 以上が無い Mac の流れ(範囲 mac・Mac の固定期待との比較)を確かめる。
@@ -3635,6 +3719,10 @@ def main(argv=None):
         if args.write_tool_fixture:
             print(f'{PREFIX}: 道具の固定期待: {write_tool_fixture(root, args.write_tool_fixture)} 件')
             return 3
+        if args.write_mac_locale_fixed:
+            Path(args.write_mac_locale_fixed).write_text(mac_locale_text(mac_locale_shapes(root)), encoding='utf-8')
+            print(f'{PREFIX}: Mac の地域設定の型を書いた')
+            return 3
         if args.write_closed_fds:
             count, _ = run_closed_stage(root, args.write_closed_fds)
             print(f'{PREFIX}: 起動時に閉じた fd の固定期待: {count} 件')
@@ -3669,6 +3757,20 @@ def main(argv=None):
                 cases = []
             results, boundaries = run_cases(cases, root, max(args.j, 1))
             print(f'{PREFIX}: 時間: 群 {time.monotonic() - stage:.1f} 秒', flush=True)
+        if scope == 'mac' and SYSTEM == 'darwin':
+            listed = [item for item in mac_locale_cases(SIMULATE_MAC)
+                      if (not args.groups or item[0].group in names) and (not args.case or args.case in item[0].name)]
+            shapes = json.loads(MAC_LOCALE_FIXED.read_text(encoding='utf-8'))['shapes']
+            more = apply_core_limit([item[0] for item in listed], pattern)
+            found, hits = compare_fixed(more, mac_locale_entries(listed, shapes, errno=sys.platform == 'darwin'), root / 'mac-locale', max(args.j, 1))
+            cases = [*cases, *more]
+            results.update(found)
+            for group, count in hits.items():
+                boundaries[group] = boundaries.get(group, 0) + count
+            print(f'{PREFIX}: Mac の地域設定の実測の固定期待と比べた件数: {len(more)} 件', flush=True)
+            if SIMULATE_MAC:
+                chosen = {item[0].name for item in mac_locale_cases(True)}
+                unperformed += [f'{item[0].name}: Linux では選び方が違う(Mac の実機だけ)' for item in mac_locale_cases() if item[0].name not in chosen]
         if scope == 'full' and complete:
             if args.write_mac_fixed:
                 now = mac_fixed_now(MAC_SCOPE_NAMES)
@@ -3697,6 +3799,7 @@ def main(argv=None):
             problems += found
             print(f'{PREFIX}: 時間: 道具の固定期待 {time.monotonic() - stage:.1f} 秒', flush=True)
             for label, run in (('起動時に閉じた fd', lambda: run_closed_stage(root)),
+                               ('Mac の地域設定の型', lambda: run_mac_locale_stage(root)),
                                ('BASH_ENV の関数の有無', lambda: run_function_stage(root, max(args.j, 1))),
                                ('止め所の揺れ', lambda: run_stability_stage(root, cases, args.stability, max(args.j, 1)))):
                 stage = time.monotonic()
@@ -4054,6 +4157,8 @@ def case_lists():
             groups.setdefault(case.group, []).append(case.name)
         data[scope] = {group: {'count': len(names), 'sha256': sha256_bytes('\n'.join(sorted(names)).encode())}
                        for group, names in groups.items()}
+    names = sorted(case.name for case, _, _ in mac_locale_cases())
+    data['mac_locale'] = {'地域設定': {'count': len(names), 'sha256': sha256_bytes('\n'.join(names).encode())}}
     return data
 
 
@@ -4061,7 +4166,7 @@ def check_case_lists():
     fixed = json.loads(CASE_LISTS.read_text(encoding='utf-8'))
     now = case_lists()
     problems = []
-    for scope in ('full', 'mac'):
+    for scope in now:
         if fixed.get(scope) != now[scope]:
             changed = sorted(set(fixed.get(scope, {})) ^ set(now[scope]) |
                              {g for g in now[scope] if fixed.get(scope, {}).get(g) != now[scope][g]})
