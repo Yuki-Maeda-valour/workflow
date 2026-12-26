@@ -2112,10 +2112,10 @@ APIは [native/README.md](../native/README.md#保護記録の探索reviewsの配
 
 [Issue #474](https://github.com/Yuki-Maeda-valour/workflow/issues/474)で、`plugins/dev-workflow/skills/do-task/scripts/implement-guard.sh`(以下「旧版」。sha256 `b958cc12b60c26364d3eff11d9f31a98b532363d9556221f7e58b8d2a50a6981`)のうち、Gitを呼ばない部分を開発用Rustソースへ移した(commit `c4ded694`)。
 開発中で、配る実行物に入っていない。製品CLIの登録表・help・既存の呼出元(do-task の SKILL.md と references・`implement-agent.sh`・`diagnostic-state.py`)は変えていない。
-`take` の本体は S3I-B #475 で移した([次の節](#implement-guardのtakes3i-b))。残りは、`config-check`・`compare` の本体(S3I-C #476)である。
+`take` の本体は S3I-B #475 で移した([次の節](#implement-guardのtakes3i-b))。`config-check` の全部と、`compare` のGitを呼ぶ前の照合は、S3I-C #476 で移した([S3I-Cの節](#implement-guardのconfig-checkとcompareの照合s3i-c))。残りは、`compare` の取り直しと判定(S3I-C2 #579)である。
 
 - 移したのは、`taskmd-diff`・`restore-taskmd`・`cleanup` の3つのサブコマンドと、全6サブコマンドの使い方・引数の検査・保護領域の確かめ・記録の読み取りである。
-- 検査専用入口 `implement_guard_contract`(cargoのexample)だけが呼ぶ。記録の読み取りまで通った `config-check`・`compare` は、境界の印(stderr の `ERROR [s3i-a-boundary] <サブコマンド> の本体は S3I-B・S3I-C で移す` の1行と終了値99)で止める。99は旧版のどの終わり方にも無い(単体テストが旧版のバイト列で確かめる)。
+- 検査専用入口 `implement_guard_contract`(cargoのexample)だけが呼ぶ。照合まで同じだった `compare` は、境界の印(終了値99。[S3I-Cの節](#implement-guardのconfig-checkとcompareの照合s3i-c))で止める。99は旧版のどの終わり方にも無い(単体テストが旧版のバイト列で確かめる)。
 - S3I-Aの部分では、Rustは道具を起動しない。起動するのは、本文の復元のGNU `cp` だけである(2026-11-11 23:19・2026-11-12 02:54の決定)。旧版が起動する `stat`・`sha256sum`・`realpath`・`cmp`・`sed`・`rm`・`find`・`grep`・`mktemp` などの結果と、旧版の地点で出る道具の文(`LC_ALL=C` の英語)を、Rustが作る。
 
 #### 維持する契約
@@ -2202,7 +2202,7 @@ APIは [native/README.md](../native/README.md#implement-guardのgitを呼ばな�
 
 [Issue #475](https://github.com/Yuki-Maeda-valour/workflow/issues/475)で、`implement-guard.sh`(以下「旧版」。sha256はS3I-Aと同じ)の `take` の本体を開発用Rustソースへ移した。`take` は、実装を任せる前のリポジトリの状態を、保護領域に記録するサブコマンドである。
 開発中で未配布である。製品CLIの登録表・help・既存の呼出元・配布物・プラグインの版は変えていない。
-残りは、`config-check`・`compare` の本体(S3I-C #476)である。
+`config-check` の全部と、`compare` のGitを呼ぶ前の照合は、S3I-C #476 で移した([次の節](#implement-guardのconfig-checkとcompareの照合s3i-c))。
 
 - 検査専用入口は、S3I-Aと同じ `implement_guard_contract` である。
 - 記録のファイル・所属の印(どのリポジトリの記録かを示すファイル)・stdout・stderr・終了値を、旧版と同じにした。
@@ -2257,6 +2257,57 @@ Rust take ── git・退避の cp -a ────────────┘
 ```
 
 APIは [native/README.md](../native/README.md#implement-guardのtakes3i-b)、比較の手順と件数は [testing.md](testing.md#s3i-bの比較)に記す。
+
+### implement-guardのconfig-checkとcompareの照合(S3I-C)
+
+[Issue #476](https://github.com/Yuki-Maeda-valour/workflow/issues/476)で、`implement-guard.sh`(以下「旧版」。sha256はS3I-Aと同じ)の `config-check` の全部と、`compare` のGitを呼ぶ前の照合を開発用Rustソースへ移した。照合は、`take` の記録と今のhooks(Gitが自動で実行するスクリプト)・設定を比べることである。
+開発中で未配布である。製品CLIの登録表・help・既存の呼出元・配布物・プラグインの版は変えていない。
+残りは、`compare` の取り直し(5つの要素をもう一度記録すること)と判定(S3I-C2 #579)である。
+
+- 検査専用入口は、S3I-Aと同じ `implement_guard_contract` である。
+- `compare` は、照合が同じだったときだけ、境界の印(stderr の `ERROR [s3i-c-boundary] compare の取り直しと判定は S3I-C2 で移す` の1行と終了値99)で止まる。`RESULT=` は出さないので、比較が済んだとは読まれない。違いがあれば、旧版と同じ結果で終わる。
+- Rustが起動するのは、照合が同じと分かった後の、隔離したgitだけである。`cp` は起動しない。
+
+#### 維持する契約(S3I-C)
+
+- hooksか通常の設定が記録と違えば、**gitを1回も起動せずに止まる**(`GIT_SKIPPED=yes`)。変えられたhooksや設定を、gitに読ませないためである。
+  - `compare` は、設定の出典 → hooksと設定のファイルの順に照らす。どちらも同じだったときだけ、隔離したgitで使用先(下のリポジトリなど)を確かめる。
+  - 使用先の確かめで違えば、gitを起動する前なら `GIT_SKIPPED=yes`、起動した後なら `GIT_SKIPPED=no` を出す。
+  - `config-check` はhooksを見ない(旧版のとおり)。
+- 設定の出典の照合で許す違いは、旧版と同じ2つだけである。中身が同じファイルの置き換えと、無かった設定ファイルの途中のフォルダが後からできることである。フォルダの番号・リンク先・種類・中身の違いは許さない。
+- 終了値・理由・`CHANGE=` の行の並びを、旧版と同じにする。記録が不正な形のときの文と終了値も合わせる。
+- 作業用のフォルダ `.work-*` を消せないときは、終了値1で終わる。`taskmd-diff` も、この単位で旧版に合わせた。
+- `SIGCHLD`(子の終わりを知らせる信号)を無視した起動でも、2つのコマンドは旧版と同じに動く。`take` には差が残っていて、#580 で直す。
+
+#### 認めた差と、比較の前提の外(S3I-C)
+
+- 新しく認めた差は無い。信号の競り合いは、2026-11-12 06:58の決定のとおりに比べる。[S3I-Aで当てた決定](#当てた決定と認めた差)と、[S3I-Bで認めた差](#認めた差と比較の前提の外s3i-b)のうち、この2つのコマンドに当たるものだけを当てた。当てた決定は次の表である(日時は日本時間)。
+
+| 事柄 | 決定 | この単位での扱い |
+|---|---|---|
+| 出力の故障 | 2026-11-12 00:28・08:55 | S3I-Aと同じ。stdoutとstderrの書き出しの失敗を旧版と比べる |
+| 起動時の表示と `ERR` の行番号 | 2026-11-12 08:55・09:58 | S3I-Aと同じ。2つのコマンドの行番号を場所の表に足した |
+| 外部の道具 | 2026-11-11 23:19 | Rustが起動するのはgitだけ。旧版の `cp -L`・`stat`・`find`・`sort`・`cmp`・`cat`・`mktemp`・`rm`・sha256の道具は起動しない |
+| Rustだけが読む中間の物 | 2026-11-12 00:35 | `fsmeta.*`・`hooks.list`・`config-plan-record` はメモリに持つ。その書き込みの故障の差を認める。gitが読む・書く物はディスクに置く |
+| 子の環境 | 2026-11-11 22:31、2026-11-12 02:41・06:58・14:24 | S3I-Bと同じ。変数の名前の一覧を、件数とsha256で比較器に固定した |
+| 信号 | 2026-11-11 22:31、2026-11-12 06:58 | 両方が起動するgitの地点は旧版と直接比べる。旧版だけが起動する道具の地点は、旧版を測った固定期待と比べる |
+| `.work-*` を消せないときの終了値1 | 差ではない | 旧版と同じにした。`taskmd-diff` も直した |
+
+- 旧selftestのRust流しで許すFAILは、S3I-Bと同じM23・M24の6行だけである。旧版の本文を書き換えたコピーを流す確かめなので、書き換えがRustに効かない。
+
+#### 未確認の条件(S3I-C)
+
+- 署名した後の実行物の、CIでの比較。
+- Apple版のgitが追加で読むsystem設定の照合。CIのMacの標準のgitは2.39.5で、`take` がその手前で止まるためである。
+- CIのジョブ `implement-guard-compare`・`implement-guard-compare-universal` の、全部のジョブを流したときの時間。
+
+```text
+take の記録 ─ 設定の出典の照合 ─ hooks の照合(compare だけ)─ 隔離した git で使用先の確かめ ─ config-check: CONFIG=same
+                  │ 違う               │ 違う                      │ 違う                    └ compare: 境界の印(99)
+                  └ git 0 回で終了 33   └ git 0 回で終了 33          └ 終了 33(git の起動前なら GIT_SKIPPED=yes・起動後なら no)
+```
+
+APIは [native/README.md](../native/README.md#implement-guardのconfig-checkとcompareの照合s3i-c)、比較の手順と件数は [testing.md](testing.md#s3i-cの比較)に記す。
 
 ### diff-snapshotの全モード(S3D)
 

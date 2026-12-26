@@ -4,6 +4,7 @@
 R4Sのうちloop-state用YAML・機密指定・globの純粋部品は、#454の調査を基に#462で追加しました。
 S3I-A(#474)の `implement-guard.sh` のGitを呼ばない3コマンドと記録の読み取りも、開発用ソースだけにあります(未登録・未配布)。
 S3I-B(#475)の `implement-guard.sh` の `take` も、開発用ソースだけにあります(未登録・未配布)。
+S3I-C(#476)の `config-check` と、`compare` のGitを呼ぶ前の照合も、開発用ソースだけにあります(未登録・未配布)。
 `resolve-task-dir` は段階 1b で配布済みです。S2Lの`loop-state`とS2Eの環境照合は、製品の登録表に接続済みです(下の段落)。
   - D2(#542)からは、この2つが使う次の部品も配る実行物に入っています: C0aの共通入出力・C0bの`Budget`と保持実体の部品(`dev_workflow_platform::fs`)・R4Sの純粋部品と`workflow-yaml-parser`・task-digestとR4Bの`stdout_columns`・R4Bの`r4b_support/unicode.rs`・R4Rの`coerce_c_locale`と`S_IF*`の定数・S3DのYAMLの再帰の上限の部品(`s3d_profile/parser_budget.rs`。R4Sの部品が読み込む。製品では動かない)。
   - C0cの部品と、task-digest・R4B・R4R・S3Dのコマンドと、R4Gの部品は、開発用ソースだけにあり、製品の登録表にも配る実行物にも入っていません。どれも既存のCLIへ未接続です。
@@ -654,10 +655,10 @@ unsafe の置き場は、次の 2 つだけです。
 
 ## implement-guardのGitを呼ばない3コマンド(S3I-A)
 
-#474で、`implement-guard.sh` のうちGitを呼ばない `taskmd-diff`・`restore-taskmd`・`cleanup` の3つと、全6サブコマンドの使い方・引数の検査・保護領域の確かめ・記録の読み取りを実装しました。製品CLIの登録表・help・配布・既存の呼出元は変えていません。`take` は S3I-B #475 で移しました([下の節](#implement-guardのtakes3i-b))。`config-check`・`compare` は S3I-C #476 で移します。
+#474で、`implement-guard.sh` のうちGitを呼ばない `taskmd-diff`・`restore-taskmd`・`cleanup` の3つと、全6サブコマンドの使い方・引数の検査・保護領域の確かめ・記録の読み取りを実装しました。製品CLIの登録表・help・配布・既存の呼出元は変えていません。`take` は S3I-B #475 で移しました([下の節](#implement-guardのtakes3i-b))。`config-check` の全部と `compare` の照合は、[S3I-C #476](#implement-guardのconfig-checkとcompareの照合s3i-c) で移しました。
 
 - `crates/cli/src/commands/implement_guard/` に部品があります。
-  - `mod.rs`: 入口 `main_entry` と、旧版の関数との対応表(先頭)。記録の読み取りまで通った `config-check`・`compare` は、境界の印(stderr の `ERROR [s3i-a-boundary] …` と終了値99)で止めます。
+  - `mod.rs`: 入口 `main_entry` と、旧版の関数との対応表(先頭)。照合まで同じだった `compare` は、境界の印(stderr の `ERROR [s3i-c-boundary] …` と終了値99)で止めます。
   - `shell.rs`・`stdio.rs`・`sites.rs`: bashの実行時の再現(組み込みの `echo`・`printf` の書き出しと失敗・`ERR`・`EXIT`・TERM・INT・HUP の罠・罠を確かめる区切り)と、失敗の場所と行番号の表。
   - `args.rs`・`usage.txt`: 引数の検査と使い方の文(旧版の2〜202行)。
   - `paths.rs`・`state.rs`・`meta.rs`: パスの解決(`cd -P`・GNU `realpath`・`command -v`)・保護領域の確かめ・記録の読み取り。
@@ -680,7 +681,7 @@ unsafe の置き場は、次の 2 つだけです。
 
 ## implement-guardのtake(S3I-B)
 
-#475で、`implement-guard.sh`(以下「旧版」)の `take`(実装を任せる前の状態を保護領域に記録するサブコマンド)の本体を実装しました。開発用ソースだけにあり、未登録・未配布です。製品CLIの登録表・help・配布・既存の呼出元は変えていません。`config-check`・`compare` は S3I-C #476 で移します。
+#475で、`implement-guard.sh`(以下「旧版」)の `take`(実装を任せる前の状態を保護領域に記録するサブコマンド)の本体を実装しました。開発用ソースだけにあり、未登録・未配布です。製品CLIの登録表・help・配布・既存の呼出元は変えていません。`config-check` の全部と `compare` の照合は、[S3I-C #476](#implement-guardのconfig-checkとcompareの照合s3i-c) で移しました。
 
 - `crates/cli/src/commands/implement_guard/` に、S3I-Aの部品と並べて置きました。
   - `take.rs`: `take` の本体。旧版と同じ順に進みます。
@@ -697,6 +698,23 @@ unsafe の置き場は、次の 2 つだけです。
 
 契約と認めた差は [設計のS3I-B節](../docs/design.md#implement-guardのtakes3i-b)にあります。
 [比較の手順と件数](../docs/testing.md#s3i-bの比較)に従ってください。通常の`cargo test --locked`だけでは、exampleの単体検査と旧版比較は完了しません。
+
+## implement-guardのconfig-checkとcompareの照合(S3I-C)
+
+#476で、`implement-guard.sh`(以下「旧版」)の `config-check` の全部と、`compare` のGitを呼ぶ前の照合を実装しました。記録と今のhooks・設定を比べ、違えばgitを1回も起動せずに止まる部分です。開発用ソースだけにあり、未登録・未配布です。`compare` の取り直しと判定は S3I-C2 #579 で移します。
+
+- `crates/cli/src/commands/implement_guard/` に、次の部品を足しました。
+  - `config_check.rs`: 2つのコマンドの本体。照合が同じだった `compare` は、境界の印(`ERROR [s3i-c-boundary] …` と終了値99)で止まります。
+  - `hooks_config.rs`: hooksと設定の照合(`check_hooks_config`)と、変わった物を `CHANGE=` の行にする部分。
+  - `config_origins/verify.rs`: 設定の出典と使用先の照合。前半はファイルを読むだけで、gitを起動しません。
+  - `verify_tests.rs`: 単体テスト。旧版を測った固定期待(`native/ci/implement_guard_compare_fixtures/`)と照らします。
+- `config_origins/` の `walk.rs`・`context.rs`・`roots.rs` に、記録と比べる枝を足しました。
+- `crates/platform/src/implement_guard.rs` に、`SIGCHLD` を無視した起動でも子の終わりを待てるようにする `wait_for_children` を足しました。2つのコマンドだけが使います。
+- 検査専用入口は、S3I-Aと同じ `crates/cli/examples/implement_guard_contract.rs` です。
+- Rustの単体テストは、S3I-Aと同じ `cargo test --locked -p dev-workflow-cli --example implement_guard_contract` で流れます(Linuxで132件。S3I-A・S3I-B・R4Rの分を含みます)。
+
+契約と認めた差は [設計のS3I-C節](../docs/design.md#implement-guardのconfig-checkとcompareの照合s3i-c)にあります。
+[比較の手順と件数](../docs/testing.md#s3i-cの比較)に従ってください。
 
 ## diff-snapshotの全モード(S3D)
 

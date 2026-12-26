@@ -549,6 +549,26 @@ python3 -B native/ci/implement_guard_measure.py --check-take-signals --rust-test
 python3 -B native/ci/implement_guard_mutations.py --only t-digest                               # Rust のソースをわざと壊す確かめ(名前を 1 つずつ)
 ```
 
+## S3I-Cの必須比較と検査専用入口
+
+- 比較器`check_implement_guard_compare.py`は、2つの必須ジョブ`implement-guard-compare`(`build`の後・4機種)と`implement-guard-compare-universal`(`combine`の後・Mac2機種)で流します。`build`と`verify-universal`では流しません(2026-11-12 12:59の決定)。
+- #476の`config-check`と`compare`の照合は開発用で、未登録・未配布です。検査専用入口は、S3I-Aと同じ`implement_guard_contract`です。
+- S3I-C2(#579)は、同じ比較器と同じジョブに群を足します。
+
+比較はPython3.10系・root以外の利用者で行い、Cコンパイラ(`cc`)が要ります。[契約](../../docs/design.md#implement-guardのconfig-checkとcompareの照合s3i-c)と [実行手順・件数](../../docs/testing.md#s3i-cの比較)を参照してください。
+
+- `implement-guard-compare`: `build`のtarを受け取り、2本の`implement_guard_contract`が同じバイト列かを`cmp`で確かめてから、1本目で比較します。範囲はLinuxが`full`(`--require-strace`つき)、Macが`mac`です。
+- `implement-guard-compare-universal`: 署名と2種類のCPUを確かめてから、範囲`signed`で流します。Linuxの名前を渡すと失敗します。
+- 上限は、ジョブが60分と20分です。比較1回は3000秒と900秒(`build.py`の`IMPLEMENT_GUARD_COMPARE_TIMEOUT`・`IMPLEMENT_GUARD_COMPARE_UNIVERSAL_TIMEOUT`)で、ジョブの上限より先に効きます。手元の基準の容器の実測は495秒です(2026-12-27)。
+- `implement_guard_contract`は、`native-dist.tar`の5ファイルへ入りません。
+
+CIのジョブの手元での再現(リポジトリ直下):
+
+```sh
+python3 -B native/ci/build.py implement-guard-compare --platform linux-x86_64
+python3 -B native/ci/build.py implement-guard-compare-universal --platform macos-arm64
+```
+
 ## R4A残り5本の必須比較と検査用実行物
 
 - 5本(`resolve-task-store`・`candidate-keys`・`host-argv`・`loop-task-text`・`loop-child-output`)の移植は、未登録・未配布です。
