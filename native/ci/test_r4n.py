@@ -1865,8 +1865,9 @@ class Unit5Tests(unittest.TestCase):
         with self.assertRaisesRegex(module().Failure, "信号を送る前に、試す処理が終わった"):
             self.signaled_early(5, 3, life=1)
 
-    def test_short_sleeps_leave_the_same_time_after_the_signal(self):
-        """眠りの短い 7 件は、信号の後に残る眠り(1 秒か 1.5 秒)が、待ちを足す前と同じ。ほかの件は 30 秒眠る。"""
+    def test_short_sleeps_leave_the_decided_time_after_the_signal(self):
+        """眠りの短い 7 件は、信号の後に残る眠りが決めた長さ(ignored は 1 秒、gh の create の ignored だけ 0.5 秒、
+        finish は 1.5 秒)になる。ほかの件は 30 秒眠る。"""
         m = module()
         self.assertEqual(m.SIGNAL_DELAY, 0.5)
         found = {}
@@ -1879,10 +1880,11 @@ class Unit5Tests(unittest.TestCase):
             self.assertEqual(len(replies), 1, case.name)
             if replies[0]["sleep"] != 30:
                 found[case.name] = replies[0]["sleep"]
-        ignored = ("sigint-git-ignored", "sigint-gh-create-ignored", "sigint-gh-api-ignored")
+        ignored = ("sigint-git-ignored", "sigint-gh-api-ignored")
         finish = ("sigint-git-rev-parse-finish", "sigint-git-cat-file-finish", "sigint-gh-create-finish",
                   "sigint-gh-api-finish")
-        self.assertEqual(found, {**{name: 1 + m.SIGNAL_DELAY for name in ignored},
+        self.assertEqual(found, {"sigint-gh-create-ignored": 0.5 + m.SIGNAL_DELAY,
+                                 **{name: 1 + m.SIGNAL_DELAY for name in ignored},
                                  **{name: 1.5 + m.SIGNAL_DELAY for name in finish}})
 
     def test_body_faults_that_do_not_work_fail(self):
