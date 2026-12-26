@@ -1,5 +1,5 @@
-//! bash が子へ渡す環境(352 行の `grep`・390 行の `dirname`・391 行の `basename`。R4X-3 のランナーの
-//! 起動でも使う)。bash 5.2.21 の `initialize_shell_variables` の取り込みと、旧版の代入・`unset`・
+//! bash が子へ渡す環境(352 行の `grep`・390・868 行の `dirname`・391・868 行の `basename`・726 行の `mktemp`・
+//! 899 行の `wc`・150 行の `rm`。R4X-3 のランナーの起動でも使う)。bash 5.2.21 の `initialize_shell_variables` の取り込みと、旧版の代入・`unset`・
 //! `set +o posix` の結果を、S3I-A の `childenv` と同じ規則で作る。表は `implement-agent.sh` 用
 //! (並びは比べない。2026-11-11 22:31 の決定)。
 //!
@@ -13,6 +13,7 @@
 //!   受け継いだ値をそのまま渡す。
 //! - bash は、子の環境に `_=<起動したパス>` を足す。一時的な代入(352 行の `LC_ALL=C`)は、その子にだけ渡す。
 use super::paths;
+use dev_workflow_platform::implement_agent::Cwd;
 
 /// 基準の bash の版(00:35 の決定)。
 pub const BASH_VERSION: &[u8] = b"5.2.21(1)-release";
@@ -75,6 +76,8 @@ pub struct Startup {
     pub shell_level: i32,
     /// `PWD` の値(受け継いだ字面か、getcwd の物理パス。決められなければ無し)。
     pub pwd: Option<Vec<u8>>,
+    /// スクリプトの本体で `cd` をした後の `OLDPWD`(その後の子には、いつも渡る)。
+    pub oldpwd: Option<Vec<u8>>,
     /// `BASH` の値。
     pub bash: Vec<u8>,
     /// 実効の uid が 0 か(`PS4`)。
@@ -206,7 +209,7 @@ fn same_file(a: &[u8], b: &[u8]) -> bool {
 /// `BASH`(`get_bash_name`。起動名は `bash`)。
 pub fn bash_value(path_list: &[u8], cwd: Option<&[u8]>, login_shell: Vec<u8>) -> Vec<u8> {
     if !path_list.is_empty()
-        && let Some(found) = paths::search_for_command(b"bash", path_list, None)
+        && let Some(found) = paths::search_for_command(&Cwd::startup(), b"bash", path_list, None)
         && found != b"bash"
     {
         if found.first() == Some(&b'/') {
@@ -265,7 +268,7 @@ pub fn child_environment(
                 }
                 "PS4" if startup.root => value = b"+ ".to_vec(),
                 "OLDPWD" => {
-                    if !paths::is_dir(&value) {
+                    if startup.oldpwd.is_some() || !paths::is_dir(&value) {
                         continue;
                     }
                 }
@@ -286,6 +289,9 @@ pub fn child_environment(
     ));
     if let Some(pwd) = &startup.pwd {
         out.push((b"PWD".to_vec(), pwd.clone()));
+    }
+    if let Some(oldpwd) = &startup.oldpwd {
+        out.push((b"OLDPWD".to_vec(), oldpwd.clone()));
     }
     for (name, value) in temporary {
         out.push((name.as_bytes().to_vec(), value.to_vec()));

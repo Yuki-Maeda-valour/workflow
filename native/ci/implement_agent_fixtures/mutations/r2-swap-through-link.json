@@ -1,0 +1,8 @@
+{
+ "name": "r2-swap-through-link",
+ "group": "差し替え",
+ "about": "差し替えの照合で、symlink の確かめを落とす",
+ "file": "native/crates/cli/src/commands/implement_agent/shell.rs",
+ "old": "        if super::paths::is_link(file) {\n            return false;\n        }\n        super::paths::identity_follow(file)",
+ "new": "        super::paths::identity_follow(file)"
+}

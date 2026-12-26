@@ -204,9 +204,9 @@ IMPLEMENT_GUARD_TAKE_JOBS = (
 IMPLEMENT_GUARD_TAKE_TIMEOUTS = {"implement-guard-take": 60, "implement-guard-take-universal": 20}
 # R4D-3(#485)の比較のジョブの上限(分)。R4D-1 の r4d1 と同じ 30 分(build.py の R4D3_TIMEOUT 1800 秒より先にジョブの上限に当たる)。
 R4D3_TIMEOUTS = {"r4d3": 30}
-# R4H-1(#550)の上限(分): 内側の上限(build.py の R4H_TIMEOUT = 35 分。比較器の自己検査を含む 1 回の比較)× 1 回 + 準備(約 5 分)
-# < 45 分。比較は #516 の形で 1 回目のビルドだけ(2 本が同じことは cmp で確かめる)。35 分の根拠は native/ci/README.md の R4H-1 の節
-# (手元の Linux x86_64 の 1 回の時間 × 8。8 は上の S2E の見積りの Mac の遅さの上端)。CI の実測で見直す。
+# R4H のジョブの上限(分): 内側の上限の和(build.py の R4H2_TIMEOUT 4 分〈#548〉・R4H3_TIMEOUT 10 分〈#549〉・R4H_TIMEOUT 25 分〈#550〉。
+# どれも比較器自身の検査を含む 1 回の比較)+ 準備(約 5 分)= 44 < 45 分。比較は #516 の形で 1 回目のビルドだけ(2 本が同じことは
+# cmp で確かめる)。R4H-1 の 25 分の根拠は、CI の 6 機種のジョブ全体の実測が最長 5 分 50 秒だったこと。
 R4H_TIMEOUTS = {"r4h": 45, "r4h-universal": 45}
 # D2(#542)の製品の実行ファイルでの比較のジョブ。d2 は Linux の 2 機種(新しい読み込み器は memfd を使う)、d2-universal は Mac の 2 機種。
 D2_JOBS = (
@@ -220,7 +220,9 @@ D2_TIMEOUTS = {"d2": 150, "d2-universal": 90}
 # R4X-1(#545)の比較のジョブの上限(分)。基準の容器の 3 回の最長と CI の 1 回目の run の機種ごとの時間の、最長の 2 倍を
 # 5 分単位に切り上げる(根拠は docs/testing.md の R4X-1 の節)。run 46088618352 の最長は implement-agent 82 秒・
 # implement-agent-universal 89 秒で、2 倍の 164 秒・178 秒は、どちらも 5 分に切り上がる。
-R4X1_TIMEOUTS = {"implement-agent": 5, "implement-agent-universal": 5}
+# R4X-2(#565)で範囲 full が長くなり、4 CPU に絞った基準の容器で 109.5 秒かかった。内側の上限(ジョブの上限 − 3 分)がその 2 倍より
+# 長くなるように、implement-agent を 10 分にした(5 分単位の切り上げ。根拠は docs/testing.md の R4X-2 の節)。
+R4X1_TIMEOUTS = {"implement-agent": 10, "implement-agent-universal": 5}
 # R4N(#546)の比較のジョブの上限(分)。比較の上限 200 分 × 1 回 + 準備 5 分 + 余裕 15 分(式と根拠は build.py の R4N_TIMEOUT の横)。
 R4N_TIMEOUTS = {"r4n": 220, "r4n-universal": 220}
 # R4L の上限(分)。どちらのジョブも比較器(自己検査を含む)を 1 回だけ流す。r4l はビルドしない(build の tar を受け取る)。

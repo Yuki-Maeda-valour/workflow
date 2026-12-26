@@ -1,0 +1,8 @@
+{
+ "name": "p2-cwd-not-excluded",
+ "group": "保護領域",
+ "about": "保護領域の候補から、--cwd の下を除かない",
+ "file": "native/crates/cli/src/commands/implement_agent/state.rs",
+ "old": "[&context.excl_tmp, &context.excl_tmpdir, &context.excl_cwd]",
+ "new": "[&context.excl_tmp, &context.excl_tmpdir]"
+}

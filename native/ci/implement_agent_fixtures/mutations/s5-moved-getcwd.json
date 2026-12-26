@@ -1,0 +1,8 @@
+{
+ "name": "s5-moved-getcwd",
+ "group": "--cwd",
+ "about": "`cd` の後の `pwd -P` で、移った先の getcwd ではなく、字面の `realpath` を使う",
+ "file": "native/crates/cli/src/commands/implement_agent/paths.rs",
+ "old": "    pwd_physical(moved.place.as_ref()?, moved.cwd.as_deref()).ok()",
+ "new": "    let cwd = moved.cwd.as_deref()?;\n    physpath(cwd).or_else(|| Some(fs::canonicalize(path(cwd)).ok()?.into_os_string().into_vec()))"
+}

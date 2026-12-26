@@ -1,0 +1,8 @@
+{
+ "name": "s4-errno-not-translated",
+ "group": "地域設定",
+ "about": "道具の文の errno の部分を訳さない",
+ "file": "native/crates/cli/src/commands/implement_agent/locale.rs",
+ "old": "        self.gettext(\"libc\", english.as_bytes())\n",
+ "new": "        Ok(english.into_bytes())\n"
+}

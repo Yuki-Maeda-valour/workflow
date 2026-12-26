@@ -1866,7 +1866,7 @@
         }
       },
       "runs-on": "${{ matrix.runner }}",
-      "timeout-minutes": 5,
+      "timeout-minutes": 10,
       "steps": [
         {
           "name": "ソース SHA を取得",
@@ -1902,7 +1902,7 @@
           }
         },
         {
-          "name": "1 本目の implement_agent_contract で R4X-1 の比較",
+          "name": "1 本目の implement_agent_contract で R4X-1・R4X-2 の比較",
           "run": "python3 -B native/ci/build.py implement-agent --platform '${{ matrix.platform }}'"
         }
       ]
@@ -1961,7 +1961,7 @@
           }
         },
         {
-          "name": "署名後の implement_agent_contract で R4X-1 の比較",
+          "name": "署名後の implement_agent_contract で R4X-1・R4X-2 の比較",
           "run": "python3 -B native/ci/build.py implement-agent-universal --platform '${{ matrix.platform }}'"
         }
       ]

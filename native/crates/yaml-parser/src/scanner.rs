@@ -356,40 +356,6 @@ struct Indent {
     needs_block_end: bool,
 }
 
-/// The knowledge we have about an implicit mapping.
-///
-/// Implicit mappings occur in flow sequences where the opening `{` for a mapping in a flow
-/// sequence is omitted:
-/// ```yaml
-/// [ a: b, c: d ]
-/// # Equivalent to
-/// [ { a: b }, { c: d } ]
-/// # Equivalent to
-/// - a: b
-/// - c: d
-/// ```
-///
-/// The state must be carefully tracked for each nested flow sequence since we must emit a
-/// [`FlowMappingStart`] event when encountering `a` and `c` in our previous example without a
-/// character hinting us. Similarly, we must emit a [`FlowMappingEnd`] event when we reach the `,`
-/// or the `]`. If the state is not properly tracked, we may omit to emit these events or emit them
-/// out-of-order.
-///
-/// [`FlowMappingStart`]: TokenType::FlowMappingStart
-/// [`FlowMappingEnd`]: TokenType::FlowMappingEnd
-#[derive(Debug, Clone, PartialEq)]
-enum ImplicitMappingState {
-    /// It is possible there is an implicit mapping.
-    ///
-    /// This state is the one when we have just encountered the opening `[`. We need more context
-    /// to know whether an implicit mapping follows.
-    Possible,
-    /// We are inside the implcit mapping.
-    ///
-    /// Note that this state is not set immediately (we need to have encountered the `:` to know).
-    Inside,
-}
-
 /// The YAML scanner.
 ///
 /// This corresponds to the low-level interface when reading YAML. The scanner emits token as they
@@ -447,26 +413,6 @@ pub struct Scanner<'input, T> {
     token_available: bool,
     /// Whether all characters encountered since the last newline were whitespace.
     leading_whitespace: bool,
-    /// Whether we started a flow mapping.
-    ///
-    /// This is used to detect implicit flow mapping starts such as:
-    /// ```yaml
-    /// [ : foo ] # { null: "foo" }
-    /// ```
-    flow_mapping_started: bool,
-    /// An array of states, representing whether flow sequences have implicit mappings.
-    ///
-    /// When a flow mapping is possible (when encountering the first `[` or a `,` in a sequence),
-    /// the state is set to [`Possible`].
-    /// When we encounter the `:`, we know we are in an implicit mapping and can set the state to
-    /// [`Inside`].
-    ///
-    /// There is one entry in this [`Vec`] for each nested flow sequence that we are in.
-    /// The entries are created with the opening `]` and popped with the closing `]`.
-    ///
-    /// [`Possible`]: ImplicitMappingState::Possible
-    /// [`Inside`]: ImplicitMappingState::Inside
-    implicit_flow_mapping_states: Vec<ImplicitMappingState>,
     /// If a plain scalar was terminated by a `#` comment on its line, we set this
     /// to detect an illegal multiline continuation on the following line.
     interrupted_plain_by_comment: Option<Marker>,
@@ -493,8 +439,6 @@ impl<T: Input + Clone> Clone for Scanner<'_, T> {
             tokens_parsed: self.tokens_parsed,
             token_available: self.token_available,
             leading_whitespace: self.leading_whitespace,
-            flow_mapping_started: self.flow_mapping_started,
-            implicit_flow_mapping_states: self.implicit_flow_mapping_states.clone(),
             interrupted_plain_by_comment: self.interrupted_plain_by_comment,
             buf_leading_break: self.buf_leading_break.clone(),
             buf_trailing_breaks: self.buf_trailing_breaks.clone(),
@@ -551,8 +495,6 @@ impl<'input, T: Input> Scanner<'input, T> {
             tokens_parsed: 0,
             token_available: false,
             leading_whitespace: true,
-            flow_mapping_started: false,
-            implicit_flow_mapping_states: vec![],
             interrupted_plain_by_comment: None,
 
             buf_leading_break: String::new(),
@@ -1399,13 +1341,6 @@ impl<'input, T: Input> Scanner<'input, T> {
         let start_mark = self.mark;
         self.skip_non_blank();
 
-        if tok == TokenType::FlowMappingStart {
-            self.flow_mapping_started = true;
-        } else {
-            self.implicit_flow_mapping_states
-                .push(ImplicitMappingState::Possible);
-        }
-
         self.skip_ws_to_eol(SkipTabs::No)?;
 
         self.tokens
@@ -1424,12 +1359,6 @@ impl<'input, T: Input> Scanner<'input, T> {
 
         self.disallow_simple_key();
 
-        if matches!(tok, TokenType::FlowSequenceEnd) {
-            self.end_implicit_mapping(self.mark);
-            // We are out exiting the flow sequence, nesting goes down 1 level.
-            self.implicit_flow_mapping_states.pop();
-        }
-
         let start_mark = self.mark;
         self.skip_non_blank();
         self.skip_ws_to_eol(SkipTabs::No)?;
@@ -1443,8 +1372,6 @@ impl<'input, T: Input> Scanner<'input, T> {
     fn fetch_flow_entry(&mut self) -> ScanResult {
         self.remove_simple_key()?;
         self.allow_simple_key();
-
-        self.end_implicit_mapping(self.mark);
 
         let start_mark = self.mark;
         self.skip_non_blank();
@@ -1541,8 +1468,10 @@ impl<'input, T: Input> Scanner<'input, T> {
     }
 
     fn fetch_block_scalar(&mut self, literal: bool) -> ScanResult {
-        self.save_simple_key();
+        // The legacy scanner lets a simple key follow a block scalar and only drops the candidate
+        // key of this level. A block scalar never becomes a key candidate itself.
         self.allow_simple_key();
+        self.remove_simple_key()?;
         let tok = self.scan_block_scalar(literal)?;
 
         self.tokens.push_back(tok);
@@ -2255,9 +2184,6 @@ impl<'input, T: Input> Scanner<'input, T> {
                 TokenType::BlockMappingStart,
                 start_mark,
             );
-        } else {
-            // The scanner, upon emitting a `Key`, will prepend a `MappingStart` event.
-            self.flow_mapping_started = true;
         }
 
         self.remove_simple_key()?;
@@ -2278,11 +2204,6 @@ impl<'input, T: Input> Scanner<'input, T> {
     fn fetch_value(&mut self) -> ScanResult {
         let sk = self.simple_keys.last().unwrap().clone();
         let start_mark = self.mark;
-        let is_implicit_flow_mapping =
-            !self.implicit_flow_mapping_states.is_empty() && !self.flow_mapping_started;
-        if is_implicit_flow_mapping {
-            *self.implicit_flow_mapping_states.last_mut().unwrap() = ImplicitMappingState::Inside;
-        }
 
         // Skip over ':'.
         self.skip_non_blank();
@@ -2291,19 +2212,6 @@ impl<'input, T: Input> Scanner<'input, T> {
             // insert simple key
             let tok = Token(Span::empty(sk.mark), TokenType::Key);
             self.insert_token(sk.token_number - self.tokens_parsed, tok);
-            if is_implicit_flow_mapping {
-                if sk.mark.line < start_mark.line {
-                    return Err(ScanError::new_str(
-                        start_mark,
-                        "illegal placement of ':' indicator",
-                    ));
-                }
-                self.insert_token(
-                    sk.token_number - self.tokens_parsed,
-                    Token(Span::empty(sk.mark), TokenType::FlowMappingStart),
-                );
-            }
-
             // Add the BLOCK-MAPPING-START token if needed.
             self.roll_indent(
                 sk.mark.col,
@@ -2316,10 +2224,6 @@ impl<'input, T: Input> Scanner<'input, T> {
             self.simple_keys.last_mut().unwrap().possible = false;
             self.disallow_simple_key();
         } else {
-            if is_implicit_flow_mapping {
-                self.tokens
-                    .push_back(Token(Span::empty(start_mark), TokenType::FlowMappingStart));
-            }
             // The ':' indicator follows a complex key.
             if self.flow_level == 0 {
                 if !self.simple_key_allowed {
@@ -2461,22 +2365,6 @@ impl<'input, T: Input> Scanner<'input, T> {
         last.possible = false;
         Ok(())
     }
-
-    /// If an implicit mapping had started, end it.
-    ///
-    /// This function does not pop the state in [`implicit_flow_mapping_states`].
-    ///
-    /// [`implicit_flow_mapping_states`]: Self::implicit_flow_mapping_states
-    fn end_implicit_mapping(&mut self, mark: Marker) {
-        if let Some(implicit_mapping) = self.implicit_flow_mapping_states.last_mut()
-            && *implicit_mapping == ImplicitMappingState::Inside
-        {
-            self.flow_mapping_started = false;
-            *implicit_mapping = ImplicitMappingState::Possible;
-            self.tokens
-                .push_back(Token(Span::empty(mark), TokenType::FlowMappingEnd));
-        }
-    }
 }
 
 /// Chomping, how final line breaks and trailing empty lines are interpreted.
@@ -2501,5 +2389,131 @@ mod test {
         assert!(is_alpha('_'));
         assert!(!is_alpha('é'));
         assert!(!is_alpha('.'));
+    }
+
+    /// Scalars in order, or `None` when the document is rejected.
+    fn scalars(text: &str) -> Option<alloc::vec::Vec<alloc::string::String>> {
+        let mut found = alloc::vec::Vec::new();
+        for event in crate::Parser::new_from_iter(text.chars()) {
+            if let crate::Event::Scalar(value, ..) = event.ok()?.0 {
+                found.push(value.into_iter().filter_map(char::from_u32).collect());
+            }
+        }
+        Some(found)
+    }
+
+    // Expected values are the results of PyYAML 6.0.3.
+    #[test]
+    fn block_scalar_at_the_indentation_of_its_parent_key() {
+        for (header, value) in [
+            ("|", "foo\n"),
+            (">", "foo\n"),
+            ("|-", "foo"),
+            ("|2", "foo\n"),
+        ] {
+            for (text, expected) in [
+                (
+                    format!("meta:\n  b:\n  {header}\n    foo\n  c: d\n"),
+                    ["meta", "b", value, "c", "d"].as_slice(),
+                ),
+                (
+                    format!("meta:\n  - b:\n    {header}\n      foo\n    c: d\n"),
+                    ["meta", "b", value, "c", "d"].as_slice(),
+                ),
+                (
+                    format!("b:\n{header}\n  foo\nc: d\n"),
+                    ["b", value, "c", "d"].as_slice(),
+                ),
+            ] {
+                let found = scalars(&text).expect("accepted");
+                assert_eq!(found, expected, "{text:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn block_scalar_is_never_a_simple_key() {
+        for header in ["|", ">", "|-", "|2"] {
+            for text in [
+                format!("b: x\n{header}\n  foo\n"),
+                format!("meta:\n  b:\n  {header}\n    foo\n  : d\n"),
+            ] {
+                assert_eq!(scalars(&text), None, "{text:?}");
+            }
+        }
+    }
+
+    /// Events in order (`{`/`}` for mappings, `[`/`]` for sequences, `~` for empty scalars), or
+    /// `None` when the document is rejected.
+    fn shape(text: &str) -> Option<alloc::string::String> {
+        let mut found = alloc::vec::Vec::<alloc::string::String>::new();
+        for event in crate::Parser::new_from_iter(text.chars()) {
+            found.push(match event.ok()?.0 {
+                crate::Event::MappingStart(..) => "{".into(),
+                crate::Event::MappingEnd => "}".into(),
+                crate::Event::SequenceStart(..) => "[".into(),
+                crate::Event::SequenceEnd => "]".into(),
+                crate::Event::Scalar(value, ..) if value.is_empty() => "~".into(),
+                crate::Event::Scalar(value, ..) => {
+                    value.into_iter().filter_map(char::from_u32).collect()
+                }
+                _ => continue,
+            });
+        }
+        Some(found.join(" "))
+    }
+
+    /// The expectations are the events of `PyYAML` 6.0.3 (`yaml.parse` with `SafeLoader`).
+    #[test]
+    fn single_pair_mappings_in_flow_sequences_match_pyyaml() {
+        for (text, expected) in [
+            ("[a: {b: c, d: e}]", "[ { a { b c d e } } ]"),
+            ("[x, a: {b: c, d: e}]", "[ x { a { b c d e } } ]"),
+            ("[\"a\": {b: c, d: e}]", "[ { a { b c d e } } ]"),
+            ("[a: {b, c: d}]", "[ { a { b ~ c d } } ]"),
+            ("[a: {b: {c: d, e: f}}]", "[ { a { b { c d e f } } } ]"),
+            (
+                "[a: {b: [c: {d: e, f: g}], h: i}, j: k]",
+                "[ { a { b [ { c { d e f g } } ] h i } } { j k } ]",
+            ),
+            ("{a: [b: {c: d, e: f}, g]}", "{ a [ { b { c d e f } } g ] }"),
+            (
+                "[? a : {b: c, d: e}, f: g]",
+                "[ { a { b c d e } } { f g } ]",
+            ),
+            ("[? a, b: {c: d, e: f}]", "[ { a ~ } { b { c d e f } } ]"),
+            ("[a: {b: c,\n  d: e,},]", "[ { a { b c d e } } ]"),
+            ("[{a: b, c: d}: e]", "[ { { a b c d } e } ]"),
+            ("[a: b, c]", "[ { a b } c ]"),
+            ("[a:]", "[ { a ~ } ]"),
+            ("[?]", "[ { ~ ~ } ]"),
+        ] {
+            assert_eq!(shape(text).as_deref(), Some(expected), "{text:?}");
+        }
+    }
+
+    /// `PyYAML` 6.0.3 rejects every one of these.
+    #[test]
+    fn broken_flow_collections_are_rejected_like_pyyaml() {
+        for text in [
+            "[a: {b: c, d: e]",
+            "[a: {b: c, d: e}",
+            "[a: {b: c, d: e]}",
+            "[a: {b: c}}]",
+            "[a: [b: c, d: e}]",
+            "{a: [b: c}]",
+            "[a: {b: c d: e}]",
+            "[a: {b: c} d: e]",
+            "[a: {b: c}, , d: e]",
+            "[a: {b: c: d}]",
+            "[a: {b: c, d: e}: f]",
+            "[a: b: c]",
+            "[: a]",
+            "[a, : b]",
+            "[:]",
+            "[a\n  b: c]",
+        ] {
+            assert_eq!(shape(text), None, "{text:?}");
+        }
     }
 }

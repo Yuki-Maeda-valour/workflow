@@ -1,0 +1,8 @@
+{
+ "name": "q1-cleanup-from-start",
+ "group": "差し替え",
+ "about": "相対の保護領域を、固定したフォルダではなく起動時の cwd から消す",
+ "file": "native/crates/cli/src/commands/implement_agent/shell.rs",
+ "old": "        let target = self.state_dir.clone();\n",
+ "new": "        let target = self.state_dir.clone();\n        let _ = self.world.place.here.release();\n"
+}

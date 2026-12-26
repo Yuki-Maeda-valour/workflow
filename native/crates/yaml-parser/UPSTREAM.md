@@ -10,7 +10,7 @@
 
 ## 局所修正
 
-- `scanner.rs`: scalarを`Vec<u32>`で保持する。escape内のsurrogateを保持する。Unicode改行、アンカー文字、directive、tag URIのUTF-8復号を旧版に合わせる。flowの深さ255の制限を除く。TAB、暗黙キーの長さと行、block末尾、flowの空白条件を旧版に合わせる。版の数字には呼出元から渡された整数変換上限を適用する。
+- `scanner.rs`: scalarを`Vec<u32>`で保持する。escape内のsurrogateを保持する。Unicode改行、アンカー文字、directive、tag URIのUTF-8復号を旧版に合わせる。flowの深さ255の制限を除く。TAB、暗黙キーの長さと行、block末尾、flowの空白条件を旧版に合わせる。版の数字には呼出元から渡された整数変換上限を適用する。block scalar(`|`・`>`)の前では、同じ段の鍵の候補を消すだけにする。block scalar自身を鍵の候補にしない(親の鍵と同じ字下げの`|`・`>`を旧版と同じに読むため。#548)。列の中の1組の対応表(`[a: b]`)に、省かれた`{`・`}`の印を足す処理と、その状態(`ImplicitMappingState`ほか)を除く。PyYAMLと同じく、`Key`の印だけを出し、`parser.rs`が1組の対応表を作る(`[a: {b: c, d: e}]`を旧版と同じに読むため。#548)。
 - `parser.rs`: scalarイベントを整数列へ変更する。重複アンカー、宣言の保持、空キーと文書終了記号を旧版に合わせる。ドキュメント内のcrate名をローカル名へ変える。
 - `input.rs`・`input/str.rs`: 閉じたtokenの直後のコメントを受け付ける。EOFで文字走査を止める。
 - `char_traits.rs`: NEL・LS・PSを改行へ含める。EOFのNULを文字走査から除き、URIの文字条件を旧版に合わせる。不要になった上流のアンカー文字判定を除く。

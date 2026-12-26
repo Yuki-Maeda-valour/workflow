@@ -460,8 +460,11 @@ def quality(name, work):
         # 写しの一部が落ちる)。
         run(["cargo", "test", "--locked", "-p", "dev-workflow-cli", "--example", "r4h_contract", "--", "--skip", "environment_guard::"],
             env=env)
-        # R4X-1(#545)の example の単体検査(比較は、必須ジョブ implement-agent・implement-agent-universal で流す)。
-        run(["cargo", "test", "--locked", "-p", "dev-workflow-cli", "--example", "implement_agent_contract"], env=env)
+        # R4X-1(#545)・R4X-2(#565)の example の単体検査(比較は、必須ジョブ implement-agent・implement-agent-universal で流す)。
+        # 時刻帯のために取り込んだ S2E・R4H のモジュールの検査(environment_guard::・host_check::)は、それぞれの example の
+        # 検査に残して外す。
+        run(["cargo", "test", "--locked", "-p", "dev-workflow-cli", "--example", "implement_agent_contract", "--",
+             "--skip", "environment_guard::", "--skip", "host_check::"], env=env)
         # R4N(#546)の example の単体検査(比較は、必須ジョブ r4n・r4n-universal で流す)。
         run(["cargo", "test", "--locked", "-p", "dev-workflow-cli", "--example", "publish_guard_contract"], env=env)
         # R4L の example の単体検査(比較は、新しい必須ジョブ r4l・r4l-universal で流す)。取り込んだ R4G・S2E の部品の単体検査
@@ -777,11 +780,18 @@ def s2e_universal(name, downloads, work):
     s2e_probe(fixture)
 
 
-# R4H-1(#550)の比較は、build と verify-universal の時間の枠に入らないので、別のジョブ(r4h・r4h-universal)で流す
-# (2026-11-12 12:59 の決定)。R4H_TIMEOUT は、build.py が比較器の起動の全体(比較器自身の検査・通常の場面・特別な場面)に
-# 掛ける内側の上限(35 分)。比較器は、通常の場面を流す間だけ、起動から 35 分の期限(check_r4h.py の INNER_TIMEOUT)を見て止まる。
-# 比較は #516 の形で 1 回だけなので、35 + 準備(約 5 分)< ジョブの上限 45 分(check_workflow.py の R4H_TIMEOUTS)。
-R4H_TIMEOUT = 35 * 60
+# R4H(#548・#549・#550)の比較は、build と verify-universal の時間の枠に入らないので、別のジョブ(r4h・r4h-universal)で流す
+# (2026-11-12 12:59 の決定)。1 つのジョブの中で、R4H-2 → R4H-3 → R4H-1 の順に 1 回ずつ流す(#516 の形)。下の 3 つは、build.py が
+# 比較器の起動の全体(比較器自身の検査を含む)に掛ける内側の上限。
+# - R4H2_TIMEOUT: 4 分(check_r4h2.py の内側の期限は 220 秒)。
+# - R4H3_TIMEOUT: 10 分(check_r4h3.py の内側の期限は 570 秒)。
+# - R4H_TIMEOUT: R4H-1 の 25 分。比較器は、通常の場面を流す間だけ、起動から 25 分の期限(check_r4h.py の INNER_TIMEOUT)を見て
+#   止まる。CI の 6 機種のジョブ全体の実測が最長 5 分 50 秒だったので、R4H-3 を足すときに 35 分から下げた(35 分は、CI の実測が
+#   無いときに、手元の最長 238 秒の 8 倍で見積もった値)。
+# 4 + 10 + 25 + 準備(約 5 分)= 44 分 < ジョブの上限 45 分(check_workflow.py の R4H_TIMEOUTS)。
+R4H2_TIMEOUT = 4 * 60
+R4H3_TIMEOUT = 10 * 60
+R4H_TIMEOUT = 25 * 60
 R4H_UNIVERSAL_PLATFORMS = ("macos-x86_64", "macos-arm64")
 # 比較器の差を認めた場面(地域設定の場面)が必須にする地域設定。
 R4H_LOCALE = "en_US.UTF-8"
@@ -807,9 +817,12 @@ def r4h_prepare(name):
 
 
 def r4h_probe(fixture):
-    """R4H-1 の専用比較(check_r4h.py。比較の前に比較器自身の検査を流す)。Linux は、`/etc/localtime` を差し替える名前空間を
-    作れなければ未実施にせず失敗にする(--require-userns)。最後の行が `R4H-1: 合格` で終了 0 のときだけ合格。"""
+    """R4H-2(check_r4h2.py)→ R4H-3(check_r4h3.py)→ R4H-1(check_r4h.py)の順に、専用の比較を流す。どれも比較器自身の検査を
+    含む。1 つでも失敗したら、残りを流さずに失敗にする。R4H-1 の Linux は、`/etc/localtime` を差し替える名前空間を作れなければ
+    未実施にせず失敗にする(--require-userns)。最後の行が `R4H-2: 合格`・`R4H-3: 合格`・`R4H-1: 合格` で、どれも終了 0 のときだけ合格。"""
     linux = platform.system() == "Linux"
+    run([sys.executable, "-B", ROOT / "native/ci/check_r4h2.py", "--fixture", fixture], timeout=R4H2_TIMEOUT)
+    run([sys.executable, "-B", ROOT / "native/ci/check_r4h3.py", "--fixture", fixture], timeout=R4H3_TIMEOUT)
     run([sys.executable, "-B", ROOT / "native/ci/check_r4h.py", "--fixture", fixture, *(["--require-userns"] if linux else [])],
         timeout=R4H_TIMEOUT)
 
@@ -1180,8 +1193,10 @@ def implement_guard_take_universal(name, downloads, work):
 
 # R4X-1(#545)の比較も、build と verify-universal の時間の枠に入らないので、別のジョブで流す。
 IMPLEMENT_AGENT_UNIVERSAL_PLATFORMS = ("macos-x86_64", "macos-arm64")
-# 比較器が Linux の範囲 full で使う道具: 日本語の包み(bash・coreutils・libc の翻訳ファイル)と strace。
-IMPLEMENT_AGENT_LINUX_PACKAGES = (*s3d_ci.JAPANESE_PACKAGES, "strace")
+# 比較器が Linux の範囲 full で使う道具: 日本語の包み(bash・coreutils・libc の翻訳ファイル)と strace と、時刻帯のデータ
+# (R4X-2。`right/` は tzdata-legacy にある)。
+IMPLEMENT_AGENT_LINUX_PACKAGES = (*s3d_ci.JAPANESE_PACKAGES, "strace", "tzdata", "tzdata-legacy")
+IMPLEMENT_AGENT_ZONES = (("Asia/Tokyo", "tzdata"), ("right/Asia/Tokyo", "tzdata-legacy"))
 
 
 def implement_agent_missing():
@@ -1197,11 +1212,14 @@ def implement_agent_missing():
     for tool in ("strace", "localedef", "cc"):
         if shutil.which(tool) is None:
             missing.append(tool)
+    for zone, package in IMPLEMENT_AGENT_ZONES:
+        if not Path("/usr/share/zoneinfo", zone).is_file():
+            missing.append(f"{package} の時刻帯のデータ {zone}")
     return missing
 
 
 def implement_agent_prepare(name):
-    """機械を確かめ、Linux では比較の前に日本語の包みと strace を入れる(S3D の s3d_ci.py と同じ形)。"""
+    """機械を確かめ、Linux では比較の前に日本語の包みと strace と時刻帯のデータを入れる(S3D の s3d_ci.py と同じ形)。"""
     target_config(name)
     if not name.startswith("linux-"):
         return
@@ -1221,7 +1239,8 @@ IMPLEMENT_AGENT_FULL_LINE = re.compile(r"^合格: [0-9]+ 件\(未実施 0 件\)$
 # run 46088618352 では、比較の工程の前までが最長 68 秒(Mac。日本語の包みは入れない)。Linux は最長 22 秒に包みの
 # 約 16 秒を足して約 38 秒。どちらも 2 分に収まる。
 # 余りの 1 分は、比較の後の自己検査(test_implement_agent.py。Linux は Mac の経路の模擬を含めて数秒)とジョブの後始末に充てる。
-# 内側の上限は (5 − 2 − 1) × 60 = 120 秒で、比較器の最長 38.3 秒(基準の容器)の 3 倍より長い。
+# 内側の上限は、implement-agent が (10 − 2 − 1) × 60 = 420 秒で、範囲 full の最長 109.5 秒(基準の容器を 4 CPU に絞った回)の
+# 3 倍より長い。implement-agent-universal は (5 − 2 − 1) × 60 = 120 秒(範囲 mac だけ。見積もりは docs/testing.md の R4X-2 の節)。
 IMPLEMENT_AGENT_PREPARE_MINUTES = 2
 IMPLEMENT_AGENT_SPARE_MINUTES = 1
 

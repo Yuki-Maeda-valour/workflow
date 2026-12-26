@@ -1,0 +1,8 @@
+{
+ "name": "q5-printf-line",
+ "group": "書き込みの故障",
+ "about": "`log_line` の `printf` の失敗の行番号を 1 ずらす",
+ "file": "native/crates/cli/src/commands/implement_agent/sites.rs",
+ "old": "    \"log-line\",\n    157,",
+ "new": "    \"log-line\",\n    158,"
+}

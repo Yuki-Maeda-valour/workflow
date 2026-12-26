@@ -1,12 +1,11 @@
-//! `--log-file` の語彙の正規化(372〜398 行)・実装用既定表(404〜455 行)・保護領域の候補の解決の始め
-//! (693〜714 行と、候補が 1 つも残らないときの 725 行)。
+//! `--log-file` の語彙の正規化(372〜398 行)・実装用既定表(404〜455 行)・timeout の名前(472〜477 行)・
+//! 保護領域の候補の解決と作成(693〜726 行)。
+use super::Context;
 use super::launch;
-use super::locale::ToolLocale;
 use super::paths;
 use super::shell::{Flow, Point, Shell, ToolWrite};
 use super::sites::{self, Site};
 use super::tools::{self, Tool};
-use super::{Context, childenv};
 use dev_workflow_platform::implement_agent as os;
 
 /// 実装用既定表の 1 行(external-runners.md §12-6 と二重管理)。
@@ -49,7 +48,7 @@ pub fn read_tokens(value: &[u8]) -> Vec<Vec<u8>> {
 }
 
 /// 既定表の形の検査(452・453 行)が通った後の値。
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Shape {
     pub write_tokens: Vec<Vec<u8>>,
     pub probe_tokens: Vec<Vec<u8>>,
@@ -93,8 +92,7 @@ pub fn check_shape(shell: &mut Shell, table: &Table) -> Flow<Shape> {
     })
 }
 
-/// `build_cmd`(569〜603 行。R4X-3 で使う。G1 の単体テストのためにここに置く)。
-#[allow(dead_code)]
+/// `build_cmd`(569〜603 行)。
 pub fn build_cmd(template: &[u8], model: &[u8], prompt: &[u8]) -> Vec<Vec<u8>> {
     let mut cmd: Vec<Vec<u8>> = Vec::new();
     let mut placed = false;
@@ -123,8 +121,7 @@ pub fn build_cmd(template: &[u8], model: &[u8], prompt: &[u8]) -> Vec<Vec<u8>> {
     cmd
 }
 
-/// `tokens_in_argv`(650〜662 行。R4X-3 の判定 3′-argv)。
-#[allow(dead_code)]
+/// `tokens_in_argv`(650〜662 行)。
 pub fn tokens_in_argv(cmd: &[Vec<u8>], name: &[u8], value: &[u8]) -> bool {
     if cmd.windows(2).any(|pair| {
         pair.first().is_some_and(|a| a == name) && pair.get(1).is_some_and(|b| b == value)
@@ -170,7 +167,7 @@ pub fn lex_norm(value: &[u8]) -> Vec<u8> {
 }
 
 /// コマンド置換の値(NUL を落とし、末尾の改行を消す)。NUL があれば bash の警告を出す。
-fn comsub_value(shell: &mut Shell, line: u32, mut output: Vec<u8>) -> Vec<u8> {
+pub fn comsub_value(shell: &mut Shell, line: u32, mut output: Vec<u8>) -> Vec<u8> {
     if output.contains(&0) {
         output.retain(|b| *b != 0);
         shell.internal_warning(line, b"command substitution: ignored null byte in input");
@@ -178,56 +175,67 @@ fn comsub_value(shell: &mut Shell, line: u32, mut output: Vec<u8>) -> Vec<u8> {
     paths::strip_newlines(output)
 }
 
-/// 390・391 行の道具の 1 回分(Rust の中で作るか、決定の表の (2) なら起動する)。
-fn run_tool(shell: &mut Shell, context: &mut Context, tool: Tool, site: Site) -> Flow<Vec<u8>> {
-    let log_file = context.args.log_file.clone();
-    let script = context.script_values();
-    let env = childenv::child_environment(
-        &context.startup,
-        &script,
-        site.line,
-        tool.name(),
-        &[],
-        (0, 0),
-    );
-    let first = |name: &[u8]| childenv::first_value(&env, name);
-    let mut locale = ToolLocale::from_env(&first);
+/// `dirname`・`basename` の 1 回分(Rust の中で作るか、決定の表の (2) なら起動する): 終了値・stdout・起動したか。
+pub fn path_tool(
+    shell: &mut Shell,
+    tool: Tool,
+    line: u32,
+    arg: &[u8],
+) -> Flow<(i32, Vec<u8>, bool)> {
+    let mut locale = shell.tool_locale(line, tool.name());
     // 文字コードが UTF-8 でも ASCII でもなければ、Rust の中で作らずに起動する(決定の表の (2))。
     let emulated = if matches!(locale.codeset, super::locale::Codeset::Other(_)) {
         Err(super::locale::NeedTool)
     } else {
-        tools::run(tool, &mut locale, tool.name(), &[&log_file])
+        tools::run(tool, &mut locale, tool.name(), &[arg])
     };
-    let point = match tool {
-        Tool::Dirname => Point::Dirname,
-        Tool::Basename => Point::Basename,
-    };
-    let (status, stdout, launched) = match emulated {
+    match emulated {
         Ok(run) => {
             let status = match shell.tool_write(2, &run.stderr) {
                 ToolWrite::Signal(signal) => 128 + signal,
                 ToolWrite::Done | ToolWrite::Failed(_) => run.status,
             };
-            (status, run.stdout, false)
+            Ok((status, run.stdout, false))
         }
         Err(_) => {
-            let argv = vec![tool.name().to_vec(), log_file.clone()];
-            let started = launch::start(
-                shell,
-                context,
-                &launch::Command {
-                    name: tool.name(),
-                    argv: &argv,
-                    line: site.line,
-                    temporary: &[],
-                    stdout: os::ChildOut::Pipe,
-                    stderr: os::ChildErr::Inherit,
-                },
-            );
-            let done = launch::wait(shell, started, launch::Kind::Comsub)?;
-            (done.code().unwrap_or(1), done.stdout, true)
+            let (status, stdout) =
+                launch_captured(shell, line, &[tool.name().to_vec(), arg.to_vec()], None)?;
+            Ok((status, stdout, true))
         }
+    }
+}
+
+/// コマンド置換の中の道具を起動して待つ: 終了値と stdout。
+pub fn launch_captured(
+    shell: &mut Shell,
+    line: u32,
+    argv: &[Vec<u8>],
+    stdin: Option<std::os::fd::BorrowedFd<'_>>,
+) -> Flow<(i32, Vec<u8>)> {
+    let started = launch::start(
+        shell,
+        &launch::Command {
+            name: argv.first().map(Vec::as_slice).unwrap_or_default(),
+            argv,
+            line,
+            temporary: &[],
+            stdout: os::ChildOut::Pipe,
+            stderr: os::ChildErr::Inherit,
+            stdin,
+        },
+    );
+    let done = launch::wait(shell, started, launch::Kind::Comsub)?;
+    Ok((done.code().unwrap_or(1), done.stdout))
+}
+
+/// 390・391 行の道具の 1 回分。
+fn run_tool(shell: &mut Shell, tool: Tool, site: Site) -> Flow<Vec<u8>> {
+    let log_file = shell.world.args.log_file.clone();
+    let point = match tool {
+        Tool::Dirname => Point::Dirname,
+        Tool::Basename => Point::Basename,
     };
+    let (status, stdout, launched) = path_tool(shell, tool, site.line, &log_file)?;
     shell.stop_point(point, launched)?;
     let value = comsub_value(shell, site.line, stdout);
     if status != 0 {
@@ -236,35 +244,50 @@ fn run_tool(shell: &mut Shell, context: &mut Context, tool: Tool, site: Site) ->
     Ok(value)
 }
 
+/// `$(pwd -P)` の値。失敗なら bash の文を出して `None`。
+pub fn pwd_comsub(shell: &mut Shell) -> Option<Vec<u8>> {
+    match shell.world.place.pwd_physical() {
+        Ok(path) => Some(paths::strip_newlines(path)),
+        Err(errno) => {
+            shell.getcwd_error(b"pwd", errno);
+            None
+        }
+    }
+}
+
+/// 699 行の `real_dir`(`cd` の文は捨てる。`pwd -P` の文は出る)。
+pub fn real_dir(shell: &mut Shell, arg: &[u8]) -> Option<Vec<u8>> {
+    let place = &shell.world.place;
+    let moved = paths::cd(&place.here, &place.logical, arg);
+    let value = paths::captured(&moved);
+    if value.is_none()
+        && let Some(errno) = paths::pwd_error(&moved)
+    {
+        shell.getcwd_error(b"pwd", errno);
+    }
+    value
+}
+
 /// 387〜398 行。
 pub fn log_file(shell: &mut Shell, context: &mut Context) -> Flow<()> {
     // 387 行: PHYS_PWD="$(pwd -P)"。
-    let phys = match paths::pwd_physical(&context.logical) {
-        Ok(path) => {
-            let mut out = path;
-            out.push(b'\n');
-            paths::strip_newlines(out)
-        }
-        Err(errno) => {
-            let mut text = b"pwd: error retrieving current directory: getcwd: cannot access parent directories: ".to_vec();
-            text.extend_from_slice(super::strerror(errno).as_bytes());
-            shell.raw_stderr_line(&text);
-            shell.checkpoint()?;
-            return Err(shell.fail(1, sites::PWD_P.line));
-        }
+    let Some(phys) = pwd_comsub(shell) else {
+        shell.checkpoint()?;
+        return Err(shell.fail(1, sites::PWD_P.line));
     };
     shell.checkpoint()?;
-    context.extra.set("PHYS_PWD", &phys);
-    context.extra.set("LOG_DIR", b"");
-    context.extra.set("LOG_NAME", b"");
-    context.extra.set("LOG_NORM", b"");
-    if context.args.log_file.is_empty() {
+    shell.world.extra.set("PHYS_PWD", &phys);
+    context.phys_pwd.clone_from(&phys);
+    shell.world.extra.set("LOG_DIR", b"");
+    shell.world.extra.set("LOG_NAME", b"");
+    shell.world.extra.set("LOG_NORM", b"");
+    if shell.world.args.log_file.is_empty() {
         return Ok(());
     }
-    let dir = run_tool(shell, context, Tool::Dirname, sites::DIRNAME)?;
-    context.extra.set("LOG_DIR", &dir);
-    let name = run_tool(shell, context, Tool::Basename, sites::BASENAME)?;
-    context.extra.set("LOG_NAME", &name);
+    let dir = run_tool(shell, Tool::Dirname, sites::DIRNAME)?;
+    shell.world.extra.set("LOG_DIR", &dir);
+    let name = run_tool(shell, Tool::Basename, sites::BASENAME)?;
+    shell.world.extra.set("LOG_NAME", &name);
     let absolute = if dir.first() == Some(&b'/') {
         dir
     } else {
@@ -274,11 +297,17 @@ pub fn log_file(shell: &mut Shell, context: &mut Context) -> Flow<()> {
         joined
     };
     let log_dir = lex_norm(&absolute);
+    shell.world.extra.set("LEX", &log_dir);
+    shell.world.extra.set("ln_rem", b"");
+    shell.world.extra.set(
+        "ln_seg",
+        log_dir.rsplit(|b| *b == b'/').next().unwrap_or(b""),
+    );
     let mut norm = log_dir.strip_suffix(b"/").unwrap_or(&log_dir).to_vec();
     norm.push(b'/');
     norm.extend_from_slice(&name);
-    context.extra.set("LOG_DIR", &log_dir);
-    context.extra.set("LOG_NORM", &norm);
+    shell.world.extra.set("LOG_DIR", &log_dir);
+    shell.world.extra.set("LOG_NORM", &norm);
     context.log_dir = log_dir.clone();
     context.log_name = name;
     context.log_norm = norm.clone();
@@ -298,37 +327,150 @@ pub fn log_file(shell: &mut Shell, context: &mut Context) -> Flow<()> {
 
 /// 442〜455 行。
 pub fn default_table(shell: &mut Shell, context: &mut Context) -> Flow<()> {
-    let Some(table) = lookup(&context.args.runner) else {
+    let Some(table) = lookup(&shell.world.args.runner) else {
         let mut text = "ランナー '".as_bytes().to_vec();
-        text.extend_from_slice(&context.args.runner);
+        text.extend_from_slice(&shell.world.args.runner);
         text.extend_from_slice("' は実装用既定表に無い(実装経路には既定表外を受け付ける経路が無い。external-runners.md §12-6 を参照)".as_bytes());
         return Err(shell.fail_usage(&text));
     };
-    let shape = check_shape(shell, table)?;
-    context.shape = Some(shape);
+    let extra = &mut shell.world.extra;
+    extra.set("TMPL", table.command);
+    extra.set("WRITE_FLAG", table.write_flag);
+    extra.set("PROBE_FLAG", table.probe_flag);
+    context.table = Some(table);
+    context.shape = check_shape(shell, table)?;
+    let timeout = timeout_name(shell);
+    let extra = &mut shell.world.extra;
+    extra.set("WRITE_NAME", &context.shape.write_name);
+    extra.set("WRITE_VALUE", &context.shape.write_value);
+    extra.set("TIMEOUT_BIN", timeout);
     Ok(())
 }
 
-/// 699 行 `real_dir` を使う 705〜708 行と、候補(711〜714 行)。最初の候補まで進んだら、その `<cand>` を返す。
+/// 472〜477 行の `TIMEOUT_BIN`: PATH にある、実行できる `timeout`・`gtimeout` の順(無ければ空)。旧版が続けて行う
+/// `timeout -k 1 1 true` は実行しない(決定。使えない道具は比較の前提の外)。
+pub fn timeout_name(shell: &Shell) -> &'static [u8] {
+    let world = &shell.world;
+    let path_list = world.path_value();
+    [b"timeout".as_slice(), b"gtimeout"]
+        .into_iter()
+        .find(|name| paths::has_executable(&world.place.here, name, &path_list, world.home()))
+        .unwrap_or(b"")
+}
+
+/// `under_dir`(700〜704 行): `path` が `parent` そのものか、その下か(どちらも実体のパス)。`parent` が `/` のときは
+/// `//*` と比べるので、`/` のほかには当たらない。
+pub fn under_dir(path: &[u8], parent: &[u8]) -> bool {
+    if parent.is_empty() {
+        return false;
+    }
+    path == parent
+        || path
+            .strip_prefix(parent)
+            .is_some_and(|rest| rest.first() == Some(&b'/'))
+}
+
+/// GNU の `mkdir -p <path>`(coreutils 9.4 の `mkancesdirs` と `make_dir_parents`)。途中の階層は、umask から
+/// 所有者の書き込みと検索を外して作る(u+wx が残る)。最後の階層は今の umask で作り、既にフォルダなら成功。
+/// 文は `/dev/null` へ行くので、成否だけを返す。
+pub fn mkdir_parents(shell: &mut Shell, path: &[u8]) -> bool {
+    if path.is_empty() {
+        return false;
+    }
+    if !shell.world.place.here.can_touch(path) {
+        return false;
+    }
+    let name = path.to_vec();
+    let umask = os::read_umask();
+    // 階層を下る別の値(居るフォルダは変えない)。始めの階層だけ、居るフォルダから開く。
+    let mut walk: Option<os::Cwd> = None;
+    let mut start = 0usize;
+    let mut separator: Option<usize> = None;
+    let mut index = 0usize;
+    while let Some(&byte) = name.get(index) {
+        index += 1;
+        let next = name.get(index).copied();
+        if next == Some(b'/') {
+            if byte != b'/' {
+                separator = Some(index);
+            }
+            continue;
+        }
+        if byte != b'/' || next.is_none() {
+            continue;
+        }
+        let Some(end) = separator else {
+            continue;
+        };
+        let component = name.get(start..end).unwrap_or_default();
+        if component != b"." {
+            let mut made = false;
+            if component != b".." {
+                let at = walk.as_ref().unwrap_or(&shell.world.place.here);
+                os::replace_umask(umask & !0o300);
+                made = at.mkdir(component, 0o777).is_ok();
+                os::replace_umask(umask);
+                shell.point("mkdir-gap");
+            }
+            // 自分で今作った階層へは、リンクを辿らずに下る(coreutils の `SAVEWD_CHDIR_NOFOLLOW`)。もとから在る
+            // 階層のリンクは辿る。
+            let at = walk.as_ref().unwrap_or(&shell.world.place.here);
+            let moved = at.descend(component, !made).map(|next| walk = Some(next));
+            if moved.is_err() {
+                return false;
+            }
+        }
+        start = index;
+    }
+    let last = name.get(start..).unwrap_or_default();
+    let at = walk.as_ref().unwrap_or(&shell.world.place.here);
+    match at.mkdir(last, 0o777) {
+        Ok(()) => true,
+        Err(error) => {
+            error.raw_os_error() != Some(os::errno::ENOENT)
+                && at
+                    .stat(last, true)
+                    .is_ok_and(|stat| stat.kind == os::EntryKind::Directory)
+        }
+    }
+}
+
+/// 716 行の `chmod 700 "$cand" 2>/dev/null || true`。GNU は、フォルダの setuid・setgid を数字の mode で消さない。
+fn chmod_private(shell: &Shell, cand: &[u8]) {
+    let here = &shell.world.place.here;
+    let kept = if cfg!(target_os = "macos") {
+        0
+    } else {
+        here.stat(cand, true).map_or(0, |stat| stat.mode & 0o6000)
+    };
+    let _ = here.chmod(cand, 0o700 | kept);
+}
+
+/// 705〜725 行: 除外するフォルダと、保護領域を置ける最初の候補(`STATE_BASE`)。
 pub fn candidates(shell: &mut Shell, context: &mut Context) -> Flow<Vec<u8>> {
-    let state = context.cd_state();
-    context.excl_tmp = paths::real_dir(&state, b"/tmp").unwrap_or_default();
+    let cwd = shell.world.args.cwd.clone();
+    shell.world.extra.set("PROBE_CWD", &cwd);
+    context.excl_tmp = real_dir(shell, b"/tmp").unwrap_or_default();
+    shell.world.extra.set("EXCL_TMP", &context.excl_tmp);
     shell.checkpoint()?;
-    context.excl_tmpdir = Vec::new();
     if let Some(tmpdir) = context.places.tmpdir.clone().filter(|v| !v.is_empty()) {
-        context.excl_tmpdir = paths::real_dir(&state, &tmpdir).unwrap_or_default();
+        context.excl_tmpdir = real_dir(shell, &tmpdir).unwrap_or_default();
         shell.checkpoint()?;
     }
-    let cwd = context.args.cwd.clone();
-    match paths::real_dir(&state, &cwd) {
+    shell.world.extra.set("EXCL_TMPDIR", &context.excl_tmpdir);
+    match real_dir(shell, &cwd) {
         Some(value) => context.excl_cwd = value,
         None => {
+            shell.world.extra.set("EXCL_CWD", b"");
             shell.checkpoint()?;
             let mut text = "--cwd の実体パスを解決できない: ".as_bytes().to_vec();
             text.extend_from_slice(&cwd);
             return Err(shell.die(20, "internal", &text));
         }
     }
+    shell.world.extra.set("EXCL_CWD", &context.excl_cwd);
+    shell.world.extra.set("STATE_BASE", b"");
+    shell.world.extra.set("STATE_TRIED", b"");
     shell.checkpoint()?;
     let home = context.places.home.clone().unwrap_or_default();
     let list = [
@@ -337,13 +479,39 @@ pub fn candidates(shell: &mut Shell, context: &mut Context) -> Flow<Vec<u8>> {
         [home.as_slice(), b"/.cache"].concat(),
     ];
     for cand in list {
+        shell.world.extra.set("cand", &cand);
         if cand.is_empty() || cand == b"/.local/state" || cand == b"/.cache" {
             continue;
         }
-        let mut cand = cand;
-        cand.extend_from_slice(b"/dev-workflow");
+        let cand = [cand.as_slice(), b"/dev-workflow"].concat();
         context.state_tried.push(b' ');
         context.state_tried.extend_from_slice(&cand);
+        shell.world.extra.set("cand", &cand);
+        shell.world.extra.set("STATE_TRIED", &context.state_tried);
+        shell.checkpoint()?;
+        shell.stop_before(Point::MkdirBefore);
+        // `--` が無いので、`-` で始まる候補は選択肢の誤りになり、必ず失敗する。
+        let made = cand.first() != Some(&b'-') && mkdir_parents(shell, &cand);
+        shell.stop_point(Point::Mkdir, false)?;
+        if !made {
+            continue;
+        }
+        chmod_private(shell, &cand);
+        shell.stop_point(Point::Chmod, false)?;
+        let Some(real) = real_dir(shell, &cand) else {
+            shell.world.extra.set("cand_real", b"");
+            shell.checkpoint()?;
+            continue;
+        };
+        shell.world.extra.set("cand_real", &real);
+        shell.checkpoint()?;
+        if [&context.excl_tmp, &context.excl_tmpdir, &context.excl_cwd]
+            .into_iter()
+            .any(|parent| under_dir(&real, parent))
+        {
+            continue;
+        }
+        shell.world.extra.set("STATE_BASE", &cand);
         return Ok(cand);
     }
     let tried = if context.state_tried.is_empty() {
@@ -360,4 +528,78 @@ pub fn candidates(shell: &mut Shell, context: &mut Context) -> Flow<Vec<u8>> {
             .as_bytes(),
     );
     Err(shell.die(20, "internal", &text))
+}
+
+/// `mktemp` の名前の字(gnulib の `tempname.c`)。
+const LETTERS: &[u8; 62] = b"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
+
+/// `mkdtemp` に当たる: 名前が当たったら作り直す。
+fn make_unique(shell: &Shell, prefix: &[u8]) -> Result<Vec<u8>, i32> {
+    let number = |error: std::io::Error| error.raw_os_error().unwrap_or(os::errno::EIO);
+    // gnulib の ATTEMPTS_MIN(62 の 3 乗)。
+    for _ in 0..62 * 62 * 62 {
+        let mut name = prefix.to_vec();
+        let mut made = 0usize;
+        while made < 6 {
+            let mut random = [0u8; 16];
+            os::random_bytes(&mut random).map_err(number)?;
+            for byte in random {
+                // 62 の倍数より上は捨てて、かたよりを無くす。
+                if made < 6
+                    && byte < 248
+                    && let Some(letter) = LETTERS.get(usize::from(byte % 62))
+                {
+                    name.push(*letter);
+                    made += 1;
+                }
+            }
+        }
+        match shell.world.place.here.mkdir(&name, 0o700) {
+            Ok(()) => return Ok(name),
+            Err(error) if error.raw_os_error() == Some(os::errno::EEXIST) => {}
+            Err(error) => return Err(number(error)),
+        }
+    }
+    Err(os::errno::EEXIST)
+}
+
+/// 726 行: `STATE_DIR="$(mktemp -d "$STATE_BASE/implement-XXXXXX")" || die 20 …`。
+pub fn make_state_dir(shell: &mut Shell, base: &[u8]) -> Flow<()> {
+    let site = sites::MKTEMP;
+    let prefix = [base, b"/implement-"].concat();
+    let template = [prefix.as_slice(), b"XXXXXX"].concat();
+    let mut locale = shell.tool_locale(site.line, b"mktemp");
+    let needs_tool = tools::mktemp_error(&mut locale, &template, os::errno::EACCES).is_err();
+    let made = if needs_tool {
+        let argv = [b"mktemp".to_vec(), b"-d".to_vec(), template];
+        let (status, stdout) = launch_captured(shell, site.line, &argv, None)?;
+        let value = comsub_value(shell, site.line, stdout);
+        shell.state_dir.clone_from(&value);
+        shell.stop_point(Point::Mktemp, true)?;
+        status == 0
+    } else {
+        shell.stop_before(Point::MktempBefore);
+        let made = match make_unique(shell, &prefix) {
+            Ok(name) => {
+                shell.state_dir = name;
+                true
+            }
+            Err(errno) => {
+                if let Ok(pieces) = tools::mktemp_error(&mut locale, &template, errno) {
+                    shell.tool_write(2, &pieces);
+                }
+                false
+            }
+        };
+        shell.stop_point(Point::Mktemp, false)?;
+        made
+    };
+    let value = shell.state_dir.clone();
+    shell.world.extra.set("STATE_DIR", &value);
+    if !made {
+        let mut text = "保護領域に一時ディレクトリを作れない: ".as_bytes().to_vec();
+        text.extend_from_slice(base);
+        return Err(shell.die(20, "internal", &text));
+    }
+    Ok(())
 }

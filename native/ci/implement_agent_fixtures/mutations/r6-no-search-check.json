@@ -1,0 +1,8 @@
+{
+ "name": "r6-no-search-check",
+ "group": "既定名のログ",
+ "about": "入るフォルダの検索の権限の確かめを落とす",
+ "file": "native/crates/platform/src/implement_agent.rs",
+ "old": "        rustix::fs::statat(&fd, \".\", rustix::fs::AtFlags::empty()).map_err(os_error)?;\n        Ok(fd)\n",
+ "new": "        Ok(fd)\n"
+}
