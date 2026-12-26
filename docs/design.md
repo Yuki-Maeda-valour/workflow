@@ -3302,6 +3302,10 @@ R4Q で認めた旧版との差は、`__CF_USER_TEXT_ENCODING`(02:41)と、閉�
   - 実プロセスで起こせない経路(OS の操作と時計の差し替えが要るもの)は、`native/fixtures/r4q/injected.json` の固定期待と、Rust の単体テスト `r4q_units.rs` で比べる。
   - 旧版の関数の mock(Python の中の差し替え)から固定期待を作るスクリプトが `gen_injected.py` である。比較器は、これを流し直して固定期待とバイト列で同じことを確かめる。
   - 固定期待は、どの機械で作っても同じバイト列にする。waitpid の状態は、旧版がそのまま使う `os.waitstatus_to_exitcode` の結果が Linux と Mac の wait の macro で同じになる値に限り、`gen_injected.py` がほかを拒む。Mac の `WIFSTOPPED` は、停止の信号の番号が 0x13(Mac の SIGCONT)の状態を外すと推測される(未確認。Mac の SDK のヘッダーは読んでいない。Mac の CI の自己検査 `test_wait_meaning_matches_this_machine` で本物と照らす)。推測の根拠は、この定義で旧版を流すと、PR #552 の1回目の PR 用の CI の Mac 2台と同じ1件だけが違ったことである。停止の状態には、0x13 でない 21(Linux の SIGTTIN)を使う。
+- 時間切れを待つケースは、品質コマンドの用意(状態の記録と TERM の受け口)が時間切れより前に済んだ回だけを比べる(#577)。
+  - 済んだかは、親が時間切れを数える時計と同じ時計の時刻で確かめる。済んでいない回は、合格にも未実施にもしない。時間切れを 1.5秒・6.5秒・25.5秒の順に長くして、基準の組から流し直す。最後まで済まなければ不合格にする。
+  - 用意の前に監督が TERM で終わると、Mac は、終了済みで未回収のプロセスだけの群への KILL を `EPERM` で返す。旧版の親と Rust の親の両方で起きる(Native の run 51850336093 の Mac 2機種の実測)。この誤りは、流し直すかを決めるときだけに認め、合格の条件には使わない。
+  - 対象のケースと確かめる順は [testing.md](testing.md#r4qの比較) にある。
 - 比べる欄を緩めるのは、Issue #494 の「緩める欄の閉じた一覧」の欄だけである。一覧に無い欄を緩める比較器は、自己検査(`test_r4q.py`)が不合格にする。
 - 監督の argv は、Linux は `/proc/<pid>/cmdline` で、Mac は品質コマンドの代わりの `r4q_probe` が `sysctl` の KERN_PROCARGS2 で親の argv を NUL 区切りのまま読む(`ps -o command=` の出力は引数を空白で連ねるので、切れ目を戻せないため。PR #552 の1回目の PR 用の CI(Native の run 45962269782)で、Mac 2台とも親の argv を読めた)。親が生きているはずのケースで読めなければ、旧版と Rust の両方が読めなくても不合格にする。
   - Mac の framework 版の Python(CI の macos-arm64)は、`bin/python3` の起動用のプログラム(本家の `Mac/Tools/pythonw.c`)が、argv の1つ目を `Python.app` の中の実行物に替えて、同じ pid のまま移る。このため、品質コマンドが読む旧版の監督の argv の1つ目は、旧版の親が渡した `sys.executable` と違う。
@@ -3312,11 +3316,276 @@ R4Q で認めた旧版との差は、`__CF_USER_TEXT_ENCODING`(02:41)と、閉�
   - CI は `actions/setup-python` の 3.10.11 を使う。4機種(Linux 2種・Mac 2種)の確かめで、標準ライブラリの固定の一覧66件が本家と同じだった。Linux 2種は pidfd があり、Mac 2種は pidfd が無い(Mac では使わない)。
 - 必須のケースの件数: Linux は832件。内訳は、前提の strerror の確かめ1・差し替え(`inj-`)198・`ls-` 75・`cp-` 46・`rc-` 408・`probe-` 72・`py-` 29・`loop-` 3。Mac は589件。Linux の832件から Linux の方式の248件(`rc-linux-*` 212件・`probe-linux-*` 36件)を外し、Mac だけの5件(`ls-mac-setup` 1件・`rc-linux-reject-*` 4件)を足した数である(832−248+5=589)。Mac で流さない閉じた一覧の `ls-` の37件は、一覧に残して未実施として数える。Mac で出るはずの未実施は、`ls-` 37件・`py-stderr-devfull` 1件と、条件つきの `rc-posix-directory-non-utf8-*` 4件(UTF-8 でない名前を作れないとき)と `rc-posix-anchor-killed-after-notice-*` 4件(pause に入ったことを期限内に確かめられないとき)まで。Mac の589件は、PR #552 の1回目の PR 用の CI(Native の run 45962269782)で Mac 2台とも流した。固定期待の OS 依存などで落ちたので直した。直した後の結果は Issue #494 と PR の本文に書く。
 - ケースの一覧は、件数と SHA-256 を比較器の `CASE_LIST` に固定している。欠けと重なりは不合格にする。
-- 自己検査の件数: 55件。
+- 自己検査の件数: 66件。
 - 比較は、テストの引数 `--r4q-compare` を付けたときだけ流れる。`--r4q-compare` を付けない `cargo test --locked`(CI の `build`)では、`R4Q の比較は流していない: ` で始まる1行を出して終了0になる。この1行は比較の合格に数えない。
 - CI では必須ジョブ `r4q`(`build` の後・Linux 2種・Mac 2種)で流す(2026-11-12 12:59 の決定)。`distribution` の `needs` には入れず、Mac 共通の実行物は比べないので、`combine` の後のジョブは作らない。ジョブの上限はいま60分、`build.py` の `R4Q_TIMEOUT` は3300秒である。CI の4機種の所要時間と、ジョブ `r4q` の上限をこの値に決めた理由は、Issue #494 と PR の本文に書く。作業機の Linux x86_64 の所要時間は [testing.md](testing.md#r4qの比較) にある。
 
 契約の全文は Issue #494 の本文にある。APIは [native/README.md](../native/README.md#r4q品質の実行の子の監督)、比較の流し方と件数は [testing.md](testing.md#r4qの比較)に記す。
+
+### 確認済みSHAの公開(R4N)
+
+[Issue #546](https://github.com/Yuki-Maeda-valour/workflow/issues/546)で、旧`publish-guard.py`(以下、旧版。329行)と同じ結果を返す専用の部品を、開発用Rustソースへ実装した。
+旧版は、確かめたcommitのSHAだけを送り(push)、送った先を確かめてからPRを開く補助である。
+コマンドは製品の登録表にも配る実行物にも入っていない。版と`CHANGELOG.md`は変えていない。
+旧版・`plugins/`の下・`scripts/test_publish_guard.py`・製品の`main.rs`も変えていない。
+
+- 移した物: 旧版の2つの経路(PRを開く経路と`--push-only`)の全動作。旧版が子として起動する2本の確かめの手順も含む。
+- 移していない物: 製品への登録・`launch.sh`・skillからの呼出しの切り替え。
+- 契約の正本(ほかが合わせる元)は、Issue #546の本文である。ここには要点と、実装で決めたことだけを書く。
+- 比較の基準にした旧版(`plugins/dev-workflow/skills/ship-task/scripts/`)のSHA-256は次のとおり。
+  - `publish-guard.py`: `85f9c2a9b35b301e8225b488af8d5608bb49bf977a29c7193ec81a969248d59a`
+  - `origin-repo.py`: `e79358bbae40561296c1bee56954fea59da5f8af867c1cb86846d4ebf4ffd64e`
+  - `git-config-digest.py`: `811e7e50d5ba4e82bcf1709e72c1649e725d7bcc10dbf1b60c1c378f3370526a`
+
+| 場所 | 責務 |
+|---|---|
+| `cli/src/commands/publish_guard/` | 引数・起動と出力と例外の表示・確かめ・送信・本文・PRの作成と照合。`#![forbid(unsafe_code)]` |
+| `platform/src/publish_guard.rs` | 旧`subprocess.run`と同じ子の起動と待ち、本文を開く操作と読む操作。R4Nの`unsafe`はここと、下の検査入口の`static`だけに置く |
+| `cli/examples/publish_guard_contract.rs` | 検査専用の入口(以下、検査入口)。mainの前に、R4Uの`capture_before_main`を呼ぶ`static`を置く |
+| `native/ci/check_r4n.py`・`test_r4n.py` | 比較器(旧版とRust版の結果を比べる道具)と、その自己検査 |
+| `native/ci/r4n_fault_shim.c`・`r4n_state_probe.c` | 旧版へ故障を起こす共有ライブラリと、偽の道具の起動時の状態を書く記録係 |
+
+#### R4Nの契約の要点
+
+```text
+--push-only: SHA → 設定の確認値 → origin の判定 → push URL の確認値 → push → 送り先の確かめ → PUSH_ONLY
+PR を開く  : SHA → 固定値・base・repo の形 → origin の判定 → 設定の確認値 → push → 送り先の確かめ
+             → (--set-upstream なら追跡設定)→ 本文の読み込み → gh pr create → URL → gh api → 照合 → URL を出す
+```
+
+| 区分 | 要点 |
+|---|---|
+| 引数 | 本家CPython 3.10.11の`argparse`と同じに受ける。必須は`--dir`・`--sha`・`--branch`・`--config-digest`。誤りと、フォルダでない`--dir`は終了2 |
+| 終了値 | 旧版の`Failed`は終了1と1行の文。旧版の文は33種類ある。出力の書き出しの失敗は終了120 |
+| 失敗の後 | 再試行しない。違うPRができても閉じない。本文の誤りは、旧版と同じく送った後に見つかって止まる |
+| 子の環境 | gitと、確かめの子と、ghに、`GIT_NO_LAZY_FETCH=1`と`GIT_TERMINAL_PROMPT=0`を足した環境を渡す |
+| 時間の上限 | git・gh・確かめの子は30秒。`ssh -G`と、設定の確認値のgitは10秒。originの判定のgitは上限なし |
+| 追跡設定 | `--set-upstream`は、環境変数`DEV_WORKFLOW_LOOP_ITER`が空でなければ拒否する |
+| 本文 | `--dir`から`O_NOFOLLOW`で1段ずつ開く。通常ファイル・1 MiBまで・厳密なUTF-8だけを受ける。読む前後の`fstat`で、変わっていないことを確かめる |
+| 照合 | PRのURLは3.10.11の`urlparse`と同じに読む。`gh api`のJSONの入れ子の上限は992段である |
+| 子の待ち | 時間切れでは直接の子だけをSIGKILLで止めて回収する。孫は止めない。SIGINTでは最大0.25秒待ってからSIGKILLを送る。SIGTERMは捕まえない |
+
+#### 確かめの子を別のプロセスにした理由(R4N)
+
+確かめの子とは、旧版が`origin-repo.py`と`git-config-digest.py`を起動して作る子のプロセスである。
+Rustは、Pythonの代わりに自分の実行物を直接の子として起動する。
+子の`argv[0]`は`origin-repo.py`か`git-config-digest.py`にする。`PATH`は探さない。
+
+- 同じプロセスの中で確かめると、次の2つの動きを同じにできない(Issue #546の設計の時の実測)。
+  - 親だけがSIGTERMを受けた後も、旧版の子は判定を続ける。
+  - SIGINTの0.25秒の待ちの後は、子だけがSIGKILLを受け、孫が残る。
+- 根拠は、製品からPythonへの依存を無くす決定(#400のD5)と、2026-11-11 23:19の決定である。R4Cと同じ形である。
+- 子の中の手順は、R4Bのoriginの判定と設定の確認値のコピーである。子の起動だけを替えた。R4Bの`judge`と`digest`は公開されておらず、標準ライブラリの`Command`を使うためである。
+- `ssh -G`の失敗は、判定の`reason`に入る。PRの経路は不一致で止まる。`--push-only`は3つの欄だけを見るので進む。
+- 自分のパスは、起動した直後にR4Cの`own_executable_path`で決める。決められなければ、旧版の「外部コマンドを起動できない」の失敗にする。
+
+#### 設計から変えた所(R4N)
+
+- `pyio.rs`(Pythonの出力の書き方をコピーした部品)は、R4Uの物を`#[path]`で読み込まず、コピーにした。
+  - 変えたのは、`raw_write`の`os::write`の1か所だけである。検査で故障を起こす包み`fault::write`へ替えた。
+  - 原本には差し替えの口が無い。muslの静的な実行物には、共有ライブラリの差し込みも効かない。
+  - 原本との差がこの1か所だけであることは、単体検査が確かめる。
+- 端末の幅が0のときは、0のまま使う。設計に書いた「80にする」は、Python 3.11からの動きである。
+- `--<選択肢>=--`は、旧`argparse`が空の列`[]`にする。
+  - `--dir=--`・`--sha=--`・`--config-digest=--`・`--gh=--`は、旧版と同じ`TypeError`の呼出履歴(失敗した所までの関数の並び)と終了1になる。
+  - `--gh=--`だけは、送信(push)と本文の読み込みの後に止まる。旧版と同じである。
+  - `--branch`・`--repo`・`--base`・`--body-file`・`--title`・`--push-url-digest`では、旧版の文で止まる。
+
+#### R4Nで当てた決定と認めた差
+
+出典は#400の2026-11-11〜13のコメントである。当て方の全文は、Issue #546の「全コマンド共通の決定の当て方」にある。
+旧版はbashを使わないので、bashだけの決定(22:31のbash自身の行・09:58・14:24)は当たらない。
+利用者に新しく聞いた質問は無い。「委任」は、利用者の委任で管理担当が決めた決定である。
+
+| 決定 | R4Nでの当て方 |
+|---|---|
+| D5・11-11 23:19 | 旧版の補助2本のPythonを起動しない。兄弟のスクリプトが無い・壊れている・symlinkから起動して見つからない配置と、子のPythonを起動できない場合の差を認める。群`layout`の個別の期待で確かめる |
+| 11-11 17:45 | 起動の失敗の`Current thread`の値は、位置と形だけを比べる |
+| 11-11 17:58・21:35・22:26・22:38 | 旧版のパスは固定名、標準ライブラリの行番号は3.10.11の値にする。途中で切れる出力は、固定名にした出力を同じバイト数で切る |
+| 11-11 22:24 | 引数・環境変数・ファイル名・出力・子の出力の復号・ghへ渡す本文をUTF-8に固定する |
+| 11-11 22:31 | `PYTHONUNBUFFERED`と`PYTHONINTMAXSTRDIGITS`は再現する。SIGINTは安定した部分を、SIGTERMは全バイトを比べる。検査だけに短い時間の上限を渡す。決定の一覧にあるほかの環境変数は再現しない |
+| 11-12 00:28 | `PYTHONOPTIMIZE`と不正な`PYTHONHASHSEED`は再現する。記憶域の不足は比べない |
+| 11-12 00:35 | 当たる所が無い(中間のファイルを書かず、bashもcoreutilsも使わない) |
+| 11-12 00:42(委任) | `RLIMIT_AS`などの資源の上限は比べない。`RLIMIT_FSIZE`の書き込みの失敗は旧版に合わせる |
+| 11-12 02:41(委任) | Macの`__CF_USER_TEXT_ENCODING`を、子の環境の比較から外して記録する |
+| 11-12 06:58(委任) | 順序を決めて送る信号の件は全部を比べる。群全体へ送るSIGINTは各20回流し、残る子を範囲で比べて回数を記録する |
+| 11-12 08:55(委任) | 閉じたfd 0〜2は、`/dev/null`を渡した旧版と一致させる。`LC_CTYPE`と警告は、環境変数だけで決まる場合を再現する。入っている地域設定で変わる値と、表に無いエラー番号の文は、差を認めて記録する |
+| 11-12 11:57・12:59、11-13 04:23 | 共有ファイルは足すだけにする。mergeは1本ずつ行う。比較は必須のジョブで流す |
+
+R4Nに限る管理担当の判断(2026-11-27)は、次の3つである。
+
+- 確かめの子を、自分の実行物で作る(上の節)。
+- 子へ渡す`LC_CTYPE`と警告には、22:24ではなく08:55の決定を当てる。R4Jと同じ読み方である。
+- `pyio.rs`はコピーにする(上の節)。
+
+比較の前提の外(比べない条件)は、次のとおりである。
+
+- 記憶域の不足と、`RLIMIT_AS`・`RLIMIT_NOFILE`・`RLIMIT_NPROC`などの資源の上限。
+- 上の表で「再現しない」とした環境変数。旧版の子のPythonだけに効く場合も含む。
+- 旧版の配置が壊れている場合の、旧版との一致(Rustの結果は個別の期待で確かめる)。
+
+#### R4NのCIの形
+
+- `r4n`は`build`の後に4機種で、`r4n-universal`は`combine`の後にMacの2機種で流す。どちらも必須である。
+- `build`に足したのは、検査入口のビルドと単体検査だけである。`verify-universal`には足していない。
+- 検査入口は配布物に入れない。`distribution`の`needs`にも2つのジョブを入れない。
+
+#### 製品へつなぐときの注意(R4N)
+
+- 入口は`run`と、確かめの子の`helper::run`だけを使う。どちらも時間の上限が固定で、検査用の環境変数を読まない。
+- `run_with_limits`・`helper::run_with_test_limits`・`install_test_hooks`は、検査だけの口である。製品から呼ばない。
+- 製品の`main.rs`には、`argv[0]`が`origin-repo.py`か`git-config-digest.py`に完全に一致するときだけ`helper::run`へ入る分かれ道が要る。この分かれ道が無いと、確かめの子が正しく動かない。
+- mainの前に`capture_before_main`を呼ぶ`static`も要る。08:55の決定(製品の入口を変えない)と合うかを、つなぐときに確かめる。
+
+#### R4Nの未確認の条件
+
+- MacでのビルドとCIの2つのジョブの結果。手元で流したのはLinux x86_64だけである。
+- Macの実機での比較の結果。Macに無い`/dev/full`を使う21件は、Macだけ未実施として記録する。扱いは [docs/testing.md](testing.md#macで未実施にする件r4n) にある。
+- Linux arm64での結果と、CIの機種ごとの時間。
+- PR用の必須CIと、最新のmainを含む最終のSHAでの全回帰テスト(回帰テストをすべて流すこと)。
+- 製品の入口へつないだときの動作。
+
+APIは [native/README.md](../native/README.md#確認済みshaの公開r4n)、比較の流し方と件数は [testing.md](testing.md#r4nの比較)、CIの入口は [native/ci/README.md](../native/ci/README.md#r4nの必須比較と検査用実行物)に記す。
+
+### loop-startupの起動先の解決(R4L)
+
+[Issue #547](https://github.com/Yuki-Maeda-valour/workflow/issues/547)で、旧`loop-startup.py`(以下、旧版。Gitを起動せずに、`loop.sh`の起動先と状態の置き場を決めるスクリプト)を、開発用Rustソースへ移した。
+製品CLIの登録表・help・既存の呼出元・配布物・版・`CHANGELOG.md`は変えていない。未登録・未配布であり、コマンドは製品の登録表にも配る実行物にも入っていない。
+
+- 移した物: 引数の解析・起動先の解決(`resolve`)・起動先の固定(`--bind`)・`--reject-inflight`と、旧Pythonの起動・入出力・信号・例外の出方。
+- 移していない物: 製品への接続(配布の段階D4)。`loop.sh`は旧版を使い続ける。製品の`dev-workflow loop-startup`は、今までどおり「未知のコマンド」で終了コード2になる。
+- 契約の正本は、Issue #547の本文である。ここには要点だけを書く。旧版は変えていない。Rustの出力・終了コード・保存ファイルは、旧版と同じにする。差は下の「R4Lに限る決定と残った差」と「全コマンド共通の決定の当て方」にあるものだけである。
+
+入口と部品の境界:
+
+| 場所 | 責務 |
+|---|---|
+| `cli/examples/loop_startup_contract.rs` | 検査専用の入口。R4Gの`r4g_support`とS2Eの`environment_guard`の一部を、変えずに`#[path]`で取り込む。`#![deny(unsafe_code)]`で、起動前の登録の1項目だけを許す |
+| `cli/src/commands/loop_startup/` | 本体。製品の登録表には入れない。ファイルごとの役割は下の表 |
+| `platform/src/loop_startup.rs` | R4L専用のOS操作。`flock`・排他作成・`EINTR`をそのまま返す`close`・信号の処理・信号のマスク・受け継いだ`SIGPIPE`の控え |
+| `native/ci/check_loop_startup.py`ほか | 旧版との比較器・比較器自身の検査(`test_loop_startup.py`)・固定期待(`loop_startup_fixtures/`) |
+
+本体のモジュールの分け方(旧版の関数の分け方に合わせた。旧版の行との対応は、`mod.rs`の`CORRESPONDENCE`にあり、単体検査が旧版の行と照らす):
+
+| ファイル | 受け持ち |
+|---|---|
+| `args.rs` | 旧`argparse`相当の引数・help・usage・端末の幅 |
+| `observe.rs` | `Observation`(管理パスの観察。1段ずつ開く・刻み・期限・終わりの再確認) |
+| `resolve.rs` | 起動先の解決・保存ファイルの読取り・`--bind`の保存 |
+| `runtime.rs` | `main`の振り分けと、終わりの順 |
+| `pathops.rs` | `os.path`の再現と、再帰の深さの数え方 |
+| `system.rs` | OSと時計の呼出し1回ずつの層 |
+| `error.rs`・`jsonmap.rs`・`sources.rs` | 例外と呼出履歴(Traceback)・`json`の誤りとフレームの対応・呼出履歴に出すソースの行 |
+| `stream.rs`・`finalize.rs` | 標準出力と標準エラーの溜め方・終了の処理の書き出し |
+| `early.rs`・`marks.rs` | `main`の前の警告と起動の失敗の診断・届いた`SIGINT`の印の持ち方 |
+| `faults.rs` | 検査専用の故障と差し替え |
+
+- `sources.rs`は標準ライブラリのソースの行を持つ。そのため、CPythonのライセンスのファイル`CPYTHON-LICENSE`を同じフォルダに置く。
+- 観察・解決・保存は、`system.rs`の層だけでファイルと時計に触れる。
+
+契約の要点:
+
+| 区分 | 要点 |
+|---|---|
+| 引数 | Python 3.10.11の`argparse`と同じに解析する。誤りは終了コード2。`--bind`で4つの`--expect-*`のどれかが無ければ、ファイルに触る前に終了コード20で止める |
+| 観察 | `/`から1段ずつ、リンクを辿らず待たずに開く。同じOSの操作を、同じ順・同じ引数で行う。開いたfdは最後まで持ち、逆の順に閉じる。終わりに、記録した全部をもう一度比べる |
+| 読まない物 | Gitを起動しない。`config`・includeの先・`inflight`の`meta`と`base.json`・`last-verified.json`・`stop-mark.md`の本文を開かない |
+| 上限 | 観察1回ごとに、刻みは512回まで(513回目で止める)、時間は5秒まで。`--bind`は2つ目の観察を作り、数え直す |
+| 失敗 | 決まった理由で止まるときは`ERROR [<符号>] <理由>`と終了コード20。符号は`bare`・`not-toplevel`・`not-git`・`startup-state`の4つ。`OSError`と`ValueError`は、理由を「管理パスを安全に確認できない」に固定する |
+| 成功 | JSONを1行出す。キーの順・区切り・`\uXXXX`の形は、旧版の`json.dumps`と同じにする |
+| 保存ファイル | `O_EXCL`・mode 0600で作り、ファイルと親フォルダを`fsync`する。途中で止まったときに残る物(無し・0バイト・途中まで・全部)も、旧版と同じにする。保存済みなら書かない |
+| 保存ファイルの読取り | `json.loads(bytes)`と同じに読む(文字コードの判定・重複したキー・整数の桁の上限・入れ子の深さ)。値の比べ方はPythonの`!=`と同じにする |
+| 捕まえない例外 | 呼出履歴のフレーム・行番号・ソースの行・連鎖まで旧版と同じにし、終了コード1にする。ファイル名は、旧版が`loop-startup.py`、標準ライブラリが`<CPython3.10>/…`の固定名 |
+
+信号の扱い:
+
+- `SIGPIPE`と`SIGXFSZ`は、旧版と同じく無視する。`SIGTERM`は既定のままにする。
+- 受け継いだ`SIGINT`が既定のときだけ、R4L専用の処理へ替える。無視を受け継いだら、無視のままにする。
+- 届いた`SIGINT`は、旧版の`KeyboardInterrupt`と同じ呼出履歴を出し、`SIGINT`で終わる。`KeyboardInterrupt`にした時点で印を消し、次の`SIGINT`もまた処理する。
+  - S2Lの信号の部品は、印を一度立てると消せない。そのため使わず、R4L専用に作った。S2Lのファイルは変えていない。
+- 旧版が例外を消して続ける所は2つある。Rustも同じ所で続ける。
+  - 溜めた標準出力の`flush_io`(終了の前の書き出し)のwriteに届いたとき。
+  - `Python runtime initialized with LC_CTYPE=C …`の警告のwriteに届いたとき。旧版は同じ文をfd 2へ直接もう1回書く。
+  - 消すのは、そのwriteの間に立った印だけである。前後に立った印まで消すと、旧版の中断を成功にしてしまう。`marks.rs`が、印を立った時で分けて持つ。
+- 本体は、128MiBのスタックを持つ別スレッドで動く。深い再帰(リンクの連鎖・JSONの入れ子)を、Rustの本物の再帰で動かすためである。
+  - 主スレッドは、本体のスレッドを作る前に`SIGINT`を止める。本体のスレッドが、受け継いだマスク(止めている信号の集まり)へ戻して`SIGINT`を受ける。
+  - 本体のスレッドが終わった後に届いた`SIGINT`は保留になる。主スレッドは、`join`の後にマスクを戻し、`SIGINT`で終わる。
+  - 起動時から`SIGINT`を止めていたときは、旧版と同じく、届いても終わらない。
+- Rustの標準ライブラリは、`main`の前に`SIGPIPE`を無視へ変える。そこで、受け継いだ扱いを`main`より前に控える(`record_startup_sigpipe`)。
+  - 登録は、検査専用の入口だけにある。製品の`main.rs`には、D2(#542)で入ったS2Eの控え(`s2e_record_startup_state!`)だけがある。
+  - D4で製品へつなぐときは、R4Lの部品が受け継いだ扱いを読める形が、製品にも要る(同じ登録を足すか、S2Eの控えを読むかは、D4で決める)。無いと、`SIGPIPE`の無視を受け継いだ起動で、地域設定の警告と設定の失敗の診断の書き方が旧版と変わる。
+
+待たずに書く設定のパイプが満杯のとき(`EAGAIN`)の扱い:
+
+- R4L専用の`stream.rs`が、CPython 3.10の`BufferedWriter`と`TextIOWrapper`の動きを、`EAGAIN`を含めて再現する。ほかの単位と共有する`r4g_support::python_io`は変えていない。
+- 溜める形(ふつう)で、最後まで書けないとき: 終了コードは120になる。標準エラーに、`Exception ignored in: <…>`と`BlockingIOError: [Errno 11] write could not complete without blocking`の2行を出す(Macの番号は35)。標準エラーが満杯のときは、2行も出ない。
+- `PYTHONUNBUFFERED=1`のとき: 例外にならない。入る分だけ書き、終了コードはふつうの値になる。
+- 起動の失敗の診断(`Fatal Python error: …`): 失敗した小片だけを捨てて次へ進む。`EAGAIN`も同じである。
+- その中の`IsADirectoryError: …`の行(標準入出力がディレクトリのとき): `EAGAIN`なら、その小片だけを捨てて次へ進む。`ENOSPC`と`EIO`では、打ち切って改行だけを試す。
+- 空きの大きさと出力の長さごとの結果の表は、Issue #547の「Python の入出力・起動・信号・例外」の節にある。
+
+地域設定の置き換えの警告(`Python detected LC_CTYPE=C: LC_CTYPE coerced to …`)の書き方:
+
+- 旧版は、この警告をCの`fprintf`で、溜めない`stderr`へ書く。書く回数はglibcの版で変わる。基準は、CIのUbuntu 24.04のglibc 2.39である(11-12 00:35の決定)。
+- Linuxでは、128バイトごとに書く(144バイトの警告は128 + 16の2回)。途中で失敗したら(`ENOSPC`・`EIO`・`EINTR`)、残りを書かずに起動を続ける。1回の書き込みが途中までなら、その128バイトの残りだけを続けて書く。
+- Macでは1回で書く。macOSの動きは推測で、未確認である。
+- 旧CPython 3.10.11のソースで`fprintf`と`vfprintf`の呼出しを調べた。R4Lが再現する範囲に、128バイトを超える物はこの警告のほかに無い。起動の失敗の診断は`write`を直接呼び、もう1つの警告の書き直しは`fputs`(1回で書く)を使う。
+
+検査専用の差し込み:
+
+- 環境変数は2つある。どちらも、読むのは検査専用の入口(`loop_startup_contract.rs`)だけである。
+  - `DEV_WORKFLOW_R4L_TEST_HOOKS`: 台本の時計(決めた時刻を順に返す時計)・故障・ファイルの差し替えを書いたファイルのパス。
+  - `DEV_WORKFLOW_R4L_TEST_PADDING`: 動きを変えない系呼出しを先に行う回数。straceで故障を入れる位置が、2つのスレッドで重ならないようにする。
+- 本体の公開の入口`loop_startup::main`は、差し込みを受け付けない。実時間の時計と、本物のファイルだけを使う。差し込みを渡せるのは、検査専用の`main_with_hooks`だけである。
+- `scripts/test_native_loop_startup.py`が、`DEV_WORKFLOW_R4L_TEST_HOOKS`の名前を持つのがexampleだけであることと、起動前の登録が1か所だけであることを、静的に確かめる。
+
+#### 全コマンド共通の決定の当て方(R4L)
+
+ほかのコマンドだけに認めた差は当てない。ここと次の節に無い差は認めない。
+
+| 決定 | R4Lでの当て方 |
+|---|---|
+| 11-11 17:45 | 起動の失敗の診断の`Current thread`の値は、位置と形だけを比べる |
+| 11-11 17:58・21:35 | 旧版の実行環境のパスは、固定名にする。利用者が渡したパスには広げない |
+| 11-11 22:24 | 引数とパスはUTF-8と`surrogateescape`、標準エラーは`backslashreplace`にする。比較は、UTF-8になる地域設定だけで行う |
+| 11-11 22:26・22:38 | 行番号は本家CPython 3.10.11のもの。`ulimit -f`で切れる出力は、固定名に置き換えた旧版の出力を、同じバイト数で切った物を期待にする |
+| 11-11 22:31 | `PYTHONUNBUFFERED`と`PYTHONINTMAXSTRDIGITS`を再現する。5秒の期限は台本の時計で比べ、実時間でも効くことを別に確かめる |
+| 11-11 23:19 | 外部の道具は起動しない(旧版も起動しない) |
+| 11-12 00:28 | 書き込みの失敗は全部を比べる。`PYTHONOPTIMIZE`(helpの説明の文)と不正な`PYTHONHASHSEED`は再現する。記憶域の不足は前提の外 |
+| 11-12 00:42 | `RLIMIT_NOFILE`などで決まる失敗は前提の外。比較器は設定せず、受け継いだ値を記録する。再帰の上限(1000)は資源ではないので、境目を同じにする |
+| 11-12 06:58 | 中断の後に残る保存ファイルは、旧版の残しうる物の範囲に収まることを比べる |
+| 11-12 08:55 | 起動時に閉じていた標準のfd(0〜2)は、Rustの標準の初期化のままにする。起動の途中に届いた信号は、安定した部分だけを比べる。読み手が読まないパイプの`EAGAIN`は、結果が決まるので旧版と同じにする |
+
+11-12 00:35(道具の版)の決定は、glibcの版だけに当てる(上の「地域設定の置き換えの警告」)。認める差は、基準でない版のglibcで動く旧版(2.36までは1回で書く)との、この警告のwriteの区切りの差だけである。書く文字は同じである。比較器は、glibcが2.39でない機械では、この区切りを比べる2件を理由つきの不合格にする。02:41・02:54・09:58・14:24の決定は、R4Lが外部の道具も子も起動しないので当たらない。
+
+#### R4Lに限る決定と残った差
+
+2026-12-25に調整役が決めた。R4Lだけに当て、ほかのコマンドへ広げない。
+
+- 比べる物: Rustにも対応する系呼出しがある位置(write・`close`・端末の幅の問い合わせなど)に届く`SIGINT`の1回と、決めた2回の組。終わり方(信号で終わるか・終了コード)まで、旧版と同じにする。
+- 比較の外にする物: 標準出力と標準エラーのwriteに、それより多く重ねた`SIGINT`(書き込みの失敗と同時の物を含む)。
+  - 次の2つは、比較の外でも確かめる。旧版が失敗で終わるときに、Rustが終了コード0で終わらない。Rustが残すロックと途中のファイルが、旧版より多くない。
+- `loop.sh`は、4か所の呼出しのすべてで、0以外の終了と信号での終了を`die 20 startup-state`で止める。そのため、下の差はどれも、`loop.sh`が止まる向き(安全の側)である。
+
+残った差は次の3つである。
+
+1. 旧版の本体に入る前の、標準ライブラリの読み込みの途中に届いた`SIGINT`。
+   - 旧版は、届いた位置で、終了コード1・`SIGINT`での終わり・例外を消して続ける(終了コード0)の3通りになる。Rustは`SIGINT`で終わる。
+   - Rustには対応する系呼出しが無いので、比べる事例を作れない(11-12 08:55の決定の、起動の途中の信号)。
+   - Rustが、旧版の失敗を成功にすることは無い。
+2. 重ねた`SIGINT`(比較の外にした物)。
+   - 代表の224組(28の起動×8通りの重ね方)に、終わり方の違う組は無かった。代表の組のほかは確かめていない。
+3. `SIGINT` 1回の例外。旧版が本体に入った後の、標準ライブラリの読み込みの間に届いた1回で、旧版だけが例外を捨てて続ける場合。
+   - 差の向きは1つだけである。旧版は`Exception ignored in: …`を出して終了コード0で成功し、Rustは`SIGINT`で終わって失敗する。失敗を成功として扱うことは無い。
+   - 時刻を決めて`SIGINT`を送る実測では、この間に当たった1140回のうち1回だけ起きた(`fnmatch`の読み込み中)。
+   - 系呼出しの位置94か所への注入では、再現しない。届く時刻で変わるので、決まった事例を作れない。
+   - 同じ間でも、旧版が`SIGINT`で終わった場合は、終わり方まで比べる。
+   - 比較器は、当たったときに黙って合格にしない。旧版とRustの形が決めた形と一致するかを確かめ、件数を別に出す。形が違えば不合格にする。
+
+#### 比較のジョブ(R4L)
+
+- 比較は`build`と`verify-universal`に入れず、必須ジョブ`r4l`(4機種・上限60分)と`r4l-universal`(Mac 2機種・上限55分)で流す(2026-11-12 12:59の決定)。`distribution`の`needs`には足さない(S3D・R4C・S2Eと同じ)。
+- 流し方・件数・時間は [testing.md](testing.md#r4lの比較)、APIは [native/README.md](../native/README.md#loop-startupの起動先の解決r4l)、CIの入口は [native/ci/README.md](../native/ci/README.md#r4lの必須比較と検査用実行物)に記す。
 
 ### Rust の構成とビルド入力(段階 0a)
 
@@ -3372,6 +3641,9 @@ R4Q で認めた旧版との差は、`__CF_USER_TEXT_ENCODING`(02:41)と、閉�
   - 検査専用入口 `implement_guard_contract.rs` は `#![deny(unsafe_code)]` で、初期化の表への登録(Linuxは `.init_array`、Macは `__DATA,__mod_init_func`)の1項目だけを許す。`main` の前に、引き継いだ `SIGPIPE` の扱いなどを記録するためである。製品の実行ファイルはこの関数を参照しない。
   - `rm -rf` の走査は、`rustix` の `openat`・`Dir::new`(開き直さずに読む)・`statat`・`unlinkat` で書いた。`rustix` の機能と、依存の版は増やしていない。
   - S3I-B(#475)は、旧bashと同じ子の起動(継いだfdを閉じない・信号の扱いを戻す・起動の失敗の文)のために、同じファイルへ `unsafe` を足した。`std::process::Command` では同じ形にできないためである。`rustix` の機能と、依存の版は増やしていない。
+- R4L(#547)では、自作の `unsafe` を `native/crates/platform/src/loop_startup.rs` の安全な関数の中に置いた。信号の扱いとマスク・`SIGINT` での終わり・`EINTR` をそのまま返す `close` と、検査用の3つ(名前付きパイプの作成・`SIGINT`を止めているかの問い合わせ・系呼出しの回数をずらす `shift_call_counts`)に使う。cli の `commands/loop_startup/` は `unsafe` を使わない。
+  - `main` の前に呼ばれる `record_startup_sigpipe` は、安全な `pub extern "C" fn` である。登録の `static` は、検査専用入口 `loop_startup_contract.rs` だけにある。
+  - `rustix` の機能と、依存の版は増やしていない。
 - [公式の `openat`](https://docs.rs/rustix/1.1.6/rustix/fs/fn.openat.html)と [公式の `statat`](https://docs.rs/rustix/1.1.6/rustix/fs/fn.statat.html)は、保持した親の識別子を受ける。所有する型で閉鎖を管理でき、自作の危険なOS呼出しを増やさずに済むため選んだ。
 - 依存の根拠は [1.1.6のパッケージ](https://docs.rs/crate/rustix/1.1.6/source/Cargo.toml.orig)と、配布ソースの [OS呼出し実装](https://github.com/bytecodealliance/rustix/blob/4a563ad698b2c20ff848515821023d2265a788d0/src/backend/libc/fs/syscalls.rs)・[ビルド設定](https://github.com/bytecodealliance/rustix/blob/4a563ad698b2c20ff848515821023d2265a788d0/build.rs)である。Linuxは `linux_raw`、Macは `libc` の既定を使う。
 - `Cargo.lock` に必要な間接依存を加え、既存依存の版は上げていない。Rustは1.99.1のまま。YAMLは後のR4Sで局所修正版を採用した。Landlock・kqueueの部品は未採用である。

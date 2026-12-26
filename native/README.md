@@ -12,6 +12,7 @@ R4Aの残り5本(#471)の解析補助も開発用ソースだけにあり、既�
 D2(#542)で、S2Lの`loop-state`とS2Eの`environment-guard`(直接の形)・`environment-guard-held`(読み込み器を経た形)を、製品の登録表に足しました([D2の節](#製品への登録と新しい読み込み器d2))。
   - D2(#542)から、配る実行物に入っています。呼ぶのは、`DEV_WORKFLOW_ENGINE=rust`のときの`loop.sh`だけです。未設定・`legacy`では、旧版のPythonを使います。
 R4J(#498)のIssue本文の取得・更新・作成の部品は、開発用ソースだけにあります。製品の登録表にも配る実行物にも入っていません。
+R4N(#546)の確認済みSHAの公開の部品も、開発用ソースだけにあります。製品の登録表にも配る実行物にも入っていません。
 現在の配布状況は [README.md](../README.md) を参照してください。
 内部の版は `0.1.0` です。配布プラグインの版とは別に管理します。
 `probe --json` は実行環境とビルド情報を JSON で返します。
@@ -39,6 +40,7 @@ R4J(#498)のIssue本文の取得・更新・作成の部品は、開発用ソー
   - S3I-AとS3I-Bの検査専用入口が使うOSの操作(`implement_guard`)も持ちます。
   - R4Gの起動前の状態の記録・fd相対の読取り・旧版と同じ子の実行(`r4g`)も持ちます。
   - R4Jの旧`subprocess.run`と同じ子の起動と待ち・Cの標準エラーと同じ書き込み(`issue_body`)も持ちます。
+  - R4Nの旧`subprocess.run`と同じ子の起動と待ち・PRの本文を開いて読む操作(`publish_guard`)も持ちます。
 - `crates/yaml-parser`: R4S用の固定したYAML解析部品です。上流の版と局所修正は [UPSTREAM.md](crates/yaml-parser/UPSTREAM.md)にあります。
 - `platform` 以外の自作 crate(Rust の部品単位)は `#![forbid(unsafe_code)]` を使います。
 - `platform` は `#![deny(unsafe_op_in_unsafe_fn)]` を使います。公開する関数は安全な関数に限ります。
@@ -412,7 +414,7 @@ originのGit/SSH出力は厳密なUTF-8のままで、旧版の通常比較を�
 
 ### main の前に呼ぶ static
 
-入口を持つ実行物は、main の前に `capture_before_main` を呼ぶ static を置きます。今は検査用の実行物 `crates/cli/tests/check_links.rs` と、R4J の `crates/cli/tests/issue_body.rs` だけが置いています。
+入口を持つ実行物は、main の前に `capture_before_main` を呼ぶ static を置きます。今は検査用の実行物 `crates/cli/tests/check_links.rs` と、R4J の `crates/cli/tests/issue_body.rs` と、R4Q の `crates/cli/tests/r4q.rs` と、R4N の `crates/cli/examples/publish_guard_contract.rs` だけが置いています。
 Rust の起動の処理は、main の前に SIGPIPE を無視にし、閉じた fd 0〜2 へ `/dev/null` を開きます。その前に控えるためです。
 製品へつなぐときは、製品の入口にも同じ static が要ります(2026-11-12 04:20 の決定)。08:55 の決定は製品の入口(`main.rs`)を変えないと定めるので、つなぐときに照らし、止まって聞きます([設計の R4U 節](../docs/design.md#r4ucheck_linksの文書のリンク検査))。
 
@@ -1093,6 +1095,109 @@ D2(#542)で、製品の登録表へ2つの起動の形を足しました(`run_pr
 契約は [設計のR4Q節](../docs/design.md#r4q品質の実行の子の監督)にあります。
 [比較の手順と件数](../docs/testing.md#r4qの比較)に従ってください。通常の`cargo test --locked`だけでは、旧版との比較は完了しません。
 
+## 確認済みSHAの公開(R4N)
+
+#546で、旧`publish-guard.py`(確かめたcommitのSHAだけを送り、PRを開く補助)と同じ結果を返す部品を実装しました。
+未登録・未配布です。製品CLIの登録表・help・配布・既存の呼出元は変えていません。
+検査入口(検査専用の実行物)だけが`#[path]`で読み込みます。
+
+### 入口(R4N)
+
+`crates/cli/src/commands/publish_guard/`にあります。
+
+- `run(args: &[OsString]) -> ExitCode`: 旧版を`python3 publish-guard.py <引数…>`で起動したときと同じ動作をします。`args`にプログラム名は含めません。
+  - 時間の上限は`Limits::PRODUCT`です。gitとghと確かめの子は30秒、`ssh -G`と設定の確認値のgitは10秒です。
+  - 検査用の環境変数を読みません。
+- `helper::run(helper, args)`: 確かめの子の入口です。確かめの子とは、originの判定か設定の確認値を求めるために、自分の実行物を起動した子のプロセスです。
+  - `helper::Helper::from_argv0`が、`argv[0]`から役を決めます。`origin-repo.py`か`git-config-digest.py`に完全に一致するときだけ値を返します。
+- 製品へつなぐときは、この2つの入口だけを使います。`main`の最初に`from_argv0`の分かれ道も要ります。
+- 次は検査だけの口です。製品から呼びません。
+  - `run_with_limits(args, limits)`: 時間の上限を受けます。`Limits::parse_test`が`R4N_TEST_LIMITS`の値を読みます。
+  - `helper::run_with_test_limits`: 確かめの子へ短い上限を渡します。
+  - `install_test_hooks`: 故障の規則と、環境のコピーから消す名前を渡します。
+
+| モジュール | 受け持ち |
+|---|---|
+| `args`・`help` | 本家3.10.11の`argparse`の分岐と、helpの折り返し |
+| `legacy`・`publish` | 旧版の`main`と、2つの経路・送信・送り先の確かめ・追跡設定 |
+| `body`・`url`・`created` | PRの本文の読み込み・URLの読み取り・PRの作成と照合 |
+| `helper`・`origin`・`digest` | 確かめの子の入口と、R4Bからコピーした2つの手順 |
+| `child` | 旧版の`run`と`git`。子が投げる例外の形 |
+| `locale`・`display`・`traceback` | 地域設定の書き換えと警告・例外の表示・呼出履歴の段の表 |
+| `pyio`・`fault` | 出力の書き方と、検査で故障を起こす包み |
+| `pyjson`・`text` | R4Aの残りのJSONと文字の部品の読み込みと、文字列の補助 |
+
+- `pyio.rs`は、R4Uの同じ名前のファイルのコピーです。違うのは、書き込みを`fault::write`へ通す1か所だけです。R4Uの側を直したら、コピーも直します。ずれると単体検査が落ちます。
+- R4Uの`oserror.rs`・`startup.rs`と、R4Bの`r4b_support/`と、R4Aの残りの部品は`#[path]`で読み込みます。元のファイルは変えていません。
+
+### platform の部品(R4N)
+
+`crates/platform/src/publish_guard.rs`は、R4Nだけが使うOSの操作を、安全な関数で公開します。
+
+- `run(command, timeout, interrupted) -> Result<Completed, RunError>`: 旧`subprocess.run`と同じ子の起動と待ちです。
+  - `ChildCommand { args, env, executable, input }`: `executable`があれば、そのパスだけを実行します。`args`の先頭は子の`argv[0]`です。`executable`が`None`なら、子の環境の`PATH`から探します。
+  - `input`は標準入力へ渡す本文です。`None`なら`/dev/null`です。
+  - `timeout`が`None`なら、上限なしで待ちます。
+  - R4Gの`r4g/process.rs`の非公開の部品をコピーし、本文を渡すパイプと`executable`を足しました。
+- `open_body_root`・`open_body_directory`・`open_body_file`・`fstat_body`・`read_body`: 本文を、symlinkをたどらずに1段ずつ開いて読みます。
+- `is_dir`・`stdout_terminal_columns`: フォルダかの確かめと、端末の幅です。幅が0なら0のまま返します。
+- `append_newline_to_body`・`stop_self`: 検査入口の故障の規則だけが使います。
+- 公開する`unsafe`関数はありません。
+
+### 検査入口(R4N)
+
+`crates/cli/examples/publish_guard_contract.rs`は、次の順で動きを決めます。
+
+1. `argv[0]`が確かめの子の名前なら、確かめの子の入口へ入ります。
+2. `R4N_CONTRACT_FRAMES`があれば、呼出履歴の段の表をJSONで出して終わります。
+3. `R4N_TEST_LIMITS=<git>,<gh>,<ssh>,<設定の確認値のgit>`があれば、その秒を上限にします。製品の上限より短い正の数だけを受けます。
+4. `R4N_FAULT`があれば、書き込み・読み込み・`fstat`の故障の規則にします。
+
+3と4は、値の形が違えば、標準出力なし・標準エラーの1行・終了2で止まります。
+単体検査は、`cargo test --locked -p dev-workflow-cli --example publish_guard_contract`で流します。
+
+契約と当てた決定は [設計のR4N節](../docs/design.md#確認済みshaの公開r4n)にあります。
+[比較の手順と件数](../docs/testing.md#r4nの比較)に従ってください。`cargo test --locked`だけでは、旧版との比較は完了しません。
+
+## loop-startupの起動先の解決(R4L)
+
+#547で、旧`loop-startup.py`(Gitを起動せずに、`loop.sh`の起動先と状態の置き場を決めるスクリプト)と同じ結果を返す部品を実装しました。
+製品CLIの登録表・help・配布・既存呼出元は変えていません。未登録・未配布です。
+
+- 本体は`crates/cli/src/commands/loop_startup/`にあります。役割は次のとおりです。
+  - `args`: 旧`argparse`(Python 3.10)相当の引数の解析・usage・help・端末の幅。引数は生バイトのまま持ちます。
+  - `observe`: `Observation`。`/`から1段ずつ、リンクを辿らず待たずに開きます。刻みは512回、時間は5秒までです。
+  - `resolve`: 起動先の解決(`resolve`)・保存ファイルの読取り(`read_binding`)・保存(`bind`)。
+  - `runtime`: `main`の振り分け(`python_main`)と、終わりの順(`finish`)。
+  - `system`・`pathops`: OSと時計の呼出し1回ずつの層と、`os.path`の再現・再帰の深さの数え方。
+  - `error`・`jsonmap`・`sources`: 例外と呼出履歴・`json`の誤りとフレームの対応・呼出履歴に出すソースの行。`sources.rs`は`gen_sources.py`が作るので、手で直しません。
+  - `stream`・`finalize`: 標準出力と標準エラーの溜め方(満杯のパイプの`EAGAIN`を含む)と、終了の処理の書き出し。
+  - `early`・`marks`: `main`の前の警告と起動の失敗の診断・届いた`SIGINT`の印の持ち方。
+  - `faults`: 検査専用の故障と差し替え(下)。
+- 入口は2つです。
+  - `loop_startup::main(args)`: 公開の入口。実時間の時計と、本物のファイルだけを使います。検査専用の環境変数を読みません。
+  - `loop_startup::main_with_hooks(args, hooks)`: 検査専用の入口。exampleだけが使います。
+- `crates/platform/src/loop_startup.rs`は、R4Lだけが使うOS操作を、安全な関数で公開します。
+  - ファイル: `open_at`・`create_exclusive_at`・`fsync`・`try_lock_exclusive`・`unlock`・`close_keeping_eintr`。`close_keeping_eintr`は、`EINTR`を成功に直さずに返します。
+  - 信号の処理(`signal`モジュール): `startup`・`take_pending`・`restore_default`・`exit_by_interrupt`。`take_pending`は、届いた`SIGINT`の印を、消しながら受け取ります。
+  - 信号のマスク: `block_interrupt_in_this_thread`と`restore_signal_mask_in_this_thread`。本体のスレッドだけが`SIGINT`を受けるようにします。
+  - 起動前の控え: `record_startup_sigpipe`と`startup_sigpipe`。受け継いだ`SIGPIPE`の扱いを、`main`より前に控えます。
+  - 検査だけが使う物: `make_fifo`・`shift_call_counts`・`interrupt_is_blocked_in_this_thread`。
+- `crates/cli/examples/loop_startup_contract.rs`は検査専用入口です。
+  - R4Gの`r4g_support`と、S2Eの`environment_guard`の一部(JSON・値・文字列・パスなどの7ファイル)を、変えずに`#[path]`で取り込みます。
+  - `#![deny(unsafe_code)]`で、起動前の登録の`static`の1項目だけを許します(Linuxは`.init_array`、Macは`__DATA,__mod_init_func`)。S2Eのマクロは使いません。
+  - 登録は、このexampleだけにあります。製品の`main.rs`にあるのは、D2(#542)で入ったS2Eの控えだけです。製品へつなぐD4では、R4Lの部品が受け継いだ扱いを読める形が、製品にも要ります。
+- 検査専用の差し込みは、環境変数で渡します。2つは一緒に使いません。
+  - `DEV_WORKFLOW_R4L_TEST_HOOKS`: 台本の時計・故障・差し替えを書いたファイルのパス。形は`faults.rs`の`parse_hooks`にあります。
+  - `DEV_WORKFLOW_R4L_TEST_PADDING`: `main:<数>`・`body:<数>`・`none:<数>`。動きを変えない系呼出しを先に行い、straceの注入の回数をずらします。
+- 製品の`commands/mod.rs`には、登録していません。
+- Rustの単体テストは、`cargo test --locked -p dev-workflow-cli --example loop_startup_contract -- --skip r4g_support:: --skip environment_guard::`です。`loop_startup`の88件が通りました。取り込んだ部品の単体テストは、R4GとS2Eのexampleの検査に残します。platformの`loop_startup`は9件です。
+- Macの実機では、`r4l`の2機種で1088件が旧版と一致しました(2026-12-26)。376件はMacでは流しません。署名後の`r4l-universal`は未確認です。
+
+認めた旧版との差と、比較の前提の外は、全コマンドの決定と、R4Lに限る決定の範囲だけです。一覧は [設計のR4L節](../docs/design.md#r4lに限る決定と残った差)にあります。
+契約は [設計のR4L節](../docs/design.md#loop-startupの起動先の解決r4l)にあります。
+[比較の手順と件数](../docs/testing.md#r4lの比較)に従ってください。通常の`cargo test --locked`だけでは、旧版との比較は完了しません。
+
 ## ソース入力の SHA256
 
 Task 2.2 の Python の計算も、次のバイト列をそのまま使います。
@@ -1145,6 +1250,7 @@ R4D-2(#484)の `platform/src/diagnostic.rs` は、`platform` で既に有効な 
 R4Gも `platform` の `libc` を使います。R4G が足した自作の `unsafe` は、`platform` の `r4g` の3つのファイル(`startup.rs`・`fs.rs`・`process.rs`)だけに置き、`restore_taskmd` には足しません。理由と範囲は [設計のR4G節](../docs/design.md#保護記録の探索reviewsの配置内蔵のgit読取りr4g)にあります。
 S3I-Aが起動するのは、本文の復元の GNU `cp` だけです(R4R の部品が起動します)。S3I-Bが起動するのは、gitと退避の `cp -a` だけです(`platform` の `implement_guard` の `fork` と `execve` で起動します。`rustix` の機能と依存の版は増やしていません)。`platform` の `implement_guard` が、検査専用入口の OS の呼び出しに `libc` と `unsafe` を使います(並びの例は上の S3I-A の節)。Macの `strerror_text` は `restore_taskmd` に足しました。`rm -rf` の走査は `rustix` の `openat`・`Dir`・`statat`・`unlinkat` を使い、`unsafe` を増やしていません。
 R4Jも `platform` の `libc` を使います。R4J が足した自作の `unsafe` は、`platform/src/issue_body.rs` の1ファイルだけに置きます(R4G の `r4g/process.rs` からコピーした子の起動と待ちと、標準入出力への書き込み)。例外は、検査用の実行物 `crates/cli/tests/issue_body.rs` の、main の前に呼ぶ static の `#[unsafe(link_section)]` です(R4U と同じ形。Linux 用と Mac 用の2つの定義があり、組み込まれるのはどちらか1つ。`#[allow(unsafe_code)]` はこの static だけに付けます)。公開する `unsafe` 関数は足していません。範囲は [設計のR4J節](../docs/design.md#issue本文の取得更新作成r4j)にあります。
+R4Nも `platform` の `libc` を使います。R4N が足した自作の `unsafe` は、`platform/src/publish_guard.rs` の1ファイルに置きます。例外は、検査用の実行物 `crates/cli/examples/publish_guard_contract.rs` の、main の前に呼ぶ static の属性です(R4J と同じ形)。公開する `unsafe` 関数は足していません。
 YAML部品は `saphyr-parser 0.1.2`の局所修正版です。`arraydeque =0.5.1`・`thiserror =2.0.21`を固定し、ライセンス原文を保持します。[出典と更新手順](crates/yaml-parser/UPSTREAM.md)に従い、自動で上流の新版へ替えないでください。
 共有の `Cargo.toml`・`Cargo.lock`・CLI入口と登録表・coreの公開する型とテストは、タスクごとに変更担当を1名へ固定してください。
 
@@ -1160,6 +1266,7 @@ cargo build --release --locked --target x86_64-unknown-linux-musl
 ```
 
 `cargo test --locked` は、C0bの実ファイル比較、C0cの実子比較、R4Sとtask-digestの固定期待・旧Python・Rustの比較も実行します。`python3`がPython 3.10系であり、root以外の利用者であることが必須です。
+Cコンパイラ `cc` も必須です。`platform` の単体検査が、小さなCのプログラムを組むためです(例: R4Nの記録係 `native/ci/r4n_state_probe.c`)。
 事前にリポジトリ直下で、同じPythonを使い `python3 -m pip install -r requirements-dev.txt` を実行してください。R4SはUnicode 13.0.0とPyYAML 6.0.3を要求します。
 専用比較を省略して合格にはしません。Mac実機と最低OSでのC0b/C0c/R4Sの動作は未確認です。R4SのLinux実装検証と、未実行のPR用必須CIは [検査記録](../docs/testing.md#loop-state用の純粋部品の検査r4s)で区別しています。
 R4Uの比較は、`--r4u-compare` を付けない `cargo test --locked` では流れません(`check_links` のテストは `R4U の比較は流していない: ` で始まる1行を出して終了0)。流すときは `R4U_PYTHON` に本家(CPythonの公式の版)と同じ中身の Python 3.10.11 を渡し、Cコンパイラ `cc` を用意して、`cargo test --locked -p dev-workflow-cli --test check_links -- --r4u-compare` を流してください。渡さずに作業機の Ubuntu の 3.10.12 で流すと失敗します。CIでは必須ジョブ `r4u` が流します。[手順](../docs/testing.md#check_links-の比較r4u)を参照してください。
