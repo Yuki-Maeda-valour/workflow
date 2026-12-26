@@ -600,6 +600,12 @@ impl Glibc {
         }
     }
 
+    /// 読んだ本文が、型が 0 個の TZif だったか(`localtime` の後に見る。R4X-2 の記録の日時が使う)。
+    #[allow(dead_code)]
+    pub fn has_no_types(&self) -> bool {
+        self.no_types
+    }
+
     /// 旧 Python の `time` の読み込み(`init_timezone`)が呼ぶ 2 回の `localtime_r` と、その確かめ(`check_timezone`)。
     /// 型が 0 個の TZif を読んだときは、2 回の呼出しの後に `invalid GMT offset` にする。
     pub fn init_timezone(&mut self, now: i64) -> Result<(), PyException> {

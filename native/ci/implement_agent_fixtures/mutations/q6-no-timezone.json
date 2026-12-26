@@ -1,0 +1,8 @@
+{
+ "name": "q6-no-timezone",
+ "group": "記録と dry-run",
+ "about": "実行日時で `TZ` を見ない",
+ "file": "native/crates/cli/src/commands/implement_agent/record.rs",
+ "old": "localtime::Glibc::new(tz, tzdir)",
+ "new": "localtime::Glibc::new(tz.filter(|v| v.is_empty()), tzdir)"
+}

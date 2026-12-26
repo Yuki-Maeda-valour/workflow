@@ -6,6 +6,7 @@ mod casefold;
 pub(crate) mod construct;
 mod glob;
 pub(crate) mod graph;
+pub mod host;
 mod legacy_parser;
 pub mod legacy_recursion;
 mod legacy_scanner;
@@ -175,6 +176,68 @@ mod tests {
             })
         );
         assert_eq!(CodepointString::from("𐀀").as_codepoints(), [0x10000]);
+    }
+    // 期待は、2026-12-25 に CPython 3.10.11・PyYAML 6.0.3 の旧 loop-state.py の profile_patterns で取った値。
+    // 列の中の 1 組の対応表と `|` の読み違いは、終了の区別だけでなく読んだ指定も変えていた(#548・#574)。
+    #[test]
+    fn single_pair_mappings_keep_secret_patterns_and_duplicates() {
+        use super::*;
+        let limit = LegacyIntLimit::from_python_value(4300).unwrap();
+        let recursion = legacy_recursion::LegacyRecursionContext::cpython310_pyyaml603();
+        let extra = |text: &str| {
+            let mut patterns = default_secret_patterns();
+            patterns.push(CodepointString::from(text));
+            Ok(patterns)
+        };
+        for (source, expected) in [
+            (
+                "z: [k: &m {x, ? secret_paths : [private/*]}]\n<<: *m\n",
+                extra("private/*"),
+            ),
+            (
+                "z: [k: &m {x, ? secret_paths : [p], a: b}]\n<<: [*m]\n",
+                extra("p"),
+            ),
+            ("z: [k: {a: b, c: d}]\nsecret_paths: [zz]\n", extra("zz")),
+            (
+                "meta:\n  b:\n  |\n    foo\nsecret_paths: [zz]\n",
+                extra("zz"),
+            ),
+            (
+                "secret_paths: [a]\nz: [k: {? secret_paths : 1, ? secret_paths : 2}]\n",
+                Err(ProfileError::UnreadableYaml),
+            ),
+            (
+                "z: [k: &m {a, secret_paths}]\n<<: *m\n",
+                Err(ProfileError::NotStringList),
+            ),
+            (
+                "z: [k: &m {secret_paths, a: b}]\n<<: *m\n",
+                Err(ProfileError::NotStringList),
+            ),
+            (
+                "secret_paths:\n|\n  foo\n",
+                Err(ProfileError::NotStringList),
+            ),
+            ("!]!set []\n", Err(ProfileError::UnreadableYaml)),
+            ("z: !]!set []\n", Err(ProfileError::UnreadableYaml)),
+            (
+                "secret_paths: [a]\n---\nsecret_paths: [b]\n",
+                Err(ProfileError::UnreadableYaml),
+            ),
+            ("{a: b} c\n", Err(ProfileError::UnreadableYaml)),
+        ] {
+            assert_eq!(
+                profile_patterns(source.as_bytes(), limit),
+                expected,
+                "{source:?}"
+            );
+            assert_eq!(
+                profile_patterns_for_loop(source.as_bytes(), limit, recursion),
+                expected,
+                "{source:?}"
+            );
+        }
     }
     #[test]
     fn integer_configuration_is_explicit_and_validated() {

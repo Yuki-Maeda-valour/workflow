@@ -1,0 +1,8 @@
+{
+ "name": "r5-open-rdonly",
+ "group": "既定名のログ",
+ "about": "フォルダを `O_PATH` ではなく `O_RDONLY` で開く(読めないフォルダに入れない)",
+ "file": "native/crates/platform/src/implement_agent.rs",
+ "old": "rustix::fs::OFlags::PATH | rustix::fs::OFlags::DIRECTORY",
+ "new": "rustix::fs::OFlags::RDONLY | rustix::fs::OFlags::DIRECTORY"
+}

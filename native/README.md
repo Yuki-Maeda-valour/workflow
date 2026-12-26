@@ -11,7 +11,9 @@ R4U(#480)の文書のリンク検査の部品も開発用ソースだけにあ�
 R4Aの残り5本(#471)の解析補助も開発用ソースだけにあり、既存のCLIへ未接続・未配布です。
 D2(#542)で、S2Lの`loop-state`とS2Eの`environment-guard`(直接の形)・`environment-guard-held`(読み込み器を経た形)を、製品の登録表に足しました([D2の節](#製品への登録と新しい読み込み器d2))。
   - D2(#542)から、配る実行物に入っています。呼ぶのは、`DEV_WORKFLOW_ENGINE=rust`のときの`loop.sh`だけです。未設定・`legacy`では、旧版のPythonを使います。
+R4H(#548・#549・#550)の`host-check.py`の9コマンドは、開発用ソースだけにあります。製品の登録表にも配る実行物にも入っていません。
 R4J(#498)のIssue本文の取得・更新・作成の部品は、開発用ソースだけにあります。製品の登録表にも配る実行物にも入っていません。
+R4N(#546)の確認済みSHAの公開の部品も、開発用ソースだけにあります。製品の登録表にも配る実行物にも入っていません。
 現在の配布状況は [README.md](../README.md) を参照してください。
 内部の版は `0.1.0` です。配布プラグインの版とは別に管理します。
 `probe --json` は実行環境とビルド情報を JSON で返します。
@@ -39,6 +41,7 @@ R4J(#498)のIssue本文の取得・更新・作成の部品は、開発用ソー
   - S3I-AとS3I-Bの検査専用入口が使うOSの操作(`implement_guard`)も持ちます。
   - R4Gの起動前の状態の記録・fd相対の読取り・旧版と同じ子の実行(`r4g`)も持ちます。
   - R4Jの旧`subprocess.run`と同じ子の起動と待ち・Cの標準エラーと同じ書き込み(`issue_body`)も持ちます。
+  - R4Nの旧`subprocess.run`と同じ子の起動と待ち・PRの本文を開いて読む操作(`publish_guard`)も持ちます。
 - `crates/yaml-parser`: R4S用の固定したYAML解析部品です。上流の版と局所修正は [UPSTREAM.md](crates/yaml-parser/UPSTREAM.md)にあります。
 - `platform` 以外の自作 crate(Rust の部品単位)は `#![forbid(unsafe_code)]` を使います。
 - `platform` は `#![deny(unsafe_op_in_unsafe_fn)]` を使います。公開する関数は安全な関数に限ります。
@@ -412,7 +415,7 @@ originのGit/SSH出力は厳密なUTF-8のままで、旧版の通常比較を�
 
 ### main の前に呼ぶ static
 
-入口を持つ実行物は、main の前に `capture_before_main` を呼ぶ static を置きます。今は検査用の実行物 `crates/cli/tests/check_links.rs` と、R4J の `crates/cli/tests/issue_body.rs` だけが置いています。
+入口を持つ実行物は、main の前に `capture_before_main` を呼ぶ static を置きます。今は検査用の実行物 `crates/cli/tests/check_links.rs` と、R4J の `crates/cli/tests/issue_body.rs` と、R4Q の `crates/cli/tests/r4q.rs` と、R4N の `crates/cli/examples/publish_guard_contract.rs` だけが置いています。
 Rust の起動の処理は、main の前に SIGPIPE を無視にし、閉じた fd 0〜2 へ `/dev/null` を開きます。その前に控えるためです。
 製品へつなぐときは、製品の入口にも同じ static が要ります(2026-11-12 04:20 の決定)。08:55 の決定は製品の入口(`main.rs`)を変えないと定めるので、つなぐときに照らし、止まって聞きます([設計の R4U 節](../docs/design.md#r4ucheck_linksの文書のリンク検査))。
 
@@ -945,7 +948,8 @@ D2(#542)で、製品の登録表へ2つの起動の形を足しました(`run_pr
   - `runtime`・`py`: 旧版の`main`の失敗の変換(終了3・20・2)、捕まえない例外の報告、差し込みの受け口(`Inject`。既定の`Plain`は何もしません)、旧版の31行目の`import time`の確かめの位置、Pythonの`str()`と`repr()`。
   - `fs`・`realpath`: リンクを辿らない読み書き・一時ファイルと`rename`・`fsync`の順、Python 3.10の`posixpath.realpath`。
   - `localtime`: 証明の日時(`time.strftime('%Y-%m-%dT%H:%M:%S%z')`)と、`import time`の確かめ(`import_time`)。Linuxはglibc 2.39の時刻帯の手順をRustで作り直し、MacはOSのlibcを呼びます。
-  - `identity`・`proof`・`probe`・`dispatch`: 6コマンドの本体と、コマンドの振り分け。残りの3コマンドは、引数の解析の後に境界の印(終了99)で止まります。
+  - `identity`・`proof`・`probe`・`dispatch`: 6コマンドの本体と、コマンドの振り分け。残りの3コマンドの本体は、R4H-3(#549)で足した部品です。下のR4H-3の節に書きます。
+  - `frontmatter`・`rules`: R4H-2(#548)で足した部品です。次の節に書きます。
 - Python の値・JSON・例外・出力の部品は、S2E(`commands/environment_guard/`)のものを使います。S2Eに足したのは、`pyjson.rs`の名前の重複を確かめる読み方(`Hooks::Pairs`)と、`fsio.rs`の`os_err`・`enc`の公開だけです。
 - `crates/platform/src/r4h.rs`は、R4H-1だけが使うOS操作を安全な関数で公開します。`renameat`・自分への`SIGTERM`(`raise_terminate`)・Macの`strftime_probe_date`と`local_zone`(`tzset`・`localtime_r`・`strftime`)です。`unsafe`は、このファイルの関数の中だけに置きます。
 - `crates/cli/examples/r4h_contract.rs`は検査専用の入口です。`#![forbid(unsafe_code)]`で、9コマンドを動かします。
@@ -961,29 +965,107 @@ D2(#542)で、製品の登録表へ2つの起動の形を足しました(`run_pr
 契約は [設計のR4H-1の節](../docs/design.md#host-checkの実体の確かめと証明の6コマンドr4h-1)にあります。
 [比較の手順と件数](../docs/testing.md#r4h-1の比較)に従ってください。通常の`cargo test --locked`だけでは、旧版との比較は完了しません。
 
+## host-checkの権限の宣言と許可の判定(R4H-2)
+
+#548で、旧`host-check.py`の422〜974行と同じ結果を返す部品を実装しました。ファイル・環境変数・時刻を読まず、Pythonを起動しません。
+製品CLIの登録表・配布・既存の呼出元は変えていません。未登録・未配布です。
+
+| 公開API | 入力と結果 |
+|---|---|
+| `host_check::frontmatter::frontmatter_grants(raw, depth)` | 読み終わったバイト列から`allowed-tools`の規則の列を返す。宣言が無ければ`None`。いつもYAMLと照らし合わせる。`depth`は旧版の`cross_check_yaml`のフレームの深さ(5・6・7) |
+| `host_check::frontmatter::frontmatter_grants_for_comparison(raw, depth, cross)` | 照らし合わせを省く形も選べる。検査専用の入口からだけ呼ぶ |
+| `host_check::frontmatter::Refusal` | 拒否。`Unclear`・`UnclearKind`・`Stop`。理由は固定の文だけ。`PyException`へ変えられる |
+| `host_check::rules::direct_allow_policy(settings, allowed_tools)` | 直接の許可の証明(規則の値は置かず、SHA-256だけ)と、許可リストの列を返す |
+| `host_check::rules::parse_rule(rule)` | 規則を列挙型`Rule`(`Unknown`・`All`・`Exact`・`Prefix`・`Tool`・`Scoped`)にする |
+| `host_check::rules::judge_rules(…)` | 許可リストより広い規則の列を返す |
+| `dev_workflow_core::loop_state::host::host_frontmatter(text, int_limit, recursion)` | YAMLとして読み、最上位が空・対応表でない・対応表のどれかと、`allowed-tools`の値を返す。読めなければ`Unreadable` |
+
+- ほかの関数(`scalar`・`flow_items`・`host_split`・`covered`など)も、旧版と1つずつ比べるために公開しています。
+- 文字列は文字番号の列(`Vec<u32>`)で渡します。規則の分け方はS2Eの`settings::split_rules`を使います。
+- `r4h_contract`は、環境変数`R4H_CONTRACT_PARTS=1`のときだけ、標準入力のJSONの行(`{"id", "op", "args"}`)ごとに部品を呼び、`{"id", "ok"}`か`{"id", "error": [型, 文]}`を返します。引数がある・知らない`op`・引数の過不足は、終了97で止まります。
+- 単体テストは、R4H-1と同じ`cargo test --locked -p dev-workflow-cli --example r4h_contract -- --skip environment_guard::`で流れます(R4H-1の分を含めて66件。2026-12-25に作業機で数えました)。
+
+契約と決定は [設計のR4H-2の節](../docs/design.md#host-checkの権限の宣言の読み取りと許可の判定r4h-2)、比較は [testing.mdのR4H-2の比較](../docs/testing.md#r4h-2の比較)にあります。
+
+## host-checkのgrantsとcomponent-policyとinit-sanitize(R4H-3)
+
+#549で、旧`host-check.py`の残りの3コマンドと同じ結果を返す部品を実装しました。Pythonを起動しません。
+製品CLIの登録表・配布・既存の呼出元は変えていません。未登録・未配布です。
+
+| 公開API | 入力と結果 |
+|---|---|
+| `host_check::grants::grants(cx, host, args, depth)` | 控え・許可リスト・利用者の設定のパスから、調べたファイルの数を返す。許可リストより広ければ止める |
+| `host_check::grants::component_policy(…)` | 控えと許可リストから、名前空間・固定する設定・確認用の値を持つ`ComponentPolicy`を返す |
+| `host_check::sanitize::read_bounded_stdin()` | 標準入力を4 MiBまで読む。`std::io::stdin()`は使わず、fd 0を直接読む |
+| `host_check::sanitize::sanitize_supervisor(raw, public_names, depth)` | 起動時の出力から、残してよい欄だけを返す |
+| `host_check::held::load_state(…)` | 控えを読み、SHA-256と形を確かめる |
+| `host_check::held::verified_host_settings(…)`・`verified_components(…)`・`verified_component_digest(…)` | コピーを読んでSHA-256を照らし、S2Eの内部readerを呼ぶ。失敗は固定の理由に置き換える。コピーは実行しない |
+| `host_check::namespace::component_namespace(components, depth)` | 部品の列から、主名・別名・公開名を決める |
+| `host_check::component::checked_component_security(components, depth)` | 部品の列の、先頭の欄・hook・MCP・マニフェストの安全を確かめる |
+| `host_check::refuse::Refuse` | 失敗。`Unclear`とほかの例外を区別する。`PyException`へ変えられる |
+
+- `depth`は、旧版で呼ぶ側のフレームの深さです。`main`は2です。
+- `host`は、環境変数・今のフォルダ・利用者の検索を渡す値です。検査用の入口は、S2Eの`HeldProcessHost`(`-I`の起動に合う形)を渡します。
+- 保持したGit設定に`include`があると、S2Eの内部readerが`git config`を起動します。
+  - そのため`run_process`は、旧Pythonと同じ条件で、起動の最初に`LC_CTYPE`を書き換えます。`PYTHONCOERCECLOCALE`は読みません。
+- YAMLとの照らし合わせと、コピーの照合を省く引数・環境変数・設定はありません。
+- 実行ファイルとコピーが同じ配布物の物かは確かめません。つなぐ側が確かめます。
+- `r4h_contract`は、環境変数`R4H_CONTRACT_PARTS=3`のときだけ、標準入力のJSONの行ごとに部品を呼びます(`examples/r4h3/parts.rs`)。知らない`op`・引数の過不足は、終了97で止まります。
+- 単体テストは、R4H-1と同じ`cargo test --locked -p dev-workflow-cli --example r4h_contract -- --skip environment_guard::`で流れます(R4H-1・R4H-2の分を含めて112件。2026-12-25に作業機で数えました)。
+
+契約と決定は [設計のR4H-3の節](../docs/design.md#host-checkのgrantsとcomponent-policyとinit-sanitizer4h-3)、比較は [testing.mdのR4H-3の比較](../docs/testing.md#r4h-3の比較)にあります。
+
 ## implement-agentの引数の検査の区間(R4X-1)
 
-#545で、`implement-agent.sh` の1〜714行(引数・使い方・値の検査・`--log-file` の語彙の正規化・既定表・指標・保護領域の候補の解決の始め)と、候補が1つも残らないときの725行を実装しました。製品CLIの登録表・help・配布・既存の呼出元は変えていません。715行の `mkdir -p` から後は R4X-2 以降で移します。
+#545で、`implement-agent.sh` の1〜714行(引数・使い方・値の検査・`--log-file` の語彙の正規化・既定表・指標・保護領域の候補の解決の始め)と、候補が1つも残らないときの725行を実装しました。製品CLIの登録表・help・配布・既存の呼出元は変えていません。715行から後は、次の [R4X-2 の節](#implement-agentの保護領域の作成からdry-runまでr4x-2)にあります。
 
 - `crates/cli/src/commands/implement_agent/` に部品があります。
-  - `mod.rs`: 入口 `main_entry(argv, stop)` と、旧版の行との対応表(先頭)。最初の候補まで進んだら、境界の印(stderr の `ERROR [r4x-1-boundary] 保護領域の候補 <cand> の mkdir から後は R4X-2 で移す` と終了値99)で止めます。起動したときに、bash と同じく自分の SIGQUIT を無視にし、SIGCHLD を既定に戻します。
-  - `shell.rs`・`stdio.rs`・`sites.rs`: bash の実行時の再現(3つの罠の時点・組み込みの `echo` の書き出しと失敗・`on_err`・`die`・`fail_usage`・`on_signal`・EXIT の罠・止め所)と、失敗の場所と行番号の表。`die`・`on_err`・`on_signal` はログの有無(`LogState`)を値で持ち、R4X-2・R4X-3 がログの書き込みを足せる形です。
+  - `mod.rs`: 入口 `main_entry(argv, stop)` と、旧版の行との対応表(先頭)。境界の印で止める位置は、R4X-2 で937行の手前へ移りました。起動したときに、bash と同じく自分の SIGQUIT を無視にし、SIGCHLD を既定に戻します。
+  - `shell.rs`・`stdio.rs`・`sites.rs`: bash の実行時の再現(3つの罠の時点・組み込みの `echo` の書き出しと失敗・`on_err`・`die`・`fail_usage`・`on_signal`・EXIT の罠・止め所)と、失敗の場所と行番号の表。`die`・`on_err`・`on_signal` はログの状態(`LogState`)を値で持ち、開いた後はログにも書きます(R4X-2)。
   - `args.rs`・`usage.txt`: 引数・使い方(旧版の2〜98行)・値の検査・352行の空白だけかの確かめ。
-  - `paths.rs`: `[ -f ]` などの判定・論理の `cd`・`pwd -P`・`real_dir`・bash のコマンドの探し方。
+  - `paths.rs`: `[ -f ]` などの判定・論理の `cd`・`pwd -P`(bash 5.2 の `sh_physpath` と同じ解き方)・`real_dir`・bash のコマンドの探し方。
   - `locale.rs`・`tools.rs`: glibc の setlocale・`LC_CTYPE` の文字コード・gettext の選び方と翻訳ファイルの読み方・訳した errno の文、`dirname`・`basename`(GNU coreutils 9.4 と glibc の `getopt_long`)。
-  - `childenv.rs`・`launch.rs`: bash が子へ渡す環境と、道具の起動(決定の表の (1)(2) の場合だけ)・待ち方・ジョブの知らせの行。
-  - `state.rs`: `--log-file` の正規化・実装用既定表と形の検査・保護領域の候補。
-  - `tests.rs`: 単体テスト(21件。既定表の形の崩れ G1・G4・行番号の表・使い方の写し・gettext と翻訳ファイル〈2つの所に分かれた翻訳ファイルを含む〉・`dirname`・`basename` の固定期待・論理の `cd` の固定期待・EXIT の罠の時点・罠を外した後の2回目の信号・`SHLVL` の数の読み方・書き込みの誤りの文・訳した errno の文)。`locale.rs` の4件・`tools.rs` の4件と合わせて29件です(2026-11-27)。
+  - `childenv.rs`・`launch.rs`: bash が子へ渡す環境(R4X-2 の区間の変数を含む)と、道具の起動(決定の表の (1)(2) の場合だけ)・待ち方・ジョブの知らせの行。
+  - `state.rs`: `--log-file` の正規化・実装用既定表と形の検査・保護領域の候補(作成は R4X-2)。
+  - `tests.rs`: 単体テスト(#545 の時点で21件。既定表の形の崩れ G1・G4・行番号の表・使い方の写し・gettext と翻訳ファイル〈2つの所に分かれた翻訳ファイルを含む〉・`dirname`・`basename` の固定期待・論理の `cd` の固定期待・EXIT の罠の時点・罠を外した後の2回目の信号・`SHLVL` の数の読み方・書き込みの誤りの文・訳した errno の文)。`locale.rs` の4件・`tools.rs` の4件と合わせて29件です(2026-11-27)。
 - `crates/platform/src/implement_agent.rs` は、起動の前の記録(信号の扱いと止め)・信号の扱いと受けた印・`raise`・fd の `fstat`・`write`・`read`・環境の読み取り・`getpwuid`・`faccessat`・道具の起動(`fork`・`dup2`・`execve`・`waitpid`・`pipe`)・Mac の `newlocale` と `nl_langinfo_l` を、安全な関数で公開します。R4X-1 の `unsafe` は、このファイルの中だけにあります。
 - `crates/cli/examples/implement_agent_contract.rs` は検査専用入口です。`args_os()` からプログラム名を除いた argv を、旧版と同じ形で受けます。
   - `#![deny(unsafe_code)]` の中で、初期化の表への登録(Linuxは `.init_array`、Macは `__DATA,__mod_init_func`)の1項目だけを `#[allow(unsafe_code)]` にしています。製品の実行ファイルはこの関数を参照しません。
-  - 先頭の隠しの引数 `--r4x1-stop <フォルダ>`(止め所で合図を待つ)は、この実行物だけが受けます。隠しの引数は、この1つだけです。
+  - 先頭の隠しの引数 `--r4x1-stop <フォルダ>`(止め所で合図を待つ。地点は23個)は、この実行物だけが受けます。隠しの引数は、この1つだけです。
   - `dirname`・`basename` の Rust の再現は、隠しの引数で流さず、単体テストが固定期待 `native/ci/implement_agent_fixtures/tool_outputs.json`(基準の容器で本物の道具を測った594件)と照らします。
-- 比較器は、bash 4.0 以上が無い Mac では、Rust の結果を Mac の固定期待(`native/ci/implement_agent_fixtures/mac_fixed.json`。344件。基準の容器で旧版を流して作る)と比べます。範囲 mac の残りの99件は、名前と理由を付けて未実施にします。扱いは [設計のR4X-1節](../docs/design.md#mac-での比べ方) にあります。
-- Rust の単体テストは、`cargo test --locked -p dev-workflow-cli --example implement_agent_contract` で流れます(Linux で89件。R4R の60件を含む)。platform の3件(終わりの信号の表・受けた印・子の信号の扱い。最後の1件は Linux だけ)は `cargo test --locked` で流れます。
+- 比較器は、bash 4.0 以上が無い Mac では、Rust の結果を Mac の固定期待(`native/ci/implement_agent_fixtures/mac_fixed.json`。R4X-2 を足して944件。基準の容器で旧版を流して作る)と比べます。範囲 mac の残りの77件は、名前と理由を付けて未実施にします。扱いは [設計のR4X-1節](../docs/design.md#mac-での比べ方) にあります。
+- Rust の単体テストは、`cargo test --locked -p dev-workflow-cli --example implement_agent_contract -- --skip environment_guard:: --skip host_check::` で流れます(Linux で120件。R4R の60件を含む)。外した2つの部品のテストは、`s2e_contract` と `r4h_contract` で流れます。platform の15件(終わりの信号の表・受けた印・子の信号の扱い・Mac の `getcwd` の子の7件・Linux の長いパスの `getcwd` の1件・Mac のフォルダの持ち方の4件。子の信号の扱いの1件と長いパスの1件は Linux だけ)は `cargo test --locked` で流れます。
 
 契約と当てた決定は [設計のR4X-1節](../docs/design.md#implement-agentの引数の検査の区間r4x-1)にあります。
 [比較の手順と件数](../docs/testing.md#r4x-1の比較)に従ってください。通常の`cargo test --locked`だけでは、exampleの単体検査と旧版比較は完了しません。
+
+## implement-agentの保護領域の作成からdry-runまで(R4X-2)
+
+#565で、`implement-agent.sh` の715〜936行(保護領域の作成・ログの置き場の固定と開く・記録の頭・プロンプトの長さ・判定1〜3′)と、965〜974行(`--dry-run` の終わり)を実装しました。未登録・未配布です。製品CLIの登録表・help・配布・既存の呼出元は変えていません。937行のヘルプ照合から後は R4X-3 で移します。
+
+- 入口は R4X-1 と同じ `main_entry(argv, stop)` と、検査専用の `implement_agent_contract` です。
+  - `--dry-run` を付けると、旧版の最後(終了値0)まで動きます。
+  - 付けなければ、stderr に `ERROR [r4x-2-boundary] ヘルプ照合から後は R4X-3 で移す` を出し、保護領域を消して終了値99で止まります。
+- `crates/cli/src/commands/implement_agent/` に足した部品:
+  - `state.rs`: 候補の `mkdir -p`・`chmod 700`・除外の判定と、`mktemp -d`(`make_state_dir`)。`timeout_name` は、子の環境の `TIMEOUT_BIN` の値を決めます。
+  - `log_place.rs`: `open_log`(既にあるファイルを壊さずに開く規則)・`pin_dir`(置き場の固定)・既定名の番号・`--log-file` の置き場・起動時の cwd へ戻る操作。
+  - `record.rs`: プロンプトの絶対パス・記録の頭・実行日時・プロンプトの長さ。
+  - `judge.rs`: `quote_cmd`・`effective_bin`・判定1〜3′・dry-run の終わり。
+  - `remove.rs`: `rm -rf` の再現。symlink を辿らず、いま居るフォルダから相対で探します。
+  - `quoting.rs`・`wprint.rs`・`cd_help.txt`: 文に出す値の引用・印字できる字の表・`cd --help` の文。
+  - `shell.rs`: ログへの書き込み(`log_line`)・差し替えの照合(`note_log_swap`)・モデルの行(`log_model_info`)・止め所の23地点。R4X-3 は、生出力の節を `RESULT_BLOCKS` の印の所へ足します。
+- `crates/platform/src/implement_agent.rs` の `Cwd` は、「フォルダに入る」「その中の相対の名前の操作」「起動時の cwd へ戻る」を閉じた型です。
+  - Linux はフォルダの fd、Mac は処理するスレッドの cwd を使います。どちらかは、呼出側に見せません。
+  - Mac で読めないフォルダは、パスの字と番号(デバイス・inode)で持ち、使うたびに照らします。違えば `Cwd::trouble` に残り、`Shell::placed` が命令の区切りで止めます。
+  - Mac の `getcwd` は、`fork` した子の中でフォルダへ移って呼びます(`Cwd::path`)。親のスレッドの cwd は移しません。
+  - Linux は、パスが4096バイト以上のときだけ、glibc と同じ手順で親をたどって組み立てます(`Cwd::path` と `getcwd`)。
+  - Mac の `pthread_chdir_np`・`pthread_fchdir_np` は、実行時に `dlsym` で探します。Apple の非公開のヘッダの関数で、macOS 11・12 の実機では未確認です。
+  - `open_log` は、`open` を1回だけ呼びます。割り込まれてもやり直しません。
+- 実行日時は、R4H-1 の `host_check/localtime.rs` を使います。足したのは、型が0個だったかを返す `has_no_types` だけです。Mac は platform の `r4h::strftime_probe_date` を使います。
+- 新しい外部の crate は足していません。`unsafe` は `crates/platform/src/implement_agent.rs` の中だけにあります。
+
+契約と当てた決定は [設計のR4X-2節](../docs/design.md#implement-agentの保護領域の作成からdry-runまでr4x-2)にあります。
+[比較の手順と件数](../docs/testing.md#r4x-2の比較)に従ってください。
 
 ## Issue本文の取得・更新・作成(R4J)
 
@@ -1125,6 +1207,109 @@ D2(#542)で、製品の登録表へ2つの起動の形を足しました(`run_pr
 契約は [設計のR4Q節](../docs/design.md#r4q品質の実行の子の監督)にあります。
 [比較の手順と件数](../docs/testing.md#r4qの比較)に従ってください。通常の`cargo test --locked`だけでは、旧版との比較は完了しません。
 
+## 確認済みSHAの公開(R4N)
+
+#546で、旧`publish-guard.py`(確かめたcommitのSHAだけを送り、PRを開く補助)と同じ結果を返す部品を実装しました。
+未登録・未配布です。製品CLIの登録表・help・配布・既存の呼出元は変えていません。
+検査入口(検査専用の実行物)だけが`#[path]`で読み込みます。
+
+### 入口(R4N)
+
+`crates/cli/src/commands/publish_guard/`にあります。
+
+- `run(args: &[OsString]) -> ExitCode`: 旧版を`python3 publish-guard.py <引数…>`で起動したときと同じ動作をします。`args`にプログラム名は含めません。
+  - 時間の上限は`Limits::PRODUCT`です。gitとghと確かめの子は30秒、`ssh -G`と設定の確認値のgitは10秒です。
+  - 検査用の環境変数を読みません。
+- `helper::run(helper, args)`: 確かめの子の入口です。確かめの子とは、originの判定か設定の確認値を求めるために、自分の実行物を起動した子のプロセスです。
+  - `helper::Helper::from_argv0`が、`argv[0]`から役を決めます。`origin-repo.py`か`git-config-digest.py`に完全に一致するときだけ値を返します。
+- 製品へつなぐときは、この2つの入口だけを使います。`main`の最初に`from_argv0`の分かれ道も要ります。
+- 次は検査だけの口です。製品から呼びません。
+  - `run_with_limits(args, limits)`: 時間の上限を受けます。`Limits::parse_test`が`R4N_TEST_LIMITS`の値を読みます。
+  - `helper::run_with_test_limits`: 確かめの子へ短い上限を渡します。
+  - `install_test_hooks`: 故障の規則と、環境のコピーから消す名前を渡します。
+
+| モジュール | 受け持ち |
+|---|---|
+| `args`・`help` | 本家3.10.11の`argparse`の分岐と、helpの折り返し |
+| `legacy`・`publish` | 旧版の`main`と、2つの経路・送信・送り先の確かめ・追跡設定 |
+| `body`・`url`・`created` | PRの本文の読み込み・URLの読み取り・PRの作成と照合 |
+| `helper`・`origin`・`digest` | 確かめの子の入口と、R4Bからコピーした2つの手順 |
+| `child` | 旧版の`run`と`git`。子が投げる例外の形 |
+| `locale`・`display`・`traceback` | 地域設定の書き換えと警告・例外の表示・呼出履歴の段の表 |
+| `pyio`・`fault` | 出力の書き方と、検査で故障を起こす包み |
+| `pyjson`・`text` | R4Aの残りのJSONと文字の部品の読み込みと、文字列の補助 |
+
+- `pyio.rs`は、R4Uの同じ名前のファイルのコピーです。違うのは、書き込みを`fault::write`へ通す1か所だけです。R4Uの側を直したら、コピーも直します。ずれると単体検査が落ちます。
+- R4Uの`oserror.rs`・`startup.rs`と、R4Bの`r4b_support/`と、R4Aの残りの部品は`#[path]`で読み込みます。元のファイルは変えていません。
+
+### platform の部品(R4N)
+
+`crates/platform/src/publish_guard.rs`は、R4Nだけが使うOSの操作を、安全な関数で公開します。
+
+- `run(command, timeout, interrupted) -> Result<Completed, RunError>`: 旧`subprocess.run`と同じ子の起動と待ちです。
+  - `ChildCommand { args, env, executable, input }`: `executable`があれば、そのパスだけを実行します。`args`の先頭は子の`argv[0]`です。`executable`が`None`なら、子の環境の`PATH`から探します。
+  - `input`は標準入力へ渡す本文です。`None`なら`/dev/null`です。
+  - `timeout`が`None`なら、上限なしで待ちます。
+  - R4Gの`r4g/process.rs`の非公開の部品をコピーし、本文を渡すパイプと`executable`を足しました。
+- `open_body_root`・`open_body_directory`・`open_body_file`・`fstat_body`・`read_body`: 本文を、symlinkをたどらずに1段ずつ開いて読みます。
+- `is_dir`・`stdout_terminal_columns`: フォルダかの確かめと、端末の幅です。幅が0なら0のまま返します。
+- `append_newline_to_body`・`stop_self`: 検査入口の故障の規則だけが使います。
+- 公開する`unsafe`関数はありません。
+
+### 検査入口(R4N)
+
+`crates/cli/examples/publish_guard_contract.rs`は、次の順で動きを決めます。
+
+1. `argv[0]`が確かめの子の名前なら、確かめの子の入口へ入ります。
+2. `R4N_CONTRACT_FRAMES`があれば、呼出履歴の段の表をJSONで出して終わります。
+3. `R4N_TEST_LIMITS=<git>,<gh>,<ssh>,<設定の確認値のgit>`があれば、その秒を上限にします。製品の上限より短い正の数だけを受けます。
+4. `R4N_FAULT`があれば、書き込み・読み込み・`fstat`の故障の規則にします。
+
+3と4は、値の形が違えば、標準出力なし・標準エラーの1行・終了2で止まります。
+単体検査は、`cargo test --locked -p dev-workflow-cli --example publish_guard_contract`で流します。
+
+契約と当てた決定は [設計のR4N節](../docs/design.md#確認済みshaの公開r4n)にあります。
+[比較の手順と件数](../docs/testing.md#r4nの比較)に従ってください。`cargo test --locked`だけでは、旧版との比較は完了しません。
+
+## loop-startupの起動先の解決(R4L)
+
+#547で、旧`loop-startup.py`(Gitを起動せずに、`loop.sh`の起動先と状態の置き場を決めるスクリプト)と同じ結果を返す部品を実装しました。
+製品CLIの登録表・help・配布・既存呼出元は変えていません。未登録・未配布です。
+
+- 本体は`crates/cli/src/commands/loop_startup/`にあります。役割は次のとおりです。
+  - `args`: 旧`argparse`(Python 3.10)相当の引数の解析・usage・help・端末の幅。引数は生バイトのまま持ちます。
+  - `observe`: `Observation`。`/`から1段ずつ、リンクを辿らず待たずに開きます。刻みは512回、時間は5秒までです。
+  - `resolve`: 起動先の解決(`resolve`)・保存ファイルの読取り(`read_binding`)・保存(`bind`)。
+  - `runtime`: `main`の振り分け(`python_main`)と、終わりの順(`finish`)。
+  - `system`・`pathops`: OSと時計の呼出し1回ずつの層と、`os.path`の再現・再帰の深さの数え方。
+  - `error`・`jsonmap`・`sources`: 例外と呼出履歴・`json`の誤りとフレームの対応・呼出履歴に出すソースの行。`sources.rs`は`gen_sources.py`が作るので、手で直しません。
+  - `stream`・`finalize`: 標準出力と標準エラーの溜め方(満杯のパイプの`EAGAIN`を含む)と、終了の処理の書き出し。
+  - `early`・`marks`: `main`の前の警告と起動の失敗の診断・届いた`SIGINT`の印の持ち方。
+  - `faults`: 検査専用の故障と差し替え(下)。
+- 入口は2つです。
+  - `loop_startup::main(args)`: 公開の入口。実時間の時計と、本物のファイルだけを使います。検査専用の環境変数を読みません。
+  - `loop_startup::main_with_hooks(args, hooks)`: 検査専用の入口。exampleだけが使います。
+- `crates/platform/src/loop_startup.rs`は、R4Lだけが使うOS操作を、安全な関数で公開します。
+  - ファイル: `open_at`・`create_exclusive_at`・`fsync`・`try_lock_exclusive`・`unlock`・`close_keeping_eintr`。`close_keeping_eintr`は、`EINTR`を成功に直さずに返します。
+  - 信号の処理(`signal`モジュール): `startup`・`take_pending`・`restore_default`・`exit_by_interrupt`。`take_pending`は、届いた`SIGINT`の印を、消しながら受け取ります。
+  - 信号のマスク: `block_interrupt_in_this_thread`と`restore_signal_mask_in_this_thread`。本体のスレッドだけが`SIGINT`を受けるようにします。
+  - 起動前の控え: `record_startup_sigpipe`と`startup_sigpipe`。受け継いだ`SIGPIPE`の扱いを、`main`より前に控えます。
+  - 検査だけが使う物: `make_fifo`・`shift_call_counts`・`interrupt_is_blocked_in_this_thread`。
+- `crates/cli/examples/loop_startup_contract.rs`は検査専用入口です。
+  - R4Gの`r4g_support`と、S2Eの`environment_guard`の一部(JSON・値・文字列・パスなどの7ファイル)を、変えずに`#[path]`で取り込みます。
+  - `#![deny(unsafe_code)]`で、起動前の登録の`static`の1項目だけを許します(Linuxは`.init_array`、Macは`__DATA,__mod_init_func`)。S2Eのマクロは使いません。
+  - 登録は、このexampleだけにあります。製品の`main.rs`にあるのは、D2(#542)で入ったS2Eの控えだけです。製品へつなぐD4では、R4Lの部品が受け継いだ扱いを読める形が、製品にも要ります。
+- 検査専用の差し込みは、環境変数で渡します。2つは一緒に使いません。
+  - `DEV_WORKFLOW_R4L_TEST_HOOKS`: 台本の時計・故障・差し替えを書いたファイルのパス。形は`faults.rs`の`parse_hooks`にあります。
+  - `DEV_WORKFLOW_R4L_TEST_PADDING`: `main:<数>`・`body:<数>`・`none:<数>`。動きを変えない系呼出しを先に行い、straceの注入の回数をずらします。
+- 製品の`commands/mod.rs`には、登録していません。
+- Rustの単体テストは、`cargo test --locked -p dev-workflow-cli --example loop_startup_contract -- --skip r4g_support:: --skip environment_guard::`です。`loop_startup`の88件が通りました。取り込んだ部品の単体テストは、R4GとS2Eのexampleの検査に残します。platformの`loop_startup`は9件です。
+- Macの実機では、`r4l`の2機種で1088件が旧版と一致しました(2026-12-26)。376件はMacでは流しません。署名後の`r4l-universal`は未確認です。
+
+認めた旧版との差と、比較の前提の外は、全コマンドの決定と、R4Lに限る決定の範囲だけです。一覧は [設計のR4L節](../docs/design.md#r4lに限る決定と残った差)にあります。
+契約は [設計のR4L節](../docs/design.md#loop-startupの起動先の解決r4l)にあります。
+[比較の手順と件数](../docs/testing.md#r4lの比較)に従ってください。通常の`cargo test --locked`だけでは、旧版との比較は完了しません。
+
 ## ソース入力の SHA256
 
 Task 2.2 の Python の計算も、次のバイト列をそのまま使います。
@@ -1177,6 +1362,7 @@ R4D-2(#484)の `platform/src/diagnostic.rs` は、`platform` で既に有効な 
 R4Gも `platform` の `libc` を使います。R4G が足した自作の `unsafe` は、`platform` の `r4g` の3つのファイル(`startup.rs`・`fs.rs`・`process.rs`)だけに置き、`restore_taskmd` には足しません。理由と範囲は [設計のR4G節](../docs/design.md#保護記録の探索reviewsの配置内蔵のgit読取りr4g)にあります。
 S3I-Aが起動するのは、本文の復元の GNU `cp` だけです(R4R の部品が起動します)。S3I-Bが起動するのは、gitと退避の `cp -a` だけです(`platform` の `implement_guard` の `fork` と `execve` で起動します。`rustix` の機能と依存の版は増やしていません)。`platform` の `implement_guard` が、検査専用入口の OS の呼び出しに `libc` と `unsafe` を使います(並びの例は上の S3I-A の節)。Macの `strerror_text` は `restore_taskmd` に足しました。`rm -rf` の走査は `rustix` の `openat`・`Dir`・`statat`・`unlinkat` を使い、`unsafe` を増やしていません。
 R4Jも `platform` の `libc` を使います。R4J が足した自作の `unsafe` は、`platform/src/issue_body.rs` の1ファイルだけに置きます(R4G の `r4g/process.rs` からコピーした子の起動と待ちと、標準入出力への書き込み)。例外は、検査用の実行物 `crates/cli/tests/issue_body.rs` の、main の前に呼ぶ static の `#[unsafe(link_section)]` です(R4U と同じ形。Linux 用と Mac 用の2つの定義があり、組み込まれるのはどちらか1つ。`#[allow(unsafe_code)]` はこの static だけに付けます)。公開する `unsafe` 関数は足していません。範囲は [設計のR4J節](../docs/design.md#issue本文の取得更新作成r4j)にあります。
+R4Nも `platform` の `libc` を使います。R4N が足した自作の `unsafe` は、`platform/src/publish_guard.rs` の1ファイルに置きます。例外は、検査用の実行物 `crates/cli/examples/publish_guard_contract.rs` の、main の前に呼ぶ static の属性です(R4J と同じ形)。公開する `unsafe` 関数は足していません。
 YAML部品は `saphyr-parser 0.1.2`の局所修正版です。`arraydeque =0.5.1`・`thiserror =2.0.21`を固定し、ライセンス原文を保持します。[出典と更新手順](crates/yaml-parser/UPSTREAM.md)に従い、自動で上流の新版へ替えないでください。
 共有の `Cargo.toml`・`Cargo.lock`・CLI入口と登録表・coreの公開する型とテストは、タスクごとに変更担当を1名へ固定してください。
 
@@ -1192,6 +1378,7 @@ cargo build --release --locked --target x86_64-unknown-linux-musl
 ```
 
 `cargo test --locked` は、C0bの実ファイル比較、C0cの実子比較、R4Sとtask-digestの固定期待・旧Python・Rustの比較も実行します。`python3`がPython 3.10系であり、root以外の利用者であることが必須です。
+Cコンパイラ `cc` も必須です。`platform` の単体検査が、小さなCのプログラムを組むためです(例: R4Nの記録係 `native/ci/r4n_state_probe.c`)。
 事前にリポジトリ直下で、同じPythonを使い `python3 -m pip install -r requirements-dev.txt` を実行してください。R4SはUnicode 13.0.0とPyYAML 6.0.3を要求します。
 専用比較を省略して合格にはしません。Mac実機と最低OSでのC0b/C0c/R4Sの動作は未確認です。R4SのLinux実装検証と、未実行のPR用必須CIは [検査記録](../docs/testing.md#loop-state用の純粋部品の検査r4s)で区別しています。
 R4Uの比較は、`--r4u-compare` を付けない `cargo test --locked` では流れません(`check_links` のテストは `R4U の比較は流していない: ` で始まる1行を出して終了0)。流すときは `R4U_PYTHON` に本家(CPythonの公式の版)と同じ中身の Python 3.10.11 を渡し、Cコンパイラ `cc` を用意して、`cargo test --locked -p dev-workflow-cli --test check_links -- --r4u-compare` を流してください。渡さずに作業機の Ubuntu の 3.10.12 で流すと失敗します。CIでは必須ジョブ `r4u` が流します。[手順](../docs/testing.md#check_links-の比較r4u)を参照してください。

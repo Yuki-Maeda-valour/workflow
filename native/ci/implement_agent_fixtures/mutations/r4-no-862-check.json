@@ -1,0 +1,8 @@
+{
+ "name": "r4-no-862-check",
+ "group": "差し替え",
+ "about": "戻った先の実体の照合(862 行)を落とす",
+ "file": "native/crates/cli/src/commands/implement_agent/log_place.rs",
+ "old": "    if real != context.phys_pwd {",
+ "new": "    if real != context.phys_pwd && real.is_empty() {"
+}
