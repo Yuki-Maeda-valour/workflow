@@ -1028,7 +1028,7 @@ SYNTAX_LINES = tuple(FIXED_NAME + b': ' + text.encode('euc_jp') for text in (
     "line 437: syntax error near unexpected token `('\n", "行 437: syntax error near unexpected token `('\n",
     "行 437: 予期しないトークン `(' 周辺に構文エラーがあります\n"))
 EUC_USAGE_OLD = ('ERROR [usage] --runner に値が必要です\nsed: RE error: illegal byte sequence\nERROR [internal] 予期しない失敗(終了コード 1・行 290)\n').encode()
-EUC_USAGE_RUST = 2       # 推測(Mac の実機ではまだ流していない)
+EUC_USAGE_RUST = 2       # 2026-12-27 に Mac の x86_64 と arm64 で実測
 
 
 def mac_syntax_error(case, side):

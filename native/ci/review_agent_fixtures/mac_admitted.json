@@ -1,5 +1,5 @@
 {
- "about": "Mac だけで認めた差と、件数を固定した件の名前(管理担当の決定 2026-12-27。質問15・16)。unbound: UTF-8 でも旧版が unbound variable で終了値 1 になる件(行ごと)。translated: 測った bash に訳のデータが在るとき、旧版の bash の行が訳で出る件(無ければ 1 件も出ない)。descriptor: LC_ALL=C.utf8 の警告の末尾の文だけが違う件。euc_early: EUC-JP で、旧版が 437 行より前に止まる件(そのまま比べる)。euc_runs: EUC-JP でも旧版が最後まで進む件と、旧版の終了値(Rust は 20 で止まる)。euc_usage: EUC-JP の使い方の件(旧版は sed の失敗で 20。Rust の 2 は推測)。unsupported: Linux では動く文字コードになるが、Mac では動かさない文字コードになる件",
+ "about": "Mac だけで認めた差と、件数を固定した件の名前(管理担当の決定 2026-12-27。質問15・16)。unbound: UTF-8 でも旧版が unbound variable で終了値 1 になる件(行ごと)。translated: 測った bash に訳のデータが在るとき、旧版の bash の行が訳で出る件(無ければ 1 件も出ない)。descriptor: LC_ALL=C.utf8 の警告の末尾の文だけが違う件。euc_early: EUC-JP で、旧版が 437 行より前に止まる件(そのまま比べる)。euc_runs: EUC-JP でも旧版が最後まで進む件と、旧版の終了値(Rust は 20 で止まる)。euc_usage: EUC-JP の使い方の件(旧版は sed の失敗で 20。Rust の 2 も同じ日に Mac の x86_64 と arm64 で実測)。unsupported: Linux では動く文字コードになるが、Mac では動かさない文字コードになる件",
  "unbound": {
   "273": [
    "値の読み方/cutf8-command[F0だけ]",

@@ -1364,7 +1364,8 @@ class MacAdmittedTest(Base):
         started = mock.Mock(side_effect=RuntimeError('始めた'))
         with mock.patch.multiple(check, MAC_NAMES=True, LINUX=False, work_root=started, check_sources=lambda **k: None, check_mac_locales=started,
                                  fixture_path=lambda value: value):
-            with self.assertRaisesRegex(AssertionError, 'つながった bash'):
+            # 測った期待に記録の在る機種でも同じ形になるように、記録の無い機種の名前にする。
+            with mock.patch.object(check, 'machine', lambda: '記録の無い機種'), self.assertRaisesRegex(AssertionError, 'つながった bash'):
                 check.main(['--fixture', 'x', '--scope', 'mac'])
             with mock.patch.object(check.bash_text, 'mac_bash_record', side_effect=check.bash_text.Failure('つながっていない')), \
                  self.assertRaisesRegex(AssertionError, 'つながっていない'):
