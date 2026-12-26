@@ -4007,6 +4007,7 @@ CI の定義は `.github/workflows/native.yml` にある。対象と同じ OS・
   - R4L(#547)は `r4l`(`build` の後・4 機種・1 回目のビルドだけ・上限60分)と `r4l-universal`(`combine` の後・Mac 2 機種・署名後・上限55分)を足した。`distribution` の `needs` には入れない([R4Lの比較](#r4lの比較))。
     - `REQUIRED_NATIVE_JOBS` とジョブの定義は、main `7937d33` の上では 32 個だった。#475・#494・#541・#546 の分も含めると 38 個で、機種ごとに数えた実行は 113 個である(2026-12-25 に数えた)。`r4l`・`r4l-universal` は、`r4j` と同じ理由で `d2` の直前に置いた。
   - S3I-C(#476)の `implement-guard-compare`(`build` の後・4 機種・上限 60 分)と `implement-guard-compare-universal`(`combine` の後・Mac 2 機種・上限 20 分)を、main `ad7b99b` に足した後は、ジョブの定義が36個、機種ごとに数えた実行が107個になる(2026-12-27 に `native.yml` を数えた)。`REQUIRED_NATIVE_JOBS` では `implement-guard-take-universal` の直後に置いた。
+  - R4D-3b(#544)の `r4d3b` と S3I-C(#476)の2つを、#548・#549・#565 の入った `3aba747` の上でまとめた後は、`REQUIRED_NATIVE_JOBS` とジョブの定義が 41 個、機種ごとに数えた実行が 123 個になる(2026-12-27 に `native.yml` を数えた)。
 
 #### 比較のジョブの2回目の比較をやめた(#516・2026-11-25 の記録)
 
