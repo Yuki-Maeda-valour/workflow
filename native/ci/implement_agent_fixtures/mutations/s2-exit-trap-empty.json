@@ -1,0 +1,8 @@
+{
+ "name": "s2-exit-trap-empty",
+ "group": "記録と dry-run",
+ "about": "EXIT の罠で保護領域を消さない",
+ "file": "native/crates/cli/src/commands/implement_agent/shell.rs",
+ "old": "            self.cleanup().err()\n",
+ "new": "            None\n"
+}

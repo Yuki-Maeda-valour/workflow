@@ -1,0 +1,8 @@
+{
+ "name": "q7-length-edge",
+ "group": "プロンプトの長さ",
+ "about": "長さの上限ちょうど(100000)を超過にする",
+ "file": "native/crates/cli/src/commands/implement_agent/record.rs",
+ "old": "bytes > MAX_PROMPT_BYTES",
+ "new": "bytes >= MAX_PROMPT_BYTES"
+}

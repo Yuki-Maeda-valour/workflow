@@ -1,17 +1,20 @@
 #!/usr/bin/env python3
-"""R4X-1専用比較。旧版 implement-agent.sh(sha256 9486ca07…)を変えず、同じ配置・同じ argv・同じ環境・同じ PATH・
+"""R4X-1・R4X-2専用比較。旧版 implement-agent.sh(sha256 9486ca07…)を変えず、同じ配置・同じ argv・同じ環境・同じ PATH・
 同じ stdin・同じ umask で、検査専用入口 implement_agent_contract と比べる。
 
 - 起動は C の起動の包み(launcher.c)。環境は並びのまま(重複・名前の無い項目も)渡す。新しいセッションを作る。
-- 旧版と Rust は、同じ絶対パスの作業フォルダ(ケースごとに作り直す)で順に流す(パスの置き換えが要らない)。
+- 旧版と Rust は、同じ絶対パスの作業フォルダ(ケースごとに作り直す)で順に流す(パスの置き換えが要らない)。根は `/tmp` と
+  `TMPDIR` の外に置く(旧版が保護領域の候補から外すため)。
 - 比べるもの: 終了値(信号で終わればその番号)・stdout・stderr・作業フォルダと保護領域の候補の下の全エントリ
   (種類・mode・中身・リンク先)・PATH の観測用の包み(observer.c)が記録した道具の起動(argv・環境・fd 0〜2 の
   種類・信号の扱いと止め・cwd)。
-- 旧版の道具の起動: どのケースでも 352 行の grep は 1 回まで、390 行の dirname は 1 回まで、391 行の basename は
-  dirname が通ったときだけ 1 回まで。Rust が起動するのは決定の表の (1)(2) の場合だけで、そのときは旧版と Rust の
-  argv・環境・fd・信号を比べる。ほかは旧版の argv が決まった形であることと、Rust の起動が 0 回であることを確かめる。
-- 境界に届くケース: 旧版は PATH の先頭の観測用の mkdir で止まる(SIGKILL)。mkdir の argv の <cand> と、Rust の
-  境界の行の <cand> を比べ、旧版の stdout・stderr と、Rust の境界の行の前までを比べる。
+- 旧版の道具の起動: どれも決まった地点と argv であることを確かめる。Rust が起動するのは決定の表の (1)(2) の場合だけで、
+  そのときは旧版と Rust の argv・環境・fd・信号を比べる。ほかは Rust の起動が 0 回であることを確かめる。
+- 境界(937 行の手前)に届くケース(`--dry-run` でない起動): 旧版は PATH の観測用の codex で止まる(比較器がその時点の木を
+  取り、SIGKILL で止める)。Rust は止め所 boundary で止め、同じように木を取ってから合図を出す。2 つの木と、旧版の
+  stdout・stderr と、Rust の境界の行の前までを比べる。合図の後、Rust の保護領域が消え、終了値が 99 であることを確かめる。
+- 伏せるのは、保護領域の名前の 6 文字(形と、1 つに揃うことを確かめる)と、ログの実行日時(形と、そのケースの時刻帯で
+  始めと終わりの間にあることを、本物の date で確かめる)だけ。
 - 置き換えるのは、bash の文の先頭の旧版のパス(固定名 implement-agent.sh)と、旧版の bash 自身の行の訳
   (bash.mo・libc.mo から作った表で英語へ戻す。戻せない行は失敗)と、ジョブの知らせの行の pid(伏せて、記録した
   子の pid と同じかを確かめる)だけ。
@@ -21,6 +24,7 @@ import argparse
 import concurrent.futures
 import ctypes
 import dataclasses
+import datetime
 import errno as errno_module
 import hashlib
 import json
@@ -49,8 +53,10 @@ LINUX = SYSTEM == 'linux'
 BOUNDARY = 99
 FIXED_NAME = b'implement-agent.sh'
 VERSIONS = {'bash': '5.2.21', 'coreutils': '9.4', 'sed': '4.9', 'grep': '3.11', 'glibc': '2.39'}
-TOOL_NAMES = ('grep', 'dirname', 'basename', 'mkdir')
-POINTS = ('grep', 'dirname', 'basename', 'boundary')
+TOOL_NAMES = ('grep', 'dirname', 'basename', 'mkdir', 'chmod', 'mktemp', 'date', 'wc', 'rm')
+# 旧版の側の止め方が PATH の包みでない地点(BASH_ENV の関数で止める)と、その関数の名前と呼び出し元の行。
+FUNCTION_POINTS = {'pin-cd-before': ('cd', (767, 789)), 'pin-pwd-before': ('pwd', (768, 791)),
+                   'open-before': ('set', (737,))}
 SIGNALS = {'TERM': signal.SIGTERM, 'HUP': signal.SIGHUP, 'INT': signal.SIGINT}
 EXCLUDED_ENV = FIXTURES / 'excluded_env.json'
 MAC_UNPERFORMED = FIXTURES / 'mac_unperformed.json'
@@ -61,8 +67,9 @@ SIMULATION_EXIT = 3
 # C ライブラリの errno の文(基準の容器の glibc)。旧版の出力にあれば、Mac の固定期待に入れない。
 ERRNO_TEXT = re.compile(b'|'.join(re.escape(os.strerror(n).encode()) for n in range(1, 134)
                                   if not os.strerror(n).startswith('Unknown error')))
+ERRNO_LINES = {os.strerror(n).encode() for n in range(1, 134) if not os.strerror(n).startswith('Unknown error')}
 CLOSED_FDS = FIXTURES / 'closed_fds.json'
-PREFIX = 'R4X-1'
+PREFIX = 'R4X-1・R4X-2'
 
 sys.path.insert(0, str(ROOT / 'scripts'))
 import support_proc  # noqa: E402  (比較器の共通の補助 #532: プロセスグループの止め方・状態の読み)
@@ -279,7 +286,12 @@ BASH_BODIES = (
     b'command substitution: ignored null byte in input',
     b'write error: %s',
     b'%s: command not found',
+    b'%s: invalid option',
+    b'HOME not set',
+    b'OLDPWD not set',
+    b"unexpected EOF while looking for matching `%c'",
 )
+USAGE_LEAD = b'%s: usage: '
 CWD_ERROR = b'%s: error retrieving current directory: %s: %s\n'
 GETCWD_ERRSTR = b'getcwd: cannot access parent directories'
 CWD_LEAD = b'error retrieving current directory'
@@ -305,6 +317,8 @@ def template_regex(template):
             conversion = template[index + 1:index + 2]
             if conversion == b's':
                 out += b'(.*?)'
+            elif conversion == b'c':
+                out += b'(.)'
             elif conversion == b'd':
                 out += b'(-?[0-9]+)'
             elif conversion == b'%':
@@ -321,7 +335,7 @@ def template_regex(template):
 def fill(template, values):
     out = template
     for value in values:
-        position = re.search(rb'%[sd]', out)
+        position = re.search(rb'%[sdc]', out)
         out = out[:position.start()] + value + out[position.end():]
     return out.replace(b'%%', b'%')
 
@@ -345,6 +359,7 @@ class Back:
         self.lines = [self.translated(form) for form in LINE_FORMS]
         self.warning = self.translated(WARNING)
         self.core = self.translated(CORE)
+        self.usage = self.translated(USAGE_LEAD)
 
     def translated(self, msgid):
         return self.bash.get(msgid) or msgid
@@ -403,10 +418,19 @@ class Back:
                     return part
             return part
 
+        def raw(part):
+            """decode の逆(訳でない所は、旧版が出したバイトのまま比べる)。"""
+            return part if decode(part) == part and codeset != 'EUC-JP' else part.decode('utf-8').encode('euc_jp')
+
         head = FIXED_NAME + b': '
         if line.startswith(head):
             rest = decode(line[len(head):])
             number = None
+            # 罠の文字列の構文の誤り(`trap: line 2: …`・`interrupt trap: line 2: …`)。名前は訳されない。
+            for name in (b'trap: ', b'interrupt trap: '):
+                if rest.startswith(name):
+                    head, rest = head + name, rest[len(name):]
+                    break
             for form in [b'line %d: '] + [f for f in self.lines]:
                 found = template_regex(form + b'%s').match(rest)
                 if found:
@@ -438,6 +462,10 @@ class Back:
                     inner = self.body(found.group(2))
                     if inner is not None:
                         return prefix + found.group(1) + b': ' + inner
+                # `cd: <名前>: <errno の文>`・`<パス>: <errno の文>`(後ろの文だけを戻す。名前はそのまま)。
+                lead, mark, tail = rest.rpartition(b': ')
+                if mark and (tail in self.libc_back or tail in ERRNO_LINES):
+                    return prefix + raw(lead) + mark + self.value(tail)
                 raise Mismatch(f'bash の行を英語へ戻せない: {line!r}')
             return prefix + body
         if line.startswith(b'bash: '):
@@ -451,6 +479,9 @@ class Back:
             if not rest.isascii():
                 raise Mismatch(f'bash の起動の行を英語へ戻せない: {line!r}')
             return b'bash: ' + rest
+        usage = fill(self.usage, [b'cd'])
+        if line.startswith(b'cd: ') and decode(line).startswith(usage):
+            return fill(USAGE_LEAD, [b'cd']) + decode(line)[len(usage):]
         for who in (b'shell-init', b'job-working-directory', b'pwd'):
             if line.startswith(who + b': '):
                 # bash 5.2.21 は `<名>: ` + 「error retrieving current directory」(訳) + `: ` +
@@ -484,7 +515,7 @@ def normalize_old(stderr, codeset='UTF-8'):
     return b'\n'.join(out)
 
 
-PID_NOTICE = re.compile(rb'^(implement-agent\.sh: line 354: )( *)([0-9]+)( )', re.M)
+PID_NOTICE = re.compile(rb'^(implement-agent\.sh: line (?:354|150): )( *)([0-9]+)( )', re.M)
 
 
 def mask_pids(stderr):
@@ -520,18 +551,30 @@ class Case:
     raw_env: list = None      # 環境の項目の並び(これを渡す。重複・名前の無い項目も)
     setup: object = None      # setup(root: Path)
     cwd: str = 'work'         # 根からの相対。'GONE' は起動の前に消したフォルダ
+    seal: str = None          # 根からの相対。起動の包みが cwd に入った後、exec の前に権限を 0000 にするフォルダ
     stdin: bytes = None       # None は /dev/null
-    stdout: str = 'file'      # 'file'・'devfull'・'closed'・'devnull'
+    stdout: str = 'file'      # 'file'・'devfull'・'closed'・'devnull'・'pipe'(RLIMIT_FSIZE の外)
     stderr: str = 'file'
     fsize: int = None
     core0: bool = False
     core1: bool = False       # RLIMIT_CORE を 1 にする(子が core を残さないことを決める。ジョブの知らせのケース)
     ignore: tuple = ()
     block: tuple = ()
-    stop: tuple = None        # (地点, 信号の名前)
+    stop: tuple = None        # (`<地点>[:<何回目>]`, 信号の名前か None)。止めたら swap → 信号 → 合図の順
+    swap: object = None       # swap(root)(止めている間に行う差し替え・権限の変更。比較の根の中だけ)
+    waits: str = None         # 'reader'(差し替えの直後に FIFO の読み手を開く)・'signal'・'ignored'(合図の後、FIFO を開いて待つ間に stop の信号を送る。'ignored' は読み手も開く。'writer' はプロンプトの FIFO を待つ間に信号を送り、その後で書き手を開く)
+    umask: int = None         # 起動の umask
+    fsize_line: tuple = None  # (k, d): ログの k 行目(0 から)の先頭 + d バイトを RLIMIT_FSIZE にする
+    legacy_env: dict = None   # 旧版だけの環境の上書き(型が 0 個の時刻帯のファイルの 1 件だけ)
+    rust_env: dict = None     # Rust だけの環境の上書き(同上)
+    codex: bool = True        # 観測用の codex を obs/bin に置くか(境界で旧版を止める)
+    outside: bool = False     # `@TMP`(/tmp の下の固有の名前のフォルダ)を使うか
+    guard_functions: bool = False   # BASH_ENV の関数を、止まらない形で置く(自己検査の段だけ)
     eucjp: bool = False       # Rust が dirname・basename を起動する(決定の表の (2))
     allowed_env: tuple = ()   # 比較の入力に使わない環境変数のうち、このケースだけで使うもの
     mac: bool = True          # Mac の範囲で流すか
+    mac_reason: str = None    # Mac で流さない理由(OS の動きの違いで決まるもの)
+    gnu_rm: bool = False      # 保護領域の途中がフォルダでない(GNU の `rm -f` は成功、BSD は失敗)
     repeat: int = 1
     needs: tuple = ()         # 旧版が必ず起動する道具(比べる前提が成り立ったことの確かめ)
     close: tuple = ()         # 起動時に閉じる標準の fd(固定期待の段だけ)
@@ -541,6 +584,19 @@ class Case:
     @property
     def name(self):
         return f'{self.group}/{self.label}'
+
+    @property
+    def point(self):
+        """止める地点の名前(何回目かを除く)。"""
+        return self.stop[0].split(':')[0] if self.stop else None
+
+    @property
+    def visit(self):
+        return int((self.stop[0].split(':') + ['1'])[1]) if self.stop else 1
+
+    @property
+    def dry_run(self):
+        return '--dry-run' in self.args
 
 
 def base_env(root, case):
@@ -563,7 +619,13 @@ def expand(value, root, wrapper=True):
         value = value.replace(b'@LOC', str(EUCJP).encode())
     if not wrapper:
         value = value.replace(b'@OBS:', b'')
-    return value.replace(b'@OBS', str(root).encode() + b'/obs/bin').replace(b'@R', str(root).encode())
+    return (value.replace(b'@OBS', str(root).encode() + b'/obs/bin').replace(b'@TMP', os.fsencode(outside_of(root)))
+            .replace(b'@R', str(root).encode()))
+
+
+def outside_of(root):
+    """`@TMP`: /tmp の下の、比較の根ごとに固有の名前のフォルダ(作るのは outside のケースだけ。終わったら正確なパスだけを消す)。"""
+    return Path('/tmp') / f'r4x2-{os.getpid()}-{sha256_bytes(str(root).encode())[:12]}'
 
 
 def default_layout(root):
@@ -583,6 +645,11 @@ class Side:
     pid: int
     timed_out: bool = False
     initial: dict = None
+    at_boundary: bool = False      # 境界に届いたか(tree と initial は、境界で止めている間の木)
+    final: dict = None             # 境界の合図の後の木(Rust だけ)
+    span: tuple = (0, 0)           # 起動の前と終わりの後の時刻(秒)
+    zone: tuple = (None, None)     # この側に渡した TZ・TZDIR
+    masked: object = None          # 伏せた後の値(Masked。固定期待から作る側は初めから持つ)
 
 
 def read_record(path):
@@ -595,7 +662,7 @@ def read_record(path):
         key = head[0].decode()
         value = head[1] if len(head) > 1 else b''
         index = end + 1
-        if key in ('arg', 'env', 'cwd'):
+        if key in ('arg', 'env', 'cwd', 'point'):
             length = int(value)
             field = data[index:index + length]
             index += length + 1
@@ -604,7 +671,7 @@ def read_record(path):
             elif key == 'env':
                 record['env'].append(field)
             else:
-                record['cwd'] = field
+                record[key] = field
         else:
             record[key] = value
     return record
@@ -619,31 +686,69 @@ def records_of(root):
     return {tool: [record for _, record in sorted(items)] for tool, items in out.items()}
 
 
-def snapshot(root):
-    """根の下の全エントリ(包み・印・入出力のフォルダを除く)の種類・mode・中身(sha256)・リンク先。
-    読めないファイルは中身の代わりに `unreadable` と記録する(権限を変えない)。"""
+FIXED_LINK_MODE = 0o777   # Mac の固定期待(Linux で作る)の symlink の mode
+
+
+def link_mode(info):
+    """symlink の mode。Linux は常に 0777。Mac は作ったときの umask が効く(比較器の umask は 022 なので 0755)。模擬では、
+    symlink の mode を取り違えた比べ方を Linux で見つけるため、Mac の値として読む。"""
+    return 0o755 if SIMULATE_MAC else stat.S_IMODE(info.st_mode)
+
+
+def made_link_mode():
+    """この機械で、比較器が今の umask で作る symlink の mode(実際に 1 つ作って測る)。"""
+    with tempfile.TemporaryDirectory() as folder:
+        link = Path(folder, 'link')
+        os.symlink('none', link)
+        return link_mode(link.lstat())
+
+
+def snapshot(root, force=True):
+    """根の下の全エントリ(包み・印・入出力のフォルダを除く)の種類・mode・中身・リンク先。`@TMP` も含める。
+
+    force: 読めないフォルダとファイルの中も取る(mode を先に記録し、所有者の読み取りと検索だけを一時的に足して、必ず元へ
+    戻す。対象は根の下の通常ファイルとフォルダだけで、symlink は辿らない)。流す前と、プロセスが終わった後に使う。境界で
+    止めている間は force=False(権限を変えない。読めない物は `unreadable` と記録する)。"""
     out = {}
 
-    def visit(path, key):
-        info = path.lstat()
+    def opened(name, folder, mode, extra, action):
+        if mode & extra == extra or not force:
+            return action()
+        os.chmod(name, mode | extra, dir_fd=folder)
+        try:
+            return action()
+        finally:
+            os.chmod(name, mode, dir_fd=folder)
+
+    def visit(name, folder, key):
+        """folder は、name が在るフォルダの fd(パスの長さの上限を超える木も取れるように、名前だけでたどる)。"""
+        info = os.lstat(name, dir_fd=folder)
         mode = stat.S_IMODE(info.st_mode)
         if stat.S_ISLNK(info.st_mode):
-            out[key] = ('symlink', mode, os.readlink(path))
+            out[key] = ('symlink', link_mode(info), os.fsencode(os.readlink(name, dir_fd=folder)))
         elif stat.S_ISREG(info.st_mode):
+            def read():
+                with os.fdopen(os.open(name, os.O_RDONLY, dir_fd=folder), 'rb') as handle:
+                    return handle.read()
             try:
-                digest = sha256_file(path)
+                data = opened(name, folder, mode, 0o400, read)
             except PermissionError:
-                digest = 'unreadable'
-            out[key] = ('file', mode, digest)
+                data = 'unreadable'
+            out[key] = ('file', mode, data)
         elif stat.S_ISDIR(info.st_mode):
             out[key] = ('directory', mode, None)
+
+            def walk():
+                inner = os.open(name, os.O_RDONLY | os.O_DIRECTORY, dir_fd=folder)
+                try:
+                    for child in sorted(os.listdir(inner)):
+                        visit(child, inner, f'{key}/{child}')
+                finally:
+                    os.close(inner)
             try:
-                children = sorted(path.iterdir())
+                opened(name, folder, mode, 0o500, walk)
             except PermissionError:
                 out[key] = ('directory', mode, 'unreadable')
-                return
-            for child in children:
-                visit(child, f'{key}/{child.name}')
         elif stat.S_ISFIFO(info.st_mode):
             out[key] = ('fifo', mode, None)
         else:
@@ -652,54 +757,104 @@ def snapshot(root):
     for item in sorted(root.iterdir()):
         if item.name in ('obs', 'stop', 'io'):
             continue
-        visit(item, item.name)
+        visit(str(item), None, item.name)
+    if outside_of(root).is_dir():
+        visit(str(outside_of(root)), None, '@TMP')
     return out
 
 
 TIMEOUT = 120
 
 
+def tool_order(case):
+    """旧版が dirname・basename を起動する順の地点(390・391・868・678・915 行)と argv の最後の値。"""
+    prompt = last_value(case.args, b'--prompt-file') or b''
+    log_file = last_value(case.args, b'--log-file') or b''
+    dirname, basename = [], []
+    if log_file:
+        dirname.append(('dirname', log_file))
+        basename.append(('basename', log_file))
+    if not prompt.startswith(b'/') and not prompt.startswith(b'@R'):
+        dirname.append(('prompt-dirname', prompt))
+        basename.append(('prompt-basename', prompt))
+    return dirname, basename + [('bin-basename', b'codex')] * 2
+
+
+# BASH_ENV の関数(旧版だけ)。決まった行の呼び出しの、決まった回数目で印を書いて合図を待ち、`builtin` で本物を呼ぶ。
+# 子は起動しない。コマンド置換の中では変数が戻るので、回数はファイルに置く。
+FUNCTION_TEXT = """{name}() {{
+  case "${{BASH_LINENO[0]}}" in
+    {lines})
+      builtin local r4x_n=0
+      builtin read -r r4x_n <'{stop}/count' || :
+      r4x_n=$((r4x_n + 1))
+      builtin printf '%s\\n' "$r4x_n" >|'{stop}/count'
+      if [ "$r4x_n" -eq {nth} ]; then
+        {{ builtin printf 'function\\n' >|'{stop}/stop-{point}'; builtin read -r -N 1 r4x_n || :; }} <>'{stop}/fifo'
+      fi ;;
+  esac
+  builtin {name} "$@"
+}}
+"""
+
+
+def function_file(root, point, nth):
+    name, lines = FUNCTION_POINTS[point]
+    path = root / 'stop' / f'env-{name}'
+    (root / 'stop/count').write_text('0\n')
+    path.write_text(FUNCTION_TEXT.format(name=name, lines='|'.join(map(str, lines)), stop=root / 'stop', nth=nth,
+                                         point=point))
+    return path
+
+
 def prepare(case, root):
-    if root.exists():
-        make_writable(root)
-        shutil.rmtree(root)
+    remove_root(root)
     root.mkdir(parents=True)
-    for name in ('obs/bin', 'obs/log', 'stop', 'io'):
+    for name in ('obs/bin', 'obs/log', 'obs/points', 'stop', 'io'):
         (root / name).mkdir(parents=True)
-    for tool in TOOL_NAMES:
+    for tool in (*TOOL_NAMES, *(('codex',) if case.codex else ())):
         shutil.copy(TOOLS.observer, root / 'obs/bin' / tool)
-    point = case.stop[0] if case.stop else 'none'
-    mode = 'wait' if point == 'boundary' else 'kill'
+    dirname, basename = tool_order(case)
     lines = [f'real.{tool}={TOOLS.real[tool]}' for tool in TOOL_NAMES]
-    lines += [f'log={root}/obs/log', f'stop={point}', f'stopdir={root}/stop', f'mkdir={mode}']
+    lines += [f'log={root}/obs/log', f'stop={case.point or "none"}', f'nth={case.visit}', f'stopdir={root}/stop']
+    lines += [f'order.{tool}={",".join(point for point, _ in order)}'
+              for tool, order in (('dirname', dirname), ('basename', basename)) if order]
     (root / 'obs/conf').write_text('\n'.join(lines) + '\n')
     os.mkfifo(root / 'stop/fifo')
-    (root / 'stop/point').write_text(point + '\n')
+    if case.outside:
+        outside_of(root).mkdir()
     (case.setup or default_layout)(root)
     if case.cwd == 'GONE':
         (root / 'gone').mkdir(exist_ok=True)
 
 
+def remove_root(root):
+    """比較の根と `@TMP`(このケースの正確なパスだけ)を消す。"""
+    for path in (root, outside_of(root)):
+        if path.exists():
+            make_writable(path)
+            shutil.rmtree(path, ignore_errors=True)
+
+
 def make_writable(path):
     """消す前に、根の下のフォルダとファイルを読み書きできるようにする(symlink は辿らず、当てない)。"""
-    for current, dirs, files in os.walk(path):
-        for name in dirs:
-            entry = os.path.join(current, name)
-            if os.path.islink(entry):
-                continue
-            try:
-                os.chmod(entry, 0o755)
-            except OSError:
-                pass
-        for name in files:
-            entry = os.path.join(current, name)
-            if os.path.islink(entry):
-                continue
-            try:
-                if not os.access(entry, os.R_OK | os.W_OK):
-                    os.chmod(entry, 0o644)
-            except OSError:
-                pass
+    def allow(name, folder, need, mode):
+        try:
+            info = os.lstat(name, dir_fd=folder)
+            if not stat.S_ISLNK(info.st_mode) and info.st_mode & need != need:
+                os.chmod(name, mode, dir_fd=folder)
+        except OSError:
+            pass
+
+    try:
+        # パスの長さの上限を超える木も直せるように、名前とフォルダの fd でたどる。
+        for _, dirs, files, folder in os.fwalk(path):
+            for name in dirs:
+                allow(name, folder, 0o700, 0o755)
+            for name in files:
+                allow(name, folder, 0o600, 0o644)
+    except OSError:
+        pass
     try:
         if stat.S_ISDIR(os.lstat(path).st_mode):
             os.chmod(path, 0o755)
@@ -719,6 +874,30 @@ def open_stream(kind, path, write=True):
         os.close(read_end)
         return write_end
     raise ValueError(kind)
+
+
+class Collector:
+    """パイプの書き先: 書く側の fd と、読み切る別スレッド(RLIMIT_FSIZE はパイプに効かない)。"""
+
+    def __init__(self):
+        self.read_end, self.write_end = os.pipe()
+        self.data = b''
+        self.thread = threading.Thread(target=self.collect, daemon=True)
+        self.thread.start()
+
+    def collect(self):
+        while True:
+            part = os.read(self.read_end, 65536)
+            if not part:
+                os.close(self.read_end)
+                return
+            self.data += part
+
+    def result(self):
+        self.thread.join(TIMEOUT)
+        if self.thread.is_alive():
+            raise AssertionError('パイプの書き先が閉じない')
+        return self.data
 
 
 def args_prefix():
@@ -747,21 +926,123 @@ def wait_gone(pids, timeout):
     return True
 
 
+def case_entries(case, root, legacy):
+    """この側に渡す環境の項目(BASH_ENV を除く)。"""
+    entries = [expand(e, root, case.wrapper) for e in case.raw_env] if case.raw_env is not None else base_env(root, case)
+    changes = (case.legacy_env if legacy else case.rust_env) or {}
+    entries = [e for e in entries if e.split(b'=', 1)[0].decode(errors='replace') not in changes]
+    entries += [b(key) + b'=' + b(value) for key, value in changes.items()]
+    return [expand(e, root, case.wrapper) for e in entries]
+
+
+def release(root):
+    """止め所で待つ相手へ 1 バイトの合図を送る。読み手が先に終わっていれば何もしない。"""
+    try:
+        fd = os.open(root / 'stop' / 'fifo', os.O_WRONLY | os.O_NONBLOCK)
+        try:
+            os.write(fd, b'g')
+        finally:
+            os.close(fd)
+    except OSError as error:
+        # 読み手が先に終わった(ENXIO)か、開いた後に終わった(EPIPE)。
+        if error.errno not in (errno_module.ENXIO, errno_module.EPIPE):
+            raise
+
+
+STALL_SECONDS = 0.4
+
+
+def wait_stalled(process, reading=False):
+    """FIFO の `open` で待っていること: 眠っている状態が STALL_SECONDS の間続く(Linux は wchan も見る)。reading なら、
+    子の出力を読む管で待つ旧版(子が `open` で待つ)も認める。"""
+    deadline = time.monotonic() + TIMEOUT
+    since = None
+    while time.monotonic() < deadline and process.poll() is None:
+        asleep = support_proc.process_state(process.pid) in ('S', 'I')
+        if LINUX and asleep:
+            try:
+                channel = Path(f'/proc/{process.pid}/wchan').read_text()
+            except OSError:
+                channel = '0'
+            asleep = (channel in ('', '0') or 'fifo' in channel or 'wait_for_partner' in channel or
+                      reading and 'pipe' in channel)
+        now = time.monotonic()
+        since = (since or now) if asleep else None
+        if since is not None and now - since >= STALL_SECONDS:
+            return True
+        time.sleep(0.02)
+    return False
+
+
+def feed_prompt(root, data=b'x\n'):
+    """プロンプトの所に置いた FIFO へ、書き手として data を書いて閉じる(読み手が開くまで待つ)。"""
+    deadline = time.monotonic() + TIMEOUT
+    while True:
+        try:
+            fd = os.open(root / 'p.md', os.O_WRONLY | os.O_NONBLOCK)
+            break
+        except OSError as error:
+            if error.errno != errno_module.ENXIO or time.monotonic() > deadline:
+                raise
+            time.sleep(0.01)
+    try:
+        os.write(fd, data)
+    finally:
+        os.close(fd)
+
+
+def open_reader(root):
+    """既定名のログの所に置いた FIFO の読み手を開く。"""
+    return os.open(root / FIRST_LOG, os.O_RDONLY | os.O_NONBLOCK)
+
+
+FIRST_LOG = 'work/.claude/reviews/implementer-codex-iter1.md'
+
+
+def kill_old_at_boundary(process, root):
+    """境界で待つ旧版の bash・timeout・観測用の codex を SIGKILL で止める(codex は合図を待っているので、記録の親の pid は
+    まだ生きている)。"""
+    os.kill(process.pid, signal.SIGKILL)
+    process.wait()
+    for record in records_of(root).get('codex', []):
+        for key in ('ppid', 'pid'):
+            pid = int(record.get(key, b'0'))
+            if pid > 1 and pid != process.pid:
+                try:
+                    os.kill(pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+
+
 def run_side(case, root, legacy):
     """1 つの側を流す。"""
     prepare(case, root)
-    entries = [expand(e, root, case.wrapper) for e in case.raw_env] if case.raw_env is not None else base_env(root, case)
-    entries = [expand(e, root, case.wrapper) for e in entries]
+    entries = case_entries(case, root, legacy)
     check_input_env(entries, case.allowed_env)
+    zone = tuple(next((e.split(b'=', 1)[1] for e in entries if e.startswith(name + b'=')), None)
+                 for name in (b'TZ', b'TZDIR'))
+    if legacy and (case.guard_functions or case.point in FUNCTION_POINTS):
+        if case.guard_functions:
+            files = [function_file(root, point, 0) for point in FUNCTION_POINTS]
+            path = root / 'stop/env-all'
+            path.write_text(''.join(f.read_text() for f in files))
+        else:
+            path = function_file(root, case.point, case.visit)
+        entries.append(b'BASH_ENV=' + str(path).encode())
     initial = snapshot(root)
+    plain_initial = None if case.dry_run else snapshot(root, force=False)
     if case.cwd == 'GONE':
         # 起動の包みが exec の前に消すフォルダ(比較の前提)。
         initial.pop('gone', None)
+        if plain_initial is not None:
+            plain_initial.pop('gone', None)
     env_file = root / 'io' / 'env'
     env_file.write_bytes(b''.join(e + b'\0' for e in entries))
     options = []
     if case.fsize is not None:
         options += ['--fsize', str(case.fsize)]
+    if case.umask is not None:
+        options += ['--umask', f'{case.umask:o}']
     if case.core1:
         options += ['--core1']
     elif case.core0:
@@ -774,6 +1055,8 @@ def run_side(case, root, legacy):
         options += ['--close', str(int(number))]
     if case.cwd == 'GONE':
         options += ['--rmdir', str(root / 'gone')]
+    if case.seal:
+        options += ['--seal', str(root / case.seal)]
     options += ['--env-file', str(env_file)]
     args = [expand(a, root) for a in case.args]
     if legacy and getattr(case, 'strace', None):
@@ -783,17 +1066,23 @@ def run_side(case, root, legacy):
     elif legacy:
         program = [str(TOOLS.launcher), *options, '--', BASH, 'bash', str(OLD), *args]
     else:
-        stop = [b'--r4x1-stop', str(root / 'stop').encode()] if case.stop else []
+        # 境界に届きうる起動(`--dry-run` でない)では、境界でも止めて木を取る。
+        points = [case.stop[0]] if case.stop else []
+        points += [] if case.dry_run else ['boundary']
+        (root / 'stop/point').write_text('\n'.join(points) + '\n')
+        stop = [b'--r4x1-stop', str(root / 'stop').encode()] if points else []
         program = [str(TOOLS.launcher), *options, '--', str(FIXTURE), 'implement_agent_contract', *stop, *args]
     if case.stdin is None:
         stdin = os.open('/dev/null', os.O_RDONLY)
     else:
         (root / 'io' / 'stdin').write_bytes(case.stdin)
         stdin = os.open(root / 'io' / 'stdin', os.O_RDONLY)
-    stdout = open_stream(case.stdout, root / 'io' / 'stdout')
-    stderr = open_stream(case.stderr, root / 'io' / 'stderr')
+    collectors = {name: Collector() for name in ('stdout', 'stderr') if getattr(case, name) == 'pipe'}
+    stdout, stderr = (collectors[name].write_end if name in collectors else
+                      open_stream(getattr(case, name), root / 'io' / name) for name in ('stdout', 'stderr'))
     cwd = root / case.cwd if case.cwd != 'GONE' else root / 'gone'
     process = None
+    begin = int(time.time())
     try:
         process = subprocess.Popen(program, cwd=cwd, stdin=stdin, stdout=stdout, stderr=stderr,
                                    start_new_session=True, env={})
@@ -801,27 +1090,53 @@ def run_side(case, root, legacy):
         for fd in (stdin, stdout, stderr):
             os.close(fd)
     timed_out = False
+    at_boundary = False
+    tree = None
+    reader = None
+    mark = root / 'stop' / f'stop-{case.point}'
+    waiting = case.stop is not None
     try:
-        if case.stop:
-            point, name = case.stop
-            mark = root / 'stop' / f'stop-{point}'
-            deadline = time.monotonic() + TIMEOUT
-            while not mark.exists() and process.poll() is None and time.monotonic() < deadline:
-                time.sleep(0.005)
-            if mark.exists() and process.poll() is None:
-                os.kill(process.pid, SIGNALS[name])
-            try:
-                fd = os.open(root / 'stop' / 'fifo', os.O_WRONLY | os.O_NONBLOCK)
-                try:
-                    os.write(fd, b'g')
-                finally:
-                    os.close(fd)
-            except OSError as error:
-                # 読み手が先に終わった(ENXIO)か、開いた後に終わった(EPIPE)。
-                if error.errno not in (errno_module.ENXIO, errno_module.EPIPE):
-                    raise
+        deadline = time.monotonic() + TIMEOUT
+        while process.poll() is None:
+            if waiting and mark.exists():
+                waiting = False
+                if case.swap:
+                    case.swap(root)
+                if case.waits == 'reader':
+                    reader = open_reader(root)
+                if case.stop[1] and not case.waits:
+                    os.kill(process.pid, SIGNALS[case.stop[1]])
+                release(root)
+                if case.waits in ('signal', 'ignored'):
+                    if not wait_stalled(process):
+                        raise AssertionError('FIFO の open で待っていることを確かめられない')
+                    os.kill(process.pid, SIGNALS[case.stop[1]])
+                    if case.waits == 'ignored':
+                        if not wait_stalled(process):
+                            raise AssertionError('無視した信号の後に、FIFO の open で待ち続けていない')
+                        reader = open_reader(root)
+                if case.waits == 'writer':
+                    for moment in ('信号の前', '信号の後'):
+                        if not wait_stalled(process, reading=True):
+                            raise AssertionError(f'{moment}に、プロンプトの FIFO の open で待っていない')
+                        if moment == '信号の前':
+                            os.kill(process.pid, SIGNALS[case.stop[1]])
+                    feed_prompt(root)
+            if not at_boundary and (root / 'stop/stop-boundary').exists():
+                at_boundary = True
+                tree = snapshot(root, force=False)
+                if legacy:
+                    kill_old_at_boundary(process, root)
+                    break
+                release(root)
+            if time.monotonic() > deadline:
+                timed_out = True
+                break
+            time.sleep(0.003)
+        if waiting and mark.exists():
+            release(root)
         try:
-            process.wait(timeout=TIMEOUT)
+            process.wait(timeout=1 if timed_out else TIMEOUT)
         except subprocess.TimeoutExpired:
             timed_out = True
             stop_group(process)
@@ -838,11 +1153,142 @@ def run_side(case, root, legacy):
         except PermissionError:
             # 片付けの送信。止められない子が残れば、上の wait_gone が時間切れとして記録する。
             pass
-    out = (root / 'io' / 'stdout').read_bytes() if case.stdout == 'file' else b''
-    err = (root / 'io' / 'stderr').read_bytes() if case.stderr == 'file' else b''
+        if reader is not None:
+            os.close(reader)
+    end = int(time.time())
+    out, err = (collectors[name].result() if name in collectors else
+                (root / 'io' / name).read_bytes() if getattr(case, name) == 'file' else b''
+                for name in ('stdout', 'stderr'))
     marks = sorted(p.name for p in (root / 'stop').iterdir() if p.name.startswith('stop-'))
-    tree = snapshot(root)
-    return Side(process.returncode, out, err, tree, records, marks, process.pid, timed_out, initial)
+    final = None if legacy and at_boundary else snapshot(root)
+    side = Side(process.returncode, out, err, tree if at_boundary else final, records, marks, process.pid, timed_out,
+                plain_initial if at_boundary else initial, at_boundary, final, (begin, end), zone)
+    side.masked = mask_side(case, root, side)
+    return side
+
+
+# ---- 伏せ方(2026-11-11 22:31・2026-11-12 06:58 の決定の当て方) ----
+
+STATE_NAME = re.compile(rb'(/implement-)([A-Za-z0-9]{6})(?![A-Za-z0-9])')
+STATE_CUT = re.compile(rb'(/implement-)([A-Za-z0-9]{1,5})$')
+TEMPLATE_NAME = b'XXXXXX'   # `mktemp` の文に出る字面(実行ごとに変わらない)
+DATE_LINE = re.compile('^(- 実行日時: )([^\n]*)(\n|$)'.encode(), re.M)
+DATE_SHAPE = re.compile(rb'[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2}')
+LOG_LEAD = '# 外部ランナー実行記録'.encode()
+STATE_MASK = b'<state>'
+DATE_MASK = b'<date>'
+DATE_LENGTH = 19
+DATES = {}
+DATES_LOCK = threading.Lock()
+
+
+def real_dates(zone, first, last):
+    """本物の date が、その TZ・TZDIR で出す字面の集合(first〜last 秒)。"""
+    wanted = range(first, last + 1)
+    with DATES_LOCK:
+        table = DATES.setdefault(zone, {})
+        missing = [n for n in wanted if n not in table]
+    if missing:
+        env = {b'PATH': b'/usr/bin:/bin', b'LC_ALL': b'C'}
+        env.update({name: value for name, value in zip((b'TZ', b'TZDIR'), zone) if value is not None})
+        tool = shutil.which('date', path='/usr/bin:/bin')
+        form = '+%Y-%m-%d %H:%M:%S'
+        if sys.platform == 'darwin':
+            lines = [subprocess.run([tool, '-r', str(n), form], capture_output=True, env=env, timeout=30,
+                                    check=True).stdout.strip() for n in missing]
+        else:
+            done = subprocess.run([tool, '-f', '-', form], input=b''.join(b'@%d\n' % n for n in missing),
+                                  capture_output=True, env=env, timeout=30, check=True)
+            lines = done.stdout.splitlines()
+        if len(lines) != len(missing):
+            raise AssertionError(f'date の行の数が違う: {len(lines)}・{len(missing)}')
+        with DATES_LOCK:
+            table.update(zip(missing, lines))
+    return {table[n] for n in wanted}
+
+
+@dataclasses.dataclass
+class Masked:
+    """伏せた後の値。stdout・stderr・木(種類・mode・中身の sha256 かリンク先)と、伏せ方の誤り。"""
+
+    stdout: bytes
+    stderr: bytes
+    tree: dict
+    initial: dict
+    final: dict
+    problems: list
+    names: list
+    texts: dict = None   # ログの伏せた中身(違いを見せるため)
+
+
+def mask_side(case, root, side):
+    """保護領域の名前の 6 文字と、ログの実行日時を伏せる。形・時刻の範囲・名前が 1 つに揃うことを確かめる。"""
+    problems = []
+    names = set()
+    texts = {}
+    marks = [(str(root).encode(), ROOT_MARK), (os.fsencode(outside_of(root)), OUTSIDE_MARK)]
+
+    def known(found):
+        if found.group(2) == TEMPLATE_NAME:
+            return found.group(0)
+        names.add(found.group(2))
+        return found.group(1) + STATE_MASK
+
+    def text(data):
+        data = STATE_NAME.sub(known, data)
+        if case.fsize is not None:
+            # 欄の途中で切れた名前: 残った字の形を確かめて伏せる(長さは残す。旧版と同じ位置で切れる)。
+            data = STATE_CUT.sub(lambda f: f.group(1) + b'?' * len(f.group(2)), data)
+        return data
+
+    def date(found):
+        value, newline = found.group(2), found.group(3)
+        if value == b'':
+            return found.group(0)
+        allowed = real_dates(side.zone, side.span[0], side.span[1])
+        if len(value) == DATE_LENGTH and DATE_SHAPE.fullmatch(value):
+            if value in allowed:
+                return found.group(1) + DATE_MASK + newline
+            problems.append(f'実行日時が始めと終わりの間に無い: {value!r}(date の値 {sorted(allowed)[:3]!r})')
+        elif case.fsize is not None and not newline and any(item.startswith(value) for item in allowed):
+            return found.group(1) + b'?' * len(value)
+        else:
+            problems.append(f'実行日時の形が違う: {value!r}')
+        return found.group(0)
+
+    def tree(entries):
+        if entries is None:
+            return None
+        out = {}
+        for key, (kind, mode, value) in entries.items():
+            name = text(os.fsencode(key))
+            if isinstance(value, bytes):
+                value = text(value)
+                if kind == 'file' and value.startswith(LOG_LEAD):
+                    value = DATE_LINE.sub(date, value)
+                for path, mark in marks:
+                    value = value.replace(path, mark)
+                if kind == 'file':
+                    if value.startswith(LOG_LEAD):
+                        texts[os.fsdecode(name)] = value
+                    value = sha256_bytes(value)
+                else:
+                    value = value.decode('utf-8', 'surrogateescape')
+            out[name.decode('utf-8', 'surrogateescape')] = (kind, mode, value)
+        return out
+
+    masked = Masked(text(side.stdout), text(side.stderr), tree(side.tree), tree(side.initial), tree(side.final),
+                    problems, [], texts)
+    for items in side.records.values():
+        for record in items:
+            record['argv'] = [text(a) for a in record['argv']]
+            record['env'] = [text(e) for e in record['env']]
+            if 'cwd' in record:
+                record['cwd'] = text(record['cwd'])
+    masked.names = sorted(names)
+    if len(names) > 1:
+        problems.append(f'保護領域の名前が {len(names)} つある: {sorted(names)!r}')
+    return masked
 
 
 # ---- 比べ方 ----
@@ -884,40 +1330,60 @@ NOT_REPRODUCED = (b'LOG_SWAP_PY',)
 
 
 def env_parts(entries):
-    kept = sorted(e for e in entries if e.split(b'=', 1)[0] not in NOT_REPRODUCED)
+    # BASH_ENV は、旧版だけを止める道具(検査と操作の間で止める関数)。Rust には渡さない。
+    kept = sorted(e for e in entries if e.split(b'=', 1)[0] not in (*NOT_REPRODUCED, b'BASH_ENV'))
     removed = {e.split(b'=', 1)[0]: e.split(b'=', 1)[1] for e in entries if e.split(b'=', 1)[0] in NOT_REPRODUCED}
     return kept, removed
 
 
+RUST_NEVER = ('mkdir', 'chmod', 'date', 'codex')
+
+
 def compare_records(case, root, old, rust, inherited, problems):
     prompt = last_value(case.args, b'--prompt-file') or b''
-    log_file = last_value(case.args, b'--log-file') or b''
     launches = set()
     if prompt.startswith(b'-'):
         launches.add('grep')
     if case.eucjp:
-        launches |= {'dirname', 'basename'}
-    expected_argv = {
-        'grep': [b'grep', b'-q', b'[^[:space:]]', expand(prompt, root)],
-        'dirname': [b'dirname', expand(log_file, root)],
-        'basename': [b'basename', expand(log_file, root)],
-    }
-    for tool in ('grep', 'dirname', 'basename'):
+        launches |= {'dirname', 'basename', 'mktemp', 'rm', 'wc'}
+    orders = dict(zip(('dirname', 'basename'), tool_order(case)))
+    for tool in RUST_NEVER:
+        if rust.records.get(tool):
+            problems.append(f'Rust が {tool} を起動した')
+    for record in old.records.get('mkdir', []):
+        if record.get('point') == b'unknown':
+            problems.append(f'旧版の mkdir の argv が決まった形でない: {record["argv"]!r}')
+    for tool in ('grep', 'dirname', 'basename', 'mktemp', 'wc', 'rm'):
         old_items = old.records.get(tool, [])
         rust_items = rust.records.get(tool, [])
-        if len(old_items) > 1:
+        if tool in orders:
+            want = [[b(tool), expand(value, root)] for _, value in orders[tool]]
+        elif tool == 'grep':
+            want = [[b'grep', b'-q', b'[^[:space:]]', expand(prompt, root)]]
+        else:
+            want = None
+        if len(old_items) > (len(want) if want is not None else 1):
             problems.append(f'旧版の {tool} の起動が {len(old_items)} 回')
-        for record in old_items:
-            if record['argv'] != expected_argv[tool]:
+        for index, record in enumerate(old_items):
+            if want is not None and (index >= len(want) or record['argv'] != want[index]):
                 problems.append(f'旧版の {tool} の argv が決まった形でない: {record["argv"]!r}')
             # dirname・basename はコマンド置換のサブシェルの子(ERR の罠を受け継ぐので exec しない)。
             if tool == 'grep' and int(record.get('ppid', b'0')) != old.pid:
                 problems.append(f'旧版の {tool} の親が旧版でない')
-        if tool == 'basename' and old_items and not old.records.get('dirname'):
+        if tool == 'basename' and old_items and not old.records.get('dirname') and old_items[0]['argv'][1:] != [b'codex']:
             problems.append('旧版が dirname より先に basename を起動した')
         if tool not in launches:
             if rust_items:
                 problems.append(f'Rust が {tool} を起動した(決定の表の (1)(2) に当たらない)')
+            continue
+        # 678・915 行の basename の値は既定表の実行ファイル名だけなので、文は出ない。Rust は起動しない。
+        # wc は、文を出すとき(プロンプトがフォルダへ替わったとき)だけ起動する。旧版の wc が文を出したら必須。
+        if tool == 'basename':
+            old_items = [r for r in old_items if r.get('point') != b'bin-basename']
+        if tool == 'wc' and not rust_items and not re.search(rb'^wc: ', old.stderr, re.M):
+            continue
+        # 境界で止めた旧版の後始末(150 行)は走らない。Rust は合図の後に走らせる。
+        if tool == 'rm' and rust.at_boundary and not old_items:
             continue
         if len(old_items) != len(rust_items):
             problems.append(f'{tool} の起動の回数: 旧版 {len(old_items)}・Rust {len(rust_items)}')
@@ -949,94 +1415,118 @@ def split_boundary(stderr, want):
     return stderr, b''
 
 
-def boundary_line(cand):
-    return b'ERROR [r4x-1-boundary] ' + '保護領域の候補 '.encode() + cand + ' の mkdir から後は R4X-2 で移す'.encode() + b'\n'
+BOUNDARY_LINE = 'ERROR [r4x-2-boundary] ヘルプ照合から後は R4X-3 で移す\n'.encode()
+
+
+def tree_problems(label, old, rust, rust_side=None, old_side=None):
+    if old == rust:
+        return []
+    keys = sorted(set(old) | set(rust))
+    changed = [k for k in keys if old.get(k) != rust.get(k)]
+    detail = ''.join(f' {k}: 旧版 {old.get(k)!r:.160}・Rust {rust.get(k)!r:.160};' for k in changed[:3])
+    for k in changed:
+        a, z = ((s.masked.texts or {}).get(k) if s else None for s in (old_side, rust_side))
+        if a is not None and z is not None:
+            detail += ' ' + diff_text('ログ', a, z)
+            break
+    return [f'{label}が違う: {changed[:8]}{detail}']
+
+
+def after_boundary(tree, final):
+    """境界で取った Rust の木と、合図の後の木の違い(保護領域は両方から除く)。境界では権限を変えずに読むので、その時点で
+    読めなかった物は種類と mode だけを比べ、そのフォルダの下に増えた名前は外す。"""
+    def rest(entries):
+        return {k: v for k, v in entries.items() if '/implement-<state>' not in k}
+    before, after = rest(tree), rest(final)
+    sealed = {k for k, v in before.items() if v[0] != 'symlink' and v[2] == 'unreadable'}
+    after = {k: v for k, v in after.items() if not any(k.startswith(f'{folder}/') for folder in sealed)}
+    changed = []
+    for key in sorted(set(before) | set(after)):
+        a, z = before.get(key), after.get(key)
+        if key in sealed and a and z:
+            a, z = a[:2], z[:2]
+        if a != z:
+            changed.append(key)
+    return changed
+
+
+def without_help(tree, problems):
+    """境界の旧版の木から、保護領域の中のちょうど 1 つの空の help.txt(939 行)を外す。"""
+    found = [k for k in tree if re.search(r'/implement-<state>/help\.txt$', k)]
+    if len(found) != 1 or tree[found[0]][0] != 'file' or tree[found[0]][2] != sha256_bytes(b''):
+        problems.append(f'境界の旧版の保護領域に、空の help.txt がちょうど 1 つでない: {[tree[k] for k in found]!r}')
+    return {k: v for k, v in tree.items() if k not in found}
 
 
 def compare_sides(case, root, old, rust, reference=None):
-    """問題の一覧を返す(空なら一致)。reference は、途中で切れる出力の決定(22:26・22:38)の、故障の無い旧版。"""
+    """問題の一覧を返す(空なら一致)。reference は、途中で切れる出力の決定(22:26・22:38)の、stderr が切れない旧版。"""
     problems = []
     if old.timed_out or rust.timed_out:
         problems.append(f'時間切れ(旧版 {old.timed_out}・Rust {rust.timed_out})')
         return problems
-    entries = [expand(e, root) for e in case.raw_env] if case.raw_env is not None else base_env(root, case)
+    for side in (old, rust, *((reference,) if reference else ())):
+        if side.masked is None:
+            side.masked = mask_side(case, root, side)
+    problems += [f'旧版: {p}' for p in old.masked.problems] + [f'Rust: {p}' for p in rust.masked.problems]
+    entries = case_entries(case, root, legacy=False)
     inherited = {}
     for entry in entries:
         if b'=' in entry:
             key, value = entry.split(b'=', 1)
             inherited[key] = value
     codeset = locale_codeset(entries)
-    old_err = normalize_old(old.stderr, codeset)
+    old_err = normalize_old(old.masked.stderr, codeset)
     expected_code = old.returncode
     if reference is not None:
-        full = normalize_old(reference.stderr, codeset)
+        full = normalize_old(reference.masked.stderr, codeset)
         if len(full) <= case.fsize:
-            # (2) 置き換えた書き込みが切れない: 故障の無い旧版に合わせ、終了値の差を認める。
+            # (2) 置き換えた書き込みが切れない: stderr の切れない旧版に合わせ、終了値の差を認める。
             old_err, expected_code = full, reference.returncode
         else:
             # (3) 両方が切れる: 置き換えた出力を同じバイト数で切った物。
             old_err = full[:case.fsize]
     old_err, old_pids = mask_pids(old_err)
-    rust_err, rust_pids = mask_pids(rust.stderr)
+    rust_err, rust_pids = mask_pids(rust.masked.stderr)
     for pids, side, label in ((old_pids, old, '旧版'), (rust_pids, rust, 'Rust')):
-        recorded = [int(r['pid']) for r in side.records.get('grep', [])]
+        recorded = [int(r['pid']) for items in side.records.values() for r in items if 'pid' in r]
         for pid in pids:
-            if pid not in recorded:
+            if pid not in recorded and not (side is rust and pid == rust.pid):
                 problems.append(f'{label} のジョブの知らせの pid {pid} が記録した子の pid {recorded} でない')
-    signal_sent = case.stop is not None and case.stop[0] == 'boundary'
-    trapped = signal_sent and SIGNALS[case.stop[1]] not in case.ignore
-    old_mkdir = old.records.get('mkdir', [])
-    if rust.records.get('mkdir'):
-        problems.append('Rust が mkdir を起動した')
-    if rust.returncode == BOUNDARY:
-        if trapped:
-            problems.append('罠のある信号を境界で送ったのに、Rust が境界の印を出した')
-        if not old_mkdir:
-            problems.append('Rust は境界の印を出したが、旧版は mkdir まで進まなかった')
-            cand = None
-        else:
-            argv = old_mkdir[0]['argv']
-            cand = argv[2] if len(argv) == 3 and argv[:2] == [b'mkdir', b'-p'] else None
-            if cand is None:
-                problems.append(f'旧版の最初の mkdir の argv が決まった形でない: {argv!r}')
-            if signal_sent and len(old_mkdir) != 2:
-                problems.append(f'起動時に無視した信号の境界のケースで、旧版の mkdir が {len(old_mkdir)} 回')
-            if old.returncode != -signal.SIGKILL:
-                problems.append(f'旧版が観測用の mkdir で止まっていない(終了値 {old.returncode})')
-        if cand is not None:
-            want = boundary_line(cand)
-            before, line = split_boundary(rust_err, want)
-            if line != want and (case.fsize is None and case.stderr == 'file'):
-                problems.append(f'境界の行が違う: {line!r}(旧版の候補 {cand!r})')
-        else:
-            before, line = rust_err, b''
+    old_tree = old.masked.tree
+    if old.at_boundary != rust.at_boundary:
+        problems.append(f'境界に届いたか: 旧版 {old.at_boundary}・Rust {rust.at_boundary}'
+                        f'(終了値 旧版 {old.returncode}・Rust {rust.returncode}・stderr {rust_err[-300:]!r})')
+    elif rust.at_boundary:
+        old_tree = without_help(old_tree, problems)
+        if rust.returncode != BOUNDARY:
+            problems.append(f'境界の後の Rust の終了値が {BOUNDARY} でない: {rust.returncode}')
+        before, line = split_boundary(rust_err, BOUNDARY_LINE)
+        if line != BOUNDARY_LINE and case.fsize is None and case.stderr in ('file', 'pipe'):
+            problems.append(f'境界の行が違う: {line!r}')
         if before != old_err:
             problems.append(diff_text('stderr(境界の行の前)', old_err, before))
+        # 合図の後: 保護領域だけが消え、ほかは境界の木と同じ。
+        if any('/implement-<state>' in k for k in rust.masked.final):
+            problems.append('境界の後に、Rust の保護領域が残った')
+        changed = after_boundary(rust.masked.tree, rust.masked.final)
+        if changed:
+            problems.append(f'境界の後に、Rust が保護領域のほかを変えた: {changed[:8]}')
     else:
-        if old_mkdir and not trapped:
-            problems.append(f'旧版は mkdir まで進んだが、Rust は境界の印を出さなかった(終了値 {rust.returncode})')
-        if trapped and len(old_mkdir) != 1:
-            problems.append(f'罠のある信号の境界のケースで、旧版の mkdir が {len(old_mkdir)} 回')
+        if rust.returncode == BOUNDARY:
+            problems.append('境界に届かずに、Rust が終了値 99 で終わった')
         if expected_code != rust.returncode:
             problems.append(f'終了値: 旧版 {expected_code}・Rust {rust.returncode}')
         if old_err != rust_err:
             problems.append(diff_text('stderr', old_err, rust_err))
-    if old.stdout != rust.stdout:
-        problems.append(diff_text('stdout', old.stdout, rust.stdout))
-    if old.tree != rust.tree:
-        keys = sorted(set(old.tree) | set(rust.tree))
-        changed = [k for k in keys if old.tree.get(k) != rust.tree.get(k)]
-        problems.append(f'ファイルの残りが違う: {changed[:8]}')
-    # この区間で旧版はファイルを作らない(作業フォルダと保護領域の候補の下に何もできない)。
-    for label, side in (('旧版', old), ('Rust', rust)):
-        if side.tree != side.initial:
-            keys = sorted(set(side.tree) | set(side.initial))
-            changed = [k for k in keys if side.tree.get(k) != side.initial.get(k)]
-            problems.append(f'{label} の後にファイルが変わった: {changed[:8]}')
+    if old.masked.stdout != rust.masked.stdout:
+        problems.append(diff_text('stdout', old.masked.stdout, rust.masked.stdout))
+    problems += tree_problems('ファイルの残り', old_tree, rust.masked.tree, rust, old)
     if case.stop:
-        want = [f'stop-{case.stop[0]}']
-        if old.marks != want or rust.marks != want:
-            problems.append(f'止めた地点が違う: 期待 {want}・旧版 {old.marks}・Rust {rust.marks}')
+        want = f'stop-{case.point}'
+        for label, side in (('旧版', old), ('Rust', rust)):
+            if [m for m in side.marks if m != 'stop-boundary'] != [want]:
+                problems.append(f'止めた地点が違う: 期待 {want}・{label} {side.marks}')
+        problems += stopped_argv(case, root, old)
     for tool in case.needs:
         if not old.records.get(tool):
             problems.append(f'旧版が {tool} まで進まなかった(ケースの前提が成り立たない)')
@@ -1046,6 +1536,17 @@ def compare_sides(case, root, old, rust, reference=None):
                 problems.append(f'{label}: {problem}')
     compare_records(case, root, old, rust, inherited, problems)
     return problems
+
+
+def stopped_argv(case, root, old):
+    """包みで止めた旧版の起動が、期待した地点の呼び出しか(同じ道具を何か所もが使うので、argv でも確かめる)。"""
+    base = case.point[:-len('-before')] if case.point.endswith('-before') else case.point
+    if case.point in FUNCTION_POINTS or not isinstance(old.records, dict):
+        return []
+    hits = [r for items in old.records.values() for r in items if r.get('point') == b(base)]
+    if any('point' in r for items in old.records.values() for r in items) and len(hits) < case.visit:
+        return [f'止めた地点 {case.stop[0]} の起動の記録が旧版に無い']
+    return []
 
 
 def diff_text(label, old, new, limit=500):
@@ -1064,24 +1565,39 @@ def needs_reference(case, old):
 def run_case(case, root):
     """旧版と Rust を流して比べる。(問題の一覧, 境界の印を受けたか)。"""
     try:
+        if case.fsize_line is not None:
+            case = dataclasses.replace(case, fsize=line_offset(case, root))
         old = run_side(case, root, legacy=True)
         reference = None
         if needs_reference(case, old):
-            free = dataclasses.replace(case, fsize=None)
+            free = dataclasses.replace(case, stderr='pipe')
             reference = run_side(free, root, legacy=True)
             if str(OLD).encode() not in reference.stderr:
                 reference = None
         rust = run_side(case, root, legacy=False)
         problems = compare_sides(case, root, old, rust, reference)
-        return problems, rust.returncode == BOUNDARY, (old, rust)
+        return problems, rust.at_boundary, (old, rust)
     except Mismatch as error:
         return [str(error)], False, None
     except Exception:  # noqa: BLE001  比較器の誤りもケースの不合格として出す
         return [f'比較器の例外: {traceback.format_exc()[-1500:]}'], False, None
     finally:
-        if root.exists():
-            make_writable(root)
-            shutil.rmtree(root, ignore_errors=True)
+        remove_root(root)
+
+
+def line_offset(case, root):
+    """ログの k 行目の先頭 + d バイトの位置(上限の無い旧版のログから。保護領域の名前と日時は長さが決まっている)。"""
+    free = run_side(dataclasses.replace(case, fsize_line=None, fsize=None, ignore=(), stop=None), root, legacy=True)
+    logs = [value[2] for value in free.tree.values() if isinstance(value[2], bytes) and value[2].startswith(LOG_LEAD)]
+    if len(logs) != 1:
+        raise AssertionError(f'上限の位置を決めるログが 1 つでない: {len(logs)}')
+    lines = logs[0].split(b'\n')
+    index, delta = case.fsize_line
+    if isinstance(delta, tuple):   # ('state', n): 保護領域の名前の 6 文字の n 文字目
+        delta = STATE_NAME.search(lines[index]).start(2) + delta[1]
+    if index >= len(lines) or delta > len(lines[index]):
+        raise AssertionError(f'ログに {index} 行目の {delta} バイト目が無い')
+    return sum(len(line) + 1 for line in lines[:index]) + delta
 
 
 # ---- 群 ----
@@ -1117,22 +1633,42 @@ def layout(prompt=b'hello\n', files=None, dirs=(), links=None, fifos=(), modes=N
     return setup
 
 
-def expect_condition_3(side, root, legacy):
-    cand = str(root).encode() + b'/work/home/.local/state/dev-workflow'
+def expect_cwd_resolved(side, root, legacy):
+    """起動時の cwd の親が 0000: `--cwd` の実体は解け、起動時の cwd へ絶対のパスで入り直す所で止まる(前提の確かめ)。"""
+    if side.returncode != 2 or 'の基点へ入れない: '.encode() not in side.stderr:
+        return [f'基点へ入れずに終了値 2 で止まっていない: {side.returncode} {side.stderr[-200:]!r}']
+    return []
+
+
+def link_chain(folder, last, steps):
+    """folder の下の、last へ着く steps 段の symlink(`n1` → last、`n2` → `n1` …)。"""
+    return {f'{folder}/n{step}': f'n{step - 1}' if step > 1 else last for step in range(1, steps + 1)}
+
+
+def fake_codex(root):
+    """PATH の先頭の偽の codex(観測用の包みの写し。旧版が境界で起動したら、そこで止まる)。"""
+    (root / 'fake').mkdir()
+    shutil.copy(TOOLS.observer, root / 'fake/codex')
+
+
+def expect_boundary(side, root, legacy):
+    """完了条件 4(`--dry-run` でない起動): 境界まで進み、保護領域は `$HOME/.local/state/dev-workflow` の下の 1 つだけ。"""
     problems = []
-    if legacy:
-        mkdirs = side.records.get('mkdir', [])
-        if not mkdirs or mkdirs[0]['argv'] != [b'mkdir', b'-p', cand]:
-            problems.append(f'観測用の mkdir が -p {cand!r} で止めていない')
-        if side.stdout or side.stderr:
-            problems.append('止まるまでの stdout か stderr が空でない')
-    else:
+    if not side.at_boundary:
+        problems.append('境界に届いていない')
+    states = [k for k in side.masked.tree if k.endswith('/implement-<state>')]
+    if states != ['home/.local/state/dev-workflow/implement-<state>']:
+        problems.append(f'境界の保護領域が決まった置き場の 1 つでない: {states!r}')
+    want = 'NOTE: ログ: '.encode() + str(root / FIRST_LOG_AT_ROOT).encode() + b'\n'
+    if side.stderr != want + (b'' if legacy else BOUNDARY_LINE) or side.stdout:
+        problems.append(f'stdout か stderr が決まった形でない: {side.stderr[-300:]!r}')
+    if not legacy:
         if side.returncode != BOUNDARY:
             problems.append(f'終了値が 99 でない: {side.returncode}')
-        if side.stderr.split(b'\n')[-2:] != [boundary_line(cand)[:-1], b'']:
-            problems.append(f'stderr の最後の行が境界の行でない: {side.stderr[-200:]!r}')
-        if side.stdout or side.stderr != boundary_line(cand):
-            problems.append('境界の行の前の stdout か stderr が空でない')
+        if side.records:
+            problems.append(f'Rust が道具か偽の codex を起動した: {sorted(side.records)}')
+        if any('/implement-' in k for k in side.final):
+            problems.append('保護領域が残った')
     return problems
 
 
@@ -1163,8 +1699,8 @@ def expect_condition_6(side, root, legacy):
         problems.append(f'終了値が 143 でない: {side.returncode}')
     if not side.stderr.endswith(want):
         problems.append(f'stderr の最後の行が中止の行でない: {side.stderr[-200:]!r}')
-    if side.tree != side.initial:
-        problems.append('作業フォルダか候補の下が変わった')
+    if any('/implement-' in k for k in side.tree):
+        problems.append('保護領域が残った')
     return problems
 
 
@@ -1220,8 +1756,7 @@ def group_arguments():
     add('--dry-run', VALID + ['--dry-run'])
     add('--dry-run-先頭', ['--dry-run'] + VALID)
     add('完了条件3', VALID, env={'HOME': '@R/work/home', 'PATH': '@R/fake:@OBS:/usr/bin:/bin'},
-        setup=layout(dirs=('work/home',), files={'fake/codex': b'#!/bin/sh\nexit 0\n'}, modes={'fake/codex': 0o755}),
-        expect=expect_condition_3)
+        setup=layout(dirs=('work/home',), after=fake_codex))
     add('完了条件4-cwd省略', ['--runner', 'codex', '--prompt-file', P], expect=expect_condition_4)
     add('完了条件5-runnerだけ', ['--runner'], expect=expect_condition_5)
     add('引数なし', [])
@@ -1315,6 +1850,14 @@ def group_cwd():
         allowed_env=('CDPATH',))
     add('CDPATHと-', ['--runner', 'codex', '--prompt-file', P, '--cwd', '-'], setup=layout(dirs=('work/-', 'cdp/-')),
         env={'CDPATH': '@R/cdp', 'OLDPWD': '@R/home'}, allowed_env=('CDPATH',))
+    # `cd` は字面の絶対パスでは移れず、相対の値で移る。実体は、移った先の getcwd で決まる。
+    for value in ('.', 'sub'):
+        add(f'起動時のcwdの親が0000[{value}]', with_args(cwd=value), cwd='q/work', seal='q',
+            setup=layout(dirs=('q/work/sub',)), expect=expect_cwd_resolved,
+            mac_reason='起動時の cwd の親に検索の権限が無いと、Mac の getcwd は失敗する見込み(Apple の公開ソース)')
+    # Linux の kernel の上限ちょうど。bash の上限(20 段)を超えるので、実体は移った先の getcwd で決まる。
+    add('リンク40段', with_args(cwd='@R/n40'), setup=layout(links=link_chain('.', 'work', 40)),
+        mac_reason='リンクが 40 段(Mac の kernel の上限は 32 段で、cd が失敗する)')
     return cases
 
 
@@ -1436,27 +1979,27 @@ def group_candidates():
 def group_signals():
     cases = []
     add = lambda label, args, **kw: cases.append(Case('中止の信号', label, args, **kw))  # noqa: E731
-    add('完了条件6', VALID, env={'HOME': '@R/work/home', 'PATH': '@R/fake:@OBS:/usr/bin:/bin'}, stop=('boundary', 'TERM'),
-        setup=layout(dirs=('work/home',), files={'fake/codex': b'#!/bin/sh\nexit 0\n'}, modes={'fake/codex': 0o755}),
+    add('完了条件6', VALID, env={'HOME': '@R/work/home', 'PATH': '@R/fake:@OBS:/usr/bin:/bin'}, stop=('mkdir', 'TERM'),
+        setup=layout(dirs=('work/home',), after=fake_codex),
         expect=expect_condition_6)
     add('完了条件7', VALID, env={'HOME': '@R/work/home', 'PATH': '@R/fake:@OBS:/usr/bin:/bin'}, stop=('grep', 'TERM'),
-        setup=layout(dirs=('work/home',), files={'fake/codex': b'#!/bin/sh\nexit 0\n'}, modes={'fake/codex': 0o755}),
+        setup=layout(dirs=('work/home',), after=fake_codex),
         expect=expect_condition_7)
     for name in SIGNALS:
         add(f'grep[{name}]', VALID, stop=('grep', name))
         add(f'dirname[{name}]', VALID + ['--log-file', 'x.md'], stop=('dirname', name))
         add(f'basename[{name}]', VALID + ['--log-file', 'x.md'], stop=('basename', name))
-        add(f'boundary[{name}]', VALID, stop=('boundary', name))
+        add(f'mkdir[{name}]', VALID, stop=('mkdir', name))
         add(f'dirname失敗[{name}]', VALID + ['--log-file', '-x'], stop=('dirname', name))
         add(f'grep起動[{name}]', ['--runner', 'codex', '--prompt-file', '-v', '--cwd', '.'],
             setup=layout(files={'work/-v': b'x\n'}), stdin=b'x\n', stop=('grep', name))
         add(f'grepとLC_ALL[{name}]', VALID, env={'LC_ALL': 'xx_YY.UTF-8'}, stop=('grep', name))
         for ignored in SIGNALS:
-            add(f'boundary[{name}]-無視{ignored}', VALID, stop=('boundary', name), ignore=(SIGNALS[ignored],))
+            add(f'mkdir[{name}]-無視{ignored}', VALID, stop=('mkdir', name), ignore=(SIGNALS[ignored],))
         for stream in ('devfull', 'closed'):
-            add(f'boundary[{name}]-stderr{stream}', VALID, stop=('boundary', name), stderr=stream,
+            add(f'mkdir[{name}]-stderr{stream}', VALID, stop=('mkdir', name), stderr=stream,
                 mac=stream != 'devfull')
-            add(f'boundary[{name}]-stderr{stream}-PIPE無視', VALID, stop=('boundary', name), stderr=stream,
+            add(f'mkdir[{name}]-stderr{stream}-PIPE無視', VALID, stop=('mkdir', name), stderr=stream,
                 ignore=(signal.SIGPIPE,))
         add(f'dirname-eucJP[{name}]', VALID + ['--log-file', '-x'], stop=('dirname', name), eucjp=True,
             env={'LOCPATH': '@LOC', 'LANG': 'ja_JP.eucJP'}, mac=False)
@@ -1475,6 +2018,7 @@ def group_signals():
         env={'LOCPATH': '@LOC', 'LANG': 'ja_JP.eucJP'}, mac=False, needs=('dirname', 'basename'))
     add('PIPE無視-grep起動', ['--runner', 'codex', '--prompt-file', '-v', '--cwd', '.'],
         setup=layout(files={'work/-v': b'x\n'}), stdin=b'x\n', ignore=(signal.SIGPIPE, signal.SIGQUIT))
+    more_signals(add)
     return cases
 
 
@@ -1510,13 +2054,18 @@ def group_faults():
         for language, env in (('C', None), ('ja', {'LANG': 'ja_JP.UTF-8'})):
             for ignored in ((), (signal.SIGXFSZ,)):
                 # 知らせの行が出るのは `--help`(1000 バイトを超える)で SIGXFSZ が既定の 2 件だけ。`--version` は
-                # 1000 バイトに届かず、SIGXFSZ を無視すると grep は書き込みの誤りの終了値 2 で終わる(死なない形の確かめ)。
+                # 1000 バイトに届かない。SIGXFSZ を無視すると、`grep -q` は書き込みに失敗しても終了値 0 で終わり、旧版は先へ
+                # 進む(どちらも死なない形の確かめ)。
                 # 死ぬ 2 件は RLIMIT_CORE を 1 にして、`(core dumped)` の有無を環境(core_pipe_limit など)に左右させない。
+                # SIGXFSZ を無視する形は 868 行の cd の失敗の文まで進む。その行の先頭のスクリプトのパスの長さは旧版と Rust で
+                # 違う(決定済みの差)ので、stderr は上限の外のパイプで受け、1000 バイトに届く行が根のパスの長さで分かれない
+                # ようにする(stdout とログの上限は残る。stderr の上限は `境界-FSIZE…` などで確かめる)。
                 dies = name == '--help' and not ignored
                 add(f'grep{name}-知らせ-{language}{"-XFSZ無視" if ignored else ""}',
                     ['--runner', 'codex', '--prompt-file', name, '--cwd', '.'],
                     setup=layout(files={f'work/{name}': b'x\n'}), fsize=1000, core0=not dies, core1=dies,
-                    ignore=ignored, env=env, needs=('grep',), expect=expect_grep_notice if dies else None)
+                    ignore=ignored, env=env, needs=('grep',), stderr='pipe' if ignored else 'file',
+                    expect=expect_grep_notice if dies else None)
         add(f'grep{name}-stdoutclosed', ['--runner', 'codex', '--prompt-file', name, '--cwd', '.'],
             setup=layout(files={f'work/{name}': b'x\n'}), stdout='closed')
         add(f'grep{name}-stdoutclosed-PIPE無視', ['--runner', 'codex', '--prompt-file', name, '--cwd', '.'],
@@ -1526,6 +2075,7 @@ def group_faults():
         add(f'grep{name}-stdoutFSIZE-ja', ['--runner', 'codex', '--prompt-file', name, '--cwd', '.'],
             setup=layout(files={f'work/{name}': b'x\n'}), fsize=100, core0=True, stderr='devnull',
             env={'LANG': 'ja_JP.UTF-8'}, mac=False)
+    more_faults(add)
     return cases
 
 
@@ -1638,6 +2188,7 @@ def group_locale():
         env={'LOCPATH': '@LOC', 'LANG': 'ja_JP.eucJP'})
     add('eucJP-cwdが消えた', ['--runner', 'codex', '--prompt-file', P, '--cwd', W], cwd='GONE',
         env={'LOCPATH': '@LOC', 'LANG': 'ja_JP.eucJP'})
+    more_locales(add)
     return cases
 
 
@@ -1652,41 +2203,1009 @@ def group_unexpected():
     return cases
 
 
+# ---- R4X-2 の群(715 行から dry-run まで) ----
+
+D = VALID + ['--dry-run']
+FAKE = {'PATH': '@R/fake:/usr/bin:/bin'}
+LONG = b'a' * 100001   # 長さの上限を超えるプロンプト(ログを開いた後の `die`)
+REVIEWS = 'work/.claude/reviews'
+MODES = (0o333, 0o444, 0o555, 0o000, 0o755)
+
+
+def with_args(prompt=P, cwd=W, *more):
+    return ['--runner', 'codex', '--prompt-file', prompt, '--cwd', cwd, '--dry-run', *more]
+
+
+def group_state_dir():
+    cases = []
+    add = lambda label, env=None, args=D, **kw: cases.append(Case('保護領域', label, args, env=env, **kw))  # noqa: E731
+    xdg = {'XDG_STATE_HOME': '@R/state'}
+    add('XDGが先', xdg)
+    add('XDGが先-境界', xdg, args=VALID)
+    add('XDGがファイル', xdg, setup=layout(files={'state': b'x'}))
+    add('XDGとlocalがファイル', xdg, setup=layout(files={'state': b'x', 'home/.local': b'x'}))
+    add('全部がファイル', xdg, setup=layout(files={'state': b'x', 'home/.local': b'x', 'home/.cache': b'x'}))
+    add('全部がファイル-境界', xdg, args=VALID,
+        setup=layout(files={'state': b'x', 'home/.local': b'x', 'home/.cache': b'x'}))
+    add('XDGが書けない', xdg, setup=layout(dirs=('state',), modes={'state': 0o555}))
+    add('HOMEが書けない', None, setup=layout(modes={'home': 0o555}))
+    add('XDGがTMPDIRの下', {'TMPDIR': '@R/tmp', 'XDG_STATE_HOME': '@R/tmp/s'}, setup=layout(dirs=('tmp',)))
+    add('候補がTMPDIRそのもの', {'TMPDIR': '@R/s/dev-workflow', 'XDG_STATE_HOME': '@R/s'},
+        setup=layout(dirs=('s/dev-workflow',)))
+    add('TMPDIRの字面だけ同じ頭', {'TMPDIR': '@R/s/dev', 'XDG_STATE_HOME': '@R/s'}, setup=layout(dirs=('s/dev',)))
+    add('TMPDIRがsymlink', {'TMPDIR': '@R/t', 'XDG_STATE_HOME': '@R/real/s'},
+        setup=layout(dirs=('real',), links={'t': '@R/real'}))
+    add('XDGが--cwdの下', {'XDG_STATE_HOME': '@R/work/s'})
+    add('HOMEが--cwdの下', {'HOME': '@R/work/h'}, setup=layout(dirs=('work/h',)))
+    add('候補が--cwdそのもの', {'XDG_STATE_HOME': '@R/s'}, args=with_args(cwd='@R/s/dev-workflow'),
+        setup=layout(dirs=('s/dev-workflow',)))
+    add('--cwdが/', None, args=with_args(cwd='/'))
+    add('symlinkの先が--cwdの下', {'XDG_STATE_HOME': '@R/s'}, setup=layout(dirs=('work/in',), links={'s': '@R/work/in'}))
+    add('dev-workflowが--cwdの下を指す', {'XDG_STATE_HOME': '@R/s'},
+        setup=layout(dirs=('s', 'work/in'), links={'s/dev-workflow': '@R/work/in'}))
+    add('dev-workflowが先の無いsymlink', {'XDG_STATE_HOME': '@R/s'},
+        setup=layout(dirs=('s',), links={'s/dev-workflow': '@R/none'}))
+    add('symlinkの先が外', {'XDG_STATE_HOME': '@R/s'}, setup=layout(dirs=('o',), links={'s': '@R/o'}))
+    add('/tmpの下', {'XDG_STATE_HOME': '@TMP/s'}, outside=True)
+    add('/tmpの下だけ', {'XDG_STATE_HOME': '@TMP/s', 'HOME': None}, outside=True)
+    add('symlinkの先が/tmpの下', {'XDG_STATE_HOME': '@R/s'}, setup=layout(links={'s': '@TMP'}), outside=True)
+    add('-で始まる', {'XDG_STATE_HOME': '-x', 'HOME': '-y'})
+    add('-で始まる-ある', {'XDG_STATE_HOME': '-x'}, setup=layout(dirs=('work/-x/dev-workflow',)))
+    for mode in (0o755, 0o500, 0o000, 0o777, 0o2755, 0o4755, 0o1777):
+        add(f'既にある候補の mode[{mode:o}]', xdg,
+            setup=layout(dirs=('state/dev-workflow',), modes={'state/dev-workflow': mode}))
+    for mask in (0o022, 0o077, 0o000, 0o333, 0o777, 0o277, 0o177, 0o700):
+        add(f'umask[{mask:o}]', None, umask=mask)
+        add(f'umask[{mask:o}]-XDG', {'XDG_STATE_HOME': '@R/a/b/c'}, umask=mask)
+        add(f'umask[{mask:o}]-置き場あり', None, umask=mask, setup=layout(dirs=(REVIEWS,)))
+    add('setgidの親', None, setup=layout(modes={'home': 0o2755}))
+    add('setgidの親-umask077', {'XDG_STATE_HOME': '@R/g/a'}, setup=layout(dirs=('g',), modes={'g': 0o2770}), umask=0o077)
+    add('stickyの親', None, setup=layout(modes={'home': 0o1777}))
+    add('検索できない途中', {'XDG_STATE_HOME': '@R/a/b'}, setup=layout(dirs=('a/b',), modes={'a': 0o600}))
+    other = with_args(cwd='@R/other')
+    add('相対のXDG', {'XDG_STATE_HOME': 'rel'}, args=other, setup=layout(dirs=('other',)))
+    add('相対のXDG-境界', {'XDG_STATE_HOME': 'rel'}, args=other[:-1], setup=layout(dirs=('other',)))
+    add('相対のXDG-..', {'XDG_STATE_HOME': '../up/./x/..'}, args=other, setup=layout(dirs=('other', 'up')))
+    add('相対のXDG-長いプロンプト', {'XDG_STATE_HOME': 'rel'}, args=other, setup=layout(dirs=('other',), prompt=LONG))
+    add('相対のHOME', {'HOME': 'h'}, args=other, setup=layout(dirs=('other', 'work/h')))
+    add('空白と改行を含むパス', {'XDG_STATE_HOME': '@R/a b\nc'})
+    add('空白と改行を含むHOME', {'HOME': '@R/h h\n'}, setup=layout(dirs=('h h\n',)))
+    add('重なった/と末尾の/', {'XDG_STATE_HOME': '@R//a///b//'})
+    add('.と..を含む', {'XDG_STATE_HOME': '@R/a/./b/../c'})
+    add('無い階層の後の..', {'XDG_STATE_HOME': '@R/none/../d'})
+    add('ファイルの後の..', {'XDG_STATE_HOME': '@R/p.md/../d'})
+    add('symlinkの後の..', {'XDG_STATE_HOME': '@R/l/../d'}, setup=layout(dirs=('q/r',), links={'l': '@R/q/r'}))
+    # --cwd の `..` は字面で解く(除くのは work の下で、symlink の先の親の q ではない)。
+    for label, place in (('字面の親の下', '@R/work/s'), ('実体の親の下', '@R/q/s')):
+        add(f'--cwdがsymlinkの後の..-{label}', {'XDG_STATE_HOME': place}, args=with_args(cwd='l/..'),
+            setup=layout(dirs=('q/r',), links={'work/l': '@R/q/r'}))
+    return cases
+
+
+def group_default_log():
+    cases = []
+    add = lambda label, args=D, **kw: cases.append(Case('既定名のログ', label, args, **kw))  # noqa: E731
+    out = ('out',)
+    for label, kw in (('どちらも無い', {}), ('.claudeだけ', {'dirs': ('work/.claude',)}), ('両方ある', {'dirs': (REVIEWS,)}),
+                      ('.claudeがファイル', {'files': {'work/.claude': b'x'}}),
+                      ('reviewsがファイル', {'files': {REVIEWS: b'x'}}),
+                      ('.claudeがsymlink', {'dirs': out, 'links': {'work/.claude': '@R/out'}}),
+                      ('reviewsがsymlink', {'dirs': out, 'links': {REVIEWS: '@R/out'}}),
+                      ('.claudeが先の無いsymlink', {'links': {'work/.claude': '@R/none'}}),
+                      ('reviewsが先の無いsymlink', {'links': {REVIEWS: '@R/none'}}),
+                      ('.claudeがFIFO', {'fifos': ('work/.claude',)}),
+                      ('reviewsが中のsymlink', {'dirs': ('work/.claude/r',), 'links': {REVIEWS: 'r'}})):
+        add(label, setup=layout(**kw))
+        add(f'{label}-境界', VALID, setup=layout(**kw))
+    for mode in MODES:
+        add(f'reviewsの権限[{mode:o}]', setup=layout(dirs=(REVIEWS,), modes={REVIEWS: mode}))
+        add(f'.claudeの権限[{mode:o}]', setup=layout(dirs=(REVIEWS,), modes={'work/.claude': mode}))
+        add(f'.claudeの権限[{mode:o}]-reviewsなし', setup=layout(dirs=('work/.claude',), modes={'work/.claude': mode}))
+    # 起動時の cwd の権限は、別のフォルダを --cwd にして見る(--cwd の実体が解けないと、その前に止まるため)。
+    for mode in (0o333, 0o555, 0o111):
+        add(f'起動時のcwdの権限[{mode:o}]', with_args(cwd='@R/other'), setup=layout(dirs=('other',), modes={'work': mode}))
+        add(f'起動時のcwdの権限[{mode:o}]-置き場あり', with_args(cwd='@R/other'),
+            setup=layout(dirs=('other', REVIEWS), modes={'work': mode}))
+    one = f'{REVIEWS}/implementer-codex-iter1.md'
+    two = f'{REVIEWS}/implementer-codex-iter2.md'
+    for label, kw in (('通常ファイル', {'files': {one: b'keep\n'}}), ('FIFO', {'dirs': (REVIEWS,), 'fifos': (one,)}),
+                      ('先の無いsymlink', {'links': {one: '@R/none'}}), ('/dev/nullのsymlink', {'links': {one: '/dev/null'}}),
+                      ('外のファイルのsymlink', {'links': {one: '@R/p.md'}}), ('フォルダ', {'dirs': (one,)}),
+                      ('2番まで', {'files': {one: b'a', two: b'b'}}), ('2番だけ', {'files': {two: b'b'}}),
+                      ('11番まで', {'files': {f'{REVIEWS}/implementer-codex-iter{n}.md': b'x' for n in range(1, 12)}})):
+        add(f'番号[{label}]', setup=layout(**kw))
+    add('番号[書けない置き場]', setup=layout(files={one: b'a'}, modes={REVIEWS: 0o555}))
+    add('cwdがsymlinkの中', env={'PWD': '@R/wlink'}, setup=layout(links={'wlink': '@R/work'}))
+    add('cwdがsymlinkの中-相対のプロンプト', ['--runner', 'codex', '--prompt-file', '../p.md', '--cwd', '.', '--dry-run'],
+        env={'PWD': '@R/d/wlink'}, setup=layout(dirs=('d',), links={'d/wlink': '@R/work'}, files={'d/p.md': b'd\n'}))
+    add('PWDに/./', env={'PWD': '@R/./work'})
+    add('cwdが/', cwd='/')
+    add('cwdが/-相対のXDG', with_args(cwd='@R/other'), cwd='/', env={'XDG_STATE_HOME': 'proc/none'}, setup=layout(dirs=('other',)))
+    for mask in (0o077, 0o000, 0o333, 0o777, 0o222, 0o444, 0o111):
+        add(f'umask[{mask:o}]-置き場なし', umask=mask)
+        add(f'umask[{mask:o}]-両方ある', umask=mask, setup=layout(dirs=(REVIEWS,)))
+    rel = {'XDG_STATE_HOME': 'rel'}
+    other = with_args(cwd='@R/other')
+    add('相対のXDG×reviewsがsymlink', other, env=rel, setup=layout(dirs=('other', 'out'), links={REVIEWS: '@R/out'}))
+    add('相対のXDG×reviewsがsymlink-保護領域の途中がファイル', other, env=rel, gnu_rm=True,
+        setup=layout(dirs=('other', 'out'), links={REVIEWS: '@R/out'}, files={'work/.claude/rel': b'x'}))
+    add('相対のXDG×.claudeがファイル', other, env=rel, setup=layout(dirs=('other',), files={'work/.claude': b'x'}))
+    add('相対のXDG×reviewsがファイル', other, env=rel, setup=layout(dirs=('other',), files={REVIEWS: b'x'}))
+    add('相対のXDG×同じ名前が置き場の中', other, env=rel,
+        setup=layout(dirs=('other', 'work/.claude/rel/dev-workflow/keep'), files={REVIEWS: b'x'}))
+    for mode in MODES:
+        add(f'相対のXDG×reviewsの権限[{mode:o}]', other, env=rel,
+            setup=layout(dirs=('other', REVIEWS), modes={REVIEWS: mode}))
+    return cases
+
+
+def group_named_log():
+    cases = []
+    add = lambda label, value, args=D, **kw: cases.append(  # noqa: E731
+        Case('--log-file の置き場', label, args + ['--log-file', value], **kw))
+    target = with_args(cwd='@R/target')
+    add('起動時のcwdの中', 'logs/a/b.md')
+    add('起動時のcwdの中-境界', 'logs/a/b.md', VALID)
+    add('起動時のcwdの中-絶対', '@R/work/logs/x.md')
+    add('起動時のcwdそのもの', 'x.md')
+    add('--cwdの中', '@R/target/l/m/x.md', target, setup=layout(dirs=('target',)))
+    add('--cwdの中-境界', '@R/target/l/m/x.md', target[:-1], setup=layout(dirs=('target',)))
+    add('--cwdそのもの', '@R/target/x.md', target, setup=layout(dirs=('target',)))
+    add('--cwdがcwdの下', 'sub/l/x.md', with_args(cwd='sub'), setup=layout(dirs=('work/sub',)))
+    add('--cwdがcwdの上', 'l/x.md', with_args(cwd='..'))
+    add('--cwdがcwdの上-cwdの外', '../l/x.md', with_args(cwd='..'))
+    add('--cwdがsymlink', '@R/tl/l/x.md', with_args(cwd='@R/tl'), setup=layout(dirs=('target',), links={'tl': '@R/target'}))
+    add('--cwdがsymlink-実体', '@R/target/l/x.md', with_args(cwd='@R/tl'),
+        setup=layout(dirs=('target',), links={'tl': '@R/target'}))
+    add('--cwdが/', '@R/out/l/x.md', with_args(cwd='/'), setup=layout(dirs=('out',)))
+    add('--cwdが/-途中がsymlink', '@R/ol/x.md', with_args(cwd='/'), setup=layout(dirs=('out',), links={'ol': '@R/out'}))
+    add('外', '@R/out/l/x.md')
+    add('外-境界', '@R/out/l/x.md', VALID)
+    add('外-あるフォルダ', '@R/out/x.md', setup=layout(dirs=('out',)))
+    add('外-途中がsymlink', '@R/ol/x.md', setup=layout(dirs=('out',), links={'ol': '@R/out'}))
+    add('外-途中がsymlink-無い階層', '@R/ol/a/b/x.md', setup=layout(dirs=('out',), links={'ol': '@R/out'}))
+    add('外-途中がファイル', '@R/p.md/x.md')
+    add('外-先の無いsymlink', '@R/ol/x.md', setup=layout(links={'ol': '@R/none'}))
+    add('外-書けない親', '@R/out/l/x.md', setup=layout(dirs=('out',), modes={'out': 0o555}))
+    add('外-書けない', '@R/out/x.md', setup=layout(dirs=('out',), modes={'out': 0o555}))
+    add('外-入れない', '@R/out/x.md', setup=layout(dirs=('out',), modes={'out': 0o600}))
+    add('外-読めない', '@R/out/x.md', setup=layout(dirs=('out',), modes={'out': 0o333}))
+    add('外からcwdを指すsymlink', '@R/wl/l/x.md', setup=layout(links={'wl': '@R/work'}))
+    add('外からcwdの中を指すsymlink', '@R/wl/x.md', setup=layout(dirs=('work/in',), links={'wl': '@R/work/in'}))
+    add('途中がsymlink', 'lnk/x.md', setup=layout(dirs=('out',), links={'work/lnk': '@R/out'}))
+    add('途中がsymlink-深い', 'a/lnk/b/x.md', setup=layout(dirs=('out/b',), links={'work/a/lnk': '@R/out'}))
+    add('途中が中のsymlink', 'lnk/x.md', setup=layout(dirs=('work/in',), links={'work/lnk': 'in'}))
+    add('途中が先の無いsymlink', 'lnk/x.md', setup=layout(links={'work/lnk': '@R/none'}))
+    add('途中がファイル', 'f/x.md', setup=layout(files={'work/f': b'x'}))
+    add('途中がFIFO', 'f/x.md', setup=layout(fifos=('work/f',)))
+    for name in ('-', '-P', '--', '-x', '--help'):
+        add(f'階層の名[{name}]', f'./a/{name}/x.md', env={'OLDPWD': '@R/home'})
+        add(f'階層の名[{name}]-ある', f'./a/{name}/x.md', setup=layout(dirs=(f'work/a/{name}',)))
+        add(f'直下の階層の名[{name}]', f'@R/work/{name}/x.md', env={'OLDPWD': '@R/home'})
+    add('ログの名が-', '@R/work/l/-')
+    add('ログの名が-x', './l/-x')
+    add('改行を含む名', 'a\nb/c.md')
+    add('空白を含む名', 'a b/c d.md')
+    add('/の直下', '/r4x2-none.md')
+    add('/の直下の階層', '/r4x2-none/x.md')
+    for mode in MODES:
+        add(f'置き場の権限[{mode:o}]', 'l/x.md', setup=layout(dirs=('work/l',), modes={'work/l': mode}))
+        add(f'途中の権限[{mode:o}]', 'k/l/x.md', setup=layout(dirs=('work/k/l',), modes={'work/k': mode}))
+        add(f'途中の権限[{mode:o}]-無い階層', 'k/l/x.md', setup=layout(dirs=('work/k',), modes={'work/k': mode}))
+    for mask in (0o077, 0o333, 0o777, 0o222):
+        add(f'umask[{mask:o}]', 'k/l/x.md', umask=mask)
+        add(f'umask[{mask:o}]-外', '@R/out/k/x.md', umask=mask)
+    add('既存のフォルダ', 'l', setup=layout(dirs=('work/l',)))
+    add('既存のフォルダ-末尾の/', 'l/', setup=layout(dirs=('work/l',)))
+    add('相対のXDG×途中がsymlink', '@R/work/lnk/x.md', with_args(cwd='@R/other'), env={'XDG_STATE_HOME': 'rel'},
+        setup=layout(dirs=('other', 'out'), links={'work/lnk': '@R/out'}))
+    add('相対のXDG×外', '@R/out/x.md', with_args(cwd='@R/other'), env={'XDG_STATE_HOME': 'rel'}, setup=layout(dirs=('other',)))
+    add('長いプロンプト', 'l/x.md', setup=layout(prompt=LONG))
+    add('長いプロンプト-外', '@R/out/x.md', setup=layout(prompt=LONG))
+    return cases
+
+
+def zone_files(root):
+    """時刻帯のファイル(TZif 版 2)を作る。どれも続きを読める形(範囲の外を読ませない)。"""
+    real = (ZONES / 'Asia/Tokyo').read_bytes()
+    folder = root / 'tz'
+    folder.mkdir()
+    (folder / 'Tokyo').write_bytes(real)
+    (folder / 'cut').write_bytes(real[:60])
+    (folder / 'magic').write_bytes(b'XXXX' + real[4:])
+    (folder / 'empty').write_bytes(b'')
+    (folder / 'footer').write_bytes(tzif2([(32400, 0, 0)], b'JST\0', b'<+05>-5'))
+    (folder / 'nofooter').write_bytes(tzif2([(32400, 0, 0)], b'JST\0', b''))
+    (folder / 'badfooter').write_bytes(tzif2([(-3600, 0, 0)], b'XXX\0', b'nonsense!'))
+    (folder / 'dst').write_bytes(tzif2([(3600, 1, 0)], b'DST\0', b''))
+    (folder / 'zero').write_bytes(tzif2([], b'', b''))
+    (folder / 'secret').write_bytes(real)
+    (folder / 'secret').chmod(0)
+
+
+def tzif2(types, names, footer):
+    """遷移の無い版 2 の TZif(版 1 の塊も同じ中身)。types は (差の秒, 夏時間か, 略称の位置)。"""
+    head = b'TZif2' + b'\0' * 15 + struct.pack('>6l', 0, 0, 0, 0, len(types), len(names))
+    body = b''.join(struct.pack('>lBB', *item) for item in types) + names
+    return (head + body) * 2 + b'\n' + footer + b'\n'
+
+
+def log_text(side):
+    """ログの伏せる前の中身(固定期待から作った側では None。中身は sha256 で比べる)。"""
+    found = [value[2] for key, value in side.tree.items() if key.endswith('/implementer-codex-iter1.md')]
+    return found[0] if found else None
+
+
+def expect_dry_run(side, root, legacy):
+    """完了条件 3: 終了値 0・stdout の 1 行・ログが 1 つ・保護領域の置き場が空。"""
+    problems = []
+    if side.returncode != 0:
+        problems.append(f'終了値が 0 でない: {side.returncode}')
+    if side.stdout != 'codex exec --sandbox workspace-write <プロンプト>\n'.encode():
+        problems.append(f'stdout が決まった 1 行でない: {side.stdout!r}')
+    logs = sorted(k for k in side.masked.tree if k.startswith('.claude/reviews/'))
+    if logs != ['.claude/reviews/implementer-codex-iter1.md']:
+        problems.append(f'ログが決まった 1 つでない: {logs}')
+    if [k for k in side.masked.tree if k.startswith('home/.local/state/dev-workflow/')]:
+        problems.append('保護領域が残った')
+    return problems
+
+
+def expect_reviews_link(side, root, legacy):
+    """完了条件 5: 既定のログ置き場が symlink なら、終了値 2 の 1 行だけで、外のフォルダに何もできない。"""
+    want = "ERROR [usage] 既定のログ置き場 '.claude/reviews' を固定できない。".encode()
+    problems = [] if side.returncode == 2 else [f'終了値が 2 でない: {side.returncode}']
+    if not side.stderr.startswith(want) or side.stderr.count(b'\n') != 1:
+        problems.append(f'stderr が決まった 1 行でない: {side.stderr!r}')
+    if [k for k in side.masked.tree if k.startswith('out/')]:
+        problems.append('外のフォルダに物ができた')
+    return problems
+
+
+def expect_not_regular(side, root, legacy):
+    """完了条件 6: 開いた物が通常ファイルでなければ終了値 2。"""
+    problems = [] if side.returncode == 2 else [f'終了値が 2 でない: {side.returncode}']
+    if 'ログを開けたが通常ファイルでない'.encode() not in side.stderr:
+        problems.append(f'通常ファイルでないという文が無い: {side.stderr!r}')
+    return problems
+
+
+def expect_log_abort(side, root, legacy):
+    """完了条件 7: 終了値 143・ログの最後の行が中止の行・保護領域が残らない。"""
+    problems = [] if side.returncode == 143 else [f'終了値が 143 でない: {side.returncode}']
+    text = log_text(side)
+    last = text.split(b'\n')[-2] if text else None
+    if side.tree and (last is None or not last.startswith('**中止**: シグナル TERM を受信したため'.encode())
+                      or not last.endswith('(終了コード 143)'.encode())):
+        problems.append(f'ログの最後の行が中止の行でない: {last!r}')
+    if any('/implement-' in k for k in side.masked.tree):
+        problems.append('保護領域が残った')
+    return problems
+
+
+def expect_too_long(side, root, legacy):
+    """完了条件 8: 終了値 12 で、stderr とログの結果の行が同じ。"""
+    problems = [] if side.returncode == 12 else [f'終了値が 12 でない: {side.returncode}']
+    line = next((x for x in side.stderr.split(b'\n') if x.startswith(b'ERROR [prompt-too-large] ')), None)
+    text = log_text(side)
+    if line is None:
+        problems.append(f'長さの超過の行が stderr に無い: {side.stderr!r}')
+    elif side.tree and (not text or line not in text.split(b'\n')[-2]):
+        problems.append('stderr とログの結果の行が揃わない')
+    return problems
+
+
+CONDITION_ARGS = ['--runner', 'codex', '--prompt-file', 'p.md', '--cwd', 'work', '--dry-run']
+CONDITION = {'args': CONDITION_ARGS, 'cwd': '.', 'env': {'PATH': '@R/fake:@OBS:/usr/bin:/bin'}}
+FIRST_LOG_AT_ROOT = '.claude/reviews/implementer-codex-iter1.md'
+
+
+def conditions(group, number, **kw):
+    values = dict(CONDITION)
+    values.update(kw)
+    args = values.pop('args')
+    values.setdefault('setup', layout(after=fake_codex))
+    return Case(group, f'完了条件{number}', args, **values)
+
+
+def group_dry_run():
+    cases = [conditions('記録と dry-run', '3-R4X2', expect=expect_dry_run)]
+    add = lambda label, args=D, **kw: cases.append(Case('記録と dry-run', label, args, **kw))  # noqa: E731
+    add('model', D + ['--model', 'gpt-5'])
+    add('model-境界', VALID + ['--model', 'gpt-5'])
+    cases.append(conditions('記録と dry-run', '4-R4X2', args=CONDITION_ARGS[:-1], expect=expect_boundary))
+    add('境界', VALID)
+    add('時間', D + ['--probe-timeout', '007', '--run-timeout', '99999'])
+    add('ログの指定と時間', D + ['--log-file', 'l.md', '--probe-timeout', '1', '--run-timeout', '1'])
+    for value in ('.', '../work', '@R/./work/', '@R//work'):
+        add(f'--cwdの字面[{value}]', with_args(cwd=value))
+    add('--cwdが空白と改行', with_args(cwd='@R/a b\nc'), setup=layout(dirs=('a b\nc',)))
+    add('--cwdが-', with_args(cwd='./-'), setup=layout(dirs=('work/-',)))
+    for value in ('p2.md', './p2.md', '../p.md', 'sub/p2.md', 'sub/../p2.md', './/sub//p2.md', 'é/p2.md', 'a b/p 2.md'):
+        add(f'相対のプロンプト[{value}]', with_args(value),
+            setup=layout(files={'work/p2.md': b'x\n', 'work/sub/p2.md': b'y\n', 'work/é/p2.md': b'z\n', 'work/a b/p 2.md': b'w\n'}))
+    for value in ('-', '--', '--help', '-x', '-P', '--version', '-/p.md', '--zero', '-/-'):
+        parts = {f'work/{value}': b'x y\n'}
+        add(f'-で始まるプロンプト[{value}]', with_args(value), setup=layout(files=parts), stdin=b'in\n')
+        add(f'-で始まるプロンプト[{value}]-境界', with_args(value)[:-1], setup=layout(files=parts), stdin=b'in\n')
+    add('./-のプロンプト', with_args('./-'), setup=layout(files={'work/-': b'x\n'}))
+    add('./-/pのプロンプト', with_args('./-/p'), setup=layout(files={'work/-/p': b'x\n'}))
+    link = {'links': {'work/link': '@R/d/sub'}, 'dirs': ('d/sub',)}
+    add('link/../p.mdが両方', with_args('link/../p2.md'), setup=layout(files={'work/p2.md': b'w\n', 'd/p2.md': LONG}, **link))
+    add('link/../p.mdが物理だけ', with_args('link/../p2.md'), setup=layout(files={'d/p2.md': b'd\n'}, **link))
+    add('link/../q/p.mdが物理だけ', with_args('link/../q/p2.md'), setup=layout(files={'d/q/p2.md': b'd\n'}, **link))
+    add('link/../q/p.mdが物理だけ-LC_ALL', with_args('link/../q/p2.md'), setup=layout(files={'d/q/p2.md': b'd\n'}, **link),
+        env={'LC_ALL': 'xx_YY.UTF-8'})
+    add('linkの中のプロンプト', with_args('link/p2.md'), setup=layout(files={'d/sub/p2.md': b'd\n'}, **link))
+    add('検索だけのフォルダのプロンプト', with_args('x/p2.md'), setup=layout(files={'work/x/p2.md': b'd\n'}, modes={'work/x': 0o111}))
+    # bash の上限(Linux は 20 段)を 1 つ超える置き場。実体は、起動時の cwd ではなく、移った先の getcwd で決まる。
+    add('置き場がリンク21段のプロンプト', with_args('n21/p2.md'),
+        setup=layout(files={'work/d/p2.md': b'd\n'}, links=link_chain('work', 'd', 21)))
+    zones = (('空', ''), ('UTC', 'UTC'), ('Asia/Tokyo', 'Asia/Tokyo'), (':Asia/Tokyo', ':Asia/Tokyo'),
+             ('EST5EDT', 'EST5EDT'), ('America/New_York', 'America/New_York'), ('Europe/London', 'Europe/London'),
+             ('JST-9', 'JST-9'), ('<+0530>-5:30', '<+0530>-5:30'), ('EST5EDT,M3.2.0,M11.1.0', 'EST5EDT,M3.2.0,M11.1.0'),
+             ('AAA3BBB,J60,300/3', 'AAA3BBB,J60,300/3'), ('AEST-10AEDT,M10.1.0,M4.1.0/3', 'AEST-10AEDT,M10.1.0,M4.1.0/3'),
+             ('不正-字', 'nonsense!!'), ('不正-数', '99'), ('不正-途中', 'EST5EDT,M3'), ('無い地域', 'No/Such'),
+             ('大きな差', 'XXX25'), ('月0', 'EST5EDT,M0.1.0,M11.1.0'), ('月13', 'EST5EDT,M13.1.0,M11.1.0'),
+             ('週0', 'EST5EDT,M3.0.0,M11.1.0'), ('週6', 'EST5EDT,M3.6.0,M11.1.0'), ('曜日7', 'EST5EDT,M3.2.7,M11.1.0'),
+             ('right/Asia/Tokyo', 'right/Asia/Tokyo'), ('right/UTC', 'right/UTC'),
+             ('right/America/New_York', 'right/America/New_York'), ('../を含む', '../zoneinfo/Asia/Tokyo'),
+             ('絶対', '/usr/share/zoneinfo/Asia/Tokyo'), ('フォルダ', 'Asia'))
+    for label, value in zones:
+        add(f'TZ[{label}]', env={'TZ': value})
+    for name in ('Tokyo', 'cut', 'magic', 'empty', 'footer', 'nofooter', 'badfooter', 'dst', 'secret', 'none'):
+        add(f'TZのファイル[{name}]', env={'TZ': f'@R/tz/{name}'}, setup=layout(after=zone_files))
+        add(f'TZDIR[{name}]', env={'TZ': name, 'TZDIR': '@R/tz'}, setup=layout(after=zone_files))
+    add('TZDIRだけ', env={'TZDIR': '@R/tz'}, setup=layout(after=zone_files))
+    add('TZDIRが空', env={'TZ': 'Asia/Tokyo', 'TZDIR': ''})
+    add('TZDIRが無い', env={'TZ': 'Asia/Tokyo', 'TZDIR': '@R/none'})
+    # 型が 0 個のファイル(2026-12-25 の時刻帯の決定): 失敗する偽の date を使う旧版と、そのファイルを渡した Rust を比べる。
+    add('TZのファイル[型が0個]', setup=layout(after=lambda root: (zone_files(root), failing_date(root))),
+        legacy_env={'PATH': '@R/broken:@OBS:/usr/bin:/bin'}, rust_env={'TZ': '@R/tz/zero'})
+    for name, value in (('LC_ALL', 'xx_YY.UTF-8'), ('LANG', 'xx_YY.UTF-8'), ('LC_ALL', 'C'), ('LC_ALL', 'a/b')):
+        add(f'{name}[{value}]', env={name: value})
+        add(f'{name}[{value}]-model', D + ['--model', 'm'], env={name: value})
+        add(f'{name}[{value}]-長いプロンプト', env={name: value}, setup=layout(prompt=LONG))
+    add('PWDがsymlink', env={'PWD': '@R/wl'}, setup=layout(links={'wl': '@R/work'}))
+    return cases
+
+
+def failing_date(root):
+    (root / 'broken').mkdir()
+    (root / 'broken/date').write_text('#!/bin/sh\nexit 1\n')
+    (root / 'broken/date').chmod(0o755)
+
+
+def group_length():
+    cases = [conditions('プロンプトの長さ', '8-R4X2', expect=expect_too_long,
+                        setup=layout(prompt=LONG, after=fake_codex))]
+    add = lambda label, args=D, **kw: cases.append(Case('プロンプトの長さ', label, args, **kw))  # noqa: E731
+    for size in (99999, 100000, 100001, 300000):
+        add(f'{size}', setup=layout(prompt=b'a' * size))
+        add(f'{size}-境界', VALID, setup=layout(prompt=b'a' * size))
+        add(f'{size}-空白', setup=layout(prompt=b' \n' * ((size - 1) // 2) + b'x' * (size - (size - 1) // 2 * 2)))
+    add('100001-NULを含む', setup=layout(prompt=b'a\0' * 50000 + b'b'))
+    add('100001-相対', with_args('p2.md'), setup=layout(files={'work/p2.md': LONG}))
+    add('100001-model', D + ['--model', 'm'], setup=layout(prompt=LONG))
+    add('100001-codexなし', setup=layout(prompt=LONG), codex=False)
+    return cases
+
+
+def group_judge():
+    cases = []
+    add = lambda label, env=None, args=D, **kw: cases.append(Case('判定', label, args, env=env, **kw))  # noqa: E731
+    add('codexが無い', codex=False)
+    add('codexが無い-境界の起動', args=VALID, codex=False)
+    add('codexが無い-model', args=D + ['--model', 'm'], codex=False)
+    paths = '@R/fake:@OBS:/usr/bin:/bin'
+    for label, kw in (('実行権限なし', {'files': {'fake/codex': b'x'}}), ('フォルダ', {'dirs': ('fake/codex',)}),
+                      ('先の無いsymlink', {'links': {'fake/codex': '@R/none'}}), ('symlink', {'links': {'fake/codex': '@R/p.md'}}),
+                      ('FIFO', {'dirs': ('fake',), 'fifos': ('fake/codex',)})):
+        add(f'codexが{label}', {'PATH': paths}, setup=layout(**kw), codex=False)
+    add('codexのフォルダに入れない', {'PATH': paths}, codex=False,
+        setup=layout(files={'fake/codex': b'x'}, modes={'fake/codex': 0o755, 'fake': 0o600}))
+    script = b'#!/bin/sh\nexit 0\n'
+    add('PATHの要素が~', {'PATH': '~/b:@OBS:/usr/bin:/bin'}, codex=False,
+        setup=layout(files={'home/b/codex': script}, modes={'home/b/codex': 0o755}))
+    add('PATHの要素が~だけ', {'PATH': '~:@OBS:/usr/bin:/bin'}, codex=False,
+        setup=layout(files={'home/codex': script}, modes={'home/codex': 0o755}))
+    add('PATHの要素が~でHOMEなし', {'PATH': '~/b:@OBS:/usr/bin:/bin', 'HOME': None, 'XDG_STATE_HOME': '@R/s'}, codex=False,
+        setup=layout(files={'home/b/codex': script}, modes={'home/b/codex': 0o755}))
+    local = layout(files={'work/codex': script, 'work/b/codex': script}, modes={'work/codex': 0o755, 'work/b/codex': 0o755})
+    for label, value in (('空の要素', '@OBS::/usr/bin:/bin'), ('先頭が空', ':@OBS:/usr/bin:/bin'), ('末尾が空', '@OBS:/usr/bin:/bin:'),
+                         ('相対', 'b:@OBS:/usr/bin:/bin'), ('.', '.:@OBS:/usr/bin:/bin'), ('相対の..', '../work/b:@OBS:/usr/bin:/bin')):
+        add(f'PATHの要素が{label}', {'PATH': value}, setup=local, codex=False)
+    add('PATHなし', {'PATH': None}, codex=False)
+    add('PATHが無いフォルダ', {'PATH': '@R/none:/usr/bin:/bin'}, codex=False)
+    for names in (('CLAUDECODE',), ('CODEX_SANDBOX',), ('CURSOR_AGENT',), ('CLAUDECODE', 'CURSOR_AGENT'),
+                  ('CLAUDECODE', 'CODEX_SANDBOX'), ('CODEX_SANDBOX', 'CURSOR_AGENT'),
+                  ('CLAUDECODE', 'CODEX_SANDBOX', 'CURSOR_AGENT')):
+        add('+'.join(names), {name: '1' for name in names})
+    add('指標が空', {'CLAUDECODE': '', 'CODEX_SANDBOX': '', 'CURSOR_AGENT': ''})
+    add('境界とCLAUDECODE', {'CLAUDECODE': '1'}, args=VALID)
+    for label, value in (('claude', 'claude'), ('codex', 'codex'), ('空', ''), ('複数行', 'claude\ncursor-agent'),
+                         ('後ろにcodex', 'claude\ncodex'), ('空の行', '\n\nclaude\n\ngemini\n\n'), ('空の行の後にcodex', 'a\n\ncodex\nb'),
+                         ('後ろの空白', 'codex '), ('前の空白', ' codex'), ('改行だけ', '\n\n'), ('大文字', 'Codex'),
+                         ('逆斜線', 'a\\nb'), ('空白を含む', 'my cli'), ('é', 'é')):
+        add(f'HOST_CLI[{label}]', {'DEV_WORKFLOW_HOST_CLI': value})
+        add(f'HOST_CLI[{label}]-CODEX_SANDBOX', {'DEV_WORKFLOW_HOST_CLI': value, 'CODEX_SANDBOX': '1'})
+    return cases
+
+
+def move(source, target):
+    return lambda root: os.rename(root / source, root / target)
+
+
+def swapped(*actions):
+    def run(root):
+        for action in actions:
+            action(root)
+    return run
+
+
+def link(name, target):
+    return lambda root: os.symlink(expand(target, root), root / name)
+
+
+def write(name, data=b'x\n'):
+    return lambda root: (root / name).write_bytes(data)
+
+
+def folder(name):
+    return lambda root: (root / name).mkdir()
+
+
+def fifo(name):
+    return lambda root: os.mkfifo(root / name)
+
+
+def mode_of(name, mode):
+    return lambda root: os.chmod(root / name, mode)
+
+
+def remove_file(name):
+    return lambda root: os.unlink(root / name)
+
+
+def remove_folder(name):
+    return lambda root: os.rmdir(root / name)
+
+
+def remove_tree(name):
+    return lambda root: shutil.rmtree(root / name)
+
+
+def expect_lost_cwd(code, *names):
+    """getcwd の失敗の文が、旧版と Rust のどちらでも `names` の順に出たか(前提の確かめ)。`code` は終了値。"""
+    text = b': error retrieving current directory: getcwd: cannot access parent directories: No such file or directory'
+
+    def check(side, root, legacy):
+        lines = [line for line in side.stderr.split(b'\n') if b'error retrieving current directory' in line]
+        out = [] if lines == [name + text for name in names] else [f'getcwd の失敗の文が違う: {lines!r}']
+        if code is not None and side.returncode != code:
+            out.append(f'終了値が {code} でない: {side.returncode}')
+        return out
+    return check
+
+
+def state_dir_of(root, base='home/.local/state/dev-workflow'):
+    """止めている間の保護領域(1 つだけある)。"""
+    found = [p for p in (root / base).iterdir() if p.name.startswith('implement-')]
+    if len(found) != 1:
+        raise AssertionError(f'保護領域が 1 つでない: {found}')
+    return found[0]
+
+
+STATE_BASE = 'home/.local/state/dev-workflow'
+
+
+def fill_state(root):
+    """保護領域の中に物を置く(読めないフォルダ・外を指す symlink)。"""
+    state = state_dir_of(root)
+    (state / 'a/b').mkdir(parents=True)
+    (state / 'a/b/f').write_bytes(b'x')
+    os.symlink(root / 'home', state / 'l')
+    os.symlink(root / 'p.md', state / 'a/m')
+
+
+def lock_state(root):
+    """保護領域の中に、消せない物を作る(書けないフォルダの中のファイル)。"""
+    state = state_dir_of(root)
+    (state / 'k').mkdir()
+    (state / 'k/f').write_bytes(b'x')
+    os.chmod(state / 'k', 0o555)
+
+
+def state_to_link(root):
+    """保護領域を改名し、元の名前に外のフォルダを指す symlink を置く(symlink だけが消え、外は消えない)。"""
+    state = state_dir_of(root)
+    state.rename(root / 'moved')
+    os.symlink(root / 'out', state)
+
+
+PARENT_TO_FILE = swapped(move(STATE_BASE, 'home/moved'), write(STATE_BASE))
+
+
+LONG_NAME = 'x' * 200
+
+
+def long_place(place, total):
+    """`place` の下に、実体のパスがちょうど `total` バイトのフォルダを作り、2 段の短いリンク(`half`・`rest`)で着けるようにする。
+    根のパスの長さに依らず、同じ長さになる。値は、いちばん下へ着く `place` からの相対のパス。"""
+    room = total - len(os.fsencode(place))
+    names = []
+    while room > 0:
+        # 残りが 1 バイトだと、`/` だけで名前が無くなる。
+        size = min(len(LONG_NAME), room - 1 if room - 1 <= len(LONG_NAME) else room - 3)
+        names.append(LONG_NAME[:size])
+        room -= size + 1
+    place.mkdir()
+    folder = os.open(place, os.O_RDONLY)
+    for name in names:
+        os.mkdir(name, dir_fd=folder)
+        inner = os.open(name, os.O_RDONLY, dir_fd=folder)
+        os.close(folder)
+        folder = inner
+    os.close(folder)
+    head = len(names) // 2
+    os.symlink(place.joinpath(*names[:head]), place / 'half')
+    os.symlink('/'.join(names[head:]), place / 'half/rest')
+    return 'half/rest'
+
+
+def long_layout(total=5000, files=(), modes=None, after=None, **kw):
+    """`@R/s` が、`@R/deep` の下の長いフォルダを指す。files はその中に置く。"""
+    def build(root):
+        os.symlink('deep/' + long_place(root / 'deep', total), root / 's')
+        for name in files:
+            (root / 's' / name).parent.mkdir(exist_ok=True)
+            (root / 's' / name).write_bytes(b'long\n')
+        if after:
+            after(root)
+        for name, mode in (modes or {}).items():
+            os.chmod(root / name, mode)
+    return layout(after=build, **kw)
+
+
+LONG_REASON = 'パスの長さの上限が違う(Linux は 4096 バイト、Mac は 1024 バイト)'
+
+
+def expect_code(code, *texts):
+    """終了値が code で、stderr に texts が入る(前提の確かめ)。"""
+    def check(side, root, legacy):
+        out = [] if side.returncode == code else [f'終了値が {code} でない: {side.returncode} {side.stderr[-300:]!r}']
+        return out + [f'stderr に無い: {text}' for text in texts if text.encode() not in side.stderr]
+    return check
+
+
+def group_long_paths():
+    """実体のパスが kernel の答える長さ(4095 バイト)を超えるフォルダ。旧版は、glibc の `getcwd` の続きで値を得る。"""
+    cases = []
+    def add(label, args=D, setup=None, **kw):
+        cases.append(Case('長いパス', label, args, setup=setup or long_layout(), mac_reason=LONG_REASON, **kw))
+    # (a) `--cwd` の先が長い。
+    for total in (4094, 4095, 4096, 4097, 5000):
+        add(f'相対の--cwd[{total}]', with_args(cwd='../s'), setup=long_layout(total))
+        add(f'起動時のcwd[{total}]', cwd='s', setup=long_layout(total))
+    add('絶対の--cwd', with_args(cwd='@R/s'))
+    add('相対の--cwd-境界', with_args(cwd='../s')[:-1])
+    add('相対の--cwd-親が読めない', with_args(cwd='../s'), setup=long_layout(modes={'deep': 0o311}))
+    add('相対の--cwd-親が検索できない', with_args(cwd='../s'), setup=long_layout(modes={'deep': 0o600}))
+    add('相対の--cwdの中の候補', with_args(cwd='../s'), env={'XDG_STATE_HOME': '@R/s/state'})
+    add('相対の--cwdの中のログ', with_args(cwd='../s') + ['--log-file', '../s/l/x.md'])
+    add('相対の--cwdの中のログ-絶対', with_args(cwd='../s') + ['--log-file', '@R/s/l/x.md'])
+    # (b) プロンプトの置き場が長い。`/.dockerenv` は、基準の容器に在る空のファイル(実体が解けないと、そちらを読む)。
+    for name in ('p2.md', '.dockerenv'):
+        add(f'相対のプロンプト[{name}]', with_args(f'../s/{name}'), setup=long_layout(files=(name,)),
+            expect=expect_code(20, 'File name too long'))
+        # 868 行まで進むように、ログは起動時の cwd の外に置く。
+        add(f'相対のプロンプト[{name}]-起動時のcwdが長い', with_args(name) + ['--log-file', '@R/out/x.md'], cwd='s',
+            env={'PWD': '@R/s'}, setup=long_layout(files=(name,)), expect=expect_code(20, 'File name too long'))
+        add(f'相対のプロンプト[{name}]-親が読めない', with_args(f'../s/{name}'),
+            setup=long_layout(files=(name,), modes={'deep': 0o311}))
+    add('絶対のプロンプト', with_args('@R/s/p2.md'), setup=long_layout(files=('p2.md',)))
+    # (c) 起動時の cwd が長い。
+    for label, env in (('PWDなし', {}), ('PWDがリンク', {'PWD': '@R/s'}), ('PWDが違う', {'PWD': '@R/home'})):
+        kw = {'cwd': 's', 'env': env}
+        add(f'起動時のcwd-{label}-境界', VALID, **kw)
+        add(f'起動時のcwd-{label}-置き場あり', setup=long_layout(files=('.claude/x',)), **kw)
+        add(f'起動時のcwd-{label}---cwdが.', with_args(cwd='.'), **kw)
+        add(f'起動時のcwd-{label}---cwdが..', with_args(cwd='..'), **kw)
+        add(f'起動時のcwd-{label}-ログが中', D + ['--log-file', 'l/x.md'], **kw)
+        add(f'起動時のcwd-{label}-ログが中-階層なし', D + ['--log-file', 'x.md'], **kw)
+        add(f'起動時のcwd-{label}-ログがリンクの中', D + ['--log-file', '@R/s/l/x.md'], **kw)
+        add(f'起動時のcwd-{label}-ログが--cwdの中', D + ['--log-file', '@R/work/l/x.md'], **kw)
+        add(f'起動時のcwd-{label}-ログが外', D + ['--log-file', '@R/out/l/x.md'], **kw)
+        add(f'起動時のcwd-{label}-ログが外-境界', VALID + ['--log-file', '@R/out/l/x.md'], **kw)
+        add(f'起動時のcwd-{label}-grep起動', ['--runner', 'codex', '--prompt-file', '-v', '--cwd', '.'],
+            setup=long_layout(files=('-v',)), stdin=b'x\n', **kw)
+        add(f'起動時のcwd-{label}-usage', ['--runner'], **kw)
+        rel = {**env, 'XDG_STATE_HOME': 'rel'}
+        add(f'起動時のcwd-{label}-相対のXDG', cwd='s', env=rel)
+        add(f'起動時のcwd-{label}-相対のXDG-ログが外', D + ['--log-file', '@R/out/x.md'], cwd='s', env=rel)
+    for label, env in (('PWDなし', {}), ('PWDがリンク', {'PWD': '@R/s'})):
+        # 起動の包みが cwd に入った後に、上のフォルダを 0000 にする。PWD の字でも、親からも、たどれない。
+        add(f'起動時のcwd-{label}-親が0000', cwd='s', env=env, seal='deep')
+        add(f'起動時のcwd-{label}-親が0000---cwdが.', with_args(cwd='.'), cwd='s', env=env, seal='deep')
+        add(f'起動時のcwd-{label}-親が読めない', cwd='s', env=env, setup=long_layout(modes={'deep': 0o311}))
+    return cases
+
+
+def group_swaps():
+    cases = [
+        conditions('差し替え', '5-R4X2', expect=expect_reviews_link,
+                   setup=layout(dirs=('out',), links={'.claude/reviews': '@R/out'}, after=fake_codex)),
+        conditions('差し替え', '6-R4X2', expect=expect_not_regular, stop=('open-before', None),
+                   swap=link(FIRST_LOG_AT_ROOT, '/dev/null')),
+    ]
+    add = lambda label, point, swap, args=D, **kw: cases.append(  # noqa: E731
+        Case('差し替え', f'{point}[{label}]', args, stop=(point, None), swap=swap, **kw))
+    out = {'setup': layout(dirs=('out',))}
+    both = {'setup': layout(dirs=('out', REVIEWS))}
+    local = 'home/.local'
+    add('候補の親がsymlink', 'mkdir-before', link(local, '@R/out'), **out)
+    add('候補の親が--cwdの下', 'mkdir-before', link(local, '@R/work'))
+    add('候補の親がファイル', 'mkdir-before', write(local))
+    add('2つ目の候補の前', 'mkdir-before:2', link(local, '@R/out'), env={'XDG_STATE_HOME': '@R/p.md'}, **out)
+    add('候補の親を書けなく', 'mktemp-before', mode_of(STATE_BASE, 0o555))
+    add('候補を消す', 'mktemp-before', remove_folder(STATE_BASE))
+    add('候補をsymlinkへ', 'mktemp-before', swapped(move(STATE_BASE, 'home/moved'), link(STATE_BASE, '@R/out')), **out)
+    for name, value in (('LC_ALL', 'C.UTF-8'), ('LC_ALL', 'xx_YY')):
+        add(f'候補の親を書けなく-{value}', 'mktemp-before', mode_of(STATE_BASE, 0o555), env={name: value})
+    for nth, place in ((1, 'work/.claude'), (2, REVIEWS)):
+        point = f'pin-mkdir-before:{nth}'
+        add('symlinkを置く', point, link(place, '@R/out'), **out)
+        add('先の無いsymlinkを置く', point, link(place, '@R/none'))
+        add('ファイルを置く', point, write(place))
+        add('フォルダを置く', point, folder(place))
+        add('親を書けなく', point, mode_of(os.path.dirname(place), 0o555))
+    add('ファイルを置く--log-file', 'pin-mkdir-before:2', write('work/a/b'), D + ['--log-file', 'a/b/c.md'])
+    add('symlinkを置く--log-file', 'pin-mkdir-before', link('work/a', '@R/out'), D + ['--log-file', 'a/b/c.md'], **out)
+    outside = D + ['--log-file', '@R/o/l/x.md']
+    add('ファイル', 'outside-mkdir-before', write('o'), outside)
+    add('symlink', 'outside-mkdir-before', link('o', '@R/out'), outside, **out)
+    add('入れないフォルダ', 'outside-mkdir-before', swapped(folder('o'), mode_of('o', 0o000)), outside)
+    # pin-cd-before: 1 回目は基点、2 回目は .claude、3 回目は reviews。
+    add('基点を消す', 'pin-cd-before:1', move('work', 'work2'))
+    add('基点をsymlinkへ', 'pin-cd-before:1', swapped(move('work', 'work2'), link('work', '@R/work2')))
+    add('基点を別の物へ', 'pin-cd-before:1', swapped(move('work', 'work2'), link('work', '@R/out')), **out)
+    add('基点に入れなく', 'pin-cd-before:1', mode_of('work', 0o600))
+    for nth, place in ((2, 'work/.claude'), (3, REVIEWS)):
+        point = f'pin-cd-before:{nth}'
+        add('消す', point, remove_folder(place) if nth == 3 else move(place, 'work/gone'), **both)
+        add('外のsymlinkへ', point, swapped(move(place, 'work/moved'), link(place, '@R/out')), **both)
+        add('元を指すsymlinkへ', point, swapped(move(place, 'work/moved'), link(place, '@R/work/moved')), **both)
+        add('入れなく', point, mode_of(place, 0o444), **both)
+        add('読めなく', point, mode_of(place, 0o333), **both)
+        add('ファイルへ', point, swapped(move(place, 'work/moved'), write(place)), **both)
+    for nth, place in ((1, 'work'), (2, 'work/.claude'), (3, REVIEWS)):
+        point = f'pin-pwd-before:{nth}'
+        add('改名してsymlink', point, swapped(move(place, 'moved'), link(place, '@R/moved')), **both)
+        add('改名して外のsymlink', point, swapped(move(place, 'moved'), link(place, '@R/out')), **both)
+        add('改名だけ', point, move(place, 'moved'), **both)
+        add('改名して別のフォルダ', point, swapped(move(place, 'moved'), folder(place)), **both)
+    one = FIRST_LOG
+    add('通常ファイル', 'open-before', write(one, b'keep\n'))
+    add('先の無いsymlink', 'open-before', link(one, '@R/out/none'), **out)
+    add('外のファイルのsymlink', 'open-before', link(one, '@R/p.md'))
+    add('/dev/nullのsymlink', 'open-before', link(one, '/dev/null'))
+    add('フォルダ', 'open-before', folder(one))
+    add('置き場を書けなく', 'open-before', mode_of(REVIEWS, 0o555))
+    add('置き場を改名', 'open-before', move(REVIEWS, 'moved'))
+    add('置き場を改名してsymlink', 'open-before', swapped(move(REVIEWS, 'moved'), link(REVIEWS, '@R/out')), **out)
+    add('読み手のいるFIFO', 'open-before', fifo(one), waits='reader')
+    named = D + ['--log-file', 'l/x.md']
+    add('--log-fileに通常ファイル', 'open-before', write('work/l/x.md'), named)
+    add('--log-fileに先の無いsymlink', 'open-before', link('work/l/x.md', '@R/none'), named)
+    add('--log-fileに/dev/null', 'open-before', link('work/l/x.md', '/dev/null'), named)
+    add('--log-fileの置き場を書けなく', 'open-before', mode_of('work/l', 0o555), named)
+    add('--log-file-外に通常ファイル', 'open-before', write('o/l/x.md'), outside)
+    add('--log-file-外の置き場をsymlinkへ', 'open-before', swapped(move('o/l', 'moved'), link('o/l', '@R/out')), outside, **out)
+    add('--log-file-外の置き場を消す', 'open-before', remove_folder('o/l'), outside)
+    # 起動時の cwd の改名(861・862 行)。
+    add('cwdを改名', 'open-before', move('work', 'work2'))
+    add('cwdを改名して別のフォルダ', 'open-before', swapped(move('work', 'work2'), folder('work')))
+    add('cwdを改名して別のフォルダ-長いプロンプト', 'open-before', swapped(move('work', 'work2'), folder('work')),
+        setup=layout(prompt=LONG))
+    add('cwdを改名して先を指すsymlink', 'open-before', swapped(move('work', 'work2'), link('work', '@R/work2')))
+    add('cwdを改名して外を指すsymlink', 'open-before', swapped(move('work', 'work2'), link('work', '@R/out')), **out)
+    add('cwdを改名-外のログ', 'open-before', move('work', 'work2'), outside)
+    add('cwdに入れなく', 'open-before', mode_of('work', 0o600))
+    # 868 行: フォルダを消して cd を失敗させる。
+    sub = with_args('sub/p2.md')
+    subs = layout(files={'work/sub/p2.md': b'x\n'})
+    add('プロンプトのフォルダを改名', 'prompt-dirname', move('work/sub', 'work/gone'), sub, setup=subs)
+    add('プロンプトのフォルダに入れなく', 'prompt-dirname', mode_of('work/sub', 0o600), sub, setup=subs)
+    add('プロンプトのフォルダを改名-LC_ALL', 'prompt-dirname', move('work/sub', 'work/gone'), sub, setup=subs,
+        env={'LC_ALL': 'xx_YY'})
+    # 起動時の cwd を消した後の getcwd の失敗の文(708 行の `real_dir`・862 行・868 行)。861 行の `cd` の文は、字面を
+    # 整えられないのに絶対のパスで移れたときだけ出るので、止め所では起こせない。
+    add('cwdを消す-相対の--cwd', 'dirname', remove_tree('work'), with_args(P, '.', '--log-file', 'l/x.md'),
+        expect=expect_lost_cwd(20, b'pwd'), mac_reason='bash 自身の行が出る(文は基準の bash 5.2.21 で決まる)')
+    add('cwdを消す', 'prompt-dirname', remove_tree('work'), with_args('p2.md', '@R/other'),
+        setup=layout(files={'work/p2.md': b'x\n'}, dirs=('other',)), expect=expect_lost_cwd(None, b'cd', b'pwd'))
+    add('cwdを消す-PWDが/proc', 'open-before', remove_tree('work'), with_args(P, '@R/other', '--log-file', '@R/o/l/x.md'),
+        setup=layout(dirs=('other',)), env={'PWD': '/proc/self/cwd'}, expect=expect_lost_cwd(20, b'pwd', b'pwd'))
+    # date: ログ・プロンプト・保護領域の親の差し替え。後で失敗する起動では NOTE が出る。
+    logs = {'改名': move(one, 'moved.md'), '改名して改名先のsymlink': swapped(move(one, 'moved.md'), link(one, '@R/moved.md')),
+            '改名して別の物のsymlink': swapped(move(one, 'moved.md'), link(one, '@R/p.md')),
+            '改名してハードリンク': swapped(move(one, 'moved.md'), lambda root: os.link(root / 'moved.md', root / one)),
+            '改名して別のファイル': swapped(move(one, 'moved.md'), write(one)), '消す': remove_file(one),
+            '置き場を改名': move(REVIEWS, 'moved')}
+    for label, action in logs.items():
+        add(f'ログを{label}', 'date', action)
+        add(f'ログを{label}-長いプロンプト', 'date', action, setup=layout(prompt=LONG))
+        add(f'ログを{label}-境界', 'date', action, VALID)
+        add(f'ログを{label}-プロンプトも消す', 'date', swapped(action, remove_file('p.md')))
+    add('プロンプトを消す', 'date', remove_file('p.md'))
+    add('プロンプトを消す-境界', 'date', remove_file('p.md'), VALID)
+    add('プロンプトをフォルダへ', 'date', swapped(remove_file('p.md'), folder('p.md')))
+    add('プロンプトを読めなく', 'date', mode_of('p.md', 0o000))
+    add('プロンプトを長く', 'date', write('p.md', LONG))
+    add('プロンプトを空に', 'date', write('p.md', b''))
+    add('codexを消す', 'date', remove_file('obs/bin/codex'))
+    base = 'home/.local/state/dev-workflow'
+    add('保護領域の親を書けなく', 'date', mode_of(base, 0o555))
+    add('保護領域の親を書けなく-長いプロンプト', 'date', mode_of(base, 0o555), setup=layout(prompt=LONG))
+    add('保護領域の親を書けなく-プロンプトも消す', 'date', swapped(mode_of(base, 0o555), remove_file('p.md')))
+    add('保護領域の親に入れなく', 'date', mode_of(base, 0o000))
+    add('保護領域の中に消せない物', 'date', lock_state)
+    add('保護領域の中に消せない物-長いプロンプト', 'date', lock_state, setup=layout(prompt=LONG))
+    add('保護領域の中に消せない物-LC_ALL', 'date', lock_state, env={'LC_ALL': 'xx_YY'})
+    add('保護領域を消す', 'date', lambda root: state_dir_of(root).rmdir())
+    add('保護領域をsymlinkへ', 'date', state_to_link, **out)
+    # 保護領域の途中を通常ファイルへ替える(`rm -rf` の対象が ENOTDIR になる)。
+    add('保護領域の親を通常ファイルへ', 'date', PARENT_TO_FILE, gnu_rm=True)
+    add('保護領域の親を通常ファイルへ-長いプロンプト', 'date', PARENT_TO_FILE, setup=layout(prompt=LONG), gnu_rm=True)
+    add('中に物を置く', 'rm-before', fill_state)
+    add('消せない物を置く', 'rm-before', lock_state)
+    # 相対の XDG_STATE_HOME: 固定したまま終わると、保護領域は起動時の cwd の下に残る。
+    rel = {'XDG_STATE_HOME': 'rel'}
+    other = with_args(cwd='@R/other')
+    relative = dict(env=rel, args=other)
+    more = layout(dirs=('other', 'out', REVIEWS))
+    bare = layout(dirs=('other', 'out'))
+    add('相対のXDG×symlinkを置く', 'pin-mkdir-before:2', link(REVIEWS, '@R/out'), setup=bare, **relative)
+    add('相対のXDG×外のsymlinkへ', 'pin-cd-before:3', swapped(move(REVIEWS, 'moved'), link(REVIEWS, '@R/out')), setup=more, **relative)
+    add('相対のXDG×基点を消す', 'pin-cd-before:1', move('work', 'work2'), setup=more, **relative)
+    add('相対のXDG×改名して外のsymlink', 'pin-pwd-before:2', swapped(move('work/.claude', 'moved'), link('work/.claude', '@R/out')),
+        setup=more, **relative)
+    add('相対のXDG×/dev/null', 'open-before', link(one, '/dev/null'), setup=more, **relative)
+    add('相対のXDG×cwdを改名', 'open-before', move('work', 'work2'), setup=more, **relative)
+    add('相対のXDG×cwdを改名して別のフォルダ', 'open-before', swapped(move('work', 'work2'), folder('work')), setup=more, **relative)
+    add('相対のXDG×cwdを改名して外のsymlink', 'open-before', swapped(move('work', 'work2'), link('work', '@R/out')), setup=more,
+        **relative)
+    return cases
+
+
+def more_signals(add):
+    """止め所の表の信号の地点(715 行から後)× TERM・HUP・INT と、無視・差し替え・stderr の故障との組。"""
+    outside = D + ['--log-file', '@R/o/l/x.md']
+    relative = with_args('p2.md')
+    points = [(p, D, {}) for p in ('chmod', 'mktemp', 'pin-mkdir', 'pin-mkdir:2', 'date', 'wc', 'bin-basename',
+                                   'bin-basename:2', 'rm')]
+    points += [('outside-mkdir', outside, {})]
+    points += [(p, relative, {'setup': layout(files={'work/p2.md': b'x\n'})}) for p in ('prompt-dirname', 'prompt-basename')]
+    add('完了条件7-R4X2', CONDITION_ARGS, cwd='.', env=CONDITION['env'], setup=layout(after=fake_codex), stop=('date', 'TERM'),
+        expect=expect_log_abort)
+    for name in SIGNALS:
+        for point, args, kw in points:
+            add(f'{point}[{name}]', args, stop=(point, name), **kw)
+            add(f'{point}[{name}]-無視', args, stop=(point, name), ignore=(SIGNALS[name],), **kw)
+        add(f'date[{name}]-境界の起動', VALID, stop=('date', name))
+        add(f'date[{name}]-LC_ALL', D, stop=('date', name), env={'LC_ALL': 'xx_YY.UTF-8'})
+        add(f'date[{name}]-model', D + ['--model', 'm'], stop=('date', name))
+        add(f'date[{name}]-ログを消す', D, stop=('date', name), swap=remove_file(FIRST_LOG))
+        add(f'date[{name}]-ログをsymlinkへ', D, stop=('date', name),
+            swap=swapped(move(FIRST_LOG, 'moved.md'), link(FIRST_LOG, '@R/moved.md')))
+        add(f'date[{name}]-消せない物', D, stop=('date', name), swap=lock_state)
+        add(f'date[{name}]-保護領域の親を通常ファイルへ', D, stop=('date', name), swap=PARENT_TO_FILE, gnu_rm=True)
+        # 899 行の `<` が FIFO の書き手を待つ間の信号: 罠は、書き手が来て子が終わってから走る。
+        add(f'date[{name}]-プロンプトのFIFOで待つ', D, stop=('date', name), swap=swapped(remove_file('p.md'), fifo('p.md')),
+            waits='writer')
+        add(f'prompt-dirname[{name}]-stderrclosed', relative, stop=('prompt-dirname', name), stderr='closed',
+            setup=layout(files={'work/p2.md': b'x\n'}))
+        add(f'prompt-dirname[{name}]-stderrclosed-PIPE無視', relative, stop=('prompt-dirname', name), stderr='closed',
+            setup=layout(files={'work/p2.md': b'x\n'}), ignore=(signal.SIGPIPE,))
+        add(f'prompt-dirname[{name}]-消せない物', relative, stop=('prompt-dirname', name), swap=lock_state,
+            setup=layout(files={'work/p2.md': b'x\n'}))
+        add(f'prompt-dirname[{name}]-cdの失敗', with_args('sub/p2.md'), stop=('prompt-dirname', name),
+            swap=move('work/sub', 'work/gone'), setup=layout(files={'work/sub/p2.md': b'x\n'}))
+        add(f'rm[{name}]-長いプロンプト', D, stop=('rm', name), setup=layout(prompt=LONG))
+        for stream in ('devfull', 'closed'):
+            # date より後の地点へは、`NOTE: ログ: …`(875 行)の書き込みの失敗で先に終わるので届かない。
+            for point in ('mktemp', 'pin-mkdir'):
+                add(f'{point}[{name}]-stderr{stream}', D, stop=(point, name), stderr=stream, mac=stream != 'devfull')
+                add(f'{point}[{name}]-stderr{stream}-PIPE無視', D, stop=(point, name), stderr=stream,
+                    ignore=(signal.SIGPIPE,), mac=stream != 'devfull')
+        # 固定の途中の信号 × 相対の XDG_STATE_HOME(保護領域が残る)。
+        add(f'pin-mkdir:2[{name}]-相対のXDG', with_args(cwd='@R/other'), stop=('pin-mkdir:2', name),
+            env={'XDG_STATE_HOME': 'rel'}, setup=layout(dirs=('other',)))
+        add(f'mktemp[{name}]-相対のXDG', with_args(cwd='@R/other'), stop=('mktemp', name),
+            env={'XDG_STATE_HOME': 'rel'}, setup=layout(dirs=('other',)))
+        # 読み手のいない FIFO: open で待っている間の信号。
+        add(f'open-before[{name}]-FIFOで待つ', D, stop=('open-before', name), swap=fifo(FIRST_LOG), waits='signal')
+        add(f'open-before[{name}]-FIFOで待つ-無視', D, stop=('open-before', name), swap=fifo(FIRST_LOG), waits='ignored',
+            ignore=(SIGNALS[name],))
+
+
+def more_faults(add):
+    """715 行から後の書き込みの故障。"""
+    # ログの RLIMIT_FSIZE: 記録の頭の各行と、その後の log_line。k はログの行(0 から)、2 行目は空、3 行目が実行日時。
+    for index in (0, *range(2, 23)):
+        for label, ignore in (('', ()), ('-XFSZ無視', (signal.SIGXFSZ,))):
+            add(f'ログの{index}行目{label}', D, fsize_line=(index, 5), core0=True, ignore=ignore, stderr='pipe', stdout='pipe')
+    add('ログの1行目', D, fsize_line=(1, 0), core0=True, ignore=(signal.SIGXFSZ,), stderr='pipe', stdout='pipe')
+    date = len('- 実行日時: '.encode())
+    for delta in (0, 1, 4, 10, 18, 19):
+        add(f'ログの日時の{delta}バイト', D, fsize_line=(2, date + delta), core0=True, ignore=(signal.SIGXFSZ,), stderr='pipe',
+            stdout='pipe')
+    for delta in (1, 3, 6):
+        add(f'ログの保護領域の名前の{delta}バイト', D, fsize_line=(9, ('state', delta)), core0=True, ignore=(signal.SIGXFSZ,),
+            stderr='pipe', stdout='pipe')
+    add('ログの6行目-境界の起動', VALID, fsize_line=(6, 5), core0=True, ignore=(signal.SIGXFSZ,), stderr='pipe', stdout='pipe')
+    add('ログの6行目-LC_ALL', D, fsize_line=(6, 5), core0=True, ignore=(signal.SIGXFSZ,), stderr='pipe', stdout='pipe',
+        env={'LC_ALL': 'xx_YY'})
+    add('ログの6行目-外の置き場', D + ['--log-file', '@R/o/x.md'], fsize_line=(6, 5), core0=True, ignore=(signal.SIGXFSZ,),
+        stderr='pipe', stdout='pipe')
+    for stream in ('devfull', 'closed'):
+        for suffix, ignore in (('', ()), ('-PIPE無視', (signal.SIGPIPE,))):
+            add(f'868のcdの失敗-stderr{stream}{suffix}', with_args('sub/p2.md'), stop=('prompt-dirname', None), stderr=stream,
+                ignore=ignore, swap=move('work/sub', 'work/gone'), setup=layout(files={'work/sub/p2.md': b'x\n'}),
+                mac=stream != 'devfull')
+            add(f'dry-run-stdout{stream}{suffix}', D, stdout=stream, ignore=ignore, mac=stream != 'devfull')
+            add(f'dry-run-stderr{stream}{suffix}', D, stderr=stream, ignore=ignore, mac=stream != 'devfull')
+            add(f'dry-run-両方{stream}{suffix}', D, stdout=stream, stderr=stream, ignore=ignore, mac=stream != 'devfull')
+            add(f'dry-run-stdout{stream}{suffix}-LC_ALL', D, stdout=stream, ignore=ignore, env={'LC_ALL': 'xx_YY'},
+                mac=stream != 'devfull')
+            add(f'mktemp失敗-stderr{stream}{suffix}', D, stderr=stream, ignore=ignore, stop=('mktemp-before', None),
+                swap=mode_of(STATE_BASE, 0o555), mac=stream != 'devfull')
+            add(f'通常ファイルでない-stderr{stream}{suffix}', D, stderr=stream, ignore=ignore, stop=('open-before', None),
+                swap=link(FIRST_LOG, '/dev/null'), mac=stream != 'devfull')
+            add(f'固定できない-stderr{stream}{suffix}', D, stderr=stream, ignore=ignore, mac=stream != 'devfull',
+                setup=layout(links={REVIEWS: '@R/home'}))
+    # 削除の失敗(150 行)と、それぞれの終わり方。
+    ends = (('dry-run', D, {}, 'date', ()), ('die', D, {'setup': layout(prompt=LONG)}, 'date', ()),
+            ('on_err', D, {}, 'date', (remove_file('p.md'),)), ('fail_usage', D, {}, 'open-before', (link(FIRST_LOG, '/dev/null'),)))
+    for label, args, kw, point, actions in ends:
+        add(f'削除の失敗-{label}', args, stop=(point, None), swap=swapped(lock_state, *actions), **kw)
+    add('削除の失敗-fail_usage-stderrclosed-PIPE無視', D, stop=('open-before', None), stderr='closed',
+        swap=swapped(lock_state, link(FIRST_LOG, '/dev/null')), ignore=(signal.SIGPIPE,))
+    add('削除の失敗-stdoutclosed', D, stdout='closed', stop=('date', None), swap=lock_state)
+    add('削除の失敗-stdoutclosed-PIPE無視', D, stdout='closed', stop=('date', None), swap=lock_state, ignore=(signal.SIGPIPE,))
+    add('削除の失敗-ログの13行目', D, fsize_line=(13, 5), core0=True, stderr='pipe', stdout='pipe', stop=('date', None),
+        swap=lock_state)
+    add('削除の失敗-ログの13行目-XFSZ無視', D, fsize_line=(13, 5), core0=True, stderr='pipe', stdout='pipe', stop=('date', None),
+        swap=lock_state, ignore=(signal.SIGXFSZ,))
+
+
+LOCALES = (('C', {'LC_ALL': 'C'}), ('C.UTF-8', {'LC_ALL': 'C.UTF-8'}), ('ja', {'LC_ALL': 'ja_JP.UTF-8'}),
+           ('ascii-ja', {'LANG': 'C', 'LC_MESSAGES': 'ja_JP.UTF-8'}), ('ja+LANGUAGE=C', {'LANG': 'ja_JP.UTF-8', 'LANGUAGE': 'C'}),
+           ('入っていない', {'LC_ALL': 'xx_YY.UTF-8'}))
+EUC = {'LOCPATH': '@LOC', 'LANG': 'ja_JP.eucJP'}
+
+
+def more_locales(add):
+    """mktemp・rm・cd(868)・<(899)・wc の文。"""
+    for label, env, eucjp in [(*item, False) for item in LOCALES] + [('eucJP', EUC, True)]:
+        kw = {'env': env, 'eucjp': eucjp}
+        add(f'{label}[mktempの失敗]', D, stop=('mktemp-before', None), swap=mode_of(STATE_BASE, 0o555), **kw)
+        add(f'{label}[mktempの失敗-空白と引用符の名]', D, stop=('mktemp-before', None), swap=mode_of("st 'é/dev-workflow", 0o555),
+            env=dict(env, XDG_STATE_HOME="@R/st 'é"), eucjp=eucjp)
+        add(f'{label}[rmの失敗]', D, stop=('date', None), swap=lock_state, **kw)
+        add(f'{label}[rmの失敗-長いプロンプト]', D, stop=('date', None), swap=lock_state, setup=layout(prompt=LONG), **kw)
+        add(f'{label}[wcの失敗]', D, stop=('date', None), swap=swapped(remove_file('p.md'), folder('p.md')), **kw)
+        if label == 'ascii-ja':
+            # bash 自身の行の訳が 1 字ずつ `?` になり、英語の原文へ戻せない。道具の文だけを比べる。
+            continue
+        add(f'{label}[cdの失敗]', with_args('sub/p2.md'), stop=('prompt-dirname', None), swap=move('work/sub', 'work/gone'),
+            setup=layout(files={'work/sub/p2.md': b'x\n'}), **kw)
+        add(f'{label}[cdの失敗-名前]', with_args("q'é/p2.md"), stop=('prompt-dirname', None), swap=move("work/q'é", 'work/gone'),
+            setup=layout(files={"work/q'é/p2.md": b'x\n'}), **kw)
+        add(f'{label}[<の失敗]', D, stop=('date', None), swap=remove_file('p.md'), **kw)
+        add(f'{label}[<の失敗-権限]', D, stop=('date', None), swap=mode_of('p.md', 0o000), **kw)
+        for signal_name in ('TERM', 'INT'):
+            add(f'{label}[868の間の{signal_name}]', with_args('p2.md'), stop=('prompt-dirname', signal_name),
+                setup=layout(files={'work/p2.md': b'x\n'}), **kw)
+        add(f'{label}[861のcdの失敗]', D, stop=('open-before', None), swap=move('work', 'work2'), **kw)
+        add(f'{label}[printfの失敗]', D, stdout='devfull', **kw)
+        add(f'{label}[境界]', VALID, **kw)
+        add(f'{label}[長いプロンプト]', D, setup=layout(prompt=LONG), **kw)
+    scripts = b'#!/bin/sh\nshift 3\nexec "$@"\n'
+
+    def tools(*names, plain=()):
+        return layout(files={f'work/t/{n}': scripts for n in (*names, *plain)}, modes={f'work/t/{n}': 0o755 for n in names})
+    exported = dict(EUC, TIMEOUT_BIN='outer')
+    for label, setup, path in (('既定', None, '@OBS:/usr/bin:/bin'), ('相対の要素', tools('timeout'), 't:@OBS:/usr/bin:/bin'),
+                               ('gtimeoutだけ', gtimeout_only(tools('gtimeout')), '@R/tools:t'),
+                               ('実行権限なしのtimeout', gtimeout_only(tools('gtimeout', plain=('timeout',))), '@R/tools:t'),
+                               ('どちらも無い', gtimeout_only(tools()), '@R/tools'),
+                               ('実行権限なしだけ', gtimeout_only(tools(plain=('timeout', 'gtimeout'))), '@R/tools:t')):
+        add(f'eucJP-TIMEOUT_BIN[{label}]', D, env=dict(exported, PATH=path), setup=setup, eucjp=True)
+        add(f'eucJP-TIMEOUT_BIN[{label}]-相対のプロンプト', with_args('p2.md'), env=dict(exported, PATH=path), eucjp=True,
+            setup=with_file(setup, 'work/p2.md'))
+
+
+def with_file(setup, name):
+    def run(root):
+        (setup or default_layout)(root)
+        (root / name).write_bytes(b'x\n')
+    return run
+
+
+def gtimeout_only(setup):
+    """timeout の無い PATH(@R/tools に、観測用の包みと、旧版が使うほかの道具だけを置く)。"""
+    def run(root):
+        setup(root)
+        (root / 'tools').mkdir()
+        for name in TOOL_NAMES + ('codex',):
+            os.symlink(root / 'obs/bin' / name, root / 'tools' / name)
+        for name in ('tr', 'cut', 'true', 'cat', 'sh'):
+            os.symlink(real_tool(name), root / 'tools' / name)
+    return run
+
+
 GROUPS = (group_arguments, group_runner_model, group_prompt, group_cwd, group_timeouts, group_log_file,
-          group_candidates, group_signals, group_faults, group_startup, group_locale, group_unexpected)
+          group_candidates, group_signals, group_faults, group_startup, group_locale, group_unexpected,
+          group_state_dir, group_default_log, group_named_log, group_dry_run, group_length, group_judge,
+          group_long_paths, group_swaps)
+
+
+GLIBC_ZONES = ('TZのファイル[', 'TZDIR[', 'TZ[right/', 'TZ[不正-', 'TZ[大きな差]', 'TZ[月', 'TZ[週', 'TZ[曜日')
+
+
+def missing_locale(case):
+    """入っていない地域設定の `LC_ALL` で、260・263 行の警告を比べるケース(Mac の「地域設定」の群)。"""
+    return case.group == '地域設定' and case.label.startswith('入っていない[')
+
+
+# 入っていない地域設定の警告(errno の文が付かない形)。bash の版と C ライブラリに依らず、名前だけで決まる。
+LOCALE_WARNING = re.compile(rb'^(?:bash|implement-agent\.sh: line [0-9]+): warning: setlocale: LC_ALL: cannot change locale \([^()]*\)$')
 
 
 def static_mac_reason(case):
     """Mac で流さない理由(ケースの形から決まるもの)。無ければ None。"""
+    if case.mac_reason:
+        return case.mac_reason
     env = case.env or {}
     values = ' '.join(str(v) for v in env.values() if v is not None) + ' '.join(map(str, case.raw_env or ()))
-    if case.group == '地域設定' or 'ja_JP' in values or 'ja' == env.get('LANGUAGE'):
+    if (case.group == '地域設定' and not missing_locale(case)) or 'ja_JP' in values or 'ja' == env.get('LANGUAGE'):
         return '日本語の包みと GNU の地域設定(Mac で用意できない)'
     if case.eucjp or '@LOC' in values:
         return 'localedef で作る地域設定(Mac で用意できない)'
     if 'devfull' in (case.stdout, case.stderr):
         return '/dev/full が無い'
+    if case.fsize_line is not None:
+        return 'ログを RLIMIT_FSIZE で切る位置は根のパスの長さに依る(固定期待と照らせない)'
+    if 'setgid' in case.label or any(f'mode[{mode}]' in case.label for mode in ('2755', '4755')):
+        return 'setgid・setuid の付いたフォルダ(BSD は親の群を継ぎ、GNU の chmod は印を残す)'
+    if case.legacy_env is not None or case.label.startswith(GLIBC_ZONES):
+        return 'glibc に固有の時刻帯(right/・壊れたファイル・不正な書式)'
     if case.fsize is not None:
         return '書き込みの途中で切れる位置は glibc の stdio の溜め方に依る(基準の版)'
     if case.cwd == 'GONE':
         return '起動時に cwd が消えた起動の getcwd の文は glibc に依る(基準の版)'
-    if case.stop and case.stop[0] != 'boundary':
+    if case.stop and case.point in ('grep', 'dirname', 'basename'):
         return '罠の前の信号の時点は基準の bash で測った(基準の版)'
     if case.raw_env is not None:
         return '子の環境の表は基準の bash 5.2.21 で測った(基準の版)'
     if case.group == 'プロンプトのファイル' and any(word in case.label for word in ('NUL', '0x', '全角', '40000')):
         return 'GNU grep の NUL と 8 ビットの字の扱いに依る(Mac は BSD の grep)'
-    if not case.mac:
+    if case.gnu_rm:
+        return '保護領域の途中がフォルダでないとき、GNU の rm -f は成功し、BSD の rm -f は失敗する'
+    if not case.mac and not missing_locale(case):
         return 'GNU の道具の文に依る(Mac は BSD の道具)'
     return None
 
 
-def dynamic_mac_reason(old):
+def dynamic_mac_reason(case, old):
     """Linux の旧版の結果から決まる、Mac で流さない理由(基準の版の文が出るケース)。無ければ None。"""
     for line in normalize_old(old.stderr).split(b'\n'):
+        if missing_locale(case) and LOCALE_WARNING.match(line):
+            continue
         if line.startswith((FIXED_NAME + b': ', b'bash: ', b'shell-init: ', b'job-working-directory: ', b'pwd: ')):
             return 'bash 自身の行が出る(文は基準の bash 5.2.21 で決まる)'
-        if line.startswith((b'dirname: ', b'basename: ')):
+        if line.startswith((b'dirname: ', b'basename: ', b'mktemp: ', b'rm: ', b'wc: ')):
             return 'GNU の道具の文が出る(Mac は BSD の道具)'
     if old.records.get('dirname') and last_value_any(old):
         return 'GNU の道具の文が出る(Mac は BSD の道具)'
@@ -1820,8 +3339,23 @@ def run_tool_stage(root):
 # ---- 流し方 ----
 
 def work_root():
-    base = os.environ.get('R4X1_WORK') or None
-    return Path(tempfile.mkdtemp(prefix='r4x1-', dir=base)).resolve()
+    base = os.environ.get('R4X1_WORK') or os.environ.get('RUNNER_TEMP') or None
+    root = Path(tempfile.mkdtemp(prefix='r4x1-', dir=base)).resolve()
+    try:
+        check_root(root)
+    except AssertionError:
+        root.rmdir()
+        raise
+    return root
+
+
+def check_root(root):
+    """比較の根は `/tmp` と `TMPDIR` の外に置く(旧版が、その下の保護領域の候補を全部飛ばすため)。"""
+    root = Path(root).resolve()
+    for name in ('/tmp', os.environ.get('TMPDIR') or '/tmp'):
+        parent = Path(name).resolve()
+        if root == parent or parent in root.parents:
+            raise AssertionError(f'比較の根 {root} が {name} の下にある(R4X1_WORK で外のフォルダを指定する)')
 
 
 MAC_REASONS = {}
@@ -1837,20 +3371,23 @@ MAC_SCOPE_NAMES = set()
 # 同じ置き換えの規則(compare_sides)で比べる。入れない理由は、Mac の未実施として名前と理由を出す。
 
 ROOT_MARK = b'@ROOT@'
+OUTSIDE_MARK = b'@TMP@'
 OLD_MARK = b'@OLD@'
 
 
 def to_fixed_text(data, root):
-    data = data.replace(str(root).encode(), ROOT_MARK).replace(str(OLD).encode(), OLD_MARK)
+    data = (data.replace(str(root).encode(), ROOT_MARK).replace(os.fsencode(outside_of(root)), OUTSIDE_MARK)
+            .replace(str(OLD).encode(), OLD_MARK))
     return data.decode('utf-8', 'surrogateescape')
 
 
 def from_fixed_text(text, root):
     data = text.encode('utf-8', 'surrogateescape')
-    return data.replace(ROOT_MARK, str(root).encode()).replace(OLD_MARK, str(OLD).encode())
+    return (data.replace(ROOT_MARK, str(root).encode()).replace(OUTSIDE_MARK, os.fsencode(outside_of(root)))
+            .replace(OLD_MARK, str(OLD).encode()))
 
 
-FIXED_TOOLS = ('grep', 'dirname', 'basename', 'mkdir')
+FIXED_TOOLS = ('grep', 'dirname', 'basename')
 
 
 def mac_fixed_entry(case, root, old):
@@ -1862,7 +3399,7 @@ def mac_fixed_entry(case, root, old):
     結果を決めている。`//` で始まる値は処理系が決める)。"""
     if old.timed_out:
         return '旧版が時間切れになった'
-    unknown = sorted(set(old.records) - set(FIXED_TOOLS))
+    unknown = sorted(set(old.records) - set(TOOL_NAMES) - {'codex'})
     if unknown:
         return f'旧版が {"・".join(unknown)} を起動した(この区間では起きない形)'
     prompt = last_value(case.args, b'--prompt-file') or b''
@@ -1874,10 +3411,13 @@ def mac_fixed_entry(case, root, old):
             value = record['argv'][1] if len(record['argv']) > 1 else b''
             if value.startswith((b'-', b'//')):
                 return f'{tool} の値が - か // で始まる(GNU と Mac の BSD の {tool} で結果が違いうる)'
-    if old.tree != old.initial:
-        return '旧版がファイルを変えた(この区間では起きない形)'
     if needs_reference(case, old):
         return '途中で切れる出力の期待に、故障の無い旧版の結果が要る'
+    if old.masked.problems:
+        return f'旧版の結果を伏せられない: {old.masked.problems[:2]}'
+    before, after = old.masked.initial, old.masked.tree
+    changes = {key: list(after[key]) if key in after else None
+               for key in sorted(set(before) | set(after)) if before.get(key) != after.get(key)}
     for data in (old.stdout, old.stderr):
         if ERRNO_TEXT.search(data):
             return 'C ライブラリの errno の文が出る(glibc と Mac の libSystem で文が違いうる)'
@@ -1889,23 +3429,38 @@ def mac_fixed_entry(case, root, old):
                 'argv': [to_fixed_text(a, root) for a in record['argv']],
                 'parent': 'old' if int(record.get('ppid', b'0')) == old.pid else 'other'})
     return {'returncode': code if code >= 0 else signal.Signals(-code).name,
-            'stdout': to_fixed_text(old.stdout, root), 'stderr': to_fixed_text(old.stderr, root),
-            'records': records, 'marks': list(old.marks)}
+            'stdout': to_fixed_text(old.masked.stdout, root), 'stderr': to_fixed_text(old.masked.stderr, root),
+            'records': records, 'marks': list(old.marks), 'boundary': old.at_boundary, 'tree': changes}
 
 
 FIXED_PID = 1   # 固定期待から作る旧版の側の pid(記録の親が旧版かを、この値で表す)
 
 
 def side_from_fixed(entry, root, rust):
-    """固定期待から旧版の側を作る。旧版はファイルを変えない(固定期待に入れる条件)ので、木は Rust の起動前と同じ。"""
+    """固定期待から旧版の側を作る。木は、Rust の起動前の木に、旧版が変えたエントリ(伏せた後の値)を当てたもの。
+
+    symlink は旧版も Rust も作らず、比較器だけが作る。その mode は機械で違うので、固定期待の値(Linux の 0777)を、
+    この機械で比較器が作る symlink の mode に替える。比べるのは今までどおり mode も含む。"""
     code = entry['returncode']
     code = code if isinstance(code, int) else -int(getattr(signal, code))
     records = {tool: [{'argv': [from_fixed_text(a, root) for a in item['argv']],
                        'ppid': str(FIXED_PID if item['parent'] == 'old' else 0).encode(), 'pid': b'0'}
                       for item in items]
                for tool, items in entry['records'].items()}
-    return Side(code, from_fixed_text(entry['stdout'], root), from_fixed_text(entry['stderr'], root),
-                dict(rust.initial), records, list(entry['marks']), FIXED_PID, False, dict(rust.initial))
+    tree = dict(rust.masked.initial)
+    for key, value in entry['tree'].items():
+        if value is None:
+            tree.pop(key, None)
+        else:
+            kind, mode, content = value
+            if kind == 'symlink':
+                if mode != FIXED_LINK_MODE:
+                    raise Mismatch(f'Mac の固定期待の symlink の mode が 0777 でない: {key} が {mode:04o}')
+                mode = made_link_mode()
+            tree[key] = (kind, mode, content)
+    out, err = (from_fixed_text(entry[name], root) for name in ('stdout', 'stderr'))
+    masked = Masked(out, err, tree, dict(rust.masked.initial), None, [], [])
+    return Side(code, out, err, {}, records, list(entry['marks']), FIXED_PID, False, {}, entry['boundary'], masked=masked)
 
 
 def mac_fixed_now(names):
@@ -1959,15 +3514,13 @@ def run_mac_fixed(cases, root, jobs):
             rust = run_side(case, base, legacy=False)
             old = side_from_fixed(entries[case.name], base, rust)
             found = compare_sides(case, base, old, rust)
-            hit = rust.returncode == BOUNDARY
+            hit = rust.at_boundary
         except Mismatch as error:
             found, hit = [str(error)], False
         except Exception:  # noqa: BLE001  比較器の誤りもケースの不合格として出す
             found, hit = [f'比較器の例外: {traceback.format_exc()[-1500:]}'], False
         finally:
-            if base.exists():
-                make_writable(base)
-                shutil.rmtree(base, ignore_errors=True)
+            remove_root(base)
         with lock:
             results[case.name] = found
             if hit:
@@ -1996,7 +3549,7 @@ def run_cases(cases, root, jobs):
             found += problems
             hit = hit or boundary
             # 回ごとに集め、最初の空でない値を採る。
-            reason = reason or static_mac_reason(case) or (dynamic_mac_reason(sides[0]) if sides else None)
+            reason = reason or static_mac_reason(case) or (dynamic_mac_reason(case, sides[0]) if sides else None)
             if entry is None and case.name in MAC_SCOPE_NAMES:
                 entry = mac_fixed_entry(case, case_root, sides[0]) if sides else '旧版の結果を取れない'
         with lock:
@@ -2038,8 +3591,9 @@ def main(argv=None):
         print(f'{PREFIX}: Mac の経路の模擬(R4X1_SIMULATE_MAC=1)です。bash 4.0 以上が無い Mac として流します。'
               'Linux の合格でも、Mac の実機の確認でもありません', flush=True)
     if sys.version_info[:2] != (3, 10) or os.geteuid() == 0:
-        raise ValueError('R4X-1 の比較は Python 3.10 系・root 以外で実行してください')
+        raise ValueError('R4X-1・R4X-2 の比較は Python 3.10 系・root 以外で実行してください')
     FIXTURE = fixture_path(args.fixture)
+    os.umask(0o022)   # ケースの配置と起動の mode を機械の設定に依らせない
     scope = args.scope or ('full' if LINUX else 'mac')
     # 比較の入力に使わない環境変数は、ケースの環境を一から作るので渡らない。受け継いだ環境にあった名前を記録する。
     names, prefixes = excluded_env()
@@ -2060,6 +3614,7 @@ def main(argv=None):
             if domain not in pack:
                 raise AssertionError(f'日本語の翻訳ファイル {domain}.mo が無い(language-pack-ja を入れる)')
         print(f'{PREFIX}: 日本語の翻訳ファイル: {pack}', flush=True)
+        print(f'{PREFIX}: 時刻帯のデータの版: {zone_versions()}', flush=True)
         for item in full_requirements():
             problems.append(f'範囲 full の要件: {item}')
     pattern, soft, hard = core_state()
@@ -2142,14 +3697,15 @@ def main(argv=None):
             problems += found
             print(f'{PREFIX}: 時間: 道具の固定期待 {time.monotonic() - stage:.1f} 秒', flush=True)
             for label, run in (('起動時に閉じた fd', lambda: run_closed_stage(root)),
-                               ('止め所の揺れ', lambda: run_stability_stage(root, cases, args.stability))):
+                               ('BASH_ENV の関数の有無', lambda: run_function_stage(root, max(args.j, 1))),
+                               ('止め所の揺れ', lambda: run_stability_stage(root, cases, args.stability, max(args.j, 1)))):
                 stage = time.monotonic()
                 count, found = run()
                 stage_counts[label] = count
                 problems += found
                 print(f'{PREFIX}: 時間: {label} {time.monotonic() - stage:.1f} 秒', flush=True)
             stage = time.monotonic()
-            count, found, traced = run_wrapper_stage(root)
+            count, found, traced = run_wrapper_stage(root, max(args.j, 1))
             stage_counts['包みの有無'] = count
             problems += found
             if not traced:
@@ -2221,7 +3777,19 @@ def full_requirements():
         missing.append('strace で execve を記録できない(包みの有無の段で grep の子の環境を照らせない)')
     if b'ja_jp.utf8' not in installed_locales():
         missing.append('locale -a に ja_JP.utf8 が無い(locales と language-pack-ja を入れる)')
+    for name in ('Asia/Tokyo', 'right/Asia/Tokyo'):
+        if not (ZONES / name).is_file():
+            missing.append(f'{ZONES / name} が無い(tzdata と tzdata-legacy を入れる)')
     return missing
+
+
+ZONES = Path('/usr/share/zoneinfo')
+
+
+def zone_versions():
+    done = subprocess.run(['dpkg-query', '-W', 'tzdata', 'tzdata-legacy'], capture_output=True,
+                          env={'PATH': '/usr/bin:/bin', 'LC_ALL': 'C'})
+    return ' '.join(done.stdout.decode(errors='replace').split()) or '(dpkg-query で読めない)'
 
 
 
@@ -2248,13 +3816,17 @@ def closed_cases():
 def observation(side, root):
     def clean(value):
         return value.replace(str(root).encode(), b'@R').decode('utf-8', 'backslashreplace')
+    before, after = side.masked.initial, side.masked.tree
     records = {}
     for tool, items in sorted(side.records.items()):
         records[tool] = [{key: clean(record[key]) if isinstance(record.get(key), bytes) else
                           [clean(a) for a in record.get(key, [])]
                           for key in ('argv', 'fd0', 'fd1', 'fd2')} for record in items]
-    return {'returncode': side.returncode, 'stdout': clean(side.stdout), 'stderr': clean(normalize_old(side.stderr)),
-            'records': records, 'tree_changed': side.tree != side.initial}
+    return {'returncode': side.returncode, 'stdout': clean(side.masked.stdout),
+            'stderr': clean(normalize_old(side.masked.stderr)), 'records': records, 'boundary': side.at_boundary,
+            'problems': side.masked.problems,
+            'tree': {key: list(after[key]) if key in after else None
+                     for key in sorted(set(before) | set(after)) if before.get(key) != after.get(key)}}
 
 
 def run_closed_stage(root, write=None):
@@ -2268,9 +3840,7 @@ def run_closed_stage(root, write=None):
                 'rust': observation(run_side(case, base, legacy=False), base),
             }
         finally:
-            if base.exists():
-                make_writable(base)
-                shutil.rmtree(base, ignore_errors=True)
+            remove_root(base)
     if write:
         Path(write).write_text(json.dumps({'about': '起動時に閉じた fd の固定期待(基準の容器で測った。'
                                                     '旧版と Rust は互いに比べない。2026-11-12 08:55 の決定)',
@@ -2290,19 +3860,34 @@ def run_closed_stage(root, write=None):
 # ---- 包みの有無(比較器の自己検査): 包みが旧版の結果(stdout・stderr・終了値・子の環境)を変えないこと ----
 
 def wrapper_cases():
-    """境界まで進まない(包みの無い旧版が mkdir を本当に起こさない)ケース。"""
+    """境界まで進まない(包みの無い旧版が codex を探さない)ケースと、偽の codex を置いた `--dry-run` のケース。"""
     picked = []
     for case in group_arguments() + group_runner_model() + group_timeouts() + group_prompt() + group_unexpected():
         if case.cwd == 'GONE' or case.stop or case.raw_env is not None:
             continue
         picked.append(case)
+    env = {'PATH': '@R/fake:@OBS:/usr/bin:/bin'}
+    dry = VALID + ['--dry-run']
+    for label, args, setup in (
+            ('dry-run', dry, layout(after=fake_codex)),
+            ('--log-file', dry + ['--log-file', 'l/x.md'], layout(after=fake_codex)),
+            ('外の置き場', dry + ['--log-file', '@R/out/x.md'], layout(after=fake_codex)),
+            ('相対のプロンプト', ['--runner', 'codex', '--prompt-file', '../p.md', '--cwd', W, '--dry-run'],
+             layout(after=fake_codex)),
+            ('置き場がsymlink', dry, layout(links={'work/.claude': '@R/home'}, after=fake_codex)),
+            ('長いプロンプト', dry, layout(prompt=b'a' * 100001, after=fake_codex))):
+        picked.append(Case('包みの有無', label, args, env=env, setup=setup))
     return picked
 
 
 def wrapper_differences(with_wrapper, plain):
     """包みの有無で変わった旧版の結果の項目。"""
-    return [f'包みで旧版の {key} が変わった' for key in ('returncode', 'stdout', 'stderr')
-            if getattr(with_wrapper, key) != getattr(plain, key)]
+    found = [f'旧版の {key} が変わった' for key in ('returncode',) if getattr(with_wrapper, key) != getattr(plain, key)]
+    if with_wrapper.masked is None:
+        return found + [f'旧版の {key} が変わった' for key in ('stdout', 'stderr', 'tree')
+                        if getattr(with_wrapper, key) != getattr(plain, key)]
+    return found + [f'旧版の {key} が変わった' for key in ('stdout', 'stderr', 'tree', 'problems')
+                    if getattr(with_wrapper.masked, key) != getattr(plain.masked, key)]
 
 
 def execve_env(path, tool):
@@ -2363,18 +3948,18 @@ def strace_usable():
         return trace.is_file() and 'execve("/bin/true"' in trace.read_text(errors='replace')
 
 
-def run_wrapper_stage(root):
-    problems = []
-    count = 0
-    traced_count = 0
+def run_wrapper_stage(root, jobs):
     have_strace = strace_usable()
-    for index, case in enumerate(wrapper_cases()):
+    traced_cases = []
+
+    def one(item):
+        index, case = item
         base = root / 'wrapper' / f'c{index}'
+        problems = []
         try:
             with_wrapper = run_side(case, base, legacy=True)
-            if with_wrapper.records.get('mkdir'):
-                continue
-            count += 1
+            if case.group != '包みの有無' and with_wrapper.records.get('mkdir'):
+                return 0, []
             bare = dataclasses.replace(case, wrapper=False)
             plain = run_side(bare, base, legacy=True)
             problems += [f'包みの有無/{case.name}: {p}' for p in wrapper_differences(with_wrapper, plain)]
@@ -2384,7 +3969,7 @@ def run_wrapper_stage(root):
                 object.__setattr__(traced, 'strace', trace)
                 run_side(traced, base, legacy=True)
                 env = execve_env(trace, 'grep')
-                traced_count += 1
+                traced_cases.append(case.name)
                 recorded = sorted(e for e in with_wrapper.records['grep'][0]['env'] if not e.startswith(b'_='))
                 if env is None:
                     problems.append(f'包みの有無/{case.name}: strace の記録に grep の execve が無い')
@@ -2392,39 +3977,68 @@ def run_wrapper_stage(root):
                         e.replace(str(base).encode() + b'/obs/bin:', b'').replace(str(base).encode(), b'@R')
                         for e in recorded]:
                     problems.append(f'包みの有無/{case.name}: 包みで旧版の grep の子の環境が変わった')
+            return 1, problems
         finally:
-            if base.exists():
-                make_writable(base)
-                shutil.rmtree(base, ignore_errors=True)
+            remove_root(base)
+
+    count, problems = in_pool(one, wrapper_cases(), jobs)
     if count == 0:
         problems.append('包みの有無: 比べた件数が 0 件')
-    if have_strace and traced_count == 0:
+    if have_strace and not traced_cases:
         problems.append('包みの有無: strace で子の環境を照らした件数が 0 件')
-    print(f'{PREFIX}: 包みの有無: strace で子の環境を照らした件数 {traced_count} 件', flush=True)
+    print(f'{PREFIX}: 包みの有無: strace で子の環境を照らした件数 {len(traced_cases)} 件', flush=True)
     return count, problems, have_strace
+
+
+# ---- BASH_ENV の関数の有無(比較器の自己検査): 止める道具の関数が、旧版の結果を変えないこと ----
+
+def in_pool(one, items, jobs):
+    """自己検査の段を、共通の枠で並べて流す。(件数, 問題の一覧) の列を合わせる(問題は元の順)。"""
+    with concurrent.futures.ThreadPoolExecutor(max_workers=jobs) as pool:
+        done = list(pool.map(one, enumerate(items)))
+    return sum(count for count, _ in done), [problem for _, found in done for problem in found]
+
+
+def run_function_stage(root, jobs):
+    picked = [case for case in group_default_log() + group_named_log() + group_dry_run()
+              if case.dry_run and case.stop is None][::4]
+
+    def one(item):
+        index, case = item
+        base = root / 'functions' / f'c{index}'
+        try:
+            plain = run_side(case, base, legacy=True)
+            guarded = run_side(dataclasses.replace(case, guard_functions=True), base, legacy=True)
+            return 1, [f'BASH_ENV の関数の有無/{case.name}: {p}' for p in wrapper_differences(guarded, plain)]
+        finally:
+            remove_root(base)
+
+    count, problems = in_pool(one, picked, jobs)
+    if count == 0:
+        problems.append('BASH_ENV の関数の有無: 比べた件数が 0 件')
+    return count, problems
 
 
 # ---- 止め所の揺れ(2026-11-12 06:58 の追加の決定 2): 旧版を何回も流し、罠の時点が揺れないかを測る ----
 
-def run_stability_stage(root, cases, times):
-    problems = []
-    count = 0
-    for index, case in enumerate(c for c in cases if c.stop):
+def run_stability_stage(root, cases, times, jobs):
+    def one(item):
+        index, case = item
         base = root / 'stability' / f'c{index}'
         outcomes = set()
         try:
             for _ in range(times):
                 side = run_side(case, base, legacy=True)
-                outcomes.add((side.returncode, normalize_old(side.stderr).replace(str(base).encode(), b'@R'),
-                              tuple(side.marks)))
-                count += 1
+                codeset = locale_codeset(case_entries(case, base, legacy=True))
+                masked = mask_pids(normalize_old(side.masked.stderr, codeset))[0]
+                outcomes.add((side.returncode, masked.replace(str(base).encode(), b'@R'), tuple(side.marks),
+                              tuple(sorted(side.masked.tree.items(), key=str))))
         finally:
-            if base.exists():
-                make_writable(base)
-                shutil.rmtree(base, ignore_errors=True)
-        if len(outcomes) != 1:
-            problems.append(f'止め所の揺れ/{case.name}: 旧版の結果が {len(outcomes)} 通りに揺れた')
-    return count, problems
+            remove_root(base)
+        return times, ([] if len(outcomes) == 1 else
+                       [f'止め所の揺れ/{case.name}: 旧版の結果が {len(outcomes)} 通りに揺れた'])
+
+    return in_pool(one, [case for case in cases if case.stop], jobs)
 
 
 # ---- ケースの一覧の固定 ----

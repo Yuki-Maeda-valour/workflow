@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""R4X-1 の比較器(check_implement_agent.py)の自己検査。旧版も Rust も起動せず、比べ方の誤りで比較器が不合格に
+"""R4X-1・R4X-2 の比較器(check_implement_agent.py)の自己検査。旧版も Rust も起動せず、比べ方の誤りで比較器が不合格に
 なることを確かめる(置き換えの規則・切り方・0 件・ケースの欠け・bash の行の戻し方〈行番号の 2 つの形〉・止め所の
-ずれ・包みの有無による旧版の結果の変化・ジョブの知らせの行・core_pattern がファイル名の場合)。
+ずれ・包みと BASH_ENV の関数の有無による旧版の結果の変化・ジョブの知らせの行・core_pattern がファイル名の場合・
+保護領域の名前と日時の伏せ方・境界の木と、境界の前の stderr・読めないフォルダの中の木・比較の根の置き場)。
 
     python3 -B -m unittest discover -s native/ci -p 'test_implement_agent.py'
 """
@@ -12,9 +13,11 @@ import os
 from pathlib import Path
 import re
 import signal
+import stat
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from unittest import mock
 
@@ -161,23 +164,79 @@ class CompareTest(unittest.TestCase):
         self.assertTrue(self.compare(c, side(-15, marks=[]), side(-15, marks=[])))
         self.assertEqual(self.compare(c, side(-15, marks=['stop-grep']), side(-15, marks=['stop-grep'])), [])
 
+    def boundary(self, legacy, stderr=b'', extra=None, final=None, code=None):
+        """境界に届いた側。旧版の木には空の help.txt があり、Rust は合図の後に保護領域を消す。"""
+        name = 'home/implement-' + ('Ab12Cd' if legacy else 'Zz98Yx')
+        tree = {'work': ('directory', 0o755, None), name: ('directory', 0o700, None)}
+        if legacy:
+            tree[f'{name}/help.txt'] = ('file', 0o600, b'')
+        tree.update(extra or {})
+        value = side(code if code is not None else (-signal.SIGKILL if legacy else 99),
+                     stderr=stderr + (b'' if legacy else check.BOUNDARY_LINE), tree=tree)
+        value.at_boundary = True
+        if not legacy:
+            value.final = final if final is not None else {k: v for k, v in tree.items() if '/implement-' not in k}
+        return value
+
     def test_boundary_rules(self):
-        cand = str(self.root).encode() + b'/home/.local/state/dev-workflow'
-        old = side(-signal.SIGKILL, records={'mkdir': [{'argv': [b'mkdir', b'-p', cand], 'pid': b'1', 'ppid': b'100'}]})
-        good = side(99, stderr=check.boundary_line(cand))
-        self.assertEqual(self.compare(case(), old, good), [])
-        self.assertTrue(self.compare(case(), old, side(99, stderr=check.boundary_line(cand + b'x'))))
-        self.assertTrue(self.compare(case(), side(2), good), 'Rust だけが境界に届いた')
-        trapped = case(stop=('boundary', 'TERM'))
-        old_trapped = dataclasses.replace(old, marks=['stop-boundary'])
-        self.assertTrue(self.compare(trapped, old_trapped, dataclasses.replace(good, marks=['stop-boundary'])))
-        # 書き込みの故障で切れた境界の行は、行の頭の部分を許す(終了値は 99 のまま)。
-        cut = case(fsize=10)
-        self.assertEqual(self.compare(cut, old, side(99, stderr=check.boundary_line(cand)[:10])), [])
-        self.assertTrue(self.compare(cut, old, side(99, stderr=b'XRROR [r4x')))
+        note = 'NOTE: ログ: x\n'.encode()
+        self.assertEqual(self.compare(case(), self.boundary(True, note), self.boundary(False, note)), [])
+        # 境界の前の stderr が 1 行でも違う・欠ける。
+        self.assertTrue(self.compare(case(), self.boundary(True, note), self.boundary(False)))
+        self.assertTrue(self.compare(case(), self.boundary(True, note), self.boundary(False, note.replace(b'x', b'y'))))
+        # 境界の行が違う・終了値が 99 でない・片方だけが境界に届いた。
+        changed = self.boundary(False, note)
+        changed.stderr = changed.stderr.replace(b'R4X-3', b'R4X-4')
+        self.assertTrue(self.compare(case(), self.boundary(True, note), changed))
+        self.assertTrue(self.compare(case(), self.boundary(True, note), self.boundary(False, note, code=0)))
+        self.assertTrue(self.compare(case(), side(2), self.boundary(False)), 'Rust だけが境界に届いた')
+        self.assertTrue(self.compare(case(), self.boundary(True), side(2)), '旧版だけが境界に届いた')
+        self.assertTrue(self.compare(case(), side(99), side(99)), '境界に届かずに 99 で終わった')
+
+    def test_boundary_tree_rules(self):
+        extra = {'work/x': ('file', 0o644, b'x')}
+        # 境界の木の余分なファイルは、どちらの側にあっても、保護領域の中でも見つかる。
+        self.assertTrue(self.compare(case(), self.boundary(True), self.boundary(False, extra=extra)))
+        self.assertTrue(self.compare(case(), self.boundary(True, extra=extra), self.boundary(False)))
+        inside = {'home/implement-Zz98Yx/extra': ('file', 0o600, b'')}
+        self.assertTrue(self.compare(case(), self.boundary(True), self.boundary(False, extra=inside)))
+        self.assertEqual(self.compare(case(), self.boundary(True, extra=extra), self.boundary(False, extra=extra)), [])
+        # 保護領域の mode。
+        opened = {'home/implement-Zz98Yx': ('directory', 0o755, None)}
+        self.assertTrue(self.compare(case(), self.boundary(True), self.boundary(False, extra=opened)))
+        # 旧版の help.txt は、空の物がちょうど 1 つだけ。
+        filled = {'home/implement-Ab12Cd/help.txt': ('file', 0o600, b'x')}
+        self.assertTrue(self.compare(case(), self.boundary(True, extra=filled), self.boundary(False)))
+        missing = self.boundary(True)
+        del missing.tree['home/implement-Ab12Cd/help.txt']
+        self.assertTrue(self.compare(case(), missing, self.boundary(False)))
+        # 合図の後に、保護領域が残る・ほかの物が消える。
+        good = self.boundary(False)
+        self.assertTrue(self.compare(case(), self.boundary(True), self.boundary(False, final=dict(good.tree))))
+        self.assertTrue(self.compare(case(), self.boundary(True), self.boundary(False, final={})))
+
+    def test_nothing_but_the_state_folder_changes_after_the_boundary(self):
+        extra = {'work/log.md': ('file', 0o644, b'log\n'), 'work/l': ('symlink', 0o777, b'a')}
+        final = {'work': ('directory', 0o755, None), **extra}
+
+        def run(final, extra=extra):
+            return self.compare(case(), self.boundary(True, extra=extra), self.boundary(False, extra=extra, final=final))
+        self.assertEqual(run(final), [])
+        self.assertTrue(run({**final, 'work/log.md': ('file', 0o644, b'log\nmore\n')}), 'ログへ 1 行足した')
+        self.assertTrue(run({**final, 'work/l': ('symlink', 0o777, b'b')}), 'リンク先が変わった')
+        self.assertTrue(run({**final, 'work/new': ('file', 0o644, b'')}), 'ファイルが 1 つ増えた')
+        self.assertTrue(run({k: v for k, v in final.items() if k != 'work/l'}), '1 つ減った')
+        # 境界の時点で読めなかった物は、種類と mode だけを比べる。
+        sealed = {'work/s': ('directory', 0o333, 'unreadable'), 'work/f': ('file', 0o200, 'unreadable')}
+        opened = {'work': ('directory', 0o755, None), 'work/s': ('directory', 0o333, None),
+                  'work/s/in.md': ('file', 0o644, b'x'), 'work/f': ('file', 0o200, b'y')}
+        self.assertEqual(run(opened, sealed), [])
+        self.assertTrue(run({**opened, 'work/s': ('directory', 0o755, None)}, sealed), 'mode が変わった')
+        self.assertTrue(run({**opened, 'work/s2': ('file', 0o644, b'')}, sealed), '読めないフォルダの外に増えた')
+        self.assertTrue(run({k: v for k, v in opened.items() if k != 'work/f'}, sealed), '読めない物が消えた')
 
     def test_split_boundary_keeps_earlier_lines(self):
-        want = b'ERROR [r4x-1-boundary] abc\n'
+        want = b'ERROR [r4x-2-boundary] abc\n'
         self.assertEqual(check.split_boundary(b'x\nERROR [r4', want), (b'x\n', b'ERROR [r4'))
         self.assertEqual(check.split_boundary(b'xERROR [r4', want), (b'xERROR [r4', b''))
 
@@ -218,11 +277,156 @@ class CompareTest(unittest.TestCase):
                                      side(2, records={'grep': [dict(swap, env=[b'A=1', b'LOG_SWAP_PY=/other',
                                                                                  b'_=/x/grep'])]})))
 
+    def test_wc_must_be_launched_when_the_old_one_speaks(self):
+        wc = {'argv': [b'wc', b'-c'], 'env': [b'A=1', b'_=/x/wc'], 'ppid': b'100', 'pid': b'7', 'fd0': b'directory',
+              'fd1': b'pipe', 'fd2': b'file', 'ignored': b'0', 'blocked': b'0', 'cwd': b'/w'}
+        eucjp = case(eucjp=True)
+        text = b"wc: 'standard input': Is a directory\n"
+
+        def run(old_err, rust_records):
+            return self.compare(eucjp, side(20, stderr=old_err, records={'wc': [dict(wc)]}),
+                                side(20, stderr=old_err, records=rust_records))
+        self.assertEqual(run(text, {'wc': [dict(wc)]}), [])
+        self.assertTrue(run(text, {}), 'Rust が wc を起動しない')
+        self.assertTrue(run(text, {'wc': [dict(wc, env=[b'A=2', b'_=/x/wc'])]}), '子の環境が違う')
+        self.assertEqual(run(b'', {}), [], '文が出ないときは、Rust は起動しない')
+
     def test_expectations_are_applied_to_both_sides(self):
         c = case(args=['--runner'], expect=check.expect_condition_5)
         usage = 'ERROR [usage] --runner に値が必要です\n'.encode() + check.USAGE_TXT.read_bytes()
         self.assertEqual(self.compare(c, side(2, stderr=usage), side(2, stderr=usage)), [])
         self.assertTrue(self.compare(c, side(2, stderr=usage[:-1]), side(2, stderr=usage[:-1])))
+
+
+class MaskTest(unittest.TestCase):
+    """保護領域の名前とログの実行日時の伏せ方(形・範囲・1 つに揃うこと)と、木の取り方。"""
+
+    def setUp(self):
+        check.BACK = check.Back(bash={}, libc={})
+        self.addCleanup(setattr, check, 'BACK', None)
+        # 実体のパスで持つ。Mac の `/var` は `/private/var` へのリンクなので、そのままだと実体の長さを照らすテストがずれる。
+        self.root = Path(tempfile.mkdtemp()).resolve()
+        self.addCleanup(lambda: check.remove_root(self.root))
+
+    def problems(self, c, value):
+        return check.mask_side(c, self.root, value).problems
+
+    def log(self, date, tail=b'\nx\n'):
+        value = side(tree={'work/l.md': ('file', 0o644, check.LOG_LEAD + '\n- 実行日時: '.encode() + date + tail)})
+        now = int(time.time())
+        value.span, value.zone = (now, now + 1), (b'UTC0', None)
+        return value
+
+    def now(self):
+        return time.strftime('%Y-%m-%d %H:%M:%S', time.gmtime()).encode()
+
+    def test_one_name_is_masked_and_two_names_fail(self):
+        one = side(stderr=b'/s/implement-Ab12Cd\n', tree={'s/implement-Ab12Cd': ('directory', 0o700, None)})
+        masked = check.mask_side(case(), self.root, one)
+        self.assertEqual((masked.problems, masked.names), ([], [b'Ab12Cd']))
+        self.assertEqual(masked.stderr, b'/s/implement-<state>\n')
+        two = side(stderr=b'/s/implement-Ab12Cd\n', tree={'s/implement-Ab12Ce': ('directory', 0o700, None)})
+        self.assertTrue(self.problems(case(), two))
+        # `mktemp` の雛形の字面は伏せず、長さや字の違う名前も伏せない(差として残る)。
+        for text in (b'/s/implement-XXXXXX\n', b'/s/implement-Ab12C\n', b'/s/implement-Ab12Cde\n', b'/s/implement-Ab-2Cd\n'):
+            self.assertEqual(check.mask_side(case(), self.root, side(stderr=text)).stderr, text)
+
+    def test_a_cut_name_keeps_its_length(self):
+        cut = case(fsize=10)
+        first = check.mask_side(cut, self.root, side(stderr=b'/s/implement-Ab1')).stderr
+        self.assertEqual(first, check.mask_side(cut, self.root, side(stderr=b'/s/implement-Zz9')).stderr)
+        self.assertNotEqual(first, check.mask_side(cut, self.root, side(stderr=b'/s/implement-Zz')).stderr)
+        self.assertNotEqual(first, check.mask_side(cut, self.root, side(stderr=b'/s/implement-Z_9')).stderr)
+        # 書き込みを切っていないケースでは、途中で切れた名前を伏せない。
+        self.assertEqual(check.mask_side(case(), self.root, side(stderr=b'/s/implement-Ab1')).stderr, b'/s/implement-Ab1')
+
+    def test_date_shape_and_range(self):
+        self.assertEqual(self.problems(case(), self.log(self.now())), [])
+        self.assertEqual(self.problems(case(), self.log(b'')), [], '日時を取れなかった空の欄')
+        self.assertTrue(self.problems(case(), self.log(b'2001-02-03 04:05:06')), '範囲の外')
+        self.assertTrue(self.problems(case(), self.log(self.now().replace(b' ', b'T'))), '形の違い')
+        self.assertTrue(self.problems(case(), self.log(self.now() + b' UTC')), '後ろに字がある')
+        self.assertTrue(self.problems(case(), self.log(self.now()[:-1])), '切っていないのに短い')
+
+    def test_a_cut_date_must_be_a_prefix_of_a_real_date(self):
+        cut = case(fsize=10)
+        self.assertEqual(self.problems(cut, self.log(self.now()[:12], tail=b'')), [])
+        self.assertTrue(self.problems(cut, self.log(b'2001-02-03 0', tail=b'')))
+        self.assertTrue(self.problems(cut, self.log(self.now()[:12])), '行の途中で短い')
+
+    def test_masking_problems_reach_the_comparison(self):
+        good, bad = self.log(self.now()), self.log(b'2001-02-03 04:05:06')
+        good.initial = bad.initial = {}
+        self.assertEqual(check.compare_sides(case(), self.root, good, self.log(self.now())), [])
+        self.assertTrue(check.compare_sides(case(), self.root, good, bad))
+        both = self.log(b'2001-02-03 04:05:06')
+        self.assertTrue(check.compare_sides(case(), self.root, bad, both), '両方が同じ誤り')
+
+    def locked(self, mode, data):
+        """mode のフォルダの中にログのある木を取る(data が None ならログを置かない)。"""
+        folder = self.root / 'work'
+        folder.mkdir()
+        if data is not None:
+            (folder / 'l.md').write_bytes(data)
+            (folder / 'l.md').chmod(0o200)
+        folder.chmod(mode)
+        try:
+            tree = check.snapshot(self.root)
+            self.assertEqual(folder.stat().st_mode & 0o7777, mode, '取った後に mode が元へ戻る')
+            folder.chmod(0o700)
+            if data is not None:
+                self.assertEqual((folder / 'l.md').stat().st_mode & 0o7777, 0o200)
+        finally:
+            check.remove_root(self.root)
+            self.root.mkdir()
+        return side(tree=tree)
+
+    def test_logs_in_an_unreadable_folder_are_compared(self):
+        for mode in (0o333, 0o444, 0o000):
+            old = self.locked(mode, b'log 1\n')
+            self.assertEqual(old.tree['work'], ('directory', mode, None))
+            self.assertEqual(check.compare_sides(case(), self.root, old, self.locked(mode, b'log 1\n')), [])
+            old = self.locked(mode, b'log 1\n')
+            self.assertTrue(check.compare_sides(case(), self.root, old, self.locked(mode, b'log 2\n')), '1 バイト違う')
+            old = self.locked(mode, b'log 1\n')
+            self.assertTrue(check.compare_sides(case(), self.root, old, self.locked(mode, None)), 'ログが無い')
+
+    def test_a_tree_longer_than_the_path_limit_is_read_and_removed(self):
+        total = os.pathconf('/', 'PC_PATH_MAX') + 500
+        place = self.root / 'deep' / check.long_place(self.root / 'deep', total)
+        self.assertEqual(len(os.fsencode(os.path.realpath(place))), total)
+        (place / 'f').write_bytes(b'x')
+        (place / 'f').chmod(0o640)
+        place.chmod(0o333)
+        tree = check.snapshot(self.root)
+        self.assertEqual(stat.S_IMODE(place.stat().st_mode), 0o333)
+        self.assertEqual([value for name, value in tree.items() if name.endswith('/f')], [('file', 0o640, b'x')])
+        self.assertEqual(max(map(len, tree)), total - len(os.fsencode(self.root)) - 1 + len('/f'))
+        check.remove_root(self.root)
+        self.assertFalse(self.root.exists())
+
+    def test_a_running_side_is_read_without_changing_modes(self):
+        folder = self.root / 'work'
+        folder.mkdir()
+        folder.chmod(0o333)
+        with mock.patch.object(check.os, 'chmod', side_effect=AssertionError('権限を変えた')):
+            tree = check.snapshot(self.root, force=False)
+        self.assertEqual(tree['work'], ('directory', 0o333, 'unreadable'))
+
+    def test_root_must_be_outside_of_tmp(self):
+        for path in ('/tmp', '/tmp/x/y'):
+            with self.assertRaises(AssertionError):
+                check.check_root(path)
+        with mock.patch.dict(os.environ, {'TMPDIR': '/var/lib'}), self.assertRaises(AssertionError):
+            check.check_root('/var/lib/x')
+        with mock.patch.dict(os.environ, {'TMPDIR': '/tmp'}):
+            check.check_root('/var/lib/x')
+        with mock.patch.dict(os.environ, {'R4X1_WORK': '/tmp'}):
+            before = set(os.listdir('/tmp'))
+            with self.assertRaises(AssertionError):
+                check.work_root()
+            left = [n for n in set(os.listdir('/tmp')) - before if n.startswith('r4x1-')]
+            self.assertEqual(left, [], '失敗した根を残さない')
 
 
 class StageTest(unittest.TestCase):
@@ -239,8 +443,17 @@ class StageTest(unittest.TestCase):
         self.assertTrue(line.startswith('不合格: 範囲 full で未実施が 2 件ある'), line)
         self.assertEqual(check.final_line(5, 0, 2, 'full')[0], 1)
 
-    def test_full_requirements_need_strace_and_ja_locale(self):
+    def test_full_requirements_need_strace_ja_locale_and_zones(self):
         locales = {b'c', b'c.utf8', b'posix', b'ja_jp.utf8', b'ja_jp.eucjp'}
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        zones = Path(folder.name)
+        for name in ('Asia/Tokyo', 'right/Asia/Tokyo'):
+            (zones / name).parent.mkdir(parents=True)
+            (zones / name).write_bytes(b'')
+        patched = mock.patch.object(check, 'ZONES', zones)
+        patched.start()
+        self.addCleanup(patched.stop)
         with mock.patch.object(check, 'strace_usable', return_value=True), \
                 mock.patch.object(check, 'installed_locales', return_value=locales):
             self.assertEqual(check.full_requirements(), [])
@@ -258,6 +471,12 @@ class StageTest(unittest.TestCase):
                 mock.patch.object(check, 'installed_locales', return_value=set()):
             missing = check.full_requirements()
         self.assertEqual(len(missing), 2)
+        (zones / 'right/Asia/Tokyo').unlink()
+        with mock.patch.object(check, 'strace_usable', return_value=True), \
+                mock.patch.object(check, 'installed_locales', return_value=locales):
+            found = check.full_requirements()
+        self.assertEqual(len(found), 1)
+        self.assertIn('tzdata-legacy', found[0])
         # 足りない要件は不一致として数え、最後の行を不合格にする(main と同じ数え方)。
         self.assertEqual(check.final_line(5, len(missing), 0), (1, '不合格: 2 件の不一致(5 件中)'))
 
@@ -270,6 +489,21 @@ class StageTest(unittest.TestCase):
         self.assertEqual(check.wrapper_differences(side(2, stderr=b'x'), side(2, stderr=b'x')), [])
         self.assertTrue(check.wrapper_differences(side(2, stderr=b'x'), side(2, stderr=b'y')))
         self.assertTrue(check.wrapper_differences(side(2), side(20)))
+
+    def test_function_presence_change_is_found(self):
+        # BASH_ENV の関数を置いた旧版の結果が、置かない旧版と違えば、段が不合格になる。
+        def fake(changed):
+            def run(c, base, legacy):
+                value = side(stderr=b'y' if c.guard_functions and changed else b'x')
+                value.masked = check.mask_side(c, base, value)
+                return value
+            return run
+        with tempfile.TemporaryDirectory() as folder:
+            for changed in (False, True):
+                with mock.patch.object(check, 'run_side', fake(changed)):
+                    count, problems = check.run_function_stage(Path(folder), 2)
+                self.assertGreater(count, 0)
+                self.assertEqual(len(problems), count if changed else 0)
 
     def test_core_pattern_file_name_sets_core_zero(self):
         cases = [case(), case(label='m')]
@@ -321,36 +555,109 @@ class StageTest(unittest.TestCase):
         for reason in data['unperformed'].values():
             self.assertGreater(len(reason), 10)
 
+    def fixed_entry(self, c, root, old):
+        old.masked = check.mask_side(c, root, old)
+        return check.mac_fixed_entry(c, root, old)
+
     def test_mac_fixed_entry_round_trip_and_reasons(self):
+        check.BACK = check.Back(bash={}, libc={})
+        self.addCleanup(setattr, check, 'BACK', None)
         root = Path('/x/linux-root')
-        cand = str(root).encode() + b'/work/home/.local/state/dev-workflow'
-        records = {'grep': [{'argv': [b'grep', b'-q', b'[^[:space:]]', str(root).encode() + b'/p.md'], 'ppid': b'100'}],
-                   'mkdir': [{'argv': [b'mkdir', b'-p', cand], 'ppid': b'7'}]}
-        old = side(-signal.SIGKILL, stderr=OLD_PATH + b': x ' + str(root).encode() + b'/p.md\n', records=records,
-                   marks=['stop-boundary'])
+        records = {'grep': [{'argv': [b'grep', b'-q', b'[^[:space:]]', str(root).encode() + b'/p.md'], 'ppid': b'100',
+                             'env': []}]}
+        initial = {'work': ('directory', 0o755, None), 'home': ('directory', 0o700, None)}
+
+        def tree(where):
+            """旧版が変えた木(ログ 1 つ。中身に根のパスが入る)。"""
+            return {**initial, 'work/l.md': ('file', 0o644, b'log ' + str(where).encode() + b'\n')}
+
+        old = side(-signal.SIGTERM, stderr=OLD_PATH + b': x ' + str(root).encode() + b'/p.md\n', records=records,
+                   marks=['stop-grep'], tree=tree(root))
+        old.initial = dict(initial)
         c = case(args=list(check.VALID))
-        entry = check.mac_fixed_entry(c, root, old)
+        entry = self.fixed_entry(c, root, old)
         self.assertIsInstance(entry, dict)
-        self.assertEqual(entry['returncode'], 'SIGKILL')
+        self.assertEqual(entry['returncode'], 'SIGTERM')
+        self.assertEqual(list(entry['tree']), ['work/l.md'])
         self.assertNotIn(str(root), json.dumps(entry))
         mac_root = Path('/private/var/folders/mac-root-longer')
-        rust = side(99, tree={'work': ('directory', 0o755, None), 'home': ('directory', 0o700, None)})
-        back = check.side_from_fixed(entry, mac_root, rust)
-        self.assertEqual(back.returncode, -signal.SIGKILL)
-        self.assertEqual(back.stderr, OLD_PATH + b': x ' + str(mac_root).encode() + b'/p.md\n')
-        self.assertEqual(back.records['mkdir'][0]['argv'][2], str(mac_root).encode() + b'/work/home/.local/state/dev-workflow')
+
+        def rust(files):
+            value = side(-signal.SIGTERM, stderr=b'', tree=files)
+            value.initial = dict(initial)
+            value.masked = check.mask_side(c, mac_root, value)
+            return value
+
+        good = rust(tree(mac_root))
+        back = check.side_from_fixed(entry, mac_root, good)
+        self.assertEqual(back.returncode, -signal.SIGTERM)
+        self.assertEqual(back.masked.stderr, OLD_PATH + b': x ' + str(mac_root).encode() + b'/p.md\n')
         self.assertEqual(int(back.records['grep'][0]['ppid']), back.pid)
-        self.assertEqual(back.tree, rust.initial)
-        self.assertEqual(back.marks, ['stop-boundary'])
-        # 入れないケース: Rust も grep を起動する形・`//` で始まる dirname の値・errno の文・ファイルを変えた。
+        self.assertEqual(back.marks, ['stop-grep'])
+        # 根の長さが違っても、同じ中身の木は同じ。1 か所でも違えば(中身・mode・余分・欠け)不合格。
+        self.assertEqual(back.masked.tree, good.masked.tree)
+        silent = dict(entry, stderr='', records={})
+
+        def compared(files):
+            value = rust(files)
+            return check.compare_sides(c, mac_root, check.side_from_fixed(silent, mac_root, value), value)
+
+        self.assertEqual(compared(tree(mac_root)), [])
+        self.assertTrue(compared({**tree(mac_root), 'work/l.md': ('file', 0o644, b'log\n')}))
+        self.assertTrue(compared({**tree(mac_root), 'work/l.md': ('file', 0o600, tree(mac_root)['work/l.md'][2])}))
+        self.assertTrue(compared({**tree(mac_root), 'work/more': ('file', 0o644, b'')}))
+        self.assertTrue(compared(dict(initial)))
+        # 入れないケース: Rust も grep を起動する形・`//` で始まる dirname の値・errno の文・伏せられない結果。
         dash = case(args=['--runner', 'codex', '--prompt-file', '-v', '--cwd', '.'])
-        self.assertIsInstance(check.mac_fixed_entry(dash, root, old), str)
-        slash = side(20, records={'dirname': [{'argv': [b'dirname', b'//a'], 'ppid': b'1'}]})
-        self.assertIn('dirname', check.mac_fixed_entry(c, root, slash))
-        self.assertIn('errno', check.mac_fixed_entry(c, root, side(1, stderr=b'x: No such file or directory\n')))
-        changed = side(0)
-        changed.initial = {}
-        self.assertIsInstance(check.mac_fixed_entry(c, root, changed), str)
+        self.assertIsInstance(self.fixed_entry(dash, root, old), str)
+        slash = side(20, records={'dirname': [{'argv': [b'dirname', b'//a'], 'ppid': b'1', 'env': []}]})
+        self.assertIn('dirname', self.fixed_entry(c, root, slash))
+        self.assertIn('errno', self.fixed_entry(c, root, side(1, stderr=b'x: No such file or directory\n')))
+        names = side(1, stderr=b'/implement-Ab12Cd /implement-Ab12Ce\n')
+        self.assertIn('伏せられない', self.fixed_entry(c, root, names))
+
+    def test_mac_fixed_link_mode_is_the_mode_of_this_machine(self):
+        # 固定期待の symlink の mode(Linux の 0777)だけを、この機械で作る symlink の mode に替える。リンク先・種類・
+        # mode の違いは、今までどおり不合格。
+        initial = {'work': ('directory', 0o755, None)}
+        entry = {'returncode': 0, 'stdout': '', 'stderr': '', 'records': {}, 'marks': [], 'boundary': False,
+                 'tree': {'work/l': ['symlink', 0o777, 'a'], 'work/f': ['file', 0o644, 'x']}}
+        root = Path('/x/mac-root')
+
+        def compared(link, entry=entry, plain=('file', 0o644, 'x')):
+            value = side(tree={**initial, 'work/l': link, 'work/f': plain})
+            value.initial = dict(initial)
+            value.masked = check.mask_side(case(), root, value)
+            return check.compare_sides(case(), root, check.side_from_fixed(entry, root, value), value)
+
+        for made, other in ((0o755, 0o777), (0o777, 0o755)):
+            with self.subTest(oct(made)), mock.patch.object(check, 'made_link_mode', return_value=made):
+                self.assertEqual(compared(('symlink', made, 'a')), [])
+                self.assertTrue(compared(('symlink', other, 'a')), 'mode が違う')
+                self.assertTrue(compared(('symlink', made, 'b')), 'リンク先が違う')
+                self.assertTrue(compared(('file', made, 'a')), '種類が違う')
+                self.assertTrue(compared(('symlink', made, 'a'), plain=('file', 0o755, 'x')), 'ファイルの mode は替えない')
+        # 固定期待の値が 0777 でなければ、替えずに止める。
+        broken = {**entry, 'tree': {'work/l': ['symlink', 0o755, 'a']}}
+        with self.assertRaises(check.Mismatch):
+            compared(('symlink', 0o755, 'a'), entry=broken)
+
+    def test_link_mode_is_measured_and_simulated(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder).resolve() / 'root'
+            (root / 'work').mkdir(parents=True)
+            os.symlink('a', root / 'work/l')
+            (root / 'work/f').write_bytes(b'x')
+            (root / 'work/f').chmod(0o640)
+            real = (root / 'work/l').lstat().st_mode & 0o7777
+            with mock.patch.object(check, 'SIMULATE_MAC', False):
+                self.assertEqual(check.made_link_mode(), real)
+                self.assertEqual(check.snapshot(root)['work/l'], ('symlink', real, b'a'))
+            # 模擬は、symlink の mode だけを Mac の値で読む。
+            with mock.patch.object(check, 'SIMULATE_MAC', True):
+                self.assertEqual(check.made_link_mode(), 0o755)
+                self.assertEqual(check.snapshot(root)['work/l'], ('symlink', 0o755, b'a'))
+                self.assertEqual(check.snapshot(root)['work/f'], ('file', 0o640, b'x'))
 
     def test_stale_mac_fixed_is_found(self):
         # 範囲 full の旧版の結果から作り直した Mac の固定期待が、固定したファイルと違えば不合格。群に 1 件も無くても不合格。
@@ -380,8 +687,8 @@ class StageTest(unittest.TestCase):
         self.assertEqual(done.returncode, 3, text[-3000:])
         lines = text.splitlines()
         self.assertRegex(lines[-2], r'^合格: [1-9][0-9]* 件\(未実施 [0-9]+ 件\)$')
-        self.assertTrue(lines[-1].startswith('R4X-1: 模擬の合格'), lines[-1])
-        self.assertNotIn('R4X-1: 不一致:', text)
+        self.assertTrue(lines[-1].startswith(f'{check.PREFIX}: 模擬の合格'), lines[-1])
+        self.assertNotIn(f'{check.PREFIX}: 不一致:', text)
         compared = re.search(r'Mac の固定期待と比べた件数: ([0-9]+) 件', text)
         self.assertTrue(compared and int(compared.group(1)) > 0, text[-3000:])
 
@@ -389,8 +696,22 @@ class StageTest(unittest.TestCase):
         self.assertTrue(check.static_mac_reason(case(fsize=3)))
         self.assertTrue(check.static_mac_reason(case(stderr='devfull')))
         self.assertTrue(check.static_mac_reason(case(stop=('grep', 'TERM'))))
-        self.assertIsNone(check.static_mac_reason(case(stop=('boundary', 'TERM'))))
+        self.assertTrue(check.static_mac_reason(case(fsize_line=(1, 0))))
+        self.assertIsNone(check.static_mac_reason(case(stop=('date', 'TERM'))))
         self.assertIsNone(check.static_mac_reason(case()))
+        self.assertEqual(check.static_mac_reason(case(mac_reason='OS の動きの違い')), 'OS の動きの違い')
+        # 地域設定の群は、入っていない LC_ALL の警告(errno の文が付かない形)だけを Mac でも比べる。
+        self.assertTrue(check.static_mac_reason(case(group='地域設定', label='C[境界]', mac=False)))
+        missing = case(group='地域設定', label='入っていない[境界]', mac=False, env={'LC_ALL': 'xx_YY.UTF-8'})
+        self.assertIsNone(check.static_mac_reason(missing))
+        check.BACK = check.Back(bash={}, libc={})
+        self.addCleanup(setattr, check, 'BACK', None)
+        warning = b': line 260: warning: setlocale: LC_ALL: cannot change locale (xx_YY.UTF-8)'
+        self.assertIsNone(check.dynamic_mac_reason(missing, side(stderr=OLD_PATH + warning + b'\n')))
+        self.assertTrue(check.dynamic_mac_reason(case(), side(stderr=OLD_PATH + warning + b'\n')))
+        self.assertTrue(check.dynamic_mac_reason(
+            missing, side(stderr=OLD_PATH + warning + b': No such file or directory\n')))
+        self.assertTrue(check.dynamic_mac_reason(missing, side(stderr=b'mktemp: x\n')))
 
     def test_last_value_follows_old_parser(self):
         args = ['--runner', 'a', '--prompt-file', 'x', '--prompt-file', '-v', '--dry-run', '--cwd', '.']

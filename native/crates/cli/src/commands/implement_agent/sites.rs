@@ -2,7 +2,7 @@
 //! bash の文(`implement-agent.sh: line <行>: …`)と ERR の罠の行(`…(終了コード <値>・行 <行>)`)は、
 //! この表の行番号で出す。Rust のソースの行番号へ置き換えない。単体テストが、旧版のその行に字面が
 //! あることを確かめる(`tests.rs`)。
-// 表だけに置く場所(R4X-2 以降で使う行・ERR の働かない所)は、行の検査と固定期待で使う。
+// 表だけに置く場所(R4X-3 以降で使う行・ERR の働かない所)は、行の検査と固定期待で使う。
 #![allow(dead_code)]
 
 /// 失敗の場所。
@@ -177,7 +177,7 @@ pub const CANDIDATE_CASE: Site = site(
     "case \"$cand\" in \"\"|\"/.local/state\"|\"/.cache\") continue ;; esac",
     false,
 );
-/// 境界(最初の候補の `mkdir -p`)。
+/// 候補の `mkdir -p`。
 pub const MKDIR: Site = site(
     "mkdir",
     715,
@@ -190,6 +190,236 @@ pub const NO_STATE_BASE: Site = site(
     "[ -n \"$STATE_BASE\" ] || die 20 internal",
     true,
 );
+
+// ---- 保護領域・ログ・記録・判定(R4X-2) ----
+pub const SWAP_NOTE_ECHO: Site = site(
+    "swap-note-echo",
+    194,
+    "echo \"NOTE: ログのパスが走行中に差し替えられた: $LOG_",
+    true,
+);
+pub const LOG_LINE: Site = site(
+    "log-line",
+    157,
+    "if [ \"$LOG_FD_OPEN\" -eq 1 ]; then printf '%s\\n' \"$1\" >&7; fi",
+    true,
+);
+pub const CLEANUP_RM: Site = site(
+    "cleanup-rm",
+    150,
+    "if [ -n \"$STATE_DIR\" ]; then rm -rf \"$STATE_DIR\"; fi",
+    true,
+);
+pub const MODEL_PROBE: Site = site(
+    "model-probe",
+    260,
+    "probe_read \"$(default_probe_model_re \"$RUNNER\")\"",
+    true,
+);
+pub const VERSION_PROBE: Site = site(
+    "version-probe",
+    263,
+    "probe_read \"$(default_probe_version_re \"$RUNNER\")\"",
+    true,
+);
+pub const CHMOD: Site = site(
+    "chmod",
+    716,
+    "chmod 700 \"$cand\" 2>/dev/null || true   # 機密を含みうる生出",
+    false,
+);
+pub const MKTEMP: Site = site(
+    "mktemp",
+    726,
+    "STATE_DIR=\"$(mktemp -d \"$STATE_BASE/implement-XXXXXX\")\" || die 20 inte",
+    false,
+);
+pub const OPEN_NOCLOBBER: Site = site("open-noclobber", 737, "set -o noclobber", false);
+pub const OPEN_LOG: Site = site(
+    "open-log",
+    738,
+    "if { exec 7>\"$ol_path\"; } 2>/dev/null; then",
+    false,
+);
+pub const OPEN_REGULAR: Site = site(
+    "open-regular",
+    740,
+    "if [ -f /dev/fd/7 ]; then return 0; fi",
+    false,
+);
+pub const OPEN_USAGE: Site = site(
+    "open-usage",
+    742,
+    "fail_usage \"$PIN_LABEL のログを開けたが通常ファイルで",
+    false,
+);
+pub const PIN_BASE_CD: Site = site(
+    "pin-base-cd",
+    767,
+    "cd -P -- \"$pd_expect\" 2>/dev/null || fail_usage \"$PIN_LABEL の基点",
+    false,
+);
+pub const PIN_BASE_PWD: Site = site("pin-base-pwd", 768, "pd_real=\"$(pwd -P)\"", true);
+pub const PIN_MKDIR: Site = site(
+    "pin-mkdir",
+    779,
+    "if ! mkdir -- \"$pd_seg\" 2>/dev/null; then",
+    false,
+);
+pub const PIN_SEG_CD: Site = site(
+    "pin-seg-cd",
+    789,
+    "cd -P -- \"./$pd_seg\" 2>/dev/null || fail_usage \"$PIN_LABEL へ入れ",
+    false,
+);
+pub const PIN_SEG_PWD: Site = site("pin-seg-pwd", 791, "pd_real=\"$(pwd -P)\"", true);
+pub const OUTSIDE_MKDIR: Site = site(
+    "outside-mkdir",
+    846,
+    "mkdir -p -- \"$LOG_DIR\" 2>/dev/null \\",
+    false,
+);
+pub const CD_BACK: Site = site(
+    "cd-back",
+    861,
+    "cd \"$ORIG_PWD\" || die 20 internal \"元の作業ディレクトリへ",
+    false,
+);
+pub const PWD_BACK: Site = site(
+    "pwd-back",
+    862,
+    "[ \"$(pwd -P)\" = \"$PHYS_PWD\" ] || die 20 internal \"元の作業ディ",
+    false,
+);
+pub const ABSOLUTE_PROMPT: Site = site(
+    "absolute-prompt",
+    868,
+    "*) PROMPT_FILE=\"$(cd \"$(dirname \"$PROMPT_FILE\")\" && pwd -P)/$(basename",
+    true,
+);
+pub const LOG_NOTE: Site = site("log-note", 875, "echo \"NOTE: ログ: $LOG_FILE\" >&2", true);
+pub const HEAD_TITLE: Site = site(
+    "head-title",
+    878,
+    "printf '# 外部ランナー実行記録(implementer): %s\\n\\n' \"$RUNNE",
+    true,
+);
+pub const HEAD_DATE: Site = site(
+    "head-date",
+    879,
+    "printf -- '- 実行日時: %s\\n' \"$(date '+%Y-%m-%d %H:%M:%S')\"",
+    true,
+);
+pub const HEAD_RUNNER: Site = site(
+    "head-runner",
+    880,
+    "printf -- '- ランナー: %s(実装用既定表: あり。既定表",
+    true,
+);
+pub const HEAD_SOURCE: Site = site(
+    "head-source",
+    881,
+    "printf -- '- コマンド出所: 実装用既定表(上書き経路な",
+    true,
+);
+pub const HEAD_WRITE_FLAG: Site = site(
+    "head-write-flag",
+    882,
+    "printf -- '- 書き込みフラグ(本実行): %s\\n' \"$WRITE_FLAG\"",
+    true,
+);
+pub const HEAD_PROBE_FLAG: Site = site(
+    "head-probe-flag",
+    883,
+    "printf -- '- プローブ用の読み取り専用フラグ(判定 4′",
+    true,
+);
+pub const HEAD_CWD: Site = site(
+    "head-cwd",
+    884,
+    "printf -- '- 渡した --cwd(本実行の書き込み範囲): %s\\n' \"$",
+    true,
+);
+pub const HEAD_PROBE_CWD: Site = site(
+    "head-probe-cwd",
+    885,
+    "printf -- '- プローブの cwd: %s(本実行と同じ。読み取り",
+    true,
+);
+pub const HEAD_STATE_DIR: Site = site(
+    "head-state-dir",
+    886,
+    "printf -- '- スクリプトの一時領域(保護領域): %s(本実",
+    true,
+);
+pub const HEAD_PROMPT: Site = site(
+    "head-prompt",
+    887,
+    "printf -- '- プロンプトファイル: %s\\n' \"$PROMPT_FILE\"",
+    true,
+);
+pub const HEAD_TIMEOUT: Site = site(
+    "head-timeout",
+    888,
+    "printf -- '- タイムアウト: ヘルプ照合 %s 秒 / プローブ",
+    true,
+);
+pub const HEAD_ABORT: Site = site(
+    "head-abort",
+    890,
+    "printf -- '- 中止の扱い: TERM / HUP / INT を受けたら外部",
+    true,
+);
+pub const HEAD_LAUNCH: Site = site(
+    "head-launch",
+    891,
+    "printf -- '- 起動形態: 呼び出し側は背景実行で起動す",
+    true,
+);
+pub const HEAD_GIT: Site = site(
+    "head-git",
+    892,
+    "printf -- '- git 操作: このスクリプトは git を呼ばない(",
+    true,
+);
+pub const HEAD_LIMIT: Site = site(
+    "head-limit",
+    893,
+    "printf -- '- 限界: プローブは読み取り専用モードで実",
+    true,
+);
+pub const PROMPT_BYTES: Site = site(
+    "prompt-bytes",
+    899,
+    "PROMPT_BYTES=\"$(wc -c <\"$PROMPT_FILE\" | tr -d ' ')\"",
+    true,
+);
+pub const EFFECTIVE_BASENAME: Site = site(
+    "effective-basename",
+    678,
+    "eb_b=\"$(basename \"$eb_tok\")\"",
+    true,
+);
+pub const COMMAND_V: Site = site(
+    "command-v",
+    910,
+    "command -v \"$BIN\" >/dev/null 2>&1 || die 3 not-found \"ランナー '$R",
+    false,
+);
+pub const BIN_BASENAME: Site = site(
+    "bin-basename",
+    915,
+    "BIN_BASE=\"$(basename \"$BIN\")\"",
+    true,
+);
+pub const ARGV_CHECK: Site = site(
+    "argv-check",
+    932,
+    "if ! tokens_in_argv \"$WRITE_NAME\" \"$WRITE_VALUE\"; then",
+    false,
+);
+pub const HELP_CHECK: Site = site("help-check", 937, "if [ \"$DRY_RUN\" -eq 0 ]; then", false);
+pub const DRY_RUN_PRINT: Site = site("dry-run-print", 972, "printf '%s\\n' \"$RESOLVED\"", true);
 
 /// 表の全部(単体テストが旧版の行と照らす)。
 pub const ALL: &[Site] = &[
@@ -227,4 +457,47 @@ pub const ALL: &[Site] = &[
     CANDIDATE_CASE,
     MKDIR,
     NO_STATE_BASE,
+    SWAP_NOTE_ECHO,
+    LOG_LINE,
+    CLEANUP_RM,
+    MODEL_PROBE,
+    VERSION_PROBE,
+    CHMOD,
+    MKTEMP,
+    OPEN_NOCLOBBER,
+    OPEN_LOG,
+    OPEN_REGULAR,
+    OPEN_USAGE,
+    PIN_BASE_CD,
+    PIN_BASE_PWD,
+    PIN_MKDIR,
+    PIN_SEG_CD,
+    PIN_SEG_PWD,
+    OUTSIDE_MKDIR,
+    CD_BACK,
+    PWD_BACK,
+    ABSOLUTE_PROMPT,
+    LOG_NOTE,
+    HEAD_TITLE,
+    HEAD_DATE,
+    HEAD_RUNNER,
+    HEAD_SOURCE,
+    HEAD_WRITE_FLAG,
+    HEAD_PROBE_FLAG,
+    HEAD_CWD,
+    HEAD_PROBE_CWD,
+    HEAD_STATE_DIR,
+    HEAD_PROMPT,
+    HEAD_TIMEOUT,
+    HEAD_ABORT,
+    HEAD_LAUNCH,
+    HEAD_GIT,
+    HEAD_LIMIT,
+    PROMPT_BYTES,
+    EFFECTIVE_BASENAME,
+    COMMAND_V,
+    BIN_BASENAME,
+    ARGV_CHECK,
+    HELP_CHECK,
+    DRY_RUN_PRINT,
 ];

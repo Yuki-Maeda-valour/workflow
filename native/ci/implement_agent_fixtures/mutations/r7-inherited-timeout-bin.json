@@ -1,0 +1,8 @@
+{
+ "name": "r7-inherited-timeout-bin",
+ "group": "地域設定",
+ "about": "子へ渡す `TIMEOUT_BIN` を、472 行で決めた値にせず、受け継いだ値のまま渡す",
+ "file": "native/crates/cli/src/commands/implement_agent/state.rs",
+ "old": "    extra.set(\"TIMEOUT_BIN\", timeout);\n",
+ "new": "    let _ = timeout;\n"
+}

@@ -1,0 +1,8 @@
+{
+ "name": "q4-no-260-warning",
+ "group": "記録と dry-run",
+ "about": "260 行の setlocale の警告を落とす",
+ "file": "native/crates/cli/src/commands/implement_agent/shell.rs",
+ "old": "            self.probe_read_nothing(sites::MODEL_PROBE);\n",
+ "new": ""
+}

@@ -1,0 +1,8 @@
+{
+ "name": "r1-early-log",
+ "group": "差し替え",
+ "about": "874 行(`LOG_FD_OPEN` を 1 にする)より前からログへ書く",
+ "file": "native/crates/cli/src/commands/implement_agent/shell.rs",
+ "old": "        self.log.identity = Some(identity);\n",
+ "new": "        self.log.identity = Some(identity);\n        self.log.open = true;\n"
+}

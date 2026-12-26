@@ -1,0 +1,8 @@
+{
+ "name": "s6-long-getcwd",
+ "group": "長いパス",
+ "about": "移った先の実体のパスが 4096 バイト以上のとき、親をたどって組み立てずに失敗にする",
+ "file": "native/crates/platform/src/implement_agent.rs",
+ "old": "                or_walk_up(link, fd.as_fd())",
+ "new": "                link.map(|p| p.into_os_string().into_encoded_bytes())"
+}

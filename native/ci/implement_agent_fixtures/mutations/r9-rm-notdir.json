@@ -1,0 +1,8 @@
+{
+ "name": "r9-rm-notdir",
+ "group": "差し替え",
+ "about": "保護領域の途中が通常ファイルのとき(ENOTDIR)、`rm -f` を失敗にする",
+ "file": "native/crates/cli/src/commands/implement_agent/remove.rs",
+ "old": "[errno::ENOENT, errno::ENOTDIR, errno::EINVAL, errno::EILSEQ]",
+ "new": "[errno::ENOENT, errno::EINVAL, errno::EILSEQ]"
+}
