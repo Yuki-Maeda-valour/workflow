@@ -2923,17 +2923,18 @@ class R4D4Tests(TempCase):
     def test_actual_r4d4_job_has_the_required_shape(self):
         jobs = self.document["jobs"]
         job = jobs["r4d4"]
-        # r4d3b と違うのは、最後の手順の名前とコマンドだけ(Mac の道具の用意と上限は同じ)。
+        # r4d3b と違うのは、最後の手順の名前とコマンドと、上限だけ(Mac の道具の用意は同じ)。
         expected = copy.deepcopy(jobs["r4d3b"])
         expected["steps"][4] = {
             "name": "R4D-4 の旧版との比較",
             "run": "python3 -B native/ci/build.py r4d4 --platform '${{ matrix.platform }}'",
         }
+        expected["timeout-minutes"] = 90
         self.assertEqual(job, expected)
         self.assertEqual(job["needs"], "build")
         self.assertEqual(job["strategy"]["matrix"], jobs["build"]["strategy"]["matrix"])
         self.assertEqual(len(job["strategy"]["matrix"]["include"]), 4)
-        self.assertEqual(job["timeout-minutes"], 60)
+        self.assertEqual(job["timeout-minutes"], 90)
         callers = [name for name, value in jobs.items()
                    if any(check_workflow.native_build_command(step.get("run")) == "r4d4" for step in value["steps"])]
         self.assertEqual(callers, ["r4d4"])
@@ -2958,8 +2959,8 @@ class R4D4Tests(TempCase):
                          ["-m", "pip", "install", "-r", source_hash.ROOT / "requirements-dev.txt"])
 
     # (b) 上限
-    def test_r4d4_timeout_is_fixed_at_60(self):
-        for value in (None, 0, 30, 59, 61, "60", True):
+    def test_r4d4_timeout_is_fixed_at_90(self):
+        for value in (None, 0, 60, 89, 91, "90", True):
             changed = copy.deepcopy(self.document)
             if value is None:
                 changed["jobs"]["r4d4"].pop("timeout-minutes")
@@ -2970,7 +2971,7 @@ class R4D4Tests(TempCase):
         changed = copy.deepcopy(self.document)
         changed["jobs"]["build"]["steps"].append(
             {"name": "x", "run": "python3 -B native/ci/build.py r4d4 --platform '${{ matrix.platform }}'"})
-        self.assertTrue(any("timeout-minutes は 60 が必要です" in error
+        self.assertTrue(any("timeout-minutes は 90 が必要です" in error
                             for error in check_workflow.check_document(changed)))
 
     # (c) 工程の並びとオプション先行形
@@ -3008,8 +3009,8 @@ class R4D4Tests(TempCase):
 
     def test_r4d4_runs_the_comparison_once_with_the_quality_environment(self):
         environment, stream = self.run_r4d4(self.GOOD)
-        self.assertEqual((build.R4D4_TIMEOUT, build.R4D4_JOIN_TIMEOUT), (1800, 10))
-        stream.assert_called_once_with(self.COMMAND, env={"MARK": "1", "PATH": "/gnu:/bin"}, timeout=1800, join_timeout=10,
+        self.assertEqual((build.R4D4_TIMEOUT, build.R4D4_JOIN_TIMEOUT), (2700, 10))
+        stream.assert_called_once_with(self.COMMAND, env={"MARK": "1", "PATH": "/gnu:/bin"}, timeout=2700, join_timeout=10,
                                        cwd=source_hash.ROOT / "native")
         self.assertEqual(environment.call_args.args[1], "linux-x86_64")
         self.assertEqual(environment.call_args.args[0].parent, self.root)

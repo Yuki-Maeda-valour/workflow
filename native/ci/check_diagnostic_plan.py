@@ -1360,7 +1360,8 @@ excluded('newline', 'ok', eres=['zz\nyy'])
 excluded('newline-all', ALL, eres=['zz\n.'])
 excluded('newline-at-end', ALL, eres=['zz\n'])
 excluded('utf8', 'ok', ['日本/*'], ['é+'])
-excluded('65536-bytes', 'ok', eres=['z' * 65536])
+# 長い式は、文字の組の形にする。GNU grep は、1 続きの長い文字の式を、長さの 2 乗の時間で処理するため(下の長い式も同じ)。
+excluded('65536-bytes', 'ok', eres=['[' + 'z' * 65534 + ']'])
 excluded('grep-exit-2', 'expression', plan=['-E reply 2 -'])
 excluded('grep-exit-1', 'ok', plan=['-E reply 1 -'])
 excluded('grep-signal', 'expression', plan=['-E kill 9 -'])
@@ -2144,7 +2145,7 @@ def publishing(label, expected, place=None, big=0, partial=False, **options):
     def _(case):
         case.history(**options)
         plan = case.first()
-        if big: plan = case.variant(plan, lambda value: value['policies'][0]['eres'].extend('%d' % n + 'z' * 60000 for n in range(big)))
+        if big: plan = case.variant(plan, lambda value: value['policies'][0]['eres'].extend('%d[' % n + 'z' * 59998 + ']' for n in range(big)))
         case.partial = partial
         out = place(case) if place else None
         argv = case.extend_args(plan, out=case.out / 'next.json' if out is None else out)
@@ -2223,7 +2224,7 @@ for _limit in (0, 100, 65536, 65537):
     @condition('publish', 'file-size-%d' % _limit)
     def _(case, limit=_limit):
         case.history()
-        plan = case.variant(case.first(), lambda value: value['policies'][0]['eres'].append('z' * 65000 + 'y' * 500))
+        plan = case.variant(case.first(), lambda value: value['policies'][0]['eres'].append('[' + 'z' * 64998 + 'y' * 500 + ']'))
         case.partial = True
         ops = case.steps(case.extend_args(plan), 'load', 'matcher', 'publish', 'verify')
         ops.insert(4, {'op': 'file-size', 'limit': limit})
@@ -2286,7 +2287,7 @@ def at_limit(label, total, expected):
     # 式を ASCII でない文字でそのまま書いた計画は、書き直すと長くなる。読める 16MiB 以内の計画が、書くときに境を超える。
     def change(value):
         """書き直した長さがちょうど total になる計画。中の参照の名前を長くする。"""
-        value['policies'][0]['eres'] = ['zz' + '日' * 21000]
+        value['policies'][0]['eres'] = ['[' + '日' * 21000 + ']']
         ref = value['source_checks'][0]['resolved_refs'][0]
         ref['name_b64'] = ''
         left = total - len(dumped(value))
@@ -2315,7 +2316,11 @@ def entering(label, code, reason, build):
     @condition('cli', label)
     def _(case):
         argv = build(case)
-        case.env = {'PATH': os.pathsep.join(dict.fromkeys(os.path.dirname(path) for path in (case.tools.git, case.tools.grep))),
+        # 実体の名前は `ggrep` などのことがある。`git` と `grep` の名前のリンクだけを置いたフォルダを PATH にする。
+        path = case.dir / 'path'
+        path.mkdir()
+        for name, tool in (('git', case.tools.git), ('grep', case.tools.grep)): (path / name).symlink_to(tool)
+        case.env = {'PATH': str(path),
                     'TMPDIR': str(case.dir / 'tmp'), 'HOME': str(case.dir / 'home')}
         case.command(argv, code, reason)
 
@@ -2442,7 +2447,7 @@ def reading_plan(big=0):
     def build(case):
         case.history(base=listed('a'))
         plan = case.first()
-        if big: plan = case.variant(plan, lambda value: value['policies'][0]['eres'].extend('%d' % n + 'z' * 60000 for n in range(big)))
+        if big: plan = case.variant(plan, lambda value: value['policies'][0]['eres'].extend('%d[' % n + 'z' * 59998 + ']' for n in range(big)))
         return case.run_args(plan)
     return build
 
