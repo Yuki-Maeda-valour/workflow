@@ -1,0 +1,10 @@
+{
+ "name": "f-signal-code",
+ "group": "中止の信号",
+ "required": null,
+ "about": "HUP の終了値 129 を 143 にする",
+ "file": "native/crates/cli/src/commands/implement_agent/shell.rs",
+ "function": "on_signal",
+ "old": "(\"HUP\", 129u8)",
+ "new": "(\"HUP\", 143u8)"
+}

@@ -13,6 +13,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import unittest
 
 from binary_tools import check_static_elf, pack_tar, sha256, unpack_tar
@@ -62,6 +63,9 @@ EXAMPLES += ("publish_guard_contract",)
 R4L_IMPORTED_SKIPS = ("r4g_support::", "environment_guard::")
 CI_BINARIES += ("loop_startup_contract",)
 EXAMPLES += ("loop_startup_contract",)
+# R4X-4(#567)の検査専用入口。比較は build の外の別ジョブ(review-agent・review-agent-universal)で流す。
+CI_BINARIES += ("review_agent_contract",)
+EXAMPLES += ("review_agent_contract",)
 BUILD_FILES = tuple(f"{number}/{name}" for number in (1, 2) for name in CI_BINARIES)
 UNIVERSAL_FILES = CI_BINARIES
 # Rust 1.99.1 の src/ci/docker/scripts/musl-toolchain.sh / musl.sh で確認。
@@ -471,6 +475,10 @@ def quality(name, work):
         # (`R4L_IMPORTED_SKIPS`)は、R4G・S2E の example の検査に残し、ここからは外す。
         run(["cargo", "test", "--locked", "-p", "dev-workflow-cli", "--example", "loop_startup_contract", "--",
              *[argument for module in R4L_IMPORTED_SKIPS for argument in ("--skip", module)]], env=env)
+        # R4X-4(#567)の example の単体検査(比較は、必須ジョブ review-agent・review-agent-universal で流す)。取り込んだ S2E・R4H の
+        # モジュールの検査は、R4X-1 と同じく、それぞれの example の検査に残して外す。
+        run(["cargo", "test", "--locked", "-p", "dev-workflow-cli", "--example", "review_agent_contract", "--",
+             "--skip", "environment_guard::", "--skip", "host_check::"], env=env)
 
 
 def r4r_map(env, folder):
@@ -1566,9 +1574,90 @@ def r4n_universal(name, downloads, work):
     r4n_probe(fixture)
 
 
+# R4X-4(#567)の比較も、build と verify-universal の時間の枠に入れず、別のジョブで流す。準備(日本語の包み・strace・localedef・
+# 時刻帯のデータ・Cコンパイラ)は R4X-1 と同じ物を使う。
+REVIEW_AGENT_UNIVERSAL_PLATFORMS = ("macos-x86_64", "macos-arm64")
+# 字の扱いの突き合わせ(check_bash_text.py)が Linux で流す、基準の版の bash。
+REVIEW_AGENT_BASH = "/usr/bin/bash"
+# 同じ突き合わせが Mac で比べる、Mac の bash 5.2.21 で測った結果。CI の Mac では bash を組まない。
+REVIEW_AGENT_MAC_TEXT = ROOT / "native/ci/review_agent_fixtures/mac_bash_text.json"
+# 比較器の最後の行。Linux の範囲 full は未実施 0 件、字の扱いは不一致 0 件でなければ合格にしない。
+REVIEW_AGENT_FULL_LINE = re.compile(r"^合格: [1-9][0-9]* 件\(未実施 0 件\)$")
+REVIEW_AGENT_MAC_LINE = re.compile(r"^合格: [1-9][0-9]* 件\(未実施 [0-9]+ 件\)$")
+REVIEW_AGENT_TEXT_LINE = re.compile(r"^合格: [1-9][0-9]* 件\(不一致 0 件\)$")
+
+
+def review_agent_prepare(name):
+    """R4X-1 と同じ準備。Linux は、突き合わせが標準の置き場を空にする名前空間(`unshare -rm`)のため、GitHub の Ubuntu 24.04 が
+    AppArmor で止めている利用者の名前空間も許す(R4G と同じ)。"""
+    implement_agent_prepare(name)
+    if name.startswith("linux-") and R4G_USERNS_RESTRICT.exists() \
+            and R4G_USERNS_RESTRICT.read_text(encoding="ascii").strip() != "0":
+        run(["sudo", "sysctl", "-w", "kernel.apparmor_restrict_unprivileged_userns=0"])
+
+
+def review_agent_timeout(job):
+    """ジョブ job の 2 つの比較器を合わせた内側の上限(秒)。ジョブの上限(check_workflow.py の R4X4_TIMEOUTS)から、準備と余りを引く。"""
+    minutes = check_workflow.R4X4_TIMEOUTS[job] - IMPLEMENT_AGENT_PREPARE_MINUTES - IMPLEMENT_AGENT_SPARE_MINUTES
+    if minutes <= 0:
+        raise ValueError(f"{job} のジョブの上限が、準備と余りの分より短い")
+    return minutes * 60
+
+
+def review_agent_compare(label, args, line, env, deadline):
+    """比較器を 1 つ流し、最後の行が合格の形であることを確かめる。"""
+    remaining = deadline - time.monotonic()
+    if remaining <= 0:
+        raise ValueError(f"{label} を始める前に、比較の時間の枠を使い切りました")
+    output = stream_command([sys.executable, "-B", *args], env=env, timeout=remaining, join_timeout=10)
+    lines = [text for text in output.splitlines() if text.strip()]
+    if not lines or not line.match(lines[-1]):
+        raise ValueError(f"{label} の最後の行が合格の形でない: " + (lines[-1] if lines else "(無い)"))
+
+
+def review_agent_probe(fixture, scope=None, *, linux=False, job="review-agent"):
+    """字の扱いの突き合わせ(check_bash_text.py)・旧版との比較(check_review_agent.py)・2 つの自己検査を、この順に必須で流す。"""
+    deadline = time.monotonic() + review_agent_timeout(job)
+    # Mac の経路の模擬(R4X4_SIMULATE_MAC=1)は手元の確かめだけに使う。CI の比較には渡さない(合格に数えないため)。
+    env = {key: value for key, value in os.environ.items() if key != "R4X4_SIMULATE_MAC"}
+    side = ["--bash", REVIEW_AGENT_BASH] if linux else ["--expected", REVIEW_AGENT_MAC_TEXT]
+    review_agent_compare("R4X-4 の字の扱いの突き合わせ", [ROOT / "native/ci/check_bash_text.py", "--fixture", fixture, *side],
+                         REVIEW_AGENT_TEXT_LINE, env, deadline)
+    review_agent_compare("R4X-4 の比較", [ROOT / "native/ci/check_review_agent.py", "--fixture", fixture,
+                                     *(["--scope", scope] if scope is not None else [])],
+                         REVIEW_AGENT_FULL_LINE if linux else REVIEW_AGENT_MAC_LINE, env, deadline)
+    test_env = dict(env)
+    if linux:
+        # Linux の機種では、自己検査が、この実行物で Mac の経路の模擬も流す(test_review_agent.py)。
+        test_env["R4X4_TEST_FIXTURE"] = str(fixture)
+    for pattern in ("test_check_bash_text.py", "test_review_agent.py"):
+        run([sys.executable, "-B", "-m", "unittest", "discover", "-s", ROOT / "native/ci", "-p", pattern], env=test_env)
+
+
+def review_agent(name, downloads, work):
+    """build の tar を受け取り、2 本が同じことを確かめてから、1 本目の review_agent_contract で比較する(#516)。"""
+    review_agent_prepare(name)
+    folder, _ = extract_build(name, downloads, work)
+    same_builds(folder, "review_agent_contract")
+    review_agent_probe(folder / "1" / "review_agent_contract", linux=name.startswith("linux-"))
+
+
+def review_agent_universal(name, downloads, work):
+    """署名後の Mac の tar を受け取り、署名と CPU を確かめてから、範囲 mac で比較する。"""
+    if name not in REVIEW_AGENT_UNIVERSAL_PLATFORMS:
+        raise ValueError("review-agent-universal は Mac の 2 機種で実行してください")
+    review_agent_prepare(name)
+    folder, _ = extract_universal(downloads, work)
+    fixture = folder / "review_agent_contract"
+    run(["codesign", "--verify", "--strict", "--verbose=2", fixture])
+    if sorted(run(["lipo", "-archs", fixture], capture=True).split()) != ["arm64", "x86_64"]:
+        raise ValueError("Mac の最終ファイルの CPU が違います")
+    review_agent_probe(fixture, "mac", job="review-agent-universal")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=("prepare", "build", "reproduce", "combine", "verify-universal", "package", "test", "r4u", "r4d1", "r4e", "r4e-universal", "implement-guard", "implement-guard-universal", "r4g", "r4g-universal", "s3d", "s3d-universal", "r4a-rest", "r4a-rest-universal", "r4c", "r4c-universal", "s2e", "s2e-universal", "r4d3", "r4d2", "r4d2b", "r4h", "r4h-universal", "d2", "d2-universal", "implement-agent", "implement-agent-universal", "r4j", "implement-guard-take", "implement-guard-take-universal", "r4q", "r4n", "r4n-universal", "r4l", "r4l-universal"))
+    parser.add_argument("command", choices=("prepare", "build", "reproduce", "combine", "verify-universal", "package", "test", "r4u", "r4d1", "r4e", "r4e-universal", "implement-guard", "implement-guard-universal", "r4g", "r4g-universal", "s3d", "s3d-universal", "r4a-rest", "r4a-rest-universal", "r4c", "r4c-universal", "s2e", "s2e-universal", "r4d3", "r4d2", "r4d2b", "r4h", "r4h-universal", "d2", "d2-universal", "implement-agent", "implement-agent-universal", "r4j", "implement-guard-take", "implement-guard-take-universal", "r4q", "r4n", "r4n-universal", "r4l", "r4l-universal", "review-agent", "review-agent-universal"))
     parser.add_argument("--platform", choices=TARGETS)
     parser.add_argument("--downloads", type=Path)
     args = parser.parse_args()
@@ -1586,6 +1675,8 @@ def main():
         if args.command in ("r4h", "r4h-universal") and not args.platform:
             parser.error("--platform が必要です")
         if args.command in ("r4n", "r4n-universal") and not args.platform:
+            parser.error("--platform が必要です")
+        if args.command in ("review-agent", "review-agent-universal") and not args.platform:
             parser.error("--platform が必要です")
         if args.command == "prepare":
             prepare(args.platform)
@@ -1675,6 +1766,10 @@ def main():
             r4l(args.platform, downloads, work)
         elif args.command == "r4l-universal":
             r4l_universal(args.platform, downloads, work)
+        elif args.command == "review-agent":
+            review_agent(args.platform, downloads, work)
+        elif args.command == "review-agent-universal":
+            review_agent_universal(args.platform, downloads, work)
     except (OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
         print(f"ERROR: {error}", file=sys.stderr)
         return 1

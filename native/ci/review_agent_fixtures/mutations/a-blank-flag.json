@@ -1,0 +1,10 @@
+{
+ "name": "a-blank-flag",
+ "group": "上書き",
+ "required": "空白だけのフラグを通す",
+ "about": "語が 0 個のときの die を外して先へ進む",
+ "file": "native/crates/cli/src/commands/review_agent/state.rs",
+ "function": "split_flag",
+ "old": "    if context.ro_tokens.is_empty() {",
+ "new": "    if context.ro_tokens.is_empty() && context.readonly_flag.is_empty() {"
+}

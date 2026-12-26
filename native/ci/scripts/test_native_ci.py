@@ -938,12 +938,12 @@ class BuildTests(TempCase):
                 target_dir = Path(env["CARGO_TARGET_DIR"])
                 self.assertEqual(list(target_dir.iterdir()), [])
                 output_dirs.append(target_dir)
-                self.assertEqual(args, ["cargo", "build", "--release", "--locked", "-p", "dev-workflow-cli", "--bin", "dev-workflow", "--example", "r4b_contract", "--example", "r4r_contract", "--example", "loop_state_fixture", "--example", "r4e_contract", "--example", "implement_guard_contract", "--example", "r4g_contract", "--example", "diff_snapshot_contract", "--example", "r4a_rest_contract", "--example", "adopt_candidate_contract", "--example", "s2e_contract", "--example", "r4h_contract", "--example", "implement_agent_contract", "--example", "publish_guard_contract", "--example", "loop_startup_contract", "--target", "test-target"])
+                self.assertEqual(args, ["cargo", "build", "--release", "--locked", "-p", "dev-workflow-cli", "--bin", "dev-workflow", "--example", "r4b_contract", "--example", "r4r_contract", "--example", "loop_state_fixture", "--example", "r4e_contract", "--example", "implement_guard_contract", "--example", "r4g_contract", "--example", "diff_snapshot_contract", "--example", "r4a_rest_contract", "--example", "adopt_candidate_contract", "--example", "s2e_contract", "--example", "r4h_contract", "--example", "implement_agent_contract", "--example", "publish_guard_contract", "--example", "loop_startup_contract", "--example", "review_agent_contract", "--target", "test-target"])
                 binary = target_dir / "test-target/release/dev-workflow"
                 binary.parent.mkdir(parents=True)
                 binary.write_bytes(elf() if len(output_dirs) == 1 else second)
                 (binary.parent / "examples").mkdir()
-                for example in ("r4b_contract", "r4r_contract", "loop_state_fixture", "r4e_contract", "implement_guard_contract", "r4g_contract", "diff_snapshot_contract", "r4a_rest_contract", "adopt_candidate_contract", "s2e_contract", "r4h_contract", "implement_agent_contract", "publish_guard_contract", "loop_startup_contract"):
+                for example in ("r4b_contract", "r4r_contract", "loop_state_fixture", "r4e_contract", "implement_guard_contract", "r4g_contract", "diff_snapshot_contract", "r4a_rest_contract", "adopt_candidate_contract", "s2e_contract", "r4h_contract", "implement_agent_contract", "publish_guard_contract", "loop_startup_contract", "review_agent_contract"):
                     (binary.parent / "examples" / example).write_bytes(elf())
             elif args[0] == "cmp":
                 subprocess.run(args, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -991,6 +991,7 @@ class BuildTests(TempCase):
                 self.write(f"{name}/{number}/implement_agent_contract", b"fixture")
                 self.write(f"{name}/{number}/publish_guard_contract", b"fixture")
                 self.write(f"{name}/{number}/loop_startup_contract", b"fixture")
+                self.write(f"{name}/{number}/review_agent_contract", b"fixture")
         signed = []
 
         def sign(path):
@@ -1014,9 +1015,10 @@ class BuildTests(TempCase):
             build.combine(self.root, self.root)
         # R4H-1(#550)の r4h_contract と R4X-1(#545)の implement_agent_contract の 2 本ずつを足した。
         # R4N(#546)の publish_guard_contract と R4L(#547)の loop_startup_contract の 2 本ずつを足した。
-        self.assertEqual(len(signed), 30)
+        # R4X-4(#567)の review_agent_contract の 2 本を足した。
+        self.assertEqual(len(signed), 32)
         self.assertEqual({path.name for path in signed},set(build.CI_BINARIES))
-        output = binary_tools.unpack_tar(self.root / "macos-universal.tar", self.root / "unpacked", ["dev-workflow", "r4b_contract", "r4r_contract", "loop_state_fixture", "r4e_contract", "implement_guard_contract", "r4g_contract", "diff_snapshot_contract", "r4a_rest_contract", "adopt_candidate_contract", "s2e_contract", "r4h_contract", "implement_agent_contract", "publish_guard_contract", "loop_startup_contract", "record.json"])
+        output = binary_tools.unpack_tar(self.root / "macos-universal.tar", self.root / "unpacked", ["dev-workflow", "r4b_contract", "r4r_contract", "loop_state_fixture", "r4e_contract", "implement_guard_contract", "r4g_contract", "diff_snapshot_contract", "r4a_rest_contract", "adopt_candidate_contract", "s2e_contract", "r4h_contract", "implement_agent_contract", "publish_guard_contract", "loop_startup_contract", "review_agent_contract", "record.json"])
         self.assertEqual((output / "dev-workflow").read_bytes(), b"left1right1signed")
 
 
@@ -1472,10 +1474,10 @@ class R4BConnectionTests(TempCase):
             make_dist.write_json(self.root/"record.json",record)
 
     def test_fixture_is_not_a_distribution_binary(self):
-        self.assertEqual(build.CI_BINARIES,("dev-workflow","r4b_contract","r4r_contract","loop_state_fixture", "r4e_contract", "implement_guard_contract", "r4g_contract","diff_snapshot_contract","r4a_rest_contract","adopt_candidate_contract","s2e_contract","r4h_contract","implement_agent_contract", "publish_guard_contract", "loop_startup_contract"))
+        self.assertEqual(build.CI_BINARIES,("dev-workflow","r4b_contract","r4r_contract","loop_state_fixture", "r4e_contract", "implement_guard_contract", "r4g_contract","diff_snapshot_contract","r4a_rest_contract","adopt_candidate_contract","s2e_contract","r4h_contract","implement_agent_contract", "publish_guard_contract", "loop_startup_contract", "review_agent_contract"))
         self.assertFalse(any("r4b" in path or "r4r" in path or "r4e" in path or "r4g" in path or "r4a_rest" in path for path in make_dist.BINARY_PATHS))
         self.assertFalse(any("loop_state" in path for path in make_dist.BINARY_PATHS))
-        self.assertEqual(set(build.BUILD_FILES),{f"{number}/{name}" for number in (1,2) for name in ("dev-workflow","r4b_contract","r4r_contract","loop_state_fixture", "r4e_contract", "implement_guard_contract", "r4g_contract","diff_snapshot_contract","r4a_rest_contract","adopt_candidate_contract","s2e_contract","r4h_contract","implement_agent_contract", "publish_guard_contract", "loop_startup_contract")})
+        self.assertEqual(set(build.BUILD_FILES),{f"{number}/{name}" for number in (1,2) for name in ("dev-workflow","r4b_contract","r4r_contract","loop_state_fixture", "r4e_contract", "implement_guard_contract", "r4g_contract","diff_snapshot_contract","r4a_rest_contract","adopt_candidate_contract","s2e_contract","r4h_contract","implement_agent_contract", "publish_guard_contract", "loop_startup_contract", "review_agent_contract")})
 
 
 class R4RConnectionTests(TempCase):
@@ -1530,7 +1532,7 @@ class R4RConnectionTests(TempCase):
             with self.assertRaises(subprocess.CalledProcessError):build.verify_universal(self.root,self.root)
 
     def test_reproduce_builds_and_extracts_all_examples(self):
-        self.assertEqual(build.EXAMPLES,("r4b_contract","r4r_contract","loop_state_fixture", "r4e_contract", "implement_guard_contract", "r4g_contract","diff_snapshot_contract","r4a_rest_contract", "adopt_candidate_contract", "s2e_contract", "r4h_contract", "implement_agent_contract", "publish_guard_contract", "loop_startup_contract"))
+        self.assertEqual(build.EXAMPLES,("r4b_contract","r4r_contract","loop_state_fixture", "r4e_contract", "implement_guard_contract", "r4g_contract","diff_snapshot_contract","r4a_rest_contract", "adopt_candidate_contract", "s2e_contract", "r4h_contract", "implement_agent_contract", "publish_guard_contract", "loop_startup_contract", "review_agent_contract"))
         self.assertTrue(set(build.EXAMPLES)<=set(build.CI_BINARIES))
 
 
@@ -1859,7 +1861,8 @@ class R4D1Tests(TempCase):
         self.assertEqual(self.document["jobs"]["distribution"]["needs"],
                          ["build", "combine", "verify-universal", "r4e", "r4e-universal", "implement-guard", "implement-guard-universal",
                           "r4g", "r4g-universal", "implement-agent", "implement-agent-universal",
-                          "implement-guard-take", "implement-guard-take-universal"])
+                          "implement-guard-take", "implement-guard-take-universal",
+                          "review-agent", "review-agent-universal"])
         self.assertNotIn("r4d1", self.document["jobs"]["distribution"]["needs"])
 
     # (b) 上限
@@ -2361,7 +2364,8 @@ class R4D2Tests(TempCase):
         self.assertEqual(self.document["jobs"]["distribution"]["needs"],
                          ["build", "combine", "verify-universal", "r4e", "r4e-universal", "implement-guard", "implement-guard-universal",
                           "r4g", "r4g-universal", "implement-agent", "implement-agent-universal",
-                          "implement-guard-take", "implement-guard-take-universal"])
+                          "implement-guard-take", "implement-guard-take-universal",
+                          "review-agent", "review-agent-universal"])
         self.assertNotIn("r4d2", self.document["jobs"]["distribution"]["needs"])
 
     # (b) 上限
@@ -2999,7 +3003,7 @@ class R4EConnectionTests(TempCase):
                     folder = Path(env["CARGO_TARGET_DIR"]) / "test-target/release"
                     (folder / "examples").mkdir(parents=True)
                     (folder / "dev-workflow").write_bytes(elf())
-                    for example in ("r4b_contract", "r4r_contract", "loop_state_fixture", "r4e_contract", "implement_guard_contract", "r4g_contract", "diff_snapshot_contract", "r4a_rest_contract", "adopt_candidate_contract", "s2e_contract", "r4h_contract", "implement_agent_contract", "publish_guard_contract", "loop_startup_contract"):
+                    for example in ("r4b_contract", "r4r_contract", "loop_state_fixture", "r4e_contract", "implement_guard_contract", "r4g_contract", "diff_snapshot_contract", "r4a_rest_contract", "adopt_candidate_contract", "s2e_contract", "r4h_contract", "implement_agent_contract", "publish_guard_contract", "loop_startup_contract", "review_agent_contract"):
                         if missing and example == "r4e_contract":
                             continue
                         data = second if example == "r4e_contract" and len(count) == 2 and second is not None else elf()
@@ -3159,7 +3163,8 @@ class R4EConnectionTests(TempCase):
         self.assertEqual(jobs["distribution"]["needs"], ["build", "combine", "verify-universal", "r4e", "r4e-universal",
                                                           "implement-guard", "implement-guard-universal", "r4g", "r4g-universal",
                                                           "implement-agent", "implement-agent-universal",
-                                                          "implement-guard-take", "implement-guard-take-universal"])
+                                                          "implement-guard-take", "implement-guard-take-universal",
+                                                          "review-agent", "review-agent-universal"])
         expected = {
             "r4e": ("build", jobs["build"]["strategy"], "native-build-${{ matrix.platform }}",
                     "python3 -B native/ci/build.py r4e --platform '${{ matrix.platform }}'"),
@@ -4744,9 +4749,10 @@ class D2ConnectionTests(TempCase):
         jobs = document["jobs"]
         self.assertEqual(check_workflow.check_document(document), [])
         self.assertEqual(check_workflow.check_native_required(document), [])
-        # D2 の 2 つの後に、R4X-1(#545)の 2 つと R4N(#546)の 2 つが続く。
-        self.assertEqual(check_workflow.REQUIRED_NATIVE_JOBS[-6:],
-                         ("d2", "d2-universal", "implement-agent", "implement-agent-universal", "r4n", "r4n-universal"))
+        # D2 の 2 つの後に、R4X-1(#545)の 2 つと R4N(#546)の 2 つと R4X-4(#567)の 2 つが続く。
+        self.assertEqual(check_workflow.REQUIRED_NATIVE_JOBS[-8:],
+                         ("d2", "d2-universal", "implement-agent", "implement-agent-universal", "r4n", "r4n-universal",
+                          "review-agent", "review-agent-universal"))
         self.assertEqual((jobs["build"]["timeout-minutes"], jobs["verify-universal"]["timeout-minutes"]), (120, 60))
         self.assertEqual(check_workflow.D2_TIMEOUTS, {"d2": 150, "d2-universal": 90})
         linux = {"fail-fast": False, "matrix": {"include": [row for row in jobs["build"]["strategy"]["matrix"]["include"]
@@ -5086,6 +5092,231 @@ class ImplementAgentConnectionTests(TempCase):
         self.assertEqual(check_workflow.native_build_command("python3 -B native/ci/build.py implement-agent-universal"),
                          "implement-agent-universal")
         self.assertIsNone(check_workflow.native_build_command("python3 -B native/ci/build.py implement-agents"))
+
+
+class ReviewAgentConnectionTests(TempCase):
+    """R4X-4(#567)の検査専用入口 review_agent_contract の CI への接続。比較は別のジョブ
+    review-agent(build の後・4 機種)と review-agent-universal(combine の後・Mac 2 機種)で流す。"""
+
+    TEXT = "native/ci/check_bash_text.py"
+    CHECKER = "native/ci/check_review_agent.py"
+    TEXT_LINE = "合格: 1535188 件(不一致 0 件)"
+    FULL_LINE = "合格: 4997 件(未実施 0 件)"
+    MAC_LINE = "合格: 430 件(未実施 405 件)"
+
+    def setUp(self):
+        super().setUp()
+        self.document = make_dist.read_json(source_hash.ROOT / ".github/workflows/native.yml")
+
+    def call(self, function, name, *, text=TEXT_LINE, last=None, fail=None, archs="arm64 x86_64", missing=(), restrict=None, elapsed=0):
+        """記録した呼び出しの一覧を返す。elapsed は、比較器 1 つが使ったことにする秒。"""
+        calls, self.streams, self.run_envs = [], [], []
+        last = last if last is not None else self.FULL_LINE if name.startswith("linux-") else self.MAC_LINE
+        self.received = self.root / "received"
+        clock = [1000.0]
+        answers = iter([list(missing), []])
+        flag = self.root / "restrict"
+        if restrict is not None:
+            flag.write_text(restrict, encoding="ascii")
+
+        def run(args, *, env=None, capture=False):
+            calls.append(list(args))
+            self.run_envs.append((list(args), env))
+            if fail is not None and fail(args):
+                raise subprocess.CalledProcessError(1, args)
+            if args[0] == "lipo":
+                return archs
+            return "" if capture else None
+
+        def stream(args, *, env, timeout, join_timeout, cwd=None):
+            calls.append(list(args))
+            self.streams.append((list(args), env, timeout))
+            if fail is not None and fail(args):
+                raise subprocess.CalledProcessError(1, args)
+            clock[0] += elapsed
+            return "途中の行\n" + (text if self.TEXT in str(args[2]) else last) + "\n"
+
+        with mock.patch.object(build, "target_config", return_value=("test-target", None)), \
+                mock.patch.object(build, "extract_build", return_value=(self.received, {})), \
+                mock.patch.object(build, "extract_universal", return_value=(self.received, {})), \
+                mock.patch.object(build, "implement_agent_missing", side_effect=lambda: next(answers, [])), \
+                mock.patch.object(build, "R4G_USERNS_RESTRICT", flag), \
+                mock.patch.object(build.time, "monotonic", side_effect=lambda: clock[0]), \
+                mock.patch.object(build, "stream_command", side_effect=stream), \
+                mock.patch.object(build, "run", side_effect=run):
+            function(name, self.root / "downloads", self.root)
+        return calls
+
+    def self_tests(self, calls):
+        return [call[-1] for call in calls if call[:4] == [sys.executable, "-B", "-m", "unittest"]]
+
+    def test_linux_compares_with_bash_and_mac_with_the_measured_file(self):
+        python = [sys.executable, "-B"]
+        for name in build.TARGETS:
+            with self.subTest(platform=name):
+                calls = self.call(build.review_agent, name)
+                fixture = self.received / "1" / "review_agent_contract"
+                side = ["--bash", "/usr/bin/bash"] if name.startswith("linux-") else ["--expected", build.REVIEW_AGENT_MAC_TEXT]
+                self.assertEqual(calls[0], ["cmp", fixture, self.received / "2" / "review_agent_contract"])
+                self.assertEqual([args for args, _, _ in self.streams],
+                                 [[*python, source_hash.ROOT / self.TEXT, "--fixture", fixture, *side],
+                                  [*python, source_hash.ROOT / self.CHECKER, "--fixture", fixture]])
+                self.assertEqual(self.self_tests(calls), ["test_check_bash_text.py", "test_review_agent.py"])
+                self.assertEqual(calls[1:3], [args for args, _, _ in self.streams])
+
+    def test_universal_checks_signature_and_cpus_then_runs_the_mac_scope(self):
+        for name in build.REVIEW_AGENT_UNIVERSAL_PLATFORMS:
+            with self.subTest(platform=name):
+                calls = self.call(build.review_agent_universal, name)
+                fixture = self.received / "review_agent_contract"
+                self.assertEqual(calls[:4], [
+                    ["codesign", "--verify", "--strict", "--verbose=2", fixture], ["lipo", "-archs", fixture],
+                    [sys.executable, "-B", source_hash.ROOT / self.TEXT, "--fixture", fixture, "--expected", build.REVIEW_AGENT_MAC_TEXT],
+                    [sys.executable, "-B", source_hash.ROOT / self.CHECKER, "--fixture", fixture, "--scope", "mac"]])
+                self.assertEqual(self.self_tests(calls), ["test_check_bash_text.py", "test_review_agent.py"])
+        for name in ("linux-x86_64", "linux-arm64"):
+            with self.subTest(platform=name), self.assertRaises(ValueError):
+                self.call(build.review_agent_universal, name)
+        with self.assertRaises(ValueError):
+            self.call(build.review_agent_universal, "macos-x86_64", archs="arm64")
+
+    def test_every_failure_and_every_other_last_line_is_fatal(self):
+        for name in ("linux-x86_64", "macos-arm64"):
+            for part in ("cmp", self.TEXT, self.CHECKER, "test_check_bash_text.py", "test_review_agent.py"):
+                with self.subTest(platform=name, part=part), self.assertRaises(subprocess.CalledProcessError):
+                    self.call(build.review_agent, name, fail=lambda args: any(str(arg).endswith(part) for arg in args))
+            for text in ("合格: 0 件(不一致 0 件)", "不合格: 1 件", "合格: 5 件(不一致 1 件)", ""):
+                with self.subTest(platform=name, text=text), self.assertRaises(ValueError):
+                    self.call(build.review_agent, name, text=text)
+            for last in ("不合格: 1 件の不一致(4997 件中)", "合格: 0 件(未実施 0 件)", ""):
+                with self.subTest(platform=name, last=last), self.assertRaises(ValueError):
+                    self.call(build.review_agent, name, last=last)
+        # 未実施があってよいのは Mac だけ。
+        with self.assertRaises(ValueError):
+            self.call(build.review_agent, "linux-x86_64", last="合格: 4997 件(未実施 1 件)")
+
+    def test_two_comparisons_share_one_inner_limit(self):
+        self.assertEqual(set(check_workflow.R4X4_TIMEOUTS), {"review-agent", "review-agent-universal"})
+        for job, minutes in check_workflow.R4X4_TIMEOUTS.items():
+            with self.subTest(job=job):
+                inner = build.review_agent_timeout(job)
+                self.assertGreater(inner, 0)
+                self.assertLess(inner + build.IMPLEMENT_AGENT_PREPARE_MINUTES * 60, minutes * 60)
+        for function, name, job in ((build.review_agent, "linux-x86_64", "review-agent"),
+                                    (build.review_agent_universal, "macos-arm64", "review-agent-universal")):
+            limit = build.review_agent_timeout(job)
+            self.call(function, name, elapsed=30)
+            self.assertEqual([timeout for _, _, timeout in self.streams], [limit, limit - 30])
+            with self.assertRaises(ValueError):
+                self.call(function, name, elapsed=limit)
+            self.assertEqual(len(self.streams), 1)
+        short = build.IMPLEMENT_AGENT_PREPARE_MINUTES + build.IMPLEMENT_AGENT_SPARE_MINUTES
+        with mock.patch.dict(check_workflow.R4X4_TIMEOUTS, {"review-agent": short}), self.assertRaises(ValueError):
+            build.review_agent_timeout("review-agent")
+
+    def test_mac_simulation_is_dropped_and_linux_self_test_gets_the_fixture(self):
+        for function, name in ((build.review_agent, "linux-x86_64"), (build.review_agent, "macos-arm64"),
+                               (build.review_agent_universal, "macos-x86_64")):
+            environment = {key: value for key, value in os.environ.items() if key != "R4X4_TEST_FIXTURE"}
+            with self.subTest(platform=name), \
+                    mock.patch.dict(os.environ, {**environment, "R4X4_SIMULATE_MAC": "1", "KEEP": "x"}, clear=True):
+                self.call(function, name)
+                envs = [env for _, env, _ in self.streams]
+                tests = [env for args, env in self.run_envs if args[:4] == [sys.executable, "-B", "-m", "unittest"]]
+                self.assertEqual((len(envs), len(tests)), (2, 2))
+                for env in envs + tests:
+                    self.assertNotIn("R4X4_SIMULATE_MAC", env)
+                    self.assertEqual(env["KEEP"], "x")
+                want = str(self.received / "1" / "review_agent_contract") if name.startswith("linux-") else None
+                self.assertEqual([env.get("R4X4_TEST_FIXTURE") for env in tests], [want, want])
+
+    def test_linux_preparation_is_the_r4x1_one_and_allows_user_namespaces(self):
+        allow = ["sudo", "sysctl", "-w", "kernel.apparmor_restrict_unprivileged_userns=0"]
+        install = ["sudo", "apt-get", "install", "-y", *build.IMPLEMENT_AGENT_LINUX_PACKAGES]
+        calls = self.call(build.review_agent, "linux-x86_64", missing=["strace"], restrict="1\n")
+        self.assertEqual(calls[:3], [["sudo", "apt-get", "update"], install, allow])
+        for name, restrict in (("linux-arm64", "0\n"), ("macos-arm64", "1\n")):
+            with self.subTest(platform=name):
+                calls = self.call(build.review_agent, name, restrict=restrict)
+                self.assertFalse([call for call in calls if call[0] == "sudo"])
+        # 入れた後も足りなければ、比較を始めずに止まる。
+        with mock.patch.object(build, "target_config", return_value=("t", None)), \
+                mock.patch.object(build, "implement_agent_missing", return_value=["cc"]), \
+                mock.patch.object(build, "run"), mock.patch.object(build, "extract_build") as extract, \
+                self.assertRaises(ValueError):
+            build.review_agent("linux-x86_64", self.root / "downloads", self.root)
+        extract.assert_not_called()
+
+    def test_main_requires_platform_and_dispatches_the_two_commands(self):
+        for command, called, other in (("review-agent", "review_agent", "review_agent_universal"),
+                                       ("review-agent-universal", "review_agent_universal", "review_agent")):
+            with self.subTest(command=command), mock.patch.object(build, "workspace", return_value=self.root), \
+                    mock.patch.object(build, called) as target, mock.patch.object(build, other) as unused, \
+                    mock.patch.object(build, "quality") as quality, mock.patch("sys.stderr"):
+                with mock.patch.object(sys, "argv", ["build.py", command]), self.assertRaises(SystemExit) as stopped:
+                    build.main()
+                self.assertEqual(stopped.exception.code, 2)
+                target.assert_not_called()
+                with mock.patch.object(sys, "argv", ["build.py", command, "--platform", "macos-arm64"]):
+                    self.assertEqual(build.main(), 0)
+                    target.assert_called_once_with("macos-arm64", self.root / "downloads", self.root)
+                    target.side_effect = subprocess.CalledProcessError(1, "R4X-4")
+                    self.assertEqual(build.main(), 1)
+                unused.assert_not_called()
+                quality.assert_not_called()
+
+    def test_quality_runs_the_example_tests_and_the_fixture_is_not_distributed(self):
+        with mock.patch.object(build, "build_environment", return_value={}), \
+                mock.patch.object(build, "run", side_effect=lambda args, *, env=None, capture=False: "" if capture else None) as run:
+            build.quality("linux-x86_64", self.root)
+        self.assertIn(["cargo", "test", "--locked", "-p", "dev-workflow-cli", "--example", "review_agent_contract", "--",
+                       "--skip", "environment_guard::", "--skip", "host_check::"], [call.args[0] for call in run.call_args_list])
+        for names in (build.CI_BINARIES, build.EXAMPLES, build.UNIVERSAL_FILES):
+            self.assertIn("review_agent_contract", names)
+        for number in (1, 2):
+            self.assertIn(f"{number}/review_agent_contract", build.BUILD_FILES)
+        self.assertFalse(any("review_agent" in path for path in make_dist.BINARY_PATHS))
+
+    def test_workflow_has_the_two_required_jobs_like_the_r4x1_jobs(self):
+        jobs = self.document["jobs"]
+        self.assertEqual(check_workflow.check_native_required(self.document), [])
+        self.assertEqual(check_workflow.check_document(self.document), [])
+        for name, model in (("review-agent", "implement-agent"), ("review-agent-universal", "implement-agent-universal")):
+            with self.subTest(job=name):
+                job = jobs[name]
+                self.assertEqual(job["timeout-minutes"], check_workflow.R4X4_TIMEOUTS[name])
+                # 機種・needs・権限・Action の固定・準備は、R4X-1 のジョブと同じ(違うのは上限と最後の工程だけ)。
+                self.assertEqual({**job, "timeout-minutes": 0, "steps": job["steps"][:-1]},
+                                 {**jobs[model], "timeout-minutes": 0, "steps": jobs[model]["steps"][:-1]})
+                self.assertEqual(job["steps"][-1]["run"], f"python3 -B native/ci/build.py {name} --platform '${{{{ matrix.platform }}}}'")
+                self.assertIn(name, jobs["distribution"]["needs"])
+                self.assertIn(name, check_workflow.REQUIRED_NATIVE_JOBS)
+                self.assertEqual(check_workflow.native_build_command(f"python3 -B native/ci/build.py {name} --platform x"), name)
+        self.assertIsNone(check_workflow.native_build_command("python3 -B native/ci/build.py review-agents"))
+
+    def test_checker_rejects_removed_jobs_limits_and_preparation(self):
+        for name in ("review-agent", "review-agent-universal"):
+            for change in ("removed", "no-limit", "limit", "python", "needs", "step", "platform", "permissions"):
+                changed = copy.deepcopy(self.document)
+                target = changed["jobs"][name]
+                if change == "removed":
+                    del changed["jobs"][name]
+                elif change == "no-limit":
+                    del target["timeout-minutes"]
+                elif change == "limit":
+                    target["timeout-minutes"] += 1
+                elif change == "python":
+                    target["steps"].pop(2)
+                elif change == "needs":
+                    target["needs"] = "policy"
+                elif change == "step":
+                    target["steps"].pop()
+                elif change == "platform":
+                    target["strategy"]["matrix"]["include"].pop()
+                else:
+                    target["permissions"] = {"contents": "write"}
+                with self.subTest(job=name, change=change):
+                    self.assertTrue(check_workflow.check_document(changed) + check_workflow.check_native_required(changed))
 
 
 class R4JConnectionTests(TempCase):
@@ -5897,7 +6128,7 @@ class R4LConnectionTests(TempCase):
     """R4L(#547)の検査入口 loop_startup_contract の CI への接続。比較は別のジョブ r4l・r4l-universal で流す。
     build に足したのは、example のビルドと単体検査(取り込んだ R4G・S2E の部品の単体検査を外す)だけ。"""
 
-    def test_quality_skips_the_imported_unit_tests_of_the_example(self):
+    def test_quality_skips_the_imported_unit_self_tests_the_example(self):
         test = ["cargo", "test", "--locked", "-p", "dev-workflow-cli", "--example", "loop_startup_contract", "--",
                 "--skip", "r4g_support::", "--skip", "environment_guard::"]
         self.assertEqual(build.R4L_IMPORTED_SKIPS, ("r4g_support::", "environment_guard::"))

@@ -61,6 +61,7 @@ SIGNALS = {'TERM': signal.SIGTERM, 'HUP': signal.SIGHUP, 'INT': signal.SIGINT}
 EXCLUDED_ENV = FIXTURES / 'excluded_env.json'
 MAC_UNPERFORMED = FIXTURES / 'mac_unperformed.json'
 MAC_FIXED = FIXTURES / 'mac_fixed.json'
+MAC_LOCALE_FIXED = FIXTURES / 'mac_locale_fixed.json'
 # Mac の経路の模擬(Linux で、bash 4.0 以上が無い Mac と同じ流れを確かめる。合格に数えない。終了値 3)。
 SIMULATE_MAC = os.environ.get('R4X1_SIMULATE_MAC') == '1'
 SIMULATION_EXIT = 3
@@ -72,6 +73,8 @@ CLOSED_FDS = FIXTURES / 'closed_fds.json'
 PREFIX = 'R4X-1・R4X-2'
 
 sys.path.insert(0, str(ROOT / 'scripts'))
+sys.path.insert(0, str(ROOT / 'native/ci'))
+import check_bash_text as bash_text  # noqa: E402  (地域設定のフォルダの作り方と、別名・壊れたデータのケース)
 import support_proc  # noqa: E402  (比較器の共通の補助 #532: プロセスグループの止め方・状態の読み)
 
 
@@ -234,6 +237,137 @@ def make_eucjp(base):
     if not (target / 'ja_JP.eucJP' / 'LC_CTYPE').is_file():
         raise AssertionError(f'ja_JP.eucJP を作れない: {done.stderr.decode(errors="replace")[:300]}')
     return target
+
+
+# ---- フォルダで配る形の地域設定(別名・壊れたデータ・項目の数が合わないデータ) ----
+
+ALIASES = None   # 生成した別名と壊れたデータの LOCPATH(作れなければ None)
+# 項目の数が合わないデータ: 種類 → (作る項目の数, 数を変えたうえで位置を 1 つだけ 4 の倍数からずらす項目の数)。元の数は基準の glibc 2.39 の値。
+# `LC_TIME` の 111 は glibc 2.17〜2.26 の形。
+COUNT_KINDS = {'ADDRESS': ((14,), (14,)), 'COLLATE': ((20,), (20,)), 'CTYPE': ((85,), ()), 'IDENTIFICATION': ((17,), ()), 'MEASUREMENT': ((3,), ()),
+               'MESSAGES': ((6,), ()), 'MONETARY': ((47,), (47,)), 'NAME': ((8,), ()), 'NUMERIC': ((7,), (7,)), 'PAPER': ((4,), (4,)),
+               'TELEPHONE': ((6,), ()), 'TIME': ((111, 158, 160, 170), (158, 160))}
+COUNT_WORDS = {'ADDRESS': 6, 'COLLATE': 0, 'MONETARY': 38, 'NUMERIC': 3, 'PAPER': 0, 'TIME': 50}   # ずらす項目(数を値に持つ項目)の番号
+COUNT_SOURCES = {'E': 'ja_JP', 'U': 'de_DE'}   # EUC-JP と UTF-8
+
+
+def count_data():
+    """項目の数が合わないデータの一覧: (フォルダの名前, 元の地域設定, 種類, 項目の数, 位置をずらすか)。"""
+    return [(f'y{key}{category[:3]}_{"mis" if moved else ""}{count}', source, category, count, moved)
+            for key, source in COUNT_SOURCES.items() for category, both in COUNT_KINDS.items()
+            for moved, counts in enumerate(both) for count in counts]
+
+
+def make_aliases(base):
+    """bash の文字の読み方の比較と同じ作り方で作り、項目の数が合わないデータを足す。"""
+    folder = base / 'folder-locales'
+    folder.mkdir()
+    bash_text.make_locales(folder)
+    for name, source, category, count, moved in count_data():
+        shutil.copytree(folder / 'alias' / source, folder / 'alias' / name)
+        path = folder / 'alias' / name / f'LC_{category}'
+        path = path / f'SYS_LC_{category}' if path.is_dir() else path
+        old = path.read_bytes()
+        if struct.unpack('=I', old[4:8])[0] == count:
+            raise AssertionError(f'項目の数が合うデータになった: {name}')
+        data = bytearray(bash_text.with_count(old, count))
+        if moved:
+            at = 8 + 4 * COUNT_WORDS[category]
+            data[at:at + 4] = struct.pack('=I', struct.unpack('=I', data[at:at + 4])[0] + 1)
+        path.unlink()
+        path.write_bytes(bytes(data))
+    # UTF-8 の ja_JP と、文字コードの名前の無い zh_CN(GBK)だけの置き場。
+    pair = folder / 'pair'
+    pair.mkdir()
+    shutil.copytree(folder / 'alias/zh_CN', pair / 'zh_CN')
+    subprocess.run(['localedef', '-c', '-i', 'ja_JP', '-f', 'UTF-8', str(pair / 'ja_JP.utf8')], capture_output=True, timeout=300)
+    if not (pair / 'ja_JP.utf8/LC_CTYPE').is_file():
+        raise AssertionError('ja_JP.utf8 を作れない')
+    return folder / 'alias'
+
+
+def folder_label(pairs, folder=True):
+    return ' '.join(f'{name}={value}' for name, value in pairs) + ('' if folder else '(機械の地域設定)')
+
+
+FOLDER_LAUNCHES = FIXTURES / 'folder_launches.json'
+# 認めた差(管理担当の決定 2026-12-26): 旧版だけが「入っていない地域設定」の警告の行を出す件。違うのは、決まった字面の警告の行だけで、
+# 終了値・ほかの出力・起動・残る物は同じ。名前と件数を固定する。データの文字コードは読めるのに、名前か項目の数が合わないので、旧版の bash は
+# 使わず、Rust は使えると読む。
+WARNED_NAMES = ('zh_CN.foo', 'zh_CN.G-B-K')
+WARNED_COUNT = 108
+OLD_WARNING = rb'^(?:bash|implement-agent\.sh: line [0-9]+): warning: setlocale: LC_ALL: cannot change locale \(%s\)\n'
+
+
+def warned_pairs():
+    codesets = {source: codeset for _, source, codeset in bash_text.BUILT[1:3] + [('', 'de_DE', 'UTF-8')]}
+    out = [[('LC_ALL', name)] for name in WARNED_NAMES]
+    for name, (source, _, _) in bash_text.COUNTS.items():
+        out += [[('LC_ALL', name)], [('LC_ALL', f'{name}.{codesets[source]}')], [('LC_ALL', name), ('LC_CTYPE', 'C')]]
+    return out + [[('LC_ALL', item[0]), *rest] for item in count_data() for rest in ([], [('LC_CTYPE', 'C')])]
+
+
+def warned_cases():
+    """認めた差の件の名前 → 地域設定の名前。"""
+    return {f'地域設定/フォルダ[{folder_label(pairs)}]': pairs[0][1] for pairs in warned_pairs()}
+
+
+def without_warnings(name, old_err, rust_err, problems):
+    """旧版だけにある、決まった字面の警告の行を外す。行が無い・先頭でない・Rust にも在るときは、認めた差の形でない。"""
+    lines = re.compile(OLD_WARNING % re.escape(name.encode()), re.M)
+    if not old_err.startswith(b'bash: warning: ') or not lines.match(old_err) or b'cannot change locale' in rust_err:
+        problems.append(f'認めた差の形でない(旧版だけに警告の行): 旧版 {old_err[:300]!r}・Rust {rust_err[:300]!r}')
+        return old_err
+    return lines.sub(b'', old_err)
+
+
+# 置き場に UTF-8 の ja_JP と GBK の zh_CN だけが在るときの、認めた差(管理担当の共通の条件。stderr の文だけ)。
+PAIR_ENGLISH = tuple(f'地域設定/置き場2つ LC_TIME=zh_CN.foo[{label}]' for label in (
+    'mktempの失敗', 'mktempの失敗-空白と引用符の名', 'rmの失敗', 'rmの失敗-長いプロンプト', 'wcの失敗'))   # 道具の文が、旧版は英語、Rust は日本語
+PAIR_WARNED = '地域設定/置き場2つ LC_ALL=zh_CN.foo['           # 警告の行(15 件)
+PAIR_QUOTED = PAIR_WARNED + 'cdの失敗-名前]'                  # 868 行の cd の文の、名前の引用
+PAIR_COUNTS = (5, 15)
+TOOL_ENGLISH = (     # (旧版の英語の行, 同じ事柄の日本語の行の前と後ろ)
+    (rb"mktemp: failed to create directory via template '([^\n]*)': Permission denied",
+     'mktemp: テンプレート `', "' からディレクトリを作成できません: 許可がありません"),
+    (rb"rm: cannot remove '([^\n]*)': Permission denied", "rm: '", "' を削除できません: 許可がありません"),
+    (rb"wc: '(standard input)': Is a directory", 'wc: ', ': ディレクトリです'),
+)
+QUOTED_NAME = (rb"implement-agent.sh: line 868: cd: $'q\'\303\251': No such file or directory" + b'\n',
+               "implement-agent.sh: line 868: cd: q'é: No such file or directory\n".encode())
+
+
+def in_japanese(old_err, problems):
+    """英語の道具の文のちょうど 1 行を、日本語の同じ文にする(8 進の字は元のバイトへ戻す)。"""
+    found = [(match, head, tail) for pattern, head, tail in TOOL_ENGLISH for match in re.finditer(rb'^' + pattern + rb'$', old_err, re.M)]
+    if len(found) != 1:
+        problems.append(f'認めた差の形でない(道具の英語の文が 1 行でない): {old_err[:300]!r}')
+        return old_err
+    match, head, tail = found[0]
+    name = re.sub(rb'\\([0-3][0-7]{2})', lambda item: bytes([int(item.group(1), 8)]), match.group(1))
+    name = '標準入力'.encode() if name == b'standard input' else name
+    return old_err[:match.start()] + head.encode() + name + tail.encode() + old_err[match.end():]
+
+
+def admitted(case, old_err, rust_err, problems):
+    """認めた差の件だけ、旧版の stderr を、認めた行だけ Rust の形にして返す。ほかの行は、呼び出し元が全バイトで比べる。"""
+    name = warned_cases().get(case.name) or ('zh_CN.foo' if case.name.startswith(PAIR_WARNED) else None)
+    if name is not None:
+        old_err = without_warnings(name, old_err, rust_err, problems)
+    if case.name in PAIR_ENGLISH:
+        old_err = in_japanese(old_err, problems)
+    if case.name == PAIR_QUOTED:
+        if old_err.count(QUOTED_NAME[0]) != 1:
+            problems.append(f'認めた差の形でない(868 行の名前の引用が 1 行でない): {old_err[:300]!r}')
+        old_err = old_err.replace(*QUOTED_NAME)
+    return old_err
+
+
+def check_admitted(names):
+    """認めた差の件が、決まった名前と件数で全部在ること。"""
+    found = (len(set(warned_cases()) & set(names)), len(set(PAIR_ENGLISH) & set(names)), sum(name.startswith(PAIR_WARNED) for name in names))
+    if found != (WARNED_COUNT, *PAIR_COUNTS) or len(warned_cases()) != WARNED_COUNT or PAIR_QUOTED not in names:
+        raise AssertionError(f'認めた差の件数が、決まった {(WARNED_COUNT, *PAIR_COUNTS)} でない: {found}')
 
 
 # ---- 比較の入力に使わない環境変数 ----
@@ -615,6 +749,8 @@ def base_env(root, case):
 
 def expand(value, root, wrapper=True):
     value = b(value)
+    if ALIASES is not None:
+        value = value.replace(b'@LOC-ALIAS', str(ALIASES).encode()).replace(b'@LOC-PAIR', str(ALIASES.parent / 'pair').encode())
     if EUCJP is not None:
         value = value.replace(b'@LOC', str(EUCJP).encode())
     if not wrapper:
@@ -1487,6 +1623,7 @@ def compare_sides(case, root, old, rust, reference=None):
             old_err = full[:case.fsize]
     old_err, old_pids = mask_pids(old_err)
     rust_err, rust_pids = mask_pids(rust.masked.stderr)
+    old_err = admitted(case, old_err, rust_err, problems)
     for pids, side, label in ((old_pids, old, '旧版'), (rust_pids, rust, 'Rust')):
         recorded = [int(r['pid']) for items in side.records.values() for r in items if 'pid' in r]
         for pid in pids:
@@ -2189,6 +2326,8 @@ def group_locale():
     add('eucJP-cwdが消えた', ['--runner', 'codex', '--prompt-file', P, '--cwd', W], cwd='GONE',
         env={'LOCPATH': '@LOC', 'LANG': 'ja_JP.eucJP'})
     more_locales(add)
+    folder_locales(add)
+    pair_locales(add)
     return cases
 
 
@@ -3085,9 +3224,9 @@ LOCALES = (('C', {'LC_ALL': 'C'}), ('C.UTF-8', {'LC_ALL': 'C.UTF-8'}), ('ja', {'
 EUC = {'LOCPATH': '@LOC', 'LANG': 'ja_JP.eucJP'}
 
 
-def more_locales(add):
-    """mktemp・rm・cd(868)・<(899)・wc の文。"""
-    for label, env, eucjp in [(*item, False) for item in LOCALES] + [('eucJP', EUC, True)]:
+def more_locales(add, listed=None):
+    """mktemp・rm・cd(868)・<(899)・wc の文。listed は、足りない地域設定で同じ件を作るとき((名前, 環境, eucjp) の並び)。"""
+    for label, env, eucjp in listed or [(*item, False) for item in LOCALES] + [('eucJP', EUC, True)]:
         kw = {'env': env, 'eucjp': eucjp}
         add(f'{label}[mktempの失敗]', D, stop=('mktemp-before', None), swap=mode_of(STATE_BASE, 0o555), **kw)
         add(f'{label}[mktempの失敗-空白と引用符の名]', D, stop=('mktemp-before', None), swap=mode_of("st 'é/dev-workflow", 0o555),
@@ -3111,6 +3250,8 @@ def more_locales(add):
         add(f'{label}[printfの失敗]', D, stdout='devfull', **kw)
         add(f'{label}[境界]', VALID, **kw)
         add(f'{label}[長いプロンプト]', D, setup=layout(prompt=LONG), **kw)
+    if listed:
+        return
     scripts = b'#!/bin/sh\nshift 3\nexec "$@"\n'
 
     def tools(*names, plain=()):
@@ -3124,6 +3265,34 @@ def more_locales(add):
         add(f'eucJP-TIMEOUT_BIN[{label}]', D, env=dict(exported, PATH=path), setup=setup, eucjp=True)
         add(f'eucJP-TIMEOUT_BIN[{label}]-相対のプロンプト', with_args('p2.md'), env=dict(exported, PATH=path), eucjp=True,
             setup=with_file(setup, 'work/p2.md'))
+
+
+def folder_locales(add):
+    """フォルダで配る形の地域設定の、入っている名前・別名・入っていない名前と、壊れたデータと、項目の数が合わないデータ。
+    ふつうの `--dry-run` で、警告の行数を含む全部を比べる。"""
+    listed = bash_text.alias_cases() + [(pairs, True) for pairs, _, _ in bash_text.broken_cases()]
+    listed += [(pairs, True) for pairs in warned_pairs() if pairs[0][1] not in WARNED_NAMES]
+    launches = set(json.loads(FOLDER_LAUNCHES.read_text(encoding='utf-8'))['labels'])
+    seen = set()
+    for pairs, folder in listed:
+        label = folder_label(pairs, folder)
+        if label not in seen:
+            seen.add(label)
+            add(f'フォルダ[{label}]', D, env={**({'LOCPATH': '@LOC-ALIAS'} if folder else {}), **dict(pairs)}, eucjp=label in launches)
+
+
+PAIR = {'LOCPATH': '@LOC-PAIR', 'LANG': 'ja_JP.UTF-8'}
+PAIR_TIMES = ('zh_CN.foo', 'zh_CN.CP936', 'zh_CN')     # LANG=ja_JP.UTF-8 と組む LC_TIME
+PAIR_TOOL_CASES = ('mktempの失敗', 'mktempの失敗-空白と引用符の名', 'rmの失敗', 'rmの失敗-長いプロンプト', 'wcの失敗')
+
+
+def pair_locales(add):
+    """UTF-8 の ja_JP と zh_CN のフォルダだけの置き場で、道具の文と、`LC_ALL=zh_CN.foo` の全部の件。"""
+    def tools_only(label, *args, **kw):
+        if label.partition('[')[2][:-1] in PAIR_TOOL_CASES:
+            add(label, *args, **kw)
+    more_locales(tools_only, [(f'置き場2つ LC_TIME={name}', {**PAIR, 'LC_TIME': name}, False) for name in PAIR_TIMES])
+    more_locales(add, [('置き場2つ LC_ALL=zh_CN.foo', {'LOCPATH': '@LOC-PAIR', 'LC_ALL': 'zh_CN.foo'}, True)])
 
 
 def with_file(setup, name):
@@ -3236,6 +3405,8 @@ def all_cases(scope):
                 continue
             cases.append(case)
     names = [case.name for case in cases]
+    if scope == 'full':
+        check_admitted(names)
     duplicates = sorted({name for name in names if names.count(name) > 1})
     if duplicates:
         raise AssertionError(f'ケースの名前が重なる: {duplicates[:5]}')
@@ -3390,13 +3561,14 @@ def from_fixed_text(text, root):
 FIXED_TOOLS = ('grep', 'dirname', 'basename')
 
 
-def mac_fixed_entry(case, root, old):
+def mac_fixed_entry(case, root, old, errno=False):
     """旧版の結果を Mac の固定期待の形にする。入れないときは理由の文字列を返す。
 
     旧版が起動した道具は、Rust が起動しない形(Rust が同じ結果を中で作る形)だけを認める: 352 行の grep は
     `-` で始まらないパス(C の地域設定の `[^[:space:]]` の有無は GNU と BSD の grep で同じ。範囲 mac は NUL と
     8 ビットの字のケースを外してある)、390・391 行の dirname・basename は `-` と `//` で始まらない値(POSIX が
-    結果を決めている。`//` で始まる値は処理系が決める)。"""
+    結果を決めている。`//` で始まる値は処理系が決める)。errno は、errno の文を含んでよいか(MAC_LOCALES の
+    `cd` の失敗の 2 件だけ。Mac の文が同じというのは推測で、まだ測っていない)。"""
     if old.timed_out:
         return '旧版が時間切れになった'
     unknown = sorted(set(old.records) - set(TOOL_NAMES) - {'codex'})
@@ -3419,7 +3591,7 @@ def mac_fixed_entry(case, root, old):
     changes = {key: list(after[key]) if key in after else None
                for key in sorted(set(before) | set(after)) if before.get(key) != after.get(key)}
     for data in (old.stdout, old.stderr):
-        if ERRNO_TEXT.search(data):
+        if not errno and ERRNO_TEXT.search(data):
             return 'C ライブラリの errno の文が出る(glibc と Mac の libSystem で文が違いうる)'
     code = old.returncode
     records = {}
@@ -3491,6 +3663,79 @@ def check_mac_fixed(names, groups):
     return problems
 
 
+# ---- Mac の地域設定(実測から作る固定期待) ----
+#
+# Mac の旧版は、地域設定の選び方が Linux と違う(管理担当の決定 2026-12-27。#567 の質問15 の 1・2)。出どころは、Mac x86_64
+# (macOS 15.8.3。Actions の run 51993153113)で、組んだ bash 5.2.21 を約 150 通りの変数の組で流した実測の表(Homebrew の 5.3.20 も同じ)。
+# 期待は、基準の容器で旧版を流した 3 つの型(mac_locale_fixed.json)に、実測した警告の行を当てて作る(Rust の出力は使わない)。
+#
+# (変数, 型, 警告に出る名前)。警告の末尾は ENOENT の文(実測)。
+MAC_LOCALES = (
+    ({'LC_ALL': 'en_US.UTF-8'}, '警告なし', None), ({'LC_ALL': 'ja_JP.UTF-8'}, '警告なし', None), ({'LC_ALL': 'en_US'}, '警告なし', None),
+    ({'LC_ALL': 'C.UTF-8'}, '警告なし', None), ({'LC_ALL': 'UTF-8'}, '警告', 'UTF-8'), ({'LC_ALL': 'xx_YY'}, '警告', 'xx_YY'),
+    ({'LC_ALL': 'xx_YY.UTF-8'}, '警告', 'xx_YY.UTF-8'), ({'LC_ALL': 'C'}, '警告なし', None), ({'LC_ALL': ''}, '警告なし', None),
+    # 変数が無いときと、入っていない LANG だけのとき、旧版は UTF-8 を選ぶ(ここまで実測)。868 行の cd の失敗の文は推測で、Mac ではまだ測って
+    # いない(UTF-8 なので名前をそのまま出し、末尾の errno の文は glibc と同じ、と置いた。次の実機で、入れないフォルダを使って測る)。
+    ({}, 'cdの失敗-UTF-8', None), ({'LANG': 'xx_YY'}, 'cdの失敗-UTF-8', None),
+)
+MAC_LOCALE_ENV = {'警告なし': {'LC_ALL': 'C'}, '警告': {'LC_ALL': 'xx_YY.UTF-8'}, 'cdの失敗-UTF-8': {'LC_ALL': 'C.UTF-8'}}   # 型を作るときの変数
+MAC_LOCALE_SIMULATED = ('', 'C', 'C.UTF-8', 'UTF-8', 'xx_YY', 'xx_YY.UTF-8')   # Linux でも同じ選び方になる LC_ALL(模擬で流す)
+WARNING_LINE = re.compile(r'(?m)^((?:bash|@OLD@: line [0-9]+): warning: setlocale: LC_ALL: cannot change locale )\(([^()\n]*)\)$')
+
+
+def mac_warnings(entry, name=None, errno=True):
+    """固定期待の警告の行の名前を替え、Mac の旧版の末尾(errno の文)を足す。"""
+    tail = ': No such file or directory' if errno else ''
+    return dict(entry, stderr=WARNING_LINE.sub(lambda m: f'{m[1]}({m[2] if name is None else name}){tail}', entry['stderr']))
+
+
+def mac_locale_case(shape, env, label):
+    if shape.startswith('cdの失敗'):
+        return Case('地域設定', label, with_args("q'é/p2.md"), env=env, stop=('prompt-dirname', None), swap=move("work/q'é", 'work/gone'),
+                    setup=layout(files={"work/q'é/p2.md": b'x\n'}))
+    return Case('地域設定', label, D, env=env)
+
+
+def mac_locale_cases(simulated=False):
+    """Mac だけで流すケースと、固定期待の作り方: [(ケース, 型, 警告に出る名前)]。"""
+    return [(mac_locale_case(shape, env, f'Macの実測[{" ".join(f"{k}={v}" for k, v in env.items()) or "変数なし"}]'), shape, name)
+            for env, shape, name in MAC_LOCALES if not simulated or env.get('LC_ALL') in MAC_LOCALE_SIMULATED]
+
+
+def mac_locale_shapes(root):
+    """基準の容器の旧版で、固定期待の 3 つの型を作る。"""
+    shapes = {}
+    for index, (shape, env) in enumerate(MAC_LOCALE_ENV.items()):
+        case, base = mac_locale_case(shape, env, f'型[{shape}]'), root / 'mac-locale' / f'c{index}'
+        try:
+            old = run_side(case, base, legacy=True)
+            old.masked = mask_side(case, base, old)
+            entry = mac_fixed_entry(case, base, old, errno=shape.startswith('cdの失敗'))
+        finally:
+            remove_root(base)
+        if isinstance(entry, str):
+            raise AssertionError(f'Mac の地域設定の型 {shape} を作れない: {entry}')
+        shapes[shape] = entry
+    return shapes
+
+
+def mac_locale_text(shapes):
+    return json.dumps({'about': 'Mac の地域設定の件の固定期待の型(基準の容器で旧版を流して作る。Rust の出力は使わない)。警告の名前と末尾は、'
+                                'Mac の実測に合わせて比較器が当てる', 'shapes': shapes}, ensure_ascii=True, indent=1) + '\n'
+
+
+def run_mac_locale_stage(root):
+    """範囲 full: 今の旧版から作った型が、固定したファイルと同じこと。"""
+    shapes = mac_locale_shapes(root)
+    same = MAC_LOCALE_FIXED.is_file() and MAC_LOCALE_FIXED.read_text(encoding='utf-8') == mac_locale_text(shapes)
+    return len(shapes), [] if same else ['Mac の地域設定の型が、今の旧版の結果と違う']
+
+
+def mac_locale_entries(cases, shapes, errno=True):
+    """ケースの名前 → 固定期待。"""
+    return {case.name: mac_warnings(shapes[shape], name, errno) for case, shape, name in cases}
+
+
 def run_mac_fixed(cases, root, jobs):
     """bash 4.0 以上が無い Mac: Rust の結果を、Mac の固定期待と比べる。(比べたケース, 結果, 境界, 問題, 未実施)。"""
     fixed = json.loads(MAC_FIXED.read_text(encoding='utf-8'))
@@ -3503,13 +3748,23 @@ def run_mac_fixed(cases, root, jobs):
         problems.append(f'Mac の固定期待の一覧が範囲 mac のケースと違う(固定期待に無い {outside[:4]}・範囲 mac に無い '
                         f'{extra[:4]})')
     chosen = [case for case in cases if case.name in entries]
+    if sys.platform == 'darwin':
+        # Mac の旧版の警告は、末尾に errno の文が付く(実測)。
+        entries = {**entries, **{case.name: mac_warnings(entries[case.name]) for case in chosen if missing_locale(case)}}
+    results, boundaries = compare_fixed(chosen, entries, root / 'mac', jobs)
+    unperformed = [f'{name}: {reason}' for name, reason in sorted(skipped.items()) if name in names]
+    return chosen, results, boundaries, problems, unperformed
+
+
+def compare_fixed(chosen, entries, folder, jobs):
+    """Rust の結果を、固定期待(ケースの名前 → 期待)と比べる。(結果, 境界)。"""
     results = {}
     boundaries = {}
     lock = threading.Lock()
 
     def one(item):
         index, case = item
-        base = root / 'mac' / f'c{index}'
+        base = folder / f'c{index}'
         try:
             rust = run_side(case, base, legacy=False)
             old = side_from_fixed(entries[case.name], base, rust)
@@ -3528,8 +3783,7 @@ def run_mac_fixed(cases, root, jobs):
 
     with concurrent.futures.ThreadPoolExecutor(max_workers=jobs) as pool:
         list(pool.map(one, enumerate(chosen)))
-    unperformed = [f'{name}: {reason}' for name, reason in sorted(skipped.items()) if name in names]
-    return chosen, results, boundaries, problems, unperformed
+    return results, boundaries
 
 
 def run_cases(cases, root, jobs):
@@ -3568,7 +3822,7 @@ def run_cases(cases, root, jobs):
 
 
 def main(argv=None):
-    global FIXTURE, TOOLS, BASH, BACK, EUCJP, LINUX, SYSTEM, MAC_SCOPE_NAMES
+    global FIXTURE, TOOLS, BASH, BACK, EUCJP, ALIASES, LINUX, SYSTEM, MAC_SCOPE_NAMES
     parser = argparse.ArgumentParser()
     parser.add_argument('--fixture', required=True)
     parser.add_argument('--scope', choices=('full', 'mac'))
@@ -3582,6 +3836,8 @@ def main(argv=None):
     parser.add_argument('--write-tool-fixture', help='開発用: 道具の固定期待(tool_outputs.json)を書く(合格に数えない)')
     parser.add_argument('--write-mac-fixed', help='開発用: Mac の固定期待(mac_fixed.json)を書く(範囲 full の旧版から。'
                                                   '合格に数えない)')
+    parser.add_argument('--write-mac-locale-fixed', help='開発用: Mac の地域設定の型(mac_locale_fixed.json)を書く(基準の容器の旧版から。'
+                                                         '合格に数えない)')
     args = parser.parse_args(argv)
     if SIMULATE_MAC:
         # Linux で、bash 4.0 以上が無い Mac の流れ(範囲 mac・Mac の固定期待との比較)を確かめる。
@@ -3626,6 +3882,7 @@ def main(argv=None):
         TOOLS = Tools(root / 'tools')
         if LINUX:
             EUCJP = make_eucjp(root)
+            ALIASES = make_aliases(root)
         BACK = Back()
         if args.write_case_lists:
             Path(args.write_case_lists).write_text(json.dumps(case_lists(), ensure_ascii=False, indent=1,
@@ -3634,6 +3891,10 @@ def main(argv=None):
             return 3
         if args.write_tool_fixture:
             print(f'{PREFIX}: 道具の固定期待: {write_tool_fixture(root, args.write_tool_fixture)} 件')
+            return 3
+        if args.write_mac_locale_fixed:
+            Path(args.write_mac_locale_fixed).write_text(mac_locale_text(mac_locale_shapes(root)), encoding='utf-8')
+            print(f'{PREFIX}: Mac の地域設定の型を書いた')
             return 3
         if args.write_closed_fds:
             count, _ = run_closed_stage(root, args.write_closed_fds)
@@ -3669,6 +3930,20 @@ def main(argv=None):
                 cases = []
             results, boundaries = run_cases(cases, root, max(args.j, 1))
             print(f'{PREFIX}: 時間: 群 {time.monotonic() - stage:.1f} 秒', flush=True)
+        if scope == 'mac' and SYSTEM == 'darwin':
+            listed = [item for item in mac_locale_cases(SIMULATE_MAC)
+                      if (not args.groups or item[0].group in names) and (not args.case or args.case in item[0].name)]
+            shapes = json.loads(MAC_LOCALE_FIXED.read_text(encoding='utf-8'))['shapes']
+            more = apply_core_limit([item[0] for item in listed], pattern)
+            found, hits = compare_fixed(more, mac_locale_entries(listed, shapes, errno=sys.platform == 'darwin'), root / 'mac-locale', max(args.j, 1))
+            cases = [*cases, *more]
+            results.update(found)
+            for group, count in hits.items():
+                boundaries[group] = boundaries.get(group, 0) + count
+            print(f'{PREFIX}: Mac の地域設定の実測の固定期待と比べた件数: {len(more)} 件', flush=True)
+            if SIMULATE_MAC:
+                chosen = {item[0].name for item in mac_locale_cases(True)}
+                unperformed += [f'{item[0].name}: Linux では選び方が違う(Mac の実機だけ)' for item in mac_locale_cases() if item[0].name not in chosen]
         if scope == 'full' and complete:
             if args.write_mac_fixed:
                 now = mac_fixed_now(MAC_SCOPE_NAMES)
@@ -3697,6 +3972,7 @@ def main(argv=None):
             problems += found
             print(f'{PREFIX}: 時間: 道具の固定期待 {time.monotonic() - stage:.1f} 秒', flush=True)
             for label, run in (('起動時に閉じた fd', lambda: run_closed_stage(root)),
+                               ('Mac の地域設定の型', lambda: run_mac_locale_stage(root)),
                                ('BASH_ENV の関数の有無', lambda: run_function_stage(root, max(args.j, 1))),
                                ('止め所の揺れ', lambda: run_stability_stage(root, cases, args.stability, max(args.j, 1)))):
                 stage = time.monotonic()
@@ -4054,6 +4330,8 @@ def case_lists():
             groups.setdefault(case.group, []).append(case.name)
         data[scope] = {group: {'count': len(names), 'sha256': sha256_bytes('\n'.join(sorted(names)).encode())}
                        for group, names in groups.items()}
+    names = sorted(case.name for case, _, _ in mac_locale_cases())
+    data['mac_locale'] = {'地域設定': {'count': len(names), 'sha256': sha256_bytes('\n'.join(names).encode())}}
     return data
 
 
@@ -4061,7 +4339,7 @@ def check_case_lists():
     fixed = json.loads(CASE_LISTS.read_text(encoding='utf-8'))
     now = case_lists()
     problems = []
-    for scope in ('full', 'mac'):
+    for scope in now:
         if fixed.get(scope) != now[scope]:
             changed = sorted(set(fixed.get(scope, {})) ^ set(now[scope]) |
                              {g for g in now[scope] if fixed.get(scope, {}).get(g) != now[scope][g]})

@@ -1,0 +1,10 @@
+{
+ "name": "c-first-nonempty",
+ "group": "文字コードの決め方",
+ "required": "「最初の空でない値」で文字コードを決める",
+ "about": "種類ごとの有無を見ず、LC_ALL・LC_CTYPE・LANG の最初の空でない値だけで決める",
+ "file": "native/crates/cli/src/commands/implement_agent/bash_text.rs",
+ "function": "choose",
+ "old": "    let lc_all = present(b\"LC_ALL\");",
+ "new": "    let first = present(b\"LC_ALL\").or_else(|| present(b\"LC_CTYPE\"));\n    if let Some(name) = first.or_else(|| present(b\"LANG\")) {\n        return name;\n    }\n    let lc_all = present(b\"LC_ALL\");"
+}
