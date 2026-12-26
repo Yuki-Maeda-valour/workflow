@@ -1,17 +1,19 @@
 /*
- * R4X-1 の観測用の包み(check_implement_agent.py が cc で組む)。
+ * R4X-1・R4X-2 の観測用の包み(check_implement_agent.py が cc で組む)。
  *
- * PATH の先頭のフォルダに grep・dirname・basename・mkdir の名前で置く。起動されると、
- * 自分の実行ファイルのフォルダの 1 つ上の conf を読み、起動の記録(argv・environ・fd 0〜2 の種類・
- * 信号の扱いと止め・cwd・pid と ppid)を記録のフォルダに書く。
+ * PATH の先頭のフォルダに grep・dirname・basename・mkdir・chmod・mktemp・date・wc・rm・codex の名前で置く。起動されると、
+ * 自分の実行ファイルのフォルダの 1 つ上の conf(無ければ、その隣の obs/conf)を読み、起動の記録(地点・argv・environ・
+ * fd 0〜2 の種類・信号の扱いと止め・cwd・pid と ppid)を記録のフォルダに書く。
  *
- * - conf の行: `real=<本物のパス>`(名前ごとに `real.<名前>=`)・`log=<記録のフォルダ>`・
- *   `stop=<止める道具の名前か none>`・`stopdir=<印と FIFO のフォルダ>`・`mkdir=<kill|wait>`。
- * - 止める道具なら、FIFO を O_RDWR で開いてから印(`stop-<地点>`)を書き、read(2) で 1 バイトの合図を
- *   待つ(合図を待つための子を作らない)。
- * - grep・dirname・basename は、本物を argv[0] のまま execve で起動する(環境は変えない)。
- * - mkdir: `mkdir=kill` なら、記録の後に親(bash)を SIGKILL で止めて 1 で終わる。`mkdir=wait` なら、
- *   1 回目は合図の後に何も作らず 1 で終わる。2 回目は回数を記録して親を SIGKILL で止める。
+ * - conf の行: `real.<名前>=<本物のパス>`・`log=<記録のフォルダ>`・`stop=<止める地点か none>`・`nth=<何回目>`・
+ *   `stopdir=<印と FIFO のフォルダ>`・`order.dirname=`・`order.basename=`(その道具の何番目の起動がどの地点か。`,` で
+ *   区切る。最後の値は、後の起動にも使う)。
+ * - 地点: mkdir は argv の形で分ける(`-p <候補>` は mkdir、`-- <階層>` は pin-mkdir、`-p -- <置き場>` は
+ *   outside-mkdir。ほかの形は unknown)。dirname・basename は order の表。ほかは道具の名前。
+ * - 止める地点(末尾の `-before` を外した名前で比べる。旧版の側は、どちらの地点でも本物を動かす前に止まる)の、決まった
+ *   回数目なら、FIFO を O_RDWR で開いてから印(`stop-<地点>`)を書き、read(2) で 1 バイトの合図を待つ(合図を待つための
+ *   子を作らない)。その後、本物を argv[0] のまま execve で起動する(環境は変えない)。
+ * - codex: 境界(937 行の後の最初の起動)。印 `stop-boundary` を書いて待つ(比較器が旧版の bash と一緒に止める)。
  */
 #define _GNU_SOURCE
 #include <errno.h>
@@ -38,7 +40,8 @@ static char conf_real[PATH_MAX];
 static char conf_log[PATH_MAX];
 static char conf_stop[64];
 static char conf_stopdir[PATH_MAX];
-static char conf_mkdir[16];
+static char conf_nth[16];
+static char conf_order[512];
 
 static void fail(const char *what) {
     char text[512];
@@ -80,10 +83,15 @@ static void read_conf(const char *tool) {
     char path[PATH_MAX];
     snprintf(path, sizeof path, "%s/conf", exe);
     FILE *conf = fopen(path, "r");
+    if (!conf) {
+        snprintf(path, sizeof path, "%s/obs/conf", exe);
+        conf = fopen(path, "r");
+    }
     if (!conf) fail("conf");
     char line[PATH_MAX + 64];
-    char key[64];
+    char key[64], order[64];
     snprintf(key, sizeof key, "real.%s=", tool);
+    snprintf(order, sizeof order, "order.%s=", tool);
     while (fgets(line, sizeof line, conf)) {
         size_t n = strlen(line);
         if (n && line[n - 1] == '\n') line[n - 1] = '\0';
@@ -91,7 +99,9 @@ static void read_conf(const char *tool) {
         else if (strncmp(line, "log=", 4) == 0) snprintf(conf_log, sizeof conf_log, "%s", line + 4);
         else if (strncmp(line, "stop=", 5) == 0) snprintf(conf_stop, sizeof conf_stop, "%s", line + 5);
         else if (strncmp(line, "stopdir=", 8) == 0) snprintf(conf_stopdir, sizeof conf_stopdir, "%s", line + 8);
-        else if (strncmp(line, "mkdir=", 6) == 0) snprintf(conf_mkdir, sizeof conf_mkdir, "%s", line + 6);
+        else if (strncmp(line, "nth=", 4) == 0) snprintf(conf_nth, sizeof conf_nth, "%s", line + 4);
+        else if (strncmp(line, order, strlen(order)) == 0)
+            snprintf(conf_order, sizeof conf_order, "%s", line + strlen(order));
     }
     fclose(conf);
     if (!conf_log[0]) fail("conf log");
@@ -104,6 +114,8 @@ static int open_record(const char *tool, int *fd_out) {
         snprintf(path, sizeof path, "%s/%s.%d", conf_log, tool, n);
         int fd = open(path, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600);
         if (fd >= 0) {
+            /* 起動の umask が所有者の権限を落とすケースでも、比較器が記録を読めるようにする。 */
+            if (fchmod(fd, 0600) != 0) fail("record mode");
             *fd_out = fd;
             return n;
         }
@@ -167,9 +179,9 @@ static void record(int fd) {
         n = snprintf(text, sizeof text, "fd%d %s\n", f, fd_kind(f));
         put(fd, text, (size_t)n);
     }
-    char cwd[PATH_MAX];
-    if (getcwd(cwd, sizeof cwd)) put_field(fd, "cwd", cwd, strlen(cwd));
-    else put_field(fd, "cwd", "", 0);
+    char *cwd = getcwd(NULL, 0);   /* 4096 バイト以上の値も記録する */
+    put_field(fd, "cwd", cwd ? cwd : "", cwd ? strlen(cwd) : 0);
+    free(cwd);
     n = snprintf(text, sizeof text, "pid %ld\nppid %ld\n", (long)getpid(), (long)getppid());
     put(fd, text, (size_t)n);
 }
@@ -210,6 +222,49 @@ static void stop_here(const char *point) {
     close(fifo);
 }
 
+/* この起動の地点の名前(count は、この道具の何番目の起動か)。 */
+static const char *point_of(const char *tool, int count, int argc, char **argv) {
+    static char name[64];
+    if (strcmp(tool, "mkdir") == 0) {
+        if (argc == 3 && strcmp(argv[1], "-p") == 0) return "mkdir";
+        if (argc == 3 && strcmp(argv[1], "--") == 0) return "pin-mkdir";
+        if (argc == 4 && strcmp(argv[1], "-p") == 0 && strcmp(argv[2], "--") == 0) return "outside-mkdir";
+        return "unknown";
+    }
+    if (!conf_order[0]) return tool;
+    const char *at = conf_order;
+    for (int i = 1; i < count && strchr(at, ','); i++) at = strchr(at, ',') + 1;
+    size_t n = strcspn(at, ",");
+    if (n >= sizeof name) n = sizeof name - 1;
+    memcpy(name, at, n);
+    name[n] = '\0';
+    return name;
+}
+
+/* その地点に来た回数(<log> の隣の points に O_EXCL で作る)。 */
+static int count_point(const char *point) {
+    for (int n = 1; n < 1000; n++) {
+        char path[PATH_MAX];
+        snprintf(path, sizeof path, "%s/../points/%s.%d", conf_log, point, n);
+        int fd = open(path, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600);
+        if (fd >= 0) {
+            close(fd);
+            return n;
+        }
+        if (errno != EEXIST) fail("point");
+    }
+    return 0;
+}
+
+/* 止める地点の名前(末尾の -before を外したもの)がこの地点か。 */
+static int stops_at(const char *point) {
+    size_t n = strlen(conf_stop);
+    const char *tail = "-before";
+    size_t t = strlen(tail);
+    if (n > t && strcmp(conf_stop + n - t, tail) == 0) n -= t;
+    return strlen(point) == n && strncmp(conf_stop, point, n) == 0;
+}
+
 int main(int argc, char **argv) {
     /* 記録を書く間だけ RLIMIT_FSIZE の軟らかい上限を上げ、本物を起動する前に戻す(bash が渡した上限のまま)。 */
     struct rlimit original;
@@ -226,19 +281,17 @@ int main(int argc, char **argv) {
     read_conf(tool);
     int fd = -1;
     int count = open_record(tool, &fd);
+    const char *point = point_of(tool, count, argc, argv);
+    int visit = count_point(point);
+    put_field(fd, "point", point, strlen(point));
     record_args_env(fd, argc, argv);
     record(fd);
     close(fd);
-    int is_mkdir = strcmp(tool, "mkdir") == 0;
-    if (is_mkdir) {
-        if (strcmp(conf_mkdir, "wait") == 0 && count == 1 && strcmp(conf_stop, "boundary") == 0) {
-            stop_here("boundary");
-            return 1;
-        }
-        kill(getppid(), SIGKILL);
+    if (strcmp(tool, "codex") == 0) {
+        stop_here("boundary");
         return 1;
     }
-    if (strcmp(conf_stop, tool) == 0 && count == 1) stop_here(tool);
+    if (stops_at(point) && visit == atoi(conf_nth)) stop_here(conf_stop);
     if (!conf_real[0]) {
         errno = ENOENT;
         fail("conf real");

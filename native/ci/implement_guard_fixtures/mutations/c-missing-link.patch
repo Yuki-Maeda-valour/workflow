@@ -1,0 +1,32 @@
+--- a/native/crates/cli/src/commands/implement_guard/config_origins/walk.rs
++++ b/native/crates/cli/src/commands/implement_guard/config_origins/walk.rs
+@@ -36,7 +36,7 @@
+ 
+ /// `[ -d "$p" ] && [ ! -L "$p" ]`。
+ fn real_directory(path: &[u8]) -> bool {
+-    paths::is_dir(path) && !paths::is_link(path)
++    paths::is_dir(path)
+ }
+ 
+ /// `missing_leaf_still_missing` :1499-1512。`first` は開始時に無かった最初のパス、`current` は今の無い所。
+@@ -179,7 +179,11 @@
+             let mut link: Vec<u8> = b"-".to_vec();
+             self.set("link", "-");
+             let kind: u8;
+-            if paths::is_link(&p) {
++            let missing = |row: &Vec<u8>| row.starts_with(b"missing\t");
++            if paths::is_link(&p)
++                && !self.config.cand.missing_pending
++                && !self.config.expected.front().is_some_and(missing)
++            {
+                 kind = b'l';
+                 self.set("kind", "l");
+                 let Some(target) = self.read_link(&p)? else {
+@@ -216,7 +220,6 @@
+                 // 開始時に無かった所の下: 記録に行は無い。通常のフォルダだけを許す。
+                 if !at_or_below(&p, &self.config.cand.missing_first)
+                     || kind != b'd'
+-                    || paths::is_link(&p)
+                 {
+                     return fail;
+                 }

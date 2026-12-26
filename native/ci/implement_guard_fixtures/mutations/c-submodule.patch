@@ -1,0 +1,12 @@
+--- a/native/crates/cli/src/commands/implement_guard/config_origins/context.rs
++++ b/native/crates/cli/src/commands/implement_guard/config_origins/context.rs
+@@ -1017,8 +1017,7 @@
+                 Some(child) => child,
+                 None => {
+                     if self.config.select_compare {
+-                        self.set_origin_changed([wt.as_slice(), b"/.git"].concat());
+-                        return Ok(false);
++                        continue;
+                     }
+                     let name = self
+                         .config

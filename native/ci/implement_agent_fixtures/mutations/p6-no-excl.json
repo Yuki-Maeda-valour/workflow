@@ -1,0 +1,8 @@
+{
+ "name": "p6-no-excl",
+ "group": "差し替え",
+ "about": "ログを `O_EXCL` なしで作る",
+ "file": "native/crates/cli/src/commands/implement_agent/log_place.rs",
+ "old": ".open_log(name, before.is_none())",
+ "new": ".open_log(name, false)"
+}

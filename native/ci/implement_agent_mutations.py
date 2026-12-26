@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""R4X-1: Rust のソースへ変異(わざと入れる不具合)を 1 つずつ当てたコピーをビルドし、比較器がその群で
+"""R4X-1・R4X-2: Rust のソースへ変異(わざと入れる不具合)を 1 つずつ当てたコピーをビルドし、比較器がその群で
 不合格になることを確かめる。CI では流さない。実装担当が基準の容器で流し、結果を Issue に記録する。
 
 変異は native/ci/implement_agent_fixtures/mutations/<記号>-<名前>.json(リポジトリ直下からの相対パスの
 ファイルの字面 `old` を `new` に置き換える。`old` はちょうど 1 か所にあること)。比較器の群ごとに 1 つ以上ある。
 各変異で「当てたことを確かめる(字面が 1 か所にあり、ビルドが通る)」「狙った群の比較が不一致を出す」を見る。
-落ちなければ、その変異は生き残った(不合格)。この区間で旧版との比較では見えない部分(論理の cd の値など)は
-変異に入れない(単体テストで確かめる)。
+落ちなければ、その変異は生き残った(不合格)。旧版との比較では見えない部分(翻訳ファイルを探す 2 つの置き場の順。
+基準の容器では root 以外で置き場に書けない)は変異に入れない(単体テストで確かめる)。
 
 使い方(リポジトリ直下。基準の容器・Python 3.10 系・root 以外・cargo 1.99.1):
   python3 -B native/ci/implement_agent_mutations.py --fixture <今回ビルドした implement_agent_contract の絶対パス>
@@ -26,10 +26,11 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[2]
 MUTATIONS = Path(__file__).with_name('implement_agent_fixtures') / 'mutations'
 CHECKER = ROOT / 'native/ci/check_implement_agent.py'
-EXPECTED = 15
+EXPECTED = 50
 GROUPS = ('引数', 'runner と model', 'プロンプトのファイル', '--cwd', '時間', '--log-file の正規化', '候補の解決の始め',
-          '中止の信号', '書き込みの故障', 'bash の起動', '地域設定', '想定外の失敗')
-PREFIX = 'R4X-1 変異'
+          '中止の信号', '書き込みの故障', 'bash の起動', '地域設定', '想定外の失敗', '保護領域', '既定名のログ',
+          '--log-file の置き場', '記録と dry-run', 'プロンプトの長さ', '判定', '長いパス', '差し替え')
+PREFIX = 'R4X-1・R4X-2 変異'
 
 
 def load():

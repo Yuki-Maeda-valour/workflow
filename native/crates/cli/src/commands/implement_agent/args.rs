@@ -1,10 +1,10 @@
 //! 引数(319〜332 行)・使い方(`usage` 308 行・`need_val` 310〜317 行)・値の検査(336〜365 行)と、
 //! 352 行の空白だけかの確かめ(`grep` の起動を含む)。
 use super::childenv::ScriptValues;
+use super::launch;
 use super::shell::{Exit, Flow, Point, Shell, write_piece};
 use super::sites::{self, Site};
 use super::stdio::Writer;
-use super::{Context, launch};
 use dev_workflow_platform::implement_agent as os;
 use std::ffi::OsString;
 use std::io::Read;
@@ -255,8 +255,8 @@ fn with_value(prefix: &str, value: &[u8]) -> Vec<u8> {
 }
 
 /// 値の検査(336〜365 行)。
-pub fn check(shell: &mut Shell, context: &mut Context) -> Flow<()> {
-    let args = context.args.clone();
+pub fn check(shell: &mut Shell) -> Flow<()> {
+    let args = shell.world.args.clone();
     // 336〜339 行。
     if args.runner.is_empty() {
         return Err(shell.fail_usage("--runner が必要です".as_bytes()));
@@ -297,7 +297,7 @@ pub fn check(shell: &mut Shell, context: &mut Context) -> Flow<()> {
         return Err(shell.fail_usage(&with_value("プロンプトファイルが空: ", &args.prompt_file)));
     }
     // 352〜354 行。
-    if !has_non_space(shell, context)? {
+    if !has_non_space(shell)? {
         return Err(shell.fail_usage(&with_value(
             "プロンプトファイルが空白文字だけでできている: ",
             &args.prompt_file,
@@ -362,8 +362,8 @@ pub fn check(shell: &mut Shell, context: &mut Context) -> Flow<()> {
 /// パスが `-` で始まれば GNU `grep` を起動し(決定の表の (1))、そうでなければ Rust がファイルを読む。
 /// bash は子を作った直後に一時的な `LC_ALL=C` を戻し(354 行の setlocale の警告)、次にジョブの
 /// cwd を決め(`job-working-directory` の文)、それから子を待つ(基準の容器で測った順)。
-fn has_non_space(shell: &mut Shell, context: &mut Context) -> Flow<bool> {
-    let path = context.args.prompt_file.clone();
+fn has_non_space(shell: &mut Shell) -> Flow<bool> {
+    let path = shell.world.args.prompt_file.clone();
     let launched = path.first() == Some(&b'-');
     let child = if launched {
         let argv = vec![
@@ -374,7 +374,6 @@ fn has_non_space(shell: &mut Shell, context: &mut Context) -> Flow<bool> {
         ];
         Some(launch::start(
             shell,
-            context,
             &launch::Command {
                 name: b"grep",
                 argv: &argv,
@@ -382,12 +381,13 @@ fn has_non_space(shell: &mut Shell, context: &mut Context) -> Flow<bool> {
                 temporary: &[("LC_ALL", b"C")],
                 stdout: os::ChildOut::Inherit,
                 stderr: os::ChildErr::DevNull,
+                stdin: None,
             },
         ))
     } else {
         None
     };
-    after_fork(shell, context)?;
+    after_fork(shell)?;
     let matched = match child {
         Some(started) => {
             let status = launch::wait(shell, started, launch::Kind::Foreground)?;
@@ -408,9 +408,9 @@ fn has_non_space(shell: &mut Shell, context: &mut Context) -> Flow<bool> {
 pub const GREP_TEXT: &[u8] = b"LC_ALL=C grep -q '[^[:space:]]' \"$PROMPT_FILE\" 2> /dev/null";
 
 /// 子を作った後の bash の動き(一時的な代入を戻す・ジョブの cwd を決める)。
-fn after_fork(shell: &mut Shell, context: &mut Context) -> Flow<()> {
-    if let Some(value) = context.startup_lc_all.clone()
-        && let Some((text, errno)) = context.bash_locale.set_lc_all(&value)
+fn after_fork(shell: &mut Shell) -> Flow<()> {
+    if let Some(value) = shell.world.startup_lc_all.clone()
+        && let Some((text, errno)) = shell.world.bash_locale.set_lc_all(&value)
     {
         let mut text = text;
         if errno != 0 {

@@ -1,0 +1,8 @@
+{
+ "name": "s1-logical-cd",
+ "group": "記録と dry-run",
+ "about": "論理の `cd` の値を、字面ではなく実体で決める(`..` の前の symlink を辿る)",
+ "file": "native/crates/cli/src/commands/implement_agent/paths.rs",
+ "old": "if nolinks { physpath(&t) } else { canonpath(&t) }",
+ "new": "{\n        let _ = canonpath;\n        physpath(&t)\n    }"
+}

@@ -1,0 +1,8 @@
+{
+ "name": "p5-no-pwd-check",
+ "group": "差し替え",
+ "about": "階層へ入った後の、`pwd -P` との照合を落とす",
+ "file": "native/crates/cli/src/commands/implement_agent/log_place.rs",
+ "old": "sites::PIN_SEG_PWD.line)?;\n        if real != expect {",
+ "new": "sites::PIN_SEG_PWD.line)?;\n        if real.is_empty() {"
+}

@@ -9,10 +9,13 @@
  *   選択肢(書いた順に動く):
  *     --write-stdout <n>   stdout へ 'o' を n バイト書く(状態の前)
  *     --write-stderr <n>   stderr へ 'e' を n バイト書く(状態の前)
- *     --term-log <file>    TERM を受けるたびに、受けた時刻(CLOCK_REALTIME の struct timespec。16 バイト)を足す
+ *     --term-log <file>    TERM を受けるたびに、受けた時刻(STAMP_CLOCK の秒とナノ秒。16 バイト)を足す
  *                          (数えるのと、片付けの経過の下限を確かめるため)
  *     --ignore-term        TERM で終わらない(数えるだけ)
  *     --started <file>     状態を書いた後に「始めた」印を作る
+ *     --ready <file>       用意が済んだ時刻を書く(--term-log と同じ 16 バイトを 1 回の write で)。書いた順によらず、
+ *                          状態・TERM の受け口・出力・孫・始めた印の後、眠る前(時間切れより前に用意が済んだことを、
+ *                          比較器が確かめるため。#577)
  *     --grandchild <形>    孫を作る: double(子が孫を作って終わる)・setsid(孫が setsid する)・
  *                          hold(孫が stdout を開いたまま眠る)・writer(setsid した孫が stdout へ書き続ける)
  *     --grandchild-pid <file>  孫の pid を書く
@@ -52,24 +55,34 @@
 
 extern char **environ;
 
+/* 時刻の記録の時計。比べる親が時間切れを数える時計(旧版の time.monotonic と Rust の Instant)・比較器の now() と
+ * 同じにする(Linux は CLOCK_MONOTONIC、Mac は CLOCK_UPTIME_RAW)。時計の直し(NTP など)で順序が変わらない。 */
+#ifdef __APPLE__
+#define STAMP_CLOCK CLOCK_UPTIME_RAW
+#else
+#define STAMP_CLOCK CLOCK_MONOTONIC
+#endif
+
 static const char *term_log = NULL;
 static volatile sig_atomic_t terms = 0;
+
+/* 今の時刻を 16 バイト(秒とナノ秒)で、1 回の write で足す。書けなければ 0(信号の処理の中でも呼ぶ)。 */
+static int stamp(const char *path) {
+    struct timespec now;
+    if (clock_gettime(STAMP_CLOCK, &now) != 0) return 0;
+    int64_t record[2] = {(int64_t)now.tv_sec, (int64_t)now.tv_nsec};
+    int fd = open(path, O_WRONLY | O_APPEND | O_CREAT | O_CLOEXEC, 0600);
+    if (fd < 0) return 0;
+    ssize_t got = write(fd, record, sizeof record);
+    close(fd);
+    return got == (ssize_t)sizeof record;
+}
 
 static void on_term(int number) {
     (void)number;
     int saved = errno;
     terms++;
-    if (term_log != NULL) {
-        struct timespec now;
-        clock_gettime(CLOCK_REALTIME, &now);
-        int64_t record[2] = {(int64_t)now.tv_sec, (int64_t)now.tv_nsec};
-        int fd = open(term_log, O_WRONLY | O_APPEND | O_CREAT, 0600);
-        if (fd >= 0) {
-            ssize_t ignored = write(fd, record, sizeof record);
-            (void)ignored;
-            close(fd);
-        }
-    }
+    if (term_log != NULL) stamp(term_log);
     errno = saved;
 }
 
@@ -455,6 +468,7 @@ static void grandchild(const char *shape, const char *pid_file) {
 static int state_mode(int argc, char **argv) {
     const char *state = argv[2];
     const char *started = NULL;
+    const char *ready = NULL;
     const char *shape = NULL;
     const char *pid_file = NULL;
     double sleep_seconds = 0;
@@ -479,6 +493,7 @@ static int state_mode(int argc, char **argv) {
         else if (strcmp(option, "--write-stderr") == 0) err_bytes = atol(value);
         else if (strcmp(option, "--term-log") == 0) term_log = value;
         else if (strcmp(option, "--started") == 0) started = value;
+        else if (strcmp(option, "--ready") == 0) ready = value;
         else if (strcmp(option, "--grandchild") == 0) shape = value;
         else if (strcmp(option, "--grandchild-pid") == 0) pid_file = value;
         else if (strcmp(option, "--sleep") == 0) sleep_seconds = atof(value);
@@ -506,6 +521,7 @@ static int state_mode(int argc, char **argv) {
     if (err_bytes > 0) fill(2, 'e', err_bytes);
     if (shape != NULL) grandchild(shape, pid_file);
     if (started != NULL) touch(started);
+    if (ready != NULL && !stamp(ready)) die("用意の時刻を書けない");
     if (sleep_seconds > 0) {
         if (ignore_term || term_log == NULL) {
             sleep_for(sleep_seconds);
