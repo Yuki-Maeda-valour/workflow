@@ -4022,9 +4022,15 @@ def unit5_cases():
             last="KeyboardInterrupt")
         add(f"sigint-gh-{key}-finish", "sigint-gh", kind="signal", signal=("pid", "SIGINT"), last="KeyboardInterrupt",
             gh=gh_ok(**{f"{key}_reply": {"mark": "@MARK@", "sleep": 1.5 + SIGNAL_DELAY, "finished": True}}))
-        # SIGINT を無視して起動された親は、gh の眠り(信号の後に 1 秒残る)の後も続けて成功する。
+        # SIGINT を無視して起動された親は、gh の眠りの後も続けて成功する。信号の後に残る眠りは、create が 0.5 秒、api が 1 秒。
+        # - create は、gh の後の処理が負荷なしで約 0.15 秒あり、混むと約 1 秒に延びる。残りが 1 秒のときは、信号から親が終わるまでが
+        #   負荷なしで 1.15 秒、負荷ありで 1.70〜2.23 秒で、旧版と Rust のどちらも区分の境目の 2 秒(waited_class)をまたいだ
+        #   (2026-12-27)。境目から離すために縮めた。
+        # - api は、後の処理がほぼ無く 2 秒に届かない。縮めると、もう 1 つの境目の 0.24 秒に近づくので変えない。
+        remaining = 0.5 if key == "create" else 1
         add(f"sigint-gh-{key}-ignored", "sigint-gh", kind="signal", signal=("pid", "SIGINT"),
-            launch={"ignore_sigint": True}, gh=gh_ok(**{f"{key}_reply": dict(waiting, sleep=1 + SIGNAL_DELAY)}))
+            launch={"ignore_sigint": True},
+            gh=gh_ok(**{f"{key}_reply": dict(waiting, sleep=remaining + SIGNAL_DELAY)}))
     # 本文を書く途中(標準入力を読まない gh)の SIGINT。
     add("sigint-gh-unread-body", "sigint-gh", body=inside, prepare=body_data(full), kind="signal",
         signal=("pid", "SIGINT"), last="KeyboardInterrupt", gh=gh_ok(create_reply=dict(waiting, read_stdin=False)))
