@@ -221,8 +221,8 @@ D2_TIMEOUTS = {"d2": 150, "d2-universal": 90}
 # 5 分単位に切り上げる(根拠は docs/testing.md の R4X-1 の節)。run 46088618352 の最長は implement-agent 82 秒・
 # implement-agent-universal 89 秒で、2 倍の 164 秒・178 秒は、どちらも 5 分に切り上がる。
 R4X1_TIMEOUTS = {"implement-agent": 5, "implement-agent-universal": 5}
-# R4N(#546)の比較のジョブの上限(分)。比較の上限 200 分 × 1 回 + 準備 5 分 + 余裕 15 分(式と根拠は build.py の R4N_TIMEOUT の横)。
-R4N_TIMEOUTS = {"r4n": 220, "r4n-universal": 220}
+# R4N(#546)の比較のジョブの上限(分)。比較の上限 90 分 × 1 回 + 準備 5 分 + 余裕 15 分(式と根拠は build.py の R4N_TIMEOUT の横)。
+R4N_TIMEOUTS = {"r4n": 110, "r4n-universal": 110}
 # R4L の上限(分)。どちらのジョブも比較器(自己検査を含む)を 1 回だけ流す。r4l はビルドしない(build の tar を受け取る)。
 # 今の件数(2026-12-25)は、比較器が 1464 件、自己検査が 102 件。手元(Linux x86_64・musl の release)の実測は、比較器(SIGINT の掃き出し 777 位置・
 # 書き込みの故障 900 組・読み込みの間の SIGINT 2087 位置・待たずに書くパイプ 80 件を含む)が、足した 4 件と 63 組を入れる前で約 402 秒、自己検査が 200 秒で、合わせて 602 秒。

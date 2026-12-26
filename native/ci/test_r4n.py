@@ -35,6 +35,7 @@ sys.dont_write_bytecode = True
 subject = None
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
+import build  # noqa: E402
 from check_r4u import this_python  # noqa: E402
 
 # 自分を動かしている Python の本体。Mac の framework の Python では sys.executable は起動用のプログラムで、差し込みの変数が
@@ -1447,6 +1448,16 @@ class JobsTests(unittest.TestCase):
                 self.assertLessEqual(max(loads), max(heaviest, sum(loads) / jobs) + heaviest / 10)
                 self.assertTrue(all(part == sorted(part, key=m.case_weight, reverse=True) for part in parts))
         self.assertEqual(len(m.assign(cases[:2], 6)), 2)
+
+    def test_worker_limits_are_reached_before_the_limit_of_the_comparison(self):
+        """子の比較器は、比較の上限(build.py の R4N_TIMEOUT)より先に自分の上限で止まり、片付ける。自己検査と準備の見込みは 10 分。"""
+        m = module()
+        cases = m.all_cases()
+        self.assertEqual(build.R4N_MAX_JOBS, 4)
+        for jobs in (3, 4):  # CI の機械の CPU の数(Mac arm64 は 3、ほかは 4)
+            with self.subTest(jobs):
+                limit = max(map(m.worker_limit, m.assign(cases, jobs)))
+                self.assertLessEqual(10 * 60 + limit + m.WORKER_GRACE, build.R4N_TIMEOUT)
 
     def test_existing_is_one_case_that_only_one_worker_runs(self):
         """群 existing は 1 件で、分けて流しても 1 つの子だけが流す。流れなければ、まとめた後に 0 件の群で落ちる。"""

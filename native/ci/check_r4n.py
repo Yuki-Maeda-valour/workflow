@@ -4574,12 +4574,18 @@ def assign(cases, jobs):
     return parts
 
 
-# 子の比較器の時間の上限(秒)。見積もりの WORKER_FACTOR 倍に、準備の分を足す。6 倍は、CI の Mac の見込みの最大
-# (`--jobs 3` で約 161 分、`--jobs 4` で約 121 分。native/ci/README.md の R4N の節)を上回る値。子は上限で自分から止まって片付け、親は、その
-# 余裕(WORKER_GRACE)の後に run_command の時間切れで止める。
+# 子の比較器の時間の上限(秒)。見積もりの WORKER_FACTOR 倍に、準備の分を足す。全件では `--jobs 3` で約 73 分、
+# `--jobs 4` で約 58 分。CI の Mac の実測(自己検査を除いて約 28〜29 分。2026-12-26。native/ci/README.md の R4N の節)の約 2.0〜2.6 倍で、
+# 比較の上限(build.py の R4N_TIMEOUT)より先に当たる。子は上限で自分から止まって片付け、親は、その余裕(WORKER_GRACE)の後に
+# run_command の時間切れで止める。
 WORKER_BASE = 900
-WORKER_FACTOR = 6
+WORKER_FACTOR = 2
 WORKER_GRACE = 120
+
+
+def worker_limit(part):
+    """子の比較器 1 つの時間の上限(秒)。"""
+    return WORKER_BASE + WORKER_FACTOR * sum(case_weight(case) for case in part)
 
 
 def run_jobs(root, cases, jobs, command):
@@ -4592,7 +4598,7 @@ def run_jobs(root, cases, jobs, command):
     stop = root / "stop"
 
     def one(index, part):
-        limit = WORKER_BASE + WORKER_FACTOR * sum(case_weight(case) for case in part)
+        limit = worker_limit(part)
         spec = root / f"job-{index}.json"
         result = root / f"result-{index}.json"
         spec.write_text(json.dumps({"root": str(root), "temp": str(root / f"w{index}"), "stop": str(stop),

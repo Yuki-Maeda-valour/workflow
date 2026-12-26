@@ -5637,7 +5637,7 @@ class R4NConnectionTests(TempCase):
 
     def test_job_timeouts_leave_room_for_one_comparison_plus_preparation(self):
         # 比較の上限 × 回数(1 回。#516)+ 準備 + 余裕 = ジョブの上限(式は build.py の R4N_TIMEOUT の横)。
-        self.assertEqual(check_workflow.R4N_TIMEOUTS, {"r4n": 220, "r4n-universal": 220})
+        self.assertEqual(check_workflow.R4N_TIMEOUTS, {"r4n": 110, "r4n-universal": 110})
         for minutes in check_workflow.R4N_TIMEOUTS.values():
             self.assertEqual(build.R4N_TIMEOUT / 60 * 1 + build.R4N_PREPARE_MINUTES + build.R4N_SPARE_MINUTES, minutes)
 
