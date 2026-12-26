@@ -1649,6 +1649,13 @@ def execute(ctx, case, side, env, argv, checked, fault=...):
 
 
 SIGNALS = {"SIGINT": signal.SIGINT, "SIGTERM": signal.SIGTERM}
+# 偽の道具の印が現れてから SIGINT を送るまでの秒数。
+# - 根拠: 印の直後に送ると、旧版がまだ子の起動の途中(Popen の中。子を止める処理に入る前)にいることがある。そこで届いた
+#   SIGINT は、旧版の子だけを残す(Issue #585)。待ちに入った後に届くよう、少し待ってから送る。
+# - 管理担当の判断(2026-12-27): R4J の判断(2026-11-28。check_r4j.py の SIGNAL_DELAY)を R4N にも当てる。起動の途中に届く
+#   競り合いは比べない。旧版との差は新しく認めない。
+# - SIGTERM(旧版は、どの時点でも既定の扱いで終わる)と、試す処理が自分を止めた所へ送る stop では待たない。
+SIGNAL_DELAY = 0.5
 
 
 def execute_signal(ctx, case, side, env, argv, checked):
@@ -1656,6 +1663,7 @@ def execute_signal(ctx, case, side, env, argv, checked):
 
     設計の「参考実装」の比較器の行の例外 (1)(2) の形: `subprocess.Popen(start_new_session=True)` で起動し、偽の git が
     待ちに入った印のファイルを待ってから、試す処理の pid へ `os.kill` で送る(pid2 は 0.05 秒の後にもう 1 回)。
+    SIGINT は、印から SIGNAL_DELAY 秒待ち、試す処理がまだ動いていることを確かめてから送る(理由は SIGNAL_DELAY の注)。
     群全体へ送る(group・group2)ときだけ、試す処理の群へ support_proc.signal_group で送る(Mac は、回収前の終了済みだけが
     残る群へ EPERM を返すため。2 回目の前に群の全員が終わっていることがある)。片付けは support_proc.cleanup で行う。
     stop は、故障の規則 read:pause で試す処理が自分を SIGSTOP で止めるのを待ってから送り、SIGCONT で続けさせる。
@@ -1679,6 +1687,10 @@ def execute_signal(ctx, case, side, env, argv, checked):
                 raise Failure(f"{case.name}/{side}: 偽の git が待ちに入らない")
             time.sleep(0.005)
         number = SIGNALS[name]
+        if how != "stop" and number == signal.SIGINT:
+            time.sleep(SIGNAL_DELAY)
+            if process.poll() is not None:
+                raise Failure(f"{case.name}/{side}: 信号を送る前に、試す処理が終わった(終了 {process.returncode})")
         # 送り先: 試す処理(pid・pid2)、その群(group・group2)、偽の道具を起動した確かめの子(child・child2。
         # 待ちに入った印の ppid)。2 が付くものは 0.05 秒の後にもう 1 回送る。
         target = process.pid
@@ -2663,16 +2675,17 @@ def unit2_cases():
     for shape, reply in (("default", waiting), ("catching", dict(waiting, catch_sigint=True))):
         add(f"sigint-git-group-{shape}", "sigint-git", good + stop5, path="fake-git", state={"rev-parse": reply},
             kind="signal", signal=("group", "SIGINT"), repeat=20, last="KeyboardInterrupt", git_calls=rev_parse)
-    # SIGINT を無視した親は、偽の git の 1 秒の眠りの後の空の出力を読み、SHA と一致しないで止まる。
-    add("sigint-git-ignored", "sigint-git", good + stop5, path="fake-git", state={"rev-parse": dict(waiting, sleep=1)},
-        kind="signal", signal=("pid", "SIGINT"), launch={"ignore_sigint": True}, last=mismatch, git_calls=rev_parse)
-    # 0.25 秒の待ち: 偽の git は印を書いてから 1.5 秒眠り、自分で終われば finished を記録する。旧版は 0.25 秒で
+    # SIGINT を無視した親は、偽の git の眠り(信号の後に 1 秒残る)の後の空の出力を読み、SHA と一致しないで止まる。
+    add("sigint-git-ignored", "sigint-git", good + stop5, path="fake-git",
+        state={"rev-parse": dict(waiting, sleep=1 + SIGNAL_DELAY)}, kind="signal", signal=("pid", "SIGINT"),
+        launch={"ignore_sigint": True}, last=mismatch, git_calls=rev_parse)
+    # 0.25 秒の待ち: 偽の git は、信号の後に 1.5 秒残る長さだけ眠り、自分で終われば finished を記録する。旧版は 0.25 秒で
     # SIGKILL を送るので finished は記録されない(待ちが長い実装は、呼出しの記録の違いで落ちる)。
     add("sigint-git-rev-parse-finish", "sigint-git", good + stop5, path="fake-git",
-        state={"rev-parse": {"mark": "@MARK@", "sleep": 1.5, "finished": True}}, kind="signal",
+        state={"rev-parse": {"mark": "@MARK@", "sleep": 1.5 + SIGNAL_DELAY, "finished": True}}, kind="signal",
         signal=("pid", "SIGINT"), last="KeyboardInterrupt", git_calls=rev_parse)
     add("sigint-git-cat-file-finish", "sigint-git", good + stop5, path="fake-git",
-        state={"cat-file": {"mark": "@MARK@", "sleep": 1.5, "finished": True}}, kind="signal",
+        state={"cat-file": {"mark": "@MARK@", "sleep": 1.5 + SIGNAL_DELAY, "finished": True}}, kind="signal",
         signal=("pid", "SIGINT"), last="KeyboardInterrupt", git_calls=both)
     return cases
 
@@ -4008,10 +4021,10 @@ def unit5_cases():
         add(f"sigint-gh-{key}-twice", "sigint-gh", gh=gh, kind="signal", signal=("pid2", "SIGINT"),
             last="KeyboardInterrupt")
         add(f"sigint-gh-{key}-finish", "sigint-gh", kind="signal", signal=("pid", "SIGINT"), last="KeyboardInterrupt",
-            gh=gh_ok(**{f"{key}_reply": {"mark": "@MARK@", "sleep": 1.5, "finished": True}}))
-        # SIGINT を無視して起動された親は、gh の 1 秒の眠りの後も続けて成功する。
+            gh=gh_ok(**{f"{key}_reply": {"mark": "@MARK@", "sleep": 1.5 + SIGNAL_DELAY, "finished": True}}))
+        # SIGINT を無視して起動された親は、gh の眠り(信号の後に 1 秒残る)の後も続けて成功する。
         add(f"sigint-gh-{key}-ignored", "sigint-gh", kind="signal", signal=("pid", "SIGINT"),
-            launch={"ignore_sigint": True}, gh=gh_ok(**{f"{key}_reply": dict(waiting, sleep=1)}))
+            launch={"ignore_sigint": True}, gh=gh_ok(**{f"{key}_reply": dict(waiting, sleep=1 + SIGNAL_DELAY)}))
     # 本文を書く途中(標準入力を読まない gh)の SIGINT。
     add("sigint-gh-unread-body", "sigint-gh", body=inside, prepare=body_data(full), kind="signal",
         signal=("pid", "SIGINT"), last="KeyboardInterrupt", gh=gh_ok(create_reply=dict(waiting, read_stdin=False)))
@@ -4535,11 +4548,13 @@ class StopGuard:
             signal.signal(number, handler)
 
 
-# 1 回の起動(旧版か Rust)のおおよその秒(単位 3 までは 2026-11-28、単位 4 は 2026-12-25 の実測)。偏りを減らすための見積もりで、合否には使わない。
-RUN_SECONDS = {"sigint-child": 12.7, "sigterm-child": 15.2, "timeout-child": 15.6, "timeout-real-child": 28.9,
-               "timeout-real-git": 30.0, "timeout-git": 2.1, "origin": 1.2, "digest": 1.2, "pushurl": 1.3,
+# 1 回の起動(旧版か Rust)のおおよその秒(単位 3 までは 2026-11-28、単位 4 は 2026-12-25 の実測。sigint-* は、その後に足した
+# SIGNAL_DELAY の 0.5 秒を加えた値)。ケースを子へ配る偏りを減らすためと、子の比較器の時間の上限(WORKER_FACTOR を掛ける)の
+# 計算に使う。旧版と Rust の比較の判定には使わない。
+RUN_SECONDS = {"sigint-git": 0.8, "sigint-child": 13.2, "sigterm-child": 15.2, "timeout-child": 15.6,
+               "timeout-real-child": 28.9, "timeout-real-git": 30.0, "timeout-git": 2.1, "origin": 1.2, "digest": 1.2, "pushurl": 1.3,
                "layout": 1.4, "push": 2.3, "remote": 2.3, "tracking": 2.4, "pushonly": 3.2, "body": 1.4, "pr": 1.4,
-               "url": 1.4, "json": 1.4, "timeout-gh": 3.0, "timeout-real-gh": 31.0, "sigint-gh": 1.6, "sigterm-gh": 1.6,
+               "url": 1.4, "json": 1.4, "timeout-gh": 3.0, "timeout-real-gh": 31.0, "sigint-gh": 2.1, "sigterm-gh": 1.6,
                "sigterm-body": 1.6, "existing": 6.2}
 
 
@@ -4559,12 +4574,18 @@ def assign(cases, jobs):
     return parts
 
 
-# 子の比較器の時間の上限(秒)。見積もりの WORKER_FACTOR 倍に、準備の分を足す。6 倍は、CI の Mac の見込みの最大
-# (`--jobs 3` で約 161 分、`--jobs 4` で約 121 分。native/ci/README.md の R4N の節)を上回る値。子は上限で自分から止まって片付け、親は、その
-# 余裕(WORKER_GRACE)の後に run_command の時間切れで止める。
+# 子の比較器の時間の上限(秒)。見積もりの WORKER_FACTOR 倍に、準備の分を足す。全件では `--jobs 3` で約 73 分、
+# `--jobs 4` で約 58 分。CI の Mac の実測(自己検査を除いて約 28〜29 分。2026-12-26。native/ci/README.md の R4N の節)の約 2.0〜2.6 倍で、
+# 比較の上限(build.py の R4N_TIMEOUT)より先に当たる。子は上限で自分から止まって片付け、親は、その余裕(WORKER_GRACE)の後に
+# run_command の時間切れで止める。
 WORKER_BASE = 900
-WORKER_FACTOR = 6
+WORKER_FACTOR = 2
 WORKER_GRACE = 120
+
+
+def worker_limit(part):
+    """子の比較器 1 つの時間の上限(秒)。"""
+    return WORKER_BASE + WORKER_FACTOR * sum(case_weight(case) for case in part)
 
 
 def run_jobs(root, cases, jobs, command):
@@ -4577,7 +4598,7 @@ def run_jobs(root, cases, jobs, command):
     stop = root / "stop"
 
     def one(index, part):
-        limit = WORKER_BASE + WORKER_FACTOR * sum(case_weight(case) for case in part)
+        limit = worker_limit(part)
         spec = root / f"job-{index}.json"
         result = root / f"result-{index}.json"
         spec.write_text(json.dumps({"root": str(root), "temp": str(root / f"w{index}"), "stop": str(stop),
