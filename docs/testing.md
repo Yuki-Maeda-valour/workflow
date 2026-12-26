@@ -1118,7 +1118,7 @@ python3 -B -m unittest discover -s native/ci -p 'test_diagnostic_reftable.py'
 
 #485 の保護記録の形式の検査・実名と REV の検査・参照の名前と中身と解決は、製品 CLI へ未登録・未配布の開発用実装である。
 [契約](design.md#保護記録の形式の検査と参照の解決r4d-3)、[API](../native/README.md#保護記録の形式の検査と参照の解決r4d-3) を参照する。
-後半(保護記録と実物の結び付け・専用の管理領域・子の起動・本物の `take` の記録での `State` 全体の比較)は R4D-3b #544 で比べる。
+後半(保護記録と実物の結び付け・専用の管理領域・子の起動・本物の `take` の記録での `State` 全体の比較)は [R4D-3b の比較](#r4d-3b-の結び付けと専用の管理領域の比較)(#544)で比べる。
 
 #### 流し方と前提
 
@@ -1376,7 +1376,7 @@ python3 -B -m unittest discover -s native/ci -p 'test_diagnostic_supervise.py'
   - この回は、2 機種とも同じ 22 件が不一致だった。どちらも比較器の側の原因である。
     - `spawn` の 21 件: 旧 Python が Mac で子の環境へ足す `__CF_USER_TEXT_ENCODING` を、環境の比較からは外したが、読んだ量(`used.git_output`)からは引いていなかった。
     - `runtime-tmp/umask-0777` の 1 件: 比較器が、残ったリンクを読めずに止まった。
-  - 比較器を直した後の Mac の結果は未確認である。
+  - 比較器を直した後は、2 機種とも 249 件で、不一致は 0 件だった(PR #571 の CI の run 51853231122)。
 - Mac では、外した変数の項目が占めたバイト数を探り役の出力から数え、`used.git_output` から引く。ほかの量の差は不一致のままにする。
   - 外した回数と値の種類は、流し終わりに `R4D-2b で比較から外した __CF_USER_TEXT_ENCODING: ` で始まる 1 行に出す(Mac だけ)。
 - Mac の `umask-0777` は、両版とも `EACCES` で止まり、子を起動せず、一時フォルダが残ることを求める。Mac はリンクの権限にも umask を当て、リンク先の名前を読むのに読む権限を求めるためである(実機では未確認)。
@@ -1410,6 +1410,99 @@ python3 -B -m unittest discover -s native/ci -p 'test_diagnostic_supervise.py'
 - 2026-12-25 に hp-pc(Linux x86_64・16 CPU)で流した観測値である。ほかの担当が同時に走っていた(負荷平均は 12〜18)。
 - 比較の全体(253 件)は 24.4〜28.1 秒だった。長い組は、`deadline`(のべ約 58 秒)と `emit`(のべ約 24 秒)である。のべは、並べて流した条件の秒の合計である。
 - CI の 4 種類の機械の時間は未確認である。PR の CI で確かめる。
+
+### R4D-3b の結び付けと専用の管理領域の比較
+
+#544 の保護記録と実物の結び付け・専用の管理領域・その中での Git の起動は、製品 CLI へ未登録・未配布の開発用実装である。
+[契約](design.md#保護記録の結び付けと専用の管理領域r4d-3b)、[API](../native/README.md#保護記録の結び付けと専用の管理領域r4d-3b) を参照する。
+
+- 駆動役は、比較器が起動し、1 つの条件を実行して結果を JSON に書くプログラムである。旧版用(Python)と Rust 用がある。
+- 検査用の Git(`native/ci/r4d3b_git.c`)は、起動された時の状態(引数・環境・作業場所・標準入力・fd)を記録し、決めた答えを返すか、本物の Git に代わる C のプログラムである。
+
+#### 流し方と前提
+
+```bash
+export CARGO_TARGET_DIR="$(mktemp -d)"
+(cd native && cargo test --locked -p dev-workflow-cli --test diagnostic_private -- --r4d3b-compare)
+python3 -B native/ci/build.py r4d3b --platform <機械>
+python3 -B -m unittest discover -s native/ci -p 'test_diagnostic_private.py'
+```
+
+- 比較のテストは、`--r4d3b-compare` を付けないと流れない。素の `cargo test --locked` では、`R4D-3b の比較は流していない: ` で始まる 1 行を出して終了 0 になる。この行は比較の合格とは数えない。
+- 前提は Python 3.10 系・root 以外の利用者・C コンパイラ `cc`・bash 4.0 以上・git 2.45 以上である。Mac では GNU の `stat`・`find`・`grep` も要る。欠ければ失敗にする(飛ばさない)。
+  - 使う Python は、環境変数 `R4D3B_PYTHON`(無ければ `python3`)で選ぶ。`requirements-dev.txt` の依存は要らない。
+- 比較器は、始めに自己検査を流す。1 件でも落ちれば、比較をせずに失敗にする。
+- 作る物は、実 HOME の下の新しい 0700 のフォルダ 1 つ(`r4d3b-` で始まる名前)の中だけに置く。本物の `take` が `/tmp` の下の保護領域を拒むためである。終わりに、そのフォルダだけを消す。
+- 並べて流す条件の数は 4 までである。どの条件の後も、駆動役と子が残っていないことを確かめる。
+- 手元で一部だけを流すときは、比較器に `--native <駆動役> --only <組か条件の名前の始まり>` を渡す。要約の行は出ず、合格とは数えない。
+
+#### 比べ方
+
+- 1 つの条件の材料(repo・保護記録)を 1 回だけ作り、同じ場所で旧版 → Rust の順に流す。一時フォルダも同じパスを使う。だから、パスの置き換えは行わない。
+- 比べるのは、操作ごとの結果・`State` と `Private` の値・9 種の量・時計の回数・子の終了値・`Reader` の記録・専用の管理領域の木・検査用の Git の記録である。
+- 両版の前後で、元の repo・object の置き場・保護記録が変わらないことを確かめる。
+  - sparse index の 2 件だけ、`objects` の下のファイルの mtime・ctime を外す(Git が展開するときに新しくする)。中身・権限・増減は外さない。
+  - 結び付けの後に材料を変える条件は、名前の変更だけで行い、旧版の後に逆の順で戻す。触ったパスの ctime と、その親の mtime・ctime だけを外す。
+- 旧版が照合する論理名の順は、実行ごとに変わる。旧版の駆動役は、旧 `diagnostic-state` の名前 `set` に、たどる順を bytes の順にした子クラスを入れる。旧版のファイルは変えない。
+  - `bind` と `origins` の全条件は、差し替えない旧版でも流す。成功の結果と失敗の種類が、差し替えた旧版と同じことを確かめる。
+- 時計の回数は、`deadline` の組だけで比べる。本物の Git を起動すると、待つ間の回数が毎回変わるためである。この組は、数える間に子を起動しない。
+- 期限の条件は、「N 回目の時計の呼出しで期限が切れる」を N = 1 から、期限に当たらなくなるまで流す。最後の回のほかは、全部 `time-limit` で止まることを確かめる。
+- 不一致の表示では、決めた 17 個のほかの環境変数は名前だけを出す。
+
+#### 条件の組と件数
+
+| 組 | 条件 | 件数(hp-pc) |
+|---|---|---|
+| `bind` | 結び付けから終わりの照合までの全部。形式 4 通り・linked worktree・split index・sparse index・alternates 6 段・shallow・submodule・コミットの無い repo など | 21 |
+| `state-error` | 記録のフォルダの形・確認用の値・形式の誤り・16MiB の境・番号の違い・使用中でない 0 番 | 55 |
+| `origins` | 記録の後の実物の変化(1 回目の前と後)・記録の側の変化 | 41 |
+| `management` | 作業場所の位置と、記録の後に無くなった作業場所 | 8 |
+| `env` | 受け継いだ環境変数と、壊れた元の設定が Git に届かないこと | 13 |
+| `private-error` | 壊れた `.git`・深さ 40 と 41・読めないファイル・umask・ファイルの大きさの上限・量の上限・根を指す context・NUL を含むパスへの書き込み | 51 |
+| `odb` | `alternates` の書き方・根を指す行・輪・段数 40 と 41・形式の誤り | 30 |
+| `git-reply` | Git の答えの形・大きさの上限・終了値・信号・起動できない Git | 46 |
+| `refs` | 参照と `HEAD` の中身の誤り・大きさの境・`cat-file` の答え・2 回目の呼出し・名前から commit を読む | 93 |
+| `deadline` | 期限を 1 回ずつずらした結び付け・専用の管理領域の作成・参照の読み取り。停止の印 | 11 |
+
+- 入力は合計 369 件で、不一致は 0 件だった(hp-pc・Linux x86_64・Python 3.10.12・git 2.56.1・bash 5.1.16。2026-12-26)。
+- Linux だけの条件は、UTF-8 でない名前の 2 件(`bind/non-utf8-names`・`odb/non-utf8-path`)である。組ごとの下限は比較器の `MINIMUM` と `LINUX_ONLY` にあり、割れば失敗にする。
+- Mac では 367 件を流す。Mac arm64・Mac x86_64 とも、不一致は 0 件だった(Native run 51905877494。2026-12-26)。`__CF_USER_TEXT_ENCODING` を外した回数は、2 機種とも 0 回だった。
+- `readlink` の失敗は比べていない(未確認)。リンクと分かった直後の `readlink` を、番号を保ったまま失敗させる方法が無い。
+
+#### 時間の記録
+
+- 2026-12-26 に hp-pc(16 CPU)で流した観測値である。比較の全体は、条件が 361 件のときの 4 回で 52.0 秒・73.8 秒・52.6 秒・76.1 秒(73.8 秒の回の終わりの負荷平均は 18.8)、369 件のときの 1 回で 112.4 秒(ほかの比較と同時に流した)だった。自己検査(32 件)は 0.5 秒だった。
+- 組ごとの、条件の時間を足した秒(73.8 秒の回)は、`state-error` が 68.3 秒、`origins` が 60.0 秒、`deadline` が 44.8 秒、`bind` が 38.1 秒で、ほかは 18 秒以下だった。
+- 上限は、比較のコマンドで 1,800 秒、ジョブで 60 分である。ジョブの上限は、始めは 30 分だった。Intel の Mac で足りなかったので、60 分に上げた。
+  - 根拠は、Native run 51901933578(条件が Mac で 359 件・自己検査が 31 件のときの版)の実測である。
+  - Mac x86_64 は、30 分の上限で打ち切られた。`brew install bash grep coreutils findutils` に約 24 分かかった。Homebrew が Intel の Mac 用の出来上がった部品を一部しか配っておらず、bash・coreutils・openssl などをソースから組むためである。
+  - Mac x86_64 の比較は、自己検査の合格の後、4 分 10 秒流れた所で打ち切られた。
+  - Mac arm64 の比較は、359 件・不一致 0 件で、122.4 秒だった。
+- 上限を 60 分にした後の Native run 51905877494(367 件の版)では、2 機種とも合格した。
+  - Mac x86_64 は、ジョブの全体が 31 分 6 秒、`brew install` が約 23 分、比較が 395.6 秒だった。
+  - Mac arm64 は、ジョブの全体が 4 分 19 秒、比較が 172.2 秒だった。
+- Linux 2 種の CI の時間は未確認である。
+
+#### 旧版のテストの対応表(R4D-3b)
+
+| 旧版の検査(`scripts/` のファイルの行) | 確かめる所 |
+|---|---|
+| `test_diagnostic_state.py:58` 記録のリンクと権限 | 組 `state-error` |
+| `test_diagnostic_state.py:67` 管理の実体の置き換え | 組 `origins` |
+| `test_diagnostic_state.py:108` 所有者 | 組 `bind` の `Reader` の記録。所有者が違うときの失敗は #484 で比べた |
+| `test_diagnostic_protection.py:22` 最初からすべての Git が専用の管理領域を使う | 検査用の Git の記録(組 `bind`・`env`・`git-reply`・`refs`・`odb`) |
+| `test_diagnostic_io_boundaries.py:188` 記録が FIFO | 組 `state-error` |
+| `test_diagnostic_matrix.py:36`・`:43` 確認用の値の違いと記録の変化 | 組 `state-error` |
+| `test_diagnostic_matrix.py:379` `GIT_OBJECT_DIRECTORY` | 組 `env` |
+| `test_diagnostic_view_edges.py:216` linked worktree の reftable の専用の参照 | 組 `bind` |
+| `test_diagnostic_formats.py:31`・`:43`・`:56`・`:63`・`:200`・`:240`・`:256`・`:285`・`:307` 形式ごとの動作 | 組 `bind`・`refs` |
+| `test_diagnostic_formats.py:73`・`:128`・`:138`・`:149`・`:161` sparse index と object の時刻 | 組 `bind` の sparse index の 2 件と、元の物の検査 |
+| `test_diagnostic_formats.py:167`・`:297` alternates | 組 `bind`・`odb` |
+| `test_diagnostic_submodules.py:29`・`:46`・`:77` submodule と `.git` のリンク | 組 `bind` |
+| `test_diagnostic_input_boundaries.py:183` 記録の 16MiB の境 | 組 `state-error` |
+| `test_diagnostic_input_boundaries.py:222` 参照の名前の長さと深さ 40 | 組 `private-error`・`refs` |
+
+- 旧版のテストは変えていない。
 
 ### R4Gの比較
 
@@ -2831,6 +2924,7 @@ Issue #498のTask 1.3は、プロセスと時間を扱う自己検査を、CPU�
 
 - R4J(#498)の`r4j`を足した後の`native.yml`は、ジョブの定義が30個で、matrixを展開した実行が87件である(2026-11-30に、R4X-1(#545)の`implement-agent`・`implement-agent-universal`を含むmain `7bc3631`を取り込んだ後に数えた。1回目の取り込み〈D2(#542)を含むmain `9cfa51d`〉の後は28個・81件だった)。R4Jで増えたのは、`r4j`の定義1個・実行4件である。
 - R4D-2b(#541)の`r4d2b`を足した後の`native.yml`は、ジョブの定義が31個で、matrixを展開した実行が91件である(2026-12-25に、main `7937d33`の上で数えた)。増えたのは、`r4d2b`の定義1個・実行4件である。#475の`implement-guard-take`・`implement-guard-take-universal`(定義2個・実行6件)と、#494の`r4q`(定義1個・実行4件)を含めて数えた値は、定義34個・実行101件である。`check_workflow.py`の`REQUIRED_NATIVE_JOBS`も34個である(どちらも2026-12-25に数えた)。
+- R4D-3b(#544)の`r4d3b`を足した後の`native.yml`は、ジョブの定義が35個で、matrixを展開した実行が105件である(2026-12-26に、main `ad7b99b`の上で数えた)。増えたのは、`r4d3b`の定義1個・実行4件である。`REQUIRED_NATIVE_JOBS`も35個である。
 
 #### R4Jの未確認の条件
 
@@ -3019,6 +3113,9 @@ CI の定義は `.github/workflows/native.yml` にある。対象と同じ OS・
   - 比較のテストの実行物を 1 回作り、比較を 1 回だけ流す(配る実行物を 2 回作って比べるジョブではない。比較を 2 回流さない #516 の決まりと同じ)。`distribution` の `needs` には入れない。
 - `r4d2b` のジョブ(R4D-2b #541)は、`build` の後に、4 機種で R4D-2b の旧版との比較だけを流す([R4D-2b の比較](#r4d-2b-の子の監督と送出の比較))。
   - 上限は 30 分である。`build.py r4d2b --platform <表の値>` が、`quality()` と同じ環境で比較のコマンドを 1 回流し、要約の行がちょうど 1 行で不一致 0 件なことを確かめる。`distribution` の `needs` には入れない。
+- `r4d3b` のジョブ(R4D-3b #544)は、`build` の後に、4 機種で R4D-3b の旧版との比較だけを流す([R4D-3b の比較](#r4d-3b-の結び付けと専用の管理領域の比較))。
+  - 上限は 60 分である(Intel の Mac で、brew が部品をソースから組むのに約 24 分かかったため。[時間の記録](#r4d-3b-の結び付けと専用の管理領域の比較))。`build.py r4d3b --platform <表の値>` が、比較のコマンドを 1 回流し、要約の行がちょうど 1 行で不一致 0 件なことを確かめる。`distribution` の `needs` には入れない。
+  - Mac では、先に `brew install bash grep coreutils findutils` を行い、GNU の道具だけを足した `PATH` を使う。`git` の実体が変わらないことも確かめる。
 - CI は成果物までを作り、PR 作成や push はしない。段階 0b 以降も、配布への取り込みは人が行う。
 - S2L(#468)の検査用実行物`loop_state_fixture`も、`build`・`reproduce`の2回のビルドに`--example loop_state_fixture`で含める。各回で`check_loop_state.py`と`test_loop_state.py`を流す。
   - `quality()`は、各OSで1回、`check_loop_state_units.py`と`check_loop_state_mutations.py`を流す。

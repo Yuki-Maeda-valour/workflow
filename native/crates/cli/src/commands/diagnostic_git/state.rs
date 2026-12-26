@@ -1,22 +1,36 @@
-//! 保護記録の bytes の形式の検査(R4D-3)。旧版 `diagnostic-state.py` と同じ順で処理する。
+//! 保護記録の bytes の形式の検査(R4D-3)と、保護記録と実物の結び付け(R4D-3b)。旧版 `diagnostic-state.py` と同じ順で処理する。
 //!
-//! 移すのは `cfield`(:12-34)・`lines`(:36-38)・`integer`(:40-44)・`State.manifest`(:105-117)・
+//! 形式の検査は `cfield`(:12-34)・`lines`(:36-38)・`integer`(:40-44)・`State.manifest`(:105-117)・
 //! `State.__init__` の記録の読み取り(:67-101)・`State.origins` の形式の部分(:118-138)・`State.ancestors`(:194-198)である。
-//! ファイルの読み書きも Git の起動もしない。保護記録と実物の結び付け(:47-66・:102-104・:139-193)は R4D-3b(#544)が受け持つ。
+//! ここまでの関数は、ファイルの読み書きも Git の起動もしない。
+//!
+//! 結び付けは [`State`] にある(:47-66・:102-104・:139-193)。元の作業ツリー・`.git`・保護記録を読むだけで、Git は起動しない。
 //! bytes は bytes のまま扱い、UTF-8 として解釈しない。
 use super::budget::{Budget, Failure};
-use std::collections::HashSet;
+use super::json::{Dict, Int, Value, b64, digest};
+use super::reader::{
+    DEFAULT_NAMES_KIND, DEFAULT_OWNER_CODE, DEFAULT_READ_KIND, DEFAULT_READ_LIMIT, ReaderError,
+    basename,
+};
+use super::runtime::{Runtime, is_within, join, realpath};
+use dev_workflow_platform::diagnostic::{EIO, ENOENT};
+use std::collections::{BTreeSet, HashMap, HashSet};
+use std::ffi::OsStr;
+use std::io::ErrorKind;
+use std::os::unix::ffi::{OsStrExt, OsStringExt};
+use std::os::unix::fs::MetadataExt;
+use std::path::Path;
 
 /// 失敗の種類。旧版の `Failure`(理由と終了値)・`ValueError`・`UnicodeError`・`OSError` に当たる。
 /// 入口で終了値と文に直すのは R4D-5 の仕事で、ここでは種類ごとに区別して返すだけにする。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Error {
     Failure(Failure),
-    /// 旧版の `ValueError`(整数の桁の上限)。
+    /// 旧版の `ValueError`(整数の桁の上限と、NUL を含むパス)。
     Value,
     /// 旧版の `UnicodeError`(文字コードの変換の失敗)。
     Unicode,
-    /// 旧版の `OSError`。値は errno。R4D-3 の関数は自分では作らず、R4D-3b の trait の実装が返す。
+    /// 旧版の `OSError`。値は errno。形式の検査の関数は自分では作らない。
     Os(i32),
 }
 
@@ -26,11 +40,42 @@ impl From<Failure> for Error {
     }
 }
 
+impl From<ReaderError> for Error {
+    fn from(error: ReaderError) -> Self {
+        match error {
+            ReaderError::Failure(failure) => Error::Failure(failure),
+            ReaderError::Os(number) => Error::Os(number),
+            ReaderError::Nul => Error::Value,
+        }
+    }
+}
+
+/// std の入出力の失敗を、errno の番号にする。std は、NUL を含むパスを、OS を呼ばずに errno の無い `InvalidInput` で拒む。
+/// これは旧版の `ValueError` に当たる。
+pub(super) fn io_error(error: std::io::Error) -> Error {
+    match error.raw_os_error() {
+        Some(number) => Error::Os(number),
+        None if error.kind() == ErrorKind::InvalidInput => Error::Value,
+        None => Error::Os(EIO),
+    }
+}
+
+/// 旧版の `folder+b'/'+name`。`os.path.join` と違い、`folder` が `/` で終わっていても `/` を足す。
+pub(super) fn under(folder: &[u8], name: &[u8]) -> Vec<u8> {
+    [folder, b"/", name].concat()
+}
+
+pub(super) fn path(bytes: &[u8]) -> &Path {
+    Path::new(OsStr::from_bytes(bytes))
+}
+
 const SCHEMA: Failure = Failure::new("state-schema", 22);
 const STATE_BINDING: Failure = Failure::new("state-binding", 22);
 const OLD_STATE: Failure = Failure::new("old-state", 22);
 const UNSUPPORTED_FORMAT: Failure = Failure::new("unsupported-format", 23);
 const CONTEXT_BINDING: Failure = Failure::new("context-binding", 22);
+const ENTRY_BINDING: Failure = Failure::new("entry-binding", 22);
+const MANAGEMENT_BINDING: Failure = Failure::new("management-binding", 22);
 
 /// Python 3.10.11 の `int()` が 10 進の文字列を整数にするときの桁の上限(先頭の 0 を数え、`-` を数えない)。
 pub const INT_MAX_STR_DIGITS: usize = 4300;
@@ -439,7 +484,7 @@ pub struct Origins {
 }
 
 /// `config-origins.txt` の形式を確かめる(旧版の `State.origins` の :119-138)。予算は使わない。
-/// 旧版はこの後に `candidate` ごとに予算を確かめて実物と結び付ける(:139-181。R4D-3b)。
+/// 旧版はこの後に `candidate` ごとに予算を確かめて実物と結び付ける(:139-181。[`State::origins`])。
 pub fn parse_origins(raw: &[u8]) -> Result<Origins, Error> {
     let rows = lines(raw)?;
     let Some((first, rows)) = rows.split_first() else {
@@ -489,6 +534,342 @@ pub fn parse_origins(raw: &[u8]) -> Result<Origins, Error> {
     Ok(Origins { groups, admin })
 }
 
+// ---------------------------------------------------------------- 実物との結び付け(R4D-3b)
+
+/// 作業場所までの 1 段(名前と、開いたフォルダの番号)。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Component {
+    pub name: Vec<u8>,
+    pub dev: i64,
+    pub ino: u64,
+}
+
+/// 0 番の context の作業ツリーから見た、作業場所の位置(旧版の `self.management`)。
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Management {
+    /// 作業ツリーからの相対パス(作業ツリーそのものなら空)。
+    pub prefix: Vec<u8>,
+    pub chain: Vec<Component>,
+}
+
+impl Management {
+    /// 旧版の辞書と同じ値(入れた順も同じ)。
+    pub fn to_json(&self) -> Value {
+        let chain = self.chain.iter().map(|component| {
+            let mut item = Dict::new();
+            item.insert_str("component_b64", Value::str(&b64(&component.name)));
+            item.insert_str("dev", Value::Int(Int::from(component.dev)));
+            item.insert_str("ino", Value::Int(Int::from(component.ino)));
+            item.insert_str("type", Value::str("directory"));
+            Value::Dict(item)
+        });
+        let chain = Value::List(chain.collect());
+        let mut value = Dict::new();
+        value.insert_str("context_id", Value::Int(Int::from(0_i64)));
+        value.insert_str("relative_prefix_b64", Value::str(&b64(&self.prefix)));
+        value.insert_str("identity_chain", chain);
+        Value::Dict(value)
+    }
+}
+
+/// 実物と結び付けた保護記録(旧版の `State`)。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct State {
+    /// 保護記録のフォルダの実パス。
+    pub path: Vec<u8>,
+    /// 作業場所の実パス。
+    pub cwd: Vec<u8>,
+    /// 渡された 2 つの確認用の値(旧版の `binding`)。
+    pub manifest_sha256: String,
+    pub snapshot_sha256: String,
+    /// 使用中の context の `wt`・`gd`・`common` は、実パスに置き換えてある。
+    pub records: Records,
+    /// `config-origins.txt` の中身。診断の終わりに、もう一度 [`State::origins`] へ渡す。
+    pub origin_bytes: Vec<u8>,
+    pub management: Management,
+}
+
+impl State {
+    /// 保護記録を読み、確認用の値・形式・実物の順に確かめる(旧版の `State.__init__`)。
+    ///
+    /// `context_id` は、渡された番号が 0 以上で `u64` に収まるときだけ `Some`。
+    pub fn new(
+        state: &[u8],
+        cwd: &[u8],
+        manifest_sha256: &str,
+        snapshot_sha256: &str,
+        context_id: Option<u64>,
+        runtime: &mut Runtime,
+    ) -> Result<Self, Error> {
+        let real = realpath(&mut runtime.reader, state)?;
+        let cwd = realpath(&mut runtime.reader, cwd)?;
+        let given = runtime.reader.abspath(state)?;
+        let Runtime { budget, reader, .. } = &mut *runtime;
+        let info = reader
+            .lstat(budget, &given, false)?
+            .ok_or(Error::Os(ENOENT))?;
+        if !info.is_dir() || info.mode & 0o7777 != 0o700 || !basename(&given).starts_with(b"guard-")
+        {
+            return Err(STATE_BINDING.into());
+        }
+        reader.owner(budget, &given, Some(&info), DEFAULT_OWNER_CODE)?;
+        if given != real {
+            return Err(STATE_BINDING.into());
+        }
+        let manifest = read_whole(runtime, &under(&real, b"manifest.tsv"))?;
+        if digest(&manifest) != manifest_sha256 {
+            return Err(STATE_BINDING.into());
+        }
+        check_manifest(&manifest, &mut runtime.budget)?;
+        let snapshot = under(&real, b"snapshot");
+        let mut aggregate = Vec::new();
+        let (mut meta, mut plan, mut origins) = (None, None, None);
+        let names =
+            runtime
+                .reader
+                .names(&mut runtime.budget, &snapshot, DEFAULT_NAMES_KIND, true)?;
+        for name in names {
+            if name.starts_with(b".") {
+                continue;
+            }
+            let data = read_whole(runtime, &under(&snapshot, &name))?;
+            aggregate.extend_from_slice(digest(&data).as_bytes());
+            aggregate.extend_from_slice(b"  ");
+            aggregate.extend_from_slice(&name);
+            aggregate.push(b'\n');
+            match name.as_slice() {
+                b"4-meta.txt" => meta = Some(data),
+                b"config-contexts.txt" => plan = Some(data),
+                b"config-origins.txt" => origins = Some(data),
+                _ => {}
+            }
+        }
+        if digest(&aggregate) != snapshot_sha256 {
+            return Err(STATE_BINDING.into());
+        }
+        let (Some(meta), Some(plan), Some(origin_bytes)) = (meta, plan, origins) else {
+            return Err(OLD_STATE.into());
+        };
+        let mut records = parse_records(&meta, &plan, &cwd, context_id)?;
+        bind_origins(&mut records.contexts, runtime, &origin_bytes)?;
+        let management = bind_management(&records.contexts[0].wt, &cwd, runtime)?;
+        Ok(Self {
+            path: real,
+            cwd,
+            manifest_sha256: manifest_sha256.to_owned(),
+            snapshot_sha256: snapshot_sha256.to_owned(),
+            records,
+            origin_bytes,
+            management,
+        })
+    }
+
+    pub fn contexts(&self) -> &[Context] {
+        &self.records.contexts
+    }
+
+    /// [`Records::ancestors`]。
+    pub fn ancestors(&self, n: usize) -> Option<Vec<usize>> {
+        self.records.ancestors(n)
+    }
+
+    /// 記録の形式を読み、今の実物と照らす(旧版の `State.origins`)。結果を作った後に、もう一度呼ぶ。
+    /// 2 回目は、置き換えた後の実パスで引く。
+    pub fn origins(&mut self, runtime: &mut Runtime, raw: &[u8]) -> Result<(), Error> {
+        bind_origins(&mut self.records.contexts, runtime, raw)
+    }
+}
+
+/// `reader.read(path)`(既定の上限と量。無いことを許さない)。
+fn read_whole(runtime: &mut Runtime, name: &[u8]) -> Result<Vec<u8>, Error> {
+    let kind = Some(DEFAULT_READ_KIND);
+    runtime
+        .reader
+        .read(&mut runtime.budget, name, DEFAULT_READ_LIMIT, kind, false)?
+        .ok_or(Error::Os(ENOENT))
+}
+
+/// フォルダを各段で確かめて開き、閉じる。
+fn check_directory(runtime: &mut Runtime, name: &[u8]) -> Result<(), Error> {
+    Ok(runtime
+        .reader
+        .directory(&mut runtime.budget, name)?
+        .close()?)
+}
+
+/// 1 つの名前に当たる `candidate` を `wanted` に足す(旧版の `choices`)。論理名がそのまま在るものと、
+/// 実パスが同じものを合わせる。1 つも無ければ `entry-binding`。
+///
+/// gitfile の相対の gitdir は、記録を作る側が `..` を含む論理名で書く。2 回目の照合では context が実パスになっても、
+/// 元のすべての行を確かめる。
+fn choose(
+    runtime: &mut Runtime,
+    names: &[Vec<u8>],
+    groups: &HashMap<&[u8], &[OriginRow]>,
+    entries: &HashMap<Vec<u8>, Vec<&[u8]>>,
+    wanted: &mut BTreeSet<Vec<u8>>,
+) -> Result<(), Error> {
+    let mut found = false;
+    for name in names {
+        if groups.contains_key(name.as_slice()) {
+            wanted.insert(name.clone());
+            found = true;
+        }
+    }
+    for name in names {
+        for path in entries
+            .get(&realpath(&mut runtime.reader, name)?)
+            .into_iter()
+            .flatten()
+        {
+            wanted.insert(path.to_vec());
+            found = true;
+        }
+    }
+    if found {
+        Ok(())
+    } else {
+        Err(ENTRY_BINDING.into())
+    }
+}
+
+/// 旧版の `State.origins`(:118-181)。引いた論理名は bytes の順に確かめる(旧版の `set` が取りうる順の 1 つ)。
+fn bind_origins(contexts: &mut [Context], runtime: &mut Runtime, raw: &[u8]) -> Result<(), Error> {
+    let origins = parse_origins(raw)?;
+    let mut groups: HashMap<&[u8], &[OriginRow]> = HashMap::new();
+    let mut entries: HashMap<Vec<u8>, Vec<&[u8]>> = HashMap::new();
+    for (name, rows) in &origins.groups {
+        runtime.budget.check()?;
+        groups.insert(name, rows);
+        let real = realpath(&mut runtime.reader, name)?;
+        entries.entry(real).or_default().push(name);
+    }
+    let mut wanted = BTreeSet::new();
+    for context in contexts.iter().filter(|context| context.active) {
+        let dot_git = [context.wt.as_slice(), b"/.git"].concat();
+        for name in [&dot_git, &context.gd, &context.common] {
+            let admin = [name.as_slice(), b"/.implement-guard-admin-entry"].concat();
+            let names = [name.clone(), admin];
+            choose(runtime, &names, &groups, &entries, &mut wanted)?;
+        }
+        let commondir = [context.gd.as_slice(), b"/commondir"].concat();
+        choose(runtime, &[commondir], &groups, &entries, &mut wanted)?;
+    }
+    for name in &wanted {
+        let Some(rows) = groups.get(name.as_slice()) else {
+            return Err(ENTRY_BINDING.into());
+        };
+        check_rows(runtime, rows)?;
+    }
+    for context in contexts.iter_mut().filter(|context| context.active) {
+        for slot in [&mut context.wt, &mut context.gd, &mut context.common] {
+            let real = realpath(&mut runtime.reader, slot)?;
+            check_directory(runtime, &real)?;
+            *slot = real;
+        }
+    }
+    Ok(())
+}
+
+/// 1 つの `candidate` の行を、書かれた順に確かめる(旧版の :160-177)。
+fn check_rows(runtime: &mut Runtime, rows: &[OriginRow]) -> Result<(), Error> {
+    let mut last: Option<Vec<u8>> = None;
+    for row in rows {
+        match row[0].as_slice() {
+            b"node" => {
+                let (kind, identity) = (row[1].as_slice(), row[2].as_slice());
+                let link = cfield(&row[3])?;
+                let name = cfield(&row[4])?;
+                let Ok(info) = std::fs::symlink_metadata(path(&name)) else {
+                    return Err(ENTRY_BINDING.into());
+                };
+                // 旧版の `st_dev` は符号付き 64 bit の値である。
+                let found = format!("{}:{}", info.dev() as i64, info.ino());
+                if identity != found.as_bytes() && kind != b"f" {
+                    return Err(ENTRY_BINDING.into());
+                }
+                let file_type = info.file_type();
+                let actual: &[u8] = if file_type.is_symlink() {
+                    b"l"
+                } else if file_type.is_dir() {
+                    b"d"
+                } else if file_type.is_file() {
+                    b"f"
+                } else {
+                    b"?"
+                };
+                if actual != kind {
+                    return Err(ENTRY_BINDING.into());
+                }
+                if kind == b"l" {
+                    let target = std::fs::read_link(path(&name)).map_err(io_error)?;
+                    if target.into_os_string().into_vec() != link {
+                        return Err(ENTRY_BINDING.into());
+                    }
+                }
+                let real = realpath(&mut runtime.reader, &name)?;
+                if kind == b"d" {
+                    check_directory(runtime, &real)?;
+                }
+                last = Some(real);
+            }
+            b"missing" => {
+                let name = cfield(&row[1])?;
+                // 旧版の `lexists` は、調べる失敗の種類を問わず「無い」とする。
+                if std::fs::symlink_metadata(path(&name)).is_ok() {
+                    return Err(ENTRY_BINDING.into());
+                }
+                runtime.reader.add_missing(&name);
+            }
+            // `parse_origins` が通す残りは `data` だけである。
+            _ => {
+                let Some(name) = &last else {
+                    return Err(ENTRY_BINDING.into());
+                };
+                let found = digest(&read_whole(runtime, name)?);
+                if !row[1].is_ascii() {
+                    return Err(Error::Unicode);
+                }
+                if found.as_bytes() != row[1] {
+                    return Err(ENTRY_BINDING.into());
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+/// 作業場所が 0 番の作業ツリーの中に在ることを確かめ、各段の番号を読む(旧版の `management_binding`)。
+fn bind_management(root: &[u8], cwd: &[u8], runtime: &mut Runtime) -> Result<Management, Error> {
+    // 旧版は `commonpath` の結果を `root` の字面と比べる。だから、空の段か `.` の段を含む `root` は通らない。
+    let steps = |value: &[u8]| -> Vec<Vec<u8>> {
+        value
+            .split(|&c| c == b'/')
+            .filter(|step| !step.is_empty() && *step != b".")
+            .map(<[u8]>::to_vec)
+            .collect()
+    };
+    let base = steps(root);
+    if [b"/".as_slice(), &base.join(&b'/')].concat() != root || !is_within(cwd, root) {
+        return Err(MANAGEMENT_BINDING.into());
+    }
+    let mut current = root.to_vec();
+    let mut chain = Vec::new();
+    for name in steps(cwd).split_off(base.len()) {
+        current = join(&current, &name);
+        let folder = runtime.reader.directory(&mut runtime.budget, &current)?;
+        let identity = folder.identity();
+        folder.close()?;
+        let (dev, ino) = identity?;
+        chain.push(Component { name, dev, ino });
+    }
+    let names: Vec<&[u8]> = chain.iter().map(|step| step.name.as_slice()).collect();
+    Ok(Management {
+        prefix: names.join(&b'/'),
+        chain,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -508,6 +889,24 @@ mod tests {
         });
         let limits = super::super::budget::Kind::ALL.map(super::super::budget::Kind::default_limit);
         (Budget::for_test(300.0, clock, limits), calls)
+    }
+
+    #[test]
+    fn only_a_nul_becomes_a_value_error() {
+        let nul = std::fs::metadata(path(b"/a\0b")).unwrap_err();
+        assert_eq!(io_error(nul), Error::Value);
+        // OS が返した EINVAL は `OSError` のままである。
+        for number in [ENOENT, 22] {
+            let error = std::io::Error::from_raw_os_error(number);
+            assert_eq!(io_error(error), Error::Os(number));
+        }
+        assert_eq!(io_error(ErrorKind::Other.into()), Error::Os(EIO));
+    }
+
+    #[test]
+    fn under_always_adds_a_slash() {
+        assert_eq!(under(b"/", b"info/alternates"), b"//info/alternates");
+        assert_eq!(under(b"/a", b"b"), b"/a/b");
     }
 
     #[test]
