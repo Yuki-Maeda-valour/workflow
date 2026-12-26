@@ -2,7 +2,7 @@
  * R4X-1 の起動の包み(check_implement_agent.py が cc で組む)。旧版と Rust を同じ起動の状態にする。
  *
  *   launcher [--fsize <バイト>] [--core0] [--core1] [--ignore <番号>]... [--block <番号>]... [--close <fd>]...
- *            [--umask <8進>] [--rmdir <パス>] [--env-file <パス>] -- <パス> <argv0> <引数>...
+ *            [--umask <8進>] [--rmdir <パス>] [--seal <パス>] [--env-file <パス>] -- <パス> <argv0> <引数>...
  *
  * - `--fsize`: RLIMIT_FSIZE の軟らかい上限をその値にする(硬い上限は変えない。観測用の包みが記録を書く間だけ
  *   軟らかい上限を上げられるように)。
@@ -15,6 +15,7 @@
  * - `--block`: その信号を止めてから exec する。
  * - `--close`: その fd を閉じてから exec する(起動時に閉じた標準の fd)。
  * - `--rmdir`: exec の前にそのフォルダを消す(起動時の cwd が消えた起動。cwd はそのフォルダにしておく)。
+ * - `--seal`: exec の前にそのフォルダの権限を 0000 にする(起動時の cwd の親を辿れない起動)。
  * - `--env-file`: NUL で区切った `名前=値` の並びを、並びのまま(重複・名前の無い項目も)環境にする。
  *   無ければ受け継いだ環境のまま。
  * - `<パス>` を execve で起動し、argv[0] を `<argv0>` にする。
@@ -78,6 +79,7 @@ int main(int argc, char **argv) {
     sigset_t block;
     sigemptyset(&block);
     const char *remove_dir = NULL;
+    const char *seal_dir = NULL;
     int closes[8];
     int nclose = 0;
     for (; i < argc; i++) {
@@ -119,6 +121,8 @@ int main(int argc, char **argv) {
             if (nclose < 8) closes[nclose++] = atoi(argv[++i]);
         } else if (strcmp(argv[i], "--rmdir") == 0) {
             remove_dir = argv[++i];
+        } else if (strcmp(argv[i], "--seal") == 0) {
+            seal_dir = argv[++i];
         } else if (strcmp(argv[i], "--env-file") == 0) {
             child_env = read_env(argv[++i]);
         } else if (strcmp(argv[i], "--umask") == 0) {
@@ -135,6 +139,7 @@ int main(int argc, char **argv) {
     const char *path = argv[i];
     char **child = &argv[i + 1];
     if (remove_dir && rmdir(remove_dir) != 0) die("rmdir");
+    if (seal_dir && chmod(seal_dir, 0) != 0) die("chmod");
     if (sigprocmask(SIG_SETMASK, &block, NULL) != 0) die("sigprocmask");
     for (int k = 0; k < nclose; k++) close(closes[k]);
     execve(path, child, child_env);

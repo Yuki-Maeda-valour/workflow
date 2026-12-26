@@ -1,0 +1,8 @@
+{
+ "name": "p1-middle-mode",
+ "group": "保護領域",
+ "about": "`mkdir -p` の途中の階層に、所有者の書き込みと検索を残さない",
+ "file": "native/crates/cli/src/commands/implement_agent/state.rs",
+ "old": "os::replace_umask(umask & !0o300);",
+ "new": "os::replace_umask(umask);"
+}

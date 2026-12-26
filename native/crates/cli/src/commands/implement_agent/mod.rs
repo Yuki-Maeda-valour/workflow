@@ -1,8 +1,9 @@
-//! R4X-1: `implement-agent.sh`(以下「旧版」。sha256 `9486ca07…`)の 1〜714 行(引数・使い方・値の検査・
-//! `--log-file` の語彙の正規化・既定表・指標・保護領域の候補の解決の始め)と、候補が 1 つも残らないときの
-//! 725 行、この区間で届いた TERM・HUP・INT の扱いの内部部品。製品のコマンド登録には接続しない
-//! (検査専用入口 `implement_agent_contract` だけが呼ぶ)。最初の候補の `mkdir -p`(715 行)の手前で、
-//! 境界の印(stderr の `ERROR [r4x-1-boundary] …` と終了値 99)で止める。
+//! R4X-1・R4X-2: `implement-agent.sh`(以下「旧版」。sha256 `9486ca07…`)の 1〜936 行と 965〜974 行の内部部品。
+//! 引数・使い方・値の検査・`--log-file` の語彙の正規化・既定表・保護領域の作成と削除・ログの置き場の固定と開く・
+//! 記録の頭・判定 1〜3′・dry-run と、この区間で届いた TERM・HUP・INT の扱い。製品のコマンド登録には接続しない
+//! (検査専用入口 `implement_agent_contract` だけが呼ぶ)。`--dry-run` は旧版の最後(終了値 0)まで動く。
+//! `--dry-run` でなければ、ヘルプ照合(937 行)の手前で、境界の印(stderr の `ERROR [r4x-2-boundary] …` と
+//! 終了値 99)で止める。
 //!
 //! # 旧版の行との対応
 //!
@@ -14,8 +15,10 @@
 //! | 変数の初期化 108〜135 | `args::Args`・`args::Args::script_values` |
 //! | `exec 9>&1 8>&2` 136 | (Rust は fd 2 へ書く。同じ書き先) |
 //! | `LOG_SWAP_PY` 146〜147 | 再現しない(14:24 の決定。受け継いだ値を子へ渡す) |
-//! | `cleanup`・`trap cleanup EXIT` 149〜152 | `Shell::run_exit_trap`・`Shell::set_exit_trap` |
-//! | `log_line`〜`log_model_info` 154〜267 | `shell::LogState`(この区間ではログを開かない) |
+//! | `cleanup`・`trap cleanup EXIT` 149〜152 | `Shell::run_exit_trap`・`remove::remove`・`Shell::set_exit_trap` |
+//! | `log_line` 156〜158 | `Shell::log_line`(`log_block` は R4X-3) |
+//! | `log_path_same`・`note_log_swap` 177〜199 | `Shell::note_log_swap` |
+//! | `probe_read`・`log_model_info` 229〜267 | `Shell::log_model_info`(プローブの出力が無いときの形) |
 //! | `die` 269〜278 | `Shell::die` |
 //! | `on_err`・ERR の罠 282〜305 | `Shell::on_err`・`Shell::fail` |
 //! | `need_val`・引数 310〜332 | `args::parse` |
@@ -25,18 +28,36 @@
 //! | `lex_norm`・`--log-file` 372〜398 | `state::lex_norm`・`state::log_file`(`dirname`・`basename` は `tools`) |
 //! | 既定表 404〜455 | `state::TABLE`・`state::default_table`・`state::check_shape` |
 //! | `host_cli_candidates` 465〜470 | `host_cli_candidates` |
-//! | timeout の確かめ 472〜477 | 行わない(決定。この区間では結果を使わない) |
+//! | timeout の確かめ 472〜477 | `state::timeout_name`(PATH を探すだけ。`timeout -k 1 1 true` は実行しない) |
 //! | `on_signal`・罠 496〜519 | `Shell::on_signal`・`Shell::set_signal_traps` |
 //! | `initialize_shell_signals`(SIGQUIT を無視・SIGCHLD を回収) | `main_entry` |
-//! | `real_dir`・候補 693〜714・725 | `paths::real_dir`・`state::candidates` |
+//! | `build_cmd`・`quote_cmd`・`tokens_in_argv`・`effective_bin` 569〜685 | `state::build_cmd`・`judge::quote_cmd`・`state::tokens_in_argv`・`judge::effective_bin` |
+//! | `real_dir`・`under_dir`・候補 699〜725 | `state::real_dir`・`state::under_dir`・`state::candidates` |
+//! | `mktemp -d` 726 | `state::make_state_dir` |
+//! | `open_log` 735〜746 | `log_place::open_log` |
+//! | `pin_dir` 763〜795 | `log_place::pin_dir`(居るフォルダは platform の `Cwd`) |
+//! | 既定名のログ 796〜818 | `log_place::default_name` |
+//! | `--log-file` の置き場 819〜859 | `log_place::named_file` |
+//! | 起動時の cwd へ戻る 861〜862 | `log_place::go_back` |
+//! | プロンプトの絶対パス 867〜869 | `record::absolute_prompt` |
+//! | `NOTE: ログ: …`・記録の頭 873〜894 | `record::head` |
+//! | プロンプトの長さ 899〜902 | `record::check_length` |
+//! | 判定 1〜3′ 905〜935 | `judge::run` |
+//! | ヘルプ照合 937〜964 | 移さない(境界の印。R4X-3) |
+//! | dry-run 965〜974 | `judge::dry_run` |
 //!
-//! 390・391 行の道具の再現(`tools`)は、基準の容器で本物の道具を測った固定期待
+//! 道具(`dirname`・`basename`)の再現(`tools`)は、基準の容器で本物の道具を測った固定期待
 //! (`native/ci/implement_agent_fixtures/tool_outputs.json`)と単体テストで照らす。
 pub mod args;
 pub mod childenv;
+pub mod judge;
 pub mod launch;
 pub mod locale;
+pub mod log_place;
 pub mod paths;
+pub mod quoting;
+pub mod record;
+pub mod remove;
 pub mod shell;
 pub mod sites;
 pub mod state;
@@ -44,6 +65,7 @@ pub mod stdio;
 #[cfg(test)]
 mod tests;
 pub mod tools;
+pub mod wprint;
 
 use args::Args;
 use childenv::{ScriptValues, Startup};
@@ -64,54 +86,68 @@ pub struct Places {
     pub tmpdir: Option<Vec<u8>>,
 }
 
-/// 区間の間で持つ値。
-pub struct Context {
+/// 旧版の変数・環境・今のフォルダ(終わりの部品も使うので、`Shell` が持つ)。
+pub struct World {
     pub args: Args,
     pub startup: Startup,
     /// 受け継いだ環境(取り込みの後)。
     pub imported: Vec<(Vec<u8>, Vec<u8>)>,
     /// bash の `PATH` の値(受け継がなければ `None`。探すときは bash の既定の値)。
     pub path: Option<Vec<u8>>,
-    /// 論理の cwd と `cd` が見る値。
-    pub logical: paths::Logical,
-    pub places: Places,
+    /// 字面の cwd と、いま居るフォルダ。
+    pub place: paths::Place,
     /// 旧 bash の setlocale の状態。
     pub bash_locale: locale::BashLocale,
+    /// 旧 bash の `LC_CTYPE` の文字コード。
+    pub bash_codeset: locale::Codeset,
     /// 旧 bash が取り込んだ `LC_ALL`。
     pub startup_lc_all: Option<Vec<u8>>,
     /// 387 行より後で決まるスクリプトの変数(`PHYS_PWD`・`LOG_DIR` など)。
     pub extra: ScriptValues,
+}
+
+/// 区間の間で持つ値(終わりの部品は使わない)。
+#[derive(Default)]
+pub struct Context {
+    pub places: Places,
+    /// `PHYS_PWD`(387 行)。
+    pub phys_pwd: Vec<u8>,
     pub log_dir: Vec<u8>,
     pub log_name: Vec<u8>,
     pub log_norm: Vec<u8>,
-    pub shape: Option<state::Shape>,
+    pub table: Option<&'static state::Table>,
+    pub shape: state::Shape,
     pub excl_tmp: Vec<u8>,
     pub excl_tmpdir: Vec<u8>,
     pub excl_cwd: Vec<u8>,
     pub state_tried: Vec<u8>,
 }
 
-impl Context {
-    fn new(raw: Vec<Vec<u8>>) -> Self {
+impl Default for World {
+    fn default() -> Self {
+        Self::new(Vec::new())
+    }
+}
+
+impl World {
+    pub fn new(raw: Vec<Vec<u8>>) -> Self {
         let imported = childenv::imported(&raw);
         let get = |name: &str| childenv::lookup(&imported, name).map(<[u8]>::to_vec);
         let first = |name: &[u8]| childenv::first_value(&raw, name);
-        let startup_lc_all = get("LC_ALL");
-        let bash_locale = locale::BashLocale::start(&first);
+        let lookup = |name: &[u8]| std::str::from_utf8(name).ok().and_then(get);
         Self {
             path: get("PATH"),
-            places: Places {
-                xdg_state_home: get("XDG_STATE_HOME"),
-                home: get("HOME"),
-                tmpdir: get("TMPDIR"),
+            place: paths::Place {
+                logical: paths::Logical {
+                    cwd: None,
+                    home: get("HOME"),
+                    oldpwd: get("OLDPWD").filter(|value| paths::is_dir(value)),
+                },
+                ..paths::Place::default()
             },
-            logical: paths::Logical {
-                cwd: None,
-                home: get("HOME"),
-                oldpwd: get("OLDPWD").filter(|value| paths::is_dir(value)),
-            },
-            bash_locale,
-            startup_lc_all,
+            bash_locale: locale::BashLocale::start(&first),
+            bash_codeset: locale::bash_codeset(&lookup),
+            startup_lc_all: get("LC_ALL"),
             startup: Startup {
                 raw,
                 ..Startup::default()
@@ -119,24 +155,39 @@ impl Context {
             imported,
             args: Args::default(),
             extra: ScriptValues::default(),
-            log_dir: Vec::new(),
-            log_name: Vec::new(),
-            log_norm: Vec::new(),
-            shape: None,
-            excl_tmp: Vec::new(),
-            excl_tmpdir: Vec::new(),
-            excl_cwd: Vec::new(),
-            state_tried: Vec::new(),
         }
     }
 
     /// 子を起動する時点のスクリプトの変数。
-    pub fn script_values(&self) -> ScriptValues {
+    fn script_values(&self) -> ScriptValues {
         let mut values = self.args.script_values();
         for (name, value) in &self.extra.values {
             values.set(name, value);
         }
         values
+    }
+
+    /// 子を起動する時点の環境。
+    pub fn child_environment(
+        &self,
+        line: u32,
+        command: &[u8],
+        temporary: &[(&str, &[u8])],
+        epoch: (u64, u32),
+    ) -> Vec<Vec<u8>> {
+        let mut startup = self.startup.clone();
+        if self.place.changed {
+            startup.pwd.clone_from(&self.place.pwd);
+            startup.oldpwd.clone_from(&self.place.logical.oldpwd);
+        }
+        childenv::child_environment(
+            &startup,
+            &self.script_values(),
+            line,
+            command,
+            temporary,
+            epoch,
+        )
     }
 
     /// 探すときの `PATH`(受け継がなければ bash の既定の値)。
@@ -146,15 +197,27 @@ impl Context {
             .unwrap_or_else(|| paths::DEFAULT_PATH.to_vec())
     }
 
-    /// `cd` が見る値(コマンド置換の中のサブシェルも同じ値を持つ)。
-    pub fn cd_state(&self) -> paths::Logical {
-        self.logical.clone()
+    pub fn home(&self) -> Option<&[u8]> {
+        childenv::lookup(&self.imported, "HOME")
     }
 }
 
-/// `host_cli_candidates`(465〜470 行。R4X-2 の判定 2 で使う。この区間では呼ばない): 立っている指標を全部候補に入れる。
+impl Context {
+    fn new(world: &World) -> Self {
+        let get = |name: &str| childenv::lookup(&world.imported, name).map(<[u8]>::to_vec);
+        Self {
+            places: Places {
+                xdg_state_home: get("XDG_STATE_HOME"),
+                home: get("HOME"),
+                tmpdir: get("TMPDIR"),
+            },
+            ..Self::default()
+        }
+    }
+}
+
+/// `host_cli_candidates`(465〜470 行): 立っている指標を全部候補に入れる。
 /// `DEV_WORKFLOW_HOST_CLI` は最優先で、指定されたらそれだけ。
-#[allow(dead_code)]
 pub fn host_cli_candidates(imported: &[(Vec<u8>, Vec<u8>)]) -> Vec<Vec<u8>> {
     let set = |name: &str| childenv::lookup(imported, name).filter(|v| !v.is_empty());
     if let Some(value) = set("DEV_WORKFLOW_HOST_CLI") {
@@ -174,18 +237,20 @@ pub fn host_cli_candidates(imported: &[(Vec<u8>, Vec<u8>)]) -> Vec<Vec<u8>> {
 }
 
 /// bash の起動時の警告(この順。基準の容器の bash 5.2.21 で測った)と、起動で決める値。
-fn startup(shell: &mut Shell, context: &mut Context) {
-    let imported = context.imported.clone();
+fn startup(shell: &mut Shell) {
+    let imported = shell.world.imported.clone();
     let get = |name: &str| childenv::lookup(&imported, name);
     // set_pwd。
     let (pwd, logical, failed) = childenv::pwd_value(get("PWD"));
     let posix = get("POSIXLY_CORRECT").is_some() || get("POSIX_PEDANTIC").is_some();
-    context.startup.pwd = if posix && failed.is_none() && get("PWD").is_some() {
+    let pwd = if posix && failed.is_none() && get("PWD").is_some() {
         logical.clone().or(pwd)
     } else {
         pwd
     };
-    context.logical.cwd = logical;
+    shell.world.startup.pwd.clone_from(&pwd);
+    shell.world.place.pwd = pwd;
+    shell.world.place.logical.cwd = logical;
     if let Some(errno) = failed {
         let mut text = b"shell-init: error retrieving current directory: getcwd: cannot access parent directories: ".to_vec();
         text.extend_from_slice(strerror(errno).as_bytes());
@@ -193,7 +258,7 @@ fn startup(shell: &mut Shell, context: &mut Context) {
     }
     // SHLVL。
     let (level, warned) = childenv::adjust_shell_level(get("SHLVL"), 1);
-    context.startup.shell_level = level;
+    shell.world.startup.shell_level = level;
     if let Some(value) = warned {
         shell.startup_message(
             format!("warning: shell level ({value}) too high, resetting to 1").as_bytes(),
@@ -236,8 +301,8 @@ fn startup(shell: &mut Shell, context: &mut Context) {
         }
     }
     // set_default_lang の setlocale(LC_ALL)。
-    if let Some(value) = context.startup_lc_all.clone()
-        && let Some((text, errno)) = context.bash_locale.set_lc_all(&value)
+    if let Some(value) = shell.world.startup_lc_all.clone()
+        && let Some((text, errno)) = shell.world.bash_locale.set_lc_all(&value)
     {
         let mut text = [b"warning: ".as_slice(), &text].concat();
         if errno != 0 {
@@ -246,11 +311,11 @@ fn startup(shell: &mut Shell, context: &mut Context) {
         }
         shell.startup_message(&text);
     }
-    let path_list = context.path_value();
-    context.startup.root = os::user_ids().1 == 0;
-    context.startup.bash = childenv::bash_value(
+    let path_list = shell.world.path_value();
+    shell.world.startup.root = os::user_ids().1 == 0;
+    shell.world.startup.bash = childenv::bash_value(
         &path_list,
-        context.startup.pwd.as_deref(),
+        shell.world.startup.pwd.as_deref(),
         os::login_shell().unwrap_or_else(|| b"/bin/sh".to_vec()),
     );
 }
@@ -285,22 +350,22 @@ fn strtol_int(value: &[u8]) -> Option<i32> {
 }
 
 /// 境界の印の文。
-pub fn boundary_text(cand: &[u8]) -> Vec<u8> {
-    let mut text = "ERROR [r4x-1-boundary] 保護領域の候補 ".as_bytes().to_vec();
-    text.extend_from_slice(cand);
-    text.extend_from_slice(" の mkdir から後は R4X-2 で移す".as_bytes());
-    text
-}
+pub const BOUNDARY_TEXT: &str = "ERROR [r4x-2-boundary] ヘルプ照合から後は R4X-3 で移す";
 
-/// 境界: 止め所の呼び返し → 罠のある信号を受けていれば `on_signal`(境界の行は出さない) →
-/// 受けていなければ境界の行と終了値 99(書き込みに失敗しても 99)。
-fn boundary(shell: &mut Shell, cand: &[u8]) -> Exit {
+/// 境界(937 行の手前): 止め所の呼び返し → 罠のある信号を受けていれば `on_signal`(境界の行は出さない) →
+/// 受けていなければ境界の行と、EXIT の罠(保護領域の削除)と、終了値 99(書き込みと削除に失敗しても 99)。
+fn boundary(shell: &mut Shell) -> Exit {
     if let Err(exit) = shell.stop_point(Point::Boundary, false) {
         return exit;
     }
     shell.flush_all();
-    shell.boundary_message(&boundary_text(cand));
-    shell.exit(99)
+    shell.boundary_message(BOUNDARY_TEXT.as_bytes());
+    // 削除の失敗で、旧版に無い `on_err` の行を出さない(境界は旧版の終わり方ではない)。
+    shell.err_trap = false;
+    match shell.exit(99) {
+        Exit::Code(_) => Exit::Code(99),
+        signal => signal,
+    }
 }
 
 /// 検査専用入口の本体。argv はプログラム名を除いたもの(旧版と同じ並び)。終了値を返す(信号で
@@ -314,11 +379,13 @@ pub fn main_entry(argv: &[OsString], stop: Option<StopHook>) -> u8 {
     // 子を回収できる)。子には、起動時に受け継いだ扱いを戻す(platform の spawn)。
     let _ = os::set_disposition(os::SIGQUIT, os::Disposition::Ignore);
     let _ = os::set_disposition(os::SIGCHLD, os::Disposition::Default);
-    let mut shell = Shell::new(Box::new(stdio::RealIo));
+    let mut shell = Shell::new(Box::new(stdio::RealIo::default()));
     shell.stop = stop;
-    let mut context = Context::new(os::raw_environment());
-    startup(&mut shell, &mut context);
-    shell.job_cwd_unknown = context.startup.pwd.is_none() && context.logical.cwd.is_none();
+    shell.world = World::new(os::raw_environment());
+    startup(&mut shell);
+    shell.job_cwd_unknown =
+        shell.world.startup.pwd.is_none() && shell.world.place.logical.cwd.is_none();
+    let mut context = Context::new(&shell.world);
     // 152 行: trap cleanup EXIT。305 行: ERR の罠。
     shell.set_exit_trap();
     shell.err_trap = true;
@@ -333,13 +400,22 @@ pub fn main_entry(argv: &[OsString], stop: Option<StopHook>) -> u8 {
 }
 
 fn run(shell: &mut Shell, context: &mut Context, argv: &[OsString]) -> Flow<u8> {
-    context.args = args::parse(shell, argv)?;
-    args::check(shell, context)?;
+    shell.world.args = args::parse(shell, argv)?;
+    args::check(shell)?;
     state::log_file(shell, context)?;
     state::default_table(shell, context)?;
     shell.checkpoint()?;
     // 517〜519 行。
     shell.set_signal_traps();
-    let cand = state::candidates(shell, context)?;
-    Err(boundary(shell, &cand))
+    let base = state::candidates(shell, context)?;
+    state::make_state_dir(shell, &base)?;
+    log_place::open(shell, context)?;
+    record::absolute_prompt(shell)?;
+    record::head(shell, context)?;
+    record::check_length(shell)?;
+    let resolved = judge::run(shell, context)?;
+    if !shell.world.args.dry_run {
+        return Err(boundary(shell));
+    }
+    Err(judge::dry_run(shell, &resolved))
 }

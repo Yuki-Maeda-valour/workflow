@@ -5,9 +5,15 @@
 
 use dev_workflow_platform::implement_agent as os;
 use std::io;
+use std::os::fd::{AsFd, AsRawFd, BorrowedFd, OwnedFd};
+
+/// ログの論理の番号(旧版の `exec 7>`)。
+pub const LOG_FD: i32 = 7;
 
 /// 書き込み先(検査では偽に差し替える)。
 pub trait Io {
+    /// ログの fd を `LOG_FD` に結ぶ。
+    fn attach_log(&mut self, fd: OwnedFd);
     /// 1 回の `write`。
     fn write(&mut self, fd: i32, data: &[u8]) -> io::Result<usize>;
     /// その fd の `st_blksize`。
@@ -15,18 +21,35 @@ pub trait Io {
 }
 
 /// 本物の fd へ書く。
-pub struct RealIo;
+#[derive(Debug, Default)]
+pub struct RealIo {
+    log: Option<OwnedFd>,
+}
+
+impl RealIo {
+    fn fd(&self, fd: i32) -> Option<BorrowedFd<'_>> {
+        if fd == LOG_FD {
+            self.log.as_ref().map(AsFd::as_fd)
+        } else {
+            os::borrow_fd(fd)
+        }
+    }
+}
 
 impl Io for RealIo {
+    fn attach_log(&mut self, fd: OwnedFd) {
+        self.log = Some(fd);
+    }
+
     fn write(&mut self, fd: i32, data: &[u8]) -> io::Result<usize> {
-        match os::borrow_fd(fd) {
+        match self.fd(fd) {
             Some(borrowed) => os::write_once(borrowed, data),
             None => Err(io::Error::from_raw_os_error(os::errno::EBADF)),
         }
     }
 
     fn blksize(&mut self, fd: i32) -> Option<i64> {
-        os::fd_blksize(fd)
+        os::fd_blksize(self.fd(fd)?.as_raw_fd())
     }
 }
 

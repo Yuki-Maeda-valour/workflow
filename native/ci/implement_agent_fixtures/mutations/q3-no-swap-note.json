@@ -1,0 +1,8 @@
+{
+ "name": "q3-no-swap-note",
+ "group": "差し替え",
+ "about": "ログの差し替えの `NOTE` を落とす",
+ "file": "native/crates/cli/src/commands/implement_agent/shell.rs",
+ "old": "!self.log.swap_noted && !self.log_path_same()",
+ "new": "!self.log.swap_noted && self.log.file.is_empty()"
+}

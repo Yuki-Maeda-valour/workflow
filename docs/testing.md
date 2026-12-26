@@ -2473,7 +2473,9 @@ Macの件数:
 #545 の `implement-agent.sh` の引数の検査の区間(1〜714行と725行)は、製品CLIへ未登録・未配布の開発用実装である。
 [契約と当てた決定](design.md#implement-agentの引数の検査の区間r4x-1)、[部品と入口](../native/README.md#implement-agentの引数の検査の区間r4x-1)を参照する。
 
-必要な環境は次のとおり。どれかが欠ければ、比較器は省略せずに失敗する。
+同じ比較器とジョブを、R4X-2(#565)で広げた。この節の件数・時間・上限は、断りが無いものは #545 の時点の記録である。今の値は [R4X-2の比較](#r4x-2の比較)にある。
+
+必要な環境は次のとおり(R4X-2 で足した物は R4X-2 の節)。どれかが欠ければ、比較器は省略せずに失敗する。
 
 - Python 3.10 系と、root 以外の通常利用者。
 - C コンパイラ `cc`。比較器が観測用の包み(`native/ci/implement_agent_fixtures/observer.c`)と起動の包み(`launcher.c`)を組む。組めなければ比較全体を失敗にする(R4U・R4R と同じ要件)。
@@ -2487,24 +2489,25 @@ Macの件数:
 
 ```bash
 export CARGO_TARGET_DIR="$(mktemp -d)"
-(cd native && cargo test --locked -p dev-workflow-cli --example implement_agent_contract)
+(cd native && cargo test --locked -p dev-workflow-cli --example implement_agent_contract -- --skip environment_guard:: --skip host_check::)
 (cd native && cargo build --release --locked -p dev-workflow-cli --example implement_agent_contract --target x86_64-unknown-linux-musl)
 python3 -B native/ci/check_implement_agent.py --fixture "$CARGO_TARGET_DIR/x86_64-unknown-linux-musl/release/examples/implement_agent_contract"
 python3 -B -m unittest discover -s native/ci -p 'test_implement_agent.py'
 python3 -B native/ci/implement_agent_mutations.py --fixture <上の implement_agent_contract の絶対パス>   # 変異(手元だけ。cargo が要る)
 ```
 
+- `--skip` は、実行物が読み込む別の部品のテストを外す指定である。その2つは、`s2e_contract` と `r4h_contract` の行で流す。
 - `--fixture` の省略・空・相対パス・不在・実行不能・通常ファイル以外を拒否する。配布済み実行物や PATH へ切り替えない。
 - 旧版の sha256(`9486ca07…`)と、使い方の文(`usage.txt`)が旧版の2〜98行と同じことを、最初に照らす。違えば失敗する。
 - 旧版と Rust は、同じ絶対パスの作業フォルダ(ケースごとに作り直す)で順に流す。並べて流す数は `-j`(既定は CPU の数)。
 - プロセスの止め方と生死の確かめ方は、共通の補助 `scripts/support_proc.py`(#532。「[プロセスの扱いの補助(support_proc.py)](#プロセスの扱いの補助support_procpy)」)を使う。
   - 止めるための送信(時間切れと片付け)は `signal_group(<pgid>, SIGKILL, reap=process.poll)` の1か所(`stop_group`)にまとめた。止め所で試す信号は、`os.kill` でその1つのプロセスへ送り、`reap` を渡さない。
   - 残った観測用の包みと道具の終わりは、`wait_state` と `DEAD_STATES`(`None`・`Z`・`X`)で、1回の読みで決める(`wait_gone`)。
-- 比べるのは、終了値(信号で終わればその番号)・stdout・stderr・作業フォルダと保護領域の候補の下の全エントリ(種類・mode・中身・リンク先。どちらの側も変わらないこと)・PATH の観測用の包みが記録した道具の起動(argv・環境・fd 0〜2 の種類・信号の扱いと止め・cwd)・止め所の印である。
+- 比べるのは、終了値(信号で終わればその番号)・stdout・stderr・作業フォルダと保護領域の候補の下の全エントリ(種類・mode・中身・リンク先)・PATH の観測用の包みが記録した道具の起動(argv・環境・fd 0〜2 の種類・信号の扱いと止め・cwd)・止め所の印である。
   - 置き換えるのは、bash の文の先頭の旧版のパス(固定名)と、旧版の bash 自身の訳した行(英語へ戻す。戻せない行は失敗)と、ジョブの知らせの行の pid(伏せて、記録した子の pid と同じかを確かめる)だけ。
-  - 境界に届くケースでは、旧版の最初の `mkdir` の argv の `<cand>` と、Rust の境界の行の `<cand>` を比べ、旧版の stdout・stderr と、Rust の境界の行の前までを比べる。
+  - 境界に届くケースでは、旧版を観測用の `codex` で止め、旧版の stdout・stderr と、Rust の境界の行の前までを比べる。止まった時点の木も比べる(R4X-2 の節)。
   - 途中で切れる出力(`RLIMIT_FSIZE`)は、故障の無い旧版も流し、2026-11-11 22:26・22:38 の3つの場合で期待を作る。
-- 範囲 `full` の段: 12の群・道具の固定期待(基準の容器で本物の `dirname`・`basename` をもう一度流し、固定期待 `tool_outputs.json` と同じかを確かめる。594件。Rust の再現は、単体テスト `tools_match_the_measured_gnu_outputs` が同じ固定期待と照らす)・起動時に閉じた fd(旧版と Rust をそれぞれの固定期待 `closed_fds.json` で照らす。20件)・止め所の揺れ(止め所のケースの旧版を3回ずつ流し、結果が1通りであること)・包みの有無(包みの無い旧版と結果が同じこと。`grep` の子の環境は strace の記録で照らす)。
+- 範囲 `full` の段: 19の群(R4X-1 の12と R4X-2 の7)・道具の固定期待(基準の容器で本物の `dirname`・`basename` をもう一度流し、固定期待 `tool_outputs.json` と同じかを確かめる。594件。Rust の再現は、単体テスト `tools_match_the_measured_gnu_outputs` が同じ固定期待と照らす)・起動時に閉じた fd(旧版と Rust をそれぞれの固定期待 `closed_fds.json` で照らす。20件)・止め所の揺れ(止め所のケースの旧版を3回ずつ流し、結果が1通りであること)・包みの有無(包みの無い旧版と結果が同じこと。`grep` の子の環境は strace の記録で照らす)。
 - 道具の固定期待 `tool_outputs.json` は、11の地域設定(C・C.UTF-8・ja_JP.UTF-8・ASCII の ja・`LANGUAGE` の並び・`LOCPATH`・ja_JP.eucJP など)と、2つの道具と27の値(54の組)で、本物の `dirname`・`basename` の stdout・stderr・終了値と、使った訳(`coreutils` 32件・`libc` 4件)を持つ。旧版か道具の版が変わったときは、基準の容器で `--write-tool-fixture <出力先>` を流して作り直す(合格に数えない)。
 - ケースの一覧(範囲ごと・群ごとの件数と名前の sha256)は `case_lists.json`、Mac で流さないケースと理由は `mac_unperformed.json` に固定する。範囲 `full` のたびに、今の結果から作り直した Mac の一覧と同じかを確かめる。一覧の外の未実施は失敗にする。
   - ケースの一覧は、走っている機械に依らない(Linux でも Mac でも同じ一覧を作る)。機械で分かれるケース(`/dev/full`・日本語の地域設定・`localedef` で作る地域設定など)は、範囲 `full` には常に入れ、範囲 `mac` では Mac で流さない理由で外す。自己検査 `test_case_lists_do_not_depend_on_the_machine` が、Mac に差し替えて作った一覧が `case_lists.json` と同じことを確かめる。
@@ -2512,7 +2515,7 @@ python3 -B native/ci/implement_agent_mutations.py --fixture <上の implement_ag
   - 範囲 `full` では、未実施が1件でもあれば不合格にする。`strace` で execve を記録できないときと、`locale -a` に `ja_JP.utf8` が無いときも、不一致として数えて不合格にする。
   - CI の Linux の機種の `implement-agent` では、`build.py` が、比較器の最後の行が `未実施 0 件` であることも確かめる。
 
-範囲 `full` の群ごとの件数(2026-11-27・基準の容器):
+範囲 `full` の群ごとの件数(2026-11-27・基準の容器。#545 の時点):
 
 | 群 | 比べた件数 | 境界の印の件数 |
 |---|---|---|
@@ -2535,10 +2538,14 @@ python3 -B native/ci/implement_agent_mutations.py --fixture <上の implement_ag
   - 引数: 先頭の `--r4x1-tool`(隠しの引数でないので、旧版と同じく不明な引数になる)。1件。
   - bash の起動: `SHLVL` が `7` と改行・`999` と改行・`7` と CR・`7` と TAB・改行と `7` の5つと、その `-` で始まるプロンプト(`grep` を起動する)版。10件。
   - 中止の信号: 起動時に SIGCHLD が無視のときの、`-` で始まるプロンプトの `grep` の起動・境界まで・`ja_JP.eucJP` の `dirname` の起動(誤りで止まる形と通る形)。4件。
-  - 書き込みの故障: 起動した `grep` の出力が `RLIMIT_FSIZE` に当たるケース(stderr はファイル・上限1000バイト。`--help` と `--version`・C と `LANG=ja_JP.UTF-8`・SIGXFSZ の無視の有無)。8件。
+  - 書き込みの故障: 起動した `grep` の出力が `RLIMIT_FSIZE` に当たるケース(上限1000バイト。stderr は、SIGXFSZ が既定の4件はファイル、無視する4件はパイプ。`--help` と `--version`・C と `LANG=ja_JP.UTF-8`・SIGXFSZ の無視の有無)。8件。
     - ジョブの知らせの行が出るのは、`--help` で SIGXFSZ が既定の2件(C・ja)だけである。この2件は、旧版と Rust の両方の stderr に知らせの行がちょうど1つあり、伏せた pid が1つであることも確かめる(`expect_grep_notice`。環境の違いで `grep` が死ななくなったら失敗にする)。
     - この2件は、起動の包みの `--core1` で `RLIMIT_CORE` を1にする。Linux は上限1では core を作らないので、知らせの行に `(core dumped) ` が付かないことが決まる。上限0では、パイプの core_pattern(Ubuntu の apport)へ core を送り、同時に死ぬ数の上限(`core_pipe_limit`。作業機は10)などで `(core dumped)` の有無が揺れた(基準の容器の全体の比較で、旧版だけに付かない回が出た)。`(core dumped) ` の字面と詰めは、Rust の単体テスト `job_notice_line_matches_bash_format` と、比較器の自己検査が確かめる。
-    - 残りの6件は、信号で死なない形の確かめである。`--version` の出力(C で409バイト)は1000バイトに届かない。SIGXFSZ を無視すると、`grep` は書き込みの誤りの終了値2で終わる。
+    - 残りの6件は、信号で死なない形の確かめである。`--version` の出力(C で409バイト)は1000バイトに届かない。SIGXFSZ を無視すると、`grep -q` は書き込みに失敗しても終了値0で終わり、旧版は先へ進む。
+    - SIGXFSZ を無視する4件の stderr は、上限の当たらないパイプで受ける。
+      - この4件は、868行の `cd` の失敗の文まで進む。その行の先頭のスクリプトのパスの長さは、旧版と Rust で違う。
+      - ファイルで受けると、上限に届く行が根のパスの長さで分かれる。CI の短いパスで、`--help`・C の1件が落ちた(PR #576 の CI。2026-12-25)。
+      - stderr の上限は、`境界-FSIZE…` などのケースで確かめる。
 - 範囲 `mac` を Linux で試すと(bash 4.0 以上がある Mac と同じ流れ)、`合格: 443 件(未実施 415 件)` だった(Mac の実機では未確認)。bash 4.0 以上が無い Mac の流れは、上の「Mac の固定期待」の模擬で確かめる。
 - 変異の一覧(`implement_agent_fixtures/mutations/`。12の群ごとに1つ以上、15件)は、全部で比較器が不合格になった(2026-11-27・基準の容器・117秒。再レビューの直しの後は118秒)。2026-11-27 の指摘で、ジョブの知らせの行(`launch::notify`)を狙う2件(`(core dumped) ` を付ける条件を逆にする・詰めを1つずらす)を足した。
 - 時間(基準の容器・16 CPU): 3回で 22.9秒・18.3秒・16.7秒(全部合格)。
@@ -2556,12 +2563,12 @@ python3 -B native/ci/implement_agent_mutations.py --fixture <上の implement_ag
 | implement-agent-universal | macos-arm64 | 44秒 | 32秒 | 6.4秒 |
 
 - Linux の比較の工程(`build.py implement-agent`)は、日本語の包みを入れる時間を含めて31〜41秒だった。
-- ジョブの上限は、`implement-agent`・`implement-agent-universal` とも5分にした(`check_workflow.py` の `R4X1_TIMEOUTS` と、`native.yml` の `timeout-minutes`)。
+- #545 では、ジョブの上限を、`implement-agent`・`implement-agent-universal` とも5分にした(今の `implement-agent` は10分。R4X-2 の節)(`check_workflow.py` の `R4X1_TIMEOUTS` と、`native.yml` の `timeout-minutes`)。
   - 決め方は設計どおり、基準の容器の3回の最長と、CI の1回目の run の機種ごとの時間の、最長の2倍を5分単位に切り上げた値である。
   - 最長は、`implement-agent` が82秒(macos-x86_64)、`implement-agent-universal` が89秒(macos-x86_64)である。2倍の164秒・178秒は、どちらも5分に切り上がる。
   - 前の仮の値(30分・20分)は、CI の実測が出る前の値だった。
 - 比較器の内側の上限(`build.py` の `implement_agent_timeout`)は、ジョブの上限(`R4X1_TIMEOUTS` の1か所)から、準備の2分(`IMPLEMENT_AGENT_PREPARE_MINUTES`)と余りの1分(`IMPLEMENT_AGENT_SPARE_MINUTES`)を引いて決める。
-  - 今の値は、どちらのジョブも (5 − 2 − 1) × 60 = 120秒である。
+  - #545 の時点の値は、どちらのジョブも (5 − 2 − 1) × 60 = 120秒だった。
   - 準備の2分の根拠: 比較の工程の前までの最長は68秒(Mac。日本語の包みは入れない)である。Linux は、最長22秒に包みを入れる約16秒を足して約38秒である。どちらも2分に収まる。
   - 「比較の工程の前まで」は、ジョブの始まりから比較の工程の始まりまでの時間である(例: implement-agent-universal・macos-x86_64 は 10:03:09Z から 10:04:17Z までの68秒)。
   - 余りの1分は、比較の後の自己検査(`test_implement_agent.py`。Linux は Mac の経路の模擬を含めて数秒)とジョブの後始末に充てる。
@@ -2576,13 +2583,13 @@ python3 -B native/ci/implement_agent_mutations.py --fixture <上の implement_ag
 - 2026-11-27 の測定の CI(run 45974821589)では、Mac の4ジョブがすべて落ちた。bash 4.0 以上が無いので比べた件数が0件になり、Mac で作ったケースの一覧も Linux の固定と違ったためである。
 - 今は、bash 4.0 以上が無い Mac では、Rust の結果を Mac の固定期待と比べる。置き換えの規則は、旧版との比較と同じ(`compare_sides`)。
 - 固定期待は、基準の容器の範囲 `full` で旧版を流した結果だけから作る(Rust の出力は使わない)。範囲 `full` のたびに作り直して、固定したファイルと同じかを確かめる(違えば失敗)。
-- 範囲 `mac` の443件を、固定期待に入れる344件と、理由を付けて入れない99件に分ける。入れない99件は、Mac の未実施として名前と理由を出す。
+- #545 の時点では、範囲 `mac` の443件を、固定期待に入れる344件と、理由を付けて入れない99件に分ける。入れない99件は、Mac の未実施として名前と理由を出す。
   - Rust も `grep` を起動するケース(`-` で始まるプロンプトのパス。Mac の BSD の `grep` の結果と起動の記録を、Linux の GNU の `grep` の旧版と照らせない): 98件。
   - `dirname`・`basename` の値が `//` で始まるケース(`//` で始まる値の結果は、POSIX が処理系に任せている): 1件。
-  - 入れる条件は、ほかに、旧版がファイルを変えないこと・途中で切れる出力でないこと・C ライブラリの errno の文が出ないこと(glibc と Mac の libSystem で文が違いうる)。今は、この3つに当たるケースは無い。
+  - 入れる条件は、ほかに、途中で切れる出力でないこと・C ライブラリの errno の文が出ないこと(glibc と Mac の libSystem で文が違いうる)。#545 の時点では、この2つに当たるケースは無かった。
   - 旧版が起動する `grep`(`-` で始まらないパス)と `dirname`・`basename`(`-` と `//` で始まらない値)は、Rust が起動しない形なので入れる。起動の記録は、argv と、親が旧版かだけを持つ。
 - 固定期待の件数は、群ごとに、引数 60・runner と model 24・プロンプトのファイル 38・--cwd 61・時間 27・--log-file の正規化 29・候補の解決の始め 25・中止の信号 27・書き込みの故障 14・bash の起動 39 である。範囲 `mac` の10の群のどれにも1件以上ある(地域設定と想定外の失敗の群は、範囲 `mac` に無い)。
-- Mac の最後の行は `合格: 344 件(未実施 514 件)` である(未実施は、Mac で流さないケースの414件・固定期待に入れない99件・範囲 `full` だけの段の1行)。測定の CI(run 46088618352)の Mac の4ジョブで、この行を確かめた(Linux の2ジョブは `合格: 1471 件(未実施 0 件)`)。
+- #545 の時点の Mac の最後の行は `合格: 344 件(未実施 514 件)` である(未実施は、Mac で流さないケースの414件・固定期待に入れない99件・範囲 `full` だけの段の1行)。測定の CI(run 46088618352)の Mac の4ジョブで、この行を確かめた(Linux の2ジョブは `合格: 1471 件(未実施 0 件)`)。
 - 作り方(旧版か道具の版が変わったとき。基準の容器で流す。合格に数えない):
 
 ```bash
@@ -2591,13 +2598,215 @@ cp <出力先>/mac_fixed.json native/ci/implement_agent_fixtures/mac_fixed.json
 ```
 
 - Linux で Mac の流れを確かめる模擬: `R4X1_SIMULATE_MAC=1` を付けて範囲 `mac` を流す。機械を Mac と見なし、bash 4.0 以上が無い扱いで、Mac の固定期待と比べる。
-  - 模擬の合格は終了値3で、合格に数えない。最後の行は `R4X-1: 模擬の合格(Mac の経路の模擬。Linux の合格でも、Mac の実機の確認でもない): 344 件(未実施 514 件)` である(2026-11-28・基準の容器・全体1.6秒と3.4秒の2回。作業機の上でも約3秒で合格)。
+  - symlink の mode は、機械で違う。Linux は常に0777、Mac は作ったときの umask が効く(比較器の umask 022 では0755)。
+    - 比べる前に、固定期待の0777を、その機械で比較器が作った symlink の mode に替える。mode も今までどおり比べる。
+    - 模擬は、symlink の mode を0755と読む。替えずに比べると、49件が不一致になる(2026-12-26)。
+    - Mac の実機で確かめたこと: 直す前の commit `edcaeef` を流した CI(run 51776518600・`macos-15-intel`・2026-12-26)で、943件中50件が不一致だった。symlink の mode が0755だった49件と、`realpath` が先頭の `//` を消した `bash の起動/PWD[//]` の1件で、模擬の50件と同じである。ほかの893件は一致した。
+    - 直した後の commit `f2176215` の中身では、Mac の実機2機種とも `合格: 944 件(未実施 907 件)` で、不一致は0件だった(run 51849644776・2026-12-26。全体は arm64 が26.0秒、x86_64 が55.9秒)。
+      - 同じジョブの自己検査は、47件中1件(`test_a_tree_longer_than_the_path_limit_is_read_and_removed`)が落ちた。一時フォルダの `/var` が `/private/var` へのリンクで、実体のパスが8バイト長く、`1532 != 1524` になった。
+      - 根を実体のパスで持つ形に直した。Linux では、`TMPDIR` をリンクのパスにして同じ失敗を再現し、直した後の合格を確かめた。
+      - 未確認: 直した後の自己検査の、Mac の実機での合格。
+  - 模擬の合格は終了値3で、合格に数えない。最後の行は、#545 の時点で `R4X-1: 模擬の合格(Mac の経路の模擬。Linux の合格でも、Mac の実機の確認でもない): 344 件(未実施 514 件)` だった(2026-11-28・基準の容器・全体1.6秒と3.4秒の2回。作業機の上でも約3秒で合格)。
   - 自己検査 `test_mac_simulation_compares_rust_with_the_mac_fixed` が、模擬が終了値3・不一致0件・比べた件数が0件でないことを確かめる。`R4X1_TEST_FIXTURE` に実行物の絶対パスを渡した Linux だけで流れる(渡さなければ skip)。CI の Linux の `implement-agent` では `build.py` が渡す。CI の比較と自己検査には `R4X1_SIMULATE_MAC` を渡さない。
 
 ```bash
 R4X1_SIMULATE_MAC=1 python3 -B native/ci/check_implement_agent.py --fixture <implement_agent_contract の絶対パス>   # 終了値3が模擬の合格
 R4X1_TEST_FIXTURE=<implement_agent_contract の絶対パス> python3 -B -m unittest discover -s native/ci -p 'test_implement_agent.py'
 ```
+
+### R4X-2の比較
+
+#565 の `implement-agent.sh` の715〜936行と965〜974行(保護領域の作成から `--dry-run` の終わりまで)は、製品CLIへ未登録・未配布の開発用実装である。
+[契約と当てた決定](design.md#implement-agentの保護領域の作成からdry-runまでr4x-2)、[部品と入口](../native/README.md#implement-agentの保護領域の作成からdry-runまでr4x-2)を参照する。
+比較器・検査専用入口・CI のジョブは R4X-1 と同じで、群を7つ足した。
+
+必要な環境は、R4X-1 の比較の一覧に次を足す。どれかが欠ければ、比較器は省略せずに失敗する。
+
+- 時刻帯のデータ `tzdata` と `tzdata-legacy`(`right/` の地域)。手元の測定は `s3ia-ubuntu2404:local` に2つ(どちらも 2026f-0ubuntu0.24.04.1)を足したイメージで行った。
+- 比較の根のフォルダが、`/tmp` と `TMPDIR` の外にあること。旧版が、この2つの下の候補を保護領域に使わないためである。根が `/tmp` の下なら、始める前に失敗する。
+- コマンドは R4X-1 の比較の節と同じである。
+
+#### 比べ方
+
+- 旧版の最初の `mkdir` で止める仕組みを、937行の手前の境界の仕組みに替えた。「旧版はファイルを変えない」という確かめは、終わった後の木を両方で比べる形に替えた。
+- 読めないフォルダとファイルは、mode を記録してから所有者の権限だけを一時的に足して中を読み、元の mode へ戻す。
+- 境界の木は、止まっている間に取るので権限を変えない。0333 の置き場のログは `--dry-run` のケースで比べる。
+- 日時と、保護領域の名前の6文字だけを伏せる。伏せる前に、形・範囲・名前が1つに揃うことを確かめる。
+
+#### 件数
+
+範囲 `full` の群ごとの件数(2026-12-26・基準の容器。どの群も不一致0件):
+
+| 群 | 比べた件数 | 境界の印の件数 |
+|---|---|---|
+| 引数 | 60 | 4 |
+| runner と model | 24 | 3 |
+| プロンプトのファイル | 116 | 14 |
+| --cwd | 64 | 6 |
+| 時間 | 33 | 6 |
+| --log-file の正規化 | 76 | 16 |
+| 候補の解決の始め | 25 | 13 |
+| 中止の信号 | 208 | 11 |
+| 書き込みの故障 | 228 | 3 |
+| bash の起動 | 101 | 16 |
+| 地域設定 | 270 | 10 |
+| 想定外の失敗 | 8 | 0 |
+| 保護領域 | 74 | 2 |
+| 既定名のログ | 82 | 3 |
+| --log-file の置き場 | 83 | 3 |
+| 記録と dry-run | 113 | 4 |
+| プロンプトの長さ | 17 | 2 |
+| 判定 | 57 | 1 |
+| 長いパス | 72 | 2 |
+| 差し替え | 139 | 7 |
+| 群の合計 | 1850 | 126 |
+
+- 結果の行は `合格: 2464 件(未実施 0 件)` である。群の1850件・道具の固定期待594件・起動時に閉じた fd 20件の合計である。
+- 結果の行に数えない段: 止め所の揺れ1293回・包みの有無187件(strace で照らした117件)・`BASH_ENV` の関数の有無63件。
+- 範囲 `mac` を Linux で流すと(bash 4.0 以上がある Mac と同じ流れ)、`合格: 1021 件(未実施 830 件)` になる。Mac の実機では未確認である。
+- 実装レビューの指摘で9件を足した(群の1762件から1771件へ)。
+  - 保護領域の途中を通常ファイルへ替える6件: dry-run の終わり・長いプロンプト・TERM・HUP・INT・固定の失敗(相対の `XDG_STATE_HOME`)。
+  - プロンプトを FIFO に替え、書き手を待つ間に TERM・HUP・INT を送る3件。信号の後も待ち続けることを確かめてから、書き手を開く。
+- 移った先のフォルダの `getcwd` で決まる値の4件を、2026-12-26 に足した(1771件から1775件へ)。既存のケースの値は変わっていない。
+  - 起動時の cwd の親の権限が0000で、`--cwd` が `.` と `sub` の2件。
+  - `--cwd` が40段のリンクの1件と、相対の `--prompt-file` の置き場が21段のリンクの1件。
+- 起動時の cwd を途中で消したときの3件を、2026-12-26 に足した(1775件から1778件へ)。`getcwd` の失敗の文が、旧版と Rust で全バイト同じことを確かめる。既存のケースの値は変わっていない。
+  - `--cwd` が `.` で、708行の `real_dir` が `pwd: error retrieving current directory: …` を出す1件(終了値20)。
+  - 868行の相対の `--prompt-file` で、`cd: …` と `pwd: …` の2行が出る1件。
+  - `PWD` が `/proc/self/cwd` で、862行と、その失敗の文の中の `pwd -P` が、`pwd: …` を1行ずつ出す1件(終了値20)。
+  - 861行の `cd` の文を出すケースは無い。出るのは、起動時のフォルダが在るかの確かめに失敗し、直後の同じ絶対のパスへの `chdir` が成功したときだけである。2つの間に止め所は無い。
+- 実体のパスが長いフォルダの72件(群「長いパス」)を、2026-12-26 に足した(1778件から1850件へ)。既存のケースの値は変わっていない。
+  - 長さは、根のパスの長さに依らず、決めた値(4094・4095・4096・4097・5000バイト)ちょうどになる。kernel が答えるのは4095バイトまでである。
+  - 見る場面: 相対と絶対の `--cwd`・相対と絶対の `--prompt-file`・起動時の cwd。起動時の cwd は、`PWD` の3種(無い・短いリンク・違うフォルダ)と、ログの置き場・相対の `XDG_STATE_HOME`・親の権限(読めない・0000)を組み合わせる。
+  - `相対のプロンプト[.dockerenv]` は、容器の根の直下に在る空のファイル `/.dockerenv` と同じ名前を使う。実体を解けないと、そちらを読んで終了値0になる。
+  - 比較器の木の取り方と片付けは、フォルダの fd でたどる形に変えた。上限を超える深さの中も比べて、消せる。
+- 完了条件3〜8は、比較器の `完了条件N-R4X2` の名前のケース(6件)で毎回確かめる。
+
+#### main とのケース名の突き合わせ
+
+R4X-1 のケースを減らしていないことを、2026-12-25 に確かめた(下の表は、2026-12-26 に79件〈7件と72件〉を足す前の件数)。
+
+- 手順: main `7937d33` の比較器と新しい比較器のそれぞれで `all_cases('full')`・`all_cases('mac')` の `name` を1行ずつ書き出し、並べ替えて `comm` で比べる。
+
+| 範囲 | main | 共通 | main だけ | 新しい一覧 |
+|---|---|---|---|---|
+| `full` | 857 | 833 | 24 | 1771 |
+| `mac` | 443 | 395 | 48 | 1020 |
+
+- `full` の「main だけ」の24件は、全部 `中止の信号/boundary[…]` から `中止の信号/mkdir[…]` への名前替えである。減ったケースは無い。
+- `mac` の「main だけ」の48件の内訳:
+  - 名前替え18件。
+  - Mac の未実施へ移した30件(`-` で始まるプロンプトのパス28件・`grep` の stdout の故障2件)。先まで進むようになり、GNU の道具の文が出るためである。範囲 `full` では今も比べている。
+
+#### 旧版の自己検査(#545 の一覧)との対応
+
+`implement-agent-selftest.sh` の項目のうち、#545 で「R4X-2 で使う」と決めたものを、次のケースで比べる。
+
+| 項目 | 内容 | 比較器のケース |
+|---|---|---|
+| C1 | ランナーが見つからない | `判定/codexが無い` |
+| C2 | 自ホストの拒否 | `判定/CODEX_SANDBOX` |
+| E3・E3b | プロンプトの長さの超過と、判定の前に CLI を起動しないこと | `プロンプトの長さ/100001`(起動の記録も比べる)・`…/100001-codexなし` |
+| E4b | `--log-file` の置き場を作れない | `--log-file の置き場/外-途中がファイル` |
+| E4c | 既定のログ置き場を作れない | `既定名のログ/起動時のcwdの権限[555]`・`既定名のログ/.claudeの権限[555]-reviewsなし` |
+| F1 | `--dry-run` は起動しない | `記録と dry-run/完了条件3-R4X2`・`記録と dry-run/model` |
+| H2(解決先) | 保護領域が `/tmp`・`TMPDIR`・`--cwd` の下でない | `保護領域//tmpの下`・`保護領域/XDGがTMPDIRの下`・`保護領域/XDGが--cwdの下` |
+| H3 | 保護領域を解決できなければ起動しない | `保護領域/全部がファイル`・`保護領域/全部がファイル-境界` |
+| H4 | 立っている指標を全部見る | `判定/CLAUDECODE+CODEX_SANDBOX`・`判定/HOST_CLI[複数行]` など |
+| I1 | 既定名の番号の空き | `既定名のログ/番号[2番まで]` など10件 |
+| I2 | 空白・改行・グロブ文字を含むパス | `保護領域/空白と改行を含むパス`・`記録と dry-run/--cwdが空白と改行`・`--log-file の置き場/改行を含む名`・`--log-file の正規化/値[*]` |
+| J | 明示したログのパスに既存のエントリが在る | `--log-file の正規化/既存[symlink]`・`[通常ファイル]`・`[先の無いsymlink]`・`[フォルダ]` |
+| K(既定名の置き場) | FIFO か `/dev/null` を指す symlink が先に在る | `既定名のログ/番号[FIFO]`・`既定名のログ/番号[/dev/nullのsymlink]` |
+| K(ログのパス) | `NOTE: ログ: <絶対パス>` の1行 | ログを開く全部のケース(stderr を全バイトで比べる) |
+| K(ERR のログ) | ログを開いた後の想定外の失敗を、ログにも書く | `差し替え/date[プロンプトを消す]` |
+| L | 置き場の経路の symlink と差し替え | `既定名のログ/reviewsがsymlink`・`既定名のログ/.claudeがsymlink`・`--log-file の置き場/途中がsymlink`・`差し替え/pin-mkdir-before:2[symlinkを置く]`・`差し替え/pin-cd-before:3[外のsymlinkへ]`・`差し替え/open-before[置き場を改名してsymlink]`・`--log-file の置き場/外-途中がsymlink`・`既定名のログ/reviewsの権限[555]` など |
+| M8・M9 | 起動の前に終わったときのモデルの行 | `記録と dry-run/model`・`判定/codexが無い-model` |
+
+#### Mac の固定期待と未実施
+
+- 作り方と比べ方は R4X-1 の「Mac の固定期待」と同じである。固定期待に、旧版が変えたエントリ(パス・種類・mode・リンク先・中身の sha256)を足した。
+- 範囲 `mac` の1021件のうち、944件を固定期待に入れた。残りの77件は、Rust も `grep` を起動する76件と、`//` で始まる `dirname` の値の1件で、未実施にする。
+- 固定期待の件数(群ごと): 中止の信号145・差し替え104・--log-file の置き場83・既定名のログ81・保護領域70・--cwd 61・引数60・判定57・記録と dry-run 54・bash の起動39・プロンプトのファイル38・--log-file の正規化29・書き込みの故障28・時間27・候補の解決の始め25・runner と model 24・プロンプトの長さ17・地域設定2。想定外の失敗の8件は、範囲 `mac` に無い。
+- 範囲 `mac` に入れない829件の理由(`mac_unperformed.json`):
+
+| 理由 | 件数 |
+|---|---|
+| 日本語の包みと GNU の地域設定(Mac で用意できない) | 296 |
+| bash 自身の行が出る(文は基準の bash で決まる) | 100 |
+| 書き込みの途中で切れる位置が glibc の溜め方に依る | 88 |
+| GNU の道具の文が出る | 80 |
+| パスの長さの上限が違う(Linux は4096バイト、Mac は1024バイト) | 72 |
+| ログを `RLIMIT_FSIZE` で切る位置が、根のパスの長さに依る | 59 |
+| `/dev/full` が無い | 47 |
+| glibc に固有の時刻帯(`right/`・壊れたファイル・不正な書式) | 33 |
+| 罠を張る前の信号の時点を、基準の bash で測った | 19 |
+| GNU grep の NUL と8ビットの字の扱いに依る | 10 |
+| 起動時に cwd が消えたときの文が glibc に依る | 9 |
+| 保護領域の途中がフォルダでない(GNU の `rm -f` は成功し、BSD の `rm -f` は失敗する) | 6 |
+| setgid・setuid の付いたフォルダ | 4 |
+| 子の環境の表を、基準の bash で測った | 3 |
+| 起動時の cwd の親に検索の権限が無いと、Mac の `getcwd` は失敗する見込み(Apple の公開ソース) | 2 |
+| リンクが40段(Mac の kernel の上限は32段) | 1 |
+
+- 模擬(`R4X1_SIMULATE_MAC=1`)の最後の行は `… 944 件(未実施 907 件)` で、終了値は3である。907件は、829件・77件と、範囲 `full` だけの段の1行である。
+- 権限5種(0333・0444・0555・0000・0755)の置き場・差し替え・相対の `XDG_STATE_HOME` と固定の失敗か信号との組は、固定期待に入っている。symlink の mode を除いて、CI の Mac(`macos-15-intel`)でも一致した(2026-12-26)。
+
+#### 自己検査と変異
+
+- 自己検査 `test_implement_agent.py` は47件である。パスの長さの上限を超える木を取って消せることも見る。伏せ方の誤り(名前が2つ・日時が範囲の外・切れた欄)・境界の木の余分なファイル・0333 のフォルダの中のログの違い・mode の復元・`BASH_ENV` の関数・Mac の固定期待の木の違い・時刻帯のデータの要件・境界の後の変化・Rust が `wc` を起動しないこと・Mac の symlink の mode の置き換えと模擬の読み方を足した。
+- `cd -P`・`pwd -P` のパスの解き方は、比較の `bash の起動/PWD[//]` と、単体テスト `physpath_matches_measured_bash` で確かめる。
+  - 単体テストの期待値は、bash 5.2.21 と 5.1.16 の `cd -P`・`pwd -P` と、bash 5.2 の `pathphys.c` を組んだ物で測った。
+  - 直す前は、musl の実行物では一致し、glibc の実行物では `PWD[//]` が不一致だった。直した後は、どちらの模擬も不一致0件である(2026-12-26)。
+- 移った先の `getcwd` は、上で足した4件と、次の単体テストで確かめる。
+  - `getcwd_after_a_failed_physpath_is_the_moved_folder`・`getcwd_does_not_need_the_parent_to_be_searchable`・`descended_folder_knows_its_own_path`・`unreadable_folder_is_resolved_by_getcwd`・`relative_prompt_follows_links_over_the_bash_limit`。
+  - platform の7件は、Mac の `getcwd`(子プロセスの中で呼ぶ)を、Linux でも Mac でも流す。
+    - `getcwd_in_child_finds_the_real_path`: 深いフォルダ・リンク・根・マウント点・消したフォルダの値か失敗の番号を、同じ所で呼んだ本物の `getcwd` と比べる。消したフォルダの番号を比べるのは Linux だけである。
+    - `getcwd_in_child_has_the_same_length_limit`: `PATH_MAX` を超えるパス。本物の `getcwd` と同じ結果になる(glibc は値、musl は失敗)。
+    - `getcwd_in_child_needs_the_same_permissions`: 読めないフォルダと、親の権限4種。
+    - `getcwd_in_child_leaves_nothing_behind`: 1ミリ秒ごとの信号の中で200回呼ぶ。値が正しい・信号の記録が残る・fd と子が残らない・信号の止めが元のまま、を見る。子を作れないとき・スレッドが1つでないか数えられないとき・固定の間は、値を返さずに断ることも見る。
+    - `getcwd_in_child_grows_the_buffer_only_when_it_is_too_small`: 2バイトから始めて、足りる大きさまでやり直す。上限でも足りなければ断る。
+    - `broken_answer_of_the_child_is_an_error`: 空・種類だけ・長さより短いか長い答え。
+    - `child_killed_half_way_is_collected_and_leaves_a_broken_answer`: 途中まで書いて止められた子を回収し、答えを欠けた物として扱う。
+  - テストの枠組みは自分のスレッドを作る。だから、テストだけが `test_threads::pretend` で、スレッドの数を差し替える。この口は release の実行物に無い。製品のソースが使わないことは `thread_count_hook_is_used_only_by_tests` で確かめる。
+  - `getcwd_failure_after_cd_is_reported_like_bash` は、`getcwd` の失敗の文を見る。期待は、同じフォルダで呼んだ本物の `getcwd` の結果から作る。Mac だけ文が出る見込みである(実機は未確認)。
+  - 認めた差は、次の3件で文の全バイトと終了値と、外に何も作らないことを固定する。
+    - `getcwd_child_that_cannot_be_made_stops_without_writing`(a): 708行・候補・`--log-file` の接頭辞・868行。どの OS でも流す。
+    - `folder_closed_after_moving_stops_on_mac`(b): Mac だけが止まる。Linux では、値を得て続くことを見る。
+    - `folder_held_by_fd_stops_when_the_child_cannot_enter`(b。platform): `getcwd` の子と道具の子を、Linux でも Mac の形で流す。
+  - `cwd_over_the_path_limit_is_resolved` は、実体のパスが長い `--cwd` で、値を得て続くことを見る。
+  - platform の `long_paths_are_built_from_the_parents_like_glibc`(Linux だけ)は、`PATH_MAX` を超えるパスの値と、親の権限(0311・0600・0000)・cwd の権限0600・消したフォルダの失敗の番号を固定する。glibc では、同じ所で呼んだ本物の `getcwd` とも比べる。短いパス・根・マウント点で組み立てた値も、本物と比べる。
+- Mac で読めないフォルダの差し替え(2026-12-26 の決定)は、比較のケースに足していない。旧版は元のフォルダを使い続け、Rust は止まるので、固定期待と比べられないためである。次の単体テストで確かめる。
+  - platform の3件は、Mac の持ち方を Linux でも流す。Linux では、子のテスト実行物のプロセスの cwd で、スレッドの cwd の代わりをする。
+    - `folder_held_by_text_is_checked_by_number_on_every_use`: 相対の名前を使う操作12種(書く・読む・下る・`getcwd`・子の起動・後片付け)を、差し替えの有無と、2つの持ち方で流す。
+    - `folder_held_by_text_never_breaks_a_pin`: 固定の間の入れ子・外せないとき・固定する関数が無いとき。
+    - `folder_held_by_text_reaches_the_path_limit`: OS の上限ちょうどのパス。
+  - `signal_keeps_its_code_and_text_when_the_folder_was_swapped` は、信号で終わる途中に差し替えに気付いても、終了値と文が替わらないことを見る。
+  - cli の3件(`unreadable_folder_swapped_while_making_folders_stops`・`folder_swapped_after_going_back_stops`・`replaced_folder_is_not_taken_for_a_missing_one`)は、止まる文と終了値と、差し替え先に何も起きないことを見る。前の2件は、Mac では止まり、Linux では旧版と同じく元のフォルダを使う。
+- 変異は50件である(R4X-1 の15件と、足した35件)。34件目の `s5-moved-getcwd`(移った先の `getcwd` を `realpath` に戻す)は、2026-12-26 に単独で流し、`--cwd` の64件のうち2件が不一致になった。ほかの48件は、2026-12-25 に基準の容器で通しで流し、全部で比較器が不合格になった(ビルドを含めて8分27秒)。
+  - 35件目の `s6-long-getcwd`(移った先の長いパスを組み立てない)は、2026-12-26 に単独で確かめ、群「長いパス」の72件のうち31件が不一致になった。一覧に入れていないが、起動時の cwd の分を外すと51件が不一致になった。
+- 翻訳ファイルを探す順は、変異の一覧に入れず、使い捨ての容器で手で確かめた(2026-12-25)。
+  - 手順: 容器の訳は、後に探す `/usr/share/locale-langpack` にある。root が、先に探す `/usr/share/locale/ja/LC_MESSAGES/coreutils.mo` に違う訳を置く。その後、root 以外の利用者で「地域設定」の群を流す。
+  - 結果: 270件が一致した。探す順を逆にした Rust では、10件が不一致になった。
+  - 一覧に入れない理由: 訳を置くには root が要り、比較器は root 以外で流すためである。
+
+#### 時間と上限
+
+- 比較器の全体(基準の容器・16 CPU・ほかの作業で混んだ機械): 3回で42.8秒・43.0秒・41.8秒だった。どれも合格である。
+- CPU を4つに絞ると109.5秒、Mac の模擬を2つに絞ると13.0秒だった。どちらも合格である。
+- ジョブの上限は、`implement-agent` を5分から10分に上げ、`implement-agent-universal` は5分のままにした(`check_workflow.py` の `R4X1_TIMEOUTS` と `native.yml`)。
+  - 比較器の内側の上限は、ジョブの上限から準備の2分と余りの1分を引いた値で、420秒と120秒である。
+  - `implement-agent` の根拠: CI の Linux の実行機と同じ4 CPU で109.5秒かかり、2倍の219秒は、前の内側の上限120秒に収まらない。
+  - `implement-agent-universal` の根拠: 模擬の13.0秒の2倍は、120秒に収まる。
+  - `implement-agent` の Mac 2機種の比較器の全体は、CI で26.0秒(arm64)と55.9秒(x86_64)だった(run 51849644776・2026-12-26)。
+  - Linux のジョブと `implement-agent-universal` の CI の時間は未確認である。PR の CI の1回目で測り、R4X-1 と同じ決め方(最長の2倍を5分単位に切り上げ)で見直す。
+- 止め所の揺れ: CPU を回し続ける処理を8本動かしたまま、`--stability 20` を1回流した(2026-12-25・基準の容器)。旧版を420の地点・入力の組で20回ずつ、計8400回流し、どの組も結果は1通りだった。全体は217.3秒で、比較も合格した。
+  - これはレビューの直しの前(`合格: 2376 件` の時点)の記録である。その後に足した8件の止め所のケースは、この20回ずつの確かめを流していない。
+  - 揺れた地点が無いので、2026-11-12 06:58 の追加の決定2(出た結果のどれかを許す)は使っていない。
+- 完了条件2: 同じ8本を動かしたまま、2026-12-25 のソース(`合格: 2385 件`)を5回続けて流し、5回とも `合格: 2385 件(未実施 0 件)` だった(2026-12-25・基準の容器。64.9秒・60.1秒・56.1秒・54.4秒・72.5秒)。
+  - レビューの直しの前にも同じ形で5回流し、5回とも `合格: 2376 件(未実施 0 件)` だった(93.8〜106.4秒)。このときは、変異の確かめと `cargo test` も同じ機械で動いていた。
+  - 終わった後に、起動した8本の pid だけを止めた。
+- 自己検査の負荷の確かめ: Mac の経路の模擬の自己検査(`StageTest.test_mac_simulation_compares_rust_with_the_mac_fixed`)を、`scripts/stress-tests.py` の `--dir native/ci --repeat 100 --jobs 8 --load 8` で流し、100回とも合格した(2026-12-25・基準の容器・251.0秒)。
+  - `/tmp` の下では比較器が始まらない。`R4X1_WORK` に `/tmp` の外のフォルダを、`R4X1_TEST_FIXTURE` に実行物の絶対パスを渡す。
 
 ### R4Jの比較
 

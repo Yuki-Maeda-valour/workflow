@@ -426,8 +426,11 @@ def quality(name, work):
         # 写しの一部が落ちる)。
         run(["cargo", "test", "--locked", "-p", "dev-workflow-cli", "--example", "r4h_contract", "--", "--skip", "environment_guard::"],
             env=env)
-        # R4X-1(#545)の example の単体検査(比較は、必須ジョブ implement-agent・implement-agent-universal で流す)。
-        run(["cargo", "test", "--locked", "-p", "dev-workflow-cli", "--example", "implement_agent_contract"], env=env)
+        # R4X-1(#545)・R4X-2(#565)の example の単体検査(比較は、必須ジョブ implement-agent・implement-agent-universal で流す)。
+        # 時刻帯のために取り込んだ S2E・R4H のモジュールの検査(environment_guard::・host_check::)は、それぞれの example の
+        # 検査に残して外す。
+        run(["cargo", "test", "--locked", "-p", "dev-workflow-cli", "--example", "implement_agent_contract", "--",
+             "--skip", "environment_guard::", "--skip", "host_check::"], env=env)
 
 
 def r4r_map(env, folder):
@@ -1062,8 +1065,10 @@ def implement_guard_universal(name, downloads, work):
 
 # R4X-1(#545)の比較も、build と verify-universal の時間の枠に入らないので、別のジョブで流す。
 IMPLEMENT_AGENT_UNIVERSAL_PLATFORMS = ("macos-x86_64", "macos-arm64")
-# 比較器が Linux の範囲 full で使う道具: 日本語の包み(bash・coreutils・libc の翻訳ファイル)と strace。
-IMPLEMENT_AGENT_LINUX_PACKAGES = (*s3d_ci.JAPANESE_PACKAGES, "strace")
+# 比較器が Linux の範囲 full で使う道具: 日本語の包み(bash・coreutils・libc の翻訳ファイル)と strace と、時刻帯のデータ
+# (R4X-2。`right/` は tzdata-legacy にある)。
+IMPLEMENT_AGENT_LINUX_PACKAGES = (*s3d_ci.JAPANESE_PACKAGES, "strace", "tzdata", "tzdata-legacy")
+IMPLEMENT_AGENT_ZONES = (("Asia/Tokyo", "tzdata"), ("right/Asia/Tokyo", "tzdata-legacy"))
 
 
 def implement_agent_missing():
@@ -1079,11 +1084,14 @@ def implement_agent_missing():
     for tool in ("strace", "localedef", "cc"):
         if shutil.which(tool) is None:
             missing.append(tool)
+    for zone, package in IMPLEMENT_AGENT_ZONES:
+        if not Path("/usr/share/zoneinfo", zone).is_file():
+            missing.append(f"{package} の時刻帯のデータ {zone}")
     return missing
 
 
 def implement_agent_prepare(name):
-    """機械を確かめ、Linux では比較の前に日本語の包みと strace を入れる(S3D の s3d_ci.py と同じ形)。"""
+    """機械を確かめ、Linux では比較の前に日本語の包みと strace と時刻帯のデータを入れる(S3D の s3d_ci.py と同じ形)。"""
     target_config(name)
     if not name.startswith("linux-"):
         return
@@ -1103,7 +1111,8 @@ IMPLEMENT_AGENT_FULL_LINE = re.compile(r"^合格: [0-9]+ 件\(未実施 0 件\)$
 # run 46088618352 では、比較の工程の前までが最長 68 秒(Mac。日本語の包みは入れない)。Linux は最長 22 秒に包みの
 # 約 16 秒を足して約 38 秒。どちらも 2 分に収まる。
 # 余りの 1 分は、比較の後の自己検査(test_implement_agent.py。Linux は Mac の経路の模擬を含めて数秒)とジョブの後始末に充てる。
-# 内側の上限は (5 − 2 − 1) × 60 = 120 秒で、比較器の最長 38.3 秒(基準の容器)の 3 倍より長い。
+# 内側の上限は、implement-agent が (10 − 2 − 1) × 60 = 420 秒で、範囲 full の最長 109.5 秒(基準の容器を 4 CPU に絞った回)の
+# 3 倍より長い。implement-agent-universal は (5 − 2 − 1) × 60 = 120 秒(範囲 mac だけ。見積もりは docs/testing.md の R4X-2 の節)。
 IMPLEMENT_AGENT_PREPARE_MINUTES = 2
 IMPLEMENT_AGENT_SPARE_MINUTES = 1
 

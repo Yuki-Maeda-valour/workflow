@@ -1,0 +1,8 @@
+{
+ "name": "p4-follow-link",
+ "group": "既定名のログ",
+ "about": "置き場の symlink の階層を、止めずに辿る",
+ "file": "native/crates/cli/src/commands/implement_agent/log_place.rs",
+ "old": "    if shell.world.place.is_link(segment) {\n        return Err(shell.fail_usage(&replaced(\"(辿らずに",
+ "new": "    if shell.world.place.is_link(segment) && segment.is_empty() {\n        return Err(shell.fail_usage(&replaced(\"(辿らずに"
+}

@@ -184,7 +184,9 @@ D2_TIMEOUTS = {"d2": 150, "d2-universal": 90}
 # R4X-1(#545)の比較のジョブの上限(分)。基準の容器の 3 回の最長と CI の 1 回目の run の機種ごとの時間の、最長の 2 倍を
 # 5 分単位に切り上げる(根拠は docs/testing.md の R4X-1 の節)。run 46088618352 の最長は implement-agent 82 秒・
 # implement-agent-universal 89 秒で、2 倍の 164 秒・178 秒は、どちらも 5 分に切り上がる。
-R4X1_TIMEOUTS = {"implement-agent": 5, "implement-agent-universal": 5}
+# R4X-2(#565)で範囲 full が長くなり、4 CPU に絞った基準の容器で 109.5 秒かかった。内側の上限(ジョブの上限 − 3 分)がその 2 倍より
+# 長くなるように、implement-agent を 10 分にした(5 分単位の切り上げ。根拠は docs/testing.md の R4X-2 の節)。
+R4X1_TIMEOUTS = {"implement-agent": 10, "implement-agent-universal": 5}
 
 
 def check_native_required(document):
