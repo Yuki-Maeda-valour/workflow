@@ -18,6 +18,12 @@
   read・getdelim を失敗させて測る。
 - 測れない地点は「未測定」と理由を書く(類推の期待で合格にしない)。
 
+S3I-B #475(take): 道具のモックか LD_PRELOAD でしか起こせない take の失敗を旧版で起こし、
+  native/ci/implement_guard_take_fixtures/expected_old_take.json に固定する(--write-take・--check-take)。
+  Rust の単体テスト take_faults_match_the_measured_old_version が、同じ地点を差し込み点で起こして全バイトで照らす。
+  道具の地点の信号(take が起動する道具の回ごと)は、地点の数が多く 60 分を超えるので、件数と時間の見積もりを
+  出すだけにする(--estimate-take-signals。「未測定」として記録する)。
+
 使い方(手元の基準の容器。CI では流さない):
   1. 規則の 2 通りを書き出す: Rust の単体テスト
      `S3IA_EXPORT_RULE_OUTCOMES=<rules.json> cargo test --locked -p dev-workflow-cli --example
@@ -29,12 +35,14 @@ Python 3.10 系・root 以外・基準の容器(bash 5.2.21・coreutils 9.4)で�
 """
 import argparse
 import collections
+import hashlib
 import json
 import os
 from pathlib import Path
 import re
 import shutil
 import signal
+import stat as stat_module
 import subprocess
 import sys
 import time
@@ -56,6 +64,7 @@ FAKE_C = r'''/* 偽の道具(測る道具の観測器)。自分の置き場所�
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/file.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -74,6 +83,10 @@ int main(int argc, char **argv) {
     char *slash = strrchr(self, '/');
     if (!slash) return 126;
     *slash = 0;
+    /* パイプラインでは偽が同時に動く。数えて calls に足すまでを排他にする(しないと数が戻る)。 */
+    snprintf(path, sizeof path, "%s/lock", self);
+    int lock = open(path, O_RDWR | O_CREAT | O_CLOEXEC, 0600);
+    if (lock < 0 || flock(lock, LOCK_EX) != 0) return 126;
     snprintf(path, sizeof path, "%s/count", self);
     long n = read_number(path);
     n = n < 0 ? 1 : n + 1;
@@ -94,6 +107,7 @@ int main(int argc, char **argv) {
         if (write(fd, line, used) < 0) {}
         close(fd);
     }
+    close(lock);
     snprintf(path, sizeof path, "%s/block", self);
     if (read_number(path) == n) {
         snprintf(path, sizeof path, "%s/ready", self);
@@ -553,6 +567,857 @@ def measure_faults(root):
     return records
 
 
+# ---- S3I-B #475: take の故障(道具のモックか LD_PRELOAD でしか起こせない場面) ----
+
+TAKE_EXPECTED = HERE / 'implement_guard_take_fixtures' / 'expected_old_take.json'
+TAKE_FAULTS = (
+    # (名前, 配置, 旧版の起こし方, Rust の差し込み点, errno, 差し込み点の副作用)
+    ('link が失敗する', 'clean', ('fake', 'link'), 'fail:link', 5, ''),
+    ('書いた印の stat が失敗する', 'clean', ('fake', 'stat-mark'), 'fail:stat:mark-verify', 5, ''),
+    ('od が失敗する(TOP の 16 進)', 'clean', ('fake', 'od-first'), 'fail:od:hex_top', 5, ''),
+    ('印の一時ファイルの chmod が失敗する', 'clean', ('fake', 'chmod-mark'), 'fail:chmod-mark', 5, ''),
+    ('印の一時ファイルを消せない', 'clean', ('fake', 'rm-mark-temp'), 'fail:rm-mark-temp', 5, ''),
+    ('印の名前にフォルダ', 'clean', ('fixedtmp', 'dir'), 'fail:stat:owner-guard', 0, 'dir'),
+    ('印の名前にリンク', 'clean', ('fixedtmp', 'link'), 'fail:stat:owner-guard', 0, 'link'),
+    ('罠の中の rm の rmdir が EACCES(.work)', 'unmerged', ('preload', 'rmdir:.work', 'rm'), 'fail:rm-rmdir:.work', 13, ''),
+    ('リダイレクトが開けない(stage.z)', 'clean', ('preload', 'open:/.work/stage.z', 'bash'), 'fail:open:ls-files-stage',
+     13, ''),
+    # 4-meta.txt の config-digest の (読めない): config_file_digest(1964 行)の sha256sum だけを失敗させる。旧版の
+    # sha256sum は標準入力から読むので、bash -x で 1964 行から呼ばれた回を数えて、その回の偽だけが失敗する。
+    ('config の sha256 が失敗する(config-digest)', 'clean', ('nth', 'sha256sum@1964'), 'fail:sha256:config-digest', 5, ''),
+    # ダイジェストの失敗(設計の「罠と失敗の場所」): man_sha は :386 → :2661、snap_sha は(読めないファイルなら :386 →)
+    # :682 → :2662 の ERR の文。sha256sum の失敗は偽の sha256sum、通常でない物は、終わりの rm -rf "$WORK" の偽が
+    # snapshot に FIFO を置く(Rust は rm-work-end の地点の差し込みで同じ物を置く)。
+    ('manifest の sha256 が失敗する', 'clean', ('nth', 'sha256sum@2660'), 'fail:sha256:manifest', 5, ''),
+    ('snapshot のファイルの sha256 が失敗する', 'clean', ('fake', 'sha-snapshot'), 'fail:sha256:snapshot', 5, ''),
+    ('snapshot に通常でない物がある', 'clean', ('fake', 'rm-fifo'), 'rm-work-end', 0, 'fifo'),
+    # candidate_row(:1515)の追記の失敗: 旧版は bash の文を出して `return 0` で続ける。記録の n 回目の書き込みの
+    # open だけを ENOSPC にする(n は bash -x で、最初の :1515 の追記までの記録の書き込みを数えて決める)。
+    ('設定の記録の追記が ENOSPC(candidate_row)', 'clean', ('nthopen', 'config-origins.txt@1515'),
+     'fail:open:config-record', 28, ''),
+    # 読み取りの一覧を開けない: config-keys.z(:1767 の `done 3<`。ループの失敗は `||` の中なので無視して進む)と
+    # untracked.raw.z(:2186 の `done 3<`。続く sort の < も開けず「一覧を並べ替えられない」)。読む open だけを失敗。
+    ('config-keys.z を読めない', 'include と includeIf', ('readfail', 'config-keys.z'), 'fail:open:config-keys#0', 13, ''),
+    ('untracked.raw.z を読めない', 'clean', ('readfail', 'untracked.raw.z'), 'fail:open:untracked-raw#0', 13, ''),
+    # fork の失敗: bash は `fork: <文>` を出して 254 で終わる(EXIT の罠は動く)。EAGAIN は 1・2・4・8 秒待って 4 回
+    # 試し直す。親の bash が決めたパスを書き込みで開いた直後の fork だけを、決めた回数だけ失敗させる。
+    ('上限つきの読み取りの書き手の fork が ENOMEM', 'clean', ('fork', 'config-keys.z@1'), 'fail:fork:bounded-writer', 12, ''),
+    ('上限つきの読み取りの書き手の fork が EAGAIN のまま', 'clean', ('fork', 'config-keys.z@5'), 'fail:fork:bounded-writer#0',
+     11, ''),
+    ('上限つきの読み取りの書き手の fork が 1 回だけ EAGAIN', 'clean', ('fork', 'config-keys.z@1'), 'fail:fork:bounded-writer',
+     11, ''),
+    ('前景の git(ls-files -o)の fork が ENOMEM', 'clean', ('fork', '6-contexts.txt@1'), 'fail:fork:ls-files-other', 12, ''),
+)
+FORK_C = r'''/* 測定だけの部品: 親の bash が S3IB_FORK_AFTER を含むパスを書き込みで開いた後の fork を、S3IB_FORK_TIMES 回だけ
+   S3IB_FORK_ERRNO で失敗させる。最初に失敗させるとき、直前に作った子の pid を S3IB_FORK_LAST に書く。 */
+#define _GNU_SOURCE
+#include <dlfcn.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <stdarg.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/types.h>
+static int left = -1;
+static long last;
+static void arm(const char *path, int flags) {
+    const char *want = getenv("S3IB_FORK_AFTER"), *times = getenv("S3IB_FORK_TIMES");
+    if (left == -1 && want && times && path && strstr(path, want) && (flags & O_WRONLY)) left = atoi(times);
+}
+#define WRAP(name) \
+int name(const char *path, int flags, ...) { \
+    static int (*real)(const char *, int, ...); \
+    if (!real) real = dlsym(RTLD_NEXT, #name); \
+    mode_t mode = 0; \
+    if (flags & O_CREAT) { va_list ap; va_start(ap, flags); mode = va_arg(ap, int); va_end(ap); } \
+    arm(path, flags); \
+    return real(path, flags, mode); \
+}
+WRAP(open)
+WRAP(open64)
+pid_t fork(void) {
+    static pid_t (*real)(void);
+    if (!real) real = dlsym(RTLD_NEXT, "fork");
+    if (left > 0) {
+        FILE *f = fopen(getenv("S3IB_FORK_LAST"), "w");
+        if (f) { fprintf(f, "%ld", last); fclose(f); }
+        left--;
+        errno = atoi(getenv("S3IB_FORK_ERRNO"));
+        return -1;
+    }
+    pid_t pid = real();
+    if (pid > 0) last = pid;
+    return pid;
+}
+'''
+NO_RECORD = re.compile(rb'No record of process (\d+)')
+NTH_OPEN_C = r'''/* 測定だけの部品: S3IB_NTH_PATH を含むパスを書き込みで開く n 回目(S3IB_NTH)だけを S3IB_NTH_ERRNO で
+   失敗させる。数は S3IB_NTH_FILE に置く(親と子で共有)。 */
+#define _GNU_SOURCE
+#include <dlfcn.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <stdarg.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+static int hit(const char *path, int flags) {
+    const char *want = getenv("S3IB_NTH_PATH"), *file = getenv("S3IB_NTH_FILE"), *nth = getenv("S3IB_NTH");
+    const char *mode = getenv("S3IB_NTH_MODE");
+    int reading = mode && strcmp(mode, "read") == 0;
+    if (!want || !file || !nth || !path || !strstr(path, want)) return 0;
+    const char *comm = getenv("S3IB_NTH_COMM");
+    if (comm) {
+        char name[64] = {0};
+        FILE *c = fopen("/proc/self/comm", "r");
+        if (!c) return 0;
+        if (!fgets(name, sizeof name, c)) name[0] = 0;
+        fclose(c);
+        name[strcspn(name, "\n")] = 0;
+        if (strcmp(name, comm) != 0) return 0;
+    }
+    if (reading ? (flags & (O_WRONLY | O_RDWR)) != 0 : (flags & (O_WRONLY | O_RDWR)) == 0) return 0;
+    if (atol(nth) == 0) return 1;
+    long n = 0;
+    FILE *f = fopen(file, "r");
+    if (f) { if (fscanf(f, "%ld", &n) != 1) n = 0; fclose(f); }
+    n += 1;
+    f = fopen(file, "w");
+    if (f) { fprintf(f, "%ld\n", n); fclose(f); }
+    return n == atol(nth);
+}
+#define WRAP(name, ...) \
+int name(const char *path, int flags, ...) { \
+    static int (*real)(const char *, int, ...); \
+    if (!real) real = dlsym(RTLD_NEXT, #name); \
+    mode_t mode = 0; \
+    if (flags & O_CREAT) { va_list ap; va_start(ap, flags); mode = va_arg(ap, int); va_end(ap); } \
+    if (hit(path, flags)) { errno = atoi(getenv("S3IB_NTH_ERRNO")); return -1; } \
+    return real(path, flags, mode); \
+}
+WRAP(open)
+WRAP(open64)
+int openat(int dir, const char *path, int flags, ...) {
+    static int (*real)(int, const char *, int, ...);
+    if (!real) real = dlsym(RTLD_NEXT, "openat");
+    mode_t mode = 0;
+    if (flags & O_CREAT) { va_list ap; va_start(ap, flags); mode = va_arg(ap, int); va_end(ap); }
+    if (hit(path, flags)) { errno = atoi(getenv("S3IB_NTH_ERRNO")); return -1; }
+    return real(dir, path, flags, mode);
+}
+'''
+RECORD_WRITE_LINES = (1885, 1889, 1893, 1898, 1101, 1515)
+TAKE_UNMEASURED = (
+    ('道具の地点の信号の 2 回目からの回', '2026-11-27 の決定で、旧版の行ごとに最初の 1 回だけを測る'
+     '(--write-take-signals。expected_old_take_signals.json)。git と退避の cp の地点の信号は、比較器の群「信号」で'
+     '旧版と Rust を直接比べる'),
+    ('起こせない読み取りの失敗(EIO)', 'take の旧版の bash が読むのは、記録の中の一時ファイル(stage.z・untracked.z・'
+     'config-keys.z など)と設定の本文で、LD_PRELOAD で EIO にすると git や cp の側も同じファイルを読むため、'
+     '失敗の地点が 1 つに決まらない'),
+)
+FAKE_TOOLS = {
+    'link': '#!/bin/sh\nexit 1\n',
+    'stat-mark': '#!/bin/sh\nfor a; do case "$a" in */.work/*) ;; */owner-*)\n'
+                 '  if [ ! -e "{dir}/stat-done" ]; then : > "{dir}/stat-done"; exit 1; fi ;; esac; done\nexec "{real}" "$@"\n',
+    'od-first': '#!/bin/sh\nif [ ! -e "{dir}/od-done" ]; then : > "{dir}/od-done"; exit 1; fi\nexec "{real}" "$@"\n',
+    'chmod-mark': '#!/bin/sh\nfor a; do case "$a" in */.work/owner-mark) exit 1 ;; esac; done\nexec "{real}" "$@"\n',
+    'rm-mark-temp': '#!/bin/sh\nfor a; do case "$a" in */.work/owner-mark) exit 1 ;; esac; done\nexec "{real}" "$@"\n',
+    # sha256_file(`sha256sum <"$1"`)の標準入力が snapshot のファイルのときだけ失敗する(sha256_stdin のパイプは通す)
+    'sha-snapshot': '#!/bin/sh\ncase "$(readlink /proc/self/fd/0)" in */snapshot/*) exit 1 ;; esac\nexec "{real}" "$@"\n',
+    'rm-fifo': '#!/bin/sh\nfor a; do last="$a"; done\ncase "$1 $last" in "-rf "*/.work)\n'
+               '  mkfifo "${last%/.work}/snapshot/zz-fifo" ;; esac\nexec "{real}" "$@"\n',
+    'fixedtmp': '#!/bin/sh\nfor a; do last="$a"; done\ncase "$last" in */guard-XXXXXX)\n'
+                '  d="${last%XXXXXX}fixedA"; mkdir -m 700 "$d" || exit 1; printf "%s\\n" "$d"; exit 0 ;; esac\n'
+                'exec "{real}" "$@"\n',
+}
+FAKE_REAL = {'link': 'link', 'stat-mark': 'stat', 'od-first': 'od', 'chmod-mark': 'chmod', 'rm-mark-temp': 'rm', 'rm-fifo': 'rm', 'sha-snapshot': 'sha256sum',
+             'fixedtmp': 'mktemp'}
+
+
+def take_module():
+    import check_implement_guard_take as take  # noqa: PLC0415 - 測るときだけ読む
+    return take
+
+
+def normalize_take_text(data, bases):
+    """旧版と Rust の take の出力を照らす形にする(配置のパス・記録と印の名前・sha256 の値)。"""
+    text = data.decode('utf-8', 'surrogateescape')
+    for value in sorted({str(b) for b in bases} | {os.path.realpath(str(b)) for b in bases}, key=len, reverse=True):
+        text = text.replace(value, '<base>')
+    text = re.sub(r'guard-[A-Za-z0-9]{6}', 'guard-<id>', text)
+    text = re.sub(r'owner-[A-Za-z0-9]{6}', 'owner-<id>', text)
+    return re.sub(r'(?<![0-9a-f])[0-9a-f]{64}(?![0-9a-f])', '<sha>', text)
+
+
+def take_outcome(world, code, out, err, meta=False):
+    place = Path(world.xdg) / 'dev-workflow'
+    names = sorted(os.listdir(place)) if place.is_dir() else []
+    record = {'rc': code, 'stdout': normalize_take_text(out, [world.base]),
+              'stderr': normalize_take_text(err, [world.base]),
+              'states': sum(1 for n in names if n.startswith('guard-')),
+              'marks': sum(1 for n in names if n.startswith('owner-'))}
+    if meta:
+        state = [line.split('=', 1)[1] for line in out.decode('utf-8', 'surrogateescape').splitlines()
+                 if line.startswith('STATE_DIR=')]
+        record['meta'] = normalize_record((Path(state[0]) / 'snapshot/4-meta.txt').read_bytes(), world.base) if state else ''
+    return record
+
+
+def nth_call(world, env, tool, line):
+    """bash -x で、旧版の tool が line 行の関数呼び出しの中で何回目に起動されたかを数える。"""
+    trace = Path(world.base) / 'nth.trace'
+    old_take(world, env, xtrace=trace)
+    count = 0
+    caller = None
+    for text in trace.read_text(errors='replace').splitlines():
+        m = re.match(r'^\++(\d+): (\S+)', text)
+        if not m:
+            continue
+        if int(m.group(1)) == line:
+            caller = line
+        if os.path.basename(m.group(2)) == tool:
+            count += 1
+            if caller == line:
+                return count
+    raise AssertionError(f'{line} 行から {tool} が起動されない')
+
+
+def measure_take_faults(root):
+    take = take_module()
+    library = build_preload(root)
+    layouts = {'clean': take.layout_clean, 'unmerged': take.layout_unmerged, 'include と includeIf': take.layout_include}
+    records = []
+    for name, layout, how, point, errno_value, side in TAKE_FAULTS:
+        kind, spec = how[:2]
+        case_root = Path(root) / 'take-fault'
+        if case_root.exists():
+            base.make_writable(case_root)
+            shutil.rmtree(case_root)
+        case_root.mkdir()
+        world = layouts[layout](case_root / 'w')
+        fakes = case_root / 'fakes'
+        fakes.mkdir()
+        env = {'HOME': str(world.home), 'XDG_STATE_HOME': str(world.xdg), 'LANG': 'C.UTF-8',
+               'PATH': os.environ.get('PATH', '/usr/bin:/bin')}
+        tool = spec if kind == 'fake' else 'fixedtmp' if kind == 'fixedtmp' else None
+        if tool:
+            real = shutil.which(FAKE_REAL[tool])
+            target = fakes / FAKE_REAL[tool]
+            target.write_text(FAKE_TOOLS[tool].replace('{dir}', str(fakes)).replace('{real}', real or '/nonexistent'))
+            target.chmod(0o755)
+            env['PATH'] = f'{fakes}:{env["PATH"]}'
+        if kind == 'fixedtmp':
+            place = Path(world.xdg) / 'dev-workflow'
+            place.mkdir(mode=0o700)
+            entry = place / 'owner-fixedA'
+            if spec == 'dir':
+                entry.mkdir()
+            else:
+                entry.symlink_to('none')
+        if kind == 'nth':
+            # 4-meta.txt も照らすので、git の版で変わる hooks の見本は消す(Rust の単体テストも消す)
+            drop_hooks(world)
+            tool_name, line = spec.split('@')
+            probe = take_module().layout_clean(fresh(case_root / 'probe') / 'w')
+            drop_hooks(probe)
+            n = nth_call(probe, dict(env, HOME=str(probe.home), XDG_STATE_HOME=str(probe.xdg)), tool_name, int(line))
+            real = shutil.which(tool_name)
+            target = fakes / tool_name
+            target.write_text(f'#!/bin/sh\nn=$(cat "{fakes}/n" 2>/dev/null || echo 0); n=$((n + 1)); echo "$n" > "{fakes}/n"\n'
+                              f'[ "$n" -eq {n} ] && exit 1\nexec "{real}" "$@"\n')
+            target.chmod(0o755)
+            env['PATH'] = f'{fakes}:{env["PATH"]}'
+        if kind == 'readfail':
+            source = case_root / 'nth.c'
+            source.write_text(NTH_OPEN_C)
+            library = case_root / 'nth.so'
+            subprocess.run([base.compiler(), '-shared', '-fPIC', '-O1', '-o', str(library), str(source), '-ldl'], check=True)
+            env.update({'LD_PRELOAD': str(library), 'S3IB_NTH_PATH': spec, 'S3IB_NTH': '0', 'S3IB_NTH_MODE': 'read',
+                        'S3IB_NTH_FILE': str(case_root / 'nth.count'), 'S3IB_NTH_ERRNO': str(errno_value)})
+        if kind == 'nthopen':
+            name, line = spec.split('@')
+            probe = take_module().layout_clean(fresh(case_root / 'probe') / 'w')
+            trace = case_root / 'probe' / 'trace'
+            old_take(probe, dict(env, HOME=str(probe.home), XDG_STATE_HOME=str(probe.xdg)), xtrace=trace)
+            nth = 0
+            for text in trace.read_text(errors='replace').splitlines():
+                m = re.match(r'^\++(\d+): ', text)
+                if m and int(m.group(1)) in RECORD_WRITE_LINES:
+                    nth += 1
+                    if int(m.group(1)) == int(line):
+                        break
+            source = case_root / 'nth.c'
+            source.write_text(NTH_OPEN_C)
+            library = case_root / 'nth.so'
+            subprocess.run([base.compiler(), '-shared', '-fPIC', '-O1', '-o', str(library), str(source), '-ldl'], check=True)
+            env.update({'LD_PRELOAD': str(library), 'S3IB_NTH_PATH': name, 'S3IB_NTH': str(nth),
+                        'S3IB_NTH_FILE': str(case_root / 'nth.count'), 'S3IB_NTH_ERRNO': str(errno_value)})
+            point = f'{point}#{nth}'
+        if kind == 'fork':
+            path, times = spec.split('@')
+            source = case_root / 'fork.c'
+            source.write_text(FORK_C)
+            fork_library = case_root / 'fork.so'
+            subprocess.run([base.compiler(), '-shared', '-fPIC', '-O1', '-o', str(fork_library), str(source), '-ldl'],
+                           check=True)
+            env.update({'LD_PRELOAD': str(fork_library), 'S3IB_FORK_AFTER': path, 'S3IB_FORK_TIMES': times,
+                        'S3IB_FORK_ERRNO': str(errno_value), 'S3IB_FORK_LAST': str(case_root / 'fork.last')})
+        if kind == 'preload':
+            env.update({'LD_PRELOAD': str(library), 'S3IA_FAIL': f'{spec}:{errno_value}', 'S3IA_FAIL_COMM': how[2]})
+        done = subprocess.run([shutil.which('bash'), str(base.OLD), 'take', '--cwd', str(world.cwd), '--task-md', world.task],
+                              env=env, cwd=str(world.cwd), capture_output=True, stdin=subprocess.DEVNULL, timeout=300)
+        record = {'fault': name, 'layout': layout, 'old': f'{kind}:{spec}', 'point': point, 'errno': errno_value,
+                  'side': side}
+        # bash の文の先頭の呼出名は、Rust と同じ固定名にする(S3I-A の normalize と同じ)
+        err = done.stderr.replace(str(base.OLD).encode() + b': line ', b'implement-guard.sh: line ')
+        if kind == 'fork':
+            # 実行ごとに変わる pid は、直前に作った子の pid と同じことを確かめてから伏せる(06:58 の決定)
+            err = err.replace(str(base.OLD).encode() + b': fork: ', b'implement-guard.sh: fork: ')
+            want = (case_root / 'fork.last').read_bytes()
+            if any(pid != want for pid in NO_RECORD.findall(err)):
+                raise AssertionError(f'{name}: 文の pid が直前の子 {want!r} と違う: {err!r}')
+            err = NO_RECORD.sub(b'No record of process <pid>', err)
+        record.update(take_outcome(world, done.returncode, done.stdout, err, meta=kind == 'nth'))
+        records.append(record)
+        base.make_writable(case_root)
+        shutil.rmtree(case_root)
+    return {'schema': 1, 'base_versions': {'bash': '5.2.21', 'git': '2.43.0', 'coreutils': '9.4'},
+            'faults': records, 'unmeasured': [{'point': p, 'reason': r} for p, r in TAKE_UNMEASURED]}
+
+
+# 記録の書き手(Task 2.4b・2.5 の完了の目安): 固定の配置で旧版の take が書いた記録のファイルを、配置のパス・
+# 番号(dev:ino)・sha256 の値と、配置より上のフォルダの node の行を置き換えた形で固定する。git の版で変わる
+# hooks の見本は消してから流す(.git/hooks と下のリポジトリの hooks)。
+TAKE_RECORD_LAYOUTS = ('清潔', 'HEAD 無し', 'include と includeIf', 'リンクを通る include', '下のリポジトリと .gitmodules',
+                       'リンクと下のリポジトリと FIFO の未追跡', '読めない未追跡と mode 444', 'detached と hooks がファイル')
+# manifest の行の種類(T・f・l・u・o)と、4-meta.txt の特殊な値((HEAD 無し)・(detached)・hooks の (無し) と
+# (ディレクトリでない)・config.worktree の (無し))を含む。(読めない)・(計算できない) は、git が設定を読めなくなるか
+# 書き込みの失敗でしか起こせないので、配置に入れない。
+TAKE_RECORD_FILES = ('snapshot/4-meta.txt', 'snapshot/config-origins.txt', 'snapshot/config-contexts.txt', 'manifest.tsv')
+
+
+def normalize_record(data, world_base):
+    text = data.decode('utf-8', 'surrogateescape')
+    bases = {str(world_base), os.path.realpath(str(world_base))}
+    out = []
+    for line in text.split('\n'):
+        if line.startswith('node\t'):
+            parts = line.split('\t')
+            if not any(parts[-1] == b or parts[-1].startswith(b + '/') for b in bases):
+                continue    # 配置より上のフォルダ(置き場の深さで数が変わる)
+            parts[2] = '<id>'
+            line = '\t'.join(parts)
+        out.append(line)
+    text = normalize_take_text('\n'.join(out).encode('utf-8', 'surrogateescape'), [world_base])
+    # commit の番号は .gitmodules の url(配置のパス)で変わる
+    return re.sub(r'(?<![0-9a-f])[0-9a-f]{40}(?![0-9a-f])', '<oid>', text)
+
+
+def drop_hooks(world):
+    for hooks in [Path(world.repo) / '.git/hooks', *sorted((Path(world.repo) / '.git/modules').glob('*/hooks'))]:
+        if hooks.is_dir():
+            shutil.rmtree(hooks)
+
+
+def measure_take_records(root):
+    take = take_module()
+    records = []
+    for label in TAKE_RECORD_LAYOUTS:
+        case_root = Path(root) / 'take-record'
+        if case_root.exists():
+            base.make_writable(case_root)
+            shutil.rmtree(case_root)
+        case_root.mkdir()
+        if label == 'detached と hooks がファイル':
+            world = take.layout_clean(case_root / 'w')
+            subprocess.run(['git', 'checkout', '-q', '--detach'], cwd=str(world.repo), check=True, capture_output=True)
+            shutil.rmtree(world.repo / '.git/hooks')
+            (world.repo / '.git/hooks').write_bytes(b'x\n')
+        else:
+            world = take.RECORD_LAYOUTS[label](case_root / 'w')
+            drop_hooks(world)
+        # /etc/gitconfig の有無は機械で違うので、system の設定は読ませない(Rust の単体テストも同じ環境)。
+        env = {'HOME': str(world.home), 'XDG_STATE_HOME': str(world.xdg), 'LANG': 'C.UTF-8', 'GIT_CONFIG_NOSYSTEM': '1',
+               'PATH': os.environ.get('PATH', '/usr/bin:/bin')}
+        done = subprocess.run([shutil.which('bash'), str(base.OLD), 'take', '--cwd', str(world.cwd), '--task-md', world.task],
+                              env=env, cwd=str(world.cwd), capture_output=True, stdin=subprocess.DEVNULL, timeout=300)
+        if done.returncode != 0:
+            raise AssertionError(f'{label}: 旧版の take が終了値 {done.returncode}: {done.stderr[-300:]!r}')
+        state = [line.split('=', 1)[1] for line in done.stdout.decode().splitlines() if line.startswith('STATE_DIR=')][0]
+        files = {name: normalize_record((Path(state) / name).read_bytes(), world.base) for name in TAKE_RECORD_FILES}
+        records.append({'layout': label, 'files': files})
+        base.make_writable(case_root)
+        shutil.rmtree(case_root)
+    return records
+
+
+# ---- S3I-B #475: take の道具の地点の信号(2026-11-27 の決定: 旧版の行ごとに最初の 1 回) ----
+#
+# 代表の 2 配置(include も下のリポジトリも無い・include と下のリポジトリ)で、旧版が起動する道具(git と退避の
+# cp -a を除く。selector の cp -L は含む)の回を、旧版の行ごとに最初の 1 回だけ止め、TERM・INT・HUP を送って
+# 結果を 6 回測る。Rust の結果(差し込み点の名前と何回目で同じ地点を起こす)が出なければ 30 回まで増やす。
+# 旧版の起動の行は bash -x の LINENO、Rust の地点は take_child の log から、道具の種類の並びで対応づける。
+# hooks の見本は git の版で数が変わるので、決まった 2 つに差し替え、system の設定は読ませない。
+
+TAKE_SIGNAL_TOOLS = ('stat', 'mkdir', 'chmod', 'sha256sum', 'od', 'tr', 'link', 'rm', 'cp', 'cat', 'dd', 'mkfifo',
+                     'mktemp', 'realpath', 'sort', 'find', 'cmp')
+TAKE_POINT_CLASS = {'link': ('link',), 'stat': ('stat', 'resolve-stat'), 'sha256sum': ('sha256', 'snapshot-digest'),
+                    'od': ('od:',), 'tr': ('od:',), 'find': ('find', 'sort'), 'sort': ('find', 'sort'),
+                    'dd': ('dd-',), 'rm': ('rm-',), 'realpath': ('realpath',), 'mkdir': ('mkdir',),
+                    'chmod': ('chmod',), 'mkfifo': ('mkfifo',), 'mktemp': ('mktemp',), 'cmp': ('cmp',),
+                    'cat': ('cat',), 'cp': ('cp-L',)}
+TAKE_SIGNAL_EXPECTED = HERE / 'implement_guard_take_fixtures' / 'expected_old_take_signals.json'
+
+
+def fixed_hooks(world):
+    for hooks in [Path(world.repo) / '.git/hooks', *sorted((Path(world.repo) / '.git/modules').glob('*/hooks'))]:
+        if hooks.is_dir():
+            shutil.rmtree(hooks)
+            hooks.mkdir()
+            (hooks / 'pre-commit').write_bytes(b'#!/bin/sh\nexit 0\n')
+            (hooks / 'pre-commit').chmod(0o755)
+            (hooks / 'post-update.sample').write_bytes(b'#!/bin/sh\n')
+            (hooks / 'post-update.sample').chmod(0o644)
+
+
+def signal_layouts(take):
+    def include_sub(base_dir):
+        w = take.layout_submodule(base_dir)
+        with open(w.repo / '.git/config', 'ab') as f:
+            f.write(b'[include]\n\tpath = ' + os.fsencode(w.base / 'inc.cfg') + b'\n')
+        (w.base / 'inc.cfg').write_bytes(b'[core]\n\tabbrev = 12\n')
+        return w
+
+    def made(build):
+        def make(base_dir):
+            w = build(base_dir)
+            fixed_hooks(w)
+            return w
+        return make
+    return (('include も下のリポジトリも無い', made(take.layout_clean)), ('include と下のリポジトリ', made(include_sub)))
+
+
+def signal_env(world, extra=None):
+    env = {'HOME': str(world.home), 'XDG_STATE_HOME': str(world.xdg), 'LANG': 'C.UTF-8', 'GIT_CONFIG_NOSYSTEM': '1',
+           'PATH': os.environ.get('PATH', '/usr/bin:/bin')}
+    env.update(extra or {})
+    return env
+
+
+def fresh(directory):
+    if directory.exists():
+        base.make_writable(directory)
+        shutil.rmtree(directory)
+    directory.mkdir(parents=True)
+    return directory
+
+
+def old_take(world, env, during=None, timeout=300, xtrace=None):
+    argv = [shutil.which('bash')] + (['-x'] if xtrace else []) + [str(base.OLD), 'take', '--cwd', str(world.cwd),
+                                                                   '--task-md', world.task]
+    if xtrace:
+        fd = os.open(xtrace, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        env = dict(env, PS4='+${LINENO}: ', BASH_XTRACEFD='9')
+        try:
+            done = subprocess.run(argv, env=env, cwd=str(world.cwd), capture_output=True, stdin=subprocess.DEVNULL,
+                                  timeout=timeout, preexec_fn=lambda: os.dup2(fd, 9), close_fds=False)
+        finally:
+            os.close(fd)
+        return done.returncode, done.stdout, done.stderr
+    entries = [f'{k}={v}'.encode() for k, v in env.items()]
+    result = base.launch(shutil.which('bash'), 'bash', [str(base.OLD), 'take', '--cwd', str(world.cwd), '--task-md',
+                                                         world.task], entries, cwd=world.cwd, during=during,
+                         timeout=timeout)
+    result = base.normalize(result, True)
+    return result.code, result.stdout, result.stderr, result.timed_out
+
+
+def rust_child(binary, world, point, number, side, root):
+    spec = Path(root) / 'child.spec'
+    out, err = Path(root) / 'child.out', Path(root) / 'child.err'
+    spec.write_text('\n'.join([point, str(int(number)), side, str(out), str(err), str(world.cwd), world.task,
+                               str(Path(world.xdg) / 'dev-workflow')]))
+    env = signal_env(world, {'S3IB_TAKE_CHILD': str(spec)})
+    done = subprocess.run([binary, '--exact', 'implement_guard::take_tests::take_child', '--nocapture', '--test-threads=1'],
+                          env=env, cwd=str(world.cwd), capture_output=True, stdin=subprocess.DEVNULL, timeout=300)
+    return done.returncode, out.read_bytes() if out.exists() else b'', err.read_bytes() if err.exists() else b''
+
+
+def align_points(trace_seq, rust_names):
+    """旧版の道具の起動(bash -x の並び)を Rust の差し込み点(名前・何回目)へ対応づける。git の地点と失敗の
+    差し込み点は数えない。パイプの 2 つ(od と tr・find と sort)は 1 つの地点、snapshot のダイジェストの
+    sha256sum の全部は 1 つの地点。退避の cp -a は Rust も起動するので地点にしない(None)。"""
+    rust = [n for n in rust_names if not n.startswith(('fail:', 'git:'))]
+    out, counts, j = [], collections.Counter(), 0
+    last, pair, digest = None, False, None
+    for tool, line, args in trace_seq:
+        if tool == 'cp' and args.startswith(' -a'):
+            out.append(None)
+            continue
+        if tool in ('od', 'tr', 'find', 'sort') and pair and last and last[0].startswith(('od:', 'find')):
+            out.append(last)
+            pair = False
+            continue
+        if tool == 'sha256sum' and digest is not None:
+            out.append(digest)
+            continue
+        if j >= len(rust) or not rust[j].startswith(TAKE_POINT_CLASS[tool]):
+            raise AssertionError(f'旧版の {tool}({line} 行)に対応する Rust の差し込み点が無い: {rust[j:j + 3]}')
+        name = rust[j]
+        j += 1
+        counts[name] += 1
+        last = (name, counts[name])
+        pair = tool in ('od', 'tr', 'find', 'sort')
+        if name == 'snapshot-digest':
+            digest = last
+        out.append(last)
+    if j != len(rust):
+        raise AssertionError(f'Rust の差し込み点が余った: {rust[j:j + 5]}')
+    return out
+
+
+def fake_path(root):
+    """道具ごとの偽の置き場(数える印と止める印は道具ごと。パイプの 2 つの起動の順が揺れても、道具の何回目かは
+    揺れない)を PATH の先頭に並べた値。"""
+    dirs = []
+    for tool in TAKE_SIGNAL_TOOLS:
+        directory = Path(root) / 'fakes' / tool
+        dirs.append(str(directory))
+    return ':'.join(dirs + [os.environ.get('PATH', '')])
+
+
+def signal_sites(root, label, build, binary):
+    """配置の地点(旧版の行ごとに最初の 1 回): (道具, 行, 引数, 道具の何回目の起動, Rust の地点, 何回目)。"""
+    fresh(Path(root) / 'fakes')
+    for tool in TAKE_SIGNAL_TOOLS:
+        (Path(root) / 'fakes' / tool).mkdir()
+        shutil.copy2(FAKEBIN / tool, Path(root) / 'fakes' / tool / tool)
+    world = build(fresh(Path(root) / 'probe') / 'w')
+    env = signal_env(world, {'PATH': fake_path(root)})
+    trace = Path(root) / 'trace'
+    old_take(world, env, xtrace=trace)
+    calls = []
+    for tool in TAKE_SIGNAL_TOOLS:
+        log = Path(root) / 'fakes' / tool / 'calls'
+        calls += [tuple((line.split('\t', 1) + [''])[:2]) for line in (log.read_text().splitlines() if log.exists() else [])]
+    trace_seq = []
+    for line in trace.read_text(errors='replace').splitlines():
+        m = re.match(r'^\++(\d+): (\S+)(.*)$', line)
+        if m and os.path.basename(m.group(2)) in TAKE_SIGNAL_TOOLS:
+            trace_seq.append((os.path.basename(m.group(2)), int(m.group(1)), m.group(3)))
+    per_tool = collections.defaultdict(list)
+    for tool, _ in calls:
+        per_tool[tool].append(len(per_tool[tool]) + 1)
+    trace_counts = collections.Counter(t for t, _, _ in trace_seq)
+    if {t: len(v) for t, v in per_tool.items()} != dict(trace_counts):
+        raise AssertionError(f'{label}: 偽の道具の起動の数と bash -x の数が違う: {dict(trace_counts)}')
+    log = Path(root) / 'points.log'
+    if log.exists():
+        log.unlink()
+    rust_world = build(fresh(Path(root) / 'rust') / 'w')
+    rust_child(binary, rust_world, 'none', 0, f'log:{log}', root)
+    mapped = align_points(trace_seq, log.read_text().splitlines())
+    seen_k = collections.Counter()
+    sites, done_lines = [], set()
+    for (tool, line, args), point in zip(trace_seq, mapped):
+        seen_k[tool] += 1
+        call = per_tool[tool][seen_k[tool] - 1]
+        if point is None or (tool, line) in done_lines:
+            continue
+        done_lines.add((tool, line))
+        sites.append((tool, line, normalize_take_text(args.strip().encode(), [world.base]), call, point[0], point[1]))
+    del per_tool
+    return sites
+
+
+def signal_attempt(root, build, tool, call, number):
+    """1 回流す。止まったと確かめて信号を送れた回だけ結果を返す(確かめられなければ None)。"""
+    for name_dir in TAKE_SIGNAL_TOOLS:
+        for name in ('count', 'calls', 'ready', 'release', 'block'):
+            target = Path(root) / 'fakes' / name_dir / name
+            if target.exists():
+                target.unlink()
+    fakes = Path(root) / 'fakes' / tool
+    for name in ('sent', 'unsettled'):
+        if (fakes / name).exists():
+            (fakes / name).unlink()
+    (fakes / 'block').write_text(str(call))
+    world = build(fresh(Path(root) / 'run') / 'w')
+    env = signal_env(world, {'PATH': fake_path(root)})
+
+    def during(process):
+        deadline = time.monotonic() + 120
+        while not (fakes / 'ready').exists():
+            if process.poll() is not None or time.monotonic() > deadline:
+                return
+            time.sleep(0.01)
+        if not settled(process.pid, deadline):
+            (fakes / 'unsettled').write_text('')
+            (fakes / 'release').write_text('')
+            return
+        os.kill(process.pid, number)
+        (fakes / 'sent').write_text('')
+        time.sleep(0.3)
+        (fakes / 'release').write_text('')
+
+    code, out, err, timed_out = old_take(world, env, during=during)
+    if not (fakes / 'sent').exists() or timed_out:
+        return None
+    return take_outcome(world, code, out, err)
+
+
+def measure_take_signals(root, binary):
+    global FAKEBIN
+    take = take_module()
+    FAKEBIN = Path(root) / 'fakebin-take'
+    fresh(FAKEBIN)
+    source = FAKEBIN / 'fake.c'
+    source.write_text(FAKE_C)
+    for tool in TAKE_SIGNAL_TOOLS:
+        real = shutil.which(tool)
+        done = subprocess.run([base.compiler(), '-O1', f'-DTOOL="{tool}"', f'-DREAL="{os.path.realpath(real)}"', '-o',
+                               str(FAKEBIN / tool), str(source)], capture_output=True)
+        if done.returncode:
+            raise AssertionError('偽の道具を組めない: ' + done.stderr.decode(errors='replace'))
+    records, problems = [], []
+    for label, build in signal_layouts(take):
+        sites = signal_sites(root, label, build, binary)
+        for tool, line, args, call, point, occurrence in sites:
+            for name, number in SIGNALS:
+                rust_world = build(fresh(Path(root) / 'rust') / 'w')
+                code, out, err = rust_child(binary, rust_world, f'{point}#{occurrence}', number, 'signal', root)
+                want = take_outcome(rust_world, code, out, err)
+                counts, items, runs, retries = collections.Counter(), {}, 0, 0
+                while runs < REPEAT or (key_of(want) not in counts and runs < MAX_REPEAT):
+                    got = signal_attempt(root, build, tool, call, number)
+                    if got is None:
+                        retries += 1
+                        if retries > 3 * MAX_REPEAT:
+                            raise AssertionError(f'{label} {tool} {line} 行: 止まったと確かめられない回が多すぎる')
+                        continue
+                    runs += 1
+                    counts[key_of(got)] += 1
+                    items[key_of(got)] = got
+                outcomes = [dict(items[k], count=counts[k]) for k in sorted(counts)]
+                record = {'layout': label, 'tool': tool, 'line': line, 'args': args, 'call': call,
+                          'rust_point': point, 'occurrence': occurrence, 'signal': name, 'runs': runs,
+                          'retries': retries, 'stable': len(outcomes) == 1, 'outcomes': outcomes,
+                          'rust_seen': key_of(want) in counts}
+                if not record['rust_seen']:
+                    problems.append(f'{label} {tool} {line} 行 {name}: Rust の結果が旧版の {runs} 回の測定で出ない: '
+                                    f'{want}')
+                records.append(record)
+                print(f'S3I-B 測定: {label} {tool} {line} 行 {name}: {runs} 回・結果 {len(outcomes)} 通り'
+                      f'{"" if record["rust_seen"] else "・Rust の結果が出ない"}', flush=True)
+    return {'schema': 1, 'base_versions': {'bash': '5.2.21', 'git': '2.43.0', 'coreutils': '9.4'},
+            'repeat': REPEAT, 'max_repeat': MAX_REPEAT, 'signals': records}, problems
+
+
+# 上限つきの読み取りの境目(Task 2.4a): 旧版の bounded_config_stdout を、関数だけを取り出して bash で呼ぶ。
+# 書き手は `git cat-file blob <長さ n の blob>`(mode effective)。dd の失敗は偽の dd(何も読まずに終了値 1)。
+TAKE_BOUNDED_CASES = (
+    # (上限, 書き手の長さ, 旧版の起こし方, Rust の差し込み点)
+    (10, 0, '', ''), (10, 10, '', ''), (10, 11, '', ''), (10, 9, '', ''), (10, 300000, '', ''),
+    (65536, 65536, '', ''), (65536, 65537, '', ''), (65537, 65536, '', ''), (200000, 300000, '', ''),
+    (10, 5, 'dd', 'fail:dd-read'), (100000, 300000, 'dd', 'fail:dd-read'),
+    # 書き手のサブシェルが FIFO を開いた後に `2>/dev/null` を開けない(EIO): 子は文を出して 1 で終わり、読み口は EOF
+    (10, 5, 'devnull', 'fail:open:bounded-writer'),
+)
+BOUNDED_SCRIPT = r"""set -u
+old="$1" out="$2" limit="$3" oid="$4"
+source <(sed -n '/^stat_size() {/,/^}/p; /^bounded_config_stdout() {/,/^}/p' "$old")
+eval "$(sed -n '/^GIT_PRE=(/,/^)/p' "$old")"
+STAT_FLAVOR=gnu WORK="$(dirname "$out")" CONFIG_PARSE_SEQ=1 TOP="$PWD"
+rc=0; bounded_config_stdout "$out" "$limit" effective cat-file blob "$oid" || rc=$?
+printf '%s %s %s' "$rc" "$BOUNDED_SIZE" "$(stat -c %s -- "$out")"
+"""
+
+
+def measure_take_bounded(root):
+    take = take_module()
+    records = []
+    for limit, n, old_fault, rust_fault in TAKE_BOUNDED_CASES:
+        case_root = fresh(Path(root) / 'take-bounded')
+        world = take.layout_clean(case_root / 'w')
+        blob = case_root / 'blob'
+        blob.write_bytes(b'x' * n)
+        oid = subprocess.run(['git', 'hash-object', '-w', str(blob)], cwd=str(world.repo), capture_output=True,
+                             check=True).stdout.decode().strip()
+        work = case_root / 'work'
+        work.mkdir()
+        env = dict(os.environ)
+        if old_fault == 'devnull':
+            source = case_root / 'nth.c'
+            source.write_text(NTH_OPEN_C)
+            library = case_root / 'nth.so'
+            subprocess.run([base.compiler(), '-shared', '-fPIC', '-O1', '-o', str(library), str(source), '-ldl'], check=True)
+            env.update({'LD_PRELOAD': str(library), 'S3IB_NTH_PATH': '/dev/null', 'S3IB_NTH': '1', 'S3IB_NTH_COMM': 'bash',
+                        'S3IB_NTH_FILE': str(case_root / 'nth.count'), 'S3IB_NTH_ERRNO': '5'})
+        if old_fault == 'dd':
+            fakes = case_root / 'fakes'
+            fakes.mkdir()
+            (fakes / 'dd').write_text('#!/bin/sh\nexit 1\n')
+            (fakes / 'dd').chmod(0o755)
+            env['PATH'] = f'{fakes}:{env.get("PATH", "")}'
+        done = subprocess.run([shutil.which('bash'), '-c', BOUNDED_SCRIPT, 'bounded', str(base.OLD), str(work / 'out'),
+                               str(limit), oid], cwd=str(world.repo), env=env, capture_output=True, timeout=120)
+        rc, size, length = (done.stdout.decode().split(' ') + ['', '', ''])[:3]
+        left = [n for n in os.listdir(work) if n.startswith('config-stream-')]
+        if left:
+            raise AssertionError(f'旧版の bounded_config_stdout が FIFO を残した: {left}')
+        records.append({'limit': limit, 'n': n, 'old_fault': old_fault, 'rust_fault': rust_fault, 'rc': int(rc),
+                        'bounded_size': size, 'out_len': int(length),
+                        # 関数だけを取り出して流すので、bash の文の「<名前>: line <行>: 」は取り出した写しの行になる。
+                        # 先頭のそれを外して比べる(Rust の単体テストは、行が旧版の 1687 行であることも確かめる)。
+                        'stderr': re.sub(r'(?m)^[^\n]*?: line \d+: ', '',
+                                         done.stderr.decode('utf-8', 'surrogateescape').replace(str(work), '<work>'))})
+    return records
+
+
+# selector のコピーの木(Task 2.4c): 旧版の selector_copy_tree・selector_prepare を、関数だけを取り出して bash で
+# 呼ぶ。木の全部(種類・mode・中身の sha256。index は種類と mode だけ)と、返す値・SELECT_COPY_BYTES を固定する。
+SELECTOR_SCRIPT = r"""set -u
+umask 022
+old="$1" mode="$2" src="$3" dst="$4" preset="$5" gd="$6" common="$7"
+source <(sed -n '/^config_target_size() {/,/^}/p; /^selector_charge_copy() {/,/^}/p; /^selector_copy_file() {/,/^}/p;
+  /^selector_copy_tree() {/,/^}/p; /^write_generated_config() {/,/^}/p; /^selector_prepare() {/,/^}/p' "$old")
+STAT_FLAVOR=gnu CONFIG_LIMIT=$((200 * 1024 * 1024)) CONFIG_FILE_LIMIT=$((16 * 1024 * 1024))
+SELECT_COPY_BYTES="$preset" SELECT_SEQ=0 SELECT_GENERATED=0 WORK="$dst" TOP="$PWD"
+CTX_GD=("$gd") CTX_COMMON=("$common") CTX_FORMAT=(sha1) CTX_REFS=(files)
+unset GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES
+rc=0
+if [ "$mode" = tree ]; then selector_copy_tree "$src" "$dst/tree" 0 || rc=$?; else selector_prepare 0 || rc=$?; fi
+printf '%s %s' "$rc" "$SELECT_COPY_BYTES"
+"""
+SELECTOR_CASES = ('深さ 40', '深さ 41', '予算の残りちょうど', '予算の残り + 1', '読めない元', '壊れたリンク',
+                  'リンクを通る元', 'gd と common が違う worktree')
+SELECTOR_TREE_SIZE = 14   # 予算の境目の木(a 5 バイト・.h 3 バイト・..x 2 バイト・sub/b 4 バイト)
+
+
+def selector_source(case_root, label):
+    """配置を作り、(mode, src, gd, common, preset) を返す(Rust の単体テストの selector_source と同じ)。"""
+    take = take_module()
+    src = case_root / 'src'
+    limit = 200 * 1024 * 1024
+    if label.startswith('深さ'):
+        depth = 40 if label == '深さ 40' else 41
+        leaf = src
+        for i in range(1, depth + 1):
+            leaf = leaf / f'd{i}'
+        leaf.mkdir(parents=True)
+        (leaf / 'x').write_bytes(b'x\n')
+        return 'tree', src, '', '', 0
+    if label.startswith('予算'):
+        (src / 'sub').mkdir(parents=True)
+        for name, body in (('a', b'aaaaa'), ('.h', b'hhh'), ('..x', b'xx'), ('sub/b', b'bbbb')):
+            (src / name).write_bytes(body)
+        preset = limit - SELECTOR_TREE_SIZE + (0 if label == '予算の残りちょうど' else 1)
+        return 'tree', src, '', '', preset
+    if label == '読めない元':
+        src.mkdir()
+        (src / 'a').write_bytes(b'a\n')
+        (src / 'z').write_bytes(b'z\n')
+        (src / 'z').chmod(0)
+        return 'tree', src, '', '', 0
+    if label == '壊れたリンク':
+        src.mkdir()
+        (src / 'a').write_bytes(b'a\n')
+        (src / 'b').symlink_to('none')
+        return 'tree', src, '', '', 0
+    if label == 'リンクを通る元':
+        (case_root / 'real/inner').mkdir(parents=True)
+        (case_root / 'real/inner/f').write_bytes(b'f\n')
+        (case_root / 'real/g').write_bytes(b'g\n')
+        src.mkdir()
+        (src / 'dir').symlink_to('../real')
+        (src / 'file').symlink_to('../real/g')
+        return 'tree', src, '', '', 0
+    world = take.layout_worktree(case_root / 'w')
+    gd = os.path.realpath(subprocess.run(['git', 'rev-parse', '--absolute-git-dir'], cwd=str(world.cwd),
+                                         capture_output=True, check=True).stdout.decode().strip())
+    common = os.path.realpath(str(world.repo / '.git'))
+    return 'prepare', Path(world.cwd), gd, common, 0
+
+
+def tree_listing(root_dir):
+    out = []
+    if not root_dir.exists():
+        return out
+    for current, dirs, files in os.walk(root_dir):
+        dirs.sort()
+        for name in sorted(dirs) + sorted(files):
+            full = Path(current) / name
+            rel = str(full.relative_to(root_dir))
+            st = full.lstat()
+            kind = 'd' if stat_module.S_ISDIR(st.st_mode) else 'l' if stat_module.S_ISLNK(st.st_mode) else 'f'
+            body = ''
+            if kind == 'f':
+                body = '<index>' if name == 'index' else hashlib.sha256(full.read_bytes()).hexdigest()
+            out.append([rel, kind, '%o' % stat_module.S_IMODE(st.st_mode), body])
+    return out
+
+
+def measure_take_selector(root):
+    records = []
+    for label in SELECTOR_CASES:
+        case_root = fresh(Path(root) / 'take-selector')
+        mode, src, gd, common, preset = selector_source(case_root, label)
+        dst = case_root / 'dst'
+        dst.mkdir()
+        done = subprocess.run([shutil.which('bash'), '-c', SELECTOR_SCRIPT, 'selector', str(base.OLD), mode, str(src),
+                               str(dst), str(preset), gd, common], cwd=str(src), capture_output=True, timeout=120,
+                              env=dict(os.environ, LC_ALL='C'))
+        rc, total = (done.stdout.decode().split(' ') + ['', ''])[:2]
+        records.append({'case': label, 'rc': int(rc), 'select_copy_bytes': int(total) - preset,
+                        'stderr': normalize_take_text(done.stderr, [case_root]), 'tree': tree_listing(dst)})
+        base.make_writable(case_root)
+    return records
+
+
+def estimate_take_signals(root):
+    """道具の地点の数(代表の 2 つの配置で、旧版が起動する git と cp のほかの道具の回数)と時間の見積もり。"""
+    take = take_module()
+    counts = {}
+    for label, layout in (('include も下のリポジトリも無い', take.layout_clean), ('include と下のリポジトリ', None)):
+        case_root = Path(root) / 'take-estimate'
+        if case_root.exists():
+            base.make_writable(case_root)
+            shutil.rmtree(case_root)
+        case_root.mkdir()
+        if layout is None:
+            world = take.layout_submodule(case_root / 'w')
+            with open(world.repo / '.git/config', 'ab') as f:
+                f.write(b'[include]\n\tpath = ' + os.fsencode(world.base / 'inc.cfg') + b'\n')
+            (world.base / 'inc.cfg').write_bytes(b'[core]\n\tabbrev = 12\n')
+        else:
+            world = layout(case_root / 'w')
+        trace = case_root / 'trace'
+        fd = os.open(trace, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        env = {'HOME': str(world.home), 'XDG_STATE_HOME': str(world.xdg), 'LANG': 'C.UTF-8',
+               'PATH': os.environ.get('PATH', '/usr/bin:/bin'), 'PS4': '+${LINENO}: ', 'BASH_XTRACEFD': '9'}
+        try:
+            start = time.monotonic()
+            subprocess.run([shutil.which('bash'), '-x', str(base.OLD), 'take', '--cwd', str(world.cwd), '--task-md', world.task],
+                           env=env, cwd=str(world.cwd), capture_output=True, stdin=subprocess.DEVNULL, timeout=300,
+                           preexec_fn=lambda: os.dup2(fd, 9), close_fds=False)
+            seconds = time.monotonic() - start
+        finally:
+            os.close(fd)
+        tools = collections.Counter()
+        sites = set()
+        for line in trace.read_text(errors='replace').splitlines():
+            m = re.match(r'^\++(\d+): (\S+)', line)
+            if m and m.group(2) in ('stat', 'mkdir', 'chmod', 'sha256sum', 'od', 'tr', 'link', 'rm', 'cp', 'cat', 'dd',
+                                    'mkfifo', 'mktemp', 'realpath', 'sort', 'sed', 'find', 'grep', 'cmp', 'mv', 'ln', 'head'):
+                tools[m.group(2)] += 1
+                sites.add((m.group(2), m.group(1)))
+        counts[label] = (sum(tools.values()), dict(tools), seconds, len(sites))
+        base.make_writable(case_root)
+        shutil.rmtree(case_root)
+    return counts
+
+
 def measure(root, rules):
     global FAKEBIN
     missing = base.baseline()
@@ -629,6 +1494,16 @@ def main(argv=None):
     parser = argparse.ArgumentParser()
     group = parser.add_mutually_exclusive_group(required=True)
     group.add_argument('--write')
+    group.add_argument('--write-take', help='S3I-B: take の故障の固定期待を書く')
+    group.add_argument('--check-take', nargs='?', const=str(TAKE_EXPECTED),
+                       help='S3I-B: take の故障を旧版で測り直して固定期待と照らす')
+    group.add_argument('--write-take-signals', help='S3I-B: take の道具の地点の信号の固定期待を書く')
+    group.add_argument('--check-take-signals', nargs='?', const=str(TAKE_SIGNAL_EXPECTED),
+                       help='S3I-B: take の道具の地点の信号を測り直して固定期待と照らす')
+    parser.add_argument('--rust-test-binary', help='S3I-B: take の信号の測定で使う Rust の単体テストの実行物'
+                        '(cargo test --example implement_guard_contract --no-run の出力)')
+    group.add_argument('--estimate-take-signals', action='store_true',
+                       help='S3I-B: take の道具の地点の数と、信号の測定の時間の見積もりを出す')
     group.add_argument('--check', nargs='?', const=str(HERE / 'implement_guard_fixtures' / 'expected_old.json'),
                        help='固定期待(省くと native/ci/implement_guard_fixtures/expected_old.json)')
     parser.add_argument('--rules', help='--write のとき: Rust の単体テストが書き出した規則の 2 通り')
@@ -640,6 +1515,10 @@ def main(argv=None):
         raise ValueError('--write には --rules が要る')
     base.check_sources()
     started = time.monotonic()
+    if args.write_take or args.check_take or args.estimate_take_signals:
+        return main_take(args, started)
+    if args.write_take_signals or args.check_take_signals:
+        return main_take_signals(args, started)
     if args.write:
         rules = rules_of(args.rules)
     else:
@@ -676,6 +1555,91 @@ def main(argv=None):
         print(f'S3I-A 測定: 固定期待と一致した(信号 {len(data["signals"])} 地点・揺れた {unstable} 地点・'
               f'旧版を流した {runs} 回・{seconds:.0f} 秒)')
     return 0
+
+
+def main_take(args, started):
+    missing = base.baseline()
+    if missing:
+        raise AssertionError(f'基準の版と違う道具がある(測らない): {missing}')
+    root = base.work_root()
+    try:
+        if args.estimate_take_signals:
+            counts = estimate_take_signals(root)
+            for label, (total, tools, seconds, sites) in counts.items():
+                runs = total * len(SIGNALS) * REPEAT
+                reduced = sites * len(SIGNALS) * REPEAT
+                print(f'S3I-B 測定: 道具の地点の見積もり({label}): 道具の起動 {total} 回 {tools}・1 回 {seconds:.1f} 秒・'
+                      f'信号 3 種 × {REPEAT} 回で {runs} 回・約 {runs * seconds / 60:.0f} 分。旧版の行ごとに最初の 1 回'
+                      f'だけにすると {sites} 地点・{reduced} 回・約 {reduced * seconds / 60:.0f} 分')
+            return 0
+        data = measure_take_faults(root)
+        data['records'] = measure_take_records(root)
+        data['bounded'] = measure_take_bounded(root)
+        data['selector'] = measure_take_selector(root)
+    finally:
+        base.make_writable(root)
+        shutil.rmtree(root, ignore_errors=True)
+    seconds = time.monotonic() - started
+    if args.write_take:
+        Path(args.write_take).write_text(json.dumps(data, ensure_ascii=False, indent=1, sort_keys=True) + '\n',
+                                         encoding='utf-8')
+        print(f'S3I-B 測定: take の故障 {len(data["faults"])} 件・記録の配置 {len(data["records"])} 件・'
+              f'未測定 {len(data["unmeasured"])} 件・{seconds:.0f} 秒')
+        return 0
+    fixed = json.loads(Path(args.check_take).read_text(encoding='utf-8'))
+    problems = [f'{a["fault"]}: 固定期待 {a} / 今 {b}' for a, b in zip(fixed['faults'], data['faults']) if a != b]
+    problems += [f'記録 {a["layout"]}: 固定期待と違う' for a, b in zip(fixed.get('records', []), data['records']) if a != b]
+    if fixed.get('selector') != data['selector']:
+        problems.append('selector のコピーの木が固定期待と違う')
+    if fixed.get('bounded') != data['bounded']:
+        problems.append(f'上限つきの読み取りの境目が固定期待と違う: {data["bounded"]}')
+    if len(fixed['faults']) != len(data['faults']):
+        problems.append(f'件数が違う: 固定 {len(fixed["faults"])} / 今 {len(data["faults"])}')
+    for problem in problems:
+        print(f'S3I-B 測定: 不合格: {problem}', file=sys.stderr)
+    if problems:
+        return 1
+    print(f'S3I-B 測定: take の故障の固定期待と一致した({len(data["faults"])} 件・{seconds:.0f} 秒)')
+    return 0
+
+
+def main_take_signals(args, started):
+    if not args.rust_test_binary:
+        raise ValueError('--rust-test-binary が要る')
+    missing = base.baseline()
+    if missing:
+        raise AssertionError(f'基準の版と違う道具がある(測らない): {missing}')
+    root = base.work_root()
+    try:
+        base.TOOLS = base.Tools(Path(root) / 'tools')
+        data, problems = measure_take_signals(root, os.path.realpath(args.rust_test_binary))
+    finally:
+        base.make_writable(root)
+        shutil.rmtree(root, ignore_errors=True)
+    seconds = time.monotonic() - started
+    runs = sum(r['runs'] for r in data['signals'])
+    unstable = sum(1 for r in data['signals'] if not r['stable'])
+    if args.check_take_signals:
+        fixed = json.loads(Path(args.check_take_signals).read_text(encoding='utf-8'))
+        old = {(r['layout'], r['tool'], r['line'], r['signal']): r for r in fixed['signals']}
+        new = {(r['layout'], r['tool'], r['line'], r['signal']): r for r in data['signals']}
+        if set(old) != set(new):
+            problems.append('測った地点の集合が違う')
+        for key in sorted(set(old) & set(new)):
+            a, b = old[key], new[key]
+            if (a['call'], a['rust_point'], a['occurrence']) != (b['call'], b['rust_point'], b['occurrence']):
+                problems.append(f'{key}: 地点が違う')
+            seen = [plain(o) for o in a['outcomes']]
+            if a['stable'] and seen[0] not in [plain(o) for o in b['outcomes']]:
+                problems.append(f'{key}: 揺れない地点の固定期待の結果が、今の測定に出ない')
+    else:
+        Path(args.write_take_signals).write_text(json.dumps(data, ensure_ascii=False, indent=1, sort_keys=True) + '\n',
+                                                 encoding='utf-8')
+    for problem in problems:
+        print(f'S3I-B 測定: 不合格: {problem}', file=sys.stderr)
+    print(f'S3I-B 測定: take の道具の地点の信号 {len(data["signals"])} 件(揺れた {unstable} 件・旧版を流した {runs} 回)・'
+          f'{seconds:.0f} 秒')
+    return 1 if problems else 0
 
 
 if __name__ == '__main__':

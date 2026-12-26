@@ -44,9 +44,18 @@ pub mod environment_guard;
 
 /// R4D専用の診断の OS の操作。
 pub mod diagnostic;
+/// R4D-2b専用の診断の子の起動・信号・待ちの OS の操作。
+pub mod diagnostic_process;
 
 pub mod issue_body;
 pub mod r4h;
 
 /// R4X-1専用のimplement-agentの検査専用入口のOSの操作。
 pub mod implement_agent;
+
+pub mod r4q_process;
+
+pub mod publish_guard;
+
+/// R4L専用の`loop-startup`のOSの操作(`flock`・`open`・排他の新規作成・`fsync`の`EINTR`の呼び直し〈呼び直す前に割り込みの印を確かめる〉・本体のスレッドへ`SIGINT`を届けるスレッドごとの止め・検査用のFIFOの作成・起動前に受け継いだ`SIGPIPE`の扱いの控え)。
+pub mod loop_startup;

@@ -85,6 +85,8 @@ pub struct Shell {
     pub restore_temp_state: Option<Vec<u8>>,
     /// プロセスの信号の扱いを変えるか(単体テストでは変えない)。
     pub real_signals: bool,
+    /// S3I-B: take の後始末の状態(`NEW_STATE`・`TAKE_DONE`・`NEW_MARK`・`NEW_MARK_ID`)。
+    pub take: TakeCleanup,
     #[cfg(test)]
     pub hook: Option<Hook>,
     /// 罠の信号を確かめた区切りの種類(単体テストだけ。`builtin`・`tool`・`other`)。
@@ -112,6 +114,7 @@ impl Shell {
             touched_state: b"none".to_vec(),
             restore_temp_state: None,
             real_signals: true,
+            take: TakeCleanup::default(),
             #[cfg(test)]
             hook: None,
             #[cfg(test)]
@@ -247,7 +250,7 @@ impl Shell {
 
     /// 組み込みの `echo "<文>"`(`fd` は 1 か、`>&2` なら 2)。成否を返す(罠と ERR は呼ばない)。
     /// 終わりの信号は bash の `QUIT` と同じ所で確かめる。
-    fn echo_raw(&mut self, site: Site, fd: i32, text: &[u8]) -> Flow<bool> {
+    pub fn echo_raw(&mut self, site: Site, fd: i32, text: &[u8]) -> Flow<bool> {
         {
             let (out, _, mut writer) = self.writer_parts();
             out.clear_error();
@@ -362,7 +365,11 @@ impl Shell {
         os::clear_trap(signal);
         if self.exit_trap {
             self.exit_trap = false;
-            self.cleanup_tmp();
+            if self.sub == Some(Sub::Take) {
+                let _ = super::owner::cleanup_tmp(self);
+            } else {
+                self.cleanup_tmp();
+            }
         }
         self.flush_all();
         if self.real_signals {
@@ -424,6 +431,34 @@ impl Shell {
         self.checkpoint()
     }
 
+    /// 処理を置いた信号(子の中で既定へ戻す)。
+    pub fn handled_signals(&self) -> Vec<i32> {
+        let mut out = self.terminating.clone();
+        for (signal, trapped) in os::TRAP_SIGNALS.iter().zip(self.trapped.iter()) {
+            if *trapped {
+                out.push(*signal);
+            }
+        }
+        out
+    }
+
+    /// 罠の信号を受けているか(組み込みの `wait` がすぐ戻るか)。
+    pub fn trap_waiting(&self) -> bool {
+        self.trap_pending() || os::pending_traps() & self.terminating_bits() != 0
+    }
+
+    fn terminating_bits(&self) -> u32 {
+        self.terminating
+            .iter()
+            .filter(|s| (0..32).contains(*s))
+            .fold(0u32, |bits, s| bits | (1u32 << s))
+    }
+
+    /// 組み込みの echo(罠と ERR を呼ばない。成否を返す)。take の後始末の NOTE が使う。
+    pub fn echo_err_raw(&mut self, site: Site, text: &[u8]) -> Flow<bool> {
+        self.echo_raw(site, 2, text)
+    }
+
     fn trap_pending(&self) -> bool {
         let pending = os::pending_traps();
         os::TRAP_SIGNALS
@@ -436,6 +471,26 @@ impl Shell {
 
     /// ERR の罠: `echo "ERROR [internal] 予期しない失敗(終了コード $ec・行 $LINENO)" >&2; exit 20`。
     /// 罠の中の echo が失敗すれば、罠の中の errexit で終了値 1。
+    /// コマンド置換の子で動いた ERR の罠の文だけを出す(子は exit 20 で終わり、親は続く)。子の書き込みの
+    /// 失敗は親に効かない。
+    pub fn err_echo(&mut self, status: i32, line: u32) {
+        let text = format!("ERROR [internal] 予期しない失敗(終了コード {status}・行 {line})");
+        let _ = self.echo_raw(sites::ERR_TRAP_ECHO, 2, text.as_bytes());
+    }
+
+    /// 裏で動く子(プロセス置換)の ERR の罠の文。別のプロセスの書き込みなので、失敗も SIGPIPE・SIGXFSZ も親に
+    /// 効かない。
+    pub fn child_err_echo(&mut self, status: i32, line: u32) {
+        let text = format!("ERROR [internal] 予期しない失敗(終了コード {status}・行 {line})\n");
+        let mut ignored = 0;
+        let mut writer = Writer {
+            io: self.io.as_mut(),
+            errno: &mut ignored,
+        };
+        let _ = write_piece(&mut writer, 2, text.as_bytes());
+        let _ = self.child_died();
+    }
+
     pub fn err_trap(&mut self, status: i32, line: u32) -> Exit {
         let text = format!("ERROR [internal] 予期しない失敗(終了コード {status}・行 {line})");
         match self.echo_raw(sites::ERR_TRAP_ECHO, 2, text.as_bytes()) {
@@ -450,6 +505,12 @@ impl Shell {
         if self.exit_trap {
             self.exit_trap = false;
             let has_work = self.work.as_ref().is_some_and(|work| !work.is_empty());
+            if self.sub == Some(Sub::Take) {
+                return match super::owner::cleanup_tmp(self) {
+                    Ok(()) => Exit::Code(code),
+                    Err(exit) => exit,
+                };
+            }
             self.cleanup_tmp();
             // EXIT の罠の `rm -rf -- "$WORK"` は前面の道具なので、bash は終わった後に罠の信号を確かめる
             // (受けていれば on_signal で終了値 20)。
@@ -487,6 +548,14 @@ impl Shell {
         }
         // 罠の中は、ほかの罠の信号を確かめない(bash は走っている罠の中で同じ罠を走らせない)。
         os::clear_traps();
+        if self.sub == Some(Sub::Take) {
+            if let Err(Exit::Code(code)) = super::owner::cleanup_tmp(self) {
+                // 罠の中の errexit: その値で終わり、EXIT の罠(まだ外していない)が走る。
+                return self.exit(code);
+            }
+            self.exit_trap = false;
+            return Exit::Code(20);
+        }
         self.cleanup_tmp();
         if restore {
             let touched = self.touched_state.clone();
@@ -548,12 +617,55 @@ impl Shell {
         self.trapped = [false; 3];
     }
 
+    /// stdout の溜めた物を書く(bash がリダイレクトの前に行う `fflush (stdout)`)。
+    pub fn flush_stdout(&mut self) {
+        let (out, _, mut writer) = self.writer_parts();
+        out.flush(&mut writer, 1);
+    }
+
+    /// stderr の溜めた物を書く。
+    pub fn flush_stderr(&mut self) {
+        let (_, err, mut writer) = self.writer_parts();
+        err.flush(&mut writer, 2);
+    }
+
+    /// 道具(`cat`)が fd 1 へ 1 回で書く。書けなければ道具の文(`<道具>: write error: …`)。
+    pub fn raw_write_stdout(&mut self, tool: &[u8], data: &[u8]) {
+        let mut errno = 0;
+        let failed = {
+            let mut writer = Writer {
+                io: self.io.as_mut(),
+                errno: &mut errno,
+            };
+            let (_, ok) = write_piece(&mut writer, 1, data);
+            !ok
+        };
+        if failed {
+            self.tool_error(tool, b"write error", Some(errno));
+        }
+    }
+
     /// 終わる時の stdio の書き出し(glibc の `exit` は stderr、stdout の順に溜めた物を書く)。
     pub fn flush_all(&mut self) {
         let (out, err, mut writer) = self.writer_parts();
         err.flush(&mut writer, 2);
         out.flush(&mut writer, 1);
     }
+}
+
+/// S3I-B: take の後始末に要る値。
+#[derive(Clone, Debug, Default)]
+pub struct TakeCleanup {
+    /// `NEW_STATE`(take が作成中の記録)。
+    pub new_state: Vec<u8>,
+    /// `TAKE_DONE`。
+    pub done: bool,
+    /// `NEW_MARK`・`NEW_MARK_ID`(link の前に控える)。
+    pub new_mark: Vec<u8>,
+    pub new_mark_id: Vec<u8>,
+    /// 罠で終わるときに、親が終わった後で出る文(`hooks_listing` のプロセス置換の子が、閉じた読み口へ書いて
+    /// SIGPIPE で終わり、受け継いだ ERR の罠で出す文。空なら出さない)。
+    pub orphan_err: Vec<u8>,
 }
 
 /// 道具の 1 回の書き込み(全部書けるか失敗するまで)。

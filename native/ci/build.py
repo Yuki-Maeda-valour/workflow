@@ -3,6 +3,7 @@
 
 import argparse
 from datetime import datetime, timezone
+import json
 import os
 from pathlib import Path
 import platform
@@ -52,6 +53,15 @@ EXAMPLES += ("r4h_contract",)
 # R4X-1(#545)の検査専用入口。比較は別のジョブ implement-agent・implement-agent-universal で流す。
 CI_BINARIES += ("implement_agent_contract",)
 EXAMPLES += ("implement_agent_contract",)
+# R4N(#546)の検査専用入口。比較は build の外の別ジョブ(r4n・r4n-universal)で流す。
+CI_BINARIES += ("publish_guard_contract",)
+EXAMPLES += ("publish_guard_contract",)
+# R4L(#547)の検査専用入口。比較は build の外の別ジョブ(r4l・r4l-universal)で流す。
+# R4L の example が取り込んだ R4G・S2E の部品のモジュールの名前(単体検査を R4L の example の検査から外す `--skip` の値)。
+# 取り込んだ部品の単体検査は、R4G(r4g_contract)と S2E(s2e_contract)の検査に残す(2 回流して build の時間を増やさない)。
+R4L_IMPORTED_SKIPS = ("r4g_support::", "environment_guard::")
+CI_BINARIES += ("loop_startup_contract",)
+EXAMPLES += ("loop_startup_contract",)
 BUILD_FILES = tuple(f"{number}/{name}" for number in (1, 2) for name in CI_BINARIES)
 UNIVERSAL_FILES = CI_BINARIES
 # Rust 1.99.1 の src/ci/docker/scripts/musl-toolchain.sh / musl.sh で確認。
@@ -78,6 +88,11 @@ R4D2_SUMMARY = re.compile(
     r"test result: ok\. 1 passed; 0 failed; 0 ignored; 0 measured; [0-9]+ filtered out; "
     r"finished in [0-9]+(\.[0-9]+)?s"
 )
+# R4D-2b の比較(build の後の専用ジョブ r4d2b)。harness = false のテストなので、合格は比較器の要約の行で確かめる。
+R4D2B_TIMEOUT = 1800
+R4D2B_JOIN_TIMEOUT = 10
+R4D2B_PREFIX = "R4D-2b の比較: "
+R4D2B_SUMMARY = re.compile(r"R4D-2b の比較: 入力 [1-9][0-9]* 件・不一致 0 件・[0-9]+(\.[0-9]+)? 秒")
 
 
 # R4G の専用比較(check_r4g.py)の1回の上限。手元の Linux x86_64 で約11分、CI の機械では長くなる。
@@ -204,6 +219,25 @@ def r4d2(name, work):
             env=env, timeout=R4D2_TIMEOUT, join_timeout=R4D2_JOIN_TIMEOUT, cwd=ROOT / "native",
         )
     check_r4d2_output(output)
+
+
+def check_r4d2b_output(output):
+    summary = [line for line in output.split("\n") if line.startswith(R4D2B_PREFIX)]
+    if len(summary) != 1 or not R4D2B_SUMMARY.fullmatch(summary[0]):
+        raise ValueError("R4D-2b の比較の要約の行が、不一致 0 件のちょうど 1 行ではありません")
+
+
+def r4d2b(name, work):
+    """R4D-2b の旧版との比較を、quality() と同じ環境で 1 回流し、要約の行を確かめる。"""
+    target_config(name)
+    with tempfile.TemporaryDirectory(prefix="r4d2b-", dir=work) as temporary:
+        env = build_environment(Path(temporary), name)
+        output = stream_command(
+            ["cargo", "test", "--locked", "-p", "dev-workflow-cli", "--test", "diagnostic_supervise",
+             "--", "--r4d2b-compare"],
+            env=env, timeout=R4D2B_TIMEOUT, join_timeout=R4D2B_JOIN_TIMEOUT, cwd=ROOT / "native",
+        )
+    check_r4d2b_output(output)
 
 
 def workspace():
@@ -431,6 +465,12 @@ def quality(name, work):
         # 検査に残して外す。
         run(["cargo", "test", "--locked", "-p", "dev-workflow-cli", "--example", "implement_agent_contract", "--",
              "--skip", "environment_guard::", "--skip", "host_check::"], env=env)
+        # R4N(#546)の example の単体検査(比較は、必須ジョブ r4n・r4n-universal で流す)。
+        run(["cargo", "test", "--locked", "-p", "dev-workflow-cli", "--example", "publish_guard_contract"], env=env)
+        # R4L の example の単体検査(比較は、新しい必須ジョブ r4l・r4l-universal で流す)。取り込んだ R4G・S2E の部品の単体検査
+        # (`R4L_IMPORTED_SKIPS`)は、R4G・S2E の example の検査に残し、ここからは外す。
+        run(["cargo", "test", "--locked", "-p", "dev-workflow-cli", "--example", "loop_startup_contract", "--",
+             *[argument for module in R4L_IMPORTED_SKIPS for argument in ("--skip", module)]], env=env)
 
 
 def r4r_map(env, folder):
@@ -959,6 +999,54 @@ def r4g_universal(name, downloads, work):
     r4g_probe(fixture)
 
 
+# R4L(#547)の比較は、build と verify-universal の時間の枠に入らないので、別のジョブ(r4l・r4l-universal)で流す。
+# どちらのジョブも、比較器(自己検査を含む)を 1 回だけ流す。r4l は build の tar を受け取るだけで、ビルドはしない(Linux の strace の用意と、
+# 2 本のビルドが同じことの確かめが足される)。r4l-universal は署名と CPU の確かめの後に、同じ比較器を流す(apt は使わない)。
+# 比較器の 1 回の上限は 2400 秒。今の件数(2026-12-25)は、全事例が 1464 件、自己検査が 102 件。手元の Linux x86_64(musl の release)の実測は、
+# 全事例が(足した 4 件を入れる前で)約 402 秒、自己検査が(88 件の時点で)200 秒で、合わせて 602 秒(上限は約 4.0 倍)。Mac は、Linux で Mac と同じ事例の集合
+# (1068 件。今は 1088 件で、足した 20 件は数秒)を流した前の実測が 178 秒、純粋な自己検査が 61 件で 10 秒(今は 72 件)で、R4E で記録した倍率
+# (CI の Mac x86_64 が手元の 5.3〜7.9 倍)の上限を当てると約 1530 秒(上限の約 64%。以前の 1800 秒では約 85% で近かったので上げた)。
+# ジョブの上限(分)は check_workflow.py の `R4L_TIMEOUTS` にあり、この上限と準備の時間を足した値より大きくする。
+# 実測の記録は docs/testing.md の R4L の節に書く。
+R4L_TIMEOUT = 2400
+R4L_UNIVERSAL_PLATFORMS = ("macos-x86_64", "macos-arm64")
+
+
+def r4l_prepare(name):
+    """機械を確かめ、Linux では strace を用意する(比較器は Linux で strace を必須にする。名前空間は使わない)。"""
+    target_config(name)
+    if name.startswith("linux-") and shutil.which("strace") is None:
+        run(["sudo", "apt-get", "update"])
+        run(["sudo", "apt-get", "install", "-y", "--no-install-recommends", "strace"])
+
+
+def r4l_probe(fixture):
+    """R4L の専用比較(check_loop_startup.py)。比較器は Python 3.10 系・root 以外で動かす(ジョブが Python 3.10.11 を前に置く)。
+    比較器自身の検査は、いつも流す(`--no-selftest` は付けない。手元の短い確かめだけが付ける)。"""
+    run([sys.executable, "-B", ROOT / "native/ci/check_loop_startup.py", "--fixture", fixture], env=dict(os.environ), timeout=R4L_TIMEOUT)
+
+
+def r4l(name, downloads, work):
+    """build の tar を受け取り、2 本が同じことを確かめてから、1 回目の loop_startup_contract で比較する(#516 の形)。"""
+    r4l_prepare(name)
+    folder, _ = extract_build(name, downloads, work)
+    same_builds(folder, "loop_startup_contract")
+    r4l_probe(folder / "1" / "loop_startup_contract")
+
+
+def r4l_universal(name, downloads, work):
+    """署名後の Mac の tar を受け取り、署名と CPU を確かめてから、loop_startup_contract で比較する。"""
+    if name not in R4L_UNIVERSAL_PLATFORMS:
+        raise ValueError("r4l-universal は Mac の 2 機種で実行してください")
+    r4l_prepare(name)
+    folder, _ = extract_universal(downloads, work)
+    fixture = folder / "loop_startup_contract"
+    run(["codesign", "--verify", "--strict", "--verbose=2", fixture])
+    if sorted(run(["lipo", "-archs", fixture], capture=True).split()) != ["arm64", "x86_64"]:
+        raise ValueError("Mac の最終ファイルの CPU が違います")
+    r4l_probe(fixture)
+
+
 # R4E(#482)の比較は、build と verify-universal の時間の枠に入らないので、別のジョブで流す。
 R4E_LEGACY_PYTHON = "3.10.11"
 R4E_UNIVERSAL_PLATFORMS = ("macos-x86_64", "macos-arm64")
@@ -1061,6 +1149,46 @@ def implement_guard_universal(name, downloads, work):
     if sorted(run(["lipo", "-archs", fixture], capture=True).split()) != ["arm64", "x86_64"]:
         raise ValueError("Mac の最終ファイルの CPU が違います")
     implement_guard_probe(fixture, "signed")
+
+
+# S3I-B(#475)の take の比較も、build と verify-universal の時間の枠に入らないので、別のジョブ
+# (implement-guard-take・implement-guard-take-universal)で流す。Linux では strace の確かめを必須にする
+# (CI の Linux には strace がある。根拠: S3I-A の CI の run 45901198855 の implement-guard〈linux-x86_64〉の log に
+# 「S3I-A: strace: 3 件」)。
+IMPLEMENT_GUARD_TAKE_UNIVERSAL_PLATFORMS = ("macos-x86_64", "macos-arm64")
+# 比較 1 回の上限(秒)。手元の基準の容器で 984〜1,150 秒。ジョブの上限(60 分)より先に効く。
+IMPLEMENT_GUARD_TAKE_TIMEOUT = 3000
+
+
+def implement_guard_take_probe(fixture, scope=None, require_strace=False):
+    """check_implement_guard_take.py の比較を必須で流す。結果の行は CI の記録に残る。"""
+    args = [sys.executable, "-B", ROOT / "native/ci/check_implement_guard_take.py", "--fixture", fixture]
+    if scope is not None:
+        args += ["--scope", scope]
+    if require_strace:
+        args.append("--require-strace")
+    run(args, timeout=IMPLEMENT_GUARD_TAKE_TIMEOUT)
+
+
+def implement_guard_take(name, downloads, work):
+    """build の tar を受け取り、2 本が同じことを確かめてから、1 本目の implement_guard_contract で take を比較する。"""
+    target_config(name)
+    folder, _ = extract_build(name, downloads, work)
+    same_builds(folder, "implement_guard_contract")
+    implement_guard_take_probe(folder / "1" / "implement_guard_contract", require_strace=name.startswith("linux-"))
+
+
+def implement_guard_take_universal(name, downloads, work):
+    """署名後の Mac の tar を受け取り、署名と CPU を確かめてから、範囲 signed で take を比較する。"""
+    if name not in IMPLEMENT_GUARD_TAKE_UNIVERSAL_PLATFORMS:
+        raise ValueError("implement-guard-take-universal は Mac の 2 機種で実行してください")
+    target_config(name)
+    folder, _ = extract_universal(downloads, work)
+    fixture = folder / "implement_guard_contract"
+    run(["codesign", "--verify", "--strict", "--verbose=2", fixture])
+    if sorted(run(["lipo", "-archs", fixture], capture=True).split()) != ["arm64", "x86_64"]:
+        raise ValueError("Mac の最終ファイルの CPU が違います")
+    implement_guard_take_probe(fixture, "signed")
 
 
 # R4X-1(#545)の比較も、build と verify-universal の時間の枠に入らないので、別のジョブで流す。
@@ -1166,9 +1294,281 @@ def implement_agent_universal(name, downloads, work):
     implement_agent_probe(fixture, "mac", job="implement-agent-universal")
 
 
+# R4Q(#494)の比較も、build と verify-universal の時間の枠に入れず、別のジョブ r4q で流す(2026-11-12 12:59 の
+# 決定)。build の成果物は受け取らず、ジョブの中で検査用の実行物(cargo test の r4q)を作る。Linux は配布と同じ
+# musl の対象で作る。
+R4Q_LEGACY_PYTHON = "3.10.11"
+R4Q_COMMAND = ("cargo", "test", "--locked", "-p", "dev-workflow-cli", "--test", "r4q")
+R4Q_COMPARE = ("--", "--r4q-compare")
+# 比較の全体(組み立てと比較器と自己検査)の上限。ジョブ r4q の上限(仮に 60 分)の中に収める。
+R4Q_TIMEOUT = 3300
+# 旧版の動きに関わる標準ライブラリの .py の固定の一覧と、本家 3.10.11 の SHA-256(設計の「全コマンド共通の決定の
+# 当て方」の 22:26 の項)。比較器(native/ci/check_r4q.py)もこの表を読む(1 か所にだけ置く)。
+# - 一覧の決め方: 本家のソース(Python-3.10.11.tgz)から作った 3.10.11 で、旧版の 2 本(--help・監督・anchor・
+#   引数の誤り)と、importlib で読んだ check-process.py の run_command(linux・posix)を -X importtime で流し、
+#   読み込まれた標準ライブラリの .py を全部集めた(起動の site・_sitebuiltins を含む)。json.loads(bytes) の
+#   文字コードの判定で読む encodings の utf_8_sig・utf_16・utf_32 を足した。外すのは、機械ごとに作られる
+#   ファイル(_sysconfigdata_* など)と site-packages だけ(.py でない組み込み・frozen・拡張モジュールと、
+#   ファイルの無い sitecustomize などは、そもそも一覧の対象にならない)。
+# - SHA-256 は同じ 3.10.11 の lib/python3.10 で計り、ソースの Lib/ と同じ中身であることも確かめた。
+R4Q_STDLIB_SHA256 = {
+    "_collections_abc.py": "48560945f0f48a364ceff93de6e4cd2e2779b5effce505e70258506be4c67dba",
+    "_compression.py": "3ad5d60627477a60939ee44fc1bb3a05dbe8fb52f0f75039b8f5d8f1a278b981",
+    "_sitebuiltins.py": "b9388bc1d6d12ed6be12da420ab1feca40f99c0e33ec315d92b1e01cb69b25bc",
+    "_weakrefset.py": "49fb432325ef836f89caa60e50b152eb6f32b700ed71fedcd4d56815723f77ba",
+    "abc.py": "c702f783a7e81f9c37a1d22095c05360b11916d144d2730ff735c36f879523c5",
+    "argparse.py": "a238b700513237e10d26056e42c5b4e42d4961ea70e15ebeef4c61c76615f004",
+    "base64.py": "108aaee81d7b9d1ceeb5d64d299ad8b9f78b6358c14a34d29ea11389f676cc91",
+    "bisect.py": "e5b2ff166f48a06e70ae831d8c9b47283fcd0c254306eee12d3dae9c55e11526",
+    "bz2.py": "76ab3252924e71e859d7d90e8d3db13b6554975cfcac0fdadced4de7f8779330",
+    "codecs.py": "166ffd0f0fe40631bb7adef898ebfe59c7fb9efeb25f635b0fd50b68e9353b6a",
+    "collections/__init__.py": "5d7b9d899fb1407a614cb2ade46b6d2400ba797634e9fed7d770fc4b7e372760",
+    "collections/abc.py": "9cb4208f99128a0489b6c8e6c61637617dd7d4250c59e065491957eda084dd10",
+    "contextlib.py": "2e17d45cf3da698c9752c58a668c8a03d0ce2280fdffd6e352794a38a94d9f07",
+    "copyreg.py": "65cc0a30e07e9768ff97c78391985459a237083dce0c9086abfb879dc517420b",
+    "ctypes/__init__.py": "9b99fa34cb2c454490337a62a9d91f5828c1a4f1ac22d94d94fffea34a2d612e",
+    "ctypes/_endian.py": "4c9944875236d4227e8fd80ca0439417870ef387a532403393da91bf7ff67e16",
+    "encodings/__init__.py": "05f07fc2a0fbd9a9cc92aa7567df84f343ebbb17fc676432e108e127d81913df",
+    "encodings/aliases.py": "6fdcc49ba23a0203ae6cf28e608f8e6297d7c4d77d52e651db3cb49b9564c6d2",
+    "encodings/utf_16.py": "6c36257f7b8d214473560d195e71bccef0c69a53e1e52d2800b7a7890aad7e58",
+    "encodings/utf_32.py": "2072eece5f6026ad2d3549ab193a9e38894ea15ca9d5b3cd408fd6b116acc0c2",
+    "encodings/utf_8.py": "ba0cac060269583523ca9506473a755203037c57d466a11aa89a30a5f6756f3d",
+    "encodings/utf_8_sig.py": "1ef3da8d8aa08149e7f274dc64dbfce2155da812e5258ca8e8f832428d3b5c2d",
+    "enum.py": "59a62af0e129ae688f5549d6a273c51c5db80b534521f98dae2e4ceb485d9f75",
+    "fnmatch.py": "8a47ad23c243c6af0314bca4fc59b077035b6074f1915b6fc2b7c00864a7c16d",
+    "functools.py": "1604a69d2d60921502b375a8af0d662702abe625987b773637a34c09c76a8a25",
+    "genericpath.py": "9d58ad64056a89f12258a62596c2073cd9e52b459dde152f710edc0cffcd865b",
+    "gettext.py": "46c4d4e2e72bcd572e64bfbce15975d8054a65af167664c6da193773c38dd1ae",
+    "hashlib.py": "9d56ebad0263a48ac94e0b2b7a3723625f2ff4dc7707d1156580e008d40bc790",
+    "hmac.py": "a4790b3cfd1b58875879621dbe8f4c0a30fb50a8582045b0d5c1a712afc8c36b",
+    "importlib/__init__.py": "49ad4fdc8139026f7f3773e3f50f09207ff6bd8e92a2c382545525235448e525",
+    "importlib/_abc.py": "e24fa90513d1fd6e10df30dc28044dfcad857b88161c79de10f7109c18227e8d",
+    "importlib/machinery.py": "b7b47efe3d95ae817e0c61d852682ddf8b8ce95aaf36ae4cf333e145416baf18",
+    "importlib/util.py": "de645b9f6d595f5e415d117f4d04ce77f144ce5ad2a6477659a9b5547d54b9dd",
+    "io.py": "ee094fcf87d17a3a25816c663b67bd8797dccc3eebabad5a23f6da162146a0a8",
+    "json/__init__.py": "d5d41e2c29049515d295d81a6d40b4890fbec8d8482cfb401630f8ef2f77e4d5",
+    "json/decoder.py": "9f02654649816145bc76f8c210a5fe3ba1de142d4d97a1c93105732e747c285b",
+    "json/encoder.py": "06b881b824f71e95d72af4ab865de4c35553e791b6d959a125caac61401cc350",
+    "json/scanner.py": "8604d9d03786d0d509abb49e9f069337278ea988c244069ae8ca2c89acc2cb08",
+    "keyword.py": "afbe73afb68d32fa998e5ff3d081090deec457152470f5331cc2bd430a0e9d2a",
+    "locale.py": "5f7e28c368751d372719e305a41ca76862f341b1de5d3163db7b2e3452848881",
+    "lzma.py": "58fb9d2fdc8a8af7b25e218f17ea3b51bdfa53bdf40f440ab33c605974ca5c2e",
+    "ntpath.py": "ad0799b417b2d0246869768bea784702c6838be1f2151ed99fa8132327f66387",
+    "operator.py": "fd931e2bf493ddd239208b0c0a2249324602b48aabc984c85b7d8dcc4d99a17d",
+    "os.py": "70e420e105d021d5ba2ec4d8a9b2131561db6d93e800e8580ddeb86cbd6959c3",
+    "pathlib.py": "936f14a3ecc4ac5e896e4d673666d76b25a9d581f3b4c8d8d424e830fda2a69b",
+    "posixpath.py": "2c770bac0680a5a180b1310102d14e1e120f2f2e8e47925b1574ec808cb8ad6d",
+    "random.py": "ce80a2471965e64ae93caea14490f16850432e65dce87f15edfe25b6f562f8d1",
+    "re.py": "018b1a2c70e8ef537cc328d1026afdeca5839392ce47235a7b8d22e1b788cdc7",
+    "reprlib.py": "dc786fbc528e10bc6ea3c1fa84e4178e85c4f3c9b937a4b191546aec317e9cb9",
+    "secrets.py": "695195792d0f738bbdcd22ab0493e787d7a167adb1ac453b2b400ce4ebf66842",
+    "selectors.py": "b16e673c110fd6a362414308ef73ffc3c15125c87361333b309791735931040d",
+    "shutil.py": "4cab312042bfca2f6ce26d7240b6762c64169f602b7d8c6629f601a956b43f1b",
+    "signal.py": "6ae9e49fe09b607bc161fc80067de9763aa48f523567a34992f00be06057f00a",
+    "site.py": "a92fc1de9082615bf4f3987e0be7b2bdaafe67aa6be4f59859a114485b7a0d09",
+    "sre_compile.py": "800f4c7df096e10336cd54f1aa6382721d6fcb974669463fe67f7a9189e52407",
+    "sre_constants.py": "6d5f1ff40e42f4be9b98899b58684dffcdb9c0ef1b3b942c17a3fcafc0bbcdc1",
+    "sre_parse.py": "dad10892e970f3b9d0ad874d893edde31c0303e39ea5e2678935129e29128c2f",
+    "stat.py": "052af0327eae6941b69b05c088b3e748f79995635f80ac4cc7125eb333eb4c77",
+    "struct.py": "9c231f9497caf513a22dee8f790b07f969b0e45854a0bdd6dd84b492e08c2856",
+    "subprocess.py": "53bb0d0780e166ef4ae94f3b2a817a8aae49a84d899db1f4c31f933d429057d6",
+    "textwrap.py": "e1541a31ac906294f915cadd0d780e1e5b256dc1897b560cdaf3fbf46d104cf0",
+    "threading.py": "a21926e636bec8c2e5579f3e79cce144c36379ef93c4596252af29970983553d",
+    "types.py": "5e6c3b3380332249908d7907bc4c1102c0bf14076248c8244d03314f6b2e2078",
+    "urllib/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "urllib/parse.py": "1f840c8962b0cef795c67759bd80fe988bfb360e8841da66cb0929048514edad",
+    "warnings.py": "b8e7748e4c67eb65cea5d3b3bd888d245771c0ebe63117f747189a55a9b622db",
+}
+# R4Q_PYTHON の Python の中で動かす調べ(標準ライブラリだけ。引数は調べるファイルの一覧の JSON)。
+R4Q_PROBE = r"""
+import hashlib, json, os, platform, signal, sys
+base = os.path.dirname(os.__file__)
+digest = {}
+for name in json.loads(sys.argv[1]):
+    try:
+        with open(os.path.join(base, name), "rb") as stream:
+            digest[name] = hashlib.sha256(stream.read()).hexdigest()
+    except OSError:
+        digest[name] = None
+attributes = {"os.pidfd_open": hasattr(os, "pidfd_open"),
+              "signal.pidfd_send_signal": hasattr(signal, "pidfd_send_signal")}
+call = None
+if all(attributes.values()):
+    try:
+        fd = os.pidfd_open(os.getpid())
+        try:
+            signal.pidfd_send_signal(fd, 0)
+        finally:
+            os.close(fd)
+        call = "成功"
+    except OSError as error:
+        call = f"{type(error).__name__}: {error}"
+print(json.dumps({"implementation": platform.python_implementation(), "version": platform.python_version(),
+                  "executable": sys.executable, "stdlib": base, "sha256": digest, "pidfd": attributes,
+                  "pidfd_call": call, "strerror": {str(number): os.strerror(number) for number in range(105, 109)}},
+                 ensure_ascii=False))
+"""
+
+
+def r4q_python_report(python):
+    """R4Q_PYTHON の Python を調べる(版・標準ライブラリの SHA-256・pidfd の有無と自分への呼出し・os.strerror)。"""
+    try:
+        done = subprocess.run([python, "-I", "-B", "-c", R4Q_PROBE, json.dumps(sorted(R4Q_STDLIB_SHA256))],
+                              stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=120)
+    except (OSError, subprocess.SubprocessError) as error:
+        raise ValueError(f"R4Q の比較用の Python を起動できません({python}): {error}") from error
+    if done.returncode != 0:
+        raise ValueError(f"R4Q の比較用の Python を調べられません({python}): {done.stderr.decode(errors='replace')}")
+    return json.loads(done.stdout.decode("utf-8"))
+
+
+def r4q_mac_errno():
+    """SDK の sys/errno.h の ELAST の行と SDK の版(Mac の ELAST の手がかり。合否は比較器が決める)。"""
+    try:
+        sdk = run(["xcrun", "--show-sdk-path"], capture=True)
+        version = run(["xcrun", "--show-sdk-version"], capture=True)
+    except (OSError, subprocess.SubprocessError) as error:
+        return {"error": f"xcrun を使えない: {error}"}
+    header = Path(sdk) / "usr/include/sys/errno.h"
+    try:
+        text = header.read_text(encoding="utf-8", errors="replace")
+    except OSError as error:
+        return {"sdk": sdk, "version": version, "header": str(header), "error": f"読めない: {error}"}
+    lines = [line.strip() for line in text.splitlines() if re.search(r"\bELAST\b", line)]
+    return {"sdk": sdk, "version": version, "header": str(header), "lines": lines}
+
+
+def r4q_check_python(name, python, report):
+    """調べた結果をログへ出し、基準と違う所の一覧を返す(空なら比べてよい)。"""
+    problems = []
+    print(f"R4Q の比較用の Python: {python}", flush=True)
+    print(f"  実装と版: {report['implementation']} {report['version']}(実体 {report['executable']})", flush=True)
+    if report["implementation"] != "CPython" or report["version"] != R4Q_LEGACY_PYTHON:
+        problems.append(f"CPython {R4Q_LEGACY_PYTHON} でない({report['implementation']} {report['version']})")
+    print(f"  標準ライブラリ: {report['stdlib']}", flush=True)
+    different = []
+    for file, digest in R4Q_STDLIB_SHA256.items():
+        actual = report["sha256"].get(file)
+        if actual != digest:
+            different.append(file)
+            state = "無い" if actual is None else f"本家 3.10.11 と違う(sha256 {actual})"
+            print(f"    {file}: {state}", flush=True)
+    same = len(R4Q_STDLIB_SHA256) - len(different)
+    print(f"  標準ライブラリの照合: {len(R4Q_STDLIB_SHA256)} 件中 {same} 件が本家 3.10.11 と同じ", flush=True)
+    if different:
+        problems.append(f"標準ライブラリの {len(different)} 件が本家 3.10.11 と違う({'・'.join(different)})")
+    attributes = "・".join(f"{key} {'あり' if value else '無し'}" for key, value in report["pidfd"].items())
+    print(f"  pidfd: {attributes}・自分への pidfd と signal 0: {report['pidfd_call'] or '呼ばない(無い)'}",
+          flush=True)
+    if name.startswith("linux-") and report["pidfd_call"] != "成功":
+        problems.append("Linux で os.pidfd_open・signal.pidfd_send_signal を使えない")
+    if name.startswith("macos-"):
+        for number, text in report["strerror"].items():
+            print(f"  os.strerror({number}): {text}", flush=True)
+        errno_header = r4q_mac_errno()
+        if "error" in errno_header:
+            print(f"  SDK の sys/errno.h: {errno_header['error']}", flush=True)
+        if "version" in errno_header:
+            print(f"  SDK: {errno_header['version']}({errno_header['sdk']})", flush=True)
+        for line in errno_header.get("lines", []):
+            print(f"  {errno_header['header']} の ELAST の行: {line}", flush=True)
+        if "lines" in errno_header and not errno_header["lines"]:
+            print("  sys/errno.h に ELAST の行が無い", flush=True)
+    return problems
+
+
+def r4q_compare(command, env):
+    print("+ " + " ".join(map(str, command)), file=sys.stderr, flush=True)
+    subprocess.run(list(map(str, command)), cwd=ROOT / "native", env=env, check=True, stdin=subprocess.DEVNULL,
+                   timeout=R4Q_TIMEOUT)
+
+
+def r4q(name, work):
+    """Rust 1.99.1 と本家 3.10.11 の Python を確かめ、その Python を R4Q_PYTHON に渡して R4Q の比較を流す。
+
+    比べる Python は、環境変数 R4Q_PYTHON(作業機は本家のソースから作った 3.10.11 の絶対パス)、無ければこの
+    スクリプトを動かす Python(CI は actions/setup-python の 3.10.11)。確かめの結果は、比較の前にログへ出す。
+    """
+    target, _ = target_config(name)
+    rustc = run(["rustc", "--version"], capture=True)
+    if not rustc.startswith("rustc " + TOOLCHAIN + " "):
+        raise ValueError(f"R4Q の比較は Rust {TOOLCHAIN} が必要です: {rustc}")
+    python = os.environ.get("R4Q_PYTHON") or sys.executable
+    if not os.path.isabs(python):
+        raise ValueError(f"R4Q_PYTHON は絶対パスで渡してください: {python}")
+    problems = r4q_check_python(name, python, r4q_python_report(python))
+    if problems:
+        raise ValueError("R4Q の比較用の Python が基準と違います: " + "・".join(problems))
+    with tempfile.TemporaryDirectory(prefix="r4q-", dir=work) as temporary:
+        env = build_environment(Path(temporary), name)
+        env["R4Q_PYTHON"] = python
+        musl = ("--target", target) if name.startswith("linux-") else ()
+        r4q_compare([*R4Q_COMMAND, *musl, *R4Q_COMPARE], env)
+
+
+# R4N(#546)の比較も、build と verify-universal の時間の枠に入れず、別のジョブ(r4n・r4n-universal)で流す(2026-11-12 12:59 の決定)。
+# ジョブの上限(check_workflow.py の R4N_TIMEOUTS)の式: 比較の上限 200 分 × 回数 1 回(#516 の形)+ 準備 5 分 + 余裕 15 分 = 220 分。
+# 200 分の根拠(Mac と CI の時間は見込み・未確認。PR の CI の実測で見直す。計算は native/ci/README.md の R4N の節):
+#   - 実測(2026-12-25・手元): 16 CPU の `--jobs 6` で 806 秒(CPU 時間 2,046 秒)、4 CPU に絞った `--jobs 4` で 1,729 秒
+#     (CPU 時間 約 3,121 秒。ほかの処理と同時)。1 件ごとの時間の合計は約 5,000 秒で、約 3,000 秒は眠りの待ち。
+#   - 見込み: 眠りの待ちは、Mac だけ残る子を長く待つ分(148 回 × 9 秒)を足して約 4,330 秒、CPU 時間と自己検査だけが手元の 5.3〜7.9 倍(S2E の見積りと同じ R4E の倍率)になるとする。
+#     最も遅いのは CPU が 3 個の Mac arm64(Mac x86_64 と同じ遅さと仮定)。自己検査を足した最大は、CPU 時間 2,046 秒からは
+#     約 129 分、CI の形に近い 3,121 秒からは約 176 分。上限は、大きいほうから決めた。
+R4N_TIMEOUT = 200 * 60
+R4N_PREPARE_MINUTES = 5
+R4N_SPARE_MINUTES = 15
+# 比較器を分けて流す数の上限。CI の機械の CPU の数(4。Mac arm64 は 3)に合わせる。短い上限と信号の件は起動が遅れると
+# 境目に近づくので、CPU の数より多くは流さない。
+R4N_MAX_JOBS = 4
+R4N_UNIVERSAL_PLATFORMS = ("macos-x86_64", "macos-arm64")
+
+
+def r4n_jobs():
+    """比較器の `--jobs`: この機械の CPU の数(R4N_MAX_JOBS まで)。"""
+    return min(os.cpu_count() or 1, R4N_MAX_JOBS)
+
+
+def r4n_prepare(name):
+    """機械を確かめ、Linux では、比較器がネットワークの名前空間を作れるように、GitHub の Ubuntu 24.04 が AppArmor で
+    止めている利用者の名前空間を許す(R4G・R4C と同じ。r4n のジョブの始めだけ)。"""
+    target_config(name)  # 同じ OS・CPU の機械でだけ流す
+    if name.startswith("linux-") and R4G_USERNS_RESTRICT.exists() and R4G_USERNS_RESTRICT.read_text(encoding="ascii").strip() != "0":
+        run(["sudo", "sysctl", "-w", "kernel.apparmor_restrict_unprivileged_userns=0"])
+
+
+def r4n_probe(fixture):
+    """R4N の専用比較(check_r4n.py。比較の前に比較器の自己検査 test_r4n.py を流す)。旧版は、この Python
+    (CI の setup-python の 3.10.11)で動かす。版と標準ライブラリが本家と違えば、比較器が止まる。
+    Linux は、ネットワークの名前空間を作れなければ失敗にする(--require-netns。Mac には同じ仕組みが無いので付けない)。"""
+    linux = platform.system() == "Linux"
+    run([sys.executable, "-B", ROOT / "native/ci/check_r4n.py", "--binary", fixture, "--old-python", sys.executable,
+         "--jobs", str(r4n_jobs()), *(["--require-netns"] if linux else [])], timeout=R4N_TIMEOUT)
+
+
+def r4n(name, downloads, work):
+    """build の tar を受け取り、2 本が同じことを確かめてから、1 回目の publish_guard_contract で比較する(#516)。"""
+    r4n_prepare(name)
+    folder, _ = extract_build(name, downloads, work)
+    same_builds(folder, "publish_guard_contract")
+    r4n_probe(folder / "1" / "publish_guard_contract")
+
+
+def r4n_universal(name, downloads, work):
+    """署名後の Mac の tar を受け取り、署名と CPU を確かめてから、publish_guard_contract で比較する。"""
+    if name not in R4N_UNIVERSAL_PLATFORMS:
+        raise ValueError("r4n-universal は Mac の 2 機種で実行してください")
+    r4n_prepare(name)
+    folder, _ = extract_universal(downloads, work)
+    fixture = folder / "publish_guard_contract"
+    run(["codesign", "--verify", "--strict", "--verbose=2", fixture])
+    if sorted(run(["lipo", "-archs", fixture], capture=True).split()) != ["arm64", "x86_64"]:
+        raise ValueError("Mac の最終ファイルの CPU が違います")
+    r4n_probe(fixture)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=("prepare", "build", "reproduce", "combine", "verify-universal", "package", "test", "r4u", "r4d1", "r4e", "r4e-universal", "implement-guard", "implement-guard-universal", "r4g", "r4g-universal", "s3d", "s3d-universal", "r4a-rest", "r4a-rest-universal", "r4c", "r4c-universal", "s2e", "s2e-universal", "r4d3", "r4d2", "r4h", "r4h-universal", "d2", "d2-universal", "implement-agent", "implement-agent-universal", "r4j"))
+    parser.add_argument("command", choices=("prepare", "build", "reproduce", "combine", "verify-universal", "package", "test", "r4u", "r4d1", "r4e", "r4e-universal", "implement-guard", "implement-guard-universal", "r4g", "r4g-universal", "s3d", "s3d-universal", "r4a-rest", "r4a-rest-universal", "r4c", "r4c-universal", "s2e", "s2e-universal", "r4d3", "r4d2", "r4d2b", "r4h", "r4h-universal", "d2", "d2-universal", "implement-agent", "implement-agent-universal", "r4j", "implement-guard-take", "implement-guard-take-universal", "r4q", "r4n", "r4n-universal", "r4l", "r4l-universal"))
     parser.add_argument("--platform", choices=TARGETS)
     parser.add_argument("--downloads", type=Path)
     args = parser.parse_args()
@@ -1177,13 +1577,15 @@ def main():
             suite = unittest.defaultTestLoader.discover(str(ROOT / "native/ci/scripts"), pattern="test_native_ci.py")
             suite.addTests(unittest.defaultTestLoader.discover(str(ROOT / "native/ci/scripts"), pattern="test_s3d_ci.py"))
             return 0 if unittest.TextTestRunner(verbosity=2).run(suite).wasSuccessful() else 1
-        if args.command in ("prepare", "build", "reproduce", "r4u", "r4d1", "r4e", "r4e-universal", "implement-guard", "implement-guard-universal", "r4g", "r4g-universal", "r4a-rest", "r4a-rest-universal", "r4c", "r4c-universal", "s2e", "s2e-universal", "r4d3", "r4d2", "implement-agent", "implement-agent-universal", "r4j") and not args.platform:
+        if args.command in ("prepare", "build", "reproduce", "r4u", "r4d1", "r4e", "r4e-universal", "implement-guard", "implement-guard-universal", "r4g", "r4g-universal", "r4a-rest", "r4a-rest-universal", "r4c", "r4c-universal", "s2e", "s2e-universal", "r4d3", "r4d2", "r4d2b", "implement-agent", "implement-agent-universal", "r4j", "implement-guard-take", "implement-guard-take-universal", "r4q", "r4l", "r4l-universal") and not args.platform:
             parser.error("--platform が必要です")
         if args.command in ("d2", "d2-universal") and not args.platform:
             parser.error("--platform が必要です")
         if args.command in ("s3d", "s3d-universal") and not args.platform:
             parser.error("--platform が必要です")
         if args.command in ("r4h", "r4h-universal") and not args.platform:
+            parser.error("--platform が必要です")
+        if args.command in ("r4n", "r4n-universal") and not args.platform:
             parser.error("--platform が必要です")
         if args.command == "prepare":
             prepare(args.platform)
@@ -1219,6 +1621,8 @@ def main():
             r4d1(args.platform, work)
         elif args.command == "r4d2":
             r4d2(args.platform, work)
+        elif args.command == "r4d2b":
+            r4d2b(args.platform, work)
         elif args.command == "r4e":
             r4e(args.platform, downloads, work)
         elif args.command == "r4e-universal":
@@ -1243,6 +1647,10 @@ def main():
             s2e(args.platform, downloads, work)
         elif args.command == "s2e-universal":
             s2e_universal(args.platform, downloads, work)
+        elif args.command == "implement-guard-take":
+            implement_guard_take(args.platform, downloads, work)
+        elif args.command == "implement-guard-take-universal":
+            implement_guard_take_universal(args.platform, downloads, work)
         elif args.command == "r4d3":
             r4d3(args.platform, work)
         elif args.command == "r4h":
@@ -1257,6 +1665,16 @@ def main():
             implement_agent(args.platform, downloads, work)
         elif args.command == "implement-agent-universal":
             implement_agent_universal(args.platform, downloads, work)
+        elif args.command == "r4q":
+            r4q(args.platform, work)
+        elif args.command == "r4n":
+            r4n(args.platform, downloads, work)
+        elif args.command == "r4n-universal":
+            r4n_universal(args.platform, downloads, work)
+        elif args.command == "r4l":
+            r4l(args.platform, downloads, work)
+        elif args.command == "r4l-universal":
+            r4l_universal(args.platform, downloads, work)
     except (OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
         print(f"ERROR: {error}", file=sys.stderr)
         return 1
