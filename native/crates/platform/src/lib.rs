@@ -53,6 +53,10 @@ pub mod r4h;
 /// R4X-1専用のimplement-agentの検査専用入口のOSの操作。
 pub mod implement_agent;
 
+/// R4X-4専用。Macの地域設定で、bashと同じlibcの関数(字の長さ・空白・印字)を呼ぶ。
+#[cfg(target_os = "macos")]
+pub mod bash_locale;
+
 pub mod r4q_process;
 
 pub mod publish_guard;

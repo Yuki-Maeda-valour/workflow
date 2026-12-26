@@ -1,0 +1,10 @@
+{
+ "name": "f-prompt-link",
+ "group": "プロンプトのファイルと --cwd",
+ "required": null,
+ "about": "cd の実体のパスでなく、字面の .. を消したパスを使う",
+ "file": "native/crates/cli/src/commands/review_agent/record.rs",
+ "function": "absolute_prompt",
+ "old": "            value.extend_from_slice(&path);",
+ "new": "            let base = shell.world.place.pwd.clone().unwrap_or(path);\n            value.extend_from_slice(&state::lex_norm(None, &[base.as_slice(), b\"/\", &dir].concat()).0);"
+}

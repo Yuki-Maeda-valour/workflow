@@ -1974,17 +1974,15 @@ fn thread_count_hook_is_used_only_by_tests() {
         look(&root.join(dir), &mut found);
     }
     found.sort();
-    assert_eq!(found.len(), 2, "{found:?}");
-    assert!(
-        found
-            .iter()
-            .any(|path| path.ends_with("commands/implement_agent/tests.rs"))
-    );
-    assert!(
-        found
-            .iter()
-            .any(|path| path.ends_with("platform/src/implement_agent.rs"))
-    );
+    // 口の定義と、`#[cfg(test)]` のときだけ組み込むテストのファイル。足すときは名前を 1 つずつ書く。
+    let mut allowed = [
+        "../platform/src/implement_agent.rs",
+        "src/commands/implement_agent/tests.rs",
+        "src/commands/review_agent/tests.rs",
+    ]
+    .map(|name| root.join(name).display().to_string());
+    allowed.sort();
+    assert_eq!(found, allowed);
 }
 
 #[test]

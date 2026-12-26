@@ -1,0 +1,10 @@
+{
+ "name": "d-space-set",
+ "group": "プロンプトの組み立て",
+ "required": "空白の集合",
+ "about": "地域設定の空白でなく、ASCII の空白だけを落とす",
+ "file": "native/crates/cli/src/commands/review_agent/prompt.rs",
+ "function": "trim_one",
+ "old": "text.step_is_space(last, &step)",
+ "new": "last.is_ascii() && text.step_is_space(last, &step)"
+}

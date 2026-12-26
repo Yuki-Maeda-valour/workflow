@@ -1,0 +1,10 @@
+{
+ "name": "a-argv-match",
+ "group": "判定 3",
+ "required": "argv の照合を落とす",
+ "about": "フラグの語の並びを argv と照らさず、常に「ある」を返す",
+ "file": "native/crates/cli/src/commands/review_agent/judge.rs",
+ "function": "readonly_in_argv",
+ "old": "    if cmd.windows(tokens.len()).any(|words| words == tokens) {",
+ "new": "    if !cmd.is_empty() {"
+}

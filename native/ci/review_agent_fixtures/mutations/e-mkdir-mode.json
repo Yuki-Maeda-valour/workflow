@@ -1,0 +1,10 @@
+{
+ "name": "e-mkdir-mode",
+ "group": "--log-file",
+ "required": "mkdir_parents の途中の階層の mode",
+ "about": "途中の階層を作るときの mode に、umask に依らない u+wx を足さない",
+ "file": "native/crates/cli/src/commands/review_agent/state.rs",
+ "function": "mkdir_parents",
+ "old": "                os::replace_umask(umask & !0o300);",
+ "new": "                os::replace_umask(umask);"
+}

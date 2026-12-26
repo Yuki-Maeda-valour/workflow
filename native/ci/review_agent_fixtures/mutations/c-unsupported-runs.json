@@ -1,0 +1,10 @@
+{
+ "name": "c-unsupported-runs",
+ "group": "動かさない文字コード",
+ "required": "動かさない文字コードで進む",
+ "about": "終了値 20 で止めず、C として進む",
+ "file": "native/crates/cli/src/commands/review_agent/mod.rs",
+ "function": "World::new",
+ "old": "            bash_codeset: BashText::from_env(&lookup),",
+ "new": "            bash_codeset: BashText::from_env(&lookup).or_else(|_| BashText::from_env(&|_| None)),"
+}

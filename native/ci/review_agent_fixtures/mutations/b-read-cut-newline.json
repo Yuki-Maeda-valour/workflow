@@ -1,0 +1,10 @@
+{
+ "name": "b-read-cut-newline",
+ "group": "値の読み方",
+ "required": "切れた字の直後の改行で区切る",
+ "about": "切れた字の直後の改行を、字の一部でなく行の終わりと見る",
+ "file": "native/crates/cli/src/commands/implement_agent/bash_text.rs",
+ "function": "BashText::read_words",
+ "old": "            let length = self.step(rest).length;",
+ "new": "            let end = rest.iter().position(|b| *b == b'\\n');\n            let length = self.step(rest).length.min(end.unwrap_or(rest.len()));"
+}

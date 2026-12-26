@@ -1,0 +1,10 @@
+{
+ "name": "e-usage-write",
+ "group": "書き込みの故障",
+ "required": "使い方の書き出しの失敗",
+ "about": "書き出しの失敗を捨てて、成功の終了値で終わる",
+ "file": "native/crates/cli/src/commands/review_agent/args.rs",
+ "function": "write_usage",
+ "old": "    let _ = shell.child_died();\n    4\n",
+ "new": "    let _ = shell.child_died();\n    0\n"
+}

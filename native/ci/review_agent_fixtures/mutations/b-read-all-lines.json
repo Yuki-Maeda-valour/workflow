@@ -1,0 +1,10 @@
+{
+ "name": "b-read-all-lines",
+ "group": "値の読み方",
+ "required": "read で全部の行を分ける",
+ "about": "最初の行で切らず、値の全体を語に分ける",
+ "file": "native/crates/cli/src/commands/review_agent/state.rs",
+ "function": "read_tokens",
+ "old": "    let read = bash_text(shell)?.read_words(value);",
+ "new": "    let whole: Vec<u8> = value\n        .iter()\n        .map(|b| if *b == b'\\n' { b' ' } else { *b })\n        .collect();\n    let read = bash_text(shell)?.read_words(&whole);"
+}

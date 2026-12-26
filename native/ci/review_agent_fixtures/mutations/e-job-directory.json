@@ -1,0 +1,10 @@
+{
+ "name": "e-job-directory",
+ "group": "起動",
+ "required": "104 行の job-working-directory の行",
+ "about": "消えた cwd で job-working-directory の行を書かない",
+ "file": "native/crates/cli/src/commands/review_agent/mod.rs",
+ "function": "main_entry",
+ "old": "    shell.job_working_directory();\n",
+ "new": ""
+}

@@ -1,0 +1,10 @@
+{
+ "name": "d-length",
+ "group": "プロンプトの組み立て",
+ "required": "長さの境目",
+ "about": "上限の比べ方を「超える」から「以上」に変える",
+ "file": "native/crates/cli/src/commands/review_agent/prompt.rs",
+ "function": "run",
+ "old": "    if bytes > MAX_PROMPT_BYTES {",
+ "new": "    if bytes >= MAX_PROMPT_BYTES {"
+}

@@ -1,0 +1,10 @@
+{
+ "name": "a-missing-name",
+ "group": "判定 1",
+ "required": "存在しない名前を通す",
+ "about": "見つからないときに die せず、見つかったものとして進む",
+ "file": "native/crates/cli/src/commands/review_agent/judge.rs",
+ "function": "run(判定 1)",
+ "old": "    if !found {",
+ "new": "    if !found && binary.is_empty() {"
+}

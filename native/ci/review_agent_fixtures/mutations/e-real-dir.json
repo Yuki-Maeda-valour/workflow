@@ -1,0 +1,10 @@
+{
+ "name": "e-real-dir",
+ "group": "差し替え",
+ "required": "real_dir の実体の照合",
+ "about": "開いた後の実体の照合を外し、最初の値を返す",
+ "file": "native/crates/cli/src/commands/implement_agent/log_place.rs",
+ "function": "pin_dir(入った後の pwd -P の照合)",
+ "old": "        let real = pinned_real(shell, sites::PIN_SEG_PWD.line)?;\n        if real != expect {",
+ "new": "        let real = pinned_real(shell, sites::PIN_SEG_PWD.line)?;\n        if real.is_empty() {"
+}

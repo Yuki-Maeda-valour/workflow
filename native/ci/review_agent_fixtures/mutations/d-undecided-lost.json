@@ -1,0 +1,10 @@
+{
+ "name": "d-undecided-lost",
+ "group": "プロンプトの組み立て",
+ "required": null,
+ "about": "値の決まらない並びで、切れた字を捨てて進む",
+ "file": "native/crates/cli/src/commands/review_agent/wide.rs",
+ "function": "rearranged",
+ "old": "        if at == 0 {\n            return None;\n        }",
+ "new": "        if at == 0 {\n            pending.clear();\n            index += length;\n            continue;\n        }"
+}

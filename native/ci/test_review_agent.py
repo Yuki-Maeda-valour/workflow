@@ -1,0 +1,1074 @@
+#!/usr/bin/env python3
+"""R4X-4 の比較器(check_review_agent.py)と変異の枠(review_agent_mutations.py)の自己検査。旧版も Rust も起動せず、比べ方の
+誤り・ケースの欠け・印の付け忘れで不合格になることを確かめる。観測用の包みだけは cc で組んで起動する。
+
+    python3 -B -m unittest discover -s native/ci -p 'test_review_agent.py'
+
+Mac の経路の模擬は、R4X4_TEST_FIXTURE に今回ビルドした review_agent_contract の絶対パスを渡したときだけ流す(基準の容器)。
+"""
+import base64
+import contextlib
+import copy
+import dataclasses
+import importlib.util
+import io
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+from unittest import mock
+import zlib
+
+HERE = Path(__file__).resolve().parent
+
+
+def load(name):
+    spec = importlib.util.spec_from_file_location(name, HERE / f'{name}.py')
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+check = load('check_review_agent')
+mutations = load('review_agent_mutations')
+base = check.base
+
+OLD_PATH = str(check.OLD).encode()
+SCHEMA_CAT = {'point': b'schema-cat', 'argv': [b'cat'], 'env': []}
+WORK = {'work': ('directory', 0o755, None)}
+
+
+def side(returncode=0, stdout=b'', stderr=b'', legacy=True, records=None, marks=None, tree=None, prompt=None, initial=None):
+    """1 つの側。旧版には、104 行の cat の起動の記録を 1 つ入れる。"""
+    tree = dict(WORK) if tree is None else tree
+    records = dict(records or {})
+    if legacy:
+        records['cat'] = [dict(SCHEMA_CAT), *records.get('cat', [])]
+    return check.Side(returncode, stdout, stderr, tree, records, marks or [], 100, False,
+                      dict(tree if initial is None else initial), prompt=prompt)
+
+
+def rust(*args, **kw):
+    return side(*args, legacy=False, **kw)
+
+
+def boundary(legacy, stderr=b'', extra=None, inside=None, final=None, code=None, prompt=b'text'):
+    """境界に届いた側。旧版の木には、空の help.txt を持つ一時フォルダがある。"""
+    tree = {**WORK, **(extra or {})}
+    if legacy:
+        tree['tmp/tmp.Ab12Cd34Ef'] = ('directory', 0o700, None)
+        tree.update({f'tmp/tmp.Ab12Cd34Ef/{name}': value for name, value in (inside or {'help.txt': ('file', 0o600, b'')}).items()})
+    value = side(code if code is not None else (-signal.SIGKILL if legacy else check.BOUNDARY),
+                 stderr=stderr + (b'' if legacy else check.BOUNDARY_LINE), legacy=legacy, tree=tree, initial=WORK, prompt=prompt)
+    value.at_boundary = True
+    if not legacy:
+        value.final = dict(tree) if final is None else final
+    return value
+
+
+def case(**kw):
+    return check.Case(**{**dict(group='g', label='l', args=list(check.D)), **kw})
+
+
+class Base(unittest.TestCase):
+    def setUp(self):
+        base.BACK = base.Back(bash={}, libc={})
+        self.addCleanup(setattr, base, 'BACK', None)
+        self.root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.root, True)
+
+    def compare(self, c, old, new, **kw):
+        return check.compare_sides(c, self.root, copy.deepcopy(old), copy.deepcopy(new), **kw)
+
+    def assertSame(self, found):
+        self.assertEqual(found, [])
+
+    def assertFound(self, text, found):
+        self.assertTrue(any(text in problem for problem in found), found)
+
+
+class CompareTest(Base):
+    def test_equal_sides_have_no_problem(self):
+        self.assertSame(self.compare(case(), side(2, stderr=b'x\n'), rust(2, stderr=b'x\n')))
+
+    def test_every_field_difference_is_found(self):
+        self.assertFound('終了値', self.compare(case(), side(2), rust(20)))
+        self.assertFound('stderr', self.compare(case(), side(2, stderr=b'a\n'), rust(2, stderr=b'b\n')))
+        self.assertFound('stdout', self.compare(case(), side(stdout=b'a'), rust()))
+        self.assertFound('ファイルの残り', self.compare(case(), side(), rust(tree={'work': ('directory', 0o700, None)}, initial=WORK)))
+        self.assertFound('ファイルの残り', self.compare(case(), side(), rust(tree={**WORK, 'work/x': ('file', 0o644, b'')}, initial=WORK)))
+
+    def test_timeout_is_a_failure(self):
+        slow = side()
+        slow.timed_out = True
+        self.assertFound('時間切れ', self.compare(case(), slow, rust()))
+
+    def test_one_byte_of_the_prompt_is_found(self):
+        text = '本文\n'.encode() * 3000
+        self.assertSame(self.compare(case(), side(prompt=text), rust(prompt=text)))
+        for at in (0, len(text) // 2, len(text) - 1):
+            wrong = text[:at] + bytes([text[at] ^ 1]) + text[at + 1:]
+            self.assertFound('組み立てた本文', self.compare(case(), side(prompt=text), rust(prompt=wrong)))
+        self.assertFound('組み立てた本文', self.compare(case(), side(prompt=text), rust(prompt=text + b'\n')))
+
+    def test_missing_prompt_copy_is_a_failure(self):
+        self.assertFound('写しが無い', self.compare(case(), side(prompt=b'x'), rust()))
+        self.assertFound('写しが無い', self.compare(case(), side(prompt=b''), rust()))
+        self.assertFound('Rust だけが', self.compare(case(), side(), rust(prompt=b'x')))
+
+    def test_schema_cat_is_required_once(self):
+        # 104 行の cat は地点に数えず、記録に 1 回だけ在ることを確かめる。
+        twice = side(records={'cat': [dict(SCHEMA_CAT)]})
+        self.assertFound('104 行の cat', self.compare(case(), twice, rust()))
+        none = side()
+        none.records = {}
+        self.assertFound('104 行の cat', self.compare(case(), none, rust()))
+        # Rust は 104 行の分の cat を起動しない。
+        self.assertFound('Rust が cat を起動した', self.compare(case(), side(), rust(records={'cat': [dict(SCHEMA_CAT, ppid=b'100')]})))
+
+    def test_forbidden_tools_are_found(self):
+        for tool in ('mkdir', 'date', 'wc', 'cut', 'mktemp', 'python3', 'runner'):
+            started = rust(records={tool: [{'argv': [tool.encode()], 'env': [], 'ppid': b'100'}]})
+            self.assertFound(f'Rust が {tool} を起動した', self.compare(case(), side(), started))
+
+    def test_unknown_old_launch_is_found(self):
+        odd = side(records={'date': [{'point': b'unknown', 'argv': [b'date', b'+%x'], 'env': []}]})
+        self.assertFound('決まった形でない', self.compare(case(), odd, rust()))
+
+    def test_stop_point_mismatch_is_found(self):
+        c = case(stop=('wc', 'TERM'))
+        records = {'wc': [{'point': b'wc', 'argv': [b'wc', b'-c'], 'env': []}]}
+        stopped = side(-15, records=records, marks=['stop-wc'])
+        self.assertSame(self.compare(c, stopped, rust(-15, marks=['stop-wc'])))
+        self.assertFound('止めた地点', self.compare(c, stopped, rust(-15, marks=['stop-date'])))
+        self.assertFound('止めた地点', self.compare(c, stopped, rust(-15)))
+        self.assertFound('起動の記録が旧版に無い', self.compare(c, side(-15, marks=['stop-wc'], records={'date': [
+            {'point': b'date', 'argv': [b'date'], 'env': []}]}), rust(-15, marks=['stop-wc'])))
+
+    def test_tree_at_the_stop_point_is_compared(self):
+        c = case(stop=('wc', 'TERM'))
+        old, new = side(-15, marks=['stop-wc'], records={'wc': [{'point': b'wc', 'argv': [b'wc', b'-c'], 'env': []}]}), rust(-15, marks=['stop-wc'])
+        old.stop_tree, new.stop_tree = dict(WORK), {**WORK, 'work/early': ('file', 0o644, b'')}
+        self.assertFound('止めた時の木', self.compare(c, old, new))
+        new.stop_tree = dict(WORK)
+        self.assertSame(self.compare(c, old, new))
+
+    def test_expectations_and_premises_are_applied(self):
+        self.assertFound('ケースの前提', self.compare(case(needs=('wc',)), side(), rust()))
+        wrong = case(expect=check.expect_code(3))
+        found = self.compare(wrong, side(), rust())
+        self.assertFound('旧版:', found)
+        self.assertFound('Rust:', found)
+
+
+class BoundaryTest(Base):
+    def test_equal_boundaries(self):
+        note = 'NOTE: ログ: x\n'.encode()
+        self.assertSame(self.compare(case(args=list(check.VALID)), boundary(True, note), boundary(False, note)))
+
+    def test_one_line_before_the_boundary_is_found(self):
+        c, note = case(args=list(check.VALID)), 'NOTE: ログ: x\n'.encode()
+        self.assertFound('境界の行の前', self.compare(c, boundary(True, note), boundary(False)))
+        self.assertFound('境界の行の前', self.compare(c, boundary(True, note), boundary(False, note.replace(b'x', b'y'))))
+        self.assertFound('境界の行の前', self.compare(c, boundary(True), boundary(False, note)))
+
+    def test_boundary_line_code_and_reach(self):
+        c = case(args=list(check.VALID))
+        other = boundary(False)
+        other.stderr = other.stderr.replace(b'R4X-5', b'R4X-3')
+        self.assertTrue(self.compare(c, boundary(True), other))
+        self.assertFound('終了値が 99 でない', self.compare(c, boundary(True), boundary(False, code=0)))
+        self.assertFound('境界に届いたか', self.compare(c, side(2), boundary(False)))
+        self.assertFound('境界に届いたか', self.compare(c, boundary(True), rust(2)))
+        self.assertFound('99 で終わった', self.compare(c, side(99), rust(99)))
+
+    def test_tree_after_the_boundary(self):
+        changed = boundary(False, final={**WORK, 'work/late': ('file', 0o644, b'')})
+        self.assertFound('境界の後に', self.compare(case(args=list(check.VALID)), boundary(True), changed))
+
+    def test_only_one_empty_temporary_folder_is_removed(self):
+        c = case(args=list(check.VALID))
+        self.assertFound('中身が、空の', self.compare(c, boundary(True, inside={'help.txt': ('file', 0o600, b'x')}), boundary(False)))
+        self.assertFound('中身が、空の', self.compare(c, boundary(True, inside={'probe.txt': ('file', 0o600, b'')}), boundary(False)))
+        second = {'tmp/tmp.ZZZZZZZZZZ': ('directory', 0o700, None)}
+        self.assertFound('ちょうど 1 つでない', self.compare(c, boundary(True, extra=second), boundary(False)))
+        self.assertTrue(self.compare(c, boundary(True), boundary(False, extra=second)))
+        none = boundary(True)
+        none.tree = dict(WORK)
+        self.assertFound('ちょうど 1 つでない', self.compare(c, none, boundary(False)))
+        # 既定表に無いランナーは、プローブの 2 つのファイル。
+        unknown = case(args=['--runner', 'x', *check.VALID[2:]])
+        probe = {'probe.txt': ('file', 0o600, b''), 'probe.err': ('file', 0o600, b'')}
+        self.assertSame(self.compare(unknown, boundary(True, inside=probe), boundary(False)))
+
+
+class IsoTest(Base):
+    def line(self, number, name, tail=b'\xe3'):
+        return OLD_PATH + b': line %d: ' % number + name + tail + b': unbound variable\n'
+
+    def test_only_two_lines_are_accepted(self):
+        c = case(env=check.loc(LC_ALL='iso1'))
+        for number, name in ((273, b'oe_code'), (713, b'pd_real')):
+            self.assertTrue(check.iso_failure(c, side(1, stderr=self.line(number, name))))
+        self.assertFalse(check.iso_failure(c, side(20, stderr=b'ERROR [prompt] x\n')))
+        bad = ((c, side(1, stderr=self.line(284, b'oe_code'))), (c, side(1, stderr=self.line(273, b'pd_real'))),
+               (c, side(2, stderr=self.line(273, b'oe_code'))), (c, side(1, stderr=self.line(273, b'oe_code', b''))),
+               (c, side(1, stderr=self.line(273, b'oe_code') * 2)), (case(env={'LC_ALL': 'C'}), side(1, stderr=self.line(273, b'oe_code'))),
+               (case(env=check.loc(LC_ALL='eucjp')), side(1, stderr=self.line(713, b'pd_real'))))
+        for number, (item, old) in enumerate(bad):
+            with self.subTest(number), self.assertRaises(check.Mismatch):
+                check.iso_failure(item, old)
+
+    def test_result_is_compared_with_the_c_side(self):
+        c = case(env=check.loc(LC_ALL='iso1'))
+        old, plain = side(1, stderr=self.line(273, b'oe_code')), side(20, stderr=b'ERROR [read] x\n')
+        self.assertSame(self.compare(c, old, rust(20, stderr=b'ERROR [read] x\n'), plain=plain))
+        self.assertTrue(self.compare(c, old, rust(1, stderr=b'ERROR [read] x\n'), plain=plain))
+        self.assertTrue(self.compare(c, old, rust(20, stderr=b'ERROR [read] y\n'), plain=plain))
+        self.assertEqual(check.in_c_locale(c).env, {'LC_ALL': 'C'})
+
+
+    def test_the_cd_line_comes_from_the_iso_side(self):
+        # 787 行の cd の行だけは ISO-8859 の旧版と、残りは C の旧版と、全バイトで比べる。
+        c = case(env=check.loc(LC_ALL='iso1'))
+        cd = OLD_PATH + b': line 787: cd: %s: Not a directory\n'
+        failure, error = self.line(713, b'pd_real'), b'ERROR [log] x\n'
+        old, plain = side(1, stderr=b'NOTE a\n' + cd % b'\xe3' + failure), side(20, stderr=b'NOTE a\n' + cd % b"$'\\343'" + error)
+        shown = check.old_text(c, dataclasses.replace(old, masked=check.mask_side(c, self.root, old))).partition(b'NOTE a\n')[2].split(b'\n')[0] + b'\n'
+        good = b'NOTE a\n' + shown + error
+        self.assertSame(self.compare(c, old, rust(20, stderr=good), plain=plain))
+        for wrong in (good.replace(b'\xe3', b"$'\\343'"), good.replace(b'NOTE a', b'NOTE b'), good.replace(b'[log]', b'[xxx]'), b'NOTE a\n' + error):
+            self.assertFound('stderr', self.compare(c, old, rust(20, stderr=wrong), plain=plain))
+        fixed = lambda name: check.FIXED_NAME + b': line 787: cd: ' + name + b': x\n'  # noqa: E731
+        stop = self.line(713, b'pd_real')
+        self.assertEqual(check.iso_text(b'a\n' + fixed(b'I') + stop, b'a\n' + fixed(b'C') + b'rest\n'), b'a\n' + fixed(b'I') + b'rest\n')
+        for own, other in ((b'a\n' + fixed(b'I') + stop, b'a\nrest\n'), (b'a\n' + stop, b'a\n' + fixed(b'C')), (b'b\n' + stop, b'a\nrest\n'),
+                           (fixed(b'I') * 2 + stop, fixed(b'C') * 2), (b'a\n', b'a\n')):
+            with self.subTest(own), self.assertRaises(check.Mismatch):
+                check.iso_text(own, other)
+
+
+class AdmittedTest(Base):
+    """認めた差(管理担当の決定 2026-12-26)が、決まった形より広がらないこと。"""
+
+    def tcvn(self, name, key='tcvn'):
+        return case(group='動かさない文字コード', label=f'tcvn-443行より前[{name}]', env=check.loc(LC_ALL=key))
+
+    def test_only_0x01_is_removed_in_the_seven_cases(self):
+        c, text = self.tcvn('時間'), b'ERROR [usage] a\x01b\n'
+        good = text.replace(b'\x01', b'')
+        self.assertSame(self.compare(c, side(2, stderr=text), rust(2, stderr=good)))
+        for wrong in (text, good.replace(b'b', b'\x02'), good + b'\n', good.replace(b'ERROR', b'NOTE')):
+            self.assertFound('stderr', self.compare(c, side(2, stderr=text), rust(2, stderr=wrong)))
+        self.assertFound('終了値', self.compare(c, side(2, stderr=text), rust(3, stderr=good)))
+        self.assertFound('0x01 が無い', self.compare(c, side(2, stderr=good), rust(2, stderr=good)))
+        # 一覧の外のケースと、ほかの文字コードでは除かない。
+        for other in (self.tcvn('プロンプトが無い'), dataclasses.replace(c, group='引数'), self.tcvn('時間', 'cutf8')):
+            self.assertTrue(self.compare(other, side(2, stderr=text), rust(2, stderr=good)), other.name)
+
+    def test_the_whole_script_is_accepted_only_in_two_cases(self):
+        lines = check.OLD.read_bytes().splitlines(True)
+        whole, first = b''.join(lines[1:-1]), b'ERROR [usage] a\x01b\n'
+        good = b'ERROR [usage] ab\n' + check.USAGE
+        for name in ('値なし', '不明な引数'):
+            c = self.tcvn(name)
+            self.assertSame(self.compare(c, side(2, stderr=first + whole), rust(2, stderr=good)))
+            for wrong in (whole[:-1], whole + lines[-1], whole.replace(b'#', b'%', 1), check.USAGE):
+                self.assertFound('前提が成り立たない', self.compare(c, side(2, stderr=first + wrong), rust(2, stderr=good)))
+            for wrong in (good[:-1], good + b'\n', good.replace(b'ab', b'ac'), b'ERROR [usage] ab\n' + whole, b'ERROR [usage] ab\n'):
+                self.assertFound('stderr', self.compare(c, side(2, stderr=first + whole), rust(2, stderr=wrong)))
+        self.assertFound('stderr', self.compare(self.tcvn('時間'), side(2, stderr=first + whole), rust(2, stderr=good)))
+
+    def test_the_numbers_of_admitted_cases_are_fixed(self):
+        self.addCleanup(check.every_case.cache_clear)
+        for name, value in (('SOH_CASES', check.SOH_CASES[1:]), ('SOH_CASES', (*check.SOH_CASES[1:], '無い件')),
+                            ('WHOLE_USAGE_CASES', check.WHOLE_USAGE_CASES[1:]), ('WHOLE_USAGE_CASES', (*check.WHOLE_USAGE_CASES, check.SOH_CASES[3]))):
+            check.every_case.cache_clear()
+            with self.subTest(name), mock.patch.object(check, name, value), self.assertRaises(AssertionError):
+                check.every_case()
+
+    def launch(self, tool, c, old_env, rust_env, inherited):
+        record = {'point': tool.encode(), 'argv': [tool.encode(), b'x'], 'cwd': b'/', 'ppid': b'100'}
+        problems = []
+        with mock.patch.object(check, 'LINENO_LEFT_OUT', []) as left:
+            check.compare_launch(tool, {**record, 'env': old_env}, {**record, 'env': rust_env}, 100, inherited, problems, c)
+        return problems, left
+
+    def test_lineno_is_left_out_only_under_the_three_conditions(self):
+        c = case(env=check.loc(LC_ALL='iso1'))
+        both = {b'LINENO': b'9', b'RUNNER': b'x'}
+        old, new = [b'LINENO=373', b'X=1'], [b'LINENO=9', b'X=1']
+        for tool in ('dirname', 'basename'):
+            for wrong in (new, [b'X=1']):
+                problems, left = self.launch(tool, c, old, wrong, both)
+                self.assertEqual(problems, [])
+                self.assertEqual(len(left), 1)     # 外した件は、値と有無を記録に残す
+        # LINENO のほかの違いは不合格。
+        for wrong in ([b'LINENO=9', b'X=2'], [b'LINENO=9'], [*new, b'RUNNER=y']):
+            self.assertFound('子の環境', self.launch('dirname', c, old, wrong, both)[0])
+        # 条件の 1 つでも欠ければ、LINENO の違いは不合格。
+        for tool, item, inherited in (
+                ('dirname', case(env=check.loc(LC_ALL='cutf8')), both), ('dirname', case(env={'LC_ALL': 'C'}), both),
+                ('cat', c, both), ('wc', c, both), ('date', c, both),
+                ('dirname', c, {b'LINENO': b'9'}), ('dirname', c, {b'LINENO': b'9', b'OTHER': b'x'}), ('dirname', c, {b'RUNNER': b'x'})):
+            problems, left = self.launch(tool, item, old, new, inherited)
+            self.assertFound('子の環境', problems)
+            self.assertEqual(left, [])
+
+
+    def test_the_list_of_lineno_cases_is_fixed(self):
+        kept = [('子の環境/a', 'dirname(dirname)', '1', '2'), ('子の環境/b', 'basename(basename)', '1', '2')]
+        with mock.patch.object(check, 'LINENO_LEFT_OUT', list(kept)) as left:
+            with mock.patch.object(check, 'LINENO_FIXED', check.lineno_list()):
+                self.assertEqual(check.check_lineno_left_out(), [])
+                left.reverse()
+                self.assertEqual(check.check_lineno_left_out(), [])     # 並びの順には依らない
+                for wrong in ([], kept[:1], [*kept, kept[0]], [kept[0], ('子の環境/c', *kept[1][1:])], [kept[0], (kept[1][0], 'basename(bin-basename)', '1', '2')]):
+                    left[:] = wrong
+                    self.assertFound('一覧が固定と違う', check.check_lineno_left_out())
+        self.assertEqual(check.LINENO_FIXED[0], 36)
+        self.assertRegex(check.LINENO_FIXED[1], '^[0-9a-f]{64}$')
+
+
+# 旧版と比べない形(管理担当の決定 2026-12-26)と、旧版と比べる近い形: (地域設定, --command・--readonly-flag の値, --log-file の値, 起動した場所)。
+TWICE, TWICE_EUC = b'x\xe3\\\x81\\\x81\x82', b'x\x8f\\\xa2\\\xa2\xaf'      # 1 字が逆斜線を 2 回またぐ並び
+LEFT_OUT = (
+    ('cutf8', TWICE, None, 'work'), ('cutf8', b'x\xf0\\\x9f\\\x9f\x98\x80', None, 'work'), ('cutf8', None, TWICE + b'/x.md', 'work'),
+    ('cutf8', None, b'l/x.md', os.fsdecode(TWICE)), ('eucjp', None, TWICE_EUC + b'/x.md', 'work'), ('eucjp', None, b'l/x.md', os.fsdecode(TWICE_EUC)),
+    ('cutf8', b'\\\xe3\\', None, 'work'), ('cutf8', None, b'\\\xe3\\/x.md', 'work'), ('cutf8', None, b'l/\\\xe3\\/m/x.md', 'work'),
+    ('cutf8', None, b'\xe3\\/m/x.md', 'work'), ('cutf8', None, b'l/\xe3\\/m/x.md', 'work'), ('cutf8', None, b'@R/o/\xe3\\/m/x.md', 'work'),
+    ('cutf8', None, b'l/x.md', '\\\udce3\\'), ('cutf8', None, b'l/x.md', '\udce3\\'),
+    ('eucjp', None, b'\\\xc6\\/x.md', 'work'), ('eucjp', None, b'\xc6\\/m/x.md', 'work'), ('eucjp', None, b'l/x.md', '\udcc6\\'))
+COMPARED = (
+    ('cutf8', b'\\\xe3\x81\\', None, 'work'), ('cutf8', None, b'\\\xe3\x81\\/x.md', 'work'), ('cutf8', b'x\xe3\\\x80\x81', None, 'work'),
+    ('cutf8', None, b'x\xe3\\\x80\x81/x.md', 'work'), ('eucjp', TWICE_EUC, None, 'work'), ('C', TWICE, None, 'work'), ('iso1', None, TWICE + b'/x.md', 'work'),
+    ('cutf8', b'x\xe3\\\x81\\\x82', None, 'work'), ('cutf8', None, b'l/' + TWICE + b'.md', 'work'),
+    ('cutf8', '\\あ\\'.encode(), None, 'work'), ('cutf8', b'\xe3\\', None, 'work'), ('cutf8', b'\\\xe3', None, 'work'), ('cutf8', b'\\a\\', None, 'work'),
+    ('cutf8', None, 'あ\\/m/x.md'.encode(), 'work'), ('cutf8', None, '\\あ\\/x.md'.encode(), 'work'),      # 切れていない字の直後の逆斜線
+    ('cutf8', None, b'\xe3/m/x.md', 'work'), ('cutf8', None, b'l/\\\xe3/m/x.md', 'work'), ('cutf8', None, b'\\\xe3/x.md', 'work'),   # 切れた字の後が /
+    ('cutf8', None, b'\xe3\\/x.md', 'work'), ('cutf8', None, b'l/\xe3\\/x.md', 'work'),                      # 最後の階層の、切れた字 + 逆斜線
+    ('cutf8', None, b'a\xe3\\/m/x.md', 'work'), ('cutf8', None, b'l/\\\xe3\\.md', 'work'), ('cutf8', None, b'l\\/m/x.md', 'work'),
+    ('cutf8', None, None, '\\\udce3\\'), ('cutf8', None, b'@R/o/x.md', '\\\udce3\\'), ('cutf8', None, b'\\\xc6/x.md', 'work'),
+    ('C', b'\\\xe3\\', None, 'work'), ('C', None, b'\\\xe3\\/x.md', 'work'), ('iso1', None, b'\\\xe3\\/x.md', 'work'),
+    ('eucjp', b'\\\xc6\\', None, 'work'), ('eucjp', None, b'\xc6\\/x.md', 'work'), ('eucjp', None, b'\xa4\xa2\\/m/x.md', 'work'),
+    ('eucjp', None, b'\xc6/m/x.md', 'work'))
+
+
+def wrong_forms():
+    """比べる・比べないの分け方が、決めた形と違う物。"""
+    def made(key, value, log, cwd):
+        args = check.over(b'foo ' + value, value) if value else list(check.D)
+        return case(args=args + (['--log-file', log] if log else []), env=check.loc(LC_ALL=key), cwd=cwd)
+    return [form for want, forms in ((True, LEFT_OUT), (False, COMPARED)) for form in forms if check.cut_backslash(made(*form)) != want]
+
+
+class CutTest(Base):
+    """1 バイトで切れた字と逆斜線の並び。"""
+
+    def kept(self):
+        plain = case(args=[*check.D, '--log-file', b'QZA/x.md'], env=check.loc(LC_ALL='cutf8'))
+        return case(args=[*check.D, '--log-file', b'\\\xe3\\/x.md'], env=plain.env, label='並び', kept=True, twin=(plain, b'\\\xe3\\'))
+
+    def result(self, name, legacy=True, **kw):
+        name = os.fsdecode(name)
+        tree = {**WORK, f'work/{name}': ('directory', 0o755, None), f'work/{name}/x.md': ('file', 0o644, b'log ' + os.fsencode(name) + b'\n')}
+        value = side(0, stdout=b'foo\n', stderr='NOTE: ログ: '.encode() + os.fsencode(name) + b'/x.md\n', legacy=legacy,
+                     **{**dict(tree=tree, initial=WORK, prompt=b'text'), **kw})
+        value.masked = check.mask_side(self.kept(), self.root, value)
+        return value
+
+    def test_the_forms_are_exactly_the_decided_ones(self):
+        self.assertEqual(wrong_forms(), [])
+
+    def test_wider_conditions_are_found(self):
+        def both(table, pattern):
+            return {key: re.compile(pattern.replace(b'LEAD', lead)) for key, lead in check.CUT_LEAD.items()}
+        wider = (('CUT_BETWEEN', rb'LEAD\\'), ('CUT_BETWEEN', rb'\\LEAD'), ('CUT_BETWEEN', rb'\\[^/]*\\'), ('CUT_BETWEEN', rb'\\LEAD[\\/]'),
+                 ('CUT_FIRST', rb'/LEAD\\'), ('CUT_FIRST', rb'LEAD\\[^/]*/'), ('CUT_FIRST', rb'/LEAD[^/]*/'), ('CUT_FIRST', rb'\\[^/]*/'),
+                 ('CUT_BETWEEN', rb'(?!)'), ('CUT_FIRST', rb'(?!)'))
+        for name, pattern in wider:
+            with self.subTest(name, pattern=pattern), mock.patch.object(check, name, both(name, pattern)):
+                self.assertTrue(wrong_forms())
+        for changed in (lambda *_: False, lambda *_: True):
+            with mock.patch.object(check, 'crosses_twice', changed):
+                self.assertTrue(wrong_forms())
+        # 文字コードの範囲を広げても見つかる。
+        for more in ({'ISO-8859-1': rb'[\xc2-\xf4]'}, {'ASCII': rb'[\xc2-\xf4]'}):
+            changed = {**check.CUT_LEAD, **more}
+            with self.subTest(more), mock.patch.object(check, 'CUT_LEAD', changed), \
+                    mock.patch.object(check, 'CUT_BETWEEN', {k: re.compile(rb'\\' + v + rb'\\') for k, v in changed.items()}), \
+                    mock.patch.object(check, 'CUT_FIRST', {k: re.compile(rb'/' + v + rb'\\[^/]*/') for k, v in changed.items()}):
+                self.assertTrue(wrong_forms())
+        for option in (b'--cwd', b'--prompt-file'):
+            # ほかの引数の値は見ない。
+            args = [*check.D, '--log-file', 'x.md', option.decode(), b'\\\xe3\\']
+            self.assertFalse(check.cut_backslash(case(args=args, env=check.loc(LC_ALL='cutf8'))))
+
+    def test_a_character_across_two_backslashes(self):
+        # 旧版の値が決まらない形と、旧版が渡した値か決まった値を使う形(2026-12-26 に、表示・ログの置き場・本文の 3 か所を 12 回ずつ測った)。
+        found = ('78 E3 5C 81 5C 81 82', '78 F0 5C 9F 5C 9F 98 80', '78 E0 5C A0 5C A0 80', '78 E3 5C 81 5C 5C 81 82', '78 E3 5C 5C 81 5C 81 82',
+                 '78 E3 5C 81 5C 81 5C 81 82', '78 F0 5C 9F 98 5C 9F 98 80', '78 F0 9F 5C 98 5C 98 80', '78 E3 5C 81 5C 81 82 7A 5C 7A')
+        fixed = ('5C E3 81 5C', '78 E3 5C 80 81', '78 E3 81 5C 82', '78 F0 5C 9F 98 80', '78 E3 5C 81 5C', '78 E3 5C 81 5C 7A', '78 E3 5C 81 5C 82',
+                 '78 F0 5C 9F 5C 98 80', '78 F0 5C 9F 5C 98 5C 80', '78 F0 9F 5C 98 5C 80', '78 E3 5C 81 5C 81 82 E3', '78 E3 5C 81 5C 81 82 FF')
+        for want, forms in ((True, found), (False, fixed)):
+            for form in forms:
+                self.assertEqual(check.crosses_twice(bytes.fromhex(form), 'UTF-8'), want, form)
+        self.assertTrue(check.crosses_twice(TWICE_EUC, 'EUC-JP'))
+        self.assertFalse(check.crosses_twice(b'x\xa4\\\xa2', 'EUC-JP'))
+
+    def test_kept_cases_are_only_the_forms(self):
+        kept = [c for c in check.every_case() if c.kept]
+        self.assertEqual({c.group for c in kept}, {'値の読み方', 'プロンプトの組み立て'})
+        for c in kept:
+            self.assertTrue((check.cut_backslash if c.group == '値の読み方' else check.cut_prompt)(c), c.name)
+        missed = [c.name for c in check.every_case() if not c.kept and not c.fixed and (check.cut_backslash(c) or check.cut_prompt(c))]
+        self.assertEqual(missed, [])
+        self.assertEqual({c.name for c in kept}, set(check.load_expected()))
+
+    def wrong_prompts(self):
+        """本文の比べる・比べないの分け方が、決めた形と違う物。"""
+        block, form, long = check.SCHEMA, b'\\\xe3\\', b'y' * 5000
+        out = ((b'x' + form + block, 'cutf8'), (b'x' + form + b'\n\n' + block + b' \n', 'cutf8'), (b'\xe3\\ y' + block, 'cutf8'), (long + form + block, 'jautf8'),
+               (b'\xe3\\' + b'y' * 4094 + block, 'cutf8'), (b'h' * 600 + b'\xe3\\' + b'y' * 4094 + block, 'cutf8'), (b'x' + form + block + b'\n\n' + block, 'cutf8'))
+        out += ((TWICE + block, 'cutf8'), (b'h' * 600 + b'\xe3\\\x81\\\x81\x82' + b'y' * 4090 + block, 'cutf8'))       # 1 字が逆斜線を 2 回またぐ
+        compared = ((b'\\\xe3\x81\\' + block, 'cutf8'), (TWICE, 'cutf8'), (TWICE + long + block, 'cutf8'), (TWICE_EUC + block, 'eucjp'),
+                    (b'h' * 600 + b'\xe3\\\x81\\\x81\x82' + b'y' * 4091 + block, 'cutf8'), (b'x\xe3\\\x81\\\x82' + block, 'cutf8'),
+                    (b'x' + form, 'cutf8'), (b'x' + form + block + b'z', 'cutf8'), (b'x' + form + block[:-1], 'cutf8'), (block + form, 'cutf8'),       # 末尾にブロックが無い
+                    (b'x' + form + long + block, 'cutf8'), (b'h' * 600 + b'\xe3\\' + b'y' * 4095 + block, 'cutf8'),                                 # 窓の外
+                    (b'x\xe3\\\x80\x81' + block, 'cutf8'), (b'x\xe3\\yz' + block, 'cutf8'), (b'x\\\xe3y' + block, 'cutf8'), (b'\\\xe3' + block, 'cutf8'),
+                    ('x\\あ\\'.encode() + block, 'cutf8'), (b'\\\xff\\' + block, 'cutf8'), (b'x' + block, 'cutf8'),
+                    (b'x' + form + block, 'C'), (b'x' + form + block, 'iso1'), (b'x' + form + block, 'eucjp'), (b'x\\\xa4\\' + block, 'eucjp'))
+        return [(data[:20], key) for want, forms in ((True, out), (False, compared)) for data, key in forms
+                if check.cut_prompt(case(setup=check.layout(prompt=data), env=check.loc(LC_ALL=key))) != want]
+
+    def test_only_the_decided_prompts_are_left_out(self):
+        self.assertEqual(self.wrong_prompts(), [])
+        lead = check.CUT_LEAD['UTF-8']
+        for pattern in (lead + rb'\\', rb'\\' + lead, rb'\\' + lead + rb'\\', rb'(?:^|\\)[\x80-\xff]\\', rb'\\', rb'(?!)'):
+            with self.subTest(pattern), mock.patch.object(check, 'CUT_ALONE', re.compile(pattern)):
+                self.assertTrue(self.wrong_prompts())
+        with mock.patch.object(check, 'crosses_twice', lambda *_: False):
+            self.assertTrue(self.wrong_prompts())
+        for changed in (lambda data: data.decode('utf-8', 'surrogateescape'), lambda data: data.decode('utf-8', 'surrogateescape')[-4096:]):
+            with mock.patch.object(check, 'prompt_window', changed):     # 窓を広げる・狭める変異
+                self.assertTrue(self.wrong_prompts())
+
+    def test_the_whole_body_and_the_note_are_compared(self):
+        body, block = b'x\\\xe3\\\n\n', check.SCHEMA
+        good = body + b'\n\n' + block
+
+        def found(prompt, note=check.NOTE_REMOVED):
+            log = {'l.md': ('file', 0o644, base.LOG_LEAD + b'\n' + note.encode() + b'\n')}
+            return check.expect_body(body, check.NOTE_REMOVED)(side(prompt=prompt, tree=log), None, False)
+        self.assertEqual(found(good), [])
+        for wrong in (good.replace(b'\xe3', b''), good.replace(b'\xe3', b'\xe4'), good + b' ', good[1:], body + block + b'\n\n' + block, b'\n\n' + block, b'', None):
+            self.assertFound('本文が期待と違う', found(wrong))
+        self.assertFound('の行が無い', found(good, check.NOTE_ADDED))
+        # 固定した期待で確かめる件でも、ケースの期待を Rust に当てる。
+        c = dataclasses.replace(self.kept(), expect=lambda *a: ['本文が違う'])
+        raw = b'\\\xe3\\'
+        want = {c.name: check.kept_outcome(c, self.root, self.result(raw), legacy=True)}
+        self.assertEqual(check.kept_problems(c, self.root, self.result(raw, False), want), ['Rust: 本文が違う'])
+
+    def test_prompts_across_a_backslash_are_in_the_cases(self):
+        cases = {c.label: c for c in check.every_case() if c.group == 'プロンプトの組み立て'}
+        self.assertEqual(sum('[逆斜線をまたぐ ' in label for label in cases), 45)
+        self.assertEqual(sum('[ランダム逆斜線' in label for label in cases), 24 * len(check.PROMPT_LOCALES))
+        self.assertEqual(sum(label.startswith('値の決まらない並び[') for label in cases), 53)
+        self.assertEqual(sum(c.kept for c in cases.values()), 36)
+        self.assertFalse(any(c.kept for label, c in cases.items() if '逆斜線' in label))
+        samples = check.random_backslashes(24, 'r4x4-backslash-cutf8')
+        self.assertFalse(any(check.undecided(data) for data in samples))
+        crossed = [data for data in samples if re.search(rb'\xe3\\\x81\x82|\xc3\\\xa9', data) and data.rstrip().endswith(check.SCHEMA)]
+        self.assertGreaterEqual(len(crossed), 5)
+        self.assertTrue(check.undecided(b'\xe3\\a'))
+        self.assertTrue(check.undecided(b'x\\\xe3\\a'))
+        self.assertFalse(check.undecided(b'x\xe3\\\x80\x81'))
+
+    def test_every_field_is_compared_with_the_fixed_expectation(self):
+        c, raw = self.kept(), b'\\\xe3\\'
+        want = {c.name: check.kept_outcome(c, self.root, dataclasses.replace(check.back_to_raw(self.result(b'QZA'), raw),
+                                                                                masked=self.result(raw).masked), legacy=True)}
+        self.assertSame(check.kept_problems(c, self.root, self.result(raw, False), want))
+        self.assertFound('固定した期待が無い', check.kept_problems(c, self.root, self.result(raw, False), {}))
+        good = self.result(raw, False)
+        for text, change in (('returncode', {'returncode': 2}), ('stdout', {'stdout': b'x\n'}), ('stderr', {'stderr': good.stderr + b'x\n'}),
+                             ('prompt', {'prompt': b'other'}), ('marks', {'marks': ['stop-date']}),
+                             ('tree', {'tree': {**good.tree, 'work/more': ('file', 0o644, b'')}}),
+                             ('tree', {'tree': {**good.tree, 'work/a': ('directory', 0o755, None)}}),
+                             ('tree', {'tree': {k: v for k, v in good.tree.items() if not k.endswith('.md')}}),
+                             ('tree', {'tree': {k.replace('\udce3', '\udce4'): v for k, v in good.tree.items()}}),
+                             ('道具を起動した', {'records': {'date': [{'argv': [b'date'], 'env': []}]}}),
+                             ('道具を起動した', {'records': {'dirname': [{'argv': [b'dirname', b'x'], 'env': []}]}})):
+            value = dataclasses.replace(good, masked=None, **change)
+            value.masked = check.mask_side(c, self.root, value)
+            with self.subTest(text, change=list(change)):
+                self.assertFound(text, check.kept_problems(c, self.root, value, want))
+        good.timed_out = True
+        self.assertFound('時間切れ', check.kept_problems(c, self.root, good, want))
+
+    def test_the_plain_name_and_the_form_differ_only_in_the_name(self):
+        c, raw = self.kept(), b'\\\xe3\\'
+        want = {c.name: check.kept_outcome(c, self.root, self.result(raw), legacy=True)}
+        self.assertSame(check.mirror_problems(case(), self.root, self.result(b'QZA'), c, want))
+        self.assertTrue(check.mirror_problems(case(), self.root, self.result(b'QZA'), c, {}))
+        for change in ({'returncode': 6}, {'stderr': b'ERROR\n'}, {'stdout': b''}, {'tree': dict(WORK)}):
+            old = dataclasses.replace(self.result(b'QZA'), **change)
+            self.assertTrue(check.mirror_problems(case(), self.root, old, c, want), change)
+
+    def test_every_check_of_the_log_place_has_a_plain_mirror(self):
+        mirrored = [kept.name for c in check.every_case() for kept in c.mirrors]
+        self.assertEqual(sorted(mirrored), sorted(c.name for c in check.every_case() if check.CUT_CHECK in c.name))
+        for word in ('途中がsymlink', '途中がファイル', '途中に書けない', '既存のエントリ[symlink]', '開く前に外のファイルのsymlink', '作る前にsymlink'):
+            for key in ('5C E3 5C v/m]', '5C C6 5C v/m]'):
+                self.assertTrue(any(key in name and word in name for name in mirrored), (key, word))
+
+    def test_the_old_side_that_hits_a_limit_is_a_failure(self):
+        c = case(bounded=True)
+        self.assertSame(check.limit_problems(c, side(2)))
+        for old in (side(-signal.SIGXCPU), side(128 + signal.SIGXCPU), side(-signal.SIGKILL), side(2, stderr=b'x: cannot allocate 9 bytes\n')):
+            self.assertFound('上限に当たった', check.limit_problems(c, old))
+        slow = side()
+        slow.timed_out = True
+        self.assertFound('上限に当たった', check.limit_problems(c, slow))
+        self.assertTrue(all(c.bounded for c in check.every_case() if '/ランダム' in c.name))
+
+    def test_a_cut_character_before_a_newline_is_in_the_cases(self):
+        cases = {c.label: c for c in check.every_case() if c.label.startswith('切れた字と改行[')}
+        self.assertEqual(len(cases), 6)
+        self.assertFalse(any(c.kept for c in cases.values()))
+        shown = check.expect_shown(b'foo', b'\xe3', b'--ro')
+        good = 'foo '.encode() + b'\xe3 --ro ' + '<プロンプト>\n'.encode()
+        log = {'l.md': ('file', 0o644, base.LOG_LEAD + '\n- 解決後のコマンド: `'.encode() + good[:-1] + b'`\n')}
+        self.assertEqual(shown(side(stdout=good, tree=log), None, True), [])
+        self.assertTrue(shown(side(stdout=good.replace(b' --ro', b''), tree=log), None, True))
+        self.assertTrue(shown(side(stdout=good, tree={'l.md': ('file', 0o644, log['l.md'][2].replace(b' --ro', b''))}), None, True))
+
+
+class CodesetTest(Base):
+    def stopped(self, c, **kw):
+        value = rust(**{**dict(returncode=check.CODESET_CODE, stderr=check.codeset_line(c.fixed)), **kw})
+        value.masked = check.mask_side(c, self.root, value)
+        return value
+
+    def test_fixed_expectation(self):
+        c = case(env=check.loc(LC_ALL='gbk'), fixed='GBK')
+        self.assertSame(check.fixed_problems(c, self.root, self.stopped(c)))
+        self.assertFound('終了値が 20 でない', check.fixed_problems(c, self.root, self.stopped(c, returncode=0)))
+        self.assertFound('stderr', check.fixed_problems(c, self.root, self.stopped(c, stderr=check.codeset_line('SHIFT_JIS'))))
+        self.assertFound('stderr', check.fixed_problems(c, self.root, self.stopped(c, stderr=check.codeset_line('GBK') * 2)))
+        self.assertFound('stdout', check.fixed_problems(c, self.root, self.stopped(c, stdout=b'x')))
+        self.assertFound('ファイルの残り', check.fixed_problems(c, self.root, self.stopped(
+            c, tree={**WORK, 'work/.claude': ('directory', 0o755, None)}, initial=WORK)))
+        for tool in ('dirname', 'basename', 'cat', 'runner'):
+            launched = {tool: [{'argv': [tool.encode()], 'env': []}]}
+            self.assertFound('先へ進んだ', check.fixed_problems(c, self.root, self.stopped(c, records=launched)))
+        self.assertFound('先へ進んだ', check.fixed_problems(c, self.root, self.stopped(c, prompt=b'')))
+        slow = self.stopped(c)
+        slow.timed_out = True
+        self.assertFound('時間切れ', check.fixed_problems(c, self.root, slow))
+
+    def test_tools_before_the_stop_line(self):
+        # --log-file があるときだけ、373・374 行の 1 回ずつがある。
+        c = case(args=[*check.D, '--log-file', 'x/l.md'], env=check.loc(LC_ALL='gbk'), fixed='GBK')
+        place = os.path.realpath(self.root / 'work').encode()
+        early = {tool: [{'argv': [tool.encode(), b'x/l.md'], 'cwd': place, 'env': []}] for tool in ('dirname', 'basename')}
+        self.assertSame(check.fixed_problems(c, self.root, self.stopped(c, records=early)))
+        self.assertFound('先へ進んだ', check.fixed_problems(c, self.root, self.stopped(c)))
+        self.assertFound('先へ進んだ', check.fixed_problems(c, self.root, self.stopped(c, records={**early, 'basename': early['basename'] * 2})))
+        # 1 回ずつでも、argv か場所が旧版の 373・374 行と違えば不合格。
+        for tool in early:
+            for change in ({'argv': [tool.encode()]}, {'argv': [tool.encode(), b'x/m.md']}, {'argv': [tool.encode(), b'--', b'x/l.md']},
+                           {'argv': [b'other', b'x/l.md']}, {'argv': [tool.encode(), b'x/l.md', b'x']}, {'cwd': b'/'}, {'cwd': b''}):
+                wrong = {**early, tool: [{**early[tool][0], **change}]}
+                with self.subTest(tool, change=change):
+                    self.assertFound(f'止まる前の {tool} の argv か場所', check.fixed_problems(c, self.root, self.stopped(c, records=wrong)))
+        rooted = case(args=[*check.D, '--log-file', '@R/l.md'], env=c.env, fixed='GBK')
+        good = {tool: [{'argv': [tool.encode(), str(self.root).encode() + b'/l.md'], 'cwd': place, 'env': []}] for tool in early}
+        self.assertSame(check.fixed_problems(rooted, self.root, self.stopped(rooted, records=good)))
+
+    def test_broken_data_has_its_own_line(self):
+        c = case(env={'LOCPATH': '@LOCBAD-空のCTYPE', 'LC_ALL': 'ja_JP'}, fixed='broken')
+        line = base.bash_text.UNUSABLE_TEXT.encode()
+        self.assertIn('地域設定のデータが壊れている'.encode(), line)
+        self.assertSame(check.fixed_problems(c, self.root, self.stopped(c, stderr=line)))
+        for wrong in (check.codeset_line(''), check.codeset_line('EUC-JP'), line * 2, line[:-1], b'', line + b'x\n'):
+            self.assertFound('stderr', check.fixed_problems(c, self.root, self.stopped(c, stderr=wrong)))
+        # 名前の読めた、動かさない文字コードでは、この文を受けない。
+        gbk = case(env=check.loc(LC_ALL='gbk'), fixed='GBK')
+        self.assertFound('stderr', check.fixed_problems(gbk, self.root, self.stopped(gbk, stderr=line)))
+
+    def test_warning_is_accepted_only_for_refused_names(self):
+        warning = b'bash: warning: setlocale: LC_ALL: cannot change locale (%s)\n'
+        foo = case(env={'LOCPATH': '@LOCDIR', 'LC_ALL': 'zh_CN.foo'}, fixed='GBK')
+        self.assertSame(check.fixed_problems(foo, self.root, self.stopped(foo, stderr=warning % b'zh_CN.foo' + check.codeset_line('GBK'))))
+        gbk = case(env={'LOCPATH': '@LOCDIR', 'LC_ALL': 'zh_CN.GBK'}, fixed='GBK')
+        self.assertFound('stderr', check.fixed_problems(gbk, self.root, self.stopped(gbk, stderr=warning % b'zh_CN.GBK' + check.codeset_line('GBK'))))
+
+    def test_folder_and_broken_locales_are_in_the_cases(self):
+        cases = {c.name: c for c in check.every_case()}
+        fixed = {name: c.fixed for name, c in cases.items() if 'フォルダの形[' in name}
+        for name, want in (('zh_CN.CP936', 'GBK'), ('zh_CN.GBK', 'GBK'), ('zh_CN.foo', 'GBK'), ('zh_CN.UTF-8', None), ('ja_JP.eucJP', None),
+                           ('en_US.ISO-8859-1', None), ('en_US.latin1', None)):
+            found = {value for key, value in fixed.items() if f'[DIR-{name}]' in key}
+            self.assertEqual(found, {want}, name)
+        for kind in check.BROKEN_DATA:
+            self.assertEqual({value for key, value in fixed.items() if f'[BAD-{kind}-' in key}, {'broken'}, kind)
+
+
+class SourceTest(unittest.TestCase):
+    def test_stop_lines_match_the_old_script(self):
+        check.check_sources(rust=False)
+        for changed in (dict(check.POINT_LINES, wc=((852, 'wc -c'),)), dict(check.POINT_LINES, cat=((104, 'cat "$PROMPT_FILE"'),))):
+            with mock.patch.object(check, 'POINT_LINES', changed), self.assertRaises(AssertionError):
+                check.check_sources(rust=False)
+        with mock.patch.object(check, 'OLD_SHA256', '0' * 64), self.assertRaises(AssertionError):
+            check.check_sources(rust=False)
+
+    def test_every_stop_point_has_a_line(self):
+        used = {c.point.removesuffix('-before') if c.point not in check.POINT_LINES else c.point
+                for c in check.every_case() if c.stop}
+        self.assertEqual(used - set(check.POINT_LINES) - {'boundary'}, set())
+        for point, (_, lines) in check.FUNCTION_POINTS.items():
+            self.assertEqual(tuple(number for number, _ in check.POINT_LINES[point]), lines)
+
+    def test_usage_and_schema_are_cut_from_the_old_script(self):
+        self.assertTrue(check.USAGE.startswith(b'#'))
+        self.assertNotIn(b'end usage', check.USAGE)
+        self.assertNotIn(b'SCHEMA_EOF', check.SCHEMA)
+        self.assertFalse(check.SCHEMA.endswith(b'\n'))
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(check, 'SOURCES', Path(folder)):
+            (Path(folder) / 'usage.txt').write_bytes(check.USAGE)
+            (Path(folder) / 'schema.txt').write_bytes(check.SCHEMA)
+            check.check_sources()
+            (Path(folder) / 'schema.txt').write_bytes(check.SCHEMA[:-1])
+            with self.assertRaises(AssertionError):
+                check.check_sources()
+
+    def test_base_comparator_is_a_private_copy(self):
+        # 値を差し替えるのは、この比較器だけの写し。check_implement_agent.py の値は変わらない。
+        other = load('check_implement_agent')
+        self.assertIsNot(other, base)
+        self.assertEqual(other.OLD.name, 'implement-agent.sh')
+        self.assertEqual(base.OLD.name, 'review-agent.sh')
+
+
+class ObserverTest(Base):
+    """観測用の包みを組んで、偽の道具の前に置いて起動する。"""
+
+    def place(self, *names, stop='none', nth=1, order=''):
+        for folder in ('bin', 'log', 'points', 'stop', 'real'):
+            (self.root / folder).mkdir()
+        observer = self.root / 'observer'
+        subprocess.run(['cc', '-O2', '-Werror=unused-function', '-Werror=unused-variable', '-o', str(observer), str(check.FIXTURES / 'observer.c')], check=True,
+                       capture_output=True)
+        lines = [f'log={self.root}/log', f'stop={stop}', f'nth={nth}', f'stopdir={self.root}/stop', f'prompt={self.root}/prompt']
+        for name in names:
+            shutil.copy(observer, self.root / 'bin' / name)
+            real = self.root / 'real' / name
+            real.write_text('#!/bin/sh\necho "$0"\n[ $# -gt 0 ] || /bin/cat\n[ "$1" != -c ] || /bin/cat\n')
+            real.chmod(0o755)
+            lines.append(f'real.{name}={real}')
+        shutil.copy(observer, self.root / 'bin/codex')
+        (self.root / 'conf').write_text('\n'.join(lines + ([f'order.basename={order}'] if order else [])) + '\n')
+        os.mkfifo(self.root / 'stop/fifo')
+
+    def start(self, name, *args, data=b''):
+        process = subprocess.Popen([str(self.root / 'bin' / name), *args], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        process.stdin.write(data)
+        process.stdin.close()
+        process.stdin = None
+        self.addCleanup(process.wait)
+        self.addCleanup(process.kill)
+        return process
+
+    def marks(self):
+        return sorted(path.name for path in (self.root / 'stop').iterdir() if path.name != 'fifo')
+
+    def points(self):
+        return sorted(path.name for path in (self.root / 'points').iterdir())
+
+    def wait_mark(self, name):
+        deadline = time.monotonic() + 20
+        while name not in self.marks():
+            self.assertLess(time.monotonic(), deadline, f'{name} が書かれない')
+            time.sleep(0.01)
+
+    def release(self):
+        fifo = os.open(self.root / 'stop/fifo', os.O_RDWR)
+        self.addCleanup(os.close, fifo)
+        os.write(fifo, b'x')
+
+    def test_cat_without_arguments_is_not_a_point(self):
+        self.place('cat', stop='cat')
+        out, _ = self.start('cat', data=b'schema').communicate(timeout=20)
+        self.assertIn(b'schema', out)
+        self.assertEqual((self.marks(), self.points()), ([], ['schema-cat.1']))
+        process = self.start('cat', '/x/p.md')
+        self.wait_mark('stop-cat')
+        self.assertIsNone(process.poll())
+        self.release()
+        process.communicate(timeout=20)
+        self.assertEqual(self.points(), ['cat.1', 'schema-cat.1'])
+
+    def test_cut_and_basename_share_one_count(self):
+        self.place('cut', 'basename', stop='bin-basename', nth=3, order='basename,bin-basename')
+        for name, args in (('basename', ['a']), ('basename', ['b']), ('cut', ['-c1-60'])):
+            self.start(name, *args, data=b'').communicate(timeout=20)
+        self.assertEqual(self.marks(), [])
+        self.assertEqual(self.points(), ['basename.1', 'bin-basename.1', 'bin-basename.2'])
+        process = self.start('basename', 'c')
+        self.wait_mark('stop-bin-basename')
+        self.release()
+        process.communicate(timeout=20)
+
+    def test_wc_input_is_copied(self):
+        self.place('wc')
+        text = bytes(range(256)) * 600
+        out, _ = self.start('wc', '-c', data=text).communicate(timeout=20)
+        self.assertEqual((self.root / 'prompt').read_bytes(), text)
+        self.assertTrue(out.endswith(text))
+
+    def test_runner_stops_at_the_boundary(self):
+        self.place('cat')
+        process = self.start('codex', '--help')
+        self.wait_mark('stop-boundary')
+        self.assertIsNone(process.poll())
+
+
+class MarkTest(unittest.TestCase):
+    """mac_measured の印。"""
+
+    def test_no_case_forgets_the_mark(self):
+        self.assertEqual(check.missing_marks(check.every_case()), [])
+
+    def test_forgotten_mark_is_found(self):
+        marked = [c for c in check.every_case() if c.measured]
+        self.assertGreater(len(marked), 100)
+        for group in {c.group for c in marked}:
+            one = next(c for c in marked if c.group == group)
+            self.assertEqual(check.missing_marks([dataclasses.replace(one, measured=False)]), [one.name], group)
+
+        def forgetful():
+            return [dataclasses.replace(c, measured=False) for c in check.group_quote()]
+        check.every_case.cache_clear()
+        self.addCleanup(check.every_case.cache_clear)
+        with mock.patch.object(check, 'GROUPS', (forgetful,)), self.assertRaisesRegex(AssertionError, 'mac_measured'):
+            check.every_case()
+
+    def test_non_ascii_words_in_other_groups_need_the_mark(self):
+        utf8 = check.loc(LC_ALL='cutf8')
+        self.assertTrue(check.needs_mark(case(args=[*check.D, '--target', 'あ'], env=utf8)))
+        self.assertTrue(check.needs_mark(case(env={**utf8, 'X': b'\xe9'})))
+        self.assertFalse(check.needs_mark(case(args=[*check.D, '--target', 'あ'], env={'LC_ALL': 'C'})))
+        self.assertFalse(check.needs_mark(case(env=utf8)))
+
+    def test_only_three_exceptions(self):
+        # 印を付けない物: 動かさない文字コード(終了値 20)と、固定した期待で確かめる件(逆斜線と切れた字)と、ISO-8859 系の中止の信号だけ。
+        for c in check.every_case():
+            if c.group in check.MEASURED_GROUPS and not c.measured:
+                signal_case = c.group == 'ISO-8859 系の失敗' and c.stop is not None and c.stop[1] is not None
+                self.assertTrue(c.fixed or c.kept or signal_case, c.name)
+        self.assertTrue(any(c.group == 'ISO-8859 系の失敗' and not c.measured for c in check.every_case()))
+        self.assertTrue(any(c.group == '文字コードの決め方' and c.fixed == 'GBK' for c in check.every_case()))
+
+
+class MacFixedTest(Base):
+    def entry(self, c, old):
+        old.masked = check.mask_side(c, self.root, old)
+        return check.mac_fixed_entry(c, self.root, old)
+
+    def tree(self, where):
+        return {**WORK, 'work/l.md': ('file', 0o644, b'log ' + str(where).encode() + b'\n')}
+
+    def test_one_place_in_the_tree_is_found(self):
+        c = case()
+        entry = self.entry(c, side(0, stdout=b'x', tree=self.tree(self.root), initial=WORK, prompt=str(self.root).encode() + b'/p'))
+        self.assertIsInstance(entry, dict)
+        self.assertNotIn(str(self.root), json.dumps(entry))
+        mac = Path('/private/var/folders/mac-root-longer')
+
+        def compared(files, prompt=str(mac).encode() + b'/p', stdout=b'x', code=0, records=None):
+            value = rust(code, stdout=stdout, tree=files, initial=WORK, prompt=prompt, records=records)
+            value.masked = check.mask_side(c, mac, value)
+            return check.compare_fixed(c, mac, entry, value)
+
+        good = self.tree(mac)
+        self.assertSame(compared(good))
+        self.assertTrue(compared({**good, 'work/l.md': ('file', 0o644, b'log\n')}))
+        self.assertTrue(compared({**good, 'work/l.md': ('file', 0o600, good['work/l.md'][2])}))
+        self.assertTrue(compared({**good, 'work/more': ('file', 0o644, b'')}))
+        self.assertTrue(compared(dict(WORK)))
+        self.assertFound('組み立てた本文', [str(compared(good, prompt=b'other'))])
+        self.assertTrue(compared(good, prompt=None))
+        self.assertTrue(compared(good, stdout=b'y'))
+        self.assertTrue(compared(good, code=2))
+        self.assertTrue(compared(good, records={'cat': [{'argv': [b'cat'], 'env': [], 'ppid': b'100'}]}))
+
+    def test_measured_prompt_is_compared_byte_by_byte(self):
+        c = case(measured=True)
+        text = b'\xe3\x81 body'
+        entry = self.entry(c, side(0, prompt=text))
+        entry['prompt'] = base64.b64encode(zlib.compress(text)).decode()
+        for got, same in ((text, True), (text + b' ', False), (None, False)):
+            value = rust(0, prompt=got)
+            value.masked = check.mask_side(c, self.root, value)
+            self.assertEqual(check.compare_fixed(c, self.root, entry, value) == [], same)
+
+    def test_launches_on_the_mac_are_compared(self):
+        # 道具を起動する地域設定では、回数と argv を、測った期待の記録と比べる。
+        c = case(measured=True, env=check.loc(LC_ALL='eucjp'), args=[*check.D, '--log-file', '@R/l.md'])
+        self.assertTrue(check.tools_launched(c))
+        log = str(self.root).encode() + b'/l.md'
+
+        def items(*argvs, **kw):
+            return [{'argv': list(argv), 'env': [], 'ppid': b'100', **kw} for argv in argvs]
+        good = {'dirname': items([b'dirname', log]), 'basename': items([b'basename', log], [b'basename', b'codex'])}
+        old = side(0, records=good)
+        entry = self.entry(c, old)
+        entry['launched'] = {tool: check.launched_argv(self.root, old.records.get(tool, [])) for tool in ('dirname', 'basename', 'cat')}
+        self.assertEqual(entry['launched']['cat'], [])    # 104 行の cat は数えない
+        self.assertNotIn(str(self.root), json.dumps(entry))
+
+        def compared(records, entry=entry, **kw):
+            value = rust(0, records=records, **kw)
+            value.masked = check.mask_side(c, self.root, value)
+            return check.compare_fixed(c, self.root, entry, value)
+        self.assertSame(compared(good))
+        for tool, wrong in (('dirname', []), ('basename', []), ('basename', good['basename'][:1]), ('dirname', good['dirname'] * 2)):
+            self.assertFound(f'{tool} の起動の回数', compared({**good, tool: wrong}))
+        for wrong in ([b'dirname', b'--', log], [b'dirname', b'/x'], [b'dirname'], [b'x', log]):
+            self.assertFound('dirname の argv', compared({**good, 'dirname': items(wrong)}))
+        self.assertFound('basename の argv', compared({**good, 'basename': good['basename'][::-1]}))
+        self.assertFound('Rust が cat を起動した', compared({**good, 'cat': items([b'cat', b'x'])}))
+        # 記録の無い期待では合格にしない。
+        self.assertFound('起動の記録が無い', compared(good, {k: v for k, v in entry.items() if k != 'launched'}))
+        # cat の文が出る件では、cat の 1 回も数える。
+        noisy = {**entry, 'stderr': 'cat: x: y\n', 'launched': {**entry['launched'], 'cat': [['cat', 'x']]}}
+        self.assertSame(compared({**good, 'cat': items([b'cat', b'x'])}, noisy, stderr=b'cat: x: y\n'))
+        self.assertFound('cat の起動の回数', compared(good, noisy, stderr=b'cat: x: y\n'))
+
+    def test_launches_are_recorded_when_measured(self):
+        c = case(measured=True, env=check.loc(LC_ALL='eucjp'))
+        value = side(0, records={'basename': [{'point': b'bin-basename', 'argv': [b'basename', b'codex'], 'env': []}]})
+        value.masked = check.mask_side(c, self.root, value)
+        with mock.patch.object(check, 'run_side', lambda *a, **k: copy.deepcopy(value)):
+            self.assertEqual(check.measured_entry(c, self.root)['launched'], {'dirname': [], 'basename': [['basename', 'codex']], 'cat': []})
+            self.assertNotIn('launched', check.measured_entry(case(measured=True, env=check.loc(LC_ALL='cutf8')), self.root))
+
+    def test_results_that_depend_on_the_machine_are_not_fixed(self):
+        slash = side(20, records={'dirname': [{'argv': [b'dirname', b'//a'], 'env': []}]})
+        self.assertIn('dirname', self.entry(case(), slash))
+        self.assertIn('errno', self.entry(case(), side(1, stderr=b'x: No such file or directory\n')))
+
+    def test_an_empty_measured_file_never_passes(self):
+        # 測るまでは空の形。空のままの Mac の比較は不合格。
+        marked = [c for c in check.every_case() if c.measured][:3]
+        self.assertFound('測った期待が無い', check.check_measured_names(marked, {}))
+        entries = {c.name: {} for c in marked}
+        self.assertSame(check.check_measured_names(marked, entries))
+        self.assertFound('違う', check.check_measured_names(marked, {**entries, 'x/y': {}}))
+        self.assertFound('違う', check.check_measured_names(marked, dict(list(entries.items())[1:])))
+        data = json.loads(check.MAC_MEASURED.read_text(encoding='utf-8'))
+        self.assertEqual(set(data), {'about', 'cases'})
+        names = {c.name for c in check.all_cases('mac') if c.measured}
+        self.assertLessEqual(set(data['cases']), {'arm64', 'x86_64'})
+        for name, cases in data['cases'].items():
+            self.assertEqual(set(cases), names, name)
+
+    def test_stale_mac_fixed_is_found(self):
+        fixed = json.loads(check.MAC_FIXED.read_text(encoding='utf-8'))
+        names = {*fixed['cases'], *fixed['unperformed']}
+        with mock.patch.dict(check.MAC_OLD, {**fixed['cases'], **fixed['unperformed']}, clear=True):
+            self.assertSame(check.check_mac_fixed(names))
+            one = next(iter(fixed['cases']))
+            check.MAC_OLD[one] = dict(fixed['cases'][one], returncode=77)
+            self.assertFound('今の旧版の結果と違う', check.check_mac_fixed(names))
+            del check.MAC_OLD[one]
+            self.assertFound('集められない', check.check_mac_fixed(names))
+
+
+class ListTest(unittest.TestCase):
+    """ケースの一覧・Mac の範囲・段。"""
+
+    def test_names_are_unique_and_lists_match(self):
+        self.assertEqual(check.check_case_lists(), [])
+        names = [c.name for c in check.every_case()]
+        self.assertEqual(len(names), len(set(names)))
+
+    def test_missing_case_is_found(self):
+        cases = check.every_case()
+        for group in {c.group for c in cases}:
+            gone = next(c for c in cases if c.group == group)
+            with mock.patch.object(check, 'every_case', lambda: [c for c in cases if c is not gone]):
+                self.assertTrue(check.check_case_lists(), group)
+
+    def test_mac_scope_is_complete(self):
+        # 範囲 mac のケースは、固定期待・測った期待・動かさない文字コードのどれか 1 つで比べる。流さないケースは一覧と理由にある。
+        listed = json.loads(check.MAC_UNPERFORMED.read_text(encoding='utf-8'))['cases']
+        mac = {c.name: c for c in check.all_cases('mac')}
+        self.assertFalse(set(mac) & set(listed))
+        self.assertEqual(len(mac) + len(listed), len(check.every_case()))
+        self.assertTrue(all(len(reason) > 5 for reason in listed.values()))
+        data = json.loads(check.MAC_FIXED.read_text(encoding='utf-8'))
+        self.assertFalse(set(data['cases']) & set(data['unperformed']))
+        self.assertEqual(set(data['cases']) | set(data['unperformed']), {n for n, c in mac.items() if not c.measured and not c.alone})
+        self.assertEqual(check.check_mac_groups(mac.values()), [])
+        for group in check.MAC_GROUPS:
+            rest = [c for c in mac.values() if c.group != group]
+            self.assertTrue(check.check_mac_groups(rest), group)
+
+    def test_static_reasons_agree_with_the_list(self):
+        listed = check.load_mac_list()
+        for c in check.every_case():
+            reason = check.static_mac_reason(c)
+            if reason:
+                self.assertEqual(listed.get(c.name), reason)
+
+    def test_required_mac_inputs_run_on_the_mac(self):
+        names = [c.name for c in check.all_cases('mac') if c.group == '文字コードの決め方']
+        for value in ('LC_ALL=UTF-8', 'LANG=UTF-8', 'LC_CTYPE=UTF-8', 'LANG=@{eucjp}'):
+            self.assertTrue(any(value in name for name in names), value)
+        reads = [c for c in check.all_cases('mac') if c.group == '値の読み方']
+        for first in range(0xF8, 0xFE):
+            self.assertTrue(any(re.search(bytes([first]) + b'\n', b''.join(check.b(a) for a in c.args)) for c in reads), hex(first))
+
+    def test_control_bytes_are_in_the_read_values(self):
+        for c in (b'\x01', b'\x7f'):
+            self.assertTrue(any(c in check.b(value) for _, value in check.READ_VALUES))
+        self.assertTrue(any(b'\x7f' in b''.join(check.b(a) for a in c.args) for c in check.all_cases('mac') if c.group == '値の読み方'))
+
+    def test_closed_descriptors_without_a_rust_side_fail(self):
+        # 起動時に閉じた fd の固定期待は、旧版と Rust のそれぞれに要る。null のままなら不合格。
+        labels = {c.label: c for c in check.closed_cases()}
+        observed = {'returncode': 0}
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / 'closed.json'
+
+            def run(rust_side):
+                path.write_text(json.dumps({'cases': {label: {'old': observed, 'rust': rust_side} for label in labels}}))
+                with mock.patch.object(check, 'CLOSED_FDS', path), mock.patch.object(check, 'run_side', lambda *a, **k: None), \
+                        mock.patch.object(check, 'observation', lambda *a: dict(observed)):
+                    return check.run_closed_stage(Path(folder), 2)
+            self.assertEqual(run(observed), (len(labels), []))
+            self.assertEqual(len(run(None)[1]), len(labels))
+            self.assertEqual(len(run({'returncode': 1})[1]), len(labels))
+        fixed = json.loads(check.CLOSED_FDS.read_text(encoding='utf-8'))['cases']
+        self.assertEqual(set(fixed), set(labels))
+        self.assertTrue(all(sides['old'] for sides in fixed.values()))
+        # 置き場所で変わる字面(リポジトリの場所)を持たない。
+        text = check.CLOSED_FDS.read_text(encoding='utf-8')
+        self.assertNotIn('/do-task/scripts', text)
+        self.assertNotIn(str(check.ROOT), text)
+        self.assertIn('@OLD', text)
+
+    def test_final_line(self):
+        self.assertEqual(check.final_line(10, 0, 0), (0, '合格: 10 件(未実施 0 件)'))
+        self.assertEqual(check.final_line(10, 1, 0)[0], 1)
+        self.assertEqual(check.final_line(0, 0, 0)[0], 1)
+        self.assertEqual(check.final_line(10, 0, 1)[0], 1)
+        self.assertEqual(check.final_line(10, 0, 1, 'mac')[0], 0)
+
+    def test_fixture_must_be_an_absolute_executable(self):
+        for value in (None, '', 'relative', '/none/such', '/etc/passwd'):
+            with self.subTest(value), self.assertRaises(ValueError):
+                check.fixture_path(value)
+
+
+class MutationTest(unittest.TestCase):
+    def test_groups_and_required_items(self):
+        self.assertEqual(set(mutations.GROUPS), {c.group for c in check.every_case()})
+        items = mutations.load()
+        self.assertEqual({item['group'] for item in items}, set(mutations.GROUPS))
+        self.assertEqual(len(mutations.REQUIRED), 27)
+
+    def test_every_old_text_is_in_its_file_exactly_once(self):
+        items = mutations.load()
+        self.assertEqual(len(items), 39)
+        for item in items:
+            with self.subTest(item['name']):
+                self.assertEqual((mutations.ROOT / item['file']).read_text(encoding='utf-8').count(item['old']), 1)
+
+    def test_timeouts_alone_are_not_a_detection(self):
+        slow, broken = ['時間切れ(旧版 False・Rust True)'], ['比較器の例外: x']
+        limit = check.limit_problems(case(bounded=True), side(-signal.SIGXCPU))
+        only = {'g/a': slow, 'g/b': broken, 'g/c': limit, 'g/d': ['時間切れ(Rust)'], 'g/e': []}
+        self.assertEqual(check.differing(only), [])
+        self.assertEqual(check.differing({**only, 'g/f': ['終了値: 旧版 0・Rust 1'], 'g/g': [*slow, 'stderr が違う']}), ['g/f', 'g/g'])
+        self.assertIsNone(mutations.survived('x', 3, 1))
+        self.assertIn('生き残った', mutations.survived('x', 0, 0))
+        self.assertIn('検出に数えない', mutations.survived('x', 3, 0))
+
+        def output(text):
+            return mock.patch.object(mutations.subprocess, 'run', lambda *a, **k: subprocess.CompletedProcess(a, 1, text.encode(), b''))
+        line = 'R4X-4: 部分実行(合格に数えない): 9 件・不一致 3 件\n'
+        with output('R4X-4: 不一致のうち、結果の違いが在るケース: 0 件\n' + line):
+            self.assertEqual(mutations.comparator('/x', 'g')[:3], (9, 3, 0))
+        with output(line), self.assertRaises(AssertionError):
+            mutations.comparator('/x', 'g')
+
+    def test_unwritten_mutations_never_pass(self):
+        items = mutations.load()
+        out = io.StringIO()
+        with mock.patch.object(mutations, 'load', lambda: [dict(items[0], old=None, new=None)]), contextlib.redirect_stdout(out):
+            self.assertEqual(mutations.main([]), 1)
+        self.assertIn('未完成', out.getvalue())
+
+    def test_a_missing_or_broken_item_is_found(self):
+        with tempfile.TemporaryDirectory() as folder:
+            target = Path(folder) / 'mutations'
+
+            def fresh():
+                shutil.rmtree(target, ignore_errors=True)
+                shutil.copytree(mutations.MUTATIONS, target)
+            fresh()
+            self.assertEqual(len(mutations.load(target)), mutations.EXPECTED)
+            first = sorted(target.glob('*.json'))[0]
+            first.unlink()
+            with self.assertRaises(SystemExit):
+                mutations.load(target)
+            for change in ({'required': None}, {'group': '無い群'}, {'name': 'other'}, {'old': 'x'}, {'old': 'x', 'new': 'x'}, {'more': 1}):
+                fresh()
+                first.write_text(json.dumps({**json.loads(first.read_text(encoding='utf-8')), 'old': None, 'new': None, **change}), encoding='utf-8')
+                with self.subTest(change), self.assertRaises(SystemExit):
+                    mutations.load(target)
+
+
+@unittest.skipUnless(os.environ.get('R4X4_TEST_FIXTURE'), 'R4X4_TEST_FIXTURE が無い(本体ができてから、基準の容器で流す)')
+class SimulationTest(unittest.TestCase):
+    def test_mac_route(self):
+        """Mac の経路の模擬。先に旧版を測って、測った期待を作る。"""
+        env = dict(os.environ, R4X4_SIMULATE_MAC='1')
+        with tempfile.TemporaryDirectory() as folder:
+            measured = str(Path(folder) / 'measured.json')
+            command = [sys.executable, '-B', str(HERE / 'check_review_agent.py')]
+            done = subprocess.run([*command, '--write-mac-measured', measured, '--bash', shutil.which('bash')], stdin=subprocess.DEVNULL,
+                                  capture_output=True, env=env, timeout=1800)
+            self.assertEqual(done.returncode, 3, done.stdout.decode('utf-8', 'replace')[-3000:])
+            fixture = ['--fixture', os.environ['R4X4_TEST_FIXTURE']]
+            done = subprocess.run([*command, *fixture, '--mac-measured', measured], stdin=subprocess.DEVNULL, capture_output=True, env=env,
+                                  timeout=1800)
+            text = done.stdout.decode('utf-8', 'replace')
+            self.assertEqual(done.returncode, 3, text[-3000:])
+            self.assertRegex(text.splitlines()[-2], r'^合格: [1-9][0-9]* 件\(未実施 [0-9]+ 件\)$')
+            # 測った期待が空のままなら、その 1 つの理由だけで不合格。
+            empty = Path(folder) / 'empty.json'
+            empty.write_text(json.dumps({'about': '', 'cases': {}}), encoding='utf-8')
+            done = subprocess.run([*command, *fixture, '--mac-measured', str(empty)], stdin=subprocess.DEVNULL, capture_output=True, env=env,
+                                  timeout=1800)
+            text = done.stdout.decode('utf-8', 'replace')
+            self.assertEqual(done.returncode, 1, text[-3000:])
+            self.assertEqual(len(re.findall('^R4X-4: 不一致: ', text, re.M)), 1, text[-3000:])
+            self.assertIn('測った期待が無い', text)
+
+
+if __name__ == '__main__':
+    unittest.main()

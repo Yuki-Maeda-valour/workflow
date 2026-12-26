@@ -72,6 +72,8 @@ CLOSED_FDS = FIXTURES / 'closed_fds.json'
 PREFIX = 'R4X-1・R4X-2'
 
 sys.path.insert(0, str(ROOT / 'scripts'))
+sys.path.insert(0, str(ROOT / 'native/ci'))
+import check_bash_text as bash_text  # noqa: E402  (地域設定のフォルダの作り方と、別名・壊れたデータのケース)
 import support_proc  # noqa: E402  (比較器の共通の補助 #532: プロセスグループの止め方・状態の読み)
 
 
@@ -234,6 +236,137 @@ def make_eucjp(base):
     if not (target / 'ja_JP.eucJP' / 'LC_CTYPE').is_file():
         raise AssertionError(f'ja_JP.eucJP を作れない: {done.stderr.decode(errors="replace")[:300]}')
     return target
+
+
+# ---- フォルダで配る形の地域設定(別名・壊れたデータ・項目の数が合わないデータ) ----
+
+ALIASES = None   # 生成した別名と壊れたデータの LOCPATH(作れなければ None)
+# 項目の数が合わないデータ: 種類 → (作る項目の数, 数を変えたうえで位置を 1 つだけ 4 の倍数からずらす項目の数)。元の数は基準の glibc 2.39 の値。
+# `LC_TIME` の 111 は glibc 2.17〜2.26 の形。
+COUNT_KINDS = {'ADDRESS': ((14,), (14,)), 'COLLATE': ((20,), (20,)), 'CTYPE': ((85,), ()), 'IDENTIFICATION': ((17,), ()), 'MEASUREMENT': ((3,), ()),
+               'MESSAGES': ((6,), ()), 'MONETARY': ((47,), (47,)), 'NAME': ((8,), ()), 'NUMERIC': ((7,), (7,)), 'PAPER': ((4,), (4,)),
+               'TELEPHONE': ((6,), ()), 'TIME': ((111, 158, 160, 170), (158, 160))}
+COUNT_WORDS = {'ADDRESS': 6, 'COLLATE': 0, 'MONETARY': 38, 'NUMERIC': 3, 'PAPER': 0, 'TIME': 50}   # ずらす項目(数を値に持つ項目)の番号
+COUNT_SOURCES = {'E': 'ja_JP', 'U': 'de_DE'}   # EUC-JP と UTF-8
+
+
+def count_data():
+    """項目の数が合わないデータの一覧: (フォルダの名前, 元の地域設定, 種類, 項目の数, 位置をずらすか)。"""
+    return [(f'y{key}{category[:3]}_{"mis" if moved else ""}{count}', source, category, count, moved)
+            for key, source in COUNT_SOURCES.items() for category, both in COUNT_KINDS.items()
+            for moved, counts in enumerate(both) for count in counts]
+
+
+def make_aliases(base):
+    """bash の文字の読み方の比較と同じ作り方で作り、項目の数が合わないデータを足す。"""
+    folder = base / 'folder-locales'
+    folder.mkdir()
+    bash_text.make_locales(folder)
+    for name, source, category, count, moved in count_data():
+        shutil.copytree(folder / 'alias' / source, folder / 'alias' / name)
+        path = folder / 'alias' / name / f'LC_{category}'
+        path = path / f'SYS_LC_{category}' if path.is_dir() else path
+        old = path.read_bytes()
+        if struct.unpack('=I', old[4:8])[0] == count:
+            raise AssertionError(f'項目の数が合うデータになった: {name}')
+        data = bytearray(bash_text.with_count(old, count))
+        if moved:
+            at = 8 + 4 * COUNT_WORDS[category]
+            data[at:at + 4] = struct.pack('=I', struct.unpack('=I', data[at:at + 4])[0] + 1)
+        path.unlink()
+        path.write_bytes(bytes(data))
+    # UTF-8 の ja_JP と、文字コードの名前の無い zh_CN(GBK)だけの置き場。
+    pair = folder / 'pair'
+    pair.mkdir()
+    shutil.copytree(folder / 'alias/zh_CN', pair / 'zh_CN')
+    subprocess.run(['localedef', '-c', '-i', 'ja_JP', '-f', 'UTF-8', str(pair / 'ja_JP.utf8')], capture_output=True, timeout=300)
+    if not (pair / 'ja_JP.utf8/LC_CTYPE').is_file():
+        raise AssertionError('ja_JP.utf8 を作れない')
+    return folder / 'alias'
+
+
+def folder_label(pairs, folder=True):
+    return ' '.join(f'{name}={value}' for name, value in pairs) + ('' if folder else '(機械の地域設定)')
+
+
+FOLDER_LAUNCHES = FIXTURES / 'folder_launches.json'
+# 認めた差(管理担当の決定 2026-12-26): 旧版だけが「入っていない地域設定」の警告の行を出す件。違うのは、決まった字面の警告の行だけで、
+# 終了値・ほかの出力・起動・残る物は同じ。名前と件数を固定する。データの文字コードは読めるのに、名前か項目の数が合わないので、旧版の bash は
+# 使わず、Rust は使えると読む。
+WARNED_NAMES = ('zh_CN.foo', 'zh_CN.G-B-K')
+WARNED_COUNT = 108
+OLD_WARNING = rb'^(?:bash|implement-agent\.sh: line [0-9]+): warning: setlocale: LC_ALL: cannot change locale \(%s\)\n'
+
+
+def warned_pairs():
+    codesets = {source: codeset for _, source, codeset in bash_text.BUILT[1:3] + [('', 'de_DE', 'UTF-8')]}
+    out = [[('LC_ALL', name)] for name in WARNED_NAMES]
+    for name, (source, _, _) in bash_text.COUNTS.items():
+        out += [[('LC_ALL', name)], [('LC_ALL', f'{name}.{codesets[source]}')], [('LC_ALL', name), ('LC_CTYPE', 'C')]]
+    return out + [[('LC_ALL', item[0]), *rest] for item in count_data() for rest in ([], [('LC_CTYPE', 'C')])]
+
+
+def warned_cases():
+    """認めた差の件の名前 → 地域設定の名前。"""
+    return {f'地域設定/フォルダ[{folder_label(pairs)}]': pairs[0][1] for pairs in warned_pairs()}
+
+
+def without_warnings(name, old_err, rust_err, problems):
+    """旧版だけにある、決まった字面の警告の行を外す。行が無い・先頭でない・Rust にも在るときは、認めた差の形でない。"""
+    lines = re.compile(OLD_WARNING % re.escape(name.encode()), re.M)
+    if not old_err.startswith(b'bash: warning: ') or not lines.match(old_err) or b'cannot change locale' in rust_err:
+        problems.append(f'認めた差の形でない(旧版だけに警告の行): 旧版 {old_err[:300]!r}・Rust {rust_err[:300]!r}')
+        return old_err
+    return lines.sub(b'', old_err)
+
+
+# 置き場に UTF-8 の ja_JP と GBK の zh_CN だけが在るときの、認めた差(管理担当の共通の条件。stderr の文だけ)。
+PAIR_ENGLISH = tuple(f'地域設定/置き場2つ LC_TIME=zh_CN.foo[{label}]' for label in (
+    'mktempの失敗', 'mktempの失敗-空白と引用符の名', 'rmの失敗', 'rmの失敗-長いプロンプト', 'wcの失敗'))   # 道具の文が、旧版は英語、Rust は日本語
+PAIR_WARNED = '地域設定/置き場2つ LC_ALL=zh_CN.foo['           # 警告の行(15 件)
+PAIR_QUOTED = PAIR_WARNED + 'cdの失敗-名前]'                  # 868 行の cd の文の、名前の引用
+PAIR_COUNTS = (5, 15)
+TOOL_ENGLISH = (     # (旧版の英語の行, 同じ事柄の日本語の行の前と後ろ)
+    (rb"mktemp: failed to create directory via template '([^\n]*)': Permission denied",
+     'mktemp: テンプレート `', "' からディレクトリを作成できません: 許可がありません"),
+    (rb"rm: cannot remove '([^\n]*)': Permission denied", "rm: '", "' を削除できません: 許可がありません"),
+    (rb"wc: '(standard input)': Is a directory", 'wc: ', ': ディレクトリです'),
+)
+QUOTED_NAME = (rb"implement-agent.sh: line 868: cd: $'q\'\303\251': No such file or directory" + b'\n',
+               "implement-agent.sh: line 868: cd: q'é: No such file or directory\n".encode())
+
+
+def in_japanese(old_err, problems):
+    """英語の道具の文のちょうど 1 行を、日本語の同じ文にする(8 進の字は元のバイトへ戻す)。"""
+    found = [(match, head, tail) for pattern, head, tail in TOOL_ENGLISH for match in re.finditer(rb'^' + pattern + rb'$', old_err, re.M)]
+    if len(found) != 1:
+        problems.append(f'認めた差の形でない(道具の英語の文が 1 行でない): {old_err[:300]!r}')
+        return old_err
+    match, head, tail = found[0]
+    name = re.sub(rb'\\([0-3][0-7]{2})', lambda item: bytes([int(item.group(1), 8)]), match.group(1))
+    name = '標準入力'.encode() if name == b'standard input' else name
+    return old_err[:match.start()] + head.encode() + name + tail.encode() + old_err[match.end():]
+
+
+def admitted(case, old_err, rust_err, problems):
+    """認めた差の件だけ、旧版の stderr を、認めた行だけ Rust の形にして返す。ほかの行は、呼び出し元が全バイトで比べる。"""
+    name = warned_cases().get(case.name) or ('zh_CN.foo' if case.name.startswith(PAIR_WARNED) else None)
+    if name is not None:
+        old_err = without_warnings(name, old_err, rust_err, problems)
+    if case.name in PAIR_ENGLISH:
+        old_err = in_japanese(old_err, problems)
+    if case.name == PAIR_QUOTED:
+        if old_err.count(QUOTED_NAME[0]) != 1:
+            problems.append(f'認めた差の形でない(868 行の名前の引用が 1 行でない): {old_err[:300]!r}')
+        old_err = old_err.replace(*QUOTED_NAME)
+    return old_err
+
+
+def check_admitted(names):
+    """認めた差の件が、決まった名前と件数で全部在ること。"""
+    found = (len(set(warned_cases()) & set(names)), len(set(PAIR_ENGLISH) & set(names)), sum(name.startswith(PAIR_WARNED) for name in names))
+    if found != (WARNED_COUNT, *PAIR_COUNTS) or len(warned_cases()) != WARNED_COUNT or PAIR_QUOTED not in names:
+        raise AssertionError(f'認めた差の件数が、決まった {(WARNED_COUNT, *PAIR_COUNTS)} でない: {found}')
 
 
 # ---- 比較の入力に使わない環境変数 ----
@@ -615,6 +748,8 @@ def base_env(root, case):
 
 def expand(value, root, wrapper=True):
     value = b(value)
+    if ALIASES is not None:
+        value = value.replace(b'@LOC-ALIAS', str(ALIASES).encode()).replace(b'@LOC-PAIR', str(ALIASES.parent / 'pair').encode())
     if EUCJP is not None:
         value = value.replace(b'@LOC', str(EUCJP).encode())
     if not wrapper:
@@ -1487,6 +1622,7 @@ def compare_sides(case, root, old, rust, reference=None):
             old_err = full[:case.fsize]
     old_err, old_pids = mask_pids(old_err)
     rust_err, rust_pids = mask_pids(rust.masked.stderr)
+    old_err = admitted(case, old_err, rust_err, problems)
     for pids, side, label in ((old_pids, old, '旧版'), (rust_pids, rust, 'Rust')):
         recorded = [int(r['pid']) for items in side.records.values() for r in items if 'pid' in r]
         for pid in pids:
@@ -2189,6 +2325,8 @@ def group_locale():
     add('eucJP-cwdが消えた', ['--runner', 'codex', '--prompt-file', P, '--cwd', W], cwd='GONE',
         env={'LOCPATH': '@LOC', 'LANG': 'ja_JP.eucJP'})
     more_locales(add)
+    folder_locales(add)
+    pair_locales(add)
     return cases
 
 
@@ -3085,9 +3223,9 @@ LOCALES = (('C', {'LC_ALL': 'C'}), ('C.UTF-8', {'LC_ALL': 'C.UTF-8'}), ('ja', {'
 EUC = {'LOCPATH': '@LOC', 'LANG': 'ja_JP.eucJP'}
 
 
-def more_locales(add):
-    """mktemp・rm・cd(868)・<(899)・wc の文。"""
-    for label, env, eucjp in [(*item, False) for item in LOCALES] + [('eucJP', EUC, True)]:
+def more_locales(add, listed=None):
+    """mktemp・rm・cd(868)・<(899)・wc の文。listed は、足りない地域設定で同じ件を作るとき((名前, 環境, eucjp) の並び)。"""
+    for label, env, eucjp in listed or [(*item, False) for item in LOCALES] + [('eucJP', EUC, True)]:
         kw = {'env': env, 'eucjp': eucjp}
         add(f'{label}[mktempの失敗]', D, stop=('mktemp-before', None), swap=mode_of(STATE_BASE, 0o555), **kw)
         add(f'{label}[mktempの失敗-空白と引用符の名]', D, stop=('mktemp-before', None), swap=mode_of("st 'é/dev-workflow", 0o555),
@@ -3111,6 +3249,8 @@ def more_locales(add):
         add(f'{label}[printfの失敗]', D, stdout='devfull', **kw)
         add(f'{label}[境界]', VALID, **kw)
         add(f'{label}[長いプロンプト]', D, setup=layout(prompt=LONG), **kw)
+    if listed:
+        return
     scripts = b'#!/bin/sh\nshift 3\nexec "$@"\n'
 
     def tools(*names, plain=()):
@@ -3124,6 +3264,34 @@ def more_locales(add):
         add(f'eucJP-TIMEOUT_BIN[{label}]', D, env=dict(exported, PATH=path), setup=setup, eucjp=True)
         add(f'eucJP-TIMEOUT_BIN[{label}]-相対のプロンプト', with_args('p2.md'), env=dict(exported, PATH=path), eucjp=True,
             setup=with_file(setup, 'work/p2.md'))
+
+
+def folder_locales(add):
+    """フォルダで配る形の地域設定の、入っている名前・別名・入っていない名前と、壊れたデータと、項目の数が合わないデータ。
+    ふつうの `--dry-run` で、警告の行数を含む全部を比べる。"""
+    listed = bash_text.alias_cases() + [(pairs, True) for pairs, _, _ in bash_text.broken_cases()]
+    listed += [(pairs, True) for pairs in warned_pairs() if pairs[0][1] not in WARNED_NAMES]
+    launches = set(json.loads(FOLDER_LAUNCHES.read_text(encoding='utf-8'))['labels'])
+    seen = set()
+    for pairs, folder in listed:
+        label = folder_label(pairs, folder)
+        if label not in seen:
+            seen.add(label)
+            add(f'フォルダ[{label}]', D, env={**({'LOCPATH': '@LOC-ALIAS'} if folder else {}), **dict(pairs)}, eucjp=label in launches)
+
+
+PAIR = {'LOCPATH': '@LOC-PAIR', 'LANG': 'ja_JP.UTF-8'}
+PAIR_TIMES = ('zh_CN.foo', 'zh_CN.CP936', 'zh_CN')     # LANG=ja_JP.UTF-8 と組む LC_TIME
+PAIR_TOOL_CASES = ('mktempの失敗', 'mktempの失敗-空白と引用符の名', 'rmの失敗', 'rmの失敗-長いプロンプト', 'wcの失敗')
+
+
+def pair_locales(add):
+    """UTF-8 の ja_JP と zh_CN のフォルダだけの置き場で、道具の文と、`LC_ALL=zh_CN.foo` の全部の件。"""
+    def tools_only(label, *args, **kw):
+        if label.partition('[')[2][:-1] in PAIR_TOOL_CASES:
+            add(label, *args, **kw)
+    more_locales(tools_only, [(f'置き場2つ LC_TIME={name}', {**PAIR, 'LC_TIME': name}, False) for name in PAIR_TIMES])
+    more_locales(add, [('置き場2つ LC_ALL=zh_CN.foo', {'LOCPATH': '@LOC-PAIR', 'LC_ALL': 'zh_CN.foo'}, True)])
 
 
 def with_file(setup, name):
@@ -3236,6 +3404,8 @@ def all_cases(scope):
                 continue
             cases.append(case)
     names = [case.name for case in cases]
+    if scope == 'full':
+        check_admitted(names)
     duplicates = sorted({name for name in names if names.count(name) > 1})
     if duplicates:
         raise AssertionError(f'ケースの名前が重なる: {duplicates[:5]}')
@@ -3568,7 +3738,7 @@ def run_cases(cases, root, jobs):
 
 
 def main(argv=None):
-    global FIXTURE, TOOLS, BASH, BACK, EUCJP, LINUX, SYSTEM, MAC_SCOPE_NAMES
+    global FIXTURE, TOOLS, BASH, BACK, EUCJP, ALIASES, LINUX, SYSTEM, MAC_SCOPE_NAMES
     parser = argparse.ArgumentParser()
     parser.add_argument('--fixture', required=True)
     parser.add_argument('--scope', choices=('full', 'mac'))
@@ -3626,6 +3796,7 @@ def main(argv=None):
         TOOLS = Tools(root / 'tools')
         if LINUX:
             EUCJP = make_eucjp(root)
+            ALIASES = make_aliases(root)
         BACK = Back()
         if args.write_case_lists:
             Path(args.write_case_lists).write_text(json.dumps(case_lists(), ensure_ascii=False, indent=1,

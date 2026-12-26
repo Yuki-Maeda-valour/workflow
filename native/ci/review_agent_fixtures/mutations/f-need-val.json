@@ -1,0 +1,10 @@
+{
+ "name": "f-need-val",
+ "group": "引数",
+ "required": null,
+ "about": "残りの数の境を 1 つずらす(値の無い最後のオプションを空の値として受ける)",
+ "file": "native/crates/cli/src/commands/review_agent/args.rs",
+ "function": "parse",
+ "old": "        let Some(value) = words.get(index + 1) else {",
+ "new": "        let empty: &[u8] = b\"\";\n        let Some(value) = words.get(index + 1).or(Some(&empty)) else {"
+}

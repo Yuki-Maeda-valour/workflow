@@ -1,0 +1,10 @@
+{
+ "name": "d-middle-block",
+ "group": "プロンプトの組み立て",
+ "required": null,
+ "about": "末尾のブロックを取り除くとき、本文の途中の同じ文から後ろも取り除く",
+ "file": "native/crates/cli/src/commands/review_agent/prompt.rs",
+ "function": "assemble",
+ "old": "[head, rest].concat(),",
+ "new": "[head, rest.get(..rest.windows(schema.len()).position(|w| w == schema).unwrap_or(rest.len())).unwrap_or(rest)].concat(),"
+}

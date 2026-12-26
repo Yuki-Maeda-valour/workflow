@@ -1,0 +1,10 @@
+{
+ "name": "c-log-before-stop",
+ "group": "動かさない文字コード",
+ "required": "止まる前にログを作る",
+ "about": "文字コードで止める所を、ログを開いた後へ移す",
+ "file": "native/crates/cli/src/commands/review_agent/mod.rs",
+ "function": "run(split_flag と log_place::open の順)",
+ "old": "    state::split_flag(shell, context)?;\n    let timeout = state::timeout_name(shell);\n    shell.world.extra.set(\"TIMEOUT_BIN\", timeout);\n    shell.checkpoint()?;\n    // 644〜646 行。\n    shell.set_signal_traps();\n    log_place::open(shell, context)?;\n",
+ "new": "    let timeout = state::timeout_name(shell);\n    shell.world.extra.set(\"TIMEOUT_BIN\", timeout);\n    shell.checkpoint()?;\n    // 644〜646 行。\n    shell.set_signal_traps();\n    log_place::open(shell, context)?;\n    state::split_flag(shell, context)?;\n"
+}

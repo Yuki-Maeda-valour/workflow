@@ -1,0 +1,10 @@
+{
+ "name": "e-boundary-line",
+ "group": "記録と dry-run",
+ "required": "境界の前の行を落とす",
+ "about": "境界の直前の stderr の 1 行(上書きの承認の行)を書かずに、境界へ進む",
+ "file": "native/crates/cli/src/commands/review_agent/record.rs",
+ "function": "head(上書きの NOTE)",
+ "old": "    if !args.command.is_empty() {",
+ "new": "    if !args.command.is_empty() && args.dry_run {"
+}

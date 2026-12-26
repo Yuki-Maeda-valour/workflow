@@ -1,0 +1,10 @@
+{
+ "name": "f-time-zero",
+ "group": "時間",
+ "required": null,
+ "about": "0 を正の数として通す",
+ "file": "native/crates/cli/src/commands/review_agent/args.rs",
+ "function": "check",
+ "old": "            Some(number) => number > 0,",
+ "new": "            Some(number) => number >= 0,"
+}

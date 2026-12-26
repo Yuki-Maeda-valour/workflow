@@ -1,0 +1,10 @@
+{
+ "name": "a-pin-base-cwd",
+ "group": "--log-file",
+ "required": "固定の基点に --cwd を足す",
+ "about": "空で渡す excl_cwd に、--cwd の実体を渡す",
+ "file": "native/crates/cli/src/commands/review_agent/mod.rs",
+ "function": "run(log_place::open の呼び出し)",
+ "old": "    log_place::open(shell, context)?;",
+ "new": "    let cwd = shell.world.args.cwd.clone();\n    context.excl_cwd = state::real_dir(shell, &cwd).unwrap_or_default();\n    log_place::open(shell, context)?;"
+}

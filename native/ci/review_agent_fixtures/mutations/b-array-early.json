@@ -1,0 +1,10 @@
+{
+ "name": "b-array-early",
+ "group": "子の環境",
+ "required": "配列になる前の変数を落とす",
+ "about": "時点を見ずに、最初の道具の起動から外す",
+ "file": "native/crates/cli/src/commands/review_agent/mod.rs",
+ "function": "World::new",
+ "old": "            arrays: Vec::new(),",
+ "new": "            arrays: vec![\"ln_out\", \"bc_words\"],"
+}

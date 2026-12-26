@@ -1,0 +1,10 @@
+{
+ "name": "d-window-original",
+ "group": "プロンプトの組み立て",
+ "required": null,
+ "about": "本文の窓の値を、逆斜線をまたぐ字の直し(wide::rearranged)を通さず、いつも元の値にする",
+ "file": "native/crates/cli/src/commands/review_agent/prompt.rs",
+ "function": "assemble",
+ "old": "wide::rearranged(text, &tail).filter(|_| known)",
+ "new": "wide::rearranged(text, &tail).filter(|_| known && false)"
+}

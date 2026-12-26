@@ -1,0 +1,10 @@
+{
+ "name": "f-iso-log",
+ "group": "ISO-8859 系の失敗",
+ "required": null,
+ "about": "終了値 20 でなく、旧版の ISO-8859 の側の 1 で終わる",
+ "file": "native/crates/cli/src/commands/review_agent/prompt.rs",
+ "function": "read_prompt",
+ "old": "    shell.after(site, status == 0, status)?;",
+ "new": "    if status != 0\n        && !matches!(shell.world.bash_codeset.as_ref().map(BashText::codeset), Ok(super::bash_text::BashCodeset::Utf8 | super::bash_text::BashCodeset::Ascii | super::bash_text::BashCodeset::EucJp))\n    {\n        return Err(super::shell::Exit::Code(1));\n    }\n    shell.after(site, status == 0, status)?;"
+}

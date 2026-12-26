@@ -1,0 +1,10 @@
+{
+ "name": "b-read-cut-end",
+ "group": "値の読み方",
+ "required": "切れた字で終わる値を通す",
+ "about": "終了値 1 を捨てて、分けた語で進む",
+ "file": "native/crates/cli/src/commands/review_agent/state.rs",
+ "function": "read_tokens",
+ "old": "    shell.after(site, read.status == 0, i32::from(read.status))?;",
+ "new": "    let _ = site;"
+}

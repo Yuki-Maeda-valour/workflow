@@ -298,6 +298,101 @@ class CompareTest(unittest.TestCase):
         self.assertTrue(self.compare(c, side(2, stderr=usage[:-1]), side(2, stderr=usage[:-1])))
 
 
+class AdmittedTest(unittest.TestCase):
+    """足りない地域設定での認めた差(管理担当の決定 2026-12-26)が、決まった行と件より広がらないこと。"""
+
+    setUp, compare = CompareTest.setUp, CompareTest.compare
+
+    def named(self, name):
+        group, _, label = name.partition('/')
+        return case(group=group, label=label)
+
+    def same(self, name, old, rust):
+        return self.compare(self.named(name), side(6, stderr=old), side(6, stderr=rust))
+
+    def test_only_the_warning_lines_are_left_out(self):
+        rest = b'NOTE: a\nERROR [log] x\n'
+        for name, value in list(check.warned_cases().items())[:3] + [(check.PAIR_WARNED + 'rmの失敗]', 'zh_CN.foo')]:
+            word = value.encode()
+            first = b'bash: warning: setlocale: LC_ALL: cannot change locale (' + word + b')\n'
+            later = OLD_PATH + b': line 354: warning: setlocale: LC_ALL: cannot change locale (' + word + b')\n'
+            old = first + b'NOTE: a\n' + later + b'ERROR [log] x\n'
+            self.assertEqual(self.same(name, old, rest), [], name)
+            # ほかの行・ほかの名前・ほかの変数・ほかの字面の警告は、そのまま比べる。
+            for wrong in (old + b'x\n', old.replace(b'NOTE: a', b'NOTE: b'), old + first.replace(word, b'zh_CN.other'),
+                          old + later.replace(b'LC_ALL', b'LC_CTYPE'), old + first[:-1] + b' x\n'):
+                self.assertTrue(self.same(name, wrong, rest), wrong)
+            # Rust にも警告が在る・旧版に警告が無い・先頭でないときは、認めた形でない。
+            for left, right in ((old, first + rest), (rest, rest), (b'NOTE: a\n' + later + b'ERROR [log] x\n', rest)):
+                self.assertTrue(any('認めた差の形でない' in found for found in self.same(name, left, right)), left)
+            # 終了値・標準出力・木は、今までどおり比べる。
+            c = self.named(name)
+            self.assertTrue(self.compare(c, side(6, stderr=old), side(5, stderr=rest)))
+            self.assertTrue(self.compare(c, side(6, stderr=old), side(6, stdout=b'x', stderr=rest)))
+            self.assertTrue(self.compare(c, side(6, stderr=old), side(6, stderr=rest, tree={'work': ('directory', 0o700, None)})))
+        # 一覧の外の件では、警告の行を外さない。
+        first = b'bash: warning: setlocale: LC_ALL: cannot change locale (zh_CN.foo)\n'
+        for name in ('地域設定/x', '引数/フォルダ[LC_ALL=zh_CN.foo]', '地域設定/置き場2つ LC_TIME=zh_CN.foo[mktempの失敗]'):
+            self.assertTrue(self.same(name, first + rest, rest), name)
+
+    def test_only_the_tool_line_is_translated(self):
+        english = (b"mktemp: failed to create directory via template '/t/tmp.XXXXXXXXXX': Permission denied\n", b"rm: cannot remove '/t/a': Permission denied\n",
+                   b"wc: 'standard input': Is a directory\n")
+        japanese = ('mktemp: テンプレート `/t/tmp.XXXXXXXXXX\' からディレクトリを作成できません: 許可がありません\n'.encode(),
+                    "rm: '/t/a' を削除できません: 許可がありません\n".encode(), 'wc: 標準入力: ディレクトリです\n'.encode())
+        for name in check.PAIR_ENGLISH:
+            for one, other in zip(english, japanese):
+                self.assertEqual(self.same(name, b'NOTE: a\n' + one, b'NOTE: a\n' + other), [], name)
+                for old, rust in ((b'NOTE: b\n' + one, b'NOTE: a\n' + other), (one, other + b'x\n'), (one.replace(b'/t/', b'/u/').replace(b'Is a', b'Is x'), other),
+                                  (one * 2, other * 2), (other, other), (one, one), (b'x' + one, b'x' + other)):
+                    self.assertTrue(self.same(name, old, rust), (name, old))
+        self.assertTrue(self.compare(self.named(name), side(6, stderr=one), side(5, stderr=other)))
+        # 名前の 8 進の字は、元のバイトへ戻す。
+        self.assertEqual(check.in_japanese(b"rm: cannot remove '/t/\\343\\201\\202': Permission denied\n", []),
+                         "rm: '/t/あ' を削除できません: 許可がありません\n".encode())
+        # 差の無い LC_TIME の件と、一覧の外の件では、日本語にしない。
+        for name in ('地域設定/置き場2つ LC_TIME=zh_CN.CP936[rmの失敗]', '地域設定/置き場2つ LC_TIME=zh_CN[rmの失敗]', '地域設定/x', check.PAIR_WARNED + 'rmの失敗]'):
+            self.assertTrue(self.same(name, english[1], japanese[1]), name)
+
+    def test_only_one_cd_line_changes_its_quotes(self):
+        first = b'bash: warning: setlocale: LC_ALL: cannot change locale (zh_CN.foo)\n'
+        old, new = check.QUOTED_NAME
+        name = check.PAIR_QUOTED
+        self.assertEqual(self.same(name, first + old, new), [])
+        for left, right in ((first + new, new), (first + old * 2, new * 2), (first + old.replace(b'868', b'867'), new), (first + old, new + b'x\n')):
+            self.assertTrue(self.same(name, left, right), left)
+        self.assertTrue(self.same(check.PAIR_WARNED + 'rmの失敗]', first + old, new))
+
+    def test_the_names_and_numbers_are_fixed(self):
+        names = [c.name for c in check.all_cases('full')]
+        check.check_admitted(names)
+        for gone in (next(iter(check.warned_cases())), check.PAIR_ENGLISH[0], check.PAIR_QUOTED, check.PAIR_WARNED + 'rmの失敗]'):
+            with self.subTest(gone), self.assertRaises(AssertionError):
+                check.check_admitted([name for name in names if name != gone])
+        with self.assertRaises(AssertionError):
+            check.check_admitted([*names, check.PAIR_WARNED + '足した件]'])
+        for key, value in (('WARNED_NAMES', (*check.WARNED_NAMES, 'zh_CN.bar')), ('PAIR_ENGLISH', check.PAIR_ENGLISH[1:])):
+            with self.subTest(key), mock.patch.object(check, key, value), self.assertRaises(AssertionError):
+                check.check_admitted(names)
+
+    def test_every_count_mismatch_is_in_the_cases(self):
+        names = {c.name for c in check.all_cases('full')}
+        data = check.count_data()
+        self.assertEqual({category for _, _, category, _, _ in data}, set(check.COUNT_KINDS))
+        self.assertEqual(len({name for name, *_ in data}), len(data))
+        for name, *_ in data:
+            self.assertIn(f'地域設定/フォルダ[LC_ALL={name}]', names)
+            self.assertIn(f'地域設定/フォルダ[LC_ALL={name} LC_CTYPE=C]', names)
+
+    def test_launches_of_folder_locales_are_listed(self):
+        # 道具を起動する件の一覧は、ケースにある名前だけで、その件だけが道具の起動を旧版と比べる。
+        labels = json.loads(check.FOLDER_LAUNCHES.read_text(encoding='utf-8'))['labels']
+        folder = {c.label: c.eucjp for c in check.all_cases('full') if c.label.startswith('フォルダ[')}
+        self.assertEqual(len(labels), len(set(labels)))
+        self.assertEqual({f'フォルダ[{label}]' for label in labels}, {label for label, launched in folder.items() if launched})
+        self.assertFalse(all(folder.values()))
+
+
 class MaskTest(unittest.TestCase):
     """保護領域の名前とログの実行日時の伏せ方(形・範囲・1 つに揃うこと)と、木の取り方。"""
 

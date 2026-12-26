@@ -1,0 +1,186 @@
+{
+ "full": {
+  "起動": {
+   "count": 96,
+   "sha256": "dd8d280942574c0ebbea344cba9f03c0bb906586c20c72d81a54ac05fe46e6f1"
+  },
+  "引数": {
+   "count": 87,
+   "sha256": "758fdc4bfe7642119cdb1af6fcc3a57f5b5d7c7f1b45bbec08084fac54c000f5"
+  },
+  "ランナーとモデル": {
+   "count": 84,
+   "sha256": "7a6b85783b1f7eb3871a96f1c1d3ba153df70ee619f92ed731e00e81904134df"
+  },
+  "上書き": {
+   "count": 58,
+   "sha256": "2060ce5917dd7e4407a77ca050bad5e321c4f9cc4c4b3028e03c0d8e08ee04a0"
+  },
+  "値の読み方": {
+   "count": 1830,
+   "sha256": "185e9a1824b35aa44fff976e1c0e60e0d5dab2017aa765398563aee68c71e7e1"
+  },
+  "語の引用": {
+   "count": 219,
+   "sha256": "17c5e64382532ed1efd537d6eb14976b76f9026de4fe2e0d716ed50e75e3c39b"
+  },
+  "プロンプトのファイルと --cwd": {
+   "count": 124,
+   "sha256": "c6324282c265f9575ade279769dcf467246a168f86d47770b84e8f68b373a629"
+  },
+  "時間": {
+   "count": 45,
+   "sha256": "22e94e83a3b1ae87988b9c8a20cec6f1cf8d89cd2f3a27e348d05282f435e0bd"
+  },
+  "--log-file": {
+   "count": 167,
+   "sha256": "cdd3985a8329d8121e2a622d6d9bfe11e9e2ed4ddf12a5c75fd91d8a5402f253"
+  },
+  "既定名のログ": {
+   "count": 75,
+   "sha256": "d3e1741a60cd71afb7228f05be2d9022cb184bb2c1d08c9ba6d58ea7a456a08a"
+  },
+  "記録と dry-run": {
+   "count": 90,
+   "sha256": "799bdbca18d56296e96ca11d68db503110b7445e611fb5d5c76d58cd4415a054"
+  },
+  "プロンプトの組み立て": {
+   "count": 1047,
+   "sha256": "e83707776660d26e2aba914999eeb73f624279d3c8efa7cd7982430b4154576e"
+  },
+  "判定 1": {
+   "count": 208,
+   "sha256": "688cb40220a4230d60251d826a27df8c80fbfcb03f7c9de3892cdc088afb7e59"
+  },
+  "判定 2": {
+   "count": 141,
+   "sha256": "fc64aa544ee96f3fd00382f4ea2103bcc2ac37f643712c43c7bd6adc783318ff"
+  },
+  "判定 3": {
+   "count": 117,
+   "sha256": "dce61f0c9f761389ebfb684e289118e2cde8f050a2a7eb165f7418f7c52ca6b2"
+  },
+  "差し替え": {
+   "count": 162,
+   "sha256": "f07a9695df6cd8e60700437ab3b075e57a14a265edd62f3cf37cab31d4101c2b"
+  },
+  "中止の信号": {
+   "count": 176,
+   "sha256": "de13a3af7a2370c3bcdde216d8c3edd74912ec3967b7bfbb2da69b094d2521c0"
+  },
+  "書き込みの故障": {
+   "count": 271,
+   "sha256": "9af126cc569499fb145e464b115c334bd792581800c4efd05b5e013043214cf2"
+  },
+  "地域設定": {
+   "count": 544,
+   "sha256": "2bfc528b775dfd4d4c2917146a88b55d95b0472f5410d2e017d041816c7802e3"
+  },
+  "文字コードの決め方": {
+   "count": 577,
+   "sha256": "35c4de3fdb2431b315489a827114c6c1f390e57a66990bc0cbb4226eb535f3a3"
+  },
+  "動かさない文字コード": {
+   "count": 126,
+   "sha256": "2cb8905626bd43f935dff99492d6c4673f4fa5d9ea3181489d7e84c7464877f9"
+  },
+  "ISO-8859 系の失敗": {
+   "count": 72,
+   "sha256": "415b094c2c67b1f00cd4805e0ccb20ccc2b28601ce85d6faf010522038ad03e9"
+  },
+  "子の環境": {
+   "count": 61,
+   "sha256": "2f61e98d218f3453838cb71798d7ff921853d5b1bda519a81fa2be1bffdbfcc7"
+  }
+ },
+ "mac": {
+  "起動": {
+   "count": 31,
+   "sha256": "2999d6a6f87ef9551b3c164673248dc268099ad340967a7f1919cf911f74f176"
+  },
+  "引数": {
+   "count": 87,
+   "sha256": "758fdc4bfe7642119cdb1af6fcc3a57f5b5d7c7f1b45bbec08084fac54c000f5"
+  },
+  "ランナーとモデル": {
+   "count": 84,
+   "sha256": "7a6b85783b1f7eb3871a96f1c1d3ba153df70ee619f92ed731e00e81904134df"
+  },
+  "上書き": {
+   "count": 58,
+   "sha256": "2060ce5917dd7e4407a77ca050bad5e321c4f9cc4c4b3028e03c0d8e08ee04a0"
+  },
+  "値の読み方": {
+   "count": 1060,
+   "sha256": "e881d6a1e34d3ac6bf452b0b428df0740d12db06b96ed44730c19b828dd8473f"
+  },
+  "語の引用": {
+   "count": 219,
+   "sha256": "17c5e64382532ed1efd537d6eb14976b76f9026de4fe2e0d716ed50e75e3c39b"
+  },
+  "プロンプトのファイルと --cwd": {
+   "count": 86,
+   "sha256": "7c0f923dc4f882439f8dc3a3758a11626877f2407d18cc15eadd7a3465b57943"
+  },
+  "時間": {
+   "count": 38,
+   "sha256": "d803109186cc71df26c77eabc32c3c9d65d37ad7c615d71869eacd7d4e62eae9"
+  },
+  "--log-file": {
+   "count": 110,
+   "sha256": "4d82b54e52b74d91e199a6589b962cd4f073fd1dcacc7cfc491b6fddb1566343"
+  },
+  "既定名のログ": {
+   "count": 74,
+   "sha256": "b59ad805564022c59fa095d2be3426198c532820eba02fc0128b9a745c81e8c4"
+  },
+  "記録と dry-run": {
+   "count": 61,
+   "sha256": "b680d253287f77acd25b466861ec4457ed61bc4aa127539ba06db32f3b55092e"
+  },
+  "プロンプトの組み立て": {
+   "count": 1047,
+   "sha256": "e83707776660d26e2aba914999eeb73f624279d3c8efa7cd7982430b4154576e"
+  },
+  "判定 1": {
+   "count": 198,
+   "sha256": "7d3e1c5299e4e6149f7fdf018d3cf0d328335502d322712d7a2923b301745c45"
+  },
+  "判定 2": {
+   "count": 119,
+   "sha256": "d85eb073a157e7af8cf844435fbf119119beb57c256520e6c164aaa27fb55e9a"
+  },
+  "判定 3": {
+   "count": 117,
+   "sha256": "dce61f0c9f761389ebfb684e289118e2cde8f050a2a7eb165f7418f7c52ca6b2"
+  },
+  "差し替え": {
+   "count": 127,
+   "sha256": "0f69ec3f2639f8b3ec86174e2373e41a55e6f1ca985eea7cf2ba28f5539bca78"
+  },
+  "中止の信号": {
+   "count": 131,
+   "sha256": "bbc6a7b000d102aacd40bda49646d6f3fad04bef94543fff095d1e8d25a3953b"
+  },
+  "書き込みの故障": {
+   "count": 79,
+   "sha256": "6f5eff53db08fe02d17eba7a6ad9352265aab7af6fc3f55b7731e8faba7d0670"
+  },
+  "地域設定": {
+   "count": 232,
+   "sha256": "597a52afbaf44a82f438ee3c7c1a0f72d8e5702a61ba60735e85b5813dc3602b"
+  },
+  "文字コードの決め方": {
+   "count": 543,
+   "sha256": "007feaa7c56c920ca7e4bf67aaf8e96ff3f614413905f87a574415c23164836a"
+  },
+  "動かさない文字コード": {
+   "count": 10,
+   "sha256": "0ca857e5f1fed26c88daf453f875b198e066d4d89d9da96fa2250620a9d8e1ef"
+  },
+  "ISO-8859 系の失敗": {
+   "count": 4,
+   "sha256": "6182c06c9f9e20113911691fe588385da7f45a4e8bd493570d14fc6df2364c4f"
+  }
+ }
+}
