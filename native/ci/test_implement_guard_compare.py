@@ -220,6 +220,94 @@ class SignalTests(unittest.TestCase):
                     self.assertTrue(self.problems(*self.pair(sub, not ignored), sub, ignored))
 
 
+    def test_only_the_old_reader_is_waited_for(self):
+        """旧版には落ち着いてから、Rust には止めた直後に送る。"""
+        order = []
+        real = dict(raw(False), seq=1)
+
+        def once(_world, _watch, _record, legacy, _sub, _env, during=None, **_kw):
+            if during is not None:
+                order.append('旧版' if legacy else 'Rust')
+                during(types.SimpleNamespace(pid=77))
+            return read(20, b'', b'', [launch()], records=[real])
+        case = C.Signals('清潔', 'config-check', C.signal.SIGINT, 1)
+        with mock.patch.object(C, 'prepare', return_value=(None, [None, None], {})), mock.patch.object(C, 'read_once', side_effect=once), \
+                mock.patch.object(C, 'surroundings', return_value=({}, set())), \
+                mock.patch.object(C.T.support_proc, 'wait_state', return_value=(False, 'S')), \
+                mock.patch.object(C.T, 'wait_settled', side_effect=lambda _pid: order.append('待つ')), \
+                mock.patch.object(C.os, 'kill', side_effect=lambda *_: order.append('送る')):
+            C.run_signals(case, None, mock.Mock(), C.Outcome())
+        self.assertEqual(order, ['Rust', '送る', '旧版', '待つ', '送る'])
+
+
+class SystemGitTests(unittest.TestCase):
+    """標準の git の件: 期待は版だけで分け、どちらの道でも数を固定する。"""
+
+    def run_with(self, version, refuse=None, count=2, code=0):
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / 'git'
+            path.write_text(f'#!/bin/sh\necho "{version}"\nexit {code}\n')
+            path.chmod(0o755)
+            outcome, seen = C.Outcome(), []
+
+            def self_case(_root, outcome, name, _build, _change, extra, wants, system_git=''):
+                seen.append((extra, wants, system_git == str(path)))
+                outcome.cases += count
+
+            def refused(_root, outcome, _git, legacy):
+                seen.append(('止まる', legacy))
+                if refuse:
+                    raise refuse
+                outcome.cases += 1
+            with mock.patch.object(C, 'self_case', side_effect=self_case), mock.patch.object(C, 'check_refused', side_effect=refused), \
+                    mock.patch('builtins.print') as shown:
+                C.run_system_git(temp, outcome, str(path))
+            self.assertIn(version, shown.call_args_list[0].args[0])
+            return outcome, seen
+
+    def test_the_version_selects_the_way(self):
+        new = [({}, C.SELF_SAME, True), ({}, C.SELF_CONFIG, True)]
+        without = {'GIT_CONFIG_NOSYSTEM': '1'}
+        old = [('止まる', False), (without, C.SELF_SAME, True), (without, C.SELF_CONFIG, True)]
+        for version, want in (('git version 2.42.0', new), ('git version 2.55.0', new), ('git version 3.0.1', new),
+                              ('git version 2.41.9', old), ('git version 2.39.5 (Apple Git-154)', old)):
+            with self.subTest(version=version):
+                outcome, seen = self.run_with(version)
+                self.assertEqual((seen, outcome.cases, outcome.failures), (want, 4 if want is new else 5, []))
+
+    def test_an_unreadable_version_is_a_failure(self):
+        for version, code in (('xcrun: error', 0), ('git version 2.55.0', 1), ('', 0)):
+            with self.subTest(version=version, code=code), self.assertRaises(C.Mismatch):
+                self.run_with(version, code=code)
+
+    def test_missing_checks_and_a_wrong_stop_are_failures(self):
+        for version in ('git version 2.55.0', 'git version 2.39.5'):
+            self.assertTrue(self.run_with(version, count=1)[0].failures)
+        with self.assertRaises(C.Mismatch):
+            self.run_with('git version 2.39.5', refuse=C.Mismatch('古いのに止まらない'))
+
+    def test_the_stop_is_compared_in_full(self):
+        want = C.fixed_json('old_git.json')['take']
+        self.assertEqual((want['code'], want['left']), (20, []))
+        changes = {'code': 0, 'stdout': 'x', 'stderr': want['stderr'][:-1], 'left': ['guard-aaaaaa']}
+        for key in (None, *changes):
+            have = dict(want, **({key: changes[key]} if key else {}))
+            outcome = C.Outcome()
+            with self.subTest(key=key), mock.patch.object(C, 'refused_take', return_value=have):
+                if key is None:
+                    C.check_refused('', outcome, '', False)
+                    self.assertEqual(outcome.cases, 1)
+                else:
+                    with self.assertRaisesRegex(C.Mismatch, '固定期待と違う'):
+                        C.check_refused('', outcome, '', False)
+
+    def test_the_failure_is_readable_and_whole(self):
+        text = '設定の出典\n' * 200
+        shown = C.readable(text.encode() + b'\xff')
+        self.assertEqual(shown.count('設定の出典'), 200)
+        self.assertIn('\\xff', shown)
+
+
 class ExpectedTests(unittest.TestCase):
     """judge_expected: 旧版の無い Mac の件の照らし。"""
 

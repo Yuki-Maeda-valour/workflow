@@ -4223,6 +4223,7 @@ for scope in ("full", "mac", "signed"):
             C, run_self_tests=own, check_fixed_counts=fixed, run_all=every, fixed_json=mock.Mock(return_value={}),
             full_cases=mock.Mock(return_value=[]), group_reftable=mock.Mock(return_value=[]),
             git_version=mock.Mock(return_value=(2, 43)), run_mac_fixed=filled(C.FIXED_COUNT), run_mac=filled(C.SELF_COUNT),
+            run_system_git=filled(C.SYSTEM_COUNT_NEW), run_old_git=filled(C.SYSTEM_COUNT_OLD), run_old_git_legacy=filled(1),
             run_closed_fds=filled(2 * len(C.CLOSED_SETS) * len(C.CLOSED_SCENARIOS)),
             run_selftests=filled(len(C.SELFTEST_IDS)), run_signed=filled(C.SIGNED_COUNT)), \\
             mock.patch.multiple(C.A, work_root=mock.Mock(return_value=root), Tools=mock.DEFAULT,

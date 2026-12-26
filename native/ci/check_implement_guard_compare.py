@@ -165,10 +165,16 @@ def take(world, watch, legacy, env):
     """1 回の take を記録にする。"""
     run = T.run_take(world, legacy, watch, env_entries=env)
     if run.result.code != 0 or not run.state:
-        raise Mismatch(f'{"旧版" if legacy else "Rust"}の take が失敗した({run.result.code}): {run.result.stderr[:300]!r}')
+        raise Mismatch(f'{"旧版" if legacy else "Rust"}の take が失敗した({run.result.code}): {readable(run.result.stderr)}')
     fields = T.stdout_fields(run.result)
     return Record('O' if legacy else 'R', run.state, fields[b'MANIFEST_SHA256'].decode(),
                   fields[b'SNAPSHOT_SHA256'].decode()), run
+
+
+def readable(data):
+    """失敗の文に入れる出力。文字として読める形で、切らずに出す(文字でないバイトは \\x.. で書く)。"""
+    text = data.decode('utf-8', 'backslashreplace') if isinstance(data, bytes) else str(data)
+    return '\n    | ' + text.rstrip('\n').replace('\n', '\n    | ') if text else '(空)'
 
 
 def reseal(record):
@@ -1566,6 +1572,8 @@ def run_signals(case, base, watch, outcome):
         def during(process):
             try:
                 watch.git.wait_stopped(number, timeout=60)
+                if legacy:      # Rust には待たずに送る(どの時点で受けても 20 で終わること)
+                    T.wait_settled(process.pid)
                 os.kill(process.pid, case.sig)
                 died[0], _ = T.support_proc.wait_state(process.pid, lambda s: s in T.support_proc.DEAD_STATES, 0.2)
             finally:
@@ -1575,7 +1583,7 @@ def run_signals(case, base, watch, outcome):
         stopped = next((r for r in run.records if r['seq'] == number), None)
         if stopped is None or not isolated(stopped):
             raise Mismatch(f'{number} 番目の起動が、隔離した git でない')
-        if died[0] and not T.writes_to_fifo(stopped):
+        if died[0] and (legacy or not T.writes_to_fifo(stopped)):
             raise Mismatch(f'{number} 番目: 解放の前に終わった(罠を後へ延ばさなかった)')
         return run
     # 無視した起動は、最後の地点だけで確かめる(どの地点でも、罠を置けないことは同じ)
@@ -1740,7 +1748,8 @@ def run_mac_fixed(root, outcome, legacy):
         for sub in SUBS:
             want, have = fixed.get(name, {}).get(sub), now.get(name, {}).get(sub)
             if want is None or want != have:
-                outcome.failures.append(f'J Mac/{name} の {sub}({"旧版" if legacy else "Rust"}): 固定期待 {want} / 今 {have}')
+                outcome.failures.append(f'J Mac/{name} の {sub}({"旧版" if legacy else "Rust"}):\n  固定期待 '
+                                        f'{json.dumps(want, ensure_ascii=False)}\n  今 {json.dumps(have, ensure_ascii=False)}')
             else:
                 outcome.cases += 1
                 outcome.reads += 1
@@ -1751,18 +1760,18 @@ def judge_expected(read, sub, code, reason, launches, observed=True):
     照合の失敗は GIT_SKIPPED の値も照らす。observed が偽なら、観測器を通していないので起動の数は見ない。"""
     fields = fields_of(read.result)
     if read.result.code != code or fields.get(b'REASON', b'').decode() != reason:
-        raise Mismatch(f'{sub}: 終了値 {read.result.code}・{read.result.stdout!r}・{read.result.stderr[:300]!r}')
+        raise Mismatch(f'{sub}: 終了値 {read.result.code}・stdout {readable(read.result.stdout)}\n  stderr {readable(read.result.stderr)}')
     if code == 0 and read.result.stdout != b'CONFIG=same\nGIT_SKIPPED=no\n':
-        raise Mismatch(f'{sub}: 同じときの stdout が違う: {read.result.stdout!r}')
+        raise Mismatch(f'{sub}: 同じときの stdout が違う: {readable(read.result.stdout)}')
     if code == 33 and fields.get(b'GIT_SKIPPED') != (b'no' if launches else b'yes'):
-        raise Mismatch(f'{sub}: GIT_SKIPPED が違う: {read.result.stdout!r}')
+        raise Mismatch(f'{sub}: GIT_SKIPPED が違う: {readable(read.result.stdout)}')
     if code == BOUNDARY:
         without_boundary(read.result.stderr)
         if read.result.stdout:
-            raise Mismatch(f'{sub}: 境界で stdout に書いた: {read.result.stdout!r}')
+            raise Mismatch(f'{sub}: 境界で stdout に書いた: {readable(read.result.stdout)}')
     elif code == 0 and read.result.stderr or code == 33 and not re.fullmatch(
             rb'ERROR \[' + reason.encode() + rb'\] [^\n]+\n', read.result.stderr):
-        raise Mismatch(f'{sub}: stderr が違う: {read.result.stderr[:300]!r}')
+        raise Mismatch(f'{sub}: stderr が違う: {readable(read.result.stderr)}')
     if observed and bool(read.records) != launches:
         raise Mismatch(f'{sub}: git の起動が {len(read.records)} 回')
     if not all(isolated(r) for r in read.records) or read.copies:
@@ -1807,7 +1816,7 @@ SELF_CASES = (
 )
 
 
-def self_case(root, outcome, name, build, change, extra, wants, system_git=False):
+def self_case(root, outcome, name, build, change, extra, wants, system_git=''):
     """Rust の take の記録を、Rust の config-check と compare で読む。"""
     base = Path(root) / f'self-{next_number():04d}'
     base.mkdir(parents=True)
@@ -1815,7 +1824,7 @@ def self_case(root, outcome, name, build, change, extra, wants, system_git=False
         watch = Watch(base / 'watch')
         world = build(base / 'w')
         if system_git:      # 標準の git を PATH の先頭に置く(take と 1 回目の読み手は観測器を通さない)
-            world.path_prefix = ['/usr/bin']
+            world.path_prefix = [os.path.dirname(system_git)]
         else:
             world.path_prefix = watch.path + world.path_prefix
         env = T.side_env(world, extra)
@@ -1826,10 +1835,10 @@ def self_case(root, outcome, name, build, change, extra, wants, system_git=False
             try:
                 expect_read(world, watch, record, sub, env, code, reason, launches, observed=not system_git)
                 if system_git:      # 同じ git を観測器を通してもう 1 回読み、起動の有無も確かめる
-                    through = Watch(base / f'watch-{sub}', git='/usr/bin/git')
-                    world.path_prefix = [*through.path, '/usr/bin']
+                    through = Watch(base / f'watch-{sub}', git=system_git)
+                    world.path_prefix = [*through.path, os.path.dirname(system_git)]
                     expect_read(world, through, record, sub, T.side_env(world, extra), code, reason, launches)
-                    world.path_prefix = ['/usr/bin']
+                    world.path_prefix = [os.path.dirname(system_git)]
                 outcome.cases += 1
             except Mismatch as error:
                 outcome.failures.append(f'J Mac/{name}: {error}')
@@ -1843,14 +1852,100 @@ def self_case(root, outcome, name, build, change, extra, wants, system_git=False
 def run_mac(root, outcome):
     for case in SELF_CASES:
         self_case(root, outcome, *case)
-    self_case(root, outcome, '/usr/bin/git', layout_mac, None, {}, SELF_SAME, system_git=True)
-    self_case(root, outcome, '/usr/bin/git で設定の違い', layout_mac, append('repo/.git/config', CONFIG_ADD), {},
-              SELF_CONFIG, system_git=True)
 
 
-SELF_COUNT = 2 * (len(SELF_CASES) + 2)
+SELF_COUNT = 2 * len(SELF_CASES)
+
+# ---- 標準の git(Mac の /usr/bin/git は Xcode の版で、道具の要件の下限より古いことがある) ----
+
+SYSTEM_GIT = '/usr/bin/git'
+SYSTEM_GIT_NEEDED = (2, 42)         # plugins/dev-workflow/hooks/tool-requirements.tsv の git の下限
+OLD_GIT_LINE = 'git version 2.39.5 (Apple Git-154)'
+# `git var GIT_CONFIG_SYSTEM` を知らない古い git のまね。版の表示と、その 1 つの失敗だけを変える
+OLD_GIT = f"""#!/bin/sh
+case " $* " in
+  *" var GIT_CONFIG_SYSTEM ") echo "usage: git var (-l | <variable>)" >&2; exit 129 ;;
+  *" --version "|*" version ") echo "{OLD_GIT_LINE}"; exit 0 ;;
+esac
+exec "{{real}}" "$@"
+"""
+SYSTEM_CASES = (('', None, SELF_SAME), (' で設定の違い', append('repo/.git/config', CONFIG_ADD), SELF_CONFIG))
+SYSTEM_COUNT_NEW = 2 * len(SYSTEM_CASES)
+SYSTEM_COUNT_OLD = 1 + SYSTEM_COUNT_NEW
+
+
+def write_old_git(directory):
+    path = Path(directory) / 'git'
+    path.parent.mkdir(parents=True)
+    path.write_text(OLD_GIT.format(real=OBS.real_tool('git')))
+    path.chmod(0o755)
+    return str(path)
+
+
+def system_git_version(path):
+    """(出した 1 行, (版の 1 つ目, 2 つ目))。読めなければ不合格(どちらの期待で見るかを、take の成否では選ばない)。"""
+    done = subprocess.run([path, '--version'], capture_output=True, stdin=subprocess.DEVNULL, timeout=120)
+    found = re.match(rb'git version (\d+)\.(\d+)', done.stdout)
+    if done.returncode != 0 or found is None:
+        raise Mismatch(f'{path} の版を読めない(終了値 {done.returncode}): {readable(done.stdout)}\n  {readable(done.stderr)}')
+    return done.stdout.decode('utf-8', 'backslashreplace').strip(), (int(found.group(1)), int(found.group(2)))
+
+
+def refused_take(root, system_git, legacy):
+    """古い git での take の結果。記録と印を残さないことも、置き場に残った名前で見る。"""
+    base = Path(root) / f'refused-{next_number():04d}'
+    base.mkdir(parents=True)
+    try:
+        world = layout_mac(base / 'w')
+        world.path_prefix = [os.path.dirname(system_git)]
+        run = T.run_take(world, legacy, Watch(base / 'watch'), env_entries=T.side_env(world))
+        place = world.xdg / 'dev-workflow'
+
+        def text(data):
+            return data.replace(os.fsencode(str(world.base)), b'<base>').decode('utf-8', 'surrogateescape')
+        return {'code': run.result.code, 'stdout': text(run.result.stdout), 'stderr': text(run.result.stderr),
+                'left': sorted(os.listdir(place)) if place.exists() else []}
+    finally:
+        A.make_writable(base)
+        shutil.rmtree(base, ignore_errors=True)
+
+
+def check_refused(root, outcome, system_git, legacy):
+    want, have = fixed_json('old_git.json')['take'], refused_take(root, system_git, legacy)
+    if want != have:
+        raise Mismatch(f'古い git での {"旧版" if legacy else "Rust"} の take が固定期待と違う:\n  固定期待 '
+                       f'{json.dumps(want, ensure_ascii=False)}\n  今 {json.dumps(have, ensure_ascii=False)}')
+    outcome.cases += 1
+
+
+def run_system_git(root, outcome, system_git):
+    """標準の git で、Rust の take と読み手を確かめる。期待は git の版だけで分ける。"""
+    line, version = system_git_version(system_git)
+    old = version < SYSTEM_GIT_NEEDED
+    print(f'S3I-C: {system_git} の版: {line}({".".join(map(str, SYSTEM_GIT_NEEDED))} {"より古い" if old else "以上"})', flush=True)
+    extra = {}
+    if old:     # system 設定の場所を返せないので止まる。旧版の案内の「選べる実行条件 1」を付ければ流せる
+        check_refused(root, outcome, system_git, False)
+        extra = {'GIT_CONFIG_NOSYSTEM': '1'}
+    for label, change, wants in SYSTEM_CASES:
+        self_case(root, outcome, f'{system_git}{label}', layout_mac, change, extra, wants, system_git=system_git)
+    expected = SYSTEM_COUNT_OLD if old else SYSTEM_COUNT_NEW
+    if outcome.cases != expected and not outcome.failures:
+        outcome.failures.append(f'標準の git: 確かめた数が固定と違う: 固定 {expected} / 今 {outcome.cases}')
+
+
+def run_old_git(root, outcome):
+    """古い git のまねで、版が古いときの道を流す(標準の git が新しい機械でも、両方の道を確かめる)。"""
+    run_system_git(root, outcome, write_old_git(Path(root) / 'old-git'))
+
+
 FIXED_COUNT = 2 * len(MAC_CASES)
 SIGNED_COUNT = FIXED_COUNT + 2
+
+
+def run_old_git_legacy(root, outcome):
+    """固定期待 old_git.json が、今の旧版の結果と同じこと(基準の容器で流す)。"""
+    check_refused(root, outcome, write_old_git(Path(root) / 'old-git-legacy'), True)
 
 
 def run_signed(root, outcome):
@@ -1943,6 +2038,7 @@ FIXED_PINS = {
     'verdicts.json': '4a4dda51f7e910e3e64af31c59dcef67a7878c02691cf52af9706567c9e1df58',
     'closed_fds.json': '22cbd24fe518e9e756ad60c0a546ca01c7f616de5e803d4b505cd5e88c96efb4',
     'mac_fixed.json': '8e832f52a4a21851ada2bfe54e720fe0d42a25d94f6ae1c3a322ca32f4233568',
+    'old_git.json': 'e7a68030ccbfa4d941e57db3bf1f0188f6bbee95214dc40a95a4f38758776050',
     'selftest_allowed.json': '81f51b8471339f8198d103c83834b1566f8ac8ae4fe35cb77f870558ec0e262b',
 }
 
@@ -2101,6 +2197,8 @@ def main(argv=None):
         elif scope == 'mac':
             stage('J Mac(固定期待)', 'self', FIXED_COUNT, run_mac_fixed, False)
             stage('J Mac', 'self', SELF_COUNT, run_mac)
+            stage('J Mac(標準の git)', 'self', None, run_system_git, SYSTEM_GIT)
+            stage('J Mac(古い git のまね)', 'self', SYSTEM_COUNT_OLD, run_old_git)
             not_run.append('旧版との直接の比較(範囲 full。Mac には bash 4.0 以上が無い)')
         else:
             if T.BASH is None:
@@ -2125,6 +2223,9 @@ def main(argv=None):
                 write_json(out / 'verdicts.json', verdict_map(outcomes))
                 write_json(out / 'mac_fixed.json', {'about': '旧版の結果(基準の容器で書き出した。Mac では Rust の結果と'
                                                     '照らす)', 'cases': mac_results(root, True)})
+                write_json(out / 'old_git.json', {'about': '`git var GIT_CONFIG_SYSTEM` を知らない古い git での旧版の take の結果'
+                                                  '(基準の容器で書き出した)',
+                                                  'take': refused_take(root, write_old_git(Path(root) / 'old-git'), True)})
                 write_json(out / 'closed_fds.json', {'about': '08:55 の決定: 起動時に閉じた fd 0〜2 は、旧版と Rust の固定'
                                                      '期待をそれぞれ記録し、互いには比べない', 'cases': closed_fd_results(root)})
             else:
@@ -2134,6 +2235,9 @@ def main(argv=None):
                 stage('J Mac(旧版の固定期待)', 'self', FIXED_COUNT, run_mac_fixed, True)
                 stage('J Mac(固定期待)', 'self', FIXED_COUNT, run_mac_fixed, False)
                 stage('J Mac', 'self', SELF_COUNT, run_mac)
+                stage('J Mac(標準の git)', 'self', None, run_system_git, SYSTEM_GIT)
+                stage('J Mac(古い git のまね)', 'self', SYSTEM_COUNT_OLD, run_old_git)
+                stage('J 旧版(古い git のまね)', 'self', 1, run_old_git_legacy)
                 stage('旧 selftest', 'self', len(SELFTEST_IDS), run_selftests, args.jobs, SELFTEST_IDS, args.dump_selftest)
     finally:
         A.make_writable(root)

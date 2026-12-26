@@ -339,18 +339,13 @@ def scenario_worlds():
 
 
 def settled(pid, deadline):
-    """bash が子を待って止まった(wchan が pipe_read か do_wait で、2 回続けて同じ)。"""
-    last = None
-    while time.monotonic() < deadline:
-        try:
-            wchan = Path(f'/proc/{pid}/wchan').read_text().strip()
-        except OSError:
-            return False
-        if wchan in ('pipe_read', 'do_wait') and wchan == last:
-            return True
-        last = wchan
-        time.sleep(0.02)
-    return False
+    """bash が子を待って落ち着いた(比較器の信号の件と同じ見分け方。理由は take の wait_settled)。"""
+    take = take_module()
+    try:
+        take.wait_settled(pid, max(0, deadline - time.monotonic()))
+    except take.Mismatch:
+        return False
+    return True
 
 
 def run_old(world, argv, fakes, extra_env=None, during=None, timeout=60):
