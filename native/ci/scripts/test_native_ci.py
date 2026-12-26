@@ -4353,7 +4353,7 @@ class S2EConnectionTests(TempCase):
 
 
 class R4HConnectionTests(TempCase):
-    """R4H-1(#550)の検査入口 r4h_contract の CI への接続。比較は別のジョブ r4h・r4h-universal で流す
+    """R4H-1(#550)と R4H-2(#548)の検査入口 r4h_contract の CI への接続。比較は別のジョブ r4h・r4h-universal で流す
     (2026-11-12 12:59 の決定)。build に足したのは、example のビルドと単体検査だけ。比較は #516 の形で 1 回目のビルドだけ。"""
 
     UNIT = ["cargo", "test", "--locked", "-p", "dev-workflow-cli", "--example", "r4h_contract", "--", "--skip", "environment_guard::"]
@@ -4386,9 +4386,44 @@ class R4HConnectionTests(TempCase):
             with self.assertRaises(subprocess.CalledProcessError):
                 build.r4h_probe(fixture)
 
+    def test_probe_runs_the_r4h2_comparison_first_with_its_self_checks(self):
+        # R4H-2(#548)の比較を先に流し、次に R4H-1 の比較を流す。比較器自身の検査と固定の件数を省く引数は渡さない。
+        fixture = self.root / "r4h_contract"
+        first = [sys.executable, "-B", source_hash.ROOT / "native/ci/check_r4h2.py", "--fixture", fixture]
+        for system in ("Linux", "Darwin"):
+            with self.subTest(system=system), mock.patch.object(build.platform, "system", return_value=system), mock.patch.object(build, "run") as run:
+                build.r4h_probe(fixture)
+            self.assertEqual(len(run.call_args_list), 2)
+            self.assertEqual(run.call_args_list[0], mock.call(first, timeout=build.R4H2_TIMEOUT))
+            self.assertEqual(run.call_args_list[1].args[0][2], source_hash.ROOT / "native/ci/check_r4h.py")
+
+    def test_either_comparison_failure_is_fatal(self):
+        fixture = self.root / "r4h_contract"
+        for failing in ("check_r4h2.py", "check_r4h.py"):
+            for error in (subprocess.CalledProcessError(1, failing), subprocess.TimeoutExpired(failing, 1)):
+                started = []
+
+                def run(args, **kwargs):
+                    started.append(Path(args[2]).name)
+                    if started[-1] == failing:
+                        raise error
+                with self.subTest(failing=failing, error=error), mock.patch.object(build, "run", side_effect=run), self.assertRaises(type(error)):
+                    build.r4h_probe(fixture)
+                self.assertEqual(started, ["check_r4h2.py", "check_r4h.py"][:1 if failing == "check_r4h2.py" else 2])
+
+    def test_r4h2_comparator_keeps_its_deadline_self_checks_and_ending(self):
+        source = (source_hash.ROOT / "native/ci/check_r4h2.py").read_text(encoding="utf-8")
+        self.assertEqual(build.R4H2_TIMEOUT, 4 * 60)
+        self.assertIn("INNER_TIMEOUT = 220\n", source)
+        self.assertLess(220, build.R4H2_TIMEOUT)
+        self.assertIn("'R4H-2: 合格' if fixed", source)
+        # 比較器に、自身の検査を省く引数は無い。
+        self.assertNotIn("selftest", source)
+        self.assertIn("else run_self_checks()", source)
+
     def test_job_timeouts_leave_room_for_one_comparison_plus_preparation(self):
-        # 内側の上限 × 比較の回数(1 回。#516)+ 準備(5 分)< ジョブの上限。比較器の内側の上限も同じ 35 分。
-        inner = build.R4H_TIMEOUT / 60
+        # 内側の上限の和(R4H-2 と R4H-1 を 1 回ずつ。#516)+ 準備(5 分)< ジョブの上限。R4H-1 の比較器の内側の上限も同じ 35 分。
+        inner = (build.R4H_TIMEOUT + build.R4H2_TIMEOUT) / 60
         self.assertEqual(build.R4H_TIMEOUT, 35 * 60)
         self.assertEqual(check_workflow.R4H_TIMEOUTS, {"r4h": 45, "r4h-universal": 45})
         for job in ("r4h", "r4h-universal"):

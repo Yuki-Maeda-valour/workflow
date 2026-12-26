@@ -916,6 +916,7 @@ D2(#542)で、製品の登録表へ2つの起動の形を足しました(`run_pr
   - `fs`・`realpath`: リンクを辿らない読み書き・一時ファイルと`rename`・`fsync`の順、Python 3.10の`posixpath.realpath`。
   - `localtime`: 証明の日時(`time.strftime('%Y-%m-%dT%H:%M:%S%z')`)と、`import time`の確かめ(`import_time`)。Linuxはglibc 2.39の時刻帯の手順をRustで作り直し、MacはOSのlibcを呼びます。
   - `identity`・`proof`・`probe`・`dispatch`: 6コマンドの本体と、コマンドの振り分け。残りの3コマンドは、引数の解析の後に境界の印(終了99)で止まります。
+  - `frontmatter`・`rules`: R4H-2(#548)で足した部品です。次の節に書きます。
 - Python の値・JSON・例外・出力の部品は、S2E(`commands/environment_guard/`)のものを使います。S2Eに足したのは、`pyjson.rs`の名前の重複を確かめる読み方(`Hooks::Pairs`)と、`fsio.rs`の`os_err`・`enc`の公開だけです。
 - `crates/platform/src/r4h.rs`は、R4H-1だけが使うOS操作を安全な関数で公開します。`renameat`・自分への`SIGTERM`(`raise_terminate`)・Macの`strftime_probe_date`と`local_zone`(`tzset`・`localtime_r`・`strftime`)です。`unsafe`は、このファイルの関数の中だけに置きます。
 - `crates/cli/examples/r4h_contract.rs`は検査専用の入口です。`#![forbid(unsafe_code)]`で、9コマンドを動かします。
@@ -930,6 +931,28 @@ D2(#542)で、製品の登録表へ2つの起動の形を足しました(`run_pr
 認めた旧版との差と、比較の前提の外は、全コマンド共通の決定と、R4Hに限る管理担当の決定(2026-11-27 21:10・2026-11-28 10:50)の範囲だけです。時刻つきの一覧は [設計のR4H-1の節](../docs/design.md#r4hに限る決定)にあります。
 契約は [設計のR4H-1の節](../docs/design.md#host-checkの実体の確かめと証明の6コマンドr4h-1)にあります。
 [比較の手順と件数](../docs/testing.md#r4h-1の比較)に従ってください。通常の`cargo test --locked`だけでは、旧版との比較は完了しません。
+
+## host-checkの権限の宣言と許可の判定(R4H-2)
+
+#548で、旧`host-check.py`の422〜974行と同じ結果を返す部品を実装しました。ファイル・環境変数・時刻を読まず、Pythonを起動しません。
+製品CLIの登録表・配布・既存の呼出元は変えていません。未登録・未配布です。
+
+| 公開API | 入力と結果 |
+|---|---|
+| `host_check::frontmatter::frontmatter_grants(raw, depth)` | 読み終わったバイト列から`allowed-tools`の規則の列を返す。宣言が無ければ`None`。いつもYAMLと照らし合わせる。`depth`は旧版の`cross_check_yaml`のフレームの深さ(5・6・7) |
+| `host_check::frontmatter::frontmatter_grants_for_comparison(raw, depth, cross)` | 照らし合わせを省く形も選べる。検査専用の入口からだけ呼ぶ |
+| `host_check::frontmatter::Refusal` | 拒否。`Unclear`・`UnclearKind`・`Stop`。理由は固定の文だけ。`PyException`へ変えられる |
+| `host_check::rules::direct_allow_policy(settings, allowed_tools)` | 直接の許可の証明(規則の値は置かず、SHA-256だけ)と、許可リストの列を返す |
+| `host_check::rules::parse_rule(rule)` | 規則を列挙型`Rule`(`Unknown`・`All`・`Exact`・`Prefix`・`Tool`・`Scoped`)にする |
+| `host_check::rules::judge_rules(…)` | 許可リストより広い規則の列を返す |
+| `dev_workflow_core::loop_state::host::host_frontmatter(text, int_limit, recursion)` | YAMLとして読み、最上位が空・対応表でない・対応表のどれかと、`allowed-tools`の値を返す。読めなければ`Unreadable` |
+
+- ほかの関数(`scalar`・`flow_items`・`host_split`・`covered`など)も、旧版と1つずつ比べるために公開しています。
+- 文字列は文字番号の列(`Vec<u32>`)で渡します。規則の分け方はS2Eの`settings::split_rules`を使います。
+- `r4h_contract`は、環境変数`R4H_CONTRACT_PARTS=1`のときだけ、標準入力のJSONの行(`{"id", "op", "args"}`)ごとに部品を呼び、`{"id", "ok"}`か`{"id", "error": [型, 文]}`を返します。引数がある・知らない`op`・引数の過不足は、終了97で止まります。
+- 単体テストは、R4H-1と同じ`cargo test --locked -p dev-workflow-cli --example r4h_contract -- --skip environment_guard::`で流れます(R4H-1の分を含めて66件。2026-12-25に作業機で数えました)。
+
+契約と決定は [設計のR4H-2の節](../docs/design.md#host-checkの権限の宣言の読み取りと許可の判定r4h-2)、比較は [testing.mdのR4H-2の比較](../docs/testing.md#r4h-2の比較)にあります。
 
 ## implement-agentの引数の検査の区間(R4X-1)
 

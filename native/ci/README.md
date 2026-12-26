@@ -722,6 +722,15 @@ Macの実機のCIで確かめることは次のとおりです(Linuxの手元で
 - `build`の品質の工程は、`r4h_contract`の単体検査を`-- --skip environment_guard::`で流します(S2Eのテストは`s2e_contract`で流します)。
 - `r4h_contract`は配布物に入れません(`make_dist.py`の配る物の一覧に無いことを、`test_native_ci.py`の`R4HConnectionTests`が確かめます)。
 
+## R4H-2の必須比較
+
+- `check_r4h2.py`は、#548の権限の宣言の読み取りと許可の判定の比較器です。旧版をPyYAMLがある環境と無い環境の2つで流し、Rustの部品と全件比べます。
+  - 比較器自身の検査は`test_r4h2.py`です。比較の前に必ず流し、省く引数はありません。
+  - 固定期待は`r4h_fixtures/`にあります。旧版の側の入口(`r4h2_driver.py`)・旧テストの入力(`r4h2_cases.json`)・PyYAMLの有無で結果が変わる入力の一覧(`r4h2_d5.json`)です。CIはこの2つのJSONを読むだけです。
+- 新しいジョブは作っていません。`build.py`の`r4h_probe`が、`r4h`・`r4h-universal`の中で`check_r4h2.py`を先に流し、次に`check_r4h.py`を流します。どちらかが失敗すれば、ジョブを失敗にします。
+- 上限: `build.py`の`R4H2_TIMEOUT`は4分で、比較器自身の検査と比較の合計に掛かります。比較器の内側の期限は220秒です。35分(R4H-1)・4分(R4H-2)・準備の5分の和は44分で、ジョブの上限45分に収まります。
+- 流し方・件数・時間は [testing.md の R4H-2 の比較](../../docs/testing.md#r4h-2の比較)にあります。
+
 ## D2の必須比較(製品の実行ファイル)
 
 #542(D2)で製品の登録表に足した`loop-state`・`environment-guard`・`environment-guard-held`を、製品の実行ファイルで旧版と比べます。`loop.sh`の新しい読み込み器の字面は、`check_d2.py`が実行のたびに`loop.sh`から読みます。
