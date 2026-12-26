@@ -1871,6 +1871,86 @@ fn signal_keeps_its_code_and_text_when_the_folder_was_swapped() {
     println!("CHILD-OK");
 }
 
+/// 後始末の `rm` の知らせの行は、INT で止まった後(`silent`)と、`rm` を待つ間に罠のある INT が届いたときだけ出ない。
+/// 罠を外した後の INT と、TERM では出る(どれも基準の容器で測った)。
+#[test]
+fn the_rm_notice_is_dropped_only_after_a_trapped_int() {
+    for (silent, trapped, signal, shown) in [
+        (false, false, None, true),
+        (false, true, None, true),
+        (false, false, Some(os::SIGINT), true),
+        (false, true, Some(os::SIGINT), false),
+        (false, true, Some(os::SIGTERM), true),
+        (true, false, None, false),
+        (true, true, None, false),
+    ] {
+        let (mut shell, out, _guard) = shell_with(None);
+        if trapped {
+            shell.set_signal_traps();
+        }
+        shell.silent = silent;
+        if let Some(signal) = signal {
+            os::simulate_signal(signal);
+        }
+        shell.tool_died(os::SIGXFSZ);
+        os::clear_all_pending();
+        let text = String::from_utf8(written(&out, 2)).unwrap();
+        let what = format!("{silent} {trapped} {signal:?}: {text}");
+        assert_eq!(text.lines().count(), usize::from(shown), "{what}");
+        assert!(!shown || text.contains(": line 150: "), "{what}");
+    }
+}
+
+/// 子の終わりと同時に届いた信号: 罠の無い信号なら、終了値を返さずにその信号で終わる。罠のある信号と前面の INT では、
+/// 終了値を返す。
+#[test]
+fn a_signal_that_came_with_the_end_of_a_child_wins() {
+    for (trapped, signal, dies) in [
+        (false, os::SIGTERM, true),
+        (false, os::SIGHUP, true),
+        (false, os::SIGINT, false),
+        (true, os::SIGTERM, false),
+        (true, os::SIGHUP, false),
+        (true, os::SIGINT, false),
+    ] {
+        let (mut shell, _, _guard) = shell_with(None);
+        shell.world = World::new(vec![b"PATH=/usr/bin:/bin".to_vec()]);
+        if trapped {
+            shell.set_signal_traps();
+        }
+        let argv: Vec<Vec<u8>> = [b"sh".as_slice(), b"-c", b"kill -KILL $$"]
+            .into_iter()
+            .map(<[u8]>::to_vec)
+            .collect();
+        let started = launch::start(
+            &mut shell,
+            &launch::Command {
+                name: b"sh",
+                argv: &argv,
+                line: 150,
+                temporary: &[],
+                stdout: os::ChildOut::Inherit,
+                stderr: os::ChildErr::Inherit,
+                stdin: None,
+            },
+        );
+        // 待つ前に届いているので、待ちが EINTR で戻ることは無い。
+        os::simulate_signal(signal);
+        let ended = launch::wait(&mut shell, started, launch::Kind::Foreground);
+        os::clear_all_pending();
+        match ended {
+            Ok(status) => {
+                assert!(!dies, "{trapped} {signal}");
+                assert_eq!(status.code(), Some(137));
+            }
+            Err(exit) => {
+                assert!(dies, "{trapped} {signal}");
+                assert_eq!(exit, Exit::Signal(signal));
+            }
+        }
+    }
+}
+
 #[test]
 fn thread_count_hook_is_used_only_by_tests() {
     // スレッドの数を差し替える口を、製品のソースが使わないこと。

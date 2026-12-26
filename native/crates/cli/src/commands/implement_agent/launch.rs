@@ -146,6 +146,10 @@ pub fn wait(shell: &mut Shell, started: Started, kind: Kind) -> Flow<Status> {
     loop {
         match os::wait_once(child.pid) {
             Ok(status) => {
+                // 子の終わりと同時に届いた信号でも、終了値より信号が先に効く(EINTR にならないので、ここでも見る)。
+                if let Some(signal) = shell.dies_now_signal(kind.wait()) {
+                    return Err(shell.die_by(signal));
+                }
                 return Ok(Status {
                     pid: child.pid,
                     status,

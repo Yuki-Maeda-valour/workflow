@@ -255,6 +255,9 @@ pub struct Shell {
     pub terminating: Vec<i32>,
     /// ログの状態。
     pub log: LogState,
+    /// 前面の子を待つ間に、罠のある SIGINT が届いたか。bash は、この罠を子の後始末の途中で動かすので、この後は、信号で
+    /// 死んだ子の知らせの行を出さない(測定)。
+    pub silent: bool,
     /// 終わりの信号で終わる途中か(EXIT の罠の中で 2 つ目を受けたら、すぐに終わる)。
     dying: bool,
     /// 信号で終わる途中か(中止の処理か、終わりの信号)。差し替えに気付いても、終了値も文も替えない。
@@ -290,6 +293,7 @@ impl Shell {
             hooked: [false; 3],
             terminating: Vec::new(),
             log: LogState::default(),
+            silent: false,
             dying: false,
             by_signal: false,
             pinned: false,
@@ -1019,7 +1023,7 @@ impl Shell {
                 },
             );
             let status = launch::wait(self, started, launch::Kind::Foreground)?;
-            launch::notify(self, sites::CLEANUP_RM.line, &status, RM_TEXT);
+            self.rm_notice(&status);
             self.stop_point(Point::Rm, true)?;
             status.code().unwrap_or(1)
         } else {
@@ -1044,7 +1048,16 @@ impl Shell {
             status: os::ChildStatus::Signaled(signal, false),
             stdout: Vec::new(),
         };
-        launch::notify(self, sites::CLEANUP_RM.line, &status, RM_TEXT);
+        self.rm_notice(&status);
+    }
+
+    /// 後始末の `rm` が信号で死んだときの知らせの行。前面の子(この `rm` を含む)を待つ間に、罠のある SIGINT が届いて
+    /// いれば、bash は出さない(測定)。罠を外した後に届いた SIGINT では出す。
+    fn rm_notice(&mut self, status: &launch::Status) {
+        let int = self.trapped(os::SIGINT) && os::pending() & (1u32 << os::SIGINT) != 0;
+        if !self.silent && !int {
+            launch::notify(self, sites::CLEANUP_RM.line, status, RM_TEXT);
+        }
     }
 
     /// 道具の地域設定(bash が子へ渡す環境から決める)。
