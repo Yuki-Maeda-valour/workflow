@@ -27,6 +27,11 @@ path = "tests/check_links.rs"
 harness = false
 
 [[test]]
+name = "diagnostic_supervise"
+path = "tests/diagnostic_supervise.rs"
+harness = false
+
+[[test]]
 name = "issue_body"
 path = "tests/issue_body.rs"
 harness = false

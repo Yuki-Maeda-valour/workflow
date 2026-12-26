@@ -79,6 +79,11 @@ R4D2_SUMMARY = re.compile(
     r"test result: ok\. 1 passed; 0 failed; 0 ignored; 0 measured; [0-9]+ filtered out; "
     r"finished in [0-9]+(\.[0-9]+)?s"
 )
+# R4D-2b の比較(build の後の専用ジョブ r4d2b)。harness = false のテストなので、合格は比較器の要約の行で確かめる。
+R4D2B_TIMEOUT = 1800
+R4D2B_JOIN_TIMEOUT = 10
+R4D2B_PREFIX = "R4D-2b の比較: "
+R4D2B_SUMMARY = re.compile(r"R4D-2b の比較: 入力 [1-9][0-9]* 件・不一致 0 件・[0-9]+(\.[0-9]+)? 秒")
 
 
 # R4G の専用比較(check_r4g.py)の1回の上限。手元の Linux x86_64 で約11分、CI の機械では長くなる。
@@ -205,6 +210,25 @@ def r4d2(name, work):
             env=env, timeout=R4D2_TIMEOUT, join_timeout=R4D2_JOIN_TIMEOUT, cwd=ROOT / "native",
         )
     check_r4d2_output(output)
+
+
+def check_r4d2b_output(output):
+    summary = [line for line in output.split("\n") if line.startswith(R4D2B_PREFIX)]
+    if len(summary) != 1 or not R4D2B_SUMMARY.fullmatch(summary[0]):
+        raise ValueError("R4D-2b の比較の要約の行が、不一致 0 件のちょうど 1 行ではありません")
+
+
+def r4d2b(name, work):
+    """R4D-2b の旧版との比較を、quality() と同じ環境で 1 回流し、要約の行を確かめる。"""
+    target_config(name)
+    with tempfile.TemporaryDirectory(prefix="r4d2b-", dir=work) as temporary:
+        env = build_environment(Path(temporary), name)
+        output = stream_command(
+            ["cargo", "test", "--locked", "-p", "dev-workflow-cli", "--test", "diagnostic_supervise",
+             "--", "--r4d2b-compare"],
+            env=env, timeout=R4D2B_TIMEOUT, join_timeout=R4D2B_JOIN_TIMEOUT, cwd=ROOT / "native",
+        )
+    check_r4d2b_output(output)
 
 
 def workspace():
@@ -1402,7 +1426,7 @@ def r4q(name, work):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=("prepare", "build", "reproduce", "combine", "verify-universal", "package", "test", "r4u", "r4d1", "r4e", "r4e-universal", "implement-guard", "implement-guard-universal", "r4g", "r4g-universal", "s3d", "s3d-universal", "r4a-rest", "r4a-rest-universal", "r4c", "r4c-universal", "s2e", "s2e-universal", "r4d3", "r4d2", "r4h", "r4h-universal", "d2", "d2-universal", "implement-agent", "implement-agent-universal", "r4j", "implement-guard-take", "implement-guard-take-universal", "r4q"))
+    parser.add_argument("command", choices=("prepare", "build", "reproduce", "combine", "verify-universal", "package", "test", "r4u", "r4d1", "r4e", "r4e-universal", "implement-guard", "implement-guard-universal", "r4g", "r4g-universal", "s3d", "s3d-universal", "r4a-rest", "r4a-rest-universal", "r4c", "r4c-universal", "s2e", "s2e-universal", "r4d3", "r4d2", "r4d2b", "r4h", "r4h-universal", "d2", "d2-universal", "implement-agent", "implement-agent-universal", "r4j", "implement-guard-take", "implement-guard-take-universal", "r4q"))
     parser.add_argument("--platform", choices=TARGETS)
     parser.add_argument("--downloads", type=Path)
     args = parser.parse_args()
@@ -1411,7 +1435,7 @@ def main():
             suite = unittest.defaultTestLoader.discover(str(ROOT / "native/ci/scripts"), pattern="test_native_ci.py")
             suite.addTests(unittest.defaultTestLoader.discover(str(ROOT / "native/ci/scripts"), pattern="test_s3d_ci.py"))
             return 0 if unittest.TextTestRunner(verbosity=2).run(suite).wasSuccessful() else 1
-        if args.command in ("prepare", "build", "reproduce", "r4u", "r4d1", "r4e", "r4e-universal", "implement-guard", "implement-guard-universal", "r4g", "r4g-universal", "r4a-rest", "r4a-rest-universal", "r4c", "r4c-universal", "s2e", "s2e-universal", "r4d3", "r4d2", "implement-agent", "implement-agent-universal", "r4j", "implement-guard-take", "implement-guard-take-universal", "r4q") and not args.platform:
+        if args.command in ("prepare", "build", "reproduce", "r4u", "r4d1", "r4e", "r4e-universal", "implement-guard", "implement-guard-universal", "r4g", "r4g-universal", "r4a-rest", "r4a-rest-universal", "r4c", "r4c-universal", "s2e", "s2e-universal", "r4d3", "r4d2", "r4d2b", "implement-agent", "implement-agent-universal", "r4j", "implement-guard-take", "implement-guard-take-universal", "r4q") and not args.platform:
             parser.error("--platform が必要です")
         if args.command in ("d2", "d2-universal") and not args.platform:
             parser.error("--platform が必要です")
@@ -1453,6 +1477,8 @@ def main():
             r4d1(args.platform, work)
         elif args.command == "r4d2":
             r4d2(args.platform, work)
+        elif args.command == "r4d2b":
+            r4d2b(args.platform, work)
         elif args.command == "r4e":
             r4e(args.platform, downloads, work)
         elif args.command == "r4e-universal":

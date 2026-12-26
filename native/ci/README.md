@@ -11,6 +11,7 @@
 `r4d1` には、reftable(Git が参照を表の形のファイルに保存する形式)を作れる git 2.45 以上も必要です。欠ければ失敗にします。
 `r4d3` も、Python 3.10 系(整数の桁の上限 4300)と root 以外の通常利用者での実行が必要です。Linux では、本物の `take` のための bash 4.0 以上と git 2.45 以上も必要です。欠ければ失敗にします。
 `r4d2` も、Python 3.10 系と root 以外の通常利用者での実行が必要です。
+`r4d2b` には、Python 3.10 系・root 以外の通常利用者・C コンパイラ `cc` が必要です。欠ければ失敗にします。
 `r4a-rest`・`r4a-rest-universal` も、Python 3.10 系と root 以外の通常利用者での実行が必要です。
 `CARGO_TARGET_DIR` にはリポジトリの外のフォルダを指定してください。
 CIの`build.py`呼出しは、コマンド名を先に置き、その後にオプションを指定します。オプション先行形と`--`を先に置く形はCI定義の検査で拒否します。
@@ -25,6 +26,7 @@ python3 -B native/ci/build.py build --platform linux-x86_64
 python3 -B native/ci/build.py r4d1 --platform linux-x86_64
 python3 -B native/ci/build.py r4d3 --platform linux-x86_64
 python3 -B native/ci/build.py r4d2 --platform linux-x86_64
+python3 -B native/ci/build.py r4d2b --platform linux-x86_64
 ```
 
 - `prepare`: 実行中のPythonで`pip install -r requirements-dev.txt`を行い、Rust `1.99.1`・`rustfmt`・`clippy`・対象の標準ライブラリを用意します。
@@ -49,6 +51,8 @@ python3 -B native/ci/build.py r4d2 --platform linux-x86_64
   - `cargo test --locked -p dev-workflow-cli --test diagnostic_state -- --ignored --exact rust_matches_the_legacy_state_and_ref_checks_on_every_input`
 - `r4d2`: `build` の後の必須ジョブです。上限は 30 分です。`r4d1` と同じく、次の比較のコマンドを `quality()` と同じ環境で 1 回流し、比較のテストがちょうど 1 件合格したことを確かめます。
   - `cargo test --locked -p dev-workflow-cli --test diagnostic_runtime -- --ignored --exact rust_matches_the_legacy_runtime_parts_on_every_input`
+- `r4d2b`: `build` の後の必須ジョブです(R4D-2b #541)。上限は 30 分です。次の比較のコマンドを `quality()` と同じ環境で 1 回流し、要約の行がちょうど 1 行で不一致 0 件なことを確かめます。
+  - `cargo test --locked -p dev-workflow-cli --test diagnostic_supervise -- --r4d2b-compare`
 
 Linux で指定する名前は `linux-x86_64`・`linux-arm64` です。
 Mac は `macos-x86_64`・`macos-arm64` です。対象と同じ OS・CPU でビルドします。
@@ -329,6 +333,16 @@ attempt 1 は、build (macos-x86_64) の成果物の保存が GitHub 側の通�
 - 比較のテストの実行物を 1 回作り、比較を 1 回だけ流します(#516 の決まりと同じ)。
 - `distribution` の `needs` には入れません。merge の前に、管理担当が `r4d2` を含む全ジョブの成功を確かめます。
 - 件数と時間は [testing.md](../../docs/testing.md#r4d-2-の-json-と-reader-の比較) にあります。
+
+## R4D-2bの必須比較
+
+#541 の診断の子の監督と応答の送出の比較は、build の後の専用ジョブ `r4d2b` で流します。4 機種(Linux 2 種・Mac 2 種)で、`build.py r4d2b --platform <機械>` を流します。
+- 通常の `cargo test --locked` では、比較は流れません。`quality()` も比較を流しません。
+- 比較器は `check_diagnostic_supervise.py`、自己検査は `test_diagnostic_supervise.py`、検査用の C のプログラムは `r4d2b_probe.c` です。比較器が、始めに自己検査を流し、`cc` で C のプログラムを組みます。
+- `r4d2b()` は、`R4D-2b の比較: 入力 <件数> 件・不一致 0 件・<秒> 秒` の行がちょうど 1 行あることを確かめます。0 件・不一致・一部だけの実行・時間切れは、合格にしません。
+- 上限は 1,800 秒(`R4D2B_TIMEOUT`)で、CI ではジョブの上限 30 分が先に効きます。
+- `distribution` の `needs` には入れません。merge の前に、管理担当が `r4d2b` を含む全ジョブの成功を確かめます。
+- 件数と時間は [testing.md](../../docs/testing.md#r4d-2b-の子の監督と送出の比較) にあります。
 
 ## R4Gの必須比較と検査用実行物
 
