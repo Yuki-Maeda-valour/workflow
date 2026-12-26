@@ -1160,38 +1160,6 @@ pub fn convert(text: &[u8], codeset: &Codeset) -> Vec<u8> {
     }
 }
 
-/// 旧 bash 自身の `LC_CTYPE` の文字コード(`cd` の失敗の文の引用に使う)。bash は `LC_ALL` が空でなければその値、
-/// 空なら `LC_CTYPE`・`LANG` の順に選び、入っていなければ `C` のままにする。Mac は `mac_ctype_name` の規則で選ぶ。
-pub fn bash_codeset(lookup: &dyn Fn(&[u8]) -> Option<Vec<u8>>) -> Codeset {
-    if cfg!(target_os = "macos") {
-        let name = mac_ctype_name(lookup, &mut mac_installed);
-        return match mac_codeset(&name).as_deref() {
-            Some(b"UTF-8") => Codeset::Utf8,
-            Some(b"US-ASCII") | None => Codeset::Ascii,
-            Some(other) => Codeset::Other(other.to_vec()),
-        };
-    }
-    let present = |name: &[u8]| lookup(name).filter(|value| !value.is_empty());
-    let name = present(b"LC_ALL")
-        .or_else(|| present(b"LC_CTYPE"))
-        .or_else(|| present(b"LANG"))
-        .unwrap_or_else(|| b"C".to_vec());
-    let mut glibc = Glibc::new(present(b"LOCPATH").as_deref());
-    glibc
-        .setlocale_all(&|category: &str| {
-            if category == "LC_CTYPE" {
-                name.clone()
-            } else {
-                b"C".to_vec()
-            }
-        })
-        .and_then(|list| {
-            list.first()
-                .map(|(_, source)| Codeset::from_name(&codeset_of(source)))
-        })
-        .unwrap_or(Codeset::Ascii)
-}
-
 /// 旧 bash の起動の `LC_ALL` の警告と、352 行の `LC_ALL=C` を戻すときの警告を決める状態。
 pub struct BashLocale {
     glibc: Glibc,

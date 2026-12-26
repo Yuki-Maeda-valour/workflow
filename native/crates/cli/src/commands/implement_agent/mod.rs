@@ -49,6 +49,7 @@
 //! 道具(`dirname`・`basename`)の再現(`tools`)は、基準の容器で本物の道具を測った固定期待
 //! (`native/ci/implement_agent_fixtures/tool_outputs.json`)と単体テストで照らす。
 pub mod args;
+pub mod bash_text;
 pub mod childenv;
 pub mod judge;
 pub mod launch;
@@ -68,6 +69,7 @@ pub mod tools;
 pub mod wprint;
 
 use args::Args;
+use bash_text::{BashText, UnsupportedCodeset};
 use childenv::{ScriptValues, Startup};
 use dev_workflow_platform::implement_agent as os;
 use shell::{Exit, Flow, Point, Shell, StopHook};
@@ -106,8 +108,8 @@ pub struct World {
     pub place: paths::Place,
     /// 旧 bash の setlocale の状態。
     pub bash_locale: locale::BashLocale,
-    /// 旧 bash の `LC_CTYPE` の文字コード。
-    pub bash_codeset: locale::Codeset,
+    /// 旧 bash の字の区切りの規則。動かさない文字コードなら、448 行の所(`state::check_codeset`)で止まる。
+    pub bash_codeset: Result<BashText, UnsupportedCodeset>,
     /// 旧 bash が取り込んだ `LC_ALL`。
     pub startup_lc_all: Option<Vec<u8>>,
     /// 387 行より後で決まるスクリプトの変数(`PHYS_PWD`・`LOG_DIR` など)。
@@ -154,7 +156,7 @@ impl World {
                 ..paths::Place::default()
             },
             bash_locale: locale::BashLocale::start(&first),
-            bash_codeset: locale::bash_codeset(&lookup),
+            bash_codeset: BashText::from_env(&lookup),
             startup_lc_all: get("LC_ALL"),
             startup: Startup {
                 raw,
