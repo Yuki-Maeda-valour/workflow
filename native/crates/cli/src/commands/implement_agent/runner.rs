@@ -26,7 +26,7 @@ const KILLED_WAIT: Duration = Duration::from_millis(500);
 /// TERM から KILL までの秒数(旧版の `KILL_GRACE`)。
 pub const KILL_GRACE: u32 = 5;
 /// 待ちの 1 区切り。
-const TICK: Duration = Duration::from_millis(50);
+pub(super) const TICK: Duration = Duration::from_millis(50);
 /// 道具の確かめ(すぐ終わる子)の待ちの区切り。
 const SHORT_TICK: Duration = Duration::from_millis(2);
 

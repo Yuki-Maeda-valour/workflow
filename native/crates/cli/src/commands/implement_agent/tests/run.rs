@@ -221,12 +221,15 @@ fn the_help_search_does_not_wait_for_an_open_writer() {
     assert!(matches!(read, Ok(output::End::Done)));
     assert!(begun.elapsed() < Duration::from_secs(300), "書き手を待った");
     stop(writer);
-    let writer = spawn("while :; do yes 'usage --sandbox workspace-write' >help.txt; done");
-    assert_eq!(
-        execute::help_has(&mut shell, &context, 946, b"help.txt"),
-        Ok(true)
+    // 照合が最後まで読めば、書き手は書き終えて `read-all` を作る。そのときは FIFO を閉じる前に普通のファイルへ替え、次の
+    // 照合が書き手を待ち続けないようにする。
+    let writer = spawn(
+        "while :; do { yes 'usage --sandbox workspace-write' | head -c 5000000 && { : >read-all; echo '--sandbox workspace-write' >plain; mv plain help.txt; exit; }; } >help.txt; done",
     );
+    let found = execute::help_has(&mut shell, &context, 946, b"help.txt");
     stop(writer);
+    assert_eq!(found, Ok(true));
+    assert!(!std::path::Path::new("read-all").exists(), "最後まで読んだ");
     println!("CHILD-OK");
 }
 
@@ -246,6 +249,120 @@ fn the_same_file_message_is_formatted_like_cat() {
     }
     let mut other = ToolLocale::fixed(b"ja_JP.eucJP", &[b"ja"], Codeset::Other(b"EUC-JP".to_vec()));
     assert!(tools::cat_same(&mut other, b"x").is_err());
+}
+
+/// 標準出力が本物のファイルの書き先。
+struct ToFile {
+    out: Written,
+    file: std::fs::File,
+}
+
+impl Io for ToFile {
+    fn attach_log(&mut self, _fd: std::os::fd::OwnedFd) {}
+
+    fn raw(&self, fd: i32) -> Option<std::os::fd::BorrowedFd<'_>> {
+        (fd == 1).then(|| std::os::fd::AsFd::as_fd(&self.file))
+    }
+
+    fn write(&mut self, fd: i32, data: &[u8]) -> std::io::Result<usize> {
+        self.out.borrow_mut().push((fd, data.to_vec()));
+        Ok(data.len())
+    }
+
+    fn blksize(&mut self, _fd: i32) -> Option<i64> {
+        Some(4096)
+    }
+}
+
+/// Mac では、文を作れない文字コードでも `cat` を起動しない(Mac の `cat` は、同じファイルなら書き続ける)。`cat_on` の
+/// `mac` を直に渡すので、Linux でも Mac の枝を確かめられる。
+#[test]
+fn mac_never_starts_the_real_cat() {
+    let name = "run::mac_never_starts_the_real_cat";
+    if !in_child_at(name, "mac-cat", std::path::Path::to_path_buf) {
+        return;
+    }
+    let here = std::env::current_dir().unwrap();
+    std::fs::write("cat", "#!/bin/sh\n: >started\n").unwrap();
+    set_mode(std::path::Path::new("cat"), 0o755);
+    std::fs::create_dir("folder").unwrap();
+    let raw = b"RAW \xff\0 no newline";
+    std::fs::write("raw.txt", raw).unwrap();
+    std::os::unix::fs::symlink("raw.txt", "linked").unwrap();
+    if !cfg!(target_os = "macos") {
+        // 機械に無い文字コードの地域設定を作る(`C.UTF-8` の複製の、文字コードの名前だけを替える)。
+        fn copy(from: &std::path::Path, to: &std::path::Path) {
+            std::fs::create_dir_all(to).unwrap();
+            for entry in std::fs::read_dir(from).unwrap() {
+                let (entry, to) = (
+                    entry.as_ref().unwrap(),
+                    to.join(entry.as_ref().unwrap().file_name()),
+                );
+                if entry.file_type().unwrap().is_dir() {
+                    copy(&entry.path(), &to);
+                } else {
+                    std::fs::write(to, std::fs::read(entry.path()).unwrap()).unwrap();
+                }
+            }
+        }
+        let made = here.join("locales/ja_JP.eucJP");
+        copy(std::path::Path::new("/usr/lib/locale/C.utf8"), &made);
+        let mut data = std::fs::read(made.join("LC_CTYPE")).unwrap();
+        for at in 0..data.len() - 6 {
+            if data[at..at + 6] == *b"UTF-8\0" {
+                data[at..at + 5].copy_from_slice(b"EUCJP");
+            }
+        }
+        std::fs::write(made.join("LC_CTYPE"), data).unwrap();
+    }
+    for charset in ["ja_JP.eucJP", "C"] {
+        for (path, reason) in [
+            ("raw.txt", "input file is output file"),
+            ("linked", "input file is output file"),
+            ("gone", "No such file or directory"),
+            ("folder", "Is a directory"),
+        ] {
+            let (mut shell, out, _guard) = shell_with(None);
+            shell.world = World::new(vec![
+                [b"PATH=", bytes(&here).as_slice()].concat(),
+                format!("LC_ALL={charset}").into_bytes(),
+                b"LANGUAGE=ja".to_vec(),
+                [b"LOCPATH=", bytes(&here.join("locales")).as_slice()].concat(),
+            ]);
+            let file = std::fs::OpenOptions::new()
+                .append(true)
+                .open("raw.txt")
+                .unwrap();
+            shell.io = Box::new(ToFile {
+                out: out.clone(),
+                file,
+            });
+            let spec = output::Cat {
+                path: path.as_bytes(),
+                to: 1,
+                quiet: false,
+                line: 1054,
+                notice: sites::OUT_CAT_OK_NOTICE,
+                point: None,
+            };
+            let label = format!("{charset} {path}");
+            let other = matches!(shell.tool_locale(1054, b"cat").codeset, Codeset::Other(_));
+            assert_eq!(other, charset != "C", "{label}");
+            assert_eq!(output::cat_on(&mut shell, &spec, true), Ok(1), "{label}");
+            assert_eq!(
+                String::from_utf8(written(&out, 2)).unwrap(),
+                format!("cat: {path}: {reason}\n"),
+                "{label}"
+            );
+            assert!(!std::path::Path::new("started").exists(), "{label}");
+            assert_eq!(std::fs::read("raw.txt").unwrap(), raw, "{label}");
+            // Linux の枝は、今までどおり、文を作れない文字コードのときだけ本物に任せる。
+            let _ = output::cat_on(&mut shell, &spec, false).unwrap();
+            let started = std::fs::remove_file("started").is_ok();
+            assert_eq!(started, other, "{label}");
+        }
+    }
+    println!("CHILD-OK");
 }
 
 /// 読み取りは、本体の決めた大きさの区切りで渡し、ためない。`read -r` の 1 行は NUL をためない。
@@ -520,7 +637,8 @@ fn road_two_counts_the_waits_and_stops_the_group() {
     println!("CHILD-OK");
 }
 
-/// 1 秒の待ちは、代わりの子が終わるとすぐ戻る(待ちの区切りの時間を足さないので、遅れが積み重ならない)。
+/// 1 秒の待ちは、代わりの子が終わるとすぐ戻る(待ちの区切りの時間を足さないので、遅れが積み重ならない)。子の眠りが
+/// 何秒延びるか(Mac は 1 割ほど延びうる)には頼らず、子が終わった後の本体の動きだけを見る。
 #[test]
 fn ten_waits_do_not_add_up_delays() {
     let name = "run::ten_waits_do_not_add_up_delays";
@@ -528,21 +646,36 @@ fn ten_waits_do_not_add_up_delays() {
         return;
     }
     let (mut shell, _, _guard) = shell_with(None);
-    let mut woken = 0;
-    for _ in 0..10 {
+    let (mut extra, mut lasts) = (Vec::new(), Vec::new());
+    for round in 0..10 {
         let worker = dev_workflow_platform::runner_process::start_nap(1).unwrap();
-        let count = Rc::new(RefCell::new(0u32));
-        let copy = count.clone();
+        let pid = worker.pid;
+        // 子が終わった後に区切りへ入った回数と、最後に区切りへ入った時刻。
+        let seen = Rc::new(RefCell::new((0u32, None)));
+        let copy = seen.clone();
         shell.hook = Some(Box::new(move |point| {
-            *copy.borrow_mut() += u32::from(point == "worker-after");
+            if point == "worker-after" {
+                let mut seen = copy.borrow_mut();
+                if seen.1.is_none() {
+                    // 子が、区切りの中のどの時点で終わるかを、回ごとにずらす。
+                    std::thread::sleep(Duration::from_millis(5 * round));
+                }
+                seen.0 += u32::from(dev_workflow_platform::runner_process::has_ended(pid));
+                seen.1 = Some(Instant::now());
+            }
             None
         }));
         let status = wait_worker(&mut shell, &worker, Wait::Foreground).unwrap();
         assert_eq!(status.code(), Some(0));
-        // 1 秒は 50 ミリ秒の区切り 20 回。区切りは負荷で延びるだけなので、終わった後に回っていなければ、これを超えない。
-        woken += u32::from(*count.borrow() <= 21);
+        let (after, last) = *seen.borrow();
+        extra.push(after);
+        lasts.push(last.unwrap().elapsed());
     }
-    assert_eq!(woken, 10);
+    // 区切りが切れてから入り直すまでの間に終わった子は、1 回だけ数に入る。毎回そうなるのは、子の終わりで起きていないとき。
+    assert!(extra.iter().all(|count| *count <= 1), "{extra:?}");
+    assert!(extra.contains(&0), "{extra:?}");
+    // 最後の区切りは、途中で切り上がる。どの回も丸 1 区切りかかるのは、時間が切れるまで待っているとき。
+    assert!(lasts.iter().any(|last| *last < runner::TICK), "{lasts:?}");
     println!("CHILD-OK");
 }
 
@@ -649,12 +782,12 @@ fn a_trapped_signal_waits_for_the_foreground_child() {
     }
     let (mut shell, _, _guard) = shell_with(None);
     shell.set_signal_traps();
+    let begun = Instant::now();
     let worker = dev_workflow_platform::runner_process::start_nap(1).unwrap();
     let mut sent = false;
     shell.hook = Some(Box::new(move |point| {
         (point == "worker-after" && !std::mem::replace(&mut sent, true)).then_some(os::SIGTERM)
     }));
-    let begun = Instant::now();
     let status = wait_worker(&mut shell, &worker, Wait::Foreground).unwrap();
     assert_eq!(status.code(), Some(0));
     assert!(begun.elapsed() >= Duration::from_millis(900));

@@ -60,15 +60,20 @@ static void fail(const char *what) {
     _exit(125);
 }
 
+/* 自分の実行ファイルの、symlink を解いた絶対パス。Mac の _NSGetExecutablePath は、起動に使われたパス(相対のままや、
+ * symlink のまま)を返すので、Linux の /proc/self/exe と同じ形に解く。OBSERVER_TEST_EXE は、その形を Linux で確かめる
+ * 自己検査だけが定義する。 */
 static int exe_path(char *out, size_t size) {
-#ifdef __APPLE__
-    uint32_t length = (uint32_t)size;
-    char raw[PATH_MAX];
+#if defined(__APPLE__) || defined(OBSERVER_TEST_EXE)
+    char raw[PATH_MAX], full[PATH_MAX];
+#ifdef OBSERVER_TEST_EXE
+    snprintf(raw, sizeof raw, "%s", getenv("OBSERVER_TEST_EXE"));
+#else
     uint32_t raw_length = sizeof raw;
     if (_NSGetExecutablePath(raw, &raw_length) != 0) return -1;
-    (void)length;
-    if (strlen(raw) + 1 > size) return -1;
-    strcpy(out, raw);
+#endif
+    if (!realpath(raw, full) || strlen(full) + 1 > size) return -1;
+    strcpy(out, full);
     return 0;
 #else
     ssize_t n = readlink("/proc/self/exe", out, size - 1);
@@ -320,6 +325,13 @@ static void mark_wait(const char *seconds) {
 }
 
 #ifndef OBSERVER_LIBRARY
+/* `cat <パス>` の読むファイルと書き先が、空でない同じ通常ファイルか(GNU の cat は止まり、Mac の cat は書き続ける形)。 */
+static int copies_onto_itself(int argc, char **argv) {
+    struct stat from, to;
+    return argc == 2 && stat(argv[1], &from) == 0 && fstat(1, &to) == 0 && S_ISREG(to.st_mode) && to.st_size > 0 &&
+           from.st_dev == to.st_dev && from.st_ino == to.st_ino;
+}
+
 int main(int argc, char **argv) {
     /* 記録を書く間だけ RLIMIT_FSIZE の軟らかい上限を上げ、本物を起動する前に戻す(bash が渡した上限のまま)。 */
     struct rlimit original;
@@ -341,6 +353,7 @@ int main(int argc, char **argv) {
     put_field(fd, "point", point, strlen(point));
     record_args_env(fd, argc, argv);
     record(fd);
+    if (strcmp(tool, "cat") == 0 && copies_onto_itself(argc, argv)) put_str(fd, "itself 1\n");
     close(fd);
     if (strcmp(tool, "codex") == 0) {
         stop_here("boundary");
