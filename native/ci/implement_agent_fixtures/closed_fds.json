@@ -614,8 +614,8 @@
     "boundary": true,
     "problems": [],
     "records": {},
-    "returncode": 99,
-    "stderr": "NOTE: ログ: @R/work/.claude/reviews/implementer-codex-iter1.md\nERROR [r4x-2-boundary] ヘルプ照合から後は R4X-3 で移す\n",
+    "returncode": -9,
+    "stderr": "NOTE: ログ: @R/work/.claude/reviews/implementer-codex-iter1.md\n",
     "stdout": "",
     "tree": {
      "home/.local": [
@@ -670,7 +670,7 @@
     "boundary": true,
     "problems": [],
     "records": {},
-    "returncode": 99,
+    "returncode": -9,
     "stderr": "",
     "stdout": "",
     "tree": {
@@ -726,8 +726,8 @@
     "boundary": true,
     "problems": [],
     "records": {},
-    "returncode": 99,
-    "stderr": "NOTE: ログ: @R/work/.claude/reviews/implementer-codex-iter1.md\nERROR [r4x-2-boundary] ヘルプ照合から後は R4X-3 で移す\n",
+    "returncode": -9,
+    "stderr": "NOTE: ログ: @R/work/.claude/reviews/implementer-codex-iter1.md\n",
     "stdout": "",
     "tree": {
      "home/.local": [
@@ -782,7 +782,7 @@
     "boundary": true,
     "problems": [],
     "records": {},
-    "returncode": 99,
+    "returncode": -9,
     "stderr": "",
     "stdout": "",
     "tree": {
@@ -951,7 +951,7 @@
     "boundary": true,
     "problems": [],
     "records": {},
-    "returncode": 99,
+    "returncode": -9,
     "stderr": "",
     "stdout": "",
     "tree": {

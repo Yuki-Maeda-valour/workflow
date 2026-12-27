@@ -1,0 +1,9 @@
+{
+ "name": "m20-no-partial",
+ "group": "走行中の信号",
+ "case": "本体-道1-run-TERM-",
+ "about": "中止で途中までの生出力を出さない",
+ "file": "native/crates/cli/src/commands/implement_agent/shell.rs",
+ "old": "        self.result_blocks(\n            \"中止時点まで\",\n            false,\n            sites::ON_SIGNAL_CAT.line,\n            sites::ON_SIGNAL_CAT_NOTICE,\n        )?;\n",
+ "new": ""
+}

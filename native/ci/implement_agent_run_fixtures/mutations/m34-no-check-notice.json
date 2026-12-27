@@ -1,0 +1,9 @@
+{
+ "name": "m34-no-check-notice",
+ "group": "起動",
+ "case": "timeoutがSEGVで死ぬ",
+ "about": "道具の確かめ(477 行)の知らせを出さない",
+ "file": "native/crates/cli/src/commands/implement_agent/runner.rs",
+ "old": "        let status = wait_foreground(shell, pid)?;\n        launch::notify(shell, notice.line, &status, notice.command);",
+ "new": "        let status = wait_foreground(shell, pid)?;\n        let _ = notice;"
+}

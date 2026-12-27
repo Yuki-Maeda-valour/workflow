@@ -46,13 +46,32 @@ pub const NOT_REPRODUCED: &[&str] = &["LOG_SWAP_PY"];
 #[derive(Clone, Debug, Default)]
 pub struct ScriptValues {
     pub values: Vec<(&'static str, Vec<u8>)>,
+    /// 途中で配列になった名前(その後の子へは渡らない)。
+    pub arrays: Vec<&'static str>,
+    /// 前に環境を作り直した後に代入した名前。
+    pub touched: Vec<&'static str>,
 }
 
 impl ScriptValues {
     pub fn set(&mut self, name: &'static str, value: &[u8]) {
+        self.touch(name);
         match self.values.iter_mut().find(|(n, _)| *n == name) {
             Some(slot) => slot.1 = value.to_vec(),
             None => self.values.push((name, value.to_vec())),
+        }
+    }
+
+    fn touch(&mut self, name: &'static str) {
+        if !self.touched.contains(&name) {
+            self.touched.push(name);
+        }
+    }
+
+    /// 旧版が、ここで配列にした名前。
+    pub fn make_array(&mut self, name: &'static str) {
+        self.touch(name);
+        if !self.arrays.contains(&name) {
+            self.arrays.push(name);
         }
     }
 
@@ -245,7 +264,11 @@ pub fn child_environment(
     for (name, value) in &imported {
         let text = std::str::from_utf8(name).unwrap_or("");
         let valid = identifier(name);
-        if valid && (NOT_PASSED.contains(&text) || ARRAYS.contains(&text)) {
+        if valid
+            && (NOT_PASSED.contains(&text)
+                || ARRAYS.contains(&text)
+                || script.arrays.contains(&text))
+        {
             continue;
         }
         if valid && temporary.iter().any(|(n, _)| *n == text) {

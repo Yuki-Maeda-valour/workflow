@@ -276,6 +276,7 @@ pub fn log_file(shell: &mut Shell, context: &mut Context) -> Flow<()> {
         return Err(shell.fail(1, sites::PWD_P.line));
     };
     shell.checkpoint()?;
+    shell.world.fix_environment(sites::GREP_END.line);
     shell.world.extra.set("PHYS_PWD", &phys);
     context.phys_pwd.clone_from(&phys);
     shell.world.extra.set("LOG_DIR", b"");
@@ -284,8 +285,10 @@ pub fn log_file(shell: &mut Shell, context: &mut Context) -> Flow<()> {
     if shell.world.args.log_file.is_empty() {
         return Ok(());
     }
+    shell.world.rebuild_environment(sites::DIRNAME.line);
     let dir = run_tool(shell, Tool::Dirname, sites::DIRNAME)?;
     shell.world.extra.set("LOG_DIR", &dir);
+    shell.world.rebuild_environment(sites::BASENAME.line);
     let name = run_tool(shell, Tool::Basename, sites::BASENAME)?;
     shell.world.extra.set("LOG_NAME", &name);
     let absolute = if dir.first() == Some(&b'/') {
@@ -297,6 +300,7 @@ pub fn log_file(shell: &mut Shell, context: &mut Context) -> Flow<()> {
         joined
     };
     let log_dir = lex_norm(&absolute);
+    shell.world.extra.make_array("ln_out");
     shell.world.extra.set("LEX", &log_dir);
     shell.world.extra.set("ln_rem", b"");
     shell.world.extra.set(
@@ -333,29 +337,37 @@ pub fn default_table(shell: &mut Shell, context: &mut Context) -> Flow<()> {
         text.extend_from_slice("' は実装用既定表に無い(実装経路には既定表外を受け付ける経路が無い。external-runners.md §12-6 を参照)".as_bytes());
         return Err(shell.fail_usage(&text));
     };
-    let extra = &mut shell.world.extra;
-    extra.set("TMPL", table.command);
-    extra.set("WRITE_FLAG", table.write_flag);
-    extra.set("PROBE_FLAG", table.probe_flag);
+    for (site, name, value) in [
+        (sites::TABLE_COMMAND, "TMPL", table.command),
+        (sites::TABLE_WRITE, "WRITE_FLAG", table.write_flag),
+        (sites::TABLE_PROBE, "PROBE_FLAG", table.probe_flag),
+    ] {
+        shell.world.rebuild_environment(site.line);
+        shell.world.extra.set(name, value);
+    }
     context.table = Some(table);
     context.shape = check_shape(shell, table)?;
-    let timeout = timeout_name(shell);
     let extra = &mut shell.world.extra;
     extra.set("WRITE_NAME", &context.shape.write_name);
     extra.set("WRITE_VALUE", &context.shape.write_value);
-    extra.set("TIMEOUT_BIN", timeout);
+    let timeout = timeout_name(shell)?;
+    shell.world.extra.set("TIMEOUT_BIN", timeout);
     Ok(())
 }
 
-/// 472〜477 行の `TIMEOUT_BIN`: PATH にある、実行できる `timeout`・`gtimeout` の順(無ければ空)。旧版が続けて行う
-/// `timeout -k 1 1 true` は実行しない(決定。使えない道具は比較の前提の外)。
-pub fn timeout_name(shell: &Shell) -> &'static [u8] {
+/// 472〜477 行の `TIMEOUT_BIN`。`--dry-run` では結果を使わないので、PATH にある、実行できる `timeout`・`gtimeout` の順に
+/// 選ぶだけにする(決定。使えない道具は比較の前提の外)。ほかでは、旧版と同じく `timeout -k 1 1 true` で確かめ、見つけた
+/// パスを `Shell::run` に覚える。確かめの途中の信号で終わることがある。
+pub fn timeout_name(shell: &mut Shell) -> Flow<&'static [u8]> {
+    if !shell.world.args.dry_run {
+        return super::runner::find_tool(shell);
+    }
     let world = &shell.world;
     let path_list = world.path_value();
-    [b"timeout".as_slice(), b"gtimeout"]
+    Ok([b"timeout".as_slice(), b"gtimeout"]
         .into_iter()
         .find(|name| paths::has_executable(&world.place.here, name, &path_list, world.home()))
-        .unwrap_or(b"")
+        .unwrap_or(b""))
 }
 
 /// `under_dir`(700〜704 行): `path` が `parent` そのものか、その下か(どちらも実体のパス)。`parent` が `/` のときは

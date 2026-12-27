@@ -988,7 +988,7 @@ D2(#542)で、製品の登録表へ2つの起動の形を足しました(`run_pr
 #545で、`implement-agent.sh` の1〜714行(引数・使い方・値の検査・`--log-file` の語彙の正規化・既定表・指標・保護領域の候補の解決の始め)と、候補が1つも残らないときの725行を実装しました。製品CLIの登録表・help・配布・既存の呼出元は変えていません。715行から後は、次の [R4X-2 の節](#implement-agentの保護領域の作成からdry-runまでr4x-2)にあります。
 
 - `crates/cli/src/commands/implement_agent/` に部品があります。
-  - `mod.rs`: 入口 `main_entry(argv, stop)` と、旧版の行との対応表(先頭)。境界の印で止める位置は、R4X-2 で937行の手前へ移りました。起動したときに、bash と同じく自分の SIGQUIT を無視にし、SIGCHLD を既定に戻します。
+  - `mod.rs`: 入口 `main_entry(argv, stop)` と、旧版の行との対応表(先頭)。境界の印は、R4X-3 で無くなりました。起動したときに、bash と同じく自分の SIGQUIT を無視にし、SIGCHLD を既定に戻します。
   - `shell.rs`・`stdio.rs`・`sites.rs`: bash の実行時の再現(3つの罠の時点・組み込みの `echo` の書き出しと失敗・`on_err`・`die`・`fail_usage`・`on_signal`・EXIT の罠・止め所)と、失敗の場所と行番号の表。`die`・`on_err`・`on_signal` はログの状態(`LogState`)を値で持ち、開いた後はログにも書きます(R4X-2)。
   - `args.rs`・`usage.txt`: 引数・使い方(旧版の2〜98行)・値の検査・352行の空白だけかの確かめ。
   - `paths.rs`: `[ -f ]` などの判定・論理の `cd`・`pwd -P`(bash 5.2 の `sh_physpath` と同じ解き方)・`real_dir`・bash のコマンドの探し方。
@@ -1009,11 +1009,11 @@ D2(#542)で、製品の登録表へ2つの起動の形を足しました(`run_pr
 
 ## implement-agentの保護領域の作成からdry-runまで(R4X-2)
 
-#565で、`implement-agent.sh` の715〜936行(保護領域の作成・ログの置き場の固定と開く・記録の頭・プロンプトの長さ・判定1〜3′)と、965〜974行(`--dry-run` の終わり)を実装しました。未登録・未配布です。製品CLIの登録表・help・配布・既存の呼出元は変えていません。937行のヘルプ照合から後は R4X-3 で移します。
+#565で、`implement-agent.sh` の715〜936行(保護領域の作成・ログの置き場の固定と開く・記録の頭・プロンプトの長さ・判定1〜3′)と、965〜974行(`--dry-run` の終わり)を実装しました。未登録・未配布です。製品CLIの登録表・help・配布・既存の呼出元は変えていません。937行のヘルプ照合から後は、次の [R4X-3 の節](#implement-agentのヘルプ照合から後r4x-3)にあります。
 
 - 入口は R4X-1 と同じ `main_entry(argv, stop)` と、検査専用の `implement_agent_contract` です。
   - `--dry-run` を付けると、旧版の最後(終了値0)まで動きます。
-  - 付けなければ、stderr に `ERROR [r4x-2-boundary] ヘルプ照合から後は R4X-3 で移す` を出し、保護領域を消して終了値99で止まります。
+  - 付けなければ、937行のヘルプ照合へ進みます(R4X-3)。
 - `crates/cli/src/commands/implement_agent/` に足した部品:
   - `state.rs`: 候補の `mkdir -p`・`chmod 700`・除外の判定と、`mktemp -d`(`make_state_dir`)。`timeout_name` は、子の環境の `TIMEOUT_BIN` の値を決めます。
   - `log_place.rs`: `open_log`(既にあるファイルを壊さずに開く規則)・`pin_dir`(置き場の固定)・既定名の番号・`--log-file` の置き場・起動時の cwd へ戻る操作。
@@ -1021,7 +1021,7 @@ D2(#542)で、製品の登録表へ2つの起動の形を足しました(`run_pr
   - `judge.rs`: `quote_cmd`・`effective_bin`・判定1〜3′・dry-run の終わり。
   - `remove.rs`: `rm -rf` の再現。symlink を辿らず、いま居るフォルダから相対で探します。
   - `quoting.rs`・`wprint.rs`・`cd_help.txt`: 文に出す値の引用・印字できる字の表・`cd --help` の文。
-  - `shell.rs`: ログへの書き込み(`log_line`)・差し替えの照合(`note_log_swap`)・モデルの行(`log_model_info`)・止め所の23地点。R4X-3 は、生出力の節を `RESULT_BLOCKS` の印の所へ足します。
+  - `shell.rs`: ログへの書き込み(`log_line`)・差し替えの照合(`note_log_swap`)・モデルの行(`log_model_info`)・止め所の23地点(R4X-3 で足した分は、次の節)。
 - `crates/platform/src/implement_agent.rs` の `Cwd` は、「フォルダに入る」「その中の相対の名前の操作」「起動時の cwd へ戻る」を閉じた型です。
   - Linux はフォルダの fd、Mac は処理するスレッドの cwd を使います。どちらかは、呼出側に見せません。
   - Mac で読めないフォルダは、パスの字と番号(デバイス・inode)で持ち、使うたびに照らします。違えば `Cwd::trouble` に残り、`Shell::placed` が命令の区切りで止めます。
@@ -1034,6 +1034,38 @@ D2(#542)で、製品の登録表へ2つの起動の形を足しました(`run_pr
 
 契約と当てた決定は [設計のR4X-2節](../docs/design.md#implement-agentの保護領域の作成からdry-runまでr4x-2)にあります。
 [比較の手順と件数](../docs/testing.md#r4x-2の比較)に従ってください。
+
+## implement-agentのヘルプ照合から後(R4X-3)
+
+#566で、`implement-agent.sh` の937〜964行と975〜1054行(ヘルプ照合・プローブ・本実行・時間切れ・走行中のランナーの止め方・生出力)を実装しました。これで `implement-agent.sh` の全部の行が動きます。未登録・未配布です。製品CLIの登録表・help・配布・既存の呼出元は変えていません。
+
+- 入口は R4X-1 と同じ `main_entry(argv, stop)` と、検査専用の `implement_agent_contract` です。
+  - `main_entry_with(argv, stop, wait)` は、待ちに入った印の呼び返し(`runner::WaitHook`)も受けます。検査専用の入口だけが使います。
+- `crates/cli/src/commands/implement_agent/` に足した部品:
+  - `runner.rs`: `run_timeout` の2つの道(`timeout` で起動する形と、Rust が期限を数える形)・`kill_tree`・道具の確かめ(`find_tool`)・137と143の読み替え(`normalize`)・起動の失敗の文。旧版のスクリプトに固有の文と行番号は `sites::RUN` から読みます。
+  - `execute.rs`: ヘルプ照合・プローブ・本実行。語の境目の判定は `find_word` です。隣が ASCII でない字のときなどだけ、`grep` を起動します。
+  - `output.rs`: `cat` の再現・ログの生出力の節(`log_block`)・プローブの出力の読み取り(`probe_read`・`disp_val`)・プロンプトの読み取り。
+- `crates/platform/src/runner_process.rs` は、次の操作を安全な関数で公開します。この単位の `unsafe` は、このファイルの中だけにあります。
+
+| 関数 | 中身 |
+|---|---|
+| `start(&Launch)` | ランナーの起動。旧版の fd 7・8・9 を閉じ、信号の扱いと止めを決めてから exec します。exec の失敗の番号は、パイプで親へ返します |
+| `has_ended(pid)`・`collect(pid)` | 回収せずに終わりを見る関数と、回収する関数 |
+| `pause(limit)`・`wait_readable(fd, limit)` | 信号でも戻る短い待ち |
+| `start_nap(seconds)`・`start_copy(source, to, reader)` | 旧版の `sleep`・`cat` の代わりに、本体を fork した子(`Worker`) |
+| `open_now(cwd, name)` | 入力を、FIFO でも待たずに開きます(Mac は今までどおり待ちます) |
+| `copies_onto_itself(from, to)` | 入力と書き先が同じファイルかの確かめ(GNU `cat` 9.4 と同じ条件)。書き続けてディスクを埋めないために使います |
+| `children(parent)`・`is_same(kin)` | 直接の子の一覧(Linux は `/proc`、Mac は `proc_listpids`)と、開始の時刻が変わっていないかの確かめ |
+| `send(target, signal)` | 番号かグループへの信号の送信 |
+
+- 待ちは50ミリ秒の区切りです。区切りごとに、受けた信号の印と子の終わりを見直します。印を見てから `waitpid` で眠る形は、直後の信号を見落とすので使いません。
+- 本体の子は、KILL まで送り終えてから回収します。番号が別のプロセスに使い回された後に送らないためです。
+- `--r4x1-stop <フォルダ>` を付けると、待ちの代わりの子を置くたびに、フォルダの `waits` へ `<秒数> <番号>` の行を足します。秒数が0の行は、`cat` などの代わりの子です。止め所の地点は6つ増えました([設計のR4X-3節](../docs/design.md#検査専用の印と止め所r4x-3))。
+- 単体テストは、R4X-1 と同じ `cargo test --locked -p dev-workflow-cli --example implement_agent_contract -- --skip environment_guard:: --skip host_check::` で流れます(154件。2026-12-27)。`runner_process.rs` の9件は `cargo test --locked` で流れます。
+- 新しい外部の crate は足していません。
+
+契約と当てた決定は [設計のR4X-3節](../docs/design.md#implement-agentのヘルプ照合から後r4x-3)にあります。
+[比較の手順と件数](../docs/testing.md#r4x-3の比較)に従ってください。
 
 ## Issue本文の取得・更新・作成(R4J)
 

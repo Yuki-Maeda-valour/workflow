@@ -414,7 +414,7 @@ fn paths_message(shell: &Shell, name: &[u8]) -> Vec<u8> {
 }
 
 /// 起動時のフォルダへ戻せない(Mac のスレッドの cwd を外せないときだけ。2026-12-25 の決定)。
-fn stuck(shell: &mut Shell) -> Exit {
+pub(super) fn stuck(shell: &mut Shell) -> Exit {
     let message = super::shell::STUCK_TEXT
         .strip_prefix("ERROR [internal] ")
         .unwrap_or(super::shell::STUCK_TEXT);

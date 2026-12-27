@@ -2,11 +2,10 @@
 """R4X-1・R4X-2 の比較器(check_implement_agent.py)の自己検査。旧版も Rust も起動せず、比べ方の誤りで比較器が不合格に
 なることを確かめる(置き換えの規則・切り方・0 件・ケースの欠け・bash の行の戻し方〈行番号の 2 つの形〉・止め所の
 ずれ・包みと BASH_ENV の関数の有無による旧版の結果の変化・ジョブの知らせの行・core_pattern がファイル名の場合・
-保護領域の名前と日時の伏せ方・境界の木と、境界の前の stderr・読めないフォルダの中の木・比較の根の置き場)。
+保護領域の名前と日時の伏せ方・境界の木と stderr・R4X-3 へ引き継ぐ一覧・読めないフォルダの中の木・比較の根の置き場)。
 
     python3 -B -m unittest discover -s native/ci -p 'test_implement_agent.py'
 """
-import dataclasses
 import importlib.util
 import json
 import os
@@ -164,34 +163,27 @@ class CompareTest(unittest.TestCase):
         self.assertTrue(self.compare(c, side(-15, marks=[]), side(-15, marks=[])))
         self.assertEqual(self.compare(c, side(-15, marks=['stop-grep']), side(-15, marks=['stop-grep'])), [])
 
-    def boundary(self, legacy, stderr=b'', extra=None, final=None, code=None):
-        """境界に届いた側。旧版の木には空の help.txt があり、Rust は合図の後に保護領域を消す。"""
+    def boundary(self, legacy, stderr=b'', extra=None):
+        """境界に届いた側(どちらも、境界で止めている間の木を取ってから SIGKILL で止める)。旧版の木には空の help.txt がある。"""
         name = 'home/implement-' + ('Ab12Cd' if legacy else 'Zz98Yx')
         tree = {'work': ('directory', 0o755, None), name: ('directory', 0o700, None)}
         if legacy:
             tree[f'{name}/help.txt'] = ('file', 0o600, b'')
         tree.update(extra or {})
-        value = side(code if code is not None else (-signal.SIGKILL if legacy else 99),
-                     stderr=stderr + (b'' if legacy else check.BOUNDARY_LINE), tree=tree)
+        value = side(-signal.SIGKILL, stderr=stderr, tree=tree)
         value.at_boundary = True
-        if not legacy:
-            value.final = final if final is not None else {k: v for k, v in tree.items() if '/implement-' not in k}
         return value
 
     def test_boundary_rules(self):
         note = 'NOTE: ログ: x\n'.encode()
         self.assertEqual(self.compare(case(), self.boundary(True, note), self.boundary(False, note)), [])
-        # 境界の前の stderr が 1 行でも違う・欠ける。
+        # 境界の前の stderr が 1 行でも違う・欠ける・増える。
         self.assertTrue(self.compare(case(), self.boundary(True, note), self.boundary(False)))
         self.assertTrue(self.compare(case(), self.boundary(True, note), self.boundary(False, note.replace(b'x', b'y'))))
-        # 境界の行が違う・終了値が 99 でない・片方だけが境界に届いた。
-        changed = self.boundary(False, note)
-        changed.stderr = changed.stderr.replace(b'R4X-3', b'R4X-4')
-        self.assertTrue(self.compare(case(), self.boundary(True, note), changed))
-        self.assertTrue(self.compare(case(), self.boundary(True, note), self.boundary(False, note, code=0)))
+        self.assertTrue(self.compare(case(), self.boundary(True, note), self.boundary(False, note + b'more\n')))
+        # 片方だけが境界に届いた。
         self.assertTrue(self.compare(case(), side(2), self.boundary(False)), 'Rust だけが境界に届いた')
         self.assertTrue(self.compare(case(), self.boundary(True), side(2)), '旧版だけが境界に届いた')
-        self.assertTrue(self.compare(case(), side(99), side(99)), '境界に届かずに 99 で終わった')
 
     def test_boundary_tree_rules(self):
         extra = {'work/x': ('file', 0o644, b'x')}
@@ -210,35 +202,15 @@ class CompareTest(unittest.TestCase):
         missing = self.boundary(True)
         del missing.tree['home/implement-Ab12Cd/help.txt']
         self.assertTrue(self.compare(case(), missing, self.boundary(False)))
-        # 合図の後に、保護領域が残る・ほかの物が消える。
-        good = self.boundary(False)
-        self.assertTrue(self.compare(case(), self.boundary(True), self.boundary(False, final=dict(good.tree))))
-        self.assertTrue(self.compare(case(), self.boundary(True), self.boundary(False, final={})))
+        # Rust の木にだけ help.txt がある(境界を過ぎてから止めた)。
+        late = {'home/implement-Zz98Yx/help.txt': ('file', 0o600, b'')}
+        self.assertTrue(self.compare(case(), self.boundary(True), self.boundary(False, extra=late)))
 
-    def test_nothing_but_the_state_folder_changes_after_the_boundary(self):
-        extra = {'work/log.md': ('file', 0o644, b'log\n'), 'work/l': ('symlink', 0o777, b'a')}
-        final = {'work': ('directory', 0o755, None), **extra}
-
-        def run(final, extra=extra):
-            return self.compare(case(), self.boundary(True, extra=extra), self.boundary(False, extra=extra, final=final))
-        self.assertEqual(run(final), [])
-        self.assertTrue(run({**final, 'work/log.md': ('file', 0o644, b'log\nmore\n')}), 'ログへ 1 行足した')
-        self.assertTrue(run({**final, 'work/l': ('symlink', 0o777, b'b')}), 'リンク先が変わった')
-        self.assertTrue(run({**final, 'work/new': ('file', 0o644, b'')}), 'ファイルが 1 つ増えた')
-        self.assertTrue(run({k: v for k, v in final.items() if k != 'work/l'}), '1 つ減った')
-        # 境界の時点で読めなかった物は、種類と mode だけを比べる。
-        sealed = {'work/s': ('directory', 0o333, 'unreadable'), 'work/f': ('file', 0o200, 'unreadable')}
-        opened = {'work': ('directory', 0o755, None), 'work/s': ('directory', 0o333, None),
-                  'work/s/in.md': ('file', 0o644, b'x'), 'work/f': ('file', 0o200, b'y')}
-        self.assertEqual(run(opened, sealed), [])
-        self.assertTrue(run({**opened, 'work/s': ('directory', 0o755, None)}, sealed), 'mode が変わった')
-        self.assertTrue(run({**opened, 'work/s2': ('file', 0o644, b'')}, sealed), '読めないフォルダの外に増えた')
-        self.assertTrue(run({k: v for k, v in opened.items() if k != 'work/f'}, sealed), '読めない物が消えた')
-
-    def test_split_boundary_keeps_earlier_lines(self):
-        want = b'ERROR [r4x-2-boundary] abc\n'
-        self.assertEqual(check.split_boundary(b'x\nERROR [r4', want), (b'x\n', b'ERROR [r4'))
-        self.assertEqual(check.split_boundary(b'xERROR [r4', want), (b'xERROR [r4', b''))
+    def test_inherited_cases_must_match_the_list(self):
+        names = json.loads(check.INHERITED.read_text(encoding='utf-8'))['cases']
+        self.assertEqual(check.check_inherited({'a': names[:3], 'b': names[3:]}), [])
+        self.assertTrue(check.check_inherited({'a': names[1:]}), '1 件が境界に届かなくなった')
+        self.assertTrue(check.check_inherited({'a': [*names, 'x']}), '1 件増えた')
 
     def test_cut_output_rules(self):
         # (2) 置き換えた書き込みが切れない: 故障の無い旧版に合わせ、終了値の差を認める。

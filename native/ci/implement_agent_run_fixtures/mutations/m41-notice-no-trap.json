@@ -1,0 +1,9 @@
+{
+ "name": "m41-notice-no-trap",
+ "group": "知らせの行",
+ "case": "罠の後-grep -qw[HUP]",
+ "about": "罠のある信号でも番号つきの知らせの行を出す(直す前の形)",
+ "file": "native/crates/cli/src/commands/implement_agent/launch.rs",
+ "old": "if signal == os::SIGTERM || shell.trapped(signal) {",
+ "new": "if signal == os::SIGTERM {"
+}

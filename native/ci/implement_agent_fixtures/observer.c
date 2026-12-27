@@ -14,6 +14,13 @@
  *   回数目なら、FIFO を O_RDWR で開いてから印(`stop-<地点>`)を書き、read(2) で 1 バイトの合図を待つ(合図を待つための
  *   子を作らない)。その後、本物を argv[0] のまま execve で起動する(環境は変えない)。
  * - codex: 境界(937 行の後の最初の起動)。印 `stop-boundary` を書いて待つ(比較器が旧版の bash と一緒に止める)。
+ * - R4X-3 の比較器(check_implement_agent_run.py)は、cat・tr・cut・sleep・pkill・timeout・gtimeout の名前でも置く。
+ *   - 地点: grep は `-qw` なら help-grep。timeout・gtimeout は `-k 1 1 true` なら timeout-check。cat は、読むファイルの名前と
+ *     何回目かで分ける(raw.txt の 1 回目は block-cat〈164 行〉、2 回目は out-cat〈1040・1046・1054 行〉。probe.txt の 2 回目は
+ *     probe-cat〈1001 行〉)。
+ *   - sleep: 本物に替わる前に、`<stopdir>/waits` へ `<秒数> <自分の番号>` の 1 行を足す(待ちに入った印。exec しても番号は
+ *     変わらない)。
+ *   - 偽のランナー runner.c が、このファイルを取り込んで記録の部分を使う(OBSERVER_LIBRARY を定義すると main を作らない)。
  */
 #define _GNU_SOURCE
 #include <errno.h>
@@ -160,6 +167,31 @@ static const char *fd_kind(int fd) {
     return "other";
 }
 
+/* 開いている fd(記録の fd を除く): `<番号> <種類> <開き方> <実体>`。実体は、管なら空。 */
+static void record_fds(int skip) {
+    for (int f = 0; f < 256; f++) {
+        int flags = fcntl(f, F_GETFL);
+        if (f == skip || flags < 0) continue;
+        char path[PATH_MAX] = "";
+#ifdef __APPLE__
+        if (fcntl(f, F_GETPATH, path) != 0) path[0] = '\0';
+#else
+        char link[64];
+        snprintf(link, sizeof link, "/proc/self/fd/%d", f);
+        ssize_t n = readlink(link, path, sizeof path - 1);
+        path[n > 0 ? n : 0] = '\0';
+#endif
+        const char *kind = fd_kind(f);
+        if (path[0] != '/') path[0] = '\0';
+        int access = flags & O_ACCMODE;
+        char text[PATH_MAX + 64];
+        int length = snprintf(text, sizeof text, "%d %s %s%s %s", f, kind,
+                              access == O_RDONLY ? "r" : access == O_WRONLY ? "w" : "rw",
+                              flags & O_APPEND ? "a" : "", path);
+        put_field(skip, "fd", text, (size_t)length);
+    }
+}
+
 static void record(int fd) {
     /* 信号の扱い(無視の集合)と止め。 */
     unsigned long long ignored = 0, blocked = 0;
@@ -179,6 +211,7 @@ static void record(int fd) {
         n = snprintf(text, sizeof text, "fd%d %s\n", f, fd_kind(f));
         put(fd, text, (size_t)n);
     }
+    record_fds(fd);
     char *cwd = getcwd(NULL, 0);   /* 4096 バイト以上の値も記録する */
     put_field(fd, "cwd", cwd ? cwd : "", cwd ? strlen(cwd) : 0);
     free(cwd);
@@ -222,25 +255,6 @@ static void stop_here(const char *point) {
     close(fifo);
 }
 
-/* この起動の地点の名前(count は、この道具の何番目の起動か)。 */
-static const char *point_of(const char *tool, int count, int argc, char **argv) {
-    static char name[64];
-    if (strcmp(tool, "mkdir") == 0) {
-        if (argc == 3 && strcmp(argv[1], "-p") == 0) return "mkdir";
-        if (argc == 3 && strcmp(argv[1], "--") == 0) return "pin-mkdir";
-        if (argc == 4 && strcmp(argv[1], "-p") == 0 && strcmp(argv[2], "--") == 0) return "outside-mkdir";
-        return "unknown";
-    }
-    if (!conf_order[0]) return tool;
-    const char *at = conf_order;
-    for (int i = 1; i < count && strchr(at, ','); i++) at = strchr(at, ',') + 1;
-    size_t n = strcspn(at, ",");
-    if (n >= sizeof name) n = sizeof name - 1;
-    memcpy(name, at, n);
-    name[n] = '\0';
-    return name;
-}
-
 /* その地点に来た回数(<log> の隣の points に O_EXCL で作る)。 */
 static int count_point(const char *point) {
     for (int n = 1; n < 1000; n++) {
@@ -256,6 +270,35 @@ static int count_point(const char *point) {
     return 0;
 }
 
+/* この起動の地点の名前(count は、この道具の何番目の起動か)。 */
+static const char *point_of(const char *tool, int count, int argc, char **argv) {
+    static char name[64];
+    if (strcmp(tool, "mkdir") == 0) {
+        if (argc == 3 && strcmp(argv[1], "-p") == 0) return "mkdir";
+        if (argc == 3 && strcmp(argv[1], "--") == 0) return "pin-mkdir";
+        if (argc == 4 && strcmp(argv[1], "-p") == 0 && strcmp(argv[2], "--") == 0) return "outside-mkdir";
+        return "unknown";
+    }
+    if (strcmp(tool, "grep") == 0 && argc > 1 && strcmp(argv[1], "-qw") == 0) return "help-grep";
+    if (strcmp(tool, "timeout") == 0 || strcmp(tool, "gtimeout") == 0)
+        return argc == 5 && strcmp(argv[4], "true") == 0 ? "timeout-check" : tool;
+    if (strcmp(tool, "cat") == 0) {
+        const char *file = argc > 1 ? strrchr(argv[argc - 1], '/') : NULL;
+        file = file ? file + 1 : "";
+        if (strcmp(file, "raw.txt") == 0) return count_point("cat-raw") == 1 ? "block-cat" : "out-cat";
+        if (strcmp(file, "probe.txt") == 0) return count_point("cat-probe") == 1 ? "probe-block-cat" : "probe-cat";
+        return tool;
+    }
+    if (!conf_order[0]) return tool;
+    const char *at = conf_order;
+    for (int i = 1; i < count && strchr(at, ','); i++) at = strchr(at, ',') + 1;
+    size_t n = strcspn(at, ",");
+    if (n >= sizeof name) n = sizeof name - 1;
+    memcpy(name, at, n);
+    name[n] = '\0';
+    return name;
+}
+
 /* 止める地点の名前(末尾の -before を外したもの)がこの地点か。 */
 static int stops_at(const char *point) {
     size_t n = strlen(conf_stop);
@@ -265,6 +308,18 @@ static int stops_at(const char *point) {
     return strlen(point) == n && strncmp(conf_stop, point, n) == 0;
 }
 
+/* 待ちに入る印(`<stopdir>/waits` へ 1 行を足す)。 */
+static void mark_wait(const char *seconds) {
+    char path[PATH_MAX], text[128];
+    snprintf(path, sizeof path, "%s/waits", conf_stopdir);
+    int fd = open(path, O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC, 0600);
+    if (fd < 0) fail("waits");
+    int n = snprintf(text, sizeof text, "%s %ld\n", seconds, (long)getpid());
+    put(fd, text, (size_t)n);
+    close(fd);
+}
+
+#ifndef OBSERVER_LIBRARY
 int main(int argc, char **argv) {
     /* 記録を書く間だけ RLIMIT_FSIZE の軟らかい上限を上げ、本物を起動する前に戻す(bash が渡した上限のまま)。 */
     struct rlimit original;
@@ -296,8 +351,10 @@ int main(int argc, char **argv) {
         errno = ENOENT;
         fail("conf real");
     }
+    if (strcmp(tool, "sleep") == 0 && argc > 1) mark_wait(argv[1]);
     if (have_limit) setrlimit(RLIMIT_FSIZE, &original);
     execve(conf_real, argv, environ);
     fail("execve");
     return 125;
 }
+#endif

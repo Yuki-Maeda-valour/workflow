@@ -13,6 +13,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import unittest
 
 from binary_tools import check_static_elf, pack_tar, sha256, unpack_tar
@@ -1238,15 +1239,20 @@ IMPLEMENT_AGENT_FULL_LINE = re.compile(r"^合格: [0-9]+ 件\(未実施 0 件\)$
 # 準備は、取り出し・Python の用意・tar の取得と展開・2 本の cmp と、Linux の日本語の包みと strace の apt-get。
 # run 46088618352 では、比較の工程の前までが最長 68 秒(Mac。日本語の包みは入れない)。Linux は最長 22 秒に包みの
 # 約 16 秒を足して約 38 秒。どちらも 2 分に収まる。
-# 余りの 1 分は、比較の後の自己検査(test_implement_agent.py。Linux は Mac の経路の模擬を含めて数秒)とジョブの後始末に充てる。
-# 内側の上限は、implement-agent が (10 − 2 − 1) × 60 = 420 秒で、範囲 full の最長 109.5 秒(基準の容器を 4 CPU に絞った回)の
-# 3 倍より長い。implement-agent-universal は (5 − 2 − 1) × 60 = 120 秒(範囲 mac だけ。見積もりは docs/testing.md の R4X-2 の節)。
+# 余りの 1 分は、比較の後の自己検査(test_implement_agent*.py。Linux は Mac の経路の模擬を含めて、4 CPU で約 20 秒)とジョブの
+# 後始末に充てる。
+# 内側の上限は、implement-agent が (30 − 2 − 1) × 60 = 1620 秒、implement-agent-universal が (15 − 2 − 1) × 60 = 720 秒。どちらも、
+# 2 つの比較器を合わせた時間(基準の容器を 4 CPU・2 CPU に絞った回)の 2 倍より長い(docs/testing.md の R4X-3 の節)。
 IMPLEMENT_AGENT_PREPARE_MINUTES = 2
 IMPLEMENT_AGENT_SPARE_MINUTES = 1
 
 
+# 流す比較器(単位の名前, ファイル)。R4X-3(#566)は、新しいジョブを足さずに、同じジョブの中で後に流す。
+IMPLEMENT_AGENT_CHECKERS = (("R4X-1・R4X-2", "check_implement_agent.py"), ("R4X-3", "check_implement_agent_run.py"))
+
+
 def implement_agent_timeout(job):
-    """ジョブ job("implement-agent" か "implement-agent-universal")の比較器の内側の上限(秒)。"""
+    """ジョブ job("implement-agent" か "implement-agent-universal")の、2 つの比較器を合わせた内側の上限(秒)。"""
     minutes = check_workflow.R4X1_TIMEOUTS[job] - IMPLEMENT_AGENT_PREPARE_MINUTES - IMPLEMENT_AGENT_SPARE_MINUTES
     if minutes <= 0:
         raise ValueError(f"{job} のジョブの上限が、準備と余りの分より短い")
@@ -1254,22 +1260,25 @@ def implement_agent_timeout(job):
 
 
 def implement_agent_probe(fixture, scope=None, *, linux=False, job="implement-agent"):
-    """check_implement_agent.py の比較を必須で流す。最後の行(合格: <件数> 件…)は CI の記録に残る。
-    Linux の機種では、最後の行が `未実施 0 件` であることも確かめる。"""
-    args = [sys.executable, "-B", ROOT / "native/ci/check_implement_agent.py", "--fixture", fixture]
-    if scope is not None:
-        args += ["--scope", scope]
+    """2 つの比較器(check_implement_agent.py と、R4X-3 の check_implement_agent_run.py)を必須で流す。最後の行
+    (合格: <件数> 件…)は CI の記録に残る。Linux の機種では、最後の行が `未実施 0 件` であることも確かめる。
+    内側の上限は 2 つの合計に当てる(2 つ目には、1 つ目が使った残りを渡す)。"""
     # Mac の経路の模擬(R4X1_SIMULATE_MAC=1)は手元の確かめだけに使う。CI の比較には渡さない(合格に数えないため)。
     env = {key: value for key, value in os.environ.items() if key != "R4X1_SIMULATE_MAC"}
-    output = stream_command(args, env=env, timeout=implement_agent_timeout(job), join_timeout=10)
-    lines = [line for line in output.splitlines() if line.strip()]
-    if linux and (not lines or not IMPLEMENT_AGENT_FULL_LINE.match(lines[-1])):
-        raise ValueError("R4X-1 の比較の最後の行が「合格: <N> 件(未実施 0 件)」でない: " + (lines[-1] if lines else "(無い)"))
+    deadline = time.monotonic() + implement_agent_timeout(job)
+    for unit, checker in IMPLEMENT_AGENT_CHECKERS:
+        args = [sys.executable, "-B", ROOT / "native/ci" / checker, "--fixture", fixture]
+        if scope is not None:
+            args += ["--scope", scope]
+        output = stream_command(args, env=env, timeout=max(deadline - time.monotonic(), 1), join_timeout=10)
+        lines = [line for line in output.splitlines() if line.strip()]
+        if linux and (not lines or not IMPLEMENT_AGENT_FULL_LINE.match(lines[-1])):
+            raise ValueError(f"{unit} の比較の最後の行が「合格: <N> 件(未実施 0 件)」でない: " + (lines[-1] if lines else "(無い)"))
     test_env = dict(env)
     if linux:
-        # Linux の機種では、自己検査が、この実行物で Mac の経路の模擬も流す(test_implement_agent.py)。
+        # Linux の機種では、自己検査が、この実行物で Mac の経路の模擬も流す(test_implement_agent*.py)。
         test_env["R4X1_TEST_FIXTURE"] = str(fixture)
-    run([sys.executable, "-B", "-m", "unittest", "discover", "-s", ROOT / "native/ci", "-p", "test_implement_agent.py"],
+    run([sys.executable, "-B", "-m", "unittest", "discover", "-s", ROOT / "native/ci", "-p", "test_implement_agent*.py"],
         env=test_env)
 
 

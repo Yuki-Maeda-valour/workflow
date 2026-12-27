@@ -10,9 +10,10 @@
   種類・信号の扱いと止め・cwd)。
 - 旧版の道具の起動: どれも決まった地点と argv であることを確かめる。Rust が起動するのは決定の表の (1)(2) の場合だけで、
   そのときは旧版と Rust の argv・環境・fd・信号を比べる。ほかは Rust の起動が 0 回であることを確かめる。
-- 境界(937 行の手前)に届くケース(`--dry-run` でない起動): 旧版は PATH の観測用の codex で止まる(比較器がその時点の木を
-  取り、SIGKILL で止める)。Rust は止め所 boundary で止め、同じように木を取ってから合図を出す。2 つの木と、旧版の
-  stdout・stderr と、Rust の境界の行の前までを比べる。合図の後、Rust の保護領域が消え、終了値が 99 であることを確かめる。
+- 境界(937 行の手前)に届くケース(`--dry-run` でない起動): 旧版は PATH の観測用の codex で、Rust は止め所 boundary で
+  止まる。どちらも、比較器がその時点の木を取ってから SIGKILL で止め、木・stdout・stderr を比べる。境界から後は、
+  R4X-3 の比較器(check_implement_agent_run.py。この比較器を import する)が、同じケースを最後まで流して比べる。境界に
+  届いたケースの名前が、その比較器へ引き継ぐ一覧(implement_agent_run_fixtures/inherited.json)と同じことを確かめる。
 - 伏せるのは、保護領域の名前の 6 文字(形と、1 つに揃うことを確かめる)と、ログの実行日時(形と、そのケースの時刻帯で
   始めと終わりの間にあることを、本物の date で確かめる)だけ。
 - 置き換えるのは、bash の文の先頭の旧版のパス(固定名 implement-agent.sh)と、旧版の bash 自身の行の訳
@@ -50,13 +51,16 @@ USAGE_TXT = ROOT / 'native/crates/cli/src/commands/implement_agent/usage.txt'
 OLD_SHA256 = '9486ca0790125567e44f047fbfe2b7db062fe63ef2145fb753f817a814891f58'
 SYSTEM = 'linux' if sys.platform.startswith('linux') else 'darwin' if sys.platform == 'darwin' else 'other'
 LINUX = SYSTEM == 'linux'
-BOUNDARY = 99
 FIXED_NAME = b'implement-agent.sh'
 VERSIONS = {'bash': '5.2.21', 'coreutils': '9.4', 'sed': '4.9', 'grep': '3.11', 'glibc': '2.39'}
 TOOL_NAMES = ('grep', 'dirname', 'basename', 'mkdir', 'chmod', 'mktemp', 'date', 'wc', 'rm')
 # 旧版の側の止め方が PATH の包みでない地点(BASH_ENV の関数で止める)と、その関数の名前と呼び出し元の行。
 FUNCTION_POINTS = {'pin-cd-before': ('cd', (767, 789)), 'pin-pwd-before': ('pwd', (768, 791)),
                    'open-before': ('set', (737,))}
+# 旧版も Rust も本物の道具を起動する地点(R4X-3)。両方を PATH の観測用の包みで止めるので、Rust の止め所には書かない。
+WRAPPER_POINTS = ('timeout-check',)
+# R4X-3 の比較器へ引き継ぐケース(境界に届くケース)の名前の一覧。
+INHERITED = Path(__file__).with_name('implement_agent_run_fixtures') / 'inherited.json'
 SIGNALS = {'TERM': signal.SIGTERM, 'HUP': signal.SIGHUP, 'INT': signal.SIGINT}
 EXCLUDED_ENV = FIXTURES / 'excluded_env.json'
 MAC_UNPERFORMED = FIXTURES / 'mac_unperformed.json'
@@ -380,7 +384,7 @@ class Back:
                 return fill(english, [self.value(group) for group in found.groups()])
         return text if text.isascii() else None
 
-    def notice(self, text):
+    def notice(self, text, codeset='UTF-8'):
         """ジョブの知らせの本文(`%5d <信号の名前><詰め>[(core dumped) ]<命令>`)。"""
         found = re.match(rb'^( *[0-9]+) (.*)$', text, re.S)
         if not found:
@@ -390,9 +394,8 @@ class Back:
             if not rest.startswith(local):
                 continue
             tail = rest[len(local):]
-            pad = max(LONGEST_SIGNAL_DESC - len(local), 0) if len(local) <= LONGEST_SIGNAL_DESC else len(local) - LONGEST_SIGNAL_DESC
-            # bash は詰めを `%*s`(負なら左寄せの幅)で出す。訳の長さで詰めた空白を外す。
-            width = LONGEST_SIGNAL_DESC - len(local)
+            # bash は詰めを `%*s`(負なら左寄せの幅)で出す。訳の長さ(地域設定の文字コードのバイト数)で詰めた空白を外す。
+            width = LONGEST_SIGNAL_DESC - len(local if codeset != 'EUC-JP' else local.decode('utf-8').encode('euc_jp'))
             spaces = width if width >= 0 else -width
             if not tail.startswith(b' ' * spaces):
                 continue
@@ -402,7 +405,6 @@ class Back:
                 if tail.startswith(mark):
                     core, tail = CORE, tail[len(mark):]
                     break
-            del pad
             english_width = LONGEST_SIGNAL_DESC - len(english)
             padding = b' ' * (english_width if english_width >= 0 else -english_width)
             return pid + b' ' + english + padding + core + tail
@@ -450,7 +452,7 @@ class Back:
                         raise Mismatch(f'bash の警告の行を英語へ戻せない: {line!r}')
                     return prefix + WARNING + body
             if re.match(rb'^ *[0-9]+ ', rest):
-                notice = self.notice(rest)
+                notice = self.notice(rest, codeset)
                 if notice is None:
                     raise Mismatch(f'ジョブの知らせの行を英語へ戻せない: {line!r}')
                 return prefix + notice
@@ -515,12 +517,15 @@ def normalize_old(stderr, codeset='UTF-8'):
     return b'\n'.join(out)
 
 
-PID_NOTICE = re.compile(rb'^(implement-agent\.sh: line (?:354|150): )( *)([0-9]+)( )', re.M)
+PID_NOTICE = re.compile(rb'^(implement-agent\.sh: line [0-9]+: )'
+                        rb'( *)([0-9]+)( )', re.M)
 
 
 def mask_pids(stderr):
-    """ジョブの知らせの行の pid を伏せ、伏せた pid の並びを返す(06:58 の決定)。pid の字面が bash の `%5ld` の
-    形(右寄せの5桁)でなければ、伏せずに残す(差として見えるように)。"""
+    """ジョブの知らせの行の pid を伏せ、伏せた pid の並びを返す(06:58 の決定)。
+
+    行の番号は伏せないので、違えば差になる。pid の字面が bash の `%5ld` の形(右寄せの5桁)でなければ、伏せずに残す
+    (差として見えるように)。"""
     pids = []
 
     def replace(found):
@@ -552,8 +557,8 @@ class Case:
     setup: object = None      # setup(root: Path)
     cwd: str = 'work'         # 根からの相対。'GONE' は起動の前に消したフォルダ
     seal: str = None          # 根からの相対。起動の包みが cwd に入った後、exec の前に権限を 0000 にするフォルダ
-    stdin: bytes = None       # None は /dev/null
-    stdout: str = 'file'      # 'file'・'devfull'・'closed'・'devnull'・'pipe'(RLIMIT_FSIZE の外)
+    stdin: bytes = None       # None は /dev/null・'pipe' は、最後まで流す比較が書き口を持つパイプ
+    stdout: str = 'file'      # 'file'・'devfull'・'closed'・'devnull'・'pipe'(RLIMIT_FSIZE の外)・'nearly'
     stderr: str = 'file'
     fsize: int = None
     core0: bool = False
@@ -561,6 +566,7 @@ class Case:
     ignore: tuple = ()
     block: tuple = ()
     stop: tuple = None        # (`<地点>[:<何回目>]`, 信号の名前か None)。止めたら swap → 信号 → 合図の順
+    stop_group: bool = False  # stop の信号を、本体だけでなくプロセスグループ全体へ送るか
     swap: object = None       # swap(root)(止めている間に行う差し替え・権限の変更。比較の根の中だけ)
     waits: str = None         # 'reader'(差し替えの直後に FIFO の読み手を開く)・'signal'・'ignored'(合図の後、FIFO を開いて待つ間に stop の信号を送る。'ignored' は読み手も開く。'writer' はプロンプトの FIFO を待つ間に信号を送り、その後で書き手を開く)
     umask: int = None         # 起動の umask
@@ -646,10 +652,11 @@ class Side:
     timed_out: bool = False
     initial: dict = None
     at_boundary: bool = False      # 境界に届いたか(tree と initial は、境界で止めている間の木)
-    final: dict = None             # 境界の合図の後の木(Rust だけ)
     span: tuple = (0, 0)           # 起動の前と終わりの後の時刻(秒)
     zone: tuple = (None, None)     # この側に渡した TZ・TZDIR
     masked: object = None          # 伏せた後の値(Masked。固定期待から作る側は初めから持つ)
+    children: tuple = ()           # 観測用の包みの記録のほかに、この側の子と分かっている pid(R4X-3 の待ちの子)
+    run: object = None             # R4X-3 の比較器の観測(境界で止める比較では None)
 
 
 def read_record(path):
@@ -662,12 +669,14 @@ def read_record(path):
         key = head[0].decode()
         value = head[1] if len(head) > 1 else b''
         index = end + 1
-        if key in ('arg', 'env', 'cwd', 'point'):
+        if key in ('arg', 'env', 'cwd', 'point', 'fd'):
             length = int(value)
             field = data[index:index + length]
             index += length + 1
             if key == 'arg':
                 record['argv'].append(field)
+            elif key == 'fd':
+                record.setdefault('fds', []).append(field)
             elif key == 'env':
                 record['env'].append(field)
             else:
@@ -862,9 +871,16 @@ def make_writable(path):
         pass
 
 
+NEARLY = 65534
+
+
 def open_stream(kind, path, write=True):
     if kind == 'file':
         return os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    if kind == 'nearly':
+        # 先に NEARLY バイトを書いたファイルへ足す(R4X-3。上限まで 2 バイトだけ残す)。
+        path.write_bytes(b'z' * NEARLY)
+        return os.open(path, os.O_WRONLY | os.O_APPEND)
     if kind == 'devfull':
         return os.open('/dev/full', os.O_WRONLY)
     if kind == 'devnull':
@@ -902,6 +918,14 @@ class Collector:
 
 def args_prefix():
     return [str(OLD)]
+
+
+def send(process, number, group=False):
+    """比較の相手へ信号を送る(本体だけか、プロセスグループ全体)。"""
+    if group:
+        support_proc.signal_group(process.pid, number)
+    else:
+        os.kill(process.pid, number)
 
 
 def stop_group(process):
@@ -999,9 +1023,9 @@ def open_reader(root):
 FIRST_LOG = 'work/.claude/reviews/implementer-codex-iter1.md'
 
 
-def kill_old_at_boundary(process, root):
-    """境界で待つ旧版の bash・timeout・観測用の codex を SIGKILL で止める(codex は合図を待っているので、記録の親の pid は
-    まだ生きている)。"""
+def kill_at_boundary(process, root):
+    """境界で止まっている本体と、旧版の timeout・観測用の codex を SIGKILL で止める(codex は合図を待っているので、記録の
+    親の pid はまだ生きている)。"""
     os.kill(process.pid, signal.SIGKILL)
     process.wait()
     for record in records_of(root).get('codex', []):
@@ -1014,9 +1038,12 @@ def kill_old_at_boundary(process, root):
                     pass
 
 
-def run_side(case, root, legacy):
-    """1 つの側を流す。"""
+def run_side(case, root, legacy, run=None):
+    """1 つの側を流す。run は、最後まで流す比較器(R4X-3)の操作の束(prepare・options・tick・finish・before_mask・close)。
+    無ければ、境界で両方をその場で止める。"""
     prepare(case, root)
+    if run is not None:
+        run.prepare(root)
     entries = case_entries(case, root, legacy)
     check_input_env(entries, case.allowed_env)
     zone = tuple(next((e.split(b'=', 1)[1] for e in entries if e.startswith(name + b'=')), None)
@@ -1030,7 +1057,7 @@ def run_side(case, root, legacy):
             path = function_file(root, case.point, case.visit)
         entries.append(b'BASH_ENV=' + str(path).encode())
     initial = snapshot(root)
-    plain_initial = None if case.dry_run else snapshot(root, force=False)
+    plain_initial = None if case.dry_run or run is not None else snapshot(root, force=False)
     if case.cwd == 'GONE':
         # 起動の包みが exec の前に消すフォルダ(比較の前提)。
         initial.pop('gone', None)
@@ -1057,6 +1084,7 @@ def run_side(case, root, legacy):
         options += ['--rmdir', str(root / 'gone')]
     if case.seal:
         options += ['--seal', str(root / case.seal)]
+    options += run.options(root) if run is not None else []
     options += ['--env-file', str(env_file)]
     args = [expand(a, root) for a in case.args]
     if legacy and getattr(case, 'strace', None):
@@ -1067,13 +1095,16 @@ def run_side(case, root, legacy):
         program = [str(TOOLS.launcher), *options, '--', BASH, 'bash', str(OLD), *args]
     else:
         # 境界に届きうる起動(`--dry-run` でない)では、境界でも止めて木を取る。
-        points = [case.stop[0]] if case.stop else []
-        points += [] if case.dry_run else ['boundary']
-        (root / 'stop/point').write_text('\n'.join(points) + '\n')
-        stop = [b'--r4x1-stop', str(root / 'stop').encode()] if points else []
+        points = [case.stop[0]] if case.stop and case.point not in WRAPPER_POINTS else []
+        points += [] if case.dry_run or run is not None else ['boundary']
+        (root / 'stop/point').write_text(''.join(f'{point}\n' for point in points))
+        # 最後まで流す比較では、止め所が無くても、待ちの印(`waits`)のために渡す。
+        stop = [b'--r4x1-stop', str(root / 'stop').encode()] if points or run is not None else []
         program = [str(TOOLS.launcher), *options, '--', str(FIXTURE), 'implement_agent_contract', *stop, *args]
     if case.stdin is None:
         stdin = os.open('/dev/null', os.O_RDONLY)
+    elif case.stdin == 'pipe':
+        stdin = run.input_pipe()
     else:
         (root / 'io' / 'stdin').write_bytes(case.stdin)
         stdin = os.open(root / 'io' / 'stdin', os.O_RDONLY)
@@ -1084,6 +1115,8 @@ def run_side(case, root, legacy):
     process = None
     begin = int(time.time())
     try:
+        if run is not None:
+            run.starting(legacy)
         process = subprocess.Popen(program, cwd=cwd, stdin=stdin, stdout=stdout, stderr=stderr,
                                    start_new_session=True, env={})
     finally:
@@ -1096,7 +1129,7 @@ def run_side(case, root, legacy):
     mark = root / 'stop' / f'stop-{case.point}'
     waiting = case.stop is not None
     try:
-        deadline = time.monotonic() + TIMEOUT
+        deadline = time.monotonic() + (TIMEOUT if run is None else run.time_limit)
         while process.poll() is None:
             if waiting and mark.exists():
                 waiting = False
@@ -1105,7 +1138,7 @@ def run_side(case, root, legacy):
                 if case.waits == 'reader':
                     reader = open_reader(root)
                 if case.stop[1] and not case.waits:
-                    os.kill(process.pid, SIGNALS[case.stop[1]])
+                    send(process, SIGNALS[case.stop[1]], case.stop_group)
                 release(root)
                 if case.waits in ('signal', 'ignored'):
                     if not wait_stalled(process):
@@ -1122,17 +1155,17 @@ def run_side(case, root, legacy):
                         if moment == '信号の前':
                             os.kill(process.pid, SIGNALS[case.stop[1]])
                     feed_prompt(root)
-            if not at_boundary and (root / 'stop/stop-boundary').exists():
+            if run is not None:
+                run.tick(process)
+            elif (root / 'stop/stop-boundary').exists():
                 at_boundary = True
                 tree = snapshot(root, force=False)
-                if legacy:
-                    kill_old_at_boundary(process, root)
-                    break
-                release(root)
+                kill_at_boundary(process, root)
+                break
             if time.monotonic() > deadline:
                 timed_out = True
                 break
-            time.sleep(0.003)
+            time.sleep(0.003 if run is None else run.interval)
         if waiting and mark.exists():
             release(root)
         try:
@@ -1143,8 +1176,9 @@ def run_side(case, root, legacy):
             process.wait()
         records = records_of(root)
         # 残った包みと道具が終わるのを待つ(比較の共通の補助 support_proc の状態の読み)。
-        pids = [int(r['pid']) for items in records.values() for r in items if 'pid' in r]
-        if not wait_gone(pids, TIMEOUT):
+        if run is not None:
+            timed_out = not run.finish(process, records) or timed_out
+        elif not wait_gone([int(r['pid']) for items in records.values() for r in items if 'pid' in r], TIMEOUT):
             timed_out = True
         records = records_of(root)
     finally:
@@ -1153,16 +1187,19 @@ def run_side(case, root, legacy):
         except PermissionError:
             # 片付けの送信。止められない子が残れば、上の wait_gone が時間切れとして記録する。
             pass
+        if run is not None:
+            run.close()
         if reader is not None:
             os.close(reader)
     end = int(time.time())
     out, err = (collectors[name].result() if name in collectors else
-                (root / 'io' / name).read_bytes() if getattr(case, name) == 'file' else b''
+                (root / 'io' / name).read_bytes() if getattr(case, name) in ('file', 'nearly') else b''
                 for name in ('stdout', 'stderr'))
     marks = sorted(p.name for p in (root / 'stop').iterdir() if p.name.startswith('stop-'))
-    final = None if legacy and at_boundary else snapshot(root)
-    side = Side(process.returncode, out, err, tree if at_boundary else final, records, marks, process.pid, timed_out,
-                plain_initial if at_boundary else initial, at_boundary, final, (begin, end), zone)
+    side = Side(process.returncode, out, err, tree if at_boundary else snapshot(root), records, marks, process.pid,
+                timed_out, plain_initial if at_boundary else initial, at_boundary, (begin, end), zone)
+    if run is not None:
+        run.before_mask(side)
     side.masked = mask_side(case, root, side)
     return side
 
@@ -1215,7 +1252,6 @@ class Masked:
     stderr: bytes
     tree: dict
     initial: dict
-    final: dict
     problems: list
     names: list
     texts: dict = None   # ログの伏せた中身(違いを見せるため)
@@ -1277,7 +1313,11 @@ def mask_side(case, root, side):
             out[name.decode('utf-8', 'surrogateescape')] = (kind, mode, value)
         return out
 
-    masked = Masked(text(side.stdout), text(side.stderr), tree(side.tree), tree(side.initial), tree(side.final),
+    stdout = text(side.stdout)
+    if stdout.startswith(LOG_LEAD):
+        # R4X-3 の「同じファイル」: 生出力のファイルがログに替えられ、ログの中身が標準出力へ出る。
+        stdout = DATE_LINE.sub(date, stdout)
+    masked = Masked(stdout, text(side.stderr), tree(side.tree), tree(side.initial),
                     problems, [], texts)
     for items in side.records.values():
         for record in items:
@@ -1382,9 +1422,6 @@ def compare_records(case, root, old, rust, inherited, problems):
             old_items = [r for r in old_items if r.get('point') != b'bin-basename']
         if tool == 'wc' and not rust_items and not re.search(rb'^wc: ', old.stderr, re.M):
             continue
-        # 境界で止めた旧版の後始末(150 行)は走らない。Rust は合図の後に走らせる。
-        if tool == 'rm' and rust.at_boundary and not old_items:
-            continue
         if len(old_items) != len(rust_items):
             problems.append(f'{tool} の起動の回数: 旧版 {len(old_items)}・Rust {len(rust_items)}')
             continue
@@ -1406,18 +1443,6 @@ def compare_records(case, root, old, rust, inherited, problems):
                                     f'{rust_removed.get(name)!r}')
 
 
-def split_boundary(stderr, want):
-    """Rust の stderr の末尾の境界の行(途中で切れたものも。行の頭から始まる want の頭の部分)と、その前。"""
-    for length in range(min(len(want), len(stderr)), 0, -1):
-        at = len(stderr) - length
-        if stderr[at:] == want[:length] and (at == 0 or stderr[at - 1:at] == b'\n'):
-            return stderr[:at], stderr[at:]
-    return stderr, b''
-
-
-BOUNDARY_LINE = 'ERROR [r4x-2-boundary] ヘルプ照合から後は R4X-3 で移す\n'.encode()
-
-
 def tree_problems(label, old, rust, rust_side=None, old_side=None):
     if old == rust:
         return []
@@ -1432,24 +1457,6 @@ def tree_problems(label, old, rust, rust_side=None, old_side=None):
     return [f'{label}が違う: {changed[:8]}{detail}']
 
 
-def after_boundary(tree, final):
-    """境界で取った Rust の木と、合図の後の木の違い(保護領域は両方から除く)。境界では権限を変えずに読むので、その時点で
-    読めなかった物は種類と mode だけを比べ、そのフォルダの下に増えた名前は外す。"""
-    def rest(entries):
-        return {k: v for k, v in entries.items() if '/implement-<state>' not in k}
-    before, after = rest(tree), rest(final)
-    sealed = {k for k, v in before.items() if v[0] != 'symlink' and v[2] == 'unreadable'}
-    after = {k: v for k, v in after.items() if not any(k.startswith(f'{folder}/') for folder in sealed)}
-    changed = []
-    for key in sorted(set(before) | set(after)):
-        a, z = before.get(key), after.get(key)
-        if key in sealed and a and z:
-            a, z = a[:2], z[:2]
-        if a != z:
-            changed.append(key)
-    return changed
-
-
 def without_help(tree, problems):
     """境界の旧版の木から、保護領域の中のちょうど 1 つの空の help.txt(939 行)を外す。"""
     found = [k for k in tree if re.search(r'/implement-<state>/help\.txt$', k)]
@@ -1458,8 +1465,9 @@ def without_help(tree, problems):
     return {k: v for k, v in tree.items() if k not in found}
 
 
-def compare_sides(case, root, old, rust, reference=None):
-    """問題の一覧を返す(空なら一致)。reference は、途中で切れる出力の決定(22:26・22:38)の、stderr が切れない旧版。"""
+def compare_sides(case, root, old, rust, reference=None, compare_tools=None):
+    """問題の一覧を返す(空なら一致)。reference は、途中で切れる出力の決定(22:26・22:38)の、stderr が切れない旧版。
+    compare_tools は、道具の起動の比べ方(無ければ compare_records)。"""
     problems = []
     if old.timed_out or rust.timed_out:
         problems.append(f'時間切れ(旧版 {old.timed_out}・Rust {rust.timed_out})')
@@ -1488,7 +1496,7 @@ def compare_sides(case, root, old, rust, reference=None):
     old_err, old_pids = mask_pids(old_err)
     rust_err, rust_pids = mask_pids(rust.masked.stderr)
     for pids, side, label in ((old_pids, old, '旧版'), (rust_pids, rust, 'Rust')):
-        recorded = [int(r['pid']) for items in side.records.values() for r in items if 'pid' in r]
+        recorded = [int(r['pid']) for items in side.records.values() for r in items if 'pid' in r] + list(side.children)
         for pid in pids:
             if pid not in recorded and not (side is rust and pid == rust.pid):
                 problems.append(f'{label} のジョブの知らせの pid {pid} が記録した子の pid {recorded} でない')
@@ -1498,26 +1506,10 @@ def compare_sides(case, root, old, rust, reference=None):
                         f'(終了値 旧版 {old.returncode}・Rust {rust.returncode}・stderr {rust_err[-300:]!r})')
     elif rust.at_boundary:
         old_tree = without_help(old_tree, problems)
-        if rust.returncode != BOUNDARY:
-            problems.append(f'境界の後の Rust の終了値が {BOUNDARY} でない: {rust.returncode}')
-        before, line = split_boundary(rust_err, BOUNDARY_LINE)
-        if line != BOUNDARY_LINE and case.fsize is None and case.stderr in ('file', 'pipe'):
-            problems.append(f'境界の行が違う: {line!r}')
-        if before != old_err:
-            problems.append(diff_text('stderr(境界の行の前)', old_err, before))
-        # 合図の後: 保護領域だけが消え、ほかは境界の木と同じ。
-        if any('/implement-<state>' in k for k in rust.masked.final):
-            problems.append('境界の後に、Rust の保護領域が残った')
-        changed = after_boundary(rust.masked.tree, rust.masked.final)
-        if changed:
-            problems.append(f'境界の後に、Rust が保護領域のほかを変えた: {changed[:8]}')
-    else:
-        if rust.returncode == BOUNDARY:
-            problems.append('境界に届かずに、Rust が終了値 99 で終わった')
-        if expected_code != rust.returncode:
-            problems.append(f'終了値: 旧版 {expected_code}・Rust {rust.returncode}')
-        if old_err != rust_err:
-            problems.append(diff_text('stderr', old_err, rust_err))
+    elif expected_code != rust.returncode:
+        problems.append(f'終了値: 旧版 {expected_code}・Rust {rust.returncode}')
+    if old_err != rust_err:
+        problems.append(diff_text('stderr', old_err, rust_err))
     if old.masked.stdout != rust.masked.stdout:
         problems.append(diff_text('stdout', old.masked.stdout, rust.masked.stdout))
     problems += tree_problems('ファイルの残り', old_tree, rust.masked.tree, rust, old)
@@ -1534,7 +1526,7 @@ def compare_sides(case, root, old, rust, reference=None):
         for label, side in (('旧版', old), ('Rust', rust)):
             for problem in case.expect(side, root, side is old):
                 problems.append(f'{label}: {problem}')
-    compare_records(case, root, old, rust, inherited, problems)
+    (compare_tools or compare_records)(case, root, old, rust, inherited, problems)
     return problems
 
 
@@ -1660,15 +1652,10 @@ def expect_boundary(side, root, legacy):
     if states != ['home/.local/state/dev-workflow/implement-<state>']:
         problems.append(f'境界の保護領域が決まった置き場の 1 つでない: {states!r}')
     want = 'NOTE: ログ: '.encode() + str(root / FIRST_LOG_AT_ROOT).encode() + b'\n'
-    if side.stderr != want + (b'' if legacy else BOUNDARY_LINE) or side.stdout:
+    if side.stderr != want or side.stdout:
         problems.append(f'stdout か stderr が決まった形でない: {side.stderr[-300:]!r}')
-    if not legacy:
-        if side.returncode != BOUNDARY:
-            problems.append(f'終了値が 99 でない: {side.returncode}')
-        if side.records:
-            problems.append(f'Rust が道具か偽の codex を起動した: {sorted(side.records)}')
-        if any('/implement-' in k for k in side.final):
-            problems.append('保護領域が残った')
+    if not legacy and side.records:
+        problems.append(f'Rust が道具か偽の codex を起動した: {sorted(side.records)}')
     return problems
 
 
@@ -3459,7 +3446,7 @@ def side_from_fixed(entry, root, rust):
                 mode = made_link_mode()
             tree[key] = (kind, mode, content)
     out, err = (from_fixed_text(entry[name], root) for name in ('stdout', 'stderr'))
-    masked = Masked(out, err, tree, dict(rust.masked.initial), None, [], [])
+    masked = Masked(out, err, tree, dict(rust.masked.initial), [], [])
     return Side(code, out, err, {}, records, list(entry['marks']), FIXED_PID, False, {}, entry['boundary'], masked=masked)
 
 
@@ -3489,6 +3476,16 @@ def check_mac_fixed(names, groups):
         if not any(groups[n] == group for n in now['cases']):
             problems.append(f'Mac の固定期待に、群 {group} のケースが 1 件も無い')
     return problems
+
+
+def check_inherited(boundaries):
+    """境界に届いたケースの名前が、R4X-3 の比較器へ引き継ぐ一覧と同じこと(どちらの比較器からも漏れない)。"""
+    now = sorted(name for names in boundaries.values() for name in names)
+    fixed = json.loads(INHERITED.read_text(encoding='utf-8'))['cases']
+    if now == fixed:
+        return []
+    return [f'境界に届いたケース({len(now)} 件)が、R4X-3 の比較器へ引き継ぐ一覧({len(fixed)} 件)と違う: '
+            f'{sorted(set(now) ^ set(fixed))[:4]}']
 
 
 def run_mac_fixed(cases, root, jobs):
@@ -3524,7 +3521,7 @@ def run_mac_fixed(cases, root, jobs):
         with lock:
             results[case.name] = found
             if hit:
-                boundaries[case.group] = boundaries.get(case.group, 0) + 1
+                boundaries.setdefault(case.group, []).append(case.name)
 
     with concurrent.futures.ThreadPoolExecutor(max_workers=jobs) as pool:
         list(pool.map(one, enumerate(chosen)))
@@ -3559,7 +3556,7 @@ def run_cases(cases, root, jobs):
             if reason:
                 MAC_REASONS[case.name] = reason
             if hit:
-                boundaries[case.group] = boundaries.get(case.group, 0) + 1
+                boundaries.setdefault(case.group, []).append(case.name)
         return case
 
     with concurrent.futures.ThreadPoolExecutor(max_workers=jobs) as pool:
@@ -3580,6 +3577,7 @@ def main(argv=None):
     parser.add_argument('--stability', type=int, default=3, help='止め所の揺れの測定で旧版を流す回数')
     parser.add_argument('--write-mac-list', help='開発用: Mac で流さないケースの一覧を書く(合格に数えない)')
     parser.add_argument('--write-tool-fixture', help='開発用: 道具の固定期待(tool_outputs.json)を書く(合格に数えない)')
+    parser.add_argument('--write-inherited', help='開発用: R4X-3 の比較器へ引き継ぐ一覧を書く(合格に数えない)')
     parser.add_argument('--write-mac-fixed', help='開発用: Mac の固定期待(mac_fixed.json)を書く(範囲 full の旧版から。'
                                                   '合格に数えない)')
     args = parser.parse_args(argv)
@@ -3670,6 +3668,14 @@ def main(argv=None):
             results, boundaries = run_cases(cases, root, max(args.j, 1))
             print(f'{PREFIX}: 時間: 群 {time.monotonic() - stage:.1f} 秒', flush=True)
         if scope == 'full' and complete:
+            if args.write_inherited:
+                Path(args.write_inherited).write_text(json.dumps({
+                    'about': '境界に届くケースの名前。R4X-3 の比較器が、同じ配置と引数で最後まで流す(範囲 full のたびに、'
+                             '今の結果と同じことを確かめる)',
+                    'cases': sorted(name for names in boundaries.values() for name in names)},
+                    ensure_ascii=False, indent=1) + '\n', encoding='utf-8')
+                return 3
+            problems += check_inherited(boundaries)
             if args.write_mac_fixed:
                 now = mac_fixed_now(MAC_SCOPE_NAMES)
                 Path(args.write_mac_fixed).write_text(json.dumps(now, ensure_ascii=True, indent=1) + '\n',
@@ -3726,7 +3732,7 @@ def main(argv=None):
         if results.get(case.name):
             groups[case.group][1] += 1
     for group, (count, failed) in groups.items():
-        print(f'{PREFIX}: 群 {group}: {count} 件(不一致 {failed} 件・境界の印 {boundaries.get(group, 0)} 件)')
+        print(f'{PREFIX}: 群 {group}: {count} 件(不一致 {failed} 件・境界の印 {len(boundaries.get(group, []))} 件)')
     if tool_count:
         print(f'{PREFIX}: 道具の固定期待(本物の道具の測り直し): {tool_count} 件')
     for label, count in stage_counts.items():

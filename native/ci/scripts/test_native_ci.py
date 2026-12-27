@@ -4837,6 +4837,7 @@ class ImplementAgentConnectionTests(TempCase):
     implement-agent(build の後・4 機種)と implement-agent-universal(combine の後・Mac 2 機種)で流す。"""
 
     CHECKER = "native/ci/check_implement_agent.py"
+    RUN_CHECKER = "native/ci/check_implement_agent_run.py"
 
     def setUp(self):
         super().setUp()
@@ -4882,6 +4883,20 @@ class ImplementAgentConnectionTests(TempCase):
             function(name, self.root / "downloads", self.root)
         return received
 
+    def assert_shared_timeouts(self, whole):
+        """2 つの比較器で、内側の上限を分け合う(2 つ目は、1 つ目が使った残り)。"""
+        self.assertEqual(len(self.timeouts), 2)
+        first, second = self.timeouts
+        self.assertAlmostEqual(first, whole, delta=5)
+        self.assertLessEqual(second, first)
+        self.assertGreater(second, whole - 30)
+
+    def test_the_second_checker_gets_only_the_rest_of_the_limit(self):
+        with mock.patch.object(build.time, "monotonic", side_effect=[1000.0, 1000.0, 1250.0]):
+            self.call(build.implement_agent, "linux-x86_64", [])
+        whole = build.implement_agent_timeout("implement-agent")
+        self.assertEqual(self.timeouts, [whole, whole - 250])
+
     def test_inner_timeout_plus_preparation_is_shorter_than_each_job_limit(self):
         # 内側の上限は、ジョブの上限(check_workflow.R4X1_TIMEOUTS の 1 か所)から決まり、準備を足してもジョブの上限より短い。
         self.assertEqual(set(check_workflow.R4X1_TIMEOUTS), {"implement-agent", "implement-agent-universal"})
@@ -4889,13 +4904,13 @@ class ImplementAgentConnectionTests(TempCase):
             with self.subTest(job=job):
                 inner = build.implement_agent_timeout(job)
                 self.assertGreater(inner, 0)
-                self.assertEqual((minutes, inner), {"implement-agent": (10, 420), "implement-agent-universal": (5, 120)}[job])
+                self.assertEqual((minutes, inner), {"implement-agent": (30, 1620), "implement-agent-universal": (15, 720)}[job])
                 self.assertLess(inner + build.IMPLEMENT_AGENT_PREPARE_MINUTES * 60, minutes * 60)
         # 比較器には、そのジョブの内側の上限を渡す。
         self.call(build.implement_agent, "linux-x86_64", [])
-        self.assertEqual(self.timeouts, [build.implement_agent_timeout("implement-agent")])
+        self.assert_shared_timeouts(build.implement_agent_timeout("implement-agent"))
         self.call(build.implement_agent_universal, "macos-arm64", [])
-        self.assertEqual(self.timeouts, [build.implement_agent_timeout("implement-agent-universal")])
+        self.assert_shared_timeouts(build.implement_agent_timeout("implement-agent-universal"))
         # ジョブの上限が準備と余りより短ければ、黙って 0 秒以下にせずに止める。
         short = build.IMPLEMENT_AGENT_PREPARE_MINUTES + build.IMPLEMENT_AGENT_SPARE_MINUTES
         with mock.patch.dict(check_workflow.R4X1_TIMEOUTS, {"implement-agent-universal": short}), \
@@ -4911,9 +4926,10 @@ class ImplementAgentConnectionTests(TempCase):
             with self.subTest(platform=name), mock.patch.dict(os.environ, {"R4X1_SIMULATE_MAC": "1", "KEEP": "x"}):
                 received = self.call(function, name, [], last="合格: 1448 件(未実施 0 件)" if linux
                                      else "合格: 430 件(未実施 405 件)")
-                self.assertEqual(len(self.stream_envs), 1)
-                self.assertNotIn("R4X1_SIMULATE_MAC", self.stream_envs[0])
-                self.assertEqual(self.stream_envs[0]["KEEP"], "x")
+                self.assertEqual(len(self.stream_envs), 2)
+                for env in self.stream_envs:
+                    self.assertNotIn("R4X1_SIMULATE_MAC", env)
+                    self.assertEqual(env["KEEP"], "x")
                 tests = [env for args, env in self.run_envs if args[:4] == [sys.executable, "-B", "-m", "unittest"]]
                 self.assertEqual(len(tests), 1)
                 self.assertNotIn("R4X1_SIMULATE_MAC", tests[0])
@@ -4931,7 +4947,8 @@ class ImplementAgentConnectionTests(TempCase):
         self.call(build.implement_agent_universal, "macos-x86_64", [], last="合格: 430 件(未実施 405 件)")
 
     def comparisons(self, calls):
-        return [call for call in calls if call[:3] == [sys.executable, "-B", source_hash.ROOT / self.CHECKER]]
+        checkers = (source_hash.ROOT / self.CHECKER, source_hash.ROOT / self.RUN_CHECKER)
+        return [call for call in calls if call[:2] == [sys.executable, "-B"] and call[2] in checkers]
 
     def self_tests(self, calls):
         return [call for call in calls if call[:4] == [sys.executable, "-B", "-m", "unittest"]]
@@ -4944,11 +4961,13 @@ class ImplementAgentConnectionTests(TempCase):
                 self.extract_build.assert_called_once_with(name, self.root / "downloads", self.root)
                 cmp_call = ["cmp", received / "1" / "implement_agent_contract", received / "2" / "implement_agent_contract"]
                 checks = self.comparisons(calls)
-                self.assertEqual(checks, [[sys.executable, "-B", source_hash.ROOT / self.CHECKER,
-                                           "--fixture", received / "1" / "implement_agent_contract"]])
+                self.assertEqual(checks, [[sys.executable, "-B", source_hash.ROOT / checker,
+                                           "--fixture", received / "1" / "implement_agent_contract"]
+                                          for checker in (self.CHECKER, self.RUN_CHECKER)])
                 self.assertEqual(calls[0], cmp_call)
                 self.assertEqual(len(self.self_tests(calls)), 1)
-                self.assertLess(calls.index(checks[0]), calls.index(self.self_tests(calls)[0]))
+                self.assertLess(calls.index(checks[1]), calls.index(self.self_tests(calls)[0]))
+                self.assertEqual(self.self_tests(calls)[0][-1], "test_implement_agent*.py")
 
     def test_linux_installs_japanese_packages_and_strace_only_when_missing(self):
         calls = []
@@ -4983,8 +5002,9 @@ class ImplementAgentConnectionTests(TempCase):
 
     def test_comparison_and_cmp_failures_are_fatal(self):
         for name in ("linux-x86_64", "macos-arm64"):
-            with self.subTest(platform=name), self.assertRaises(subprocess.CalledProcessError):
-                self.call(build.implement_agent, name, [], fail=lambda args: self.CHECKER in str(args))
+            for checker in (self.CHECKER, self.RUN_CHECKER):
+                with self.subTest(platform=name, checker=checker), self.assertRaises(subprocess.CalledProcessError):
+                    self.call(build.implement_agent, name, [], fail=lambda args: checker in str(args))
             calls = []
             with self.subTest(platform=name, failure="cmp"), self.assertRaises(subprocess.CalledProcessError):
                 self.call(build.implement_agent, name, calls, fail=lambda args: args[0] == "cmp")
@@ -4998,8 +5018,9 @@ class ImplementAgentConnectionTests(TempCase):
                 self.extract_build.assert_not_called()
                 fixture = received / "implement_agent_contract"
                 checks = self.comparisons(calls)
-                self.assertEqual(checks, [[sys.executable, "-B", source_hash.ROOT / self.CHECKER,
-                                           "--fixture", fixture, "--scope", "mac"]])
+                self.assertEqual(checks, [[sys.executable, "-B", source_hash.ROOT / checker,
+                                           "--fixture", fixture, "--scope", "mac"]
+                                          for checker in (self.CHECKER, self.RUN_CHECKER)])
                 signature = ["codesign", "--verify", "--strict", "--verbose=2", fixture]
                 cpus = ["lipo", "-archs", fixture]
                 self.assertLess(calls.index(signature), calls.index(cpus))

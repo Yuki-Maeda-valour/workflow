@@ -1,0 +1,9 @@
+{
+ "name": "m10-double-limit",
+ "group": "時間切れ",
+ "case": "run-TERMの既定で終わる-道2",
+ "about": "道 2 の期限を 2 倍にする",
+ "file": "native/crates/cli/src/commands/implement_agent/runner.rs",
+ "old": "if waited >= limit {",
+ "new": "if waited >= limit.saturating_mul(2) {"
+}
