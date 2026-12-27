@@ -2,6 +2,7 @@
 """全ワークフローを JSON 形式の YAML に限定して安全条件を検査する。"""
 
 import argparse
+import json
 from pathlib import Path
 import re
 import sys
@@ -101,6 +102,8 @@ def native_build_command(command):
     match = match or re.match(r"python3 -B native/ci/build\.py" r" (r4n-universal|r4n)(?: |$)", command)
     # R4L(#547)の比較も、別のジョブ(r4l・r4l-universal)で流す。
     match = match or re.match(r"python3 -B native/ci/build\.py" r" (r4l-universal|r4l)(?: |$)", command)
+    # Intel Mac の比較の道具(#569)は、ジョブ mac-tools で 1 回だけ用意する。
+    match = match or re.match(r"python3 -B native/ci/build\.py" r" (mac-tools)(?: |$)", command)
     return match[1] if match else None
 
 
@@ -183,8 +186,8 @@ R4G_JOBS = (
 )
 # R4C(#478)の比較のジョブ。
 R4C_JOBS = (
-    ("r4c", "r4c", set(RUNNERS), "build"),
-    ("r4c-universal", "r4c-universal", {"macos-x86_64", "macos-arm64"}, "combine"),
+    ("r4c", "r4c", set(RUNNERS), ["build", "mac-tools"]),
+    ("r4c-universal", "r4c-universal", {"macos-x86_64", "macos-arm64"}, ["combine", "mac-tools"]),
 )
 # S2E(#470)の比較のジョブ。
 S2E_JOBS = (
@@ -253,6 +256,94 @@ R4N_TIMEOUTS = {"r4n": 220, "r4n-universal": 220}
 R4L_PREPARATION_MINUTES = {"r4l": 10, "r4l-universal": 5}
 R4L_TIMEOUTS = {"r4l": 60, "r4l-universal": 55}
 
+# Intel Mac の比較の道具(#569)。ジョブ mac-tools が 1 回だけ用意し、同じ run の成果物として渡す。
+# 道具を使ってよいジョブ(build.py の操作と同じ名前)と、mac-tools のほかに待つジョブ。道具を使うジョブを足すときは、ここへ足す。
+MAC_TOOLS_JOBS = {"s3d": "build", "s3d-universal": "combine", "r4c": "build", "r4c-universal": "combine", "r4d3b": "build"}
+# 上限(分)は、道具の準備の最長 27.6 分(run 51951514854 の r4c)の 2 倍の 55.2 分を、5 分単位に切り上げる。
+MAC_TOOLS_TIMEOUTS = {"mac-tools": 60}
+MAC_TOOLS_FOLDER = "${{ runner.temp }}/native-ci/mac-tools"
+MAC_TOOLS_JOB = {
+    "needs": "policy",
+    "runs-on": RUNNERS["macos-x86_64"],
+    "timeout-minutes": MAC_TOOLS_TIMEOUTS["mac-tools"],
+    "steps": [
+        {"name": "ソース SHA を取得", "uses": "actions/checkout@" + VERIFIED_ACTIONS["actions/checkout"],
+         "with": {"repository": SOURCE_REPO, "ref": SOURCE_REF, "persist-credentials": False}},
+        {"name": "ワークフローを検査", "run": POLICY_COMMAND},
+        {"name": "比較用の Python 3.10.11 を用意", "uses": "actions/setup-python@" + VERIFIED_ACTIONS["actions/setup-python"],
+         "with": {"python-version": "3.10.11"}},
+        {"name": "Intel Mac の比較の道具を 1 回だけ用意",
+         "run": "python3 -B native/ci/build.py mac-tools --platform macos-x86_64"},
+        {"name": "道具の tar と記録を保存", "uses": "actions/upload-artifact@" + VERIFIED_ACTIONS["actions/upload-artifact"],
+         "with": {"name": "mac-tools-macos-x86_64", "path": MAC_TOOLS_FOLDER + "/", "if-no-files-found": "error",
+                  "retention-days": 7}},
+    ],
+}
+# 受け取る手順。pattern は、合う成果物が無くても失敗しないので、Linux と arm64 の Mac では何も受け取らずに進む。
+MAC_TOOLS_DOWNLOAD = {
+    "name": "Intel Mac の道具を取得",
+    "uses": "actions/download-artifact@" + VERIFIED_ACTIONS["actions/download-artifact"],
+    "with": {"pattern": "mac-tools-${{ matrix.platform }}", "path": MAC_TOOLS_FOLDER, "merge-multiple": True},
+}
+# 道具のほかの成果物の、取得(指定のキーと値)と保存の名前。pattern の照合はまねず、この一覧との完全一致だけを許す。
+ARTIFACT_DOWNLOADS = (
+    {"name": "native-build-${{ matrix.platform }}"},
+    {"pattern": "native-build-macos-*"},
+    {"pattern": "native-build-linux-*"},
+    {"name": "native-universal"},
+)
+ARTIFACT_UPLOADS = ("native-build-${{ matrix.platform }}", "native-universal", "native-dist")
+
+
+def same_json(left, right):
+    """JSON として同じか(true と 1 を区別する)。"""
+    return json.dumps(left, sort_keys=True) == json.dumps(right, sort_keys=True)
+
+
+def check_mac_tools(jobs):
+    """道具のジョブの形と、道具を受け取るジョブ・手順・成果物の名前を確かめる(道具を、配る成果物を作るジョブへ渡さない)。"""
+    problems = []
+    if not same_json(jobs.get("mac-tools"), MAC_TOOLS_JOB):
+        problems.append("mac-tools: 道具を用意するジョブが、決めた 1 つの形ではありません")
+    for name, job in jobs.items():
+        if name == "mac-tools" or not isinstance(job, dict):
+            continue
+        steps = job.get("steps")
+        steps = [step for step in steps if isinstance(step, dict)] if isinstance(steps, list) else []
+        operations = [native_build_command(step.get("run")) for step in steps]
+        needs = job.get("needs")
+        received = [index for index, step in enumerate(steps) if same_json(step, MAC_TOOLS_DOWNLOAD)]
+        if name in MAC_TOOLS_JOBS:
+            if needs != [MAC_TOOLS_JOBS[name], "mac-tools"]:
+                problems.append(f"{name}: needs は {MAC_TOOLS_JOBS[name]} と mac-tools が必要です")
+            compared = [index for index, operation in enumerate(operations) if operation == name]
+            if len(compared) != 1 or received != [compared[0] - 1]:
+                problems.append(f"{name}: 比較の直前に、Intel Mac の道具を受け取る手順がちょうど 1 つ必要です")
+            # 道具を置いた機械で、配る成果物を作らせない。書き方の違いで抜けないよう、コマンドの全体で比べる。
+            commands = (POLICY_COMMAND, *(f"python3 -B native/ci/build.py {operation} --platform '${{{{ matrix.platform }}}}'"
+                                          for operation in ("prepare", name)))
+            for step in steps:
+                if "run" in step and step["run"] not in commands:
+                    problems.append(f"{name}: 道具を使うジョブで流せるのは、検査・prepare・自分の比較だけです: {step['run']}")
+                if str(step.get("uses", "")).startswith("actions/upload-artifact@"):
+                    problems.append(f"{name}: 道具を使うジョブは、成果物を保存できません")
+        elif needs == "mac-tools" or (isinstance(needs, list) and "mac-tools" in needs):
+            problems.append(f"{name}: needs に mac-tools を書けるのは、道具を使うジョブだけです")
+        for operation in operations:
+            if operation == "mac-tools" or (operation in MAC_TOOLS_JOBS and operation != name):
+                problems.append(f"{name}: 道具を使う操作 {operation} は、決めたジョブだけで流します")
+        for index, step in enumerate(steps):
+            uses = str(step.get("uses", ""))
+            settings = step.get("with")
+            settings = settings if isinstance(settings, dict) else {}
+            if uses.startswith("actions/download-artifact@"):
+                selected = {key: settings[key] for key in ("name", "pattern") if key in settings}
+                if selected not in ARTIFACT_DOWNLOADS and not (name in MAC_TOOLS_JOBS and index in received):
+                    problems.append(f"{name}: 取得する成果物が、許した一覧にありません: {selected}")
+            elif uses.startswith("actions/upload-artifact@") and settings.get("name") not in ARTIFACT_UPLOADS:
+                problems.append(f"{name}: 保存する成果物の名前が、許した一覧にありません: {settings.get('name')}")
+    return problems
+
 
 def check_native_required(document):
     """native.yml だけに当てる追加の判定(必須のジョブと、R4E・S3I-A・R4G の比較のジョブの工程・機種・needs)。"""
@@ -282,6 +373,7 @@ def check_native_required(document):
             problems.append(f"{name}: matrix の機種は {sorted(platforms)} の {len(platforms)} 機種が必要です")
         if job.get("needs") != needs:
             problems.append(f"{name}: needs は {needs} が必要です")
+    problems.extend(check_mac_tools(jobs))
     return problems
 
 
@@ -349,9 +441,10 @@ def check_document(document):
         native_timeouts["r4d2"] = 30
         # R4D-2b の比較も build の後の専用ジョブで流す。上限は 30 分。
         native_timeouts["r4d2b"] = 30
-        # R4D-3b の比較も build の後の専用ジョブで流す。上限は 60 分。Intel の Mac の brew が部品をソースから組み、
-        # 約 24 分かかったため(run 51901933578)。
-        native_timeouts["r4d3b"] = 60
+        # R4D-3b の比較も build の後の専用ジョブで流す。最長の 2 倍を 5 分単位に切り上げる。
+        # 実測の最長は Intel Mac の 10.4 分(道具を受け取る形〈#569〉。run 52019874916)で、2 倍の 20.8 分は 25 分に切り上がるが、
+        # 道具の準備が延びる前の上限 30 分より短くしない。
+        native_timeouts["r4d3b"] = 30
         # R4Gは時間の枠に入らないので、別のジョブ(r4g・r4g-universal)で比較する(2026-11-12 12:59 の決定)。
         native_timeouts.update(R4G_TIMEOUTS)
         # R4Eも時間の枠に入らないので、別のジョブ(r4e・r4e-universal)で比較する。
@@ -361,7 +454,9 @@ def check_document(document):
         # R4A 残り 5 本は、1 回の比較の上限 900 秒 × 比較の回数 + 比較器の自己検査(900 秒)+ 準備と余裕で決める(r4a-rest は 2 回の時の値のまま 60 分〈比較は 1 回になった。#516〉、r4a-rest-universal は 1 回で 45 分)。
         native_timeouts.update({"r4a-rest": 60, "r4a-rest-universal": 45})
         # R4C(#478)の比較も別のジョブ(r4c・r4c-universal)で流す。
-        native_timeouts.update({"r4c": 60, "r4c-universal": 60})
+        # r4c は最長の 2 倍を 5 分単位に切り上げる: Intel Mac の 16.5 分(道具を受け取る形〈#569〉。run 52019874916)の 2 倍の 33 分から 35 分。
+        # r4c-universal は、道具を受け取る形でまだ測っていないので変えない。
+        native_timeouts.update({"r4c": 35, "r4c-universal": 60})
         # S2E(#470)の比較も別のジョブ(s2e・s2e-universal)で流す。
         native_timeouts.update(S2E_TIMEOUTS)
         # S3I-B(#475)の take の比較も別のジョブ(implement-guard-take・implement-guard-take-universal)で流す。
@@ -384,6 +479,8 @@ def check_document(document):
         native_timeouts.update(R4N_TIMEOUTS)
         # R4L(#547)の比較も別のジョブ(r4l・r4l-universal)で流す。
         native_timeouts.update(R4L_TIMEOUTS)
+        # Intel Mac の比較の道具(#569)を用意するジョブ mac-tools。
+        native_timeouts.update(MAC_TOOLS_TIMEOUTS)
         steps = job.get("steps")
         for step in steps if isinstance(steps, list) else []:
             command = step.get("run") if isinstance(step, dict) else None
