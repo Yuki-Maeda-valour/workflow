@@ -539,7 +539,7 @@ unsafe の置き場は、次の 2 つだけです。
 ## 保護記録の形式の検査と参照の解決(R4D-3)
 
 #485 で、旧 Python の `diagnostic-state.py`・`diagnostic-paths.py`・`diagnostic-private.py` のうち、ファイルも Git も使わない部分に対応する内部部品を実装しました。
-製品 CLI の登録・help・配布・既存の呼出元は変えていません。呼出元は、後半の R4D-3b #544 の部品だけです([R4D-3b の節](#保護記録の結び付けと専用の管理領域r4d-3b))。契約は [設計のR4D-3節](../docs/design.md#保護記録の形式の検査と参照の解決r4d-3) にあります。
+製品 CLI の登録・help・配布・既存の呼出元は変えていません。呼出元は、R4D-3b #544([R4D-3b の節](#保護記録の結び付けと専用の管理領域r4d-3b))・R4D-4 #486・R4D-5 #487 の部品だけです。契約は [設計のR4D-3節](../docs/design.md#保護記録の形式の検査と参照の解決r4d-3) にあります。
 
 - `crates/cli/src/commands/diagnostic_git/state.rs`
   - `Error`: `Failure(Failure)`・`Value`(旧版の `ValueError`)・`Unicode`(`UnicodeError`)・`Os(i32)`(`OSError`)。`From<Failure>` を持ちます。
@@ -604,7 +604,7 @@ unsafe の置き場は、次の 2 つだけです。
 ## 診断の子の監督と応答の送出(R4D-2b)
 
 #541 で、旧 Python の `diagnostic-runtime.py` の `Runtime` と `diagnostic-output.py` に対応する内部部品を実装しました。
-製品 CLI の登録・help・配布・既存の呼出元は変えていません。呼出元は、R4D-3b #544 の部品だけです([R4D-3b の節](#保護記録の結び付けと専用の管理領域r4d-3b))。R4D-5 #487 でも使います。契約は [設計のR4D-2b節](../docs/design.md#診断の子の監督と応答の送出r4d-2b) にあります。
+製品 CLI の登録・help・配布・既存の呼出元は変えていません。呼出元は、R4D-3b #544([R4D-3b の節](#保護記録の結び付けと専用の管理領域r4d-3b))・R4D-4 #486・R4D-5 #487 の部品だけです。契約は [設計のR4D-2b節](../docs/design.md#診断の子の監督と応答の送出r4d-2b) にあります。
 
 - `crates/cli/src/commands/diagnostic_git/runtime.rs`
   - `Runtime::new(budget)`: 予算の停止の印を、TERM・INT・HUP の処理につなぎます。2 つ作ると、後から作った方の印だけが信号で立ちます。
@@ -634,7 +634,7 @@ unsafe の置き場は、次の 2 つだけです。
 ## 保護記録の結び付けと専用の管理領域(R4D-3b)
 
 #544 で、旧 Python の `diagnostic-state.py` の `State` と `diagnostic-private.py` の `Private` の残りに対応する内部部品を実装しました。R4D-3 の部品と同じファイルに足しています。
-製品 CLI の登録・help・配布・既存の呼出元は変えていません。呼出元はまだありません(R4D-4 #486 と R4D-5 #487 で使います)。契約は [設計のR4D-3b節](../docs/design.md#保護記録の結び付けと専用の管理領域r4d-3b) にあります。
+製品 CLI の登録・help・配布・既存の呼出元は変えていません。呼出元は、R4D-4 #486 と R4D-5 #487 の部品だけです。契約は [設計のR4D-3b節](../docs/design.md#保護記録の結び付けと専用の管理領域r4d-3b) にあります。
 
 - `crates/cli/src/commands/diagnostic_git/state.rs`
   - `State::new(state, cwd, manifest_sha256, snapshot_sha256, context_id, &mut Runtime)`: 保護記録を読み、確認用の値・形式・実物の順に確かめます。
@@ -666,7 +666,7 @@ unsafe の置き場は、次の 2 つだけです。
 ## 除外の計画(R4D-4)
 
 #486 で、旧 Python の `diagnostic-plan.py`・`diagnostic-git.py`(引数の解析と操作の検査)・`diagnostic-paths.py`(式の変換と検査)・`secret-profiles.py`(機密指定の読み取り)に対応する内部部品を実装しました。
-製品 CLI の登録・help・配布・既存の呼出元は変えていません。呼出元はまだありません(R4D-5 #487 で使います)。契約は [設計のR4D-4節](../docs/design.md#除外の計画r4d-4) にあります。
+製品 CLI の登録・help・配布・既存の呼出元は変えていません。呼出元は、R4D-5 #487 の部品だけです。契約は [設計のR4D-4節](../docs/design.md#除外の計画r4d-4) にあります。
 
 - `crates/cli/src/commands/diagnostic_git/args.rs`
   - `parse(argv)`: `plan`・`extend-plan`・`run` の引数を読みます。`argv` はコマンド名を除いた生のバイトです。
