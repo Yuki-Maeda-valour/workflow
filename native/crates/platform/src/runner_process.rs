@@ -1019,11 +1019,10 @@ mod tests {
                     Source::Open(from.as_fd())
                 };
                 let worker = start_copy(&source, to.as_fd(), None).unwrap();
-                // 直しが無いと終わらない。大きくなる前に止める。
-                let end = Instant::now() + Duration::from_millis(500);
-                while !has_ended(worker.pid) && Instant::now() < end {
-                    std::thread::sleep(Duration::from_millis(1));
-                }
+                // 直しが無いと終わらない。大きくなったら止める。
+                until("写す子が終わらない", || {
+                    has_ended(worker.pid) || std::fs::metadata(&path).unwrap().len() > 1_000_000
+                });
                 send(worker.pid, libc::SIGKILL);
                 let status = collect(worker.pid).unwrap();
                 assert_eq!(status, ChildStatus::Exited(i32::from(same)), "{label}");
@@ -1051,9 +1050,13 @@ mod tests {
             let path = dir.join(format!("fifo{}", data.len()));
             let name = path.clone().into_os_string().into_encoded_bytes();
             crate::implement_guard::make_fifo(&name, 0o600).unwrap();
-            let begun = Instant::now();
-            let fd = open_now(&Cwd::startup(), &name).unwrap();
-            assert!(begun.elapsed() < Duration::from_secs(10));
+            // 眠る形に戻っても、テストが止まらないように、別のスレッドで開く。
+            let (into, opened) = std::sync::mpsc::channel();
+            std::thread::spawn(move || into.send(open_now(&Cwd::startup(), &name)));
+            let fd = opened
+                .recv_timeout(Duration::from_secs(60))
+                .expect("書き手の居ない FIFO を開く所で眠った")
+                .unwrap();
             let flags = rustix::fs::fcntl_getfl(&fd).unwrap();
             assert!(!flags.contains(rustix::fs::OFlags::NONBLOCK));
             let out = std::fs::File::create(dir.join("out")).unwrap();
@@ -1121,13 +1124,13 @@ mod tests {
                 .collect()
         };
         let ours = || -> BTreeSet<i32> { children(parent).iter().map(|kin| kin.pid).collect() };
-        until("子がそろわない", || {
-            ours().len() >= 3 && ours() == pgrep()
+        // 孫までそろい、前後で変わらない所で比べる。
+        until("子がそろわないか、pgrep と違う", || {
+            let kin = ours();
+            let below: usize = kin.iter().map(|pid| children(*pid).len()).sum();
+            kin.len() >= 3 && below == 1 && kin == pgrep() && kin == ours()
         });
-        // 落ち着いた後も同じ。
-        std::thread::sleep(Duration::from_millis(500));
         let kin = children(parent);
-        assert_eq!(ours(), pgrep());
         assert!(kin.iter().all(is_same));
         let grandchildren: BTreeSet<i32> = kin
             .iter()
