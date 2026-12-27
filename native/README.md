@@ -15,6 +15,7 @@ D2(#542)で、S2Lの`loop-state`とS2Eの`environment-guard`(直接の形)・`en
 R4H(#548・#549・#550)の`host-check.py`の9コマンドは、開発用ソースだけにあります。製品の登録表にも配る実行物にも入っていません。
 R4J(#498)のIssue本文の取得・更新・作成の部品は、開発用ソースだけにあります。製品の登録表にも配る実行物にも入っていません。
 R4N(#546)の確認済みSHAの公開の部品も、開発用ソースだけにあります。製品の登録表にも配る実行物にも入っていません。
+R4V-1(#590)のreview-guardの土台と`start`・`take`・`seal`の部品も、開発用ソースだけにあります。製品の登録表にも配る実行物にも入っていません。
 現在の配布状況は [README.md](../README.md) を参照してください。
 内部の版は `0.1.0` です。配布プラグインの版とは別に管理します。
 `probe --json` は実行環境とビルド情報を JSON で返します。
@@ -1327,6 +1328,52 @@ D2(#542)で、製品の登録表へ2つの起動の形を足しました(`run_pr
 認めた旧版との差と、比較の前提の外は、全コマンドの決定と、R4Lに限る決定の範囲だけです。一覧は [設計のR4L節](../docs/design.md#r4lに限る決定と残った差)にあります。
 契約は [設計のR4L節](../docs/design.md#loop-startupの起動先の解決r4l)にあります。
 [比較の手順と件数](../docs/testing.md#r4lの比較)に従ってください。通常の`cargo test --locked`だけでは、旧版との比較は完了しません。
+
+## review-guardの土台とstart・take・seal(R4V-1)
+
+#590で、旧`review-guard.py`(レビューした物・検査した物・commitする物が同じかを確かめるスクリプト)の土台と、`start`・`take`・`seal`と、8コマンド全部の引数の解析を実装しました。
+製品CLIの登録表・help・配布・既存呼出元は変えていません。未登録・未配布です。
+残りの5コマンド(`verify`・`run-checks`・`attest`・`finalize`・`pr-evidence`)は、`ERROR [r4v-1-boundary] <コマンド名> は R4V-1 の範囲の外`の1行と終了コード99で止まります。本体は、R4V-2(#591)とR4V-3(#592)が書きます。
+
+- 本体は`crates/cli/src/commands/review_guard/`にあります。役割は次のとおりです。
+  - `mod`: `main`の流れ・例外の文への変換・1回の実行の状態(`Guard`)・上限の値(`Limits`)。
+  - `args`: 8コマンドの引数の表。
+  - `precheck`・`child`: 事前検査(自分の実行物の子と、実行物の取り直し)と、`git`・`grep`の起動。
+  - `files`・`paths`・`store`: 安全な読み書き・パスの検査・記録と字下げのJSONとbase64。
+  - `collect`・`state`・`source`: 対象の集合・記録の比べと値の計算・本文の出どころと本文ダイジェスト。
+  - `start`・`take`・`seal`・`check`: 3コマンドの本体と、記録と今の集合の比べ(`check_current`)。
+  - `inject`: 決まった地点で変化を起こす差し込みの口。既定の`Plain`は何もしません。
+  - `verify`・`attest`・`finalize`・`evidence`・`run_checks`・`mask`: R4V-2・R4V-3のための空の枠。
+- 起動の入口は`review_guard::run_process(arguments, hooks)`です。戻り値は終了コードです。
+  - `Hooks::default()`は、差し込みなしで、旧版の上限(1件64 MiB・15秒、事前検査120秒、`git`と`grep`は30秒)です。
+  - `CHILD_NAME`(`diff-snapshot.sh`)は、事前検査の子の`argv[0]`です。使う側の`main`は、この名前に完全に一致するとき、最初にS3Dの入口へ入る必要があります。
+- R4V-2・R4V-3へ渡す関数の名前と値は、[設計の入口の表](../docs/design.md#r4v-2とr4v-3へ渡す入口)に固定しました。
+- `crates/cli/src/commands/subcommand_args.rs`は、サブコマンドを持つ旧`argparse`(Python 3.10.11)の再現です。crateの中で使えます(`pub(crate)`)。
+  - 使う側は、`Table`(道具の名前・説明・コマンド)と、`Opt`(`store`・`append`・`required`・`choices`・`int`・`default`)の表を渡します。
+  - 長い名前の省略・曖昧なときの誤り・`=`の形・`-h`・`--`・負の数の形の値・知らない引数の誤りも、旧版と同じに扱います。
+- `crates/platform/src/review_guard.rs`は、事前検査の子の起動と、フォルダの一覧を、安全な関数で公開します。
+  - `run(path, argv, timeout, interrupted)`: 渡されたパスだけを直接起動し、`Finished`(終了コード・標準出力・標準エラー)か`Failure`(`Spawn`・`Timeout`・`Interrupted`・`Os`)を返します。
+  - 作業場所・標準入力・環境は受け継ぎ、3番以上の記述子は渡しません。子を回収した後は、その番号へ信号を送りません。
+  - `Listing::open(fd)`・`Listing::read()`: フォルダの一覧の「開く」と「読む」を分けた部品です。`.`と`..`は返しません。終わると、失敗しても読む位置を先頭へ戻します。
+    - Linuxの`open`は中身を読みません。Macの`open`は、最初の一塊を読みます。
+    - S2Eの`environment_guard::scan_dir`と役割が重なるので、同じ関数のまとめ(#582)の対象です。
+- `crates/cli/examples/review_guard_contract.rs`は検査専用の入口です。次の環境変数は、この入口だけが読みます。値の形が違えば、本体を動かさずに終了コード97で止まります。
+
+| 環境変数 | 働き |
+|---|---|
+| `R4V_CONTRACT_AT`・`R4V_CONTRACT_LOG` | 決まった地点で変化を起こす指定と、その記録の置き場 |
+| `R4V_CONTRACT_MAX_FILE_BYTES`・`R4V_CONTRACT_MAX_READ_SECONDS` | 1件の読み取りの上限(バイト・秒) |
+| `R4V_CONTRACT_PRECHECK_TIMEOUT`・`R4V_CONTRACT_CHILD_TIMEOUT` | 事前検査と、`git`・`grep`の時間の上限(秒) |
+| `R4V_CONTRACT_PRECHECK_STUB` | 事前検査の子が、S3Dの代わりに実行するファイルの絶対パス |
+| `R4V_CONTRACT_NO_PASSWD=1` | 利用者の登録情報が無いことにする |
+| `R4V_CONTRACT_ARGS=1` | 解析の結果をJSONの1行で出して終わる。R4V-2・R4V-3の後も残す |
+| `R4V_CONTRACT_CHECK=1` | `verify`の代わりに、`check_current`の結果を旧`verify`と同じ形で出す。R4V-2が消す |
+
+- 製品の`commands/mod.rs`には、登録していません。
+- Rustの単体テストは、`review_guard_contract`の39件です(2026-12-28)。取り込んだ部品のテストを外す`--skip`の並びは、[比較の手順](../docs/testing.md#r4v-1の比較)にあります。`platform`の`review_guard`は7件です。
+
+認めた旧版との差は [設計のR4V-1の節](../docs/design.md#認めた差r4v-1)、契約は [同じ節の先頭](../docs/design.md#review-guardの土台とstarttakesealr4v-1)にあります。
+[比較の手順と件数](../docs/testing.md#r4v-1の比較)に従ってください。通常の`cargo test --locked`だけでは、旧版との比較は完了しません。
 
 ## ソース入力の SHA256
 

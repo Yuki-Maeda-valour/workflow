@@ -1,0 +1,6 @@
+{
+"B-boundary-run-checks": [{"err": "ERROR: 品質コマンド計画の外部保持 sha256 が必要\n", "exit": 2, "fields": [], "line": 634, "made": [], "out": [], "type": "GuardError"}],
+"J-run-checks-failed-hold": [{"err": "品質コマンドの出力を残した: \"two\" stdout \"<w>/checks.json.1.stdout\"\n品質コマンドの出力を残した: \"two\" stderr \"<w>/checks.json.1.stderr\"\n品質コマンドの出力を残した: \"three\" stdout \"<w>/checks.json.2.stdout\"\n品質コマンドの出力を残した: \"three\" stderr \"<w>/checks.json.2.stderr\"\n", "exit": 1, "fields": [], "line": null, "made": ["checks.json", "checks.json.1.stderr", "checks.json.1.stdout", "checks.json.2.stderr", "checks.json.2.stdout"], "out": ["CHECKS_SHA256=<sha256>"], "type": null}],
+"J-run-checks-failed-implementation": [{"err": "品質コマンドの出力を残した: \"two\" stdout \"<w>/checks.json.1.stdout\"\n品質コマンドの出力を残した: \"two\" stderr \"<w>/checks.json.1.stderr\"\n品質コマンドの出力を残した: \"three\" stdout \"<w>/checks.json.2.stdout\"\n品質コマンドの出力を残した: \"three\" stderr \"<w>/checks.json.2.stderr\"\n", "exit": 1, "fields": [], "line": null, "made": ["checks.json", "checks.json.1.stderr", "checks.json.1.stdout", "checks.json.2.stderr", "checks.json.2.stdout"], "out": ["CHECKS_SHA256=<sha256>"], "type": null}],
+"J-run-checks-success": [{"err": "", "exit": 0, "fields": [], "line": null, "made": ["checks.json"], "out": ["CHECKS_SHA256=<sha256>"], "type": null}]
+}

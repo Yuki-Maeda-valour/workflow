@@ -1,0 +1,102 @@
+{
+ "root": {
+  "impossible": "read_context が、作業場所と記録の root の違いを、観測を比べる前に止める(877 行)。take の中の 2 回は同じ root から作る"
+ },
+ "task_root": {
+  "cases": [
+   "F-state-spelling-task_root"
+  ]
+ },
+ "task_path": {
+  "cases": [
+   "F-state-spelling-task_path"
+  ]
+ },
+ "task_sha256": {
+  "cases": [
+   "E-before-seal-external-body",
+   "F-state-value-task_sha256-0"
+  ]
+ },
+ "head": {
+  "cases": [
+   "E-before-seal-head-only",
+   "E-during-seal-head-only",
+   "E-during-take-head-only",
+   "F-state-value-head-0"
+  ]
+ },
+ "head_tree": {
+  "cases": [
+   "F-state-value-head_tree-0"
+  ]
+ },
+ "excluded_head_tree": {
+  "cases": [
+   "F-state-value-excluded_head_tree-0"
+  ]
+ },
+ "index_tree": {
+  "cases": [
+   "F-state-value-index_tree-0"
+  ]
+ },
+ "index": {
+  "cases": [
+   "F-state-value-index-0"
+  ]
+ },
+ "excluded_index": {
+  "cases": [
+   "E-before-seal-index-secret",
+   "E-during-seal-index-secret",
+   "E-during-take-index-secret",
+   "F-state-value-excluded_index-0"
+  ]
+ },
+ "worktree": {
+  "cases": [
+   "E-before-seal-add",
+   "E-during-seal-add",
+   "E-during-take-add",
+   "F-state-of-other-run"
+  ]
+ },
+ "excluded_worktree": {
+  "cases": [
+   "E-before-seal-secret-add",
+   "E-during-seal-secret-add",
+   "E-during-take-secret-add",
+   "F-state-value-excluded_worktree-0"
+  ]
+ },
+ "ignored": {
+  "cases": [
+   "F-state-value-ignored-0"
+  ]
+ },
+ "controls": {
+  "cases": [
+   "F-state-value-controls-0"
+  ]
+ },
+ "external_ignore": {
+  "cases": [
+   "E-before-seal-xdg-content",
+   "E-during-seal-xdg-content",
+   "E-during-take-xdg-content",
+   "F-state-value-external_ignore-0"
+  ]
+ },
+ "task_files": {
+  "cases": [
+   "E-before-seal-separate-other-task",
+   "E-during-seal-separate-other-task",
+   "E-during-take-separate-other-task",
+   "F-state-value-task_files-0"
+  ]
+ },
+ "exclude_patterns": {
+  "impossible": "read_context が、記録の exclude_patterns との違いを、観測を比べる前に止める(877 行)。take の中の 2 回は同じ引数から作る"
+ }
+}
