@@ -2589,6 +2589,16 @@ def left_folder(case, stderr):
     return stderr.replace(found[1], b'<temp>'), path
 
 
+def left_tree(path):
+    """残った一時フォルダの木。毎回違うのは一時フォルダの名前だけなので、中身にあるそのパスを、決まった字面にしてから比べる。"""
+    tree = base.snapshot([path], times=False)
+    for name, item in tree.items():
+        if item['kind'] != 'file' or item['body'] == '読めない': continue
+        with open(os.path.join(path, name.encode('latin-1')), 'rb') as handle: body = handle.read()
+        item['body'] = hashlib.sha256(body.replace(path, b'<temp>')).hexdigest()
+    return tree
+
+
 def send_entry(case, entry, side, stdout, stderr):
     """入口を起動し、(終了値, 残ったプロセスの説明) を返す。stdout と stderr は、受ける fd。"""
     env = {'PATH': str(case.dir / 'path'), 'TMPDIR': str(case.dir / 'tmp'), 'HOME': str(case.dir / 'home')}
@@ -2646,7 +2656,7 @@ def run_entry(case, entry, side):
     stderr, left = left_folder(case, stderr)
     found = sorted(os.listdir(os.fsencode(tmp)))
     if found != ([] if left is None else [os.path.basename(left)]): raise CheckError('一時フォルダが残った: %s' % found)
-    tree = base.snapshot([left], times=False) if left else {}
+    tree = left_tree(left) if left else {}
     if left: base.remove_tree(os.fsdecode(left))
     # 作った計画は、控えてから消す。次の起動は、出力先に何も無い所から始まる。
     made = base.snapshot([case.out], times=False)

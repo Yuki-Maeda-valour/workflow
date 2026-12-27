@@ -65,8 +65,17 @@
           "run": "brew install bash grep coreutils findutils"
         },
         {
+          "name": "読んだプロセスの記録を始める",
+          "run": "mount | head -3; mdutil -s / || true; (sudo fs_usage -w -f pathname 2>/dev/null | grep --line-buffered SECRETMARK | grep --line-buffered open > $HOME/fsu.log) &\nsleep 3\npython3 -B native/ci/probe_atime.py 80"
+        },
+        {
           "name": "R4D-5 の旧版との比較",
           "run": "python3 -B native/ci/build.py r4d5 --platform '${{ matrix.platform }}'"
+        },
+        {
+          "name": "読んだプロセスの集計",
+          "if": "always()",
+          "run": "sudo pkill fs_usage; sleep 1; wc -l $HOME/fsu.log; awk '{print $NF}' $HOME/fsu.log | sed 's/[.][0-9]*$//' | sort | uniq -c | sort -rn | head -40; grep -vE ' (git|python|Python|grep|diagnostic|bash|ggrep)[^ ]*$' $HOME/fsu.log | head -60"
         }
       ],
       "if": "inputs.platform == 'macos-x86_64'"
@@ -113,8 +122,17 @@
           "run": "brew install bash grep coreutils findutils"
         },
         {
+          "name": "読んだプロセスの記録を始める",
+          "run": "mount | head -3; mdutil -s / || true; (sudo fs_usage -w -f pathname 2>/dev/null | grep --line-buffered SECRETMARK | grep --line-buffered open > $HOME/fsu.log) &\nsleep 3\npython3 -B native/ci/probe_atime.py 80"
+        },
+        {
           "name": "R4D-5 の旧版との比較",
           "run": "python3 -B native/ci/build.py r4d5 --platform '${{ matrix.platform }}'"
+        },
+        {
+          "name": "読んだプロセスの集計",
+          "if": "always()",
+          "run": "sudo pkill fs_usage; sleep 1; wc -l $HOME/fsu.log; awk '{print $NF}' $HOME/fsu.log | sed 's/[.][0-9]*$//' | sort | uniq -c | sort -rn | head -40; grep -vE ' (git|python|Python|grep|diagnostic|bash|ggrep)[^ ]*$' $HOME/fsu.log | head -60"
         }
       ],
       "if": "inputs.platform == 'macos-arm64'"
