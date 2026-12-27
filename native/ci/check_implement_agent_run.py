@@ -40,6 +40,9 @@ import check_implement_agent as base
 
 FIXTURES = Path(__file__).with_name('implement_agent_run_fixtures')
 MAC_FIXED = FIXTURES / 'mac_fixed.json'
+MAC_SAME_FILE = FIXTURES / 'mac_same_file.json'
+MAC_SAME_COUNT = 6
+MAC_LOG_COUNT = 6   # 書き先がログの形(ケースの一覧の中にある。Mac では合格に数えない)
 CASE_LISTS = FIXTURES / 'case_lists.json'
 PREFIX = 'R4X-3'
 LINUX = sys.platform.startswith('linux')
@@ -921,6 +924,7 @@ class Result:
     noticed: str = None      # 後始末の道具の知らせの行の、認めた差の種類
     shown: list = None       # 偽の道具が死んだケースで、`rm` の知らせの行が出たか(旧版・Rust)
     entry: object = None     # Mac の固定期待の 1 件(流さないときは、理由の文字列)
+    note: str = ''           # 不一致のときに出す、道具の解決の記録(合否には使わない)
 
 
 # ---- ジョブの知らせの行 ----
@@ -1008,7 +1012,20 @@ def match_notice(case, root, old, rust):
     return []
 
 
+def check_legacy_allowed(case):
+    """Mac では、読むファイルを書き先と同じファイルに替えるケースの旧版を流さない。Mac の `cat` には同じファイルの確かめが
+    無く、上限まで書き続ける。Linux でも、書ける大きさの上限を必ず付ける。"""
+    if case.group not in SAME_FILE_GROUPS:
+        return
+    if not base.LINUX or sys.platform != 'linux':
+        raise AssertionError(f'Mac で旧版を流してはいけないケース(cat が書き続ける): {case.name}')
+    if not case.cap:
+        raise AssertionError(f'書ける大きさの上限の無い「同じファイル」のケース: {case.name}')
+
+
 def one_side(case, root, legacy, expected_left=None):
+    if legacy:
+        check_legacy_allowed(case)
     if case.corefull:
         with CORES:
             return flow_side(case, root, legacy, expected_left)
@@ -1038,10 +1055,30 @@ def killed_texts(case, root, side):
             *(value for key, (_, _, value) in side.tree.items() if '/implement-' in key and isinstance(value, bytes))]
 
 
+def resolution_note(case, root, side):
+    """不一致のときの記録: 起動したランナーの段と、PATH の要素ごとの codex の実体(始めのフォルダから見たもの)。"""
+    path = next((e.split(b'=', 1)[1] for e in side.run.given if e.startswith(b'PATH=')), b'')
+    here = root / case.cwd if case.cwd != 'GONE' else root / 'gone'
+    found = []
+    for element in path.decode(errors='replace').split(':'):
+        place = here / (element or '.') / 'codex'
+        found.append(f'{element or "(空)"}: {os.path.realpath(place) if place.exists() else "無い"}')
+    stages = [(r['point'].decode(), r['argv'][0].decode(errors='replace'), r.get('cwd', b'').decode(errors='replace'))
+              for r in side.records.get('codex', [])]
+    return f'ランナーの記録(段・argv[0]・cwd) {stages}・PATH の codex {found}'.replace(str(root), '@R')[:base.SMALL]
+
+
+def sort_fixed_removals(side):
+    """Mac の固定期待と比べる前に、Rust の `rm` の失敗の行を、固定期待と同じく名前の順にする。"""
+    for name, value in (side.masked.removals or {}).items():
+        kind, mode, _ = side.masked.tree[name]
+        side.masked.tree[name] = (kind, mode, value)
+
+
 def run_case(case, root, expected=None):
     """旧版と Rust を流して比べる。expected は、Mac の固定期待の 1 件(旧版を流さない)。"""
     result = Result([])
-    reasons = []
+    reasons, rust = [], None
     try:
         if case.fsize_at is not None:
             case = dataclasses.replace(case, fsize=size_at(case, root))
@@ -1078,6 +1115,7 @@ def run_case(case, root, expected=None):
                 continue
             if old is None:
                 old = fixed_side(expected, root, rust)
+                sort_fixed_removals(rust)
             if now_case.dying:
                 result.shown = [any(re.search(rb'^implement-agent\.sh: line (149|150): .*Killed', text, re.M) for text in texts)
                                 for texts in (killed_texts(now_case, root, old), killed_texts(now_case, root, rust))]
@@ -1110,6 +1148,8 @@ def run_case(case, root, expected=None):
     except Exception:  # noqa: BLE001  比較器の誤りもケースの不合格として出す
         result.problems = [f'比較器の例外: {traceback.format_exc()[-1500:]}']
     finally:
+        if result.problems and rust is not None:
+            result.note = resolution_note(case, root, rust)
         base.remove_root(root)
     return result
 
@@ -1711,15 +1751,61 @@ def group_swaps():
 
 
 LINKS = {'symlink': 'ln -sf', 'ハードリンク': 'ln -f'}
+MAC_SAME = 'Mac だけの差'
+SAME_FILE_GROUPS = ('同じファイル', MAC_SAME)
+LINKED = "for d in '{}'/implement-*; do {} '{}' \"$d/{}\"; done".format   # 保護領域のファイルを、別のファイルへの link に替える
 CAP = 4 << 20                     # 同じファイルの写しのケースで書ける大きさ
 BIG, PEAK = 32 << 20, 16 << 20    # 大きい入力のバイト数と、そのときの Rust の本体の常駐メモリの上限
+
+
+def kept_stdout(content):
+    """生出力のファイルが標準出力と同じファイルのとき、止まった後も、元の大きさと中身のままであること。"""
+    def check(side, root, legacy):
+        if side.stdout == content:
+            return []
+        return [f'生出力(標準出力と同じファイル)の中身が変わった: 元 {len(content)} バイト・今 {len(side.stdout)} バイト '
+                f'{side.stdout[:80]!r}']
+    return check
+
+
+def kept_log(side, root, legacy):
+    """生出力やプローブの出力のファイルがログと同じファイルのとき、止まった後も、ログの前の中身が 1 回だけ残っていること。"""
+    if not isinstance(side.run, Run):
+        return []
+    logs = [value for _, _, value in side.tree.values() if isinstance(value, bytes) and value.startswith(base.LOG_LEAD)]
+    if len(logs) == 1 and logs[0].count(base.LOG_LEAD) == 1:
+        return []
+    return [f'ログ(出力のファイルと同じファイル)の中身が失われたか、重なった: ログの数 {len(logs)}']
+
+
+FULL_STDOUT = b'z' * base.NEARLY   # stdout が nearly のときの、始めの中身
+
+
+def same_stdout(add, linked, road=1):
+    """生出力のファイルを、空でない標準出力のファイルに替える形(`cat` が文を出して止まる)。"""
+    tail = '-道2' if road == 2 else ''
+    for how, command in LINKS.items():
+        link = linked(STATE, command, '@R/io/stdout', 'raw.txt')
+        for label, end in (('成功', ()), ('失敗', ('exit 7',))):
+            add(f'raw.txtを空でないstdoutの{how}に-{label}{tail}', stdout='nearly', acts=during('run', link, tail=end), road=road,
+                expect=kept_stdout(FULL_STDOUT))
+        add(f'raw.txtを位置0で空でないstdoutの{how}に{tail}', acts=during('run', "printf 'hello\\n' >>'@R/io/stdout'", link), road=road,
+            expect=kept_stdout(b'hello\n'))
+
+
+def mac_same_cases():
+    """認めた Mac だけの差(2026-12-27 の決定): 生出力のファイルと標準出力の行き先が同じファイルのとき、Mac の旧版は
+    `cat` が書き続けるが、Rust は Linux と同じく止まる。Mac では旧版と比べず、固定した期待と比べる。合計には入れない。"""
+    cases = []
+    same_stdout(adder(cases, MAC_SAME, cap=CAP), LINKED, road=2)
+    return cases
 
 
 def group_same_file():
     """読むファイルを、書き先と同じファイルに替える。旧版の `cat` は、空でなければ、写さずに止まる。"""
     cases = []
-    add = adder(cases, '同じファイル', cap=CAP)
-    linked = "for d in '{}'/implement-*; do {} '{}' \"$d/{}\"; done".format
+    add = adder(cases, '同じファイル', cap=CAP, expect=kept_log)
+    linked = LINKED
 
     def acts(stage, name, how, tail=(), target=LOG, quiet=False):
         found = during(stage, linked(STATE, LINKS[how], target, name), tail=tail)
@@ -1734,7 +1820,8 @@ def group_same_file():
                 add(f'{name}をログの{how}に-出力なしの失敗', acts=acts(stage, name, how, tail=('exit 7',), quiet=True))
             add(f'{name}をログのsymlinkに-失敗-道2', road=2, acts=acts(stage, name, 'symlink', tail=('exit 7',)))
     for how in LINKS:
-        add(f'raw.txtを先にログの{how}に', acts=acts('probe', 'raw.txt', how))
+        # 本実行が raw.txt を空にして開くので、旧版でもログの前の中身は残らない。
+        add(f'raw.txtを先にログの{how}に', acts=acts('probe', 'raw.txt', how), expect=None)
         for road in (1, 2):
             add(f'raw.txtをログの{how}に-中止-道{road}', road=road, acts=acts('run', 'raw.txt', how, tail=('ready', HOLD)),
                 plan=((plan_when(road, 'run'), 'TERM', False),))
@@ -1746,11 +1833,10 @@ def group_same_file():
         to_stdout = dict(target='@R/io/stdout')
         for label, tail in (('成功', ()), ('失敗', ('exit 7',))):
             add(f'raw.txtを空のstdoutの{how}に-{label}', acts=acts('run', 'raw.txt', how, tail=tail, **to_stdout))
-            add(f'raw.txtを空でないstdoutの{how}に-{label}', stdout='nearly', acts=acts('run', 'raw.txt', how, tail=tail, **to_stdout))
-        add(f'raw.txtを位置0で空でないstdoutの{how}に', acts=during(
-            'run', "printf 'hello\\n' >>'@R/io/stdout'", linked(STATE, LINKS[how], '@R/io/stdout', 'raw.txt')))
+    same_stdout(add, linked)
     for label, kw in (('ja', dict(env={'LANG': 'ja_JP.UTF-8'})), ('eucJP', dict(env={'LOCPATH': '@LOC', 'LC_ALL': 'ja_JP.eucJP'}, eucjp=True))):
-        add(f'raw.txtを空でないstdoutのsymlinkに-{label}', stdout='nearly', acts=acts('run', 'raw.txt', 'symlink', target='@R/io/stdout'), **kw)
+        add(f'raw.txtを空でないstdoutのsymlinkに-{label}', stdout='nearly', acts=acts('run', 'raw.txt', 'symlink', target='@R/io/stdout'),
+            expect=kept_stdout(FULL_STDOUT), **kw)
     return cases
 
 
@@ -2433,13 +2519,23 @@ def fixed_entry(case, root, old):
     entry = base.mac_fixed_entry(case, root, dataclasses.replace(old, records=early_records(old)))
     if isinstance(entry, str):
         return entry
+    for name, value in (old.masked.removals or {}).items():
+        if entry['tree'].get(name):
+            entry['tree'][name][2] = value
     problems = []
     found = summary(old, problems, '旧版')
     found.pop('timeouts')
     found.pop('greps')     # Rust は起動しない(rust_grep のケースは入れない)
     found.pop('texts')
     entry['run'] = fixed_value(found, root)
+    if copies_onto_itself(old):
+        entry['itself'] = True
     return entry
+
+
+def copies_onto_itself(old):
+    """旧版の `cat` が、読むファイルと同じファイルへ書こうとしたか(包みの記録)。Mac の旧版は、この形で書き続ける。"""
+    return any(record.get('itself') == b'1' for record in old.records.get('cat', []))
 
 
 def fixed_side(entry, root, rust):
@@ -2452,7 +2548,7 @@ def fixed_side(entry, root, rust):
 
 def pack_fixed(entries):
     """固定期待のファイルの形(同じ環境の並びは、表に 1 つだけ置く)。"""
-    table, cases = {}, {}
+    table, cases, itself = {}, {}, {}
     for name, entry in sorted(entries.items()):
         if isinstance(entry, str):
             continue
@@ -2461,16 +2557,17 @@ def pack_fixed(entries):
             key = base.sha256_bytes('\n'.join(runner['env']).encode('utf-8', 'surrogateescape'))[:16]
             table[key] = runner['env']
             runner['env'] = key
-        cases[name] = entry
+        (itself if entry.pop('itself', False) else cases)[name] = entry
     return {'about': 'bash 4.0 以上が無い Mac で、Rust と比べる旧版の結果(基準の容器の範囲 full で旧版を流して作る。Rust の出力は'
-                     '使わない)。unperformed は、Mac で流さないケースと理由。environments は、ランナーの環境の並び',
-            'environments': dict(sorted(table.items())), 'cases': cases,
+                     '使わない)。unperformed は、Mac で流さないケースと理由。environments は、ランナーの環境の並び。itself は、Mac だけの差として認めた形'
+                     '(旧版の cat が、読むファイルと同じファイルへ書く)で、合格にも未実施にも数えない',
+            'environments': dict(sorted(table.items())), 'cases': cases, 'itself': itself,
             'unperformed': {name: entry for name, entry in sorted(entries.items()) if isinstance(entry, str)}}
 
 
-def load_fixed():
-    data = json.loads(MAC_FIXED.read_text(encoding='utf-8'))
-    for entry in data['cases'].values():
+def load_fixed(path=None):
+    data = json.loads((path or MAC_FIXED).read_text(encoding='utf-8'))
+    for entry in (*data['cases'].values(), *data.get('itself', {}).values()):
         for runner in entry['run']['runners']:
             runner['env'] = data['environments'][runner['env']]
     return data
@@ -2481,12 +2578,50 @@ def check_fixed(entries):
     packed = pack_fixed(entries)
     fixed = json.loads(MAC_FIXED.read_text(encoding='utf-8')) if MAC_FIXED.is_file() else {}
     problems = []
-    for key in ('cases', 'unperformed'):
+    for key in ('cases', 'itself', 'unperformed'):
         a, z = fixed.get(key, {}), packed[key]
         changed = sorted(name for name in set(a) | set(z) if a.get(name) != z.get(name))
         if changed:
             problems.append(f'Mac の固定期待({key})が今の旧版の結果と違う({len(changed)} 件): {changed[:4]}')
     return problems
+
+
+def pack_same(entries):
+    """Mac だけの差の固定期待(基準の容器の旧版から作る)。名前の一覧と数も持つ。"""
+    refused = {name: entry for name, entry in entries.items() if isinstance(entry, str)}
+    if refused:
+        raise AssertionError(f'Mac だけの差の旧版の結果を固定期待にできない: {refused}')
+    packed = pack_fixed(entries)
+    if packed['cases']:
+        raise AssertionError(f'読むファイルと同じファイルへ書かないケースが混ざっている: {sorted(packed["cases"])}')
+    return {'about': 'Mac だけの差として認めた形(生出力のファイルと標準出力の行き先が同じファイル)の、Rust の期待。基準の容器の'
+                     '旧版(GNU の cat)を流して作る。Mac では旧版と比べない',
+            'count': len(entries), 'names': sorted(entries), 'environments': packed['environments'], 'cases': packed['itself']}
+
+
+def run_mac_same(root, jobs, wide, full, write=None):
+    """(件数, 不一致の件数, 問題)。full(基準の容器)では旧版も流し、旧版・Rust・固定期待の 3 つが同じことを確かめる。Mac と
+    その模擬では、旧版を流さず、Rust を固定期待と比べる。"""
+    cases = mac_same_cases()
+    fixed = None if write else load_fixed(MAC_SAME_FILE)
+    if fixed is not None:
+        names = sorted(case.name for case in cases)
+        if not (len(names) == fixed['count'] == MAC_SAME_COUNT and names == fixed['names'] == sorted(fixed['cases'])):
+            return len(cases), len(cases), [f'{MAC_SAME}: 件の名前か数が固定と違う: {names}']
+    found = in_lanes(run_case, [((case, root / 'cases' / f'm{index}', None if full else fixed['cases'][case.name]), True)
+                                for index, case in enumerate(cases)], jobs, wide)
+    results = {case.name: result for case, result in zip(cases, found)}
+    bad = {name: list(result.problems) + list(result.slower) for name, result in results.items()}
+    if full:
+        packed = pack_same({name: result.entry or '旧版の結果を取れない' for name, result in results.items()})
+        if write:
+            Path(write).write_text(json.dumps(packed, ensure_ascii=True, indent=1) + '\n', encoding='utf-8')
+        elif packed != json.loads(MAC_SAME_FILE.read_text(encoding='utf-8')):
+            for name in packed['cases']:
+                bad[name].append('旧版の結果が固定期待と違う(固定期待を作り直す)')
+    problems = [f'{name}: {item}' for name, items in bad.items() for item in items]
+    problems += [f'{name}: 記録: {results[name].note}' for name, items in bad.items() if items and results[name].note]
+    return len(cases), sum(bool(items) for items in bad.values()), problems
 
 
 # ---- 流し方 ----
@@ -2521,7 +2656,8 @@ def in_lanes(job, items, jobs, wide):
 def run_all(cases, root, jobs, wide, fixed=None):
     """(ケースの名前 → 結果, 上限だけを超えて流し直した数)。"""
     order = sorted(cases, key=lambda case: -weight(case))
-    expected = [fixed['cases'][case.name] if fixed else None for case in order]
+    known = {**fixed['cases'], **fixed['itself']} if fixed else {}
+    expected = [known.get(case.name) for case in order]
     found = in_lanes(run_case, [((case, root / 'cases' / f'c{index}', entry), waits_long(case))
                                 for index, (case, entry) in enumerate(zip(order, expected))], jobs, wide)
     results = {case.name: result for case, result in zip(order, found)}
@@ -2614,6 +2750,7 @@ def main(argv=None):
     parser.add_argument('--repeat', type=int, help='開発用: --case で選んだケースを、この回数ずつ流す(合格に数えない。終了値 3。'
                         '不一致があれば 1)')
     parser.add_argument('--write-mac-fixed', help='開発用: Mac の固定期待を書く(合格に数えない)')
+    parser.add_argument('--write-mac-same', help='開発用: Mac だけの差の固定期待を書く(基準の容器だけ。合格に数えない)')
     parser.add_argument('--write-case-lists', help='開発用: ケースの一覧の固定を書く(合格に数えない)')
     args = parser.parse_args(argv)
     if base.SIMULATE_MAC:
@@ -2655,17 +2792,27 @@ def main(argv=None):
             Path(args.write_case_lists).write_text(json.dumps(lists, ensure_ascii=False, indent=1, sort_keys=True) + '\n',
                                                    encoding='utf-8')
             return 3
+        if args.write_mac_same:
+            if scope != 'full':
+                raise ValueError('--write-mac-same は、基準の容器の範囲 full だけに使う')
+            count, bad, found = run_mac_same(root, max(args.j, 1), args.wide, True, args.write_mac_same)
+            print(f'{PREFIX}: {MAC_SAME}の固定期待: {count} 件(不一致 {bad} 件){found or ""}')
+            return 3 if not bad else 1
         partial = bool(args.groups or args.case or args.part)
         if not partial and json.loads(CASE_LISTS.read_text(encoding='utf-8')) != lists:
             problems.append('ケースの一覧が固定と違う')
-        fixed = None
+        fixed, itself = None, set()
         if scope == 'mac':
             fixed = load_fixed()
-            listed = set(fixed['cases']) | set(fixed['unperformed'])
+            itself = set(fixed['itself'])
+            if len(itself) != MAC_LOG_COUNT or itself != {case.name for case in cases if case.name in itself and
+                                                          case.group in SAME_FILE_GROUPS}:
+                problems.append(f'{MAC_SAME}(書き先がログ)の件の名前か数が固定と違う: {sorted(itself)}')
+            listed = set(fixed['cases']) | itself | set(fixed['unperformed'])
             if listed != {case.name for case in cases}:
                 problems.append(f'Mac の固定期待の一覧がケースと違う: {sorted(listed ^ {case.name for case in cases})[:4]}')
             unperformed += [f'{name}: {reason}' for name, reason in sorted(fixed['unperformed'].items())]
-            cases = [case for case in cases if case.name in fixed['cases']]
+            cases = [case for case in cases if case.name in fixed['cases'] or case.name in itself]
         if args.groups:
             cases = [case for case in cases if case.group in set(args.groups.split(','))]
         if args.case:
@@ -2689,6 +2836,10 @@ def main(argv=None):
         if scope == 'full' and (not partial or args.groups == '切れた字'):
             truncated, found = run_truncated(root)
             problems += found
+        same = None
+        if not (partial or args.write_mac_fixed) or args.groups == MAC_SAME:
+            same = run_mac_same(root, max(args.j, 1), args.wide, scope == 'full')
+            problems += same[2]
         results, again = run_all(cases, root, max(args.j, 1), args.wide, fixed)
         entries = {name: result.entry or '旧版の結果を取れない' for name, result in results.items()}
         accepted = sum(result.accepted for result in results.values())
@@ -2697,14 +2848,15 @@ def main(argv=None):
             if args.write_mac_fixed:
                 packed = pack_fixed(entries)
                 Path(args.write_mac_fixed).write_text(json.dumps(packed, ensure_ascii=True, indent=1) + '\n', encoding='utf-8')
-                print(f'{PREFIX}: Mac の固定期待: {len(packed["cases"])} 件(流さない {len(packed["unperformed"])} 件)')
+                print(f'{PREFIX}: Mac の固定期待: {len(packed["cases"])} 件({MAC_SAME} {len(packed["itself"])} 件・流さない {len(packed["unperformed"])} 件)')
                 return 3
             problems += check_fixed(entries) + accepted_problems(accepted) + noticed_problems(noticed)
     finally:
         base.make_writable(root)
         shutil.rmtree(root, ignore_errors=True)
+    counted = [case for case in cases if case.name not in itself]
     groups = {}
-    for case in cases:
+    for case in counted:
         count = groups.setdefault(case.group, [0, 0])
         count[0] += 1
         count[1] += bool(results[case.name].problems)
@@ -2715,10 +2867,20 @@ def main(argv=None):
         print(f'{PREFIX}: 後始末の道具の知らせの行の認めた差({kind}): {count} 件')
     if truncated:
         print(f'{PREFIX}: 切れた字の置き場(旧版は流さず、Rust だけを固定した期待値と比べた): {truncated} 件')
+    if same:
+        print(f'{PREFIX}: {MAC_SAME}として認めた形(標準出力と生出力が同じファイル。合格にも未実施にも数えない。'
+              + ('旧版・Rust・固定期待を比べた' if scope == 'full' else '旧版とは比べず、Rust を固定期待と比べた')
+              + f'): {same[0]} 件(不一致 {same[1]} 件)')
+    if len(counted) != len(cases):
+        bad = sum(bool(results[case.name].problems) for case in cases if case.name in itself)
+        print(f'{PREFIX}: {MAC_SAME}として認めた形(ログと生出力かプローブの出力が同じファイル。合格にも未実施にも数えない。'
+              f'旧版とは比べず、Rust を固定期待と比べた): {len(cases) - len(counted)} 件(不一致 {bad} 件)')
     failures = [(name, result.problems) for name, result in sorted(results.items()) if result.problems]
     for name, found in failures:
         for problem in found[:4]:
             print(f'{PREFIX}: 不一致: {name}: {problem}'.replace('\n', '⏎'))
+        if results[name].note:
+            print(f'{PREFIX}: 不一致の記録: {name}: {results[name].note}'.replace('\n', '⏎'))
     for problem in problems:
         print(f'{PREFIX}: 不一致: {problem}')
     for item in unperformed:
@@ -2738,12 +2900,12 @@ def main(argv=None):
     print(f'{PREFIX}: 上限だけを超えて流し直したケース: {again} 件')
     print(f'{PREFIX}: 時間: 全体 {time.monotonic() - started:.1f} 秒')
     if partial:
-        print(f'{PREFIX}: 部分実行(合格に数えない): {len(cases)} 件・不一致 {len(failures) + len(problems)} 件')
+        print(f'{PREFIX}: 部分実行(合格に数えない): {len(counted)} 件・不一致 {len(failures) + len(problems)} 件')
         return 1 if args.repeat and failures else 3
-    code, line = base.final_line(len(cases), len(failures) + len(problems), len(unperformed), scope)
+    code, line = base.final_line(len(counted), len(failures) + len(problems), len(unperformed), scope)
     print(line)
     if base.SIMULATE_MAC and code == 0:
-        print(f'{PREFIX}: 模擬の合格(Mac の経路の模擬。Mac の実機の確認でもない): {len(cases)} 件(未実施 {len(unperformed)} 件)')
+        print(f'{PREFIX}: 模擬の合格(Mac の経路の模擬。Mac の実機の確認でもない): {len(counted)} 件(未実施 {len(unperformed)} 件)')
         return base.SIMULATION_EXIT
     return code
 

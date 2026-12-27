@@ -532,19 +532,24 @@ class ListTest(unittest.TestCase):
     def test_every_case_is_fixed_or_listed_for_mac(self):
         data = check.load_fixed()
         names = {c.name for c in check.all_cases()}
-        self.assertEqual(set(data['cases']) | set(data['unperformed']), names)
-        self.assertFalse(set(data['cases']) & set(data['unperformed']))
+        parts = [set(data[key]) for key in ('cases', 'itself', 'unperformed')]
+        self.assertEqual(set().union(*parts), names)
+        self.assertEqual(sum(map(len, parts)), len(names))
+        self.assertEqual([len(part) for part in parts], [501, check.MAC_LOG_COUNT, 2939])
         self.assertTrue(all(reason for reason in data['unperformed'].values()))
 
     def test_a_changed_fixed_result_is_found(self):
         data = check.load_fixed()
-        packed = {**data['cases'], **data['unperformed']}
+        itself = {name: {**entry, 'itself': True} for name, entry in data['itself'].items()}
+        packed = {**data['cases'], **itself, **data['unperformed']}
         self.assertEqual(check.check_fixed(packed), [])
         name = sorted(data['cases'])[0]
         changed = json.loads(json.dumps(data['cases'][name]))
         changed['returncode'] = 99
         self.assertTrue(check.check_fixed({**packed, name: changed}))
         self.assertTrue(check.check_fixed({k: v for k, v in packed.items() if k != name}))
+        self.assertTrue(check.check_fixed({**packed, **data['itself']}), 'Mac だけの差が、ふつうの合格に数えられる')
+        self.assertTrue(check.check_fixed({**packed, name: {**data['cases'][name], 'itself': True}}), '認めた形が増える')
 
     def test_rust_is_compared_with_the_fixed_result(self):
         """Mac の経路: 固定期待から作った旧版の側と違えば不合格。"""
@@ -568,6 +573,140 @@ class ListTest(unittest.TestCase):
         self.assertTrue(compare(side(c, False, records=copy.deepcopy(records), left=['codex:run'])))
         records['codex'][0]['fds'].append(b'7 file w /x')
         self.assertTrue(compare(side(c, False, records=records)))
+
+
+class MacTest(unittest.TestCase):
+    """Mac の実機(2026-12-27)で見つけた比較器の誤りと、認めた Mac だけの差の守り。"""
+
+    LINES = [b"rm: cannot remove '/r/%s': Permission denied\n" % name for name in (b'raw.txt', b'probe.err', b'help.txt')]
+
+    def masked(self, log):
+        found = side(log=log)
+        return base.mask_side(case(), Path('/r'), found)
+
+    def test_only_the_order_of_the_removed_names_is_free(self):
+        """`rm` の失敗の行は、フォルダを読む順に出る。並びだけが違えば同じ、行が 1 つでも違えば違う。"""
+        first, second = self.masked(b'E\n' + b''.join(self.LINES)), self.masked(b'E\n' + b''.join(self.LINES[::-1]))
+        self.assertNotEqual(first.tree, second.tree, 'Linux の比べ方は、並びも比べる')
+        self.assertEqual(first.removals, second.removals)
+        for lines in (self.LINES[:2], self.LINES + self.LINES[:1], [*self.LINES[:2], self.LINES[2].replace(b'help', b'hell')]):
+            self.assertNotEqual(first.removals, self.masked(b'E\n' + b''.join(lines)).removals)
+        self.assertNotEqual(first.removals, self.masked(b''.join(self.LINES) + b'E\n').removals, '前後の行の位置')
+        self.assertEqual(self.masked(b'E\n' + self.LINES[0]).removals, {})
+
+    def test_the_fixed_result_and_rust_use_the_same_order(self):
+        c = case(road=2)
+        records = {'codex': [record(ppid=MAIN, pgid=b'%d' % RUNNER_PID)]}
+        root = Path('/r')
+
+        def made(lines, legacy):
+            found = side(c, legacy, records=copy.deepcopy(records), log=b''.join(lines))
+            found.initial = {'work': found.tree['work']}
+            found.masked = base.mask_side(c, root, found)
+            return found
+        with mock.patch.object(base, 'BACK', base.Back(bash={}, libc={})):
+            entry = json.loads(json.dumps(check.fixed_entry(c, root, made(self.LINES, True))))
+            for lines, same in ((self.LINES[::-1], True), (self.LINES[:2], False)):
+                rust = made(lines, False)
+                old = check.fixed_side(entry, root, rust)
+                check.sort_fixed_removals(rust)
+                self.assertEqual(old.masked.tree == rust.masked.tree, same)
+
+    def test_a_difference_shows_the_small_file(self):
+        with mock.patch.object(base, 'BACK', base.Back(bash={}, libc={})):
+            found = base.compare_sides(case(), Path('/r'), side(log=b'abc\n'), side(legacy=False, log=b'abd\n'), None, check.compare_tools)
+            self.assertTrue(any("b'abc\\n'" in item and "b'abd\\n'" in item for item in found), found)
+            large = base.compare_sides(case(), Path('/r'), side(), side(legacy=False, log=b'x' * (base.SMALL + 1)), None, check.compare_tools)
+            self.assertFalse(any('xxxx' in item for item in large))
+
+    def test_the_old_script_never_runs_on_mac_for_the_same_file(self):
+        same = [c for c in [*check.all_cases(), *check.mac_same_cases()] if c.group in check.SAME_FILE_GROUPS]
+        self.assertEqual(len(same), 58 + check.MAC_SAME_COUNT)
+        # ほかの群に、保護領域の出力のファイルを link に替える台本が紛れていないこと。
+        linked = re.compile(r'\bln\b.*(raw|probe)\.(txt|err)')
+        others = [c for c in check.all_cases() if c.group not in check.SAME_FILE_GROUPS]
+        self.assertEqual([c.name for c in others if any(linked.search(text) for text in (c.acts or {}).values())], [])
+        self.assertTrue(all(any(linked.search(text) for text in c.acts.values()) for c in same))
+        with mock.patch.object(check, 'flow_side', side_effect=AssertionError('流した')) as flow:
+            for c in same:
+                for patch in (mock.patch.object(base, 'LINUX', False), mock.patch.object(sys, 'platform', 'darwin')):
+                    with patch, self.assertRaisesRegex(AssertionError, 'Mac で旧版を流してはいけない'):
+                        check.one_side(c, Path('/r'), True)
+                with mock.patch.object(base, 'LINUX', True), mock.patch.object(sys, 'platform', 'linux'), \
+                        self.assertRaisesRegex(AssertionError, '上限の無い'):
+                    check.check_legacy_allowed(check.dataclasses.replace(c, cap=None))
+            self.assertEqual(flow.call_count, 0)
+
+    def test_the_cases_that_write_to_the_log_are_fixed(self):
+        names = {f'同じファイル/{name}をログのsymlinkに-失敗-道2' for name in ('raw.txt', 'raw.err', 'probe.txt', 'probe.err')}
+        names |= {f'同じファイル/raw.txtをログの{how}に-中止-道2' for how in check.LINKS}
+        self.assertEqual(set(check.load_fixed()['itself']), names)
+        for c in check.all_cases():
+            if c.name in names:
+                self.assertIs(c.expect, check.kept_log)
+        lead = base.LOG_LEAD
+        self.assertEqual(check.kept_log(side(log=lead + b'x\n'), None, True), [])
+        for log in (b'', b'x\n', lead + b'x\n' + lead + b'x\n'):
+            self.assertTrue(check.kept_log(side(log=log), None, False), 'ログの中身が失われたか、重なった')
+
+    @unittest.skipUnless(shutil.which('cc'), 'cc が要る')
+    def test_a_cat_onto_itself_is_recorded(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            for name in ('obs/bin', 'obs/log', 'obs/points', 'stop'):
+                (root / name).mkdir(parents=True)
+            subprocess.run(['cc', '-O2', '-w', '-o', str(root / 'obs/bin/cat'), str(base.FIXTURES / 'observer.c')], check=True)
+            (root / 'obs/conf').write_text(f'real.cat={shutil.which("true")}\nlog={root}/obs/log\nstop=none\nnth=1\nstopdir={root}/stop\n')
+            (root / 'a').write_text('a\n')
+            (root / 'b').write_text('a\n')
+            (root / 'empty').write_text('')
+            (root / 'link').symlink_to('a')
+            os.link(root / 'a', root / 'hard')
+            for index, (source, target, same) in enumerate((('a', 'a', True), ('link', 'a', True), ('hard', 'a', True), ('b', 'a', False),
+                                                            ('empty', 'empty', False)), 1):
+                with open(root / target, 'ab') as output:
+                    subprocess.run([str(root / 'obs/bin/cat'), source], cwd=root, stdout=output, check=True)
+                found = base.read_record(root / f'obs/log/cat.{index}')
+                self.assertEqual(check.copies_onto_itself(side(records={'cat': [found]})), same, (source, target))
+
+    def test_the_mac_only_cases_are_fixed(self):
+        data = check.load_fixed(check.MAC_SAME_FILE)
+        cases = check.mac_same_cases()
+        self.assertEqual(sorted(c.name for c in cases), data['names'])
+        self.assertEqual((len(cases), data['count'], sorted(data['cases'])), (6, 6, data['names']))
+        self.assertFalse({c.name for c in cases} & {c.name for c in check.all_cases()})
+        for c in cases:
+            entry = data['cases'][c.name]
+            self.assertIn('input file is output file', entry['stderr'])
+            content = b'hello\n' if '位置0' in c.name else check.FULL_STDOUT
+            self.assertEqual(entry['stdout'].encode(), content)
+            self.assertEqual(c.expect(side(stdout=content), None, False), [])
+            for lost in (b'', content[:-1], content + content):
+                self.assertTrue(c.expect(side(stdout=lost), None, False), '生出力の中身が変わった')
+        with mock.patch.object(check, 'in_lanes', side_effect=AssertionError('流した')), \
+                mock.patch.object(check, 'mac_same_cases', return_value=cases[1:]):
+            self.assertEqual(check.run_mac_same(Path('/r'), 1, 1, False)[1], 5, '件が減ったら、流さずに不合格')
+
+    @unittest.skipUnless(shutil.which('cc'), 'cc が要る')
+    def test_the_runner_finds_its_folder_through_a_relative_link(self):
+        """Mac は、起動に使われたパスをそのまま返す。相対の symlink で起動しても、偽のランナーが設定を見つけること。"""
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            for name in ('obs/bin', 'obs/log', 'obs/act', 'stop', 'work/rel'):
+                (root / name).mkdir(parents=True)
+            subprocess.run(['cc', '-O2', '-w', '-DOBSERVER_TEST_EXE', '-o', str(root / 'obs/bin/codex'),
+                            str(check.FIXTURES / 'runner.c')], check=True)
+            (root / 'obs/conf').write_text(f'log={root}/obs/log\nstop=none\nnth=1\nstopdir={root}/stop\n')
+            (root / 'work/rel/codex').symlink_to(root / 'obs/bin/codex')
+            for given, code in (('rel/codex', 0), (str(root / 'work/rel/codex'), 0), ('rel/none', 125)):
+                done = subprocess.run(['rel/codex', '--help'], cwd=root / 'work', capture_output=True, timeout=30,
+                                      env={'OBSERVER_TEST_EXE': given})
+                self.assertEqual(done.returncode, code, (given, done.stderr))
+                self.assertEqual(b'--sandbox' in done.stdout, code == 0)
+            # この機械の本物の経路(Mac の自己検査では、_NSGetExecutablePath を通る)。
+            subprocess.run(['cc', '-O2', '-w', '-o', str(root / 'obs/bin/codex'), str(check.FIXTURES / 'runner.c')], check=True)
+            done = subprocess.run(['rel/codex', '--help'], cwd=root / 'work', capture_output=True, timeout=30)
+            self.assertEqual((done.returncode, b'--sandbox' in done.stdout), (0, True), done.stderr)
 
 
 class MutationListTest(unittest.TestCase):
