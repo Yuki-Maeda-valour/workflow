@@ -624,7 +624,7 @@ python3 -B native/ci/implement_guard_mutations.py --only t-digest               
 
 - `implement-guard-compare`: `build`のtarを受け取り、2本の`implement_guard_contract`が同じバイト列かを`cmp`で確かめてから、1本目で比較します。範囲はLinuxが`full`(`--require-strace`つき)、Macが`mac`です。
 - `implement-guard-compare-universal`: 署名と2種類のCPUを確かめてから、範囲`signed`で流します。Linuxの名前を渡すと失敗します。
-- 上限は、ジョブが60分と20分です。比較1回は3000秒と900秒(`build.py`の`IMPLEMENT_GUARD_COMPARE_TIMEOUT`・`IMPLEMENT_GUARD_COMPARE_UNIVERSAL_TIMEOUT`)で、ジョブの上限より先に効きます。手元の基準の容器の実測は495秒です(2026-12-27)。
+- 上限は、ジョブが60分と20分です。比較1回は3000秒と900秒(`build.py`の`IMPLEMENT_GUARD_COMPARE_TIMEOUT`・`IMPLEMENT_GUARD_COMPARE_UNIVERSAL_TIMEOUT`)で、ジョブの上限より先に効きます。手元の基準の容器の実測は、信号の件が24件のときに495秒です(2026-12-27。その後、48件に増やしました)。
 - `implement_guard_contract`は、`native-dist.tar`の5ファイルへ入りません。
 
 CIのジョブの手元での再現(リポジトリ直下):
