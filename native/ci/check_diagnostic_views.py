@@ -2589,6 +2589,16 @@ def left_folder(case, stderr):
     return stderr.replace(found[1], b'<temp>'), path
 
 
+def left_tree(path):
+    """残った一時フォルダの木。毎回違うのは一時フォルダの名前だけなので、中身にあるそのパスを、決まった字面にしてから比べる。"""
+    tree = base.snapshot([path], times=False)
+    for name, item in tree.items():
+        if item['kind'] != 'file' or item['body'] == '読めない': continue
+        with open(os.path.join(path, name.encode('latin-1')), 'rb') as handle: body = handle.read()
+        item['body'] = hashlib.sha256(body.replace(path, b'<temp>')).hexdigest()
+    return tree
+
+
 def send_entry(case, entry, side, stdout, stderr):
     """入口を起動し、(終了値, 残ったプロセスの説明) を返す。stdout と stderr は、受ける fd。"""
     env = {'PATH': str(case.dir / 'path'), 'TMPDIR': str(case.dir / 'tmp'), 'HOME': str(case.dir / 'home')}
@@ -2646,7 +2656,7 @@ def run_entry(case, entry, side):
     stderr, left = left_folder(case, stderr)
     found = sorted(os.listdir(os.fsencode(tmp)))
     if found != ([] if left is None else [os.path.basename(left)]): raise CheckError('一時フォルダが残った: %s' % found)
-    tree = base.snapshot([left], times=False) if left else {}
+    tree = left_tree(left) if left else {}
     if left: base.remove_tree(os.fsdecode(left))
     # 作った計画は、控えてから消す。次の起動は、出力先に何も無い所から始まる。
     made = base.snapshot([case.out], times=False)
@@ -2785,13 +2795,21 @@ def added_line(cases):
     return 'R4D-5 で比較から外した %s: %s' % (base.ADDED[:-1], '・'.join(parts))
 
 
+def make_root():
+    """比較の物をすべて置く、新しいフォルダ。本物の take は /tmp の下の保護領域を拒むので、実 HOME の下に作る。
+
+    Mac の Spotlight(ファイルの中身を索引にする仕組み)は、新しいファイルを読んで atime を変える。名前を `.noindex` で
+    終わらせると、確かめた範囲(Apple の機械での 80 秒の実験)では、誰も読まないファイルの atime は変わらなかった。
+    """
+    return Path(tempfile.mkdtemp(prefix='r4d5-', suffix='.noindex', dir=os.path.realpath(Path.home())))
+
+
 def run_all(native, only):
     started = time.monotonic()
     compiler = check_prerequisites()
     native = Path(native).resolve(strict=True)
     if only is None: run_selftest()
-    # 本物の take は /tmp の下の保護領域を拒むので、実 HOME の下に作る。
-    root = Path(tempfile.mkdtemp(prefix='r4d5-', dir=os.path.realpath(Path.home())))
+    root = make_root()
     mismatched, total, spent, counts = 0, 0, dict.fromkeys(GROUPS, 0.0), {}
     try:
         tools = Tools(root, native, compiler)
