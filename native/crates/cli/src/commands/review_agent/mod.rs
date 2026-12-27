@@ -389,7 +389,7 @@ pub const BOUNDARY_TEXT: &str = "ERROR [r4x-4-boundary] ランナーの起動か
 
 /// 境界(既定表のランナーは 889 行、表に無いランナーは 928 行の手前): 止め所の呼び返し → 罠のある信号を受けていれば
 /// `on_signal`(境界の行は出さない) → 受けていなければ境界の行と、EXIT の罠と、終了値 99(書き込みに失敗しても 99)。
-// `implement_agent/mod.rs` の `boundary` の写しに、境界の文を変え、保護領域の削除を除いた(1 か所へまとめるのは #582)。
+// `review-agent` だけにある境界。R4X-5(#568)で消す。
 fn boundary(shell: &mut Shell) -> Exit {
     if let Err(exit) = shell.stop_point(Point::Boundary, false) {
         return exit;

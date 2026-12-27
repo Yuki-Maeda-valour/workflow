@@ -1110,7 +1110,7 @@ class StageTest(unittest.TestCase):
         listed, root, found = check.mac_locale_cases(), Path('/x/mac-root'), {}
         entries = check.mac_locale_entries(listed, shapes, errno)
         for c, _, _ in listed:
-            blank = check.Side(0, b'', b'', {}, {}, [], 1, False, {}, False, masked=check.Masked(b'', b'', {}, {}, None, [], []))
+            blank = check.Side(0, b'', b'', {}, {}, [], 1, False, {}, False, masked=check.Masked(b'', b'', {}, {}, [], []))
             old, rust = (check.side_from_fixed(entries[c.name], root, blank) for _ in range(2))
             rust.records = {}
             rust.masked.stderr = changes(rust.masked.stderr.replace(str(check.OLD).encode(), check.FIXED_NAME))

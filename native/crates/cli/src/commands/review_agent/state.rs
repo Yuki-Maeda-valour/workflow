@@ -371,7 +371,7 @@ pub fn real_dir(shell: &mut Shell, arg: &[u8]) -> Option<Vec<u8>> {
 
 /// 456〜461 行の `TIMEOUT_BIN`: PATH にある、実行できる `timeout`・`gtimeout` の順(無ければ空)。旧版が続けて行う
 /// `timeout -k 1 1 true` は実行しない(決定。使えない道具は比較の前提の外)。
-// `implement_agent/state.rs` の `timeout_name` の写し(1 か所へまとめるのは #582)。
+// `implement_agent/state.rs` の `timeout_name` の、`--dry-run` の側の写し(1 か所へまとめるのは #582)。
 pub fn timeout_name(shell: &Shell) -> &'static [u8] {
     let world = &shell.world;
     let path_list = world.path_value();

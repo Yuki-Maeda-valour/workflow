@@ -1146,7 +1146,7 @@ D2(#542)で、製品の登録表へ2つの起動の形を足しました(`run_pr
 | `tests.rs` | 単体テスト |
 
 - `implement_agent` の `childenv`・`launch`・`locale`・`log_place`・`paths`・`quoting`・`remove`・`shell`・`stdio`・`tools`・`wprint` を、`#[path]` で読み込んで使います。使わない公開の関数の警告は、読み込みの宣言で止めています。
-- `implement_agent/bash_text.rs` は、旧版の bash が使う文字コードの決め方と、字の区切りの規則です。`implement_agent/mod.rs` には登録していません。
+- `implement_agent/bash_text.rs` は、旧版の bash が使う文字コードの決め方と、字の区切りの規則です。`implement_agent/mod.rs` と `review_agent/mod.rs` の両方が読み込みます(#583 から)。
   - `BashText::from_env(&lookup)` で文字コードを決めます。動かさないときは `UnsupportedCodeset` を返します。
   - 呼ぶ側は `message()` を stderr へ出し、`STOP_EXIT`(20)で終わります。
   - 地域設定のデータが機械に合うかを確かめられないときは、`unverified_message(&[値, …])` に判定に使う値を渡します。`Some` なら、その文を出して止まります。空の一覧なら `None` です。
