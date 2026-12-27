@@ -42,6 +42,11 @@ path = "tests/diagnostic_plan.rs"
 harness = false
 
 [[test]]
+name = "diagnostic_views"
+path = "tests/diagnostic_views.rs"
+harness = false
+
+[[test]]
 name = "issue_body"
 path = "tests/issue_body.rs"
 harness = false

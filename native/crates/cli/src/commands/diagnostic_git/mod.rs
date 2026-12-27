@@ -18,6 +18,9 @@
 //!
 //! R4D-4(#486)の範囲は `args`(引数の解析)・`request`(操作の指定の検査と解決)・`profile`(機密指定の読み取り)・`matcher`(式の
 //! 変換と検査)・`plan`(除外の計画の型・追加・指紋・公開)である。旧版との比較は `tests/diagnostic_plan.rs` が `#[path]` で読み込む。
+//!
+//! R4D-5(#487)の範囲は `selection`(除外の判定と範囲の選択)・`views`(7 つの操作の観測)・`entry`(引数から応答の送出までの
+//! 入口)である。旧版との比較は `tests/diagnostic_views.rs` が `#[path]` で読み込む。登録と配布は D4 で行う。
 
 pub mod budget;
 pub mod reftable;
@@ -40,3 +43,8 @@ pub mod matcher;
 pub mod plan;
 pub mod profile;
 pub mod request;
+
+// R4D-5
+pub mod entry;
+pub mod selection;
+pub mod views;
