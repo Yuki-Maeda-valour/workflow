@@ -117,6 +117,12 @@ pub struct Globals {
     /// `BOUNDED_SIZE`(空なら `None`)。
     pub bounded_size: Option<u64>,
     pub git_used: bool,
+    /// `ORIGIN_CHANGED`(S3I-C)。
+    pub origin_changed: Vec<u8>,
+    /// `CHANGES`(`CHANGE=…` の行。改行なし)。
+    pub changes: Vec<Vec<u8>>,
+    pub fs_hooks_changed: bool,
+    pub fs_config_changed: bool,
 }
 
 /// take の実行の状態。
@@ -131,6 +137,8 @@ pub struct Take<'a> {
     pub fd6_replaced: bool,
     /// 走っているループのリダイレクト(`done 3<…`。(子の番号, 親の fd, 位置))。その間の子へ渡す。
     pub loop_fds: Vec<(i32, i32, u64)>,
+    /// `fs_meta_lines` の行をメモリに取る間の書き先(S3I-C)。
+    pub meta_sink: Option<Vec<u8>>,
 }
 
 /// 実行物の差し込み点の結果(検査の故障の番号)。
@@ -497,36 +505,34 @@ pub fn fail_config_origin(shell: &mut Shell, reason: &[u8], unknown: &[u8]) -> E
 /// `cmd_take` の本体。
 pub fn run(shell: &mut Shell, context: &mut Context) -> Flow<()> {
     shell.sub = Some(Sub::Take);
-    let imported = super::childenv::imported(&context.startup.raw);
-    let has_lineno = imported.iter().any(|(n, _)| n == b"LINENO");
-    let mut vars = Vars::new(&imported, has_lineno);
-    super::take_vars::initial(&mut vars, context);
-    let runner = Runner::new(&context.startup, context.path.as_deref());
-    let context: &Context = context;
-    let mut take = Take {
-        shell,
-        context,
-        runner,
-        vars,
-        g: Globals::default(),
-        config: ConfigState::default(),
-        fd6_replaced: false,
-        loop_fds: Vec::new(),
-    };
-    take.cmd_take()
+    Take::new(shell, context, Sub::Take).cmd_take()
+}
+
+impl<'a> Take<'a> {
+    /// 起動から各サブコマンドの関数の手前までの状態(`config-check`・`compare` も使う。S3I-C)。
+    pub fn new(shell: &'a mut Shell, context: &'a Context, sub: Sub) -> Self {
+        let imported = super::childenv::imported(&context.startup.raw);
+        let has_lineno = imported.iter().any(|(n, _)| n == b"LINENO");
+        let mut vars = Vars::new(&imported, has_lineno);
+        super::take_vars::initial(&mut vars, context, sub);
+        let runner = Runner::new(&context.startup, context.path.as_deref());
+        Take {
+            shell,
+            context,
+            runner,
+            vars,
+            g: Globals::default(),
+            config: ConfigState::default(),
+            fd6_replaced: false,
+            loop_fds: Vec::new(),
+            meta_sink: None,
+        }
+    }
 }
 
 impl Take<'_> {
-    fn cmd_take(&mut self) -> Flow<()> {
-        // local rc f sz n_ent=0 total=0 unreadable=0 t_kind t_sha t_mode pf man_sha snap_sha
-        self.vars.enter();
-        self.vars.local(&["rc", "f", "sz"]);
-        self.vars.local_set("n_ent", "0");
-        self.vars.local_set("total", "0");
-        self.vars.local_set("unreadable", "0");
-        self.vars
-            .local(&["t_kind", "t_sha", "t_mode", "pf", "man_sha", "snap_sha"]);
-        // resolve_tools(道具を使わないので確かめない。値は基準の環境の値)・init_excl。
+    /// `resolve_tools`(道具を使わないので確かめない。値は基準の環境の値)と `init_excl`。
+    pub fn resolve_tools_and_excl(&mut self) -> Flow<()> {
         // 最初の fork は resolve_stat の `stat -c %a -- /`(:404)。export の配列はそこで作り直される。
         self.vars.fork_at(404);
         #[cfg(not(target_os = "macos"))]
@@ -550,6 +556,19 @@ impl Take<'_> {
         if let Some(tmpdir) = self.context.places.tmpdir.clone().filter(|t| !t.is_empty()) {
             let _ = self.real_dir(&tmpdir);
         }
+        Ok(())
+    }
+
+    fn cmd_take(&mut self) -> Flow<()> {
+        // local rc f sz n_ent=0 total=0 unreadable=0 t_kind t_sha t_mode pf man_sha snap_sha
+        self.vars.enter();
+        self.vars.local(&["rc", "f", "sz"]);
+        self.vars.local_set("n_ent", "0");
+        self.vars.local_set("total", "0");
+        self.vars.local_set("unreadable", "0");
+        self.vars
+            .local(&["t_kind", "t_sha", "t_mode", "pf", "man_sha", "snap_sha"]);
+        self.resolve_tools_and_excl()?;
         let cwd = self.context.args.cwd.clone();
         if !paths::is_dir(&cwd) {
             let mut text = "--cwd が存在しない: ".as_bytes().to_vec();

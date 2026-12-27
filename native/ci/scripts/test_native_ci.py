@@ -1,5 +1,6 @@
 """CI の単体・結合テスト。配布物の検査と実行補助はリポジトリの実装を使う。"""
 
+import ast
 import contextlib
 import copy
 import errno
@@ -30,6 +31,15 @@ import check_resolve_task_dir
 import check_workflow
 import make_dist
 import source_input_hash as source_hash
+
+
+# Intel Mac の比較の道具(#569)を受け取る手順。道具を使う 5 つのジョブの、比較の直前に置く。
+MAC_TOOLS_STEP = {
+    "name": "Intel Mac の道具を取得",
+    "uses": "actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093",
+    "with": {"pattern": "mac-tools-${{ matrix.platform }}", "path": "${{ runner.temp }}/native-ci/mac-tools",
+             "merge-multiple": True},
+}
 
 
 def elf(machine=62, segment=1, needed=False):
@@ -1862,7 +1872,8 @@ class R4D1Tests(TempCase):
                          ["build", "combine", "verify-universal", "r4e", "r4e-universal", "implement-guard", "implement-guard-universal",
                           "r4g", "r4g-universal", "implement-agent", "implement-agent-universal",
                           "implement-guard-take", "implement-guard-take-universal",
-                          "review-agent", "review-agent-universal"])
+                          "review-agent", "review-agent-universal",
+                          "implement-guard-compare", "implement-guard-compare-universal"])
         self.assertNotIn("r4d1", self.document["jobs"]["distribution"]["needs"])
 
     # (b) 上限
@@ -2365,7 +2376,8 @@ class R4D2Tests(TempCase):
                          ["build", "combine", "verify-universal", "r4e", "r4e-universal", "implement-guard", "implement-guard-universal",
                           "r4g", "r4g-universal", "implement-agent", "implement-agent-universal",
                           "implement-guard-take", "implement-guard-take-universal",
-                          "review-agent", "review-agent-universal"])
+                          "review-agent", "review-agent-universal",
+                          "implement-guard-compare", "implement-guard-compare-universal"])
         self.assertNotIn("r4d2", self.document["jobs"]["distribution"]["needs"])
 
     # (b) 上限
@@ -2741,6 +2753,182 @@ class R4D2BTests(TempCase):
         comparison.assert_not_called()
         stream.assert_not_called()
         self.assertFalse(any("--r4d2b-compare" in map(str, call.args[0]) for call in called.call_args_list))
+
+
+class R4D3BTests(TempCase):
+    """R4D-3b(#544)の比較のジョブ r4d3b の接続。"""
+
+    SUMMARY = "R4D-3b の比較: 入力 361 件・不一致 0 件・52.0 秒"
+    GOOD = "R4D-3b の自己検査: 30 件合格\nR4D-3b の組 bind: 21 件・のべ 21.1 秒\n" + SUMMARY + "\n"
+    COMMAND = ["cargo", "test", "--locked", "-p", "dev-workflow-cli", "--test", "diagnostic_private",
+               "--", "--r4d3b-compare"]
+
+    def setUp(self):
+        super().setUp()
+        self.document = make_dist.read_json(source_hash.ROOT / ".github/workflows/native.yml")
+
+    # (a) 実際の native.yml の r4d3b のジョブ
+    def test_actual_r4d3b_job_has_the_required_shape(self):
+        jobs = self.document["jobs"]
+        job = jobs["r4d3b"]
+        # r4d2 と違うのは、最後の手順の名前とコマンドと、上限と、Intel Mac の道具(#569)を待って受け取ることだけ。
+        expected = copy.deepcopy(jobs["r4d2"])
+        expected["steps"][4:] = [MAC_TOOLS_STEP, {
+            "name": "R4D-3b の旧版との比較",
+            "run": "python3 -B native/ci/build.py r4d3b --platform '${{ matrix.platform }}'",
+        }]
+        expected["needs"] = ["build", "mac-tools"]
+        # 実測の最長 10.4 分の 2 倍は 25 分に切り上がるが、道具の準備が延びる前の上限 30 分より短くしない(#569)。
+        expected["timeout-minutes"] = 30
+        self.assertEqual(job, expected)
+        self.assertEqual(job["needs"], ["build", "mac-tools"])
+        self.assertEqual(job["strategy"]["matrix"], jobs["build"]["strategy"]["matrix"])
+        self.assertEqual(len(job["strategy"]["matrix"]["include"]), 4)
+        self.assertEqual(job["timeout-minutes"], 30)
+        callers = [name for name, value in jobs.items()
+                   if any(check_workflow.native_build_command(step.get("run")) == "r4d3b" for step in value["steps"])]
+        self.assertEqual(callers, ["r4d3b"])
+        self.assertNotIn("r4d3b", jobs["distribution"]["needs"])
+
+    def test_r4d3b_job_is_required(self):
+        self.assertIn("r4d3b", check_workflow.REQUIRED_NATIVE_JOBS)
+        self.assertEqual(check_workflow.check_document(self.document), [])
+        changed = copy.deepcopy(self.document)
+        del changed["jobs"]["r4d3b"]
+        self.assertEqual(check_workflow.check_native_required(self.document), [])
+        self.assertIn("必須のジョブがありません: r4d3b", check_workflow.check_native_required(changed))
+
+    # (b) 上限
+    def test_r4d3b_timeout_is_fixed_at_30(self):
+        for value in (None, 0, 25, 29, 31, 60, "30", True):
+            changed = copy.deepcopy(self.document)
+            if value is None:
+                changed["jobs"]["r4d3b"].pop("timeout-minutes")
+            else:
+                changed["jobs"]["r4d3b"]["timeout-minutes"] = value
+            with self.subTest(value=value):
+                self.assertTrue(check_workflow.check_document(changed))
+        changed = copy.deepcopy(self.document)
+        changed["jobs"]["build"]["steps"].append(
+            {"name": "x", "run": "python3 -B native/ci/build.py r4d3b --platform '${{ matrix.platform }}'"})
+        self.assertTrue(any("timeout-minutes は 30 が必要です" in error
+                            for error in check_workflow.check_document(changed)))
+
+    # (c) 工程の並びとオプション先行形
+    def test_r4d3b_requires_python_before_the_comparison(self):
+        for mutation in ("missing", "late", "version"):
+            changed = copy.deepcopy(self.document)
+            steps = changed["jobs"]["r4d3b"]["steps"]
+            if mutation == "missing":
+                del steps[2]
+            elif mutation == "late":
+                steps.append(steps.pop(2))
+            else:
+                steps[2]["with"]["python-version"] = "3.10.12"
+            with self.subTest(mutation=mutation):
+                self.assertTrue(check_workflow.check_document(changed))
+
+    def test_r4d3b_option_first_forms_are_rejected(self):
+        for arguments in ("--platform linux-x86_64 r4d3b", "--downloads downloads r4d3b", "-- r4d3b"):
+            changed = copy.deepcopy(self.document)
+            changed["jobs"]["r4d3b"]["steps"][5]["run"] = "python3 -B native/ci/build.py " + arguments
+            with self.subTest(arguments=arguments):
+                self.assertTrue(any("コマンド名をオプションより先" in error
+                                    for error in check_workflow.check_document(changed)))
+
+    # (d) r4d3b() が流すコマンドと、要約の行の確かめ
+    def run_r4d3b(self, output):
+        with mock.patch.object(build, "target_config", return_value=("t", None)) as target, \
+                mock.patch.object(build, "prepare_r4d3b", return_value="/gnu:/bin") as prepare, \
+                mock.patch.object(build, "build_environment", return_value={"MARK": "1", "PATH": "/bin"}) as environment, \
+                mock.patch.object(build, "stream_command", return_value=output) as stream:
+            build.r4d3b("linux-x86_64", self.root)
+        target.assert_called_once_with("linux-x86_64")
+        prepare.assert_called_once_with("linux-x86_64", self.root)
+        return environment, stream
+
+    def test_r4d3b_runs_the_comparison_once_with_the_quality_environment(self):
+        environment, stream = self.run_r4d3b(self.GOOD)
+        self.assertEqual((build.R4D3B_TIMEOUT, build.R4D3B_JOIN_TIMEOUT), (1800, 10))
+        stream.assert_called_once_with(self.COMMAND, env={"MARK": "1", "PATH": "/gnu:/bin"}, timeout=1800, join_timeout=10,
+                                       cwd=source_hash.ROOT / "native")
+        self.assertEqual(environment.call_args.args[1], "linux-x86_64")
+        self.assertEqual(environment.call_args.args[0].parent, self.root)
+
+    def test_r4d3b_rejects_outputs_without_exactly_one_passing_summary(self):
+        cases = {
+            "empty": "",
+            "not run": "R4D-3b の比較は流していない: 流すときは …\n",
+            "partial": "R4D-3b の一部だけを流した: 21 件・不一致 0 件・1.1 秒\n",
+            "mismatch": self.SUMMARY.replace("不一致 0", "不一致 1") + "\n",
+            "zero inputs": self.SUMMARY.replace("入力 361", "入力 0") + "\n",
+            "twice": self.GOOD + self.SUMMARY + "\n",
+            "trailing text": self.SUMMARY + " extra\n",
+            "leading space": " " + self.SUMMARY + "\n",
+            "carriage return": self.SUMMARY + "\r\n",
+        }
+        for label, output in cases.items():
+            with self.subTest(label=label), self.assertRaises(ValueError):
+                self.run_r4d3b(output)
+
+    # (e) Mac の道具の準備と、Git の実体の確かめ
+    def prepare_tools(self, name, found):
+        with mock.patch.object(build.shutil, "which", side_effect=found), mock.patch.object(build, "run") as run, \
+                mock.patch.object(build.mac_tools, "restore") as self.restore, \
+                mock.patch.object(build.s3d_ci, "environment", return_value={"PATH": "/gnu:/bin", "X": "1"}) as environment:
+            path = build.prepare_r4d3b(name, self.root)
+        environment.assert_called_once_with(self.root)
+        self.assertEqual(path, "/gnu:/bin")
+        return run
+
+    def test_only_mac_installs_the_tools(self):
+        for name in build.TARGETS:
+            with self.subTest(name=name):
+                run = self.prepare_tools(name, ["/one/git", "/one/git"])
+                self.assertEqual(run.call_args_list, [mock.call(["brew", "install", "bash", "grep", "coreutils", "findutils"])]
+                                 if name == "macos-arm64" else [])
+                # Intel Mac は、brew で入れずに、mac-tools のジョブの道具を置く(#569)。
+                self.assertEqual(self.restore.call_args_list, [mock.call(self.root)] if name == "macos-x86_64" else [])
+
+    def test_a_changed_or_missing_git_is_rejected_on_mac(self):
+        for name in ("macos-arm64", "macos-x86_64"):
+            for found in (["/one/git", "/two/git"], ["/one/git", None], [None, None]):
+                with self.subTest(name=name, found=found), self.assertRaises(ValueError):
+                    self.prepare_tools(name, found)
+        # 名前が違っても、実体が同じなら通す。
+        real, link = self.root / "real-git", self.root / "link-git"
+        real.write_text("x")
+        link.symlink_to(real)
+        self.prepare_tools("macos-arm64", [str(real), str(link)])
+
+    # (f) main() の呼び分け
+    def test_main_dispatches_r4d3b_and_requires_platform(self):
+        for platform_name in build.TARGETS:
+            argv = ["build.py", "r4d3b", "--platform", platform_name]
+            with self.subTest(platform=platform_name), mock.patch.object(sys, "argv", argv), \
+                    mock.patch.object(build, "workspace", return_value=self.root):
+                with mock.patch.object(build, "r4d3b") as called:
+                    self.assertEqual(build.main(), 0)
+                called.assert_called_once_with(platform_name, self.root)
+                with mock.patch.object(build, "r4d3b", side_effect=ValueError("x")), \
+                        contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                    self.assertEqual(build.main(), 1)
+        errors = io.StringIO()
+        with mock.patch.object(sys, "argv", ["build.py", "r4d3b"]), mock.patch.object(build, "r4d3b") as called, \
+                contextlib.redirect_stderr(errors), self.assertRaises(SystemExit):
+            build.main()
+        called.assert_not_called()
+        self.assertIn("--platform が必要です", errors.getvalue())
+
+    # (g) quality() は比較を流さない
+    def test_quality_does_not_run_the_r4d3b_comparison(self):
+        with mock.patch.object(build, "build_environment", return_value={}), \
+                mock.patch.object(build, "run", side_effect=lambda args, *, env=None, capture=False: "" if capture else None) as called, \
+                mock.patch.object(build, "r4d3b") as comparison, mock.patch.object(build, "stream_command") as stream:
+            build.quality("linux-x86_64", self.root)
+        comparison.assert_not_called()
+        stream.assert_not_called()
+        self.assertFalse(any("--r4d3b-compare" in map(str, call.args[0]) for call in called.call_args_list))
 
 
 class R4EConnectionTests(TempCase):
@@ -3164,7 +3352,8 @@ class R4EConnectionTests(TempCase):
                                                           "implement-guard", "implement-guard-universal", "r4g", "r4g-universal",
                                                           "implement-agent", "implement-agent-universal",
                                                           "implement-guard-take", "implement-guard-take-universal",
-                                                          "review-agent", "review-agent-universal"])
+                                                          "review-agent", "review-agent-universal",
+                          "implement-guard-compare", "implement-guard-compare-universal"])
         expected = {
             "r4e": ("build", jobs["build"]["strategy"], "native-build-${{ matrix.platform }}",
                     "python3 -B native/ci/build.py r4e --platform '${{ matrix.platform }}'"),
@@ -3949,20 +4138,22 @@ class AdoptConnectionTests(TempCase):
 
     def test_workflow_has_required_r4c_jobs_after_build_and_combine(self):
         document=json.loads((source_hash.ROOT/".github/workflows/native.yml").read_text())
-        for name,needs,artifact,command,platforms in (
-                ("r4c","build","native-build-${{ matrix.platform }}","python3 -B native/ci/build.py r4c --platform '${{ matrix.platform }}'",set(build.TARGETS)),
-                ("r4c-universal","combine","native-universal","python3 -B native/ci/build.py r4c-universal --platform '${{ matrix.platform }}'",{"macos-x86_64","macos-arm64"})):
+        for name,needs,timeout,artifact,command,platforms in (
+                ("r4c",["build","mac-tools"],35,"native-build-${{ matrix.platform }}","python3 -B native/ci/build.py r4c --platform '${{ matrix.platform }}'",set(build.TARGETS)),
+                ("r4c-universal",["combine","mac-tools"],60,"native-universal","python3 -B native/ci/build.py r4c-universal --platform '${{ matrix.platform }}'",{"macos-x86_64","macos-arm64"})):
             job=document["jobs"][name]
-            self.assertEqual((job["needs"],job["timeout-minutes"]),(needs,60))
+            self.assertEqual((job["needs"],job["timeout-minutes"]),(needs,timeout))
             self.assertEqual({row["platform"] for row in job["strategy"]["matrix"]["include"]},platforms)
             self.assertEqual(job["steps"][4]["with"]["name"],artifact)
-            self.assertEqual(job["steps"][5]["run"],command)
+            self.assertEqual(job["steps"][5],MAC_TOOLS_STEP)
+            self.assertEqual(job["steps"][6]["run"],command)
+            self.assertEqual(len(job["steps"]),7)
         self.assertEqual((document["jobs"]["build"]["timeout-minutes"],document["jobs"]["verify-universal"]["timeout-minutes"]),(120,60))
 
     def test_checker_requires_the_r4c_timeout_and_python_order(self):
         document=json.loads((source_hash.ROOT/".github/workflows/native.yml").read_text())
-        for name in ("r4c","r4c-universal"):
-            for value in (None,30,59,61):
+        for name,limit in (("r4c",35),("r4c-universal",60)):
+            for value in (None,30,limit-1,limit+1,95-limit):
                 changed=json.loads(json.dumps(document))
                 if value is None:changed["jobs"][name].pop("timeout-minutes")
                 else:changed["jobs"][name]["timeout-minutes"]=value
@@ -3974,7 +4165,7 @@ class AdoptConnectionTests(TempCase):
     def test_prepare_uses_the_s3d_tools_and_the_gnu_only_path(self):
         with mock.patch.object(build.s3d_ci,"prepare_tools") as tools,mock.patch.object(build.s3d_ci,"environment",return_value={"PATH":"/gnu"}) as environment,mock.patch.object(build,"run") as run:
             self.assertEqual(build.prepare_r4c("macos-arm64",self.root),{"PATH":"/gnu"})
-        tools.assert_called_once_with("macos-arm64")
+        tools.assert_called_once_with("macos-arm64",self.root)
         environment.assert_called_once_with(self.root)
         run.assert_not_called()
         restrict=self.root/"restrict"
@@ -4169,6 +4360,196 @@ print(json.dumps(out))
                          "implement-guard-take-universal")
         self.assertEqual(check_workflow.native_build_command(prefix + "implement-guard --platform x"), "implement-guard")
         for command in ("implement-guard-takex", "implement-guard-take-", "implement-guard-take-universalx"):
+            self.assertIsNone(check_workflow.native_build_command(prefix + command))
+
+
+class ImplementGuardCompareConnectionTests(TempCase):
+    """S3I-C(#476)の config-check と compare の比較の CI への接続。比較は別のジョブ implement-guard-compare(build の後・4 機種)と
+    implement-guard-compare-universal(combine の後・Mac 2 機種)で流す。Linux では strace を必須にする。"""
+
+    def setUp(self):
+        super().setUp()
+        self.document = make_dist.read_json(source_hash.ROOT / ".github/workflows/native.yml")
+
+    def call(self, function, name, calls, *, fail=None, archs="arm64 x86_64"):
+        def run(args, *, env=None, capture=False, timeout=1800):
+            args = list(args)
+            calls.append(args)
+            if fail is not None and fail(args):
+                raise subprocess.CalledProcessError(1, args)
+            if args[0] == "lipo":
+                return archs
+            return "" if capture else None
+        received = self.root / "received"
+        with mock.patch.object(build, "target_config", return_value=("test-target", None)), \
+                mock.patch.object(build, "extract_build", return_value=(received, {})), \
+                mock.patch.object(build, "extract_universal", return_value=(received, {})), \
+                mock.patch.object(build, "run", side_effect=run):
+            function(name, self.root / "downloads", self.root)
+        return received
+
+    @staticmethod
+    def comparisons(calls):
+        return [c for c in calls if c[:3] == [sys.executable, "-B", source_hash.ROOT / "native/ci/check_implement_guard_compare.py"]]
+
+    # 比較器を標準ライブラリだけで読み込み(-S で site-packages を外す)、比較の群を差し替えた main を範囲ごとに
+    # 1 回流して、run_self_tests と固定した件数の照らしを呼んだ回数と、終了値を出す。
+    MAIN_CALLS = """
+import importlib.util, json, os, sys
+from unittest import mock
+script, root, fixture = sys.argv[1:]
+spec = importlib.util.spec_from_file_location("compare_comparator", script)
+C = importlib.util.module_from_spec(spec)
+sys.modules[spec.name] = C
+spec.loader.exec_module(C)
+def filled(count):
+    def fake(_root, outcome, *_rest):
+        outcome.cases = count
+        outcome.reads = 1
+    return fake
+def every(_cases, _root, _jobs):
+    outcome = C.Outcome()
+    outcome.cases = outcome.reads = outcome.traced = 1
+    return [(mock.Mock(group="群", label="件"), outcome)]
+out = {}
+for scope in ("full", "mac", "signed"):
+    os.makedirs(root, exist_ok=True)
+    own, fixed = mock.Mock(), mock.Mock()
+    with mock.patch.multiple(
+            C, run_self_tests=own, check_fixed_counts=fixed, run_all=every, fixed_json=mock.Mock(return_value={}),
+            full_cases=mock.Mock(return_value=[]), group_reftable=mock.Mock(return_value=[]),
+            git_version=mock.Mock(return_value=(2, 43)), run_mac_fixed=filled(C.FIXED_COUNT), run_mac=filled(C.SELF_COUNT),
+            run_system_git=filled(C.SYSTEM_COUNT_NEW), run_old_git=filled(C.SYSTEM_COUNT_OLD), run_old_git_legacy=filled(1),
+            run_closed_fds=filled(2 * len(C.CLOSED_SETS) * len(C.CLOSED_SCENARIOS)),
+            run_selftests=filled(len(C.SELFTEST_IDS)), run_signed=filled(C.SIGNED_COUNT)), \\
+            mock.patch.multiple(C.A, work_root=mock.Mock(return_value=root), Tools=mock.DEFAULT,
+                                find_bash4=mock.Mock(return_value="/bin/bash"), baseline=mock.Mock(return_value={})), \\
+            mock.patch.object(C.T, "check_sources"), mock.patch.object(C.os, "geteuid", return_value=1000), \\
+            mock.patch.object(C.sys, "version_info", (3, 10, 11)), mock.patch("builtins.print"):
+        code = C.main(["--fixture", fixture, "--scope", scope])
+    out[scope] = [own.call_count, fixed.call_count, code]
+print(json.dumps(out))
+"""
+
+    def test_the_comparator_loads_without_packages_and_runs_its_self_tests_in_every_scope(self):
+        fixture = self.root / "fixture"
+        fixture.write_text("#!/bin/sh\nexit 0\n")
+        fixture.chmod(0o755)
+        env = {key: value for key, value in os.environ.items() if key != "S3IB_SIMULATE_NO_BASH4"}
+        done = subprocess.run([sys.executable, "-I", "-S", "-B", "-c", self.MAIN_CALLS,
+                               str(source_hash.ROOT / "native/ci/check_implement_guard_compare.py"),
+                               str(self.root / "work"), str(fixture)],
+                              capture_output=True, text=True, timeout=120, env=env)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(json.loads(done.stdout), {"full": [1, 1, 0], "mac": [1, 0, 0], "signed": [1, 0, 0]})
+
+    def test_the_comparison_has_its_own_time_limit_inside_the_job_limit(self):
+        self.assertEqual((build.IMPLEMENT_GUARD_COMPARE_TIMEOUT, build.IMPLEMENT_GUARD_COMPARE_UNIVERSAL_TIMEOUT), (3000, 900))
+        limits = check_workflow.IMPLEMENT_GUARD_COMPARE_TIMEOUTS
+        self.assertLess(build.IMPLEMENT_GUARD_COMPARE_TIMEOUT / 60 + 5, limits["implement-guard-compare"])
+        self.assertLessEqual(build.IMPLEMENT_GUARD_COMPARE_UNIVERSAL_TIMEOUT / 60 + 5, limits["implement-guard-compare-universal"])
+        for options, seconds in (({"scope": "full", "require_strace": True}, 3000), ({"scope": "mac"}, 3000), ({"scope": "signed"}, 900)):
+            with self.subTest(options=options), mock.patch.object(build, "run") as run:
+                build.implement_guard_compare_probe(self.root / "implement_guard_contract", **options)
+                self.assertEqual(run.call_args.kwargs, {"timeout": seconds})
+
+    def test_compares_the_first_built_binary_and_requires_strace_on_linux(self):
+        for name in build.TARGETS:
+            calls = []
+            with self.subTest(platform=name):
+                received = self.call(build.implement_guard_compare, name, calls)
+                expected = [sys.executable, "-B", source_hash.ROOT / "native/ci/check_implement_guard_compare.py",
+                            "--fixture", received / "1" / "implement_guard_contract",
+                            "--scope", "full" if name.startswith("linux-") else "mac"]
+                if name.startswith("linux-"):
+                    expected.append("--require-strace")
+                cmp_call = ["cmp", received / "1" / "implement_guard_contract", received / "2" / "implement_guard_contract"]
+                self.assertEqual(calls, [cmp_call, expected])
+        with self.assertRaises(subprocess.CalledProcessError):
+            self.call(build.implement_guard_compare, "linux-x86_64", [], fail=lambda args: "check_implement_guard_compare.py" in str(args))
+
+    def test_universal_checks_signature_and_cpus_then_runs_the_signed_scope(self):
+        for name in build.IMPLEMENT_GUARD_COMPARE_UNIVERSAL_PLATFORMS:
+            calls = []
+            with self.subTest(platform=name):
+                received = self.call(build.implement_guard_compare_universal, name, calls)
+                fixture = received / "implement_guard_contract"
+                self.assertEqual(self.comparisons(calls), [[sys.executable, "-B",
+                                                            source_hash.ROOT / "native/ci/check_implement_guard_compare.py",
+                                                            "--fixture", fixture, "--scope", "signed"]])
+                self.assertLess(calls.index(["codesign", "--verify", "--strict", "--verbose=2", fixture]),
+                                calls.index(["lipo", "-archs", fixture]))
+        for name in ("linux-x86_64", "linux-arm64"):
+            with self.subTest(platform=name), self.assertRaises(ValueError):
+                self.call(build.implement_guard_compare_universal, name, [])
+        with self.assertRaises(ValueError):
+            self.call(build.implement_guard_compare_universal, "macos-arm64", [], archs="arm64")
+
+    def test_main_dispatches_the_two_commands(self):
+        for command, called in (("implement-guard-compare", "implement_guard_compare"),
+                                ("implement-guard-compare-universal", "implement_guard_compare_universal")):
+            with self.subTest(command=command):
+                with mock.patch.object(sys, "argv", ["build.py", command]), \
+                        mock.patch.object(build, "workspace", return_value=self.root), \
+                        mock.patch.object(build, called) as target, \
+                        mock.patch("sys.stderr"), self.assertRaises(SystemExit) as stopped:
+                    build.main()
+                self.assertEqual(stopped.exception.code, 2)
+                target.assert_not_called()
+                with mock.patch.object(sys, "argv", ["build.py", command, "--platform", "macos-arm64"]), \
+                        mock.patch.object(build, "workspace", return_value=self.root), \
+                        mock.patch.object(build, called) as target:
+                    self.assertEqual(build.main(), 0)
+                    target.assert_called_once_with("macos-arm64", self.root / "downloads", self.root)
+
+    def test_workflow_has_the_two_required_jobs(self):
+        jobs = self.document["jobs"]
+        self.assertEqual(check_workflow.check_document(self.document), [])
+        self.assertEqual(check_workflow.check_native_required(self.document), [])
+        self.assertEqual(check_workflow.IMPLEMENT_GUARD_COMPARE_TIMEOUTS,
+                         {"implement-guard-compare": 60, "implement-guard-compare-universal": 20})
+        expected = {
+            "implement-guard-compare": ("build", set(build.TARGETS), "native-build-${{ matrix.platform }}"),
+            "implement-guard-compare-universal": ("combine", set(build.IMPLEMENT_GUARD_COMPARE_UNIVERSAL_PLATFORMS),
+                                               "native-universal"),
+        }
+        for name, (needs, platforms, artifact) in expected.items():
+            with self.subTest(job=name):
+                job = jobs[name]
+                self.assertEqual(job["needs"], needs)
+                self.assertEqual(job["timeout-minutes"], check_workflow.IMPLEMENT_GUARD_COMPARE_TIMEOUTS[name])
+                self.assertEqual({row["platform"] for row in job["strategy"]["matrix"]["include"]}, platforms)
+                self.assertEqual(job["steps"][-1]["run"],
+                                 f"python3 -B native/ci/build.py {name} --platform '${{{{ matrix.platform }}}}'")
+                self.assertEqual(job["steps"][-2]["with"]["name"], artifact)
+                self.assertEqual(job["steps"][2]["with"], {"python-version": "3.10.11"})
+                self.assertIn(name, jobs["distribution"]["needs"])
+        # 既存のジョブの上限は変えない。
+        self.assertEqual(jobs["implement-guard"]["timeout-minutes"], 45)
+        self.assertEqual(jobs["implement-guard-universal"]["timeout-minutes"], 20)
+        self.assertEqual(jobs["build"]["timeout-minutes"], 120)
+
+    def test_shape_is_checked(self):
+        for name in ("implement-guard-compare", "implement-guard-compare-universal"):
+            for label, change in (
+                    ("step", lambda job: job.__setitem__("steps", [s for s in job["steps"]
+                                                                   if "build.py implement-guard-compare" not in s.get("run", "")])),
+                    ("platform", lambda job: job["strategy"]["matrix"]["include"].pop()),
+                    ("needs", lambda job: job.__setitem__("needs", "policy"))):
+                with self.subTest(job=name, change=label):
+                    changed = copy.deepcopy(self.document)
+                    change(changed["jobs"][name])
+                    self.assertTrue(check_workflow.check_native_required(changed))
+            with self.subTest(job=name, change="timeout"):
+                changed = copy.deepcopy(self.document)
+                changed["jobs"][name]["timeout-minutes"] += 1
+                self.assertTrue(check_workflow.check_document(changed))
+        prefix = "python3 -B native/ci/build.py "
+        self.assertEqual(check_workflow.native_build_command(prefix + "implement-guard-compare --platform x"), "implement-guard-compare")
+        self.assertEqual(check_workflow.native_build_command(prefix + "implement-guard-compare-universal"),
+                         "implement-guard-compare-universal")
+        self.assertEqual(check_workflow.native_build_command(prefix + "implement-guard --platform x"), "implement-guard")
+        for command in ("implement-guard-comparex", "implement-guard-compare-", "implement-guard-compare-universalx"):
             self.assertIsNone(check_workflow.native_build_command(prefix + command))
 
 
@@ -5969,7 +6350,7 @@ class R4NConnectionTests(TempCase):
 
     def test_job_timeouts_leave_room_for_one_comparison_plus_preparation(self):
         # 比較の上限 × 回数(1 回。#516)+ 準備 + 余裕 = ジョブの上限(式は build.py の R4N_TIMEOUT の横)。
-        self.assertEqual(check_workflow.R4N_TIMEOUTS, {"r4n": 220, "r4n-universal": 220})
+        self.assertEqual(check_workflow.R4N_TIMEOUTS, {"r4n": 110, "r4n-universal": 110})
         for minutes in check_workflow.R4N_TIMEOUTS.values():
             self.assertEqual(build.R4N_TIMEOUT / 60 * 1 + build.R4N_PREPARE_MINUTES + build.R4N_SPARE_MINUTES, minutes)
 
@@ -6506,6 +6887,272 @@ class R4LConnectionTests(TempCase):
         # 上限と準備の定数は固定する(空にした変異を、上の正常な文書の検査だけに頼らない)。
         self.assertEqual(check_workflow.R4L_TIMEOUTS, {"r4l": 60, "r4l-universal": 55})
         self.assertEqual({(name, needs) for name, _, _, needs in check_workflow.R4L_JOBS}, {("r4l", "build"), ("r4l-universal", "combine")})
+
+
+class MacToolsConnectionTests(TempCase):
+    """Intel Mac の比較の道具(#569)の接続。ジョブ mac-tools が 1 回だけ用意し、道具を使う 5 つのジョブへ渡す。"""
+
+    JOBS = {"s3d": "build", "s3d-universal": "combine", "r4c": "build", "r4c-universal": "combine", "r4d3b": "build"}
+    RUN = "python3 -B native/ci/build.py mac-tools --platform macos-x86_64"
+
+    def setUp(self):
+        super().setUp()
+        self.document = make_dist.read_json(source_hash.ROOT / ".github/workflows/native.yml")
+
+    def problems(self, change):
+        document = copy.deepcopy(self.document)
+        change(document["jobs"])
+        return check_workflow.check_mac_tools(document["jobs"])
+
+    # (a) 実際の native.yml の形
+    def test_actual_workflow_has_the_required_shape(self):
+        jobs = self.document["jobs"]
+        self.assertEqual(check_workflow.check_document(self.document), [])
+        self.assertEqual(check_workflow.check_native_required(self.document), [])
+        self.assertEqual(jobs["mac-tools"], {
+            "needs": "policy", "runs-on": "macos-15-intel", "timeout-minutes": 60,
+            "steps": [*jobs["build"]["steps"][:3],
+                      {"name": "Intel Mac の比較の道具を 1 回だけ用意", "run": self.RUN},
+                      {"name": "道具の tar と記録を保存",
+                       "uses": "actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02",
+                       "with": {"name": "mac-tools-macos-x86_64", "path": "${{ runner.temp }}/native-ci/mac-tools/",
+                                "if-no-files-found": "error", "retention-days": 7}}]})
+        self.assertEqual(check_workflow.MAC_TOOLS_JOBS, self.JOBS)
+        for name, needs in self.JOBS.items():
+            with self.subTest(name=name):
+                self.assertEqual(jobs[name]["needs"], [needs, "mac-tools"])
+                self.assertEqual(jobs[name]["steps"][-2], MAC_TOOLS_STEP)
+                self.assertEqual(jobs[name]["steps"].count(MAC_TOOLS_STEP), 1)
+        # 必須ジョブの一覧は変えない(mac-tools が必須であることは check_mac_tools が確かめる)。
+        self.assertEqual(len(check_workflow.REQUIRED_NATIVE_JOBS), 43)
+        self.assertNotIn("mac-tools", check_workflow.REQUIRED_NATIVE_JOBS)
+
+    def test_paths_in_the_workflow_match_the_scripts(self):
+        job = self.document["jobs"]["mac-tools"]
+        self.assertEqual(MAC_TOOLS_STEP["with"]["path"], "${{ runner.temp }}/native-ci/" + build.mac_tools.FOLDER)
+        self.assertEqual(job["steps"][-1]["with"]["path"], MAC_TOOLS_STEP["with"]["path"] + "/")
+        self.assertEqual(job["steps"][-1]["with"]["name"],
+                         MAC_TOOLS_STEP["with"]["pattern"].replace("${{ matrix.platform }}", build.mac_tools.PLATFORM))
+
+    # (b) mac-tools のジョブの形
+    def test_a_changed_mac_tools_job_is_rejected(self):
+        def upload(jobs):
+            return jobs["mac-tools"]["steps"][-1]["with"]
+        changes = {
+            "missing": lambda jobs: jobs.pop("mac-tools"),
+            "needs": lambda jobs: jobs["mac-tools"].update(needs="build"),
+            "runner": lambda jobs: jobs["mac-tools"].update({"runs-on": "macos-15"}),
+            "timeout": lambda jobs: jobs["mac-tools"].update({"timeout-minutes": 61}),
+            "no timeout": lambda jobs: jobs["mac-tools"].pop("timeout-minutes"),
+            "extra step": lambda jobs: jobs["mac-tools"]["steps"].insert(3, copy.deepcopy(jobs["build"]["steps"][3])),
+            "no python": lambda jobs: jobs["mac-tools"]["steps"].pop(2),
+            "command": lambda jobs: jobs["mac-tools"]["steps"][3].update(run=self.RUN.replace("x86_64", "arm64")),
+            "artifact name": lambda jobs: upload(jobs).update(name="native-build-macos-x86_64"),
+            "artifact path": lambda jobs: upload(jobs).update(path="${{ runner.temp }}/native-ci/"),
+            "no files": lambda jobs: upload(jobs).update({"if-no-files-found": "warn"}),
+            "retention": lambda jobs: upload(jobs).update({"retention-days": 90}),
+            "credentials": lambda jobs: jobs["mac-tools"]["steps"][0]["with"].update({"persist-credentials": 0}),
+        }
+        for label, change in changes.items():
+            with self.subTest(change=label):
+                self.assertTrue(any(problem.startswith("mac-tools: ") for problem in self.problems(change)))
+        # native.yml の検査の全体(check_workflows)でも拒む。
+        document = copy.deepcopy(self.document)
+        del document["jobs"]["mac-tools"]
+        self.write(".github/workflows/native.yml", json.dumps(document).encode())
+        self.assertTrue(any("mac-tools: " in problem for problem in check_workflow.check_workflows(self.root)))
+
+    def test_the_mac_tools_timeout_is_checked_for_the_operation(self):
+        changed = copy.deepcopy(self.document)
+        changed["jobs"]["mac-tools"]["timeout-minutes"] = 90
+        self.assertIn("mac-tools: timeout-minutes は 60 が必要です", check_workflow.check_document(changed))
+
+    # (c) 道具を受け取る 5 つのジョブ
+    def test_a_changed_receiver_is_rejected(self):
+        for name, needs in self.JOBS.items():
+            changes = {
+                "only the first need": lambda job: job.update(needs=needs),
+                "only mac-tools": lambda job: job.update(needs="mac-tools"),
+                "reversed needs": lambda job: job.update(needs=["mac-tools", needs]),
+                "more needs": lambda job: job.update(needs=[needs, "mac-tools", "policy"]),
+                "other needs": lambda job: job.update(needs=["policy", "mac-tools"]),
+                "no download": lambda job: job["steps"].pop(-2),
+                "twice": lambda job: job["steps"].insert(-1, copy.deepcopy(MAC_TOOLS_STEP)),
+                "not just before": lambda job: job["steps"].insert(3, job["steps"].pop(-2)),
+                "after": lambda job: job["steps"].append(job["steps"].pop(-2)),
+                "path": lambda job: job["steps"][-2]["with"].update(path="${{ runner.temp }}/native-ci/downloads"),
+                "merge": lambda job: job["steps"][-2]["with"].update({"merge-multiple": 1}),
+                "fixed name": lambda job: job["steps"][-2].update({"with": {
+                    "name": "mac-tools-macos-x86_64", "path": MAC_TOOLS_STEP["with"]["path"], "merge-multiple": True}}),
+                "wide pattern": lambda job: job["steps"][-2]["with"].update(pattern="mac-tools-*"),
+            }
+            for label, change in changes.items():
+                with self.subTest(name=name, change=label):
+                    self.assertTrue(any(problem.startswith(name + ": ")
+                                        for problem in self.problems(lambda jobs: change(jobs[name]))))
+
+    def test_receivers_cannot_build_or_save_distributed_artifacts(self):
+        jobs = self.document["jobs"]
+        platform_option = " --platform '${{ matrix.platform }}'"
+
+        def save(name):
+            return {"name": "x", "uses": jobs["build"]["steps"][-1]["uses"],
+                    "with": {"name": name, "path": "${{ runner.temp }}/native-ci/x.tar", "if-no-files-found": "error",
+                             "retention-days": 7}}
+
+        def command(text):
+            return {"name": "x", "run": "python3 -B native/ci/" + text}
+        saved, limited = "成果物を保存できません", "検査・prepare・自分の比較だけ"
+        # combine の、取得・結合・保存の手順。
+        combine = jobs["combine"]["steps"][-3:]
+        self.assertEqual(combine[1]["run"], "python3 -B native/ci/build.py combine")
+        cases = {
+            "package": ([command("build.py package"), save("native-dist")], {saved, limited}),
+            "save build": ([save("native-build-${{ matrix.platform }}")], {saved}),
+            "combine": (combine, {saved, limited}),
+            "save other": ([save("report")], {saved}),
+            "build": ([command("build.py build" + platform_option)], {limited}),
+            "option first": ([command("build.py --platform linux-x86_64 package")], {limited}),
+            "other script": ([command("make_dist.py")], {limited}),
+            "spaces": ([command("build.py  package")], {limited}),
+            "extra option": ([command("build.py prepare --downloads x" + platform_option)], {limited}),
+            "not a string": ([{"name": "x", "run": ["python3"]}], {limited}),
+        }
+        for name in self.JOBS:
+            for label, (steps, expected) in cases.items():
+                with self.subTest(name=name, case=label):
+                    problems = [problem for problem in self.problems(
+                        lambda changed: changed[name]["steps"].extend(copy.deepcopy(steps))) if problem.startswith(name + ": ")]
+                    for message in (saved, limited):
+                        self.assertEqual(any(message in problem for problem in problems), message in expected, problems)
+
+    # (d) ほかのジョブ
+    def test_no_other_job_waits_for_or_receives_the_tools(self):
+        others = [name for name in self.document["jobs"] if name not in self.JOBS and name != "mac-tools"]
+        self.assertIn("distribution", others)
+        for name in others:
+            for needs in ("mac-tools", ["build", "mac-tools"]):
+                with self.subTest(name=name, needs=needs):
+                    self.assertTrue(self.problems(lambda jobs: jobs[name].update(needs=needs)))
+            with self.subTest(name=name, step="same"):
+                self.assertTrue(self.problems(lambda jobs: jobs[name]["steps"].append(copy.deepcopy(MAC_TOOLS_STEP))))
+
+    def test_artifact_selectors_are_limited_to_the_exact_list(self):
+        selectors = [{"pattern": value} for value in (
+            "*", "**", "*-${{ matrix.platform }}", "mac-tools-*", "mac-*", "{native-build,mac-tools}-*", "@(mac-tools|x)-*",
+            "[m]ac-tools-*", "?ac-tools-macos-x86_64", "native-*", "!native-*", "native-build-*", "native-universal")]
+        selectors += [{"name": "mac-tools-macos-x86_64"}, {"name": "mac-tools-${{ matrix.platform }}"}, {"name": ""}, {},
+                      {"name": "native-universal", "pattern": "*"}]
+        for name in ("build", "combine", "verify-universal", "distribution", "r4e", "s3d", "r4d3b"):
+            for selector in selectors:
+                step = {"name": "x", "uses": MAC_TOOLS_STEP["uses"],
+                        "with": {**selector, "path": "${{ runner.temp }}/native-ci/downloads", "merge-multiple": True}}
+                with self.subTest(name=name, selector=selector):
+                    self.assertTrue(any("取得する成果物" in problem for problem in
+                                        self.problems(lambda jobs: jobs[name]["steps"].insert(3, step))))
+        # with が無い取得は、すべての成果物を受け取る。
+        self.assertTrue(self.problems(
+            lambda jobs: jobs["distribution"]["steps"].insert(3, {"name": "x", "uses": MAC_TOOLS_STEP["uses"]})))
+
+    def test_upload_names_are_limited_to_the_exact_list(self):
+        upload = self.document["jobs"]["mac-tools"]["steps"][-1]
+        for name in ("build", "distribution", "r4c"):
+            for artifact in ("mac-tools-macos-x86_64", "mac-tools-${{ matrix.platform }}", "other", None):
+                step = copy.deepcopy(upload)
+                step["with"]["name"] = artifact
+                if artifact is None:
+                    del step["with"]["name"]
+                with self.subTest(name=name, artifact=artifact):
+                    self.assertTrue(any("保存する成果物" in problem for problem in
+                                        self.problems(lambda jobs: jobs[name]["steps"].append(step))))
+
+    def test_operations_that_use_the_tools_run_only_in_their_jobs(self):
+        for operation in (*self.JOBS, "mac-tools"):
+            for name in ("build", "r4e", "s3d", "r4d3b"):
+                if name == operation:
+                    continue
+                command = f"python3 -B native/ci/build.py {operation} --platform '${{{{ matrix.platform }}}}'"
+                with self.subTest(name=name, operation=operation):
+                    self.assertTrue(any("道具を使う操作" in problem for problem in
+                                        self.problems(lambda jobs: jobs[name]["steps"].append({"name": "x", "run": command}))))
+
+    # (e) build.py の入口
+    def test_every_operation_that_reaches_the_tools_is_in_the_list(self):
+        # main() の操作ごとの呼び出しから、build.py と s3d_ci.py の関数をたどり、道具の準備に届く操作を求める。
+        def referenced(nodes):
+            return {item.id if isinstance(item, ast.Name) else item.attr
+                    for node in nodes for item in ast.walk(node) if isinstance(item, (ast.Name, ast.Attribute))}
+        trees = [ast.parse(Path(module.__file__).read_text(encoding="utf-8")) for module in (build, build.s3d_ci)]
+        calls = {}
+        for tree in trees:
+            for node in tree.body:
+                if isinstance(node, ast.FunctionDef):
+                    calls.setdefault(node.name, set()).update(referenced(node.body))
+
+        def reaches(names):
+            seen, waiting = set(), set(names)
+            while waiting:
+                name = waiting.pop()
+                seen.add(name)
+                waiting |= calls.get(name, set()) - seen
+            return bool(seen & {"prepare_tools", "prepare_r4d3b"})
+        main = next(node for node in trees[0].body if isinstance(node, ast.FunctionDef) and node.name == "main")
+        operations, found = set(), set()
+        for node in ast.walk(main):
+            if isinstance(node, ast.If) and "command" in referenced([node.test]):
+                names = {item.value for item in ast.walk(node.test) if isinstance(item, ast.Constant)}
+                operations |= names
+                if reaches(referenced(node.body)):
+                    found |= names
+        self.assertLessEqual({"build", "test", "package", "mac-tools", *self.JOBS}, operations)
+        self.assertEqual(found, set(check_workflow.MAC_TOOLS_JOBS))
+
+    def test_intel_mac_places_the_tools_without_brew_install(self):
+        def which(tool):
+            return "/usr/bin/" + tool
+        for label, prepare in (("prepare_tools", build.s3d_ci.prepare_tools), ("prepare_r4d3b", build.prepare_r4d3b)):
+            with self.subTest(entry=label), mock.patch.object(build.shutil, "which", side_effect=which), \
+                    mock.patch.object(build.s3d_ci, "environment", return_value={"PATH": "/gnu"}), \
+                    mock.patch.object(build.mac_tools, "restore") as restore, \
+                    mock.patch.object(build.subprocess, "run") as run:
+                prepare("macos-x86_64", self.root)
+                restore.assert_called_once_with(self.root)
+                run.assert_not_called()
+                # 道具を置けなければ失敗にし、brew で入れ直さない。
+                restore.side_effect = ValueError("道具の成果物がありません")
+                with self.assertRaisesRegex(ValueError, "成果物"):
+                    prepare("macos-x86_64", self.root)
+                run.assert_not_called()
+
+    def test_main_packs_only_on_the_intel_mac(self):
+        for name in build.TARGETS:
+            with self.subTest(name=name), mock.patch.object(sys, "argv", ["build.py", "mac-tools", "--platform", name]), \
+                    mock.patch.object(build, "workspace", return_value=self.root), \
+                    mock.patch.object(build, "target_config") as target, \
+                    mock.patch.object(build.mac_tools, "pack") as pack, contextlib.redirect_stderr(io.StringIO()):
+                self.assertEqual(build.main(), int(name != "macos-x86_64"))
+                if name == "macos-x86_64":
+                    target.assert_called_once_with(name)
+                    pack.assert_called_once_with(self.root)
+                else:
+                    pack.assert_not_called()
+        with mock.patch.object(sys, "argv", ["build.py", "mac-tools"]), contextlib.redirect_stderr(io.StringIO()) as errors, \
+                self.assertRaises(SystemExit):
+            build.main()
+        self.assertIn("--platform が必要です", errors.getvalue())
+
+    def test_build_test_collects_every_test_file(self):
+        suites = []
+        with mock.patch.object(sys, "argv", ["build.py", "test"]), mock.patch.object(build.unittest, "TextTestRunner") as runner:
+            runner.return_value.run.side_effect = lambda suite: suites.append(suite) or mock.Mock(wasSuccessful=lambda: True)
+            self.assertEqual(build.main(), 0)
+
+        def modules(suite):
+            for item in suite:
+                yield from modules(item) if isinstance(item, unittest.TestSuite) else [item.id().split(".")[0]]
+        files = {path.stem for path in (source_hash.ROOT / "native/ci/scripts").glob("test_*.py")}
+        self.assertIn("test_mac_tools", files)
+        self.assertEqual(set(modules(suites[0])), files)
 
 
 if __name__ == "__main__":

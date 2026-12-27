@@ -4,6 +4,7 @@
 R4Sのうちloop-state用YAML・機密指定・globの純粋部品は、#454の調査を基に#462で追加しました。
 S3I-A(#474)の `implement-guard.sh` のGitを呼ばない3コマンドと記録の読み取りも、開発用ソースだけにあります(未登録・未配布)。
 S3I-B(#475)の `implement-guard.sh` の `take` も、開発用ソースだけにあります(未登録・未配布)。
+S3I-C(#476)の `config-check` と、`compare` のGitを呼ぶ前の照合も、開発用ソースだけにあります(未登録・未配布)。
 `resolve-task-dir` は段階 1b で配布済みです。S2Lの`loop-state`とS2Eの環境照合は、製品の登録表に接続済みです(下の段落)。
   - D2(#542)からは、この2つが使う次の部品も配る実行物に入っています: C0aの共通入出力・C0bの`Budget`と保持実体の部品(`dev_workflow_platform::fs`)・R4Sの純粋部品と`workflow-yaml-parser`・task-digestとR4Bの`stdout_columns`・R4Bの`r4b_support/unicode.rs`・R4Rの`coerce_c_locale`と`S_IF*`の定数・S3DのYAMLの再帰の上限の部品(`s3d_profile/parser_budget.rs`。R4Sの部品が読み込む。製品では動かない)。
   - C0cの部品と、task-digest・R4B・R4R・S3Dのコマンドと、R4Gの部品は、開発用ソースだけにあり、製品の登録表にも配る実行物にも入っていません。どれも既存のCLIへ未接続です。
@@ -538,7 +539,7 @@ unsafe の置き場は、次の 2 つだけです。
 ## 保護記録の形式の検査と参照の解決(R4D-3)
 
 #485 で、旧 Python の `diagnostic-state.py`・`diagnostic-paths.py`・`diagnostic-private.py` のうち、ファイルも Git も使わない部分に対応する内部部品を実装しました。
-製品 CLI の登録・help・配布・既存の呼出元は変えていません。呼出元はまだありません(後半の R4D-3b #544 がつなぎます)。契約は [設計のR4D-3節](../docs/design.md#保護記録の形式の検査と参照の解決r4d-3) にあります。
+製品 CLI の登録・help・配布・既存の呼出元は変えていません。呼出元は、後半の R4D-3b #544 の部品だけです([R4D-3b の節](#保護記録の結び付けと専用の管理領域r4d-3b))。契約は [設計のR4D-3節](../docs/design.md#保護記録の形式の検査と参照の解決r4d-3) にあります。
 
 - `crates/cli/src/commands/diagnostic_git/state.rs`
   - `Error`: `Failure(Failure)`・`Value`(旧版の `ValueError`)・`Unicode`(`UnicodeError`)・`Os(i32)`(`OSError`)。`From<Failure>` を持ちます。
@@ -570,7 +571,7 @@ unsafe の置き場は、次の 2 つだけです。
 ## 診断の JSON と上限付きの読み取り(R4D-2)
 
 #484 で、旧 Python の `diagnostic-runtime.py` の厳密な JSON・base64・確認用の値・応答の符号化(:29-70・:338-343)と、上限付きの読み取り `Reader`(:89-209)に対応する内部部品を実装しました。
-製品 CLI の登録・help・配布・既存の呼出元は変えていません。呼出元はまだありません(R4D-3 以降で使います)。`Runtime` の残りと `diagnostic-output.py` は R4D-2b(#541)で開発用ソースへ移しました(未登録・未配布。[R4D-2b の節](#診断の子の監督と応答の送出r4d-2b))。契約は [設計のR4D-2節](../docs/design.md#診断の-json-と上限付きの読み取りr4d-2) にあります。
+製品 CLI の登録・help・配布・既存の呼出元は変えていません。製品の呼出元はまだありません。`Reader` は R4D-2b #541 の `Runtime` が、`Reader` と `json` は R4D-3b #544 の `State` と `Private` が使います([R4D-3b の節](#保護記録の結び付けと専用の管理領域r4d-3b))。`Runtime` の残りと `diagnostic-output.py` は R4D-2b(#541)で開発用ソースへ移しました(未登録・未配布。[R4D-2b の節](#診断の子の監督と応答の送出r4d-2b))。契約は [設計のR4D-2節](../docs/design.md#診断の-json-と上限付きの読み取りr4d-2) にあります。
 
 - `crates/cli/src/commands/diagnostic_git/json.rs`
   - `Value`: `Null`・`Bool`・`Int`・`Float(f64)`・`Str(CodepointString)`・`List`・`Dict` です。整数と真偽値は別の型です。
@@ -603,7 +604,7 @@ unsafe の置き場は、次の 2 つだけです。
 ## 診断の子の監督と応答の送出(R4D-2b)
 
 #541 で、旧 Python の `diagnostic-runtime.py` の `Runtime` と `diagnostic-output.py` に対応する内部部品を実装しました。
-製品 CLI の登録・help・配布・既存の呼出元は変えていません。呼出元はまだありません(R4D-3b #544 と R4D-5 #487 で使います)。契約は [設計のR4D-2b節](../docs/design.md#診断の子の監督と応答の送出r4d-2b) にあります。
+製品 CLI の登録・help・配布・既存の呼出元は変えていません。呼出元は、R4D-3b #544 の部品だけです([R4D-3b の節](#保護記録の結び付けと専用の管理領域r4d-3b))。R4D-5 #487 でも使います。契約は [設計のR4D-2b節](../docs/design.md#診断の子の監督と応答の送出r4d-2b) にあります。
 
 - `crates/cli/src/commands/diagnostic_git/runtime.rs`
   - `Runtime::new(budget)`: 予算の停止の印を、TERM・INT・HUP の処理につなぎます。2 つ作ると、後から作った方の印だけが信号で立ちます。
@@ -629,6 +630,38 @@ unsafe の置き場は、次の 2 つだけです。
 ```
 
 比較は、Python 3.10 系・root 以外・C コンパイラ `cc` を使います。`requirements-dev.txt` の依存は要りません。
+
+## 保護記録の結び付けと専用の管理領域(R4D-3b)
+
+#544 で、旧 Python の `diagnostic-state.py` の `State` と `diagnostic-private.py` の `Private` の残りに対応する内部部品を実装しました。R4D-3 の部品と同じファイルに足しています。
+製品 CLI の登録・help・配布・既存の呼出元は変えていません。呼出元はまだありません(R4D-4 #486 と R4D-5 #487 で使います)。契約は [設計のR4D-3b節](../docs/design.md#保護記録の結び付けと専用の管理領域r4d-3b) にあります。
+
+- `crates/cli/src/commands/diagnostic_git/state.rs`
+  - `State::new(state, cwd, manifest_sha256, snapshot_sha256, context_id, &mut Runtime)`: 保護記録を読み、確認用の値・形式・実物の順に確かめます。
+    - 値は `path`・`cwd`・2 つの確認用の値・`records`・`origin_bytes`・`management` です。使用中の context の `wt`・`gd`・`common` は、実パスに置き換えてあります。
+  - `contexts()`・`ancestors(n)`: context の並びと、根から `n` までの番号です。
+  - `origins(&mut Runtime, raw)`: 記録を今の実物と照らします。診断の結果を作った後に、`origin_bytes` を渡してもう一度呼びます。
+  - `Management::to_json()`: 作業場所の位置を、旧版の辞書と同じ JSON の値にします。
+- `crates/cli/src/commands/diagnostic_git/private.rs`
+  - `Private::new(&mut Runtime, &Context, safe)`: 専用の管理領域を作ります。`safe` は Git の安全用のオプションの並びです。先に `Runtime::check_runtime()` で一時フォルダと `git` を決めておいてください。
+    - 読める値は `context`・`width`・`safe`・`path`・`gd`・`common`・`work`・`home`・`env`・`odb` です。
+  - `command(…, allow, limit)`・`git(…, limit)`・`profile_backend(…)`: Git を起動します。許さない終了値は `git-failed` です。
+  - `write(target, raw)`: 専用の管理領域の中に、新しいファイルを 0600 で作ります。
+  - `refs()`・`head()`・`oid(value, unborn)`: 参照の解決・`HEAD`・REV の object の名前です。`Resolution::to_json()` と `Head::to_json()` は、旧版の値と同じ JSON の値です。
+  - どの関数も `&mut Runtime` を受けます。失敗しても、作りかけの物を片付けません。片付けは `Runtime::cleanup()` で行ってください。
+- `crates/cli/src/commands/diagnostic_git/reader.rs` に、開いたフォルダの番号を読む `Dir::identity()` を足しました。
+- `crates/platform/src/diagnostic_process.rs` に、新しいファイルを 0600 で作る `create_new(path)` を足しました。新しい `unsafe` はありません。
+
+単体検査は、`state`・`private` が `diagnostic_runtime` などの 3 つの実行物で、`diagnostic_process` が `dev-workflow-platform` で流れます。
+`tests/diagnostic_private.rs` は `harness = false` なので、単体検査は流れません。
+
+必須の比較は [テストの手順](../docs/testing.md#r4d-3b-の結び付けと専用の管理領域の比較) に従ってください。比較は `--r4d3b-compare` を付けたときだけ流れます。
+
+```sh
+(cd native && cargo test --locked -p dev-workflow-cli --test diagnostic_private -- --r4d3b-compare)
+```
+
+比較は、Python 3.10 系・root 以外・C コンパイラ `cc`・bash 4.0 以上・git 2.45 以上を使います。Mac では GNU の `stat`・`find`・`grep` も使います。`requirements-dev.txt` の依存は要りません。
 
 ## 保護記録の探索・reviewsの配置・内蔵のGit読取り(R4G)
 
@@ -657,10 +690,10 @@ unsafe の置き場は、次の 2 つだけです。
 
 ## implement-guardのGitを呼ばない3コマンド(S3I-A)
 
-#474で、`implement-guard.sh` のうちGitを呼ばない `taskmd-diff`・`restore-taskmd`・`cleanup` の3つと、全6サブコマンドの使い方・引数の検査・保護領域の確かめ・記録の読み取りを実装しました。製品CLIの登録表・help・配布・既存の呼出元は変えていません。`take` は S3I-B #475 で移しました([下の節](#implement-guardのtakes3i-b))。`config-check`・`compare` は S3I-C #476 で移します。
+#474で、`implement-guard.sh` のうちGitを呼ばない `taskmd-diff`・`restore-taskmd`・`cleanup` の3つと、全6サブコマンドの使い方・引数の検査・保護領域の確かめ・記録の読み取りを実装しました。製品CLIの登録表・help・配布・既存の呼出元は変えていません。`take` は S3I-B #475 で移しました([下の節](#implement-guardのtakes3i-b))。`config-check` の全部と `compare` の照合は、[S3I-C #476](#implement-guardのconfig-checkとcompareの照合s3i-c) で移しました。
 
 - `crates/cli/src/commands/implement_guard/` に部品があります。
-  - `mod.rs`: 入口 `main_entry` と、旧版の関数との対応表(先頭)。記録の読み取りまで通った `config-check`・`compare` は、境界の印(stderr の `ERROR [s3i-a-boundary] …` と終了値99)で止めます。
+  - `mod.rs`: 入口 `main_entry` と、旧版の関数との対応表(先頭)。照合まで同じだった `compare` は、境界の印(stderr の `ERROR [s3i-c-boundary] …` と終了値99)で止めます。
   - `shell.rs`・`stdio.rs`・`sites.rs`: bashの実行時の再現(組み込みの `echo`・`printf` の書き出しと失敗・`ERR`・`EXIT`・TERM・INT・HUP の罠・罠を確かめる区切り)と、失敗の場所と行番号の表。
   - `args.rs`・`usage.txt`: 引数の検査と使い方の文(旧版の2〜202行)。
   - `paths.rs`・`state.rs`・`meta.rs`: パスの解決(`cd -P`・GNU `realpath`・`command -v`)・保護領域の確かめ・記録の読み取り。
@@ -683,7 +716,7 @@ unsafe の置き場は、次の 2 つだけです。
 
 ## implement-guardのtake(S3I-B)
 
-#475で、`implement-guard.sh`(以下「旧版」)の `take`(実装を任せる前の状態を保護領域に記録するサブコマンド)の本体を実装しました。開発用ソースだけにあり、未登録・未配布です。製品CLIの登録表・help・配布・既存の呼出元は変えていません。`config-check`・`compare` は S3I-C #476 で移します。
+#475で、`implement-guard.sh`(以下「旧版」)の `take`(実装を任せる前の状態を保護領域に記録するサブコマンド)の本体を実装しました。開発用ソースだけにあり、未登録・未配布です。製品CLIの登録表・help・配布・既存の呼出元は変えていません。`config-check` の全部と `compare` の照合は、[S3I-C #476](#implement-guardのconfig-checkとcompareの照合s3i-c) で移しました。
 
 - `crates/cli/src/commands/implement_guard/` に、S3I-Aの部品と並べて置きました。
   - `take.rs`: `take` の本体。旧版と同じ順に進みます。
@@ -700,6 +733,23 @@ unsafe の置き場は、次の 2 つだけです。
 
 契約と認めた差は [設計のS3I-B節](../docs/design.md#implement-guardのtakes3i-b)にあります。
 [比較の手順と件数](../docs/testing.md#s3i-bの比較)に従ってください。通常の`cargo test --locked`だけでは、exampleの単体検査と旧版比較は完了しません。
+
+## implement-guardのconfig-checkとcompareの照合(S3I-C)
+
+#476で、`implement-guard.sh`(以下「旧版」)の `config-check` の全部と、`compare` のGitを呼ぶ前の照合を実装しました。記録と今のhooks・設定を比べ、違えばgitを1回も起動せずに止まる部分です。開発用ソースだけにあり、未登録・未配布です。`compare` の取り直しと判定は S3I-C2 #579 で移します。
+
+- `crates/cli/src/commands/implement_guard/` に、次の部品を足しました。
+  - `config_check.rs`: 2つのコマンドの本体。照合が同じだった `compare` は、境界の印(`ERROR [s3i-c-boundary] …` と終了値99)で止まります。
+  - `hooks_config.rs`: hooksと設定の照合(`check_hooks_config`)と、変わった物を `CHANGE=` の行にする部分。
+  - `config_origins/verify.rs`: 設定の出典と使用先の照合。前半はファイルを読むだけで、gitを起動しません。
+  - `verify_tests.rs`: 単体テスト。旧版を測った固定期待(`native/ci/implement_guard_compare_fixtures/`)と照らします。
+- `config_origins/` の `walk.rs`・`context.rs`・`roots.rs` に、記録と比べる枝を足しました。
+- `crates/platform/src/implement_guard.rs` に、`SIGCHLD` を無視した起動でも子の終わりを待てるようにする `wait_for_children` を足しました。2つのコマンドだけが使います。
+- 検査専用入口は、S3I-Aと同じ `crates/cli/examples/implement_guard_contract.rs` です。
+- Rustの単体テストは、S3I-Aと同じ `cargo test --locked -p dev-workflow-cli --example implement_guard_contract` で流れます(Linuxで132件。S3I-A・S3I-B・R4Rの分を含みます)。
+
+契約と認めた差は [設計のS3I-C節](../docs/design.md#implement-guardのconfig-checkとcompareの照合s3i-c)にあります。
+[比較の手順と件数](../docs/testing.md#s3i-cの比較)に従ってください。
 
 ## diff-snapshotの全モード(S3D)
 
@@ -843,7 +893,7 @@ D2(#542)で、製品の登録表へ2つの起動の形を足しました(`run_pr
   - 2026-11-26までの記録: D2の前のソースの製品には、`main`より前の処理が入らなかった(gnu 0x10・musl 0x8。R4Eの前のmainと同じ)。
 - Rustの単体テストは、`cargo test --locked -p dev-workflow-cli --example s2e_contract`です。作業機のdebugで、glibcは193件、muslは194件が通りました(2026-11-26。`go`の待ちの検査を足した後)。D2で読み込み器を経た形の検査を4件足し、glibcは197件が通りました(2026-11-27)。
 
-認めた旧版との差と、比較の前提の外は、利用者の決定(U1〜U7と全コマンドの決定)の範囲だけです。時刻つきの一覧と契約は [design.md](../docs/design.md) のS2Eの節にあります。
+認めた旧版との差と、比較の前提の外は、利用者の決定(U1〜U7と全コマンドの決定)と、`SIGINT`を送る時点についての管理担当の判断(2026-12-27。#540)の範囲だけです。時刻つきの一覧と契約は [design.md](../docs/design.md) のS2Eの節にあります。
 [testing.md](../docs/testing.md) のS2Eの比較の節(手順と件数)に従ってください。通常の`cargo test --locked`だけでは、旧版との比較は完了しません。
 
 ## 製品への登録と新しい読み込み器(D2)
@@ -1350,7 +1400,7 @@ D2(#542)で、製品の登録表へ2つの起動の形を足しました(`run_pr
   - `DEV_WORKFLOW_R4L_TEST_PADDING`: `main:<数>`・`body:<数>`・`none:<数>`。動きを変えない系呼出しを先に行い、straceの注入の回数をずらします。
 - 製品の`commands/mod.rs`には、登録していません。
 - Rustの単体テストは、`cargo test --locked -p dev-workflow-cli --example loop_startup_contract -- --skip r4g_support:: --skip environment_guard::`です。`loop_startup`の88件が通りました。取り込んだ部品の単体テストは、R4GとS2Eのexampleの検査に残します。platformの`loop_startup`は9件です。
-- Macの実機では、`r4l`の2機種で1088件が旧版と一致しました(2026-12-26)。376件はMacでは流しません。署名後の`r4l-universal`は未確認です。
+- Macの実機では、`r4l`の2機種で1088件が旧版と一致しました(2026-12-26)。376件はMacでは流しません。署名後の`r4l-universal`の2機種も、同じ1088件が一致しました(2026-12-26のNativeのrun 51907012373)。
 
 認めた旧版との差と、比較の前提の外は、全コマンドの決定と、R4Lに限る決定の範囲だけです。一覧は [設計のR4L節](../docs/design.md#r4lに限る決定と残った差)にあります。
 契約は [設計のR4L節](../docs/design.md#loop-startupの起動先の解決r4l)にあります。

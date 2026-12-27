@@ -1313,7 +1313,7 @@ class Case:
     after: object = None            # (World, Side) → dict(比べる追加の値。cleanup の後の一覧など)
     drop_env: tuple = ()            # 基本の変数から外す名前
     cp_mode: str = 'gnu'            # 偽の cp の動作(check_r4r の観測器の mode)
-    boundary_ok: bool = False       # config-check・compare: 記録の読み取りを通ったら境界(99)を許す
+    boundary_ok: bool = False       # config-check・compare: 作り直さずに続けて流す。compare は照合を通ったら境界(99)を許す
     mac_skip: str = ''              # 範囲 mac で比べない理由(空なら比べる。テスト計画の「Mac」)
 
 
@@ -1481,20 +1481,27 @@ def difference(a, b, prefix=''):
 
 
 STATE_REASONS = (b'REASON=state-missing', b'REASON=manifest-digest', b'REASON=snapshot-digest', b'REASON=digest')
+# hooks と設定の照合の失敗(S3I-C #476。Rust は 99 を返さず、旧版と同じ結果にする)
+CHECK_REASONS = (b'REASON=hooks-changed', b'REASON=config-changed', b'REASON=config-origin-missing')
+BOUNDARY_LINE = 'ERROR [s3i-c-boundary] compare の取り直しと判定は S3I-C2 で移す\n'.encode()
 BEFORE_BOUNDARY = ('保護領域の記録に必要な項目が無い', '--cwd が take のときと違う', '保護領域に一時ディレクトリを作れない',
                    '予期しない失敗')
 
 
 def check_boundary(old, new):
-    """Rust が境界(99)で止まったとき、旧版が記録の読み取りを通ったこと(境界より前の失敗が無い)と、
+    """compare の Rust が境界(99)で止まったとき、旧版が記録の読み取りと照合を通ったこと(境界より前の失敗が無い)と、
     境界の行の前の stderr が旧版の stderr の先頭と同じことを確かめる。"""
     if any(reason in old.result.stdout for reason in STATE_REASONS):
         raise Mismatch('旧版は保護領域の確かめで止まったのに、Rust が境界の印を返した')
     text = old.result.stderr.decode(errors='replace')
     if any(marker in text for marker in BEFORE_BOUNDARY):
         raise Mismatch('旧版は記録の読み取りで止まったのに、Rust が境界の印を返した')
+    if any(reason in old.result.stdout for reason in CHECK_REASONS):
+        raise Mismatch('旧版は hooks か設定の照合で止まったのに、Rust が境界の印を返した(違いの見落とし)')
+    if b'RESULT=' not in old.result.stdout:
+        raise Mismatch(f'旧版が結果を出さずに終わったのに、Rust が境界の印を返した: {clip(old.result.stderr)}')
     lines = new.result.stderr.split(b'\n')
-    if len(lines) < 2 or not lines[-2].startswith(b'ERROR [s3i-a-boundary] '):
+    if len(lines) < 2 or lines[-2] + b'\n' != BOUNDARY_LINE:
         raise Mismatch(f'境界の印の行が最後に無い: {clip(new.result.stderr)}')
     before = b'\n'.join(lines[:-2]) + (b'\n' if len(lines) > 2 else b'')
     if not old.result.stderr.startswith(before):
@@ -1609,6 +1616,10 @@ class Outcome:
     not_reproduced: list = dataclasses.field(default_factory=list)   # (ケース, 決定 4 の名前の記録)
 
 
+def case_sub(case, world):
+    return case.argv(world)[0]
+
+
 def run_case(case, root, outcome):
     base = Path(root) / f'case-{outcome.compared + outcome.recorded + outcome.boundary + len(outcome.failures)}'
     base.mkdir(parents=True, exist_ok=True)
@@ -1624,7 +1635,9 @@ def run_case(case, root, outcome):
         if world is not None:
             copy_world(world.base, template)
         old = run_side(case, base, world, True, stub)
-        if world is not None:
+        # config-check と compare(boundary_ok)は、配置を作り直さずに同じ実体で続けて流す(S3I-C #476)。作り直すと
+        # フォルダの番号が変わり、Rust だけが config-changed になる。2 つのサブコマンドは記録を書き換えない。
+        if world is not None and not case.boundary_ok:
             copy_world(template, world.base)
             fix_mark(world)
         new = run_side(case, base, world, False, stub)
@@ -1633,7 +1646,7 @@ def run_case(case, root, outcome):
                 raise Mismatch(f'境界で止まるはずの Rust が終了値 {new.result.code} を返した')
             outcome.boundary += 1
             return
-        if case.boundary_ok and new.result.code == BOUNDARY:
+        if case.boundary_ok and new.result.code == BOUNDARY and case_sub(case, world) == 'compare':
             check_boundary(old, new)
             outcome.boundary += 1
             return

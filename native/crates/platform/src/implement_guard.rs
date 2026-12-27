@@ -15,7 +15,7 @@
 use std::ffi::CString;
 use std::io;
 use std::os::fd::{AsRawFd, BorrowedFd, OwnedFd, RawFd};
-use std::sync::atomic::{AtomicI32, AtomicU32, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, AtomicUsize, Ordering};
 
 /// 信号の扱い。exec で受け継げるのは既定と無視だけ。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1259,11 +1259,28 @@ pub fn spawn_execvp(spec: &ExecvpSpec) -> io::Result<i32> {
     Ok(pid)
 }
 
-/// 子の fd の割り当て(child_main と spawn_execvp で共通)。
+/// 起動する子の `SIGCHLD` を無視にするか(`wait_for_children` が決める)。
+static CHILD_IGNORES_SIGCHLD: AtomicBool = AtomicBool::new(false);
+
+/// bash 5.2.21 は起動時に自分の `SIGCHLD` の処理を置くので、無視を引き継いでも子の終わりを待てる。子には
+/// 引き継いだ無視が渡る(実測)。無視のままだと `waitpid` は `ECHILD` になるので、自分は既定に戻す。
+pub fn wait_for_children() -> io::Result<()> {
+    if disposition(SIGCHLD)? == Disposition::Ignore {
+        set_disposition(SIGCHLD, Disposition::Default)?;
+        CHILD_IGNORES_SIGCHLD.store(true, Ordering::SeqCst);
+    }
+    Ok(())
+}
+
+/// 子の fd の割り当て(child_main と spawn_execvp で共通)。`SIGCHLD` の無視もここで戻す。
 ///
 /// # Safety
 /// fork の直後の子からだけ呼ぶ。
 unsafe fn child_fds(fds: &[ChildFd]) {
+    if CHILD_IGNORES_SIGCHLD.load(Ordering::SeqCst) {
+        // SAFETY: 番号と扱いだけを渡す(async-signal-safe)。
+        unsafe { libc::signal(libc::SIGCHLD, libc::SIG_IGN) };
+    }
     for item in fds {
         match item {
             ChildFd::Dup { from, to } => {

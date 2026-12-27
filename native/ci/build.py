@@ -21,6 +21,7 @@ from make_dist import BINARY_PATHS, make_dist, read_json, write_json
 from source_input_hash import ROOT, git, source_input_hash
 import s3d_ci
 import check_workflow
+import mac_tools
 
 
 TOOLCHAIN = "1.99.1"
@@ -97,6 +98,11 @@ R4D2B_TIMEOUT = 1800
 R4D2B_JOIN_TIMEOUT = 10
 R4D2B_PREFIX = "R4D-2b の比較: "
 R4D2B_SUMMARY = re.compile(r"R4D-2b の比較: 入力 [1-9][0-9]* 件・不一致 0 件・[0-9]+(\.[0-9]+)? 秒")
+# R4D-3b の比較(build の後の専用ジョブ r4d3b)。harness = false のテストなので、合格は比較器の要約の行で確かめる。
+R4D3B_TIMEOUT = 1800
+R4D3B_JOIN_TIMEOUT = 10
+R4D3B_PREFIX = "R4D-3b の比較: "
+R4D3B_SUMMARY = re.compile(r"R4D-3b の比較: 入力 [1-9][0-9]* 件・不一致 0 件・[0-9]+(\.[0-9]+)? 秒")
 
 
 # R4G の専用比較(check_r4g.py)の1回の上限。手元の Linux x86_64 で約11分、CI の機械では長くなる。
@@ -242,6 +248,44 @@ def r4d2b(name, work):
             env=env, timeout=R4D2B_TIMEOUT, join_timeout=R4D2B_JOIN_TIMEOUT, cwd=ROOT / "native",
         )
     check_r4d2b_output(output)
+
+
+def check_r4d3b_output(output):
+    summary = [line for line in output.split("\n") if line.startswith(R4D3B_PREFIX)]
+    if len(summary) != 1 or not R4D3B_SUMMARY.fullmatch(summary[0]):
+        raise ValueError("R4D-3b の比較の要約の行が、不一致 0 件のちょうど 1 行ではありません")
+
+
+def prepare_r4d3b(name, work):
+    """本物の take に要る道具を用意し、使う PATH を返す。Mac は brew の bash と GNU の道具(Git の実体は変えない)。
+    Intel Mac は、mac-tools のジョブが用意した物を置く(#569)。"""
+    if name.startswith("macos-"):
+        before = shutil.which("git")
+        if before is None:
+            raise ValueError("Git がありません")
+        before = os.path.realpath(before)
+        if name == mac_tools.PLATFORM:
+            mac_tools.restore(work)
+        else:
+            run(["brew", "install", "bash", "grep", "coreutils", "findutils"])
+        # s3d_ci.environment は、PATH を足す前後の Git しか確かめない。
+        if os.path.realpath(shutil.which("git") or "") != before:
+            raise ValueError("必要な道具の準備が Git の実体を変えました")
+    return s3d_ci.environment(work)["PATH"]
+
+
+def r4d3b(name, work):
+    """R4D-3b の旧版との比較を、quality() と同じ環境と GNU の道具の PATH で 1 回流し、要約の行を確かめる。"""
+    target_config(name)
+    path = prepare_r4d3b(name, work)
+    with tempfile.TemporaryDirectory(prefix="r4d3b-", dir=work) as temporary:
+        env = dict(build_environment(Path(temporary), name), PATH=path)
+        output = stream_command(
+            ["cargo", "test", "--locked", "-p", "dev-workflow-cli", "--test", "diagnostic_private",
+             "--", "--r4d3b-compare"],
+            env=env, timeout=R4D3B_TIMEOUT, join_timeout=R4D3B_JOIN_TIMEOUT, cwd=ROOT / "native",
+        )
+    check_r4d3b_output(output)
 
 
 def workspace():
@@ -697,7 +741,7 @@ S3D_UNIVERSAL_PLATFORMS = ("macos-x86_64", "macos-arm64")
 def s3d(name, downloads, work):
     """build の tar を受け取り、2 本が同じことを確かめ、型検査の記録を作ってから、1 回目の diff_snapshot_contract で全体を比較する(#516)。"""
     target_config(name)
-    s3d_ci.prepare_tools(name)
+    s3d_ci.prepare_tools(name, work)
     folder, _ = extract_build(name, downloads, work)
     same_builds(folder, "diff_snapshot_contract")
     report = s3d_ci.typed_report(name, work, root=ROOT, build_environment=build_environment, run=run)
@@ -709,7 +753,7 @@ def s3d_universal(name, downloads, work):
     if name not in S3D_UNIVERSAL_PLATFORMS:
         raise ValueError("s3d-universal は Mac の 2 機種で実行してください")
     target_config(name)
-    s3d_ci.prepare_tools(name)
+    s3d_ci.prepare_tools(name, work)
     folder, _ = extract_universal(downloads, work)
     fixture = folder / "diff_snapshot_contract"
     run(["codesign", "--verify", "--strict", "--verbose=2", fixture])
@@ -723,7 +767,7 @@ def prepare_r4c(name, work):
     """R4C の比較の準備。旧 adopt は Git があるケースで旧 diff-snapshot.sh を bash で動かすので、S3D と同じ道具の準備
     (Mac は brew の bash・GNU の道具・git-lfs)と GNU の道具だけの PATH を使う。Linux は、/proc を隠す組
     (利用者の名前空間)を GitHub の Ubuntu 24.04 の AppArmor の制限から外す。返す環境は比較器へ渡す。"""
-    s3d_ci.prepare_tools(name)
+    s3d_ci.prepare_tools(name, work)
     if name.startswith("linux-") and R4G_USERNS_RESTRICT.exists() and R4G_USERNS_RESTRICT.read_text(encoding="ascii").strip() != "0":
         run(["sudo", "sysctl", "-w", "kernel.apparmor_restrict_unprivileged_userns=0"])
     return s3d_ci.environment(work)
@@ -1199,6 +1243,44 @@ def implement_guard_take_universal(name, downloads, work):
     implement_guard_take_probe(fixture, "signed")
 
 
+# S3I-C(#476)の config-check と compare の比較も、別のジョブ(implement-guard-compare・
+# implement-guard-compare-universal)で流す。Linux は範囲 full で strace の確かめを必須にし、Mac は範囲 mac で流す。
+IMPLEMENT_GUARD_COMPARE_UNIVERSAL_PLATFORMS = ("macos-x86_64", "macos-arm64")
+# 比較 1 回の上限(秒)。ジョブの上限(60 分と 20 分)より先に効く。
+IMPLEMENT_GUARD_COMPARE_TIMEOUT = 3000
+IMPLEMENT_GUARD_COMPARE_UNIVERSAL_TIMEOUT = 900
+
+
+def implement_guard_compare_probe(fixture, scope, require_strace=False):
+    """check_implement_guard_compare.py の比較を必須で流す。結果の行は CI の記録に残る。"""
+    args = [sys.executable, "-B", ROOT / "native/ci/check_implement_guard_compare.py", "--fixture", fixture, "--scope", scope]
+    if require_strace:
+        args.append("--require-strace")
+    run(args, timeout=IMPLEMENT_GUARD_COMPARE_UNIVERSAL_TIMEOUT if scope == "signed" else IMPLEMENT_GUARD_COMPARE_TIMEOUT)
+
+
+def implement_guard_compare(name, downloads, work):
+    """build の tar を受け取り、2 本が同じことを確かめてから、1 本目の implement_guard_contract で config-check と compare を比較する。"""
+    target_config(name)
+    folder, _ = extract_build(name, downloads, work)
+    same_builds(folder, "implement_guard_contract")
+    linux = name.startswith("linux-")
+    implement_guard_compare_probe(folder / "1" / "implement_guard_contract", "full" if linux else "mac", require_strace=linux)
+
+
+def implement_guard_compare_universal(name, downloads, work):
+    """署名後の Mac の tar を受け取り、署名と CPU を確かめてから、範囲 signed で config-check と compare を比較する。"""
+    if name not in IMPLEMENT_GUARD_COMPARE_UNIVERSAL_PLATFORMS:
+        raise ValueError("implement-guard-compare-universal は Mac の 2 機種で実行してください")
+    target_config(name)
+    folder, _ = extract_universal(downloads, work)
+    fixture = folder / "implement_guard_contract"
+    run(["codesign", "--verify", "--strict", "--verbose=2", fixture])
+    if sorted(run(["lipo", "-archs", fixture], capture=True).split()) != ["arm64", "x86_64"]:
+        raise ValueError("Mac の最終ファイルの CPU が違います")
+    implement_guard_compare_probe(fixture, "signed")
+
+
 # R4X-1(#545)の比較も、build と verify-universal の時間の枠に入らないので、別のジョブで流す。
 IMPLEMENT_AGENT_UNIVERSAL_PLATFORMS = ("macos-x86_64", "macos-arm64")
 # 比較器が Linux の範囲 full で使う道具: 日本語の包み(bash・coreutils・libc の翻訳ファイル)と strace と、時刻帯のデータ
@@ -1531,14 +1613,13 @@ def r4q(name, work):
 
 
 # R4N(#546)の比較も、build と verify-universal の時間の枠に入れず、別のジョブ(r4n・r4n-universal)で流す(2026-11-12 12:59 の決定)。
-# ジョブの上限(check_workflow.py の R4N_TIMEOUTS)の式: 比較の上限 200 分 × 回数 1 回(#516 の形)+ 準備 5 分 + 余裕 15 分 = 220 分。
-# 200 分の根拠(Mac と CI の時間は見込み・未確認。PR の CI の実測で見直す。計算は native/ci/README.md の R4N の節):
-#   - 実測(2026-12-25・手元): 16 CPU の `--jobs 6` で 806 秒(CPU 時間 2,046 秒)、4 CPU に絞った `--jobs 4` で 1,729 秒
-#     (CPU 時間 約 3,121 秒。ほかの処理と同時)。1 件ごとの時間の合計は約 5,000 秒で、約 3,000 秒は眠りの待ち。
-#   - 見込み: 眠りの待ちは、Mac だけ残る子を長く待つ分(148 回 × 9 秒)を足して約 4,330 秒、CPU 時間と自己検査だけが手元の 5.3〜7.9 倍(S2E の見積りと同じ R4E の倍率)になるとする。
-#     最も遅いのは CPU が 3 個の Mac arm64(Mac x86_64 と同じ遅さと仮定)。自己検査を足した最大は、CPU 時間 2,046 秒からは
-#     約 129 分、CI の形に近い 3,121 秒からは約 176 分。上限は、大きいほうから決めた。
-R4N_TIMEOUT = 200 * 60
+# ジョブの上限(check_workflow.py の R4N_TIMEOUTS)の式: 比較の上限 90 分 × 回数 1 回(#516 の形)+ 準備 5 分 + 余裕 15 分 = 110 分。
+# 90 分の根拠(Native の run 51907012373・attempt 4・2026-12-26 の実測。自己検査を含む。表は native/ci/README.md の R4N の節):
+#   - 比較の時間は、最も長い r4n の Mac x86_64 で 1,954.0 秒。90 分(5,400 秒)は約 2.8 倍。r4l の前例(実測の最長 954 秒に 2,400 秒)
+#     は約 2.5 倍。
+#   - 子の比較器の上限(check_r4n.py の worker_limit。`--jobs 3` で約 73 分)に、猶予 2 分と、自己検査と準備の見込み 10 分を足しても
+#     約 85 分で、90 分より先に当たる(test_r4n.py が確かめる)。
+R4N_TIMEOUT = 90 * 60
 R4N_PREPARE_MINUTES = 5
 R4N_SPARE_MINUTES = 15
 # 比較器を分けて流す数の上限。CI の機械の CPU の数(4。Mac arm64 は 3)に合わせる。短い上限と信号の件は起動が遅れると
@@ -1675,18 +1756,25 @@ def review_agent_universal(name, downloads, work):
     review_agent_probe(fixture, "mac", job="review-agent-universal")
 
 
+def mac_tools_pack(name, work):
+    """Intel Mac の比較の道具を 1 回だけ用意し、比較のジョブへ渡す tar と記録を作る(#569)。"""
+    if name != mac_tools.PLATFORM:
+        raise ValueError(f"mac-tools は {mac_tools.PLATFORM} で実行してください")
+    target_config(name)
+    mac_tools.pack(work)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=("prepare", "build", "reproduce", "combine", "verify-universal", "package", "test", "r4u", "r4d1", "r4e", "r4e-universal", "implement-guard", "implement-guard-universal", "r4g", "r4g-universal", "s3d", "s3d-universal", "r4a-rest", "r4a-rest-universal", "r4c", "r4c-universal", "s2e", "s2e-universal", "r4d3", "r4d2", "r4d2b", "r4h", "r4h-universal", "d2", "d2-universal", "implement-agent", "implement-agent-universal", "r4j", "implement-guard-take", "implement-guard-take-universal", "r4q", "r4n", "r4n-universal", "r4l", "r4l-universal", "review-agent", "review-agent-universal"))
+    parser.add_argument("command", choices=("prepare", "build", "reproduce", "combine", "verify-universal", "package", "test", "r4u", "r4d1", "r4e", "r4e-universal", "implement-guard", "implement-guard-universal", "r4g", "r4g-universal", "s3d", "s3d-universal", "r4a-rest", "r4a-rest-universal", "r4c", "r4c-universal", "s2e", "s2e-universal", "r4d3", "r4d2", "r4d2b", "r4d3b", "r4h", "r4h-universal", "d2", "d2-universal", "implement-agent", "implement-agent-universal", "r4j", "implement-guard-take", "implement-guard-take-universal", "r4q", "r4n", "r4n-universal", "r4l", "r4l-universal", "implement-guard-compare", "implement-guard-compare-universal", "review-agent", "review-agent-universal", "mac-tools"))
     parser.add_argument("--platform", choices=TARGETS)
     parser.add_argument("--downloads", type=Path)
     args = parser.parse_args()
     try:
         if args.command == "test":
-            suite = unittest.defaultTestLoader.discover(str(ROOT / "native/ci/scripts"), pattern="test_native_ci.py")
-            suite.addTests(unittest.defaultTestLoader.discover(str(ROOT / "native/ci/scripts"), pattern="test_s3d_ci.py"))
+            suite = unittest.defaultTestLoader.discover(str(ROOT / "native/ci/scripts"), pattern="test_*.py")
             return 0 if unittest.TextTestRunner(verbosity=2).run(suite).wasSuccessful() else 1
-        if args.command in ("prepare", "build", "reproduce", "r4u", "r4d1", "r4e", "r4e-universal", "implement-guard", "implement-guard-universal", "r4g", "r4g-universal", "r4a-rest", "r4a-rest-universal", "r4c", "r4c-universal", "s2e", "s2e-universal", "r4d3", "r4d2", "r4d2b", "implement-agent", "implement-agent-universal", "r4j", "implement-guard-take", "implement-guard-take-universal", "r4q", "r4l", "r4l-universal") and not args.platform:
+        if args.command in ("prepare", "build", "reproduce", "r4u", "r4d1", "r4e", "r4e-universal", "implement-guard", "implement-guard-universal", "r4g", "r4g-universal", "r4a-rest", "r4a-rest-universal", "r4c", "r4c-universal", "s2e", "s2e-universal", "r4d3", "r4d2", "r4d2b", "r4d3b", "implement-agent", "implement-agent-universal", "r4j", "implement-guard-take", "implement-guard-take-universal", "r4q", "r4l", "r4l-universal") and not args.platform:
             parser.error("--platform が必要です")
         if args.command in ("d2", "d2-universal") and not args.platform:
             parser.error("--platform が必要です")
@@ -1697,6 +1785,10 @@ def main():
         if args.command in ("r4n", "r4n-universal") and not args.platform:
             parser.error("--platform が必要です")
         if args.command in ("review-agent", "review-agent-universal") and not args.platform:
+            parser.error("--platform が必要です")
+        if args.command in ("implement-guard-compare", "implement-guard-compare-universal") and not args.platform:
+            parser.error("--platform が必要です")
+        if args.command == "mac-tools" and not args.platform:
             parser.error("--platform が必要です")
         if args.command == "prepare":
             prepare(args.platform)
@@ -1734,6 +1826,8 @@ def main():
             r4d2(args.platform, work)
         elif args.command == "r4d2b":
             r4d2b(args.platform, work)
+        elif args.command == "r4d3b":
+            r4d3b(args.platform, work)
         elif args.command == "r4e":
             r4e(args.platform, downloads, work)
         elif args.command == "r4e-universal":
@@ -1762,6 +1856,10 @@ def main():
             implement_guard_take(args.platform, downloads, work)
         elif args.command == "implement-guard-take-universal":
             implement_guard_take_universal(args.platform, downloads, work)
+        elif args.command == "implement-guard-compare":
+            implement_guard_compare(args.platform, downloads, work)
+        elif args.command == "implement-guard-compare-universal":
+            implement_guard_compare_universal(args.platform, downloads, work)
         elif args.command == "r4d3":
             r4d3(args.platform, work)
         elif args.command == "r4h":
@@ -1790,6 +1888,8 @@ def main():
             review_agent(args.platform, downloads, work)
         elif args.command == "review-agent-universal":
             review_agent_universal(args.platform, downloads, work)
+        elif args.command == "mac-tools":
+            mac_tools_pack(args.platform, work)
     except (OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
         print(f"ERROR: {error}", file=sys.stderr)
         return 1

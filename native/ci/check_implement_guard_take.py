@@ -1562,7 +1562,7 @@ READERS = (
     ('Rust taskmd-diff', False, 'taskmd-diff', None),
     ('Rust restore-taskmd', False, 'restore-taskmd', None),
     ('Rust cleanup', False, 'cleanup', None),
-    ('Rust config-check(境界)', False, 'config-check', None),
+    ('Rust config-check(旧版と同じ)', False, 'config-check', None),
     ('Rust compare(境界)', False, 'compare', ('0', None)),
 )
 
@@ -1664,9 +1664,13 @@ def run_cross_read(case, root, outcome):
                     (world.repo / 'a.txt').write_bytes(b'changed after take\n')
                 argv = reader_argv(sub, world, fields, extra)
                 result = run_reader(world, legacy, argv, env)
-                if not legacy and sub in ('config-check', 'compare'):
-                    if result.code != BOUNDARY or b'ERROR [s3i-a-boundary] ' not in result.stderr:
-                        raise Mismatch(f'Rust の {sub} が記録の読み取りの後に境界で止まらない: {result.code} {result.stderr!r}')
+                if not legacy and sub == 'config-check':        # S3I-C #476 から、全部を Rust が行う
+                    old = run_reader(world, True, argv, env)
+                    if result.code != 0 or (result.code, result.stdout, result.stderr) != (old.code, old.stdout, old.stderr):
+                        raise Mismatch(f'Rust の config-check が旧版と違う: {result.code} {result.stdout!r} {result.stderr!r}')
+                if not legacy and sub == 'compare':             # 照合が同じなので、取り直しの前の境界で止まる
+                    if result.code != BOUNDARY or result.stderr != A.BOUNDARY_LINE or result.stdout:
+                        raise Mismatch(f'Rust の compare が照合の後に境界で止まらない: {result.code} {result.stderr!r}')
                 after = record_tree(taken.state, False)
                 results[legacy_take] = (result.code, scrub(result.stdout), scrub(result.stderr),
                                         sorted((k, v[:2]) for k, v in after.items()))
@@ -1813,6 +1817,56 @@ def probe_launches(name, root):
             shutil.rmtree(base, ignore_errors=True)
 
 
+def process_picture(pid):
+    """pid の(待ちに入った回数, 子孫の番号の集合)。pid と子孫が全部待ち(S。終わった子は Z)でなければ None。"""
+    children, states = {}, {}
+    for name in os.listdir('/proc'):
+        if not name.isdigit():
+            continue
+        try:
+            fields = Path(f'/proc/{name}/stat').read_text(errors='replace').rpartition(') ')[2].split()
+        except OSError:
+            continue
+        if len(fields) > 1:
+            states[int(name)] = fields[0]
+            children.setdefault(int(fields[1]), []).append(int(name))
+    seen, waiting = set(), [pid]
+    while waiting:
+        found = children.get(waiting.pop(), [])
+        seen.update(found)
+        waiting += found
+    if states.get(pid) != 'S' or any(states[p] not in 'SZ' for p in seen) or all(states[p] == 'Z' for p in seen):
+        return None
+    try:
+        status = Path(f'/proc/{pid}/status').read_text(errors='replace')
+    except OSError:
+        return None
+    switches = re.findall(r'(?m)^(?:non)?voluntary_ctxt_switches:\s*(\d+)', status)
+    return tuple(switches), frozenset(seen)
+
+
+SETTLED_READS = 4
+
+
+def wait_settled(pid, timeout=60, picture=process_picture):
+    """旧版の bash が、止めた道具(かその読み手)の終わりを待つ所に落ち着くまで待つ。同じ姿が SETTLED_READS 回続けば
+    落ち着いた(道具は止めたままなので、解放まで動かない)。信号は、この後に送る。
+    bash 5.2 は、子を待ち始める所(jobs.c の wait_for)で SIGINT を受けると止まるか、受けた SIGINT を失う:
+    - 自分の処理を置いてから元の処理を控えるまでの間に受けると、その処理が自分へ SIGINT を送り直し続けて終わらない。
+    - `$(…)` の子の終わりを待つ間に受けると、罠を動かさずに先へ進む。
+    送る時点を決めれば(06:58 の決定の「順序を決めた流し方」)、どちらも起きず、全部を比べられる。"""
+    deadline = time.monotonic() + timeout
+    last, same = None, 0
+    while time.monotonic() < deadline:
+        now = picture(pid)
+        same = same + 1 if now is not None and now == last else 1 if now is not None else 0
+        if same >= SETTLED_READS:
+            return
+        last = now
+        time.sleep(0.01)
+    raise Mismatch(f'{timeout} 秒の間に、bash が道具の終わりを待つ所に落ち着かない({last})')
+
+
 def writes_to_fifo(record):
     """上限つきの読み取りの書き手(裏のサブシェルが起動し、FIFO へ書く)か。"""
     return b'/config-stream-' in (record['fds'].get(1, {}).get('target') or b'')
@@ -1834,11 +1888,13 @@ def run_signal(case, root, outcome):
             seq = points[legacy][site]
             died = [False]
 
-            def during(process, seq=seq, died=died):
+            def during(process, seq=seq, died=died, legacy=legacy):
                 try:
                     observer.wait_stopped(seq, timeout=60)
                     if support_proc.process_state(process.pid) in support_proc.DEAD_STATES:
                         raise Mismatch('止めた地点に来る前に take が終わった')
+                    if legacy:
+                        wait_settled(process.pid)
                     os.kill(process.pid, sig)   # 設計の信号の群は take の 1 つのプロセスへ送る
                     died[0], _ = support_proc.wait_state(process.pid, lambda s: s in support_proc.DEAD_STATES, 0.3)
                 finally:
@@ -1851,10 +1907,9 @@ def run_signal(case, root, outcome):
             stopped = next((r for r in run.records if r['seq'] == seq), None)
             if stopped is None or site not in record_sites(stopped, run, world):
                 raise Mismatch(f'止めた {seq} 番目の起動が {site} でない: {stopped and stopped["argv"]}')
-            # FIFO の書き手(裏のサブシェル)で止めたときは、take は FIFO を開いた後の stat と dd の間の区切りで罠を
-            # 動かしうる(旧版も Rust も、解放の前に終わりうる。06:58 の決定の「順序を決めない流し方」)。ほかの
-            # 地点(前景の git と cp)では、罠は後へ延びる。
-            if died[0] and not writes_to_fifo(stopped):
+            # FIFO の書き手(裏のサブシェル)で止めたときは、Rust の take は書き手を待つ間の区切りで罠を動かしうる
+            # (解放の前に終わりうる)。旧版は読み手の dd を待つ所に落ち着いてから送るので、どの地点でも罠は後へ延びる。
+            if died[0] and (legacy or not writes_to_fifo(stopped)):
                 raise Mismatch(f'解放の前に{"旧版" if legacy else "Rust"}の take が終わった(罠を後へ延ばさなかった)')
             if case.preexec is not None:
                 run.ids = run_ids(run)

@@ -198,7 +198,7 @@ class RunnerTests(unittest.TestCase):
         base = Path(tempfile.mkdtemp())
         world = C.World(base, base, base, base, base, 't.md')
         old, new = good_pair(world)
-        new.result = FakeResult(99, b'', 'ERROR [s3i-a-boundary] take の本体は S3I-B・S3I-C で移す\n'.encode())
+        new.result = FakeResult(99, b'', C.A.BOUNDARY_LINE)
         found = []
         C.compare_runs(old, new, world, found)
         self.assertTrue(found)
@@ -636,6 +636,67 @@ class RestoreCheckTests(unittest.TestCase):
         for result, bsd_cp in ((good, True), (stop, False), (touched, True), (other, True)):
             with self.subTest(bsd_cp=bsd_cp, code=result[0].code), self.assertRaises(C.Mismatch):
                 C.check_restored(*result, bsd_cp)
+
+
+class SettledTests(unittest.TestCase):
+    """旧版の bash が道具の終わりを待つ所に落ち着いてから、信号を送ること。"""
+
+    @staticmethod
+    def pictures(*values):
+        left = list(values)
+        return lambda _pid: left.pop(0) if len(left) > 1 else left[0]
+
+    def test_the_same_picture_must_continue(self):
+        a, b = (('1', '0'), frozenset({2})), (('2', '0'), frozenset({3}))
+        seen = []
+        source = self.pictures(a, a, a, b, None, b, b, a, a, a, a)
+
+        def picture(pid):
+            seen.append(source(pid))
+            return seen[-1]
+        C.wait_settled(1, 10, picture)
+        self.assertEqual(len(seen), 11)         # 途中で変わった姿と、動いているとき(None)から数え直す
+
+    def test_a_shell_that_keeps_moving_is_a_failure(self):
+        for source in (self.pictures(None), lambda _pid, count=iter(range(10 ** 9)): ((next(count),), frozenset({2}))):
+            with self.assertRaises(C.Mismatch):
+                C.wait_settled(1, .1, source)
+
+    def test_a_real_shell(self):
+        if not C.LINUX:         # 信号の群は Linux だけで流す
+            return
+        for script, settles in (('sleep 30; :', True), ('while :; do :; done', False), ('while :; do sleep 0.002; done', False)):
+            process = subprocess.Popen(['bash', '-c', script], stdin=subprocess.DEVNULL, start_new_session=True)
+            try:
+                with self.subTest(script=script):
+                    if settles:
+                        C.wait_settled(process.pid, 30)
+                    else:
+                        with self.assertRaises(C.Mismatch):
+                            C.wait_settled(process.pid, .3)
+            finally:
+                os.killpg(process.pid, C.signal.SIGKILL)
+                process.wait()
+
+    def test_the_signal_is_sent_after_the_old_shell_settles(self):
+        order = []
+        with tempfile.TemporaryDirectory() as temp:
+            site = C.site_id(1)
+
+            def run(_world, legacy, _observer, during=None, **_kw):
+                during(mock.Mock(pid=77))
+                raise C.Mismatch('ここまで') if not legacy else StopIteration
+            case = C.Case('信号', 'x', lambda base: C.World(base, base, base, base, base, 't.md'),
+                          check=(C.signal.SIGINT, site, '清潔'))
+            for sides in ({True: {site: 1}, False: {site: 1}},):
+                with mock.patch.object(C, 'probe_launches', return_value=sides), mock.patch.object(C, 'make_observer'), \
+                        mock.patch.object(C, 'side_env', return_value=[]), mock.patch.object(C, 'run_take', side_effect=run), \
+                        mock.patch.object(C.support_proc, 'process_state', return_value='S'), \
+                        mock.patch.object(C.support_proc, 'wait_state', return_value=(False, 'S')), \
+                        mock.patch.object(C, 'wait_settled', side_effect=lambda pid: order.append(('待つ', pid))), \
+                        mock.patch.object(C.os, 'kill', side_effect=lambda pid, sig: order.append(('送る', pid, sig))):
+                    C.run_signal(case, Path(temp), C.Outcome())
+        self.assertEqual(order, [('待つ', 77), ('送る', 77, C.signal.SIGINT)])
 
 
 class SignalPointTests(unittest.TestCase):

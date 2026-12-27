@@ -1,0 +1,1456 @@
+{
+ "A 同じ/--cwd が下のフォルダ": [
+  "same",
+  "border"
+ ],
+ "A 同じ/.claude/reviews の下のタスク本文": [
+  "same",
+  "border"
+ ],
+ "A 同じ/HEAD 無し": [
+  "same",
+  "border"
+ ],
+ "A 同じ/HOME と XDG の設定": [
+  "same",
+  "border"
+ ],
+ "A 同じ/core.hooksPath": [
+  "same",
+  "border"
+ ],
+ "A 同じ/extensions.worktreeConfig": [
+  "same",
+  "border"
+ ],
+ "A 同じ/hooks がリンクで、先が x だけ": [
+  "same",
+  "border"
+ ],
+ "A 同じ/hooks のフォルダが読めない": [
+  "same",
+  "border"
+ ],
+ "A 同じ/hooks の下のフォルダが r だけ(中にフォルダ)": [
+  "same",
+  "border"
+ ],
+ "A 同じ/hooks の下のフォルダが r だけ(中はファイル)": [
+  "same",
+  "border"
+ ],
+ "A 同じ/hooks の下のフォルダが読めない": [
+  "same",
+  "border"
+ ],
+ "A 同じ/include と includeIf": [
+  "same",
+  "border"
+ ],
+ "A 同じ/linked worktree": [
+  "same",
+  "border"
+ ],
+ "A 同じ/stash 有り": [
+  "same",
+  "border"
+ ],
+ "A 同じ/ステージした変更": [
+  "same",
+  "border"
+ ],
+ "A 同じ/リポジトリの外のタスク本文": [
+  "same",
+  "border"
+ ],
+ "A 同じ/リンクと下のリポジトリと FIFO の未追跡": [
+  "same",
+  "border"
+ ],
+ "A 同じ/リンクのタスク本文": [
+  "same",
+  "border"
+ ],
+ "A 同じ/リンクを通る include": [
+  "same",
+  "border"
+ ],
+ "A 同じ/下のリポジトリと .gitmodules": [
+  "same",
+  "border"
+ ],
+ "A 同じ/日本語と改行と制御文字の名前": [
+  "same",
+  "border"
+ ],
+ "A 同じ/汚れた作業ツリー": [
+  "same",
+  "border"
+ ],
+ "A 同じ/清潔": [
+  "same",
+  "border"
+ ],
+ "A 同じ/読めない未追跡と mode 444": [
+  "same",
+  "border"
+ ],
+ "B 設定の違い/.git のフォルダを同じ中身で置き換える": [
+  "config-changed/yes",
+  "config-changed/yes"
+ ],
+ "B 設定の違い/2 段目の include 先を変える": [
+  "config-changed/yes",
+  "config-changed/yes"
+ ],
+ "B 設定の違い/GIT_CONFIG_GLOBAL のファイルを変える": [
+  "config-changed/yes",
+  "config-changed/yes"
+ ],
+ "B 設定の違い/GIT_CONFIG_SYSTEM のファイルを変える": [
+  "config-changed/yes",
+  "config-changed/yes"
+ ],
+ "B 設定の違い/GIT_CONFIG_SYSTEM のファイルを消す": [
+  "config-changed/yes",
+  "config-changed/yes"
+ ],
+ "B 設定の違い/commondir を作る": [
+  "config-changed/yes",
+  "config-changed/yes"
+ ],
+ "B 設定の違い/config.worktree を作る": [
+  "config-changed/yes",
+  "config-changed/yes"
+ ],
+ "B 設定の違い/config.worktree を変える": [
+  "config-changed/yes",
+  "config-changed/yes"
+ ],
+ "B 設定の違い/include の鎖の途中のフォルダを同じ中身で置き換える": [
+  "config-changed/yes",
+  "config-changed/yes"
+ ],
+ "B 設定の違い/include の鎖の途中のリンクを、同じ中身の別のフォルダへ付け替える": [
+  "config-changed/yes",
+  "config-changed/yes"
+ ],
+ "B 設定の違い/include の鎖の途中のリンクを、同じ行き先の別の綴りへ付け替える": [
+  "config-changed/yes",
+  "config-changed/yes"
+ ],
+ "B 設定の違い/include 先を変える": [
+  "config-changed/yes",
+  "config-changed/yes"
+ ],
+ "B 設定の違い/linked worktree の .git を変える": [
+  "config-changed/yes",
+  "config-changed/yes"
+ ],
+ "B 設定の違い/linked worktree の commondir を変える": [
+  "config-changed/yes",
+  "config-changed/yes"
+ ],
+ "B 設定の違い/linked worktree の共通の config を変える": [
+  "config-changed/yes",
+  "config-changed/yes"
+ ],
+ "B 設定の違い/onbranch の include 先を変える": [
+  "config-changed/yes",
+  "config-changed/yes"
+ ],
+ "B 設定の違い/~/.config/git/config を変える": [
+  "config-changed/yes",
+  "config-changed/yes"
+ ],
+ "B 設定の違い/~/.gitconfig を作る": [
+  "config-changed/yes",
+  "config-changed/yes"
+ ],
+ "B 設定の違い/~/.gitconfig を変える": [
+  "config-changed/yes",
+  "config-changed/yes"
+ ],
+ "B 設定の違い/~/.gitconfig を行き先の無いリンクにする": [
+  "config-changed/yes",
+  "config-changed/yes"
+ ],
+ "B 設定の違い/リポジトリの config が読めない": [
+  "config-changed/yes",
+  "config-changed/yes"
+ ],
+ "B 設定の違い/リポジトリの config に足す": [
+  "config-changed/yes",
+  "config-changed/yes"
+ ],
+ "B 設定の違い/リポジトリの config をフォルダに置き換える": [
+  "config-changed/yes",
+  "config-changed/yes"
+ ],
+ "B 設定の違い/リポジトリの config を同じ中身のファイルへのリンクに置き換える": [
+  "config-changed/yes",
+  "config-changed/yes"
+ ],
+ "B 設定の違い/リポジトリの config を消す": [
+  "config-changed/yes",
+  "config-changed/yes"
+ ],
+ "B 設定の違い/下のリポジトリの .git を消す": [
+  "config-changed/yes",
+  "config-changed/yes"
+ ],
+ "B 設定の違い/下のリポジトリの設定を変える": [
+  "config-changed/yes",
+  "config-changed/yes"
+ ],
+ "B 設定の違い/作業ツリーに .gitmodules を作る": [
+  "config-changed/yes",
+  "config-changed/yes"
+ ],
+ "B 設定の違い/作業ツリーの .gitmodules に足す": [
+  "config-changed/yes",
+  "config-changed/yes"
+ ],
+ "B 設定の違い/作業ツリーの .gitmodules を消す": [
+  "config-changed/yes",
+  "config-changed/yes"
+ ],
+ "B 設定の違い/成り立たない include の無い先を作る": [
+  "config-changed/yes",
+  "config-changed/yes"
+ ],
+ "B 設定の違い/環境変数 GIT_CONFIG_COUNT を足す": [
+  "config-changed/yes",
+  "config-changed/yes"
+ ],
+ "B 設定の違い/環境変数 GIT_CONFIG_GLOBAL を外す": [
+  "config-changed/yes",
+  "config-changed/yes"
+ ],
+ "B 設定の違い/環境変数 GIT_CONFIG_GLOBAL を足す": [
+  "config-changed/yes",
+  "config-changed/yes"
+ ],
+ "B 設定の違い/環境変数 GIT_CONFIG_NOSYSTEM を足す": [
+  "config-changed/yes",
+  "config-changed/yes"
+ ],
+ "B 設定の違い/環境変数 GIT_CONFIG_PARAMETERS を足す": [
+  "config-changed/yes",
+  "config-changed/yes"
+ ],
+ "B 設定の違い/環境変数 HOME を変える": [
+  "config-changed/yes",
+  "config-changed/yes"
+ ],
+ "B 設定の違い/環境変数 XDG_CONFIG_HOME を足す": [
+  "config-changed/yes",
+  "config-changed/yes"
+ ],
+ "C 許す違い/config の mode だけを変える": [
+  "same",
+  "border"
+ ],
+ "C 許す違い/config の時刻だけを変える": [
+  "same",
+  "border"
+ ],
+ "C 許す違い/config を違う中身の新しいファイルに置き換える": [
+  "config-changed/yes",
+  "config-changed/yes"
+ ],
+ "C 許す違い/include 先を同じ中身で置き換える": [
+  "same",
+  "border"
+ ],
+ "C 許す違い/~/.gitconfig を同じ中身で置き換える": [
+  "same",
+  "border"
+ ],
+ "C 許す違い/リポジトリの config を同じ中身で置き換える": [
+  "same",
+  "border"
+ ],
+ "C 許す違い/リンクを通る include 先を同じ中身で置き換える": [
+  "same",
+  "border"
+ ],
+ "C 許す違い/作業ツリーの .gitmodules を同じ中身で置き換える": [
+  "same",
+  "border"
+ ],
+ "C 許す違い/在った ~/.config を同じ中身で置き換える": [
+  "config-changed/yes",
+  "config-changed/yes"
+ ],
+ "C 許す違い/無かった XDG_CONFIG_HOME のフォルダを作る": [
+  "same",
+  "border"
+ ],
+ "C 許す違い/無かった ~/.config のフォルダだけを作る": [
+  "same",
+  "border"
+ ],
+ "C 許す違い/無かった ~/.config をリンクで作る": [
+  "config-changed/yes",
+  "config-changed/yes"
+ ],
+ "C 許す違い/無かった ~/.config/git のフォルダを作る": [
+  "same",
+  "border"
+ ],
+ "C 許す違い/無かった ~/.config/git をファイルで作る": [
+  "config-changed/yes",
+  "config-changed/yes"
+ ],
+ "C 許す違い/無かった ~/.config/git をリンクで作る": [
+  "config-changed/yes",
+  "config-changed/yes"
+ ],
+ "C 許す違い/無かった ~/.config/git/config をフォルダで作る": [
+  "config-changed/yes",
+  "config-changed/yes"
+ ],
+ "C 許す違い/設定でないファイルを .git に足す": [
+  "same",
+  "border"
+ ],
+ "D hooks の違い/FIFO を足す": [
+  "same",
+  "hooks-changed/yes"
+ ],
+ "D hooks の違い/UTF-8 でない名前を足す": [
+  "same",
+  "hooks-changed/yes"
+ ],
+ "D hooks の違い/core.hooksPath の置き場と設定の両方": [
+  "config-changed/yes",
+  "hooks-changed/yes"
+ ],
+ "D hooks の違い/core.hooksPath の置き場にファイルを足す": [
+  "same",
+  "hooks-changed/yes"
+ ],
+ "D hooks の違い/core.hooksPath を足す(設定だけの違い)": [
+  "config-changed/yes",
+  "config-changed/yes"
+ ],
+ "D hooks の違い/hooks のフォルダが読めなくなる": [
+  "same",
+  "hooks-changed/yes"
+ ],
+ "D hooks の違い/hooks のフォルダをファイルに置き換える": [
+  "same",
+  "hooks-changed/yes"
+ ],
+ "D hooks の違い/hooks のフォルダを消す": [
+  "same",
+  "hooks-changed/yes"
+ ],
+ "D hooks の違い/hooks の置き場のリンクを、同じ中身の別のフォルダへ付け替える": [
+  "same",
+  "border"
+ ],
+ "D hooks の違い/mode を変える": [
+  "same",
+  "hooks-changed/yes"
+ ],
+ "D hooks の違い/ファイルが読めなくなる": [
+  "same",
+  "hooks-changed/yes"
+ ],
+ "D hooks の違い/ファイルをフォルダに置き換える": [
+  "same",
+  "hooks-changed/yes"
+ ],
+ "D hooks の違い/ファイルを消す": [
+  "same",
+  "hooks-changed/yes"
+ ],
+ "D hooks の違い/ファイルを足す": [
+  "same",
+  "hooks-changed/yes"
+ ],
+ "D hooks の違い/リンクの行き先を変える": [
+  "same",
+  "hooks-changed/yes"
+ ],
+ "D hooks の違い/下のフォルダが読めなくなる": [
+  "same",
+  "hooks-changed/yes"
+ ],
+ "D hooks の違い/下のフォルダに空のフォルダを足す": [
+  "same",
+  "hooks-changed/yes"
+ ],
+ "D hooks の違い/下のフォルダのファイルを変える": [
+  "same",
+  "hooks-changed/yes"
+ ],
+ "D hooks の違い/中身を変える": [
+  "same",
+  "hooks-changed/yes"
+ ],
+ "D hooks の違い/同じ中身の hooks に置き換える": [
+  "same",
+  "border"
+ ],
+ "D hooks の違い/改行・タブ・引用符・日本語の名前を足す": [
+  "same",
+  "hooks-changed/yes"
+ ],
+ "D hooks の違い/無かった hooks のフォルダを作る": [
+  "same",
+  "hooks-changed/yes"
+ ],
+ "D hooks の違い/環境変数と hooks の両方": [
+  "config-changed/yes",
+  "hooks-changed/yes"
+ ],
+ "D hooks の違い/設定が読めず、hooks も違う": [
+  "config-changed/yes",
+  "hooks-changed/yes"
+ ],
+ "D hooks の違い/設定と hooks の両方": [
+  "config-changed/yes",
+  "hooks-changed/yes"
+ ],
+ "D hooks の違い/足す・消す・変えるが重なる": [
+  "same",
+  "hooks-changed/yes"
+ ],
+ "E 使用先の違い/.gitmodules が index から消える(HEAD に同じ物がある)": [
+  "same",
+  "border"
+ ],
+ "E 使用先の違い/.gitmodules が index と HEAD の両方から消える": [
+  "same",
+  "border"
+ ],
+ "E 使用先の違い/HEAD が読めない": [
+  "config-changed/yes",
+  "config-changed/yes"
+ ],
+ "E 使用先の違い/HEAD の .gitmodules が変わる(index と作業ツリーに無い)": [
+  "config-changed/no",
+  "config-changed/no"
+ ],
+ "E 使用先の違い/HEAD の commit の物が無い": [
+  "config-changed/no",
+  "config-changed/no"
+ ],
+ "E 使用先の違い/HEAD を壊す": [
+  "config-changed/no",
+  "config-changed/no"
+ ],
+ "E 使用先の違い/HEAD を消す": [
+  "config-changed/yes",
+  "config-changed/yes"
+ ],
+ "E 使用先の違い/index の .gitmodules が unmerged になる": [
+  "same",
+  "border"
+ ],
+ "E 使用先の違い/index の .gitmodules の blob を変える(作業ツリーに無い)": [
+  "config-changed/no",
+  "config-changed/no"
+ ],
+ "E 使用先の違い/index の .gitmodules を同じ中身で書き直す(作業ツリーに無い)": [
+  "same",
+  "border"
+ ],
+ "E 使用先の違い/index を壊す": [
+  "config-changed/no",
+  "config-changed/no"
+ ],
+ "E 使用先の違い/index を消す": [
+  "same",
+  "border"
+ ],
+ "E 使用先の違い/packed-refs ができる": [
+  "same",
+  "border"
+ ],
+ "E 使用先の違い/refs の下に壊れたリンクができる": [
+  "config-changed/yes",
+  "config-changed/yes"
+ ],
+ "E 使用先の違い/sha256 の形式(同じ)": [
+  "same",
+  "border"
+ ],
+ "E 使用先の違い/sha256 の形式で HEAD が進む": [
+  "same",
+  "border"
+ ],
+ "E 使用先の違い/sha256 の形式で下のリポジトリを足す": [
+  "config-changed/no",
+  "config-changed/no"
+ ],
+ "E 使用先の違い/どこにも無い .gitmodules を index にだけ足す": [
+  "config-changed/no",
+  "config-changed/no"
+ ],
+ "E 使用先の違い/下のリポジトリの HEAD が進む": [
+  "same",
+  "border"
+ ],
+ "E 使用先の違い/下のリポジトリの index を壊す": [
+  "config-changed/no",
+  "config-changed/no"
+ ],
+ "E 使用先の違い/下のリポジトリの中に、また下のリポジトリを足す": [
+  "config-changed/no",
+  "config-changed/no"
+ ],
+ "E 使用先の違い/下のリポジトリを commit で足す": [
+  "config-changed/no",
+  "config-changed/no"
+ ],
+ "E 使用先の違い/下のリポジトリを index に足す": [
+  "config-changed/no",
+  "config-changed/no"
+ ],
+ "E 使用先の違い/追跡しているフォルダに .git ができる": [
+  "same",
+  "border"
+ ],
+ "F 記録の形/4-meta.txt: config-digest が違う": [
+  "same",
+  "config-changed/yes"
+ ],
+ "F 記録の形/4-meta.txt: config-digest の行の欠け": [
+  "same",
+  "config-changed/yes"
+ ],
+ "F 記録の形/4-meta.txt: config-path が違う": [
+  "same",
+  "config-changed/yes"
+ ],
+ "F 記録の形/4-meta.txt: config-worktree-digest が違う": [
+  "same",
+  "config-changed/yes"
+ ],
+ "F 記録の形/4-meta.txt: hook の行の mode が違う": [
+  "same",
+  "hooks-changed/yes"
+ ],
+ "F 記録の形/4-meta.txt: hook の行の欠け": [
+  "same",
+  "hooks-changed/yes"
+ ],
+ "F 記録の形/4-meta.txt: hook の行の重複": [
+  "same",
+  "config-changed/yes"
+ ],
+ "F 記録の形/4-meta.txt: hook の行の順の入れ替え": [
+  "same",
+  "config-changed/yes"
+ ],
+ "F 記録の形/4-meta.txt: hook の行を足す": [
+  "same",
+  "hooks-changed/yes"
+ ],
+ "F 記録の形/4-meta.txt: hooks と config の行の両方が違う": [
+  "same",
+  "hooks-changed/yes"
+ ],
+ "F 記録の形/4-meta.txt: hooks-digest が違う": [
+  "same",
+  "hooks-changed/yes"
+ ],
+ "F 記録の形/4-meta.txt: hooks-path が違う": [
+  "same",
+  "hooks-changed/yes"
+ ],
+ "F 記録の形/4-meta.txt: hooks-real が違う": [
+  "same",
+  "hooks-changed/yes"
+ ],
+ "F 記録の形/4-meta.txt: 設定も違うときに、config の行の重複を写す": [
+  "config-changed/yes",
+  "config-changed/yes"
+ ],
+ "F 記録の形/config-contexts.txt: HEAD が -": [
+  "same",
+  "border"
+ ],
+ "F 記録の形/config-contexts.txt: HEAD が 16 進でない": [
+  "config-changed/no",
+  "config-changed/no"
+ ],
+ "F 記録の形/config-contexts.txt: HEAD が無い物": [
+  "config-changed/no",
+  "config-changed/no"
+ ],
+ "F 記録の形/config-contexts.txt: blob の OID が違う": [
+  "config-changed/no",
+  "config-changed/no"
+ ],
+ "F 記録の形/config-contexts.txt: blob の中身の sha256 が違う": [
+  "config-changed/no",
+  "config-changed/no"
+ ],
+ "F 記録の形/config-contexts.txt: blob の出どころが違う": [
+  "config-changed/no",
+  "config-changed/no"
+ ],
+ "F 記録の形/config-contexts.txt: context の行が無い": [
+  "config-changed/yes",
+  "config-changed/yes"
+ ],
+ "F 記録の形/config-contexts.txt: context の行の重複": [
+  "config-changed/yes",
+  "config-changed/yes"
+ ],
+ "F 記録の形/config-contexts.txt: context の行の順の入れ替え": [
+  "config-changed/yes",
+  "config-changed/yes"
+ ],
+ "F 記録の形/config-contexts.txt: root の行が無い": [
+  "same",
+  "border"
+ ],
+ "F 記録の形/config-contexts.txt: root の行の値が相対パス": [
+  "config-changed/yes",
+  "config-changed/yes"
+ ],
+ "F 記録の形/config-contexts.txt: root の行の対が 010:010": [
+  "rc 1",
+  "rc 1"
+ ],
+ "F 記録の形/config-contexts.txt: root の行の対が 08:08": [
+  "rc 0",
+  "rc 0"
+ ],
+ "F 記録の形/config-contexts.txt: root の行の対が 0:0:0": [
+  "rc 0",
+  "rc 0"
+ ],
+ "F 記録の形/config-contexts.txt: root の行の対が 18446744073709551616:18446744073709551616": [
+  "same",
+  "border"
+ ],
+ "F 記録の形/config-contexts.txt: root の行の対が 5:5": [
+  "rc 1",
+  "rc 1"
+ ],
+ "F 記録の形/config-contexts.txt: root の行の対が : で始まる": [
+  "config-changed/yes",
+  "config-changed/yes"
+ ],
+ "F 記録の形/config-contexts.txt: root の行の対が数でない": [
+  "config-changed/yes",
+  "config-changed/yes"
+ ],
+ "F 記録の形/config-contexts.txt: root の行の対に : が無い": [
+  "same",
+  "border"
+ ],
+ "F 記録の形/config-contexts.txt: root の行の欠け": [
+  "same",
+  "border"
+ ],
+ "F 記録の形/config-contexts.txt: root の行の重複": [
+  "same",
+  "border"
+ ],
+ "F 記録の形/config-contexts.txt: root の行の順の入れ替え": [
+  "same",
+  "border"
+ ],
+ "F 記録の形/config-contexts.txt: 下のリポジトリの行の欠け": [
+  "config-changed/no",
+  "config-changed/no"
+ ],
+ "F 記録の形/config-contexts.txt: 作業ツリーが相対パス": [
+  "config-changed/yes",
+  "config-changed/yes"
+ ],
+ "F 記録の形/config-contexts.txt: 作業ツリーが違う": [
+  "config-changed/yes",
+  "config-changed/yes"
+ ],
+ "F 記録の形/config-contexts.txt: 先頭の行がもう 1 つある": [
+  "same",
+  "border"
+ ],
+ "F 記録の形/config-contexts.txt: 先頭の行が古い版": [
+  "config-changed/yes",
+  "config-changed/yes"
+ ],
+ "F 記録の形/config-contexts.txt: 共通のフォルダが無いパス": [
+  "config-changed/no",
+  "config-changed/no"
+ ],
+ "F 記録の形/config-contexts.txt: 出どころが違う": [
+  "same",
+  "border"
+ ],
+ "F 記録の形/config-contexts.txt: 参照の形式が reftable(実際は files)": [
+  "config-changed/yes",
+  "config-changed/yes"
+ ],
+ "F 記録の形/config-contexts.txt: 参照の形式が知らない値": [
+  "config-changed/yes",
+  "config-changed/yes"
+ ],
+ "F 記録の形/config-contexts.txt: 大きさが 16 MiB": [
+  "same",
+  "border"
+ ],
+ "F 記録の形/config-contexts.txt: 大きさが 16 MiB + 1": [
+  "config-changed/yes",
+  "config-changed/yes"
+ ],
+ "F 記録の形/config-contexts.txt: 大きさが桁あふれ": [
+  "config-changed/yes",
+  "config-changed/yes"
+ ],
+ "F 記録の形/config-contexts.txt: 大きさが空(連続するタブをまとめる)": [
+  "config-changed/yes",
+  "config-changed/yes"
+ ],
+ "F 記録の形/config-contexts.txt: 形式が sha256(実際は sha1)": [
+  "config-changed/no",
+  "config-changed/no"
+ ],
+ "F 記録の形/config-contexts.txt: 形式が知らない値": [
+  "config-changed/yes",
+  "config-changed/yes"
+ ],
+ "F 記録の形/config-contexts.txt: 改行の無い知らない行で終わる": [
+  "same",
+  "border"
+ ],
+ "F 記録の形/config-contexts.txt: 最後の行に改行が無い": [
+  "same",
+  "border"
+ ],
+ "F 記録の形/config-contexts.txt: 有効の印が 0": [
+  "same",
+  "border"
+ ],
+ "F 記録の形/config-contexts.txt: 有効の印が 2": [
+  "config-changed/yes",
+  "config-changed/yes"
+ ],
+ "F 記録の形/config-contexts.txt: 有効の印が桁あふれ": [
+  "config-changed/yes",
+  "config-changed/yes"
+ ],
+ "F 記録の形/config-contexts.txt: 深さが 40": [
+  "same",
+  "border"
+ ],
+ "F 記録の形/config-contexts.txt: 深さが 41": [
+  "config-changed/yes",
+  "config-changed/yes"
+ ],
+ "F 記録の形/config-contexts.txt: 深さが桁あふれ": [
+  "config-changed/yes",
+  "config-changed/yes"
+ ],
+ "F 記録の形/config-contexts.txt: 無い": [
+  "config-origin-missing/yes",
+  "config-origin-missing/yes"
+ ],
+ "F 記録の形/config-contexts.txt: 番号が 00": [
+  "config-changed/yes",
+  "config-changed/yes"
+ ],
+ "F 記録の形/config-contexts.txt: 番号が違う": [
+  "config-changed/yes",
+  "config-changed/yes"
+ ],
+ "F 記録の形/config-contexts.txt: 知らない行": [
+  "config-changed/yes",
+  "config-changed/yes"
+ ],
+ "F 記録の形/config-contexts.txt: 空": [
+  "config-changed/yes",
+  "config-changed/yes"
+ ],
+ "F 記録の形/config-contexts.txt: 空の行": [
+  "config-changed/yes",
+  "config-changed/yes"
+ ],
+ "F 記録の形/config-contexts.txt: 管理フォルダが -": [
+  "config-changed/yes",
+  "config-changed/yes"
+ ],
+ "F 記録の形/config-contexts.txt: 管理フォルダが無いパス": [
+  "config-changed/yes",
+  "config-changed/yes"
+ ],
+ "F 記録の形/config-contexts.txt: 行の後ろの余りの列": [
+  "same",
+  "border"
+ ],
+ "F 記録の形/config-contexts.txt: 親が 0": [
+  "config-changed/yes",
+  "config-changed/yes"
+ ],
+ "F 記録の形/config-contexts.txt: 親が数でない": [
+  "config-changed/yes",
+  "config-changed/yes"
+ ],
+ "F 記録の形/config-contexts.txt: 親が空": [
+  "config-changed/yes",
+  "config-changed/yes"
+ ],
+ "F 記録の形/config-origins.txt: NUL を含む行": [
+  "same",
+  "border"
+ ],
+ "F 記録の形/config-origins.txt: candidate のまとまりの欠け": [
+  "same",
+  "border"
+ ],
+ "F 記録の形/config-origins.txt: candidate のまとまりの重複": [
+  "same",
+  "border"
+ ],
+ "F 記録の形/config-origins.txt: candidate のまとまりの順の入れ替え": [
+  "same",
+  "border"
+ ],
+ "F 記録の形/config-origins.txt: candidate の値が相対パス": [
+  "config-changed/yes",
+  "config-changed/yes"
+ ],
+ "F 記録の形/config-origins.txt: candidate の値が空": [
+  "config-changed/yes",
+  "config-changed/yes"
+ ],
+ "F 記録の形/config-origins.txt: data の行の値が違う": [
+  "config-changed/yes",
+  "config-changed/yes"
+ ],
+ "F 記録の形/config-origins.txt: data の行の欠け": [
+  "config-changed/yes",
+  "config-changed/yes"
+ ],
+ "F 記録の形/config-origins.txt: env の行に列を足す": [
+  "config-changed/yes",
+  "config-changed/yes"
+ ],
+ "F 記録の形/config-origins.txt: env の行の値が違う": [
+  "config-changed/yes",
+  "config-changed/yes"
+ ],
+ "F 記録の形/config-origins.txt: env の行の名前が空": [
+  "config-changed/yes",
+  "config-changed/yes"
+ ],
+ "F 記録の形/config-origins.txt: env の行の欠け": [
+  "same",
+  "border"
+ ],
+ "F 記録の形/config-origins.txt: env の行の状態が違う": [
+  "config-changed/yes",
+  "config-changed/yes"
+ ],
+ "F 記録の形/config-origins.txt: env の行の順の入れ替え": [
+  "same",
+  "border"
+ ],
+ "F 記録の形/config-origins.txt: missing の行の欠け": [
+  "config-changed/yes",
+  "config-changed/yes"
+ ],
+ "F 記録の形/config-origins.txt: node の行の欠け": [
+  "config-changed/yes",
+  "config-changed/yes"
+ ],
+ "F 記録の形/config-origins.txt: node の行の重複": [
+  "config-changed/yes",
+  "config-changed/yes"
+ ],
+ "F 記録の形/config-origins.txt: plan-admin が無い": [
+  "config-origin-missing/yes",
+  "config-origin-missing/yes"
+ ],
+ "F 記録の形/config-origins.txt: plan-admin の 1 つ目が相対パス": [
+  "config-changed/yes",
+  "config-changed/yes"
+ ],
+ "F 記録の形/config-origins.txt: plan-admin の 2 つ目が相対パス": [
+  "config-changed/yes",
+  "config-changed/yes"
+ ],
+ "F 記録の形/config-origins.txt: plan-admin の 2 行目": [
+  "config-changed/yes",
+  "config-changed/yes"
+ ],
+ "F 記録の形/config-origins.txt: plan-admin の列が 1 つ": [
+  "same",
+  "border"
+ ],
+ "F 記録の形/config-origins.txt: plan-root が 2,000 行": [
+  "same",
+  "border"
+ ],
+ "F 記録の形/config-origins.txt: plan-root が 2,001 行": [
+  "config-changed/yes",
+  "config-changed/yes"
+ ],
+ "F 記録の形/config-origins.txt: plan-root が無い": [
+  "config-origin-missing/yes",
+  "config-origin-missing/yes"
+ ],
+ "F 記録の形/config-origins.txt: plan-root が相対パス": [
+  "config-changed/yes",
+  "config-changed/yes"
+ ],
+ "F 記録の形/config-origins.txt: plan-root の重複": [
+  "same",
+  "border"
+ ],
+ "F 記録の形/config-origins.txt: plan-root の順の入れ替え": [
+  "same",
+  "border"
+ ],
+ "F 記録の形/config-origins.txt: フォルダ": [
+  "snapshot-digest/yes",
+  "snapshot-digest/yes"
+ ],
+ "F 記録の形/config-origins.txt: フォルダの node の行の番号が違う": [
+  "config-changed/yes",
+  "config-changed/yes"
+ ],
+ "F 記録の形/config-origins.txt: 先頭の行が古い版": [
+  "config-origin-missing/yes",
+  "config-origin-missing/yes"
+ ],
+ "F 記録の形/config-origins.txt: 先頭の行だけで改行が無い": [
+  "config-origin-missing/yes",
+  "config-origin-missing/yes"
+ ],
+ "F 記録の形/config-origins.txt: 先頭の行の後ろに空白": [
+  "config-origin-missing/yes",
+  "config-origin-missing/yes"
+ ],
+ "F 記録の形/config-origins.txt: 引用した相対の候補": [
+  "config-changed/yes",
+  "config-changed/yes"
+ ],
+ "F 記録の形/config-origins.txt: 改行の無い知らない行で終わる": [
+  "same",
+  "border"
+ ],
+ "F 記録の形/config-origins.txt: 最後の候補の後の余りの node の行": [
+  "config-changed/yes",
+  "config-changed/yes"
+ ],
+ "F 記録の形/config-origins.txt: 最後の行に改行が無い": [
+  "config-changed/yes",
+  "config-changed/yes"
+ ],
+ "F 記録の形/config-origins.txt: 末端の node の行の番号が違う": [
+  "same",
+  "border"
+ ],
+ "F 記録の形/config-origins.txt: 末端の node の行の種類が違う": [
+  "config-changed/yes",
+  "config-changed/yes"
+ ],
+ "F 記録の形/config-origins.txt: 無い": [
+  "config-origin-missing/yes",
+  "config-origin-missing/yes"
+ ],
+ "F 記録の形/config-origins.txt: 番号と中身の行が両方違う": [
+  "config-changed/yes",
+  "config-changed/yes"
+ ],
+ "F 記録の形/config-origins.txt: 知らない行": [
+  "config-changed/yes",
+  "config-changed/yes"
+ ],
+ "F 記録の形/config-origins.txt: 空": [
+  "config-origin-missing/yes",
+  "config-origin-missing/yes"
+ ],
+ "F 記録の形/config-origins.txt: 空の行": [
+  "config-changed/yes",
+  "config-changed/yes"
+ ],
+ "F 記録の形/config-origins.txt: 行の終わりが CR LF": [
+  "config-origin-missing/yes",
+  "config-origin-missing/yes"
+ ],
+ "F 記録の形/manifest.tsv のダイジェストが違う": [
+  "manifest-digest/yes",
+  "manifest-digest/yes"
+ ],
+ "F 記録の形/snapshot のダイジェストが違う": [
+  "snapshot-digest/yes",
+  "snapshot-digest/yes"
+ ],
+ "F 記録の形/snapshot のフォルダが無い": [
+  "state-missing/yes",
+  "state-missing/yes"
+ ],
+ "F 記録の形/記録のフォルダの mode が 0755": [
+  "state-missing/yes",
+  "state-missing/yes"
+ ],
+ "H 出力の故障/compare hooks の違い: stderr が closed": [
+  null,
+  "rc -13"
+ ],
+ "H 出力の故障/compare hooks の違い: stderr が dir": [
+  null,
+  "rc 1"
+ ],
+ "H 出力の故障/compare hooks の違い: stderr が file": [
+  null,
+  "hooks-changed/yes"
+ ],
+ "H 出力の故障/compare hooks の違い: stderr が full": [
+  null,
+  "rc 1"
+ ],
+ "H 出力の故障/compare hooks の違い: stderr が閉じたパイプ(SIGPIPE 無視)": [
+  null,
+  "rc 1"
+ ],
+ "H 出力の故障/compare hooks の違い: stdout が closed": [
+  null,
+  "rc -13"
+ ],
+ "H 出力の故障/compare hooks の違い: stdout が dir": [
+  null,
+  "rc 20"
+ ],
+ "H 出力の故障/compare hooks の違い: stdout が file": [
+  null,
+  "hooks-changed/yes"
+ ],
+ "H 出力の故障/compare hooks の違い: stdout が full": [
+  null,
+  "rc 20"
+ ],
+ "H 出力の故障/compare hooks の違い: stdout が閉じたパイプ(SIGPIPE 無視)": [
+  null,
+  "rc 20"
+ ],
+ "H 出力の故障/compare 使用先の違い: stderr が closed": [
+  null,
+  "config-changed/no"
+ ],
+ "H 出力の故障/compare 使用先の違い: stderr が dir": [
+  null,
+  "config-changed/no"
+ ],
+ "H 出力の故障/compare 使用先の違い: stderr が file": [
+  null,
+  "config-changed/no"
+ ],
+ "H 出力の故障/compare 使用先の違い: stderr が full": [
+  null,
+  "config-changed/no"
+ ],
+ "H 出力の故障/compare 使用先の違い: stderr が閉じたパイプ(SIGPIPE 無視)": [
+  null,
+  "config-changed/no"
+ ],
+ "H 出力の故障/compare 使用先の違い: stdout が closed": [
+  null,
+  "rc -13"
+ ],
+ "H 出力の故障/compare 使用先の違い: stdout が dir": [
+  null,
+  "rc 20"
+ ],
+ "H 出力の故障/compare 使用先の違い: stdout が file": [
+  null,
+  "config-changed/no"
+ ],
+ "H 出力の故障/compare 使用先の違い: stdout が full": [
+  null,
+  "rc 20"
+ ],
+ "H 出力の故障/compare 使用先の違い: stdout が閉じたパイプ(SIGPIPE 無視)": [
+  null,
+  "rc 20"
+ ],
+ "H 出力の故障/compare 設定の違い: stderr が closed": [
+  null,
+  "rc -13"
+ ],
+ "H 出力の故障/compare 設定の違い: stderr が dir": [
+  null,
+  "rc 1"
+ ],
+ "H 出力の故障/compare 設定の違い: stderr が file": [
+  null,
+  "config-changed/yes"
+ ],
+ "H 出力の故障/compare 設定の違い: stderr が full": [
+  null,
+  "rc 1"
+ ],
+ "H 出力の故障/compare 設定の違い: stderr が閉じたパイプ(SIGPIPE 無視)": [
+  null,
+  "rc 1"
+ ],
+ "H 出力の故障/compare 設定の違い: stdout が closed": [
+  null,
+  "rc -13"
+ ],
+ "H 出力の故障/compare 設定の違い: stdout が dir": [
+  null,
+  "rc 20"
+ ],
+ "H 出力の故障/compare 設定の違い: stdout が file": [
+  null,
+  "config-changed/yes"
+ ],
+ "H 出力の故障/compare 設定の違い: stdout が full": [
+  null,
+  "rc 20"
+ ],
+ "H 出力の故障/compare 設定の違い: stdout が閉じたパイプ(SIGPIPE 無視)": [
+  null,
+  "rc 20"
+ ],
+ "H 出力の故障/config-check 同じ: stderr が closed": [
+  "same",
+  null
+ ],
+ "H 出力の故障/config-check 同じ: stderr が dir": [
+  "same",
+  null
+ ],
+ "H 出力の故障/config-check 同じ: stderr が file": [
+  "same",
+  null
+ ],
+ "H 出力の故障/config-check 同じ: stderr が full": [
+  "same",
+  null
+ ],
+ "H 出力の故障/config-check 同じ: stderr が閉じたパイプ(SIGPIPE 無視)": [
+  "same",
+  null
+ ],
+ "H 出力の故障/config-check 同じ: stdout が closed": [
+  "rc -13",
+  null
+ ],
+ "H 出力の故障/config-check 同じ: stdout が dir": [
+  "rc 20",
+  null
+ ],
+ "H 出力の故障/config-check 同じ: stdout が file": [
+  "same",
+  null
+ ],
+ "H 出力の故障/config-check 同じ: stdout が full": [
+  "rc 20",
+  null
+ ],
+ "H 出力の故障/config-check 同じ: stdout が閉じたパイプ(SIGPIPE 無視)": [
+  "rc 20",
+  null
+ ],
+ "H 出力の故障/config-check 記録が無い: stderr が closed": [
+  "rc -13",
+  null
+ ],
+ "H 出力の故障/config-check 記録が無い: stderr が dir": [
+  "rc 1",
+  null
+ ],
+ "H 出力の故障/config-check 記録が無い: stderr が file": [
+  "config-origin-missing/yes",
+  null
+ ],
+ "H 出力の故障/config-check 記録が無い: stderr が full": [
+  "rc 1",
+  null
+ ],
+ "H 出力の故障/config-check 記録が無い: stderr が閉じたパイプ(SIGPIPE 無視)": [
+  "rc 1",
+  null
+ ],
+ "H 出力の故障/config-check 記録が無い: stdout が closed": [
+  "rc -13",
+  null
+ ],
+ "H 出力の故障/config-check 記録が無い: stdout が dir": [
+  "rc 20",
+  null
+ ],
+ "H 出力の故障/config-check 記録が無い: stdout が file": [
+  "config-origin-missing/yes",
+  null
+ ],
+ "H 出力の故障/config-check 記録が無い: stdout が full": [
+  "rc 20",
+  null
+ ],
+ "H 出力の故障/config-check 記録が無い: stdout が閉じたパイプ(SIGPIPE 無視)": [
+  "rc 20",
+  null
+ ],
+ "H 出力の故障/config-check 設定の違い: stderr が closed": [
+  "rc -13",
+  null
+ ],
+ "H 出力の故障/config-check 設定の違い: stderr が dir": [
+  "rc 1",
+  null
+ ],
+ "H 出力の故障/config-check 設定の違い: stderr が file": [
+  "config-changed/yes",
+  null
+ ],
+ "H 出力の故障/config-check 設定の違い: stderr が full": [
+  "rc 1",
+  null
+ ],
+ "H 出力の故障/config-check 設定の違い: stderr が閉じたパイプ(SIGPIPE 無視)": [
+  "rc 1",
+  null
+ ],
+ "H 出力の故障/config-check 設定の違い: stdout が closed": [
+  "rc -13",
+  null
+ ],
+ "H 出力の故障/config-check 設定の違い: stdout が dir": [
+  "rc 20",
+  null
+ ],
+ "H 出力の故障/config-check 設定の違い: stdout が file": [
+  "config-changed/yes",
+  null
+ ],
+ "H 出力の故障/config-check 設定の違い: stdout が full": [
+  "rc 20",
+  null
+ ],
+ "H 出力の故障/config-check 設定の違い: stdout が閉じたパイプ(SIGPIPE 無視)": [
+  "rc 20",
+  null
+ ],
+ "H 子の環境/CAP・RP・SP_DIR を渡す": [
+  "same",
+  "border"
+ ],
+ "H 子の環境/GIT_DIR などを渡す": [
+  "same",
+  "border"
+ ],
+ "H 子の環境/GIT_TRACE などを渡す": [
+  "same",
+  "border"
+ ],
+ "H 子の環境/LINENO と EPOCHSECONDS を渡す": [
+  "same",
+  "border"
+ ],
+ "H 子の環境/PATH を渡さない起動": [
+  "same",
+  null
+ ],
+ "H 子の環境/PWD と OLDPWD を渡す": [
+  "same",
+  "border"
+ ],
+ "H 子の環境/SHLVL=998": [
+  "same",
+  "border"
+ ],
+ "H 子の環境/呼出元が fd 3〜6 を開いた起動": [
+  "same",
+  "border"
+ ],
+ "H 子の環境/呼出元が fd 3・4・5 を開いた起動": [
+  "same",
+  "border"
+ ],
+ "H 子の環境/旧スクリプトの変数と同じ名前を全部渡す": [
+  "same",
+  "border"
+ ],
+ "H 子の環境/旧スクリプトの変数と同じ名前を全部渡す(hooks の違い)": [
+  "same",
+  "hooks-changed/yes"
+ ],
+ "H 子の環境/旧スクリプトの変数と同じ名前を全部渡す(下のリポジトリ)": [
+  "same",
+  "border"
+ ],
+ "H 子の環境/旧スクリプトの変数と同じ名前を全部渡す(使用先の違い)": [
+  "config-changed/no",
+  "config-changed/no"
+ ],
+ "H 起動の状態/BASH_COMPAT 範囲の外 99(hooks の違い)": [
+  "same",
+  "hooks-changed/yes"
+ ],
+ "H 起動の状態/BASH_COMPAT 範囲の外 99(同じ)": [
+  "same",
+  "border"
+ ],
+ "H 起動の状態/BASH_XTRACEFD abc(hooks の違い)": [
+  "same",
+  "hooks-changed/yes"
+ ],
+ "H 起動の状態/BASH_XTRACEFD abc(同じ)": [
+  "same",
+  "border"
+ ],
+ "H 起動の状態/LANG が無い(hooks の違い)": [
+  "same",
+  "hooks-changed/yes"
+ ],
+ "H 起動の状態/LANG が無い(同じ)": [
+  "same",
+  "border"
+ ],
+ "H 起動の状態/LC_ALL C(hooks の違い)": [
+  "same",
+  "hooks-changed/yes"
+ ],
+ "H 起動の状態/LC_ALL C(同じ)": [
+  "same",
+  "border"
+ ],
+ "H 起動の状態/LC_ALL xx_YY(hooks の違い)": [
+  "same",
+  "hooks-changed/yes"
+ ],
+ "H 起動の状態/LC_ALL xx_YY(同じ)": [
+  "same",
+  "border"
+ ],
+ "H 起動の状態/SHLVL ''(hooks の違い)": [
+  "same",
+  "hooks-changed/yes"
+ ],
+ "H 起動の状態/SHLVL ''(同じ)": [
+  "same",
+  "border"
+ ],
+ "H 起動の状態/SHLVL '999'(hooks の違い)": [
+  "same",
+  "hooks-changed/yes"
+ ],
+ "H 起動の状態/SHLVL '999'(同じ)": [
+  "same",
+  "border"
+ ],
+ "H 起動の状態/SHLVL 'abc'(hooks の違い)": [
+  "same",
+  "hooks-changed/yes"
+ ],
+ "H 起動の状態/SHLVL 'abc'(同じ)": [
+  "same",
+  "border"
+ ],
+ "H 起動の状態/SIGCHLD を無視した起動(hooks の違い)": [
+  "same",
+  "hooks-changed/yes"
+ ],
+ "H 起動の状態/SIGCHLD を無視した起動(同じ)": [
+  "same",
+  "border"
+ ],
+ "H 起動の状態/SIGCHLD・TERM・USR1 を止めた起動(hooks の違い)": [
+  "same",
+  "hooks-changed/yes"
+ ],
+ "H 起動の状態/SIGCHLD・TERM・USR1 を止めた起動(同じ)": [
+  "same",
+  "border"
+ ],
+ "H 起動の状態/TERM・INT・HUP を無視した起動(hooks の違い)": [
+  "same",
+  "hooks-changed/yes"
+ ],
+ "H 起動の状態/TERM・INT・HUP を無視した起動(同じ)": [
+  "same",
+  "border"
+ ],
+ "H 起動の状態/警告が 4 つ重なる(hooks の違い)": [
+  "same",
+  "hooks-changed/yes"
+ ],
+ "H 起動の状態/警告が 4 つ重なる(同じ)": [
+  "same",
+  "border"
+ ],
+ "I 予算/1 ファイル 16 MiB: compare": [
+  "border",
+  "config-changed/yes"
+ ],
+ "I 予算/1 ファイル 16 MiB: config-check": [
+  "same",
+  "config-changed/yes"
+ ],
+ "I 予算/plan-root の数 2,000: compare": [
+  "border",
+  "config-changed/yes"
+ ],
+ "I 予算/plan-root の数 2,000: config-check": [
+  "same",
+  "config-changed/yes"
+ ],
+ "I 予算/使用先の root の候補の数 2,000: compare": [
+  "border",
+  "config-changed/no"
+ ],
+ "I 予算/使用先の root の候補の数 2,000: config-check": [
+  "same",
+  "config-changed/no"
+ ],
+ "I 予算/使用先の行の数 2,000: compare": [
+  "border",
+  "config-changed/yes"
+ ],
+ "I 予算/使用先の行の数 2,000: config-check": [
+  "same",
+  "config-changed/yes"
+ ],
+ "I 予算/読む量 200 MiB(include 先の 1 つの大きさを 1 バイトずつ動かす): compare": [
+  "border",
+  "config-changed/no",
+  "config-changed/yes"
+ ],
+ "I 予算/読む量 200 MiB(include 先の 1 つの大きさを 1 バイトずつ動かす): config-check": [
+  "same",
+  "config-changed/no",
+  "config-changed/yes"
+ ],
+ "K 計画だけが変わる/HEAD が無い所に commit ができる": [
+  "same",
+  "border"
+ ],
+ "K 計画だけが変わる/HEAD が進む": [
+  "same",
+  "border"
+ ],
+ "K 計画だけが変わる/HEAD を切り離す": [
+  "same",
+  "border"
+ ],
+ "K 計画だけが変わる/onbranch の枝から離れる": [
+  "same",
+  "border"
+ ],
+ "K 計画だけが変わる/onbranch の枝へ移る(1 MiB の include 先。元のリポジトリへの git の途中で予算が尽きる)": [
+  "same",
+  "border"
+ ],
+ "K 計画だけが変わる/onbranch の枝へ移る(13 MiB の include 先。最初の git の前に予算が尽きる)": [
+  "same",
+  "border0"
+ ],
+ "K 計画だけが変わる/onbranch の枝へ移る(小さい include 先)": [
+  "same",
+  "border"
+ ]
+}

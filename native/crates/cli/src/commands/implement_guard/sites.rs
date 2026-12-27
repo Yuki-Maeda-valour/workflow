@@ -1152,6 +1152,189 @@ pub const TAKE_OUT_MARK: Site = site(
     true,
 );
 
+// ---- S3I-C: config-check・compare の照合 ----
+pub const CLEANUP_TMP_RM: Site = site(
+    "cleanup-tmp-rm",
+    300,
+    "if [ -n \"${WORK:-}\" ]; then rm -rf -- \"$WORK\"; fi",
+    true,
+);
+pub const SAT_MUL: Site = site("sat-mul", 741, "else SAT=$((a * b)); fi", false);
+pub const NEW_CONTEXT_DEPTH: Site = site(
+    "new-context-depth",
+    1220,
+    "depth=$(( ${CTX_DEPTH[$4]} + 1 ))",
+    false,
+);
+pub const CONTEXT_LOAD_FIRST: Site = site(
+    "context-load-first",
+    1307,
+    "IFS= read -r line <\"$file\"; [ \"$line\" = context-plan-v1 ]",
+    false,
+);
+pub const CONTEXT_LOAD_NUMBERS: Site = site(
+    "context-load-numbers",
+    1314,
+    "[ \"$id\" -lt 2000 ] && [ \"$depth\" -le 40 ]",
+    false,
+);
+pub const CONTEXT_LOAD_PARENT: Site = site(
+    "context-load-parent",
+    1315,
+    "[ \"$parent\" -lt \"$id\" ] || return 1",
+    false,
+);
+pub const PLAN_COSTS_ID: Site = site(
+    "plan-costs-id",
+    1339,
+    "CONFIG_GITDIR=\"${CTX_GD[$id]}\"",
+    false,
+);
+pub const PLAN_COSTS_OWNER: Site = site(
+    "plan-costs-owner",
+    1343,
+    "CONFIG_GITDIR=\"${CTX_GD[$owner]}\"",
+    false,
+);
+pub const ENV_ROW_INDIRECT: Site = site(
+    "env-row-indirect",
+    1496,
+    "if [ -n \"${!name+x}\" ]; then value=\"${!name}\"",
+    false,
+);
+/// `load_config_plan_roots` のループのリダイレクト(bash は関数の始まりの行で文を出す)。
+pub const LOAD_PLAN_ROOTS: Site = site("load-plan-roots", 926, "load_config_plan_roots() {", false);
+pub const VERIFY_ORIGINS_OPEN: Site = site(
+    "verify-origins-open",
+    1941,
+    "verify_config_origins 4<\"$record\"; return $?",
+    false,
+);
+pub const EMIT_INCOMPARABLE_CHANGE: Site = site(
+    "emit-incomparable-change",
+    2683,
+    "do printf '%s\\n' \"$c\"; done",
+    true,
+);
+pub const HOOKS_CONFIG_MISSING: Site = site(
+    "hooks-config-missing",
+    2691,
+    "echo 'ERROR [config-origin-missing]",
+    true,
+);
+/// `fs_meta_filter` のループのリダイレクト(bash は関数の始まりの行で文を出す)。
+pub const HOOKS_CONFIG_OLD: Site = site("hooks-config-old", 1999, "fs_meta_filter() {", true);
+pub const HOOKS_CONFIG_HOOKS: Site = site(
+    "hooks-config-hooks",
+    2708,
+    "echo \"ERROR [hooks-changed]",
+    true,
+);
+pub const HOOKS_CONFIG_CONFIG: Site = site(
+    "hooks-config-config",
+    2711,
+    "echo \"ERROR [config-changed]",
+    true,
+);
+pub const CONFIG_CHECK_MISSING_ECHO: Site = site(
+    "config-check-missing-echo",
+    2723,
+    "echo 'ERROR [config-origin-missing]",
+    true,
+);
+pub const CONFIG_CHECK_MISSING_PRINTF: Site = site(
+    "config-check-missing-printf",
+    2724,
+    "printf 'RESULT=incomparable\\nREASON=config-origin-missing\\nGIT_SKIPPED=yes\\n'",
+    true,
+);
+pub const CONFIG_CHECK_CHANGED_ECHO: Site = site(
+    "config-check-changed-echo",
+    2728,
+    "echo 'ERROR [config-changed]",
+    true,
+);
+pub const CONFIG_CHECK_CHANGED_PRINTF: Site = site(
+    "config-check-changed-printf",
+    2729,
+    "printf 'RESULT=incomparable\\nREASON=config-changed\\nGIT_SKIPPED=yes\\n'",
+    true,
+);
+pub const CONFIG_CHECK_CHANGED_CHANGE: Site = site(
+    "config-check-changed-change",
+    2730,
+    "printf 'CHANGE=config\\t%s\\n'",
+    true,
+);
+pub const CONFIG_CHECK_PLAN_PRINTF: Site = site(
+    "config-check-plan-printf",
+    2734,
+    "printf 'RESULT=incomparable\\nREASON=config-changed\\n'",
+    true,
+);
+pub const CONFIG_CHECK_PLAN_SKIPPED: Site = site(
+    "config-check-plan-skipped",
+    2735,
+    "then printf 'GIT_SKIPPED=yes\\n'; else printf 'GIT_SKIPPED=no\\n'; fi",
+    true,
+);
+pub const CONFIG_CHECK_PLAN_CHANGE: Site = site(
+    "config-check-plan-change",
+    2736,
+    "printf 'CHANGE=config\\t%s\\n'",
+    true,
+);
+pub const CONFIG_CHECK_SAME: Site = site(
+    "config-check-same",
+    2739,
+    "printf 'CONFIG=same\\nGIT_SKIPPED=no\\n'",
+    true,
+);
+
+pub const MODULES_SIZE_CAT: Site = site(
+    "modules-size-cat",
+    1188,
+    "size=\"$(cat \"$WORK/blob-size\")\"",
+    false,
+);
+pub const SELECT_HEAD_CAT: Site = site(
+    "select-head-cat",
+    1235,
+    "head=\"$(cat \"$WORK/context-$id-head\")\"",
+    false,
+);
+
+/// S3I-C の表の全部(単体テストが旧版の行と照らす)。
+pub const VERIFY_ALL: &[Site] = &[
+    CLEANUP_TMP_RM,
+    SAT_MUL,
+    NEW_CONTEXT_DEPTH,
+    CONTEXT_LOAD_FIRST,
+    CONTEXT_LOAD_NUMBERS,
+    CONTEXT_LOAD_PARENT,
+    PLAN_COSTS_ID,
+    PLAN_COSTS_OWNER,
+    ENV_ROW_INDIRECT,
+    LOAD_PLAN_ROOTS,
+    VERIFY_ORIGINS_OPEN,
+    EMIT_INCOMPARABLE_CHANGE,
+    HOOKS_CONFIG_MISSING,
+    HOOKS_CONFIG_OLD,
+    HOOKS_CONFIG_HOOKS,
+    HOOKS_CONFIG_CONFIG,
+    CONFIG_CHECK_MISSING_ECHO,
+    CONFIG_CHECK_MISSING_PRINTF,
+    CONFIG_CHECK_CHANGED_ECHO,
+    CONFIG_CHECK_CHANGED_PRINTF,
+    CONFIG_CHECK_CHANGED_CHANGE,
+    CONFIG_CHECK_PLAN_PRINTF,
+    CONFIG_CHECK_PLAN_SKIPPED,
+    CONFIG_CHECK_PLAN_CHANGE,
+    CONFIG_CHECK_SAME,
+    MODULES_SIZE_CAT,
+    SELECT_HEAD_CAT,
+];
+
 /// take の表の全部(単体テストが旧版の行と照らす)。
 pub const TAKE_ALL: &[Site] = &[
     DEGRADE_ECHO,
