@@ -539,7 +539,7 @@ unsafe の置き場は、次の 2 つだけです。
 ## 保護記録の形式の検査と参照の解決(R4D-3)
 
 #485 で、旧 Python の `diagnostic-state.py`・`diagnostic-paths.py`・`diagnostic-private.py` のうち、ファイルも Git も使わない部分に対応する内部部品を実装しました。
-製品 CLI の登録・help・配布・既存の呼出元は変えていません。呼出元は、後半の R4D-3b #544 の部品だけです([R4D-3b の節](#保護記録の結び付けと専用の管理領域r4d-3b))。契約は [設計のR4D-3節](../docs/design.md#保護記録の形式の検査と参照の解決r4d-3) にあります。
+製品 CLI の登録・help・配布・既存の呼出元は変えていません。呼出元は、R4D-3b #544([R4D-3b の節](#保護記録の結び付けと専用の管理領域r4d-3b))・R4D-4 #486・R4D-5 #487 の部品だけです。契約は [設計のR4D-3節](../docs/design.md#保護記録の形式の検査と参照の解決r4d-3) にあります。
 
 - `crates/cli/src/commands/diagnostic_git/state.rs`
   - `Error`: `Failure(Failure)`・`Value`(旧版の `ValueError`)・`Unicode`(`UnicodeError`)・`Os(i32)`(`OSError`)。`From<Failure>` を持ちます。
@@ -604,7 +604,7 @@ unsafe の置き場は、次の 2 つだけです。
 ## 診断の子の監督と応答の送出(R4D-2b)
 
 #541 で、旧 Python の `diagnostic-runtime.py` の `Runtime` と `diagnostic-output.py` に対応する内部部品を実装しました。
-製品 CLI の登録・help・配布・既存の呼出元は変えていません。呼出元は、R4D-3b #544 の部品だけです([R4D-3b の節](#保護記録の結び付けと専用の管理領域r4d-3b))。R4D-5 #487 でも使います。契約は [設計のR4D-2b節](../docs/design.md#診断の子の監督と応答の送出r4d-2b) にあります。
+製品 CLI の登録・help・配布・既存の呼出元は変えていません。呼出元は、R4D-3b #544([R4D-3b の節](#保護記録の結び付けと専用の管理領域r4d-3b))・R4D-4 #486・R4D-5 #487 の部品だけです。契約は [設計のR4D-2b節](../docs/design.md#診断の子の監督と応答の送出r4d-2b) にあります。
 
 - `crates/cli/src/commands/diagnostic_git/runtime.rs`
   - `Runtime::new(budget)`: 予算の停止の印を、TERM・INT・HUP の処理につなぎます。2 つ作ると、後から作った方の印だけが信号で立ちます。
@@ -634,7 +634,7 @@ unsafe の置き場は、次の 2 つだけです。
 ## 保護記録の結び付けと専用の管理領域(R4D-3b)
 
 #544 で、旧 Python の `diagnostic-state.py` の `State` と `diagnostic-private.py` の `Private` の残りに対応する内部部品を実装しました。R4D-3 の部品と同じファイルに足しています。
-製品 CLI の登録・help・配布・既存の呼出元は変えていません。呼出元はまだありません(R4D-4 #486 と R4D-5 #487 で使います)。契約は [設計のR4D-3b節](../docs/design.md#保護記録の結び付けと専用の管理領域r4d-3b) にあります。
+製品 CLI の登録・help・配布・既存の呼出元は変えていません。呼出元は、R4D-4 #486 と R4D-5 #487 の部品だけです。契約は [設計のR4D-3b節](../docs/design.md#保護記録の結び付けと専用の管理領域r4d-3b) にあります。
 
 - `crates/cli/src/commands/diagnostic_git/state.rs`
   - `State::new(state, cwd, manifest_sha256, snapshot_sha256, context_id, &mut Runtime)`: 保護記録を読み、確認用の値・形式・実物の順に確かめます。
@@ -662,6 +662,68 @@ unsafe の置き場は、次の 2 つだけです。
 ```
 
 比較は、Python 3.10 系・root 以外・C コンパイラ `cc`・bash 4.0 以上・git 2.45 以上を使います。Mac では GNU の `stat`・`find`・`grep` も使います。`requirements-dev.txt` の依存は要りません。
+
+## 除外の計画(R4D-4)
+
+#486 で、旧 Python の `diagnostic-plan.py`・`diagnostic-git.py`(引数の解析と操作の検査)・`diagnostic-paths.py`(式の変換と検査)・`secret-profiles.py`(機密指定の読み取り)に対応する内部部品を実装しました。
+製品 CLI の登録・help・配布・既存の呼出元は変えていません。呼出元は、R4D-5 #487 の部品だけです。契約は [設計のR4D-4節](../docs/design.md#除外の計画r4d-4) にあります。
+
+- `crates/cli/src/commands/diagnostic_git/args.rs`
+  - `parse(argv)`: `plan`・`extend-plan`・`run` の引数を読みます。`argv` はコマンド名を除いた生のバイトです。
+  - `Stop`: この単位の失敗です。`Failure`・`Os`・`Value`・`Unicode` のほかに、旧版の `internal` に当たる `Internal` があります。
+- `crates/cli/src/commands/diagnostic_git/request.rs`
+  - `options(&Operation)`・`validate_options(…)`・`resolve(…)`・`validate_request(…)`: 操作の指定を作り、確かめ、REV を object の名前にします。
+  - `same(left, right)`: 旧版の `==` と同じ決まりで、JSON の値を比べます。
+- `crates/cli/src/commands/diagnostic_git/profile.rs`
+  - `current(…)`・`from_ref(…)`: 今のファイルと、commit の中の機密指定を読みます。`patterns(raw)` は、中身から指定の並びを取り出します。
+- `crates/cli/src/commands/diagnostic_git/matcher.rs`
+  - `Matcher::new(&mut Runtime, &State, Plan)`: 計画の全部の式を `grep` で確かめます。先に `Runtime::check_runtime()` で一時フォルダと `grep` を決めておいてください。
+  - `matches(…)` は、式に当たる名前を返します。`glob_ere(glob)` は、glob を ERE に直します。
+- `crates/cli/src/commands/diagnostic_git/plan.rs`
+  - `load(…, depth)`: 計画を読みます。`depth` は、旧版で同じ関数を呼ぶ所のフレームの深さです。
+  - `prepare_initial(…)`・`extend(…)`: 最初の計画を作り、出典を足して操作を準備します。context ごとの `Private` は `Privates` が 1 回だけ作ります。
+  - `publish(&mut Runtime, &State, &Matcher, out)`: 計画を、新しい 0600 のファイルに書きます。`Matcher` を通っていない計画は渡せません。
+  - `verify_prepared(…)`: 観測の直前に、指紋を今の実物と照らします。
+  - `created_response(…)`・`extended_response(…)`: 応答の値です。送るのは呼び出し側です。
+- `crates/platform/src/diagnostic_process.rs` に、開いたフォルダの中へ 0600 で排他に作る `create_new_at(dir, name)` と、`fchmod`・`fsync` を足しました。新しい `unsafe` はありません。
+
+単体検査は、5 つの部品が `diagnostic_runtime` で、`diagnostic_process` が `dev-workflow-platform` で流れます。
+`tests/diagnostic_plan.rs` は `harness = false` なので、単体検査は流れません。
+
+必須の比較は [テストの手順](../docs/testing.md#r4d-4-の除外の計画の比較) に従ってください。比較は `--r4d4-compare` を付けたときだけ流れます。
+
+```sh
+(cd native && R4D4_PYTHON=<python の絶対パス> cargo test --locked -p dev-workflow-cli --test diagnostic_plan -- --r4d4-compare)
+```
+
+比較は、R4D-3b と同じ道具と、`requirements-dev.txt` の依存(PyYAML 6.0.3)を使います。
+
+## 診断の観測と入口(R4D-5)
+
+#487 で、旧 Python の `diagnostic-views.py`・`diagnostic-paths.py`(除外の判定)・`diagnostic-git.py`(入口)に対応する内部部品を実装しました。
+製品 CLI の登録・help・配布は変えていません。入口の呼出元は、検査の実行物だけです。契約は [設計のR4D-5節](../docs/design.md#診断の観測と入口r4d-5) にあります。
+
+- `crates/cli/src/commands/diagnostic_git/selection.rs`
+  - `excluded(&mut Matcher, &mut Runtime, &[Vec<u8>])`: 除外に当たる名前だけを返します。
+  - `scope(…)`: 頼まれた範囲を応答の形にします。除外に当たる名前は `null` にします。
+  - `selected(path, &Scopes)`: 名前が、頼まれた範囲に入るかを返します。
+- `crates/cli/src/commands/diagnostic_git/views.rs`
+  - `verify(…)`: 準備した計画の指紋と操作を、今の実物と照らします。値(`Verified`)は、ここでしか作れません。
+  - `observe(…, &Verified)`: 7 つの操作のどれかを観測し、応答の `data` と警告を返します。
+- `crates/cli/src/commands/diagnostic_git/entry.rs`
+  - `run(argv, writer)`: 診断を 1 回行い、応答を送って、終了値を返します。
+  - `argv` は、コマンド名を除いた生のバイトです。`writer` は、書く役の子を起動する引数の列です。自分自身のパスと、`output::run` を呼ぶ名前を渡します。
+  - ほかのスレッドが無い時に、1 つのプロセスで 1 回だけ呼びます。
+
+単体検査は `diagnostic_runtime` で流れます。`tests/diagnostic_views.rs` は `harness = false` なので、単体検査は流れません。
+
+必須の比較は [テストの手順](../docs/testing.md#r4d-5-の観測と入口の比較) に従ってください。比較は `--r4d5-compare` を付けたときだけ流れます。
+
+```sh
+(cd native && R4D5_PYTHON=<python の絶対パス> cargo test --locked -p dev-workflow-cli --test diagnostic_views -- --r4d5-compare)
+```
+
+比較は、R4D-4 と同じ道具と依存を使います。Linux では `strace` も使います。
 
 ## 保護記録の探索・reviewsの配置・内蔵のGit読取り(R4G)
 
