@@ -923,6 +923,41 @@ python3 -B native/ci/build.py r4j --platform linux-x86_64
 - `distribution` の `needs` には足しません(R4U・R4D-1 と同じ)。`check_workflow.py` は、操作の名前(`r4j`)・必須のジョブ・上限 30 分・比較の前の Python 3.10.11 を、既存の行を書き換えない r4j だけの行で確かめます(`test_native_ci.py` の `R4JConnectionTests`)。
 
 
+## R4Kの必須比較と検査用実行物
+
+#588 の `implementer-choice.py`(実装の担当の選択の保存)の移植は未登録・未配布です。検査専用の入口は `implementer_choice_contract`(cargo の example)で、製品の CLI には登録しません。
+
+- 契約は [設計のR4K節](../../docs/design.md#実装の担当の選択の保存r4k)、APIは [native/README.md](../README.md#実装の担当の選択の保存r4k)、手順と件数は [testing.md](../../docs/testing.md#r4kの比較)にあります。
+
+```bash
+python3 -B native/ci/build.py r4k --platform linux-x86_64
+python3 -B native/ci/build.py r4k-universal --platform macos-arm64
+```
+
+| ファイル | 役割 |
+|---|---|
+| `check_implementer_choice.py` | 比較器。旧版とRustを同じ入力で流して比べます |
+| `test_implementer_choice.py` | 比較器の自己検査。比較器が、比較の前に自分で流します |
+| `implementer_choice_mutations.py` | わざと壊したコピーを、比較器が不合格にすることの確かめ。CIでは流しません |
+| `implementer_choice_fixtures/cases.py`・`cases.json` | 件の一覧と、旧版から作った固定期待 |
+| `implementer_choice_fixtures/legacy_hooks.py`・`launch.py` | 旧版へ差し込みを当てる起動器と、標準入出力・信号・上限を整える補助 |
+| `implementer_choice_fixtures/recorder.c`・`fake_grep.py` | 起動した道具の記録係と、Macで使う代わりの `grep` |
+
+- 比較は `build`・`verify-universal` に入れず、必須の 2 つのジョブで流します(2026-11-12 12:59 の決定)。`build` に足したのは、`implementer_choice_contract` のビルドと単体検査だけです。
+  - 単体検査は、取り込んだ部品の検査を外して流します。外す名前は、`build.py` の `R4K_IMPORTED_SKIPS` の 2 つ(`environment_guard::`・`diff_snapshot::`)です。
+  - `r4k`: `build` の後の 4 機種です。2 回のビルドが同じことを `cmp` で確かめてから、1 回目の 1 本で比べます(#516)。
+  - `r4k-universal`: `combine` の後の Mac 2 機種です。署名と、CPU が `arm64 x86_64` であることを確かめてから比べます。
+- 旧版は、`actions/setup-python` の 3.10.11 と、`build.py prepare` が入れる PyYAML 6.0.3 で動かします。版が違えば、比較器が止まります。
+- Linux では、bash 5.2.21(Ubuntu 24.04 の版)が必要です(2026-11-12 00:35 の決定)。違う版では、ほかに違いが無くても、全件の比較は不合格で終わります。
+- ジョブの上限は、どちらも 15 分です(`check_workflow.py` の `R4K_TIMEOUTS`)。式は、比較の上限 8 分(`build.py` の `R4K_TIMEOUT`)× 1 回 + 準備 5 分(`R4K_PREPARE_MINUTES`)+ 余り 2 分(`R4K_SPARE_MINUTES`)です。
+  - 比較の時間は、Intel の Mac(`macos-15-intel`)で約 245 秒でした(2026-12-27。期待を直す前の版の 1 回)。Apple の Mac と、ジョブの全体の時間は未確認です。
+  - 実測の後に、最も長いジョブの 2 倍を 5 分単位に切り上げた値へ直します。
+- Mac では、`secret-set` の件を固定期待と比べます。bash 4.0 以上と GNU の `grep` が無いためです。どの件でも、置き場が流す前と同じことと、残った道具が旧版の数(固定期待の `left`)以下であることも確かめます。元からある `grep` の件(`tools-mac-system-grep`)は、本物の Mac では流した件に数えます。流さない件と理由は [testing.md](../../docs/testing.md#macで流さない件r4k) にあります。
+- `mac-tools` の成果物は使いません(#569 の道具を待つと、ジョブの始まりが遅くなるため)。
+- `distribution` の `needs` には足しません。必須のジョブの一覧(`REQUIRED_NATIVE_JOBS`)には、`r4j` のすぐ後ろに足しました。ジョブが無いと `check_workflow.py` が失敗します。
+- `check_workflow.py` は、操作の名前・上限・比較の前の Python 3.10.11・機種・`needs` を確かめます。`test_native_ci.py` の `R4KConnectionTests` は、`build.py` の流れと、これらの検査が壊れた形を拒むことを確かめます。
+- `implementer_choice_contract` は配布物に入れません。
+
 ## R4Qの必須比較と検査用実行物
 
 #494の品質の実行の子の監督(旧`check-process.py`と`loop-supervisor.py`)は未登録・未配布です。検査用の入口は、テストの実行物`r4q`(`crates/cli/tests/r4q.rs`。`harness = false`)で、製品のCLIには登録しません。
