@@ -136,6 +136,9 @@ pub fn run(shell: &mut Shell, context: &Context) -> Flow<Vec<u8>> {
         candidates.extend_from_slice(candidate);
         shell.world.extra.set("HOST_CANDIDATES", &candidates);
         if candidate == runner || candidate == effective || candidate == base {
+            // 917〜925 行の `while … done <<EOF` の中なので、後始末の `rm` の標準入力は、bash がヒアドキュメントに使う
+            // パイプになる(`rm` は読まない。作れなければ、起動時の標準入力のまま)。
+            shell.loop_stdin = std::io::pipe().ok().map(|(reader, _)| reader);
             return Err(shell.die(
                 4,
                 "self-host",

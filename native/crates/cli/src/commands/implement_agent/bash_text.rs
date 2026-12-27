@@ -1458,15 +1458,27 @@ mod tests {
     #[cfg(target_os = "macos")]
     #[test]
     fn mac_codesets_are_read_from_the_installed_locales() {
-        for (variable, value, want) in [
-            ("X", "", BashCodeset::Utf8),
-            ("LANG", "en_US", BashCodeset::Utf8),
-            ("LC_ALL", "ja_JP", BashCodeset::Utf8),
-            ("LC_ALL", "C", BashCodeset::Ascii),
-            ("LC_ALL", "la_LN.ISO8859-1", BashCodeset::Iso8859(1)),
+        for (row, want) in [
+            ("X=", BashCodeset::Utf8),
+            ("LANG=en_US", BashCodeset::Utf8),
+            ("LC_ALL=ja_JP", BashCodeset::Utf8),
+            ("LC_ALL=C", BashCodeset::Ascii),
+            ("LC_ALL=xx_YY", BashCodeset::Utf8),
+            ("LC_ALL=en_US", BashCodeset::Utf8),
+            ("LC_ALL=la_LN.ISO8859-1", BashCodeset::Iso8859(1)),
+            ("LC_CTYPE=UTF-8", BashCodeset::Utf8),
+            ("LC_CTYPE=C.utf8 LANG=C", BashCodeset::Ascii),
+            ("LANG=POSIX", BashCodeset::Ascii),
+            ("LANG=xx_YY", BashCodeset::Utf8),
+            ("LANG=ja_JP", BashCodeset::Utf8),
         ] {
-            let text = BashText::from_env(&env(&[(variable, value.as_bytes())])).unwrap();
-            assert_eq!(text.codeset(), want, "{variable}={value}");
+            let pairs: Vec<(&str, &[u8])> = row
+                .split(' ')
+                .filter_map(|pair| pair.split_once('='))
+                .map(|(name, value)| (name, value.as_bytes()))
+                .collect();
+            let text = BashText::from_env(&env(&pairs)).unwrap();
+            assert_eq!(text.codeset(), want, "{row}");
         }
         // 小文字の名前は、大文字と小文字を区別しない置き場でだけ見つかる。見つかれば UTF-8。
         for (variable, value, found) in [

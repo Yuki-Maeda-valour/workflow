@@ -4880,7 +4880,7 @@ class ImplementAgentConnectionTests(TempCase):
         with mock.patch.object(build, "target_config", return_value=("test-target", None)) as config, \
                 mock.patch.object(build, "extract_build", return_value=(received, {})) as extract, \
                 mock.patch.object(build, "extract_universal", return_value=(received, {})) as universal, \
-                mock.patch.object(build, "implement_agent_missing", side_effect=lambda: next(answers, [])), \
+                mock.patch.object(build, "implement_agent_missing", side_effect=lambda french=True: next(answers, [])), \
                 mock.patch.object(build, "stream_command", side_effect=self.fake_stream(calls, last=last,
                                                                                        fail=kwargs.get("fail"))), \
                 mock.patch.object(build, "run", side_effect=self.fake_run(calls, **kwargs)):
@@ -4961,7 +4961,8 @@ class ImplementAgentConnectionTests(TempCase):
         self.call(build.implement_agent, "linux-x86_64", calls, missing=["strace"])
         self.assertIn(["sudo", "apt-get", "install", "-y", *build.IMPLEMENT_AGENT_LINUX_PACKAGES], calls)
         self.assertEqual(build.IMPLEMENT_AGENT_LINUX_PACKAGES,
-                         ("locales", "language-pack-ja", "language-pack-ja-base", "strace", "tzdata", "tzdata-legacy"))
+                         ("locales", "language-pack-ja", "language-pack-ja-base", "strace", "tzdata", "tzdata-legacy",
+                          "language-pack-fr", "language-pack-fr-base"))
         calls = []
         self.call(build.implement_agent, "linux-arm64", calls)
         self.assertFalse([call for call in calls if call[:1] == ["sudo"]])
@@ -4979,13 +4980,26 @@ class ImplementAgentConnectionTests(TempCase):
         # R4X-2: 時刻帯のデータ(tzdata・tzdata-legacy)が無ければ、足りないものに数えて包みを入れる。
         missing_zone = "/usr/share/zoneinfo/right/Asia/Tokyo"
         with mock.patch.object(build.shutil, "which", return_value="/usr/bin/x"), \
-                mock.patch.object(build.subprocess, "run", return_value=mock.Mock(stdout=b"ja_JP.utf8\n")), \
+                mock.patch.object(build.subprocess, "run", return_value=mock.Mock(stdout=b"fr_FR.utf8\nja_JP.utf8\n")), \
                 mock.patch.object(build.Path, "is_file", autospec=True, side_effect=lambda path: str(path) != missing_zone):
             self.assertEqual(build.implement_agent_missing(), ["tzdata-legacy の時刻帯のデータ right/Asia/Tokyo"])
         with mock.patch.object(build.shutil, "which", return_value="/usr/bin/x"), \
-                mock.patch.object(build.subprocess, "run", return_value=mock.Mock(stdout=b"ja_JP.utf8\n")), \
+                mock.patch.object(build.subprocess, "run", return_value=mock.Mock(stdout=b"fr_FR.utf8\nja_JP.utf8\n")), \
                 mock.patch.object(build.Path, "is_file", autospec=True, return_value=True):
             self.assertEqual(build.implement_agent_missing(), [])
+
+    def test_missing_french_data_is_reported_only_for_this_comparison(self):
+        # 群「文字コード」が使う fr の 3 つ。R4X-4 の比較では求めない。
+        langpack = "/usr/share/locale-langpack/"
+        for absent, want in ((langpack + "fr/LC_MESSAGES/coreutils.mo", "coreutils のフランス語の翻訳ファイル"),
+                             (langpack + "fr/LC_MESSAGES/libc.mo", "libc のフランス語の翻訳ファイル"), (None, "fr_FR.UTF-8 の locale")):
+            listed = b"ja_JP.utf8\n" if absent is None else b"fr_FR.utf8\nja_JP.utf8\n"
+            with self.subTest(want), mock.patch.object(build.shutil, "which", return_value="/usr/bin/x"), \
+                    mock.patch.object(build.subprocess, "run", return_value=mock.Mock(stdout=listed)), \
+                    mock.patch.object(build.Path, "is_file", autospec=True,
+                                      side_effect=lambda path, absent=absent: str(path) != absent and "/share/locale/" not in str(path)):
+                self.assertEqual(build.implement_agent_missing(), [want])
+                self.assertEqual(build.implement_agent_missing(french=False), [])
 
     def test_comparison_and_cmp_failures_are_fatal(self):
         for name in ("linux-x86_64", "macos-arm64"):
@@ -5139,7 +5153,7 @@ class ReviewAgentConnectionTests(TempCase):
         with mock.patch.object(build, "target_config", return_value=("test-target", None)), \
                 mock.patch.object(build, "extract_build", return_value=(self.received, {})), \
                 mock.patch.object(build, "extract_universal", return_value=(self.received, {})), \
-                mock.patch.object(build, "implement_agent_missing", side_effect=lambda: next(answers, [])), \
+                mock.patch.object(build, "implement_agent_missing", side_effect=lambda french=True: next(answers, [])), \
                 mock.patch.object(build, "R4G_USERNS_RESTRICT", flag), \
                 mock.patch.object(build.time, "monotonic", side_effect=lambda: clock[0]), \
                 mock.patch.object(build, "stream_command", side_effect=stream), \
@@ -5232,7 +5246,9 @@ class ReviewAgentConnectionTests(TempCase):
 
     def test_linux_preparation_is_the_r4x1_one_and_allows_user_namespaces(self):
         allow = ["sudo", "sysctl", "-w", "kernel.apparmor_restrict_unprivileged_userns=0"]
-        install = ["sudo", "apt-get", "install", "-y", *build.IMPLEMENT_AGENT_LINUX_PACKAGES]
+        install = ["sudo", "apt-get", "install", "-y", *build.REVIEW_AGENT_LINUX_PACKAGES]
+        self.assertEqual(set(build.IMPLEMENT_AGENT_LINUX_PACKAGES) - set(build.REVIEW_AGENT_LINUX_PACKAGES),
+                         {"language-pack-fr", "language-pack-fr-base"})
         calls = self.call(build.review_agent, "linux-x86_64", missing=["strace"], restrict="1\n")
         self.assertEqual(calls[:3], [["sudo", "apt-get", "update"], install, allow])
         for name, restrict in (("linux-arm64", "0\n"), ("macos-arm64", "1\n")):

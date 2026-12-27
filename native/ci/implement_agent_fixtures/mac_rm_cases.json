@@ -1,0 +1,1134 @@
+{
+ "about": "Mac \u306e\u6a19\u6e96\u306e rm \u304c\u3001umask \u3067\u8aad\u3081\u306a\u3044\u7a7a\u306e\u4e00\u6642\u30d5\u30a9\u30eb\u30c0\u3092\u6d88\u305b\u306a\u3044\u4ef6\u306e\u3001\u65e7\u7248\u3060\u3051\u306e\u5dee(2026-12-27 \u306e Mac 2 \u6a5f\u7a2e\u306e\u5b9f\u6e2c\u304b\u3089\u4f5c\u308b\u3002LC_ALL=C \u306f 12 \u4ef6\u3001\u307b\u304b\u306e 8 \u901a\u308a\u306f 4 \u4ef6\u305a\u3064\u3092\u6e2c\u3063\u305f\u3002\u6b8b\u308a\u306f\u6c7a\u5b9a\u3057\u305f\u6271\u3044\u3067\u3001\u5916\u308c\u305f\u3089\u4e0d\u5408\u683c)\u3002stderr \u3068 log \u306f\u65e7\u7248\u306e\u672b\u5c3e\u306b\u3060\u3051\u5728\u308b\u6587\u3001folder \u306f\u65e7\u7248\u3060\u3051\u306b\u6b8b\u308b\u30d5\u30a9\u30eb\u30c0\u3001warnings \u306f Rust \u3060\u3051\u304c\u51fa\u3059 LC_ALL=C/C \u306e\u8b66\u544a\u306e\u884c(null \u306f\u8d77\u52d5\u6642)",
+ "environments": {
+  "LC_ALL=C": {
+   "LC_ALL": "C"
+  },
+  "LC_ALL=C/C": {
+   "LC_ALL": "C/C"
+  },
+  "LANG=xx_YY": {
+   "LANG": "xx_YY"
+  },
+  "LC_ALL=xx_YY": {
+   "LC_ALL": "xx_YY"
+  },
+  "\u5909\u6570\u306a\u3057": {},
+  "LANG=en_US.UTF-8": {
+   "LANG": "en_US.UTF-8"
+  },
+  "LANG=ja_JP.UTF-8": {
+   "LANG": "ja_JP.UTF-8"
+  },
+  "LC_ALL=en_US.UTF-8": {
+   "LC_ALL": "en_US.UTF-8"
+  },
+  "LC_CTYPE=UTF-8": {
+   "LC_CTYPE": "UTF-8"
+  }
+ },
+ "cases": {
+  "\u4fdd\u8b77\u9818\u57df/umask[777]": {
+   "LC_ALL=C": {
+    "old": 1,
+    "rust": 2,
+    "stderr": "rm: @ROOT@/home/.local/state/dev-workflow/implement-<state>: Permission denied\n",
+    "folder": "home/.local/state/dev-workflow/implement-<state>",
+    "mode": 0,
+    "log": null,
+    "warnings": []
+   },
+   "LC_ALL=C/C": {
+    "old": 1,
+    "rust": 2,
+    "stderr": "rm: @ROOT@/home/.local/state/dev-workflow/implement-<state>: Permission denied\n",
+    "folder": "home/.local/state/dev-workflow/implement-<state>",
+    "mode": 0,
+    "log": null,
+    "warnings": [
+     null,
+     354
+    ]
+   },
+   "LANG=xx_YY": {
+    "old": 1,
+    "rust": 2,
+    "stderr": "rm: @ROOT@/home/.local/state/dev-workflow/implement-<state>: Permission denied\n",
+    "folder": "home/.local/state/dev-workflow/implement-<state>",
+    "mode": 0,
+    "log": null,
+    "warnings": []
+   },
+   "LC_ALL=xx_YY": {
+    "old": 1,
+    "rust": 2,
+    "stderr": "rm: @ROOT@/home/.local/state/dev-workflow/implement-<state>: Permission denied\n",
+    "folder": "home/.local/state/dev-workflow/implement-<state>",
+    "mode": 0,
+    "log": null,
+    "warnings": []
+   },
+   "\u5909\u6570\u306a\u3057": {
+    "old": 1,
+    "rust": 2,
+    "stderr": "rm: @ROOT@/home/.local/state/dev-workflow/implement-<state>: Permission denied\n",
+    "folder": "home/.local/state/dev-workflow/implement-<state>",
+    "mode": 0,
+    "log": null,
+    "warnings": []
+   },
+   "LANG=en_US.UTF-8": {
+    "old": 1,
+    "rust": 2,
+    "stderr": "rm: @ROOT@/home/.local/state/dev-workflow/implement-<state>: Permission denied\n",
+    "folder": "home/.local/state/dev-workflow/implement-<state>",
+    "mode": 0,
+    "log": null,
+    "warnings": []
+   },
+   "LANG=ja_JP.UTF-8": {
+    "old": 1,
+    "rust": 2,
+    "stderr": "rm: @ROOT@/home/.local/state/dev-workflow/implement-<state>: Permission denied\n",
+    "folder": "home/.local/state/dev-workflow/implement-<state>",
+    "mode": 0,
+    "log": null,
+    "warnings": []
+   },
+   "LC_ALL=en_US.UTF-8": {
+    "old": 1,
+    "rust": 2,
+    "stderr": "rm: @ROOT@/home/.local/state/dev-workflow/implement-<state>: Permission denied\n",
+    "folder": "home/.local/state/dev-workflow/implement-<state>",
+    "mode": 0,
+    "log": null,
+    "warnings": []
+   },
+   "LC_CTYPE=UTF-8": {
+    "old": 1,
+    "rust": 2,
+    "stderr": "rm: @ROOT@/home/.local/state/dev-workflow/implement-<state>: Permission denied\n",
+    "folder": "home/.local/state/dev-workflow/implement-<state>",
+    "mode": 0,
+    "log": null,
+    "warnings": []
+   }
+  },
+  "\u4fdd\u8b77\u9818\u57df/umask[777]-XDG": {
+   "LC_ALL=C": {
+    "old": 1,
+    "rust": 2,
+    "stderr": "rm: @ROOT@/a/b/c/dev-workflow/implement-<state>: Permission denied\n",
+    "folder": "a/b/c/dev-workflow/implement-<state>",
+    "mode": 0,
+    "log": null,
+    "warnings": []
+   },
+   "LC_ALL=C/C": {
+    "old": 1,
+    "rust": 2,
+    "stderr": "rm: @ROOT@/a/b/c/dev-workflow/implement-<state>: Permission denied\n",
+    "folder": "a/b/c/dev-workflow/implement-<state>",
+    "mode": 0,
+    "log": null,
+    "warnings": [
+     null,
+     354
+    ]
+   },
+   "LANG=xx_YY": {
+    "old": 1,
+    "rust": 2,
+    "stderr": "rm: @ROOT@/a/b/c/dev-workflow/implement-<state>: Permission denied\n",
+    "folder": "a/b/c/dev-workflow/implement-<state>",
+    "mode": 0,
+    "log": null,
+    "warnings": []
+   },
+   "LC_ALL=xx_YY": {
+    "old": 1,
+    "rust": 2,
+    "stderr": "rm: @ROOT@/a/b/c/dev-workflow/implement-<state>: Permission denied\n",
+    "folder": "a/b/c/dev-workflow/implement-<state>",
+    "mode": 0,
+    "log": null,
+    "warnings": []
+   },
+   "\u5909\u6570\u306a\u3057": {
+    "old": 1,
+    "rust": 2,
+    "stderr": "rm: @ROOT@/a/b/c/dev-workflow/implement-<state>: Permission denied\n",
+    "folder": "a/b/c/dev-workflow/implement-<state>",
+    "mode": 0,
+    "log": null,
+    "warnings": []
+   },
+   "LANG=en_US.UTF-8": {
+    "old": 1,
+    "rust": 2,
+    "stderr": "rm: @ROOT@/a/b/c/dev-workflow/implement-<state>: Permission denied\n",
+    "folder": "a/b/c/dev-workflow/implement-<state>",
+    "mode": 0,
+    "log": null,
+    "warnings": []
+   },
+   "LANG=ja_JP.UTF-8": {
+    "old": 1,
+    "rust": 2,
+    "stderr": "rm: @ROOT@/a/b/c/dev-workflow/implement-<state>: Permission denied\n",
+    "folder": "a/b/c/dev-workflow/implement-<state>",
+    "mode": 0,
+    "log": null,
+    "warnings": []
+   },
+   "LC_ALL=en_US.UTF-8": {
+    "old": 1,
+    "rust": 2,
+    "stderr": "rm: @ROOT@/a/b/c/dev-workflow/implement-<state>: Permission denied\n",
+    "folder": "a/b/c/dev-workflow/implement-<state>",
+    "mode": 0,
+    "log": null,
+    "warnings": []
+   },
+   "LC_CTYPE=UTF-8": {
+    "old": 1,
+    "rust": 2,
+    "stderr": "rm: @ROOT@/a/b/c/dev-workflow/implement-<state>: Permission denied\n",
+    "folder": "a/b/c/dev-workflow/implement-<state>",
+    "mode": 0,
+    "log": null,
+    "warnings": []
+   }
+  },
+  "\u4fdd\u8b77\u9818\u57df/umask[777]-\u7f6e\u304d\u5834\u3042\u308a": {
+   "LC_ALL=C": {
+    "old": 20,
+    "rust": 0,
+    "stderr": "rm: @ROOT@/home/.local/state/dev-workflow/implement-<state>: Permission denied\nERROR [internal] \u4e88\u671f\u3057\u306a\u3044\u5931\u6557(\u7d42\u4e86\u30b3\u30fc\u30c9 1\u30fb\u884c 150)\n",
+    "folder": "home/.local/state/dev-workflow/implement-<state>",
+    "mode": 0,
+    "log": [
+     "work/.claude/reviews/implementer-codex-iter1.md",
+     "\n**\u7d50\u679c**: ERROR [internal] \u4e88\u671f\u3057\u306a\u3044\u5931\u6557(\u7d42\u4e86\u30b3\u30fc\u30c9 1\u30fb\u884c 150)\n"
+    ],
+    "warnings": []
+   },
+   "LC_ALL=C/C": {
+    "old": 20,
+    "rust": 0,
+    "stderr": "rm: @ROOT@/home/.local/state/dev-workflow/implement-<state>: Permission denied\nERROR [internal] \u4e88\u671f\u3057\u306a\u3044\u5931\u6557(\u7d42\u4e86\u30b3\u30fc\u30c9 1\u30fb\u884c 150)\n",
+    "folder": "home/.local/state/dev-workflow/implement-<state>",
+    "mode": 0,
+    "log": [
+     "work/.claude/reviews/implementer-codex-iter1.md",
+     "\n**\u7d50\u679c**: ERROR [internal] \u4e88\u671f\u3057\u306a\u3044\u5931\u6557(\u7d42\u4e86\u30b3\u30fc\u30c9 1\u30fb\u884c 150)\n"
+    ],
+    "warnings": [
+     null,
+     354,
+     260,
+     263
+    ]
+   },
+   "LANG=xx_YY": {
+    "old": 20,
+    "rust": 0,
+    "stderr": "rm: @ROOT@/home/.local/state/dev-workflow/implement-<state>: Permission denied\nERROR [internal] \u4e88\u671f\u3057\u306a\u3044\u5931\u6557(\u7d42\u4e86\u30b3\u30fc\u30c9 1\u30fb\u884c 150)\n",
+    "folder": "home/.local/state/dev-workflow/implement-<state>",
+    "mode": 0,
+    "log": [
+     "work/.claude/reviews/implementer-codex-iter1.md",
+     "\n**\u7d50\u679c**: ERROR [internal] \u4e88\u671f\u3057\u306a\u3044\u5931\u6557(\u7d42\u4e86\u30b3\u30fc\u30c9 1\u30fb\u884c 150)\n"
+    ],
+    "warnings": []
+   },
+   "LC_ALL=xx_YY": {
+    "old": 20,
+    "rust": 0,
+    "stderr": "rm: @ROOT@/home/.local/state/dev-workflow/implement-<state>: Permission denied\nERROR [internal] \u4e88\u671f\u3057\u306a\u3044\u5931\u6557(\u7d42\u4e86\u30b3\u30fc\u30c9 1\u30fb\u884c 150)\n",
+    "folder": "home/.local/state/dev-workflow/implement-<state>",
+    "mode": 0,
+    "log": [
+     "work/.claude/reviews/implementer-codex-iter1.md",
+     "\n**\u7d50\u679c**: ERROR [internal] \u4e88\u671f\u3057\u306a\u3044\u5931\u6557(\u7d42\u4e86\u30b3\u30fc\u30c9 1\u30fb\u884c 150)\n"
+    ],
+    "warnings": []
+   },
+   "\u5909\u6570\u306a\u3057": {
+    "old": 1,
+    "rust": 0,
+    "stderr": "rm: @ROOT@/home/.local/state/dev-workflow/implement-<state>: Permission denied\n@OLD@: line 290: oe_code\udce3: unbound variable\n",
+    "folder": "home/.local/state/dev-workflow/implement-<state>",
+    "mode": 0,
+    "log": null,
+    "warnings": []
+   },
+   "LANG=en_US.UTF-8": {
+    "old": 1,
+    "rust": 0,
+    "stderr": "rm: @ROOT@/home/.local/state/dev-workflow/implement-<state>: Permission denied\n@OLD@: line 290: oe_code\udce3: unbound variable\n",
+    "folder": "home/.local/state/dev-workflow/implement-<state>",
+    "mode": 0,
+    "log": null,
+    "warnings": []
+   },
+   "LANG=ja_JP.UTF-8": {
+    "old": 1,
+    "rust": 0,
+    "stderr": "rm: @ROOT@/home/.local/state/dev-workflow/implement-<state>: Permission denied\n@OLD@: line 290: oe_code\udce3: unbound variable\n",
+    "folder": "home/.local/state/dev-workflow/implement-<state>",
+    "mode": 0,
+    "log": null,
+    "warnings": []
+   },
+   "LC_ALL=en_US.UTF-8": {
+    "old": 1,
+    "rust": 0,
+    "stderr": "rm: @ROOT@/home/.local/state/dev-workflow/implement-<state>: Permission denied\n@OLD@: line 290: oe_code\udce3: unbound variable\n",
+    "folder": "home/.local/state/dev-workflow/implement-<state>",
+    "mode": 0,
+    "log": null,
+    "warnings": []
+   },
+   "LC_CTYPE=UTF-8": {
+    "old": 1,
+    "rust": 0,
+    "stderr": "rm: @ROOT@/home/.local/state/dev-workflow/implement-<state>: Permission denied\n@OLD@: line 290: oe_code\udce3: unbound variable\n",
+    "folder": "home/.local/state/dev-workflow/implement-<state>",
+    "mode": 0,
+    "log": null,
+    "warnings": []
+   }
+  },
+  "\u4fdd\u8b77\u9818\u57df/umask[700]": {
+   "LC_ALL=C": {
+    "old": 1,
+    "rust": 2,
+    "stderr": "rm: @ROOT@/home/.local/state/dev-workflow/implement-<state>: Permission denied\n",
+    "folder": "home/.local/state/dev-workflow/implement-<state>",
+    "mode": 0,
+    "log": null,
+    "warnings": []
+   },
+   "LC_ALL=C/C": {
+    "old": 1,
+    "rust": 2,
+    "stderr": "rm: @ROOT@/home/.local/state/dev-workflow/implement-<state>: Permission denied\n",
+    "folder": "home/.local/state/dev-workflow/implement-<state>",
+    "mode": 0,
+    "log": null,
+    "warnings": [
+     null,
+     354
+    ]
+   },
+   "LANG=xx_YY": {
+    "old": 1,
+    "rust": 2,
+    "stderr": "rm: @ROOT@/home/.local/state/dev-workflow/implement-<state>: Permission denied\n",
+    "folder": "home/.local/state/dev-workflow/implement-<state>",
+    "mode": 0,
+    "log": null,
+    "warnings": []
+   },
+   "LC_ALL=xx_YY": {
+    "old": 1,
+    "rust": 2,
+    "stderr": "rm: @ROOT@/home/.local/state/dev-workflow/implement-<state>: Permission denied\n",
+    "folder": "home/.local/state/dev-workflow/implement-<state>",
+    "mode": 0,
+    "log": null,
+    "warnings": []
+   },
+   "\u5909\u6570\u306a\u3057": {
+    "old": 1,
+    "rust": 2,
+    "stderr": "rm: @ROOT@/home/.local/state/dev-workflow/implement-<state>: Permission denied\n",
+    "folder": "home/.local/state/dev-workflow/implement-<state>",
+    "mode": 0,
+    "log": null,
+    "warnings": []
+   },
+   "LANG=en_US.UTF-8": {
+    "old": 1,
+    "rust": 2,
+    "stderr": "rm: @ROOT@/home/.local/state/dev-workflow/implement-<state>: Permission denied\n",
+    "folder": "home/.local/state/dev-workflow/implement-<state>",
+    "mode": 0,
+    "log": null,
+    "warnings": []
+   },
+   "LANG=ja_JP.UTF-8": {
+    "old": 1,
+    "rust": 2,
+    "stderr": "rm: @ROOT@/home/.local/state/dev-workflow/implement-<state>: Permission denied\n",
+    "folder": "home/.local/state/dev-workflow/implement-<state>",
+    "mode": 0,
+    "log": null,
+    "warnings": []
+   },
+   "LC_ALL=en_US.UTF-8": {
+    "old": 1,
+    "rust": 2,
+    "stderr": "rm: @ROOT@/home/.local/state/dev-workflow/implement-<state>: Permission denied\n",
+    "folder": "home/.local/state/dev-workflow/implement-<state>",
+    "mode": 0,
+    "log": null,
+    "warnings": []
+   },
+   "LC_CTYPE=UTF-8": {
+    "old": 1,
+    "rust": 2,
+    "stderr": "rm: @ROOT@/home/.local/state/dev-workflow/implement-<state>: Permission denied\n",
+    "folder": "home/.local/state/dev-workflow/implement-<state>",
+    "mode": 0,
+    "log": null,
+    "warnings": []
+   }
+  },
+  "\u4fdd\u8b77\u9818\u57df/umask[700]-XDG": {
+   "LC_ALL=C": {
+    "old": 1,
+    "rust": 2,
+    "stderr": "rm: @ROOT@/a/b/c/dev-workflow/implement-<state>: Permission denied\n",
+    "folder": "a/b/c/dev-workflow/implement-<state>",
+    "mode": 0,
+    "log": null,
+    "warnings": []
+   },
+   "LC_ALL=C/C": {
+    "old": 1,
+    "rust": 2,
+    "stderr": "rm: @ROOT@/a/b/c/dev-workflow/implement-<state>: Permission denied\n",
+    "folder": "a/b/c/dev-workflow/implement-<state>",
+    "mode": 0,
+    "log": null,
+    "warnings": [
+     null,
+     354
+    ]
+   },
+   "LANG=xx_YY": {
+    "old": 1,
+    "rust": 2,
+    "stderr": "rm: @ROOT@/a/b/c/dev-workflow/implement-<state>: Permission denied\n",
+    "folder": "a/b/c/dev-workflow/implement-<state>",
+    "mode": 0,
+    "log": null,
+    "warnings": []
+   },
+   "LC_ALL=xx_YY": {
+    "old": 1,
+    "rust": 2,
+    "stderr": "rm: @ROOT@/a/b/c/dev-workflow/implement-<state>: Permission denied\n",
+    "folder": "a/b/c/dev-workflow/implement-<state>",
+    "mode": 0,
+    "log": null,
+    "warnings": []
+   },
+   "\u5909\u6570\u306a\u3057": {
+    "old": 1,
+    "rust": 2,
+    "stderr": "rm: @ROOT@/a/b/c/dev-workflow/implement-<state>: Permission denied\n",
+    "folder": "a/b/c/dev-workflow/implement-<state>",
+    "mode": 0,
+    "log": null,
+    "warnings": []
+   },
+   "LANG=en_US.UTF-8": {
+    "old": 1,
+    "rust": 2,
+    "stderr": "rm: @ROOT@/a/b/c/dev-workflow/implement-<state>: Permission denied\n",
+    "folder": "a/b/c/dev-workflow/implement-<state>",
+    "mode": 0,
+    "log": null,
+    "warnings": []
+   },
+   "LANG=ja_JP.UTF-8": {
+    "old": 1,
+    "rust": 2,
+    "stderr": "rm: @ROOT@/a/b/c/dev-workflow/implement-<state>: Permission denied\n",
+    "folder": "a/b/c/dev-workflow/implement-<state>",
+    "mode": 0,
+    "log": null,
+    "warnings": []
+   },
+   "LC_ALL=en_US.UTF-8": {
+    "old": 1,
+    "rust": 2,
+    "stderr": "rm: @ROOT@/a/b/c/dev-workflow/implement-<state>: Permission denied\n",
+    "folder": "a/b/c/dev-workflow/implement-<state>",
+    "mode": 0,
+    "log": null,
+    "warnings": []
+   },
+   "LC_CTYPE=UTF-8": {
+    "old": 1,
+    "rust": 2,
+    "stderr": "rm: @ROOT@/a/b/c/dev-workflow/implement-<state>: Permission denied\n",
+    "folder": "a/b/c/dev-workflow/implement-<state>",
+    "mode": 0,
+    "log": null,
+    "warnings": []
+   }
+  },
+  "\u4fdd\u8b77\u9818\u57df/umask[700]-\u7f6e\u304d\u5834\u3042\u308a": {
+   "LC_ALL=C": {
+    "old": 20,
+    "rust": 0,
+    "stderr": "rm: @ROOT@/home/.local/state/dev-workflow/implement-<state>: Permission denied\nERROR [internal] \u4e88\u671f\u3057\u306a\u3044\u5931\u6557(\u7d42\u4e86\u30b3\u30fc\u30c9 1\u30fb\u884c 150)\n",
+    "folder": "home/.local/state/dev-workflow/implement-<state>",
+    "mode": 0,
+    "log": [
+     "work/.claude/reviews/implementer-codex-iter1.md",
+     "\n**\u7d50\u679c**: ERROR [internal] \u4e88\u671f\u3057\u306a\u3044\u5931\u6557(\u7d42\u4e86\u30b3\u30fc\u30c9 1\u30fb\u884c 150)\n"
+    ],
+    "warnings": []
+   },
+   "LC_ALL=C/C": {
+    "old": 20,
+    "rust": 0,
+    "stderr": "rm: @ROOT@/home/.local/state/dev-workflow/implement-<state>: Permission denied\nERROR [internal] \u4e88\u671f\u3057\u306a\u3044\u5931\u6557(\u7d42\u4e86\u30b3\u30fc\u30c9 1\u30fb\u884c 150)\n",
+    "folder": "home/.local/state/dev-workflow/implement-<state>",
+    "mode": 0,
+    "log": [
+     "work/.claude/reviews/implementer-codex-iter1.md",
+     "\n**\u7d50\u679c**: ERROR [internal] \u4e88\u671f\u3057\u306a\u3044\u5931\u6557(\u7d42\u4e86\u30b3\u30fc\u30c9 1\u30fb\u884c 150)\n"
+    ],
+    "warnings": [
+     null,
+     354,
+     260,
+     263
+    ]
+   },
+   "LANG=xx_YY": {
+    "old": 20,
+    "rust": 0,
+    "stderr": "rm: @ROOT@/home/.local/state/dev-workflow/implement-<state>: Permission denied\nERROR [internal] \u4e88\u671f\u3057\u306a\u3044\u5931\u6557(\u7d42\u4e86\u30b3\u30fc\u30c9 1\u30fb\u884c 150)\n",
+    "folder": "home/.local/state/dev-workflow/implement-<state>",
+    "mode": 0,
+    "log": [
+     "work/.claude/reviews/implementer-codex-iter1.md",
+     "\n**\u7d50\u679c**: ERROR [internal] \u4e88\u671f\u3057\u306a\u3044\u5931\u6557(\u7d42\u4e86\u30b3\u30fc\u30c9 1\u30fb\u884c 150)\n"
+    ],
+    "warnings": []
+   },
+   "LC_ALL=xx_YY": {
+    "old": 20,
+    "rust": 0,
+    "stderr": "rm: @ROOT@/home/.local/state/dev-workflow/implement-<state>: Permission denied\nERROR [internal] \u4e88\u671f\u3057\u306a\u3044\u5931\u6557(\u7d42\u4e86\u30b3\u30fc\u30c9 1\u30fb\u884c 150)\n",
+    "folder": "home/.local/state/dev-workflow/implement-<state>",
+    "mode": 0,
+    "log": [
+     "work/.claude/reviews/implementer-codex-iter1.md",
+     "\n**\u7d50\u679c**: ERROR [internal] \u4e88\u671f\u3057\u306a\u3044\u5931\u6557(\u7d42\u4e86\u30b3\u30fc\u30c9 1\u30fb\u884c 150)\n"
+    ],
+    "warnings": []
+   },
+   "\u5909\u6570\u306a\u3057": {
+    "old": 1,
+    "rust": 0,
+    "stderr": "rm: @ROOT@/home/.local/state/dev-workflow/implement-<state>: Permission denied\n@OLD@: line 290: oe_code\udce3: unbound variable\n",
+    "folder": "home/.local/state/dev-workflow/implement-<state>",
+    "mode": 0,
+    "log": null,
+    "warnings": []
+   },
+   "LANG=en_US.UTF-8": {
+    "old": 1,
+    "rust": 0,
+    "stderr": "rm: @ROOT@/home/.local/state/dev-workflow/implement-<state>: Permission denied\n@OLD@: line 290: oe_code\udce3: unbound variable\n",
+    "folder": "home/.local/state/dev-workflow/implement-<state>",
+    "mode": 0,
+    "log": null,
+    "warnings": []
+   },
+   "LANG=ja_JP.UTF-8": {
+    "old": 1,
+    "rust": 0,
+    "stderr": "rm: @ROOT@/home/.local/state/dev-workflow/implement-<state>: Permission denied\n@OLD@: line 290: oe_code\udce3: unbound variable\n",
+    "folder": "home/.local/state/dev-workflow/implement-<state>",
+    "mode": 0,
+    "log": null,
+    "warnings": []
+   },
+   "LC_ALL=en_US.UTF-8": {
+    "old": 1,
+    "rust": 0,
+    "stderr": "rm: @ROOT@/home/.local/state/dev-workflow/implement-<state>: Permission denied\n@OLD@: line 290: oe_code\udce3: unbound variable\n",
+    "folder": "home/.local/state/dev-workflow/implement-<state>",
+    "mode": 0,
+    "log": null,
+    "warnings": []
+   },
+   "LC_CTYPE=UTF-8": {
+    "old": 1,
+    "rust": 0,
+    "stderr": "rm: @ROOT@/home/.local/state/dev-workflow/implement-<state>: Permission denied\n@OLD@: line 290: oe_code\udce3: unbound variable\n",
+    "folder": "home/.local/state/dev-workflow/implement-<state>",
+    "mode": 0,
+    "log": null,
+    "warnings": []
+   }
+  },
+  "\u65e2\u5b9a\u540d\u306e\u30ed\u30b0/umask[777]-\u7f6e\u304d\u5834\u306a\u3057": {
+   "LC_ALL=C": {
+    "old": 1,
+    "rust": 2,
+    "stderr": "rm: @ROOT@/home/.local/state/dev-workflow/implement-<state>: Permission denied\n",
+    "folder": "home/.local/state/dev-workflow/implement-<state>",
+    "mode": 0,
+    "log": null,
+    "warnings": []
+   },
+   "LC_ALL=C/C": {
+    "old": 1,
+    "rust": 2,
+    "stderr": "rm: @ROOT@/home/.local/state/dev-workflow/implement-<state>: Permission denied\n",
+    "folder": "home/.local/state/dev-workflow/implement-<state>",
+    "mode": 0,
+    "log": null,
+    "warnings": [
+     null,
+     354
+    ]
+   },
+   "LANG=xx_YY": {
+    "old": 1,
+    "rust": 2,
+    "stderr": "rm: @ROOT@/home/.local/state/dev-workflow/implement-<state>: Permission denied\n",
+    "folder": "home/.local/state/dev-workflow/implement-<state>",
+    "mode": 0,
+    "log": null,
+    "warnings": []
+   },
+   "LC_ALL=xx_YY": {
+    "old": 1,
+    "rust": 2,
+    "stderr": "rm: @ROOT@/home/.local/state/dev-workflow/implement-<state>: Permission denied\n",
+    "folder": "home/.local/state/dev-workflow/implement-<state>",
+    "mode": 0,
+    "log": null,
+    "warnings": []
+   },
+   "\u5909\u6570\u306a\u3057": {
+    "old": 1,
+    "rust": 2,
+    "stderr": "rm: @ROOT@/home/.local/state/dev-workflow/implement-<state>: Permission denied\n",
+    "folder": "home/.local/state/dev-workflow/implement-<state>",
+    "mode": 0,
+    "log": null,
+    "warnings": []
+   },
+   "LANG=en_US.UTF-8": {
+    "old": 1,
+    "rust": 2,
+    "stderr": "rm: @ROOT@/home/.local/state/dev-workflow/implement-<state>: Permission denied\n",
+    "folder": "home/.local/state/dev-workflow/implement-<state>",
+    "mode": 0,
+    "log": null,
+    "warnings": []
+   },
+   "LANG=ja_JP.UTF-8": {
+    "old": 1,
+    "rust": 2,
+    "stderr": "rm: @ROOT@/home/.local/state/dev-workflow/implement-<state>: Permission denied\n",
+    "folder": "home/.local/state/dev-workflow/implement-<state>",
+    "mode": 0,
+    "log": null,
+    "warnings": []
+   },
+   "LC_ALL=en_US.UTF-8": {
+    "old": 1,
+    "rust": 2,
+    "stderr": "rm: @ROOT@/home/.local/state/dev-workflow/implement-<state>: Permission denied\n",
+    "folder": "home/.local/state/dev-workflow/implement-<state>",
+    "mode": 0,
+    "log": null,
+    "warnings": []
+   },
+   "LC_CTYPE=UTF-8": {
+    "old": 1,
+    "rust": 2,
+    "stderr": "rm: @ROOT@/home/.local/state/dev-workflow/implement-<state>: Permission denied\n",
+    "folder": "home/.local/state/dev-workflow/implement-<state>",
+    "mode": 0,
+    "log": null,
+    "warnings": []
+   }
+  },
+  "\u65e2\u5b9a\u540d\u306e\u30ed\u30b0/umask[777]-\u4e21\u65b9\u3042\u308b": {
+   "LC_ALL=C": {
+    "old": 20,
+    "rust": 0,
+    "stderr": "rm: @ROOT@/home/.local/state/dev-workflow/implement-<state>: Permission denied\nERROR [internal] \u4e88\u671f\u3057\u306a\u3044\u5931\u6557(\u7d42\u4e86\u30b3\u30fc\u30c9 1\u30fb\u884c 150)\n",
+    "folder": "home/.local/state/dev-workflow/implement-<state>",
+    "mode": 0,
+    "log": [
+     "work/.claude/reviews/implementer-codex-iter1.md",
+     "\n**\u7d50\u679c**: ERROR [internal] \u4e88\u671f\u3057\u306a\u3044\u5931\u6557(\u7d42\u4e86\u30b3\u30fc\u30c9 1\u30fb\u884c 150)\n"
+    ],
+    "warnings": []
+   },
+   "LC_ALL=C/C": {
+    "old": 20,
+    "rust": 0,
+    "stderr": "rm: @ROOT@/home/.local/state/dev-workflow/implement-<state>: Permission denied\nERROR [internal] \u4e88\u671f\u3057\u306a\u3044\u5931\u6557(\u7d42\u4e86\u30b3\u30fc\u30c9 1\u30fb\u884c 150)\n",
+    "folder": "home/.local/state/dev-workflow/implement-<state>",
+    "mode": 0,
+    "log": [
+     "work/.claude/reviews/implementer-codex-iter1.md",
+     "\n**\u7d50\u679c**: ERROR [internal] \u4e88\u671f\u3057\u306a\u3044\u5931\u6557(\u7d42\u4e86\u30b3\u30fc\u30c9 1\u30fb\u884c 150)\n"
+    ],
+    "warnings": [
+     null,
+     354,
+     260,
+     263
+    ]
+   },
+   "LANG=xx_YY": {
+    "old": 20,
+    "rust": 0,
+    "stderr": "rm: @ROOT@/home/.local/state/dev-workflow/implement-<state>: Permission denied\nERROR [internal] \u4e88\u671f\u3057\u306a\u3044\u5931\u6557(\u7d42\u4e86\u30b3\u30fc\u30c9 1\u30fb\u884c 150)\n",
+    "folder": "home/.local/state/dev-workflow/implement-<state>",
+    "mode": 0,
+    "log": [
+     "work/.claude/reviews/implementer-codex-iter1.md",
+     "\n**\u7d50\u679c**: ERROR [internal] \u4e88\u671f\u3057\u306a\u3044\u5931\u6557(\u7d42\u4e86\u30b3\u30fc\u30c9 1\u30fb\u884c 150)\n"
+    ],
+    "warnings": []
+   },
+   "LC_ALL=xx_YY": {
+    "old": 20,
+    "rust": 0,
+    "stderr": "rm: @ROOT@/home/.local/state/dev-workflow/implement-<state>: Permission denied\nERROR [internal] \u4e88\u671f\u3057\u306a\u3044\u5931\u6557(\u7d42\u4e86\u30b3\u30fc\u30c9 1\u30fb\u884c 150)\n",
+    "folder": "home/.local/state/dev-workflow/implement-<state>",
+    "mode": 0,
+    "log": [
+     "work/.claude/reviews/implementer-codex-iter1.md",
+     "\n**\u7d50\u679c**: ERROR [internal] \u4e88\u671f\u3057\u306a\u3044\u5931\u6557(\u7d42\u4e86\u30b3\u30fc\u30c9 1\u30fb\u884c 150)\n"
+    ],
+    "warnings": []
+   },
+   "\u5909\u6570\u306a\u3057": {
+    "old": 1,
+    "rust": 0,
+    "stderr": "rm: @ROOT@/home/.local/state/dev-workflow/implement-<state>: Permission denied\n@OLD@: line 290: oe_code\udce3: unbound variable\n",
+    "folder": "home/.local/state/dev-workflow/implement-<state>",
+    "mode": 0,
+    "log": null,
+    "warnings": []
+   },
+   "LANG=en_US.UTF-8": {
+    "old": 1,
+    "rust": 0,
+    "stderr": "rm: @ROOT@/home/.local/state/dev-workflow/implement-<state>: Permission denied\n@OLD@: line 290: oe_code\udce3: unbound variable\n",
+    "folder": "home/.local/state/dev-workflow/implement-<state>",
+    "mode": 0,
+    "log": null,
+    "warnings": []
+   },
+   "LANG=ja_JP.UTF-8": {
+    "old": 1,
+    "rust": 0,
+    "stderr": "rm: @ROOT@/home/.local/state/dev-workflow/implement-<state>: Permission denied\n@OLD@: line 290: oe_code\udce3: unbound variable\n",
+    "folder": "home/.local/state/dev-workflow/implement-<state>",
+    "mode": 0,
+    "log": null,
+    "warnings": []
+   },
+   "LC_ALL=en_US.UTF-8": {
+    "old": 1,
+    "rust": 0,
+    "stderr": "rm: @ROOT@/home/.local/state/dev-workflow/implement-<state>: Permission denied\n@OLD@: line 290: oe_code\udce3: unbound variable\n",
+    "folder": "home/.local/state/dev-workflow/implement-<state>",
+    "mode": 0,
+    "log": null,
+    "warnings": []
+   },
+   "LC_CTYPE=UTF-8": {
+    "old": 1,
+    "rust": 0,
+    "stderr": "rm: @ROOT@/home/.local/state/dev-workflow/implement-<state>: Permission denied\n@OLD@: line 290: oe_code\udce3: unbound variable\n",
+    "folder": "home/.local/state/dev-workflow/implement-<state>",
+    "mode": 0,
+    "log": null,
+    "warnings": []
+   }
+  },
+  "\u65e2\u5b9a\u540d\u306e\u30ed\u30b0/umask[444]-\u7f6e\u304d\u5834\u306a\u3057": {
+   "LC_ALL=C": {
+    "old": 20,
+    "rust": 0,
+    "stderr": "rm: @ROOT@/home/.local/state/dev-workflow/implement-<state>: Permission denied\nERROR [internal] \u4e88\u671f\u3057\u306a\u3044\u5931\u6557(\u7d42\u4e86\u30b3\u30fc\u30c9 1\u30fb\u884c 150)\n",
+    "folder": "home/.local/state/dev-workflow/implement-<state>",
+    "mode": 192,
+    "log": [
+     "work/.claude/reviews/implementer-codex-iter1.md",
+     "\n**\u7d50\u679c**: ERROR [internal] \u4e88\u671f\u3057\u306a\u3044\u5931\u6557(\u7d42\u4e86\u30b3\u30fc\u30c9 1\u30fb\u884c 150)\n"
+    ],
+    "warnings": []
+   },
+   "LC_ALL=C/C": {
+    "old": 20,
+    "rust": 0,
+    "stderr": "rm: @ROOT@/home/.local/state/dev-workflow/implement-<state>: Permission denied\nERROR [internal] \u4e88\u671f\u3057\u306a\u3044\u5931\u6557(\u7d42\u4e86\u30b3\u30fc\u30c9 1\u30fb\u884c 150)\n",
+    "folder": "home/.local/state/dev-workflow/implement-<state>",
+    "mode": 192,
+    "log": [
+     "work/.claude/reviews/implementer-codex-iter1.md",
+     "\n**\u7d50\u679c**: ERROR [internal] \u4e88\u671f\u3057\u306a\u3044\u5931\u6557(\u7d42\u4e86\u30b3\u30fc\u30c9 1\u30fb\u884c 150)\n"
+    ],
+    "warnings": [
+     null,
+     354,
+     260,
+     263
+    ]
+   },
+   "LANG=xx_YY": {
+    "old": 20,
+    "rust": 0,
+    "stderr": "rm: @ROOT@/home/.local/state/dev-workflow/implement-<state>: Permission denied\nERROR [internal] \u4e88\u671f\u3057\u306a\u3044\u5931\u6557(\u7d42\u4e86\u30b3\u30fc\u30c9 1\u30fb\u884c 150)\n",
+    "folder": "home/.local/state/dev-workflow/implement-<state>",
+    "mode": 192,
+    "log": [
+     "work/.claude/reviews/implementer-codex-iter1.md",
+     "\n**\u7d50\u679c**: ERROR [internal] \u4e88\u671f\u3057\u306a\u3044\u5931\u6557(\u7d42\u4e86\u30b3\u30fc\u30c9 1\u30fb\u884c 150)\n"
+    ],
+    "warnings": []
+   },
+   "LC_ALL=xx_YY": {
+    "old": 20,
+    "rust": 0,
+    "stderr": "rm: @ROOT@/home/.local/state/dev-workflow/implement-<state>: Permission denied\nERROR [internal] \u4e88\u671f\u3057\u306a\u3044\u5931\u6557(\u7d42\u4e86\u30b3\u30fc\u30c9 1\u30fb\u884c 150)\n",
+    "folder": "home/.local/state/dev-workflow/implement-<state>",
+    "mode": 192,
+    "log": [
+     "work/.claude/reviews/implementer-codex-iter1.md",
+     "\n**\u7d50\u679c**: ERROR [internal] \u4e88\u671f\u3057\u306a\u3044\u5931\u6557(\u7d42\u4e86\u30b3\u30fc\u30c9 1\u30fb\u884c 150)\n"
+    ],
+    "warnings": []
+   },
+   "\u5909\u6570\u306a\u3057": {
+    "old": 1,
+    "rust": 0,
+    "stderr": "rm: @ROOT@/home/.local/state/dev-workflow/implement-<state>: Permission denied\n@OLD@: line 290: oe_code\udce3: unbound variable\n",
+    "folder": "home/.local/state/dev-workflow/implement-<state>",
+    "mode": 192,
+    "log": null,
+    "warnings": []
+   },
+   "LANG=en_US.UTF-8": {
+    "old": 1,
+    "rust": 0,
+    "stderr": "rm: @ROOT@/home/.local/state/dev-workflow/implement-<state>: Permission denied\n@OLD@: line 290: oe_code\udce3: unbound variable\n",
+    "folder": "home/.local/state/dev-workflow/implement-<state>",
+    "mode": 192,
+    "log": null,
+    "warnings": []
+   },
+   "LANG=ja_JP.UTF-8": {
+    "old": 1,
+    "rust": 0,
+    "stderr": "rm: @ROOT@/home/.local/state/dev-workflow/implement-<state>: Permission denied\n@OLD@: line 290: oe_code\udce3: unbound variable\n",
+    "folder": "home/.local/state/dev-workflow/implement-<state>",
+    "mode": 192,
+    "log": null,
+    "warnings": []
+   },
+   "LC_ALL=en_US.UTF-8": {
+    "old": 1,
+    "rust": 0,
+    "stderr": "rm: @ROOT@/home/.local/state/dev-workflow/implement-<state>: Permission denied\n@OLD@: line 290: oe_code\udce3: unbound variable\n",
+    "folder": "home/.local/state/dev-workflow/implement-<state>",
+    "mode": 192,
+    "log": null,
+    "warnings": []
+   },
+   "LC_CTYPE=UTF-8": {
+    "old": 1,
+    "rust": 0,
+    "stderr": "rm: @ROOT@/home/.local/state/dev-workflow/implement-<state>: Permission denied\n@OLD@: line 290: oe_code\udce3: unbound variable\n",
+    "folder": "home/.local/state/dev-workflow/implement-<state>",
+    "mode": 192,
+    "log": null,
+    "warnings": []
+   }
+  },
+  "\u65e2\u5b9a\u540d\u306e\u30ed\u30b0/umask[444]-\u4e21\u65b9\u3042\u308b": {
+   "LC_ALL=C": {
+    "old": 20,
+    "rust": 0,
+    "stderr": "rm: @ROOT@/home/.local/state/dev-workflow/implement-<state>: Permission denied\nERROR [internal] \u4e88\u671f\u3057\u306a\u3044\u5931\u6557(\u7d42\u4e86\u30b3\u30fc\u30c9 1\u30fb\u884c 150)\n",
+    "folder": "home/.local/state/dev-workflow/implement-<state>",
+    "mode": 192,
+    "log": [
+     "work/.claude/reviews/implementer-codex-iter1.md",
+     "\n**\u7d50\u679c**: ERROR [internal] \u4e88\u671f\u3057\u306a\u3044\u5931\u6557(\u7d42\u4e86\u30b3\u30fc\u30c9 1\u30fb\u884c 150)\n"
+    ],
+    "warnings": []
+   },
+   "LC_ALL=C/C": {
+    "old": 20,
+    "rust": 0,
+    "stderr": "rm: @ROOT@/home/.local/state/dev-workflow/implement-<state>: Permission denied\nERROR [internal] \u4e88\u671f\u3057\u306a\u3044\u5931\u6557(\u7d42\u4e86\u30b3\u30fc\u30c9 1\u30fb\u884c 150)\n",
+    "folder": "home/.local/state/dev-workflow/implement-<state>",
+    "mode": 192,
+    "log": [
+     "work/.claude/reviews/implementer-codex-iter1.md",
+     "\n**\u7d50\u679c**: ERROR [internal] \u4e88\u671f\u3057\u306a\u3044\u5931\u6557(\u7d42\u4e86\u30b3\u30fc\u30c9 1\u30fb\u884c 150)\n"
+    ],
+    "warnings": [
+     null,
+     354,
+     260,
+     263
+    ]
+   },
+   "LANG=xx_YY": {
+    "old": 20,
+    "rust": 0,
+    "stderr": "rm: @ROOT@/home/.local/state/dev-workflow/implement-<state>: Permission denied\nERROR [internal] \u4e88\u671f\u3057\u306a\u3044\u5931\u6557(\u7d42\u4e86\u30b3\u30fc\u30c9 1\u30fb\u884c 150)\n",
+    "folder": "home/.local/state/dev-workflow/implement-<state>",
+    "mode": 192,
+    "log": [
+     "work/.claude/reviews/implementer-codex-iter1.md",
+     "\n**\u7d50\u679c**: ERROR [internal] \u4e88\u671f\u3057\u306a\u3044\u5931\u6557(\u7d42\u4e86\u30b3\u30fc\u30c9 1\u30fb\u884c 150)\n"
+    ],
+    "warnings": []
+   },
+   "LC_ALL=xx_YY": {
+    "old": 20,
+    "rust": 0,
+    "stderr": "rm: @ROOT@/home/.local/state/dev-workflow/implement-<state>: Permission denied\nERROR [internal] \u4e88\u671f\u3057\u306a\u3044\u5931\u6557(\u7d42\u4e86\u30b3\u30fc\u30c9 1\u30fb\u884c 150)\n",
+    "folder": "home/.local/state/dev-workflow/implement-<state>",
+    "mode": 192,
+    "log": [
+     "work/.claude/reviews/implementer-codex-iter1.md",
+     "\n**\u7d50\u679c**: ERROR [internal] \u4e88\u671f\u3057\u306a\u3044\u5931\u6557(\u7d42\u4e86\u30b3\u30fc\u30c9 1\u30fb\u884c 150)\n"
+    ],
+    "warnings": []
+   },
+   "\u5909\u6570\u306a\u3057": {
+    "old": 1,
+    "rust": 0,
+    "stderr": "rm: @ROOT@/home/.local/state/dev-workflow/implement-<state>: Permission denied\n@OLD@: line 290: oe_code\udce3: unbound variable\n",
+    "folder": "home/.local/state/dev-workflow/implement-<state>",
+    "mode": 192,
+    "log": null,
+    "warnings": []
+   },
+   "LANG=en_US.UTF-8": {
+    "old": 1,
+    "rust": 0,
+    "stderr": "rm: @ROOT@/home/.local/state/dev-workflow/implement-<state>: Permission denied\n@OLD@: line 290: oe_code\udce3: unbound variable\n",
+    "folder": "home/.local/state/dev-workflow/implement-<state>",
+    "mode": 192,
+    "log": null,
+    "warnings": []
+   },
+   "LANG=ja_JP.UTF-8": {
+    "old": 1,
+    "rust": 0,
+    "stderr": "rm: @ROOT@/home/.local/state/dev-workflow/implement-<state>: Permission denied\n@OLD@: line 290: oe_code\udce3: unbound variable\n",
+    "folder": "home/.local/state/dev-workflow/implement-<state>",
+    "mode": 192,
+    "log": null,
+    "warnings": []
+   },
+   "LC_ALL=en_US.UTF-8": {
+    "old": 1,
+    "rust": 0,
+    "stderr": "rm: @ROOT@/home/.local/state/dev-workflow/implement-<state>: Permission denied\n@OLD@: line 290: oe_code\udce3: unbound variable\n",
+    "folder": "home/.local/state/dev-workflow/implement-<state>",
+    "mode": 192,
+    "log": null,
+    "warnings": []
+   },
+   "LC_CTYPE=UTF-8": {
+    "old": 1,
+    "rust": 0,
+    "stderr": "rm: @ROOT@/home/.local/state/dev-workflow/implement-<state>: Permission denied\n@OLD@: line 290: oe_code\udce3: unbound variable\n",
+    "folder": "home/.local/state/dev-workflow/implement-<state>",
+    "mode": 192,
+    "log": null,
+    "warnings": []
+   }
+  },
+  "--log-file \u306e\u7f6e\u304d\u5834/umask[777]": {
+   "LC_ALL=C": {
+    "old": 1,
+    "rust": 2,
+    "stderr": "rm: @ROOT@/home/.local/state/dev-workflow/implement-<state>: Permission denied\n",
+    "folder": "home/.local/state/dev-workflow/implement-<state>",
+    "mode": 0,
+    "log": null,
+    "warnings": []
+   },
+   "LC_ALL=C/C": {
+    "old": 1,
+    "rust": 2,
+    "stderr": "rm: @ROOT@/home/.local/state/dev-workflow/implement-<state>: Permission denied\n",
+    "folder": "home/.local/state/dev-workflow/implement-<state>",
+    "mode": 0,
+    "log": null,
+    "warnings": [
+     null,
+     354
+    ]
+   },
+   "LANG=xx_YY": {
+    "old": 1,
+    "rust": 2,
+    "stderr": "rm: @ROOT@/home/.local/state/dev-workflow/implement-<state>: Permission denied\n",
+    "folder": "home/.local/state/dev-workflow/implement-<state>",
+    "mode": 0,
+    "log": null,
+    "warnings": []
+   },
+   "LC_ALL=xx_YY": {
+    "old": 1,
+    "rust": 2,
+    "stderr": "rm: @ROOT@/home/.local/state/dev-workflow/implement-<state>: Permission denied\n",
+    "folder": "home/.local/state/dev-workflow/implement-<state>",
+    "mode": 0,
+    "log": null,
+    "warnings": []
+   },
+   "\u5909\u6570\u306a\u3057": {
+    "old": 1,
+    "rust": 2,
+    "stderr": "rm: @ROOT@/home/.local/state/dev-workflow/implement-<state>: Permission denied\n",
+    "folder": "home/.local/state/dev-workflow/implement-<state>",
+    "mode": 0,
+    "log": null,
+    "warnings": []
+   },
+   "LANG=en_US.UTF-8": {
+    "old": 1,
+    "rust": 2,
+    "stderr": "rm: @ROOT@/home/.local/state/dev-workflow/implement-<state>: Permission denied\n",
+    "folder": "home/.local/state/dev-workflow/implement-<state>",
+    "mode": 0,
+    "log": null,
+    "warnings": []
+   },
+   "LANG=ja_JP.UTF-8": {
+    "old": 1,
+    "rust": 2,
+    "stderr": "rm: @ROOT@/home/.local/state/dev-workflow/implement-<state>: Permission denied\n",
+    "folder": "home/.local/state/dev-workflow/implement-<state>",
+    "mode": 0,
+    "log": null,
+    "warnings": []
+   },
+   "LC_ALL=en_US.UTF-8": {
+    "old": 1,
+    "rust": 2,
+    "stderr": "rm: @ROOT@/home/.local/state/dev-workflow/implement-<state>: Permission denied\n",
+    "folder": "home/.local/state/dev-workflow/implement-<state>",
+    "mode": 0,
+    "log": null,
+    "warnings": []
+   },
+   "LC_CTYPE=UTF-8": {
+    "old": 1,
+    "rust": 2,
+    "stderr": "rm: @ROOT@/home/.local/state/dev-workflow/implement-<state>: Permission denied\n",
+    "folder": "home/.local/state/dev-workflow/implement-<state>",
+    "mode": 0,
+    "log": null,
+    "warnings": []
+   }
+  },
+  "--log-file \u306e\u7f6e\u304d\u5834/umask[777]-\u5916": {
+   "LC_ALL=C": {
+    "old": 1,
+    "rust": 2,
+    "stderr": "rm: @ROOT@/home/.local/state/dev-workflow/implement-<state>: Permission denied\n",
+    "folder": "home/.local/state/dev-workflow/implement-<state>",
+    "mode": 0,
+    "log": null,
+    "warnings": []
+   },
+   "LC_ALL=C/C": {
+    "old": 1,
+    "rust": 2,
+    "stderr": "rm: @ROOT@/home/.local/state/dev-workflow/implement-<state>: Permission denied\n",
+    "folder": "home/.local/state/dev-workflow/implement-<state>",
+    "mode": 0,
+    "log": null,
+    "warnings": [
+     null,
+     354
+    ]
+   },
+   "LANG=xx_YY": {
+    "old": 1,
+    "rust": 2,
+    "stderr": "rm: @ROOT@/home/.local/state/dev-workflow/implement-<state>: Permission denied\n",
+    "folder": "home/.local/state/dev-workflow/implement-<state>",
+    "mode": 0,
+    "log": null,
+    "warnings": []
+   },
+   "LC_ALL=xx_YY": {
+    "old": 1,
+    "rust": 2,
+    "stderr": "rm: @ROOT@/home/.local/state/dev-workflow/implement-<state>: Permission denied\n",
+    "folder": "home/.local/state/dev-workflow/implement-<state>",
+    "mode": 0,
+    "log": null,
+    "warnings": []
+   },
+   "\u5909\u6570\u306a\u3057": {
+    "old": 1,
+    "rust": 2,
+    "stderr": "rm: @ROOT@/home/.local/state/dev-workflow/implement-<state>: Permission denied\n",
+    "folder": "home/.local/state/dev-workflow/implement-<state>",
+    "mode": 0,
+    "log": null,
+    "warnings": []
+   },
+   "LANG=en_US.UTF-8": {
+    "old": 1,
+    "rust": 2,
+    "stderr": "rm: @ROOT@/home/.local/state/dev-workflow/implement-<state>: Permission denied\n",
+    "folder": "home/.local/state/dev-workflow/implement-<state>",
+    "mode": 0,
+    "log": null,
+    "warnings": []
+   },
+   "LANG=ja_JP.UTF-8": {
+    "old": 1,
+    "rust": 2,
+    "stderr": "rm: @ROOT@/home/.local/state/dev-workflow/implement-<state>: Permission denied\n",
+    "folder": "home/.local/state/dev-workflow/implement-<state>",
+    "mode": 0,
+    "log": null,
+    "warnings": []
+   },
+   "LC_ALL=en_US.UTF-8": {
+    "old": 1,
+    "rust": 2,
+    "stderr": "rm: @ROOT@/home/.local/state/dev-workflow/implement-<state>: Permission denied\n",
+    "folder": "home/.local/state/dev-workflow/implement-<state>",
+    "mode": 0,
+    "log": null,
+    "warnings": []
+   },
+   "LC_CTYPE=UTF-8": {
+    "old": 1,
+    "rust": 2,
+    "stderr": "rm: @ROOT@/home/.local/state/dev-workflow/implement-<state>: Permission denied\n",
+    "folder": "home/.local/state/dev-workflow/implement-<state>",
+    "mode": 0,
+    "log": null,
+    "warnings": []
+   }
+  }
+ }
+}

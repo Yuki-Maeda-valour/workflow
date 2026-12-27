@@ -1,5 +1,6 @@
 //! 記録の頭とプロンプトの長さ(867〜902 行)。
 use super::Context;
+use super::locale::ToolLocale;
 use super::paths::{self, CdError};
 use super::shell::{Flow, Part, Point, Shell, ToolWrite};
 use super::sites::{self, Site};
@@ -7,6 +8,7 @@ use super::state;
 use super::stdio::LOG_FD;
 use super::tools::{self, Tool};
 use dev_workflow_platform::implement_agent as os;
+use std::io::Seek;
 use std::os::fd::AsFd;
 
 /// 組み込みの `cd` の失敗の文(bash 5.2.21)。
@@ -302,6 +304,23 @@ fn count_bytes(shell: &mut Shell, fd: std::os::fd::BorrowedFd<'_>) -> Flow<(u64,
     }
 }
 
+/// 道具の `wc -c` の終了値と、`| tr -d ' '` とコマンド置換の後の値。旧版は `wc` を先頭から 1 回だけ流すので、読み位置を
+/// 先頭へ戻してから起動する。戻せない物(FIFO など)は、残りだけを数えさせないように、起動せずに `None`。
+pub fn count_with_tool(
+    shell: &mut Shell,
+    line: u32,
+    fd: std::os::fd::OwnedFd,
+) -> Flow<Option<(i32, Vec<u8>)>> {
+    let mut file = std::fs::File::from(fd);
+    if file.seek(std::io::SeekFrom::Start(0)).is_err() {
+        return Ok(None);
+    }
+    let argv = [b"wc".to_vec(), b"-c".to_vec()];
+    let (status, mut text) = state::launch_captured(shell, line, &argv, Some(file.as_fd()))?;
+    text.retain(|byte| *byte != b' ');
+    Ok(Some((status, paths::strip_newlines(text))))
+}
+
 /// 899〜902 行: プロンプトの長さ(`PROMPT_BYTES="$(wc -c <"$PROMPT_FILE" | tr -d ' ')"`)。
 pub fn check_length(shell: &mut Shell) -> Flow<()> {
     let site = sites::PROMPT_BYTES;
@@ -332,32 +351,46 @@ pub fn check_length(shell: &mut Shell) -> Flow<()> {
         }
     };
     let (bytes, failed) = count_bytes(shell, fd.as_fd())?;
+    let failed = failed.map(|errno| (errno, shell.tool_locale(site.line, b"wc")));
+    finish_length(shell, fd, bytes, failed)
+}
+
+/// 数え終わった後: 読み取りに失敗したら文を出し、終了値と数で止めるかを決める。`failed` は errno と道具の地域設定。
+pub fn finish_length(
+    shell: &mut Shell,
+    fd: std::os::fd::OwnedFd,
+    mut bytes: u64,
+    failed: Option<(i32, ToolLocale)>,
+) -> Flow<()> {
+    let site = sites::PROMPT_BYTES;
+    let mut text = bytes.to_string().into_bytes();
+    let mut status = i32::from(failed.is_some());
     let mut launched = false;
-    if let Some(errno) = failed {
-        let mut locale = shell.tool_locale(site.line, b"wc");
-        match tools::wc_error(&mut locale, errno) {
-            Ok(pieces) => {
-                let _: ToolWrite = shell.tool_write(2, &pieces);
-            }
-            Err(_) => {
+    if let Some((errno, mut locale)) = failed {
+        let mut pieces = tools::wc_error(&mut locale, errno).ok();
+        if pieces.is_none() {
+            if let Some(done) = count_with_tool(shell, site.line, fd)? {
                 launched = true;
-                state::launch_captured(
-                    shell,
-                    site.line,
-                    &[b"wc".to_vec(), b"-c".to_vec()],
-                    Some(fd.as_fd()),
-                )?;
+                (status, text) = done;
+                bytes = std::str::from_utf8(&text)
+                    .ok()
+                    .and_then(|text| text.parse().ok())
+                    .unwrap_or(0);
+            } else {
+                // 任せられない: 文を英語の原文で出し、読み取りの失敗(終了値 1)のまま止まる。
+                let mut english =
+                    ToolLocale::from_env(&|name| (name == b"LC_ALL").then(|| b"C".to_vec()));
+                pieces = tools::wc_error(&mut english, errno).ok();
             }
         }
+        if let Some(pieces) = pieces {
+            let _: ToolWrite = shell.tool_write(2, &pieces);
+        }
     }
-    drop(fd);
-    shell
-        .world
-        .extra
-        .set("PROMPT_BYTES", bytes.to_string().as_bytes());
+    shell.world.extra.set("PROMPT_BYTES", &text);
     shell.stop_point(Point::Wc, launched)?;
-    if failed.is_some() {
-        shell.after(site, false, 1)?;
+    if status != 0 {
+        shell.after(site, false, status)?;
     }
     if bytes > MAX_PROMPT_BYTES {
         return Err(shell.die(
