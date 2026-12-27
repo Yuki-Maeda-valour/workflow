@@ -4,7 +4,7 @@
 //! `cat` は起動しない。代わりに、本体を fork した子が写す。グループへの信号・閉じたパイプ・大きさの上限での死に方が、
 //! 旧版の `cat` と同じになる。文字コードが UTF-8 でも ASCII でもない地域設定で文を出すときだけ、本物を起動する。
 use super::launch::{self, Status};
-use super::locale::NeedTool;
+use super::locale::{Codeset, NeedTool};
 use super::runner;
 use super::shell::{Flow, Part, Point, Shell, ToolWrite, Wait};
 use super::sites::{self, Notice, Site};
@@ -92,6 +92,13 @@ fn exited(code: i32) -> Status {
 
 /// `cat` の 1 命令。終了値を返す(信号で死んだら知らせの行を出し、128 + 番号)。
 pub fn cat(shell: &mut Shell, spec: &Cat<'_>) -> Flow<i32> {
+    cat_on(shell, spec, cfg!(target_os = "macos"))
+}
+
+/// `mac` なら、文を作れない文字コードでも、本物の `cat` を起動しない。Mac の `cat` には「入力と書き先が同じ」の確かめが
+/// 無く、同じファイルなら書き続ける(実機で測った)。写せなかった理由が何であっても、起動するまでの間に同じファイルへ
+/// 替わりうるので、どの失敗でも起動しない。
+pub(super) fn cat_on(shell: &mut Shell, spec: &Cat<'_>, mac: bool) -> Flow<i32> {
     if let Some(point) = spec.point {
         shell.stop_only(point, false);
     }
@@ -129,6 +136,11 @@ pub fn cat(shell: &mut Shell, spec: &Cat<'_>) -> Flow<i32> {
         && !spec.quiet
     {
         let mut locale = shell.tool_locale(spec.line, b"cat");
+        if mac && matches!(locale.codeset, Codeset::Other(_)) {
+            // 訳を引かず、英語の文にする(UTF-8 の Mac と同じ文)。
+            locale.languages.clear();
+            locale.codeset = Codeset::Utf8;
+        }
         let text = match error {
             WorkerError::Open(errno) | WorkerError::Read(errno) => {
                 tools::cat_error(&mut locale, spec.path, errno)
@@ -144,7 +156,10 @@ pub fn cat(shell: &mut Shell, spec: &Cat<'_>) -> Flow<i32> {
                     status.status = os::ChildStatus::Signaled(signal, false);
                 }
             }
-            // 書き先はもう書けないか、読めないか、入力と同じファイルなので、起動しても生出力は重ならない。
+            // 上で文を作れるようにしたので、ここへは来ない。来ても起動しない(終了値は 1)。
+            Err(NeedTool) if mac => {}
+            // 書き先はもう書けないか、読めないので、起動しても生出力は重ならない。入力と書き先が同じファイルのときは、
+            // GNU の `cat` が自分で確かめて、書かずに終わることに頼っている。
             Err(NeedTool) => {
                 let argv = [b"cat".to_vec(), spec.path.to_vec()];
                 let started = launch::start(

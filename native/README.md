@@ -1052,7 +1052,7 @@ D2(#542)で、製品の登録表へ2つの起動の形を足しました(`run_pr
   - 先頭の隠しの引数 `--r4x1-stop <フォルダ>`(止め所で合図を待つ。地点は23個)は、この実行物だけが受けます。隠しの引数は、この1つだけです。
   - `dirname`・`basename` の Rust の再現は、隠しの引数で流さず、単体テストが固定期待 `native/ci/implement_agent_fixtures/tool_outputs.json`(基準の容器で本物の道具を測った594件)と照らします。
 - 比較器は、`--mac-old-bash` を渡さない Mac では、Rust の結果を Mac の固定期待(`native/ci/implement_agent_fixtures/mac_fixed.json`。R4X-2 を足して944件。基準の容器で旧版を流して作る)と比べます。範囲 mac の残りの77件は、名前と理由を付けて未実施にします。扱いは [設計のR4X-1節](../docs/design.md#mac-での比べ方) にあります。
-- Rust の単体テストは、`cargo test --locked -p dev-workflow-cli --example implement_agent_contract -- --skip environment_guard:: --skip host_check::` で流れます(Linux で190件〈R4X-3 と #583 を足した後。2026-12-27〉。R4R の60件を含む)。外した2つの部品のテストは、`s2e_contract` と `r4h_contract` で流れます。platform の15件(終わりの信号の表・受けた印・子の信号の扱い・Mac の `getcwd` の子の7件・Linux の長いパスの `getcwd` の1件・Mac のフォルダの持ち方の4件。子の信号の扱いの1件と長いパスの1件は Linux だけ)は `cargo test --locked` で流れます。
+- Rust の単体テストは、`cargo test --locked -p dev-workflow-cli --example implement_agent_contract -- --skip environment_guard:: --skip host_check::` で流れます(Linux で191件〈R4X-3 と #583 を足した後。2026-12-28〉。R4R の60件を含む)。外した2つの部品のテストは、`s2e_contract` と `r4h_contract` で流れます。platform の15件(終わりの信号の表・受けた印・子の信号の扱い・Mac の `getcwd` の子の7件・Linux の長いパスの `getcwd` の1件・Mac のフォルダの持ち方の4件。子の信号の扱いの1件と長いパスの1件は Linux だけ)は `cargo test --locked` で流れます。
 
 契約と当てた決定は [設計のR4X-1節](../docs/design.md#implement-agentの引数の検査の区間r4x-1)にあります。
 [比較の手順と件数](../docs/testing.md#r4x-1の比較)に従ってください。通常の`cargo test --locked`だけでは、exampleの単体検査と旧版比較は完了しません。
@@ -1116,7 +1116,7 @@ D2(#542)で、製品の登録表へ2つの起動の形を足しました(`run_pr
 - 待ちは50ミリ秒の区切りです。区切りごとに、受けた信号の印と子の終わりを見直します。印を見てから `waitpid` で眠る形は、直後の信号を見落とすので使いません。
 - 本体の子は、KILL まで送り終えてから回収します。番号が別のプロセスに使い回された後に送らないためです。
 - `--r4x1-stop <フォルダ>` を付けると、待ちの代わりの子を置くたびに、フォルダの `waits` へ `<秒数> <番号>` の行を足します。秒数が0の行は、`cat` などの代わりの子です。止め所の地点は6つ増えました([設計のR4X-3節](../docs/design.md#検査専用の印と止め所r4x-3))。
-- 単体テストは、R4X-1 と同じ `cargo test --locked -p dev-workflow-cli --example implement_agent_contract -- --skip environment_guard:: --skip host_check::` で流れます(R4X-1〜R4X-3 と #583 の合計190件。2026-12-27)。`runner_process.rs` の9件は `cargo test --locked` で流れます。
+- 単体テストは、R4X-1 と同じ `cargo test --locked -p dev-workflow-cli --example implement_agent_contract -- --skip environment_guard:: --skip host_check::` で流れます(R4X-1〜R4X-3 と #583 の合計は Linux で191件。Mac の件数は、#583 と合わせた後は未確認。2026-12-28)。`runner_process.rs` の Linux の9件(Mac は8件)は `cargo test --locked` で流れます。
 - 新しい外部の crate は足していません。
 
 契約と当てた決定は [設計のR4X-3節](../docs/design.md#implement-agentのヘルプ照合から後r4x-3)にあります。

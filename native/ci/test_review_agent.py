@@ -22,6 +22,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from types import SimpleNamespace
 import unittest
 from unittest import mock
 import zlib
@@ -1011,6 +1012,21 @@ class ListTest(unittest.TestCase):
         for c in (b'\x01', b'\x7f'):
             self.assertTrue(any(c in check.b(value) for _, value in check.READ_VALUES))
         self.assertTrue(any(b'\x7f' in b''.join(check.b(a) for a in c.args) for c in check.all_cases('mac') if c.group == '値の読み方'))
+
+    def test_the_two_seds_of_usage_are_put_in_pipe_order(self):
+        def item(argv, fd0, fd1):
+            return {'argv': [a.encode() for a in argv], 'fd0': fd0.encode(), 'fd1': fd1.encode(), 'fd2': b'file'}
+        first, last = item(['sed', '-n', 'x'], 'file', 'fifo'), item(['sed', '$d'], 'fifo', 'file')
+        other = [item(['mkdir', '--', 'b'], 'fifo', 'file'), item(['mkdir', '--', 'a'], 'file', 'file')]
+        seen = []
+        for seds in ([first, last], [last, first]):
+            side = SimpleNamespace(records={'sed': seds, 'mkdir': other}, at_boundary=False, returncode=2, prompt=None,
+                                   masked=SimpleNamespace(tree={}, problems=[], stdout=b'', stderr=b''))
+            with mock.patch.object(check, 'tree_changes', lambda *a: {}):
+                seen.append(check.observation(side, Path('/nowhere'))['records'])
+        self.assertEqual(seen[0], seen[1])
+        self.assertEqual([r['argv'][1] for r in seen[0]['sed']], ['-n', '$d'])
+        self.assertEqual([r['argv'][2] for r in seen[0]['mkdir']], ['b', 'a'])   # ほかの道具の順は変えない
 
     def test_closed_descriptors_without_a_rust_side_fail(self):
         # 起動時に閉じた fd の固定期待は、旧版と Rust のそれぞれに要る。null のままなら不合格。

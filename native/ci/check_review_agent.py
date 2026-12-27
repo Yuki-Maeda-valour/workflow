@@ -3699,6 +3699,9 @@ def observation(side, root):
         side.masked.tree = without_temporary(side.masked.tree, True, side.masked.problems)
     records = {tool: [{key: clean(r[key]) if isinstance(r.get(key), bytes) else [clean(a) for a in r.get(key, [])]
                        for key in ('argv', 'fd0', 'fd1', 'fd2')} for r in items] for tool, items in sorted(side.records.items())}
+    # usage() の `sed … | sed '$d'` は同時に始まり、記録の順が決まらない。上流(標準入力が FIFO でない方)を先に置く。
+    if 'sed' in records:
+        records['sed'].sort(key=lambda r: r['fd0'] == 'fifo')
     return {'returncode': side.returncode, 'stdout': clean(side.masked.stdout), 'stderr': clean(base.normalize_old(side.masked.stderr)),
             'records': records, 'boundary': side.at_boundary, 'problems': side.masked.problems, 'tree': tree_changes(side),
             'prompt': None if side.prompt is None else sha256_bytes(side.prompt)}

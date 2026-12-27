@@ -1461,13 +1461,26 @@ class Masked:
     problems: list
     names: list
     texts: dict = None   # ログの伏せた中身(違いを見せるため)
+    small: dict = None   # 小さいファイルの伏せた中身(不一致のときに見せるため)
+    removals: dict = None   # `rm` の失敗の行が 2 行以上続くファイルの、その行を並べ替えた中身の sha256(Mac の固定期待だけが使う)
+
+
+SMALL = 2048   # 不一致のときに中身を見せるファイルの大きさの上限
+REMOVE_LINES = re.compile(rb"(?:^rm: cannot remove '[^\n]*\n){2,}", re.M)
+
+
+def sorted_removals(value):
+    """続いた `rm: cannot remove …` の行を、名前の順に並べ替える。
+
+    `rm -rf` が消す順は、フォルダを読む順(ファイルシステムが決める)なので、別の機械では並びが違う。"""
+    return REMOVE_LINES.sub(lambda found: b''.join(sorted(found.group(0).splitlines(True))), value)
 
 
 def mask_side(case, root, side):
     """保護領域の名前の 6 文字と、ログの実行日時を伏せる。形・時刻の範囲・名前が 1 つに揃うことを確かめる。"""
     problems = []
     names = set()
-    texts = {}
+    texts, small, removals = {}, {}, {}
     marks = [(str(root).encode(), ROOT_MARK), (os.fsencode(outside_of(root)), OUTSIDE_MARK)]
 
     def known(found):
@@ -1515,6 +1528,11 @@ def mask_side(case, root, side):
                 if kind == 'file':
                     if value.startswith(LOG_LEAD):
                         texts[os.fsdecode(name)] = value
+                    key = name.decode('utf-8', 'surrogateescape')
+                    if len(value) <= SMALL:
+                        small[key] = value
+                    if REMOVE_LINES.search(value):
+                        removals[key] = sha256_bytes(sorted_removals(value))
                     value = sha256_bytes(value)
                 else:
                     value = value.decode('utf-8', 'surrogateescape')
@@ -1526,7 +1544,7 @@ def mask_side(case, root, side):
         # R4X-3 の「同じファイル」: 生出力のファイルがログに替えられ、ログの中身が標準出力へ出る。
         stdout = DATE_LINE.sub(date, stdout)
     masked = Masked(stdout, text(side.stderr), tree(side.tree), tree(side.initial),
-                    problems, [], texts)
+                    problems, [], texts, small, removals)
     for items in side.records.values():
         for record in items:
             record['argv'] = [text(a) for a in record['argv']]
@@ -1666,6 +1684,11 @@ def tree_problems(label, old, rust, rust_side=None, old_side=None):
         if a is not None and z is not None:
             detail += ' ' + diff_text('ログ', a, z)
             break
+    for k in changed[:3]:
+        for name, s in (('旧版', old_side), ('Rust', rust_side)):
+            content = (s.masked.small or {}).get(k) if s else None
+            if content is not None:
+                detail += f' {name}の {k} の中身: {content!r};'
     return [f'{label}が違う: {changed[:8]}{detail}']
 
 
@@ -3798,13 +3821,16 @@ def static_mac_reason(case):
     return None
 
 
+BASH_LINE = 'bash 自身の行が出る(文は基準の bash 5.2.21 で決まる)'
+
+
 def dynamic_mac_reason(case, old):
     """Linux の旧版の結果から決まる、Mac で流さない理由(基準の版の文が出るケース)。無ければ None。"""
     for line in normalize_old(old.stderr).split(b'\n'):
         if missing_locale(case) and LOCALE_WARNING.match(line):
             continue
         if line.startswith((FIXED_NAME + b': ', b'bash: ', b'shell-init: ', b'job-working-directory: ', b'pwd: ')):
-            return 'bash 自身の行が出る(文は基準の bash 5.2.21 で決まる)'
+            return BASH_LINE
         if line.startswith((b'dirname: ', b'basename: ', b'mktemp: ', b'rm: ', b'wc: ')):
             return 'GNU の道具の文が出る(Mac は BSD の道具)'
     if old.records.get('dirname') and last_value_any(old):
@@ -3993,7 +4019,7 @@ def from_fixed_text(text, root):
 FIXED_TOOLS = ('grep', 'dirname', 'basename')
 
 
-def mac_fixed_entry(case, root, old, errno=False):
+def mac_fixed_entry(case, root, old, errno=False, known=()):
     """旧版の結果を Mac の固定期待の形にする。入れないときは理由の文字列を返す。
 
     旧版が起動した道具は、Rust が起動しない形(Rust が同じ結果を中で作る形)だけを認める: 352 行の grep は
@@ -4023,6 +4049,8 @@ def mac_fixed_entry(case, root, old, errno=False):
     changes = {key: list(after[key]) if key in after else None
                for key in sorted(set(before) | set(after)) if before.get(key) != after.get(key)}
     for data in (old.stdout, old.stderr):
+        for text in known:     # Mac の実機でも同じ字面だと測った文
+            data = data.replace(text, b'')
         if not errno and ERRNO_TEXT.search(data):
             return 'C ライブラリの errno の文が出る(glibc と Mac の libSystem で文が違いうる)'
     code = old.returncode
