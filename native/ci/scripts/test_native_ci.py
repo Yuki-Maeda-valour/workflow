@@ -2774,13 +2774,13 @@ class R4D3BTests(TempCase):
             "run": "python3 -B native/ci/build.py r4d3b --platform '${{ matrix.platform }}'",
         }]
         expected["needs"] = ["build", "mac-tools"]
-        # Intel の Mac の brew に約 24 分かかるため、30 分では足りない。
-        expected["timeout-minutes"] = 60
+        # 実測の最長 10.4 分の 2 倍は 25 分に切り上がるが、道具の準備が延びる前の上限 30 分より短くしない(#569)。
+        expected["timeout-minutes"] = 30
         self.assertEqual(job, expected)
         self.assertEqual(job["needs"], ["build", "mac-tools"])
         self.assertEqual(job["strategy"]["matrix"], jobs["build"]["strategy"]["matrix"])
         self.assertEqual(len(job["strategy"]["matrix"]["include"]), 4)
-        self.assertEqual(job["timeout-minutes"], 60)
+        self.assertEqual(job["timeout-minutes"], 30)
         callers = [name for name, value in jobs.items()
                    if any(check_workflow.native_build_command(step.get("run")) == "r4d3b" for step in value["steps"])]
         self.assertEqual(callers, ["r4d3b"])
@@ -2795,8 +2795,8 @@ class R4D3BTests(TempCase):
         self.assertIn("必須のジョブがありません: r4d3b", check_workflow.check_native_required(changed))
 
     # (b) 上限
-    def test_r4d3b_timeout_is_fixed_at_60(self):
-        for value in (None, 0, 30, 59, 61, "60", True):
+    def test_r4d3b_timeout_is_fixed_at_30(self):
+        for value in (None, 0, 25, 29, 31, 60, "30", True):
             changed = copy.deepcopy(self.document)
             if value is None:
                 changed["jobs"]["r4d3b"].pop("timeout-minutes")
@@ -2807,7 +2807,7 @@ class R4D3BTests(TempCase):
         changed = copy.deepcopy(self.document)
         changed["jobs"]["build"]["steps"].append(
             {"name": "x", "run": "python3 -B native/ci/build.py r4d3b --platform '${{ matrix.platform }}'"})
-        self.assertTrue(any("timeout-minutes は 60 が必要です" in error
+        self.assertTrue(any("timeout-minutes は 30 が必要です" in error
                             for error in check_workflow.check_document(changed)))
 
     # (c) 工程の並びとオプション先行形
@@ -4133,11 +4133,11 @@ class AdoptConnectionTests(TempCase):
 
     def test_workflow_has_required_r4c_jobs_after_build_and_combine(self):
         document=json.loads((source_hash.ROOT/".github/workflows/native.yml").read_text())
-        for name,needs,artifact,command,platforms in (
-                ("r4c",["build","mac-tools"],"native-build-${{ matrix.platform }}","python3 -B native/ci/build.py r4c --platform '${{ matrix.platform }}'",set(build.TARGETS)),
-                ("r4c-universal",["combine","mac-tools"],"native-universal","python3 -B native/ci/build.py r4c-universal --platform '${{ matrix.platform }}'",{"macos-x86_64","macos-arm64"})):
+        for name,needs,timeout,artifact,command,platforms in (
+                ("r4c",["build","mac-tools"],35,"native-build-${{ matrix.platform }}","python3 -B native/ci/build.py r4c --platform '${{ matrix.platform }}'",set(build.TARGETS)),
+                ("r4c-universal",["combine","mac-tools"],60,"native-universal","python3 -B native/ci/build.py r4c-universal --platform '${{ matrix.platform }}'",{"macos-x86_64","macos-arm64"})):
             job=document["jobs"][name]
-            self.assertEqual((job["needs"],job["timeout-minutes"]),(needs,60))
+            self.assertEqual((job["needs"],job["timeout-minutes"]),(needs,timeout))
             self.assertEqual({row["platform"] for row in job["strategy"]["matrix"]["include"]},platforms)
             self.assertEqual(job["steps"][4]["with"]["name"],artifact)
             self.assertEqual(job["steps"][5],MAC_TOOLS_STEP)
@@ -4147,8 +4147,8 @@ class AdoptConnectionTests(TempCase):
 
     def test_checker_requires_the_r4c_timeout_and_python_order(self):
         document=json.loads((source_hash.ROOT/".github/workflows/native.yml").read_text())
-        for name in ("r4c","r4c-universal"):
-            for value in (None,30,59,61):
+        for name,limit in (("r4c",35),("r4c-universal",60)):
+            for value in (None,30,limit-1,limit+1,95-limit):
                 changed=json.loads(json.dumps(document))
                 if value is None:changed["jobs"][name].pop("timeout-minutes")
                 else:changed["jobs"][name]["timeout-minutes"]=value

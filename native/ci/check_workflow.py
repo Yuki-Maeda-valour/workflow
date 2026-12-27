@@ -441,9 +441,10 @@ def check_document(document):
         native_timeouts["r4d2"] = 30
         # R4D-2b の比較も build の後の専用ジョブで流す。上限は 30 分。
         native_timeouts["r4d2b"] = 30
-        # R4D-3b の比較も build の後の専用ジョブで流す。上限は 60 分。Intel の Mac の brew が部品をソースから組み、
-        # 約 24 分かかったため(run 51901933578)。
-        native_timeouts["r4d3b"] = 60
+        # R4D-3b の比較も build の後の専用ジョブで流す。最長の 2 倍を 5 分単位に切り上げる。
+        # 実測の最長は Intel Mac の 10.4 分(道具を受け取る形〈#569〉。run 52019874916)で、2 倍の 20.8 分は 25 分に切り上がるが、
+        # 道具の準備が延びる前の上限 30 分より短くしない。
+        native_timeouts["r4d3b"] = 30
         # R4Gは時間の枠に入らないので、別のジョブ(r4g・r4g-universal)で比較する(2026-11-12 12:59 の決定)。
         native_timeouts.update(R4G_TIMEOUTS)
         # R4Eも時間の枠に入らないので、別のジョブ(r4e・r4e-universal)で比較する。
@@ -453,7 +454,9 @@ def check_document(document):
         # R4A 残り 5 本は、1 回の比較の上限 900 秒 × 比較の回数 + 比較器の自己検査(900 秒)+ 準備と余裕で決める(r4a-rest は 2 回の時の値のまま 60 分〈比較は 1 回になった。#516〉、r4a-rest-universal は 1 回で 45 分)。
         native_timeouts.update({"r4a-rest": 60, "r4a-rest-universal": 45})
         # R4C(#478)の比較も別のジョブ(r4c・r4c-universal)で流す。
-        native_timeouts.update({"r4c": 60, "r4c-universal": 60})
+        # r4c は最長の 2 倍を 5 分単位に切り上げる: Intel Mac の 16.5 分(道具を受け取る形〈#569〉。run 52019874916)の 2 倍の 33 分から 35 分。
+        # r4c-universal は、道具を受け取る形でまだ測っていないので変えない。
+        native_timeouts.update({"r4c": 35, "r4c-universal": 60})
         # S2E(#470)の比較も別のジョブ(s2e・s2e-universal)で流す。
         native_timeouts.update(S2E_TIMEOUTS)
         # S3I-B(#475)の take の比較も別のジョブ(implement-guard-take・implement-guard-take-universal)で流す。
