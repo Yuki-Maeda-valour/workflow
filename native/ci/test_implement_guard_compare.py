@@ -220,6 +220,19 @@ class SignalTests(unittest.TestCase):
                     self.assertTrue(self.problems(*self.pair(sub, not ignored), sub, ignored))
 
 
+    def test_the_system_config_is_in_the_layout(self):
+        """機械の /etc/gitconfig を読まない。system の設定がある配置と無い配置の組がそろっている。"""
+        self.assertEqual(set(C.SIGNAL_LAYOUTS), set(C.SIGNAL_POINTS))
+        for name, build in C.SIGNAL_LAYOUTS.items():
+            with self.subTest(name=name), tempfile.TemporaryDirectory() as temp:
+                world = build(Path(temp).resolve())
+                self.assertEqual(world.env['GIT_CONFIG_SYSTEM'], str(world.base / 'system.cfg'))
+                self.assertIn(world.env.get('GIT_CONFIG_NOSYSTEM'), (None, 'false'))     # 読ませない指定が無い
+                without = name.endswith('・system の設定なし')
+                self.assertEqual((world.base / 'system.cfg').exists(), not without)
+                if without:      # 設定があると、地点がちょうど 1 つ増える
+                    self.assertEqual(C.SIGNAL_POINTS[name.removesuffix('・system の設定なし')], C.SIGNAL_POINTS[name] + 1)
+
     def test_only_the_old_reader_is_waited_for(self):
         """旧版には落ち着いてから、Rust には止めた直後に送る。"""
         order = []
