@@ -1613,6 +1613,100 @@ python3 -B -m unittest discover -s native/ci -p 'test_diagnostic_plan.py'
 
 - 旧版のテストは変えていない。
 
+### R4D-5 の観測と入口の比較
+
+#487 の除外の判定・7 つの操作の観測・診断の入口は、製品 CLI へ未登録・未配布の開発用実装である。
+[契約](design.md#診断の観測と入口r4d-5)、[API](../native/README.md#診断の観測と入口r4d-5) を参照する。
+
+#### 流し方と前提
+
+```bash
+export CARGO_TARGET_DIR="$(mktemp -d)"
+(cd native && R4D5_PYTHON=<python の絶対パス> cargo test --locked -p dev-workflow-cli --test diagnostic_views -- --r4d5-compare)
+python3 -B native/ci/build.py r4d5 --platform <機械>
+python3 -B -m unittest discover -s native/ci -p 'test_diagnostic_views.py'
+```
+
+- 比較のテストは、`--r4d5-compare` を付けないと流れない。素の `cargo test --locked` では、`R4D-5 の比較は流していない: ` で始まる 1 行を出して終了 0 になる。この行は比較の合格とは数えない。
+- 前提は [R4D-4 の比較](#r4d-4-の除外の計画の比較) と同じで、Linux では、記録のできる `strace` が加わる。欠ければ失敗にする(飛ばさない)。
+  - 使う Python は、環境変数 `R4D5_PYTHON`(無ければ `python3`)で選ぶ。`build.py r4d5` では、PATH の先頭にその Python を置く。
+- 作る物は、実 HOME の下の新しい 0700 のフォルダ 1 つ(`r4d5-` で始まる名前)の中だけに置く。終わりに、そのフォルダだけを消す。
+- 並べて流す条件の数は 4 までである。
+- 手元で一部だけを流すときは、比較器に `--native <駆動役> --only <組か条件の名前の始まり>` を渡す。要約の行は出ず、合格とは数えない。
+
+#### 比べ方
+
+- 材料と前後の検査は、`check_diagnostic_private.py` と `check_diagnostic_plan.py` を読み込んで使う。準備した計画は旧版が 1 回だけ作り、両方の版に同じ物を渡す。
+- 検査用の Git は `r4d5_git.c` である。決めた回の呼び出しで、ファイルを変える・決めた答えを返す・親へ信号を送る・消せないフォルダを作る、を行う。
+- 部品の比較では、戻り値・失敗の種類と理由と終了値・9 種の量・子の終了値・`Reader` の記録・一時フォルダの木・`git` と `grep` の起動の記録を比べる。
+- 入口の比較では、本物の `diagnostic-git.py` と、Rust の入口の、標準出力・標準エラー・終了値・残った一時フォルダ・作った計画・道具の起動の記録を比べる。
+- 時計を呼んだ回数は、子を起動しない区間だけで比べる(組 `limits` の `sweep`)。子を待つ間は、回数が毎回変わるためである。
+- 比較から外す値は、次の 5 つだけである。
+  - `grep` へ渡す名前の順。名前の集合として比べる。
+  - 入口が作る一時フォルダの名前の、毎回変わる 8 文字。
+  - 観測の間に変えたファイルの記録の `ino`・`mtime`・`ctime`(組 `change` と、組 `entry` の `changed-record` だけ)。
+  - 開くことを確かめる対照のファイルの記録の `ctime`(組 `stale` の `current-head`・`current-branch` だけ)。検査が、版ごとに atime を古くするためである。
+  - Mac の `__CF_USER_TEXT_ENCODING`。
+- 旧版との比較のほかに、それぞれの版の結果だけで、安全の性質を確かめる。
+  - 除外に当たる名前と中身に入れた目印が、応答・標準エラー・一時フォルダの `patch-*`・道具の引数に無い。字面・16 進・base64 を探し、`_b64` で終わる欄は復号した中身も探す。
+  - 除外に当たる境界の名前が、応答の `records` と `boundaries` に無い。
+  - 除外に当たる object の名前が、Git の引数に無い。
+  - 除外に当たるファイルの atime が変わらない(atime の付く場所だけ)。Linux では、`strace` の記録に、除外に当たる名前の `open` と `readlink` が無い(印を付けた条件だけ。Rust の版で見る)。
+  - 計画の後に HEAD・ブランチ・profile が変わって止まる条件では、選んだファイルの本文を開かない。atime は両方の版で、`strace` の記録は Rust の版で見る(組 `stale`)。古くない計画では同じファイルを開くことも、対照として確かめる。
+  - 一時フォルダを、守る場所(作業ツリー・保護記録・gitdir・共通の管理の場所)の中に作らない。守る場所と、それを指すリンクを `TMPDIR` に渡して、本物の入口で見る(組 `entry` の `places` で始まる 3 つの条件)。
+    - 作ってから消した物も見つける。どちらの版でも、Git の記録にある一時フォルダのパスと、Linux では `strace` の `mkdir` の記録を見る。
+    - `places-gitdir` は、gitdir を共通の管理の場所の外へ移した linked worktree を使う。ふつうの配置では、gitdir が共通の管理の場所の中に在り、gitdir だけの守り忘れが見えないためである。
+  - 計画の誤りで止まる条件では Git の起動が 0 件、指紋で止まる条件では観測の Git の起動が 0 件である。
+  - 元の repo・保護記録・計画の木が変わらない。プロセスが残らない。
+  - 設定から起動される物を仕掛けた repo で、仕掛けが動かず、応答が、仕掛けの無い repo と同じである。仕掛けが動くことは、ふつうの Git で先に確かめる。
+
+#### 件数
+
+| 組 | おもな条件 | 件数 |
+|---|---|---:|
+| `selection` | 既定の式・`.git` の段・方針ごとの式・方針の根の内と外 | 11 |
+| `status` | 変更・衝突・境界・sparse・旗・sha256・reftable・linked worktree・コミットの無い repo | 67 |
+| `files` | `tracked`・`untracked`・`all`、特別なファイル、深さの上限 | 23 |
+| `diff` | 端点の組み合わせ・文脈の行数・衝突・境界・sparse・名前 | 51 |
+| `show` | REV と親・`blob`・`patch` | 26 |
+| `log` | `--path` と `--under`・merge・件数の上限 | 36 |
+| `refs` | 参照の種類・壊れた参照・reftable | 9 |
+| `stashes` | stash の有無・上限・記録だけがある場合 | 10 |
+| `selection-errors` | 範囲の指定の誤りと、除外に当たる指定 | 62 |
+| `git-answer` | 形の崩れた Git の答え | 162 |
+| `change` | 観測の途中で変わるファイルと、`--under` の根のフォルダ | 24 |
+| `limits` | 量の上限の境・時間の上限・子の時間切れ | 56 |
+| `config` | 設定から起動される物の仕掛け | 13 |
+| `stale` | 渡す計画の誤り・計画の後の HEAD とブランチと索引と profile の変化・本文を開かないこと・操作の解決のやり直し | 24 |
+| `entry` | 入口の 3 つの副命令・引数の誤り・信号・送り先の失敗・後始末の失敗・地域設定・一時フォルダの置き場 | 215 |
+| `legacy-tests` | 旧版のテスト 15 本 | 734 |
+
+- 入力は合計 1,523 件である。観測・入口の起動・旧版のテストの中で比べた起動の数で数える。
+  - hp-pc(Linux x86_64・Python 3.10.11・git 2.56.1)で全件を流し、不一致は 0 件だった(2026-12-27)。
+  - Mac と Linux arm64 は、この記録を書いた時点では未確認である。
+- 子の出力が上限を超える条件(`limits/amounts` と `git-answer/objects`)は、2026-12-27 に手元で 1 回、不一致になった(負荷を掛けた 3 回目。2 つの条件)。原因は比較器の側にあり、直した。
+  - 起きたこと: 上限を超えた子の終了値が、旧版でも Rust でも、0 と -15(SIGTERM)のどちらにもなった。
+  - 原因: 子は、上限を超える量を書いた後に自分で終わる。親の SIGTERM が間に合うかは、機械の混み方で変わる。
+  - 直し方: 上限を超える子を、信号が来るまで終わらない動作(`r4d5_git.c` の `hold`)にした。上限で止まった観測の最後の子が -15 でなければ、両方の版で同じでも失敗にする。
+- Linux だけの入力は 17 件である。組ごとの下限は比較器の `MINIMUM`・`LINUX_ONLY`・`LEGACY_LINUX_ONLY` にあり、割れば失敗にする。
+  - `entry/full`(`/dev/full`)の 3 件と、`entry/bytes`(UTF-8 でない名前)の 12 件。
+  - 旧版のテスト 1 本(`test_literal_glob_magic_dash_and_non_utf8_paths`)の 2 件。Mac では、このテストが、UTF-8 でない名前の部分を自分で飛ばす。Mac で認める「飛ばした」は、この 1 本だけである。
+
+#### 旧版のテストの対応(R4D-5)
+
+- 組 `legacy-tests` は、`scripts/test_diagnostic_*.py` の 15 本を、比較器の子の Python で流す。`scripts/` の下は変えない。
+  - 診断の CLI の起動(`subprocess.run`)を受けて、同じ引数で旧版 → Rust の順に起動し、標準出力・標準エラー・終了値・作った計画を比べる。テストへは Rust の結果を返す。
+  - `subprocess.Popen` で直接起動するテストは、Rust だけを起動する。同じテストを、旧版だけでも 1 回流す。
+- Python の中を差し替えるテストと文書だけを見るテストは、Rust に替えられない。
+  - 比較器の `REPLACED` に、テストの名前と、代わりに確かめる所を並べた(59 件)。
+  - 一覧に無いテストが Rust を起動しないか、一覧のテストが Rust を起動するようになると、失敗にする。
+
+#### 時間の記録
+
+- hp-pc(16 CPU)で、全件(1,523 件)は 241.2 秒だった(2026-12-27。`build.py r4d5` の比較の時間)。
+- 一時フォルダの置き場などの 38 件を足す前(1,485 件)に、CPU を使い続ける処理 8 本と並べた 3 回は、259.9 秒・262.0 秒・261.4 秒で、どれも不一致 0 件だった。
+- 上限は、比較のコマンドで 3,600 秒、ジョブで 90 分である。道具の用意は R4D-4 と同じである。CI の機械の時間は未確認である。
+
 ### R4Gの比較
 
 #479の3コマンド(`pending-implementation`・`reviews-dir`・`implementation-git`)は、製品CLIへ未登録・未配布の開発用実装である。
@@ -3514,6 +3608,7 @@ Issue #498のTask 1.3は、プロセスと時間を扱う自己検査を、CPU�
 - R4D-2b(#541)の`r4d2b`を足した後の`native.yml`は、ジョブの定義が31個で、matrixを展開した実行が91件である(2026-12-25に、main `7937d33`の上で数えた)。増えたのは、`r4d2b`の定義1個・実行4件である。#475の`implement-guard-take`・`implement-guard-take-universal`(定義2個・実行6件)と、#494の`r4q`(定義1個・実行4件)を含めて数えた値は、定義34個・実行101件である。`check_workflow.py`の`REQUIRED_NATIVE_JOBS`も34個である(どちらも2026-12-25に数えた)。
 - R4D-3b(#544)の`r4d3b`を足した後の`native.yml`は、ジョブの定義が35個で、matrixを展開した実行が105件である(2026-12-26に、main `ad7b99b`の上で数えた)。増えたのは、`r4d3b`の定義1個・実行4件である。`REQUIRED_NATIVE_JOBS`も35個である。
 - R4D-4(#486)の`r4d4`を足した後の`native.yml`は、ジョブの定義が36個で、matrixを展開した実行が109件である(2026-12-26に、R4D-3bの`168a5f2`の上で数えた)。増えたのは、`r4d4`の定義1個・実行4件である。`REQUIRED_NATIVE_JOBS`も36個である。
+- R4D-5(#487)の`r4d5`を足した後の`native.yml`は、ジョブの定義が37個で、matrixを展開した実行が113件である(2026-12-27に、R4D-4の`ab28314a`の上で数えた)。増えたのは、`r4d5`の定義1個・実行4件である。`REQUIRED_NATIVE_JOBS`も37個である。
 
 #### R4Jの未確認の条件
 
@@ -4132,6 +4227,9 @@ CI の定義は `.github/workflows/native.yml` にある。対象と同じ OS・
   - Mac では、先に bash と GNU の道具を用意し(arm64 は `brew install`、Intel は[`mac-tools` の成果物](#intel-mac-の比較の道具の準備569))、GNU の道具だけを足した `PATH` を使う。`git` の実体が変わらないことも確かめる。
 - `r4d4` のジョブ(R4D-4 #486)は、`build` の後に、4 機種で R4D-4 の旧版との比較だけを流す([R4D-4 の比較](#r4d-4-の除外の計画の比較))。
   - 上限は 90 分である。Mac の道具の用意は `r4d3b` と同じ関数で行う(Intel は[`mac-tools` の成果物](#intel-mac-の比較の道具の準備569))。`build.py r4d4 --platform <表の値>` が、比較のコマンドを 1 回流し、要約の行がちょうど 1 行で不一致 0 件なことを確かめる。`distribution` の `needs` には入れない。
+- `r4d5` のジョブ(R4D-5 #487)は、`build` の後に、4 機種で R4D-5 の旧版との比較だけを流す([R4D-5 の比較](#r4d-5-の観測と入口の比較))。
+  - 上限は 90 分である。Mac の道具の用意は `r4d3b` と同じ関数で行う(Intel は[`mac-tools` の成果物](#intel-mac-の比較の道具の準備569))。Linux では、`strace` が無ければ入れ、1 回記録できることを始めに確かめる。
+  - `build.py r4d5 --platform <表の値>` が、比較のコマンドを 1 回流し、要約の行がちょうど 1 行で不一致 0 件なことを確かめる。`distribution` の `needs` には入れない。
 - CI は成果物までを作り、PR 作成や push はしない。段階 0b 以降も、配布への取り込みは人が行う。
 - S2L(#468)の検査用実行物`loop_state_fixture`も、`build`・`reproduce`の2回のビルドに`--example loop_state_fixture`で含める。各回で`check_loop_state.py`と`test_loop_state.py`を流す。
   - `quality()`は、各OSで1回、`check_loop_state_units.py`と`check_loop_state_mutations.py`を流す。
@@ -4554,7 +4652,7 @@ python3 -B scripts/check_loop_state_mutations.py
 
 ### Intel Mac の比較の道具の準備(#569)
 
-- Native の CI の `mac-tools` のジョブが、Intel Mac の bash と GNU の道具を 1 回だけ用意する。`s3d`・`s3d-universal`・`r4c`・`r4c-universal`・`r4d3b`・`r4d4` は、同じ run の成果物から受け取る。形・止まり方・流し直し・ジョブを足す手順は [CI の入口の説明](../native/ci/README.md#intel-mac-の比較の道具を-1-回だけ用意する569) にある。
+- Native の CI の `mac-tools` のジョブが、Intel Mac の bash と GNU の道具を 1 回だけ用意する。`s3d`・`s3d-universal`・`r4c`・`r4c-universal`・`r4d3b`・`r4d4`・`r4d5` は、同じ run の成果物から受け取る。形・止まり方・流し直し・ジョブを足す手順は [CI の入口の説明](../native/ci/README.md#intel-mac-の比較の道具を-1-回だけ用意する569) にある。
 - 理由: Homebrew に、Intel Mac 向けの出来上がった部品が一部しか無い。`bash`・`coreutils`・`openssl@4`・`readline`・`libunistring` の 5 つを、5 つのジョブがそれぞれソースから組み立てていた。
 
 前と後の時間(Intel Mac。ジョブの全体は、機械の割り当ての待ちを含まない):
@@ -4583,8 +4681,8 @@ python3 -B scripts/check_loop_state_mutations.py
   - `r4c` は 60 から 35 へ、`r4d3b` は 60 から 30 へ下げた。全機種の実測の最長(16.5 分・10.4 分)の 2 倍を、5 分単位に切り上げた。ただし、準備が延びる前の 30 分より短くしない。`r4d3b` の Linux arm64 は未測定である。
   - `r4c-universal`・`s3d`・`s3d-universal` は、受け渡しの後の全体をまだ測っていないので変えていない。
 - `native.yml` のジョブの定義は 42 個、機種ごとに数えた実行は 124 個になった(2026-12-27 に数えた)。増えたのは `mac-tools` の 1 個だけである。必須のジョブの一覧(`REQUIRED_NATIVE_JOBS`)は 41 個のまま変えていない。`mac-tools` は、形の検査が別に確かめる。
-- R4D-4(#486)の `r4d4` も、受け取る側に足した(6 つ目)。ジョブの定義は 43 個、機種ごとに数えた実行は 128 個、必須のジョブの一覧は 42 個になった(2026-12-27 に数えた)。
-  - `r4d4` の道具の準備は、前は 22.5 分だった(run 51983331076)。受け取る形にした後の時間は未確認なので、上限は 90 分のまま変えていない。
+- R4D-4(#486)の `r4d4` と R4D-5(#487)の `r4d5` も、受け取る側に足した(6 つ目と 7 つ目)。ジョブの定義は 44 個、機種ごとに数えた実行は 132 個、必須のジョブの一覧は 43 個になった(2026-12-27 に数えた)。
+  - `r4d4` の道具の準備は、前は 22.5 分だった(run 51983331076)。受け取る形にした後の時間は、`r4d4`・`r4d5` とも未確認なので、上限は 90 分のまま変えていない。
 
 ## 全回帰テストのコマンド(run-all.py)
 

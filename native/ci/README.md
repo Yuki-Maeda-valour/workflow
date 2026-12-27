@@ -14,6 +14,7 @@
 `r4d2b` には、Python 3.10 系・root 以外の通常利用者・C コンパイラ `cc` が必要です。欠ければ失敗にします。
 `r4d3b` には、Python 3.10 系・root 以外の通常利用者・C コンパイラ `cc`・bash 4.0 以上・git 2.45 以上が必要です。Mac では GNU の `stat`・`find`・`grep` も必要です。欠ければ失敗にします。
 `r4d4` には、`r4d3b` と同じ物と、`requirements-dev.txt` の依存(`python3 -I` で読める PyYAML 6.0.3)が必要です。欠ければ失敗にします。
+`r4d5` には、`r4d4` と同じ物が必要です。Linux では、記録のできる `strace` も必要です。欠ければ失敗にします。
 `r4a-rest`・`r4a-rest-universal` も、Python 3.10 系と root 以外の通常利用者での実行が必要です。
 `CARGO_TARGET_DIR` にはリポジトリの外のフォルダを指定してください。
 CIの`build.py`呼出しは、コマンド名を先に置き、その後にオプションを指定します。オプション先行形と`--`を先に置く形はCI定義の検査で拒否します。
@@ -31,6 +32,7 @@ python3 -B native/ci/build.py r4d2 --platform linux-x86_64
 python3 -B native/ci/build.py r4d2b --platform linux-x86_64
 python3 -B native/ci/build.py r4d3b --platform linux-x86_64
 python3 -B native/ci/build.py r4d4 --platform linux-x86_64
+python3 -B native/ci/build.py r4d5 --platform linux-x86_64
 ```
 
 - `prepare`: 実行中のPythonで`pip install -r requirements-dev.txt`を行い、Rust `1.99.1`・`rustfmt`・`clippy`・対象の標準ライブラリを用意します。
@@ -63,6 +65,8 @@ python3 -B native/ci/build.py r4d4 --platform linux-x86_64
   - `cargo test --locked -p dev-workflow-cli --test diagnostic_private -- --r4d3b-compare`
 - `r4d4`: `build` の後の必須ジョブです(R4D-4 #486)。上限は 90 分です。次の比較のコマンドを 1 回流し、要約の行がちょうど 1 行で不一致 0 件なことを確かめます。Mac の道具の用意は `r4d3b` と同じです。
   - `cargo test --locked -p dev-workflow-cli --test diagnostic_plan -- --r4d4-compare`
+- `r4d5`: `build` の後の必須ジョブです(R4D-5 #487)。上限は 90 分です。次の比較のコマンドを 1 回流し、要約の行がちょうど 1 行で不一致 0 件なことを確かめます。Linux では、先に `strace` を用意し、1 回記録できることを確かめます。Mac の道具の用意は `r4d3b` と同じです。
+  - `cargo test --locked -p dev-workflow-cli --test diagnostic_views -- --r4d5-compare`
 
 - `mac-tools`: Intel Mac の比較の道具を 1 回だけ用意します([節](#intel-mac-の比較の道具を-1-回だけ用意する569))。
 
@@ -84,13 +88,13 @@ Rust 側の修正を含む実体を識別できるように、付属する各フ
 
 ## Intel Mac の比較の道具を 1 回だけ用意する(#569)
 
-Intel Mac の比較で使う bash と GNU の道具は、ジョブ `mac-tools` が 1 回だけ用意します。比較の 6 つのジョブは、同じ run の成果物から受け取ります。
+Intel Mac の比較で使う bash と GNU の道具は、ジョブ `mac-tools` が 1 回だけ用意します。比較の 7 つのジョブは、同じ run の成果物から受け取ります。
 Homebrew に、Intel Mac 向けの出来上がった部品が一部しか無く、残りをソースから組むと 1 回に 21〜28 分かかるためです。
 
 ```mermaid
 flowchart LR
   policy --> tools["mac-tools<br>brew install を 1 回"]
-  tools -- "成果物 mac-tools-macos-x86_64" --> jobs["s3d・r4c・r4d3b・r4d4<br>s3d-universal・r4c-universal"]
+  tools -- "成果物 mac-tools-macos-x86_64" --> jobs["s3d・r4c・r4d3b・r4d4・r4d5<br>s3d-universal・r4c-universal"]
   policy --> build --> jobs
   build --> combine --> jobs
   combine --> distribution["distribution(道具を受け取らない)"]
@@ -107,12 +111,12 @@ flowchart LR
 - 受け取る手順は、`pattern` に合う成果物が無くても失敗しません。Linux と arm64 の Mac は、何も受け取らずに今までどおり準備します。
 - `check_workflow.py` の `check_mac_tools` が、次を確かめます。
   - `mac-tools` の形が、決めた 1 つの形(`MAC_TOOLS_JOB`)と同じこと。
-  - 受け取るのが、決めた 6 つのジョブ(`MAC_TOOLS_JOBS`)だけなこと。配る成果物を作る `build`・`combine`・`distribution` へは渡しません。
-  - 6 つのジョブが、検査・`prepare`・自分の比較のほかのコマンドを流さず、成果物を保存しないこと。
+  - 受け取るのが、決めた 7 つのジョブ(`MAC_TOOLS_JOBS`)だけなこと。配る成果物を作る `build`・`combine`・`distribution` へは渡しません。
+  - 7 つのジョブが、検査・`prepare`・自分の比較のほかのコマンドを流さず、成果物を保存しないこと。
 
 流し直し:
 
-- `mac-tools` が失敗すると、6 つのジョブは、Linux と arm64 の Mac の分も含めて飛ばされます。失敗したジョブだけの流し直し(`gh run rerun <run> --failed`)で、`mac-tools` と、飛ばされたジョブが流れます。
+- `mac-tools` が失敗すると、7 つのジョブは、Linux と arm64 の Mac の分も含めて飛ばされます。失敗したジョブだけの流し直し(`gh run rerun <run> --failed`)で、`mac-tools` と、飛ばされたジョブが流れます。
 - 比較のジョブだけが失敗したときの流し直しは、前の回の成果物を使います。`mac-tools` は流れません。
 - 成果物を残す期間は 7 日です。過ぎた後は、run の全体を流し直します。
 
@@ -424,6 +428,19 @@ attempt 1 は、build (macos-x86_64) の成果物の保存が GitHub 側の通�
 - 比較器は、実 HOME の下に新しいフォルダを 1 つ作り、終わりに消します。
 - `distribution` の `needs` には入れません。merge の前に、管理担当が `r4d4` を含む全ジョブの成功を確かめます。
 - 件数と時間は [testing.md](../../docs/testing.md#r4d-4-の除外の計画の比較) にあります。
+
+## R4D-5の必須比較
+
+#487 の観測と入口の比較は、build の後の専用ジョブ `r4d5` で流します。4 機種(Linux 2 種・Mac 2 種)で、`build.py r4d5 --platform <機械>` を流します。
+
+- 通常の `cargo test --locked` では、比較は流れません。`quality()` も比較を流しません。
+- 比較器は `check_diagnostic_views.py`、自己検査は `test_diagnostic_views.py`、検査用の Git は `r4d5_git.c` です。材料は、R4D-3b と R4D-4 の比較器の物を使います。
+- Linux では `r4d5_strace()` が、`strace` が無ければ入れ、1 回記録できることを確かめます。Mac の道具の用意は、`prepare_r4d3b()` を呼びます(arm64 は `brew install`、Intel は `mac-tools` の成果物。#569)。
+- `r4d5()` は、`R4D-5 の比較: 入力 <件数> 件・不一致 0 件・<秒> 秒` の行がちょうど 1 行あることを確かめます。0 件・不一致・一部だけの実行・時間切れは、合格にしません。
+- 比較のコマンドの上限は 3,600 秒(`R4D5_TIMEOUT`)、ジョブの上限は 90 分です。
+- 比較器は、実 HOME の下に新しいフォルダを 1 つ作り、終わりに消します。
+- `distribution` の `needs` には入れません。merge の前に、管理担当が `r4d5` を含む全ジョブの成功を確かめます。
+- 件数と時間は [testing.md](../../docs/testing.md#r4d-5-の観測と入口の比較) にあります。
 
 ## R4Gの必須比較と検査用実行物
 

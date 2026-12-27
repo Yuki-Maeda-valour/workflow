@@ -698,6 +698,33 @@ unsafe の置き場は、次の 2 つだけです。
 
 比較は、R4D-3b と同じ道具と、`requirements-dev.txt` の依存(PyYAML 6.0.3)を使います。
 
+## 診断の観測と入口(R4D-5)
+
+#487 で、旧 Python の `diagnostic-views.py`・`diagnostic-paths.py`(除外の判定)・`diagnostic-git.py`(入口)に対応する内部部品を実装しました。
+製品 CLI の登録・help・配布は変えていません。入口の呼出元は、検査の実行物だけです。契約は [設計のR4D-5節](../docs/design.md#診断の観測と入口r4d-5) にあります。
+
+- `crates/cli/src/commands/diagnostic_git/selection.rs`
+  - `excluded(&mut Matcher, &mut Runtime, &[Vec<u8>])`: 除外に当たる名前だけを返します。
+  - `scope(…)`: 頼まれた範囲を応答の形にします。除外に当たる名前は `null` にします。
+  - `selected(path, &Scopes)`: 名前が、頼まれた範囲に入るかを返します。
+- `crates/cli/src/commands/diagnostic_git/views.rs`
+  - `verify(…)`: 準備した計画の指紋と操作を、今の実物と照らします。値(`Verified`)は、ここでしか作れません。
+  - `observe(…, &Verified)`: 7 つの操作のどれかを観測し、応答の `data` と警告を返します。
+- `crates/cli/src/commands/diagnostic_git/entry.rs`
+  - `run(argv, writer)`: 診断を 1 回行い、応答を送って、終了値を返します。
+  - `argv` は、コマンド名を除いた生のバイトです。`writer` は、書く役の子を起動する引数の列です。自分自身のパスと、`output::run` を呼ぶ名前を渡します。
+  - ほかのスレッドが無い時に、1 つのプロセスで 1 回だけ呼びます。
+
+単体検査は `diagnostic_runtime` で流れます。`tests/diagnostic_views.rs` は `harness = false` なので、単体検査は流れません。
+
+必須の比較は [テストの手順](../docs/testing.md#r4d-5-の観測と入口の比較) に従ってください。比較は `--r4d5-compare` を付けたときだけ流れます。
+
+```sh
+(cd native && R4D5_PYTHON=<python の絶対パス> cargo test --locked -p dev-workflow-cli --test diagnostic_views -- --r4d5-compare)
+```
+
+比較は、R4D-4 と同じ道具と依存を使います。Linux では `strace` も使います。
+
 ## 保護記録の探索・reviewsの配置・内蔵のGit読取り(R4G)
 
 #479で旧 `pending-implementation.py`・`reviews-dir.sh`・`implementation-git.py` と同じ結果を返す部品を実装しました。製品CLIの登録表・help・配布・既存呼出元は変えていません。

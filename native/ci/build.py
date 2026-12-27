@@ -104,6 +104,11 @@ R4D4_TIMEOUT = 2700
 R4D4_JOIN_TIMEOUT = 10
 R4D4_PREFIX = "R4D-4 の比較: "
 R4D4_SUMMARY = re.compile(r"R4D-4 の比較: 入力 [1-9][0-9]* 件・不一致 0 件・[0-9]+(\.[0-9]+)? 秒")
+# R4D-5 の比較(build の後の専用ジョブ r4d5)。harness = false のテストなので、合格は比較器の要約の行で確かめる。
+R4D5_TIMEOUT = 3600
+R4D5_JOIN_TIMEOUT = 10
+R4D5_PREFIX = "R4D-5 の比較: "
+R4D5_SUMMARY = re.compile(r"R4D-5 の比較: 入力 [1-9][0-9]* 件・不一致 0 件・[0-9]+(\.[0-9]+)? 秒")
 
 
 # R4G の専用比較(check_r4g.py)の1回の上限。手元の Linux x86_64 で約11分、CI の機械では長くなる。
@@ -307,6 +312,40 @@ def r4d4(name, work):
             env=env, timeout=R4D4_TIMEOUT, join_timeout=R4D4_JOIN_TIMEOUT, cwd=ROOT / "native",
         )
     check_r4d4_output(output)
+
+
+def r4d5_strace(work):
+    """strace が無ければ入れ、/bin/true の起動を記録できることを、比較の前に確かめる(比較器は Linux で strace を必須にする)。"""
+    if shutil.which("strace") is None:
+        run(["sudo", "apt-get", "update"])
+        run(["sudo", "apt-get", "install", "-y", "--no-install-recommends", "strace"])
+    with tempfile.TemporaryDirectory(prefix="r4d5-strace-", dir=work) as temporary:
+        log = Path(temporary) / "probe.txt"
+        run(["strace", "-f", "-e", "trace=execve", "-o", log, "/bin/true"])
+        if sum(b"execve(" in line for line in log.read_bytes().splitlines()) != 1:
+            raise ValueError("strace の確かめで、/bin/true の execve が 1 行ではありません")
+
+
+def check_r4d5_output(output):
+    summary = [line for line in output.split("\n") if line.startswith(R4D5_PREFIX)]
+    if len(summary) != 1 or not R4D5_SUMMARY.fullmatch(summary[0]):
+        raise ValueError("R4D-5 の比較の要約の行が、不一致 0 件のちょうど 1 行ではありません")
+
+
+def r4d5(name, work):
+    """R4D-5 の旧版との比較を、R4D-3b と同じ環境と道具(Linux では strace も)で 1 回流し、要約の行を確かめる。"""
+    target_config(name)
+    if name.startswith("linux-"):
+        r4d5_strace(work)
+    path = prepare_r4d3b(name, work)
+    with tempfile.TemporaryDirectory(prefix="r4d5-", dir=work) as temporary:
+        env = dict(build_environment(Path(temporary), name), PATH=path)
+        output = stream_command(
+            ["cargo", "test", "--locked", "-p", "dev-workflow-cli", "--test", "diagnostic_views",
+             "--", "--r4d5-compare"],
+            env=env, timeout=R4D5_TIMEOUT, join_timeout=R4D5_JOIN_TIMEOUT, cwd=ROOT / "native",
+        )
+    check_r4d5_output(output)
 
 
 def workspace():
@@ -1682,7 +1721,7 @@ def mac_tools_pack(name, work):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=("prepare", "build", "reproduce", "combine", "verify-universal", "package", "test", "r4u", "r4d1", "r4e", "r4e-universal", "implement-guard", "implement-guard-universal", "r4g", "r4g-universal", "s3d", "s3d-universal", "r4a-rest", "r4a-rest-universal", "r4c", "r4c-universal", "s2e", "s2e-universal", "r4d3", "r4d2", "r4d2b", "r4d3b", "r4d4", "r4h", "r4h-universal", "d2", "d2-universal", "implement-agent", "implement-agent-universal", "r4j", "implement-guard-take", "implement-guard-take-universal", "r4q", "r4n", "r4n-universal", "r4l", "r4l-universal", "implement-guard-compare", "implement-guard-compare-universal", "mac-tools"))
+    parser.add_argument("command", choices=("prepare", "build", "reproduce", "combine", "verify-universal", "package", "test", "r4u", "r4d1", "r4e", "r4e-universal", "implement-guard", "implement-guard-universal", "r4g", "r4g-universal", "s3d", "s3d-universal", "r4a-rest", "r4a-rest-universal", "r4c", "r4c-universal", "s2e", "s2e-universal", "r4d3", "r4d2", "r4d2b", "r4d3b", "r4d4", "r4d5", "r4h", "r4h-universal", "d2", "d2-universal", "implement-agent", "implement-agent-universal", "r4j", "implement-guard-take", "implement-guard-take-universal", "r4q", "r4n", "r4n-universal", "r4l", "r4l-universal", "implement-guard-compare", "implement-guard-compare-universal", "mac-tools"))
     parser.add_argument("--platform", choices=TARGETS)
     parser.add_argument("--downloads", type=Path)
     args = parser.parse_args()
@@ -1690,7 +1729,7 @@ def main():
         if args.command == "test":
             suite = unittest.defaultTestLoader.discover(str(ROOT / "native/ci/scripts"), pattern="test_*.py")
             return 0 if unittest.TextTestRunner(verbosity=2).run(suite).wasSuccessful() else 1
-        if args.command in ("prepare", "build", "reproduce", "r4u", "r4d1", "r4e", "r4e-universal", "implement-guard", "implement-guard-universal", "r4g", "r4g-universal", "r4a-rest", "r4a-rest-universal", "r4c", "r4c-universal", "s2e", "s2e-universal", "r4d3", "r4d2", "r4d2b", "r4d3b", "r4d4", "implement-agent", "implement-agent-universal", "r4j", "implement-guard-take", "implement-guard-take-universal", "r4q", "r4l", "r4l-universal") and not args.platform:
+        if args.command in ("prepare", "build", "reproduce", "r4u", "r4d1", "r4e", "r4e-universal", "implement-guard", "implement-guard-universal", "r4g", "r4g-universal", "r4a-rest", "r4a-rest-universal", "r4c", "r4c-universal", "s2e", "s2e-universal", "r4d3", "r4d2", "r4d2b", "r4d3b", "r4d4", "r4d5", "implement-agent", "implement-agent-universal", "r4j", "implement-guard-take", "implement-guard-take-universal", "r4q", "r4l", "r4l-universal") and not args.platform:
             parser.error("--platform が必要です")
         if args.command in ("d2", "d2-universal") and not args.platform:
             parser.error("--platform が必要です")
@@ -1744,6 +1783,8 @@ def main():
             r4d3b(args.platform, work)
         elif args.command == "r4d4":
             r4d4(args.platform, work)
+        elif args.command == "r4d5":
+            r4d5(args.platform, work)
         elif args.command == "r4e":
             r4e(args.platform, downloads, work)
         elif args.command == "r4e-universal":
