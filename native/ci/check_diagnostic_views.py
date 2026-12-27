@@ -2798,8 +2798,8 @@ def added_line(cases):
 def make_root():
     """比較の物をすべて置く、新しいフォルダ。本物の take は /tmp の下の保護領域を拒むので、実 HOME の下に作る。
 
-    Mac の Spotlight(ファイルの中身を索引にする仕組み)は、新しいファイルを読んで atime を変える。名前が `.noindex` で
-    終わるフォルダの下は読まないので、除外に当たるファイルの atime が変われば、旧版か Rust の版が読んだと言える。
+    Mac の Spotlight(ファイルの中身を索引にする仕組み)は、新しいファイルを読んで atime を変える。名前を `.noindex` で
+    終わらせると、確かめた範囲(Apple の機械での 80 秒の実験)では、誰も読まないファイルの atime は変わらなかった。
     """
     return Path(tempfile.mkdtemp(prefix='r4d5-', suffix='.noindex', dir=os.path.realpath(Path.home())))
 
