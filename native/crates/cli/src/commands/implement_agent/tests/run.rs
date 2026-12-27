@@ -221,12 +221,15 @@ fn the_help_search_does_not_wait_for_an_open_writer() {
     assert!(matches!(read, Ok(output::End::Done)));
     assert!(begun.elapsed() < Duration::from_secs(300), "書き手を待った");
     stop(writer);
-    let writer = spawn("while :; do yes 'usage --sandbox workspace-write' >help.txt; done");
-    assert_eq!(
-        execute::help_has(&mut shell, &context, 946, b"help.txt"),
-        Ok(true)
+    // 照合が最後まで読めば、書き手は書き終えて `read-all` を作る。そのときは FIFO を閉じる前に普通のファイルへ替え、次の
+    // 照合が書き手を待ち続けないようにする。
+    let writer = spawn(
+        "while :; do { yes 'usage --sandbox workspace-write' | head -c 5000000 && { : >read-all; echo '--sandbox workspace-write' >plain; mv plain help.txt; exit; }; } >help.txt; done",
     );
+    let found = execute::help_has(&mut shell, &context, 946, b"help.txt");
     stop(writer);
+    assert_eq!(found, Ok(true));
+    assert!(!std::path::Path::new("read-all").exists(), "最後まで読んだ");
     println!("CHILD-OK");
 }
 
@@ -520,7 +523,8 @@ fn road_two_counts_the_waits_and_stops_the_group() {
     println!("CHILD-OK");
 }
 
-/// 1 秒の待ちは、代わりの子が終わるとすぐ戻る(待ちの区切りの時間を足さないので、遅れが積み重ならない)。
+/// 1 秒の待ちは、代わりの子が終わるとすぐ戻る(待ちの区切りの時間を足さないので、遅れが積み重ならない)。子の眠りが
+/// 何秒延びるか(Mac は 1 割ほど延びうる)には頼らず、子が終わった後の本体の動きだけを見る。
 #[test]
 fn ten_waits_do_not_add_up_delays() {
     let name = "run::ten_waits_do_not_add_up_delays";
@@ -528,21 +532,36 @@ fn ten_waits_do_not_add_up_delays() {
         return;
     }
     let (mut shell, _, _guard) = shell_with(None);
-    let mut woken = 0;
-    for _ in 0..10 {
+    let (mut extra, mut lasts) = (Vec::new(), Vec::new());
+    for round in 0..10 {
         let worker = dev_workflow_platform::runner_process::start_nap(1).unwrap();
-        let count = Rc::new(RefCell::new(0u32));
-        let copy = count.clone();
+        let pid = worker.pid;
+        // 子が終わった後に区切りへ入った回数と、最後に区切りへ入った時刻。
+        let seen = Rc::new(RefCell::new((0u32, None)));
+        let copy = seen.clone();
         shell.hook = Some(Box::new(move |point| {
-            *copy.borrow_mut() += u32::from(point == "worker-after");
+            if point == "worker-after" {
+                let mut seen = copy.borrow_mut();
+                if seen.1.is_none() {
+                    // 子が、区切りの中のどの時点で終わるかを、回ごとにずらす。
+                    std::thread::sleep(Duration::from_millis(5 * round));
+                }
+                seen.0 += u32::from(dev_workflow_platform::runner_process::has_ended(pid));
+                seen.1 = Some(Instant::now());
+            }
             None
         }));
         let status = wait_worker(&mut shell, &worker, Wait::Foreground).unwrap();
         assert_eq!(status.code(), Some(0));
-        // 1 秒は 50 ミリ秒の区切り 20 回。区切りは負荷で延びるだけなので、終わった後に回っていなければ、これを超えない。
-        woken += u32::from(*count.borrow() <= 21);
+        let (after, last) = *seen.borrow();
+        extra.push(after);
+        lasts.push(last.unwrap().elapsed());
     }
-    assert_eq!(woken, 10);
+    // 区切りが切れてから入り直すまでの間に終わった子は、1 回だけ数に入る。毎回そうなるのは、子の終わりで起きていないとき。
+    assert!(extra.iter().all(|count| *count <= 1), "{extra:?}");
+    assert!(extra.contains(&0), "{extra:?}");
+    // 最後の区切りは、途中で切り上がる。どの回も丸 1 区切りかかるのは、時間が切れるまで待っているとき。
+    assert!(lasts.iter().any(|last| *last < runner::TICK), "{lasts:?}");
     println!("CHILD-OK");
 }
 
@@ -649,12 +668,12 @@ fn a_trapped_signal_waits_for_the_foreground_child() {
     }
     let (mut shell, _, _guard) = shell_with(None);
     shell.set_signal_traps();
+    let begun = Instant::now();
     let worker = dev_workflow_platform::runner_process::start_nap(1).unwrap();
     let mut sent = false;
     shell.hook = Some(Box::new(move |point| {
         (point == "worker-after" && !std::mem::replace(&mut sent, true)).then_some(os::SIGTERM)
     }));
-    let begun = Instant::now();
     let status = wait_worker(&mut shell, &worker, Wait::Foreground).unwrap();
     assert_eq!(status.code(), Some(0));
     assert!(begun.elapsed() >= Duration::from_millis(900));
