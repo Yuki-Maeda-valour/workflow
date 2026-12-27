@@ -1521,7 +1521,13 @@ def run_budget(case, base, watch, outcome):
 # ---- 信号(両方が起動する git の地点。旧版だけが起動する道具の地点は、固定期待と Rust の単体テストで見る) ----
 
 SIGNALS = (signal.SIGTERM, signal.SIGINT, signal.SIGHUP)
-SIGNAL_LAYOUTS = {'清潔': T.layout_clean, '下のリポジトリと include': T.layout_signal_rich}
+# /etc/gitconfig の有無は機械で違い、あると(空でも)隔離した git が 1 回増える。機械の物は読ませず、system の設定が
+# ある配置と無い配置(GIT_CONFIG_SYSTEM の先のファイルの有無)の両方を、どの機械でも流す。
+SIGNAL_SYSTEM = {'GIT_CONFIG_SYSTEM': '{base}/system.cfg'}
+SIGNAL_LAYOUTS = {f'{name}{"" if there else "・system の設定なし"}':
+                  T.with_files(build, {'system.cfg': b'[core]\n\tabbrev = 16\n'} if there else {}, env=SIGNAL_SYSTEM)
+                  for there in (True, False)
+                  for name, build in (('清潔', T.layout_clean), ('下のリポジトリと include', T.layout_signal_rich))}
 
 
 class Signals:
@@ -1533,16 +1539,17 @@ class Signals:
         self.label = f'{sub}: {sig.name}{"(無視した起動)" if ignored else ""}({layout})'
 
 
-SIGNAL_POINTS = {('清潔', 'config-check'): 6, ('清潔', 'compare'): 6,
-                 ('下のリポジトリと include', 'config-check'): 13, ('下のリポジトリと include', 'compare'): 13}
+# 配置ごとの地点の数(実測。旧版と Rust、config-check と compare で同じ)
+SIGNAL_POINTS = {'清潔': 7, '下のリポジトリと include': 14, '清潔・system の設定なし': 6, '下のリポジトリと include・system の設定なし': 13}
 
 
 def group_signal():
     cases = []
-    for (layout, sub), count in SIGNAL_POINTS.items():
-        for sig in SIGNALS:
-            cases.append(Signals(layout, sub, sig, count))
-            cases.append(Signals(layout, sub, sig, count, ignored=True))
+    for layout, count in SIGNAL_POINTS.items():
+        for sub in SUBS:
+            for sig in SIGNALS:
+                cases.append(Signals(layout, sub, sig, count))
+                cases.append(Signals(layout, sub, sig, count, ignored=True))
     return cases
 
 
@@ -1559,10 +1566,11 @@ def run_signals(case, base, watch, outcome):
     prepared = Case(case.group, case.label, SIGNAL_LAYOUTS[case.layout], (None, None), subs=(case.sub,))
     world, records, env = prepare(prepared, base, watch)
     record = records[1]
-    plain = read_once(world, watch, record, OLD_READER, case.sub, env)
-    total = len([r for r in plain.records if isolated(r)])
-    if total != case.count:
-        raise Mismatch(f'信号の地点(隔離した git の起動)の数が固定と違う: {total} / 固定 {case.count}')
+    old, new = read_pair(world, watch, record, case.sub, env, prepared)     # 信号を送らない読み。地点の数を両方で測る
+    points = [len([r for r in read.records if isolated(r)]) for read in (old, new)]
+    if points != [case.count] * 2:
+        raise Mismatch(f'信号の地点(隔離した git の起動)の数が固定と違う: 旧版 {points[0]}・Rust {points[1]} / 固定 {case.count}')
+    total = case.count
     before = surroundings(world, records)
     problems = []
 
@@ -2034,7 +2042,7 @@ def run_selftests(root, outcome, jobs, ids=SELFTEST_IDS, dump=None):
 
 # 固定ファイルの sha256。ファイルだけを書き換えても通らないようにする。
 FIXED_PINS = {
-    'case_lists.json': '9d644d78d76128b031532fb7cc27e4d729c04644620509945bf64eff01945b06',
+    'case_lists.json': 'a692f688b0ec10807035e91ecf3604cdfa319f57f8c9ef76d829bc1ff33e08c4',
     'verdicts.json': '4a4dda51f7e910e3e64af31c59dcef67a7878c02691cf52af9706567c9e1df58',
     'closed_fds.json': '22cbd24fe518e9e756ad60c0a546ca01c7f616de5e803d4b505cd5e88c96efb4',
     'mac_fixed.json': '8e832f52a4a21851ada2bfe54e720fe0d42a25d94f6ae1c3a322ca32f4233568',

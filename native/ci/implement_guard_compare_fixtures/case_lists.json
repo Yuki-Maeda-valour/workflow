@@ -49,8 +49,8 @@
    }
   },
   "H 信号": {
-   "cases": 24,
-   "reads": 126,
+   "cases": 48,
+   "reads": 264,
    "skipped": {
     "compare": 0,
     "config-check": 0
@@ -123,8 +123,8 @@
    "labels_sha256": "eeb1b4545e6c489e8eb79877db5b04464fa1f4058249dc73d84d734d33c097ff"
   },
   "H 信号": {
-   "count": 24,
-   "labels_sha256": "183b8039437857b8369dd001d89906f8a49fce5869a04ff27aa53fc5da3024f2"
+   "count": 48,
+   "labels_sha256": "5f3d2f61e5179e553076834435761cc8ed340cfd00a2a6d8ce52a3bb0ac1c4cc"
   },
   "H 出力の故障": {
    "count": 60,
