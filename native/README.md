@@ -14,6 +14,7 @@ D2(#542)で、S2Lの`loop-state`とS2Eの`environment-guard`(直接の形)・`en
   - D2(#542)から、配る実行物に入っています。呼ぶのは、`DEV_WORKFLOW_ENGINE=rust`のときの`loop.sh`だけです。未設定・`legacy`では、旧版のPythonを使います。
 R4H(#548・#549・#550)の`host-check.py`の9コマンドは、開発用ソースだけにあります。製品の登録表にも配る実行物にも入っていません。
 R4J(#498)のIssue本文の取得・更新・作成の部品は、開発用ソースだけにあります。製品の登録表にも配る実行物にも入っていません。
+R4K(#588)の実装の担当の選択の保存の部品も、開発用ソースだけにあります。製品の登録表にも配る実行物にも入っていません。
 R4N(#546)の確認済みSHAの公開の部品も、開発用ソースだけにあります。製品の登録表にも配る実行物にも入っていません。
 現在の配布状況は [README.md](../README.md) を参照してください。
 内部の版は `0.1.0` です。配布プラグインの版とは別に管理します。
@@ -1169,6 +1170,83 @@ D2(#542)で、製品の登録表へ2つの起動の形を足しました(`run_pr
 
 契約と当てた決定は [設計のR4J節](../docs/design.md#issue本文の取得更新作成r4j)にあります。
 [比較の手順と件数](../docs/testing.md#r4jの比較)に従ってください。`--r4j-compare`を付けない`cargo test --locked`だけでは、旧版との比較は完了しません。
+
+## 実装の担当の選択の保存(R4K)
+
+#588で、旧`implementer-choice.py`(選んだ実装の担当と、外部へ渡してよいという承認を、利用者の設定に保存する補助)の3コマンド`status`・`record`・`secret-set`と同じ結果を返す部品を実装しました。
+未登録・未配布です。製品CLIの登録表・help・配布・既存の呼出元は変えていません。
+検査入口(検査専用の実行物)だけが`#[path]`で読み込みます。
+
+### 入口(R4K)
+
+`crates/cli/src/commands/implementer_choice/`にあります。
+
+- `run(args: &[OsString], hooks: &dyn Hooks) -> ExitCode`: 旧版を`python3 implementer-choice.py <引数…>`で起動したときと同じ動作をします。`args`にプログラム名は含めません。
+  - 製品へつなぐときは、`hooks`に`hooks::NoHooks`を渡します。検査用の環境変数の名前は、このフォルダにはありません。
+  - 最初に`SIGCHLD`(子の終了の知らせ)を既定の扱いへ戻します。戻せなければ終了20です。
+  - mainの前の控え(R4Uの`capture_before_main`)が無いときは、何も書かずにpanicします(呼出元の誤り。文は`NOT_CAPTURED`)。
+- `helper::run(args: &[OsString], scrub: &[&str]) -> ExitCode`: 機密のパスの型を集める子の入口です。旧版が起動する`secret-profiles.py --cwd <フォルダ>`の代わりです。
+  - `--ref`の形は受けません。`scrub`は、環境のコピーから消す名前です。製品では空にします。
+  - 終了値は、0(成功)・1(捕まえない例外)・2(使い方の誤り)・20(profileかgitの失敗)です。書き出しの失敗は120です。
+- 正規表現を作る子の入口は、S3Dの`diff_snapshot::main_entry`です。呼ぶ前に`reset_child_signal() -> bool`で`SIGCHLD`を既定へ戻します。
+- 子の`argv[0]`は、`helper::SECRET_PROFILES`(`secret-profiles.py`)と`secret_set::DIFF_SNAPSHOT`(`diff-snapshot.sh`)です。`main`の最初に、この2つに完全に一致するときだけ子の入口へ入る分かれ道が要ります。
+
+| モジュール | 受け持ち |
+|---|---|
+| `args`・`help` | 本家3.10.11の`argparse`の分岐と、helpの折り返し |
+| `choice` | `status`と`record`。判定の表`judge`と、承認の追加と上限`add_approval` |
+| `store` | 置き場の検査・保存ファイルの読み取りと検査・書き出しの形・保存 |
+| `files` | パスの解決・symlinkをたどらない読み取り・一時ファイルからの置き換え |
+| `repo` | リポジトリの鍵・外部CLIの設定の値・承認の組の値 |
+| `secret_set`・`helper` | `secret-set`の本体と`grep`の確かめ・型を集める子 |
+| `part` | 子の起動・打ち切り・環境の掃除・Gitの安全用のオプション`SAFE_GIT` |
+| `hooks` | 検査だけの差し込みの口 |
+| `traceback` | 呼出履歴(失敗した所までの関数の並び)の段の表 |
+
+主な型は次のとおりです。
+
+- `Stop`: 本処理を止める物です(旧版の例外)。`Failure`(文と終了値)・`Unusable`・`Os`・`Io`・`Named`・`Interrupt`があります。
+- `choice::Decision`: 判定です(`Verify`・`Internal`・`Ask`・`External`)。`External`を作るのは`judge`だけです。
+- `store::Store`・`store::Data`・`store::Approval`: 置き場を読んだ結果・保存ファイルの中身・1つの承認です。`Store::read`は何も作りません。
+- `repo::Repo`: リポジトリの鍵と設定の値です。`tuple_sha256`が承認の組の値を返します。機密ファイルの集合が`unknown`なら`None`です。
+- `part::Plan`・`part::Outcome`・`part::OnTimeout`: 起動する子・終わり方・期限が来たときの止め方です。
+  - `GroupThenDrain`は、新しいセッションで起動し、プロセスグループごと止めて、終わりまで読みます。
+  - `DirectOnly`は、直接の子だけを止めます。型の子の中のgitだけが使います。
+- `part::Unreaped`: まだ回収していない直接の子です。複製できません。`reap`が値を受け取って手放すので、回収した後に信号を送れません。
+
+ほかの部品は、変えずに使います。
+
+- `#[path]`で読み込む物: R4Nの`display`・`fault`・`locale`・`pyio`・`pyjson`・`text`、R4Uの`oserror`・`startup`、R4Rの`realpath`。検査入口は、S2Eの`environment_guard`(JSONと値)とS3Dの`diff_snapshot`も読み込みます。
+- `platform`の物: R4Qの`r4q_process`(子の起動と回収)・`diagnostic_process`(読み書きの待ち)・`environment_guard`と`restore_taskmd`と`r4h`(ファイルの操作)・R4Cの`own_executable_path`など。R4Kのために`platform`へ足した物はありません。
+
+### 検査入口(R4K)
+
+`crates/cli/examples/implementer_choice_contract.rs`は、次の順で動きを決めます。
+
+1. `argv[0]`が`secret-profiles.py`か`diff-snapshot.sh`に完全に一致すれば、子の入口へ入ります。
+2. `DEV_WORKFLOW_R4K_TEST_HOOKS`があれば、その値を絶対パスとして、差し込みのJSONを読みます。
+3. `implementer_choice::run`を呼びます。
+
+JSONの鍵はどれも省けます。知らない鍵・違う形・読めないファイルは、終了97にします。
+
+| 鍵 | 働き |
+|---|---|
+| `now` | `approved_at`に使うUTCの秒 |
+| `euid_offset` | 実行者の番号に足す数 |
+| `realpath` | `"abspath"`なら、symlinkを解かずに正規化だけする |
+| `record` | 2つの子を起動する直前に、起動に使う指定(`part::Plan`の引数・環境・新しいセッションかどうか)を1行のJSONで足すファイル |
+| `child_hooks` | 真なら、2つの子へ同じパスを`DEV_WORKFLOW_R4K_TEST_HOOKS_CHILD`で渡す |
+| `stop`(`at`・`ready`・`go`) | その点で`ready`を作り、`go`ができるまで待つ。上限は60秒 |
+| `fail`(`at`・`errno`) | その点の操作を行わずに失敗させる |
+
+- 点の名前は、`hooks::Point::ALL`の14個です。`fail`が使えるのは、`mkdir`・`write`・`fsync-file`・`rename`・`fsync-dir`の5個です。
+- 読んだ名前は、環境のコピーから消します。gitとgrepの環境を旧版と同じにするためです。
+- `#![deny(unsafe_code)]`で、mainの前に`capture_before_main`を呼ぶ`static`の1項目だけを許します。
+- 単体検査は、`cargo test --locked -p dev-workflow-cli --example implementer_choice_contract -- --skip environment_guard:: --skip diff_snapshot::`で流します。取り込んだS2EとS3Dのテストは、元のexampleで流します。
+
+契約・認めた差・製品へつなぐときの注意は [設計のR4K節](../docs/design.md#実装の担当の選択の保存r4k)にあります。
+Linuxでの比較には、bash 5.2.21(Ubuntu 24.04の版)が必要です。違う版では、全件の比較は不合格で終わります。
+[比較の手順と件数](../docs/testing.md#r4kの比較)に従ってください。`cargo test --locked`だけでは、旧版との比較は完了しません。
 
 ## R4Q(品質の実行の子の監督)
 

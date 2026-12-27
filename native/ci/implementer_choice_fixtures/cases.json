@@ -1,0 +1,7159 @@
+{
+ "total": 1529,
+ "groups": {
+  "args": {
+   "count": 183,
+   "names_sha256": "61a1f7e77dbd72b5b6e7f1cd9901cab2a3a7614ca40e5fa7f42d3de972a3fcc4"
+  },
+  "short": {
+   "count": 30,
+   "names_sha256": "4090908a9080b0f5647c1c1ca743104108cd55086763f508dca16a2294c5138c"
+  },
+  "long": {
+   "count": 43,
+   "names_sha256": "78d74cc6dc0f85121fa63e3072abfd2a4d1c2290e7a81a55795d2dade96e2671"
+  },
+  "store": {
+   "count": 246,
+   "names_sha256": "98cbf4fd673df41eedf21fccc225b014e1a335e40751bff61dd7ee05d7119630"
+  },
+  "place": {
+   "count": 106,
+   "names_sha256": "f6aa23d6c172861bb16bdbcaa96ff6fdf2df7590922995cde104d3da6079beee"
+  },
+  "repo": {
+   "count": 49,
+   "names_sha256": "7596265cd787f234ad5330f8f0529ae41f2f6b4cc6450bb0bce857f572a684ee"
+  },
+  "config": {
+   "count": 35,
+   "names_sha256": "2b5bfb5ab04f70008e705e2c8e67bc493f29a958bcd22a06eff886f3970c054e"
+  },
+  "record": {
+   "count": 55,
+   "names_sha256": "959dc797ff669cb1c13c46c0936d305bbace7d985a4effdfebcf358fbe577d97"
+  },
+  "crash": {
+   "count": 51,
+   "names_sha256": "8e7d100d4d1430332ea84997b17430c47db3e3c75854bd1734bcd0924d372f87"
+  },
+  "race": {
+   "count": 39,
+   "names_sha256": "369d7a16f06689fab80a8684f99ca49db24d38d05432a52ab583066c8172f694"
+  },
+  "secret": {
+   "count": 127,
+   "names_sha256": "b7f4e268eb1d902bc92b3e91fc5e7fe1444f1bfee62e3dd62e993b75a9d63b80"
+  },
+  "part": {
+   "count": 118,
+   "names_sha256": "ea7bb405fdb39ca14e689d6e7a6ba08d66abae95fdc45f0e509ed5f34943a2d0"
+  },
+  "runtime": {
+   "count": 140,
+   "names_sha256": "66cc9091458fb32b9c985ee67d3a40cdaa65bea617645710ba5bcda968ac30b9"
+  },
+  "tools": {
+   "count": 7,
+   "names_sha256": "8af54c535243ac36d9e5197bb6046c13980be5c171ac175143214474883e0b2d"
+  },
+  "random": {
+   "count": 300,
+   "names_sha256": "3072d9baa4da77917e696bd05fd1eebc50c6361f8ae5f3447f37672032ebeea1"
+  }
+ },
+ "admitted": {
+  "place-chain-991": "リンクの連鎖の深さの境目",
+  "runtime-sigchld-no-match": "SIGCHLD を無視した起動で、機密の当たりが 0 件",
+  "runtime-sigchld-ls-files-fails": "SIGCHLD を無視した起動で、子が失敗",
+  "runtime-sigchld-grep-fails": "SIGCHLD を無視した起動で、子が失敗",
+  "runtime-sigchld-git-fails": "SIGCHLD を無視した起動で、子が失敗",
+  "runtime-sigchld-profiles-fails": "SIGCHLD を無視した起動で、子が失敗",
+  "tools-no-yaml": "PyYAML が無い",
+  "tools-no-bash": "bash が無い",
+  "tools-old-bash": "bash 3.2",
+  "tools-grep-no-match": "-z を NUL 区切りと読まない grep",
+  "tools-grep-no-match-old-bash": "-z を NUL 区切りと読まない grep",
+  "tools-grep-whole-old-bash": "-z を NUL 区切りと読まない grep"
+ },
+ "direct_secret_set": [
+  "runtime-hashseed-secret",
+  "runtime-optimize-2-secret",
+  "runtime-sigint-ere",
+  "runtime-sigint-grep",
+  "runtime-sigint-profiles",
+  "runtime-sigterm-ere",
+  "runtime-sigterm-grep",
+  "runtime-sigterm-profiles"
+ ],
+ "may_break": [
+  "part-grep-noise-unread-Eiqz-short-exit-1",
+  "part-grep-noise-unread-Eiqz-short-exit-2"
+ ],
+ "legacy_flaky": [
+  "part-grep-noise-unread-Eiqz-1-mib-exit-0",
+  "part-grep-noise-unread-Eiqz-short-exit-0"
+ ],
+ "darwin_same": [
+  "runtime-sigchld-git-fails"
+ ],
+ "mac_not_run": {
+  "place-xdg-surrogate": [
+   "rawname"
+  ],
+  "place-xdg-surrogate-long": [
+   "rawname"
+  ],
+  "place-xdg-surrogate-record": [
+   "rawname"
+  ],
+  "repo-name-raw": [
+   "rawname"
+  ],
+  "config-raw-name": [
+   "rawname"
+  ],
+  "config-link-raw-name": [
+   "rawname"
+  ],
+  "secret-raw-names": [
+   "rawname"
+  ],
+  "runtime-stdout-full-buffered-status": [
+   "devfull"
+  ],
+  "runtime-stderr-full-buffered-status": [
+   "devfull"
+  ],
+  "runtime-stdout-full-unbuffered-status": [
+   "devfull"
+  ],
+  "runtime-stderr-full-unbuffered-status": [
+   "devfull"
+  ],
+  "runtime-stdout-full-buffered-long": [
+   "devfull"
+  ],
+  "runtime-stderr-full-buffered-long": [
+   "devfull"
+  ],
+  "runtime-stdout-full-unbuffered-long": [
+   "devfull"
+  ],
+  "runtime-stderr-full-unbuffered-long": [
+   "devfull"
+  ],
+  "runtime-stdout-full-buffered-record": [
+   "devfull"
+  ],
+  "runtime-stderr-full-buffered-record": [
+   "devfull"
+  ],
+  "runtime-stdout-full-unbuffered-record": [
+   "devfull"
+  ],
+  "runtime-stderr-full-unbuffered-record": [
+   "devfull"
+  ],
+  "runtime-stdout-full-buffered-help": [
+   "devfull"
+  ],
+  "runtime-stderr-full-buffered-help": [
+   "devfull"
+  ],
+  "runtime-stdout-full-unbuffered-help": [
+   "devfull"
+  ],
+  "runtime-stderr-full-unbuffered-help": [
+   "devfull"
+  ],
+  "runtime-stdout-full-buffered-usage": [
+   "devfull"
+  ],
+  "runtime-stderr-full-buffered-usage": [
+   "devfull"
+  ],
+  "runtime-stdout-full-unbuffered-usage": [
+   "devfull"
+  ],
+  "runtime-stderr-full-unbuffered-usage": [
+   "devfull"
+  ],
+  "runtime-stdout-full-buffered-unusable": [
+   "devfull"
+  ],
+  "runtime-stderr-full-buffered-unusable": [
+   "devfull"
+  ],
+  "runtime-stdout-full-unbuffered-unusable": [
+   "devfull"
+  ],
+  "runtime-stderr-full-unbuffered-unusable": [
+   "devfull"
+  ]
+ },
+ "simulated_not_run": {
+  "tools-mac-system-grep": [
+   "system-grep"
+  ]
+ },
+ "old": {
+  "args-command-case": {
+   "rc": 2
+  },
+  "args-command-empty": {
+   "rc": 2
+  },
+  "args-command-lf": {
+   "rc": 2
+  },
+  "args-command-surrogate": {
+   "rc": 2
+  },
+  "args-command-unicode": {
+   "rc": 2
+  },
+  "args-cwd-abbrev": {
+   "rc": 2,
+   "left": 0,
+   "stdout": "",
+   "stderr": "ERROR [implementer-choice] 使い方の誤り: the following arguments are required: --cwd\n",
+   "children": []
+  },
+  "args-cwd-no-value": {
+   "rc": 2,
+   "left": 0,
+   "stdout": "",
+   "stderr": "ERROR [implementer-choice] 使い方の誤り: argument --cwd: expected one argument\n",
+   "children": []
+  },
+  "args-cwd-twice-extra": {
+   "rc": 2,
+   "left": 0,
+   "stdout": "",
+   "stderr": "ERROR [implementer-choice] 使い方の誤り: unrecognized arguments: x\n",
+   "children": []
+  },
+  "args-dashdash": {
+   "rc": 2
+  },
+  "args-dashdash-status": {
+   "rc": 2
+  },
+  "args-eq-only": {
+   "rc": 2
+  },
+  "args-expect-unknown": {
+   "rc": 2
+  },
+  "args-expect-unreadable": {
+   "rc": 2
+  },
+  "args-expect-upper": {
+   "rc": 2
+  },
+  "args-extra-cr": {
+   "rc": 2
+  },
+  "args-extra-surrogate": {
+   "rc": 2
+  },
+  "args-good-launch-4096": {
+   "rc": 0,
+   "reason": "unset"
+  },
+  "args-good-launch-4096-multibyte": {
+   "rc": 0,
+   "reason": "unset"
+  },
+  "args-good-launch-dash-space": {
+   "rc": 0,
+   "reason": "unset"
+  },
+  "args-good-launch-eq-dash": {
+   "rc": 0,
+   "reason": "unset"
+  },
+  "args-good-launch-minus-one": {
+   "rc": 0,
+   "reason": "unset"
+  },
+  "args-good-launch-tab-nel": {
+   "rc": 0,
+   "reason": "unset"
+  },
+  "args-good-runner-32": {
+   "rc": 0,
+   "reason": "unset"
+  },
+  "args-good-runner-double-eq-bad-then-good": {
+   "rc": 0,
+   "reason": "unset"
+  },
+  "args-good-runner-eq": {
+   "rc": 0,
+   "reason": "unset"
+  },
+  "args-good-runner-hyphens": {
+   "rc": 0,
+   "reason": "unset"
+  },
+  "args-good-runner-repeat": {
+   "rc": 0,
+   "reason": "unset"
+  },
+  "args-good-secret-order": {
+   "rc": 0,
+   "reason": "unset"
+  },
+  "args-h-value": {
+   "rc": 2
+  },
+  "args-h-value-eq": {
+   "rc": 2
+  },
+  "args-help-after-unknown": {
+   "rc": 0
+  },
+  "args-help-before-error": {
+   "rc": 0
+  },
+  "args-help-columns-empty": {
+   "rc": 0
+  },
+  "args-help-columns-fullwidth": {
+   "rc": 0
+  },
+  "args-help-columns-huge": {
+   "rc": 0
+  },
+  "args-help-columns-negative": {
+   "rc": 0
+  },
+  "args-help-columns-space": {
+   "rc": 0
+  },
+  "args-help-columns-underscore": {
+   "rc": 0
+  },
+  "args-help-columns-word": {
+   "rc": 0
+  },
+  "args-help-columns-zero": {
+   "rc": 0
+  },
+  "args-help-hh": {
+   "rc": 0
+  },
+  "args-help-lines-only": {
+   "rc": 0
+  },
+  "args-help-record-1": {
+   "rc": 0
+  },
+  "args-help-record-100": {
+   "rc": 0
+  },
+  "args-help-record-11": {
+   "rc": 0
+  },
+  "args-help-record-12": {
+   "rc": 0
+  },
+  "args-help-record-120": {
+   "rc": 0
+  },
+  "args-help-record-13": {
+   "rc": 0
+  },
+  "args-help-record-20": {
+   "rc": 0
+  },
+  "args-help-record-200": {
+   "rc": 0
+  },
+  "args-help-record-26": {
+   "rc": 0
+  },
+  "args-help-record-30": {
+   "rc": 0
+  },
+  "args-help-record-36": {
+   "rc": 0
+  },
+  "args-help-record-40": {
+   "rc": 0
+  },
+  "args-help-record-50": {
+   "rc": 0
+  },
+  "args-help-record-60": {
+   "rc": 0
+  },
+  "args-help-record-79": {
+   "rc": 0
+  },
+  "args-help-record-80": {
+   "rc": 0
+  },
+  "args-help-record-81": {
+   "rc": 0
+  },
+  "args-help-record-plain": {
+   "rc": 0
+  },
+  "args-help-secret-1": {
+   "rc": 0,
+   "left": 0,
+   "stdout": "usage: implementer-choice.py secret-set\n       [-h]\n       --cwd\n       CWD\n\noptions:\n  -h, --help\n    show this\n    help\n    message and\n    exit\n  --cwd CWD\n",
+   "stderr": "",
+   "children": []
+  },
+  "args-help-secret-100": {
+   "rc": 0,
+   "left": 0,
+   "stdout": "usage: implementer-choice.py secret-set [-h] --cwd CWD\n\noptions:\n  -h, --help  show this help message and exit\n  --cwd CWD\n",
+   "stderr": "",
+   "children": []
+  },
+  "args-help-secret-11": {
+   "rc": 0,
+   "left": 0,
+   "stdout": "usage: implementer-choice.py secret-set\n       [-h]\n       --cwd\n       CWD\n\noptions:\n  -h, --help\n    show this\n    help\n    message and\n    exit\n  --cwd CWD\n",
+   "stderr": "",
+   "children": []
+  },
+  "args-help-secret-12": {
+   "rc": 0,
+   "left": 0,
+   "stdout": "usage: implementer-choice.py secret-set\n       [-h]\n       --cwd\n       CWD\n\noptions:\n  -h, --help\n    show this\n    help\n    message and\n    exit\n  --cwd CWD\n",
+   "stderr": "",
+   "children": []
+  },
+  "args-help-secret-120": {
+   "rc": 0,
+   "left": 0,
+   "stdout": "usage: implementer-choice.py secret-set [-h] --cwd CWD\n\noptions:\n  -h, --help  show this help message and exit\n  --cwd CWD\n",
+   "stderr": "",
+   "children": []
+  },
+  "args-help-secret-13": {
+   "rc": 0,
+   "left": 0,
+   "stdout": "usage: implementer-choice.py secret-set\n       [-h]\n       --cwd\n       CWD\n\noptions:\n  -h, --help\n    show this\n    help\n    message and\n    exit\n  --cwd CWD\n",
+   "stderr": "",
+   "children": []
+  },
+  "args-help-secret-20": {
+   "rc": 0,
+   "left": 0,
+   "stdout": "usage: implementer-choice.py secret-set\n       [-h] --cwd\n       CWD\n\noptions:\n  -h, --help\n    show this help\n    message and\n    exit\n  --cwd CWD\n",
+   "stderr": "",
+   "children": []
+  },
+  "args-help-secret-200": {
+   "rc": 0,
+   "left": 0,
+   "stdout": "usage: implementer-choice.py secret-set [-h] --cwd CWD\n\noptions:\n  -h, --help  show this help message and exit\n  --cwd CWD\n",
+   "stderr": "",
+   "children": []
+  },
+  "args-help-secret-26": {
+   "rc": 0,
+   "left": 0,
+   "stdout": "usage: implementer-choice.py secret-set\n       [-h] --cwd CWD\n\noptions:\n  -h, --help\n    show this help\n    message and exit\n  --cwd CWD\n",
+   "stderr": "",
+   "children": []
+  },
+  "args-help-secret-30": {
+   "rc": 0,
+   "left": 0,
+   "stdout": "usage: implementer-choice.py secret-set\n       [-h] --cwd CWD\n\noptions:\n  -h, --help\n        show this help\n        message and exit\n  --cwd CWD\n",
+   "stderr": "",
+   "children": []
+  },
+  "args-help-secret-36": {
+   "rc": 0,
+   "left": 0,
+   "stdout": "usage: implementer-choice.py secret-set\n       [-h] --cwd CWD\n\noptions:\n  -h, --help  show this help\n              message and exit\n  --cwd CWD\n",
+   "stderr": "",
+   "children": []
+  },
+  "args-help-secret-40": {
+   "rc": 0,
+   "left": 0,
+   "stdout": "usage: implementer-choice.py secret-set\n       [-h] --cwd CWD\n\noptions:\n  -h, --help  show this help message\n              and exit\n  --cwd CWD\n",
+   "stderr": "",
+   "children": []
+  },
+  "args-help-secret-50": {
+   "rc": 0,
+   "left": 0,
+   "stdout": "usage: implementer-choice.py secret-set\n       [-h] --cwd CWD\n\noptions:\n  -h, --help  show this help message and exit\n  --cwd CWD\n",
+   "stderr": "",
+   "children": []
+  },
+  "args-help-secret-60": {
+   "rc": 0,
+   "left": 0,
+   "stdout": "usage: implementer-choice.py secret-set [-h] --cwd CWD\n\noptions:\n  -h, --help  show this help message and exit\n  --cwd CWD\n",
+   "stderr": "",
+   "children": []
+  },
+  "args-help-secret-79": {
+   "rc": 0,
+   "left": 0,
+   "stdout": "usage: implementer-choice.py secret-set [-h] --cwd CWD\n\noptions:\n  -h, --help  show this help message and exit\n  --cwd CWD\n",
+   "stderr": "",
+   "children": []
+  },
+  "args-help-secret-80": {
+   "rc": 0,
+   "left": 0,
+   "stdout": "usage: implementer-choice.py secret-set [-h] --cwd CWD\n\noptions:\n  -h, --help  show this help message and exit\n  --cwd CWD\n",
+   "stderr": "",
+   "children": []
+  },
+  "args-help-secret-81": {
+   "rc": 0,
+   "left": 0,
+   "stdout": "usage: implementer-choice.py secret-set [-h] --cwd CWD\n\noptions:\n  -h, --help  show this help message and exit\n  --cwd CWD\n",
+   "stderr": "",
+   "children": []
+  },
+  "args-help-secret-plain": {
+   "rc": 0,
+   "left": 0,
+   "stdout": "usage: implementer-choice.py secret-set [-h] --cwd CWD\n\noptions:\n  -h, --help  show this help message and exit\n  --cwd CWD\n",
+   "stderr": "",
+   "children": []
+  },
+  "args-help-status-1": {
+   "rc": 0
+  },
+  "args-help-status-100": {
+   "rc": 0
+  },
+  "args-help-status-11": {
+   "rc": 0
+  },
+  "args-help-status-12": {
+   "rc": 0
+  },
+  "args-help-status-120": {
+   "rc": 0
+  },
+  "args-help-status-13": {
+   "rc": 0
+  },
+  "args-help-status-20": {
+   "rc": 0
+  },
+  "args-help-status-200": {
+   "rc": 0
+  },
+  "args-help-status-26": {
+   "rc": 0
+  },
+  "args-help-status-30": {
+   "rc": 0
+  },
+  "args-help-status-36": {
+   "rc": 0
+  },
+  "args-help-status-40": {
+   "rc": 0
+  },
+  "args-help-status-50": {
+   "rc": 0
+  },
+  "args-help-status-60": {
+   "rc": 0
+  },
+  "args-help-status-79": {
+   "rc": 0
+  },
+  "args-help-status-80": {
+   "rc": 0
+  },
+  "args-help-status-81": {
+   "rc": 0
+  },
+  "args-help-status-plain": {
+   "rc": 0
+  },
+  "args-help-top-1": {
+   "rc": 0
+  },
+  "args-help-top-100": {
+   "rc": 0
+  },
+  "args-help-top-11": {
+   "rc": 0
+  },
+  "args-help-top-12": {
+   "rc": 0
+  },
+  "args-help-top-120": {
+   "rc": 0
+  },
+  "args-help-top-13": {
+   "rc": 0
+  },
+  "args-help-top-20": {
+   "rc": 0
+  },
+  "args-help-top-200": {
+   "rc": 0
+  },
+  "args-help-top-26": {
+   "rc": 0
+  },
+  "args-help-top-30": {
+   "rc": 0
+  },
+  "args-help-top-36": {
+   "rc": 0
+  },
+  "args-help-top-40": {
+   "rc": 0
+  },
+  "args-help-top-50": {
+   "rc": 0
+  },
+  "args-help-top-60": {
+   "rc": 0
+  },
+  "args-help-top-79": {
+   "rc": 0
+  },
+  "args-help-top-80": {
+   "rc": 0
+  },
+  "args-help-top-81": {
+   "rc": 0
+  },
+  "args-help-top-plain": {
+   "rc": 0
+  },
+  "args-help-value": {
+   "rc": 2
+  },
+  "args-internal-long": {
+   "rc": 2
+  },
+  "args-launch-4097-multibyte": {
+   "rc": 2
+  },
+  "args-launch-list": {
+   "rc": 2
+  },
+  "args-launch-surrogate": {
+   "rc": 2
+  },
+  "args-list-choice": {
+   "rc": 20
+  },
+  "args-list-cwd": {
+   "rc": 20,
+   "left": 0,
+   "stdout": "",
+   "stderr": "ERROR [implementer-choice] 処理を終えられない(TypeError)\n",
+   "children": []
+  },
+  "args-list-expect": {
+   "rc": 20
+  },
+  "args-list-project": {
+   "rc": 20
+  },
+  "args-list-record-project": {
+   "rc": 20
+  },
+  "args-list-runner": {
+   "rc": 20
+  },
+  "args-list-secret": {
+   "rc": 20
+  },
+  "args-list-tuple": {
+   "rc": 20
+  },
+  "args-long-order-launch-first": {
+   "rc": 2
+  },
+  "args-long-order-runner-first": {
+   "rc": 2
+  },
+  "args-positional-extra": {
+   "rc": 2
+  },
+  "args-record-order-choice-first": {
+   "rc": 2
+  },
+  "args-record-order-expect-first": {
+   "rc": 2
+  },
+  "args-record-order-launch-first": {
+   "rc": 2
+  },
+  "args-required-both": {
+   "rc": 2
+  },
+  "args-required-choice": {
+   "rc": 2
+  },
+  "args-runner-dash": {
+   "rc": 2
+  },
+  "args-runner-dash-x": {
+   "rc": 2
+  },
+  "args-runner-digit-first": {
+   "rc": 2
+  },
+  "args-runner-empty": {
+   "rc": 2
+  },
+  "args-runner-eq-empty": {
+   "rc": 2
+  },
+  "args-runner-lf": {
+   "rc": 2
+  },
+  "args-runner-minus-one": {
+   "rc": 2
+  },
+  "args-runner-no-value": {
+   "rc": 2
+  },
+  "args-runner-option-value": {
+   "rc": 2
+  },
+  "args-runner-space": {
+   "rc": 2
+  },
+  "args-runner-underscore": {
+   "rc": 2
+  },
+  "args-secret-63": {
+   "rc": 2
+  },
+  "args-secret-65": {
+   "rc": 2
+  },
+  "args-secret-absent": {
+   "rc": 2
+  },
+  "args-secret-empty": {
+   "rc": 2
+  },
+  "args-secret-fullwidth": {
+   "rc": 2
+  },
+  "args-secret-lf": {
+   "rc": 2
+  },
+  "args-status-dashdash-word": {
+   "rc": 2
+  },
+  "args-status-hb": {
+   "rc": 2
+  },
+  "args-status-trailing-dashdash": {
+   "rc": 2
+  },
+  "args-top-option": {
+   "rc": 2
+  },
+  "args-top-option-eq": {
+   "rc": 2
+  },
+  "args-two-extras": {
+   "rc": 2
+  },
+  "args-usage-abbrev-runner": {
+   "rc": 2
+  },
+  "args-usage-launch-4097": {
+   "rc": 2
+  },
+  "args-usage-launch-cr": {
+   "rc": 2
+  },
+  "args-usage-launch-empty": {
+   "rc": 2
+  },
+  "args-usage-launch-lf": {
+   "rc": 2
+  },
+  "args-usage-launch-only": {
+   "rc": 2
+  },
+  "args-usage-long-without-runner": {
+   "rc": 2
+  },
+  "args-usage-none": {
+   "rc": 2
+  },
+  "args-usage-project-only": {
+   "rc": 2
+  },
+  "args-usage-record-abbrev": {
+   "rc": 2
+  },
+  "args-usage-record-choice-bad": {
+   "rc": 2
+  },
+  "args-usage-record-expect-word": {
+   "rc": 2
+  },
+  "args-usage-record-internal-approval": {
+   "rc": 2
+  },
+  "args-usage-record-no-expect": {
+   "rc": 2
+  },
+  "args-usage-record-partial": {
+   "rc": 2
+  },
+  "args-usage-record-secret-unknown": {
+   "rc": 2
+  },
+  "args-usage-record-tuple-bad": {
+   "rc": 2
+  },
+  "args-usage-runner-33": {
+   "rc": 2
+  },
+  "args-usage-runner-internal": {
+   "rc": 2
+  },
+  "args-usage-runner-upper": {
+   "rc": 2
+  },
+  "args-usage-secret-extra": {
+   "rc": 2,
+   "left": 0,
+   "stdout": "",
+   "stderr": "ERROR [implementer-choice] 使い方の誤り: unrecognized arguments: --extra\n",
+   "children": []
+  },
+  "args-usage-secret-none": {
+   "rc": 2,
+   "left": 0,
+   "stdout": "",
+   "stderr": "ERROR [implementer-choice] 使い方の誤り: the following arguments are required: --cwd\n",
+   "children": []
+  },
+  "args-usage-secret-upper": {
+   "rc": 2
+  },
+  "args-usage-secret-xyz": {
+   "rc": 2
+  },
+  "args-usage-unknown": {
+   "rc": 2
+  },
+  "config-absent": {
+   "rc": 0,
+   "reason": "approved"
+  },
+  "config-below-is-ignored": {
+   "rc": 0,
+   "reason": "approved"
+  },
+  "config-beside-is-ignored": {
+   "rc": 0,
+   "reason": "approved"
+  },
+  "config-bytes-16-mib": {
+   "rc": 0,
+   "reason": "approved"
+  },
+  "config-bytes-16-mib-split": {
+   "rc": 0,
+   "reason": "approved"
+  },
+  "config-bytes-over": {
+   "rc": 20
+  },
+  "config-bytes-over-split": {
+   "rc": 20
+  },
+  "config-case-name": {
+   "rc": 0,
+   "reason": "approved"
+  },
+  "config-deep": {
+   "rc": 0,
+   "reason": "approved"
+  },
+  "config-empty-dir": {
+   "rc": 0,
+   "reason": "approved"
+  },
+  "config-empty-file": {
+   "rc": 0,
+   "reason": "approved"
+  },
+  "config-file": {
+   "rc": 0,
+   "reason": "approved"
+  },
+  "config-from-top-to-project": {
+   "rc": 0,
+   "reason": "approved"
+  },
+  "config-inner-fifo": {
+   "rc": 0,
+   "reason": "approved"
+  },
+  "config-items-2000": {
+   "rc": 0,
+   "reason": "unset"
+  },
+  "config-items-2001": {
+   "rc": 20
+  },
+  "config-items-3000": {
+   "rc": 20
+  },
+  "config-itself-fifo": {
+   "rc": 0,
+   "reason": "approved"
+  },
+  "config-itself-file": {
+   "rc": 0,
+   "reason": "approved"
+  },
+  "config-link-deep": {
+   "rc": 20
+  },
+  "config-link-file": {
+   "rc": 20
+  },
+  "config-link-in-sub": {
+   "rc": 20
+  },
+  "config-link-itself": {
+   "rc": 20
+  },
+  "config-link-itself-dangling": {
+   "rc": 20
+  },
+  "config-link-newline-name": {
+   "rc": 20
+  },
+  "config-link-raw-name": {
+   "rc": 20
+  },
+  "config-modes": {
+   "rc": 0,
+   "reason": "approved"
+  },
+  "config-order": {
+   "rc": 0,
+   "reason": "approved"
+  },
+  "config-raw-name": {
+   "rc": 0,
+   "reason": "approved"
+  },
+  "config-unicode": {
+   "rc": 0,
+   "reason": "approved"
+  },
+  "config-unreadable-dir": {
+   "rc": 20
+  },
+  "config-unreadable-file": {
+   "rc": 20
+  },
+  "config-unreadable-project": {
+   "rc": 20
+  },
+  "config-unsearchable-dir": {
+   "rc": 20
+  },
+  "config-write-only-dir": {
+   "rc": 20
+  },
+  "crash-fail-fsync-dir-eacces-existing": {
+   "rc": 20
+  },
+  "crash-fail-fsync-dir-eacces-new": {
+   "rc": 20
+  },
+  "crash-fail-fsync-dir-eio-existing": {
+   "rc": 20
+  },
+  "crash-fail-fsync-dir-eio-new": {
+   "rc": 20
+  },
+  "crash-fail-fsync-dir-enospc-existing": {
+   "rc": 20
+  },
+  "crash-fail-fsync-dir-enospc-new": {
+   "rc": 20
+  },
+  "crash-fail-fsync-file-eacces-existing": {
+   "rc": 20
+  },
+  "crash-fail-fsync-file-eacces-new": {
+   "rc": 20
+  },
+  "crash-fail-fsync-file-eio-existing": {
+   "rc": 20
+  },
+  "crash-fail-fsync-file-eio-new": {
+   "rc": 20
+  },
+  "crash-fail-fsync-file-enospc-existing": {
+   "rc": 20
+  },
+  "crash-fail-fsync-file-enospc-new": {
+   "rc": 20
+  },
+  "crash-fail-mkdir-eacces-new": {
+   "rc": 20
+  },
+  "crash-fail-mkdir-eio-new": {
+   "rc": 20
+  },
+  "crash-fail-mkdir-enospc-new": {
+   "rc": 20
+  },
+  "crash-fail-rename-eacces-existing": {
+   "rc": 20
+  },
+  "crash-fail-rename-eacces-new": {
+   "rc": 20
+  },
+  "crash-fail-rename-eio-existing": {
+   "rc": 20
+  },
+  "crash-fail-rename-eio-new": {
+   "rc": 20
+  },
+  "crash-fail-rename-enospc-existing": {
+   "rc": 20
+  },
+  "crash-fail-rename-enospc-new": {
+   "rc": 20
+  },
+  "crash-fail-write-eacces-existing": {
+   "rc": 20
+  },
+  "crash-fail-write-eacces-new": {
+   "rc": 20
+  },
+  "crash-fail-write-eio-existing": {
+   "rc": 20
+  },
+  "crash-fail-write-eio-new": {
+   "rc": 20
+  },
+  "crash-fail-write-enospc-existing": {
+   "rc": 20
+  },
+  "crash-fail-write-enospc-new": {
+   "rc": 20
+  },
+  "crash-fsize-0": {
+   "rc": 20
+  },
+  "crash-fsize-1": {
+   "rc": 20
+  },
+  "crash-fsize-100": {
+   "rc": 20
+  },
+  "crash-kill-after-fsync-existing": {
+   "rc": -9
+  },
+  "crash-kill-after-fsync-new": {
+   "rc": -9
+  },
+  "crash-kill-after-rename-existing": {
+   "rc": -9
+  },
+  "crash-kill-after-rename-new": {
+   "rc": -9
+  },
+  "crash-kill-fsync-dir-existing": {
+   "rc": -9
+  },
+  "crash-kill-fsync-dir-new": {
+   "rc": -9
+  },
+  "crash-kill-fsync-file-existing": {
+   "rc": -9
+  },
+  "crash-kill-fsync-file-new": {
+   "rc": -9
+  },
+  "crash-kill-mkdir-new": {
+   "rc": -9
+  },
+  "crash-kill-rename-existing": {
+   "rc": -9
+  },
+  "crash-kill-rename-new": {
+   "rc": -9
+  },
+  "crash-kill-save-start-existing": {
+   "rc": -9
+  },
+  "crash-kill-save-start-new": {
+   "rc": -9
+  },
+  "crash-kill-store-recheck-existing": {
+   "rc": -9
+  },
+  "crash-kill-store-recheck-new": {
+   "rc": -9
+  },
+  "crash-kill-tmp-created-existing": {
+   "rc": -9
+  },
+  "crash-kill-tmp-created-new": {
+   "rc": -9
+  },
+  "crash-kill-write-existing": {
+   "rc": -9
+  },
+  "crash-kill-write-half-existing": {
+   "rc": -9
+  },
+  "crash-kill-write-half-new": {
+   "rc": -9
+  },
+  "crash-kill-write-new": {
+   "rc": -9
+  },
+  "long-changed-all-but-config": {
+   "rc": 0,
+   "reason": "new-project"
+  },
+  "long-changed-all-but-launch": {
+   "rc": 0,
+   "reason": "new-project"
+  },
+  "long-changed-all-but-repo-id": {
+   "rc": 0,
+   "reason": "new-project"
+  },
+  "long-changed-all-but-runner": {
+   "rc": 0,
+   "reason": "new-project"
+  },
+  "long-changed-all-but-secret": {
+   "rc": 0,
+   "reason": "new-project"
+  },
+  "long-changed-config": {
+   "rc": 0,
+   "reason": "runner-config-changed"
+  },
+  "long-changed-key": {
+   "rc": 0,
+   "reason": "new-project"
+  },
+  "long-changed-launch": {
+   "rc": 0,
+   "reason": "launch-changed"
+  },
+  "long-changed-launch-config": {
+   "rc": 0,
+   "reason": "launch-changed"
+  },
+  "long-changed-launch-secret": {
+   "rc": 0,
+   "reason": "launch-changed"
+  },
+  "long-changed-repo-id": {
+   "rc": 0,
+   "reason": "new-project"
+  },
+  "long-changed-repo-id-config": {
+   "rc": 0,
+   "reason": "new-project"
+  },
+  "long-changed-repo-id-launch": {
+   "rc": 0,
+   "reason": "new-project"
+  },
+  "long-changed-repo-id-runner": {
+   "rc": 0,
+   "reason": "new-project"
+  },
+  "long-changed-repo-id-secret": {
+   "rc": 0,
+   "reason": "new-project"
+  },
+  "long-changed-runner": {
+   "rc": 0,
+   "reason": "new-project"
+  },
+  "long-changed-runner-config": {
+   "rc": 0,
+   "reason": "new-project"
+  },
+  "long-changed-runner-launch": {
+   "rc": 0,
+   "reason": "new-project"
+  },
+  "long-changed-runner-secret": {
+   "rc": 0,
+   "reason": "new-project"
+  },
+  "long-changed-secret": {
+   "rc": 0,
+   "reason": "secret-set-changed"
+  },
+  "long-changed-secret-config": {
+   "rc": 0,
+   "reason": "runner-config-changed"
+  },
+  "long-eight-approvals-last-matches": {
+   "rc": 0,
+   "reason": "approved"
+  },
+  "long-internal-other-runner": {
+   "rc": 20
+  },
+  "long-internal-with-approval": {
+   "rc": 0,
+   "reason": "saved-internal"
+  },
+  "long-newest-date": {
+   "rc": 0,
+   "reason": "approved"
+  },
+  "long-no-config-list-claude": {
+   "rc": 20
+  },
+  "long-no-config-list-claude-broken-store": {
+   "rc": 20
+  },
+  "long-no-config-list-other-runner": {
+   "rc": 20
+  },
+  "long-no-config-list-other-runner-broken-store": {
+   "rc": 20
+  },
+  "long-other-choice-with-approval": {
+   "rc": 0,
+   "reason": "runner-mismatch"
+  },
+  "long-row-approved": {
+   "rc": 0,
+   "reason": "approved"
+  },
+  "long-row-config-changed": {
+   "rc": 0,
+   "reason": "runner-config-changed"
+  },
+  "long-row-launch-changed": {
+   "rc": 0,
+   "reason": "launch-changed"
+  },
+  "long-row-new-project": {
+   "rc": 0,
+   "reason": "new-project"
+  },
+  "long-row-runner-mismatch": {
+   "rc": 0,
+   "reason": "runner-mismatch"
+  },
+  "long-row-saved-internal": {
+   "rc": 0,
+   "reason": "saved-internal"
+  },
+  "long-row-secret-changed": {
+   "rc": 0,
+   "reason": "secret-set-changed"
+  },
+  "long-row-secret-unknown": {
+   "rc": 0,
+   "reason": "secret-set-unknown"
+  },
+  "long-row-store-unusable": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "long-row-unset": {
+   "rc": 0,
+   "reason": "unset"
+  },
+  "long-spread": {
+   "rc": 0,
+   "reason": "secret-set-changed"
+  },
+  "long-spread-reason-order": {
+   "rc": 0,
+   "reason": "secret-set-changed"
+  },
+  "long-unknown-with-config-changed": {
+   "rc": 0,
+   "reason": "runner-config-changed"
+  },
+  "part-closed-output-keeps-running": {
+   "rc": 20,
+   "left": 0,
+   "stdout": "",
+   "stderr": "ERROR [implementer-choice] git が 3 秒で終わらないので打ち切った\n",
+   "children": []
+  },
+  "part-escaped-grandchild": {
+   "rc": 20,
+   "left": 0,
+   "stdout": "",
+   "stderr": "ERROR [implementer-choice] git が 3 秒で終わらないので打ち切った\n",
+   "children": []
+  },
+  "part-git-exec-format": {
+   "rc": 20
+  },
+  "part-git-exit-1": {
+   "rc": 20
+  },
+  "part-git-exit-128": {
+   "rc": 20
+  },
+  "part-git-exit-2": {
+   "rc": 20
+  },
+  "part-git-exit-255": {
+   "rc": 20
+  },
+  "part-git-is-folder": {
+   "rc": 20
+  },
+  "part-git-killed": {
+   "rc": 20
+  },
+  "part-git-missing": {
+   "rc": 20
+  },
+  "part-git-missing-secret": {
+   "rc": 20,
+   "left": 0,
+   "stdout": "",
+   "stderr": "ERROR [implementer-choice] git を起動できない(FileNotFoundError)\n",
+   "children": []
+  },
+  "part-git-not-executable": {
+   "rc": 20
+  },
+  "part-git-not-executable-then-good": {
+   "rc": 0,
+   "reason": "unset"
+  },
+  "part-git-output-empty": {
+   "rc": 20
+  },
+  "part-git-output-no-newline": {
+   "rc": 20
+  },
+  "part-git-output-nul": {
+   "rc": 20
+  },
+  "part-git-output-only-newline": {
+   "rc": 20
+  },
+  "part-git-output-raw": {
+   "rc": 20
+  },
+  "part-git-output-relative": {
+   "rc": 20
+  },
+  "part-git-output-spaces": {
+   "rc": 20
+  },
+  "part-git-output-two-lines": {
+   "rc": 20
+  },
+  "part-git-relative-path": {
+   "rc": 0,
+   "reason": "unset"
+  },
+  "part-git-terminated-ls-files": {
+   "rc": 20,
+   "left": 0,
+   "stdout": "",
+   "stderr": "ERROR [implementer-choice] git ls-files が失敗した(終了コード -15。git のリポジトリでないか、壊れている)\n",
+   "children": [
+    "secret-profiles.py",
+    "diff-snapshot.sh"
+   ]
+  },
+  "part-grandchild-holds-output": {
+   "rc": 20,
+   "left": 0,
+   "stdout": "",
+   "stderr": "ERROR [implementer-choice] git が 3 秒で終わらないので打ち切った\n",
+   "children": []
+  },
+  "part-grandchild-holds-output-failed": {
+   "rc": 20,
+   "left": 0,
+   "stdout": "",
+   "stderr": "ERROR [implementer-choice] git が 3 秒で終わらないので打ち切った\n",
+   "children": []
+  },
+  "part-grandchild-inside-profiles": {
+   "rc": 20,
+   "left": 0,
+   "stdout": "",
+   "stderr": "ERROR [implementer-choice] secret-profiles.py が 3 秒で終わらないので打ち切った\n",
+   "children": [
+    "secret-profiles.py"
+   ]
+  },
+  "part-grandchild-short": {
+   "rc": 0,
+   "left": 0,
+   "stdout": "{\"count\": 1, \"paths\": [\".env\"], \"globs\": [\".env\", \".env.*\", \".dev.vars\"], \"sha256\": \"e6bf6b2e58d7af9587cab7a50f15bf26ad22376bc21e6728afa65f9f1833d771\"}\n",
+   "stderr": "",
+   "children": [
+    "secret-profiles.py",
+    "diff-snapshot.sh"
+   ]
+  },
+  "part-grep-exit-1": {
+   "rc": 0,
+   "left": 0,
+   "stdout": "{\"count\": 0, \"paths\": [], \"globs\": [\".env\", \".env.*\", \".dev.vars\"], \"sha256\": \"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\"}\n",
+   "stderr": "",
+   "children": [
+    "secret-profiles.py",
+    "diff-snapshot.sh"
+   ]
+  },
+  "part-grep-exit-127": {
+   "rc": 20,
+   "left": 0,
+   "stdout": "",
+   "stderr": "ERROR [implementer-choice] 機密のパスを当てられない(grep の終了コード 127)\n",
+   "children": [
+    "secret-profiles.py",
+    "diff-snapshot.sh"
+   ]
+  },
+  "part-grep-exit-2": {
+   "rc": 20,
+   "left": 0,
+   "stdout": "",
+   "stderr": "ERROR [implementer-choice] 機密のパスを当てられない(grep の終了コード 2)\n",
+   "children": [
+    "secret-profiles.py",
+    "diff-snapshot.sh"
+   ]
+  },
+  "part-grep-exit-3": {
+   "rc": 20,
+   "left": 0,
+   "stdout": "",
+   "stderr": "ERROR [implementer-choice] 機密のパスを当てられない(grep の終了コード 3)\n",
+   "children": [
+    "secret-profiles.py",
+    "diff-snapshot.sh"
+   ]
+  },
+  "part-grep-inner-exit-2": {
+   "rc": 20,
+   "left": 0,
+   "stdout": "",
+   "stderr": "ERROR [implementer-choice] 機密の glob を正規表現にできない(diff-snapshot.sh の終了コード 2)\n",
+   "children": [
+    "secret-profiles.py",
+    "diff-snapshot.sh"
+   ]
+  },
+  "part-grep-killed": {
+   "rc": 20,
+   "left": 0,
+   "stdout": "",
+   "stderr": "ERROR [implementer-choice] 機密のパスを当てられない(grep の終了コード -9)\n",
+   "children": [
+    "secret-profiles.py",
+    "diff-snapshot.sh"
+   ]
+  },
+  "part-grep-missing": {
+   "rc": 20,
+   "left": 0,
+   "stdout": "",
+   "stderr": "ERROR [implementer-choice] 機密の glob を正規表現にできない(diff-snapshot.sh の終了コード 2)\n",
+   "children": [
+    "secret-profiles.py",
+    "diff-snapshot.sh"
+   ]
+  },
+  "part-grep-noise-Eiqz-1-mib-exit-0": {
+   "rc": 20,
+   "left": 0,
+   "stdout": "",
+   "stderr": "ERROR [implementer-choice] 機密の glob を正規表現にできない(diff-snapshot.sh の終了コード 2)\n",
+   "children": [
+    "secret-profiles.py",
+    "diff-snapshot.sh"
+   ]
+  },
+  "part-grep-noise-Eiqz-1-mib-exit-1": {
+   "rc": 0,
+   "left": 0,
+   "stdout": "{\"count\": 1, \"paths\": [\".env\"], \"globs\": [\".env\", \".env.*\", \".dev.vars\"], \"sha256\": \"e6bf6b2e58d7af9587cab7a50f15bf26ad22376bc21e6728afa65f9f1833d771\"}\n",
+   "stderr": "",
+   "children": [
+    "secret-profiles.py",
+    "diff-snapshot.sh"
+   ]
+  },
+  "part-grep-noise-Eiqz-1-mib-exit-2": {
+   "rc": 0,
+   "left": 0,
+   "stdout": "{\"count\": 1, \"paths\": [\".env\"], \"globs\": [\".env\", \".env.*\", \".dev.vars\"], \"sha256\": \"e6bf6b2e58d7af9587cab7a50f15bf26ad22376bc21e6728afa65f9f1833d771\"}\n",
+   "stderr": "",
+   "children": [
+    "secret-profiles.py",
+    "diff-snapshot.sh"
+   ]
+  },
+  "part-grep-noise-Eiqz-short-exit-0": {
+   "rc": 20,
+   "left": 0,
+   "stdout": "",
+   "stderr": "ERROR [implementer-choice] 機密の glob を正規表現にできない(diff-snapshot.sh の終了コード 2)\n",
+   "children": [
+    "secret-profiles.py",
+    "diff-snapshot.sh"
+   ]
+  },
+  "part-grep-noise-Eiqz-short-exit-1": {
+   "rc": 0,
+   "left": 0,
+   "stdout": "{\"count\": 1, \"paths\": [\".env\"], \"globs\": [\".env\", \".env.*\", \".dev.vars\"], \"sha256\": \"e6bf6b2e58d7af9587cab7a50f15bf26ad22376bc21e6728afa65f9f1833d771\"}\n",
+   "stderr": "",
+   "children": [
+    "secret-profiles.py",
+    "diff-snapshot.sh"
+   ]
+  },
+  "part-grep-noise-Eiqz-short-exit-2": {
+   "rc": 0,
+   "left": 0,
+   "stdout": "{\"count\": 1, \"paths\": [\".env\"], \"globs\": [\".env\", \".env.*\", \".dev.vars\"], \"sha256\": \"e6bf6b2e58d7af9587cab7a50f15bf26ad22376bc21e6728afa65f9f1833d771\"}\n",
+   "stderr": "",
+   "children": [
+    "secret-profiles.py",
+    "diff-snapshot.sh"
+   ]
+  },
+  "part-grep-noise-Eqz-1-mib-exit-0": {
+   "rc": 0,
+   "left": 0,
+   "stdout": "{\"count\": 1, \"paths\": [\".env\"], \"globs\": [\".env\", \".env.*\", \".dev.vars\"], \"sha256\": \"e6bf6b2e58d7af9587cab7a50f15bf26ad22376bc21e6728afa65f9f1833d771\"}\n",
+   "stderr": "",
+   "children": [
+    "secret-profiles.py",
+    "diff-snapshot.sh"
+   ]
+  },
+  "part-grep-noise-Eqz-1-mib-exit-1": {
+   "rc": 0,
+   "left": 0,
+   "stdout": "{\"count\": 1, \"paths\": [\".env\"], \"globs\": [\".env\", \".env.*\", \".dev.vars\"], \"sha256\": \"e6bf6b2e58d7af9587cab7a50f15bf26ad22376bc21e6728afa65f9f1833d771\"}\n",
+   "stderr": "",
+   "children": [
+    "secret-profiles.py",
+    "diff-snapshot.sh"
+   ]
+  },
+  "part-grep-noise-Eqz-1-mib-exit-2": {
+   "rc": 20,
+   "left": 0,
+   "stdout": "",
+   "stderr": "ERROR [implementer-choice] 機密の glob を正規表現にできない(diff-snapshot.sh の終了コード 2)\n",
+   "children": [
+    "secret-profiles.py",
+    "diff-snapshot.sh"
+   ]
+  },
+  "part-grep-noise-Eqz-short-exit-0": {
+   "rc": 0,
+   "left": 0,
+   "stdout": "{\"count\": 1, \"paths\": [\".env\"], \"globs\": [\".env\", \".env.*\", \".dev.vars\"], \"sha256\": \"e6bf6b2e58d7af9587cab7a50f15bf26ad22376bc21e6728afa65f9f1833d771\"}\n",
+   "stderr": "",
+   "children": [
+    "secret-profiles.py",
+    "diff-snapshot.sh"
+   ]
+  },
+  "part-grep-noise-Eqz-short-exit-1": {
+   "rc": 0,
+   "left": 0,
+   "stdout": "{\"count\": 1, \"paths\": [\".env\"], \"globs\": [\".env\", \".env.*\", \".dev.vars\"], \"sha256\": \"e6bf6b2e58d7af9587cab7a50f15bf26ad22376bc21e6728afa65f9f1833d771\"}\n",
+   "stderr": "",
+   "children": [
+    "secret-profiles.py",
+    "diff-snapshot.sh"
+   ]
+  },
+  "part-grep-noise-Eqz-short-exit-2": {
+   "rc": 20,
+   "left": 0,
+   "stdout": "",
+   "stderr": "ERROR [implementer-choice] 機密の glob を正規表現にできない(diff-snapshot.sh の終了コード 2)\n",
+   "children": [
+    "secret-profiles.py",
+    "diff-snapshot.sh"
+   ]
+  },
+  "part-grep-noise-unread-Eiqz-1-mib-exit-0": {
+   "legacy_flaky": true,
+   "left": 0
+  },
+  "part-grep-noise-unread-Eiqz-1-mib-exit-1": {
+   "rc": 0,
+   "left": 0,
+   "stdout": "{\"count\": 1, \"paths\": [\".env\"], \"globs\": [\".env\", \".env.*\", \".dev.vars\"], \"sha256\": \"e6bf6b2e58d7af9587cab7a50f15bf26ad22376bc21e6728afa65f9f1833d771\"}\n",
+   "stderr": "",
+   "children": [
+    "secret-profiles.py",
+    "diff-snapshot.sh"
+   ]
+  },
+  "part-grep-noise-unread-Eiqz-1-mib-exit-2": {
+   "rc": 0,
+   "left": 0,
+   "stdout": "{\"count\": 1, \"paths\": [\".env\"], \"globs\": [\".env\", \".env.*\", \".dev.vars\"], \"sha256\": \"e6bf6b2e58d7af9587cab7a50f15bf26ad22376bc21e6728afa65f9f1833d771\"}\n",
+   "stderr": "",
+   "children": [
+    "secret-profiles.py",
+    "diff-snapshot.sh"
+   ]
+  },
+  "part-grep-noise-unread-Eiqz-short-exit-0": {
+   "legacy_flaky": true,
+   "left": 0
+  },
+  "part-grep-noise-unread-Eiqz-short-exit-1": {
+   "rc": 0,
+   "left": 0,
+   "stdout": "{\"count\": 1, \"paths\": [\".env\"], \"globs\": [\".env\", \".env.*\", \".dev.vars\"], \"sha256\": \"e6bf6b2e58d7af9587cab7a50f15bf26ad22376bc21e6728afa65f9f1833d771\"}\n",
+   "stderr": "",
+   "children": [
+    "secret-profiles.py",
+    "diff-snapshot.sh"
+   ]
+  },
+  "part-grep-noise-unread-Eiqz-short-exit-2": {
+   "rc": 0,
+   "left": 0,
+   "stdout": "{\"count\": 1, \"paths\": [\".env\"], \"globs\": [\".env\", \".env.*\", \".dev.vars\"], \"sha256\": \"e6bf6b2e58d7af9587cab7a50f15bf26ad22376bc21e6728afa65f9f1833d771\"}\n",
+   "stderr": "",
+   "children": [
+    "secret-profiles.py",
+    "diff-snapshot.sh"
+   ]
+  },
+  "part-grep-noise-unread-Eqz-1-mib-exit-0": {
+   "rc": 0,
+   "left": 0,
+   "stdout": "{\"count\": 1, \"paths\": [\".env\"], \"globs\": [\".env\", \".env.*\", \".dev.vars\"], \"sha256\": \"e6bf6b2e58d7af9587cab7a50f15bf26ad22376bc21e6728afa65f9f1833d771\"}\n",
+   "stderr": "",
+   "children": [
+    "secret-profiles.py",
+    "diff-snapshot.sh"
+   ]
+  },
+  "part-grep-noise-unread-Eqz-1-mib-exit-1": {
+   "rc": 0,
+   "left": 0,
+   "stdout": "{\"count\": 1, \"paths\": [\".env\"], \"globs\": [\".env\", \".env.*\", \".dev.vars\"], \"sha256\": \"e6bf6b2e58d7af9587cab7a50f15bf26ad22376bc21e6728afa65f9f1833d771\"}\n",
+   "stderr": "",
+   "children": [
+    "secret-profiles.py",
+    "diff-snapshot.sh"
+   ]
+  },
+  "part-grep-noise-unread-Eqz-1-mib-exit-2": {
+   "rc": 20,
+   "left": 0,
+   "stdout": "",
+   "stderr": "ERROR [implementer-choice] 機密の glob を正規表現にできない(diff-snapshot.sh の終了コード 2)\n",
+   "children": [
+    "secret-profiles.py",
+    "diff-snapshot.sh"
+   ]
+  },
+  "part-grep-noise-unread-Eqz-short-exit-0": {
+   "rc": 0,
+   "left": 0,
+   "stdout": "{\"count\": 1, \"paths\": [\".env\"], \"globs\": [\".env\", \".env.*\", \".dev.vars\"], \"sha256\": \"e6bf6b2e58d7af9587cab7a50f15bf26ad22376bc21e6728afa65f9f1833d771\"}\n",
+   "stderr": "",
+   "children": [
+    "secret-profiles.py",
+    "diff-snapshot.sh"
+   ]
+  },
+  "part-grep-noise-unread-Eqz-short-exit-1": {
+   "rc": 0,
+   "left": 0,
+   "stdout": "{\"count\": 1, \"paths\": [\".env\"], \"globs\": [\".env\", \".env.*\", \".dev.vars\"], \"sha256\": \"e6bf6b2e58d7af9587cab7a50f15bf26ad22376bc21e6728afa65f9f1833d771\"}\n",
+   "stderr": "",
+   "children": [
+    "secret-profiles.py",
+    "diff-snapshot.sh"
+   ]
+  },
+  "part-grep-noise-unread-Eqz-short-exit-2": {
+   "rc": 20,
+   "left": 0,
+   "stdout": "",
+   "stderr": "ERROR [implementer-choice] 機密の glob を正規表現にできない(diff-snapshot.sh の終了コード 2)\n",
+   "children": [
+    "secret-profiles.py",
+    "diff-snapshot.sh"
+   ]
+  },
+  "part-grep-output-duplicates": {
+   "rc": 0,
+   "left": 0,
+   "stdout": "{\"count\": 1, \"paths\": [\".env\"], \"globs\": [\".env\", \".env.*\", \".dev.vars\"], \"sha256\": \"e6bf6b2e58d7af9587cab7a50f15bf26ad22376bc21e6728afa65f9f1833d771\"}\n",
+   "stderr": "",
+   "children": [
+    "secret-profiles.py",
+    "diff-snapshot.sh"
+   ]
+  },
+  "part-grep-output-empty": {
+   "rc": 20,
+   "left": 0,
+   "stdout": "",
+   "stderr": "ERROR [implementer-choice] 機密のパスを当てられない(grep の終了コード 0)\n",
+   "children": [
+    "secret-profiles.py",
+    "diff-snapshot.sh"
+   ]
+  },
+  "part-grep-output-newline-end": {
+   "rc": 20,
+   "left": 0,
+   "stdout": "",
+   "stderr": "ERROR [implementer-choice] 機密のパスを当てられない(grep の終了コード 0)\n",
+   "children": [
+    "secret-profiles.py",
+    "diff-snapshot.sh"
+   ]
+  },
+  "part-grep-output-no-final-nul": {
+   "rc": 20,
+   "left": 0,
+   "stdout": "",
+   "stderr": "ERROR [implementer-choice] 機密のパスを当てられない(grep の終了コード 0)\n",
+   "children": [
+    "secret-profiles.py",
+    "diff-snapshot.sh"
+   ]
+  },
+  "part-grep-output-only-nul": {
+   "rc": 0,
+   "left": 0,
+   "stdout": "{\"count\": 0, \"paths\": [], \"globs\": [\".env\", \".env.*\", \".dev.vars\"], \"sha256\": \"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\"}\n",
+   "stderr": "",
+   "children": [
+    "secret-profiles.py",
+    "diff-snapshot.sh"
+   ]
+  },
+  "part-grep-output-unsorted": {
+   "rc": 0,
+   "left": 0,
+   "stdout": "{\"count\": 2, \"paths\": [\"a\", \"b\"], \"globs\": [\".env\", \".env.*\", \".dev.vars\"], \"sha256\": \"8fb20ef63ced4145fc2e983ffe597d1dcff39154c3bf21f0fa9dde6a0c50fdc9\"}\n",
+   "stderr": "",
+   "children": [
+    "secret-profiles.py",
+    "diff-snapshot.sh"
+   ]
+  },
+  "part-hang-git-inside-profiles": {
+   "rc": 20,
+   "left": 0,
+   "stdout": "",
+   "stderr": "ERROR [implementer-choice] secret-profiles.py が 3 秒で終わらないので打ち切った\n",
+   "children": [
+    "secret-profiles.py"
+   ]
+  },
+  "part-hang-git-long": {
+   "rc": 20
+  },
+  "part-hang-git-ls-files": {
+   "rc": 20,
+   "left": 0,
+   "stdout": "",
+   "stderr": "ERROR [implementer-choice] git が 3 秒で終わらないので打ち切った\n",
+   "children": [
+    "secret-profiles.py",
+    "diff-snapshot.sh"
+   ]
+  },
+  "part-hang-git-record": {
+   "rc": 20
+  },
+  "part-hang-git-secret": {
+   "rc": 20,
+   "left": 0,
+   "stdout": "",
+   "stderr": "ERROR [implementer-choice] git が 3 秒で終わらないので打ち切った\n",
+   "children": []
+  },
+  "part-hang-git-toplevel": {
+   "rc": 20
+  },
+  "part-hang-grep-inside-ere": {
+   "rc": 20,
+   "left": 0,
+   "stdout": "",
+   "stderr": "ERROR [implementer-choice] diff-snapshot.sh が 3 秒で終わらないので打ち切った\n",
+   "children": [
+    "secret-profiles.py",
+    "diff-snapshot.sh"
+   ]
+  },
+  "part-hang-grep-main": {
+   "rc": 20,
+   "left": 0,
+   "stdout": "",
+   "stderr": "ERROR [implementer-choice] grep が 3 秒で終わらないので打ち切った\n",
+   "children": [
+    "secret-profiles.py",
+    "diff-snapshot.sh"
+   ]
+  },
+  "part-hang-grep-without-reading": {
+   "rc": 20,
+   "left": 0,
+   "stdout": "",
+   "stderr": "ERROR [implementer-choice] grep が 3 秒で終わらないので打ち切った\n",
+   "children": [
+    "secret-profiles.py",
+    "diff-snapshot.sh"
+   ]
+  },
+  "part-ls-files-double-nul": {
+   "rc": 0,
+   "left": 0,
+   "stdout": "{\"count\": 1, \"paths\": [\".env\"], \"globs\": [\".env\", \".env.*\", \".dev.vars\"], \"sha256\": \"e6bf6b2e58d7af9587cab7a50f15bf26ad22376bc21e6728afa65f9f1833d771\"}\n",
+   "stderr": "",
+   "children": [
+    "secret-profiles.py",
+    "diff-snapshot.sh"
+   ]
+  },
+  "part-ls-files-duplicates": {
+   "rc": 0,
+   "left": 0,
+   "stdout": "{\"count\": 1, \"paths\": [\".env\"], \"globs\": [\".env\", \".env.*\", \".dev.vars\"], \"sha256\": \"e6bf6b2e58d7af9587cab7a50f15bf26ad22376bc21e6728afa65f9f1833d771\"}\n",
+   "stderr": "",
+   "children": [
+    "secret-profiles.py",
+    "diff-snapshot.sh"
+   ]
+  },
+  "part-ls-files-exit-1": {
+   "rc": 20,
+   "left": 0,
+   "stdout": "",
+   "stderr": "ERROR [implementer-choice] git ls-files が失敗した(終了コード 1。git のリポジトリでないか、壊れている)\n",
+   "children": [
+    "secret-profiles.py",
+    "diff-snapshot.sh"
+   ]
+  },
+  "part-ls-files-exit-128": {
+   "rc": 20,
+   "left": 0,
+   "stdout": "",
+   "stderr": "ERROR [implementer-choice] git ls-files が失敗した(終了コード 128。git のリポジトリでないか、壊れている)\n",
+   "children": [
+    "secret-profiles.py",
+    "diff-snapshot.sh"
+   ]
+  },
+  "part-ls-files-exit-2": {
+   "rc": 20,
+   "left": 0,
+   "stdout": "",
+   "stderr": "ERROR [implementer-choice] git ls-files が失敗した(終了コード 2。git のリポジトリでないか、壊れている)\n",
+   "children": [
+    "secret-profiles.py",
+    "diff-snapshot.sh"
+   ]
+  },
+  "part-ls-files-exit-255": {
+   "rc": 20,
+   "left": 0,
+   "stdout": "",
+   "stderr": "ERROR [implementer-choice] git ls-files が失敗した(終了コード 255。git のリポジトリでないか、壊れている)\n",
+   "children": [
+    "secret-profiles.py",
+    "diff-snapshot.sh"
+   ]
+  },
+  "part-ls-files-newline": {
+   "rc": 0,
+   "left": 0,
+   "stdout": "{\"count\": 0, \"paths\": [], \"globs\": [\".env\", \".env.*\", \".dev.vars\"], \"sha256\": \"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\"}\n",
+   "stderr": "",
+   "children": [
+    "secret-profiles.py",
+    "diff-snapshot.sh"
+   ]
+  },
+  "part-ls-files-no-final-nul": {
+   "rc": 0,
+   "left": 0,
+   "stdout": "{\"count\": 1, \"paths\": [\".env\"], \"globs\": [\".env\", \".env.*\", \".dev.vars\"], \"sha256\": \"e6bf6b2e58d7af9587cab7a50f15bf26ad22376bc21e6728afa65f9f1833d771\"}\n",
+   "stderr": "",
+   "children": [
+    "secret-profiles.py",
+    "diff-snapshot.sh"
+   ]
+  },
+  "part-ls-files-only-nul": {
+   "rc": 0,
+   "left": 0,
+   "stdout": "{\"count\": 0, \"paths\": [], \"globs\": [\".env\", \".env.*\", \".dev.vars\"], \"sha256\": \"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\"}\n",
+   "stderr": "",
+   "children": [
+    "secret-profiles.py",
+    "diff-snapshot.sh"
+   ]
+  },
+  "part-ls-files-raw": {
+   "rc": 0,
+   "left": 0,
+   "stdout": "{\"count\": 1, \"paths\": [\".env.\\udcff\"], \"globs\": [\".env\", \".env.*\", \".dev.vars\"], \"sha256\": \"d4d8a4c7ed22c82989e32c871ec8d93f67317685e6989a351626447408589519\"}\n",
+   "stderr": "",
+   "children": [
+    "secret-profiles.py",
+    "diff-snapshot.sh"
+   ]
+  },
+  "part-object-format-empty": {
+   "rc": 20,
+   "left": 0,
+   "stdout": "",
+   "stderr": "ERROR [implementer-choice] 機密の glob を読めない(secret-profiles.py の終了コード 20)\n",
+   "children": [
+    "secret-profiles.py"
+   ]
+  },
+  "part-object-format-fails": {
+   "rc": 20,
+   "left": 0,
+   "stdout": "",
+   "stderr": "ERROR [implementer-choice] 機密の glob を読めない(secret-profiles.py の終了コード 20)\n",
+   "children": [
+    "secret-profiles.py"
+   ]
+  },
+  "part-object-format-killed": {
+   "rc": 20,
+   "left": 0,
+   "stdout": "",
+   "stderr": "ERROR [implementer-choice] 機密の glob を読めない(secret-profiles.py の終了コード 20)\n",
+   "children": [
+    "secret-profiles.py"
+   ]
+  },
+  "part-object-format-sha1-spaces": {
+   "rc": 0,
+   "left": 0,
+   "stdout": "{\"count\": 1, \"paths\": [\".env\"], \"globs\": [\".env\", \".env.*\", \".dev.vars\"], \"sha256\": \"e6bf6b2e58d7af9587cab7a50f15bf26ad22376bc21e6728afa65f9f1833d771\"}\n",
+   "stderr": "",
+   "children": [
+    "secret-profiles.py",
+    "diff-snapshot.sh"
+   ]
+  },
+  "part-object-format-sha256": {
+   "rc": 0,
+   "left": 0,
+   "stdout": "{\"count\": 1, \"paths\": [\".env\"], \"globs\": [\".env\", \".env.*\", \".dev.vars\"], \"sha256\": \"e6bf6b2e58d7af9587cab7a50f15bf26ad22376bc21e6728afa65f9f1833d771\"}\n",
+   "stderr": "",
+   "children": [
+    "secret-profiles.py",
+    "diff-snapshot.sh"
+   ]
+  },
+  "part-object-format-sha512": {
+   "rc": 20,
+   "left": 0,
+   "stdout": "",
+   "stderr": "ERROR [implementer-choice] 機密の glob を読めない(secret-profiles.py の終了コード 20)\n",
+   "children": [
+    "secret-profiles.py"
+   ]
+  },
+  "part-object-format-upper": {
+   "rc": 20,
+   "left": 0,
+   "stdout": "",
+   "stderr": "ERROR [implementer-choice] 機密の glob を読めない(secret-profiles.py の終了コード 20)\n",
+   "children": [
+    "secret-profiles.py"
+   ]
+  },
+  "part-open-output-keeps-running": {
+   "rc": 20,
+   "left": 0,
+   "stdout": "",
+   "stderr": "ERROR [implementer-choice] git が 3 秒で終わらないので打ち切った\n",
+   "children": []
+  },
+  "part-path-empty": {
+   "rc": 20
+  },
+  "part-path-unset": {
+   "rc": 0,
+   "reason": "unset"
+  },
+  "part-timeout-0": {
+   "rc": 0,
+   "reason": "unset"
+  },
+  "part-timeout-00": {
+   "rc": 0,
+   "reason": "unset"
+  },
+  "part-timeout-001": {
+   "rc": 0,
+   "reason": "unset"
+  },
+  "part-timeout-01": {
+   "rc": 20
+  },
+  "part-timeout-1": {
+   "rc": 20
+  },
+  "part-timeout-2": {
+   "rc": 20
+  },
+  "part-timeout-60": {
+   "rc": 0,
+   "reason": "unset"
+  },
+  "part-timeout-61": {
+   "rc": 0,
+   "reason": "unset"
+  },
+  "part-timeout-99": {
+   "rc": 0,
+   "reason": "unset"
+  },
+  "part-timeout-empty": {
+   "rc": 0,
+   "reason": "unset"
+  },
+  "part-timeout-fullwidth": {
+   "rc": 0,
+   "reason": "unset"
+  },
+  "part-timeout-minus": {
+   "rc": 0,
+   "reason": "unset"
+  },
+  "part-timeout-newline": {
+   "rc": 0,
+   "reason": "unset"
+  },
+  "part-timeout-space": {
+   "rc": 0,
+   "reason": "unset"
+  },
+  "part-timeout-word": {
+   "rc": 0,
+   "reason": "unset"
+  },
+  "part-toplevel-elsewhere": {
+   "rc": 20
+  },
+  "part-toplevel-output-empty": {
+   "rc": 20,
+   "left": 0,
+   "stdout": "",
+   "stderr": "ERROR [implementer-choice] git の出力の形が違う\n",
+   "children": []
+  },
+  "part-toplevel-output-no-newline": {
+   "rc": 20,
+   "left": 0,
+   "stdout": "",
+   "stderr": "ERROR [implementer-choice] git の出力の形が違う\n",
+   "children": []
+  },
+  "part-toplevel-output-nul": {
+   "rc": 20,
+   "left": 0,
+   "stdout": "",
+   "stderr": "ERROR [implementer-choice] git を起動できない(ValueError)\n",
+   "children": [
+    "secret-profiles.py",
+    "diff-snapshot.sh"
+   ]
+  },
+  "part-toplevel-output-only-newline": {
+   "rc": 20,
+   "left": 0,
+   "stdout": "",
+   "stderr": "ERROR [implementer-choice] git が絶対パスを返さない\n",
+   "children": []
+  },
+  "part-toplevel-output-raw": {
+   "rc": 20,
+   "left": 0,
+   "stdout": "",
+   "stderr": "ERROR [implementer-choice] git ls-files が失敗した(終了コード 128。git のリポジトリでないか、壊れている)\n",
+   "children": [
+    "secret-profiles.py",
+    "diff-snapshot.sh"
+   ]
+  },
+  "part-toplevel-output-relative": {
+   "rc": 20,
+   "left": 0,
+   "stdout": "",
+   "stderr": "ERROR [implementer-choice] git が絶対パスを返さない\n",
+   "children": []
+  },
+  "part-toplevel-output-spaces": {
+   "rc": 20,
+   "left": 0,
+   "stdout": "",
+   "stderr": "ERROR [implementer-choice] git ls-files が失敗した(終了コード 128。git のリポジトリでないか、壊れている)\n",
+   "children": [
+    "secret-profiles.py",
+    "diff-snapshot.sh"
+   ]
+  },
+  "part-toplevel-output-two-lines": {
+   "rc": 20,
+   "left": 0,
+   "stdout": "",
+   "stderr": "ERROR [implementer-choice] git の出力の形が違う\n",
+   "children": []
+  },
+  "part-toplevel-unnormalized": {
+   "rc": 0,
+   "reason": "unset"
+  },
+  "place-both-relative": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "place-both-relative-long": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "place-both-relative-record": {
+   "rc": 20
+  },
+  "place-both-unset": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "place-both-unset-long": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "place-both-unset-record": {
+   "rc": 20
+  },
+  "place-chain-1100": {
+   "rc": 20
+  },
+  "place-chain-40": {
+   "rc": 0,
+   "reason": "unset"
+  },
+  "place-chain-41": {
+   "rc": 0,
+   "reason": "unset"
+  },
+  "place-chain-989": {
+   "rc": 0,
+   "reason": "unset"
+  },
+  "place-chain-991": {
+   "rc": 20
+  },
+  "place-chain-992": {
+   "rc": 20
+  },
+  "place-home-empty": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "place-home-empty-long": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "place-home-empty-record": {
+   "rc": 20
+  },
+  "place-home-only": {
+   "rc": 0,
+   "reason": "unset"
+  },
+  "place-home-only-long": {
+   "rc": 0,
+   "reason": "unset"
+  },
+  "place-home-only-record": {
+   "rc": 0,
+   "reason": null
+  },
+  "place-home-unset-xdg": {
+   "rc": 0,
+   "reason": "unset"
+  },
+  "place-home-unset-xdg-long": {
+   "rc": 0,
+   "reason": "unset"
+  },
+  "place-home-unset-xdg-record": {
+   "rc": 0,
+   "reason": null
+  },
+  "place-inside-repo-git-dir": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "place-inside-repo-long": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "place-inside-repo-record": {
+   "rc": 20
+  },
+  "place-inside-repo-short": {
+   "rc": 0,
+   "reason": "unset"
+  },
+  "place-link-config": {
+   "rc": 0,
+   "reason": "unset"
+  },
+  "place-link-config-long": {
+   "rc": 0,
+   "reason": "unset"
+  },
+  "place-link-config-record": {
+   "rc": 0,
+   "reason": null
+  },
+  "place-link-dangling": {
+   "rc": 0,
+   "reason": "unset"
+  },
+  "place-link-dangling-long": {
+   "rc": 0,
+   "reason": "unset"
+  },
+  "place-link-dangling-record": {
+   "rc": 0,
+   "reason": null
+  },
+  "place-link-into-tmpdir": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "place-link-into-tmpdir-long": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "place-link-into-tmpdir-record": {
+   "rc": 20
+  },
+  "place-link-loop": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "place-link-loop-long": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "place-link-loop-record": {
+   "rc": 20
+  },
+  "place-link-store-dir": {
+   "rc": 0,
+   "reason": "unset"
+  },
+  "place-link-store-dir-long": {
+   "rc": 0,
+   "reason": "unset"
+  },
+  "place-link-store-dir-record": {
+   "rc": 0,
+   "reason": null
+  },
+  "place-long-name": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "place-long-name-long": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "place-long-name-record": {
+   "rc": 20
+  },
+  "place-middle-file": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "place-middle-file-long": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "place-middle-file-record": {
+   "rc": 20
+  },
+  "place-middle-unreadable": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "place-middle-unreadable-long": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "place-middle-unreadable-record": {
+   "rc": 20
+  },
+  "place-missing-deep": {
+   "rc": 0,
+   "reason": "unset"
+  },
+  "place-missing-deep-long": {
+   "rc": 0,
+   "reason": "unset"
+  },
+  "place-missing-deep-record": {
+   "rc": 0,
+   "reason": null
+  },
+  "place-repo-neighbour-long": {
+   "rc": 0,
+   "reason": "unset"
+  },
+  "place-swapped-link": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "place-swapped-link-long": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "place-swapped-link-record": {
+   "rc": 20
+  },
+  "place-tmp": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "place-tmp-itself": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "place-tmp-itself-long": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "place-tmp-itself-record": {
+   "rc": 20
+  },
+  "place-tmp-long": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "place-tmp-neighbour": {
+   "rc": 0,
+   "reason": "unset"
+  },
+  "place-tmp-record": {
+   "rc": 20
+  },
+  "place-tmpdir": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "place-tmpdir-equal": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "place-tmpdir-equal-long": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "place-tmpdir-equal-record": {
+   "rc": 20
+  },
+  "place-tmpdir-link": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "place-tmpdir-link-long": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "place-tmpdir-link-record": {
+   "rc": 20
+  },
+  "place-tmpdir-long": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "place-tmpdir-neighbour": {
+   "rc": 0,
+   "reason": "unset"
+  },
+  "place-tmpdir-neighbour-long": {
+   "rc": 0,
+   "reason": "unset"
+  },
+  "place-tmpdir-neighbour-record": {
+   "rc": 0,
+   "reason": null
+  },
+  "place-tmpdir-record": {
+   "rc": 20
+  },
+  "place-tmpdir-relative": {
+   "rc": 0,
+   "reason": "unset"
+  },
+  "place-tmpdir-relative-long": {
+   "rc": 0,
+   "reason": "unset"
+  },
+  "place-tmpdir-relative-record": {
+   "rc": 0,
+   "reason": null
+  },
+  "place-tmpdir-root": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "place-tmpdir-root-long": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "place-tmpdir-root-record": {
+   "rc": 20
+  },
+  "place-tmpdir-slash": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "place-tmpdir-slash-long": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "place-tmpdir-slash-record": {
+   "rc": 20
+  },
+  "place-tmpdir-unset": {
+   "rc": 0,
+   "reason": "unset"
+  },
+  "place-tmpdir-unset-long": {
+   "rc": 0,
+   "reason": "unset"
+  },
+  "place-tmpdir-unset-record": {
+   "rc": 0,
+   "reason": null
+  },
+  "place-xdg-dots": {
+   "rc": 0,
+   "reason": "unset"
+  },
+  "place-xdg-dots-long": {
+   "rc": 0,
+   "reason": "unset"
+  },
+  "place-xdg-dots-record": {
+   "rc": 0,
+   "reason": null
+  },
+  "place-xdg-empty": {
+   "rc": 0,
+   "reason": "unset"
+  },
+  "place-xdg-empty-long": {
+   "rc": 0,
+   "reason": "unset"
+  },
+  "place-xdg-empty-record": {
+   "rc": 0,
+   "reason": null
+  },
+  "place-xdg-missing-root": {
+   "rc": 0,
+   "reason": "unset"
+  },
+  "place-xdg-newline": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "place-xdg-newline-good": {
+   "rc": 0,
+   "reason": "unset"
+  },
+  "place-xdg-newline-good-long": {
+   "rc": 0,
+   "reason": "unset"
+  },
+  "place-xdg-newline-good-record": {
+   "rc": 0,
+   "reason": null
+  },
+  "place-xdg-newline-long": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "place-xdg-newline-record": {
+   "rc": 20
+  },
+  "place-xdg-relative": {
+   "rc": 0,
+   "reason": "unset"
+  },
+  "place-xdg-relative-long": {
+   "rc": 0,
+   "reason": "unset"
+  },
+  "place-xdg-relative-record": {
+   "rc": 0,
+   "reason": null
+  },
+  "place-xdg-surrogate": {
+   "rc": 0,
+   "reason": "unset"
+  },
+  "place-xdg-surrogate-long": {
+   "rc": 0,
+   "reason": "unset"
+  },
+  "place-xdg-surrogate-record": {
+   "rc": 0,
+   "reason": null
+  },
+  "race-config-removed": {
+   "rc": 20
+  },
+  "race-config-swap-file-link": {
+   "rc": 20
+  },
+  "race-config-swap-link": {
+   "rc": 20
+  },
+  "race-save-append": {
+   "rc": 22
+  },
+  "race-save-created-meanwhile": {
+   "rc": 22
+  },
+  "race-save-dir-created-meanwhile": {
+   "rc": 0,
+   "reason": null
+  },
+  "race-save-dir-removed": {
+   "rc": 20
+  },
+  "race-save-link-created-meanwhile": {
+   "rc": 20
+  },
+  "race-save-mode-after-recheck": {
+   "rc": 0,
+   "reason": null
+  },
+  "race-save-open-dir": {
+   "rc": 20
+  },
+  "race-save-remove": {
+   "rc": 22
+  },
+  "race-save-replace-same": {
+   "rc": 0,
+   "reason": null
+  },
+  "race-save-rewrite": {
+   "rc": 22
+  },
+  "race-save-swap-dir": {
+   "rc": 20
+  },
+  "race-save-swap-file": {
+   "rc": 20
+  },
+  "race-store-opened-append-record": {
+   "rc": 20
+  },
+  "race-store-opened-append-short": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "race-store-opened-remove-record": {
+   "rc": 20
+  },
+  "race-store-opened-remove-short": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "race-store-opened-replace-record": {
+   "rc": 20
+  },
+  "race-store-opened-replace-short": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "race-store-opened-rewrite-record": {
+   "rc": 20
+  },
+  "race-store-opened-rewrite-short": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "race-store-opened-shrink-record": {
+   "rc": 20
+  },
+  "race-store-opened-shrink-short": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "race-store-opened-swap-file-record": {
+   "rc": 20
+  },
+  "race-store-opened-swap-file-short": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "race-store-read-append-record": {
+   "rc": 20
+  },
+  "race-store-read-append-short": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "race-store-read-remove-record": {
+   "rc": 20
+  },
+  "race-store-read-remove-short": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "race-store-read-replace-record": {
+   "rc": 20
+  },
+  "race-store-read-replace-short": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "race-store-read-rewrite-record": {
+   "rc": 20
+  },
+  "race-store-read-rewrite-short": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "race-store-read-shrink-short": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "race-store-read-swap-file-record": {
+   "rc": 20
+  },
+  "race-store-read-swap-file-short": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "race-swap-dir-while-reading": {
+   "rc": 0,
+   "reason": "saved-runner"
+  },
+  "random-000": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "random-001": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "random-002": {
+   "rc": 0,
+   "reason": "secret-set-changed"
+  },
+  "random-003": {
+   "rc": 20
+  },
+  "random-004": {
+   "rc": 20
+  },
+  "random-005": {
+   "rc": 0,
+   "reason": "secret-set-unknown"
+  },
+  "random-006": {
+   "rc": 20
+  },
+  "random-007": {
+   "rc": 20
+  },
+  "random-008": {
+   "rc": 20
+  },
+  "random-009": {
+   "rc": 20
+  },
+  "random-010": {
+   "rc": 0,
+   "reason": "saved-runner"
+  },
+  "random-011": {
+   "rc": 0,
+   "reason": "approved"
+  },
+  "random-012": {
+   "rc": 0,
+   "reason": "runner-mismatch"
+  },
+  "random-013": {
+   "rc": 0,
+   "reason": "saved-internal"
+  },
+  "random-014": {
+   "rc": 0,
+   "reason": "approved"
+  },
+  "random-015": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "random-016": {
+   "rc": 20
+  },
+  "random-017": {
+   "rc": 0,
+   "reason": null
+  },
+  "random-018": {
+   "rc": 0,
+   "reason": "runner-mismatch"
+  },
+  "random-019": {
+   "rc": 0,
+   "reason": null
+  },
+  "random-020": {
+   "rc": 0,
+   "reason": null
+  },
+  "random-021": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "random-022": {
+   "rc": 20
+  },
+  "random-023": {
+   "rc": 22
+  },
+  "random-024": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "random-025": {
+   "rc": 0,
+   "reason": "secret-set-changed"
+  },
+  "random-026": {
+   "rc": 0,
+   "reason": null
+  },
+  "random-027": {
+   "rc": 20
+  },
+  "random-028": {
+   "rc": 20
+  },
+  "random-029": {
+   "rc": 20
+  },
+  "random-030": {
+   "rc": 0,
+   "reason": null
+  },
+  "random-031": {
+   "rc": 0,
+   "reason": "saved-internal"
+  },
+  "random-032": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "random-033": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "random-034": {
+   "rc": 0,
+   "reason": "secret-set-changed"
+  },
+  "random-035": {
+   "rc": 20
+  },
+  "random-036": {
+   "rc": 0,
+   "reason": null
+  },
+  "random-037": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "random-038": {
+   "rc": 20
+  },
+  "random-039": {
+   "rc": 20
+  },
+  "random-040": {
+   "rc": 20
+  },
+  "random-041": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "random-042": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "random-043": {
+   "rc": 0,
+   "reason": "unset"
+  },
+  "random-044": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "random-045": {
+   "rc": 20
+  },
+  "random-046": {
+   "rc": 20
+  },
+  "random-047": {
+   "rc": 0,
+   "reason": "unset"
+  },
+  "random-048": {
+   "rc": 20
+  },
+  "random-049": {
+   "rc": 20
+  },
+  "random-050": {
+   "rc": 0,
+   "reason": "launch-changed"
+  },
+  "random-051": {
+   "rc": 20
+  },
+  "random-052": {
+   "rc": 0,
+   "reason": "unset"
+  },
+  "random-053": {
+   "rc": 0,
+   "reason": "saved-internal"
+  },
+  "random-054": {
+   "rc": 20
+  },
+  "random-055": {
+   "rc": 0,
+   "reason": "secret-set-unknown"
+  },
+  "random-056": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "random-057": {
+   "rc": 0,
+   "reason": null
+  },
+  "random-058": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "random-059": {
+   "rc": 0,
+   "reason": "launch-changed"
+  },
+  "random-060": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "random-061": {
+   "rc": 0,
+   "reason": "new-project"
+  },
+  "random-062": {
+   "rc": 0,
+   "reason": null
+  },
+  "random-063": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "random-064": {
+   "rc": 0,
+   "reason": null
+  },
+  "random-065": {
+   "rc": 0,
+   "reason": "saved-runner"
+  },
+  "random-066": {
+   "rc": 20
+  },
+  "random-067": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "random-068": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "random-069": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "random-070": {
+   "rc": 0,
+   "reason": "saved-runner"
+  },
+  "random-071": {
+   "rc": 0,
+   "reason": null
+  },
+  "random-072": {
+   "rc": 0,
+   "reason": null
+  },
+  "random-073": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "random-074": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "random-075": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "random-076": {
+   "rc": 0,
+   "reason": "secret-set-unknown"
+  },
+  "random-077": {
+   "rc": 20
+  },
+  "random-078": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "random-079": {
+   "rc": 0,
+   "reason": "saved-internal"
+  },
+  "random-080": {
+   "rc": 20
+  },
+  "random-081": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "random-082": {
+   "rc": 0,
+   "reason": "new-project"
+  },
+  "random-083": {
+   "rc": 0,
+   "reason": "new-project"
+  },
+  "random-084": {
+   "rc": 0,
+   "reason": "approved"
+  },
+  "random-085": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "random-086": {
+   "rc": 0,
+   "reason": "approved"
+  },
+  "random-087": {
+   "rc": 0,
+   "reason": null
+  },
+  "random-088": {
+   "rc": 0,
+   "reason": null
+  },
+  "random-089": {
+   "rc": 20
+  },
+  "random-090": {
+   "rc": 0,
+   "reason": "saved-runner"
+  },
+  "random-091": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "random-092": {
+   "rc": 0,
+   "reason": null
+  },
+  "random-093": {
+   "rc": 0,
+   "reason": "approved"
+  },
+  "random-094": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "random-095": {
+   "rc": 0,
+   "reason": null
+  },
+  "random-096": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "random-097": {
+   "rc": 20
+  },
+  "random-098": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "random-099": {
+   "rc": 0,
+   "reason": null
+  },
+  "random-100": {
+   "rc": 0,
+   "reason": "runner-mismatch"
+  },
+  "random-101": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "random-102": {
+   "rc": 20
+  },
+  "random-103": {
+   "rc": 0,
+   "reason": "saved-runner"
+  },
+  "random-104": {
+   "rc": 0,
+   "reason": null
+  },
+  "random-105": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "random-106": {
+   "rc": 0,
+   "reason": null
+  },
+  "random-107": {
+   "rc": 0,
+   "reason": null
+  },
+  "random-108": {
+   "rc": 0,
+   "reason": "launch-changed"
+  },
+  "random-109": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "random-110": {
+   "rc": 0,
+   "reason": null
+  },
+  "random-111": {
+   "rc": 0,
+   "reason": "saved-runner"
+  },
+  "random-112": {
+   "rc": 0,
+   "reason": "saved-internal"
+  },
+  "random-113": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "random-114": {
+   "rc": 0,
+   "reason": "saved-runner"
+  },
+  "random-115": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "random-116": {
+   "rc": 0,
+   "reason": "saved-runner"
+  },
+  "random-117": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "random-118": {
+   "rc": 20
+  },
+  "random-119": {
+   "rc": 0,
+   "reason": "unset"
+  },
+  "random-120": {
+   "rc": 20
+  },
+  "random-121": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "random-122": {
+   "rc": 0,
+   "reason": "runner-mismatch"
+  },
+  "random-123": {
+   "rc": 22
+  },
+  "random-124": {
+   "rc": 20
+  },
+  "random-125": {
+   "rc": 0,
+   "reason": "saved-runner"
+  },
+  "random-126": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "random-127": {
+   "rc": 20
+  },
+  "random-128": {
+   "rc": 0,
+   "reason": "secret-set-changed"
+  },
+  "random-129": {
+   "rc": 20
+  },
+  "random-130": {
+   "rc": 0,
+   "reason": "unset"
+  },
+  "random-131": {
+   "rc": 20
+  },
+  "random-132": {
+   "rc": 0,
+   "reason": "new-project"
+  },
+  "random-133": {
+   "rc": 0,
+   "reason": "saved-runner"
+  },
+  "random-134": {
+   "rc": 20
+  },
+  "random-135": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "random-136": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "random-137": {
+   "rc": 0,
+   "reason": null
+  },
+  "random-138": {
+   "rc": 0,
+   "reason": "saved-runner"
+  },
+  "random-139": {
+   "rc": 0,
+   "reason": "launch-changed"
+  },
+  "random-140": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "random-141": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "random-142": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "random-143": {
+   "rc": 20
+  },
+  "random-144": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "random-145": {
+   "rc": 20
+  },
+  "random-146": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "random-147": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "random-148": {
+   "rc": 0,
+   "reason": "secret-set-unknown"
+  },
+  "random-149": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "random-150": {
+   "rc": 20
+  },
+  "random-151": {
+   "rc": 0,
+   "reason": "unset"
+  },
+  "random-152": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "random-153": {
+   "rc": 0,
+   "reason": "unset"
+  },
+  "random-154": {
+   "rc": 20
+  },
+  "random-155": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "random-156": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "random-157": {
+   "rc": 0,
+   "reason": null
+  },
+  "random-158": {
+   "rc": 0,
+   "reason": null
+  },
+  "random-159": {
+   "rc": 0,
+   "reason": "secret-set-changed"
+  },
+  "random-160": {
+   "rc": 0,
+   "reason": null
+  },
+  "random-161": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "random-162": {
+   "rc": 0,
+   "reason": "launch-changed"
+  },
+  "random-163": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "random-164": {
+   "rc": 0,
+   "reason": null
+  },
+  "random-165": {
+   "rc": 20
+  },
+  "random-166": {
+   "rc": 20
+  },
+  "random-167": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "random-168": {
+   "rc": 0,
+   "reason": "new-project"
+  },
+  "random-169": {
+   "rc": 0,
+   "reason": "approved"
+  },
+  "random-170": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "random-171": {
+   "rc": 20
+  },
+  "random-172": {
+   "rc": 22
+  },
+  "random-173": {
+   "rc": 20
+  },
+  "random-174": {
+   "rc": 20
+  },
+  "random-175": {
+   "rc": 0,
+   "reason": "approved"
+  },
+  "random-176": {
+   "rc": 22
+  },
+  "random-177": {
+   "rc": 0,
+   "reason": "unset"
+  },
+  "random-178": {
+   "rc": 0,
+   "reason": "unset"
+  },
+  "random-179": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "random-180": {
+   "rc": 0,
+   "reason": "saved-runner"
+  },
+  "random-181": {
+   "rc": 0,
+   "reason": "saved-runner"
+  },
+  "random-182": {
+   "rc": 0,
+   "reason": "runner-config-changed"
+  },
+  "random-183": {
+   "rc": 20
+  },
+  "random-184": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "random-185": {
+   "rc": 20
+  },
+  "random-186": {
+   "rc": 20
+  },
+  "random-187": {
+   "rc": 0,
+   "reason": "saved-runner"
+  },
+  "random-188": {
+   "rc": 0,
+   "reason": null
+  },
+  "random-189": {
+   "rc": 0,
+   "reason": "unset"
+  },
+  "random-190": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "random-191": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "random-192": {
+   "rc": 0,
+   "reason": null
+  },
+  "random-193": {
+   "rc": 0,
+   "reason": "runner-mismatch"
+  },
+  "random-194": {
+   "rc": 0,
+   "reason": "saved-runner"
+  },
+  "random-195": {
+   "rc": 22
+  },
+  "random-196": {
+   "rc": 20
+  },
+  "random-197": {
+   "rc": 20
+  },
+  "random-198": {
+   "rc": 0,
+   "reason": null
+  },
+  "random-199": {
+   "rc": 20
+  },
+  "random-200": {
+   "rc": 0,
+   "reason": null
+  },
+  "random-201": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "random-202": {
+   "rc": 0,
+   "reason": null
+  },
+  "random-203": {
+   "rc": 0,
+   "reason": null
+  },
+  "random-204": {
+   "rc": 0,
+   "reason": null
+  },
+  "random-205": {
+   "rc": 20
+  },
+  "random-206": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "random-207": {
+   "rc": 20
+  },
+  "random-208": {
+   "rc": 0,
+   "reason": "saved-runner"
+  },
+  "random-209": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "random-210": {
+   "rc": 0,
+   "reason": null
+  },
+  "random-211": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "random-212": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "random-213": {
+   "rc": 0,
+   "reason": "secret-set-changed"
+  },
+  "random-214": {
+   "rc": 20
+  },
+  "random-215": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "random-216": {
+   "rc": 20
+  },
+  "random-217": {
+   "rc": 0,
+   "reason": null
+  },
+  "random-218": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "random-219": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "random-220": {
+   "rc": 0,
+   "reason": null
+  },
+  "random-221": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "random-222": {
+   "rc": 0,
+   "reason": "unset"
+  },
+  "random-223": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "random-224": {
+   "rc": 20
+  },
+  "random-225": {
+   "rc": 21
+  },
+  "random-226": {
+   "rc": 20
+  },
+  "random-227": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "random-228": {
+   "rc": 0,
+   "reason": "unset"
+  },
+  "random-229": {
+   "rc": 0,
+   "reason": "saved-runner"
+  },
+  "random-230": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "random-231": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "random-232": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "random-233": {
+   "rc": 0,
+   "reason": null
+  },
+  "random-234": {
+   "rc": 0,
+   "reason": null
+  },
+  "random-235": {
+   "rc": 0,
+   "reason": "launch-changed"
+  },
+  "random-236": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "random-237": {
+   "rc": 0,
+   "reason": "launch-changed"
+  },
+  "random-238": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "random-239": {
+   "rc": 0,
+   "reason": "new-project"
+  },
+  "random-240": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "random-241": {
+   "rc": 0,
+   "reason": "saved-runner"
+  },
+  "random-242": {
+   "rc": 0,
+   "reason": "launch-changed"
+  },
+  "random-243": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "random-244": {
+   "rc": 20
+  },
+  "random-245": {
+   "rc": 22
+  },
+  "random-246": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "random-247": {
+   "rc": 0,
+   "reason": "saved-runner"
+  },
+  "random-248": {
+   "rc": 20
+  },
+  "random-249": {
+   "rc": 20
+  },
+  "random-250": {
+   "rc": 20
+  },
+  "random-251": {
+   "rc": 20
+  },
+  "random-252": {
+   "rc": 20
+  },
+  "random-253": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "random-254": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "random-255": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "random-256": {
+   "rc": 0,
+   "reason": "secret-set-changed"
+  },
+  "random-257": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "random-258": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "random-259": {
+   "rc": 20
+  },
+  "random-260": {
+   "rc": 0,
+   "reason": "saved-runner"
+  },
+  "random-261": {
+   "rc": 0,
+   "reason": null
+  },
+  "random-262": {
+   "rc": 20
+  },
+  "random-263": {
+   "rc": 0,
+   "reason": "secret-set-changed"
+  },
+  "random-264": {
+   "rc": 20
+  },
+  "random-265": {
+   "rc": 0,
+   "reason": "secret-set-changed"
+  },
+  "random-266": {
+   "rc": 20
+  },
+  "random-267": {
+   "rc": 0,
+   "reason": null
+  },
+  "random-268": {
+   "rc": 20
+  },
+  "random-269": {
+   "rc": 20
+  },
+  "random-270": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "random-271": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "random-272": {
+   "rc": 20
+  },
+  "random-273": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "random-274": {
+   "rc": 20
+  },
+  "random-275": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "random-276": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "random-277": {
+   "rc": 0,
+   "reason": null
+  },
+  "random-278": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "random-279": {
+   "rc": 0,
+   "reason": "unset"
+  },
+  "random-280": {
+   "rc": 0,
+   "reason": "new-project"
+  },
+  "random-281": {
+   "rc": 0,
+   "reason": null
+  },
+  "random-282": {
+   "rc": 0,
+   "reason": "runner-mismatch"
+  },
+  "random-283": {
+   "rc": 0,
+   "reason": "runner-mismatch"
+  },
+  "random-284": {
+   "rc": 0,
+   "reason": "unset"
+  },
+  "random-285": {
+   "rc": 0,
+   "reason": "runner-mismatch"
+  },
+  "random-286": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "random-287": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "random-288": {
+   "rc": 0,
+   "reason": null
+  },
+  "random-289": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "random-290": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "random-291": {
+   "rc": 20
+  },
+  "random-292": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "random-293": {
+   "rc": 0,
+   "reason": "launch-changed"
+  },
+  "random-294": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "random-295": {
+   "rc": 0,
+   "reason": null
+  },
+  "random-296": {
+   "rc": 20
+  },
+  "random-297": {
+   "rc": 0,
+   "reason": "saved-runner"
+  },
+  "random-298": {
+   "rc": 0,
+   "reason": null
+  },
+  "random-299": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "record-approve-from-internal": {
+   "rc": 0,
+   "reason": null
+  },
+  "record-both-mismatch-is-22": {
+   "rc": 22
+  },
+  "record-config-link": {
+   "rc": 20
+  },
+  "record-create-approval": {
+   "rc": 0,
+   "reason": null
+  },
+  "record-create-approval-real-time": {
+   "rc": 0,
+   "reason": null
+  },
+  "record-create-in-existing-config": {
+   "rc": 0,
+   "reason": null
+  },
+  "record-create-in-existing-dir": {
+   "rc": 0,
+   "reason": null
+  },
+  "record-create-internal": {
+   "rc": 0,
+   "reason": null
+  },
+  "record-create-runner": {
+   "rc": 0,
+   "reason": null
+  },
+  "record-eighth-reapprove-oldest": {
+   "rc": 0,
+   "reason": null
+  },
+  "record-key-64": {
+   "rc": 0,
+   "reason": null
+  },
+  "record-key-64-own-kept": {
+   "rc": 0,
+   "reason": null
+  },
+  "record-key-64-reselect": {
+   "rc": 0,
+   "reason": null
+  },
+  "record-key-65-drops-oldest": {
+   "rc": 0,
+   "reason": null
+  },
+  "record-key-65-own-is-oldest": {
+   "rc": 0,
+   "reason": null
+  },
+  "record-key-65-same-times": {
+   "rc": 0,
+   "reason": null
+  },
+  "record-key-order-kept": {
+   "rc": 0,
+   "reason": null
+  },
+  "record-key-order-kept-reselect": {
+   "rc": 0,
+   "reason": null
+  },
+  "record-mode-0400-replaced": {
+   "rc": 0,
+   "reason": null
+  },
+  "record-ninth-drops-oldest": {
+   "rc": 0,
+   "reason": null
+  },
+  "record-ninth-newer-than-now": {
+   "rc": 0,
+   "reason": null
+  },
+  "record-ninth-same-times": {
+   "rc": 0,
+   "reason": null
+  },
+  "record-ninth-tie-at-end": {
+   "rc": 0,
+   "reason": null
+  },
+  "record-no-config-list": {
+   "rc": 20
+  },
+  "record-no-git-before-22": {
+   "rc": 20
+  },
+  "record-reapprove": {
+   "rc": 0,
+   "reason": null
+  },
+  "record-reapprove-duplicates": {
+   "rc": 0,
+   "reason": null
+  },
+  "record-reselect-keeps-approvals": {
+   "rc": 0,
+   "reason": null
+  },
+  "record-reselect-same": {
+   "rc": 0,
+   "reason": null
+  },
+  "record-second-key": {
+   "rc": 0,
+   "reason": null
+  },
+  "record-second-launch": {
+   "rc": 0,
+   "reason": null
+  },
+  "record-second-secret": {
+   "rc": 0,
+   "reason": null
+  },
+  "record-size-exact": {
+   "rc": 0,
+   "reason": null
+  },
+  "record-size-over": {
+   "rc": 20
+  },
+  "record-size-over-unicode": {
+   "rc": 20
+  },
+  "record-stale-temporary-kept": {
+   "rc": 0,
+   "reason": null
+  },
+  "record-store-mismatch-absent": {
+   "rc": 22
+  },
+  "record-store-mismatch-missing-file": {
+   "rc": 22
+  },
+  "record-store-mismatch-value": {
+   "rc": 22
+  },
+  "record-surrogate-key-kept": {
+   "rc": 0,
+   "reason": null
+  },
+  "record-tuple-mismatch-absent": {
+   "rc": 21
+  },
+  "record-tuple-mismatch-existing": {
+   "rc": 21
+  },
+  "record-umask-000": {
+   "rc": 0,
+   "reason": null
+  },
+  "record-umask-000-existing": {
+   "rc": 0,
+   "reason": null
+  },
+  "record-umask-022": {
+   "rc": 0,
+   "reason": null
+  },
+  "record-umask-022-existing": {
+   "rc": 0,
+   "reason": null
+  },
+  "record-umask-077": {
+   "rc": 0,
+   "reason": null
+  },
+  "record-umask-077-existing": {
+   "rc": 0,
+   "reason": null
+  },
+  "record-umask-277": {
+   "rc": 0,
+   "reason": null
+  },
+  "record-umask-277-existing": {
+   "rc": 0,
+   "reason": null
+  },
+  "record-umask-777": {
+   "rc": 20
+  },
+  "record-umask-777-existing": {
+   "rc": 0,
+   "reason": null
+  },
+  "record-unicode-key-kept": {
+   "rc": 0,
+   "reason": null
+  },
+  "record-unusable-before-22": {
+   "rc": 20
+  },
+  "record-update-approval-real-time": {
+   "rc": 0,
+   "reason": null
+  },
+  "repo-bare": {
+   "rc": 20
+  },
+  "repo-broken-git-file": {
+   "rc": 20
+  },
+  "repo-empty": {
+   "rc": 20
+  },
+  "repo-empty-git-dir": {
+   "rc": 20
+  },
+  "repo-env-ceiling": {
+   "rc": 0,
+   "reason": "approved"
+  },
+  "repo-env-common-dir": {
+   "rc": 0,
+   "reason": "approved"
+  },
+  "repo-env-config-count": {
+   "rc": 0,
+   "reason": "approved"
+  },
+  "repo-env-config-key-odd": {
+   "rc": 0,
+   "reason": "approved"
+  },
+  "repo-env-config-parameters": {
+   "rc": 0,
+   "reason": "approved"
+  },
+  "repo-env-git-dir": {
+   "rc": 0,
+   "reason": "approved"
+  },
+  "repo-env-index-file": {
+   "rc": 0,
+   "reason": "approved"
+  },
+  "repo-env-object-dir": {
+   "rc": 0,
+   "reason": "approved"
+  },
+  "repo-env-overridden": {
+   "rc": 0,
+   "reason": "approved"
+  },
+  "repo-env-pathspecs": {
+   "rc": 0,
+   "reason": "approved"
+  },
+  "repo-env-prefix": {
+   "rc": 0,
+   "reason": "approved"
+  },
+  "repo-env-surrogate": {
+   "rc": 0,
+   "reason": "approved"
+  },
+  "repo-env-work-tree": {
+   "rc": 0,
+   "reason": "approved"
+  },
+  "repo-file": {
+   "rc": 20
+  },
+  "repo-git-dir": {
+   "rc": 20
+  },
+  "repo-git-dir-refs": {
+   "rc": 20
+  },
+  "repo-link": {
+   "rc": 0,
+   "reason": "approved"
+  },
+  "repo-link-inside": {
+   "rc": 0,
+   "reason": "approved"
+  },
+  "repo-link-out-of-repo": {
+   "rc": 20
+  },
+  "repo-link-to-subfolder": {
+   "rc": 0,
+   "reason": "approved"
+  },
+  "repo-missing": {
+   "rc": 20
+  },
+  "repo-name-newline": {
+   "rc": 20
+  },
+  "repo-name-newline-end": {
+   "rc": 20
+  },
+  "repo-name-quote": {
+   "rc": 0,
+   "reason": "approved"
+  },
+  "repo-name-raw": {
+   "rc": 20
+  },
+  "repo-name-unicode": {
+   "rc": 0,
+   "reason": "approved"
+  },
+  "repo-no-commit": {
+   "rc": 0,
+   "reason": "approved"
+  },
+  "repo-not-git": {
+   "rc": 20
+  },
+  "repo-relative-dash": {
+   "rc": 20
+  },
+  "repo-relative-dot-in-repo": {
+   "rc": 0,
+   "reason": "approved"
+  },
+  "repo-relative-dotdot": {
+   "rc": 0,
+   "reason": "approved"
+  },
+  "repo-relative-link-relative": {
+   "rc": 0,
+   "reason": "approved"
+  },
+  "repo-relative-repo": {
+   "rc": 0,
+   "reason": "approved"
+  },
+  "repo-relative-repo-dots": {
+   "rc": 0,
+   "reason": "approved"
+  },
+  "repo-relative-repo-double": {
+   "rc": 0,
+   "reason": "approved"
+  },
+  "repo-relative-repo-slash": {
+   "rc": 0,
+   "reason": "approved"
+  },
+  "repo-same-path-other-repo": {
+   "rc": 0,
+   "reason": "new-project"
+  },
+  "repo-subfolder": {
+   "rc": 0,
+   "reason": "approved"
+  },
+  "repo-subfolder-parent-approval": {
+   "rc": 0,
+   "reason": "runner-config-changed"
+  },
+  "repo-submodule": {
+   "rc": 0,
+   "reason": "approved"
+  },
+  "repo-submodule-parent-approval": {
+   "rc": 0,
+   "reason": "new-project"
+  },
+  "repo-surrogate-missing": {
+   "rc": 20
+  },
+  "repo-worktree": {
+   "rc": 0,
+   "reason": "approved"
+  },
+  "repo-worktree-approves-main": {
+   "rc": 0,
+   "reason": "approved"
+  },
+  "repo-worktree-record": {
+   "rc": 0,
+   "reason": null
+  },
+  "runtime-child-hooks": {
+   "rc": 0,
+   "left": 0,
+   "stdout": "{\"count\": 1, \"paths\": [\".env\"], \"globs\": [\".env\", \".env.*\", \".dev.vars\"], \"sha256\": \"e6bf6b2e58d7af9587cab7a50f15bf26ad22376bc21e6728afa65f9f1833d771\"}\n",
+   "stderr": "",
+   "children": [
+    "secret-profiles.py",
+    "diff-snapshot.sh"
+   ]
+  },
+  "runtime-closed-0-help": {
+   "rc": 0
+  },
+  "runtime-closed-0-long": {
+   "rc": 0,
+   "reason": "approved"
+  },
+  "runtime-closed-0-record": {
+   "rc": 0,
+   "reason": null
+  },
+  "runtime-closed-0-secret": {
+   "rc": 0,
+   "left": 0,
+   "stdout": "{\"count\": 1, \"paths\": [\".env\"], \"globs\": [\".env\", \".env.*\", \".dev.vars\"], \"sha256\": \"e6bf6b2e58d7af9587cab7a50f15bf26ad22376bc21e6728afa65f9f1833d771\"}\n",
+   "stderr": "",
+   "children": [
+    "secret-profiles.py",
+    "diff-snapshot.sh"
+   ]
+  },
+  "runtime-closed-0-status": {
+   "rc": 0,
+   "reason": "unset"
+  },
+  "runtime-closed-0-unusable": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "runtime-closed-0-usage": {
+   "rc": 2
+  },
+  "runtime-closed-012-help": {
+   "rc": 0
+  },
+  "runtime-closed-012-long": {
+   "rc": 0
+  },
+  "runtime-closed-012-record": {
+   "rc": 0
+  },
+  "runtime-closed-012-secret": {
+   "rc": 0,
+   "left": 0,
+   "stdout": "",
+   "stderr": "",
+   "children": [
+    "secret-profiles.py",
+    "diff-snapshot.sh"
+   ]
+  },
+  "runtime-closed-012-status": {
+   "rc": 0
+  },
+  "runtime-closed-012-unusable": {
+   "rc": 0
+  },
+  "runtime-closed-012-usage": {
+   "rc": 2
+  },
+  "runtime-closed-1-help": {
+   "rc": 0
+  },
+  "runtime-closed-1-long": {
+   "rc": 0
+  },
+  "runtime-closed-1-record": {
+   "rc": 0
+  },
+  "runtime-closed-1-status": {
+   "rc": 0
+  },
+  "runtime-closed-1-unusable": {
+   "rc": 0
+  },
+  "runtime-closed-1-usage": {
+   "rc": 2
+  },
+  "runtime-closed-2-help": {
+   "rc": 0
+  },
+  "runtime-closed-2-long": {
+   "rc": 0,
+   "reason": "approved"
+  },
+  "runtime-closed-2-record": {
+   "rc": 0,
+   "reason": null
+  },
+  "runtime-closed-2-status": {
+   "rc": 0,
+   "reason": "unset"
+  },
+  "runtime-closed-2-unusable": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "runtime-closed-2-usage": {
+   "rc": 2
+  },
+  "runtime-hashseed-max": {
+   "rc": 0,
+   "reason": "unset"
+  },
+  "runtime-hashseed-minus": {
+   "rc": 1
+  },
+  "runtime-hashseed-over": {
+   "rc": 1
+  },
+  "runtime-hashseed-random": {
+   "rc": 0,
+   "reason": "unset"
+  },
+  "runtime-hashseed-secret": {
+   "rc": 1,
+   "left": 0,
+   "stdout": "",
+   "stderr": "Fatal Python error: config_init_hash_seed: PYTHONHASHSEED must be \"random\" or an integer in range [0; 4294967295]\nPython runtime state: preinitialized\n\n"
+  },
+  "runtime-hashseed-space": {
+   "rc": 0,
+   "reason": "unset"
+  },
+  "runtime-hashseed-word": {
+   "rc": 1
+  },
+  "runtime-hashseed-zero": {
+   "rc": 0,
+   "reason": "unset"
+  },
+  "runtime-intmax-0": {
+   "rc": 0,
+   "reason": "unset"
+  },
+  "runtime-intmax-1": {
+   "rc": 1
+  },
+  "runtime-intmax-639": {
+   "rc": 1
+  },
+  "runtime-intmax-640": {
+   "rc": 0,
+   "reason": "unset"
+  },
+  "runtime-intmax-empty": {
+   "rc": 0,
+   "reason": "unset"
+  },
+  "runtime-intmax-minus": {
+   "rc": 1
+  },
+  "runtime-intmax-word": {
+   "rc": 1
+  },
+  "runtime-locale-lang-c-warn-secret": {
+   "rc": 0,
+   "left": 0,
+   "stdout": "{\"count\": 1, \"paths\": [\".env\"], \"globs\": [\".env\", \".env.*\", \".dev.vars\"], \"sha256\": \"e6bf6b2e58d7af9587cab7a50f15bf26ad22376bc21e6728afa65f9f1833d771\"}\n",
+   "stderr": "Python detected LC_CTYPE=C: LC_CTYPE coerced to C.UTF-8 (set another locale or PYTHONCOERCECLOCALE=0 to disable this locale coercion behavior).\n",
+   "children": [
+    "secret-profiles.py",
+    "diff-snapshot.sh"
+   ]
+  },
+  "runtime-locale-lang-c-warn-status": {
+   "rc": 0,
+   "reason": "unset"
+  },
+  "runtime-locale-lang-posix-secret": {
+   "rc": 0,
+   "left": 0,
+   "stdout": "{\"count\": 1, \"paths\": [\".env\"], \"globs\": [\".env\", \".env.*\", \".dev.vars\"], \"sha256\": \"e6bf6b2e58d7af9587cab7a50f15bf26ad22376bc21e6728afa65f9f1833d771\"}\n",
+   "stderr": "",
+   "children": [
+    "secret-profiles.py",
+    "diff-snapshot.sh"
+   ]
+  },
+  "runtime-locale-lang-posix-status": {
+   "rc": 0,
+   "reason": "unset"
+  },
+  "runtime-locale-lc-all-c-warn-secret": {
+   "rc": 0,
+   "left": 0,
+   "stdout": "{\"count\": 1, \"paths\": [\".env\"], \"globs\": [\".env\", \".env.*\", \".dev.vars\"], \"sha256\": \"e6bf6b2e58d7af9587cab7a50f15bf26ad22376bc21e6728afa65f9f1833d771\"}\n",
+   "stderr": "Python runtime initialized with LC_CTYPE=C (a locale with default ASCII encoding), which may cause Unicode compatibility problems. Using C.UTF-8, C.utf8, or UTF-8 (if available) as alternative Unicode-compatible locales is recommended.\n",
+   "children": [
+    "secret-profiles.py",
+    "diff-snapshot.sh"
+   ]
+  },
+  "runtime-locale-lc-all-c-warn-status": {
+   "rc": 0,
+   "reason": "unset"
+  },
+  "runtime-locale-lc-ctype-c-secret": {
+   "rc": 0,
+   "left": 0,
+   "stdout": "{\"count\": 1, \"paths\": [\".env\"], \"globs\": [\".env\", \".env.*\", \".dev.vars\"], \"sha256\": \"e6bf6b2e58d7af9587cab7a50f15bf26ad22376bc21e6728afa65f9f1833d771\"}\n",
+   "stderr": "",
+   "children": [
+    "secret-profiles.py",
+    "diff-snapshot.sh"
+   ]
+  },
+  "runtime-locale-lc-ctype-c-status": {
+   "rc": 0,
+   "reason": "unset"
+  },
+  "runtime-locale-off-secret": {
+   "rc": 0,
+   "left": 0,
+   "stdout": "{\"count\": 1, \"paths\": [\".env\"], \"globs\": [\".env\", \".env.*\", \".dev.vars\"], \"sha256\": \"e6bf6b2e58d7af9587cab7a50f15bf26ad22376bc21e6728afa65f9f1833d771\"}\n",
+   "stderr": "",
+   "children": [
+    "secret-profiles.py",
+    "diff-snapshot.sh"
+   ]
+  },
+  "runtime-locale-off-status": {
+   "rc": 0,
+   "reason": "unset"
+  },
+  "runtime-locale-unset-secret": {
+   "rc": 0,
+   "left": 0,
+   "stdout": "{\"count\": 1, \"paths\": [\".env\"], \"globs\": [\".env\", \".env.*\", \".dev.vars\"], \"sha256\": \"e6bf6b2e58d7af9587cab7a50f15bf26ad22376bc21e6728afa65f9f1833d771\"}\n",
+   "stderr": "",
+   "children": [
+    "secret-profiles.py",
+    "diff-snapshot.sh"
+   ]
+  },
+  "runtime-locale-unset-status": {
+   "rc": 0,
+   "reason": "unset"
+  },
+  "runtime-locale-utf8-warn-secret": {
+   "rc": 0,
+   "left": 0,
+   "stdout": "{\"count\": 1, \"paths\": [\".env\"], \"globs\": [\".env\", \".env.*\", \".dev.vars\"], \"sha256\": \"e6bf6b2e58d7af9587cab7a50f15bf26ad22376bc21e6728afa65f9f1833d771\"}\n",
+   "stderr": "",
+   "children": [
+    "secret-profiles.py",
+    "diff-snapshot.sh"
+   ]
+  },
+  "runtime-locale-utf8-warn-status": {
+   "rc": 0,
+   "reason": "unset"
+  },
+  "runtime-optimize-0-status": {
+   "rc": 0,
+   "reason": "unset"
+  },
+  "runtime-optimize-1-secret": {
+   "rc": 0,
+   "left": 0,
+   "stdout": "{\"count\": 1, \"paths\": [\".env\"], \"globs\": [\".env\", \".env.*\", \".dev.vars\"], \"sha256\": \"e6bf6b2e58d7af9587cab7a50f15bf26ad22376bc21e6728afa65f9f1833d771\"}\n",
+   "stderr": "",
+   "children": [
+    "secret-profiles.py",
+    "diff-snapshot.sh"
+   ]
+  },
+  "runtime-optimize-1-status": {
+   "rc": 0,
+   "reason": "unset"
+  },
+  "runtime-optimize-2-help-any": {
+   "rc": 1
+  },
+  "runtime-optimize-2-long-any": {
+   "rc": 1
+  },
+  "runtime-optimize-2-record-any": {
+   "rc": 1
+  },
+  "runtime-optimize-2-secret": {
+   "rc": 1,
+   "left": 0,
+   "stdout": "",
+   "stderr": {
+    "sha256": "ea6211b2feb434638d8b448a766fea8abb8f5010006f828be4e7d6475303d668",
+    "size": 405
+   }
+  },
+  "runtime-optimize-2-status": {
+   "rc": 1
+  },
+  "runtime-optimize-2-status-any": {
+   "rc": 1
+  },
+  "runtime-optimize-2-unusable-any": {
+   "rc": 1
+  },
+  "runtime-optimize-2-usage-any": {
+   "rc": 1
+  },
+  "runtime-optimize-3-status": {
+   "rc": 1
+  },
+  "runtime-optimize-empty-status": {
+   "rc": 0,
+   "reason": "unset"
+  },
+  "runtime-optimize-minus-status": {
+   "rc": 0,
+   "reason": "unset"
+  },
+  "runtime-optimize-space-status": {
+   "rc": 1
+  },
+  "runtime-optimize-word-status": {
+   "rc": 0,
+   "reason": "unset"
+  },
+  "runtime-sigchld-git-fails": {
+   "rc": 20
+  },
+  "runtime-sigchld-git-hangs": {
+   "rc": 20
+  },
+  "runtime-sigchld-grep-fails": {
+   "rc": 20,
+   "left": 0,
+   "stdout": "",
+   "stderr": "ERROR [implementer-choice] 機密のパスを当てられない(grep の終了コード 0)\n",
+   "children": [
+    "secret-profiles.py",
+    "diff-snapshot.sh"
+   ]
+  },
+  "runtime-sigchld-long": {
+   "rc": 0,
+   "reason": "approved"
+  },
+  "runtime-sigchld-ls-files-fails": {
+   "rc": 0,
+   "left": 0,
+   "stdout": "{\"count\": 0, \"paths\": [], \"globs\": [\".env\", \".env.*\", \".dev.vars\"], \"sha256\": \"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\"}\n",
+   "stderr": "",
+   "children": [
+    "secret-profiles.py",
+    "diff-snapshot.sh"
+   ]
+  },
+  "runtime-sigchld-no-match": {
+   "rc": 20,
+   "left": 0,
+   "stdout": "",
+   "stderr": "ERROR [implementer-choice] 機密のパスを当てられない(grep の終了コード 0)\n",
+   "children": [
+    "secret-profiles.py",
+    "diff-snapshot.sh"
+   ]
+  },
+  "runtime-sigchld-profiles-fails": {
+   "rc": 20,
+   "left": 0,
+   "stdout": "",
+   "stderr": "ERROR [implementer-choice] 機密の glob を読めない(secret-profiles.py の終了コード 0)\n",
+   "children": [
+    "secret-profiles.py"
+   ]
+  },
+  "runtime-sigchld-record": {
+   "rc": 0,
+   "reason": null
+  },
+  "runtime-sigchld-secret": {
+   "rc": 0,
+   "left": 0,
+   "stdout": "{\"count\": 1, \"paths\": [\".env\"], \"globs\": [\".env\", \".env.*\", \".dev.vars\"], \"sha256\": \"e6bf6b2e58d7af9587cab7a50f15bf26ad22376bc21e6728afa65f9f1833d771\"}\n",
+   "stderr": "",
+   "children": [
+    "secret-profiles.py",
+    "diff-snapshot.sh"
+   ]
+  },
+  "runtime-sigint-ere": {
+   "rc": -2,
+   "left": 1,
+   "stdout": "",
+   "stderr": "Traceback (most recent call last):\nKeyboardInterrupt"
+  },
+  "runtime-sigint-grep": {
+   "rc": -2,
+   "left": 1,
+   "stdout": "",
+   "stderr": "Traceback (most recent call last):\nKeyboardInterrupt"
+  },
+  "runtime-sigint-ignored-status": {
+   "rc": 0,
+   "reason": "unset"
+  },
+  "runtime-sigint-long": {
+   "rc": -2
+  },
+  "runtime-sigint-profiles": {
+   "rc": -2,
+   "left": 1,
+   "stdout": "",
+   "stderr": "Traceback (most recent call last):\nKeyboardInterrupt"
+  },
+  "runtime-sigpipe-ignored-long": {
+   "rc": 0,
+   "reason": "approved"
+  },
+  "runtime-sigterm-ere": {
+   "rc": -15,
+   "left": 1,
+   "stdout": "",
+   "stderr": ""
+  },
+  "runtime-sigterm-grep": {
+   "rc": -15,
+   "left": 1,
+   "stdout": "",
+   "stderr": ""
+  },
+  "runtime-sigterm-long": {
+   "rc": -15
+  },
+  "runtime-sigterm-profiles": {
+   "rc": -15,
+   "left": 1,
+   "stdout": "",
+   "stderr": ""
+  },
+  "runtime-stderr-broken-buffered-help": {
+   "rc": 0
+  },
+  "runtime-stderr-broken-buffered-long": {
+   "rc": 0,
+   "reason": "approved"
+  },
+  "runtime-stderr-broken-buffered-record": {
+   "rc": 0,
+   "reason": null
+  },
+  "runtime-stderr-broken-buffered-status": {
+   "rc": 0,
+   "reason": "unset"
+  },
+  "runtime-stderr-broken-buffered-unusable": {
+   "rc": 120
+  },
+  "runtime-stderr-broken-buffered-usage": {
+   "rc": 120
+  },
+  "runtime-stderr-broken-unbuffered-help": {
+   "rc": 0
+  },
+  "runtime-stderr-broken-unbuffered-long": {
+   "rc": 0,
+   "reason": "approved"
+  },
+  "runtime-stderr-broken-unbuffered-record": {
+   "rc": 0,
+   "reason": null
+  },
+  "runtime-stderr-broken-unbuffered-status": {
+   "rc": 0,
+   "reason": "unset"
+  },
+  "runtime-stderr-broken-unbuffered-unusable": {
+   "rc": 1
+  },
+  "runtime-stderr-broken-unbuffered-usage": {
+   "rc": 1
+  },
+  "runtime-stderr-full-buffered-help": {
+   "rc": 0
+  },
+  "runtime-stderr-full-buffered-long": {
+   "rc": 0,
+   "reason": "approved"
+  },
+  "runtime-stderr-full-buffered-record": {
+   "rc": 0,
+   "reason": null
+  },
+  "runtime-stderr-full-buffered-status": {
+   "rc": 0,
+   "reason": "unset"
+  },
+  "runtime-stderr-full-buffered-unusable": {
+   "rc": 120
+  },
+  "runtime-stderr-full-buffered-usage": {
+   "rc": 120
+  },
+  "runtime-stderr-full-unbuffered-help": {
+   "rc": 0
+  },
+  "runtime-stderr-full-unbuffered-long": {
+   "rc": 0,
+   "reason": "approved"
+  },
+  "runtime-stderr-full-unbuffered-record": {
+   "rc": 0,
+   "reason": null
+  },
+  "runtime-stderr-full-unbuffered-status": {
+   "rc": 0,
+   "reason": "unset"
+  },
+  "runtime-stderr-full-unbuffered-unusable": {
+   "rc": 1
+  },
+  "runtime-stderr-full-unbuffered-usage": {
+   "rc": 1
+  },
+  "runtime-stdin-directory": {
+   "rc": 1
+  },
+  "runtime-stdout-broken-buffered-help": {
+   "rc": 120
+  },
+  "runtime-stdout-broken-buffered-long": {
+   "rc": 120
+  },
+  "runtime-stdout-broken-buffered-record": {
+   "rc": 120
+  },
+  "runtime-stdout-broken-buffered-status": {
+   "rc": 120
+  },
+  "runtime-stdout-broken-buffered-unusable": {
+   "rc": 120
+  },
+  "runtime-stdout-broken-buffered-usage": {
+   "rc": 2
+  },
+  "runtime-stdout-broken-unbuffered-help": {
+   "rc": 20
+  },
+  "runtime-stdout-broken-unbuffered-long": {
+   "rc": 20
+  },
+  "runtime-stdout-broken-unbuffered-record": {
+   "rc": 20
+  },
+  "runtime-stdout-broken-unbuffered-status": {
+   "rc": 20
+  },
+  "runtime-stdout-broken-unbuffered-unusable": {
+   "rc": 20
+  },
+  "runtime-stdout-broken-unbuffered-usage": {
+   "rc": 2
+  },
+  "runtime-stdout-full-buffered-help": {
+   "rc": 120
+  },
+  "runtime-stdout-full-buffered-long": {
+   "rc": 120
+  },
+  "runtime-stdout-full-buffered-record": {
+   "rc": 120
+  },
+  "runtime-stdout-full-buffered-status": {
+   "rc": 120
+  },
+  "runtime-stdout-full-buffered-unusable": {
+   "rc": 120
+  },
+  "runtime-stdout-full-buffered-usage": {
+   "rc": 2
+  },
+  "runtime-stdout-full-unbuffered-help": {
+   "rc": 20
+  },
+  "runtime-stdout-full-unbuffered-long": {
+   "rc": 20
+  },
+  "runtime-stdout-full-unbuffered-record": {
+   "rc": 20
+  },
+  "runtime-stdout-full-unbuffered-status": {
+   "rc": 20
+  },
+  "runtime-stdout-full-unbuffered-unusable": {
+   "rc": 20
+  },
+  "runtime-stdout-full-unbuffered-usage": {
+   "rc": 2
+  },
+  "secret-bare": {
+   "rc": 20,
+   "left": 0,
+   "stdout": "",
+   "stderr": "ERROR [implementer-choice] git rev-parse が失敗した(終了コード 128。git のリポジトリでないか、壊れている)\n",
+   "children": []
+  },
+  "secret-broken-store": {
+   "rc": 0,
+   "left": 0,
+   "stdout": "{\"count\": 1, \"paths\": [\".env\"], \"globs\": [\".env\", \".env.*\", \".dev.vars\"], \"sha256\": \"e6bf6b2e58d7af9587cab7a50f15bf26ad22376bc21e6728afa65f9f1833d771\"}\n",
+   "stderr": "",
+   "children": [
+    "secret-profiles.py",
+    "diff-snapshot.sh"
+   ]
+  },
+  "secret-case-fold": {
+   "rc": 0,
+   "left": 0,
+   "stdout": "{\"count\": 3, \"paths\": [\".DEV.vars\", \".ENV\", \"d/.Env.X\"], \"globs\": [\".env\", \".env.*\", \".dev.vars\"], \"sha256\": \"393de945986a4bda6626cd291f696e79e97afb80602c63cca58ead6bd352d277\"}\n",
+   "stderr": "",
+   "children": [
+    "secret-profiles.py",
+    "diff-snapshot.sh"
+   ]
+  },
+  "secret-conflicted-entry-once": {
+   "rc": 0,
+   "left": 0,
+   "stdout": "{\"count\": 1, \"paths\": [\".env\"], \"globs\": [\".env\", \".env.*\", \".dev.vars\"], \"sha256\": \"e6bf6b2e58d7af9587cab7a50f15bf26ad22376bc21e6728afa65f9f1833d771\"}\n",
+   "stderr": "",
+   "children": [
+    "secret-profiles.py",
+    "diff-snapshot.sh"
+   ]
+  },
+  "secret-cwd-dot": {
+   "rc": 0,
+   "left": 0,
+   "stdout": "{\"count\": 2, \"paths\": [\".env\", \"a.txt\"], \"globs\": [\".env\", \".env.*\", \".dev.vars\", \"a.txt\"], \"sha256\": \"d1e5dacf8563fa084824bae58cd0a48b7e4cc1039f642592d24771f035d5b8bd\"}\n",
+   "stderr": "",
+   "children": [
+    "secret-profiles.py",
+    "diff-snapshot.sh"
+   ]
+  },
+  "secret-cwd-dot-slash-dash": {
+   "rc": 0,
+   "left": 0,
+   "stdout": "{\"count\": 1, \"paths\": [\".env\"], \"globs\": [\".env\", \".env.*\", \".dev.vars\"], \"sha256\": \"e6bf6b2e58d7af9587cab7a50f15bf26ad22376bc21e6728afa65f9f1833d771\"}\n",
+   "stderr": "",
+   "children": [
+    "secret-profiles.py",
+    "diff-snapshot.sh"
+   ]
+  },
+  "secret-cwd-dot-slash-dash-absolute": {
+   "rc": 0,
+   "left": 0,
+   "stdout": "{\"count\": 1, \"paths\": [\".env\"], \"globs\": [\".env\", \".env.*\", \".dev.vars\"], \"sha256\": \"e6bf6b2e58d7af9587cab7a50f15bf26ad22376bc21e6728afa65f9f1833d771\"}\n",
+   "stderr": "",
+   "children": [
+    "secret-profiles.py",
+    "diff-snapshot.sh"
+   ]
+  },
+  "secret-cwd-empty": {
+   "rc": 20,
+   "left": 0,
+   "stdout": "",
+   "stderr": "ERROR [implementer-choice] --cwd がディレクトリでない\n",
+   "children": []
+  },
+  "secret-cwd-file": {
+   "rc": 20,
+   "left": 0,
+   "stdout": "",
+   "stderr": "ERROR [implementer-choice] --cwd がディレクトリでない\n",
+   "children": []
+  },
+  "secret-cwd-git-dir": {
+   "rc": 20,
+   "left": 0,
+   "stdout": "",
+   "stderr": "ERROR [implementer-choice] git rev-parse が失敗した(終了コード 128。git のリポジトリでないか、壊れている)\n",
+   "children": []
+  },
+  "secret-cwd-git-dir-absolute": {
+   "rc": 20,
+   "left": 0,
+   "stdout": "",
+   "stderr": "ERROR [implementer-choice] git rev-parse が失敗した(終了コード 128。git のリポジトリでないか、壊れている)\n",
+   "children": []
+  },
+  "secret-cwd-link": {
+   "rc": 20,
+   "left": 0,
+   "stdout": "",
+   "stderr": "ERROR [implementer-choice] 機密の glob を読めない(secret-profiles.py の終了コード 20)\n",
+   "children": [
+    "secret-profiles.py"
+   ]
+  },
+  "secret-cwd-link-absolute": {
+   "rc": 20,
+   "left": 0,
+   "stdout": "",
+   "stderr": "ERROR [implementer-choice] 機密の glob を読めない(secret-profiles.py の終了コード 20)\n",
+   "children": [
+    "secret-profiles.py"
+   ]
+  },
+  "secret-cwd-link-dot": {
+   "rc": 20,
+   "left": 0,
+   "stdout": "",
+   "stderr": "ERROR [implementer-choice] 機密の glob を読めない(secret-profiles.py の終了コード 20)\n",
+   "children": [
+    "secret-profiles.py"
+   ]
+  },
+  "secret-cwd-link-dot-absolute": {
+   "rc": 20,
+   "left": 0,
+   "stdout": "",
+   "stderr": "ERROR [implementer-choice] 機密の glob を読めない(secret-profiles.py の終了コード 20)\n",
+   "children": [
+    "secret-profiles.py"
+   ]
+  },
+  "secret-cwd-link-dots": {
+   "rc": 0,
+   "left": 0,
+   "stdout": "{\"count\": 2, \"paths\": [\".env\", \"a.txt\"], \"globs\": [\".env\", \".env.*\", \".dev.vars\", \"a.txt\"], \"sha256\": \"d1e5dacf8563fa084824bae58cd0a48b7e4cc1039f642592d24771f035d5b8bd\"}\n",
+   "stderr": "",
+   "children": [
+    "secret-profiles.py",
+    "diff-snapshot.sh"
+   ]
+  },
+  "secret-cwd-link-dots-absolute": {
+   "rc": 0,
+   "left": 0,
+   "stdout": "{\"count\": 2, \"paths\": [\".env\", \"a.txt\"], \"globs\": [\".env\", \".env.*\", \".dev.vars\", \"a.txt\"], \"sha256\": \"d1e5dacf8563fa084824bae58cd0a48b7e4cc1039f642592d24771f035d5b8bd\"}\n",
+   "stderr": "",
+   "children": [
+    "secret-profiles.py",
+    "diff-snapshot.sh"
+   ]
+  },
+  "secret-cwd-link-slash": {
+   "rc": 20,
+   "left": 0,
+   "stdout": "",
+   "stderr": "ERROR [implementer-choice] 機密の glob を読めない(secret-profiles.py の終了コード 20)\n",
+   "children": [
+    "secret-profiles.py"
+   ]
+  },
+  "secret-cwd-link-slash-absolute": {
+   "rc": 20,
+   "left": 0,
+   "stdout": "",
+   "stderr": "ERROR [implementer-choice] 機密の glob を読めない(secret-profiles.py の終了コード 20)\n",
+   "children": [
+    "secret-profiles.py"
+   ]
+  },
+  "secret-cwd-option-cw": {
+   "rc": 20,
+   "left": 0,
+   "stdout": "",
+   "stderr": "ERROR [implementer-choice] 機密の glob を読めない(secret-profiles.py の終了コード 2)\n",
+   "children": [
+    "secret-profiles.py"
+   ]
+  },
+  "secret-cwd-option-cwd-eq": {
+   "rc": 20,
+   "left": 0,
+   "stdout": "",
+   "stderr": "ERROR [implementer-choice] 機密の glob を読めない(secret-profiles.py の終了コード 2)\n",
+   "children": [
+    "secret-profiles.py"
+   ]
+  },
+  "secret-cwd-option-dash": {
+   "rc": 0,
+   "left": 0,
+   "stdout": "{\"count\": 1, \"paths\": [\".env\"], \"globs\": [\".env\", \".env.*\", \".dev.vars\"], \"sha256\": \"e6bf6b2e58d7af9587cab7a50f15bf26ad22376bc21e6728afa65f9f1833d771\"}\n",
+   "stderr": "",
+   "children": [
+    "secret-profiles.py",
+    "diff-snapshot.sh"
+   ]
+  },
+  "secret-cwd-option-dash-space": {
+   "rc": 0,
+   "left": 0,
+   "stdout": "{\"count\": 1, \"paths\": [\".env\"], \"globs\": [\".env\", \".env.*\", \".dev.vars\"], \"sha256\": \"e6bf6b2e58d7af9587cab7a50f15bf26ad22376bc21e6728afa65f9f1833d771\"}\n",
+   "stderr": "",
+   "children": [
+    "secret-profiles.py",
+    "diff-snapshot.sh"
+   ]
+  },
+  "secret-cwd-option-dash-unicode": {
+   "rc": 20,
+   "left": 0,
+   "stdout": "",
+   "stderr": "ERROR [implementer-choice] 機密の glob を読めない(secret-profiles.py の終了コード 2)\n",
+   "children": [
+    "secret-profiles.py"
+   ]
+  },
+  "secret-cwd-option-dash-x": {
+   "rc": 20,
+   "left": 0,
+   "stdout": "",
+   "stderr": "ERROR [implementer-choice] 機密の glob を読めない(secret-profiles.py の終了コード 2)\n",
+   "children": [
+    "secret-profiles.py"
+   ]
+  },
+  "secret-cwd-option-h-space": {
+   "rc": 20,
+   "left": 0,
+   "stdout": "",
+   "stderr": "ERROR [implementer-choice] 機密の glob を読めない(secret-profiles.py の終了コード 2)\n",
+   "children": [
+    "secret-profiles.py"
+   ]
+  },
+  "secret-cwd-option-long-space": {
+   "rc": 0,
+   "left": 0,
+   "stdout": "{\"count\": 1, \"paths\": [\".env\"], \"globs\": [\".env\", \".env.*\", \".dev.vars\"], \"sha256\": \"e6bf6b2e58d7af9587cab7a50f15bf26ad22376bc21e6728afa65f9f1833d771\"}\n",
+   "stderr": "",
+   "children": [
+    "secret-profiles.py",
+    "diff-snapshot.sh"
+   ]
+  },
+  "secret-cwd-option-minus-float": {
+   "rc": 0,
+   "left": 0,
+   "stdout": "{\"count\": 1, \"paths\": [\".env\"], \"globs\": [\".env\", \".env.*\", \".dev.vars\"], \"sha256\": \"e6bf6b2e58d7af9587cab7a50f15bf26ad22376bc21e6728afa65f9f1833d771\"}\n",
+   "stderr": "",
+   "children": [
+    "secret-profiles.py",
+    "diff-snapshot.sh"
+   ]
+  },
+  "secret-cwd-option-minus-one": {
+   "rc": 0,
+   "left": 0,
+   "stdout": "{\"count\": 1, \"paths\": [\".env\"], \"globs\": [\".env\", \".env.*\", \".dev.vars\"], \"sha256\": \"e6bf6b2e58d7af9587cab7a50f15bf26ad22376bc21e6728afa65f9f1833d771\"}\n",
+   "stderr": "",
+   "children": [
+    "secret-profiles.py",
+    "diff-snapshot.sh"
+   ]
+  },
+  "secret-cwd-option-minus-point": {
+   "rc": 0,
+   "left": 0,
+   "stdout": "{\"count\": 1, \"paths\": [\".env\"], \"globs\": [\".env\", \".env.*\", \".dev.vars\"], \"sha256\": \"e6bf6b2e58d7af9587cab7a50f15bf26ad22376bc21e6728afa65f9f1833d771\"}\n",
+   "stderr": "",
+   "children": [
+    "secret-profiles.py",
+    "diff-snapshot.sh"
+   ]
+  },
+  "secret-cwd-option-ref": {
+   "rc": 20,
+   "left": 0,
+   "stdout": "",
+   "stderr": "ERROR [implementer-choice] 機密の glob を読めない(secret-profiles.py の終了コード 2)\n",
+   "children": [
+    "secret-profiles.py"
+   ]
+  },
+  "secret-cwd-repeated": {
+   "rc": 0,
+   "left": 0,
+   "stdout": "{\"count\": 2, \"paths\": [\".env\", \"a.txt\"], \"globs\": [\".env\", \".env.*\", \".dev.vars\", \"a.txt\"], \"sha256\": \"d1e5dacf8563fa084824bae58cd0a48b7e4cc1039f642592d24771f035d5b8bd\"}\n",
+   "stderr": "",
+   "children": [
+    "secret-profiles.py",
+    "diff-snapshot.sh"
+   ]
+  },
+  "secret-cwd-repo": {
+   "rc": 0,
+   "left": 0,
+   "stdout": "{\"count\": 2, \"paths\": [\".env\", \"a.txt\"], \"globs\": [\".env\", \".env.*\", \".dev.vars\", \"a.txt\"], \"sha256\": \"d1e5dacf8563fa084824bae58cd0a48b7e4cc1039f642592d24771f035d5b8bd\"}\n",
+   "stderr": "",
+   "children": [
+    "secret-profiles.py",
+    "diff-snapshot.sh"
+   ]
+  },
+  "secret-cwd-repo-absolute": {
+   "rc": 0,
+   "left": 0,
+   "stdout": "{\"count\": 2, \"paths\": [\".env\", \"a.txt\"], \"globs\": [\".env\", \".env.*\", \".dev.vars\", \"a.txt\"], \"sha256\": \"d1e5dacf8563fa084824bae58cd0a48b7e4cc1039f642592d24771f035d5b8bd\"}\n",
+   "stderr": "",
+   "children": [
+    "secret-profiles.py",
+    "diff-snapshot.sh"
+   ]
+  },
+  "secret-cwd-repo-dot": {
+   "rc": 0,
+   "left": 0,
+   "stdout": "{\"count\": 2, \"paths\": [\".env\", \"a.txt\"], \"globs\": [\".env\", \".env.*\", \".dev.vars\", \"a.txt\"], \"sha256\": \"d1e5dacf8563fa084824bae58cd0a48b7e4cc1039f642592d24771f035d5b8bd\"}\n",
+   "stderr": "",
+   "children": [
+    "secret-profiles.py",
+    "diff-snapshot.sh"
+   ]
+  },
+  "secret-cwd-repo-dot-absolute": {
+   "rc": 0,
+   "left": 0,
+   "stdout": "{\"count\": 2, \"paths\": [\".env\", \"a.txt\"], \"globs\": [\".env\", \".env.*\", \".dev.vars\", \"a.txt\"], \"sha256\": \"d1e5dacf8563fa084824bae58cd0a48b7e4cc1039f642592d24771f035d5b8bd\"}\n",
+   "stderr": "",
+   "children": [
+    "secret-profiles.py",
+    "diff-snapshot.sh"
+   ]
+  },
+  "secret-cwd-repo-dots": {
+   "rc": 0,
+   "left": 0,
+   "stdout": "{\"count\": 2, \"paths\": [\".env\", \"a.txt\"], \"globs\": [\".env\", \".env.*\", \".dev.vars\", \"a.txt\"], \"sha256\": \"d1e5dacf8563fa084824bae58cd0a48b7e4cc1039f642592d24771f035d5b8bd\"}\n",
+   "stderr": "",
+   "children": [
+    "secret-profiles.py",
+    "diff-snapshot.sh"
+   ]
+  },
+  "secret-cwd-repo-dots-absolute": {
+   "rc": 0,
+   "left": 0,
+   "stdout": "{\"count\": 2, \"paths\": [\".env\", \"a.txt\"], \"globs\": [\".env\", \".env.*\", \".dev.vars\", \"a.txt\"], \"sha256\": \"d1e5dacf8563fa084824bae58cd0a48b7e4cc1039f642592d24771f035d5b8bd\"}\n",
+   "stderr": "",
+   "children": [
+    "secret-profiles.py",
+    "diff-snapshot.sh"
+   ]
+  },
+  "secret-cwd-repo-slashes": {
+   "rc": 0,
+   "left": 0,
+   "stdout": "{\"count\": 2, \"paths\": [\".env\", \"a.txt\"], \"globs\": [\".env\", \".env.*\", \".dev.vars\", \"a.txt\"], \"sha256\": \"d1e5dacf8563fa084824bae58cd0a48b7e4cc1039f642592d24771f035d5b8bd\"}\n",
+   "stderr": "",
+   "children": [
+    "secret-profiles.py",
+    "diff-snapshot.sh"
+   ]
+  },
+  "secret-cwd-repo-slashes-absolute": {
+   "rc": 0,
+   "left": 0,
+   "stdout": "{\"count\": 2, \"paths\": [\".env\", \"a.txt\"], \"globs\": [\".env\", \".env.*\", \".dev.vars\", \"a.txt\"], \"sha256\": \"d1e5dacf8563fa084824bae58cd0a48b7e4cc1039f642592d24771f035d5b8bd\"}\n",
+   "stderr": "",
+   "children": [
+    "secret-profiles.py",
+    "diff-snapshot.sh"
+   ]
+  },
+  "secret-cwd-subfolder": {
+   "rc": 0,
+   "left": 0,
+   "stdout": "{\"count\": 1, \"paths\": [\".env\"], \"globs\": [\".env\", \".env.*\", \".dev.vars\"], \"sha256\": \"e6bf6b2e58d7af9587cab7a50f15bf26ad22376bc21e6728afa65f9f1833d771\"}\n",
+   "stderr": "",
+   "children": [
+    "secret-profiles.py",
+    "diff-snapshot.sh"
+   ]
+  },
+  "secret-cwd-subfolder-absolute": {
+   "rc": 0,
+   "left": 0,
+   "stdout": "{\"count\": 1, \"paths\": [\".env\"], \"globs\": [\".env\", \".env.*\", \".dev.vars\"], \"sha256\": \"e6bf6b2e58d7af9587cab7a50f15bf26ad22376bc21e6728afa65f9f1833d771\"}\n",
+   "stderr": "",
+   "children": [
+    "secret-profiles.py",
+    "diff-snapshot.sh"
+   ]
+  },
+  "secret-cwd-surrogate-missing": {
+   "rc": 20,
+   "left": 0,
+   "stdout": "",
+   "stderr": "ERROR [implementer-choice] --cwd がディレクトリでない\n",
+   "children": []
+  },
+  "secret-declared": {
+   "rc": 0,
+   "left": 0,
+   "stdout": "{\"count\": 4, \"paths\": [\".dev.vars\", \".env\", \"app/.env.local\", \"keys/a/b.pem\"], \"globs\": [\".env\", \".env.*\", \".dev.vars\", \"keys/**\"], \"sha256\": \"3e6fe684d80343a88ca9ff3a3bc0ab67cb5422e9ff4a545135256560875feda1\"}\n",
+   "stderr": "",
+   "children": [
+    "secret-profiles.py",
+    "diff-snapshot.sh"
+   ]
+  },
+  "secret-deleted-but-tracked": {
+   "rc": 0,
+   "left": 0,
+   "stdout": "{\"count\": 1, \"paths\": [\".env\"], \"globs\": [\".env\", \".env.*\", \".dev.vars\"], \"sha256\": \"e6bf6b2e58d7af9587cab7a50f15bf26ad22376bc21e6728afa65f9f1833d771\"}\n",
+   "stderr": "",
+   "children": [
+    "secret-profiles.py",
+    "diff-snapshot.sh"
+   ]
+  },
+  "secret-directory-named-env": {
+   "rc": 0,
+   "left": 0,
+   "stdout": "{\"count\": 3, \"paths\": [\".env.d/b/c\", \".env/a\", \"q/.env/x\"], \"globs\": [\".env\", \".env.*\", \".dev.vars\"], \"sha256\": \"60875b697e646332123ad3849368a4b475dabeade8445f7c7230017944a0a9b3\"}\n",
+   "stderr": "",
+   "children": [
+    "secret-profiles.py",
+    "diff-snapshot.sh"
+   ]
+  },
+  "secret-empty-list": {
+   "rc": 0,
+   "left": 0,
+   "stdout": "{\"count\": 0, \"paths\": [], \"globs\": [\".env\", \".env.*\", \".dev.vars\"], \"sha256\": \"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\"}\n",
+   "stderr": "",
+   "children": [
+    "secret-profiles.py",
+    "diff-snapshot.sh"
+   ]
+  },
+  "secret-env-injection": {
+   "rc": 0,
+   "left": 0,
+   "stdout": "{\"count\": 1, \"paths\": [\".env\"], \"globs\": [\".env\", \".env.*\", \".dev.vars\"], \"sha256\": \"e6bf6b2e58d7af9587cab7a50f15bf26ad22376bc21e6728afa65f9f1833d771\"}\n",
+   "stderr": "",
+   "children": [
+    "secret-profiles.py",
+    "diff-snapshot.sh"
+   ]
+  },
+  "secret-grep-options": {
+   "rc": 0,
+   "left": 0,
+   "stdout": "{\"count\": 1, \"paths\": [\".env\"], \"globs\": [\".env\", \".env.*\", \".dev.vars\"], \"sha256\": \"e6bf6b2e58d7af9587cab7a50f15bf26ad22376bc21e6728afa65f9f1833d771\"}\n",
+   "stderr": "",
+   "children": [
+    "secret-profiles.py",
+    "diff-snapshot.sh"
+   ]
+  },
+  "secret-hits-20000": {
+   "rc": 0,
+   "left": 0,
+   "stdout": {
+    "sha256": "0392f0b4c4a2d4074c3ba65e022b861ae4bd3f651b0095a3c9379e79c2a574ea",
+    "size": 500148
+   },
+   "stderr": "",
+   "children": [
+    "secret-profiles.py",
+    "diff-snapshot.sh"
+   ]
+  },
+  "secret-many-ignored": {
+   "rc": 0,
+   "left": 0,
+   "stdout": "{\"count\": 1, \"paths\": [\".env\"], \"globs\": [\".env\", \".env.*\", \".dev.vars\"], \"sha256\": \"e6bf6b2e58d7af9587cab7a50f15bf26ad22376bc21e6728afa65f9f1833d771\"}\n",
+   "stderr": "",
+   "children": [
+    "secret-profiles.py",
+    "diff-snapshot.sh"
+   ]
+  },
+  "secret-missing": {
+   "rc": 20,
+   "left": 0,
+   "stdout": "",
+   "stderr": "ERROR [implementer-choice] --cwd がディレクトリでない\n",
+   "children": []
+  },
+  "secret-nested-repo": {
+   "rc": 0,
+   "left": 0,
+   "stdout": "{\"count\": 1, \"paths\": [\".env\"], \"globs\": [\".env\", \".env.*\", \".dev.vars\"], \"sha256\": \"e6bf6b2e58d7af9587cab7a50f15bf26ad22376bc21e6728afa65f9f1833d771\"}\n",
+   "stderr": "",
+   "children": [
+    "secret-profiles.py",
+    "diff-snapshot.sh"
+   ]
+  },
+  "secret-no-match": {
+   "rc": 0,
+   "left": 0,
+   "stdout": "{\"count\": 0, \"paths\": [], \"globs\": [\".env\", \".env.*\", \".dev.vars\"], \"sha256\": \"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\"}\n",
+   "stderr": "",
+   "children": [
+    "secret-profiles.py",
+    "diff-snapshot.sh"
+   ]
+  },
+  "secret-not-git": {
+   "rc": 20,
+   "left": 0,
+   "stdout": "",
+   "stderr": "ERROR [implementer-choice] git rev-parse が失敗した(終了コード 128。git のリポジトリでないか、壊れている)\n",
+   "children": []
+  },
+  "secret-odd-names": {
+   "rc": 0,
+   "left": 0,
+   "stdout": "{\"count\": 5, \"paths\": [\".env.\\r\", \".env.\\\"\", \".env.\\\\\", \"a\\nb/.env\", \"\\u65e5\\u672c/.env\"], \"globs\": [\".env\", \".env.*\", \".dev.vars\"], \"sha256\": \"4b5a73bff97a577c213faadcd935c0938f4d9bee3132df20ad8d6b920c373635\"}\n",
+   "stderr": "",
+   "children": [
+    "secret-profiles.py",
+    "diff-snapshot.sh"
+   ]
+  },
+  "secret-order": {
+   "rc": 0,
+   "left": 0,
+   "stdout": "{\"count\": 5, \"paths\": [\".env\", \".env.a\", \".env.b\", \"a/.env\", \"z/.env\"], \"globs\": [\".env\", \".env.*\", \".dev.vars\"], \"sha256\": \"ebec09e907fd02633820a5a72d2486ee8b4285eac129074805842b842a6d791a\"}\n",
+   "stderr": "",
+   "children": [
+    "secret-profiles.py",
+    "diff-snapshot.sh"
+   ]
+  },
+  "secret-profile-anchors": {
+   "rc": 0,
+   "left": 0,
+   "stdout": "{\"count\": 2, \"paths\": [\".env\", \"keys/a\"], \"globs\": [\".env\", \".env.*\", \".dev.vars\", \"keys/**\"], \"sha256\": \"a5116dde27dc4a74a093cfb69be78e6a9f4b70c22fd7e061a57506a361cc4608\"}\n",
+   "stderr": "",
+   "children": [
+    "secret-profiles.py",
+    "diff-snapshot.sh"
+   ]
+  },
+  "secret-profile-bad-all-paths": {
+   "rc": 20,
+   "left": 0,
+   "stdout": "",
+   "stderr": "ERROR [implementer-choice] 機密の glob を正規表現にできない(diff-snapshot.sh の終了コード 2)\n",
+   "children": [
+    "secret-profiles.py",
+    "diff-snapshot.sh"
+   ]
+  },
+  "secret-profile-bad-all-paths-star": {
+   "rc": 20,
+   "left": 0,
+   "stdout": "",
+   "stderr": "ERROR [implementer-choice] 機密の glob を正規表現にできない(diff-snapshot.sh の終了コード 2)\n",
+   "children": [
+    "secret-profiles.py",
+    "diff-snapshot.sh"
+   ]
+  },
+  "secret-profile-bad-bool-item": {
+   "rc": 20,
+   "left": 0,
+   "stdout": "",
+   "stderr": "ERROR [implementer-choice] 機密の glob を読めない(secret-profiles.py の終了コード 20)\n",
+   "children": [
+    "secret-profiles.py"
+   ]
+  },
+  "secret-profile-bad-brace": {
+   "rc": 20,
+   "left": 0,
+   "stdout": "",
+   "stderr": "ERROR [implementer-choice] 機密の glob を読めない(secret-profiles.py の終了コード 20)\n",
+   "children": [
+    "secret-profiles.py"
+   ]
+  },
+  "secret-profile-bad-bracket": {
+   "rc": 20,
+   "left": 0,
+   "stdout": "",
+   "stderr": "ERROR [implementer-choice] 機密の glob を読めない(secret-profiles.py の終了コード 20)\n",
+   "children": [
+    "secret-profiles.py"
+   ]
+  },
+  "secret-profile-bad-broken": {
+   "rc": 20,
+   "left": 0,
+   "stdout": "",
+   "stderr": "ERROR [implementer-choice] 機密の glob を読めない(secret-profiles.py の終了コード 20)\n",
+   "children": [
+    "secret-profiles.py"
+   ]
+  },
+  "secret-profile-bad-control": {
+   "rc": 20,
+   "left": 0,
+   "stdout": "",
+   "stderr": "ERROR [implementer-choice] 機密の glob を読めない(secret-profiles.py の終了コード 20)\n",
+   "children": [
+    "secret-profiles.py"
+   ]
+  },
+  "secret-profile-bad-dollar": {
+   "rc": 20,
+   "left": 0,
+   "stdout": "",
+   "stderr": "ERROR [implementer-choice] 機密の glob を読めない(secret-profiles.py の終了コード 20)\n",
+   "children": [
+    "secret-profiles.py"
+   ]
+  },
+  "secret-profile-bad-double-slash": {
+   "rc": 20,
+   "left": 0,
+   "stdout": "",
+   "stderr": "ERROR [implementer-choice] 機密の glob を読めない(secret-profiles.py の終了コード 20)\n",
+   "children": [
+    "secret-profiles.py"
+   ]
+  },
+  "secret-profile-bad-duplicate": {
+   "rc": 20,
+   "left": 0,
+   "stdout": "",
+   "stderr": "ERROR [implementer-choice] 機密の glob を読めない(secret-profiles.py の終了コード 20)\n",
+   "children": [
+    "secret-profiles.py"
+   ]
+  },
+  "secret-profile-bad-duplicate-nested": {
+   "rc": 20,
+   "left": 0,
+   "stdout": "",
+   "stderr": "ERROR [implementer-choice] 機密の glob を読めない(secret-profiles.py の終了コード 20)\n",
+   "children": [
+    "secret-profiles.py"
+   ]
+  },
+  "secret-profile-bad-empty-item": {
+   "rc": 20,
+   "left": 0,
+   "stdout": "",
+   "stderr": "ERROR [implementer-choice] 機密の glob を読めない(secret-profiles.py の終了コード 20)\n",
+   "children": [
+    "secret-profiles.py"
+   ]
+  },
+  "secret-profile-bad-invalid-utf8": {
+   "rc": 20,
+   "left": 0,
+   "stdout": "",
+   "stderr": "ERROR [implementer-choice] 機密の glob を読めない(secret-profiles.py の終了コード 20)\n",
+   "children": [
+    "secret-profiles.py"
+   ]
+  },
+  "secret-profile-bad-list-top": {
+   "rc": 20,
+   "left": 0,
+   "stdout": "",
+   "stderr": "ERROR [implementer-choice] 機密の glob を読めない(secret-profiles.py の終了コード 20)\n",
+   "children": [
+    "secret-profiles.py"
+   ]
+  },
+  "secret-profile-bad-lone-surrogate": {
+   "rc": 20,
+   "left": 0,
+   "stdout": "",
+   "stderr": "ERROR [implementer-choice] 機密の glob を読めない(secret-profiles.py の終了コード 1)\n",
+   "children": [
+    "secret-profiles.py"
+   ]
+  },
+  "secret-profile-bad-map": {
+   "rc": 20,
+   "left": 0,
+   "stdout": "",
+   "stderr": "ERROR [implementer-choice] 機密の glob を読めない(secret-profiles.py の終了コード 20)\n",
+   "children": [
+    "secret-profiles.py"
+   ]
+  },
+  "secret-profile-bad-newline-item": {
+   "rc": 20,
+   "left": 0,
+   "stdout": "",
+   "stderr": "ERROR [implementer-choice] 機密の glob を読めない(secret-profiles.py の終了コード 20)\n",
+   "children": [
+    "secret-profiles.py"
+   ]
+  },
+  "secret-profile-bad-nul": {
+   "rc": 20,
+   "left": 0,
+   "stdout": "",
+   "stderr": "ERROR [implementer-choice] 機密の glob を読めない(secret-profiles.py の終了コード 20)\n",
+   "children": [
+    "secret-profiles.py"
+   ]
+  },
+  "secret-profile-bad-null-item": {
+   "rc": 20,
+   "left": 0,
+   "stdout": "",
+   "stderr": "ERROR [implementer-choice] 機密の glob を読めない(secret-profiles.py の終了コード 20)\n",
+   "children": [
+    "secret-profiles.py"
+   ]
+  },
+  "secret-profile-bad-number-item": {
+   "rc": 20,
+   "left": 0,
+   "stdout": "",
+   "stderr": "ERROR [implementer-choice] 機密の glob を読めない(secret-profiles.py の終了コード 20)\n",
+   "children": [
+    "secret-profiles.py"
+   ]
+  },
+  "secret-profile-bad-only-slash": {
+   "rc": 20,
+   "left": 0,
+   "stdout": "",
+   "stderr": "ERROR [implementer-choice] 機密の glob を読めない(secret-profiles.py の終了コード 20)\n",
+   "children": [
+    "secret-profiles.py"
+   ]
+  },
+  "secret-profile-bad-python-tag": {
+   "rc": 20,
+   "left": 0,
+   "stdout": "",
+   "stderr": "ERROR [implementer-choice] 機密の glob を読めない(secret-profiles.py の終了コード 20)\n",
+   "children": [
+    "secret-profiles.py"
+   ]
+  },
+  "secret-profile-bad-quote": {
+   "rc": 20,
+   "left": 0,
+   "stdout": "",
+   "stderr": "ERROR [implementer-choice] 機密の glob を読めない(secret-profiles.py の終了コード 20)\n",
+   "children": [
+    "secret-profiles.py"
+   ]
+  },
+  "secret-profile-bad-scalar-top": {
+   "rc": 20,
+   "left": 0,
+   "stdout": "",
+   "stderr": "ERROR [implementer-choice] 機密の glob を読めない(secret-profiles.py の終了コード 20)\n",
+   "children": [
+    "secret-profiles.py"
+   ]
+  },
+  "secret-profile-bad-string": {
+   "rc": 20,
+   "left": 0,
+   "stdout": "",
+   "stderr": "ERROR [implementer-choice] 機密の glob を読めない(secret-profiles.py の終了コード 20)\n",
+   "children": [
+    "secret-profiles.py"
+   ]
+  },
+  "secret-profile-bad-tab": {
+   "rc": 20,
+   "left": 0,
+   "stdout": "",
+   "stderr": "ERROR [implementer-choice] 機密の glob を読めない(secret-profiles.py の終了コード 20)\n",
+   "children": [
+    "secret-profiles.py"
+   ]
+  },
+  "secret-profile-bad-timestamp-item": {
+   "rc": 20,
+   "left": 0,
+   "stdout": "",
+   "stderr": "ERROR [implementer-choice] 機密の glob を読めない(secret-profiles.py の終了コード 20)\n",
+   "children": [
+    "secret-profiles.py"
+   ]
+  },
+  "secret-profile-bad-two-documents": {
+   "rc": 20,
+   "left": 0,
+   "stdout": "",
+   "stderr": "ERROR [implementer-choice] 機密の glob を読めない(secret-profiles.py の終了コード 20)\n",
+   "children": [
+    "secret-profiles.py"
+   ]
+  },
+  "secret-profile-bad-undefined-alias": {
+   "rc": 20,
+   "left": 0,
+   "stdout": "",
+   "stderr": "ERROR [implementer-choice] 機密の glob を読めない(secret-profiles.py の終了コード 20)\n",
+   "children": [
+    "secret-profiles.py"
+   ]
+  },
+  "secret-profile-bad-unhashable": {
+   "rc": 20,
+   "left": 0,
+   "stdout": "",
+   "stderr": "ERROR [implementer-choice] 機密の glob を読めない(secret-profiles.py の終了コード 20)\n",
+   "children": [
+    "secret-profiles.py"
+   ]
+  },
+  "secret-profile-bad-unknown-tag": {
+   "rc": 20,
+   "left": 0,
+   "stdout": "",
+   "stderr": "ERROR [implementer-choice] 機密の glob を読めない(secret-profiles.py の終了コード 20)\n",
+   "children": [
+    "secret-profiles.py"
+   ]
+  },
+  "secret-profile-bad-utf-16": {
+   "rc": 20,
+   "left": 0,
+   "stdout": "",
+   "stderr": "ERROR [implementer-choice] 機密の glob を読めない(secret-profiles.py の終了コード 20)\n",
+   "children": [
+    "secret-profiles.py"
+   ]
+  },
+  "secret-profile-bom": {
+   "rc": 0,
+   "left": 0,
+   "stdout": "{\"count\": 2, \"paths\": [\".env\", \"k\"], \"globs\": [\".env\", \".env.*\", \".dev.vars\", \"k\"], \"sha256\": \"e5982a2f9e3bccb65d94dee9ed43a8c9aa8ef9b6e3b83140773192584df33d69\"}\n",
+   "stderr": "",
+   "children": [
+    "secret-profiles.py",
+    "diff-snapshot.sh"
+   ]
+  },
+  "secret-profile-comment": {
+   "rc": 0,
+   "left": 0,
+   "stdout": "{\"count\": 1, \"paths\": [\".env\"], \"globs\": [\".env\", \".env.*\", \".dev.vars\"], \"sha256\": \"e6bf6b2e58d7af9587cab7a50f15bf26ad22376bc21e6728afa65f9f1833d771\"}\n",
+   "stderr": "",
+   "children": [
+    "secret-profiles.py",
+    "diff-snapshot.sh"
+   ]
+  },
+  "secret-profile-crlf": {
+   "rc": 0,
+   "left": 0,
+   "stdout": "{\"count\": 2, \"paths\": [\".env\", \"keys/a\"], \"globs\": [\".env\", \".env.*\", \".dev.vars\", \"keys/**\"], \"sha256\": \"a5116dde27dc4a74a093cfb69be78e6a9f4b70c22fd7e061a57506a361cc4608\"}\n",
+   "stderr": "",
+   "children": [
+    "secret-profiles.py",
+    "diff-snapshot.sh"
+   ]
+  },
+  "secret-profile-dash": {
+   "rc": 0,
+   "left": 0,
+   "stdout": "{\"count\": 2, \"paths\": [\"-Eiz\", \".env\"], \"globs\": [\".env\", \".env.*\", \".dev.vars\", \"-Eiz\", \"--\"], \"sha256\": \"d8b010a30649c92ad1b053dbe775a074f3f7b210da0f29a795f11364f285973b\"}\n",
+   "stderr": "",
+   "children": [
+    "secret-profiles.py",
+    "diff-snapshot.sh"
+   ]
+  },
+  "secret-profile-dup-default": {
+   "rc": 0,
+   "left": 0,
+   "stdout": "{\"count\": 2, \"paths\": [\".env\", \"x/y\"], \"globs\": [\".env\", \".env.*\", \".dev.vars\", \"x\"], \"sha256\": \"7a74d7bfb27d178450378a7e6ed49563707567670be2f19d4bc3f5feaffa4a01\"}\n",
+   "stderr": "",
+   "children": [
+    "secret-profiles.py",
+    "diff-snapshot.sh"
+   ]
+  },
+  "secret-profile-duplicate-other-key": {
+   "rc": 0,
+   "left": 0,
+   "stdout": "{\"count\": 1, \"paths\": [\".env\"], \"globs\": [\".env\", \".env.*\", \".dev.vars\"], \"sha256\": \"e6bf6b2e58d7af9587cab7a50f15bf26ad22376bc21e6728afa65f9f1833d771\"}\n",
+   "stderr": "",
+   "children": [
+    "secret-profiles.py",
+    "diff-snapshot.sh"
+   ]
+  },
+  "secret-profile-empty": {
+   "rc": 0,
+   "left": 0,
+   "stdout": "{\"count\": 1, \"paths\": [\".env\"], \"globs\": [\".env\", \".env.*\", \".dev.vars\"], \"sha256\": \"e6bf6b2e58d7af9587cab7a50f15bf26ad22376bc21e6728afa65f9f1833d771\"}\n",
+   "stderr": "",
+   "children": [
+    "secret-profiles.py",
+    "diff-snapshot.sh"
+   ]
+  },
+  "secret-profile-empty-list": {
+   "rc": 0,
+   "left": 0,
+   "stdout": "{\"count\": 1, \"paths\": [\".env\"], \"globs\": [\".env\", \".env.*\", \".dev.vars\"], \"sha256\": \"e6bf6b2e58d7af9587cab7a50f15bf26ad22376bc21e6728afa65f9f1833d771\"}\n",
+   "stderr": "",
+   "children": [
+    "secret-profiles.py",
+    "diff-snapshot.sh"
+   ]
+  },
+  "secret-profile-folded": {
+   "rc": 20,
+   "left": 0,
+   "stdout": "",
+   "stderr": "ERROR [implementer-choice] 機密の glob を読めない(secret-profiles.py の終了コード 20)\n",
+   "children": [
+    "secret-profiles.py"
+   ]
+  },
+  "secret-profile-json": {
+   "rc": 0,
+   "left": 0,
+   "stdout": "{\"count\": 2, \"paths\": [\".env\", \"keys/a\"], \"globs\": [\".env\", \".env.*\", \".dev.vars\", \"keys/**\"], \"sha256\": \"a5116dde27dc4a74a093cfb69be78e6a9f4b70c22fd7e061a57506a361cc4608\"}\n",
+   "stderr": "",
+   "children": [
+    "secret-profiles.py",
+    "diff-snapshot.sh"
+   ]
+  },
+  "secret-profile-kind-claude-is-file": {
+   "rc": 20,
+   "left": 0,
+   "stdout": "",
+   "stderr": "ERROR [implementer-choice] 機密の glob を読めない(secret-profiles.py の終了コード 20)\n",
+   "children": [
+    "secret-profiles.py"
+   ]
+  },
+  "secret-profile-kind-dir-link": {
+   "rc": 20,
+   "left": 0,
+   "stdout": "",
+   "stderr": "ERROR [implementer-choice] 機密の glob を読めない(secret-profiles.py の終了コード 20)\n",
+   "children": [
+    "secret-profiles.py"
+   ]
+  },
+  "secret-profile-kind-empty-dir": {
+   "rc": 0,
+   "left": 0,
+   "stdout": "{\"count\": 1, \"paths\": [\".env\"], \"globs\": [\".env\", \".env.*\", \".dev.vars\"], \"sha256\": \"e6bf6b2e58d7af9587cab7a50f15bf26ad22376bc21e6728afa65f9f1833d771\"}\n",
+   "stderr": "",
+   "children": [
+    "secret-profiles.py",
+    "diff-snapshot.sh"
+   ]
+  },
+  "secret-profile-kind-fifo": {
+   "rc": 20,
+   "left": 0,
+   "stdout": "",
+   "stderr": "ERROR [implementer-choice] 機密の glob を読めない(secret-profiles.py の終了コード 20)\n",
+   "children": [
+    "secret-profiles.py"
+   ]
+  },
+  "secret-profile-kind-folder": {
+   "rc": 20,
+   "left": 0,
+   "stdout": "",
+   "stderr": "ERROR [implementer-choice] 機密の glob を読めない(secret-profiles.py の終了コード 20)\n",
+   "children": [
+    "secret-profiles.py"
+   ]
+  },
+  "secret-profile-kind-link": {
+   "rc": 20,
+   "left": 0,
+   "stdout": "",
+   "stderr": "ERROR [implementer-choice] 機密の glob を読めない(secret-profiles.py の終了コード 20)\n",
+   "children": [
+    "secret-profiles.py"
+   ]
+  },
+  "secret-profile-kind-unreadable": {
+   "rc": 20,
+   "left": 0,
+   "stdout": "",
+   "stderr": "ERROR [implementer-choice] 機密の glob を読めない(secret-profiles.py の終了コード 20)\n",
+   "children": [
+    "secret-profiles.py"
+   ]
+  },
+  "secret-profile-leading-slash": {
+   "rc": 0,
+   "left": 0,
+   "stdout": "{\"count\": 2, \"paths\": [\".env\", \"a.txt\"], \"globs\": [\".env\", \".env.*\", \".dev.vars\", \"/a.txt\"], \"sha256\": \"d1e5dacf8563fa084824bae58cd0a48b7e4cc1039f642592d24771f035d5b8bd\"}\n",
+   "stderr": "",
+   "children": [
+    "secret-profiles.py",
+    "diff-snapshot.sh"
+   ]
+  },
+  "secret-profile-merge": {
+   "rc": 0,
+   "left": 0,
+   "stdout": "{\"count\": 2, \"paths\": [\".env\", \"k\"], \"globs\": [\".env\", \".env.*\", \".dev.vars\", \"k\"], \"sha256\": \"e5982a2f9e3bccb65d94dee9ed43a8c9aa8ef9b6e3b83140773192584df33d69\"}\n",
+   "stderr": "",
+   "children": [
+    "secret-profiles.py",
+    "diff-snapshot.sh"
+   ]
+  },
+  "secret-profile-merge-override": {
+   "rc": 0,
+   "left": 0,
+   "stdout": "{\"count\": 2, \"paths\": [\".env\", \"m\"], \"globs\": [\".env\", \".env.*\", \".dev.vars\", \"m\"], \"sha256\": \"4bf5372a386c4480dc2533bc639b25a7e5bcf531d76d82c6b9407f189cd5f852\"}\n",
+   "stderr": "",
+   "children": [
+    "secret-profiles.py",
+    "diff-snapshot.sh"
+   ]
+  },
+  "secret-profile-null": {
+   "rc": 20,
+   "left": 0,
+   "stdout": "",
+   "stderr": "ERROR [implementer-choice] 機密の glob を読めない(secret-profiles.py の終了コード 20)\n",
+   "children": [
+    "secret-profiles.py"
+   ]
+  },
+  "secret-profile-one": {
+   "rc": 0,
+   "left": 0,
+   "stdout": "{\"count\": 2, \"paths\": [\".env\", \"keys/a\"], \"globs\": [\".env\", \".env.*\", \".dev.vars\", \"keys/**\"], \"sha256\": \"a5116dde27dc4a74a093cfb69be78e6a9f4b70c22fd7e061a57506a361cc4608\"}\n",
+   "stderr": "",
+   "children": [
+    "secret-profiles.py",
+    "diff-snapshot.sh"
+   ]
+  },
+  "secret-profile-other-keys": {
+   "rc": 0,
+   "left": 0,
+   "stdout": "{\"count\": 1, \"paths\": [\".env\"], \"globs\": [\".env\", \".env.*\", \".dev.vars\"], \"sha256\": \"e6bf6b2e58d7af9587cab7a50f15bf26ad22376bc21e6728afa65f9f1833d771\"}\n",
+   "stderr": "",
+   "children": [
+    "secret-profiles.py",
+    "diff-snapshot.sh"
+   ]
+  },
+  "secret-profile-question": {
+   "rc": 0,
+   "left": 0,
+   "stdout": "{\"count\": 1, \"paths\": [\".env\"], \"globs\": [\".env\", \".env.*\", \".dev.vars\", \"a?t\"], \"sha256\": \"e6bf6b2e58d7af9587cab7a50f15bf26ad22376bc21e6728afa65f9f1833d771\"}\n",
+   "stderr": "",
+   "children": [
+    "secret-profiles.py",
+    "diff-snapshot.sh"
+   ]
+  },
+  "secret-profile-size-exact": {
+   "rc": 0,
+   "left": 0,
+   "stdout": "{\"count\": 2, \"paths\": [\".env\", \"k\"], \"globs\": [\".env\", \".env.*\", \".dev.vars\", \"k\"], \"sha256\": \"e5982a2f9e3bccb65d94dee9ed43a8c9aa8ef9b6e3b83140773192584df33d69\"}\n",
+   "stderr": "",
+   "children": [
+    "secret-profiles.py",
+    "diff-snapshot.sh"
+   ]
+  },
+  "secret-profile-size-over": {
+   "rc": 20,
+   "left": 0,
+   "stdout": "",
+   "stderr": "ERROR [implementer-choice] 機密の glob を読めない(secret-profiles.py の終了コード 20)\n",
+   "children": [
+    "secret-profiles.py"
+   ]
+  },
+  "secret-profile-space": {
+   "rc": 0,
+   "left": 0,
+   "stdout": "{\"count\": 2, \"paths\": [\".env\", \"a b\"], \"globs\": [\".env\", \".env.*\", \".dev.vars\", \"a b\", \" c\"], \"sha256\": \"fce115fc60393df6c1bf44008c0ec3d1f4ff5dd1874b369516f638c829079adc\"}\n",
+   "stderr": "",
+   "children": [
+    "secret-profiles.py",
+    "diff-snapshot.sh"
+   ]
+  },
+  "secret-profile-specials": {
+   "rc": 0,
+   "left": 0,
+   "stdout": "{\"count\": 3, \"paths\": [\".env\", \"a.b+c(d)|e^f\", \"a\\\\b\"], \"globs\": [\".env\", \".env.*\", \".dev.vars\", \"a.b+c(d)|e^f\", \"a\\\\b\"], \"sha256\": \"111a3f21770e95341b70874cd0d77e9e243a36942bd268e719cebccc6da6f09b\"}\n",
+   "stderr": "",
+   "children": [
+    "secret-profiles.py",
+    "diff-snapshot.sh"
+   ]
+  },
+  "secret-profile-stars": {
+   "rc": 0,
+   "left": 0,
+   "stdout": "{\"count\": 3, \"paths\": [\".env\", \"a.txt\", \"x/y\"], \"globs\": [\".env\", \".env.*\", \".dev.vars\", \"**/x/**\", \"*.txt\"], \"sha256\": \"f5abecf8c69245df050fcd179c9eb168e2c5aaa8cec7d730dc792ac68087b7d8\"}\n",
+   "stderr": "",
+   "children": [
+    "secret-profiles.py",
+    "diff-snapshot.sh"
+   ]
+  },
+  "secret-profile-trailing-slash": {
+   "rc": 0,
+   "left": 0,
+   "stdout": "{\"count\": 2, \"paths\": [\".env\", \"keys/a\"], \"globs\": [\".env\", \".env.*\", \".dev.vars\", \"keys/\"], \"sha256\": \"a5116dde27dc4a74a093cfb69be78e6a9f4b70c22fd7e061a57506a361cc4608\"}\n",
+   "stderr": "",
+   "children": [
+    "secret-profiles.py",
+    "diff-snapshot.sh"
+   ]
+  },
+  "secret-profile-unicode": {
+   "rc": 0,
+   "left": 0,
+   "stdout": "{\"count\": 2, \"paths\": [\".env\", \"\\u9375/z\"], \"globs\": [\".env\", \".env.*\", \".dev.vars\", \"\\u9375/*\"], \"sha256\": \"110cd6a46e9f04a61f43f5e871eba8d085aaf8d7b9883cf1559d1dd5c7b3db47\"}\n",
+   "stderr": "",
+   "children": [
+    "secret-profiles.py",
+    "diff-snapshot.sh"
+   ]
+  },
+  "secret-profile-yes-string": {
+   "rc": 0,
+   "left": 0,
+   "stdout": "{\"count\": 3, \"paths\": [\".env\", \"1\", \"yes\"], \"globs\": [\".env\", \".env.*\", \".dev.vars\", \"yes\", \"1\"], \"sha256\": \"f315d40128285d3f71cd90362efcb936927ff0bd4088124b0f0f290c6511d12e\"}\n",
+   "stderr": "",
+   "children": [
+    "secret-profiles.py",
+    "diff-snapshot.sh"
+   ]
+  },
+  "secret-raw-names": {
+   "rc": 0,
+   "left": 0,
+   "stdout": "{\"count\": 2, \"paths\": [\".env.\\udce3\\udc81\", \".env.\\udcff\"], \"globs\": [\".env\", \".env.*\", \".dev.vars\"], \"sha256\": \"e3952733a89f6d8f687e61d54e495e78d851d4b2ef220d66599a12ab5635091b\"}\n",
+   "stderr": "",
+   "children": [
+    "secret-profiles.py",
+    "diff-snapshot.sh"
+   ]
+  },
+  "secret-rooted": {
+   "rc": 0,
+   "left": 0,
+   "stdout": "{\"count\": 4, \"paths\": [\".dev.vars\", \".env.local\", \"root-only.key\", \"secrets/a.key\"], \"globs\": [\".env\", \".env.*\", \".dev.vars\", \"secrets/**\", \"/root-only.key\"], \"sha256\": \"f32f9a3ce4f8a06aff5cd1e5b08faf7868ff34452422fac15f1095b4859fecea\"}\n",
+   "stderr": "",
+   "children": [
+    "secret-profiles.py",
+    "diff-snapshot.sh"
+   ]
+  },
+  "secret-sha256-repo": {
+   "rc": 0,
+   "left": 0,
+   "stdout": "{\"count\": 1, \"paths\": [\".env\"], \"globs\": [\".env\", \".env.*\", \".dev.vars\"], \"sha256\": \"e6bf6b2e58d7af9587cab7a50f15bf26ad22376bc21e6728afa65f9f1833d771\"}\n",
+   "stderr": "",
+   "children": [
+    "secret-profiles.py",
+    "diff-snapshot.sh"
+   ]
+  },
+  "secret-tracked-and-untracked": {
+   "rc": 0,
+   "left": 0,
+   "stdout": "{\"count\": 3, \"paths\": [\".env.a\", \".env.b\", \"z/.env\"], \"globs\": [\".env\", \".env.*\", \".dev.vars\"], \"sha256\": \"3c4302d8fa4f791b6512974c9da7fd96504b7963e6e6a8309776317181d93da2\"}\n",
+   "stderr": "",
+   "children": [
+    "secret-profiles.py",
+    "diff-snapshot.sh"
+   ]
+  },
+  "secret-worktree": {
+   "rc": 0,
+   "left": 0,
+   "stdout": "{\"count\": 1, \"paths\": [\".env\"], \"globs\": [\".env\", \".env.*\", \".dev.vars\"], \"sha256\": \"e6bf6b2e58d7af9587cab7a50f15bf26ad22376bc21e6728afa65f9f1833d771\"}\n",
+   "stderr": "",
+   "children": [
+    "secret-profiles.py",
+    "diff-snapshot.sh"
+   ]
+  },
+  "short-absent-codex": {
+   "rc": 0,
+   "reason": "unset"
+  },
+  "short-absent-other": {
+   "rc": 0,
+   "reason": "unset"
+  },
+  "short-absent-plain": {
+   "rc": 0,
+   "reason": "unset"
+  },
+  "short-broken-codex": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "short-broken-other": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "short-broken-plain": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "short-counted-codex": {
+   "rc": 0,
+   "reason": "saved-runner"
+  },
+  "short-counted-internal-codex": {
+   "rc": 0,
+   "reason": "saved-internal"
+  },
+  "short-counted-internal-other": {
+   "rc": 0,
+   "reason": "saved-internal"
+  },
+  "short-counted-internal-plain": {
+   "rc": 0,
+   "reason": "saved-internal"
+  },
+  "short-counted-other": {
+   "rc": 0,
+   "reason": "runner-mismatch"
+  },
+  "short-counted-plain": {
+   "rc": 0,
+   "reason": "saved-runner"
+  },
+  "short-dir-only-codex": {
+   "rc": 0,
+   "reason": "unset"
+  },
+  "short-dir-only-other": {
+   "rc": 0,
+   "reason": "unset"
+  },
+  "short-dir-only-plain": {
+   "rc": 0,
+   "reason": "unset"
+  },
+  "short-internal-codex": {
+   "rc": 0,
+   "reason": "saved-internal"
+  },
+  "short-internal-other": {
+   "rc": 0,
+   "reason": "saved-internal"
+  },
+  "short-internal-plain": {
+   "rc": 0,
+   "reason": "saved-internal"
+  },
+  "short-no-dir-codex": {
+   "rc": 0,
+   "reason": "unset"
+  },
+  "short-no-dir-other": {
+   "rc": 0,
+   "reason": "unset"
+  },
+  "short-no-dir-plain": {
+   "rc": 0,
+   "reason": "unset"
+  },
+  "short-other-codex": {
+   "rc": 0,
+   "reason": "runner-mismatch"
+  },
+  "short-other-other": {
+   "rc": 0,
+   "reason": "saved-runner"
+  },
+  "short-other-plain": {
+   "rc": 0,
+   "reason": "saved-runner"
+  },
+  "short-runner-codex": {
+   "rc": 0,
+   "reason": "saved-runner"
+  },
+  "short-runner-other": {
+   "rc": 0,
+   "reason": "runner-mismatch"
+  },
+  "short-runner-plain": {
+   "rc": 0,
+   "reason": "saved-runner"
+  },
+  "short-space-after-codex": {
+   "rc": 0,
+   "reason": "saved-runner"
+  },
+  "short-space-after-other": {
+   "rc": 0,
+   "reason": "runner-mismatch"
+  },
+  "short-space-after-plain": {
+   "rc": 0,
+   "reason": "saved-runner"
+  },
+  "store-deep-dict-10": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "store-deep-dict-100000": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "store-deep-dict-1100": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "store-deep-dict-5000": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "store-deep-dict-900": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "store-deep-list-10": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "store-deep-list-100000": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "store-deep-list-1100": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "store-deep-list-5000": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "store-deep-list-900": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "store-field-approved_at-day-0": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "store-field-approved_at-day-31-april": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "store-field-approved_at-feb-29-1900": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "store-field-approved_at-feb-29-common": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "store-field-approved_at-feb-30": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "store-field-approved_at-fullwidth": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "store-field-approved_at-hour-24": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "store-field-approved_at-lf": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "store-field-approved_at-minute-60": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "store-field-approved_at-month-0": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "store-field-approved_at-month-13": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "store-field-approved_at-no-z": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "store-field-approved_at-null": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "store-field-approved_at-second-60": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "store-field-approved_at-second-61": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "store-field-approved_at-second-62": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "store-field-approved_at-space": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "store-field-approved_at-year-0": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "store-field-launch_sha256-63": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "store-field-launch_sha256-65": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "store-field-launch_sha256-list": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "store-field-launch_sha256-upper": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "store-field-repo_id-21": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "store-field-repo_id-empty": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "store-field-repo_id-fullwidth": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "store-field-repo_id-letter": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "store-field-repo_id-lf": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "store-field-repo_id-minus": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "store-field-repo_id-null": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "store-field-repo_id-number": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "store-field-runner-empty": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "store-field-runner-internal": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "store-field-runner-null": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "store-field-runner-upper": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "store-field-runner_config_sha256-empty": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "store-field-runner_config_sha256-g": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "store-field-secret_set_sha256-unknown": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "store-field-secret_set_sha256-upper": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "store-good-date-feb-29-2000": {
+   "rc": 0,
+   "reason": "saved-runner"
+  },
+  "store-good-date-feb-29-leap": {
+   "rc": 0,
+   "reason": "saved-runner"
+  },
+  "store-good-date-year-1": {
+   "rc": 0,
+   "reason": "saved-runner"
+  },
+  "store-good-date-year-9999": {
+   "rc": 0,
+   "reason": "saved-runner"
+  },
+  "store-good-escaped-choice": {
+   "rc": 0,
+   "reason": "saved-runner"
+  },
+  "store-good-escaped-key": {
+   "rc": 0,
+   "reason": "saved-runner"
+  },
+  "store-good-escaped-key-long": {
+   "rc": 0,
+   "reason": "new-project"
+  },
+  "store-good-escaped-key-record": {
+   "rc": 0,
+   "reason": null
+  },
+  "store-good-item-order": {
+   "rc": 0,
+   "reason": "saved-runner"
+  },
+  "store-good-item-order-long": {
+   "rc": 0,
+   "reason": "new-project"
+  },
+  "store-good-item-order-record": {
+   "rc": 0,
+   "reason": null
+  },
+  "store-good-items-8": {
+   "rc": 0,
+   "reason": "saved-runner"
+  },
+  "store-good-items-8-long": {
+   "rc": 0,
+   "reason": "new-project"
+  },
+  "store-good-items-8-record": {
+   "rc": 0,
+   "reason": null
+  },
+  "store-good-key-order": {
+   "rc": 0,
+   "reason": "saved-runner"
+  },
+  "store-good-key-order-long": {
+   "rc": 0,
+   "reason": "new-project"
+  },
+  "store-good-key-order-record": {
+   "rc": 0,
+   "reason": null
+  },
+  "store-good-keys-64": {
+   "rc": 0,
+   "reason": "saved-runner"
+  },
+  "store-good-keys-64-long": {
+   "rc": 0,
+   "reason": "new-project"
+  },
+  "store-good-keys-64-record": {
+   "rc": 0,
+   "reason": null
+  },
+  "store-good-lone-surrogate-key": {
+   "rc": 0,
+   "reason": "saved-runner"
+  },
+  "store-good-lone-surrogate-key-long": {
+   "rc": 0,
+   "reason": "new-project"
+  },
+  "store-good-lone-surrogate-key-record": {
+   "rc": 0,
+   "reason": null
+  },
+  "store-good-order": {
+   "rc": 0,
+   "reason": "saved-runner"
+  },
+  "store-good-pair-surrogate-key": {
+   "rc": 0,
+   "reason": "saved-runner"
+  },
+  "store-good-pair-surrogate-key-long": {
+   "rc": 0,
+   "reason": "new-project"
+  },
+  "store-good-pair-surrogate-key-record": {
+   "rc": 0,
+   "reason": null
+  },
+  "store-good-raw-unicode-key": {
+   "rc": 0,
+   "reason": "saved-runner"
+  },
+  "store-good-raw-unicode-key-long": {
+   "rc": 0,
+   "reason": "new-project"
+  },
+  "store-good-raw-unicode-key-record": {
+   "rc": 0,
+   "reason": null
+  },
+  "store-good-repo-id-20": {
+   "rc": 0,
+   "reason": "saved-runner"
+  },
+  "store-good-slash-key": {
+   "rc": 0,
+   "reason": "saved-runner"
+  },
+  "store-good-slash-key-long": {
+   "rc": 0,
+   "reason": "new-project"
+  },
+  "store-good-slash-key-record": {
+   "rc": 0,
+   "reason": null
+  },
+  "store-good-spaces": {
+   "rc": 0,
+   "reason": "saved-runner"
+  },
+  "store-hard-link": {
+   "rc": 0,
+   "reason": "saved-runner"
+  },
+  "store-hard-link-long": {
+   "rc": 0,
+   "reason": "new-project"
+  },
+  "store-hard-link-record": {
+   "rc": 0,
+   "reason": null
+  },
+  "store-kind-dangling": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "store-kind-dangling-long": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "store-kind-dangling-record": {
+   "rc": 20
+  },
+  "store-kind-dir-is-fifo": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "store-kind-dir-is-fifo-long": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "store-kind-dir-is-fifo-record": {
+   "rc": 20
+  },
+  "store-kind-dir-is-file": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "store-kind-dir-is-file-long": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "store-kind-dir-is-file-record": {
+   "rc": 20
+  },
+  "store-kind-fifo": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "store-kind-fifo-long": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "store-kind-fifo-record": {
+   "rc": 20
+  },
+  "store-kind-folder": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "store-kind-folder-long": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "store-kind-folder-record": {
+   "rc": 20
+  },
+  "store-kind-symlink": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "store-kind-symlink-long": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "store-kind-symlink-record": {
+   "rc": 20
+  },
+  "store-mode-dir-0000": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "store-mode-dir-0100": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "store-mode-dir-0300": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "store-mode-dir-0400": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "store-mode-dir-0500": {
+   "rc": 0,
+   "reason": "saved-runner"
+  },
+  "store-mode-dir-0500-record": {
+   "rc": 0,
+   "reason": "saved-runner"
+  },
+  "store-mode-dir-0500-write": {
+   "rc": 20
+  },
+  "store-mode-dir-0600": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "store-mode-dir-0700": {
+   "rc": 0,
+   "reason": "saved-runner"
+  },
+  "store-mode-dir-0701": {
+   "rc": 0,
+   "reason": "saved-runner"
+  },
+  "store-mode-dir-0702": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "store-mode-dir-0705": {
+   "rc": 0,
+   "reason": "saved-runner"
+  },
+  "store-mode-dir-0710": {
+   "rc": 0,
+   "reason": "saved-runner"
+  },
+  "store-mode-dir-0720": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "store-mode-dir-0750": {
+   "rc": 0,
+   "reason": "saved-runner"
+  },
+  "store-mode-dir-0755": {
+   "rc": 0,
+   "reason": "saved-runner"
+  },
+  "store-mode-dir-0770": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "store-mode-dir-0777": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "store-mode-dir-1700": {
+   "rc": 0,
+   "reason": "saved-runner"
+  },
+  "store-mode-dir-1777": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "store-mode-dir-2700": {
+   "rc": 0,
+   "reason": "saved-runner"
+  },
+  "store-mode-file-0000": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "store-mode-file-0200": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "store-mode-file-0400": {
+   "rc": 0,
+   "reason": "saved-runner"
+  },
+  "store-mode-file-0500": {
+   "rc": 0,
+   "reason": "saved-runner"
+  },
+  "store-mode-file-0600": {
+   "rc": 0,
+   "reason": "saved-runner"
+  },
+  "store-mode-file-0601": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "store-mode-file-0602": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "store-mode-file-0604": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "store-mode-file-0610": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "store-mode-file-0620": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "store-mode-file-0640": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "store-mode-file-0644": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "store-mode-file-0666": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "store-mode-file-0700": {
+   "rc": 0,
+   "reason": "saved-runner"
+  },
+  "store-mode-file-1600": {
+   "rc": 0,
+   "reason": "saved-runner"
+  },
+  "store-mode-file-2600": {
+   "rc": 0,
+   "reason": "saved-runner"
+  },
+  "store-mode-file-4600": {
+   "rc": 0,
+   "reason": "saved-runner"
+  },
+  "store-mode-parent-0777": {
+   "rc": 0,
+   "reason": "saved-runner"
+  },
+  "store-mode-parent-0777-long": {
+   "rc": 0,
+   "reason": "new-project"
+  },
+  "store-mode-parent-0777-record": {
+   "rc": 0,
+   "reason": null
+  },
+  "store-owner": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "store-owner-absent-file": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "store-owner-absent-file-long": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "store-owner-absent-file-record": {
+   "rc": 20
+  },
+  "store-owner-long": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "store-owner-record": {
+   "rc": 20
+  },
+  "store-repos-item-extra": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "store-repos-item-list": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "store-repos-item-missing": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "store-repos-item-number": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "store-repos-items-9": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "store-repos-items-9-long": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "store-repos-items-9-record": {
+   "rc": 20
+  },
+  "store-repos-items-dict": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "store-repos-items-empty": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "store-repos-items-null": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "store-repos-items-string": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "store-repos-key-empty": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "store-repos-key-nul": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "store-repos-key-relative": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "store-repos-keys-65": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "store-repos-second-item-bad": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "store-repos-second-key-bad": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "store-size-exact": {
+   "rc": 0,
+   "reason": "saved-runner"
+  },
+  "store-size-exact-long": {
+   "rc": 0,
+   "reason": "new-project"
+  },
+  "store-size-exact-record": {
+   "rc": 0,
+   "reason": null
+  },
+  "store-size-over": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "store-size-over-long": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "store-size-over-record": {
+   "rc": 20
+  },
+  "store-text-bad-escape": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "store-text-bom": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "store-text-bom-long": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "store-text-bom-record": {
+   "rc": 20
+  },
+  "store-text-comment": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "store-text-control-in-string": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "store-text-duplicate-escaped": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "store-text-duplicate-nested-elsewhere": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "store-text-duplicate-repo": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "store-text-duplicate-top": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "store-text-empty": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "store-text-empty-long": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "store-text-empty-record": {
+   "rc": 20
+  },
+  "store-text-encoded-surrogate": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "store-text-form-feed": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "store-text-fullwidth-number": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "store-text-infinity": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "store-text-invalid-utf8": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "store-text-leading-zero": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "store-text-list": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "store-text-minus-infinity": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "store-text-nan": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "store-text-nbsp": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "store-text-nul-after": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "store-text-null": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "store-text-number": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "store-text-open-brace": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "store-text-overlong": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "store-text-plus-number": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "store-text-single-quote": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "store-text-string": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "store-text-trailing-comma": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "store-text-true": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "store-text-truncated-utf8": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "store-text-two-values": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "store-text-utf-16": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "store-text-utf-16-be": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "store-text-utf-16-le": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "store-text-utf-16-long": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "store-text-utf-16-record": {
+   "rc": 20
+  },
+  "store-text-utf-32": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "store-text-utf-32-le": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "store-value-choice-33": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "store-value-choice-empty": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "store-value-choice-lf": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "store-value-choice-list": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "store-value-choice-null": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "store-value-choice-number": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "store-value-choice-upper": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "store-value-extra-key": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "store-value-extra-key-long": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "store-value-extra-key-record": {
+   "rc": 20
+  },
+  "store-value-missing-repos": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "store-value-missing-schema": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "store-value-repos-list": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "store-value-repos-null": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "store-value-schema-0": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "store-value-schema-2": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "store-value-schema-2-long": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "store-value-schema-2-record": {
+   "rc": 20
+  },
+  "store-value-schema-4300-digits": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "store-value-schema-4301-digits": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "store-value-schema-4301-digits-unlimited": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "store-value-schema-641-digits-640": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "store-value-schema-big": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "store-value-schema-exponent": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "store-value-schema-float": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "store-value-schema-minus": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "store-value-schema-minus-zero": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "store-value-schema-null": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "store-value-schema-string": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "store-value-schema-true": {
+   "rc": 0,
+   "reason": "store-unusable"
+  },
+  "tools-grep-no-match": {
+   "rc": 0,
+   "left": 0,
+   "stdout": "{\"count\": 0, \"paths\": [], \"globs\": [\".env\", \".env.*\", \".dev.vars\", \"keys/**\"], \"sha256\": \"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\"}\n",
+   "stderr": "",
+   "children": [
+    "secret-profiles.py",
+    "diff-snapshot.sh"
+   ]
+  },
+  "tools-grep-no-match-old-bash": {
+   "rc": 20,
+   "left": 0,
+   "stdout": "",
+   "stderr": "ERROR [implementer-choice] 機密の glob を正規表現にできない(diff-snapshot.sh の終了コード 2)\n",
+   "children": [
+    "secret-profiles.py",
+    "diff-snapshot.sh"
+   ]
+  },
+  "tools-grep-whole": {
+   "rc": 20,
+   "left": 0,
+   "stdout": "",
+   "stderr": "ERROR [implementer-choice] 機密のパスを当てられない(grep の終了コード 0)\n",
+   "children": [
+    "secret-profiles.py",
+    "diff-snapshot.sh"
+   ]
+  },
+  "tools-grep-whole-old-bash": {
+   "rc": 20,
+   "left": 0,
+   "stdout": "",
+   "stderr": "ERROR [implementer-choice] 機密の glob を正規表現にできない(diff-snapshot.sh の終了コード 2)\n",
+   "children": [
+    "secret-profiles.py",
+    "diff-snapshot.sh"
+   ]
+  },
+  "tools-no-bash": {
+   "rc": 20,
+   "left": 0,
+   "stdout": "",
+   "stderr": "ERROR [implementer-choice] diff-snapshot.sh を起動できない(FileNotFoundError)\n",
+   "children": [
+    "secret-profiles.py",
+    "diff-snapshot.sh"
+   ]
+  },
+  "tools-no-yaml": {
+   "rc": 20,
+   "left": 0,
+   "stdout": "",
+   "stderr": "ERROR [implementer-choice] 機密の glob を読めない(secret-profiles.py の終了コード 20)\n",
+   "children": [
+    "secret-profiles.py"
+   ]
+  },
+  "tools-old-bash": {
+   "rc": 20,
+   "left": 0,
+   "stdout": "",
+   "stderr": "ERROR [implementer-choice] 機密の glob を正規表現にできない(diff-snapshot.sh の終了コード 2)\n",
+   "children": [
+    "secret-profiles.py",
+    "diff-snapshot.sh"
+   ]
+  }
+ }
+}

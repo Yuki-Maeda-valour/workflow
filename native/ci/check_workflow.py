@@ -95,6 +95,8 @@ def native_build_command(command):
     match = match or re.match(r"python3 -B native/ci/build\.py" r" (implement-agent-universal|implement-agent)(?: |$)", command)
     # R4J(#498)の比較も、別のジョブ(r4j)で流す。
     match = match or re.match(r"python3 -B native/ci/build\.py" r" (r4j)(?: |$)", command)
+    # R4K(#588)の比較も、別のジョブ(r4k・r4k-universal)で流す。
+    match = match or re.match(r"python3 -B native/ci/build\.py" r" (r4k-universal|r4k)(?: |$)", command)
     if match is None:
         # R4Q(#494)の比較の操作(ジョブ r4q)。既存の名前の並びとは別の行で足す。
         match = re.match(r"python3 -B native/ci/build[.]py (r4q)(?: |$)", command)
@@ -147,6 +149,8 @@ REQUIRED_NATIVE_JOBS = (
     "r4h",
     "r4h-universal",
     "r4j",
+    "r4k",
+    "r4k-universal",
     "r4q",
     "r4l",
     "r4l-universal",
@@ -169,6 +173,9 @@ COMPARISON_JOBS = (
     # R4H-1(#550)
     ("r4h", "r4h", set(RUNNERS), "build"),
     ("r4h-universal", "r4h-universal", {"macos-x86_64", "macos-arm64"}, "combine"),
+    # R4K(#588)
+    ("r4k", "r4k", set(RUNNERS), "build"),
+    ("r4k-universal", "r4k-universal", {"macos-x86_64", "macos-arm64"}, "combine"),
     # R4X-1(#545)
     ("implement-agent", "implement-agent", set(RUNNERS), "build"),
     ("implement-agent-universal", "implement-agent-universal", {"macos-x86_64", "macos-arm64"}, "combine"),
@@ -224,6 +231,8 @@ R4D3_TIMEOUTS = {"r4d3": 30}
 # どれも比較器自身の検査を含む 1 回の比較)+ 準備(約 5 分)= 44 < 45 分。比較は #516 の形で 1 回目のビルドだけ(2 本が同じことは
 # cmp で確かめる)。R4H-1 の 25 分の根拠は、CI の 6 機種のジョブ全体の実測が最長 5 分 50 秒だったこと。
 R4H_TIMEOUTS = {"r4h": 45, "r4h-universal": 45}
+# R4K(#588)の比較のジョブの上限(分)。比較の上限 10 分 × 1 回 + 準備 3 分 + 余り 2 分(式と根拠は build.py の R4K_TIMEOUT の横)。
+R4K_TIMEOUTS = {"r4k": 15, "r4k-universal": 15}
 # D2(#542)の製品の実行ファイルでの比較のジョブ。d2 は Linux の 2 機種(新しい読み込み器は memfd を使う)、d2-universal は Mac の 2 機種。
 D2_JOBS = (
     ("d2", "d2", {"linux-x86_64", "linux-arm64"}, "build"),
@@ -473,6 +482,8 @@ def check_document(document):
         native_timeouts.update(R4X1_TIMEOUTS)
         # R4J(#498)の比較のジョブ r4j(上限の式は build.py の R4J_COMMAND の横)。
         native_timeouts.update({"r4j": 30})
+        # R4K(#588)の比較も別のジョブ(r4k・r4k-universal)で流す。
+        native_timeouts.update(R4K_TIMEOUTS)
         # R4Q(#494)の比較はジョブ r4q で流す。上限は最初の CI で所要時間を測るまで仮に 60 分(設計の Task 3.3)。
         native_timeouts["r4q"] = 60
         # R4N(#546)の比較も別のジョブ(r4n・r4n-universal)で流す。
@@ -547,6 +558,8 @@ def check_document(document):
                                and native_build_command(step.get("run")) in R4X1_TIMEOUTS]
         comparison_indices += [index for index, step in enumerate(steps) if isinstance(step, dict)
                                and native_build_command(step.get("run")) in R4J_OPERATIONS]
+        comparison_indices += [index for index, step in enumerate(steps) if isinstance(step, dict)
+                               and native_build_command(step.get("run")) in R4K_TIMEOUTS]
         # R4Q(#494)の比較も、checkout 直後の検査の後に Python 3.10.11 を用意してから流す。
         comparison_indices += [index for index, step in enumerate(steps) if isinstance(step, dict)
                                and native_build_command(step.get("run")) == "r4q"]

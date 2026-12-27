@@ -3428,6 +3428,298 @@ CIでの必須の経路(ジョブ`r4j`と`build.py r4j`)は、[CI入口の説明
 R4Jは検査用の実行物を別に作らない。CIの転送と、配布用の`native-dist.tar`は変わらない。
 
 
+### R4Kの比較
+
+#588の実装の担当の選択の保存(旧`implementer-choice.py`)は、製品CLIへ未登録・未配布の開発用実装である。
+[契約と認めた差](design.md#実装の担当の選択の保存r4k)、[APIと入口](../native/README.md#実装の担当の選択の保存r4k)を参照する。
+比較は`cargo test --locked`では流れない。比較器`check_implementer_choice.py`を直接流すか、CIの必須ジョブ`r4k`・`r4k-universal`で流す。
+比較器は、旧版とRustの検査入口(検査専用の実行物`implementer_choice_contract`)を、同じリポジトリと同じパスで順に起動して比べる。
+
+```text
+check_implementer_choice.py
+  -> 前提の確かめ(版・標準ライブラリ・旧版 3 本の SHA-256・件の一覧・差し込みの名前・ランナーの一覧)
+  -> 自己検査 test_implementer_choice.py(48 件)
+  -> 比較 1529 件(1 件ごとに、旧版 → 設定の置き場の作り直し → Rust)
+  -> 利用者の本物の保存ファイルの場所が変わっていないことの確かめ
+```
+
+#### 流し方と要る物(R4K)
+
+どれかが欠けると、省かずに失敗する(skipにしない)。
+
+- 比較器を動かす本家CPython 3.10.11とPyYAML 6.0.3。比較器は、このPythonで旧版を動かす。標準ライブラリ20本のSHA-256を、本家の値と照らす。
+- root以外の通常利用者。
+- Cコンパイラ`cc`。起動した道具の記録係(`recorder.c`)を作る。
+- `git`・`grep`・`bash`・`python3`・`sh`。Linuxでは、GNUの`grep`と`/dev/full`も要る。
+- Linuxでは、旧版を動かすbash 5.2.21(2026-11-12 00:35の決定の基準の版)。基準と違うbashのLinuxでは、全件の比較は不合格で終わる。合格は、bash 5.2.21の機械(CIのUbuntu 24.04か、その容器)で取る。
+  - 違う版の機械でも、`SHLVL`のほかの全部の欄を比べる。ほかに違いが無ければ、最後の行は`不合格: bash <版> では中の grep の SHLVL を比べられない(基準は 5.2.21。ほかの違いは無い: <件数> 件)`になる。
+  - `--only`で一部だけを流すことは、違う版の機械でもできる(終了3)。
+  - 容器で流すときは、`docker run`に`--init`を付ける。親を失ったプロセスを回収する物が容器の中に無いと、止めた道具の番号が残り、`道具か、その親の番号 <番号> が残っている`で不合格になる。
+  - 容器の中の`HOME`は、`/tmp`の外に置く。旧版が`/tmp`の下の置き場を断るので、比較器は始める前に止まる。
+
+リポジトリ直下で実行する。出力先とvenv(Pythonの依存を分ける環境)はリポジトリの外に置く。次はLinux x86_64の例である。
+
+```bash
+uv python install 3.10.11
+r4k_venv="$(mktemp -d)"
+"$(uv python find 3.10.11)" -m venv "$r4k_venv"
+"$r4k_venv/bin/python" -m pip install -r requirements-dev.txt
+export CARGO_TARGET_DIR="$(mktemp -d)"
+(cd native && cargo test --locked -p dev-workflow-cli --example implementer_choice_contract -- \
+  --skip environment_guard:: --skip diff_snapshot::)
+(cd native && cargo build --release --locked --target x86_64-unknown-linux-musl \
+  -p dev-workflow-cli --example implementer_choice_contract)
+"$r4k_venv/bin/python" -B native/ci/check_implementer_choice.py \
+  --fixture "$CARGO_TARGET_DIR/x86_64-unknown-linux-musl/release/examples/implementer_choice_contract"
+```
+
+- 合格の条件は、最後の行が`合格: 1529 件(未実施 0 件)`で、終了0であること。違いがあれば、`違い: `の行を出して終了1にする。
+- 単体検査は34件である。`--skip`は、同じ実行物に取り込んだS2EとS3Dのテストを外す。その2つは、元のexampleの行で流す。
+
+| 引数 | 働き |
+|---|---|
+| `--fixture <絶対パス>` | 検査入口。無い・実行できないなら失敗にする |
+| `-j <数>` | 同時に流す件の数。既定はCPUの数(上限4) |
+| `--only <名前の始め>` | 名前がこの字で始まる件だけを流す。自己検査は流さない。違いが無くても終了3で、合格の代わりにしない |
+| `--max-failures <数>` | 違う件がこの数を超えたら、残りを始めない |
+| `--self-compare` | Rustの代わりに旧版をもう1回流す。比較器を直すときに使う。違いが無くても終了3 |
+| `--write-expectations` | 旧版だけを流して、固定期待`cases.json`を作り直す。Linuxで全部の件から作る。終了3 |
+| `--measure-real-grep <回数>`・`--load <本数>` | 比べずに、本物の`grep`を測る(下の「本物の`grep`の測定」)。合格でも終了3 |
+
+#### 群と件数(R4K)
+
+群は、ケースのまとまりである。件数と名前の一覧のSHA-256は`cases.json`で固定する。違うときと、0件の群があるときは不合格にする。
+
+| 群 | 中身 | 件数 |
+|---|---|---|
+| `args` | 使い方の誤り・`--help`の幅・名前と16進の境目・`--launch`の4,096と4,097バイト | 183 |
+| `short` | `status`の短い形の判定・`approval_count` | 30 |
+| `long` | 判定の表の10行・組の5つを1つずつと2つずつ変える | 43 |
+| `store` | 壊れた保存ファイル・持ち主・権限・種類・大きさの境目・深い入れ子 | 246 |
+| `place` | `HOME`と`XDG_CONFIG_HOME`・`/tmp`・`$TMPDIR`・リポジトリの中・リンクの連鎖 | 106 |
+| `repo` | worktree・サブモジュール・bare・symlink越しと相対の`--project`・`GIT_*`の注入 | 49 |
+| `config` | `.codex`の有無・並び・symlink・2,000項目と16 MiBの境目・読めない権限 | 35 |
+| `record` | 作る・選び直す・承認し直す・9件目・65個目・21・22・大きさの境目・umask | 55 |
+| `crash` | 保存の途中の11の点でのSIGKILL・書き込みと`fsync`と改名と`mkdir`の失敗・`RLIMIT_FSIZE` | 51 |
+| `race` | 読む間と書く直前の、書き換え・差し替え・symlinkへの入れ替え | 39 |
+| `secret` | profileの形・無視された物・大文字小文字・`--cwd`の形・当たりが2万件 | 127 |
+| `part` | 子の打ち切り・終了値・出力の形の崩れ・起動できない・標準エラーに文を出す`grep`の24件 | 118 |
+| `runtime` | Pythonの起動の環境変数・標準入出力の故障・閉じたfd・信号・`SIGCHLD`を無視した起動 | 140 |
+| `tools` | PyYAMLが無い・bashが無い・bash 3.2の代わりの物・`-z`を読まない`grep` | 7 |
+| `random` | 固定したシード値から作る、保存ファイルと引数の組み合わせ | 300 |
+| 合計 | 15群 | 1529 |
+
+#### 比べる中身(R4K)
+
+- 終了値・標準出力・標準エラーの全バイト。旧版の呼出履歴のパスは、固定名にしてから比べる。
+- 残ったファイルの名前・種類・権限・中身・リンクの数。設定の置き場のほかが変わったら不合格にする。
+- 起動した`git`・`grep`の記録。引数・環境・作業フォルダ・標準入力の中身・umask・信号の扱い・開いているfd・セッションとプロセスグループの先頭かどうかを比べる。比べない物は、下の「起動の記録の例外」だけである。
+  - `PATH`の先頭に、Cで書いた記録係を置く。記録してから、本物へ替わるか、決めた動きをする。
+  - `python3`・`bash`・`sh`の所にも置く。Rustが1回でも起動したら不合格にする。
+- 2つの子(自分の実行物)の引数・環境・新しいセッションかどうか。旧版は起動器が、Rustは差し込みが記録する。Rustの記録は、起動に使う指定そのもの(`part::Plan`)から作る。
+  - 記録とは別に、子の中の`git`と、正規表現を作る子の中の`grep`が、親である子の新しいセッションの中にいることを、起動した道具の側から測って比べる。
+- 止めた後に残った道具の数。Rustが旧版より多ければ不合格にする。`secret-set`の件では、旧版の数を固定期待の`left`に置く。
+- `secret-set`の件では、旧版も置き場を変えないこと(流す前と同じこと)。
+- 旧版の結果と、固定期待`cases.json`・件ごとに手で書いた終了値。旧版の動きが変わったら不合格にする(流すたびに変わる2件は、下の決まりで確かめる)。
+
+伏せる値は、時刻を与えない2件(`record-create-approval-real-time`・`record-update-approval-real-time`)の`approved_at`と、それで変わる`store_sha256`だけである。伏せる前に、残ったファイルから計算した値と同じことを確かめる。
+
+全部の件で、差の種類に関係なく次を守る。
+
+- 旧版が`external`でないのにRustが`external`なら、不合格にする。
+- 旧版の`secret-set`が失敗でRustが成功したら、名前で決めた例外のほかは不合格にする。例外は`tools-no-yaml`・`tools-no-bash`・`tools-old-bash`・`runtime-sigchld-no-match`と、Macだけの`tools-mac-system-grep`の5件で、集合が期待と同じことも求める。
+- `grep`の確かめは、本番の直前に、本番と同じ形でちょうど1回あることを求める。
+
+認めた差の確かめ方は次のとおりである。差の中身は [設計](design.md#r4kで認めた差)にある。
+
+- 決まった結果の差は、件ごとに旧版とRustの期待を1つずつ持つ。違いが無くなったときも不合格にする。
+  - `runtime-sigchld-git-fails`だけは、本物のMacでは差が無い。Macのカーネルは、`SIGCHLD`を無視した親の子を自動で回収せず、旧版も本当の終了値を読むためである。
+  - そこで、本物のMacでは普通の件と同じ全部の一致を求め、Rustの期待も満たすことを求める。模擬はLinuxのカーネルで動くので、Linuxと同じ扱いにする。
+- 標準入力を読まずに終わる偽物の`grep -Eiqz`のうち、終了値1・2の短い文の2件(`part-grep-noise-unread-Eiqz-short-exit-1`・`part-grep-noise-unread-Eiqz-short-exit-2`)は、旧版と全部同じか、決まった形の終了20(終了コード-13)だけを受ける。その形でも、ファイルの変化なしを求める。
+- 終了値0の2件(`part-grep-noise-unread-Eiqz-short-exit-0`・`part-grep-noise-unread-Eiqz-1-mib-exit-0`)は、旧版も流すたびに変わる。固定期待には、旧版の結果の代わりに、変わる件だという印と、残った道具の数だけを置く。
+  - 旧版は毎回流し、終了値が20か0のほかなら不合格にする。
+  - Rustには、終了20・標準出力が空・決まった1行・ファイルの変化なしと、中の`grep`の起動の回数を求める。終了コード2の回は6回ちょうど、-13の回(短い文の件だけ)は2〜6回で最後が`grep -Eiqz`である。
+- 偽物の`grep`の24件のうち、残りの20件は、fd 2の種類と、下の`SHLVL`のほかの完全な一致を求める。
+
+起動の記録の例外(旧版と同じことを求めない所)は、次のとおりである。
+
+| 当たる所 | 比べない物 | 代わりに確かめること |
+|---|---|---|
+| 正規表現を作る子の中の`grep -Eqz`・`-Eiqz` | fd 2の種類 | 旧版が`/dev/null`、Rustがパイプであること(毎回) |
+| 同じ`grep`(旧版を動かすbashが5.2.21でないときだけ。全件の回は合格にしない) | 環境の`SHLVL`の値 | `SHLVL`があること。`_`・`PWD`・`OLDPWD`を含むほかの環境は比べる |
+| 終了値1・2の偽物の2件が、-13で終わった回 | 落ちた後の起動 | Linuxでは、落ちるまでの起動が旧版の始めの部分と同じで、最後が`grep -Eiqz`であること。Macは旧版を流さないので、最後の起動の形だけ |
+| 終了値0の偽物の2件 | 起動の1回ずつ(`git`も含む) | 中の`grep`の回数・-13で終わった回の最後の形・fd 2の種類・2つの子の起動・残ったファイル |
+| `SIGCHLD`を無視して起動した件 | `SIGCHLD`の欄の一致 | 旧版が無視、Rustが既定であること |
+| `grep`の確かめの時点で止まる件 | 旧版の本番の`grep` | ほかの起動は旧版と同じであること |
+| 差を認めて期待を固定した件と、Macの`secret-set` | 起動の1回ずつ | 固定の期待と同じ結果であること・残ったファイル・残った道具の数・Rustが`python3`・`bash`・`sh`を起動しないこと・中の`grep`のfd 2の種類。Macの`secret-set`では、2つの子と中の`grep`のセッションも見る |
+
+- Rustだけにある`grep`の確かめの1回は、上の決まりで確かめてから、起動の記録から外す。
+- Macの`__CF_USER_TEXT_ENCODING`は、どの起動でも環境の比較から外す(2026-11-12 02:41の決定)。
+- bashの版は、旧版が使うbashの`BASH_VERSINFO`から取る。取れなければ不合格にする。
+- `SHLVL`を比べなかった回は、`bash <版>: 中の grep の SHLVL は比べていない(基準は 5.2.21)`の行を、最後の行より前に出す。全件の回は、ほかに違いが無くても不合格(終了1)にする。
+
+#### 利用者の設定に触れないための確かめ(R4K)
+
+- 件の`HOME`・`XDG_CONFIG_HOME`・`TMPDIR`は、使い捨ての場所へ必ず向ける。
+- 始めと終わりに、利用者の本物の保存ファイルとそのフォルダを`lstat`する。有無・番号・権限・大きさ・時刻が変わっていれば不合格にする。中身は読まない。
+- 作業の場所は`/tmp`の外に作る。旧版が、`/tmp`の下の置き場を拒むためである。手元では`~/.cache/workflow-test-r4k/`、CIでは`RUNNER_TEMP`の下に作り、終わったら自分が作った分だけを消す。
+
+#### 差し込み(R4K)
+
+検査入口だけが、環境変数`DEV_WORKFLOW_R4K_TEST_HOOKS`(指示を書いたJSONのファイルの絶対パス)を読む。旧版の側は、起動器`legacy_hooks.py`が同じJSONを同じ意味で当てる。鍵の一覧は [native/README.md](../native/README.md#検査入口r4k)にある。
+
+- 途中で止める件・失敗させる件・時刻や実行者の番号を与える件で使う。形が違えば終了97にする。
+- リンクの連鎖・深い入れ子のJSON・呼出履歴を出す件・信号の件では、旧版を起動器なしで流す。起動器の分だけ呼び出しの段が増え、旧版の再帰の上限が早く来るためである。
+- この名前を持つソースが検査入口だけであることを、比較器が毎回確かめる。
+- 件`runtime-child-hooks`は、差し込みの名前が`git`と`grep`の環境に漏れないことを確かめる。
+
+#### 本物のgrepの測定(R4K)
+
+標準入力を読まずに終わる`grep`では、Rustが終了20で止まることがある。本物の`grep`では起きないことを、次で測る。
+
+```bash
+"$r4k_venv/bin/python" -B native/ci/check_implementer_choice.py \
+  --fixture <implementer_choice_contract の絶対パス> --measure-real-grep 200 --load 8
+```
+
+- 最後の行が`測定だけ: 800 回で -13 は 0 回(合格ではない)`で、終了3なら、起きなかったことになる。
+- 組は、当たる・当たらない × 最短のパス`x`(1バイト)・最長のパス`src/app.ts`(10バイト)の4つである。中の`grep`へ渡るパスは、コードに固定された5つだけである。
+- 比べるために、標準入力を読まずに終わる偽物も同じ負荷で流す。Linuxでは、これが1回も落ちなければ、測定に感度が無いとして不合格にする。
+
+| 機械 | `grep` | 負荷 | 本物の`-13` | 偽物の`-13` |
+|---|---|---|---|---|
+| Linux x86_64(2026-12-27) | GNU grep 3.7 | 8本 | 4組 × 200回を2度(計1,600回)で0回 | 200回中5回と3回 |
+| Mac x86_64(CIの`macos-15-intel`。2026-12-27) | BSD grep 2.6.0-FreeBSD | 8本 | 4組 × 200回を3度(計2,400回)で0回 | 200回中22回・11回・15回 |
+| Mac arm64(CIの`macos-15`。2026-12-28) | BSD grep 2.6.0-FreeBSD | 8本 | 4組 × 200回(計800回)で0回 | 200回中15回 |
+
+終了値0の短い文の件(`part-grep-noise-unread-Eiqz-short-exit-0`)を、Rustだけで600回流した分布は次のとおりである(Linux x86_64・2026-12-27)。600回とも終了20で、標準出力は空だった。
+
+| 終わり方 | 中の`grep`の起動の回数 | 回数 |
+|---|---|---|
+| 終了コード2 | 6回 | 118 |
+| 終了コード-13 | 2回 | 166 |
+| 終了コード-13 | 3回 | 118 |
+| 終了コード-13 | 4回 | 96 |
+| 終了コード-13 | 5回 | 66 |
+| 終了コード-13 | 6回 | 36 |
+
+- 終了コード-13の回は、合わせて482回である。
+- 型の確かめの1回の後に、固定の5つのパスを順に当てる。どのパスの書き込みで落ちるかで、回数が2〜6回に分かれる。
+
+#### 自己検査とわざと壊したコピー(R4K)
+
+- 自己検査は48件である。1つだけ違う結果を渡し、比較器がそれぞれ不合格にすることを確かめる。比較器が比較の前に必ず流す。飛ばした件があれば不合格にする。
+- わざと壊したコピー(1件に1つの不具合を入れたRustのソース)は99件である。判定の条件・置き場の検査・上限・保存の順・子の止め方・機密ファイルの集合の確かめを、1つずつ壊す。
+- 全部を比較器が不合格にすることを、次で確かめる。リポジトリのソースは変えない。CIでは流さず、手元で全部を流す。
+
+```bash
+"$r4k_venv/bin/python" -B native/ci/implementer_choice_mutations.py --work <リポジトリの外の空のフォルダ>
+```
+
+- 合格の条件は、最後の行が`合格: 99 件の変異を、全部見つけた`で、終了0であること。2026-12-27に手元で99件の全部を1回で流し、全部見つけた。
+- ほかに、結果に出ないので数えない物が2つある。名前と理由は、流すたびに`見分けられない変異(数えない): `の行に出る。
+
+#### Macで流さない件(R4K)
+
+- `status`と`record`の群は、Macでも旧版と直接比べる。
+- `secret-set`の件は、Linuxで旧版から取った固定期待と比べる。Macには、bash 4.0以上とGNUの`grep`が無いためである。
+  - 固定期待で比べるどの件でも(差を認めた件を含む)、置き場が流す前と同じことと、残った道具の数が固定期待の`left`以下であることを求める。
+  - `grep`は、Pythonで書いた代わりの物`fake_grep.py`を使う。本物と同じ答えを返すことは、Linuxの群`secret`の件で毎回確かめる。
+- 次の件はMacでは流さない。比較器は件名と理由を`未実施: `の行に出す。合格の件数には数えない。
+  - 本物のMacでは、1499件を流し、31件が未実施になる。合格の最後の行は`合格: 1499 件(未実施 31 件)`である。
+  - Linuxでの模擬(`R4K_SIMULATE_MAC=1`)では、1498件を流し、32件が未実施になる。模擬にはMacに元からある`grep`が無いので、`tools-mac-system-grep`を未実施に数えるためである。
+  - どちらも足すと1530件になる。`tools-mac-system-grep`はMacだけの件で、Linuxの1529件の一覧に入っていないためである。
+
+| 理由 | 件 | 件数 |
+|---|---|---|
+| `devfull` | 出力の行き先が`/dev/full`の件(Macに`/dev/full`が無い) | 24 |
+| `rawname` | UTF-8でない名前のファイルを作る件 | 7 |
+| `system-grep` | `tools-mac-system-grep`(Macに元からある`grep`で`secret-set`を流す)。模擬のときだけ未実施 | 1 |
+
+- `tools-mac-system-grep`は、終了0・標準出力が正しい集合(旧版から作った`secret-declared`の固定期待と同じ)・標準エラーが空の1つだけを受ける。終了20も不合格にする。残ったファイル・残った道具の数・2つの子の起動の確かめは、ほかの`secret-set`の件と同じである。
+  - 本物のMacでは、流した件に数える。2026-12-27にIntelのMacで動きを記録し、その結果に固定した。AppleのMacでも同じ結果だった。旧版は、Macのbash 3.2では終了20になる(差の種類は`tools-old-bash`と同じ)。
+  - 模擬では、その機械の`grep`で同じ道を流して違いを見るが、件数は未実施に数える。
+- Linuxでは1件も外さない。`/dev/full`が無ければ不合格にする。
+- `R4K_SIMULATE_MAC=1`を付けると、Macの経路をLinuxで流せる。合格しても終了3で、Macの合格の代わりにしない。
+- Macの実機では、Intel(`macos-15-intel`。2026-12-27に2回)とApple(`macos-15`。2026-12-28に1回)のどちらも`合格: 1499 件(未実施 31 件)`だった。検査入口の単体検査は34件とも合格だった。
+  - 確かめ用のブランチで、その機種だけのビルド(署名なし)を流した。
+  - その前のIntelの1回目では、`runtime-sigchld-git-fails`の1件だけが不合格だった。違いが無いことを、差を認めた件の誤りと数えたためである。上のとおり期待を直した。
+
+#### 旧版の回帰テストとの対応(R4K)
+
+`scripts/test_implementer_choice.py`の41件は変えていない。どの件で同じ動きを比べるかは、次のとおりである。
+
+| 旧版のテスト | 比較の件 |
+|---|---|
+| `test_short_status_separates_internal_from_verify` | `short-absent-codex`・`short-internal-codex`・`short-runner-codex` |
+| `test_store_sha256_follows_the_raw_bytes` | `short-runner-codex`・`short-space-after-codex` |
+| `test_short_status_without_runner_does_not_judge_mismatch` | `short-other-plain`・`short-other-codex` |
+| `test_approval_count_is_the_total_of_all_keys` | `short-counted-*` |
+| `test_status_creates_nothing` | `short-absent-*`・`long-row-unset`・`long-row-secret-unknown`・`place-home-only`(残ったファイルの比較) |
+| `test_judgment_table_rows` | `long-row-*`の10件 |
+| `test_runner_config_changes_ask_again` | `long-row-config-changed`・`config-absent`・`config-file`・`config-empty-dir` |
+| `test_symlink_in_the_config_tree_stops` | `config-link-*`・`record-config-link` |
+| `test_runner_without_a_config_list_stops` | `long-no-config-list-*`・`record-no-config-list`・`record-create-runner` |
+| `test_runner_config_is_read_from_top_to_project` | `config-from-top-to-project`・`config-beside-is-ignored`・`config-below-is-ignored`・`repo-subfolder*` |
+| `test_runner_config_over_the_item_limit_stops` | `config-items-2000`・`config-items-2001` |
+| `test_runner_config_walk_stops_at_the_limit` | 単体検査`the_walk_stops_at_the_item_limit_without_reading_the_rest`・`config-items-3000` |
+| `test_runner_config_over_the_byte_limit_stops` | `config-bytes-*` |
+| `test_tuple_sha256_is_the_documented_join` | 群`long`・`config`(`tuple_sha256`の値の一致)・`long-row-secret-unknown` |
+| `test_worktree_shares_the_key_and_a_replaced_repo_does_not` | `repo-worktree`・`repo-worktree-approves-main`・`repo-same-path-other-repo` |
+| `test_project_that_is_not_git_stops` | `repo-not-git`・`repo-missing`・`record-no-git-before-22` |
+| `test_record_creates_the_store_with_private_modes` | `record-create-*`・`record-umask-*` |
+| `test_choice_only_keeps_the_approvals` | `record-reselect-keeps-approvals` |
+| `test_reapproval_updates_only_approved_at` | `record-reapprove`・`record-update-approval-real-time` |
+| `test_ninth_approval_drops_the_oldest` | `record-ninth-*` |
+| `test_sixty_fifth_key_drops_the_oldest_key` | `record-key-65-drops-oldest`・`record-key-65-same-times`。`record-key-65-own-is-oldest`(自分の鍵がいちばん古くても残す)は、旧版のテストに無い形を足した |
+| `test_store_larger_than_one_mebibyte_after_writing_is_not_written` | `record-size-over-unicode`・`record-size-over`・`record-size-exact` |
+| `test_tuple_mismatch_stops_without_creating` | `record-tuple-mismatch-*` |
+| `test_store_mismatch_stops_without_writing` | `record-store-mismatch-*`・`record-both-mismatch-is-22`・`args-usage-record-no-expect` |
+| `test_symlinked_config_home_can_save` | `place-link-config-record` |
+| `test_broken_or_unsafe_store_files` | 群`store`の`text-*`・`value-*`・`repos-*`・`field-*`・`mode-*`・`kind-*`・`size-*` |
+| `test_directory_owned_by_someone_else` | `store-owner*`(実行者の番号をずらす差し込み) |
+| `test_symlink_swapped_in_after_resolution` | `place-swapped-link*`(パスの解決を差し替える差し込み) |
+| `test_store_under_tmp_tmpdir_or_project` | `place-tmp*`・`place-tmpdir*`・`place-inside-repo-*` |
+| `test_no_absolute_home_means_no_store` | `place-both-relative*`・`place-both-unset*` |
+| `test_ignored_and_declared_secret_paths_are_listed` | `secret-declared` |
+| `test_rooted_glob_is_anchored_at_the_top_not_the_management_root` | `secret-rooted` |
+| `test_many_ignored_files_do_not_change_the_result` | `secret-many-ignored` |
+| `test_sha256_does_not_depend_on_the_order` | `secret-order` |
+| `test_tracked_and_untracked_secrets_are_sorted_together` | `secret-tracked-and-untracked` |
+| `test_no_match_is_the_empty_sha256` | `secret-no-match` |
+| `test_broken_store_does_not_stop_secret_set` | `secret-broken-store` |
+| `test_not_git_stops` | `secret-not-git`・`secret-missing` |
+| `test_part_that_does_not_finish_is_cut_off` | `part-hang-git-secret`・`part-hang-git-long`・`part-hang-git-record` |
+| `test_runner_config_dirs_cover_the_default_table` | 比較器の`check_sources`(Rustの一覧が旧版と同じこと)。旧版と既定表の一致は、旧版のテストが確かめる |
+| `test_usage_errors_exit_two_without_side_effects` | `args-usage-*` |
+
+#### R4Kの時間の記録
+
+| 流した物 | 機械 | 時間 |
+|---|---|---|
+| 比較1529件(4並列。2026-12-27。bash 5.1.16の機械なので、今の決まりでは合格にならない) | Linux x86_64 | 82秒 |
+| 比較1529件(4並列。2026-12-27。基準の版の容器、bash 5.2.21。合格) | Linux x86_64 | 76秒 |
+| 比較1499件(2026-12-27。2回) | Mac x86_64(CIの`macos-15-intel`) | 222秒・279秒 |
+| 比較1499件(2026-12-28) | Mac arm64(CIの`macos-15`) | 133秒 |
+| 本物の`grep`の測定(800回と対照200回。2026-12-27。3回) | Mac x86_64(CIの`macos-15-intel`) | 87秒・64秒・83秒 |
+| 本物の`grep`の測定(800回と対照200回。2026-12-28) | Mac arm64(CIの`macos-15`) | 61秒 |
+| わざと壊したコピー99件(2026-12-27) | Linux x86_64 | 5分53秒 |
+
+#### R4KのCIのジョブと上限
+
+- `r4k`は`build`の後の4機種、`r4k-universal`は`combine`の後のMac 2機種である。
+- 上限は、どちらも15分である。式は、比較10分×1回+準備3分+余り2分である。
+- 比較の上限は、Macの実機での最長279秒の2倍を、5分単位に切り上げた値である。準備(ジョブの始まりから`build.py prepare`の終わりまで)は、4回の実測で41〜68秒だった。本番のジョブがする成果物の受け取りは測っていない。
+- 式と根拠は [CI入口の説明](../native/ci/README.md#r4kの必須比較と検査用実行物)にある。
+- 2つを足した後の`native.yml`は、ジョブの定義が44個で、matrixを展開した実行が130件である。`REQUIRED_NATIVE_JOBS`は43個である(2026-12-27に数えた)。
+
+#### R4Kの未確認の条件
+
+- CIの本番の2つのジョブ(`r4k`・`r4k-universal`)の結果と時間。
+- 署名後のMac共通の実行物での比較。
+- 最新のmainを含む最終のSHAでの全回帰テスト(回帰テストをすべて流すこと)。
+- 製品の入口へつないだときの動作。
+
 ### R4Qの比較
 
 #494 の品質の実行の子の監督(旧 `check-process.py` と `loop-supervisor.py`)は、製品CLIへ未登録・未配布の開発用実装である。
@@ -4051,6 +4343,7 @@ CI の定義は `.github/workflows/native.yml` にある。対象と同じ OS・
     - `REQUIRED_NATIVE_JOBS` とジョブの定義は、main `7937d33` の上では 32 個だった。#475・#494・#541・#546 の分も含めると 38 個で、機種ごとに数えた実行は 113 個である(2026-12-25 に数えた)。`r4l`・`r4l-universal` は、`r4j` と同じ理由で `d2` の直前に置いた。
   - S3I-C(#476)の `implement-guard-compare`(`build` の後・4 機種・上限 60 分)と `implement-guard-compare-universal`(`combine` の後・Mac 2 機種・上限 20 分)を、main `ad7b99b` に足した後は、ジョブの定義が36個、機種ごとに数えた実行が107個になる(2026-12-27 に `native.yml` を数えた)。`REQUIRED_NATIVE_JOBS` では `implement-guard-take-universal` の直後に置いた。
   - R4D-3b(#544)の `r4d3b` と S3I-C(#476)の2つを、#548・#549・#565 の入った `3aba747` の上でまとめた後は、`REQUIRED_NATIVE_JOBS` とジョブの定義が 41 個、機種ごとに数えた実行が 123 個になる(2026-12-27 に `native.yml` を数えた)。
+  - R4K(#588)の `r4k`(`build` の後・4 機種)と `r4k-universal`(`combine` の後・Mac 2 機種)を、`mac-tools`(#569)の入った `ba2a2f8` の上で足した後は、ジョブの定義が 44 個、機種ごとに数えた実行が 130 個、`REQUIRED_NATIVE_JOBS` が 43 個になる(2026-12-27 に数えた)。上限はどちらも 15 分である。`REQUIRED_NATIVE_JOBS` では `r4j` の直後に置いた。`distribution` の `needs` には入れない([R4Kの比較](#r4kの比較))。
 
 #### 比較のジョブの2回目の比較をやめた(#516・2026-11-25 の記録)
 
