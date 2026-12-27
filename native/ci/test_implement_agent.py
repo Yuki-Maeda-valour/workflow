@@ -299,7 +299,7 @@ class CompareTest(unittest.TestCase):
 
 
 class AdmittedTest(unittest.TestCase):
-    """足りない地域設定での認めた差(管理担当の決定 2026-12-26)が、決まった行と件より広がらないこと。"""
+    """文字コードと地域設定の認めた差(管理担当の決定 2026-12-26)が、決まった形と件より広がらないこと。"""
 
     setUp, compare = CompareTest.setUp, CompareTest.compare
 
@@ -310,30 +310,181 @@ class AdmittedTest(unittest.TestCase):
     def same(self, name, old, rust):
         return self.compare(self.named(name), side(6, stderr=old), side(6, stderr=rust))
 
-    def test_only_the_warning_lines_are_left_out(self):
-        rest = b'NOTE: a\nERROR [log] x\n'
-        for name, value in list(check.warned_cases().items())[:3] + [(check.PAIR_WARNED + 'rmの失敗]', 'zh_CN.foo')]:
-            word = value.encode()
-            first = b'bash: warning: setlocale: LC_ALL: cannot change locale (' + word + b')\n'
-            later = OLD_PATH + b': line 354: warning: setlocale: LC_ALL: cannot change locale (' + word + b')\n'
-            old = first + b'NOTE: a\n' + later + b'ERROR [log] x\n'
-            self.assertEqual(self.same(name, old, rest), [], name)
-            # ほかの行・ほかの名前・ほかの変数・ほかの字面の警告は、そのまま比べる。
-            for wrong in (old + b'x\n', old.replace(b'NOTE: a', b'NOTE: b'), old + first.replace(word, b'zh_CN.other'),
-                          old + later.replace(b'LC_ALL', b'LC_CTYPE'), old + first[:-1] + b' x\n'):
-                self.assertTrue(self.same(name, wrong, rest), wrong)
-            # Rust にも警告が在る・旧版に警告が無い・先頭でないときは、認めた形でない。
-            for left, right in ((old, first + rest), (rest, rest), (b'NOTE: a\n' + later + b'ERROR [log] x\n', rest)):
-                self.assertTrue(any('認めた差の形でない' in found for found in self.same(name, left, right)), left)
-            # 終了値・標準出力・木は、今までどおり比べる。
-            c = self.named(name)
-            self.assertTrue(self.compare(c, side(6, stderr=old), side(5, stderr=rest)))
-            self.assertTrue(self.compare(c, side(6, stderr=old), side(6, stdout=b'x', stderr=rest)))
-            self.assertTrue(self.compare(c, side(6, stderr=old), side(6, stderr=rest, tree={'work': ('directory', 0o700, None)})))
-        # 一覧の外の件では、警告の行を外さない。
-        first = b'bash: warning: setlocale: LC_ALL: cannot change locale (zh_CN.foo)\n'
-        for name in ('地域設定/x', '引数/フォルダ[LC_ALL=zh_CN.foo]', '地域設定/置き場2つ LC_TIME=zh_CN.foo[mktempの失敗]'):
-            self.assertTrue(self.same(name, first + rest, rest), name)
+    def fixed(self, codeset='GBK', args=check.D, old=None, **kw):
+        """448 行の所で止まる件の問題の一覧。kw は、Rust の側だけを変える。"""
+        text = check.bash_text.UNUSABLE_TEXT if codeset == 'データ' else check.bash_text.STOP_TEXT.format(codeset)
+        values = {'returncode': check.STOP_EXIT, 'stderr': text.encode(), **kw}
+        rust = side(**values)
+        rust.initial = {'work': ('directory', 0o755, None)}
+        old = old or side(0)
+        for one in (old, rust):
+            one.masked = check.mask_side(case(), self.root, one)
+        return check.fixed_problems(case(fixed=codeset, args=args), self.root, old, rust)
+
+    def test_a_stopped_case_has_one_form(self):
+        line = check.bash_text.STOP_TEXT.format('GBK').encode()
+        self.assertEqual(self.fixed(), [])
+        self.assertEqual(self.fixed('データ'), [])
+        for wrong in ({'returncode': 0}, {'returncode': 2}, {'stderr': b''}, {'stderr': line * 2}, {'stderr': line + b'x\n'},
+                      {'stderr': b'NOTE: a\n' + line}, {'stderr': line.replace(b'GBK', b'BIG5')}, {'stdout': b'x'},
+                      {'tree': {'work': ('directory', 0o755, None), 'work/new': ('file', 0o600, b'')}}, {'tree': {}},
+                      {'records': {'mktemp': [{'argv': [b'mktemp'], 'env': [], 'pid': b'1'}]}}):
+            with self.subTest(wrong):
+                self.assertTrue(self.fixed(**wrong))
+
+    def test_a_stopped_case_may_show_only_the_warnings_of_the_old_one(self):
+        line = check.bash_text.STOP_TEXT.format('GBK').encode()
+        first = b'bash: warning: setlocale: LC_ALL: cannot change locale (xx)\n'
+        later = b'implement-agent.sh: line 354: warning: setlocale: LC_ALL: cannot change locale (xx)\n'
+        old = side(0, stderr=first + later.replace(b'implement-agent.sh', OLD_PATH) + b'NOTE: a\n')
+        self.assertEqual(self.fixed(old=old, stderr=first + later + line), [])
+        self.assertTrue(self.fixed(stderr=first + later + line), '旧版に無い警告')
+        self.assertTrue(self.fixed(old=old, stderr=first + later + b'NOTE: a\n' + line), '警告でない行')
+
+    def test_a_stopped_case_launches_only_the_two_tools_of_the_log_place(self):
+        log = ['--log-file', 'a/x.md']
+        both = {tool: [{'argv': [tool.encode(), b'a/x.md'], 'env': [], 'pid': b'1'}] for tool in ('dirname', 'basename')}
+        self.assertEqual(self.fixed(args=log, records=both), [])
+        for records in ({}, {'dirname': both['dirname']}, {**both, 'dirname': both['dirname'] * 2},
+                        {**both, 'basename': [{'argv': [b'basename', b'x'], 'env': [], 'pid': b'1'}]}, {**both, 'rm': both['dirname']}):
+            with self.subTest(records):
+                self.assertTrue(self.fixed(args=log, records=records))
+        self.assertTrue(self.fixed(records=both), '--log-file が無いのに起動した')
+
+    def test_the_mark_of_tcvn_is_required_only_on_the_old_side(self):
+        old, rust = 'ERROR [usage] 値\x01が必要です\n'.encode(), 'ERROR [usage] 値が必要です\n'.encode()
+        c = case(soh=True)
+        self.assertEqual(self.compare(c, side(2, stderr=old), side(2, stderr=rust)), [])
+        self.assertTrue(self.compare(case(), side(2, stderr=old), side(2, stderr=rust)), '決まった件だけ')
+        for left, right in ((rust, rust), (old, old), (old + b'x', rust)):
+            self.assertTrue(self.compare(c, side(2, stderr=left), side(2, stderr=right)))
+        # 標準エラーの文のほか(終了値・標準出力・残る物・起動)は、今までどおり比べる。
+        record = {'mktemp': [{'argv': [b'mktemp'], 'env': [], 'pid': b'7', 'ppid': b'100'}]}
+        for more in ({'returncode': 3}, {'stdout': b'x'}, {'tree': {'work': ('directory', 0o700, None)}}, {'records': record}):
+            self.assertTrue(self.compare(c, side(2, stderr=old), side(**{'returncode': 2, 'stderr': rust, **more})), more)
+
+    def test_the_whole_script_is_shown_by_one_case_only(self):
+        lead = 'ERROR [usage] --runner に値が必要です\n'.encode()
+        script = b''.join(check.OLD.read_bytes().splitlines(True)[1:-1])
+        old, rust = lead + b'\x01' + script, lead + check.USAGE_TXT.read_bytes()
+        group, _, label = check.WHOLE_USAGE.partition('/')
+        one = case(group=group, label=label, soh=True)
+        self.assertEqual(self.compare(one, side(2, stderr=old), side(2, stderr=rust)), [])
+        self.assertTrue(self.compare(case(group=group, label='ほか', soh=True), side(2, stderr=old), side(2, stderr=rust)))
+        for wrong in (old[:-1], old + b'x\n', old.replace(b'set -', b'set +', 1), old.replace(b'ERROR', b'error', 1),
+                      lead + b'\x01' + check.USAGE_TXT.read_bytes()):
+            self.assertTrue(self.compare(one, side(2, stderr=wrong), side(2, stderr=rust)))
+        self.assertTrue(self.compare(one, side(2, stderr=old), side(2, stderr=rust[:-1])))
+        record = {'mktemp': [{'argv': [b'mktemp'], 'env': [], 'pid': b'7', 'ppid': b'100'}]}
+        for more in ({'returncode': 3}, {'stdout': b'x'}, {'tree': {'work': ('directory', 0o700, None)}}, {'records': record}):
+            self.assertTrue(self.compare(one, side(2, stderr=old), side(**{'returncode': 2, 'stderr': rust, **more})), more)
+
+    def test_the_usage_of_rust_is_the_one_of_the_old_run_in_the_c_locale(self):
+        good = 'ERROR [usage] --runner に値が必要です\n'.encode() + check.USAGE_TXT.read_bytes()
+        self.assertEqual(check.c_usage_forms(good, good), [])
+        for old, rust in ((good, good[:-1]), (good[:-1], good), (good[:-1], good[:-1]), (good + b'x', good + b'x'), (b'', b''),
+                          (good.replace(b'ERROR', b'error', 1),) * 2):
+            self.assertTrue(check.c_usage_forms(old, rust))
+        # 比べる相手は、件の地域設定を外して LC_ALL=C にした旧版。
+        group, _, label = check.WHOLE_USAGE.partition('/')
+        one = case(group=group, label=label, soh=True, env={'KEEP': '1', 'LC_ALL': 'vi_VN.TCVN', 'LOCPATH': '/x'})
+        rust = side(2, stderr=good)
+        rust.masked = check.mask_side(one, self.root, rust)
+        with mock.patch.object(check, 'run_side', return_value=side(2, stderr=good)) as run:
+            self.assertEqual(check.c_usage_problems(one, self.root, rust), [])
+        self.assertEqual((run.call_args.args[0].env, run.call_args.kwargs), ({'KEEP': '1', 'LC_ALL': 'C'}, {'legacy': True}))
+
+    def admitted(self, c, old, reference, rust):
+        """旧版(件の環境のまま)・旧版(別の地域設定)・Rust の結果から、分かれると決まっている件の問題の一覧。"""
+        with mock.patch.object(check, 'run_side', side_effect=[rust, reference]) as run:
+            for one in (old, reference, rust):
+                one.masked = check.mask_side(c, self.root, one)
+            found, _, _ = check.run_admitted(c, self.root, old)
+        self.assertEqual([call.kwargs['legacy'] for call in run.call_args_list], [False, True])
+        self.assertEqual(run.call_args_list[1].args[0].env, {'KEEP': '1', 'LC_ALL': 'C'})
+        return found
+
+    def test_a_case_against_the_c_locale_checks_both_old_runs(self):
+        c = case(env={'LC_ALL': 'cs02', 'LANG': 'x', 'KEEP': '1'}, like={'LC_ALL': 'C'}, judge_old=check.judge_unbound(290))
+        unbound = OLD_PATH + b': line 290: X: unbound variable\n'
+        same = dict(returncode=20, stderr=b'ERROR [x] y\n')
+        self.assertEqual(self.admitted(c, side(1, stderr=unbound), side(**same), side(**same)), [])
+        for old in (side(0, stderr=unbound), side(1), side(1, stderr=unbound.replace(b'290', b'792')), side(1, stderr=unbound * 2)):
+            self.assertTrue(self.admitted(c, old, side(**same), side(**same)), old)
+        self.assertTrue(self.admitted(c, side(1, stderr=unbound), side(**same), side(20, stderr=b'ERROR [x] z\n')))
+        more = {'work': ('directory', 0o755, None), 'work/a': ('file', 0o600, b'')}
+        self.assertTrue(self.admitted(c, side(1, stderr=unbound), side(**same, tree=more), side(**same, tree=more)), 'Rust の残す物が多い')
+
+    def test_one_line_is_compared_with_the_old_run_of_the_case(self):
+        c = case(env={'LC_ALL': 'cs02', 'KEEP': '1'}, like={'LC_ALL': 'C'}, judge_old=lambda *_: [], same_line=b': line 868: cd: ')
+        here, in_c = (OLD_PATH + b': line 868: cd: ' + name + b': No such file or directory\n' for name in (b'\xe3', b"$'\\343'"))
+        rust = here.replace(OLD_PATH, b'implement-agent.sh')
+        self.assertEqual(self.admitted(c, side(1, stderr=here), side(20, stderr=in_c), side(20, stderr=rust)), [])
+        self.assertTrue(self.admitted(c, side(1, stderr=here), side(20, stderr=in_c), side(20, stderr=in_c.replace(OLD_PATH, b'implement-agent.sh'))))
+        self.assertTrue(self.admitted(c, side(1), side(20, stderr=in_c), side(20, stderr=rust)))
+
+    def test_a_host_the_old_one_stops_must_stop(self):
+        c = case(env={'KEEP': '1'}, like={'LC_ALL': 'C'}, judge_old=check.judge_host)
+        self.assertEqual(self.admitted(c, side(0), side(4), side(4)), [])
+        self.assertTrue(self.admitted(c, side(4), side(4), side(4)), '旧版も止まるなら、認めた形でない')
+        for reference in (side(0), side(4)):
+            found = self.admitted(c, side(4), reference, side(0))
+            self.assertTrue(any('自分自身の起動を止めた' in item for item in found), found)
+
+    def test_the_end_of_the_old_run_of_a_stopped_codeset_is_fixed(self):
+        self.assertEqual(check.judge_stopped(2)(side(2), None, None), [])
+        self.assertTrue(check.judge_stopped(2)(side(0), None, None))
+        self.assertEqual({code for _, code in check.STOPPED_CODESETS.values()}, {0, 1, 2})
+
+    def candidate(self, before, after, **kw):
+        sides = [side(0, tree={'work': ('directory', 0o755, None), 'work/l.md': ('file', 0o600, text)}) for text in (before, after)]
+        for key, value in kw.items():
+            setattr(sides[1], key, value)
+        for one in sides:
+            one.masked = check.mask_side(case(), self.root, one)
+        return check.judge_candidate(sides[0], None, sides[1])
+
+    def test_only_the_candidate_column_may_differ(self):
+        text = check.LOG_LEAD + '\n- 判定: 候補 = codex\n- 起動: x\n'.encode()
+        cut = text.replace(b'codex', b'codex\xe3')
+        self.assertEqual(self.candidate(text, cut), [])
+        for after in (text, cut.replace('起動'.encode(), 'x'.encode()), cut + b'x\n'):
+            self.assertTrue(self.candidate(text, after))
+        for more in ({'returncode': 4}, {'stdout': b'x'}, {'stderr': b'x'}):
+            self.assertTrue(self.candidate(text, cut, **more), more)
+
+    def twin(self, plain_old, plain_rust, rust):
+        name = b'\\\xe3\x81\\'
+        c = case(args=['--log-file', name], hidden=name, twin=case(args=['--log-file', check.PLAIN_NAME]))
+        with mock.patch.object(check, 'run_side', side_effect=[plain_old, plain_rust, rust]) as run:
+            for one in (plain_old, plain_rust, rust):
+                one.masked = check.mask_side(case(), self.root, one)
+            found, _, _ = check.run_twin(c, self.root)
+        # 名前に並びの在る件は、旧版に流さない。
+        self.assertEqual([(call.args[0] is c.twin, call.kwargs['legacy']) for call in run.call_args_list],
+                         [(True, True), (True, False), (False, False)])
+        return found
+
+    def test_a_strange_name_differs_from_the_plain_one_only_by_its_name(self):
+        name, plain = b'\\\xe3\x81\\', os.fsencode(check.PLAIN_NAME)
+
+        def made(word, **kw):
+            tree = {'work': ('directory', 0o755, None), 'work/' + os.fsdecode(word): ('file', 0o600, b'x')}
+            return side(**{'returncode': 0, 'stderr': b'NOTE: ' + word + b'\n', 'tree': tree, **kw})
+        self.assertEqual(self.twin(made(plain), made(plain), made(name)), [])
+        self.assertTrue(self.twin(made(plain), made(plain, returncode=3), made(name, returncode=3)), '普通の名前が旧版と違う')
+        for wrong in ({'returncode': 3}, {'stderr': b'NOTE: x\n'}, {'stdout': b'x'}, {'marks': ['m']},
+                      {'tree': made(plain).tree}, {'records': {'rm': [dict(argv=[b'rm'], env=[], cwd=b'/', fd0=b'char', fd1=b'pipe', fd2=b'pipe', pid=b'1')]}}):
+            with self.subTest(wrong):
+                self.assertTrue(self.twin(made(plain), made(plain), made(name, **wrong)))
+
+    def test_the_old_one_never_runs_with_a_strange_name(self):
+        strange = [c for c in check.all_cases('full') if c.twin]
+        self.assertEqual(len(strange), check.CODESET_COUNTS['ログの場所'])
+        with mock.patch.object(check.subprocess, 'Popen', side_effect=AssertionError('起動した')):
+            for c in strange:
+                with self.assertRaisesRegex(AssertionError, '^(?!起動した)'):
+                    check.run_side(c, self.root, legacy=True)
 
     def test_only_the_tool_line_is_translated(self):
         english = (b"mktemp: failed to create directory via template '/t/tmp.XXXXXXXXXX': Permission denied\n", b"rm: cannot remove '/t/a': Permission denied\n",
@@ -351,29 +502,51 @@ class AdmittedTest(unittest.TestCase):
         self.assertEqual(check.in_japanese(b"rm: cannot remove '/t/\\343\\201\\202': Permission denied\n", []),
                          "rm: '/t/あ' を削除できません: 許可がありません\n".encode())
         # 差の無い LC_TIME の件と、一覧の外の件では、日本語にしない。
-        for name in ('地域設定/置き場2つ LC_TIME=zh_CN.CP936[rmの失敗]', '地域設定/置き場2つ LC_TIME=zh_CN[rmの失敗]', '地域設定/x', check.PAIR_WARNED + 'rmの失敗]'):
+        for name in ('地域設定/置き場2つ LC_TIME=zh_CN.CP936[rmの失敗]', '地域設定/置き場2つ LC_TIME=zh_CN[rmの失敗]', '地域設定/x', check.PAIR_STOPPED + 'rmの失敗]'):
             self.assertTrue(self.same(name, english[1], japanese[1]), name)
 
-    def test_only_one_cd_line_changes_its_quotes(self):
-        first = b'bash: warning: setlocale: LC_ALL: cannot change locale (zh_CN.foo)\n'
-        old, new = check.QUOTED_NAME
-        name = check.PAIR_QUOTED
-        self.assertEqual(self.same(name, first + old, new), [])
-        for left, right in ((first + new, new), (first + old * 2, new * 2), (first + old.replace(b'868', b'867'), new), (first + old, new + b'x\n')):
-            self.assertTrue(self.same(name, left, right), left)
-        self.assertTrue(self.same(check.PAIR_WARNED + 'rmの失敗]', first + old, new))
-
     def test_the_names_and_numbers_are_fixed(self):
-        names = [c.name for c in check.all_cases('full')]
-        check.check_admitted(names)
-        for gone in (next(iter(check.warned_cases())), check.PAIR_ENGLISH[0], check.PAIR_QUOTED, check.PAIR_WARNED + 'rmの失敗]'):
-            with self.subTest(gone), self.assertRaises(AssertionError):
-                check.check_admitted([name for name in names if name != gone])
-        with self.assertRaises(AssertionError):
-            check.check_admitted([*names, check.PAIR_WARNED + '足した件]'])
-        for key, value in (('WARNED_NAMES', (*check.WARNED_NAMES, 'zh_CN.bar')), ('PAIR_ENGLISH', check.PAIR_ENGLISH[1:])):
-            with self.subTest(key), mock.patch.object(check, key, value), self.assertRaises(AssertionError):
-                check.check_admitted(names)
+        cases = check.all_cases('full')
+        check.check_admitted(cases)
+        lists = check.codeset_cases()
+        for kind, count in check.STOPPED_COUNTS.items():
+            self.assertEqual(len(lists[kind]), count)
+        # 件が 1 つ無い・組が違う・認めた形が、決まった件の外に付いている。
+        gone = [f"地域設定/{lists['データ'][0]}", f"地域設定/{lists['GBK(旧版は進む)'][0]}", check.PAIR_ENGLISH[0], check.PAIR_STOPPED + 'rmの失敗]',
+                next(c.name for c in cases if c.kind == '止まる'), check.WHOLE_USAGE]
+        for name in gone:
+            with self.subTest(name), self.assertRaises(AssertionError):
+                check.check_admitted([c for c in cases if c.name != name])
+        for group, more in (('引数', {'soh': True}), ('引数', {'fixed': 'GBK'}), ('引数', {'like': {'LC_ALL': 'C'}}), ('地域設定', {'fixed': 'GBK'}),
+                            ('文字コード', {'kind': '止まる', 'fixed': 'GBK'}), ('文字コード', {'kind': 'x'})):
+            with self.subTest(group=group, more=more), self.assertRaises(AssertionError):
+                check.check_admitted([*cases, case(group=group, label='足した件', **more)])
+        name = gone[0]
+        with self.subTest('別の組の形'), self.assertRaises(AssertionError):
+            check.check_admitted([dataclasses.replace(c, fixed='GBK') if c.name == name else c for c in cases])
+        for key in (*check.STOPPED_COUNTS, 'TCVN5712-1 の使い方の誤り'):
+            for changed in (lists[key][1:], [*lists[key], '足した件'], [*lists[key][1:], lists[key][1]]):
+                with self.subTest(key), mock.patch.object(check, 'codeset_cases', return_value={**lists, key: changed}), \
+                        self.assertRaises(AssertionError):
+                    check.check_admitted(cases)
+        moved = {**lists, 'GBK(旧版も GBK)': [*lists['GBK(旧版も GBK)'][1:], lists['GBK(旧版は進む)'][0]],
+                 'GBK(旧版は進む)': [*lists['GBK(旧版は進む)'][1:], lists['GBK(旧版も GBK)'][0]]}
+        with self.subTest('2 つの組の入れ替え'), mock.patch.object(check, 'codeset_cases', return_value=moved), self.assertRaises(AssertionError):
+            check.check_admitted(cases)
+        with mock.patch.object(check, 'PAIR_ENGLISH', (*check.PAIR_ENGLISH, '地域設定/無い件')), self.assertRaises(AssertionError):
+            check.check_admitted(cases)
+
+    def test_every_codeset_case_keeps_its_values(self):
+        cases = [c for c in check.all_cases('full') if c.group == '文字コード']
+        self.assertEqual(len(cases), sum(check.CODESET_COUNTS.values()))
+        self.assertEqual(len(check.STOPPED_CODESETS), 21)
+        # Mac では流さない(理由の付いた一覧に入る)。
+        self.assertTrue(all(check.static_mac_reason(c) for c in cases))
+        # 認めた形の付く組。ほかの組は、件の環境のままの旧版と全部を比べる。
+        shaped = {c.kind for c in cases if c.fixed or c.like or c.soh or c.twin}
+        self.assertEqual(set(check.CODESET_COUNTS) - shaped, {'訳を道具に任せる'})
+        ordinary = [c for c in cases if c.label.endswith('--dry-run]') and c.kind in ('ISO の普通の件', '訳を道具に任せる')]
+        self.assertFalse([c.label for c in ordinary if c.fixed or c.like or c.soh])
 
     def test_every_count_mismatch_is_in_the_cases(self):
         names = {c.name for c in check.all_cases('full')}
@@ -391,6 +564,201 @@ class AdmittedTest(unittest.TestCase):
         self.assertEqual(len(labels), len(set(labels)))
         self.assertEqual({f'フォルダ[{label}]' for label in labels}, {label for label, launched in folder.items() if launched})
         self.assertFalse(all(folder.values()))
+
+
+class MacDirectTest(unittest.TestCase):
+    """Mac の実機で旧版と比べる入口(`--mac-old-bash`・`--mac-rm`)と、標準の `rm` の差の一覧。"""
+
+    setUp = CompareTest.setUp
+    LISTED = json.loads(check.MAC_RM_CASES.read_text(encoding='utf-8'))
+    STOPS = '保護領域/umask[777]-置き場あり'   # C の旧版の終了値が 20 の件
+    PLAIN = '保護領域/umask[777]'
+    HEAD = 'NOTE: a\n'.encode()
+    LOG = check.LOG_LEAD + b'\n'
+
+    def sides(self, name, label, **change):
+        """一覧の 1 つとちょうど同じ差の、旧版と Rust。change は、その値だけを変える。"""
+        entry = {**self.LISTED['cases'][name][label], **change.pop('entry', {})}
+        before = {'work': ('directory', 0o755, None), 'work/p.md': ('file', 0o644, b'x\n')}
+        log = 'work/.claude/reviews/implementer-codex-iter1.md'
+        line = entry['log'][1].encode() if entry['log'] else b''
+        old_tree = {**before, log: ('file', 0, self.LOG + line), entry['folder'].replace('<state>', 'Ab12Cd'): ('directory', entry['mode'], None)}
+        warnings = ''.join(('bash' if n is None else f'implement-agent.sh: line {n}') + ': warning: setlocale: LC_ALL: cannot change locale '
+                           '(C/C): No such file or directory\n' for n in entry['warnings']).encode()
+        old = side(entry['old'], stderr=self.HEAD + check.from_fixed_text(entry['stderr'], self.root).replace(b'<state>', b'Ab12Cd'), tree=old_tree)
+        rust = side(entry['rust'], stderr=warnings + self.HEAD, tree={**before, log: ('file', 0, self.LOG)})
+        for one, key in ((old, 'old_side'), (rust, 'rust_side')):
+            one.initial = dict(before)
+            for field, value in change.get(key, {}).items():
+                setattr(one, field, value)
+        return old, rust
+
+    def found(self, name, label, **change):
+        c = check.with_locale(self.named(name), label, self.LISTED['environments'][label])
+        return check.mac_difference_problems(self.LISTED['cases'][name][label], c, self.root, *self.sides(name, label, **change))
+
+    named = AdmittedTest.named
+
+    def test_the_listed_differences_have_one_form(self):
+        self.assertEqual(len(self.LISTED['cases']), 12)
+        self.assertEqual(self.LISTED['environments'], {
+            'LC_ALL=C': {'LC_ALL': 'C'}, 'LC_ALL=C/C': {'LC_ALL': 'C/C'}, 'LANG=xx_YY': {'LANG': 'xx_YY'}, 'LC_ALL=xx_YY': {'LC_ALL': 'xx_YY'},
+            '変数なし': {}, 'LANG=en_US.UTF-8': {'LANG': 'en_US.UTF-8'}, 'LANG=ja_JP.UTF-8': {'LANG': 'ja_JP.UTF-8'},
+            'LC_ALL=en_US.UTF-8': {'LC_ALL': 'en_US.UTF-8'}, 'LC_CTYPE=UTF-8': {'LC_CTYPE': 'UTF-8'}})
+        stops = 0
+        for name, forms in self.LISTED['cases'].items():
+            goes_on = forms['LC_ALL=C']['old'] == 20
+            stops += goes_on
+            for label, entry in forms.items():
+                utf8 = label == '変数なし' or 'UTF-8' in label
+                want = ((1 if utf8 else 20), 0) if goes_on else (1, 2)
+                self.assertEqual((entry['old'], entry['rust']), want, (name, label))
+                # 20 の回だけログの最後の行が在り、UTF-8 の 1 の回だけ 290 行の文が在る。
+                self.assertEqual(entry['log'] is not None, entry['old'] == 20, (name, label))
+                self.assertEqual('line 290: ' in entry['stderr'] and 'unbound variable' in entry['stderr'], goes_on and utf8, (name, label))
+                self.assertEqual(self.found(name, label), [], (name, label))
+        self.assertEqual(stops, 5)
+
+    def test_any_other_difference_fails(self):
+        utf8 = '変数なし'
+        twenty, one = self.LISTED['cases'][self.STOPS]['LC_ALL=C'], self.LISTED['cases'][self.STOPS][utf8]
+        # 逆の値(20 の所の 1、1 の所の 20)と、その回の文が丸ごと逆の形。
+        for label, code, other in (('LC_ALL=C', 1, one), ('LC_ALL=xx_YY', 1, one), (utf8, 20, twenty), ('LC_CTYPE=UTF-8', 20, twenty)):
+            self.assertTrue(self.found(self.STOPS, label, old_side={'returncode': code}), label)
+            self.assertTrue(self.found(self.STOPS, label, entry=other), label)
+        lines = one['stderr'].splitlines(True)
+        for label, change in (
+                (utf8, {'entry': {'stderr': lines[0]}}), (utf8, {'entry': {'stderr': lines[1]}}),   # 290 行の文・rm の文の欠け
+                (utf8, {'entry': {'stderr': one['stderr'].replace('line 290', 'line 291')}}),
+                (utf8, {'entry': {'log': twenty['log']}}),            # 1 で終わる回のログの差
+                ('LC_ALL=C', {'entry': {'log': None}}),               # 20 で終わる回のログの行の欠け
+                ('LC_ALL=C', {'entry': {'log': [twenty['log'][0], twenty['log'][1] + 'x\n']}}),
+                ('LC_ALL=C', {'entry': {'stderr': ''}}), ('LC_ALL=C', {'entry': {'mode': 0o700}}),
+                ('LC_ALL=C', {'entry': {'folder': 'work/implement-<state>'}}),
+                ('LC_ALL=C', {'entry': {'rust': 2}}), ('LC_ALL=C', {'entry': {'warnings': [None, 354]}}),
+                ('LC_ALL=C/C', {'entry': {'warnings': []}}), ('LC_ALL=C/C', {'entry': {'warnings': [None, 354, 260]}}),
+                ('LC_ALL=C', {'rust_side': {'stdout': b'x'}}), ('LC_ALL=C', {'rust_side': {'stderr': self.HEAD * 2}})):
+            self.assertTrue(self.found(self.STOPS, label, **change), (label, change))
+
+    def test_rust_removes_only_its_own_folder(self):
+        _, rust = self.sides(self.PLAIN, 'LC_ALL=C')
+        kept = dict(rust.tree)
+        for tree in ({k: v for k, v in kept.items() if k != 'work/p.md'}, {**kept, 'work/p.md': ('file', 0o600, b'x\n')},
+                     {**kept, 'work/p.md': ('file', 0o644, b'y\n')}, {**kept, 'work/new': ('file', 0o644, b'')},
+                     {**kept, 'home/implement-Ab12Cd': ('directory', 0, None)}):
+            self.assertTrue(self.found(self.PLAIN, 'LC_ALL=C', rust_side={'tree': tree}), tree)
+        # 旧版も同じ物を消していても、流す前に在った物が無くなれば不合格。
+        old, _ = self.sides(self.PLAIN, 'LC_ALL=C')
+        both = [{k: v for k, v in one.items() if k != 'work/p.md'} for one in (old.tree, kept)]
+        self.assertTrue(self.found(self.PLAIN, 'LC_ALL=C', old_side={'tree': both[0]}, rust_side={'tree': both[1]}))
+
+    def chosen(self, listed=None, rm=None):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / 'list.json'
+            path.write_text(json.dumps(listed or self.LISTED), encoding='utf-8')
+            with mock.patch.object(check, 'MAC_RM_CASES', path):
+                return check.mac_direct_cases(check.all_cases('mac'), rm=rm)
+
+    def test_the_list_decides_which_cases_run(self):
+        cases, entries, skipped, problems = self.chosen()
+        names = [c.name for c in cases]
+        self.assertEqual((problems, len(names), len(set(names)), len(entries)), ([], 919 + 96, 919 + 96, 108))
+        self.assertEqual(len(skipped) + 919, len(check.all_cases('mac')))
+        self.assertTrue(set(entries) <= set(names))
+        self.assertTrue(all(c.env['LC_ALL'] == 'C' for c in cases[:919]))
+        self.assertEqual([c.env for c in cases if c.name == f'{self.PLAIN} <変数なし>'], [{}])
+        # 一覧に無い名前を足すと不合格。1 件を抜くと、その件の差をふつうの件と同じに比べるので不合格。
+        extra = {**self.LISTED, 'cases': {**self.LISTED['cases'], '保護領域/無い件': self.LISTED['cases'][self.PLAIN]}}
+        self.assertTrue(self.chosen(extra)[3])
+        fewer = {**self.LISTED, 'cases': {k: v for k, v in self.LISTED['cases'].items() if k != self.PLAIN}}
+        self.assertNotIn(self.PLAIN, self.chosen(fewer)[1])
+        self.assertTrue(check.compare_sides(self.named(self.PLAIN), self.root, *self.sides(self.PLAIN, 'LC_ALL=C')))
+        lost = {**self.LISTED, 'cases': {**self.LISTED['cases'], self.PLAIN: {'LC_ALL=C': self.LISTED['cases'][self.PLAIN]['LC_ALL=C']}}}
+        self.assertTrue(self.chosen(lost)[3])
+        # 差が無くなった件(旧版と Rust が同じ)も不合格。
+        old, rust = self.sides(self.PLAIN, 'LC_ALL=C')
+        self.assertTrue(check.mac_difference_problems(self.LISTED['cases'][self.PLAIN]['LC_ALL=C'], self.named(self.PLAIN), self.root, rust, rust))
+
+    def test_another_rm_admits_nothing_and_runs_the_c_locale_only(self):
+        cases, entries, _, problems = self.chosen(rm='/opt/homebrew/bin/grm')
+        self.assertEqual((len(cases), entries, problems), (919, {}, []))
+        self.assertEqual({c.env['LC_ALL'] for c in cases}, {'C'})
+
+    def test_nothing_is_admitted_unless_the_option_is_given(self):
+        # Linux の範囲 full でも、認める差は空のまま(表に値が入るのは --mac-old-bash の回の main だけ)。
+        self.assertEqual(check.MAC_DIFFERENCES, {})
+        differ = self.sides(self.PLAIN, 'LC_ALL=C')
+        with mock.patch.object(check, 'run_side', side_effect=differ), mock.patch.object(check, 'remove_root'):
+            self.assertTrue(check.run_case(self.named(self.PLAIN), self.root)[0])
+        entry = {self.PLAIN: self.LISTED['cases'][self.PLAIN]['LC_ALL=C']}
+        with mock.patch.object(check, 'run_side', side_effect=self.sides(self.PLAIN, 'LC_ALL=C')), \
+                mock.patch.object(check, 'remove_root'), mock.patch.object(check, 'MAC_DIFFERENCES', entry):
+            self.assertEqual(check.run_case(self.named(self.PLAIN), self.root)[0], [])
+
+    def test_wrong_options_are_refused(self):
+        def bash(version):
+            path = self.root / f'bash-{version}'
+            path.write_text(f'#!/bin/sh\nprintf %s {version}\n')
+            path.chmod(0o755)
+            return str(path)
+        good = bash('5.2.21')
+        self.assertEqual(check.mac_program('--mac-old-bash', good, bash=True), good)
+        plain = self.root / 'plain'
+        plain.write_text('')
+        for args in (['--mac-rm', '/bin/rm'], ['--mac-old-bash', bash('5.3.20')], ['--mac-old-bash', bash('3.2.57')],
+                     ['--mac-old-bash', 'bash'], ['--mac-old-bash', str(plain)], ['--mac-old-bash', str(self.root)],
+                     ['--mac-old-bash', good, '--mac-rm', 'rm'], ['--mac-old-bash', good, '--mac-rm', str(self.root / 'none')],
+                     ['--mac-old-bash', good, '--scope', 'full'], ['--mac-old-bash', '']):
+            shown = args if '--scope' in args else [*args, '--scope', 'mac']
+            with mock.patch('sys.stderr'), mock.patch.object(check, 'fixture_path', side_effect=AssertionError('進んだ')), \
+                    self.assertRaises(SystemExit) as caught:
+                check.main(['--fixture', '/none', *shown])
+            self.assertEqual(caught.exception.code, 2, args)
+
+    def test_a_mac_without_the_option_uses_the_fixed_results(self):
+        # Homebrew の bash が在っても、引数が無ければ旧版を流さない。
+        seen = {}
+
+        def stop(*_):
+            seen['bash'] = check.BASH
+            raise KeyboardInterrupt
+        with mock.patch.multiple(check, SYSTEM='darwin', LINUX=False, FIXTURE=None, BASH=None), \
+                mock.patch.object(check, 'find_bash', return_value='/opt/homebrew/bin/bash'), \
+                mock.patch.object(check, 'fixture_path', return_value=Path('/none')), mock.patch('builtins.print'), \
+                mock.patch.object(check, 'check_sources', side_effect=stop), self.assertRaises(KeyboardInterrupt):
+            check.main(['--fixture', '/none'])
+        self.assertEqual(seen, {'bash': None})
+
+    def test_the_wrapper_calls_the_given_rm(self):
+        tools = check.Tools(self.root / 'a', rm='/given/rm')
+        self.assertEqual(tools.real['rm'], '/given/rm')
+        self.assertEqual(check.Tools(self.root / 'b').real['rm'], check.real_tool('rm'))
+
+    @unittest.skipUnless(os.environ.get('R4X1_TEST_FIXTURE') and sys.platform.startswith('linux'),
+                         'R4X1_TEST_FIXTURE(implement_agent_contract の絶対パス)を渡した Linux だけで流す')
+    def test_a_rm_like_the_one_of_the_mac_gives_the_listed_differences(self):
+        # Mac の標準の rm のまね(読めないフォルダを消さずに失敗する)で、本物の旧版と Rust を流す。Linux でも形が同じ 3 通り。
+        root = check.work_root()
+        self.addCleanup(lambda: (check.make_writable(root), __import__('shutil').rmtree(root, ignore_errors=True)))
+        rm = root / 'mac-rm'
+        rm.write_text('#!/bin/sh\nfor p; do case $p in -*) continue;; esac\nif [ -d "$p" ] && ! ls "$p" >/dev/null 2>&1; then\n'
+                      'echo "rm: $p: Permission denied" >&2; exit 1; fi; done\nexec /bin/rm "$@"\n')
+        rm.chmod(0o755)
+        before = os.umask(0o022)
+        self.addCleanup(os.umask, before)
+        cases, entries, _, _ = self.chosen()
+        labels = ('<LANG=xx_YY>', '<LC_ALL=xx_YY>')
+        cases = [c for c in cases if c.name in entries and (c.name in self.LISTED['cases'] or c.label.endswith(labels))]
+        self.assertEqual(len(cases), 36)
+
+        def run(tool, admitted):
+            with mock.patch.multiple(check, FIXTURE=check.fixture_path(os.environ['R4X1_TEST_FIXTURE']), BASH=check.find_bash(),
+                                     TOOLS=check.Tools(root / 'tools', rm=tool), BACK=check.Back(), MAC_DIFFERENCES=admitted):
+                return {name: found for name, found in check.run_cases(cases, root, 4)[0].items() if found}
+        self.assertEqual(run(str(rm), entries), {})
+        self.assertEqual(len(run(str(rm), {})), 36)       # 一覧が無ければ、全部が不合格
+        self.assertEqual(run(None, {}), {})               # Linux の rm では、差が無い
+        self.assertEqual(len(run(None, entries)), 36)     # 差が無くなっても、不合格
 
 
 class MaskTest(unittest.TestCase):
@@ -552,6 +920,12 @@ class StageTest(unittest.TestCase):
         with mock.patch.object(check, 'strace_usable', return_value=True), \
                 mock.patch.object(check, 'installed_locales', return_value=locales):
             self.assertEqual(check.full_requirements(), [])
+            # 旧版とフランス語の訳も比べる範囲 full は、fr の 3 つも要る。
+            with mock.patch.object(check, 'find_mo', return_value=None):
+                self.assertEqual([item.split()[0] for item in check.full_requirements(french=True)], ['locale', 'フランス語の翻訳ファイル', 'フランス語の翻訳ファイル'])
+            with mock.patch.object(check, 'find_mo', return_value=Path('x.mo')), \
+                    mock.patch.object(check, 'installed_locales', return_value=locales | {b'fr_fr.utf8'}):
+                self.assertEqual(check.full_requirements(french=True), [])
         with mock.patch.object(check, 'strace_usable', return_value=False), \
                 mock.patch.object(check, 'installed_locales', return_value=locales):
             missing = check.full_requirements()
@@ -576,7 +950,8 @@ class StageTest(unittest.TestCase):
         self.assertEqual(check.final_line(5, len(missing), 0), (1, '不合格: 2 件の不一致(5 件中)'))
 
     def test_missing_case_is_found(self):
-        with mock.patch.object(check, 'GROUPS', check.GROUPS[:-1]):
+        # 群「文字コード」が中身を借りない群を 1 つ外す。
+        with mock.patch.object(check, 'GROUPS', tuple(group for group in check.GROUPS if group is not check.group_state_dir)):
             self.assertTrue(check.check_case_lists())
         self.assertEqual(check.check_case_lists(), [])
 
@@ -823,7 +1198,7 @@ class StageTest(unittest.TestCase):
                          'R4X1_TEST_FIXTURE(implement_agent_contract の絶対パス)を渡した Linux だけで流す'
                          '(CI の Linux の implement-agent は build.py が渡す)')
     def test_mac_simulation_compares_rust_with_the_mac_fixed(self):
-        # bash 4.0 以上が無い Mac の流れの模擬: 終了値 3(合格に数えない)・不一致 0 件・比べた件数が 0 件でない。
+        # 旧版を流さない Mac の流れの模擬: 終了値 3(合格に数えない)・不一致 0 件・比べた件数が 0 件でない。
         env = dict(os.environ, R4X1_SIMULATE_MAC='1')
         done = subprocess.run([sys.executable, '-B', str(HERE / 'check_implement_agent.py'),
                                '--fixture', os.environ['R4X1_TEST_FIXTURE']],

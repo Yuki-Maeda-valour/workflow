@@ -1,6 +1,7 @@
 //! `--log-file` の語彙の正規化(372〜398 行)・実装用既定表(404〜455 行)・timeout の名前(472〜477 行)・
 //! 保護領域の候補の解決と作成(693〜726 行)。
 use super::Context;
+use super::bash_text::STOP_EXIT;
 use super::launch;
 use super::paths;
 use super::shell::{Flow, Point, Shell, ToolWrite};
@@ -338,6 +339,7 @@ pub fn default_table(shell: &mut Shell, context: &mut Context) -> Flow<()> {
     extra.set("WRITE_FLAG", table.write_flag);
     extra.set("PROBE_FLAG", table.probe_flag);
     context.table = Some(table);
+    check_codeset(shell)?;
     context.shape = check_shape(shell, table)?;
     let timeout = timeout_name(shell);
     let extra = &mut shell.world.extra;
@@ -345,6 +347,22 @@ pub fn default_table(shell: &mut Shell, context: &mut Context) -> Flow<()> {
     extra.set("WRITE_VALUE", &context.shape.write_value);
     extra.set("TIMEOUT_BIN", timeout);
     Ok(())
+}
+
+/// 448 行(最初の `read`)の所。動かさない文字コードと、機械に合わない地域設定のデータは、理由と直し方の文を出して
+/// 終了値 20 で止まる(2026-12-26 の決定)。ログと保護領域を作る前で、信号の罠を置く前になる。
+/// データが機械に合うかを確かめられないときは止めない。読み違えると危ない値を持たないので、照らす値の一覧は空にする。
+pub fn check_codeset(shell: &mut Shell) -> Flow<()> {
+    let message = match &shell.world.bash_codeset {
+        Ok(text) => text.unverified_message(&[]).map(str::to_string),
+        Err(stopped) => Some(stopped.message()),
+    };
+    let Some(message) = message else {
+        return Ok(());
+    };
+    shell.raw_stderr_line(message.as_bytes());
+    shell.err_trap = false;
+    Err(shell.exit(STOP_EXIT))
 }
 
 /// 472〜477 行の `TIMEOUT_BIN`: PATH にある、実行できる `timeout`・`gtimeout` の順(無ければ空)。旧版が続けて行う
@@ -569,7 +587,8 @@ pub fn make_state_dir(shell: &mut Shell, base: &[u8]) -> Flow<()> {
     let prefix = [base, b"/implement-"].concat();
     let template = [prefix.as_slice(), b"XXXXXX"].concat();
     let mut locale = shell.tool_locale(site.line, b"mktemp");
-    let needs_tool = tools::mktemp_error(&mut locale, &template, os::errno::EACCES).is_err();
+    let needs_tool = !locale.strerror_ready()
+        || tools::mktemp_error(&mut locale, &template, os::errno::EACCES).is_err();
     let made = if needs_tool {
         let argv = [b"mktemp".to_vec(), b"-d".to_vec(), template];
         let (status, stdout) = launch_captured(shell, site.line, &argv, None)?;

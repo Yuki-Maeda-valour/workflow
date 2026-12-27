@@ -1001,8 +1001,8 @@ D2(#542)で、製品の登録表へ2つの起動の形を足しました(`run_pr
   - `#![deny(unsafe_code)]` の中で、初期化の表への登録(Linuxは `.init_array`、Macは `__DATA,__mod_init_func`)の1項目だけを `#[allow(unsafe_code)]` にしています。製品の実行ファイルはこの関数を参照しません。
   - 先頭の隠しの引数 `--r4x1-stop <フォルダ>`(止め所で合図を待つ。地点は23個)は、この実行物だけが受けます。隠しの引数は、この1つだけです。
   - `dirname`・`basename` の Rust の再現は、隠しの引数で流さず、単体テストが固定期待 `native/ci/implement_agent_fixtures/tool_outputs.json`(基準の容器で本物の道具を測った594件)と照らします。
-- 比較器は、bash 4.0 以上が無い Mac では、Rust の結果を Mac の固定期待(`native/ci/implement_agent_fixtures/mac_fixed.json`。R4X-2 を足して944件。基準の容器で旧版を流して作る)と比べます。範囲 mac の残りの77件は、名前と理由を付けて未実施にします。扱いは [設計のR4X-1節](../docs/design.md#mac-での比べ方) にあります。
-- Rust の単体テストは、`cargo test --locked -p dev-workflow-cli --example implement_agent_contract -- --skip environment_guard:: --skip host_check::` で流れます(Linux で120件。R4R の60件を含む)。外した2つの部品のテストは、`s2e_contract` と `r4h_contract` で流れます。platform の15件(終わりの信号の表・受けた印・子の信号の扱い・Mac の `getcwd` の子の7件・Linux の長いパスの `getcwd` の1件・Mac のフォルダの持ち方の4件。子の信号の扱いの1件と長いパスの1件は Linux だけ)は `cargo test --locked` で流れます。
+- 比較器は、`--mac-old-bash` を渡さない Mac では、Rust の結果を Mac の固定期待(`native/ci/implement_agent_fixtures/mac_fixed.json`。R4X-2 を足して944件。基準の容器で旧版を流して作る)と比べます。範囲 mac の残りの77件は、名前と理由を付けて未実施にします。扱いは [設計のR4X-1節](../docs/design.md#mac-での比べ方) にあります。
+- Rust の単体テストは、`cargo test --locked -p dev-workflow-cli --example implement_agent_contract -- --skip environment_guard:: --skip host_check::` で流れます(Linux で161件〈2026-12-27〉。R4R の60件を含む)。外した2つの部品のテストは、`s2e_contract` と `r4h_contract` で流れます。platform の15件(終わりの信号の表・受けた印・子の信号の扱い・Mac の `getcwd` の子の7件・Linux の長いパスの `getcwd` の1件・Mac のフォルダの持ち方の4件。子の信号の扱いの1件と長いパスの1件は Linux だけ)は `cargo test --locked` で流れます。
 
 契約と当てた決定は [設計のR4X-1節](../docs/design.md#implement-agentの引数の検査の区間r4x-1)にあります。
 [比較の手順と件数](../docs/testing.md#r4x-1の比較)に従ってください。通常の`cargo test --locked`だけでは、exampleの単体検査と旧版比較は完了しません。
@@ -1011,6 +1011,11 @@ D2(#542)で、製品の登録表へ2つの起動の形を足しました(`run_pr
 
 #565で、`implement-agent.sh` の715〜936行(保護領域の作成・ログの置き場の固定と開く・記録の頭・プロンプトの長さ・判定1〜3′)と、965〜974行(`--dry-run` の終わり)を実装しました。未登録・未配布です。製品CLIの登録表・help・配布・既存の呼出元は変えていません。937行のヘルプ照合から後は R4X-3 で移します。
 
+- #583 で、文字コードの扱いを `review-agent` の部品 `bash_text.rs` にそろえました([契約](../docs/design.md#文字コードの扱い583))。
+  - 起動時に `BashText::from_env` で決め、`World.bash_codeset` に持ちます。
+  - `state.rs` の `check_codeset` が、動かさない文字コードと、合わない地域設定のデータを、448行の所で終了値20で止めます。
+  - `record.rs` の `count_with_tool`・`finish_length` は、`wc` の訳を Rust の中で作れないときに、本物の `wc` を先頭から起動します。先頭へ戻せなければ起動しません。
+  - `shell.rs` の `loop_stdin` は、917行の判定で止まるときに起動する `rm` の標準入力です。
 - 入口は R4X-1 と同じ `main_entry(argv, stop)` と、検査専用の `implement_agent_contract` です。
   - `--dry-run` を付けると、旧版の最後(終了値0)まで動きます。
   - 付けなければ、stderr に `ERROR [r4x-2-boundary] ヘルプ照合から後は R4X-3 で移す` を出し、保護領域を消して終了値99で止まります。

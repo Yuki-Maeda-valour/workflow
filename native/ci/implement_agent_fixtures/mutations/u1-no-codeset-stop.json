@@ -1,0 +1,8 @@
+{
+ "name": "u1-no-codeset-stop",
+ "group": "文字コード",
+ "about": "動かさない文字コードの地域設定で、448 行の所で止まらずに進む",
+ "file": "native/crates/cli/src/commands/implement_agent/state.rs",
+ "old": "Err(stopped) => Some(stopped.message()),",
+ "new": "Err(_) => None,"
+}

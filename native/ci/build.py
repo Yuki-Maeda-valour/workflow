@@ -1203,20 +1203,27 @@ def implement_guard_take_universal(name, downloads, work):
 IMPLEMENT_AGENT_UNIVERSAL_PLATFORMS = ("macos-x86_64", "macos-arm64")
 # 比較器が Linux の範囲 full で使う道具: 日本語の包み(bash・coreutils・libc の翻訳ファイル)と strace と、時刻帯のデータ
 # (R4X-2。`right/` は tzdata-legacy にある)。
-IMPLEMENT_AGENT_LINUX_PACKAGES = (*s3d_ci.JAPANESE_PACKAGES, "strace", "tzdata", "tzdata-legacy")
+REVIEW_AGENT_LINUX_PACKAGES = (*s3d_ci.JAPANESE_PACKAGES, "strace", "tzdata", "tzdata-legacy")
+# R4X-1・R4X-2 は、フランス語の訳(`»` のように `?` にならない字がある)も使う。R4X-4 の比較では入れない(`LANGUAGE=fr:ja` の
+# ケースが、フランス語の翻訳ファイルの無い機械を前提にしているため)。
+IMPLEMENT_AGENT_LINUX_PACKAGES = (*REVIEW_AGENT_LINUX_PACKAGES, "language-pack-fr", "language-pack-fr-base")
 IMPLEMENT_AGENT_ZONES = (("Asia/Tokyo", "tzdata"), ("right/Asia/Tokyo", "tzdata-legacy"))
 
 
-def implement_agent_missing():
-    """Linux の範囲 full の比較に要るもので、足りないものの一覧(空なら揃っている)。"""
+def implement_agent_missing(french=True):
+    """Linux の範囲 full の比較に要るもので、足りないものの一覧(空なら揃っている)。french はフランス語の訳も要るか。"""
     missing = []
     listed = subprocess.run(["locale", "-a"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, check=False).stdout
     if not any(name.lower() in (b"ja_jp.utf8", b"ja_jp.utf-8") for name in listed.split()):
         missing.append("ja_JP.UTF-8 の locale")
-    for domain in ("bash", "coreutils", "libc"):
-        if not any(Path(folder, "ja/LC_MESSAGES", domain + ".mo").is_file()
-                   for folder in ("/usr/share/locale", "/usr/share/locale-langpack")):
-            missing.append(f"{domain} の日本語の翻訳ファイル")
+    if french and not any(name.lower() in (b"fr_fr.utf8", b"fr_fr.utf-8") for name in listed.split()):
+        missing.append("fr_FR.UTF-8 の locale")
+    for language, label, domains in (("ja", "日本語", ("bash", "coreutils", "libc")),
+                                     ("fr", "フランス語", ("coreutils", "libc") if french else ())):
+        for domain in domains:
+            if not any(Path(folder, language, "LC_MESSAGES", domain + ".mo").is_file()
+                       for folder in ("/usr/share/locale", "/usr/share/locale-langpack")):
+                missing.append(f"{domain} の{label}の翻訳ファイル")
     for tool in ("strace", "localedef", "cc"):
         if shutil.which(tool) is None:
             missing.append(tool)
@@ -1226,15 +1233,16 @@ def implement_agent_missing():
     return missing
 
 
-def implement_agent_prepare(name):
-    """機械を確かめ、Linux では比較の前に日本語の包みと strace と時刻帯のデータを入れる(S3D の s3d_ci.py と同じ形)。"""
+def implement_agent_prepare(name, french=True):
+    """機械を確かめ、Linux では比較の前に、日本語(french ならフランス語も)の包みと strace と時刻帯のデータを入れる
+    (S3D の s3d_ci.py と同じ形)。"""
     target_config(name)
     if not name.startswith("linux-"):
         return
-    if implement_agent_missing():
+    if implement_agent_missing(french):
         run(["sudo", "apt-get", "update"])
-        run(["sudo", "apt-get", "install", "-y", *IMPLEMENT_AGENT_LINUX_PACKAGES])
-    missing = implement_agent_missing()
+        run(["sudo", "apt-get", "install", "-y", *(IMPLEMENT_AGENT_LINUX_PACKAGES if french else REVIEW_AGENT_LINUX_PACKAGES)])
+    missing = implement_agent_missing(french)
     if missing:
         raise ValueError("R4X-1 の比較に要るものを用意できません: " + ", ".join(missing))
 
@@ -1575,7 +1583,7 @@ def r4n_universal(name, downloads, work):
 
 
 # R4X-4(#567)の比較も、build と verify-universal の時間の枠に入れず、別のジョブで流す。準備(日本語の包み・strace・localedef・
-# 時刻帯のデータ・Cコンパイラ)は R4X-1 と同じ物を使う。
+# 時刻帯のデータ・Cコンパイラ)は R4X-1 と同じ物を使う(フランス語の包みだけは入れない)。
 REVIEW_AGENT_UNIVERSAL_PLATFORMS = ("macos-x86_64", "macos-arm64")
 # 字の扱いの突き合わせ(check_bash_text.py)が Linux で流す、基準の版の bash。
 REVIEW_AGENT_BASH = "/usr/bin/bash"
@@ -1588,9 +1596,9 @@ REVIEW_AGENT_TEXT_LINE = re.compile(r"^合格: [1-9][0-9]* 件\(不一致 0 件\
 
 
 def review_agent_prepare(name):
-    """R4X-1 と同じ準備。Linux は、突き合わせが標準の置き場を空にする名前空間(`unshare -rm`)のため、GitHub の Ubuntu 24.04 が
+    """R4X-1 と同じ準備(フランス語の包みは入れない)。Linux は、突き合わせが標準の置き場を空にする名前空間(`unshare -rm`)のため、GitHub の Ubuntu 24.04 が
     AppArmor で止めている利用者の名前空間も許す(R4G と同じ)。"""
-    implement_agent_prepare(name)
+    implement_agent_prepare(name, french=False)
     if name.startswith("linux-") and R4G_USERNS_RESTRICT.exists() \
             and R4G_USERNS_RESTRICT.read_text(encoding="ascii").strip() != "0":
         run(["sudo", "sysctl", "-w", "kernel.apparmor_restrict_unprivileged_userns=0"])

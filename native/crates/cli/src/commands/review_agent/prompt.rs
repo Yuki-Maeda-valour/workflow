@@ -116,7 +116,11 @@ fn trim_one<'a>(text: &BashText, value: &'a [u8]) -> Option<&'a [u8]> {
 }
 
 /// `cat: <パス>: <strerror>`(GNU の `error` が 1 回ずつ書く単位)。
-fn cat_error(locale: &mut ToolLocale, path: &[u8], errno: i32) -> Result<Vec<Vec<u8>>, NeedTool> {
+pub fn cat_error(
+    locale: &mut ToolLocale,
+    path: &[u8],
+    errno: i32,
+) -> Result<Vec<Vec<u8>>, NeedTool> {
     if matches!(locale.codeset, Codeset::Other(_)) {
         return Err(NeedTool);
     }

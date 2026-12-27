@@ -1,0 +1,8 @@
+{
+ "name": "u7-every-letter-question",
+ "group": "文字コード",
+ "about": "道具の訳を ASCII に変えるとき、変え方を確かめていない字も全部 `?` にする",
+ "file": "native/crates/cli/src/commands/implement_agent/locale.rs",
+ "old": "_ => is_question_mark(letter).then_some(b'?'),",
+ "new": "_ => {\n                let _ = is_question_mark;\n                Some(b'?')\n            }"
+}

@@ -223,6 +223,49 @@ fn state_folder(shell: &mut Shell, dir: &std::path::Path) -> PathBuf {
     state
 }
 
+/// 閉じたパイプ(SIGPIPE)で終わるときに消すのは、この回に自分が作った保護領域だけ。先に在った同じ形の名前の
+/// フォルダは、空でも中身があっても残る。
+#[test]
+fn signal_death_removes_only_the_state_folder_made_by_this_run() {
+    let dir = tempdir("own-state-only");
+    let names = |dir: &std::path::Path| {
+        let mut names: Vec<_> = std::fs::read_dir(dir)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name())
+            .collect();
+        names.sort();
+        names
+    };
+    std::fs::create_dir(dir.join("implement-AAAAAA")).unwrap();
+    std::fs::create_dir(dir.join("implement-BBBBBB")).unwrap();
+    std::fs::write(dir.join("implement-BBBBBB/help.txt"), b"keep\n").unwrap();
+    let before = names(&dir);
+    let (mut shell, _, _guard) = shell_with(None);
+    state::make_state_dir(&mut shell, &bytes(&dir)).unwrap();
+    let own = PathBuf::from(
+        <std::ffi::OsStr as std::os::unix::ffi::OsStrExt>::from_bytes(&shell.state_dir),
+    );
+    assert_eq!(own.parent(), Some(dir.as_path()));
+    assert!(
+        !before
+            .iter()
+            .any(|name| Some(name.as_os_str()) == own.file_name())
+    );
+    assert_eq!(
+        std::fs::read_dir(&own).unwrap().count(),
+        0,
+        "作った直後は空"
+    );
+    assert_eq!(names(&dir).len(), before.len() + 1);
+    assert_eq!(shell.die_by(os::SIGPIPE), Exit::Signal(os::SIGPIPE));
+    assert_eq!(names(&dir), before);
+    assert_eq!(
+        std::fs::read(dir.join("implement-BBBBBB/help.txt")).unwrap(),
+        b"keep\n"
+    );
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 #[test]
 fn exit_trap_runs_once_at_exit_and_signal_death() {
     let dir = tempdir("exit-trap");
@@ -2568,4 +2611,323 @@ fn child_environment_follows_bash_rules() {
             "a-b=3"
         ]
     );
+}
+
+/// 引数の検査から先を、決めた文字コードで流す(cwd は今のフォルダ)。終わり方と、stderr と stdout。
+fn run_in(
+    codeset: Result<BashText, UnsupportedCodeset>,
+    argv: &[&str],
+) -> (Option<Exit>, String, Vec<u8>) {
+    let (mut shell, out, _guard) = shell_with(None);
+    let cwd = std::env::current_dir().unwrap();
+    let entry = |name: &str, value: &std::path::Path| [name.as_bytes(), &bytes(value)].concat();
+    shell.world = World::new(vec![
+        entry("HOME=", &cwd.join("home")),
+        entry("PATH=", &cwd.join("none")),
+    ]);
+    shell.world.bash_codeset = codeset;
+    startup(&mut shell);
+    let mut context = Context::new(&shell.world);
+    let argv: Vec<OsString> = argv.iter().map(OsString::from).collect();
+    let ended = run(&mut shell, &mut context, &argv).err();
+    let text = String::from_utf8(written(&out, 2)).unwrap();
+    (ended, text, written(&out, 1))
+}
+
+/// 448 行の所: 動かさない文字コードと合わないデータは、文の 1 行と終了値 20 だけで、何も作らずに終わる。使い方の
+/// 誤りは、その前に出る。
+#[test]
+fn unusable_codesets_stop_before_anything_is_made() {
+    let name = "unusable_codesets_stop_before_anything_is_made";
+    if !in_child_at(name, "codeset", |dir| dir.to_path_buf()) {
+        return;
+    }
+    std::fs::write("p.md", "x\n").unwrap();
+    let stopped = |name: &[u8], unusable| UnsupportedCodeset {
+        name: name.to_vec(),
+        unusable,
+    };
+    let valid = ["--runner", "codex", "--prompt-file", "p.md", "--cwd", "."];
+    for (codeset, want) in [
+        (
+            stopped(b"GBK", false),
+            "ERROR [codeset] この地域設定の文字コード 'GBK' では動かない。UTF-8 の地域設定を付けて実行する(例: LC_ALL=C.UTF-8。Mac は LC_ALL=en_US.UTF-8)\n",
+        ),
+        (
+            stopped(b"", true),
+            "ERROR [codeset] 地域設定のデータが壊れているか、この機械の glibc に合わないので動かない。機械に合う地域設定を /usr/lib/locale に入れて LOCPATH を外すか、LC_ALL=C を付けて実行する\n",
+        ),
+    ] {
+        for more in [
+            &["--dry-run"][..],
+            &[],
+            &["--dry-run", "--log-file", "logs/x.md"],
+        ] {
+            let ended = run_in(Err(codeset.clone()), &[&valid[..], more].concat());
+            assert_eq!(
+                ended,
+                (Some(Exit::Code(20)), want.to_owned(), Vec::new()),
+                "{more:?}"
+            );
+        }
+        let (ended, text, _) = run_in(
+            Err(codeset),
+            &["--runner", "x", "--prompt-file", "p.md", "--cwd", "."],
+        );
+        assert_eq!(ended, Some(Exit::Code(2)));
+        assert!(
+            text.starts_with("ERROR [usage] ランナー 'x' は実装用既定表に無い"),
+            "{text}"
+        );
+    }
+    let left: Vec<_> = std::fs::read_dir(".")
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name())
+        .collect();
+    assert_eq!(left, ["p.md"], "ログも保護領域も作らない");
+    println!("CHILD-OK");
+}
+
+/// データが機械に合うかを確かめられないだけなら、ASCII でない値が在っても止めない(照らす値の一覧は空)。
+#[test]
+fn unverified_locale_data_does_not_stop() {
+    let (mut shell, out, _guard) = shell_with(None);
+    let text = BashText::fixed(bash_text::BashCodeset::Utf8).into_unverified();
+    assert!(
+        text.unverified_message(&["読む".as_bytes()]).is_some(),
+        "前提: 値を渡せば止まる"
+    );
+    shell.world.bash_codeset = Ok(text);
+    shell.world.args.runner = b"codex".to_vec();
+    shell.world.args.model = "読む".as_bytes().to_vec();
+    let mut context = Context::new(&shell.world);
+    state::default_table(&mut shell, &mut context).unwrap();
+    assert!(written(&out, 2).is_empty());
+}
+
+/// `DEV_WORKFLOW_HOST_CLI` の、途中で切れた字の直後の改行も行の区切りと読む(認めた差。自分自身を起動しないための
+/// 判定なので、測った bash のうち最も厳しい側に固定する)。UTF-8 の 20 通りと EUC-JP の 10 通り。
+#[test]
+fn a_newline_after_a_cut_character_still_separates_host_names() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempdir("host-cli");
+    std::fs::write(dir.join("codex"), "#!/bin/sh\n").unwrap();
+    std::fs::set_permissions(dir.join("codex"), std::fs::Permissions::from_mode(0o755)).unwrap();
+    let forms: [&[&[u8]]; 5] = [
+        &[b"", b"\ncodex"],
+        &[b"x", b"\ncodex"],
+        &[b"other", b"\ncodex\nfoo"],
+        &[b"other\n", b"\ncodex"],
+        &[b"", b"\n", b"\ncodex"],
+    ];
+    let mut count = 0;
+    for (codeset, cuts) in [
+        (
+            bash_text::BashCodeset::Utf8,
+            &[&b"\xe3"[..], b"\xe3\x81", b"\xc3", b"\xf0\x9f"][..],
+        ),
+        (
+            bash_text::BashCodeset::EucJp,
+            &[&b"\xa4"[..], b"\x8f\xb0"][..],
+        ),
+    ] {
+        for (form, cut) in forms
+            .iter()
+            .flat_map(|form| cuts.iter().map(move |cut| (form, cut)))
+        {
+            // Mac は EUC-JP を動かさないので、文字コードの部品は作らない(行の分け方には使わない)。
+            let Some(text) = BashText::fixed_if_supported(codeset) else {
+                continue;
+            };
+            let value = form.join(*cut);
+            let (mut shell, out, _guard) = shell_with(None);
+            shell.world = World::new(vec![
+                [b"PATH=".as_slice(), &bytes(&dir)].concat(),
+                [b"DEV_WORKFLOW_HOST_CLI=".as_slice(), &value].concat(),
+            ]);
+            shell.world.bash_codeset = Ok(text);
+            shell.world.args.runner = b"codex".to_vec();
+            let mut context = Context::new(&shell.world);
+            state::default_table(&mut shell, &mut context).unwrap();
+            assert_eq!(
+                judge::run(&mut shell, &context).err(),
+                Some(Exit::Code(4)),
+                "{value:x?}"
+            );
+            assert_eq!(
+                String::from_utf8(written(&out, 2)).unwrap(),
+                "ERROR [self-host] ホスト自身と同じ CLI('codex')はランナーにできない(二重課金の回避。ホストのエージェント機構を使う)\n"
+            );
+            count += 1;
+        }
+    }
+    assert_eq!(count, if cfg!(target_os = "macos") { 20 } else { 30 });
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// `\` と切れた字の並びを含むログの場所: 照らす・作る・表示する・記録する場所が、渡した 1 つの値のまま。
+#[test]
+fn a_log_place_with_a_cut_character_is_one_value() {
+    let name = "a_log_place_with_a_cut_character_is_one_value";
+    if !in_child_at(name, "cut-place", |dir| dir.to_path_buf()) {
+        return;
+    }
+    let cwd = bytes(&std::env::current_dir().unwrap());
+    for (index, segment) in [
+        &b"\\\xe3\\"[..],
+        b"aa\\\xe3\x81\\zz",
+        b"\xe3\\",
+        b"\\\xa4\\",
+        b"\\\x8f\xb0\\",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        for absolute in [false, true] {
+            let (mut shell, out, _guard) = shell_with(None);
+            let mut context = ready(&mut shell);
+            let relative = [
+                format!("l{index}{absolute}/").as_bytes(),
+                segment,
+                b"/./m/x.md",
+            ]
+            .concat();
+            let dir = [
+                cwd.as_slice(),
+                format!("/l{index}{absolute}/").as_bytes(),
+                segment,
+                b"/m",
+            ]
+            .concat();
+            let file = [dir.as_slice(), b"/x.md"].concat();
+            shell.world.args.log_file = if absolute {
+                [cwd.as_slice(), b"/", &relative].concat()
+            } else {
+                relative
+            };
+            state::log_file(&mut shell, &mut context).unwrap();
+            assert_eq!((&context.log_dir, &context.log_norm), (&dir, &file));
+            // Mac の置き場は、UTF-8 でない名前を受けないので、作る所は Linux だけで見る。
+            if cfg!(target_os = "macos") {
+                continue;
+            }
+            log_place::open(&mut shell, &context).unwrap();
+            assert_eq!(
+                (&shell.log.file, &shell.world.args.log_file),
+                (&file, &file)
+            );
+            record::head(&mut shell, &context).unwrap();
+            assert_eq!(
+                written(&out, 2),
+                ["NOTE: ログ: ".as_bytes(), &file, b"\n"].concat()
+            );
+            assert!(paths::non_empty(&file), "その場所に記録が在る");
+        }
+    }
+    println!("CHILD-OK");
+}
+
+/// 失敗する前に道具へ任せるかは、errno の文が全部 Rust の中で作れるかで決まる。
+#[test]
+fn every_errno_text_must_be_ready_for_ascii() {
+    let dir = tempdir("errno");
+    let place = dir.join("xx/LC_MESSAGES");
+    std::fs::create_dir_all(&place).unwrap();
+    let ready = |translated: &str, codeset: Codeset| {
+        // 試すのは最後の番号(133)の文だけ。EACCES の文は、どれも作れる。
+        let last = super::strerror(if cfg!(target_os = "macos") { 100 } else { 133 });
+        let table: [(&[u8], &[u8]); 2] = [
+            (b"Permission denied", "許可がありません".as_bytes()),
+            (last.as_bytes(), translated.as_bytes()),
+        ];
+        std::fs::write(place.join("libc.mo"), mo("UTF-8", &table)).unwrap();
+        let mut locale = ToolLocale::fixed(b"xx", &[b"xx"], codeset);
+        locale.dirs = vec![dir.clone()];
+        assert!(locale.strerror(os::errno::EACCES).is_ok());
+        locale.strerror_ready()
+    };
+    assert!(ready("壊れています", Codeset::Ascii));
+    assert!(!ready("mémoire", Codeset::Ascii));
+    assert!(ready("mémoire", Codeset::Utf8));
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// `wc` を任せるときは、読み位置を先頭へ戻し、道具の終了値と数を使う(Rust が読めた所までの数を使わない)。
+#[test]
+fn a_delegated_count_starts_over_and_uses_the_result_of_the_tool() {
+    use std::io::Read;
+    let dir = tempdir("wc");
+    std::fs::write(dir.join("p.md"), [b'a'; 1234]).unwrap();
+    let (mut shell, out, _guard) = shell_with(None);
+    shell.world = World::new(vec![b"PATH=/usr/bin:/bin".to_vec()]);
+    // Rust が途中まで読んだ後でも、読み取りが成功した道具の値は、全部の数と終了値 0。
+    let mut file = std::fs::File::open(dir.join("p.md")).unwrap();
+    file.read_exact(&mut [0; 1000]).unwrap();
+    let done = record::count_with_tool(&mut shell, 899, file.into()).unwrap();
+    assert_eq!(done, Some((0, b"1234".to_vec())));
+    // 道具も失敗したら、その終了値と、道具が出した数(フォルダは 0)。
+    let folder = std::fs::File::open(&dir).unwrap();
+    let (status, text) = record::count_with_tool(&mut shell, 899, folder.into())
+        .unwrap()
+        .unwrap();
+    assert_eq!(status, 1);
+    assert!(matches!(text.as_slice(), b"0" | b""), "{text:?}");
+    // 読み位置を戻せない物では、残りだけを数えさせないように起動しない。
+    let (end, _other) = std::io::pipe().unwrap();
+    assert_eq!(
+        record::count_with_tool(&mut shell, 899, end.into()).unwrap(),
+        None
+    );
+    assert!(written(&out, 2).is_empty(), "文は道具が出す");
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// 訳を任せるしかなく、読み位置も戻せないとき: 道具を起動せず、文を英語の原文で出し、読み取りの失敗のまま止まる。
+#[test]
+fn a_count_that_cannot_start_over_stops_with_the_english_text() {
+    let run = |tool: bool| {
+        let dir = tempdir("wc-english");
+        let place = dir.join("xx/LC_MESSAGES");
+        std::fs::create_dir_all(&place).unwrap();
+        // `é` は ASCII への変え方を決めていない字なので、道具に任せる。
+        std::fs::write(
+            place.join("coreutils.mo"),
+            mo(
+                "UTF-8",
+                &[(b"standard input", "entrée standard".as_bytes())],
+            ),
+        )
+        .unwrap();
+        let mut locale = ToolLocale::fixed(b"xx", &[b"xx"], Codeset::Ascii);
+        if tool {
+            locale.dirs = vec![dir.clone()];
+        }
+        assert_eq!(tools::wc_error(&mut locale, os::errno::EIO).is_err(), tool);
+        let (mut shell, out, _guard) = shell_with(None);
+        // `wc` を起動すれば、このフォルダの `wc` が印を残す。
+        let mark = dir.join("launched");
+        let bin = dir.join("bin");
+        std::fs::create_dir(&bin).unwrap();
+        std::fs::write(
+            bin.join("wc"),
+            format!("#!/bin/sh\n: >'{}'\n", mark.display()),
+        )
+        .unwrap();
+        set_mode(&bin.join("wc"), 0o755);
+        shell.world = World::new(vec![[b"PATH=", bytes(&bin).as_slice()].concat()]);
+        let (end, _other) = std::io::pipe().unwrap();
+        let ended =
+            record::finish_length(&mut shell, end.into(), 7, Some((os::errno::EIO, locale)));
+        assert!(!mark.exists(), "起動しない");
+        std::fs::remove_dir_all(dir).unwrap();
+        (ended, String::from_utf8(written(&out, 2)).unwrap())
+    };
+    let (ended, text) = run(true);
+    assert!(
+        text.starts_with("wc: 'standard input': Input/output error\n"),
+        "{text}"
+    );
+    // 任せずに文を作れたとき(訳が無い)と、終了値も文も同じ。
+    assert!(matches!(ended, Err(Exit::Code(code)) if code != 0));
+    assert_eq!((ended, text), run(false));
 }

@@ -270,6 +270,8 @@ pub struct Shell {
     place_reported: bool,
     /// プロセスの信号の扱いを変えるか(単体テストでは変えない)。
     pub real_signals: bool,
+    /// ヒアドキュメントを標準入力にした `while` の中で終わるときの、その標準入力(起動する `rm` が受け継ぐ)。
+    pub loop_stdin: Option<std::io::PipeReader>,
     /// 止め所の呼び返し。
     pub stop: Option<StopHook>,
     /// ジョブを作るときに cwd を決められないか(`PWD` が無く、論理の cwd も無い。起動で cwd が消えた)。
@@ -300,6 +302,7 @@ impl Shell {
             place_label: None,
             place_reported: false,
             real_signals: true,
+            loop_stdin: None,
             stop: None,
             job_cwd_unknown: false,
             #[cfg(test)]
@@ -997,6 +1000,7 @@ impl Shell {
         let known = self.world.place.here.trouble().is_some();
         let mut locale = self.tool_locale(sites::CLEANUP_RM.line, b"rm");
         let needs_tool = matches!(locale.codeset, Codeset::Other(_))
+            || !locale.strerror_ready()
             || super::tools::rm_error(&mut locale, &target, os::errno::EACCES).is_err();
         // Mac で固定したままのときと、差し替えに気付いた後は、子を起動しない(文も Rust が作る)。
         let here = &mut self.world.place.here;
@@ -1010,6 +1014,7 @@ impl Shell {
         }
         let status = if launches {
             let argv = vec![b"rm".to_vec(), b"-rf".to_vec(), target];
+            let stdin = self.loop_stdin.take();
             let started = launch::start(
                 self,
                 &launch::Command {
@@ -1019,7 +1024,7 @@ impl Shell {
                     temporary: &[],
                     stdout: os::ChildOut::Inherit,
                     stderr: os::ChildErr::Inherit,
-                    stdin: None,
+                    stdin: stdin.as_ref().map(std::os::fd::AsFd::as_fd),
                 },
             );
             let status = launch::wait(self, started, launch::Kind::Foreground)?;

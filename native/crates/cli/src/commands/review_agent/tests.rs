@@ -1532,3 +1532,72 @@ fn file_without_types_keeps_the_log_line() {
     assert_eq!(written(&out, 2), "NOTE: ログ: \n".as_bytes());
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+/// 2 つの項目(見出しと訳)を持つ小さな `.mo` を組む。
+fn mo(charset: &str, pairs: &[(&[u8], &[u8])]) -> Vec<u8> {
+    let header = format!("Content-Type: text/plain; charset={charset}\n");
+    let mut all: Vec<(Vec<u8>, Vec<u8>)> = vec![(Vec::new(), header.into_bytes())];
+    for (a, b) in pairs {
+        all.push((a.to_vec(), b.to_vec()));
+    }
+    all.sort();
+    let count = all.len() as u32;
+    let mut data = Vec::new();
+    for value in [0x9504_12de_u32, 0, count, 28, 28 + count * 8, 0, 0] {
+        data.extend_from_slice(&value.to_le_bytes());
+    }
+    let base = 28 + count * 16;
+    let mut strings = Vec::new();
+    let mut originals = Vec::new();
+    let mut translations = Vec::new();
+    for (original, _) in &all {
+        originals.push((original.len() as u32, base + strings.len() as u32));
+        strings.extend_from_slice(original);
+        strings.push(0);
+    }
+    for (_, translated) in &all {
+        translations.push((translated.len() as u32, base + strings.len() as u32));
+        strings.extend_from_slice(translated);
+        strings.push(0);
+    }
+    for (length, offset) in originals.into_iter().chain(translations) {
+        data.extend_from_slice(&length.to_le_bytes());
+        data.extend_from_slice(&offset.to_le_bytes());
+    }
+    data.extend_from_slice(&strings);
+    data
+}
+
+/// ASCII の地域設定で、近い字に変わりうる字を含む訳のときは、`cat` と `dirname` を自分で真似せずに道具へ任せる。
+#[test]
+fn cat_and_dirname_are_delegated_for_other_translations() {
+    use super::locale::{Codeset, ToolLocale};
+    use super::tools::{self, Tool};
+    let dir = tempdir("delegate");
+    let place = dir.join("xx/LC_MESSAGES");
+    std::fs::create_dir_all(&place).unwrap();
+    let help = b"Try '%s --help' for more information.\n";
+    let delegated = |denied: &str, more: &str, codeset: Codeset| {
+        let libc = mo("UTF-8", &[(b"Permission denied", denied.as_bytes())]);
+        std::fs::write(place.join("libc.mo"), libc).unwrap();
+        std::fs::write(
+            place.join("coreutils.mo"),
+            mo("UTF-8", &[(help, more.as_bytes())]),
+        )
+        .unwrap();
+        let mut locale = ToolLocale::fixed(b"xx", &[b"xx"], codeset);
+        locale.dirs = vec![dir.clone()];
+        let cat = prompt::cat_error(&mut locale, b"p.md", os::errno::EACCES).is_err();
+        (
+            cat,
+            tools::run(Tool::Dirname, &mut locale, b"dirname", &[b"-x"]).is_err(),
+        )
+    };
+    let (kana, french) = ("許可がありません", "Permission non accordée");
+    let (more, plus) = ("詳しくは '%s --help'\n", "Saisissez « %s --help »\n");
+    assert_eq!(delegated(kana, more, Codeset::Ascii), (false, false));
+    assert_eq!(delegated(french, more, Codeset::Ascii), (true, false));
+    assert_eq!(delegated(kana, plus, Codeset::Ascii), (false, true));
+    assert_eq!(delegated(french, plus, Codeset::Utf8), (false, false));
+    std::fs::remove_dir_all(dir).unwrap();
+}

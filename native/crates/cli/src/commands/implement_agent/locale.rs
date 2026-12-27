@@ -11,8 +11,9 @@
 //!   `/usr/share/locale-langpack` の全部の形を探す(基準の容器で strace で確かめた順)。
 //! - 翻訳は実行時に読む(基準の表を埋め込まない)。見出しの charset が UTF-8 でなければ、Rust の中で
 //!   変えずに道具を起動する(呼び出し側)。
-//! - 変え方: 文字コードが `UTF-8` ならそのまま、`ANSI_X3.4-1968` なら ASCII で表せない字を 1 字ずつ `?`
-//!   にする(glibc の `//TRANSLIT`。coreutils と libc の日本語の文で、基準の容器の道具と同じことを確かめた)。
+//! - 変え方: 文字コードが `UTF-8` ならそのまま。`ANSI_X3.4-1968` なら、glibc の `//TRANSLIT` が必ず `?` にする字
+//!   (仮名・漢字・ハングルなど。`is_question_mark`)を 1 字ずつ `?` にする。ほかの字(`»` は `>>`、`ß` は `ss` など)を
+//!   含む訳は、Rust の中で変えずに道具を起動する(呼び出し側)。
 use dev_workflow_platform::implement_agent as os;
 use std::collections::HashMap;
 use std::ffi::OsStr;
@@ -1028,11 +1029,17 @@ impl ToolLocale {
                     if !catalog.utf8 {
                         return Err(NeedTool);
                     }
-                    return Ok(Some(convert(&text, &codeset)));
+                    return convert(&text, &codeset).map(Some).ok_or(NeedTool);
                 }
             }
         }
         Ok(None)
+    }
+
+    /// errno の文が全部、Rust の中で作れるか。失敗する前に道具を起動するかを決める所(`mktemp`・`rm`)で使う。
+    /// どの番号で失敗するかは、まだ分からない。
+    pub fn strerror_ready(&mut self) -> bool {
+        (1..=ERRNO_LAST).all(|errno| self.strerror(errno).is_ok())
     }
 
     /// 訳した errno の文(`strerror` を `libc.mo` で訳したもの)。
@@ -1133,63 +1140,38 @@ pub fn is_c_locale(name: &[u8]) -> bool {
             .is_some_and(|codeset| normalize_codeset(codeset) == b"utf8")
 }
 
-/// UTF-8 の訳を、出力の文字コードへ変える。
-pub fn convert(text: &[u8], codeset: &Codeset) -> Vec<u8> {
-    match codeset {
-        Codeset::Utf8 | Codeset::Other(_) => text.to_vec(),
-        Codeset::Ascii => {
-            let mut out = Vec::with_capacity(text.len());
-            let mut index = 0usize;
-            while let Some(&byte) = text.get(index) {
-                if byte < 0x80 {
-                    out.push(byte);
-                    index += 1;
-                    continue;
-                }
-                let length = match byte {
-                    0xc0..=0xdf => 2,
-                    0xe0..=0xef => 3,
-                    0xf0..=0xf7 => 4,
-                    _ => 1,
-                };
-                out.push(b'?');
-                index += length;
-            }
-            out
-        }
-    }
+/// Linux の errno の最後の番号(`EHWPOISON`)。
+const ERRNO_LAST: i32 = 133;
+
+/// glibc 2.39 の `C` の地域設定の `//TRANSLIT` が、必ず `?` にする字の範囲。基準の容器の `iconv` で、範囲の中の
+/// 全部の字を確かめた(2026-12-27)。範囲の外にも `?` になる字は在るが、道具に任せる。
+const QUESTION_MARKS: [(char, char); 5] = [
+    ('\u{3001}', '\u{303f}'),
+    ('\u{3041}', '\u{309f}'),
+    ('\u{30a1}', '\u{30ff}'),
+    ('\u{4e00}', '\u{9fff}'),
+    ('\u{ac00}', '\u{d7a3}'),
+];
+
+fn is_question_mark(letter: char) -> bool {
+    QUESTION_MARKS
+        .iter()
+        .any(|&(first, last)| (first..=last).contains(&letter))
 }
 
-/// 旧 bash 自身の `LC_CTYPE` の文字コード(`cd` の失敗の文の引用に使う)。bash は `LC_ALL` が空でなければその値、
-/// 空なら `LC_CTYPE`・`LANG` の順に選び、入っていなければ `C` のままにする。Mac は `mac_ctype_name` の規則で選ぶ。
-pub fn bash_codeset(lookup: &dyn Fn(&[u8]) -> Option<Vec<u8>>) -> Codeset {
-    if cfg!(target_os = "macos") {
-        let name = mac_ctype_name(lookup, &mut mac_installed);
-        return match mac_codeset(&name).as_deref() {
-            Some(b"UTF-8") => Codeset::Utf8,
-            Some(b"US-ASCII") | None => Codeset::Ascii,
-            Some(other) => Codeset::Other(other.to_vec()),
-        };
+/// 訳(UTF-8)を、道具の出力の文字コードに変える。Rust の中で変えられない字があれば `None`。
+pub fn convert(text: &[u8], codeset: &Codeset) -> Option<Vec<u8>> {
+    if !matches!(codeset, Codeset::Ascii) {
+        return Some(text.to_vec());
     }
-    let present = |name: &[u8]| lookup(name).filter(|value| !value.is_empty());
-    let name = present(b"LC_ALL")
-        .or_else(|| present(b"LC_CTYPE"))
-        .or_else(|| present(b"LANG"))
-        .unwrap_or_else(|| b"C".to_vec());
-    let mut glibc = Glibc::new(present(b"LOCPATH").as_deref());
-    glibc
-        .setlocale_all(&|category: &str| {
-            if category == "LC_CTYPE" {
-                name.clone()
-            } else {
-                b"C".to_vec()
-            }
+    std::str::from_utf8(text)
+        .ok()?
+        .chars()
+        .map(|letter| match u8::try_from(letter) {
+            Ok(byte) if byte.is_ascii() => Some(byte),
+            _ => is_question_mark(letter).then_some(b'?'),
         })
-        .and_then(|list| {
-            list.first()
-                .map(|(_, source)| Codeset::from_name(&codeset_of(source)))
-        })
-        .unwrap_or(Codeset::Ascii)
+        .collect()
 }
 
 /// 旧 bash の起動の `LC_ALL` の警告と、352 行の `LC_ALL=C` を戻すときの警告を決める状態。
@@ -1484,47 +1466,6 @@ mod tests {
                 "{value}"
             );
         }
-        let latin = || Codeset::Other(b"ISO8859-1".to_vec());
-        for (row, want) in [
-            ("X=", Codeset::Utf8),
-            ("LC_ALL=C", Codeset::Ascii),
-            ("LC_ALL=xx_YY", Codeset::Utf8),
-            ("LC_ALL=en_US", Codeset::Utf8),
-            ("LC_ALL=la_LN.ISO8859-1", latin()),
-            ("LC_CTYPE=UTF-8", Codeset::Utf8),
-            ("LC_CTYPE=C.utf8 LANG=C", Codeset::Ascii),
-            ("LANG=POSIX", Codeset::Ascii),
-            ("LANG=xx_YY", Codeset::Utf8),
-            ("LANG=ja_JP", Codeset::Utf8),
-        ] {
-            let lookup = |name: &[u8]| {
-                row.split(' ')
-                    .filter_map(|pair| pair.split_once('='))
-                    .find(|(key, _)| key.as_bytes() == name)
-                    .map(|(_, value)| value.as_bytes().to_vec())
-            };
-            assert_eq!(bash_codeset(&lookup), want, "{row}");
-        }
-        // 小文字の名前は、大文字と小文字を区別しない置き場でだけ見つかる。見つかれば UTF-8。
-        for (variable, value, found) in [
-            (
-                "LC_ALL",
-                "en_us.utf-8",
-                os::mac_all_installed(b"en_us.utf-8"),
-            ),
-            ("LANG", "ja_JP.utf-8", mac_codeset(b"ja_JP.utf-8").is_some()),
-        ] {
-            println!("{variable}={value}: 見つかる {found}");
-            if found {
-                let lookup =
-                    |name: &[u8]| (name == variable.as_bytes()).then(|| value.as_bytes().to_vec());
-                assert_eq!(
-                    mac_codeset(value.as_bytes()).as_deref(),
-                    Some(&b"UTF-8"[..])
-                );
-                assert_eq!(bash_codeset(&lookup), Codeset::Utf8, "{variable}={value}");
-            }
-        }
         // 道具の側も、文字コードを書かない名前を UTF-8 と読む。
         let lookup = |name: &[u8]| (name == b"LC_ALL").then(|| b"en_US".to_vec());
         assert_eq!(ToolLocale::from_env(&lookup).codeset, Codeset::Utf8);
@@ -1533,8 +1474,17 @@ mod tests {
     #[test]
     fn ascii_conversion_replaces_each_character() {
         let text = "無効なオプション -- 'x'".as_bytes();
-        assert_eq!(convert(text, &Codeset::Ascii), b"???????? -- 'x'");
-        assert_eq!(convert(text, &Codeset::Utf8), text);
+        let ascii = |text: &str| convert(text.as_bytes(), &Codeset::Ascii);
+        assert_eq!(convert(text, &Codeset::Ascii).unwrap(), b"???????? -- 'x'");
+        assert_eq!(convert(text, &Codeset::Utf8).unwrap(), text);
+        for (first, last) in QUESTION_MARKS {
+            assert_eq!(ascii(&format!("{first}{last}")).unwrap(), b"??");
+        }
+        // 本物の道具が `?` でない字にするか、確かめていない字は、Rust の中で変えない。
+        for letter in ["»", "“", "ß", "é", "я", "：", "\u{3000}", "\u{30a0}"] {
+            assert_eq!(ascii(&format!("字{letter}")), None, "{letter}");
+        }
+        assert_eq!(convert(b"\xe3\x81", &Codeset::Ascii), None);
     }
 
     #[test]
