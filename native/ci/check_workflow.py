@@ -319,6 +319,14 @@ def check_mac_tools(jobs):
             compared = [index for index, operation in enumerate(operations) if operation == name]
             if len(compared) != 1 or received != [compared[0] - 1]:
                 problems.append(f"{name}: 比較の直前に、Intel Mac の道具を受け取る手順がちょうど 1 つ必要です")
+            # 道具を置いた機械で、配る成果物を作らせない。書き方の違いで抜けないよう、コマンドの全体で比べる。
+            commands = (POLICY_COMMAND, *(f"python3 -B native/ci/build.py {operation} --platform '${{{{ matrix.platform }}}}'"
+                                          for operation in ("prepare", name)))
+            for step in steps:
+                if "run" in step and step["run"] not in commands:
+                    problems.append(f"{name}: 道具を使うジョブで流せるのは、検査・prepare・自分の比較だけです: {step['run']}")
+                if str(step.get("uses", "")).startswith("actions/upload-artifact@"):
+                    problems.append(f"{name}: 道具を使うジョブは、成果物を保存できません")
         elif needs == "mac-tools" or (isinstance(needs, list) and "mac-tools" in needs):
             problems.append(f"{name}: needs に mac-tools を書けるのは、道具を使うジョブだけです")
         for operation in operations:

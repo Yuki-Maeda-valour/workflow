@@ -40,6 +40,8 @@ VERSION_TOOLS = {
     "find": "findutils/libexec/gnubin/find",
     "xargs": "findutils/libexec/gnubin/xargs",
 }
+# brew link の後に、どの道具の物かを確かめる代表の実行ファイル(PREFIX/bin の下の名前と、道具の名前)。
+LINKED_TOOLS = {"bash": "bash", "ggrep": "grep", "gls": "coreutils", "gfind": "findutils"}
 # Mach-O の先頭の 4 バイト(1 つの CPU の 64 bit・32 bit と、複数の CPU を持つ物)。
 MACHO_MAGICS = (b"\xcf\xfa\xed\xfe", b"\xce\xfa\xed\xfe")
 FAT_MAGICS = (b"\xca\xfe\xba\xbe", b"\xca\xfe\xba\xbf")
@@ -279,14 +281,32 @@ def place(stage, kegs, old):
         link.symlink_to(f"../Cellar/{name}/{version}")
 
 
+def unlink_tools():
+    """元からつながっている版を外す(残っていると、brew link が止まるか、つなぎ替えない)。"""
+    for name in FORMULAE:
+        if (PREFIX / "var/homebrew/linked" / name).is_symlink():
+            run(["brew", "unlink", name])
+
+
+def check_linked(kegs):
+    """PREFIX/bin の代表の道具の実体が、記録した版のフォルダの中にあることを確かめる。"""
+    for tool, name in LINKED_TOOLS.items():
+        path = os.path.realpath(PREFIX / "bin" / tool)
+        keg = os.path.realpath(PREFIX / "Cellar" / name / kegs[name])
+        if not os.path.isfile(path) or not path.startswith(keg + os.sep):
+            raise ValueError(f"{PREFIX}/bin/{tool} が、記録した版の {name} {kegs[name]} を指していません: {path}")
+
+
 def restore(work):
     """同じ run の mac-tools のジョブの道具を確かめて置く。合わなければ止まり、brew で入れ直さない。"""
     started = time.monotonic()
     check_machine()
     stage = Path(tempfile.mkdtemp(prefix="mac-tools-stage-", dir=work))
     record = receive(Path(work) / FOLDER, stage)
+    unlink_tools()
     place(stage, record["kegs"], Path(tempfile.mkdtemp(prefix="mac-tools-old-", dir=work)))
     run(["brew", "link", "--overwrite", *FORMULAE])
+    check_linked(record["kegs"])
     versions = tool_versions()
     if versions != record["versions"]:
         raise ValueError(f"置いた道具の版が記録と違います: {versions} / {record['versions']}")

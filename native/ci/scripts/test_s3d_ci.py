@@ -220,6 +220,12 @@ class S3DCiTests(unittest.TestCase):
             self.assertEqual(execute.call_args_list,[mock.call(['sudo','apt-get','update']),mock.call(['sudo','apt-get','install','-y','git-lfs','strace'])])
         with mock.patch.object(s3d_ci.shutil,'which',side_effect=['/usr/bin/git','/usr/bin/git-lfs','/other/git']),mock.patch.object(s3d_ci,'execute'),self.assertRaisesRegex(RuntimeError,'Gitの実体'):
             s3d_ci.prepare_tools('macos-arm64', self.root)
+        # Intel Macは、mac-toolsのジョブの道具を置いた後に確かめる(#569)。
+        with mock.patch.object(s3d_ci.shutil,'which',side_effect=['/usr/bin/git','/usr/bin/git-lfs','/other/git']),mock.patch.object(s3d_ci.mac_tools,'restore') as restore,\
+                mock.patch.object(s3d_ci,'execute') as execute,self.assertRaisesRegex(RuntimeError,'Gitの実体'):
+            s3d_ci.prepare_tools('macos-x86_64', self.root)
+        restore.assert_called_once_with(self.root)
+        execute.assert_not_called()
 
     def test_linux_installs_japanese_locale_and_translations_only_when_missing(self):
         git_only = lambda tool: '/usr/bin/git' if tool == 'git' else '/usr/bin/' + tool

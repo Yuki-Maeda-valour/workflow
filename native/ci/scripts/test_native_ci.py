@@ -6723,6 +6723,41 @@ class MacToolsConnectionTests(TempCase):
                     self.assertTrue(any(problem.startswith(name + ": ")
                                         for problem in self.problems(lambda jobs: change(jobs[name]))))
 
+    def test_receivers_cannot_build_or_save_distributed_artifacts(self):
+        jobs = self.document["jobs"]
+        platform_option = " --platform '${{ matrix.platform }}'"
+
+        def save(name):
+            return {"name": "x", "uses": jobs["build"]["steps"][-1]["uses"],
+                    "with": {"name": name, "path": "${{ runner.temp }}/native-ci/x.tar", "if-no-files-found": "error",
+                             "retention-days": 7}}
+
+        def command(text):
+            return {"name": "x", "run": "python3 -B native/ci/" + text}
+        saved, limited = "成果物を保存できません", "検査・prepare・自分の比較だけ"
+        # combine の、取得・結合・保存の手順。
+        combine = jobs["combine"]["steps"][-3:]
+        self.assertEqual(combine[1]["run"], "python3 -B native/ci/build.py combine")
+        cases = {
+            "package": ([command("build.py package"), save("native-dist")], {saved, limited}),
+            "save build": ([save("native-build-${{ matrix.platform }}")], {saved}),
+            "combine": (combine, {saved, limited}),
+            "save other": ([save("report")], {saved}),
+            "build": ([command("build.py build" + platform_option)], {limited}),
+            "option first": ([command("build.py --platform linux-x86_64 package")], {limited}),
+            "other script": ([command("make_dist.py")], {limited}),
+            "spaces": ([command("build.py  package")], {limited}),
+            "extra option": ([command("build.py prepare --downloads x" + platform_option)], {limited}),
+            "not a string": ([{"name": "x", "run": ["python3"]}], {limited}),
+        }
+        for name in self.JOBS:
+            for label, (steps, expected) in cases.items():
+                with self.subTest(name=name, case=label):
+                    problems = [problem for problem in self.problems(
+                        lambda changed: changed[name]["steps"].extend(copy.deepcopy(steps))) if problem.startswith(name + ": ")]
+                    for message in (saved, limited):
+                        self.assertEqual(any(message in problem for problem in problems), message in expected, problems)
+
     # (d) ほかのジョブ
     def test_no_other_job_waits_for_or_receives_the_tools(self):
         others = [name for name in self.document["jobs"] if name not in self.JOBS and name != "mac-tools"]

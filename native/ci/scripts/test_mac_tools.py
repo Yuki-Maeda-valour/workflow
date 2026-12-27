@@ -9,6 +9,7 @@ import io
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -66,12 +67,49 @@ class MacToolsCase(unittest.TestCase):
             return None
         if argv[:2] == ["brew", "deps"]:
             return "openssl@4\n"
-        if argv[0] == "brew":
+        if argv[:3] == ["brew", "link", "--overwrite"]:
+            for name in argv[3:]:
+                self.link(name)
             return None
+        if argv[:2] == ["brew", "unlink"]:
+            self.unlink(argv[2])
+            return None
+        if argv[0] == "brew":
+            raise AssertionError(f"使わないはずの brew の操作です: {argv}")
         if argv[0] == "otool":
             return "".join(f"{path}:\n" + "".join(f"\t{library} (compatibility version 1.0.0, current version 1.0.0)\n"
                                                   for library in self.libraries) for path in argv[2:])
         return subprocess.run(argv, check=True, stdout=subprocess.PIPE, text=True).stdout
+
+    @staticmethod
+    def linked(name):
+        return mac_tools.PREFIX / "var/homebrew/linked" / name
+
+    def link(self, name, version=None):
+        """brew link の動き: 最も新しい版をつなぐ。その版がつながっていれば何もせず、別の版がつながっていれば失敗する。"""
+        if version is None:
+            version = max((path.name for path in (mac_tools.PREFIX / "Cellar" / name).iterdir()),
+                          key=lambda text: [int(number) for number in re.findall("[0-9]+", text)])
+        keg = mac_tools.PREFIX / "Cellar" / name / version
+        record = self.linked(name)
+        if record.is_symlink():
+            if record.resolve() == keg.resolve():
+                return
+            raise subprocess.CalledProcessError(1, ["brew", "link", name])
+        record.parent.mkdir(parents=True, exist_ok=True)
+        record.symlink_to(f"../../../Cellar/{name}/{version}")
+        for tool, formula in mac_tools.LINKED_TOOLS.items():
+            if formula == name:
+                target = mac_tools.PREFIX / "bin" / tool
+                target.parent.mkdir(exist_ok=True)
+                target.unlink(missing_ok=True)
+                target.symlink_to(f"../Cellar/{name}/{version}/bin/{tool}")
+
+    def unlink(self, name):
+        self.linked(name).unlink()
+        for tool, formula in mac_tools.LINKED_TOOLS.items():
+            if formula == name:
+                (mac_tools.PREFIX / "bin" / tool).unlink()
 
     def install(self):
         for name, version in KEGS.items():
@@ -83,6 +121,9 @@ class MacToolsCase(unittest.TestCase):
             (keg / "bin/program").chmod(0o555)
             (keg / "bin/alias").symlink_to("program")
             os.link(keg / "bin/program", keg / "bin/same-file")
+            # 既定と違う権限のフォルダ。
+            (keg / "private").mkdir()
+            (keg / "private").chmod(0o711)
             (mac_tools.PREFIX / "opt").mkdir(exist_ok=True)
             (mac_tools.PREFIX / "opt" / name).symlink_to(f"../Cellar/{name}/{version}")
         for tool, path in mac_tools.VERSION_TOOLS.items():
@@ -91,6 +132,11 @@ class MacToolsCase(unittest.TestCase):
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_text(f"#!/bin/sh\necho '{tool} {KEGS[formula]}'\necho more\n", encoding="utf-8")
             target.chmod(0o755)
+        for tool, name in mac_tools.LINKED_TOOLS.items():
+            program = mac_tools.PREFIX / "Cellar" / name / KEGS[name] / "bin" / tool
+            if not program.exists():
+                program.write_text(tool, encoding="utf-8")
+            self.link(name, KEGS[name])
 
     def pack(self):
         output = io.StringIO()
@@ -140,6 +186,9 @@ class RoundTripTests(MacToolsCase):
         source = self.work / "mac-tools"
         self.assertEqual(sorted(path.name for path in source.iterdir()), ["mac-tools.json", "mac-tools.tar"])
         self.assertEqual(self.commands[0], ["brew", "install", "bash", "grep", "coreutils", "findutils"])
+        # 実行時の依存は、4 つの道具の全部から求める。
+        self.assertEqual([command for command in self.commands if command[:2] == ["brew", "deps"]],
+                         [["brew", "deps", "--union", "--formula", "bash", "grep", "coreutils", "findutils"]])
         self.work = self.use_machine("two")
         self.commands.clear()
         shutil.copytree(source, self.work / "mac-tools")
@@ -169,6 +218,63 @@ class RoundTripTests(MacToolsCase):
         self.assertEqual(os.readlink(mac_tools.PREFIX / "opt/bash"), "../Cellar/bash/5.3.20")
         kept = list(self.work.glob("mac-tools-old-*/bash-5.3.20/old"))
         self.assertEqual([path.read_text(encoding="utf-8") for path in kept], ["old"])
+
+    def preinstall(self, version):
+        """受け取り側の機械に、元からつながっている bash を置く。"""
+        program = mac_tools.PREFIX / "Cellar/bash" / version / "bin/bash"
+        program.parent.mkdir(parents=True)
+        program.write_text("old", encoding="utf-8")
+        self.link("bash", version)
+
+    def brew_commands(self):
+        return [command[1:] for command in self.commands if command[0] == "brew"]
+
+    LINK = ["link", "--overwrite", "bash", "grep", "coreutils", "findutils"]
+
+    def test_an_older_or_the_same_linked_version_is_replaced(self):
+        for version in ("5.3.3", "5.3.20"):
+            with self.subTest(version=version):
+                self.work = self.use_machine("pack-" + version)
+                self.pack()
+                source = self.work / "mac-tools"
+                self.work = self.use_machine("restore-" + version)
+                shutil.copytree(source, self.work / "mac-tools")
+                self.preinstall(version)
+                self.commands.clear()
+                before = []
+                place = mac_tools.place
+                with mock.patch.object(mac_tools, "place", side_effect=lambda *args: (before.extend(self.brew_commands()), place(*args))):
+                    self.restore()
+                # つながっている道具だけを、置く前に外す。brew install は呼ばない。
+                self.assertEqual(before, [["unlink", "bash"]])
+                self.assertEqual(self.brew_commands(), [["unlink", "bash"], self.LINK])
+                for tool, name in mac_tools.LINKED_TOOLS.items():
+                    self.assertEqual((mac_tools.PREFIX / "bin" / tool).resolve(),
+                                     mac_tools.PREFIX / "Cellar" / name / KEGS[name] / "bin" / tool)
+
+    def test_a_newer_version_that_brew_links_again_is_rejected(self):
+        # brew link は最も新しい版をつなぐので、記録より新しい版があれば、別の版のまま進まずに止まる。
+        self.transfer()
+        self.preinstall("5.3.21")
+        with self.assertRaisesRegex(ValueError, "bin/bash が、記録した版の bash 5.3.20 を指していません"):
+            self.restore()
+        self.assertEqual(self.brew_commands(), [["unlink", "bash"], self.LINK])
+
+    def test_every_representative_program_is_checked_after_linking(self):
+        self.transfer()
+        self.restore()
+        for tool in mac_tools.LINKED_TOOLS:
+            path = mac_tools.PREFIX / "bin" / tool
+            target = os.readlink(path)
+            for wrong in (None, "/bin/sh"):
+                path.unlink()
+                if wrong is not None:
+                    path.symlink_to(wrong)
+                with self.subTest(tool=tool, wrong=wrong), self.assertRaisesRegex(ValueError, f"bin/{tool} が"):
+                    mac_tools.check_linked(KEGS)
+                path.unlink(missing_ok=True)
+                path.symlink_to(target)
+        mac_tools.check_linked(KEGS)
 
     def test_pack_records_the_versions_the_source_and_the_hash(self):
         self.pack()
