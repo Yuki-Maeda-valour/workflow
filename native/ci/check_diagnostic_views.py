@@ -2795,13 +2795,21 @@ def added_line(cases):
     return 'R4D-5 で比較から外した %s: %s' % (base.ADDED[:-1], '・'.join(parts))
 
 
+def make_root():
+    """比較の物をすべて置く、新しいフォルダ。本物の take は /tmp の下の保護領域を拒むので、実 HOME の下に作る。
+
+    Mac の Spotlight(ファイルの中身を索引にする仕組み)は、新しいファイルを読んで atime を変える。名前が `.noindex` で
+    終わるフォルダの下は読まないので、除外に当たるファイルの atime が変われば、旧版か Rust の版が読んだと言える。
+    """
+    return Path(tempfile.mkdtemp(prefix='r4d5-', suffix='.noindex', dir=os.path.realpath(Path.home())))
+
+
 def run_all(native, only):
     started = time.monotonic()
     compiler = check_prerequisites()
     native = Path(native).resolve(strict=True)
     if only is None: run_selftest()
-    # 本物の take は /tmp の下の保護領域を拒むので、実 HOME の下に作る。
-    root = Path(tempfile.mkdtemp(prefix='r4d5-', dir=os.path.realpath(Path.home())))
+    root = make_root()
     mismatched, total, spent, counts = 0, 0, dict.fromkeys(GROUPS, 0.0), {}
     try:
         tools = Tools(root, native, compiler)

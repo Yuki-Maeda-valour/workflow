@@ -502,6 +502,31 @@ class RunTests(unittest.TestCase):
         self.assertEqual(checker.inputs(types.SimpleNamespace(looks=[1, 2], entries=[3])), 3)
 
 
+class LeftTreeTests(unittest.TestCase):
+    """残った一時フォルダの木は、一時フォルダの名前だけを揃えて比べる。"""
+
+    def test_only_the_name_of_the_folder_is_removed_from_the_bodies(self):
+        with tempfile.TemporaryDirectory() as folder:
+            def tree(name, body):
+                root = Path(folder) / name
+                root.mkdir()
+                (root / 'commondir').write_bytes(body.replace(b'<root>', os.fsencode(root)))
+                return checker.left_tree(os.fsencode(root))
+            first = tree('diagnostic-aaaaaaaa', b'<root>/common\n')
+            self.assertEqual(first, tree('diagnostic-bbbbbbbb', b'<root>/common\n'))
+            for number, body in enumerate((b'<root>/other\n', b'<root>/common', b'/elsewhere/common\n', os.fsencode(folder) + b'/diagnostic-aaaaaaaa/common\n')):
+                self.assertNotEqual(first, tree('diagnostic-c%07d' % number, body))
+
+
+class RootTests(unittest.TestCase):
+    def test_the_root_is_a_new_private_folder_that_spotlight_does_not_read(self):
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(checker.Path, 'home', lambda: Path(folder)):
+            root = checker.make_root()
+            self.assertEqual(root.parent, Path(os.path.realpath(folder)))
+            self.assertRegex(root.name, r'^r4d5-.+\.noindex$')
+            self.assertEqual(root.stat().st_mode & 0o777, 0o700)
+
+
 class RestoreTests(unittest.TestCase):
     def test_changed_files_return_to_their_first_form(self):
         with tempfile.TemporaryDirectory() as folder:
