@@ -76,12 +76,16 @@ def native_build_command(command):
     match = match or re.match(r"python3 -B native/ci/build\.py" r" (s2e-universal|s2e)(?: |$)", command)
     # S3I-B(#475)の take の比較も、別のジョブ(implement-guard-take・implement-guard-take-universal)で流す。
     match = match or re.match(r"python3 -B native/ci/build\.py" r" (implement-guard-take-universal|implement-guard-take)(?: |$)", command)
+    # S3I-C(#476)の config-check と compare の比較も、別のジョブで流す。
+    match = match or re.match(r"python3 -B native/ci/build\.py" r" (implement-guard-compare-universal|implement-guard-compare)(?: |$)", command)
     # R4D-3(#485)の比較も、build の後の専用ジョブ(r4d3)で流す。
     match = match or re.match(r"python3 -B native/ci/build\.py" r" (r4d3)(?: |$)", command)
     # R4D-2(#484)の比較も、build の後の専用ジョブ(r4d2)で流す。
     match = match or re.match(r"python3 -B native/ci/build\.py" r" (r4d2)(?: |$)", command)
     # R4D-2b(#541)の比較も、build の後の専用ジョブ(r4d2b)で流す。
     match = match or re.match(r"python3 -B native/ci/build\.py" r" (r4d2b)(?: |$)", command)
+    # R4D-3b(#544)の比較も、build の後の専用ジョブ(r4d3b)で流す。
+    match = match or re.match(r"python3 -B native/ci/build\.py" r" (r4d3b)(?: |$)", command)
     # R4H-1(#550)の比較も、別のジョブ(r4h・r4h-universal)で流す。
     match = match or re.match(r"python3 -B native/ci/build\.py" r" (r4h-universal|r4h)(?: |$)", command)
     # D2(#542)の製品の実行ファイルでの比較も、別のジョブ(d2・d2-universal)で流す。
@@ -131,9 +135,12 @@ REQUIRED_NATIVE_JOBS = (
     "s2e-universal",
     "implement-guard-take",
     "implement-guard-take-universal",
+    "implement-guard-compare",
+    "implement-guard-compare-universal",
     "r4d3",
     "r4d2",
     "r4d2b",
+    "r4d3b",
     "r4h",
     "r4h-universal",
     "r4j",
@@ -165,6 +172,9 @@ COMPARISON_JOBS = (
     # R4N(#546)
     ("r4n", "r4n", set(RUNNERS), "build"),
     ("r4n-universal", "r4n-universal", {"macos-x86_64", "macos-arm64"}, "combine"),
+    # S3I-C(#476)
+    ("implement-guard-compare", "implement-guard-compare", set(RUNNERS), "build"),
+    ("implement-guard-compare-universal", "implement-guard-compare-universal", {"macos-x86_64", "macos-arm64"}, "combine"),
 )
 # R4G(#479)の比較のジョブ: (ジョブ名, build.py の位置引数, matrix の機種の集合, needs)。
 R4G_JOBS = (
@@ -202,6 +212,9 @@ IMPLEMENT_GUARD_TAKE_JOBS = (
 # build.py の IMPLEMENT_GUARD_TAKE_TIMEOUT = 3000 秒 = 50 分で、準備を足しても 60 分の内。CI は手元より遅くならない見込み
 # (S3I-A は手元 861 秒に対し、CI の Linux が約 500〜710 秒・Mac が約 60〜80 秒。run 46373273516)。署名後の範囲は約 1 分。
 IMPLEMENT_GUARD_TAKE_TIMEOUTS = {"implement-guard-take": 60, "implement-guard-take-universal": 20}
+# S3I-C(#476)の比較のジョブの上限(分)。比較 1 回の上限は build.py の IMPLEMENT_GUARD_COMPARE_TIMEOUT = 50 分と、
+# 署名後の IMPLEMENT_GUARD_COMPARE_UNIVERSAL_TIMEOUT = 15 分で、準備(約 5 分)を足してもジョブの上限の内。
+IMPLEMENT_GUARD_COMPARE_TIMEOUTS = {"implement-guard-compare": 60, "implement-guard-compare-universal": 20}
 # R4D-3(#485)の比較のジョブの上限(分)。R4D-1 の r4d1 と同じ 30 分(build.py の R4D3_TIMEOUT 1800 秒より先にジョブの上限に当たる)。
 R4D3_TIMEOUTS = {"r4d3": 30}
 # R4H のジョブの上限(分): 内側の上限の和(build.py の R4H2_TIMEOUT 4 分〈#548〉・R4H3_TIMEOUT 10 分〈#549〉・R4H_TIMEOUT 25 分〈#550〉。
@@ -336,6 +349,9 @@ def check_document(document):
         native_timeouts["r4d2"] = 30
         # R4D-2b の比較も build の後の専用ジョブで流す。上限は 30 分。
         native_timeouts["r4d2b"] = 30
+        # R4D-3b の比較も build の後の専用ジョブで流す。上限は 60 分。Intel の Mac の brew が部品をソースから組み、
+        # 約 24 分かかったため(run 51901933578)。
+        native_timeouts["r4d3b"] = 60
         # R4Gは時間の枠に入らないので、別のジョブ(r4g・r4g-universal)で比較する(2026-11-12 12:59 の決定)。
         native_timeouts.update(R4G_TIMEOUTS)
         # R4Eも時間の枠に入らないので、別のジョブ(r4e・r4e-universal)で比較する。
@@ -350,6 +366,8 @@ def check_document(document):
         native_timeouts.update(S2E_TIMEOUTS)
         # S3I-B(#475)の take の比較も別のジョブ(implement-guard-take・implement-guard-take-universal)で流す。
         native_timeouts.update(IMPLEMENT_GUARD_TAKE_TIMEOUTS)
+        # S3I-C(#476)の比較も別のジョブ(implement-guard-compare・implement-guard-compare-universal)で流す。
+        native_timeouts.update(IMPLEMENT_GUARD_COMPARE_TIMEOUTS)
         # R4D-3(#485)の比較も別のジョブ(r4d3)で流す。
         native_timeouts.update(R4D3_TIMEOUTS)
         # R4H-1(#550)の比較も別のジョブ(r4h・r4h-universal)で流す。
@@ -418,9 +436,12 @@ def check_document(document):
         comparison_indices += [index for index, step in enumerate(steps) if isinstance(step, dict)
                                and native_build_command(step.get("run")) in IMPLEMENT_GUARD_TAKE_TIMEOUTS]
         comparison_indices += [index for index, step in enumerate(steps) if isinstance(step, dict)
+                               and native_build_command(step.get("run")) in IMPLEMENT_GUARD_COMPARE_TIMEOUTS]
+        comparison_indices += [index for index, step in enumerate(steps) if isinstance(step, dict)
                                and native_build_command(step.get("run")) in R4D3_TIMEOUTS]
         comparison_indices += [index for index, step in enumerate(steps) if isinstance(step, dict) and native_build_command(step.get("run")) == "r4d2"]
         comparison_indices += [index for index, step in enumerate(steps) if isinstance(step, dict) and native_build_command(step.get("run")) == "r4d2b"]
+        comparison_indices += [index for index, step in enumerate(steps) if isinstance(step, dict) and native_build_command(step.get("run")) == "r4d3b"]
         comparison_indices += [index for index, step in enumerate(steps) if isinstance(step, dict)
                                and native_build_command(step.get("run")) in R4H_TIMEOUTS]
         comparison_indices += [index for index, step in enumerate(steps) if isinstance(step, dict)

@@ -12,6 +12,7 @@
 `r4d3` も、Python 3.10 系(整数の桁の上限 4300)と root 以外の通常利用者での実行が必要です。Linux では、本物の `take` のための bash 4.0 以上と git 2.45 以上も必要です。欠ければ失敗にします。
 `r4d2` も、Python 3.10 系と root 以外の通常利用者での実行が必要です。
 `r4d2b` には、Python 3.10 系・root 以外の通常利用者・C コンパイラ `cc` が必要です。欠ければ失敗にします。
+`r4d3b` には、Python 3.10 系・root 以外の通常利用者・C コンパイラ `cc`・bash 4.0 以上・git 2.45 以上が必要です。Mac では GNU の `stat`・`find`・`grep` も必要です。欠ければ失敗にします。
 `r4a-rest`・`r4a-rest-universal` も、Python 3.10 系と root 以外の通常利用者での実行が必要です。
 `CARGO_TARGET_DIR` にはリポジトリの外のフォルダを指定してください。
 CIの`build.py`呼出しは、コマンド名を先に置き、その後にオプションを指定します。オプション先行形と`--`を先に置く形はCI定義の検査で拒否します。
@@ -27,6 +28,7 @@ python3 -B native/ci/build.py r4d1 --platform linux-x86_64
 python3 -B native/ci/build.py r4d3 --platform linux-x86_64
 python3 -B native/ci/build.py r4d2 --platform linux-x86_64
 python3 -B native/ci/build.py r4d2b --platform linux-x86_64
+python3 -B native/ci/build.py r4d3b --platform linux-x86_64
 ```
 
 - `prepare`: 実行中のPythonで`pip install -r requirements-dev.txt`を行い、Rust `1.99.1`・`rustfmt`・`clippy`・対象の標準ライブラリを用意します。
@@ -55,6 +57,8 @@ python3 -B native/ci/build.py r4d2b --platform linux-x86_64
   - `cargo test --locked -p dev-workflow-cli --test diagnostic_runtime -- --ignored --exact rust_matches_the_legacy_runtime_parts_on_every_input`
 - `r4d2b`: `build` の後の必須ジョブです(R4D-2b #541)。上限は 30 分です。次の比較のコマンドを `quality()` と同じ環境で 1 回流し、要約の行がちょうど 1 行で不一致 0 件なことを確かめます。
   - `cargo test --locked -p dev-workflow-cli --test diagnostic_supervise -- --r4d2b-compare`
+- `r4d3b`: `build` の後の必須ジョブです(R4D-3b #544)。上限は 60 分です。次の比較のコマンドを 1 回流し、要約の行がちょうど 1 行で不一致 0 件なことを確かめます。Mac では、先に brew で bash と GNU の道具を入れます。
+  - `cargo test --locked -p dev-workflow-cli --test diagnostic_private -- --r4d3b-compare`
 
 Linux で指定する名前は `linux-x86_64`・`linux-arm64` です。
 Mac は `macos-x86_64`・`macos-arm64` です。対象と同じ OS・CPU でビルドします。
@@ -346,6 +350,19 @@ attempt 1 は、build (macos-x86_64) の成果物の保存が GitHub 側の通�
 - `distribution` の `needs` には入れません。merge の前に、管理担当が `r4d2b` を含む全ジョブの成功を確かめます。
 - 件数と時間は [testing.md](../../docs/testing.md#r4d-2b-の子の監督と送出の比較) にあります。
 
+## R4D-3bの必須比較
+
+#544 の保護記録の結び付けと専用の管理領域の比較は、build の後の専用ジョブ `r4d3b` で流します。4 機種(Linux 2 種・Mac 2 種)で、`build.py r4d3b --platform <機械>` を流します。
+- 通常の `cargo test --locked` では、比較は流れません。`quality()` も比較を流しません。
+- 比較器は `check_diagnostic_private.py`、自己検査は `test_diagnostic_private.py`、検査用の Git は `r4d3b_git.c` です。比較器が、始めに自己検査を流し、`cc` で検査用の Git を組みます。
+- Mac では、`r4d3b()` が `brew install bash grep coreutils findutils` を行い、`s3d_ci.environment()` の `PATH` を使います。本物の `take` が、新しい bash と GNU の道具を使うためです。`git` の実体が、入れる前と違えば失敗にします。
+- `r4d3b()` は、`R4D-3b の比較: 入力 <件数> 件・不一致 0 件・<秒> 秒` の行がちょうど 1 行あることを確かめます。0 件・不一致・一部だけの実行・時間切れは、合格にしません。
+- 比較のコマンドの上限は 1,800 秒(`R4D3B_TIMEOUT`)、ジョブの上限は 60 分です。準備が 30 分以内に終われば、比較のコマンドの上限が先に効きます。
+- ジョブの上限を 60 分にしたのは、Intel の Mac で、brew が部品をソースから組むのに約 24 分かかり、30 分では比較が打ち切られたためです(Native run 51901933578)。
+- 比較器は、実 HOME の下に新しいフォルダを 1 つ作り、終わりに消します。
+- `distribution` の `needs` には入れません。merge の前に、管理担当が `r4d3b` を含む全ジョブの成功を確かめます。
+- 件数と時間は [testing.md](../../docs/testing.md#r4d-3b-の結び付けと専用の管理領域の比較) にあります。
+
 ## R4Gの必須比較と検査用実行物
 
 #479の3コマンド(pending-implementation・reviews-dir・implementation-git)は未登録・未配布です。契約と決定済みの差は #479 と `native/ci/r4g_fixtures/decided-differences.json` にあります。
@@ -549,6 +566,26 @@ python3 -B native/ci/build.py implement-guard-take-universal --platform macos-ar
 python3 -B native/ci/implement_guard_measure.py --check-take                                   # 旧版の故障と記録の測定の照らし
 python3 -B native/ci/implement_guard_measure.py --check-take-signals --rust-test-binary <単体テストの実行物>   # 旧版の信号の測定の照らし
 python3 -B native/ci/implement_guard_mutations.py --only t-digest                               # Rust のソースをわざと壊す確かめ(名前を 1 つずつ)
+```
+
+## S3I-Cの必須比較と検査専用入口
+
+- 比較器`check_implement_guard_compare.py`は、2つの必須ジョブ`implement-guard-compare`(`build`の後・4機種)と`implement-guard-compare-universal`(`combine`の後・Mac2機種)で流します。`build`と`verify-universal`では流しません(2026-11-12 12:59の決定)。
+- #476の`config-check`と`compare`の照合は開発用で、未登録・未配布です。検査専用入口は、S3I-Aと同じ`implement_guard_contract`です。
+- S3I-C2(#579)は、同じ比較器と同じジョブに群を足します。
+
+比較はPython3.10系・root以外の利用者で行い、Cコンパイラ(`cc`)が要ります。[契約](../../docs/design.md#implement-guardのconfig-checkとcompareの照合s3i-c)と [実行手順・件数](../../docs/testing.md#s3i-cの比較)を参照してください。
+
+- `implement-guard-compare`: `build`のtarを受け取り、2本の`implement_guard_contract`が同じバイト列かを`cmp`で確かめてから、1本目で比較します。範囲はLinuxが`full`(`--require-strace`つき)、Macが`mac`です。
+- `implement-guard-compare-universal`: 署名と2種類のCPUを確かめてから、範囲`signed`で流します。Linuxの名前を渡すと失敗します。
+- 上限は、ジョブが60分と20分です。比較1回は3000秒と900秒(`build.py`の`IMPLEMENT_GUARD_COMPARE_TIMEOUT`・`IMPLEMENT_GUARD_COMPARE_UNIVERSAL_TIMEOUT`)で、ジョブの上限より先に効きます。手元の基準の容器の実測は、信号の件が24件のときに495秒です(2026-12-27。その後、48件に増やしました)。
+- `implement_guard_contract`は、`native-dist.tar`の5ファイルへ入りません。
+
+CIのジョブの手元での再現(リポジトリ直下):
+
+```sh
+python3 -B native/ci/build.py implement-guard-compare --platform linux-x86_64
+python3 -B native/ci/build.py implement-guard-compare-universal --platform macos-arm64
 ```
 
 ## R4A残り5本の必須比較と検査用実行物

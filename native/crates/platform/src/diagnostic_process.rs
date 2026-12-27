@@ -714,6 +714,13 @@ pub fn create_at(dir: BorrowedFd<'_>, name: &str) -> Result<OwnedFd, i32> {
         .map_err(number)
 }
 
+/// `os.open(path, O_WRONLY|O_CREAT|O_EXCL|O_NOFOLLOW, 0o600)`(Python は `O_CLOEXEC` を足す)。R4D-3b(#544)が、
+/// 専用の管理領域のファイルを作るために使う。
+pub fn create_new(path: &[u8]) -> Result<OwnedFd, i32> {
+    let flags = OFlags::WRONLY | OFlags::CREATE | OFlags::EXCL | OFlags::NOFOLLOW | OFlags::CLOEXEC;
+    rustix::io::retry_on_intr(|| rfs::open(path, flags, Mode::RUSR | Mode::WUSR)).map_err(number)
+}
+
 /// `os.lseek(fd, 0, 0)`。
 pub fn rewind(fd: BorrowedFd<'_>) -> Result<(), i32> {
     rfs::seek(fd, rfs::SeekFrom::Start(0))
@@ -804,6 +811,33 @@ mod tests {
         fn drop(&mut self) {
             let _ = std::fs::remove_dir_all(&self.0);
         }
+    }
+
+    #[test]
+    fn new_files_are_private_and_never_replace_or_follow() {
+        let folder = Folder::new("create-new");
+        let at = |name: &str| folder.0.join(name).into_os_string().into_encoded_bytes();
+        let file = create_new(&at("new")).unwrap();
+        assert_eq!(write(file.as_fd(), b"ok"), Ok(2));
+        // 書くためだけに開く。
+        assert_eq!(read(file.as_fd(), &mut [0; 2]), Err(libc::EBADF));
+        assert!(
+            rustix::io::fcntl_getfd(&file)
+                .unwrap()
+                .contains(rustix::io::FdFlags::CLOEXEC)
+        );
+        let info = std::fs::symlink_metadata(folder.0.join("new")).unwrap();
+        // umask が利用者の読み書きを落としていなければ 0600 になる。
+        assert_eq!(info.permissions().mode() & 0o7777, 0o600);
+        folder.file("old", b"old", 0o644);
+        std::os::unix::fs::symlink("old", folder.0.join("link")).unwrap();
+        std::os::unix::fs::symlink("missing", folder.0.join("dangling")).unwrap();
+        for name in ["new", "old", "link", "dangling"] {
+            assert_eq!(create_new(&at(name)).unwrap_err(), libc::EEXIST, "{name}");
+        }
+        assert!(!folder.0.join("missing").exists());
+        assert_eq!(std::fs::read(folder.0.join("old")).unwrap(), b"old");
+        assert_eq!(create_new(&at("none/new")).unwrap_err(), libc::ENOENT);
     }
 
     #[test]

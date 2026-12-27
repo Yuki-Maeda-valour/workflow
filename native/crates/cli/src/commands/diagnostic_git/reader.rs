@@ -68,6 +68,12 @@ impl Dir {
         self.0.as_fd()
     }
 
+    /// 開いたフォルダの (dev, ino)(旧版の呼出元の `os.fstat(fd)`。EINTR で呼び直す)。
+    pub fn identity(&self) -> Result<(i64, u64), ReaderError> {
+        let info = retry(|| Ok(os::fstat(self.as_fd())?))?;
+        Ok((info.dev, info.ino))
+    }
+
     /// 閉じて、閉じる失敗を OS の失敗として返す(旧版の呼出元の `os.close(fd)`)。
     pub fn close(self) -> Result<(), ReaderError> {
         Ok(os::close(self.0)?)

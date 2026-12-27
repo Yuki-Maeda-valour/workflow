@@ -709,7 +709,7 @@ fn random_name() -> [u8; 8] {
 // ---------------------------------------------------------------- パス
 
 /// `os.path.join(a, b)`(2 つの引数)。
-fn join(a: &[u8], b: &[u8]) -> Vec<u8> {
+pub(super) fn join(a: &[u8], b: &[u8]) -> Vec<u8> {
     if b.starts_with(b"/") {
         return b.to_vec();
     }
@@ -723,7 +723,7 @@ fn join(a: &[u8], b: &[u8]) -> Vec<u8> {
 
 /// `os.path.realpath(path)`(strict でない)。手順は R4R の `restore_taskmd/realpath.rs` と同じ。
 /// `readlink` の失敗と、相対パスのときの作業場所の失敗は、外へ出る。
-fn realpath(reader: &mut Reader, name: &[u8]) -> Result<Vec<u8>, ReaderError> {
+pub(super) fn realpath(reader: &mut Reader, name: &[u8]) -> Result<Vec<u8>, ReaderError> {
     let (resolved, _) = resolve(Vec::new(), name, &mut HashMap::new(), 1)?;
     reader.abspath(&resolved)
 }
@@ -800,7 +800,7 @@ fn resolve(
 }
 
 /// `os.path.commonpath((path, root)) == root`。どちらも `realpath` の結果。同じ場所か、その下なら真。
-fn is_within(path: &[u8], root: &[u8]) -> bool {
+pub(super) fn is_within(path: &[u8], root: &[u8]) -> bool {
     let parts = |value: &[u8]| -> Vec<Vec<u8>> {
         value
             .split(|byte| *byte == b'/')

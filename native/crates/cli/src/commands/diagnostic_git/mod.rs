@@ -5,13 +5,16 @@
 //!
 //! R4D-3 の範囲は `state`(保護記録の形式の検査)・`paths`(実名と REV の検査)・`private`(参照の名前・中身・解決)である。
 //! ファイルの読み書きも Git の起動もしない(子の起動と参照の解決の結果は trait で受け取る)。
-//! 検査は `tests/diagnostic_state.rs` が `#[path]` で読み込む。結び付け・専用の管理領域・子の起動の本物の実装は R4D-3b(#544)。
+//! 検査は `tests/diagnostic_state.rs` が `#[path]` で読み込む。結び付け・専用の管理領域・子の起動の本物の実装は、同じファイルに R4D-3b(#544)が足した。
 //!
 //! R4D-2 の範囲は `json`(厳密な JSON・base64・確認用の値・応答の符号化)と `reader`(上限付きの読み取り)である。
 //! 旧版との比較は `tests/diagnostic_runtime.rs` が `#[path]` で読み込む。
 //!
 //! R4D-2b の範囲は `runtime`(子の監督・一時フォルダと道具の確かめ・後始末・応答の送出)と `output`(書く役の子の本体)である。
 //! OS の操作は `platform::diagnostic_process` に置く。旧版との比較は `tests/diagnostic_supervise.rs` が `#[path]` で読み込む。
+//!
+//! R4D-3b の範囲は `state` の `State`(保護記録と実物の結び付け)と、`private` の `Private`(専用の管理領域・そこだけを読ませる
+//! Git の起動・参照と `HEAD` と object の名前の読み取り)である。旧版との比較は `tests/diagnostic_private.rs` が `#[path]` で読み込む。
 
 pub mod budget;
 pub mod reftable;

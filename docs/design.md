@@ -1712,7 +1712,7 @@ APIは [native/README.md](../native/README.md#markdown-の表の-xlsx-出力r4e)
 
 #481 で、診断 9 本(`diagnostic-*.py`)の Rust 移植(R4D)の 1 つ目の単位を、開発用ソースへ実装した。
 製品のコマンドへは登録しない。配布も変えない。呼出元は無い。
-(#481 の時点の記述。#485 の後は、R4D-3 の `state`・`paths`・`private` が `Failure` を、`state`・`private` が予算を使う。製品の呼出元は無い。`read_stack` は R4D-3b #544 で使う。)
+(#481 の時点の記述。#485 の後は、R4D-3 の `state`・`paths`・`private` が `Failure` を、`state`・`private` が予算を使う。製品の呼出元は無い。`read_stack` は R4D-3b #544 で使う([R4D-3b の節](#保護記録の結び付けと専用の管理領域r4d-3b))。)
 reftable は、Git が参照(ブランチ名などと、その指す先)を表の形のファイルに保存する形式である。
 table は reftable の 1 つのファイル、stack は `tables.list` に並んだ table を古い順に重ねた全体である。
 section は table の中の、種類ごとのまとまり(参照・object・log など)、block は section の中の 1 つの区切り、varint は長さが変わる整数の書き方、header と footer は table の頭と末尾の管理情報、CRC は誤りを見つけるための検査値である。
@@ -1804,7 +1804,7 @@ UTF-8 でない参照名の入力も別に数える。比較の自己検査と�
 ### 保護記録の形式の検査と参照の解決(R4D-3)
 
 #485 で、診断 9 本の Rust 移植(R4D)の 3 つ目の単位の前半を、開発用ソースへ実装した。
-製品のコマンドへは登録しない。配布・`plugins/` の下・版・`CHANGELOG.md` は変えない。呼出元は無い(後半の R4D-3b #544 がつなぐ)。
+製品のコマンドへは登録しない。配布・`plugins/` の下・版・`CHANGELOG.md` は変えない。呼出元は、後半の R4D-3b #544 の部品だけである([R4D-3b の節](#保護記録の結び付けと専用の管理領域r4d-3b))。
 
 言葉。
 - 保護記録は、旧 `implement-guard.sh` の `take` が作る記録のフォルダ(`guard-*`)である。中に `manifest.tsv` と `snapshot/` がある。
@@ -1883,7 +1883,7 @@ hp-pc(Linux x86_64)で 2026-11-27 に流した比較では、旧版との差は�
 
 ### 診断の JSON と上限付きの読み取り(R4D-2)
 
-#484 で、R4D の 2 つ目の単位を、開発用ソースへ実装した。製品のコマンドへは登録しない。配布も変えない。呼出元は無い(R4D-3 以降で使う)。
+#484 で、R4D の 2 つ目の単位を、開発用ソースへ実装した。製品のコマンドへは登録しない。配布も変えない。製品の呼出元は無い。`Reader` は R4D-2b #541 の `Runtime` が、`Reader` と `json` は R4D-3b #544 の `State` と `Private` が使う([R4D-3b の節](#保護記録の結び付けと専用の管理領域r4d-3b))。
 対象は `diagnostic-runtime.py` の :29-70(JSON・base64・確認用の値)・:89-209(`Reader`)・:338-343(`response_bytes`)である。
 `Runtime` の残りと `diagnostic-output.py` は R4D-2b(#541)で開発用ソースへ移した(未登録・未配布。[R4D-2b の節](#診断の子の監督と応答の送出r4d-2b))。R4D-2 の部品は子のプロセスも信号も使わず、外部コマンドも起動しない(2026-11-11 23:19 の決定)。
 
@@ -1987,7 +1987,7 @@ hp-pc(Linux x86_64)で 2026-11-27 に流した比較では、旧版との差は�
 ### 診断の子の監督と応答の送出(R4D-2b)
 
 [Issue #541](https://github.com/Yuki-Maeda-valour/workflow/issues/541) で、旧 `diagnostic-runtime.py` の `Runtime`(:212-337・:344-382)と `diagnostic-output.py` と同じ動きをする部品を、開発用ソースへ実装した。
-製品のコマンドへは登録しない。配布も変えない。呼出元は無い(R4D-3b #544 と R4D-5 #487 で使う)。
+製品のコマンドへは登録しない。配布も変えない。呼出元は、R4D-3b #544 の部品だけである([R4D-3b の節](#保護記録の結び付けと専用の管理領域r4d-3b))。R4D-5 #487 でも使う。
 
 - 監督は、直接の子を起動し、期限と量の上限を見ながら読み書きし、止めて終了状態を受け取ることである。
 - 回収は、終わった子の終了状態を `waitpid` で受け取ることである。
@@ -2056,6 +2056,92 @@ reap: 終わりを確かめる → TERM → 最大 5 秒 → KILL → 最初の�
 
 旧版と Rust を、1 つの条件ごとに別のプロセスで動かして比べる。比較器は `native/ci/check_diagnostic_supervise.py` である。
 条件は 12 組である。件数・前提・流し方は [testing.md](testing.md#r4d-2b-の子の監督と送出の比較)、API は [native/README.md](../native/README.md#診断の子の監督と応答の送出r4d-2b) に記す。
+
+### 保護記録の結び付けと専用の管理領域(R4D-3b)
+
+[Issue #544](https://github.com/Yuki-Maeda-valour/workflow/issues/544) で、旧 `diagnostic-state.py` の `State` の残り(:46-66・:101-104・:139-193)と、旧 `diagnostic-private.py` の `Private` の残り(:20-118・:134-142・:174-195・:196-205)と同じ動きをする部品を、開発用ソースへ実装した。
+製品のコマンドへは登録しない。配布・`plugins/` の下・版・`CHANGELOG.md` は変えない。呼出元は無い(R4D-4 #486 と R4D-5 #487 で使う)。
+
+- 結び付けは、保護記録に書かれた作業場所・Git の管理フォルダ・その番号が、今の実物と同じかを確かめることである。
+- 論理名は、保護記録に書かれた、リンクを解く前のパスである。実パスは、リンクを解いた後のパスである。
+- 専用の管理領域は、診断が一時フォルダに作る、要る管理データだけのコピーである。元の Git の設定を読ませずに Git を起動するために使う。
+- object の置き場は、Git の object を持つ `objects` フォルダである。`alternates` は、ほかの置き場のパスを並べたファイルである。
+- `gd` は選んだ作業ツリーの Git の管理フォルダ、`common` は作業ツリーどうしで共有する管理フォルダ、`wt` は作業ツリーの根である。
+
+```text
+保護記録 ─ State::new ─ 2 つの確認用の値 → 形式 → 実物との照合(origins)→ 作業場所の位置(management)
+                          │
+                          └ context ─ Private::new ─ <一時フォルダ>/context-<番号>/
+                                        ├ gitdir/    HEAD・index・sharedindex.*・refs・reftable
+                                        ├ common/    refs・reftable・packed-refs・shallow・logs/refs/stash・config
+                                        │   └ objects/info/alternates → 元の object の置き場(読むだけ)
+                                        ├ worktree/  空(Git の作業場所)
+                                        └ home/      空
+              Private ─ refs・head・oid・git ─ Git を起動(環境は決めた 17 個だけ)
+              終わりに State::origins をもう一度呼ぶ
+```
+
+#### 維持する性質
+
+- 旧版と同じ順で処理する。予算を確かめる位置・足す量・失敗の種類と理由と終了値を 1 対 1 で合わせる。
+- 確認用の値の照合は、形式の検査より先に行う。
+- `origins` は、使用中の context の `wt`・`gd`・`common` を実パスに置き換える。2 回目は、置き換えた後のパスで引く。
+- `config` には決まった中身だけを書く。元の設定(`.git/config`・全体・システム)は Git に読ませない。
+- 元のパスを Git に渡すのは、`alternates` の中身だけである。Git が書く object は、専用の管理領域の `objects` へ置かせる。
+- `alternates` には、たどった順に書き、元の `objects` を最後に書く。
+- 元の作業ツリー・`.git`・保護記録へ書き込まない。
+  - 例外は 1 つだけある。sparse index(一部のフォルダをまとめて記録する index)を Git が展開するとき、在る object のファイルの mtime・ctime が新しくなる。中身・権限・ファイルの数は変わらない。
+- `write` が作る途中のフォルダは、0777 から umask を引いた権限になる。葉のフォルダだけを 0700 にする(旧版の `os.makedirs` と同じ)。
+- `refs` は、成功した結果だけを保持する。失敗の後の呼出しは、初めから読み直す。
+- 失敗しても、作りかけの専用の管理領域を片付けない。片付けるのは `Runtime::cleanup` である。
+
+#### 旧版の順の決め方
+
+- 旧版は、照合する論理名を Python の `set` に入れる。確かめる順は実行ごとに変わる。
+  - 最後まで通れば、結果は順に依らない。途中で止まると、量と `Reader` の記録と時計の回数が変わる。
+- Rust は bytes の順に確かめる。旧版が取りうる順の 1 つなので、旧版との差は増えない。
+
+#### 予算の受け渡し
+
+- R4D-3 の trait は予算を別の引数で受ける。`Runtime::process` は自分の中の予算を使う。どちらも変えていない。
+- `Private` は、`Runtime` の予算を取り出して渡し、子を起動する間だけ `Runtime` へ戻す。失敗のときも戻す。停止の印は共有の値なので、入れ替えても信号が届く。
+- 引数を変換できないときは、予算を確かめてから `UnicodeError` に当たる失敗を返す。変換できたときは、`Runtime::process` の始めの確かめだけにする。
+
+#### 失敗の種類
+
+| 旧版 | Rust(`state::Error`) |
+|---|---|
+| `Failure`(理由と終了値) | `Failure` |
+| `OSError` | `Os(errno)` |
+| `ValueError`(NUL を含むパスと引数・長い数字) | `Value` |
+| `UnicodeError` | `Unicode` |
+
+#### 当てた決定
+
+| 決定 | この単位での当て方 |
+|---|---|
+| 2026-11-11 22:24(文字コード) | パス・引数・環境は生のバイトのまま扱う |
+| 2026-11-11 22:31(実行環境) | 子の環境は値の集合を比べ、並びは比べない。時間の上限は、差し込んだ時計で比べる |
+| 2026-11-11 23:19(外部コマンド) | 起動するのは `git` だけにする。引数・環境・作業場所・標準入力は旧版と同じにする。ファイルのコピーは Rust の中で行う |
+| 2026-11-12 00:28・00:42(故障) | 記憶域の不足と、処理系の資源の上限で決まる境目は比べない。書き込みの故障(EFBIG)は旧版に合わせる |
+| 2026-11-12 02:41(Mac の環境変数) | 旧 Python が Mac で子の環境へ足す `__CF_USER_TEXT_ENCODING` だけを、比較から外す |
+| 2026-11-12 08:55(`LC_CTYPE`) | 子の環境は全部を指定する。`LC_CTYPE` が子に届かないことを比べる |
+| 2026-11-12 12:59(CI の時間) | 比較は `build` に入れず、専用の必須ジョブ `r4d3b` で流す |
+
+- 上の決定のほかに、旧版との差は見つかっていない(hp-pc・Linux x86_64 と、CI の Mac 2 機種)。
+- リンクと分かった直後の `readlink` の失敗は比べていない(未確認)。番号を保ったまま失敗させる方法が無いためである。Rust は旧版の `OSError` と同じく `Os` を返す。
+
+#### OS の部品と unsafe
+
+- `crates/platform/src/diagnostic_process.rs` に、新しいファイルを 0600 で作る関数(`create_new`)を足した。在るファイルとリンクは、上書きも辿りもせずに失敗する。
+- 新しい `unsafe` は足していない。
+- 製品の経路に、故障や時計を差し込む口は無い。
+
+#### 比較
+
+旧版と Rust を、同じ場所の同じ材料に順に当てて比べる。比較器は `native/ci/check_diagnostic_private.py` である。
+保護記録は、条件ごとに本物の `take` で作る。Git の起動は、起動された時の状態を記録する検査用の Git で比べる。
+条件は 10 組である。件数・前提・流し方は [testing.md](testing.md#r4d-3b-の結び付けと専用の管理領域の比較)、API は [native/README.md](../native/README.md#保護記録の結び付けと専用の管理領域r4d-3b) に記す。
 
 ### 保護記録の探索・reviewsの配置・内蔵のGit読取り(R4G)
 
@@ -2176,10 +2262,10 @@ APIは [native/README.md](../native/README.md#保護記録の探索reviewsの配
 
 [Issue #474](https://github.com/Yuki-Maeda-valour/workflow/issues/474)で、`plugins/dev-workflow/skills/do-task/scripts/implement-guard.sh`(以下「旧版」。sha256 `b958cc12b60c26364d3eff11d9f31a98b532363d9556221f7e58b8d2a50a6981`)のうち、Gitを呼ばない部分を開発用Rustソースへ移した(commit `c4ded694`)。
 開発中で、配る実行物に入っていない。製品CLIの登録表・help・既存の呼出元(do-task の SKILL.md と references・`implement-agent.sh`・`diagnostic-state.py`)は変えていない。
-`take` の本体は S3I-B #475 で移した([次の節](#implement-guardのtakes3i-b))。残りは、`config-check`・`compare` の本体(S3I-C #476)である。
+`take` の本体は S3I-B #475 で移した([次の節](#implement-guardのtakes3i-b))。`config-check` の全部と、`compare` のGitを呼ぶ前の照合は、S3I-C #476 で移した([S3I-Cの節](#implement-guardのconfig-checkとcompareの照合s3i-c))。残りは、`compare` の取り直しと判定(S3I-C2 #579)である。
 
 - 移したのは、`taskmd-diff`・`restore-taskmd`・`cleanup` の3つのサブコマンドと、全6サブコマンドの使い方・引数の検査・保護領域の確かめ・記録の読み取りである。
-- 検査専用入口 `implement_guard_contract`(cargoのexample)だけが呼ぶ。記録の読み取りまで通った `config-check`・`compare` は、境界の印(stderr の `ERROR [s3i-a-boundary] <サブコマンド> の本体は S3I-B・S3I-C で移す` の1行と終了値99)で止める。99は旧版のどの終わり方にも無い(単体テストが旧版のバイト列で確かめる)。
+- 検査専用入口 `implement_guard_contract`(cargoのexample)だけが呼ぶ。照合まで同じだった `compare` は、境界の印(終了値99。[S3I-Cの節](#implement-guardのconfig-checkとcompareの照合s3i-c))で止める。99は旧版のどの終わり方にも無い(単体テストが旧版のバイト列で確かめる)。
 - S3I-Aの部分では、Rustは道具を起動しない。起動するのは、本文の復元のGNU `cp` だけである(2026-11-11 23:19・2026-11-12 02:54の決定)。旧版が起動する `stat`・`sha256sum`・`realpath`・`cmp`・`sed`・`rm`・`find`・`grep`・`mktemp` などの結果と、旧版の地点で出る道具の文(`LC_ALL=C` の英語)を、Rustが作る。
 
 #### 維持する契約
@@ -2266,7 +2352,7 @@ APIは [native/README.md](../native/README.md#implement-guardのgitを呼ばな�
 
 [Issue #475](https://github.com/Yuki-Maeda-valour/workflow/issues/475)で、`implement-guard.sh`(以下「旧版」。sha256はS3I-Aと同じ)の `take` の本体を開発用Rustソースへ移した。`take` は、実装を任せる前のリポジトリの状態を、保護領域に記録するサブコマンドである。
 開発中で未配布である。製品CLIの登録表・help・既存の呼出元・配布物・プラグインの版は変えていない。
-残りは、`config-check`・`compare` の本体(S3I-C #476)である。
+`config-check` の全部と、`compare` のGitを呼ぶ前の照合は、S3I-C #476 で移した([次の節](#implement-guardのconfig-checkとcompareの照合s3i-c))。
 
 - 検査専用入口は、S3I-Aと同じ `implement_guard_contract` である。
 - 記録のファイル・所属の印(どのリポジトリの記録かを示すファイル)・stdout・stderr・終了値を、旧版と同じにした。
@@ -2321,6 +2407,57 @@ Rust take ── git・退避の cp -a ────────────┘
 ```
 
 APIは [native/README.md](../native/README.md#implement-guardのtakes3i-b)、比較の手順と件数は [testing.md](testing.md#s3i-bの比較)に記す。
+
+### implement-guardのconfig-checkとcompareの照合(S3I-C)
+
+[Issue #476](https://github.com/Yuki-Maeda-valour/workflow/issues/476)で、`implement-guard.sh`(以下「旧版」。sha256はS3I-Aと同じ)の `config-check` の全部と、`compare` のGitを呼ぶ前の照合を開発用Rustソースへ移した。照合は、`take` の記録と今のhooks(Gitが自動で実行するスクリプト)・設定を比べることである。
+開発中で未配布である。製品CLIの登録表・help・既存の呼出元・配布物・プラグインの版は変えていない。
+残りは、`compare` の取り直し(5つの要素をもう一度記録すること)と判定(S3I-C2 #579)である。
+
+- 検査専用入口は、S3I-Aと同じ `implement_guard_contract` である。
+- `compare` は、照合が同じだったときだけ、境界の印(stderr の `ERROR [s3i-c-boundary] compare の取り直しと判定は S3I-C2 で移す` の1行と終了値99)で止まる。`RESULT=` は出さないので、比較が済んだとは読まれない。違いがあれば、旧版と同じ結果で終わる。
+- Rustが起動するのは、照合が同じと分かった後の、隔離したgitだけである。`cp` は起動しない。
+
+#### 維持する契約(S3I-C)
+
+- hooksか通常の設定が記録と違えば、**gitを1回も起動せずに止まる**(`GIT_SKIPPED=yes`)。変えられたhooksや設定を、gitに読ませないためである。
+  - `compare` は、設定の出典 → hooksと設定のファイルの順に照らす。どちらも同じだったときだけ、隔離したgitで使用先(下のリポジトリなど)を確かめる。
+  - 使用先の確かめで違えば、gitを起動する前なら `GIT_SKIPPED=yes`、起動した後なら `GIT_SKIPPED=no` を出す。
+  - `config-check` はhooksを見ない(旧版のとおり)。
+- 設定の出典の照合で許す違いは、旧版と同じ2つだけである。中身が同じファイルの置き換えと、無かった設定ファイルの途中のフォルダが後からできることである。フォルダの番号・リンク先・種類・中身の違いは許さない。
+- 終了値・理由・`CHANGE=` の行の並びを、旧版と同じにする。記録が不正な形のときの文と終了値も合わせる。
+- 作業用のフォルダ `.work-*` を消せないときは、終了値1で終わる。`taskmd-diff` も、この単位で旧版に合わせた。
+- `SIGCHLD`(子の終わりを知らせる信号)を無視した起動でも、2つのコマンドは旧版と同じに動く。`take` には差が残っていて、#580 で直す。
+
+#### 認めた差と、比較の前提の外(S3I-C)
+
+- 新しく認めた差は無い。信号の競り合いは、2026-11-12 06:58の決定のとおりに比べる。[S3I-Aで当てた決定](#当てた決定と認めた差)と、[S3I-Bで認めた差](#認めた差と比較の前提の外s3i-b)のうち、この2つのコマンドに当たるものだけを当てた。当てた決定は次の表である(日時は日本時間)。
+
+| 事柄 | 決定 | この単位での扱い |
+|---|---|---|
+| 出力の故障 | 2026-11-12 00:28・08:55 | S3I-Aと同じ。stdoutとstderrの書き出しの失敗を旧版と比べる |
+| 起動時の表示と `ERR` の行番号 | 2026-11-12 08:55・09:58 | S3I-Aと同じ。2つのコマンドの行番号を場所の表に足した |
+| 外部の道具 | 2026-11-11 23:19 | Rustが起動するのはgitだけ。旧版の `cp -L`・`stat`・`find`・`sort`・`cmp`・`cat`・`mktemp`・`rm`・sha256の道具は起動しない |
+| Rustだけが読む中間の物 | 2026-11-12 00:35 | `fsmeta.*`・`hooks.list`・`config-plan-record` はメモリに持つ。その書き込みの故障の差を認める。gitが読む・書く物はディスクに置く |
+| 子の環境 | 2026-11-11 22:31、2026-11-12 02:41・06:58・14:24 | S3I-Bと同じ。変数の名前の一覧を、件数とsha256で比較器に固定した |
+| 信号 | 2026-11-11 22:31、2026-11-12 06:58 | 両方が起動するgitの地点は旧版と直接比べる。旧版だけが起動する道具の地点は、旧版を測った固定期待と比べる |
+| `.work-*` を消せないときの終了値1 | 差ではない | 旧版と同じにした。`taskmd-diff` も直した |
+
+- 旧selftestのRust流しで許すFAILは、S3I-Bと同じM23・M24の6行だけである。旧版の本文を書き換えたコピーを流す確かめなので、書き換えがRustに効かない。
+
+#### 未確認の条件(S3I-C)
+
+- 署名した後の実行物の、CIでの比較。
+- Apple版のgitが追加で読むsystem設定の照合。CIのMacの標準のgitは2.39.5で、`take` がその手前で止まるためである。
+- CIのジョブ `implement-guard-compare`・`implement-guard-compare-universal` の、全部のジョブを流したときの時間。
+
+```text
+take の記録 ─ 設定の出典の照合 ─ hooks の照合(compare だけ)─ 隔離した git で使用先の確かめ ─ config-check: CONFIG=same
+                  │ 違う               │ 違う                      │ 違う                    └ compare: 境界の印(99)
+                  └ git 0 回で終了 33   └ git 0 回で終了 33          └ 終了 33(git の起動前なら GIT_SKIPPED=yes・起動後なら no)
+```
+
+APIは [native/README.md](../native/README.md#implement-guardのconfig-checkとcompareの照合s3i-c)、比較の手順と件数は [testing.md](testing.md#s3i-cの比較)に記す。
 
 ### diff-snapshotの全モード(S3D)
 

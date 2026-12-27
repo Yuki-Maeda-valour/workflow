@@ -93,6 +93,11 @@ R4D2B_TIMEOUT = 1800
 R4D2B_JOIN_TIMEOUT = 10
 R4D2B_PREFIX = "R4D-2b の比較: "
 R4D2B_SUMMARY = re.compile(r"R4D-2b の比較: 入力 [1-9][0-9]* 件・不一致 0 件・[0-9]+(\.[0-9]+)? 秒")
+# R4D-3b の比較(build の後の専用ジョブ r4d3b)。harness = false のテストなので、合格は比較器の要約の行で確かめる。
+R4D3B_TIMEOUT = 1800
+R4D3B_JOIN_TIMEOUT = 10
+R4D3B_PREFIX = "R4D-3b の比較: "
+R4D3B_SUMMARY = re.compile(r"R4D-3b の比較: 入力 [1-9][0-9]* 件・不一致 0 件・[0-9]+(\.[0-9]+)? 秒")
 
 
 # R4G の専用比較(check_r4g.py)の1回の上限。手元の Linux x86_64 で約11分、CI の機械では長くなる。
@@ -238,6 +243,40 @@ def r4d2b(name, work):
             env=env, timeout=R4D2B_TIMEOUT, join_timeout=R4D2B_JOIN_TIMEOUT, cwd=ROOT / "native",
         )
     check_r4d2b_output(output)
+
+
+def check_r4d3b_output(output):
+    summary = [line for line in output.split("\n") if line.startswith(R4D3B_PREFIX)]
+    if len(summary) != 1 or not R4D3B_SUMMARY.fullmatch(summary[0]):
+        raise ValueError("R4D-3b の比較の要約の行が、不一致 0 件のちょうど 1 行ではありません")
+
+
+def prepare_r4d3b(name, work):
+    """本物の take に要る道具を用意し、使う PATH を返す。Mac は brew の bash と GNU の道具(Git の実体は変えない)。"""
+    if name.startswith("macos-"):
+        before = shutil.which("git")
+        if before is None:
+            raise ValueError("Git がありません")
+        before = os.path.realpath(before)
+        run(["brew", "install", "bash", "grep", "coreutils", "findutils"])
+        # s3d_ci.environment は、PATH を足す前後の Git しか確かめない。
+        if os.path.realpath(shutil.which("git") or "") != before:
+            raise ValueError("必要な道具の準備が Git の実体を変えました")
+    return s3d_ci.environment(work)["PATH"]
+
+
+def r4d3b(name, work):
+    """R4D-3b の旧版との比較を、quality() と同じ環境と GNU の道具の PATH で 1 回流し、要約の行を確かめる。"""
+    target_config(name)
+    path = prepare_r4d3b(name, work)
+    with tempfile.TemporaryDirectory(prefix="r4d3b-", dir=work) as temporary:
+        env = dict(build_environment(Path(temporary), name), PATH=path)
+        output = stream_command(
+            ["cargo", "test", "--locked", "-p", "dev-workflow-cli", "--test", "diagnostic_private",
+             "--", "--r4d3b-compare"],
+            env=env, timeout=R4D3B_TIMEOUT, join_timeout=R4D3B_JOIN_TIMEOUT, cwd=ROOT / "native",
+        )
+    check_r4d3b_output(output)
 
 
 def workspace():
@@ -1191,6 +1230,44 @@ def implement_guard_take_universal(name, downloads, work):
     implement_guard_take_probe(fixture, "signed")
 
 
+# S3I-C(#476)の config-check と compare の比較も、別のジョブ(implement-guard-compare・
+# implement-guard-compare-universal)で流す。Linux は範囲 full で strace の確かめを必須にし、Mac は範囲 mac で流す。
+IMPLEMENT_GUARD_COMPARE_UNIVERSAL_PLATFORMS = ("macos-x86_64", "macos-arm64")
+# 比較 1 回の上限(秒)。ジョブの上限(60 分と 20 分)より先に効く。
+IMPLEMENT_GUARD_COMPARE_TIMEOUT = 3000
+IMPLEMENT_GUARD_COMPARE_UNIVERSAL_TIMEOUT = 900
+
+
+def implement_guard_compare_probe(fixture, scope, require_strace=False):
+    """check_implement_guard_compare.py の比較を必須で流す。結果の行は CI の記録に残る。"""
+    args = [sys.executable, "-B", ROOT / "native/ci/check_implement_guard_compare.py", "--fixture", fixture, "--scope", scope]
+    if require_strace:
+        args.append("--require-strace")
+    run(args, timeout=IMPLEMENT_GUARD_COMPARE_UNIVERSAL_TIMEOUT if scope == "signed" else IMPLEMENT_GUARD_COMPARE_TIMEOUT)
+
+
+def implement_guard_compare(name, downloads, work):
+    """build の tar を受け取り、2 本が同じことを確かめてから、1 本目の implement_guard_contract で config-check と compare を比較する。"""
+    target_config(name)
+    folder, _ = extract_build(name, downloads, work)
+    same_builds(folder, "implement_guard_contract")
+    linux = name.startswith("linux-")
+    implement_guard_compare_probe(folder / "1" / "implement_guard_contract", "full" if linux else "mac", require_strace=linux)
+
+
+def implement_guard_compare_universal(name, downloads, work):
+    """署名後の Mac の tar を受け取り、署名と CPU を確かめてから、範囲 signed で config-check と compare を比較する。"""
+    if name not in IMPLEMENT_GUARD_COMPARE_UNIVERSAL_PLATFORMS:
+        raise ValueError("implement-guard-compare-universal は Mac の 2 機種で実行してください")
+    target_config(name)
+    folder, _ = extract_universal(downloads, work)
+    fixture = folder / "implement_guard_contract"
+    run(["codesign", "--verify", "--strict", "--verbose=2", fixture])
+    if sorted(run(["lipo", "-archs", fixture], capture=True).split()) != ["arm64", "x86_64"]:
+        raise ValueError("Mac の最終ファイルの CPU が違います")
+    implement_guard_compare_probe(fixture, "signed")
+
+
 # R4X-1(#545)の比較も、build と verify-universal の時間の枠に入らないので、別のジョブで流す。
 IMPLEMENT_AGENT_UNIVERSAL_PLATFORMS = ("macos-x86_64", "macos-arm64")
 # 比較器が Linux の範囲 full で使う道具: 日本語の包み(bash・coreutils・libc の翻訳ファイル)と strace と、時刻帯のデータ
@@ -1568,7 +1645,7 @@ def r4n_universal(name, downloads, work):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=("prepare", "build", "reproduce", "combine", "verify-universal", "package", "test", "r4u", "r4d1", "r4e", "r4e-universal", "implement-guard", "implement-guard-universal", "r4g", "r4g-universal", "s3d", "s3d-universal", "r4a-rest", "r4a-rest-universal", "r4c", "r4c-universal", "s2e", "s2e-universal", "r4d3", "r4d2", "r4d2b", "r4h", "r4h-universal", "d2", "d2-universal", "implement-agent", "implement-agent-universal", "r4j", "implement-guard-take", "implement-guard-take-universal", "r4q", "r4n", "r4n-universal", "r4l", "r4l-universal"))
+    parser.add_argument("command", choices=("prepare", "build", "reproduce", "combine", "verify-universal", "package", "test", "r4u", "r4d1", "r4e", "r4e-universal", "implement-guard", "implement-guard-universal", "r4g", "r4g-universal", "s3d", "s3d-universal", "r4a-rest", "r4a-rest-universal", "r4c", "r4c-universal", "s2e", "s2e-universal", "r4d3", "r4d2", "r4d2b", "r4d3b", "r4h", "r4h-universal", "d2", "d2-universal", "implement-agent", "implement-agent-universal", "r4j", "implement-guard-take", "implement-guard-take-universal", "r4q", "r4n", "r4n-universal", "r4l", "r4l-universal", "implement-guard-compare", "implement-guard-compare-universal"))
     parser.add_argument("--platform", choices=TARGETS)
     parser.add_argument("--downloads", type=Path)
     args = parser.parse_args()
@@ -1577,7 +1654,7 @@ def main():
             suite = unittest.defaultTestLoader.discover(str(ROOT / "native/ci/scripts"), pattern="test_native_ci.py")
             suite.addTests(unittest.defaultTestLoader.discover(str(ROOT / "native/ci/scripts"), pattern="test_s3d_ci.py"))
             return 0 if unittest.TextTestRunner(verbosity=2).run(suite).wasSuccessful() else 1
-        if args.command in ("prepare", "build", "reproduce", "r4u", "r4d1", "r4e", "r4e-universal", "implement-guard", "implement-guard-universal", "r4g", "r4g-universal", "r4a-rest", "r4a-rest-universal", "r4c", "r4c-universal", "s2e", "s2e-universal", "r4d3", "r4d2", "r4d2b", "implement-agent", "implement-agent-universal", "r4j", "implement-guard-take", "implement-guard-take-universal", "r4q", "r4l", "r4l-universal") and not args.platform:
+        if args.command in ("prepare", "build", "reproduce", "r4u", "r4d1", "r4e", "r4e-universal", "implement-guard", "implement-guard-universal", "r4g", "r4g-universal", "r4a-rest", "r4a-rest-universal", "r4c", "r4c-universal", "s2e", "s2e-universal", "r4d3", "r4d2", "r4d2b", "r4d3b", "implement-agent", "implement-agent-universal", "r4j", "implement-guard-take", "implement-guard-take-universal", "r4q", "r4l", "r4l-universal") and not args.platform:
             parser.error("--platform が必要です")
         if args.command in ("d2", "d2-universal") and not args.platform:
             parser.error("--platform が必要です")
@@ -1586,6 +1663,8 @@ def main():
         if args.command in ("r4h", "r4h-universal") and not args.platform:
             parser.error("--platform が必要です")
         if args.command in ("r4n", "r4n-universal") and not args.platform:
+            parser.error("--platform が必要です")
+        if args.command in ("implement-guard-compare", "implement-guard-compare-universal") and not args.platform:
             parser.error("--platform が必要です")
         if args.command == "prepare":
             prepare(args.platform)
@@ -1623,6 +1702,8 @@ def main():
             r4d2(args.platform, work)
         elif args.command == "r4d2b":
             r4d2b(args.platform, work)
+        elif args.command == "r4d3b":
+            r4d3b(args.platform, work)
         elif args.command == "r4e":
             r4e(args.platform, downloads, work)
         elif args.command == "r4e-universal":
@@ -1651,6 +1732,10 @@ def main():
             implement_guard_take(args.platform, downloads, work)
         elif args.command == "implement-guard-take-universal":
             implement_guard_take_universal(args.platform, downloads, work)
+        elif args.command == "implement-guard-compare":
+            implement_guard_compare(args.platform, downloads, work)
+        elif args.command == "implement-guard-compare-universal":
+            implement_guard_compare_universal(args.platform, downloads, work)
         elif args.command == "r4d3":
             r4d3(args.platform, work)
         elif args.command == "r4h":

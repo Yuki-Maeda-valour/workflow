@@ -11,6 +11,7 @@ import os
 import signal
 import sys
 import tempfile
+import time
 import unittest
 from unittest import mock
 
@@ -408,6 +409,76 @@ class ProbeTests(unittest.TestCase):
             chosen = state('--ignore', str(int(signal.SIGHUP)), '--block', str(int(signal.SIGUSR1)))
             ignored = [index + 1 for index, kind in enumerate(chosen['handlers']) if kind == 'ignore']
             self.assertEqual((ignored, chosen['mask']), ([int(signal.SIGHUP)], [int(signal.SIGUSR1)]))
+
+
+class ClosedReaderTests(unittest.TestCase):
+    """条件 limits/both-over の子が、読み口を閉じられた後に書いても、TERM で終わること。"""
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory(prefix='r4d2b-self-')
+        self.addCleanup(folder.cleanup)
+        self.tools = checker.Tools(folder.name, sys.executable, checker.check_prerequisites())
+        self.ready = self.tools.root / 'ready'
+
+    def end(self, first, *later):
+        """first を書かせて読み、両方の読み口を閉じてから、later を行わせる。(later の `ready` に届いたか, 終了値)。"""
+        self.ready.unlink(missing_ok=True)
+        probe, pipe = str(self.tools.probe), checker.subprocess.PIPE
+        # 子は、標準入力の終わりを見るまで(drain)先へ進まない。だから、閉じるのが必ず先になる。
+        child = checker.subprocess.Popen([probe, 'launch', '--', probe, 'child', first, '17', 'drain', *later],
+                                         stdin=pipe, stdout=pipe, stderr=pipe)
+        try:
+            source = child.stdout if first.startswith('out') else child.stderr
+            self.assertEqual(source.read(17), checker.pattern(17))
+            child.stdout.close()
+            child.stderr.close()
+            child.stdin.close()
+            deadline = time.monotonic() + 30
+            while child.poll() is None and not self.ready.exists():
+                self.assertLess(time.monotonic(), deadline, '子が終わらず、ready にも届かない')
+                time.sleep(.01)
+            if child.poll() is None and later[-1] == 'pause': child.terminate()
+            return self.ready.exists(), child.wait(timeout=30)
+        finally:
+            for stream in (child.stdin, child.stdout, child.stderr): stream.close()
+            if child.poll() is None: child.kill()
+            child.wait(timeout=30)
+
+    def test_only_the_new_actions_survive_a_closed_reader(self):
+        after = ('ready', str(self.ready), 'pause')
+        for first, second in (('out', 'err'), ('err', 'out')):
+            with self.subTest(second=second):
+                self.assertEqual(self.end(first, second, '17', *after), (False, -signal.SIGPIPE))
+                self.assertEqual(self.end(first + '-until-closed', second + '-until-closed', '17', *after),
+                                 (True, -signal.SIGTERM))
+
+    def test_the_sigpipe_disposition_is_restored(self):
+        self.assertEqual(self.end('out', 'err-until-closed', '17', 'ready', str(self.ready), 'err', '17'),
+                         (True, -signal.SIGPIPE))
+
+    def test_other_write_failures_still_fail(self):
+        for name, number in (('out', '1'), ('err', '2')):
+            done = checker.subprocess.run(
+                [str(self.tools.probe), 'child', 'close', number, name + '-until-closed', '17', 'exit', '0'],
+                stdout=checker.subprocess.DEVNULL, stderr=checker.subprocess.DEVNULL, timeout=30)
+            with self.subTest(name=name):
+                self.assertEqual(done.returncode, 99)
+
+    def test_a_child_ended_by_sigpipe_is_still_a_mismatch(self):
+        case = next(c for c in checker.build_cases(self.tools) if c.name == 'limits/both-over')
+        actions = [bytes.fromhex(item).decode() for item in case.ops[0]['argv'][2:]]
+        self.assertEqual(actions, ['out-until-closed', '17', 'err-until-closed', '17', 'pause'])
+
+        def ended(reason, kind, code):
+            value = result()
+            value.update(ops=[{'failure': [reason, 20]}], used={kind: 17}, children=[code])
+            return value
+        for reason, kind in (('git_output-limit', 'git_output'), ('stderr-limit', 'stderr')):
+            good, bad = (ended(reason, kind, -number) for number in (signal.SIGTERM, signal.SIGPIPE))
+            with self.subTest(reason=reason):
+                self.assertEqual(checker.compare(case.rule, good, good), [])
+                for pair in ((good, bad), (bad, good), (bad, bad)):
+                    self.assertTrue(checker.compare(case.rule, *pair))
 
 
 if __name__ == '__main__':
