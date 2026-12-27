@@ -36,7 +36,7 @@
         }
       },
       "runs-on": "${{ matrix.runner }}",
-      "timeout-minutes": 90,
+      "timeout-minutes": 130,
       "steps": [
         {
           "name": "ソース SHA を取得",
@@ -57,6 +57,12 @@
         {
           "name": "Rust と比較用の依存を用意",
           "run": "python3 -B native/ci/build.py prepare --platform '${{ matrix.platform }}'"
+        },
+        {
+          "name": "道具を先に入れる(確かめ専用)",
+          "if": "matrix.platform == 'macos-x86_64'",
+          "timeout-minutes": 50,
+          "run": "brew install bash grep coreutils findutils"
         },
         {
           "name": "R4D-5 の旧版との比較",
@@ -78,7 +84,7 @@
         }
       },
       "runs-on": "${{ matrix.runner }}",
-      "timeout-minutes": 90,
+      "timeout-minutes": 130,
       "steps": [
         {
           "name": "ソース SHA を取得",
@@ -99,6 +105,12 @@
         {
           "name": "Rust と比較用の依存を用意",
           "run": "python3 -B native/ci/build.py prepare --platform '${{ matrix.platform }}'"
+        },
+        {
+          "name": "道具を先に入れる(確かめ専用)",
+          "if": "matrix.platform == 'macos-x86_64'",
+          "timeout-minutes": 50,
+          "run": "brew install bash grep coreutils findutils"
         },
         {
           "name": "R4D-5 の旧版との比較",
