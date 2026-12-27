@@ -915,9 +915,12 @@ class MacFixedTest(Base):
         self.assertFound('違う', check.check_measured_names(marked, {**entries, 'x/y': {}}))
         self.assertFound('違う', check.check_measured_names(marked, dict(list(entries.items())[1:])))
         data = json.loads(check.MAC_MEASURED.read_text(encoding='utf-8'))
-        self.assertEqual(set(data), {'about', 'translations', 'cases'})
+        self.assertEqual(set(data), {'about', 'bash', 'translations', 'cases'})
+        self.assertEqual(set(data['bash']), set(data['cases']))
+        for name, record in data['bash'].items():
+            self.assertIsNone(check.bash_text.bash_record_problem(record), name)
         names = {c.name for c in check.all_cases('mac') if c.measured}
-        self.assertLessEqual(set(data['cases']), {'arm64', 'x86_64'})
+        self.assertEqual(set(data['cases']), {'arm64', 'x86_64'})
         self.assertEqual({name: type(found) for name, found in data['translations'].items()}, dict.fromkeys(data['cases'], bool))
         for name, cases in data['cases'].items():
             self.assertEqual(set(cases), names, name)
@@ -1343,6 +1346,35 @@ class MacAdmittedTest(Base):
         self.assertEqual(written, {'他の機種': {'y': 1}, check.machine(): {'g/a': {'label': 'a'}, 'g/c': {'label': 'c'}}})
         # 足りない期待は、比較の側が不合格にする。
         self.assertFound('違う', check.check_measured_names(cases, written[check.machine()]))
+
+    def test_the_mac_comparison_starts_only_with_a_linked_bash(self):
+        good = {'version': '5.2.21(1)-release', 'libintl': '/opt/homebrew/opt/gettext/lib/libintl.8.dylib'}
+        path = self.root / 'measured.json'
+        with mock.patch.object(check, 'measured_entry', lambda c, root: {}), mock.patch.object(check, 'probe_translations', lambda: False):
+            path.write_text(json.dumps({'about': 'x', 'cases': {}}), encoding='utf-8')
+            check.write_measured([case(measured=True)], self.root, 1, path, good)
+        self.assertEqual(json.loads(path.read_text(encoding='utf-8'))['bash'], {check.machine(): good})
+        check.check_measured_bash(path)
+        for wrong in ({}, {'bash': {}}, {'bash': {'他の機種': good}}, {'bash': {check.machine(): dict(good, libintl='/usr/lib/libiconv.2.dylib')}},
+                      {'bash': {check.machine(): None}}):
+            path.write_text(json.dumps(wrong), encoding='utf-8')
+            with self.subTest(wrong), self.assertRaisesRegex(AssertionError, 'つながった bash'):
+                check.check_measured_bash(path)
+        # 入口: 記録が無ければ 1 件も流さず、つながっていない bash では測らない。
+        started = mock.Mock(side_effect=RuntimeError('始めた'))
+        with mock.patch.multiple(check, MAC_NAMES=True, LINUX=False, work_root=started, check_sources=lambda **k: None, check_mac_locales=started,
+                                 fixture_path=lambda value: value):
+            # 測った期待に記録の在る機種でも同じ形になるように、記録の無い機種の名前にする。
+            with mock.patch.object(check, 'machine', lambda: '記録の無い機種'), self.assertRaisesRegex(AssertionError, 'つながった bash'):
+                check.main(['--fixture', 'x', '--scope', 'mac'])
+            # つながった bash を渡しても、比べる相手は期待なので、期待の記録を先に確かめる。
+            with mock.patch.object(check, 'machine', lambda: '記録の無い機種'), \
+                 mock.patch.object(check.bash_text, 'mac_bash_record', return_value=good), self.assertRaisesRegex(AssertionError, 'つながった bash'):
+                check.main(['--fixture', 'x', '--scope', 'mac', '--bash', '/bin/sh'])
+            with mock.patch.object(check.bash_text, 'mac_bash_record', side_effect=check.bash_text.Failure('つながっていない')), \
+                 self.assertRaisesRegex(AssertionError, 'つながっていない'):
+                check.main(['--bash', '/bin/sh', '--write-mac-measured', str(path)])
+        started.assert_not_called()
 
     def test_the_measured_old_side_must_have_the_decided_ending(self):
         c = self.euc('stops')

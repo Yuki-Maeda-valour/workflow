@@ -834,15 +834,17 @@ fn a_cut_character_before_a_newline_gives_one_argv_to_judge_launch_and_show() {
     set_mode(&dir.join("mycli"), 0o755);
     let shown_prompt = "<プロンプト>".as_bytes();
     let body = "本文 です\n二行目".as_bytes();
-    let inputs: [(&[u8], [&[u8]; 4]); 2] = [
+    let inputs: [(&[u8], &[&[u8]]); 3] = [
         (
             b"mycli \xe3\n--ro x {prompt}",
-            [b"mycli", b"\xe3", b"--ro", b"x"],
+            &[b"mycli", b"\xe3", b"--ro", b"x"],
         ),
         (
             b"mycli --ro \xe3\n--yolo {prompt}",
-            [b"mycli", b"--ro", b"\xe3", b"--yolo"],
+            &[b"mycli", b"--ro", b"\xe3", b"--yolo"],
         ),
+        // gettext の無い Mac の bash(比べる相手にしない)が終了値 5 で止まる形。`--ro` は 1 つの引数として入っている。
+        (b"mycli \xe3\n--ro", &[b"mycli", b"\xe3", b"--ro"]),
     ];
     let mut results = Vec::new();
     for (template, words) in inputs {
@@ -880,7 +882,7 @@ fn a_cut_character_before_a_newline_gives_one_argv_to_judge_launch_and_show() {
     }
     std::fs::remove_dir_all(&dir).unwrap();
     for (words, resolved, once, launched, stdout, log) in results {
-        let mut argv = owned(&words);
+        let mut argv = owned(words);
         argv.push(shown_prompt.to_vec());
         let shown = argv.join(&b' ');
         assert_eq!(resolved, Ok(shown.clone()), "{words:?}");

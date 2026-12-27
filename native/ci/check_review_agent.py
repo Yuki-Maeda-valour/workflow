@@ -53,7 +53,16 @@ def load_base():
     return module
 
 
+def load_bash_text():
+    """Mac の比べる相手の bash(libintl とつながった物)の確かめを、check_bash_text.py と同じ決まりで使う。"""
+    spec = importlib.util.spec_from_file_location('review_agent_bash_text', HERE / 'check_bash_text.py')
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
 base = load_base()
+bash_text = load_bash_text()
 Mismatch = base.Mismatch
 support_proc = base.support_proc
 b = base.b
@@ -1019,7 +1028,7 @@ SYNTAX_LINES = tuple(FIXED_NAME + b': ' + text.encode('euc_jp') for text in (
     "line 437: syntax error near unexpected token `('\n", "行 437: syntax error near unexpected token `('\n",
     "行 437: 予期しないトークン `(' 周辺に構文エラーがあります\n"))
 EUC_USAGE_OLD = ('ERROR [usage] --runner に値が必要です\nsed: RE error: illegal byte sequence\nERROR [internal] 予期しない失敗(終了コード 1・行 290)\n').encode()
-EUC_USAGE_RUST = 2       # 推測(Mac の実機ではまだ流していない)
+EUC_USAGE_RUST = 2       # 2026-12-27 に Mac の x86_64 と arm64 で実測
 
 
 def mac_syntax_error(case, side):
@@ -3360,6 +3369,14 @@ def check_mac_admitted(cases):
     return problems
 
 
+def check_measured_bash(path):
+    """Mac で比べる前に、この機種の期待を測った bash が、libintl とつながった 5.2.21 だったことを確かめる。違えば始めない。"""
+    data = json.loads(Path(path).read_text(encoding='utf-8'))
+    problem = bash_text.bash_record_problem(data.get('bash', {}).get(machine()))
+    if problem:
+        raise AssertionError(f'{Path(path).name}({machine()}): {problem}')
+
+
 def load_measured(path):
     """この機種の測った期待。無ければ空。測った bash に訳のデータが在ったかも読む。"""
     data = json.loads(Path(path).read_text(encoding='utf-8')) if Path(path).is_file() else {}
@@ -3416,8 +3433,8 @@ def run_mac_fixed(cases, root, jobs, measured_path):
     return chosen, results, boundaries, problems, [f'{n}: {r}' for n, r in sorted(fixed['unperformed'].items()) if n in plain_names]
 
 
-def write_measured(cases, root, jobs, path):
-    """印のあるケースを測って書く。ほかの機種の値は残す。(件数, 問題の一覧)。"""
+def write_measured(cases, root, jobs, path, source=None):
+    """印のあるケースを測って書く。source は測った bash の記録(模擬では無い)。ほかの機種の値は残す。(件数, 問題の一覧)。"""
     entries, problems, lock = {}, [], threading.Lock()
     TRANSLATIONS['found'] = probe_translations()
 
@@ -3440,6 +3457,7 @@ def write_measured(cases, root, jobs, path):
     data = json.loads((target if target.is_file() else MAC_MEASURED).read_text(encoding='utf-8'))
     data['cases'][machine()] = dict(sorted(entries.items()))
     data.setdefault('translations', {})[machine()] = TRANSLATIONS['found']
+    data.setdefault('bash', {})[machine()] = source
     # 測れない件が在っても、測れた分は書く(呼び出し元が終了値 1 にする。足りない期待は、比較の側が合格にしない)。
     target.write_text(json.dumps(data, ensure_ascii=True, indent=1) + '\n', encoding='utf-8')
     return len(entries), problems
@@ -3978,6 +3996,17 @@ def main(argv=None):
     if scope == 'full' and BASH is None:
         raise AssertionError('範囲 full に要る bash が無い')
     base.BASH = BASH
+    source = None
+    if MAC_NAMES and BASH:
+        # 測る口のどれでも、つながっていない bash は相手にしない。
+        try:
+            source = bash_text.mac_bash_record(BASH)
+        except bash_text.Failure as error:
+            raise AssertionError(str(error)) from error
+        print(f'{PREFIX}: 比べる相手の bash: {source}', flush=True)
+    if MAC_NAMES and scope == 'mac' and not (args.write_mac_measured or args.measure_unbound or args.measure_real_cut or args.write_case_lists):
+        # 測る口のほかは、測った期待と比べる。`--bash` を渡されても、期待の記録を先に確かめる。
+        check_measured_bash(args.mac_measured)
     check_sources(rust=not OLD_ONLY)
     problems, unperformed, stage_counts = [], [], {}
     if scope == 'full':
@@ -4022,7 +4051,7 @@ def main(argv=None):
             return 1 if found else 3
         if args.write_mac_measured:
             count, found = run_cut_stage(root, jobs)
-            count, more = write_measured(all_cases('mac'), root, jobs, args.write_mac_measured)
+            count, more = write_measured(all_cases('mac'), root, jobs, args.write_mac_measured, source)
             for problem in found + more:
                 print(f'{PREFIX}: 不一致: {problem}')
             print(f'{PREFIX}: 旧版の bash の訳のデータ: {"在る" if TRANSLATIONS["found"] else "無い"}')
