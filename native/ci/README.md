@@ -793,7 +793,7 @@ python3 -B native/ci/build.py d2-universal --platform macos-arm64
 - `build`/`reproduce`は、`implement_agent_contract`を`CI_BINARIES`の1つとして各2回作ります(`CI_BINARIES += …` の行)。転送の一覧(`BUILD_FILES`・`UNIVERSAL_FILES`)にも入ります。
 - `implement-agent`: Linuxでは比較の前に、日本語の包み(`locales`・`language-pack-ja`・`language-pack-ja-base`)と`strace`と時刻帯のデータ(`tzdata`・`tzdata-legacy`)を、足りないときだけ`apt-get`で入れます(S3Dの`s3d_ci.py`と同じ形)。入れた後も`bash`・`coreutils`・`libc`の日本語の翻訳ファイル・`ja_JP.UTF-8`・`strace`・`localedef`・`cc`・`Asia/Tokyo`・`right/Asia/Tokyo`のどれかが無ければ失敗にします。`build`のtarを受け取り、2本が同じバイト列であることを`cmp`で確かめてから、1本目で比較します(#516)。範囲はLinuxが`full`、Macが`mac`です(比較器が機械で決めます)。Linuxでは、比較器の最後の行が`未実施 0 件`であることも確かめます(`build.py`の`IMPLEMENT_AGENT_FULL_LINE`)。
 - `implement-agent-universal`: 署名と2種類のCPUを確かめてから、範囲`mac`で比較します。Linuxの名前を渡すと失敗します。
-- Macの実行機にbash 4.0以上が無いとき(GitHubのMacはBash 3.2.57だけ)、比較器は、Rustの結果をMacの固定期待(`implement_agent_fixtures/mac_fixed.json`。944件)と比べます。
+- Macの実行機にbash 4.0以上が無いとき(GitHubのMacはBash 3.2.57だけ)、比較器は、Rustの結果をMacの固定期待(`implement_agent_fixtures/mac_fixed.json`。944件)と比べます。Macの実機では、地域設定の11件(`mac_locale_fixed.json`)が加わります(R4X-4)。
 - Linuxの機種の自己検査には、`build.py`が実行物の絶対パス(`R4X1_TEST_FIXTURE`)を渡し、Macの経路の模擬(`R4X1_SIMULATE_MAC=1`)も流します。CIの比較には`R4X1_SIMULATE_MAC`を渡しません。
 - 上限は`implement-agent`が10分、`implement-agent-universal`が5分です(`check_workflow.py`の`R4X1_TIMEOUTS`)。`implement-agent`は、R4X-2 で5分から上げました。根拠は [testing.md](../../docs/testing.md#時間と上限)にあります。
 - 比較器の内側の上限は、ジョブの上限から準備の2分と余りの1分を引いた値です(`build.py`の`implement_agent_timeout`。今は420秒と120秒)。
@@ -817,11 +817,64 @@ python3 -B native/ci/implement_agent_mutations.py --fixture <implement_agent_con
 
 #565 の区間(保護領域の作成から `--dry-run` の終わりまで)は、新しいジョブを足さず、上の2つのジョブで流します。[契約](../../docs/design.md#implement-agentの保護領域の作成からdry-runまでr4x-2)と [件数](../../docs/testing.md#r4x-2の比較)を参照してください。
 
-- 期待する最後の行は、Linux が `合格: 2464 件(未実施 0 件)`、Mac が `合格: 944 件(未実施 907 件)` です。
-  - Mac の行は、`implement-agent` の実機2機種で確かめました(run 51849644776・2026-12-26)。その後の自己検査は1件が落ち、直しました。直した後の Mac での流し直しはまだです。
+- 期待する最後の行は、Linux が `合格: 2890 件(未実施 0 件)`、Mac が `合格: 955 件(未実施 1333 件)` です(R4X-4 で地域設定の426件を足した後の値)。Mac の955件は、固定期待の944件と、実機だけで流す地域設定の11件(`mac_locale_fixed.json`)の合計です。Mac の2機種で確かめました(2026-12-27)。
+  - 足す前の Mac の行(`合格: 944 件(未実施 907 件)`)は、`implement-agent` の実機2機種で確かめました(run 51849644776・2026-12-26)。その後の自己検査は1件が落ち、直しました。直した後の Mac での流し直しはまだです。
   - Linux の行と、`implement-agent-universal` の Mac の行は、CI では未確認です(PR の CI で確かめます)。
 - 比較の根は、`/tmp` と `TMPDIR` の外に要ります。CI では `RUNNER_TEMP` の下を使います。
 - Mac の2つのジョブは、フォルダの固定(スレッドの cwd を移す方法)を、置き場の権限5種・差し替え・信号のケースで固定期待と比べます。
+
+## R4X-4の必須比較と検査専用入口
+
+#567 の `review-agent.sh` の部品は未登録・未配布です。検査専用入口は`review_agent_contract`(cargoのexample)です。[契約](../../docs/design.md#review-agentのランナーを起動する前までr4x-4)と [実行手順・件数](../../docs/testing.md#r4x-4の比較)を参照してください。
+
+- 比較は`build`・`verify-universal`に入れず、必須の2つのジョブで流します(2026-11-12 12:59の決定)。
+
+| ジョブ | 順 | 機種 | 上限 |
+|---|---|---|---|
+| `review-agent` | `build`の後 | 4機種 | 30分 |
+| `review-agent-universal` | `combine`の後 | Mac 2機種 | 20分 |
+
+- 上限は`check_workflow.py`の`R4X4_TIMEOUTS`と`native.yml`に書きます。実測(比較2つの合計が Mac x86_64 で195秒・作業機の容器で172秒、自己検査が176秒・219秒)から決めました。
+- 2つの比較器を合わせた内側の上限は、ジョブの上限から準備の2分と、自己検査などの余りの6分(`REVIEW_AGENT_SPARE_MINUTES`)を引いた値です(`build.py`の`review_agent_timeout`。22分と12分)。
+- ジョブの中の順序(`build.py`の`review_agent`・`review_agent_universal`):
+  1. 準備: R4X-1 と同じです(Linuxは日本語の包み・`strace`・時刻帯のデータ)。Linuxで`kernel.apparmor_restrict_unprivileged_userns`が0でなければ、`sudo sysctl -w`で0にします(R4G・R4Cと同じ)。
+  2. tarを受け取ります。`review-agent`は、2本が同じバイト列であることを`cmp`で確かめます。`review-agent-universal`は、署名と2種類のCPUを確かめます。
+  3. `check_bash_text.py`: Linuxは`--bash /usr/bin/bash`、Macは`--expected native/ci/review_agent_fixtures/mac_bash_text.json`を付けます。
+  4. `check_review_agent.py`: `review-agent`では、範囲を比較器が機械で決めます(Linuxは`full`、Macは`mac`)。`review-agent-universal`は`--scope mac`を付けます。
+  5. 自己検査`test_check_bash_text.py`と`test_review_agent.py`。Linuxでは`R4X4_TEST_FIXTURE`に実行物の絶対パスを渡します。
+- 最後の行が合格の形でなければ、`build.py`が失敗にします。Linuxの比較は`未実施 0 件`、字の扱いは`不一致 0 件`であることも確かめます。
+  - 期待する最後の行は、Linuxが`合格: 6402 件(未実施 0 件)`、Macが`合格: 4511 件(未実施 1867 件)`です。
+- `mac_bash_text.json`と`mac_measured.json`には、Macの2機種(arm64・x86_64)の実機で測った値が入っています。空か、無い機種の比較は、必ず不合格になります。
+  - `mac_measured.json`には、測った期待(`cases`)と、測ったbashに訳のデータが在ったか(`translations`)と、測ったbashの版とlibintl(`bash`)を、機種ごとに書きます。
+  - 期待は、gettextのlibintlとつながったbash 5.2.21だけで測ります。CIのMacはbashを動かさないので、この記録を比べる前に確かめ、無いか違えば止まります。
+- CIの比較には`R4X4_SIMULATE_MAC`を渡しません(模擬は合格に数えないため)。
+- `quality()`は、`cargo test --locked -p dev-workflow-cli --example review_agent_contract -- --skip environment_guard:: --skip host_check::`を実行します。
+- `build`/`reproduce`は、`review_agent_contract`を`CI_BINARIES`の1つとして各2回作ります。配布用の`native-dist.tar`には入りません。
+- `distribution`の`needs`の末尾に、2つのジョブを足しました。
+
+比較器の引数:
+
+| 引数 | 使い方 |
+|---|---|
+| `check_review_agent.py --fixture <絶対パス>` | 全件の比較。`--scope {full,mac}`・`-j <数>`(上限8)を付けられます |
+| `--groups <群,群>`・`--case <名前の一部>`・`--stages`・`--old-only` | 一部だけの確かめ。合格に数えません(終了値3) |
+| `--write-case-lists`・`--write-closed-fds`・`--write-backslash`・`--write-mac-list`・`--write-mac-fixed`・`--write-mac-measured`・`--write-mac-unbound` | 固定ファイルを作り直します。合格に数えません |
+| `--measure-unbound <JSON>`・`--measure-real-cut <JSON>` | 測定だけ。`--bash`が要ります(後のほうはMacだけ)。合格に数えません |
+| `check_bash_text.py --fixture <絶対パス> --bash <絶対パス>` | その場でbash 5.2.21を流して比べます。Macでは`--write-mac <JSON>`を足すと、結果を書きます |
+| `check_bash_text.py --fixture <絶対パス> --expected <JSON>` | Macだけ。書いた結果と比べます |
+
+CIのジョブの手元での再現(リポジトリ直下):
+
+```sh
+python3 -B native/ci/build.py review-agent --platform linux-x86_64
+python3 -B native/ci/build.py review-agent-universal --platform macos-arm64
+```
+
+次はCIでは流しません。手元の基準の容器で流します(cargo が要ります)。
+
+```sh
+python3 -B native/ci/review_agent_mutations.py --fixture <review_agent_contract の絶対パス>   # Rust のソースへの変異の確かめ(39本)
+```
 
 ## R4Jの必須比較
 
