@@ -59,10 +59,12 @@ python3 -B native/ci/build.py r4d4 --platform linux-x86_64
   - `cargo test --locked -p dev-workflow-cli --test diagnostic_runtime -- --ignored --exact rust_matches_the_legacy_runtime_parts_on_every_input`
 - `r4d2b`: `build` の後の必須ジョブです(R4D-2b #541)。上限は 30 分です。次の比較のコマンドを `quality()` と同じ環境で 1 回流し、要約の行がちょうど 1 行で不一致 0 件なことを確かめます。
   - `cargo test --locked -p dev-workflow-cli --test diagnostic_supervise -- --r4d2b-compare`
-- `r4d3b`: `build` の後の必須ジョブです(R4D-3b #544)。上限は 60 分です。次の比較のコマンドを 1 回流し、要約の行がちょうど 1 行で不一致 0 件なことを確かめます。Mac では、先に brew で bash と GNU の道具を入れます。
+- `r4d3b`: `build` の後の必須ジョブです(R4D-3b #544)。上限は 30 分です。次の比較のコマンドを 1 回流し、要約の行がちょうど 1 行で不一致 0 件なことを確かめます。Mac では、先に bash と GNU の道具を用意します(arm64 は brew、Intel は[ジョブ `mac-tools` の成果物](#intel-mac-の比較の道具を-1-回だけ用意する569))。
   - `cargo test --locked -p dev-workflow-cli --test diagnostic_private -- --r4d3b-compare`
 - `r4d4`: `build` の後の必須ジョブです(R4D-4 #486)。上限は 90 分です。次の比較のコマンドを 1 回流し、要約の行がちょうど 1 行で不一致 0 件なことを確かめます。Mac の道具の用意は `r4d3b` と同じです。
   - `cargo test --locked -p dev-workflow-cli --test diagnostic_plan -- --r4d4-compare`
+
+- `mac-tools`: Intel Mac の比較の道具を 1 回だけ用意します([節](#intel-mac-の比較の道具を-1-回だけ用意する569))。
 
 Linux で指定する名前は `linux-x86_64`・`linux-arm64` です。
 Mac は `macos-x86_64`・`macos-arm64` です。対象と同じ OS・CPU でビルドします。
@@ -79,6 +81,50 @@ ELF の CPU、動的ローダー指定の不在、共有ライブラリ依存の
 musl の版は Rust `1.99.1` の [musl-toolchain.sh](https://github.com/rust-lang/rust/blob/1.99.1/src/ci/docker/scripts/musl-toolchain.sh) と
 [musl.sh](https://github.com/rust-lang/rust/blob/1.99.1/src/ci/docker/scripts/musl.sh) の `1.2.5` です。
 Rust 側の修正を含む実体を識別できるように、付属する各ファイルの SHA256 も記録します。
+
+## Intel Mac の比較の道具を 1 回だけ用意する(#569)
+
+Intel Mac の比較で使う bash と GNU の道具は、ジョブ `mac-tools` が 1 回だけ用意します。比較の 6 つのジョブは、同じ run の成果物から受け取ります。
+Homebrew に、Intel Mac 向けの出来上がった部品が一部しか無く、残りをソースから組むと 1 回に 21〜28 分かかるためです。
+
+```mermaid
+flowchart LR
+  policy --> tools["mac-tools<br>brew install を 1 回"]
+  tools -- "成果物 mac-tools-macos-x86_64" --> jobs["s3d・r4c・r4d3b・r4d4<br>s3d-universal・r4c-universal"]
+  policy --> build --> jobs
+  build --> combine --> jobs
+  combine --> distribution["distribution(道具を受け取らない)"]
+```
+
+- 部品は `mac_tools.py`、入口は `build.py mac-tools --platform macos-x86_64` です。Intel Mac だけで動きます。
+- 用意する側(`pack`): `brew install bash grep coreutils findutils` の後に、依存を含む道具のフォルダを `mac-tools.tar` にまとめます。
+  - `mac-tools.json` に、commit・ソース入力の値・`run_id`・道具の版・代表の道具の `--version`・tar の SHA-256 を書きます。
+  - 入れていない道具のライブラリを読む物か、道具のフォルダの外を指すリンクがあれば、止まります。
+- 受け取る側(`restore`): `s3d_ci.prepare_tools` と `prepare_r4d3b` が、Intel Mac のときだけ呼びます。
+  - 記録と tar を確かめてから、`/usr/local/Cellar` に置き、`brew link --overwrite` でつなぎます。元からつながっている版は、先に外します。
+  - 置いた後に、`/usr/local/bin` の代表の道具の実体と、`--version` を、記録と比べます。
+- 止まり方: 成果物が無い・commit か `run_id` が違う・SHA-256 が違う・版が違う、のどれでも比較の前に失敗します。`brew install` をやり直して別の版で進むことはありません。
+- 受け取る手順は、`pattern` に合う成果物が無くても失敗しません。Linux と arm64 の Mac は、何も受け取らずに今までどおり準備します。
+- `check_workflow.py` の `check_mac_tools` が、次を確かめます。
+  - `mac-tools` の形が、決めた 1 つの形(`MAC_TOOLS_JOB`)と同じこと。
+  - 受け取るのが、決めた 6 つのジョブ(`MAC_TOOLS_JOBS`)だけなこと。配る成果物を作る `build`・`combine`・`distribution` へは渡しません。
+  - 6 つのジョブが、検査・`prepare`・自分の比較のほかのコマンドを流さず、成果物を保存しないこと。
+
+流し直し:
+
+- `mac-tools` が失敗すると、6 つのジョブは、Linux と arm64 の Mac の分も含めて飛ばされます。失敗したジョブだけの流し直し(`gh run rerun <run> --failed`)で、`mac-tools` と、飛ばされたジョブが流れます。
+- 比較のジョブだけが失敗したときの流し直しは、前の回の成果物を使います。`mac-tools` は流れません。
+- 成果物を残す期間は 7 日です。過ぎた後は、run の全体を流し直します。
+
+道具を使うジョブを足すとき:
+
+1. `check_workflow.py` の `MAC_TOOLS_JOBS` に、ジョブの名前と、`mac-tools` のほかに待つジョブを足します。
+2. `native.yml` のジョブの `needs` に `mac-tools` を足し、比較の直前に、受け取る手順(`MAC_TOOLS_DOWNLOAD`)を置きます。
+3. `build.py` で、`s3d_ci.prepare_tools` か `prepare_r4d3b` を呼びます。
+4. `test_native_ci.py` の `MacToolsConnectionTests.JOBS` に同じ組を足し、そのジョブの `needs` のテストの期待を直します。
+5. `python3 -B native/ci/check_workflow.py` と `python3 -B native/ci/build.py test` を流します。足し忘れは、どちらかが止めます。
+
+時間の記録と上限の根拠は [testing.md](../../docs/testing.md#intel-mac-の比較の道具の準備569) にあります。
 
 ## R4Sの必須比較
 
@@ -359,10 +405,10 @@ attempt 1 は、build (macos-x86_64) の成果物の保存が GitHub 側の通�
 #544 の保護記録の結び付けと専用の管理領域の比較は、build の後の専用ジョブ `r4d3b` で流します。4 機種(Linux 2 種・Mac 2 種)で、`build.py r4d3b --platform <機械>` を流します。
 - 通常の `cargo test --locked` では、比較は流れません。`quality()` も比較を流しません。
 - 比較器は `check_diagnostic_private.py`、自己検査は `test_diagnostic_private.py`、検査用の Git は `r4d3b_git.c` です。比較器が、始めに自己検査を流し、`cc` で検査用の Git を組みます。
-- Mac では、`r4d3b()` が `brew install bash grep coreutils findutils` を行い、`s3d_ci.environment()` の `PATH` を使います。本物の `take` が、新しい bash と GNU の道具を使うためです。`git` の実体が、入れる前と違えば失敗にします。
+- Mac では、`r4d3b()` が bash と GNU の道具を用意し(arm64 は `brew install`、Intel は `mac-tools` の成果物。#569)、`s3d_ci.environment()` の `PATH` を使います。本物の `take` が、新しい bash と GNU の道具を使うためです。`git` の実体が、入れる前と違えば失敗にします。
 - `r4d3b()` は、`R4D-3b の比較: 入力 <件数> 件・不一致 0 件・<秒> 秒` の行がちょうど 1 行あることを確かめます。0 件・不一致・一部だけの実行・時間切れは、合格にしません。
-- 比較のコマンドの上限は 1,800 秒(`R4D3B_TIMEOUT`)、ジョブの上限は 60 分です。準備が 30 分以内に終われば、比較のコマンドの上限が先に効きます。
-- ジョブの上限を 60 分にしたのは、Intel の Mac で、brew が部品をソースから組むのに約 24 分かかり、30 分では比較が打ち切られたためです(Native run 51901933578)。
+- 比較のコマンドの上限は 1,800 秒(`R4D3B_TIMEOUT`)、ジョブの上限は 30 分です。ジョブの上限が先に効きます。
+- ジョブの上限は、Intel の Mac で brew が部品をソースから組むのに約 24 分かかったため、一時 60 分でした。#569 で道具の準備を 1 回にまとめ、30 分に戻しました。
 - 比較器は、実 HOME の下に新しいフォルダを 1 つ作り、終わりに消します。
 - `distribution` の `needs` には入れません。merge の前に、管理担当が `r4d3b` を含む全ジョブの成功を確かめます。
 - 件数と時間は [testing.md](../../docs/testing.md#r4d-3b-の結び付けと専用の管理領域の比較) にあります。
@@ -372,7 +418,7 @@ attempt 1 は、build (macos-x86_64) の成果物の保存が GitHub 側の通�
 #486 の除外の計画の比較は、build の後の専用ジョブ `r4d4` で流します。4 機種(Linux 2 種・Mac 2 種)で、`build.py r4d4 --platform <機械>` を流します。
 - 通常の `cargo test --locked` では、比較は流れません。`quality()` も比較を流しません。
 - 比較器は `check_diagnostic_plan.py`、自己検査は `test_diagnostic_plan.py` です。材料と検査用の Git は、R4D-3b の `check_diagnostic_private.py` と `r4d3b_git.c` を使います。
-- Mac の道具の用意は、`prepare_r4d3b()` を呼びます。旧版が YAML を読むので、`prepare` が入れる `requirements-dev.txt` の依存も要ります。
+- Mac の道具の用意は、`prepare_r4d3b()` を呼びます(arm64 は `brew install`、Intel は `mac-tools` の成果物。#569)。旧版が YAML を読むので、`prepare` が入れる `requirements-dev.txt` の依存も要ります。
 - `r4d4()` は、`R4D-4 の比較: 入力 <件数> 件・不一致 0 件・<秒> 秒` の行がちょうど 1 行あることを確かめます。0 件・不一致・一部だけの実行・時間切れは、合格にしません。
 - 比較のコマンドの上限は 2,700 秒(`R4D4_TIMEOUT`)、ジョブの上限は 90 分です。
 - 比較器は、実 HOME の下に新しいフォルダを 1 つ作り、終わりに消します。
@@ -682,15 +728,15 @@ python3 -B native/ci/build.py implement-guard-compare-universal --platform macos
   - `r4c-universal`: `combine`の後。Mac 2機種で、署名後のMac共通の実行物を各CPUで比べます(署名し直しません)。
   - どちらも、`actions/setup-python`の3.10.11の後に`build.py prepare`を流します。比較器は、自分を動かしたPythonで旧版を動かします(`--old-python`の既定)。
   - どちらも、比較の前に`prepare_r4c`が道具を用意します。旧版の事前検査が`bash`で旧`diff-snapshot.sh`を動かすためです。
-    - S3Dの`s3d`と同じ道具の準備(`s3d_ci.prepare_tools`。Macはbrewのbash・GNUの道具・git-lfs)と、GNUの道具だけのPATH(`s3d_ci.environment`)です。
+    - S3Dの`s3d`と同じ道具の準備(`s3d_ci.prepare_tools`。Macはbrewのbash・GNUの道具・git-lfs。Intel Macのbash・GNUの道具は`mac-tools`の成果物〈#569〉)と、GNUの道具だけのPATH(`s3d_ci.environment`)です。
     - Linuxでは、`/proc`を隠す利用者の名前空間(`unshare -rm`)を、GitHubのUbuntu 24.04のAppArmorの制限から外します(R4Gと同じ。`kernel.apparmor_restrict_unprivileged_userns=0`)。
   - 比較は`adopt_probe`が流します。`--evidence`を付け、機種で変わる旧版の診断の生出力を、その機種のログへ残します。
 - 比較器は、旧版の前提(bash 4.0以上とGNUの`grep`・`find`・`mktemp`・`sort`)を確かめて記録します。前提が無い組は、基準の機械のLinuxでは失敗、Macで用意できなければ名前と理由を付けて未実施にします。成功にもskipにもしません。
 - 版に依るケース(E20cと、E21のうち3ケース)は、基準(CIのUbuntu 24.04の版)と違う機械で、Linuxは失敗、Macは未実施にします。版に依る欄の無いケースは、どの機械でも比べます。
-- 上限は、`r4c`・`r4c-universal`とも60分です(`check_workflow.py`が確かめます)。
+- 上限は、`r4c`が35分、`r4c-universal`が60分です(`check_workflow.py`が確かめます)。
   - 作業機の比較1回は約228秒です。`r4c`は1機種で比較2回、`r4c-universal`は1回です。
-  - 2026-12-25に、PR #552のCI(Nativeのrun 51659784503)で、macos-x86_64の`r4c`が前の上限の30分で時間切れになりました。そのため、60分に上げました。
-  - 時間の内訳と今の見込みは、[testing.md](../../docs/testing.md#r4cの比較)にあります。
+  - 2026-12-25に、PR #552のCI(Nativeのrun 51659784503)で、macos-x86_64の`r4c`が前の上限の30分で時間切れになりました。そのため、60分に上げました。#569で道具の準備を1回にまとめ、`r4c`は35分に下げました。
+  - 時間の内訳は、[testing.md](../../docs/testing.md#r4cの比較)にあります。
 - `adopt_candidate_contract`と`diff_snapshot_contract`は、転送用の成果物に入りますが、配布物には入りません(`make_dist.BINARY_PATHS`に無いこと)。`adopt_candidate_contract`は`test_native_ci.py`が、`diff_snapshot_contract`は`test_s3d_ci.py`が確かめます。
 - errnoの文は、Linuxだけが基準の表(glibc。131件)をRustが持ちます。MacはOSの`strerror`(旧Pythonと同じ関数)を使います。
   - 比較器は、比較の前に、旧Pythonの`os.strerror`を基準の表(Linux 131件・Mac 12件)と照らし、違えば失敗にします(`verify_errno_baseline`)。
