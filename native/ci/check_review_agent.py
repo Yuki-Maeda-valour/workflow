@@ -490,6 +490,7 @@ def case_entries(case, root, legacy):
 class Side(base.Side):
     prompt: bytes = None      # 853 行へ届いたときの、組み立てた本文
     stop_tree: dict = None    # 止め所で止めた時の木(比べる地点だけ)
+    final: dict = None        # 境界の合図の後の木(境界で止めた旧版には無い)
 
 
 def tool_order(case):
@@ -742,7 +743,7 @@ def run_side(case, root, legacy, limit=None, real_cut=False):
         prompt = copy.read_bytes()
     final = None if legacy and at_boundary else base.snapshot(root)
     side = Side(process.returncode, out, err, tree if at_boundary else final, records, marks, process.pid, timed_out,
-                plain_initial if at_boundary else initial, at_boundary, final, (begin, end), zone, None, prompt, stop_tree)
+                plain_initial if at_boundary else initial, at_boundary, (begin, end), zone, prompt=prompt, stop_tree=stop_tree, final=final)
     side.masked = mask_side(case, root, side)
     return side
 
@@ -777,14 +778,16 @@ def at_stop(case, root, process):
 
 def mask_side(case, root, side):
     masked = base.mask_side(case, root, side)
-    if side.stop_tree is not None:
-        inner = dataclasses.replace(side, stdout=b'', stderr=b'', tree=side.stop_tree, initial=None, final=None,
-                                    records={}, masked=None)
-        at_stop_time = base.mask_side(case, root, inner)
-        masked.stop_tree = at_stop_time.tree
-        masked.problems += at_stop_time.problems
-    else:
-        masked.stop_tree = None
+
+    def masked_tree(tree):
+        if tree is None:
+            return None
+        inner = dataclasses.replace(side, stdout=b'', stderr=b'', tree=tree, initial=None, records={}, masked=None)
+        other = base.mask_side(case, root, inner)
+        masked.problems += other.problems
+        return other.tree
+    masked.stop_tree = masked_tree(side.stop_tree)
+    masked.final = masked_tree(side.final)
     return masked
 
 
@@ -927,6 +930,31 @@ def compare_records(case, root, old, rust, problems, measured=False):
             continue
         for o, r in zip(old_items, rust_items):
             compare_launch(tool, o, r, rust.pid, inherited, problems, case)
+
+
+def split_boundary(stderr, want):
+    """Rust の stderr の末尾の境界の行(途中で切れたものも。行の頭から始まる want の頭の部分)と、その前。"""
+    for length in range(min(len(want), len(stderr)), 0, -1):
+        at = len(stderr) - length
+        if stderr[at:] == want[:length] and (at == 0 or stderr[at - 1:at] == b'\n'):
+            return stderr[:at], stderr[at:]
+    return stderr, b''
+
+
+def after_boundary(tree, final):
+    """境界で取った Rust の木と、合図の後の木の違い。境界では権限を変えずに読むので、その時点で
+    読めなかった物は種類と mode だけを比べ、そのフォルダの下に増えた名前は外す。"""
+    before, after = tree, final
+    sealed = {k for k, v in before.items() if v[0] != 'symlink' and v[2] == 'unreadable'}
+    after = {k: v for k, v in after.items() if not any(k.startswith(f'{folder}/') for folder in sealed)}
+    changed = []
+    for key in sorted(set(before) | set(after)):
+        a, z = before.get(key), after.get(key)
+        if key in sealed and a and z:
+            a, z = a[:2], z[:2]
+        if a != z:
+            changed.append(key)
+    return changed
 
 
 TEMPORARY = re.compile(r'^tmp/tmp\.[A-Za-z0-9]{10}$')
@@ -1254,12 +1282,12 @@ def compare_sides(case, root, old, rust, reference=None, plain=None, measured=Fa
             old_tree = without_temporary(old_tree, known_runner(case), problems)
         if rust.returncode != BOUNDARY:
             problems.append(f'境界の後の Rust の終了値が {BOUNDARY} でない: {rust.returncode}')
-        before, line = base.split_boundary(rust_err, BOUNDARY_LINE)
+        before, line = split_boundary(rust_err, BOUNDARY_LINE)
         if line != BOUNDARY_LINE and case.fsize is None and case.stderr in ('file', 'pipe'):
             problems.append(f'境界の行が違う: {line!r}')
         if before != old_err:
             problems.append(base.diff_text('stderr(境界の行の前)', old_err, before))
-        changed = base.after_boundary(rust.masked.tree, rust.masked.final)
+        changed = after_boundary(rust.masked.tree, rust.masked.final)
         if changed:
             problems.append(f'境界の後に、Rust が木を変えた: {changed[:8]}')
     else:
@@ -1485,7 +1513,7 @@ def kept_outcome(case, root, side, legacy):
             if code != BOUNDARY or not stderr.endswith(BOUNDARY_LINE):
                 raise Mismatch(f'境界の終わり方が違う: {code}・{stderr[-200:]!r}')
             stderr = stderr[:-len(BOUNDARY_LINE)]
-            if base.after_boundary(side.masked.tree, side.masked.final):
+            if after_boundary(side.masked.tree, side.masked.final):
                 raise Mismatch('境界の後に、Rust が木を変えた')
         code = '境界'
     if problems or side.masked.problems or side.timed_out:
@@ -3290,7 +3318,7 @@ def side_from_fixed(entry, root, rust):
     prompt = entry['prompt']
     if isinstance(prompt, str):
         prompt = zlib.decompress(base64.b64decode(prompt)).replace(base.ROOT_MARK, str(root).encode())
-    masked = base.Masked(out, err, tree, dict(rust.masked.initial), None, [], [])
+    masked = base.Masked(out, err, tree, dict(rust.masked.initial), [], [])
     side = Side(code, out, err, {}, {}, list(entry['marks']), 1, False, {}, entry['boundary'], masked=masked, prompt=prompt)
     side.from_fixed = True
     side.launched = entry.get('launched')

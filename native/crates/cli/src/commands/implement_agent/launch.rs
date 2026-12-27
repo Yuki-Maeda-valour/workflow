@@ -3,6 +3,7 @@
 //! 読み取り)。exec の前に、受け継いだ信号の扱いと止めへ戻す(platform の `spawn`)。
 use super::shell::{Flow, Shell, Wait};
 use dev_workflow_platform::implement_agent as os;
+use dev_workflow_platform::runner_process as process;
 use std::os::fd::{AsFd, BorrowedFd};
 
 /// 起動する命令。
@@ -72,7 +73,7 @@ impl Kind {
     }
 }
 
-fn epoch() -> (u64, u32) {
+pub(super) fn epoch() -> (u64, u32) {
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap_or_default();
@@ -89,6 +90,13 @@ pub fn start(shell: &mut Shell, command: &Command<'_>) -> Started {
         return Started::NotFound;
     };
     let env = world.child_environment(command.line, &found, command.temporary, epoch());
+    if shell.err_fd != 2
+        && command.stdout == os::ChildOut::Inherit
+        && command.stderr == os::ChildErr::Inherit
+    {
+        // `run_timeout` の間の fd 2 は、出力のファイルを指す。
+        return start_redirected(shell, command, &found, &env);
+    }
     match os::spawn(&os::Spawn {
         path: &found,
         argv: command.argv,
@@ -99,6 +107,35 @@ pub fn start(shell: &mut Shell, command: &Command<'_>) -> Started {
         directory: Some(&world.place.here),
     }) {
         Ok(child) => Started::Child(child),
+        Err(_) => Started::Failed,
+    }
+}
+
+fn start_redirected(shell: &Shell, command: &Command<'_>, path: &[u8], env: &[Vec<u8>]) -> Started {
+    let place = &shell.world.place;
+    let started = process::Directory::of(
+        &place.here,
+        place.logical.cwd.as_deref().unwrap_or_default(),
+    )
+    .and_then(|directory| {
+        process::start(&process::Launch {
+            path: Some(path),
+            argv: command.argv,
+            env,
+            stdio: [command.stdin, None, shell.io.raw(shell.err_fd)],
+            directory,
+            leader: false,
+            ignore_keys: false,
+            close_saved: false,
+            script: None,
+            failure: [127, 126, 126],
+        })
+    });
+    match started {
+        Ok(started) => Started::Child(os::Child {
+            pid: started.pid,
+            stdout: None,
+        }),
         Err(_) => Started::Failed,
     }
 }

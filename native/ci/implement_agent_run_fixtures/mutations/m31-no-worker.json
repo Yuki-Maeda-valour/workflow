@@ -1,0 +1,9 @@
+{
+ "name": "m31-no-worker",
+ "group": "完了条件",
+ "case": "4-道2",
+ "about": "代わりの子を置かずに待つ",
+ "file": "native/crates/cli/src/commands/implement_agent/runner.rs",
+ "old": "let Ok(worker) = process::start_nap(seconds) else {",
+ "new": "let Ok(worker) = Err::<Worker, std::io::Error>(std::io::Error::last_os_error()) else {"
+}

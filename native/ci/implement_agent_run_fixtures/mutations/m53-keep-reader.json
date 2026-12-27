@@ -1,0 +1,9 @@
+{
+ "name": "m53-keep-reader",
+ "group": "走行中の差し替え",
+ "case": "途中で本体だけ",
+ "about": "代わりの子が、自分の書くパイプの読み口を閉じない",
+ "file": "native/crates/platform/src/runner_process.rs",
+ "old": "            if let Some(reader) = reader {",
+ "new": "            if let Some(reader) = reader.filter(|_| false) {"
+}

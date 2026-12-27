@@ -1,0 +1,9 @@
+{
+ "name": "m42-notice-term",
+ "group": "知らせの行",
+ "case": "罠の前-grep[TERM]",
+ "about": "TERM の知らせを、罠があるときだけ 1 語の行にする",
+ "file": "native/crates/cli/src/commands/implement_agent/launch.rs",
+ "old": "if signal == os::SIGTERM || shell.trapped(signal) {",
+ "new": "if shell.trapped(signal) {"
+}

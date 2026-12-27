@@ -784,7 +784,7 @@ python3 -B native/ci/build.py d2-universal --platform macos-arm64
 
 ## R4X-1の必須比較と検査専用入口
 
-- 比較器`check_implement_agent.py`は、R4X-1 と [R4X-2](#r4x-2で足した比較) の両方を、2つのジョブ`implement-agent`(`build`の後・4機種)と`implement-agent-universal`(`combine`の後・Mac2機種)で流します。`build`と`verify-universal`では流しません(2026-11-12 12:59の決定)。比較の後に、比較器の自己検査(`test_implement_agent.py`)も流します。
+- 比較器`check_implement_agent.py`(R4X-1 と [R4X-2](#r4x-2で足した比較))と`check_implement_agent_run.py`([R4X-3](#r4x-3で足した比較))を、2つのジョブ`implement-agent`(`build`の後・4機種)と`implement-agent-universal`(`combine`の後・Mac2機種)で流します。`build`と`verify-universal`では流しません(2026-11-12 12:59の決定)。比較の後に、比較器の自己検査(`test_implement_agent*.py`)も流します。
 - #545 の測定のCI(run 46088618352・commit 209bbc4)で、6ジョブすべてが成功しました。Linuxは`合格: 1471 件(未実施 0 件)`、Macは`合格: 344 件(未実施 514 件)`です。
 
 比較はPython3.10系・root以外の利用者で行い、Cコンパイラ(`cc`)を要ります。#545の部品は未登録・未配布です。検査専用入口は`implement_agent_contract`(cargoのexample)です。[契約](../../docs/design.md#implement-agentの引数の検査の区間r4x-1)と [実行手順・件数](../../docs/testing.md#r4x-1の比較)を参照してください。
@@ -795,8 +795,8 @@ python3 -B native/ci/build.py d2-universal --platform macos-arm64
 - `implement-agent-universal`: 署名と2種類のCPUを確かめてから、範囲`mac`で比較します。Linuxの名前を渡すと失敗します。
 - Macの実行機では、比較器は、Rustの結果をMacの固定期待(`implement_agent_fixtures/mac_fixed.json`。944件)と比べます。機械に bash 4.0 以上が在っても同じです。旧版と比べるのは、手元で `--mac-old-bash` を渡したときだけです(#583。[手順](../../docs/testing.md#mac-の実機で旧版と比べる583))。 Macの実機では、地域設定の11件(`mac_locale_fixed.json`)が加わります(R4X-4)。
 - Linuxの機種の自己検査には、`build.py`が実行物の絶対パス(`R4X1_TEST_FIXTURE`)を渡し、Macの経路の模擬(`R4X1_SIMULATE_MAC=1`)も流します。CIの比較には`R4X1_SIMULATE_MAC`を渡しません。
-- 上限は`implement-agent`が10分、`implement-agent-universal`が5分です(`check_workflow.py`の`R4X1_TIMEOUTS`)。`implement-agent`は、R4X-2 で5分から上げました。根拠は [testing.md](../../docs/testing.md#時間と上限)にあります。
-- 比較器の内側の上限は、ジョブの上限から準備の2分と余りの1分を引いた値です(`build.py`の`implement_agent_timeout`。今は420秒と120秒)。
+- 上限は`implement-agent`が30分、`implement-agent-universal`が15分です(`check_workflow.py`の`R4X1_TIMEOUTS`)。R4X-2 で5分・5分から10分・5分に、R4X-3 で30分・15分に上げました。根拠は [testing.md](../../docs/testing.md#時間と上限r4x-3)にあります。
+- 比較器の内側の上限は、ジョブの上限から準備の2分と余りの1分を引いた値です(`build.py`の`implement_agent_timeout`。今は1620秒と720秒)。
 - `package`は製品用のLinux2本とMac1本だけを配布用へ渡します。`implement_agent_contract`は`native-dist.tar`の5ファイルへ入りません。
 - `distribution`の`needs`の末尾に2つのジョブを足しました。`check_workflow.py`の`REQUIRED_NATIVE_JOBS`の末尾と`COMPARISON_JOBS`の末尾にも足しました。
 
@@ -820,10 +820,20 @@ python3 -B native/ci/implement_agent_mutations.py --fixture <implement_agent_con
 - 期待する最後の行は、Linux が `合格: 3428 件(未実施 0 件)`、Mac が `合格: 955 件(未実施 1871 件)` です(#583 の後)。
   - Linux の行は、手元の基準の容器で確かめました(2026-12-27)。CI ではどちらの行も未確認です(PR の CI で確かめます)。
   - #565 の時点の Mac の行 `合格: 944 件(未実施 907 件)` は、実機2機種で確かめました(run 51849644776・2026-12-26)。
-  - 同じ時点の自己検査47件は、PR #584 の CI の Mac の4ジョブで合格しました(run 51951514854)。#583 で77件に増えた後の自己検査は、Mac の CI では未確認です。
+  - 同じ時点の自己検査47件は、PR #584 の CI の Mac の4ジョブで合格しました(run 51951514854)。今の自己検査(76件と、R4X-3 の44件)は、Mac の CI では未確認です。
 - フランス語の包みは、`review-agent` のジョブには入れません。入れると、`LANGUAGE=fr:ja` の件の旧版の文が変わります。
 - 比較の根は、`/tmp` と `TMPDIR` の外に要ります。CI では `RUNNER_TEMP` の下を使います。
 - Mac の2つのジョブは、フォルダの固定(スレッドの cwd を移す方法)を、置き場の権限5種・差し替え・信号のケースで固定期待と比べます。
+
+### R4X-3で足した比較
+
+#566 の区間(ヘルプ照合から後)も、新しいジョブを足さず、同じ2つのジョブで流します。[契約](../../docs/design.md#implement-agentのヘルプ照合から後r4x-3)と [件数](../../docs/testing.md#r4x-3の比較)を参照してください。
+
+- `build.py`の`IMPLEMENT_AGENT_CHECKERS`の順に、`check_implement_agent.py`・`check_implement_agent_run.py`を流します。内側の上限は2つの合計に当てます(2つ目には、1つ目が使った残りを渡します)。
+- `check_implement_agent_run.py`の期待する最後の行は、Linux が `合格: 3446 件(未実施 0 件)`、Mac が `合格: 507 件(未実施 2939 件)` です。どちらも CI では未確認です(PR の CI で確かめます)。
+- 偽のランナー(`implement_agent_run_fixtures/runner.c`)を`cc`で組みます。実際のホストの CLI は呼びません。
+- Mac では、`timeout`の無い形(道 2)だけを固定期待(`implement_agent_run_fixtures/mac_fixed.json`)と比べます。
+- 変異の確かめは CI では流しません。手元で`python3 -B native/ci/implement_agent_mutations.py --set run --fixture <絶対パス>`を流します(59件)。
 
 ## R4X-4の必須比較と検査専用入口
 

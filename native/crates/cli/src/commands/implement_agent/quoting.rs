@@ -187,3 +187,17 @@ pub fn printable_filename(value: &[u8], text: &Result<BashText, UnsupportedCodes
         Err(_) => value.to_vec(),
     }
 }
+
+/// coreutils の `quotef`(shell_escape_quoting_style。シェルの特別な字か、そのまま出せない字があるときだけ囲む)。
+pub fn quotef(value: &[u8], codeset: &Codeset) -> Vec<u8> {
+    let quoted = quoteaf(value, codeset);
+    let special = value.iter().enumerate().any(|(index, byte)| match byte {
+        b'#' | b'~' => index == 0,
+        b'{' | b'}' => value.len() == 1,
+        _ => b" !\"$&()*;<=>[^`|?\\'".contains(byte),
+    });
+    if special || value.is_empty() || quoted != [b"'", value, b"'"].concat() {
+        return quoted;
+    }
+    value.to_vec()
+}

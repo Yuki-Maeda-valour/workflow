@@ -56,6 +56,7 @@ pub mod launch;
 pub mod locale;
 #[path = "../implement_agent/log_place.rs"]
 pub mod log_place;
+mod not_started;
 #[path = "../implement_agent/paths.rs"]
 #[allow(dead_code)]
 pub mod paths;
@@ -89,6 +90,7 @@ use args::Args;
 use bash_text::{BashText, UnsupportedCodeset};
 use childenv::{ScriptValues, Startup};
 use dev_workflow_platform::implement_agent as os;
+use not_started::{execute, output, runner};
 use shell::{Exit, Flow, Point, Shell, StopHook};
 use std::ffi::OsString;
 
@@ -393,7 +395,8 @@ fn boundary(shell: &mut Shell) -> Exit {
         return exit;
     }
     shell.flush_all();
-    shell.boundary_message(BOUNDARY_TEXT.as_bytes());
+    // 書き込みの失敗は見ない(終了値は 99 のまま)。
+    let _ = shell.tool_write(2, &[[BOUNDARY_TEXT.as_bytes(), b"\n"].concat()]);
     // 旧版に無い `on_err` の行を出さない(境界は旧版の終わり方ではない)。
     shell.err_trap = false;
     match shell.exit(99) {

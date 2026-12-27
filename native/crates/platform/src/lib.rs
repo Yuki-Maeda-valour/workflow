@@ -52,6 +52,8 @@ pub mod r4h;
 
 /// R4X-1専用のimplement-agentの検査専用入口のOSの操作。
 pub mod implement_agent;
+/// R4X-3専用の外部ランナーの起動・待ち・直接の子の一覧・信号の送信のOSの操作。
+pub mod runner_process;
 
 /// R4X-4専用。Macの地域設定で、bashと同じlibcの関数(字の長さ・空白・印字)を呼ぶ。
 #[cfg(target_os = "macos")]

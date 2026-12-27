@@ -1,0 +1,9 @@
+{
+ "name": "m07-no-tool-check",
+ "group": "起動",
+ "case": "timeoutが壊れている",
+ "about": "道具の確かめの結果を見ない",
+ "file": "native/crates/cli/src/commands/implement_agent/runner.rs",
+ "old": "if status.code() == Some(0) {",
+ "new": "if status.code().is_some() {"
+}

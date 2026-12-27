@@ -194,6 +194,31 @@ class BoundaryTest(Base):
         changed = boundary(False, final={**WORK, 'work/late': ('file', 0o644, b'')})
         self.assertFound('境界の後に', self.compare(case(args=list(check.VALID)), boundary(True), changed))
 
+    def test_split_boundary_keeps_earlier_lines(self):
+        want = b'ERROR [r4x-4-boundary] abc\n'
+        self.assertEqual(check.split_boundary(b'x\nERROR [r4', want), (b'x\n', b'ERROR [r4'))
+        self.assertEqual(check.split_boundary(b'xERROR [r4', want), (b'xERROR [r4', b''))
+
+    def test_nothing_changes_after_the_boundary(self):
+        extra = {'work/log.md': ('file', 0o644, b'log\n'), 'work/l': ('symlink', 0o777, b'a')}
+        final = {**WORK, **extra}
+
+        def run(final, extra=extra):
+            return self.compare(case(args=list(check.VALID)), boundary(True, extra=extra), boundary(False, extra=extra, final=final))
+        self.assertSame(run(final))
+        self.assertTrue(run({**final, 'work/log.md': ('file', 0o644, b'log\nmore\n')}), 'ログへ 1 行足した')
+        self.assertTrue(run({**final, 'work/l': ('symlink', 0o777, b'b')}), 'リンク先が変わった')
+        self.assertTrue(run({**final, 'work/new': ('file', 0o644, b'')}), 'ファイルが 1 つ増えた')
+        self.assertTrue(run({k: v for k, v in final.items() if k != 'work/l'}), '1 つ減った')
+        # 境界の時点で読めなかった物は、種類と mode だけを比べる。
+        sealed = {'work/s': ('directory', 0o333, 'unreadable'), 'work/f': ('file', 0o200, 'unreadable')}
+        opened = {**WORK, 'work/s': ('directory', 0o333, None),
+                  'work/s/in.md': ('file', 0o644, b'x'), 'work/f': ('file', 0o200, b'y')}
+        self.assertSame(run(opened, sealed))
+        self.assertTrue(run({**opened, 'work/s': ('directory', 0o755, None)}, sealed), 'mode が変わった')
+        self.assertTrue(run({**opened, 'work/s2': ('file', 0o644, b'')}, sealed), '読めないフォルダの外に増えた')
+        self.assertTrue(run({k: v for k, v in opened.items() if k != 'work/f'}, sealed), '読めない物が消えた')
+
     def test_only_one_empty_temporary_folder_is_removed(self):
         c = case(args=list(check.VALID))
         self.assertFound('中身が、空の', self.compare(c, boundary(True, inside={'help.txt': ('file', 0o600, b'x')}), boundary(False)))

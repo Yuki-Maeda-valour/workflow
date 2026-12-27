@@ -1,0 +1,78 @@
+{
+ "プローブ": {
+  "count": 58,
+  "sha256": "4fb5b3927676d8ebd4deeb3a1e12a81631979223fd3c849ea6104b35b155bf42"
+ },
+ "ヘルプ照合": {
+  "count": 83,
+  "sha256": "8e1ffe1e96d7490a469f47672fb4d9c4b12fdfcbcbb5043b2e88d98946ab0803"
+ },
+ "同じファイル": {
+  "count": 58,
+  "sha256": "20a31fa14695dada41cd6ff3363d19295e9104447c2d3d653087b7f5b2ae5bea"
+ },
+ "地域設定": {
+  "count": 78,
+  "sha256": "305557c5f8d70f2c476115d9d27aa18def8c58fc07454f6311ac8f6591b4d974"
+ },
+ "大きい入力": {
+  "count": 19,
+  "sha256": "f09f33b72d001f8b919a73e0ab19084ade113810b7ef32404016efb3b81ba900"
+ },
+ "完了条件": {
+  "count": 8,
+  "sha256": "7807edeb7935c2bfdf107d87bc171f6d51e7c7ac266df608cfea725ffe7208db"
+ },
+ "引き継ぎ": {
+  "count": 126,
+  "sha256": "eb6c8bcce52c9f14b48e5c9f11f0f410a828d18b27b6864bc77b01cfcfd4346d"
+ },
+ "引き継ぎ(道 2)": {
+  "count": 102,
+  "sha256": "2ea4df462696d0a3456f6b7dcdd4b3e21f31069b42a65a00954c1fe1f5ab8c60"
+ },
+ "文字コード": {
+  "count": 1820,
+  "sha256": "3e13bbcbf830297acfdcf7e0b6234dd1d064d00d9968099f96ab8536fce08dca"
+ },
+ "時間切れ": {
+  "count": 72,
+  "sha256": "d4867cf287008ad7031e23d9505c9439ebdbd6ef914675f110e3e8fe728b1ad7"
+ },
+ "書き込みの故障": {
+  "count": 102,
+  "sha256": "cdeb44f1e9daf50fbc7bdfbbb6f5a0380f8eee97c408a2fec28e80c4d75e0b8e"
+ },
+ "本体の SIGKILL": {
+  "count": 10,
+  "sha256": "e49b5a7859d23c81075e8f48276f9341b4ccf66c780eb86d24ce89f2480c45cb"
+ },
+ "本実行": {
+  "count": 83,
+  "sha256": "a81b0a394b9327f582e44ef5dcc2719ad53144122585c48d8caae93c1877ca09"
+ },
+ "止め所の信号": {
+  "count": 27,
+  "sha256": "a6e50aa4eb123a0ab09983fde9afb07335a39610b981a90992a4348617f380e4"
+ },
+ "知らせの行": {
+  "count": 350,
+  "sha256": "2359ec3e11bd107a22d90eff4e9117eb74e2c874c5e55217698917845ad682f9"
+ },
+ "置き場の字": {
+  "count": 9,
+  "sha256": "2a5b65d08a4cf3da35b3899da2922ffe7b37c1d79d7903dbf084eba08ae07966"
+ },
+ "走行中の信号": {
+  "count": 204,
+  "sha256": "ff662a9b76e7799796eb034f46412195f59ce895605314726720340f715d82b2"
+ },
+ "走行中の差し替え": {
+  "count": 93,
+  "sha256": "426ae76143cdaa6b5b332d7e1216bcc74680632b6f26a44bf94c41fc18e229ed"
+ },
+ "起動": {
+  "count": 144,
+  "sha256": "b66b8a8446ecdcc888622ff6512b1f8a3effb597d6f97b753e21b62b0b07197a"
+ }
+}

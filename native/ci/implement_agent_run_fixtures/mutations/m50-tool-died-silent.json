@@ -1,0 +1,9 @@
+{
+ "name": "m50-tool-died-silent",
+ "group": "知らせの行",
+ "case": "中止の後のrmの文が上限",
+ "about": "Rust の中の rm が上限で死んだとき、INT の後でも知らせを書く",
+ "file": "native/crates/cli/src/commands/implement_agent/shell.rs",
+ "old": "        self.rm_notice(&status);\n    }\n",
+ "new": "        launch::notify(self, sites::CLEANUP_RM.line, &status, RM_TEXT);\n    }\n"
+}

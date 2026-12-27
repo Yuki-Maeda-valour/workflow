@@ -1,0 +1,9 @@
+{
+ "name": "m55-cat-drains",
+ "group": "走行中の差し替え",
+ "case": "catの途中で本体だけ",
+ "about": "本体が先に死んだとき、cat の段の残りも読み捨てる",
+ "file": "native/crates/cli/src/commands/implement_agent/execute.rs",
+ "old": "output::take(shell, &path, None, Orphan::Dies, ",
+ "new": "output::take(shell, &path, None, Orphan::Drains, "
+}

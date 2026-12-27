@@ -1,0 +1,9 @@
+{
+ "name": "m48-notice-never",
+ "group": "知らせの行",
+ "case": "中止の後のrm-すぐ止まる",
+ "about": "後始末の rm の知らせの行を、いつも出さない",
+ "file": "native/crates/cli/src/commands/implement_agent/shell.rs",
+ "old": "if !self.silent && !int {",
+ "new": "if !self.silent && !int && status.pid == 0 {"
+}

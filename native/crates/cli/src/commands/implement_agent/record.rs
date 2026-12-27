@@ -12,7 +12,7 @@ use std::io::Seek;
 use std::os::fd::AsFd;
 
 /// 組み込みの `cd` の失敗の文(bash 5.2.21)。
-fn cd_error(shell: &mut Shell, line: u32, error: &CdError) {
+pub(super) fn cd_error(shell: &mut Shell, line: u32, error: &CdError) {
     match error {
         CdError::Help => {}
         CdError::Option(letter) => {
@@ -115,7 +115,7 @@ pub fn date_text(_tz: Option<&[u8]>, _tzdir: Option<&[u8]>, now: i64) -> Vec<u8>
     out
 }
 
-fn now() -> i64 {
+pub(super) fn now() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .ok()

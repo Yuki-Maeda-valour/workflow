@@ -1,0 +1,8 @@
+{
+ "name": "m14-probe-writes",
+ "group": "引き継ぎ",
+ "about": "プローブを書き込みモードで流す",
+ "file": "native/crates/cli/src/commands/implement_agent/execute.rs",
+ "old": "        &args.probe_timeout,\n        &argv,",
+ "new": "        &args.probe_timeout,\n        &cmd,"
+}

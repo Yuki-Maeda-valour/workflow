@@ -1,0 +1,9 @@
+{
+ "name": "m06-road2-only",
+ "group": "本体の SIGKILL",
+ "case": "道1",
+ "about": "timeout を使わず、道 2 で流す",
+ "file": "native/crates/cli/src/commands/implement_agent/runner.rs",
+ "old": "match shell.run.tool.clone() {",
+ "new": "match None::<Tool> {"
+}

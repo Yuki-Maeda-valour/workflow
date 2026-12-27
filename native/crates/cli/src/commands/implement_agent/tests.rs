@@ -10,6 +10,8 @@ use std::cell::RefCell;
 use std::path::PathBuf;
 use std::rc::Rc;
 
+mod run;
+
 const OLD: &[u8] = include_bytes!(
     "../../../../../../plugins/dev-workflow/skills/do-task/scripts/implement-agent.sh"
 );
@@ -1317,14 +1319,6 @@ fn candidates_skip_the_three_fixed_names() {
     }
 }
 
-#[test]
-fn boundary_text_is_fixed() {
-    assert_eq!(
-        BOUNDARY_TEXT,
-        "ERROR [r4x-2-boundary] ヘルプ照合から後は R4X-3 で移す"
-    );
-}
-
 /// `in_child` と同じ。作業フォルダは親だけが作り、子が終わったら消す(子は自分の cwd から知る)。`prepare` は、中の用意を
 /// して、子の cwd を返す。
 fn in_child_at(name: &str, label: &str, prepare: impl FnOnce(&std::path::Path) -> PathBuf) -> bool {
@@ -2348,45 +2342,6 @@ fn link_placed_between_stat_and_open_is_not_followed() {
             // 差し替えまで進み、置かれたリンクはそのまま残る。
             assert_eq!(std::fs::read_link(&log).unwrap(), replacement, "{label}");
         }
-    }
-    println!("CHILD-OK");
-}
-
-#[test]
-fn boundary_always_ends_with_99_unless_a_signal_arrives() {
-    let name = "boundary_always_ends_with_99_unless_a_signal_arrives";
-    if !in_child_at(name, "boundary", |dir| dir.to_path_buf()) {
-        return;
-    }
-    // 保護領域を消せなくても、終了値は 99 のまま(旧版に無い `on_err` の行も出さない)。
-    std::fs::create_dir_all("st/k").unwrap();
-    std::fs::write("st/k/f", b"x").unwrap();
-    set_mode(std::path::Path::new("st/k"), 0o555);
-    let (mut shell, out, _guard) = shell_with(None);
-    shell.set_signal_traps();
-    shell.state_dir = b"st".to_vec();
-    shell.world.args = args::Args::default();
-    assert_eq!(boundary(&mut shell), Exit::Code(99));
-    let text = String::from_utf8(written(&out, 2)).unwrap();
-    assert!(
-        text.starts_with(&format!("{BOUNDARY_TEXT}\nrm: ")),
-        "{text}"
-    );
-    assert_eq!(text.lines().count(), 2, "{text}");
-    set_mode(std::path::Path::new("st/k"), 0o755);
-    drop(_guard);
-    // 境界で信号を受けたら、中止の処理(境界の行は出ない)。
-    for (signal, code) in [(os::SIGTERM, 143), (os::SIGHUP, 129), (os::SIGINT, 130)] {
-        let (mut shell, out, _guard) = shell_with(None);
-        shell.set_signal_traps();
-        shell.hook = Some(Box::new(move |point| {
-            (point == Point::Boundary.name()).then_some(signal)
-        }));
-        assert_eq!(boundary(&mut shell), Exit::Code(code));
-        let text = String::from_utf8(written(&out, 2)).unwrap();
-        assert!(text.starts_with("ERROR [aborted] "), "{text}");
-        assert!(!text.contains("r4x-2-boundary"), "{text}");
-        os::clear_all_pending();
     }
     println!("CHILD-OK");
 }

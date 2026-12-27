@@ -229,7 +229,9 @@ D2_TIMEOUTS = {"d2": 150, "d2-universal": 90}
 # implement-agent-universal 89 秒で、2 倍の 164 秒・178 秒は、どちらも 5 分に切り上がる。
 # R4X-2(#565)で範囲 full が長くなり、4 CPU に絞った基準の容器で 109.5 秒かかった。内側の上限(ジョブの上限 − 3 分)がその 2 倍より
 # 長くなるように、implement-agent を 10 分にした(5 分単位の切り上げ。根拠は docs/testing.md の R4X-2 の節)。
-R4X1_TIMEOUTS = {"implement-agent": 10, "implement-agent-universal": 5}
+# R4X-3(#566)の比較器を同じジョブで後に流すので、30 分と 15 分にした。4 CPU に絞った基準の容器の 2 つの比較器の合計と、Mac の経路の
+# 模擬(2 CPU)の合計の、それぞれ 2 倍が、内側の上限に収まる(5 分単位の切り上げ。根拠は docs/testing.md の R4X-3 の節)。
+R4X1_TIMEOUTS = {"implement-agent": 30, "implement-agent-universal": 15}
 # R4N(#546)の比較のジョブの上限(分)。比較の上限 200 分 × 1 回 + 準備 5 分 + 余裕 15 分(式と根拠は build.py の R4N_TIMEOUT の横)。
 R4N_TIMEOUTS = {"r4n": 220, "r4n-universal": 220}
 # R4L の上限(分)。どちらのジョブも比較器(自己検査を含む)を 1 回だけ流す。r4l はビルドしない(build の tar を受け取る)。
