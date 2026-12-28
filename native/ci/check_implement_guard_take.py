@@ -65,6 +65,7 @@ def load(path, name):
 
 A = load(HERE / 'check_implement_guard.py', 'check_implement_guard_s3ia')
 OBS = load(HERE / 'implement_guard_take_observer.py', 'implement_guard_take_observer')
+hang_report = load(HERE / 'hang_report.py', 'hang_report')
 
 
 class Mismatch(AssertionError):
@@ -654,6 +655,13 @@ def run_take(world, legacy, observer, *, env_entries, argv=None, stdout='pipe', 
     args = prefix + (argv if argv is not None else ['take', '--cwd', str(world.cwd), '--task-md', world.task])
     args = [os.fsencode(a) if isinstance(a, str) else a for a in args]
     pid_box = {}
+    hang = []
+
+    def stop_hung(process):
+        # 止める前に、どこで止まったかを控える(#589。合否は変えない)。during の例外でも呼ばれる。
+        hang.append(hang_report.report(process.pid))
+        hang.append(last_launches(observer))
+        kill_group(process)
 
     def during_wrap(process):
         pid_box['pid'] = process.pid
@@ -669,15 +677,37 @@ def run_take(world, legacy, observer, *, env_entries, argv=None, stdout='pipe', 
     try:
         result = A.launch(program, argv0, args, env_entries, cwd=str(world.cwd), stdout=stdout, stderr=stderr,
                           base=str(world.base), timeout=timeout, preexec=session, during=during_wrap, wrapper=wrapper,
-                          stop=kill_group, label='old' if legacy else 'new')
+                          stop=stop_hung, label='old' if legacy else 'new')
+    except (Mismatch, OBS.ObserverError) as error:      # during の失敗(起動を待っても来ない、など)にも足す
+        raise type(error)('\n'.join([str(error), *hang])) from error
     finally:
         stop_group(pid_box.get('pid'))
     if result.timed_out:
-        raise Mismatch(f'{"旧版" if legacy else "Rust"} の take が時間切れになった')
+        raise Mismatch(f'{"旧版" if legacy else "Rust"} の take が時間切れになった\n' + '\n'.join(hang))
     result = A.normalize(result, legacy)
     state = state_of(result)
     return Run(result, pid_box.get('pid', -1), observer.records(), state, record_tree(state, world.xattr),
                read_mark(state))
+
+
+def last_launches(observer, count=3):
+    """観測器が受けた起動の数と、最後の数回の argv(止まった所の手前を示す)。読めなければ、その理由を書く。
+    compare の比較器の Watch は、git と cp を別々に数えるので、cp の分(copies)も続けて書く。"""
+    try:
+        lists = [('起動', observer.records())]
+        if hasattr(observer, 'copies'):
+            lists = [(' git の起動', lists[0][1]), (' cp の起動', observer.copies())]
+        out = []
+        for name, records in lists:
+            lines = [' '.join(readable_arg(a) for a in record['argv']) for record in records[-count:]]
+            out += [f'観測器が受けた{name}: {len(records)} 回。最後の {len(lines)} 回:', *lines]
+        return '\n'.join(out)
+    except Exception as error:  # noqa: BLE001  記録の失敗で、元の不合格を隠さない
+        return f'(観測器の記録を読めない: {type(error).__name__}: {error})'
+
+
+def readable_arg(value):
+    return value.decode('utf-8', 'backslashreplace') if isinstance(value, bytes) else str(value)
 
 
 def kill_group(process):

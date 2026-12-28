@@ -561,17 +561,27 @@ class DirectChildrenTests(unittest.TestCase):
 
 class CleanupTests(unittest.TestCase):
     """パイプを持ったまま残る孫がいても、時間切れと during の例外の後始末が期限の中で戻ること。"""
-    LIMIT = 10              # 孫は 60 秒残る。後始末が孫を待つと、この秒数を超える
+    LIMIT = 10              # 孫は 300 秒残る。後始末が孫を待つと、この秒数を超える(記録にかかった時間は引いて比べる)
 
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.base = Path(self.temp.name)
         self.pid_file = self.base / 'grandchild'
         self.fake = self.base / 'fake'
-        self.fake.write_text(f'#!/bin/sh\nsleep 60 &\necho $! > {self.pid_file}.part\n'
+        self.fake.write_text(f'#!/bin/sh\nsleep 300 &\necho $! > {self.pid_file}.part\n'
                              f'mv {self.pid_file}.part {self.pid_file}\necho started\nwait\n')
         self.fake.chmod(0o755)
+        self.recording = 0.0
+        report = C.hang_report.report
+
+        def timed(pgid):
+            started = time.monotonic()
+            try:
+                return report(pgid)
+            finally:
+                self.recording += time.monotonic() - started
         for patch in (mock.patch.object(C.A, 'TOOLS', C.A.Tools(self.base / 'tools')),
+                      mock.patch.object(C.hang_report, 'report', timed),
                       mock.patch.object(C, 'FIXTURE', self.fake)):
             patch.start()
             self.addCleanup(patch.stop)
@@ -594,8 +604,9 @@ class CleanupTests(unittest.TestCase):
 
     def take(self, **kw):
         world = C.World(self.base, self.base, self.base, self.base, self.base, 't.md')
-        observer = mock.Mock()
-        observer.records.return_value = []
+        observer = mock.Mock(spec=C.OBS.Observer)
+        observer.records.return_value = [{'argv': [b'git', b'old']}, {'argv': [b'git', b'config', b'--list']},
+                                         {'argv': [b'cp', b'-a', b'\xff']}, {'argv': [b'git', b'ls-tree']}]
         return C.run_take(world, False, observer, env_entries=[b'PATH=/usr/bin:/bin'], **kw)
 
     def assert_group_is_gone(self):
@@ -604,20 +615,69 @@ class CleanupTests(unittest.TestCase):
 
     def test_time_out_with_a_grandchild_returns(self):
         started = time.monotonic()
-        with self.assertRaisesRegex(C.Mismatch, '時間切れ'):
+        with self.assertRaisesRegex(C.Mismatch, '時間切れ') as caught:
             self.take(timeout=2)
-        self.assertLess(time.monotonic() - started, 2 + self.LIMIT)
+        # どこで止まったかが、不合格の文に残る(#589)。止める前に控えるので、take と孫の両方が見える。
+        text = str(caught.exception)
+        self.assertIn('sleep 300', text)
+        self.assertRegex(text, rf'(?m)^{self.wait_grandchild()} ')
+        self.assertIn('観測器が受けた起動: 4 回。最後の 3 回:\ngit config --list\ncp -a \\xff\ngit ls-tree', text)
+        self.assertLess(time.monotonic() - started - self.recording, 2 + self.LIMIT)
+        self.assertLess(self.recording, C.hang_report.TOTAL + self.LIMIT)
         self.assert_group_is_gone()
+        # 記録の道具が期限で終わらないときは、kill が拒まれても(root で動く sudo の子)、効かなくても、期限で戻る。
+        kill = C.subprocess.Popen.kill
+        for effect, words in (('効く', '1 秒で終わらない)'), ('拒まれる', '止める権限も無い'), ('効かない', '止めても終わらない')):
+            children = []
+
+            def killed(child, effect=effect, children=children):
+                children.append(child)
+                if effect == '拒まれる':
+                    raise PermissionError(1, 'Operation not permitted')
+                if effect == '効く':
+                    kill(child)
+            with self.subTest(effect=effect), mock.patch.object(C.subprocess.Popen, 'kill', killed):
+                started = time.monotonic()
+                self.assertIn(words, C.hang_report.run(['sleep', '30'], timeout=1))
+                self.assertLess(time.monotonic() - started, self.LIMIT)
+            for child in children:
+                kill(child)
+                child.wait()
+        # 1 つの項目が例外を投げても、プロセスの一覧と、ほかの項目は残る。
+        def broken():
+            raise OSError(39, 'Directory not empty')
+        child = C.subprocess.Popen(['sleep', '30'], start_new_session=True)
+        try:
+            with mock.patch.object(C.hang_report, 'tasks_for', lambda _pid: [('落ちる項目', broken), ('ほかの項目', lambda: '残る')]):
+                text = C.hang_report.report(child.pid)
+        finally:
+            child.kill()
+            child.wait()
+        for words in ('sleep 30', '(集められない: OSError: [Errno 39] Directory not empty)', '残る'):
+            self.assertIn(words, text)
+        # 群がもう無いときは、関係のないプロセスの行を出さない。
+        self.assertRegex(C.hang_report.report(child.pid), r'\A止まった群 .*\n\(群のプロセスが見えない\)\n\(記録に .* 秒\)\Z')
+        # compare の比較器の観測器(git と cp を別々に数える)では、両方の起動を書く。
+        watch = types.SimpleNamespace(records=lambda: [{'argv': [b'git', b'log']}], copies=lambda: [{'argv': [b'cp', b'-a']}])
+        self.assertEqual(C.last_launches(watch), '観測器が受けた git の起動: 1 回。最後の 1 回:\ngit log\n'
+                                                 '観測器が受けた cp の起動: 1 回。最後の 1 回:\ncp -a')
 
     def test_during_error_with_a_grandchild_returns(self):
-        def during(process):
-            self.wait_grandchild()
-            raise C.Mismatch('途中の失敗')
-        started = time.monotonic()
-        with self.assertRaisesRegex(C.Mismatch, '途中の失敗'):
-            self.take(during=during)
-        self.assertLess(time.monotonic() - started, 30 + self.LIMIT)
-        self.assert_group_is_gone()
+        # ObserverError は、目的の起動を待っても来ないときに観測器が投げる。
+        for kind in (C.Mismatch, C.OBS.ObserverError):
+            with self.subTest(kind=kind.__name__):
+                self.pid_file.unlink(missing_ok=True)
+                self.recording = 0.0
+
+                def during(_process, kind=kind):
+                    self.wait_grandchild()
+                    raise kind('途中の失敗')
+                started = time.monotonic()
+                with self.assertRaisesRegex(kind, '途中の失敗') as caught:
+                    self.take(during=during)
+                self.assertIn('sleep 300', str(caught.exception))
+                self.assertLess(time.monotonic() - started - self.recording, 30 + self.LIMIT)
+                self.assert_group_is_gone()
 
     def test_s3ia_launch_without_a_group_returns(self):
         # S3I-A の起動(新しいセッションを作らず、止め方を渡さない)も、孫のパイプを待ち続けない。出た分は受ける。

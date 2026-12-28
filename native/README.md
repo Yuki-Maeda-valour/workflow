@@ -728,6 +728,7 @@ unsafe の置き場は、次の 2 つだけです。
   - `take_tests.rs`: 単体テスト。旧版を測った固定期待(`native/ci/implement_guard_take_fixtures/`)と照らします。
 - S3I-Aの `mod.rs`・`shell.rs`・`sites.rs`・`state.rs`・`cleanup.rs` に、`take` の入口・後始末・失敗の場所の表を足しました。
 - `crates/platform/src/implement_guard.rs` に、子の起動(`fork`・`execve`・`waitpid`)と `mkfifo` などの安全な関数を足しました。
+  - FIFO(名前つきパイプ)を読むときは `FifoReader` を使います。`read` の中で待つと、macOSではまれに止まります(#589)。
 - 検査専用入口は、S3I-Aと同じ `crates/cli/examples/implement_guard_contract.rs` です。`take` は本体まで動きます。
 - Rustの単体テストは、S3I-Aと同じ `cargo test --locked -p dev-workflow-cli --example implement_guard_contract` で流れます(Linuxで115件。S3I-AとR4Rの83件を含みます)。
 
