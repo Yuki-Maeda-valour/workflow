@@ -1087,7 +1087,7 @@ python3 -B native/ci/build.py r4v-universal --platform macos-arm64 --part univer
 
 | ファイル | 役割 |
 |---|---|
-| `check_review_guard.py` | 比較器。群A〜Jの、Linux 6,342件・Mac 6,289件(R4V-1〜3の合計)を、旧版とRustで流して比べます。Macの比較を何本に分けるかは、表`PART_SPLITS`で決めます(Intelは`thin` 2本・`universal` 3本、Appleは1本ずつ) |
+| `check_review_guard.py` | 比較器。群A〜Jの、Linux 6,350件・Mac 6,289件(R4V-1〜3の合計)を、旧版とRustで流して比べます。Macの比較を何本に分けるかは、表`PART_SPLITS`で決めます(Intelは`thin` 2本・`universal` 3本、Appleは1本ずつ) |
 | `check_review_guard_mutations.py`・`mutations/` | 変異(わざと入れる不具合)302件(R4V-1が165件・R4V-2が87件・R4V-3が50件)を流す入口と、一覧。CIでは流しません |
 | `r4v1_cases.py`・`r4v2_cases.py`・`r4v3_cases.py` | 場面と、機種ごとの固定の件数と、Macの2つのジョブへの割り当て(`PARTS`)。`r4v2_cases.py`はR4V-2(#591)が書きました。`r4v3_cases.py`はR4V-3(#592)が書きました |
 | `args_cases.py`・`args_batch.py` | 引数の群の入力と、まとめて流す補助 |
@@ -1104,7 +1104,7 @@ python3 -B native/ci/build.py r4v-universal --platform macos-arm64 --part univer
   - `r4v-universal`: `combine`と`mac-tools`の後にMac 2機種で流します。署名と2種類のCPUを確かめてから比べます。Linuxの名前を渡すと失敗します。
   - Macは、比較を2つのジョブに分けます。`r4v`は`thin`、`r4v-universal`は`universal`の分です。Intel Macは、それぞれを2本と3本に分けます。`native.yml`の行が本の名前(`part`)を持ち、`build.py`が`--part`で比較器へ渡します。その機種で許されない名前なら、比較の前に止まります。Linuxの行には本の名前が無く、全件を流します。
   - 比較器自身の検査は、`thin`の1本目(Intelは`thin-1`)だけが流します。Macの1本の時間を短くするためです。どの本も必須のジョブなので、検査は減りません。
-  - Mac共通の実行ファイルで全件は流していません。R4V-1の確定する版の`--part`なしの全件は、CPUごとの実行ファイルで、Mac 2機種とも合格しました(run 52188602902・2026-12-28)。比較器・場面・Rustを変えたら、確定の前にもう1回ずつ手で流します。Intelは、同じ実行ファイルで全部の本(今は5本)を流して代えられます([分け方と決まり](../../docs/testing.md#r4v-1のmacの比較の分け方))。
+  - Mac共通の実行ファイルで全件は流していません。R4V-1の確定する版の`--part`なしの全件は、CPUごとの実行ファイルで、Mac 2機種とも合格しました(run 52188602902・2026-12-28)。比較器・場面・Rustを変えたら、確定の前にもう1回ずつ手で流します。Intelは、同じ実行ファイルで全部の本(今は5本)を流して代えられます。Appleは、同じPRに入れる後の単位の、確定する版の1回で代えられます。合格するまで、そのPRを開きません([分け方と決まり](../../docs/testing.md#r4v-1のmacの比較の分け方))。
   - どちらも、比較の前に`s3d_ci.prepare_tools`で道具を用意し、`s3d_ci.environment`の`PATH`で流します。旧版がGNUの`grep`と`bash`を使うためです。
 - `distribution`の`needs`には足しません(S3D・R4C・S2Eと同じ)。必須のジョブの一覧(`REQUIRED_NATIVE_JOBS`)には足しました。
 - `check_workflow.py`は、2つのジョブの行(機種と本の名前。`PART_SPLITS`から作った一覧と照らし、不足・余分・重複を不合格にします)と`needs`(`R4V_JOBS`)・上限(`R4V_TIMEOUTS`)・比較の前のPython 3.10.11・道具の受け取りを確かめます。`test_native_ci.py`の`R4VConnectionTests`が、`build.py`の流れ・行ごとの`--part`・ワークフローの形を確かめます。
@@ -1114,9 +1114,9 @@ python3 -B native/ci/build.py r4v-universal --platform macos-arm64 --part univer
 ## R4V-2の必須比較
 
 #591の`verify`・`attest`・`finalize`・`pr-evidence`は、[R4V-1の必須比較](#r4v-1の必須比較と検査用実行物)と同じ2つのジョブ・同じ比較器・同じ実行物で流れます。R4V-2では、ジョブ・上限・Macの分け方を変えていません。
-確定の前の版です。Macの確かめは未実施です(2026-12-28)。
+Intel Macの2本は合格しました(2026-12-28)。Appleは未測定で、#592の版でまとめて流します([時間と、PRを開く条件](../../docs/testing.md#r4v-2の時間))。
 
-- R4V-2の場面は、Linuxが880件、Macが872件です。R4V-2の時点の全件は、Linuxが5,649件、Macが5,633件で、Macの1本は、`thin`が4,119件、`universal`が5,007件でした。今の件数は[R4V-3の必須比較](#r4v-3の必須比較)にあります。
+- R4V-2の場面は、Linuxが888件、Macが872件です。R4V-2の時点の全件は、Linuxが5,657件、Macが5,633件で、Macの1本は、`thin`が4,119件、`universal`が5,007件でした。今の件数は[R4V-3の必須比較](#r4v-3の必須比較)にあります。
 - R4V-2の担当のファイルは、`r4v2_cases.py`・`r4v2_wrap.py`・`r4v2_lines.json`・`expected/r4v2.json`・`mutations/r4v2.json`です。
 - `r4v2_lines.json`は、止まる条件・機密のパスの守り・不一致を返す条件ごとの、場面と変異の一覧です。比較器が、流す前に旧版・固定の期待・変異と照らします。
 - 群ごとの件数・変異・時間は [testing.md](../../docs/testing.md#r4v-2の比較)、契約は [設計のR4V-2の節](../../docs/design.md#review-guardのverifyattestfinalizepr-evidencer4v-2)にあります。
@@ -1126,9 +1126,9 @@ python3 -B native/ci/build.py r4v-universal --platform macos-arm64 --part univer
 #592の`run-checks`は、[R4V-1の必須比較](#r4v-1の必須比較と検査用実行物)と同じ2つのジョブ・同じ比較器・同じ実行物で流れます。Intel Macの比較を、2本から5本に分けました。上限は、まだ変えていません。
 確定の前の版です。Macの確かめは未実施です(2026-12-28)。
 
-- 比較の全件は、R4V-1〜3の合計で、Linuxが6,342件、Macが6,289件です。そのうちR4V-3は、697件と660件です。
+- 比較の全件は、R4V-1〜3の合計で、Linuxが6,350件、Macが6,289件です。そのうちR4V-3は、697件と660件です。
 - Macの種類ごとの件数は、`thin`が4,394件、`universal`が5,415件です。Appleは、これを1本ずつで流します。
-- Intel Macの1本は、`thin-1`が2,221件、`thin-2`が2,173件、`universal-1`が1,828件、`universal-2`が1,817件、`universal-3`が1,770件です。
+- Intel Macの1本は、`thin-1`が2,221件、`thin-2`が2,173件、`universal-1`が1,826件、`universal-2`が1,818件、`universal-3`が1,771件です。
 - R4V-3の担当のファイルは、`r4v3_cases.py`・`r4v3_wrap.py`・`r4v3_lines.json`・`r4v3_mask.py`・`r4v3_mask.json`・`expected/r4v3.json`・`mutations/r4v3.json`です。
 - `r4v3_lines.json`は、止まる条件ごとの、場面と変異の一覧です。比較器が、流す前に旧版・固定の期待・変異と照らします。
 - `r4v3_mask.py`は、値を伏せる処理の固定の期待`r4v3_mask.json`を、旧版から作ります。Rustの単体テストも、同じ期待と照らします。

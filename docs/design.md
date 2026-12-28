@@ -4498,7 +4498,7 @@ flowchart TD
 - 比較は`build`・`verify-universal`に入れず、必須ジョブ`r4v`(`build`の後の4機種)と`r4v-universal`(`combine`の後のMac 2機種)で流す。R4V-2・R4V-3も、この1組を使う。
 - Macだけ、比較を2つのジョブに分ける(2026-12-28の管理担当の決定)。`r4v`のMac 2機種は`thin`、`r4v-universal`は`universal`の分を流す。Linuxの`r4v`は分けず、全件を流す。
   - 両方で流す群: A・B・J。`thin`だけ: C・E。`universal`だけ: D・F・G・H・I。
-  - MacのCIは、Mac共通の実行ファイルで全件を流していない。R4V-1の確定する版の`--part`なしの全件は、CPUごとの実行ファイルで、Mac 2機種とも合格した(run 52188602902・2026-12-28)。比較器・場面・Rustを変えたら、確定の前にもう1回ずつ手で流す。Intelは、同じ実行ファイルで全部の本を流して代えてよい([条件](testing.md#r4v-1のmacの比較の分け方))。
+  - MacのCIは、Mac共通の実行ファイルで全件を流していない。R4V-1の確定する版の`--part`なしの全件は、CPUごとの実行ファイルで、Mac 2機種とも合格した(run 52188602902・2026-12-28)。比較器・場面・Rustを変えたら、確定の前にもう1回ずつ手で流す。Intelは同じ実行ファイルの全部の本で、Appleは同じPRに入れる後の単位の回で代えてよい([条件](testing.md#r4v-1のmacの比較の分け方))。
   - 比較器自身の検査は、`thin`の1本目だけが流す。ほかの本は、同じ機種のその本に任せる。
   - `thin`と`universal`のそれぞれを何本に分けるかは、`check_review_guard.py`の表`PART_SPLITS`が決める。Intel Macは`thin` 2本・`universal` 3本、Appleは1本ずつである([R4V-3で決めた](#ciの分け方r4v-3))。
 - どちらも`mac-tools`を待つ。旧版がGNUの`grep`と`bash`を使うためである。
@@ -4515,7 +4515,7 @@ R4V-2・R4V-3が、自分の場面をMacの2つのジョブへ割り当てる手
 4. 比較器を流す。割り当ての漏れと、決めた群のほかの重なりは、不合格になる。
 5. Intel Macで群ごとの時間を測り、2つのジョブの時間が近くなるように割り当てを見直す。
 6. CIの上限を決め直す。直すのは、後に確定した単位が1回だけである(上の「両方が足すファイル」の表)。
-7. 確定の前に、`--part`なしの全件を、Mac 2機種で1回ずつ手で流す。Intelは、同じ実行ファイルで全部の本を流して代えてよい([条件](testing.md#r4v-1のmacの比較の分け方))。
+7. 確定の前に、`--part`なしの全件を、Mac 2機種で1回ずつ手で流す。Intelは同じ実行ファイルの全部の本で、Appleは同じPRに入れる後の単位の、確定する版の1回で代えてよい。Appleが合格するまで、そのPRを開かない([条件](testing.md#r4v-1のmacの比較の分け方))。
 
 比較の手順・件数・時間は [testing.mdのR4V-1の比較](testing.md#r4v-1の比較)、APIは [native/README.md](../native/README.md#review-guardの土台とstarttakesealr4v-1) にある。
 
@@ -4524,7 +4524,7 @@ R4V-2・R4V-3が、自分の場面をMacの2つのジョブへ割り当てる手
 [Issue #591](https://github.com/Yuki-Maeda-valour/workflow/issues/591)で、旧`review-guard.py`(旧版)の4コマンドを、開発用Rustソースへ移した。未登録・未配布である。
 製品CLIの登録表・help・既存の呼出元・配布物・版・`CHANGELOG.md`・旧版は変えていない。
 土台・共通の決定・CIの形・受領書の形は、[R4V-1の節](#review-guardの土台とstarttakesealr4v-1)が正本である。この節には、R4V-2で足した物だけを書く。
-確定の前の版である。Macの確かめは未実施である(2026-12-28)。
+Intel Macの2本は合格した(2026-12-28)。Appleは未測定で、#592の版でまとめて流す([時間と、PRを開く条件](testing.md#r4v-2の時間))。
 
 - `verify`: 今の対象が、レビューした記録と同じかを答える。
 - `attest`: レビューの返答と受領書(検査の結果を書いたJSON)を確かめて、根拠のファイルを作る。
@@ -4586,7 +4586,7 @@ flowchart TD
 | 差 | 件 | 当てる決定と理由 |
 |---|---|---|
 | `SIGCHLD`を無視した起動で`git`が失敗したとき、旧版は進み、Rustは終了2で止まってファイルを作らない | `B-sigchld-git-fails-verify`・`-attest`・`-finalize`・`-pr-evidence`の4件(Linuxだけ) | R4V-1と同じ(2026-12-27の管理担当の決定)。Rustが厳しい側。Macの旧版は子の失敗を見落とさないので、差が無い |
-| 捕まえない例外の呼出履歴の、途中の行を、Rustは出さない | `tracebacks.json`のうち、R4V-2の80件(`F-*-json-deep`が3件・`F-depth-*-over`が23件・`I-broken-zone-*`が17件・`I-sigint-*`が37件) | R4V-1と同じ。違いは文の字面だけ。どの件も、合格や成功に見える終わり方をしないことを確かめる |
+| 捕まえない例外の呼出履歴の、途中の行を、Rustは出さない | `tracebacks.json`のうち、R4V-2の80件(`F-*-json-deep`が3件・`F-depth-*-over`が23件・`I-broken-zone-*`が17件〈Macで流すのは9件〉・`I-sigint-*`が37件) | R4V-1と同じ。違いは文の字面だけ。どの件も、合格や成功に見える終わり方をしないことを確かめる |
 | 時刻帯の3種類(下の表) | 比較の前提の外 | #550・#565と同じ決定を当てた(2026-12-28の管理担当の回答)。Rustの単体テストの固定の期待だけで確かめる |
 
 書き込みか出力が始まった後に`SIGINT`が届く17件は、旧版でもファイルか成功の行が残る。この17件だけは、両版とも`SIGINT`で終わり、出力と残るファイルが同じことを確かめる。名前は`r4v2_lines.json`の`after_output`に固定した。
@@ -4599,7 +4599,9 @@ flowchart TD
 | 月の番号が表を越える規則(`M14.5.6`など) | R4Hの部品の値(表の外は0)を使う |
 | 略称にNULも続きも無いファイル | R4Hの部品の値を使う。日付の欄に略称は出ない |
 
-- 時差が48時間を越えるファイルと、略称がUTF-8でないファイルは、差を認めない。8コマンドで旧版と比べる。Macでの17件の結果は未測定である。
+- 時差が48時間を越えるファイルと、略称がUTF-8でないファイルは、差を認めない。8コマンドで旧版と比べる。
+  - 48時間を越える9件は、LinuxでもIntel Macでも、旧版と一致した。Appleは未測定である。
+  - 略称がUTF-8でない8件は、Linuxだけで流す。Macの旧版は、このファイルでも止まらずに進む。それだけではMacの確かめが減るので、両版が同じに進むことを比べる`I-odd-zone-*`の8件を足した。Macでの略称はUTF-8でない物で、時差は0以外である。`run-checks`の1件は、R4V-2の時点ではRustの側を境界の印で照らした。R4V-3が、ふつうの比べへ替えた([説明](testing.md#r4v-2の比較))。
 - 根拠の`record_date`は、実行した機械の現地の日付である。LinuxはR4Hの部品で`TZ`・`TZDIR`・`/etc/localtime`を読み、MacはOSの関数を使う。
 
 #### 差し込みの地点(R4V-2)
@@ -4805,7 +4807,7 @@ flowchart TD
 | 9 | `lines.json`・`mutations/r4v1.json` | 消した場面`B-boundary-run-checks`を`F-plan-sha-empty`に付け替えた(各1か所)。消した場面が確かめていたほかの物は、`F-plan-sha-short`・`F-plan-relative`・`C-timeout-default`が受け持つ |
 | 10 | `selftest.py` | 「表に無い群」を断る検査で試す群を、`G`から`A`に替えた。R4V-3が群Gに場面を足したためである |
 | 11 | `check_review_guard.py`・`selftest.py` | `--part`の分ける数を、表`PART_SPLITS`の1か所で変えられる形にした。自己検査を2件足した |
-| 12 | `r4v2_cases.py` | 境界の印の期待を作る関数`boundary`を消した。`run-checks`の本体ができて、使う所が無くなったためである |
+| 12 | `r4v2_cases.py` | 境界の印の期待を作る関数`boundary`を消した。`run-checks`の本体ができて、使う所が無くなったためである。`I-odd-zone-run-checks`は、ふつうの比べへ替えた |
 | 13 | `native.yml`・`build.py`・`check_workflow.py`・`test_native_ci.py` | Intel Macの比較を5本に分け、行の本の名前を表`PART_SPLITS`と照らす検査とテストを足した([CIの分け方](#ciの分け方r4v-3)) |
 | 14 | `check_review_guard.py`・`selftest.py` | 本ごとの件数を1行出す。CIの検査が作る本の名前が、比較器の名前と同じことも確かめる |
 
@@ -4820,7 +4822,7 @@ flowchart TD
 | Intel Mac | `thin-1`・`thin-2` | `universal-1`・`universal-2`・`universal-3` |
 | Apple | `thin` | `universal` |
 
-- 理由: R4V-2のIntel Macの実測は、`thin`が1,527秒(合格)、`universal`が1,956秒(全件を流し終えたが、不合格の回)だった([runと不合格の中身](testing.md#r4v-3の時間))。これから見込むと、R4V-3の場面を足した`universal`は、2本に分けても約1,830秒と約2,070秒になる(推測)。
+- 理由: R4V-2のIntel Macの実測は、`thin`が1,527秒(合格)、`universal`が1,956秒(全件を流し終えたが、不合格の回)だった([runと不合格の中身](testing.md#r4v-3の時間))。この2つは、分け方を決めた時の見積もりの元の値である。`universal`の確定の回は別にあり、2,049秒で合格した([R4V-2の時間](testing.md#r4v-2の時間))。元の値から見込むと、R4V-3の場面を足した`universal`は、2本に分けても約1,830秒と約2,070秒になる(推測)。
 - 件数は減らしていない。[本ごとの件数](testing.md#r4v-3の件数)と[時間の見込み](testing.md#r4v-3の時間)は、テストの文書にある。
 - 件の行き先は、件の名前のsha256を本の数で割った余りで決める。
 - 比較器自身の検査は、`thin`の1本目(Intelは`thin-1`、Appleは`thin`)だけが流す。
