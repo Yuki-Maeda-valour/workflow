@@ -571,6 +571,71 @@ class KeptTest(Base):
         self.assertFound(self.problems(start=b'other\n'), '起動の前の期待と違う')
 
 
+class ToolTest(Base):
+    """旧版に渡す本物の道具(Linux の awk は、基準の mawk)。"""
+
+    def setUp(self):
+        super().setUp()
+        self.root = Path(os.path.realpath(self.root))
+        self.mawk = self.program('mawk')
+
+    def program(self, name):
+        path = self.root / name
+        path.write_text('#!/bin/sh\n')
+        path.chmod(0o755)
+        return path
+
+    def use_mawk(self, linux=True, path=None):
+        return mock.patch.multiple(check, LINUX_REAL=linux, MAWK=str(path or self.mawk))
+
+    def test_the_awk_of_linux_is_mawk_whatever_the_name_awk_points_to(self):
+        with mock.patch.object(base, 'real_tool', lambda name: f'/usr/bin/{name}'):
+            with self.use_mawk():
+                self.assertEqual((check.real_tool('awk'), check.real_tool('sed')), (str(self.mawk), '/usr/bin/sed'))
+            with self.use_mawk(linux=False):
+                self.assertEqual(check.real_tool('awk'), '/usr/bin/awk', 'Mac は、その機械の awk')
+        self.assertEqual(check.MAWK, '/usr/bin/mawk')
+
+    def test_no_other_awk_takes_the_place_of_mawk(self):
+        gawk = self.program('gawk')
+        with self.use_mawk(path=self.root / 'none'), self.assertRaisesRegex(AssertionError, '基準の awk が無い'):
+            check.real_tool('awk')
+        self.mawk.chmod(0o644)
+        with self.use_mawk(), self.assertRaisesRegex(AssertionError, '基準の awk が無い'):
+            check.real_tool('awk')
+        self.mawk.unlink()
+        self.mawk.symlink_to(gawk)
+        with self.use_mawk(), self.assertRaisesRegex(AssertionError, '基準の awk が mawk でない'):
+            check.real_tool('awk')
+
+    def test_the_old_script_is_given_mawk(self):
+        found = check.Run(case(), True)
+        with self.use_mawk(), mock.patch.object(check.subprocess, 'run', return_value=mock.Mock(returncode=0)):
+            tools = check.Tools(self.root / 'tools')
+            for name in ('observer', 'runner'):
+                (self.root / 'tools' / name).write_text('')
+            with mock.patch.object(base, 'TOOLS', tools):
+                found.prepare(self.root / 'case')
+        self.assertIn(f'real.awk={self.mawk}', (self.root / 'case/obs/conf').read_text(encoding='utf-8').splitlines())
+        self.assertEqual(os.readlink(self.root / 'case/obs/nt/awk'), str(self.mawk))
+        with self.use_mawk(path=self.root / 'none'), mock.patch.object(check.subprocess, 'run', return_value=mock.Mock(returncode=0)), \
+                self.assertRaisesRegex(AssertionError, '基準の awk が無い'):
+            check.Tools(self.root / 'other')
+
+    def test_every_other_version_is_found(self):
+        good = {'jq': check.JQ_VERSION, 'libjq1': check.JQ_VERSION, 'mawk': check.MAWK_VERSION}
+
+        def problems(versions):
+            text = ''.join(f'{name} {version}\n' for name, version in versions.items())
+            with mock.patch.object(check.subprocess, 'run', return_value=mock.Mock(stdout=text)):
+                return check.check_versions()
+        self.assertEqual(problems(good), [])
+        for name in good:
+            self.assertFound(problems({**good, name: '1.0'}), f'{name} の版が基準と違う')
+            self.assertFound(problems({key: value for key, value in good.items() if key != name}), f'{name} の版が基準と違う')
+            self.assertFound(problems({**good, name: ''}), f'{name} の版が基準と違う')
+
+
 class ListTest(Base):
     @classmethod
     def setUpClass(cls):

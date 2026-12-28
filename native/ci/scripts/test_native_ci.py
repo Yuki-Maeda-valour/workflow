@@ -5860,7 +5860,9 @@ class ReviewAgentConnectionTests(TempCase):
     CHECKER = "native/ci/check_review_agent.py"
     RUN_CHECKER = "native/ci/check_review_agent_run.py"
     SELF_TESTS = ["test_check_bash_text.py", "test_review_agent.py", "test_review_agent_run.py"]
-    JQ = {"jq": "1.7.1-3ubuntu0.24.04.4", "libjq1": "1.7.1-3ubuntu0.24.04.4"}
+    TOOLS = {"jq": "1.7.1-3ubuntu0.24.04.4", "libjq1": "1.7.1-3ubuntu0.24.04.4", "mawk": "1.3.4.20240123-1build1"}
+    # 比較 3 つの実測の合計(秒)。Linux は run 52315434337 の arm64、universal は CI の Mac arm64。
+    MEASURED = {"review-agent": 137 + 238 + 1434, "review-agent-universal": 6 + 102 + 446}
     TEXT_LINE = "合格: 1535188 件(不一致 0 件)"
     FULL_LINE = "合格: 4997 件(未実施 0 件)"
     MAC_LINE = "合格: 430 件(未実施 405 件)"
@@ -5870,8 +5872,8 @@ class ReviewAgentConnectionTests(TempCase):
         self.document = make_dist.read_json(source_hash.ROOT / ".github/workflows/native.yml")
 
     def call(self, function, name, *, text=TEXT_LINE, last=None, run_last=None, fail=None, archs="arm64 x86_64", missing=(), restrict=None,
-             elapsed=0, jq=(JQ,)):
-        """記録した呼び出しの一覧を返す。elapsed は、比較器 1 つが使ったことにする秒。jq は、確かめるたびに見える jq の版(最後の物が続く)。
+             elapsed=0, tools=(TOOLS,)):
+        """記録した呼び出しの一覧を返す。elapsed は、比較器 1 つが使ったことにする秒。tools は、確かめるたびに見える jq と mawk の版(最後の物が続く)。
         run_last は R4X-5 の比較器の最後の行(書かなければ last と同じ)。"""
         calls, self.streams, self.run_envs = [], [], []
         last = last if last is not None else self.FULL_LINE if name.startswith("linux-") else self.MAC_LINE
@@ -5879,7 +5881,7 @@ class ReviewAgentConnectionTests(TempCase):
         clock = [1000.0]
         run_last = last if run_last is None else run_last
         answers = iter([list(missing), []])
-        versions = iter(jq)
+        versions = iter(tools)
         flag = self.root / "restrict"
         if restrict is not None:
             flag.write_text(restrict, encoding="ascii")
@@ -5906,7 +5908,7 @@ class ReviewAgentConnectionTests(TempCase):
                 mock.patch.object(build, "extract_build", return_value=(self.received, {})), \
                 mock.patch.object(build, "extract_universal", return_value=(self.received, {})), \
                 mock.patch.object(build, "implement_agent_missing", side_effect=lambda french=True: next(answers, [])), \
-                mock.patch.object(build, "review_agent_jq", side_effect=lambda: next(versions, jq[-1])) as self.jq_checks, \
+                mock.patch.object(build, "review_agent_tools", side_effect=lambda: next(versions, tools[-1])) as self.tool_checks, \
                 mock.patch.object(build, "R4G_USERNS_RESTRICT", flag), \
                 mock.patch.object(build.time, "monotonic", side_effect=lambda: clock[0]), \
                 mock.patch.object(build, "stream_command", side_effect=stream), \
@@ -5976,6 +5978,7 @@ class ReviewAgentConnectionTests(TempCase):
                 inner = build.review_agent_timeout(job)
                 self.assertGreater(inner, 0)
                 self.assertLess(inner + build.IMPLEMENT_AGENT_PREPARE_MINUTES * 60, minutes * 60)
+                self.assertGreaterEqual(inner, 2 * self.MEASURED[job], "実測の 2 倍を下回らない")
         for function, name, job in ((build.review_agent, "linux-x86_64", "review-agent"),
                                     (build.review_agent_universal, "macos-arm64", "review-agent-universal")):
             limit = build.review_agent_timeout(job)
@@ -6006,24 +6009,28 @@ class ReviewAgentConnectionTests(TempCase):
                 want = str(self.received / "1" / "review_agent_contract") if name.startswith("linux-") else None
                 self.assertEqual([env.get("R4X4_TEST_FIXTURE") for env in tests], [want] * 3)
 
-    def test_linux_prepares_the_fixed_jq(self):
-        update, install = ["sudo", "apt-get", "update"], ["sudo", "apt-get", "install", "-y", "jq", "libjq1"]
-        # 初めから在る jq の版が違えば入れ直す。同じなら何も入れない。
-        for found in ({}, {**self.JQ, "jq": "1.7.1-3build1"}):
-            self.assertEqual(self.call(build.review_agent, "linux-x86_64", jq=(found, self.JQ))[:2], [update, install])
+    def test_linux_prepares_the_fixed_jq_and_mawk(self):
+        update, install = ["sudo", "apt-get", "update"], ["sudo", "apt-get", "install", "-y", "jq", "libjq1", "mawk"]
+        # 初めから在る版が違うか、mawk が無ければ入れ直す。同じなら何も入れない。
+        without = {name: version for name, version in self.TOOLS.items() if name != "mawk"}
+        for found in ({}, without, {**self.TOOLS, "jq": "1.7.1-3build1"}, {**self.TOOLS, "mawk": "1.3.4.20200120-3.1"}):
+            self.assertEqual(self.call(build.review_agent, "linux-x86_64", tools=(found, self.TOOLS))[:2], [update, install])
         self.assertFalse([call for call in self.call(build.review_agent, "linux-arm64") if call[0] == "sudo"])
-        # 入れた後も版が違えば、比較を始めずに止まる。
-        with self.assertRaisesRegex(ValueError, "jq の版が基準と違います"):
-            self.call(build.review_agent, "linux-x86_64", jq=({}, {**self.JQ, "libjq1": "1.8.0-1"}))
-        self.assertEqual(self.streams, [])
+        # 入れた後も版が違うか、mawk が無ければ、比較を始めずに止まる。
+        for found in ({**self.TOOLS, "libjq1": "1.8.0-1"}, {**self.TOOLS, "mawk": "1.3.4.20200120-3.1"}, without):
+            with self.assertRaisesRegex(ValueError, "jq か mawk の版が基準と違います"):
+                self.call(build.review_agent, "linux-x86_64", tools=({}, found))
+            self.assertEqual(self.streams, [])
         for function in (build.review_agent, build.review_agent_universal):
-            self.call(function, "macos-arm64", jq=({},))
-            self.jq_checks.assert_not_called()
+            self.call(function, "macos-arm64", tools=({},))
+            self.tool_checks.assert_not_called()
         # 版の基準は、比較器と同じ値。版の無い行(消した包みの残り)は、入っていない物として読む。
+        self.assertEqual(build.REVIEW_AGENT_TOOL_VERSIONS, self.TOOLS)
         source = (source_hash.ROOT / self.RUN_CHECKER).read_text(encoding="utf-8")
-        self.assertIn(f"JQ_VERSION = '{build.REVIEW_AGENT_JQ_VERSION}'", source)
-        with mock.patch.object(build.subprocess, "run", return_value=mock.Mock(stdout=b"jq 1.7.1-3ubuntu0.24.04.4\nlibjq1 \n")):
-            self.assertEqual(build.review_agent_jq(), {"jq": self.JQ["jq"]})
+        for name, package in (("JQ_VERSION", "jq"), ("JQ_VERSION", "libjq1"), ("MAWK_VERSION", "mawk")):
+            self.assertIn(f"\n{name} = '{build.REVIEW_AGENT_TOOL_VERSIONS[package]}'\n", source)
+        with mock.patch.object(build.subprocess, "run", return_value=mock.Mock(stdout=b"jq 1.7.1-3ubuntu0.24.04.4\nlibjq1 \nmawk 1.3.4.20240123-1build1\n")):
+            self.assertEqual(build.review_agent_tools(), {name: self.TOOLS[name] for name in ("jq", "mawk")})
 
     def test_linux_preparation_is_the_r4x1_one_and_allows_user_namespaces(self):
         allow = ["sudo", "sysctl", "-w", "kernel.apparmor_restrict_unprivileged_userns=0"]

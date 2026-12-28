@@ -70,6 +70,10 @@ NOTICES = FIXTURES / 'notices.json'
 RUST_EXPECTED = FIXTURES / 'rust_expected.json'
 MAC_FIXED = run.MAC_FIXED = FIXTURES / 'mac_fixed.json'
 JQ_VERSION = '1.7.1-3ubuntu0.24.04.4'
+# 旧版に渡す本物の awk は、基準の道具(mawk)に固定する。`awk` の名前の先は機械で違い(GitHub の Ubuntu は gawk)、EUC-JP の設定の gawk は、
+# 旧版の側の UTF-8 の字を壊す(同じ入力で、mawk は壊さない)。
+MAWK = '/usr/bin/mawk'
+MAWK_VERSION = '1.3.4.20240123-1build1'
 PYTHON = os.path.realpath(sys.executable)
 LIBRARY = os.path.realpath(sysconfig.get_path('stdlib'))
 OLD = rev.OLD
@@ -206,6 +210,17 @@ def tmp_of(root):
     return found[0]
 
 
+def real_tool(name):
+    """旧版に渡す本物の道具。Linux(Mac の経路の模擬も)の awk は、基準の mawk。無ければ、ほかの awk で代えずに止まる。"""
+    if name != 'awk' or not LINUX_REAL:
+        return base.real_tool(name)
+    if not os.path.isfile(MAWK) or not os.access(MAWK, os.X_OK):
+        raise AssertionError(f'基準の awk が無い: {MAWK}(mawk を入れる)')
+    if os.path.realpath(MAWK) != MAWK:
+        raise AssertionError(f'基準の awk が mawk でない: {MAWK} の先は {os.path.realpath(MAWK)}')
+    return MAWK
+
+
 class Tools:
     """包みと起動の包みと偽のランナーを組む。"""
 
@@ -217,7 +232,7 @@ class Tools:
             done = subprocess.run([shutil.which('cc') or 'cc', '-O2', '-w', '-o', str(target), str(source)], capture_output=True)
             if done.returncode:
                 raise AssertionError(f'{source.name} を組めない: {done.stderr.decode(errors="replace")[:400]}')
-        self.real = {tool: base.real_tool(tool) for tool in TOOL_NAMES}
+        self.real = {tool: real_tool(tool) for tool in TOOL_NAMES}
         found = shutil.which('timeout', path='/usr/bin:/bin')
         self.real.update({tool: found for tool in run.RUNNERS if found})
         found = shutil.which('jq', path='/usr/bin:/bin')
@@ -257,7 +272,7 @@ class Run(run.Run):
         for name in case.runners:
             os.link(tools.runner, root / 'obs/bin' / name)
         for tool in PLAIN_TOOLS:
-            os.symlink(base.real_tool(tool), root / 'obs/nt' / tool)
+            os.symlink(real_tool(tool), root / 'obs/nt' / tool)
         lines = [f'real.{tool}={path}' for tool, path in tools.real.items()]
         if self.legacy and case.python:
             lines.append(f'real.python3={self.python(root)}')
@@ -1990,11 +2005,12 @@ def record_of(result):
             'split': result.split, 'trace': result.trace, 'noticed': result.noticed, 'late': result.late, 'kinds': list(result.kinds), 'entry': result.entry, 'note': result.note if OLD_TIMES else None, 'seconds': result.seconds}
 
 
-def check_jq():
-    """基準の jq の版。"""
-    done = subprocess.run(['dpkg-query', '-W', '-f', '${Package} ${Version}\n', 'jq', 'libjq1'], capture_output=True, text=True, env={'PATH': '/usr/bin:/bin', 'LC_ALL': 'C'})
-    wanted = f'jq {JQ_VERSION}\nlibjq1 {JQ_VERSION}\n'
-    return [] if done.stdout == wanted else [f'jq の版が基準と違う: {done.stdout!r}(基準 {wanted!r})']
+def check_versions():
+    """基準の jq と mawk の版。"""
+    wanted = {'jq': JQ_VERSION, 'libjq1': JQ_VERSION, 'mawk': MAWK_VERSION}
+    done = subprocess.run(['dpkg-query', '-W', '-f', '${Package} ${Version}\n', *wanted], capture_output=True, text=True, env={'PATH': '/usr/bin:/bin', 'LC_ALL': 'C'})
+    found = dict(line.split(' ', 1) for line in done.stdout.splitlines())
+    return [f'{name} の版が基準と違う: {found.get(name)!r}(基準 {version!r})' for name, version in wanted.items() if found.get(name) != version]
 
 
 def check_lists(cases):
@@ -2211,7 +2227,7 @@ def main(argv=None):
         missing = base.baseline()
         if missing:
             raise AssertionError(f'基準の版と違う道具がある(版に依る欄を比べられない): {missing}')
-        problems += [f'範囲 full の要件: {item}' for item in base.full_requirements()] + check_jq()
+        problems += [f'範囲 full の要件: {item}' for item in base.full_requirements()] + check_versions()
         rev.check_names()
         if base.core_state()[2] == 0:
             raise AssertionError('RLIMIT_CORE の硬い上限が 0(`(core dumped)` の付くケースを流せない)')

@@ -1750,41 +1750,41 @@ REVIEW_AGENT_TEXT_LINE = re.compile(r"^合格: [1-9][0-9]* 件\(不一致 0 件\
 REVIEW_AGENT_CHECKERS = (("R4X-4", "check_review_agent.py"), ("R4X-5", "check_review_agent_run.py"))
 
 
-# R4X-5(#568)の比較が使う、本物の jq の基準の版(比較器 check_review_agent_run.py の JQ_VERSION と同じ値)。数の書き方と誤りの文は版で決まる。
-REVIEW_AGENT_JQ_PACKAGES = ("jq", "libjq1")
-REVIEW_AGENT_JQ_VERSION = "1.7.1-3ubuntu0.24.04.4"
+# R4X-5(#568)の比較が旧版に渡す、本物の jq と awk の基準の版(比較器 check_review_agent_run.py の JQ_VERSION・MAWK_VERSION と同じ値)。
+# jq の数の書き方と誤りの文は版で決まる。awk は mawk に固定する(CI の機械の `awk` は gawk で、EUC-JP の設定では旧版の側の字を壊す)。
+REVIEW_AGENT_TOOL_VERSIONS = {"jq": "1.7.1-3ubuntu0.24.04.4", "libjq1": "1.7.1-3ubuntu0.24.04.4", "mawk": "1.3.4.20240123-1build1"}
 
 
-def review_agent_jq():
-    """入っている jq の包みの版(名前 → 版。無ければ入れない)。"""
-    listed = subprocess.run(["dpkg-query", "-W", "-f", "${Package} ${Version}\n", *REVIEW_AGENT_JQ_PACKAGES],
+def review_agent_tools():
+    """入っている jq と mawk の包みの版(名前 → 版。無ければ入れない)。"""
+    listed = subprocess.run(["dpkg-query", "-W", "-f", "${Package} ${Version}\n", *REVIEW_AGENT_TOOL_VERSIONS],
                             stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, check=False).stdout.decode()
     return dict(line.split(" ", 1) for line in listed.splitlines() if not line.endswith(" "))
 
 
-def review_agent_prepare_jq():
-    """Linux の比較の前に jq を入れ、基準の版であることを確かめる(CI の機械に初めから在る jq は、版が古いことがある)。"""
-    want = dict.fromkeys(REVIEW_AGENT_JQ_PACKAGES, REVIEW_AGENT_JQ_VERSION)
-    if review_agent_jq() != want:
+def review_agent_prepare_tools():
+    """Linux の比較の前に jq と mawk を入れ、基準の版であることを確かめる(CI の機械に初めから在る物は、版が古いか、無いことがある)。"""
+    want = REVIEW_AGENT_TOOL_VERSIONS
+    if review_agent_tools() != want:
         run(["sudo", "apt-get", "update"])
-        run(["sudo", "apt-get", "install", "-y", *REVIEW_AGENT_JQ_PACKAGES])
-    found = review_agent_jq()
+        run(["sudo", "apt-get", "install", "-y", *want])
+    found = review_agent_tools()
     if found != want:
-        raise ValueError(f"R4X-5 の比較に使う jq の版が基準と違います: {found}(基準 {want})")
+        raise ValueError(f"R4X-5 の比較に使う jq か mawk の版が基準と違います: {found}(基準 {want})")
 
 
 def review_agent_prepare(name):
-    """R4X-1 と同じ準備(フランス語の包みは入れない)と、Linux の jq。Linux は、突き合わせが標準の置き場を空にする名前空間(`unshare -rm`)の
+    """R4X-1 と同じ準備(フランス語の包みは入れない)と、Linux の jq・mawk。Linux は、突き合わせが標準の置き場を空にする名前空間(`unshare -rm`)の
     ため、GitHub の Ubuntu 24.04 が AppArmor で止めている利用者の名前空間も許す(R4G と同じ)。"""
     implement_agent_prepare(name, french=False)
     if name.startswith("linux-") and R4G_USERNS_RESTRICT.exists() \
             and R4G_USERNS_RESTRICT.read_text(encoding="ascii").strip() != "0":
         run(["sudo", "sysctl", "-w", "kernel.apparmor_restrict_unprivileged_userns=0"])
     if name.startswith("linux-"):
-        review_agent_prepare_jq()
+        review_agent_prepare_tools()
 
 
-# 比較の後の自己検査(R4X-4 の 2 つの実測は、Mac x86_64 の CI で 176 秒、基準の容器で 219 秒。R4X-5 の 1 つは基準の容器で 1 秒)と、
+# 比較の後の 3 つの自己検査(実測は、基準の容器で 356 秒、CI の Mac x86_64 で 157 秒・arm64 で 39 秒。Linux の CI では未測定)と、
 # ジョブの後始末に充てる分。
 REVIEW_AGENT_SPARE_MINUTES = 6
 

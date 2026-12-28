@@ -34,7 +34,7 @@
         }
       },
       "runs-on": "${{ matrix.runner }}",
-      "timeout-minutes": 95,
+      "timeout-minutes": 75,
       "steps": [
         {
           "name": "ソース SHA を取得",
@@ -44,6 +44,10 @@
             "ref": "${{ github.event.pull_request.head.sha || github.sha }}",
             "persist-credentials": false
           }
+        },
+        {
+          "name": "CI の機械の awk を記録",
+          "run": "which -a awk gawk mawk || true; readlink -f \"$(command -v awk)\"; awk --version 2>&1 | head -n 1 || true; dpkg-query -W -f '${Package} ${Version} ${Status}\\n' gawk mawk jq libjq1 2>&1 || true; update-alternatives --display awk || true"
         },
         {
           "name": "比較用の Python 3.10.11 を用意",
@@ -62,7 +66,7 @@
         },
         {
           "name": "比較の時間",
-          "run": "set -euo pipefail; nproc; python3 -u -B native/ci/linux_probe.py ${{ matrix.platform }} \"$RUNNER_TEMP/review_agent_contract\" 2>&1 | grep --line-buffered -v \"^未実施\""
+          "run": "set -euo pipefail; nproc; readlink -f \"$(command -v awk)\"; python3 -u -B native/ci/linux_probe.py ${{ matrix.platform }} \"$RUNNER_TEMP/review_agent_contract\" 2>&1 | grep --line-buffered -v \"^未実施\""
         }
       ]
     }
