@@ -9,6 +9,7 @@ import copy
 import dataclasses
 import io
 import json
+import locale
 import os
 from pathlib import Path
 import re
@@ -283,6 +284,27 @@ class ShownLineTest(Base):
         self.assertTrue(all(c.env['LINENO'] == 'x' for c in cases))
 
 
+def usable_locale(name):
+    """その名前の地域設定が、この機械で使えるか。"""
+    now = locale.setlocale(locale.LC_CTYPE)
+    try:
+        locale.setlocale(locale.LC_CTYPE, name)
+    except locale.Error:
+        return False
+    finally:
+        locale.setlocale(locale.LC_CTYPE, now)
+    return True
+
+
+def machine_locale():
+    """(表の鍵, この機械に在る名前)。1 つも無ければ、飛ばさずに不合格にする。"""
+    for key in ('iso1', *rev.LOCALES):
+        name = rev.expand('@{%s}' % key, Path('/r')).decode()
+        if usable_locale(name):
+            return key, name
+    raise AssertionError('この機械に、表の地域設定が 1 つも無い')
+
+
 class FixedTest(Base):
     """Mac の固定期待の、機械に依らない形。"""
 
@@ -314,12 +336,26 @@ class FixedTest(Base):
         self.assertEqual(self.portable(case(), stdout='a' * check.LARGE)['stdout'], 'a' * check.LARGE)
 
     def test_values_of_this_machine_are_not_kept(self):
-        c = case(env=check.rev.loc(LC_ALL='iso1'))
+        self.assert_the_locale_is_not_kept(*machine_locale())
+
+    def test_the_locale_is_chosen_from_the_names_of_the_machine(self):
+        for mac, name in ((True, 'en_US.ISO8859-1'), (False, 'en_US.ISO-8859-1')):
+            with self.subTest(name), mock.patch.object(rev, 'MAC_NAMES', mac), mock.patch(f'{__name__}.usable_locale', name.__eq__):
+                self.assertEqual(machine_locale(), ('iso1', name))
+                self.assert_the_locale_is_not_kept(*machine_locale())
+        with mock.patch(f'{__name__}.usable_locale', 'ja_JP.eucJP'.__eq__):
+            self.assertEqual(machine_locale(), ('eucjp', 'ja_JP.eucJP'))
+        with mock.patch(f'{__name__}.usable_locale', lambda name: False), self.assertRaisesRegex(AssertionError, '1 つも無い'):
+            machine_locale()
+
+    def assert_the_locale_is_not_kept(self, key, name):
+        other = f'{name}-other'      # 戻す機械では、違う名前になる
+        c = case(env=rev.loc(LC_ALL=key))
         trace = f'  File "{check.LIBRARY}/json/decoder.py", line 337\n'
-        entry = self.portable(c, stderr=trace, run={'runners': [{'env': ['A=1', 'LC_ALL=en_US.ISO-8859-1', 'LOCPATH=/w/locales']}]})
-        self.assertEqual((entry['stderr'], entry['run']['runners'][0]['env']), ('  File "json/decoder.py", line 337\n', ['A=1', 'LC_ALL=@{iso1}', 'LOCPATH=@LOC']))
-        mac = self.restored(entry, b'', (b'A=1', b'LC_ALL=en_US.ISO8859-1'), c)[0]
-        self.assertEqual(mac['run']['runners'][0]['env'], ['A=1', 'LC_ALL=en_US.ISO8859-1'])
+        entry = self.portable(c, stderr=trace, run={'runners': [{'env': ['A=1', f'LC_ALL={name}', 'LOCPATH=/w/locales']}]})
+        self.assertEqual((entry['stderr'], entry['run']['runners'][0]['env']), ('  File "json/decoder.py", line 337\n', ['A=1', 'LC_ALL=@{%s}' % key, 'LOCPATH=@LOC']))
+        mac = self.restored(entry, b'', (b'A=1', f'LC_ALL={other}'.encode()), c)[0]
+        self.assertEqual(mac['run']['runners'][0]['env'], ['A=1', f'LC_ALL={other}'])
 
     def test_the_fixed_file_has_no_path_of_the_machine_and_no_long_text(self):
         text = check.MAC_FIXED.read_text(encoding='utf-8')
@@ -340,6 +376,53 @@ class FixedTest(Base):
                 self.assertIn(c.name, data['rust_only'])
         first, second = (next(c for c in cases if c.only and c.road == road) for road in (1, 2))
         self.assertEqual(check.entries_of([first, second], {}), {first.name: check.static_reason(first)})
+
+
+class FixedSideTest(Base):
+    """固定期待のファイルを通した旧版の記録が、値も型も元のまま戻ること。"""
+
+    def jq(self, ppid=MAIN, **kw):
+        return tool(b'jq:1', JQ_PID, argv=[b'jq', b'-s', b'x\xe3'], ppid=b'%d' % ppid, fds=[b'0 file r /s/raw.txt', b'1 file w /s/picked.json'], **kw)
+
+    def ends(self, old_parent=MAIN, rust_parent=MAIN):
+        """(旧版の側, JSON を通して戻した旧版の側, Rust の側)。"""
+        c = self.use(case(group='偽の jq', road=2, python=None, jq=((0, b''),)))
+        old, rust = (side(c, legacy, left=['孫:setsid'], waits=[(run.GRACE, 1)], records={'codex': [record(ppid=b'%d' % MAIN)], 'jq': [self.jq(parent)]})
+                     for legacy, parent in ((True, old_parent), (False, rust_parent)))
+        for item in (old, rust):
+            item.masked = base.mask_side(c, self.root, item)
+        entry = run.fixed_entry(c, self.root, old)
+        self.assertIsInstance(entry, dict, entry)
+        return c, old, run.fixed_side(json.loads(json.dumps(entry)), self.root, rust), rust
+
+    def assertSameTypes(self, a, z, where=''):
+        self.assertIs(type(a), type(z), (where, a, z))
+        if isinstance(a, dict):
+            self.assertEqual(set(a), set(z), where)
+            for key in a:
+                self.assertSameTypes(a[key], z[key], f'{where}/{key}')
+        elif isinstance(a, list):
+            self.assertEqual(len(a), len(z), where)
+            for index, (one, two) in enumerate(zip(a, z)):
+                self.assertSameTypes(one, two, f'{where}/{index}')
+        else:
+            self.assertEqual(a, z, where)
+
+    def test_the_record_comes_back_with_the_same_types(self):
+        for parent, name in ((MAIN, 'main'), (RUNNER_PID, 'other')):
+            _, old, back, _ = self.ends(parent)
+            wanted = {**run.summary(old, [], '旧版'), 'timeouts': [], 'greps': [], 'texts': []}
+            self.assertEqual([item['parent'] for item in wanted['jq']], [name])
+            self.assertTrue(wanted['runners'] and wanted['left'] and wanted['graces'])
+            self.assertSameTypes(wanted, back.run.fixed)
+
+    def test_only_a_different_parent_is_a_difference(self):
+        for old, rust in ((MAIN, MAIN), (RUNNER_PID, RUNNER_PID), (MAIN, RUNNER_PID), (RUNNER_PID, MAIN)):
+            c, _, back, now = self.ends(old, rust)
+            found = [item for item in base.compare_sides(c, self.root, back, now, None, check.compare_tools) if 'jq' in item]
+            with self.subTest((old, rust)):
+                names = ['main' if pid == MAIN else 'other' for pid in (old, rust)]
+                self.assertEqual(found, [] if old == rust else [f'1 回目の jq の parent: 旧版 {names[0]!r}・Rust {names[1]!r}'])
 
 
 class OnlyTest(Base):
