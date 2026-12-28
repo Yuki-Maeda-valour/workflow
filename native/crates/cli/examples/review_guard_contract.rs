@@ -9,7 +9,6 @@
 //!   - `R4V_CONTRACT_PRECHECK_STUB`: 事前検査の子が、S3D の代わりに実行するファイルの絶対パス。
 //!   - `R4V_CONTRACT_NO_PASSWD=1`: 利用者の登録情報が無いことにする。
 //!   - `R4V_CONTRACT_ARGS=1`: 解析の結果を JSON の 1 行で出して終わる。
-//!   - `R4V_CONTRACT_CHECK=1`: `verify` の代わりに、`check_current` の結果を旧 `verify` と同じ形で出す(R4V-2 が消す)。
 //!   - 値の形が違えば、本体を動かさずに終了 97 で止まる。
 
 #[allow(dead_code)]
@@ -17,6 +16,9 @@
 mod diff_snapshot;
 #[path = "../src/commands/environment_guard/mod.rs"]
 mod environment_guard;
+#[allow(dead_code)]
+#[path = "../src/commands/host_check/mod.rs"]
+mod host_check;
 #[path = "../src/commands/review_guard/mod.rs"]
 mod review_guard;
 #[path = "../src/commands/subcommand_args.rs"]
@@ -28,13 +30,14 @@ mod task_digest_definition;
 // 製品の `commands` の形を、この入口の中に作る(登録表には載せない)。
 mod commands {
     pub(crate) use super::environment_guard;
+    pub(crate) use super::host_check;
     pub(crate) use super::subcommand_args;
     pub(crate) use super::task_digest_definition as task_digest;
 }
 
 use environment_guard::error::PyException;
 use environment_guard::pyjson::{DumpOptions, Hooks as JsonHooks, PyCtx, dumps, loads_bytes};
-use environment_guard::pyops::{as_text, lit, text, text_of};
+use environment_guard::pyops::{as_text, text, text_of};
 use environment_guard::pystr::{encode_fs, to_string};
 use environment_guard::pyvalue::{PyDict, PyValue};
 use review_guard::args::Args;
@@ -395,23 +398,6 @@ fn print_arguments(guard: &mut Guard<'_>, args: &Args) -> Result<i64, PyExceptio
     Ok(0)
 }
 
-/// `R4V_CONTRACT_CHECK`: `check_current` の結果を、旧 `verify`(1056 行)と同じ形で出す。R4V-2 が本体と入れ替えて消す。
-fn check_only(guard: &mut Guard<'_>, args: &Args) -> Result<i64, PyException> {
-    let context = review_guard::seal::read_context(guard, args)?;
-    if !review_guard::check::check_current(guard, args, &context)? {
-        guard.print(&lit("RESULT=mismatch"))?;
-        guard.print(&lit("CHANGE=review-or-commit-set"))?;
-        return Ok(1);
-    }
-    guard.print(&lit("RESULT=match"))?;
-    let sum = review_guard::state::get(&context.saved, "review_binding_sha256")?;
-    guard.print(&review_guard::state::add_text(
-        "REVIEW_BINDING_SHA256=",
-        sum,
-    )?)?;
-    Ok(0)
-}
-
 /// 事前検査の子。`R4V_CONTRACT_PRECHECK_STUB` があれば、S3D の代わりにそれを実行する。
 fn precheck_child(arguments: Vec<OsString>) -> std::process::ExitCode {
     use std::os::unix::process::CommandExt;
@@ -440,7 +426,6 @@ fn main() -> std::process::ExitCode {
         inject: Box::new(Actions::from_environment()),
         limits,
         parsed: enabled("ARGS").then_some(print_arguments as review_guard::Handler),
-        verify: enabled("CHECK").then_some(check_only as review_guard::Handler),
     };
     review_guard::run_process(&arguments, hooks).into()
 }

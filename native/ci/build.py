@@ -65,9 +65,10 @@ CI_BINARIES += ("loop_startup_contract",)
 EXAMPLES += ("loop_startup_contract",)
 # R4V(#590)の検査専用入口。比較は build の外の別ジョブ(r4v・r4v-universal)で流す。
 # R4V の example が取り込んだ部品のモジュールの名前(単体検査を R4V の example の検査から外す `--skip` の値)。S2E・S3D・本文ダイジェストと、
-# パスの解決の部品(`review_guard/paths.rs` の中の 3 つ)。`--skip` は部分一致なので、R4V 自身の検査に当たらない `::` つきの名前だけを書く。
+# パスの解決の部品(`review_guard/paths.rs` の中の 3 つ)と、時刻帯の部品を持つ R4H(検査は `r4h_contract` で全部流れる)。
+# `--skip` は部分一致なので、R4V 自身の検査に当たらない `::` つきの名前だけを書く。
 R4V_IMPORTED_SKIPS = ("environment_guard::", "diff_snapshot::", "task_digest_definition::",
-                      "paths::bytes::", "paths::resolver::", "paths::unicode::")
+                      "paths::bytes::", "paths::resolver::", "paths::unicode::", "host_check::")
 CI_BINARIES += ("review_guard_contract",)
 EXAMPLES += ("review_guard_contract",)
 BUILD_FILES = tuple(f"{number}/{name}" for number in (1, 2) for name in CI_BINARIES)

@@ -6629,7 +6629,8 @@ class R4VConnectionTests(TempCase):
 
     UNIT = ["cargo", "test", "--locked", "-p", "dev-workflow-cli", "--example", "review_guard_contract", "--",
             "--skip", "environment_guard::", "--skip", "diff_snapshot::", "--skip", "task_digest_definition::",
-            "--skip", "paths::bytes::", "--skip", "paths::resolver::", "--skip", "paths::unicode::"]
+            "--skip", "paths::bytes::", "--skip", "paths::resolver::", "--skip", "paths::unicode::",
+            "--skip", "host_check::"]
     ENV = {"PATH": "/gnu"}
 
     def setUp(self):

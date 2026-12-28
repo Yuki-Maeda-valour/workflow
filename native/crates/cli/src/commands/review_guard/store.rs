@@ -297,13 +297,27 @@ fn encode(
         out.push(0x0a);
         out.extend(std::iter::repeat_n(0x20, level * 2));
     };
-    // 旧版(`json.encoder` の Python の実装)が、再帰の上限に当たる入れ子の数。3.10.11 の実測。
-    let limit = RECURSION_LIMIT - 4;
+    // `value` を持つ側の生成器(`json.encoder` の Python の実装)のフレームの深さ。`dumps`・`encode`・
+    // `_iterencode` の 3 つの下に、入れ子 1 段ごとに 1 つ重なる。`calls` は、そこから重なる呼出しの数
+    // (C の関数も 1 つと数える)。3.10.11 の実測と一致する。
+    let parent = depth + 2 + level;
+    let enter = |calls: usize, text: &str| {
+        if parent + calls > RECURSION_LIMIT {
+            return Err(PyException::recursion(text));
+        }
+        Ok(())
+    };
+    if matches!(value, PyValue::List(_) | PyValue::Dict(_)) {
+        // `isinstance(value, (list, tuple))` と、その中の組の確かめ。
+        enter(2, " in __instancecheck__")?;
+    }
     match value {
+        PyValue::Float(_) => {
+            // `floatstr` と、その中の `o != o`。
+            enter(2, " in comparison")?;
+            out.extend(dumps(value, DumpOptions::STATE, scalar)?);
+        }
         PyValue::List(items) => {
-            if level + depth >= limit {
-                return Err(PyException::recursion(" in __instancecheck__"));
-            }
             if items.is_empty() {
                 out.extend(lit("[]"));
                 return Ok(());
@@ -320,12 +334,14 @@ fn encode(
             out.push(u32::from(']'));
         }
         PyValue::Dict(dict) => {
-            if level + depth >= limit - 1 {
-                return Err(PyException::recursion(" while calling a Python object"));
-            }
             if dict.is_empty() {
                 out.extend(lit("{}"));
                 return Ok(());
+            }
+            // 辞書の生成器のフレームから、`sorted` と `list.sort`。キーが 2 つ以上なら、組の比べも重なる。
+            enter(3, " while calling a Python object")?;
+            if dict.len() > 1 {
+                enter(4, " in comparison")?;
             }
             let mut items = Vec::with_capacity(dict.len());
             for (key, item) in dict.iter() {
@@ -485,6 +501,63 @@ mod tests {
             to_string(&dumps_indented(&value("\"x\"")).unwrap()),
             "\"x\""
         );
+    }
+
+    /// 期待は、本家 CPython 3.10.11 の `json.dumps(…, ensure_ascii=True, sort_keys=True, indent=2)` の実測。
+    /// 数は「外側の配列の数 + 呼出元のフレームの深さ」で、通る最大の値。
+    #[test]
+    fn indented_json_stops_at_the_same_depth_as_python_3_10() {
+        // 1000 段近い再帰は、検査のスレッドの既定のスタック(2 MiB)に収まらない。
+        std::thread::Builder::new()
+            .stack_size(64 << 20)
+            .spawn(check_depths)
+            .unwrap()
+            .join()
+            .unwrap();
+    }
+
+    fn check_depths() {
+        let instance = " in __instancecheck__";
+        let calling = " while calling a Python object";
+        let comparison = " in comparison";
+        for (leaf, last, text) in [
+            ("1", 996, instance),
+            ("\"x\"", 996, instance),
+            ("null", 996, instance),
+            ("true", 996, instance),
+            ("1.5", 995, comparison),
+            ("NaN", 995, comparison),
+            ("[]", 995, instance),
+            ("{}", 995, instance),
+            ("[1]", 995, instance),
+            ("[1.5]", 994, comparison),
+            (r#"{"a":1}"#, 994, calling),
+            (r#"{"a":1.5}"#, 994, calling),
+            (r#"{"a":[]}"#, 994, calling),
+            (r#"{"a":[1.5]}"#, 993, comparison),
+            (r#"{"a":{"b":1}}"#, 993, calling),
+            (r#"{"a":1,"b":2}"#, 993, comparison),
+            (r#"{"a":1,"b":[1]}"#, 993, comparison),
+            (r#"{"a":1.5,"b":[[]]}"#, 993, comparison),
+            (r#"{"a":1.5,"b":[[1.5]]}"#, 992, comparison),
+        ] {
+            for depth in [3, 5] {
+                let _frames: Vec<_> = (1..depth).map(|_| frame()).collect();
+                let nested = |count: usize| {
+                    (0..count).fold(value(leaf), |inner, _| PyValue::List(vec![inner]))
+                };
+                assert!(
+                    dumps_indented(&nested(last - depth)).is_ok(),
+                    "{leaf} {depth}"
+                );
+                let stopped = dumps_indented(&nested(last - depth + 1));
+                assert_eq!(
+                    message(stopped),
+                    format!("maximum recursion depth exceeded{text}"),
+                    "{leaf} {depth}"
+                );
+            }
+        }
     }
 
     #[test]

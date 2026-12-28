@@ -2510,11 +2510,11 @@
   },
   {
    "name": "check-binding-type",
-   "file": "native/crates/cli/examples/review_guard_contract.rs",
+   "file": "native/crates/cli/src/commands/review_guard/verify.rs",
    "edits": [
     {
-     "old": "    guard.print(&review_guard::state::add_text(\n        \"REVIEW_BINDING_SHA256=\",\n        sum,\n    )?)?;",
-     "new": "    guard.print(\n        &review_guard::state::add_text(\"REVIEW_BINDING_SHA256=\", sum)\n            .unwrap_or_else(|_| lit(\"REVIEW_BINDING_SHA256=\").to_vec()),\n    )?;"
+     "old": "guard.print(&add_text(\"REVIEW_BINDING_SHA256=\", sum)?)?;",
+     "new": "guard.print(\n        &add_text(\"REVIEW_BINDING_SHA256=\", sum).unwrap_or_else(|_| lit(\"REVIEW_BINDING_SHA256=\")),\n    )?;"
     }
    ],
    "cases": [

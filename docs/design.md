@@ -4207,7 +4207,8 @@ APIは [native/README.md](../native/README.md#確認済みshaの公開r4n)、比
 製品CLIの登録表・help・既存の呼出元・配布物・版・`CHANGELOG.md`は変えていない。未登録・未配布であり、コマンドは製品の登録表にも配る実行物にも入っていない。
 
 - 移した物: 安全なファイルの読み書き・`git`と`grep`の起動・記録の形・対象の集合の取り方・`start`・`take`・`seal`と、8コマンド全部の引数の解析(誤りの文とhelpを含む)。
-- 移していない物: 残りの5コマンド(`verify`・`run-checks`・`attest`・`finalize`・`pr-evidence`)の本体と、製品への接続。5コマンドは、下の「境界の印」で止まる。
+- R4V-1で移していない物: 残りの5コマンド(`verify`・`run-checks`・`attest`・`finalize`・`pr-evidence`)の本体と、製品への接続。
+  - このうち4コマンドは、[R4V-2](#review-guardのverifyattestfinalizepr-evidencer4v-2)で移した。今、下の「境界の印」で止まるのは`run-checks`だけである。
 - 旧版は変えていない。1,450行で、SHA-256は`99da00947eeb4c31fcad3660d3d4ee7e4cb25f64be3eb5be229737d02872e392`である。比較器は、この値と違えば比較の前に止まる。
 - 契約の正本は、Issue #590の本文と、[review-protocol.md](../plugins/dev-workflow/skills/do-task/references/review-protocol.md)の「review/commit 照合」である。R4V-2・R4V-3へ渡す入口の表・ファイルの分担・受領書の形は、この節も正本である。
 - Rustの標準出力・標準エラー・終了コード・作ったファイルは、旧版と同じにする。差は、下の「決定の当て方」と「認めた差」の表にあるものだけである。
@@ -4240,11 +4241,14 @@ APIは [native/README.md](../native/README.md#確認済みshaの公開r4n)、比
 
 ```mermaid
 flowchart TD
-  A[引数の解析] -->|誤り・help| X0[終了 2・0]
+  Z[時刻帯の確かめ] -->|壊れている| X2[呼出履歴・終了 1]
+  Z --> A[引数の解析]
+  A -->|誤り・help| X0[終了 2・0]
   A --> B[事前検査: 自分の実行物を子にして S3D の入口へ入る]
   B -->|拒否・時間切れ・実行物の変化| X1[ERROR・終了 2]
   B --> C{コマンド}
-  C -->|残りの 5 つ| M[境界の印・終了 99]
+  C -->|run-checks| M[境界の印・終了 99]
+  C -->|R4V-2 の 4 つ| V[R4V-2 の節の図]
   C -->|start| S1[対象の集合を取る] --> S2[start.json を作る]
   C -->|take| T1[開始の記録を確かめる] --> T2[対象の集合を 2 回取って比べる] --> T3[manifest.json を作る]
   C -->|seal| L1[記録と今の集合を比べる] --> L2[レビュー入力を含めて、もう 1 回取って比べる] --> L3[manifest.json を置き換える]
@@ -4279,11 +4283,14 @@ flowchart TD
 | 子の起動 | 起動するのは`git`・`grep`と、自分の実行物(事前検査)だけ。上限は`git`と`grep`が30秒、事前検査が120秒。`bash`と`python3`は起動しない |
 | 相互の読み取り | 旧版が作った記録とRustが作った記録の、どちらを読んでも同じ判定になる |
 | スタック | 本体は128 MiBのスタックを持つ別スレッドで動く。旧版の再帰の上限まで入れ子のJSONを読むためである |
+| 入れ子の深さ | 字下げのJSONを書くとき(`store.rs`の`encode`)に止まる深さの境目は、本家CPython 3.10.11で動かした旧版と同じである(R4V-2で直した)。境目は、Pythonの版で変わりうる |
+| ↳ 比較で確かめる範囲 | `seal`の件(`F-depth-seal-*`)が書く側(`encode`)を確かめるのは、最後に書ける段の3件だけである。1段越えた3件は、旧版もRustも記録を読む側で止まる。1段越えた書く側は、`attest`の20件が確かめる |
+| 時刻帯 | `main`の最初に、時刻帯のファイルを読んで確かめる(R4V-2で足した)。旧版が`import time`で読む時点と同じで、引数の解析より前である。壊れていれば、8コマンドとも呼出履歴と終了1で止まる |
 
 境界の印:
-- 5コマンドは、引数の解析と事前検査を終えた後、本体を呼ぶ前に止まる。
-- 標準エラーに`ERROR [r4v-1-boundary] <コマンド名> は R4V-1 の範囲の外`の1行を出す。標準出力は空、終了コードは99で、ファイルは作らない。
-- 印は、5コマンドの空の枠(`verify.rs`・`attest.rs`・`finalize.rs`・`evidence.rs`・`run_checks.rs`)の中で返す。R4V-2とR4V-3は、自分のファイルの中で本体に置き換える。
+- 今、止まるのは`run-checks`だけである。引数の解析と事前検査を終えた後、本体を呼ぶ前に止まる。R4V-1の時点では、5コマンドが止まった。
+- 標準エラーに`ERROR [r4v-1-boundary] run-checks は R4V-1 の範囲の外`の1行を出す。標準出力は空、終了コードは99で、ファイルは作らない。
+- 印は、空の枠`run_checks.rs`の中で返す。R4V-3は、このファイルの中で本体に置き換える。
 
 #### 守り(R4V-1)
 
@@ -4347,8 +4354,7 @@ flowchart TD
   - 中身は、`seal`を済ませていない記録の拒否・今の集合の取り直し・記録との比べ・レビュー入力の比べである。
   - 比べる前に、両方の`ignored`から、`commit_paths`と対象のMDを除く(旧版の1016〜1018行)。
   - 遷移が無いのに`--expected-task`か`--expect-task-sha256`があれば、旧版と同じ`task 遷移の無い期待バイト指定`で止まる。
-- それ以外の指定では、境界の印と同じ誤りを返す。成功にも不一致にもしない。
-- R4V-2が、残り(遷移・`stage`・`commit`・根拠の読み取り)を`check.rs`に足す。関数の名前と受け渡す値は変えない。
+- 残り(遷移・`stage`・`commit`・根拠の読み取り)は、[R4V-2](#review-guardのverifyattestfinalizepr-evidencer4v-2)が`check.rs`に足した。関数の名前と受け渡す値は変えていない。境界の印は、もう返さない。
 - R4V-3は`check.rs`を変えない。`run-checks`の比較は、`pre-stage`の場面で進める。
 - `run-checks`に`--mode stage`・`--mode commit`・`--task-transition`を付けた場面は、後に確定した方の単位が比較に足す。
 
@@ -4359,21 +4365,22 @@ flowchart TD
 | R4V-2 | `verify.rs`・`attest.rs`・`finalize.rs`・`evidence.rs`・`check.rs`・`review_guard_fixtures/r4v2_*` | `run_checks.rs`・`mask.rs`・`review_guard_fixtures/r4v3_*`・土台のファイル |
 | R4V-3 | `run_checks.rs`・`mask.rs`・`review_guard_fixtures/r4v3_*` | `verify.rs`・`attest.rs`・`finalize.rs`・`evidence.rs`・`check.rs`・`review_guard_fixtures/r4v2_*`・土台のファイル |
 
-- 上の表の`.rs`と`mod`の宣言は、R4V-1で置いた。`check.rs`は`pre-stage`の中身入りで、ほかの6つは空の枠である。R4V-2・R4V-3は、宣言の行を足さずに済む。
+- 上の表の`.rs`と`mod`の宣言は、R4V-1で置いた。今も空の枠なのは、`run_checks.rs`と`mask.rs`の2つである。R4V-3は、宣言の行を足さずに済む。
+- R4V-2は、管理担当が認めた範囲で、この表の外のファイルも変えた([変えた物](#分担の表から変えた物r4v-2))。
 
 両方が足すファイルと、足す場所:
 
 | ファイル | R4V-2 | R4V-3 |
 |---|---|---|
-| 境界の印の場面と、機種ごとの固定の件数 | `r4v2_cases.py`の4コマンドの分を、本体の場面へ替える | `r4v3_cases.py`の`run-checks`の分を、本体の場面へ替える |
+| 境界の印の場面と、機種ごとの固定の件数 | `r4v2_cases.py`の4コマンドの分を、本体の場面へ替えた | `r4v3_cases.py`の`run-checks`の分を、本体の場面へ替える |
 | Macの2つのジョブへの割り当て(`PARTS`・`PART_OVERRIDES`・`EXPECTED_PART_COUNTS`。[手順](#r4vのciの形)) | `r4v2_cases.py`の3つの表 | `r4v3_cases.py`の3つの表 |
 | 固定の期待`expected/` | `r4v2.json` | `r4v3.json` |
 | CIの上限(`native.yml`・`build.py`・`check_workflow.py`・`test_native_ci.py`) | 後に確定した単位が、合計で測り直して1回だけ変える | 同じ |
 | `inject.rs` | `sites::r4v2`の一覧 | `sites::r4v3`の一覧 |
-| `examples/review_guard_contract.rs` | `R4V_CONTRACT_CHECK`の口を消す | 末尾の「R4V-3の取り込み」の塊(R4Qの部品と、監督の子の入口) |
+| `examples/review_guard_contract.rs` | `verify`の代わりの検査専用の口を消し、R4Hの部品`host_check`を読み込んだ | 末尾の「R4V-3の取り込み」の塊(R4Qの部品と、監督の子の入口) |
 | `check_review_guard.py` | 変えない(3つの`r4v<番号>_cases.py`を読み、件数を足し上げる) | 変えない |
 | 旧版への差し込み | `r4v2_wrap.py`に書く。共通の`wrap.py`が読む | `r4v3_wrap.py`に書く。共通の`wrap.py`が読む |
-| 文書のR4Vの節 | 「R4V-2」の小さい節を足す | 「R4V-3」の小さい節を足す |
+| 文書のR4Vの節 | 「R4V-2」の小さい節を足した | 「R4V-3」の小さい節を足す |
 
 - 土台のファイルを直す必要が出たら、直さずに管理担当へ質問する。
 
@@ -4461,7 +4468,7 @@ flowchart TD
 | `quality_paths`に数と文字列が混ざった記録を読んだときの文 | `F-start-item-quality_paths-mixed`の1件 | 旧版の文は、型の名前の順が実行ごとに変わる(R4V-1の単位の判断。2026-12-28。上の(a)と(b)に当たる)。両版とも終了2で止まり、記録を作らない。どちらの文も、出うる2通りのどちらかであることを確かめる |
 | 権限0の作業場所か、権限0の親の下から、絶対パスの`--cwd`で起動したとき、旧版は成功し、Rustは終了2で止まって記録を作らない | `B-launch-unreadable-cwd`・`B-launch-unreadable-parent`の2件 | 2026-12-27の管理担当の決定。R4V-1に限る。原因はS3Dの部品である。[Issue #593](https://github.com/Yuki-Maeda-valour/workflow/issues/593)で直す。直ると比較器が不合格になり、ふつうの比べへ戻す([手順](testing.md#593が直った後に印を外す手順)) |
 | 消えた作業場所と、権限0の親の下からの相対パスの`--cwd`では、両版とも止まり、文だけが違う | `B-launch-removed-cwd`(Linuxだけ)・`B-launch-unreadable-parent-dot`の2件 | 違いは文の字面だけ(2026-12-27の管理担当の決定)。Rustの文は、全体を固定で確かめる |
-| 捕まえない例外の呼出履歴の、途中の行(ファイル名・行番号・ソースの行)を、Rustは出さない | `tracebacks.json`の75件 | 違いは文の字面だけ(R4V-1の単位の判断。2026-12-27)。比べるものは下のとおり |
+| 捕まえない例外の呼出履歴の、途中の行(ファイル名・行番号・ソースの行)を、Rustは出さない | `tracebacks.json`のうち、R4V-1の75件 | 違いは文の字面だけ(R4V-1の単位の判断。2026-12-27)。比べるものは下のとおり |
 
 上の表の件の一部は、Macで動きが違う。Macだけの期待を7件に固定した(`r4v1_cases.py`の`MAC_ONLY`)。終了値は、Intel Macの旧版の実測である(run 52145169357)。この期待で全件を流し直し、7件ともMac 2機種で一致した(run 52163656135・2026-12-28)。
 - `SIGCHLD`を無視した起動の3件: Macでは、旧版も子の失敗を受け取って終了2で止まる。差が無いので、ふつうの比べにした。
@@ -4491,7 +4498,7 @@ flowchart TD
 - 比較は`build`・`verify-universal`に入れず、必須ジョブ`r4v`(`build`の後の4機種)と`r4v-universal`(`combine`の後のMac 2機種)で流す。R4V-2・R4V-3も、この1組を使う。
 - Macだけ、比較を2つのジョブに分ける(2026-12-28の管理担当の決定)。`r4v`のMac 2機種は`--part thin`、`r4v-universal`は`--part universal`で流す。Linuxの`r4v`は分けず、全件を流す。
   - 両方で流す群: A・B・J。`thin`だけ: C・E。`universal`だけ: D・F・G・H・I。
-  - MacのCIは、Mac共通の実行ファイルで全件を流していない。確定する版の`--part`なしの全件は、CPUごとの実行ファイルで、Mac 2機種とも合格した(run 52188602902・2026-12-28)。比較器・場面・Rustを変えたら、確定の前にもう1回ずつ手で流す。
+  - MacのCIは、Mac共通の実行ファイルで全件を流していない。R4V-1の確定する版の`--part`なしの全件は、CPUごとの実行ファイルで、Mac 2機種とも合格した(run 52188602902・2026-12-28)。比較器・場面・Rustを変えたら、確定の前にもう1回ずつ手で流す。Intelは、同じ実行ファイルの2本で代えてよい([条件](testing.md#r4v-1のmacの比較の分け方))。
   - 比較器自身の検査は、`thin`だけが流す。`universal`は、同じ機種の`thin`のジョブに任せる。
 - どちらも`mac-tools`を待つ。旧版がGNUの`grep`と`bash`を使うためである。
 - `r4v`は、2回のビルドの`review_guard_contract`が同じことを`cmp`で確かめ、1回目のビルドだけで比べる(#516の形)。
@@ -4507,9 +4514,123 @@ R4V-2・R4V-3が、自分の場面をMacの2つのジョブへ割り当てる手
 4. 比較器を流す。割り当ての漏れと、決めた群のほかの重なりは、不合格になる。
 5. Intel Macで群ごとの時間を測り、2つのジョブの時間が近くなるように割り当てを見直す。
 6. CIの上限を決め直す。直すのは、後に確定した単位が1回だけである(上の「両方が足すファイル」の表)。
-7. 確定の前に、`--part`なしの全件を、Mac 2機種で1回ずつ手で流す。
+7. 確定の前に、`--part`なしの全件を、Mac 2機種で1回ずつ手で流す。Intelは2本で代えてよい([条件](testing.md#r4v-1のmacの比較の分け方))。
 
 比較の手順・件数・時間は [testing.mdのR4V-1の比較](testing.md#r4v-1の比較)、APIは [native/README.md](../native/README.md#review-guardの土台とstarttakesealr4v-1) にある。
+
+### review-guardのverify・attest・finalize・pr-evidence(R4V-2)
+
+[Issue #591](https://github.com/Yuki-Maeda-valour/workflow/issues/591)で、旧`review-guard.py`(旧版)の4コマンドを、開発用Rustソースへ移した。未登録・未配布である。
+製品CLIの登録表・help・既存の呼出元・配布物・版・`CHANGELOG.md`・旧版は変えていない。
+土台・共通の決定・CIの形・受領書の形は、[R4V-1の節](#review-guardの土台とstarttakesealr4v-1)が正本である。この節には、R4V-2で足した物だけを書く。
+確定の前の版である。Macの確かめは未実施である(2026-12-28)。
+
+- `verify`: 今の対象が、レビューした記録と同じかを答える。
+- `attest`: レビューの返答と受領書(検査の結果を書いたJSON)を確かめて、根拠のファイルを作る。
+- `finalize`: 完了か保留を書き込んだ後の、タスクの本文を作る。
+- `pr-evidence`: commitの後に、PRの本文へ貼る検証の文を出す。
+
+```mermaid
+flowchart TD
+  R["read_context<br/>記録を、呼び出し側が持つ sha256 で読む"] --> C{check_current}
+  C -->|遷移の指定あり| X["根拠を読み、期待する本文を作り直して<br/>渡された本文と全バイトで比べる"]
+  C -->|遷移なしの stage か commit| P["根拠を読む"]
+  C -->|遷移なしの pre-stage| N["今の集合を取り直す"]
+  X -->|pre-stage| N
+  X -->|stage か commit| P
+  P --> N
+  N --> M{記録と同じか}
+  M -->|いいえ| B["verify: 不一致・終了 1<br/>ほかの 3 つ: 誤り・終了 2・ファイルなし"]
+  M -->|はい| O["4 コマンドの本体"]
+```
+
+#### 移した範囲と移した先(R4V-2)
+
+| 旧版の行 | 中身 | 移した先(`review_guard/`) |
+|---|---|---|
+| 902〜926・983〜996・999〜1053 | indexの期待値・期待する本文の確かめ・`compare`と`check_current`の残り | `check.rs` |
+| 929〜939・1356〜1376 | 根拠の読み取り(`evidence`)・`pr-evidence` | `evidence.rs` |
+| 942〜980・1342〜1353 | 本文の変換(`final_bytes`)・`finalize` | `finalize.rs` |
+| 1056〜1064 | `verify` | `verify.rs` |
+| 1302〜1339 | `attest` | `attest.rs` |
+
+段階(`--mode`)ごとに比べる物:
+
+| 段階 | 記録と比べる物 | 加えて比べる物 |
+|---|---|---|
+| `pre-stage` | 17欄(`observation`)の全部とレビュー入力 | なし |
+| `stage` | 17欄から`head`・`head_tree`・`index_tree`・`index`を除いた13欄とレビュー入力 | 機密のパスのindexが元のHEADと同じ・indexがcommitの候補とちょうど同じ・HEADとtreeが動いていない |
+| `commit` | `stage`と同じ | 機密のパスとindexは`stage`と同じ・HEADのtreeが候補と同じ・HEADの親が、記録のHEADただ1つ |
+
+- 遷移(完了か保留への書き換え)があるときは、対象のMDの名前と中身が、期待する本文のとおりに変わったことも比べる。権限は変わらないことを比べる。
+- 外部の本文(Issueなど)では、遷移の後もタスクの名前は変わらない。
+
+#### 守り(R4V-2)
+
+次の5つは、弱くなる差を1件も認めない。
+
+1. レビューの後・検査の後に対象が変わったことを、旧版と同じだけ見つける。index・commitの親・tree・機密のパスのindex・タスクの遷移を含む。
+2. 記録・根拠・受領書・返答・期待する本文の改竄と取り違えを、呼び出し側が持つsha256で見つける。在るファイルを上書きしない。
+3. 承認の無い物・途中で止まった検査・別の対象の受領書を、合格として通さない。
+4. 機密指定のファイルの中身と、個人の情報を、公開用の文に出す範囲を、旧版より広げない。
+5. 旧版が作った物とRustが作った物の、どちらを読んでも同じ判定になる。
+
+- 根拠は、使うたびに読み直してsha256と照らす。前の回に読んだ値を使い回さない。
+- 比べた後の作業ツリーの変化は、旧版も見つけない。Rustも同じである。
+
+#### 決定の当て方と認めた差(R4V-2)
+
+[R4V-1の決定の表](#決定の当て方r4v-1)と、[差を認める2つの条件](#認めた差r4v-1)を、そのまま当てる。R4V-2で足した物は次のとおり。
+
+| 差 | 件 | 当てる決定と理由 |
+|---|---|---|
+| `SIGCHLD`を無視した起動で`git`が失敗したとき、旧版は進み、Rustは終了2で止まってファイルを作らない | `B-sigchld-git-fails-verify`・`-attest`・`-finalize`・`-pr-evidence`の4件(Linuxだけ) | R4V-1と同じ(2026-12-27の管理担当の決定)。Rustが厳しい側。Macの旧版は子の失敗を見落とさないので、差が無い |
+| 捕まえない例外の呼出履歴の、途中の行を、Rustは出さない | `tracebacks.json`のうち、R4V-2の80件(`F-*-json-deep`が3件・`F-depth-*-over`が23件・`I-broken-zone-*`が17件・`I-sigint-*`が37件) | R4V-1と同じ。違いは文の字面だけ。どの件も、合格や成功に見える終わり方をしないことを確かめる |
+| 時刻帯の3種類(下の表) | 比較の前提の外 | #550・#565と同じ決定を当てた(2026-12-28の管理担当の回答)。Rustの単体テストの固定の期待だけで確かめる |
+
+書き込みか出力が始まった後に`SIGINT`が届く17件は、旧版でもファイルか成功の行が残る。この17件だけは、両版とも`SIGINT`で終わり、出力と残るファイルが同じことを確かめる。名前は`r4v2_lines.json`の`after_output`に固定した。
+
+時刻帯の3種類:
+
+| 入力 | Rustの動き |
+|---|---|
+| 型が0個の時刻帯のファイル | 必ず`RuntimeError: invalid GMT offset`と終了1で止まり、ファイルを作らない。旧版はCライブラリの決まっていない場所を読むので、終わり方が機械で変わりうる |
+| 月の番号が表を越える規則(`M14.5.6`など) | R4Hの部品の値(表の外は0)を使う |
+| 略称にNULも続きも無いファイル | R4Hの部品の値を使う。日付の欄に略称は出ない |
+
+- 時差が48時間を越えるファイルと、略称がUTF-8でないファイルは、差を認めない。8コマンドで旧版と比べる。Macでの17件の結果は未測定である。
+- 根拠の`record_date`は、実行した機械の現地の日付である。LinuxはR4Hの部品で`TZ`・`TZDIR`・`/etc/localtime`を読み、MacはOSの関数を使う。
+
+#### 差し込みの地点(R4V-2)
+
+`inject.rs`の`sites::r4v2`に4つ足した。旧版の側は`r4v2_wrap.py`にある。
+
+| 地点 | 場所(旧版の行) | 対象のパス |
+|---|---|---|
+| `evidence` | 根拠を読む関数の前後(929) | 読む根拠のファイル |
+| `final_bytes` | 本文の変換の前後(942) | なし |
+| `compare` | 比べの前後(999) | なし |
+| `attest:today` | 現地の日付を取る所の前後(1337) | なし |
+
+集合の取り直し・書き込み・出力の地点は、R4V-1の物を使う。
+
+#### 分担の表から変えた物(R4V-2)
+
+[分担の表](#r4v-2とr4v-3のファイルの分担)の外で変えた物は次のとおり。2026-12-28に、管理担当が認めた。
+
+| 変えた物 | 理由 |
+|---|---|
+| `mod.rs`: `Hooks`の`verify`(検査専用の代わりの本体)を消した | 本物の`verify`で同じ場面を流せるため |
+| `mod.rs`: `main`の最初に、時刻帯の確かめ(R4Hの`import_time`)を足した | 旧版は、壊れた時刻帯では8コマンドとも引数を読む前に止まる。直す前のRustは進み、`start`が記録を作った |
+| `store.rs`: `encode`の、入れ子の深さの数え方を直した | 直す前は、旧版の`attest`が書ける990段の配列で、Rustが止まった。決まりは[契約の要点](#契約の要点r4v-1)の「入れ子の深さ」にある |
+| `examples/review_guard_contract.rs`・`build.py`・`test_native_ci.py`: R4Hの`host_check`を読み込み、その単体テストを`--skip`で外す | 時刻帯の部品を使うため。外したテストは、`r4h_contract`で全部流れる |
+| `tracebacks.json`: R4V-2の80件を足した | 上の「認めた差」のとおり |
+| `mutations/r4v1.json`: `check-binding-type`の1件の、当てる先を`verify.rs`へ移した | 前の当て先(検査専用の口)が無くなったため。狙いの場面と件数は変えていない |
+| 文書のR4Vの節のうち、事実でなくなった行 | 境界の印と`check_current`の分担が変わったため |
+
+- 土台の2つの直し(`encode`と`import_time`)だけを入れた版で、R4V-1の場面を流し直した。比較の全件(5,088件)は合格し、変異165件の生き残りは0件だった(2026-12-28・Linux。[時間](testing.md#r4v-2の時間))。
+
+比較の手順・件数・時間は [testing.mdのR4V-2の比較](testing.md#r4v-2の比較)、APIは [native/README.md](../native/README.md#review-guardのverifyattestfinalizepr-evidencer4v-2) にある。
 
 ### Rust の構成とビルド入力(段階 0a)
 
