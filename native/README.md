@@ -1391,6 +1391,37 @@ D2(#542)で、製品の登録表へ2つの起動の形を足しました(`run_pr
 契約は [設計のR4L節](../docs/design.md#loop-startupの起動先の解決r4l)にあります。
 [比較の手順と件数](../docs/testing.md#r4lの比較)に従ってください。通常の`cargo test --locked`だけでは、旧版との比較は完了しません。
 
+## 許可の仲介の判定(R4P-1)
+
+#601で、旧`loop-permission.py`(無人ループの許可の仲介)の判定のうち、`git`・`gh`・環境の照合の例外を除く部分の部品を実装しました。残りはR4P-2(#602)で移します。
+製品CLIの登録表・help・配布・既存呼出元は変えていません。未登録・未配布です。版と`CHANGELOG.md`も変えていません。
+
+- 本体は`crates/cli/src/commands/loop_permission/`にあります。役割は次のとおりです。
+  - `mod`: 判定1回(`judge`)・プロセスの入口(`run_process`)・差し込みの受け口(`Probe`。既定の`Plain`は何もしません)。
+  - `input`: 環境変数の値の構造体(`Environ`。`from_process`と`from_lookup`で作ります)・許可リストを含む設定(`Settings`・`load_env`)・標準入力のJSON(`load_input`・`read_stdin`)。
+  - `paths`: 判定の失敗の型(`Stop`・`Denied`・`Kind`)・境界の種類(`Boundary`)・パスの判定と溜めた拒否を持つ`Ctx`・保護パス(`is_protected`)。
+  - `lex`: 字句の読み取り(`tokenize`)と、コマンドへの組み立て(`parse`)。文字ごとの引用の印を`Word`が持ちます。
+  - `words`・`transfer`・`effect`・`scripts`: パスとして読む単語・代入・ファイル操作と、`sed`・`find`・`awk`。
+  - `bash`: 許可リスト・先頭に付ける`cd`・コマンドごとの判定(`decide_bash`)。境界の3つの地点もここにあります。
+  - `output`: 判定の結果(`Verdict`)・応答(`response`・`unfinished_response`)・記録(`record_line`・`append_record`)。
+  - `chars`・`char_tables`: 文字の種類の判定と、`sed`の区切りの文字の判定に使う表。`char_tables.rs`は`native/ci/loop_permission_fixtures/gen_char_tables.py`が作るので、手で直しません。
+  - `fold`: 比べに使う、文字の形のそろえ方です。
+- 入口は2つです。
+  - `judge(raw, environ, probe)`: 標準入力のバイト列と環境変数の値を受け取り、`Judged`(終了値・標準出力・標準エラー・書いた記録の行・届いた境界など)を返します。記録のファイルへは、この中で書きます。
+  - `run_process(args, probe)`: 引数なしの判定と`--is-protected <パス>`を、プロセスの標準入出力で動かし、終了値を返します。
+- 境界に届くと、標準エラーが`BOUNDARY [r4p-2] <git・gh・environmentのどれか>`の1行、終了値が99(`BOUNDARY_EXIT`)になります。応答も記録も出しません。
+- Pythonの値・JSON・例外・出力の部品はS2E(`commands/environment_guard/`)、パスの解決と時刻の部品はR4H(`commands/host_check/`)のものを、変えずに使います。
+- `crates/platform/src/loop_permission.rs`は、R4Pだけが使うOS操作です。公開するのは`open_append_at`の1つです。開いた親フォルダから、追記・新規作成・リンク拒否・待たない開き方・権限0600で、記録のファイルを開きます。`unsafe`は使いません。
+- `crates/cli/examples/loop_permission_contract.rs`は検査専用の入口です。`#![forbid(unsafe_code)]`です。検査専用の差し込みは、この入口だけが環境変数から読みます。値を読めないときは終了97です。
+  - `LOOP_PERMISSION_CONTRACT_NOW`: 記録の時刻(UNIX時刻の秒)。
+  - `LOOP_PERMISSION_CONTRACT_PANIC`: わざと異常終了を起こす地点(`decide`・`record`・`is-protected`)。
+  - `LOOP_PERMISSION_CONTRACT_BATCH=1`: 標準入力の1行1件のJSONを読み、1件ごとに1行のJSONを返します。形はファイルの冒頭にあります。
+- 製品の`commands/mod.rs`には、登録していません。
+- Rustの単体テストは、`cargo test --locked -p dev-workflow-cli --example loop_permission_contract -- --skip environment_guard:: --skip host_check::`です(34件)。取り込んだ部品の単体テストは、S2EとR4Hのexampleの検査に残します。platformの`loop_permission`は1件です。
+
+契約と認めた差は [設計のR4P-1の節](../docs/design.md#許可の仲介の判定r4p-1)にあります。
+[比較の手順と件数](../docs/testing.md#r4p-1の比較)に従ってください。通常の`cargo test --locked`だけでは、旧版との比較は完了しません。
+
 ## ソース入力の SHA256
 
 Task 2.2 の Python の計算も、次のバイト列をそのまま使います。
