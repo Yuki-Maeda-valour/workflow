@@ -242,6 +242,53 @@ class RunCaseTest(Base):
         self.assertFound(once(fixed, rust.replace(b'113', b'114')).problems, '1 つでない')
         self.assertFound(once(fixed, b'').problems, '1 つでない')
 
+    def admitted_ends(self):
+        """認めた差の形ごとの (ケース, 旧版の 1 回目の終わり方, 2 回目からの旧版と Rust に共通の値, Rust の stderr, 知らせの固定)。"""
+        stopped = {'code': 10, 'stdout': b'', 'stderr': b'ERROR [parse-failed] x\n'}
+        for name in check.BROKEN:
+            yield f'動かない python3: {name}', case(python=name), {**stopped, 'stderr': check.BROKEN_TEXTS[name]}, {}, b'', {}
+        yield 'python3 の子だけを C.UTF-8 にした旧版', case(utf8=True), stopped, {'python': True}, b'', {}
+        iso = case(env=rev.loc(LC_ALL='iso1'), python=None)
+        yield 'C の旧版', iso, {'code': 1, 'stdout': b'', 'stderr': b'x: line 273: y: unbound variable\n'}, {'iso': iso}, b'', {}
+        trace = b'Traceback (most recent call last):\n  File "<stdin>", line 68, in <module>\n    x\nKeyboardInterrupt\n'
+        yield '旧版の python3 だけの文', case(trace='中断'), {'stderr': trace}, {}, b'', {}
+        c = case(dying=run.Dying('rm', 'KILL'))
+        line = b'review-agent.sh: line 113: <pid> %-24s' % b'Killed'
+        texts = [line.replace(b'<pid>', b'  300') + text + b'\n' for text in (b'exit "$code"', check.RM_COMMAND)]
+        yield '後始末の rm の知らせの行', c, {'stderr': texts[0]}, {}, texts[1], {'cases': {c.name: ['stderr', (line + b'exit "$code"').decode()]}}
+
+    def test_an_admitted_difference_never_hides_another_difference_of_rust(self):
+        changes = {'終了値': {'code': 12}, 'stdout': {'stdout': ANSWER + b'x\n'}, 'stderr': {'stderr': b'other\n'}, 'ファイルの残り': {'log': b'other\n'},
+                   'ランナー': {'argv': [b'codex', b'exec', b'hello']}, '残ったプロセス': {'left': ['孫:setsid']}}
+        for label, c, first, common, stderr, notices in self.admitted_ends():
+            own = [e for e in base.case_entries(c, self.root, True) if e.startswith((b'LC_ALL=', b'LOCPATH='))] if common.get('iso') else []
+
+            def once(change):
+                change, calls = dict(change), []
+                argv = {'argv': change.pop('argv')} if 'argv' in change else {}
+
+                def make(now_case, legacy):
+                    calls.append(legacy)
+                    records = launched(codex=[record(env=[b'HOME=/h', *(own or [b'LC_ALL=C'])], **(argv if not legacy else {}))],
+                                       timeout=[tool(b'timeout', env=[b'HOME=/h', *own])],
+                                       **({'python3': [tool(b'normalize', 500)]} if common.get('python') and legacy else {}))
+                    values = {'records': records, **(first if len(calls) == 1 else {}), **({} if legacy else {'stderr': stderr, **change})}
+                    found = side(now_case, bool(legacy), **values)
+                    found.run.root, found.run.died = self.root, 1 if c.dying else found.run.died
+                    if own:
+                        found.run.given = [b'HOME=/h', *own]
+                    found.masked = base.mask_side(now_case, self.root, found)
+                    return found
+                with mock.patch.object(check, 'load_json', lambda path: notices):
+                    result, _ = self.run_case(c, make)
+                self.assertEqual(calls[-1], False, 'Rust を流した')
+                return result.problems
+            with self.subTest(label):
+                self.assertEqual(once({}), [])
+                for word, change in changes.items():
+                    with self.subTest(word):
+                        self.assertFound(once(change), '知らせの行が 1 つでない' if word == 'stderr' and c.dying else word)
+
 
 class HoldTest(Base):
     """グループへの信号が届く時に、両方の側に子が居ること。"""
@@ -641,7 +688,7 @@ class MutationTest(unittest.TestCase):
 
     def test_the_list_covers_every_group_and_every_required_item(self):
         self.assertEqual(set(mutations.RUN_GROUPS), set(check.load_json(check.CASE_LISTS)))
-        self.assertEqual((len(self.items), len(mutations.RUN_REQUIRED)), (55, 40))
+        self.assertEqual((len(self.items), len(mutations.RUN_REQUIRED)), (56, 40))
 
     def test_every_filter_names_a_case(self):
         names = [c.name for c in check.all_cases()]

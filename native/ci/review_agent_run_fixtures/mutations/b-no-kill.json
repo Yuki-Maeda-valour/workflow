@@ -1,7 +1,7 @@
 {
  "name": "b-no-kill",
  "group": "時間切れ",
- "case": "を無視-道2",
+ "case": "孫がsameで無視-道2",
  "required": "KILL を送らない",
  "about": "待ちの後に、KILL を送らない",
  "file": "native/crates/platform/src/runner_process.rs",

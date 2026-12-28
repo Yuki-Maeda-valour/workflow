@@ -1,6 +1,12 @@
 {
   "name": "Native",
   "on": {
+    "pull_request": {},
+    "push": {
+      "branches": [
+        "main"
+      ]
+    },
     "workflow_dispatch": {}
   },
   "concurrency": {
@@ -14,18 +20,21 @@
     "review-agent": {
       "strategy": {
         "fail-fast": false,
-        "max-parallel": 1,
         "matrix": {
           "include": [
             {
-              "platform": "macos-arm64",
-              "runner": "macos-15"
+              "platform": "linux-x86_64",
+              "runner": "ubuntu-24.04"
+            },
+            {
+              "platform": "linux-arm64",
+              "runner": "ubuntu-24.04-arm"
             }
           ]
         }
       },
       "runs-on": "${{ matrix.runner }}",
-      "timeout-minutes": 90,
+      "timeout-minutes": 95,
       "steps": [
         {
           "name": "ソース SHA を取得",
@@ -49,64 +58,11 @@
         },
         {
           "name": "実行ファイルを組む",
-          "run": "set -euo pipefail\nP=\"$RUNNER_TEMP/probe\"; mkdir -p \"$P/out\"; export PYTHONDONTWRITEBYTECODE=1 CARGO_TARGET_DIR=\"$RUNNER_TEMP/target\"\ncd native; cargo build --release --locked -p dev-workflow-cli --example review_agent_contract; cp \"$CARGO_TARGET_DIR/release/examples/review_agent_contract\" \"$P/review\""
+          "run": "set -euo pipefail; T=$(uname -m)-unknown-linux-musl; rustup target add --toolchain 1.99.1 $T; export CARGO_TARGET_DIR=\"$RUNNER_TEMP/target\"; cd native; cargo build --release --locked --target $T -p dev-workflow-cli --example review_agent_contract; cp \"$CARGO_TARGET_DIR/$T/release/examples/review_agent_contract\" \"$RUNNER_TEMP/review_agent_contract\""
         },
         {
-          "name": "R4X-5 の比較",
-          "run": "set -euo pipefail\nP=\"$RUNNER_TEMP/probe\"; mkdir -p \"$P/out\"; export PYTHONDONTWRITEBYTECODE=1 CARGO_TARGET_DIR=\"$RUNNER_TEMP/target\"\nS=$SECONDS; rc=0; python3 -B native/ci/check_review_agent_run.py --scope mac --fixture \"$P/review\" > \"$P/out/run.txt\" 2>&1 || rc=$?; echo \"run: rc=$rc $((SECONDS-S))s\" | tee -a \"$P/out/times.txt\"; [ \"$rc\" = 0 ] || grep -v \"^未実施\" \"$P/out/run.txt\" | cut -c1-1500 | head -200; tail -n 3 \"$P/out/run.txt\" | cut -c1-600; exit $rc",
-          "if": "${{ !cancelled() }}"
-        },
-        {
-          "name": "字の扱い",
-          "run": "set -euo pipefail\nP=\"$RUNNER_TEMP/probe\"; mkdir -p \"$P/out\"; export PYTHONDONTWRITEBYTECODE=1 CARGO_TARGET_DIR=\"$RUNNER_TEMP/target\"\nS=$SECONDS; rc=0; python3 -B native/ci/check_bash_text.py --fixture \"$P/review\" --expected native/ci/review_agent_fixtures/mac_bash_text.json > \"$P/out/text.txt\" 2>&1 || rc=$?; echo \"text: rc=$rc $((SECONDS-S))s\" | tee -a \"$P/out/times.txt\"; [ \"$rc\" = 0 ] || grep -v \"^未実施\" \"$P/out/text.txt\" | cut -c1-1500 | head -200; tail -n 3 \"$P/out/text.txt\" | cut -c1-600; exit $rc",
-          "if": "${{ !cancelled() }}"
-        },
-        {
-          "name": "R4X-4 の比較",
-          "run": "set -euo pipefail\nP=\"$RUNNER_TEMP/probe\"; mkdir -p \"$P/out\"; export PYTHONDONTWRITEBYTECODE=1 CARGO_TARGET_DIR=\"$RUNNER_TEMP/target\"\nS=$SECONDS; rc=0; python3 -B native/ci/check_review_agent.py --scope mac --fixture \"$P/review\" > \"$P/out/review.txt\" 2>&1 || rc=$?; echo \"review: rc=$rc $((SECONDS-S))s\" | tee -a \"$P/out/times.txt\"; [ \"$rc\" = 0 ] || grep -v \"^未実施\" \"$P/out/review.txt\" | cut -c1-1500 | head -200; tail -n 3 \"$P/out/review.txt\" | cut -c1-600; exit $rc",
-          "if": "${{ !cancelled() }}"
-        },
-        {
-          "name": "test_check_bash_text",
-          "run": "set -euo pipefail\nP=\"$RUNNER_TEMP/probe\"; mkdir -p \"$P/out\"; export PYTHONDONTWRITEBYTECODE=1 CARGO_TARGET_DIR=\"$RUNNER_TEMP/target\"\nS=$SECONDS; rc=0; python3 -B -m unittest discover -s native/ci -p test_check_bash_text.py > \"$P/out/test_check_bash_text.txt\" 2>&1 || rc=$?; echo \"test_check_bash_text: rc=$rc $((SECONDS-S))s\" | tee -a \"$P/out/times.txt\"; [ \"$rc\" = 0 ] || grep -v \"^未実施\" \"$P/out/test_check_bash_text.txt\" | cut -c1-1500 | head -200; tail -n 3 \"$P/out/test_check_bash_text.txt\" | cut -c1-600; exit $rc",
-          "if": "${{ !cancelled() }}"
-        },
-        {
-          "name": "test_review_agent",
-          "run": "set -euo pipefail\nP=\"$RUNNER_TEMP/probe\"; mkdir -p \"$P/out\"; export PYTHONDONTWRITEBYTECODE=1 CARGO_TARGET_DIR=\"$RUNNER_TEMP/target\"\nS=$SECONDS; rc=0; python3 -B -m unittest discover -s native/ci -p test_review_agent.py > \"$P/out/test_review_agent.txt\" 2>&1 || rc=$?; echo \"test_review_agent: rc=$rc $((SECONDS-S))s\" | tee -a \"$P/out/times.txt\"; [ \"$rc\" = 0 ] || grep -v \"^未実施\" \"$P/out/test_review_agent.txt\" | cut -c1-1500 | head -200; tail -n 3 \"$P/out/test_review_agent.txt\" | cut -c1-600; exit $rc",
-          "if": "${{ !cancelled() }}"
-        },
-        {
-          "name": "test_review_agent_run",
-          "run": "set -euo pipefail\nP=\"$RUNNER_TEMP/probe\"; mkdir -p \"$P/out\"; export PYTHONDONTWRITEBYTECODE=1 CARGO_TARGET_DIR=\"$RUNNER_TEMP/target\"\nS=$SECONDS; rc=0; python3 -B -m unittest discover -s native/ci -p test_review_agent_run.py > \"$P/out/test_review_agent_run.txt\" 2>&1 || rc=$?; echo \"test_review_agent_run: rc=$rc $((SECONDS-S))s\" | tee -a \"$P/out/times.txt\"; [ \"$rc\" = 0 ] || grep -v \"^未実施\" \"$P/out/test_review_agent_run.txt\" | cut -c1-1500 | head -200; tail -n 3 \"$P/out/test_review_agent_run.txt\" | cut -c1-600; exit $rc",
-          "if": "${{ !cancelled() }}"
-        },
-        {
-          "name": "単体テスト(review-agent と platform)",
-          "run": "set -euo pipefail\nP=\"$RUNNER_TEMP/probe\"; mkdir -p \"$P/out\"; export PYTHONDONTWRITEBYTECODE=1 CARGO_TARGET_DIR=\"$RUNNER_TEMP/target\"\nS=$SECONDS; rc=0; (cd native && cargo test --locked -p dev-workflow-cli --example review_agent_contract -- --skip environment_guard:: --skip host_check:: && cargo test --locked -p dev-workflow-platform review_agent) > \"$P/out/unit.txt\" 2>&1 || rc=$?; echo \"unit: rc=$rc $((SECONDS-S))s\" | tee -a \"$P/out/times.txt\"; [ \"$rc\" = 0 ] || grep -v \"^未実施\" \"$P/out/unit.txt\" | cut -c1-1500 | head -200; tail -n 3 \"$P/out/unit.txt\" | cut -c1-600; exit $rc",
-          "if": "${{ !cancelled() }}"
-        },
-        {
-          "name": "bash 5.2.21 を組む",
-          "run": "set -euo pipefail\nP=\"$RUNNER_TEMP/probe\"; BASH5=\"$P/bash-5.2.21/bash\"; mkdir -p \"$P/out\" \"$P/work\"; export R4X1_WORK=\"$P/work\" PYTHONDONTWRITEBYTECODE=1\nbrew list gettext >/dev/null 2>&1 || HOMEBREW_NO_AUTO_UPDATE=1 brew install gettext\ncd \"$P\"\nfor u in https://ftp.gnu.org/gnu/bash https://mirrors.kernel.org/gnu/bash; do curl -fsSL --retry 3 --max-time 240 -o b.tgz \"$u/bash-5.2.21.tar.gz\" && break; done\necho \"c8e31bdc59b69aaffc5b36509905ba3e5cbb12747091d27b4b977f078560d5b8  b.tgz\" | shasum -a 256 -c -\nmkdir own; tar -xzf b.tgz -C own; mv own/bash-5.2.21 bash-own; tar -xzf b.tgz; cd bash-5.2.21; I=\"$(brew --prefix gettext)\"; test -f \"$I/include/libintl.h\"\n./configure CPPFLAGS=\"-I$I/include\" LDFLAGS=\"-L$I/lib\" --with-libintl-prefix=\"$I\" > ../c.txt 2>&1 || { tail -40 ../c.txt; exit 1; }\nmake -j4 > ../m.txt 2>&1 || { tail -60 ../m.txt; exit 1; }\n./bash --version | head -1; otool -L ./bash | tee ../out/otool.txt; grep -q libintl ../out/otool.txt\ncd ../bash-own; ./configure --prefix=\"$P/bash-root\" CPPFLAGS=\"-I$I/include\" LDFLAGS=\"-L$I/lib\" --with-libintl-prefix=\"$I\" > ../c2.txt 2>&1 || { tail -40 ../c2.txt; exit 1; }\nmake -j4 > ../m2.txt 2>&1 || { grep -n \"error:\\|Error \\|\\*\\*\\*\" ../m2.txt | head -20; make > ../m3.txt 2>&1 || { tail -60 ../m3.txt; exit 1; }; }\notool -L ./bash | tee ../out/otool2.txt; grep -q libintl ../out/otool2.txt; for b in ../bash-5.2.21/bash ./bash; do strings \"$b\" | grep \"share/locale\" || true; done",
-          "if": "${{ !cancelled() }}"
-        },
-        {
-          "name": "渡る引数の記録(合否を決めない)",
-          "run": "set -euo pipefail\nP=\"$RUNNER_TEMP/probe\"; mkdir -p \"$P/out\"; export PYTHONDONTWRITEBYTECODE=1 CARGO_TARGET_DIR=\"$RUNNER_TEMP/target\"\nS=$SECONDS; python3 -B native/ci/args_record.py \"$P/bash-5.2.21/bash\" \"$P/review\" \"$P/args\" > \"$P/out/args.txt\"; echo \"args: $((SECONDS-S))s\" | tee -a \"$P/out/times.txt\"; wc -l \"$P/out/args.txt\"",
-          "continue-on-error": true,
-          "if": "${{ !cancelled() }}"
-        },
-        {
-          "name": "結果を置く",
-          "if": "${{ !cancelled() }}",
-          "uses": "actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02",
-          "with": {
-            "name": "r4x5-${{ matrix.platform }}",
-            "path": "${{ runner.temp }}/probe/out",
-            "if-no-files-found": "error",
-            "retention-days": 5
-          }
+          "name": "比較の時間",
+          "run": "set -euo pipefail; nproc; python3 -u -B native/ci/linux_probe.py ${{ matrix.platform }} \"$RUNNER_TEMP/review_agent_contract\" 2>&1 | grep --line-buffered -v \"^未実施\""
         }
       ]
     }
