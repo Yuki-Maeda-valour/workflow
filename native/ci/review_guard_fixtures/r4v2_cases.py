@@ -17,18 +17,19 @@ import re
 import shutil
 import signal
 import struct
+import subprocess
 import sys
 
 import receipts
-from harness import EXCLUDE, LEGACY, Case, Mismatch, Step, act, apply, point
+from harness import EXCLUDE, LEGACY, MACHINE, Case, Mismatch, Step, act, apply, environment, point
 from repos import (CHANGES, SECRET_BLOB, TASK, bring, blob, build_external, build_full, build_mini, build_separate, commit, conflict_change, external_args, extra, index_change,
                    init, json_bytes, same_bytes, secret_values, separate_args, verify_args)
 
-EXPECTED_COUNTS = {'linux': {'B': 16, 'C': 14, 'D': 74, 'E': 218, 'F': 457, 'G': 22, 'H': 6, 'I': 70, 'J': 3}, 'mac': {'B': 12, 'C': 14, 'D': 74, 'E': 218, 'F': 457, 'G': 22, 'H': 6, 'I': 66, 'J': 3}}
+EXPECTED_COUNTS = {'linux': {'B': 16, 'C': 14, 'D': 74, 'E': 218, 'F': 457, 'G': 22, 'H': 6, 'I': 78, 'J': 3}, 'mac': {'B': 12, 'C': 14, 'D': 74, 'E': 218, 'F': 457, 'G': 22, 'H': 6, 'I': 66, 'J': 3}}
 # Mac の CI の 2 つのジョブの分け方(r4v1_cases.py の PARTS と同じ形)。
 PARTS = {'B': 'both', 'C': 'thin', 'D': 'universal', 'E': 'thin', 'F': 'universal', 'G': 'universal', 'H': 'universal', 'I': 'universal', 'J': 'both'}
 PART_OVERRIDES = {}
-EXPECTED_PART_COUNTS = {'linux': {'thin': 251, 'universal': 648}, 'mac': {'thin': 247, 'universal': 640}}
+EXPECTED_PART_COUNTS = {'linux': {'thin': 251, 'universal': 656}, 'mac': {'thin': 247, 'universal': 640}}
 FOLDER = Path(__file__).resolve().parent
 CASES = []
 
@@ -1158,6 +1159,24 @@ def zone_file(offset, name):
     return block * 2 + b'\n\n'
 
 
+def odd_zone(w):
+    """旧版が進む、ふつうでない略称の時刻帯のファイルを置き、旧版と同じ Python と環境で、それが読まれることを確かめる。"""
+    # 日付をまたぐ揺れを避けるため、現地が正午ごろになる時差にする。0 は、UTC へ落ちた時と見分けられないので 1 分にする。
+    seconds = (w.offset or 1) * 60
+    w.write('zone', zone_file(seconds, '日本'.encode() if MACHINE == 'linux' else b'\xff\xfe'))
+    env = {**environment(Step([]), w, 'old')[0], 'TZ': str(w.root / 'zone')}
+    done = subprocess.run([sys.executable, '-B', '-c', 'import json, time; print(json.dumps([time.timezone, time.tzname]))'], cwd=str(w.root), env=env,
+                          stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    if done.returncode:
+        raise AssertionError(f'時刻帯を確かめる Python が失敗した: {done.stderr!r:.300}')
+    offset, names = json.loads(done.stdout)
+    if MACHINE == 'mac':
+        # Mac での略称の読まれ方は未確認なので、値を記録に残す。並べて流すので、1 行を 1 回で書く。
+        sys.stdout.write(f'R4V: Mac の時刻帯の実測: timezone {offset}・tzname {names!a}\n')
+    if offset != -seconds or names[0] in ('UTC', 'GMT') or MACHINE == 'linux' and names[0] != '日本':
+        raise AssertionError(f'ねらいの時刻帯が読まれていない: timezone {offset}・tzname {names!a}')
+
+
 def dated(offset_of, name='evidence.json', other=None):
     """根拠の日付が、UTC と時差から計算した値と同じか。`other` は、日付が必ず違う、もう 1 つの根拠。"""
     def inspect(w, result):
@@ -1202,9 +1221,19 @@ def group_i():
         for command, (args, template) in commands.items():
             ready = COMMANDS[command][1] if command in COMMANDS else None
             i(f'broken-zone-{kind}-{command}', Step(args, env=lambda w: {'TZ': str(w.root / 'zone')}, raw=True, traceback='<module>', inspect=not_success(command)), template=template,
-              setup=both(ready, lambda w, raw=raw: w.write('zone', raw) and None))
+              setup=both(ready, lambda w, raw=raw: w.write('zone', raw) and None),
+              linux_only='Mac の旧版は、略称が UTF-8 でなくても進む。Mac の分は、足した 8 件(I-odd-zone-*)で比べる' if kind == 'not-utf8' else None)
     i('broken-zone-no-arguments', Step([], env=lambda w: {'TZ': str(w.root / 'zone')}, raw=True, traceback='<module>', inspect=not_success('verify')), template='mini',
       setup=lambda w: w.write('zone', zone_file(176400, b'FAR')) and None)
+    # 旧版が進む、ふつうでない略称。略称は機種で違う: Mac は UTF-8 でないバイト列、Linux は `日本` の UTF-8。
+    # Linux の旧版は UTF-8 でない略称で止まるので、その組は上の `broken-zone-not-utf8-*` で比べている。
+    # 時差を 0 にすると、ファイルが読まれずに UTC になった時と見分けられない。
+    for command, (args, template) in commands.items():
+        step = Step(args, env=lambda w: {'TZ': str(w.root / 'zone')}, raw=True)
+        if command == 'run-checks':
+            # Rust はまだ境界の印で止まる。R4V-3(#592)が移した後に、ふつうの比べへ替える。
+            step = dataclasses.replace(boundary(command), args=step.args, env=step.env, raw=True)
+        i(f'odd-zone-{command}', step, template=template, setup=both(COMMANDS[command][1] if command in COMMANDS else None, odd_zone))
 
 
 # ---------------------------------------------------------------- 条件の一覧の確かめ
