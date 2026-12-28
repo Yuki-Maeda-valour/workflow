@@ -18,11 +18,19 @@ from unittest import mock
 import harness
 import inject_actions
 import r4v1_cases
+import r4v3_cases
 import receipts
 import repos
 from harness import Case, Mismatch, Result, Step, act, point
 
 subject = None
+
+
+def splits(thin, universal):
+    """分ける数の表を、どの CPU でもこの数に替える。"""
+    return mock.patch.object(subject, 'PART_SPLITS', {cpu: {'thin': thin, 'universal': universal} for cpu in ('x86_64', 'arm64')})
+
+
 HEADER = b'Traceback (most recent call last):\n'
 MIDDLE = b'  File "/x/review-guard.py", line 1, in main\n    y\n  File "/x/review-guard.py", line 2, in target\n    z\n'
 
@@ -91,6 +99,26 @@ class CompareTest(unittest.TestCase):
             self.refuse(step, result(), result(**dict(dict(code=99, err=b'ERROR [x]\n'), **changes)), tree)
         with self.assertRaises(ValueError):
             harness.check_fixed({'exit': 0}, result(), {})
+
+    def test_value_after_the_run_is_compared(self):
+        """`after` の値が片方だけ違えば、どの比べ方でも不合格。`differ` は固定の期待と照らし、期待の書き忘れも不合格。"""
+        tree = result().tree
+        look = lambda w: None
+        a, b = {'left': ['clean']}, {'left': []}
+        for check in ('same', 'stops'):
+            step = Step([], check=check, after=look)
+            harness.compare(step, result(after=a), result(after=a), tree)
+            self.refuse(step, result(after=a), result(after=b), tree)
+            self.refuse(step, result(after=a), result(), tree)
+        rust = {'exit': 99, 'out': b'', 'err': b'x\n', 'made': []}
+        new = dict(code=99, err=b'x\n')
+        fixed = Step([], check='differ', after=look, rust={**rust, 'after': a})
+        harness.compare(fixed, result(after=b), result(after=a, **new), tree)
+        self.refuse(fixed, result(after=a), result(after=b, **new), tree)
+        with self.assertRaises(ValueError):
+            harness.compare(dataclasses.replace(fixed, rust=rust), result(after=a), result(after=a, **new), tree)
+        with self.assertRaises(ValueError):
+            harness.compare(dataclasses.replace(fixed, after=None), result(), result(**new), tree)
 
     def test_texts_compares_all_but_the_message(self):
         step, tree = Step([], check='texts', rust={'err': rb'ERROR: fixed\n'}), result().tree
@@ -170,6 +198,21 @@ class CompareTest(unittest.TestCase):
                             ('new', dataclasses.replace(cut, err=HEADER + b'  File "x"\nKeyboardInterrupt\n')), ('new', dataclasses.replace(cut, code=2)),
                             ('new', dataclasses.replace(cut, code=-9)), ('new', dataclasses.replace(cut, code=0)), ('new', dataclasses.replace(normal, tree=before)),
                             ('new', dataclasses.replace(normal, out=b'')), ('new', dataclasses.replace(normal, code=1))):
+            with self.assertRaises(Mismatch, msg=repr((side, wrong))):
+                kind(side, wrong, before, normal)
+        # `run-checks` の種類。受領書が空のままでよいのは、成功の行を出す前に信号で終わったときだけ。
+        kind, after = r4v3_cases.race_kind, {'left': [], 'alive': []}
+        normal = result(code=0, out=b'CHECKS_SHA256=1\n', err=b'', tree={b'.': root, b'checks.json': full}, after=after)
+        cut = dataclasses.replace(normal, code=-2, err=spoken)
+        nothing, blank = before, {b'.': root, b'checks.json': empty}
+        twice = dataclasses.replace(cut, code=2, out=b'', err=text)
+        for side, changes, wanted in (('new', {}, r4v3_cases.WROTE), ('new', {'out': b''}, r4v3_cases.WROTE), ('new', {'out': b'', 'tree': blank}, r4v3_cases.WROTE), ('new', {'err': b''}, r4v3_cases.WROTE),
+                                      ('new', {'out': b'', 'tree': nothing}, harness.SIGNALED)):
+            self.assertEqual(kind(side, dataclasses.replace(cut, **changes), before, normal), wanted, changes)
+        for tree in (nothing, normal.tree):
+            self.assertEqual(kind('old', dataclasses.replace(twice, tree=tree), before, normal), harness.TWICE)
+        for side, wrong in (*((side, dataclasses.replace(cut, tree=tree, out=out)) for side in ('old', 'new') for tree in (blank, nothing) for out in (normal.out, b'CHECKS')),
+                            ('old', dataclasses.replace(twice, tree=blank)), ('new', twice), ('new', dataclasses.replace(cut, tree=blank, out=b'', err=b''))):
             with self.assertRaises(Mismatch, msg=repr((side, wrong))):
                 kind(side, wrong, before, normal)
 
@@ -358,6 +401,32 @@ class RunTest(unittest.TestCase):
         with self.assertRaisesRegex(Mismatch, '終わらない'):
             harness.run_side('new', Step(['x'], interrupt=2, timeout=1, calls=False), self.load(), self.fake("trap '' INT\nexec sleep 30\n"))
 
+    def test_a_change_after_one_version_is_refused(self):
+        """`after` は、両方の版で、起動の後・木を読む前に 1 回ずつ動く。片方だけが残した物を見つける。"""
+        seen = []
+
+        def look(w):
+            seen.append(sorted(os.listdir(w.root / 'start')))
+            return sorted(os.listdir(w.slot.aux / 'tmp'))
+        case = Case('x', 'C', [Step(lambda w: w.start(), raw=True, calls=False, after=look)])
+        self.run_case(case)
+        self.assertEqual(seen, [['start.json']] * 4)
+        script = f'"{harness.PY}" -B "{harness.LEGACY}" "$@" || exit $?\nmkdir "$TMPDIR/left"\n'
+        with self.assertRaisesRegex(Mismatch, '起動の後に調べた値が違う'):
+            self.run_case(case, self.fake(script))
+
+    def test_a_race_uses_the_kinds_of_the_case(self):
+        """`kinds` があれば、それで分ける。並びに無い結果は不合格。"""
+        def only_finished(side, got, before, normal):
+            if got.code != 0:
+                raise Mismatch('並びに無い')
+            return 'x'
+        case = Case('x', 'I', [Step(lambda w: w.start(), raw=True, calls=False)], races=2)
+        with self.assertRaisesRegex(Mismatch, '時点を決めない SIGINT の 1 回目: 並びに無い'):
+            self.run_case(dataclasses.replace(case, kinds=only_finished))
+        self.run_case(dataclasses.replace(case, kinds=lambda *_: 'x'))
+        self.assertEqual(harness.RACES.pop('x'), {'old': {'x': 2}, 'new': {'x': 2}})
+
     def test_a_race_with_a_broken_record_is_refused(self):
         script = f'trap "mkdir -p start; echo x > start/start.json; trap - INT; kill -INT $$" INT\n"{harness.PY}" -B "{harness.LEGACY}" "$@"\n'
         case = Case('x', 'I', [Step(lambda w: w.start(), raw=True, calls=False)], races=3)
@@ -515,8 +584,12 @@ class TableTest(unittest.TestCase):
             totals = subject.check_parts(units[machine], machine, expected)
             shared = sum(1 for item in subject.everything(units[machine], machine) if item[1] in subject.SHARED_GROUPS)
             self.assertEqual(sum(totals.values()) - shared, len(subject.everything(units[machine], machine)))
+            for cpu in subject.PART_SPLITS:  # 今の表の、どの CPU の行でも
+                with mock.patch.object(subject, 'CPU', cpu):
+                    subject.check_parts(units[machine], machine, expected)
         cases = units['linux']
-        self.assertEqual({part: subject.in_part('r4v1', 'E', 'E-walk-late-file', part) for part in (None, 'thin', 'universal')}, {None: True, 'thin': True, 'universal': False})
+        with splits(1, 1):
+            self.assertEqual({part: subject.in_part('r4v1', 'E', 'E-walk-late-file', part) for part in (None, 'thin', 'universal')}, {None: True, 'thin': True, 'universal': False})
 
         def refused(pattern, unit='r4v1', table=None, overrides=None, more=()):
             module = subject.UNITS[unit]
@@ -539,11 +612,82 @@ class TableTest(unittest.TestCase):
         refused('固定の値と違う', unit='r4v2', table={**subject.UNITS['r4v2'].PARTS, 'F': 'thin'})
         refused('固定の値と違う', more=[('r4v1', Case('G-new', 'G', [Step([])]))])
         refused('表に無い単位か群', more=[('r4v4', Case('G-new', 'G', [Step([])]))])
-        refused('表に無い単位か群', more=[('r4v3', Case('G-new', 'G', [Step([])]))])
+        refused('表に無い単位か群', more=[('r4v3', Case('A-new', 'A', [Step([])]))])
         # ふつうに成功する件が無い part。
         nothing = {name: [dict(item, exit=1) for item in steps] if name[0] not in 'DFGHI' else steps for name, steps in expected.items()}
-        with self.assertRaisesRegex(AssertionError, 'thin: ふつうに成功する件が無い'):
+        with splits(1, 1), self.assertRaisesRegex(AssertionError, 'thin: ふつうに成功する件が無い'):
             subject.check_parts(cases, 'linux', nothing)
+
+    def test_split_parts(self):
+        """1 種類を 2 本・3 本に分けても、重なりと抜けが無い。本の間の重なり・抜け・入れ替わりは不合格。"""
+        expected, units = subject.load_expected(), {machine: subject.load_units(machine) for machine in ('linux', 'mac')}
+        whole = {}
+        for machine in units:
+            with splits(1, 1):
+                self.assertEqual(subject.part_names(), ['thin', 'universal'])
+                whole[machine] = subject.check_parts(units[machine], machine, expected)
+                self.assertEqual(list(whole[machine]), ['thin', 'universal'])
+        real, name = subject.in_part, 'E-walk-late-file'
+        for total in (2, 3):
+            with splits(total, total):
+                self.assertEqual(subject.part_names('thin'), [f'thin-{number + 1}' for number in range(total)])
+                for machine in units:
+                    totals = subject.check_parts(units[machine], machine, expected)
+                    self.assertEqual({kind: sum(totals[part] for part in subject.part_names(kind)) for kind in subject.PART_KINDS}, whole[machine])
+                home = f'thin-{subject.split_number(name, total) + 1}'
+                other = next(part for part in subject.part_names('thin') if part != home)
+                for pattern, change in (('同じ件を 2 回流す', {other: True}), ('全件と同じにならない', {home: False}), ('違う本に入っている', {home: False, other: True}),
+                                        ('全件と同じにならない', {'universal-1': True})):
+                    broken = lambda unit, group, item, part: change[part] if item == name and part in change else real(unit, group, item, part)
+                    with mock.patch.object(subject, 'in_part', broken), self.assertRaisesRegex(AssertionError, pattern):
+                        subject.check_parts(units['linux'], 'linux', expected)
+                # 1 本だけ、ふつうに成功する件が無い。
+                last = subject.part_names('thin')[-1]
+                own = {case.name for unit, case in units['linux'] if real(unit, case.group, case.name, last)}
+                failing = {case: [dict(item, exit=1) for item in steps] if case in own else steps for case, steps in expected.items()}
+                with self.assertRaisesRegex(AssertionError, f'{last}: ふつうに成功する件が無い'):
+                    subject.check_parts(units['linux'], 'linux', failing)
+                for unknown in ('thin', 'universal', 'thin-0', f'thin-{total + 1}', 'both'):
+                    with self.assertRaisesRegex(AssertionError, '知らない part'):
+                        subject.in_part('r4v1', 'E', name, unknown)
+        # 行き先は、件の名前の sha256 だけで決まる(固定の値)。
+        self.assertEqual([[subject.split_number(item, total) for total in (1, 2, 3)] for item in (name, 'I-race-sigint-run-checks', 'F-plan-sha-empty')], [[0, 0, 0], [0, 1, 1], [0, 0, 1]])
+        # CPU ごとに、別の数にできる。
+        with mock.patch.object(subject, 'PART_SPLITS', {'x86_64': {'thin': 2, 'universal': 1}, 'arm64': {'thin': 1, 'universal': 1}}):
+            for cpu, names in (('x86_64', ['thin-1', 'thin-2', 'universal']), ('arm64', ['thin', 'universal'])):
+                with mock.patch.object(subject, 'CPU', cpu):
+                    self.assertEqual((subject.part_names(), subject.self_check_part()), (names, names[0]))
+                    self.assertEqual(list(subject.check_parts(units['mac'], 'mac', expected)), names)
+        for row in ({'thin': 0, 'universal': 1}, {'thin': True, 'universal': 1}, {'thin': 1}):
+            with mock.patch.object(subject, 'PART_SPLITS', {'x86_64': row, 'arm64': row}), self.assertRaisesRegex(AssertionError, 'PART_SPLITS の種類か数'):
+                subject.part_names()
+        with mock.patch.object(subject, 'CPU', 'riscv64'), self.assertRaisesRegex(AssertionError, 'PART_SPLITS に無い CPU'):
+            subject.part_names()
+
+    def test_split_part_output(self):
+        """自己検査は thin の 1 本目だけが流す。最後の行と「任せる」の行は、残りの本を全部並べる。無い名前は引数の誤り。"""
+        def run(part):
+            called, out = [], io.TextIOWrapper(io.BytesIO(), encoding='utf-8')
+            with mock.patch.object(subject, 'self_checks', lambda: called.append(1) or 48), mock.patch.object(subject, 'run_arguments', lambda cases, *_: (len(cases), [])), \
+                    mock.patch.object(subject, 'run_all', lambda cases, *_, **__: ([(case.name, 0.0) for case in cases], [], [])), contextlib.redirect_stdout(out):
+                self.assertEqual(subject.main(['--fixture', harness.PY, '--part', part]), 0)
+            out.flush()
+            return len(called), out.buffer.getvalue().decode()
+        for numbers in ((1, 1), (2, 1), (3, 2)):
+            with splits(*numbers):
+                names = subject.part_names()
+                for part in names:
+                    called, text = run(part)
+                    rest = '・'.join(name for name in names if name != part)
+                    self.assertEqual(called, int(part == names[0]))
+                    self.assertEqual(f'R4V: 自己検査は流していない。{names[0]} のジョブに任せた' in text, part != names[0])
+                    self.assertIn(f'R4V: {rest} のジョブに任せる群: ', text)
+                    self.assertRegex(text.splitlines()[-1], rf'^R4V: 合格\({part} の分だけ。残り [1-9][0-9]* 件は {rest} のジョブ\)$')
+                for unknown in ('thin-9', 'both', *(kind for kind in subject.PART_KINDS if kind not in names)):
+                    with contextlib.redirect_stderr(io.StringIO()) as error, self.assertRaises(SystemExit) as caught:
+                        subject.main(['--fixture', harness.PY, '--part', unknown])
+                    self.assertEqual(caught.exception.code, 2)
+                    self.assertIn('invalid choice', error.getvalue())
 
     def test_self_checks_run_only_in_one_part(self):
         """`universal` は自己検査を呼ばず、その旨を出す。一覧と件数の確かめは、どの part でも比べる前に落ちる。"""
@@ -561,6 +705,9 @@ class TableTest(unittest.TestCase):
                 subject.main(['--fixture', harness.PY, *more])
             out.flush()
             return len(called), caught.exception, out.buffer.getvalue().decode()
+        one = splits(1, 1)
+        one.start()
+        self.addCleanup(one.stop)
         for more, number in (((), 1), (('--part', 'thin'), 1), (('--part', 'universal'), 0)):
             called, error, text = run(*more)
             self.assertEqual((called, type(error)), (number, Started), more)
@@ -574,7 +721,7 @@ class TableTest(unittest.TestCase):
         fewer[harness.MACHINE]['G'] -= 1
         parts = copy.deepcopy(first.EXPECTED_PART_COUNTS)
         parts[harness.MACHINE]['universal'] -= 1
-        for change, pattern in ((extra(cases[0].name, 'J'), '名前が重なっている'), (extra('G-forgotten', 'G'), '表に無い単位か群'), (extra('J-forgotten', 'J'), '場面と違う'),
+        for change, pattern in ((extra(cases[0].name, 'J'), '名前が重なっている'), (extra('A-forgotten', 'A'), '表に無い単位か群'), (extra('J-forgotten', 'J'), '場面と違う'),
                                 (mock.patch.object(first, 'PARTS', {key: value for key, value in first.PARTS.items() if key != 'C'}), '表に無い単位か群'),
                                 (mock.patch.object(first, 'PARTS', {**first.PARTS, 'G': 'both'}), '決めた群と違う'),
                                 (mock.patch.object(first, 'PART_OVERRIDES', {'G-take-dot': 'thin'}), '固定の値と違う'),

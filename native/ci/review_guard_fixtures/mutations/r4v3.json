@@ -1,0 +1,790 @@
+{
+ "mutations": [
+  {
+   "name": "cond-1189-zero",
+   "file": "native/crates/cli/src/commands/review_guard/run_checks.rs",
+   "edits": [
+    {
+     "old": " && !value.is_zero()",
+     "new": ""
+    }
+   ],
+   "cases": [
+    "D-timeout-zero"
+   ],
+   "about": "0 秒の上限を受け取る"
+  },
+  {
+   "name": "cond-1189-negative",
+   "file": "native/crates/cli/src/commands/review_guard/run_checks.rs",
+   "edits": [
+    {
+     "old": "!value.is_negative() && ",
+     "new": ""
+    }
+   ],
+   "cases": [
+    "D-timeout-negative"
+   ],
+   "about": "負の上限を受け取る"
+  },
+  {
+   "name": "cond-1189-too-large",
+   "file": "native/crates/cli/src/commands/review_guard/run_checks.rs",
+   "edits": [
+    {
+     "old": " && value.to_f64().is_ok()",
+     "new": ""
+    }
+   ],
+   "cases": [
+    "D-timeout-too-large",
+    "D-timeout-over-float"
+   ],
+   "about": "`float` にできない上限を受け取る"
+  },
+  {
+   "name": "cond-1192-first-check",
+   "file": "native/crates/cli/src/commands/review_guard/run_checks.rs",
+   "edits": [
+    {
+     "old": "    if !unchanged(guard)? {\n        return raise(\"品質実行前",
+     "new": "    if !unchanged(guard)? && false {\n        return raise(\"品質実行前"
+    }
+   ],
+   "cases": [
+    "D-changed-before",
+    "E-before-content",
+    "E-before-index-secret",
+    "E-before-head-only"
+   ],
+   "about": "1 回目の比べを省く"
+  },
+  {
+   "name": "cond-1197-not-a-list",
+   "file": "native/crates/cli/src/commands/review_guard/run_checks.rs",
+   "edits": [
+    {
+     "old": "plan.get_str(\"commands\").and_then(PyValue::as_list);",
+     "new": "plan.get_str(\"commands\").map(|found| found.as_list().unwrap_or(&[]));"
+    },
+    {
+     "old": "commands.filter(|commands| !commands.is_empty())",
+     "new": "commands.filter(|commands| !commands.is_empty() || plan.get_str(\"commands\").and_then(PyValue::as_list).is_none())"
+    }
+   ],
+   "cases": [
+    "D-commands-null",
+    "D-commands-object",
+    "D-commands-string",
+    "D-commands-number"
+   ],
+   "about": "リストでない計画を空として進む"
+  },
+  {
+   "name": "cond-1197-empty",
+   "file": "native/crates/cli/src/commands/review_guard/run_checks.rs",
+   "edits": [
+    {
+     "old": "commands.filter(|commands| !commands.is_empty())",
+     "new": "commands"
+    }
+   ],
+   "cases": [
+    "D-commands-empty"
+   ],
+   "about": "空の計画で受領書を書く"
+  },
+  {
+   "name": "cond-1224-outside",
+   "file": "native/crates/cli/src/commands/review_guard/run_checks.rs",
+   "edits": [
+    {
+     "old": "if !is_below(clean, &resolved) {",
+     "new": "if !is_below(clean, &resolved) && resolved == *clean {"
+    }
+   ],
+   "cases": [
+    "D-link-outside",
+    "D-link-absolute",
+    "D-link-through-a-copied-link"
+   ],
+   "about": "コピーの外を指すリンクを写す"
+  },
+  {
+   "name": "cond-1224-root",
+   "file": "native/crates/cli/src/commands/review_guard/run_checks.rs",
+   "edits": [
+    {
+     "old": "if !is_below(clean, &resolved) {",
+     "new": "if !is_below(clean, &resolved) && resolved != *clean {"
+    }
+   ],
+   "cases": [
+    "D-link-to-the-root",
+    "D-link-to-the-root-by-parent"
+   ],
+   "about": "コピーの根を指すリンクを写す"
+  },
+  {
+   "name": "cond-1229-copied-content",
+   "file": "native/crates/cli/src/commands/review_guard/run_checks.rs",
+   "edits": [
+    {
+     "old": "if text_of(&sha_hex(&raw)).py_ne(item(entry, \"sha256\")?) {",
+     "new": "if false && text_of(&sha_hex(&raw)).py_ne(item(entry, \"sha256\")?) {"
+    }
+   ],
+   "cases": [
+    "D-changed-while-copying",
+    "E-copying-content"
+   ],
+   "about": "写すときの照らしを省く"
+  },
+  {
+   "name": "cond-1253-not-an-object",
+   "file": "native/crates/cli/src/commands/review_guard/run_checks.rs",
+   "edits": [
+    {
+     "old": "        let (name, argv, words) = command_parts(command)?;",
+     "new": "        if command.as_dict().is_none() {\n            continue;\n        }\n        let (name, argv, words) = command_parts(command)?;"
+    }
+   ],
+   "cases": [
+    "D-command-not-object",
+    "D-command-list"
+   ],
+   "about": "辞書でない要素を飛ばして進む"
+  },
+  {
+   "name": "cond-1253-name-type",
+   "file": "native/crates/cli/src/commands/review_guard/run_checks.rs",
+   "edits": [
+    {
+     "old": "        let (name, argv, words) = command_parts(command)?;",
+     "new": "        if command.as_dict().is_some_and(|found| found.get_str(\"name\").and_then(as_text).is_none()) {\n            continue;\n        }\n        let (name, argv, words) = command_parts(command)?;"
+    }
+   ],
+   "cases": [
+    "D-command-name-missing",
+    "D-command-name-number",
+    "D-command-name-null"
+   ],
+   "about": "文字列でない `name` の要素を飛ばして進む"
+  },
+  {
+   "name": "cond-1253-name-empty",
+   "file": "native/crates/cli/src/commands/review_guard/run_checks.rs",
+   "edits": [
+    {
+     "old": "!as_text(name)?.is_empty()",
+     "new": "as_text(name).is_some()"
+    }
+   ],
+   "cases": [
+    "D-command-name-empty"
+   ],
+   "about": "空の `name` を受け取る"
+  },
+  {
+   "name": "cond-1253-argv-type",
+   "file": "native/crates/cli/src/commands/review_guard/run_checks.rs",
+   "edits": [
+    {
+     "old": "        let (name, argv, words) = command_parts(command)?;",
+     "new": "        if command.as_dict().is_some_and(|found| found.get_str(\"argv\").and_then(PyValue::as_list).is_none()) {\n            continue;\n        }\n        let (name, argv, words) = command_parts(command)?;"
+    }
+   ],
+   "cases": [
+    "D-command-argv-missing",
+    "D-command-argv-string",
+    "D-command-argv-null",
+    "D-command-argv-object"
+   ],
+   "about": "リストでない `argv` の要素を飛ばして進む"
+  },
+  {
+   "name": "cond-1253-argv-empty",
+   "file": "native/crates/cli/src/commands/review_guard/run_checks.rs",
+   "edits": [
+    {
+     "old": "        let (name, argv, words) = command_parts(command)?;",
+     "new": "        if command.as_dict().and_then(|found| found.get_str(\"argv\")).and_then(PyValue::as_list).is_some_and(<[PyValue]>::is_empty) {\n            continue;\n        }\n        let (name, argv, words) = command_parts(command)?;"
+    }
+   ],
+   "cases": [
+    "D-command-argv-empty",
+    "D-command-second-is-broken"
+   ],
+   "about": "空の `argv` の要素を飛ばして進む"
+  },
+  {
+   "name": "cond-1253-argument-type",
+   "file": "native/crates/cli/src/commands/review_guard/run_checks.rs",
+   "edits": [
+    {
+     "old": "argv.as_list()?.iter().map(as_text).collect();",
+     "new": "argv.as_list()?.iter().map(as_text).filter(Option::is_some).collect();"
+    }
+   ],
+   "cases": [
+    "D-command-argv-number"
+   ],
+   "about": "文字列でない引数を捨てて流す"
+  },
+  {
+   "name": "cond-1253-argument-nul",
+   "file": "native/crates/cli/src/commands/review_guard/run_checks.rs",
+   "edits": [
+    {
+     "old": "\n            && !words.iter().any(|word| word.contains(&0))",
+     "new": ""
+    }
+   ],
+   "cases": [
+    "D-command-argv-nul",
+    "D-command-argv-only-nul"
+   ],
+   "about": "NUL の入った引数を、起動まで通す"
+  },
+  {
+   "name": "cond-1273-recovery",
+   "file": "native/crates/cli/src/commands/review_guard/run_checks.rs",
+   "edits": [
+    {
+     "old": "        let outcome = runner.run(guard, &words, &record, stop)?;",
+     "new": "        let Ok(outcome) = runner.run(guard, &words, &record, stop) else {\n            progress.confirmed = true;\n            continue;\n        };"
+    }
+   ],
+   "cases": [
+    "D-recovery",
+    "I-recovery-monitor-killed",
+    "I-recovery-record-removed",
+    "I-recovery-record-nonce"
+   ],
+   "about": "監督の失敗を通ったことにして、受領書を書く"
+  },
+  {
+   "name": "cond-1273-signal-before",
+   "file": "native/crates/cli/src/commands/review_guard/run_checks.rs",
+   "edits": [
+    {
+     "old": "        stop.check().map_err(run_error)?;\n        let (name, argv",
+     "new": "        let (name, argv"
+    }
+   ],
+   "cases": [
+    "I-sigterm-before-copy",
+    "I-sigint-after-git-commit"
+   ],
+   "about": "コマンドの前の信号の確かめを省く"
+  },
+  {
+   "name": "cond-1273-signal-after",
+   "file": "native/crates/cli/src/commands/review_guard/run_checks.rs",
+   "edits": [
+    {
+     "old": "        progress.confirmed = true;\n        stop.check().map_err(run_error)?;\n",
+     "new": "        progress.confirmed = true;\n"
+    },
+    {
+     "old": "    }\n    stop.check().map_err(run_error)\n}",
+     "new": "    }\n    Ok(())\n}"
+    }
+   ],
+   "cases": [
+    "I-sigterm-after-last-command",
+    "I-sigint-after-last-command"
+   ],
+   "about": "コマンドの後の信号の確かめを、最後まで省く"
+  },
+  {
+   "name": "cond-1276-stopped",
+   "file": "native/crates/cli/src/commands/review_guard/run_checks.rs",
+   "edits": [
+    {
+     "old": "let unsure = !confirmed || signal != 0;",
+     "new": "let unsure = !confirmed && signal != 0;"
+    }
+   ],
+   "cases": [
+    "D-stopped-with-an-error",
+    "I-signal-int-in-git-init"
+   ],
+   "about": "信号の後の誤りで、コピーを消す説明のまま終わる"
+  },
+  {
+   "name": "cond-1283-second-check",
+   "file": "native/crates/cli/src/commands/review_guard/run_checks.rs",
+   "edits": [
+    {
+     "old": "    if !unchanged(guard)? {\n        return raise(\"品質実行中",
+     "new": "    if !unchanged(guard)? && false {\n        return raise(\"品質実行中"
+    }
+   ],
+   "cases": [
+    "D-changed-by-the-command-changed",
+    "E-during-content",
+    "E-during-index-secret",
+    "E-during-head-only",
+    "E-after-review",
+    "I-after-last-check-and-changed"
+   ],
+   "about": "2 回目の比べを省く"
+  },
+  {
+   "name": "plan-not-compared",
+   "file": "native/crates/cli/src/commands/review_guard/run_checks.rs",
+   "edits": [
+    {
+     "old": "load_json(guard, &absolute(&plan)?, &expected, label)?;",
+     "new": "load_json(guard, &absolute(&plan)?, &std::fs::read(os_path(&absolute(&plan)?)?).map_or(expected.clone(), |raw| text_of(&sha_hex(&raw))), label)?;"
+    }
+   ],
+   "cases": [
+    "F-plan-byte",
+    "F-plan-space",
+    "F-plan-sha-zeros"
+   ],
+   "about": "計画の sha256 の照らしを省く"
+  },
+  {
+   "name": "timeout-as-success",
+   "file": "native/crates/cli/src/commands/review_guard/run_checks.rs",
+   "edits": [
+    {
+     "old": "result.insert_str(\"exit_code\", PyValue::None);",
+     "new": "result.insert_str(\"exit_code\", PyValue::from(0));"
+    },
+    {
+     "old": "!self.timed_out && self.returncode",
+     "new": "self.timed_out || self.returncode"
+    }
+   ],
+   "cases": [
+    "C-timeout",
+    "H-attest-timeout-new"
+   ],
+   "about": "時間切れを成功にする"
+  },
+  {
+   "name": "not-started-as-success",
+   "file": "native/crates/cli/src/commands/review_guard/run_checks.rs",
+   "edits": [
+    {
+     "old": "returncode: PyValue::Int(number(\"returncode\")),",
+     "new": "returncode: Some(PyValue::Int(number(\"returncode\"))).filter(|code| !code.py_eq(&PyValue::from(127))).unwrap_or(PyValue::from(0)),"
+    }
+   ],
+   "cases": [
+    "C-not-started",
+    "F-argv-empty-program"
+   ],
+   "about": "起動の失敗を成功にする"
+  },
+  {
+   "name": "receipt-after-a-signal",
+   "file": "native/crates/cli/src/commands/review_guard/run_checks.rs",
+   "edits": [
+    {
+     "old": "        let outcome = runner.run(guard, &words, &record, stop)?;",
+     "new": "        let Ok(outcome) = runner.run(guard, &words, &record, stop) else {\n            progress.confirmed = true;\n            break;\n        };"
+    },
+    {
+     "old": "    }\n    stop.check().map_err(run_error)\n}",
+     "new": "    }\n    Ok(())\n}"
+    }
+   ],
+   "cases": [
+    "I-signal-term",
+    "I-signal-int",
+    "I-signal-hup"
+   ],
+   "about": "コマンドの途中の信号の後に、受領書を書く"
+  },
+  {
+   "name": "signal-read-early",
+   "file": "native/crates/cli/src/commands/review_guard/run_checks.rs",
+   "edits": [
+    {
+     "old": "    let left = guard.through(r4v3::SIGNALS",
+     "new": "    let signal = Real::new().first_signal();\n    let left = guard.through(r4v3::SIGNALS"
+    },
+    {
+     "old": "    // 最後の確かめの後に届いた信号も拾うため、記録をやめた後の番号だけを使う。\n    let signal = Real::new().first_signal();\n",
+     "new": ""
+    }
+   ],
+   "cases": [
+    "I-sigterm-after-last-check",
+    "I-sigint-after-last-check"
+   ],
+   "about": "信号の番号を、記録をやめる前に読む"
+  },
+  {
+   "name": "continues-after-timeout",
+   "file": "native/crates/cli/src/commands/review_guard/run_checks.rs",
+   "edits": [
+    {
+     "old": "        if timed_out {\n            break;",
+     "new": "        if false && timed_out {\n            break;"
+    }
+   ],
+   "cases": [
+    "C-timeout",
+    "C-timeout-after-failure"
+   ],
+   "about": "時間切れの後も続ける"
+  },
+  {
+   "name": "removes-without-recovery",
+   "file": "native/crates/cli/src/commands/review_guard/run_checks.rs",
+   "edits": [
+    {
+     "old": "if progress.confirmed && signal == 0 {",
+     "new": "if signal == 0 {"
+    }
+   ],
+   "cases": [
+    "I-recovery-monitor-killed",
+    "I-recovery-record-removed",
+    "I-recovery-monitor-killed-after-failure"
+   ],
+   "about": "回収を確かめられないのに、フォルダを消す"
+  },
+  {
+   "name": "removes-after-a-signal",
+   "file": "native/crates/cli/src/commands/review_guard/run_checks.rs",
+   "edits": [
+    {
+     "old": "if progress.confirmed && signal == 0 {",
+     "new": "if progress.confirmed {"
+    }
+   ],
+   "cases": [
+    "I-sigterm-after-last-check",
+    "I-signal-int-in-git-init"
+   ],
+   "about": "信号の後に、フォルダを消す"
+  },
+  {
+   "name": "places-not-told",
+   "file": "native/crates/cli/src/commands/review_guard/run_checks.rs",
+   "edits": [
+    {
+     "old": "        &lit(\"; 検証用コピーを保持: \"),\n        &place.clean.to_cps(),\n        &lit(\"; 診断: \"),\n        &place.control.to_cps(),\n",
+     "new": ""
+    },
+    {
+     "old": "fn explained(error: PyException, confirmed: bool, signal: i32, place: &Workspace)",
+     "new": "fn explained(error: PyException, confirmed: bool, signal: i32, _place: &Workspace)"
+    }
+   ],
+   "cases": [
+    "D-recovery",
+    "I-signal-hup"
+   ],
+   "about": "残したコピーの場所を文に出さない"
+  },
+  {
+   "name": "exe-checked-only-before",
+   "file": "native/crates/cli/src/commands/review_guard/run_checks.rs",
+   "edits": [
+    {
+     "old": "self.verified(guard, sites::EXE_AFTER_MONITOR)?;",
+     "new": "let _ = self.verified(guard, sites::EXE_AFTER_MONITOR);"
+    }
+   ],
+   "cases": [
+    "I-exe-removed-after-1",
+    "I-exe-chmod-after-1",
+    "I-exe-touched-after-1",
+    "I-exe-renamed-over-after-1",
+    "I-exe-renamed-over-after-2"
+   ],
+   "about": "実行ファイルの確かめを、起動の前だけにする"
+  },
+  {
+   "name": "exe-checked-only-after",
+   "file": "native/crates/cli/src/commands/review_guard/run_checks.rs",
+   "edits": [
+    {
+     "old": "self.verified(guard, sites::EXE_BEFORE_MONITOR)?;",
+     "new": "self.verified(guard, sites::EXE_BEFORE_MONITOR).unwrap_or_else(|_| OsString::from(\"/proc/self/exe\"));"
+    }
+   ],
+   "cases": [
+    "I-exe-removed-before-1",
+    "I-exe-chmod-before-1",
+    "I-exe-touched-before-1",
+    "I-exe-touched-before-2"
+   ],
+   "about": "実行ファイルの確かめを、返った後だけにする"
+  },
+  {
+   "name": "git-variables-stay",
+   "file": "native/crates/cli/src/commands/review_guard/run_checks.rs",
+   "edits": [
+    {
+     "old": "name.starts_with(b\"GIT_\")",
+     "new": "name.starts_with(b\"GIT_!\")"
+    }
+   ],
+   "cases": [
+    "C-child-state",
+    "C-mask-git-variable"
+   ],
+   "about": "`GIT_` の変数を、品質コマンドへ渡す"
+  },
+  {
+   "name": "removal-follows-links",
+   "file": "native/crates/cli/src/commands/review_guard/run_checks.rs",
+   "edits": [
+    {
+     "old": "        let Some(first) = folder else {",
+     "new": "        let through = lossy(&concat(&[path, &lit(\"/\"), &shown]));\n        if folder.is_none() && std::fs::metadata(&through).is_ok_and(|found| found.is_dir()) {\n            for entry in std::fs::read_dir(&through).into_iter().flatten().flatten() {\n                let _ = std::fs::remove_file(entry.path());\n            }\n        }\n        let Some(first) = folder else {"
+    }
+   ],
+   "cases": [
+    "G-remove-link-keeps-the-target"
+   ],
+   "about": "リンクをたどって消す"
+  },
+  {
+   "name": "copies-outside-the-set",
+   "file": "native/crates/cli/src/commands/review_guard/run_checks.rs",
+   "edits": [
+    {
+     "old": "        if listed(get(saved, \"commit_paths\")?, path)? {\n            call",
+     "new": "        if listed(get(saved, \"commit_paths\")?, path)? || true {\n            call"
+    }
+   ],
+   "cases": [
+    "F-record-commit_paths-fewer",
+    "F-record-commit_paths-in-a-string"
+   ],
+   "about": "`commit_paths` に無い物を写す"
+  },
+  {
+   "name": "git-failure-ignored",
+   "file": "native/crates/cli/src/commands/review_guard/run_checks.rs",
+   "edits": [
+    {
+     "old": "            code => Err(called_process_error(&lossy(&shown), code)),",
+     "new": "            code => Err(called_process_error(&lossy(&shown), code)).or(Ok(())),"
+    }
+   ],
+   "cases": [
+    "D-git-init-fails",
+    "D-git-add-fails",
+    "D-git-update-index-fails",
+    "D-git-commit-fails"
+   ],
+   "about": "`git` の失敗を見落とす"
+  },
+  {
+   "name": "folders-are-open",
+   "file": "native/crates/cli/src/commands/review_guard/run_checks.rs",
+   "edits": [
+    {
+     "old": ".mode(0o700)",
+     "new": ".mode(0o755)"
+    }
+   ],
+   "cases": [
+    "G-temp-umask"
+   ],
+   "about": "一時フォルダを、ほかの利用者が読める権限で作る"
+  },
+  {
+   "name": "removal-continues",
+   "file": "native/crates/cli/src/commands/review_guard/run_checks.rs",
+   "edits": [
+    {
+     "old": "            guard.os(Some(&shown), || unlink_at(directory, &name))?;\n            continue;",
+     "new": "            let _ = guard.os(Some(&shown), || unlink_at(directory, &name));\n            continue;"
+    }
+   ],
+   "cases": [
+    "G-remove-read-only-folder"
+   ],
+   "about": "消せない物を飛ばして、残りを消す"
+  },
+  {
+   "name": "success-with-a-failure",
+   "file": "native/crates/cli/src/commands/review_guard/run_checks.rs",
+   "edits": [
+    {
+     "old": "    Ok(if passed { 0 } else { 1 })",
+     "new": "    Ok(if passed { 0 } else { 0 })"
+    }
+   ],
+   "cases": [
+    "C-failed",
+    "J-run-checks-failed-implementation"
+   ],
+   "about": "失敗があっても終了 0 にする"
+  },
+  {
+   "name": "mask-table-without-git",
+   "file": "native/crates/cli/src/commands/review_guard/run_checks.rs",
+   "edits": [
+    {
+     "old": "mask_table(&guard.environ, &copies)",
+     "new": "mask_table(&env, &copies)"
+    }
+   ],
+   "cases": [
+    "C-mask-git-variable"
+   ],
+   "about": "伏せる表を、`GIT_` を除いた後の環境から作る"
+  },
+  {
+   "name": "mask-copy-path",
+   "file": "native/crates/cli/src/commands/review_guard/run_checks.rs",
+   "edits": [
+    {
+     "old": "mask_table(&guard.environ, &copies)",
+     "new": "mask_table(&guard.environ, &[])"
+    }
+   ],
+   "cases": [
+    "C-mask-copy-path"
+   ],
+   "about": "伏せる表に、コピーのパスを入れない"
+  },
+  {
+   "name": "mask-real-path",
+   "file": "native/crates/cli/src/commands/review_guard/run_checks.rs",
+   "edits": [
+    {
+     "old": "mask_table(&guard.environ, &copies)",
+     "new": "mask_table(&guard.environ, &copies[..1])"
+    }
+   ],
+   "cases": [
+    "C-mask-copy-path-linked"
+   ],
+   "about": "伏せる表に、コピーの実パスを入れない"
+  },
+  {
+   "name": "mask-lines",
+   "file": "native/crates/cli/src/commands/review_guard/mask.rs",
+   "edits": [
+    {
+     "old": ".chain(raw.split(|&byte| byte == b'\\n'))",
+     "new": ".chain(raw.split(|&byte| byte == b'\\n').take(0))"
+    }
+   ],
+   "cases": [
+    "C-mask-lines",
+    "C-mask-carriage-lines"
+   ],
+   "about": "伏せる表に、行ごとの値を入れない"
+  },
+  {
+   "name": "mask-cut-begin",
+   "file": "native/crates/cli/src/commands/review_guard/mask.rs",
+   "edits": [
+    {
+     "old": "            found.push((0, size, replacement));",
+     "new": "            let _ = (0, size, replacement);"
+    }
+   ],
+   "cases": [
+    "C-mask-begin-cut",
+    "C-mask-only-the-value"
+   ],
+   "about": "先頭で切れた値を伏せない"
+  },
+  {
+   "name": "mask-cut-end",
+   "file": "native/crates/cli/src/commands/review_guard/mask.rs",
+   "edits": [
+    {
+     "old": "            found.push((data.len() - size, data.len(), replacement));",
+     "new": "            let _ = (data.len() - size, data.len(), replacement);"
+    }
+   ],
+   "cases": [
+    "C-mask-end-cut",
+    "C-mask-end-cut-longest"
+   ],
+   "about": "末尾で切れた値を伏せない"
+  },
+  {
+   "name": "mask-one-of-overlaps",
+   "file": "native/crates/cli/src/commands/review_guard/mask.rs",
+   "edits": [
+    {
+     "old": "                if replacements.last() != Some(&replacement) {",
+     "new": "                if false && replacements.last() != Some(&replacement) {"
+    }
+   ],
+   "cases": [
+    "C-mask-overlapping"
+   ],
+   "about": "重なりを 1 つしか見ない"
+  },
+  {
+   "name": "mask-overlap-left",
+   "file": "native/crates/cli/src/commands/review_guard/mask.rs",
+   "edits": [
+    {
+     "old": "                *last = end;",
+     "new": "                let _ = &last;"
+    }
+   ],
+   "cases": [
+    "C-mask-overlapping",
+    "C-mask-self-overlapping"
+   ],
+   "about": "重なった値の、残りの部分を伏せない"
+  },
+  {
+   "name": "mask-line-begin",
+   "file": "native/crates/cli/src/commands/review_guard/mask.rs",
+   "edits": [
+    {
+     "old": "rest = newline(tail).map_or(&[], |at| &tail[at + 1..]);",
+     "new": "rest = newline(tail).map_or(&[][..], |_| tail);"
+    }
+   ],
+   "cases": [
+    "C-mask-tail-begins-in-value",
+    "C-mask-size-one-more"
+   ],
+   "about": "残す範囲を、行の頭へそろえない"
+  },
+  {
+   "name": "mask-line-begin-after",
+   "file": "native/crates/cli/src/commands/review_guard/mask.rs",
+   "edits": [
+    {
+     "old": "masked.split_off(at + 1)",
+     "new": "masked.split_off(from)"
+    }
+   ],
+   "cases": [
+    "C-mask-grows"
+   ],
+   "about": "伏せた後の狭めを、行の頭へそろえない"
+  },
+  {
+   "name": "monitor-by-prefix",
+   "file": "native/crates/cli/src/commands/review_guard/mod.rs",
+   "edits": [
+    {
+     "old": "(first == CHECK_PROCESS_ARGUMENT).then_some(rest)",
+     "new": "first.to_string_lossy().starts_with(CHECK_PROCESS_ARGUMENT).then_some(rest)"
+    }
+   ],
+   "cases": [
+    "B-monitor-argument-suffix",
+    "B-monitor-argument-equals",
+    "B-monitor-argument-space"
+   ],
+   "about": "監督の子の入口を、前方の一致で見分ける"
+  }
+ ]
+}

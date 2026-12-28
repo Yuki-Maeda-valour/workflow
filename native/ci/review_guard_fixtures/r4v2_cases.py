@@ -33,13 +33,6 @@ FOLDER = Path(__file__).resolve().parent
 CASES = []
 
 
-def boundary(command, *more):
-    """境界の印: 終了値 99・標準エラーの 1 行・標準出力なし・ファイルなし(`r4v3_cases.py` が使う)。"""
-    text = f'ERROR [r4v-1-boundary] {command} は R4V-1 の範囲の外\n'
-    return Step(lambda w: w.later(command, *[item(w) if callable(item) else item for item in more]), check='differ',
-                rust={'exit': 99, 'out': b'', 'err': re.escape(text).encode(), 'made': []}, calls=False)
-
-
 # ---------------------------------------------------------------- 時刻帯
 
 def utc_minutes():

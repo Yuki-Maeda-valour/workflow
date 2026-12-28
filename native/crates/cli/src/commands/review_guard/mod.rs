@@ -1,8 +1,8 @@
 //! `review-guard.py`(レビュー・検証結果・最終 task・commit の集合を照合する保護器)の移植(R4V-1・#590)。
 //! 製品の登録表には載せず、検査専用の入口 `examples/review_guard_contract.rs` だけが使う。
 //!
-//! R4V-1 は土台と `start`・`take`・`seal`、R4V-2(#591)は `verify`・`attest`・`finalize`・`pr-evidence`。残りの
-//! `run-checks` は、空の枠が境界の印を返す(R4V-3 #592 が本体に置き換える)。
+//! R4V-1 は土台と `start`・`take`・`seal`、R4V-2(#591)は `verify`・`attest`・`finalize`・`pr-evidence`、
+//! R4V-3(#592)は `run-checks`。
 pub mod args;
 mod attest;
 pub mod check;
@@ -84,10 +84,9 @@ pub const DEFAULT_EXCLUDE: &str =
 
 /// 旧版の `GuardError` の型名。
 pub const GUARD_ERROR: &str = "GuardError";
-/// 境界の印の型名(旧版には無い)。`main` が決まった 1 行と [`BOUNDARY_STATUS`] にする。
-pub const BOUNDARY: &str = "R4V-1 の範囲の外";
-/// 境界の印の終了値。
-pub const BOUNDARY_STATUS: i64 = 99;
+
+/// 監督の子の印。入口は、[`check_process_arguments`] が値を返すときだけ [`check_process_child`] へ入る。
+pub const CHECK_PROCESS_ARGUMENT: &str = "--review-guard-check-process";
 
 pub fn exception(type_name: &str, message: Cps) -> PyException {
     PyException::with_cps(
@@ -109,11 +108,6 @@ pub fn caused(message: &str, cause: PyException) -> PyException {
 
 pub fn interrupt() -> PyException {
     PyException::new("KeyboardInterrupt", "")
-}
-
-/// まだ本体の無いコマンド(`run-checks`)。成功にも不一致にもしない。
-pub fn boundary(command: &str) -> PyException {
-    PyException::new(BOUNDARY, command)
 }
 
 /// `main` の `except` が捕まえる型(1444 行)。`RecursionError` などの `RuntimeError` は捕まえない。
@@ -330,7 +324,6 @@ fn handler(command: &str) -> Handler {
         "take" => take::take,
         "seal" => seal::seal,
         "verify" => verify::verify,
-        "run-checks" => run_checks::run_checks,
         "attest" => attest::attest,
         "finalize" => finalize::finalize,
         _ => evidence::pr_evidence,
@@ -348,7 +341,11 @@ fn now() -> i64 {
 
 /// 時刻帯を決める環境。Mac の部品は、libc がプロセスの環境から読む。
 fn time_env(guard: &Guard<'_>) -> HostEnv {
-    let value = |name: &[u8]| guard.environ.get(name).map(<[u8]>::to_vec);
+    time_env_of(&guard.environ)
+}
+
+fn time_env_of(environ: &PythonEnviron) -> HostEnv {
+    let value = |name: &[u8]| environ.get(name).map(<[u8]>::to_vec);
     HostEnv {
         tz: value(b"TZ"),
         tzdir: value(b"TZDIR"),
@@ -391,19 +388,13 @@ fn main(
     }
     let result = precheck::precheck(guard, executable, &args).and_then(|()| {
         args.default_reviewer();
-        handler(args.command())(guard, &args)
+        match args.command() {
+            // 監督の子も、控えた自分の実行ファイルから起動する。
+            "run-checks" => run_checks::run_checks(guard, executable, &args),
+            command => handler(command)(guard, &args),
+        }
     });
     let code = match result {
-        Err(error) if error.type_name == BOUNDARY => {
-            let line = [
-                &lit("ERROR [r4v-1-boundary] "),
-                error.message.as_codepoints(),
-                &lit(" は R4V-1 の範囲の外"),
-            ]
-            .concat();
-            guard.stderr.print(&line)?;
-            BOUNDARY_STATUS
-        }
         Err(error) if caught_by_main(&error) => {
             let line = [&lit("ERROR: "), error.message.as_codepoints()].concat();
             guard
@@ -455,6 +446,27 @@ fn docstrings_removed(value: Option<&[u8]>) -> bool {
 
 /// 本体を動かすスレッドのスタックの大きさ(予約するだけで、使った分だけ確保される)。
 const STACK_BYTES: usize = 128 * 1024 * 1024;
+
+/// 先頭の引数が監督の子の印に完全に一致するときだけ、残りの引数を返す。
+pub fn check_process_arguments(arguments: &[std::ffi::OsString]) -> Option<&[std::ffi::OsString]> {
+    let (first, rest) = arguments.split_first()?;
+    (first == CHECK_PROCESS_ARGUMENT).then_some(rest)
+}
+
+/// 監督の子の入口(旧版は、隣の `check-process.py` を `python3 -B` で起動する)。`arguments` は、印の後ろ。
+///
+/// 旧 `check-process.py` も、壊れた時刻帯では `import time` の所で止まる。`run` は R4Q の入口。
+pub fn check_process_child(
+    arguments: &[std::ffi::OsString],
+    run: fn(&[std::ffi::OsString]) -> u8,
+) -> u8 {
+    if let Err(error) = import_time(&time_env_of(&PythonEnviron::from_process()), now()) {
+        let report = pystr::encode_backslashreplace(&error.uncaught_report());
+        let _ = std::io::stderr().write_all(&report);
+        return 1;
+    }
+    run(arguments)
+}
 
 /// 旧版を `python3 -B review-guard.py <arguments>` で起動したときと同じ流れ。戻り値は終了値。
 ///
@@ -637,7 +649,6 @@ mod tests {
             "AttributeError",
             "IndexError",
             "KeyboardInterrupt",
-            BOUNDARY,
         ] {
             assert!(!caught_by_main(&PyException::new(name, "")), "{name}");
         }
@@ -684,6 +695,28 @@ mod tests {
                 let code = main(&mut held, &executable, &line, &env, true, None);
                 assert_eq!(code.unwrap(), 2);
             }
+        }
+    }
+
+    #[test]
+    fn only_the_exact_first_argument_enters_the_monitor() {
+        let enters = |line: &[&str]| {
+            let line: Vec<std::ffi::OsString> = line.iter().map(Into::into).collect();
+            check_process_arguments(&line).map(<[_]>::len)
+        };
+        assert_eq!(enters(&[CHECK_PROCESS_ARGUMENT]), Some(0));
+        assert_eq!(enters(&[CHECK_PROCESS_ARGUMENT, "--linux", "x"]), Some(2));
+        for line in [
+            &[][..],
+            &["run-checks", CHECK_PROCESS_ARGUMENT],
+            &["--review-guard-check-process="],
+            &["--review-guard-check-process=x"],
+            &["--review-guard-check-process2"],
+            &["--review-guard-check-proces"],
+            &[" --review-guard-check-process"],
+            &["-review-guard-check-process"],
+        ] {
+            assert_eq!(enters(line), None, "{line:?}");
         }
     }
 

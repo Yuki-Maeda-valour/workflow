@@ -206,11 +206,12 @@ class Step:
     lock: tuple = ()                 # 起動の直前に権限を変えるパス: (relpath, mode)
     stdin: bytes = None              # パイプで渡す中身。残りも比べる
     before: object = None            # 起動の前に、両方の版の作業場所で行う準備
+    after: object = None             # 起動の後・木を読む前に、両方の版の作業場所で動かす関数(作業場所を受け取る。`launched` は、起動した版と Rust の実行ファイル)。戻り値も比べる
     cwd: object = None               # 起動する場所(既定は作業場所の親 `w`)
     check: str = 'same'              # same・signal・fatal・stops(止まること。文だけを比べない)・differ・
                                      # texts(標準エラーの文だけが違う)・awaiting(部品の修正待ちの差)・
                                      # layout(道具の無い配置。旧版は止まり、Rust は、旧版のふつうの配置の結果と同じ)
-    rust: dict = None                # Rust の固定の期待。differ と awaiting は exit・err・out・made、texts は err だけ
+    rust: dict = None                # Rust の固定の期待。differ と awaiting は exit・err・out・made(`after` があれば after も)、texts は err だけ
     calls: bool = True               # 本体が起動した git・grep の列を比べる
     timeout: int = STEP_TIMEOUT
     new_by: str = 'new'              # Rust の回で、この起動を行う版(相互読みでは old)
@@ -236,6 +237,7 @@ class Case:
     linux_only: str = None           # Mac の経路で流さない理由
     odd_names: bool = False          # UTF-8 でない名前を作る(Mac の APFS は拒む)
     races: int = 0                   # 時点を決めない SIGINT を、版ごとに送る回数(1 回の起動の場面だけ)
+    kinds: object = None             # その結果を種類に分ける関数。認めた種類のどれでもなければ Mismatch(無ければ `race_kind`)
     hidden: object = None            # 標準出力と標準エラーに出てはいけないバイト列
     mac: dict = None                 # 旧版か Rust が Mac で Linux と違う動きをする件: {'step': Step の欄の置き換え, 'wanted': 旧版の期待}
     wanted: list = None              # 固定の期待のファイルの代わりに照らす、旧版の期待(Mac だけの期待)
@@ -420,6 +422,7 @@ class Result:
     sigchld: dict = dataclasses.field(default_factory=dict)  # 本体が直接起動した道具 → 渡った SIGCHLD の扱い
     precheck_calls: int = 0
     precheck_sigchld: tuple = ()     # 事前検査の中の git と grep へ渡った扱い
+    after: object = None             # `Step.after` の戻り値
 
 
 def parse_calls(raw, pid):
@@ -640,7 +643,9 @@ def run_side(side, step, work, fixture):
     written = trace_file.read_bytes()
     trace = json.loads(written) if written else None
     out, err = mask_text(out), mask_text(err)
-    return Result(code, out, err, mask_names(tree(work.root)), calls, log, trace, leftover, sigchld, others, inside)
+    work.launched = side, fixture
+    after = None if step.after is None else step.after(work)
+    return Result(code, out, err, mask_names(tree(work.root)), calls, log, trace, leftover, sigchld, others, inside, after)
 
 
 # ---------------------------------------------------------------- 比べ方
@@ -750,7 +755,7 @@ def compare_layout(step, old, new, reference, before):
 
 def compare(step, old, new, before):
     if step.check == 'differ':
-        check_fixed(step.rust, new, before)
+        check_fixed(step.rust, new, before, step.after is not None)
         return
     if step.check != 'fatal':
         check_traceback(step, old, new)
@@ -760,8 +765,10 @@ def compare(step, old, new, before):
             raise Mismatch('Rust が旧版と一致した。AWAITING_S3D_FIX の印を外し、ふつうの比べ(same)へ戻す')
         if old.code != 0 or not old.out or not changed(before, old.tree):
             raise Mismatch(f'旧版が、終了 0 で記録を作っていない: 終了 {old.code}・{changed(before, old.tree)}')
-        check_fixed(step.rust, new, before)
+        check_fixed(step.rust, new, before, step.after is not None)
         return
+    if old.after != new.after:
+        raise Mismatch(f'起動の後に調べた値が違う: {value_difference(old.after, new.after)}')
     if step.check == 'stops':
         # 壊れた記録(欄の型の違い): 比べないのは文だけ。どちらも出力とファイルを残さずに止まり、終了値と起動の列が同じことを比べる。
         for label, side in (('旧版', old), ('Rust', new)):
@@ -810,14 +817,23 @@ def changed(before, after):
     return sorted(os.fsdecode(name) for name in set(before) | set(after) if before.get(name) != after.get(name))
 
 
-def check_fixed(expected, new, before):
-    """Rust だけの固定の期待。`exit`・`out`・`err`(正規表現の全体の一致)・`made`(変わったパス)の全部が要る。"""
-    if set(expected) != {'exit', 'out', 'err', 'made'}:
+def value_difference(old, new):
+    """`after` の値の、違う欄だけ。"""
+    if isinstance(old, dict) and isinstance(new, dict):
+        return '; '.join(f'{key!r} の下 {value_difference(old.get(key), new.get(key))}' for key in sorted(set(old) | set(new), key=repr) if old.get(key) != new.get(key))
+    return f'旧 {old!r:.500} / Rust {new!r:.500}'
+
+
+def check_fixed(expected, new, before, after=False):
+    """Rust だけの固定の期待。`exit`・`out`・`err`(正規表現の全体の一致)・`made`(変わったパス)の全部が要る。`after` を持つ件は、その値も要る。"""
+    if set(expected) != {'exit', 'out', 'err', 'made'} | ({'after'} if after else set()):
         raise ValueError('Rust の固定の期待の欄が足りない')
     if new.code != expected['exit'] or not re.fullmatch(expected['out'], new.out, re.S) or not re.fullmatch(expected['err'], new.err, re.S):
         raise Mismatch(f'Rust が固定の期待と違う: 終了 {new.code}・標準出力 {new.out!r:.400}・標準エラー {new.err!r:.600}')
     if changed(before, new.tree) != sorted(expected['made']):
         raise Mismatch(f'Rust が変えたファイルが固定の期待と違う: {changed(before, new.tree)}')
+    if after and new.after != expected['after']:
+        raise Mismatch(f'Rust の、起動の後に調べた値が固定の期待と違う: {value_difference(expected["after"], new.after)}')
 
 
 HEX64 = re.compile(r'[0-9a-f]{64}')
@@ -936,7 +952,7 @@ def run_races(case, work, fixture):
             fresh()
             result = run_side(actual, dataclasses.replace(quiet, interrupt=length * number / case.races), work, fixture)
             try:
-                kind = race_kind(actual, result, before, normal)
+                kind = (case.kinds or race_kind)(actual, result, before, normal)
             except Mismatch as error:
                 raise Mismatch(f'{side}: 時点を決めない SIGINT の {number + 1} 回目: {error}') from None
             kinds[kind] = kinds.get(kind, 0) + 1
