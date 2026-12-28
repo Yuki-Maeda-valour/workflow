@@ -1,0 +1,13 @@
+{
+ "about": "gawk 5.2.1 \u306e\u65e7\u7248\u306e\u5b57\u304c\u58ca\u308c\u308b\u4ef6(check_review_agent_run.py \u306e --awk gawk)\u3002correct \u306f\u3001Rust \u3068 mawk \u306e\u65e7\u7248\u306e stdout\u3002gawk \u306f\u3001gawk \u306e\u65e7\u7248\u306e stdout(\u30ed\u30b0\u306e\u6b63\u898f\u5316\u306e\u5f8c\u306e JSON \u3082\u540c\u3058)",
+ "cases": {
+  "\u5730\u57df\u8a2d\u5b9a/\u30d5\u30a7\u30f3\u30b9\u306e\u524d\u5f8c\u306b\u65e5\u672c\u8a9e-jq[eucJP]": {
+   "correct": "{\n  \"verdict\": \"CHANGES_REQUESTED\",\n  \"issues\": [\n    {\n      \"file\": \"a.ts\",\n      \"line\": 3,\n      \"category\": \"\u898f\u7d04\",\n      \"severity\": \"minor\",\n      \"description\": \"\u540d\u524d\",\n      \"suggestion\": \"\u76f4\u3059\"\n    }\n  ]\n}\n",
+   "gawk": "{\n  \"verdict\": \"CHANGES_REQUESTED\",\n  \"issues\": [\n    {\n      \"file\": \"a.ts\",\n      \"line\": 3,\n      \"category\": \"\u898f\u7d04\",\n      \"severity\": \"minor\",\n      \"description\": \"\ufffd\ufffd\ufffd\ufffd\",\n      \"suggestion\": \"\ufffd\ufffd\u3059\"\n    }\n  ]\n}\n"
+  },
+  "\u5730\u57df\u8a2d\u5b9a/\u65e5\u672c\u8a9e\u306e\u6307\u6458-jq[eucJP]": {
+   "correct": "{\n  \"verdict\": \"CHANGES_REQUESTED\",\n  \"issues\": [\n    {\n      \"file\": \"a.ts\",\n      \"line\": 3,\n      \"category\": \"\u898f\u7d04\",\n      \"severity\": \"minor\",\n      \"description\": \"\u540d\u524d\",\n      \"suggestion\": \"\u76f4\u3059\"\n    }\n  ]\n}\n",
+   "gawk": "{\n  \"verdict\": \"CHANGES_REQUESTED\",\n  \"issues\": [\n    {\n      \"file\": \"a.ts\",\n      \"line\": 3,\n      \"category\": \"\u898f\u7d04\",\n      \"severity\": \"minor\",\n      \"description\": \"\ufffd\ufffd\ufffd\ufffd\",\n      \"suggestion\": \"\ufffd\ufffd\u3059\"\n    }\n  ]\n}\n"
+  }
+ }
+}

@@ -571,6 +571,182 @@ class KeptTest(Base):
         self.assertFound(self.problems(start=b'other\n'), '起動の前の期待と違う')
 
 
+class ToolTest(Base):
+    """旧版に渡す本物の道具(Linux の awk は、基準の mawk)。"""
+
+    def setUp(self):
+        super().setUp()
+        self.root = Path(os.path.realpath(self.root))
+        self.mawk = self.program('mawk')
+
+    def program(self, name):
+        path = self.root / name
+        path.write_text('#!/bin/sh\n')
+        path.chmod(0o755)
+        return path
+
+    def use_mawk(self, linux=True, path=None):
+        return mock.patch.multiple(check, LINUX_REAL=linux, MAWK=str(path or self.mawk))
+
+    def test_the_awk_of_linux_is_mawk_whatever_the_name_awk_points_to(self):
+        with mock.patch.object(base, 'real_tool', lambda name: f'/usr/bin/{name}'):
+            with self.use_mawk():
+                self.assertEqual((check.real_tool('awk'), check.real_tool('sed')), (str(self.mawk), '/usr/bin/sed'))
+            with self.use_mawk(linux=False):
+                self.assertEqual(check.real_tool('awk'), '/usr/bin/awk', 'Mac は、その機械の awk')
+        self.assertEqual(check.MAWK, '/usr/bin/mawk')
+
+    def test_no_other_awk_takes_the_place_of_mawk(self):
+        gawk = self.program('gawk')
+        with self.use_mawk(path=self.root / 'none'), self.assertRaisesRegex(AssertionError, '基準の awk が無い'):
+            check.real_tool('awk')
+        self.mawk.chmod(0o644)
+        with self.use_mawk(), self.assertRaisesRegex(AssertionError, '基準の awk が無い'):
+            check.real_tool('awk')
+        self.mawk.unlink()
+        self.mawk.symlink_to(gawk)
+        with self.use_mawk(), self.assertRaisesRegex(AssertionError, '基準の awk が mawk でない'):
+            check.real_tool('awk')
+
+    def test_the_old_script_is_given_mawk(self):
+        found = check.Run(case(), True)
+        with self.use_mawk(), mock.patch.object(check.subprocess, 'run', return_value=mock.Mock(returncode=0)):
+            tools = check.Tools(self.root / 'tools')
+            for name in ('observer', 'runner'):
+                (self.root / 'tools' / name).write_text('')
+            with mock.patch.object(base, 'TOOLS', tools):
+                found.prepare(self.root / 'case')
+        self.assertIn(f'real.awk={self.mawk}', (self.root / 'case/obs/conf').read_text(encoding='utf-8').splitlines())
+        self.assertEqual(os.readlink(self.root / 'case/obs/nt/awk'), str(self.mawk))
+        with self.use_mawk(path=self.root / 'none'), mock.patch.object(check.subprocess, 'run', return_value=mock.Mock(returncode=0)), \
+                self.assertRaisesRegex(AssertionError, '基準の awk が無い'):
+            check.Tools(self.root / 'other')
+
+    def test_every_other_version_is_found(self):
+        good = {'jq': check.JQ_VERSION, 'libjq1': check.JQ_VERSION, 'mawk': check.MAWK_VERSION}
+
+        def problems(versions):
+            text = ''.join(f'{name} {version}\n' for name, version in versions.items())
+            with mock.patch.object(check.subprocess, 'run', return_value=mock.Mock(stdout=text)):
+                return check.check_versions()
+        self.assertEqual(problems(good), [])
+        for name in good:
+            self.assertFound(problems({**good, name: '1.0'}), f'{name} の版が基準と違う')
+            self.assertFound(problems({key: value for key, value in good.items() if key != name}), f'{name} の版が基準と違う')
+            self.assertFound(problems({**good, name: ''}), f'{name} の版が基準と違う')
+
+
+class GawkTest(Base):
+    """`--awk gawk` の検査(gawk の旧版の字が壊れる 2 件)。"""
+
+    WANT = {'correct': ANSWER.decode(), 'gawk': '{"verdict": "\ufffd"}\n'}
+    BROKEN = WANT['gawk'].encode()
+
+    def setUp(self):
+        super().setUp()
+        self.names = sorted(check.load_json(check.GAWK_CASES)['cases'])
+
+    def problems(self, mawk=None, gawk=None, rust=None):
+        def made(legacy, stdout, kw):      # ログには、stdout と同じ JSON も写る
+            values = {'stdout': stdout, **(kw or {})}
+            return side(legacy=legacy, **{'log': LEAD + values['stdout'] + b'end\n', **values})
+        return check.gawk_problems(self.use(case()), self.root, made(True, ANSWER, mawk), made(True, self.BROKEN, gawk), made(False, ANSWER, rust), self.WANT)
+
+    def test_the_fixed_break_passes_and_every_other_result_fails(self):
+        self.assertEqual(self.problems(), [])
+        self.assertFound(self.problems(gawk={'stdout': ANSWER}), '認めた差が消えた')
+        for text in (b'', self.BROKEN[:-1], ANSWER + b'x'):
+            self.assertFound(self.problems(gawk={'stdout': text}), '壊れ方が、決まった形と違う')
+        # Rust が壊れたら、gawk の旧版と同じ壊れ方でも、mawk の旧版も同じに壊れても不合格。
+        self.assertFound(self.problems(rust={'stdout': self.BROKEN}), 'mawk の旧版と Rust: stdout')
+        self.assertFound(self.problems(rust={'stdout': self.BROKEN}, mawk={'stdout': self.BROKEN}), '決まった正しい字でない')
+
+    def test_only_the_letters_may_differ(self):
+        for log in (LEAD + ANSWER + b'end\n', LEAD + self.BROKEN * 2 + b'end\n'):
+            self.assertFound(self.problems(gawk={'log': log}), 'ログに、壊れた JSON が 1 つでない')
+        for label, kw in {'終了値': {'code': 10}, 'stderr': {'stderr': b'x\n'}, '残るファイル': {'files': {'tmp/x': ('file', 0o644, b'')}},
+                          'ランナー': {'records': launched(codex=[])}, 'jq': {'records': launched(jq=[tool(b'jq', JQ_PID)])}}.items():
+            with self.subTest(label):
+                self.assertFound(self.problems(gawk=kw), 'gawk の旧版と Rust(壊れた字のほか): ')
+                self.assertFound(self.problems(rust=kw), 'mawk の旧版と Rust: ')
+        self.assertFound(self.problems(gawk={'log': LEAD + b'x' + self.BROKEN + b'end\n'}), 'gawk の旧版と Rust(壊れた字のほか): ')
+        late = side(stdout=self.BROKEN)
+        late.timed_out = True
+        found = check.gawk_problems(self.use(case()), self.root, side(), late, side(legacy=False), self.WANT)
+        self.assertFound(found, '時間切れ(gawk の旧版)')
+
+    def test_the_fixed_file_has_the_two_cases_and_a_real_difference(self):
+        self.assertEqual(self.names, ['地域設定/フェンスの前後に日本語-jq[eucJP]', '地域設定/日本語の指摘-jq[eucJP]'])
+        for name, want in check.load_json(check.GAWK_CASES)['cases'].items():
+            self.assertEqual(json.loads(want['correct']), check.CHANGES, name)
+            broken = json.loads(want['gawk'])
+            self.assertNotEqual(broken, check.CHANGES, name)
+            self.assertIn('\ufffd', want['gawk'], name)
+
+    def check(self, wanted=None, found=(), problems=()):
+        """(終了値, 出力)。found は、流した件ごとの問題。"""
+        wanted = check.load_json(check.GAWK_CASES)['cases'] if wanted is None else wanted
+        real, output = check.load_json, io.StringIO()
+        with mock.patch.object(check, 'load_json', lambda path: {'cases': wanted} if path == check.GAWK_CASES else real(path)), \
+                mock.patch.object(check, 'gawk_case', side_effect=lambda c, root, want: list(found)) as ran, contextlib.redirect_stdout(output):
+            code = check.gawk_check([c for c in check.all_cases() if c.group == '地域設定'], self.root, list(problems))
+        self.ran = [call.args[0].name for call in ran.call_args_list]
+        return code, output.getvalue()
+
+    def test_two_cases_are_run_and_any_other_count_fails(self):
+        code, text = self.check()
+        self.assertEqual((code, text.splitlines()[-1], self.ran), (0, '合格(gawk): 2 件(不一致 0 件)', self.names))
+        fixed = check.load_json(check.GAWK_CASES)['cases']
+        one = {self.names[0]: fixed[self.names[0]]}
+        for wanted in ({}, one, {**one, '無い件': self.WANT}, {**fixed, '地域設定/見つからない-jq[eucJP]': self.WANT}):
+            code, text = self.check(wanted)
+            self.assertEqual(code, 1)
+            self.assertIn('2 件でない', text)
+        for kw in ({'found': ['x']}, {'problems': ['gawk の版が基準と違う']}):
+            code, text = self.check(**kw)
+            self.assertEqual(code, 1)
+            self.assertTrue(text.splitlines()[-1].startswith('不合格(gawk): '), text)
+
+    def test_a_missing_or_other_gawk_is_a_failure(self):
+        other = self.root / 'other'
+        for path in (self.root / 'none', other):
+            if path == other:
+                (self.root / 'busybox').write_text('')
+                (self.root / 'busybox').chmod(0o755)
+                other.symlink_to(self.root / 'busybox')
+            with mock.patch.multiple(check, MAWK=os.path.realpath('/bin/sh'), GAWK=str(path)), \
+                    mock.patch.object(base, 'TOOLS', mock.Mock(real={})), mock.patch.object(run, 'one_side', side_effect=AssertionError('流した')):
+                self.assertFound(check.gawk_case(self.use(case()), self.root / 'case', self.WANT), '基準の awk が')
+        versions = {'jq': check.JQ_VERSION, 'libjq1': check.JQ_VERSION, 'mawk': check.MAWK_VERSION}
+        for found, count in (({}, 1), ({'gawk': '1:5.1.0-1'}, 1), ({'gawk': check.GAWK_VERSION}, 0)):
+            text = ''.join(f'{name} {version}\n' for name, version in {**versions, **found}.items())
+            with mock.patch.object(check.subprocess, 'run', return_value=mock.Mock(stdout=text)):
+                self.assertEqual(len(check.check_versions('gawk')), count)
+                self.assertEqual(check.check_versions(), [], 'ふだんの比較は gawk を見ない')
+
+    def test_the_two_old_sides_get_their_own_awk(self):
+        given = []
+
+        def one_side(c, root, legacy, left=None):
+            given.append((legacy, base.TOOLS.real['awk']))
+            text = self.BROKEN if legacy and base.TOOLS.real['awk'] == '/g' else ANSWER
+            return side(legacy=legacy, stdout=text, log=LEAD + text)
+        with mock.patch.multiple(check, MAWK='/m', GAWK='/g'), mock.patch.object(check, 'fixed_awk', lambda path, name: path), \
+                mock.patch.object(base, 'TOOLS', mock.Mock(real={'awk': '/m'})), mock.patch.object(run, 'one_side', one_side), \
+                mock.patch.object(run, 'lateness', return_value=None):
+            self.assertEqual(check.gawk_case(self.use(case()), self.root / 'case', self.WANT), [])
+            self.assertEqual(base.TOOLS.real['awk'], '/m')
+        self.assertEqual([item for item in given if item[0]], [(True, '/m'), (True, '/g')])
+
+    def test_the_entry_is_not_mixed_with_the_others(self):
+        for extra in (['--groups', '地域設定'], ['--case', 'x'], ['--scope', 'mac'], ['--old-only', '1'], ['--merge', 'x'], ['--shard', '0/2', '--result', 'x']):
+            with self.assertRaisesRegex(ValueError, '--awk'), mock.patch.object(check.sys, 'version_info', (3, 10, 11)):
+                check.main(['--fixture', '/x', '--awk', 'gawk', *extra])
+        with mock.patch.object(check, 'SIMULATE_MAC', True), self.assertRaisesRegex(ValueError, '--awk'), \
+                mock.patch.object(check.sys, 'version_info', (3, 10, 11)):
+            check.main(['--fixture', '/x', '--awk', 'gawk'])
+
+
 class ListTest(Base):
     @classmethod
     def setUpClass(cls):

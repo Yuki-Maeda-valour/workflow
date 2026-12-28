@@ -5860,18 +5860,24 @@ class ReviewAgentConnectionTests(TempCase):
     CHECKER = "native/ci/check_review_agent.py"
     RUN_CHECKER = "native/ci/check_review_agent_run.py"
     SELF_TESTS = ["test_check_bash_text.py", "test_review_agent.py", "test_review_agent_run.py"]
-    JQ = {"jq": "1.7.1-3ubuntu0.24.04.4", "libjq1": "1.7.1-3ubuntu0.24.04.4"}
+    TOOLS = {"jq": "1.7.1-3ubuntu0.24.04.4", "libjq1": "1.7.1-3ubuntu0.24.04.4", "mawk": "1.3.4.20240123-1build1",
+             "gawk": "1:5.2.1-2ubuntu0.1"}
+    # 比較 3 つの実測の合計(秒)。Linux は run 52324089580 の x86_64、universal は CI の Mac arm64(どちらも長い方の機種)。
+    MEASURED = {"review-agent": 79 + 428 + 1580, "review-agent-universal": 6 + 102 + 446}
+    # 自己検査 3 つの実測の合計(秒)。run 52324089580 の Linux arm64(x86_64 は未測定)。
+    SELF_MEASURED = 72 + 336 + 2
     TEXT_LINE = "合格: 1535188 件(不一致 0 件)"
     FULL_LINE = "合格: 4997 件(未実施 0 件)"
     MAC_LINE = "合格: 430 件(未実施 405 件)"
+    GAWK_LINE = "合格(gawk): 2 件(不一致 0 件)"
 
     def setUp(self):
         super().setUp()
         self.document = make_dist.read_json(source_hash.ROOT / ".github/workflows/native.yml")
 
-    def call(self, function, name, *, text=TEXT_LINE, last=None, run_last=None, fail=None, archs="arm64 x86_64", missing=(), restrict=None,
-             elapsed=0, jq=(JQ,)):
-        """記録した呼び出しの一覧を返す。elapsed は、比較器 1 つが使ったことにする秒。jq は、確かめるたびに見える jq の版(最後の物が続く)。
+    def call(self, function, name, *, text=TEXT_LINE, last=None, run_last=None, gawk_last=GAWK_LINE, fail=None, archs="arm64 x86_64", missing=(), restrict=None,
+             elapsed=0, tools=(TOOLS,)):
+        """記録した呼び出しの一覧を返す。elapsed は、比較器 1 つが使ったことにする秒。tools は、確かめるたびに見える jq・mawk・gawk の版(最後の物が続く)。
         run_last は R4X-5 の比較器の最後の行(書かなければ last と同じ)。"""
         calls, self.streams, self.run_envs = [], [], []
         last = last if last is not None else self.FULL_LINE if name.startswith("linux-") else self.MAC_LINE
@@ -5879,7 +5885,7 @@ class ReviewAgentConnectionTests(TempCase):
         clock = [1000.0]
         run_last = last if run_last is None else run_last
         answers = iter([list(missing), []])
-        versions = iter(jq)
+        versions = iter(tools)
         flag = self.root / "restrict"
         if restrict is not None:
             flag.write_text(restrict, encoding="ascii")
@@ -5899,14 +5905,14 @@ class ReviewAgentConnectionTests(TempCase):
             if fail is not None and fail(args):
                 raise subprocess.CalledProcessError(1, args)
             clock[0] += elapsed
-            shown = {self.TEXT: text, self.CHECKER: last, self.RUN_CHECKER: run_last}
+            shown = {self.TEXT: text, self.CHECKER: last, self.RUN_CHECKER: gawk_last if "--awk" in args else run_last}
             return "途中の行\n" + next(line for part, line in shown.items() if str(args[2]).endswith(part)) + "\n"
 
         with mock.patch.object(build, "target_config", return_value=("test-target", None)), \
                 mock.patch.object(build, "extract_build", return_value=(self.received, {})), \
                 mock.patch.object(build, "extract_universal", return_value=(self.received, {})), \
                 mock.patch.object(build, "implement_agent_missing", side_effect=lambda french=True: next(answers, [])), \
-                mock.patch.object(build, "review_agent_jq", side_effect=lambda: next(versions, jq[-1])) as self.jq_checks, \
+                mock.patch.object(build, "review_agent_tools", side_effect=lambda: next(versions, tools[-1])) as self.tool_checks, \
                 mock.patch.object(build, "R4G_USERNS_RESTRICT", flag), \
                 mock.patch.object(build.time, "monotonic", side_effect=lambda: clock[0]), \
                 mock.patch.object(build, "stream_command", side_effect=stream), \
@@ -5928,9 +5934,12 @@ class ReviewAgentConnectionTests(TempCase):
                 self.assertEqual([args for args, _, _ in self.streams],
                                  [[*python, source_hash.ROOT / self.TEXT, "--fixture", fixture, *side],
                                   [*python, source_hash.ROOT / self.CHECKER, "--fixture", fixture],
-                                  [*python, source_hash.ROOT / self.RUN_CHECKER, "--fixture", fixture]])
+                                  [*python, source_hash.ROOT / self.RUN_CHECKER, "--fixture", fixture],
+                                  # gawk の旧版の検査は、Linux だけで、比較の後に流す。
+                                  *([[*python, source_hash.ROOT / self.RUN_CHECKER, "--fixture", fixture, "--awk", "gawk"]]
+                                    if name.startswith("linux-") else [])])
                 self.assertEqual(self.self_tests(calls), self.SELF_TESTS)
-                self.assertEqual(calls[1:4], [args for args, _, _ in self.streams])
+                self.assertEqual(calls[1:1 + len(self.streams)], [args for args, _, _ in self.streams])
 
     def test_universal_checks_signature_and_cpus_then_runs_the_mac_scope(self):
         for name in build.REVIEW_AGENT_UNIVERSAL_PLATFORMS:
@@ -5963,6 +5972,12 @@ class ReviewAgentConnectionTests(TempCase):
                 good = self.FULL_LINE if name.startswith("linux-") else self.MAC_LINE
                 with self.subTest(platform=name, run_last=last), self.assertRaises(ValueError):
                     self.call(build.review_agent, name, last=good, run_last=last)
+        # gawk の旧版の検査だけが落ちたときと、件数か形が違うとき。
+        with self.assertRaises(subprocess.CalledProcessError):
+            self.call(build.review_agent, "linux-arm64", fail=lambda args: "--awk" in args)
+        for gawk_last in ("不合格(gawk): 1 個の問題(2 件中)", "合格(gawk): 1 件(不一致 0 件)", "合格(gawk): 2 件(不一致 1 件)", self.FULL_LINE, ""):
+            with self.subTest(gawk_last=gawk_last), self.assertRaisesRegex(ValueError, "gawk の旧版の検査"):
+                self.call(build.review_agent, "linux-x86_64", gawk_last=gawk_last)
         # 未実施があってよいのは Mac だけ。
         with self.assertRaises(ValueError):
             self.call(build.review_agent, "linux-x86_64", last="合格: 4997 件(未実施 1 件)")
@@ -5971,16 +5986,18 @@ class ReviewAgentConnectionTests(TempCase):
 
     def test_three_comparisons_share_one_inner_limit(self):
         self.assertEqual(set(check_workflow.R4X4_TIMEOUTS), {"review-agent", "review-agent-universal"})
+        self.assertGreater(build.REVIEW_AGENT_SPARE_MINUTES * 60, self.SELF_MEASURED, "自己検査が余りに収まる")
         for job, minutes in check_workflow.R4X4_TIMEOUTS.items():
             with self.subTest(job=job):
                 inner = build.review_agent_timeout(job)
                 self.assertGreater(inner, 0)
                 self.assertLess(inner + build.IMPLEMENT_AGENT_PREPARE_MINUTES * 60, minutes * 60)
+                self.assertGreaterEqual(inner, 2 * self.MEASURED[job], "実測の 2 倍を下回らない")
         for function, name, job in ((build.review_agent, "linux-x86_64", "review-agent"),
                                     (build.review_agent_universal, "macos-arm64", "review-agent-universal")):
             limit = build.review_agent_timeout(job)
             self.call(function, name, elapsed=30)
-            self.assertEqual([timeout for _, _, timeout in self.streams], [limit, limit - 30, limit - 60])
+            self.assertEqual([timeout for _, _, timeout in self.streams], [limit, limit - 30, limit - 60, *([limit - 90] if name.startswith("linux-") else [])])
             for elapsed, count in ((limit, 1), (limit / 2, 2)):
                 with self.assertRaises(ValueError):
                     self.call(function, name, elapsed=elapsed)
@@ -5998,7 +6015,7 @@ class ReviewAgentConnectionTests(TempCase):
                 self.call(function, name)
                 envs = [env for _, env, _ in self.streams]
                 tests = [env for args, env in self.run_envs if args[:4] == [sys.executable, "-B", "-m", "unittest"]]
-                self.assertEqual((len(envs), len(tests)), (3, 3))
+                self.assertEqual((len(envs), len(tests)), (4 if name.startswith("linux-") else 3, 3))
                 for env in envs + tests:
                     self.assertNotIn("R4X4_SIMULATE_MAC", env)
                     self.assertNotIn("R4X5_SIMULATE_MAC", env)
@@ -6006,24 +6023,28 @@ class ReviewAgentConnectionTests(TempCase):
                 want = str(self.received / "1" / "review_agent_contract") if name.startswith("linux-") else None
                 self.assertEqual([env.get("R4X4_TEST_FIXTURE") for env in tests], [want] * 3)
 
-    def test_linux_prepares_the_fixed_jq(self):
-        update, install = ["sudo", "apt-get", "update"], ["sudo", "apt-get", "install", "-y", "jq", "libjq1"]
-        # 初めから在る jq の版が違えば入れ直す。同じなら何も入れない。
-        for found in ({}, {**self.JQ, "jq": "1.7.1-3build1"}):
-            self.assertEqual(self.call(build.review_agent, "linux-x86_64", jq=(found, self.JQ))[:2], [update, install])
+    def test_linux_prepares_the_fixed_jq_mawk_and_gawk(self):
+        update, install = ["sudo", "apt-get", "update"], ["sudo", "apt-get", "install", "-y", "jq", "libjq1", "mawk", "gawk"]
+        # 初めから在る版が違うか、mawk か gawk が無ければ入れ直す。同じなら何も入れない。
+        without, no_gawk = ({name: version for name, version in self.TOOLS.items() if name != gone} for gone in ("mawk", "gawk"))
+        for found in ({}, without, no_gawk, {**self.TOOLS, "gawk": "1:5.2.1-2build3"}, {**self.TOOLS, "jq": "1.7.1-3build1"}, {**self.TOOLS, "mawk": "1.3.4.20200120-3.1"}):
+            self.assertEqual(self.call(build.review_agent, "linux-x86_64", tools=(found, self.TOOLS))[:2], [update, install])
         self.assertFalse([call for call in self.call(build.review_agent, "linux-arm64") if call[0] == "sudo"])
-        # 入れた後も版が違えば、比較を始めずに止まる。
-        with self.assertRaisesRegex(ValueError, "jq の版が基準と違います"):
-            self.call(build.review_agent, "linux-x86_64", jq=({}, {**self.JQ, "libjq1": "1.8.0-1"}))
-        self.assertEqual(self.streams, [])
+        # 入れた後も版が違うか、mawk か gawk が無ければ、比較を始めずに止まる。
+        for found in ({**self.TOOLS, "libjq1": "1.8.0-1"}, {**self.TOOLS, "mawk": "1.3.4.20200120-3.1"}, without, {**self.TOOLS, "gawk": "1:5.2.1-2build3"}, no_gawk):
+            with self.assertRaisesRegex(ValueError, "jq・mawk・gawk の版が基準と違います"):
+                self.call(build.review_agent, "linux-x86_64", tools=({}, found))
+            self.assertEqual(self.streams, [])
         for function in (build.review_agent, build.review_agent_universal):
-            self.call(function, "macos-arm64", jq=({},))
-            self.jq_checks.assert_not_called()
+            self.call(function, "macos-arm64", tools=({},))
+            self.tool_checks.assert_not_called()
         # 版の基準は、比較器と同じ値。版の無い行(消した包みの残り)は、入っていない物として読む。
+        self.assertEqual(build.REVIEW_AGENT_TOOL_VERSIONS, self.TOOLS)
         source = (source_hash.ROOT / self.RUN_CHECKER).read_text(encoding="utf-8")
-        self.assertIn(f"JQ_VERSION = '{build.REVIEW_AGENT_JQ_VERSION}'", source)
-        with mock.patch.object(build.subprocess, "run", return_value=mock.Mock(stdout=b"jq 1.7.1-3ubuntu0.24.04.4\nlibjq1 \n")):
-            self.assertEqual(build.review_agent_jq(), {"jq": self.JQ["jq"]})
+        for name, package in (("JQ_VERSION", "jq"), ("JQ_VERSION", "libjq1"), ("MAWK_VERSION", "mawk"), ("GAWK_VERSION", "gawk")):
+            self.assertIn(f"\n{name} = '{build.REVIEW_AGENT_TOOL_VERSIONS[package]}'\n", source)
+        with mock.patch.object(build.subprocess, "run", return_value=mock.Mock(stdout=b"jq 1.7.1-3ubuntu0.24.04.4\nlibjq1 \nmawk 1.3.4.20240123-1build1\n")):
+            self.assertEqual(build.review_agent_tools(), {name: self.TOOLS[name] for name in ("jq", "mawk")})
 
     def test_linux_preparation_is_the_r4x1_one_and_allows_user_namespaces(self):
         allow = ["sudo", "sysctl", "-w", "kernel.apparmor_restrict_unprivileged_userns=0"]
