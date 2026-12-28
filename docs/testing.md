@@ -2583,7 +2583,8 @@ CIでの扱い(出典は2026-11-12 12:59の決定。ジョブの形と実行物�
 - R4D-3(#485)の`r4d3`を足した後の`native.yml`は、ジョブの定義が22個で、matrixを展開した実行が63件である(2026-11-27に数えた)。増えたのは、`r4d3`の定義1個・実行4件である。
 - R4D-2(#484)の`r4d2`を足した後は(R4D-3 #485の`r4d3`の後)、`native.yml`のジョブの定義は23個で、matrixを展開した実行は67件である(2026-11-29に、mainを取り込んだ後の`jobs`と各ジョブの`strategy.matrix.include`から数え直した)。増えたのは、`r4d2`の定義1個・実行4件である。
 - `check_workflow.py`は、`s2e`・`s2e-universal`のジョブの欠落・機種・`needs`・上限(120分・60分)を確かめる。`test_native_ci.py`の`S2EConnectionTests`は、`build.py`の流れ・署名とCPUの確かめ・workflowの形・比較の2回目が`--no-selftest`を付けること・内側の上限とジョブの上限の関係を確かめる。
-- `scripts/test_native_s2e.py`(6件。`scripts/run-all.py`が自動で集める)は、起動前の登録のマクロ`s2e_record_startup_state!`の展開が、`examples/s2e_contract.rs`の1か所と`environment_guard.rs`の`#[cfg(test)]`のテストのモジュールの中だけであることを、静的に確かめる(別名・別の括弧・許可の外からの`capture_inherited_sigpipe`の参照・テストのモジュールの外の展開は拒む)。置き場は、R4Gの`scripts/test_native_r4g.py`と同じ。この検査を足したとき、比較器自身の検査(`test_s2e.py`)の84件は変えていない(#540の後は92件)。
+- `scripts/test_native_s2e.py`(8件。`scripts/run-all.py`が自動で集める)は、起動前の登録のマクロ`s2e_record_startup_state!`の展開が、4つの入口(`examples/s2e_contract.rs`・`examples/loop_state_fixture.rs`・`examples/review_guard_contract.rs`・製品の`src/main.rs`)の1か所ずつと`environment_guard.rs`の`#[cfg(test)]`のテストのモジュールの中だけであることを、静的に確かめる(別名・別の括弧・許可の外からの`capture_inherited_sigpipe`の参照・テストのモジュールの外の展開は拒む)。置き場は、R4Gの`scripts/test_native_r4g.py`と同じ。この検査を足したとき、比較器自身の検査(`test_s2e.py`)の84件は変えていない(#540の後は92件)。
+  - 8件のうち2件は、R4V-1(#590)で足した。`examples/review_guard_contract.rs`の`unsafe`と登録が、S3Dの起動前の印の`static`の1か所だけであることを確かめる。
 - 製品の`dev-workflow`に`main`より前の処理が入らないことは、2026-11-26に、muslのreleaseを直す前の作りと比べて確かめた(`strace -f -e trace=rt_sigaction <bin> --version`で`rt_sigaction(SIGPIPE, NULL, …)`が無くなった。`.init_array`はgnu 0x10・musl 0x8)。製品へ印を置く変更を止めるのは、次の2つである。`scripts/test_native_s2e.py`は、マクロの展開の場所と、`link_section`・`.init_array`・`__mod_init_func`の場所(マクロの本体の中だけ)を確かめる。platformの単体テスト`inherited_sigpipe_is_recorded_before_main`は、初期化関数が呼ばれた回数(1回)を確かめる。`LoaderInitializer`(`native/ci/test_diff_snapshot.py`)は`environment_guard.rs`を名前で外し、印が「ある」ことしか見ないので、このファイルの登録は止めない。
 
 CIの時間の見積り(推測。CIでは未測定):
@@ -4239,6 +4240,227 @@ CIの形:
   - これに、R4Eで記録した倍率(CIのMac x86_64は手元の5.3〜7.9倍)の上限を当てた。
 - `r4l-universal`は、464秒と198秒で終わった(上の表)。1回の上限の2400秒より短い。上限は変えていない。
 
+### R4V-1の比較
+
+#590のreview-guardの土台と`start`・`take`・`seal`(旧`review-guard.py`)は、製品CLIへ未登録・未配布の開発用実装である。
+[契約と認めた差](design.md#review-guardの土台とstarttakesealr4v-1)、[APIと入口](../native/README.md#review-guardの土台とstarttakesealr4v-1)を参照する。
+比較は、旧`review-guard.py`(旧版)と、今回のソースから作った検査専用の入口`review_guard_contract`を、同じパスの同じ中身の使い捨てリポジトリで、順に動かして行う。
+終了コード・標準出力・標準エラー・作業ツリーと`.git`と記録の木(中身・種類・権限・残った一時ファイル)を比べる。本体が直接起動した`git`と`grep`の引数・環境・標準入力・順番も比べる。
+
+必要な環境は次のとおり。どれかが欠けると、省かずに失敗する。
+
+- 本家のCPython 3.10.11で、root以外の利用者であること。比較器は、自分を動かしたPythonで旧版を`-B`で起動する。標準ライブラリのSHA-256(`r4h_fixtures/stdlib.json`)と、旧版のSHA-256も確かめる。
+- Linuxでは、そのPythonにpidfd(`os.pidfd_open`と`signal.pidfd_send_signal`)があること。旧版の`run-checks`が使う。uvの3.10.11には無い。作り方は[R4Qの比較](#r4qの比較)の「流し方」にある。
+- `git`・GNUの`grep`・`bash`・Cコンパイラ`cc`。`cc`は、`git`と`grep`の起動を記録する小さいプログラム(`probe.c`)を組むのに使う。
+- 道具を探す場所は、Linuxでは`/usr/bin:/bin`に固定し、Macでは比較器の`PATH`を使う。Macでは、GNUの`grep`と`bash`を先に置いた`PATH`で流す。
+- `requirements-dev.txt`の依存・`strace`・利用者の名前空間は要らない。
+
+```bash
+export CARGO_TARGET_DIR="$(mktemp -d)"
+(cd native && cargo test --locked -p dev-workflow-cli --example review_guard_contract -- \
+  --skip environment_guard:: --skip diff_snapshot:: --skip task_digest_definition:: \
+  --skip paths::bytes:: --skip paths::resolver:: --skip paths::unicode::)
+(cd native && cargo build --locked -p dev-workflow-cli --example review_guard_contract)
+<本家 CPython 3.10.11 の python3> -B native/ci/check_review_guard.py \
+  --fixture "$CARGO_TARGET_DIR/debug/examples/review_guard_contract"
+```
+
+- 全件の合格は、最後の行が`R4V: 合格`で、終了コードが0のときだけである。`--part`の回の合格は、最後の行が`R4V: 合格(thin の分だけ。残り <件数> 件は universal のジョブ)`の形になる(`universal`の回は、2つの名前が入れ替わる)。
+- `--skip`は、同じexampleに取り込んだ部品のテストを外す。外したテストは、それぞれの部品のexampleで流す。R4V自身のテストは39件である(2026-12-28)。
+- 比較器の引数は次のとおり。
+  - `--fixture <絶対パス>`: 今回ビルドした`review_guard_contract`。不在・実行不能・相対パスなら失敗にする。
+  - `--groups A,B`・`--only <名前の一部>`: 絞って流す。`--only`はコンマで区切って複数書け、`=<名前>`は完全一致になる。
+  - `--part thin|universal`: 全件を2つに分けた片方を流す。ほかの絞り込みと一緒には使えない。MacのCIだけが使う([分け方](#r4v-1のmacの比較の分け方))。手で流す全件と、Linuxでは付けない。
+  - `--legacy-pair`: Rustの代わりに、旧版を2回流して比べる。`--fixture`とは一緒に使わない。
+  - `--write-expected`: 旧版の固定の期待を作り直す。Linuxだけで動く。`--fixture`は要らない。`--groups`と`--only`の絞り方は、ふつうの比較と同じである。選んだ件が0件なら、何も書かずに失敗にする。
+  - `--jobs <数>`: 同時に流す場面の数(既定は4とCPUの数の小さい方)。`--slowest <数>`: 遅い場面を並べる。
+- 絞った回と`--legacy-pair`の回は、合格の判定をしない。不一致が無ければ終了2、不一致があるか0件なら終了1である。
+- 1回の内側の上限は40分(`INNER_TIMEOUT`)である。上限に当たると、流し終えた群・途中の群(終わった件数と全件数)・途中の件の名前を出して、不合格で終わる。手元では、環境変数`R4V_COMPARISON_TIMEOUT`(秒)で変えられる。
+
+#### R4V-1の件数
+
+件数は、`r4v1_cases.py`・`r4v2_cases.py`・`r4v3_cases.py`の`EXPECTED_COUNTS`に、機種ごとに固定してある。違えば不合格になる。
+
+| 群 | 中身 | Linux | Mac |
+|---|---|---|---|
+| A | 引数(8コマンドの誤りの文・help・解析の結果) | 3,388件 | 3,388件 |
+| B | 事前検査と起動の場面・5コマンドの境界の印 | 94件 | 92件 |
+| C | 正常な流れ(`start`→`take`→`seal`) | 67件 | 67件 |
+| D | 止める所 | 168件 | 168件 |
+| E | 変化の検出 | 410件 | 410件 |
+| F | 記録の改竄(型の違う記録を含む) | 708件 | 708件 |
+| G | 書き込みの安全 | 81件 | 81件 |
+| H | 旧版とRustの記録の相互の読み取り | 23件 | 23件 |
+| I | 起動と終わり方 | 143件 | 137件 |
+| J | 受領書の見本 | 6件 | 6件 |
+| 合計 | | 5,088件 | 5,080件 |
+
+- 場面のファイルごとの内訳(Linux)は、`r4v1`が4,765件、`r4v2`が319件(B 5・E 83・F 228・J 3)、`r4v3`が4件(B 1・J 3)である。`seal`の後の変化と、R4V-2・R4V-3のための場面を、後の2つに置いた。
+- 場面は1,746件で、群Aの残り3,342件は、まとめて流す引数である。まとめて流す引数は、固定の期待を持たず、その場で流した旧版の結果と比べる。
+- Macで流さないのは8件である。消えた作業場所の2件(群B)と、`/dev/full`の6件(群I)で、理由は各場面の`linux_only`にある。
+- Macで未実施にできるのは、UTF-8でない名前を作る`C-odd-names`の1件だけである。2026-12-28の全件では、2機種とも未実施になった(errno 92。Macの`EILSEQ`)。名前の作成が`EILSEQ`か`EINVAL`で拒まれたときだけ認める。Linuxでは未実施を認めない。
+- `bash`か、隣の`diff-snapshot.sh`が無い配置の14件(`B-layout-*`)は、旧版をもう1回、ふつうの配置で流す。Rustの結果を、その旧版の結果と比べる。
+- 群Fのうち、型の違う記録の場面は次のとおり。
+  - `take`と`seal`へ渡す記録の、欄の型が違う222件(`F-start-type-*`・`F-state-type-*`)。旧版が止まる184件は、文だけを比べない。終了コードと、`git`と`grep`の起動の列の一致も比べる。
+  - `take`と`seal`へ渡す記録の、一覧の要素と本文の出どころの値の型が違う90件(`F-start-item-*`・`F-state-item-*`。次の1件を除く)。文まで全部比べる。
+  - `quality_paths`に数と文字列が混ざった1件(`F-start-item-quality_paths-mixed`)。旧版の文は、実行ごとに2通りのどちらかになる。両版の文が、その2通りのどちらかであることを確かめる。
+  - `check_current`へ渡す記録の、欄か要素の型が違う213件(`F-check-type-*`が115件・`F-check-item-*`が80件・`F-check-set-*`が18件)。文まで全部比べる。
+- Macだけの期待を持つ場面は7件である(`r4v1_cases.py`の`MAC_ONLY`)。旧版かRustが、MacでLinuxと違う動きをする場面である。7件とも、Mac 2機種で一致した(run 52163656135・2026-12-28)。
+  - 文だけが違う4件: `B-launch-unreadable-cwd`・`-parent`・`-parent-dot`・`-parent-relative`。
+  - 旧版と同じになる3件: `B-sigchld-precheck-refused`・`B-sigchld-precheck-killed`・`B-sigchld-git-fails`。
+- `E-walk-late-file`(一覧を開いた後に足したファイル)は、Intel Macの最初の回で不一致だった。原因は、Rustの差し込みの地点が、旧版と違って一覧を開く前に在ったことである。
+  - Macの`fdopendir`は、開いた時に最初の一塊を読む。旧版は足したファイルを見ず、Rustだけが見た。Rustの地点を「開いた後・読む前」へ直した。Linuxは読む時に見るので、この違いが出なかった。
+  - 直した後は、Mac 2機種とも一致した(run 52163656135・2026-12-28)。
+- 時点を決めない`SIGINT`の3件(`I-race-sigint-start`・`-take`・`-seal`)は、起動から終わりまでを等分した時点で、各版に20回ずつ送る。認める結果の種類は[設計の表](design.md#時点を決めないsigintの結果の種類r4v-1)にある。種類ごとの回数は出力に出すだけで、合否には使わない。
+- 旧版の1〜899行で止まる所(`raise GuardError`)は80行ある。78行に1件以上の場面がある。残りの2行(226・234)には到達できない。理由は`lines.json`にある。
+- 変化の検出で比べる17欄(`observation`)のうち、15欄に、その欄が変わる場面がある。残りの2欄(`root`・`exclude_patterns`)は、比べる前の検査が先に止める。理由は`fields.json`にある。
+
+固定の期待(旧版の結果の控え):
+- `review_guard_fixtures/expected/`にある。`r4v1.json`が1,423件、`r4v2.json`が319件、`r4v3.json`が4件で、合わせて1,746件である。
+- 旧版の結果も、毎回この期待と照らす。旧版が期待と違えば不合格になる。
+- Macでは、道具とOSの文が違いうるので、終了コード・例外の型・旧版の行・違った欄だけを照らす。旧版とRustの比べは、Macでも全バイトで行う。
+- 作り直すときは、Linuxで`--write-expected`を流し、差を人が読んでからcommitする。
+
+比較器自身の検査は49件で、比較の前に流れる(`review_guard_fixtures/selftest.py`)。`--part universal`の回だけは流れない([理由](#r4v-1のmacの比較の分け方))。その回は、`R4V: 自己検査は流していない。thin のジョブに任せた`で始まる1行が出る。飛ばした検査があれば不合格にする。件数0・未起動・時間切れ・件数の違い・差し込みの空振り・期待と違う旧版の結果を、合格にしないことを確かめる。
+
+#### R4V-1の変異
+
+変異は、比較器が見逃さないかを確かめるために、わざと入れる不具合である。作業ツリーは変えず、一時フォルダのコピーに1つずつ当ててビルドする。
+
+```bash
+<本家 CPython 3.10.11 の python3> -B native/ci/check_review_guard_mutations.py \
+  --fixture "$CARGO_TARGET_DIR/debug/examples/review_guard_contract"
+```
+
+- 比較と同じ環境と、cargo 1.99.1が要る。ビルドは`--offline`なので、依存を先に取ってあること(上のビルドで取れる)。
+- `--only <名前の先頭,…>`は絞って流す。合格の判定はせず、不合格が無ければ終了2になる。`R4V_MUTATION_WORK`で、作業フォルダを作る場所を変えられる。
+- 一覧は`review_guard_fixtures/mutations/r4v1.json`の165件である。
+
+| 種類 | 件数 |
+|---|---|
+| 止まる行の守りを外す(到達できる78行の全部) | 81件 |
+| `take`・`seal`の比べから、欄を外す | 15件 |
+| `check_current`の比べから、欄を外す | 15件 |
+| 値の計算(`TARGET_SHA256`)から、欄を外す | 17件 |
+| `check_current`のほかの守りを外す | 3件 |
+| `check_current`へ渡した記録の型の誤りを見落とす(`commit_paths`と`ignored`の要素・`review_binding_sha256`) | 3件 |
+| 開き方・権限・`fsync`・2回目の取り直し・機密の読み取り・実行物の取り直しなど | 26件 |
+| 事前検査に`bash`か隣のスクリプトを使う・無いときに事前検査を飛ばす | 4件 |
+| 無視された`SIGCHLD`を、そのまま子へ渡す | 1件 |
+
+- 合格は、終了コードが0で、最後の行が`R4V 変異: 合格: 165 件・生き残りか数えない物 0 件・<秒> 秒`のときである。
+- 比べた結果が違ったときだけ、見つけたと数える。ビルドの失敗・差し込みの空振り・旧版の側の違い・Rustの異常終了は数えず、不合格にする。
+- CIでは流さない。
+
+#### #593が直った後に印を外す手順
+
+`B-launch-unreadable-cwd`・`B-launch-unreadable-parent`の2件は、S3Dの部品の不具合([Issue #593](https://github.com/Yuki-Maeda-valour/workflow/issues/593))で、旧版と違う結果になる。今は「直るのを待つ差」の印を付けてある。印はLinuxだけに効く。Macでは旧版も止まるので、Macだけの期待(`mac=`と`MAC_ONLY`)で文を固定してある。
+部品が直ると、比較器が`Rust が旧版と一致した。AWAITING_S3D_FIX の印を外し、ふつうの比べ(same)へ戻す`と出して不合格になる。次の順に直す。
+
+1. `native/ci/review_guard_fixtures/r4v1_cases.py`の`AWAITING_S3D_FIX`から、2件の名前を消す。
+2. 同じファイルの2つの場面の`**waiting`を`raw=True`に替え、使わなくなった`waiting`を消す。
+3. `B-launch-unreadable-parent-dot`(文だけの差)が、固定の文と違うと出て不合格になったら、`check='texts'`と`rust=`を外して流す。旧版と一致すれば、ふつうの比べのままにする。一致しなければ、Rustの新しい文を固定するかを管理担当へ質問する。
+4. Macの全件も流す。Rustの文が変わって、`MAC_ONLY`の4件(`B-launch-unreadable-*`)が不合格になったら、Macの出力を見て期待を直す。
+5. 比較の全件を流し、合格を確かめる。旧版は変わらないので、固定の期待と件数は変えない。
+6. [設計のR4V-1の節](design.md#認めた差r4v-1)の差の表と、「配布の前に利用者へ確かめる項目」から、この差を消す。
+
+#### R4V-1のMacの比較の分け方
+
+Macでは、全件が1つのジョブの時間に収まらない。だから、MacのCIだけ、比較を2つのジョブに分ける(2026-12-28の管理担当の決定)。
+
+| 群 | `r4v`のMac 2機種(`thin`) | `r4v-universal`(`universal`) |
+|---|---|---|
+| A・B・J | 流す | 流す |
+| C・E | 流す | 流さない |
+| D・F・G・H・I | 流さない | 流す |
+
+- `thin`はCPUごとのビルドの実行ファイル、`universal`は2つのCPUを1本にまとめて署名した実行ファイルで流す。
+- **MacのCIは、Mac共通の実行ファイルで全件を流していない。** 流さないのは、群CとEである。CPUごとの実行ファイルでは、群D・F・G・H・Iを流さない。
+- Linuxの`r4v`は分けず、2機種とも全件を流す。
+- Macの件数は、`thin`が3,963件、`universal`が4,603件である。両方で流す3,486件を引くと、全件の5,080件になる。
+- 比較器自身の検査は、`thin`だけが流す。`universal`は流さず、同じ機種の`thin`のジョブに任せる。
+  - 理由は、Macの1本を約25分に収めるためである。Intel Macでは、この検査だけで210秒かかる。
+  - 2つとも必須のジョブなので、検査は減らない。`thin`で検査が落ちれば、CIは不合格になる。
+- 割り当ては、`r4v<番号>_cases.py`の表`PARTS`に、群の名前で書く。件数や並び順では割らない。表と、足し方は[設計のCIの形](design.md#r4vのciの形)にある。
+- 比較器が、場面を流す前に次を確かめる。1つでも外れれば不合格にする。
+  - 2つを合わせると、全件と過不足なく同じである。
+  - 重なるのは、「両方」と決めた群だけである。
+  - どちらにも入らない群と件、表に無い単位と群が無い。
+  - どちらの側にも、`start`・`take`・`seal`がRustでふつうに成功する件が1件以上ある。
+  - `thin`と`universal`の件数が、単位と機種ごとの固定の値(`EXPECTED_PART_COUNTS`)と同じである。
+- `build.py`は、Macの`r4v`に`thin`、`r4v-universal`に`universal`を渡す。Linuxには渡さない。取り違えと渡し忘れは、`test_native_ci.py`の`R4VConnectionTests`が見つける。
+
+確定する版の全件の記録:
+- 確定する版の`--part`を付けない全件を、Mac 2機種(IntelとApple)で1回ずつ手で流し、どちらも`R4V: 合格`だった(run 52188602902・確かめ用のcommit `865e4323`・2026-12-28)。
+  - 5,080件で、不一致は0件、比較器自身の検査は49件合格である。未実施は`C-odd-names`の1件だけである。
+  - CPUごとにビルドした実行ファイルで流した。
+- 比較器・場面・Rustを変えたら、確定の前に、Mac 2機種の`--part`を付けない全件をもう1回ずつ流す。最後の行が`R4V: 合格`で、終了コードが0であることを確かめる。
+- CIの2つのジョブが緑になっただけでは、これの代わりにならない。
+
+#### R4V-1の時間とCIの上限
+
+2026-12-28に、作業機(hp-pc・Linux x86_64・4並列)で、本家のソースから作った、pidfdのあるCPython 3.10.11を使って流した値(比較器自身の検査は49件):
+
+| 流した物 | 件数 | 時間 | 結果 |
+|---|---|---|---|
+| 旧版とRustの比較の全件(自己検査を含む) | 5,088件 | 235.6秒 | `R4V: 合格` |
+| ↳ そのうち、比較器自身の検査 | 49件 | 35.7秒 | 合格 |
+| `--part thin`(自己検査を含む) | 3,965件 | 136.8秒 | `R4V: 合格(thin の分だけ。残り 1123 件は universal のジョブ)` |
+| `--part universal`(自己検査なし) | 4,611件 | 122.0秒 | `R4V: 合格(universal の分だけ。残り 477 件は thin のジョブ)` |
+| 旧版どうし(`--legacy-pair`) | 5,088件 | 201.0秒 | 不一致0件(合格の判定はしない回) |
+| 変異 | 165件 | 624秒 | 生き残り0件 |
+
+- `thin`は、`SIGINT`の種類「二重に閉じて、信号が隠れた」を足す前の比較器で流した。`thin`に、時点を決めない`SIGINT`の件は無い。
+- 旧版どうしと変異は、比較器自身の検査が48件の版で流した値である。
+- この種類を足す前の全件の1回は、`I-race-sigint-seal`の旧版の結果がこの種類に当たり、不合格になった。足した後は、全件も、3件を各版300回ずつ流した回も、不一致は0件だった。
+
+Mac 2機種の全件の実測(run 52163656135・2026-12-28。`--part`なしの5,080件。CPUごとにビルドした実行ファイルで流した):
+
+| 流した物 | Intel(`macos-15-intel`・4並列) | Apple(`macos-15`・3並列) |
+|---|---|---|
+| 結果 | `R4V: 合格`・不一致0件 | `R4V: 合格`・不一致0件 |
+| 比較器自身の検査(48件) | 210秒 | 91秒 |
+| 群A(まとめて流す引数) | 71秒 | 14秒 |
+| 群A(場面) | 7秒 | 2秒 |
+| 群B | 68秒 | 34秒 |
+| 群C | 323秒 | 195秒 |
+| 群D | 159秒 | 74秒 |
+| 群E | 825秒 | 544秒 |
+| 群F | 682秒 | 390秒 |
+| 群G | 150秒 | 90秒 |
+| 群H | 162秒 | 85秒 |
+| 群I | 137秒 | 90秒 |
+| 群J | 16秒 | 11秒 |
+| 全体 | 2,810秒 | 1,620秒 |
+
+- 群の時間は、流し終えた時刻の差である。
+- この版の比較器自身の検査は48件である(今は49件)。不安定になりうる所の直しと、`universal`で自己検査を流さない形を含まない。
+- 確定する版の全件(run 52188602902・2026-12-28)は、Intelが全体2,604秒・自己検査197秒、Appleが全体1,803秒・自己検査89秒だった。
+  - 上の表の回と比べて、Intelは206秒短く、Appleは183秒長い。
+  - 上の群ごとの表と、下の計算値は、run 52163656135の値のままである。CIの上限の計算も、最も遅いIntelの`thin`のままである。
+- 遅い理由は、プログラムの起動の数である。1件で約540回起動する(Linuxで`E-before-take-content`の1件を`strace`で数えると559回だった。旧版とRustの両方と、件の準備を含む)。Intel Macで、起動1回の平均は`git`が13.4ミリ秒、`grep`が7.5ミリ秒、`bash`が12.5ミリ秒だった(run 52145169357)。
+
+分けたときの時間は、上の値を足した計算値である。分けた形でのMacの実測ではない。
+
+| ジョブ | 足した物 | Intel | Apple |
+|---|---|---|---|
+| `thin` | 自己検査・A・B・C・E・J | 約1,520秒 | 約890秒 |
+| `universal` | A・B・D・F・G・H・I・J | 約1,450秒 | 約790秒 |
+
+CIの上限は、最も遅いIntel Macの`thin`から決めた。約1,520秒の1.5倍は38分で、内側の40分に収まる。
+
+| 上限 | 値 | 置き場 |
+|---|---|---|
+| 比較器の内側 | 40分 | `check_review_guard.py`の`INNER_TIMEOUT` |
+| 比較器の外側 | 42分 | `build.py`の`R4V_TIMEOUT` |
+| 準備 | 15分 | `check_workflow.py`の`R4V_PREPARATION_MINUTES` |
+| ジョブ`r4v`・`r4v-universal` | 60分ずつ | `native.yml`・`check_workflow.py`の`R4V_TIMEOUTS` |
+
+- 準備は、Intel Macの実測で、取得から単体検査まで約3.6分だった(道具の組み立ての約25分を除く。CIでは`mac-tools`のジョブが組み立てる)。
+- 内側を外側より2分短くした。途中経過を出してから終わらせるためである。
+- 外側の42分に準備の15分を足すと57分で、ジョブの上限に収まる。
+- `native.yml`のジョブの定義は44個、機種ごとに数えた実行は130個になった(2026-12-28に数えた)。増えたのは、`r4v`の定義1個・実行4件と、`r4v-universal`の定義1個・実行2件である。必須のジョブの一覧(`REQUIRED_NATIVE_JOBS`)は43個である。
+
 ### 4 種類の CI と成果物
 
 CI の定義は `.github/workflows/native.yml` にある。対象と同じ OS・CPU でビルドする。
@@ -4747,7 +4969,7 @@ python3 -B scripts/check_loop_state_mutations.py
 
 ### Intel Mac の比較の道具の準備(#569)
 
-- Native の CI の `mac-tools` のジョブが、Intel Mac の bash と GNU の道具を 1 回だけ用意する。`s3d`・`s3d-universal`・`r4c`・`r4c-universal`・`r4d3b` は、同じ run の成果物から受け取る。形・止まり方・流し直し・ジョブを足す手順は [CI の入口の説明](../native/ci/README.md#intel-mac-の比較の道具を-1-回だけ用意する569) にある。
+- Native の CI の `mac-tools` のジョブが、Intel Mac の bash と GNU の道具を 1 回だけ用意する。`s3d`・`s3d-universal`・`r4c`・`r4c-universal`・`r4d3b`・`r4v`・`r4v-universal` は、同じ run の成果物から受け取る(後の 2 つは #590 で足した。下の表と本数は、#569 のときの 5 つのジョブの記録である)。形・止まり方・流し直し・ジョブを足す手順は [CI の入口の説明](../native/ci/README.md#intel-mac-の比較の道具を-1-回だけ用意する569) にある。
 - 理由: Homebrew に、Intel Mac 向けの出来上がった部品が一部しか無い。`bash`・`coreutils`・`openssl@4`・`readline`・`libunistring` の 5 つを、5 つのジョブがそれぞれソースから組み立てていた。
 
 前と後の時間(Intel Mac。ジョブの全体は、機械の割り当ての待ちを含まない):

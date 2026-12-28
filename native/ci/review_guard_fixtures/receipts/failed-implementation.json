@@ -1,0 +1,83 @@
+{
+  "phase": "implementation",
+  "attest": {
+    "exit": 2,
+    "err": "直接検証結果が揃っていないか失敗している"
+  },
+  "receipt": {
+    "clean_checkout": true,
+    "kind": "direct-checks",
+    "plan_sha256": "<plan_sha256>",
+    "results": [
+      {
+        "argv": [
+          "sh",
+          "-c",
+          "exit 0"
+        ],
+        "exit_code": 0,
+        "name": "one",
+        "recovery_method": "<recovery_method>",
+        "recovery_scope": "<recovery_scope>",
+        "stderr_sha256": "<sha256>",
+        "stdout_sha256": "<sha256>"
+      },
+      {
+        "argv": [
+          "sh",
+          "-c",
+          "echo no >&2; exit 3"
+        ],
+        "exit_code": 3,
+        "kept_output": {
+          "stderr": {
+            "file": "checks.json.1.stderr",
+            "kept_from_byte": 0,
+            "sha256": "<sha256>",
+            "total_bytes": 3
+          },
+          "stdout": {
+            "file": "checks.json.1.stdout",
+            "kept_from_byte": 0,
+            "sha256": "<sha256>",
+            "total_bytes": 0
+          }
+        },
+        "name": "two",
+        "recovery_method": "<recovery_method>",
+        "recovery_scope": "<recovery_scope>",
+        "stderr_sha256": "<sha256>",
+        "stdout_sha256": "<sha256>"
+      },
+      {
+        "argv": [
+          "sh",
+          "-c",
+          "sleep 30"
+        ],
+        "error": "timeout",
+        "exit_code": null,
+        "kept_output": {
+          "stderr": {
+            "file": "checks.json.2.stderr",
+            "kept_from_byte": 0,
+            "sha256": "<sha256>",
+            "total_bytes": 0
+          },
+          "stdout": {
+            "file": "checks.json.2.stdout",
+            "kept_from_byte": 0,
+            "sha256": "<sha256>",
+            "total_bytes": 0
+          }
+        },
+        "name": "three",
+        "recovery_method": "<recovery_method>",
+        "recovery_scope": "<recovery_scope>",
+        "stderr_sha256": "<sha256>",
+        "stdout_sha256": "<sha256>"
+      }
+    ],
+    "review_binding_sha256": "<review_binding_sha256>"
+  }
+}
