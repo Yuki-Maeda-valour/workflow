@@ -222,10 +222,14 @@ fn the_help_search_does_not_wait_for_an_open_writer() {
     assert!(matches!(read, Ok(output::End::Done)));
     assert!(begun.elapsed() < Duration::from_secs(300), "書き手を待った");
     stop(writer);
+    // 止めた書き手の子は、少し遅れて FIFO を閉じる。その閉じを次の照合が「書き手が終わった」と読まないように、FIFO を作り直す。
+    std::fs::remove_file("help.txt").unwrap();
+    dev_workflow_platform::implement_guard::make_fifo(b"help.txt", 0o600).unwrap();
+    // 書き手は、書き直す間も 3 番で FIFO を開いたままにする(2 つの照合の間に、書き手の居ない時を作らない)。
     // 照合が最後まで読めば、書き手は書き終えて `read-all` を作る。そのときは FIFO を閉じる前に普通のファイルへ替え、次の
     // 照合が書き手を待ち続けないようにする。
     let writer = spawn(
-        "while :; do { yes 'usage --sandbox workspace-write' | head -c 5000000 && { : >read-all; echo '--sandbox workspace-write' >plain; mv plain help.txt; exit; }; } >help.txt; done",
+        "while :; do { yes 'usage --sandbox workspace-write' | head -c 5000000 && { : >read-all; echo '--sandbox workspace-write' >plain; mv plain help.txt; exit; }; } >help.txt; done 3>help.txt",
     );
     let found = execute::help_has(&mut shell, &context, 946, b"help.txt");
     stop(writer);
