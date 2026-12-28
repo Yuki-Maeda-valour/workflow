@@ -57,9 +57,10 @@ STDLIB = HERE / 'r4h_fixtures/stdlib.json'
 INNER_TIMEOUT = 40 * 60
 LIMIT_ENV = 'R4V_COMPARISON_TIMEOUT'
 PART_KINDS = ('thin', 'universal')  # 流す実行ファイルの種類(CPU ごと・Mac 共通)
-# 1 種類の件を何本(何個のジョブ)に分けるか。変えるのは、この表だけ。1 なら名前は `thin`、2 以上なら `thin-1`〜`thin-<数>`。
+# 1 種類の件を何本(何個のジョブ)に分けるか。数はこの表だけに書く(CI の `check_workflow.py` と `build.py` も、ここを読む。数を変えたら
+# `native.yml` の行も合わせる)。Intel Mac の thin 2 本・universal 3 本は、2026-12-28 の管理担当の決定。1 なら名前は `thin`、2 以上なら `thin-1`〜`thin-<数>`。
 # 行は CPU で選ぶ。Linux の x86_64 でも、Intel Mac の分け方を試せる。
-PART_SPLITS = {'x86_64': {'thin': 1, 'universal': 1}, 'arm64': {'thin': 1, 'universal': 1}}
+PART_SPLITS = {'x86_64': {'thin': 2, 'universal': 3}, 'arm64': {'thin': 1, 'universal': 1}}
 CPU = {'aarch64': 'arm64'}.get(platform.machine(), platform.machine())
 SELF_CHECK_KIND = 'thin'         # 比較器自身の検査を流す種類(ほかの時間を短くするため、この種類の 1 本目だけで流す)
 SHARED_GROUPS = ('A', 'B', 'J')  # 両方の種類で流すと決めた群
@@ -330,6 +331,17 @@ def check_parts(units, machine, expected):
     return {part: len(items) for part, items in picked.items()}
 
 
+def part_sizes(units, machine):
+    """この CPU の全部の本の件数の 1 行。偏りに気づくための記録で、合否には使わない。"""
+    scenes = [(unit, case.group, case.name) for unit, case in units if machine == 'linux' or not case.linux_only]
+    arguments = [('r4v1', 'A', item[0]) for item in batch_cases()]
+    shown = []
+    for part in part_names():
+        numbers = [sum(in_part(*item, part) for item in items) for items in (scenes, arguments)]
+        shown.append(f'{part} {sum(numbers)}(場面 {numbers[0]} + 引数 {numbers[1]})')
+    return f'R4V: 本ごとの件数({CPU}・{machine}): ' + '・'.join(shown)
+
+
 def group_numbers(items):
     numbers = collections.Counter(group for _, group, _ in items)
     return '・'.join(f'{group} {numbers[group]}' for group in GROUPS if numbers[group]) or 'なし'
@@ -586,6 +598,7 @@ def main(argv=None):
     selected = [case for unit, case in usable if chosen(groups, names, case.group, case.name) and in_part(unit, case.group, case.name, args.part)]
     arguments = [item for item in batch_cases() if chosen(groups, names, 'A', item[0]) and in_part('r4v1', 'A', item[0], args.part)]
     progress = Progress(selected)
+    print(part_sizes(units, machine))
     if partial:
         stats = []
         argument_count, argument_failures = run_arguments(arguments, fixture, args.jobs, deadline) if arguments else (0, [])

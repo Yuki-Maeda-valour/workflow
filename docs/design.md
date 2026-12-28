@@ -4371,10 +4371,10 @@ flowchart TD
 | 境界の印の場面と、機種ごとの固定の件数 | `r4v2_cases.py`の4コマンドの分を、本体の場面へ替えた | `r4v3_cases.py`の`run-checks`の分を、本体の場面へ替えた |
 | Macの2つのジョブへの割り当て(`PARTS`・`PART_OVERRIDES`・`EXPECTED_PART_COUNTS`。[手順](#r4vのciの形)) | `r4v2_cases.py`の3つの表 | `r4v3_cases.py`の3つの表 |
 | 固定の期待`expected/` | `r4v2.json` | `r4v3.json` |
-| CIの上限(`native.yml`・`build.py`・`check_workflow.py`・`test_native_ci.py`) | 後に確定した単位が、合計で測り直して1回だけ変える | 同じ |
+| CIの上限(`native.yml`・`build.py`・`check_workflow.py`・`test_native_ci.py`) | 後に確定した単位が、合計で測り直して1回だけ変える | 同じ。上限はまだ変えていない(Macの分け方だけを変えた。[R4V-3のCI](#ciの分け方r4v-3)) |
 | `inject.rs` | `sites::r4v2`の一覧 | `sites::r4v3`の一覧 |
 | `examples/review_guard_contract.rs` | `verify`の代わりの検査専用の口を消し、R4Hの部品`host_check`を読み込んだ | 末尾の「R4V-3の取り込み」の塊でR4Qの部品`check_process`を読み込み、`main`の最初に監督の子への分かれ道を足した |
-| `check_review_guard.py` | 変えない(3つの`r4v<番号>_cases.py`を読み、件数を足し上げる) | `--part`の分ける数の表`PART_SPLITS`だけを足した |
+| `check_review_guard.py` | 変えない(3つの`r4v<番号>_cases.py`を読み、件数を足し上げる) | `--part`の分ける数の表`PART_SPLITS`と、本ごとの件数を出す1行を足した |
 | 旧版への差し込み | `r4v2_wrap.py`に書く。共通の`wrap.py`が読む | `r4v3_wrap.py`に書く。共通の`wrap.py`が読む |
 | 文書のR4Vの節 | 「R4V-2」の小さい節を足した | 「R4V-3」の小さい節を足した |
 
@@ -4496,11 +4496,11 @@ flowchart TD
 #### R4VのCIの形
 
 - 比較は`build`・`verify-universal`に入れず、必須ジョブ`r4v`(`build`の後の4機種)と`r4v-universal`(`combine`の後のMac 2機種)で流す。R4V-2・R4V-3も、この1組を使う。
-- Macだけ、比較を2つのジョブに分ける(2026-12-28の管理担当の決定)。`r4v`のMac 2機種は`--part thin`、`r4v-universal`は`--part universal`で流す。Linuxの`r4v`は分けず、全件を流す。
+- Macだけ、比較を2つのジョブに分ける(2026-12-28の管理担当の決定)。`r4v`のMac 2機種は`thin`、`r4v-universal`は`universal`の分を流す。Linuxの`r4v`は分けず、全件を流す。
   - 両方で流す群: A・B・J。`thin`だけ: C・E。`universal`だけ: D・F・G・H・I。
-  - MacのCIは、Mac共通の実行ファイルで全件を流していない。R4V-1の確定する版の`--part`なしの全件は、CPUごとの実行ファイルで、Mac 2機種とも合格した(run 52188602902・2026-12-28)。比較器・場面・Rustを変えたら、確定の前にもう1回ずつ手で流す。Intelは、同じ実行ファイルの2本で代えてよい([条件](testing.md#r4v-1のmacの比較の分け方))。
-  - 比較器自身の検査は、`thin`だけが流す。`universal`は、同じ機種の`thin`のジョブに任せる。
-  - `thin`と`universal`のそれぞれを何本に分けるかは、`check_review_guard.py`の表`PART_SPLITS`が決める。今は全部1本である。本の数を増やす案は[R4V-3のCI](#ciの本の数の案r4v-3)にある。
+  - MacのCIは、Mac共通の実行ファイルで全件を流していない。R4V-1の確定する版の`--part`なしの全件は、CPUごとの実行ファイルで、Mac 2機種とも合格した(run 52188602902・2026-12-28)。比較器・場面・Rustを変えたら、確定の前にもう1回ずつ手で流す。Intelは、同じ実行ファイルで全部の本を流して代えてよい([条件](testing.md#r4v-1のmacの比較の分け方))。
+  - 比較器自身の検査は、`thin`の1本目だけが流す。ほかの本は、同じ機種のその本に任せる。
+  - `thin`と`universal`のそれぞれを何本に分けるかは、`check_review_guard.py`の表`PART_SPLITS`が決める。Intel Macは`thin` 2本・`universal` 3本、Appleは1本ずつである([R4V-3で決めた](#ciの分け方r4v-3))。
 - どちらも`mac-tools`を待つ。旧版がGNUの`grep`と`bash`を使うためである。
 - `r4v`は、2回のビルドの`review_guard_contract`が同じことを`cmp`で確かめ、1回目のビルドだけで比べる(#516の形)。
 - 変異はCIで流さず、手元で流す。
@@ -4515,7 +4515,7 @@ R4V-2・R4V-3が、自分の場面をMacの2つのジョブへ割り当てる手
 4. 比較器を流す。割り当ての漏れと、決めた群のほかの重なりは、不合格になる。
 5. Intel Macで群ごとの時間を測り、2つのジョブの時間が近くなるように割り当てを見直す。
 6. CIの上限を決め直す。直すのは、後に確定した単位が1回だけである(上の「両方が足すファイル」の表)。
-7. 確定の前に、`--part`なしの全件を、Mac 2機種で1回ずつ手で流す。Intelは2本で代えてよい([条件](testing.md#r4v-1のmacの比較の分け方))。
+7. 確定の前に、`--part`なしの全件を、Mac 2機種で1回ずつ手で流す。Intelは、同じ実行ファイルで全部の本を流して代えてよい([条件](testing.md#r4v-1のmacの比較の分け方))。
 
 比較の手順・件数・時間は [testing.mdのR4V-1の比較](testing.md#r4v-1の比較)、APIは [native/README.md](../native/README.md#review-guardの土台とstarttakesealr4v-1) にある。
 
@@ -4806,23 +4806,32 @@ flowchart TD
 | 10 | `selftest.py` | 「表に無い群」を断る検査で試す群を、`G`から`A`に替えた。R4V-3が群Gに場面を足したためである |
 | 11 | `check_review_guard.py`・`selftest.py` | `--part`の分ける数を、表`PART_SPLITS`の1か所で変えられる形にした。自己検査を2件足した |
 | 12 | `r4v2_cases.py` | 境界の印の期待を作る関数`boundary`を消した。`run-checks`の本体ができて、使う所が無くなったためである |
+| 13 | `native.yml`・`build.py`・`check_workflow.py`・`test_native_ci.py` | Intel Macの比較を5本に分け、行の本の名前を表`PART_SPLITS`と照らす検査とテストを足した([CIの分け方](#ciの分け方r4v-3)) |
+| 14 | `check_review_guard.py`・`selftest.py` | 本ごとの件数を1行出す。CIの検査が作る本の名前が、比較器の名前と同じことも確かめる |
 
-- `native.yml`・`build.py`・`check_workflow.py`・`test_native_ci.py`は変えていない。
 
-#### CIの本の数の案(R4V-3)
+#### CIの分け方(R4V-3)
 
-CIのジョブ・上限・Macの分け方は、まだ変えていない。次は案である。
+2026-12-28に、管理担当が次のとおり決めた。上限(分)はまだ変えていない。
 
-- 理由: R4V-3までの場面を足すと、Intel Macの1本が、内側の40分に収まらない見込みである(推測。[計算](testing.md#r4v-3の時間))。
-- 件数は減らさず、本の数を増やす。目標は、Intel Macの1本を約25分(1,500秒)までにすることである(2026-12-28の管理担当の指示)。
-- 本の数は、R4V-2のMacの実測の後に、表`PART_SPLITS`で決める。見込みは、Intel Macの`thin`と`universal`を2本ずつにする形である(推測)。
-- 行を増やすのは、Intel Macだけにする。Linuxと、AppleのMacは、収まるなら今のままにする。
-- `native.yml`のジョブ`r4v`・`r4v-universal`の機種の表に、Intel Macの行を本の数だけ並べ、`build.py`へ本の名前を渡す。
+| 機種 | `r4v` | `r4v-universal` |
+|---|---|---|
+| Linux 2機種 | 分けずに全件(1本ずつ) | 流さない |
+| Intel Mac | `thin-1`・`thin-2` | `universal-1`・`universal-2`・`universal-3` |
+| Apple | `thin` | `universal` |
 
-本の数を増やすときは、CIが全部の本を1回ずつ流すことを、機械が確かめる形にする。比較器の`check_parts`が見るのは、比較器の中の分け方だけだからである。
-- `native.yml`の行から作った(ジョブ・機種・本の名前)の一覧を、`PART_SPLITS`から作った一覧と照らす。不足・余分・重複は、どれも不合格にする。
-- `build.py`が比較器へ渡す`--part`も、行ごとに同じ一覧と照らす。
-- テストに、次の3つが不合格になることを足す: 1行を消す・同じ本を2回書く・`PART_SPLITS`の数だけを増やす。
+- 理由: R4V-2のIntel Macの実測は、`thin`が1,527秒(合格)、`universal`が1,956秒(全件を流し終えたが、不合格の回)だった([runと不合格の中身](testing.md#r4v-3の時間))。これから見込むと、R4V-3の場面を足した`universal`は、2本に分けても約1,830秒と約2,070秒になる(推測)。
+- 件数は減らしていない。[本ごとの件数](testing.md#r4v-3の件数)と[時間の見込み](testing.md#r4v-3の時間)は、テストの文書にある。
+- 件の行き先は、件の名前のsha256を本の数で割った余りで決める。
+- 比較器自身の検査は、`thin`の1本目(Intelは`thin-1`、Appleは`thin`)だけが流す。
+- 1本が1,800秒を超えたら、管理担当へ質問する。Macの実測は未実施である。
+
+CIが全部の本を1回ずつ流すことを、機械が確かめる。比較器の`check_parts`が見るのは、比較器の中の分け方だけだからである。
+- `check_workflow.py`は、`native.yml`の行の(ジョブ・機種・本の名前)を、`PART_SPLITS`から作った一覧と照らす。不足・余分・重複は、どれも不合格にする。
+- `build.py`は、行の本の名前を`--part`で受け取る。その機種で許されない名前なら、比較の前に止まる。Linuxの行には本の名前が無く、全件を流す。
+- 1行を消す・同じ本を2回書く・`PART_SPLITS`の数だけを変えると不合格になることを、`test_native_ci.py`の`R4VConnectionTests`が確かめる。
+- 比較器は、本ごとの件数を1行出す。偏りに気づくための行で、合否には使わない。
+- 本の数を変えるときは、`PART_SPLITS`と`native.yml`の行を合わせて変える。
 
 配布の前に利用者へ確かめる項目は、R4V-3の2件を足して[R4Vの一覧](#配布の前に利用者へ確かめる項目r4v)に置いた。
 比較の手順・件数・時間は [testing.mdのR4V-3の比較](testing.md#r4v-3の比較)、APIは [native/README.md](../native/README.md#review-guardのrun-checksr4v-3) にある。

@@ -2599,11 +2599,18 @@
             },
             {
               "platform": "macos-x86_64",
-              "runner": "macos-15-intel"
+              "runner": "macos-15-intel",
+              "part": "thin-1"
+            },
+            {
+              "platform": "macos-x86_64",
+              "runner": "macos-15-intel",
+              "part": "thin-2"
             },
             {
               "platform": "macos-arm64",
-              "runner": "macos-15"
+              "runner": "macos-15",
+              "part": "thin"
             }
           ]
         }
@@ -2655,7 +2662,7 @@
         },
         {
           "name": "2 回のビルドが同じことを確かめ、1 回目の review_guard_contract で R4V の比較",
-          "run": "python3 -B native/ci/build.py r4v --platform '${{ matrix.platform }}'"
+          "run": "python3 -B native/ci/build.py r4v --platform '${{ matrix.platform }}' --part '${{ matrix.part }}'"
         }
       ]
     },
@@ -2670,11 +2677,23 @@
           "include": [
             {
               "platform": "macos-x86_64",
-              "runner": "macos-15-intel"
+              "runner": "macos-15-intel",
+              "part": "universal-1"
+            },
+            {
+              "platform": "macos-x86_64",
+              "runner": "macos-15-intel",
+              "part": "universal-2"
+            },
+            {
+              "platform": "macos-x86_64",
+              "runner": "macos-15-intel",
+              "part": "universal-3"
             },
             {
               "platform": "macos-arm64",
-              "runner": "macos-15"
+              "runner": "macos-15",
+              "part": "universal"
             }
           ]
         }
@@ -2726,7 +2745,7 @@
         },
         {
           "name": "署名と CPU を確かめ、署名後の review_guard_contract で R4V の比較",
-          "run": "python3 -B native/ci/build.py r4v-universal --platform '${{ matrix.platform }}'"
+          "run": "python3 -B native/ci/build.py r4v-universal --platform '${{ matrix.platform }}' --part '${{ matrix.part }}'"
         }
       ]
     },

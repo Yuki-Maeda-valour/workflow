@@ -1077,6 +1077,16 @@ def recorded(w, label, body, then=':'):
     return f'{body}; {write_number(w, label)}; {then}; sleep 6; : {MARK}'
 
 
+def written(*labels):
+    """`run_checks` の `look`。狙いのプロセスが番号を書く所まで進んだことを、旧版と Rust の両方の回で確かめる。"""
+    def look(w):
+        found = [line.split()[0] for line in pids(w).read_text().splitlines()] if pids(w).exists() else []
+        if found != list(labels):
+            raise Mismatch(f'番号を書いたプロセスが違う: {found}・期待 {list(labels)}')
+        return found
+    return look
+
+
 def started(w, number):
     """`number` 個のプロセスが番号を書くまで待つ。"""
     return f'while [ "$(cat {shlex.quote(str(pids(w)))} 2>/dev/null | wc -l)" -lt {number} ]; do sleep 0.01; done'
@@ -1161,7 +1171,8 @@ def group_i():
     i('child-keeps-writing', run_checks(), setup=plan(leaving('child', 'echo begun', tail='echo done; exit 3')))
     i('child-escapes', run_checks(alive=survives), setup=plan(escaping, later_ok))
     i('child-escapes-twice', run_checks(alive=survives), setup=plan(lambda w: escaping(w, True)))
-    i('timeout-ignores-term', run_checks(timeout='1'), setup=plan(lambda w: sh(recorded(w, 'main', 'trap "" TERM'))))
+    # 番号は `trap` の後に書く。混んだ機械で、無視する前に時間切れになった回を合格にしない。
+    i('timeout-ignores-term', run_checks(timeout='2', look=written('main')), setup=plan(lambda w: sh(recorded(w, 'main', 'trap "" TERM'))))
     i('timeout-with-child', run_checks(timeout='2'), setup=plan(leaving('child', tail='echo out; sleep 6')))
     i('timeout-exits-on-term', run_checks(timeout='2'), setup=plan(sh('trap "echo bye; exit 0" TERM; echo out; sleep 6 & wait')))
     i('command-closes-its-output', run_checks(), setup=plan(sh('exec >&- 2>&-; exit 3')))

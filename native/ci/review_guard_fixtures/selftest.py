@@ -10,11 +10,13 @@ import io
 import json
 import os
 from pathlib import Path
+import re
 import tempfile
 import time
 import unittest
 from unittest import mock
 
+import check_workflow
 import harness
 import inject_actions
 import r4v1_cases
@@ -652,6 +654,11 @@ class TableTest(unittest.TestCase):
                         subject.in_part('r4v1', 'E', name, unknown)
         # 行き先は、件の名前の sha256 だけで決まる(固定の値)。
         self.assertEqual([[subject.split_number(item, total) for total in (1, 2, 3)] for item in (name, 'I-race-sigint-run-checks', 'F-plan-sha-empty')], [[0, 0, 0], [0, 1, 1], [0, 0, 1]])
+        # CI の行の検査が表から作る本の名前は、比較器が受け付ける名前と同じ。
+        for job, kind in check_workflow.R4V_KINDS.items():
+            for platform, cpu in check_workflow.R4V_CPUS.items():
+                with mock.patch.object(subject, 'CPU', cpu):
+                    self.assertEqual(check_workflow.r4v_parts(job, platform), subject.part_names(kind))
         # CPU ごとに、別の数にできる。
         with mock.patch.object(subject, 'PART_SPLITS', {'x86_64': {'thin': 2, 'universal': 1}, 'arm64': {'thin': 1, 'universal': 1}}):
             for cpu, names in (('x86_64', ['thin-1', 'thin-2', 'universal']), ('arm64', ['thin', 'universal'])):
@@ -664,25 +671,42 @@ class TableTest(unittest.TestCase):
         with mock.patch.object(subject, 'CPU', 'riscv64'), self.assertRaisesRegex(AssertionError, 'PART_SPLITS に無い CPU'):
             subject.part_names()
 
+    def check_sizes(self, text, names):
+        shown = [line for line in text.splitlines() if line.startswith('R4V: 本ごとの件数')]
+        self.assertEqual(len(shown), 1)
+        rows = re.findall(r'([a-z0-9-]+) (\d+)\(場面 (\d+) \+ 引数 (\d+)\)', shown[0])
+        self.assertEqual([row[0] for row in rows], names)
+        items = subject.everything(subject.load_units(), harness.MACHINE)
+        for name, total, scenes, arguments in rows:
+            self.assertEqual(int(total), sum(subject.in_part(*item, name) for item in items))
+            self.assertEqual(int(scenes) + int(arguments), int(total))
+        batch = len(subject.batch_cases())
+        for kind in subject.PART_KINDS:
+            self.assertEqual(sum(int(row[3]) for row in rows if row[0].split('-')[0] == kind), batch)
+
     def test_split_part_output(self):
         """自己検査は thin の 1 本目だけが流す。最後の行と「任せる」の行は、残りの本を全部並べる。無い名前は引数の誤り。"""
-        def run(part):
+        def run(*more, code=0):
             called, out = [], io.TextIOWrapper(io.BytesIO(), encoding='utf-8')
             with mock.patch.object(subject, 'self_checks', lambda: called.append(1) or 48), mock.patch.object(subject, 'run_arguments', lambda cases, *_: (len(cases), [])), \
                     mock.patch.object(subject, 'run_all', lambda cases, *_, **__: ([(case.name, 0.0) for case in cases], [], [])), contextlib.redirect_stdout(out):
-                self.assertEqual(subject.main(['--fixture', harness.PY, '--part', part]), 0)
+                self.assertEqual(subject.main(['--fixture', harness.PY, *more]), code)
             out.flush()
             return len(called), out.buffer.getvalue().decode()
-        for numbers in ((1, 1), (2, 1), (3, 2)):
+        for numbers in ((1, 1), (2, 1), (2, 3)):
             with splits(*numbers):
                 names = subject.part_names()
                 for part in names:
-                    called, text = run(part)
+                    called, text = run('--part', part)
                     rest = '・'.join(name for name in names if name != part)
                     self.assertEqual(called, int(part == names[0]))
                     self.assertEqual(f'R4V: 自己検査は流していない。{names[0]} のジョブに任せた' in text, part != names[0])
                     self.assertIn(f'R4V: {rest} のジョブに任せる群: ', text)
+                    self.check_sizes(text, names)
                     self.assertRegex(text.splitlines()[-1], rf'^R4V: 合格\({part} の分だけ。残り [1-9][0-9]* 件は {rest} のジョブ\)$')
+                # 本ごとの件数の行は、分けない全件でも、1 件だけの部分実行でも、1 回だけ同じ形で出る。
+                self.check_sizes(run()[1], names)
+                self.check_sizes(run('--only', '=B-monitor-help', code=2)[1], names)
                 for unknown in ('thin-9', 'both', *(kind for kind in subject.PART_KINDS if kind not in names)):
                     with contextlib.redirect_stderr(io.StringIO()) as error, self.assertRaises(SystemExit) as caught:
                         subject.main(['--fixture', harness.PY, '--part', unknown])
