@@ -256,9 +256,6 @@ pub struct LogState {
 pub const STUCK_TEXT: &str =
     "ERROR [internal] 起動時のフォルダへ戻せない(スレッドの cwd を外せない)";
 
-/// 150 行の `rm` の字面(ジョブの知らせの行の最後)。
-const RM_TEXT: &[u8] = b"rm -rf \"$STATE_DIR\"";
-
 /// 旧 bash の状態。
 pub struct Shell {
     /// 引数・環境・今のフォルダなど(終わりの部品も使う値)。
@@ -1093,7 +1090,7 @@ impl Shell {
     fn rm_notice(&mut self, status: &launch::Status) {
         let int = self.trapped(os::SIGINT) && os::pending() & (1u32 << os::SIGINT) != 0;
         if !self.silent && !int {
-            launch::notify(self, sites::CLEANUP_RM.line, status, RM_TEXT);
+            launch::notify(self, sites::CLEANUP_RM.line, status, sites::CLEANUP_RM_TEXT);
         }
     }
 

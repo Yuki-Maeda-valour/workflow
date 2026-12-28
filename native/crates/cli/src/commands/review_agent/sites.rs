@@ -43,6 +43,8 @@ pub const CLEANUP_RM: Site = site(
     "if [ -n \"$TMP_DIR\" ]; then rm -rf \"$TMP_DIR\"; fi",
     true,
 );
+/// `CLEANUP_RM` の `rm` の字面(ジョブの知らせの行の最後)。
+pub const CLEANUP_RM_TEXT: &[u8] = b"rm -rf \"$TMP_DIR\"";
 pub const EXEC_SAVE: Site = site("exec-save", 118, "exec 9>&1 8>&2", true);
 pub const EXIT_TRAP: Site = site("exit-trap", 136, "trap cleanup EXIT", true);
 pub const LOG_LINE: Site = site(

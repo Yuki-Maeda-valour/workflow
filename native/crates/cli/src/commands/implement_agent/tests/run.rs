@@ -1,7 +1,8 @@
 //! R4X-3(ヘルプ照合から最後まで)の単体テスト。
 
 use super::*;
-use execute::{Word, WordSearch, probe_argv};
+use common_run::{Word, WordSearch};
+use execute::probe_argv;
 use output::{Wanted, disp_val, matched, probe_read};
 use runner::{Redirect, Sample, classify, normalize, run_timeout, wait_worker};
 use shell::Wait;
