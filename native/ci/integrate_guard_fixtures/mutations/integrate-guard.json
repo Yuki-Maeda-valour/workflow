@@ -1,0 +1,1424 @@
+{
+ "mutations": [
+  {
+   "name": "line-96",
+   "file": "native/crates/cli/src/commands/integrate_guard/child.rs",
+   "edits": [
+    {
+     "old": "if error.is_instance(\"TimeoutExpired\") {",
+     "new": "if error.is_instance(\"TimeoutExpired\") && false {"
+    }
+   ],
+   "cases": [
+    "B-precheck-timeout-check"
+   ],
+   "about": "時間切れを、起動の失敗と言う",
+   "line": 96
+  },
+  {
+   "name": "line-98",
+   "file": "native/crates/cli/src/commands/integrate_guard/child.rs",
+   "edits": [
+    {
+     "old": "} else if is_child_failure(&error) {\n        fail_from(\"外部コマンドを起動できない\", error)",
+     "new": "} else if is_child_failure(&error) && false {\n        fail_from(\"外部コマンドを起動できない\", error)"
+    }
+   ],
+   "cases": [
+    "B-precheck-cannot-start-check"
+   ],
+   "about": "起動の失敗を、決まった文にしない",
+   "line": 98
+  },
+  {
+   "name": "line-110",
+   "file": "native/crates/cli/src/commands/integrate_guard/child.rs",
+   "edits": [
+    {
+     "old": "if code != 0 {\n        return Err(fail(&format!(\"git {}",
+     "new": "if code != 0 && false {\n        return Err(fail(&format!(\"git {}"
+    }
+   ],
+   "cases": [
+    "D-head-unborn-added",
+    "H-git-fails-diff-index"
+   ],
+   "about": "git の失敗を見ない",
+   "line": 110
+  },
+  {
+   "name": "line-126",
+   "file": "native/crates/cli/src/commands/integrate_guard/child.rs",
+   "edits": [
+    {
+     "old": "if done.returncode != 0 || !done.stdout.is_empty() {",
+     "new": "if !done.stdout.is_empty() {"
+    }
+   ],
+   "cases": [
+    "B-stub-refuse",
+    "B-stub-signal-kill"
+   ],
+   "about": "事前検査の終了値を見ない",
+   "line": 126
+  },
+  {
+   "name": "line-126-output",
+   "file": "native/crates/cli/src/commands/integrate_guard/child.rs",
+   "edits": [
+    {
+     "old": "if done.returncode != 0 || !done.stdout.is_empty() {",
+     "new": "if done.returncode != 0 {"
+    }
+   ],
+   "cases": [
+    "B-stub-output",
+    "B-stub-one-nul"
+   ],
+   "about": "事前検査の出力(承認の要る物)を見ない",
+   "line": 126
+  },
+  {
+   "name": "line-132",
+   "file": "native/crates/cli/src/commands/integrate_guard/readers.rs",
+   "edits": [
+    {
+     "old": "if parts.pop() != Some(b\"\") {\n        return Err(fail(\"git の出力が不正\"));",
+     "new": "if parts.pop() != Some(b\"\") && false {\n        return Err(fail(\"git の出力が不正\"));"
+    }
+   ],
+   "cases": [
+    "H-ls-files-no-final-nul"
+   ],
+   "about": "途中で切れた一覧を通す",
+   "line": 132
+  },
+  {
+   "name": "line-147",
+   "file": "native/crates/cli/src/commands/integrate_guard/mod.rs",
+   "edits": [
+    {
+     "old": "if !is_oid(&value) {",
+     "new": "if !is_oid(&value) && false {"
+    }
+   ],
+   "cases": [
+    "C-oid-sha-upper",
+    "C-oid-sha-ref"
+   ],
+   "about": "object ID の形を見ない",
+   "line": 147
+  },
+  {
+   "name": "line-152",
+   "file": "native/crates/cli/src/commands/integrate_guard/mod.rs",
+   "edits": [
+    {
+     "old": ".filter(|name| valid_ref_name(name))",
+     "new": ".filter(|name| valid_ref_name(name) || true)"
+    }
+   ],
+   "cases": [
+    "E-branch-name-slash-start",
+    "E-branch-name-dots"
+   ],
+   "about": "ブランチの名前の形を見ない",
+   "line": 152
+  },
+  {
+   "name": "line-159",
+   "file": "native/crates/cli/src/commands/integrate_guard/mod.rs",
+   "edits": [
+    {
+     "old": "let good = |value: &[u32]| !value.is_empty() && !value.contains(&0) && !value.contains(&0x0a);",
+     "new": "let good = |value: &[u32]| !value.is_empty() && !value.contains(&0);"
+    }
+   ],
+   "cases": [
+    "C-ere-newline"
+   ],
+   "about": "改行の入った ERE を通す",
+   "line": 159
+  },
+  {
+   "name": "line-159-empty",
+   "file": "native/crates/cli/src/commands/integrate_guard/mod.rs",
+   "edits": [
+    {
+     "old": "let good = |value: &[u32]| !value.is_empty() && !value.contains(&0) && !value.contains(&0x0a);",
+     "new": "let good = |value: &[u32]| !value.contains(&0) && !value.contains(&0x0a);"
+    }
+   ],
+   "cases": [
+    "C-ere-empty",
+    "C-ere-second-empty"
+   ],
+   "about": "空の ERE を通す",
+   "line": 159
+  },
+  {
+   "name": "line-169",
+   "file": "native/crates/cli/src/commands/integrate_guard/readers.rs",
+   "edits": [
+    {
+     "old": "if rev_parse(guard, &format!(\"{oid}^{{commit}}\"))?.as_deref() != Some(oid) {",
+     "new": "if rev_parse(guard, &format!(\"{oid}^{{commit}}\"))?.as_deref() != Some(oid) && false {"
+    }
+   ],
+   "cases": [
+    "C-oid-sha-missing",
+    "C-oid-base-missing"
+   ],
+   "about": "commit の有無を見ない",
+   "line": 169
+  },
+  {
+   "name": "line-188",
+   "file": "native/crates/cli/src/commands/integrate_guard/child.rs",
+   "edits": [
+    {
+     "old": "if is_child_failure(&error) {\n            fail_from(\"機密除外 ERE を実行できない\", error)",
+     "new": "if is_child_failure(&error) && false {\n            fail_from(\"機密除外 ERE を実行できない\", error)"
+    }
+   ],
+   "cases": [
+    "G-grep-cannot-start",
+    "H-timeout-grep"
+   ],
+   "about": "grep の起動の失敗を、決まった文にしない",
+   "line": 188
+  },
+  {
+   "name": "line-190",
+   "file": "native/crates/cli/src/commands/integrate_guard/secrets.rs",
+   "edits": [
+    {
+     "old": "if !matches!(done.returncode, 0 | 1) {",
+     "new": "if !matches!(done.returncode, 0 | 1) && false {"
+    }
+   ],
+   "cases": [
+    "C-ere-bad"
+   ],
+   "about": "grep の失敗を、当たり無しと読む",
+   "line": 190
+  },
+  {
+   "name": "line-193",
+   "file": "native/crates/cli/src/commands/integrate_guard/secrets.rs",
+   "edits": [
+    {
+     "old": "if values.pop() != Some(b\"\") {",
+     "new": "if values.pop() != Some(b\"\") && false {"
+    }
+   ],
+   "cases": [
+    "H-grep-output-no-final-nul"
+   ],
+   "about": "grep の途中で切れた出力を通す",
+   "line": 193
+  },
+  {
+   "name": "line-196",
+   "file": "native/crates/cli/src/commands/integrate_guard/secrets.rs",
+   "edits": [
+    {
+     "old": "if !found.is_subset(&unique) {",
+     "new": "if !found.is_subset(&unique) && false {"
+    }
+   ],
+   "cases": [
+    "H-grep-output-unknown",
+    "H-grep-output-empty-name"
+   ],
+   "about": "渡していないパスの答えを通す",
+   "line": 196
+  },
+  {
+   "name": "line-206",
+   "file": "native/crates/cli/src/commands/integrate_guard/secrets.rs",
+   "edits": [
+    {
+     "old": "if done.returncode != 0 {",
+     "new": "if done.returncode != 0 && false {"
+    }
+   ],
+   "cases": [
+    "D-stub-secret-fails-with-output",
+    "D-profile-not-yaml"
+   ],
+   "about": "機密指定の失敗を見ない",
+   "line": 206
+  },
+  {
+   "name": "line-215",
+   "file": "native/crates/cli/src/commands/integrate_guard/secrets.rs",
+   "edits": [
+    {
+     "old": ".filter(|_| done.returncode == 0)",
+     "new": ".filter(|_| true)"
+    }
+   ],
+   "cases": [
+    "D-stub-ere-fails"
+   ],
+   "about": "ERE への変換の失敗を見ない",
+   "line": 215
+  },
+  {
+   "name": "line-215-lines",
+   "file": "native/crates/cli/src/commands/integrate_guard/secrets.rs",
+   "edits": [
+    {
+     "old": "[line] if !line.is_empty() => Some(line.to_vec()),",
+     "new": "[line, ..] if !line.is_empty() => Some(line.to_vec()),"
+    }
+   ],
+   "cases": [
+    "D-stub-ere-two-lines"
+   ],
+   "about": "ERE への変換の 2 行目を捨てて通す",
+   "line": 215
+  },
+  {
+   "name": "line-215-blank",
+   "file": "native/crates/cli/src/commands/integrate_guard/secrets.rs",
+   "edits": [
+    {
+     "old": "[line] if !line.is_empty() => Some(line.to_vec()),",
+     "new": "[line] => Some(line.to_vec()),"
+    }
+   ],
+   "cases": [
+    "D-stub-ere-blank"
+   ],
+   "about": "空の ERE を通す",
+   "line": 215
+  },
+  {
+   "name": "line-274",
+   "file": "native/crates/cli/src/commands/integrate_guard/readers.rs",
+   "edits": [
+    {
+     "old": "[index, worktree, 0x20, ref path @ ..] if !path.is_empty() => Ok(StatusEntry {",
+     "new": "[index, worktree, 0x20, ref path @ ..] => Ok(StatusEntry {"
+    }
+   ],
+   "cases": [
+    "H-status-short",
+    "H-status-empty-path"
+   ],
+   "about": "status の、パスの無い項目を通す",
+   "line": 274
+  },
+  {
+   "name": "line-274-space",
+   "file": "native/crates/cli/src/commands/integrate_guard/readers.rs",
+   "edits": [
+    {
+     "old": "[index, worktree, 0x20, ref path @ ..] if",
+     "new": "[index, worktree, _, ref path @ ..] if"
+    }
+   ],
+   "cases": [
+    "H-status-no-space"
+   ],
+   "about": "status の区切りを見ない",
+   "line": 274
+  },
+  {
+   "name": "line-282",
+   "file": "native/crates/cli/src/commands/integrate_guard/readers.rs",
+   "edits": [
+    {
+     "old": "if !matches!(code, 0 | 1) {",
+     "new": "if !matches!(code, 0 | 1) && false {"
+    }
+   ],
+   "cases": [
+    "H-merge-base-2",
+    "H-merge-base-128"
+   ],
+   "about": "merge-base の失敗を、共通の祖先なしと読む",
+   "line": 282
+  },
+  {
+   "name": "line-289",
+   "file": "native/crates/cli/src/commands/integrate_guard/readers.rs",
+   "edits": [
+    {
+     "old": "let (pairs, []) = tokens.as_chunks() else {\n        return Err(fail(\"git diff-tree の出力が不正\"));\n    };",
+     "new": "let (pairs, _) = tokens.as_chunks();"
+    }
+   ],
+   "cases": [
+    "H-diff-tree-odd-count",
+    "H-diff-tree-third-odd"
+   ],
+   "about": "diff-tree の途中で切れた出力を通す",
+   "line": 289
+  },
+  {
+   "name": "line-356",
+   "file": "native/crates/cli/src/commands/integrate_guard/files.rs",
+   "edits": [
+    {
+     "old": "Err(super::Failure::Py(error)) if error.is_instance(\"OSError\") => return Ok(Entry::Other),",
+     "new": "Err(super::Failure::Py(error)) if error.is_instance(\"OSError\") && false => {\n            return Ok(Entry::Other);\n        }"
+    }
+   ],
+   "cases": [
+    "G-parent-fails-EACCES",
+    "E-change-parent-is-link"
+   ],
+   "about": "親を開けない失敗を、違う中身と読まない",
+   "line": 356
+  },
+  {
+   "name": "line-411",
+   "file": "native/crates/cli/src/commands/integrate_guard/files.rs",
+   "edits": [
+    {
+     "old": "if expected.len() != 64 || !is_lower_hex(expected) {",
+     "new": "if expected.len() != 64 || !is_lower_hex(expected) && false {"
+    }
+   ],
+   "cases": [
+    "D-previous-sha-upper",
+    "D-previous-sha-short"
+   ],
+   "about": "SHA-256 の形を見ない",
+   "line": 411
+  },
+  {
+   "name": "line-416",
+   "file": "native/crates/cli/src/commands/integrate_guard/files.rs",
+   "edits": [
+    {
+     "old": "Err(super::Failure::Py(error)) if error.is_instance(\"OSError\") => {",
+     "new": "Err(super::Failure::Py(error)) if error.is_instance(\"OSError\") && false => {"
+    }
+   ],
+   "cases": [
+    "D-previous-parent-missing",
+    "D-previous-parent-file"
+   ],
+   "about": "JSON の親を開けない失敗を、決まった文にしない",
+   "line": 416
+  },
+  {
+   "name": "line-438",
+   "file": "native/crates/cli/src/commands/integrate_guard/files.rs",
+   "edits": [
+    {
+     "old": "Err(super::Failure::Py(error)) if error.is_instance(\"OSError\") => {",
+     "new": "Err(super::Failure::Py(error)) if error.is_instance(\"OSError\") && error.type_name != ENOENT => {"
+    }
+   ],
+   "cases": [
+    "D-previous-missing"
+   ],
+   "about": "JSON の無い失敗を、決まった文にしない",
+   "line": 438
+  },
+  {
+   "name": "line-421",
+   "file": "native/crates/cli/src/commands/integrate_guard/files.rs",
+   "edits": [
+    {
+     "old": "if first.kind() != os::S_IFREG || first.size > guard.limits.json_bytes {",
+     "new": "if first.size > guard.limits.json_bytes {"
+    }
+   ],
+   "cases": [
+    "D-previous-folder",
+    "D-previous-link",
+    "D-previous-fifo"
+   ],
+   "about": "JSON の種類を見ない",
+   "line": 421
+  },
+  {
+   "name": "size-json",
+   "file": "native/crates/cli/src/commands/integrate_guard/files.rs",
+   "edits": [
+    {
+     "old": "if first.kind() != os::S_IFREG || first.size > guard.limits.json_bytes {",
+     "new": "if first.kind() != os::S_IFREG {"
+    }
+   ],
+   "cases": [
+    "D-previous-small-limit-over",
+    "D-previous-over-limit"
+   ],
+   "about": "JSON の大きさの上限を見ない",
+   "line": 421
+  },
+  {
+   "name": "line-426",
+   "file": "native/crates/cli/src/commands/integrate_guard/files.rs",
+   "edits": [
+    {
+     "old": "if identity(&before) != identity(&first) {",
+     "new": "if identity(&before) != identity(&first) && false {"
+    }
+   ],
+   "cases": [
+    "G-previous-stat-after-1-touched",
+    "G-previous-stat-after-1-replaced"
+   ],
+   "about": "JSON を開いた後の照合をしない",
+   "line": 426
+  },
+  {
+   "name": "line-434",
+   "file": "native/crates/cli/src/commands/integrate_guard/files.rs",
+   "edits": [
+    {
+     "old": "|| identity(&guard.call(fstat, name, || os::fstat(fd.as_fd()))?) != identity(&before)\n",
+     "new": "|| identity(&guard.call(fstat, name, || os::fstat(fd.as_fd()))?) != identity(&before) && false\n"
+    }
+   ],
+   "cases": [
+    "G-previous-read-twice-restored",
+    "G-previous-fstat-before-2-touched"
+   ],
+   "about": "JSON を読んだ後の照合をしない",
+   "line": 434
+  },
+  {
+   "name": "line-442",
+   "file": "native/crates/cli/src/commands/integrate_guard/files.rs",
+   "edits": [
+    {
+     "old": "if sha_hex(&data) != to_string(expected) {",
+     "new": "if sha_hex(&data) != to_string(expected) && false {"
+    }
+   ],
+   "cases": [
+    "D-previous-sha-zero",
+    "E-baseline-sha-other"
+   ],
+   "about": "JSON の SHA-256 を照らさない",
+   "line": 442
+  },
+  {
+   "name": "line-446",
+   "file": "native/crates/cli/src/commands/integrate_guard/files.rs",
+   "edits": [
+    {
+     "old": "\"UnicodeDecodeError\" | \"JSONDecodeError\" => unreadable(error),",
+     "new": "\"UnicodeDecodeError\" => unreadable(error),"
+    }
+   ],
+   "cases": [
+    "D-json-not-json"
+   ],
+   "about": "JSON の構文の失敗を、決まった文にしない",
+   "line": 446
+  },
+  {
+   "name": "line-446-utf8",
+   "file": "native/crates/cli/src/commands/integrate_guard/files.rs",
+   "edits": [
+    {
+     "old": "\"UnicodeDecodeError\" | \"JSONDecodeError\" => unreadable(error),",
+     "new": "\"JSONDecodeError\" => unreadable(error),"
+    }
+   ],
+   "cases": [
+    "D-json-not-utf8"
+   ],
+   "about": "JSON の文字の失敗を、決まった文にしない",
+   "line": 446
+  },
+  {
+   "name": "line-448",
+   "file": "native/crates/cli/src/commands/integrate_guard/files.rs",
+   "edits": [
+    {
+     "old": "_ => Err(fail(&format!(\"{label}の形が不正\"))),",
+     "new": "_ => Ok(PyDict::new()),"
+    }
+   ],
+   "cases": [
+    "D-json-list",
+    "D-json-null"
+   ],
+   "about": "表でない JSON を通す",
+   "line": 448
+  },
+  {
+   "name": "line-455",
+   "file": "native/crates/cli/src/commands/integrate_guard/files.rs",
+   "edits": [
+    {
+     "old": "texts.collect::<Option<Vec<Cps>>>()",
+     "new": "Some(texts.flatten().collect::<Vec<Cps>>())"
+    }
+   ],
+   "cases": [
+    "D-field-exclude_globs-mixed",
+    "D-field-exclude_ere-mixed"
+   ],
+   "about": "一覧の中の、文字列でない値を捨てて通す",
+   "line": 455
+  },
+  {
+   "name": "line-464",
+   "file": "native/crates/cli/src/commands/integrate_guard/files.rs",
+   "edits": [
+    {
+     "old": "if !matches!(algorithm.as_str(), \"sha1\" | \"sha256\") {",
+     "new": "if !matches!(algorithm.as_str(), \"sha1\" | \"sha256\") && false {"
+    }
+   ],
+   "cases": [
+    "H-object-format-other"
+   ],
+   "about": "object ID の計算の種類を見ない",
+   "line": 464
+  },
+  {
+   "name": "line-839",
+   "file": "native/crates/cli/src/commands/integrate_guard/check.rs",
+   "edits": [
+    {
+     "old": "return Err(stop.paths(paths).into());",
+     "new": "let _ = stop.paths(paths);"
+    }
+   ],
+   "cases": [
+    "C-shape-work-lost",
+    "C-shape-extra-file",
+    "C-parents-one"
+   ],
+   "about": "取り込みの照合の結果を捨てる",
+   "line": 839
+  },
+  {
+   "name": "line-850",
+   "file": "native/crates/cli/src/commands/integrate_guard/exclude.rs",
+   "edits": [
+    {
+     "old": "if !holds(&previous, \"reviewed_sha\", &reviewed) || !holds(&previous, \"base_sha\", &base) {",
+     "new": "if !holds(&previous, \"base_sha\", &base) {"
+    }
+   ],
+   "cases": [
+    "D-field-reviewed_sha-other"
+   ],
+   "about": "前の除外の列の、レビュー済みの commit を照らさない",
+   "line": 850
+  },
+  {
+   "name": "line-850-base",
+   "file": "native/crates/cli/src/commands/integrate_guard/exclude.rs",
+   "edits": [
+    {
+     "old": "if !holds(&previous, \"reviewed_sha\", &reviewed) || !holds(&previous, \"base_sha\", &base) {",
+     "new": "if !holds(&previous, \"reviewed_sha\", &reviewed) {"
+    }
+   ],
+   "cases": [
+    "D-field-base_sha-other"
+   ],
+   "about": "前の除外の列の、取り込み先の commit を照らさない",
+   "line": 850
+  },
+  {
+   "name": "line-864",
+   "file": "native/crates/cli/src/commands/integrate_guard/exclude.rs",
+   "edits": [
+    {
+     "old": "if !bad.is_empty() {",
+     "new": "if !bad.is_empty() && false {"
+    }
+   ],
+   "cases": [
+    "D-overlap-joined",
+    "D-overlap-added-here"
+   ],
+   "about": "後から機密に当たったパスを通す",
+   "line": 864
+  },
+  {
+   "name": "line-864-theirs",
+   "file": "native/crates/cli/src/commands/integrate_guard/exclude.rs",
+   "edits": [
+    {
+     "old": "head.get(path) != ours.get(path) && head.get(path) != theirs.get(path)",
+     "new": "head.get(path) != ours.get(path)"
+    }
+   ],
+   "cases": [
+    "D-overlap-chose-theirs",
+    "D-overlap-kept-theirs"
+   ],
+   "about": "取り込み先と同じ中身を、照合できないと言う",
+   "line": 864
+  },
+  {
+   "name": "line-878",
+   "file": "native/crates/cli/src/commands/integrate_guard/worktree.rs",
+   "edits": [
+    {
+     "old": "if code != 0 || lit(&stripped(&out)?) != branch_ref(&branch) {",
+     "new": "if code != 0 || lit(&stripped(&out)?) != branch_ref(&branch) && false {"
+    }
+   ],
+   "cases": [
+    "E-branch-current-other",
+    "E-branch-prefix"
+   ],
+   "about": "今のブランチを照らさない",
+   "line": 878
+  },
+  {
+   "name": "line-880",
+   "file": "native/crates/cli/src/commands/integrate_guard/worktree.rs",
+   "edits": [
+    {
+     "old": "if rev_parse(guard, \"HEAD\")?.as_ref() != Some(&head) {",
+     "new": "if rev_parse(guard, \"HEAD\")?.as_ref() != Some(&head) && false {"
+    }
+   ],
+   "cases": [
+    "E-head-other"
+   ],
+   "about": "HEAD を照らさない",
+   "line": 880
+  },
+  {
+   "name": "line-882",
+   "file": "native/crates/cli/src/commands/integrate_guard/worktree.rs",
+   "edits": [
+    {
+     "old": "if merge_head(guard)?.is_some() {",
+     "new": "if merge_head(guard)?.is_some() && false {"
+    }
+   ],
+   "cases": [
+    "E-merge-in-progress"
+   ],
+   "about": "途中の merge を見ない",
+   "line": 882
+  },
+  {
+   "name": "line-884",
+   "file": "native/crates/cli/src/commands/integrate_guard/worktree.rs",
+   "edits": [
+    {
+     "old": "if !git(guard, &[], &staged)?.is_empty() {",
+     "new": "if !git(guard, &[], &staged)?.is_empty() && false {"
+    }
+   ],
+   "cases": [
+    "E-change-staged-content",
+    "E-change-staged-then-restored"
+   ],
+   "about": "ステージした変更を見ない",
+   "line": 884
+  },
+  {
+   "name": "line-893",
+   "file": "native/crates/cli/src/commands/integrate_guard/worktree.rs",
+   "edits": [
+    {
+     "old": "if !holds(&found, \"head\", &head) {",
+     "new": "if !holds(&found, \"head\", &head) && false {"
+    }
+   ],
+   "cases": [
+    "E-baseline-head-other"
+   ],
+   "about": "基準の HEAD を照らさない",
+   "line": 893
+  },
+  {
+   "name": "line-895",
+   "file": "native/crates/cli/src/commands/integrate_guard/worktree.rs",
+   "edits": [
+    {
+     "old": "if held.iter().any(|value| !patterns.contains(value)) {",
+     "new": "if held.iter().any(|value| !patterns.contains(value)) && false {"
+    }
+   ],
+   "cases": [
+    "E-baseline-ere-more"
+   ],
+   "about": "基準の機密の指定が落ちたのを見ない",
+   "line": 895
+  },
+  {
+   "name": "line-899",
+   "file": "native/crates/cli/src/commands/integrate_guard/worktree.rs",
+   "edits": [
+    {
+     "old": "return refuse(\"作業ツリーの中身が HEAD と違う\", bad);",
+     "new": "drop(bad);"
+    }
+   ],
+   "cases": [
+    "E-change-content"
+   ],
+   "about": "作業ツリーの中身の違いを通す",
+   "line": 899
+  },
+  {
+   "name": "line-902",
+   "file": "native/crates/cli/src/commands/integrate_guard/worktree.rs",
+   "edits": [
+    {
+     "old": "return refuse(\"追跡しているファイルに変更がある\", changed);",
+     "new": "drop(changed);"
+    }
+   ],
+   "cases": [
+    "E-change-secret-content"
+   ],
+   "about": "中身を読まないパスの変更を通す",
+   "line": 902
+  },
+  {
+   "name": "line-908",
+   "file": "native/crates/cli/src/commands/integrate_guard/worktree.rs",
+   "edits": [
+    {
+     "old": "if !outside.is_empty() {",
+     "new": "if !outside.is_empty() && false {"
+    }
+   ],
+   "cases": [
+    "E-untracked-new",
+    "E-change-secret-content-baseline"
+   ],
+   "about": "許していないパスの変更を通す",
+   "line": 908
+  },
+  {
+   "name": "line-911",
+   "file": "native/crates/cli/src/commands/integrate_guard/worktree.rs",
+   "edits": [
+    {
+     "old": "if !secret.is_empty() {",
+     "new": "if !secret.is_empty() && false {"
+    }
+   ],
+   "cases": [
+    "E-untracked-secret-allowed",
+    "E-tracked-secret-allowed"
+   ],
+   "about": "許したパスの中の、機密のパスを通す",
+   "line": 911
+  },
+  {
+   "name": "line-914",
+   "file": "native/crates/cli/src/commands/integrate_guard/worktree.rs",
+   "edits": [
+    {
+     "old": "if !gone.is_empty() {",
+     "new": "if !gone.is_empty() && false {"
+    }
+   ],
+   "cases": [
+    "E-untracked-gone"
+   ],
+   "about": "消えた未追跡のパスを通す",
+   "line": 914
+  },
+  {
+   "name": "line-968",
+   "file": "native/crates/cli/src/commands/integrate_guard/args.rs",
+   "edits": [
+    {
+     "old": "if self.command() != \"worktree\" || given {",
+     "new": "if self.command() != \"worktree\" || given || true {"
+    }
+   ],
+   "cases": [
+    "A-pair-baseline-80",
+    "A-pair-sha-80"
+   ],
+   "about": "基準の引数の片方だけを通す",
+   "line": 968
+  },
+  {
+   "name": "nofollow-file",
+   "file": "native/crates/platform/src/environment_guard.rs",
+   "edits": [
+    {
+     "old": "OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC",
+     "new": "OFlags::RDONLY | OFlags::NONBLOCK | OFlags::CLOEXEC"
+    }
+   ],
+   "cases": [
+    "G-previous-open-before-1-link",
+    "G-previous-open-before-1-link-to-file",
+    "G-baseline-open-before-1-link-to-file"
+   ],
+   "about": "ファイルを開くとき、リンクをたどる"
+  },
+  {
+   "name": "nonblock-file",
+   "file": "native/crates/platform/src/environment_guard.rs",
+   "edits": [
+    {
+     "old": "OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC",
+     "new": "OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::CLOEXEC"
+    }
+   ],
+   "cases": [
+    "G-previous-open-before-1-fifo"
+   ],
+   "about": "ファイルを開くとき、名前付きパイプで待つ"
+  },
+  {
+   "name": "nofollow-folder",
+   "file": "native/crates/platform/src/environment_guard.rs",
+   "edits": [
+    {
+     "old": "OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC",
+     "new": "OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC"
+    }
+   ],
+   "cases": [
+    "E-change-parent-is-link"
+   ],
+   "about": "途中のフォルダを開くとき、リンクをたどる"
+  },
+  {
+   "name": "entry-before",
+   "file": "native/crates/cli/src/commands/integrate_guard/files.rs",
+   "edits": [
+    {
+     "old": "        || identity(&before) != identity(&first)\n",
+     "new": ""
+    }
+   ],
+   "cases": [
+    "G-entry-open-before-1-touched"
+   ],
+   "about": "作業ツリーのファイルを開いた後の照合をしない"
+  },
+  {
+   "name": "entry-named",
+   "file": "native/crates/cli/src/commands/integrate_guard/files.rs",
+   "edits": [
+    {
+     "old": "        || identity(&named) != identity(&before)\n",
+     "new": ""
+    }
+   ],
+   "cases": [
+    "G-entry-fstat-after-2-touched"
+   ],
+   "about": "読んだ後に、名前の側の照合をしない"
+  },
+  {
+   "name": "entry-after",
+   "file": "native/crates/cli/src/commands/integrate_guard/files.rs",
+   "edits": [
+    {
+     "old": "        || identity(&after) != identity(&before)\n",
+     "new": ""
+    },
+    {
+     "old": "        || identity(&named) != identity(&before)\n",
+     "new": ""
+    }
+   ],
+   "cases": [
+    "G-entry-read-after-1-touched",
+    "G-entry-fstat-before-2-touched"
+   ],
+   "about": "読んだ後の照合をどちらもしない"
+  },
+  {
+   "name": "secret-content",
+   "file": "native/crates/cli/src/commands/integrate_guard/files.rs",
+   "edits": [
+    {
+     "old": "if secret.contains(&path) || skip.contains(&path)",
+     "new": "if skip.contains(&path)"
+    }
+   ],
+   "cases": [
+    "E-change-secret-content",
+    "E-unreadable-secret"
+   ],
+   "about": "機密のパスを開いて比べる"
+  },
+  {
+   "name": "secret-allowed",
+   "file": "native/crates/cli/src/commands/integrate_guard/files.rs",
+   "edits": [
+    {
+     "old": "if secret.contains(&path) || skip.contains(&path)",
+     "new": "if secret.contains(&path)"
+    }
+   ],
+   "cases": [
+    "E-allow-is-not-opened"
+   ],
+   "about": "許したパスを開いて比べる"
+  },
+  {
+   "name": "gitlink",
+   "file": "native/crates/cli/src/commands/integrate_guard/files.rs",
+   "edits": [
+    {
+     "old": " || entry.mode == \"160000\" {",
+     "new": " {"
+    }
+   ],
+   "cases": [
+    "E-gitlink"
+   ],
+   "about": "submodule の置き場所を、ファイルとして比べる"
+  },
+  {
+   "name": "secret-overlap",
+   "file": "native/crates/cli/src/commands/integrate_guard/readers.rs",
+   "edits": [
+    {
+     "old": "let same = !secret.contains(&path)\n            && plain_edits",
+     "new": "let same = plain_edits"
+    }
+   ],
+   "cases": [
+    "C-shape-secret-overlap"
+   ],
+   "about": "両側が変えた機密のパスを、中身で比べる"
+  },
+  {
+   "name": "size-entry",
+   "file": "native/crates/cli/src/commands/integrate_guard/files.rs",
+   "edits": [
+    {
+     "old": "\n        || before.size > guard.limits.file_bytes\n",
+     "new": "\n"
+    }
+   ],
+   "cases": [
+    "E-small-limit-over",
+    "E-over-limit"
+   ],
+   "about": "作業ツリーのファイルの大きさの上限を見ない"
+  },
+  {
+   "name": "limit-file",
+   "file": "native/crates/cli/src/commands/integrate_guard/mod.rs",
+   "edits": [
+    {
+     "old": "file_bytes: 64 * 1024 * 1024,",
+     "new": "file_bytes: 65 * 1024 * 1024,"
+    }
+   ],
+   "cases": [
+    "E-over-limit"
+   ],
+   "about": "ファイルの大きさの上限の値を変える"
+  },
+  {
+   "name": "limit-json",
+   "file": "native/crates/cli/src/commands/integrate_guard/mod.rs",
+   "edits": [
+    {
+     "old": "json_bytes: 16 * 1024 * 1024,",
+     "new": "json_bytes: 17 * 1024 * 1024,"
+    }
+   ],
+   "cases": [
+    "D-previous-over-limit"
+   ],
+   "about": "JSON の大きさの上限の値を変える"
+  },
+  {
+   "name": "exe-compare",
+   "file": "native/crates/cli/src/commands/integrate_guard/child.rs",
+   "edits": [
+    {
+     "old": "Ok(now) if now == *first => Ok(path.clone()),\n            Ok(_) => Err(fail(CHANGED)),",
+     "new": "Ok(_) => Ok(path.clone()),"
+    }
+   ],
+   "cases": [
+    "B-exe-touched-before-spawn-precheck",
+    "B-exe-touched-after-wait-ere"
+   ],
+   "about": "自分の実行ファイルの差し替わりを見ない"
+  },
+  {
+   "name": "exe-before",
+   "file": "native/crates/cli/src/commands/integrate_guard/child.rs",
+   "edits": [
+    {
+     "old": "let path = guard.executable.verified()?;",
+     "new": "let path = guard.executable.0.as_ref().map_err(|text| fail(text))?.0.clone();"
+    }
+   ],
+   "cases": [
+    "B-exe-removed-before-spawn-precheck"
+   ],
+   "about": "子を起動する前に、実行ファイルを取り直さない"
+  },
+  {
+   "name": "exe-after",
+   "file": "native/crates/cli/src/commands/integrate_guard/child.rs",
+   "edits": [
+    {
+     "old": "    point(inject, sites::EXE_AFTER_WAIT, Phase::Before, subject)?;\n    guard.executable.verified()?;\n",
+     "new": "    point(inject, sites::EXE_AFTER_WAIT, Phase::Before, subject)?;\n"
+    }
+   ],
+   "cases": [
+    "B-exe-touched-after-wait-precheck",
+    "B-exe-removed-after-wait-secret",
+    "B-exe-touched-after-wait-last",
+    "B-exe-removed-after-wait-last"
+   ],
+   "about": "子が終わった後に、実行ファイルを取り直さない"
+  },
+  {
+   "name": "order-globs",
+   "file": "native/crates/cli/src/commands/integrate_guard/secrets.rs",
+   "edits": [
+    {
+     "old": "globs: [previous_globs, &added].concat(),",
+     "new": "globs: [&added[..], previous_globs].concat(),"
+    }
+   ],
+   "cases": [
+    "D-one-added",
+    "D-earlier-order-kept"
+   ],
+   "about": "足した glob を前に置く"
+  },
+  {
+   "name": "order-eres",
+   "file": "native/crates/cli/src/commands/integrate_guard/secrets.rs",
+   "edits": [
+    {
+     "old": "let mut eres = previous_eres.to_vec();\n    for glob in &added {\n        eres.push(glob_to_ere(guard, glob)?);",
+     "new": "let mut eres = previous_eres.to_vec();\n    for glob in &added {\n        eres.insert(0, glob_to_ere(guard, glob)?);"
+    }
+   ],
+   "cases": [
+    "D-one-added",
+    "D-many-added-order"
+   ],
+   "about": "足した ERE を前に置く"
+  },
+  {
+   "name": "order-fields",
+   "file": "native/crates/cli/src/commands/integrate_guard/mod.rs",
+   "edits": [
+    {
+     "old": "const FIELDS: [&str; 16] = [\n    \"result\",\n    \"reason\",",
+     "new": "const FIELDS: [&str; 16] = [\n    \"reason\",\n    \"result\","
+    }
+   ],
+   "cases": [
+    "C-match",
+    "E-clean"
+   ],
+   "about": "出力の欄の順を変える"
+  },
+  {
+   "name": "zone",
+   "file": "native/crates/cli/src/commands/secret_profiles/process.rs",
+   "edits": [
+    {
+     "old": "import_time_of(&startup.environ)?;",
+     "new": "let _ = import_time_of(&startup.environ);"
+    }
+   ],
+   "cases": [
+    "A-zone-far-check",
+    "A-zone-far-help",
+    "F-zone-far-run"
+   ],
+   "about": "壊れた時刻帯で止まらない"
+  },
+  {
+   "name": "sigchld-lost",
+   "file": "native/crates/cli/src/commands/secret_profiles/process.rs",
+   "edits": [
+    {
+     "old": "child_status_lost: ignored && cfg!(target_os = \"linux\"),",
+     "new": "child_status_lost: false,"
+    }
+   ],
+   "cases": [
+    "B-sigchld-worktree"
+   ],
+   "about": "SIGCHLD を無視された起動を控えない"
+  },
+  {
+   "name": "sigchld-reset",
+   "file": "native/crates/cli/src/commands/secret_profiles/process.rs",
+   "edits": [
+    {
+     "old": "if ignored && os::signal_set_default(signal).is_err() {",
+     "new": "if ignored && false {"
+    }
+   ],
+   "cases": [
+    "B-sigchld-check"
+   ],
+   "about": "無視された SIGCHLD を既定へ戻さない"
+  },
+  {
+   "name": "env-git-no-lazy-fetch",
+   "file": "native/crates/cli/src/commands/integrate_guard/child.rs",
+   "edits": [
+    {
+     "old": "    env.insert(b\"GIT_NO_LAZY_FETCH\", b\"1\");\n",
+     "new": ""
+    }
+   ],
+   "cases": [
+    "B-child-git-environment",
+    "B-child-git-environment-exclude"
+   ],
+   "about": "子の環境に GIT_NO_LAZY_FETCH を足さない"
+  },
+  {
+   "name": "env-git-terminal-prompt",
+   "file": "native/crates/cli/src/commands/integrate_guard/child.rs",
+   "edits": [
+    {
+     "old": "    env.insert(b\"GIT_TERMINAL_PROMPT\", b\"0\");\n",
+     "new": ""
+    }
+   ],
+   "cases": [
+    "B-child-git-environment",
+    "B-child-git-environment-exclude"
+   ],
+   "about": "子の環境に GIT_TERMINAL_PROMPT を足さない"
+  },
+  {
+   "name": "env-git-literal-pathspecs",
+   "file": "native/crates/cli/src/commands/integrate_guard/child.rs",
+   "edits": [
+    {
+     "old": "    env.insert(b\"GIT_LITERAL_PATHSPECS\", b\"1\");\n",
+     "new": ""
+    }
+   ],
+   "cases": [
+    "B-child-git-environment",
+    "B-child-git-environment-exclude"
+   ],
+   "about": "子の環境に GIT_LITERAL_PATHSPECS を足さない"
+  },
+  {
+   "name": "env-lc-all",
+   "file": "native/crates/cli/src/commands/integrate_guard/child.rs",
+   "edits": [
+    {
+     "old": "env.insert(b\"LC_ALL\", b\"C\");",
+     "new": "let _ = &mut env;"
+    }
+   ],
+   "cases": [
+    "C-ere-class",
+    "E-names-not-utf8-secret"
+   ],
+   "about": "grep の地域設定を固定しない"
+  },
+  {
+   "name": "precheck-check",
+   "file": "native/crates/cli/src/commands/integrate_guard/check.rs",
+   "edits": [
+    {
+     "old": "    precheck(guard)?;\n",
+     "new": "    let _ = precheck;\n"
+    }
+   ],
+   "cases": [
+    "B-precheck-refused-check"
+   ],
+   "about": "check で事前検査をしない"
+  },
+  {
+   "name": "precheck-exclude",
+   "file": "native/crates/cli/src/commands/integrate_guard/exclude.rs",
+   "edits": [
+    {
+     "old": "    precheck(guard)?;\n",
+     "new": "    let _ = precheck;\n"
+    }
+   ],
+   "cases": [
+    "B-precheck-refused-exclude"
+   ],
+   "about": "exclude で事前検査をしない"
+  },
+  {
+   "name": "precheck-worktree",
+   "file": "native/crates/cli/src/commands/integrate_guard/worktree.rs",
+   "edits": [
+    {
+     "old": "    precheck(guard)?;\n",
+     "new": "    let _ = precheck;\n"
+    }
+   ],
+   "cases": [
+    "B-precheck-refused-worktree"
+   ],
+   "about": "worktree で事前検査をしない"
+  },
+  {
+   "name": "parents",
+   "file": "native/crates/cli/src/commands/integrate_guard/readers.rs",
+   "edits": [
+    {
+     "old": "!= [work, base] {",
+     "new": "!= [work, base] && false {"
+    }
+   ],
+   "cases": [
+    "C-parents-swapped",
+    "C-parents-one"
+   ],
+   "about": "取り込みの commit の親を照らさない"
+  },
+  {
+   "name": "one-fork",
+   "file": "native/crates/cli/src/commands/integrate_guard/readers.rs",
+   "edits": [
+    {
+     "old": "let [fork] = &bases[..] else {",
+     "new": "let [fork, ..] = &bases[..] else {"
+    }
+   ],
+   "cases": [
+    "C-bases-two"
+   ],
+   "about": "共通の祖先が 2 つでも進む"
+  },
+  {
+   "name": "extra-path",
+   "file": "native/crates/cli/src/commands/integrate_guard/readers.rs",
+   "edits": [
+    {
+     "old": "for path in ours.keys().chain(after.keys()) {",
+     "new": "for path in ours.keys() {"
+    }
+   ],
+   "cases": [
+    "C-shape-extra-file"
+   ],
+   "about": "余分に変わったパスを見ない"
+  },
+  {
+   "name": "diff-index-line",
+   "file": "native/crates/cli/src/commands/integrate_guard/readers.rs",
+   "edits": [
+    {
+     "old": ".filter(|line| !line.starts_with(b\"index \"))",
+     "new": ".filter(|line| !line.starts_with(b\"index \") || true)"
+    }
+   ],
+   "cases": [
+    "C-shape-both-context",
+    "C-shape-both-shifted"
+   ],
+   "about": "差分の index の行を落とさない"
+  },
+  {
+   "name": "diff-at-line",
+   "file": "native/crates/cli/src/commands/integrate_guard/readers.rs",
+   "edits": [
+    {
+     "old": "if line.starts_with(b\"@@\") { b\"@@\" } else { line }",
+     "new": "if line.starts_with(b\"@@\") && false { b\"@@\" } else { line }"
+    }
+   ],
+   "cases": [
+    "C-shape-both-shifted"
+   ],
+   "about": "差分の行番号を落とさない"
+  },
+  {
+   "name": "state-files",
+   "file": "native/crates/cli/src/commands/integrate_guard/worktree.rs",
+   "edits": [
+    {
+     "old": "    untracked.retain(|path| !is_state_file(path));\n",
+     "new": "    let _ = &mut untracked;\n"
+    }
+   ],
+   "cases": [
+    "E-untracked-state-files"
+   ],
+   "about": "状態のファイルを、未追跡の一覧に残す"
+  },
+  {
+   "name": "file-mode",
+   "file": "native/crates/cli/src/commands/integrate_guard/child.rs",
+   "edits": [
+    {
+     "old": "\"core.filemode=true\"",
+     "new": "\"core.filemode=false\""
+    }
+   ],
+   "cases": [
+    "E-config-core.filemode-changed",
+    "E-change-mode-added-allowed"
+   ],
+   "about": "権限の変更を見ない設定に負ける"
+  },
+  {
+   "name": "dir",
+   "file": "native/crates/cli/src/commands/integrate_guard/mod.rs",
+   "edits": [
+    {
+     "old": "if !encode_fs(dir).is_ok_and(|raw| is_dir(&raw)) {",
+     "new": "if false {"
+    }
+   ],
+   "cases": [
+    "A-dir-missing-check",
+    "A-dir-file-check"
+   ],
+   "about": "--dir がフォルダかを見ない"
+  },
+  {
+   "name": "net",
+   "file": "native/crates/cli/src/commands/integrate_guard/mod.rs",
+   "edits": [
+    {
+     "old": "(1..=120).contains(&value)",
+     "new": "(1..=121).contains(&value)"
+    }
+   ],
+   "cases": [
+    "A-net-121-check"
+   ],
+   "about": "通信の上限の値の範囲を広げる"
+  },
+  {
+   "name": "unexpected",
+   "file": "native/crates/cli/src/commands/integrate_guard/mod.rs",
+   "edits": [
+    {
+     "old": "[\"OSError\", \"ValueError\", \"KeyError\", \"IndexError\"]",
+     "new": "[\"OSError\", \"ValueError\", \"KeyError\"]"
+    }
+   ],
+   "cases": [
+    "H-diff-tree-few-fields"
+   ],
+   "about": "予期しない失敗の型を 1 つ落とす"
+  }
+ ],
+ "no_line": {
+  "117": "origin の確かめの子(tool)だけが使う。R4M-2 で移す",
+  "154": "--base を持つのは merge だけ。R4M-2 で移す",
+  "180": "path は NUL で区切った git の出力から作るので、NUL を含まない"
+ }
+}

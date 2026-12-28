@@ -1,0 +1,72 @@
+{
+ "B-layout-no-bash-check": {
+  "decision": "道具(2026-11-11 23:19)",
+  "old": [
+   1,
+   0
+  ]
+ },
+ "B-layout-no-bash-exclude": {
+  "decision": "道具(2026-11-11 23:19)",
+  "old": [
+   1,
+   0
+  ]
+ },
+ "B-layout-no-bash-worktree": {
+  "decision": "道具(2026-11-11 23:19)",
+  "old": [
+   1,
+   0
+  ]
+ },
+ "B-layout-no-secret-script-exclude": {
+  "decision": "道具(2026-11-11 23:19)",
+  "old": [
+   1,
+   0
+  ]
+ },
+ "B-layout-no-snapshot-script-check": {
+  "decision": "道具(2026-11-11 23:19)",
+  "old": [
+   1,
+   0
+  ]
+ },
+ "B-layout-no-snapshot-script-exclude": {
+  "decision": "道具(2026-11-11 23:19)",
+  "old": [
+   1,
+   0
+  ]
+ },
+ "B-layout-no-snapshot-script-worktree": {
+  "decision": "道具(2026-11-11 23:19)",
+  "old": [
+   1,
+   0
+  ]
+ },
+ "B-layout-no-yaml-exclude": {
+  "decision": "PyYAML(2026-12-25)",
+  "old": [
+   1,
+   0
+  ]
+ },
+ "F-no-yaml": {
+  "decision": "PyYAML(2026-12-25)",
+  "old": [
+   20,
+   0
+  ]
+ },
+ "F-no-yaml-of-ref": {
+  "decision": "PyYAML(2026-12-25)",
+  "old": [
+   20,
+   0
+  ]
+ }
+}
