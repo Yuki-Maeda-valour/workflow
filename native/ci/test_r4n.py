@@ -291,6 +291,317 @@ class RacyMarkTests(unittest.TestCase):
                     self.run_plans(self.case(how="pid", repeat=1), {"old": [good], "rust": [rust]})
 
 
+class RerunTests(unittest.TestCase):
+    """SIGINT を 2 回送る 5 件の測り直し(#597): 標準エラーの形だけが理由の回を上限まで測り直し、ほかの違いは隠さない。"""
+
+    LIB = "/py/lib/python3.10"
+    START = b"Traceback (most recent call last):\n"
+    # 旧版の「ふつう」の形(呼出履歴が 1 つ)と、呼出履歴が 2 つ続く形(1 つ目は、例外を捕まえた subprocess.py の段から始まる)。
+    OLD = START + f"""  File "{LIB}/subprocess.py", line 505, in run
+    stdout, stderr = process.communicate(input, timeout=timeout)
+KeyboardInterrupt
+""".encode()
+    FIRST = START + f"""  File "{LIB}/subprocess.py", line 1154, in communicate
+    stdout, stderr = self._communicate(input, endtime, timeout)
+KeyboardInterrupt
+""".encode()
+    TWO = FIRST + b"\nDuring handling of the above exception, another exception occurred:\n\n" + OLD
+    RUST = START + b'  File "publish-guard.py", line 329, in <module>\nKeyboardInterrupt\n'
+    SHUTDOWN = f"""Exception ignored in: <module 'threading' from '{LIB}/threading.py'>
+Traceback (most recent call last):
+  File "{LIB}/threading.py", line 1547, in _shutdown
+    _main_thread._stop()
+KeyboardInterrupt:\x20
+""".encode()
+    # 実物の「途中で切れた」形: 先頭からの一部分の後に、改行が 1 つ付く(1 文字も書けなかった回は改行だけ)。
+    CUT, RUST_CUT = OLD[:40] + b"\n", RUST[:40] + b"\n"
+    # 途中の文字が抜けた形(「ふつう」の条件は満たす)。
+    LOST, RUST_LOST = OLD.replace(b"in run\n", b"in run"), RUST.replace(b", line 329", b"")
+    GROUP, ONCE = "sigint-child-group2", "sigint-git-rev-parse-twice"
+    STATE = {"signals": ["dfl"], "mask": [], "fds": [[0, 0, "chr"]]}
+
+    def case(self, name=GROUP, **changes):
+        m = module()
+        how = {self.GROUP: "group2", self.ONCE: "pid2"}.get(name, "pid2")
+        return m.replace(m.Case(name, "sigint-git", 2, [], path="fake-git", state={"rev-parse": {"mark": "@MARK@"}},
+                                kind="signal", signal=(how, "SIGINT"), repeat=20 if name == self.GROUP else 1,
+                                last="KeyboardInterrupt", git_calls=("rev-parse",)), **changes)
+
+    def one(self, stderr, **changes):
+        """1 回の実行の結果(changes は、標準エラーのほかの欄だけを変える)。"""
+        call = {"name": "git", "pid": 1, "state": self.STATE,
+                "args": [arg.encode().hex() for arg in ("-C", "d", "rev-parse", "--verify", "x")]}
+        return module().replace(result(code=-2, stderr=stderr, calls=[call]), **changes)
+
+    def run_plans(self, case, old=(), rust=()):
+        """旧版と Rust の結果を old・rust の順に返し、尽きたら「ふつう」の形を返す(run_case の全体を流す)。
+        戻り値は、流した回数(側ごと)と記録の行と、不合格の文(合格なら None)。"""
+        m = module()
+        plans = {"old": list(old), "rust": list(rust)}
+        counts = Counter()
+
+        def fake(ctx, case, side, env, argv, checked):
+            counts[side] += 1
+            step = plans[side].pop(0) if plans[side] else {"old": self.OLD, "rust": self.RUST}[side]
+            if isinstance(step, BaseException):
+                raise step
+            return self.one(step) if isinstance(step, bytes) else step
+        ctx = types.SimpleNamespace(notes=[], python=types.SimpleNamespace(dirs=(self.LIB,)))
+        names = {(self.LIB + "/subprocess.py").encode(): b"subprocess.py"}
+        failure = None
+        with mock.patch.multiple(m, execute_signal=fake, prepare_world=lambda *a: None, safety=lambda *a: {},
+                                 case_env=lambda *a: {}, case_marks=lambda *a: {}, path_map=lambda ctx: names):
+            try:
+                m.run_case(ctx, case)
+            except m.Failure as error:
+                failure = str(error)
+        return counts, ctx.notes, failure
+
+    def counted(self, case, old, rust):
+        limits = module().RERUN_LIMITS[case.name]
+        return f"{case.name}: 測り直した回数 旧版 {old} 回(上限 {limits['old']} 回)・Rust {rust} 回(上限 {limits['rust']} 回)"
+
+    def refused(self, case, message, old=(), rust=()):
+        """不合格になり、その文に message と、側ごとの回数の行がある。"""
+        counts, notes, failure = self.run_plans(case, old, rust)
+        self.assertIsNotNone(failure, "合格になった")
+        self.assertIn(message, failure)
+        self.assertIn(f"{case.name}: 測り直した回数 旧版 ", failure)
+        return counts, failure
+
+    def test_forms_are_read_in_the_order_of_the_table(self):
+        m = module()
+        paths = (self.LIB + "/threading.py",)
+        for label, data, normals, form in (
+                ("呼出履歴が 1 つ", self.OLD, [self.OLD, self.TWO], m.FORM_NORMAL),
+                ("呼出履歴が 2 つ", self.TWO, [self.OLD, self.TWO], m.FORM_NORMAL),
+                ("終了の処理", self.OLD + self.SHUTDOWN, [self.TWO, self.OLD], m.FORM_SHUTDOWN),
+                ("2 つの後の終了の処理", self.TWO + self.SHUTDOWN, [self.TWO], m.FORM_SHUTDOWN),
+                ("終了の処理の内包表記の段", self.OLD + self.SHUTDOWN.replace(b"_shutdown", b"<listcomp>"), [self.OLD], m.FORM_SHUTDOWN),
+                ("前の部分を照らす相手が無い終了の処理", self.OLD + self.SHUTDOWN, [], m.FORM_OTHER),
+                ("前の部分が「ふつう」の回と違う終了の処理", self.TWO + self.SHUTDOWN, [self.OLD], m.FORM_OTHER),
+                ("前の部分が切れた終了の処理", self.CUT + self.SHUTDOWN, [self.OLD], m.FORM_OTHER),
+                ("改行だけ", b"\n", [self.OLD], m.FORM_CUT), ("行の途中", self.OLD[:60] + b"\n", [self.OLD], m.FORM_CUT),
+                ("行の終わり", self.START + b"\n", [self.OLD], m.FORM_CUT),
+                ("最後の文字だけが無い", self.OLD[:-2] + b"\n", [self.OLD], m.FORM_CUT),
+                ("最後の改行だけを欠いた一部分と改行(全文と同じ)", self.OLD[:-1] + b"\n", [self.OLD], m.FORM_NORMAL),
+                ("空", b"", [self.OLD], m.FORM_OTHER), ("改行の無い一部分", self.OLD[:60], [self.OLD], m.FORM_OTHER),
+                ("行の終わりの改行までで切れた", self.START, [self.OLD], m.FORM_CUT),
+                ("最後の改行だけが無い", self.OLD[:-1], [self.OLD], m.FORM_OTHER),
+                ("全文と余分な改行", self.OLD + b"\n", [self.OLD], m.FORM_OTHER),
+                ("一部分と余分な改行 2 つ", self.OLD[:60] + b"\n\n", [self.OLD], m.FORM_OTHER),
+                ("1 つ目の最後の行で切れた", self.FIRST, [self.OLD, self.TWO], m.FORM_CUT),
+                ("1 つ目の行の終わりで切れた", self.FIRST + b"\n", [self.OLD, self.TWO], m.FORM_CUT),
+                ("2 つ目の途中の行の終わりで切れた", self.FIRST + b"\nDuring handling of the above exception, another exception "
+                 b"occurred:\n\n", [self.OLD, self.TWO], m.FORM_CUT),
+                ("一番多い全文が呼出履歴 1 つの回なら、2 つの回の一部分は当たらない", self.FIRST + b"\n",
+                 [self.TWO, self.OLD, self.OLD], m.FORM_OTHER),
+                ("抜けた回の一部分", self.LOST[:-5] + b"\n", [self.LOST, self.OLD, self.OLD], m.FORM_OTHER),
+                ("照らす相手が無い", self.FIRST, [self.FIRST], m.FORM_NORMAL),
+                ("照らす相手が無い空", b"", [], m.FORM_OTHER),
+                ("途中の行が違う", self.OLD[:60] + b"x", [self.OLD], m.FORM_OTHER),
+                ("終了の処理だけ", self.SHUTDOWN, [self.OLD], m.FORM_OTHER),
+                ("終了の処理が途中で切れた", (self.OLD + self.SHUTDOWN)[:-3], [self.OLD], m.FORM_OTHER),
+                ("終了の処理の後に別の文", self.OLD + self.SHUTDOWN + b"x\n", [self.OLD], m.FORM_OTHER),
+                ("ほかのモジュール", self.OLD + self.SHUTDOWN.replace(b"'threading'", b"'queue'"), [], m.FORM_OTHER),
+                ("ほかのパス", self.OLD + self.SHUTDOWN.replace(self.LIB.encode(), b"/other"), [], m.FORM_OTHER),
+                ("ほかのファイルの段", self.OLD + self.SHUTDOWN.replace(b'threading.py", line', b'queue.py", line'), [],
+                 m.FORM_OTHER)):
+            with self.subTest(label):
+                self.assertEqual(m.stderr_form(data, normals, paths), form)
+
+    def test_rust_cut_every_time_fails(self):
+        case = self.case()
+        counts, failure = self.refused(case, "測り直しの上限 5 回", rust=[self.RUST_CUT] * 30)
+        self.assertEqual(counts, {"old": 20, "rust": 6})
+        self.assertIn(self.counted(case, 0, 5), failure)
+        self.assertEqual(failure.count(f"Rustの標準エラーの全文 {self.RUST_CUT!r}"), 6)
+
+    def test_rust_text_that_is_not_a_prefix_fails(self):
+        for text in (b"", self.RUST[:40], self.RUST[:-1], self.RUST + b"\n", self.RUST[:40] + b"x\n", self.RUST + b"x\n", b"thread 'main' panicked\n", self.OLD[:80]):
+            with self.subTest(text):
+                counts, failure = self.refused(self.case(), "測り直してよい形でない", rust=[text])
+                self.assertEqual(counts, {"old": 20, "rust": 21})
+                self.assertIn(f"Rustの標準エラーの全文 {text!r}", failure)
+
+    def test_differences_other_than_stderr_are_never_measured_again(self):
+        call = self.one(b"").calls[0]
+        changes = {"終了値": (dict(code=1), "SIGINT による終わりでない"), "標準出力": (dict(stdout=b"x"), "標準出力が空でない"),
+                   "呼出しの並び": (dict(calls=[]), "偽の git の呼出しが期待と違う"),
+                   "呼出しの中身": (dict(calls=[dict(call, env=["41"])]), "偽の道具の呼出しが違う"),
+                   "送り先": (dict(state={"refs": "x", "config": ""}), "送り先の ref か作業ツリーの設定が違う"),
+                   "残る子": (dict(residue=["tool"]), "の範囲に無い")}
+        for name in (self.GROUP, self.ONCE):
+            for side, cut in (("old", self.CUT), ("rust", self.RUST_CUT)):
+                if (name, side) == (self.ONCE, "rust"):
+                    continue  # 測り直さない側(test_only_the_listed_cases_and_sides_are_measured_again)
+                for what, (change, message) in changes.items():
+                    with self.subTest(what, name=name, side=side):
+                        case = self.case(name)
+                        _, failure = self.refused(case, message, **{side: [self.one(cut, **change)]})
+                        self.assertIn(repr(cut), failure)
+
+    def test_residue_of_measured_again_runs_does_not_widen_the_range(self):
+        cut = self.one(self.CUT, residue=["tool"])
+        self.refused(self.case(), "の範囲に無い", old=[cut], rust=[self.one(self.RUST, residue=["tool"])])
+        normal = self.one(self.OLD, residue=["tool"])
+        self.assertIsNone(self.run_plans(self.case(), [cut, normal], [self.one(self.RUST_CUT, residue=["tool"])])[2])
+
+    def test_old_cut_runs_within_the_limit_pass_and_are_recorded(self):
+        for name, limit in ((self.GROUP, 5), (self.ONCE, 1)):
+            case = self.case(name)
+            for times in {1, limit}:
+                with self.subTest(name, times=times):
+                    counts, notes, failure = self.run_plans(case, [b"\n"] * times)
+                    self.assertIsNone(failure)
+                    self.assertEqual(counts, {"old": case.repeat + times, "rust": case.repeat})
+                    self.assertIn(self.counted(case, times, 0), notes)
+                    self.assertEqual(sum(note.endswith("旧版の標準エラーの全文 b'\\n'") for note in notes), times)
+            with self.subTest(name, times=limit + 1):
+                counts, failure = self.refused(case, f"測り直しの上限 {limit} 回", [b"\n"] * (limit + 1))
+                self.assertEqual(counts, {"old": limit + 1})
+                self.assertIn(self.counted(case, limit, 0), failure)
+
+    def test_old_text_outside_the_forms_fails(self):
+        for name in (self.GROUP, self.ONCE):
+            for label, text in (("改行の無い一部分", self.OLD[:40]), ("空", b""), ("全文と余分な改行", self.OLD + b"\n"),
+                                ("前の部分が違う終了の処理", self.TWO + self.SHUTDOWN),
+                                ("前の部分が切れた終了の処理", self.CUT + self.SHUTDOWN)):
+                with self.subTest(label, name=name):
+                    case = self.case(name)
+                    counts, failure = self.refused(case, "測り直してよい形でない", [text])
+                    self.assertEqual(counts, {"old": case.repeat + 1})
+                    self.assertIn(f"旧版の標準エラーの全文 {text!r}", failure)
+        # 前の部分は、集めた「ふつう」の回のどれかの全文と同じならよい(1 つ目の回とは限らない)。
+        self.assertIsNone(self.run_plans(self.case(), [self.TWO + self.SHUTDOWN, self.OLD, self.TWO])[2])
+
+    def test_shutdown_form_is_measured_again_only_for_the_old_version(self):
+        for name in (self.GROUP, self.ONCE):
+            with self.subTest(name):
+                case, text = self.case(name), self.OLD + self.SHUTDOWN
+                counts, notes, failure = self.run_plans(case, [text])
+                self.assertIsNone(failure)
+                self.assertEqual(counts, {"old": case.repeat + 1, "rust": case.repeat})
+                self.assertIn(self.counted(case, 1, 0), notes)
+                self.assertTrue(any(repr(text) in note for note in notes))
+                counts, failure = self.refused(case, "「終了の処理」の形", rust=[self.RUST + self.SHUTDOWN])
+                self.assertEqual(counts["rust"], 1)
+                self.assertIn(repr(self.RUST + self.SHUTDOWN), failure)
+                self.refused(case, "測り直してよい形でない", [text + b"unknown\n"])
+
+    def test_cut_around_the_end_of_the_first_traceback_is_counted(self):
+        # 1 つ目の呼出履歴の直後で切れた回は、「ふつう」に見えても、そろった後に見分け直して数える(足りない分を流す)。
+        case = self.case()
+        counts, notes, failure = self.run_plans(case, [self.FIRST, *[self.TWO] * 19, self.FIRST + b"\n"])
+        self.assertIsNone(failure)
+        self.assertEqual(counts, {"old": 22, "rust": 20})
+        self.assertIn(self.counted(case, 2, 0), notes)
+        for text in (self.FIRST, self.FIRST + b"\n"):
+            self.assertTrue(any(note.endswith(repr(text)) for note in notes))
+        # 見分け直して増えた分も、上限に数える。
+        counts, failure = self.refused(case, "測り直しの上限 5 回", [self.FIRST] * 6 + [self.TWO] * 14)
+        self.assertEqual(counts, {"old": 20})
+        self.assertEqual(failure.count(repr(self.FIRST)), 6)
+
+    def test_cut_is_checked_against_the_most_common_normal_text(self):
+        base = module().cut_base
+        for normals, expected in (([], None), ([self.LOST, self.OLD, self.OLD], self.OLD),
+                                  ([self.TWO, self.OLD, self.OLD], self.OLD), ([self.OLD, self.TWO], self.TWO),
+                                  ([b"ab", b"cd"], b"ab"), ([b"cd", b"ab"], b"cd")):
+            with self.subTest(normals):
+                self.assertEqual(base(normals), expected)
+        # 1 回目が途中の文字の抜けた回でも、正しい全文の一部分は測り直し、抜けた回の一部分は不合格にする。
+        for side, normal, lost in (("old", self.OLD, self.LOST), ("rust", self.RUST, self.RUST_LOST)):
+            with self.subTest(side):
+                case, good, bad = self.case(), normal[:-5] + b"\n", lost[:-5] + b"\n"
+                counts, notes, failure = self.run_plans(case, **{side: [lost, good]})
+                self.assertIsNone(failure)
+                self.assertEqual(counts, {"old": 20, "rust": 20, side: 21})
+                self.assertTrue(any(note.endswith(repr(good)) for note in notes))
+                self.refused(case, "測り直してよい形でない", **{side: [lost, bad]})
+
+    def test_only_the_listed_cases_and_sides_are_measured_again(self):
+        m = module()
+        known = {case.name: case for case in m.all_cases()}
+        self.assertEqual({name: (known[name].signal, known[name].repeat, limits) for name, limits in m.RERUN_LIMITS.items()}, {
+            "sigint-child-group2": (("group2", "SIGINT"), 20, {"old": 5, "rust": 5}),
+            **{f"sigint-{name}-twice": (("pid2", "SIGINT"), 1, {"old": 1, "rust": 0})
+               for name in ("git-rev-parse", "git-cat-file", "gh-create", "gh-api")}})
+        # 2 回送る件のうち、当てないのは確かめの子だけへ送る 1 件(ほかに 2 回送る件が増えたら、当てるかを決める)。
+        self.assertEqual([name for name, case in known.items() if case.signal and case.signal[0].endswith("2")
+                          and name not in m.RERUN_LIMITS], ["sigint-child-to-child-twice"])
+        for name, signal_to, repeat in (("sigint-git-rev-parse", "pid", 1), ("sigint-child-group", "group", 20),
+                                        ("sigint-child-to-child-twice", "child2", 1), ("other", "pid2", 1)):
+            for text in (b"\n", self.CUT, self.OLD + self.SHUTDOWN):
+                with self.subTest(name, text=text):
+                    case = self.case(name, signal=(signal_to, "SIGINT"), repeat=repeat)
+                    counts, notes, failure = self.run_plans(case, [text])
+                    self.assertIsNotNone(failure)
+                    self.assertLessEqual(counts["old"], repeat)
+                    self.assertFalse(any("測り直し" in line for line in [failure, *notes]))
+        for text in (b"\n", self.RUST_CUT):
+            counts, failure = self.refused(self.case(self.ONCE), "測り直しの上限 0 回", rust=[text])
+            self.assertEqual(counts, {"old": 1, "rust": 1})
+            self.assertIn(f"Rustの標準エラーの全文 {text!r}", failure)
+
+    def test_failures_of_every_kind_show_the_counts_and_the_texts(self):
+        m = module()
+        case = self.case()
+        for label, step, message in (("終了値", self.one(self.OLD, code=1), "SIGINT による終わりでない"),
+                                     ("ほかの例外", OSError("わざと"), "わざと"),
+                                     ("起動の不合格", m.Failure("待ちに入らない"), "待ちに入らない")):
+            with self.subTest(label):
+                _, failure = self.refused(case, message, [b"\n", step])
+                self.assertIn(self.counted(case, 1, 0), failure)
+                self.assertIn("旧版の標準エラーの全文 b'\\n'", failure)
+        # 止められた回は、止められたまま伝える(不合格の種類を変えない)。
+        with self.assertRaises(m.Stopped) as caught:
+            self.run_plans(case, [b"\n", m.Stopped("SIGTERM")])
+        self.assertIn(self.counted(case, 1, 0), str(caught.exception))
+
+    def test_failures_caused_by_stderr_show_the_whole_text(self):
+        m = module()
+        case = self.case("sigint-git-rev-parse", signal=("pid", "SIGINT"))
+        for text in (self.OLD + self.SHUTDOWN, self.OLD[:60], b"x\n"):  # normalize_old の 2 つと、check_last
+            with self.subTest(text):
+                self.assertIn(f"旧版の標準エラーの全文 {text!r}", self.run_plans(case, [text])[2])
+        failure = self.run_plans(case, rust=[b"x\n"])[2]
+        self.assertIn("Rustの標準エラーの全文 b'x\\n'", failure)
+        self.assertIn("旧版の標準エラーの全文 ", failure)
+        with self.assertRaises(m.Failure) as caught:
+            m.compare(m.Case("t", "args", 1, []), result(stderr=b"a" * 500), result(stderr=b"a" * 499 + b"b"))
+        self.assertIn(repr(b"a" * 500), str(caught.exception))
+
+    def test_counts_are_recorded_even_when_nothing_was_measured_again(self):
+        for name in (self.GROUP, self.ONCE):
+            case = self.case(name)
+            _, notes, failure = self.run_plans(case)
+            self.assertIsNone(failure)
+            self.assertIn(self.counted(case, 0, 0), notes)
+
+    def test_counts_are_shown_when_another_case_fails_without_jobs(self):
+        """分けずに流す形(--jobs 1)でも、別のケースが落ちたら、流し終えた件の回数と全文を出す。"""
+        m = module()
+        line, text = f"{self.ONCE}: 測り直した回数 旧版 1 回", f"{self.ONCE}: 測り直しの候補 1 回目: 全文"
+
+        def run_case(ctx, case):
+            if case.name == "bad":
+                raise m.Failure("わざと落とした")
+            ctx.notes += [line, text, f"{self.ONCE}: ほかの記録"]
+            return result()
+        shown = io.StringIO()
+        with mock.patch.object(m, "run_case", run_case), contextlib.redirect_stdout(shown), \
+                self.assertRaisesRegex(m.Failure, "わざと落とした"):
+            m.run_here(types.SimpleNamespace(notes=[]), [self.case(self.ONCE), m.Case("bad", "args", 1, [])])
+        self.assertEqual(shown.getvalue(), f"記録: {line}\n記録: {text}\n")
+
+    def test_runs_with_one_and_two_tracebacks_are_both_normal(self):
+        counts, notes, failure = self.run_plans(self.case(), [self.OLD, self.TWO] * 10)
+        self.assertIsNone(failure)
+        self.assertEqual(counts, {"old": 20, "rust": 20})
+        self.assertIn(self.counted(self.case(), 0, 0), notes)
+
+
 class FixedTests(unittest.TestCase):
     """群 timeout-limits の固定期待と違う検査入口を、比較器が不合格にする。"""
 
@@ -1519,6 +1830,33 @@ class JobsTests(unittest.TestCase):
                 with self.assertRaises(m.Failure) as caught:
                     self.merged(options.pop("change", None), **options)
                 self.assertIn(message, str(caught.exception))
+
+    def test_merge_shows_the_reruns_of_finished_cases_when_another_case_fails(self):
+        """別のケースが落ちた子でも、ほかの子でも、流し終えた 2 回送る件の測り直しの回数と全文を、不合格の文に出す。"""
+        m = module()
+        name = "sigint-gh-api-twice"
+        notes = [f"{name}: 測り直した回数 旧版 1 回", f"{name}: 測り直しの候補 1 回目: 全文", f"{name}: ほかの記録"]
+
+        def change(data):
+            data.update(failure="わざと", runs=[dict(self.row(name), notes=notes)])
+        with self.assertRaises(m.Failure) as caught:
+            self.merged(change)
+        for line in ("わざと", *(f"記録: {note}" for note in notes[:2])):
+            self.assertIn(line, str(caught.exception))
+        self.assertNotIn("ほかの記録", str(caught.exception))
+
+    def test_worker_passes_the_finished_reruns_even_after_an_unexpected_exception(self):
+        """子の中で、決めた形でない例外が起きても、流し終えた件の回数と全文が親の不合格の文に出る。"""
+        heavy, name = "timeout-real-git", "sigint-gh-api-twice"
+        self.script.write_text(self.script.read_text().replace(
+            "m.build_context = build\n", "m.build_context = build\ndef run_case(ctx, case):\n"
+            f"    if case.name not in {(heavy, name)!r}:\n        return 1 // 0\n"
+            "    ctx.notes.append(case.name + ': 測り直した回数 わざと')\nm.run_case = run_case\n"))
+        # 重い件から順に配るので、2 つ目の子が name を流し終えた後に、同じ子の help-plain で例外が起きる。
+        done = module().run_command(self.argv("same", (heavy, name, "help-plain")), cwd=str(self.temp), timeout=120)
+        self.assertEqual(done.returncode, 1, done.stderr)
+        for word in ("ZeroDivisionError", f"記録: {name}: 測り直した回数 わざと"):
+            self.assertIn(word, done.stderr.decode())
 
     def test_report_checks_groups_and_messages_after_merging(self):
         """0 件の群と、文の網羅の欠けは、まとめた後の全体で不合格にする。"""

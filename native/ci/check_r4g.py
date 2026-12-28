@@ -13,6 +13,7 @@ import argparse
 import ast
 import dataclasses
 import errno
+import functools
 import hashlib
 import importlib.util
 import json
@@ -433,6 +434,20 @@ def per_run_values(text):
     return JOB_PID.sub(lambda match: match.group('head') + b'<pid>'.rjust(len(match.group('pid'))) + b' ', text)
 
 
+def with_reruns(check):
+    """旧版が測り直した回の結果(RerunResult)なら、不一致の文に、測り直した回数と理由を足す。"""
+    @functools.wraps(check)
+    def checked(command, old, new, **params):
+        try:
+            return check(command, old, new, **params)
+        except Difference as error:
+            if not isinstance(old, RerunResult):
+                raise
+            raise Difference('・'.join([str(error), *old.reruns])) from error
+    return checked
+
+
+@with_reruns
 def compare(command, old, new, *, decisions=(), case=None, **params):
     """一覧の決定だけを当ててから全バイトで比べる。一覧の外・対象のコマンドやケースの外の決定は不合格。"""
     for name in decisions:
@@ -497,7 +512,9 @@ def run_suite(suite):
     result = unittest.TextTestRunner(verbosity=2).run(suite)
     if (not result.wasSuccessful() or result.testsRun != count or result.skipped
             or result.expectedFailures or result.unexpectedSuccesses):
-        raise AssertionError('未実行・失敗・省略・失敗を期待したケースがある')
+        # 不合格の回では観測の記録を出さないので、測り直した回数と理由をここで出す。
+        raise AssertionError('・'.join(['未実行・失敗・省略・失敗を期待したケースがある',
+                                       *(line for line in OBSERVATIONS if line.startswith(RERUN_MARK))]))
     return count
 
 
@@ -1119,13 +1136,94 @@ def read_lines(path):
     return path.read_text(encoding='ascii').splitlines() if path.exists() else []
 
 
+# 本物の時計で動く回で、旧版だけが製品の「走査全体の5秒の上限」に当たったときに、測り直す回数の上限(合計 4 回)。
+# 遅い機械では、旧版の Python だけが 5 秒を超えることがある(#595)。Rust だけが当たった回・両方が当たった回・ほかの
+# 不一致と、時計を指定した回は測り直さない。
+PENDING_RERUNS = 3
+RERUN_MARK = 'pending の測り直し '
+TIME_LIMIT_LINE = b'pending-implementation: time-limit '
+# 進まない時計(1つの値を使い続ける)。上限を確かめない回で、本物の時計の遅れを結果に混ぜない。
+STILL_CLOCK = (0.0,)
+
+
+@dataclasses.dataclass(frozen=True)
+class RerunResult(RunResult):
+    """測り直した後の旧版の結果。`reruns`は、測り直した回数と理由の文の並び。"""
+
+    reruns: tuple = ()
+
+
+def time_limit_reason(result):
+    """走査が「走査全体の5秒の上限」に当たった結果なら、その理由の文(当たっていなければ None。入出力をしない)。
+
+    終了値 11 はほかの理由でも出るので使わない。標準エラーの行で見分け、標準エラーを読めない回のために、標準出力の
+    JSON の`issues`も見る(文字列の検索はしない)。
+    """
+    for line in result.stderr.splitlines():
+        if line.startswith(TIME_LIMIT_LINE):
+            return f'標準エラー {line.decode(errors="backslashreplace")}'
+    try:
+        issues = json.loads(result.stdout)['issues']
+        limited = [issue for issue in issues if issue['code'] == 'time-limit']
+    except (ValueError, TypeError, KeyError, RecursionError):
+        return None
+    return f'標準出力の issues {json.dumps(limited[0], ensure_ascii=False)}' if limited else None
+
+
+def old_only_time_limit(old, new):
+    """旧版だけが上限に当たった組なら、その理由の文(ほかは None)。"""
+    return time_limit_reason(old) if time_limit_reason(new) is None else None
+
+
+# Rust の pending の、決まった終了値(結果 0・10・11、引数の誤り 2、起動か書込みの失敗 1・120)。想定外の 20(internal-error)は、測り直しで
+# 隠さないように入れない。
+PENDING_ENDINGS = frozenset({0, 1, 2, 10, 11, 120})
+
+
+def abnormal_ending(new, endings):
+    """測り直しで捨ててはいけない Rust の終わり方なら、その文(ほかは None。入出力をしない)。時間切れと、`endings`に無い
+    終了値(想定外の 20・panic の 101・信号の負の値など)を異常とする。"""
+    if new.timed_out:
+        return '時間切れ'
+    return None if new.returncode in endings else f'終了値 {new.returncode}'
+
+
+def pending_rerun(label, launch, reached=old_only_time_limit, *, endings=PENDING_ENDINGS):
+    """両方の版を起動する`launch(何回目か)`の組を返す。`reached`が理由を返す組は比べずに、PENDING_RERUNS 回まで両方を
+    測り直す。回数と理由を、観測の記録と、不合格の文の両方に出す。`endings`は、その件が Rust に許す終了値(信号で終わるのが
+    正しい件は、その負の値を足す)。測り直す組の Rust が、ほかの終わり方なら、測り直さずに不合格にする。"""
+    notes = []
+    for attempt in range(PENDING_RERUNS + 1):
+        try:
+            old, new = launch(attempt)
+        except Difference as error:
+            raise Difference('・'.join([str(error), *notes])) from error
+        reason = reached(old, new)
+        if reason is None:
+            return (RerunResult(old.returncode, old.stdout, old.stderr, old.timed_out, tuple(notes)) if notes else old), new
+        abnormal = None if new is None else abnormal_ending(new, endings)
+        if abnormal is not None:
+            raise Difference('・'.join([f'{label}: 旧版が5秒の上限に当たった回に、Rust が異常に終わった({abnormal}・'
+                                       f'標準エラー {new.stderr!r})', *notes]))
+        ended = 'Rust は起動していない' if new is None else f'Rust の終了値 {new.returncode}'
+        if attempt == PENDING_RERUNS:
+            raise Difference('・'.join([f'{label}: 旧版だけが5秒の上限に {attempt + 1} 回続けて当たった'
+                                       f'(測り直しは {PENDING_RERUNS} 回まで。最後の理由: {reason}・{ended})', *notes]))
+        notes.append(f'{RERUN_MARK}{label}: {attempt + 1} 回目(旧版だけが5秒の上限に当たった: {reason}・{ended})')
+        OBSERVATIONS.append(notes[-1])
+
+
 def pending_plain(args, env, cwd, watch=(), *, old_flags=(), decisions=(), case=None, timeout=60, **params):
     """旧版(`python3 <旧スクリプト>`)とRustを、同じ物理入力で順に流して全バイトで比べる。"""
     before = tree_state(*watch)
-    old = run_command([sys.executable, *old_flags, str(PENDING_SCRIPT), *args], cwd=cwd, env=env, timeout=timeout)
-    unchanged(before, tree_state(*watch))
-    new = run_command(native_argv(PENDING, args), cwd=cwd, env=env, timeout=timeout)
-    unchanged(before, tree_state(*watch))
+
+    def launch(_attempt):
+        old = run_command([sys.executable, *old_flags, str(PENDING_SCRIPT), *args], cwd=cwd, env=env, timeout=timeout)
+        unchanged(before, tree_state(*watch))
+        new = run_command(native_argv(PENDING, args), cwd=cwd, env=env, timeout=timeout)
+        unchanged(before, tree_state(*watch))
+        return old, new
+    old, new = pending_rerun(repr(args), launch)
     compare(PENDING, old, new, decisions=decisions, case=case, **params)
     return old, new
 
@@ -1134,10 +1232,19 @@ def clock_text(values):
     return ','.join(repr(float(value)) for value in values)
 
 
+def still_clock_argvs(args, spec):
+    """旧版の包みと Rust を、同じ故障の指定と、進まない時計で起動する引数の組。"""
+    return ([sys.executable, str(PENDING_WRAPPER), json.dumps(dict(spec, clock=list(STILL_CLOCK))), str(PENDING_SCRIPT),
+             *args],
+            native_argv(PENDING, args, ['--r4g-pending-fault', json.dumps(spec), '--r4g-clock', clock_text(STILL_CLOCK)]))
+
+
 def pending_injected(args, env, cwd, watch=(), spec=None, *, clock=None, trace=True, signal_case=None,
                      timeout=60):
-    """旧版の包みとRustの入口へ、同じ故障・時計を与えて比べる。記録の順と回数も比べる。"""
+    """旧版の包みとRustの入口へ、同じ故障・時計を与えて比べる。記録の順と回数も比べる。時計の指定が無ければ、進まない
+    時計を与える(遅い機械で、旧版だけが5秒の上限に当たらないようにする)。"""
     spec = dict(spec or {})
+    clock = STILL_CLOCK if clock is None else clock
     with tempfile.TemporaryDirectory(prefix='r4g-pending-trace-') as temp:
         paths = [Path(temp) / 'old.trace', Path(temp) / 'new.trace']
         old_spec, new_spec = dict(spec), dict(spec)
@@ -1146,11 +1253,8 @@ def pending_injected(args, env, cwd, watch=(), spec=None, *, clock=None, trace=T
         hits = [Path(temp) / 'old.hits', Path(temp) / 'new.hits']
         if spec.get('rules'):
             old_spec['hits'], new_spec['hits'] = str(hits[0]), str(hits[1])
-        if clock is not None:
-            old_spec['clock'] = [float(value) for value in clock]
-        entry = ['--r4g-pending-fault', json.dumps(new_spec)]
-        if clock is not None:
-            entry += ['--r4g-clock', clock_text(clock)]
+        old_spec['clock'] = [float(value) for value in clock]
+        entry = ['--r4g-pending-fault', json.dumps(new_spec), '--r4g-clock', clock_text(clock)]
         before = tree_state(*watch)
         old = run_command([sys.executable, str(PENDING_WRAPPER), json.dumps(old_spec), str(PENDING_SCRIPT), *args],
                           cwd=cwd, env=env, timeout=timeout)
@@ -1315,13 +1419,18 @@ def pending_cli_wrapper(original, module):
             args = ['scan', '--cwd', str(cwd or self.cwd)] if args is None else args
             env = self.env if env is None else env
             before = tree_state(*self.watched())
-            rc, result = super().cli(args, env=env, cwd=cwd)
-            old = RunResult(rc, module.canonical(result) + b'\n', self.last_stderr, False)
-            unchanged(before, tree_state(*self.watched()))
-            new = run_command(native_argv(PENDING, args), cwd=str(self.base), env=env, timeout=12)
-            unchanged(before, tree_state(*self.watched()))
-            compare(PENDING, old, new)
-            return rc, result
+            run_old, returned = super().cli, []
+
+            def launch(_attempt):
+                rc, result = run_old(args, env=env, cwd=cwd)
+                returned[:] = rc, result
+                old = RunResult(rc, module.canonical(result) + b'\n', self.last_stderr, False)
+                unchanged(before, tree_state(*self.watched()))
+                new = run_command(native_argv(PENDING, args), cwd=str(self.base), env=env, timeout=12)
+                unchanged(before, tree_state(*self.watched()))
+                return old, new
+            compare(PENDING, *pending_rerun(self.id(), launch))
+            return tuple(returned)
 
     Paired.__name__ = Paired.__qualname__ = 'Paired' + original.__name__
     return Paired
@@ -1792,6 +1901,52 @@ class PendingInjectionPairs(unittest.TestCase):
         self.assertEqual(result_of(old)['issues'][0]['message'], '想定外の失敗が起きました: RuntimeError')
 
 
+def stopped_clock_run(argv, env, cwd):
+    """決めた確認点で自分に SIGSTOP を送る版を起動し、止まったのを確かめて 5.2 秒後に SIGCONT を送る。
+    戻り値は結果と、止まったか(止まる前に終わったら False)。"""
+    process = subprocess.Popen(argv, cwd=cwd, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                               stderr=subprocess.PIPE, start_new_session=True)
+    # 直接の子なので、止まったことを waitpid(WUNTRACED) で受ける(/proc を使わない。Mac でも同じ)。
+    stopped, deadline = False, time.monotonic() + 30
+    while time.monotonic() < deadline:
+        pid, status = os.waitpid(process.pid, os.WUNTRACED | os.WNOHANG)
+        if pid == process.pid:
+            stopped = os.WIFSTOPPED(status)
+            if not stopped:
+                process.returncode = os.waitstatus_to_exitcode(status)
+            break
+        time.sleep(0.01)
+    else:
+        process.kill()
+        raise Difference('決めた確認点で止まらない')
+    if stopped:
+        time.sleep(5.2)
+        process.send_signal(signal.SIGCONT)
+    out, err = process.communicate(timeout=60)
+    return RunResult(process.returncode, out, err, False), stopped
+
+
+def stopped_clock_pair(spec, world):
+    """旧版の包みと Rust を stopped_clock_run で流した組。旧版が止まる前に5秒の上限に達したら、Rust は流さず None に
+    する(stopped_too_late が測り直しにする)。ほかの理由か Rust の側で、止まる前に終われば不合格。"""
+    old, stopped = stopped_clock_run([sys.executable, str(PENDING_WRAPPER), spec, str(PENDING_SCRIPT), *world.args()],
+                                     world.env, str(world.base))
+    if not stopped and time_limit_reason(old) is not None:
+        return old, None
+    if stopped:
+        new, stopped = stopped_clock_run(native_argv(PENDING, world.args(), ['--r4g-pending-fault', spec]),
+                                         world.env, str(world.base))
+        if stopped:
+            return old, new
+        old = new
+    raise Difference(f'決めた確認点で止まる前に終わった(終了値 {old.returncode}・標準エラー {old.stderr!r})')
+
+
+def stopped_too_late(old, new):
+    """止める前に旧版が上限に達した組なら、その理由の文(ほかは None)。止めた後の上限は、比べる結果そのもの。"""
+    return time_limit_reason(old) if new is None else None
+
+
 class PendingCheckpoints(unittest.TestCase):
     """時計の確認点の位置と回数: すべての確認点で上限に達する時刻を、旧版の包みとRustへ同じに与える。
     `SIGINT`・`SIGTERM`を決めた確認点で送る(2026-11-11 22:31 の決定の範囲で比べる)。"""
@@ -1834,29 +1989,10 @@ class PendingCheckpoints(unittest.TestCase):
         count = self.calls(world)
         for call in (count // 2, count):
             with self.subTest(call=call):
-                results = []
                 started = time.monotonic()
                 spec = json.dumps({'signal_at_clock': {'call': call, 'signal': signal.SIGSTOP}})
-                for argv in ([sys.executable, str(PENDING_WRAPPER), spec, str(PENDING_SCRIPT), *world.args()],
-                             native_argv(PENDING, world.args(), ['--r4g-pending-fault', spec])):
-                    process = subprocess.Popen(argv, cwd=str(world.base), env=world.env, stdin=subprocess.DEVNULL,
-                                               stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True)
-                    # 直接の子なので、止まったことを waitpid(WUNTRACED) で受ける(/proc を使わない。Mac でも同じ)。
-                    deadline = time.monotonic() + 30
-                    while time.monotonic() < deadline:
-                        pid, status = os.waitpid(process.pid, os.WUNTRACED | os.WNOHANG)
-                        if pid == process.pid:
-                            if os.WIFSTOPPED(status):
-                                break
-                            raise Difference('決めた確認点で止まる前に終わった')
-                        time.sleep(0.01)
-                    else:
-                        process.kill()
-                        raise Difference('決めた確認点で止まらない')
-                    time.sleep(5.2)
-                    process.send_signal(signal.SIGCONT)
-                    out, err = process.communicate(timeout=60)
-                    results.append(RunResult(process.returncode, out, err, False))
+                results = pending_rerun(f'本物の時計の上限(確認点 {call})',
+                                        lambda _attempt: stopped_clock_pair(spec, world), stopped_too_late)
                 compare(PENDING, *results)
                 issue = result_of(results[0])['issues'][0]
                 self.assertEqual(issue['code'], 'time-limit')
@@ -1947,14 +2083,26 @@ def std_fd_reopened(launch):
     return dict(launch, redirect=redirect)
 
 
+def with_stderr_file(result, launch):
+    """標準エラーをファイルへ向けた起動なら、そのファイルの中身を標準エラーにした結果(上限に当たったかを見分けるため)。"""
+    target = (launch or {}).get('redirect', {}).get('2')
+    if target is None or not os.path.isabs(target) or not os.path.isfile(target):
+        return result
+    return dataclasses.replace(result, stderr=Path(target).read_bytes())
+
+
 def pending_runs(args, env, cwd, *, old_launch=None, new_launch=None, watch=(), timeout=60, entry=()):
     before = tree_state(*watch)
-    old = run_command(launched([sys.executable, str(PENDING_SCRIPT), *args], old_launch), cwd=cwd, env=env,
-                      timeout=timeout)
-    unchanged(before, tree_state(*watch))
-    new = run_command(launched(native_argv(PENDING, args, entry), new_launch), cwd=cwd, env=env, timeout=timeout)
-    unchanged(before, tree_state(*watch))
-    return old, new
+
+    def launch(_attempt):
+        old = run_command(launched([sys.executable, str(PENDING_SCRIPT), *args], old_launch), cwd=cwd, env=env,
+                          timeout=timeout)
+        unchanged(before, tree_state(*watch))
+        new = run_command(launched(native_argv(PENDING, args, entry), new_launch), cwd=cwd, env=env, timeout=timeout)
+        unchanged(before, tree_state(*watch))
+        return old, new
+    return pending_rerun(repr(args), launch, lambda old, new: old_only_time_limit(
+        with_stderr_file(old, old_launch), with_stderr_file(new, new_launch)))
 
 
 def pending_location():
@@ -2115,12 +2263,9 @@ class PendingIO(unittest.TestCase):
     def test_sigint_ignored_at_startup_is_kept(self):
         world = PendingCheckpoints.rich_world(self)
         launch = {'ignore_sigint': True}
-        spec = json.dumps({'signal_at_clock': {'call': 3, 'signal': signal.SIGINT}})
-        old = run_command(launched([sys.executable, str(PENDING_WRAPPER), spec, str(PENDING_SCRIPT), *world.args()],
-                                   launch),
-                          cwd=str(world.base), env=world.env, timeout=60)
-        new = run_command(launched(native_argv(PENDING, world.args(), ['--r4g-pending-fault', spec]), launch),
-                          cwd=str(world.base), env=world.env, timeout=60)
+        old_argv, new_argv = still_clock_argvs(world.args(), {'signal_at_clock': {'call': 3, 'signal': signal.SIGINT}})
+        old = run_command(launched(old_argv, launch), cwd=str(world.base), env=world.env, timeout=60)
+        new = run_command(launched(new_argv, launch), cwd=str(world.base), env=world.env, timeout=60)
         self.assertEqual(old.returncode, 10)
         compare(PENDING, old, new)
 
@@ -2141,11 +2286,11 @@ class PendingIO(unittest.TestCase):
         script = 'cd "$1" || exit 99; shift; for p in $(seq 25); do cd ' + parts[0] + ' || exit 98; done; exec "$@"'
         for argv in (['scan', '--cwd', '.'], ['scan', '--cwd', parts[0]]):
             with self.subTest(argv=argv):
-                old = run_command(['bash', '-c', script, 'r4g', str(world.base), sys.executable, str(PENDING_SCRIPT),
-                                   *argv], cwd=str(world.base), env=world.env, timeout=60)
-                new = run_command(['bash', '-c', script, 'r4g', str(world.base), *native_argv(PENDING, argv)],
-                                  cwd=str(world.base), env=world.env, timeout=60)
-                compare(PENDING, old, new)
+                def launch(_attempt, argv=argv):
+                    return tuple(run_command(['bash', '-c', script, 'r4g', str(world.base), *command],
+                                             cwd=str(world.base), env=world.env, timeout=60)
+                                 for command in ([sys.executable, str(PENDING_SCRIPT), *argv], native_argv(PENDING, argv)))
+                compare(PENDING, *pending_rerun(f'長い作業場所 {argv!r}', launch))
 
 
 class PendingIOLinux(PendingIO):
@@ -2175,7 +2320,9 @@ class PendingIOLinux(PendingIO):
     def test_sigint_while_stdout_pipe_is_blocked(self):
         world = self.world(candidates=20)
         results, blocked = [], []
-        for argv in ([sys.executable, str(PENDING_SCRIPT), *world.args()], native_argv(PENDING, world.args())):
+        # この回は、5秒の上限に当たったことを外から見分けられない(出力が pipe で切れるか、短くて書込みで止まらない)。
+        # 測り直しでは直せないので、進まない時計を両方に渡す。
+        for argv in still_clock_argvs(world.args(), {}):
             result, first = blocked_pipe_sigint(argv, world.env, str(world.base))
             results.append(result)
             blocked.append(first)
@@ -2509,9 +2656,17 @@ class PendingObservation(unittest.TestCase):
             for cwd in (world.cwd, worktree):
                 old_argv = [sys.executable, str(PENDING_SCRIPT), *world.args(cwd=cwd)]
                 new_argv = native_argv(PENDING, world.args(cwd=cwd))
-                old, old_events = self.traced(old_argv, env, str(world.base), temp, 'old-%d' % len(records))
-                new, new_events = self.traced(new_argv, env, str(world.base), temp, 'new-%d' % len(records))
-                compare(PENDING, old, new)
+                events_of = {}
+
+                def launch(attempt, argvs=(('old', old_argv), ('new', new_argv)), events_of=events_of, index=len(records)):
+                    results = []
+                    for side, argv in argvs:
+                        # strace の記録のファイルの名前は、回ごとに変える(前の回の記録を混ぜない)。
+                        result, events_of[side] = self.traced(argv, env, str(world.base), temp, f'{side}-{index}-{attempt}')
+                        results.append(result)
+                    return results
+                compare(PENDING, *pending_rerun(f'strace の記録 cwd={cwd.name}', launch))
+                old_events, new_events = events_of['old'], events_of['new']
                 for side, events, argv in (('old', old_events, old_argv), ('new', new_events, new_argv)):
                     found = opened_candidates(events, candidates, cwd=str(world.base))
                     self.assertEqual(found, [], side)
@@ -2530,10 +2685,7 @@ class PendingObservation(unittest.TestCase):
         names = [os.path.basename(candidate) for candidate in candidates]
         with tempfile.TemporaryDirectory(prefix='r4g-strace-control-') as temp:
             for mode in ('relative', 'absolute'):
-                spec = json.dumps({'open_candidates': mode})
-                for side, argv in (('old', [sys.executable, str(PENDING_WRAPPER), spec, str(PENDING_SCRIPT),
-                                            *world.args()]),
-                                   ('new', native_argv(PENDING, world.args(), ['--r4g-pending-fault', spec]))):
+                for side, argv in zip(('old', 'new'), still_clock_argvs(world.args(), {'open_candidates': mode})):
                     with self.subTest(mode=mode, side=side):
                         _, events = self.traced(argv, world.env, str(world.base), temp, f'{side}-{mode}')
                         found = opened_candidates(events, candidates, cwd=str(world.base))
