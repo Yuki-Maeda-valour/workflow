@@ -1,4 +1,4 @@
-//! `exclude`(旧版 843〜869 行)。取り込み先の profile が増やした機密の指定を、前の除外の列の後ろに足す。
+//! `exclude`(旧版 843〜866 行)。取り込み先の profile が増やした機密の指定を、前の除外の列の後ろに足す。
 use super::args::Args;
 use super::child::precheck;
 use super::files::{read_json_file, str_list};

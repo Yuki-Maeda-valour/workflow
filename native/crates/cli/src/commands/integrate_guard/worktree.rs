@@ -1,4 +1,4 @@
-//! `worktree`(旧版 872〜915 行)。作業ツリーが HEAD と同じか、基準から許したパスだけが変わったかを確かめる。
+//! `worktree`(旧版 869〜915 行)。作業ツリーが HEAD と同じか、基準から許したパスだけが変わったかを確かめる。
 use super::args::Args;
 use super::child::{FS_FLAGS, git, git_rc, precheck};
 use super::files::{branch_ref, content_mismatches, read_json_file, str_list};

@@ -9,16 +9,16 @@ use crate::commands::secret_profiles::sites as secret;
 pub mod sites {
     pub const RUN: &str = "run"; // 90
     pub const EXCLUDED_PATHS_RUN: &str = "excluded_paths:run"; // 183
-    pub const OPEN_PARENT_OPEN: &str = "open_parent:open"; // 346・349
-    pub const READ_ENTRY_STAT: &str = "read_entry:stat"; // 375・401
+    pub const OPEN_PARENT_OPEN: &str = "open_parent:open"; // 347・350
+    pub const READ_ENTRY_STAT: &str = "read_entry:stat"; // 375・397
     pub const READ_ENTRY_READLINK: &str = "read_entry:readlink"; // 379
     pub const READ_ENTRY_OPEN: &str = "read_entry:open"; // 382
-    pub const READ_ENTRY_FSTAT: &str = "read_entry:fstat"; // 384・400
-    pub const READ_ENTRY_READ: &str = "read_entry:read"; // 390
-    pub const READ_JSON_OPEN: &str = "read_json_file:open"; // 418・426
-    pub const READ_JSON_STAT: &str = "read_json_file:stat"; // 423
-    pub const READ_JSON_FSTAT: &str = "read_json_file:fstat"; // 428・437
-    pub const READ_JSON_READ: &str = "read_json_file:read"; // 431・433
+    pub const READ_ENTRY_FSTAT: &str = "read_entry:fstat"; // 384・396
+    pub const READ_ENTRY_READ: &str = "read_entry:read"; // 389
+    pub const READ_JSON_OPEN: &str = "read_json_file:open"; // 414・422
+    pub const READ_JSON_STAT: &str = "read_json_file:stat"; // 419
+    pub const READ_JSON_FSTAT: &str = "read_json_file:fstat"; // 424・433
+    pub const READ_JSON_READ: &str = "read_json_file:read"; // 427・429
     pub const EMIT: &str = "emit"; // 930
     pub use crate::commands::secret_profiles::process::{MAIN_RETURN, PRINT}; // `main` の中の `print` と、返った直後
     // Rust だけの地点: 自分の実行ファイルの控えを取る所と、照らす所。

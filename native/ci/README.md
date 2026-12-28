@@ -1139,14 +1139,14 @@ python3 -B native/ci/build.py r4m-universal --platform macos-arm64
 
 | ファイル | 役割 |
 |---|---|
-| `check_integrate_guard.py` | 比較器。群A〜Kの、Linux 4,291件・Mac 4,251件(`--part mac`は1,856件)を持ちます |
-| `check_integrate_guard_mutations.py`・`mutations/` | 変異(わざと入れる不具合)129件を流す入口と、一覧。CIでは流しません |
+| `check_integrate_guard.py` | 比較器。群A〜Kの、Linux 4,382件・Mac 4,342件(`--part mac`は1,876件)を持ちます |
+| `check_integrate_guard_mutations.py`・`mutations/` | 変異(わざと入れる不具合)134件を流す入口と、一覧。CIでは流しません |
 | `guard_cases.py`・`guard_f_cases.py`・`guard_edges.py` | 場面。順に、群A〜EとG〜J・機密指定の部品(群F)・深い入れ子の境目(群K) |
 | `guard_args_cases.py`・`guard_args_batch.py` | まとめて流す引数の入力と、流す補助 |
 | `guard_harness.py`・`guard_repos.py`・`guard_launch.py`・`guard_wrap.py` | 起動と比べ・使い捨てのリポジトリ・起動の形・旧版への差し込み |
 | `expected.json`・`edges.json`・`lines.json`・`tracebacks.json` | 旧版の固定の期待・境目の段・止まる行の一覧・呼出履歴を認める件 |
 | `accepted.json`・`refused.json`・`counts.json`・`mac_cases.json` | 旧版だけが止まってよい件・Rustだけが止まってよい件・固定の件数・Macで流す件 |
-| `guard_selftest.py` | 比較器自身の検査(33件)。比較の前に流れます |
+| `guard_selftest.py` | 比較器自身の検査(35件)。比較の前に流れます |
 
 - `quality()`は、`integrate_guard_contract`の単体テストを、取り込んだ部品のテストを外して実行します。外す名前は、`build.py`の`R4M_IMPORTED_SKIPS`の4つです。
 - Linux 2種・Mac 2種の`build`/`reproduce`は、`integrate_guard_contract`を`CI_BINARIES`の1つとして各2回作り、tarに入れます。`combine`は、Macの2本を結合して署名します。配布物には入りません。
@@ -1154,4 +1154,4 @@ python3 -B native/ci/build.py r4m-universal --platform macos-arm64
 - `distribution`の`needs`には足しません。必須のジョブの一覧(`REQUIRED_NATIVE_JOBS`)には足しました。
 - 上限は、ジョブが60分ずつ、比較器の外側(`R4M_TIMEOUT`)が42分、内側(`INNER_TIMEOUT`)が40分、準備(`R4M_PREPARATION_MINUTES`)が15分です。R4Vと同じ値です。CIの時間は未測定で、目標は1本15分です。
 - `check_workflow.py`は、2つのジョブの機種と`needs`(`R4M_JOBS`)・上限(`R4M_TIMEOUTS`)・道具の受け取りを確かめます。`test_native_ci.py`の`R4MConnectionTests`が、`build.py`の流れ・機種ごとの`--part`・ワークフローの形を確かめます。
-- Macの比較は未実施です。Macの期待を決めていない件が18件あり、今のままMacで流すと不合格になります([18件と進め方](../../docs/testing.md#r4m-1のmac))。
+- Macの比較は未実施です。Macで流す前に見込みを固定した件が18件あります(Macでは未確認)。違えば不合格になるので、理由を調べ、合格するまでPRを開きません([18件と進め方](../../docs/testing.md#r4m-1のmac))。

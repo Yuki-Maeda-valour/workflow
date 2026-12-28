@@ -48,7 +48,7 @@ pub mod sites {
     pub const PROFILE_FSTAT: &str = "current_profile_fd:fstat"; // 117・136
     pub const PROFILE_READ: &str = "current_profile_fd:read"; // 129
 
-    pub use super::process::{MAIN_RETURN, PRINT}; // 298・269・291
+    pub use super::process::{MAIN_RETURN, PRINT}; // 返った直後は 287、`print` は 258・282
 
     /// この部品だけの地点(`PRINT` と `MAIN_RETURN` は `integrate_guard` の一覧にもある)。
     pub const ALL: [&str; 6] = [

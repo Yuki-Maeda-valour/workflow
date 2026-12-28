@@ -126,6 +126,11 @@ class CompareTest(unittest.TestCase):
         with self.assertRaisesRegex(Mismatch, '未測定'):
             harness.check_expectation({'exit': 0}, harness.UNMEASURED, 0, own=True)
 
+    def test_an_unmeasured_case_is_listed(self):
+        case = Case('x', 'B', [Step([])], mac={'wanted': harness.UNMEASURED})
+        with mock.patch.object(subject.guard_cases, 'cases', lambda: [case, dataclasses.replace(case, name='y', mac=None)]):
+            self.assertEqual(subject.unmeasured(), ['x'])
+
 
 class RunTest(unittest.TestCase):
     """本物の旧版と、まねの Rust(シェルのスクリプト)で、1 件の流れを確かめる。"""
@@ -218,6 +223,42 @@ class RunTest(unittest.TestCase):
                 harness.run_case(case, self.slot, None, wrong)
         with self.assertRaisesRegex(Mismatch, '期待の数'):
             harness.run_case(case, self.slot, None, {})
+
+    def like_the_mac(self, case):
+        """Mac の形の件を、Linux で同じ結果になる起動に替えた物。
+
+        - `B-sigchld-*`: 旧版が本当の終了値を受け取る起動(無視しない)。
+        - `I-cwd-*`: `getcwd` が失敗する起動(今のフォルダを消す)。親の権限の件も、同じフォルダを消して代える。
+        """
+        if case.name.startswith('B-sigchld-'):
+            changes = dict(launch=None, sigchld=None)
+        else:
+            changes = dict(launch=lambda w: {'cwd': str(w.root / 'closed'), 'remove_cwd': True})
+        twin = {item.name: item for item in subject.guard_cases.cases()}[case.name.replace('-parent', '')]
+        return dataclasses.replace(case, setup=twin.setup, steps=[dataclasses.replace(case.steps[0], **changes)])
+
+    def test_foretold_mac_results(self):
+        """Mac の見込み 18 件: Mac をまねた旧版の結果と一致し、違う結果は、両版の結果を出して不合格になる。"""
+        cases = [case.on('mac') for case in subject.guard_cases.cases() if case.mac is not None]
+        self.assertEqual([sum(case.name.startswith(start) for case in cases) for start in ('B-sigchld-', 'I-cwd-', '')], [12, 6, 18])
+        if not harness.IS_LINUX:
+            return  # Mac では、本物の結果を比較の本体が照らす
+        passed = []
+        for case in cases:
+            harness.run_case(self.like_the_mac(case), self.slot, None, {})
+            # まねない起動は Linux の結果になる。見込みに合わせ直さず、不合格になる。
+            try:
+                harness.run_case(case, self.slot, None, {})
+                passed.append(case.name)
+            except Mismatch as error:
+                self.assertRegex(str(error), '(?s)固定の期待と違う.*旧版: 終了 .*Rust: 終了 ')
+            for key, value in case.wanted[0].items():
+                with self.assertRaisesRegex(Mismatch, '固定の期待と違う: ' + key):
+                    harness.check_expectation({**case.wanted[0], key: 'x'}, case.wanted[0], 0, own=True)
+        self.assertEqual(passed, ['B-sigchld-commit-missing'])  # Linux でも Mac でも、同じ文で止まる件
+        # 旧版が見込みどおりでも、Rust が違えば不合格になる。
+        with self.assertRaisesRegex(Mismatch, '終了値: 旧 1 / Rust 0'):
+            harness.run_case(self.like_the_mac(cases[-1]), self.slot, self.fake('exit 0\n'), {})
 
     def test_time_limit(self):
         self.slot.load('merged')
@@ -326,8 +367,9 @@ class TableTest(unittest.TestCase):
             with self.patched('MAC_CASES', broken):
                 self.refuse(subject.check_mac_cases, cases, self.items)
         self.assertTrue(subject.in_part('x', None) and subject.in_part('C-match', 'mac') and not subject.in_part('x', 'mac'))
-        # Mac だけの期待は、まだ 1 つも実測していない。印は Linux では効かない。
-        self.assertEqual(subject.unmeasured(), sorted(case.name for case in cases if case.mac is not None))
+        # Mac だけの期待は、見込みを固定してある。期待の決まっていない件は無い。
+        self.assertEqual(subject.unmeasured(), [])
+        self.assertTrue(all(set(case.wanted[0]) == {'exit', 'out', 'err', 'type', 'line', 'made'} for case in cases if case.mac is not None))
         self.assertFalse([case.name for case in self.cases if case.wanted])
         self.assertEqual({case.name for case in self.cases for step in case.steps if step.check == 'awaiting'} & {case.name for case in cases for step in case.steps if step.check == 'awaiting'}, set())
 

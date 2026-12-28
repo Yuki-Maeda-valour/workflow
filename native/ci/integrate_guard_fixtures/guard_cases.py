@@ -9,7 +9,7 @@ import re
 import struct
 import subprocess
 
-from guard_harness import DIFF_SNAPSHOT, EXCLUDE, LEGACY, PROBE_STUB, PROGRAM, PY, UNMEASURED, Case, Step, act, point
+from guard_harness import DIFF_SNAPSHOT, EXCLUDE, LEGACY, PROBE_STUB, PROGRAM, PY, Case, Step, act, point
 from guard_repos import BASE, MERGED, SECRET_TEXT, THEIRS, WORK, baseline, edited, graph, previous, text, triple
 
 CASES = []
@@ -178,6 +178,20 @@ def passed(*tools):
     return {'old': {tool: 'ignore' for tool in tools}, 'new': {tool: 'default' for tool in tools}}
 
 
+def foretold(command, message='', line=None, made=(), **fields):
+    """Mac の旧版の結果の、見込み(実測ではない。2026-12-29 に、Mac で 1 回も流す前に固定した)。
+
+    根拠は旧版の本文と、同じ種類の R4V の件の Mac の実測(`r4v1_cases.py` の `MAC_ONLY`)。Mac の実測と違えば不合格になり、両版の実測が
+    出る。違ったときは、理由を調べてから人が直す。実測に合わせて書き直すだけにしない。
+    """
+    known = {'check': {'base_sha': '<oid1>', 'reviewed_sha': '<oid2>', 'head': '<oid3>', 'exclude_ere': [EXCLUDE]}, 'exclude': {'base_sha': '<oid1>', 'reviewed_sha': '<oid2>'},
+             'worktree': {'head': '<oid1>', 'exclude_ere': [EXCLUDE]}}[command]
+    lists = ('overlap', 'problem_paths', 'binary_conflicts', 'changed_paths', 'untracked', 'exclude_ere', 'exclude_globs', 'added_globs')
+    names = ('result', 'reason', 'base', 'base_sha', 'reviewed_sha', 'merge_base', 'head', 'overlap', 'problem_paths', 'binary_conflicts', 'index_sha256', 'changed_paths', 'untracked', *lists[-3:])
+    data = {**{name: [] if name in lists else None for name in names}, 'result': 'error', **known, **fields}
+    return {'exit': 1 if message else 0, 'out': [json.dumps(data)], 'err': message + '\n' if message else '', 'type': None if line is None else 'Stop', 'line': line, 'made': list(made)}
+
+
 def group_b():
     from guard_args_cases import required
     for name in ('merge', 'stage-resolved', 'commit'):
@@ -229,11 +243,22 @@ def group_b():
     add('B-sigchld-check', 'B', check(launch=ignoring, sigchld=passed('git', 'grep')))
     add('B-sigchld-exclude', 'B', exclude(launch=ignoring, sigchld=passed('git')), setup=ready)
     add('B-sigchld-exclude-added', 'B', exclude(launch=ignoring, sigchld=passed('git', 'grep')), setup=lambda w: previous(w))
-    # Linux の旧版は、`MERGE_HEAD` が無いという答えも 0 と読み、必ず止まる。Mac の旧版は本当の終了値を受け取る見込み(未測定)。
-    unmeasured = lambda *tools: {'step': {'check': 'same', 'rust': None, 'sigchld': passed(*tools)}, 'wanted': UNMEASURED}
-    add('B-sigchld-worktree', 'B', worktree(launch=ignoring, sigchld=passed('git')), mac=unmeasured('git', 'grep'))
+    # Linux の旧版は、`MERGE_HEAD` が無いという答えも 0 と読み、必ず止まる。
+    # Mac の見込み(実測ではない): Mac は、無視していても終わった子を残すので、旧版は `waitpid` で本当の終了値を受け取る(R4V の
+    # `B-sigchld-git-fails` などの Mac の実測)。`MERGE_HEAD` が無い(終了 1)と読んで最後まで進み、`git status` の後の照合も通って `ok` になる。
+    going = lambda *tools: {'step': {'check': 'same', 'rust': None, 'sigchld': passed(*tools)}, 'wanted': foretold('worktree', result='ok')}
+    add('B-sigchld-worktree', 'B', worktree(launch=ignoring, sigchld=passed('git')), mac=going('git', 'grep'))
     for name, make, tools in (('check', check, ('git', 'grep')), ('exclude', exclude, ('git',)), ('worktree', worktree, ('git',))):
-        add(f'B-sigchld-measure-{name}', 'B', make(launch=ignoring, stub=PROBE_STUB, sigchld=passed('bash', *tools)), setup=ready, mac=unmeasured('bash', 'git', 'grep') if name == 'worktree' else None)
+        add(f'B-sigchld-measure-{name}', 'B', make(launch=ignoring, stub=PROBE_STUB, sigchld=passed('bash', *tools)), setup=ready, mac=going('bash', 'git', 'grep') if name == 'worktree' else None)
+    # Mac の見込み(実測ではない): 旧版が子の本当の終了値を見て、下の行で止まる。Rust も同じ所で止まる。`head-fails` だけは、旧版の
+    # `rev_parse` が失敗を「無い」と読むので、終了 0 のまま `head` が null になる(Linux の旧版は、失敗を 0 と読んで番号を返す)。
+    expected = {
+        'precheck-refused': foretold('check', PRECHECK_TEXT, 126), 'precheck-killed': foretold('check', PRECHECK_TEXT, 126),
+        'diff-tree-fails': foretold('check', 'git diff-tree が失敗した', 110), 'merge-base-fails': foretold('check', 'git merge-base が失敗した', 282),
+        'diff-fails': foretold('check', 'git diff が失敗した', 110), 'grep-fails': foretold('check', '機密除外 ERE が不正', 190),
+        'secret-fails': foretold('exclude', '機密の指定(profile)を読めない', 206), 'ere-fails-after-output': foretold('exclude', '機密の glob を ERE に変えられない', 215),
+        'head-fails': foretold('exclude', result='excluded', exclude_ere=[r'(^|/)\.env($|/)', r'(^|/)\.env\.[^/]*($|/)', r'(^|/)\.dev\.vars($|/)'], exclude_globs=DEFAULT_GLOBS, added_globs=DEFAULT_GLOBS),
+        'commit-missing': foretold('check', 'commit が見つからない', 169)}
     failing = {
         'precheck-refused': (check, dict(stub='echo no >&2\nexit 7\n'), PRECHECK_TEXT, ('git', 'grep'), ()),
         'precheck-killed': (check, dict(stub='kill -KILL $$\n'), PRECHECK_TEXT, ('git', 'grep'), ()),
@@ -249,7 +274,7 @@ def group_b():
     for name, (make, fields, message, old, new) in failing.items():
         ways = {'old': passed(*old)['old'], 'new': passed(*new)['new']}
         fields = {'check': 'differ', 'calls': False, 'rust': refusal(message), **fields}
-        noticed = {'step': {'check': 'same', 'rust': None, 'sigchld': {'old': dict.fromkeys(new, 'ignore'), 'new': ways['new']}}, 'wanted': UNMEASURED}
+        noticed = {'step': {'check': 'same', 'rust': None, 'sigchld': {'old': dict.fromkeys(new, 'ignore'), 'new': ways['new']}}, 'wanted': expected[name]}
         add(f'B-sigchld-{name}', 'B', make(launch=ignoring, sigchld=ways, **fields), setup=lambda w: previous(w), mac=noticed)
     # `bash`・隣のスクリプト・PyYAML が無い配置。旧版は止まり、Rust は、ふつうの配置の旧版と同じ(2026-11-11 23:19・12-25 の決定)。
     def lacking(name):
@@ -923,9 +948,12 @@ def group_i():
         # 今のフォルダが使えない起動。
         i(f'cwd-removed-{name}', make(raw=True, launch=lambda w: {'cwd': str(w.root / 'gone'), 'remove_cwd': True}), setup=both(ready, lambda w: (w.root / 'gone').mkdir()), linux_only='削除した今のフォルダの扱いが、Mac の OS で違う')
         # 権限 0 の作業場所と、権限 0 の親の下: 旧版は進み、Rust は事前検査の子(S3D の部品)が止まる。#593 が直ったら印を外す。
+        # Mac の見込み(実測ではない): Mac の `getcwd` は、今のフォルダか親を読めないと失敗する。旧版が起動する `diff-snapshot.sh` は事前検査の
+        # 途中で止まり、旧版は 126 行の文で終了 1。R4V の `B-launch-unreadable-cwd`・`-parent` が、同じ子の同じ起動で、Mac の実測で止まった。
+        # Rust の子も同じ理由で止まる。子の文はどちらの版も出さないので、両版は全バイト同じになる。包みなしの起動なので、型と行は残らない。
         for label, inner in (('cwd-unreadable', 'closed'), ('cwd-parent-unreadable', 'closed/inner')):
             i(f'{label}-{name}', make(raw=True, check='awaiting', calls=False, rust={**refusal(PRECHECK_TEXT), 'made': ['closed']}, launch=lambda w, p=inner: {'cwd': str(w.root / p), 'chmod': [[str(w.root / 'closed'), 0]]}),
-              setup=both(ready, lambda w, p=inner: (w.root / p).mkdir(parents=True)), mac={'step': {'check': 'same', 'calls': True, 'rust': None}, 'wanted': UNMEASURED})
+              setup=both(ready, lambda w, p=inner: (w.root / p).mkdir(parents=True)), mac={'step': {'check': 'same', 'calls': True, 'rust': None}, 'wanted': foretold(name, PRECHECK_TEXT, made=['closed'])})
         i(f'extra-environment-{name}', make(raw=True, env={'A B': 'x', '日本': '値', 'EMPTY': '', 'GIT_TRACE2': '0'}))
     i('cwd-removed-relative-previous', exclude(raw=True, args=lambda w: {'path': 'previous.json'}, launch=lambda w: {'cwd': str(w.root / 'gone'), 'remove_cwd': True}), setup=both(ready, lambda w: (w.root / 'gone').mkdir()),
       linux_only='削除した今のフォルダの扱いが、Mac の OS で違う')

@@ -142,7 +142,7 @@ pub fn fail_from(message: &str, cause: PyException) -> Failure {
     stop.into()
 }
 
-/// 旧版の `main` が「予期しない失敗」として捕まえる型(983 行)。
+/// 旧版の `main` が「予期しない失敗」として捕まえる型(986 行)。
 fn is_unexpected(error: &PyException) -> bool {
     ["OSError", "ValueError", "KeyError", "IndexError"]
         .iter()
@@ -399,7 +399,7 @@ fn dispatch(guard: &mut Guard<'_>, args: &Args) -> Result<i64> {
     }
 }
 
-/// 旧版の `main` の `except`(979〜986 行)。
+/// 旧版の `main` の `except`(982〜989 行)。
 fn report(guard: &mut Guard<'_>, failure: Failure) -> std::result::Result<i64, PyException> {
     let (stop, original) = match failure {
         Failure::Stop(stop) => ((*stop).clone(), stop.exception()),
@@ -415,7 +415,7 @@ fn report(guard: &mut Guard<'_>, failure: Failure) -> std::result::Result<i64, P
     Ok(stop.code)
 }
 
-/// 旧版 `main`(960 行)の、`--dir` の確かめから後。
+/// 旧版 `main`(961 行)の、`--dir` の確かめから後。
 fn guarded(guard: &mut Guard<'_>, args: &Args) -> std::result::Result<i64, PyException> {
     let dir = args.value("dir");
     let Some(dir) = as_text(&dir) else {
@@ -444,7 +444,7 @@ fn guarded(guard: &mut Guard<'_>, args: &Args) -> std::result::Result<i64, PyExc
     dispatch(guard, args).or_else(|failure| report(guard, failure))
 }
 
-/// 旧版 `main`(960 行)。
+/// 旧版 `main`(961 行)。
 fn main(
     startup: Startup,
     streams: &mut Streams,

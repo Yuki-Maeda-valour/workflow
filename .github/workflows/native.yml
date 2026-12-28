@@ -1,19 +1,8 @@
 {
   "name": "Native",
-  "run-name": "R4M-1 の Mac の先の確かめ ${{ inputs.target }}",
+  "run-name": "R4M-1 の Mac の先の確かめ(arm → intel)",
   "on": {
-    "workflow_dispatch": {
-      "inputs": {
-        "target": {
-          "required": true,
-          "type": "choice",
-          "options": [
-            "intel",
-            "arm"
-          ]
-        }
-      }
-    }
+    "workflow_dispatch": {}
   },
   "concurrency": {
     "group": "r4m-1-mac-probe",
@@ -23,57 +12,7 @@
     "contents": "read"
   },
   "jobs": {
-    "intel": {
-      "if": "${{ inputs.target == 'intel' }}",
-      "runs-on": "macos-15-intel",
-      "timeout-minutes": 75,
-      "steps": [
-        {
-          "name": "ソース SHA を取得",
-          "uses": "actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
-          "with": {
-            "ref": "${{ github.sha }}",
-            "persist-credentials": false
-          }
-        },
-        {
-          "name": "比較用の Python 3.10.11 を用意",
-          "uses": "actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0",
-          "with": {
-            "python-version": "3.10.11"
-          }
-        },
-        {
-          "name": "Rust と比較用の依存を用意",
-          "run": "python3 -B native/ci/build.py prepare --platform 'macos-x86_64'"
-        },
-        {
-          "name": "比較の道具を用意",
-          "run": "python3 -B native/ci/build.py mac-tools --platform macos-x86_64"
-        },
-        {
-          "name": "検査入口をビルド",
-          "run": "cd native && CARGO_TARGET_DIR=\"$RUNNER_TEMP/target\" cargo build --release --locked -p dev-workflow-cli --example integrate_guard_contract"
-        },
-        {
-          "name": "道具の PATH",
-          "if": "${{ !cancelled() }}",
-          "run": "python3 -B -c \"import sys; sys.path.insert(0,'native/ci'); import build, s3d_ci; print('PATH='+s3d_ci.environment(build.workspace())['PATH'])\" >> \"$GITHUB_ENV\""
-        },
-        {
-          "name": "R4M の比較(Mac の一覧)",
-          "if": "${{ !cancelled() }}",
-          "run": "set +e -u\nf=\"$RUNNER_TEMP/target/release/examples/integrate_guard_contract\"\nshasum -a 256 \"$f\"\nfor t in git grep bash; do echo \"道具 $t: $(command -v $t)\"; done\ns=$(date +%s); python3 -u -B native/ci/check_integrate_guard.py --fixture \"$f\" --slowest 25 --part mac; rc=$?\necho \"終了 $rc・$(( $(date +%s) - s )) 秒\"\nexit $rc\n"
-        },
-        {
-          "name": "単体検査",
-          "if": "${{ !cancelled() }}",
-          "run": "cd native && CARGO_TARGET_DIR=\"$RUNNER_TEMP/target\" cargo test --locked -p dev-workflow-core && CARGO_TARGET_DIR=\"$RUNNER_TEMP/target\" cargo test --locked -p dev-workflow-platform integrate_guard && CARGO_TARGET_DIR=\"$RUNNER_TEMP/target\" cargo test --locked -p dev-workflow-cli --example integrate_guard_contract -- --skip environment_guard:: --skip diff_snapshot:: --skip host_check:: --skip subcommand_args::"
-        }
-      ]
-    },
     "arm": {
-      "if": "${{ inputs.target == 'arm' }}",
       "runs-on": "macos-15",
       "timeout-minutes": 75,
       "steps": [
@@ -120,6 +59,56 @@
           "run": "cd native && CARGO_TARGET_DIR=\"$RUNNER_TEMP/target\" cargo test --locked -p dev-workflow-core && CARGO_TARGET_DIR=\"$RUNNER_TEMP/target\" cargo test --locked -p dev-workflow-platform integrate_guard && CARGO_TARGET_DIR=\"$RUNNER_TEMP/target\" cargo test --locked -p dev-workflow-cli --example integrate_guard_contract -- --skip environment_guard:: --skip diff_snapshot:: --skip host_check:: --skip subcommand_args::"
         }
       ]
+    },
+    "intel": {
+      "runs-on": "macos-15-intel",
+      "timeout-minutes": 75,
+      "steps": [
+        {
+          "name": "ソース SHA を取得",
+          "uses": "actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+          "with": {
+            "ref": "${{ github.sha }}",
+            "persist-credentials": false
+          }
+        },
+        {
+          "name": "比較用の Python 3.10.11 を用意",
+          "uses": "actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0",
+          "with": {
+            "python-version": "3.10.11"
+          }
+        },
+        {
+          "name": "Rust と比較用の依存を用意",
+          "run": "python3 -B native/ci/build.py prepare --platform 'macos-x86_64'"
+        },
+        {
+          "name": "比較の道具を用意",
+          "run": "python3 -B native/ci/build.py mac-tools --platform macos-x86_64"
+        },
+        {
+          "name": "検査入口をビルド",
+          "run": "cd native && CARGO_TARGET_DIR=\"$RUNNER_TEMP/target\" cargo build --release --locked -p dev-workflow-cli --example integrate_guard_contract"
+        },
+        {
+          "name": "道具の PATH",
+          "if": "${{ !cancelled() }}",
+          "run": "python3 -B -c \"import sys; sys.path.insert(0,'native/ci'); import build, s3d_ci; print('PATH='+s3d_ci.environment(build.workspace())['PATH'])\" >> \"$GITHUB_ENV\""
+        },
+        {
+          "name": "R4M の比較(Mac の一覧)",
+          "if": "${{ !cancelled() }}",
+          "run": "set +e -u\nf=\"$RUNNER_TEMP/target/release/examples/integrate_guard_contract\"\nshasum -a 256 \"$f\"\nfor t in git grep bash; do echo \"道具 $t: $(command -v $t)\"; done\ns=$(date +%s); python3 -u -B native/ci/check_integrate_guard.py --fixture \"$f\" --slowest 25 --part mac; rc=$?\necho \"終了 $rc・$(( $(date +%s) - s )) 秒\"\nexit $rc\n"
+        },
+        {
+          "name": "単体検査",
+          "if": "${{ !cancelled() }}",
+          "run": "cd native && CARGO_TARGET_DIR=\"$RUNNER_TEMP/target\" cargo test --locked -p dev-workflow-core && CARGO_TARGET_DIR=\"$RUNNER_TEMP/target\" cargo test --locked -p dev-workflow-platform integrate_guard && CARGO_TARGET_DIR=\"$RUNNER_TEMP/target\" cargo test --locked -p dev-workflow-cli --example integrate_guard_contract -- --skip environment_guard:: --skip diff_snapshot:: --skip host_check:: --skip subcommand_args::"
+        }
+      ],
+      "needs": "arm",
+      "if": "${{ !cancelled() }}"
     }
   }
 }

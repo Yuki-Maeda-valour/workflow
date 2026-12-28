@@ -138,7 +138,7 @@ fn run_failure(error: PyException) -> Failure {
     }
 }
 
-/// 旧版 `git_rc`(103 行)。`extra` は安全用のオプションの後に足す引数。
+/// 旧版 `git_rc`(101 行)。`extra` は安全用のオプションの後に足す引数。
 pub fn git_rc<A: AsRef<[u8]>>(
     guard: &mut Guard<'_>,
     extra: &[&str],
@@ -169,7 +169,7 @@ fn command_name<A: AsRef<[u8]>>(args: &[A]) -> String {
     String::from_utf8_lossy(name).into_owned()
 }
 
-/// 旧版 `git`(109 行)。0 でない終了値は失敗。
+/// 旧版 `git`(107 行)。0 でない終了値は失敗。
 pub fn git<A: AsRef<[u8]>>(guard: &mut Guard<'_>, extra: &[&str], args: &[A]) -> Result<Vec<u8>> {
     let seconds = guard.limits.git;
     let (code, out) = git_rc(guard, extra, args, seconds)?;
@@ -219,13 +219,13 @@ pub fn precheck(guard: &mut Guard<'_>) -> Result<()> {
     Ok(())
 }
 
-/// `diff-snapshot.sh --print-exclude-ere --exclude-glob <glob>`(208 行)。
+/// `diff-snapshot.sh --print-exclude-ere --exclude-glob <glob>`(212 行)。
 pub fn print_exclude_ere(guard: &mut Guard<'_>, glob: &[u8]) -> Result<Completed> {
     let args = [&b"--print-exclude-ere"[..], b"--exclude-glob", glob];
     own(guard, DIFF_SNAPSHOT, &args, guard.limits.tool)
 }
 
-/// `secret-profiles.py --cwd <root> [--ref <commit>]`(199 行)。
+/// `secret-profiles.py --cwd <root> [--ref <commit>]`(201〜204 行)。
 pub fn secret_profiles(guard: &mut Guard<'_>, commit: Option<&str>) -> Result<Completed> {
     let root = guard.root.clone();
     let mut args = vec![&b"--cwd"[..], &root];

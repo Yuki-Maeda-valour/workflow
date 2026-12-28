@@ -1429,7 +1429,7 @@ D2(#542)で、製品の登録表へ2つの起動の形を足しました(`run_pr
 | `R4M_CONTRACT_PRECHECK_STUB`・`_ERE_STUB`・`_SECRET_STUB` | 子が、部品の代わりに実行するファイルの絶対パス(後の2つも`R4M_CONTRACT`で始まります) |
 | `R4M_CONTRACT_ARGS=1` | 解析の結果をJSONの1行で出して終わる |
 
-- YAMLの読み取りは、S3Dの`core/src/s3d_profile/`を使います。深い入れ子の数え方を1行直したので、S3D(未配布)の動きも境目の1段で変わります。`loop-state`の動きは変わりません([直し](../docs/design.md#yamlの深い入れ子の1段の差の直し605))。
+- YAMLの読み取りは、S3Dの`core/src/s3d_profile/`を使います。深さの数え方を5か所(`legacy_scanner.rs`の1ファイルだけ)直したので、S3D(未配布)の動きも境目の1段で変わります。`loop-state`の動きは変わりません([直し](../docs/design.md#yamlの深い入れ子の1段の差の直し605))。
 - Rustの単体テストは、`integrate_guard_contract`の63件です(Linux・2026-12-29)。
 
 契約・認めた差・R4M-2へ渡す入口は [設計のR4M-1の節](../docs/design.md#integrate-guardの土台とcheckexcludeworktreer4m-1)、流し方と件数は [testing.md](../docs/testing.md#r4m-1の比較)にあります。

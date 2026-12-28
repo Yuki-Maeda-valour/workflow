@@ -1,4 +1,4 @@
-//! `git` の出力の読み取りと、取り込みの照合(旧版 129〜170・233〜338・496〜497 行)。
+//! `git` の出力の読み取りと、取り込みの照合(旧版 129〜133・162〜169・233〜239・267〜339・496〜497 行)。
 use super::child::{FS_FLAGS, git, git_rc};
 use super::secrets::excluded_paths;
 use super::{Cps, Guard, Result, fail};
@@ -49,7 +49,7 @@ fn records(data: &[u8]) -> Vec<&[u8]> {
     parts
 }
 
-/// 旧版 `rev_parse`(161 行)。無ければ `None`。
+/// 旧版 `rev_parse`(162 行)。無ければ `None`。
 ///
 /// Linux で `SIGCHLD` を無視して起動されたとき、旧版は子の終了値を 0 と読み、無い参照を空の文字列にする。
 /// `MERGE_HEAD` が無いという答えを合格に変えないよう、同じ値にする。
@@ -62,7 +62,7 @@ pub fn rev_parse(guard: &mut Guard<'_>, rev: &str) -> Result<Option<String>> {
     stripped(&out).map(Some)
 }
 
-/// 旧版 `commit_exists`(166 行)。
+/// 旧版 `commit_exists`(167 行)。
 pub fn commit_exists(guard: &mut Guard<'_>, oid: &str) -> Result<()> {
     if rev_parse(guard, &format!("{oid}^{{commit}}"))?.as_deref() != Some(oid) {
         return Err(fail("commit が見つからない"));
@@ -229,7 +229,7 @@ fn plain_edits(rows: [&RawRow; 3]) -> Result<bool> {
     Ok(true)
 }
 
-/// 旧版 `verify_integration`(312 行)。一致すれば `None`、違えば違うパス(空もある)。
+/// 旧版 `verify_integration`(311 行)。一致すれば `None`、違えば違うパス(空もある)。
 ///
 /// `parents` は、`target` の親が `work`・`base` の順の 2 つかも確かめるか。
 pub fn verify_integration(

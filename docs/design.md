@@ -2472,7 +2472,7 @@ APIは [native/README.md](../native/README.md#implement-guardのconfig-checkとc
   - 起動しない道具の失敗の診断は、基準の版の英語の文面(`LC_ALL=C`)をRustが作る。文面は`cli/src/commands/diff_snapshot/tools.rs`と固定表`strerror_table.rs`が持つ。
   - 旧版604行のhelperの場所の解決(`dirname`)は行わない。出典は2026-11-12 00:00の#472への回答(「helperの場所は求めない」)である。
 - profileは`python3`・`PyYAML`・helperを使わない。`core/src/s3d_profile/`が用途別のYAML受理と、旧Pythonの呼出段数に合わせた再帰条件を持つ。
-  - R4M-1(#605)で、平らな値の後の改行を読む所の深さの数え方を、旧版に合わせた([直し](#yamlの深い入れ子の1段の差の直し605))。境目の1段で、Rustも拒否するようになった。
+  - R4M-1(#605)で、深さの数え方の5か所を、旧版に合わせた([直し](#yamlの深い入れ子の1段の差の直し605))。境目の1段で、Rustも拒否するようになった。
   - 既定・現在・refの順の和集合、初出順の重複除去、NUL区切りの確認値は旧版と同じである。
   - `core/src/s3d_profile/codec.rs`は厳密なUTF-8の検査と、孤立surrogateの符号化の失敗位置だけを持つ。codecの表は置かない。
 - 機密本文は、Gitが比較のために内部で読むことだけを旧版どおり許す(2026-11-11の利用者決定A)。
@@ -4667,11 +4667,13 @@ flowchart TD
 |---|---|---|
 | 1〜85・920〜993 | 定数・失敗の型・出力・`main` | `mod.rs`(引数の表は`args.rs`) |
 | 88〜111・121〜126 | 子の起動・事前検査 | `child.rs` |
-| 129〜170・233〜248(`tree_entries`)・267〜338・496〜497 | `git`の出力の読み取り・取り込みの照合 | `readers.rs`・`mod.rs` |
-| 174〜230 | 除外の判定・glob(パスの型)からERE(`grep`の正規表現)への変換・除外の列 | `secrets.rs` |
+| 129〜169・233〜239(`tree_entries`)・267〜339・496〜497 | `git`の出力の読み取り・取り込みの照合 | `readers.rs`・`mod.rs` |
+| 174〜228 | 除外の判定・glob(パスの型)からERE(`grep`の正規表現)への変換・除外の列 | `secrets.rs` |
 | 344〜477 | 作業ツリーとJSONの読み取り・中身の照合 | `files.rs`(番号の計算は`sha1.rs`) |
-| 828〜916 | 3コマンドの本体 | `check.rs`・`exclude.rs`・`worktree.rs` |
+| 828〜915 | 3コマンドの本体 | `check.rs`・`exclude.rs`・`worktree.rs` |
 | 旧`secret-profiles.py` | 機密指定の部品 | `../secret_profiles/` |
+
+`secret_profiles/process.rs`の`docstrings_removed`・起動と終わり方の処理と、`integrate_guard/child.rs`の`Executable`は、既存の部品を変えずに新しく書いた。`review_guard/`の部品とほぼ同じ処理なので、同じ関数のコピーを1つにまとめる[Issue #582](https://github.com/Yuki-Maeda-valour/workflow/issues/582)の対象に入る。
 
 #### 契約の要点(R4M-1)
 
@@ -4710,13 +4712,24 @@ flowchart TD
 
 #### YAMLの深い入れ子の1段の差の直し(#605)
 
-`project-profile.yml`に約490段の入れ子があるとき、境目の1段だけ、旧版は拒否し、Rustは成功にしていた。R4M-1の中で直した(2026-12-29の管理担当の決定)。
+`project-profile.yml`に約490段の入れ子があるとき、境目の1段だけ、旧版は拒否し、Rustは成功にしていた。R4M-1の中で直した。管理担当の決定は2026-12-29の2回で、1回目は1か所、2回目は残りの4か所を許した。
 
-- 原因: 平らな値(引用符の無い値)の後の改行を読む所で、呼び出しの深さを1段浅く数えていた。旧版(PyYAML 6.0.3)の数え方に合わせた。
-- 直した所: `native/crates/core/src/s3d_profile/legacy_scanner.rs`の1行。
+- 原因: Rustの深さの数え方が、旧版(PyYAML 6.0.3)の呼び出しの重なりより浅かった。
+- 直した所: 下の表の、数え方の5か所。ファイルは`native/crates/core/src/s3d_profile/legacy_scanner.rs`の1つだけで、`legacy_parser.rs`と`parser_budget.rs`は変えていない。
+
+| 場所 | 前 → 後 | 旧版の呼び出しの重なり(括弧は、数え始めの関数からの段) |
+|---|---|---|
+| 引用符の無い値の後の改行 | +3 → +4 | `scan_plain` → `scan_plain_spaces`(1)→ `scan_line_break`(2)→ `prefix`(3)→ `len`(4) |
+| 引用符の文字列の中の、2 つ目以降の改行 | +4 → +5 | `scan_flow_scalar` → `scan_flow_scalar_spaces`(1)→ `scan_flow_scalar_breaks`(2)→ `scan_line_break`(3)→ `prefix`(4)→ `len`(5)。1 つ目の改行は `scan_flow_scalar_breaks` を通らないので +4 のまま |
+| `\|` と `>` の文字列 | +3 → +4 | `scan_block_scalar` → `scan_block_scalar_ignored_line`(1)→ `scan_line_break`(2)→ `prefix`(3)→ `len`(4)。改行が無くても、`scan_block_scalar_indentation`(1)→ `get_mark`(2)→ 型の呼び出し(3)→ `Mark.__init__`(4)で同じ |
+| `%` を含むタグ | +5 → +7 | `fetch_more_tokens` → `fetch_tag`(1)→ `scan_tag`(2)→ `scan_tag_uri`(3)→ `scan_uri_escapes`(4)→ `get_mark`(5)→ 型の呼び出し(6)→ `Mark.__init__`(7) |
+| 後で key になりうる項目が残っているとき | +1 → +2 | `need_more_tokens` → `stale_possible_simple_keys`(1)→ 行番号の比較(2)。項目が無ければ比較をしないので +1 のまま |
+
 - 動きが変わる物: R4M-1の入口と、**S3D(`diff-snapshot.sh`の移植。未配布)**。
-- 動きが変わらない物: 配布済みの`loop-state`。34の形・424点で、直す前と後の出力と終了値が同じだった。
-- 再発を見つける物: `core`の単体テスト1件(11の形)と、比較の群K(35の形・6つの入口・422件)。1段浅くする誤りと深くする誤りの両方が落ちる。
+- 動きが変わらない物: 配布済みの`loop-state`。52の形・640点で、直す前と後の出力と終了値が同じだった。
+- 再発を見つける物: `core`の単体テスト5本(原因ごとに1本)と、比較の群K(42の形・6つの入口・506件)。
+- 違いの数: 境目の広い測定1,888件で、直す前は148件、直した後は0件。乱数で混ぜた3,377件でも0件だった。
+- 終わりの線: 「旧版が拒否してRustが成功」がまた見つかったら、1段ずつ直さずに、管理担当へ質問する。
 - 直した版の確かめは [testing.md](testing.md#yamlの直しの確かめr4m-1) にある。
 
 #### 決定の当て方(R4M-1)
@@ -4746,13 +4759,13 @@ flowchart TD
 |---|---|---|
 | 道具か隣のスクリプトが無い配置で、旧版は止まり、Rustは成功する | 7件(`B-layout-no-bash-*`・`-no-snapshot-script-*`・`-no-secret-script-exclude`) | 上の「外部の道具」 |
 | PyYAMLが無い環境で、旧版は止まり、Rustは成功する | 3件(`B-layout-no-yaml-exclude`・`F-no-yaml`・`F-no-yaml-of-ref`) | 上の「PyYAML」 |
-| 実行中に実行物が消えた・変わったとき、旧版は成功し、Rustは止まる | 24件(`B-exe-*`) | R4Vの決定(2026-12-27)と同じ。Rustが厳しい側 |
+| 実行中に実行物が消えた・変わったとき、旧版は成功し、Rustは止まる | 28件(`B-exe-*`) | R4Vの決定(2026-12-27)と同じ。Rustが厳しい側 |
 | `SIGCHLD`を無視した起動で子が失敗したとき、旧版は進み、Rustは止まる | 7件(`B-sigchld-*`) | R4Vの決定(2026-12-27)と同じ。旧版は失敗を見落とす |
 | 権限0の作業場所か、権限0の親の下から起動したとき、旧版は成功し、Rustは止まる | 6件(`I-cwd-unreadable-*`・`I-cwd-parent-unreadable-*`) | 2026-12-29の管理担当の決定。原因はS3Dの部品である。[Issue #593](https://github.com/Yuki-Maeda-valour/workflow/issues/593)で直ったら、ふつうの比べへ戻す |
 
 - 旧版が拒否してRustが成功する件は、上の10件のほかに0件であることを、比較器が確かめる。
 - Linuxで`SIGCHLD`を無視して起動した`worktree`は、両版とも`途中の merge が残っている`で必ず止まる。差は無い。
-- Macの期待が決まっていない件が18件ある([未実施の表](testing.md#r4m-1のmac))。
+- Macで流す前に見込みを固定した件が18件ある(Macでは未確認)。違えば不合格になるので、理由を調べ、合格するまでPRを開かない([18件と進め方](testing.md#r4m-1のmac))。
 
 #### R4M-2へ渡す入口
 

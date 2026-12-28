@@ -34,7 +34,7 @@ fn open_parent(guard: &mut Guard<'_>, parts: &[&[u32]]) -> Result<OwnedFd> {
     Ok(fd)
 }
 
-/// 読む間に変わらないことを確かめる値(旧版 `identity`〈360 行〉)。
+/// 読む間に変わらないことを確かめる値(旧版 `identity`〈359 行〉)。
 fn identity(stat: &os::Stat) -> (u64, u64, u32, i64, i128, i128) {
     (
         stat.dev,
@@ -59,7 +59,7 @@ pub enum Entry {
     },
 }
 
-/// 旧版 `read_entry`(364 行)。リンクをたどらず、変換もしない。
+/// 旧版 `read_entry`(363 行)。リンクをたどらず、変換もしない。
 pub fn read_entry(guard: &mut Guard<'_>, rel: &[u32]) -> Result<Entry> {
     let parts: Vec<&[u32]> = rel.split(|&code| code == 0x2f).collect();
     let parent = match open_parent(guard, &parts) {
@@ -264,7 +264,7 @@ fn json_bytes(
     Ok(data)
 }
 
-/// 旧版 `str_list`(446 行)。
+/// 旧版 `str_list`(452 行)。
 pub fn str_list(value: &PyDict, key: &str, label: &str) -> Result<Vec<Cps>> {
     let items = value.get_str(key).and_then(PyValue::as_list);
     items
@@ -287,7 +287,7 @@ fn blob_id(algorithm: &str, data: &[u8]) -> String {
     sha_hex(&[header.as_bytes(), data].concat())
 }
 
-/// 旧版 `content_mismatches`(453 行)。作業ツリーのバイト列と HEAD の blob を、git の filter を通さずに比べる。
+/// 旧版 `content_mismatches`(459 行)。作業ツリーのバイト列と HEAD の blob を、git の filter を通さずに比べる。
 /// 機密のパス・`skip`・gitlink は開かない。
 pub fn content_mismatches(
     guard: &mut Guard<'_>,
