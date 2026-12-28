@@ -63,8 +63,10 @@ def good_pair(world):
             record(1, 'git', [b'git', b'-C', base + b'/repo', b'rev-parse', b'--show-toplevel']),
             record(2, 'git', [b'git', b'-C', os.fsencode(state) + b'/.work/config-parse', b'config', b'--file',
                               base + b'/repo/.git/config', b'--no-includes', b'--null', b'--get', b'core.k'],
-                   fds={1: {'kind': 'fifo', 'flags': 0o100001, 'pos': None,
-                            'target': os.fsencode(state) + b'/.work/config-stream-1-%d' % pid}}),
+                   # 旧版は普通のパイプ、Rust は名前つきパイプ(#596)
+                   fds={1: {'kind': 'fifo', 'flags': 1, 'pos': None, 'target': b'pipe:[1]'} if state == state_old else
+                        {'kind': 'fifo', 'flags': 0o100001, 'pos': None,
+                         'target': os.fsencode(state) + b'/.work/config-stream-1-%d' % pid}}),
             record(3, 'cp', [b'cp', b'-a', b'--', b'./u1', os.fsencode(state) + b'/files/u1'],
                    fds={3: {'kind': 'file', 'flags': 0o100000, 'pos': 3, 'target': os.fsencode(state) + b'/.work/untracked.z'}}),
         ]
@@ -115,6 +117,10 @@ class CompareTests(unittest.TestCase):
             '起動の環境': lambda r: r.records[0]['env'].append(b'X=1'),
             '起動の fd の位置': lambda r: r.records[2]['fds'][3].__setitem__('pos', 4),
             '起動の fd の flags': lambda r: r.records[2]['fds'][3].__setitem__('flags', 0o100002),
+            'git の出力先の種類': lambda r: r.records[1]['fds'][1].__setitem__('kind', 'file'),
+            'git の出力先の開き方': lambda r: r.records[1]['fds'][1].__setitem__('flags', 0o102001),
+            'git の出力先がほかの名前つきパイプ': lambda r: r.records[1]['fds'][1].__setitem__('target', b'/elsewhere/fifo'),
+            'git の出力のほかの fd が名前つきパイプ': lambda r: r.records[1]['fds'].__setitem__(2, dict(r.records[1]['fds'][1])),
             '起動の止め': lambda r: r.records[0].__setitem__('sigblk', (10,)),
             '起動の無視': lambda r: r.records[0].__setitem__('sigign', (2,)),
             '起動の umask': lambda r: r.records[0].__setitem__('umask', 0o22),
@@ -859,6 +865,45 @@ class MutationJudgeTests(unittest.TestCase):
                     module, _, function = test.rpartition('::')
                     self.assertEqual(module, 'implement_guard::take_tests')
                     self.assertIn(f'fn {function}(', source)
+
+
+class UnwritableTests(unittest.TestCase):
+    NAME = 'guard-<n>/.work/config-stream-1-<pid>'
+
+    def judge(self, old, new, **changed):
+        base = {'rc': 1, 'out': b''}
+        return C.UNWRITABLE.judge_point({**base, 'files': old}, {**base, 'files': new, **changed})
+
+    def test_only_the_kind_of_the_stream_is_aligned(self):
+        fifo = {self.NAME: ('fifo', 0o600, b'')}
+        for data in (b'', b'12\n'):
+            self.assertEqual(self.judge({self.NAME: ('file', 0o600, data)}, fifo), (1, {}, []))
+        # 権限が違う・種類が逆・名前が違う物は、そろえない
+        self.assertEqual(self.judge({self.NAME: ('file', 0o644, b'')}, fifo)[:2], (0, {self.NAME: ['file', 'fifo']}))
+        self.assertEqual(self.judge(fifo, {self.NAME: ('file', 0o600, b'')})[:2], (0, {self.NAME: ['fifo', 'file']}))
+        for name in (self.NAME + '-over', self.NAME + '-rc', 'guard-<n>/.work/config-keys.z'):
+            self.assertEqual(self.judge({name: ('file', 0o600, b'')}, {name: ('fifo', 0o600, b'')})[0], 0)
+
+    def test_settings_left_in_the_stream_are_a_problem(self):
+        aligned, _, problems = self.judge({self.NAME: ('file', 0o600, b'core.bare\n')}, {self.NAME: ('fifo', 0o600, b'')})
+        self.assertEqual((aligned, len(problems)), (0, 1))
+
+    def test_result_difference_is_a_problem(self):
+        self.assertEqual(len(self.judge({}, {}, rc=0)[2]), 1)
+        self.assertEqual(len(self.judge({}, {}, out=b'x')[2]), 1)
+
+    def test_fixed_table_rejects_a_missing_or_changed_point(self):
+        want = json.loads((C.FIXTURES / 'unwritable.json').read_text())['subs']
+        self.assertEqual({s: sum(p['stream'] > 0 for p in v['points']) for s, v in want.items()},
+                         {'take': 7, 'config-check': 4, 'compare': 4})
+        for sub, table in want.items():
+            self.assertEqual(C.UNWRITABLE.judge_fixed(sub, table, table), [])
+            less = copy.deepcopy(table)
+            less['points'].pop()
+            changed = copy.deepcopy(table)
+            changed['points'][-1]['rest']['x'] = ['file', None]
+            for got in (less, changed, {**table, 'gits': [1, 1]}):
+                self.assertEqual(len(C.UNWRITABLE.judge_fixed(sub, got, table)), 1)
 
 
 class ObserverTests(unittest.TestCase):

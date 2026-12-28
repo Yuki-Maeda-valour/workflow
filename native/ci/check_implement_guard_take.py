@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""S3I-B専用比較。旧版 implement-guard.sh(sha256 b958cc12…)の take を変えず、同じ配置・同じ argv・同じ環境で、
+"""S3I-B専用比較。旧版 implement-guard.sh(sha256 42f34a93…)の take を変えず、同じ配置・同じ argv・同じ環境で、
 検査専用入口 implement_guard_contract の take と比べる。
 
 - 起動は S3I-A の比較器の launch(C の起動器。環境は並びのまま渡す)。git と cp は観測器
@@ -45,9 +45,9 @@ DIAG_GIT = SCRIPTS / 'diagnostic-git.py'
 FIXTURES = HERE / 'implement_guard_take_fixtures'
 sys.path.insert(0, str(ROOT / 'scripts'))
 import support_proc  # noqa: E402  共通の補助(止め方・生死の確かめ。#532 と同じ名前と形)
-OLD_SHA256 = 'b958cc12b60c26364d3eff11d9f31a98b532363d9556221f7e58b8d2a50a6981'
+OLD_SHA256 = '42f34a93deebac59b6a6d36fb7a88b5ee408cc24fbf101da93acdd65dcaebf1a'
 HELPER_SHA256 = '0f33bf55b247ec289acb935db0c24061617deebd6b6e6dc70c52738bfdf97a90'
-SELFTEST_SHA256 = '146862a956b7ef2d4648cc854e08747b521467d51e45cd7151b0019a2112bdef'
+SELFTEST_SHA256 = '5205d07f344cb7512d67078d83f8a97fadf7d8f66b5bbd09bc81420520dcb586'
 SYSTEM = 'linux' if sys.platform.startswith('linux') else 'darwin' if sys.platform == 'darwin' else 'other'
 LINUX = SYSTEM == 'linux'
 FIXTURE = None
@@ -65,6 +65,7 @@ def load(path, name):
 
 A = load(HERE / 'check_implement_guard.py', 'check_implement_guard_s3ia')
 OBS = load(HERE / 'implement_guard_take_observer.py', 'implement_guard_take_observer')
+UNWRITABLE = load(HERE / 'implement_guard_unwritable.py', 'implement_guard_unwritable')
 hang_report = load(HERE / 'hang_report.py', 'hang_report')
 
 
@@ -529,6 +530,7 @@ def run_ids(run):
             out.append((b'%d:%d' % (info.st_dev, info.st_ino), b'<mark-id>'))
     return out
 STREAM = re.compile(rb'(config-stream-\d+-)(\d+)')
+STREAM_PIPE = re.compile(rb'/config-stream-\d+-<pid>$')
 EPOCH = re.compile(rb'^(EPOCHSECONDS|EPOCHREALTIME)=(.*)$')
 
 
@@ -619,6 +621,10 @@ def normalize_launches(records, run, world):
             env.append(norm(e))
         fds = {k: (v['kind'], v['flags'], v['pos'], norm(v['target'] or b''))
                for k, v in sorted(r['fds'].items())}
+        # 旧版は git の出力を普通のパイプで、Rust は名前つきパイプで受ける(#596)。fd 1 の、パイプの名前と、名前で開くと
+        # 付く O_LARGEFILE だけをそろえる。種類・ほかの開き方・位置は比べる。
+        if 1 in fds and fds[1][0] == 'fifo' and STREAM_PIPE.search(fds[1][3]):
+            fds[1] = ('fifo', fds[1][1] & ~0o100000, fds[1][2], b'pipe')
         out.append({'tool': r['tool'], 'argv': argv, 'env': sorted(env), 'cwd': norm(r.get('cwd') or b''),
                     'fds': fds, 'sigblk': r['sigblk'], 'sigign': r['sigign'], 'umask': r['umask'],
                     'exe': norm(r.get('exe') or b'')})
@@ -2435,6 +2441,10 @@ def main(argv=None):
                 outcome = Outcome(kind='self')
                 run_launch_set(root, outcome)
                 results['起動するもの'] = outcome
+            if scope == 'full' and not args.case and (not args.group or '書けない' in args.group):
+                outcome = Outcome()
+                UNWRITABLE.run(sys.modules[__name__], root, outcome, FIXTURES / 'unwritable.json')
+                results['書けない'] = outcome
             if scope == 'full' and not args.skip_selftest and (not args.group or '旧 selftest' in args.group):
                 # 旧 selftest の 2 通りの流しは、確かめの行を見る(旧版と比べた件数に数えない)
                 outcome = Outcome(kind='self')

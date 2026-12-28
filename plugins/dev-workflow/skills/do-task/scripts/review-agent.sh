@@ -975,7 +975,7 @@ fi
 NORM_OUT="$TMP_DIR/normalized.json"
 
 normalize_with_python() {
-  python3 - "$RAW_OUT" "$TMP_DIR/raw_verdict.txt" >"$NORM_OUT" <<'PY'
+  python3 -I -B - "$RAW_OUT" "$TMP_DIR/raw_verdict.txt" >"$NORM_OUT" <<'PY'
 import json, re, sys
 
 ENVELOPE_KEYS = ("result", "response", "output", "text", "content", "message", "stdout")
@@ -1173,7 +1173,7 @@ fi
 norm_shape_ok() {
   [ -s "$NORM_OUT" ] || return 1
   if command -v python3 >/dev/null 2>&1; then
-    python3 -c 'import json,sys
+    python3 -I -B -c 'import json,sys
 d = json.load(open(sys.argv[1], encoding="utf-8"))
 sys.exit(0 if isinstance(d, dict) and isinstance(d.get("verdict"), str) and isinstance(d.get("issues"), list) else 1)' "$NORM_OUT" 2>/dev/null
   else
