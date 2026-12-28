@@ -1,6 +1,7 @@
 //! Python の値(bool・任意精度の int・float・str・bytes・list・dict・None)と等しさ。
 use super::error::PyException;
 use dev_workflow_core::loop_state::CodepointString;
+use std::borrow::Cow;
 use std::collections::HashMap;
 
 /// 任意精度の整数。10 進の数字列で持つので、桁数の上限(`PYTHONINTMAXSTRDIGITS`)も扱える。
@@ -149,26 +150,41 @@ pub enum PyValue {
     Dict(PyDict),
 }
 
+/// 索引の鍵。探すだけのときは、値を借りて作る(文字列の鍵で確保しない)。
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
-enum HashKey {
+enum HashKey<'a> {
     None,
-    Int(bool, String),
+    Int(bool, Cow<'a, str>),
     FloatBits(u64),
-    Str(Vec<u32>),
-    Bytes(Vec<u8>),
+    Str(Cow<'a, [u32]>),
+    Bytes(Cow<'a, [u8]>),
 }
 
-fn hash_key(value: &PyValue) -> Result<HashKey, PyException> {
+impl HashKey<'_> {
+    fn into_owned(self) -> HashKey<'static> {
+        match self {
+            HashKey::None => HashKey::None,
+            HashKey::Int(negative, digits) => {
+                HashKey::Int(negative, Cow::Owned(digits.into_owned()))
+            }
+            HashKey::FloatBits(bits) => HashKey::FloatBits(bits),
+            HashKey::Str(text) => HashKey::Str(Cow::Owned(text.into_owned())),
+            HashKey::Bytes(data) => HashKey::Bytes(Cow::Owned(data.into_owned())),
+        }
+    }
+}
+
+fn hash_key(value: &PyValue) -> Result<HashKey<'_>, PyException> {
     Ok(match value {
         PyValue::None => HashKey::None,
-        PyValue::Bool(b) => HashKey::Int(false, if *b { "1" } else { "0" }.to_owned()),
-        PyValue::Int(i) => HashKey::Int(i.negative, i.digits.clone()),
+        PyValue::Bool(b) => HashKey::Int(false, Cow::Borrowed(if *b { "1" } else { "0" })),
+        PyValue::Int(i) => HashKey::Int(i.negative, Cow::Borrowed(&i.digits)),
         PyValue::Float(f) => match integral_decimal(*f) {
-            Some((negative, digits)) => HashKey::Int(negative, digits),
+            Some((negative, digits)) => HashKey::Int(negative, Cow::Owned(digits)),
             None => HashKey::FloatBits(f.to_bits()),
         },
-        PyValue::Str(s) => HashKey::Str(s.as_codepoints().to_vec()),
-        PyValue::Bytes(b) => HashKey::Bytes(b.clone()),
+        PyValue::Str(s) => HashKey::Str(Cow::Borrowed(s.as_codepoints())),
+        PyValue::Bytes(b) => HashKey::Bytes(Cow::Borrowed(b)),
         PyValue::List(_) => return Err(unhashable("list")),
         PyValue::Dict(_) => return Err(unhashable("dict")),
     })
@@ -178,11 +194,21 @@ fn unhashable(name: &str) -> PyException {
     PyException::type_error(&format!("unhashable type: '{name}'"))
 }
 
+/// 索引を作らずに、先頭から順に探す項目の数の上限。
+const SCANNED_ENTRIES: usize = 8;
+
+/// キーから項目の位置を引く索引。索引の無い小さい辞書を小さく保つため、`PyDict` の中には置き場だけを持つ。
+#[derive(Clone, Debug, Default)]
+struct Index {
+    positions: HashMap<HashKey<'static>, usize>,
+}
+
 /// 挿入順を保つ辞書。同じキー(`1 == 1.0 == True`)への代入は、最初の位置とキーを保つ。
 #[derive(Clone, Debug, Default)]
 pub struct PyDict {
     entries: Vec<(PyValue, PyValue)>,
-    index: HashMap<HashKey, usize>,
+    /// 項目が `SCANNED_ENTRIES` 個を超えたときだけ作る(小さい辞書を多く作っても遅くしない)。
+    index: Option<Box<Index>>,
 }
 
 impl PyDict {
@@ -200,14 +226,41 @@ impl PyDict {
 
     pub fn insert(&mut self, key: PyValue, value: PyValue) -> Result<(), PyException> {
         let hash = hash_key(&key)?;
-        match self.index.get(&hash) {
-            Some(&position) => self.entries[position].1 = value,
-            None => {
-                self.index.insert(hash, self.entries.len());
-                self.entries.push((key, value));
+        if let Some(position) = self.position(&hash) {
+            self.entries[position].1 = value;
+            return Ok(());
+        }
+        if let Some(index) = &mut self.index {
+            index
+                .positions
+                .insert(hash.into_owned(), self.entries.len());
+        }
+        if self.entries.is_empty() {
+            self.entries.reserve_exact(1);
+        }
+        self.entries.push((key, value));
+        if self.index.is_none() && self.entries.len() > SCANNED_ENTRIES {
+            let mut index = Index::default();
+            for (position, (key, _)) in self.entries.iter().enumerate() {
+                index
+                    .positions
+                    .insert(hash_key(key)?.into_owned(), position);
             }
+            self.index = Some(Box::new(index));
         }
         Ok(())
+    }
+
+    /// 同じキーの項目の位置。
+    fn position(&self, hash: &HashKey<'_>) -> Option<usize> {
+        match &self.index {
+            Some(index) => index.positions.get(hash).copied(),
+            // 項目のキーは、入れるときに hash できることを確かめてある。
+            None => self
+                .entries
+                .iter()
+                .position(|(key, _)| hash_key(key).is_ok_and(|key| key == *hash)),
+        }
     }
 
     pub fn insert_str(&mut self, key: &str, value: PyValue) {
@@ -218,13 +271,25 @@ impl PyDict {
     pub fn get(&self, key: &PyValue) -> Result<Option<&PyValue>, PyException> {
         let hash = hash_key(key)?;
         Ok(self
-            .index
-            .get(&hash)
-            .map(|&position| &self.entries[position].1))
+            .position(&hash)
+            .map(|position| &self.entries[position].1))
     }
 
     pub fn get_str(&self, key: &str) -> Option<&PyValue> {
-        self.get(&PyValue::from(key)).ok().flatten()
+        if self.index.is_some() {
+            return self.get(&PyValue::from(key)).ok().flatten();
+        }
+        self.entries
+            .iter()
+            .find(|(name, _)| {
+                name.as_str().is_some_and(|name| {
+                    name.as_codepoints()
+                        .iter()
+                        .copied()
+                        .eq(key.chars().map(u32::from))
+                })
+            })
+            .map(|(_, value)| value)
     }
 
     pub fn contains_str(&self, key: &str) -> bool {
@@ -449,6 +514,83 @@ mod tests {
             .insert(PyValue::Float(1.0), PyValue::from("d"))
             .unwrap();
         assert!(PyValue::Dict(dict).py_eq(&PyValue::Dict(other)));
+    }
+
+    /// 索引を作らない 8 個までと、作る 9 個からで、キーの扱いは同じ。
+    #[test]
+    fn dict_keys_behave_the_same_with_and_without_the_index() {
+        for count in [1, 7, 8, 9, 10, 40] {
+            let mut dict = PyDict::new();
+            for n in 0..count {
+                dict.insert_str(&format!("鍵{n}"), PyValue::from(n));
+                assert_eq!(dict.index.is_some(), n >= 8, "{n}");
+            }
+            // 重複したキーは、位置とキーを保ち、値だけが替わる。
+            for n in 0..count {
+                dict.insert_str(&format!("鍵{n}"), PyValue::from(n + 100));
+            }
+            assert_eq!(dict.len(), count as usize);
+            assert_eq!(dict.index.is_some(), count > 8);
+            for (n, (key, value)) in (0..).zip(dict.iter()) {
+                let name = format!("鍵{n}");
+                assert!(key.py_eq(&PyValue::from(name.as_str())));
+                assert!(value.py_eq(&PyValue::from(n + 100)));
+                assert!(dict.get_str(&name).unwrap().py_eq(value));
+                assert!(dict.get(key).unwrap().unwrap().py_eq(value));
+            }
+            // 前や後ろだけが同じ名前は、別のキー。
+            for name in ["", "鍵", "鍵00", "x鍵0"] {
+                assert!(!dict.contains_str(name), "{name}");
+            }
+            let unhashable = PyValue::List(vec![]);
+            assert!(dict.get(&unhashable).is_err());
+            assert!(dict.insert(unhashable, PyValue::None).is_err());
+            assert_eq!(dict.len(), count as usize);
+        }
+        assert!(PyDict::new().get(&PyValue::Dict(PyDict::new())).is_err());
+    }
+
+    /// 整数・真偽値・小数の等しいキーと、NaN・None・文字列・バイト列のキー。
+    #[test]
+    fn equal_numbers_are_one_key_with_and_without_the_index() {
+        for fill in [0, 5, 6, 7, 8, 30] {
+            let mut dict = PyDict::new();
+            for n in 0..fill {
+                dict.insert(PyValue::from(n + 1000), PyValue::None).unwrap();
+            }
+            let one = [PyValue::Float(1.0), int("1"), PyValue::Bool(true)];
+            let zero = [int("0"), PyValue::Float(-0.0), PyValue::Bool(false)];
+            for (n, key) in (0..).zip(one.iter().chain(&zero)) {
+                dict.insert(key.clone(), PyValue::from(n)).unwrap();
+            }
+            let base = fill as usize;
+            assert_eq!(dict.len(), base + 2);
+            let keys: Vec<&PyValue> = dict.keys().skip(base).collect();
+            assert!(matches!(keys[..], [PyValue::Float(_), PyValue::Int(_)]));
+            for (keys, value) in [(&one, 2), (&zero, 5)] {
+                for key in keys {
+                    let found = dict.get(key).unwrap().unwrap();
+                    assert!(found.py_eq(&PyValue::from(value)));
+                }
+            }
+            for key in [
+                PyValue::None,
+                PyValue::from("1"),
+                PyValue::Bytes(b"1".to_vec()),
+                PyValue::Float(1.5),
+                PyValue::Float(f64::NAN),
+                int("-1"),
+                int("100000000000000000000"),
+            ] {
+                assert!(dict.get(&key).unwrap().is_none(), "{key:?}");
+                dict.insert(key.clone(), PyValue::from("new")).unwrap();
+                assert!(dict.get(&key).unwrap().is_some(), "{key:?}");
+            }
+            assert_eq!(dict.len(), base + 9);
+            let big = dict.get(&PyValue::Float(1e20)).unwrap().unwrap();
+            assert!(big.py_eq(&PyValue::from("new")));
+            assert!(!dict.contains_str("new"));
+        }
     }
 
     #[test]

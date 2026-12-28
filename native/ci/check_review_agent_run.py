@@ -1195,6 +1195,14 @@ def group_locale():
         add(f'{UNEXPECTED}[{name}]', acts=does(f'rm {TMP}/raw.txt'), env={**env, 'PATH': run.ROAD_2}, code=20, **BARE)
         add(f'最後のcatの失敗[{name}]', stop=('out-cat', None), swap=lambda root: os.unlink(tmp_of(root) / 'normalized.json'), env=env,
             acts=says(pack(APPROVED)), code=20)
+    # 行頭の全角空白の後ろに囲みの印がある形。mawk の旧版は囲みと見なさず、python3 の旧版と同じ判定になる(gawk の旧版だけが違う。設計の「認めた差」)。
+    plain, asked = json.dumps(APPROVED, ensure_ascii=False, separators=(',', ':')), json.dumps(CHANGES, ensure_ascii=False, separators=(',', ':'))
+    fences = {'始まりの行がJSONの全部': f'はい\n\u3000```{plain}\n```\n', '始まりの行の後に別の判定': f'はい\n\u3000```{plain}\n```\n{asked}\n',
+              '終わりの行の後に別の判定': f'```json\n無し\n\u3000```{plain}\n{asked}\n'}
+    for name in ('C.UTF-8', 'ja_JP.UTF-8'):
+        for label, text in fences.items():
+            for tail, kw in (('python3', {}), ('jq', JQ)):
+                add(f'全角空白の囲み-{label}-{tail}[{name}]', acts=says(text.encode()), env={**settings[name], **({'PATH': run.ROAD_2} if kw else {})}, code=0, **kw)
     return cases
 
 
