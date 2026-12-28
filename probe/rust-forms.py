@@ -29,16 +29,18 @@ try:
                 if p.poll() is not None or time.monotonic() > deadline: raise SystemExit('待ちに入らない')
                 time.sleep(0.002)
             time.sleep(m.SIGNAL_DELAY)
-            os.killpg(p.pid, signal.SIGINT)
+            m.support_proc.signal_group(p.pid, signal.SIGINT, reap=p.poll)
             due = time.perf_counter() + gap / 1000
             while time.perf_counter() < due: pass
-            try: os.killpg(p.pid, signal.SIGINT)
-            except ProcessLookupError: pass
+            late = p.poll() is not None  # 2 回目の前に終わっていた回。送っても標準エラーは変わらないので送らない
+            if not late:
+                try: m.support_proc.signal_group(p.pid, signal.SIGINT, reap=p.poll)  # Mac は終わった群へ EPERM を返す
+                except ProcessLookupError: late = True
             stdout, stderr = p.communicate(timeout=60)
             left = m.support_proc.cleanup(temp, records=sorted(ctx.fakes.procs.glob('*.json')))
             if left: raise SystemExit(f'残った: {left}')
             for path in ctx.fakes.procs.glob('*.json'): path.unlink()
-            sink.write(json.dumps({'gap': gap, 'code': p.returncode, 'stdout': stdout.hex(),
+            sink.write(json.dumps({'gap': gap, 'late': late, 'code': p.returncode, 'stdout': stdout.hex(),
                                    'stderr': stderr.replace(str(temp).encode(), b'@TEMP@').hex()}) + '\n')
 finally:
     shutil.rmtree(temp, ignore_errors=True)
