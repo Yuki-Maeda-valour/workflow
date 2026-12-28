@@ -1808,7 +1808,7 @@ python3 -B native/ci/check_implement_guard_take.py --require-strace --fixture "$
 - `mac`(Macの既定): bash 4.0以上があれば、出力の故障・信号・`strace` の確かめなどを除いて旧版と比べる。除いたものは「未実施」の行に理由を出す。
   - bash 4.0以上が無ければ、旧版との比較を未実施と記録する。代わりに、`signed` の3件と、7つの配置でRustの記録のつじつまを確かめる。Mac の標準の `cp`(BSD)での `restore-taskmd` は、旧版の補助と同じく、終了値33・`REASON=runtime-unavailable` で止まり、本文を変えないことを確かめる。
 - `signed`: 署名後の実行物の確かめ(引数の誤り・`take`・`taskmd-diff` の3件)。
-- 比較器の自己検査(`test_implement_guard_take.py`。54件)は、どの範囲でも始めに流す。旧版と比べた件数には足さない。
+- 比較器の自己検査(`test_implement_guard_take.py`。55件)は、どの範囲でも始めに流す。旧版と比べた件数には足さない。
 - `take` が120秒の期限に当たったときと、比較の途中の確かめで失敗したときは、`take` を止める前に、どこで止まったかの記録を不合格の文に足す(`native/ci/hang_report.py`。#589)。合否と期限は変えない。
   - 記録するのは、止まったプロセスと子孫の一覧・待っている関数・開いているファイル・最後の3回の起動である。起動は、`take` の比較器ではgitとcpを合わせて、`compare` の比較器ではgitとcpを別々に数える。
   - Macは `sample` と `lsof`、Linuxは `/proc` を使う。`sample` が利用者の権限で取れなければ、パスワードを聞かない `sudo -n` で1回だけ取り直す(rootで動く。見るのは、止まったプロセスと子孫だけ)。
