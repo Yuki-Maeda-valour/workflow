@@ -1029,12 +1029,12 @@
     "sha256": "546e768caf729ea9ac8ea9fc466747d4ec6a4d53b3e9ae6b437517b26f14347d"
    },
    "0 help-probe-run jq6 awk2": {
-    "count": 12,
-    "sha256": "dcbe1de0e003525be5caffaa246b1de668fb26918d35a5d3961bcb75cd0a3774"
+    "count": 18,
+    "sha256": "99b71743b536be8ad0536fe30f07c17105491ecf71f38ba859234bc9e3cd900a"
    },
    "0 help-probe-run python32": {
-    "count": 37,
-    "sha256": "165f2bd171796e8b223f623fb4cf782f80c4501946583ed21c6560832ba7f318"
+    "count": 43,
+    "sha256": "177c3bfa511aadea11df7be2155bd9767f906100ab08b8198fdafb71b764d9f7"
    },
    "10 help-probe-run jq2 awk2": {
     "count": 12,

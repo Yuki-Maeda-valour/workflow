@@ -658,6 +658,8 @@ impl Scanner<'_> {
 
     fn parse_object(&mut self, start: usize) -> Result<(PyValue, usize), Failure> {
         let mut idx = self.skip_space(start);
+        let mut dict = PyDict::new();
+        // フックに渡す組。フックが無ければ、読んだ順に辞書へ入れる(文字列のキーは、入れるときに失敗しない)。
         let mut pairs: Vec<(CodepointString, PyValue)> = Vec::new();
         if self.at(idx) != Some(0x7d) {
             loop {
@@ -673,7 +675,10 @@ impl Scanner<'_> {
                 }
                 idx = self.skip_space(idx + 1);
                 let (value, next) = self.scan_once(idx)?;
-                pairs.push((key, value));
+                match self.hooks {
+                    Hooks::None => dict.insert(PyValue::Str(key), value)?,
+                    Hooks::Pairs { .. } | Hooks::Strict { .. } => pairs.push((key, value)),
+                }
                 idx = self.skip_space(next);
                 if self.at(idx) == Some(0x7d) {
                     break;
@@ -685,13 +690,8 @@ impl Scanner<'_> {
             }
         }
         let next = idx + 1;
-        let mut dict = PyDict::new();
         match self.hooks {
-            Hooks::None => {
-                for (key, value) in pairs {
-                    dict.insert(PyValue::Str(key), value)?;
-                }
-            }
+            Hooks::None => {}
             Hooks::Pairs { duplicate } => {
                 // `object_pairs_hook(pairs)` の呼出し(Python のフレーム 1 つ)と、重複のときの例外の型の呼出し。
                 enter_call(self.depth + 1, Call::Frame)?;

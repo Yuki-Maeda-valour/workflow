@@ -1746,35 +1746,38 @@ REVIEW_AGENT_MAC_TEXT = ROOT / "native/ci/review_agent_fixtures/mac_bash_text.js
 REVIEW_AGENT_FULL_LINE = re.compile(r"^合格: [1-9][0-9]* 件\(未実施 0 件\)$")
 REVIEW_AGENT_MAC_LINE = re.compile(r"^合格: [1-9][0-9]* 件\(未実施 [0-9]+ 件\)$")
 REVIEW_AGENT_TEXT_LINE = re.compile(r"^合格: [1-9][0-9]* 件\(不一致 0 件\)$")
+REVIEW_AGENT_GAWK_LINE = re.compile(r"^合格\(gawk\): 2 件\(不一致 0 件\)$")
 # 旧版との比較器(単位の名前, ファイル)。
 REVIEW_AGENT_CHECKERS = (("R4X-4", "check_review_agent.py"), ("R4X-5", "check_review_agent_run.py"))
 
 
-# R4X-5(#568)の比較が旧版に渡す、本物の jq と awk の基準の版(比較器 check_review_agent_run.py の JQ_VERSION・MAWK_VERSION と同じ値)。
-# jq の数の書き方と誤りの文は版で決まる。awk は mawk に固定する(CI の機械の `awk` は gawk で、EUC-JP の設定では旧版の側の字を壊す)。
-REVIEW_AGENT_TOOL_VERSIONS = {"jq": "1.7.1-3ubuntu0.24.04.4", "libjq1": "1.7.1-3ubuntu0.24.04.4", "mawk": "1.3.4.20240123-1build1"}
+# R4X-5(#568)の比較が旧版に渡す、本物の jq と awk の基準の版(比較器 check_review_agent_run.py の JQ_VERSION・MAWK_VERSION・GAWK_VERSION と同じ値)。
+# jq の数の書き方と誤りの文は版で決まる。awk は mawk に固定する(CI の Linux の `awk` の先は gawk 5.2.1〈run 52324089580 で確認〉で、EUC-JP の設定では旧版の側の字を壊す)。
+# gawk は、その 2 件の壊れ方を確かめる検査(--awk gawk)だけが使う。
+REVIEW_AGENT_TOOL_VERSIONS = {"jq": "1.7.1-3ubuntu0.24.04.4", "libjq1": "1.7.1-3ubuntu0.24.04.4", "mawk": "1.3.4.20240123-1build1",
+                              "gawk": "1:5.2.1-2ubuntu0.1"}
 
 
 def review_agent_tools():
-    """入っている jq と mawk の包みの版(名前 → 版。無ければ入れない)。"""
+    """入っている jq・mawk・gawk の包みの版(名前 → 版。無ければ入れない)。"""
     listed = subprocess.run(["dpkg-query", "-W", "-f", "${Package} ${Version}\n", *REVIEW_AGENT_TOOL_VERSIONS],
                             stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, check=False).stdout.decode()
     return dict(line.split(" ", 1) for line in listed.splitlines() if not line.endswith(" "))
 
 
 def review_agent_prepare_tools():
-    """Linux の比較の前に jq と mawk を入れ、基準の版であることを確かめる(CI の機械に初めから在る物は、版が古いか、無いことがある)。"""
+    """Linux の比較の前に jq・mawk・gawk を入れ、基準の版であることを確かめる(CI の機械に初めから在る物は、版が古いか、無いことがある)。"""
     want = REVIEW_AGENT_TOOL_VERSIONS
     if review_agent_tools() != want:
         run(["sudo", "apt-get", "update"])
         run(["sudo", "apt-get", "install", "-y", *want])
     found = review_agent_tools()
     if found != want:
-        raise ValueError(f"R4X-5 の比較に使う jq か mawk の版が基準と違います: {found}(基準 {want})")
+        raise ValueError(f"R4X-5 の比較に使う jq・mawk・gawk の版が基準と違います: {found}(基準 {want})")
 
 
 def review_agent_prepare(name):
-    """R4X-1 と同じ準備(フランス語の包みは入れない)と、Linux の jq・mawk。Linux は、突き合わせが標準の置き場を空にする名前空間(`unshare -rm`)の
+    """R4X-1 と同じ準備(フランス語の包みは入れない)と、Linux の jq・mawk・gawk。Linux は、突き合わせが標準の置き場を空にする名前空間(`unshare -rm`)の
     ため、GitHub の Ubuntu 24.04 が AppArmor で止めている利用者の名前空間も許す(R4G と同じ)。"""
     implement_agent_prepare(name, french=False)
     if name.startswith("linux-") and R4G_USERNS_RESTRICT.exists() \
@@ -1784,13 +1787,13 @@ def review_agent_prepare(name):
         review_agent_prepare_tools()
 
 
-# 比較の後の 3 つの自己検査(実測は、基準の容器で 356 秒、CI の Mac x86_64 で 157 秒・arm64 で 39 秒。Linux の CI では未測定)と、
+# 比較の後の 3 つの自己検査(実測は、CI の Linux arm64 で 410 秒、Mac x86_64 で 157 秒・arm64 で 39 秒。Linux x86_64 は未測定)と、
 # ジョブの後始末に充てる分。
-REVIEW_AGENT_SPARE_MINUTES = 6
+REVIEW_AGENT_SPARE_MINUTES = 10
 
 
 def review_agent_timeout(job):
-    """ジョブ job の 3 つの比較器を合わせた内側の上限(秒)。ジョブの上限(check_workflow.py の R4X4_TIMEOUTS)から、準備と余りを引く。"""
+    """ジョブ job の 3 つの比較器(Linux は gawk の検査も)を合わせた内側の上限(秒)。ジョブの上限(check_workflow.py の R4X4_TIMEOUTS)から、準備と余りを引く。"""
     minutes = check_workflow.R4X4_TIMEOUTS[job] - IMPLEMENT_AGENT_PREPARE_MINUTES - REVIEW_AGENT_SPARE_MINUTES
     if minutes <= 0:
         raise ValueError(f"{job} のジョブの上限が、準備と余りの分より短い")
@@ -1810,7 +1813,7 @@ def review_agent_compare(label, args, line, env, deadline):
 
 def review_agent_probe(fixture, scope=None, *, linux=False, job="review-agent"):
     """字の扱いの突き合わせ(check_bash_text.py)・旧版との比較(check_review_agent.py と、R4X-5 の check_review_agent_run.py)・
-    3 つの自己検査を、この順に必須で流す。R4X-5(#568)は、新しいジョブを足さずに、同じジョブの中で後に流す。"""
+    gawk の旧版の検査(Linux だけ)・3 つの自己検査を、この順に必須で流す。R4X-5(#568)は、新しいジョブを足さずに、同じジョブの中で後に流す。"""
     deadline = time.monotonic() + review_agent_timeout(job)
     # Mac の経路の模擬(R4X4_SIMULATE_MAC・R4X5_SIMULATE_MAC が 1)は手元の確かめだけに使う。CI の比較には渡さない(合格に数えないため)。
     env = {key: value for key, value in os.environ.items() if key not in ("R4X4_SIMULATE_MAC", "R4X5_SIMULATE_MAC")}
@@ -1821,6 +1824,9 @@ def review_agent_probe(fixture, scope=None, *, linux=False, job="review-agent"):
         review_agent_compare(f"{unit} の比較", [ROOT / "native/ci" / checker, "--fixture", fixture,
                                             *(["--scope", scope] if scope is not None else [])],
                              REVIEW_AGENT_FULL_LINE if linux else REVIEW_AGENT_MAC_LINE, env, deadline)
+    if linux:
+        review_agent_compare("R4X-5 の gawk の旧版の検査", [ROOT / "native/ci/check_review_agent_run.py", "--fixture", fixture, "--awk", "gawk"],
+                             REVIEW_AGENT_GAWK_LINE, env, deadline)
     test_env = dict(env)
     if linux:
         # Linux の機種では、自己検査が、この実行物で Mac の経路の模擬も流す(test_review_agent.py)。

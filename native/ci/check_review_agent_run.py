@@ -13,6 +13,8 @@ check_review_agent.py を、それぞれこの比較器だけの写しとして�
   道 2 の分は、Mac でも同じ期待と比べる。
 - 件の名前と数・旧版が通った道・認めた差の件数を固定する。違えば不合格。
 - 最後の行は `合格: <N> 件(未実施 <M> 件)` か `不合格: …`。群を選んだ回と分けた回は、不一致が無ければ終了値 3。
+- `--awk gawk` は別の検査で、件数にも終了値にも混ざらない。gawk の旧版が字を壊すと決まっている 2 件(gawk.json)だけを流し、Rust が
+  正しい字のままで、gawk の旧版が決まった形に壊れ、ほかは同じことを確かめる。最後の行は `合格(gawk): 2 件(不一致 0 件)` か `不合格(gawk): …`。
 """
 import argparse
 import collections
@@ -68,12 +70,18 @@ CASE_LISTS = FIXTURES / 'case_lists.json'
 INHERITED = FIXTURES / 'inherited.json'
 NOTICES = FIXTURES / 'notices.json'
 RUST_EXPECTED = FIXTURES / 'rust_expected.json'
+GAWK_CASES = FIXTURES / 'gawk.json'
 MAC_FIXED = run.MAC_FIXED = FIXTURES / 'mac_fixed.json'
 JQ_VERSION = '1.7.1-3ubuntu0.24.04.4'
-# 旧版に渡す本物の awk は、基準の道具(mawk)に固定する。`awk` の名前の先は機械で違い(GitHub の Ubuntu は gawk)、EUC-JP の設定の gawk は、
+# 旧版に渡す本物の awk は、基準の道具(mawk)に固定する。`awk` の名前の先は機械で違い(基準の容器は mawk、CI の
+# Linux は gawk 5.2.1〈run 52324089580 で確認〉)、EUC-JP の設定の gawk は、
 # 旧版の側の UTF-8 の字を壊す(同じ入力で、mawk は壊さない)。
 MAWK = '/usr/bin/mawk'
 MAWK_VERSION = '1.3.4.20240123-1build1'
+# `--awk gawk` の検査だけが使う gawk。
+GAWK = '/usr/bin/gawk'
+GAWK_VERSION = '1:5.2.1-2ubuntu0.1'
+GAWK_COUNT = 2
 PYTHON = os.path.realpath(sys.executable)
 LIBRARY = os.path.realpath(sysconfig.get_path('stdlib'))
 OLD = rev.OLD
@@ -214,11 +222,15 @@ def real_tool(name):
     """旧版に渡す本物の道具。Linux(Mac の経路の模擬も)の awk は、基準の mawk。無ければ、ほかの awk で代えずに止まる。"""
     if name != 'awk' or not LINUX_REAL:
         return base.real_tool(name)
-    if not os.path.isfile(MAWK) or not os.access(MAWK, os.X_OK):
-        raise AssertionError(f'基準の awk が無い: {MAWK}(mawk を入れる)')
-    if os.path.realpath(MAWK) != MAWK:
-        raise AssertionError(f'基準の awk が mawk でない: {MAWK} の先は {os.path.realpath(MAWK)}')
-    return MAWK
+    return fixed_awk(MAWK, 'mawk')
+
+
+def fixed_awk(path, name):
+    if not os.path.isfile(path) or not os.access(path, os.X_OK):
+        raise AssertionError(f'基準の awk が無い: {path}({name} を入れる)')
+    if os.path.realpath(path) != path:
+        raise AssertionError(f'基準の awk が {name} でない: {path} の先は {os.path.realpath(path)}')
+    return path
 
 
 class Tools:
@@ -1183,6 +1195,14 @@ def group_locale():
         add(f'{UNEXPECTED}[{name}]', acts=does(f'rm {TMP}/raw.txt'), env={**env, 'PATH': run.ROAD_2}, code=20, **BARE)
         add(f'最後のcatの失敗[{name}]', stop=('out-cat', None), swap=lambda root: os.unlink(tmp_of(root) / 'normalized.json'), env=env,
             acts=says(pack(APPROVED)), code=20)
+    # 行頭の全角空白の後ろに囲みの印がある形。mawk の旧版は囲みと見なさず、python3 の旧版と同じ判定になる(gawk の旧版だけが違う。設計の「認めた差」)。
+    plain, asked = json.dumps(APPROVED, ensure_ascii=False, separators=(',', ':')), json.dumps(CHANGES, ensure_ascii=False, separators=(',', ':'))
+    fences = {'始まりの行がJSONの全部': f'はい\n\u3000```{plain}\n```\n', '始まりの行の後に別の判定': f'はい\n\u3000```{plain}\n```\n{asked}\n',
+              '終わりの行の後に別の判定': f'```json\n無し\n\u3000```{plain}\n{asked}\n'}
+    for name in ('C.UTF-8', 'ja_JP.UTF-8'):
+        for label, text in fences.items():
+            for tail, kw in (('python3', {}), ('jq', JQ)):
+                add(f'全角空白の囲み-{label}-{tail}[{name}]', acts=says(text.encode()), env={**settings[name], **({'PATH': run.ROAD_2} if kw else {})}, code=0, **kw)
     return cases
 
 
@@ -2005,9 +2025,77 @@ def record_of(result):
             'split': result.split, 'trace': result.trace, 'noticed': result.noticed, 'late': result.late, 'kinds': list(result.kinds), 'entry': result.entry, 'note': result.note if OLD_TIMES else None, 'seconds': result.seconds}
 
 
-def check_versions():
-    """基準の jq と mawk の版。"""
-    wanted = {'jq': JQ_VERSION, 'libjq1': JQ_VERSION, 'mawk': MAWK_VERSION}
+# ---- gawk の旧版の検査(--awk gawk) ----
+
+def gawk_problems(case, root, mawk, gawk, rust, want):
+    """1 件の問題。want は gawk.json の 1 件: correct は正しい stdout、gawk は gawk の旧版が壊した stdout。"""
+    problems = [f'mawk の旧版と Rust: {item}' for item in base.compare_sides(case, root, mawk, rust, None, compare_tools)]
+    correct, broken = (want[key].encode() for key in ('correct', 'gawk'))
+    if rust.stdout != correct:
+        problems.append(f'Rust の stdout が、決まった正しい字でない: {rust.stdout!r:.400}')
+    if gawk.timed_out:
+        return [*problems, '時間切れ(gawk の旧版)']
+    if gawk.stdout == correct:
+        problems.append('gawk の旧版の字が壊れない(認めた差が消えた)')
+    elif gawk.stdout != broken:
+        problems.append(f'gawk の旧版の壊れ方が、決まった形と違う: {gawk.stdout!r:.400}')
+    # 字のほか(終了値・stderr・起動の記録・書いた物)は、stdout と、ログに写った同じ JSON だけを正しい物へ戻して、いつもの比べ方で比べる。
+    if gawk.masked is None:
+        gawk.masked = base.mask_side(case, root, gawk)
+    tree, texts = dict(gawk.masked.tree), dict(gawk.masked.texts or {})
+    log = texts.get(base.FIRST_LOG, b'')
+    if log.count(broken) != 1:
+        problems.append(f'gawk の旧版のログに、壊れた JSON が 1 つでない: {log.count(broken)}')
+    elif tree[base.FIRST_LOG][2] == base.sha256_bytes(log):
+        texts[base.FIRST_LOG] = log.replace(broken, correct)
+        tree[base.FIRST_LOG] = (*tree[base.FIRST_LOG][:2], base.sha256_bytes(texts[base.FIRST_LOG]))
+    fixed = dataclasses.replace(gawk, stdout=correct, masked=dataclasses.replace(gawk.masked, stdout=correct, tree=tree, texts=texts))
+    return problems + [f'gawk の旧版と Rust(壊れた字のほか): {item}' for item in base.compare_sides(case, root, fixed, rust, None, compare_tools)]
+
+
+def gawk_case(case, root, want):
+    """旧版(mawk)・旧版(gawk)・Rust の順に流して比べる。"""
+    reasons = []
+    try:
+        for _ in range(3):
+            sides, reason = [], None
+            for awk in (fixed_awk(MAWK, 'mawk'), fixed_awk(GAWK, 'gawk')):
+                base.TOOLS.real['awk'] = awk
+                sides.append(run.one_side(case, root, True))
+                reason = reason or run.lateness(case, sides[-1])
+            sides.append(run.one_side(case, root, False, sides[0].run.left))
+            reason = reason or run.lateness(case, sides[-1])
+            if reason is None:
+                return gawk_problems(case, root, *sides, want)
+            reasons.append(reason)
+        return [f'用意が最後まで間に合わない: {reasons}']
+    except base.Mismatch as error:
+        return [str(error)]
+    except Exception:  # noqa: BLE001  比較器の誤りも不合格として出す
+        return [f'比較器の例外: {traceback.format_exc()[-1500:]}']
+    finally:
+        base.TOOLS.real['awk'] = MAWK
+        base.remove_root(root)
+
+
+def gawk_check(cases, root, problems):
+    """gawk.json の件だけを流し、最後の行を出す。"""
+    wanted = load_json(GAWK_CASES).get('cases', {})
+    found = {case.name: case for case in cases if case.name in wanted}
+    problems = list(problems)
+    if len(wanted) != GAWK_COUNT or found.keys() != wanted.keys():
+        problems.append(f'gawk の旧版の字が壊れる件が {GAWK_COUNT} 件でない: 固定 {sorted(wanted)}・ケースの一覧に在る {sorted(found)}')
+    for index, (name, case) in enumerate(sorted(found.items())):
+        problems += [f'{name}: {item}' for item in gawk_case(case, root / 'cases' / f'g{index}', wanted[name])]
+    for problem in problems:
+        print(f'{PREFIX}: 不一致: {problem}'.replace('\n', '⏎').encode('utf-8', 'backslashreplace').decode())
+    print(f'不合格(gawk): {len(problems)} 個の問題({len(found)} 件中)' if problems else f'合格(gawk): {len(found)} 件(不一致 0 件)')
+    return 1 if problems else 0
+
+
+def check_versions(awk=None):
+    """基準の jq と mawk(`--awk gawk` では gawk も)の版。"""
+    wanted = {'jq': JQ_VERSION, 'libjq1': JQ_VERSION, 'mawk': MAWK_VERSION, **({'gawk': GAWK_VERSION} if awk == 'gawk' else {})}
     done = subprocess.run(['dpkg-query', '-W', '-f', '${Package} ${Version}\n', *wanted], capture_output=True, text=True, env={'PATH': '/usr/bin:/bin', 'LC_ALL': 'C'})
     found = dict(line.split(' ', 1) for line in done.stdout.splitlines())
     return [f'{name} の版が基準と違う: {found.get(name)!r}(基準 {version!r})' for name, version in wanted.items() if found.get(name) != version]
@@ -2176,6 +2264,7 @@ def arguments(argv):
     parser = argparse.ArgumentParser(description='review-agent.sh の旧版と Rust の、最後までの比較(R4X-5)')
     parser.add_argument('--fixture', help='今回ビルドした review_agent_contract の絶対パス')
     parser.add_argument('--scope', choices=('full', 'mac'))
+    parser.add_argument('--awk', choices=('gawk',), help='ふだんの比較の代わりに、gawk の旧版の字が壊れる 2 件だけを確かめる(ほかの指定と一緒に使えない)')
     parser.add_argument('--groups', help='開発用: 指定した群だけを流す(`,` で区切る。合格に数えない。終了値 3)')
     parser.add_argument('--case', help='開発用: 名前にこの字を含むケースだけを流す(合格に数えない。終了値 3)')
     parser.add_argument('--shard', help='ケースを分けた 1 組だけを流す(例: 0/4。合格に数えない。終了値 3)')
@@ -2198,6 +2287,10 @@ def main(argv=None):
         raise ValueError(f'{PREFIX} の比較は Python 3.10 系・root 以外で実行してください')
     if sys.version_info[:3] != (3, 10, 11) and args.scope != 'mac':
         raise ValueError(f'{PREFIX} の範囲 full は、本家の CPython 3.10.11 で実行してください(旧版の python3 の文を比べるため)')
+    if args.awk:
+        others = [name for name, value in vars(args).items() if name not in ('awk', 'fixture', 'j', 'wide') and value]
+        if others or SIMULATE_MAC or not LINUX_REAL:
+            raise ValueError(f'--awk は、Linux の範囲 full で、ほかの指定や模擬と分けて使う: {others}')
     if SIMULATE_MAC:
         if args.scope == 'full' or not LINUX_REAL:
             raise ValueError('R4X5_SIMULATE_MAC=1 は Linux で、範囲 mac だけに使う')
@@ -2227,7 +2320,7 @@ def main(argv=None):
         missing = base.baseline()
         if missing:
             raise AssertionError(f'基準の版と違う道具がある(版に依る欄を比べられない): {missing}')
-        problems += [f'範囲 full の要件: {item}' for item in base.full_requirements()] + check_versions()
+        problems += [f'範囲 full の要件: {item}' for item in base.full_requirements()] + check_versions(args.awk)
         rev.check_names()
         if base.core_state()[2] == 0:
             raise AssertionError('RLIMIT_CORE の硬い上限が 0(`(core dumped)` の付くケースを流せない)')
@@ -2238,6 +2331,8 @@ def main(argv=None):
             base.EUCJP = rev.make_locales(root)
         base.BACK = base.Back()
         cases = all_cases()
+        if args.awk:
+            return gawk_check(cases, root, problems)
         partial = bool(args.groups or args.case or args.shard or OLD_TIMES)
         problems += [] if partial and not (args.shard and not OLD_TIMES) else check_lists(cases)
         fixed, itself = None, set()
