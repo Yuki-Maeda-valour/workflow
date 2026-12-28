@@ -1087,7 +1087,7 @@ python3 -B native/ci/build.py r4v-universal --platform macos-arm64
 
 | ファイル | 役割 |
 |---|---|
-| `check_review_guard.py` | 比較器。群A〜Jの、Linux 5,649件・Mac 5,633件(R4V-1〜3の合計)を、旧版とRustで流して比べます |
+| `check_review_guard.py` | 比較器。群A〜Jの、Linux 5,657件・Mac 5,633件(R4V-1〜3の合計)を、旧版とRustで流して比べます |
 | `check_review_guard_mutations.py`・`mutations/` | 変異(わざと入れる不具合)252件(R4V-1が165件・R4V-2が87件)を流す入口と、一覧。CIでは流しません |
 | `r4v1_cases.py`・`r4v2_cases.py`・`r4v3_cases.py` | 場面と、機種ごとの固定の件数と、Macの2つのジョブへの割り当て(`PARTS`)。`r4v2_cases.py`はR4V-2(#591)が書きました。`r4v3_cases.py`はR4V-3(#592)が書き足します |
 | `args_cases.py`・`args_batch.py` | 引数の群の入力と、まとめて流す補助 |
@@ -1104,7 +1104,7 @@ python3 -B native/ci/build.py r4v-universal --platform macos-arm64
   - `r4v-universal`: `combine`と`mac-tools`の後にMac 2機種で流します。署名と2種類のCPUを確かめてから比べます。Linuxの名前を渡すと失敗します。
   - Macは、比較を2つのジョブに分けます。`build.py`の`R4V_MAC_PARTS`が、`r4v`のMacに`--part thin`、`r4v-universal`に`--part universal`を渡します。Linuxの`r4v`には渡さず、全件を流します。
   - 比較器自身の検査は、`--part universal`では流さず、同じ機種の`thin`のジョブに任せます。Macの1本を約25分に収めるためです。どちらも必須のジョブなので、検査は減りません。
-  - Mac共通の実行ファイルで全件は流していません。R4V-1の確定する版の`--part`なしの全件は、CPUごとの実行ファイルで、Mac 2機種とも合格しました(run 52188602902・2026-12-28)。比較器・場面・Rustを変えたら、確定の前にもう1回ずつ手で流します。Intelは、同じ実行ファイルの`thin`と`universal`の2本で代えられます([分け方と決まり](../../docs/testing.md#r4v-1のmacの比較の分け方))。
+  - Mac共通の実行ファイルで全件は流していません。R4V-1の確定する版の`--part`なしの全件は、CPUごとの実行ファイルで、Mac 2機種とも合格しました(run 52188602902・2026-12-28)。比較器・場面・Rustを変えたら、確定の前にもう1回ずつ手で流します。Intelは、同じ実行ファイルの`thin`と`universal`の2本で代えられます。Appleは、同じPRに入れる後の単位の、確定する版の1回で代えられます。合格するまで、そのPRを開きません([分け方と決まり](../../docs/testing.md#r4v-1のmacの比較の分け方))。
   - どちらも、比較の前に`s3d_ci.prepare_tools`で道具を用意し、`s3d_ci.environment`の`PATH`で流します。旧版がGNUの`grep`と`bash`を使うためです。
 - `distribution`の`needs`には足しません(S3D・R4C・S2Eと同じ)。必須のジョブの一覧(`REQUIRED_NATIVE_JOBS`)には足しました。
 - `check_workflow.py`は、2つのジョブの機種と`needs`(`R4V_JOBS`)・上限(`R4V_TIMEOUTS`)・比較の前のPython 3.10.11・道具の受け取りを確かめます。`test_native_ci.py`の`R4VConnectionTests`が、`build.py`の流れ・機種ごとの`--part`・ワークフローの形を確かめます。
@@ -1114,9 +1114,9 @@ python3 -B native/ci/build.py r4v-universal --platform macos-arm64
 ## R4V-2の必須比較
 
 #591の`verify`・`attest`・`finalize`・`pr-evidence`は、[R4V-1の必須比較](#r4v-1の必須比較と検査用実行物)と同じ2つのジョブ・同じ比較器・同じ実行物で流れます。ジョブ・上限・Macの分け方は変えていません。
-確定の前の版です。Macの確かめは未実施です(2026-12-28)。
+Intel Macの2本は合格しました(2026-12-28)。Appleは未測定で、#592の版でまとめて流します([時間と、PRを開く条件](../../docs/testing.md#r4v-2の時間))。
 
-- 比較の全件は、R4V-1〜3の合計で、Linuxが5,649件、Macが5,633件です。そのうちR4V-2は、880件と872件です。
+- 比較の全件は、R4V-1〜3の合計で、Linuxが5,657件、Macが5,633件です。そのうちR4V-2は、888件と872件です。
 - Macの1本は、`thin`が4,119件、`universal`が5,007件です。
 - R4V-2の担当のファイルは、`r4v2_cases.py`・`r4v2_wrap.py`・`r4v2_lines.json`・`expected/r4v2.json`・`mutations/r4v2.json`です。
 - `r4v2_lines.json`は、止まる条件・機密のパスの守り・不一致を返す条件ごとの、場面と変異の一覧です。比較器が、流す前に旧版・固定の期待・変異と照らします。
