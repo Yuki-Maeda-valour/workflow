@@ -1,0 +1,11 @@
+{
+ "name": "h-locale-text",
+ "group": "地域設定",
+ "case": "日本語の指摘",
+ "required": null,
+ "about": "`LC_ALL=C` のときに、指摘の日本語を `?` にする",
+ "file": "native/crates/cli/src/commands/review_agent/normalize/mod.rs",
+ "function": "with_python",
+ "old": "            data.push(b'\\n');",
+ "new": "            if shell.world.startup_lc_all.as_deref() == Some(b\"C\") {\n                data = data.iter().map(|b| if *b >= 0x80 { b'?' } else { *b }).collect();\n            }\n            data.push(b'\\n');"
+}

@@ -1,0 +1,11 @@
+{
+ "name": "h-shown-line",
+ "group": "LINENO と変数",
+ "case": null,
+ "required": null,
+ "about": "環境を作り直した行を、1 つずらして子へ見せる",
+ "file": "native/crates/cli/src/commands/review_agent/variables.rs",
+ "function": "rebuild",
+ "old": "if self.changed() {\n            self.line = line;",
+ "new": "if self.changed() {\n            self.line = line + 1;"
+}

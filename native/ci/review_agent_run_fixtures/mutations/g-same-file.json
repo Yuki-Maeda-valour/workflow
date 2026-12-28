@@ -1,0 +1,11 @@
+{
+ "name": "g-same-file",
+ "group": "正規化で作るファイル",
+ "case": "別のファイルに",
+ "required": "パスの先が同じファイルかを見ない",
+ "about": "読む前に、名前の指す先が自分の作ったファイルかを確かめない",
+ "file": "native/crates/cli/src/commands/review_agent/normalize/mod.rs",
+ "function": "Room::same",
+ "old": ".is_none_or(|file| file.id == seen.id)",
+ "new": ".is_none_or(|file| file.id == seen.id || true)"
+}

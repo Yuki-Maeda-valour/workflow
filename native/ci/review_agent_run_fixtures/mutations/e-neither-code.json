@@ -1,0 +1,11 @@
+{
+ "name": "e-neither-code",
+ "group": "どちらも無い",
+ "case": "JSON",
+ "required": "どちらも無い道の終了値を変える",
+ "about": "どちらも無い道を、終了値 10 で終える",
+ "file": "native/crates/cli/src/commands/review_agent/normalize/mod.rs",
+ "function": "without_tools",
+ "old": "    shell.after(sites::OUT_CAT_RAW, status == 0, status)?;\n    Err(shell.exit(0))",
+ "new": "    shell.after(sites::OUT_CAT_RAW, status == 0, status)?;\n    Err(shell.exit(10))"
+}

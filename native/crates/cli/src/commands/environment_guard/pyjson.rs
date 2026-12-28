@@ -776,6 +776,27 @@ fn decode_text(
     Ok(value)
 }
 
+/// `JSONDecoder().raw_decode(text)`(値と、読み終えた位置)。`ctx.depth` は `raw_decode` を呼ぶフレームの深さ。
+pub fn raw_decode(text: &[u32], ctx: PyCtx) -> Result<(PyValue, usize), PyException> {
+    let frame = ctx.depth + 1;
+    enter_call(frame, Call::Frame)?;
+    enter_call(frame + 1, Call::Native)?;
+    let mut scanner = Scanner {
+        text,
+        hooks: Hooks::None,
+        depth: frame + 1,
+        max_digits: ctx.max_str_digits,
+    };
+    match scanner.scan_once(0) {
+        Ok(found) => Ok(found),
+        Err(Failure::Stop(at)) => {
+            json_error_calls(frame)?;
+            Err(json_decode_error("Expecting value", text, at))
+        }
+        Err(Failure::Error(error)) => Err(error),
+    }
+}
+
 /// `JSONDecodeError(...)` を作る呼出し。`depth` は呼ぶ側の再帰の深さ。
 /// 型の呼出し、`__init__` のフレーム、その中の `str.count` などの呼出しが、深さを使う。
 fn json_error_calls(depth: usize) -> Result<(), PyException> {

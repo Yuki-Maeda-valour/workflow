@@ -1,0 +1,11 @@
+{
+ "name": "g-not-regular",
+ "group": "正規化で作るファイル",
+ "case": "FIFOに",
+ "required": "普通のファイルかの確かめを外す",
+ "about": "開いた物が普通のファイルかを確かめない",
+ "file": "native/crates/platform/src/review_agent.rs",
+ "function": "Seen::is_plain",
+ "old": "self.kind == EntryKind::File && self.links == 1",
+ "new": "self.links == 1"
+}

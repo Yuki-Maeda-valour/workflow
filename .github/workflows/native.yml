@@ -2380,7 +2380,7 @@
         }
       },
       "runs-on": "${{ matrix.runner }}",
-      "timeout-minutes": 30,
+      "timeout-minutes": 40,
       "steps": [
         {
           "name": "ソース SHA を取得",
@@ -2416,7 +2416,7 @@
           }
         },
         {
-          "name": "1 本目の review_agent_contract で R4X-4 の比較と、字の扱いの突き合わせ",
+          "name": "1 本目の review_agent_contract で R4X-4・R4X-5 の比較と、字の扱いの突き合わせ",
           "run": "python3 -B native/ci/build.py review-agent --platform '${{ matrix.platform }}'"
         }
       ]
@@ -2439,7 +2439,7 @@
         }
       },
       "runs-on": "${{ matrix.runner }}",
-      "timeout-minutes": 20,
+      "timeout-minutes": 40,
       "steps": [
         {
           "name": "ソース SHA を取得",
@@ -2475,7 +2475,7 @@
           }
         },
         {
-          "name": "署名後の review_agent_contract で R4X-4 の比較と、字の扱いの突き合わせ",
+          "name": "署名後の review_agent_contract で R4X-4・R4X-5 の比較と、字の扱いの突き合わせ",
           "run": "python3 -B native/ci/build.py review-agent-universal --platform '${{ matrix.platform }}'"
         }
       ]

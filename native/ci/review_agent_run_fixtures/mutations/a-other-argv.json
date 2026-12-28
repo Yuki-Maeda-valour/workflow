@@ -1,0 +1,11 @@
+{
+ "name": "a-other-argv",
+ "group": "引数",
+ "case": "ふつう",
+ "required": "判定と違う並びを起動する",
+ "about": "判定に使った並びでなく、もう 1 度組み立てた違う並びで起動する",
+ "file": "native/crates/cli/src/commands/review_agent/execute.rs",
+ "function": "turn",
+ "old": "    shell.world.extra.set(\"rc\", b\"0\");\n    let origin",
+ "new": "    let argv = state::build_cmd(shell, &context.template, &[turn.prompt, b\" \"].concat())?;\n    shell.world.extra.set(\"rc\", b\"0\");\n    let origin"
+}

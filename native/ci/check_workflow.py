@@ -106,7 +106,7 @@ def native_build_command(command):
     match = match or re.match(r"python3 -B native/ci/build\.py" r" (r4n-universal|r4n)(?: |$)", command)
     # R4L(#547)の比較も、別のジョブ(r4l・r4l-universal)で流す。
     match = match or re.match(r"python3 -B native/ci/build\.py" r" (r4l-universal|r4l)(?: |$)", command)
-    # R4X-4(#567)の比較も、別のジョブ(review-agent・review-agent-universal)で流す。
+    # R4X-4(#567)と R4X-5(#568)の比較も、別のジョブ(review-agent・review-agent-universal)で流す。
     match = match or re.match(r"python3 -B native/ci/build\.py" r" (review-agent-universal|review-agent)(?: |$)", command)
     # Intel Mac の比較の道具(#569)は、ジョブ mac-tools で 1 回だけ用意する。
     match = match or re.match(r"python3 -B native/ci/build\.py" r" (mac-tools)(?: |$)", command)
@@ -270,9 +270,10 @@ R4N_TIMEOUTS = {"r4n": 110, "r4n-universal": 110}
 # 準備の分は推測で、CI の実測で見直す(docs/testing.md の R4L の節)。
 R4L_PREPARATION_MINUTES = {"r4l": 10, "r4l-universal": 5}
 R4L_TIMEOUTS = {"r4l": 60, "r4l-universal": 55}
-# R4X-4(#567)の比較のジョブの上限(分)。準備 2 分 + 比較 + 自己検査などの余り 6 分(build.py の review_agent_timeout)。比較 2 つの
-# 合計の実測は、Mac x86_64 の CI で 195 秒、基準の容器で 172 秒で、内側の上限(22 分・12 分)はその 3 倍より長い。
-R4X4_TIMEOUTS = {"review-agent": 30, "review-agent-universal": 20}
+# R4X-4(#567)と R4X-5(#568)の比較のジョブの上限(分)。準備 2 分 + 比較 + 自己検査などの余り 6 分(build.py の review_agent_timeout)。
+# 字の扱いの突き合わせと R4X-4 の比較の合計の実測は、Mac x86_64 の CI で 195 秒、基準の容器で 172 秒。R4X-5 の比較の分は、Mac x86_64 で
+# 12 分までと見込む(推測)。その合計の 2 倍に準備と余りを足し、5 分単位に切り上げた仮の値。CI の実測で決め直す。
+R4X4_TIMEOUTS = {"review-agent": 40, "review-agent-universal": 40}
 
 # Intel Mac の比較の道具(#569)。ジョブ mac-tools が 1 回だけ用意し、同じ run の成果物として渡す。
 # 道具を使ってよいジョブ(build.py の操作と同じ名前)と、mac-tools のほかに待つジョブ。道具を使うジョブを足すときは、ここへ足す。
@@ -503,7 +504,7 @@ def check_document(document):
         native_timeouts.update(R4N_TIMEOUTS)
         # R4L(#547)の比較も別のジョブ(r4l・r4l-universal)で流す。
         native_timeouts.update(R4L_TIMEOUTS)
-        # R4X-4(#567)の比較も別のジョブ(review-agent・review-agent-universal)で流す。
+        # R4X-4(#567)と R4X-5(#568)の比較も別のジョブ(review-agent・review-agent-universal)で流す。
         native_timeouts.update(R4X4_TIMEOUTS)
         # Intel Mac の比較の道具(#569)を用意するジョブ mac-tools。
         native_timeouts.update(MAC_TOOLS_TIMEOUTS)

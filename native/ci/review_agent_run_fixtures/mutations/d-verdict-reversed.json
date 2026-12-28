@@ -1,0 +1,11 @@
+{
+ "name": "d-verdict-reversed",
+ "group": "Python の道",
+ "case": "別の語",
+ "required": "verdict の読み替えを逆にする",
+ "about": "列挙値でない verdict を、指摘の有無と逆に読み替える",
+ "file": "native/crates/cli/src/commands/review_agent/normalize/python.rs",
+ "function": "Search::compose",
+ "old": "None if norm.is_empty() => \"APPROVED\",\n            None => \"CHANGES_REQUESTED\",",
+ "new": "None if norm.is_empty() => \"CHANGES_REQUESTED\",\n            None => \"APPROVED\","
+}

@@ -1,10 +1,10 @@
-//! R4X-4専用の検査入口。製品の登録表(`commands/mod.rs`)を変えず、旧版 `review-agent.sh` と同じ argv
+//! R4X-4・R4X-5専用の検査入口。製品の登録表(`commands/mod.rs`)を変えず、旧版 `review-agent.sh` と同じ argv
 //! (プログラム名の後ろ)を受ける。製品の CLI には登録しない。
 //!
 //! 比較のための操作は、この実行物だけが受ける先頭の隠しの引数で有効にする(下の順に書く)。
 //! - `--r4x1-stop <フォルダ>`: フォルダの `point` に書いた止め所(`<地点>` か `<地点>:<何回目>`。行を分けて 2 つ以上
-//!   書ける)で、`stop-<地点>` の印を書いてから、フォルダの `fifo` の 1 バイトの合図を待つ。地点の名前は `shell::Point` に
-//!   あり、旧版の 817 行の `cat` と、853 行の `wc` の前の地点だけは、`RENAMED` で読み替える。
+//!   書ける。空の行は飛ばす。`<地点>-child` なら、その地点の後で最初に `cat` などの代わりの子を置いた所)で、`stop-<地点>` の印を書いてから、フォルダの `fifo` の 1 バイトの合図を待つ。地点の名前は `shell::Point` に
+//!   ある。待ちに入るたびに、`waits` へ `<秒> <待ちの子の番号>` の 1 行を足す(秒が 0 の行は、`cat` などの代わりの子)。
 //! - `--r4x4-prompt-out <ファイル>`: 853 行の時点で、組み立てたプロンプトをファイルへ書く。
 //! - `--r4x4-bash-text`(ほかの引数と組にしない): 標準入力の、NUL で終わる値を順に読み、`bash_text` の結果を標準出力へ
 //!   書く(`native/ci/check_bash_text.py` が bash の結果と比べる)。項目はどれも NUL で終わる。
@@ -34,13 +34,16 @@ mod commands {
 }
 
 use review_agent::bash_text::{BashText, STOP_EXIT};
-use review_agent::shell::Point;
+use review_agent::runner::WaitHook;
+use review_agent::shell::{Point, StopHook};
 use review_agent::wprint::printable;
+use std::cell::RefCell;
 use std::ffi::OsString;
 use std::io::{Read, Write};
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::os::unix::fs::FileTypeExt;
 use std::path::PathBuf;
+use std::rc::Rc;
 
 // この実行物だけが、main の前の信号の扱いと止めを記録する(Rust の実行時は main の前に SIGPIPE を
 // 無視にする)。製品の実行ファイルは同じ platform を組み込むが、この初期化を持たない。
@@ -52,92 +55,57 @@ use std::path::PathBuf;
 static REMEMBER_STARTUP_STATE: extern "C" fn() =
     dev_workflow_platform::implement_agent::remember_startup_state;
 
-/// 共用の `Point` に無い地点の読み替え: この区間で使わない `mktemp`・`mkdir` の地点を、817 行の `cat` と、853 行の
-/// `wc` の前に当てる。
-/// (567 行の `cut` は、旧版の包みと同じく `bin-basename` の回数に数える。)
-const RENAMED: [(&str, Point); 3] = [
-    ("cat", Point::Mktemp),
-    ("cat-before", Point::MktempBefore),
-    ("wc-before", Point::MkdirBefore),
-];
-
-/// `<地点>[:<何回目>]`。読み替える地点の元の名前は受けない。
-fn point_from(spec: &[u8]) -> Option<(Point, u32)> {
-    let name = spec.split(|b| *b == b':').next().unwrap_or_default();
-    for (shown, point) in RENAMED {
-        if name == shown.as_bytes() {
-            let count = spec.get(name.len()..).unwrap_or_default();
-            return Point::from_spec(&[point.name().as_bytes(), count].concat());
-        }
-        if name == point.name().as_bytes() {
-            return None;
-        }
-    }
-    Point::from_spec(spec)
-}
-
-/// 印のファイルに使う、地点の名前。
-fn point_name(at: Point) -> &'static str {
-    RENAMED
-        .iter()
-        .find(|(_, point)| *point == at)
-        .map_or(at.name(), |(shown, _)| shown)
-}
-
 /// 隠しの引数の誤り(旧版の文と区別できる専用の文)と終了値 2。
 fn stop_error(reason: &str) -> std::process::ExitCode {
     let _ = std::io::stderr().write_all(format!("ERROR [r4x-1-stop] {reason}\n").as_bytes());
     std::process::ExitCode::from(2)
 }
 
-/// `--r4x1-stop` のフォルダを確かめ、止め所の呼び返しを作る。
-fn stop_hook(dir: &[u8]) -> Result<review_agent::shell::StopHook, String> {
-    let dir = PathBuf::from(std::ffi::OsStr::from_bytes(dir));
-    if !dir.is_absolute() {
-        return Err(format!("フォルダが絶対パスでない: {}", dir.display()));
-    }
-    let point = std::fs::read(dir.join("point"))
-        .map_err(|e| format!("{} の point を読めない: {e}", dir.display()))?;
-    let mut points = point
-        .strip_suffix(b"\n")
-        .unwrap_or(&point)
-        .split(|b| *b == b'\n')
-        .map(|line| {
-            point_from(line)
-                .map(|(point, count)| (point, count, 0u32))
-                .ok_or_else(|| format!("point の地点が不明: {}", String::from_utf8_lossy(line)))
+/// 止め所の 1 行。
+struct Stop {
+    point: Point,
+    count: u32,
+    seen: u32,
+    /// `<地点>-child`: 地点ではなく、その後で最初に置いた代わりの子の待ちの前で止まる。
+    child: bool,
+}
+
+impl Stop {
+    fn parse(line: &[u8]) -> Option<Self> {
+        let colon = line.iter().position(|b| *b == b':').unwrap_or(line.len());
+        let (name, count) = line.split_at_checked(colon)?;
+        let short = name.strip_suffix(b"-child");
+        let (point, count) = Point::from_spec(&[short.unwrap_or(name), count].concat())?;
+        Some(Self {
+            point,
+            count,
+            seen: 0,
+            child: short.is_some(),
         })
-        .collect::<Result<Vec<_>, String>>()?;
-    let fifo = dir.join("fifo");
-    let kind = std::fs::symlink_metadata(&fifo)
-        .map_err(|e| format!("{} を調べられない: {e}", fifo.display()))?;
-    if !kind.file_type().is_fifo() {
-        return Err(format!("{} が FIFO でない", fifo.display()));
     }
-    Ok(Box::new(move |at: Point, abort: &dyn Fn() -> bool| {
-        let mut here = false;
-        for (point, count, seen) in &mut points {
-            if at == *point {
-                *seen += 1;
-                here |= *seen == *count;
-            }
-        }
-        if !here {
-            return;
-        }
+}
+
+/// 印を書いて、合図を待つ所。
+struct Gate {
+    dir: PathBuf,
+    /// 次に代わりの子を置いたら書く印の名前。
+    armed: RefCell<Option<String>>,
+}
+
+impl Gate {
+    fn wait(&self, name: &str, abort: &dyn Fn() -> bool) {
         // 読み手を先に開く(O_RDWR なので書き手を待たない)。次に印を書き、合図を待つ。
         let Ok(mut gate) = std::fs::OpenOptions::new()
             .read(true)
             .write(true)
-            .open(&fifo)
+            .open(self.dir.join("fifo"))
         else {
             return;
         };
-        let mark = dir.join(format!("stop-{}", point_name(at)));
         if let Ok(mut file) = std::fs::OpenOptions::new()
             .write(true)
             .create_new(true)
-            .open(&mark)
+            .open(self.dir.join(format!("stop-{name}")))
         {
             let _ = file.write_all(format!("rust {}\n", std::process::id()).as_bytes());
         }
@@ -153,7 +121,73 @@ fn stop_hook(dir: &[u8]) -> Result<review_agent::shell::StopHook, String> {
                 _ => break,
             }
         }
-    }))
+    }
+}
+
+/// `--r4x1-stop` のフォルダを確かめ、止め所と待ちの呼び返しを作る。
+fn hooks(dir: &[u8]) -> Result<(StopHook, WaitHook), String> {
+    let dir = PathBuf::from(std::ffi::OsStr::from_bytes(dir));
+    if !dir.is_absolute() {
+        return Err(format!("フォルダが絶対パスでない: {}", dir.display()));
+    }
+    let point = std::fs::read(dir.join("point"))
+        .map_err(|e| format!("{} の point を読めない: {e}", dir.display()))?;
+    let mut stops = point
+        .strip_suffix(b"\n")
+        .unwrap_or(&point)
+        .split(|b| *b == b'\n')
+        .filter(|line| !line.is_empty())
+        .map(|line| {
+            Stop::parse(line)
+                .ok_or_else(|| format!("point の地点が不明: {}", String::from_utf8_lossy(line)))
+        })
+        .collect::<Result<Vec<_>, String>>()?;
+    let fifo = dir.join("fifo");
+    let kind = std::fs::symlink_metadata(&fifo)
+        .map_err(|e| format!("{} を調べられない: {e}", fifo.display()))?;
+    if !kind.file_type().is_fifo() {
+        return Err(format!("{} が FIFO でない", fifo.display()));
+    }
+    let waits = dir.join("waits");
+    let gate = Rc::new(Gate {
+        dir,
+        armed: RefCell::new(None),
+    });
+    let shared = Rc::clone(&gate);
+    let stop = move |at: Point, abort: &dyn Fn() -> bool| {
+        let mut here = false;
+        for stop in &mut stops {
+            if at == stop.point {
+                stop.seen += 1;
+                if stop.seen == stop.count {
+                    if stop.child {
+                        *gate.armed.borrow_mut() = Some(format!("{}-child", at.name()));
+                    } else {
+                        here = true;
+                    }
+                }
+            }
+        }
+        if here {
+            gate.wait(at.name(), abort);
+        }
+    };
+    let wait = move |seconds: u32, pid: i32| {
+        if let Ok(mut file) = std::fs::OpenOptions::new()
+            .append(true)
+            .create(true)
+            .open(&waits)
+        {
+            let _ = file.write_all(format!("{seconds} {pid}\n").as_bytes());
+        }
+        if seconds == 0 {
+            let armed = shared.armed.borrow_mut().take();
+            if let Some(name) = armed {
+                shared.wait(&name, &|| false);
+            }
+        }
+    };
+    Ok((Box::new(stop), Box::new(wait)))
 }
 
 /// `--r4x4-bash-text` の本体。
@@ -211,6 +245,7 @@ fn main() -> std::process::ExitCode {
         });
     }
     let mut hook = None;
+    let mut wait = None;
     if let Some((_, after)) = rest
         .split_first()
         .filter(|(first, _)| first.as_bytes() == b"--r4x1-stop")
@@ -218,8 +253,8 @@ fn main() -> std::process::ExitCode {
         let Some((dir, after)) = after.split_first() else {
             return stop_error("--r4x1-stop にフォルダが必要です");
         };
-        hook = match stop_hook(dir.as_bytes()) {
-            Ok(hook) => Some(hook),
+        (hook, wait) = match hooks(dir.as_bytes()) {
+            Ok((hook, waits)) => (Some(hook), Some(waits)),
             Err(reason) => return stop_error(&reason),
         };
         rest = after;
@@ -235,5 +270,5 @@ fn main() -> std::process::ExitCode {
         prompt_out = Some(file.clone());
         rest = after;
     }
-    std::process::ExitCode::from(review_agent::main_entry(rest, hook, prompt_out))
+    std::process::ExitCode::from(review_agent::main_entry(rest, hook, wait, prompt_out))
 }

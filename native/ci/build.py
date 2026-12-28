@@ -1746,23 +1746,51 @@ REVIEW_AGENT_MAC_TEXT = ROOT / "native/ci/review_agent_fixtures/mac_bash_text.js
 REVIEW_AGENT_FULL_LINE = re.compile(r"^合格: [1-9][0-9]* 件\(未実施 0 件\)$")
 REVIEW_AGENT_MAC_LINE = re.compile(r"^合格: [1-9][0-9]* 件\(未実施 [0-9]+ 件\)$")
 REVIEW_AGENT_TEXT_LINE = re.compile(r"^合格: [1-9][0-9]* 件\(不一致 0 件\)$")
+# 旧版との比較器(単位の名前, ファイル)。
+REVIEW_AGENT_CHECKERS = (("R4X-4", "check_review_agent.py"), ("R4X-5", "check_review_agent_run.py"))
+
+
+# R4X-5(#568)の比較が使う、本物の jq の基準の版(比較器 check_review_agent_run.py の JQ_VERSION と同じ値)。数の書き方と誤りの文は版で決まる。
+REVIEW_AGENT_JQ_PACKAGES = ("jq", "libjq1")
+REVIEW_AGENT_JQ_VERSION = "1.7.1-3ubuntu0.24.04.4"
+
+
+def review_agent_jq():
+    """入っている jq の包みの版(名前 → 版。無ければ入れない)。"""
+    listed = subprocess.run(["dpkg-query", "-W", "-f", "${Package} ${Version}\n", *REVIEW_AGENT_JQ_PACKAGES],
+                            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, check=False).stdout.decode()
+    return dict(line.split(" ", 1) for line in listed.splitlines() if not line.endswith(" "))
+
+
+def review_agent_prepare_jq():
+    """Linux の比較の前に jq を入れ、基準の版であることを確かめる(CI の機械に初めから在る jq は、版が古いことがある)。"""
+    want = dict.fromkeys(REVIEW_AGENT_JQ_PACKAGES, REVIEW_AGENT_JQ_VERSION)
+    if review_agent_jq() != want:
+        run(["sudo", "apt-get", "update"])
+        run(["sudo", "apt-get", "install", "-y", *REVIEW_AGENT_JQ_PACKAGES])
+    found = review_agent_jq()
+    if found != want:
+        raise ValueError(f"R4X-5 の比較に使う jq の版が基準と違います: {found}(基準 {want})")
 
 
 def review_agent_prepare(name):
-    """R4X-1 と同じ準備(フランス語の包みは入れない)。Linux は、突き合わせが標準の置き場を空にする名前空間(`unshare -rm`)のため、GitHub の Ubuntu 24.04 が
-    AppArmor で止めている利用者の名前空間も許す(R4G と同じ)。"""
+    """R4X-1 と同じ準備(フランス語の包みは入れない)と、Linux の jq。Linux は、突き合わせが標準の置き場を空にする名前空間(`unshare -rm`)の
+    ため、GitHub の Ubuntu 24.04 が AppArmor で止めている利用者の名前空間も許す(R4G と同じ)。"""
     implement_agent_prepare(name, french=False)
     if name.startswith("linux-") and R4G_USERNS_RESTRICT.exists() \
             and R4G_USERNS_RESTRICT.read_text(encoding="ascii").strip() != "0":
         run(["sudo", "sysctl", "-w", "kernel.apparmor_restrict_unprivileged_userns=0"])
+    if name.startswith("linux-"):
+        review_agent_prepare_jq()
 
 
-# 比較の後の自己検査 2 つ(実測は、Mac x86_64 の CI で 176 秒、基準の容器で 219 秒)と、ジョブの後始末に充てる分。
+# 比較の後の自己検査(R4X-4 の 2 つの実測は、Mac x86_64 の CI で 176 秒、基準の容器で 219 秒。R4X-5 の 1 つは基準の容器で 1 秒)と、
+# ジョブの後始末に充てる分。
 REVIEW_AGENT_SPARE_MINUTES = 6
 
 
 def review_agent_timeout(job):
-    """ジョブ job の 2 つの比較器を合わせた内側の上限(秒)。ジョブの上限(check_workflow.py の R4X4_TIMEOUTS)から、準備と余りを引く。"""
+    """ジョブ job の 3 つの比較器を合わせた内側の上限(秒)。ジョブの上限(check_workflow.py の R4X4_TIMEOUTS)から、準備と余りを引く。"""
     minutes = check_workflow.R4X4_TIMEOUTS[job] - IMPLEMENT_AGENT_PREPARE_MINUTES - REVIEW_AGENT_SPARE_MINUTES
     if minutes <= 0:
         raise ValueError(f"{job} のジョブの上限が、準備と余りの分より短い")
@@ -1781,21 +1809,23 @@ def review_agent_compare(label, args, line, env, deadline):
 
 
 def review_agent_probe(fixture, scope=None, *, linux=False, job="review-agent"):
-    """字の扱いの突き合わせ(check_bash_text.py)・旧版との比較(check_review_agent.py)・2 つの自己検査を、この順に必須で流す。"""
+    """字の扱いの突き合わせ(check_bash_text.py)・旧版との比較(check_review_agent.py と、R4X-5 の check_review_agent_run.py)・
+    3 つの自己検査を、この順に必須で流す。R4X-5(#568)は、新しいジョブを足さずに、同じジョブの中で後に流す。"""
     deadline = time.monotonic() + review_agent_timeout(job)
-    # Mac の経路の模擬(R4X4_SIMULATE_MAC=1)は手元の確かめだけに使う。CI の比較には渡さない(合格に数えないため)。
-    env = {key: value for key, value in os.environ.items() if key != "R4X4_SIMULATE_MAC"}
+    # Mac の経路の模擬(R4X4_SIMULATE_MAC・R4X5_SIMULATE_MAC が 1)は手元の確かめだけに使う。CI の比較には渡さない(合格に数えないため)。
+    env = {key: value for key, value in os.environ.items() if key not in ("R4X4_SIMULATE_MAC", "R4X5_SIMULATE_MAC")}
     side = ["--bash", REVIEW_AGENT_BASH] if linux else ["--expected", REVIEW_AGENT_MAC_TEXT]
     review_agent_compare("R4X-4 の字の扱いの突き合わせ", [ROOT / "native/ci/check_bash_text.py", "--fixture", fixture, *side],
                          REVIEW_AGENT_TEXT_LINE, env, deadline)
-    review_agent_compare("R4X-4 の比較", [ROOT / "native/ci/check_review_agent.py", "--fixture", fixture,
-                                     *(["--scope", scope] if scope is not None else [])],
-                         REVIEW_AGENT_FULL_LINE if linux else REVIEW_AGENT_MAC_LINE, env, deadline)
+    for unit, checker in REVIEW_AGENT_CHECKERS:
+        review_agent_compare(f"{unit} の比較", [ROOT / "native/ci" / checker, "--fixture", fixture,
+                                            *(["--scope", scope] if scope is not None else [])],
+                             REVIEW_AGENT_FULL_LINE if linux else REVIEW_AGENT_MAC_LINE, env, deadline)
     test_env = dict(env)
     if linux:
         # Linux の機種では、自己検査が、この実行物で Mac の経路の模擬も流す(test_review_agent.py)。
         test_env["R4X4_TEST_FIXTURE"] = str(fixture)
-    for pattern in ("test_check_bash_text.py", "test_review_agent.py"):
+    for pattern in ("test_check_bash_text.py", "test_review_agent.py", "test_review_agent_run.py"):
         run([sys.executable, "-B", "-m", "unittest", "discover", "-s", ROOT / "native/ci", "-p", pattern], env=test_env)
 
 

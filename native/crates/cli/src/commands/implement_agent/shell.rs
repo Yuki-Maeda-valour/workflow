@@ -116,10 +116,27 @@ pub enum Point {
     BlockCat,
     /// 1041・1046・1054 行の `cat`。
     OutCat,
+    // ここから後は `review-agent.sh` だけの地点(行もその行)。
+    /// 817 行の `cat` の後。
+    Cat,
+    /// 817 行の `cat` の前。
+    CatBefore,
+    /// 853 行の `wc` の前。
+    WcBefore,
+    /// 978 行。正規化で作るファイルを開く前(Python の道)。
+    Normalize,
+    /// 1118・1123・1125・1136・1180 行の `jq` の起動の前(入力の照らし合わせと、出力を開くより前)。
+    Jq,
+    /// 1183 行。正規化した JSON を書き終えた後、形の確かめの照らし合わせの前。
+    NormWritten,
+    /// 1187 行。元の verdict のファイルの照らし合わせの前。
+    VerdictCat,
+    /// 1194 行。正規化後の JSON の節の、照らし合わせの前。
+    NormCat,
 }
 
 impl Point {
-    pub const ALL: [Self; 29] = [
+    pub const ALL: [Self; 37] = [
         Self::Grep,
         Self::Dirname,
         Self::Basename,
@@ -149,6 +166,14 @@ impl Point {
         Self::PromptWc,
         Self::BlockCat,
         Self::OutCat,
+        Self::Cat,
+        Self::CatBefore,
+        Self::WcBefore,
+        Self::Normalize,
+        Self::Jq,
+        Self::NormWritten,
+        Self::VerdictCat,
+        Self::NormCat,
     ];
 
     pub fn name(self) -> &'static str {
@@ -182,6 +207,14 @@ impl Point {
             Self::PromptWc => "prompt-wc",
             Self::BlockCat => "block-cat",
             Self::OutCat => "out-cat",
+            Self::Cat => "cat",
+            Self::CatBefore => "cat-before",
+            Self::WcBefore => "wc-before",
+            Self::Normalize => "normalize",
+            Self::Jq => "jq",
+            Self::NormWritten => "norm-written",
+            Self::VerdictCat => "verdict-cat",
+            Self::NormCat => "norm-cat",
         }
     }
 
@@ -215,6 +248,7 @@ impl Point {
             | Self::Date
             | Self::Wc
             | Self::PromptWc
+            | Self::Cat
             | Self::BinBasename => Wait::Comsub,
             _ => Wait::Foreground,
         }

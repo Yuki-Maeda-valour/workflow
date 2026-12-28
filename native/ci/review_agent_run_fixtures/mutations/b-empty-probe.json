@@ -1,0 +1,11 @@
+{
+ "name": "b-empty-probe",
+ "group": "プローブ",
+ "case": "空の出力",
+ "required": "空のプローブを通す",
+ "about": "終了値 0 で出力が空のプローブを、合格と読む",
+ "file": "native/crates/cli/src/commands/review_agent/execute.rs",
+ "function": "probe",
+ "old": "} else if !output::has_content(shell, &files.probe_out) {",
+ "new": "} else if false && !output::has_content(shell, &files.probe_out) {"
+}

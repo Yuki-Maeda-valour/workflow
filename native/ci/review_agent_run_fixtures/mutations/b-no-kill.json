@@ -1,0 +1,11 @@
+{
+ "name": "b-no-kill",
+ "group": "時間切れ",
+ "case": "を無視-道2",
+ "required": "KILL を送らない",
+ "about": "待ちの後に、KILL を送らない",
+ "file": "native/crates/platform/src/runner_process.rs",
+ "function": "send",
+ "old": "    if target.unsigned_abs() > 1 {",
+ "new": "    if target.unsigned_abs() > 1 && signal != libc::SIGKILL {"
+}

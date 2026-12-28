@@ -1,8 +1,7 @@
-//! R4X-4: `review-agent.sh`(以下「旧版」。sha256 `bfa322bc…`)の 1〜884 行と 917〜926 行の内部部品。
-//! 引数・使い方・値の検査・既定表と上書きのコマンド・ログの置き場・記録の頭・プロンプトの組み立て・判定 1〜3・
-//! dry-run と、この区間で届いた TERM・HUP・INT の扱い。製品のコマンド登録には接続しない(検査専用入口
-//! `review_agent_contract` だけが呼ぶ)。`--dry-run` は旧版の最後(終了値 0)まで動く。`--dry-run` でなければ、
-//! 最初の外部の起動の手前で、境界の印(stderr の `ERROR [r4x-4-boundary] …` と終了値 99)で止める。
+//! R4X-4・R4X-5: `review-agent.sh`(以下「旧版」。sha256 `bfa322bc…`)の内部部品。R4X-4 は 1〜884 行と 917〜926 行
+//! (引数・使い方・値の検査・既定表と上書きのコマンド・ログの置き場・記録の頭・プロンプトの組み立て・判定 1〜3・dry-run)、
+//! R4X-5 は 456〜521 行と 858〜1198 行(ヘルプ照合・疎通プローブ・本実行・出力の正規化・結果)。どの区間でも、届いた
+//! TERM・HUP・INT を旧版と同じに扱う。製品のコマンド登録には接続しない(検査専用入口 `review_agent_contract` だけが呼ぶ)。
 //!
 //! `implement-agent.sh` の Rust 版と同じ動きの部品は、`#[path]` で読み込んで共用する。共用できない同じ動きの関数は
 //! 写してある(1 か所へまとめるのは #582)。
@@ -17,8 +16,9 @@
 //! | `SCHEMA_BLOCK`(引数の無い `cat`)104〜110 | `prompt::schema_block`(`schema.txt`)・`main_entry` のジョブの cwd の文 |
 //! | `exec 9>&1 8>&2` 118 | (Rust は fd 2 へ書く。同じ書き先) |
 //! | `LOG_SWAP_PY` 128〜129 | 再現しない(14:24 の決定。受け継いだ値を子へ渡す) |
-//! | `cleanup`・`trap cleanup EXIT` 113・136 | `Shell::set_exit_trap`(消す物は、この区間では無い) |
-//! | `log_line` 140〜142 | `Shell::log_line`(`log_block` は R4X-5) |
+//! | `cleanup`・`trap cleanup EXIT` 113・136 | `Shell::set_exit_trap`(消す `TMP_DIR` は `Shell::state_dir`) |
+//! | `log_line` 140〜142・`log_block` 144〜151 | `Shell::log_line`・`output::log_block` |
+//! | `probe_read`・`disp_val` 180〜235 | `output` の同じ名前の関数・`execute::model_line` |
 //! | `log_path_same`・`note_log_swap`・`log_model_info`・`die`・`on_err` 161〜287 | `Shell` の同じ名前の関数 |
 //! | `need_val`・引数 292〜317 | `args::parse` |
 //! | `fail_usage` 319 | `Shell::fail_usage` |
@@ -27,7 +27,8 @@
 //! | 既定表 385〜401 | `state::TABLE` |
 //! | `KNOWN`・上書きの決まり 420〜444 | `state::command_source`・`state::split_flag` |
 //! | `host_cli` 448〜454 | `host_cli` |
-//! | timeout の確かめ 456〜461 | `state::timeout_name`(PATH を探すだけ) |
+//! | timeout の確かめ 456〜461 | `runner::find_tool`(`--dry-run` は、PATH を探すだけの `state::timeout_name`) |
+//! | `kill_tree`・`run_timeout` 462〜521 | `runner` の同じ名前の関数 |
 //! | `build_cmd` 523〜561 | `state::build_cmd` |
 //! | `quote_cmd`・`readonly_in_argv`・`effective_bin` 563〜619 | `judge` の同じ名前の関数 |
 //! | `on_signal`・罠 624〜646 | `Shell::on_signal`・`Shell::set_signal_traps` |
@@ -36,9 +37,13 @@
 //! | `NOTE: ログ: …`・記録の頭・上書きの NOTE 792〜811 | `record::head` |
 //! | プロンプトの組み立てと長さ 817〜856 | `prompt::run` |
 //! | 判定 1〜3 866〜884 | `judge::run` |
-//! | ヘルプ照合 886〜916 | 移さない(境界の印。R4X-5) |
+//! | `ensure_tmp_dir` 858〜863 | `execute::ensure_tmp_dir` |
+//! | ヘルプ照合 886〜916 | `execute::help_check` |
 //! | ヘルプ照合が未実施の行 917〜919 | `judge::not_checked` |
 //! | dry-run 921〜926 | `judge::dry_run` |
+//! | 疎通プローブ・本実行 928〜972 | `execute::run` |
+//! | 正規化と結果 974〜1198 | `normalize::run`(Python の道 `normalize::python`・jq の道 `normalize::jq`) |
+//! | 変数と、環境を作り直す行(`LINENO`) | `variables` |
 // 使わない公開の関数の警告は、共用の部品を変えずに、読み込みの宣言で止める。
 pub mod args;
 #[path = "../implement_agent/bash_text.rs"]
@@ -47,6 +52,10 @@ pub mod bash_text;
 #[path = "../implement_agent/childenv.rs"]
 #[allow(dead_code)]
 pub mod childenv;
+#[path = "../implement_agent/common_run.rs"]
+#[allow(dead_code)]
+pub mod common_run;
+pub mod execute;
 pub mod judge;
 #[path = "../implement_agent/launch.rs"]
 #[allow(dead_code)]
@@ -56,7 +65,10 @@ pub mod launch;
 pub mod locale;
 #[path = "../implement_agent/log_place.rs"]
 pub mod log_place;
-mod not_started;
+pub mod normalize;
+#[path = "../implement_agent/output.rs"]
+#[allow(dead_code)]
+pub mod output;
 #[path = "../implement_agent/paths.rs"]
 #[allow(dead_code)]
 pub mod paths;
@@ -66,6 +78,9 @@ pub mod record;
 #[path = "../implement_agent/remove.rs"]
 #[allow(dead_code)]
 pub mod remove;
+#[path = "../implement_agent/runner.rs"]
+#[allow(dead_code)]
+pub mod runner;
 #[path = "../implement_agent/quoting.rs"]
 #[allow(dead_code)]
 pub mod shared_quoting;
@@ -82,6 +97,7 @@ mod tests;
 #[path = "../implement_agent/tools.rs"]
 #[allow(dead_code)]
 pub mod tools;
+pub mod variables;
 pub mod wide;
 #[path = "../implement_agent/wprint.rs"]
 pub mod wprint;
@@ -90,15 +106,63 @@ use args::Args;
 use bash_text::{BashText, UnsupportedCodeset};
 use childenv::{ScriptValues, Startup};
 use dev_workflow_platform::implement_agent as os;
-use not_started::{execute, output, runner};
+use dev_workflow_platform::review_agent as review_os;
+use runner::WaitHook;
 use shell::{Exit, Flow, Point, Shell, StopHook};
 use std::ffi::OsString;
+use variables::Variables;
 
 // 旧版のスクリプトごとに違う値。部品(`shell`・`childenv`・`log_place`)は `super::` から読む。
 /// bash の文の先頭に出す、旧版の呼出名(2026-11-11 17:58・21:35 の決定の固定名)。
 pub const SCRIPT_NAME: &[u8] = b"review-agent.sh";
 /// 旧版が始めから配列にする名前(bash は配列を渡さない)。後で配列になる `ln_out`・`bc_words` は `World::arrays`。
 pub const ARRAYS: &[&str] = &["TARGETS", "CMD", "RO_TOKENS"];
+/// 104 行の置換より前に変わる名前(後ろの 5 つは、bash が起動時に決め直す変数と、始めの `set` で変わる変数)。
+const BEFORE_SCHEMA: &[&str] = &[
+    "CDPATH",
+    "RUNNER",
+    "COMMAND_TMPL",
+    "MODEL",
+    "READONLY_FLAG_ARG",
+    "READONLY_FLAG",
+    "PROMPT_FILE",
+    "CWD",
+    "LOG_FILE",
+    "PROBE_TIMEOUT",
+    "RUN_TIMEOUT",
+    "HELP_TIMEOUT",
+    "KILL_GRACE",
+    "MAX_PROMPT_BYTES",
+    "DRY_RUN",
+    "TARGETS",
+    "CMD",
+    "RO_TOKENS",
+    "PS1",
+    "PS2",
+    "_",
+    "POSIXLY_CORRECT",
+    "SHELLOPTS",
+];
+/// 104〜128 行で代入する名前。
+const BEFORE_PYTHON: &[&str] = &[
+    "SCHEMA_BLOCK",
+    "TMP_DIR",
+    "LOG_FD_OPEN",
+    "LOG_SWAP_NOTED",
+    "LOG_EF_OK",
+];
+/// 128 行から引数を読むまでに代入する名前。
+const BEFORE_ARGS: &[&str] = &[
+    "LOG_SWAP_PY",
+    "CHILD_PID",
+    "RAW_OUT",
+    "PROBE_OUT",
+    "PROBE_ERR",
+    "MODEL_INFO_LOGGED",
+    "DISP",
+    "PR_VAL",
+    "PR_SRC",
+];
 /// 既定名のログの先頭。
 pub const LOG_PREFIX: &[u8] = b"reviewer-";
 
@@ -126,7 +190,7 @@ pub struct World {
     /// 旧 bash が取り込んだ `LC_ALL`。
     pub startup_lc_all: Option<Vec<u8>>,
     /// 引数のほかの、スクリプトの変数(`PHYS_PWD`・`LOG_DIR` など。その時点の値)。
-    pub extra: ScriptValues,
+    pub extra: Variables,
     /// 途中で配列になった名前(この後の子へは渡らない)。
     pub arrays: Vec<&'static str>,
 }
@@ -151,6 +215,10 @@ pub struct Context {
     pub source: &'static str,
     /// `RO_TOKENS`(443 行)。
     pub ro_tokens: Vec<Vec<u8>>,
+    /// 判定した引数の並び(本文の所は `<プロンプト>`)。
+    pub judged: Vec<Vec<u8>>,
+    /// 一時フォルダ。作った直後(ランナーを 1 回も起動しないうち)に、リンクをたどらずに握った物。
+    pub folder: Option<os::Cwd>,
     /// 検査専用: 組み立てたプロンプトを書くファイル(製品の入口は `None`)。
     pub prompt_out: Option<OsString>,
 }
@@ -167,7 +235,8 @@ impl World {
         let get = |name: &str| childenv::lookup(&imported, name).map(<[u8]>::to_vec);
         let first = |name: &[u8]| childenv::first_value(&raw, name);
         let lookup = |name: &[u8]| std::str::from_utf8(name).ok().and_then(get);
-        Self {
+        let names = imported.iter().map(|(name, _)| name.clone()).collect();
+        let mut world = Self {
             path: get("PATH"),
             place: paths::Place {
                 logical: paths::Logical {
@@ -186,21 +255,46 @@ impl World {
             },
             imported,
             args: Args::default(),
-            extra: ScriptValues::default(),
+            extra: Variables::new(names),
             arrays: Vec::new(),
+        };
+        // 引数を読む前の、2 つのコマンド置換(104・128 行)。
+        for name in BEFORE_SCHEMA {
+            world.touch(name);
         }
+        // 空の `LC_ALL` では、bash は起動時に環境を作り直さない(測定)。
+        if world.startup_lc_all.as_ref().is_some_and(|v| !v.is_empty()) {
+            world.touch("LC_ALL");
+        }
+        world.rebuild_environment(sites::SCHEMA_END);
+        for name in BEFORE_PYTHON {
+            world.touch(name);
+        }
+        world.rebuild_environment(sites::PYTHON_SEARCH_LINE);
+        for name in BEFORE_ARGS {
+            world.touch(name);
+        }
+        world
+    }
+
+    /// 値を `extra` に持たない名前への代入(次に環境を作り直すかどうかだけに効く)。
+    pub fn touch(&mut self, name: &'static str) {
+        self.extra.touch(name);
     }
 
     /// 子を起動する時点のスクリプトの変数。
     fn script_values(&self) -> ScriptValues {
         let mut values = self.args.script_values();
-        for (name, value) in &self.extra.values {
+        let extra = self.extra.script_values();
+        for (name, value) in &extra.values {
             values.set(name, value);
         }
+        values.arrays.clone_from(&extra.arrays);
         values
     }
 
-    /// 子を起動する時点の環境。
+    /// 子を起動する時点の環境。`LINENO` は、`line` ではなく、環境を最後に作り直した行になる(一時的な代入のある起動は、
+    /// 必ず作り直す)。
     pub fn child_environment(
         &self,
         line: u32,
@@ -208,31 +302,74 @@ impl World {
         temporary: &[(&str, &[u8])],
         epoch: (u64, u32),
     ) -> Vec<Vec<u8>> {
+        let line = if !temporary.is_empty() {
+            line
+        } else if !self.extra.changed() {
+            self.extra.line()
+        } else if line == sites::CLEANUP_RM.line && self.wrote_halted_block() {
+            sites::BLOCK_CAT.line
+        } else {
+            line
+        };
+        self.environment(self.startup.shell_level, line, command, temporary, epoch)
+    }
+
+    /// 中止と想定外の失敗の処理が、途中までの生出力の節を書いたか(後始末の `rm` の前に、節の `cat` を起動した)。
+    fn wrote_halted_block(&self) -> bool {
+        let halted = ["os_sig", "oe_line"]
+            .iter()
+            .any(|name| self.extra.get(name).is_some());
+        halted
+            && self.extra.get("LOG_FD_OPEN") == Some(b"1")
+            && ["PROBE_OUT", "RAW_OUT"].iter().any(|name| {
+                let path = self.extra.get(name).unwrap_or_default();
+                !path.is_empty()
+                    && self
+                        .place
+                        .here
+                        .stat(path, true)
+                        .is_ok_and(|stat| stat.size > 0)
+            })
+    }
+
+    /// 前面の子を起動するか、コマンド置換をする行。bash は、受け継いだ名前の変数が変わったときだけ環境を作り直す。
+    /// 子に見える `LINENO` を返す。
+    pub fn rebuild_environment(&mut self, line: u32) -> u32 {
+        self.extra.rebuild(line);
+        self.extra.line()
+    }
+
+    /// 共用の `run_timeout` が呼ぶ、起動の前の置換の行(旧 `review-agent.sh` でも、変わっていなければ作り直さない)。
+    pub fn fix_environment(&mut self, line: u32) {
+        self.extra.rebuild(line);
+    }
+
+    /// 背景の子(ランナーと `timeout`)の環境。bash は、背景の子の中で `SHLVL` を 1 減らす(負なら 0)。
+    pub fn background_environment(
+        &self,
+        line: u32,
+        command: &[u8],
+        epoch: (u64, u32),
+    ) -> Vec<Vec<u8>> {
+        let level = self.startup.shell_level.saturating_sub(1).max(0);
+        self.environment(level, line, command, &[], epoch)
+    }
+
+    fn environment(
+        &self,
+        level: i32,
+        line: u32,
+        command: &[u8],
+        temporary: &[(&str, &[u8])],
+        epoch: (u64, u32),
+    ) -> Vec<Vec<u8>> {
         let script = self.script_values();
         let mut startup = self.startup.clone();
+        startup.shell_level = level;
         if self.place.changed {
             startup.pwd.clone_from(&self.place.pwd);
             startup.oldpwd.clone_from(&self.place.logical.oldpwd);
         }
-        // bash は、環境の表を、`export` された変数が変わった後の最初のコマンド置換(か起動)だけで作り直す。`LINENO` は
-        // その行になる。旧版の変数を 1 つも受け継がなければ、起動時(0)か、起動時に決め直す変数があるときの 104 行の
-        // 置換(終わりの 110 行)のまま。
-        let has = |name: &str| childenv::lookup(&self.imported, name).is_some();
-        let own = |name: &[u8]| {
-            std::str::from_utf8(name).is_ok_and(|name| {
-                script.get(name).is_some() || ARRAYS.contains(&name) || self.arrays.contains(&name)
-            })
-        };
-        let line = if !temporary.is_empty() || self.imported.iter().any(|(name, _)| own(name)) {
-            line
-        } else if ["PS1", "PS2", "_", "LC_ALL", "POSIXLY_CORRECT"]
-            .into_iter()
-            .any(has)
-        {
-            sites::SCHEMA_END
-        } else {
-            0
-        };
         startup.raw.retain(|entry| {
             let name = entry.split(|b| *b == b'=').next().unwrap_or_default();
             !self.arrays.iter().any(|array| array.as_bytes() == name)
@@ -269,9 +406,20 @@ pub fn host_cli(imported: &[(Vec<u8>, Vec<u8>)]) -> Vec<u8> {
     .unwrap_or_default()
 }
 
+/// bash の起動時の `BASH_XTRACEFD` の警告の文。番号が開いているかを見るので、本体が fd を開く前に呼ぶ。
+fn trace_fd_warning(imported: &[(Vec<u8>, Vec<u8>)]) -> Option<Vec<u8>> {
+    let value = childenv::lookup(imported, "BASH_XTRACEFD").filter(|value| !value.is_empty())?;
+    let message = match strtol_int(value).and_then(os::xtrace_fd) {
+        Some(true) => return None,
+        Some(false) => "cannot open as FILE",
+        None => "invalid value for trace file descriptor",
+    };
+    Some([b"BASH_XTRACEFD: ", value, b": ", message.as_bytes()].concat())
+}
+
 /// bash の起動時の警告(この順。基準の容器の bash 5.2.21 で測った)と、起動で決める値。
-// `implement_agent/mod.rs` の `startup` の写し(1 か所へまとめるのは #582)。
-fn startup(shell: &mut Shell) {
+// `implement_agent/mod.rs` の `startup` の写しから、`BASH_XTRACEFD` の判定だけを `trace_fd_warning` へ分けた(1 か所へまとめるのは #582)。
+fn startup(shell: &mut Shell, trace_warning: Option<Vec<u8>>) {
     let imported = shell.world.imported.clone();
     let get = |name: &str| childenv::lookup(&imported, name);
     // set_pwd。
@@ -298,23 +446,9 @@ fn startup(shell: &mut Shell) {
             format!("warning: shell level ({value}) too high, resetting to 1").as_bytes(),
         );
     }
-    // BASH_XTRACEFD。
-    if let Some(value) = get("BASH_XTRACEFD").filter(|v| !v.is_empty()) {
-        let message = match strtol_int(value) {
-            Some(fd) => match os::xtrace_fd(fd) {
-                Some(true) => None,
-                Some(false) => Some("cannot open as FILE"),
-                None => Some("invalid value for trace file descriptor"),
-            },
-            None => Some("invalid value for trace file descriptor"),
-        };
-        if let Some(message) = message {
-            let mut text = b"BASH_XTRACEFD: ".to_vec();
-            text.extend_from_slice(value);
-            text.extend_from_slice(b": ");
-            text.extend_from_slice(message.as_bytes());
-            shell.startup_message(&text);
-        }
+    // BASH_XTRACEFD(判定は `main_entry` の始めに済ませた)。
+    if let Some(text) = trace_warning {
+        shell.startup_message(&text);
     }
     // BASH_COMPAT。
     if let Some(value) = get("BASH_COMPAT").filter(|v| !v.is_empty()) {
@@ -384,32 +518,16 @@ fn strtol_int(value: &[u8]) -> Option<i32> {
     Some(long as i64 as i32)
 }
 
-/// 境界の印の文。
-pub const BOUNDARY_TEXT: &str = "ERROR [r4x-4-boundary] ランナーの起動から後は R4X-5 で移す";
-
-/// 境界(既定表のランナーは 889 行、表に無いランナーは 928 行の手前): 止め所の呼び返し → 罠のある信号を受けていれば
-/// `on_signal`(境界の行は出さない) → 受けていなければ境界の行と、EXIT の罠と、終了値 99(書き込みに失敗しても 99)。
-// `review-agent` だけにある境界。R4X-5(#568)で消す。
-fn boundary(shell: &mut Shell) -> Exit {
-    if let Err(exit) = shell.stop_point(Point::Boundary, false) {
-        return exit;
-    }
-    shell.flush_all();
-    // 書き込みの失敗は見ない(終了値は 99 のまま)。
-    let _ = shell.tool_write(2, &[[BOUNDARY_TEXT.as_bytes(), b"\n"].concat()]);
-    // 旧版に無い `on_err` の行を出さない(境界は旧版の終わり方ではない)。
-    shell.err_trap = false;
-    match shell.exit(99) {
-        Exit::Code(_) => Exit::Code(99),
-        signal => signal,
-    }
-}
-
 /// 検査専用入口の本体。argv はプログラム名を除いたもの(旧版と同じ並び)。終了値を返す(信号で
-/// 終わるときは戻らない)。`stop` は止め所の呼び返し、`prompt_out` は組み立てたプロンプトを書くファイル
-/// (製品の入口はどちらも `None`)。
-// `implement_agent/mod.rs` の `main_entry` の写しに、104 行の `cat` のジョブの cwd の文と、`prompt_out` を足した(1 か所へまとめるのは #582)。
-pub fn main_entry(argv: &[OsString], stop: Option<StopHook>, prompt_out: Option<OsString>) -> u8 {
+/// 終わるときは戻らない)。`stop` は止め所の呼び返し、`wait` は待ちに入った印の呼び返し、`prompt_out` は組み立てた
+/// プロンプトを書くファイル(製品の入口はどれも `None`)。
+// `implement_agent/mod.rs` の `main_entry_with` の写しに、104 行の `cat` のジョブの cwd の文と、`prompt_out` と、7・8・9 番の席取りを足した(1 か所へまとめるのは #582)。
+pub fn main_entry(
+    argv: &[OsString],
+    stop: Option<StopHook>,
+    wait: Option<WaitHook>,
+    prompt_out: Option<OsString>,
+) -> u8 {
     // 起動の前に記録した SIGPIPE の扱いへ戻す(Rust の実行時が無視にしたもの)。
     if let Some(disposition) = os::inherited_disposition(os::SIGPIPE) {
         let _ = os::set_disposition(os::SIGPIPE, disposition);
@@ -418,10 +536,16 @@ pub fn main_entry(argv: &[OsString], stop: Option<StopHook>, prompt_out: Option<
     // 子を回収できる)。子には、起動時に受け継いだ扱いを戻す(platform の spawn)。
     let _ = os::set_disposition(os::SIGQUIT, os::Disposition::Ignore);
     let _ = os::set_disposition(os::SIGCHLD, os::Disposition::Default);
+    let world = World::new(os::raw_environment());
+    // 席取りの `/dev/null` を、受け継いだ fd と見誤らないように、`BASH_XTRACEFD` の番号を先に調べる。
+    let trace_warning = trace_fd_warning(&world.imported);
+    // `jq` へ 7・8・9 番を渡すときに、本体の fd がその番号に無いようにする。渡す番号を空けられなければ、渡さずに `jq` を起動する。
+    let _ = review_os::reserve_saved();
     let mut shell = Shell::new(Box::new(stdio::RealIo::default()));
     shell.stop = stop;
-    shell.world = World::new(os::raw_environment());
-    startup(&mut shell);
+    shell.run.wait = wait;
+    shell.world = world;
+    startup(&mut shell, trace_warning);
     shell.job_cwd_unknown =
         shell.world.startup.pwd.is_none() && shell.world.place.logical.cwd.is_none();
     // 104 行の引数の無い `cat` は起動しない。その子を作るときのジョブの cwd の文だけを出す(罠より前)。
@@ -449,8 +573,13 @@ fn run(shell: &mut Shell, context: &mut Context, argv: &[OsString]) -> Flow<u8> 
     state::log_file(shell, context)?;
     state::command_source(shell, context)?;
     state::split_flag(shell, context)?;
-    let timeout = state::timeout_name(shell);
-    shell.world.extra.set("TIMEOUT_BIN", timeout);
+    if shell.world.args.dry_run {
+        let timeout = state::timeout_name(shell);
+        shell.world.extra.set("TIMEOUT_BIN", timeout);
+    } else {
+        let timeout = runner::find_tool(shell)?;
+        shell.world.extra.set("TIMEOUT_BIN", timeout);
+    }
     shell.checkpoint()?;
     // 644〜646 行。
     shell.set_signal_traps();
@@ -458,14 +587,19 @@ fn run(shell: &mut Shell, context: &mut Context, argv: &[OsString]) -> Flow<u8> 
     record::absolute_prompt(shell)?;
     record::head(shell, context)?;
     prompt::run(shell, context)?;
-    let resolved = judge::run(shell, context)?;
+    let judged = judge::run(shell, context)?;
+    context.judged = judged.cmd;
     let dry_run = shell.world.args.dry_run;
+    // R4X-4 の比較器が、起動の手前で止める所。
     if context.known && !dry_run {
-        return Err(boundary(shell));
+        shell.stop_point(Point::Boundary, false)?;
+        execute::help_check(shell, context)?;
+    } else {
+        judge::not_checked(shell)?;
+        if dry_run {
+            return Err(judge::dry_run(shell, &judged.resolved));
+        }
+        shell.stop_point(Point::Boundary, false)?;
     }
-    judge::not_checked(shell)?;
-    if !dry_run {
-        return Err(boundary(shell));
-    }
-    Err(judge::dry_run(shell, &resolved))
+    execute::run(shell, context)
 }
