@@ -655,7 +655,12 @@ class SelftestWrapperTests(unittest.TestCase):
             for sub in C.SUBS:
                 with self.subTest(code=code, sub=sub):
                     self.assertEqual(self.run_wrapper(sub, self.script(f'rust{code}', code), old), (code, '', '', sub + '\n'))
-        self.assertEqual(self.run_wrapper('compare', self.root / '無い', old)[:2], (127, ''))
+        # 無いファイルを起動したときの終了値は、包みを動かす bash の版で違う(3.2 は 126・4.4 以降は 127)。同じ bash で測る。
+        missing = self.root / '無い'
+        failed = subprocess.run(['bash', '-c', 'exec "$1"', 'bash', str(missing)], capture_output=True, timeout=60).returncode
+        self.assertIn(failed, (126, 127))
+        code, out, _, log = self.run_wrapper('compare', missing, old)
+        self.assertEqual((code, out, log), (failed, '', 'compare\n'))
 
     def run_all(self, got, allowed=()):
         """1 つの ID の結果を差し替えて run_selftests を流す。got は Rust 流しの行。"""
