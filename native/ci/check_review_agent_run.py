@@ -493,6 +493,8 @@ def summary(side, problems, label):
 
 
 run.summary = summary
+# 固定期待から戻すとき、字のまま残す項目(ほかの字は bytes に戻る)。jq の `parent` は、上の summary が字で作る。
+run.KEEP = (*run.KEEP, 'parent')
 
 
 def compare_tools(case, root, old, rust, inherited, problems):
