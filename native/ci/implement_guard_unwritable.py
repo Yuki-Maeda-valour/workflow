@@ -92,7 +92,8 @@ def measure(T, base, sub):
     git.chmod(0o755)
     observer = T.OBS.Observer(base / 'watch', real={'git': str(git)})
     world.path_prefix = [str(observer.bin)]
-    env = T.side_env(world)
+    # /etc/gitconfig の有無は機械で違い、あると git の起動が 1 回増える。機械の物は読ませない(無いファイルを指す)。
+    env = T.side_env(world, {'GIT_CONFIG_SYSTEM': str(base / 'no-system.cfg')})
 
     def once(legacy, at, argv, record):
         for guard in place.iterdir() if place.is_dir() else ():

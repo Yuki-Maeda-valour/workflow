@@ -3834,7 +3834,7 @@ def judge_totals(compared, failures, problems):
 
 
 EXPECTED_OLD = FIXTURES / 'expected_old.json'
-EXPECTED_OLD_FIXED = (201, '6b00d1581dbfc8bcdaa9b173583ac95f8de731e4e7cc84efd9403203c6450eb4')   # (信号の地点の記録の数, sha256)
+EXPECTED_OLD_FIXED = (201, 'e7d63b548ee6066be24842be2e13e64f10623a8bb1478192660697979827aa79')   # (信号の地点の記録の数, sha256)
 
 
 # 単体テストと Mac の範囲が読む、測った表と固定期待(件数・sha256)。件数は、JSON は項目の数、表は # で

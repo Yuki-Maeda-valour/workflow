@@ -22,6 +22,7 @@ import itertools
 import json
 import os
 from pathlib import Path
+import platform
 import re
 import shutil
 import signal
@@ -531,6 +532,8 @@ def run_ids(run):
     return out
 STREAM = re.compile(rb'(config-stream-\d+-)(\d+)')
 STREAM_PIPE = re.compile(rb'/config-stream-\d+-<pid>$')
+# 名前で開いた fd に付く O_LARGEFILE の、OS の中の値。CPU で違う(os.O_LARGEFILE は 64 bit では 0)。Mac には無い。
+LARGEFILE = {'x86_64': 0o100000, 'aarch64': 0o400000}[platform.machine()] if LINUX else 0
 EPOCH = re.compile(rb'^(EPOCHSECONDS|EPOCHREALTIME)=(.*)$')
 
 
@@ -624,7 +627,7 @@ def normalize_launches(records, run, world):
         # 旧版は git の出力を普通のパイプで、Rust は名前つきパイプで受ける(#596)。fd 1 の、パイプの名前と、名前で開くと
         # 付く O_LARGEFILE だけをそろえる。種類・ほかの開き方・位置は比べる。
         if 1 in fds and fds[1][0] == 'fifo' and STREAM_PIPE.search(fds[1][3]):
-            fds[1] = ('fifo', fds[1][1] & ~0o100000, fds[1][2], b'pipe')
+            fds[1] = ('fifo', fds[1][1] & ~LARGEFILE, fds[1][2], b'pipe')
         out.append({'tool': r['tool'], 'argv': argv, 'env': sorted(env), 'cwd': norm(r.get('cwd') or b''),
                     'fds': fds, 'sigblk': r['sigblk'], 'sigign': r['sigign'], 'umask': r['umask'],
                     'exe': norm(r.get('exe') or b'')})

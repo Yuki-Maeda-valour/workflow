@@ -65,7 +65,7 @@ def good_pair(world):
                               base + b'/repo/.git/config', b'--no-includes', b'--null', b'--get', b'core.k'],
                    # 旧版は普通のパイプ、Rust は名前つきパイプ(#596)
                    fds={1: {'kind': 'fifo', 'flags': 1, 'pos': None, 'target': b'pipe:[1]'} if state == state_old else
-                        {'kind': 'fifo', 'flags': 0o100001, 'pos': None,
+                        {'kind': 'fifo', 'flags': 1 | C.LARGEFILE, 'pos': None,
                          'target': os.fsencode(state) + b'/.work/config-stream-1-%d' % pid}}),
             record(3, 'cp', [b'cp', b'-a', b'--', b'./u1', os.fsencode(state) + b'/files/u1'],
                    fds={3: {'kind': 'file', 'flags': 0o100000, 'pos': 3, 'target': os.fsencode(state) + b'/.work/untracked.z'}}),
@@ -97,6 +97,15 @@ class CompareTests(unittest.TestCase):
     def test_the_good_pair_passes(self):
         old, new = good_pair(self.world)
         self.assertEqual(self.problems(old, new), [])
+
+    def test_only_the_large_file_bit_of_the_cpu_is_removed(self):
+        # O_LARGEFILE の値は CPU で違う(x86_64 は 0o100000、arm64 は 0o400000)。その CPU の値だけを外す。
+        for own, other in ((0o100000, 0o400000), (0o400000, 0o100000)):
+            with self.subTest(own=oct(own)), mock.patch.object(C, 'LARGEFILE', own):
+                old, new = good_pair(self.world)
+                self.assertEqual(self.problems(old, new), [])
+                new.records[1]['fds'][1]['flags'] = 1 | other
+                self.assertTrue(self.problems(old, new))
 
     def mutate(self, change):
         old, new = good_pair(self.world)
@@ -556,7 +565,9 @@ class CleanupTests(unittest.TestCase):
         self.base = Path(self.temp.name)
         self.pid_file = self.base / 'grandchild'
         self.fake = self.base / 'fake'
+        # 番号は、孫が sleep を起動し終わって(コマンドの名前が変わって)から出す。fork の直後は、まだ sh のまま。
         self.fake.write_text(f'#!/bin/sh\nsleep 300 &\necho $! > {self.pid_file}.part\n'
+                             'until case $(ps -o comm= -p $!) in *sleep) ;; *) false ;; esac; do sleep .01; done\n'
                              f'mv {self.pid_file}.part {self.pid_file}\necho started\nwait\n')
         self.fake.chmod(0o755)
         self.recording = 0.0
