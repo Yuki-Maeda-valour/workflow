@@ -1513,6 +1513,65 @@ pub fn read_once(fd: BorrowedFd<'_>, buffer: &mut [u8]) -> io::Result<usize> {
     rustix::io::read(fd, buffer).map_err(|error| io::Error::from_raw_os_error(error.raw_os_error()))
 }
 
+/// FIFO の読み口。待つのは `select` だけで行い、`read` の中では待たない(#589)。
+///
+/// macOS では、`read` の中で待つと、書き手が閉じても戻らないことがある(実機で再現した)。原因は、公開ソースから次の
+/// とおりと推測する。カーネルの `soreceive` は、待つ直前に相手のソケットへ知らせる間、自分のロックを手放すことがある。
+/// その間に最後の書き手が閉じると、終わりの印は付くが誰も起こされず、`read` は永久に待つ。`select` は、終わりの印と
+/// データの有無を、待つ人の登録と同じロックの中で見るので、この間が無い。`poll` は使わない(macOS の FIFO では、
+/// データの数だけを見て、書き手が閉じたことを知らせない)。
+///
+/// 終わりを 1 度読んだ後は、もう読まない。macOS は 0 バイトを返した後に終わりの印を消すので、次の `select` は
+/// 待ち続ける。書き手が 1 回だけ開く FIFO に使う。
+#[derive(Debug)]
+pub struct FifoReader {
+    fd: RawFd,
+    ended: bool,
+}
+
+impl FifoReader {
+    /// `fd` は持たない(閉じるのは呼出元)。
+    pub fn new(fd: RawFd) -> Self {
+        Self { fd, ended: false }
+    }
+
+    /// 1 回読む(終わりなら 0。`EINTR` はそのまま返す)。
+    pub fn read_once(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        if self.ended || buffer.is_empty() {
+            return Ok(0);
+        }
+        wait_readable(self.fd)?;
+        let fd = borrow_fd(self.fd).ok_or_else(|| io::Error::from_raw_os_error(libc::EBADF))?;
+        let n = read_once(fd, buffer)?;
+        self.ended = n == 0;
+        Ok(n)
+    }
+}
+
+/// 読めるか終わるまで `select` で待つ(期限なし。`EINTR` はそのまま返す)。
+fn wait_readable(fd: RawFd) -> io::Result<()> {
+    if fd < 0 || fd as usize >= libc::FD_SETSIZE {
+        return Err(io::Error::from_raw_os_error(libc::EBADF));
+    }
+    // SAFETY: fd_set を 0 で埋めて初期化し、範囲を確かめた fd だけを入れる。期限には NULL を渡す。
+    let ready = unsafe {
+        let mut set: libc::fd_set = std::mem::zeroed();
+        libc::FD_ZERO(&mut set);
+        libc::FD_SET(fd, &mut set);
+        libc::select(
+            fd + 1,
+            &mut set,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+        )
+    };
+    if ready < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(())
+}
+
 /// fd の位置を決める(`lseek(SEEK_SET)`)。
 pub fn seek_to(fd: BorrowedFd<'_>, offset: u64) -> io::Result<()> {
     rustix::fs::seek(fd, rustix::fs::SeekFrom::Start(offset))
@@ -2131,5 +2190,103 @@ mod tests {
         assert_eq!(wait_child(pid).unwrap(), ChildStatus::Exited(0));
         std::fs::remove_file(&fifo).unwrap();
         std::fs::remove_dir(&dir).unwrap();
+    }
+
+    /// 書き手が閉じる時点をずらしながら、終わりまで読めることを繰り返し確かめる(#589)。`read` だけで待つと、
+    /// macOS ではまれに止まる。止まったら、番人が何回目かを出して、このテストのプロセスを終わらせる。
+    #[test]
+    fn fifo_reader_always_gets_the_end_when_the_writer_closes() {
+        use std::io::Write;
+        use std::sync::atomic::AtomicU64;
+        use std::time::{Duration, Instant};
+        const ROUNDS: u64 = 60_000;
+        // 500 回に 1 回は、FIFO に入りきらない量を書く(書き手が空きを待つ形も通す)。
+        fn body(round: u64) -> Vec<u8> {
+            let size = if round % 500 == 499 { 200_000 } else { 13 };
+            (0..size).map(|i| (i % 251) as u8).collect()
+        }
+        static TURN: AtomicU64 = AtomicU64::new(0);
+        static OPENED: AtomicBool = AtomicBool::new(false);
+        // ほかのテストのスレッドが無い子のプロセスで流す。並んで動くテストが fork すると、その子が exec までの間
+        // 読み口のコピーを持ち、次の回の書き手が読み手を待たずに終わって、読み手の `open` が戻らなくなる。
+        if !in_child(
+            "fifo_reader_always_gets_the_end_when_the_writer_closes",
+            None,
+        ) {
+            return;
+        }
+        let dir = std::env::temp_dir().join(format!("s589-fifo-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let fifo = dir.join("fifo");
+        make_fifo(fifo.as_os_str().as_bytes(), 0o600).unwrap();
+        let path = fifo.clone();
+        let writer = std::thread::spawn(move || {
+            for round in 0..ROUNDS {
+                let mut file = std::fs::OpenOptions::new().write(true).open(&path).unwrap();
+                file.write_all(&body(round)).unwrap();
+                let start = Instant::now();
+                while start.elapsed() < Duration::from_nanos((round * 7919) % 30_000) {}
+                drop(file);
+                // 読み手がこの回の FIFO を閉じるまで、次を開かない。
+                while TURN.load(Ordering::SeqCst) <= round {
+                    std::thread::yield_now();
+                }
+            }
+        });
+        std::thread::spawn(|| {
+            let mut last = 0;
+            loop {
+                std::thread::sleep(Duration::from_secs(30));
+                let turn = TURN.load(Ordering::SeqCst);
+                if turn == ROUNDS {
+                    return;
+                }
+                if turn == last {
+                    // テストの出力の取り込みを通さずに書く(`eprintln!` の文は、下の exit で捨てられる)。
+                    let place = if OPENED.load(Ordering::SeqCst) {
+                        "FIFO の終わりを待ったまま"
+                    } else {
+                        "FIFO を開くのを待ったまま"
+                    };
+                    let text = format!("{place}止まった({turn} 回目)\n");
+                    let _ = std::io::stderr().write_all(text.as_bytes());
+                    std::process::exit(101);
+                }
+                last = turn;
+            }
+        });
+        let mut buffer = vec![0u8; 65536];
+        for round in 0..ROUNDS {
+            let file = open_read(fifo.as_os_str().as_bytes()).unwrap();
+            OPENED.store(true, Ordering::SeqCst);
+            let mut reader = FifoReader::new(file.as_raw_fd());
+            let mut got = Vec::new();
+            loop {
+                let n = reader.read_once(&mut buffer).unwrap();
+                if n == 0 {
+                    break;
+                }
+                got.extend_from_slice(&buffer[..n]);
+            }
+            assert!(got == body(round), "{round} 回目: {} バイト", got.len());
+            // 終わりの後は、読まずに 0 を返す。
+            assert_eq!(reader.read_once(&mut buffer).unwrap(), 0);
+            drop(file);
+            OPENED.store(false, Ordering::SeqCst);
+            TURN.store(round + 1, Ordering::SeqCst);
+        }
+        writer.join().unwrap();
+        std::fs::remove_file(&fifo).unwrap();
+        std::fs::remove_dir(&dir).unwrap();
+        println!("CHILD-OK");
+    }
+
+    #[test]
+    fn fifo_reader_refuses_a_bad_descriptor() {
+        let mut buffer = [0u8; 1];
+        for fd in [-1, libc::FD_SETSIZE as i32] {
+            let error = FifoReader::new(fd).read_once(&mut buffer).unwrap_err();
+            assert_eq!(error.raw_os_error(), Some(libc::EBADF));
+        }
     }
 }

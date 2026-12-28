@@ -771,7 +771,7 @@ unsafe の置き場は、次の 2 つだけです。
 - `crates/cli/examples/implement_guard_contract.rs` は検査専用入口です。`args_os()` からプログラム名を除いた argv を、旧版と同じ形で受けます。
   - `#![deny(unsafe_code)]` の中で、初期化の表への登録(Linuxは `.init_array`、Macは `__DATA,__mod_init_func`)の1項目だけを `#[allow(unsafe_code)]` にしています。`main` の前に、引き継いだ `SIGPIPE` の扱いなどを記録するためです。製品の実行ファイルはこの関数を参照しないので、`main` の前に何も走りません。
   - 故障を注入する環境変数や、時間を縮める入口はありません。差し込み点は単体テストの中だけで働きます。
-- Rustの単体テストは、`cargo test --locked -p dev-workflow-cli --example implement_guard_contract` で流れます(S3I-Aの時点のLinuxで83件。R4Rの件を含む。S3I-Bを足した後は115件)。platformの6件(S3I-Bを足した後は12件)は `cargo test --locked` で流れます。
+- Rustの単体テストは、`cargo test --locked -p dev-workflow-cli --example implement_guard_contract` で流れます(S3I-Aの時点のLinuxで83件。R4Rの件を含む。S3I-Bを足した後は115件)。platformの6件(S3I-Bを足した後は12件、#589の後は14件)は `cargo test --locked` で流れます。
 
 契約と当てた決定は [設計のS3I-A節](../docs/design.md#implement-guardのgitを呼ばない3コマンドと記録の読み取りs3i-a)にあります。
 [比較の手順と件数](../docs/testing.md#s3i-aの比較)に従ってください。通常の`cargo test --locked`だけでは、exampleの単体検査と旧版比較は完了しません。
@@ -790,6 +790,7 @@ unsafe の置き場は、次の 2 つだけです。
   - `take_tests.rs`: 単体テスト。旧版を測った固定期待(`native/ci/implement_guard_take_fixtures/`)と照らします。
 - S3I-Aの `mod.rs`・`shell.rs`・`sites.rs`・`state.rs`・`cleanup.rs` に、`take` の入口・後始末・失敗の場所の表を足しました。
 - `crates/platform/src/implement_guard.rs` に、子の起動(`fork`・`execve`・`waitpid`)と `mkfifo` などの安全な関数を足しました。
+  - FIFO(名前つきパイプ)を読むときは `FifoReader` を使います。`read` の中で待つと、macOSではまれに止まります(#589)。
 - 検査専用入口は、S3I-Aと同じ `crates/cli/examples/implement_guard_contract.rs` です。`take` は本体まで動きます。
 - Rustの単体テストは、S3I-Aと同じ `cargo test --locked -p dev-workflow-cli --example implement_guard_contract` で流れます(Linuxで115件。S3I-AとR4Rの83件を含みます)。
 

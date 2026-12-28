@@ -43,6 +43,7 @@ from __future__ import annotations
 
 import argparse
 import ast
+import contextlib
 import fcntl
 import hashlib
 import importlib.util
@@ -61,6 +62,7 @@ import tempfile
 import termios
 import threading
 import time
+import traceback
 import unittest
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
@@ -1786,6 +1788,11 @@ def path_map(ctx):
     return names
 
 
+def whole_stderr(label, data):
+    """不合格の文と記録の行に入れる、標準エラーの全文(1 行に収まる形)。"""
+    return f"{label}の標準エラーの全文 {data!r}"
+
+
 def normalize_old(ctx, case, data):
     """旧版の呼出履歴の File 欄の、旧スクリプトと本家の標準ライブラリのパスだけを固定名にする。"""
     names = path_map(ctx)
@@ -1793,12 +1800,14 @@ def normalize_old(ctx, case, data):
     def replace(found):
         path = found.group(1)
         if path not in names:
-            raise Failure(f"{case.name}: 旧版の呼出履歴に、固定名に対応づけられないパスがある: {path!r}")
+            raise Failure(f"{case.name}: 旧版の呼出履歴に、固定名に対応づけられないパスがある: {path!r}・"
+                          f"{whole_stderr('旧版', data)}")
         return b'  File "' + names[path] + b'", line ' + found.group(2) + b", in " + found.group(3)
 
     text = FILE_LINE.sub(replace, data)
     if text.count(b'  File "') != len(FILE_LINE.findall(text)):
-        raise Failure(f"{case.name}: 旧版の呼出履歴の File 欄が途中で切れている(この単位の決まりの外)")
+        raise Failure(f"{case.name}: 旧版の呼出履歴の File 欄が途中で切れている(この単位の決まりの外)・"
+                      f"{whole_stderr('旧版', data)}")
     return text
 
 
@@ -1844,6 +1853,7 @@ def compare(case, old, rust, notes=None):
             problems.append(describe("標準エラー", old_err, rust_err))
         else:
             problems.append(f"標準エラーの最初と最後の行が違う(旧版 {old_err!r}・Rust {rust_err!r})")
+        problems += [whole_stderr("旧版", old.stderr), whole_stderr("Rust", rust.stderr)]
     old_calls, rust_calls = strip_calls(old.calls, notes, "旧版"), strip_calls(rust.calls, notes, "Rust")
     if old_calls != rust_calls:
         problems.append(f"偽の道具の呼出しが違う(旧版 {len(old_calls)} 件・Rust {len(rust_calls)} 件。"
@@ -2031,7 +2041,7 @@ def check_last(case, result):
     found = last_line(result.stderr)
     if found != case.last:
         raise Failure(f"{case.name}: 旧版の標準エラーの最後の行が、ケースの意図した終わり方と違う(期待 {case.last!r}・"
-                      f"実際 {found!r})")
+                      f"実際 {found!r})・{whole_stderr('旧版', result.stderr)}")
 
 
 FAKE_GIT_PATHS = ("fake-git", "search")
@@ -4214,18 +4224,190 @@ def split_racy(case, side, calls):
     return fixed, marks == 1
 
 
-def run_signal_case(ctx, case, env, argv, checked):
-    """信号を送るケース。群全体へ送る件(順序を決めない)は、各 repeat 回流し、終了値と標準エラーの最初と最後の行と
+# 測り直しの上限(ケースと側ごと。#597。2026-12-28 の管理担当の決定)。SIGINT を 2 回送る 5 件だけに当てる(1 回だけ送る件と、
+# 確かめの子だけへ 2 回送る sigint-child-to-child-twice には当てない)。
+# - 2 回目の SIGINT は、機械の速さによって、旧版の Python の終了の処理か、標準エラーを書く途中に届く。その回は標準エラーの形
+#   だけが変わるので、標準エラーのほかを今までどおり確かめた上で、比べずに測り直す(形は stderr_form)。
+# - 20 回流す件は両方の側で 5 回まで。1 回だけ流す件は、旧版で 1 回まで。Rust を 1 回の件で測り直すと、2 回に 1 回切れる
+#   不具合でも多くが合格するので、測り直さない。
+# - 上限を上げるときは、先に管理担当に聞く。
+RERUN_LIMITS = {"sigint-child-group2": {"old": 5, "rust": 5},
+                **{name: {"old": 1, "rust": 0} for name in (
+                    "sigint-git-rev-parse-twice", "sigint-git-cat-file-twice", "sigint-gh-create-twice",
+                    "sigint-gh-api-twice")}}
+SIDE_LABELS = {"old": "旧版", "rust": "Rust"}
+# 2 回目の SIGINT の後の標準エラーの形と、比べずに測り直してよい形(側ごと)。
+FORM_SHUTDOWN, FORM_CUT, FORM_NORMAL, FORM_OTHER = "終了の処理", "途中で切れた", "ふつう", "そのほか"
+RERUN_FORMS = {"old": (FORM_SHUTDOWN, FORM_CUT), "rust": (FORM_CUT,)}
+TRACEBACK_START = b"Traceback (most recent call last):\n"
+IGNORED_START = b"Exception ignored in:"
+
+
+def normal_form(data):
+    """「ふつう」の形か(呼出履歴で始まり、KeyboardInterrupt の行で終わり、終了の処理の文が無い)。"""
+    return (data.startswith(TRACEBACK_START) and data.endswith(b"\nKeyboardInterrupt\n")
+            and IGNORED_START not in data)
+
+
+def before_shutdown(data, threading_paths):
+    """標準エラーの後ろが、旧版の終了の処理の文(threading.py の段だけの呼出履歴)なら、その前の部分(違えば None)。
+    threading_paths は、本家の標準ライブラリの threading.py のパス。"""
+    at = data.find(IGNORED_START)
+    modules = b"|".join(re.escape(repr(path).encode()) for path in threading_paths)
+    files = b"|".join(re.escape(path.encode()) for path in threading_paths)
+    ignored = (rb"Exception ignored in: <module 'threading' from (?:" + modules + rb")>\n" + re.escape(TRACEBACK_START)
+               + rb'(?:  File "(?:' + files + rb')", line \d+, in [^\n]+\n    \S[^\n]*\n)+KeyboardInterrupt: \n')
+    return data[:at] if at >= 0 and re.fullmatch(ignored, data[at:]) else None
+
+
+def cut_base(normals):
+    """「途中で切れた」を照らす全文: 「ふつう」の回で一番多く出た物(同数なら長い方、それも同じなら先に出た方。1 つも無ければ
+    None)。どれか 1 つでよいとすると、途中の文字が抜けた回の一部分まで認めてしまう。"""
+    counts = Counter(normals)
+    return max(counts, key=lambda text: (counts[text], len(text)), default=None)
+
+
+def stderr_form(data, normals, threading_paths):
+    """整える前の標準エラーの形。上から順に見て、最初に当たった形にする(入出力をしない)。
+
+    normals は、同じケース・同じ側の「ふつう」の回の標準エラー(data 自身が入っていてもよい)。
+    - 終了の処理: 前の部分が「ふつう」の回のどれかの全文と同じで、後ろが終了の処理の文だけ。
+    - 途中で切れた: 最後の改行を 1 つ除くと、「ふつう」の回で一番多い全文(cut_base)の先頭からの一部分(全文より短い。
+      1 文字も無い物を含む)。
+      書く途中の SIGINT の後に、処理系が改行を 1 つ書いて終わる形。改行の無い一部分・空・全文の後の余分な改行は当たらない。
+      「ふつう」より先に見る: 呼出履歴が 2 つ続く出力が、1 つ目の KeyboardInterrupt の後で切れると、「ふつう」の条件も満たす。
+    """
+    head = before_shutdown(data, threading_paths)
+    if head is not None and head in normals:
+        return FORM_SHUTDOWN
+    base = cut_base(normals)
+    if (base is not None and data.endswith(b"\n") and data != base and len(data) <= len(base)
+            and base.startswith(data[:-1])):
+        return FORM_CUT
+    return FORM_NORMAL if normal_form(data) else FORM_OTHER
+
+
+def rerun_notes(case, held):
+    """測り直した回数(0 回でも出す)と、比べなかった回の標準エラーの全文の行。上限を超えた回は、測り直していないので数えない。"""
+    limits = RERUN_LIMITS[case.name]
+    counts = "・".join(f"{SIDE_LABELS[side]} {min(len(held[side]), limits[side])} 回(上限 {limits[side]} 回)" for side in held)
+    return [f"{case.name}: 測り直した回数 {counts}",
+            *(f"{case.name}: 測り直しの候補 {index} 回目: {whole_stderr(SIDE_LABELS[side], result.stderr)}"
+              for side in held for index, result in enumerate(held[side], 1))]
+
+
+@contextlib.contextmanager
+def rerun_report(ctx, case):
+    """測り直すケースの、比べなかった回の入れ物(側ごと。ほかのケースは None)を渡す。測り直した回数と標準エラーの全文を、
+    合格なら記録の行に、不合格なら理由によらず不合格の文に入れる(不合格の回の記録の行は、親まで届かない)。"""
+    if case.name not in RERUN_LIMITS:
+        yield None
+        return
+    held = {"old": [], "rust": []}
+    try:
+        yield held
+    except (Failure, Stopped) as error:
+        raise type(error)("\n".join([str(error), *rerun_notes(case, held)])) from error
+    except Exception as error:
+        raise Failure("\n".join([f"{case.name}: {error!r}", *rerun_notes(case, held)])) from error
+    ctx.notes += rerun_notes(case, held)
+
+
+def hold(case, side, held, results):
+    """比べない回を加える。上限を超えれば(もう 1 回の測り直しが要れば)不合格。"""
+    held[side] += results
+    limit = RERUN_LIMITS[case.name][side]
+    if len(held[side]) > limit:
+        raise Failure(f"{case.name}/{SIDE_LABELS[side]}: 標準エラーが「ふつう」の形でない回が {len(held[side])} 回ある"
+                      f"(測り直しの上限 {limit} 回)")
+
+
+def check_interrupted(ctx, case, argv, result, side):
+    """標準エラーの形を見る前の確かめ: SIGINT で終わり、標準出力が空で、check_side を満たす。違えば測り直さず不合格。"""
+    try:
+        if result.code != -signal.SIGINT:
+            raise Failure(f"{case.name}/{side}: SIGINT による終わりでない(終了値 {result.code})")
+        if result.stdout:
+            raise Failure(f"{case.name}/{side}: 標準出力が空でない: {result.stdout!r}")
+        check_side(ctx, case, argv, result, side)
+    except Failure as error:
+        raise Failure(f"{error}・{whole_stderr(SIDE_LABELS[side], result.stderr)}") from None
+
+
+def collect_normal_runs(ctx, case, side, env, argv, checked, held):
+    """「ふつう」の形の回が repeat 回そろうまで流す。戻り値はその回(整える前)。ほかの形の回は held[side] へ加える。
+
+    「終了の処理」と「途中で切れた」は「ふつう」の回と照らして決めるので、そろった後に全部の回を見分け直す。
+    """
+    paths = [os.path.join(directory, "threading.py") for directory in ctx.python.dirs]
+    normals = []
+    while len(normals) < case.repeat:
+        while len(normals) < case.repeat:
+            result = execute_signal(ctx, case, side, env, argv, checked)
+            check_interrupted(ctx, case, argv, result, side)
+            if normal_form(result.stderr):
+                normals.append(result)
+                continue
+            if FORM_SHUTDOWN not in RERUN_FORMS[side] and before_shutdown(result.stderr, paths) is not None:
+                raise Failure(f"{case.name}/{side}: 標準エラーが「{FORM_SHUTDOWN}」の形"
+                              f"({whole_stderr(SIDE_LABELS[side], result.stderr)})")
+            hold(case, side, held, [result])
+        texts = [result.stderr for result in normals]
+        cut = [stderr_form(text, texts, paths) == FORM_CUT for text in texts]
+        hold(case, side, held, [result for result, short in zip(normals, cut) if short])
+        normals = [result for result, short in zip(normals, cut) if not short]
+    texts = [result.stderr for result in normals]
+    for result in held[side]:
+        form = stderr_form(result.stderr, texts, paths)
+        if form not in RERUN_FORMS[side]:
+            raise Failure(f"{case.name}/{side}: 標準エラーが、測り直してよい形でない(「{form}」。"
+                          f"{whole_stderr(SIDE_LABELS[side], result.stderr)})")
+    return normals
+
+
+def compare_held(ctx, case, runs, held):
+    """比べなかった回も、標準エラーのほかは「ふつう」の旧版の 1 つ目の回と全部が一致し、残る子の形が「ふつう」の旧版の回の
+    範囲に収まること(比べなかった回の残り方では、範囲を広げない)。"""
+    first = runs["old"][0]
+    left = {tuple(result.residue) for result in runs["old"]}
+    for side, results in held.items():
+        for index, result in enumerate(results, 1):
+            where = f"{case.name}: 測り直した{SIDE_LABELS[side]}の {index} 回目"
+            if case.repeat > 1:
+                result = replace(result, calls=split_racy(case, side, result.calls)[0])
+            try:
+                compare(case, replace(first, stderr=result.stderr, residue=result.residue), result, ctx.notes)
+            except Failure as error:
+                raise Failure(f"{where}が、標準エラーのほかでも「ふつう」の旧版の回と違う"
+                              f"(下の「Rust」は、この回の値): {error}") from None
+            if tuple(result.residue) not in left:
+                raise Failure(f"{where}の残り方 {result.residue} が、「ふつう」の旧版の残り方 {sorted(left)} の範囲に無い")
+
+
+def run_signal_case(ctx, case, env, argv, checked, held=None):
+    """信号を送るケース。held(rerun_report が渡す入れ物)があるケースは、標準エラーの形が「ふつう」の回だけを比べ、ほかの形の
+    回は上限まで測り直す。"""
+    if held is None:
+        runs = {"old": [], "rust": []}
+        for side in ("old", "rust"):
+            for _ in range(case.repeat):
+                runs[side].append(normalized(ctx, case, side, execute_signal(ctx, case, side, env, argv, checked)))
+        for side in ("old", "rust"):
+            for result in runs[side]:
+                check_side(ctx, case, argv, result, side)
+        return compare_signal_runs(ctx, case, env, argv, checked, runs)
+    runs = {side: collect_normal_runs(ctx, case, side, env, argv, checked, held) for side in ("old", "rust")}
+    runs = {side: [normalized(ctx, case, side, result) for result in runs[side]] for side in runs}
+    first = compare_signal_runs(ctx, case, env, argv, checked, runs)
+    compare_held(ctx, case, runs, held)
+    return first
+
+
+def compare_signal_runs(ctx, case, env, argv, checked, runs):
+    """信号を送るケースの比べ方。群全体へ送る件(順序を決めない)は、各 repeat 回流し、終了値と標準エラーの最初と最後の行と
     標準出力と、競り合いの印を除いた呼出しの記録が全部の回で一致すること・Rust の残り方が旧版の残り方の範囲に
     収まること・印の形が旧版で起こりうる範囲(印あり・印なし)に収まることを比べ、残った回と印のあった回を記録する
     (06:58)。親だけへ送る件と SIGTERM は 1 回流し、呼出しの記録を含めて完全に一致を求める。"""
-    runs = {"old": [], "rust": []}
-    for side in ("old", "rust"):
-        for _ in range(case.repeat):
-            runs[side].append(normalized(ctx, case, side, execute_signal(ctx, case, side, env, argv, checked)))
-    for side in ("old", "rust"):
-        for result in runs[side]:
-            check_side(ctx, case, argv, result, side)
     first = runs["old"][0]
     verify_unit(ctx, case, env, argv, first, checked)
     if case.repeat == 1:
@@ -4263,6 +4445,12 @@ def run_signal_case(ctx, case, env, argv, checked):
 
 def run_case(ctx, case):
     """1 件の比較。戻り値は旧版の結果(固定期待のケースと既存のテストは None)。"""
+    with rerun_report(ctx, case) as held:
+        return compare_case(ctx, case, held)
+
+
+def compare_case(ctx, case, held):
+    """run_case の中身。held は、測り直すケースの、比べなかった回の入れ物(ほかのケースは None)。"""
     if case.kind == "existing":
         return run_existing(ctx)
     env = case_env(ctx, case)
@@ -4286,7 +4474,7 @@ def run_case(ctx, case):
         check_side(ctx, case, argv, rust, "rust")
         return None
     if case.kind == "signal":
-        return run_signal_case(ctx, case, env, argv, checked)
+        return run_signal_case(ctx, case, env, argv, checked, held)
     if case.group == "layout":
         return run_layout_case(ctx, case, env, argv, checked)
     raw = execute(ctx, case, "old", env, argv, checked)
@@ -4491,6 +4679,24 @@ def run_cases(ctx, cases, done):
                             ctx.notes[noted:]))
 
 
+def finished_reruns(runs):
+    """流し終えたケースの、測り直した回数と標準エラーの全文の行(別のケースが不合格になった回でも出すため)。"""
+    return [line for run in runs if run.name in RERUN_LIMITS for line in run.notes
+            if line.startswith(f"{run.name}: 測り直し")]
+
+
+def run_here(ctx, cases):
+    """ケースを分けずに流す(--jobs 1)。途中で落ちたら、流し終えたケースの測り直しの記録を出してから止まる。"""
+    runs = []
+    try:
+        run_cases(ctx, cases, runs)
+    except BaseException:
+        for line in finished_reruns(runs):
+            print(f"記録: {line}")
+        raise
+    return runs
+
+
 def report(cases, runs, notes, through, only):
     """群ごとの件数と時間・記録の行を出し、0 件の群と旧版の文の網羅を確かめる。戻り値は流した件数。"""
     groups = {case.name: case.group for case in cases}
@@ -4509,7 +4715,7 @@ def report(cases, runs, notes, through, only):
         print(f"群 {group}(単位 {GROUP_UNIT[group]}): {counts[group]} 件{detail}・{seconds[group]:.1f} 秒")
     for line in notes:
         print(f"記録: {line}")
-    print(f"記録: {len(notes)} 件(決定で差を認めた件と、順序を決めない件の残った回数と印のあった回数)")
+    print(f"記録: {len(notes)} 件(決定で差を認めた件と、順序を決めない件の残った回数と印のあった回数と、測り直した回数)")
     if only is None:
         check_groups(counts, through)
         check_coverage(stderrs, through)
@@ -4666,7 +4872,7 @@ def merge_jobs(cases, parts, outcomes):
             shown = sorted(names)[:5]
             problems.append(f"{label}が {sum(names.values())} 件: {shown}{' など' if len(names) > 5 else ''}")
     if problems:
-        raise Failure("\n".join(problems))
+        raise Failure("\n".join(problems + [f"記録: {line}" for line in finished_reruns(merged)]))
     order = {case.name: index for index, case in enumerate(cases)}
     return sorted(merged, key=lambda run: order[run.name])
 
@@ -4715,6 +4921,9 @@ def run_worker(spec_path, binary, old_python):
             failure = str(error)
         except Stopped as error:
             failure = f"止められた: {error}"
+        except Exception:
+            # 決めた形でない例外でも、流し終えたケースの記録を親へ渡す(不合格には変わらない)。
+            failure = f"例外で止まった: {traceback.format_exc()}"
         finally:
             guard.close()
             finished.set()
@@ -4785,8 +4994,7 @@ def compare_all(args, binary, guard=None):
         cases, skipped = split_unavailable(select(all_cases(), args.through_unit, args.only))
         notes = list(ctx.notes)
         if args.jobs == 1:
-            runs = []
-            run_cases(ctx, cases, runs)
+            runs = run_here(ctx, cases)
         else:
             command = [sys.executable, "-B", str(Path(__file__).resolve()), "--binary", binary, "--old-python",
                        args.old_python, *(["--require-netns"] if LINUX and in_netns() else [])]

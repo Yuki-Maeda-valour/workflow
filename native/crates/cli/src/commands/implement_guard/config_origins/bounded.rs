@@ -8,6 +8,8 @@
 //!   (短い読み取りも 1 回に数える)か EOF まで。その間に罠の信号を受けても、読み取りが終わってから
 //!   罠を動かす(`dd` は別のプロセスで、bash は前景の `dd` を待つ)。書き手の回収(組み込みの `wait`)の
 //!   間に受けたら、すぐ罠を動かす。
+//! - 読み取りは `select` で待ってから読み、終わりを 1 度読んだらもう読まない(`os::FifoReader`)。旧版の `dd` の
+//!   ように `read` の中で待つと、macOS では書き手が閉じたことを受け取れずに止まることがある(#589)。
 //! - `$out` と `-over` はディスクに書く。通常の経路では書き手へ信号を送らない。
 use super::super::git::{Form, Launch, Out};
 use super::super::paths;
@@ -281,6 +283,7 @@ impl Take<'_> {
                 return Ok(125);
             }
         };
+        let mut source = os::FifoReader::new(reader);
         let mut rc = 0;
         let before = match self.stat_size(out, "bounded-before")? {
             Some(size) => Some(size),
@@ -308,7 +311,7 @@ impl Take<'_> {
             };
             self.set_num("bs", bs);
             self.set_num("count", count);
-            if !self.dd(reader, out, true, bs, count, "dd-read")? {
+            if !self.dd(&mut source, out, true, bs, count, "dd-read")? {
                 rc = 125;
                 break;
             }
@@ -329,7 +332,7 @@ impl Take<'_> {
             before = after;
             self.set_num("before", before);
         }
-        if rc == 0 && !self.dd(reader, &probe, false, 1, 1, "dd-probe")? {
+        if rc == 0 && !self.dd(&mut source, &probe, false, 1, 1, "dd-probe")? {
             rc = 125;
         }
         if rc != 0 {
@@ -368,7 +371,7 @@ impl Take<'_> {
     /// 開けない失敗は偽(`dd` の文は `2>/dev/null` なので出さない。開けない文は bash の文)。
     fn dd(
         &mut self,
-        reader: i32,
+        source: &mut os::FifoReader,
         target: &[u8],
         append: bool,
         bs: u64,
@@ -399,17 +402,13 @@ impl Take<'_> {
                 return Ok(false);
             }
         };
-        let Some(source) = os::borrow_fd(reader) else {
-            self.shell.tool_point(label)?;
-            return Ok(false);
-        };
         let injected = fault(self.shell, &format!("fail:{label}"));
         let mut ok = injected.is_none();
         let size = usize::try_from(bs).unwrap_or(65536);
         let mut buffer = vec![0u8; size.max(1)];
         let mut done = 0u64;
         while ok && done < count {
-            let n = match os::read_once(source, &mut buffer) {
+            let n = match source.read_once(&mut buffer) {
                 Ok(n) => n,
                 Err(error) if error.raw_os_error() == Some(os::errno::EINTR) => continue,
                 Err(_) => {
