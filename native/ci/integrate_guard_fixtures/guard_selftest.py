@@ -216,8 +216,11 @@ class RunTest(unittest.TestCase):
         case, record = Case('x', 'C', [Step(lambda w: w.check(dir=w.home), command='check')], 'merged'), {}
         harness.run_case(case, self.slot, None, {}, record)
         self.assertEqual((record['x'][0]['type'], record['x'][0]['line']), ('Stop', 126))
-        for key, value in (('line', 1), ('exit', 0), ('type', None), ('err', 'x'), ('out', []), ('made', ['x'])):
-            wrong = copy.deepcopy(record)
+        changes = {'line': 1, 'exit': 0, 'type': None, 'err': 'x', 'out': [], 'made': ['x']}
+        self.assertEqual((set(record['x'][0]), set(harness.base.PORTABLE)), (set(changes), {'exit', 'type', 'line'}))
+        # Mac で照らさない残りの欄(出力と変わった物)は、旧版と Rust の全バイトの比べ(`compare`)が補う(結果の差を認めた `differ` の件を除く)。
+        for key in changes if harness.IS_LINUX else harness.base.PORTABLE:
+            value, wrong = changes[key], copy.deepcopy(record)
             wrong['x'][0][key] = value
             with self.assertRaisesRegex(Mismatch, '固定の期待と違う'):
                 harness.run_case(case, self.slot, None, wrong)
