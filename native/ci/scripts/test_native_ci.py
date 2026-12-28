@@ -6888,7 +6888,7 @@ class R4LConnectionTests(TempCase):
     """R4L(#547)の検査入口 loop_startup_contract の CI への接続。比較は別のジョブ r4l・r4l-universal で流す。
     build に足したのは、example のビルドと単体検査(取り込んだ R4G・S2E の部品の単体検査を外す)だけ。"""
 
-    def test_quality_skips_the_imported_unit_self_tests_the_example(self):
+    def test_quality_skips_the_imported_unit_tests_of_the_example(self):
         test = ["cargo", "test", "--locked", "-p", "dev-workflow-cli", "--example", "loop_startup_contract", "--",
                 "--skip", "r4g_support::", "--skip", "environment_guard::"]
         self.assertEqual(build.R4L_IMPORTED_SKIPS, ("r4g_support::", "environment_guard::"))

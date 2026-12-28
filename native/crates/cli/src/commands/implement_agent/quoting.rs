@@ -1,4 +1,4 @@
-//! 値を文に出すときの引用: coreutils 9.4 の `quote`(`mktemp`)・`quoteaf`(`rm`)・`quotef`(`wc`)と、bash 5.2.21 の
+//! 値を文に出すときの引用: coreutils 9.4 の `quote`(`mktemp`)・`quoteaf`(`rm`)・`quotef`(`cat`)と、bash 5.2.21 の
 //! `printable_filename`(`cd` の失敗の文)。S3I-A の `implement_guard/text.rs` は C の地域設定だけを扱うので、
 //! ここでは文字コード(ASCII・UTF-8)で、非 ASCII の字を字のまま出すかを分ける。
 use super::bash_text::{BashText, UnsupportedCodeset};
@@ -188,13 +188,13 @@ pub fn printable_filename(value: &[u8], text: &Result<BashText, UnsupportedCodes
     }
 }
 
-/// coreutils の `quotef`(shell_escape_quoting_style。シェルの特別な字か、そのまま出せない字があるときだけ囲む)。
+/// coreutils の `quotef`(shell_escape_quoting_style と、引用する字の `:`。シェルの特別な字か、`:` か、そのまま出せない字があるときだけ囲む)。
 pub fn quotef(value: &[u8], codeset: &Codeset) -> Vec<u8> {
     let quoted = quoteaf(value, codeset);
     let special = value.iter().enumerate().any(|(index, byte)| match byte {
         b'#' | b'~' => index == 0,
         b'{' | b'}' => value.len() == 1,
-        _ => b" !\"$&()*;<=>[^`|?\\'".contains(byte),
+        _ => b" !\"$&()*:;<=>[^`|?\\'".contains(byte),
     });
     if special || value.is_empty() || quoted != [b"'", value, b"'"].concat() {
         return quoted;

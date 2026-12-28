@@ -75,6 +75,10 @@ base.BASH_BODIES += (b'%s: cannot execute: required file not found', b'%s: canno
 
 # ---- ケース ----
 
+# プロンプトの FIFO(`p.md`)を `tr` が読んでいる間に替えるやり方。書き口を閉じるのは替えた後なので、次の `cat` が必ず失敗する。
+PROMPT_CHANGES = {'catの前に消す': lambda root: os.unlink(root / 'a:b.md'), 'catの前に読めなくする': lambda root: os.chmod(root / 'p.md', 0)}
+
+
 @dataclasses.dataclass
 class RunCase(base.Case):
     """最後まで流す比較のケース。引数の `@T` は期限の秒数に置き換える(用意が間に合わなければ延ばす)。"""
@@ -82,7 +86,8 @@ class RunCase(base.Case):
     acts: dict = None         # 段の名前 → 台本(無い段は既定の動き)
     road: int = 1             # 1: PATH に timeout がある / 2: timeout も gtimeout も無い
     plan: tuple = ()          # (いつ, 信号の名前, グループ全体へ送るか) の並び。いつ: `ready:<段>`・`tick:<段>`・`grace:<回>`・
-                              # `fifo`(プロンプトの FIFO で待つ)。信号の名前が `feed` なら、FIFO へ書く
+                              # `fifo`(プロンプトの FIFO で待つ)。信号の名前が `feed`・`part` なら FIFO へ書き、
+                              # PROMPT_CHANGES なら替えてから書き口を閉じる
     deadline: str = None      # 期限で止まる段
     ladder: tuple = ()        # 期限の秒数(用意が間に合わなければ、次へ進む)。`@T` の値
     before: str = None        # 期限の前に終わる段(期限の間際まで遅れたら、間に合わない回とする)
@@ -455,6 +460,10 @@ class Run:
                     os.write(self.writer, b'part\n')
                 elif self.writer is not None and not self.drained():
                     return
+                elif name in PROMPT_CHANGES:
+                    PROMPT_CHANGES[name](self.root)
+                    os.close(self.writer)
+                    self.writer = None
                 else:
                     base.send(process, SIGNALS[name], group)
             except ProcessLookupError:
@@ -1743,6 +1752,15 @@ def group_swaps():
         add(f'{name}を消す', acts=during('probe', f"rm '{STATE}'/implement-*/{name}"))
         add(f'{name}を読めない', acts=during('probe', f"chmod 000 '{STATE}'/implement-*/{name}"))
         add(f'{name}を先に置く', acts=during('help', f"for d in '{STATE}'/implement-*; do mkdir \"$d/{name}\"; done"))
+    # `cat` の失敗の文は、`:` を含むパスを引用符で囲む。文と終了値を、プロンプトと生出力の両方で比べる。
+    # プロンプトは FIFO への symlink にし、1023 行の `tr` が読んでいる間に替える(1029 行の `cat` だけが失敗する)。
+    colon = ['--runner', 'codex', '--prompt-file', '@R/a:b.md', '--cwd', W]
+    for change in PROMPT_CHANGES:
+        add(f'コロンのあるプロンプト[{change}]', colon, acts=fifo, setup=base.layout(links={'a:b.md': '@R/p.md'}),
+            plan=(('fifo', 'feed', False), ('fifo', 'part', False), ('fifo', change, False)))
+    raw = "'@R/st:ate/dev-workflow'/implement-*/raw.txt"
+    for label, command, tail in (('消す', f'rm {raw}', ()), ('消す-失敗', f'rm {raw}', ('exit 4',)), ('読めない', f'chmod 000 {raw}', ())):
+        add(f'コロンのある保護領域のraw.txt[{label}]', env={'XDG_STATE_HOME': '@R/st:ate'}, acts=during('run', command, tail=tail))
     add('help.txtを消す', acts=during('help', f"rm '{STATE}'/implement-*/help.txt"))
     add('help.txtを読めない', acts=during('help', f"chmod 000 '{STATE}'/implement-*/help.txt"))
     add('相対のXDG_STATE_HOME', env={'XDG_STATE_HOME': 'state'}, setup=base.layout(dirs=('elsewhere',)),

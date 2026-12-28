@@ -535,7 +535,7 @@ class ListTest(unittest.TestCase):
         parts = [set(data[key]) for key in ('cases', 'itself', 'unperformed')]
         self.assertEqual(set().union(*parts), names)
         self.assertEqual(sum(map(len, parts)), len(names))
-        self.assertEqual([len(part) for part in parts], [501, check.MAC_LOG_COUNT, 2939])
+        self.assertEqual([len(part) for part in parts], [501, check.MAC_LOG_COUNT, 2944])
         self.assertTrue(all(reason for reason in data['unperformed'].values()))
 
     def test_a_changed_fixed_result_is_found(self):

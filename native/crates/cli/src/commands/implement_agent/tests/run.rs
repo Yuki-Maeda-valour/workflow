@@ -542,6 +542,72 @@ fn quotef_quotes_only_what_the_shell_would_change() {
     }
 }
 
+/// ASCII の記号の全部の引用。期待は、基準の coreutils 9.4 の `cat` に無いファイルを渡して測った(2026-12-28。`C` と `C.UTF-8`
+/// で同じ)。字は、順に `a□b`・`□b`・`a□`・`□` の形。`-` は囲まない、`q` は `'…'`、`d` は `"…"`、`x` は測れない(`cat -` は標準入力)。
+#[test]
+fn quotef_matches_the_measured_cat_for_every_ascii_symbol() {
+    let measured = [
+        (' ', "qqqq"),
+        ('!', "qqqq"),
+        ('"', "qqqq"),
+        ('#', "-q-q"),
+        ('$', "qqqq"),
+        ('%', "----"),
+        ('&', "qqqq"),
+        ('\'', "dddd"),
+        ('(', "qqqq"),
+        (')', "qqqq"),
+        ('*', "qqqq"),
+        ('+', "----"),
+        (',', "----"),
+        ('-', "---x"),
+        ('.', "----"),
+        (':', "qqqq"),
+        (';', "qqqq"),
+        ('<', "qqqq"),
+        ('=', "qqqq"),
+        ('>', "qqqq"),
+        ('?', "qqqq"),
+        ('@', "----"),
+        ('[', "qqqq"),
+        ('\\', "qqqq"),
+        (']', "----"),
+        ('^', "qqqq"),
+        ('_', "----"),
+        ('`', "qqqq"),
+        ('{', "---q"),
+        ('|', "qqqq"),
+        ('}', "---q"),
+        ('~', "-q-q"),
+    ];
+    let symbols: Vec<char> = (b' '..=b'~')
+        .map(char::from)
+        .filter(|c| !c.is_ascii_alphanumeric() && *c != '/')
+        .collect();
+    assert_eq!(measured.map(|row| row.0).to_vec(), symbols);
+    for (symbol, marks) in measured {
+        let forms = [
+            format!("a{symbol}b"),
+            format!("{symbol}b"),
+            format!("a{symbol}"),
+            symbol.to_string(),
+        ];
+        assert_eq!(marks.len(), forms.len());
+        for (value, mark) in forms.iter().zip(marks.chars()) {
+            let want = match mark {
+                '-' => value.clone(),
+                'q' => format!("'{value}'"),
+                'd' => format!("\"{value}\""),
+                _ => continue,
+            };
+            for codeset in [Codeset::Ascii, Codeset::Utf8] {
+                let shown = quoting::quotef(value.as_bytes(), &codeset);
+                assert_eq!(String::from_utf8(shown).unwrap(), want, "{value:?}");
+            }
+        }
+    }
+}
+
 /// 道 1: `timeout` に渡す引数・fd・終了値(Mac でも流す。小さなスクリプトを `timeout` の代わりに置く)。
 #[test]
 fn road_one_passes_the_exact_arguments_and_status() {
