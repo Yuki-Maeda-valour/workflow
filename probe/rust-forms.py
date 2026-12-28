@@ -3,6 +3,7 @@
 import importlib.util, json, os, shutil, signal, subprocess, sys, tempfile, time
 from pathlib import Path
 sys.dont_write_bytecode = True
+signal.signal(signal.SIGINT, signal.default_int_handler); signal.signal(signal.SIGQUIT, signal.SIG_DFL)  # 背景で動かすと無視が渡るので戻す
 binary, python, out, seconds, gaps = sys.argv[1], sys.argv[2], sys.argv[3], float(sys.argv[4]), [float(g) for g in sys.argv[5].split(',')]
 side = sys.argv[6] if len(sys.argv) > 6 else 'rust'
 spec = importlib.util.spec_from_file_location('r4nx', Path(__file__).resolve().parent.parent / 'native/ci/check_r4n.py')
