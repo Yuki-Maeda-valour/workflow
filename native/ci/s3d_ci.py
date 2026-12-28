@@ -211,6 +211,9 @@ def check_report(report, system):
     if not isinstance(listed, list) or [item.get('name') for item in listed if isinstance(item, dict)] != list(parts.NAMES) \
             or len(listed) != len(parts.NAMES) or any(item.get('returncode') != 0 for item in listed):
         raise RuntimeError('S3Dの比較の記録に、同時に流した組がそろっていないか、失敗した組があります')
+    finished = report.get('finished_scopes')
+    if not isinstance(finished, list) or sorted(map(str, finished)) != sorted(parts.SERIAL):
+        raise RuntimeError(f'S3Dの比較で、順番に流す群が過不足なく流れていません: {finished}')
     versions = report.get('tool_versions')
     if not isinstance(versions, dict) or set(versions) != set(VERSION_TOOLS) or 'tool_versions_base' not in report:
         raise RuntimeError('S3Dの比較の記録に、旧版を動かす道具の版がありません')

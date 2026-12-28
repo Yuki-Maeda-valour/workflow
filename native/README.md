@@ -442,7 +442,7 @@ static CAPTURE_BEFORE_MAIN: unsafe extern "C" fn() = capture_before_main;
   - `--check-links-fixture <引数…>`: 実際の標準入出力で、検査対象として `run` を呼びます。
   - `--check-links-matcher <生成入力の JSON>`: 2種類の照合を全件に当てた結果を JSON で出します。
   - `--r4u-compare`(`cargo test --locked -p dev-workflow-cli --test check_links -- --r4u-compare`): `native/ci/check_r4u.py --fixture <自分>` と `native/ci/test_r4u.py` を同時に起動します。どちらかの失敗・未実行・時間切れ(全体900秒)でテストを落とします。
-  - 引数なし(`--r4u-compare` を付けない `cargo test --locked`。CI の `build`): 比較を流さず、`R4U の比較は流していない: ` で始まる1行(流し方を添える)を出して終了0にします。この1行は比較の合格に数えません。
+  - 引数なし(`--r4u-compare` を付けない `cargo test --locked`。CI のジョブ `quality`): 比較を流さず、`R4U の比較は流していない: ` で始まる1行(流し方を添える)を出して終了0にします。この1行は比較の合格に数えません。
   - ほかの引数は受け付けません。
 - `crates/cli/tests/check_links_units.rs` は、文字列だけの部品を固定期待(`native/fixtures/r4u/` の `units.json`・`linux.json`・`matcher-corpus.json`)と比べます。18件です。
 
@@ -847,7 +847,7 @@ unsafe の置き場は、次の 2 つだけです。
   - この環境変数は、このexampleだけにあります。製品の入口にはありません。
 - 製品の`commands/mod.rs`には、登録していません。
 - 既知の窓: forkの直後から`prepare_child`の信号のmaskの設定までの短い間に届いたSIGINTは、子へ届くのが少し遅れます(2026-11-12の実装レビュー4回目のトリアージで決めました)。旧版にも似た窓があり、0.25秒の待ちの中に収まります。
-- Rustの単体テストは、`cargo test --locked -p dev-workflow-cli --example adopt_candidate_contract -- --skip diff_snapshot:: --skip candidate_keys:: --skip r4a_rest_support:: --skip resolve_task_dir_definition:: --skip task_digest_definition::`です。取り込んだS3DとR4Aの部品の単体テストは、それぞれのexampleの単体検査(`build`の`quality()`。S3DのMacは`s3d`ジョブの型検査)に残すので外します。件数は未確認です。
+- Rustの単体テストは、`cargo test --locked -p dev-workflow-cli --example adopt_candidate_contract -- --skip diff_snapshot:: --skip candidate_keys:: --skip r4a_rest_support:: --skip resolve_task_dir_definition:: --skip task_digest_definition::`です。取り込んだS3DとR4Aの部品の単体テストは、それぞれのexampleの単体検査(ジョブ`quality`の`quality()`。S3DのMacは`s3d`ジョブの型検査)に残すので外します。件数は未確認です。
 
 認めた旧版との差と、比較の前提の外は、全コマンドの決定の範囲だけです。時刻つきの一覧は [設計のR4C節](../docs/design.md#r4cに限る承認済みの差)にあります。
 契約は [設計のR4C節](../docs/design.md#候補の採用と改名r4c)にあります。
@@ -1164,7 +1164,7 @@ D2(#542)で、製品の登録表へ2つの起動の形を足しました(`run_pr
     - 値の形が違えば、`run`を呼ばずに、標準出力なし・終了2・標準エラーに`TEST_LIMITS_ERROR`の1行で止まります。
   - `--issue-body-frames`: 呼出履歴の段の表(`frames::ALL`)をJSONで出します。比較器が、旧版3本と本家3.10.11の標準ライブラリの行と照らします。
   - `--r4j-compare`(`cargo test --locked -p dev-workflow-cli --test issue_body -- --r4j-compare`): `native/ci/check_r4j.py --fixture <自分>`と`native/ci/test_r4j.py`を、PATHの`python3`で同時に起動します。どちらかの失敗・未実行・時間切れ(全体1200秒)でテストを落とします。旧版を動かすPythonは、環境変数`R4J_PYTHON`で比較器に渡します。
-  - 引数なし(`--r4j-compare`を付けない`cargo test --locked`。CIの`build`): 比較を流さず、`R4J の比較は流していない: `で始まる1行(流し方を添える)を出して終了0にします。この1行は、比較の合格に数えません。
+  - 引数なし(`--r4j-compare`を付けない`cargo test --locked`。CIのジョブ`quality`): 比較を流さず、`R4J の比較は流していない: `で始まる1行(流し方を添える)を出して終了0にします。この1行は、比較の合格に数えません。
   - ほかの引数は受け付けません。
 - `crates/cli/tests/issue_body_units.rs`は、Pythonを使わない単体検査です。部品の表と折り返しと数の読み方を、旧版と本家3.10.11の実測の固定期待(`native/fixtures/r4j/values.json`)と比べます。流れる検査は46件です(fe8c216。このファイルの`#[test]`35件と、読み込んだ部品の単体検査11件。レビュアー2名が流して、46件の合格を確かめました)。
 - `native/fixtures/r4j/values.json`は、本家3.10.11で作った表の固定期待(15項目)です。作り直すのは`python3 -B native/ci/check_r4j.py --write-values-fixture`(`R4J_PYTHON`が要る)です。比較器は、毎回作り直して、ファイルと同じことを確かめます。

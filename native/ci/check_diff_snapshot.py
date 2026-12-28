@@ -583,12 +583,16 @@ class GroupFailures:
         self.failures, self.failed = [], set()
         # 群ごとの秒(測定用。合否には使わない)。
         self.seconds = {}
+        # 最後まで流れた群(流れた順)。表からは写さず、群を抜けた所で1つずつ足す。
+        self.finished = []
 
     @contextlib.contextmanager
-    def attempt(self, scope):
+    def attempt(self, scope, *, group=True):
         began = time.monotonic()
         try:
             yield
+            if group:
+                self.finished.append(scope)
         except (AssertionError, OSError, ValueError, RuntimeError) as error:
             self.failures.append({'scope': scope, 'message': f'{type(error).__name__}: {error}'})
             self.failed.add(scope)
@@ -600,6 +604,27 @@ class GroupFailures:
 FIXED_EXTRA_PREREQUISITES = {'vectors', 'review', 'profile', 'parser', 'raw-env'}
 SCOPES = ['vectors', 'selftest', 'read-audit', 'profile', 'parser', 'platform', 'publication', 'output-faults', 'fd',
           'raw-env', 'entry-signals', 'review', 'partial', 'launch-table', 'path-reduced', 'fixed-extra']
+
+
+def check_finished(args, finished, *, base, result):
+    """流れるはずの群が、過不足なく1回ずつ最後まで流れたことを確かめる(失敗した群が無いときに呼ぶ)。
+
+    --parallelの親は、順番の側の群だけを流す。同時の側の群は、組の記録の照合(parts.merge)が確かめる。
+    """
+    if args.part is not None:
+        expected = parts.members(args.part)
+    elif args.only is not None:
+        expected = [args.only]
+    else:
+        expected = set(parts.SERIAL) if args.parallel else set(parts.SERIAL) | parts.CONCURRENT
+    if sorted(finished) != sorted(expected):
+        raise AssertionError(f'最後まで流れた群が予定と違います: 流れていない={sorted(set(expected) - set(finished))} '
+                             f'予定外={sorted(set(finished) - set(expected))} 流れた順={finished}')
+    if not base and args.part is None and args.only in (None, 'launch-table'):
+        # 基準でない機械では、起動場所の表の欄が必ず失敗か未実施(Mac)として残る。
+        kept = set(result['version_failures']) | {item['id'] for item in result['not_run'] if item['reason'] == 'version'}
+        if not set(parts.LAUNCH_TABLE_VERSION_FAILURES) <= kept:
+            raise AssertionError('起動場所の表の版に依る欄が、失敗にも未実施にも記録されていません')
 
 
 def run_in_parallel(runner, result, collector):
@@ -822,9 +847,11 @@ def compare_all(args, runner=None):
                 result['coverage']=coverage.groups(result['legacy'],result['typed_assertions_required'])
                 if any(result['coverage'][group['id']]!=group['case_ids'] for group in data['groups']):
                     raise AssertionError('実行済みの71観点が固定した記録と一致しません')
-        with attempt('input-unchanged'):
+        with attempt('input-unchanged', group=False):
             unchanged(before, file_state(binary))
         if args.part is not None:
+            if not failures:
+                check_finished(args, collector.finished, base=base, result=result)
             result['mac_cf_user_text_encoding'] = review_cases.CF_RECORDS
             value = parts.record(args.part, result, completed=True, group_failures=failures, version_hits=compare_module.VERSION_HITS,
                                  version_masked=compare_module.VERSION_MASKED, environments=closed_env.ENVIRONMENTS,
@@ -867,6 +894,7 @@ def compare_all(args, runner=None):
         result['scope'] = 'full-external' if full else args.only
         result['group_failures'] = failures
         result['scope_seconds'] = collector.seconds
+        result['finished_scopes'] = collector.finished
         if args.report:
             args.report.write_text(json.dumps(result, ensure_ascii=False, indent=2) + '\n')
         if failures:
@@ -874,6 +902,7 @@ def compare_all(args, runner=None):
                 print(f'S3D比較失敗(群 {item["scope"]}): {item["message"]}', file=sys.stderr)
             print(f'S3D比較失敗: {len(failures)} 群が失敗しました: ' + ', '.join(item['scope'] for item in failures), file=sys.stderr)
             return 1
+        check_finished(args, collector.finished, base=base, result=result)
         if version_error:
             raise AssertionError(version_error)
         print(f'外部比較: 成功 {len(result["external"])} / 追加 {len(result["additional"])} / 旧assertion {len(result["legacy"])} / 入口の信号 {len(result["entry_signals"])} / 点検 {len(result["review"])} / 部分出力 {len(result["partial_outputs"])} / {result["seconds"]} 秒')

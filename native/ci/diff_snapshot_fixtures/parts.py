@@ -11,6 +11,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import select
 import shutil
 import signal
 import subprocess
@@ -63,6 +64,8 @@ EXPECTED = {
 MAX_JOBS = 4
 # SIGTERMで止めた親の終了値(128 + 15)。
 STOPPED = 128 + signal.SIGTERM
+# 止めるときの出力に使う秒の上限(s3d_ci.STOP_GRACE_SECONDSの30秒の中で、後始末まで終える)。
+WRITE_SECONDS = 5
 # 記録に要る項目。
 FIELDS = ('schema', 'part', 'completed', 'count', 'ids_sha256', 'group_failures', 'external', 'additional', 'platform',
           'read_audit', 'launch_table', 'not_run', 'version_hits', 'version_masked', 'version_failures', 'environments',
@@ -111,6 +114,10 @@ def profile_selected(name, cases):
 def numbers(name, value):
     """組が動かした(群, 番号)の一覧。親と組が、同じ結果の欄から作る。"""
     scopes, found = members(name), []
+    unknown = set(scopes) - {'vectors', 'platform', 'read-audit', 'launch-table', *ADDITIONAL}
+    if unknown:
+        # 組の記録に欄の無い群は、親へ結果が渡らない。何も言わずに落とさない。
+        raise AssertionError(f'組の記録に、番号の欄が無い群です: {sorted(unknown)}')
     additional = [scope for scope in scopes if scope in ADDITIONAL]
     found += [['vectors', case_id] for case_id in value['external']]
     if value['additional'] and not additional:
@@ -340,8 +347,20 @@ class Runner:
                           file=sys.stderr, flush=True)
             finally:
                 if self.running:
-                    stop_descendants()
+                    self.stop()
         return outcomes
+
+    def stop(self):
+        """子孫を全部止め、知らせる文を返す(問題が無ければ空)。psが使えなくても、動いている組は番号で止める。"""
+        try:
+            left = stop_descendants()
+            return f'S3D比較: 止められない子孫があります: {left}\n' if left else ''
+        except BaseException as error:
+            for process, _ in list(self.running.values()):
+                with contextlib.suppress(OSError):
+                    process.kill()
+            return ('S3D比較: 子孫の一覧を取れないので、動いている組だけを止めました(組の子は残ることがあります): '
+                    f'{type(error).__name__}: {error}\n')
 
     def stop_text(self):
         lines = ['S3D比較: 上限で止められました。動いている組: ' + (', '.join(self.running) or 'なし')
@@ -399,13 +418,18 @@ def stop_descendants(wait=10):
     deadline = time.monotonic() + wait
     while True:
         paused = set()
-        while time.monotonic() < deadline:
-            fresh = set(descendants()) - paused
-            if not fresh:
-                break
-            _send(fresh, signal.SIGSTOP)
-            paused |= fresh
-        left = descendants()
+        try:
+            while time.monotonic() < deadline:
+                fresh = set(descendants()) - paused
+                if not fresh:
+                    break
+                _send(fresh, signal.SIGSTOP)
+                paused |= fresh
+            left = descendants()
+        except BaseException:
+            # 途中で一覧を取れなくなっても、一時停止した子孫を残さない。
+            _send(paused, signal.SIGKILL)
+            raise
         if not left:
             return []
         _send(left, signal.SIGKILL)
@@ -430,14 +454,14 @@ def stop_on_sigterm(runner):
             return
         signal.signal(signal.SIGTERM, signal.SIG_IGN)
         try:
-            write_all(runner.stop_text())
-            left = stop_descendants()
-            if left:
-                write_all(f'S3D比較: 止められない子孫があります: {left}\n')
+            # 出力の失敗(読み手が閉じた・読まれない)で、後始末を飛ばさない。
+            with contextlib.suppress(BaseException):
+                write_all(runner.stop_text())
+            problem = runner.stop()
+            with contextlib.suppress(BaseException):
+                write_all(problem)
             if runner.folder is not None:
                 shutil.rmtree(runner.folder, ignore_errors=True)
-        except BaseException as error:
-            write_all(f'S3D比較: 子孫を止める途中の失敗: {type(error).__name__}: {error}\n')
         finally:
             os._exit(STOPPED)
     before = signal.signal(signal.SIGTERM, stop)
@@ -448,7 +472,13 @@ def stop_on_sigterm(runner):
 
 
 def write_all(text):
-    # 信号の処理の中では、書きかけのsys.stderrを使えない。
-    data = text.encode('utf-8', 'backslashreplace')
+    """標準エラーへ書く。信号の処理の中では、書きかけのsys.stderrを使えない。
+
+    読まれないパイプで止まり続けないよう、書ける所まで待つ時間に上限を置く(1回に書くのは、書けると分かった
+    パイプで止まらない512byteまで)。
+    """
+    data, deadline = text.encode('utf-8', 'backslashreplace'), time.monotonic() + WRITE_SECONDS
     while data:
-        data = data[os.write(2, data):]
+        if not select.select([], [2], [], max(0, deadline - time.monotonic()))[1]:
+            raise TimeoutError('標準エラーへ書けません')
+        data = data[os.write(2, data[:512]):]

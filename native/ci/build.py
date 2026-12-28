@@ -686,6 +686,32 @@ def read_record(folder):
     return record
 
 
+def probe_builds(folder):
+    """1 本目と 2 本目のビルドのそれぞれに、4 つの比較を順に流す。"""
+    for number in (1, 2):
+        probe(folder / f"{number}/dev-workflow")
+        r4b_probe(folder / f"{number}/r4b_contract")
+        r4r_probe(folder / f"{number}/r4r_contract")
+        loop_state_probe(folder / f"{number}/loop_state_fixture")
+
+
+# 操作 build を 3 つに分けた物(#603)。後ろのジョブが、品質の検査と比較の終わりを待たずに tar を受け取れるようにする。
+# build-only・quality・build-probe を合わせると、build と同じ検査になる。
+def build_only(name, work):
+    """2 回のビルドが同じことを確かめ(reproduce)、記録と照らしてから tar を作る。"""
+    stage = reproduce(name, work)
+    read_record(stage)
+    pack_tar(stage, work / (name + ".tar"), [*BUILD_FILES, "record.json"])
+    print(f"2 回のビルド: {stage}")
+
+
+def build_probe(name, downloads, work):
+    """build-only の tar を受け取り、記録と照らしてから、2 本のビルドを比べる。"""
+    target_config(name)
+    folder, _ = extract_build(name, downloads, work)
+    probe_builds(folder)
+
+
 def extract_build(name, downloads, work):
     parent = Path(tempfile.mkdtemp(prefix="received-", dir=work))
     folder = unpack_tar(downloads / (name + ".tar"), parent / name, [*BUILD_FILES, "record.json"])
@@ -1763,7 +1789,7 @@ def mac_tools_pack(name, work):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=("prepare", "build", "reproduce", "combine", "verify-universal", "package", "test", "r4u", "r4d1", "r4e", "r4e-universal", "implement-guard", "implement-guard-universal", "r4g", "r4g-universal", "s3d", "s3d-universal", "r4a-rest", "r4a-rest-universal", "r4c", "r4c-universal", "s2e", "s2e-universal", "r4d3", "r4d2", "r4d2b", "r4d3b", "r4h", "r4h-universal", "d2", "d2-universal", "implement-agent", "implement-agent-universal", "r4j", "r4k", "r4k-universal", "implement-guard-take", "implement-guard-take-universal", "r4q", "r4n", "r4n-universal", "r4l", "r4l-universal", "implement-guard-compare", "implement-guard-compare-universal", "r4v", "r4v-universal", "mac-tools"))
+    parser.add_argument("command", choices=("prepare", "build", "reproduce", "combine", "verify-universal", "package", "test", "r4u", "r4d1", "r4e", "r4e-universal", "implement-guard", "implement-guard-universal", "r4g", "r4g-universal", "s3d", "s3d-universal", "r4a-rest", "r4a-rest-universal", "r4c", "r4c-universal", "s2e", "s2e-universal", "r4d3", "r4d2", "r4d2b", "r4d3b", "r4h", "r4h-universal", "d2", "d2-universal", "implement-agent", "implement-agent-universal", "r4j", "r4k", "r4k-universal", "implement-guard-take", "implement-guard-take-universal", "r4q", "r4n", "r4n-universal", "r4l", "r4l-universal", "implement-guard-compare", "implement-guard-compare-universal", "r4v", "r4v-universal", "mac-tools", "build-only", "quality", "build-probe"))
     parser.add_argument("--platform", choices=TARGETS)
     parser.add_argument("--downloads", type=Path)
     args = parser.parse_args()
@@ -1787,6 +1813,8 @@ def main():
             parser.error("--platform が必要です")
         if args.command in ("r4v", "r4v-universal") and not args.platform:
             parser.error("--platform が必要です")
+        if args.command in ("build-only", "quality", "build-probe") and not args.platform:
+            parser.error("--platform が必要です")
         if args.command == "mac-tools" and not args.platform:
             parser.error("--platform が必要です")
         if args.command == "prepare":
@@ -1798,13 +1826,17 @@ def main():
             if args.command == "build":
                 quality(args.platform, work)
             stage = reproduce(args.platform, work)
-            for number in (1, 2):
-                probe(stage / f"{number}/dev-workflow")
-                r4b_probe(stage / f"{number}/r4b_contract")
-                r4r_probe(stage / f"{number}/r4r_contract")
-                loop_state_probe(stage / f"{number}/loop_state_fixture")
+            probe_builds(stage)
             pack_tar(stage, work / (args.platform + ".tar"), [*BUILD_FILES, "record.json"])
             print(f"2 回のビルド: {stage}")
+        elif args.command == "build-only":
+            build_only(args.platform, work)
+        elif args.command == "quality":
+            # 違う機械で流した結果を、この機種の合格に数えない。
+            target_config(args.platform)
+            quality(args.platform, work)
+        elif args.command == "build-probe":
+            build_probe(args.platform, downloads, work)
         elif args.command == "r4a-rest":
             r4a_rest_build(args.platform, downloads, work)
         elif args.command == "r4a-rest-universal":

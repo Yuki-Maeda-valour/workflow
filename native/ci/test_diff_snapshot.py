@@ -1,13 +1,17 @@
 #!/usr/bin/env python3
 """S3D比較器の意図的な不具合を検出する。Rustビルドは要求しない。"""
+import contextlib
 import dataclasses
 import datetime
+import io
 import json
 import os
 from pathlib import Path
+import signal
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from unittest import mock
 
@@ -1660,6 +1664,736 @@ class StartupEnv(unittest.TestCase):
                             (b'EPOCHREALTIME', b'2000.000000'), (b'EPOCHSECONDS', b'')):
             with self.subTest(name=name, value=value), self.assertRaises(AssertionError):
                 startup_env._timed([('git', (), {name: value})], 999.9, 1001.0)
+
+
+class Parts(unittest.TestCase):
+    """組に分けて同時に流す入口(#603)。抜け・重なり・隠れた失敗を、どれも不合格にする。"""
+
+    @classmethod
+    def setUpClass(cls):
+        from diff_snapshot_fixtures import launch_sites, parts
+        cls.parts = parts
+        cls.table = launch_sites.check_static(launch_sites.load(), subject.LEGACY.read_text())
+        cls.profile = [case['id'] for case in subject.profile_cases.cases()]
+        cls.additional = {'parser': [case['id'] for case in subject.parser_cases.cases()],
+                          'raw-env': [case['id'] for case in subject.raw_env.cases()]}
+        cls.vectors = [case['id'] for case in subject.vectors() if case['executor'] == 'external']
+        cls.audit = {'Linux': {'os_trace': 'strace', 'cases': [{'id': f'read-{r}-changed-{c}'} for r in (1, 0) for c in (0, 1)],
+                               'mutants_rejected': ['audit-mutant-' + name for name in (
+                                   'read', 'hash', 'extra-git', 'hardlink-read', 'hardlink-hash', 'dynamic-hardlink', 'fd-inherit', 'mmap')]},
+                     'Darwin': {'os_trace': 'unavailable', 'reason': {'kind': 'tool-unavailable', 'tool': 'dtruss'},
+                                'typed_audit': 'required-separately', 'cases': []}}
+
+    def result(self, system='Linux', part=None):
+        """組の結果(固定入力)。partが無ければ、親の始めの結果。"""
+        parts, mac = self.parts, system == 'Darwin'
+        scopes = parts.members(part) if part else ()
+        value = {'external': self.vectors if 'vectors' in scopes else [], 'additional': [], 'platform': [], 'not_run': [],
+                 'version_failures': [], 'mac_cf_user_text_encoding': [], 'binary_sha256': 'b' * 64,
+                 'machine': {'system': system, 'tools': {'git': {'version': 'git version 2.50.0'}}},
+                 'tool_versions': {'bash': '5.3.0' if mac else '5.2.21'}, 'tool_versions_base': not mac,
+                 'case_insensitive_store': {'allowed': mac, 'insensitive': mac, 'pretend': False}}
+        for scope in scopes:
+            value['additional'] = value['additional'] + self.additional.get(scope, [])
+        if 'profile' in scopes:
+            value['additional'] = parts.profile_selected(part, self.profile)
+        if 'platform' in scopes:
+            value['platform'] = [{'id': 'platform-' + name} for name in subject.platform_cases.IDS]
+        if 'read-audit' in scopes:
+            value['read_audit'] = self.audit[system]
+        if 'launch-table' in scopes:
+            value['version_failures'] = ['launch-table-measured'] if mac else []
+            value['launch_table'] = {'shape': self.table, 'version_failures': value['version_failures']}
+        return value
+
+    def outcomes(self, system='Linux'):
+        found = []
+        for index, name in enumerate(self.parts.NAMES):
+            result = self.result(system, name)
+            value = self.parts.record(name, result, completed=True, group_failures=[], version_hits={}, version_masked=set(),
+                                      environments={'same': {'50415448': '61'}, f'only-{index}': {}}, cases={'repo': [f'only-{index}']},
+                                      identity=self.parts.identity(result, subject.FIXTURES), seconds=1.0,
+                                      scope_seconds={scope: 1.0 for scope in self.parts.members(name)})
+            found.append({'name': name, 'returncode': 0, 'seconds': 1.0, 'record': json.loads(json.dumps(value))})
+        return found
+
+    def merge(self, outcomes, system='Linux'):
+        return self.parts.merge(outcomes, system=system, identity=self.parts.identity(self.result(system), subject.FIXTURES),
+                                profile_order=self.profile)
+
+    def of(self, outcomes, name):
+        return next(item for item in outcomes if item['name'] == name)
+
+    def refresh(self, outcome):
+        """場面を変えた記録の件数とsha256を、記録の中だけで合うように作り直す(固定の値との照合だけが止める形にする)。"""
+        pairs = self.parts.numbers(outcome['name'], outcome['record'])
+        outcome['record'].update(count=len(pairs), ids_sha256=self.parts.digest(pairs))
+
+    def test_complete_parts_merge_into_the_order_of_a_run_without_arguments(self):
+        manifest = subject.manifest()
+        for system in ('Linux', 'Darwin'):
+            outcomes = self.outcomes(system)
+            # 組は終わった順に届く。順番が違っても、合わせた結果は同じ。
+            for order in (outcomes, outcomes[::-1]):
+                merged = self.merge(order, system)
+                self.assertEqual(([], set()), (merged['problems'], merged['failed_scopes']))
+                self.assertEqual([case['id'] for case in manifest['additional_external']], merged['additional'])
+                self.assertEqual(self.vectors, merged['external'])
+                self.assertEqual(self.audit[system], merged['read_audit'])
+                self.assertEqual([f'only-{index}' for index in range(6)], merged['cases']['repo'])
+                self.assertEqual({'same', *(f'only-{index}' for index in range(6))}, set(merged['environments']))
+                self.assertEqual(4.0, merged['scope_seconds']['profile'])
+                self.assertEqual(['launch-table-measured'] if system == 'Darwin' else [], merged['version_failures'])
+        # 固定の件数: Macのsmallは、読取り監査の場面4件と変異8件だけ少ない。
+        for name in self.parts.NAMES:
+            linux, mac = (self.parts.EXPECTED[system][name] for system in ('Linux', 'Darwin'))
+            self.assertEqual(linux[0] - (12 if name == 'small' else 0), mac[0])
+            self.assertEqual(name != 'small', linux == mac)
+
+    def test_missing_repeated_overlapping_and_reduced_parts_are_rejected(self):
+        def drop(outcomes): outcomes.pop(0)
+        def repeat(outcomes): outcomes.append(outcomes[0])
+        def replace(outcomes): outcomes[0] = outcomes[1]
+        def unknown(outcomes): outcomes.append(dict(outcomes[0], name='profile-9'))
+
+        def overlap(outcomes):
+            self.of(outcomes, 'profile-1')['record']['additional'].append(self.of(outcomes, 'profile-2')['record']['additional'][0])
+            self.refresh(outcomes[0])
+
+        def lose(outcomes):
+            self.of(outcomes, 'raw-env')['record']['additional'].pop(7)
+            self.refresh(self.of(outcomes, 'raw-env'))
+
+        def twice(outcomes):
+            values = self.of(outcomes, 'raw-env')['record']['additional']
+            values[7] = values[8]
+            self.refresh(self.of(outcomes, 'raw-env'))
+
+        def renamed(outcomes):
+            self.of(outcomes, 'small')['record']['external'][0] = 'other'
+            self.refresh(self.of(outcomes, 'small'))
+
+        def reordered(outcomes):
+            self.of(outcomes, 'profile-3')['record']['additional'].reverse()
+            self.refresh(self.of(outcomes, 'profile-3'))
+
+        # 件数とsha256を作り直さない形: 組の自己申告は固定の値と同じで、中身だけが違う。
+        def lose_quietly(outcomes): self.of(outcomes, 'raw-env')['record']['additional'].pop(7)
+        def rename_quietly(outcomes): self.of(outcomes, 'small')['record']['external'][0] = 'other'
+        def count(outcomes): self.of(outcomes, 'profile-2')['record']['count'] -= 1
+        def sha256(outcomes): self.of(outcomes, 'profile-2')['record']['ids_sha256'] = '0' * 64
+        for change, scopes in ((drop, {'profile'}), (repeat, {'profile'}), (replace, {'profile'}), (unknown, set()), (overlap, {'profile'}),
+                               (lose, {'raw-env'}), (twice, {'raw-env'}), (renamed, set(self.parts.members('small'))),
+                               (lose_quietly, {'raw-env'}), (rename_quietly, set(self.parts.members('small'))),
+                               (reordered, {'profile'}), (count, {'profile'}), (sha256, {'profile'})):
+            outcomes = self.outcomes()
+            change(outcomes)
+            with self.subTest(change=change.__name__):
+                merged = self.merge(outcomes)
+                self.assertTrue(merged['problems'])
+                self.assertEqual(scopes, merged['failed_scopes'])
+        # 重なりは、件数の照合とは別に、どの番号がどの組と重なったかを知らせる。
+        outcomes = self.outcomes()
+        overlap(outcomes)
+        self.assertTrue(any('組 profile-1 にもあります' in item['message'] for item in self.merge(outcomes)['problems']))
+
+    def test_failed_missing_broken_and_incomplete_records_are_rejected(self):
+        def code(outcome): outcome['returncode'] = 1
+        def killed(outcome): outcome['returncode'] = -9
+        def missing(outcome): outcome.update(record=None, error='FileNotFoundError')
+        def shape(outcome): outcome['record'].pop('version_failures')
+        def extra(outcome): outcome['record']['other'] = 1
+        def schema(outcome): outcome['record']['schema'] = 2
+        def name(outcome): outcome['record']['part'] = 'profile-1'
+        def completed(outcome): outcome['record']['completed'] = False
+        def failure(outcome): outcome['record']['group_failures'] = [{'scope': 'parser', 'message': 'AssertionError: boom'}]
+        def not_a_record(outcome): outcome['record'] = []
+        for change in (code, killed, missing, shape, extra, schema, name, completed, failure, not_a_record):
+            outcomes = self.outcomes()
+            change(self.of(outcomes, 'small'))
+            with self.subTest(change=change.__name__):
+                merged = self.merge(outcomes)
+                self.assertTrue(merged['problems'])
+                # 落ちた組の群は全部失敗になり、その組の値は合わせない。ほかの組の値は残る。
+                self.assertEqual(set(self.parts.members('small')), merged['failed_scopes'])
+                self.assertEqual([], merged['external'])
+                self.assertNotIn('read_audit', merged)
+                self.assertEqual(self.profile + self.additional['raw-env'], merged['additional'])
+        # 2つの組が落ちたら、両方の失敗を並べる。
+        outcomes = self.outcomes()
+        code(outcomes[0]); failure(self.of(outcomes, 'small'))
+        self.assertEqual(['profile-1', 'small'], [item['scope'] for item in self.merge(outcomes)['problems']])
+
+    def test_one_part_with_another_binary_tool_store_or_input_is_rejected(self):
+        def binary(value): value['identity']['binary_sha256'] = 'c' * 64
+        def tool(value): value['identity']['machine']['tools']['git']['version'] = 'git version 2.51.0'
+        def version(value): value['identity']['tool_versions']['bash'] = '5.2.22'
+        def base(value): value['identity']['tool_versions_base'] = False
+        def machine(value): value['identity']['machine']['system'] = 'Darwin'
+        def fixture(value): value['identity']['fixtures_sha256']['cases.json'] = '0' * 64
+        def store(value): value['identity']['case_insensitive_store']['insensitive'] = True
+        def lost(value): value['identity'].pop('binary_sha256')
+        def added(value): value['identity']['other'] = 1
+        for change in (binary, tool, version, base, machine, fixture, store, lost, added):
+            outcomes = self.outcomes()
+            change(self.of(outcomes, 'raw-env')['record'])
+            with self.subTest(change=change.__name__):
+                merged = self.merge(outcomes)
+                self.assertEqual({'raw-env'}, merged['failed_scopes'])
+                self.assertIn('親と違う値です', merged['problems'][0]['message'])
+
+    def test_records_of_the_same_key_with_other_values_and_repeated_not_run_are_rejected(self):
+        outcomes = self.outcomes()
+        self.of(outcomes, 'raw-env')['record']['environments']['same'] = {'50415448': '62'}
+        self.assertEqual({'raw-env'}, self.merge(outcomes)['failed_scopes'])
+        item = {'scope': 'raw-env', 'id': 'x', 'reason': 'strace'}
+        for values, failed in (([item], set()), ([item, item], {'raw-env'}), ([dict(item, scope='fd')], {'raw-env'})):
+            outcomes = self.outcomes()
+            self.of(outcomes, 'raw-env')['record']['not_run'] = values
+            with self.subTest(values=values):
+                self.assertEqual(failed, self.merge(outcomes)['failed_scopes'])
+
+    def run_parent(self, outcomes, system='Linux'):
+        """親の合わせ方(run_in_parallel)を、組を流さずに動かす。"""
+        result, collector = self.result(system), subject.GroupFailures()
+        runner = mock.Mock(run=mock.Mock(return_value=outcomes))
+        with mock.patch.object(subject.platform, 'system', return_value=system), \
+                mock.patch.dict(subject.compare_module.VERSION_HITS, clear=True), \
+                mock.patch.object(subject.compare_module, 'VERSION_MASKED', set()), \
+                mock.patch.dict(subject.closed_env.ENVIRONMENTS, clear=True), mock.patch.dict(subject.closed_env.CASES, clear=True), \
+                mock.patch.object(subject.review_cases, 'CF_RECORDS', []):
+            subject.run_in_parallel(runner, result, collector)
+            hits = json.loads(json.dumps(subject.compare_module.VERSION_HITS, default=sorted))
+            masked = set(subject.compare_module.VERSION_MASKED)
+            self.recorded = {'environments': dict(subject.closed_env.ENVIRONMENTS), 'cases': dict(subject.closed_env.CASES),
+                             'cf': list(subject.review_cases.CF_RECORDS)}
+        return result, collector, hits, masked
+
+    def test_every_field_of_every_part_reaches_the_parent(self):
+        # 組ごとに違う値を入れ、親の変数が固定の期待と同じことを、欄ごとに確かめる。
+        outcomes = self.outcomes('Darwin')
+        first = {'profile-1': 'profile', 'profile-2': 'profile', 'profile-3': 'profile', 'profile-4': 'profile', 'raw-env': 'raw-env', 'small': 'vectors'}
+        for index, name in enumerate(self.parts.NAMES):
+            self.of(outcomes, name)['record'].update(
+                not_run=[{'scope': first[name], 'id': f'n{index}', 'reason': 'strace'}],
+                version_hits={first[name]: {f'h{index}': ['SHLVL'], 'both': [('LINENO', 'SHLVL')[index % 2]]}}, version_masked=[f'm{index}'],
+                environments={f'e{index}': {'41': f'0{index}'}}, cases={f'c{index}': [f'e{index}'], 'shared': [f'e{index}']},
+                mac_cf_user_text_encoding=[{'case': f'f{index}'}], scope_seconds={first[name]: index + 1.0})
+        status = [{'id': item['id'], 'status': f's{index}'} for index, item in enumerate(self.of(outcomes, 'small')['record']['platform'])]
+        self.of(outcomes, 'small')['record']['platform'] = status
+        result, collector, hits, masked = self.run_parent(outcomes, 'Darwin')
+        self.assertEqual(([], set()), (collector.failures, collector.failed))
+        self.assertEqual({'profile': 10.0, 'raw-env': 5.0, 'vectors': 6.0}, collector.seconds)
+        self.assertEqual(self.vectors, result['external'])
+        self.assertEqual(self.profile + self.additional['parser'] + self.additional['raw-env'], result['additional'])
+        self.assertEqual(status, result['platform'])
+        self.assertEqual([{'scope': scope, 'id': f'n{index}', 'reason': 'strace'}
+                          for index, scope in enumerate(['profile'] * 4 + ['raw-env', 'vectors'])], result['not_run'])
+        self.assertEqual(['launch-table-measured'], result['version_failures'])
+        self.assertEqual(self.audit['Darwin'], result['read_audit'])
+        self.assertEqual({'shape': self.table, 'version_failures': ['launch-table-measured']}, result['launch_table'])
+        self.assertEqual({'profile': {'h0': ['SHLVL'], 'h1': ['SHLVL'], 'h2': ['SHLVL'], 'h3': ['SHLVL'], 'both': ['LINENO', 'SHLVL']},
+                          'raw-env': {'h4': ['SHLVL'], 'both': ['LINENO']}, 'vectors': {'h5': ['SHLVL'], 'both': ['SHLVL']}}, hits)
+        self.assertEqual({'m0', 'm1', 'm2', 'm3', 'm4', 'm5'}, masked)
+        self.assertEqual({'environments': {f'e{index}': {'41': f'0{index}'} for index in range(6)},
+                          'cases': {**{f'c{index}': [f'e{index}'] for index in range(6)}, 'shared': ['e0', 'e1', 'e2', 'e3', 'e4', 'e5']},
+                          'cf': [{'case': f'f{index}'} for index in range(6)]}, self.recorded)
+        self.assertEqual({'cpus', 'jobs', 'seconds', 'parts'}, set(result['parallel']))
+        self.assertEqual([(name, 0, 1.0, self.parts.EXPECTED['Darwin'][name][0]) for name in self.parts.NAMES],
+                         [(item['name'], item['returncode'], item['seconds'], item['count']) for item in result['parallel']['parts']])
+        # 失敗した組は、失敗の文と、その組の群の全部が親へ渡る。
+        self.of(outcomes, 'small')['returncode'] = 1
+        _, collector, _, _ = self.run_parent(outcomes, 'Darwin')
+        self.assertEqual([{'scope': 'small', 'message': '組 small: 終了値が 1 です'}], collector.failures)
+        self.assertEqual({'vectors', 'read-audit', 'parser', 'platform', 'launch-table'}, collector.failed)
+
+    def entrance(self, argv, *, fail=(), base=True, system='Linux', change=None, broken_table=False, unfinished=None):
+        """群の中身だけをまねに置き換えて、本物のmainを動かす。(終了値, 記録, 流れた群, profileへ渡した場面, 標準エラー)を返す。"""
+        module, compare, data = subject, subject.compare_module, subject.manifest()
+        ran, selected, handlers = [], [], []
+        before = signal.getsignal(signal.SIGTERM)
+
+        def group(scope, value, field=None):
+            def call(*args, **kwargs):
+                self.assertEqual(scope, compare.CURRENT_SCOPE[0])
+                ran.append(scope)
+                handlers.append(signal.getsignal(signal.SIGTERM) is not before)
+                if scope == 'profile':
+                    selected.append(kwargs.get('selected'))
+                if scope in fail:
+                    raise AssertionError('boom')
+                for name, kinds in data['version_fields'].get(scope, {}).items():
+                    for kind in kinds:
+                        compare.note_field(name, kind)
+                return value(kwargs) if callable(value) else value
+            return call
+        typed = ['typed-id']
+        mac = system == 'Darwin'
+        launch = {'shape': self.table, 'version_failures': [] if base else ['launch-table-measured']}
+        partial = [{'id': case['id']} for case in data['partial_outputs']]
+        test = self
+
+        class Runner:
+            def __init__(self, command, env, *, jobs):
+                test.assertEqual([sys.executable, '-B'], command[:2])
+
+            def run(self):
+                ran.append('parts')
+                handlers.append(signal.getsignal(signal.SIGTERM) is not before)
+                outcomes = test.outcomes(system)
+                if change:
+                    change(outcomes)
+                return outcomes
+        class Finished(list):
+            def append(self, scope):
+                # 流れなかった群のまね(群を抜けた記録が残らない)。
+                if scope != unfinished:
+                    super().append(scope)
+
+        class Collector(module.GroupFailures):
+            def __init__(self):
+                super().__init__()
+                self.finished = Finished()
+        expected = dict(self.parts.EXPECTED, Darwin={}) if broken_table else self.parts.EXPECTED
+        with tempfile.TemporaryDirectory(prefix='s3d-main-test-') as temporary, contextlib.ExitStack() as stack:
+            binary, report = Path(temporary) / 'binary', Path(temporary) / 'report.json'
+            binary.write_bytes(b'#!/bin/sh\n')
+            binary.chmod(0o700)
+            stack.enter_context(mock.patch.dict(os.environ, DEV_WORKFLOW_TEST_DIFF_SNAPSHOT_BINARY=str(binary)))
+            for owner, name, value in (
+                    (module, 'launch_table', group('launch-table', launch)), (module, 'external_vectors', group('vectors', self.vectors)),
+                    (module.path_reduction, 'run', group('path-reduced', {'not_run': []})),
+                    (module, 'selftest', group('selftest', data['legacy_assertion_ids'])),
+                    (module, 'read_audits', group('read-audit', self.audit[system])),
+                    (module.profile_cases, 'run_cases', group('profile', lambda kwargs: [case['id'] for case in (
+                        module.profile_cases.cases() if kwargs.get('selected') is None else kwargs['selected'])])),
+                    (module.parser_cases, 'run_cases', group('parser', self.additional['parser'])),
+                    (module.platform_cases, 'run_cases', group('platform', [{'id': 'platform-' + name} for name in module.platform_cases.IDS])),
+                    (module.publication, 'run_cases', group('publication', [])), (module.publication, 'run_signals', lambda **kwargs: []),
+                    (module.output_faults, 'run_cases', group('output-faults', [])), (module.fd_cases, 'run_cases', group('fd', [])),
+                    (module.raw_env, 'run_cases', group('raw-env', self.additional['raw-env'])),
+                    (module.entry_signals, 'run_cases', group('entry-signals', [{'case_id': case['id']} for case in data['entry_signals']])),
+                    (module.review_cases, 'run_cases', group('review', [{'id': case['id']} for case in data['review_cases']])),
+                    (module.review_cases, 'run_partial', group('partial', partial)),
+                    (module.fixed_extra, 'run_cases', group('fixed-extra', lambda kwargs: {
+                        'done': [], 'pending': [] if kwargs['finished_ids'] >= set(self.vectors + self.profile) else ['lost'],
+                        'version_failed': [], 'unavailable': {}})),
+                    (module.profile_races, 'run_cases', group('full', [])), (module.typed_audit, 'run_cases', lambda **kwargs: []),
+                    (module, 'typed_report', lambda *args, **kwargs: {'passed': typed}), (module, 'requirements', lambda: {'system': system}),
+                    (module.closed_env, 'close_process', lambda: []), (module.closed_env, 'self_check', lambda work: []),
+                    (module.launch_sites, 'is_base', lambda table: (base, {name: 'x' for name in (
+                        'bash', 'coreutils', 'findutils', 'sed', 'grep', 'glibc')})),
+                    (module.platform, 'system', lambda: system), (self.parts, 'Runner', Runner), (module, 'GroupFailures', Collector), (self.parts, 'EXPECTED', expected),
+                    (self.parts, 'identity', lambda *args: {'tool_versions_base': base}),
+                    (compare, 'VERSION_MASKED', set()), (compare, 'CURRENT_SCOPE', ['']), (compare, 'CASE_STORE_NOT_RUN', []),
+                    (module.review_cases, 'CF_RECORDS', []), (module, 'SELFTEST_NOT_RUN', [])):
+                stack.enter_context(mock.patch.object(owner, name, value))
+            stack.enter_context(mock.patch('source_input_hash.source_input_hash', lambda root: 'x'))
+            for table in (compare.VERSION_HITS, module.closed_env.ENVIRONMENTS, module.closed_env.CASES):
+                stack.enter_context(mock.patch.dict(table, clear=True))
+            for table in (compare.VERSION_TOLERANT, compare.CASE_STORE):
+                stack.enter_context(mock.patch.dict(table))
+            errors = stack.enter_context(contextlib.redirect_stderr(io.StringIO()))
+            stack.enter_context(contextlib.redirect_stdout(io.StringIO()))
+            code = module.main([*argv, '--report', str(report)])
+            value = json.loads(report.read_text()) if report.is_file() else None
+        self.assertIs(before, signal.getsignal(signal.SIGTERM))
+        # 組と順番の側が動いている間だけ、SIGTERMの後始末を付ける(ほかの入口では付けない)。
+        self.assertEqual({'--parallel' in argv}, set(handlers) or {'--parallel' in argv})
+        return code, value, ran, selected, errors.getvalue()
+
+    def test_entrances_run_exactly_the_scopes_of_their_side(self):
+        import s3d_ci
+        everything = ['launch-table', 'vectors', 'path-reduced', 'selftest', 'read-audit', 'profile', 'parser', 'platform', 'publication',
+                      'output-faults', 'fd', 'raw-env', 'entry-signals', 'review', 'partial', 'fixed-extra', 'full']
+        serial = ['path-reduced', 'selftest', 'publication', 'output-faults', 'fd', 'entry-signals', 'review', 'partial', 'fixed-extra', 'full']
+        code, alone, ran, selected, errors = self.entrance([])
+        self.assertEqual((0, everything, [None], ''), (code, ran, selected, errors))
+        self.assertEqual(everything, alone['finished_scopes'])
+        code, both, ran, selected, errors = self.entrance(['--parallel'])
+        self.assertEqual((0, ['parts', *serial], [], ''), (code, ran, selected, errors))
+        self.assertEqual(serial, both['finished_scopes'])
+        s3d_ci.check_report(both, 'Linux')
+        # 測定用と組の欄のほかは、引数なしの起動と同じ記録になる。
+        for value in (alone, both):
+            for key in ('seconds', 'scope_seconds', 'finished_scopes', 'parallel', 'environment', 'binary_sha256'):
+                value.pop(key, None)
+        self.assertEqual(alone, both)
+
+    def test_part_entrance_runs_only_its_scopes_and_cases(self):
+        sides = {'raw-env': ['raw-env'], 'small': ['launch-table', 'vectors', 'read-audit', 'parser', 'platform']}
+        cases = subject.profile_cases.cases()
+        for index, name in enumerate(self.parts.NAMES):
+            for system, base in (('Linux', True), ('Darwin', False)):
+                with self.subTest(name=name, system=system):
+                    code, value, ran, selected, errors = self.entrance(['--part', name], system=system, base=base)
+                    self.assertEqual((0, sides.get(name, ['profile']), ''), (code, ran, errors))
+                    self.assertEqual([cases[index::4]] if index < 4 else [], selected)
+                    self.assertEqual([], self.parts.check_record(name, {'returncode': 0, 'record': value}, system=system,
+                                                                 identity={'tool_versions_base': base}))
+        # 群が落ちても残りの群は流し、失敗の記録を書いて終了値1で終わる。
+        code, value, ran, _, errors = self.entrance(['--part', 'small'], fail=['parser'])
+        self.assertEqual((1, sides['small']), (code, ran))
+        self.assertEqual([{'scope': 'parser', 'message': 'AssertionError: boom'}], value['group_failures'])
+        self.assertIn('群 parser', errors)
+
+    def test_only_entrance_runs_one_scope(self):
+        for scope in subject.SCOPES:
+            with self.subTest(scope=scope):
+                # fixed-extraだけを流すと、ほかの群の番号が無いので未到達が残る(今と同じく失敗にしない)。
+                code, value, ran, _, _ = self.entrance(['--only', scope])
+                self.assertEqual((0, [scope], [scope], scope), (code, ran, value['finished_scopes'], value['scope']))
+
+    def test_failures_in_a_part_or_a_serial_scope_fail_the_whole_run(self):
+        for scope in self.parts.SERIAL:
+            if scope == 'full':
+                continue
+            for argv in ([], ['--parallel']):
+                with self.subTest(scope=scope, argv=argv):
+                    code, value, ran, _, errors = self.entrance(argv, fail=[scope])
+                    self.assertEqual(1, code)
+                    self.assertIn(scope, [item['scope'] for item in value['group_failures']])
+                    self.assertNotIn(scope, value['finished_scopes'])
+                    self.assertNotIn('full', ran)
+        for name in self.parts.NAMES:
+            with self.subTest(name=name):
+                code, value, ran, _, errors = self.entrance(
+                    ['--parallel'], change=lambda outcomes: self.of(outcomes, name).update(returncode=1))
+                self.assertEqual(1, code)
+                # 番号を使うfixed-extraは流さず、ほかの順番の群は最後まで流す。
+                self.assertEqual(['parts', *[scope for scope in self.parts.SERIAL if scope not in ('fixed-extra', 'full')]], ran)
+                self.assertEqual([name, 'fixed-extra'], [item['scope'] for item in value['group_failures']])
+        # 表が壊れていたら、どの入口も群を流す前に止まる。
+        for argv in ([], ['--parallel'], ['--part', 'small'], ['--only', 'fd']):
+            code, value, ran, _, errors = self.entrance(argv, broken_table=True)
+            self.assertEqual((1, None, []), (code, value, ran))
+            self.assertIn('固定の件数の表', errors)
+
+    def test_scopes_that_did_not_finish_are_rejected_by_the_comparator(self):
+        # 1つの群が流れていなければ、ほかに失敗が無くても、どの入口も終了値1で終わる。
+        for argv, scope in (([], 'fd'), ([], 'profile'), (['--parallel'], 'fd'), (['--parallel'], 'full'), (['--only', 'review'], 'review'),
+                            (['--part', 'small'], 'parser'), (['--part', 'profile-2'], 'profile')):
+            with self.subTest(argv=argv, scope=scope):
+                code, _, _, _, errors = self.entrance(argv, unfinished=scope)
+                self.assertEqual(1, code)
+                self.assertIn(f"最後まで流れた群が予定と違います: 流れていない=['{scope}']", errors)
+        arguments = lambda **changes: mock.Mock(**dict({'only': None, 'part': None, 'parallel': False}, **changes))
+        result = {'version_failures': [], 'not_run': []}
+        serial, both = list(self.parts.SERIAL), [*self.parts.SERIAL, *self.parts.CONCURRENT]
+        for args, finished in ((arguments(parallel=True), serial), (arguments(), both), (arguments(only='fd'), ['fd']),
+                               (arguments(part='small'), list(self.parts.members('small')))):
+            subject.check_finished(args, finished, base=True, result=result)
+            for changed in (finished[1:], [*finished, finished[0]], [*finished, 'other']):
+                with self.assertRaisesRegex(AssertionError, '最後まで流れた群'):
+                    subject.check_finished(args, changed, base=True, result=result)
+
+    def test_mac_keeps_the_launch_table_field_as_not_run(self):
+        for argv in ([], ['--parallel']):
+            code, value, _, _, errors = self.entrance(argv, base=False, system='Darwin')
+            self.assertEqual((0, ''), (code, errors))
+            # 移し替えは親が1回だけ行う。
+            self.assertEqual(1, value['not_run'].count({'id': 'launch-table-measured', 'reason': 'version'}))
+            self.assertEqual(len(value['not_run']), len({(item.get('scope'), item['id'], item['reason']) for item in value['not_run']}))
+            self.assertEqual([], value['version_failures'])
+        # 道具の版が基準と違うのに、どこにも記録が無ければ止める。版が基準と同じなら求めない。
+        args = mock.Mock(only=None, part=None, parallel=True)
+        serial, item = list(self.parts.SERIAL), {'id': 'launch-table-measured', 'reason': 'version'}
+        for result, passes in (({'version_failures': [], 'not_run': [item]}, True), ({'version_failures': [item['id']], 'not_run': []}, True),
+                               ({'version_failures': [], 'not_run': []}, False),
+                               ({'version_failures': [], 'not_run': [dict(item, reason='strace')]}, False)):
+            subject.check_finished(args, serial, base=True, result=result)
+            if passes:
+                subject.check_finished(args, serial, base=False, result=result)
+            else:
+                with self.assertRaisesRegex(AssertionError, '起動場所の表'):
+                    subject.check_finished(args, serial, base=False, result=result)
+
+    def test_pretend_in_one_part_reaches_the_parent_record_and_is_rejected(self):
+        import s3d_ci
+        for pretend in (False, True):
+            outcomes = self.outcomes('Darwin')
+            self.of(outcomes, 'profile-3')['record']['pretend'] = pretend
+            result, collector, _, _ = self.run_parent(outcomes, 'Darwin')
+            self.assertEqual([], collector.failures)
+            self.assertIs(pretend, result['case_insensitive_store']['pretend'])
+            report = dict(result, scope='full-external', group_failures=[], finished_scopes=list(self.parts.SERIAL), version_fields={}, version_failures=[],
+                          tool_versions={name: 'x' for name in s3d_ci.VERSION_TOOLS})
+            if pretend:
+                with self.assertRaisesRegex(RuntimeError, 'テスト用の印'):
+                    s3d_ci.check_report(report, 'Darwin')
+            else:
+                s3d_ci.check_report(report, 'Darwin')
+        outcomes = self.outcomes()
+        self.of(outcomes, 'profile-3')['record']['pretend'] = None
+        self.assertEqual({'profile'}, self.merge(outcomes)['failed_scopes'])
+
+    def test_a_lost_version_field_is_rejected(self):
+        compare = subject.compare_module
+        manifest = {'vectors': {'case-a': ['tool-message'], 'case-b': ['bash-message', 'tool-message']}}
+        full = {'vectors': {'case-a': ['tool-message'], 'case-b': ['bash-message', 'tool-message']}}
+        for name, hits, passes in (('same', full, True), ('lost-field', {'vectors': {'case-b': full['vectors']['case-b']}}, False),
+                                   ('lost-kind', {'vectors': dict(full['vectors'], **{'case-b': ['tool-message']})}, False), ('none', {}, False)):
+            outcomes = self.outcomes()
+            self.of(outcomes, 'small')['record'].update(version_hits=hits, version_masked=['case-a'])
+            _, collector, merged, masked = self.run_parent(outcomes)
+            self.assertEqual(([], {'case-a'}), (collector.failures, masked))
+            with self.subTest(name=name), mock.patch.dict(compare.VERSION_HITS, {scope: {key: set(kinds) for key, kinds in fields.items()}
+                                                                                 for scope, fields in merged.items()}, clear=True):
+                if passes:
+                    compare.check_versions(manifest, ['vectors'])
+                else:
+                    with self.assertRaisesRegex(AssertionError, '印の抜けか誤り'):
+                        compare.check_versions(manifest, ['vectors'])
+        # 基準でない機械で、起動場所の表の欄の失敗を落とした記録。
+        outcomes = self.outcomes('Darwin')
+        self.of(outcomes, 'small')['record']['version_failures'] = []
+        self.assertEqual(set(self.parts.members('small')), self.merge(outcomes, 'Darwin')['failed_scopes'])
+
+    def test_mac_records_reject_an_audit_case_and_version_fields_moved_twice(self):
+        self.assertEqual([], self.merge(self.outcomes('Darwin'), 'Darwin')['problems'])
+
+        def audit(value): value['read_audit'] = dict(value['read_audit'], cases=[{'id': 'read-1-changed-0'}])
+        def mutants(value): value['read_audit'] = dict(value['read_audit'], mutants_rejected=['audit-mutant-read'])
+        def linux(value): value['read_audit'] = self.audit['Linux']
+        def traced(value): value['read_audit'] = dict(value['read_audit'], os_trace='strace')
+        # 組が先に移すと、親の移し替えと合わせて2回になる(失敗の欄を空にした形も、残した形も止める)。
+        def moved(value): value.update(not_run=[{'scope': 'launch-table', 'id': 'launch-table-measured', 'reason': 'version'}], version_failures=[])
+        def moved_and_kept(value): value['not_run'] = [{'scope': 'launch-table', 'id': 'launch-table-measured', 'reason': 'version'}]
+        def doubled(value): value['version_failures'] = ['launch-table-measured'] * 2
+        for change in (audit, mutants, linux, traced, moved, moved_and_kept, doubled):
+            outcomes = self.outcomes('Darwin')
+            change(self.of(outcomes, 'small')['record'])
+            self.refresh(self.of(outcomes, 'small'))
+            with self.subTest(change=change.__name__):
+                self.assertEqual(set(self.parts.members('small')), self.merge(outcomes, 'Darwin')['failed_scopes'])
+        # Linuxの記録は、場面0件の監査を認めない。
+        outcomes = self.outcomes()
+        self.of(outcomes, 'small')['record']['read_audit'] = self.audit['Darwin']
+        self.refresh(self.of(outcomes, 'small'))
+        self.assertEqual(set(self.parts.members('small')), self.merge(outcomes)['failed_scopes'])
+
+    def test_failed_part_stops_the_group_that_uses_its_numbers(self):
+        for name in self.parts.NAMES:
+            outcomes = self.outcomes()
+            self.of(outcomes, name)['returncode'] = 1
+            result, collector, _, _ = self.run_parent(outcomes)
+            with self.subTest(name=name):
+                self.assertEqual(set(self.parts.members(name)), collector.failed)
+                self.assertTrue(collector.failed & subject.FIXED_EXTRA_PREREQUISITES)
+                self.assertEqual(list(self.parts.NAMES), [item['name'] for item in result['parallel']['parts']])
+                self.assertEqual([name], [item['name'] for item in result['parallel']['parts'] if item['returncode']])
+
+    def test_table_places_every_scope_once_and_rejects_moved_scopes(self):
+        parts = self.parts
+        parts.check_table(subject.SCOPES)
+        self.assertEqual(set(parts.SERIAL) - {'full'}, set(subject.SCOPES) - parts.CONCURRENT)
+        self.assertTrue(all(parts.SERIAL.values()))
+        small = parts.PARTS[-1]
+        without = {name: reason for name, reason in parts.SERIAL.items() if name != 'fd'}
+        moved = parts.PARTS[:-1] + (('small', (*small[1], 'fd'), None),)
+        for name, table, serial in (
+                ('moved-only-in-parts', moved, parts.SERIAL), ('moved', moved, without), ('dropped-serial', parts.PARTS, without),
+                ('dropped-scope', parts.PARTS[:-1] + (('small', small[1][1:], None),), parts.SERIAL),
+                ('dropped-remainder', parts.PARTS[1:], parts.SERIAL),
+                ('same-remainder', (('profile-1', ('profile',), 1), *parts.PARTS[1:]), parts.SERIAL),
+                ('no-remainder', (('profile-1', ('profile',), None), *parts.PARTS[1:]), parts.SERIAL),
+                ('same-scope-twice', (*parts.PARTS, ('again', ('parser',), None)), parts.SERIAL),
+                ('same-name', (parts.PARTS[0], *parts.PARTS), parts.SERIAL)):
+            with self.subTest(name=name), mock.patch.object(parts, 'PARTS', table), mock.patch.object(parts, 'SERIAL', serial), \
+                    mock.patch.object(parts, 'NAMES', tuple(item[0] for item in table)), self.assertRaises(AssertionError):
+                parts.check_table(subject.SCOPES)
+        # 決めた群の表まで直して移しても、組の記録に欄が無い群は、記録を作る所で止まる。
+        result = self.result(part='small')
+        with mock.patch.object(parts, 'PARTS', moved), mock.patch.object(parts, 'SERIAL', without), \
+                mock.patch.object(parts, 'CONCURRENT', parts.CONCURRENT | {'fd'}):
+            parts.check_table(subject.SCOPES)
+            with self.assertRaisesRegex(AssertionError, '番号の欄が無い群'):
+                parts.numbers('small', result)
+        for scopes in (subject.SCOPES[1:], [*subject.SCOPES, 'new'], [*subject.SCOPES, 'fd']):
+            with self.assertRaises(AssertionError):
+                parts.check_table(scopes)
+        with mock.patch.dict(parts.EXPECTED['Darwin']), self.assertRaisesRegex(AssertionError, '固定の件数'):
+            parts.EXPECTED['Darwin'].pop('small')
+            parts.check_table(subject.SCOPES)
+
+    def test_profile_parts_split_every_case_once_and_jobs_follow_the_cpus(self):
+        selected = [self.parts.profile_selected(f'profile-{index}', self.profile) for index in (1, 2, 3, 4)]
+        exact_ids(self.profile, [case_id for part in selected for case_id in part])
+        self.assertLessEqual(max(map(len, selected)) - min(map(len, selected)), 1)
+        self.assertIsNone(self.parts.profile_selected('small', self.profile))
+        for cpus, jobs in ((1, 1), (3, 3), (4, 4), (16, 4)):
+            with mock.patch.object(self.parts.os, 'sched_getaffinity', return_value=set(range(cpus)), create=True):
+                self.assertEqual((jobs, cpus), self.parts.job_count())
+
+    def test_arguments_choose_one_entrance(self):
+        for argv in (['--part', 'other'], ['--part', 'small', '--parallel'], ['--only', 'fd', '--parallel'], ['--only', 'fd', '--part', 'small']):
+            with self.subTest(argv=argv), contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+                subject.main(argv)
+
+
+# 組のまね: 記録を書き、組の名前で動きを変える。残りの引数は [まねの置き場, --part, 名前, --report, 記録]。
+FAKE_PART = """
+import json, os, subprocess, sys, time
+work, name, report = sys.argv[1], sys.argv[3], sys.argv[5]
+print('output of ' + name, flush=True)
+with open(os.path.join(work, name + '.seen'), 'w') as stream:
+    json.dump({'home': os.environ['HOME'], 'tmp': os.environ['TMPDIR'], 'report': report}, stream)
+mode = open(os.path.join(work, 'mode')).read()
+if mode == 'hang' and name != 'small':
+    # 場面の子と同じく、別のプロセスグループで動かす。孫まで作る。
+    child = subprocess.Popen(['sh', '-c', 'sleep 300 & echo $! >"$1"; wait', 'sh', os.path.join(work, name + '.grandchild')], start_new_session=True)
+    with open(os.path.join(work, name + '.pids'), 'w') as stream:
+        stream.write(f'{os.getpid()} {child.pid}')
+    time.sleep(300)
+if name == 'profile-2' or (mode == 'hang' and name == 'small'):
+    raise SystemExit(3)
+if name == 'profile-3':
+    raise SystemExit(0)
+with open(report, 'w') as stream:
+    stream.write('{"part": "' + name + ('' if name == 'profile-4' else '"}'))
+"""
+# 親のまね: 製品と同じRunnerとstop_on_sigtermを使う。serialは、組の後に親が自分で場面を流している所。
+FAKE_PARENT = """
+import os, subprocess, sys, time
+sys.path.insert(0, sys.argv[1])
+from diff_snapshot_fixtures import parts
+work, mode = sys.argv[2], sys.argv[3]
+os.dup2(os.open(os.path.join(work, 'log'), os.O_CREAT | os.O_WRONLY, 0o600), 2)
+if mode in ('closed', 'unread'):
+    # 標準エラーの読み手が閉じた場面と、読み手が読まないままパイプがいっぱいの場面。
+    keep, stream = os.pipe()
+    if mode == 'closed':
+        os.close(keep)
+    else:
+        os.set_blocking(stream, False)
+        try:
+            while True:
+                os.write(stream, b'x' * 512)
+        except BlockingIOError:
+            os.set_blocking(stream, True)
+    os.dup2(stream, 2)
+    parts.WRITE_SECONDS = 1
+if mode in ('no-ps', 'late-ps'):
+    # psが始めから使えない場面と、子孫を一時停止した後に使えなくなる場面。
+    table, left = parts.process_table, [1 if mode == 'late-ps' else 0]
+    def broken():
+        if not left[0]:
+            raise RuntimeError('no ps')
+        left[0] -= 1
+        return table()
+    parts.process_table = broken
+runner = parts.Runner([sys.executable, '-B', os.path.join(work, 'part.py'), work], dict(os.environ), jobs=6)
+with parts.stop_on_sigterm(runner):
+    if mode != 'serial':
+        runner.run()
+    else:
+        child = subprocess.Popen(['sh', '-c', 'sleep 300 & echo $! >"$1"; wait', 'sh', os.path.join(work, 'serial.grandchild')], start_new_session=True)
+        with open(os.path.join(work, 'serial.pids'), 'w') as stream:
+            stream.write(str(child.pid))
+        try:
+            child.communicate()
+        except BaseException:
+            time.sleep(300)
+"""
+
+
+class PartProcesses(unittest.TestCase):
+    """組のプロセスの分け方と、上限に当たったときの後始末(まねの組で確かめる)。"""
+
+    def setUp(self):
+        from diff_snapshot_fixtures import parts
+        self.parts = parts
+        temporary = tempfile.TemporaryDirectory(prefix='s3d-parts-test-')
+        self.addCleanup(temporary.cleanup)
+        self.work = Path(temporary.name)
+        (self.work / 'part.py').write_text(FAKE_PART)
+        (self.work / 'parent.py').write_text(FAKE_PARENT)
+
+    def test_other_parts_finish_when_one_fails_and_folders_are_separate(self):
+        (self.work / 'mode').write_text('normal')
+        runner = self.parts.Runner([sys.executable, '-B', self.work / 'part.py', self.work], dict(os.environ), jobs=2)
+        with contextlib.redirect_stderr(io.StringIO()) as errors:
+            outcomes = {item['name']: item for item in runner.run()}
+        self.assertEqual(set(self.parts.NAMES), set(outcomes))
+        self.assertEqual({'profile-2': 3}, {name: item['returncode'] for name, item in outcomes.items() if item['returncode']})
+        # 終了値1・記録が無い・途中で切れた記録の3つは、どれも落ちた組として出力を出す。
+        self.assertEqual({'profile-2', 'profile-3', 'profile-4'}, {name for name, item in outcomes.items() if item['record'] is None})
+        for name in self.parts.NAMES:
+            self.assertEqual(name in ('profile-2', 'profile-3', 'profile-4'), f'落ちた組 {name} の出力 ---\noutput of {name}\n' in errors.getvalue())
+        seen = [json.loads((self.work / (name + '.seen')).read_text()) for name in self.parts.NAMES]
+        values = [value for item in seen for value in item.values()]
+        self.assertEqual(len(values), len(set(values)))
+        self.assertFalse(any(Path(value).exists() for value in values))
+        merged = self.parts.merge(list(outcomes.values()), system='Linux', identity={}, profile_order=[])
+        self.assertEqual(set(self.parts.CONCURRENT), merged['failed_scopes'])
+
+    def alive(self, pids):
+        rows, _ = self.parts.process_table()
+        return {pid for pid, _, state in rows if pid in pids and not state.startswith('Z')}
+
+    def kill_recorded(self, pids):
+        """このテストが起動し、番号を記録したプロセスだけを片付ける(後始末の試しが落ちたときに残さない)。"""
+        for pid in self.alive(pids):
+            os.kill(pid, signal.SIGKILL)
+
+    def test_limit_in_a_part_or_in_the_parent_fails_and_leaves_no_descendant(self):
+        import s3d_ci
+        (self.work / 'mode').write_text('hang')
+        # 自分の子孫でないプロセス。止められてはいけない。
+        other = subprocess.Popen(['sleep', '300'], start_new_session=True)
+        self.addCleanup(lambda: (other.kill(), other.wait()))
+        hanging = [name for name in self.parts.NAMES if name != 'small']
+        for mode, names in (('parts', hanging), ('serial', ['serial'])):
+            with self.subTest(mode=mode), contextlib.redirect_stderr(io.StringIO()):
+                with self.assertRaises(subprocess.TimeoutExpired):
+                    s3d_ci.run_limited([sys.executable, '-B', self.work / 'parent.py', Path(subject.__file__).parent, self.work, mode],
+                                       env=dict(os.environ, TMPDIR=str(self.work)), timeout=8)
+                pids = {int(pid) for name in names for suffix in ('.pids', '.grandchild')
+                        for pid in (self.work / (name + suffix)).read_text().split()}
+                self.assertEqual({'parts': 15, 'serial': 2}[mode], len(pids))
+                self.addCleanup(self.kill_recorded, pids)
+                self.assertEqual(set(), self.alive(pids))
+                self.assertEqual({other.pid}, self.alive({other.pid}))
+                self.assertEqual([], list(self.work.glob('s3d-p-*')))
+                log = (self.work / 'log').read_text()
+                if mode == 'parts':
+                    self.assertIn('動いている組: ' + ', '.join(hanging) + ' / 落ちた組: small\n', log)
+                    for name in self.parts.NAMES:
+                        self.assertIn(f'--- 組 {name} の出力 ---\noutput of {name}\n', log)
+                else:
+                    self.assertIn('動いている組: なし / 落ちた組: なし\n', log)
+                (self.work / 'log').unlink()
+
+    def test_unwritable_stderr_and_missing_ps_do_not_skip_the_cleanup(self):
+        (self.work / 'mode').write_text('hang')
+        hanging = [name for name in self.parts.NAMES if name != 'small']
+        files = [self.work / (name + suffix) for name in hanging for suffix in ('.pids', '.grandchild')]
+        for mode in ('closed', 'unread', 'late-ps', 'no-ps'):
+            for path in files:
+                path.unlink(missing_ok=True)
+            parent = subprocess.Popen([sys.executable, '-B', self.work / 'parent.py', Path(subject.__file__).parent, self.work, mode],
+                                      env=dict(os.environ, TMPDIR=str(self.work)), stdin=subprocess.DEVNULL)
+            deadline = time.monotonic() + 60
+            while not all(path.is_file() and path.read_text().strip() for path in files) and time.monotonic() < deadline:
+                time.sleep(0.05)
+            owned = {int((self.work / (name + '.pids')).read_text().split()[0]) for name in hanging}
+            pids = {int(pid) for path in files for pid in path.read_text().split()}
+            try:
+                self.assertEqual((5, 15), (len(owned), len(pids)))
+                self.assertEqual(pids, self.alive(pids))
+                parent.terminate()
+                with self.subTest(mode=mode):
+                    self.assertEqual(self.parts.STOPPED, parent.wait(timeout=30))
+                    if mode == 'no-ps':
+                        # 一覧を取れないので組の子は追えない。動いていた組だけは、番号で止める。
+                        self.assertEqual(set(), self.alive(owned))
+                        self.assertIn('動いている組だけを止めました', (self.work / 'log').read_text())
+                    else:
+                        self.assertEqual(set(), self.alive(pids))
+            finally:
+                parent.kill()
+                parent.wait()
+                self.kill_recorded(pids)
 
 
 if __name__ == '__main__':
