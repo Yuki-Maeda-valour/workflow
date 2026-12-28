@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""S3I-B専用比較。旧版 implement-guard.sh(sha256 b958cc12…)の take を変えず、同じ配置・同じ argv・同じ環境で、
+"""S3I-B専用比較。旧版 implement-guard.sh(sha256 42f34a93…)の take を変えず、同じ配置・同じ argv・同じ環境で、
 検査専用入口 implement_guard_contract の take と比べる。
 
 - 起動は S3I-A の比較器の launch(C の起動器。環境は並びのまま渡す)。git と cp は観測器
@@ -22,6 +22,7 @@ import itertools
 import json
 import os
 from pathlib import Path
+import platform
 import re
 import shutil
 import signal
@@ -45,9 +46,9 @@ DIAG_GIT = SCRIPTS / 'diagnostic-git.py'
 FIXTURES = HERE / 'implement_guard_take_fixtures'
 sys.path.insert(0, str(ROOT / 'scripts'))
 import support_proc  # noqa: E402  共通の補助(止め方・生死の確かめ。#532 と同じ名前と形)
-OLD_SHA256 = 'b958cc12b60c26364d3eff11d9f31a98b532363d9556221f7e58b8d2a50a6981'
+OLD_SHA256 = '42f34a93deebac59b6a6d36fb7a88b5ee408cc24fbf101da93acdd65dcaebf1a'
 HELPER_SHA256 = '0f33bf55b247ec289acb935db0c24061617deebd6b6e6dc70c52738bfdf97a90'
-SELFTEST_SHA256 = '146862a956b7ef2d4648cc854e08747b521467d51e45cd7151b0019a2112bdef'
+SELFTEST_SHA256 = '5205d07f344cb7512d67078d83f8a97fadf7d8f66b5bbd09bc81420520dcb586'
 SYSTEM = 'linux' if sys.platform.startswith('linux') else 'darwin' if sys.platform == 'darwin' else 'other'
 LINUX = SYSTEM == 'linux'
 FIXTURE = None
@@ -65,6 +66,8 @@ def load(path, name):
 
 A = load(HERE / 'check_implement_guard.py', 'check_implement_guard_s3ia')
 OBS = load(HERE / 'implement_guard_take_observer.py', 'implement_guard_take_observer')
+UNWRITABLE = load(HERE / 'implement_guard_unwritable.py', 'implement_guard_unwritable')
+hang_report = load(HERE / 'hang_report.py', 'hang_report')
 
 
 class Mismatch(AssertionError):
@@ -528,6 +531,9 @@ def run_ids(run):
             out.append((b'%d:%d' % (info.st_dev, info.st_ino), b'<mark-id>'))
     return out
 STREAM = re.compile(rb'(config-stream-\d+-)(\d+)')
+STREAM_PIPE = re.compile(rb'/config-stream-\d+-<pid>$')
+# 名前で開いた fd に付く O_LARGEFILE の、OS の中の値。CPU で違う(os.O_LARGEFILE は 64 bit では 0)。Mac には無い。
+LARGEFILE = {'x86_64': 0o100000, 'aarch64': 0o400000}[platform.machine()] if LINUX else 0
 EPOCH = re.compile(rb'^(EPOCHSECONDS|EPOCHREALTIME)=(.*)$')
 
 
@@ -618,6 +624,10 @@ def normalize_launches(records, run, world):
             env.append(norm(e))
         fds = {k: (v['kind'], v['flags'], v['pos'], norm(v['target'] or b''))
                for k, v in sorted(r['fds'].items())}
+        # 旧版は git の出力を普通のパイプで、Rust は名前つきパイプで受ける(#596)。fd 1 の、パイプの名前と、名前で開くと
+        # 付く O_LARGEFILE だけをそろえる。種類・ほかの開き方・位置は比べる。
+        if 1 in fds and fds[1][0] == 'fifo' and STREAM_PIPE.search(fds[1][3]):
+            fds[1] = ('fifo', fds[1][1] & ~LARGEFILE, fds[1][2], b'pipe')
         out.append({'tool': r['tool'], 'argv': argv, 'env': sorted(env), 'cwd': norm(r.get('cwd') or b''),
                     'fds': fds, 'sigblk': r['sigblk'], 'sigign': r['sigign'], 'umask': r['umask'],
                     'exe': norm(r.get('exe') or b'')})
@@ -648,6 +658,13 @@ def run_take(world, legacy, observer, *, env_entries, argv=None, stdout='pipe', 
     args = prefix + (argv if argv is not None else ['take', '--cwd', str(world.cwd), '--task-md', world.task])
     args = [os.fsencode(a) if isinstance(a, str) else a for a in args]
     pid_box = {}
+    hang = []
+
+    def stop_hung(process):
+        # 止める前に、どこで止まったかを控える(#589。合否は変えない)。during の例外でも呼ばれる。
+        hang.append(hang_report.report(process.pid))
+        hang.append(last_launches(observer))
+        kill_group(process)
 
     def during_wrap(process):
         pid_box['pid'] = process.pid
@@ -663,15 +680,37 @@ def run_take(world, legacy, observer, *, env_entries, argv=None, stdout='pipe', 
     try:
         result = A.launch(program, argv0, args, env_entries, cwd=str(world.cwd), stdout=stdout, stderr=stderr,
                           base=str(world.base), timeout=timeout, preexec=session, during=during_wrap, wrapper=wrapper,
-                          stop=kill_group, label='old' if legacy else 'new')
+                          stop=stop_hung, label='old' if legacy else 'new')
+    except (Mismatch, OBS.ObserverError) as error:      # during の失敗(起動を待っても来ない、など)にも足す
+        raise type(error)('\n'.join([str(error), *hang])) from error
     finally:
         stop_group(pid_box.get('pid'))
     if result.timed_out:
-        raise Mismatch(f'{"旧版" if legacy else "Rust"} の take が時間切れになった')
+        raise Mismatch(f'{"旧版" if legacy else "Rust"} の take が時間切れになった\n' + '\n'.join(hang))
     result = A.normalize(result, legacy)
     state = state_of(result)
     return Run(result, pid_box.get('pid', -1), observer.records(), state, record_tree(state, world.xattr),
                read_mark(state))
+
+
+def last_launches(observer, count=3):
+    """観測器が受けた起動の数と、最後の数回の argv(止まった所の手前を示す)。読めなければ、その理由を書く。
+    compare の比較器の Watch は、git と cp を別々に数えるので、cp の分(copies)も続けて書く。"""
+    try:
+        lists = [('起動', observer.records())]
+        if hasattr(observer, 'copies'):
+            lists = [(' git の起動', lists[0][1]), (' cp の起動', observer.copies())]
+        out = []
+        for name, records in lists:
+            lines = [' '.join(readable_arg(a) for a in record['argv']) for record in records[-count:]]
+            out += [f'観測器が受けた{name}: {len(records)} 回。最後の {len(lines)} 回:', *lines]
+        return '\n'.join(out)
+    except Exception as error:  # noqa: BLE001  記録の失敗で、元の不合格を隠さない
+        return f'(観測器の記録を読めない: {type(error).__name__}: {error})'
+
+
+def readable_arg(value):
+    return value.decode('utf-8', 'backslashreplace') if isinstance(value, bytes) else str(value)
 
 
 def kill_group(process):
@@ -2405,6 +2444,10 @@ def main(argv=None):
                 outcome = Outcome(kind='self')
                 run_launch_set(root, outcome)
                 results['起動するもの'] = outcome
+            if scope == 'full' and not args.case and (not args.group or '書けない' in args.group):
+                outcome = Outcome()
+                UNWRITABLE.run(sys.modules[__name__], root, outcome, FIXTURES / 'unwritable.json')
+                results['書けない'] = outcome
             if scope == 'full' and not args.skip_selftest and (not args.group or '旧 selftest' in args.group):
                 # 旧 selftest の 2 通りの流しは、確かめの行を見る(旧版と比べた件数に数えない)
                 outcome = Outcome(kind='self')

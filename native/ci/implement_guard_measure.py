@@ -960,12 +960,12 @@ def measure_take_records(root):
 # 旧版の起動の行は bash -x の LINENO、Rust の地点は take_child の log から、道具の種類の並びで対応づける。
 # hooks の見本は git の版で数が変わるので、決まった 2 つに差し替え、system の設定は読ませない。
 
-TAKE_SIGNAL_TOOLS = ('stat', 'mkdir', 'chmod', 'sha256sum', 'od', 'tr', 'link', 'rm', 'cp', 'cat', 'dd', 'mkfifo',
+TAKE_SIGNAL_TOOLS = ('stat', 'mkdir', 'chmod', 'sha256sum', 'od', 'tr', 'link', 'rm', 'cp', 'cat', 'dd',
                      'mktemp', 'realpath', 'sort', 'find', 'cmp')
 TAKE_POINT_CLASS = {'link': ('link',), 'stat': ('stat', 'resolve-stat'), 'sha256sum': ('sha256', 'snapshot-digest'),
                     'od': ('od:',), 'tr': ('od:',), 'find': ('find', 'sort'), 'sort': ('find', 'sort'),
                     'dd': ('dd-',), 'rm': ('rm-',), 'realpath': ('realpath',), 'mkdir': ('mkdir',),
-                    'chmod': ('chmod',), 'mkfifo': ('mkfifo',), 'mktemp': ('mktemp',), 'cmp': ('cmp',),
+                    'chmod': ('chmod',), 'mktemp': ('mktemp',), 'cmp': ('cmp',),
                     'cat': ('cat',), 'cp': ('cp-L',)}
 TAKE_SIGNAL_EXPECTED = HERE / 'implement_guard_take_fixtures' / 'expected_old_take_signals.json'
 
@@ -1048,7 +1048,8 @@ def align_points(trace_seq, rust_names):
     """旧版の道具の起動(bash -x の並び)を Rust の差し込み点(名前・何回目)へ対応づける。git の地点と失敗の
     差し込み点は数えない。パイプの 2 つ(od と tr・find と sort)は 1 つの地点、snapshot のダイジェストの
     sha256sum の全部は 1 つの地点。退避の cp -a は Rust も起動するので地点にしない(None)。"""
-    rust = [n for n in rust_names if not n.startswith(('fail:', 'git:'))]
+    # mkfifo は Rust だけにある地点(旧版は普通のパイプを使う。#596)
+    rust = [n for n in rust_names if not n.startswith(('fail:', 'git:')) and n != 'mkfifo']
     out, counts, j = [], collections.Counter(), 0
     last, pair, digest = None, False, None
     for tool, line, args in trace_seq:
@@ -1510,8 +1511,6 @@ COMPARE_FAULTS = (
      'fail:rm-rmdir:.work-*#0', 13),
     ('終わりの rm の rmdir が EACCES(hooks の違い)', 'compare', 'hooks', ('preload', 'rmdir:.work-', 'rm'),
      'fail:rm-rmdir:.work-*#0', 13),
-    ('mkfifo が失敗する', 'config-check', 'same', ('nth', 'mkfifo'), 'fail:mkfifo', 5),
-    ('mkfifo が失敗する', 'compare', 'same', ('nth', 'mkfifo'), 'fail:mkfifo', 5),
     ('候補の stat が失敗する', 'config-check', 'same', ('nth', 'stat-identity:candidate'), 'fail:stat:candidate', 5),
     ('候補の sha256sum が失敗する', 'config-check', 'same', ('nth', 'sha256:candidate'), 'fail:sha256:candidate', 5),
     ('解析の前の sha256sum が失敗する', 'config-check', 'same', ('nth', 'sha256:parse-before'), 'fail:sha256:parse-before', 5),
@@ -1618,7 +1617,8 @@ class Held:
 def align_compare_points(trace_seq, rust_names, retaken):
     """旧版の道具の起動の並びを Rust の差し込み点(名前・何回目)へ対応づける。パイプの find と sort は 1 つの地点、
     snapshot のダイジェストの sha256sum のまとまりは 1 つの地点。どちらかが余れば失敗にする。"""
-    rust = [n for n in rust_names if not n.startswith(('fail:', 'git:'))]
+    # mkfifo は Rust だけにある地点(旧版は普通のパイプを使う。#596)
+    rust = [n for n in rust_names if not n.startswith(('fail:', 'git:')) and n != 'mkfifo']
     if retaken and rust and rust[-1] == 'rm-work':
         rust.pop()          # Rust は境界で終わるので、終わりの片付けは旧版の取り直しの前には無い
     out, counts, at = [], collections.Counter(), 0
@@ -1856,11 +1856,10 @@ def measure_compare_faults(root, binary):
             site = next(s for s in compare_sites(held, place, sub, binary) if s[4] == how[1])
             fakes = fresh(place / 'fail')
             target = fakes / site[0]
-            # パイプラインでは同じ道具が同時に動くので、数えるのを排他にする。mkfifo は、本物の失敗と同じ文を出す
-            say = 'echo "mkfifo: cannot create fifo \'$1\': Input/output error" >&2; ' if site[0] == 'mkfifo' else ''
+            # パイプラインでは同じ道具が同時に動くので、数えるのを排他にする
             target.write_text(f'#!/bin/sh\nexec 9>"{fakes}/lock"; "{shutil.which("flock")}" 9\n'
                               f'n=$(cat "{fakes}/n" 2>/dev/null || echo 0); n=$((n + 1)); echo "$n" > "{fakes}/n"; exec 9>&-\n'
-                              f'[ "$n" -eq {site[3]} ] && {{ {say}exit 1; }}\nexec "{shutil.which(site[0])}" "$@"\n')
+                              f'[ "$n" -eq {site[3]} ] && exit 1\nexec "{shutil.which(site[0])}" "$@"\n')
             target.chmod(0o755)
             env = {'PATH': f'{fakes}:{os.environ.get("PATH", "")}'}
         got = held.outcome(*held.old(sub, env))

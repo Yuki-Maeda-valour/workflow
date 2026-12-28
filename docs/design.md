@@ -2423,7 +2423,7 @@ APIは [native/README.md](../native/README.md#保護記録の探索reviewsの配
 
 ### implement-guardのGitを呼ばない3コマンドと記録の読み取り(S3I-A)
 
-[Issue #474](https://github.com/Yuki-Maeda-valour/workflow/issues/474)で、`plugins/dev-workflow/skills/do-task/scripts/implement-guard.sh`(以下「旧版」。sha256 `b958cc12b60c26364d3eff11d9f31a98b532363d9556221f7e58b8d2a50a6981`)のうち、Gitを呼ばない部分を開発用Rustソースへ移した(commit `c4ded694`)。
+[Issue #474](https://github.com/Yuki-Maeda-valour/workflow/issues/474)で、`plugins/dev-workflow/skills/do-task/scripts/implement-guard.sh`(以下「旧版」。sha256 `42f34a93deebac59b6a6d36fb7a88b5ee408cc24fbf101da93acdd65dcaebf1a`)のうち、Gitを呼ばない部分を開発用Rustソースへ移した(commit `c4ded694`)。
 開発中で、配る実行物に入っていない。製品CLIの登録表・help・既存の呼出元(do-task の SKILL.md と references・`implement-agent.sh`・`diagnostic-state.py`)は変えていない。
 `take` の本体は S3I-B #475 で移した([次の節](#implement-guardのtakes3i-b))。`config-check` の全部と、`compare` のGitを呼ぶ前の照合は、S3I-C #476 で移した([S3I-Cの節](#implement-guardのconfig-checkとcompareの照合s3i-c))。残りは、`compare` の取り直しと判定(S3I-C2 #579)である。
 
@@ -2528,6 +2528,10 @@ APIは [native/README.md](../native/README.md#implement-guardのgitを呼ばな�
   - 下のリポジトリの順は、bash 5.2.21の連想配列(名前で値を引く表)の並びで決まる。その並びも再現する。
   - 読み取り量の上限(全体200 MiB・1ファイル16 MiB)は、旧版と同じ所で同じ額を数える。
 - 未追跡ファイル: 2,000件と200 MiBの上限と、退避の順を旧版と同じにする。
+- 設定の出力の受け取り: FIFO(名前つきパイプ)でgitの出力を受ける。旧版は、#596から普通のパイプで受ける(差は下の「S3I-B」の「gitの出力の受け方」)。待つのは `select` だけで行い、終わりを1度読んだらもう読まない(#589)。
+  - macOSでは、FIFOを `read` の中で待つと、書き手が閉じても止まったままになることがある(実機で再現した)。原因は、`read` が待つ直前にカーネルがロックを一度手放し、その間に閉じた知らせが失われることだと、公開ソースから推測する。
+  - `poll` は使わない。macOSの `poll` は、FIFOの書き手が閉じたことを知らせない。
+  - 期限は足していない。gitが終わらなければ、旧版と同じく待つ。
 - 後始末: 失敗か TERM・INT・HUP で終わるときは、作った記録と所属の印を、旧版と同じ順で消す。
 - 書き込みの故障: gitが書くか後で読む中間のファイルは、旧版と同じパスに書き、失敗も合わせる。
 - 子の環境: 呼出元が旧版の変数と同じ名前を export していたとき、`take` の経路の338個は、起動の地点ごとに旧版と同じ値を渡す(2026-11-12 14:24の決定)。`take` で再現しない名前は無い。
@@ -2554,6 +2558,11 @@ APIは [native/README.md](../native/README.md#implement-guardのgitを呼ばな�
   - 終了値254と `fork:` の文は、旧版を測った固定期待4件と合わせてある。
   - `wait_for` の文のプロセス番号は、旧版では待った子、Rustでは直前に作った子である。最初のgitで失敗したとき、Rustはこの文を出さない。
 - 実行ごとに変わる値(2026-11-11 22:31・22:35、2026-11-12 06:58): 記録と印の名前の6文字・プロセス番号・時刻は、値を伏せるか、形と範囲を確かめて比べる。
+- FIFOの終わりの待ち方(#589): #596より前の旧版は、macOSのFIFOを開く所と読む所でまれに止まった。Rustは、この形では止まらないようにした。
+- gitの出力の受け方(#596): 旧版は普通のパイプ、RustはFIFOで受ける。違うのは次の3つだけで、どれも結果(終了値・記録・標準出力)は同じである。
+  - gitのfd 1に見えるパイプの名前と、名前で開いたときに付く `O_LARGEFILE`。比較器は、fd 1のこの2つだけをそろえる。
+  - 作業用の一時ファイルかFIFOを作れないときのstderrの文。旧版はbashの文、Rustは `mkfifo: cannot create fifo …` を出す。どちらも、そのコマンドが今まで止まっていた所で、同じ終了値で止まる。
+  - 置き場に書けず、片付けもできないときに、作業用のフォルダに残る `config-stream-<番号>-<pid>` の種類(旧版は普通のファイル、RustはFIFO)。旧版のファイルに入るのは大きさの数字だけで、設定の中身は入らない。
 - 記録の権限の欄: 旧版は権限000を `0` と書く。Rustも同じに書く(差ではない)。読む側の扱いは #543 で決める。
 - 連想配列の並びは、機械の文字の符号で変わる。Linux aarch64は符号なしで、x86_64とMacは符号つきである。変わるのはASCIIでない名前の位置だけで、Rustはその機械の符号に従う。bash 5.2.21で両方を測り(aarch64はCPUの模擬で流した)、両方を固定期待にした。
 
@@ -4196,6 +4205,7 @@ R4Nに限る管理担当の判断(2026-11-27)は、次の3つである。
 - 上の表で「再現しない」とした環境変数。旧版の子のPythonだけに効く場合も含む。
 - 旧版の配置が壊れている場合の、旧版との一致(Rustの結果は個別の期待で確かめる)。
 - 旧版が子を起動している途中に届くSIGINT(上の2026-12-27の判断)。
+- SIGINTを2回送る5件で、2回目の時点によって標準エラーの形だけが変わった回(2026-12-28の管理担当の決定。#597)。上限まで測り直す。条件は[testing.md](testing.md#信号と時間切れの件の比べ方r4n)にある。
 
 #### R4NのCIの形
 

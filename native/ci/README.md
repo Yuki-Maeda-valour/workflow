@@ -505,7 +505,7 @@ JSON の重複キーも拒否します。新しい CI も同じ形式で追加�
 - 各 job は checkout の直後に `check_workflow.py` を呼びます。
 - 旧版との比較を行う工程は、その検査の後、比較の前に `actions/setup-python` で Python 3.10.11 を用意します。指定は `python-version` だけとし、キャッシュは追加しません。
 - `run` は `native/ci/` のスクリプト 1 本を呼ぶだけです。ビルド設定は書きません。
-  - 例外は、段階 0b(#443)の配布の確かめの 1 行 `python3 -B scripts/check_dist_launch.py --root .` だけです。配布 commit の浅い clone で、配った入口を起動します。`native/` の外に置くのは、0b で `native/`(ソース入力)を変えないためです。字面が少しでも違えば拒みます。
+  - 例外は 2 行だけです。1 つ目は、段階 0b(#443)の配布の確かめの 1 行 `python3 -B scripts/check_dist_launch.py --root .` です。配布 commit の浅い clone で、配った入口を起動します。`native/` の外に置くのは、0b で `native/`(ソース入力)を変えないためです。2 つ目は `python3 -B scripts/test_loop_permission_shell.py` で、許可の判定の読み方を、その機械の `bash` と比べます。どちらも、字面が少しでも違えば拒みます。
 - Mac の 2 種類の実行確認が成功するまで、配布用 tar を作りません。
 
 外部 Action は 2026-11-08 に `gh api` でタグを解決しました。
@@ -625,7 +625,8 @@ python3 -B native/ci/implement_guard_mutations.py         # Rust のソースへ
 - `implement-guard-take`: `build`のtarを受け取り、2本の`implement_guard_contract`が同じバイト列かを`cmp`で確かめてから、1本目で比較します。範囲はLinuxが`full`、Macが`mac`です。
   - Linuxでは`--require-strace`を付けます。`strace`(プロセスの起動を記録する道具)が使えなければ失敗にします。
 - `implement-guard-take-universal`: 署名と2種類のCPUを確かめてから、範囲`signed`(3件)で流します。Linuxの名前を渡すと失敗します。
-- どの範囲でも、始めに比較器の自己検査(`test_implement_guard_take.py`。50件)を流します。失敗か0件なら不合格です。
+- どの範囲でも、始めに比較器の自己検査(`test_implement_guard_take.py`。54件)を流します。失敗か0件なら不合格です。
+- `hang_report.py`は、`take`が時間切れになったときなどに、どこで止まったかの記録を不合格の文に足します(#589)。合否は決めません。
 - 観測器`implement_guard_take_observer.py`は、gitとcpの起動を記録する小さなCのプログラムを作ります。記録した後に、本物のgitかcpを動かします。信号の比較では、起動の直前で止める役も持ちます。
 - 上限は、ジョブが`implement-guard-take`60分・`implement-guard-take-universal`20分です。比較1回は3000秒(`build.py`の`IMPLEMENT_GUARD_TAKE_TIMEOUT`)で、ジョブの60分より先に効きます。
   - 根拠は、手元の基準の容器(Linux x86_64・範囲`full`)の実測984〜1,161秒です(2026-12-25)。3000秒は、長いほうの約2.6倍です。

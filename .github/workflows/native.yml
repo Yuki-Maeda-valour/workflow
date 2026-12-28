@@ -3,13 +3,32 @@
   "on": {
     "workflow_dispatch": {}
   },
+  "concurrency": {
+    "group": "${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}",
+    "cancel-in-progress": "${{ github.event_name == 'pull_request' }}"
+  },
   "permissions": {
     "contents": "read"
   },
   "jobs": {
-    "mac-probe": {
-      "runs-on": "macos-15-intel",
-      "timeout-minutes": 25,
+    "build": {
+      "strategy": {
+        "fail-fast": false,
+        "matrix": {
+          "include": [
+            {
+              "platform": "linux-x86_64",
+              "runner": "ubuntu-24.04"
+            },
+            {
+              "platform": "linux-arm64",
+              "runner": "ubuntu-24.04-arm"
+            }
+          ]
+        }
+      },
+      "runs-on": "${{ matrix.runner }}",
+      "timeout-minutes": 120,
       "steps": [
         {
           "name": "ソース SHA を取得",
@@ -21,14 +40,194 @@
           }
         },
         {
-          "name": "用意",
-          "if": "${{ !cancelled() }}",
-          "run": "set -uo pipefail\nexport PYTHONDONTWRITEBYTECODE=1 HOMEBREW_NO_AUTO_UPDATE=1 TMPDIR=\"$RUNNER_TEMP\"\nW=\"$RUNNER_TEMP/fifo\"; mkdir -p \"$W\"\nS=plugins/dev-workflow/skills/do-task/scripts/implement-guard.sh\nsw_vers; uname -v; sysctl -n hw.ncpu; /bin/bash --version | head -1; mkdir -p \"$W/bin\"; cc -O2 -Wall -o \"$W/bin/git\" probe/fake_git.c; mkdir -p \"$W/fast\"; cc -O2 -Wall -o \"$W/fast/git\" probe/fast_git.c; mkdir \"$W/b53\"; cp probe/b53/* \"$W/b53/\"; chmod +x \"$W/b53/bash\"; DYLD_LIBRARY_PATH=\"$W/b53\" \"$W/b53/bash\" --version | head -1; cp probe/cand3.sh \"$W/cand.sh\"; shasum -a 256 \"$S\" \"$W/cand.sh\""
+          "name": "比較用の Python 3.10.11 を用意",
+          "uses": "actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0",
+          "with": {
+            "python-version": "3.10.11"
+          }
         },
         {
-          "name": "本物の git と bash 5.3",
-          "if": "${{ !cancelled() }}",
-          "run": "set -uo pipefail\nexport PYTHONDONTWRITEBYTECODE=1 HOMEBREW_NO_AUTO_UPDATE=1 TMPDIR=\"$RUNNER_TEMP\"\nW=\"$RUNNER_TEMP/fifo\"; mkdir -p \"$W\"\nS=plugins/dev-workflow/skills/do-task/scripts/implement-guard.sh\nrun() { LABEL=\"$1\" DYLD_LIBRARY_PATH=\"$W/b53\" python3 -B probe/watch.py \"$2\" \"$3\" \"$4\" \"$5\" & }\nrun 元-5.3-本物 \"$S\" 1260 1 \"$W/b53/bash\"; run 案A3-5.3-本物 \"$W/cand.sh\" 1260 3 \"$W/b53/bash\"; wait"
+          "name": "Rust と比較用の依存を用意",
+          "run": "python3 -B native/ci/build.py prepare --platform '${{ matrix.platform }}'"
+        },
+        {
+          "name": "検査と 2 回のビルド",
+          "run": "python3 -B native/ci/build.py build --platform '${{ matrix.platform }}'"
+        },
+        {
+          "name": "tar を保存",
+          "uses": "actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02",
+          "with": {
+            "name": "native-build-${{ matrix.platform }}",
+            "path": "${{ runner.temp }}/native-ci/${{ matrix.platform }}.tar",
+            "if-no-files-found": "error",
+            "retention-days": 7
+          }
+        }
+      ]
+    },
+    "implement-guard": {
+      "needs": "build",
+      "strategy": {
+        "fail-fast": false,
+        "matrix": {
+          "include": [
+            {
+              "platform": "linux-x86_64",
+              "runner": "ubuntu-24.04"
+            },
+            {
+              "platform": "linux-arm64",
+              "runner": "ubuntu-24.04-arm"
+            }
+          ]
+        }
+      },
+      "runs-on": "${{ matrix.runner }}",
+      "timeout-minutes": 45,
+      "steps": [
+        {
+          "name": "ソース SHA を取得",
+          "uses": "actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+          "with": {
+            "repository": "${{ github.event.pull_request.head.repo.full_name || github.repository }}",
+            "ref": "${{ github.event.pull_request.head.sha || github.sha }}",
+            "persist-credentials": false
+          }
+        },
+        {
+          "name": "比較用の Python 3.10.11 を用意",
+          "uses": "actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0",
+          "with": {
+            "python-version": "3.10.11"
+          }
+        },
+        {
+          "name": "Rust と比較用の依存を用意",
+          "run": "python3 -B native/ci/build.py prepare --platform '${{ matrix.platform }}'"
+        },
+        {
+          "name": "tar を取得",
+          "uses": "actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093",
+          "with": {
+            "name": "native-build-${{ matrix.platform }}",
+            "path": "${{ runner.temp }}/native-ci/downloads",
+            "merge-multiple": true
+          }
+        },
+        {
+          "name": "1 本目の implement_guard_contract で S3I-A の比較",
+          "run": "python3 -B native/ci/build.py implement-guard --platform '${{ matrix.platform }}'"
+        }
+      ]
+    },
+    "implement-guard-take": {
+      "needs": "build",
+      "strategy": {
+        "fail-fast": false,
+        "matrix": {
+          "include": [
+            {
+              "platform": "linux-x86_64",
+              "runner": "ubuntu-24.04"
+            },
+            {
+              "platform": "linux-arm64",
+              "runner": "ubuntu-24.04-arm"
+            }
+          ]
+        }
+      },
+      "runs-on": "${{ matrix.runner }}",
+      "timeout-minutes": 60,
+      "steps": [
+        {
+          "name": "ソース SHA を取得",
+          "uses": "actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+          "with": {
+            "repository": "${{ github.event.pull_request.head.repo.full_name || github.repository }}",
+            "ref": "${{ github.event.pull_request.head.sha || github.sha }}",
+            "persist-credentials": false
+          }
+        },
+        {
+          "name": "比較用の Python 3.10.11 を用意",
+          "uses": "actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0",
+          "with": {
+            "python-version": "3.10.11"
+          }
+        },
+        {
+          "name": "Rust と比較用の依存を用意",
+          "run": "python3 -B native/ci/build.py prepare --platform '${{ matrix.platform }}'"
+        },
+        {
+          "name": "tar を取得",
+          "uses": "actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093",
+          "with": {
+            "name": "native-build-${{ matrix.platform }}",
+            "path": "${{ runner.temp }}/native-ci/downloads",
+            "merge-multiple": true
+          }
+        },
+        {
+          "name": "1 本目の implement_guard_contract で S3I-B の take の比較",
+          "run": "python3 -B native/ci/build.py implement-guard-take --platform '${{ matrix.platform }}'"
+        }
+      ]
+    },
+    "implement-guard-compare": {
+      "needs": "build",
+      "strategy": {
+        "fail-fast": false,
+        "matrix": {
+          "include": [
+            {
+              "platform": "linux-x86_64",
+              "runner": "ubuntu-24.04"
+            },
+            {
+              "platform": "linux-arm64",
+              "runner": "ubuntu-24.04-arm"
+            }
+          ]
+        }
+      },
+      "runs-on": "${{ matrix.runner }}",
+      "timeout-minutes": 60,
+      "steps": [
+        {
+          "name": "ソース SHA を取得",
+          "uses": "actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+          "with": {
+            "repository": "${{ github.event.pull_request.head.repo.full_name || github.repository }}",
+            "ref": "${{ github.event.pull_request.head.sha || github.sha }}",
+            "persist-credentials": false
+          }
+        },
+        {
+          "name": "比較用の Python 3.10.11 を用意",
+          "uses": "actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0",
+          "with": {
+            "python-version": "3.10.11"
+          }
+        },
+        {
+          "name": "Rust と比較用の依存を用意",
+          "run": "python3 -B native/ci/build.py prepare --platform '${{ matrix.platform }}'"
+        },
+        {
+          "name": "tar を取得",
+          "uses": "actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093",
+          "with": {
+            "name": "native-build-${{ matrix.platform }}",
+            "path": "${{ runner.temp }}/native-ci/downloads",
+            "merge-multiple": true
+          }
+        },
+        {
+          "name": "1 本目の implement_guard_contract で S3I-C の config-check と compare の比較",
+          "run": "python3 -B native/ci/build.py implement-guard-compare --platform '${{ matrix.platform }}'"
         }
       ]
     }

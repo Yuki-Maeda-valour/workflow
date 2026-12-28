@@ -1670,26 +1670,26 @@ bounded_effective_origins() { # 実効 origin も候補解析と同じ総量上�
   return "$rc"
 }
 bounded_config_stdout() { # $1=保存先 $2=正確な byte 上限 $3=selector|isolated|effective 残り=git config 引数
-  # `ulimit -f` は環境により 512/1024 byte block で、byte 上限に使えない。
-  # fifo から、1 回の dd で 64KiB のブロックを最大「残り ÷ 64KiB」個(残りが 64KiB 未満なら残りを 1 個)読む。
-  # 上限に達したら超過検知 1 byte を読む。主出力は上限を越えない。
+  # git の出力は普通のパイプで受ける。名前つきパイプ(FIFO)は使わない(macOS では、開く所と読む所で止まることがある)。
+  # 読む側はパイプの右のサブシェルなので、大きさは一時のファイル(fifo)で返す。git の終了値も一時のファイルで返す
+  # (PIPESTATUS は、利用者が同じ名前を export していると読めない)。
   local out="$1" limit="$2" mode="$3" fifo probe writer writer_rc=0 rc=0 before after chunk bs count
   BOUNDED_SIZE=""
   shift 3
   fifo="$WORK/config-stream-$CONFIG_PARSE_SEQ-$$"; probe="$fifo-over"
-  rm -f -- "$fifo" "$probe"; mkfifo "$fifo" || return 125
+  rm -f -- "$fifo" "$probe" "$fifo-rc"; : >"$fifo" || return 125
   : >"$out" || { rm -f -- "$fifo"; return 125; }
-  if [ "$mode" = selector ]; then
-    ( selector_git_raw "$@" >"$fifo" 2>/dev/null ) &
+  if { if [ "$mode" = selector ]; then
+    ( selector_git_raw "$@" ) </dev/null 2>/dev/null
   elif [ "$mode" = isolated ]; then
-    ( isolated_config_git "$@" >"$fifo" 2>/dev/null ) &
+    ( isolated_config_git "$@" ) </dev/null 2>/dev/null
   else
-    ( git "${GIT_PRE[@]}" -C "$TOP" "$@" >"$fifo" 2>/dev/null ) &
-  fi
-  writer=$!
-  # FIFO を一度だけ開いた FD で続けて読む。dd ごとに開き直すと、短い出力では writer が先に閉じて
-  # 次の open が待ち続ける。
-  exec 6<"$fifo" || { kill "$writer" 2>/dev/null || :; wait "$writer" 2>/dev/null || :; rm -f -- "$fifo" "$probe"; return 125; }
+    ( git "${GIT_PRE[@]}" -C "$TOP" "$@" ) </dev/null 2>/dev/null
+  fi; printf '%s\n' "$?" 2>/dev/null >"$fifo-rc"; } | {
+  # `ulimit -f` は環境により 512/1024 byte block で、byte 上限に使えない。
+  # 1 回の dd で 64KiB のブロックを最大「残り ÷ 64KiB」個(残りが 64KiB 未満なら残りを 1 個)読む。
+  # 上限に達したら超過検知 1 byte を読む。主出力は上限を越えない。
+  # 上の local の名前と値は git の子の環境に出る(同じ名前を export した利用者のとき)。名前を変えない・足さない・消さない。
   # `iflag=fullblock` / `status=none` は GNU 固有なので使わない。dd は短い read も 1 ブロックと数えるので、
   # 1 回の dd が写すのは bs × count(残り以下)を越えない。実際に増えた byte 数で繰り返すと、pipe の短い read
   # でも主出力は limit を越えない。1 回の dd で何度も読むので、read が短い pipe(Mac では 1 回が約 4KiB)でも
@@ -1701,18 +1701,18 @@ bounded_config_stdout() { # $1=保存先 $2=正確な byte 上限 $3=selector|is
     [ "$before" -lt "$limit" ] || { BOUNDED_SIZE="$before"; break; }
     chunk=$((limit - before))
     if [ "$chunk" -ge 65536 ]; then bs=65536; count=$((chunk / 65536)); else bs="$chunk"; count=1; fi
-    dd bs="$bs" count="$count" <&6 >>"$out" 2>/dev/null || { rc=125; break; }
+    dd bs="$bs" count="$count" >>"$out" 2>/dev/null || { rc=125; break; }
     after="$(stat_size "$out" 2>/dev/null)" || { rc=125; break; }
     [ "$after" -le "$limit" ] || { rc=125; break; }
     [ "$after" -gt "$before" ] || { BOUNDED_SIZE="$after"; break; }
     before="$after"
   done
-  if [ "$rc" -eq 0 ]; then dd bs=1 count=1 <&6 >"$probe" 2>/dev/null || rc=125; fi
-  exec 6<&-
-  if wait "$writer"; then writer_rc=0; else writer_rc=$?; fi
-  if [ "$rc" -eq 0 ]; then rc="$writer_rc"; fi
+  if [ "$rc" -eq 0 ]; then dd bs=1 count=1 >"$probe" 2>/dev/null || rc=125; fi
+  printf '%s\n' "$BOUNDED_SIZE" >"$fifo" || rc=125; exit "$rc"
+  }; then rc=0; else rc=$?; fi; read -r BOUNDED_SIZE <"$fifo" || { BOUNDED_SIZE=""; rc=125; }
+  { read -r writer_rc <"$fifo-rc"; } 2>/dev/null || writer_rc=125; if [ "$rc" -eq 0 ]; then rc="$writer_rc"; fi
   if [ "$rc" -eq 0 ] && [ -s "$probe" ]; then rc=125; fi
-  rm -f -- "$fifo" "$probe"
+  exec 6<&-; rm -f -- "$fifo" "$probe" "$fifo-rc"
   return "$rc"
 }
 parse_candidate_includes() { # $1=通常ファイル $2=経路上の symlink 数。値は NUL のまま読み、Git stderr を出さない

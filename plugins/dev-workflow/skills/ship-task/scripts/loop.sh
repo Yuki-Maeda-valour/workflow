@@ -1526,7 +1526,7 @@ cleanup_iteration() {
       # ふだんは nap(PATH の sleep)で待つ。失敗したときだけ Python の待ちで代える(PATH の sleep が壊れた環境でも
       # KILL まで進めるため。hooks の節の内部の失敗の確かめがこの経路を通る)。command -p sleep は bash が覚えた
       # 場所を先に使い、PATH=/usr/bin:/bin sleep は sleep がその 2 つに無い環境で毎回失敗するので使わない。
-      nap 0.1 || "$PY_ABS" -c 'import time; time.sleep(.1)' || break
+      nap 0.1 || "$PY_ABS" -I -B -c 'import time; time.sleep(.1)' || break
       waited=$((waited + 1))
     done
     if [ "$control_rc" -ne 3 ]; then
@@ -2031,7 +2031,7 @@ prove_host() {
   rep "" "## ホスト CLI の実 hook の確認(--prove-host)" "" "- 実体: $HOST_EXEC(sha256 $HOST_SHA・$HOST_KIND)" "- 起動の形: $HOST_SHAPE" "- 確認の記録: $dir"
   verify_environment || die 20 environment "実 hook の確認の直前に環境が変わった"
   host_same --hash || die 20 host-proof "実 hook の確認の直前に、ホスト CLI の実体が控えた時と違う"
-  nonce="$("$PY_ABS" -c 'import secrets; print(secrets.token_hex(32))')"
+  nonce="$("$PY_ABS" -I -B -c 'import secrets; print(secrets.token_hex(32))')"
   # raw stdout は匿名pipeだけを通す。縮約済みのinit/resultだけを保存する。
   # sanitizerとsupervisorをloopの別々の子プロセスにし、親終了時の回収を維持する。
   coproc H46_SANITIZER {
@@ -2919,7 +2919,7 @@ source=$ITER_SOURCE
   # OLDPWD も外す(直前の cd で worktree の外を指す。イテレーションの中の `cd -` の行き先にさせない)
   # H32: 自動メモリは、イテレーションで起動する CLI だけで無効にする。親の値や利用者の設定・既存メモリは変更しない。
   SUPERVISOR_RESULT="$RUN_DIR/iter-$ITER_SEQ.supervisor.json"
-  SUPERVISOR_NONCE="$("$PY_ABS" -c 'import secrets; print(secrets.token_hex(32))')"
+  SUPERVISOR_NONCE="$("$PY_ABS" -I -B -c 'import secrets; print(secrets.token_hex(32))')"
   SUPERVISOR_RC=97
   verify_environment || die 20 environment "監督プロセスの起動直前に環境が変わった"
   (
@@ -3221,7 +3221,7 @@ STATE_BASE="${XDG_STATE_HOME:-${HOME:?HOME が無い}/.local/state}/dev-workflow
 LOOP_STARTUP_PY="$ORIGINAL_PLUGIN_ROOT/skills/ship-task/scripts/loop-startup.py"
 EARLY_STARTUP="$("$PY_ABS" -B "$LOOP_STARTUP_PY" --repo "$REPO" --state-base "$STATE_BASE")" \
   || die 20 startup-state "環境を読む前の起動先確認に失敗した。保存状態の stop-mark.md・inflight を含め、人が設定・中断記録・残ったプロセスを確認するまで印を外して再開しない"
-mapfile -t EARLY_MARKERS < <(printf '%s' "$EARLY_STARTUP" | "$PY_ABS" -c '
+mapfile -t EARLY_MARKERS < <(printf '%s' "$EARLY_STARTUP" | "$PY_ABS" -I -B -c '
 import json,sys
 s=json.load(sys.stdin)
 print(s["locked"])
@@ -3299,7 +3299,7 @@ STATE_GIT_UNSAFE=1
 verify_environment || die 20 environment "起動先確認 helper の直前に環境が変わった"
 STARTUP_JSON="$("$PY_ABS" "$LOOP_STARTUP_PY" --repo "$REPO" --state-base "$STATE_BASE")" \
   || die 20 startup-state "Git を使う前の起動先確認に失敗した。保存状態の stop-mark.md・inflight を含め、人が設定・中断記録・残ったプロセスを確認するまで印を外して再開しない"
-mapfile -d '' -t STARTUP_FIELDS < <(printf '%s' "$STARTUP_JSON" | "$PY_ABS" -c '
+mapfile -d '' -t STARTUP_FIELDS < <(printf '%s' "$STARTUP_JSON" | "$PY_ABS" -I -B -c '
 import json,sys
 s=json.load(sys.stdin)
 for k in ("top","repo_admin","common","state_id","state_path","bound","management_sha256"):
@@ -3345,7 +3345,7 @@ if [ "${STARTUP_FIELDS[5]}" = True ]; then
   verify_environment || die 20 environment "中断印の再観察前に環境が変わった"
   STARTUP_LATEST="$("$PY_ABS" "$LOOP_STARTUP_PY" --repo "$REPO" --state-base "$STATE_BASE")" \
     || die 20 startup-state "ロック取得後に起動先の対応を確認できない。保存状態の stop-mark.md・inflight を含め、人が設定・中断記録・残ったプロセスを確認するまで印を外して再開しない"
-  mapfile -d '' -t STARTUP_MARKERS < <(printf '%s' "$STARTUP_LATEST" | "$PY_ABS" -c '
+  mapfile -d '' -t STARTUP_MARKERS < <(printf '%s' "$STARTUP_LATEST" | "$PY_ABS" -I -B -c '
 import json,sys
 s=json.load(sys.stdin)
 for k in ("inflight","stop_mark"):

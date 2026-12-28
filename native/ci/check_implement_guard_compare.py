@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""S3I-C専用比較。旧版 implement-guard.sh(sha256 b958cc12…)の config-check の全部と、compare の hooks と config の
+"""S3I-C専用比較。旧版 implement-guard.sh(sha256 42f34a93…)の config-check の全部と、compare の hooks と config の
 照合(check_hooks_config が戻る所)までを変えずに流し、検査専用入口 implement_guard_contract と比べる。
 
 - 1 つの配置で、旧版と Rust の take を続けて流して記録 O と R を作り、変更を 1 回だけ当て、写さずに 4 通り

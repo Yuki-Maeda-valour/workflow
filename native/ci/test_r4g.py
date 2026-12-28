@@ -1403,6 +1403,232 @@ class Comparator(unittest.TestCase):
             self.assertIsInstance(result, self.m.Difference)
             self.assertEqual((started, notes), (2, []))
 
+    # ---- 5秒の上限(#595): 進まない時計と、旧版だけが上限に当たった回の測り直し
+
+    LIMIT_LINE = 'pending-implementation: time-limit 走査全体の5秒の上限に達しました。\n'.encode()
+    LIMIT_JSON = b'{"complete":false,"issues":[{"code":"time-limit"}]}\n'
+
+    def pending(self, plan, call=None):
+        """`plan`(1回の組ごとの旧版と Rust の結果)を順に返す run_command で、pending の比較を1回流す。
+        戻り値は、結果の組か不合格の例外・起動した引数の並び・観測の記録。"""
+        steps, started = [result for pair in plan for result in pair], []
+
+        def fake_run(argv, **kwargs):
+            started.append(argv)
+            step = steps[len(started) - 1]
+            return step(argv) if callable(step) else step
+        with mock.patch.object(self.m, 'run_command', fake_run), mock.patch.object(self.m, 'FIXTURE', '/rust'), \
+                mock.patch.object(self.m, 'OBSERVATIONS', []) as observations:
+            try:
+                outcome = (call or (lambda: self.m.pending_plain(['scan'], {}, '/')))()
+            except self.m.Difference as error:
+                outcome = error
+            return outcome, started, list(observations)
+
+    def test_pending_reruns_when_only_the_old_version_reaches_the_limit(self):
+        limit, good = self.result(11, self.LIMIT_JSON, self.LIMIT_LINE), self.result(10, b'{"issues":[]}\n', b'x\n')
+        for times in (1, 2, 3):
+            with self.subTest(times=times):
+                outcome, started, notes = self.pending([(limit, good)] * times + [(good, good)])
+                self.assertEqual((outcome[0].returncode, outcome[0].stdout, outcome[1]), (10, good.stdout, good))
+                self.assertEqual((len(started), len(notes)), (2 * (times + 1), times))
+                for index, note in enumerate(notes, 1):
+                    self.assertIn(f'{index} 回目', note)
+                    self.assertIn(self.LIMIT_LINE.decode().strip(), note)
+                    self.assertIn('Rust の終了値 10', note)
+        # 4 回続けば不合格。回数と理由は、不合格の文にも入る。
+        outcome, started, notes = self.pending([(limit, good)] * 4 + [(good, good)])
+        self.assertIsInstance(outcome, self.m.Difference)
+        self.assertEqual((len(started), len(notes)), (8, 3))
+        for word in ('4 回続けて当たった', '1 回目', '2 回目', '3 回目', self.LIMIT_LINE.decode().strip()):
+            self.assertIn(word, str(outcome))
+        self.assertIn('Rust の終了値 10', str(outcome).split(self.m.RERUN_MARK)[0])  # 最後の(4 回目の)回の分
+        # 測り直した後の不一致は、測り直さずに不合格にする。その文にも、回数と理由が入る。
+        outcome, started, _ = self.pending([(limit, good), (good, self.result(10, b'{}\n', b'x\n')), (good, good)])
+        self.assertIsInstance(outcome, self.m.Difference)
+        self.assertEqual(len(started), 4)
+        self.assertIn('終了値または出力が一致しない', str(outcome))
+        self.assertIn(self.LIMIT_LINE.decode().strip(), str(outcome))
+
+    def test_pending_never_reruns_for_the_limit_of_rust_or_other_differences(self):
+        limit, good = self.result(11, self.LIMIT_JSON, self.LIMIT_LINE), self.result(10, b'{"issues":[]}\n', b'x\n')
+        # 終了値が 11 でも、time-limit の行も JSON の code も無い(文字列の検索ではないので、ほかの所にあっても数えない)。
+        others = [self.result(11, out, err) for out, err in (
+            (b'{"issues":[{"code":"root-changed"}]}\n', b'pending-implementation: root-changed x\n'),
+            (b'{"issues":[{"code":"x","message":"time-limit"}]}\n', b'x: pending-implementation: time-limit \n'),
+            (b'{"issues":[{"code":"time-limit"}]', b''), (b'[]\n', b''), (b'{"issues":["time-limit"]}\n', b''))]
+        for label, pair in [('Rust だけ', (good, limit)), ('不一致', (good, self.result(0))),
+                            *((f'旧版 {other.stdout!r}', (other, good)) for other in others)]:
+            with self.subTest(label):
+                outcome, started, notes = self.pending([pair, (good, good)])
+                self.assertIsInstance(outcome, self.m.Difference)
+                self.assertEqual((len(started), notes), (2, []))
+
+    def test_pending_does_not_hide_an_abnormal_end_of_rust_behind_a_rerun(self):
+        limit, good = self.result(11, self.LIMIT_JSON, self.LIMIT_LINE), self.result(10, b'{"issues":[]}\n', b'x\n')
+        for label, bad, message in (('時間切れ', self.result(-9, timeout=True), '時間切れ'),
+                                    ('時間切れの後の決まった終了値', self.result(10, timeout=True), '時間切れ'),
+                                    ('internal-error', self.result(20, err=b'internal-error x\n'), '終了値 20'),
+                                    ('panic', self.result(101, err=b"thread 'main' panicked\n"), '終了値 101'),
+                                    ('SIGSEGV', self.result(-signal.SIGSEGV), '終了値 -11'),
+                                    ('SIGTERM', self.result(-signal.SIGTERM), '終了値 -15')):
+            with self.subTest(label):
+                outcome, started, notes = self.pending([(limit, bad), (good, good)])
+                self.assertIsInstance(outcome, self.m.Difference)
+                self.assertEqual((len(started), notes), (2, []))
+                self.assertIn(f'Rust が異常に終わった({message}', str(outcome))
+                self.assertIn(repr(bad.stderr), str(outcome))
+        # 測り直した後の異常でも、それまでの回数と理由を文に出す。
+        outcome, started, _ = self.pending([(limit, good), (limit, self.result(101)), (good, good)])
+        self.assertEqual(len(started), 4)
+        self.assertIn('終了値 101', str(outcome))
+        self.assertIn('1 回目', str(outcome))
+
+    def test_pending_accepts_a_signal_end_only_where_the_case_allows_it(self):
+        limit, killed = self.result(11, self.LIMIT_JSON, self.LIMIT_LINE), self.result(-signal.SIGTERM)
+        # 信号で終わるのが正しい件は、許す終わり方に足す。その信号のほかは、許さない。
+        endings = self.m.PENDING_ENDINGS | {-signal.SIGTERM}
+        for bad in (None, self.result(-signal.SIGSEGV), self.result(101)):
+            with self.subTest(bad=bad):
+                plan = [(limit, bad or killed), (killed, killed)]
+                call = lambda: self.m.pending_rerun('x', lambda attempt: plan[attempt], endings=endings)  # noqa: E731
+                outcome, _, notes = self.pending([], call)
+                if bad is None:
+                    self.assertEqual((outcome[0].returncode, outcome[1], len(notes)), (-signal.SIGTERM, killed, 1))
+                else:
+                    self.assertIsInstance(outcome, self.m.Difference)
+                    self.assertEqual(notes, [])
+        # 確認点で信号を送る件(pending_injected)は、進まない時計で測り直さず、信号で終わった組をそのまま比べる。
+        outcome, started, notes = self.pending([(killed, killed)], lambda: self.m.pending_injected(
+            ['scan'], {}, '/', spec={'signal_at_clock': {'call': 1, 'signal': signal.SIGTERM}}, trace=False))
+        self.assertEqual((outcome[:2], len(started), notes), ((killed, killed), 2, []))
+
+    def test_pending_never_reruns_when_both_versions_reach_the_limit(self):
+        limit, good = self.result(11, self.LIMIT_JSON, self.LIMIT_LINE), self.result(10, b'{"issues":[]}\n', b'x\n')
+        outcome, started, notes = self.pending([(limit, limit), (good, good)])
+        self.assertEqual((outcome, len(started), notes), ((limit, limit), 2, []))
+        # 上限に当たった所が違えば、測り直さずに不合格にする。
+        other = self.result(11, self.LIMIT_JSON.replace(b'false', b'null'), self.LIMIT_LINE)
+        outcome, started, notes = self.pending([(limit, other), (good, good)])
+        self.assertIsInstance(outcome, self.m.Difference)
+        self.assertEqual((len(started), notes), (2, []))
+
+    def test_pending_reads_the_limit_from_the_json_or_the_stderr_file(self):
+        good = self.result(10, b'{"issues":[]}\n')
+        # 標準エラーが空で、JSON の issues だけに time-limit がある回。
+        outcome, started, notes = self.pending([(self.result(11, self.LIMIT_JSON), good), (good, good)])
+        self.assertEqual((outcome[1], len(started), len(notes)), (good, 4, 1))
+        self.assertIn('標準出力の issues', notes[0])
+        # 標準エラーをファイルへ向けた回は、そのファイルを読む(Rust だけが当たった回は測り直さない)。
+        with tempfile.TemporaryDirectory() as temp:
+            files = [Path(temp) / name for name in ('old.err', 'new.err')]
+
+            def writes(path, text):
+                return lambda argv: path.write_bytes(text) and self.result(11)
+            launches = [{'redirect': {'1': 'closed-pipe', '2': str(path)}} for path in files]
+            for limited, count in ((0, 4), (1, 2)):
+                with self.subTest(limited=limited):
+                    texts = [self.LIMIT_LINE if index == limited else b'x\n' for index in (0, 1)]
+                    _, started, notes = self.pending(
+                        [(writes(files[0], texts[0]), writes(files[1], texts[1])),
+                         (writes(files[0], b'x\n'), writes(files[1], b'x\n'))],
+                        lambda: self.m.pending_runs(['scan'], {}, '/', old_launch=launches[0], new_launch=launches[1]))
+                    self.assertEqual((len(started), len(notes)), (count, count // 2 - 1))
+
+    def test_pending_rerun_also_covers_the_existing_tests_and_strace(self):
+        limit, good = self.result(11, self.LIMIT_JSON, self.LIMIT_LINE), self.result(10, b'{"issues":[]}\n')
+        runs = [limit, good]
+
+        class Original(unittest.TestCase):
+            base, env, last_stderr = Path('/nonexistent-r4g'), {}, b''
+
+            def cli(self, args=None, env=None, cwd=None):
+                result = runs.pop(0)
+                self.last_stderr = result.stderr
+                return result.returncode, json.loads(result.stdout)
+        module = type('M', (), {'subprocess': None, 'HELPER': 'h', 'canonical': staticmethod(
+            lambda value: json.dumps(value, separators=(',', ':')).encode())})
+        paired = self.m.pending_cli_wrapper(Original, module)
+        with mock.patch.object(self.m, 'tree_state', lambda *paths: {}):
+            outcome, started, notes = self.pending([(good, good)], lambda: paired('id').cli(['scan']))
+        self.assertEqual((outcome, len(started), len(notes), runs), ((10, {'issues': []}), 2, 1, []))
+        # strace の記録のファイルの名前は、回ごとに変える。
+        labels = []
+
+        def traced(case, argv, env, cwd, temp, label):
+            labels.append(label)
+            return (limit if label == 'old-0-0' else good), []
+        program = os.fsencode(sys.executable)
+        with mock.patch.object(self.m, 'strace_usable', lambda: True), \
+                mock.patch.object(self.m.PendingObservation, 'traced', traced), \
+                mock.patch.object(self.m, 'native_argv', lambda *a: [sys.executable]), \
+                mock.patch.object(self.m, 'executions', lambda events: [program]), \
+                mock.patch.object(self.m, 'OBSERVATIONS', []):
+            case = self.m.PendingObservation('test_strace_records_no_candidate_opens_and_no_git')
+            case.debug()
+        self.assertEqual(labels[:4], ['old-0-0', 'new-0-0', 'old-0-1', 'new-0-1'])
+        self.assertEqual(len(labels), len(set(labels)))
+
+    def test_injected_runs_use_a_still_clock_unless_one_is_given(self):
+        good = self.result(10)
+        for given, expected in ((None, [0.0]), ([0.0, 6.0], [0.0, 6.0])):
+            with self.subTest(given=given):
+                _, started, _ = self.pending([(good, good)], lambda: self.m.pending_injected(
+                    ['scan'], {}, '/', clock=given, trace=False))
+                old, new = started
+                self.assertEqual(json.loads(old[2])['clock'], expected)
+                self.assertEqual(new[new.index('--r4g-clock') + 1], self.m.clock_text(expected))
+        with mock.patch.object(self.m, 'FIXTURE', '/rust'):
+            old, new = self.m.still_clock_argvs(['scan'], {'open_candidates': 'relative'})
+        self.assertEqual(json.loads(old[2]), {'open_candidates': 'relative', 'clock': [0.0]})
+        self.assertEqual(new[new.index('--r4g-clock') + 1], '0.0')
+        # 時計を指定した回(時間の上限を確かめる回)は、旧版だけが上限に当たっても測り直さない。
+        limit = self.result(11, self.LIMIT_JSON, self.LIMIT_LINE)
+        outcome, started, notes = self.pending([(limit, good), (good, good)], lambda: self.m.pending_injected(
+            ['scan'], {}, '/', clock=[0.0, 6.0], trace=False))
+        self.assertIsInstance(outcome, self.m.Difference)
+        self.assertEqual((len(started), notes), (2, []))
+
+    def test_stopped_clock_reruns_only_when_the_old_version_ends_before_the_stop(self):
+        limit, other = self.result(11, self.LIMIT_JSON, self.LIMIT_LINE), self.result(10)
+        world = type('W', (), {'env': {}, 'base': '/', 'args': staticmethod(lambda: ['scan'])})
+
+        def run(plan):
+            """`plan` は起動ごとの(結果, 止まったか)。戻り値は、結果の組か不合格の例外と、観測の記録と、残った予定の数。"""
+            plan = list(plan)
+            with mock.patch.object(self.m, 'stopped_clock_run', lambda *a: plan.pop(0)), \
+                    mock.patch.object(self.m, 'FIXTURE', '/rust'), \
+                    mock.patch.object(self.m, 'OBSERVATIONS', []) as notes:
+                try:
+                    outcome = self.m.pending_rerun('x', lambda _: self.m.stopped_clock_pair('{}', world),
+                                                   self.m.stopped_too_late)
+                except self.m.Difference as error:
+                    outcome = error
+                return outcome, len(notes), len(plan)
+        stopped, early = (limit, True), (limit, False)
+        self.assertEqual(run([stopped, stopped]), ((limit, limit), 0, 0))
+        outcome, notes, left = run([early, early, early, stopped, stopped])
+        self.assertEqual((outcome[1], len(outcome[0].reruns), notes, left), (limit, 3, 3, 0))
+        for label, plan, notes in (('4 回続く', [early] * 5, 3), ('旧版がほかの理由で終わる', [(other, False), stopped], 0),
+                                   ('Rust だけが止まる前に終わる', [stopped, early, stopped, stopped], 0)):
+            with self.subTest(label):
+                outcome, noted, left = run(plan)
+                self.assertIsInstance(outcome, self.m.Difference)
+                self.assertEqual((noted, left > 0), (notes, True))
+        # 止めた後に、旧版だけが上限に当たった組は、測り直さずにそのまま比べる(Rust の上限が効かない不具合を隠さない)。
+        outcome, notes, _ = run([stopped, (other, True), stopped, stopped])
+        self.assertEqual((outcome, notes), ((limit, other), 0))
+
+    def test_failed_suites_show_the_reruns(self):
+        class Broken(unittest.TestCase):
+            def test_broken(self):
+                self.fail()
+        with mock.patch.object(self.m, 'OBSERVATIONS', ['ほか', self.m.RERUN_MARK + 'x: 1 回目']), \
+                mock.patch.object(sys, 'stderr', io.StringIO()), self.assertRaises(AssertionError) as caught:
+            self.m.run_suite(unittest.defaultTestLoader.loadTestsFromTestCase(Broken))
+        self.assertIn('x: 1 回目', str(caught.exception))
+        self.assertNotIn('ほか', str(caught.exception))
+
     def test_deadline_rewrites_must_be_python_literals(self):
         original = self.m.IG_SCRIPT.read_text(encoding='utf-8')
         with tempfile.TemporaryDirectory() as temp:

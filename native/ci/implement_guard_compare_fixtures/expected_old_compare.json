@@ -67,36 +67,6 @@
   },
   {
    "errno": 5,
-   "fault": "mkfifo が失敗する",
-   "layout": "include も下のリポジトリも無い",
-   "old": "nth:mkfifo",
-   "outcome": {
-    "rc": 33,
-    "stderr": "mkfifo: cannot create fifo '<base>/state/dev-workflow/guard-<id>/.work-<name>/config-stream-0-<pid>': Input/output error\n",
-    "stdout": "RESULT=incomparable\nREASON=config-changed\nGIT_SKIPPED=no\nCHANGE=config\t<base>/repo/.gitmodules\n",
-    "work": 0
-   },
-   "point": "fail:mkfifo",
-   "scenario": "same",
-   "sub": "config-check"
-  },
-  {
-   "errno": 5,
-   "fault": "mkfifo が失敗する",
-   "layout": "include も下のリポジトリも無い",
-   "old": "nth:mkfifo",
-   "outcome": {
-    "rc": 33,
-    "stderr": "mkfifo: cannot create fifo '<base>/state/dev-workflow/guard-<id>/.work-<name>/config-stream-0-<pid>': Input/output error\n",
-    "stdout": "RESULT=incomparable\nWORKTREE_CHANGED=unknown\nGITMETA_CHANGED=yes\nREASON=config-changed\nGIT_SKIPPED=no\nCHANGE=config\t<base>/repo/.gitmodules\n",
-    "work": 0
-   },
-   "point": "fail:mkfifo",
-   "scenario": "same",
-   "sub": "compare"
-  },
-  {
-   "errno": 5,
    "fault": "候補の stat が失敗する",
    "layout": "include も下のリポジトリも無い",
    "old": "nth:stat-identity:candidate",
