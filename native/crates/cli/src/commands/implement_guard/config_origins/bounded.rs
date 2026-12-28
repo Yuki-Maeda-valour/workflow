@@ -10,7 +10,6 @@
 //!   間に受けたら、すぐ罠を動かす。
 //! - `$out` と `-over` はディスクに書く。通常の経路では書き手へ信号を送らない。
 use super::super::git::{Form, Launch, Out};
-use super::super::paths;
 use super::super::shell::Flow;
 use super::super::sites;
 use super::super::take::{GIT_PRE, Take, argv, fault};
@@ -355,7 +354,7 @@ impl Take<'_> {
             rc = writer_rc;
             self.set("rc", rc.to_string());
         }
-        if rc == 0 && paths::size_of(&probe).is_ok_and(|s| s > 0) {
+        if rc == 0 && self.has_bytes(&probe) {
             rc = 125;
             self.set("rc", "125");
         }

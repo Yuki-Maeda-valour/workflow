@@ -1,0 +1,12 @@
+--- a/native/crates/cli/src/commands/implement_guard/compare.rs
++++ b/native/crates/cli/src/commands/implement_guard/compare.rs
+@@ -110,6 +110,9 @@
+     pub fn compare_elements(&mut self, meta: &Meta) -> Flow<Exit> {
+         self.retake_elements()?;
+         for (name, label, class, site) in ELEMENTS {
++            if name == "6-contexts.txt" {
++                continue;
++            }
+             self.compare_bytes(name, label, class, site)?;
+         }
+         self.compare_manifest()?;

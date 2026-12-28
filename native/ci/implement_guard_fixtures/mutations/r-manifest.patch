@@ -1,0 +1,19 @@
+--- a/native/crates/cli/src/commands/implement_guard/compare.rs
++++ b/native/crates/cli/src/commands/implement_guard/compare.rs
+@@ -296,7 +296,6 @@
+         for (f, _) in nul_entries(&data) {
+             let pf = manifest_field(&f);
+             let Some(held) = old.get(&pf) else {
+-                self.report_untracked("untracked-added", &pf);
+                 continue;
+             };
+             seen.insert(pf.clone());
+@@ -306,7 +305,7 @@
+                 mode: self.g.row_mode.clone(),
+                 val: self.g.row_val.clone(),
+             };
+-            if now != *held {
++            if false && now != *held {
+                 self.report_untracked("untracked-changed", &pf);
+                 self.add_base(&f, held)?;
+             }

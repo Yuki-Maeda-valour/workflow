@@ -191,7 +191,7 @@ impl Drop for TakeWorld {
     }
 }
 
-fn git_in(cwd: &std::path::Path, args: &[&str], check: bool) {
+pub(super) fn git_in(cwd: &std::path::Path, args: &[&str], check: bool) {
     let done = std::process::Command::new("git")
         .args(args)
         .current_dir(cwd)
@@ -793,6 +793,7 @@ fn bounded_child() {
     let runner = super::git::Runner::new(&context.startup, context.path.as_deref());
     let vars = super::vars::Vars::new(&imported, false);
     let mut take = super::take::Take {
+        function_line: 0,
         shell: &mut shell,
         context: &context,
         runner,
@@ -1094,6 +1095,7 @@ fn selector_child() {
     let runner = super::git::Runner::new(&context.startup, context.path.as_deref());
     let vars = super::vars::Vars::new(&imported, false);
     let mut take = super::take::Take {
+        function_line: 0,
         shell: &mut shell,
         context: &context,
         runner,

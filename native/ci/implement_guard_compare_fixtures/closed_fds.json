@@ -65,9 +65,9 @@
     "work_left": 0
    },
    "rust": {
-    "code": 99,
-    "stderr": "ERROR [s3i-c-boundary] compare の取り直しと判定は S3I-C2 で移す\n",
-    "stdout": "",
+    "code": 0,
+    "stderr": "",
+    "stdout": "RESULT=normal\nWORKTREE_CHANGED=no\nGITMETA_CHANGED=no\n",
     "work_left": 0
    }
   },
@@ -79,7 +79,7 @@
     "work_left": 0
    },
    "rust": {
-    "code": 99,
+    "code": 0,
     "stderr": "",
     "stdout": "",
     "work_left": 0
@@ -93,8 +93,8 @@
     "work_left": 0
    },
    "rust": {
-    "code": 99,
-    "stderr": "ERROR [s3i-c-boundary] compare の取り直しと判定は S3I-C2 で移す\n",
+    "code": 0,
+    "stderr": "",
     "stdout": "",
     "work_left": 0
    }
@@ -107,9 +107,121 @@
     "work_left": 0
    },
    "rust": {
-    "code": 99,
+    "code": 0,
+    "stderr": "",
+    "stdout": "RESULT=normal\nWORKTREE_CHANGED=no\nGITMETA_CHANGED=no\n",
+    "work_left": 0
+   }
+  },
+  "compare 変化あり: fd 0 を閉じた": {
+   "old": {
+    "code": 31,
+    "stderr": "NOTE: 引き継ぎ(--run-rc=1 で、作業ツリーか git メタに変化がある)\n",
+    "stdout": "RESULT=takeover\nWORKTREE_CHANGED=yes\nGITMETA_CHANGED=no\nCHANGE=untracked-changed\tu1.txt\nBASE=<base>/state/dev-workflow/<guard>/files/u1.txt\tok\n",
+    "work_left": 0
+   },
+   "rust": {
+    "code": 31,
+    "stderr": "NOTE: 引き継ぎ(--run-rc=1 で、作業ツリーか git メタに変化がある)\n",
+    "stdout": "RESULT=takeover\nWORKTREE_CHANGED=yes\nGITMETA_CHANGED=no\nCHANGE=untracked-changed\tu1.txt\nBASE=<base>/state/dev-workflow/<guard>/files/u1.txt\tok\n",
+    "work_left": 0
+   }
+  },
+  "compare 変化あり: fd 0,1,2 を閉じた": {
+   "old": {
+    "code": 1,
     "stderr": "",
     "stdout": "",
+    "work_left": 0
+   },
+   "rust": {
+    "code": 31,
+    "stderr": "",
+    "stdout": "",
+    "work_left": 0
+   }
+  },
+  "compare 変化あり: fd 1 を閉じた": {
+   "old": {
+    "code": 20,
+    "stderr": "implement-guard.sh: line 2915: printf: write error: Bad file descriptor\nERROR [internal] 予期しない失敗(終了コード 1・行 2915)\n",
+    "stdout": "",
+    "work_left": 0
+   },
+   "rust": {
+    "code": 31,
+    "stderr": "NOTE: 引き継ぎ(--run-rc=1 で、作業ツリーか git メタに変化がある)\n",
+    "stdout": "",
+    "work_left": 0
+   }
+  },
+  "compare 変化あり: fd 2 を閉じた": {
+   "old": {
+    "code": 1,
+    "stderr": "",
+    "stdout": "RESULT=takeover\nWORKTREE_CHANGED=yes\nGITMETA_CHANGED=no\nCHANGE=untracked-changed\tu1.txt\nBASE=<base>/state/dev-workflow/<guard>/files/u1.txt\tok\n",
+    "work_left": 0
+   },
+   "rust": {
+    "code": 31,
+    "stderr": "",
+    "stdout": "RESULT=takeover\nWORKTREE_CHANGED=yes\nGITMETA_CHANGED=no\nCHANGE=untracked-changed\tu1.txt\nBASE=<base>/state/dev-workflow/<guard>/files/u1.txt\tok\n",
+    "work_left": 0
+   }
+  },
+  "compare 変化なし(--run-rc 1): fd 0 を閉じた": {
+   "old": {
+    "code": 32,
+    "stderr": "NOTE: 縮退(--run-rc=1 で、作業ツリーにも git メタにも変化が無い)\n",
+    "stdout": "RESULT=fallback\nWORKTREE_CHANGED=no\nGITMETA_CHANGED=no\n",
+    "work_left": 0
+   },
+   "rust": {
+    "code": 32,
+    "stderr": "NOTE: 縮退(--run-rc=1 で、作業ツリーにも git メタにも変化が無い)\n",
+    "stdout": "RESULT=fallback\nWORKTREE_CHANGED=no\nGITMETA_CHANGED=no\n",
+    "work_left": 0
+   }
+  },
+  "compare 変化なし(--run-rc 1): fd 0,1,2 を閉じた": {
+   "old": {
+    "code": 1,
+    "stderr": "",
+    "stdout": "",
+    "work_left": 0
+   },
+   "rust": {
+    "code": 32,
+    "stderr": "",
+    "stdout": "",
+    "work_left": 0
+   }
+  },
+  "compare 変化なし(--run-rc 1): fd 1 を閉じた": {
+   "old": {
+    "code": 20,
+    "stderr": "implement-guard.sh: line 2915: printf: write error: Bad file descriptor\nERROR [internal] 予期しない失敗(終了コード 1・行 2915)\n",
+    "stdout": "",
+    "work_left": 0
+   },
+   "rust": {
+    "code": 32,
+    "stderr": "NOTE: 縮退(--run-rc=1 で、作業ツリーにも git メタにも変化が無い)\n",
+    "stdout": "",
+    "work_left": 0
+   }
+  },
+  "compare 変化なし(--run-rc 1): fd 2 を閉じた": {
+   "old": {
+    "code": 1,
+    "stderr": "",
+    "stdout": "RESULT=fallback\nWORKTREE_CHANGED=no\nGITMETA_CHANGED=no\n",
+    "work_left": 0
+   },
+   "rust": {
+    "code": 32,
+    "stderr": "",
+    "stdout": "RESULT=fallback\nWORKTREE_CHANGED=no\nGITMETA_CHANGED=no\n",
     "work_left": 0
    }
   },

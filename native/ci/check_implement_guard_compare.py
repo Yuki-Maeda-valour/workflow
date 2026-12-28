@@ -1,28 +1,34 @@
 #!/usr/bin/env python3
-"""S3I-C専用比較。旧版 implement-guard.sh(sha256 b958cc12…)の config-check の全部と、compare の hooks と config の
-照合(check_hooks_config が戻る所)までを変えずに流し、検査専用入口 implement_guard_contract と比べる。
+"""S3I-C・S3I-C2 の専用比較。旧版 implement-guard.sh(sha256 b958cc12…)の config-check と compare の全部を変えずに
+流し、検査専用入口 implement_guard_contract と比べる。
 
 - 1 つの配置で、旧版と Rust の take を続けて流して記録 O と R を作り、変更を 1 回だけ当て、写さずに 4 通り
-  (旧版と Rust の記録 × 旧版と Rust の読み手)を 2 つのサブコマンドで読む(写すとフォルダの番号が変わり、
-  それだけで config-changed になるため)。
+  (旧版と Rust の記録 × 旧版と Rust の読み手)を読む(写すとフォルダの番号が変わり、それだけで config-changed になる)。
 - 毎回比べるもの: 終了値・stdout・stderr・git の列(順・回数・argv・環境の集合・cwd・fd・信号・umask)・記録の
   バイト(`.work-*` が残らないことを含む)・元のリポジトリと HOME の前後。Rust は cp を起動しない。
-- compare で Rust が境界の印(終了値 99)を返したら、旧版の「境界まで」と比べる。境界は、旧版が元のリポジトリへ
-  最初の git を起動する所。観測器がそこで旧版を止め、それまでの stderr と git の列を読んでから、最後まで流して
-  REASON を読む。Rust が違いを見落としたとき(旧版の REASON が照合の失敗)は不合格。
+- compare は元のリポジトリの objects を足しうる(使い捨ての index の write-tree)。読むたびに元の集合へ戻し、旧版と
+  Rust が足した名前の集合が同じことを確かめる。
+- 旧版の結果には短い名前を付け(verdict)、件の狙いと、固定した一覧(verdicts.json)の両方と照らす。変更が
+  当たらなかった件を合格にしないため。群 L〜P の件は、狙いの名前を必ず持つ。
+- 比較の前提の外は、設定ファイルが実行の途中で /proc/self の下のような特別なファイルへ差し替わった形だけ(群
+  「O 特別なファイル」。下のリポジトリの作業ファイルが同じリンクに替わった形も含む)。Rust の結果(33)を固定し、旧版の結果は
+  記録に出す。
+- Rust が終了値 99(消した境界の印)を返したら、どの件でも不合格。実行物とソースに印の文字が無いことも見る。
 - 旧版が GIT_SKIPPED=yes を出した件は、群 G として全部数える(git 0 回。Linux では strace で Rust の execve が
   最初の 1 回だけ)。件数は、比較器の中の固定と照らす。
 - 部品(起動器・観測器・配置・正規化・群ごとの後始末)は、S3I-B の比較器(check_implement_guard_take.py)の物を使う。
-- 範囲: full(Linux。全部の群)・mac(群 J)・signed(署名後の実行物。群 J の名前つきの 5 件と、記録を読む 2 件)。
+- 範囲: full(Linux。全部の群)・mac(群 J)・signed(署名後の実行物。群 J の名前つきの件と、記録を読む 2 件)。
 """
 import argparse
 import dataclasses
+import functools
 import hashlib
 import importlib.util
 import json
 import os
 from pathlib import Path
 import re
+import resource
 import shutil
 import signal
 import stat
@@ -30,6 +36,7 @@ import subprocess
 import sys
 import threading
 import time
+import types
 import unicodedata
 import unittest
 from concurrent.futures import ThreadPoolExecutor
@@ -53,14 +60,14 @@ Mismatch = T.Mismatch
 OLD = T.OLD
 LINUX = T.LINUX
 SYSTEM = T.SYSTEM
-BOUNDARY = 99
-BOUNDARY_LINE = 'ERROR [s3i-c-boundary] compare の取り直しと判定は S3I-C2 で移す\n'.encode()
+RETIRED_CODE = 99           # 消した境界の印の終了値。Rust が返したら、どの件でも不合格
+RETIRED_MARK = b's3i-c-boundary'
 SUBS = ('config-check', 'compare')
-JOBS = 4                    # 同時に流す件の数(CI の機械の CPU の数)
+JOBS = max(4, min(12, os.cpu_count() or 4))     # 同時に流す件の数(CI の機械の CPU は 4 個)
 REQUIRE_STRACE = False
 OLD_READER = False          # 開発用: Rust の読み手の代わりに旧版を使う(比較器だけを固めるとき。終了値 3)
 
-# 照合の失敗の REASON。旧版がこのどれかで止まったのに Rust が 99 なら、Rust が違いを見落とした。
+# 取り直しの前の照合の失敗の REASON。
 CHECK_REASONS = ('hooks-changed', 'config-changed', 'config-origin-missing', 'manifest-digest', 'snapshot-digest',
                  'state-missing')
 
@@ -81,19 +88,12 @@ class Read:
     run: object                 # T.Run
     launches: list              # 比べる形にした git の列
     copies: int                 # cp の起動の数
-    border: object = None       # Border(旧版を境界で止めたとき)
     text: tuple = ()            # 比べる形にした (stdout, stderr)
+    records: list = dataclasses.field(default_factory=list)     # 観測器の git の記録(比べる形にする前)
 
     @property
     def result(self):
         return self.run.result
-
-
-@dataclasses.dataclass
-class Border:
-    """旧版が元のリポジトリへ最初の git を起動した時点の stderr と、それまでの git の数。"""
-    stderr: bytes
-    before: int
 
 
 class Watch:
@@ -155,10 +155,10 @@ def isolated(record):
     return b'/.work-' in OBS.env_map(record).get(b'GIT_DIR', b'')
 
 
-def reader_argv(sub, world, record):
+def reader_argv(sub, world, record, run_rc='0'):
     argv = [sub, '--cwd', str(world.cwd), '--state', record.state, '--manifest-sha256', record.man,
             '--snapshot-sha256', record.snap]
-    return argv + (['--run-rc', '0'] if sub == 'compare' else [])
+    return argv + (['--run-rc', run_rc] if sub == 'compare' else [])
 
 
 def take(world, watch, legacy, env):
@@ -183,49 +183,14 @@ def reseal(record):
     record.snap = A.snapshot_digest(record.state)
 
 
-def read_once(world, watch, record, legacy, sub, env, *, stop=None, during=None, stop_at=(), **kw):
-    """記録 record を 1 回読む。stop(番号)を渡すと、その番号の git の起動で止めて境界までを控えてから放す。"""
-    border_box = []
-
-    def hold(process):
-        if during is not None:
-            during(process)
-        if stop is None:
-            return
-        deadline = time.monotonic() + 100
-        try:
-            while watch.git.stopped(stop) is None:
-                if process.poll() is not None:
-                    return
-                if time.monotonic() > deadline:
-                    raise Mismatch(f'旧版が {stop} 番目の git に届かない')
-                time.sleep(0.003)
-            # 止まった git は前景の子で、旧版の bash はその終わりを待っている。stderr は書き終わっている。
-            border_box.append(Border((world.base / 'out-old-2').read_bytes(), stop - 1))
-        finally:
-            watch.git.release(stop)
-    if stop is not None:
-        kw['stderr'] = 'file'
-        stop_at = (*stop_at, stop)
-    run = T.run_take(world, legacy, watch, env_entries=env, argv=reader_argv(sub, world, record), during=hold,
-                     stop_at=stop_at, **kw)
+def read_once(world, watch, record, legacy, sub, env, *, run_rc='0', **kw):
+    """記録 record を 1 回、最後まで読む。"""
+    run = T.run_take(world, legacy, watch, env_entries=env, argv=reader_argv(sub, world, record, run_rc), **kw)
     run.state = record.state
     records = watch.records()
-    border = border_box[0] if border_box else None
-    kept = records[:border.before] if border else records
-    if border:
-        # 境界の起動が元のリポジトリへの最初の git で、その前は全部、隔離した置き場への git であること
-        at = next((r for r in records if r['seq'] == stop), None)
-        if at is None or isolated(at) or not all(isolated(r) for r in kept):
-            raise Mismatch(f'旧版の {stop} 番目の git が、元のリポジトリへの最初の git でない: '
-                           f'{[(r["argv"][-3:], isolated(r)) for r in records[:stop]]}')
-        result = dataclasses.replace(run.result, stderr=border.stderr)
-        border.stderr = scrub(A.normalize(result, True).stderr, record)
-    launches, _ = T.normalize_launches([mask_record(r) for r in kept], run, world)
+    launches, _ = T.normalize_launches([mask_record(r) for r in records], run, world)
     out, err = T.text_of(run.result, run)
-    read = Read(run, launches, len(watch.copies()), border, (mask_work(out), mask_work(err)))
-    read.records = records
-    return read
+    return Read(run, launches, len(watch.copies()), (mask_work(out), mask_work(err)), records)
 
 
 def scrub(data, record):
@@ -238,19 +203,69 @@ def fields_of(result):
     return dict(line.split(b'=', 1) for line in result.stdout.splitlines() if b'=' in line)
 
 
+WORKTREE_CLASSES = ('tracked-diff', 'status', 'submodule', 'untracked-added', 'untracked-changed', 'untracked-removed')
+GITMETA_CLASSES = ('head', 'index-tree', 'branch', 'refs', 'stash', 'hooks', 'config')
+RESULT_CODES = {'normal': 0, 'takeover': 31, 'fallback': 32}
+PASSED = '照合は同じ'          # 件の狙い: 照合を通って取り直しへ進んだ(その先の結果は verdicts.json の固定が見る)
+
+
+def judged(result, worktree, gitmeta, changes, bases):
+    return (f'{result} 作業ツリー={worktree} git メタ={gitmeta} 変化=[{" ".join(changes)}]'
+            + (f' 退避=[{" ".join(bases)}]' if bases else ''))
+
+
+def named(*changes, base=(), run_rc='1', gitmeta=None):
+    """件の狙いの名前。変化の分類の並びと退避の値の並びから、旧版の決定表どおりに作る。"""
+    assert set(changes) <= {*WORKTREE_CLASSES, *GITMETA_CLASSES}, changes
+    worktree = 'yes' if set(changes) & set(WORKTREE_CLASSES) else 'no'
+    gitmeta = gitmeta or ('yes' if set(changes) & set(GITMETA_CLASSES) else 'no')
+    result = 'normal' if not run_rc.strip('0') else 'takeover' if 'yes' in (worktree, gitmeta) else 'fallback'
+    return judged(result, worktree, gitmeta, changes, base)
+
+
+def failed(reason):
+    """取り直しの失敗の件の狙いの名前。"""
+    return f'retake-failed/no: {reason or "(理由なし)"}'
+
+
+def retake_reason(stderr):
+    """`ERROR [retake-failed]` の行の理由。パスと git の文(版で変わる)は外す。行が 1 つでなければ失敗にする。"""
+    found = re.findall(rb'^ERROR \[retake-failed\] (.*)$', stderr, re.M)
+    if len(found) != 1:
+        raise Mismatch(f'retake-failed の行が {len(found)} 個: {readable(stderr)}')
+    text = found[0].decode('utf-8', 'backslashreplace')
+    head = '5 要素を取り直せない: '
+    return (text[len(head):] if text.startswith(head) else text).split(': ')[0] or '(理由なし)'
+
+
 def verdict(read, sub):
-    """旧版の結果の短い名前: same・<REASON>/<GIT_SKIPPED>・border(照合は同じ)・rc <数>。"""
+    """旧版の結果の短い名前: same・<REASON>/<GIT_SKIPPED>・retake-failed/<GIT_SKIPPED>: <理由>・判定(RESULT・2 つの
+    yes/no・CHANGE の分類の列・BASE の値の列)・rc <数>。"""
     result = read.result
     fields = fields_of(result)
     if sub == 'config-check' and result.code == 0 and result.stdout == b'CONFIG=same\nGIT_SKIPPED=no\n':
         return 'same'
     reason = fields.get(b'REASON', b'').decode()
-    if sub == 'compare' and reason not in CHECK_REASONS and b'RESULT' in fields:
-        real = [r for r in read.records if not isolated(r)]
-        return 'border' if real else ('border0' if reason == 'retake-failed' else f'{reason}/git 0 回')
     if result.code == 33 and reason:
-        return f'{reason}/{fields.get(b"GIT_SKIPPED", b"-").decode()}'
+        name = f'{reason}/{fields.get(b"GIT_SKIPPED", b"-").decode()}'
+        return f'{name}: {retake_reason(result.stderr)}' if reason == 'retake-failed' else name
+    word = fields.get(b'RESULT', b'').decode()
+    if sub == 'compare' and RESULT_CODES.get(word) == result.code and not reason:
+        lines = result.stdout.split(b'\n')
+        changes = [line[len(b'CHANGE='):].split(b'\t')[0].decode() for line in lines if line.startswith(b'CHANGE=')]
+        bases = [line.rsplit(b'\t', 1)[-1].decode() for line in lines if line.startswith(b'BASE=')]
+        return judged(word, fields.get(b'WORKTREE_CHANGED', b'-').decode(), fields.get(b'GITMETA_CHANGED', b'-').decode(),
+                      changes, bases)
     return f'rc {result.code}'
+
+
+def passed(name):
+    """照合を通って取り直しへ進んだ結果の名前か。"""
+    return name.split(' ')[0] in RESULT_CODES or name.startswith('retake-failed/')
+
+
+def expected_name(want, name):
+    return want is None or name == want or want == PASSED and passed(name)
 
 
 # ---- ケース ----
@@ -260,7 +275,7 @@ class Case:
     group: str
     label: str
     build: object                   # Path → World
-    want: tuple                     # 旧版の結果の名前(config-check, compare)。None は決めない
+    want: tuple                     # 旧版の結果の名前(config-check, compare)。None は決めない。rcs が複数なら compare は同じ数の組
     change: object = None           # World → None(2 つの take の後に 1 回だけ当てる)
     edit: object = None             # (記録のフォルダ, World) → None(O と R の両方へ同じ書き換えを当てる)
     env: dict = dataclasses.field(default_factory=dict)      # take と読み手の両方に渡す変数
@@ -269,10 +284,33 @@ class Case:
     read_drop: tuple = ()
     subs: tuple = SUBS
     kw: dict = dataclasses.field(default_factory=dict)        # 読み手の起動(stdout・stderr・preexec・wrapper)
-    border_text: bytes = b''        # border0 の件で、境界の後に出る文(ERROR [retake-failed] の行より前)
+    rcs: tuple = ('0',)             # compare の --run-rc(同じ記録を、この数だけ続けて読む)
+    midway: object = None           # Midway(読みの途中の変更)
+    grows: bool = False             # 旧版の compare が objects を足す件(足さなければ不合格)
     fake_git: str = ''
     seal: bool = True               # 記録を書き換えた後に、2 つのダイジェストを合わせ直す
-    old_reason: str = ''            # 旧版の compare を最後まで流したときの REASON(境界の後の、狙った止まり方)
+
+
+@dataclasses.dataclass
+class Site:
+    """止める git の決め方: 隔離した置き場への git か元のリポジトリへの git の中で、words を全部引数に持つ nth 番目。"""
+    words: tuple
+    nth: int = 0
+    isolated: bool = False
+
+    def matches(self, record):
+        return isolated(record) == self.isolated and set(self.words) <= set(record['argv'])
+
+
+@dataclasses.dataclass
+class Midway:
+    """読みの途中で配置を変え、読み終わったら元へ戻す(戻さないと、次の読みが前の段の照合で止まる)。at は止める git:
+    'first'(元のリポジトリへの最初の git)か 'last'(その前の、最後の隔離した git)か Site。apply が signal の番号なら、配置を
+    変えずに、止めた git へその信号を送る。"""
+    at: object
+    apply: object                   # World → None か、信号の番号
+    undo: object = None             # World → None
+    shows_pid: bool = False         # 止めた git の番号のパスが CHANGE=config の行に出る件(その番号だけを伏せる)
 
 
 @dataclasses.dataclass
@@ -285,6 +323,7 @@ class Outcome:
     not_run: list = dataclasses.field(default_factory=list)
     seconds: float = 0.0
     verdicts: list = dataclasses.field(default_factory=list)
+    notes: list = dataclasses.field(default_factory=list)       # 比較の前提の外の件の、旧版と Rust の結果の記録
 
     def add(self, other):
         self.reads += other.reads
@@ -294,6 +333,7 @@ class Outcome:
             self.skipped[sub] += other.skipped[sub]
         self.failures += other.failures
         self.not_run += other.not_run
+        self.notes += other.notes
         self.verdicts += other.verdicts
 
 
@@ -334,7 +374,7 @@ def surroundings(world, records):
     repo, objects = repository(world)
     trees = {}
     for record in records:
-        trees[record.side] = T.record_tree(record.state, False)
+        trees[record.side] = T.record_tree(record.state, False, unreadable=b'<unreadable>')
         mark = T.mark_path(record.state)
         trees[record.side + '-mark'] = Path(mark).read_bytes() if os.path.lexists(mark) else None
     places = sorted(os.listdir(os.path.dirname(records[0].state)))
@@ -342,14 +382,26 @@ def surroundings(world, records):
 
 
 def check_surroundings(before, after, who, objects=True):
+    """読み手が変えた物が無いこと。objects が偽(compare)なら、足した objects の集合を返す(減らすのは不合格)。"""
     for name, value in before[0].items():
         if after[0][name] != value:
             now = after[0][name]
             keys = sorted((k for k in set(value) | set(now) if value.get(k) != now.get(k)), key=repr)[:5] \
                 if isinstance(value, dict) else [value, now]
             raise Mismatch(f'{who}が{name}を変えた: {A.clip(repr(keys))}')
-    if objects and before[1] != after[1]:
+    if before[1] - after[1] or objects and before[1] != after[1]:
         raise Mismatch(f'{who}が objects を変えた')
+    return after[1] - before[1]
+
+
+def restore_objects(world, added):
+    """読み手が足した objects を消し、読む前の集合へ戻す(次の読み手も同じ所から始める)。"""
+    for key, _ in sorted(added, reverse=True):          # 中の物が先
+        path = world.base / key
+        if path.is_dir() and not path.is_symlink():
+            path.rmdir()
+        else:
+            path.unlink()
 
 
 def compare_launches(old, new, problems):
@@ -372,71 +424,26 @@ def compare_launches(old, new, problems):
                 problems.append(f'git {index + 1} 回目 {a["argv"][-2:]} の {key}: 旧版 {a[key]} / Rust {b[key]}')
 
 
-def without_boundary(stderr):
-    """境界の印の 1 行(最後の行)を除いた stderr。"""
-    if not stderr.endswith(BOUNDARY_LINE) or stderr.count(BOUNDARY_LINE) != 1:
-        raise Mismatch(f'境界の印の行が最後に 1 つだけ無い: {stderr[-300:]!r}')
-    return stderr[:-len(BOUNDARY_LINE)]
+# 認める差(2026-12-28 の管理担当の決定): 設定ファイルが /proc/self/mem へのリンクの件だけ、Rust の stderr が、旧版の stderr の
+# 後ろに決まった 1 行を足した物であること。旧版では開いた bash が exec で入れ替わって空に読め、Rust では読めない(Rust は
+# 読めない物として扱い、判定を緩めない)。終了値・stdout・git の列は、ほかの件と同じく旧版と直接比べる。
+SELF_MEM = ('O 読めない作業ファイル', 'config が /proc/self/mem へのリンクに変わる(認める差: stderr の 1 行)')
+EXTRA_STDERR = {SELF_MEM: b'sha256sum: -: Input/output error\n'}
+# 同じ差し替えでも、CHANGE の行に git 自身の番号のパスが出る時点。番号を伏せて、判定も出力も旧版と直接比べる
+SELF_PID = ('O 読めない作業ファイル', 'config が /proc/self/mem へのリンクに変わり、CHANGE の行に git の番号が出る')
 
 
-def judge_boundary(old, new, border_text, problems):
-    """compare で Rust が 99 のとき。旧版が照合を通ったこと(6 つの REASON のどれでもない)と、境界までの stderr と
-    git の列が同じことを確かめる。"""
-    if new.result.stdout:
-        problems.append(f'境界で止まった Rust が stdout に書いた: {new.result.stdout!r}')
-    fields = fields_of(old.result)
-    reason = fields.get(b'REASON', b'').decode()
-    if reason in CHECK_REASONS:
-        problems.append(f'旧版は {reason} で止まったのに、Rust が境界の印を返した(違いの見落とし)')
-        return
-    if b'RESULT' not in fields:
-        problems.append(f'旧版が RESULT を出さずに終わったのに({old.result.code})、Rust が境界の印を返した: '
-                        f'{old.result.stderr[:200]!r}')
-        return
-    if old.border is not None:
-        want = old.border.stderr
-    else:
-        real = [r for r in old.records if not isolated(r)]
-        if real or reason != 'retake-failed':
-            problems.append(f'Rust の 99 が正しいと言えない(旧版の REASON {reason!r}・元のリポジトリへの git '
-                            f'{len(real)} 回・止まった所 無し)')
-            return
-        lines = old.text[1].splitlines(keepends=True)
-        if not lines or not lines[-1].startswith(b'ERROR [retake-failed] '):
-            problems.append(f'旧版の最後の行が retake-failed でない: {old.text[1][-300:]!r}')
-            return
-        want = b''.join(lines[:-1])
-        if not want.endswith(border_text):
-            problems.append(f'境界の後の文が固定期待と違う: {want!r}')
-            return
-        want = want[:len(want) - len(border_text)]
-    got = without_boundary(new.text[1])
-    if got != want:
-        problems.append(f'境界までの stderr: 旧版 {want!r} / Rust {got!r}')
-    compare_launches(old.launches, new.launches, problems)
-
-
-def judge_old_reason(old, want, problems):
-    """境界の後も流した旧版の REASON が、件の狙いのとおりであること(境界までの比べだけでは分からない)。"""
-    reason = fields_of(old.result).get(b'REASON', b'').decode()
-    if reason != want:
-        problems.append(f'旧版の REASON が狙いと違う(狙い {want} / 今 {reason!r})')
-
-
-def judge_pair(old, new, sub, case, problems):
-    """同じ記録を同じ引数で読んだ旧版と Rust。"""
+def judge_pair(old, new, sub, problems, extra=b''):
+    """同じ記録を同じ引数で読んだ旧版と Rust。extra は、Rust の stderr の後ろにちょうど 1 回出るはずの行(EXTRA_STDERR)。"""
     if new.copies and not OLD_READER:
         problems.append(f'Rust が cp を {new.copies} 回起動した')
-    if sub == 'compare' and new.result.code == BOUNDARY:
-        judge_boundary(old, new, case.border_text, problems)
-        return
-    if new.result.code == BOUNDARY:
-        problems.append('config-check が境界の印を返した')
+    if new.result.code == RETIRED_CODE:
+        problems.append(f'{sub} が、消した境界の印の終了値 {RETIRED_CODE} を返した')
     if old.result.code != new.result.code:
         problems.append(f'終了値: 旧版 {old.result.code} / Rust {new.result.code}')
-    for name, a, b in zip(('stdout', 'stderr'), old.text, new.text):
+    for name, a, b in zip(('stdout', 'stderr'), (old.text[0], old.text[1] + extra), new.text):
         if a != b:
-            problems.append(f'{name}: 旧版 {A.clip(a)} / Rust {A.clip(b)}')
+            problems.append(f'{name}: 旧版{"と認める 1 行" if extra and name == "stderr" else ""} {A.clip(a)} / Rust {A.clip(b)}')
     compare_launches(old.launches, new.launches, problems)
 
 
@@ -469,14 +476,96 @@ def trace_reader(world, record, sub, env, expected, trace):
         raise Mismatch(f'strace の下の Rust の結果が違う: {result.code} {result.stderr[:200]!r}')
 
 
-def read_pair(world, watch, record, sub, env, case):
-    """Rust を先に読み、99 なら旧版を境界で止める番号を決めてから旧版を読む。(旧版, Rust)。"""
-    new = read_once(world, watch, record, OLD_READER, sub, env, **case.kw)
-    stop = None
-    if sub == 'compare' and new.result.code == BOUNDARY:
-        stop = len(new.records) + 1
-    old = read_once(world, watch, record, True, sub, env, stop=stop, **case.kw)
-    return old, new
+def stop_number(world, watch, record, sub, env, at):
+    """途中で止める git の番号(旧版の、止めない 1 回の読みで決める)。"""
+    records = read_once(world, watch, record, True, sub, env).records
+    if isinstance(at, Site):
+        found = [r['seq'] for r in records if at.matches(r)]
+        if not -len(found) <= at.nth < len(found):
+            raise Mismatch(f'途中で止める git が無い: {at}({len(found)} 個)')
+        return found[at.nth]
+    first = next((r['seq'] for r in records if not isolated(r)), None)
+    if first is None or first == 1:
+        raise Mismatch('途中で止める git が無い')
+    return first if at == 'first' else first - 1
+
+
+def midway_during(watch, number, change):
+    """number 番目の git が止まったら change(その git の pid)を呼び、続きへ進める。止まった git は解放を待っているので、
+    pid はまだ回収されていない。"""
+    def during(process):
+        deadline = time.monotonic() + 100
+        try:
+            while (pid := watch.git.stopped(number)) is None:
+                if process.poll() is not None or time.monotonic() > deadline:
+                    raise Mismatch(f'{number} 番目の git に届かない')
+                time.sleep(0.003)
+            change(pid)
+        finally:
+            watch.git.release(number)
+    return during
+
+
+def mask_notice(stderr, pid):
+    """bash が信号で終わった子を知らせる行の番号のうち、信号を送った git の pid と等しい物だけを伏せる(幅は 5 桁にそろえて
+    出る)。ほかの番号はそのまま残るので、比べる所で不一致になる。"""
+    return re.sub(rb'^(\S+: line \d+: )%5d (?=\S)' % pid, rb'\1<pid> ', stderr, flags=re.M)
+
+
+def mask_shown(stdout, pid):
+    """/proc/self を git 自身が解いた CHANGE の行の番号のうち、止めた git の pid と等しい物だけを伏せる。ちょうど 1 行に
+    無ければ失敗にする(ほかの番号のときも、伏せずに失敗にする)。"""
+    line = b'CHANGE=config\t/proc/%d/mem' % pid
+    rows = stdout.split(b'\n')
+    if rows.count(line) != 1:
+        raise Mismatch(f'止めた git の番号 {pid} の CHANGE の行が 1 つでない: {readable(stdout)}')
+    return b'\n'.join(b'CHANGE=config\t/proc/<pid>/mem' if row == line else row for row in rows)
+
+
+def read_midway(world, watch, record, legacy, sub, env, midway, number, **kw):
+    """number 番目の git を止めて、配置を変えるか信号を送り、最後まで読んでから元へ戻す。"""
+    changed, killed = [], []
+
+    def change(pid):
+        if isinstance(midway.apply, int):
+            os.kill(pid, midway.apply)
+            killed.append(pid)
+            return
+        changed.append(True)
+        midway.apply(world)
+    try:
+        read = read_once(world, watch, record, legacy, sub, env, stop_at=(number,), during=midway_during(watch, number, change), **kw)
+    finally:
+        if changed:
+            midway.undo(world)
+    stopped = next((r for r in read.records if r['seq'] == number), None)
+    hit = stopped is not None and (midway.at.matches(stopped) if isinstance(midway.at, Site) else
+                                   isolated(stopped) == (midway.at == 'last'))
+    if not hit or killed and killed != [stopped['pid']]:
+        raise Mismatch(f'{number} 番目の git が、狙った所でない')
+    if killed:
+        read.text = (read.text[0], mask_notice(read.text[1], killed[0]))
+    if midway.shows_pid:
+        read.text = (mask_shown(read.text[0], stopped['pid']), read.text[1])
+    return read
+
+
+def read_pair(world, watch, records, record, sub, env, before, problems, *, grows=False, run_rc='0', read=read_once,
+              extra=b''):
+    """Rust、旧版の順に同じ記録を読む。読むたびに、変えてはならない物が前(before)と同じことを確かめ、足した objects を
+    消す。(旧版, Rust)。"""
+    out, added = {}, {}
+    for legacy in (False, True):
+        who = f'{"旧版" if legacy else "Rust"}の {sub}(記録 {record.side})'
+        out[legacy] = read(world, watch, record, legacy or OLD_READER, sub, env, run_rc=run_rc)
+        added[legacy] = check_surroundings(before, surroundings(world, records), who, objects=sub == 'config-check')
+        restore_objects(world, added[legacy])
+    if added[True] != added[False]:
+        problems.append(f'足した objects: 旧版だけ {sorted(added[True] - added[False])} / Rust だけ {sorted(added[False] - added[True])}')
+    if grows and not added[True]:
+        problems.append('旧版が objects を足さない(ステージの後の write-tree を見ていない)')
+    judge_pair(out[True], out[False], sub, problems, extra)
+    return out[True], out[False]
 
 
 def prepare(case, base, watch):
@@ -501,48 +590,57 @@ def prepare(case, base, watch):
     return world, records, T.side_env(world, {**case.env, **case.read_env}, case.drop + case.read_drop)
 
 
+def steps_of(case):
+    """読む順の (サブコマンド, --run-rc, 狙いの名前)。"""
+    out = []
+    if 'config-check' in case.subs:
+        out.append(('config-check', '0', case.want[0]))
+    if 'compare' in case.subs:
+        wants = case.want[1] if isinstance(case.want[1], tuple) else (case.want[1],) * len(case.rcs)
+        if len(wants) != len(case.rcs):
+            raise AssertionError(f'{case.label}: 狙いの数と --run-rc の数が違う')
+        out += [('compare', run_rc, want) for run_rc, want in zip(case.rcs, wants)]
+    return out
+
+
 def run_quad(case, base, watch, outcome):
     if case.fake_git:
         watch = Watch(base / 'watch', case.fake_git)
     world, records, env = prepare(case, base, watch)
-    before = surroundings(world, records)
     problems = []
-    names = []
-    for index, sub in enumerate(SUBS):
-        if sub not in case.subs:
-            names.append(None)
-            continue
+    names = [] if 'config-check' in case.subs else [None]
+    read = functools.partial(read_once, **case.kw)
+    if case.midway is not None:
+        read = functools.partial(read_midway, midway=case.midway, **case.kw,
+                                 number=stop_number(world, watch, records[0], case.subs[0], env, case.midway.at))
+    before = surroundings(world, records)
+    for sub, run_rc, want in steps_of(case):
+        label = sub if len(case.rcs) == 1 else f'{sub} --run-rc {run_rc}'
         reads = {}
         for record in records:
-            old, new = read_pair(world, watch, record, sub, env, case)
-            reads[record.side, True], reads[record.side, False] = old, new
-            # 旧版の compare は、境界の後の write-tree で objects を足しうる(ほかは変えない)
-            after = surroundings(world, records)
-            check_surroundings(before, after, f'{sub}(記録 {record.side})', objects=sub == 'config-check')
-            before = after
             found = []
-            judge_pair(old, new, sub, case, found)
-            if sub == 'compare' and case.old_reason:
-                judge_old_reason(old, case.old_reason, found)
-            problems += [f'{sub}(記録 {record.side}): {p}' for p in found]
+            old, new = read_pair(world, watch, records, record, sub, env, before, found, grows=case.grows, run_rc=run_rc, read=read,
+                                 extra=EXTRA_STDERR.get((case.group, case.label), b''))
+            reads[record.side, True], reads[record.side, False] = old, new
+            problems += [f'{label}(記録 {record.side}): {p}' for p in found]
             outcome.reads += 1
             if fields_of(old.result).get(b'GIT_SKIPPED') == b'yes':
                 outcome.skipped[sub] += 1
-                for who, read in (('旧版', old), ('Rust', new)):
-                    if read.records:
-                        problems.append(f'{sub}(記録 {record.side}): GIT_SKIPPED=yes なのに{who}が git を '
-                                        f'{len(read.records)} 回起動した')
-        found = []
-        judge_records(reads, sub, found)
-        problems += found
+                for who, one in (('旧版', old), ('Rust', new)):
+                    if one.records:
+                        problems.append(f'{label}(記録 {record.side}): GIT_SKIPPED=yes なのに{who}が git を '
+                                        f'{len(one.records)} 回起動した')
+        judge_records(reads, sub, problems)
         name = verdict(reads['O', True], sub)
         names.append(name)
-        if case.want[index] is not None and name != case.want[index]:
-            problems.append(f'{sub}: 旧版の結果が狙いと違う(狙い {case.want[index]} / 今 {name}): '
+        if not expected_name(want, name):
+            problems.append(f'{label}: 旧版の結果が狙いと違う(狙い {want} / 今 {name}): '
                             f'{reads["O", True].result.stderr[-200:]!r}')
         if name.endswith('/yes') and not case.kw and T.strace_works() and not OLD_READER:
             trace_reader(world, records[1], sub, env, reads['R', False], base / 'trace')
             outcome.traced += 1
+    if 'compare' not in case.subs:
+        names.append(None)
     outcome.verdicts.append((case.group, case.label, tuple(names)))
     if problems:
         raise Mismatch('; '.join(problems[:10]))
@@ -763,7 +861,7 @@ def git_version():
 
 # ---- 群 ----
 
-SAME = ('same', 'border')
+SAME = ('same', PASSED)
 CONFIG = ('config-changed/yes', 'config-changed/yes')
 HOOKS = ('same', 'hooks-changed/yes')
 ONLY_CONFIG = ('same', 'config-changed/yes')
@@ -872,9 +970,9 @@ def group_plan():
     switch = run_git('symbolic-ref', 'HEAD', 'refs/heads/big')
     add('onbranch の枝へ移る(小さい include 先)', switch, layout_onbranch(1024))
     add('onbranch の枝へ移る(1 MiB の include 先。元のリポジトリへの git の途中で予算が尽きる)', switch,
-        layout_onbranch(1 << 20), old_reason='retake-failed')
+        layout_onbranch(1 << 20), want=('same', failed('設定本文の読取予算を超える')))
     add('onbranch の枝へ移る(13 MiB の include 先。最初の git の前に予算が尽きる)', switch,
-        layout_onbranch(13 << 20), want=('same', 'border0'))
+        layout_onbranch(13 << 20), want=('same', failed('設定本文の読取予算を超える')))
     return cases
 
 
@@ -1274,6 +1372,990 @@ def group_record():
     return cases
 
 
+# ---- 群 L〜P(取り直しから後。S3I-C2 #579) ----
+#
+# どの件も compare だけを、変化の有無が RESULT に出る --run-rc 1 で流し、旧版の結果の名前(named・failed)を狙いに持つ。
+
+def compare_adder(cases, group):
+    def add(label, want, change=None, build=T.layout_clean, rcs=('1',), **kw):
+        cases.append(Case(group, label, build, (None, want), change=change, subs=('compare',), rcs=rcs, **kw))
+    return add
+
+
+def object_path(world, oid, cwd='repo'):
+    """oid の、まとめていない objects のファイル。"""
+    place = Path(run_git('rev-parse', '--absolute-git-dir', cwd=cwd)(world).decode().strip())
+    return place / 'objects' / oid[:2] / oid[2:]
+
+
+def lose_object(name, cwd='repo'):
+    """name(git の版の指定)の物を消す。"""
+    def change(world):
+        path = object_path(world, run_git('rev-parse', name, cwd=cwd)(world).decode().strip(), cwd)
+        path.chmod(0o600)
+        path.unlink()
+    return change
+
+
+lose_blob = lose_object(':a.txt')
+RUN_RCS = ('0', '00', '007', '1', '143', str(2 ** 63 - 1), str(2 ** 63), '9' * 20, '0' * 20)
+WT_CHANGE = append('repo/u1.txt', b'x')
+GIT_CHANGE = run_git('branch', 'added')
+
+
+def group_judgement():
+    cases = []
+    add = compare_adder(cases, 'L 判定')
+    for label, change, changes, base in (
+            ('変化なし', None, (), ()),
+            ('作業ツリーだけ', WT_CHANGE, ('untracked-changed',), ('ok',)),
+            ('Git の情報だけ', GIT_CHANGE, ('refs',), ()),
+            ('両方', both(WT_CHANGE, GIT_CHANGE), ('untracked-changed', 'refs'), ('ok',))):
+        add(label, tuple(named(*changes, base=base, run_rc=r) for r in RUN_RCS), change, rcs=RUN_RCS)
+    return cases
+
+
+COMMIT = both(write('repo/n.txt', b'n\n'), run_git('add', 'n.txt'), run_git('commit', '-q', '-m', 'two'))
+TASK = 'repo/task/t.md'
+layout_task_tracked = with_change(T.layout_clean, run_git('add', 'task/t.md'), run_git('commit', '-q', '-m', 'task'))
+layout_task_ignored = with_change(T.layout_clean, write('repo/.gitignore', b'task/\n'), run_git('add', '.gitignore'),
+                                  run_git('commit', '-q', '-m', 'ignore'))
+layout_refs = with_change(T.layout_clean, run_git('branch', 'side'), run_git('tag', 'v1'), COMMIT)
+
+
+def layout_two_stashes(base):
+    world = T.layout_stash(base)
+    write('repo/a.txt', b'second\n')(world)
+    run_git('stash', '-q')(world)
+    return world
+
+
+def layout_diverged(base):
+    """マージすると衝突する 2 つのブランチ(まだマージしていない)。"""
+    world = T.layout_unmerged(base)
+    run_git('merge', '--abort')(world)
+    return world
+
+
+def layout_reviews_link(target):
+    """選んだパスが .claude/reviews の中のリンクで、実体は外。隣にほかのファイルがある。"""
+    def build(base):
+        world = T.new_world(base, task_path='.claude/reviews/t.md', untracked=(b'u1.txt', b'.claude/reviews/log.md'))
+        (world.repo / 'real').mkdir()
+        (world.repo / '.claude/reviews/t.md').rename(world.repo / 'real/t.md')
+        (world.repo / 'real/other.md').write_bytes(T.TASK_TEXT)
+        (world.repo / '.claude/reviews/t.md').symlink_to(target)
+        return world
+    return build
+
+
+def layout_nest(base):
+    """未追跡の下のリポジトリ nest/。"""
+    world = T.new_world(base)
+    nest = world.repo / 'nest'
+    nest.mkdir()
+    T.git(nest, 'init', '-q', '-b', 'main')
+    (nest / 'n.txt').write_bytes(b'n\n')
+    T.git(nest, 'add', 'n.txt')
+    T.git(nest, 'commit', '-q', '-m', 'n')
+    return world
+
+
+def swap_lines(rel):
+    def change(world):
+        path = world.base / rel
+        rows = path.read_bytes().splitlines(keepends=True)
+        path.write_bytes(b''.join(rows[::-1]))
+    return change
+
+
+def fifo(rel):
+    def change(world):
+        remove(rel)(world)
+        os.mkfifo(world.base / rel)
+    return change
+
+
+def hidden_write(rel, data):
+    """読めないファイルの中身を、mode を変えずに変える。"""
+    def change(world):
+        path = world.base / rel
+        path.chmod(0o600)
+        path.write_bytes(data)
+        path.chmod(0)
+    return change
+
+
+def group_changes():
+    cases = []
+    add = compare_adder(cases, 'M 変化')
+    ok, un = ('ok',), ('unverified',)
+    tracked = named('tracked-diff', 'status')
+    # 追跡中のファイル
+    add('追跡中のファイルの中身', tracked, write('repo/a.txt', b'b\n'))
+    add('追跡中のファイルの中身(大きさが同じ・時刻も同じ)', tracked, lambda w: (
+        info := (w.repo / 'a.txt').stat(), (w.repo / 'a.txt').write_bytes(b'z\n'),
+        os.utime(w.repo / 'a.txt', ns=(info.st_atime_ns, info.st_mtime_ns))))
+    add('追跡中のファイルの削除', tracked, remove('repo/a.txt'))
+    add('追跡中のファイルの mode', tracked, chmod('repo/a.txt', 0o755))
+    add('追跡中のファイルをリンクに置き換える', tracked, link('repo/a.txt', 'u1.txt'))
+    add('追跡中のファイルをフォルダに置き換える', named('tracked-diff', 'status', 'untracked-added'),
+        both(remove('repo/a.txt'), write('repo/a.txt/x', b'x')))
+    add('時刻だけ(出ない)', named(), lambda w: os.utime(w.repo / 'a.txt', (1, 1)))
+    add('変えてあったファイルをさらに変える(状態の一覧は同じ)', named('tracked-diff'), append('repo/a.txt', b'more\n'), T.layout_dirty)
+    add('変えてあったファイルを元へ戻す', tracked, write('repo/a.txt', b'a\n'), T.layout_dirty)
+    add('ステージ', named('tracked-diff', 'status', 'index-tree'), both(write('repo/a.txt', b's\n'), run_git('add', 'a.txt')),
+        grows=True)
+    add('変えてあったファイルのステージ(差分は同じ)', named('status', 'index-tree'), run_git('add', 'a.txt'), T.layout_dirty, grows=True)
+    add('ステージの取り消し', named('tracked-diff', 'status', 'untracked-added', 'index-tree'), run_git('reset', '-q'), T.layout_staged)
+    add('新しいファイルのステージ', named('tracked-diff', 'status', 'untracked-removed', 'index-tree', base=ok),
+        run_git('add', 'u1.txt'), grows=True)
+    # 使い捨ての index には、ふつうの空のファイルとして入る(index-tree が変わる)
+    add('intent-to-add', named('tracked-diff', 'status', 'untracked-removed', 'index-tree', base=ok), run_git('add', '-N', 'u1.txt'),
+        grows=True)
+    add('index だけ(作業ツリーは HEAD と同じ)', named('status', 'index-tree'), index_blob('a.txt', b'only index\n'), grows=True)
+    add('index の mode だけ', named('status', 'index-tree'), run_git('update-index', '--chmod=+x', 'a.txt'), grows=True)
+    add('index から外す(作業ツリーに残る)', named('tracked-diff', 'status', 'untracked-added', 'index-tree'),
+        run_git('rm', '-q', '--cached', 'a.txt'), grows=True)
+    add('assume-unchanged を付けて変える', named(), both(
+        run_git('update-index', '--assume-unchanged', 'a.txt'), write('repo/a.txt', b'hidden\n')))
+    add('assume-unchanged のファイルを消す', named(), remove('repo/a.txt'),
+        with_change(T.layout_clean, run_git('update-index', '--assume-unchanged', 'a.txt')))
+    add('skip-worktree を付けて変える', named(), both(
+        run_git('update-index', '--skip-worktree', 'a.txt'), write('repo/a.txt', b'hidden\n')))
+    add('.gitattributes で diff の見せ方を変える', named('status', 'untracked-added'), write('repo/.gitattributes', b'* -diff\n'))
+    # HEAD・ブランチ・refs
+    add('HEAD が進む', named('head', 'index-tree', 'refs'), COMMIT)
+    add('空の commit', named('head', 'refs'), run_git('commit', '-q', '--allow-empty', '-m', 'empty'))
+    add('HEAD だけが戻る(--soft)', named('tracked-diff', 'status', 'head', 'refs'), run_git('reset', '-q', '--soft', 'HEAD^'), layout_refs)
+    add('HEAD と作業ツリーが戻る(--hard)', named('head', 'index-tree', 'refs'), run_git('reset', '-q', '--hard', 'HEAD^'), layout_refs)
+    add('同じ commit の新しいブランチへ切り替える', named('branch', 'refs'), run_git('checkout', '-q', '-b', 'other'))
+    add('同じ commit の今あるブランチへ切り替える', named('branch'), run_git('symbolic-ref', 'HEAD', 'refs/heads/same'),
+        with_change(T.layout_clean, run_git('branch', 'same')))
+    add('別の commit のブランチへ切り替える', named('head', 'index-tree', 'branch'), run_git('checkout', '-q', 'side'), layout_refs)
+    add('detached にする', named('branch'), run_git('checkout', '-q', '--detach'))
+    add('detached からブランチへ戻る', named('branch'), run_git('checkout', '-q', 'main'),
+        with_change(T.layout_clean, run_git('checkout', '-q', '--detach')))
+    add('refs の追加', named('refs'), GIT_CHANGE)
+    add('refs の追加(タグとリモートと、ほかの置き場)', named('refs', 'refs', 'refs'), both(
+        run_git('tag', 'new'), run_git('update-ref', 'refs/remotes/o/x', 'HEAD'), run_git('update-ref', 'refs/other/y', 'HEAD')))
+    add('refs の削除', named('refs'), run_git('tag', '-d', 'v1'), layout_refs)
+    add('refs の移動', named('refs'), run_git('branch', '-q', '-f', 'side', 'HEAD'), layout_refs)
+    add('refs の削除・移動・追加が重なる(並び)', named('refs', 'refs', 'refs', 'refs'), both(
+        run_git('update-ref', 'refs/tags/v1', 'HEAD'), run_git('branch', '-D', 'side'), run_git('branch', 'aaa'),
+        run_git('tag', 'zzz')), layout_refs)
+    add('refs の名前の付け替え', named('refs', 'refs'), run_git('branch', '-m', 'side', 'renamed'), layout_refs)
+    add('refs をまとめる(出ない)', named(), run_git('pack-refs', '--all'), layout_refs)
+    add('注釈つきのタグに替える', named('refs'), run_git('tag', '-f', '-a', '-m', 'note', 'v1', 'v1^{commit}'), layout_refs)
+    # stash
+    add('stash の追加(無かった記録)', named('tracked-diff', 'status', 'refs', 'stash', 'stash'), run_git('stash', '-q'), T.layout_dirty)
+    add('stash の追加(在った記録)', named('refs', 'stash'), both(write('repo/a.txt', b'more\n'), run_git('stash', '-q')), T.layout_stash)
+    add('stash の削除(1 つ残る)', named('refs', 'stash'), run_git('stash', 'drop', '-q'), layout_two_stashes)
+    add('stash の古い方の削除', named('stash'), run_git('stash', 'drop', '-q', 'stash@{1}'), layout_two_stashes)
+    add('stash の削除(全部)', named('refs', 'stash', 'stash', 'stash'), run_git('stash', 'clear'), layout_two_stashes)
+    add('stash の並び', named('stash'), swap_lines('repo/.git/logs/refs/stash'), layout_two_stashes)
+    add('stash の文だけ', named('stash'), lambda w: (w.repo / '.git/logs/refs/stash').write_bytes(
+        (w.repo / '.git/logs/refs/stash').read_bytes().replace(b'WIP', b'wip')), T.layout_stash)
+    # 未追跡のファイル
+    add('未追跡の追加', named('status', 'untracked-added'), write('repo/new.txt', b'n'))
+    add('未追跡の追加(下のフォルダ)', named('status', 'untracked-added', 'untracked-added'), both(
+        write('repo/deep/er/x', b'x'), write('repo/deep/y', b'y')))
+    add('未追跡の変更', named('untracked-changed', base=ok), WT_CHANGE)
+    add('未追跡を空にする', named('untracked-changed', base=ok), write('repo/u1.txt', b''))
+    add('未追跡の削除', named('status', 'untracked-removed', base=ok), remove('repo/u1.txt'))
+    add('未追跡の改名', named('status', 'untracked-added', 'untracked-removed', base=ok),
+        lambda w: (w.repo / 'u1.txt').rename(w.repo / 'v1.txt'))
+    add('未追跡の中身の入れ替え', named('untracked-changed', 'untracked-changed', base=ok * 2), lambda w: (
+        (w.repo / 'u1.txt').rename(w.repo / 't'), (w.repo / 'u2.txt').rename(w.repo / 'u1.txt'), (w.repo / 't').rename(w.repo / 'u2.txt')))
+    add('未追跡の mode', named('untracked-changed', base=ok), chmod('repo/u1.txt', 0o755))
+    add('未追跡をリンクに置き換える', named('untracked-changed', base=ok), link('repo/u1.txt', 'u2.txt'))
+    add('未追跡を壊れたリンクに置き換える', named('untracked-changed', base=ok), link('repo/u1.txt', 'nowhere'))
+    add('未追跡をフォルダに置き換える', named('status', 'untracked-added', 'untracked-removed', base=ok),
+        both(remove('repo/u1.txt'), write('repo/u1.txt/x', b'x')))
+    add('未追跡を名前付きパイプに置き換える', named('status', 'untracked-removed', base=ok), fifo('repo/u1.txt'))
+    add('未追跡のリンクの行き先', named('untracked-changed', base=ok), link('repo/ln', 'u1.txt'), T.layout_links_nested)
+    add('未追跡のリンクの先の中身(リンクは同じ)', named('tracked-diff', 'status'), write('repo/a.txt', b'x'), T.layout_links_nested)
+    add('未追跡のリンクをファイルに置き換える', named('untracked-changed', base=ok), both(remove('repo/ln'), write('repo/ln', b'a.txt')),
+        T.layout_links_nested)
+    add('未追跡のリンクの削除', named('status', 'untracked-removed', base=ok), remove('repo/dangling'), T.layout_links_nested)
+    add('.gitignore で隠す', named('status', 'untracked-added', 'untracked-removed', 'untracked-removed', base=ok * 2),
+        write('repo/.gitignore', b'u?.txt\n'))
+    add('.git/info/exclude で隠す', named('status', 'untracked-removed', base=ok), append('repo/.git/info/exclude', b'u1.txt\n'))
+    add('無視されたファイルの変更(出ない)', named(), write('repo/skip.o', b'x'),
+        with_change(T.layout_clean, append('repo/.git/info/exclude', b'*.o\n'), write('repo/skip.o', b'o')))
+    # 読めない
+    add('読めないまま', named(), None, T.layout_unreadable)
+    add('読めないまま中身だけ変わる(出ない)', named(), hidden_write('repo/secret.txt', b'other secret\n'), T.layout_unreadable)
+    add('読めないファイルが読めるようになる', named('untracked-changed', base=un), chmod('repo/secret.txt', 0o600), T.layout_unreadable)
+    add('読めるファイルが読めなくなる', named('untracked-changed', base=ok), chmod('repo/m444.txt', 0), T.layout_unreadable)
+    add('読めないファイルの削除', named('status', 'untracked-removed', base=un), remove('repo/secret.txt'), T.layout_unreadable)
+    # 下のリポジトリ
+    add('未追跡の下のリポジトリの中身だけ(出ない)', named(), both(write('repo/nest/n.txt', b'changed\n'), write('repo/nest/new', b'x'),
+                                                                run_git('commit', '-q', '-am', 'x', cwd='repo/nest')), layout_nest)
+    add('未追跡の下のリポジトリの削除', named('status', 'untracked-removed', base=un), remove('repo/nest'), layout_nest)
+    add('未追跡の下のリポジトリの mode', named('untracked-changed', base=un), chmod('repo/nest', 0o700), layout_nest)
+    sub = T.layout_submodule
+    add('下のリポジトリの中身だけ', named('submodule'), append('repo/sub/x', b'more\n'), sub)
+    add('下のリポジトリの未追跡だけ', named('submodule'), write('repo/sub/new', b'n'), sub)
+    add('下のリポジトリのステージだけ', named('submodule'), run_git('add', 'x', cwd='repo/sub'), sub)
+    add('下のリポジトリの HEAD が進む', named('tracked-diff', 'status', 'submodule'),
+        both(run_git('add', 'x', cwd='repo/sub'), run_git('commit', '-q', '-m', 'sub', cwd='repo/sub')), sub)
+    add('下のリポジトリの refs だけ(出ない)', named(), run_git('branch', 'side', cwd='repo/sub'), sub)
+    # タスク本文
+    row = named('untracked-changed', base=ok)
+    gone = named('untracked-removed', base=ok)
+    edit_task = append(TASK, b'- [x] three\n')
+    to_link = both(lambda w: (w.repo / 'task/t.md').rename(w.base / 'moved.md'), link(TASK, '{base}/moved.md'))
+    to_dir = both(remove(TASK), write(TASK + '/x', b'x'))
+    add('タスク本文(未追跡)の変更', row, edit_task)
+    add('タスク本文(未追跡)の mode', row, chmod(TASK, 0o600))
+    add('タスク本文(未追跡)の削除', named('status', 'untracked-removed', base=ok), remove(TASK))
+    add('タスク本文(未追跡)をリンクに置き換える', row, to_link)
+    add('タスク本文(未追跡)をフォルダに置き換える', named('status', 'untracked-added', 'untracked-removed', base=ok), to_dir)
+    add('タスク本文(追跡中)の変更', named('tracked-diff', 'status', 'untracked-changed', base=ok), edit_task, layout_task_tracked)
+    add('タスク本文(追跡中)の削除', named('tracked-diff', 'status', 'untracked-removed', base=ok), remove(TASK), layout_task_tracked)
+    add('タスク本文(追跡中)をリンクに置き換える', named('tracked-diff', 'status', 'untracked-changed', base=ok), to_link, layout_task_tracked)
+    add('タスク本文(追跡中)をフォルダに置き換える', named('tracked-diff', 'status', 'untracked-added', 'untracked-changed', base=ok), to_dir,
+        layout_task_tracked)
+    add('タスク本文(追跡中)のステージ', named('tracked-diff', 'status', 'untracked-changed', 'index-tree', base=ok),
+        both(edit_task, run_git('add', 'task/t.md')), layout_task_tracked, grows=True)
+    add('タスク本文(無視)の変更', row, edit_task, layout_task_ignored)
+    add('タスク本文(無視)の削除', gone, remove(TASK), layout_task_ignored)
+    add('タスク本文(無視)が読めなくなる', row, chmod(TASK, 0), layout_task_ignored)
+    add('タスク本文(無視)をリンクに置き換える', row, to_link, layout_task_ignored)
+    add('タスク本文(無視)を壊れたリンクに置き換える', row, link(TASK, 'nowhere'), layout_task_ignored)
+    add('タスク本文(無視)をフォルダに置き換える', row, to_dir, layout_task_ignored)
+    outside = 'outside/t.md'
+    add('タスク本文(リポジトリの外)の変更', row, append(outside, b'x\n'), T.layout_task_outside)
+    add('タスク本文(リポジトリの外)の mode', row, chmod(outside, 0o600), T.layout_task_outside)
+    add('タスク本文(リポジトリの外)の削除', gone, remove(outside), T.layout_task_outside)
+    add('リンクのタスク本文の実体の変更', row, append('repo/real/t.md', b'x\n'), T.layout_task_link)
+    add('リンクのタスク本文のリンクの付け替え', row, both(write('repo/a.txt', b'a\n'), link(TASK, '../a.txt')), T.layout_task_link)
+    add('リンクのタスク本文のリンクの削除', named('status', 'untracked-removed', base=ok), remove(TASK), T.layout_task_link)
+    # .claude/reviews の中
+    reviews = 'repo/.claude/reviews/'
+    add('.claude/reviews の中の変更・追加・削除(出ない)', named(), both(
+        append(reviews + 'log.md', b'x'), write(reviews + 'new.md', b'n'), write(reviews + 'deep/z', b'z')),
+        with_change(T.layout_clean, write(reviews + 'log.md', b'l')))
+    add('.claude/reviews の中のファイルの削除(出ない)', named(), remove(reviews + 'log.md'),
+        with_change(T.layout_clean, write(reviews + 'log.md', b'l')))
+    add('.claude/reviews の中のタスク本文の変更', row, append(reviews + 't.md', b'x\n'), T.layout_task_reviews)
+    add('.claude/reviews の中のタスク本文の削除', gone, remove(reviews + 't.md'), T.layout_task_reviews)
+    add('.claude/reviews の中のタスク本文の隣の変更(出ない)', named(), append(reviews + 'log.md', b'x\n'), T.layout_task_reviews)
+    inside = layout_reviews_link('../../real/t.md')
+    add('.claude/reviews の中の選んだリンクの付け替え', row, link(reviews + 't.md', '../../real/other.md'), inside)
+    add('.claude/reviews の中の選んだリンクの削除', gone, remove(reviews + 't.md'), inside)
+    add('.claude/reviews の中の選んだリンクの実体の変更', row, append('repo/real/t.md', b'x\n'), inside)
+    add('.claude/reviews の中の選んだリンクの隣の変更(出ない)', named(), append(reviews + 'log.md', b'x\n'), inside)
+    # 未解決のマージ・HEAD 無し・ほかの配置
+    add('未解決のマージ', named('tracked-diff', 'status', 'index-tree'), lambda w: T.git(w.repo, 'merge', '-q', 'other', check=False),
+        layout_diverged)
+    add('HEAD が無い(同じ)', named(), None, T.layout_no_head)
+    add('HEAD が無い所での変更とステージ', named('tracked-diff', 'status', 'untracked-removed', 'index-tree', base=ok),
+        run_git('add', 'u1.txt'), T.layout_no_head, grows=True)
+    add('HEAD が無い所に commit ができる', named('tracked-diff', 'status', 'head', 'refs'), run_git('commit', '-q', '-m', 'first'),
+        T.layout_no_head)
+    add('linked worktree の中の変更', named('untracked-changed', base=ok), append('wt/w1.txt', b'x'), T.layout_worktree)
+    add('linked worktree の外の作業ツリーの変更(出ない)', named(), write('repo/a.txt', b'other tree\n'), T.layout_worktree)
+    add('linked worktree の外のブランチの移動', named('refs'), run_git('commit', '-q', '--allow-empty', '-m', 'x'), T.layout_worktree)
+    add('--cwd が下のフォルダのときの、外側の変更', named('tracked-diff', 'status', 'untracked-changed', base=ok),
+        both(write('repo/a.txt', b'c\n'), WT_CHANGE), T.layout_cwd_sub)
+    add('sha256 の形式の全部の変化', named('tracked-diff', 'status', 'untracked-changed', 'head', 'index-tree', 'refs', base=ok),
+        both(COMMIT, write('repo/a.txt', b'c\n'), WT_CHANGE), layout_sha256)
+    add('全部が重なる(並び)', named('tracked-diff', 'status', 'submodule', 'untracked-changed', 'untracked-changed', 'untracked-added',
+                                'untracked-removed', 'head', 'index-tree', 'branch', 'refs', 'refs', 'stash', 'stash',
+                                base=ok * 3),
+        both(write('repo/n.txt', b'n\n'), run_git('add', 'n.txt'), run_git('stash', '-q'), run_git('checkout', '-q', '-b', 'other'), COMMIT,
+             write('repo/a.txt', b'c\n'), append('repo/sub/x', b'y'), WT_CHANGE, remove('repo/u2.txt'), write('repo/u3', b'3'), edit_task), sub)
+    return cases
+
+
+# ---- 群 N(記録の改竄・欠け・取り違え) ----
+
+MANIFEST = 'manifest.tsv'
+DIFF, STATUS, STASH, SUBMODULES = '1-diff.bin', '2-status.z', '5-stash.txt', '6-contexts.txt'
+
+
+def manifest_edit(change):
+    """manifest.tsv の行の一覧を書き換える。"""
+    def apply(state, world):
+        _ = world
+        path = state / MANIFEST
+        data = path.read_bytes()
+        out = b''.join(line + b'\n' for line in change(data.split(b'\n')[:-1]))
+        if out == data:
+            raise AssertionError('manifest.tsv の書き換えが何も変えない')
+        path.write_bytes(out)
+    return apply
+
+
+def manifest_bytes(change):
+    return lambda state, world: (state / MANIFEST).write_bytes(change((state / MANIFEST).read_bytes()))
+
+
+def backup(rel, action):
+    """退避したファイル(記録のフォルダの rel)に action を当てる。"""
+    return lambda state, world: action(state / rel)
+
+
+def row_of(name):
+    """パスの列が name の行の番号(後ろの列で探す)。"""
+    return lambda rows: next(i for i, r in enumerate(rows) if r.split(b'\t')[-1].endswith(name))
+
+
+def on_row(name, value):
+    def change(rows):
+        at = row_of(name)(rows)
+        new = value(rows[at])
+        return rows[:at] + (new if isinstance(new, list) else [new]) + rows[at + 1:]
+    return change
+
+
+def rewrite(path, data, mode=None):
+    old = stat.S_IMODE(path.lstat().st_mode)
+    path.chmod(0o600)
+    path.write_bytes(data)
+    path.chmod(old if mode is None else mode)
+
+
+def to_link(path):
+    path.rename(path.with_name(path.name + '.real'))
+    path.symlink_to(path.name + '.real')
+
+
+def group_broken():
+    cases = []
+    add = compare_adder(cases, 'N 記録')
+    ok, un = ('ok',), ('unverified',)
+    H = b'0' * 64
+    # 5 要素のファイル
+    for name, one in ((DIFF, 'tracked-diff'), (STATUS, 'status'), (SUBMODULES, 'submodule')):
+        add(f'{name}: 無い', named(one), edit=file_edit(name, Path.unlink))
+        add(f'{name}: 改変', named(one), edit=edit(name, lambda d: d + b'x'))
+        add(f'{name}: 空のファイルにする(元が空でない)', named(one), edit=file_edit(name, lambda p: p.write_bytes(b'')),
+            build=T.layout_submodule if name == SUBMODULES else T.layout_dirty)
+    add('5 要素のファイルの取り違え(1 と 2)', named('tracked-diff', 'status'), build=T.layout_dirty, edit=lambda s, w: (
+        (s / 'snapshot' / DIFF).rename(s / 't'), (s / 'snapshot' / STATUS).rename(s / 'snapshot' / DIFF), (s / 't').rename(s / 'snapshot' / STATUS)))
+    add(f'{STASH}: 無い', 'rc 20', edit=file_edit(STASH, Path.unlink))
+    add(f'{STASH}: 空', named('stash'), edit=file_edit(STASH, lambda p: p.write_bytes(b'')))
+    two = layout_two_stashes
+    add(f'{STASH}: 行の欠け', named('stash'), build=two, edit=lines_edit(STASH, lambda r: r[1:]))
+    add(f'{STASH}: 行の余り', named('stash'), build=two, edit=lines_edit(STASH, lambda r: r + [H[:40] + b' stash@{2} ghost']))
+    add(f'{STASH}: 行の入れ替え', named('stash'), build=two, edit=lines_edit(STASH, lambda r: r[::-1]))
+    add(f'{STASH}: 行の重複', named('stash'), build=two, edit=lines_edit(STASH, lambda r: r + r[:1]))
+    add(f'{STASH}: 文だけの改変', named('stash'), build=two, edit=edit(STASH, lambda d: d.replace(b'WIP', b'wip')))
+    add(f'{STASH}: SHA の改変', named('stash', 'stash'), build=two, edit=edit(STASH, lambda d: (b'0' if d[:1] != b'0' else b'1') + d[1:]))
+    add(f'{STASH}: 最後の改行の欠け', named('stash'), build=two, edit=edit(STASH, lambda d: d[:-1]))
+    add(f'{STASH}: 空の行', named('stash'), build=two, edit=edit(STASH, lambda d: d + b'\n'))
+    add(f'{STASH}: 「stash 無し」に替える', named('stash', 'stash', 'stash'), build=two, edit=file_edit(
+        STASH, lambda p: p.write_bytes('stash 無し\n'.encode())))
+    # 4-meta.txt
+    for key in (b'head', b'index-tree', b'branch'):
+        text, tab = key.decode(), key + b'\t'
+        add(f'{META}: {text} の行の欠け', named(text), edit=lines_edit(META, drop_rows(tab)))
+        add(f'{META}: {text} の値の改変', named(text), edit=lines_edit(META, swap(tab, tab + b'other')))
+        add(f'{META}: {text} の値が空', named(text), edit=lines_edit(META, swap(tab, tab)))
+        add(f'{META}: {text} の行の重複(後の行が違う)', named(text), edit=lines_edit(META, lambda r, t=tab: r + [t + b'late']))
+        add(f'{META}: {text} の行の重複(前の行が違う)', named(), edit=lines_edit(META, lambda r, t=tab: [t + b'early'] + r))
+    add(f'{META}: head と index-tree の値の入れ替え', named('head', 'index-tree'), edit=lines_edit(META, lambda rows: [
+        b'head\t' + next(r for r in rows if r.startswith(b'index-tree\t')).split(b'\t')[1] if r.startswith(b'head\t')
+        else b'index-tree\t' + next(r for r in rows if r.startswith(b'head\t')).split(b'\t')[1] if r.startswith(b'index-tree\t') else r
+        for r in rows]))
+    ref = b'ref\t'
+    add(f'{META}: ref の行の欠け', named('refs'), build=layout_refs, edit=lines_edit(META, drop_rows(ref, only_first=True)))
+    add(f'{META}: ref の行の全部の欠け', named('refs', 'refs', 'refs'), build=layout_refs, edit=lines_edit(META, drop_rows(ref)))
+    add(f'{META}: ref の行の追加', named('refs'), build=layout_refs, edit=lines_edit(META, add_row(ref + H[:40] + b' refs/heads/ghost')))
+    add(f'{META}: ref の行の重複(同じ)', named(), build=layout_refs, edit=lines_edit(META, twice(ref)))
+    add(f'{META}: ref の行の重複(後の行が違う。行の数だけ出る)', named('refs', 'refs'), build=layout_refs,
+        edit=lines_edit(META, add_row(ref + H[:40] + b' refs/heads/main')))
+    add(f'{META}: ref の行の入れ替え(出ない)', named(), build=layout_refs, edit=lines_edit(META, reverse(ref)))
+    add(f'{META}: ref の SHA の取り違え', named('refs', 'refs'), build=layout_refs, edit=lines_edit(META, lambda rows: [
+        ref + (b'1' if r[4:5] != b'1' else b'2') + r[5:] if r.endswith((b'/main', b'/side')) and r.startswith(ref) else r for r in rows]))
+    add(f'{META}: ref の行に空白が無い', named('refs', 'refs'), build=layout_refs, edit=lines_edit(META, swap(ref, ref + b'odd')))
+    add(f'{META}: ref の値が空', named('refs', 'refs'), build=layout_refs, edit=lines_edit(META, swap(ref, ref)))
+    add(f'{META}: ref の行にタブの余り', named('refs', 'refs'), build=layout_refs, edit=lines_edit(META, swap(ref, lambda r: r + b'\textra')))
+    add(f'{META}: 最後の改行の欠け', named('refs'), build=layout_refs, edit=edit(META, lambda d: d[:-1]))
+    # マニフェスト
+    u1, u2 = b'u1.txt', b'u2.txt'
+    add(f'{MANIFEST}: 行の欠け', named('untracked-added'), edit=manifest_edit(on_row(u1, lambda r: [])))
+    add(f'{MANIFEST}: 行の追加(在ったことにする)', named('untracked-removed', base=un), edit=manifest_edit(add_row(b'f\t644\t' + H + b'\tghost')))
+    add(f'{MANIFEST}: 行の重複(同じ)', named(), edit=manifest_edit(on_row(u1, lambda r: [r, r])))
+    add(f'{MANIFEST}: 行の重複(後の行が違う)', named('untracked-changed', base=un),
+        edit=manifest_edit(on_row(u1, lambda r: [r, field(2, H)(r)])))
+    add(f'{MANIFEST}: 行の重複(前の行が違う。出ない)', named(), edit=manifest_edit(on_row(u1, lambda r: [field(2, H)(r), r])))
+    add(f'{MANIFEST}: 行の重複の後に消える(行の数だけ出る)', named('status', 'untracked-removed', 'untracked-removed', base=ok * 2),
+        remove('repo/u1.txt'), edit=manifest_edit(on_row(u1, lambda r: [r, r])))
+    add(f'{MANIFEST}: 行の入れ替え(出ない)', named(), edit=manifest_edit(lambda rows: rows[:1] + rows[:0:-1]))
+    add(f'{MANIFEST}: 種別の改変', named('untracked-changed', base=un), edit=manifest_edit(on_row(u1, field(0, b'l'))))
+    add(f'{MANIFEST}: 種別を u にする', named('untracked-changed', base=un), edit=manifest_edit(on_row(u1, field(0, b'u'))))
+    add(f'{MANIFEST}: mode の改変', named('untracked-changed', base=un), edit=manifest_edit(on_row(u1, field(1, b'600'))))
+    add(f'{MANIFEST}: 値の改変', named('untracked-changed', base=un), edit=manifest_edit(on_row(u1, field(2, H))))
+    add(f'{MANIFEST}: 2 つの行の値の取り違え', named('untracked-changed', 'untracked-changed', base=un * 2), edit=manifest_edit(
+        lambda rows: (lambda a, b: [field(2, rows[b].split(b'\t')[2])(r) if i == a else field(2, rows[a].split(b'\t')[2])(r) if i == b else r
+                                    for i, r in enumerate(rows)])(row_of(u1)(rows), row_of(u2)(rows))))
+    add(f'{MANIFEST}: 列の不足', named('untracked-added', 'untracked-removed', base=un),
+        edit=manifest_edit(on_row(u1, lambda r: r.rsplit(b'\t', 1)[0])))
+    add(f'{MANIFEST}: 列が 1 つ', named('untracked-added', 'untracked-removed', base=un), edit=manifest_edit(on_row(u1, lambda r: b'f')))
+    add(f'{MANIFEST}: 列の余り', named('untracked-added', 'untracked-removed', base=un), edit=manifest_edit(on_row(u1, lambda r: r + b'\tx')))
+    add(f'{MANIFEST}: 空の行', named('untracked-removed', base=un), edit=manifest_edit(add_row(b'')))
+    add(f'{MANIFEST}: 空', named('untracked-added', 'untracked-added', 'untracked-added'), edit=manifest_bytes(lambda d: b''))
+    add(f'{MANIFEST}: 最後の改行の欠け', named('untracked-added'), edit=manifest_bytes(lambda d: d[:-1]))
+    add(f'{MANIFEST}: 除外の中の行(出ない)', named(), edit=manifest_edit(add_row(b'f\t644\t' + H + b'\t.claude/reviews/ghost')))
+    add(f'{MANIFEST}: 消えた物の行の引用 "\\1%"', 'rc 20', edit=manifest_edit(add_row(b'f\t644\t' + H + b'\t"\\1%"')))
+    for text in (b'"\\x"', b'"\\"', b'"\\400"', b'"\\9"', b'"open', b'"'):
+        add(f'{MANIFEST}: 消えた物の行の引用 {text.decode()}', named('untracked-removed', base=un),
+            edit=manifest_edit(add_row(b'f\t644\t' + H + b'\t' + text)))
+    # T 行。無視されたタスク本文(未追跡の一覧に出ない)で、T 行だけが頼りの配置
+    ignored = layout_task_ignored
+    changed = append(TASK, b'x\n')
+    add('T 行: 欠け(本文の変化を見ない)', named(), changed, ignored, edit=manifest_edit(lambda rows: rows[1:]))
+    add('T 行: 2 行目(本文の変化を見ない)', named(), changed, ignored, edit=manifest_edit(lambda rows: [rows[1], rows[0]] + rows[2:]))
+    add('T 行: 2 行目(未追跡としては比べる)', named('untracked-changed', base=ok), append(TASK, b'x\n'),
+        edit=manifest_edit(lambda rows: [rows[1], rows[0]] + rows[2:]))
+    add('T 行: 種別の改変', named('untracked-removed', base=un), changed, ignored, edit=manifest_edit(lambda rows: [field(0, b'f')(rows[0])] + rows[1:]))
+    add('T 行: 値の改変', named('untracked-changed', base=un), None, ignored, edit=manifest_edit(lambda rows: [field(2, H)(rows[0])] + rows[1:]))
+    add('T 行: 値もパスも無い(本文の変化を見ない)', named(), changed, ignored, edit=manifest_edit(lambda rows: [b'T\t644'] + rows[1:]))
+    add('T 行: 値が空の列(タブをまとめ、パスを値と読む)', named('untracked-changed', base=un), changed, ignored, edit=manifest_edit(lambda rows: [field(2, b'')(rows[0])] + rows[1:]))
+    add('T 行: mode の改変', named('untracked-changed', base=un), None, ignored, edit=manifest_edit(lambda rows: [field(1, b'600')(rows[0])] + rows[1:]))
+    add('T 行: パスの改変', named('untracked-changed', base=un), changed, ignored, edit=manifest_edit(lambda rows: [field(3, b'/elsewhere')(rows[0])] + rows[1:]))
+    for text in (b'"\\1%"', b'"\\x"', b'"open'):
+        add(f'T 行: パスの引用 {text.decode()}', named('untracked-changed', base=un), changed, ignored,
+            edit=manifest_edit(lambda rows, t=text: [field(3, t)(rows[0])] + rows[1:]))
+    # 退避(対象のファイルの変更も当てる)
+    kept = 'files/u1.txt'
+    broken = named('untracked-changed', base=un)
+    add('退避: 同じ', named('untracked-changed', base=ok), WT_CHANGE, edit=lambda s, w: (s / 'files/extra').write_bytes(b''))
+    add('退避: 欠け', broken, WT_CHANGE, edit=backup(kept, Path.unlink))
+    add('退避: files のフォルダごと無い', broken, WT_CHANGE, edit=backup('files', shutil.rmtree))
+    add('退避: 改変', broken, WT_CHANGE, edit=backup(kept, lambda p: rewrite(p, b'tampered')))
+    add('退避: 変えた後のファイルと同じ中身', broken, WT_CHANGE, edit=backup(kept, lambda p: rewrite(p, p.read_bytes() + b'x')))
+    add('退避: mode', broken, WT_CHANGE, edit=backup(kept, lambda p: p.chmod(0o600)))
+    add('退避: 同じ中身へのリンク', broken, WT_CHANGE, edit=backup(kept, to_link))
+    add('退避: フォルダ', broken, WT_CHANGE, edit=backup(kept, as_dir))
+    add('退避: 読めない', broken, WT_CHANGE, edit=backup(kept, lambda p: p.chmod(0)))
+    add('退避: 読めない(記録の mode も 0)', broken, WT_CHANGE, edit=lambda s, w: (
+        (s / kept).chmod(0), manifest_edit(on_row(u1, field(1, b'0')))(s, w)))
+    add('退避: 消えたファイルの退避の改変', named('status', 'untracked-removed', base=un), remove('repo/u1.txt'),
+        edit=backup(kept, lambda p: rewrite(p, b'tampered')))
+    add('退避: リンクの行き先の改変', broken, link('repo/ln', 'u1.txt'), T.layout_links_nested,
+        edit=backup('files/ln', lambda p: (p.unlink(), p.symlink_to('u1.txt'))))
+    add('退避: リンクが通常のファイル', broken, link('repo/ln', 'u1.txt'), T.layout_links_nested,
+        edit=backup('files/ln', lambda p: (p.unlink(), p.write_bytes(b'a.txt'))))
+    body = 'taskmd-body'
+    for label, action in (('欠け', Path.unlink), ('改変', lambda p: rewrite(p, b'tampered')), ('mode', lambda p: p.chmod(0o600)),
+                          ('リンク', to_link), ('読めない', lambda p: p.chmod(0))):
+        add(f'タスク本文の退避: {label}', broken, changed, ignored, edit=backup(body, action))
+    add('タスク本文の退避: 改変(本文は同じ。出ない)', named(), None, ignored, edit=backup(body, lambda p: rewrite(p, b'tampered')))
+    return cases
+
+
+# ---- 群 O(取り直しの失敗と、読みの途中の変更) ----
+
+def keep_and(change, *paths):
+    """途中の変更と、その取り消し(同じ実体のまま中身と mode を戻し、足した物を消す)。paths は変える物(配置の根から)。"""
+    kept = {}
+
+    def apply(world):
+        for rel in paths:
+            path = world.base / rel
+            kept[world.base, rel] = (path.read_bytes() if path.is_file() else None, stat.S_IMODE(path.stat().st_mode)) \
+                if path.exists() else None
+        change(world)
+
+    def undo(world):
+        for rel in paths:
+            path, old = world.base / rel, kept.pop((world.base, rel))
+            if old is None:
+                path.unlink()
+                continue
+            path.chmod(0o700)
+            if old[0] is not None:
+                path.write_bytes(old[0])
+            path.chmod(old[1])
+    return apply, undo
+
+
+def group_retake():
+    cases = []
+    add = compare_adder(cases, 'O 取り直しの失敗')
+    tree, contexts = failed('write-tree が失敗した(rc=128)'), failed('下のリポジトリの状態を取得できない')
+    add('index の物(blob)が無い', tree, lose_blob)
+    add('index の物(blob)が無い(--run-rc 0)', tree, lose_blob, rcs=('0',))
+    add('HEAD の tree が無い(取り直しの前に、隔離した git が止まる)', 'config-changed/no', lambda w: (
+        run_git('commit', '-q', '--allow-empty', '-m', 'x')(w), index_blob('a.txt', b'other\n')(w), lose_object('HEAD^{tree}')(w)))
+    add('HEAD の blob が無い(作業ツリーは違う)', failed('diff が失敗した'), lambda w: (
+        write('repo/a.txt', b'other\n')(w), lose_object('HEAD:a.txt')(w), run_git('update-index', '--force-remove', 'a.txt')(w)))
+    add('refs の物が無い', named('refs'), write('repo/.git/refs/heads/lost', b'1' * 40 + b'\n'))
+    add('refs の字面が壊れる', named(), write('repo/.git/refs/heads/odd', b'not a sha\n'))
+    add('refs の字面が壊れる(在ったブランチ)', named('refs'), write('repo/.git/refs/heads/side', b'not a sha\n'), layout_refs)
+    add('refs/stash の字面が壊れる', named('refs', 'stash', 'stash'), write('repo/.git/refs/stash', b'not a sha\n'), T.layout_stash)
+    add('stash の記録(reflog)が無い', named('stash'), remove('repo/.git/logs/refs/stash'), T.layout_stash)
+    add('packed-refs が壊れる(取り直しの前に、隔離した git が止まる)', 'config-changed/no', both(run_git('pack-refs', '--all'), write('repo/.git/packed-refs', b'broken\n')), layout_refs)
+    add('下のリポジトリの物(blob)が無い', contexts, both(lambda w: run_git('add', 'x', cwd='repo/sub')(w), lose_object('HEAD:x', 'repo/sub')),
+        T.layout_submodule)
+    add('下のリポジトリの HEAD の tree が無い(取り直しの前に、隔離した git が止まる)', 'config-changed/no', lose_object('HEAD^{tree}', 'repo/sub'), T.layout_submodule)
+    add('下のリポジトリの作業ツリーのファイルが読めない', contexts, chmod('repo/sub/x', 0), T.layout_submodule)
+    add('追跡中のファイルが読めない', failed('diff が失敗した'), both(write('repo/a.txt', b'z\n'), chmod('repo/a.txt', 0)))
+    add('objects のフォルダに書けない(ステージの後)', tree, both(write('repo/a.txt', b's\n'), run_git('add', 'a.txt'),
+                                                                lambda w: [p.chmod(0o500) for p in (w.repo / '.git/objects').iterdir()],
+                                                                chmod('repo/.git/objects', 0o500)))
+    # 読みの途中の変更
+    apply, undo = keep_and(chmod('repo', 0), 'repo')
+    add('toplevel へ移れない', failed('toplevel へ移動できない'), midway=Midway('last', apply, undo), rcs=('0', '1'))
+    for label, reason, rel, data in (
+            ('HEAD を壊す', 'rev-parse --verify HEAD が失敗した(rc=128)', 'repo/.git/HEAD', b'broken\n'),
+            ('index を壊す', 'ls-files -s が失敗した', 'repo/.git/index', b'XXXX'),
+            ('packed-refs を壊す', 'rev-parse --verify HEAD が失敗した(rc=128)', 'repo/.git/packed-refs', b'broken\n')):
+        apply, undo = keep_and(write(rel, data), rel)
+        add(f'検査と取り直しの間に{label}', failed(reason), midway=Midway('first', apply, undo), rcs=('0', '1'))
+    hooks = 'repo/.git/hooks/'
+    config, worktree = 'repo/.git/config', 'repo/.git/config.worktree'
+    for label, change, paths, changes in (
+            ('hooks のファイルの追加', write(hooks + 'post-commit', HOOK, 0o755), (hooks + 'post-commit',), ('hooks',)),
+            ('hooks のファイルの変更', append(hooks + 'pre-commit', b'#\n'), (hooks + 'pre-commit',), ('hooks',)),
+            ('hooks のファイルの mode', chmod(hooks + 'pre-commit', 0o644), (hooks + 'pre-commit',), ('hooks',)),
+            ('config の変更', append(config, CONFIG_ADD), (config,), ('config',)),
+            ('config.worktree の追加', write(worktree, CONFIG_ADD), (worktree,), ('config',)),
+            ('hooks と config の両方', both(append(hooks + 'pre-commit', b'#\n'), append(config, CONFIG_ADD), write(worktree, CONFIG_ADD)),
+             (hooks + 'pre-commit', config, worktree), ('hooks', 'config', 'config')),
+            ('core.hooksPath の付け替え', append(config, b'[core]\n\thooksPath = other\n'), (config,), ('hooks',) * 4 + ('config',))):
+        apply, undo = keep_and(change, *paths)
+        add(f'検査と取り直しの間の{label}', tuple(named(*changes, run_rc=r) for r in ('0', '1')), build=layout_hooks_file,
+            midway=Midway('first', apply, undo), rcs=('0', '1'))
+    return cases
+
+
+# ---- 信号で終わる git(知らせの行)と、読めない作業ファイル ----
+
+def layout_every_git(base):
+    """compare の git の起動の場所の多くを 1 回で通る配置: 下のリポジトリと stash。"""
+    return with_change(T.layout_submodule, write('repo/a.txt', b'c\n'), run_git('stash', '-q'))(base)
+
+
+# (名前, 止める git)。隔離した config の数は /etc/gitconfig の有無で変わるので、前と後ろから数える
+KILLED_CHECK, KILLED_QUIET, KILLED_CONTEXTS = 'config-changed/no', named(run_rc='0'), failed('下のリポジトリの状態を取得できない')
+KILL_SITES = (
+    ('隔離 ls-files --stage', Site((b'ls-files',), 0, True), KILLED_CHECK), ('隔離 rev-parse HEAD', Site((b'rev-parse',), 0, True), KILLED_CHECK),
+    ('隔離 ls-tree', Site((b'ls-tree',), 0, True), KILLED_CHECK),
+    ('隔離 ls-files --stage(下)', Site((b'ls-files',), 1, True), KILLED_CHECK),
+    ('隔離 rev-parse HEAD(下)', Site((b'rev-parse',), 1, True), KILLED_CHECK), ('隔離 ls-tree(下)', Site((b'ls-tree',), 1, True), KILLED_CHECK),
+    ('隔離 config の最初', Site((b'config',), 0, True), KILLED_CHECK), ('隔離 config の 2 番目', Site((b'config',), 1, True), KILLED_CHECK),
+    ('隔離 config の 3 番目', Site((b'config',), 2, True), KILLED_CHECK),
+    ('隔離 config の後ろから 2 番目', Site((b'config',), -2, True), KILLED_QUIET), ('隔離 config の最後', Site((b'config',), -1, True), KILLED_CHECK),
+    ('rev-parse HEAD', Site((b'rev-parse', b'HEAD')), failed('rev-parse --verify HEAD が失敗した(rc={rc})')),
+    ('ls-files -s', Site((b'ls-files', b'-s')), failed('ls-files -s が失敗した')),
+    ('update-index', Site((b'update-index',)), failed('使い捨ての index を作れない')),
+    ('write-tree', Site((b'write-tree',)), failed('write-tree が失敗した(rc={rc})')),
+    ('symbolic-ref', Site((b'symbolic-ref',)), failed('symbolic-ref HEAD が失敗した(rc={rc})')),
+    ('for-each-ref', Site((b'for-each-ref',)), failed('for-each-ref が失敗した')),
+    # `--path-format` を知らない git と同じに扱い、付けずに引き直す
+    ('git-path hooks', Site((b'--git-path', b'hooks')), KILLED_QUIET), ('git-path config', Site((b'--git-path', b'config')), KILLED_QUIET),
+    ('git-path config.worktree', Site((b'--git-path', b'config.worktree')), KILLED_QUIET),
+    ('diff', Site((b'diff',)), failed('diff が失敗した')), ('status', Site((b'status',)), failed('status が失敗した')),
+    ('rev-parse refs/stash', Site((b'rev-parse', b'refs/stash')), failed('rev-parse refs/stash が失敗した(rc={rc})')),
+    ('reflog', Site((b'reflog',)), failed('reflog show refs/stash が失敗した')),
+    ('下の diff', Site((b'diff',), 1), KILLED_CONTEXTS), ('下の status', Site((b'status',), 1), KILLED_CONTEXTS),
+    ('ls-files -o', Site((b'ls-files', b'-o')), failed('ls-files -o が失敗した')))
+SITE_OF = {name: site for name, site, _ in KILL_SITES}
+EXTRA_KILLS = (
+    ('空ツリーの hash-object', T.layout_no_head, None, Site((b'hash-object',)), failed('空ツリーの ID を計算できない')),
+    ('下の空ツリーの hash-object', T.layout_sub_no_head, None, Site((b'hash-object',)), KILLED_CONTEXTS),
+    ('ls-files -u', T.layout_clean, lose_blob, Site((b'ls-files', b'-u')), failed('write-tree が失敗した(rc=128)')),
+    *((f'cat-file {word}', layout_module_in_index, None, Site((b'cat-file', word.encode()), 0, True), KILLED_CHECK)
+      for word in ('-t', '-s', 'blob')))
+# 代表の場所(名前, 配置, 止める git, 狙い): 背景の副シェル・env で始まる前景・ふつうの前景・コマンド置換・`||` の左・
+# 下のリポジトリの前景・下のリポジトリのコマンド置換
+SIGNAL_SITES = tuple((name, layout_every_git, site, want) for name, site, want in KILL_SITES if name in (
+    '隔離 ls-files --stage', '隔離 config の最後', 'ls-files -s', 'symbolic-ref', 'rev-parse refs/stash', '下の diff')) + (
+        ('下の空ツリーの hash-object', T.layout_sub_no_head, Site((b'hash-object',)), KILLED_CONTEXTS),)
+
+
+def core_limit(value):
+    """core の上限。0 と 1 では、core を外の道具へ渡す設定の Linux で、終わり方の状態の core の印が変わる
+    (1 は渡さない)。どちらも、作業フォルダへ core のファイルを作らない。"""
+    def preexec():
+        resource.setrlimit(resource.RLIMIT_CORE, (value, value))
+    return preexec
+
+
+def group_killed():
+    cases = []
+
+    def add(label, build, site, want, number, change=None, **kw):
+        cases.append(Case('O 信号で終わる git', label, build, (None, want.replace('{rc}', str(128 + number))), change=change,
+                          subs=('compare',), midway=Midway(site, int(number)), **kw))
+    for name, site, want in KILL_SITES:
+        add(f'KILL: {name}', layout_every_git, site, want, signal.SIGKILL)
+    for name, build, change, site, want in EXTRA_KILLS:
+        add(f'KILL: {name}', build, site, want, signal.SIGKILL, change)
+    for name, build, site, want in SIGNAL_SITES:
+        for word in ('TERM', 'HUP', 'INT', 'PIPE'):
+            add(f'{word}: {name}', build, site, want, getattr(signal, 'SIG' + word))
+        for limit in (0, 1):
+            add(f'SEGV(core の上限 {limit}): {name}', build, site, want, signal.SIGSEGV, kw={'preexec': core_limit(limit)})
+    return cases
+
+
+def in_work(name, change):
+    """読み手の作業フォルダ(記録の .work-*)の中のファイルを変える。"""
+    def apply(world):
+        found = [p for p in world.xdg.glob(f'dev-workflow/guard-*/.work-*/{name}')]
+        if len(found) != 1:
+            raise Mismatch(f'作業フォルダの {name} が {len(found)} 個')
+        change(found[0])
+    return apply
+
+
+def new_in_work(name, make):
+    """読み手の作業フォルダに、旧版がまだ作っていない名前の物を先に作る。"""
+    def apply(world):
+        found = list(world.xdg.glob('dev-workflow/guard-*/.work-*'))
+        if len(found) != 1 or os.path.lexists(found[0] / name):
+            raise Mismatch(f'作業フォルダが {len(found)} 個か、{name} がもう在る')
+        make(found[0] / name)
+    return apply
+
+
+def into_directory(path):
+    path.unlink()
+    path.mkdir()
+
+
+def to_self_mem(name):
+    """.git/<name> を /proc/self/mem へのリンクに替える変更と、その戻し。元のファイルは名前を変えて残し、同じ実体のまま
+    戻す(リンクの先には触れない)。"""
+    def apply(world):
+        path = world.repo / '.git' / name
+        if path.exists():
+            path.rename(path.with_name(name + '-kept'))
+        path.symlink_to('/proc/self/mem')
+
+    def undo(world):
+        path = world.repo / '.git' / name
+        path.unlink()
+        kept = path.with_name(name + '-kept')
+        if kept.exists():
+            kept.rename(path)
+    return apply, undo
+
+
+def group_unreadable_work():
+    """旧版の sha256_file(stderr を捨てない所)が、作業ファイルや config を読めないときの sha256sum の文。"""
+    cases = []
+    diff, status = SITE_OF['下の diff'], SITE_OF['下の status']
+    closed = lambda path: path.chmod(0)      # noqa: E731
+    for label, site, name, change in (
+            ('下の差分のファイルが開けない', diff, 'context-diff.bin', closed), ('下の差分のファイルが無い', diff, 'context-diff.bin', Path.unlink),
+            ('下の差分のファイルがフォルダに変わる', diff, 'context-diff.bin', into_directory),
+            ('下の status のファイルが開けない', status, 'context-status.z', closed),
+            ('下の index の一覧が開けない', SITE_OF['rev-parse HEAD'], 'context-1-stage.z', closed)):
+        cases.append(Case('O 読めない作業ファイル', label, layout_every_git, (None, KILLED_CONTEXTS), subs=('compare',),
+                          midway=Midway(site, in_work(name, change), lambda _world: None)))
+
+    # 照合の途中(下のリポジトリの HEAD と tree を読む git の間)で壊す
+    for label, name, stage, want in (
+            ('下の rev-parse HEAD', '隔離 rev-parse HEAD(下)', 'context-1-stage.z', KILLED_CONTEXTS),
+            ('下の ls-tree', '隔離 ls-tree(下)', 'context-1-stage.z', KILLED_CONTEXTS),
+            ('ls-tree', '隔離 ls-tree', 'context-0-stage.z', KILLED_QUIET)):
+        for word, change in (('開けない', closed), ('フォルダに変わる', into_directory)):
+            cases.append(Case('O 読めない作業ファイル', f'照合の {label} の途中で、index の一覧が{word}', layout_every_git,
+                              (None, want), subs=('compare',),
+                              midway=Midway(SITE_OF[name], in_work(stage, change), lambda _world: None)))
+
+    # 根のリポジトリの取り直しの作業ファイル(狙いは旧版の測定)
+    for name, work, closed_want, directory_want in (
+            ('ls-files -s', 'stage.z', 'retake-failed/no: 使い捨ての index を作れない', 'normal 作業ツリー=no git メタ=yes 変化=[index-tree]'),
+            ('for-each-ref', 'refs.txt', 'retake-failed/no: 4-meta.txt を書けない', 'normal 作業ツリー=no git メタ=yes 変化=[refs refs]'),
+            ('ls-files -o', 'untracked.raw.z', 'retake-failed/no: 一覧を並べ替えられない',
+             'normal 作業ツリー=yes git メタ=no 変化=[untracked-removed untracked-removed untracked-removed] 退避=[ok ok ok]')):
+        for word, change, want in (('開けない', closed, closed_want), ('フォルダに変わる', into_directory, directory_want)):
+            cases.append(Case('O 読めない作業ファイル', f'{name} の出力の {work} が{word}', layout_every_git, (None, want),
+                              subs=('compare',), midway=Midway(SITE_OF[name], in_work(work, change), lambda _world: None)))
+
+    # 旧版がこれから消すか書く名前に、先に別の物が在る形(rm・bash のリダイレクト・sort の書き込みの文)
+    for name, work, word, make, want in (
+            ('ls-files -s', 'index.tmp', 'フォルダに替わる', Path.mkdir, failed('使い捨ての index を作れない')),
+            ('ls-files -o', 'untracked.z', 'フォルダに替わる', Path.mkdir, failed('一覧を並べ替えられない')),
+            ('ls-files -o', 'untracked.z', '開けない', lambda path: path.touch(0), failed('一覧を並べ替えられない')),
+            ('ls-files -o', 'untracked.z', '開けるが書けない', lambda path: path.symlink_to('/dev/full'), failed('一覧を並べ替えられない'))):
+        cases.append(Case('O 読めない作業ファイル', f'{name} の途中で、{work} が{word}', layout_every_git, (None, want),
+                          subs=('compare',), midway=Midway(SITE_OF[name], new_in_work(work, make), lambda _world: None)))
+
+    cases.append(Case(*SELF_MEM, layout_every_git, (None, named('config', run_rc='0')), subs=('compare',),
+                      midway=Midway(SITE_OF['git-path config.worktree'], *to_self_mem('config'))))
+    # 答える git 自身がリンクを解くので、CHANGE の行に、止めた git の番号が出る。伏せるのはその番号だけ
+    cases.append(Case(*SELF_PID, layout_every_git, (None, (named('config', run_rc='0'), named('config'))), subs=('compare',), rcs=('0', '1'),
+                      midway=Midway(SITE_OF['git-path config'], *to_self_mem('config'), shows_pid=True)))
+    # 比較器自身の /proc/<番号>/mem は、読めると判定されるのに、開くか読むところで失敗する通常ファイル(開く側で中身が変わらない)。
+    # config.worktree は、extensions.worktreeConfig の無い配置では git が読まないので、照合の読み取りだけが失敗する
+    worktree = 'repo/.git/config.worktree'
+    cases.append(Case('O 読めない作業ファイル', 'config.worktree が、読めると判定されるのに読めない', layout_every_git,
+                      (None, named('config', run_rc='0')), subs=('compare',), midway=Midway(
+                          SITE_OF['git-path config.worktree'], lambda w: (w.base / worktree).symlink_to(f'/proc/{os.getpid()}/mem'),
+                          remove(worktree))))
+    return cases
+
+
+# ---- 比較の前提の外: 開いたプロセスによって中身が変わる特別なファイル ----
+
+# 管理担当の決定(2026-12-28): 開いたプロセスによって中身が変わる特別なファイル(/proc/self の下など)へ、設定ファイルが
+# 実行の途中で差し替わった形だけは、旧版と比べない。照合の途中に差し替えると、旧版の bash は空に読んで照合を通り(0 か 31)、
+# Rust は読めない物として config-changed で止まる。ふつうのファイル・ふつうのリンク・読めないファイルは、ほかの群で
+# 今までどおり比べる。ここでは Rust の結果を固定し、旧版の結果は流して記録に出す。下のリポジトリの作業ファイルが同じ
+# リンクに替わった形も、同じ理由(旧版は空に読んで 0・31・32、Rust は読めない物として止まる)で、ここに置く。
+SPECIAL = 'O 特別なファイル(比較の前提の外)'
+SPECIAL_SITES = (('ls-files', Site((b'ls-files',), 0, True)), ('rev-parse', Site((b'rev-parse',), 0, True)),
+                 ('ls-tree', Site((b'ls-tree',), 0, True)), ('config', Site((b'config',), 0, True)))
+SPECIAL_NAME = 'config-changed/no'
+SPECIAL_STDOUT = ('RESULT=incomparable\nWORKTREE_CHANGED=unknown\nGITMETA_CHANGED=yes\nREASON=config-changed\nGIT_SKIPPED=no\n'
+                  'CHANGE=config\t<base>/repo/.gitmodules\n')
+
+
+SPECIAL_WORK_STDOUT = ('RESULT=incomparable\nWORKTREE_CHANGED=unknown\nGITMETA_CHANGED=unknown\nREASON=retake-failed\n'
+                       'GIT_SKIPPED=no\n')
+SPECIAL_WORK_STDERR = ('sha256sum: -: Input/output error\n'
+                       'ERROR [retake-failed] 5 要素を取り直せない: 下のリポジトリの状態を取得できない\n').encode()
+
+
+@dataclasses.dataclass
+class Special(Case):
+    number: int = 0                 # 止める git の番号
+    rust: tuple = (SPECIAL_NAME, SPECIAL_STDOUT, b'')      # Rust の結果の固定(名前, stdout, stderr)
+    retakes: bool = False           # 取り直しの途中の件(元のリポジトリへの git を起動し、objects も足す)
+    opened: bool = False            # 旧版も Rust も、リンクを git の出力先として開く件(開いた側の番号だけを伏せる)
+
+
+def into_self_mem(path):
+    path.unlink()
+    path.symlink_to('/proc/self/mem')
+
+
+# (作業ファイル, 差し替える時点の名前, 止める git, その番号)。後の git が同じ名前へ書かない時点に替える
+SPECIAL_WORKS = (('context-status.z', '下の status', Site((b'status',), -1), 31), ('context-diff.bin', '下の diff', Site((b'diff',), -1), 30),
+                 *((f'context-{number}-stage.z', 'rev-parse HEAD', SITE_OF['rev-parse HEAD'], 16) for number in (2, 1)))
+
+
+def layout_clean_submodule(base):
+    """変更の無い下のリポジトリが 1 つ。git が何も書かないので、リンクへの書き込みの失敗が起きない。"""
+    return with_change(T.layout_submodule, run_git('checkout', '-q', '.', cwd='repo/sub'))(base)
+
+
+def mask_opened(read):
+    """git の出力先(fd 1)が /proc/<番号>/mem で、番号が、その git の親(リンクを開いた implement-guard)として観測した番号と
+    等しい物だけを伏せる。ちょうど 1 回の git に無ければ失敗にする。"""
+    found = 0
+    for record, launch in zip(read.records, read.launches):
+        kind, flags, pos, target = launch['fds'].get(1, (None,) * 4)
+        if target == b'/proc/%d/mem' % record['ppid']:
+            launch['fds'] = {**launch['fds'], 1: (kind, flags, pos, b'/proc/<pid>/mem')}
+            found += 1
+    if found != 1:
+        raise Mismatch(f'観測した番号の /proc/<番号>/mem を出力先にした git が 1 つでない: {found}')
+
+
+def group_special():
+    cases = []
+
+    def add(label, build, want, midway, number, **kw):
+        cases.append(Special(SPECIAL, f'{number} 回目の git({label} が /proc/self/mem へのリンクに変わる',
+                             T.with_files(build, {}, env=SIGNAL_SYSTEM), (None, want), subs=('compare',), rcs=('0', '1'), midway=midway,
+                             number=number, **kw))
+    for name in ('config', 'config.worktree'):
+        for number, (word, site) in enumerate(SPECIAL_SITES, 1):
+            # 旧版が止まるのは、差し替えた config を次の git 自身が読めない 1 つの時点だけ(ほかは空に読んで通る)
+            stops = name == 'config' and word == 'config'
+            want = (SPECIAL_NAME,) * 2 if stops else (named('config', run_rc='0'), named('config'))
+            add(f'{word})の途中で、{name}', T.layout_clean, want, Midway(site, *to_self_mem(name)), number)
+    for work, word, site, number in SPECIAL_WORKS:
+        add(f'{word})の途中で、作業ファイルの {work}', T.layout_two_submodules, (named('submodule', run_rc='0'), named('submodule')),
+            Midway(site, in_work(work, into_self_mem), lambda _world: None), number,
+            rust=(KILLED_CONTEXTS, SPECIAL_WORK_STDOUT, SPECIAL_WORK_STDERR), retakes=True)
+    for work in ('context-status.z', 'context-diff.bin'):
+        add(f'rev-parse HEAD)の途中で、まだ書いていない作業ファイルの {work}', layout_clean_submodule, (named(run_rc='0'), named()),
+            Midway(SITE_OF['rev-parse HEAD'], new_in_work(work, lambda path: path.symlink_to('/proc/self/mem')), lambda _world: None), 12,
+            rust=(KILLED_CONTEXTS, SPECIAL_WORK_STDOUT, SPECIAL_WORK_STDERR), retakes=True, opened=True)
+    return cases
+
+
+def judge_special(case, old, new, shown, problems):
+    """比較の前提の外の件。旧版の結果にかかわらず、Rust が終了値 33 で、固定した名前と出力で止まること。shown は Rust の
+    stdout の比べる形。止まるまでの git は旧版と同じで、照合の途中の件では、元のリポジトリへの git を 1 回も起動しないこと。"""
+    (want, stdout, stderr), name, was = case.rust, verdict(new, 'compare'), verdict(old, 'compare')
+    if new.result.code != 33:
+        problems.append(f'Rust が止まらずに通った({name})')
+        if old.result.code == 33:
+            problems.append(f'逆の形: 旧版は知らせて止まり({was})、Rust は通った({name})')
+    if name != want:
+        problems.append(f'Rust の結果が {want} でない: 終了値 {new.result.code}・{name}')
+    if shown != stdout or new.text[1] != stderr:
+        problems.append(f'Rust の出力が固定と違う: {readable(shown)}\n  stderr {readable(new.text[1])}')
+    if new.copies or len(new.records) < case.number or not case.retakes and not all(map(isolated, new.records)):
+        problems.append('Rust が cp か、元のリポジトリへの git を起動した(か、差し替えの git まで進んでいない)')
+    compare_launches(old.launches[:len(new.launches)], new.launches, problems)
+
+
+def run_special(case, base, watch, outcome):
+    world, records, env = prepare(case, base, watch)
+    number = stop_number(world, watch, records[0], 'compare', env, case.midway.at)
+    if number != case.number:
+        raise Mismatch(f'止める git が {case.number} 回目でない: {number}')
+    before, problems, names = surroundings(world, records), [], [None]
+    for _, run_rc, want in steps_of(case):
+        for record in records:
+            reads, added, label = {}, {}, f'compare --run-rc {run_rc}(記録 {record.side})'
+            for legacy in (False, True):
+                reads[legacy] = read_midway(world, watch, record, legacy, 'compare', env, case.midway, number, run_rc=run_rc)
+                if case.opened:
+                    mask_opened(reads[legacy])
+                added[legacy] = check_surroundings(before, surroundings(world, records), f'{"旧版" if legacy else "Rust"}の {label}',
+                                                   objects=not legacy and not case.retakes)
+                restore_objects(world, added[legacy])
+            found, was = [], verdict(reads[True], 'compare')
+            judge_special(case, reads[True], reads[False], plain_text(reads[False].result.stdout, world, record), found)
+            if case.retakes and added[True] != added[False]:
+                found.append('足した objects が旧版と違う')
+            if was != want:
+                found.append(f'旧版の結果が狙いと違う(狙い {want} / 今 {was})')
+            problems += [f'{label}: {p}' for p in found]
+            if record.side == 'O':      # 記録 R も同じ狙いと照らすので、書き出すのは 1 行だけ
+                names.append(was)
+                outcome.notes.append(f'{case.label}・--run-rc {run_rc}: 旧版 {reads[True].result.code}({was})/ '
+                                     f'Rust {reads[False].result.code}({verdict(reads[False], "compare")})')
+    outcome.verdicts.append((case.group, case.label, tuple(names)))
+    if problems:
+        raise Mismatch('; '.join(problems[:10]))
+    outcome.cases += 1
+
+
+def group_retake_budget():
+    return split_budget('読む量の予算の境目(HEAD が無い。空ツリーの計算の前で切れると理由が空)', 'O 予算', T.layout_no_head,
+                        (117_810, 121_932, 125_992))
+
+
+# ---- 群 P(名前と表示) ----
+
+ODD_NAMES = (('改行', b'new\nline'), ('改行と偽の行', b'x\nRESULT=normal\nCHANGE=refs\t+ y'), ('タブ', b'tab\tname'), ('引用符', b'q"uote'),
+             ('円記号', b'back\\slash'), ('制御文字', b'\x01\x1b[31m\x7f'), ('UTF-8 でない', b'bad\xff\xfename'), ('- で始まる', b'-rf'),
+             ('空白', b' two  words '), ('末尾の改行', b'end\n'), ('日本語', '日本語.txt'.encode()), ('グロブ', b'*?[a]'), ('$ と `', b'$HOME`id`'),
+             ('行の頭', b'CHANGE=head'), ('8 進に見える', b'\\101'))
+# git が受け付けるブランチの名前
+ODD_BRANCHES = (('引用符', b'q"uote'), ('日本語', '枝'.encode()), ('UTF-8 でない', b'bad\xff'), ('$ と `', b"a$(id)`x`'"), ('=', b'RESULT=normal'),
+                ('->', b'a->b'))
+ODD_STASHES = (('タブ', b'a\tCHANGE=refs\tb'), ('制御文字', b'\x01\x1b[31mred\x7f'), ('復帰', b'x\rRESULT=normal'), ('UTF-8 でない', b'bad\xff\xfe'),
+               ('空白', b'  two   words  '), ('日本語', '退避 1'.encode()), ('- で始まる', b'-n'), ('%', b'%s%n\\n'))
+
+
+def raw_path(world, name):
+    return Path(os.fsdecode(os.fsencode(str(world.repo)) + b'/' + name))
+
+
+def set_message(text):
+    """stash の記録の、いちばん新しい行の文を替える(git は制御文字をそのまま出す)。"""
+    def change(world):
+        path = world.repo / '.git/logs/refs/stash'
+        rows = path.read_bytes().split(b'\n')[:-1]
+        rows[-1] = rows[-1].split(b'\t', 1)[0] + b'\t' + text
+        path.write_bytes(b''.join(r + b'\n' for r in rows))
+    return change
+
+
+def layout_odd_state(base):
+    """記録の置き場のパスに、引用の要る文字がある配置。"""
+    world = T.new_world(base)
+    world.xdg = world.base / 'st\x01ate"x"\\'
+    world.xdg.mkdir()
+    return world
+
+
+def group_names():
+    cases = []
+    add = compare_adder(cases, 'P 名前と表示')
+    ok = ('ok',)
+    # Mac では作れない名前を含む。範囲 full は Linux だけで流すので、一覧はどの機械でも同じ形にする
+    for label, name in ODD_NAMES:
+        def layout(base, name=name):
+            world = T.new_world(base)
+            raw_path(world, b'0-gone ' + name).write_bytes(b'1')
+            raw_path(world, name + b' 1-changed').write_bytes(b'2')
+            return world
+
+        def change(world, name=name):
+            raw_path(world, b'0-gone ' + name).unlink()
+            raw_path(world, name + b' 1-changed').write_bytes(b'22')
+            raw_path(world, name).write_bytes(b'3')
+        # 追加と変更は git の並びの順に出る。追加した名前は、変えた名前の頭なので先に来る
+        add(f'未追跡の名前: {label}', named('status', 'untracked-added', 'untracked-changed', 'untracked-removed', base=ok * 2), change, layout)
+
+    def odd_links(base):
+        world = T.new_world(base)
+        for index, (_, name) in enumerate(ODD_NAMES):
+            os.symlink(name, os.fsencode(str(world.repo / f'link{index:02d}')))
+        return world
+    add('未追跡のリンクの行き先の全部の名前', named(*['untracked-changed'] * len(ODD_NAMES), base=ok * len(ODD_NAMES)), lambda w: [
+        (w.repo / f'link{i:02d}').unlink() or (w.repo / f'link{i:02d}').symlink_to('elsewhere') for i in range(len(ODD_NAMES))], odd_links)
+    add('追跡中の名前の全部', named('tracked-diff', 'status'), lambda w: [raw_path(w, n).write_bytes(b'2') for _, n in ODD_NAMES],
+        with_change(T.layout_clean, lambda w: [raw_path(w, n).write_bytes(b'1') for _, n in ODD_NAMES],
+                    run_git('add', '-A'), run_git('commit', '-q', '-m', 'names')))
+    for label, name in ODD_BRANCHES:
+        ref = os.fsdecode(b'refs/heads/' + name)
+        add(f'ブランチの名前: {label}', named('branch', 'refs', 'refs'), both(
+            run_git('update-ref', ref, 'HEAD'), run_git('symbolic-ref', 'HEAD', ref), run_git('update-ref', '-d', ref + '-old')),
+            with_change(T.layout_clean, run_git('update-ref', ref + '-old', 'HEAD')))
+    for label, text in ODD_STASHES:
+        add(f'stash の文: {label}', named('refs', 'stash', 'stash'), both(
+            run_git('stash', 'drop', '-q'), write('repo/a.txt', b'again\n'), run_git('stash', '-q'), set_message(text + b' new')),
+            with_change(T.layout_stash, set_message(text)))
+
+    def odd_task(base):
+        world = T.new_world(base)
+        world.task = 'task/t "1"\n.md'
+        (world.repo / 'task/t.md').rename(world.repo / world.task)
+        return world
+    add('タスク本文の名前', named('untracked-changed', base=ok), lambda w: (w.repo / w.task).write_bytes(b'x'), odd_task)
+    add('タスク本文の名前(無視。T 行の報告)', named('untracked-changed', base=ok), lambda w: (w.repo / w.task).write_bytes(b'x'),
+        with_change(odd_task, append('repo/.git/info/exclude', b'task/\n')))
+    add('記録の置き場の名前', named('tracked-diff', 'status', 'untracked-changed', base=ok), both(write('repo/a.txt', b'x\n'), WT_CHANGE),
+        layout_odd_state)
+    return cases
+
+
+# ---- Rust の compare が起動するもの(git だけ) ----
+
+EVERY_CHANGE = both(
+    write('repo/a.txt', b'c\n'), run_git('stash', '-q'), COMMIT, run_git('checkout', '-q', '-b', 'other'), write('repo/a.txt', b'd\n'),
+    WT_CHANGE, remove('repo/u2.txt'), append('repo/task/t.md', b'x\n'), write('repo/new.txt', b'n'), append('repo/sub/x', b'y'))
+CHILD_CASES = (
+    ('変化なし', T.layout_clean, named(run_rc='0'), None),
+    ('全部の要素の変化', T.layout_submodule, named(
+        'tracked-diff', 'status', 'submodule', 'untracked-added', 'untracked-changed', 'untracked-changed', 'untracked-removed',
+        'head', 'index-tree', 'branch', 'refs', 'refs', 'refs', 'stash', 'stash', base=('ok',) * 3, run_rc='0'), EVERY_CHANGE))
+
+
+def group_children():
+    return [Case('L 起動するもの', label, build, (None, want), change=change) for label, build, want, change in CHILD_CASES]
+
+
+def run_child(case, base, watch, outcome):
+    """最後まで進む compare で、Rust の入口の直接の子が git だけで、結果の名前が狙いと同じこと(1 件)。"""
+    if not T.strace_works():        # 固定した件数と合わないので、件数の確かめも不合格になる
+        outcome.not_run.append(f'{case.group}/{case.label}: strace が使えない')
+        return
+    world, records, env = prepare(case, base, watch)
+    trace = base / 'trace'
+    args = [b'-f', b'-qq', b'-e', T.TRACE_CHILDREN, b'-o', os.fsencode(trace), os.fsencode(str(T.FIXTURE))]
+    args += [os.fsencode(a) for a in reader_argv('compare', world, records[1])]
+    result = A.launch(shutil.which('strace'), 'strace', args, env, cwd=str(world.cwd), base=str(world.base), timeout=300,
+                      label='strace')
+    bad = T.judge_children(trace.read_bytes(), {'git': os.fsencode(str(watch.git.bin / 'git'))})
+    name = verdict(types.SimpleNamespace(result=result), 'compare')
+    if name != case.want[1]:
+        bad.append(f'Rust の結果が狙いと違う(狙い {case.want[1]} / 今 {name}): {result.stderr[-200:]!r}')
+    if bad:
+        outcome.failures.append(f'{case.group}/{case.label}: ' + '; '.join(bad))
+    else:
+        outcome.cases += 1
+
+
 # ---- 群 H(出力の故障・起動の状態・子の環境・信号・閉じた fd) ----
 
 SCRIPT_NAMES = FIXTURES / 'script_names.json'
@@ -1290,23 +2372,28 @@ def script_names():
 
 
 def group_output():
-    """stdout と stderr の書き出しの失敗。照合が同じ compare は、stdout に書くのが境界の後なので入れない。
-    ファイルの大きさの上限(RLIMIT_FSIZE)は、旧版の中間のファイルの書き込みも止める(00:35 の決定で比べない)ので使わない。"""
+    """stdout と stderr の書き出しの失敗。ファイルの大きさの上限(RLIMIT_FSIZE)は、旧版の中間のファイルの書き込みも
+    止める(00:35 の決定で比べない)ので使わない。"""
     hook = write('repo/.git/hooks/zz', b'z')
-    sources = (('config-check 同じ', 'config-check', None, None),
-               ('config-check 設定の違い', 'config-check', append('repo/.git/config', CONFIG_ADD), None),
-               ('config-check 記録が無い', 'config-check', None, file_edit(ORIGINS, Path.unlink)),
-               ('compare hooks の違い', 'compare', hook, None),
-               ('compare 設定の違い', 'compare', append('repo/.git/config', CONFIG_ADD), None),
-               ('compare 使用先の違い', 'compare', add_gitlink('newsub'), None))
+    sources = (('config-check 同じ', 'config-check', None, None, '0'),
+               ('config-check 設定の違い', 'config-check', append('repo/.git/config', CONFIG_ADD), None, '0'),
+               ('config-check 記録が無い', 'config-check', None, file_edit(ORIGINS, Path.unlink), '0'),
+               ('compare hooks の違い', 'compare', hook, None, '0'),
+               ('compare 設定の違い', 'compare', append('repo/.git/config', CONFIG_ADD), None, '0'),
+               ('compare 使用先の違い', 'compare', add_gitlink('newsub'), None, '0'),
+               # ここから判定の行(RESULT= より後)と、取り直しの失敗の行
+               ('compare 判定 normal', 'compare', None, None, '0'),
+               ('compare 判定 takeover', 'compare', both(append('repo/u1.txt', b'x'), run_git('branch', 'added')), None, '1'),
+               ('compare 判定 fallback', 'compare', None, None, '1'),
+               ('compare 取り直しの失敗', 'compare', lose_blob, None, '0'))
     cases = []
-    for name, sub, change, change_record in sources:
+    for name, sub, change, change_record, run_rc in sources:
         for stream in ('stdout', 'stderr'):
             for kind in ('full', 'closed', 'dir', 'file'):
                 cases.append(Case('H 出力の故障', f'{name}: {stream} が {kind}', T.layout_clean, (None, None), change=change,
-                                  edit=change_record, subs=(sub,), kw={stream: kind}))
+                                  edit=change_record, subs=(sub,), kw={stream: kind}, rcs=(run_rc,)))
             cases.append(Case('H 出力の故障', f'{name}: {stream} が閉じたパイプ(SIGPIPE 無視)', T.layout_clean,
-                              (None, None), change=change, edit=change_record, subs=(sub,),
+                              (None, None), change=change, edit=change_record, subs=(sub,), rcs=(run_rc,),
                               kw={stream: 'closed', 'preexec': T.ignore_pipe}))
     return cases
 
@@ -1365,7 +2452,7 @@ class Budget:
     def __init__(self, label, build, set_n, low, high, chains, group='I 予算'):
         self.group, self.label, self.build, self.set_n = group, label, build, set_n
         self.low, self.high = low, high
-        self.chains = chains        # サブコマンド → n を増やしたときの結果の名前の並び(旧版の実測)
+        self.chains = chains        # サブコマンド → n を増やしたときの結果の名前の並び(旧版の実測。budget_name の形)
 
 
 BIG = 2_400_000            # 何度も読む include 先の大きさ
@@ -1377,14 +2464,16 @@ def pad_text(n):
     return b'#' * (n - 1) + b'\n'
 
 
-def layout_pad(base):
-    world = T.new_world(base)
-    (world.base / 'big.cfg').write_bytes(pad_text(BIG))
-    (world.base / 'pad.cfg').write_bytes(pad_text(1))
-    # 成り立たない条件の include 先は、照合では読むが、git の 1 回ごとの読む量には数えない(take が通る)
-    append('repo/.git/config', b'[includeIf "onbranch:other"]\n\tpath = {base}/big.cfg\n'
-                               b'[includeIf "onbranch:other"]\n\tpath = {base}/pad.cfg\n')(world)
-    return world
+def layout_pad(build):
+    def make(base):
+        world = build(base)
+        (world.base / 'big.cfg').write_bytes(pad_text(BIG))
+        (world.base / 'pad.cfg').write_bytes(pad_text(1))
+        # 成り立たない条件の include 先は、照合では読むが、git の 1 回ごとの読む量には数えない(take が通る)
+        append('repo/.git/config', b'[includeIf "onbranch:other"]\n\tpath = {base}/big.cfg\n'
+                                   b'[includeIf "onbranch:other"]\n\tpath = {base}/pad.cfg\n')(world)
+        return world
+    return make
 
 
 def is_candidate(block, name):
@@ -1446,13 +2535,29 @@ def inactive_context(number, first):
 CHANGED_LATE, CHANGED_EARLY = 'config-changed/no', 'config-changed/yes'
 
 
+RETAKE = 'retake-failed'
+
+
+def split_budget(label, group, build, cuts):
+    """読む量の境目を compare で全部見る件。取り直しの git ごとに境目が 1 つずつ(約 1,015 バイトおき)あり、1 件では長いので、
+    n の範囲を 4 つに分ける。範囲の端は前後の件の両方で見る。cuts は境目と境目の真ん中。境目は配置のパスの長さと
+    機械の /etc/gitconfig の大きさで動くので、長さは even_base でそろえ、/etc/gitconfig は信号の件と同じく読ませない。"""
+    build = T.with_files(build, {}, env=SIGNAL_SYSTEM)
+    chains = (('normal', RETAKE), (RETAKE,), (RETAKE,), (RETAKE, CHANGED_LATE, CHANGED_EARLY))
+    ends = (1, *cuts, 16_000_000)
+    return [Budget(f'{label}: compare {i + 1}/4', layout_pad(build), set_pad(81), ends[i], ends[i + 1], {'compare': chains[i]}, group=group)
+            for i in range(4)]
+
+
 def group_budget():
-    big = {'config-check': ('same', CHANGED_LATE, CHANGED_EARLY), 'compare': ('border', CHANGED_LATE, CHANGED_EARLY)}
-    both_early = {'config-check': ('same', CHANGED_EARLY), 'compare': ('border', CHANGED_EARLY)}
-    both_late = {'config-check': ('same', CHANGED_LATE), 'compare': ('border', CHANGED_LATE)}
+    big = {'config-check': ('same', CHANGED_LATE, CHANGED_EARLY)}
+    both_early = {'config-check': ('same', CHANGED_EARLY), 'compare': ('normal', CHANGED_EARLY)}
+    both_late = {'config-check': ('same', CHANGED_LATE), 'compare': ('normal', CHANGED_LATE)}
     return [
-        Budget('読む量 200 MiB(include 先の 1 つの大きさを 1 バイトずつ動かす)', layout_pad, set_pad(81), 1, 16_000_000, big),
-        Budget('1 ファイル 16 MiB', layout_pad, set_pad(1), 1, PAD_LIMIT, both_early),
+        Budget('読む量 200 MiB(include 先の 1 つの大きさを 1 バイトずつ動かす)', layout_pad(T.new_world), set_pad(81), 1,
+               16_000_000, big),
+        *split_budget('読む量 200 MiB', 'I 予算', T.new_world, (117_798, 121_920, 125_980)),
+        Budget('1 ファイル 16 MiB', layout_pad(T.new_world), set_pad(1), 1, PAD_LIMIT, both_early),
         Budget('plan-root の数 2,000', T.layout_clean,
                set_rows(ORIGINS, b'plan-root\t', lambda i, first: b'plan-root\t/x'), 5, 2100, both_early),
         Budget('使用先の root の候補の数 2,000', T.layout_clean,
@@ -1461,27 +2566,46 @@ def group_budget():
     ]
 
 
-def budget_name(read, sub):
-    """旧版か Rust の結果の名前。境界(Rust の 99 と、旧版が照合を通った物)は border にまとめる。"""
-    if read.result.code == BOUNDARY:
-        return 'border'
-    name = verdict(read, sub)
-    return 'border' if name == 'border0' else name
+def budget_name(name):
+    """並びと照らす短い名前。判定は RESULT だけ、取り直しの失敗は理由を外す(理由の並びは verdicts.json が持つ)。"""
+    return RETAKE if name.startswith(RETAKE + '/') else name.split(' ')[0]
+
+
+def budget_key(read, sub):
+    """2 分探索で見分ける値: 結果の名前と、元のリポジトリへの git の数。予算が切れた git の地点ごとに違う値になる
+    (n を増やすと数は減るだけなので、同じ理由が離れて 2 回出ても見落とさない)。"""
+    return f'{verdict(read, sub)}・git {sum(not isolated(r) for r in read.records)}'
+
+
+def once_in_a_row(names):
+    return [name for i, name in enumerate(names) if i == 0 or names[i - 1] != name]
+
+
+# 予算の件の置き場のパスの長さ。読む量の境目は、記録に入るパスの長さで動く。HOME の長さは機械で違うのでそろえる
+BUDGET_PATH = 128
+
+
+def even_base(base):
+    """base の下の、パス全体が BUDGET_PATH バイトになる場所。HOME が長すぎてそろえられなければ止める。"""
+    rest = BUDGET_PATH - len(os.fsencode(str(base))) - 1
+    if rest < 1:
+        raise AssertionError(f'比較器の置き場のパスが長すぎる(HOME を {1 - rest} バイト以上短くする): {base}')
+    return Path(base) / ('p' * rest)
 
 
 def run_budget(case, base, watch, outcome):
     """境目を Rust の 2 分探索で全部見つけ、その前後(n と n+1)で旧版と Rust を比べる。旧版の結果が前後で
     変わり、並びが実測と同じことを確かめる(境目が 1 つでもずれれば、前後のどちらかで旧版と違う)。"""
     prepared = Case(case.group, case.label, case.build, (None, None))
-    world, records, env = prepare(prepared, base, watch)
+    world, records, env = prepare(prepared, even_base(base), watch)
     problems = []
-    for sub in SUBS:
+    for sub in case.chains:
         seen = {}
 
         def probe(n):
             if n not in seen:
                 case.set_n(records, world, n)
-                seen[n] = budget_name(read_once(world, watch, records[1], OLD_READER, sub, env), sub)
+                seen[n] = budget_key(read_once(world, watch, records[1], OLD_READER, sub, env), sub)
             return seen[n]
 
         def search(low, high):
@@ -1493,22 +2617,18 @@ def run_budget(case, base, watch, outcome):
             return search(low, middle) + search(middle, high)
         edges = search(case.low, case.high)
         chain = [probe(case.low)] + [probe(n + 1) for n in edges]
-        if tuple(chain) != case.chains[sub]:
+        if tuple(once_in_a_row([budget_name(k.rsplit('・', 1)[0]) for k in chain])) != case.chains[sub]:
             problems.append(f'{sub}: 結果の並びが実測と違う: {chain}(境目 {edges})')
         for n in sorted({case.low, case.high, *edges, *(n + 1 for n in edges)}):
             case.set_n(records, world, n)
             before = surroundings(world, records)
             reads = {}
             for record in records:
-                old, new = read_pair(world, watch, record, sub, env, prepared)
-                reads[record.side, True], reads[record.side, False] = old, new
-                after = surroundings(world, records)
-                check_surroundings(before, after, f'{sub}(n={n})', objects=sub == 'config-check')
-                before = after
                 found = []
-                judge_pair(old, new, sub, prepared, found)
-                if budget_name(old, sub) != seen[n]:
-                    found.append(f'旧版 {budget_name(old, sub)} / Rust {seen[n]}')
+                old, new = read_pair(world, watch, records, record, sub, env, before, found)
+                reads[record.side, True], reads[record.side, False] = old, new
+                if budget_key(old, sub) != seen[n]:
+                    found.append(f'旧版 {budget_key(old, sub)} / Rust {seen[n]}')
                 problems += [f'{sub}(n={n}・記録 {record.side}): {p}' for p in found]
                 outcome.reads += 1
             judge_records(reads, sub, problems)
@@ -1518,7 +2638,7 @@ def run_budget(case, base, watch, outcome):
     outcome.cases += 1
 
 
-# ---- 信号(両方が起動する git の地点。旧版だけが起動する道具の地点は、固定期待と Rust の単体テストで見る) ----
+# ---- 信号(両方が起動する git の地点の全部。旧版だけが起動する道具の地点は、固定期待と Rust の単体テストで見る) ----
 
 SIGNALS = (signal.SIGTERM, signal.SIGINT, signal.SIGHUP)
 # /etc/gitconfig の有無は機械で違い、あると(空でも)隔離した git が 1 回増える。機械の物は読ませず、system の設定が
@@ -1531,7 +2651,7 @@ SIGNAL_LAYOUTS = {f'{name}{"" if there else "・system の設定なし"}':
 
 
 class Signals:
-    """1 つの配置と 1 つのサブコマンドで、隔離した git の起動の全部を順に止めて信号を送る件。"""
+    """1 つの配置と 1 つのサブコマンドで、git の起動の全部(compare は取り直しの git も)を順に止めて信号を送る件。"""
 
     def __init__(self, layout, sub, sig, count, ignored=False):
         self.group, self.layout, self.sub, self.sig = 'H 信号', layout, sub, sig
@@ -1539,42 +2659,44 @@ class Signals:
         self.label = f'{sub}: {sig.name}{"(無視した起動)" if ignored else ""}({layout})'
 
 
-# 配置ごとの地点の数(実測。旧版と Rust、config-check と compare で同じ)
-SIGNAL_POINTS = {'清潔': 7, '下のリポジトリと include': 14, '清潔・system の設定なし': 6, '下のリポジトリと include・system の設定なし': 13}
+# 配置ごとの地点の数(実測。旧版と Rust で同じ)。値は (隔離した git, 取り直しの、元のリポジトリへの git)
+SIGNAL_POINTS = {'清潔': (7, 13), '下のリポジトリと include': (14, 15), '清潔・system の設定なし': (6, 13),
+                 '下のリポジトリと include・system の設定なし': (13, 15)}
 
 
 def group_signal():
     cases = []
-    for layout, count in SIGNAL_POINTS.items():
+    for layout, (checks, retakes) in SIGNAL_POINTS.items():
         for sub in SUBS:
             for sig in SIGNALS:
-                cases.append(Signals(layout, sub, sig, count))
-                cases.append(Signals(layout, sub, sig, count, ignored=True))
+                for ignored in (False, True):
+                    cases.append(Signals(layout, sub, sig, (checks, retakes if sub == 'compare' else 0), ignored))
     return cases
 
 
 def judge_signal(case, old, new, problems):
-    """信号を送った旧版と Rust。ふつうの件と同じく、終了値・stdout・stderr・git の列を比べ、境界の印は
-    judge_boundary に通す(旧版が照合の失敗で止まっていれば見落とし)。終わり方は件ごとに 1 つに決まる。"""
-    judge_pair(old, new, case.sub, Case(case.group, case.label, None, (None, None)), problems)
-    want = 20 if not case.ignored else 0 if case.sub == 'config-check' else BOUNDARY
-    if new.result.code != want:
-        problems.append(f'信号の後の終了値が {want} でない: {new.result.code}')
+    """信号を送った旧版と Rust の終わり方。件ごとに 1 つに決まる。途中で終わったときに、合格に見える行を出さない。"""
+    want = 0 if case.ignored else 20
+    for who, read in (('旧版', old), ('Rust', new)):
+        if read.result.code != want:
+            problems.append(f'信号の後の{who}の終了値が {want} でない: {read.result.code}')
+        if not case.ignored and read.result.stdout:
+            problems.append(f'信号で終わった{who}が stdout に書いた: {A.clip(read.result.stdout)}')
 
 
 def run_signals(case, base, watch, outcome):
     prepared = Case(case.group, case.label, SIGNAL_LAYOUTS[case.layout], (None, None), subs=(case.sub,))
     world, records, env = prepare(prepared, base, watch)
-    record = records[1]
-    old, new = read_pair(world, watch, record, case.sub, env, prepared)     # 信号を送らない読み。地点の数を両方で測る
-    points = [len([r for r in read.records if isolated(r)]) for read in (old, new)]
+    record, before, problems = records[1], surroundings(world, records), []
+    # 信号を送らない読み。地点の数を両方で測る
+    pair = read_pair(world, watch, records, record, case.sub, env, before, problems, read=read_once)
+    points = [(sum(map(isolated, r.records)), sum(not isolated(x) for x in r.records)) for r in pair]
     if points != [case.count] * 2:
-        raise Mismatch(f'信号の地点(隔離した git の起動)の数が固定と違う: 旧版 {points[0]}・Rust {points[1]} / 固定 {case.count}')
-    total = case.count
-    before = surroundings(world, records)
-    problems = []
+        raise Mismatch(f'信号の地点(隔離した git・元のリポジトリへの git)の数が固定と違う: 旧版 {points[0]}・Rust {points[1]} / '
+                       f'固定 {case.count}')
+    total = sum(case.count)
 
-    def send(number, legacy, stop=None):
+    def send(number, world, watch, record, legacy, sub, env, run_rc):
         died = [False]
 
         def during(process):
@@ -1586,23 +2708,18 @@ def run_signals(case, base, watch, outcome):
                 died[0], _ = T.support_proc.wait_state(process.pid, lambda s: s in T.support_proc.DEAD_STATES, 0.2)
             finally:
                 watch.git.release(number)
-        run = read_once(world, watch, record, legacy, case.sub, env, stop=stop, during=during, stop_at=(number,),
+        run = read_once(world, watch, record, legacy, sub, env, run_rc=run_rc, during=during, stop_at=(number,),
                         preexec=T.ignore_signal(case.sig) if case.ignored else None)
         stopped = next((r for r in run.records if r['seq'] == number), None)
-        if stopped is None or not isolated(stopped):
-            raise Mismatch(f'{number} 番目の起動が、隔離した git でない')
+        if stopped is None or isolated(stopped) != (number <= case.count[0]):
+            raise Mismatch(f'{number} 番目の起動が、狙った git でない')
         if died[0] and (legacy or not T.writes_to_fifo(stopped)):
             raise Mismatch(f'{number} 番目: 解放の前に終わった(罠を後へ延ばさなかった)')
         return run
     # 無視した起動は、最後の地点だけで確かめる(どの地点でも、罠を置けないことは同じ)
     for number in range(total, total + 1) if case.ignored else range(1, total + 1):
-        # read_pair と同じ順: Rust を先に流し、境界の印なら、旧版を境界で止める番号を決める
-        new = send(number, OLD_READER)
-        old = send(number, True, len(new.records) + 1 if new.result.code == BOUNDARY else None)
-        after = surroundings(world, records)
-        check_surroundings(before, after, f'{number} 番目の信号', objects=case.sub == 'config-check')
-        before = after
         found = []
+        old, new = read_pair(world, watch, records, record, case.sub, env, before, found, read=functools.partial(send, number))
         judge_signal(case, old, new, found)
         problems += [f'{number} 番目: {p}' for p in found]
         outcome.reads += 1
@@ -1615,10 +2732,12 @@ def run_signals(case, base, watch, outcome):
 
 CLOSED_FDS = FIXTURES / 'closed_fds.json'
 CLOSED_SETS = ((0,), (1,), (2,), (0, 1, 2))
-CLOSED_SCENARIOS = (('config-check 同じ', 'config-check', None),
-                    ('config-check 設定の違い', 'config-check', append('repo/.git/config', CONFIG_ADD)),
-                    ('compare 同じ', 'compare', None),
-                    ('compare hooks の違い', 'compare', write('repo/.git/hooks/zz', b'z')))
+CLOSED_SCENARIOS = (('config-check 同じ', 'config-check', None, '0'),
+                    ('config-check 設定の違い', 'config-check', append('repo/.git/config', CONFIG_ADD), '0'),
+                    ('compare 同じ', 'compare', None, '0'),
+                    ('compare hooks の違い', 'compare', write('repo/.git/hooks/zz', b'z'), '0'),
+                    ('compare 変化あり', 'compare', append('repo/u1.txt', b'x'), '1'),
+                    ('compare 変化なし(--run-rc 1)', 'compare', None, '1'))
 
 
 def plain_text(data, world, record):
@@ -1628,7 +2747,7 @@ def plain_text(data, world, record):
 
 def closed_fd_results(root):
     out = {}
-    for name, sub, change in CLOSED_SCENARIOS:
+    for name, sub, change, run_rc in CLOSED_SCENARIOS:
         base = Path(root) / f'closed-{next_number():04d}'
         base.mkdir(parents=True)
         try:
@@ -1638,7 +2757,7 @@ def closed_fd_results(root):
                 label = f'{name}: fd {",".join(map(str, fds))} を閉じた'
                 out[label] = {}
                 for side, legacy in (('old', True), ('rust', False)):
-                    read = read_once(world, watch, records[1], legacy, sub, env, preexec=A.close_fds(fds))
+                    read = read_once(world, watch, records[1], legacy, sub, env, run_rc=run_rc, preexec=A.close_fds(fds))
                     left = [n for n in os.listdir(records[1].state) if n.startswith('.work-')]
                     out[label][side] = {'code': read.result.code, 'stdout': plain_text(read.result.stdout, world, records[1]),
                                         'stderr': plain_text(A.normalize(read.result, legacy).stderr, world, records[1]),
@@ -1666,12 +2785,19 @@ def run_closed_fds(root, outcome):
 MAC_FIXED = FIXTURES / 'mac_fixed.json'
 MALFORMED = lines_edit(ORIGINS, twice(b'plan-admin\t'))
 MAC_CASES = (
-    # (名前, 変更, 記録の書き換え, 結果の名前)。名前は ASCII の小文字だけ
-    ('same', None, None, ('same', 'border')),
-    ('config', append('repo/.git/config', CONFIG_ADD), None, CONFIG),
-    ('hooks', write('repo/.git/hooks/added', b'x\n', 0o755), None, HOOKS),
-    ('missing', None, file_edit(ORIGINS, Path.unlink), MISSING),
-    ('malformed', None, MALFORMED, CONFIG),
+    # (名前, 変更, 記録の書き換え, compare の --run-rc, 結果の名前)。名前は ASCII の小文字だけ
+    ('same', None, None, '0', ('same', named(run_rc='0'))),
+    ('config', append('repo/.git/config', CONFIG_ADD), None, '0', CONFIG),
+    ('hooks', write('repo/.git/hooks/added', b'x\n', 0o755), None, '0', HOOKS),
+    ('missing', None, file_edit(ORIGINS, Path.unlink), '0', MISSING),
+    ('malformed', None, MALFORMED, '0', CONFIG),
+    ('fallback', None, None, '1', ('same', named())),
+    ('takeover', both(write('repo/a.txt', b'changed\n'), append('repo/u1.txt', b'x'), remove('repo/u2.txt'),
+                      write('repo/u3.txt', b'new\n'), append('repo/task/t.md', b'more\n'),
+                      run_git('update-ref', 'refs/heads/added', 'HEAD')), None, '1',
+     ('same', named('tracked-diff', 'status', 'untracked-changed', 'untracked-changed', 'untracked-added',
+                    'untracked-removed', 'refs', base=('ok', 'ok', 'ok')))),
+    ('retake', lose_blob, None, '0', ('same', failed('write-tree が失敗した(rc=128)'))),
 )
 
 
@@ -1687,22 +2813,13 @@ def layout_mac(base):
     return world
 
 
-def mac_read(world, watch, record, sub, env, legacy):
-    """固定期待と比べる形の結果。境界の後は比べない(旧版は止めた所まで)。"""
-    if not legacy:
-        read = read_once(world, watch, record, False, sub, env)
-        if read.result.code != BOUNDARY:
-            return read, {'code': read.result.code, 'stdout': plain_text(read.result.stdout, world, record),
-                          'stderr': plain_text(read.result.stderr, world, record)}
-        return read, {'code': 'border', 'stdout': plain_text(read.result.stdout, world, record),
-                      'stderr': plain_text(without_boundary(read.result.stderr), world, record)}
-    read = read_once(world, watch, record, True, sub, env)
-    real = next((r['seq'] for r in read.records if not isolated(r)), None)
-    if sub == 'compare' and real is not None:
-        read = read_once(world, watch, record, True, sub, env, stop=real)
-        return read, {'code': 'border', 'stdout': '', 'stderr': plain_text(read.border.stderr, world, record)}
+def mac_read(world, watch, record, sub, env, legacy, run_rc):
+    """固定期待と比べる形の結果。"""
+    read = read_once(world, watch, record, legacy, sub, env, run_rc=run_rc)
+    if read.result.code == RETIRED_CODE:
+        raise Mismatch(f'{sub} が、消した境界の印の終了値 {RETIRED_CODE} を返した')
     return read, {'code': read.result.code, 'stdout': plain_text(read.result.stdout, world, record),
-                  'stderr': plain_text(A.normalize(read.result, True).stderr, world, record)}
+                  'stderr': plain_text(A.normalize(read.result, legacy).stderr, world, record)}
 
 
 def mac_world(base, watch, change, edit_record, legacy, build=layout_mac, extra=None):
@@ -1723,7 +2840,7 @@ def mac_world(base, watch, change, edit_record, legacy, build=layout_mac, extra=
 def mac_results(root, legacy, outcome=None):
     """固定期待の形の結果 {名前: {サブコマンド: 結果}}。legacy なら旧版の読み手で、旧版と Rust の両方の記録を読む。"""
     out = {}
-    for name, change, edit_record, names in MAC_CASES:
+    for name, change, edit_record, run_rc, names in MAC_CASES:
         base = Path(root) / f'mac-{next_number():04d}'
         base.mkdir(parents=True)
         try:
@@ -1734,8 +2851,10 @@ def mac_results(root, legacy, outcome=None):
                 before = surroundings(world, records)
                 got = []
                 for record in records:
-                    read, result = mac_read(world, watch, record, sub, env, legacy)
+                    read, result = mac_read(world, watch, record, sub, env, legacy, run_rc)
                     got.append(result)
+                    if verdict(read, sub) != want:
+                        raise Mismatch(f'{name} の {sub}: 結果の名前が狙いと違う(狙い {want} / 今 {verdict(read, sub)})')
                     if want.endswith('/yes') and read.records:
                         raise Mismatch(f'{name} の {sub}: GIT_SKIPPED=yes なのに git を {len(read.records)} 回起動した')
                 check_surroundings(before, surroundings(world, records), f'{name} の {sub}', objects=sub == 'config-check')
@@ -1749,7 +2868,7 @@ def mac_results(root, legacy, outcome=None):
 
 
 def run_mac_fixed(root, outcome, legacy):
-    """名前つきの 5 件を固定期待と比べる。"""
+    """名前つきの件を固定期待と比べる。"""
     fixed = fixed_json('mac_fixed.json')['cases']
     now = mac_results(root, legacy)
     for name in sorted(set(fixed) | set(now)):
@@ -1763,35 +2882,32 @@ def run_mac_fixed(root, outcome, legacy):
                 outcome.reads += 1
 
 
-def judge_expected(read, sub, code, reason, launches, observed=True):
-    """Rust の 1 回の結果が (終了値, REASON, git を起動するか) のとおりか。config-check の 0 は stdout の全部を、
-    照合の失敗は GIT_SKIPPED の値も照らす。observed が偽なら、観測器を通していないので起動の数は見ない。"""
-    fields = fields_of(read.result)
-    if read.result.code != code or fields.get(b'REASON', b'').decode() != reason:
-        raise Mismatch(f'{sub}: 終了値 {read.result.code}・stdout {readable(read.result.stdout)}\n  stderr {readable(read.result.stderr)}')
-    if code == 0 and read.result.stdout != b'CONFIG=same\nGIT_SKIPPED=no\n':
-        raise Mismatch(f'{sub}: 同じときの stdout が違う: {readable(read.result.stdout)}')
-    if code == 33 and fields.get(b'GIT_SKIPPED') != (b'no' if launches else b'yes'):
-        raise Mismatch(f'{sub}: GIT_SKIPPED が違う: {readable(read.result.stdout)}')
-    if code == BOUNDARY:
-        without_boundary(read.result.stderr)
-        if read.result.stdout:
-            raise Mismatch(f'{sub}: 境界で stdout に書いた: {readable(read.result.stdout)}')
-    elif code == 0 and read.result.stderr or code == 33 and not re.fullmatch(
+def judge_expected(read, sub, code, reason, launches, stdout, observed=True):
+    """Rust の 1 回の結果が、終了値・REASON・git を起動するか・stdout の全体のとおりか。照合の失敗は git を 1 回も起動せず、
+    config-check は隔離した git だけ、compare は元のリポジトリへの git も起動する。observed が偽なら、観測器を通して
+    いないので起動は見ない。stdout は比べる形(plain_text)の全体。"""
+    shown, have = readable(read.result.stdout), read.text[0]
+    if read.result.code != code or fields_of(read.result).get(b'REASON', b'').decode() != reason:
+        raise Mismatch(f'{sub}: 終了値 {read.result.code}・stdout {shown}\n  stderr {readable(read.result.stderr)}')
+    if have != stdout.encode():
+        raise Mismatch(f'{sub}: stdout が違う: {readable(have)}\n  狙い {readable(stdout)}')
+    if code == 0 and read.result.stderr or code == 33 and not re.fullmatch(
             rb'ERROR \[' + reason.encode() + rb'\] [^\n]+\n', read.result.stderr):
         raise Mismatch(f'{sub}: stderr が違う: {readable(read.result.stderr)}')
-    if observed and bool(read.records) != launches:
-        raise Mismatch(f'{sub}: git の起動が {len(read.records)} 回')
-    if not all(isolated(r) for r in read.records) or read.copies:
-        raise Mismatch(f'{sub}: 元のリポジトリへの git か cp を起動した')
+    if read.copies:
+        raise Mismatch(f'{sub}: cp を起動した')
+    real = sum(not isolated(r) for r in read.records)
+    if observed and (bool(read.records) != launches or bool(real) != (launches and sub == 'compare')):
+        raise Mismatch(f'{sub}: git の起動が {len(read.records)} 回(元のリポジトリへは {real} 回)')
 
 
-def expect_read(world, watch, record, sub, env, code, reason, launches, observed=True):
+def expect_read(world, watch, record, sub, env, code, reason, launches, stdout, observed=True):
     """Rust の結果を直に確かめる(旧版が無い Mac の件)。"""
     before = surroundings(world, [record])
     read = read_once(world, watch, record, False, sub, env)
     check_surroundings(before, surroundings(world, [record]), sub)
-    judge_expected(read, sub, code, reason, launches, observed)
+    read.text = (plain_text(read.result.stdout, world, record).encode(), read.text[1])
+    judge_expected(read, sub, code, reason, launches, stdout, observed)
     return read
 
 
@@ -1805,22 +2921,37 @@ def layout_nfd(base):
     return world
 
 
-# (名前, 配置, 変更, 渡す環境, config-check の (終了値, REASON, git を起動するか), compare の同じ組)
-SELF_SAME = ((0, '', True), (BOUNDARY, '', True))
-SELF_HOOKS = ((0, '', True), (33, 'hooks-changed', False))
-SELF_CONFIG = ((33, 'config-changed', False), (33, 'config-changed', False))
+# (名前, 配置, 変更, 渡す環境, config-check の (終了値, REASON, git を起動するか, stdout の全体), compare の同じ組)
+CONFIG_SAME = (0, '', True, 'CONFIG=same\nGIT_SKIPPED=no\n')
+SELF_SAME = (CONFIG_SAME, (0, '', True, 'RESULT=normal\nWORKTREE_CHANGED=no\nGITMETA_CHANGED=no\n'))
+
+
+def stopped_compare(reason, changed):
+    return (33, reason, False, f'RESULT=incomparable\nWORKTREE_CHANGED=unknown\nGITMETA_CHANGED=yes\nREASON={reason}\n'
+                               f'GIT_SKIPPED=yes\nCHANGE={reason.split("-")[0]}\t<base>/{changed}\n')
+
+
+def self_hooks(changed):
+    return CONFIG_SAME, stopped_compare('hooks-changed', changed)
+
+
+def self_config(changed):
+    return ((33, 'config-changed', False, 'RESULT=incomparable\nREASON=config-changed\nGIT_SKIPPED=yes\n'
+                                          f'CHANGE=config\t<base>/{changed}\n'), stopped_compare('config-changed', changed))
+
+
+NFD_HOOK = 'repo/.git/hooks/' + unicodedata.normalize('NFD', 'ぎ')
+NFD_CONFIG = unicodedata.normalize('NFD', 'が') + '.cfg'
 SELF_CASES = (
     ('下のリポジトリと include', T.layout_signal_rich, None, {}, SELF_SAME),
     ('HEAD 無し', T.layout_no_head, None, {}, SELF_SAME),
     ('linked worktree', T.layout_worktree, None, {}, SELF_SAME),
     ('同じ中身の新しい設定のファイル', layout_mac, replace_same('repo/.git/config'), {}, SELF_SAME),
-    ('.git のフォルダの置き換え', layout_mac, replace_dir('repo/.git'), {}, SELF_CONFIG),
-    ('~/.gitconfig を作る', layout_mac, write('home/.gitconfig', CONFIG_ADD), {}, SELF_CONFIG),
+    ('.git のフォルダの置き換え', layout_mac, replace_dir('repo/.git'), {}, self_config('repo/.git/config')),
+    ('~/.gitconfig を作る', layout_mac, write('home/.gitconfig', CONFIG_ADD), {}, self_config('home/.gitconfig')),
     ('NFD の名前', layout_nfd, None, {}, SELF_SAME),
-    ('NFD の名前の hooks を変える', layout_nfd,
-     append('repo/.git/hooks/' + unicodedata.normalize('NFD', 'ぎ'), b'x'), {}, SELF_HOOKS),
-    ('NFD の名前の include 先を変える', layout_nfd,
-     append(unicodedata.normalize('NFD', 'が') + '.cfg', CONFIG_ADD), {}, SELF_CONFIG),
+    ('NFD の名前の hooks を変える', layout_nfd, append(NFD_HOOK, b'x'), {}, self_hooks(NFD_HOOK)),
+    ('NFD の名前の include 先を変える', layout_nfd, append(NFD_CONFIG, CONFIG_ADD), {}, self_config(NFD_CONFIG)),
 )
 
 
@@ -1839,13 +2970,13 @@ def self_case(root, outcome, name, build, change, extra, wants, system_git=''):
         record, _ = take(world, watch, False, env)
         if change is not None:
             change(world)
-        for sub, (code, reason, launches) in zip(SUBS, wants):
+        for sub, want in zip(SUBS, wants):
             try:
-                expect_read(world, watch, record, sub, env, code, reason, launches, observed=not system_git)
+                expect_read(world, watch, record, sub, env, *want, observed=not system_git)
                 if system_git:      # 同じ git を観測器を通してもう 1 回読み、起動の有無も確かめる
                     through = Watch(base / f'watch-{sub}', git=system_git)
                     world.path_prefix = [*through.path, os.path.dirname(system_git)]
-                    expect_read(world, through, record, sub, T.side_env(world, extra), code, reason, launches)
+                    expect_read(world, through, record, sub, T.side_env(world, extra), *want)
                     world.path_prefix = [os.path.dirname(system_git)]
                 outcome.cases += 1
             except Mismatch as error:
@@ -1877,7 +3008,7 @@ case " $* " in
 esac
 exec "{{real}}" "$@"
 """
-SYSTEM_CASES = (('', None, SELF_SAME), (' で設定の違い', append('repo/.git/config', CONFIG_ADD), SELF_CONFIG))
+SYSTEM_CASES = (('', None, SELF_SAME), (' で設定の違い', append('repo/.git/config', CONFIG_ADD), self_config('repo/.git/config')))
 SYSTEM_COUNT_NEW = 2 * len(SYSTEM_CASES)
 SYSTEM_COUNT_OLD = 1 + SYSTEM_COUNT_NEW
 
@@ -1957,66 +3088,47 @@ def run_old_git_legacy(root, outcome):
 
 
 def run_signed(root, outcome):
-    """署名後の実行物: 名前つきの 5 件と、Rust の take の記録を config-check と compare で読む 2 件。"""
+    """署名後の実行物: 名前つきの件(4 つの結果を含む)と、Rust の take の記録を config-check と compare で読む 2 件。"""
     run_mac_fixed(root, outcome, False)
     self_case(root, outcome, *SELF_CASES[0])
 
 
-# ---- 旧 selftest(config-check を Rust へ、compare は先に Rust・99 なら旧版へ) ----
+# ---- 旧 selftest(config-check と compare を Rust へ) ----
 
 SELFTEST_IDS = ('A', 'B1', 'B2', 'B3', 'B4', 'B5', 'B6', 'B7', 'B8', 'B9', 'B10', 'B11', 'B12', 'C10', 'D1', 'D2', 'D3', 'D4', 'D5',
                 'D6', 'E1', 'E2', 'E3', 'E4', 'E5', 'E6', 'E7', 'E8', 'E9', 'E10', 'F1', 'F2', 'F3', 'F4', 'F5', 'F6', 'G',
                 'H1', 'I', 'K', 'M1', 'M2', 'M3', 'M4', 'M5', 'M6', 'M7', 'M9', 'M10', 'M11', 'M12', 'M14', 'M15', 'M16',
                 'M18', 'M20', 'M21', 'M22', 'M23', 'M24', 'M25', 'M26', 'N1', 'N2', 'N3', 'N6', 'N7', 'N8', 'N10', 'N11', 'N12')
 SELFTEST_MIN_RUST_LINES = 1168         # Rust を通った起動を含む確かめの行の最低件数(基準の容器の実測)
-MISSED_CODE = 98
-MISSED_MARK = 'MISSED [s3i-c-selftest]'
 WRAPPER = """#!/usr/bin/env bash
-# S3I-C の Rust 流しの包み。config-check は Rust の検査専用入口へ。compare は先に Rust を流し、境界の印(99)なら
-# 旧版を流す。旧版の REASON が照合の失敗なら、Rust が違いを見落としたので、固有の終了値と印で落とす。ほかの
-# サブコマンドは旧版へ渡す(Rust 流しは S3I-A と S3I-B の比較器で見る)。
+# S3I-C の Rust 流しの包み。決めたサブコマンドは Rust の検査専用入口だけへ渡す(旧版へは回さない)。ほかのサブコマンドは
+# 旧版へ渡す(Rust 流しは S3I-A と S3I-B の比較器で見る)。
 case "${{1-}}" in
-  config-check) printf 'config-check\\n' >> '{log}'; exec '{rust}' "$@" ;;
-  compare)
-    printf 'compare\\n' >> '{log}'
-    s3ic_dir="$(mktemp -d '{tmp}/w-XXXXXX')" || exit 97
-    '{rust}' "$@" >"$s3ic_dir/o" 2>"$s3ic_dir/e"; s3ic_rc=$?
-    if [ "$s3ic_rc" -ne {boundary} ]; then cat "$s3ic_dir/o"; cat "$s3ic_dir/e" >&2; exit "$s3ic_rc"; fi
-    bash '{old}' "$@" >"$s3ic_dir/o" 2>"$s3ic_dir/e"; s3ic_rc=$?
-    s3ic_reason="$(sed -n 's/^REASON=//p' "$s3ic_dir/o")"
-    case "$s3ic_reason" in
-      {reasons})
-        printf '%s\\n' "$s3ic_reason" >> '{missed}'
-        printf '%s Rust は 99・旧版は %s\\n' '{mark}' "$s3ic_reason" >&2; exit {code} ;;
-    esac
-    cat "$s3ic_dir/o"; cat "$s3ic_dir/e" >&2; exit "$s3ic_rc" ;;
+  {subs}) printf '%s\\n' "$1" >> '{log}'; exec '{rust}' "$@" ;;
   *) exec bash '{old}' "$@" ;;
 esac
 """
 
 
-def write_wrapper(directory, rust):
+def write_wrapper(directory, rust, subs=SUBS):
+    """Rust へ渡すサブコマンドが subs の包み。(包み, Rust への起動の記録)。"""
     directory.mkdir(parents=True, exist_ok=True)
-    paths = {'log': directory / 'rust.log', 'missed': directory / 'missed.log', 'tmp': directory / 'tmp'}
-    paths['tmp'].mkdir()
-    head = WRAPPER.format(old=OLD, rust=rust, boundary=BOUNDARY, reasons='|'.join(CHECK_REASONS), mark=MISSED_MARK,
-                          code=MISSED_CODE, **paths).encode()
+    log = directory / 'rust.log'
+    head = WRAPPER.format(old=OLD, rust=rust, log=log, subs='|'.join(subs)).encode()
     path = directory / 'wrapper.sh'
-    path.write_bytes(head + 'exit 99\n# ---- 以下は旧版の本文(実行されない) ----\n'.encode() + OLD.read_bytes())
+    path.write_bytes(head + 'exit 98\n# ---- 以下は旧版の本文(実行されない) ----\n'.encode() + OLD.read_bytes())
     path.chmod(0o755)
-    return path, paths
+    return path, log
 
 
-def selftest_once(case_id, root, rust):
-    """1 つの ID を旧版流し(rust=False)か Rust 流しで流す。((ID, 行, Rust への起動), 見落とし)。"""
+def selftest_once(case_id, root, rust, subs=SUBS):
+    """1 つの ID を旧版流し(rust=False)か Rust 流しで流す。(ID, 行, Rust への起動)。"""
     directory = Path(root) / f'selftest-{case_id}-{"rust" if rust else "old"}'
     directory.mkdir(parents=True)
     if not rust:
-        return A.run_selftest(None, [case_id], directory)[0], []
-    wrapper, paths = write_wrapper(directory / 'wrap', T.FIXTURE)
-    got = A.run_selftest(wrapper, [case_id], directory, paths['log'])[0]
-    missed = paths['missed'].read_text().splitlines() if paths['missed'].exists() else []
-    return got, missed
+        return A.run_selftest(None, [case_id], directory)[0]
+    wrapper, log = write_wrapper(directory / 'wrap', T.FIXTURE, subs)
+    return A.run_selftest(wrapper, [case_id], directory, log)[0]
 
 
 def run_selftests(root, outcome, jobs, ids=SELFTEST_IDS, dump=None):
@@ -2026,26 +3138,41 @@ def run_selftests(root, outcome, jobs, ids=SELFTEST_IDS, dump=None):
         rust = [pool.submit(selftest_once, i, root, True) for i in ids]
         old, rust = [f.result() for f in old], [f.result() for f in rust]
     if dump:
-        Path(dump).write_text(json.dumps([{'case': c, 'line': A.selftest_text_key(t), 'reason': ''} for (_, lines, _), _ in rust
+        Path(dump).write_text(json.dumps([{'case': c, 'line': A.selftest_text_key(t), 'reason': ''} for _, lines, _ in rust
                                           for v, c, t in lines if v == 'FAIL'], ensure_ascii=False, indent=1) + '\n')
-    lines, old_only, problems = A.judge_selftest([r for r, _ in old], [r for r, _ in rust], allowed, SELFTEST_MIN_RUST_LINES)
-    for case_id, (_, missed) in zip(ids, rust):
-        if missed:      # 許す一覧に入れられない
-            problems.append(f'{case_id}: Rust が 99 を返したのに、旧版は照合で止まった(違いの見落とし): {missed}')
+    lines, old_only, problems = A.judge_selftest(old, rust, allowed, SELFTEST_MIN_RUST_LINES)
     outcome.failures += [f'旧 selftest: {p}' for p in problems]
     outcome.cases += len(ids) if not problems else 0
     print(f'S3I-C: 旧 selftest: {len(ids)} 個の ID・Rust を通った行 {lines} 件(最低 {SELFTEST_MIN_RUST_LINES} 件)・'
           f'旧版だけの行 {old_only} 件', flush=True)
 
 
+# ---- 消した境界の印 ----
+
+IG_SOURCES = HERE.parent / 'crates/cli/src/commands/implement_guard'
+
+
+def run_no_mark(_root, outcome):
+    """境界の印の文字が、Rust の実行物のバイト列にも、ソースにも残っていないこと。"""
+    sources = sorted(IG_SOURCES.rglob('*.rs'))
+    if len(sources) < 10:
+        raise Mismatch(f'ソースが見つからない({len(sources)} 個)')
+    for name, paths in (('実行物', [Path(str(T.FIXTURE))]), ('ソース', sources)):
+        found = [p.name for p in paths if RETIRED_MARK in p.read_bytes()]
+        if found:
+            outcome.failures.append(f'境界の印 {RETIRED_MARK.decode()} が{name}に残っている: {found}')
+        else:
+            outcome.cases += 1
+
+
 # ---- 固定 ----
 
 # 固定ファイルの sha256。ファイルだけを書き換えても通らないようにする。
 FIXED_PINS = {
-    'case_lists.json': 'a692f688b0ec10807035e91ecf3604cdfa319f57f8c9ef76d829bc1ff33e08c4',
-    'verdicts.json': '4a4dda51f7e910e3e64af31c59dcef67a7878c02691cf52af9706567c9e1df58',
-    'closed_fds.json': '22cbd24fe518e9e756ad60c0a546ca01c7f616de5e803d4b505cd5e88c96efb4',
-    'mac_fixed.json': '8e832f52a4a21851ada2bfe54e720fe0d42a25d94f6ae1c3a322ca32f4233568',
+    'case_lists.json': '4c9bf19a2ffad82c08ef91ca48d0218f1f01697462850f2206d18b7f2cec3ac7',
+    'verdicts.json': '87e8b96a54cbc5531fdaca84bc92149b22b94cb258a9c40b90ac0c742fdc1279',
+    'closed_fds.json': '6da6951b2ee64f6d297b2dddfffbabad22f71259f9c60900a33819344f394122',
+    'mac_fixed.json': 'c458cf62bb6ce3802b3efaba5d4a4326528ec360a073c89aab7eb947e286aba5',
     'old_git.json': 'e7a68030ccbfa4d941e57db3bf1f0188f6bbee95214dc40a95a4f38758776050',
     'selftest_allowed.json': '81f51b8471339f8198d103c83834b1566f8ac8ae4fe35cb77f870558ec0e262b',
 }
@@ -2061,13 +3188,15 @@ def fixed_json(name):
 # ---- 範囲と main ----
 
 GROUPS = (group_same, group_config, group_allowed, group_plan, group_hooks, group_context, group_record, group_output,
-          group_startup, group_child_env)
+          group_startup, group_child_env, group_judgement, group_changes, group_broken, group_retake, group_killed,
+          group_unreadable_work, group_names)
 
 
 def full_cases():
     """範囲 full の、旧版と Rust を直接比べる件の一覧(件, 流し方)。"""
-    cases = [(c, run_budget) for c in group_budget()] + [(c, run_signals) for c in group_signal()]
-    return cases + [(c, run_quad) for g in GROUPS for c in g()]
+    cases = [(c, run_budget) for c in group_budget() + group_retake_budget()] + [(c, run_signals) for c in group_signal()]
+    return cases + [(c, run_quad) for g in GROUPS for c in g()] + [(c, run_special) for c in group_special()] \
+        + [(c, run_child) for c in group_children()]
 
 
 def case_lists():
@@ -2149,7 +3278,7 @@ def write_json(path, data):
 
 def main(argv=None):
     global REQUIRE_STRACE, OLD_READER
-    parser = argparse.ArgumentParser(description='S3I-C: config-check と、compare の照合の旧版と Rust の比較')
+    parser = argparse.ArgumentParser(description='S3I-C・S3I-C2: config-check と compare の旧版と Rust の比較')
     parser.add_argument('--fixture', required=True)
     parser.add_argument('--scope', choices=('full', 'mac', 'signed'))
     parser.add_argument('--require-strace', action='store_true')
@@ -2202,11 +3331,13 @@ def main(argv=None):
             problems.append('strace が使えない(--require-strace)')
         if scope == 'signed':
             stage('signed', 'self', SIGNED_COUNT, run_signed)
+            stage('境界の印が無い', 'self', 2, run_no_mark)
         elif scope == 'mac':
             stage('J Mac(固定期待)', 'self', FIXED_COUNT, run_mac_fixed, False)
             stage('J Mac', 'self', SELF_COUNT, run_mac)
             stage('J Mac(標準の git)', 'self', None, run_system_git, SYSTEM_GIT)
             stage('J Mac(古い git のまね)', 'self', SYSTEM_COUNT_OLD, run_old_git)
+            stage('境界の印が無い', 'self', 2, run_no_mark)
             not_run.append('旧版との直接の比較(範囲 full。Mac には bash 4.0 以上が無い)')
         else:
             if T.BASH is None:
@@ -2218,7 +3349,7 @@ def main(argv=None):
                 not args.case or any(x in c.label for x in args.case))]
             outcomes = run_all(cases, root, args.jobs)
             for case, outcome in outcomes:
-                results.setdefault(case.group, ('compare', []))[1].append(outcome)
+                results.setdefault(case.group, ('self' if case.group == SPECIAL else 'compare', []))[1].append(outcome)
             if git_version() >= (2, 45):
                 for case, outcome in run_all([(c, run_quad) for c in group_reftable()], root, args.jobs):
                     results.setdefault(case.group, ('compare', []))[1].append(outcome)
@@ -2246,6 +3377,7 @@ def main(argv=None):
                 stage('J Mac(標準の git)', 'self', None, run_system_git, SYSTEM_GIT)
                 stage('J Mac(古い git のまね)', 'self', SYSTEM_COUNT_OLD, run_old_git)
                 stage('J 旧版(古い git のまね)', 'self', 1, run_old_git_legacy)
+                stage('境界の印が無い', 'self', 2, run_no_mark)
                 stage('旧 selftest', 'self', len(SELFTEST_IDS), run_selftests, args.jobs, SELFTEST_IDS, args.dump_selftest)
     finally:
         A.make_writable(root)
@@ -2262,6 +3394,8 @@ def main(argv=None):
             print(f'  異常: {failure}')
         problems += total.failures
         not_run += total.not_run
+        for note in total.notes:
+            print(f'S3I-C: 前提の外の記録: {note}')
         traced += total.traced
         for sub in SUBS:
             skipped[sub] += total.skipped[sub]

@@ -229,6 +229,471 @@
    "point": "",
    "scenario": "same",
    "sub": "compare"
+  },
+  {
+   "errno": 13,
+   "fault": "取り直しの置き場の mkdir が EACCES",
+   "layout": "include も下のリポジトリも無い",
+   "old": "preload:mkdir:/new:mkdir",
+   "outcome": {
+    "rc": 20,
+    "stderr": "mkdir: cannot create directory '<base>/state/dev-workflow/guard-<id>/.work-<name>/new': Permission denied\nERROR [internal] 予期しない失敗(終了コード 1・行 2745)\n",
+    "stdout": "",
+    "work": 0
+   },
+   "point": "fail:mkdir:new",
+   "scenario": "same",
+   "sub": "compare"
+  },
+  {
+   "errno": 5,
+   "fault": "取り直しの一覧の sort が失敗する",
+   "layout": "include も下のリポジトリも無い",
+   "old": "nth:sort",
+   "outcome": {
+    "rc": 33,
+    "stderr": "ERROR [retake-failed] 5 要素を取り直せない: 一覧を並べ替えられない\n",
+    "stdout": "RESULT=incomparable\nWORKTREE_CHANGED=unknown\nGITMETA_CHANGED=unknown\nREASON=retake-failed\nGIT_SKIPPED=no\n",
+    "work": 0
+   },
+   "point": "fail:sort",
+   "scenario": "same",
+   "sub": "compare"
+  },
+  {
+   "errno": 5,
+   "fault": "取り直しの hooks の sha256sum が失敗する",
+   "layout": "include も下のリポジトリも無い",
+   "old": "nth:sha256:hook#3",
+   "outcome": {
+    "rc": 0,
+    "stderr": "",
+    "stdout": "RESULT=normal\nWORKTREE_CHANGED=no\nGITMETA_CHANGED=yes\nCHANGE=hooks\t<base>/repo/.git/hooks/post-update.sample\n",
+    "work": 0
+   },
+   "point": "fail:sha256:hook#3",
+   "scenario": "same",
+   "sub": "compare"
+  },
+  {
+   "errno": 5,
+   "fault": "取り直しの hooks の stat が失敗する",
+   "layout": "include も下のリポジトリも無い",
+   "old": "nth:stat-mode:hook#3",
+   "outcome": {
+    "rc": 0,
+    "stderr": "",
+    "stdout": "RESULT=normal\nWORKTREE_CHANGED=no\nGITMETA_CHANGED=yes\nCHANGE=hooks\t<base>/repo/.git/hooks/post-update.sample\n",
+    "work": 0
+   },
+   "point": "fail:stat:hook#3",
+   "scenario": "same",
+   "sub": "compare"
+  },
+  {
+   "errno": 5,
+   "fault": "取り直しの設定の sha256sum が失敗する",
+   "layout": "include も下のリポジトリも無い",
+   "old": "nth:sha256:config-digest#2",
+   "outcome": {
+    "rc": 0,
+    "stderr": "",
+    "stdout": "RESULT=normal\nWORKTREE_CHANGED=no\nGITMETA_CHANGED=yes\nCHANGE=config\t<base>/repo/.git/config\n",
+    "work": 0
+   },
+   "point": "fail:sha256:config-digest#2",
+   "scenario": "same",
+   "sub": "compare"
+  },
+  {
+   "errno": 5,
+   "fault": "差分の cmp が読めない",
+   "layout": "include も下のリポジトリも無い",
+   "old": "preload:read:snapshot/1-diff.bin:cmp",
+   "outcome": {
+    "rc": 0,
+    "stderr": "cmp: <base>/state/dev-workflow/guard-<id>/snapshot/1-diff.bin: Input/output error\n",
+    "stdout": "RESULT=normal\nWORKTREE_CHANGED=yes\nGITMETA_CHANGED=no\nCHANGE=tracked-diff\t<base>/state/dev-workflow/guard-<id>/snapshot/1-diff.bin\t<sha>\n",
+    "work": 0
+   },
+   "point": "fail:read-cmp:1-diff.bin",
+   "scenario": "same",
+   "sub": "compare"
+  },
+  {
+   "errno": 5,
+   "fault": "一覧の cmp が読めない",
+   "layout": "include も下のリポジトリも無い",
+   "old": "preload:read:snapshot/2-status.z:cmp",
+   "outcome": {
+    "rc": 0,
+    "stderr": "cmp: <base>/state/dev-workflow/guard-<id>/snapshot/2-status.z: Input/output error\n",
+    "stdout": "RESULT=normal\nWORKTREE_CHANGED=yes\nGITMETA_CHANGED=no\nCHANGE=status\t<base>/state/dev-workflow/guard-<id>/snapshot/2-status.z\t<sha>\n",
+    "work": 0
+   },
+   "point": "fail:read-cmp:2-status.z",
+   "scenario": "same",
+   "sub": "compare"
+  },
+  {
+   "errno": 5,
+   "fault": "下のリポジトリの cmp が読めない",
+   "layout": "include も下のリポジトリも無い",
+   "old": "preload:read:snapshot/6-contexts.txt:cmp",
+   "outcome": {
+    "rc": 0,
+    "stderr": "cmp: <base>/state/dev-workflow/guard-<id>/snapshot/6-contexts.txt: Input/output error\n",
+    "stdout": "RESULT=normal\nWORKTREE_CHANGED=yes\nGITMETA_CHANGED=no\nCHANGE=submodule\t<base>/state/dev-workflow/guard-<id>/snapshot/6-contexts.txt\t<sha>\n",
+    "work": 0
+   },
+   "point": "fail:read-cmp:6-contexts.txt",
+   "scenario": "same",
+   "sub": "compare"
+  },
+  {
+   "errno": 5,
+   "fault": "stash の cmp が読めない",
+   "layout": "include も下のリポジトリも無い",
+   "old": "preload:read:snapshot/5-stash.txt:cmp",
+   "outcome": {
+    "rc": 0,
+    "stderr": "cmp: <base>/state/dev-workflow/guard-<id>/snapshot/5-stash.txt: Input/output error\n",
+    "stdout": "RESULT=normal\nWORKTREE_CHANGED=no\nGITMETA_CHANGED=yes\nCHANGE=stash\t~ 並びだけが変わった\n",
+    "work": 0
+   },
+   "point": "fail:read-cmp:5-stash.txt",
+   "scenario": "same",
+   "sub": "compare"
+  },
+  {
+   "errno": 5,
+   "fault": "新しい差分の sha256sum が失敗する",
+   "layout": "include も下のリポジトリも無い",
+   "old": "nth:sha256:new-diff",
+   "outcome": {
+    "rc": 20,
+    "stderr": "ERROR [internal] 予期しない失敗(終了コード 1・行 386)\nERROR [internal] 予期しない失敗(終了コード 20・行 2892)\n",
+    "stdout": "",
+    "work": 0
+   },
+   "point": "fail:sha256:new-diff",
+   "scenario": "worktree",
+   "sub": "compare"
+  },
+  {
+   "errno": 5,
+   "fault": "新しい一覧の sha256sum が失敗する",
+   "layout": "include も下のリポジトリも無い",
+   "old": "nth:sha256:new-status",
+   "outcome": {
+    "rc": 20,
+    "stderr": "ERROR [internal] 予期しない失敗(終了コード 1・行 386)\nERROR [internal] 予期しない失敗(終了コード 20・行 2896)\n",
+    "stdout": "",
+    "work": 0
+   },
+   "point": "fail:sha256:new-status",
+   "scenario": "worktree",
+   "sub": "compare"
+  },
+  {
+   "errno": 5,
+   "fault": "未追跡のファイルの stat が失敗する",
+   "layout": "include も下のリポジトリも無い",
+   "old": "nth:stat-mode:row",
+   "outcome": {
+    "rc": 0,
+    "stderr": "",
+    "stdout": "RESULT=normal\nWORKTREE_CHANGED=yes\nGITMETA_CHANGED=no\nCHANGE=untracked-changed\ttask/t.md\nBASE=<base>/state/dev-workflow/guard-<id>/files/task/t.md\tok\n",
+    "work": 0
+   },
+   "point": "fail:stat:row",
+   "scenario": "same",
+   "sub": "compare"
+  },
+  {
+   "errno": 5,
+   "fault": "未追跡のファイルの sha256sum が失敗する",
+   "layout": "include も下のリポジトリも無い",
+   "old": "nth:sha256:row",
+   "outcome": {
+    "rc": 0,
+    "stderr": "",
+    "stdout": "RESULT=normal\nWORKTREE_CHANGED=yes\nGITMETA_CHANGED=no\nCHANGE=untracked-changed\ttask/t.md\nBASE=<base>/state/dev-workflow/guard-<id>/files/task/t.md\tok\n",
+    "work": 0
+   },
+   "point": "fail:sha256:row",
+   "scenario": "same",
+   "sub": "compare"
+  },
+  {
+   "errno": 5,
+   "fault": "退避のコピーの stat が失敗する",
+   "layout": "include も下のリポジトリも無い",
+   "old": "nth:stat-mode:backup",
+   "outcome": {
+    "rc": 0,
+    "stderr": "",
+    "stdout": "RESULT=normal\nWORKTREE_CHANGED=yes\nGITMETA_CHANGED=no\nCHANGE=tracked-diff\t<base>/state/dev-workflow/guard-<id>/snapshot/1-diff.bin\t<sha>\nCHANGE=status\t<base>/state/dev-workflow/guard-<id>/snapshot/2-status.z\t<sha>\nCHANGE=untracked-changed\tln\nBASE=<base>/state/dev-workflow/guard-<id>/files/ln\tok\nCHANGE=untracked-changed\tu1.txt\nBASE=<base>/state/dev-workflow/guard-<id>/files/u1.txt\tunverified\nCHANGE=untracked-removed\tu2.txt\nBASE=<base>/state/dev-workflow/guard-<id>/files/u2.txt\tok\nCHANGE=untracked-changed\t<base>/repo/task/t.md\nBASE=<base>/state/dev-workflow/guard-<id>/taskmd-body\tok\n",
+    "work": 0
+   },
+   "point": "fail:stat:backup",
+   "scenario": "worktree",
+   "sub": "compare"
+  },
+  {
+   "errno": 5,
+   "fault": "退避のコピーの sha256sum が失敗する",
+   "layout": "include も下のリポジトリも無い",
+   "old": "nth:sha256:backup",
+   "outcome": {
+    "rc": 0,
+    "stderr": "",
+    "stdout": "RESULT=normal\nWORKTREE_CHANGED=yes\nGITMETA_CHANGED=no\nCHANGE=tracked-diff\t<base>/state/dev-workflow/guard-<id>/snapshot/1-diff.bin\t<sha>\nCHANGE=status\t<base>/state/dev-workflow/guard-<id>/snapshot/2-status.z\t<sha>\nCHANGE=untracked-changed\tln\nBASE=<base>/state/dev-workflow/guard-<id>/files/ln\tok\nCHANGE=untracked-changed\tu1.txt\nBASE=<base>/state/dev-workflow/guard-<id>/files/u1.txt\tunverified\nCHANGE=untracked-removed\tu2.txt\nBASE=<base>/state/dev-workflow/guard-<id>/files/u2.txt\tok\nCHANGE=untracked-changed\t<base>/repo/task/t.md\nBASE=<base>/state/dev-workflow/guard-<id>/taskmd-body\tok\n",
+    "work": 0
+   },
+   "point": "fail:sha256:backup",
+   "scenario": "worktree",
+   "sub": "compare"
+  },
+  {
+   "errno": 5,
+   "fault": "タスク本文の stat が失敗する",
+   "layout": "include も下のリポジトリも無い",
+   "old": "nth:stat-mode:taskmd-now",
+   "outcome": {
+    "rc": 0,
+    "stderr": "",
+    "stdout": "RESULT=normal\nWORKTREE_CHANGED=yes\nGITMETA_CHANGED=no\nCHANGE=tracked-diff\t<base>/state/dev-workflow/guard-<id>/snapshot/1-diff.bin\t<sha>\nCHANGE=status\t<base>/state/dev-workflow/guard-<id>/snapshot/2-status.z\t<sha>\nCHANGE=untracked-changed\tln\nBASE=<base>/state/dev-workflow/guard-<id>/files/ln\tok\nCHANGE=untracked-changed\tu1.txt\nBASE=<base>/state/dev-workflow/guard-<id>/files/u1.txt\tok\nCHANGE=untracked-removed\tu2.txt\nBASE=<base>/state/dev-workflow/guard-<id>/files/u2.txt\tok\nCHANGE=untracked-changed\t<base>/repo/task/t.md\nBASE=<base>/state/dev-workflow/guard-<id>/taskmd-body\tok\n",
+    "work": 0
+   },
+   "point": "fail:stat:taskmd-now",
+   "scenario": "worktree",
+   "sub": "compare"
+  },
+  {
+   "errno": 5,
+   "fault": "タスク本文の sha256sum が失敗する",
+   "layout": "include も下のリポジトリも無い",
+   "old": "nth:sha256:taskmd-now",
+   "outcome": {
+    "rc": 0,
+    "stderr": "",
+    "stdout": "RESULT=normal\nWORKTREE_CHANGED=yes\nGITMETA_CHANGED=no\nCHANGE=tracked-diff\t<base>/state/dev-workflow/guard-<id>/snapshot/1-diff.bin\t<sha>\nCHANGE=status\t<base>/state/dev-workflow/guard-<id>/snapshot/2-status.z\t<sha>\nCHANGE=untracked-changed\tln\nBASE=<base>/state/dev-workflow/guard-<id>/files/ln\tok\nCHANGE=untracked-changed\tu1.txt\nBASE=<base>/state/dev-workflow/guard-<id>/files/u1.txt\tok\nCHANGE=untracked-removed\tu2.txt\nBASE=<base>/state/dev-workflow/guard-<id>/files/u2.txt\tok\nCHANGE=untracked-changed\t<base>/repo/task/t.md\nBASE=<base>/state/dev-workflow/guard-<id>/taskmd-body\tok\n",
+    "work": 0
+   },
+   "point": "fail:sha256:taskmd-now",
+   "scenario": "worktree",
+   "sub": "compare"
+  },
+  {
+   "errno": 5,
+   "fault": "表示の tr が失敗する",
+   "layout": "include も下のリポジトリも無い",
+   "old": "nth:tr-sanitize",
+   "outcome": {
+    "rc": 0,
+    "stderr": "ERROR [internal] 予期しない失敗(終了コード 1・行 465)\n",
+    "stdout": "RESULT=normal\nWORKTREE_CHANGED=no\nGITMETA_CHANGED=yes\nCHANGE=refs\t- af413b9dfd122020c39a4c8e8c6254723beb704c refs/heads/gone\nCHANGE=refs\t~ refs/stash b2b8cba4ad959ef6207102a8a7857bc012cbc9f3 -> 37be237f3ee28d504b32abd929436713f7d444ee\nCHANGE=refs\t+ af413b9dfd122020c39a4c8e8c6254723beb704c refs/heads/added\nCHANGE=stash\t- \nCHANGE=stash\t+ 37be237f3ee28d504b32abd929436713f7d444ee stash@{0} WIP on main: af413b9 one\n",
+    "work": 0
+   },
+   "point": "fail:tr:sanitize",
+   "scenario": "gitmeta",
+   "sub": "compare"
+  },
+  {
+   "errno": 13,
+   "fault": "終わりの rm の rmdir が EACCES(変化あり)",
+   "layout": "include も下のリポジトリも無い",
+   "old": "preload:rmdir:.work-:rm",
+   "outcome": {
+    "rc": 1,
+    "stderr": "rm: cannot remove '<base>/state/dev-workflow/guard-<id>/.work-<name>': Permission denied\n",
+    "stdout": "RESULT=normal\nWORKTREE_CHANGED=yes\nGITMETA_CHANGED=no\nCHANGE=tracked-diff\t<base>/state/dev-workflow/guard-<id>/snapshot/1-diff.bin\t<sha>\nCHANGE=status\t<base>/state/dev-workflow/guard-<id>/snapshot/2-status.z\t<sha>\nCHANGE=untracked-changed\tln\nBASE=<base>/state/dev-workflow/guard-<id>/files/ln\tok\nCHANGE=untracked-changed\tu1.txt\nBASE=<base>/state/dev-workflow/guard-<id>/files/u1.txt\tok\nCHANGE=untracked-removed\tu2.txt\nBASE=<base>/state/dev-workflow/guard-<id>/files/u2.txt\tok\nCHANGE=untracked-changed\t<base>/repo/task/t.md\nBASE=<base>/state/dev-workflow/guard-<id>/taskmd-body\tok\n",
+    "work": 1
+   },
+   "point": "fail:rm-rmdir:.work-*#0",
+   "scenario": "worktree",
+   "sub": "compare"
+  },
+  {
+   "errno": 5,
+   "fault": "hooks と設定の 2 回目の cmp が読めない",
+   "layout": "include も下のリポジトリも無い",
+   "old": "preload:read:/fsmeta.old2:cmp",
+   "outcome": {
+    "rc": 0,
+    "stderr": "cmp: <base>/state/dev-workflow/guard-<id>/.work-<name>/fsmeta.old2: Input/output error\n",
+    "stdout": "RESULT=normal\nWORKTREE_CHANGED=no\nGITMETA_CHANGED=yes\n",
+    "work": 0
+   },
+   "point": "",
+   "scenario": "same",
+   "sub": "compare"
+  },
+  {
+   "errno": 5,
+   "fault": "リンクの readlink が失敗する",
+   "layout": "include も下のリポジトリも無い",
+   "old": "nth:readlink",
+   "outcome": {
+    "rc": 0,
+    "stderr": "",
+    "stdout": "RESULT=normal\nWORKTREE_CHANGED=yes\nGITMETA_CHANGED=no\nCHANGE=tracked-diff\t<base>/state/dev-workflow/guard-<id>/snapshot/1-diff.bin\t<sha>\nCHANGE=status\t<base>/state/dev-workflow/guard-<id>/snapshot/2-status.z\t<sha>\nCHANGE=untracked-changed\tln\nBASE=<base>/state/dev-workflow/guard-<id>/files/ln\tok\nCHANGE=untracked-changed\tu1.txt\nBASE=<base>/state/dev-workflow/guard-<id>/files/u1.txt\tok\nCHANGE=untracked-removed\tu2.txt\nBASE=<base>/state/dev-workflow/guard-<id>/files/u2.txt\tok\nCHANGE=untracked-changed\t<base>/repo/task/t.md\nBASE=<base>/state/dev-workflow/guard-<id>/taskmd-body\tok\n",
+    "work": 0
+   },
+   "point": "fail:readlink",
+   "scenario": "worktree",
+   "sub": "compare"
+  },
+  {
+   "errno": 5,
+   "fault": "使い捨ての index の rm が失敗する",
+   "layout": "include も下のリポジトリも無い",
+   "old": "nth:rm-index-tmp",
+   "outcome": {
+    "rc": 0,
+    "stderr": "",
+    "stdout": "RESULT=normal\nWORKTREE_CHANGED=no\nGITMETA_CHANGED=no\n",
+    "work": 0
+   },
+   "point": "fail:rm-index-tmp",
+   "scenario": "same",
+   "sub": "compare"
+  },
+  {
+   "errno": 5,
+   "fault": "取り直しの hooks の find が失敗する",
+   "layout": "include も下のリポジトリも無い",
+   "old": "nth:find-hooks#2",
+   "outcome": {
+    "rc": 0,
+    "stderr": "ERROR [internal] 予期しない失敗(終了コード 1・行 1945)\n",
+    "stdout": "RESULT=normal\nWORKTREE_CHANGED=no\nGITMETA_CHANGED=yes\nCHANGE=hooks\t<base>/repo/.git/hooks/post-update.sample\nCHANGE=hooks\t<base>/repo/.git/hooks/pre-commit\n",
+    "work": 0
+   },
+   "point": "fail:find-hooks#2",
+   "scenario": "same",
+   "sub": "compare"
+  },
+  {
+   "errno": 5,
+   "fault": "取り直しの hooks の cat が失敗する",
+   "layout": "include も下のリポジトリも無い",
+   "old": "nth:cat-hooks#2",
+   "outcome": {
+    "rc": 0,
+    "stderr": "",
+    "stdout": "RESULT=normal\nWORKTREE_CHANGED=no\nGITMETA_CHANGED=yes\nCHANGE=hooks\t<base>/repo/.git/hooks/post-update.sample\nCHANGE=hooks\t<base>/repo/.git/hooks/pre-commit\n",
+    "work": 0
+   },
+   "point": "fail:cat-hooks#2",
+   "scenario": "same",
+   "sub": "compare"
+  },
+  {
+   "errno": 5,
+   "fault": "git の文の head が失敗する",
+   "layout": "include も下のリポジトリも無い",
+   "old": "nth:head-tr",
+   "outcome": {
+    "rc": 33,
+    "stderr": "ERROR [retake-failed] 5 要素を取り直せない: diff が失敗した: \n",
+    "stdout": "RESULT=incomparable\nWORKTREE_CHANGED=unknown\nGITMETA_CHANGED=unknown\nREASON=retake-failed\nGIT_SKIPPED=no\n",
+    "work": 0
+   },
+   "point": "fail:head-tr",
+   "scenario": "unreadable",
+   "sub": "compare"
+  },
+  {
+   "errno": 5,
+   "fault": "タスク本文の退避の stat が失敗する",
+   "layout": "include も下のリポジトリも無い",
+   "old": "nth:stat-mode-body",
+   "outcome": {
+    "rc": 0,
+    "stderr": "",
+    "stdout": "RESULT=normal\nWORKTREE_CHANGED=yes\nGITMETA_CHANGED=no\nCHANGE=tracked-diff\t<base>/state/dev-workflow/guard-<id>/snapshot/1-diff.bin\t<sha>\nCHANGE=status\t<base>/state/dev-workflow/guard-<id>/snapshot/2-status.z\t<sha>\nCHANGE=untracked-changed\tln\nBASE=<base>/state/dev-workflow/guard-<id>/files/ln\tok\nCHANGE=untracked-changed\tu1.txt\nBASE=<base>/state/dev-workflow/guard-<id>/files/u1.txt\tok\nCHANGE=untracked-removed\tu2.txt\nBASE=<base>/state/dev-workflow/guard-<id>/files/u2.txt\tok\nCHANGE=untracked-changed\t<base>/repo/task/t.md\nBASE=<base>/state/dev-workflow/guard-<id>/taskmd-body\tunverified\n",
+    "work": 0
+   },
+   "point": "fail:stat:body",
+   "scenario": "worktree",
+   "sub": "compare"
+  },
+  {
+   "errno": 5,
+   "fault": "タスク本文の退避の sha256sum が失敗する",
+   "layout": "include も下のリポジトリも無い",
+   "old": "nth:sha256-body",
+   "outcome": {
+    "rc": 0,
+    "stderr": "",
+    "stdout": "RESULT=normal\nWORKTREE_CHANGED=yes\nGITMETA_CHANGED=no\nCHANGE=tracked-diff\t<base>/state/dev-workflow/guard-<id>/snapshot/1-diff.bin\t<sha>\nCHANGE=status\t<base>/state/dev-workflow/guard-<id>/snapshot/2-status.z\t<sha>\nCHANGE=untracked-changed\tln\nBASE=<base>/state/dev-workflow/guard-<id>/files/ln\tok\nCHANGE=untracked-changed\tu1.txt\nBASE=<base>/state/dev-workflow/guard-<id>/files/u1.txt\tok\nCHANGE=untracked-removed\tu2.txt\nBASE=<base>/state/dev-workflow/guard-<id>/files/u2.txt\tok\nCHANGE=untracked-changed\t<base>/repo/task/t.md\nBASE=<base>/state/dev-workflow/guard-<id>/taskmd-body\tunverified\n",
+    "work": 0
+   },
+   "point": "fail:sha256:body",
+   "scenario": "worktree",
+   "sub": "compare"
+  },
+  {
+   "errno": 5,
+   "fault": "下のリポジトリの index の sha256sum が失敗する",
+   "layout": "include と下のリポジトリ",
+   "old": "nth:sha256:context-stage",
+   "outcome": {
+    "rc": 33,
+    "stderr": "ERROR [retake-failed] 5 要素を取り直せない: 下のリポジトリの状態を取得できない\n",
+    "stdout": "RESULT=incomparable\nWORKTREE_CHANGED=unknown\nGITMETA_CHANGED=unknown\nREASON=retake-failed\nGIT_SKIPPED=no\n",
+    "work": 0
+   },
+   "point": "fail:sha256:context-stage",
+   "scenario": "same",
+   "sub": "compare"
+  },
+  {
+   "errno": 1,
+   "fault": "下のリポジトリの git の env が失敗する",
+   "layout": "include と下のリポジトリ",
+   "old": "nth:git:context-diff",
+   "outcome": {
+    "rc": 33,
+    "stderr": "ERROR [retake-failed] 5 要素を取り直せない: 下のリポジトリの状態を取得できない\n",
+    "stdout": "RESULT=incomparable\nWORKTREE_CHANGED=unknown\nGITMETA_CHANGED=unknown\nREASON=retake-failed\nGIT_SKIPPED=no\n",
+    "work": 0
+   },
+   "point": "fail:git:context-diff",
+   "scenario": "same",
+   "sub": "compare"
+  },
+  {
+   "errno": 5,
+   "fault": "下のリポジトリの差分の sha256sum が失敗する",
+   "layout": "include と下のリポジトリ",
+   "old": "nth:sha256:context-diff",
+   "outcome": {
+    "rc": 33,
+    "stderr": "ERROR [retake-failed] 5 要素を取り直せない: 下のリポジトリの状態を取得できない\n",
+    "stdout": "RESULT=incomparable\nWORKTREE_CHANGED=unknown\nGITMETA_CHANGED=unknown\nREASON=retake-failed\nGIT_SKIPPED=no\n",
+    "work": 0
+   },
+   "point": "fail:sha256:context-diff",
+   "scenario": "same",
+   "sub": "compare"
+  },
+  {
+   "errno": 5,
+   "fault": "新しい下のリポジトリの状態の sha256sum が失敗する",
+   "layout": "include と下のリポジトリ",
+   "old": "nth:sha256:new-contexts",
+   "outcome": {
+    "rc": 20,
+    "stderr": "ERROR [internal] 予期しない失敗(終了コード 1・行 386)\nERROR [internal] 予期しない失敗(終了コード 20・行 2900)\n",
+    "stdout": "",
+    "work": 0
+   },
+   "point": "fail:sha256:new-contexts",
+   "scenario": "worktree",
+   "sub": "compare"
   }
  ],
  "held_work": [

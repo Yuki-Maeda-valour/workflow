@@ -1,0 +1,11 @@
+--- a/native/crates/cli/src/commands/implement_guard/compare.rs
++++ b/native/crates/cli/src/commands/implement_guard/compare.rs
+@@ -450,8 +450,6 @@
+             }
+         }
+         self.compare_scalar("head", &meta.head, &head);
+-        self.compare_scalar("index-tree", &meta.index_tree, &index_tree);
+-        self.compare_scalar("branch", &meta.branch, &branch);
+         // 記録の順(消えた・動いた)→ 新しい側だけの順。
+         for name in &old.order {
+             let before = old.sha.get(name).map(Vec::as_slice).unwrap_or_default();

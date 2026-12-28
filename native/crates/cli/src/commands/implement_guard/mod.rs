@@ -2,8 +2,7 @@
 //! 製品のコマンド登録には接続しない(検査専用入口 `implement_guard_contract` だけが呼ぶ)。
 //! `take` の本体は S3I-B #475 で移した(`take` とその下のモジュール)。`config-check` の全部と、`compare` の
 //! Git を呼ぶ前の照合は S3I-C #476 で移した(`config_check`・`hooks_config`・`config_origins::verify`)。
-//! `compare` の取り直しと判定は S3I-C2 で移す。検査専用入口は、照合が同じだった `compare` を、境界の印
-//! (stderr の `ERROR [s3i-c-boundary] …` と終了値 99)で止める。
+//! `compare` の取り直しと判定は S3I-C2 #579 で移した(`compare`)。これで、旧版の全部のサブコマンドが動く。
 //!
 //! # 旧版の関数との対応
 //!
@@ -35,6 +34,8 @@
 //! | `load_config_plan_roots`・`rebuild_config_plan` :926-966・`context_load` :1303-1331・`check_context_plan` :1392-1404・`verify_config_origins`・`check_config_origins` :1908-1942 | `config_origins::verify`(記録の行との比べは `config_origins::walk`) |
 //! | `cmd_config_check` :2714-2742 | `config_check::config_check` |
 //! | `cmd_compare` :2877-2886(`check_hooks_config` が戻るまで) | `config_check::compare` |
+//! | `sanitize` :465 | `text::sanitize` |
+//! | `verify_backup`・`add_base` :2229-2250・`retake_elements` :2743-2756・`compare_scalar`・`compare_meta` :2757-2798・`compare_stash` :2799-2814・`compare_manifest` :2815-2850・`compare_taskmd_row` :2851-2876・`cmd_compare` の残り :2888-2925 | `compare`(5 要素を取る `collect_git`・`enumerate_untracked`・`build_row` は `snapshot`・`untracked`) |
 //! | `cmd_taskmd_diff` :2928-2975 | `taskmd_diff::run` |
 //! | `restore_fail`・`cmd_restore_taskmd` :2977-3038 | `restore::run`(exec の先は R4R の部品) |
 //! | `cmd_cleanup` :3041-3053 | `cleanup::run`(`rm -rf` は `cleanup::remove_tree`) |
@@ -44,6 +45,9 @@ pub mod args;
 pub mod base;
 pub mod childenv;
 pub mod cleanup;
+pub mod compare;
+#[cfg(test)]
+mod compare_tests;
 pub mod config_check;
 pub mod config_origins;
 pub mod git;
@@ -80,6 +84,53 @@ use std::ffi::OsString;
 /// errno の文(R4R の `errno_text`。Linux は glibc 2.39 の生成した表、Mac は libSystem)。
 pub fn strerror(number: i32) -> String {
     super::restore_taskmd::errno_text::strerror(number)
+}
+
+/// 信号の文(bash の `strsignal`)。Mac は libSystem。
+#[cfg(target_os = "macos")]
+pub fn strsignal(signal: i32) -> String {
+    dev_workflow_platform::diff_snapshot::signals::description(signal)
+}
+
+/// 信号の文(bash の `strsignal`)。Linux は glibc 2.39 の表(musl の文は違うので持つ)。
+#[cfg(not(target_os = "macos"))]
+pub fn strsignal(signal: i32) -> String {
+    let text = match signal {
+        1 => "Hangup",
+        2 => "Interrupt",
+        3 => "Quit",
+        4 => "Illegal instruction",
+        5 => "Trace/breakpoint trap",
+        6 => "Aborted",
+        7 => "Bus error",
+        8 => "Floating point exception",
+        9 => "Killed",
+        10 => "User defined signal 1",
+        11 => "Segmentation fault",
+        12 => "User defined signal 2",
+        13 => "Broken pipe",
+        14 => "Alarm clock",
+        15 => "Terminated",
+        16 => "Stack fault",
+        17 => "Child exited",
+        18 => "Continued",
+        19 => "Stopped (signal)",
+        20 => "Stopped",
+        21 => "Stopped (tty input)",
+        22 => "Stopped (tty output)",
+        23 => "Urgent I/O condition",
+        24 => "CPU time limit exceeded",
+        25 => "File size limit exceeded",
+        26 => "Virtual timer expired",
+        27 => "Profiling timer expired",
+        28 => "Window changed",
+        29 => "I/O possible",
+        30 => "Power failure",
+        31 => "Bad system call",
+        34..=64 => return format!("Real-time signal {}", signal - 34),
+        other => return format!("Unknown signal {other}"),
+    };
+    text.to_string()
 }
 
 /// サブコマンドの間で持つ値。
