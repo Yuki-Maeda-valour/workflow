@@ -178,6 +178,8 @@ def relay_lines(step, work=None):
     if step.ssh is not None:
         lines.append(f'ssh\t{step.ssh[0]}\t{step.ssh[1].encode("utf-8", "surrogateescape").hex()}')
     if step.child_signal is not None:
+        if not IS_LINUX:
+            raise Mismatch('事前検査の子だけへ送る信号は、送り先を /proc で選ぶので、Linux だけで使う')
         words, n, number = step.child_signal
         lines.append(f'child\t{n}\t{words}\t{int(number)}')
     lines += [f'rule\t{stop.n}\t{stop.words}\t{stop.when}\t{stop.what}\t{work.root / stop.value if stop.what == "index" else int(stop.value)}' for stop in step.stops]
