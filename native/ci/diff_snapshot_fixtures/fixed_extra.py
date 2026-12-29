@@ -16,6 +16,8 @@ import time
 from .compare import exact_ids, fixed, run, same_result, unchanged
 from . import group_signals, launch_sites, prereview2, review_cases, startup_env, write_cuts
 
+# scripts/support_git.py の QUIET と同じ(準備の git の手入れを止める。#600)。check_diff_snapshot.py もこの並びを使う。
+QUIET = ('-c', 'maintenance.auto=false', '-c', 'gc.auto=0', '-c', 'maintenance.autoDetach=false')
 GIT_VARIABLES = ('GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_CONFIG_COUNT', 'GIT_CONFIG_KEY_VALUE',
                  'GIT_EXTERNAL_DIFF', 'GIT_PAGER', 'GIT_NO_LAZY_FETCH', 'GIT_CONFIG_PARAMETERS',
                  'GIT_CONFIG_GLOBAL', 'GIT_CONFIG_SYSTEM', 'GIT_CONFIG_NOSYSTEM', 'GIT_ATTR_SOURCE',
@@ -318,7 +320,7 @@ def git_env_case(case, f, binary, legacy):
             f.git('worktree', 'add', '-q', '--detach', str(source), 'HEAD')
             (source / '.gitattributes').write_bytes(b'seed.txt filter=s3d\n')
             subprocess.run(['git', '-C', str(source), 'add', '.gitattributes'], env=f.env, check=True)
-            subprocess.run(['git', '-C', str(source), '-c', 'user.name=S3D', '-c', 'user.email=s3d@example.invalid',
+            subprocess.run(['git', '-C', str(source), *QUIET, '-c', 'user.name=S3D', '-c', 'user.email=s3d@example.invalid',
                             'commit', '-q', '-m', 'attr'], env=f.env, check=True)
             oid = subprocess.run(['git', '-C', str(source), 'rev-parse', 'HEAD'], env=f.env, check=True,
                                  stdout=subprocess.PIPE).stdout.strip().decode()

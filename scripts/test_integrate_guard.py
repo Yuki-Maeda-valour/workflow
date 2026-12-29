@@ -103,6 +103,8 @@ class Base(unittest.TestCase):
         for path in (self.origin, self.wt, self.adv):
             shutil.rmtree(path, ignore_errors=True)
         self.git("init", "-q", "--bare", "-b", "main", str(self.origin), cwd=self.root)
+        # push の受け側には -c の指定が届かない。受け側の裏の手入れは、受け側の設定で止める(#600)。
+        self.git("config", "receive.autogc", "false", cwd=self.origin)
         self.git("init", "-q", "-b", "main", str(self.wt), cwd=self.root)
         self.git("config", "user.name", "test")
         self.git("config", "user.email", "test@example.invalid")

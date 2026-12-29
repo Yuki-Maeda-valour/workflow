@@ -191,19 +191,68 @@ impl Drop for TakeWorld {
     }
 }
 
-pub(super) fn git_in(cwd: &std::path::Path, args: &[&str], check: bool) {
-    let done = std::process::Command::new("git")
+/// `scripts/support_git.py` の `QUIET` と同じ。commit の後に裏で始まる手入れが、`.git` の削除と競り合わないようにする(#600)。
+const NO_AUTO_MAINTENANCE: [&str; 6] = [
+    "-c",
+    "maintenance.auto=false",
+    "-c",
+    "gc.auto=0",
+    "-c",
+    "maintenance.autoDetach=false",
+];
+
+fn git_command(cwd: &std::path::Path, options: &[&str], args: &[&str]) -> std::process::Command {
+    let mut command = std::process::Command::new("git");
+    command
+        .args(options)
         .args(args)
         .current_dir(cwd)
         .env("HOME", cwd)
         .env_remove("GIT_DIR")
-        .envs(GIT_ENV)
+        .envs(GIT_ENV);
+    command
+}
+
+pub(super) fn git_in(cwd: &std::path::Path, args: &[&str], check: bool) {
+    git_in_with(cwd, args, check, &[]);
+}
+
+/// `git_in` の本体。環境を足せる(下のテストが、同じ道を通って git の記録を取るため)。
+fn git_in_with(cwd: &std::path::Path, args: &[&str], check: bool, env: &[(&str, &str)]) -> Vec<u8> {
+    let done = git_command(cwd, &NO_AUTO_MAINTENANCE, args)
+        .envs(env.iter().copied())
         .output()
         .unwrap();
     assert!(
         !check || done.status.success(),
         "配置の git {args:?} が失敗した"
     );
+    done.stderr
+}
+
+#[test]
+fn fixture_git_never_starts_background_maintenance() {
+    let world = take_world("clean");
+    let env = [("GIT_CONFIG_GLOBAL", "/dev/null"), ("GIT_TRACE", "2")];
+    let starts_maintenance = |trace: Vec<u8>| {
+        let trace = String::from_utf8_lossy(&trace).into_owned();
+        assert!(trace.contains("built-in: git commit"), "{trace}");
+        trace.contains("maintenance run") || trace.contains("gc --auto")
+    };
+    let commit = ["commit", "-q", "--allow-empty", "-m", "traced"];
+    let quiet = git_in_with(&world.repo, &commit, true, &env);
+    assert!(!starts_maintenance(quiet));
+    // 対照: 指定の無い commit は手入れを起こす(裏で続けずに終わらせてから、配置を消す)。
+    let control = git_command(
+        &world.repo,
+        &["-c", "maintenance.autoDetach=false"],
+        &commit,
+    )
+    .envs(env)
+    .output()
+    .unwrap();
+    assert!(control.status.success());
+    assert!(starts_maintenance(control.stderr));
 }
 
 /// 比較器の `new_world`(と `layout_unmerged`)と同じ配置。

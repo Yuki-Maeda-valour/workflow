@@ -1915,12 +1915,12 @@ python3 -B native/ci/implement_guard_mutations.py            # Rust のソース
     - 旧版の `take` は、bash 4.0以上が無いと `bash 4.0 以上が必要` で止まる。そこで、13件のうち配置の要る8件の記録は、比較器が旧版の `take` と同じ形で、Python(`PyTake`)で書く。範囲 `signed` でも同じである。
     - Pythonで書く記録は、比較器の配置(1つのリポジトリ。下のリポジトリ・`.gitmodules`・unmerged が無い)だけを写す。写していない配置では、推し量らずに止める。
   - `signed`: 署名後の実行物が動くことの確かめ(引数と使い方・保護領域の確かめ・`taskmd-diff` の `same` の3件)。
-- 比較器の自己検査(`test_implement_guard.py`。38件)を、どの範囲でも比較器の中から流す。OSで成り立たない件と、bash 4.0以上が無いときに旧版を起動する件は、skip にして理由を「未実施」の行に出す。
-  - 38件には、詰めたFIFOの段の15件を含む。
+- 比較器の自己検査(`test_implement_guard.py`。39件)を、どの範囲でも比較器の中から流す。OSで成り立たない件と、bash 4.0以上が無いときに旧版を起動する件は、skip にして理由を「未実施」の行に出す。
+  - 39件には、詰めたFIFOの段の15件と、準備の git が手入れを起こさないことの確かめ1件(#600)を含む。
     - 見分け方の6件: x86_64・aarch64・`wchan` が `0` の3通りの `/proc` の中身を、偽の `/proc` として与える。`wchan` の名前の集合・`wchan` の `.` から後ろの接尾辞を落とすこと(`pipe_write.isra.0` は見分け、`pipe_writer` は見分けない)・名前の欄の `)`・write の番号を持たない機械・ケースの並びの48件も確かめる。
     - 段の始めの試しの4件: 本物の試しで見分けられること。試しの子・FIFOの詰め方・期限・`wchan` の名前の集合を差し替えて、書かせる前に止まったと見なした・止まらずに終わった・期限の中で見分けられない、の各経路が問題になること。
     - 段と main の配線の5件: 試しの失敗が問題になり、ケースを流さないこと。write の番号を持たない機械では未実施になり、その行を出すこと。待ち切りの上限で残りを流さないこと。試しの失敗が結果の行の問題に数えられること。未実施が未実施の一覧と結果の行に入ること。
-  - 38件には、bash 4.0以上が無いMacをまねる1件を含む。偽の bash 3.2(版を聞かれると3を返し、ほかの起動には `bash 4.0 以上が必要` と終了値2を返す)をPATHの先頭に置き、範囲 `mac` と `signed` を別のプロセスで流す。固定期待の13件がすべて比べられて合格することを確かめる。Macでは流さない(本物の範囲 `mac`・`signed` が同じ道を通る)。
+  - 39件には、bash 4.0以上が無いMacをまねる1件を含む。偽の bash 3.2(版を聞かれると3を返し、ほかの起動には `bash 4.0 以上が必要` と終了値2を返す)をPATHの先頭に置き、範囲 `mac` と `signed` を別のプロセスで流す。固定期待の13件がすべて比べられて合格することを確かめる。Macでは流さない(本物の範囲 `mac`・`signed` が同じ道を通る)。
 - 比べるのは、終了値(信号で終わればその番号)・stdout・stderr・記録の中のファイル・所属の印・タスク本文・cp の観測器が記録した子の環境と argv・偽の `git` の起動の回数である。
   - 置き換えるのは、旧版の実行環境のパスの既知の欄(bashの文の先頭の呼出名など)・`Current thread` の値・一時フォルダの16進32桁・`printf` の `%(` の誤りの文の1文字だけである。
   - 子の環境は、追加の決定4の6個(`CAP`・`RP`・`SP_DIR`・`helper`・`helper_dir`・`python_path`)だけを両方の集合から外して比べる。外した名前ごとの旧版とRustの有無と値は、`S3I-A: 決定 4 の名前の記録:` の行にケースごとに出す。Rustの側は、受け継いだ値と同じか、受け継いでいなければ無いことを確かめる。
@@ -2150,7 +2150,7 @@ python3 -B native/ci/check_implement_guard_compare.py --require-strace --fixture
   - そのため、Apple版のgitが追加で読むsystem設定の照合は、CIでは確かめていない(未確認)。旧版も、この版では同じ所で止まる。
   - 2.42以上のgitが標準の機械でも古いほうの期待を確かめるため、その1つの失敗だけを足したgitのまねでも流す。
 - `signed`: 署名後の実行物の確かめ。名前つきの5件と、Rustの `take` の記録を読む2件である。
-- 比較器の自己検査(`test_implement_guard_compare.py`。84件)は、どの範囲でも始めに流す。
+- 比較器の自己検査(`test_implement_guard_compare.py`。85件。1件は #600 で足した)は、どの範囲でも始めに流す。
 
 範囲 `full` の群ごとの件数(2026-12-28。git 2.43の基準の容器):
 
@@ -6721,13 +6721,19 @@ bash scripts/run-all-container.sh [--commit <rev> | --worktree] [--image <名前
 - テストのファイルを足すときは、ほかのテストと同じパスの一時フォルダ・ポートを使わない。`HOME` の下に作るときは、一意な名前のフォルダにする。同時に流すと取り合うため。
 - テストの共通の処理は、`scripts/` の `support_*.py`(共通の補助)を使う(#388)。名前を `test_` で始めないので、discover は拾わない。
   - `support_git.py`: テストが git を流す関数。git の自動の保守(`maintenance`・`gc`)を止めて流す。
+    - 一時フォルダの準備に git を使うときは、保守を止める指定 `QUIET` を付ける(`support_git.git` で流すか、`*support_git.QUIET` を足す)。
+      - 理由: git は commit の後に、裏で保守を始める。保守が作って消すファイル(`maintenance.lock`)と、テストの `.git` の削除や移動が競り合うと、テストがまれに落ちると推測する(#600)。
+      - `support_git` を読み込まない所(`test_loop_state.py`・S3D の `fixed_extra.py`・Rust の `take_tests.rs`)は、同じ 3 つの指定を定数で持つ。
+    - `git push` の受け側には、`-c` の指定が届かない(git が、受け側を起動する前に指定を消す)。受け側のリポジトリの設定に `receive.autogc=false` を書く(`test_integrate_guard.py`・`test_publish_guard.py`)。
+    - `assert_quiet(self, <準備の関数>)` は、準備の git を記録し、commit があること・保守の起動が 0 回であること・対照(指定の無い commit)は保守を起動することを確かめる。
+      - `test_support_git.py` と、比較器の自己検査(`test_implement_guard.py`・`test_implement_guard_compare.py`・`test_diff_snapshot.py`)が使う。`git_in` は、`take_tests.rs` の中のテストが同じことを確かめる。
   - `support_load.py`: 製品のスクリプトの読み込み(`__pycache__` を書かない)と、`__pycache__` を除いたコピー。
   - `support_cli.py`: CLI(コマンドとして起動する入口)の実行・確かめが外れたときの文・同じプロセスでの `main` の呼び出し。
   - `support_proc.py`: プロセスの不在の確かめと片付けと、比較器の止め方・状態の読み・疑似端末の読み切り(#532)。使い方は上の「プロセスの扱いの補助(support_proc.py)」にある。
   - `support_native.py`: 旧版と Rust 版の出力・終了コード・ファイルの比較。使い方は上の「旧版と Rust 版の差分テストの補助」にある。
   - 診断のテストの準備は `diagnostic_test_support.py`(共通の補助とは別のファイル)。
   - dotted の形(`python3 -m unittest scripts.<名前>`)では、`import support_*` が失敗する。`diagnostic_test_support.py` も同じく読み込めない。
-  - dotted の形で流す手順がある `test_check_process.py`・`test_review_guard.py` と、`test_support_native.py`・`test_support_proc.py`・`test_stress_tests.py` は、失敗したときに `from scripts import support_*` で読み込み直す。
+  - dotted の形で流す手順がある `test_check_process.py`・`test_review_guard.py` と、`test_support_native.py`・`test_support_proc.py`・`test_support_git.py`・`test_stress_tests.py`・`test_loop_startup.py`・`test_loop_permission.py`・`test_loop_permission_tree.py` は、失敗したときに `from scripts import support_*` で読み込み直す。
 
 ### run-loop-selftest.py(loop-selftest)
 

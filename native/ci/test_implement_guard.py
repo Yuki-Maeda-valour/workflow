@@ -677,5 +677,14 @@ class Selftest(unittest.TestCase):
         self.assertTrue(subject.judge_selftest(failing_old, rust, set(), 0)[2])
 
 
+class PreparationGit(unittest.TestCase):
+    def test_run_git_never_starts_maintenance(self):
+        target = get_subject()
+        with tempfile.TemporaryDirectory(prefix='s3ia-git-') as folder:
+            target.run_git(folder, 'init', '-q', '.')
+            target.support_git.assert_quiet(self, lambda: target.run_git(
+                folder, '-c', 'user.name=n', '-c', 'user.email=a@example.invalid', 'commit', '-q', '--allow-empty', '-m', 'x'))
+
+
 if __name__ == '__main__':
     unittest.main()
