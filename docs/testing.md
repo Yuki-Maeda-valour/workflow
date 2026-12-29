@@ -1980,7 +1980,16 @@ python3 -B -m unittest discover -s native/ci/scripts -p 'test_s3d_ci.py'
 ```
 
 - 出力先はリポジトリの外に置く。他機種は、その機械のRust対象名へ変える。`DEV_WORKFLOW_TEST_DIFF_SNAPSHOT_BINARY`は検査専用で、未設定・空・不在・実行不能なら失敗にする。配布済みの実行物へ切り替えない。
-- `--only <群>`で1つの群だけを流せる(`vectors`・`selftest`・`read-audit`・`profile`・`parser`・`platform`・`publication`・`output-faults`・`fd`・`raw-env`・`entry-signals`・`review`・`partial`・`launch-table`・`path-reduced`・`fixed-extra`)。作業の途中の確認用であり、全体の合格にはならない。
+- `--only <群>`で1つの群だけを流せる(`vectors`・`selftest`・`read-audit`・`profile`・`parser`・`platform`・`publication`・`output-faults`・`fd`・`raw-env`・`entry-signals`・`review`・`partial`・`launch-table`・`path-reduced`・`fixed-extra`・`launch-cwd`)。作業の途中の確認用であり、全体の合格にはならない。
+- 群`launch-cwd`(#593)は、起動元の作業場所の場面37件である。権限の無いフォルダ・消えた作業場所・名前やsymlinkが変わる作業場所から起動して比べる。
+  - 終了値は件ごとに固定する。出力・報告・patchに加えて、起動の後の場面のフォルダ全体(`.git`の中を除く)を比べる。
+  - 不一致が出ても37件を最後まで流し、不一致の名前を全部出してから不合格にする。流した件と未実施の件を合わせて37件でなければ不合格にする。
+  - 使い方の文の3件(`removed-no-pwd-usage`・`-help`・`-missing-value`)は、`sed`とbashの出力の順が決まらない。`job-working-directory`の行の列と、残りの全バイトを別々に比べる。
+  - Macは未実施である。期待(`launch_cwd.py`の`MAC_CODES`・`MAC_SAME`・`MAC_NOT_RUN`)は空で、どれにも無い件はMacでは失敗にする。
+- 群`output-faults`は、#593の次の13件を含む。
+  - `output-removed-*`の4件: 消えた作業場所から起動し、標準エラーを閉じた場合と`/dev/full`の場合を比べる(`PWD`ありの`--precheck`と、`PWD`無しの`--print-exclude-ere`)。
+  - `output-mkdir-*`の9件: 出力先の親を作れないときの`mkdir`の理由の文を比べる。最後の親と途中のそれぞれで、通常ファイル・切れたsymlink・自分を指すsymlink・入れないフォルダの中を指すsymlinkを比べる。残りの1件は、通常ファイルの下を指す最後の親を比べる。
+  - Macは未実施である。Macでは、`/dev/full`の2件は理由`no-dev-full`の未実施にし、ほかの11件は失敗にする。
 - 型report(Rustの型で操作を差し替えた検査の結果のJSON)は、exampleの単体検査が`DEV_WORKFLOW_S3D_TYPED_REPORT`のパスへ作る。比較器はソース入力の値・manifestの値・期待するIDの集合と照らす。古いreportは使えず、`s3d_ci.typed_report`が毎回消してから作る。
 - 比較器は、旧自己テストをリポジトリ外へコピーして使う。元のSHA-256と変更ブロックを確かめ、旧自己テストは編集しない。
 - bashの動きを変える変数(09:58の決定)を比較の入力に使わないことは、`native/ci/diff_snapshot_fixtures/bash_behavior_vars.json`(bash 5.2.21の`variables.c`の初期化と`sv_*`の代入から作った27件の一覧と、外した名前63件の理由)を比較器が固定する。`closed_env.check`が起動のたびに一覧の変数を止める。
@@ -4009,7 +4018,7 @@ export CARGO_TARGET_DIR="$(mktemp -d)"
   - `take`と`seal`へ渡す記録の、一覧の要素と本文の出どころの値の型が違う90件(`F-start-item-*`・`F-state-item-*`。次の1件を除く)。文まで全部比べる。
   - `quality_paths`に数と文字列が混ざった1件(`F-start-item-quality_paths-mixed`)。旧版の文は、実行ごとに2通りのどちらかになる。両版の文が、その2通りのどちらかであることを確かめる。
   - `check_current`へ渡す記録の、欄か要素の型が違う213件(`F-check-type-*`が115件・`F-check-item-*`が80件・`F-check-set-*`が18件)。文まで全部比べる。
-- Macだけの期待を持つ場面は7件である(`r4v1_cases.py`の`MAC_ONLY`)。旧版かRustが、MacでLinuxと違う動きをする場面である。7件とも、Mac 2機種で一致した(run 52163656135・2026-12-28)。
+- Macだけの期待を持つ場面は7件である(`r4v1_cases.py`の`MAC_ONLY`)。旧版かRustが、MacでLinuxと違う動きをする場面である。7件とも、Mac 2機種で一致した(run 52163656135・2026-12-28)。これは#593を直す前の結果で、直した後のMacは未実施である。
   - 文だけが違う4件: `B-launch-unreadable-cwd`・`-parent`・`-parent-dot`・`-parent-relative`。
   - 旧版と同じになる3件: `B-sigchld-precheck-refused`・`B-sigchld-precheck-killed`・`B-sigchld-git-fails`。
 - `E-walk-late-file`(一覧を開いた後に足したファイル)は、Intel Macの最初の回で不一致だった。原因は、Rustの差し込みの地点が、旧版と違って一覧を開く前に在ったことである。
@@ -4056,18 +4065,6 @@ export CARGO_TARGET_DIR="$(mktemp -d)"
 - R4V-1の時点の合格は、終了コードが0で、最後の行が`R4V 変異: 合格: 165 件・生き残りか数えない物 0 件・<秒> 秒`のときである。
 - 比べた結果が違ったときだけ、見つけたと数える。ビルドの失敗・差し込みの空振り・旧版の側の違い・Rustの異常終了は数えず、不合格にする。
 - CIでは流さない。
-
-#### #593が直った後に印を外す手順
-
-`B-launch-unreadable-cwd`・`B-launch-unreadable-parent`の2件は、S3Dの部品の不具合([Issue #593](https://github.com/Yuki-Maeda-valour/workflow/issues/593))で、旧版と違う結果になる。今は「直るのを待つ差」の印を付けてある。印はLinuxだけに効く。Macでは旧版も止まるので、Macだけの期待(`mac=`と`MAC_ONLY`)で文を固定してある。
-部品が直ると、比較器が`Rust が旧版と一致した。AWAITING_S3D_FIX の印を外し、ふつうの比べ(same)へ戻す`と出して不合格になる。次の順に直す。
-
-1. `native/ci/review_guard_fixtures/r4v1_cases.py`の`AWAITING_S3D_FIX`から、2件の名前を消す。
-2. 同じファイルの2つの場面の`**waiting`を`raw=True`に替え、使わなくなった`waiting`を消す。
-3. `B-launch-unreadable-parent-dot`(文だけの差)が、固定の文と違うと出て不合格になったら、`check='texts'`と`rust=`を外して流す。旧版と一致すれば、ふつうの比べのままにする。一致しなければ、Rustの新しい文を固定するかを管理担当へ質問する。
-4. Macの全件も流す。Rustの文が変わって、`MAC_ONLY`の4件(`B-launch-unreadable-*`)が不合格になったら、Macの出力を見て期待を直す。
-5. 比較の全件を流し、合格を確かめる。旧版は変わらないので、固定の期待と件数は変えない。
-6. [設計のR4V-1の節](design.md#認めた差r4v-1)の差の表と、「配布の前に利用者へ確かめる項目」から、この差を消す。
 
 #### R4V-1のMacの比較の分け方
 

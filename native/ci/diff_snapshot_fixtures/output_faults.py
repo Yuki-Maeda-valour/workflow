@@ -3,6 +3,7 @@ import dataclasses
 import hashlib
 import os
 from pathlib import Path
+import platform
 import signal
 import subprocess
 import time
@@ -27,10 +28,27 @@ def cases():
             result.append(dict(id=f'output-stderr-{failure}-{state}',mode='error',failure=failure,
                                signal_state=state,invocation='absolute',code=-13 if failure=='pipe' and state=='default' else 1))
     result.append(dict(id='output-both-closed',mode='both',failure='closed',signal_state='ignored',invocation='absolute',code=1))
+    # 起動元の作業場所が消えていて、bashが自分の文を書けない場合(#593)。
+    for name in ('removed-precheck','removed-print-no-pwd'):
+        for failure in ('closed','full'):
+            result.append(dict(id=f'output-{name}-{failure}',mode=name,failure=failure,
+                               signal_state='default',invocation='absolute',code=0))
+    # 出力先の親を作れない場合の、mkdirの理由の文(#593)。
+    for name,out in (('last-file','m/f/out.md'),('last-dangling','m/dang/out.md'),
+                     ('under-dangling','m/dang/x/out.md'),('under-file','m/f/x/out.md'),
+                     ('last-loop','m/loop/out.md'),('under-loop','m/loop/x/out.md'),
+                     ('last-shut','m/shut/out.md'),('under-shut','m/shut/x/out.md'),
+                     ('last-through-file','m/lff/out.md')):
+        result.append(dict(id=f'output-mkdir-{name}',mode='mkdir',failure='none',signal_state='default',
+                           invocation='absolute',code=20,out=out))
     return result
 
 
-def execute(command,args,*,cwd,env,failure,mode,signal_state):
+# 上の2つの群の件は、Macで測っていない。
+UNMEASURED_ON_MAC=('removed-precheck','removed-print-no-pwd','mkdir')
+
+
+def execute(command,args,*,cwd,env,failure,mode,signal_state,case=None):
     opened=[];target=1 if mode in ('print','both') else 2
     streams={1:subprocess.PIPE,2:subprocess.PIPE}
     if failure=='pipe':
@@ -41,6 +59,7 @@ def execute(command,args,*,cwd,env,failure,mode,signal_state):
         signal.signal(signal.SIGPIPE,signal.SIG_IGN if signal_state=='ignored' else signal.SIG_DFL)
         if failure=='closed':os.close(target)
         if mode=='both':os.close(2)
+        if mode.startswith('removed-'):os.rmdir(cwd)
     start=time.time()
     try:
         closed_env.guard(env, cwd)
@@ -51,8 +70,8 @@ def execute(command,args,*,cwd,env,failure,mode,signal_state):
     try:stdout,stderr=process.communicate(timeout=20)
     except subprocess.TimeoutExpired:
         os.killpg(process.pid,signal.SIGKILL);process.communicate();raise AssertionError('出力故障の子が回収されません')
-    note_versions([*command,*args],cwd,stderr)
-    return Result(process.returncode,stdout or b'',stderr or b'',started=start,ended=time.time())
+    note_versions([*command,*args],cwd,stderr,case)
+    return Result(process.returncode,stdout or b'',stderr or b'',started=start,ended=time.time(),case=case or '')
 
 
 def relative_invocation(legacy,root):
@@ -65,31 +84,56 @@ def compare_case(case,fixture,binary,legacy):
     if hashlib.sha256(legacy.read_bytes()).hexdigest()!=SOURCE_SHA256:
         raise AssertionError('出力故障の旧ソース確認値が違います')
     invocation=str(legacy) if case['invocation']=='absolute' else relative_invocation(legacy,fixture.root)
-    args=['--print-exclude-ere','--exclude-glob','.env'] if case['mode'] in ('print','both') else ['--unknown-s3d']
-    values=[]
-    for side,command in (('旧版',['bash',invocation]),('Rust',[str(binary)])):
-        before=fixture.input_state()
-        value=execute(command,args,cwd=fixture.root,env=fixture.env,failure=case['failure'],mode=case['mode'],signal_state=case['signal_state'])
-        unchanged(before,fixture.input_state())
-        if value.returncode!=case['code']:raise AssertionError(f'出力故障の固定終了値が違います: {side} 期待={case["code"]} 実際={value.returncode} stderr末尾={tail(value.stderr)}')
-        values.append(value)
+    printing=['--print-exclude-ere','--exclude-glob','.env']
+    env=dict(fixture.env);cwd=fixture.root;target=None;shut=None
+    if case['mode'] in ('print','both'):args=printing
+    elif case['mode']=='error':args=['--unknown-s3d']
+    elif case['mode']=='removed-precheck':args=['--cwd',str(fixture.repo),'--precheck']
+    elif case['mode']=='removed-print-no-pwd':args=printing
+    else:
+        below=fixture.root/'m';below.mkdir();(below/'f').write_bytes(b'file\n');(below/'dang').symlink_to(fixture.root/'nowhere')
+        (below/'loop').symlink_to('loop');(below/'lff').symlink_to('f/zz')
+        # 入れないフォルダの中を指すsymlink。権限は、流した後に必ず戻す。
+        shut=fixture.root/'closed';(shut/'d').mkdir(parents=True);(below/'shut').symlink_to(shut/'d')
+        target=fixture.root/case['out']
+        args=['--cwd',str(fixture.repo),'--base','HEAD','--exclude-glob','.env','--out',str(target)]
+    if case['mode'].startswith('removed-'):
+        cwd=fixture.root/'gone'
+        if case['mode']=='removed-precheck':env['PWD']=str(cwd)
+        else:env.pop('PWD',None)
+    try:
+        if shut is not None:shut.chmod(0)
+        values=[]
+        for side,command in (('旧版',['bash',invocation]),('Rust',[str(binary)])):
+            before=fixture.input_state()
+            if cwd!=fixture.root:cwd.mkdir()
+            value=execute(command,args,cwd=cwd,env=env,failure=case['failure'],mode=case['mode'],signal_state=case['signal_state'],case=case['id'])
+            unchanged(before,fixture.input_state())
+            if value.returncode!=case['code']:raise AssertionError(f'出力故障の固定終了値が違います: {side} 期待={case["code"]} 実際={value.returncode} stderr末尾={tail(value.stderr)}')
+            values.append(value)
+    finally:
+        if shut is not None:shut.chmod(0o755)
     old,new=values
     if case['mode']=='print' and case['code']==20:
         detail=b'printf: write error: '+{'closed':b'Bad file descriptor','pipe':b'Broken pipe','full':b'No space left on device'}[case['failure']]
         mapped=bash_locations(old.stderr,invocation=invocation,rows=[{'position':0,'line':567,'detail':detail}],case=old.case)
         old=dataclasses.replace(old,stderr=mapped)
     same_result(old,new)
+    if target is not None and (target.exists() or (fixture.root/'nowhere').exists() or list((shut/'d').iterdir())):raise AssertionError('作れない出力先に物ができました')
     if fixture.out.exists() or fixture.patch.exists():raise AssertionError('出力故障で成果物を公開しました')
     return {'id':case['id'],'status':'compared','code':new.returncode}
 
 
-def run_cases(binary,*,fixture_type,legacy):
+def run_cases(binary,*,fixture_type,legacy,system=None):
     import tempfile
     done=[]
+    system=system or platform.system()
     with tempfile.TemporaryDirectory(prefix='s3d-output-faults-') as temporary:
         for case in cases():
             if case['failure']=='full' and not Path('/dev/full').is_char_device():
                 done.append({'id':case['id'],'status':'input-unavailable','reason':'no-dev-full'});continue
+            if system=='Darwin' and case['mode'] in UNMEASURED_ON_MAC:
+                raise AssertionError(f'{case["id"]}: Macの期待が未定です(output_faults.pyのUNMEASURED_ON_MAC)')
             root=Path(temporary)/case['id'];root.mkdir()
             try:done.append(compare_case(case,fixture_type(root),binary,legacy))
             except Exception as error:raise AssertionError(f'{case["id"]}: {error}') from error

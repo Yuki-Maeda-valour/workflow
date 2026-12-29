@@ -113,7 +113,7 @@ class CompareTest(unittest.TestCase):
         self.refuse(step, result(code=0, out=b'STATE\n'), result(err=b'ERROR: x\n'), tree)
 
     def test_awaiting_list_is_exact(self):
-        for machine, number in (('linux', 2), ('mac', 0)):
+        for machine, number in (('linux', 0), ('mac', 0)):
             units = subject.load_units(machine)
             self.assertEqual(subject.check_awaiting(units, machine), number)
             with self.assertRaises(AssertionError):
@@ -586,14 +586,16 @@ class TableTest(unittest.TestCase):
             self.assertRegex(str(error), pattern)
 
     def test_mac_only_cases(self):
-        """Mac だけの期待は、一覧の名前の件だけに、Mac だけで効く。#593 待ちの印は Linux だけ。"""
+        """Mac だけの期待は、一覧の名前の件だけに、Mac だけで効く。部品の修正待ちの印は Mac では 1 件も認めない。"""
         linux, mac = ({case.name: case for _, case in subject.load_units(machine)} for machine in ('linux', 'mac'))
         self.assertEqual(sorted(name for name in linux if repr(linux[name].steps[0].check) != repr(mac[name].steps[0].check) or linux[name].steps[0].rust != mac[name].steps[0].rust
                                 or mac[name].wanted), sorted(r4v1_cases.MAC_ONLY))
         self.assertFalse([case.name for case in linux.values() if case.wanted])
-        self.assertEqual((subject.check_awaiting(subject.load_units('linux'), 'linux'), subject.check_awaiting(subject.load_units('mac'), 'mac')), (2, 0))
+        self.assertEqual((subject.check_awaiting(subject.load_units('linux'), 'linux'), subject.check_awaiting(subject.load_units('mac'), 'mac')), (0, 0))
+        # 待つ印を付けた合成の件を足した一覧は、Mac で拒む。
+        waiting = Case('new', 'B', [Step([], check='awaiting')])
         with self.assertRaises(AssertionError):
-            subject.check_awaiting(subject.load_units('linux'), 'mac')
+            subject.check_awaiting(subject.load_units('linux') + [('r4v1', waiting)], 'mac')
         extra = Case('new', 'B', [Step([])], mac={'step': {'check': 'texts'}})
         with self.assertRaises(AssertionError):
             subject.check_mac_only(subject.load_units() + [('r4v1', extra)])

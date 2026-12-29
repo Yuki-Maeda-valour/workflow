@@ -38,7 +38,7 @@ class Manifest(unittest.TestCase):
     def test_manifest_mutations_fail_before_execution(self):
         value = subject.manifest()
         original=Path.read_text
-        for change in ('drop', 'replace', 'approve', 'source', 'moved', 'group','additional','fd','output','coverage','legacy-id','typed-extra','entry','review','partial'):
+        for change in ('drop', 'replace', 'approve', 'source', 'moved', 'group','additional','fd','output','coverage','legacy-id','typed-extra','entry','review','partial','launch'):
             bad = json.loads(json.dumps(value))
             if change == 'drop':
                 bad['vectors'].pop()
@@ -61,6 +61,7 @@ class Manifest(unittest.TestCase):
             elif change=='entry':bad['entry_signals'].pop()
             elif change=='review':bad['review_cases'].pop()
             elif change=='partial':bad['partial_outputs'][0]['size']+=1
+            elif change=='launch':bad['launch_cwd'].pop()
             def read(path,*args,**kwargs):
                 return json.dumps(bad) if path==subject.FIXTURES/'cases.json' else original(path,*args,**kwargs)
             with self.subTest(change=change), mock.patch.object(Path,'read_text',autospec=True,side_effect=read), self.assertRaises(AssertionError):
@@ -1660,6 +1661,142 @@ class StartupEnv(unittest.TestCase):
                             (b'EPOCHREALTIME', b'2000.000000'), (b'EPOCHSECONDS', b'')):
             with self.subTest(name=name, value=value), self.assertRaises(AssertionError):
                 startup_env._timed([('git', (), {name: value})], 999.9, 1001.0)
+
+
+class LaunchCwd(unittest.TestCase):
+    """群launch-cwd(#593)の件数・ID・rootの拒否・後片付け・未実施の数え方。"""
+
+    def setUp(self):
+        from diff_snapshot_fixtures import launch_cwd
+        self.group = launch_cwd
+
+    def test_thirty_seven_cases_with_fixed_codes(self):
+        cases = self.group.cases()
+        self.assertEqual(37, len(cases))
+        self.assertEqual(37, len({case['id'] for case in cases}))
+        codes = [case['code'] for case in cases]
+        self.assertEqual({0: 21, 1: 2, 2: 8, 20: 3, 22: 3}, {code: codes.count(code) for code in set(codes)})
+        self.assertEqual(cases, subject.manifest()['launch_cwd'])
+        self.assertIn(self.group.GROUP, subject.SCOPES)
+
+    def test_root_is_rejected_before_any_case(self):
+        with mock.patch.object(self.group.os, 'geteuid', return_value=0), \
+                mock.patch.object(self.group, 'compare_case') as compared, self.assertRaisesRegex(AssertionError, 'root'):
+            self.group.run_cases('unused', legacy='unused', system='Linux')
+        compared.assert_not_called()
+
+    def test_every_case_runs_after_a_mismatch_and_all_names_are_listed(self):
+        def fail(name, *args):
+            if name in ('closed-precheck', 'removed-no-pwd-help'):
+                raise AssertionError('mismatch')
+        with mock.patch.object(self.group, 'compare_case', side_effect=fail) as compared, \
+                self.assertRaisesRegex(AssertionError, '2 件が不一致です: closed-precheck, removed-no-pwd-help'):
+            self.group.run_cases('unused', legacy='unused', system='Linux')
+        self.assertEqual(37, compared.call_count)
+
+    def test_ran_and_not_run_must_cover_the_table_exactly(self):
+        ids = list(self.group.SCENES)
+        self.group.account(ids, [])
+        self.group.account(ids[1:], [{'id': ids[0]}])
+        for ran, not_run in ((ids[1:], []), (ids, [{'id': ids[0]}]), (ids[1:] + ['other'], []), (ids + ids[:1], [])):
+            with self.subTest(ran=len(ran), not_run=not_run), self.assertRaises(AssertionError):
+                self.group.account(ran, not_run)
+        with mock.patch.object(self.group, 'compare_case'), self.assertRaises(AssertionError):
+            self.group.run_cases('unused', legacy='unused', system='Linux', names=ids[:-1])
+
+    def test_undecided_mac_cases_fail_and_recorded_ones_are_not_successes(self):
+        with mock.patch.object(self.group, 'compare_case') as compared, \
+                self.assertRaisesRegex(AssertionError, '37 件が不一致'):
+            self.group.run_cases('unused', legacy='unused', system='Darwin')
+        compared.assert_not_called()
+        names = list(self.group.SCENES)
+        with mock.patch.object(self.group, 'MAC_NOT_RUN', frozenset(names[:1])), \
+                mock.patch.object(self.group, 'MAC_CODES', {names[1]: 2}), \
+                mock.patch.object(self.group, 'MAC_SAME', frozenset(names[2:])), \
+                mock.patch.object(self.group, 'compare_case') as compared:
+            result = self.group.run_cases('unused', legacy='unused', system='Darwin')
+            self.assertEqual(2, compared.call_args_list[0].args[4])
+            self.assertEqual(names[1:], result['ran'])
+            self.assertEqual([{'id': names[0], 'reason': 'launch-cwd', 'scope': 'launch-cwd'}], result['not_run'])
+            # Linuxでは、Macの表があっても全件を流す。
+            compared.reset_mock()
+            self.assertEqual([], self.group.run_cases('unused', legacy='unused', system='Linux')['not_run'])
+            self.assertEqual(37, compared.call_count)
+
+    def test_permissions_and_names_are_restored_and_the_scene_is_removed_when_a_run_fails(self):
+        for name in ('closed-precheck', 'swapped-report', 'relinked-report'):
+            with self.subTest(name=name), tempfile.TemporaryDirectory() as temporary:
+                w = Path(temporary) / 'w'
+                seen = {}
+
+                def build(scene_root, scene):
+                    for folder in ('closed', 'repo', 'other'):
+                        (scene_root / folder).mkdir(parents=True)
+                    (scene_root / 'ln').symlink_to('repo')
+                    return {}
+
+                def failing(argv, *, preexec, **kwargs):
+                    preexec()
+                    raise OSError('spawn')
+
+                def remove(path):
+                    seen['mode'] = os.stat(path / 'closed').st_mode & 0o777
+                    seen['link'] = os.readlink(path / 'ln')
+                    seen['moved'] = (path / 'moved').exists()
+                    seen['path'] = path
+
+                with mock.patch.object(self.group, '_build', side_effect=build), \
+                        mock.patch.object(self.group, 'run', side_effect=failing), \
+                        mock.patch.object(self.group.shutil, 'rmtree', side_effect=remove), \
+                        self.assertRaisesRegex(OSError, 'spawn'):
+                    self.group._one(name, Path(temporary), ['unused'], legacy='unused')
+                self.assertEqual({'mode': 0o777 & ~self._umask(), 'link': 'repo', 'moved': False, 'path': w}, seen)
+
+    @staticmethod
+    def _umask():
+        value = os.umask(0)
+        os.umask(value)
+        return value
+
+    def test_job_lines_are_compared_apart_from_the_other_bytes(self):
+        job = b'job-working-directory: x\n'
+        first = Result(2, b'', b'ERROR\n' + job + b'usage\n')
+        second = Result(2, b'', job + b'ERROR\nusage\n')
+        self.assertEqual(self.group.reorder(first), self.group.reorder(second))
+        for stderr in (b'ERROR\nusage\n', job + job + b'ERROR\nusage\n', job + b'usage\nERROR\n'):
+            with self.subTest(stderr=stderr):
+                self.assertNotEqual(self.group.reorder(first), self.group.reorder(Result(2, b'', stderr)))
+
+    def test_only_the_last_line_601_head_is_replaced(self):
+        legacy = '/x/diff-snapshot.sh'
+        line = b'/x/diff-snapshot.sh: line 601: PWD: unbound variable\n'
+        replaced = self.group.old_location(Result(1, b'', b'first\n' + line), legacy)
+        self.assertEqual(b'first\ndiff-snapshot.sh: line 601: PWD: unbound variable\n', replaced.stderr)
+        for stderr in (b'first\n', line + b'after\n', line + line, line.replace(b'601', b'602'),
+                       line.replace(b'PWD', b'OLD')):
+            with self.subTest(stderr=stderr), self.assertRaises(AssertionError):
+                self.group.old_location(Result(1, b'', stderr), legacy)
+
+    def test_outputs_secrets_and_the_other_repository_are_rejected(self):
+        scene = self.group.SCENES['swapped-relative-out']
+        files = {b'moved/o.md': (0, 0, b'+work\n'), b'out.patch': (0, 0, b'+work\n')}
+        self.group.check_outputs(files, scene)
+        for bad in ({b'out.patch': files[b'out.patch']}, files | {b'repo/o.md': (0, 0, b'')},
+                    files | {b'moved/o.md': (0, 0, b'+work\n+other\n')}):
+            with self.subTest(bad=sorted(bad)), self.assertRaises(AssertionError):
+                self.group.check_outputs(bad, scene)
+        result = Result(0, b'', b'')
+        self.group.check_secrets({b'repo/.env': (0, 0, b'SECRET-work')}, result)
+        with self.assertRaises(AssertionError):
+            self.group.check_secrets({b'tmp/x': (0, 0, b'SECRET-work')}, result)
+        with self.assertRaises(AssertionError):
+            self.group.check_secrets({}, Result(0, b'SECRET-work', b''))
+
+    def test_version_fields_use_the_case_name(self):
+        from diff_snapshot_fixtures import compare
+        with mock.patch.object(compare, 'VERSION_HITS', {}), mock.patch.object(compare, 'CURRENT_SCOPE', ['launch-cwd']):
+            compare.note_versions(['bash', '/x/diff-snapshot.sh'], '/tmp/closed', b'mkdir: x\n', 'out-below-closed')
+            self.assertEqual({'launch-cwd': {'out-below-closed': {'tool-message'}}}, compare.VERSION_HITS)
 
 
 if __name__ == '__main__':

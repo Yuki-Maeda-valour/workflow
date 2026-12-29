@@ -2467,6 +2467,10 @@ APIは [native/README.md](../native/README.md#implement-guardのconfig-checkとc
 - 入口は`cli/examples/diff_snapshot_contract.rs`だけである。`cli/src/commands/diff_snapshot/`が、引数・事前検査・承認値・profile・分類・11節・patch公開を受け持つ。
 - 対象は通常・`--precheck`・`--print-exclude-ere`・`--exclude-glob`・`--exclude`・`--secret-profile-ref`・`--secret-profile-union-sha256`・`--pre-untracked`系・`--max-untracked-bytes`・`-h`・`--accept`・`--patch-out`・`--patch-base`である。
 - 終了値は0/2/4/20/21/22を旧版に合わせる。11節の順序は`追跡差分(stat)`から`gitignore により除外(.gitignore 以外)`までを固定する。
+- 対象のルートが決まるまでの`git`(旧版の576行と587行)は、作業場所を指定せずに起動して引き継がせる(#593)。権限の無い作業場所や消えた作業場所からの起動も、Linuxでは旧版と同じ結果になる(Macは未実施)。
+  - ルートが決まった後の`git`は、ルートをパスで指定する。ルートが無いときのprofile用の`git`は、起動せずに止める。
+  - `CALLER_PWD`は旧版の601行の位置で求める。`PWD`も`getcwd`も使えないときは、受け継いだ`PWD`の値を使う。値が無ければ終了1で止まる。
+  - 作業場所を取れないときのbashの文(`shell-init`・`chdir`・`job-working-directory`)も、旧版の位置で出す。
 - 外部の道具として起動するのは`git`と、GNU ERE照合などに使う`grep`だけである。旧版が起動する`mktemp`・`mkdir`・`cp`・`mv`・`rm`・`find`・`sed`・`sha256sum`などはRustの中で処理する。
   - 旧版が起動する`git`と`grep`は、旧版と同じ引数・環境・入出力の向きで起動する。旧版が出力をファイルへ向ける呼出しは、Rustもファイルへ向ける。
   - 起動しない道具の失敗の診断は、基準の版の英語の文面(`LC_ALL=C`)をRustが作る。文面は`cli/src/commands/diff_snapshot/tools.rs`と固定表`strerror_table.rs`が持つ。
@@ -4466,11 +4470,10 @@ flowchart TD
 | `SIGCHLD`を無視した起動で子が失敗したとき、旧版は進み、Rustは止まる | `B-sigchld-precheck-refused`・`B-sigchld-precheck-killed`・`B-sigchld-git-fails`の3件 | 旧版は失敗を見落とす。Rustが厳しい側(2026-12-27の管理担当の決定)。R4V-2・R4V-3でも同じ扱いにする。Rustが進む側の差は認めない |
 | 欄の型が違う記録を読んだときの文 | `F-start-type-*`・`F-state-type-*`の222件のうち、旧版が止まる184件 | 壊れたデータ。両版とも出力とファイルを残さずに止まり、終了コードと、`git`と`grep`の起動の列が同じことを比べる。比べないのは文だけである。旧版が進む38件は、Rustも同じ結果になることを全部比べる |
 | `quality_paths`に数と文字列が混ざった記録を読んだときの文 | `F-start-item-quality_paths-mixed`の1件 | 旧版の文は、型の名前の順が実行ごとに変わる(R4V-1の単位の判断。2026-12-28。上の(a)と(b)に当たる)。両版とも終了2で止まり、記録を作らない。どちらの文も、出うる2通りのどちらかであることを確かめる |
-| 権限0の作業場所か、権限0の親の下から、絶対パスの`--cwd`で起動したとき、旧版は成功し、Rustは終了2で止まって記録を作らない | `B-launch-unreadable-cwd`・`B-launch-unreadable-parent`の2件 | 2026-12-27の管理担当の決定。R4V-1に限る。原因はS3Dの部品である。[Issue #593](https://github.com/Yuki-Maeda-valour/workflow/issues/593)で直す。直ると比較器が不合格になり、ふつうの比べへ戻す([手順](testing.md#593が直った後に印を外す手順)) |
-| 消えた作業場所と、権限0の親の下からの相対パスの`--cwd`では、両版とも止まり、文だけが違う | `B-launch-removed-cwd`(Linuxだけ)・`B-launch-unreadable-parent-dot`の2件 | 違いは文の字面だけ(2026-12-27の管理担当の決定)。Rustの文は、全体を固定で確かめる |
+| Macだけ: 権限0の作業場所か権限0の親の下から起動したとき、両版とも止まり、文だけが違う(Linuxでは差が無い) | `B-launch-unreadable-cwd`・`-parent`・`-parent-dot`・`-parent-relative`の4件 | 違いは文の字面だけ(2026-12-27の管理担当の決定)。Rustの文は、全体を固定で確かめる。#593を直した後のMacは未実施 |
 | 捕まえない例外の呼出履歴の、途中の行(ファイル名・行番号・ソースの行)を、Rustは出さない | `tracebacks.json`のうち、R4V-1の75件 | 違いは文の字面だけ(R4V-1の単位の判断。2026-12-27)。比べるものは下のとおり |
 
-上の表の件の一部は、Macで動きが違う。Macだけの期待を7件に固定した(`r4v1_cases.py`の`MAC_ONLY`)。終了値は、Intel Macの旧版の実測である(run 52145169357)。この期待で全件を流し直し、7件ともMac 2機種で一致した(run 52163656135・2026-12-28)。
+Linuxと動きが違う件は、Macだけの期待を7件に固定した(`r4v1_cases.py`の`MAC_ONLY`)。終了値は、Intel Macの旧版の実測である(run 52145169357)。この期待で全件を流し直し、7件ともMac 2機種で一致した(run 52163656135・2026-12-28)。これは#593を直す前の結果で、直した後のMacは未実施である。
 - `SIGCHLD`を無視した起動の3件: Macでは、旧版も子の失敗を受け取って終了2で止まる。差が無いので、ふつうの比べにした。
 - `B-launch-unreadable-cwd`・`B-launch-unreadable-parent`: Macでは、旧版も終了2で止まる。違いは文だけである。
 - `B-launch-unreadable-parent-dot`・`B-launch-unreadable-parent-relative`: 両版とも止まり、違いは文だけである。`relative`は、旧版の文に`bash`自身の行が付く(Linuxでは差が無い)。
@@ -4491,7 +4494,6 @@ flowchart TD
 
 - `SIGCHLD`を無視して起動したとき、Linuxの旧版は子の失敗を見落として進み、Rustは止まる。Macの旧版は、2機種とも止まった。
 - `HOME`が無く、利用者がLDAPなどにだけ登録されているとき、旧版は進み、LinuxのRustは止まる。`HOME`を設定すれば進める。LDAPの実環境は未確認である。
-- 権限0の作業場所か、権限0の親の下から、絶対パスの`--cwd`で起動したとき、Linuxの旧版は成功し、Rustは止まる(Macでは、2機種とも旧版も止まった)。これは、#593が配布までに直らなかったときだけ残る差である。
 
 #### R4VのCIの形
 
