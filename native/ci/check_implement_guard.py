@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""S3I-A専用比較。旧版 implement-guard.sh(sha256 b958cc12…)を変えず、同じ配置・同じ argv・同じ環境で、
+"""S3I-A専用比較。旧版 implement-guard.sh(sha256 42f34a93…)を変えず、同じ配置・同じ argv・同じ環境で、
 検査専用入口 implement_guard_contract と比べる。
 
 - 起動は比較器の専用の関数(launch。新しいセッションを作らない。環境は並びのまま C の起動器で渡す)。
@@ -49,7 +49,7 @@ PENDING = SCRIPTS / 'pending-implementation.py'
 FIXTURES = Path(__file__).with_name('implement_guard_fixtures')
 USAGE_TXT = ROOT / 'native/crates/cli/src/commands/implement_guard/usage.txt'
 ERRNO_GLIBC = ROOT / 'native/crates/cli/src/commands/restore_taskmd/errno_glibc.rs'
-OLD_SHA256 = 'b958cc12b60c26364d3eff11d9f31a98b532363d9556221f7e58b8d2a50a6981'
+OLD_SHA256 = '42f34a93deebac59b6a6d36fb7a88b5ee408cc24fbf101da93acdd65dcaebf1a'
 HELPER_SHA256 = '0f33bf55b247ec289acb935db0c24061617deebd6b6e6dc70c52738bfdf97a90'
 SYSTEM = 'linux' if sys.platform.startswith('linux') else 'darwin' if sys.platform == 'darwin' else 'other'
 LINUX = SYSTEM == 'linux'
@@ -3834,7 +3834,7 @@ def judge_totals(compared, failures, problems):
 
 
 EXPECTED_OLD = FIXTURES / 'expected_old.json'
-EXPECTED_OLD_FIXED = (201, '6b00d1581dbfc8bcdaa9b173583ac95f8de731e4e7cc84efd9403203c6450eb4')   # (信号の地点の記録の数, sha256)
+EXPECTED_OLD_FIXED = (201, 'e7d63b548ee6066be24842be2e13e64f10623a8bb1478192660697979827aa79')   # (信号の地点の記録の数, sha256)
 
 
 # 単体テストと Mac の範囲が読む、測った表と固定期待(件数・sha256)。件数は、JSON は項目の数、表は # で

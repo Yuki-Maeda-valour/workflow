@@ -1908,7 +1908,7 @@ python3 -B native/ci/implement_guard_mutations.py            # Rust のソース
 ```
 
 - `--fixture` の省略・空・相対パス・不在・実行不能・通常ファイル以外を拒否する。配布済み実行物やPATHへ切り替えない。
-- 旧版(sha256 `b958cc12…`)と旧helper(`0f33bf55…`)の sha256 と、使い方の文が旧版の2〜202行と同じことを、最初に照らす。違えば失敗する。
+- 旧版(sha256 `42f34a93…`)と旧helper(`0f33bf55…`)の sha256 と、使い方の文が旧版の2〜202行と同じことを、最初に照らす。違えば失敗する。
 - 範囲は `--scope full|mac|signed` で選ぶ。省略はLinuxが `full`、Macが `mac` である。
   - `full`: 下の群の全部と、ほかの段の全部。
   - `mac`: 引数と使い方・保護領域の確かめ・記録の読み取り・taskmd-diff・restore-taskmd の停止(8件)・cleanup。Macで比べられないケース(`/dev/full`・UTF-8でない名前・mode 1700・GNUの道具の文が出るケースなど)は外し、群ごとの件数と理由を「未実施」の行に出す。bash 4.0以上が無いMacでは、旧版との比較を未実施と記録し、Linuxで旧版を測った固定期待(13件)と照らす。
@@ -2080,7 +2080,16 @@ python3 -B native/ci/implement_guard_measure.py --check-take-signals --rust-test
 
 - `<単体テストの実行物>` は、`cargo test --locked -p dev-workflow-cli --example implement_guard_contract --no-run` が出すパスである。
 - `--check-take`: 故障20件・記録8件・上限つきの読み取りの境目12件・設定を調べるためのコピー8件。実装担当の回(2026-12-25)は52秒、管理担当の最後の回は68秒で一致した。
-- `--check-take-signals`: 旧版だけが起動する道具の地点の信号234件。旧版を1,404回流して1,274秒(管理担当の最後の回は1,391秒)で一致した。結果が揺れた地点は0件だった。
+- `--check-take-signals`: 旧版だけが起動する道具の地点の信号228件と、Rustだけの6件(`mkfifo`)。分ける前の234件の回は、旧版を1,404回流して1,274秒(管理担当の最後の回は1,391秒)で一致した。結果が揺れた地点は0件だった。
+- 群「書けない」(`native/ci/implement_guard_unwritable.py`): gitの起動の直前に作業用のフォルダを書けなくして、`take`・`config-check`・`compare` を旧版と並べる。`check_implement_guard_take.py` の全範囲(`--scope full`)だけで流す。作業機で約27秒。
+  - 比べるのは、終了値・標準出力・残る物の名前と種類と権限と中身である(42地点)。
+  - そろえるのは、残った `config-stream-<番号>-<pid>` の種類(旧版は普通のファイル、RustはFIFO)だけである。15地点(`take` 7・`config-check` 4・`compare` 4)で固定した。旧版のファイルの中身は、空か数字だけでなければ不合格にする。
+  - ほかの残り方の違いは #596 の前からある。地点ごとに `unwritable.json` で固定した。
+  - `compare` の残り13地点は、Rustがまだ動かないので比べていない(S3I-C2 #579 の後に測って足す)。
+- `mkfifo` の20件は、Rustの単体テストだけで照らす: 旧版は #596 から `mkfifo` を起動しない。Rustは起動し続ける。
+  - 内訳は、`take` の信号6件・`config-check` と `compare` の信号12件・道具の失敗2件である。置き場は `native/ci/implement_guard_fixtures/rust_only_mkfifo.json`。
+  - 期待の値は、直す前の旧版で測った値。直した旧版には無い地点。
+  - 単体テストの件数の下限は、旧版と比べる分(228・288・13)と、Rustだけの分(6・12・2)に分けた。合計は #596 の前と同じである。
 
 #### わざと壊す確かめ(S3I-B。手元だけ)
 
@@ -2178,7 +2187,7 @@ python3 -B native/ci/check_implement_guard_compare.py --require-strace --fixture
 python3 -B native/ci/implement_guard_measure.py --check-compare --rust-test-binary <単体テストの実行物>
 ```
 
-- 旧版だけが起動する道具の地点の信号300件・道具の失敗15件・記録の `root` の行の5つの形(10件)・消せない `.work-*`(33件)を測り、固定期待とRustの単体テストの両方で照らす。2026-12-27の回は447秒で一致した。
+- 旧版だけが起動する道具の地点の信号288件・道具の失敗13件(ほかに、Rustだけの `mkfifo` の12件・2件がある。S3I-Bの節の説明)・記録の `root` の行の5つの形(10件)・消せない `.work-*`(33件)を測り、固定期待とRustの単体テストの両方で照らす。2026-12-27の回は447秒で一致した。
 - 記録のダイジェスト(中身から計算した確認用の値)を作る `sha256sum` は、並行して動く。何回目の起動かが回ごとに変わるので、この地点だけは回数を照らさない。結果とRustの地点は照らす。
 - 作業フォルダ(`HOME` の下に作る)の階層が固定期待を測ったときより深いと、`stat` の回数が増えて「地点が違う」になる。S3I-Bの `--check-take-signals` も同じである。2026-12-27に、1階層深い場所で流して不合格になった。
 

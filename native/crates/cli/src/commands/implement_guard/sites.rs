@@ -1,4 +1,4 @@
-//! 失敗の場所の表。旧版(sha256 `b958cc12…`)の行番号と、その行の字面の一部と、ERR の罠が働くか。
+//! 失敗の場所の表。旧版(sha256 `42f34a93…`)の行番号と、その行の字面の一部と、ERR の罠が働くか。
 //! bash の文(`implement-guard.sh: line <行>: …`)と ERR の罠の行(`…(終了コード <値>・行 <行>)`)は、
 //! この表の行番号で出す。Rust のソースの行番号へ置き換えない。単体テストが、旧版のその行に字面が
 //! あることを確かめる(`tests.rs`)。
@@ -596,37 +596,37 @@ pub const BOUNDED_TRUNCATE: Site = site(
 pub const BOUNDED_SELECTOR: Site = site(
     "bounded-selector",
     1683,
-    "( selector_git_raw \"$@\" >\"$fifo\" 2>/dev/null ) &",
+    "( selector_git_raw \"$@\" )",
     false,
 );
 pub const BOUNDED_ISOLATED: Site = site(
     "bounded-isolated",
     1685,
-    "( isolated_config_git \"$@\" >\"$fifo\" 2>/dev/null ",
+    "( isolated_config_git \"$@\" )",
     false,
 );
 pub const BOUNDED_EFFECTIVE: Site = site(
     "bounded-effective",
     1687,
-    "( git \"${GIT_PRE[@]}\" -C \"$TOP\" \"$@\" >\"$fifo\" 2>",
+    "( git \"${GIT_PRE[@]}\" -C \"$TOP\" \"$@\" )",
     false,
 );
 pub const BOUNDED_OPEN: Site = site(
     "bounded-open",
     1692,
-    "exec 6<\"$fifo\" || { kill \"$writer\" 2>/dev/null |",
+    "# 上の local の名前と値は git の子の環境に出る",
     false,
 );
 pub const BOUNDED_DD: Site = site(
     "bounded-dd",
     1704,
-    "dd bs=\"$bs\" count=\"$count\" <&6 >>\"$out\" 2>/dev/n",
+    "dd bs=\"$bs\" count=\"$count\" >>\"$out\" 2>/dev/null |",
     false,
 );
 pub const BOUNDED_PROBE: Site = site(
     "bounded-probe",
     1710,
-    "if [ \"$rc\" -eq 0 ]; then dd bs=1 count=1 <&6 >\"$",
+    "if [ \"$rc\" -eq 0 ]; then dd bs=1 count=1 >\"$prob",
     false,
 );
 pub const INCLUDE_KEYS_LOOP: Site = Site {

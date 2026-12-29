@@ -540,11 +540,11 @@ class LoopPermissionSymlinkTest(unittest.TestCase):
         with mock.patch.object(PERMISSION.os, "lstat", side_effect=unreadable):
             self.expect("rm -rf ordinary", "deny", "other")
 
-    def test_h26_recursive_remove_keeps_rmdir_and_mv_non_recursive(self):
+    def test_h26_rmdir_is_not_recursive_and_mv_checks_contents(self):
         (self.wt / "move-source/.claude").mkdir(parents=True)
         (self.wt / "move-source/.claude/settings.json").write_text("settings")
         self.expect("rmdir move-source", "allow")
-        self.expect("mv move-source moved", "allow")
+        self.expect("mv move-source moved", "deny", "protected")
 
     def test_h24_attached_short_option_path_candidates_are_denied(self):
         os.symlink(".claude/settings.json", self.wt / "attached-link")
@@ -1037,6 +1037,89 @@ class LoopPermissionSymlinkTest(unittest.TestCase):
         ):
             with self.subTest(command=command):
                 self.expect(command, "allow")
+
+
+class LoopPermissionSyntaxTest(unittest.TestCase):
+    """語とリダイレクトの読み方。拒否する形と、許可のままにするふつうの形を固定する。"""
+
+    WIDE = ("\u3000", "\u00a0", "\u2003", "\u0085", "\x0b", "\x0c", "\x1c", "\x1f")
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        root = Path(self.tmp.name)
+        self.wt, self.pr = root / "worktree", root / "plugin"
+        (self.wt / ".claude/reviews").mkdir(parents=True)
+        (self.wt / "sub").mkdir()
+        self.pr.mkdir()
+        (self.wt / "safe").write_text("safe")
+        self.log = root / "log"
+
+    def decide(self, command, allow):
+        rules = {"all": [{"kind": "all", "words": []}], "none": [],
+                 "echo": [{"kind": "prefix", "words": [w]} for w in ("echo", "cat", "sort", "make", "npm", "python3")]}[allow]
+        env = {"worktree": str(self.wt), "plugin_root": str(self.pr), "permlog": str(self.log), "allow": rules}
+        return PERMISSION.decide({"tool_name": "Bash", "tool_input": {"command": command}, "cwd": str(self.wt)}, env)
+
+    def check(self, behavior, allow, commands):
+        for command in commands:
+            with self.subTest(command=ascii(command), allow=allow):
+                self.assertEqual(behavior, self.decide(command, allow)[0])
+
+    def test_descriptor_and_separator_are_ascii(self):
+        self.check("deny", "all", [f"echo a >&1{c}x" for c in self.WIDE] + [f"echo a >&1{c}/../../plugin/x" for c in self.WIDE])
+        self.check("deny", "all", ["echo a >&\u0663", "echo a >&\uff11", "\u0663>x echo a", "touch \u0663>x", "2>&1\u3000x echo a"])
+
+    def test_descriptor_out_of_range(self):
+        self.check("deny", "all", ["2147483648>x echo a", "2147483648<safe echo a", "echo a >&2147483648", "tee a 2147483648>o < safe"])
+        self.check("allow", "all", ["echo a 2147483647>x"])
+
+    def test_numbered_input_is_denied_anywhere(self):
+        for command in ("cp safe ../plugin/new 3<safe", "cp -R sub ../plugin/new 3<safe", "cp safe copy 3<safe", "cp safe copy 0< safe",
+                        "3<safe echo a", "npm 3<safe test", "git 3<safe status", "echo a 003<safe", "echo a; cat 0<safe",
+                        "echo a 2147483648<safe", "echo a>x 3<safe"):
+            with self.subTest(command=command):
+                got = self.decide(command, "all")
+                self.assertEqual(("deny", "番号つきの読み込みは受け付けない"), (got[0], got[2]))
+        self.check("allow", "echo", ["cat <safe", "cat < safe", "echo 3 <safe", "echo '3'<safe", "echo \\3<safe", "echo a3<safe", "echo 3a<safe"])
+        self.check("allow", "none", ["cp safe copy <safe", "tee copy <safe", "cp safe copy 3>x"])
+
+    def test_command_name_after_prefix(self):
+        push = "git push --force origin main"
+        before = ["3<safe ", "003<safe ", "LC_ALL=C 3<safe ", ">o 3<safe ", "echo a; 3<safe ", "echo a && 3<safe ", "echo a | 3<safe ",
+                  "command 3<safe ", "builtin 3<safe ", "command -p 3<safe ", "X+=1 ", 'X+="1" ', "LC_ALL+=C ", "LC_ALL=C X+=1 ",
+                  ">o X+=1 ", "echo a; X+=1 ", "{fd}<safe ", "{fd}>o ", "a[0]=1 ", "a[0]+=1 ", "a=(1) ", "<>safe ", "<&3 ", ">&- ",
+                  "&>>o ", "<<<x ", "! 3<safe ", "time 3<safe "]
+        self.check("deny", "all", [p + push for p in before] + [p + "echo a" for p in before])
+        self.check("deny", "all", [p + push for p in ("", "<safe ", "&>o ", ">|o ", "2>&1 ", "3>o ")])
+        self.check("allow", "echo", [p + "echo a" for p in ("<safe ", "&>o ", ">|o ", "2>&1 ", "3>o ", "LC_ALL=C ")])
+        self.check("deny", "all", ["12 a", "'a=b' c", "\\3<safe echo a"])
+
+    def test_nul_is_denied_anywhere(self):
+        for command in ("\0echo a", "ec\0ho a", "echo a\0", "echo 'a\0b'", 'echo "a\0"', "echo \\\0", "echo a \0 b", "echo a > o\0",
+                        "CDPATH= cd -P -- sub\0 && pwd -P", "bash -c 'echo a\0'"):
+            with self.subTest(command=ascii(command)):
+                got = self.decide(command, "all")
+                self.assertEqual(("deny", "NUL を含むコマンドは受け付けない"), (got[0], got[2]))
+
+    def test_nul_in_hook_input(self):
+        env = {"DEV_WORKFLOW_LOOP_WORKTREE": str(self.wt), "DEV_WORKFLOW_LOOP_PERMLOG": str(self.log),
+               "DEV_WORKFLOW_LOOP_PLUGIN_ROOT": str(self.pr), "DEV_WORKFLOW_LOOP_ALLOW": '[{"kind":"all","words":[]}]'}
+        inputs = [("Bash", {"command": "echo a\0"}), ("Write", {"file_path": str(self.wt / ".claude/reviews/a\0")}),
+                  ("Read", {"file_path": str(self.pr / "a\0")}), ("Grep", {"path": str(self.pr) + "\0"})]
+        for tool, value in inputs:
+            with self.subTest(tool=tool):
+                raw = json.dumps({"tool_name": tool, "tool_input": value, "cwd": str(self.wt)})
+                self.assertIn("\\u0000", raw)
+                run = subprocess.run([sys.executable, "-I", "-B", str(SCRIPT)], input=raw, env=env, capture_output=True, text=True)
+                self.assertEqual("deny", json.loads(run.stdout)["hookSpecificOutput"]["decision"]["behavior"], run.stderr)
+
+    def test_ordinary_forms_stay_allowed(self):
+        self.check("allow", "echo", [
+            "echo a 2>&1", "echo a 2>/dev/null", "echo a >/dev/null 2>&1", "echo a &>/dev/null", "echo a 1>&2", "echo a >&2; echo b",
+            "make 2>&1 | sort", "npm test 2>/dev/null", "echo 3 > x", "echo a 3", "echo a >>x", "cat < safe", "cat <safe>x",
+            "LC_ALL=C sort safe 1>x 2>&1", "echo X+=1", "echo a=b", "echo '3<x'", "echo 会議\u3000メモ.md", "echo ３", "python3 -B a.py 2>&1"])
+        self.check("allow", "none", ["cp safe copy", "touch 会議\u3000メモ.md", "mkdir sub/x 2>/dev/null", "mv safe moved 2>&1"])
 
 
 if __name__ == "__main__":

@@ -57,6 +57,10 @@
         {
           "name": "配布した入口を起動して検査",
           "run": "python3 -B scripts/check_dist_launch.py --root ."
+        },
+        {
+          "name": "許可の判定の読み方を bash と比べる",
+          "run": "python3 -B scripts/test_loop_permission_shell.py"
         }
       ]
     }
