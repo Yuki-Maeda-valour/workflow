@@ -1,0 +1,9 @@
+{
+ "name": "m09-no-137",
+ "group": "時間切れ",
+ "case": "run-TERMを無視-道1",
+ "about": "期限の後の 137 を 124 と読み替えない",
+ "file": "native/crates/cli/src/commands/implement_agent/runner.rs",
+ "old": "matches!(status, 137 | 143)",
+ "new": "matches!(status, 143)"
+}

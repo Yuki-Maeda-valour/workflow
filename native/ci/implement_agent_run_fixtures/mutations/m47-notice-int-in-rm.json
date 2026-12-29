@@ -1,0 +1,9 @@
+{
+ "name": "m47-notice-int-in-rm",
+ "group": "知らせの行",
+ "case": "rmの間の信号-正常(本実行)[INT]",
+ "about": "rm を待つ間の INT でも、知らせの行を出す",
+ "file": "native/crates/cli/src/commands/implement_agent/shell.rs",
+ "old": "if !self.silent && !int {",
+ "new": "if !self.silent && (!int || status.pid != 0) {"
+}

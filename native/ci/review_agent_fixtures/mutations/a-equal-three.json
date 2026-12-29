@@ -1,0 +1,10 @@
+{
+ "name": "a-equal-three",
+ "group": "判定 3",
+ "required": "a=b の形を 3 語でも認める",
+ "about": "a=b の形で照らす条件「語がちょうど 2 個」を「2 個以上」に変える",
+ "file": "native/crates/cli/src/commands/review_agent/judge.rs",
+ "function": "readonly_in_argv",
+ "old": "        [name, value] => cmd",
+ "new": "        [name, value, ..] => cmd"
+}

@@ -1,0 +1,9 @@
+{
+ "name": "m19-201-lines",
+ "group": "プローブ",
+ "case": "201行目",
+ "about": "201 行目まで読む",
+ "file": "native/crates/cli/src/commands/implement_agent/output.rs",
+ "old": "    for _ in 0..200 {\n        let mut line",
+ "new": "    for _ in 0..201 {\n        let mut line"
+}

@@ -1,0 +1,9 @@
+{
+ "name": "m39-cat-signal-late",
+ "group": "止め所の信号",
+ "case": "out-cat",
+ "about": "生出力の cat の間に受けた信号を捨てる",
+ "file": "native/crates/cli/src/commands/implement_agent/output.rs",
+ "old": "    shell.after_foreground(status.signal() == Some(os::SIGINT))?;\n    if status.code() == Some(0) {\n        shell.run.last = None;",
+ "new": "    for signal in os::TRAP_SIGNALS {\n        os::clear_pending(signal);\n    }\n    if status.code() == Some(0) {\n        shell.run.last = None;"
+}

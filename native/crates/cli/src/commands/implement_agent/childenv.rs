@@ -12,7 +12,7 @@
 //!   値が旧版の置き場所や python3 の場所で決まる `LOG_SWAP_PY` は、2026-11-12 14:24 の決定のとおり、
 //!   受け継いだ値をそのまま渡す。
 //! - bash は、子の環境に `_=<起動したパス>` を足す。一時的な代入(352 行の `LC_ALL=C`)は、その子にだけ渡す。
-use super::paths;
+use super::{ARRAYS, paths};
 use dev_workflow_platform::implement_agent::Cwd;
 
 /// 基準の bash の版(00:35 の決定)。
@@ -38,9 +38,6 @@ const NOT_PASSED: &[&str] = &[
     "CDPATH",
 ];
 
-/// 旧版が配列にする名前(bash は配列を渡さない)。
-const ARRAYS: &[&str] = &["CMD", "WRITE_TOKENS", "PROBE_TOKENS"];
-
 /// 値が旧版の置き場所か python3 の場所で決まる名前(2026-11-12 14:24 の決定)。受け継いだ値を
 /// そのまま子へ渡す(受け継いでいなければ渡さない)。
 pub const NOT_REPRODUCED: &[&str] = &["LOG_SWAP_PY"];
@@ -49,13 +46,32 @@ pub const NOT_REPRODUCED: &[&str] = &["LOG_SWAP_PY"];
 #[derive(Clone, Debug, Default)]
 pub struct ScriptValues {
     pub values: Vec<(&'static str, Vec<u8>)>,
+    /// 途中で配列になった名前(その後の子へは渡らない)。
+    pub arrays: Vec<&'static str>,
+    /// 前に環境を作り直した後に代入した名前。
+    pub touched: Vec<&'static str>,
 }
 
 impl ScriptValues {
     pub fn set(&mut self, name: &'static str, value: &[u8]) {
+        self.touch(name);
         match self.values.iter_mut().find(|(n, _)| *n == name) {
             Some(slot) => slot.1 = value.to_vec(),
             None => self.values.push((name, value.to_vec())),
+        }
+    }
+
+    fn touch(&mut self, name: &'static str) {
+        if !self.touched.contains(&name) {
+            self.touched.push(name);
+        }
+    }
+
+    /// 旧版が、ここで配列にした名前。
+    pub fn make_array(&mut self, name: &'static str) {
+        self.touch(name);
+        if !self.arrays.contains(&name) {
+            self.arrays.push(name);
         }
     }
 
@@ -248,7 +264,11 @@ pub fn child_environment(
     for (name, value) in &imported {
         let text = std::str::from_utf8(name).unwrap_or("");
         let valid = identifier(name);
-        if valid && (NOT_PASSED.contains(&text) || ARRAYS.contains(&text)) {
+        if valid
+            && (NOT_PASSED.contains(&text)
+                || ARRAYS.contains(&text)
+                || script.arrays.contains(&text))
+        {
             continue;
         }
         if valid && temporary.iter().any(|(n, _)| *n == text) {

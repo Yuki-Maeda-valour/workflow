@@ -1,0 +1,10 @@
+{
+ "name": "d-comsub-leak",
+ "group": "子の環境",
+ "required": "コマンド置換の中の変数を 876 行へ漏らす",
+ "about": "コマンド置換の後に、値を元へ戻さない",
+ "file": "native/crates/cli/src/commands/review_agent/judge.rs",
+ "function": "effective_bin",
+ "old": "    shell.world.extra = outer;",
+ "new": "    drop(outer);"
+}

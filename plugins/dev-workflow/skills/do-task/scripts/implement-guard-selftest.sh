@@ -4590,12 +4590,12 @@ n13_paths() { # $1=取り出した 3 関数 $2=取り出した bounded_config_pa
     isolated_config_git() { "$@"; }     # 隔離の分岐(bounded_config_parse が使う)も、引数の書き手に替える
     out="$work/n13-path-out"; nodir="$work/n13-no-such-dir"
     # 失敗の経路 4 つ。どれも、同じシェルで前に成功した呼び出しが BOUNDED_SIZE に 5 を入れた後に流す
-    for p in mkfifo out stat dd; do
+    for p in tmp out stat dd; do
       (
         prc=0; bounded_config_stdout "$out" 100 effective head -c 5 /dev/zero || prc=$?
         pbs="$BOUNDED_SIZE"; dest="$out"
         case "$p" in
-          mkfifo) WORK="$nodir" ;;              # mkfifo が失敗する
+          tmp) WORK="$nodir" ;;                 # 一時のファイルを作れない
           out) dest="$nodir/out" ;;             # 保存先を作れない
           stat) stat_size() { return 1; } ;;    # 保存先の大きさを取れない
           dd) dd() { return 1; } ;;             # dd が保存先へ書けない
@@ -4614,7 +4614,7 @@ n13_paths() { # $1=取り出した 3 関数 $2=取り出した bounded_config_pa
   ' _ "$lib" "$plib" "$WORK" </dev/null >"$CASE_OUT" 2>"$CASE_ERR" || RC=$?
   mark_timeout; show "N13 失敗の経路と呼び出し元"
   rc_is "失敗の経路と呼び出し元の確かめが最後まで動いた" 0
-  for p in mkfifo out stat dd; do
+  for p in tmp out stat dd; do
     ckeq "失敗の経路($p): 前の成功の後でも、終了値 125 で BOUNDED_SIZE が空" \
       "$(sed -n "s/^FP $p //p" "$CASE_OUT")" "前=0/5 後=125/[]"
   done

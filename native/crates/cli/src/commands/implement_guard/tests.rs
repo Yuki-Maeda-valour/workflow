@@ -49,7 +49,7 @@ fn sites_match_the_old_script() {
         .collect();
     assert_eq!(
         digest,
-        "b958cc12b60c26364d3eff11d9f31a98b532363d9556221f7e58b8d2a50a6981"
+        "42f34a93deebac59b6a6d36fb7a88b5ee408cc24fbf101da93acdd65dcaebf1a"
     );
     let lines: Vec<&[u8]> = OLD.split(|b| *b == b'\n').collect();
     for site in sites::ALL {
@@ -516,13 +516,13 @@ fn not_reproduced_names_follow_decision_4() {
 
 #[test]
 fn boundary_code_is_not_an_old_exit_code() {
-    // 境界の印の終了値 99 は、固定した旧版(sha256 b958cc12…)のどの終わり方にも無い。
+    // 境界の印の終了値 99 は、固定した旧版(sha256 42f34a93…)のどの終わり方にも無い。
     const OLD: &[u8] = include_bytes!(
         "../../../../../../plugins/dev-workflow/skills/do-task/scripts/implement-guard.sh"
     );
     assert_eq!(
         sha_hex(OLD),
-        "b958cc12b60c26364d3eff11d9f31a98b532363d9556221f7e58b8d2a50a6981"
+        "42f34a93deebac59b6a6d36fb7a88b5ee408cc24fbf101da93acdd65dcaebf1a"
     );
     for needle in [&b"exit 99"[..], b"return 99", b"code=99", b"rc=99"] {
         assert!(

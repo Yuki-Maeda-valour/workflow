@@ -1,0 +1,9 @@
+{
+ "name": "m59-lose-the-edge",
+ "group": "大きい入力",
+ "case": "区切りから",
+ "about": "読む区切りをまたぐ語を見落とす",
+ "file": "native/crates/cli/src/commands/implement_agent/execute.rs",
+ "old": "            self.kept.drain(..end - 1);\n            self.skip = 1;",
+ "new": "            self.kept.clear();\n            self.skip = 0;"
+}

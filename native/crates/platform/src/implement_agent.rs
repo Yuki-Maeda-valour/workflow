@@ -2010,9 +2010,65 @@ pub fn raw(fd: &OwnedFd) -> RawFd {
 unsafe extern "C" {
     /// libSystem の `nl_langinfo_l`(`libc` の crate に無いので宣言する)。
     fn nl_langinfo_l(item: libc::nl_item, locale: libc::locale_t) -> *mut libc::c_char;
+    pub(crate) fn mbrtowc_l(
+        wide: *mut libc::wchar_t,
+        bytes: *const libc::c_char,
+        length: libc::size_t,
+        state: *mut MbState,
+        locale: libc::locale_t,
+    ) -> libc::size_t;
 }
 
-/// Mac の `newlocale(LC_CTYPE_MASK, name)` と `nl_langinfo_l(CODESET)`。入っていなければ `None`。
+/// Mac の `mbstate_t`(`<sys/_types.h>` の `__mbstate_t`: 128 バイトの共用体で、`long long` の境界に置く)。
+#[cfg(target_os = "macos")]
+#[repr(C, align(8))]
+pub(crate) struct MbState(pub(crate) [u8; 128]);
+
+/// 地域設定の文字コードの名前(`nl_langinfo_l(CODESET)`)。
+///
+/// `en_US`・`ja_JP` のように文字コードを書かない名前では、中身が UTF-8 でも空が返る(実測。2026-12-27)。空のときだけ、
+/// `あ` を 1 字の U+3042 と読めるなら `UTF-8` とする。読めなければ空のまま。
+///
+/// `en_us.utf-8` のような名前も、大文字と小文字を区別しない置き場では見つかり、旧版は UTF-8 で動く(実測)。返る名前は
+/// 渡した字のままと推測されるので、大文字と小文字だけが違う `UTF-8` は `UTF-8` にそろえる。ほかの名前は変えない。
+///
+/// # Safety
+///
+/// `locale` は、`newlocale` が返した null でない物で、まだ解放していないこと。
+#[cfg(target_os = "macos")]
+pub(crate) unsafe fn mac_codeset_of(locale: libc::locale_t) -> Option<Vec<u8>> {
+    // SAFETY: 有効な locale を渡す。戻り値はその locale の中の文字列で、locale が有効な間に複製する。
+    let name = unsafe {
+        let text = nl_langinfo_l(libc::CODESET, locale);
+        if text.is_null() {
+            return None;
+        }
+        std::ffi::CStr::from_ptr(text).to_bytes().to_vec()
+    };
+    if name.eq_ignore_ascii_case(b"UTF-8") {
+        return Some(b"UTF-8".to_vec());
+    }
+    if !name.is_empty() {
+        return Some(name);
+    }
+    let bytes = "\u{3042}".as_bytes();
+    let mut wide: libc::wchar_t = 0;
+    let mut state = MbState([0; 128]);
+    // SAFETY: 読む長さは `bytes` の長さ。`wide` と、全部 0(始めの状態)の `state` は呼出しの間だけ貸す。locale は有効。
+    let length = unsafe {
+        mbrtowc_l(
+            &mut wide,
+            bytes.as_ptr().cast(),
+            bytes.len(),
+            &mut state,
+            locale,
+        )
+    };
+    let utf8 = length == bytes.len() && wide == 0x3042;
+    Some(if utf8 { b"UTF-8".to_vec() } else { name })
+}
+
+/// Mac の `newlocale(LC_CTYPE_MASK, name)` と `mac_codeset_of`。入っていなければ `None`。
 #[cfg(target_os = "macos")]
 pub fn mac_codeset(name: &[u8]) -> Option<Vec<u8>> {
     let name = CString::new(name).ok()?;
@@ -2022,17 +2078,29 @@ pub fn mac_codeset(name: &[u8]) -> Option<Vec<u8>> {
     if locale.is_null() {
         return None;
     }
-    // SAFETY: 有効な locale を渡す。戻り値はその locale の中の文字列で、解放の前に複製する。
+    // SAFETY: 上で確かめた null でない locale を渡し、その後に 1 回だけ解放する。
     unsafe {
-        let text = nl_langinfo_l(libc::CODESET, locale);
-        let out = if text.is_null() {
-            None
-        } else {
-            Some(std::ffi::CStr::from_ptr(text).to_bytes().to_vec())
-        };
+        let out = mac_codeset_of(locale);
         libc::freelocale(locale);
         out
     }
+}
+
+/// Mac の `newlocale(LC_ALL_MASK, name)` が成り立つか(全部の種類が入っているか)。
+#[cfg(target_os = "macos")]
+pub fn mac_all_installed(name: &[u8]) -> bool {
+    let Ok(name) = CString::new(name) else {
+        return false;
+    };
+    // SAFETY: NUL で終わる名前と null の基を渡す。null でなければ、下で 1 回だけ解放する。
+    unsafe {
+        let locale = libc::newlocale(libc::LC_ALL_MASK, name.as_ptr(), std::ptr::null_mut());
+        if locale.is_null() {
+            return false;
+        }
+        libc::freelocale(locale);
+    }
+    true
 }
 
 #[cfg(test)]

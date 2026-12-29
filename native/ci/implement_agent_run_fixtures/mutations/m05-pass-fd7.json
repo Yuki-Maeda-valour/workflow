@@ -1,0 +1,9 @@
+{
+ "name": "m05-pass-fd7",
+ "group": "起動",
+ "case": "起動/fd",
+ "about": "子で 7・8・9 番を閉じない",
+ "file": "native/crates/cli/src/commands/implement_agent/runner.rs",
+ "old": "close_saved: mode.background,",
+ "new": "close_saved: false,"
+}
