@@ -2889,36 +2889,41 @@ int main(void) {\n\
         assert_eq!(signal_disposition(SIGXFSZ).unwrap(), Disposition::Default);
     }
 
-    /// 親が決めた`SIGPIPE`の扱い(`ignore`か`default`)で、同じ検査だけを子として起動し、出力を返す。
-    fn inherited_sigpipe_child(inherited: &str) -> String {
-        use std::os::unix::process::CommandExt;
+    /// `SIGPIPE`の扱い(`ignore`か`default`)を受け継がせて、同じ検査だけを子として起動し、終わり方と出力を返す。
+    ///
+    /// `pre_exec`で扱いを変えない。`pre_exec`があると、標準ライブラリは`posix_spawn`でなく`fork`で起動する。
+    /// 検査のプロセスでは、ほかの検査のスレッドが並んで動く。Macの`fork`は、子の中でlibnotifyの1回だけの初期化の印を取る
+    /// (`libSystem_atfork_child`の`_notify_fork_child`)。別のスレッドがその初期化の途中(`getpwuid_r`の最初の呼出しなど)だと、
+    /// 子は`exec`の前に信号で止められ、起動は成功のまま出力だけが空になる。CIのMacで落ちた形(#608)と同じ。
+    /// 原因は公開ソースと記録からの推測で、Macの実機では確かめていない。
+    /// 既定は、標準ライブラリが子の`SIGPIPE`を既定へ戻す動きで作る。無視は、`sh`の`trap ''`で作り、`exec`で受け継がせる。
+    fn inherited_sigpipe_child(inherited: &str) -> (std::process::ExitStatus, String) {
         let exe = std::env::current_exe().unwrap();
-        let mut command = std::process::Command::new(exe);
-        command
+        let mut command = if inherited == "ignore" {
+            let mut shell = std::process::Command::new("/bin/sh");
+            shell
+                .args(["-c", "trap '' PIPE && exec \"$@\"", "sh"])
+                .arg(exe);
+            shell
+        } else {
+            std::process::Command::new(exe)
+        };
+        let output = command
             .args([
                 "--exact",
                 "environment_guard::child_tests::inherited_sigpipe_is_recorded_before_main",
                 "--nocapture",
                 "--test-threads=1",
             ])
-            .env("S2E_EXPECT_SIGPIPE", inherited);
-        let ignore = inherited == "ignore";
-        // SAFETY: `fork`の後の子で、`sigaction`だけを呼ぶ(async-signal-safe)。
-        unsafe {
-            command.pre_exec(move || {
-                let mut action: libc::sigaction = std::mem::zeroed();
-                action.sa_sigaction = if ignore { libc::SIG_IGN } else { libc::SIG_DFL };
-                libc::sigemptyset(&mut action.sa_mask);
-                libc::sigaction(libc::SIGPIPE, &action, std::ptr::null_mut());
-                Ok(())
-            });
-        }
-        let output = command.output().unwrap();
-        format!(
+            .env("S2E_EXPECT_SIGPIPE", inherited)
+            .output()
+            .unwrap();
+        let text = format!(
             "{}\n{}",
             String::from_utf8_lossy(&output.stdout),
             String::from_utf8_lossy(&output.stderr)
-        )
+        );
+        (output.status, text)
     }
 
     #[test]
@@ -2937,8 +2942,12 @@ int main(void) {\n\
             return;
         }
         for inherited in ["ignore", "default"] {
-            let text = inherited_sigpipe_child(inherited);
-            assert!(text.contains("1 passed"), "{inherited}: {text}");
+            let (status, text) = inherited_sigpipe_child(inherited);
+            // `status`の表示は、終了値か信号の番号を含む。
+            assert!(
+                status.success() && text.contains("1 passed"),
+                "{inherited}({status}): {text}"
+            );
         }
     }
 
