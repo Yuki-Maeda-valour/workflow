@@ -14,6 +14,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import time
 import types
 import unittest
 from unittest import mock
@@ -687,6 +688,105 @@ class Comparator(unittest.TestCase):
             self.m.FIXTURE, self.m.DS_FIXTURE, tally = saved
             self.m.TALLY.clear()
             self.m.TALLY.update(tally)
+
+    def run_sigint_with_the_reader_gone_first(self, stub, *, ignore):
+        """`run_named_with_sigint` を代役で流し、#538 の順(比較器の open → 包みが SIGINT で終わる → 比較器の書き込み)を必ず作る。
+        SIGINT は、比較器が fifo を開いた直後まで遅らせて送る。書き込みは、読む側が居なくなるまで待たせる(もう 1 つの
+        書く側の open が ENXIO になることで確かめる)。戻り値は (結果, 残した記録)。"""
+        shims, pending, gone = self.dir / 'shims', [], []
+        real_open, real_write, real_signal = os.open, os.write, self.m.signal_group
+
+        def signal_group(pgid, number, **options):
+            if number == signal.SIGINT:
+                pending.append(pgid)
+            else:
+                real_signal(pgid, number, **options)
+
+        def open_then_signal(path, flags, *args, **options):
+            fd = real_open(path, flags, *args, **options)
+            if pending and Path(path) == shims / 'release':
+                real_signal(pending.pop(), signal.SIGINT)
+            return fd
+
+        def write_after_the_reader(fd, data):
+            deadline = time.monotonic() + 20
+            while data == b'x\n' and not gone and time.monotonic() < deadline:
+                try:
+                    os.close(real_open(shims / 'release', os.O_WRONLY | os.O_NONBLOCK))
+                    time.sleep(0.01)
+                except OSError as error:
+                    self.assertEqual(error.errno, errno.ENXIO)
+                    gone.append(True)
+            return real_write(fd, data)
+        with mock.patch.object(self.m, 'BROKEN_RELEASES', []) as broken, mock.patch.object(self.m, 'signal_group', signal_group), \
+                mock.patch.object(self.m.os, 'open', open_then_signal), mock.patch.object(self.m.os, 'write', write_after_the_reader):
+            try:
+                return self.m.run_named_with_sigint(stub, ['--version'], self.dir, shims, ignore=ignore), list(broken)
+            finally:
+                self.assertEqual(gone, [True], '読む側が先に終わる順を作れていない')
+                self.assertEqual(broken, ['stub'])
+
+    def test_a_release_that_finds_the_shim_ended_by_sigint_is_counted_and_the_result_is_still_returned(self):
+        stub = write_executable(self.dir / 'stub', '#!/bin/sh\ngit "$@"\nexit 7\n')
+        # 自己検査が SIGINT を無視して起動された場合(背景の実行など)も同じ結果になることを、無視に変えて確かめる。
+        self.addCleanup(signal.signal, signal.SIGINT, signal.signal(signal.SIGINT, signal.SIG_IGN))
+        result, broken = self.run_sigint_with_the_reader_gone_first(stub, ignore=False)
+        self.assertEqual((result, broken), (self.result(-signal.SIGINT), ['stub']))
+
+    def test_a_shim_that_ends_although_sigint_is_ignored_is_a_mismatch(self):
+        # SIGINT を無視して起動したのに、git の子だけ SIGINT の扱いを既定へ戻す誤り。記録だけで済ませず、不一致にする。
+        stub = write_executable(self.dir / 'stub', f'''#!{sys.executable}
+import signal, subprocess, sys
+subprocess.run(['git', *sys.argv[1:]], preexec_fn=lambda: signal.signal(signal.SIGINT, signal.SIG_DFL))
+''')
+        with self.assertRaisesRegex(AssertionError, 'SIGINT を無視して起動したのに'):
+            self.run_sigint_with_the_reader_gone_first(stub, ignore=True)
+
+    def test_a_shim_that_ends_before_the_open_although_sigint_is_ignored_is_a_mismatch(self):
+        # 包みが、比較器の open より前に終わる順。親は失敗を隠して、終了 0・出力なし(正しい結果と同じ)で終わる。
+        ended = self.dir / 'ended'
+        stub = write_executable(self.dir / 'stub', f'''#!{sys.executable}
+import pathlib, signal, subprocess, sys
+subprocess.run(['git', *sys.argv[1:]], preexec_fn=lambda: signal.signal(signal.SIGINT, signal.SIG_DFL))
+pathlib.Path({str(ended)!r}).touch()
+''')
+        real_signal = self.m.signal_group
+
+        def signal_and_wait(pgid, number, **options):
+            real_signal(pgid, number, **options)
+            deadline = time.monotonic() + 20
+            while number == signal.SIGINT and not ended.exists() and time.monotonic() < deadline:
+                time.sleep(0.01)
+        with mock.patch.object(self.m, 'BROKEN_RELEASES', []), mock.patch.object(self.m, 'signal_group', signal_and_wait), \
+                self.assertRaisesRegex(AssertionError, 'SIGINT を無視して起動したのに.*終了値 0'):
+            self.m.run_named_with_sigint(stub, ['--version'], self.dir, self.dir / 'shims', ignore=True)
+        self.assertTrue(ended.exists())
+
+    def test_a_shim_that_ends_without_reading_a_written_release_is_a_mismatch(self):
+        # 書き込みは成功したが、読む側が読まずに終わる順。親は失敗を隠して、終了 0・出力なしで終わる。
+        stub = write_executable(self.dir / 'stub', '''#!/bin/sh
+: > "$R4C_SHIM_DIR/started"
+exec 3< "$R4C_SHIM_DIR/release"
+while [ ! -e "$R4C_SHIM_DIR/written" ] && [ -e "$R4C_SHIM_DIR/started" ]; do sleep 0.01; done
+exit 0
+''')
+        shims, real_write = self.dir / 'shims', os.write
+
+        def write_and_mark(fd, data):
+            count = real_write(fd, data)
+            (shims / 'written').touch()
+            return count
+        with mock.patch.object(self.m, 'BROKEN_RELEASES', []) as broken, mock.patch.object(self.m.os, 'write', write_and_mark), \
+                self.assertRaisesRegex(AssertionError, 'SIGINT を無視して起動したのに.*終了値 0'):
+            self.m.run_named_with_sigint(stub, ['--version'], self.dir, shims, ignore=True)
+        self.assertTrue((shims / 'written').exists())
+        self.assertEqual(broken, [])
+
+    def test_a_shim_that_survives_an_ignored_sigint_is_released(self):
+        stub = write_executable(self.dir / 'stub', '#!/bin/sh\ngit "$@" >/dev/null || exit 9\nexit 0\n')
+        with mock.patch.object(self.m, 'BROKEN_RELEASES', []) as broken:
+            result = self.m.run_named_with_sigint(stub, ['--version'], self.dir, self.dir / 'shims', ignore=True)
+        self.assertEqual((result, broken), (self.result(0), []))
 
     def test_no_path_scenario_is_not_run_only_on_a_non_linux_machine_whose_default_search_lacks_the_legacy_prerequisites(self):
         scenario = next(item for item in self.m.fault_scenarios() if item['id'] == self.m.NO_PATH_SCENARIO)

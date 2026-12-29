@@ -2593,9 +2593,19 @@ def _contract_child_mode_requires_exact_argv0(self):
             judge_run('native', f'e19d:argv0={argv0!r}', run)
 
 
+# E19c で、続行の知らせの書き込みが BrokenPipeError になった実行(`run_named_with_sigint` が足す。出力に残す)。
+BROKEN_RELEASES = []
+
+
 def run_named_with_sigint(binary, args, cwd, shims, *, ignore):
     """子のモードの実行の途中(子が起動する `git` の包みが起動を知らせた後)に、プロセスグループ全体へ SIGINT を送る。
-    `ignore` なら、SIGINT を無視して起動する。同期は、包みが書く `started` と、続行を知らせる fifo(sleep に頼らない)。"""
+    `ignore` なら、SIGINT を無視して起動する。同期は、包みが書く `started` と、続行を知らせる fifo(sleep に頼らない)。
+
+    包みは、fifo の open で待つ間に SIGINT を受ける。比較器の open が、包みが終わる直前に通ると、書き込みは `BrokenPipeError` になることがある(#538)。
+    その回数は `BROKEN_RELEASES` に残す。やり直さない。
+    - `ignore` でないとき: 包みは SIGINT で終わるのが正しい。知らせる相手が居ないだけなので、実行の結果(終了値・出力)をいつもどおり返す。
+    - `ignore` のとき: 包みは終わらず、必ず知らせを読む。読んだ印(`resumed`)が無ければ、不一致(AssertionError)にする。
+      書けたかどうかでは決めない(包みが読まずに終わる直前でも、書き込みは成功することがある)。"""
     import shutil
     import time
     shims.mkdir()
@@ -2607,8 +2617,8 @@ def run_named_with_sigint(binary, args, cwd, shims, *, ignore):
                 'R4C_SHIM_DIR': str(shims), 'R4C_SHIM_MODE': 'sync'})
 
     def prepare():
-        if ignore:
-            signal.signal(signal.SIGINT, signal.SIG_IGN)
+        # 比較器が SIGINT を無視して起動されていても(背景の実行など)、`ignore` でない条件が成り立つように、既定へ戻す。
+        signal.signal(signal.SIGINT, signal.SIG_IGN if ignore else signal.SIG_DFL)
     process = subprocess.Popen([CHILD_NAME, *args], executable=str(binary), cwd=cwd, env=env, stdin=subprocess.DEVNULL,
                                stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True, preexec_fn=prepare)
     started = time.monotonic()
@@ -2624,8 +2634,12 @@ def run_named_with_sigint(binary, args, cwd, shims, *, ignore):
         except OSError:
             time.sleep(0.02)
             continue
-        os.write(fd, b'x\n')
-        os.close(fd)
+        try:
+            os.write(fd, b'x\n')
+        except BrokenPipeError:
+            BROKEN_RELEASES.append(Path(binary).name)
+        finally:
+            os.close(fd)
         break
     try:
         out, err = process.communicate(timeout=60)
@@ -2634,6 +2648,9 @@ def run_named_with_sigint(binary, args, cwd, shims, *, ignore):
         process.communicate()
         raise AssertionError('SIGINT を送った子のモードの実行が時間切れになった')
     _kill_group(process.pid)
+    if ignore and not (shims / 'resumed').exists():
+        raise AssertionError(f'SIGINT を無視して起動したのに、git の包みが続行の知らせを読む前に終わった(終了値 {process.returncode}): '
+                             + err.decode('utf-8', 'replace')[:200])
     return RunResult(process.returncode, out, err, False)
 
 
@@ -2682,8 +2699,8 @@ PRECHECK_GIT_SHIM = r"""#!/bin/sh
 if [ ! -e "$R4C_SHIM_DIR/git.log" ]; then
   { pwd -P; env | sort; echo "ARGV:$*"; echo "STDIN:"; } > "$R4C_SHIM_DIR/git.log"
   if [ "$R4C_SHIM_MODE" = hold ]; then echo $$ > "$R4C_SHIM_DIR/hold.pid"; exec sleep 120; fi
-  # sync: 起動を知らせ(started)、比較器が SIGINT を送った後に release へ書くのを待つ(sleep に頼らない同期)。
-  if [ "$R4C_SHIM_MODE" = sync ]; then echo $$ > "$R4C_SHIM_DIR/started"; read _release < "$R4C_SHIM_DIR/release"; fi
+  # sync: 起動を知らせ(started)、比較器が SIGINT を送った後に release へ書くのを待つ(sleep に頼らない同期)。読み終えたら resumed を書く。
+  if [ "$R4C_SHIM_MODE" = sync ]; then echo $$ > "$R4C_SHIM_DIR/started"; read _release < "$R4C_SHIM_DIR/release" && : > "$R4C_SHIM_DIR/resumed"; fi
 fi
 exec "$R4C_REAL_GIT" "$@"
 """
@@ -3086,6 +3103,8 @@ def print_tally():
     print('ADOPT: 順序を決めない SIGINT の基準の集合(順序を決めたケース + 固定): ' + (json.dumps(RACE_RESULTS['reference'], ensure_ascii=False) if 'reference' in RACE_RESULTS else '未実行'), flush=True)
     for which in ('old', 'native'):
         print(f"ADOPT: 順序を決めない SIGINT の結果の種類({'旧版' if which == 'old' else 'Rust'}): " + (json.dumps(RACE_RESULTS.get(which), ensure_ascii=False, sort_keys=True) if which in RACE_RESULTS else '未実行'), flush=True)
+    print(f'ADOPT: E19c で、続行の知らせの書き込みが BrokenPipeError になった実行(結果の照合は、ほかの実行と同じに行う): {len(BROKEN_RELEASES)} 件'
+          + ''.join(f'・{name}' for name in BROKEN_RELEASES), flush=True)
     print(f'ADOPT: 未実施(成功に数えない) {len(NOT_RUN)} 件・仮の期待 {len(PROVISIONAL_RUN)} 件・承認済みの差 {len(APPROVED_DIFFERENCE_RUN)} 件(通常の一致件数とは別)', flush=True)
 
 
