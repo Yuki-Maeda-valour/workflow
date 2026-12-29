@@ -921,10 +921,16 @@ class UnwritableTests(unittest.TestCase):
         self.assertEqual(len(self.judge({}, {}, rc=0)[2]), 1)
         self.assertEqual(len(self.judge({}, {}, out=b'x')[2]), 1)
 
+    def test_a_side_that_did_not_reach_the_git_is_a_problem(self):
+        for old, new, count in ((True, True, 0), (True, False, 1), (False, True, 1), (False, False, 2)):
+            self.assertEqual(len(C.UNWRITABLE.missed('compare', 7, {'hit': old}, {'hit': new})), count)
+
     def test_fixed_table_rejects_a_missing_or_changed_point(self):
         want = json.loads((C.FIXTURES / 'unwritable.json').read_text())['subs']
         self.assertEqual({s: sum(p['stream'] > 0 for p in v['points']) for s, v in want.items()},
                          {'take': 7, 'config-check': 4, 'compare': 4})
+        self.assertEqual({s: (v['gits'], len(v['points'])) for s, v in want.items()},
+                         {'take': ([30, 30], 30), 'config-check': ([6, 6], 6), 'compare': ([19, 19], 19)})
         for sub, table in want.items():
             self.assertEqual(C.UNWRITABLE.judge_fixed(sub, table, table), [])
             less = copy.deepcopy(table)
