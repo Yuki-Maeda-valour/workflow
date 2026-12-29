@@ -277,16 +277,16 @@ def added_lines(result):
 def without_added(old, new):
     """Mac の旧 Python が子の環境へ自分で足す `ADDED` の 1 行を、旧版の控えから外す(2026-11-12 02:41 の決定。条件は R4R と同じ)。
 
-    外すのは、Mac で、渡した環境に無く、旧版の控えにちょうど 1 行あり、値の形が合うときだけ。Rust の控えにあれば不合格。
+    外すのは、Mac で、渡した環境に無く、旧版の控えにちょうど 1 行あり、値の形が合い、Rust の同じ控えに無いときだけ。Rust の控えにも
+    あるとき(控えを書く道具が足す機械がある)は、何も外さず、全バイトで比べる。控えごとに決める。
     `git` と `grep` の記録は、`base.parse_calls` が外す。
     """
     if IS_LINUX or old.given or new.given:
         return old
-    if any(added_lines(new).values()):
-        raise Mismatch(f'Rust の子の環境に、渡していない {ADDED.decode()} がある: {added_lines(new)}')
     shape, tree = re.compile(rb'%s=0x%X:0x[0-9A-Fa-f]+:0x[0-9A-Fa-f]+' % (ADDED, os.getuid())), dict(old.tree)
+    other = added_lines(new)
     for name, lines in added_lines(old).items():
-        if len(lines) == 1 and shape.fullmatch(lines[0]):
+        if not other.get(name) and len(lines) == 1 and shape.fullmatch(lines[0]):
             kept = tree[name][2].split(b'\n')
             kept.remove(lines[0])
             tree[name] = (*tree[name][:2], b'\n'.join(kept))

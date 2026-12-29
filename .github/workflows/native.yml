@@ -54,6 +54,11 @@
           "run": "python3 -B -c \"import sys; sys.path.insert(0,'native/ci'); import build, s3d_ci; print('PATH='+s3d_ci.environment(build.workspace())['PATH'])\" >> \"$GITHUB_ENV\""
         },
         {
+          "name": "環境へ値を足す道具を見る",
+          "if": "${{ !cancelled() }}",
+          "run": "set +e\nfor e in \"$(command -v env)\" /usr/bin/env; do echo \"== 直接 $e\"; /usr/bin/env -i A=1 \"$e\"; done\nfor b in \"$(command -v bash)\" /bin/bash /bin/sh; do echo \"== $b から /usr/bin/env\"; /usr/bin/env -i A=1 \"$b\" -c /usr/bin/env; done\nfor t in \"$(command -v env)\" \"$(command -v bash)\"; do echo \"== otool $t\"; otool -L \"$t\"; done\nexit 0\n"
+        },
+        {
           "name": "R4M の比較(Mac の一覧)",
           "if": "${{ !cancelled() }}",
           "run": "set +e -u\nf=\"$RUNNER_TEMP/target/release/examples/integrate_guard_contract\"\nshasum -a 256 \"$f\"\nfor t in git grep bash; do echo \"道具 $t: $(command -v $t)\"; done\ns=$(date +%s); python3 -u -B native/ci/check_integrate_guard.py --fixture \"$f\" --slowest 25 --part mac; rc=$?\necho \"終了 $rc・$(( $(date +%s) - s )) 秒\"\nexit $rc\n"
@@ -100,6 +105,11 @@
           "name": "道具の PATH",
           "if": "${{ !cancelled() }}",
           "run": "python3 -B -c \"import sys; sys.path.insert(0,'native/ci'); import build, s3d_ci; print('PATH='+s3d_ci.environment(build.workspace())['PATH'])\" >> \"$GITHUB_ENV\""
+        },
+        {
+          "name": "環境へ値を足す道具を見る",
+          "if": "${{ !cancelled() }}",
+          "run": "set +e\nfor e in \"$(command -v env)\" /usr/bin/env; do echo \"== 直接 $e\"; /usr/bin/env -i A=1 \"$e\"; done\nfor b in \"$(command -v bash)\" /bin/bash /bin/sh; do echo \"== $b から /usr/bin/env\"; /usr/bin/env -i A=1 \"$b\" -c /usr/bin/env; done\nfor t in \"$(command -v env)\" \"$(command -v bash)\"; do echo \"== otool $t\"; otool -L \"$t\"; done\nexit 0\n"
         },
         {
           "name": "R4M の比較(Mac の一覧)",

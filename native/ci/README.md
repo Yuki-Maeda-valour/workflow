@@ -1154,4 +1154,4 @@ python3 -B native/ci/build.py r4m-universal --platform macos-arm64
 - `distribution`の`needs`には足しません。必須のジョブの一覧(`REQUIRED_NATIVE_JOBS`)には足しました。
 - 上限は、ジョブが60分ずつ、比較器の外側(`R4M_TIMEOUT`)が42分、内側(`INNER_TIMEOUT`)が40分、準備(`R4M_PREPARATION_MINUTES`)が15分です。R4Vと同じ値です。目標は1本15分です。
 - `check_workflow.py`は、2つのジョブの機種と`needs`(`R4M_JOBS`)・上限(`R4M_TIMEOUTS`)・道具の受け取りを確かめます。`test_native_ci.py`の`R4MConnectionTests`が、`build.py`の流れ・機種ごとの`--part`・ワークフローの形を確かめます。
-- 直す前の版は、2機種とも`--part mac`の1,876件を最後まで流しました(Intel 1,034秒・Apple 509秒)。不一致は比較器と場面の7件で、旧版との新しい差は0件です。直した版は、まだ流していません。合格するまでPRを開きません([実測と直した所](../../docs/testing.md#r4m-1のmac))。
+- 直す前の版は、2機種とも`--part mac`の1,876件を最後まで流しました(Intel 1,034秒・Apple 509秒)。不一致は比較器と場面の7件で、旧版との新しい差は0件です。直した版は、Appleで合格しました。Intelは`B-child-*`の5件だけが不一致で、比較器を直しました。その直しを入れた版のIntelは、まだ流していません。合格するまでPRを開きません([実測と直した所](../../docs/testing.md#r4m-1のmac))。

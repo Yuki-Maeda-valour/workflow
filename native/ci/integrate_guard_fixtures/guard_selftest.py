@@ -80,8 +80,15 @@ class CompareTest(unittest.TestCase):
             for old, new in ((note(good + good), note()), (note(good, given=True), note(given=True)), (note(good, name=b'other'), note(name=b'other')), (note(b'B=2\n'), note()), (note(b'X' + good), note()),
                              (note(good + b'B=2\n'), note()), (note(good, head=b'A=2\n'), note()), (note(good), note(code=0))):
                 self.refuse(step, old, new)
-            for old in (note(), note(good)):
-                self.refuse(step, old, note(good), text='Rust の子の環境')
+            # Rust の控えにもあるときは、外さずに全バイトで比べる。
+            harness.compare(step, note(good), note(good), {})
+            other = line(uid + b':0x0:0x1')
+            for old, new in ((note(), note(good)), (note(good), note(other)), (note(other), note(good)), (note(good), note(good + good)), (note(good + good), note(good)), (note(good + b'B=2\n'), note(b'B=2\n' + good))):
+                self.refuse(step, old, new, text='木')
+            # 控えごとに決める。片方の控えの Rust の行は、ほかの控えに影響しない。
+            pair = lambda ere, secret: result(tree={**note(ere).tree, **note(secret, b'child-secret').tree})
+            harness.compare(step, pair(good, good), pair(good, b''), {})
+            self.refuse(step, pair(good, b''), pair(b'', good), text='木')
         with mock.patch.object(harness, 'IS_LINUX', True):
             self.refuse(step, note(good), note(), text='木')
 
