@@ -1,0 +1,712 @@
+{
+ "guard": {
+  "913": {
+   "元の名前が「進行中_」でない": {
+    "cases": [
+     "D-from-done"
+    ],
+    "mutations": [
+     "cond-913-name"
+    ]
+   }
+  },
+  "931": {
+   "根拠の指定なし": {
+    "cases": [
+     "D-evidence-missing",
+     "D-evidence-missing-commit",
+     "D-evidence-empty"
+    ],
+    "mutations": [
+     "cond-931-path"
+    ]
+   },
+   "sha256 の指定なし": {
+    "cases": [
+     "D-evidence-sha-missing"
+    ],
+    "mutations": [
+     "cond-931-sha"
+    ]
+   }
+  },
+  "935": {
+   "結び付ける値": {
+    "cases": [
+     "D-evidence-binding"
+    ],
+    "mutations": [
+     "cond-935-binding"
+    ]
+   },
+   "phase": {
+    "cases": [
+     "D-evidence-phase"
+    ],
+    "mutations": [
+     "cond-935-phase"
+    ]
+   }
+  },
+  "938": {
+   "承認区分の違い": {
+    "cases": [
+     "D-evidence-verdict",
+     "D-evidence-verdict-hold"
+    ],
+    "mutations": [
+     "cond-938-verdict"
+    ]
+   }
+  },
+  "944": {
+   "完了なのに保留の記録": {
+    "cases": [
+     "D-complete-of-hold"
+    ],
+    "mutations": [
+     "cond-944-complete"
+    ]
+   },
+   "保留なのに承認の記録": {
+    "cases": [
+     "D-pending-of-approved"
+    ],
+    "mutations": [
+     "cond-944-pending"
+    ]
+   }
+  },
+  "953": {
+   "ステータスが 2 行": {
+    "cases": [
+     "D-status-twice"
+    ],
+    "mutations": [
+     "cond-953-status"
+    ]
+   }
+  },
+  "971": {
+   "追加修正記録が 0 節": {
+    "cases": [
+     "D-records-none"
+    ],
+    "mutations": [
+     "cond-971-none"
+    ]
+   },
+   "追加修正記録が 2 節": {
+    "cases": [
+     "D-records-twice"
+    ],
+    "mutations": [
+     "cond-971-twice"
+    ]
+   }
+  },
+  "979": {
+   "本文ダイジェストの変化": {
+    "cases": [
+     "D-digest-changes",
+     "F-text-split-in-records"
+    ],
+    "mutations": [
+     "cond-979-digest"
+    ]
+   }
+  },
+  "986": {
+   "期待する本文の指定あり": {
+    "cases": [
+     "E-check-expected-only"
+    ],
+    "mutations": [
+     "cond-986-path"
+    ]
+   },
+   "sha256 の指定あり": {
+    "cases": [
+     "D-expected-sha-without-transition",
+     "E-check-expected-sha-only"
+    ],
+    "mutations": [
+     "cond-986-sha"
+    ]
+   }
+  },
+  "991": {
+   "期待する本文の指定なし": {
+    "cases": [
+     "D-expected-missing"
+    ],
+    "mutations": [
+     "cond-991-path"
+    ]
+   },
+   "sha256 の指定なし": {
+    "cases": [
+     "D-expected-sha-missing"
+    ],
+    "mutations": [
+     "cond-991-sha"
+    ]
+   }
+  },
+  "995": {
+   "sha256 の違い": {
+    "cases": [
+     "D-expected-other-sha"
+    ],
+    "mutations": [
+     "cond-995-sha"
+    ]
+   },
+   "中身の違い": {
+    "cases": [
+     "D-expected-other-bytes"
+    ],
+    "mutations": [
+     "cond-995-bytes"
+    ]
+   }
+  },
+  "1047": {
+   "seal の前の記録": {
+    "cases": [
+     "D-not-sealed"
+    ],
+    "mutations": [
+     "cond-1047-sealed"
+    ]
+   }
+  },
+  "1305": {
+   "比べが不一致": {
+    "cases": [
+     "D-attest-changed"
+    ],
+    "mutations": [
+     "cond-1305-changed"
+    ]
+   }
+  },
+  "1308": {
+   "返答より sha256 が少ない": {
+    "cases": [
+     "D-attest-fewer-sha"
+    ],
+    "mutations": [
+     "cond-1308-fewer"
+    ]
+   },
+   "返答より sha256 が多い": {
+    "cases": [
+     "D-attest-more-sha"
+    ],
+    "mutations": [
+     "cond-1308-more"
+    ]
+   }
+  },
+  "1313": {
+   "結び付ける値": {
+    "cases": [
+     "D-reply-binding"
+    ],
+    "mutations": [
+     "cond-1313-binding"
+    ]
+   },
+   "verdict": {
+    "cases": [
+     "D-reply-verdict"
+    ],
+    "mutations": [
+     "cond-1313-verdict"
+    ]
+   },
+   "issues": {
+    "cases": [
+     "D-reply-issues"
+    ],
+    "mutations": [
+     "cond-1313-issues"
+    ]
+   }
+  },
+  "1320": {
+   "kind": {
+    "cases": [
+     "D-checks-kind"
+    ],
+    "mutations": [
+     "cond-1320-kind"
+    ]
+   },
+   "結び付ける値": {
+    "cases": [
+     "D-checks-binding"
+    ],
+    "mutations": [
+     "cond-1320-binding"
+    ]
+   },
+   "clean_checkout": {
+    "cases": [
+     "D-checks-dirty",
+     "D-checks-dirty-number"
+    ],
+    "mutations": [
+     "cond-1320-clean"
+    ]
+   },
+   "results が空": {
+    "cases": [
+     "D-checks-empty"
+    ],
+    "mutations": [
+     "cond-1320-empty"
+    ]
+   }
+  },
+  "1324": {
+   "results が配列でない": {
+    "cases": [
+     "D-checks-results-object"
+    ],
+    "mutations": [
+     "cond-1324-list"
+    ]
+   },
+   "要素が辞書でない": {
+    "cases": [
+     "D-checks-item-list"
+    ],
+    "mutations": [
+     "cond-1324-item"
+    ]
+   },
+   "name": {
+    "cases": [
+     "D-checks-name"
+    ],
+    "mutations": [
+     "cond-1324-name"
+    ]
+   },
+   "argv": {
+    "cases": [
+     "D-checks-argv"
+    ],
+    "mutations": [
+     "cond-1324-argv"
+    ]
+   },
+   "exit_code が整数でない": {
+    "cases": [
+     "D-checks-exit-string",
+     "D-checks-exit-null"
+    ],
+    "mutations": [
+     "cond-1324-exit"
+    ]
+   },
+   "exit_code が真偽値": {
+    "cases": [
+     "D-checks-exit-false",
+     "D-checks-exit-true"
+    ],
+    "mutations": [
+     "named-exit-bool"
+    ]
+   }
+  },
+  "1327": {
+   "顔ぶれの違い": {
+    "cases": [
+     "D-reviewer-other"
+    ],
+    "mutations": [
+     "cond-1327-names"
+    ]
+   },
+   "返答なし": {
+    "cases": [
+     "D-reviewer-none"
+    ],
+    "mutations": [
+     "cond-1327-none"
+    ]
+   }
+  },
+  "1329": {
+   "受領書なし": {
+    "cases": [
+     "D-checks-missing"
+    ],
+    "mutations": [
+     "cond-1329-missing"
+    ]
+   },
+   "失敗あり": {
+    "cases": [
+     "D-checks-failed"
+    ],
+    "mutations": [
+     "cond-1329-failed"
+    ]
+   },
+   "時間切れあり": {
+    "cases": [
+     "D-checks-timeout"
+    ],
+    "mutations": [
+     "cond-1329-timeout"
+    ]
+   }
+  },
+  "1332": {
+   "返答あり": {
+    "cases": [
+     "D-hold-with-reply"
+    ],
+    "mutations": [
+     "cond-1332-reply"
+    ]
+   },
+   "理由なし": {
+    "cases": [
+     "D-hold-no-reason"
+    ],
+    "mutations": [
+     "cond-1332-no-reason"
+    ]
+   },
+   "理由の形": {
+    "cases": [
+     "D-hold-reason-letter",
+     "D-hold-reason-no-number",
+     "D-hold-reason-no-text",
+     "D-hold-reason-separator",
+     "D-hold-reason-newline",
+     "D-hold-reason-last-newline",
+     "D-hold-reason-wide-digit"
+    ],
+    "mutations": [
+     "cond-1332-reason"
+    ]
+   },
+   "次の操作なし": {
+    "cases": [
+     "D-hold-no-next"
+    ],
+    "mutations": [
+     "cond-1332-no-next"
+    ]
+   },
+   "次の操作の改行": {
+    "cases": [
+     "D-hold-next-newline",
+     "D-hold-next-return"
+    ],
+    "mutations": [
+     "cond-1332-next-line"
+    ]
+   }
+  },
+  "1345": {
+   "比べが不一致": {
+    "cases": [
+     "D-finalize-changed"
+    ],
+    "mutations": [
+     "cond-1345-changed"
+    ]
+   }
+  },
+  "1359": {
+   "比べが不一致": {
+    "cases": [
+     "D-pr-changed"
+    ],
+    "mutations": [
+     "cond-1359-changed"
+    ]
+   }
+  },
+  "1361": {
+   "commit でない照合": {
+    "cases": [
+     "D-pr-other-mode"
+    ],
+    "mutations": [
+     "cond-1361-mode"
+    ]
+   }
+  }
+ },
+ "public_path": {
+  "932": {
+   "機密のパス(管理ルートの中と外)": {
+    "cases": [
+     "D-path-evidence-inside",
+     "D-path-evidence-outside"
+    ],
+    "mutations": [
+     "secret-932-evidence"
+    ]
+   }
+  },
+  "992": {
+   "機密のパス(管理ルートの中と外)": {
+    "cases": [
+     "D-path-expected-inside",
+     "D-path-expected-outside"
+    ],
+    "mutations": [
+     "secret-992-expected"
+    ]
+   }
+  },
+  "1310": {
+   "機密のパス(管理ルートの中と外)": {
+    "cases": [
+     "D-path-reply-inside",
+     "D-path-reply-outside"
+    ],
+    "mutations": [
+     "secret-1310-reply"
+    ]
+   }
+  },
+  "1317": {
+   "機密のパス(管理ルートの中と外)": {
+    "cases": [
+     "D-path-checks-inside",
+     "D-path-checks-outside"
+    ],
+    "mutations": [
+     "secret-1317-checks"
+    ]
+   }
+  }
+ },
+ "mismatch": {
+  "1004": {
+   "対象の名前": {
+    "cases": [
+     "E-moved-external-other-name"
+    ],
+    "mutations": [
+     "miss-1004-path"
+    ]
+   },
+   "対象の中身": {
+    "cases": [
+     "E-moved-external-original"
+    ],
+    "mutations": [
+     "miss-1004-sha"
+    ]
+   }
+  },
+  "1010": {
+   "新しい名前が一覧に無い": {
+    "cases": [
+     "E-moved-new-unlisted"
+    ],
+    "mutations": [
+     "miss-1010-new"
+    ]
+   },
+   "元の名前が記録に無い": {
+    "cases": [
+     "E-moved-old-unlisted"
+    ],
+    "mutations": [
+     "miss-1010-old"
+    ]
+   },
+   "元の名前が残っている": {
+    "cases": [
+     "E-moved-old-remains-only"
+    ],
+    "mutations": [
+     "miss-1010-remains"
+    ]
+   },
+   "新しい名前が記録にある": {
+    "cases": [
+     "E-moved-name-taken-only"
+    ],
+    "mutations": [
+     "miss-1010-taken"
+    ]
+   }
+  },
+  "1012": {
+   "種類": {
+    "cases": [
+     "E-moved-link-while-walking"
+    ],
+    "mutations": [
+     "miss-1012-kind"
+    ]
+   },
+   "中身": {
+    "cases": [
+     "E-moved-content-while-listing"
+    ],
+    "mutations": [
+     "miss-1012-sha"
+    ]
+   },
+   "権限": {
+    "cases": [
+     "E-moved-chmod-only",
+     "E-moved-stage-chmod",
+     "E-moved-commit-chmod"
+    ],
+    "mutations": [
+     "named-task-mode"
+    ]
+   }
+  },
+  "1023": {
+   "観測した欄": {
+    "cases": [
+     "E-stage-worktree-content",
+     "E-commit-worktree-content",
+     "E-stage-index-secret-replace"
+    ],
+    "mutations": [
+     "miss-1023-set"
+    ]
+   },
+   "レビュー入力": {
+    "cases": [
+     "E-stage-review-input",
+     "E-commit-review-input"
+    ],
+    "mutations": [
+     "miss-1023-inputs"
+    ]
+   }
+  },
+  "1030": {
+   "機密のパスのステージ": {
+    "cases": [
+     "E-stage-secret-add-before-start",
+     "E-stage-secret-add-between-start",
+     "E-stage-secret-replace-before-start",
+     "E-stage-secret-replace-between-start",
+     "E-stage-secret-remove-before-start",
+     "E-stage-secret-remove-between-start"
+    ],
+    "mutations": [
+     "miss-1030-secret"
+    ]
+   }
+  },
+  "1034": {
+   "候補の index": {
+    "cases": [
+     "E-stage-index-extra",
+     "E-stage-index-partial-new",
+     "E-stage-index-content",
+     "E-stage-index-mode",
+     "E-stage-index-one-stage"
+    ],
+    "mutations": [
+     "miss-1034-index"
+    ]
+   }
+  },
+  "1036": {
+   "HEAD": {
+    "cases": [
+     "E-stage-head-same-tree"
+    ],
+    "mutations": [
+     "miss-1036-head"
+    ]
+   },
+   "HEAD の tree": {
+    "cases": [
+     "E-stage-head-moves-between"
+    ],
+    "mutations": [
+     "miss-1036-tree"
+    ]
+   }
+  },
+  "1039": {
+   "commit の tree": {
+    "cases": [
+     "E-commit-tree-partial",
+     "E-commit-tree-extra",
+     "E-commit-tree-mode",
+     "E-commit-tree-content"
+    ],
+    "mutations": [
+     "miss-1039-tree"
+    ]
+   }
+  },
+  "1042": {
+   "commit の名前": {
+    "cases": [
+     "E-commit-head-moves-between"
+    ],
+    "mutations": [
+     "miss-1042-head"
+    ]
+   },
+   "親の違い": {
+    "cases": [
+     "E-commit-extra-commit",
+     "E-commit-other-parent"
+    ],
+    "mutations": [
+     "miss-1042-parent"
+    ]
+   },
+   "親が 2 つ": {
+    "cases": [
+     "E-commit-two-parents"
+    ],
+    "mutations": [
+     "named-first-parent"
+    ]
+   },
+   "親が無い": {
+    "cases": [
+     "E-commit-no-parent"
+    ],
+    "mutations": [
+     "miss-1042-no-parent"
+    ]
+   }
+  }
+ },
+ "after_output": [
+  "I-sigint-attest-create_bytes-fsync-after-1",
+  "I-sigint-attest-create_bytes-open-after-1",
+  "I-sigint-attest-create_bytes-write-after-1",
+  "I-sigint-attest-main-return-before-1",
+  "I-sigint-attest-print-after-1",
+  "I-sigint-attest-print-before-1",
+  "I-sigint-finalize-create_bytes-fsync-after-1",
+  "I-sigint-finalize-create_bytes-open-after-1",
+  "I-sigint-finalize-create_bytes-write-after-1",
+  "I-sigint-finalize-main-return-before-1",
+  "I-sigint-finalize-print-after-1",
+  "I-sigint-finalize-print-before-1",
+  "I-sigint-pr-evidence-main-return-before-1",
+  "I-sigint-pr-evidence-print-after-1",
+  "I-sigint-pr-evidence-print-before-6",
+  "I-sigint-verify-main-return-before-1",
+  "I-sigint-verify-print-after-1"
+ ]
+}

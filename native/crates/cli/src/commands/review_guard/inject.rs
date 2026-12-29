@@ -116,7 +116,12 @@ pub mod sites {
 
     /// R4V-2(#591)の地点。
     pub mod r4v2 {
-        pub const ALL: [&str; 0] = [];
+        pub const EVIDENCE: &str = "evidence"; // 929(対象は根拠のファイル)
+        pub const FINAL_BYTES: &str = "final_bytes"; // 942
+        pub const COMPARE: &str = "compare"; // 999
+        pub const ATTEST_TODAY: &str = "attest:today"; // 1337
+
+        pub const ALL: [&str; 4] = [EVIDENCE, FINAL_BYTES, COMPARE, ATTEST_TODAY];
     }
 
     /// R4V-3(#592)の地点。
@@ -166,14 +171,15 @@ mod tests {
     use super::*;
 
     #[test]
-    fn site_names_are_unique_and_the_later_units_have_empty_lists() {
-        let mut names: Vec<&str> = sites::ALL.iter().chain(&sites::EXE).copied().collect();
+    fn site_names_are_unique_and_the_later_unit_has_an_empty_list() {
+        let own = sites::ALL.iter().chain(&sites::EXE);
+        let mut names: Vec<&str> = own.chain(&sites::r4v2::ALL).copied().collect();
         let count = names.len();
         names.sort_unstable();
         names.dedup();
         assert_eq!(names.len(), count);
         assert!(names.iter().all(|name| sites::known(name)));
         assert!(!sites::known("open"));
-        assert!(sites::r4v2::ALL.is_empty() && sites::r4v3::ALL.is_empty());
+        assert!(sites::r4v3::ALL.is_empty());
     }
 }

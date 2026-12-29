@@ -16,7 +16,7 @@ R4H(#548・#549・#550)の`host-check.py`の9コマンドは、開発用ソー�
 R4J(#498)のIssue本文の取得・更新・作成の部品は、開発用ソースだけにあります。製品の登録表にも配る実行物にも入っていません。
 R4K(#588)の実装の担当の選択の保存の部品も、開発用ソースだけにあります。製品の登録表にも配る実行物にも入っていません。
 R4N(#546)の確認済みSHAの公開の部品も、開発用ソースだけにあります。製品の登録表にも配る実行物にも入っていません。
-R4V-1(#590)のreview-guardの土台と`start`・`take`・`seal`の部品も、開発用ソースだけにあります。製品の登録表にも配る実行物にも入っていません。
+R4V-1(#590)のreview-guardの土台と`start`・`take`・`seal`の部品と、R4V-2(#591)の`verify`・`attest`・`finalize`・`pr-evidence`の部品も、開発用ソースだけにあります。製品の登録表にも配る実行物にも入っていません。
 現在の配布状況は [README.md](../README.md) を参照してください。
 内部の版は `0.1.0` です。配布プラグインの版とは別に管理します。
 `probe --json` は実行環境とビルド情報を JSON で返します。
@@ -1604,7 +1604,8 @@ Linuxでの比較には、bash 5.2.21(Ubuntu 24.04の版)が必要です。違�
 
 #590で、旧`review-guard.py`(レビューした物・検査した物・commitする物が同じかを確かめるスクリプト)の土台と、`start`・`take`・`seal`と、8コマンド全部の引数の解析を実装しました。
 製品CLIの登録表・help・配布・既存呼出元は変えていません。未登録・未配布です。
-残りの5コマンド(`verify`・`run-checks`・`attest`・`finalize`・`pr-evidence`)は、`ERROR [r4v-1-boundary] <コマンド名> は R4V-1 の範囲の外`の1行と終了コード99で止まります。本体は、R4V-2(#591)とR4V-3(#592)が書きます。
+`verify`・`attest`・`finalize`・`pr-evidence`の本体は、[R4V-2](#review-guardのverifyattestfinalizepr-evidencer4v-2)で足しました。
+`run-checks`だけは、`ERROR [r4v-1-boundary] run-checks は R4V-1 の範囲の外`の1行と終了コード99で止まります。本体は、R4V-3(#592)が書きます。
 
 - 本体は`crates/cli/src/commands/review_guard/`にあります。役割は次のとおりです。
   - `mod`: `main`の流れ・例外の文への変換・1回の実行の状態(`Guard`)・上限の値(`Limits`)。
@@ -1614,8 +1615,10 @@ Linuxでの比較には、bash 5.2.21(Ubuntu 24.04の版)が必要です。違�
   - `collect`・`state`・`source`: 対象の集合・記録の比べと値の計算・本文の出どころと本文ダイジェスト。
   - `start`・`take`・`seal`・`check`: 3コマンドの本体と、記録と今の集合の比べ(`check_current`)。
   - `inject`: 決まった地点で変化を起こす差し込みの口。既定の`Plain`は何もしません。
-  - `verify`・`attest`・`finalize`・`evidence`・`run_checks`・`mask`: R4V-2・R4V-3のための空の枠。
+  - `verify`・`attest`・`finalize`・`evidence`: R4V-2の4コマンドの本体。
+  - `run_checks`・`mask`: R4V-3のための空の枠。
 - 起動の入口は`review_guard::run_process(arguments, hooks)`です。戻り値は終了コードです。
+  - 引数を読む前に、時刻帯のファイルを読んで確かめます(R4V-2で足しました)。壊れていれば、どのコマンドも終了コード1で止まります。
   - `Hooks::default()`は、差し込みなしで、旧版の上限(1件64 MiB・15秒、事前検査120秒、`git`と`grep`は30秒)です。
   - `CHILD_NAME`(`diff-snapshot.sh`)は、事前検査の子の`argv[0]`です。使う側の`main`は、この名前に完全に一致するとき、最初にS3Dの入口へ入る必要があります。
 - R4V-2・R4V-3へ渡す関数の名前と値は、[設計の入口の表](../docs/design.md#r4v-2とr4v-3へ渡す入口)に固定しました。
@@ -1638,13 +1641,30 @@ Linuxでの比較には、bash 5.2.21(Ubuntu 24.04の版)が必要です。違�
 | `R4V_CONTRACT_PRECHECK_STUB` | 事前検査の子が、S3Dの代わりに実行するファイルの絶対パス |
 | `R4V_CONTRACT_NO_PASSWD=1` | 利用者の登録情報が無いことにする |
 | `R4V_CONTRACT_ARGS=1` | 解析の結果をJSONの1行で出して終わる。R4V-2・R4V-3の後も残す |
-| `R4V_CONTRACT_CHECK=1` | `verify`の代わりに、`check_current`の結果を旧`verify`と同じ形で出す。R4V-2が消す |
 
 - 製品の`commands/mod.rs`には、登録していません。
-- Rustの単体テストは、`review_guard_contract`の39件です(2026-12-28)。取り込んだ部品のテストを外す`--skip`の並びは、[比較の手順](../docs/testing.md#r4v-1の比較)にあります。`platform`の`review_guard`は7件です。
+- Rustの単体テストは、R4V-1の時点で`review_guard_contract`の39件でした(2026-12-28)。取り込んだ部品のテストを外す`--skip`の並びは、[比較の手順](../docs/testing.md#r4v-1の比較)にあります。`platform`の`review_guard`は7件です。
 
 認めた旧版との差は [設計のR4V-1の節](../docs/design.md#認めた差r4v-1)、契約は [同じ節の先頭](../docs/design.md#review-guardの土台とstarttakesealr4v-1)にあります。
 [比較の手順と件数](../docs/testing.md#r4v-1の比較)に従ってください。通常の`cargo test --locked`だけでは、旧版との比較は完了しません。
+
+## review-guardのverify・attest・finalize・pr-evidence(R4V-2)
+
+#591で、旧`review-guard.py`の4コマンドの本体を実装しました。未登録・未配布です。
+入口・部品・検査専用の環境変数は、[R4V-1の節](#review-guardの土台とstarttakesealr4v-1)と同じです。ここには、`review_guard/`に足した関数だけを書きます。
+
+| 関数 | 受け取る値 → 返す値 |
+|---|---|
+| `check::check_current(guard, args, context)` | 引数と`Context` → 一致したか。`pre-stage`・`stage`・`commit`と遷移の全部を扱います |
+| `check::new_task_path(saved, mode)` | 記録と遷移 → 遷移の後のタスクのパス。外部の本文では変わりません |
+| `evidence::evidence(guard, args, context)` | 根拠のファイルを、`--expect-evidence-sha256`と照らして読む → 辞書。呼ぶたびに読み直します |
+| `finalize::final_bytes(guard, saved, proof, mode)` | 記録・根拠・遷移(`complete`か`pending`) → 書き換えた後の本文の生バイト |
+| `verify::verify`・`attest::attest`・`finalize::finalize`・`evidence::pr_evidence` | `(guard, args)` → 終了コード。4コマンドの本体です |
+
+- 現地の日付と時刻帯の確かめは、R4Hの`host_check::localtime`(`probe_date`・`import_time`)を使います。変えていません。
+- Rustの単体テストは、`review_guard_contract`の63件です(Linux・R4V-1の分を含む・2026-12-28)。
+
+契約と認めた差は [設計のR4V-2の節](../docs/design.md#review-guardのverifyattestfinalizepr-evidencer4v-2)、比較の件数は [testing.md](../docs/testing.md#r4v-2の比較)にあります。
 
 ## ソース入力の SHA256
 
