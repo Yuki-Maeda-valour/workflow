@@ -1,4 +1,4 @@
-//! 拒否の型・パスの判定・判定の文脈(旧版の 107〜294 行)。
+//! 拒否の型・パスの判定・判定の文脈。
 //!
 //! - `d` は、旧版でその関数が動くフレームの再帰の深さ(`main` を 8 とする。hook の起動の形の値)。`os.path.realpath` の
 //!   `RecursionError` の境目を、呼ぶ経路ごとに旧版と合わせるために渡す。
@@ -21,7 +21,7 @@ use super::transfer::Track;
 
 const SEP: u32 = 0x2f;
 
-/// ホストの保護パス(旧版の 40〜50 行)。
+/// ホストの保護パス。
 const PROTECTED_DIRS: [&str; 9] = [
     ".git",
     ".vscode",
@@ -72,7 +72,7 @@ const PROTECTED_FILES: [&str; 35] = [
 ];
 const PROTECTED_FILES_CLAUDE: [&str; 2] = [".mcp.json", ".claude.json"];
 
-const REVIEWS: &str = ".claude/reviews";
+pub const REVIEWS: &str = ".claude/reviews";
 const W_FILES: [&str; 2] = [".claude/grasp.md", ".claude/.understand-project-done"];
 
 /// 文字番号の列と文字列の一致。
@@ -84,8 +84,15 @@ pub fn one_of(text: &[u32], words: &[&str]) -> bool {
     words.iter().any(|word| eq(text, word))
 }
 
+/// 保護の名前の、いちばん長い物より長い長さ。
+const NAME_LIMIT: usize = 32;
+
 /// `text` が、保護の名前のどれかか。
 pub fn is_protected_name(text: &[u32]) -> bool {
+    // `fold` は文字を減らさないので、長い文字列は当たらない(長い単語を何度も見るときの時間を抑える)。
+    if text.len() > NAME_LIMIT {
+        return false;
+    }
     let folded = fold(text);
     one_of(&folded, &PROTECTED_DIRS) || is_protected_file(&folded)
 }
@@ -118,24 +125,6 @@ pub struct Denied {
     pub reason: Cps,
 }
 
-/// この単位で判定しない範囲(R4P-2)に届いた地点。
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum Boundary {
-    Git,
-    Gh,
-    Environment,
-}
-
-impl Boundary {
-    pub fn name(self) -> &'static str {
-        match self {
-            Boundary::Git => "git",
-            Boundary::Gh => "gh",
-            Boundary::Environment => "environment",
-        }
-    }
-}
-
 /// 判定が途中で止まった理由。
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Stop {
@@ -145,7 +134,6 @@ pub enum Stop {
     Caught(PyException),
     /// 旧版が捕まえない例外(応答を出さずに落ちる)。
     Crash,
-    Boundary(Boundary),
     /// `SIGINT`(旧版の `KeyboardInterrupt`)。
     Interrupt,
 }
@@ -240,6 +228,11 @@ fn split(path: &[u32]) -> (&[u32], &[u32]) {
     }
 }
 
+/// `os.path.dirname`。
+pub fn dirname(path: &[u32]) -> &[u32] {
+    split(path).0
+}
+
 /// `os.path.basename`。
 pub fn basename(path: &[u32]) -> &[u32] {
     let at = path.iter().rposition(|c| *c == SEP).map_or(0, |i| i + 1);
@@ -322,30 +315,111 @@ pub fn lstat(path: &[u32]) -> Result<Metadata, PyException> {
         .map_err(|error| os_err(error, Some(path)))
 }
 
-/// `os.path.islink`(`OSError` と `ValueError` は偽)。
-pub fn islink(path: &[u32]) -> Outcome<bool> {
-    match lstat(path) {
-        Ok(meta) => Ok(meta.file_type().is_symlink()),
-        Err(error) => match Stop::from(error) {
-            Stop::Caught(_) => Ok(false),
-            stop => Err(stop),
-        },
+/// `os.stat(path)`。
+pub fn stat(path: &[u32]) -> Result<Metadata, PyException> {
+    let bytes = enc(path)?;
+    os::retry(|| std::fs::metadata(OsStr::from_bytes(&bytes)))
+        .map_err(|error| os_err(error, Some(path)))
+}
+
+/// `OSError` と `ValueError` を「無い」にする(`os.path` の問い合わせの形)。
+fn found(result: Result<Metadata, PyException>) -> Outcome<Option<Metadata>> {
+    match result.map_err(Stop::from) {
+        Ok(meta) => Ok(Some(meta)),
+        Err(Stop::Caught(_)) => Ok(None),
+        Err(stop) => Err(stop),
     }
 }
 
-/// `os.path.isdir`(`OSError` と `ValueError` は偽)。
-pub fn isdir(path: &[u32]) -> Outcome<bool> {
-    let found = enc(path).and_then(|bytes| {
-        os::retry(|| std::fs::metadata(OsStr::from_bytes(&bytes)))
-            .map_err(|error| os_err(error, Some(path)))
-    });
-    match found {
-        Ok(meta) => Ok(meta.is_dir()),
-        Err(error) => match Stop::from(error) {
-            Stop::Caught(_) => Ok(false),
-            stop => Err(stop),
-        },
+/// `os.readlink(path)`。リンクでない・無い・読めないは `None`。
+fn readlink(path: &[u32]) -> Option<Cps> {
+    let bytes = enc(path).ok()?;
+    let target = os::retry(|| std::fs::read_link(OsStr::from_bytes(&bytes))).ok()?;
+    Some(decode_fs(target.as_os_str().as_bytes()))
+}
+
+/// 1 つのパスでたどるリンクの数の上限。
+const LINK_LIMIT: usize = 40;
+
+/// 読むプロセスごとに行き先が変わる場所(`/proc` の下と `/dev/fd`)を通るパスの拒否。リンクの先も 1 段ずつ見る。
+fn check_fixed(path: &[u32]) -> Outcome<()> {
+    let refused = |reason: &str| Err(refuse_with(reason, truncate(path, 200)));
+    let parts = |path: &[u32]| -> Vec<Cps> {
+        path.split(|&c| c == SEP)
+            .rev()
+            .map(<[u32]>::to_vec)
+            .collect()
+    };
+    let (mut at, mut rest, mut links) = (vec![SEP], parts(path), 0);
+    while let Some(part) = rest.pop() {
+        if part.is_empty() || eq(&part, ".") {
+            continue;
+        }
+        if eq(&part, "..") {
+            at = dirname(&at).to_vec();
+            continue;
+        }
+        at = join(&at, &part);
+        if one_of(&at, &["/proc", "/dev/fd"]) {
+            return refused("プロセスごとに行き先が変わる場所を通るパス: ");
+        }
+        // 読めない場所は、後の検査が決める。
+        let Some(target) = readlink(&at) else {
+            continue;
+        };
+        links += 1;
+        if links > LINK_LIMIT {
+            return refused("リンクが多すぎて行き先を決められない: ");
+        }
+        at = if target.first() == Some(&SEP) {
+            vec![SEP]
+        } else {
+            dirname(&at).to_vec()
+        };
+        rest.extend(parts(&target));
     }
+    Ok(())
+}
+
+/// `..` は、今フォルダで、リンクでない要素の後だけに限る。
+/// 道具ごとに縮め方が違い、前の部分が要素を作ることもあるので、行き先を先に読まない。
+fn check_up(path: &[u32]) -> Outcome<()> {
+    let (mut at, mut plain) = (vec![SEP], true);
+    for part in path.split(|&c| c == SEP) {
+        if part.is_empty() || eq(part, ".") {
+            continue;
+        }
+        let up = eq(part, "..");
+        if up && !plain {
+            return Err(refuse_with(
+                "フォルダでない要素の後に .. が続くパス: ",
+                truncate(path, 200),
+            ));
+        }
+        at = join(&at, part);
+        plain = up || (isdir(&at)? && !islink(&at)?);
+    }
+    Ok(())
+}
+
+/// `os.path.islink`。
+pub fn islink(path: &[u32]) -> Outcome<bool> {
+    Ok(found(lstat(path))?.is_some_and(|meta| meta.file_type().is_symlink()))
+}
+
+/// `os.path.isdir`。
+pub fn isdir(path: &[u32]) -> Outcome<bool> {
+    Ok(found(stat(path))?.is_some_and(|meta| meta.is_dir()))
+}
+
+/// `os.path.exists`。
+pub fn exists(path: &[u32]) -> Outcome<bool> {
+    Ok(found(stat(path))?.is_some())
+}
+
+/// `os.path.lexists`。
+pub fn lexists(path: &[u32]) -> Outcome<bool> {
+    Ok(found(lstat(path))?.is_some())
 }
 
 /// `os.scandir(directory)` の、全体のパスの並び(OS が返した順)。
@@ -359,6 +433,23 @@ pub fn listing(
         directory,
         entries.map(|entry| Ok(entry?.file_name())),
     ))
+}
+
+/// フォルダの直下にリンクがあるか。`os.scandir` の `is_symlink` と同じく、見つけた所で読むのをやめる。
+pub fn holds_symlink(directory: &[u32]) -> Result<bool, PyException> {
+    let bytes = enc(directory)?;
+    let failed = |error| os_err(error, Some(directory));
+    let entries = os::retry(|| std::fs::read_dir(OsStr::from_bytes(&bytes))).map_err(failed)?;
+    for entry in entries {
+        match entry.map_err(failed)?.file_type() {
+            Ok(kind) if kind.is_symlink() => return Ok(true),
+            Ok(_) => {}
+            // 一覧の途中で消えた物。`is_symlink` は偽にする。
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => return Err(failed(error)),
+        }
+    }
+    Ok(false)
 }
 
 /// `list(os.scandir(directory))` の、全体のパスの列。途中で失敗したら、それまでの分を使わない。
@@ -379,7 +470,7 @@ fn children(
 
 // ---------------------------------------------------------------- 判定
 
-/// 旧版の `inside`(120 行)。
+/// 旧版の `inside`。
 pub fn inside(path: &[u32], root: &[u32]) -> bool {
     path == root
         || path
@@ -387,7 +478,7 @@ pub fn inside(path: &[u32], root: &[u32]) -> bool {
             .is_some_and(|rest| rest.first() == Some(&SEP))
 }
 
-/// 旧版の `is_protected`(135 行)。
+/// 旧版の `is_protected`。
 pub fn is_protected(rel: &[u32]) -> bool {
     let names: Vec<&[u32]> = rel
         .split(|c| *c == SEP)
@@ -427,6 +518,16 @@ pub struct Located {
 pub struct WriteOptions {
     pub mkdir: bool,
     pub allow_devnull: bool,
+    /// Git が、リンクを通らずに書く先(リンクの動きを見ない)。
+    pub by_git: bool,
+}
+
+/// Git の書き込みの対象の、理由の文での呼び名。
+pub const GIT_PATHSPEC: &str = "Git の書き込み pathspec";
+
+/// どこかの段の名前が `.git` か。
+pub fn git_named(rel: &[u32]) -> bool {
+    rel.split(|c| *c == SEP).any(|part| eq(&fold(part), ".git"))
 }
 
 fn cut(value: &[u32]) -> &[u32] {
@@ -442,7 +543,7 @@ pub fn inspect_failure(what: &[u32], tail: &str, error: PyException) -> Stop {
     other(text([what.into(), tail.into(), message.into()]))
 }
 
-/// 旧版の `Ctx`(147〜294 行)。
+/// 旧版の `Ctx`。
 pub struct Ctx<'a> {
     pub settings: &'a Settings,
     pub cx: &'a Cx<'a>,
@@ -481,8 +582,9 @@ impl<'a> Ctx<'a> {
         Ok(realpath(self.cx, path, d)?)
     }
 
-    /// 旧版の `locate`(124 行)。
+    /// 旧版の `locate`。
     pub fn locate(&self, d: usize, path: &[u32]) -> Outcome<Located> {
+        check_fixed(path)?;
         let trimmed = trim_slashes(path);
         let (head, name) = split(trimmed);
         if name.is_empty() || one_of(name, &[".", ".."]) {
@@ -509,24 +611,38 @@ impl<'a> Ctx<'a> {
         inside(path, &self.wt) || inside(path, &self.pr)
     }
 
-    /// W(書いてよい決まった状態ファイル)の中か(旧版の `in_w`、165 行)。
+    /// W(書いてよい決まった状態ファイル)の中か(旧版の `in_w`)。
     pub fn in_w(&self, rel: &[u32], mkdir: bool) -> bool {
         under_reviews(rel) || (mkdir && eq(rel, REVIEWS)) || one_of(rel, &W_FILES)
     }
 
-    /// 旧版の `resolve`(174 行)。
+    /// 旧版の `resolve`。
     pub fn resolve(&self, word: &[u32], tilde: bool) -> Outcome<Cps> {
+        let path = self.resolve_loose(word, tilde)?;
+        // `~` から始まるパスは、`..` を見ない(旧版と同じ)。
+        if !tilde {
+            check_up(&path)?;
+        }
+        Ok(path)
+    }
+
+    /// `..` の前の要素を見ない `resolve`(旧版の `up=False`)。
+    pub fn resolve_loose(&self, word: &[u32], tilde: bool) -> Outcome<Cps> {
         if tilde {
             let home = &self.settings.home;
             if home.is_empty() {
                 return Err(refuse("HOME が無いので ~ を解けない"));
             }
             if eq(word, "~") || starts_with(word, "~/") {
-                return Ok(concat(&[home, &word[1..]]));
+                let path = concat(&[home, &word[1..]]);
+                check_fixed(&path)?;
+                return Ok(path);
             }
             return Err(refuse_with("~ の形を解けない: ", truncate(word, 100)));
         }
-        Ok(join(&self.cwd, word))
+        let path = join(&self.cwd, word);
+        check_fixed(&path)?;
+        Ok(path)
     }
 
     /// 保護パスへの書き込みの拒否を溜める(ほかの理由が無いかを見るため、ここでは止めない)。
@@ -544,7 +660,7 @@ impl<'a> Ctx<'a> {
         }
     }
 
-    /// 書き込み先(旧版の `check_write`、195 行)。
+    /// 書き込み先(旧版の `check_write`)。
     pub fn check_write(
         &mut self,
         d: usize,
@@ -553,7 +669,9 @@ impl<'a> Ctx<'a> {
         options: WriteOptions,
     ) -> Outcome<()> {
         self.steady(d + 1, path)?;
-        self.settled(path, what)?;
+        if !options.by_git {
+            self.settled(path, what)?;
+        }
         let Located { loc, full, link } = self.locate(d + 1, path)?;
         if options.allow_devnull && is_devnull(&loc, &full) {
             return Ok(());
@@ -570,12 +688,18 @@ impl<'a> Ctx<'a> {
                     "が保護パスの下で W の外: ".into(),
                     cut(&rel).into(),
                 ]));
+            } else if what != GIT_PATHSPEC && git_named(&rel) {
+                self.protected(text([
+                    what.into(),
+                    "が .git の下: ".into(),
+                    cut(&rel).into(),
+                ]));
             }
         }
         Ok(())
     }
 
-    /// 旧版の `remove_allowed`(207 行)。
+    /// 旧版の `remove_allowed`。
     pub fn remove_allowed(
         &self,
         loc: &[u32],
@@ -598,7 +722,7 @@ impl<'a> Ctx<'a> {
         ok && (!recursive || under)
     }
 
-    /// 旧版の `check_recursive_descendants`(221 行)。リンクをたどらず、積んだ物を後ろから取り出す。
+    /// 旧版の `check_recursive_descendants`。リンクをたどらず、積んだ物を後ろから取り出す。
     fn check_recursive_descendants(&mut self, root: &[u32]) -> Outcome<()> {
         const TAIL: &str = "再帰削除の子孫を検査できない: ";
         let mut stack = vec![root.to_vec()];
@@ -623,7 +747,7 @@ impl<'a> Ctx<'a> {
         Ok(())
     }
 
-    /// 削除・移動の元(旧版の `check_remove`、247 行)。
+    /// 削除・移動の元(旧版の `check_remove`)。
     pub fn check_remove(
         &mut self,
         d: usize,
@@ -687,7 +811,7 @@ impl<'a> Ctx<'a> {
         Ok(())
     }
 
-    /// パスとして解ける単語(旧版の `check_path_word`、279 行)。
+    /// パスとして解ける単語(旧版の `check_path_word`)。
     pub fn check_path_word(&mut self, d: usize, path: &[u32]) -> Outcome<()> {
         self.steady(d + 1, path)?;
         let Located { loc, full, link } = self.locate(d + 1, path)?;
@@ -717,13 +841,13 @@ impl<'a> Ctx<'a> {
         Ok(())
     }
 
-    /// 書き込みでない単語の印を、次のコマンドの前に消す(旧版の 1503〜1504 行)。
+    /// 書き込みでない単語の印を、次のコマンドの前に消す。
     pub fn clear_command_marks(&mut self) {
         self.nonwrite_hits.clear();
         self.write_rels.clear();
     }
 
-    /// 旧版の `pending_denial`(1272 行)。
+    /// 旧版の `pending_denial`。
     pub fn pending_denial(&self) -> Option<Denied> {
         let mut reasons: Vec<&[u32]> = self
             .nonwrite_hits

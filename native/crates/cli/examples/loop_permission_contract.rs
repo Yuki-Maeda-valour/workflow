@@ -10,8 +10,10 @@
 //!   - 入力: `{"id": <名前>, "env": {<変数>: <値の 16 進>}, "stdin": <16 進>}`。`env` は、その件の環境変数の全部
 //!     (プロセスの環境変数は使わない)。`TZ`・`TZDIR` は、プロセスの環境と同じでなければ終了 97
 //!     (Mac の時刻の部品が、プロセスの環境から読むため)。
-//!   - 出力: `{"id": <名前>, "exit": <数>, "stdout": <16 進>, "stderr": <16 進>, "record": <書いた行の 16 進か null>,
-//!     "boundary": <届いた境界の名前か null>}`。境界に届いた件も、結果を返して次の件へ進む。
+//!   - 出力: `{"id": <名前>, "exit": <数>, "stdout": <16 進>, "stderr": <16 進>, "record": <書いた行の 16 進か null>}`。
+//!
+//! 上の 3 つの変数は、判定が起動する子の環境に入れない。`argv[0]` が `origin-repo.py` なら、`main` の最初で確かめの子の
+//! 入口へ入る(判定が、自分の実行物を子として起動したとき)。
 #[path = "../src/commands/environment_guard/mod.rs"]
 mod environment_guard;
 
@@ -22,16 +24,23 @@ mod host_check;
 #[path = "../src/commands/loop_permission/mod.rs"]
 mod loop_permission;
 
+#[allow(dead_code)]
+#[path = "../src/commands/publish_guard/mod.rs"]
+mod publish_guard;
+
 // 製品の `commands` の形を、この入口の中に作る(登録表には載せない。R4C・R4H と同じ形)。
 mod commands {
     pub(crate) use super::environment_guard;
     pub(crate) use super::host_check;
+    pub(crate) use super::publish_guard;
 }
 
+use dev_workflow_platform::adopt_candidate::own_executable_path;
+use dev_workflow_platform::environment_guard::process_environ;
 use loop_permission::input::Environ;
 use loop_permission::{Plain, Point, Probe, judge, run_process};
+use publish_guard::helper::Helper;
 use serde_json::{Value, json};
-use std::collections::HashMap;
 use std::ffi::OsString;
 use std::io::{BufRead, Write};
 use std::os::unix::ffi::OsStringExt;
@@ -58,6 +67,12 @@ impl Probe for Contract {
 
     fn at(&self, point: Point) {
         assert!(self.panic != Some(point), "検査のための異常終了");
+    }
+
+    fn environ(&self) -> Environ {
+        let mut entries = process_environ();
+        entries.retain(|(name, _)| !name.starts_with(b"LOOP_PERMISSION_CONTRACT_"));
+        Environ::new(entries, own_executable_path().ok())
     }
 }
 
@@ -109,18 +124,20 @@ fn text(value: &Value) -> &str {
 
 fn run_case(line: &str, probe: &Contract) -> Value {
     let case: Value = serde_json::from_str(line).unwrap_or_else(|_| fail("入力の行が JSON でない"));
-    let env: HashMap<&str, Vec<u8>> = case["env"]
+    let entries: Vec<(Vec<u8>, Vec<u8>)> = case["env"]
         .as_object()
         .unwrap_or_else(|| fail("env がオブジェクトでない"))
         .iter()
-        .map(|(name, value)| (name.as_str(), from_hex(text(value))))
+        .map(|(name, value)| (name.clone().into_bytes(), from_hex(text(value))))
         .collect();
     for name in ["TZ", "TZDIR"] {
-        if env.get(name) != std::env::var_os(name).map(OsString::into_vec).as_ref() {
+        let found = entries.iter().find(|(key, _)| key == name.as_bytes());
+        let process = std::env::var_os(name).map(OsString::into_vec);
+        if found.map(|(_, value)| value) != process.as_ref() {
             fail(&format!("{name} がプロセスの環境と違う"));
         }
     }
-    let environ = Environ::from_lookup(|name| env.get(name).cloned());
+    let environ = Environ::new(entries, own_executable_path().ok());
     let judged = judge(Ok(&from_hex(text(&case["stdin"]))), &environ, probe);
     json!({
         "id": text(&case["id"]),
@@ -128,21 +145,27 @@ fn run_case(line: &str, probe: &Contract) -> Value {
         "stdout": to_hex(&judged.stdout),
         "stderr": to_hex(&judged.stderr),
         "record": judged.record.as_deref().map(to_hex),
-        "boundary": judged.boundary.map(|boundary| boundary.name()),
     })
 }
 
 fn run_batch(probe: &Contract) -> std::io::Result<()> {
     std::panic::set_hook(Box::new(|_| {}));
     let _ = dev_workflow_platform::environment_guard::ignore_parent_signals();
-    let mut out = std::io::BufWriter::new(std::io::stdout().lock());
+    let mut out = std::io::stdout().lock();
     for line in std::io::stdin().lock().lines() {
         writeln!(out, "{}", run_case(&line?, probe))?;
     }
-    out.flush()
+    Ok(())
 }
 
 fn main() -> ExitCode {
+    if let Some(helper) = std::env::args_os()
+        .next()
+        .and_then(|name| Helper::from_argv0(&name))
+    {
+        let args: Vec<OsString> = std::env::args_os().skip(1).collect();
+        return ExitCode::from(publish_guard::helper::run(helper, &args).as_u8());
+    }
     let probe = contract();
     let args: Vec<OsString> = std::env::args_os().skip(1).collect();
     match setting("LOOP_PERMISSION_CONTRACT_BATCH").as_deref() {

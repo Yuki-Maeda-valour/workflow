@@ -1,4 +1,4 @@
-//! sed・find・awk の固定の形(旧版の 650〜790 行)。
+//! sed・find・awk の固定の形。
 use super::chars::{is_any_alnum, is_digit};
 use super::lex::Word;
 use super::paths::{Ctx, Outcome, WriteOptions, eq, one_of, refuse, refuse_with};
@@ -33,7 +33,7 @@ fn after_line(script: &[u32], i: usize) -> Option<usize> {
     }
 }
 
-/// 限定した sed の番地の後の、命令の位置(旧版の 650 行)。
+/// 限定した sed の番地の後の、命令の位置。
 fn command_start(script: &[u32]) -> Option<usize> {
     let mut i = if let Some(next) = after_line(script, 0) {
         next
@@ -50,7 +50,7 @@ fn command_start(script: &[u32]) -> Option<usize> {
     Some(i)
 }
 
-/// 出力だけを行う、短い sed の script だけを受け付ける(旧版の 695 行)。
+/// 出力だけを行う、短い sed の script だけを受け付ける。
 fn sed_script_safe(script: &[u32]) -> bool {
     if script.iter().any(|&c| matches!(c, 0x0a | 0x0d | 0x3b)) {
         return false;
@@ -77,7 +77,7 @@ fn sed_script_safe(script: &[u32]) -> bool {
         })
 }
 
-/// 旧版の `check_sed`(724 行)。`d` は、この関数のフレームの深さ。
+/// 旧版の `check_sed`。`d` は、この関数のフレームの深さ。
 pub fn check_sed(ctx: &mut Ctx<'_>, d: usize, args: &[Word]) -> Outcome<()> {
     let mut scripts: Vec<&Word> = Vec::new();
     let mut files: Vec<&Word> = Vec::new();
@@ -131,7 +131,7 @@ pub fn check_sed(ctx: &mut Ctx<'_>, d: usize, args: &[Word]) -> Outcome<()> {
     Ok(())
 }
 
-/// 旧版の `check_find`(773 行)。
+/// 旧版の `check_find`。
 pub fn check_find(args: &[Word]) -> Outcome<()> {
     const DENIED: [&str; 9] = [
         "-delete", "-exec", "-execdir", "-ok", "-okdir", "-fprint", "-fprint0", "-fprintf", "-fls",
@@ -145,7 +145,7 @@ pub fn check_find(args: &[Word]) -> Outcome<()> {
     }
 }
 
-/// 旧版の `check_awk`(781 行)。
+/// 旧版の `check_awk`。
 pub fn check_awk(args: &[Word]) -> Outcome<()> {
     const FIXED: [&str; 6] = [
         "{print}",

@@ -2530,7 +2530,7 @@
           }
         },
         {
-          "name": "2 回のビルドの一致を確かめ、1 回目の loop_permission_contract で R4P-1 の比較",
+          "name": "2 回のビルドの一致を確かめ、1 回目の loop_permission_contract で R4P の比較",
           "run": "python3 -B native/ci/build.py r4p --platform '${{ matrix.platform }}'"
         }
       ]
@@ -2589,7 +2589,7 @@
           }
         },
         {
-          "name": "署名と CPU を確かめ、署名後の loop_permission_contract で R4P-1 の比較",
+          "name": "署名と CPU を確かめ、署名後の loop_permission_contract で R4P の比較",
           "run": "python3 -B native/ci/build.py r4p-universal --platform '${{ matrix.platform }}'"
         }
       ]

@@ -1,8 +1,9 @@
-//! 無人ループの許可の仲介(旧 `plugins/dev-workflow/skills/ship-task/scripts/loop-permission.py`)の移植(R4P-1 #601)。
+//! 無人ループの許可の仲介(旧 `plugins/dev-workflow/skills/ship-task/scripts/loop-permission.py`)の移植(R4P-1 #601・R4P-2 #602)。
 //! 開発用ソースで、製品の登録表にはつなげない(検査専用の入口 `examples/loop_permission_contract.rs` だけが使う)。
 //!
-//! - 判定(引数なし)と、保護パスの確かめ(`--is-protected <パス>`)。Git・`gh`・環境の照合の例外は R4P-2 で移し、
-//!   ここでは境界の印(標準エラーの 1 行と終了 99)で止まる。
+//! - 判定(引数なし)と、保護パスの確かめ(`--is-protected <パス>`)。
+//! - 起動する子は、`git` の 3 つの形と、origin の確かめ(自分の実行物を `argv[0]` = `origin-repo.py` で起動する)だけ。
+//!   入口は、`main` の最初で `argv[0]` を見て `publish_guard::helper` へ入る。
 //! - 応答は、判定と記録が終わった後に、1 回で書く。旧版が応答を出さずに落ちる入力と、途中の異常終了は、`deny`・終了 0 に
 //!   する。標準エラーには何も書かない。
 //! - 判定の起動の形は hook(`python3 -I -B -c <読み込み器> … hook`)なので、`PYTHON*` を読まない。`--is-protected` の形は
@@ -13,11 +14,16 @@ pub mod bash;
 mod char_tables;
 pub mod chars;
 mod effect;
+pub mod environment;
 mod fold;
+mod gh;
+mod git;
+mod git_child;
 pub mod input;
 pub mod lex;
 pub mod output;
 pub mod paths;
+mod place;
 pub mod scripts;
 pub mod transfer;
 pub mod words;
@@ -37,7 +43,9 @@ use crate::commands::host_check::runtime::{self as host, Cx, HostEnv, Inject};
 use dev_workflow_platform::environment_guard as os;
 use input::{Environ, Settings};
 use output::Verdict;
-use paths::{Boundary, Ctx, Located, Outcome, Stop, eq, inside, is_protected, one_of, other, text};
+use paths::{
+    Ctx, Located, Outcome, Stop, eq, git_named, inside, is_protected, one_of, other, text,
+};
 use std::ffi::OsString;
 use std::fs::File;
 use std::io::{IsTerminal, Write};
@@ -48,9 +56,6 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 
 /// 旧版の `main` のフレームの再帰の深さ(hook の起動の形)。
 pub const MAIN_DEPTH: usize = 8;
-
-/// 境界の印の終了値。
-pub const BOUNDARY_EXIT: u8 = 99;
 
 /// 差し込みの地点。
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -68,6 +73,11 @@ pub trait Probe {
     }
 
     fn at(&self, _point: Point) {}
+
+    /// 判定に使う環境変数。
+    fn environ(&self) -> Environ {
+        Environ::from_process()
+    }
 }
 
 /// 何もしない差し込み。
@@ -83,7 +93,6 @@ pub struct Judged {
     pub stderr: Vec<u8>,
     /// 記録のファイルへ書いた分。書かなければ `None`。
     pub record: Option<Vec<u8>>,
-    pub boundary: Option<Boundary>,
     /// `SIGINT` で止まったか(応答は無い)。
     pub interrupted: bool,
     /// 判定を最後まで行えなかったか(応答は決まった文の `deny`)。
@@ -93,12 +102,6 @@ pub struct Judged {
 impl Judged {
     fn stopped(stop: &Stop) -> Self {
         match stop {
-            Stop::Boundary(boundary) => Self {
-                exit: BOUNDARY_EXIT,
-                stderr: format!("BOUNDARY [r4p-2] {}\n", boundary.name()).into_bytes(),
-                boundary: Some(*boundary),
-                ..Self::default()
-            },
             Stop::Interrupt => Self {
                 exit: 130,
                 interrupted: true,
@@ -113,7 +116,7 @@ impl Judged {
     }
 }
 
-/// 標準入力の中身と環境変数から、判定・記録・応答の組み立てまでを行う(旧版の `main`、1692 行)。応答は書かない。
+/// 標準入力の中身と環境変数から、判定・記録・応答の組み立てまでを行う(旧版の `main`)。応答は書かない。
 /// `raw` が `Err` なら、旧版は判定を始める前に落ちている。
 pub fn judge(raw: Result<&[u8], Stop>, environ: &Environ, probe: &dyn Probe) -> Judged {
     let main = || -> Outcome<Judged> {
@@ -167,7 +170,7 @@ fn run_main(raw: &[u8], environ: &Environ, probe: &dyn Probe) -> Outcome<Judged>
     })
 }
 
-/// 旧版の `decide`(1577 行)。`Denied` と、`OSError`・`ValueError` は `deny` にする。
+/// 旧版の `decide`。`Denied` と、`OSError`・`ValueError` は `deny` にする。
 fn decide(input: &PyDict, settings: &Settings, env: &HostEnv, d: usize) -> Outcome<Verdict> {
     let string = |name: &str| {
         let value = input.get_str(name).and_then(PyValue::as_str);
@@ -252,7 +255,7 @@ fn judge_tool(
             return refuse_tool(" の対象がイテレーションの worktree の外: ", target);
         }
         let rel = ctx.rel(&loc);
-        if link || !ctx.in_w(&rel, false) {
+        if link || !ctx.in_w(&rel, false) || git_named(&rel) {
             if !is_protected(&rel) {
                 return refuse_tool(" の対象が W の外: ", &rel);
             }
@@ -340,7 +343,9 @@ pub fn run_process(args: &[OsString], probe: &dyn Probe) -> u8 {
         Err(Stop::Crash)
     };
     let raw = raw.as_deref().map_err(Clone::clone);
-    let judged = judge(raw, &Environ::from_process(), probe);
+    // 旧 Python が起動の時に足す `LC_CTYPE` を、子にも渡す。
+    os::coerce_c_locale();
+    let judged = judge(raw, &probe.environ(), probe);
     write_judged(&judged)
 }
 
@@ -377,9 +382,9 @@ fn write_judged(judged: &Judged) -> u8 {
     u8::try_from(status).unwrap_or(1)
 }
 
-/// `import time` で起きた例外の呼出履歴の行。`time` を最初に読むのは、旧版の 35 行目の `import subprocess` の中。
+/// `import time` で起きた例外の呼出履歴の行。`time` を最初に読むのは、旧版の 36 行目の `import subprocess` の中。
 /// パスは固定名にする(2026-11-11 17:58 の全コマンド共通の決定)。
-const IMPORT_TIME_FRAME: &str = "  File \"loop-permission.py\", line 35, in <module>
+const IMPORT_TIME_FRAME: &str = "  File \"loop-permission.py\", line 36, in <module>
     import subprocess
   File \"subprocess.py\", line 47, in <module>
     import time
@@ -490,6 +495,8 @@ pub(super) mod tests {
     struct Scene {
         scratch: Scratch,
         allow: String,
+        /// 環境の照合の、保持した 4 つの値(控え・その値・照合器・その値)。
+        held: Option<[String; 4]>,
     }
 
     impl Scene {
@@ -509,20 +516,26 @@ pub(super) mod tests {
             Self {
                 scratch,
                 allow: r#"[{"kind":"all"}]"#.to_owned(),
+                held: None,
             }
         }
 
         fn environ(&self) -> Environ {
-            Environ::from_lookup(|name| {
-                Some(match name {
-                    "DEV_WORKFLOW_LOOP_WORKTREE" => self.scratch.text("wt").into_bytes(),
-                    "DEV_WORKFLOW_LOOP_PLUGIN_ROOT" => self.scratch.text("pr").into_bytes(),
-                    "DEV_WORKFLOW_LOOP_PERMLOG" => self.scratch.text("log").into_bytes(),
-                    "DEV_WORKFLOW_LOOP_ALLOW" => self.allow.clone().into_bytes(),
-                    "TZ" => b"UTC0".to_vec(),
-                    _ => return None,
-                })
-            })
+            let entries = [
+                ("DEV_WORKFLOW_LOOP_WORKTREE", self.scratch.text("wt")),
+                ("DEV_WORKFLOW_LOOP_PLUGIN_ROOT", self.scratch.text("pr")),
+                ("DEV_WORKFLOW_LOOP_PERMLOG", self.scratch.text("log")),
+                ("DEV_WORKFLOW_LOOP_ALLOW", self.allow.clone()),
+                ("TZ", "UTC0".to_owned()),
+            ];
+            let entry = |(name, value): (&str, String)| (name.into(), value.into_bytes());
+            let mut entries = entries.map(entry).to_vec();
+            if let Some(held) = &self.held {
+                let names = ["STATE", "SHA256", "GUARD", "GUARD_SHA256"];
+                let names = names.map(|name| format!("DEV_WORKFLOW_ENV_{name}").into_bytes());
+                entries.extend(names.into_iter().zip(held.clone().map(String::into_bytes)));
+            }
+            Environ::new(entries, None)
         }
 
         fn judge(&self, tool: &str, input: serde_json::Value, probe: &dyn Probe) -> Judged {
@@ -535,11 +548,6 @@ pub(super) mod tests {
         /// 応答の種類と理由。`allow` は空の文字列。
         fn run(&self, tool: &str, input: serde_json::Value) -> String {
             let judged = self.judge(tool, input, &Plain);
-            if let Some(boundary) = judged.boundary {
-                assert_eq!((judged.exit, judged.record), (BOUNDARY_EXIT, None));
-                assert!(judged.stdout.is_empty());
-                return format!("boundary {}", boundary.name());
-            }
             assert_eq!(judged.exit, 0);
             let record: serde_json::Value =
                 serde_json::from_slice(&judged.record.unwrap()).unwrap();
@@ -686,20 +694,188 @@ pub(super) mod tests {
     }
 
     #[test]
-    fn the_boundaries_stop_without_a_response_or_a_record() {
-        let scene = Scene::new("boundary");
-        assert_eq!(scene.bash("git status"), "boundary git");
-        assert_eq!(scene.bash("echo a; gh pr list <out"), "boundary gh");
-        // 2 つの作業フォルダの片方だけが届いても、全体が境界になる。
-        let command = "CDPATH= cd -P -- <T>/wt/sub && touch /x; git status";
-        assert_eq!(scene.bash(command), "boundary git");
-        assert!(scene.bash("git *").starts_with("other 引用符の外のグロブ"));
-        assert!(
-            !scene.scratch.path("log").exists() || {
-                let log = std::fs::read_to_string(scene.scratch.path("log")).unwrap();
-                log.lines().count() == 1
-            }
+    fn git_is_limited_to_fixed_forms() {
+        let scene = Scene::new("git");
+        for command in [
+            "git status",
+            "git -c core.fsmonitor= --no-pager log -5 --format=%H",
+            "git -C sub diff --cached",
+            "git symbolic-ref -q HEAD",
+            "git remote get-url --all origin",
+            "git ls-remote origin refs/heads/main",
+            "git switch --no-track -c task/a",
+            "git reflog show --format=%H refs/stash",
+            "git hash-object in",
+            "git format-patch -1 -o .claude/reviews/p",
+            "git commit -F .claude/reviews/r",
+            "GIT_NO_LAZY_FETCH=1 git status",
+        ] {
+            assert_eq!(scene.bash(command), "", "{command}");
+        }
+        for (command, reason) in [
+            ("git", "other Git の subcommand が無い"),
+            ("git *", "other 引用符の外のグロブ: *"),
+            (
+                "git -c a=b status",
+                "other Git -c の key=value を受け付けない",
+            ),
+            ("git -C", "other Git -C の行き先が無い"),
+            (
+                "git -C <T>/out status",
+                "other パスがイテレーションの worktree とプラグインルートの外: out",
+            ),
+            (
+                "git --exec-path=/x status",
+                "other Git の global option を受け付けない: --exec-path=/x",
+            ),
+            (
+                "git log --output=x",
+                "other Git log の option を受け付けない: --output=x",
+            ),
+            (
+                "git config a b",
+                "other Git の直接状態変更を受け付けない: config",
+            ),
+            (
+                "git switch main",
+                "other Git switch は task/ の --no-track -c だけ",
+            ),
+            (
+                "git switch -c task/a..b",
+                "other Git switch は task/ の --no-track -c だけ",
+            ),
+            ("git add .", "other Git の広域 pathspec を受け付けない"),
+            (
+                "git add sub",
+                "other Git のディレクトリ pathspec を受け付けない",
+            ),
+            (
+                "git add 'a*'",
+                "other Git の magic/glob pathspec を受け付けない",
+            ),
+            (
+                "git add in",
+                "other Git の pathspec が index/HEAD の通常ファイル 1 件と整合しない",
+            ),
+            (
+                "git reset HEAD",
+                "other Git reset の暗黙の全体操作を受け付けない",
+            ),
+            ("git commit -m a", "other Git commit は reviews の -F だけ"),
+            (
+                "git push origin main",
+                "other Git push の親が固定した送信先が無い",
+            ),
+            ("git fetch", "other Git の subcommand を受け付けない: fetch"),
+            (
+                "GIT_NO_LAZY_FETCH=0 git status",
+                "other GIT_NO_LAZY_FETCH の値は 1 だけ",
+            ),
+        ] {
+            assert_eq!(scene.bash(command), reason, "{command}");
+        }
+    }
+
+    #[test]
+    fn git_runs_only_where_no_other_repository_can_be_found() {
+        let scene = Scene::new("place");
+        let foreign = "other Git の作業フォルダに別のリポジトリの形がある";
+        let changed = "other Git の作業フォルダの中身を、同じ行の別の部分が変えうる";
+        assert_eq!(scene.bash("git -C sub status; echo a"), "");
+        assert_eq!(scene.bash("touch sub/x; git status"), "");
+        assert_eq!(scene.bash("touch sub/HEAD; git -C sub status"), changed);
+        for name in ["HEAD", "objects", "refs"] {
+            assert_eq!(scene.bash("git -C sub status"), "", "{name} の前");
+            std::fs::create_dir(scene.scratch.path(&format!("wt/sub/{name}"))).unwrap();
+        }
+        assert_eq!(scene.bash("git -C sub status"), foreign);
+        assert_eq!(scene.bash("git status"), "");
+        std::fs::write(scene.scratch.path("pr/f.py"), b"").unwrap();
+        assert_eq!(scene.bash("python3 <T>/pr/f.py --dir ."), "");
+        assert_eq!(scene.bash("python3 <T>/pr/f.py --dir sub"), foreign);
+        assert_eq!(scene.bash("python3 <T>/pr/f.py --any=sub"), foreign);
+    }
+
+    #[test]
+    fn gh_is_limited_to_fixed_forms() {
+        let scene = Scene::new("gh");
+        let create = "gh pr create -R a/b --base main --head task/a --title t --body-file -";
+        for command in [
+            "gh auth status",
+            "gh repo view a/b --json isPrivate -q .isPrivate",
+            "gh pr view 12 --json state",
+            &format!("{create} <.claude/reviews/r"),
+        ] {
+            assert_eq!(scene.bash(command), "", "{command}");
+        }
+        for (command, reason) in [
+            (
+                "gh repo view a/b --json name -q .url",
+                "gh repo view の argv を受け付けない",
+            ),
+            (
+                "gh pr view x --json state",
+                "gh の subcommand を受け付けない",
+            ),
+            ("gh pr merge 1", "gh の subcommand を受け付けない"),
+            (
+                "gh pr create --body-file a",
+                "gh pr create は --body-file - だけ",
+            ),
+            (
+                &format!("{create} --web"),
+                "gh pr create の flag を受け付けない",
+            ),
+            (create, "gh pr create の stdin は reviews の 1 ファイルだけ"),
+            (
+                &format!("{create} <in"),
+                "reviews の入力が通常ファイルでない",
+            ),
+        ] {
+            assert_eq!(scene.bash(command), format!("other {reason}"), "{command}");
+        }
+    }
+
+    #[test]
+    fn the_environment_check_needs_the_held_files() {
+        use crate::commands::environment_guard::fsio::sha;
+        let mut scene = Scene::new("environment");
+        // 許可リストが空でも、保持した値に一致する形だけは通る。
+        scene.allow = "[]".to_owned();
+        let (guard, state) = (scene.scratch.text("out/f"), scene.scratch.text("out/s"));
+        std::fs::write(&guard, b"guard").unwrap();
+        std::fs::write(&state, b"state").unwrap();
+        scene.held = Some([state.clone(), sha(b"state"), guard.clone(), sha(b"guard")]);
+        let words = |loader: &str, last: &str| {
+            format!(
+                "python3 -I -B -c '{loader}' {} {guard} verify --state {state} --expect-sha256 {last}",
+                sha(b"guard")
+            )
+        };
+        let good = words(environment::LOADER, &sha(b"state"));
+        let fixed = "other 環境照合器は固定本文と保持引数の verify だけ";
+        assert_eq!(scene.bash(&good), "");
+        assert_eq!(scene.bash(&words("pass", &sha(b"state"))), fixed);
+        assert_eq!(
+            scene.bash(&words(environment::LOADER, &sha(b"guard"))),
+            fixed
         );
+        assert_eq!(
+            scene.bash(&format!("LANG=C {good}")),
+            "other 環境照合器に代入・リダイレクトを付けない"
+        );
+        std::fs::write(&state, b"other").unwrap();
+        assert_eq!(scene.bash(&good), "other 環境の控えが保持 hash と違う");
+    }
+
+    #[test]
+    fn places_that_differ_for_each_process_are_refused() {
+        let scene = Scene::new("fixed");
+        let reason = "other プロセスごとに行き先が変わる場所を通るパス: ";
+        std::os::unix::fs::symlink("/proc/self", scene.scratch.path("wt/self")).unwrap();
+        for command in ["cat /proc/self/cwd/in", "cat /dev/fd/3", "cat self/cwd/in"] {
+            assert!(scene.bash(command).starts_with(reason), "{command}");
+        }
     }
 
     #[test]

@@ -1,4 +1,4 @@
-//! 応答と記録(旧版の `emit`〈1665 行〉と `record`〈1673 行〉)。
+//! 応答と記録(旧版の `emit` と `record`)。
 //!
 //! 応答と記録の行は、書く前に全部作る。どちらも厳密な UTF-8 で符号化し、サロゲートが残れば `Crash` にする。
 use super::paths::{Kind, Outcome, Stop, abspath};
@@ -11,7 +11,7 @@ use dev_workflow_platform::environment_guard as os;
 use dev_workflow_platform::loop_permission::open_append_at;
 use std::os::fd::{AsFd, OwnedFd};
 
-/// `deny` の理由に続けて添える固定の文(旧版の `DENY_NOTE`、93 行)。
+/// `deny` の理由に続けて添える固定の文(旧版の `DENY_NOTE`)。
 const DENY_NOTE: &str = "loop.sh の許可の仲介が拒否した。無人のイテレーションではもう一度実行せず(別の手段で回り込まず)、unattended-mode.md の許可の拒否(G1)に従う";
 
 /// 旧版が応答を出さずに落ちる入力と、判定の途中の異常終了の理由。

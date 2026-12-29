@@ -51,7 +51,7 @@ python3 -B native/ci/build.py r4d5 --platform linux-x86_64
 - `r4c-universal`: `combine`の後に、署名後のMac共通の`adopt_candidate_contract`を、Intel/Apple Siliconの両CPUで専用比較します(署名し直しません)。
 - `r4l`: `build`の後に、同じ機種の2回のビルドの`loop_startup_contract`が同じことを`cmp`で確かめてから、`1/`を専用比較します(R4L)。Linux 2種・Mac 2種です。
 - `r4l-universal`: `combine`の後に、署名後のMac共通の`loop_startup_contract`を、Intel/Apple Siliconの両CPUで専用比較します(署名し直しません)。
-- `r4p`: `build`の後に、同じ機種の2回のビルドの`loop_permission_contract`が同じことを`cmp`で確かめてから、`1/`を専用比較します(R4P-1)。Linux 2種・Mac 2種です。
+- `r4p`: `build`の後に、同じ機種の2回のビルドの`loop_permission_contract`が同じことを`cmp`で確かめてから、`1/`を専用比較します(R4P-1・R4P-2)。Linux 2種・Mac 2種です。
 - `r4p-universal`: `combine`の後に、署名後のMac共通の`loop_permission_contract`を、Intel/Apple Siliconの両CPUで専用比較します(署名し直しません)。
 - `package`: Linux 2 本と最終 Mac 1 本を集め、`make_dist.py` の検査を通して tar に包みます。
 - `d2`・`d2-universal`: D2(#542)の製品の実行ファイルでの比較の必須ジョブです([D2の節](#d2の必須比較製品の実行ファイル))。
@@ -1126,19 +1126,23 @@ python3 -B native/ci/build.py r4p-universal --platform macos-arm64
 | `loop_permission_mutations.py` | 変異(ソースをわざと壊し、比較器が気づくかを見る検査)。CIでは流しません |
 | `loop_permission_fixtures/driver.py` | 旧版を動かす側。1つのプロセスの中で、旧版の`main`を件ごとに呼びます |
 | `loop_permission_fixtures/world.py`・`fixed_cases.py`・`random_cases.py` | 使い捨ての場面・手で選んだ場面・決まった種から作る場面 |
+| `check_loop_permission_git.py` | R4P-2(#602)の比較器。組G1〜G8を、旧版とRustで流して比べます |
+| `test_loop_permission_git_native.py` | R4P-2の比較器自身の検査(12件) |
+| `loop_permission_git_mutations.py` | R4P-2の変異。CIでは流しません |
+| `loop_permission_git_fixtures/` | R4P-2の場面(使い捨てのGitのリポジトリ・偽の`git`)と、旧版を動かす側 |
 | `loop_permission_fixtures/gen_char_tables.py` | `char_tables.rs`(`sed`の区切りの文字の判定に使う表)の生成と照らし合わせ |
 
-- `quality()`は、`cargo test --locked -p dev-workflow-cli --example loop_permission_contract`を、取り込んだ部品の単体検査(`environment_guard::`・`host_check::`)を外して実行します。その後に`gen_char_tables.py --check`を流します。
+- `quality()`は、`cargo test --locked -p dev-workflow-cli --example loop_permission_contract`を、取り込んだ部品の単体検査(`environment_guard::`・`host_check::`・`publish_guard::`)を外して実行します。その後に`gen_char_tables.py --check`を流します。
 - Linux2種・Mac2種の`build`/`reproduce`は、`loop_permission_contract`を`CI_BINARIES`の1つとして各2回作り、tarに入れます。配布物には入りません。
 - 比較は`build`・`verify-universal`には入れず、必須の2ジョブで流します(2026-11-12 12:59の決定)。
   - `r4p`: `build`の後に4機種で流します。2回のビルドが同じことを`same_builds`で確かめてから、`1/`だけを比べます。
   - `r4p-universal`: `combine`の後にMac 2機種で流します。署名と2種類のCPUを確かめてから比べます。Linuxの名前を渡すと失敗します。
   - どちらも、`actions/setup-python`の3.10.11の後に`build.py prepare`を流します。比較器は、自分を動かしたPythonで旧版を動かします。本家の3.10.11でなければ、比べずに不合格にします。
-  - どちらも、比較器自身の検査を省かずに、1回だけ流します。OSの道具は足しません。
+  - どちらも、R4P-1とR4P-2の2本の比較器を、比較器自身の検査を省かずに、1回ずつ続けて流します。OSの道具は足しません。
 - `distribution`の`needs`には足しません。必須のジョブの一覧(`REQUIRED_NATIVE_JOBS`)には足しました(45個)。
 - `check_workflow.py`は、2つのジョブの機種と`needs`・上限(`R4P_TIMEOUTS`)・比較の前のPython 3.10.11を確かめます。`test_native_ci.py`の`R4PConnectionTests`が、`build.py`の流れとワークフローの形を確かめます。
 - 上限は、どちらのジョブも20分です。
-  - 比較器の起動の全体に掛ける上限(`R4P_TIMEOUT`)は720秒、比較器の中の期限は690秒です。
+  - 2本の比較器の、起動の合計に掛ける上限(`R4P_TIMEOUT`)は720秒、比較器の中の期限は、R4P-1が690秒、R4P-2が420秒です。
   - 準備の見込み(`R4P_PREPARATION_MINUTES`)は5分です(推測)。720秒に足した値は17分で、ジョブの上限より小さいです。
 - 今のソースでは、Macの2機種とも比較の合格と時間は未確認です。CIのLinuxの時間も未確認です。
   - 参考の値: 今のソースより前の版では、IntelのMacの比較は186.7秒で、合格でした(自己検査46.3秒を含む。2026-12-28、確かめ専用のブランチの実行 52298133225)。

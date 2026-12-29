@@ -1,4 +1,4 @@
-//! 限定した構文の字句と構文の読み取り(旧版の 299〜513 行)。一般のシェルの解析器ではない。読めない形は、すべて拒否する。
+//! 限定した構文の字句と構文の読み取り。一般のシェルの解析器ではない。読めない形は、すべて拒否する。
 use super::chars::{is_ident, is_later_digit};
 use super::paths::{Outcome, refuse};
 use crate::commands::environment_guard::pyops::{Cps, lit, starts_with};
@@ -32,7 +32,7 @@ impl Word {
             .any(|(&c, quoted)| !quoted && any_of(c, "*?["))
     }
 
-    /// 代入の形なら、名前と値(旧版の 321 行)。
+    /// 代入の形なら、名前と値。
     pub fn assignment(&self) -> Option<(&[u32], Word)> {
         let at = self
             .text
@@ -106,7 +106,7 @@ fn any_of(c: u32, chars: &str) -> bool {
     chars.chars().any(|other| u32::from(other) == c)
 }
 
-fn is_ascii_digit(c: u32) -> bool {
+pub fn is_ascii_digit(c: u32) -> bool {
     (0x30..=0x39).contains(&c)
 }
 
@@ -126,7 +126,7 @@ const EMPTY_QUOTE: u32 = 0;
 
 const UPSTREAM: &str = "@{upstream}";
 
-/// 旧版の `tokenize`(334 行)。
+/// 旧版の `tokenize`。
 pub fn tokenize(s: &[u32]) -> Outcome<Vec<Token>> {
     if s.contains(&0) {
         return Err(refuse("NUL を含むコマンドは受け付けない"));
@@ -320,7 +320,7 @@ fn write_redirect(rest: &[u32]) -> Outcome<(Redirect, usize)> {
     Ok(found)
 }
 
-/// 旧版の `parse`(479 行)。コマンドの列と、その間の区切り。
+/// 旧版の `parse`。コマンドの列と、その間の区切り。
 pub fn parse(tokens: Vec<Token>) -> Outcome<(Vec<Command>, Vec<Op>)> {
     let mut commands = Vec::new();
     let mut ops = Vec::new();

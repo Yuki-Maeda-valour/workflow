@@ -13,6 +13,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import unittest
 
 from binary_tools import check_static_elf, pack_tar, sha256, unpack_tar
@@ -578,10 +579,11 @@ def quality(name, work):
              "--skip", "environment_guard::", "--skip", "host_check::"], env=env)
         # R4N(#546)の example の単体検査(比較は、必須ジョブ r4n・r4n-universal で流す)。
         run(["cargo", "test", "--locked", "-p", "dev-workflow-cli", "--example", "publish_guard_contract"], env=env)
-        # R4P-1(#601)の example の単体検査(比較は、必須ジョブ r4p・r4p-universal で流す)と、文字の表の照らし合わせ。
-        # 取り込んだ S2E・R4H のモジュールの検査(environment_guard::・host_check::)は、それぞれの example の検査に残して外す。
+        # R4P(#601・#602)の example の単体検査(比較は、必須ジョブ r4p・r4p-universal で流す)と、文字の表の照らし合わせ。
+        # 取り込んだ S2E・R4H・R4N のモジュールの検査(environment_guard::・host_check::・publish_guard::)は、それぞれの example の
+        # 検査に残して外す。
         run(["cargo", "test", "--locked", "-p", "dev-workflow-cli", "--example", "loop_permission_contract", "--",
-             "--skip", "environment_guard::", "--skip", "host_check::"], env=env)
+             "--skip", "environment_guard::", "--skip", "host_check::", "--skip", "publish_guard::"], env=env)
         run([sys.executable, "-B", ROOT / "native/ci/loop_permission_fixtures/gen_char_tables.py", "--check"], env=env)
         # R4L の example の単体検査(比較は、新しい必須ジョブ r4l・r4l-universal で流す)。取り込んだ R4G・S2E の部品の単体検査
         # (`R4L_IMPORTED_SKIPS`)は、R4G・S2E の example の検査に残し、ここからは外す。
@@ -1115,18 +1117,21 @@ def r4g_universal(name, downloads, work):
     r4g_probe(fixture)
 
 
-# R4P-1(#601)の比較は、build と verify-universal の時間の枠に入れず、別のジョブ(r4p・r4p-universal)で流す
-# (2026-11-12 12:59 の決定)。どちらも、比較器(比較器自身の検査を含む)を 1 回だけ流す。追加の道具は要らない。
-# R4P_TIMEOUT は、build.py が比較器の起動の全体に掛ける上限(比較器の内側の期限は、これより短い 690 秒)。
+# R4P(#601・#602)の比較は、build と verify-universal の時間の枠に入れず、別のジョブ(r4p・r4p-universal)で流す
+# (2026-11-12 12:59 の決定)。どちらも、2 本の比較器(比較器自身の検査を含む)を 1 回ずつ、続けて流す。追加の道具は要らない。
+# R4P_TIMEOUT は、build.py が 2 本の起動の合計に掛ける上限(比較器の内側の期限は、これより短い 690 秒と 420 秒)。
 # ジョブの上限(分)は check_workflow.py の `R4P_TIMEOUTS` にあり、この上限と準備の時間を足した値より大きくする。
 R4P_TIMEOUT = 720
 R4P_UNIVERSAL_PLATFORMS = ("macos-x86_64", "macos-arm64")
 
 
 def r4p_probe(fixture):
-    """R4P-1 の専用比較(check_loop_permission.py)。比較器自身の検査を含む。Mac の場面と件数は、比較器が OS を見て選ぶ。
-    最後の行が `R4P: 合格` で終了 0 のときだけ合格。"""
-    run([sys.executable, "-B", ROOT / "native/ci/check_loop_permission.py", "--fixture", fixture], timeout=R4P_TIMEOUT)
+    """R4P-1(check_loop_permission.py)と R4P-2(check_loop_permission_git.py)の専用比較。比較器自身の検査を含む。Mac の場面と
+    件数は、比較器が OS を見て選ぶ。どちらも終了 0(最後の行が `R4P: 合格`・`R4P-2: 合格`)のときだけ合格。"""
+    deadline = time.monotonic() + R4P_TIMEOUT
+    for checker in ("check_loop_permission.py", "check_loop_permission_git.py"):
+        left = max(1, deadline - time.monotonic())
+        run([sys.executable, "-B", ROOT / "native/ci" / checker, "--fixture", fixture], timeout=left)
 
 
 def r4p(name, downloads, work):

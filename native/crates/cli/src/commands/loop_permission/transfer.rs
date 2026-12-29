@@ -5,6 +5,7 @@ use super::paths::{
     Ctx, Outcome, WriteOptions, basename, eq, inside, inspect_failure, isdir, islink, join,
     listing, lstat, one_of, other, refuse, text, trim_slashes,
 };
+use super::place::Piped;
 use crate::commands::environment_guard::pyops::Cps;
 use crate::commands::environment_guard::pystr::truncate;
 use std::collections::HashSet;
@@ -20,15 +21,21 @@ const TREE_TIME: Duration = Duration::from_secs(15);
 #[derive(Default)]
 pub struct Track {
     /// 変えうる場所(`fold` した形)と、作り直し・削除・移動か。
-    changed: Vec<(Cps, bool)>,
+    pub changed: Vec<(Cps, bool)>,
     /// 何を変えるか分からないコマンドがある。
     pub unknown: bool,
-    /// 作業ツリーとリンクを変えうる Git がある(立てるのは R4P-2)。
+    /// 作業ツリーとリンクを変えうる Git がある。
     pub git_tree: bool,
     /// 今見ている部分の、同じパイプラインの後ろに、何かを変えうる物がある。
     pub piped_change: bool,
     /// 今見ている部分の、同じパイプラインの後ろに、リンクを戻すか置く物がある。
     pub piped_links: bool,
+    /// Git が動くフォルダの中身を変えうる物が、前にある。
+    pub place_unknown: bool,
+    /// 同じパイプラインの後ろの部分が、Git が動くフォルダの中身を変えうる度合い。
+    pub place_piped: Piped,
+    /// 今見ている部分が、リンクを置いてよい(後ろとパイプの相手が、ファイルに触らない物だけ)。
+    pub may_place: bool,
     /// 今見ているコマンドがリンクを消す。
     pub dropped_link: bool,
     /// リンクを動かすか消す。
@@ -89,18 +96,19 @@ impl Ctx<'_> {
     }
 
     /// 前の部分が、`loc` か、その祖先か子孫を変えうるか。
-    fn may_change(&self, loc: &[u32], rebuilt_only: bool) -> bool {
+    pub fn may_change(&self, loc: &[u32], rebuilt_only: bool) -> bool {
         let loc = fold(loc);
         self.track.changed.iter().any(|(at, rebuilt)| {
             (*rebuilt || !rebuilt_only) && (inside(at, &loc) || inside(&loc, at))
         })
     }
 
-    /// 前の部分が変えうる場所を控える。`d` は、控える列を作るフレームの深さ。
+    /// 前の部分が変えうる場所を控える。リンクを通すと先のファイルが変わるので、リンクと先の両方を入れる。`d` は、控える列を作るフレームの深さ。
     pub fn note_changed(&mut self, d: usize, paths: &[Cps], rebuilt: bool) -> Outcome<()> {
         for path in paths {
-            let loc = self.locate(d + 1, path)?.loc;
-            self.track.changed.push((fold(&loc), rebuilt));
+            let found = self.locate(d + 1, path)?;
+            let both = [found.loc, found.full].map(|at| (fold(&at), rebuilt));
+            self.track.changed.extend(both);
         }
         Ok(())
     }
@@ -247,14 +255,23 @@ impl Ctx<'_> {
                 }
             }
             for target in &targets {
-                let loc = self.locate(d + 3, target)?.loc;
-                records.push((fold(&loc), moving || recursive));
+                let found = self.locate(d + 3, target)?;
+                let both = [found.loc, found.full].map(|at| (fold(&at), moving || recursive));
+                records.extend(both);
             }
             if self.has_protected() {
                 return Ok(());
             }
         }
         self.track.changed.append(&mut records);
+        // 置いたリンクは判定のときに無いので、同じ行のほかの部分や、2 つ目からの元が通ると、行き先を検査できない。
+        if !links.is_empty() && (sources.len() > 1 || !self.track.may_place) {
+            return Err(refused(
+                name,
+                " がリンクを置く。元を 1 つにして、同じ行のほかのコマンドと分ける: ",
+                dest,
+            ));
+        }
         if !links.is_empty() || moved {
             self.track.links_moved = true;
             for target in &links {

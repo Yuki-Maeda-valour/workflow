@@ -1,4 +1,4 @@
-//! パスとして読む単語・短いオプション・代入・ファイル操作(旧版の 516〜647 行。Git の単語の 572〜586 行を除く)。
+//! パスとして読む単語・短いオプション・代入・ファイル操作(Git の単語は `git`)。
 //! `d` は、その関数が動くフレームの再帰の深さ(`paths` の説明)。
 use super::lex::Word;
 use super::paths::{
@@ -8,7 +8,7 @@ use super::paths::{
 use crate::commands::environment_guard::pyops::starts_with;
 use crate::commands::environment_guard::pystr::{rstrip_char, truncate};
 
-/// 代入を許す環境変数の名(旧版の 52 行)。
+/// 代入を許す環境変数の名。
 const ASSIGN_NAMES: [&str; 5] = [
     "CDPATH",
     "LC_ALL",
@@ -17,7 +17,7 @@ const ASSIGN_NAMES: [&str; 5] = [
     "GIT_TERMINAL_PROMPT",
 ];
 
-/// ファイル操作のコマンドと、受け付ける短いオプションの文字(旧版の 55 行)。
+/// ファイル操作のコマンドと、受け付ける短いオプションの文字。
 const FILE_OPS: [(&str, &str); 7] = [
     ("mkdir", ""),
     ("touch", ""),
@@ -37,32 +37,41 @@ pub fn file_op(name: &[u32]) -> Option<(&'static str, &'static str)> {
     FILE_OPS.into_iter().find(|(word, _)| eq(name, word))
 }
 
-/// 旧版の `looks_like_path`(516 行)。
+/// 旧版の `looks_like_path`。
 pub fn looks_like_path(text: &[u32], tilde: bool) -> bool {
     tilde || text.contains(&0x2f) || starts_with(text, ".") || is_protected_name(text)
 }
 
-/// 字面がパスでなくても、作業フォルダに在るリンクはパスとして判定する(旧版の 522 行)。
-fn is_bare_symlink(ctx: &Ctx<'_>, text: &[u32], tilde: bool) -> Outcome<bool> {
+/// 字面がパスでなくても、作業フォルダに在るリンクはパスとして判定する。
+pub fn is_bare_symlink(ctx: &Ctx<'_>, text: &[u32], tilde: bool) -> Outcome<bool> {
     if looks_like_path(text, tilde) || text.is_empty() {
         return Ok(false);
     }
     islink(&ctx.resolve(text, tilde)?)
 }
 
-/// 裸の名前も、保護された作業フォルダの中か、在るリンクなら、パスとして判定する(旧版の 527 行)。
-fn is_bare_path(ctx: &Ctx<'_>, text: &[u32], tilde: bool) -> Outcome<bool> {
+/// 裸の名前も、保護された作業フォルダの中か、在るリンクなら、パスとして判定する。
+pub fn is_bare_path(ctx: &Ctx<'_>, text: &[u32], tilde: bool) -> Outcome<bool> {
     if looks_like_path(text, tilde) || text.is_empty() {
         return Ok(false);
     }
     Ok(is_protected(&ctx.rel(&ctx.cwd)) || is_bare_symlink(ctx, text, tilde)?)
 }
 
-/// 短いオプションへ連結した値を、字面だけで検査する(旧版の 533 行)。
-fn check_attached_short_option(ctx: &mut Ctx<'_>, d: usize, word: &Word) -> Outcome<()> {
+/// 短いオプションへ連結した値を、字面だけで検査する。
+pub fn check_attached_short_option(ctx: &mut Ctx<'_>, d: usize, word: &Word) -> Outcome<()> {
+    /// OS が受け付けるパスの長さの上限(Linux の `PATH_MAX`。Mac はこれより短い)。
+    const PATH_LIMIT: usize = 4096;
+    let last_slash = word.text.iter().rposition(|&c| c == 0x2f);
     // 3 文字目から後ろの、どの位置から始まる値もパスの候補にする。
     for start in 2..word.text.len() {
         let candidate = &word.text[start..];
+        // `/` を含まず OS の上限を超える値は、リンクとして在りえないので、開かずに飛ばす(長い単語の時間を抑える)。
+        // 作業フォルダの検査は候補によらないので、最初の候補だけは必ず見る。
+        let bare = last_slash.is_none_or(|at| at < start) && !matches!(candidate[0], 0x2e | 0x7e);
+        if start > 2 && bare && candidate.len() > PATH_LIMIT {
+            continue;
+        }
         if starts_with(candidate, "~") {
             return Err(refuse_with(
                 "~ を含む短いオプションの形を判定できない: ",
@@ -77,7 +86,7 @@ fn check_attached_short_option(ctx: &mut Ctx<'_>, d: usize, word: &Word) -> Outc
     Ok(())
 }
 
-/// 旧版の `check_words_as_paths`(547 行)。
+/// 旧版の `check_words_as_paths`。
 pub fn check_words_as_paths(
     ctx: &mut Ctx<'_>,
     d: usize,
@@ -93,6 +102,11 @@ pub fn check_words_as_paths(
             continue;
         }
         if options && starts_with(text, "-") {
+            // `-` で始まる名前のリンクは、前のオプションの値としてパスになりうる。
+            if is_bare_symlink(ctx, text, false)? {
+                let path = ctx.resolve(text, false)?;
+                ctx.check_path_word(d + 1, &path)?;
+            }
             let long = starts_with(text, "--");
             if let Some(at) = text.iter().position(|c| *c == 0x3d).filter(|_| long) {
                 let value = &text[at + 1..];
@@ -126,7 +140,7 @@ pub fn check_words_as_paths(
     Ok(())
 }
 
-/// 旧版の `check_assignment`(589 行)。代入の形でない単語は、呼び出し側が先に除く。
+/// 旧版の `check_assignment`。代入の形でない単語は、呼び出し側が先に除く。
 pub fn check_assignment(ctx: &mut Ctx<'_>, d: usize, word: &Word) -> Outcome<()> {
     let Some((name, value)) = word.assignment() else {
         return Err(refuse_with(
@@ -140,6 +154,9 @@ pub fn check_assignment(ctx: &mut Ctx<'_>, d: usize, word: &Word) -> Outcome<()>
     if eq(name, "CDPATH") && !value.text.is_empty() {
         return Err(refuse("CDPATH の値は空だけ"));
     }
+    if eq(name, "GIT_NO_LAZY_FETCH") && !eq(&value.text, "1") {
+        return Err(refuse("GIT_NO_LAZY_FETCH の値は 1 だけ"));
+    }
     let tilde = value.tilde();
     if !value.text.is_empty()
         && (looks_like_path(&value.text, tilde) || is_bare_path(ctx, &value.text, tilde)?)
@@ -150,7 +167,7 @@ pub fn check_assignment(ctx: &mut Ctx<'_>, d: usize, word: &Word) -> Outcome<()>
     Ok(())
 }
 
-/// 旧版の `split_opts`(599 行)。
+/// 旧版の `split_opts`。
 fn split_opts(words: &[Word]) -> (Vec<&[u32]>, Vec<&Word>) {
     let (mut opts, mut operands, mut ended) = (Vec::new(), Vec::new(), false);
     for word in words {
@@ -166,7 +183,7 @@ fn split_opts(words: &[Word]) -> (Vec<&[u32]>, Vec<&Word>) {
     (opts, operands)
 }
 
-/// 旧版の `check_file_op`(613 行)。
+/// 旧版の `check_file_op`。
 pub fn check_file_op(
     ctx: &mut Ctx<'_>,
     d: usize,
@@ -224,7 +241,7 @@ pub fn check_file_op(
     Ok(())
 }
 
-/// `cp`・`mv` の元と行き先(旧版の 632〜647 行。`d` は `check_file_op` の深さ)。
+/// `cp`・`mv` の元と行き先(`d` は `check_file_op` の深さ)。
 fn check_copy(
     ctx: &mut Ctx<'_>,
     d: usize,

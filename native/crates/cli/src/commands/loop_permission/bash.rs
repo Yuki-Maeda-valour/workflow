@@ -1,21 +1,24 @@
-//! Bash の判定(旧版の 1197〜1438 行と 1494〜1574 行)。
+//! Bash の判定。
 //!
-//! - Git・`gh`・環境の照合の例外は、この単位では判定しない。届いたら `Stop::Boundary` で止まる(R4P-2)。
 //! - `d` は、その関数が動くフレームの再帰の深さ(`paths` の説明)。
 use super::chars::{is_any_digit, is_word};
-use super::effect::{is_quiet, may_place_links, may_write};
+use super::effect::{changes_tree_by_git, is_quiet, may_place_links, may_write, touches_no_file};
+use super::environment::environment_command;
+use super::gh::check_gh;
+use super::git::{check_git, check_git_words_as_paths};
 use super::lex::{Command, Op, Redirect, Word, parse, tokenize};
 use super::paths::{
-    Boundary, Ctx, Denied, Kind, Outcome, Stop, WriteOptions, basename, eq, inside, isdir, one_of,
-    refuse, refuse_with,
+    Ctx, Denied, Kind, Outcome, Stop, WriteOptions, basename, eq, inside, isdir, one_of, refuse,
+    refuse_with,
 };
+use super::place::{self, Piped, check_git_place, check_script_places};
 use super::scripts::{check_awk, check_find, check_sed};
 use super::words::{check_assignment, check_file_op, check_words_as_paths, file_op};
 use crate::commands::environment_guard::pyops::{Cps, lit, starts_with};
 use crate::commands::environment_guard::pystr::{is_space, truncate};
 use crate::commands::environment_guard::pyvalue::{PyDict, PyValue};
 
-/// 旧版の `RESERVED_PREFIXES`(101 行)。
+/// 旧版の `RESERVED_PREFIXES`。
 const RESERVED_PREFIXES: [&str; 18] = [
     "!", "time", "if", "then", "elif", "else", "fi", "for", "while", "until", "do", "done",
     "select", "case", "esac", "in", "function", "coproc",
@@ -23,7 +26,7 @@ const RESERVED_PREFIXES: [&str; 18] = [
 
 // ---------------------------------------------------------------- 許可リスト
 
-/// 旧版の `matches_allow`(1197 行)。先に当たった規則で決まり、後ろは見ない。
+/// 旧版の `matches_allow`。先に当たった規則で決まり、後ろは見ない。
 fn matches_allow(words: &[Word], allow: &[PyDict]) -> Outcome<bool> {
     for rule in allow {
         let kind = rule.get_str("kind").and_then(PyValue::as_str);
@@ -63,7 +66,7 @@ fn matches_allow(words: &[Word], allow: &[PyDict]) -> Outcome<bool> {
     Ok(false)
 }
 
-/// 旧版の `require_allow`(1210 行)。
+/// 旧版の `require_allow`。
 fn require_allow(ctx: &Ctx<'_>, words: &[Word]) -> Outcome<()> {
     if matches_allow(words, &ctx.settings.allow)? {
         return Ok(());
@@ -77,7 +80,7 @@ fn require_allow(ctx: &Ctx<'_>, words: &[Word]) -> Outcome<()> {
 
 // ---------------------------------------------------------------- cd
 
-/// 決まった形の `CDPATH= cd -P -- <パス>` なら、パスの単語(旧版の 1221・1244 行の共通の部分)。
+/// 決まった形の `CDPATH= cd -P -- <パス>` なら、パスの単語(`cd` の 2 つの形に共通の部分)。
 /// `-` で始まるパスと `~` を含むパスは受け付けない(bash の行き先を、ここで正しく写せないため)。
 fn cd_target(command: &Command) -> Option<&Word> {
     let [assign] = &command.assigns[..] else {
@@ -95,7 +98,7 @@ fn cd_target(command: &Command) -> Option<&Word> {
     (command.redirects.is_empty() && fixed && !rejected).then_some(target)
 }
 
-/// 全体が `CDPATH= cd -P -- <パス> && pwd -P` だけか(旧版の `is_cd_form`、1221 行)。
+/// 全体が `CDPATH= cd -P -- <パス> && pwd -P` だけか(旧版の `is_cd_form`)。
 fn is_cd_form(ctx: &Ctx<'_>, d: usize, commands: &[Command], ops: &[Op]) -> Outcome<bool> {
     let ([first, second], [Op::And]) = (commands, ops) else {
         return Ok(false);
@@ -111,7 +114,7 @@ fn is_cd_form(ctx: &Ctx<'_>, d: usize, commands: &[Command], ops: &[Op]) -> Outc
     Ok(ctx.readable(&full))
 }
 
-/// cd の前置きなら、移った先の物理パス(旧版の `cd_prefix_target`、1244 行)。
+/// cd の前置きなら、移った先の物理パス(旧版の `cd_prefix_target`)。
 fn cd_prefix_target(
     ctx: &Ctx<'_>,
     d: usize,
@@ -134,7 +137,7 @@ fn cd_prefix_target(
     Ok((inside(&full, &ctx.wt) && isdir(&full)?).then_some(full))
 }
 
-/// 予約語と、追跡しない移動を先に拒否する(旧版の `check_untracked_moves`、1292 行)。
+/// 予約語と、追跡しない移動を先に拒否する(旧版の `check_untracked_moves`)。
 fn check_untracked_moves(commands: &[Command]) -> Outcome<()> {
     for command in commands {
         let words = &command.words[..];
@@ -190,7 +193,7 @@ fn moved_target(words: &[Word]) -> Option<(&[u32], bool)> {
 
 // ---------------------------------------------------------------- 専用の判定を避ける書き方
 
-/// `git`・`gh` そのものか、パスで隠した同じ名前か(旧版の 1340 行)。
+/// `git`・`gh` そのものか、パスで隠した同じ名前か。
 fn is_sensitive_tool(word: &[u32]) -> bool {
     one_of(basename(word), &["git", "gh"])
 }
@@ -202,7 +205,7 @@ fn mentions_tool(script: &[u32]) -> bool {
         .any(|part| one_of(part, &["git", "gh"]))
 }
 
-/// `bash -c` の中の Git・`gh`(読めない本文も含む。旧版の 1345 行)。
+/// `bash -c` の中の Git・`gh`(読めない本文も含む)。
 fn script_mentions_tool(script: &[u32]) -> Outcome<bool> {
     match tokenize(script).and_then(parse) {
         Ok((commands, _)) => Ok(commands
@@ -215,7 +218,7 @@ fn script_mentions_tool(script: &[u32]) -> Outcome<bool> {
     }
 }
 
-/// 旧版の `check_sensitive_wrappers`(1356 行)。
+/// 旧版の `check_sensitive_wrappers`。
 fn check_sensitive_wrappers(words: &[Word]) -> Outcome<()> {
     let name = &words[0].text[..];
     if is_sensitive_tool(name) && !one_of(name, &["git", "gh"]) {
@@ -248,7 +251,7 @@ fn check_sensitive_wrappers(words: &[Word]) -> Outcome<()> {
 
 // ---------------------------------------------------------------- 判定
 
-/// 旧版の `decide_bash`(1384 行)。
+/// 旧版の `decide_bash`。
 pub fn decide_bash(ctx: &mut Ctx<'_>, d: usize, command: &[u32]) -> Outcome<()> {
     let physical = ctx.realpath(d, &ctx.cwd)?;
     if !inside(&physical, &ctx.wt) {
@@ -274,7 +277,7 @@ pub fn decide_bash(ctx: &mut Ctx<'_>, d: usize, command: &[u32]) -> Outcome<()> 
     };
     let (rest, rest_ops) = (&commands[1..], &ops[1..]);
     let input_cwd = std::mem::replace(&mut ctx.cwd, prefix);
-    // cd が失敗しても動きうるのは、最初の `||` か `;` より後ろ(旧版の `split_after_fallthrough`、1283 行)。
+    // cd が失敗しても動きうるのは、最初の `||` か `;` より後ろ(旧版の `split_after_fallthrough`)。
     let fallthrough = rest_ops
         .iter()
         .position(|op| matches!(op, Op::Or | Op::Semicolon));
@@ -305,7 +308,7 @@ pub fn decide_bash(ctx: &mut Ctx<'_>, d: usize, command: &[u32]) -> Outcome<()> 
     }))
 }
 
-/// 旧版の `judge_cmds`(1431 行)。受け止めるのは、その場で投げた拒否だけ。
+/// 旧版の `judge_cmds`。受け止めるのは、その場で投げた拒否だけ。
 fn judge_cmds(
     ctx: &mut Ctx<'_>,
     d: usize,
@@ -319,7 +322,7 @@ fn judge_cmds(
     }
 }
 
-/// 旧版の `check_cmds`(1494 行)。
+/// 旧版の `check_cmds`。
 fn check_cmds(ctx: &mut Ctx<'_>, d: usize, commands: &[Command], ops: &[Op]) -> Outcome<()> {
     for (index, command) in commands.iter().enumerate() {
         // パイプの後ろの部分は同時に動くので、前の部分と同じに扱う。
@@ -327,6 +330,17 @@ fn check_cmds(ctx: &mut Ctx<'_>, d: usize, commands: &[Command], ops: &[Op]) -> 
         let piped = &commands[index + 1..][..piped.count()];
         ctx.track.piped_change = piped.iter().any(may_write);
         ctx.track.piped_links = piped.iter().any(may_place_links);
+        let before = ops[..index].iter().rev().take_while(|op| **op == Op::Pipe);
+        let before = &commands[index - before.count()..index];
+        ctx.track.may_place = before
+            .iter()
+            .chain(&commands[index + 1..])
+            .all(touches_no_file);
+        ctx.track.place_piped = Piped::Nothing;
+        for later in piped {
+            let change = place::piped_change(ctx, d + 1, later)?;
+            ctx.track.place_piped = ctx.track.place_piped.max(change);
+        }
         // 書き込みの拒否は、後ろの `other` を優先できるように残す。読み取りの拒否は、ここで決める。
         if let Some(denied) = ctx
             .pending_denial()
@@ -383,14 +397,30 @@ fn check_command(ctx: &mut Ctx<'_>, d: usize, command: &Command) -> Outcome<()> 
         return Ok(());
     }
     if eq(name, "git") {
-        return Err(Stop::Boundary(Boundary::Git));
+        check_git_words_as_paths(ctx, d + 1, args)?;
+        if args.is_empty() {
+            // `git > <保護パス>` は、副コマンドが無いことより先に、書き込み先の拒否を返す。
+            ctx.raise_pending()?;
+        }
+        check_git(ctx, d + 1, args)?;
+        require_allow(ctx, words)?;
+        if changes_tree_by_git(command) {
+            ctx.track.unknown = true;
+            ctx.track.git_tree = true;
+        }
+        return Ok(());
     }
     if eq(name, "gh") {
-        return Err(Stop::Boundary(Boundary::Gh));
+        check_git_place(ctx, d + 1)?;
+        check_gh(ctx, d + 1, command)?;
+        require_allow(ctx, words)?;
+        ctx.track.unknown = true;
+        return Ok(());
     }
     if eq(name, "sed") {
         check_sed(ctx, d + 1, args)?;
         ctx.track.unknown = true;
+        ctx.track.place_unknown = true;
         ctx.raise_pending()?;
         return require_allow(ctx, words);
     }
@@ -400,9 +430,8 @@ fn check_command(ctx: &mut Ctx<'_>, d: usize, command: &Command) -> Outcome<()> 
     if eq(name, "awk") {
         check_awk(args)?;
     }
-    let guard = ctx.settings.environment_guard.as_ref();
-    if guard.is_some_and(|guard| words.iter().any(|word| word.text == *guard)) {
-        return Err(Stop::Boundary(Boundary::Environment));
+    if environment_command(ctx, command)? {
+        return Ok(());
     }
     // PATH で解決する裸の名前だけは、作業フォルダとリンクによる追加の判定の対象にしない。
     if let Some(operation) = file_op(name) {
@@ -411,11 +440,13 @@ fn check_command(ctx: &mut Ctx<'_>, d: usize, command: &Command) -> Outcome<()> 
     }
     check_words_as_paths(ctx, d + 1, words, true)?;
     require_allow(ctx, words)?;
+    check_script_places(ctx, d + 1, words)?;
     ctx.track.unknown |= !is_quiet(name);
+    ctx.track.place_unknown = ctx.track.place_unknown || place::leaves_unknown(ctx, d + 1, words)?;
     Ok(())
 }
 
-/// 向け先 1 つの判定(旧版の 1512〜1527 行。`d` は `check_cmds` の深さ)。
+/// 向け先 1 つの判定(`d` は `check_cmds` の深さ)。
 fn check_redirect(
     ctx: &mut Ctx<'_>,
     d: usize,

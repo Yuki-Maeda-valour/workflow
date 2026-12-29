@@ -1,4 +1,4 @@
-//! 環境変数と標準入力の読み取り(旧版の `load_env`〈1636 行〉と `main` の先頭)。
+//! 環境変数と標準入力の読み取り(旧版の `load_env` と `main` の先頭)。
 //! 環境変数は、入口が [`Environ`] にまとめて渡す。判定の部品は、プロセスの環境を読まない。
 use super::paths::Stop;
 use crate::commands::environment_guard::pyjson::{Hooks, PyCtx, decode_utf8, loads_str};
@@ -6,8 +6,12 @@ use crate::commands::environment_guard::pyops::Cps;
 use crate::commands::environment_guard::pystr::decode_fs;
 use crate::commands::environment_guard::pyvalue::{PyDict, PyValue};
 use crate::commands::host_check::runtime::HostEnv;
+use dev_workflow_platform::adopt_candidate::own_executable_path;
 use dev_workflow_platform::environment_guard as os;
 use std::os::fd::AsFd;
+
+/// 環境変数の名前と値(生バイト。受け取った順)。
+pub type EnvList = Vec<(Vec<u8>, Vec<u8>)>;
 
 /// 旧版が読む環境変数の値(生バイト。無いものと空のものは、どちらも空)。
 #[derive(Clone, Debug, Default)]
@@ -19,13 +23,23 @@ pub struct Environ {
     home: Vec<u8>,
     /// 環境の照合の 4 つの変数(控え・その SHA-256・照合器・その SHA-256 の順)。
     environment: [Vec<u8>; 4],
+    /// 親が固定した、push の送信先(リポジトリ・参照の順)。
+    push: [Vec<u8>; 2],
+    /// 受け取った環境の全部(子に渡す)。
+    entries: EnvList,
+    /// 自分の実行物(origin の確かめの子として起動する)。
+    executable: Option<Vec<u8>>,
     /// 時刻帯(`TZ`・`TZDIR`)。
     pub host: HostEnv,
 }
 
 impl Environ {
-    /// `lookup` は、環境変数の名前から値を返す。
-    pub fn from_lookup(lookup: impl Fn(&str) -> Option<Vec<u8>>) -> Self {
+    /// `entries` は、同じ名前を 1 つだけ持つ、環境変数の全部。
+    pub fn new(entries: EnvList, executable: Option<Vec<u8>>) -> Self {
+        let lookup = |name: &str| {
+            let found = entries.iter().find(|(key, _)| key == name.as_bytes());
+            found.map(|(_, value)| value.clone())
+        };
         let value = |name: &str| lookup(name).unwrap_or_default();
         Self {
             worktree: value("DEV_WORKFLOW_LOOP_WORKTREE"),
@@ -44,14 +58,28 @@ impl Environ {
                 tzdir: lookup("TZDIR"),
                 ..HostEnv::default()
             },
+            push: [
+                value("DEV_WORKFLOW_LOOP_PUSH_REPO"),
+                value("DEV_WORKFLOW_LOOP_PUSH_REF"),
+            ],
+            entries,
+            executable,
         }
     }
 
     /// 今のプロセスの環境。
     pub fn from_process() -> Self {
-        use std::os::unix::ffi::OsStringExt;
-        Self::from_lookup(|name| std::env::var_os(name).map(OsStringExt::into_vec))
+        Self::new(os::process_environ(), own_executable_path().ok())
     }
+}
+
+/// 環境の照合の、保持した値。
+#[derive(Clone, Debug)]
+pub struct Environment {
+    pub state: Cps,
+    pub state_sha256: Cps,
+    pub guard: Cps,
+    pub guard_sha256: Cps,
 }
 
 /// 判定に使う設定(旧版の `env`)。
@@ -61,11 +89,16 @@ pub struct Settings {
     pub plugin_root: Cps,
     pub allow: Vec<PyDict>,
     pub home: Cps,
-    /// 環境の照合器のパス。4 つの変数がそろうときだけ持つ。
-    pub environment_guard: Option<Cps>,
+    /// 4 つの変数がそろうときだけ持つ。
+    pub environment: Option<Environment>,
+    /// 親が固定した、push の送信先。無ければ空。
+    pub push_repo: Cps,
+    pub push_ref: Cps,
+    pub environ: EnvList,
+    pub executable: Option<Vec<u8>>,
 }
 
-/// 旧版の `load_env`(1636 行)。変数が足りないか、許可リストが読めなければ `None`。
+/// 旧版の `load_env`。変数が足りないか、許可リストが読めなければ `None`。
 /// `d` は、この関数のフレームの深さ。
 pub fn load_env(environ: &Environ, d: usize) -> Result<Option<Settings>, Stop> {
     let required = [
@@ -88,13 +121,23 @@ pub fn load_env(environ: &Environ, d: usize) -> Result<Option<Settings>, Stop> {
         };
         allow.push(rule);
     }
-    let guarded = environ.environment.iter().all(|value| !value.is_empty());
+    let held = &environ.environment;
+    let guarded = held.iter().all(|value| !value.is_empty());
     Ok(Some(Settings {
         worktree: decode_fs(&environ.worktree),
         plugin_root: decode_fs(&environ.plugin_root),
         allow,
         home: decode_fs(&environ.home),
-        environment_guard: guarded.then(|| decode_fs(&environ.environment[2])),
+        environment: guarded.then(|| Environment {
+            state: decode_fs(&held[0]),
+            state_sha256: decode_fs(&held[1]),
+            guard: decode_fs(&held[2]),
+            guard_sha256: decode_fs(&held[3]),
+        }),
+        push_repo: decode_fs(&environ.push[0]),
+        push_ref: decode_fs(&environ.push[1]),
+        environ: environ.entries.clone(),
+        executable: environ.executable.clone(),
     }))
 }
 
@@ -144,14 +187,17 @@ mod tests {
     use super::*;
 
     fn environ(allow: &str) -> Environ {
-        let allow = allow.to_owned();
-        Environ::from_lookup(move |name| {
-            Some(match name {
-                "DEV_WORKFLOW_LOOP_ALLOW" => allow.clone().into_bytes(),
-                name if name.starts_with("DEV_WORKFLOW_LOOP_") => b"/x".to_vec(),
-                _ => return None,
-            })
-        })
+        let entry = |name: &str, value: &str| {
+            let name = format!("DEV_WORKFLOW_LOOP_{name}");
+            (name.into_bytes(), value.as_bytes().to_vec())
+        };
+        let entries = vec![
+            entry("WORKTREE", "/x"),
+            entry("PERMLOG", "/x"),
+            entry("PLUGIN_ROOT", "/x"),
+            entry("ALLOW", allow),
+        ];
+        Environ::new(entries, None)
     }
 
     #[test]
@@ -179,16 +225,14 @@ mod tests {
             "DEV_WORKFLOW_ENV_GUARD_SHA256",
         ];
         for missing in 0..=names.len() {
-            let environ = Environ::from_lookup(|name| {
-                let at = names.iter().position(|other| *other == name);
-                Some(match at {
-                    Some(at) if at == missing => Vec::new(),
-                    Some(_) => name.as_bytes().to_vec(),
-                    None => b"[]".to_vec(),
-                })
-            });
+            let mut environ = environ("[]");
+            for (at, name) in names.iter().enumerate() {
+                if at != missing {
+                    environ.environment[at] = name.as_bytes().to_vec();
+                }
+            }
             let settings = load_env(&environ, MAIN_DEPTH + 1).unwrap().unwrap();
-            assert_eq!(settings.environment_guard.is_some(), missing == names.len());
+            assert_eq!(settings.environment.is_some(), missing == names.len());
         }
     }
 

@@ -6381,13 +6381,13 @@ class R4QConnectionTests(TempCase):
 
 
 class R4PConnectionTests(TempCase):
-    """R4P(#601)の検査入口 loop_permission_contract の CI への接続。比較は別のジョブ r4p・r4p-universal で流す。
-    build に足したのは、example のビルドと単体検査(取り込んだ S2E・R4H の部品の単体検査を外す)と、
+    """R4P(#601・#602)の検査入口 loop_permission_contract の CI への接続。比較は別のジョブ r4p・r4p-universal で流す。
+    build に足したのは、example のビルドと単体検査(取り込んだ S2E・R4H・R4N の部品の単体検査を外す)と、
     文字の表の照らし合わせだけ。"""
 
     def test_quality_skips_the_imported_unit_tests_of_the_example(self):
         test = ["cargo", "test", "--locked", "-p", "dev-workflow-cli", "--example", "loop_permission_contract", "--",
-                "--skip", "environment_guard::", "--skip", "host_check::"]
+                "--skip", "environment_guard::", "--skip", "host_check::", "--skip", "publish_guard::"]
         tables = [sys.executable, "-B", source_hash.ROOT / "native/ci/loop_permission_fixtures/gen_char_tables.py", "--check"]
         with mock.patch.object(build, "build_environment", return_value={}), mock.patch.object(build, "run", side_effect=lambda args, *, env=None, capture=False: "" if capture else None) as run:
             build.quality("linux-x86_64", self.root)
@@ -6406,11 +6406,19 @@ class R4PConnectionTests(TempCase):
     def test_probe_command_and_failure_is_fatal(self):
         fixture = self.root / "loop_permission_contract"
         with mock.patch.object(build, "run") as run:
-            build.r4p_probe(fixture)
-        self.assertEqual(run.call_args.args[0], [sys.executable, "-B", source_hash.ROOT / "native/ci/check_loop_permission.py", "--fixture", fixture])
-        self.assertEqual(run.call_args.kwargs["timeout"], build.R4P_TIMEOUT)
-        with mock.patch.object(build, "run", side_effect=subprocess.CalledProcessError(1, "comparison")), self.assertRaises(subprocess.CalledProcessError):
-            build.r4p_probe(fixture)
+            # 1 本目に 100 秒かかった形。2 本の合計が上限を超えないように、2 本目には残りだけを渡す。
+            with mock.patch.object(build.time, "monotonic", side_effect=[1000, 1000, 1100]):
+                build.r4p_probe(fixture)
+        checkers = ("check_loop_permission.py", "check_loop_permission_git.py")
+        commands = [[sys.executable, "-B", source_hash.ROOT / "native/ci" / checker, "--fixture", fixture] for checker in checkers]
+        self.assertEqual([call.args[0] for call in run.call_args_list], commands)
+        self.assertEqual([call.kwargs["timeout"] for call in run.call_args_list], [build.R4P_TIMEOUT, build.R4P_TIMEOUT - 100])
+        for broken in commands:
+            def failing(args, *, timeout, broken=broken):
+                if args == broken:
+                    raise subprocess.CalledProcessError(1, "comparison")
+            with self.subTest(command=broken), mock.patch.object(build, "run", side_effect=failing), self.assertRaises(subprocess.CalledProcessError):
+                build.r4p_probe(fixture)
 
     def fake_run(self, calls, *, fail=None, archs="arm64 x86_64"):
         def run(args, *, env=None, capture=False, timeout=1800):
@@ -6535,19 +6543,21 @@ class R4PConnectionTests(TempCase):
         for name, limit in check_workflow.R4P_TIMEOUTS.items():
             with self.subTest(name=name):
                 self.assertLess(build.R4P_TIMEOUT / 60 + check_workflow.R4P_PREPARATION_MINUTES, limit)
-        source = (source_hash.ROOT / "native/ci/check_loop_permission.py").read_text(encoding="utf-8")
-        inner = re.findall(r"^INNER_TIMEOUT = ([0-9]+)$", source, re.MULTILINE)
-        self.assertEqual(len(inner), 1)
-        self.assertLess(int(inner[0]), build.R4P_TIMEOUT)
-        self.assertIn("'R4P: 合格' if fixed", source)
+        for checker, passed in (("check_loop_permission.py", "'R4P: 合格' if fixed"), ("check_loop_permission_git.py", "'R4P-2: 合格' if fixed")):
+            with self.subTest(checker=checker):
+                source = (source_hash.ROOT / "native/ci" / checker).read_text(encoding="utf-8")
+                inner = re.findall(r"^INNER_TIMEOUT = ([0-9]+)$", source, re.MULTILINE)
+                self.assertEqual(len(inner), 1)
+                self.assertLess(int(inner[0]), build.R4P_TIMEOUT)
+                self.assertIn(passed, source)
 
     def test_the_probe_passes_no_partial_or_simulated_mode(self):
         # 一部だけ・別の種・Mac の模擬は合格に数えないので、ジョブは `--fixture` だけを渡す。
         for system in ("Linux", "Darwin"):
             with self.subTest(system=system), mock.patch.object(build.platform, "system", return_value=system), mock.patch.object(build, "run") as run:
                 build.r4p_probe(self.root / "loop_permission_contract")
-                self.assertEqual([value for value in run.call_args.args[0] if str(value).startswith("--")], ["--fixture"])
-                self.assertEqual(run.call_count, 1)
+                options = [[value for value in call.args[0] if str(value).startswith("--")] for call in run.call_args_list]
+                self.assertEqual(options, [["--fixture"], ["--fixture"]])
 
     def test_the_example_is_built_but_never_distributed(self):
         self.assertIn("loop_permission_contract", build.EXAMPLES)

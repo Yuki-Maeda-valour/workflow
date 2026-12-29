@@ -4217,7 +4217,7 @@ CIの形:
 
 ```bash
 export CARGO_TARGET_DIR="$(mktemp -d)"
-(cd native && cargo test --locked -p dev-workflow-cli --example loop_permission_contract -- --skip environment_guard:: --skip host_check::)
+(cd native && cargo test --locked -p dev-workflow-cli --example loop_permission_contract -- --skip environment_guard:: --skip host_check:: --skip publish_guard::)
 (cd native && cargo test --locked -p dev-workflow-platform loop_permission)
 (cd native && cargo build --release --locked -p dev-workflow-cli --example loop_permission_contract --target x86_64-unknown-linux-musl)
 <本家 CPython 3.10.11 の python> -B native/ci/check_loop_permission.py \
@@ -4263,7 +4263,7 @@ export CARGO_TARGET_DIR="$(mktemp -d)"
 - 組AのうちMacで流さないテストは、2件である。
 - 組Cは、境界を除いた件のうち、`allow`を25%以上にする。固定の種での割合はLinuxで39.4%である。
 - 組Cの別の種の結果は、種7・20261228・987654321のどれも、120,000件で不一致0である。
-- 境界に届いた件は、`allow`にも`deny`にも数えない。旧版の側でも、同じ3つの地点に届いたかを調べ、Rustの境界の件と完全に一致させる。その先の判定はR4P-2(#602)で比べる。
+- 境界(`git`・`gh`・環境の照合)の先の判定は、[R4P-2の比較](#r4p-2の比較)でも比べる。
 - 旧版が落ちる件は、Rustの決まった`deny`の応答・終了0・空の標準エラー・記録なしと照らす。
 - 閉じた標準入力・標準出力・標準エラーは、2026-11-12 08:55の決定のとおり、`/dev/null`を渡した旧版と比べる(組Dの14件)。
 - 前の件の状態が残らないことを確かめる。組Bの全部と、組Cの先頭の12,000件は、件の順を入れ替えてもう1回流す。組Dの件は、1プロセスで続けて流す形でも同じ結果になることを見る(プロセスの起動の状態で決まる件を除く)。
@@ -4289,7 +4289,7 @@ export CARGO_TARGET_DIR="$(mktemp -d)"
 
 - `r4p`は`build`の後の4機種、`r4p-universal`は`combine`の後のMac 2機種(署名後の1本)である。どちらも必須である。
 - ジョブの上限は、20分ずつである。
-  - 比較器の起動の全体に掛ける上限は720秒(`build.py`の`R4P_TIMEOUT`)、比較器の中の期限は690秒(`INNER_TIMEOUT`)である。
+  - R4P-1とR4P-2の2本の比較器の、起動の合計に掛ける上限は720秒(`build.py`の`R4P_TIMEOUT`)、比較器の中の期限はR4P-1が690秒・R4P-2が420秒(`INNER_TIMEOUT`)である。
   - 720秒に準備の見込みの5分(推測)を足しても17分で、20分より短い。
 - `build`には、exampleのビルドと単体検査と、文字の表の照らし合わせだけを足した。`build`と`verify-universal`の上限は変えていない。
 - `native.yml`のジョブの定義は46個、機種ごとに数えた実行は138個、必須のジョブの一覧(`REQUIRED_NATIVE_JOBS`)は45個になった(2026-12-28に数えた)。増えたのは、`r4p`の定義1個・実行4個と、`r4p-universal`の定義1個・実行2個である。
@@ -4304,6 +4304,58 @@ export CARGO_TARGET_DIR="$(mktemp -d)"
 - 表の「参考の値」は、今のソースより前の版で測った。
 - 今のソースでは、Macの2機種とも、実機での比較の合格と時間は未確認である。
 - 前の版の結果: IntelのMacの実機(上の実行)では、組A〜Eの不一致は0件で、比較は合格した。ジョブの全体は約8分だった。
+
+### R4P-2の比較
+
+#602の、許可の仲介の判定の残り(`git`・`gh`・環境の照合の例外)の比較である。未登録・未配布の開発用実装である。
+[契約](design.md#許可の仲介の判定の残りr4p-2)、[APIと入口](../native/README.md#許可の仲介の判定の残りr4p-2)を参照する。
+必要な環境と、比べる物(応答・終了コード・標準エラー・記録・場面の前後)は、[R4P-1の比較](#r4p-1の比較)と同じである。`git`も要る。
+
+```bash
+<本家 CPython 3.10.11 の python> -B native/ci/check_loop_permission_git.py --fixture <loop_permission_contract の絶対パス>
+```
+
+- 最後の行が`R4P-2: 合格`で、終了コードが0なら合格である。
+- 場面は、使い捨てのGitのリポジトリと、引数と環境を記録する偽の`git`・`gh`で作る。コマンドの文字列は判定させるだけで、実行しない。通信しない。
+- 旧版と違う判定は、種類ごとに数える。「旧版がdeny・Rustがallow」「旧版が落ちてRustがallow」を、ほかより先に出す。1件でもあれば不合格である。
+- 比較器の引数は、R4P-1と同じ`--fixture`・`--seed`・`--groups`・`--count`・`--as-darwin`と、次の1つである。
+  - `--legacy <パス>`: 旧版の置き場。どこに置いても、SHA-256が固定した値と同じ物だけを使う。
+
+| 組 | 中身 | Linuxの件数(`allow`・`deny`) | Macの件数(`allow`・`deny`) |
+|---|---|---|---|
+| G1 | 副コマンドとオプションの表・全体のオプション・動く場所 | 11,741(1,100・10,641) | 11,741(1,094・10,634) |
+| G2 | 本物のリポジトリでの、書き込みの対象 | 11,064(3,523・7,541) | 2,213(669・1,538) |
+| G3 | 偽の`git`の答え・失敗・時間切れ・PATHの形 | 268(104・164) | 95(40・55) |
+| G4 | pushの行き先と、originの子 | 244(49・195) | 123(23・100) |
+| G5 | `gh`とレビュー入力 | 398(92・306) | 398(92・300) |
+| G6 | 環境の照合の例外 | 256(51・205) | 256(51・205) |
+| G7 | 決まった種(602)から作る場面 | 24,000(7,181・16,819) | 3,000(884・2,116) |
+| G8 | 1件ずつの起動・`SIGINT`・リンクの連なり | 405(63・313) | 194(62・103) |
+
+- 組G8の残りは、旧版が落ちる25件と、`SIGINT`の4件(索引・HEAD・設定・originの子の途中)である。旧版が落ちる件は、Rustの決まった`deny`の応答と照らす。
+- 組G3では、起動した子の引数・環境・標準入出力・回数も比べる。
+- 組G3・G4の時間切れは、待てば通る答えを返す`git`で作る。上限が延びると`allow`になるので、違いとして見つかる。
+- Macでは、大文字と小文字だけが違う名前を見る場面(組G1の13件・G2の6件・G5の6件)を、`allow`・`deny`の数の固定から外す。Macのファイルシステムは区別しないのが標準で、判定がLinuxと違いうるためである。旧版との比べは、ほかの場面と同じに行う。
+- Macの件数は、Linuxでの模擬(`--as-darwin`)で数えた。実機での合格は未確認である。
+- 組G7の別の種の結果は、種11・12・13のどれも、24,000件で不一致0である。
+- この単位の関数の、旧版の拒否の行は、66か所を1回以上通す。届かない行は4か所で、理由つきの表(比較器の`UNREACHABLE`)に固定する。
+- 比較器を途中で止めると、`TMPDIR`に`r4p2-`で始まる場面のフォルダが残る。自分が流した回の物だと確かめてから消す。
+- 比較器自身の検査は12件、Rustの単体検査は、R4P-1の分と合わせて`loop_permission`が38件である。
+
+変異は、`native/ci/loop_permission_git_mutations.py`にある。当て方と合否の決まりは、[R4P-1の変異](#変異の流し方r4p-1)と同じである。
+
+```bash
+<本家 CPython 3.10.11 の python> -B native/ci/loop_permission_git_mutations.py --list
+<本家 CPython 3.10.11 の python> -B native/ci/loop_permission_git_mutations.py --fixture <loop_permission_contract の絶対パス> --part 1/6
+```
+
+- 変異は131個で、比較器が131個の全部を見つけた(2026-12-29。作業機のLinux)。
+  - `check_script_places`の、`-`で始まるリンクの検査を外す変異は、入れていない。`check_words_as_paths`が先に同じ検査をするので、外しても結果が変わらない。
+
+| 環境 | 比較の時間(自己検査を含む) |
+|---|---|
+| 作業機のLinux x86_64 | 約65〜125秒(2026-12-29。混み具合で変わる) |
+| CIのLinux・Macの2機種 | 未確認 |
 
 ### 4 種類の CI と成果物
 

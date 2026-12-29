@@ -95,7 +95,7 @@ def native_build_command(command):
     match = match or re.match(r"python3 -B native/ci/build\.py" r" (r4h-universal|r4h)(?: |$)", command)
     # D2(#542)の製品の実行ファイルでの比較も、別のジョブ(d2・d2-universal)で流す。
     match = match or re.match(r"python3 -B native/ci/build\.py" r" (d2-universal|d2)(?: |$)", command)
-    # R4P-1(#601)の比較も、別のジョブ(r4p・r4p-universal)で流す。
+    # R4P(#601・#602)の比較も、別のジョブ(r4p・r4p-universal)で流す。
     match = match or re.match(r"python3 -B native/ci/build\.py" r" (r4p-universal|r4p)(?: |$)", command)
     # R4X-1(#545)の比較も、別のジョブ(implement-agent・implement-agent-universal)で流す。
     match = match or re.match(r"python3 -B native/ci/build\.py" r" (implement-agent-universal|implement-agent)(?: |$)", command)
@@ -176,7 +176,7 @@ COMPARISON_JOBS = (
     # R4A 残り 5 本(#471)
     ("r4a-rest", "r4a-rest", set(RUNNERS), "build"),
     ("r4a-rest-universal", "r4a-rest-universal", {"macos-x86_64", "macos-arm64"}, "combine"),
-    # R4P-1(#601)
+    # R4P(#601・#602)
     ("r4p", "r4p", set(RUNNERS), "build"),
     ("r4p-universal", "r4p-universal", {"macos-x86_64", "macos-arm64"}, "combine"),
     # R4H-1(#550)
@@ -219,8 +219,8 @@ R4L_JOBS = (
 # 98 秒に対し 3.2 倍)、R4A の残りは Mac x86_64 298.8 秒 / Linux x86_64 117.1 秒 = 2.55 倍。手元の Mac の経路の模擬 326 秒に
 # 5.3〜7.9 倍を当てると 1 回約 29〜43 分(推測)。倍率の出典と見積りは native/ci/README.md の S2E の節。CI の実測で見直す。
 S2E_TIMEOUTS = {"s2e": 120, "s2e-universal": 60}
-# R4P-1(#601)の比較のジョブの上限(分): 内側の上限(build.py の R4P_TIMEOUT = 720 秒 = 12 分)+ 準備 < 20 分。どちらのジョブも、
-# 比較器(自己検査を含む)を 1 回だけ流す。準備の 5 分は推測で、CI の実測で見直す。
+# R4P(#601・#602)の比較のジョブの上限(分): 内側の上限(build.py の R4P_TIMEOUT = 720 秒 = 12 分。2 本の比較器の合計)+ 準備
+# < 20 分。どちらのジョブも、2 本の比較器(自己検査を含む)を 1 回ずつ流す。準備の 5 分は推測で、CI の実測で見直す。
 R4P_PREPARATION_MINUTES = 5
 R4P_TIMEOUTS = {"r4p": 20, "r4p-universal": 20}
 # S3I-B(#475)の take の比較のジョブ。
@@ -482,7 +482,7 @@ def check_document(document):
         native_timeouts.update({"r4c": 35, "r4c-universal": 60})
         # S2E(#470)の比較も別のジョブ(s2e・s2e-universal)で流す。
         native_timeouts.update(S2E_TIMEOUTS)
-        # R4P-1(#601)の比較も別のジョブ(r4p・r4p-universal)で流す。
+        # R4P(#601・#602)の比較も別のジョブ(r4p・r4p-universal)で流す。
         native_timeouts.update(R4P_TIMEOUTS)
         # S3I-B(#475)の take の比較も別のジョブ(implement-guard-take・implement-guard-take-universal)で流す。
         native_timeouts.update(IMPLEMENT_GUARD_TAKE_TIMEOUTS)

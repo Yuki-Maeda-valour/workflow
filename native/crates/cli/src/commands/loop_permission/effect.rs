@@ -47,7 +47,7 @@ const GIT_NO_TREE_COMMANDS: [&str; 19] = [
 const GIT_HOOK_COMMANDS: [&str; 3] = ["add", "commit", "push"];
 
 /// Git の、値を取らない全体のオプション(旧版の `SAFE_GIT_GLOBALS`)。
-const SAFE_GIT_GLOBALS: [&str; 4] = [
+pub const SAFE_GIT_GLOBALS: [&str; 4] = [
     "--no-pager",
     "--no-replace-objects",
     "--literal-pathspecs",
@@ -105,18 +105,33 @@ pub fn may_write(command: &Command) -> bool {
     let writes = |(redirect, target): &(Redirect, Option<Word>)| {
         *redirect != Redirect::Read && target.is_some()
     };
-    command.redirects.iter().any(writes)
-        || command.words.split_first().is_some_and(|(name, args)| {
-            if eq(&name.text, "git") {
-                git_effect(args) != GitEffect::Nothing
-            } else {
-                !is_quiet(&name.text)
-            }
-        })
+    command.redirects.iter().any(writes) || words_may_write(&command.words)
+}
+
+/// 向け先を除いて、何かを変えうるコマンドか。
+pub fn words_may_write(words: &[Word]) -> bool {
+    words.split_first().is_some_and(|(name, args)| {
+        if eq(&name.text, "git") {
+            git_effect(args) != GitEffect::Nothing
+        } else {
+            !is_quiet(&name.text)
+        }
+    })
+}
+
+/// ファイルを読み書きしないと分かっている物か。
+pub fn touches_no_file(command: &Command) -> bool {
+    let names = ["echo", "printf", "true", "false", "pwd"];
+    command.redirects.is_empty()
+        && command.assigns.is_empty()
+        && command
+            .words
+            .first()
+            .is_some_and(|name| one_of(&name.text, &names))
 }
 
 /// 作業ツリーとリンクを変えうる Git か。
-fn changes_tree_by_git(command: &Command) -> bool {
+pub fn changes_tree_by_git(command: &Command) -> bool {
     command
         .words
         .split_first()
