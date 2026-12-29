@@ -709,6 +709,26 @@ def normalize_old(stderr, codeset='UTF-8'):
     return b'\n'.join(out)
 
 
+JOB_LINE = re.compile(rb'job-working-directory: [^\n]*\n')
+
+
+def usage_order(case, stderr, usage):
+    """旧版の stderr で、使い方の文の直後に回った job-working-directory の警告を、使い方の文の直前へ戻す(#613)。
+
+    作業フォルダが消えていて `PWD` も無い旧版は、使い方の文を出すパイプの 2 つの子を作った後に、親の bash がこの 1 行を
+    出す。親と子は並行に動くので、機械が混むと、警告が使い方の文の後に回る。Rust はいつも前に出すので、旧版だけに当てる。
+    戻すのは、`ERROR [usage] ` の 1 行・使い方の文の全部・警告の 1 行がこの順で並んで終わる形だけ。警告が無い形・2 回
+    出た形・使い方の文の途中に割り込んだ形は、そのまま返す(差として見える)。"""
+    if case.cwd != 'GONE':
+        return stderr
+    before, mark, warning = stderr.partition(usage)
+    if not mark or not before.endswith(b'\n') or not JOB_LINE.fullmatch(warning):
+        return stderr
+    if not before[:-1].rpartition(b'\n')[2].startswith(b'ERROR [usage] '):
+        return stderr
+    return before + warning + usage
+
+
 PID_NOTICE = re.compile(rb'^(implement-agent\.sh: line [0-9]+: )'
                         rb'( *)([0-9]+)( )', re.M)
 
@@ -1718,7 +1738,7 @@ def compare_sides(case, root, old, rust, reference=None, compare_tools=None):
             key, value = entry.split(b'=', 1)
             inherited[key] = value
     codeset = locale_codeset(entries)
-    old_err = normalize_old(old.masked.stderr, codeset)
+    old_err = usage_order(case, normalize_old(old.masked.stderr, codeset), USAGE_TXT.read_bytes())
     expected_code = old.returncode
     if reference is not None:
         full = normalize_old(reference.masked.stderr, codeset)
