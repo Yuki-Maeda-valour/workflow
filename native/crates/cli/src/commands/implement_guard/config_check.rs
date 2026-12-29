@@ -1,5 +1,5 @@
 //! S3I-C: `cmd_config_check` :2714-2742 と、`cmd_compare` :2877-2886(`check_hooks_config` が戻るまで)。
-//! `compare` の取り直しと判定は S3I-C2 で移す。照合が同じなら、境界の印と終了値 99 で止める。
+//! `compare` の取り直しと判定(:2888-2925)は `compare`(S3I-C2)。
 use super::Context;
 use super::config_origins::verify::Origins;
 use super::meta::{Meta, load_meta};
@@ -20,30 +20,20 @@ pub fn config_check(shell: &mut Shell, context: &mut Context) -> Flow<()> {
     take.cmd_config_check()
 }
 
-/// `compare` の本体(Git を呼ぶ前の照合まで)。
+/// `compare` の本体。Git を呼ぶ前の照合が同じときだけ、取り直しと判定へ進む。
 pub fn compare(shell: &mut Shell, context: &mut Context) -> Exit {
-    match compare_checks(shell, context) {
-        Ok(()) => boundary(shell),
-        Err(exit) => exit,
-    }
+    compare_body(shell, context).unwrap_or_else(|exit| exit)
 }
 
-fn compare_checks(shell: &mut Shell, context: &mut Context) -> Flow<()> {
+fn compare_body(shell: &mut Shell, context: &mut Context) -> Flow<Exit> {
     let (checked, meta) = open(shell, context)?;
     context.checked = Some(checked);
     let mut take = Take::new(shell, context, Sub::Compare);
     take.vars.enter();
     take.vars.local(&["c", "h", "result", "code"]);
     take.assume_opened(&meta)?;
-    take.check_hooks_config(&meta)
-}
-
-/// 境界の印(検査専用入口だけの動き)。`WORK` は EXIT の罠で消す。
-fn boundary(shell: &mut Shell) -> Exit {
-    shell.boundary_message(
-        "ERROR [s3i-c-boundary] compare の取り直しと判定は S3I-C2 で移す".as_bytes(),
-    );
-    shell.finish(99)
+    take.check_hooks_config(&meta)?;
+    take.compare_elements(&meta)
 }
 
 /// `resolve_tools; init_excl; open_state; WORK=…; load_meta`。
@@ -65,6 +55,8 @@ fn open(shell: &mut Shell, context: &mut Context) -> Flow<(Checked, Meta)> {
 
 impl Take<'_> {
     /// `open` の間に旧版が代入した変数を写す(呼出元が同じ名前を export したときの、子の環境の値)。
+    /// 比較が読む値(`TOP`・除外の置き場・タスク本文のパス)は `Globals` にも入れる。タスク本文の相対パスが
+    /// 無いと、除外の置き場の中のタスク本文の変化を見落とす。
     fn assume_opened(&mut self, meta: &Meta) -> Flow<()> {
         self.vars.fork_at(404);
         #[cfg(not(target_os = "macos"))]
@@ -118,6 +110,11 @@ impl Take<'_> {
         self.g.cwd_phys.clone_from(&meta.cwd);
         self.g.excl.clone_from(&meta.exclude);
         let (rel, sel_rel) = meta.rel();
+        self.g.taskmd_sel.clone_from(&meta.selected);
+        self.g.taskmd_real.clone_from(&meta.real);
+        self.g.taskmd_kind.clone_from(&meta.kind);
+        self.g.taskmd_rel.clone_from(&rel);
+        self.g.taskmd_sel_rel.clone_from(&sel_rel);
         for (name, value) in [
             ("TOP", &meta.toplevel),
             ("CWD_PHYS", &meta.cwd),

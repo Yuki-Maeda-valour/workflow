@@ -161,7 +161,7 @@ impl Take<'_> {
     }
 
     /// `[ "$value" -… ]` の値(10 進)。大きすぎれば bash の文を出して `None`(その `[` は 2 で終わる)。
-    fn test_number(&mut self, site: Site, value: &[u8]) -> Option<i64> {
+    pub fn test_number(&mut self, site: Site, value: &[u8]) -> Option<i64> {
         let number = std::str::from_utf8(value).ok().and_then(|t| t.parse().ok());
         if number.is_none() {
             let text = [value, b": integer expression expected"].concat();

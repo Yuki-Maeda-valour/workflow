@@ -627,7 +627,7 @@ python3 -B native/ci/implement_guard_mutations.py         # Rust のソースへ
 - `implement-guard-take`: `build`のtarを受け取り、2本の`implement_guard_contract`が同じバイト列かを`cmp`で確かめてから、1本目で比較します。範囲はLinuxが`full`、Macが`mac`です。
   - Linuxでは`--require-strace`を付けます。`strace`(プロセスの起動を記録する道具)が使えなければ失敗にします。
 - `implement-guard-take-universal`: 署名と2種類のCPUを確かめてから、範囲`signed`(3件)で流します。Linuxの名前を渡すと失敗します。
-- どの範囲でも、始めに比較器の自己検査(`test_implement_guard_take.py`。54件)を流します。失敗か0件なら不合格です。
+- どの範囲でも、始めに比較器の自己検査(`test_implement_guard_take.py`。55件)を流します。失敗か0件なら不合格です。
 - `hang_report.py`は、`take`が時間切れになったときなどに、どこで止まったかの記録を不合格の文に足します(#589)。合否は決めません。
 - 観測器`implement_guard_take_observer.py`は、gitとcpの起動を記録する小さなCのプログラムを作ります。記録した後に、本物のgitかcpを動かします。信号の比較では、起動の直前で止める役も持ちます。
 - 上限は、ジョブが`implement-guard-take`60分・`implement-guard-take-universal`20分です。比較1回は3000秒(`build.py`の`IMPLEMENT_GUARD_TAKE_TIMEOUT`)で、ジョブの60分より先に効きます。
@@ -653,14 +653,14 @@ python3 -B native/ci/implement_guard_mutations.py --only t-digest               
 ## S3I-Cの必須比較と検査専用入口
 
 - 比較器`check_implement_guard_compare.py`は、2つの必須ジョブ`implement-guard-compare`(`build`の後・4機種)と`implement-guard-compare-universal`(`combine`の後・Mac2機種)で流します。`build`と`verify-universal`では流しません(2026-11-12 12:59の決定)。
-- #476の`config-check`と`compare`の照合は開発用で、未登録・未配布です。検査専用入口は、S3I-Aと同じ`implement_guard_contract`です。
-- S3I-C2(#579)は、同じ比較器と同じジョブに群を足します。
+- #476の`config-check`と`compare`の照合、#579(S3I-C2)の`compare`の取り直しと判定は開発用で、未登録・未配布です。検査専用入口は、S3I-Aと同じ`implement_guard_contract`です。
+- S3I-C2(#579)は、同じ比較器と同じジョブに群を足しました。ジョブの数と上限は変えていません。
 
 比較はPython3.10系・root以外の利用者で行い、Cコンパイラ(`cc`)が要ります。[契約](../../docs/design.md#implement-guardのconfig-checkとcompareの照合s3i-c)と [実行手順・件数](../../docs/testing.md#s3i-cの比較)を参照してください。
 
 - `implement-guard-compare`: `build`のtarを受け取り、2本の`implement_guard_contract`が同じバイト列かを`cmp`で確かめてから、1本目で比較します。範囲はLinuxが`full`(`--require-strace`つき)、Macが`mac`です。
 - `implement-guard-compare-universal`: 署名と2種類のCPUを確かめてから、範囲`signed`で流します。Linuxの名前を渡すと失敗します。
-- 上限は、ジョブが60分と20分です。比較1回は3000秒と900秒(`build.py`の`IMPLEMENT_GUARD_COMPARE_TIMEOUT`・`IMPLEMENT_GUARD_COMPARE_UNIVERSAL_TIMEOUT`)で、ジョブの上限より先に効きます。手元の基準の容器の実測は、信号の件が24件のときに495秒です(2026-12-27。その後、48件に増やしました)。
+- 上限は、ジョブが60分と20分です。比較1回は3000秒と900秒(`build.py`の`IMPLEMENT_GUARD_COMPARE_TIMEOUT`・`IMPLEMENT_GUARD_COMPARE_UNIVERSAL_TIMEOUT`)で、ジョブの上限より先に効きます。手元の基準の容器の実測は608秒です(2026-12-28)。
 - `implement_guard_contract`は、`native-dist.tar`の5ファイルへ入りません。
 
 CIのジョブの手元での再現(リポジトリ直下):

@@ -2425,10 +2425,10 @@ APIは [native/README.md](../native/README.md#保護記録の探索reviewsの配
 
 [Issue #474](https://github.com/Yuki-Maeda-valour/workflow/issues/474)で、`plugins/dev-workflow/skills/do-task/scripts/implement-guard.sh`(以下「旧版」。sha256 `42f34a93deebac59b6a6d36fb7a88b5ee408cc24fbf101da93acdd65dcaebf1a`)のうち、Gitを呼ばない部分を開発用Rustソースへ移した(commit `c4ded694`)。
 開発中で、配る実行物に入っていない。製品CLIの登録表・help・既存の呼出元(do-task の SKILL.md と references・`implement-agent.sh`・`diagnostic-state.py`)は変えていない。
-`take` の本体は S3I-B #475 で移した([次の節](#implement-guardのtakes3i-b))。`config-check` の全部と、`compare` のGitを呼ぶ前の照合は、S3I-C #476 で移した([S3I-Cの節](#implement-guardのconfig-checkとcompareの照合s3i-c))。残りは、`compare` の取り直しと判定(S3I-C2 #579)である。
+`take` の本体は S3I-B #475 で移した([次の節](#implement-guardのtakes3i-b))。`config-check` の全部と、`compare` のGitを呼ぶ前の照合は、S3I-C #476 で移した([S3I-Cの節](#implement-guardのconfig-checkとcompareの照合s3i-c))。`compare` の取り直しと判定は、S3I-C2 #579 で移した([S3I-C2の節](#implement-guardのcompareの取り直しと判定s3i-c2))。
 
 - 移したのは、`taskmd-diff`・`restore-taskmd`・`cleanup` の3つのサブコマンドと、全6サブコマンドの使い方・引数の検査・保護領域の確かめ・記録の読み取りである。
-- 検査専用入口 `implement_guard_contract`(cargoのexample)だけが呼ぶ。照合まで同じだった `compare` は、境界の印(終了値99。[S3I-Cの節](#implement-guardのconfig-checkとcompareの照合s3i-c))で止める。99は旧版のどの終わり方にも無い(単体テストが旧版のバイト列で確かめる)。
+- 検査専用入口 `implement_guard_contract`(cargoのexample)だけが呼ぶ。
 - S3I-Aの部分では、Rustは道具を起動しない。起動するのは、本文の復元のGNU `cp` だけである(2026-11-11 23:19・2026-11-12 02:54の決定)。旧版が起動する `stat`・`sha256sum`・`realpath`・`cmp`・`sed`・`rm`・`find`・`grep`・`mktemp` などの結果と、旧版の地点で出る道具の文(`LC_ALL=C` の英語)を、Rustが作る。
 
 #### 維持する契約
@@ -2553,7 +2553,7 @@ APIは [native/README.md](../native/README.md#implement-guardのgitを呼ばな�
   - 道具が PATH に無い・GNU でない・壊れているときの差は認める。例は、`link` か `od` が無いと旧版だけが所属の印を書かないこと、旧selftestの偽の道具がRustに効かないことである。
   - 旧版は、設定を調べるために `.git` の一部をコピーするときに `cp -L` を起動する。Rustは起動せず、同じ中身を自分でコピーする。比較器は、旧版の `cp -L` の起動だけを起動の列から外し、外した数を出す。
   - `#!` の無いスクリプトを git か cp として PATH に置いたとき、旧版の再実行は再現しない。Rustは起動の失敗の文を出し、その起動を終了値126にする。
-- 中間の書き込みの故障(2026-11-12 00:35): Rustだけが読む中間の物(`untracked.sel.z`・`hooks.list`・`config-before-<n>`・`config-after-<n>`)はメモリに持つ。その書き込みの故障の差を認める。
+- 中間の書き込みの故障(2026-11-12 00:35): Rustだけが読む中間の物(`untracked.sel.z`・`hooks.list`・`config-before-<n>`・`config-after-<n>`)はメモリに持つ。その書き込みの故障の差を認める。作業用のファイルが途中で差し替わったときも差が出る(旧版は差し替わった物を読んで止まり、Rustは影響を受けない。[S3I-C2の節](#implement-guardのcompareの取り直しと判定s3i-c2))。
 - 子を作れない失敗(`fork` の `ENOMEM`・`EAGAIN`。2026-11-12 00:42): 資源の不足なので、比較の前提の外とする。Rustは、止まったままにならずに終わることだけを守る。
   - 終了値254と `fork:` の文は、旧版を測った固定期待4件と合わせてある。
   - `wait_for` の文のプロセス番号は、旧版では待った子、Rustでは直前に作った子である。最初のgitで失敗したとき、Rustはこの文を出さない。
@@ -2584,11 +2584,11 @@ APIは [native/README.md](../native/README.md#implement-guardのtakes3i-b)、比
 
 [Issue #476](https://github.com/Yuki-Maeda-valour/workflow/issues/476)で、`implement-guard.sh`(以下「旧版」。sha256はS3I-Aと同じ)の `config-check` の全部と、`compare` のGitを呼ぶ前の照合を開発用Rustソースへ移した。照合は、`take` の記録と今のhooks(Gitが自動で実行するスクリプト)・設定を比べることである。
 開発中で未配布である。製品CLIの登録表・help・既存の呼出元・配布物・プラグインの版は変えていない。
-残りは、`compare` の取り直し(5つの要素をもう一度記録すること)と判定(S3I-C2 #579)である。
+`compare` の取り直し(5つの要素をもう一度記録すること)と判定は、S3I-C2 #579 で移した([次の節](#implement-guardのcompareの取り直しと判定s3i-c2))。
 
 - 検査専用入口は、S3I-Aと同じ `implement_guard_contract` である。
-- `compare` は、照合が同じだったときだけ、境界の印(stderr の `ERROR [s3i-c-boundary] compare の取り直しと判定は S3I-C2 で移す` の1行と終了値99)で止まる。`RESULT=` は出さないので、比較が済んだとは読まれない。違いがあれば、旧版と同じ結果で終わる。
-- Rustが起動するのは、照合が同じと分かった後の、隔離したgitだけである。`cp` は起動しない。
+- `compare` は、照合で違いがあれば、旧版と同じ結果で終わる。同じだったときだけ、取り直しへ進む。
+- 照合でRustが起動するのは、hooksと設定が同じと分かった後の、隔離したgitだけである。`cp` は起動しない。
 
 #### 維持する契約(S3I-C)
 
@@ -2610,7 +2610,7 @@ APIは [native/README.md](../native/README.md#implement-guardのtakes3i-b)、比
 | 出力の故障 | 2026-11-12 00:28・08:55 | S3I-Aと同じ。stdoutとstderrの書き出しの失敗を旧版と比べる |
 | 起動時の表示と `ERR` の行番号 | 2026-11-12 08:55・09:58 | S3I-Aと同じ。2つのコマンドの行番号を場所の表に足した |
 | 外部の道具 | 2026-11-11 23:19 | Rustが起動するのはgitだけ。旧版の `cp -L`・`stat`・`find`・`sort`・`cmp`・`cat`・`mktemp`・`rm`・sha256の道具は起動しない |
-| Rustだけが読む中間の物 | 2026-11-12 00:35 | `fsmeta.*`・`hooks.list`・`config-plan-record` はメモリに持つ。その書き込みの故障の差を認める。gitが読む・書く物はディスクに置く |
+| Rustだけが読む中間の物 | 2026-11-12 00:35 | `fsmeta.*`・`hooks.list`・`config-plan-record` はメモリに持つ。その書き込みの故障の差を認める。作業用のファイルの差し替えでも差が出る([S3I-C2の節](#implement-guardのcompareの取り直しと判定s3i-c2))。gitが読む・書く物はディスクに置く |
 | 子の環境 | 2026-11-11 22:31、2026-11-12 02:41・06:58・14:24 | S3I-Bと同じ。変数の名前の一覧を、件数とsha256で比較器に固定した |
 | 信号 | 2026-11-11 22:31、2026-11-12 06:58 | 両方が起動するgitの地点は旧版と直接比べる。旧版だけが起動する道具の地点は、旧版を測った固定期待と比べる |
 | `.work-*` を消せないときの終了値1 | 差ではない | 旧版と同じにした。`taskmd-diff` も直した |
@@ -2619,17 +2619,112 @@ APIは [native/README.md](../native/README.md#implement-guardのtakes3i-b)、比
 
 #### 未確認の条件(S3I-C)
 
-- 署名した後の実行物の、CIでの比較。
 - Apple版のgitが追加で読むsystem設定の照合。CIのMacの標準のgitは2.39.5で、`take` がその手前で止まるためである。
-- CIのジョブ `implement-guard-compare`・`implement-guard-compare-universal` の、全部のジョブを流したときの時間。
+
+次の2つは、PR #586 のCIで確かめた(2026-12-27)。
+
+- 署名した後の実行物の比較: Mac 2機種で、どちらも12件・問題0だった。
+- ジョブの時間: `implement-guard-compare` はLinuxのx86_64が9分24秒・arm64が13分02秒、Macのx86_64が2分11秒・arm64が1分03秒だった。`implement-guard-compare-universal` は1分48秒と0分51秒だった。
 
 ```text
 take の記録 ─ 設定の出典の照合 ─ hooks の照合(compare だけ)─ 隔離した git で使用先の確かめ ─ config-check: CONFIG=same
-                  │ 違う               │ 違う                      │ 違う                    └ compare: 境界の印(99)
+                  │ 違う               │ 違う                      │ 違う                    └ compare: 取り直しへ(S3I-C2)
                   └ git 0 回で終了 33   └ git 0 回で終了 33          └ 終了 33(git の起動前なら GIT_SKIPPED=yes・起動後なら no)
 ```
 
 APIは [native/README.md](../native/README.md#implement-guardのconfig-checkとcompareの照合s3i-c)、比較の手順と件数は [testing.md](testing.md#s3i-cの比較)に記す。
+
+### implement-guardのcompareの取り直しと判定(S3I-C2)
+
+[Issue #579](https://github.com/Yuki-Maeda-valour/workflow/issues/579)で、`implement-guard.sh`(以下「旧版」。sha256はS3I-Aと同じ)の `compare` の残りを開発用Rustソースへ移した。これで、旧版の6つのサブコマンドが、検査専用入口 `implement_guard_contract` で最後まで動く。
+開発中で未配布である。製品CLIの登録表・help・既存の呼出元・配布物・プラグインの版は変えていない。
+
+- 移したのは、取り直し(5つの要素をもう一度記録すること)・記録との比較・判定である。照合([S3I-C](#implement-guardのconfig-checkとcompareの照合s3i-c))が同じだったときだけ、ここへ進む。
+- S3I-Cで使った境界の印(終了値99)は消した。Rustが99を返したら、どの比較器でも不合格にする。
+- Rustが起動するのはgitだけである。`cp` は起動しない。取り直しの後は、gitも起動しない。
+
+#### 維持する契約(S3I-C2)
+
+- 比べるのは、追跡中のファイルの差分・status・下のリポジトリの状態・未追跡のファイル・タスク本文・HEAD・index・ブランチ・refs・stashである。hooksと設定は、取り直しの後にもう一度比べる。
+- 判定は、`--run-rc`(実装を受け持つAIのコマンドの終了値)と変化の有無で決まる。
+
+| `--run-rc` | 変化 | `RESULT` | 終了値 |
+|---|---|---|---|
+| 0 | 有無を問わない | `normal` | 0 |
+| 0以外 | あり | `takeover` | 31 |
+| 0以外 | なし | `fallback` | 32 |
+
+- 取り直せなければ、`REASON=retake-failed` を出して終了値33で終わる。`normal` などにはならない。
+- `RESULT=` は、全部の比較が済んだ後にだけ出す。出す前にTERM・INT・HUPを受けたときは、出さずに終了値20(`.work-*` を消せないときは1)で終わる。
+  - 出した後でも、旧版と同じく、終了値が変わることがある。TERM・INT・HUPを受けると20、`.work-*` を消せないと1になる。旧版の罠が無い信号(ALRM・USR1など)では、`RESULT=` の前でも後でも、その信号で終わる。呼出元は、`RESULT=` の行だけでなく終了値も見る。
+- `BASE=` の行の `ok` は、退避したファイルが記録と同じと確かめたときだけ付く。種類・モード・中身が違うか、読めなければ `unverified` になる。
+- 比較は、置き換える前のバイト列で行う。制御文字を `?` にするのは、表示の行だけである。
+- 書き込む場所は、記録のフォルダの `.work-*` の中だけである。ただし旧版と同じく、`write-tree` がGitの内部の物(objects)を作ることがある。
+- 旧版の見分けない変化も、そのまま残る。記録したときに読めなかったファイルと、下のリポジトリのフォルダは、種類とモードが同じなら、中身が変わっても未追跡の変化として出ない。
+
+#### 認めた差と、比較の前提の外(S3I-C2)
+
+- [S3I-A](#当てた決定と認めた差)・[S3I-B](#認めた差と比較の前提の外s3i-b)・[S3I-C](#認めた差と比較の前提の外s3i-c)で当てた決定を、同じに当てた。
+- 新しく前提の外にしたのは、次の3つの形だけである(2026-12-28の全体の管理担当の決定)。どれも、実行の途中でファイルが差し替わったときにだけ起きる。
+
+**1つ目: 開いたプロセスによって中身が変わる特別なファイル**
+
+- 対象は、開いたプロセスによって中身が変わる特別なファイル(`/proc/self` の下など)へ、実行の途中で設定ファイルが差し替わった形だけである。
+- `compare` の作業用のファイル(`.work-*` の中の `context-status.z`・`context-diff.bin`・`context-1-stage.z`・`context-2-stage.z`)が同じように差し替わった形も、同じ理由でRustが33で止まる側なので、同じに扱う。
+- ふつうのファイル・リンク・読めないファイルは、今までどおり旧版と比べる。
+- この形の動きは、基準の容器で `/proc/self/mem` を使って測った。
+
+| 差し替えた物と時点 | 旧版 | Rust |
+|---|---|---|
+| 設定ファイル・照合の途中 | 終了値0か31で続ける(33で止まる時点もある) | 終了値33(`config-changed`)で止まる |
+| 設定ファイル・照合の後 | 終了値0・31・32のどれか | 旧版と同じ終了値。stderrが1行多い時点と、`CHANGE=` の行のプロセス番号が違う時点がある |
+| 上の4つの作業用のファイル・照合の後 | 終了値0・31・32のどれか | 終了値33で止まる |
+
+- `/proc/self/mem` では、旧版が33で止まり、Rustが続けた形は無かった(264組)。逆の形があるのは、下の2つ目と3つ目である。
+- 旧版では、bashがファイルを開いた後に `sha256sum` へ入れ替わる。`sha256sum` が読むと空で、bash自身が読むと入出力の誤りになることを確かめた。Rustは自分で開いて読むので、誤りになる。
+- 空と読める理由は、入れ替わる前のメモリがもう無いためと推測している。
+- 比較器は、群「O 特別なファイル(比較の前提の外)」の14件で、Rustが33で終わることを確かめる。群「O 読めない作業ファイル」の2件は、決まった違いだけを許して旧版と比べる。
+
+**2つ目: `config-before-<n>`・`config-after-<n>` の差し替え**
+
+- 形: 設定ファイルの歩きの前後の記録が、`/dev/null`・`/dev/stdin`・存在しない先などへのリンクに替わる。
+- 違い: 旧版は差し替わった物を読んで33で止まる。Rustは0か31で終わる。
+- 理由: Rustはこの2つをメモリに持つ(2026-11-12 00:35の決定)。だから差し替えの影響を受けず、差し替えが無いときと同じ結果になる。
+- 件数: 差し替えた649組・2,656の比べのうち、72。
+
+**3つ目: 作業用のファイルが `/dev/stdin` か `/proc/self/fd/0` へのリンクに替わる**
+
+- 違い: 標準入力が `/dev/null` のとき、`config-keys.z` と `context-0-head` で、旧版は20秒の上限まで終わらなかった。Rustは0・31・32・33のどれかで終わる。標準入力に中身のあるパイプでも、`config-keys.z` で旧版は15秒の上限まで終わらず(8回)、Rustは0か31で終わった。
+- 旧版が終わらない理由は、自分が読むパイプへ書き戻すためと推測している(未確認)。
+- 同じ時点で `/dev/null` へのリンクに替えた旧版と比べると、Rustが0か31で旧版が違う終了値になる形は、2つ目のほかに無かった。`include.path` と `includeIf` のあるリポジトリの360の比べでも、違いは0だった。
+- パイプのとき、「同じ中身のふつうのファイル」へのリンクに替えた旧版は33で止まる(24の比べ)。Rustも、ふつうのファイルなら33で止まる。パイプのときにRustが続ける理由は、パイプの大きさが0と見え、空と判断するためと推測している(未確認)。
+
+作業用のファイル全部の測定(649組・2,656の比べ)で、Rustが0か31で終わった1,800の比べは、終了値と、`RESULT=`・`REASON=`・`CHANGE=` の種類が、差し替えが無い旧版か、`/dev/null` へのリンクに替えた旧版と同じだった。リポジトリの変化を、Rustだけが見落とした形は無かった。測り方と、その限りは [testing.md](testing.md#作業用のファイルの差し替えの測定s3i-c2手元だけ)にある。
+
+- 作業用のファイルが途中で壊れるか差し替わったときにだけ出る、stderrの文だけの違いは認める(2026-12-28の全体の管理担当の決定)。条件は、終了値・`RESULT=`・`CHANGE=`・後に残る物が旧版と同じで、Rustが変化を見落とさないことである。
+  - 途中で無作為に壊した比べで見つけた、stderrの文だけではない違いと、その扱いの根拠は、[testing.md](testing.md#作業用のファイルの差し替えの測定s3i-c2手元だけ)の表にある。
+- 次の6つは、`take` か `config-check` に残っている差で、#580 で直す。`compare` は旧版と同じにした。
+  - 呼出元が環境変数 `LINENO` を渡していて、下のリポジトリがあるとき、`take` のgitに渡る `LINENO` の値が違う。
+  - 前景のgitが信号で終わったときに、bashがstderrへ出す知らせの行を、`take` と `config-check` のRustが出さない。実測は `take` だけで、`config-check` はコードからの推測である。
+  - 確認用の値を計算するファイルを開けないときの、stderrの文を、同じ2つのRustが出さない(コードからの推測)。
+  - `index.tmp` を消せないときの `rm` の文と、`untracked.z` を開けない・書けないときのbashと `sort` の文を、`take` のRustが出さない(コードからの推測)。
+  - 作業用のファイルが空かを、旧版はリンクの先で、Rustはリンクそのもので見る。衝突の残るリポジトリの `take` で `unmerged.z` を空のファイルへのリンクに替えると、旧版は20、Rustは30で止まる(実測)。`config-check` は測っていない。
+  - `6-contexts.txt` の最後の行を書けないとき、`take` はどちらも20で止まるが、文とgitの回数が違う(実測)。`stat` の失敗の文もRustが出さない(コードからの推測)。
+- 両方の版に前からある穴が1つある。照合が済んだ後に、`include` で読まれる設定ファイルの中身が変わっても、旧版もRustも知らせない(`compare` の前に変わっていれば、どちらも33で止まる)。#579では直さず、#580 で扱いを決める。
+
+#### 未確認の条件(S3I-C2)
+
+- `include` のあるリポジトリで、`config-keys.z` のほかの作業用のファイルを差し替えた形。
+- CIでの比較。Linuxは手元の基準の容器で流した。
+- Apple版のgitが追加で読むsystem設定の照合([S3I-Cの未確認の条件](#未確認の条件s3i-c)と同じ)。
+
+```text
+照合が同じ ─ 取り直し(git)─ 5つの要素とhooks・設定の比較 ─ --run-rc が0 ─────── normal(0)
+                │ 失敗                                    └ 0以外 ┬ 変化あり ─ takeover(31)
+                └ retake-failed(33)                               └ 変化なし ─ fallback(32)
+```
+
+APIは [native/README.md](../native/README.md#implement-guardのcompareの取り直しと判定s3i-c2)、比較の手順と件数は [testing.md](testing.md#s3i-cの比較)に記す。
 
 ### diff-snapshotの全モード(S3D)
 

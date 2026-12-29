@@ -50,15 +50,15 @@
   },
   "H 信号": {
    "cases": 48,
-   "reads": 264,
+   "reads": 432,
    "skipped": {
     "compare": 0,
     "config-check": 0
    }
   },
   "H 出力の故障": {
-   "cases": 60,
-   "reads": 120,
+   "cases": 100,
+   "reads": 200,
    "skipped": {
     "compare": 8,
     "config-check": 8
@@ -81,8 +81,8 @@
    }
   },
   "I 予算": {
-   "cases": 5,
-   "reads": 88,
+   "cases": 9,
+   "reads": 152,
    "skipped": {
     "compare": 0,
     "config-check": 0
@@ -91,6 +91,86 @@
   "K 計画だけが変わる": {
    "cases": 7,
    "reads": 28,
+   "skipped": {
+    "compare": 0,
+    "config-check": 0
+   }
+  },
+  "L 判定": {
+   "cases": 4,
+   "reads": 72,
+   "skipped": {
+    "compare": 0,
+    "config-check": 0
+   }
+  },
+  "L 起動するもの": {
+   "cases": 2,
+   "reads": 0,
+   "skipped": {
+    "compare": 0,
+    "config-check": 0
+   }
+  },
+  "M 変化": {
+   "cases": 118,
+   "reads": 236,
+   "skipped": {
+    "compare": 0,
+    "config-check": 0
+   }
+  },
+  "N 記録": {
+   "cases": 105,
+   "reads": 210,
+   "skipped": {
+    "compare": 0,
+    "config-check": 0
+   }
+  },
+  "O 予算": {
+   "cases": 4,
+   "reads": 80,
+   "skipped": {
+    "compare": 0,
+    "config-check": 0
+   }
+  },
+  "O 信号で終わる git": {
+   "cases": 75,
+   "reads": 150,
+   "skipped": {
+    "compare": 0,
+    "config-check": 0
+   }
+  },
+  "O 取り直しの失敗": {
+   "cases": 26,
+   "reads": 74,
+   "skipped": {
+    "compare": 0,
+    "config-check": 0
+   }
+  },
+  "O 特別なファイル(比較の前提の外)": {
+   "cases": 14,
+   "reads": 0,
+   "skipped": {
+    "compare": 0,
+    "config-check": 0
+   }
+  },
+  "O 読めない作業ファイル": {
+   "cases": 24,
+   "reads": 50,
+   "skipped": {
+    "compare": 0,
+    "config-check": 0
+   }
+  },
+  "P 名前と表示": {
+   "cases": 34,
+   "reads": 68,
    "skipped": {
     "compare": 0,
     "config-check": 0
@@ -127,8 +207,8 @@
    "labels_sha256": "5f3d2f61e5179e553076834435761cc8ed340cfd00a2a6d8ce52a3bb0ac1c4cc"
   },
   "H 出力の故障": {
-   "count": 60,
-   "labels_sha256": "1c62b8093fe40695642d1d96eebf0691d56de2961b2d6e2515601a43c611867b"
+   "count": 100,
+   "labels_sha256": "cf4b794dfd4951bc65cc278094e018aa7a46545bbe259cf75c58a02eaa858e35"
   },
   "H 子の環境": {
    "count": 13,
@@ -139,12 +219,52 @@
    "labels_sha256": "13e2ae10f027e325bb578d5c20948895dcd1fc2dd5d2176874b87cc1beb84bac"
   },
   "I 予算": {
-   "count": 5,
-   "labels_sha256": "353d071902f133dc5a259618e66b48b9b250a3f1528be8a5d59bdc13f7168123"
+   "count": 9,
+   "labels_sha256": "c6c27f1c573de43c5bca65d630fbb62d1fef77bac886f9563111bb242be23725"
   },
   "K 計画だけが変わる": {
    "count": 7,
    "labels_sha256": "9a2b21d57f100a68221b447ea03f597dab6387258a3f38f2d797370ad34f4333"
+  },
+  "L 判定": {
+   "count": 4,
+   "labels_sha256": "aa35b023a06aab1acebbd71c51d87355dceab620e4c26b4ca49eca896ea0f9cf"
+  },
+  "L 起動するもの": {
+   "count": 2,
+   "labels_sha256": "8390d53bcdcfa32ab9a6facd3d22de47c3bb361726ef301a50697b2a4716083e"
+  },
+  "M 変化": {
+   "count": 118,
+   "labels_sha256": "0018a32a24b19775689071ad0e8d9e4f3b11bf68740fdfc1d2f1ab57416da11e"
+  },
+  "N 記録": {
+   "count": 105,
+   "labels_sha256": "ce4153f3b13f8493d759acc577bf8d3f0354f71ec70b69a3eada1410e80eeb8b"
+  },
+  "O 予算": {
+   "count": 4,
+   "labels_sha256": "337461b571ee3d2980d598a092995e417ffb75eed7b22e9b4955c93eeffee46b"
+  },
+  "O 信号で終わる git": {
+   "count": 75,
+   "labels_sha256": "ccc47c8709b8f6b272d72eb02d2a618ad4ba5a761fb3595e29daaa9a91a8fd21"
+  },
+  "O 取り直しの失敗": {
+   "count": 26,
+   "labels_sha256": "1565022f55631448988b47827ba3dc6c81a39f00440f86be8451519ca509cea6"
+  },
+  "O 特別なファイル(比較の前提の外)": {
+   "count": 14,
+   "labels_sha256": "c5444331d1b04573cfe3e64aad591562e714972747f6f899430612ac42053f6b"
+  },
+  "O 読めない作業ファイル": {
+   "count": 24,
+   "labels_sha256": "49332af5d02eb1cafd3b2fa4e7010fab9cf93c5ffb59c7dedbec15803b069f5e"
+  },
+  "P 名前と表示": {
+   "count": 34,
+   "labels_sha256": "20ec2f7f6bc12882a344b1e4bf5342f8efc6e44d560864b8e43d48ec80765763"
   }
  }
 }

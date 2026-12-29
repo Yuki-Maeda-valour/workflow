@@ -158,7 +158,7 @@ fn open(path: &[u8]) -> std::io::Result<fs::File> {
 }
 
 /// `cmp -s a b` の結果。
-enum Compared {
+pub enum Compared {
     Same,
     Differ,
     /// 開けないか読めない(cmp が文を出して終了値 2)。パスと番号。
@@ -166,7 +166,7 @@ enum Compared {
 }
 
 /// `cmp -s a b`。違いを見つけた所で止める。`faults` は差し込み点の番号(a・b の最初の read)。
-fn same_bytes(a_path: &[u8], b_path: &[u8], faults: [Option<i32>; 2]) -> Compared {
+pub fn same_bytes(a_path: &[u8], b_path: &[u8], faults: [Option<i32>; 2]) -> Compared {
     let errno_of = |error: std::io::Error| error.raw_os_error().unwrap_or(os::errno::EIO);
     let a = match open(a_path) {
         Ok(file) => file,

@@ -14,6 +14,7 @@
 use super::childenv;
 use super::paths;
 use super::shell::{SCRIPT_NAME, Shell};
+use super::sites;
 use super::vars::Vars;
 use dev_workflow_platform::implement_guard as os;
 use std::collections::BTreeMap;
@@ -84,6 +85,8 @@ pub struct Launch {
     /// git(か env)を実際に起動する旧版の行(`capture_path` の :503 など。0 なら `line`)。`LINENO` と、
     /// 子が出す文(`command not found` など)の行。
     pub fork_line: u32,
+    /// 前景の子が信号で終わったとき、bash が知らせの行を出す起動(行と、命令の字面)。出ない起動は `None`。
+    pub notice: Option<sites::Notice>,
 }
 
 impl Launch {
@@ -100,8 +103,18 @@ impl Launch {
             extra: Vec::new(),
             restore_line: 0,
             fork_line: 0,
+            notice: None,
         }
     }
+}
+
+/// 信号で終わった前景の子。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Killed {
+    pub pid: i32,
+    pub signal: i32,
+    /// core を残したか(終わり方の状態の印)。
+    pub core: bool,
 }
 
 /// 起動の結果。
@@ -113,6 +126,8 @@ pub struct Done {
     pub stdout: Vec<u8>,
     /// 裏のサブシェルの pid(`$!`)。
     pub pid: Option<i32>,
+    /// 前景の子が信号で終わったときの番号など(知らせの行に使う。`Shell::job_notice`)。
+    pub killed: Option<Killed>,
     /// `fork` の失敗の errno(bash は文を出して 254 で終わる。`Take::launch` が扱う)。
     pub fork_failed: Option<i32>,
 }
@@ -814,6 +829,7 @@ pub fn run(
             status: 0,
             stdout: Vec::new(),
             pid: Some(pid),
+            killed: None,
             fork_failed: None,
         };
     }
@@ -830,7 +846,7 @@ pub fn run(
             }
         }
     }
-    let status = wait_foreground(pid);
+    let (status, killed) = wait_foreground(pid);
     if launch.restore_line != 0 && !launch.temp.is_empty() && !subshell {
         vars.remake_at(launch.restore_line);
     }
@@ -838,6 +854,7 @@ pub fn run(
         status,
         stdout,
         pid: None,
+        killed,
         fork_failed: None,
     }
 }
@@ -915,14 +932,19 @@ fn libc_wronly_creat_trunc() -> i32 {
     os::open_flags_write_truncate()
 }
 
-/// 前景の待ち(罠の信号の `EINTR` では待ち直し、子が終わってから戻る)。
-pub fn wait_foreground(pid: i32) -> i32 {
+/// 前景の待ち(罠の信号の `EINTR` では待ち直し、子が終わってから戻る)。bash の `$?` と、信号で終わったときの
+/// 終わり方を返す(core の印が要るので、`implement_agent` の OS の操作を使う)。
+fn wait_foreground(pid: i32) -> (i32, Option<Killed>) {
+    use dev_workflow_platform::implement_agent::{ChildStatus, wait_once};
     loop {
-        match os::wait_child(pid) {
-            Ok(status) => return status.code(),
+        match wait_once(pid) {
+            Ok(ChildStatus::Exited(code)) => return (code, None),
+            Ok(ChildStatus::Signaled(signal, core)) => {
+                return (128 + signal, Some(Killed { pid, signal, core }));
+            }
             Err(error) if error.raw_os_error() == Some(os::errno::EINTR) => continue,
             // 回収できない子(`ECHILD`)は、bash と同じく終了値 127。
-            Err(_) => return 127,
+            Err(_) => return (127, None),
         }
     }
 }

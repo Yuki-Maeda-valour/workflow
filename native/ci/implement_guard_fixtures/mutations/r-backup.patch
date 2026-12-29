@@ -1,0 +1,11 @@
+--- a/native/crates/cli/src/commands/implement_guard/compare.rs
++++ b/native/crates/cli/src/commands/implement_guard/compare.rs
+@@ -337,7 +337,7 @@
+     fn add_base(&mut self, rel: &[u8], held: &Row) -> Flow<()> {
+         let backup = self.state_file(&[b"files/", rel].concat());
+         let ok = self.verify_backup(&backup, held)?;
+-        self.push_base(&backup, ok);
++        self.push_base(&backup, ok || !backup.is_empty());
+         Ok(())
+     }
+ 

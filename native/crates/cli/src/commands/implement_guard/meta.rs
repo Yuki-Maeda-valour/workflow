@@ -4,6 +4,7 @@ use super::paths;
 use super::shell::{Flow, Shell};
 use super::sites::{self, Site};
 use super::state::{fail_internal, fail_usage, file_sha256};
+use super::take::fault;
 use super::text::{cunquote_all, cunquote_errexit, path_field};
 use dev_workflow_platform::implement_guard as os;
 use std::ffi::OsStr;
@@ -11,6 +12,14 @@ use std::fs;
 use std::io::Read;
 use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
+
+/// 読み取りの結果(行に分ける前)。
+pub enum Data {
+    /// 読めた所までのバイト列と、途中の読み取りの誤り。
+    Read(Vec<u8>, Option<i32>),
+    /// 開けなかった(番号)。
+    Open(i32),
+}
 
 /// 読み取りの結果。
 pub enum Lines {
@@ -31,12 +40,34 @@ pub fn read_fault(shell: &mut Shell, kind: &str, path: &[u8]) -> Option<i32> {
 /// ファイルを、bash の `while read` が本体を回す行に分ける(改行で終わらない最後の行は読まない)。
 /// `fail` は差し込み点の番号(開けた後の最初の read が失敗したことにする)。
 pub fn read_lines(path: &[u8], fail: Option<i32>) -> Lines {
+    match read_data(path, fail) {
+        Data::Open(errno) => Lines::Open(errno),
+        Data::Read(data, failure) => Lines::Read(split_lines(&data), failure),
+    }
+}
+
+/// `while read` が本体を回す行(NUL は落とし、改行で終わらない最後の行は読まない)。
+pub fn split_lines(data: &[u8]) -> Vec<Vec<u8>> {
+    let mut lines = Vec::new();
+    let mut current = Vec::new();
+    for &byte in data {
+        match byte {
+            0 => {}
+            b'\n' => lines.push(std::mem::take(&mut current)),
+            other => current.push(other),
+        }
+    }
+    lines
+}
+
+/// ファイルを、読めた所まで読む(`fail` は `read_lines` と同じ)。
+pub fn read_data(path: &[u8], fail: Option<i32>) -> Data {
     let mut file = match fs::File::open(Path::new(OsStr::from_bytes(path))) {
         Ok(file) => file,
-        Err(error) => return Lines::Open(error.raw_os_error().unwrap_or(os::errno::EIO)),
+        Err(error) => return Data::Open(error.raw_os_error().unwrap_or(os::errno::EIO)),
     };
     if let Some(errno) = fail {
-        return Lines::Read(Vec::new(), Some(errno));
+        return Data::Read(Vec::new(), Some(errno));
     }
     let mut data = Vec::new();
     let mut buffer = vec![0u8; 65536];
@@ -52,16 +83,7 @@ pub fn read_lines(path: &[u8], fail: Option<i32>) -> Lines {
             }
         }
     }
-    let mut lines = Vec::new();
-    let mut current = Vec::new();
-    for byte in data {
-        match byte {
-            0 => {}
-            b'\n' => lines.push(std::mem::take(&mut current)),
-            other => current.push(other),
-        }
-    }
-    Lines::Read(lines, failure)
+    Data::Read(data, failure)
 }
 
 /// 最初の行(`read -r … <file`。改行で終わらなければ `read` は失敗する)。開けなければ `Err`。
@@ -83,7 +105,7 @@ pub fn first_line(shell: &mut Shell, path: &[u8], line: u32) -> Result<Option<Ve
 }
 
 /// bash の `read` の読み取りの誤りの文(fd はリダイレクトの 0)。
-fn read_error(shell: &mut Shell, line: u32, errno: i32) {
+pub fn read_error(shell: &mut Shell, line: u32, errno: i32) {
     let mut text = b"read error: 0: ".to_vec();
     text.extend_from_slice(super::strerror(errno).as_bytes());
     shell.redirect_error_text(line, b"read", &text);
@@ -152,6 +174,10 @@ pub struct Meta {
     pub hooks_path: Vec<u8>,
     pub config_path: Vec<u8>,
     pub config_worktree_path: Vec<u8>,
+    /// `head`・`index-tree`・`branch`(引用を戻さない字面)。
+    pub head: Vec<u8>,
+    pub index_tree: Vec<u8>,
+    pub branch: Vec<u8>,
     pub selected: Vec<u8>,
     pub real: Vec<u8>,
     pub kind: Vec<u8>,
@@ -228,6 +254,18 @@ pub fn load_meta(shell: &mut Shell, state: &[u8], cwd_arg: &[u8]) -> Flow<Meta> 
             b"hooks-path" => Some(&mut meta.hooks_path),
             b"config-path" => Some(&mut meta.config_path),
             b"config-worktree-path" => Some(&mut meta.config_worktree_path),
+            b"head" => {
+                meta.head = val;
+                continue;
+            }
+            b"index-tree" => {
+                meta.index_tree = val;
+                continue;
+            }
+            b"branch" => {
+                meta.branch = val;
+                continue;
+            }
             _ => None,
         };
         if let Some(slot) = slot {
@@ -328,15 +366,21 @@ pub fn verify_taskmd_body(shell: &mut Shell, state: &[u8], real: &[u8]) -> Flow<
     if paths::is_link(&taskmd_body) || !paths::is_file(&taskmd_body) {
         return Ok(body);
     }
-    let mode = paths::mode_text(&taskmd_body);
+    let mode = match fault(shell, "fail:stat:body") {
+        Some(_) => None,
+        None => paths::mode_text(&taskmd_body).ok(),
+    };
     shell.tool_point("stat-mode-body")?;
-    let Ok(mode) = mode else {
+    let Some(mode) = mode else {
         return Ok(body);
     };
     if mode != body.mode {
         return Ok(body);
     }
-    let digest = file_sha256(&taskmd_body);
+    let digest = match fault(shell, "fail:sha256:body") {
+        Some(_) => None,
+        None => file_sha256(&taskmd_body),
+    };
     shell.tool_point("sha256-body")?;
     let Some(digest) = digest else {
         return Ok(body);
