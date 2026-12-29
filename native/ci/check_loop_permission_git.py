@@ -15,7 +15,6 @@
 - 最後の行が `R4P-2: 合格` で終了 0 なら合格。
 """
 import argparse
-import ast
 import collections
 import concurrent.futures
 import copy
@@ -39,7 +38,6 @@ import git_random  # noqa: E402
 import git_world  # noqa: E402
 
 Mismatch, CATEGORIES, ENV = base.Mismatch, base.CATEGORIES, base.ENV
-LEGACY_SHA256 = 'ed438f38f4dbca20f420432c4ea097a38aa8561feac22cff4fb7e59a7c6ac9bb'
 SOURCES = base.ROOT / 'native/crates/cli/src/commands/loop_permission'
 GROUPS = ('G1', 'G2', 'G3', 'G4', 'G5', 'G6', 'G7', 'G8')
 SEED = 602
@@ -151,7 +149,7 @@ def compare(tally, group, cases, old, new):
     for case, one, two in zip(cases, old, new):
         tally.check(group, case, one, two, count_as='cased' if is_cased(case) else None)
         if one['started'] != two['started']:
-            tally.add(CATEGORIES[4], {**case, 'id': case['id'] + '(起動した git)'}, *started_difference(one['started'], two['started']))
+            tally.add(CATEGORIES[-1], {**case, 'id': case['id'] + '(起動した git)'}, *started_difference(one['started'], two['started']))
 
 
 def table_group(tally, batches, world, group, cases):
@@ -317,7 +315,7 @@ def single_group(tally, world, legacy, chosen):
             raise Mismatch(f'{case["id"]}: 旧版が信号で終わらない: {old}')
         tally.verdicts['G8']['interrupt'] += 1
         if new['left'] or any(old[name] != new[name] for name in ('exit', 'stdout', 'record', 'last')):
-            tally.add(CATEGORIES[4], case, old, new)
+            tally.add(CATEGORIES[-1], case, old, new)
 
 
 def plain(case):
@@ -339,28 +337,8 @@ def held_text(source, legacy):
         raise Mismatch('環境の照合の固定の本文が、旧版と違う')
 
 
-def raise_sites(source):
-    """R4P-2 が受け持つ関数の `raise` の文の行。"""
-    out = set()
-    names = ('environment_command', 'check_script_places')
-    for top in ast.parse(source).body:
-        if isinstance(top, ast.FunctionDef) and (top.name in names or top.name.startswith(('git_', 'check_git', '_check_git', 'check_gh', 'review_'))):
-            out |= {node.lineno for node in ast.walk(top) if isinstance(node, ast.Raise)}
-    return out
-
-
 def check_raises(reached, source):
-    lines = source.split('\n')
-    known = set()
-    for text in UNREACHABLE:
-        found = [number for number, line in enumerate(lines, 1) if line.strip() == text]
-        if len(found) != 1:
-            raise Mismatch(f'届かない行の字面が、旧版にちょうど 1 か所に無い: {text}')
-        known.add(found[0])
-    missed = raise_sites(source) - reached
-    if missed != known:
-        raise Mismatch('拒否の行の網羅が違う: ' + '・'.join(f'{number}: {lines[number - 1].strip()[:90]}' for number in sorted(missed ^ known)))
-    return len(raise_sites(source)) - len(known)
+    return base.check_raises(reached, source, UNREACHABLE, git=True)
 
 
 # ---------------------------------------------------------------- 流す
@@ -418,14 +396,13 @@ SKIP = ('/logs', '/launch', '/hook-home', '/hook-copy')
 def main(argv=None):
     args = settings(argv)
     base.python_requirements()
-    base.LEGACY, base.LEGACY_SHA256 = args.legacy.resolve(), LEGACY_SHA256
-    base.legacy_requirements(base.LEGACY)
+    base.use_legacy(args.legacy)
     source = legacy_source(base.LEGACY)
     legacy = base.load_module(base.LEGACY, 'r4p2_legacy')
     simulated = args.as_darwin and not base.IS_MAC
     base.IS_MAC = base.IS_MAC or args.as_darwin
     system = 'Mac' if base.IS_MAC else 'Linux'
-    base.FIXTURE, base.DRIVER = base.fixture_path(args.fixture), FIXTURES / 'git_driver.py'
+    base.FIXTURE = base.fixture_path(args.fixture)
     started = time.monotonic()
     partial, fixed = args.groups is not None, args.seed is None and args.groups is None
     base.DEADLINE = started + INNER_TIMEOUT if fixed else None

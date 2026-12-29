@@ -1124,12 +1124,12 @@ python3 -B native/ci/build.py r4p-universal --platform macos-arm64
 | `check_loop_permission.py` | 比較器。組A〜Eを、旧版とRustで流して比べます |
 | `test_loop_permission_native.py` | 比較器自身の検査(28件) |
 | `loop_permission_mutations.py` | 変異(ソースをわざと壊し、比較器が気づくかを見る検査)。CIでは流しません |
-| `loop_permission_fixtures/driver.py` | 旧版を動かす側。1つのプロセスの中で、旧版の`main`を件ごとに呼びます |
+| `loop_permission_fixtures/driver.py` | 旧版を動かす側(R4P-1・R4P-2で共通)。1つのプロセスの中で、旧版の`main`を件ごとに呼びます |
 | `loop_permission_fixtures/world.py`・`fixed_cases.py`・`random_cases.py` | 使い捨ての場面・手で選んだ場面・決まった種から作る場面 |
 | `check_loop_permission_git.py` | R4P-2(#602)の比較器。組G1〜G8を、旧版とRustで流して比べます |
 | `test_loop_permission_git_native.py` | R4P-2の比較器自身の検査(12件) |
 | `loop_permission_git_mutations.py` | R4P-2の変異。CIでは流しません |
-| `loop_permission_git_fixtures/` | R4P-2の場面(使い捨てのGitのリポジトリ・偽の`git`)と、旧版を動かす側 |
+| `loop_permission_git_fixtures/` | R4P-2の場面(使い捨てのGitのリポジトリ・偽の`git`) |
 | `loop_permission_fixtures/gen_char_tables.py` | `char_tables.rs`(`sed`の区切りの文字の判定に使う表)の生成と照らし合わせ |
 
 - `quality()`は、`cargo test --locked -p dev-workflow-cli --example loop_permission_contract`を、取り込んだ部品の単体検査(`environment_guard::`・`host_check::`・`publish_guard::`)を外して実行します。その後に`gen_char_tables.py --check`を流します。

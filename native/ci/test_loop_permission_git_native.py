@@ -14,7 +14,7 @@ subject = None
 def reply(behavior, *, started=(), **change):
     record = json.dumps({'decision': behavior, 'reason': 'x', 'kind': 'other'}).encode().hex()
     out = subject.base.response(behavior, 'x' if behavior == 'deny' else None).hex()
-    return {'exit': 0, 'stdout': out, 'stderr': '', 'record': record, 'boundary': None, 'started': list(started), **change}
+    return {'exit': 0, 'stdout': out, 'stderr': '', 'record': record, 'started': list(started), **change}
 
 
 class ComparatorTest(unittest.TestCase):
@@ -42,12 +42,12 @@ class ComparatorTest(unittest.TestCase):
         self.assertEqual(self.compared(reply('deny'), reply('allow')), {kinds[0]})
         self.assertEqual(self.compared(reply('deny', crash='ValueError'), reply('allow')), {kinds[1]})
         self.assertEqual(self.compared(reply('allow'), reply('deny')), {kinds[2]})
-        self.assertEqual(self.compared(reply('deny'), reply('deny', stderr='00')), {kinds[4]})
+        self.assertEqual(self.compared(reply('deny'), reply('deny', stderr='00')), {kinds[-1]})
 
     def test_a_difference_in_started_tools_is_found(self):
         row = {'argv': ['61'], 'env': [['41', '31']], 'cwd': '/', 'stdin': [True, '0o20000']}
         for change in ([], [row, row], [{**row, 'argv': ['62']}], [{**row, 'env': [['41', '32']]}], [{**row, 'cwd': '/x'}], [{**row, 'stdin': [False, '0o20000']}]):
-            self.assertEqual(self.compared(reply('allow', started=[row]), reply('allow', started=change)), {subject.CATEGORIES[4]}, change)
+            self.assertEqual(self.compared(reply('allow', started=[row]), reply('allow', started=change)), {subject.CATEGORIES[-1]}, change)
         old, new = subject.started_difference([row], [{**row, 'env': [['41', '32']]}])
         self.assertEqual((old, new), ({'0-env': ['A=1']}, {'0-env': ['A=2']}))
 
@@ -64,7 +64,7 @@ class ComparatorTest(unittest.TestCase):
         self.assertIn(['GIT_NO_LAZY_FETCH'.encode().hex(), b'1'.hex()], old[0]['started'][0]['env'])
         tally = subject.base.Tally()
         subject.compare(tally, 'T', cases, old, new)
-        self.assertEqual(len([item for item in tally.found[subject.CATEGORIES[4]] if '起動した git' in item[0]['id']]), 1)
+        self.assertEqual(len([item for item in tally.found[subject.CATEGORIES[-1]] if '起動した git' in item[0]['id']]), 1)
 
     def test_the_fake_tool_follows_the_plan(self):
         log = self.world.base / 'fake-check'
@@ -79,7 +79,8 @@ class ComparatorTest(unittest.TestCase):
 
     def test_unreached_lines_are_reported(self):
         source = 'def check_git(x):\n    if x:\n        raise other("a")\n    raise other("b")\n\n\ndef elsewhere():\n    raise other("c")\n'
-        self.assertEqual(subject.raise_sites(source), {3, 4})
+        self.assertEqual(subject.base.raise_sites(source, git=True), {3, 4})
+        self.assertEqual(subject.base.raise_sites(source), {8})
         kept, subject.UNREACHABLE = subject.UNREACHABLE, {}
         self.addCleanup(setattr, subject, 'UNREACHABLE', kept)
         self.assertEqual(subject.check_raises({3, 4}, source), 2)

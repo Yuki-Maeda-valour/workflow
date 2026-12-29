@@ -1,15 +1,17 @@
 #!/usr/bin/env python3
 """R4P-1(#601)専用の比較器。旧版 loop-permission.py の判定・応答・記録を、Rust の検査専用の入口と比べる。
+`git`・`gh`・環境の照合の細かい場面は、R4P-2 の `check_loop_permission_git.py` が受け持つ。
 
   <本家 CPython 3.10.11> -B native/ci/check_loop_permission.py --fixture <loop_permission_contract の絶対パス>
   <…> --fixture <…> --seed <数>          # 組 C を別の種で流す(ほかの組は流さない)。最後の行は `R4P(別の種): 不一致 0`
   <…> --fixture <…> --groups B,E [--count <数>]   # 一部だけを流す(合格に数えない。変異の確かめで使う)
   <…> --fixture <…> --as-darwin          # Mac の場面と件数を Linux で流す(模擬。終了 3)
+  <…> --fixture <…> --legacy <旧版のパス>  # 別の置き場の旧版と比べる(プラグインと旧版のテストを含む木の中の物)
   <…> --measure                          # リンクの連なりと入れ子の境目を測り直して、表の形で出す(手動)
 
-- 組: A 旧版のテストの `decide` の呼出し・B 手で選んだ場面・C 決まった種から作る場面・D 1 件ずつの起動・E 記録。
+- 組: A 旧版のテストの `decide` の呼出しと例・B 手で選んだ場面・C 決まった種から作る場面・D 1 件ずつの起動・E 記録。
 - 場面のコマンドの文字列は判定させるだけで、実行しない。場面は使い捨てのフォルダで流し、本物の無人ループの記録・状態・設定に
-  触らない。境界(`git`・`gh`・環境の照合)に届いた件は、旧版の側もそこで止める。
+  触らない。判定が起動する `git` は、旧版と Rust のどちらも本当に動く。通信しない。
 - 「旧版が deny・Rust が allow」「旧版が落ちて Rust が allow」「旧版が allow・Rust が deny」を別々に数える。どれか 1 件でもあれば
   不合格で、前の 2 つはほかの差より先に出す。
 - 旧版が応答を出さずに落ちる入力は、Rust の決まった `deny` の応答・終了 0・空の標準エラー・記録なしと照らす。
@@ -48,11 +50,12 @@ import fixed_cases  # noqa: E402
 import random_cases  # noqa: E402
 import world as scene  # noqa: E402
 
+LEGACY = ROOT / 'plugins/dev-workflow/skills/ship-task/scripts/loop-permission.py'
+LEGACY_SHA256 = 'ed438f38f4dbca20f420432c4ea097a38aa8561feac22cff4fb7e59a7c6ac9bb'
+# 旧版の木の中の、プラグインと旧版のテスト。`--legacy` を渡したら、その木の物に替える。
 PLUGIN = ROOT / 'plugins/dev-workflow'
-LEGACY = PLUGIN / 'skills/ship-task/scripts/loop-permission.py'
-LEGACY_SHA256 = 'c5229e340fb97258c83b46bb049e2a7643efc5220a0b9295758ec35e9ba95622'
-GUARD = PLUGIN / 'skills/ship-task/scripts/environment-guard.py'
-OLD_TESTS = ROOT / 'scripts/test_loop_permission.py'
+OLD_TESTS = {'A': 'test_loop_permission.py', 'T': 'test_loop_permission_tree.py'}
+SHELL_TESTS = 'test_loop_permission_shell.py'
 DRIVER = FIXTURES / 'driver.py'
 LAUNCH = HERE / 'r4h_fixtures/launch.py'
 
@@ -70,7 +73,6 @@ NOTE = 'loop.sh の許可の仲介が拒否した。無人のイテレーショ�
 UNFINISHED = '判定を最後まで行えない'
 LOADER_DENY = '環境の保持値との照合に失敗'
 ENV = fixed_cases.ENV
-BOUNDARIES = ('git', 'gh', 'environment')
 # 旧版が標準入力を読む行(中止の信号の後の呼出しの履歴に出る)と、`/proc` で見られないときに、眠っている姿を続けて見る回数。
 READING_LINE = b'raw = sys.stdin.buffer.read()'
 STEADY = 10
@@ -78,15 +80,15 @@ SELF_CHECKS = 28
 
 # 固定した件数(旧版の結果の種類と、組の内訳)。Mac の値は Linux の模擬(`--as-darwin`)で数えた。
 EXPECTED = {
-    'A(Linux)': {'allow': 95, 'boundary': 138, 'deny': 172, 'tests': 65, 'rows': 405, 'excluded': 4, 'skipped': 0},
-    'B(Linux)': {'allow': 1234, 'boundary': 62, 'crash': 50, 'deny': 1964},
-    'C(Linux)': {'allow': 46132, 'boundary': 2919, 'deny': 70949},
-    'D(Linux)': {'allow': 243, 'boundary': 8, 'crash': 95, 'deny': 408, 'hidden': 10, 'interrupt': 3, 'panic': 3, 'protected-check': 72, '代表': 646, '境目': 76, '時刻': 17, '標準入出力': 22, '閉じた標準の fd': 14, '消えた作業フォルダ': 3, '中止の信号': 3, '--is-protected': 72, '異常終了': 3},
+    'A(Linux)': {'allow': 2181, 'deny': 1903, 'tests': 101, 'rows': 1738, 'excluded': 21, 'skipped': 0, 'examples': 2346},
+    'B(Linux)': {'allow': 1225, 'crash': 45, 'deny': 2140},
+    'C(Linux)': {'allow': 44288, 'deny': 75712},
+    'D(Linux)': {'allow': 239, 'crash': 62, 'deny': 459, 'hidden': 10, 'interrupt': 3, 'panic': 3, 'protected-check': 72, '代表': 650, '境目': 76, '中身の数': 2, '時刻': 17, '標準入出力': 22, '閉じた標準の fd': 14, '消えた作業フォルダ': 3, '中止の信号': 3, '--is-protected': 72, '異常終了': 3},
     'E(Linux)': {'allow': 43, 'deny': 47, 'single': 7, '書かれる': 48, '書かれない': 42, '1 件ずつ': 7},
-    'A(Mac)': {'allow': 94, 'boundary': 136, 'deny': 172, 'tests': 63, 'rows': 402, 'excluded': 3, 'skipped': 0},
-    'B(Mac)': {'allow': 1234, 'boundary': 62, 'crash': 50, 'deny': 1964},
-    'C(Mac)': {'allow': 4653, 'boundary': 271, 'deny': 7076},
-    'D(Mac)': {'allow': 117, 'bad-zone': 3, 'boundary': 3, 'crash': 57, 'deny': 46, 'hidden': 6, 'interrupt': 3, 'panic': 3, 'protected-check': 72, '代表': 120, '境目': 76, '時刻': 17, '標準入出力': 16, '閉じた標準の fd': 14, '消えた作業フォルダ': 3, '中止の信号': 3, '--is-protected': 72, '異常終了': 3},
+    'A(Mac)': {'allow': 2180, 'deny': 1901, 'tests': 99, 'rows': 1735, 'excluded': 20, 'skipped': 0, 'examples': 2346},
+    'B(Mac)': {'allow': 1225, 'crash': 45, 'deny': 2140},
+    'C(Mac)': {'allow': 4458, 'deny': 7542},
+    'D(Mac)': {'allow': 117, 'bad-zone': 3, 'crash': 27, 'deny': 80, 'hidden': 6, 'interrupt': 3, 'panic': 3, 'protected-check': 72, '代表': 119, '境目': 76, '中身の数': 2, '時刻': 17, '標準入出力': 16, '閉じた標準の fd': 14, '消えた作業フォルダ': 3, '中止の信号': 3, '--is-protected': 72, '異常終了': 3},
     'E(Mac)': {'allow': 42, 'deny': 46, 'single': 7, '書かれる': 46, '書かれない': 42, '1 件ずつ': 7},
 }
 
@@ -123,6 +125,14 @@ def legacy_requirements(path=None):
         raise RuntimeError('旧版 loop-permission.py の SHA-256 が固定した値と違う')
 
 
+def use_legacy(path):
+    """旧版の置き場を決める。プラグインと旧版のテストも、同じ木の物を使う。"""
+    global LEGACY, PLUGIN
+    path = path.resolve()
+    legacy_requirements(path)
+    LEGACY, PLUGIN = path, path.parents[3]
+
+
 def fixture_path(text):
     path = Path(text)
     if not path.is_absolute() or not path.is_file() or not os.access(path, os.X_OK):
@@ -157,9 +167,7 @@ def response(behavior, message=None):
 
 
 def verdict(reply):
-    """`boundary`・`crash`・`allow`・`deny`・`broken`。応答の形は全バイトで比べるので、ここでは種類だけを読む。"""
-    if reply.get('boundary') is not None:
-        return 'boundary'
+    """`crash`・`allow`・`deny`・`broken`。応答の形は全バイトで比べるので、ここでは種類だけを読む。"""
     if reply.get('crash'):
         return 'crash'
     try:
@@ -170,16 +178,13 @@ def verdict(reply):
 
 
 def expected_reply(old):
-    """旧版の結果から、Rust が返すはずの結果を作る。境界と、応答の前に落ちる入力だけを読み替える。"""
-    kind = verdict(old)
-    if kind == 'boundary':
-        return {'exit': 99, 'stdout': '', 'stderr': f'BOUNDARY [r4p-2] {old["boundary"]}\n'.encode().hex(), 'record': None, 'boundary': old['boundary']}
-    if kind == 'crash':
-        return {'exit': 0, 'stdout': response('deny', UNFINISHED).hex(), 'stderr': '', 'record': None, 'boundary': None}
-    return {name: old[name] for name in ('exit', 'stdout', 'stderr', 'record', 'boundary')}
+    """旧版の結果から、Rust が返すはずの結果を作る。応答の前に落ちる入力だけを読み替える。"""
+    if verdict(old) == 'crash':
+        return {'exit': 0, 'stdout': response('deny', UNFINISHED).hex(), 'stderr': '', 'record': None}
+    return {name: old[name] for name in ('exit', 'stdout', 'stderr', 'record')}
 
 
-CATEGORIES = ('旧版が deny・Rust が allow', '旧版が落ちて Rust が allow', '旧版が allow・Rust が deny', '境界の食い違い', 'そのほかの差')
+CATEGORIES = ('旧版が deny・Rust が allow', '旧版が落ちて Rust が allow', '旧版が allow・Rust が deny', 'そのほかの差')
 
 
 def category(old, new):
@@ -191,10 +196,8 @@ def category(old, new):
         return CATEGORIES[1]
     if before == 'allow' and after == 'deny':
         return CATEGORIES[2]
-    if (before == 'boundary') != (after == 'boundary') or old.get('boundary') != new.get('boundary'):
-        return CATEGORIES[3]
     wanted = expected_reply(old)
-    return None if all(new.get(name) == value for name, value in wanted.items()) else CATEGORIES[4]
+    return None if all(new.get(name) == value for name, value in wanted.items()) else CATEGORIES[-1]
 
 
 def readable(value):
@@ -211,15 +214,12 @@ class Tally:
     def __init__(self):
         self.found = {name: [] for name in CATEGORIES}
         self.verdicts = collections.defaultdict(collections.Counter)
-        self.boundaries = collections.Counter()
         self.lines = set()
         self.unrecorded = []
 
     def check(self, group, case, old, new, *, record_free=False, count_as=None):
         kind = verdict(old)
         self.verdicts[group][count_as or kind] += 1
-        if kind == 'boundary':
-            self.boundaries[old['boundary']] += 1
         self.lines |= set(old.get('lines', ()))
         name = category(old, new)
         if name:
@@ -340,33 +340,49 @@ def shuffled(batches, cases, old, new):
 
 # ---------------------------------------------------------------- 組 A
 
-def group_a(tally, world, native=None):
-    work = world.base / 'old-tests'
-    work.mkdir(exist_ok=True)
-    argv = [sys.executable, '-B', str(DRIVER), 'tests', str(LEGACY), str(OLD_TESTS), str(FIXTURE or ''), str(work), str(NOW), *(['--as-darwin'] if IS_MAC else [])]
-    env = {name: value for name, value in os.environ.items() if not name.startswith(('DEV_WORKFLOW_', 'LOOP_PERMISSION_', 'GIT_'))} | {'TMPDIR': str(work), 'LANG': 'C.UTF-8', 'TZ': 'UTC'}
-    result = run(argv, cwd=work, env=env)
-    if result.returncode:
-        raise Mismatch(f'旧版のテストを流せない: {result.stderr.decode(errors="replace")[-1500:]}')
-    data = json.loads(result.stdout)
-    if data['failures']:
-        raise Mismatch(f'旧版のテストが落ちた: {data["failures"][:3]}')
-    for item in data['rows']:
-        old, new = old_test_replies(item, native)
-        tally.check('A', {'id': f'{item["id"]} {item["test"]}', 'stdin': json.dumps(item['input'], ensure_ascii=False)}, old, new, record_free=True)
-        if verdict(old) != 'boundary' and new['record'] is None:
-            tally.unrecorded.append(item['id'])
-    return {'tests': data['tests'], 'rows': len(data['rows']), 'excluded': len(data['excluded']), 'skipped': data['skipped']}
+def group_a(tally, batches, world, native=None):
+    counts = collections.Counter()
+    env = {name: value for name, value in os.environ.items() if not name.startswith(('DEV_WORKFLOW_', 'LOOP_PERMISSION_', 'GIT_'))} | {'LANG': 'C.UTF-8', 'TZ': 'UTC'}
+    for mark, name in OLD_TESTS.items():
+        work = world.base / f'old-tests/{mark}'
+        work.mkdir(parents=True)
+        argv = [sys.executable, '-B', str(DRIVER), 'tests', str(LEGACY), str(old_test(name)), str(FIXTURE or ''), str(work), str(NOW), *(['--as-darwin'] if IS_MAC else [])]
+        result = run(argv, cwd=work, env={**env, 'TMPDIR': str(work)})
+        if result.returncode:
+            raise Mismatch(f'旧版のテストを流せない: {result.stderr.decode(errors="replace")[-1500:]}')
+        data = json.loads(result.stdout)
+        if data['failures']:
+            raise Mismatch(f'旧版のテストが落ちた: {data["failures"][:3]}')
+        for item in data['rows']:
+            old, new = old_test_replies(item, native)
+            tally.check('A', {'id': f'{mark}-{item["id"]} {item["test"]}', 'stdin': json.dumps(item['input'], ensure_ascii=False)}, old, new, record_free=True)
+            if new['record'] is None:
+                tally.unrecorded.append(item['id'])
+        counts.update(tests=data['tests'], rows=len(data['rows']), excluded=len(data['excluded']), skipped=data['skipped'])
+    cases = shell_cases(world)
+    for case, old, new in zip(cases, *batches(cases)):
+        tally.check('A', case, old, new)
+    return {**counts, 'examples': len(cases)}
+
+
+def old_test(name):
+    return LEGACY.parents[5] / 'scripts' / name
+
+
+def shell_cases(world):
+    """シェルの読み方のテストの例。判定だけを比べ、シェルでは実行しない(実行して比べるのは、そのテスト自身)。"""
+    module = load_module(old_test(SHELL_TESTS), 'loop_permission_shell_examples')
+    build = fixed_cases.Builder(world)
+    for index, text in enumerate([form.format(c=char) for form in module.FORMS for char in module.CHARS] + list(module.FIXED)):
+        build.bash(f'shell-{index}', text, allow=json.dumps(fixed_cases.ALL))
+    return [{**case, 'id': 'A' + case['id'][1:]} for case in build.cases]
 
 
 def old_test_replies(item, native=None):
     """旧版の戻り値から、応答と記録の形を作って比べる(記録の時刻は、渡した時刻)。"""
     behavior, kind, reason, subject = item['legacy']
-    if item['boundary']:
-        old = {'exit': 99, 'stdout': '', 'stderr': '', 'record': None, 'boundary': item['boundary']}
-    else:
-        entry = {'time': time.strftime('%Y-%m-%dT%H:%M:%S+0000', time.gmtime(NOW)), 'tool_name': item['input'].get('tool_name'), 'cwd': item['input'].get('cwd'), 'decision': behavior, 'kind': kind, 'reason': reason, 'subject': subject}
-        old = {'exit': 0, 'stdout': response(behavior, reason if behavior == 'deny' else None).hex(), 'stderr': '', 'record': (json.dumps(entry, ensure_ascii=False) + '\n').encode().hex(), 'boundary': None}
+    entry = {'time': time.strftime('%Y-%m-%dT%H:%M:%S+0000', time.gmtime(NOW)), 'tool_name': item['input'].get('tool_name'), 'cwd': item['input'].get('cwd'), 'decision': behavior, 'kind': kind, 'reason': reason, 'subject': subject}
+    old = {'exit': 0, 'stdout': response(behavior, reason if behavior == 'deny' else None).hex(), 'stderr': '', 'record': (json.dumps(entry, ensure_ascii=False) + '\n').encode().hex()}
     if native is not None:
         return old, native(old)
     reply = item['native']
@@ -381,46 +397,39 @@ def old_test_replies(item, native=None):
 
 # ---------------------------------------------------------------- 旧版の拒否の行
 
-# R4P-2 で移す関数の `raise` は、この単位では数えない。
-LATER_FUNCTIONS = ('check_git_words_as_paths', 'environment_command', 'task_branch_safe')
-LATER_PREFIXES = ('git_', 'check_git', '_check_git', 'check_gh', 'review_')
-# この単位の範囲で、`main` から届かない行。字面で探す(ちょうど 1 か所ずつ)。
+# `raise` の行は、2 本の比較器が重ならず、漏れもなく受け持つ。ここにある関数は R4P-2 の `check_loop_permission_git.py`、残りは
+# すべてこの比較器。
+GIT_FUNCTIONS = ('environment_command', 'check_script_places', 'check_patch_links')
+GIT_PREFIXES = ('git_', 'check_git', '_check_git', 'check_gh', 'review_')
+# この比較器の範囲で、場面が通さない行。字面で探す(ちょうど 1 か所ずつ)。
 UNREACHABLE = {
+    'raise other(f"中身の検査が上限({TREE_SECONDS:g} 秒)を超える")': '15 秒かかる場面は作らない。旧版のテストと Rust の単体検査(上限の値と、時間の判定の関数。関数を呼ぶ所は見ない)が見る',
     'raise other("HOME が無いので ~ を解けない")': '引用の外の ~ は tokenize が先に拒否するので、`tilde` は真にならない',
     'raise other(f"~ の形を解けない: {word[:100]}")': '同上',
 }
 
 
-def raise_sites(source):
-    """この単位の範囲の `raise` の行。R4P-2 の関数と、境界の地点より後ろの行を除く。"""
-    lines = source.split('\n')
-    out = set()
-    for top in ast.walk(ast.parse(source)):
-        if not isinstance(top, ast.FunctionDef) or top.name in LATER_FUNCTIONS or top.name.startswith(LATER_PREFIXES):
-            continue
-        later = set()
-        if top.name == 'check_cmds':
-            # `if name == "git":` の中は、境界の地点より後ろ。
-            for node in ast.walk(top):
-                if isinstance(node, ast.If) and lines[node.lineno - 1].strip() == 'if name == "git":':
-                    later = set(range(node.lineno, node.body[-1].end_lineno + 1))
-        out |= {node.lineno for node in ast.walk(top) if isinstance(node, ast.Raise) and node.lineno not in later}
-    return out
+def raise_sites(source, git=False):
+    """受け持つ `raise` の文の行。`git` が真なら R4P-2 の範囲。"""
+    tree = ast.parse(source)
+    lines = lambda node: {item.lineno for item in ast.walk(node) if isinstance(item, ast.Raise)}
+    of_git = set().union(*(lines(top) for top in tree.body if isinstance(top, ast.FunctionDef) and (top.name in GIT_FUNCTIONS or top.name.startswith(GIT_PREFIXES))))
+    return of_git if git else lines(tree) - of_git
 
 
-def check_raises(reached, source):
-    """拒否の行の全部を 1 回以上通す。届かない行は、理由つきの表とちょうど同じ。"""
+def check_raises(reached, source, unreachable=None, git=False):
+    """受け持つ拒否の行の全部を 1 回以上通す。届かない行は、理由つきの表とちょうど同じ。"""
     lines = source.split('\n')
-    wanted = raise_sites(source)
+    wanted = raise_sites(source, git)
     known = set()
-    for text in UNREACHABLE:
+    for text in UNREACHABLE if unreachable is None else unreachable:
         found = [number for number, line in enumerate(lines, 1) if line.strip() == text]
         if len(found) != 1:
             raise Mismatch(f'届かない行の字面が、旧版にちょうど 1 か所に無い: {text}')
         known.add(found[0])
     missed = wanted - reached
     if missed != known:
-        raise Mismatch('拒否の行の網羅が違う: ' + '・'.join(f'{number}: {lines[number - 1].strip()[:80]}' for number in sorted(missed ^ known)))
+        raise Mismatch('拒否の行の網羅が違う: ' + '・'.join(f'{number}: {lines[number - 1].strip()[:90]}' for number in sorted(missed ^ known)))
     return len(wanted) - len(known)
 
 
@@ -452,9 +461,8 @@ def group_c(tally, batches, world, seed, count, shuffle=True):
         if start == 0 and shuffle:
             moved = shuffled(batches, cases, old, new)
     seen = tally.verdicts['C']
-    judged = count - seen['boundary']
-    if seen['allow'] < judged * MINIMUM_ALLOW:
-        raise Mismatch(f'組 C の allow が {MINIMUM_ALLOW:.0%} に届かない: {seen["allow"]} / {judged}')
+    if seen['allow'] < count * MINIMUM_ALLOW:
+        raise Mismatch(f'組 C の allow が {MINIMUM_ALLOW:.0%} に届かない: {seen["allow"]} / {count}')
     if seen['crash']:
         raise Mismatch(f'組 C に、旧版が落ちる場面がある: {seen["crash"]} 件')
     return moved
@@ -512,7 +520,7 @@ class Launcher:
         started = int(time.time())
         result = run(command, cwd=self.world.start, env={'LANG': 'C.UTF-8'}, data=case['stdin'])
         moment, record = split_time(take_record(log))
-        return {'exit': result.returncode, 'stdout': result.stdout.hex(), 'stderr': result.stderr.hex(), 'record': record, 'boundary': None, 'time': moment, 'window': (started, int(time.time()) + 1)}
+        return {'exit': result.returncode, 'stdout': result.stdout.hex(), 'stderr': result.stderr.hex(), 'record': record, 'time': moment, 'window': (started, int(time.time()) + 1)}
 
 
 def section(case_id):
@@ -547,8 +555,6 @@ def representatives(cases, old):
     chosen = {}
     for case, reply in zip(cases, old):
         kind = outcome(reply)
-        if kind == 'boundary' and reply['boundary'] not in BOUNDARIES:
-            raise Mismatch(f'知らない境界: {reply["boundary"]}')
         name = section(case['id'])
         if IS_MAC:
             name = name.split('-')[0]
@@ -557,7 +563,7 @@ def representatives(cases, old):
 
 
 CRASHES = ('B-crash-name-high-allow', 'B-crash-cwd-low-allow', 'B-crash-subject-last-allow', 'B-crash-name-high-deny', 'B-crash-nested-list', 'B-crash-nested-map', 'B-crash-nested-allow', 'B-crash-allow-list-words-prefix-one', 'B-crash-allow-list-words-prefix-true', 'B-crash-allow-list-words-prefix-float',
-           'B-crash-allow-list-order-fall-first', 'B-crash-chain-long-path', 'B-crash-chain-long-cd', 'B-crash-chain-worktree', 'B-crash-chain-cwd')
+           'B-crash-allow-list-order-fall-first', 'B-crash-chain-worktree', 'B-crash-chain-cwd')
 
 
 def compare_single(tally, case, old, new, *, group='D', clock=True, count_as=None):
@@ -573,17 +579,16 @@ def compare_single(tally, case, old, new, *, group='D', clock=True, count_as=Non
             if not side['window'][0] <= moment <= side['window'][1]:
                 raise Mismatch(f'{case["id"]}: 記録の時刻が、起動の始めと終わりの間に無い: {side["time"]} {side["window"]}')
     if old['time'] is not None and new['time'] is not None and old['time'][19:] != new['time'][19:]:
-        tally.add(CATEGORIES[4], case, {'time': old['time']}, {'time': new['time']})
+        tally.add(CATEGORIES[-1], case, {'time': old['time']}, {'time': new['time']})
 
 
 # 本物の hook の形(固定の読み込み器 → 使い捨てのコピー)の入れ子の境目。(入力の段, 許可リストの段)
 NEST_LIMITS = {'tool_input': 986, 'tool_name': 986, 'allow': 985}
-# パスの解決を呼ぶ経路ごとの、最後に通るリンクの段。
-CHAIN_LIMITS = {
-    'worktree': 984, 'plugin': 984, 'cwd': 985, 'path': 981, 'path-parent': 981, 'path-up': 981, 'command': 981, 'long-option': 981, 'short-option': 980, 'assign': 981, 'export': 981,
-    'touch': 981, 'mkdir': 981, 'rm': 981, 'rm-tree': 981, 'copy-from': 981, 'copy-to': 981, 'move-from': 981, 'redirect-out': 982, 'redirect-in': 983, 'sed-read': 981, 'sed-write': 981,
-    'cd-form': 984, 'cd-prefix': 984, 'cd-prefix-path': 981, 'both-first': 980, 'both-second': 980, 'both-cwd': 985, 'write': 985, 'write-parent': 985, 'read': 986, 'glob-cwd': 986,
-}
+# 作業フォルダとプラグインの場所を解く経路は、深いリンクの連なりで旧版が落ちる。最後に通る段。
+CHAIN_LIMITS = {'worktree': 984, 'plugin': 984, 'cwd': 985, 'both-cwd': 985}
+# 残りの経路は、この段を超えると、決まった理由で拒否する。
+LINK_STEPS = 40
+LINK_REASON = 'リンクが多すぎて行き先を決められない'
 
 
 def nest_case(world, where, count, square):
@@ -654,8 +659,9 @@ def chain_case(world, route, count):
 def bootstrap_argv(launcher):
     """旧 `environment-guard.py` を動かす引数の始め。Mac の `/etc` はリンクで、素の旧版は控えを作れないので、既定の監視先だけを
     実パスへ置き換えた旧版で控える(`check_r4h3.py` と同じ。控えの中のコピーは元のまま)。"""
+    guard = LEGACY.with_name('environment-guard.py')
     if not IS_MAC:
-        return [sys.executable, '-I', '-B', str(GUARD)]
+        return [sys.executable, '-I', '-B', str(guard)]
     module = load_module(HERE / 's2e_commands.py', 's2e_commands')
     if sys.platform == 'darwin':
         real = os.path.realpath('/etc')
@@ -665,7 +671,7 @@ def bootstrap_argv(launcher):
         os.mkdir(real)
     wrapper = launcher.folder / 'bootstrap.py'
     wrapper.write_text(module.OLD_PATCHED.replace(module.REAL_ETC_LINE, f'real = {real!r}'), encoding='utf-8')
-    return [sys.executable, '-I', '-B', str(wrapper), str(GUARD)]
+    return [sys.executable, '-I', '-B', str(wrapper), str(guard)]
 
 
 class Hook:
@@ -694,14 +700,21 @@ class Hook:
         return reply
 
     def limit(self, make, low=1, high=1200):
-        """旧版が落ちずに終わる最大の段。"""
+        """旧版が落ちず、リンクの段の上限でも拒否しない最大の段。"""
         while low < high:
             middle = (low + high + 1) // 2
-            if self(make(middle)).get('crash'):
+            if stopped(self(make(middle))):
                 high = middle - 1
             else:
                 low = middle
         return low
+
+
+def stopped(reply):
+    """段の数で止まった形: `crash`・`links`。止まっていなければ `None`。"""
+    if verdict(reply) == 'crash':
+        return 'crash'
+    return 'links' if f'"reason": "{LINK_REASON}' in bytes.fromhex(reply['record'] or '').decode('utf-8', 'replace') else None
 
 
 def measure(launcher):
@@ -712,17 +725,19 @@ def measure(launcher):
         for (where, square), limit in zip(nests, pool.map(lambda item: hook.limit(lambda n: nest_case(world, item[0], n, item[1])), nests)):
             print(f'入れ子 {where} {"[]" if square else "{}"}: {limit}')
         limits = dict(zip(CHAIN_ROUTES, pool.map(lambda route: hook.limit(lambda n: chain_case(world, route, n)), CHAIN_ROUTES)))
-    print('CHAIN_LIMITS = ' + repr(limits))
+    print('CHAIN_LIMITS = ' + repr({route: limit for route, limit in limits.items() if route in CHAIN_LIMITS}))
+    print('LINK_STEPS = ' + repr({limit for route, limit in limits.items() if route not in CHAIN_LIMITS}))
 
 
-def boundary_pairs(world):
-    """(場面, 旧版が落ちるはずか)。境目の最後の段と次の段。"""
+def limit_pairs(world):
+    """(場面, 旧版の止まり方)。境目の最後の段と次の段。"""
     out = []
     for where, limit in NEST_LIMITS.items():
         for square in (True, False):
-            out += [(nest_case(world, where, limit, square), False), (nest_case(world, where, limit + 1, square), True)]
-    for route, limit in CHAIN_LIMITS.items():
-        out += [(chain_case(world, route, limit), False), (chain_case(world, route, limit + 1), True)]
+            out += [(nest_case(world, where, limit, square), None), (nest_case(world, where, limit + 1, square), 'crash')]
+    for route in CHAIN_ROUTES:
+        limit = CHAIN_LIMITS.get(route, LINK_STEPS)
+        out += [(chain_case(world, route, limit), None), (chain_case(world, route, limit + 1), 'crash' if route in CHAIN_LIMITS else 'links')]
     return out
 
 
@@ -775,16 +790,10 @@ def group_d(tally, batches, world, cases, old):
     launcher = Launcher(world)
     before = scene.snapshot(world.base, skip=('/logs', '/old-tests', '/launch'))
     with concurrent.futures.ThreadPoolExecutor(WORKERS) as pool:
-        # 1. 代表・許す種類・落ちる入力。境界に届く場面は、旧版を起動せずに Rust の印だけを見る。
+        # 1. 代表・許す種類・落ちる入力
         chosen = single_cases(tally, launcher, cases, old)
         batch_old, batch_new = batches(chosen)
-
-        def pair(index):
-            case = chosen[index]
-            if verdict(batch_old[index]) == 'boundary':
-                return batch_old[index], {**launcher('native', case), 'boundary': batch_old[index]['boundary']}
-            return launch_pair(launcher, case)
-        for index, (one, two) in enumerate(pool.map(pair, range(len(chosen)))):
+        for index, (one, two) in enumerate(pool.map(lambda case: launch_pair(launcher, case), chosen)):
             case = chosen[index]
             counts['代表'] += 1
             compare_single(tally, case, {'time': None, 'crash': None, **one}, two, clock=False)
@@ -794,15 +803,22 @@ def group_d(tally, batches, world, cases, old):
             if (verdict(batch_old[index]) == 'crash') != (one['exit'] == 1 and not one['stdout']):
                 raise Mismatch(f'{case["id"]}: 旧版が落ちるかが、1 件ずつの起動と繰り返しの形で違う')
             if without_time(batch_new[index]) != {name: two[name] for name in ('exit', 'stdout', 'stderr', 'record')}:
-                tally.add(CATEGORIES[4], {**case, 'id': case['id'] + '(Rust の繰り返しの形と 1 件ずつの起動)'}, batch_new[index], two)
+                tally.add(CATEGORIES[-1], {**case, 'id': case['id'] + '(Rust の繰り返しの形と 1 件ずつの起動)'}, batch_new[index], two)
         # 2. 境目(本物の hook の形)
         hook = Hook(launcher)
-        pairs = boundary_pairs(world)
-        for (case, crash), (one, two) in zip(pairs, pool.map(lambda item: (hook(item[0]), launcher('native', item[0])), pairs)):
+        pairs = limit_pairs(world)
+        for (case, how), (one, two) in zip(pairs, pool.map(lambda item: (hook(item[0]), launcher('native', item[0])), pairs)):
             counts['境目'] += 1
-            if (one.get('crash') is not None) != crash:
+            if stopped(one) != how:
                 raise Mismatch(f'{case["id"]}: 旧版の境目が、固定した段と違う')
             compare_single(tally, case, one, two, clock=False)
+        # 中身の数の上限ちょうどと、1 つ上。繰り返しの形では行の記録が遅いので、1 件ずつの起動だけで見る。
+        many = [(plain_case(world, f'items-{name}', text), wanted) for name, text, wanted in (('last', f'cp -r {world.pr}/many new', 'allow'), ('over', f'cp -r {world.pr}/single {world.pr}/many sub', 'deny'))]
+        for (case, wanted), (one, two) in zip(many, pool.map(lambda item: launch_pair(launcher, item[0]), many)):
+            counts['中身の数'] += 1
+            if verdict(one) != wanted:
+                raise Mismatch(f'{case["id"]}: 旧版の答えが、決めた形と違う: {readable(one)}')
+            compare_single(tally, case, one, two)
         # 3. 時刻と時刻帯
         zones = world.base / 'launch'
         for name, (offset, label) in {**BAD_ZONES, **GOOD_ZONES}.items():
@@ -856,7 +872,7 @@ def group_d(tally, batches, world, cases, old):
             counts['異常終了'] += 1
             tally.verdicts['D']['panic'] += 1
             if any(reply[name] != value for name, value in wanted.items()):
-                tally.add(CATEGORIES[1] if verdict(reply) == 'allow' else CATEGORIES[4], case, wanted, reply)
+                tally.add(CATEGORIES[1] if verdict(reply) == 'allow' else CATEGORIES[-1], case, wanted, reply)
     if scene.snapshot(world.base, skip=('/logs', '/old-tests', '/launch', '/hook-home', '/hook-copy')) != before:
         raise Mismatch('組 D の判定の前後で、場面のフォルダが変わった')
     return dict(counts)
@@ -884,7 +900,7 @@ def compare_stream(tally, case, launch, old, new):
         tally.verdicts['D']['hidden'] += 1
         same = all(old[name] == new[name] for name in ('exit', 'stdout', 'stderr', 'record'))
         if not same:
-            tally.add(CATEGORIES[4], case, old, new)
+            tally.add(CATEGORIES[-1], case, old, new)
         return
     compare_single(tally, case, old, new, clock=False)
 
@@ -964,7 +980,7 @@ def interrupted(launcher, side, case, lead, ignore):
         if write_end is not None:
             os.close(write_end)
     moment, record = split_time(take_record(log))
-    return {'exit': child.returncode, 'stdout': stdout.hex(), 'stderr': stderr.hex(), 'record': record, 'boundary': None, 'time': moment}
+    return {'exit': child.returncode, 'stdout': stdout.hex(), 'stderr': stderr.hex(), 'record': record, 'time': moment}
 
 
 def compare_interrupt(tally, case, old, new, ignore):
@@ -982,7 +998,7 @@ def compare_interrupt(tally, case, old, new, ignore):
         # 呼出しの履歴の途中の行は、旧版のソースの行なので比べない。
         same = all(old[name] == new[name] for name in ('exit', 'stdout', 'record')) and last(old) == last(new) == [b'KeyboardInterrupt']
     if not same:
-        tally.add(CATEGORIES[4], case, old, new)
+        tally.add(CATEGORIES[-1], case, old, new)
 
 
 def protected_cases(world, launcher):
@@ -1016,7 +1032,7 @@ def compare_protected(tally, case, old, new):
         return re.sub(rb'File "/[^"\n]*/lib/python3\.10/', b'File "', raw)
     if any(old[name] != new[name] for name in ('exit', 'stdout', 'record')) or text(old) != text(new):
         # 0 は「保護パスの下」なので、下の物を下でないと答える側を先に出す。
-        tally.add(CATEGORIES[0] if old['exit'] == 0 and new['exit'] == 1 else CATEGORIES[4], case, old, new)
+        tally.add(CATEGORIES[0] if old['exit'] == 0 and new['exit'] == 1 else CATEGORIES[-1], case, old, new)
 
 
 # ---------------------------------------------------------------- 組 E: 記録
@@ -1110,11 +1126,11 @@ def group_e(tally, world, native=None):
         # 旧版の側は控えを返さないので、入口の控えは、ファイルに足された分と別に照らす。
         tally.check('E', case, {**one, 'record': None}, {**two, 'record': None}, record_free=True)
         if trees[0] != trees[1]:
-            tally.add(CATEGORIES[4], {**case, 'id': case['id'] + '(ファイル)'}, tail(trees[0]), tail(trees[1]))
+            tally.add(CATEGORIES[-1], {**case, 'id': case['id'] + '(ファイル)'}, tail(trees[0]), tail(trees[1]))
         if (trees[0] != start) != writes:
             raise Mismatch(f'{case["id"]}: 旧版が記録を書くかが、決めた形と違う')
         if (two['record'] is not None) != writes:
-            tally.add(CATEGORIES[4], {**case, 'id': case['id'] + '(記録の控え)'}, {'writes': writes}, two)
+            tally.add(CATEGORIES[-1], {**case, 'id': case['id'] + '(記録の控え)'}, {'writes': writes}, two)
         written += writes
     singles = record_singles(tally, world, base, native) if native is None else 0
     for path in base.rglob('d'):
@@ -1149,7 +1165,7 @@ def record_singles(tally, world, base, native):
         count += 1
         tally.verdicts['E']['single'] += 1
         if sides[0] != sides[1]:
-            tally.add(CATEGORIES[4], case, *sides)
+            tally.add(CATEGORIES[-1], case, *sides)
     return count
 
 
@@ -1196,6 +1212,7 @@ def main(argv=None):
     global FIXTURE, DEADLINE, IS_MAC
     parser = argparse.ArgumentParser(description='R4P-1 の比較器')
     parser.add_argument('--fixture')
+    parser.add_argument('--legacy', type=Path, default=LEGACY, help='旧版の置き場(SHA-256 が固定した値と同じ物だけを使う)')
     parser.add_argument('--seed', type=int)
     parser.add_argument('--count', type=int, help='組 C の件数(--seed か --groups のときだけ)')
     parser.add_argument('--groups', help='一部の組だけを流す(例: B,E)。合格に数えない')
@@ -1209,7 +1226,7 @@ def main(argv=None):
     if groups - set('ABCDE'):
         parser.error('--groups は A・B・C・D・E の組の名前を , で区切る')
     python_requirements()
-    legacy_requirements()
+    use_legacy(args.legacy)
     simulated = args.as_darwin and not IS_MAC
     IS_MAC = IS_MAC or args.as_darwin
     system = 'Mac' if IS_MAC else 'Linux'
@@ -1234,7 +1251,7 @@ def main(argv=None):
         def lap(name):
             laps.append((name, time.monotonic() - started - sum(seconds for _, seconds in laps)))
         if 'A' in groups:
-            details['A'] = group_a(tally, world)
+            details['A'] = group_a(tally, batches, world)
             lap('A')
         if groups & set('BD'):
             cases, old, _, details['B'] = group_b(tally, batches, world)
@@ -1259,8 +1276,7 @@ def main(argv=None):
         print(f'R4P: 組 {name}: {sum(tally.verdicts[name].values())} 件({counts_text(tally.verdicts[name])})' + (f' 内訳 {details[name]}' if isinstance(details.get(name), dict) else ''))
     if 'C' in groups:
         seen = tally.verdicts['C']
-        print(f'R4P: 組 C の種 {seed}・境界を除いた件のうち allow {seen["allow"] / (count - seen["boundary"]):.1%}')
-    print(f'R4P: 境界の件 {counts_text(tally.boundaries)}(旧版の側の地点と完全に一致: {"はい" if not tally.found[CATEGORIES[3]] else "いいえ"})')
+        print(f'R4P: 組 C の種 {seed}・allow の割合 {seen["allow"] / count:.1%}')
     print(f'R4P: 件の順を入れ替えた件 B {details.get("B", 0)}・C {details.get("C", 0)}')
     if 'D' in groups:
         print(f'R4P: 閉じた標準の fd {details["D"]["閉じた標準の fd"]} 件(`/dev/null` を渡した旧版と比べた)')

@@ -61,6 +61,15 @@ fn refused(name: &str, reason: &str, source: &[u32]) -> super::paths::Stop {
     ]))
 }
 
+/// 中身の検査を始めてからの時間が、上限を超えていれば拒否する。
+fn check_time(start: Option<Instant>) -> Outcome<()> {
+    if start.is_some_and(|start| start.elapsed() > TREE_TIME) {
+        let seconds = TREE_TIME.as_secs();
+        return Err(refuse(&format!("中身の検査が上限({seconds} 秒)を超える")));
+    }
+    Ok(())
+}
+
 impl Ctx<'_> {
     /// 前の部分がリンクを動かした後は、リンクを通るパスを拒否する。
     pub fn steady(&self, d: usize, path: &[u32]) -> Outcome<()> {
@@ -113,14 +122,8 @@ impl Ctx<'_> {
         Ok(())
     }
 
-    /// 中身の検査を始めてからの時間が、上限を超えていれば拒否する。
     fn check_tree_time(&self) -> Outcome<()> {
-        let start = self.track.start;
-        if start.is_some_and(|start| start.elapsed() > TREE_TIME) {
-            let seconds = TREE_TIME.as_secs();
-            return Err(refuse(&format!("中身の検査が上限({seconds} 秒)を超える")));
-        }
-        Ok(())
+        check_time(self.track.start)
     }
 
     /// フォルダの直下を、OS が返した順に並べる。
@@ -281,5 +284,21 @@ impl Ctx<'_> {
             }
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_time_limit_is_fifteen_seconds() {
+        let before = |seconds| Instant::now().checked_sub(Duration::from_secs(seconds));
+        assert_eq!(TREE_TIME, Duration::from_secs(15));
+        // 単調時計が 10 秒より若い機械では引けないので、引けたことも確かめる。
+        let early = before(10);
+        assert!(check_time(None).is_ok() && early.is_some() && check_time(early).is_ok());
+        let now = before(16);
+        assert!(now.is_some() && check_time(now).is_err());
     }
 }

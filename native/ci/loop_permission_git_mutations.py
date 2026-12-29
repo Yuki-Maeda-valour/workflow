@@ -8,19 +8,15 @@ CI では流さない。手元で流し、結果を Issue に記録する。
 
 - 当て方と合否の決まりは、R4P-1 の `loop_permission_mutations.py` の物を使う。ここには、変異の一覧だけを置く。
 """
-import argparse
 from pathlib import Path
-import re
-import subprocess
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import loop_permission_mutations as base  # noqa: E402
 
 CHECKER = Path(__file__).resolve().parent / 'check_loop_permission_git.py'
-OVER, CRASH, STRICT, BOUNDARY, OTHER = base.OVER, base.CRASH, base.STRICT, base.BOUNDARY, base.OTHER
+OVER, CRASH, STRICT, OTHER = base.OVER, base.CRASH, base.STRICT, base.OTHER
 base.MUTATIONS.clear()
-LEGACY = []
 
 
 def mutate(name, file, about, *edits, group='G1', expect=OVER):
@@ -181,23 +177,6 @@ mutate('long-name', 'paths.rs', '長い保護の名前を見ない', ('const NAM
 
 # ---------------------------------------------------------------- 流す
 
-def compare(fixture, group):
-    """新しい比較器をその組だけで流し、(件数, 不一致の件数, 出力)。"""
-    done = subprocess.run([sys.executable, '-B', str(CHECKER), '--fixture', str(fixture), '--groups', group, *LEGACY], capture_output=True, stdin=subprocess.DEVNULL, timeout=600)
-    text = (done.stdout + done.stderr).decode(errors='replace')
-    match = re.search(r'部分実行\(合格に数えない\): 組 \S+・(\d+) 件・不一致 (\d+) 件', text)
-    return (int(match[1]), int(match[2]), text) if match else (None, 0, text)
-
-
-def main(argv=None):
-    parser = argparse.ArgumentParser(add_help=False)
-    parser.add_argument('--legacy')
-    args, rest = parser.parse_known_args(argv)
-    if args.legacy:
-        LEGACY[:] = ['--legacy', args.legacy]
-    base.compare = compare
-    return base.main(rest)
-
-
 if __name__ == '__main__':
-    sys.exit(main())
+    base.CHECKER = CHECKER
+    sys.exit(base.main())

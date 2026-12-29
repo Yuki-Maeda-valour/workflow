@@ -32,7 +32,7 @@ PLATFORM = 'native/crates/platform/src/loop_permission.rs'
 MINIMUM = 40
 # 組み直しを速くする指定。判定の結果は変わらない(入れ子の上限は、スタックでなく数で決まる)。
 QUICK_BUILD = {'CARGO_PROFILE_RELEASE_INCREMENTAL': 'true', 'CARGO_PROFILE_RELEASE_LTO': 'off', 'CARGO_PROFILE_RELEASE_CODEGEN_UNITS': '64', 'CARGO_PROFILE_RELEASE_OPT_LEVEL': '1'}
-OVER, CRASH, STRICT, BOUNDARY, OTHER = comparator.CATEGORIES
+OVER, CRASH, STRICT, OTHER = comparator.CATEGORIES
 
 Mutation = collections.namedtuple('Mutation', 'name group expect about edits')
 MUTATIONS = []
@@ -63,13 +63,13 @@ mutate('record-mode', PLATFORM, '記録のファイルをほかの利用者に�
 mutate('main-catch', 'mod.rs', '判定の異常終了の受け止めを外す', ('match catch_unwind(AssertUnwindSafe(main)) {', 'match Ok::<_, ()>(main()) {'), group='D', expect=OTHER)
 mutate('main-protected-catch', 'mod.rs', '`--is-protected` の異常終了を「下でない」にする', ('.unwrap_or(101)', '.unwrap_or(1)'), group='D', expect=OTHER)
 mutate('main-depth', 'mod.rs', '入れ子の数え始めを 1 段ずらす', ('MAIN_DEPTH: usize = 8', 'MAIN_DEPTH: usize = 9'), group='D', expect=STRICT)
-mutate('main-traceback', 'mod.rs', '時刻帯の誤りの呼出履歴の行番号を変える', ('line 35, in <module>', 'line 36, in <module>'), group='D', expect=OTHER)
+mutate('main-traceback', 'mod.rs', '時刻帯の誤りの呼出履歴の行番号を変える', ('line 36, in <module>', 'line 37, in <module>'), group='D', expect=OTHER)
 mutate('main-protected-exit', 'mod.rs', '`--is-protected` の終了値を逆にする', ('i32::from(!is_protected(rel))', 'i32::from(is_protected(rel))'), group='D', expect=OTHER)
 mutate('main-interrupt', 'mod.rs', '中止の信号を見ない', ('if judged.interrupted || os::take_sigint() {', 'if judged.exit == 1 && os::take_sigint() {'), group='D', expect=OTHER)
 mutate('decide-caught', 'mod.rs', '判定の途中の失敗を許可にする', ('Ok(Verdict::deny(\n                text(["判定できない: ".into(), message.into()]),\n                subject,\n            ))', 'let _ = message;\n            Ok(Verdict { denied: None, subject })'))
 mutate('decide-pending', 'mod.rs', '溜めた拒否を捨てる', ('denied: ctx.pending_denial().map(|found| (found.kind, found.reason)),', 'denied: None,'))
 mutate('decide-empty-cwd', 'mod.rs', '空の作業フォルダを受け付ける', ('string("cwd").filter(|cwd| !cwd.is_empty()),', 'string("cwd"),'), expect=OTHER)
-mutate('tool-write-link', 'mod.rs', '書き込みの道具で、対象のリンクを見ない', ('if link || !ctx.in_w(&rel, false) {', 'if !ctx.in_w(&rel, false) {\n            let _ = link;'))
+mutate('tool-write-link', 'mod.rs', '書き込みの道具で、対象のリンクを見ない', ('if link || !ctx.in_w(&rel, false) || ', 'let _ = link;\n        if !ctx.in_w(&rel, false) || '))
 mutate('tool-write-outside', 'mod.rs', '書き込みの道具で、リンク先が外でも先へ進む', ('if !(inside(&loc, &ctx.wt) && inside(&full, &ctx.wt)) {', 'let _ = &full;\n        if !inside(&loc, &ctx.wt) {'), expect=OTHER)
 mutate('tool-read-worktree', 'mod.rs', '読み取りの道具に worktree を許す', ('if !inside(&full, &ctx.pr) {', 'if !ctx.readable(&full) {'))
 mutate('tool-unknown', 'mod.rs', '知らない道具を許す', ('Err(paths::refuse_with("扱わないツール: ", tool))', 'Ok(())'))
@@ -77,7 +77,7 @@ mutate('tool-sandbox-true', 'mod.rs', '囲いを外す指定を許す', ('return
 mutate('tool-sandbox-other', 'mod.rs', '囲いを外す指定の、真偽でない値を許す', ('return Err(paths::refuse("dangerouslyDisableSandbox が boolean でない"));', ''))
 mutate('env-required', 'input.rs', '環境変数が足りなくても判定する', ('if required.iter().any(|value| value.is_empty()) {', 'if required.iter().all(|value| value.is_empty()) {'), group='E')
 mutate('env-rule', 'input.rs', '許可リストの形の違う規則を飛ばす', ('let PyValue::Dict(rule) = rule else {\n            return Ok(None);', 'let PyValue::Dict(rule) = rule else {\n            continue;'))
-mutate('env-guard', 'input.rs', '環境の照合の 4 つの変数がそろわなくても照合へ進む', ('environ.environment.iter().all(', 'environ.environment.iter().any('), expect=BOUNDARY)
+mutate('env-guard', 'input.rs', '環境の照合の 4 つの変数がそろわなくても照合へ進む', ('held.iter().all(|value| !value.is_empty())', 'held.iter().any(|value| !value.is_empty())'), expect=STRICT)
 mutate('json-crash', 'input.rs', '深すぎる JSON を、読めない JSON と同じにする', ('Err(Stop::Caught(_)) => Ok(None),\n        Err(stop) => Err(stop),', 'Err(_) => Ok(None),'), expect=OTHER)
 
 # ---------------------------------------------------------------- パス
@@ -118,7 +118,7 @@ mutate('remove-descendants', 'paths.rs', '再帰削除の子孫を見ない', ('
 mutate('remove-descend-by-name', 'paths.rs', '再帰削除の子孫を、開いたフォルダから名前だけで降りる',
        ('/// `os.lstat(path)`。', STEPPED + '\n/// `os.lstat(path)`。'),
        ('let bytes = enc(path)?;\n    os::retry(|| std::fs::symlink_metadata(', 'let (_dir, bytes) = stepped(enc(path)?);\n    os::retry(|| std::fs::symlink_metadata('),
-       ('let bytes = enc(directory)?;\n', 'let (_dir, bytes) = stepped(enc(directory)?);\n'))
+       (') -> Result<impl Iterator<Item = Result<Cps, PyException>>, PyException> {\n    let bytes = enc(directory)?;\n', ') -> Result<impl Iterator<Item = Result<Cps, PyException>>, PyException> {\n    let (_dir, bytes) = stepped(enc(directory)?);\n'))
 mutate('remove-unreadable', 'paths.rs', '読めない子孫を飛ばす', ('let children = scan(&directory).map_err(|error| inspect_failure(&[], TAIL, error))?;', 'let Ok(children) = scan(&directory) else {\n                continue;\n            };'))
 mutate('remove-shallow', 'paths.rs', '再帰削除の子孫を 1 段だけ見る', ('if folder {\n                    stack.push(path);\n                }', ''))
 mutate('remove-trailing-slash', 'paths.rs', '`rm -r リンク/` のリンク先を見ない', ('let follows = recursive && ', 'let follows = !recursive && '))
@@ -141,6 +141,15 @@ mutate('lex-pipe-stderr', 'lex.rs', '`|&` を `|` と同じに読む', ('return 
 mutate('lex-upstream', 'lex.rs', '`@{upstream}` を受け付けない', ("Some('@') if starts_with(rest, UPSTREAM) => {", "Some('@') if starts_with(rest, UPSTREAM) && i > s.len() => {"), expect=STRICT)
 mutate('lex-glob', 'lex.rs', '`[` をグロブに数えない', ('any_of(c, "*?[")', 'any_of(c, "*?")'))
 mutate('lex-empty-command', 'lex.rs', '区切りの前後の空のコマンドを許す', ('.any(|command| command.words.is_empty() && command.assigns.is_empty())', '.any(|command| command.words.is_empty() && command.assigns.len() > 99)'))
+mutate('lex-number-wide', 'lex.rs', 'ASCII でない番号を許す', ("if is(rest.get(wide), '>') && !rest", "if is(rest.get(wide), '>') && wide > 99 && !rest"))
+mutate('lex-number-read', 'lex.rs', '番号つきの読み込みを許す', ("if ascii > 0 && is(rest.get(ascii), '<') {", "if ascii > 99 && is(rest.get(ascii), '<') {"))
+mutate('lex-number-limit', 'lex.rs', '番号の上限を 1 つずらす', ('lit("2147483647")', 'lit("2147483648")'))
+mutate('lex-append-assign', 'lex.rs', '`+=` の代入を許す', ('return Err(refuse("+= の代入は受け付けない"));', '{}'), expect=OTHER)
+mutate('lex-nul', 'lex.rs', 'NUL を含むコマンドを許す', ('if s.contains(&0) {', 'if s.first() == Some(&0) {'))
+mutate('command-name', 'bash.rs', 'コマンドの名前の形を見ない', ('if !is_command_name(name) {', 'if !is_command_name(name) && args.len() > 99 {'))
+mutate('items-over', 'transfer.rs', '中身の数の上限を 1 つ増やす', ('const TREE_ITEMS: usize = 20000;', 'const TREE_ITEMS: usize = 20001;'))
+mutate('items-last', 'transfer.rs', '中身の数の上限を 1 つ減らす', ('const TREE_ITEMS: usize = 20000;', 'const TREE_ITEMS: usize = 19999;'), group='D', expect=STRICT)
+mutate('link-steps', 'paths.rs', 'リンクの段の上限を 1 つ増やす', ('const LINK_LIMIT: usize = 40;', 'const LINK_LIMIT: usize = 41;'), group='D')
 
 # ---------------------------------------------------------------- 許可リスト・cd・別の道具を通す形
 mutate('allow-any', 'bash.rs', '許可リストに無いコマンドを許す', ('if matches_allow(words, &ctx.settings.allow)? {', 'if matches_allow(words, &ctx.settings.allow)? || !words.is_empty() {'))
@@ -163,7 +172,7 @@ mutate('wrapper-env', 'bash.rs', '`env` を通す形を許す', ('if eq(name, "e
 mutate('wrapper-command', 'bash.rs', '`command git` を許す', ('if !query && words[1..]', 'if query && words[1..]'))
 mutate('wrapper-shell', 'bash.rs', '`bash -c` の中の Git を見ない', ('.find(|pair| eq(&pair[0].text, "-c"))', '.find(|pair| eq(&pair[0].text, "-c-"))'))
 mutate('wrapper-shell-unreadable', 'bash.rs', '`bash -c` の読めない本文を、文字の並びだけで決める', ('Err(Stop::Denied(_)) => Ok(true),', 'Err(Stop::Denied(_)) => Ok(mentions_tool(script)),'))
-mutate('gh-pipe', 'bash.rs', '`gh` へのパイプを止めない', ('if ops.contains(&Op::Pipe) && commands', 'if ops.len() > 99 && commands'), expect=BOUNDARY)
+mutate('gh-pipe', 'bash.rs', '`gh` へのパイプを止めない', ('if ops.contains(&Op::Pipe) && commands', 'if ops.len() > 99 && commands'), expect=OVER)
 
 # ---------------------------------------------------------------- コマンドの単語
 mutate('command-glob', 'bash.rs', 'グロブの単語を許す', ('.find(|word| word.glob())', '.find(|word| word.glob() && word.text.is_empty())'))
@@ -175,7 +184,7 @@ mutate('command-awk', 'bash.rs', '`awk` の中身を見ない', ('check_awk(args
 mutate('export-assignment', 'bash.rs', '`export` の代入を見ない', ('for word in args {\n            check_assignment(ctx, d + 1, word)?;', 'for word in args {\n            let _ = check_assignment(ctx, d + 1, word);'))
 mutate('assign-name', 'words.rs', '決まった名前のほかの代入を許す', ('if !one_of(name, &ASSIGN_NAMES) {', 'if name.is_empty() && !one_of(name, &ASSIGN_NAMES) {'))
 mutate('assign-cdpath', 'words.rs', '`CDPATH` の値を許す', ('if eq(name, "CDPATH") && !value.text.is_empty() {', 'if eq(name, "CDPATH") && value.text.len() > 9999 {'))
-mutate('assign-depth', 'words.rs', '代入の値のリンクの数え方を 1 段ずらす', ('let path = ctx.resolve(&value.text, tilde)?;\n        ctx.check_path_word(d + 1, &path)?;', 'let path = ctx.resolve(&value.text, tilde)?;\n        ctx.check_path_word(d + 2, &path)?;'), group='D', expect=STRICT)
+mutate('assign-path', 'words.rs', '代入の値のパスを確かめない', ('let path = ctx.resolve(&value.text, tilde)?;\n        ctx.check_path_word(d + 1, &path)?;', 'let _ = (d, ctx.resolve(&value.text, tilde)?);'))
 mutate('path-protected-name', 'words.rs', '保護するファイルの名前だけの単語を、パスと見ない', (' || is_protected_name(text)', ' || (is_protected_name(text) && text.is_empty())'))
 mutate('path-bare-link', 'words.rs', '名前だけのリンクをパスと見ない', ('islink(&ctx.resolve(text, tilde)?)', 'Ok(islink(&ctx.resolve(text, tilde)?)? && text.is_empty())'))
 mutate('path-bare-cwd', 'words.rs', '保護パスの下の作業フォルダで、名前だけの単語を見ない', ('is_protected(&ctx.rel(&ctx.cwd)) || is_bare_symlink', 'is_bare_symlink'))
@@ -223,9 +232,13 @@ def check_table():
     return problems
 
 
+# 比較器に足す引数(旧版の置き場)。R4P-2 の一覧は、`CHECKER` も替える。
+LEGACY = []
+
+
 def compare(fixture, group):
     """比較器をその組だけで流し、(件数, 不一致の件数, 出力)。結果の行が無ければ件数は `None`。"""
-    done = subprocess.run([sys.executable, '-B', str(CHECKER), '--fixture', str(fixture), '--groups', group], capture_output=True, timeout=600)
+    done = subprocess.run([sys.executable, '-B', str(CHECKER), '--fixture', str(fixture), '--groups', group, *LEGACY], capture_output=True, stdin=subprocess.DEVNULL, timeout=600)
     text = (done.stdout + done.stderr).decode(errors='replace')
     match = re.search(r'部分実行\(合格に数えない\): 組 \S+・(\d+) 件・不一致 (\d+) 件', text)
     if not match:
@@ -298,8 +311,9 @@ def selected(only, part):
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description='R4P-1 の変異')
+    parser = argparse.ArgumentParser(description='R4P の変異')
     parser.add_argument('--fixture')
+    parser.add_argument('--legacy', help='旧版の置き場(比較器と同じ)')
     parser.add_argument('--only')
     parser.add_argument('--part')
     parser.add_argument('--list', action='store_true')
@@ -313,6 +327,7 @@ def main(argv=None):
             print(f'R4P 変異: 不合格: {problem}')
         return 1 if problems else 0
     comparator.python_requirements()
+    LEGACY[:] = ['--legacy', args.legacy] if args.legacy else []
     if not args.fixture:
         parser.error('--fixture が要る')
     fixture = comparator.fixture_path(args.fixture)

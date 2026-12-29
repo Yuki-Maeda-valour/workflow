@@ -1416,7 +1416,7 @@ D2(#542)で、製品の登録表へ2つの起動の形を足しました(`run_pr
   - `LOOP_PERMISSION_CONTRACT_PANIC`: わざと異常終了を起こす地点(`decide`・`record`・`is-protected`)。
   - `LOOP_PERMISSION_CONTRACT_BATCH=1`: 標準入力の1行1件のJSONを読み、1件ごとに1行のJSONを返します。形はファイルの冒頭にあります。
 - 製品の`commands/mod.rs`には、登録していません。
-- Rustの単体テストは、`cargo test --locked -p dev-workflow-cli --example loop_permission_contract -- --skip environment_guard:: --skip host_check:: --skip publish_guard::`です(R4P-2の分と合わせて38件)。取り込んだ部品の単体テストは、S2E・R4H・R4Nのexampleの検査に残します。platformの`loop_permission`は1件です。
+- Rustの単体テストは、`cargo test --locked -p dev-workflow-cli --example loop_permission_contract -- --skip environment_guard:: --skip host_check:: --skip publish_guard::`です(R4P-2の分と合わせて39件)。取り込んだ部品の単体テストは、S2E・R4H・R4Nのexampleの検査に残します。platformの`loop_permission`は1件です。
 
 契約と認めた差は [設計のR4P-1の節](../docs/design.md#許可の仲介の判定r4p-1)にあります。
 [比較の手順と件数](../docs/testing.md#r4p-1の比較)に従ってください。通常の`cargo test --locked`だけでは、旧版との比較は完了しません。

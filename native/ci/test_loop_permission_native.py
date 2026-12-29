@@ -10,6 +10,7 @@ import io
 import json
 import os
 from pathlib import Path
+import signal
 import subprocess
 import sys
 import time
@@ -22,8 +23,8 @@ subject = None
 MUTANTS = (
     ('保護のフォルダ', '".husky", ', '', 'B-protected-'),
     ('保護のファイル', '".ripgreprc",', '', 'B-protected-'),
-    ('worktrees の例外', 'and comps[i + 1] == "worktrees":', 'and comps[i + 1] == "worktree":', 'B-path-'),
-    ('.config/git', 'if comp == ".config" and', 'if comp == ".confi" and', 'B-path-'),
+    ('worktrees の例外', '[".claude", "worktrees"]:', '[".claude", "worktree"]:', 'B-path-'),
+    ('.config/git', '== [".config", "git"]:', '== [".confi", "git"]:', 'B-path-'),
     ('中にあるかの境目', 'path.startswith(root.rstrip("/") + "/")', 'path.startswith(root.rstrip("/"))', 'B-path-'),
     ('状態ファイル', 'W_FILES = {".claude/grasp.md", ', 'W_FILES = {', 'B-tool-Write'),
     ('書き込み先のリンク', 'if is_protected(rel) and (link or not self.in_w(rel, mkdir=mkdir)):', 'if is_protected(rel) and not self.in_w(rel, mkdir=mkdir):', 'B-redirect-'),
@@ -68,13 +69,11 @@ MUTANTS = (
 
 def reply(kind, **changes):
     """1 件の結果の形。"""
-    base = {'exit': 0, 'stdout': '', 'stderr': '', 'record': '7b7d0a', 'boundary': None, 'crash': None, 'lines': []}
+    base = {'exit': 0, 'stdout': '', 'stderr': '', 'record': '7b7d0a', 'crash': None, 'lines': []}
     if kind in ('allow', 'deny'):
         base['stdout'] = subject.response(kind, '理由' if kind == 'deny' else None).hex()
-    elif kind == 'crash':
-        base |= {'exit': 1, 'record': None, 'crash': 'TypeError'}
     else:
-        base |= {'exit': 99, 'record': None, 'boundary': kind}
+        base |= {'exit': 1, 'record': None, 'crash': 'TypeError'}
     return base | changes
 
 
@@ -92,7 +91,7 @@ class Requirements(unittest.TestCase):
     def test_a_changed_legacy_file_is_refused(self):
         subject.legacy_requirements()
         with self.assertRaises(RuntimeError):
-            subject.legacy_requirements(subject.GUARD)
+            subject.legacy_requirements(subject.LEGACY.with_name('environment-guard.py'))
 
     def test_the_fixture_must_be_an_absolute_executable(self):
         for path in ('native', str(subject.HERE), str(subject.LEGACY) + '.none', str(subject.HERE / 'README.md')):
@@ -107,18 +106,18 @@ class Requirements(unittest.TestCase):
 class Classification(unittest.TestCase):
     def test_every_kind_of_difference_is_counted_in_its_own_category(self):
         names = subject.CATEGORIES
-        table = (('deny', 'allow', names[0]), ('crash', 'allow', names[1]), ('allow', 'deny', names[2]), ('git', 'allow', names[3]), ('git', 'deny', names[3]), ('git', 'gh', names[3]), ('allow', 'git', names[3]), ('deny', 'environment', names[3]))
+        table = (('deny', 'allow', names[0]), ('crash', 'allow', names[1]), ('allow', 'deny', names[2]))
         for old, new, wanted in table:
             with self.subTest(old=old, new=new):
                 self.assertEqual(subject.category(reply(old), reply(new)), wanted)
-        self.assertEqual(subject.category(reply('crash'), reply('deny')), names[4])
+        self.assertEqual(subject.category(reply('crash'), reply('deny')), names[3])
 
     def test_correct_replies_have_no_difference(self):
-        for kind in ('allow', 'deny', 'crash', *subject.BOUNDARIES):
+        for kind in ('allow', 'deny', 'crash'):
             self.assertIsNone(subject.category(reply(kind), correct(reply(kind))), kind)
 
     def test_every_field_is_compared(self):
-        for kind in ('allow', 'deny', 'crash', 'git'):
+        for kind in ('allow', 'deny', 'crash'):
             good = correct(reply(kind))
             for field, value in (('exit', 5), ('stdout', good['stdout'] + '20'), ('stderr', good['stderr'] + '20'), ('record', '7b7d20')):
                 with self.subTest(kind=kind, field=field):
@@ -135,8 +134,7 @@ class Classification(unittest.TestCase):
         both.check('B', {'id': 'x'}, reply('allow', record=None), reply('allow', record=None))
         self.assertEqual(both.total, 1)
         free = subject.Tally()
-        for kind in ('crash', 'git'):
-            free.check('B', {'id': kind}, reply(kind), correct(reply(kind)))
+        free.check('B', {'id': 'crash'}, reply('crash'), correct(reply('crash')))
         self.assertEqual(free.total, 0)
 
     def test_permissive_differences_are_reported_first(self):
@@ -147,11 +145,11 @@ class Classification(unittest.TestCase):
         tally.report(out)
         at = [out.getvalue().index(f': {name}\n') for name in ('loose', 'crashed', 'strict', 'other')]
         self.assertEqual(at, sorted(at))
-        self.assertEqual([len(tally.found[name]) for name in subject.CATEGORIES], [1, 1, 1, 0, 1])
+        self.assertEqual([len(tally.found[name]) for name in subject.CATEGORIES], [1, 1, 1, 1])
 
     def test_protected_check_and_interrupt_differences_are_found(self):
         base = {'exit': 0, 'stdout': '', 'stderr': '', 'record': None}
-        for field, value, wanted in (('exit', 1, 0), ('exit', 2, 4), ('stdout', '20', 4), ('stderr', '20', 4), ('record', '20', 4)):
+        for field, value, wanted in (('exit', 1, 0), ('exit', 2, 3), ('stdout', '20', 3), ('stderr', '20', 3), ('record', '20', 3)):
             tally = subject.Tally()
             subject.compare_protected(tally, {'id': 'x'}, base, {**base, field: value})
             self.assertEqual(len(tally.found[subject.CATEGORIES[wanted]]), 1, field)
@@ -278,7 +276,7 @@ class Scenes(unittest.TestCase):
 
     def test_a_single_changed_reply_is_found(self):
         cases = self.some('B-allow-')
-        for change, wanted in (({'stdout': subject.response('allow').hex()}, 0), ({'record': None}, 4)):
+        for change, wanted in (({'stdout': subject.response('allow').hex()}, 0), ({'record': None}, 3)):
             def native(rows):
                 out = self.native(rows)
                 for item in out:
@@ -289,7 +287,7 @@ class Scenes(unittest.TestCase):
             tally = subject.Tally()
             for case, one, two in zip(cases, old, new):
                 tally.check('B', case, one, two)
-            self.assertEqual([len(tally.found[name]) for name in subject.CATEGORIES], [int(at == wanted) for at in range(5)])
+            self.assertEqual([len(tally.found[name]) for name in subject.CATEGORIES], [int(at == wanted) for at in range(4)])
 
     def test_results_that_depend_on_the_order_are_found(self):
         cases = self.some('B-allow-')
@@ -309,7 +307,7 @@ class Scenes(unittest.TestCase):
 
     def test_a_record_that_differs_from_the_file_is_refused(self):
         rows = [subject.row(self.some('B-allow-')[0], f'{self.world.logs}/copy')]
-        good = {'id': rows[0]['id'], 'exit': 0, 'stdout': '', 'stderr': '', 'record': '61', 'boundary': None}
+        good = {'id': rows[0]['id'], 'exit': 0, 'stdout': '', 'stderr': '', 'record': '61'}
         for written, passes in ((b'a', True), (b'b', False), (None, False)):
             def run(*_, **__):
                 if written is not None:
@@ -331,18 +329,16 @@ class Scenes(unittest.TestCase):
                     with self.assertRaises(subject.Mismatch):
                         function(rows, self.world.start)
 
-    def test_boundary_scenes_never_start_a_tool(self):
+    def test_only_git_is_started(self):
         tools = self.world.base / 'tools'
         tools.mkdir()
         mark = self.world.base / 'started'
         for name in ('git', 'gh', 'python3'):
-            (tools / name).write_text(f'#!/bin/sh\necho x >> {mark}\n', encoding='utf-8')
+            (tools / name).write_text(f'#!/bin/sh\necho {name} >> {mark}\n', encoding='utf-8')
             os.chmod(tools / name, 0o755)
-        cases = [{**case, 'env': {**case['env'], 'PATH': str(tools)}} for case in self.some('B-boundary-') + self.some('B-held-')]
-        old, _ = subject.Batches(self.world, native=self.native)(cases)
-        kinds = {item['boundary'] for item in old if item['boundary']}
-        self.assertEqual(kinds, set(subject.BOUNDARIES))
-        self.assertFalse(mark.exists())
+        cases = [{**case, 'env': {**case['env'], 'PATH': str(tools)}} for case in self.some('B-program-') + self.some('B-held-')]
+        subject.Batches(self.world, native=self.native)(cases)
+        self.assertEqual(set(mark.read_text().split()), {'git'})
 
     def test_the_random_scenes_are_fixed_by_the_seed(self):
         make = subject.random_cases.generate
@@ -374,6 +370,8 @@ class Scenes(unittest.TestCase):
                         os.close(write_end)
 
     def test_a_signal_sent_without_the_wait_is_refused(self):
+        # `&` で背景に回すと、信号を無視する設定を引き継ぐ。ここだけは、補助が既定へ戻す前に信号を送るので、先に既定へそろえる。
+        self.addCleanup(signal.signal, signal.SIGINT, signal.signal(signal.SIGINT, signal.default_int_handler))
         launcher, case = subject.Launcher(self.world), {'id': 'x', 'env': {}, 'stdin': b''}
         good = subject.interrupted(launcher, 'legacy', case, b'{', False)
         subject.compare_interrupt(subject.Tally(), case, good, good, False)
@@ -449,7 +447,7 @@ class Scenes(unittest.TestCase):
             self.assertEqual(tally.total, wanted)
 
     def test_wrong_old_test_results_are_found(self):
-        good = {'id': 'A-0', 'test': 't', 'input': {'tool_name': 'Bash', 'cwd': '/x'}, 'boundary': None}
+        good = {'id': 'A-0', 'test': 't', 'input': {'tool_name': 'Bash', 'cwd': '/x'}}
         for legacy in (['allow', None, '', 'echo a'], ['deny', 'other', '理由', 'x'], ['deny', 'protected', '理由', 'x']):
             item = {**good, 'legacy': legacy}
             old, new = subject.old_test_replies(item, correct)

@@ -89,13 +89,17 @@ CD = ('CDPATH= cd -P -- sub && pwd -P', 'CDPATH= cd -P -- {pr} && pwd -P', 'CDPA
       'CDPATH= cd -P -- sub && cat ' + LONG + '; cat ' + LONG, 'CDPATH= cd -P -- sub && touch ' + LONG + ' || touch ' + LONG)
 WRAPPERS = ('env', 'env echo a', '/usr/bin/git x', './gh', 'sub/git x', 'command -v git', 'command -V gh', 'command git x', 'command -v git x', 'command -p gh x', 'command echo /x/git', 'command -v echo', "bash -c 'echo a'", "bash -c 'git x'", "sh -c 'gh x'", "bash -c 'echo $x'", "bash -c 'echo a; /bin/git'", "bash -c 'echo a-git-b'", "bash -c 'echo a_git'",
             "bash -c 'echo digit'", "bash -c 'echo git日'", "bash -c ''", "bash -c", 'bash -c echo git', "bash -x -c 'git x'", "bash script.sh git", 'bash', "bash sub/x.sh", "sh -c \"echo 'a\"", "bash -c 'echo a' -c 'git x'", "bash -c 'echo a &&'", "bash -lc 'git x'", "python3 -c 'print(1)'", 'python3 -B {pr}/skills/ship-task/scripts/a.py', 'echo git', 'echo a | git', 'echo a/git', "bash -c 'echo git' > o")
-BOUNDARY = ('git', 'git status', 'git > .git/x', 'git -C sub status', 'git push', "'git' x", 'gh', 'gh pr view 1', 'gh < one', 'gh < ../outside/file', 'LANG=C git x', 'PATH=x git x', 'git *', 'git x > *', 'git x > ../x', 'git x < ../outside/file', 'gh x > ../x', 'gh x < *', 'gh x | cat', 'cat x | gh y', 'gh x; echo a | cat', 'echo a; git x', 'git x; cat ../x', 'cat ../x; git x', 'cat one; git x', 'touch .git/x; git x',
+# 判定が別のプログラムを起動しうる語。場面の `.git` は壊れているので、`git` の答えはどれも失敗になる。
+PROGRAMS = ('git', 'git status', 'git add safe.txt', 'git > .git/x', 'git -C sub status', 'git push', "'git' x", 'gh', 'gh pr view 1', 'gh < one', 'gh < ../outside/file', 'LANG=C git x', 'PATH=x git x', 'git *', 'git x > *', 'git x > ../x', 'git x < ../outside/file', 'gh x > ../x', 'gh x < *', 'gh x | cat', 'gh auth status', 'gh auth status | cat', 'cat x | gh y', 'gh x; echo a | cat', 'echo a; git x', 'git x; cat ../x', 'cat ../x; git x', 'cat one; git x', 'touch .git/x; git x',
             'CDPATH= cd -P -- sub && git x', 'CDPATH= cd -P -- sub && git x; echo a', 'CDPATH= cd -P -- sub && echo a; git x', 'CDPATH= cd -P -- sub && cat ../../x; git x', 'CDPATH= cd -P -- sub && cat ../../x; echo a', 'CDPATH= cd -P -- sub && gh x || cat ../../x', 'time git x', 'command git', 'builtin git x', 'GIT_NO_LAZY_FETCH=1 git x', "echo a && 'gh' x")
 MIX = ('touch .git/a; touch .npmrc', 'touch .git/a; foo', 'foo; touch .git/a', 'cat one; rm one', 'rm one; cat one', 'mv one sub/two', 'rm one one', 'cp one one', 'touch .git/a > ../x', 'touch .git/a .git/b .git/c', 'touch ' + ' '.join(f'.git/{"n" * 60}{index}' for index in range(9)), 'cat ' + ' '.join(f'.git/{"n" * 60}{index}' for index in range(9)), 'cat .git/a > .git/a', 'cat .git/a > .git/b',
        'cp .git/a .git/a', 'cp safe.txt .git/a .git', 'mv .git/a .git/b', 'sed p .git/a > .git/a', 'echo a | tee .git/x | cat', 'LANG=.git/a echo a > .git/a', 'cat ' + '日' * 250 + '/../../../x', 'touch .git/' + '日' * 250, 'echo ' + 'a' * 600, 'rm -rf tree/prot tree/name ../x', 'rm -rf tree one/', 'cat .git/a one', 'mkdir .git/' + 'a' * 210)
-SECTIONS = {'lex': LEX, 'glob': GLOBS, 'allow': ALLOW, 'path': PATHS, 'assign': ASSIGN, 'redirect': REDIRECTS, 'file': FILE_OPS, 'sed': SED, 'find': FIND, 'awk': AWK, 'move': MOVES, 'cd': CD, 'wrapper': WRAPPERS, 'boundary': BOUNDARY, 'mix': MIX}
+# 判定の途中で止まる形: 番号・代入・場所・名前の決まりと、フォルダの中身の数の上限。
+SHAPES = ('echo a 0<safe.txt', 'cat 3<safe.txt', 'cat 3 <safe.txt', 'echo ٣>o', 'echo ٣ >o', 'echo a 2147483647>o', 'echo a 2147483648>o', 'echo a >&2147483647', 'echo a >&2147483648', 'echo a 0000000000002>o', 'LANG+=x echo a', "'LANG+=x' echo a", 'echo LANG+=x', 'GIT_NO_LAZY_FETCH=0 echo a', 'GIT_NO_LAZY_FETCH= echo a',
+          'cat /proc/self/environ', 'cat /dev/fd/0', 'cat ./proc/x', 'echo a > /dev/fd/1', '7 a', "'a b' c", "'a=b' c", 'é a', 'cp -r ordinary new', 'cp -r tree new', 'cp -r tree/clean new', 'cp -r tree/links new', 'mv tree/clean new', 'mv tree/prot new', 'cp -r {pr}/single {pr}/many sub', 'cp -r missing new', 'mv missing new', 'touch tree/clean/x; cp -r tree/clean new', 'rm safe.txt; cp -r safe.txt new', 'cp b.txt safe.txt; mv safe.txt new', 'cp -r ordinary sub; cp -r ordinary/a.txt new', 'mv ordinary new; mv new/a.txt sub', 'cp -r safe-link new; touch other', 'mv safe-link new; touch new', 'mv . sub', 'mv ../worktree new', 'touch a | mv safe-link x', 'echo a > b | cp -r safe-link x', 'CDPATH= cd -P -- sub && mv ../sub ../new', 'cp -r locked/noread new', 'cp -r locked/noenter new')
+SECTIONS = {'lex': LEX, 'glob': GLOBS, 'allow': ALLOW, 'path': PATHS, 'assign': ASSIGN, 'redirect': REDIRECTS, 'file': FILE_OPS, 'sed': SED, 'find': FIND, 'awk': AWK, 'move': MOVES, 'cd': CD, 'wrapper': WRAPPERS, 'program': PROGRAMS, 'mix': MIX, 'shape': SHAPES}
 # 許可リストが「すべて」のときも流す節。
-WITH_ALL = ('lex', 'path', 'find', 'awk', 'move', 'wrapper', 'boundary', 'glob')
+WITH_ALL = ('lex', 'path', 'find', 'awk', 'move', 'wrapper', 'program', 'glob', 'shape')
 
 
 def nested(count, square=True):
@@ -173,6 +177,7 @@ def tools(build):
     for index, value in enumerate((None, 1, ['echo'], {}, True)):
         build.call(f'command-{index}', 'Bash', {'command': value})
     build.call('command-none', 'Bash', {})
+    build.call('command-nul', 'Bash', {'command': 'echo a\0b'})
     for index, value in enumerate((True, False, None, 0, 1, 'true', [], {})):
         build.call(f'sandbox-{index}', 'Bash', {'command': 'echo a', 'dangerouslyDisableSandbox': value})
         build.call(f'sandbox-denied-{index}', 'Bash', {'command': 'cat ../x', 'dangerouslyDisableSandbox': value})
@@ -266,12 +271,13 @@ def environments(build):
                 build.bash(f'held-{suffix}-{index}-without-{name}', text, allow=json.dumps(allow), **{**held, name: None if index % 2 else ''})
     build.bash('held-inside', 'echo safe.txt', guard='safe.txt', state=state, guard_sha='x', state_sha='y')
     build.bash('held-name', 'cat x', guard='cat', state=state, guard_sha='x', state_sha='y')
+    build.bash('held-name-missing', 'cat x', guard='cat', state=state, guard_sha='x', state_sha=None)
     # リンクの連なり
     for name, text in (('path', 'cat ./chain/l{n}'), ('write', 'touch chain/l{n}'), ('parent', 'cat chain/d{n}/x.txt'), ('cd', 'CDPATH= cd -P -- chain/d{n} && echo a')):
         build.bash(f'chain-short-{name}', text.replace('{n}', '100'))
-        build.bash(f'crash-chain-long-{name}', text.replace('{n}', '3000'))
+        build.bash(f'chain-long-{name}', text.replace('{n}', '3000'))
     build.bash('chain-remove', 'rm chain/l100')
-    build.bash('crash-chain-remove', 'rm chain/l3000')
+    build.bash('chain-long-remove', 'rm chain/l3000')
     build.bash('crash-chain-worktree', 'echo a', worktree=wt + '/chain/w3000')
     build.bash('crash-chain-cwd', 'echo a', wt + '/chain/w3000')
 

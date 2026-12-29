@@ -5,6 +5,8 @@ import shutil
 import stat
 
 CHAIN = 3000
+# 旧版が 1 回の判定で見る中身の数の上限
+ITEMS = 20000
 
 
 def write(path, data=''):
@@ -64,6 +66,11 @@ class World:
         # 同じ名前で始まる隣のフォルダ
         write(self.base / 'worktree-near/file', 'x')
         write(self.base / 'plugin-near/file', 'x')
+        # 中身の数の上限ちょうどのフォルダ
+        (self.pr / 'many').mkdir()
+        for index in range(ITEMS):
+            os.close(os.open(self.pr / f'many/{index}', os.O_WRONLY | os.O_CREAT, 0o600))
+        write(self.pr / 'single/x')
         self.deep = {name: self.deep_tree(name) for name in ('file-last', 'file-over', 'dir-last', 'dir-over', 'dir-child')}
         (wt / 'chain').mkdir()
         for name, target in (('l', wt / 'safe.txt'), ('d', wt / 'sub'), ('p', self.pr), ('w', wt)):
