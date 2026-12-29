@@ -1,0 +1,10 @@
+{
+ "name": "a-default-override",
+ "group": "上書き",
+ "required": "既定表の上書きを通す",
+ "about": "確かめを外し、既定表の値を上書きの値で替えて進む",
+ "file": "native/crates/cli/src/commands/review_agent/state.rs",
+ "function": "command_source",
+ "old": "    if let Some(table) = table {",
+ "new": "    if let Some(table) =\n        table.filter(|_| args.command.is_empty() && args.readonly_flag.is_empty())\n    {"
+}

@@ -1,0 +1,9 @@
+{
+ "name": "m18-read-order",
+ "group": "プローブ",
+ "case": "読み取り[stderrが先]",
+ "about": "モデルを標準出力から先に読む",
+ "file": "native/crates/cli/src/commands/implement_agent/output.rs",
+ "old": "        (&files.probe_err, \"プローブの標準エラー\"),\n        (&files.probe_out, \"プローブの標準出力\"),",
+ "new": "        (&files.probe_out, \"プローブの標準出力\"),\n        (&files.probe_err, \"プローブの標準エラー\"),"
+}

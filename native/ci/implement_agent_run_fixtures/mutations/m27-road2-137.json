@@ -1,0 +1,9 @@
+{
+ "name": "m27-road2-137",
+ "group": "本実行",
+ "case": "KILLで死ぬ-道2",
+ "about": "道 2 で 137 を 124 と読み替える",
+ "file": "native/crates/cli/src/commands/implement_agent/runner.rs",
+ "old": "let status = status.code().unwrap_or(1);",
+ "new": "let status = match status.code().unwrap_or(1) {\n        137 => 124,\n        other => other,\n    };"
+}

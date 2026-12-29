@@ -1,0 +1,413 @@
+{
+ "about": "Mac の UTF-8 で旧版が 273 行の unbound variable になる 20 件の、Rust の期待。基準の容器の旧版の結果(Rust の出力は使わない)",
+ "cases": {
+  "値の読み方/cutf8-command[F0だけ]": {
+   "returncode": 20,
+   "stdout": "",
+   "stderr": "NOTE: ログ: @ROOT@/work/.claude/reviews/reviewer-x-iter1.md\nNOTE: 起動コマンドを上書きしています(profile 由来ではなく、ユーザーの明示指定であることが前提)\nERROR [internal] 予期しない失敗(終了コード 1・行 527)\n",
+   "marks": [],
+   "boundary": false,
+   "tree": {
+    "work/.claude": [
+     "directory",
+     493,
+     null
+    ],
+    "work/.claude/reviews": [
+     "directory",
+     493,
+     null
+    ],
+    "work/.claude/reviews/reviewer-x-iter1.md": [
+     "file",
+     420,
+     "e5cbd12957bb23eee717a030f74e88800be87516e3d8f28b98213742902ecb1e"
+    ]
+   },
+   "prompt": {
+    "length": 905,
+    "sha256": "c280a1af7102eac8305a68b696a81e3202ba22ce915ad940dd9750545fd870ea"
+   }
+  },
+  "値の読み方/cutf8-command[切れた字だけ]": {
+   "returncode": 20,
+   "stdout": "",
+   "stderr": "NOTE: ログ: @ROOT@/work/.claude/reviews/reviewer-x-iter1.md\nNOTE: 起動コマンドを上書きしています(profile 由来ではなく、ユーザーの明示指定であることが前提)\nERROR [internal] 予期しない失敗(終了コード 1・行 527)\n",
+   "marks": [],
+   "boundary": false,
+   "tree": {
+    "work/.claude": [
+     "directory",
+     493,
+     null
+    ],
+    "work/.claude/reviews": [
+     "directory",
+     493,
+     null
+    ],
+    "work/.claude/reviews/reviewer-x-iter1.md": [
+     "file",
+     420,
+     "e5cbd12957bb23eee717a030f74e88800be87516e3d8f28b98213742902ecb1e"
+    ]
+   },
+   "prompt": {
+    "length": 905,
+    "sha256": "c280a1af7102eac8305a68b696a81e3202ba22ce915ad940dd9750545fd870ea"
+   }
+  },
+  "値の読み方/cutf8-command[切れた字で終わる]": {
+   "returncode": 20,
+   "stdout": "",
+   "stderr": "NOTE: ログ: @ROOT@/work/.claude/reviews/reviewer-x-iter1.md\nNOTE: 起動コマンドを上書きしています(profile 由来ではなく、ユーザーの明示指定であることが前提)\nERROR [internal] 予期しない失敗(終了コード 1・行 527)\n",
+   "marks": [],
+   "boundary": false,
+   "tree": {
+    "work/.claude": [
+     "directory",
+     493,
+     null
+    ],
+    "work/.claude/reviews": [
+     "directory",
+     493,
+     null
+    ],
+    "work/.claude/reviews/reviewer-x-iter1.md": [
+     "file",
+     420,
+     "e5cbd12957bb23eee717a030f74e88800be87516e3d8f28b98213742902ecb1e"
+    ]
+   },
+   "prompt": {
+    "length": 905,
+    "sha256": "c280a1af7102eac8305a68b696a81e3202ba22ce915ad940dd9750545fd870ea"
+   }
+  },
+  "値の読み方/cutf8-command[改行の後も切れた字]": {
+   "returncode": 20,
+   "stdout": "",
+   "stderr": "NOTE: ログ: @ROOT@/work/.claude/reviews/reviewer-x-iter1.md\nNOTE: 起動コマンドを上書きしています(profile 由来ではなく、ユーザーの明示指定であることが前提)\nERROR [internal] 予期しない失敗(終了コード 1・行 527)\n",
+   "marks": [],
+   "boundary": false,
+   "tree": {
+    "work/.claude": [
+     "directory",
+     493,
+     null
+    ],
+    "work/.claude/reviews": [
+     "directory",
+     493,
+     null
+    ],
+    "work/.claude/reviews/reviewer-x-iter1.md": [
+     "file",
+     420,
+     "e5cbd12957bb23eee717a030f74e88800be87516e3d8f28b98213742902ecb1e"
+    ]
+   },
+   "prompt": {
+    "length": 905,
+    "sha256": "c280a1af7102eac8305a68b696a81e3202ba22ce915ad940dd9750545fd870ea"
+   }
+  },
+  "値の読み方/cutf8-flag[F0だけ]": {
+   "returncode": 20,
+   "stdout": "",
+   "stderr": "ERROR [internal] 予期しない失敗(終了コード 1・行 443)\n",
+   "marks": [],
+   "boundary": false,
+   "tree": {},
+   "prompt": null
+  },
+  "値の読み方/cutf8-flag[切れた字だけ]": {
+   "returncode": 20,
+   "stdout": "",
+   "stderr": "ERROR [internal] 予期しない失敗(終了コード 1・行 443)\n",
+   "marks": [],
+   "boundary": false,
+   "tree": {},
+   "prompt": null
+  },
+  "値の読み方/cutf8-flag[切れた字で終わる]": {
+   "returncode": 20,
+   "stdout": "",
+   "stderr": "ERROR [internal] 予期しない失敗(終了コード 1・行 443)\n",
+   "marks": [],
+   "boundary": false,
+   "tree": {},
+   "prompt": null
+  },
+  "値の読み方/cutf8-flag[改行の後も切れた字]": {
+   "returncode": 20,
+   "stdout": "",
+   "stderr": "ERROR [internal] 予期しない失敗(終了コード 1・行 443)\n",
+   "marks": [],
+   "boundary": false,
+   "tree": {},
+   "prompt": null
+  },
+  "値の読み方/ランダム081-cutf8-command": {
+   "returncode": 20,
+   "stdout": "",
+   "stderr": "NOTE: ログ: @ROOT@/work/.claude/reviews/reviewer-x-iter1.md\nNOTE: 起動コマンドを上書きしています(profile 由来ではなく、ユーザーの明示指定であることが前提)\nERROR [internal] 予期しない失敗(終了コード 1・行 527)\n",
+   "marks": [],
+   "boundary": false,
+   "tree": {
+    "work/.claude": [
+     "directory",
+     493,
+     null
+    ],
+    "work/.claude/reviews": [
+     "directory",
+     493,
+     null
+    ],
+    "work/.claude/reviews/reviewer-x-iter1.md": [
+     "file",
+     420,
+     "e5cbd12957bb23eee717a030f74e88800be87516e3d8f28b98213742902ecb1e"
+    ]
+   },
+   "prompt": {
+    "length": 905,
+    "sha256": "c280a1af7102eac8305a68b696a81e3202ba22ce915ad940dd9750545fd870ea"
+   }
+  },
+  "値の読み方/ランダム113-cutf8-command": {
+   "returncode": 20,
+   "stdout": "",
+   "stderr": "NOTE: ログ: @ROOT@/work/.claude/reviews/reviewer-x-iter1.md\nNOTE: 起動コマンドを上書きしています(profile 由来ではなく、ユーザーの明示指定であることが前提)\nERROR [internal] 予期しない失敗(終了コード 1・行 527)\n",
+   "marks": [],
+   "boundary": false,
+   "tree": {
+    "work/.claude": [
+     "directory",
+     493,
+     null
+    ],
+    "work/.claude/reviews": [
+     "directory",
+     493,
+     null
+    ],
+    "work/.claude/reviews/reviewer-x-iter1.md": [
+     "file",
+     420,
+     "e5cbd12957bb23eee717a030f74e88800be87516e3d8f28b98213742902ecb1e"
+    ]
+   },
+   "prompt": {
+    "length": 905,
+    "sha256": "c280a1af7102eac8305a68b696a81e3202ba22ce915ad940dd9750545fd870ea"
+   }
+  },
+  "値の読み方/ランダム129-cutf8-command": {
+   "returncode": 20,
+   "stdout": "",
+   "stderr": "NOTE: ログ: @ROOT@/work/.claude/reviews/reviewer-x-iter1.md\nNOTE: 起動コマンドを上書きしています(profile 由来ではなく、ユーザーの明示指定であることが前提)\nERROR [internal] 予期しない失敗(終了コード 1・行 527)\n",
+   "marks": [],
+   "boundary": false,
+   "tree": {
+    "work/.claude": [
+     "directory",
+     493,
+     null
+    ],
+    "work/.claude/reviews": [
+     "directory",
+     493,
+     null
+    ],
+    "work/.claude/reviews/reviewer-x-iter1.md": [
+     "file",
+     420,
+     "e5cbd12957bb23eee717a030f74e88800be87516e3d8f28b98213742902ecb1e"
+    ]
+   },
+   "prompt": {
+    "length": 905,
+    "sha256": "c280a1af7102eac8305a68b696a81e3202ba22ce915ad940dd9750545fd870ea"
+   }
+  },
+  "値の読み方/ランダム137-cutf8-command": {
+   "returncode": 20,
+   "stdout": "",
+   "stderr": "NOTE: ログ: @ROOT@/work/.claude/reviews/reviewer-x-iter1.md\nNOTE: 起動コマンドを上書きしています(profile 由来ではなく、ユーザーの明示指定であることが前提)\nERROR [internal] 予期しない失敗(終了コード 1・行 527)\n",
+   "marks": [],
+   "boundary": false,
+   "tree": {
+    "work/.claude": [
+     "directory",
+     493,
+     null
+    ],
+    "work/.claude/reviews": [
+     "directory",
+     493,
+     null
+    ],
+    "work/.claude/reviews/reviewer-x-iter1.md": [
+     "file",
+     420,
+     "e5cbd12957bb23eee717a030f74e88800be87516e3d8f28b98213742902ecb1e"
+    ]
+   },
+   "prompt": {
+    "length": 905,
+    "sha256": "c280a1af7102eac8305a68b696a81e3202ba22ce915ad940dd9750545fd870ea"
+   }
+  },
+  "値の読み方/完了条件13-行527": {
+   "returncode": 20,
+   "stdout": "",
+   "stderr": "NOTE: ログ: @ROOT@/work/.claude/reviews/reviewer-x-iter1.md\nNOTE: 起動コマンドを上書きしています(profile 由来ではなく、ユーザーの明示指定であることが前提)\nERROR [internal] 予期しない失敗(終了コード 1・行 527)\n",
+   "marks": [],
+   "boundary": false,
+   "tree": {
+    "work/.claude": [
+     "directory",
+     493,
+     null
+    ],
+    "work/.claude/reviews": [
+     "directory",
+     493,
+     null
+    ],
+    "work/.claude/reviews/reviewer-x-iter1.md": [
+     "file",
+     420,
+     "5830375248da1be79153de2b311e204e21cfea24d0242849a95cde424fcea9e8"
+    ]
+   },
+   "prompt": {
+    "length": 905,
+    "sha256": "c280a1af7102eac8305a68b696a81e3202ba22ce915ad940dd9750545fd870ea"
+   }
+  },
+  "値の読み方/行443": {
+   "returncode": 20,
+   "stdout": "",
+   "stderr": "ERROR [internal] 予期しない失敗(終了コード 1・行 443)\n",
+   "marks": [],
+   "boundary": false,
+   "tree": {},
+   "prompt": null
+  },
+  "値の読み方/逆斜線と切れた字[5C E3]-flag": {
+   "returncode": 20,
+   "stdout": "",
+   "stderr": "ERROR [internal] 予期しない失敗(終了コード 1・行 443)\n",
+   "marks": [],
+   "boundary": false,
+   "tree": {},
+   "prompt": null
+  },
+  "値の読み方/逆斜線と切れた字[5C E3]-flag-境界の起動": {
+   "returncode": 20,
+   "stdout": "",
+   "stderr": "ERROR [internal] 予期しない失敗(終了コード 1・行 443)\n",
+   "marks": [],
+   "boundary": false,
+   "tree": {},
+   "prompt": null
+  },
+  "値の読み方/逆斜線と切れた字[5C E3]-flagが違う語": {
+   "returncode": 20,
+   "stdout": "",
+   "stderr": "ERROR [internal] 予期しない失敗(終了コード 1・行 443)\n",
+   "marks": [],
+   "boundary": false,
+   "tree": {},
+   "prompt": null
+  },
+  "語の引用/cutf8[E9]": {
+   "returncode": 20,
+   "stdout": "",
+   "stderr": "NOTE: ログ: @ROOT@/work/.claude/reviews/reviewer-x-iter1.md\nNOTE: 起動コマンドを上書きしています(profile 由来ではなく、ユーザーの明示指定であることが前提)\nERROR [internal] 予期しない失敗(終了コード 1・行 527)\n",
+   "marks": [],
+   "boundary": false,
+   "tree": {
+    "work/.claude": [
+     "directory",
+     493,
+     null
+    ],
+    "work/.claude/reviews": [
+     "directory",
+     493,
+     null
+    ],
+    "work/.claude/reviews/reviewer-x-iter1.md": [
+     "file",
+     420,
+     "e5cbd12957bb23eee717a030f74e88800be87516e3d8f28b98213742902ecb1e"
+    ]
+   },
+   "prompt": {
+    "length": 905,
+    "sha256": "c280a1af7102eac8305a68b696a81e3202ba22ce915ad940dd9750545fd870ea"
+   }
+  },
+  "語の引用/cutf8[U+3000+切れた字]": {
+   "returncode": 20,
+   "stdout": "",
+   "stderr": "NOTE: ログ: @ROOT@/work/.claude/reviews/reviewer-x-iter1.md\nNOTE: 起動コマンドを上書きしています(profile 由来ではなく、ユーザーの明示指定であることが前提)\nERROR [internal] 予期しない失敗(終了コード 1・行 527)\n",
+   "marks": [],
+   "boundary": false,
+   "tree": {
+    "work/.claude": [
+     "directory",
+     493,
+     null
+    ],
+    "work/.claude/reviews": [
+     "directory",
+     493,
+     null
+    ],
+    "work/.claude/reviews/reviewer-x-iter1.md": [
+     "file",
+     420,
+     "e5cbd12957bb23eee717a030f74e88800be87516e3d8f28b98213742902ecb1e"
+    ]
+   },
+   "prompt": {
+    "length": 905,
+    "sha256": "c280a1af7102eac8305a68b696a81e3202ba22ce915ad940dd9750545fd870ea"
+   }
+  },
+  "語の引用/cutf8[切れた字+逆斜線2つ+U+3000]": {
+   "returncode": 20,
+   "stdout": "",
+   "stderr": "NOTE: ログ: @ROOT@/work/.claude/reviews/reviewer-x-iter1.md\nNOTE: 起動コマンドを上書きしています(profile 由来ではなく、ユーザーの明示指定であることが前提)\nERROR [internal] 予期しない失敗(終了コード 1・行 527)\n",
+   "marks": [],
+   "boundary": false,
+   "tree": {
+    "work/.claude": [
+     "directory",
+     493,
+     null
+    ],
+    "work/.claude/reviews": [
+     "directory",
+     493,
+     null
+    ],
+    "work/.claude/reviews/reviewer-x-iter1.md": [
+     "file",
+     420,
+     "e5cbd12957bb23eee717a030f74e88800be87516e3d8f28b98213742902ecb1e"
+    ]
+   },
+   "prompt": {
+    "length": 905,
+    "sha256": "c280a1af7102eac8305a68b696a81e3202ba22ce915ad940dd9750545fd870ea"
+   }
+  }
+ }
+}

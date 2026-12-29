@@ -1,0 +1,10 @@
+{
+ "name": "a-model-word",
+ "group": "判定 3",
+ "required": "{model} で語を消さない",
+ "about": "モデルが無いときに {model} の語(と前の語)を消す所を、語を残す形に変える",
+ "file": "native/crates/cli/src/commands/review_agent/state.rs",
+ "function": "build_cmd",
+ "old": "                        cmd.pop();",
+ "new": "                        cmd.push(word.clone());"
+}

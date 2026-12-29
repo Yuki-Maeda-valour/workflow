@@ -1,0 +1,10 @@
+{
+ "name": "f-runner-name",
+ "group": "ランナーとモデル",
+ "required": null,
+ "about": "使えない字の集合から / を外す",
+ "file": "native/crates/cli/src/commands/review_agent/args.rs",
+ "function": "check",
+ "old": "        b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-')",
+ "new": "        b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-' | b'/')"
+}

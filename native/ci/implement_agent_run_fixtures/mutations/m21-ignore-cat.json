@@ -1,0 +1,9 @@
+{
+ "name": "m21-ignore-cat",
+ "group": "書き込みの故障",
+ "case": "成功-stdoutdevfull",
+ "about": "生出力の cat の失敗を無視する",
+ "file": "native/crates/cli/src/commands/implement_agent/execute.rs",
+ "old": "    shell.after(site, status == 0, status)?;\n    Ok(())\n}\n\nfn real_run",
+ "new": "    let _ = status;\n    Ok(())\n}\n\nfn real_run"
+}

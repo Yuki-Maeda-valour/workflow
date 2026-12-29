@@ -1,0 +1,10 @@
+{
+ "name": "d-window",
+ "group": "プロンプトの組み立て",
+ "required": "窓の長さ",
+ "about": "窓の長さの 4096 を 4095 に変える",
+ "file": "native/crates/cli/src/commands/review_agent/prompt.rs",
+ "function": "WINDOW",
+ "old": "const WINDOW: usize = 4096;",
+ "new": "const WINDOW: usize = 4095;"
+}

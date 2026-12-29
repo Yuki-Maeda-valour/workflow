@@ -1,0 +1,8 @@
+{
+ "name": "u3-stop-after-log",
+ "group": "文字コード",
+ "about": "文字コードの確かめを、保護領域とログを作った後に行う",
+ "file": "native/crates/cli/src/commands/implement_agent/mod.rs",
+ "old": "    state::default_table(shell, context)?;\n    shell.checkpoint()?;\n    // 517〜519 行。\n    shell.set_signal_traps();\n    let base = state::candidates(shell, context)?;\n    state::make_state_dir(shell, &base)?;\n    log_place::open(shell, context)?;\n",
+ "new": "    let checked = std::mem::replace(&mut shell.world.bash_codeset, BashText::from_env(&|_| None));\n    state::default_table(shell, context)?;\n    shell.checkpoint()?;\n    // 517〜519 行。\n    shell.set_signal_traps();\n    let base = state::candidates(shell, context)?;\n    state::make_state_dir(shell, &base)?;\n    log_place::open(shell, context)?;\n    shell.world.bash_codeset = checked;\n    state::check_codeset(shell)?;\n"
+}

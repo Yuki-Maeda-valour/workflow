@@ -1,0 +1,10 @@
+{
+ "name": "b-quote-ascii",
+ "group": "語の引用",
+ "required": "ASCII だけを空白と見て引用する",
+ "about": "地域設定の空白でなく、ASCII の空白 6 種だけを見る",
+ "file": "native/crates/cli/src/commands/review_agent/judge.rs",
+ "function": "quote_cmd",
+ "old": "        if text.has_space(word) {",
+ "new": "        if word.iter().any(|b| matches!(b, b' ' | 9..=13)) {"
+}

@@ -1,0 +1,10 @@
+{
+ "name": "f-log-number",
+ "group": "既定名のログ",
+ "required": null,
+ "about": "番号の始まりを 1 つずらす",
+ "file": "native/crates/cli/src/commands/implement_agent/log_place.rs",
+ "function": "default_name",
+ "old": "    let mut number = 1u64;",
+ "new": "    let mut number = 2u64;"
+}

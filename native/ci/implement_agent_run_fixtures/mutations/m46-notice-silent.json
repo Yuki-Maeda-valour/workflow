@@ -1,0 +1,9 @@
+{
+ "name": "m46-notice-silent",
+ "group": "知らせの行",
+ "case": "中止の後のrm-すぐ止まる[INT]-道2",
+ "about": "INT で止まった後も、後始末の rm の知らせの行を出す",
+ "file": "native/crates/cli/src/commands/implement_agent/shell.rs",
+ "old": "if !self.silent && !int {",
+ "new": "if !int {"
+}

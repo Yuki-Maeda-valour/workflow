@@ -108,6 +108,8 @@ def native_build_command(command):
     match = match or re.match(r"python3 -B native/ci/build\.py" r" (r4n-universal|r4n)(?: |$)", command)
     # R4L(#547)の比較も、別のジョブ(r4l・r4l-universal)で流す。
     match = match or re.match(r"python3 -B native/ci/build\.py" r" (r4l-universal|r4l)(?: |$)", command)
+    # R4X-4(#567)の比較も、別のジョブ(review-agent・review-agent-universal)で流す。
+    match = match or re.match(r"python3 -B native/ci/build\.py" r" (review-agent-universal|review-agent)(?: |$)", command)
     # Intel Mac の比較の道具(#569)は、ジョブ mac-tools で 1 回だけ用意する。
     match = match or re.match(r"python3 -B native/ci/build\.py" r" (mac-tools)(?: |$)", command)
     return match[1] if match else None
@@ -164,6 +166,8 @@ REQUIRED_NATIVE_JOBS = (
     "implement-agent-universal",
     "r4n",
     "r4n-universal",
+    "review-agent",
+    "review-agent-universal",
 )
 # 比較のジョブ(R4E #482・S3I-A #474): (ジョブ名, build.py の位置引数, matrix の機種の集合, needs)。
 COMPARISON_JOBS = (
@@ -183,6 +187,9 @@ COMPARISON_JOBS = (
     # R4N(#546)
     ("r4n", "r4n", set(RUNNERS), "build"),
     ("r4n-universal", "r4n-universal", {"macos-x86_64", "macos-arm64"}, "combine"),
+    # R4X-4(#567)
+    ("review-agent", "review-agent", set(RUNNERS), "build"),
+    ("review-agent-universal", "review-agent-universal", {"macos-x86_64", "macos-arm64"}, "combine"),
     # S3I-C(#476)
     ("implement-guard-compare", "implement-guard-compare", set(RUNNERS), "build"),
     ("implement-guard-compare-universal", "implement-guard-compare-universal", {"macos-x86_64", "macos-arm64"}, "combine"),
@@ -246,7 +253,9 @@ D2_TIMEOUTS = {"d2": 150, "d2-universal": 90}
 # implement-agent-universal 89 秒で、2 倍の 164 秒・178 秒は、どちらも 5 分に切り上がる。
 # R4X-2(#565)で範囲 full が長くなり、4 CPU に絞った基準の容器で 109.5 秒かかった。内側の上限(ジョブの上限 − 3 分)がその 2 倍より
 # 長くなるように、implement-agent を 10 分にした(5 分単位の切り上げ。根拠は docs/testing.md の R4X-2 の節)。
-R4X1_TIMEOUTS = {"implement-agent": 10, "implement-agent-universal": 5}
+# R4X-3(#566)の比較器を同じジョブで後に流すので、30 分と 15 分にした。4 CPU に絞った基準の容器の 2 つの比較器の合計と、Mac の経路の
+# 模擬(2 CPU)の合計の、それぞれ 2 倍が、内側の上限に収まる(5 分単位の切り上げ。根拠は docs/testing.md の R4X-3 の節)。
+R4X1_TIMEOUTS = {"implement-agent": 30, "implement-agent-universal": 15}
 # R4N(#546)の比較のジョブの上限(分)。比較の上限 90 分 × 1 回 + 準備 5 分 + 余裕 15 分(式と根拠は build.py の R4N_TIMEOUT の横)。
 R4N_TIMEOUTS = {"r4n": 110, "r4n-universal": 110}
 # R4L の上限(分)。どちらのジョブも比較器(自己検査を含む)を 1 回だけ流す。r4l はビルドしない(build の tar を受け取る)。
@@ -263,6 +272,9 @@ R4N_TIMEOUTS = {"r4n": 110, "r4n-universal": 110}
 # 準備の分は推測で、CI の実測で見直す(docs/testing.md の R4L の節)。
 R4L_PREPARATION_MINUTES = {"r4l": 10, "r4l-universal": 5}
 R4L_TIMEOUTS = {"r4l": 60, "r4l-universal": 55}
+# R4X-4(#567)の比較のジョブの上限(分)。準備 2 分 + 比較 + 自己検査などの余り 6 分(build.py の review_agent_timeout)。比較 2 つの
+# 合計の実測は、Mac x86_64 の CI で 195 秒、基準の容器で 172 秒で、内側の上限(22 分・12 分)はその 3 倍より長い。
+R4X4_TIMEOUTS = {"review-agent": 30, "review-agent-universal": 20}
 
 # Intel Mac の比較の道具(#569)。ジョブ mac-tools が 1 回だけ用意し、同じ run の成果物として渡す。
 # 道具を使ってよいジョブ(build.py の操作と同じ名前)と、mac-tools のほかに待つジョブ。道具を使うジョブを足すときは、ここへ足す。
@@ -493,6 +505,8 @@ def check_document(document):
         native_timeouts.update(R4N_TIMEOUTS)
         # R4L(#547)の比較も別のジョブ(r4l・r4l-universal)で流す。
         native_timeouts.update(R4L_TIMEOUTS)
+        # R4X-4(#567)の比較も別のジョブ(review-agent・review-agent-universal)で流す。
+        native_timeouts.update(R4X4_TIMEOUTS)
         # Intel Mac の比較の道具(#569)を用意するジョブ mac-tools。
         native_timeouts.update(MAC_TOOLS_TIMEOUTS)
         steps = job.get("steps")
@@ -570,6 +584,8 @@ def check_document(document):
                                and native_build_command(step.get("run")) in R4N_TIMEOUTS]
         comparison_indices += [index for index, step in enumerate(steps) if isinstance(step, dict)
                                and native_build_command(step.get("run")) in R4L_TIMEOUTS]
+        comparison_indices += [index for index, step in enumerate(steps) if isinstance(step, dict)
+                               and native_build_command(step.get("run")) in R4X4_TIMEOUTS]
         python_indices = [index for index, step in enumerate(steps) if isinstance(step, dict)
                           and str(step.get("uses", "")).startswith("actions/setup-python@")]
         if comparison_indices and (len(python_indices) != 1 or not 2 <= python_indices[0] < min(comparison_indices)):

@@ -1101,7 +1101,7 @@ D2(#542)で、製品の登録表へ2つの起動の形を足しました(`run_pr
 #545で、`implement-agent.sh` の1〜714行(引数・使い方・値の検査・`--log-file` の語彙の正規化・既定表・指標・保護領域の候補の解決の始め)と、候補が1つも残らないときの725行を実装しました。製品CLIの登録表・help・配布・既存の呼出元は変えていません。715行から後は、次の [R4X-2 の節](#implement-agentの保護領域の作成からdry-runまでr4x-2)にあります。
 
 - `crates/cli/src/commands/implement_agent/` に部品があります。
-  - `mod.rs`: 入口 `main_entry(argv, stop)` と、旧版の行との対応表(先頭)。境界の印で止める位置は、R4X-2 で937行の手前へ移りました。起動したときに、bash と同じく自分の SIGQUIT を無視にし、SIGCHLD を既定に戻します。
+  - `mod.rs`: 入口 `main_entry(argv, stop)` と、旧版の行との対応表(先頭)。境界の印は、R4X-3 で無くなりました。起動したときに、bash と同じく自分の SIGQUIT を無視にし、SIGCHLD を既定に戻します。
   - `shell.rs`・`stdio.rs`・`sites.rs`: bash の実行時の再現(3つの罠の時点・組み込みの `echo` の書き出しと失敗・`on_err`・`die`・`fail_usage`・`on_signal`・EXIT の罠・止め所)と、失敗の場所と行番号の表。`die`・`on_err`・`on_signal` はログの状態(`LogState`)を値で持ち、開いた後はログにも書きます(R4X-2)。
   - `args.rs`・`usage.txt`: 引数・使い方(旧版の2〜98行)・値の検査・352行の空白だけかの確かめ。
   - `paths.rs`: `[ -f ]` などの判定・論理の `cd`・`pwd -P`(bash 5.2 の `sh_physpath` と同じ解き方)・`real_dir`・bash のコマンドの探し方。
@@ -1114,19 +1114,24 @@ D2(#542)で、製品の登録表へ2つの起動の形を足しました(`run_pr
   - `#![deny(unsafe_code)]` の中で、初期化の表への登録(Linuxは `.init_array`、Macは `__DATA,__mod_init_func`)の1項目だけを `#[allow(unsafe_code)]` にしています。製品の実行ファイルはこの関数を参照しません。
   - 先頭の隠しの引数 `--r4x1-stop <フォルダ>`(止め所で合図を待つ。地点は23個)は、この実行物だけが受けます。隠しの引数は、この1つだけです。
   - `dirname`・`basename` の Rust の再現は、隠しの引数で流さず、単体テストが固定期待 `native/ci/implement_agent_fixtures/tool_outputs.json`(基準の容器で本物の道具を測った594件)と照らします。
-- 比較器は、bash 4.0 以上が無い Mac では、Rust の結果を Mac の固定期待(`native/ci/implement_agent_fixtures/mac_fixed.json`。R4X-2 を足して944件。基準の容器で旧版を流して作る)と比べます。範囲 mac の残りの77件は、名前と理由を付けて未実施にします。扱いは [設計のR4X-1節](../docs/design.md#mac-での比べ方) にあります。
-- Rust の単体テストは、`cargo test --locked -p dev-workflow-cli --example implement_agent_contract -- --skip environment_guard:: --skip host_check::` で流れます(Linux で120件。R4R の60件を含む)。外した2つの部品のテストは、`s2e_contract` と `r4h_contract` で流れます。platform の15件(終わりの信号の表・受けた印・子の信号の扱い・Mac の `getcwd` の子の7件・Linux の長いパスの `getcwd` の1件・Mac のフォルダの持ち方の4件。子の信号の扱いの1件と長いパスの1件は Linux だけ)は `cargo test --locked` で流れます。
+- 比較器は、`--mac-old-bash` を渡さない Mac では、Rust の結果を Mac の固定期待(`native/ci/implement_agent_fixtures/mac_fixed.json`。R4X-2 を足して944件。基準の容器で旧版を流して作る)と比べます。範囲 mac の残りの77件は、名前と理由を付けて未実施にします。扱いは [設計のR4X-1節](../docs/design.md#mac-での比べ方) にあります。
+- Rust の単体テストは、`cargo test --locked -p dev-workflow-cli --example implement_agent_contract -- --skip environment_guard:: --skip host_check::` で流れます(Linux で192件〈R4X-3 と #583 を足した後。2026-12-28〉。R4R の60件を含む)。外した2つの部品のテストは、`s2e_contract` と `r4h_contract` で流れます。platform の15件(終わりの信号の表・受けた印・子の信号の扱い・Mac の `getcwd` の子の7件・Linux の長いパスの `getcwd` の1件・Mac のフォルダの持ち方の4件。子の信号の扱いの1件と長いパスの1件は Linux だけ)は `cargo test --locked` で流れます。
 
 契約と当てた決定は [設計のR4X-1節](../docs/design.md#implement-agentの引数の検査の区間r4x-1)にあります。
 [比較の手順と件数](../docs/testing.md#r4x-1の比較)に従ってください。通常の`cargo test --locked`だけでは、exampleの単体検査と旧版比較は完了しません。
 
 ## implement-agentの保護領域の作成からdry-runまで(R4X-2)
 
-#565で、`implement-agent.sh` の715〜936行(保護領域の作成・ログの置き場の固定と開く・記録の頭・プロンプトの長さ・判定1〜3′)と、965〜974行(`--dry-run` の終わり)を実装しました。未登録・未配布です。製品CLIの登録表・help・配布・既存の呼出元は変えていません。937行のヘルプ照合から後は R4X-3 で移します。
+#565で、`implement-agent.sh` の715〜936行(保護領域の作成・ログの置き場の固定と開く・記録の頭・プロンプトの長さ・判定1〜3′)と、965〜974行(`--dry-run` の終わり)を実装しました。未登録・未配布です。製品CLIの登録表・help・配布・既存の呼出元は変えていません。937行のヘルプ照合から後は、次の [R4X-3 の節](#implement-agentのヘルプ照合から後r4x-3)にあります。
 
+- #583 で、文字コードの扱いを `review-agent` の部品 `bash_text.rs` にそろえました([契約](../docs/design.md#文字コードの扱い583))。
+  - 起動時に `BashText::from_env` で決め、`World.bash_codeset` に持ちます。
+  - `state.rs` の `check_codeset` が、動かさない文字コードと、合わない地域設定のデータを、448行の所で終了値20で止めます。
+  - `record.rs` の `count_with_tool`・`finish_length` は、`wc` の訳を Rust の中で作れないときに、本物の `wc` を先頭から起動します。先頭へ戻せなければ起動しません。
+  - `shell.rs` の `loop_stdin` は、917行の判定で止まるときに起動する `rm` の標準入力です。
 - 入口は R4X-1 と同じ `main_entry(argv, stop)` と、検査専用の `implement_agent_contract` です。
   - `--dry-run` を付けると、旧版の最後(終了値0)まで動きます。
-  - 付けなければ、stderr に `ERROR [r4x-2-boundary] ヘルプ照合から後は R4X-3 で移す` を出し、保護領域を消して終了値99で止まります。
+  - 付けなければ、937行のヘルプ照合へ進みます(R4X-3)。
 - `crates/cli/src/commands/implement_agent/` に足した部品:
   - `state.rs`: 候補の `mkdir -p`・`chmod 700`・除外の判定と、`mktemp -d`(`make_state_dir`)。`timeout_name` は、子の環境の `TIMEOUT_BIN` の値を決めます。
   - `log_place.rs`: `open_log`(既にあるファイルを壊さずに開く規則)・`pin_dir`(置き場の固定)・既定名の番号・`--log-file` の置き場・起動時の cwd へ戻る操作。
@@ -1134,7 +1139,7 @@ D2(#542)で、製品の登録表へ2つの起動の形を足しました(`run_pr
   - `judge.rs`: `quote_cmd`・`effective_bin`・判定1〜3′・dry-run の終わり。
   - `remove.rs`: `rm -rf` の再現。symlink を辿らず、いま居るフォルダから相対で探します。
   - `quoting.rs`・`wprint.rs`・`cd_help.txt`: 文に出す値の引用・印字できる字の表・`cd --help` の文。
-  - `shell.rs`: ログへの書き込み(`log_line`)・差し替えの照合(`note_log_swap`)・モデルの行(`log_model_info`)・止め所の23地点。R4X-3 は、生出力の節を `RESULT_BLOCKS` の印の所へ足します。
+  - `shell.rs`: ログへの書き込み(`log_line`)・差し替えの照合(`note_log_swap`)・モデルの行(`log_model_info`)・止め所の23地点(R4X-3 で足した分は、次の節)。
 - `crates/platform/src/implement_agent.rs` の `Cwd` は、「フォルダに入る」「その中の相対の名前の操作」「起動時の cwd へ戻る」を閉じた型です。
   - Linux はフォルダの fd、Mac は処理するスレッドの cwd を使います。どちらかは、呼出側に見せません。
   - Mac で読めないフォルダは、パスの字と番号(デバイス・inode)で持ち、使うたびに照らします。違えば `Cwd::trouble` に残り、`Shell::placed` が命令の区切りで止めます。
@@ -1147,6 +1152,79 @@ D2(#542)で、製品の登録表へ2つの起動の形を足しました(`run_pr
 
 契約と当てた決定は [設計のR4X-2節](../docs/design.md#implement-agentの保護領域の作成からdry-runまでr4x-2)にあります。
 [比較の手順と件数](../docs/testing.md#r4x-2の比較)に従ってください。
+
+## implement-agentのヘルプ照合から後(R4X-3)
+
+#566で、`implement-agent.sh` の937〜964行と975〜1054行(ヘルプ照合・プローブ・本実行・時間切れ・走行中のランナーの止め方・生出力)を実装しました。これで `implement-agent.sh` の全部の行が動きます。未登録・未配布です。製品CLIの登録表・help・配布・既存の呼出元は変えていません。
+
+- 入口は R4X-1 と同じ `main_entry(argv, stop)` と、検査専用の `implement_agent_contract` です。
+  - `main_entry_with(argv, stop, wait)` は、待ちに入った印の呼び返し(`runner::WaitHook`)も受けます。検査専用の入口だけが使います。
+- `crates/cli/src/commands/implement_agent/` に足した部品:
+  - `runner.rs`: `run_timeout` の2つの道(`timeout` で起動する形と、Rust が期限を数える形)・`kill_tree`・道具の確かめ(`find_tool`)・137と143の読み替え(`normalize`)・起動の失敗の文。旧版のスクリプトに固有の文と行番号は `sites::RUN` から読みます。
+  - `execute.rs`: ヘルプ照合・プローブ・本実行。語の境目の判定は `find_word` です。隣が ASCII でない字のときなどだけ、`grep` を起動します。
+  - `output.rs`: `cat` の再現・ログの生出力の節(`log_block`)・プローブの出力の読み取り(`probe_read`・`disp_val`)・プロンプトの読み取り。
+- `crates/platform/src/runner_process.rs` は、次の操作を安全な関数で公開します。この単位の `unsafe` は、このファイルの中だけにあります。
+
+| 関数 | 中身 |
+|---|---|
+| `start(&Launch)` | ランナーの起動。旧版の fd 7・8・9 を閉じ、信号の扱いと止めを決めてから exec します。exec の失敗の番号は、パイプで親へ返します |
+| `has_ended(pid)`・`collect(pid)` | 回収せずに終わりを見る関数と、回収する関数 |
+| `pause(limit)`・`wait_readable(fd, limit)` | 信号でも戻る短い待ち |
+| `start_nap(seconds)`・`start_copy(source, to, reader)` | 旧版の `sleep`・`cat` の代わりに、本体を fork した子(`Worker`) |
+| `open_now(cwd, name)` | 入力を、FIFO でも待たずに開きます(Mac は今までどおり待ちます) |
+| `copies_onto_itself(from, to)` | 入力と書き先が同じファイルかの確かめ(GNU `cat` 9.4 と同じ条件)。書き続けてディスクを埋めないために使います |
+| `children(parent)`・`is_same(kin)` | 直接の子の一覧(Linux は `/proc`、Mac は `proc_listpids`)と、開始の時刻が変わっていないかの確かめ |
+| `send(target, signal)` | 番号かグループへの信号の送信 |
+
+- 待ちは50ミリ秒の区切りです。区切りごとに、受けた信号の印と子の終わりを見直します。印を見てから `waitpid` で眠る形は、直後の信号を見落とすので使いません。
+- 本体の子は、KILL まで送り終えてから回収します。番号が別のプロセスに使い回された後に送らないためです。
+- `--r4x1-stop <フォルダ>` を付けると、待ちの代わりの子を置くたびに、フォルダの `waits` へ `<秒数> <番号>` の行を足します。秒数が0の行は、`cat` などの代わりの子です。止め所の地点は6つ増えました([設計のR4X-3節](../docs/design.md#検査専用の印と止め所r4x-3))。
+- 単体テストは、R4X-1 と同じ `cargo test --locked -p dev-workflow-cli --example implement_agent_contract -- --skip environment_guard:: --skip host_check::` で流れます(R4X-1〜R4X-3 と #583 の合計は Linux で192件。Mac の件数は、#583 と合わせた後は未確認。2026-12-28)。`runner_process.rs` の Linux の9件(Mac は8件)は `cargo test --locked` で流れます。
+- 新しい外部の crate は足していません。
+
+契約と当てた決定は [設計のR4X-3節](../docs/design.md#implement-agentのヘルプ照合から後r4x-3)にあります。
+[比較の手順と件数](../docs/testing.md#r4x-3の比較)に従ってください。
+
+## review-agentのランナーを起動する前まで(R4X-4)
+
+#567で、`review-agent.sh` の1〜927行のうち、ランナーを起動しない部分(引数・上書きのコマンド・ログの置き場・記録の頭・プロンプトの組み立て・判定1〜3・`--dry-run` の終わり)を実装しました。未登録・未配布です。製品CLIの登録表・help・配布・既存の呼出元は変えていません。ランナーの起動から後は R4X-5(#568)で移します。
+
+- 入口は `main_entry(argv, stop, prompt_out)` です。検査専用の `review_agent_contract` だけが呼びます。
+  - `stop` は止め所の呼び返し、`prompt_out` は組み立てたプロンプトを書くファイルです。どちらも `None` なら何もしません。
+  - `--dry-run` を付けると、旧版の最後(終了値0)まで動きます。
+  - 付けなければ、stderr に `ERROR [r4x-4-boundary] ランナーの起動から後は R4X-5 で移す` を出し、終了値99で止まります。
+- `crates/cli/src/commands/review_agent/` の部品:
+
+| ファイル | 中身 |
+|---|---|
+| `mod.rs` | 入口・旧版の行との対応表(先頭)・起動時の動き・子の環境・固定値(`SCRIPT_NAME`・`ARRAYS`・`LOG_PREFIX`) |
+| `args.rs`・`usage.txt` | 引数・使い方(旧版の2〜71行)・値の検査 |
+| `state.rs` | `--log-file` の正規化・既定表・上書きの決まり・コマンドの組み立て・文字コードで止まる所(443行。`--log-file` があるときの `dirname`・`basename` だけは先に動く) |
+| `record.rs` | プロンプトの絶対パス・記録の頭 |
+| `prompt.rs`・`schema.txt` | プロンプトの組み立て・付与ブロック・長さの判定 |
+| `judge.rs` | 判定1〜3・コマンドの表示・dry-run の終わり |
+| `quoting.rs`・`wide.rs` | 文に出す名前の引用・bash が値を作り直すときの動き |
+| `sites.rs` | 失敗の場所と、旧版の行番号の表 |
+| `not_started.rs` | ランナーを起動する部品(`implement_agent` の `runner`・`output`・`execute`)の、何もしない代わり。共用の `shell.rs` を組むためだけに置く。R4X-5(#568)で本物に替えて消す |
+| `tests.rs` | 単体テスト |
+
+- `implement_agent` の `childenv`・`launch`・`locale`・`log_place`・`paths`・`quoting`・`remove`・`shell`・`stdio`・`tools`・`wprint` を、`#[path]` で読み込んで使います。使わない公開の関数の警告は、読み込みの宣言で止めています。
+- `implement_agent/bash_text.rs` は、旧版の bash が使う文字コードの決め方と、字の区切りの規則です。`implement_agent/mod.rs` と `review_agent/mod.rs` の両方が読み込みます(#583 から)。
+  - `BashText::from_env(&lookup)` で文字コードを決めます。動かさないときは `UnsupportedCodeset` を返します。
+  - 呼ぶ側は `message()` を stderr へ出し、`STOP_EXIT`(20)で終わります。
+  - 地域設定のデータが機械に合うかを確かめられないときは、`unverified_message(&[値, …])` に判定に使う値を渡します。`Some` なら、その文を出して止まります。空の一覧なら `None` です。
+  - Mac の選び方は、`locale.rs` の `mac_ctype_name` だけで決めます。Mac では EUC-JP も動かしません。glibc の選び方(`choose`)は Linux だけで組み込みます。
+  - `implement-agent` の側の直し(#583)も使います。
+- `crates/platform/src/bash_locale.rs` は、Mac の libc の関数(`newlocale`・`mbrtowc_l`・`iswspace_l`・`iswprint_l`・`isspace_l`・`isprint_l`・`nl_langinfo_l`)を安全な関数で公開します。Mac だけで組み込みます。全部の種類が入っているかは、`crates/platform/src/implement_agent.rs` の `mac_all_installed` で確かめます。文字コードの名前は、同じファイルの `mac_codeset_of` で読みます(`en_US` のように名前が空のときは、`あ` を読んで UTF-8 かを決めます)。Mac の2機種(x86_64・arm64)の実機で、直した後の比較と単体が全部合格しました(2026-12-27)。
+- `crates/cli/examples/review_agent_contract.rs` は検査専用入口です。隠しの引数は、先頭にあるときだけ受けます。
+  - `--r4x1-stop <フォルダ>`: 止め所で合図を待ちます。`cat`・`cat-before`・`wc-before` は、入口の表 `RENAMED` で共用の地点に読み替えます。
+  - `--r4x4-prompt-out <ファイル>`: 853行の時点で、組み立てたプロンプトを書きます。
+  - `--r4x4-bash-text`: 標準入力の値ごとに、字の扱いの結果を出します。ほかの引数と組にしません。
+- Rust の単体テストは、`cargo test --locked -p dev-workflow-cli --example review_agent_contract -- --skip environment_guard:: --skip host_check::` で流れます(Linux で128件。2026-12-27)。
+- 新しい外部の crate は足していません。
+
+契約・止まる条件・認めた差は [設計のR4X-4節](../docs/design.md#review-agentのランナーを起動する前までr4x-4)にあります。
+[比較の手順と件数](../docs/testing.md#r4x-4の比較)に従ってください。通常の`cargo test --locked`だけでは、exampleの単体検査と旧版比較は完了しません。
 
 ## Issue本文の取得・更新・作成(R4J)
 

@@ -1,0 +1,8 @@
+{
+ "name": "u2-no-data-stop",
+ "group": "地域設定",
+ "about": "機械に合わない(壊れた)地域設定のデータだけは、止まらずに進む",
+ "file": "native/crates/cli/src/commands/implement_agent/state.rs",
+ "old": "Err(stopped) => Some(stopped.message()),",
+ "new": "Err(stopped) => (!stopped.unusable).then(|| stopped.message()),"
+}

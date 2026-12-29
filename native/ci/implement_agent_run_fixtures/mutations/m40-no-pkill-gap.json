@@ -1,0 +1,9 @@
+{
+ "name": "m40-no-pkill-gap",
+ "group": "時間切れ",
+ "case": "TERMの後始末-先に作った子",
+ "about": "直接の子へ、すぐに TERM を送る(旧版の pkill の起動の間を置かない)",
+ "file": "native/crates/cli/src/commands/implement_agent/runner.rs",
+ "old": "    std::thread::sleep(PKILL_START);\n",
+ "new": "    let _ = PKILL_START;\n"
+}

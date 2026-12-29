@@ -1,0 +1,8 @@
+{
+ "name": "m58-hold-input",
+ "group": "大きい入力",
+ "about": "ヘルプとプロンプトを、区切らずに全部ためて読む",
+ "file": "native/crates/cli/src/commands/implement_agent/output.rs",
+ "old": "        Input::Late(fd) => return take_elsewhere(shell, path, Some(fd), orphan, sink),\n    };\n    let mut buffer = vec![0u8; 65536];\n",
+ "new": "        Input::Late(fd) => return take_elsewhere(shell, path, Some(fd), orphan, sink),\n    };\n    let mut buffer = vec![0u8; 64 << 20];\n"
+}
