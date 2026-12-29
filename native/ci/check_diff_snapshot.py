@@ -17,7 +17,7 @@ import time
 
 from diff_snapshot_fixtures import closed_env
 from diff_snapshot_fixtures import compare as compare_module
-from diff_snapshot_fixtures import legacy_adapter, profile_cases, parser_cases, platform_cases, publication, profile_races, output_faults, fd_cases, raw_env, typed_audit, coverage, entry_signals, review_cases, launch_sites, path_reduction, fixed_extra
+from diff_snapshot_fixtures import legacy_adapter, profile_cases, parser_cases, platform_cases, publication, profile_races, output_faults, fd_cases, raw_env, typed_audit, coverage, entry_signals, review_cases, launch_sites, path_reduction, fixed_extra, parts
 from diff_snapshot_fixtures.diagnostics import APPROVED_DIFFERENCES, typed_report
 from diff_snapshot_fixtures.compare import binary_path, exact_ids, file_state, fixed, run, same_result, unchanged
 from diff_snapshot_fixtures.vectors import PATHS, vectors
@@ -581,15 +581,24 @@ class GroupFailures:
     """
     def __init__(self):
         self.failures, self.failed = [], set()
+        # 群ごとの秒(測定用。合否には使わない)。
+        self.seconds = {}
+        # 最後まで流れた群(流れた順)。表からは写さず、群を抜けた所で1つずつ足す。
+        self.finished = []
 
     @contextlib.contextmanager
-    def attempt(self, scope):
+    def attempt(self, scope, *, group=True):
+        began = time.monotonic()
         try:
             yield
+            if group:
+                self.finished.append(scope)
         except (AssertionError, OSError, ValueError, RuntimeError) as error:
             self.failures.append({'scope': scope, 'message': f'{type(error).__name__}: {error}'})
             self.failed.add(scope)
             compare_module.CASE_STORE_NOT_RUN.clear()
+        finally:
+            self.seconds[scope] = round(self.seconds.get(scope, 0) + time.monotonic() - began, 3)
 
 
 FIXED_EXTRA_PREREQUISITES = {'vectors', 'review', 'profile', 'parser', 'raw-env'}
@@ -597,13 +606,86 @@ SCOPES = ['vectors', 'selftest', 'read-audit', 'profile', 'parser', 'platform', 
           'raw-env', 'entry-signals', 'review', 'partial', 'launch-table', 'path-reduced', 'fixed-extra']
 
 
+def check_finished(args, finished, *, base, result):
+    """流れるはずの群が、過不足なく1回ずつ最後まで流れたことを確かめる(失敗した群が無いときに呼ぶ)。
+
+    --parallelの親は、順番の側の群だけを流す。同時の側の群は、組の記録の照合(parts.merge)が確かめる。
+    """
+    if args.part is not None:
+        expected = parts.members(args.part)
+    elif args.only is not None:
+        expected = [args.only]
+    else:
+        expected = set(parts.SERIAL) if args.parallel else set(parts.SERIAL) | parts.CONCURRENT
+    if sorted(finished) != sorted(expected):
+        raise AssertionError(f'最後まで流れた群が予定と違います: 流れていない={sorted(set(expected) - set(finished))} '
+                             f'予定外={sorted(set(finished) - set(expected))} 流れた順={finished}')
+    if not base and args.part is None and args.only in (None, 'launch-table'):
+        # 基準でない機械では、起動場所の表の欄が必ず失敗か未実施(Mac)として残る。
+        kept = set(result['version_failures']) | {item['id'] for item in result['not_run'] if item['reason'] == 'version'}
+        if not set(parts.LAUNCH_TABLE_VERSION_FAILURES) <= kept:
+            raise AssertionError('起動場所の表の版に依る欄が、失敗にも未実施にも記録されていません')
+
+
+def run_in_parallel(runner, result, collector):
+    """6組を同時に流し、記録を確かめて、親の変数(結果・版に依る欄の観測・環境の記録・群の失敗)へ合わせる。"""
+    began = time.monotonic()
+    outcomes = runner.run()
+    merged = parts.merge(outcomes, system=platform.system(), identity=parts.identity(result, FIXTURES),
+                         profile_order=[case['id'] for case in profile_cases.cases()])
+    for key in ('external', 'additional', 'platform', 'not_run', 'version_failures'):
+        result[key] += merged[key]
+    for key in ('read_audit', 'launch_table'):
+        if key in merged:
+            result[key] = merged[key]
+    result['case_insensitive_store']['pretend'] = result['case_insensitive_store']['pretend'] or merged['pretend']
+    for scope, fields in merged['version_hits'].items():
+        for name, kinds in fields.items():
+            compare_module.VERSION_HITS.setdefault(scope, {}).setdefault(name, set()).update(kinds)
+    compare_module.VERSION_MASKED.update(merged['version_masked'])
+    closed_env.ENVIRONMENTS.update(merged['environments'])
+    for name, digests in merged['cases'].items():
+        closed_env.CASES.setdefault(name, []).extend(digests)
+    review_cases.CF_RECORDS.extend(merged['mac_cf_user_text_encoding'])
+    collector.failures.extend(merged['problems'])
+    collector.failed.update(merged['failed_scopes'])
+    collector.seconds.update(merged['scope_seconds'])
+    jobs, cpus = parts.job_count()
+    result['parallel'] = {'cpus': cpus, 'jobs': jobs, 'seconds': round(time.monotonic() - began, 3),
+                          'parts': [{'name': item['name'], 'returncode': item['returncode'], 'seconds': item['seconds'],
+                                     'count': item['record'].get('count') if isinstance(item['record'], dict) else None}
+                                    for item in sorted(outcomes, key=lambda item: parts.NAMES.index(item['name']))]}
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--report', type=Path)
-    parser.add_argument('--only', choices=SCOPES)
+    entrance = parser.add_mutually_exclusive_group()
+    entrance.add_argument('--only', choices=SCOPES)
+    entrance.add_argument('--part', choices=parts.NAMES, help='1つの組だけを流し、親が合わせるための記録を書く')
+    entrance.add_argument('--parallel', action='store_true', help='6組を同時に流して合わせ、残りの群を順に流す(全部の比較)')
     args = parser.parse_args(argv)
+    if not args.parallel:
+        return compare_all(args)
+    # 組は親と同じ環境で始める(縮めるのは組が自分で行う)。
+    runner = parts.Runner([sys.executable, '-B', Path(__file__).resolve()], dict(os.environ), jobs=parts.job_count()[0])
+    with parts.stop_on_sigterm(runner):
+        return compare_all(args, runner)
+
+
+def compare_all(args, runner=None):
     began = time.monotonic()
+    # 全部の比較(引数なしか--parallel)か。--parallelのときに親が順に流すのは、順番の側の群だけ。
+    full = args.only is None and args.part is None
+
+    def wanted(scope):
+        if args.part is not None:
+            return scope in parts.members(args.part)
+        return args.only in (None, scope) and not (args.parallel and scope in parts.CONCURRENT)
     try:
+        parts.check_table(SCOPES)
+        if args.parallel:
+            parts.process_table()  # 後始末に使うpsが無い機械では、始める前に止める。
         binary = binary_path(os.environ.get('DEV_WORKFLOW_TEST_DIFF_SNAPSHOT_BINARY'))
         typed_path = os.environ.get('DEV_WORKFLOW_S3D_TYPED_REPORT')
         # 周囲の変数を子へ渡さないよう、比較器の環境を許可一覧へ縮める(外した名前は記録する)。
@@ -634,7 +716,7 @@ def main(argv=None):
         collector = GroupFailures()
         failures, failed_scopes, attempt = collector.failures, collector.failed, collector.attempt
         proof = None
-        if args.only in (None, 'publication'):
+        if wanted('publication'):
             compare_module.CURRENT_SCOPE[0] = 'publication'
             from source_input_hash import source_input_hash
             proof = typed_report(typed_path,
@@ -644,76 +726,79 @@ def main(argv=None):
             result['typed_verified'] = proof['passed']
         with tempfile.TemporaryDirectory(prefix='s3d-env-') as work:
             result['environment_mutants_rejected'] = closed_env.self_check(work)
-        if args.only in (None, 'launch-table'):
+        if args.parallel:
+            run_in_parallel(runner, result, collector)
+        if wanted('launch-table'):
             with attempt('launch-table'):
                 compare_module.CURRENT_SCOPE[0] = 'launch-table'
                 with tempfile.TemporaryDirectory(prefix='s3d-launch-') as work:
                     result['launch_table'] = launch_table(work)
                 result['version_failures'] += result['launch_table']['version_failures']
-        if args.only in (None, 'vectors'):
+        if wanted('vectors'):
             with attempt('vectors'):
                 compare_module.CURRENT_SCOPE[0] = 'vectors'
                 result['external'] = external_vectors(binary, data['vectors'])
-        if args.only in (None, 'path-reduced'):
+        if wanted('path-reduced'):
             with attempt('path-reduced'):
                 compare_module.CURRENT_SCOPE[0] = 'path-reduced'
                 with tempfile.TemporaryDirectory(prefix='s3d-path-') as work:
                     result['path_reduced'] = path_reduction.run(binary, external_vectors=external_vectors, vectors=data['vectors'],
                                                                 fixture_type=Fixture, legacy=LEGACY, root=work)
-        if args.only in (None, 'selftest'):
+        if wanted('selftest'):
             with attempt('selftest'):
                 compare_module.CURRENT_SCOPE[0] = 'selftest'
                 result['legacy'] = selftest(binary)
                 result['not_run'] += [dict(item, scope='selftest') for item in SELFTEST_NOT_RUN]
-        if args.only in (None, 'read-audit'):
+        if wanted('read-audit'):
             with attempt('read-audit'):
                 compare_module.CURRENT_SCOPE[0] = 'read-audit'
                 result['read_audit'] = read_audits(binary)
-        if args.only in (None, 'profile'):
+        if wanted('profile'):
             with attempt('profile'):
                 compare_module.CURRENT_SCOPE[0] = 'profile'
-                result['additional'] += profile_cases.run_cases(binary, fixture_type=Fixture, legacy=LEGACY)
-        if args.only in (None, 'parser'):
+                selected = None if args.part is None else parts.profile_selected(args.part, profile_cases.cases())
+                result['additional'] += profile_cases.run_cases(binary, fixture_type=Fixture, legacy=LEGACY, selected=selected)
+        if wanted('parser'):
             with attempt('parser'):
                 compare_module.CURRENT_SCOPE[0] = 'parser'
                 result['additional'] += parser_cases.run_cases(binary, fixture_type=Fixture)
-        if args.only in (None, 'platform'):
+        if wanted('platform'):
             with attempt('platform'):
                 compare_module.CURRENT_SCOPE[0] = 'platform'
                 result['platform'] = platform_cases.run_cases(binary, fixture_type=Fixture, legacy=LEGACY)
-        if args.only in (None, 'publication'):
+        if wanted('publication'):
             with attempt('publication'):
                 compare_module.CURRENT_SCOPE[0] = 'publication'
                 result['publication'] = publication.run_cases(fixture_type=Fixture, legacy=LEGACY, typed_observations=proof.get('publication_observations', []))
                 result['signals'] = publication.run_signals(fixture_type=Fixture, legacy=LEGACY, typed_observations=proof.get('signal_observations', []))
-        if args.only in (None, 'output-faults'):
+        if wanted('output-faults'):
             with attempt('output-faults'):
                 compare_module.CURRENT_SCOPE[0] = 'output-faults'
                 result['output_faults'] = output_faults.run_cases(binary, fixture_type=Fixture, legacy=LEGACY)
             # /dev/fullが無い機械(Mac)で作れない故障は、未実施として記録する(成功に数えない。Linuxでは失敗にする)。
             result['not_run'] += [{'id': item['id'], 'reason': 'no-dev-full', 'scope': 'output-faults'} for item in result['output_faults']
                                   if item.get('status') == 'input-unavailable']
-        if args.only in (None, 'fd'):
+        if wanted('fd'):
             with attempt('fd'):
                 compare_module.CURRENT_SCOPE[0] = 'fd'
                 result['fd'] = fd_cases.run_cases(binary, fixture_type=Fixture, legacy=LEGACY)
                 result['not_run'] += [dict(item, scope='fd') for item in compare_module.CASE_STORE_NOT_RUN]
                 compare_module.CASE_STORE_NOT_RUN.clear()
-        if args.only in (None,'raw-env'):
+        if wanted('raw-env'):
             with attempt('raw-env'):
                 compare_module.CURRENT_SCOPE[0] = 'raw-env'
                 result['additional'] += raw_env.run_cases(binary,fixture_type=Fixture,legacy=LEGACY)
-        if args.only in (None,'entry-signals'):
+        if wanted('entry-signals'):
             with attempt('entry-signals'):
                 compare_module.CURRENT_SCOPE[0] = 'entry-signals'
                 result['entry_signals'] = entry_signals.run_cases(binary,fixture_type=Fixture,legacy=LEGACY)
                 exact_ids([case['id'] for case in data['entry_signals']],[item['case_id'] for item in result['entry_signals']])
-        if args.only in (None,'review'):
+        if wanted('review'):
             with attempt('review'):
                 compare_module.CURRENT_SCOPE[0] = 'review'
                 result['review'] = review_cases.run_cases(binary,fixture_type=Fixture,legacy=LEGACY)
                 exact_ids([case['id'] for case in data['review_cases']],[item['id'] for item in result['review']])
-        if args.only in (None,'partial'):
+        if wanted('partial'):
             with attempt('partial'):
                 compare_module.CURRENT_SCOPE[0] = 'partial'
                 try:
@@ -722,7 +807,7 @@ def main(argv=None):
                 except compare_module.NotRun as error:
                     exact_ids([case['id'] for case in data['partial_outputs']], error.ids)
                     result['not_run'] += [{'id': case_id, 'reason': error.reason, 'scope': 'partial'} for case_id in error.ids]
-        if args.only in (None, 'fixed-extra'):
+        if wanted('fixed-extra'):
             with attempt('fixed-extra'):
                 if failed_scopes & FIXED_EXTRA_PREREQUISITES:
                     raise AssertionError('前提の群が失敗したため流していません: ' + ', '.join(sorted(failed_scopes & FIXED_EXTRA_PREREQUISITES)))
@@ -749,10 +834,10 @@ def main(argv=None):
                     result['not_run'] += [{'id': case_id, 'reason': 'japanese-environment', 'scope': 'fixed-extra'} for case_id in japanese]
                     moved += japanese
                     result['fixed_extra']['pending'] = [i for i in result['fixed_extra']['pending'] if i not in moved]
-                if args.only is None and result['fixed_extra']['pending']:
+                if full and result['fixed_extra']['pending']:
                     raise AssertionError(f'固定入力の未到達 {len(result["fixed_extra"]["pending"])} 件: '
                                          + ', '.join(result['fixed_extra']['pending']))
-        if args.only is None and not failures:
+        if full and not failures:
             with attempt('full'):
                 compare_module.CURRENT_SCOPE[0] = 'full'
                 result['profile_replacements'] = profile_races.run_cases(helper=LEGACY.with_name('secret-profiles.py'), typed_observations=proof.get('profile_observations', []))
@@ -762,12 +847,26 @@ def main(argv=None):
                 result['coverage']=coverage.groups(result['legacy'],result['typed_assertions_required'])
                 if any(result['coverage'][group['id']]!=group['case_ids'] for group in data['groups']):
                     raise AssertionError('実行済みの71観点が固定した記録と一致しません')
-        with attempt('input-unchanged'):
+        with attempt('input-unchanged', group=False):
             unchanged(before, file_state(binary))
-        if args.only in (None, 'path-reduced') and 'path_reduced' in result:
+        if args.part is not None:
+            if not failures:
+                check_finished(args, collector.finished, base=base, result=result)
+            result['mac_cf_user_text_encoding'] = review_cases.CF_RECORDS
+            value = parts.record(args.part, result, completed=True, group_failures=failures, version_hits=compare_module.VERSION_HITS,
+                                 version_masked=compare_module.VERSION_MASKED, environments=closed_env.ENVIRONMENTS,
+                                 cases=closed_env.CASES, identity=parts.identity(result, FIXTURES),
+                                 scope_seconds=collector.seconds, seconds=round(time.monotonic() - began, 3))
+            if args.report:
+                args.report.write_text(json.dumps(value, indent=2) + '\n')
+            for item in failures:
+                print(f'S3D比較失敗(群 {item["scope"]}): {item["message"]}', file=sys.stderr)
+            print(f'組 {args.part}: 場面 {value["count"]} / {value["ids_sha256"]} / 失敗した群 {len(failures)} / {value["seconds"]} 秒')
+            return 1 if failures else 0
+        if wanted('path-reduced') and 'path_reduced' in result:
             result['not_run'] += [{'id': case_id, 'reason': 'strace', 'scope': 'path-reduced'} for case_id in result['path_reduced']['not_run']]
         # 版に依る欄: 走らせた群の観測が、manifestの欄の一覧と一致すること(印の抜けと誤りを失敗にする)。
-        scopes = (SCOPES + ['full']) if args.only is None else [args.only]
+        scopes = (SCOPES + ['full']) if full else [args.only]
         # 失敗した群・流さなかった群の観測は、印の抜けとして数えない。
         scopes = [scope for scope in scopes if scope not in failed_scopes and not (scope == 'full' and failures)]
         try:
@@ -792,8 +891,10 @@ def main(argv=None):
         result['environment'] = closed_env.report()
         result['mac_cf_user_text_encoding'] = review_cases.CF_RECORDS
         result['seconds'] = round(time.monotonic() - began, 3)
-        result['scope'] = 'full-external' if args.only is None else args.only
+        result['scope'] = 'full-external' if full else args.only
         result['group_failures'] = failures
+        result['scope_seconds'] = collector.seconds
+        result['finished_scopes'] = collector.finished
         if args.report:
             args.report.write_text(json.dumps(result, ensure_ascii=False, indent=2) + '\n')
         if failures:
@@ -801,6 +902,7 @@ def main(argv=None):
                 print(f'S3D比較失敗(群 {item["scope"]}): {item["message"]}', file=sys.stderr)
             print(f'S3D比較失敗: {len(failures)} 群が失敗しました: ' + ', '.join(item['scope'] for item in failures), file=sys.stderr)
             return 1
+        check_finished(args, collector.finished, base=base, result=result)
         if version_error:
             raise AssertionError(version_error)
         print(f'外部比較: 成功 {len(result["external"])} / 追加 {len(result["additional"])} / 旧assertion {len(result["legacy"])} / 入口の信号 {len(result["entry_signals"])} / 点検 {len(result["review"])} / 部分出力 {len(result["partial_outputs"])} / {result["seconds"]} 秒')
