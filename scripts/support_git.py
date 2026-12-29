@@ -31,6 +31,7 @@ from unittest import mock
 # commit などの後に裏で詰め直しが続くと、試験の一時領域へ書き続け、混んだ機械でファイルを取り合って落ちる(#292)。
 # autoDetach=false は、保守がそれでも始まったときに、裏で続けずに終えてから戻すため。
 # 製品が中で流す git は変えない。リポジトリの設定ファイルにも書かない(-c で渡すだけ)。
+# 例外は、テストが作る push の受け側のリポジトリだけ。-c が届かないので、receive.autogc=false を設定に書く(#600)。
 QUIET = ('-c', 'maintenance.auto=false', '-c', 'gc.auto=0', '-c', 'maintenance.autoDetach=false')
 
 
@@ -114,5 +115,5 @@ def assert_quiet(test, prepare, control_env=None):
     """準備が commit をし、手入れを 1 回も起動せず、対照は起動することを確かめる。"""
     seen = observe(prepare, control_env)
     test.assertGreater(seen.commits, 0, '準備の commit が記録に無い')
-    test.assertEqual(seen.maintenance, 0, '準備の git が手入れを起動した(support_git.QUIET が外れた)')
+    test.assertEqual(seen.maintenance, 0, '準備の git が手入れを起動した(support_git.QUIET か、push の受け側の receive.autogc=false が外れた)')
     test.assertGreater(seen.control, 0, '対照の commit が手入れを起動しない(この確かめは指定の外れを見つけられない)')

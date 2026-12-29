@@ -8,8 +8,10 @@ import io
 import os
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 import unittest
+from unittest import mock
 
 try:
     import support_git
@@ -27,13 +29,19 @@ PREPARATIONS = (
      'test_h24_real_git_positive_control_and_hook_denial_do_not_create_patch'),
     ('test_loop_permission.py', 'LoopPermissionSymlinkTest', 'test_h35_deleted_pathspec_is_one_indexed_normal_file_only'),
     ('test_loop_permission_tree.py', 'TreePermissionTest', 'test_names_are_compared_without_case'),
+    # push の受け側(-c の指定が届かない)も含む。
+    ('test_integrate_guard.py', 'MergeTest', 'test_01_up_to_date'),
+    ('test_publish_guard.py', 'PublishGuardTest',
+     'test_real_git_markers_have_positive_and_safe_negative_controls'),
 )
 
 
 def load(file):
     spec = importlib.util.spec_from_file_location('support_git_' + file[:-len('.py')], SCRIPTS / file)
     module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+    # dotted の形で流しても、読み込む先の import support_* が通るようにする。
+    with mock.patch.object(sys, 'path', [*sys.path, str(SCRIPTS)]):
+        spec.loader.exec_module(module)
     return module
 
 

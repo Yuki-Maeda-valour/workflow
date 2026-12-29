@@ -6427,6 +6427,7 @@ bash scripts/run-all-container.sh [--commit <rev> | --worktree] [--image <名前
     - 一時フォルダの準備に git を使うときは、保守を止める指定 `QUIET` を付ける(`support_git.git` で流すか、`*support_git.QUIET` を足す)。
       - 理由: git は commit の後に、裏で保守を始める。保守が作って消すファイル(`maintenance.lock`)と、テストの `.git` の削除や移動が競り合うと、テストがまれに落ちると推測する(#600)。
       - `support_git` を読み込まない所(`test_loop_state.py`・S3D の `fixed_extra.py`・Rust の `take_tests.rs`)は、同じ 3 つの指定を定数で持つ。
+    - `git push` の受け側には、`-c` の指定が届かない(git が、受け側を起動する前に指定を消す)。受け側のリポジトリの設定に `receive.autogc=false` を書く(`test_integrate_guard.py`・`test_publish_guard.py`)。
     - `assert_quiet(self, <準備の関数>)` は、準備の git を記録し、commit があること・保守の起動が 0 回であること・対照(指定の無い commit)は保守を起動することを確かめる。
       - `test_support_git.py` と、比較器の自己検査(`test_implement_guard.py`・`test_implement_guard_compare.py`・`test_diff_snapshot.py`)が使う。`git_in` は、`take_tests.rs` の中のテストが同じことを確かめる。
   - `support_load.py`: 製品のスクリプトの読み込み(`__pycache__` を書かない)と、`__pycache__` を除いたコピー。
