@@ -63,6 +63,28 @@ class CompareTest(unittest.TestCase):
         harness.compare(Step([]), result(opened=opened), result(opened=opened), {})
         self.refuse(Step([], unopened=('.env',)), result(opened=opened), result(opened=opened), text='開いてはいけない')
 
+    def test_only_the_line_added_by_the_mac_is_ignored(self):
+        """2026-11-12 02:41 の決定: Mac の旧 Python が子の環境へ足す 1 行だけを、旧版の控えから外す。"""
+        line = lambda value: harness.ADDED + b'=' + value + b'\n'
+        note = lambda more=b'', name=b'child-ere', head=b'A=1\n', **kw: result(tree={**ROOT, name: ('file', 0o644, head + more + b'/x\n')}, **kw)
+        uid = b'0x%X' % os.getuid()
+        good, step = line(uid + b':0x0:0x0'), Step([])
+        with mock.patch.object(harness, 'IS_LINUX', False):
+            for name in (b'child-precheck', b'child-secret', b'child-ere'):
+                harness.compare(step, note(good, name), note(name=name), {})
+            harness.compare(step, note(line(uid + b':0x1:0xE')), note(), {})
+            harness.compare(step, note(), note(), {})
+            harness.compare(step, note(good, given=True), note(good, given=True), {})
+            for value in (uid + b':0x0', uid + b':0x0:0x0:0x0', uid + b':0:0', uid + b':0x0:0x0 ', b'0x%X:0x0:0x0' % (os.getuid() + 1), b'0x0%X:0x0:0x0' % os.getuid(), b'%d:0x0:0x0' % os.getuid(), b''):
+                self.refuse(step, note(line(value)), note(), text='木')
+            for old, new in ((note(good + good), note()), (note(good, given=True), note(given=True)), (note(good, name=b'other'), note(name=b'other')), (note(b'B=2\n'), note()), (note(b'X' + good), note()),
+                             (note(good + b'B=2\n'), note()), (note(good, head=b'A=2\n'), note()), (note(good), note(code=0))):
+                self.refuse(step, old, new)
+            for old in (note(), note(good)):
+                self.refuse(step, old, note(good), text='Rust の子の環境')
+        with mock.patch.object(harness, 'IS_LINUX', True):
+            self.refuse(step, note(good), note(), text='木')
+
     def test_boundary_starts_nothing(self):
         rust = {'exit': 99, 'out': b'', 'err': b'E\n', 'made': []}
         step, good = Step([], check='differ', boundary=True, rust=rust), dict(code=99, out=b'', err=b'E\n', calls=[])
@@ -232,7 +254,10 @@ class RunTest(unittest.TestCase):
 
         - `B-sigchld-*`: 旧版が本当の終了値を受け取る起動(無視しない)。
         - `I-cwd-*`: `getcwd` が失敗する起動(今のフォルダを消す)。親の権限の件も、同じフォルダを消して代える。
+        - `I-long-output-*`: 1 行がパイプの `st_blksize` に収まる件数(100 個で 2,356 バイト)。
         """
+        if case.name.startswith('I-long-output-'):
+            return dataclasses.replace(case, setup=lambda w: [w.write(f'repo/many/file-{number:06d}', '') for number in range(100)] and None)
         if case.name.startswith('B-sigchld-'):
             changes = dict(launch=None, sigchld=None)
         else:
@@ -241,9 +266,9 @@ class RunTest(unittest.TestCase):
         return dataclasses.replace(case, setup=twin.setup, steps=[dataclasses.replace(case.steps[0], **changes)])
 
     def test_foretold_mac_results(self):
-        """Mac の見込み 18 件: Mac をまねた旧版の結果と一致し、違う結果は、両版の結果を出して不合格になる。"""
+        """Mac だけの期待 19 件(見込み 18 件と、Intel Mac の実測 1 件): Mac をまねた旧版の結果と一致し、違う結果は、両版の結果を出して不合格になる。"""
         cases = [case.on('mac') for case in subject.guard_cases.cases() if case.mac is not None]
-        self.assertEqual([sum(case.name.startswith(start) for case in cases) for start in ('B-sigchld-', 'I-cwd-', '')], [12, 6, 18])
+        self.assertEqual([sum(case.name.startswith(start) for case in cases) for start in ('B-sigchld-', 'I-cwd-', 'I-long-output-300-pipe-closed', '')], [12, 6, 1, 19])
         if not harness.IS_LINUX:
             return  # Mac では、本物の結果を比較の本体が照らす
         passed = []
@@ -261,7 +286,7 @@ class RunTest(unittest.TestCase):
         self.assertEqual(passed, ['B-sigchld-commit-missing'])  # Linux でも Mac でも、同じ文で止まる件
         # 旧版が見込みどおりでも、Rust が違えば不合格になる。
         with self.assertRaisesRegex(Mismatch, '終了値: 旧 1 / Rust 0'):
-            harness.run_case(self.like_the_mac(cases[-1]), self.slot, self.fake('exit 0\n'), {})
+            harness.run_case(self.like_the_mac([case for case in cases if case.name.startswith('I-cwd-')][-1]), self.slot, self.fake('exit 0\n'), {})
 
     def test_time_limit(self):
         self.slot.load('merged')

@@ -1146,12 +1146,12 @@ python3 -B native/ci/build.py r4m-universal --platform macos-arm64
 | `guard_harness.py`・`guard_repos.py`・`guard_launch.py`・`guard_wrap.py` | 起動と比べ・使い捨てのリポジトリ・起動の形・旧版への差し込み |
 | `expected.json`・`edges.json`・`lines.json`・`tracebacks.json` | 旧版の固定の期待・境目の段・止まる行の一覧・呼出履歴を認める件 |
 | `accepted.json`・`refused.json`・`counts.json`・`mac_cases.json` | 旧版だけが止まってよい件・Rustだけが止まってよい件・固定の件数・Macで流す件 |
-| `guard_selftest.py` | 比較器自身の検査(35件)。比較の前に流れます |
+| `guard_selftest.py` | 比較器自身の検査(36件)。比較の前に流れます |
 
 - `quality()`は、`integrate_guard_contract`の単体テストを、取り込んだ部品のテストを外して実行します。外す名前は、`build.py`の`R4M_IMPORTED_SKIPS`の4つです。
 - Linux 2種・Mac 2種の`build`/`reproduce`は、`integrate_guard_contract`を`CI_BINARIES`の1つとして各2回作り、tarに入れます。`combine`は、Macの2本を結合して署名します。配布物には入りません。
 - 比較は`build`・`verify-universal`には入れず、必須の2ジョブ`r4m`・`r4m-universal`で流します。どちらも`mac-tools`の道具を使います。
 - `distribution`の`needs`には足しません。必須のジョブの一覧(`REQUIRED_NATIVE_JOBS`)には足しました。
-- 上限は、ジョブが60分ずつ、比較器の外側(`R4M_TIMEOUT`)が42分、内側(`INNER_TIMEOUT`)が40分、準備(`R4M_PREPARATION_MINUTES`)が15分です。R4Vと同じ値です。CIの時間は未測定で、目標は1本15分です。
+- 上限は、ジョブが60分ずつ、比較器の外側(`R4M_TIMEOUT`)が42分、内側(`INNER_TIMEOUT`)が40分、準備(`R4M_PREPARATION_MINUTES`)が15分です。R4Vと同じ値です。目標は1本15分です。
 - `check_workflow.py`は、2つのジョブの機種と`needs`(`R4M_JOBS`)・上限(`R4M_TIMEOUTS`)・道具の受け取りを確かめます。`test_native_ci.py`の`R4MConnectionTests`が、`build.py`の流れ・機種ごとの`--part`・ワークフローの形を確かめます。
-- Macの比較は未実施です。Macで流す前に見込みを固定した件が18件あります(Macでは未確認)。違えば不合格になるので、理由を調べ、合格するまでPRを開きません([18件と進め方](../../docs/testing.md#r4m-1のmac))。
+- 直す前の版は、2機種とも`--part mac`の1,876件を最後まで流しました(Intel 1,034秒・Apple 509秒)。不一致は比較器と場面の7件で、旧版との新しい差は0件です。直した版は、まだ流していません。合格するまでPRを開きません([実測と直した所](../../docs/testing.md#r4m-1のmac))。

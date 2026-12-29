@@ -475,6 +475,8 @@ def print_details(cases, outcome, machine, slowest):
         for name, _, old, new in sorted(outcome.stats, key=lambda item: item[:2]):
             if name in only:
                 print(f'R4M: Mac の実測: {name}: {harness.base.outputs(old, new)}')
+            for note, lines in sorted(harness.added_lines(old).items()):
+                print(f'R4M: 旧版の子の控えの {harness.ADDED.decode()}(比較から外す): {name}: {note.decode()}: {"・".join(map(repr, lines)) or "なし"}')
     for name, seconds in sorted(outcome.done, key=lambda item: -item[1])[:slowest]:
         print(f'R4M: {seconds:.2f} 秒 {name}')
 

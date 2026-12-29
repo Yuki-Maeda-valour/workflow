@@ -53,6 +53,7 @@ class Step(base.Step):
 @dataclasses.dataclass
 class Result(base.Result):
     opened: list = dataclasses.field(default_factory=list)
+    given: bool = False              # 渡した環境に `ADDED` がある
 
 
 class Work(base.Work):
@@ -155,7 +156,8 @@ def run_side(side, step, work, fixture):
     work.last_out = result.out
     path = work.slot.aux / 'opened'
     opened = [json.loads(line) for line in path.read_bytes().splitlines()] if path.exists() else []
-    return Result(**{field.name: getattr(result, field.name) for field in dataclasses.fields(base.Result)}, opened=opened)
+    return Result(**{field.name: getattr(result, field.name) for field in dataclasses.fields(base.Result)}, opened=opened,
+                  given=ADDED in {os.fsencode(key) for key in resolve(step.env, work) or {}})
 
 
 ENTRY = re.compile(rb'(?:^|\n)tool \d+\n([a-z]+)\nppid \d+\n(\d+)\nsigchld ')
@@ -263,6 +265,34 @@ def comparable(step, result):
     return dataclasses.replace(result, calls=calls, tree=files)
 
 
+ADDED = b'__CF_USER_TEXT_ENCODING'
+NOTES = re.compile(rb'child-(?:precheck|secret|ere)')  # 子が、受け取った環境を書いたファイル
+
+
+def added_lines(result):
+    """子が書いた控えの中の、`ADDED` の行。{控えの名前: 行の一覧}。"""
+    return {name: [line for line in value[2].split(b'\n') if line.startswith(ADDED + b'=')] for name, value in result.tree.items() if NOTES.fullmatch(name) and value[0] == 'file'}
+
+
+def without_added(old, new):
+    """Mac の旧 Python が子の環境へ自分で足す `ADDED` の 1 行を、旧版の控えから外す(2026-11-12 02:41 の決定。条件は R4R と同じ)。
+
+    外すのは、Mac で、渡した環境に無く、旧版の控えにちょうど 1 行あり、値の形が合うときだけ。Rust の控えにあれば不合格。
+    `git` と `grep` の記録は、`base.parse_calls` が外す。
+    """
+    if IS_LINUX or old.given or new.given:
+        return old
+    if any(added_lines(new).values()):
+        raise Mismatch(f'Rust の子の環境に、渡していない {ADDED.decode()} がある: {added_lines(new)}')
+    shape, tree = re.compile(rb'%s=0x%X:0x[0-9A-Fa-f]+:0x[0-9A-Fa-f]+' % (ADDED, os.getuid())), dict(old.tree)
+    for name, lines in added_lines(old).items():
+        if len(lines) == 1 and shape.fullmatch(lines[0]):
+            kept = tree[name][2].split(b'\n')
+            kept.remove(lines[0])
+            tree[name] = (*tree[name][:2], b'\n'.join(kept))
+    return dataclasses.replace(old, tree=tree)
+
+
 def check_unopened(step, side, label):
     names = {item['subject'] for item in side.opened}
     for name in step.unopened:
@@ -290,6 +320,7 @@ def compare_awaiting(step, old, new, before):
 def compare(step, old, new, before):
     for label, side in (('旧版', old), ('Rust', new)):
         check_unopened(step, side, label)
+    old = without_added(old, new)
     if step.boundary and step.check == 'differ':
         check_boundary(step, new)
     if step.check in ('differ', 'awaiting') and step.command == 'worktree':

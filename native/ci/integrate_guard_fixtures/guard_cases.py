@@ -9,7 +9,7 @@ import re
 import struct
 import subprocess
 
-from guard_harness import DIFF_SNAPSHOT, EXCLUDE, LEGACY, PROBE_STUB, PROGRAM, PY, Case, Step, act, point
+from guard_harness import DIFF_SNAPSHOT, EXCLUDE, LEGACY, PROBE_STUB, PROGRAM, PY, Case, Step, act, point, tool_path
 from guard_repos import BASE, MERGED, SECRET_TEXT, THEIRS, WORK, baseline, edited, graph, previous, text, triple
 
 CASES = []
@@ -554,10 +554,11 @@ def group_d():
     for name, value in bad.items():
         add(f'D-profile-{name}', 'D', exclude(), setup=both(ready, with_profile(value)))
         add(f'D-profile-{name}-of-base', 'D', exclude(), setup=both(profiles(value, 'secret_paths: []\n'), ready))
+    # `ere-timeout` の上限は、先に本物で動く機密指定の子にも掛かる。混んだ機械でもその子が終わる長さにする。
     stubs = {
         'secret-no-final-nul': dict(secret_stub="printf 'a'\n"), 'secret-empty': dict(secret_stub='exit 0\n'), 'secret-one-nul': dict(secret_stub="printf '\\0'\n"), 'secret-not-utf8': dict(secret_stub="printf 'a\\377\\0'\n", tool_stub='echo x\n'),
         'secret-twice': dict(secret_stub="printf 'a\\0a\\0b\\0'\n", tool_stub='echo "$3"\n'), 'secret-fails-with-output': dict(secret_stub="printf 'a\\0'\nexit 1\n"), 'secret-killed': dict(secret_stub='kill -KILL $$\n'),
-        'secret-timeout': dict(secret_stub='exec sleep 20\n', contract={'TOOL_TIMEOUT': 1}, timeout=30), 'ere-timeout': dict(tool_stub='exec sleep 20\n', contract={'TOOL_TIMEOUT': 1}, timeout=30),
+        'secret-timeout': dict(secret_stub='exec sleep 20\n', contract={'TOOL_TIMEOUT': 1}, timeout=30), 'ere-timeout': dict(tool_stub='exec sleep 20\n', contract={'TOOL_TIMEOUT': 5}, timeout=30),
         'ere-empty': dict(tool_stub='exit 0\n'), 'ere-blank': dict(tool_stub='echo\n'), 'ere-two-lines': dict(tool_stub='echo a\necho b\n'), 'ere-fails': dict(tool_stub='echo a\nexit 1\n'), 'ere-no-newline': dict(tool_stub="printf 'a'\n"),
         'ere-not-utf8': dict(tool_stub="printf 'a\\377\\n'\n"), 'ere-carriage-return': dict(tool_stub="printf 'a\\r\\n'\n"), 'ere-form-feed': dict(tool_stub="printf 'a\\fb\\n'\n"), 'ere-information-separator': dict(tool_stub="printf 'a\\034b\\n'\n"),
         'ere-unit-separator': dict(tool_stub="printf 'a\\037b\\n'\n"), 'ere-bad': dict(tool_stub="echo '('\n"), 'ere-spaces': dict(tool_stub="echo ' a '\n"), 'ere-only-carriage-return': dict(tool_stub="printf '\\r'\n"),
@@ -626,7 +627,8 @@ def group_e():
     # 未追跡のパスと、状態のファイル。
     e('untracked', setup=untracked('new.txt', 'dir/x', '日本'))
     e('untracked-state-files', setup=untracked(*STATE_FILES, 'sub/.claude/reviews/b', '.claude/reviews2', '.claude/other', 'x.claude/grasp.md'))
-    e('untracked-order', based(), both(untracked('b', 'a', 'Z', 'é', '\ue000', 'z/1', 'z-1'), baseline))
+    # 大小を無視する置き場(Mac)でもぶつからない名前にする(`Z` と `z/1` は、同時に作れない)。
+    e('untracked-order', based(), both(untracked('b', 'a', 'Y', 'é', '\ue000', 'z/1', 'z-1'), baseline))
     e('untracked-known', based(), both(untracked('new.txt'), lambda w: baseline(w, untracked=['new.txt'])))
     e('untracked-new', based(), both(untracked('new.txt', 'other.txt'), lambda w: baseline(w, untracked=['new.txt'])))
     e('untracked-new-allowed', worktree('--allow-path', 'other.txt', args=lambda w: {'baseline': True}), both(untracked('new.txt', 'other.txt'), lambda w: baseline(w, untracked=['new.txt'])))
@@ -878,7 +880,10 @@ def group_h():
         h(f'timeout-git-{name}', check(rules=[rule('git', 1, words, 'sleep', '20')], contract={'GIT_TIMEOUT': 1.5}, **slow))
     h('timeout-git-status', worktree(rules=[rule('git', 1, ' status ', 'sleep', '20')], contract={'GIT_TIMEOUT': 1.5}, **slow))
     h('timeout-grep', check(rules=[rule('grep', 1, '', 'sleep', '20')], contract={'GREP_TIMEOUT': 1}, **slow))
-    h('timeout-secret-git', exclude(contract={'SECRET_GIT_TIMEOUT': 0.001}), ready)
+    # 記録の包みは、親が R4V_PROBE_MAIN の番号の git にだけ規則を当てる。機密指定の子が起動する git にも当たるように、親の番号に替えてから
+    # 包みへ進む git を、PATH の先頭に置く(exec なので、包みから見た親は変わらない)。眠る git は、記録を書き終えている。
+    inner = lambda w: w.write('inner/git', f'#!/bin/sh\nR4V_PROBE_MAIN=$PPID exec "{w.slot.tools.bin}/git" "$@"\n', 0o755) and None
+    h('timeout-secret-git', exclude(rules=[rule('git', 1, ' hash-object ', 'sleep', '20')], contract={'SECRET_GIT_TIMEOUT': 1.5}, env=lambda w: {'PATH': f'{w.root}/inner:{w.slot.tools.bin}:{tool_path()}'}, **slow), both(ready, inner))
     # JSON の書き出しの失敗。1 回目が失敗すると、もう 1 回書く。2 回とも失敗すれば、呼出履歴になる。
     for name, make in RUNS.items():
         h(f'emit-fails-{name}', make(at=[point('emit', 'before', 1, act('errno', name='EIO'))]), ready)
@@ -960,11 +965,14 @@ def group_i():
     i('cwd-removed-relative-dir', check(raw=True, traceback='main', args=lambda w: {'dir': '.'}, launch=lambda w: {'cwd': str(w.root / 'gone'), 'remove_cwd': True}), setup=lambda w: (w.root / 'gone').mkdir(), linux_only='削除した今のフォルダの扱いが、Mac の OS で違う')
     for label, value in (('zero', '0'), ('640', '640'), ('639', '639'), ('bad', 'x'), ('5000', '5000')):
         i(f'maxdigits-{label}', exclude(raw=True, env={'PYTHONINTMAXSTRDIGITS': value}, check='fatal' if label in ('639', 'bad') else 'same'), setup=json_text(b'{"a": ' + b'9' * 4500 + b'}'))
-    # 8 KiB・64 KiB を超える 1 行。
+    # 8 KiB・64 KiB を超える 1 行と、8 KiB より短い 1 行(300 個で 6,356 バイト)。
+    # 閉じたパイプへ短い 1 行を書く旧版は、行がパイプの `st_blksize` に収まれば終了 120、収まらなければ終了 0 になる。Linux は 4,096 なので 0、
+    # Mac は 16,384 なので 120(Intel は 2026-12-29 の実測。Apple は見込み)。
+    kept = {'exit': 120, 'out': [], 'err': "Exception ignored in: <_io.TextIOWrapper name='<stdout>' mode='w' encoding='utf-8'>\nBrokenPipeError: [Errno 32] Broken pipe\n", 'type': None, 'line': None, 'made': []}
     for count in (300, 6000):
         many = lambda w, n=count: [w.write(f'repo/many/file-{number:06d}', '') for number in range(n)] and None
         i(f'long-output-{count}', worktree(raw=True), setup=many)
-        i(f'long-output-{count}-pipe-closed', worktree(raw=True, traceback='main' if count == 6000 else None, launch={'stdout': 'pipe-closed'}), setup=many)
+        i(f'long-output-{count}-pipe-closed', worktree(raw=True, traceback='main' if count == 6000 else None, launch={'stdout': 'pipe-closed'}), setup=many, mac={'wanted': kept} if count == 300 else None)
         i(f'long-output-{count}-full', worktree(raw=True, traceback='main' if count == 6000 else None, launch={'stdout': 'full'}), setup=many, linux_only='/dev/full が無い')
 
 
