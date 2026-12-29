@@ -266,7 +266,7 @@ class Work:
         self.body = self.root / 'body.md'
 
     def git(self, *args, cwd=None, env=None, input=None, check=True):
-        done = subprocess.run(['git', '-c', 'maintenance.auto=false', '-c', 'gc.auto=0', *args], cwd=str(cwd or self.repo),
+        done = subprocess.run(['git', '-c', 'maintenance.auto=false', '-c', 'gc.auto=0', '-c', 'maintenance.autoDetach=false', *args], cwd=str(cwd or self.repo),
                               env=dict(self.slot.git_env(), **(env or {})), input=input, stdin=None if input is not None else subprocess.DEVNULL,
                               stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         if check and done.returncode:
