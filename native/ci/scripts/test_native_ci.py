@@ -34,7 +34,7 @@ import make_dist
 import source_input_hash as source_hash
 
 
-# Intel Mac の比較の道具(#569)を受け取る手順。道具を使う 7 つのジョブの、比較の直前に置く。
+# Intel Mac の比較の道具(#569)を受け取る手順。道具を使う 9 つのジョブの、比較の直前に置く。
 MAC_TOOLS_STEP = {
     "name": "Intel Mac の道具を取得",
     "uses": "actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093",
@@ -2949,6 +2949,348 @@ class R4D3BTests(TempCase):
         self.assertFalse(any("--r4d3b-compare" in map(str, call.args[0]) for call in called.call_args_list))
 
 
+class R4D4Tests(TempCase):
+    """R4D-4(#486)の比較のジョブ r4d4 の接続。"""
+
+    SUMMARY = "R4D-4 の比較: 入力 361 件・不一致 0 件・52.0 秒"
+    GOOD = "R4D-4 の自己検査: 30 件合格\nR4D-4 の組 args: 1700 件・のべ 1.1 秒\n" + SUMMARY + "\n"
+    COMMAND = ["cargo", "test", "--locked", "-p", "dev-workflow-cli", "--test", "diagnostic_plan",
+               "--", "--r4d4-compare"]
+
+    def setUp(self):
+        super().setUp()
+        self.document = opened_workflow()
+
+    # (a) 実際の native.yml の r4d4 のジョブ
+    def test_actual_r4d4_job_has_the_required_shape(self):
+        jobs = self.document["jobs"]
+        job = jobs["r4d4"]
+        # r4d3b と違うのは、最後の手順の名前とコマンドと、上限だけ(Mac の道具の用意は同じ)。
+        expected = copy.deepcopy(jobs["r4d3b"])
+        expected["steps"][5] = {
+            "name": "R4D-4 の旧版との比較",
+            "run": "python3 -B native/ci/build.py r4d4 --platform '${{ matrix.platform }}'",
+        }
+        expected["timeout-minutes"] = 90
+        self.assertEqual(job, expected)
+        self.assertEqual(job["needs"], ["build", "mac-tools"])
+        self.assertEqual(job["strategy"]["matrix"], jobs["build"]["strategy"]["matrix"])
+        self.assertEqual(len(job["strategy"]["matrix"]["include"]), 4)
+        self.assertEqual(job["timeout-minutes"], 90)
+        callers = [name for name, value in jobs.items()
+                   if any(check_workflow.native_build_command(step.get("run")) == "r4d4" for step in value["steps"])]
+        self.assertEqual(callers, ["r4d4"])
+        self.assertIn("r4d4", jobs["distribution"]["needs"])
+
+    def test_r4d4_job_is_required(self):
+        self.assertIn("r4d4", check_workflow.REQUIRED_NATIVE_JOBS)
+        self.assertEqual(check_workflow.check_document(self.document), [])
+        changed = copy.deepcopy(self.document)
+        del changed["jobs"]["r4d4"]
+        self.assertEqual(check_workflow.check_native_required(self.document), [])
+        self.assertIn("必須のジョブがありません: r4d4", check_workflow.check_native_required(changed))
+
+    def test_r4d4_job_installs_the_dependencies_and_the_tools(self):
+        # 旧版の YAML の読み取りに要る `requirements-dev.txt` は、prepare が入れる。
+        steps = self.document["jobs"]["r4d4"]["steps"]
+        self.assertEqual(steps[3]["run"], "python3 -B native/ci/build.py prepare --platform '${{ matrix.platform }}'")
+        with mock.patch.object(build, "run") as run, mock.patch.object(build, "target_config", return_value=("t", None)), \
+                mock.patch.object(build, "remove_installed_toolchain"):
+            build.prepare("linux-x86_64")
+        self.assertEqual(run.call_args_list[0].args[0][1:],
+                         ["-m", "pip", "install", "-r", source_hash.ROOT / "requirements-dev.txt"])
+
+    # (b) 上限
+    def test_r4d4_timeout_is_fixed_at_90(self):
+        for value in (None, 0, 60, 89, 91, "90", True):
+            changed = copy.deepcopy(self.document)
+            if value is None:
+                changed["jobs"]["r4d4"].pop("timeout-minutes")
+            else:
+                changed["jobs"]["r4d4"]["timeout-minutes"] = value
+            with self.subTest(value=value):
+                self.assertTrue(check_workflow.check_document(changed))
+        changed = copy.deepcopy(self.document)
+        changed["jobs"]["build"]["steps"].append(
+            {"name": "x", "run": "python3 -B native/ci/build.py r4d4 --platform '${{ matrix.platform }}'"})
+        self.assertTrue(any("timeout-minutes は 90 が必要です" in error
+                            for error in check_workflow.check_document(changed)))
+
+    # (c) 工程の並びとオプション先行形
+    def test_r4d4_requires_python_before_the_comparison(self):
+        for mutation in ("missing", "late", "version"):
+            changed = copy.deepcopy(self.document)
+            steps = changed["jobs"]["r4d4"]["steps"]
+            if mutation == "missing":
+                del steps[2]
+            elif mutation == "late":
+                steps.append(steps.pop(2))
+            else:
+                steps[2]["with"]["python-version"] = "3.10.12"
+            with self.subTest(mutation=mutation):
+                self.assertTrue(check_workflow.check_document(changed))
+
+    def test_r4d4_option_first_forms_are_rejected(self):
+        for arguments in ("--platform linux-x86_64 r4d4", "--downloads downloads r4d4", "-- r4d4"):
+            changed = copy.deepcopy(self.document)
+            changed["jobs"]["r4d4"]["steps"][5]["run"] = "python3 -B native/ci/build.py " + arguments
+            with self.subTest(arguments=arguments):
+                self.assertTrue(any("コマンド名をオプションより先" in error
+                                    for error in check_workflow.check_document(changed)))
+
+    # (d) r4d4() が流すコマンドと、要約の行の確かめ
+    def run_r4d4(self, output):
+        with mock.patch.object(build, "target_config", return_value=("t", None)) as target, \
+                mock.patch.object(build, "prepare_r4d3b", return_value="/gnu:/bin") as prepare, \
+                mock.patch.object(build, "build_environment", return_value={"MARK": "1", "PATH": "/bin"}) as environment, \
+                mock.patch.object(build, "stream_command", return_value=output) as stream:
+            build.r4d4("linux-x86_64", self.root)
+        target.assert_called_once_with("linux-x86_64")
+        prepare.assert_called_once_with("linux-x86_64", self.root)
+        return environment, stream
+
+    def test_r4d4_runs_the_comparison_once_with_the_quality_environment(self):
+        environment, stream = self.run_r4d4(self.GOOD)
+        self.assertEqual((build.R4D4_TIMEOUT, build.R4D4_JOIN_TIMEOUT), (2700, 10))
+        stream.assert_called_once_with(self.COMMAND, env={"MARK": "1", "PATH": "/gnu:/bin"}, timeout=2700, join_timeout=10,
+                                       cwd=source_hash.ROOT / "native")
+        self.assertEqual(environment.call_args.args[1], "linux-x86_64")
+        self.assertEqual(environment.call_args.args[0].parent, self.root)
+
+    def test_r4d4_rejects_outputs_without_exactly_one_passing_summary(self):
+        cases = {
+            "empty": "",
+            "not run": "R4D-4 の比較は流していない: 流すときは …\n",
+            "partial": "R4D-4 の一部だけを流した: 21 件・不一致 0 件・1.1 秒\n",
+            "mismatch": self.SUMMARY.replace("不一致 0", "不一致 1") + "\n",
+            "zero inputs": self.SUMMARY.replace("入力 361", "入力 0") + "\n",
+            "twice": self.GOOD + self.SUMMARY + "\n",
+            "trailing text": self.SUMMARY + " extra\n",
+            "leading space": " " + self.SUMMARY + "\n",
+            "carriage return": self.SUMMARY + "\r\n",
+        }
+        for label, output in cases.items():
+            with self.subTest(label=label), self.assertRaises(ValueError):
+                self.run_r4d4(output)
+
+    # (e) main() の呼び分け
+    def test_main_dispatches_r4d4_and_requires_platform(self):
+        for platform_name in build.TARGETS:
+            argv = ["build.py", "r4d4", "--platform", platform_name]
+            with self.subTest(platform=platform_name), mock.patch.object(sys, "argv", argv), \
+                    mock.patch.object(build, "workspace", return_value=self.root):
+                with mock.patch.object(build, "r4d4") as called:
+                    self.assertEqual(build.main(), 0)
+                called.assert_called_once_with(platform_name, self.root)
+                with mock.patch.object(build, "r4d4", side_effect=ValueError("x")), \
+                        contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                    self.assertEqual(build.main(), 1)
+        errors = io.StringIO()
+        with mock.patch.object(sys, "argv", ["build.py", "r4d4"]), mock.patch.object(build, "r4d4") as called, \
+                contextlib.redirect_stderr(errors), self.assertRaises(SystemExit):
+            build.main()
+        called.assert_not_called()
+        self.assertIn("--platform が必要です", errors.getvalue())
+
+    # (f) quality() は比較を流さない
+    def test_quality_does_not_run_the_r4d4_comparison(self):
+        with mock.patch.object(build, "build_environment", return_value={}), \
+                mock.patch.object(build, "run", side_effect=lambda args, *, env=None, capture=False: "" if capture else None) as called, \
+                mock.patch.object(build, "r4d4") as comparison, mock.patch.object(build, "stream_command") as stream:
+            build.quality("linux-x86_64", self.root)
+        comparison.assert_not_called()
+        stream.assert_not_called()
+        self.assertFalse(any("--r4d4-compare" in map(str, call.args[0]) for call in called.call_args_list))
+
+
+class R4D5Tests(TempCase):
+    """R4D-5(#487)の比較のジョブ r4d5 の接続。"""
+
+    SUMMARY = "R4D-5 の比較: 入力 361 件・不一致 0 件・52.0 秒"
+    GOOD = "R4D-5 の自己検査: 30 件合格\nR4D-5 の組 status: 60 件・のべ 1.1 秒\n" + SUMMARY + "\n"
+    COMMAND = ["cargo", "test", "--locked", "-p", "dev-workflow-cli", "--test", "diagnostic_views",
+               "--", "--r4d5-compare"]
+
+    def setUp(self):
+        super().setUp()
+        self.document = opened_workflow()
+
+    # (a) 実際の native.yml の r4d5 のジョブ
+    def test_actual_r4d5_job_has_the_required_shape(self):
+        jobs = self.document["jobs"]
+        job = jobs["r4d5"]
+        # r4d4 と違うのは、最後の手順の名前とコマンドだけ(Linux の strace は、コマンドの中で用意する)。
+        expected = copy.deepcopy(jobs["r4d4"])
+        expected["steps"][5] = {
+            "name": "R4D-5 の旧版との比較",
+            "run": "python3 -B native/ci/build.py r4d5 --platform '${{ matrix.platform }}'",
+        }
+        self.assertEqual(job, expected)
+        self.assertEqual(job["needs"], ["build", "mac-tools"])
+        self.assertEqual(job["strategy"]["matrix"], jobs["build"]["strategy"]["matrix"])
+        self.assertEqual(len(job["strategy"]["matrix"]["include"]), 4)
+        self.assertEqual(job["timeout-minutes"], 90)
+        callers = [name for name, value in jobs.items()
+                   if any(check_workflow.native_build_command(step.get("run")) == "r4d5" for step in value["steps"])]
+        self.assertEqual(callers, ["r4d5"])
+        self.assertIn("r4d5", jobs["distribution"]["needs"])
+
+    def test_r4d5_job_is_required(self):
+        self.assertIn("r4d5", check_workflow.REQUIRED_NATIVE_JOBS)
+        self.assertEqual(check_workflow.check_document(self.document), [])
+        changed = copy.deepcopy(self.document)
+        del changed["jobs"]["r4d5"]
+        self.assertEqual(check_workflow.check_native_required(self.document), [])
+        self.assertIn("必須のジョブがありません: r4d5", check_workflow.check_native_required(changed))
+
+    def test_r4d5_job_installs_the_dependencies_and_the_tools(self):
+        # 旧版の YAML の読み取りに要る `requirements-dev.txt` は、prepare が入れる。
+        steps = self.document["jobs"]["r4d5"]["steps"]
+        self.assertEqual(steps[3]["run"], "python3 -B native/ci/build.py prepare --platform '${{ matrix.platform }}'")
+        with mock.patch.object(build, "run") as run, mock.patch.object(build, "target_config", return_value=("t", None)), \
+                mock.patch.object(build, "remove_installed_toolchain"):
+            build.prepare("linux-x86_64")
+        self.assertEqual(run.call_args_list[0].args[0][1:],
+                         ["-m", "pip", "install", "-r", source_hash.ROOT / "requirements-dev.txt"])
+
+    # (b) 上限
+    def test_r4d5_timeout_is_fixed_at_90(self):
+        for value in (None, 0, 60, 89, 91, "90", True):
+            changed = copy.deepcopy(self.document)
+            if value is None:
+                changed["jobs"]["r4d5"].pop("timeout-minutes")
+            else:
+                changed["jobs"]["r4d5"]["timeout-minutes"] = value
+            with self.subTest(value=value):
+                self.assertTrue(check_workflow.check_document(changed))
+        changed = copy.deepcopy(self.document)
+        changed["jobs"]["build"]["steps"].append(
+            {"name": "x", "run": "python3 -B native/ci/build.py r4d5 --platform '${{ matrix.platform }}'"})
+        self.assertTrue(any("timeout-minutes は 90 が必要です" in error
+                            for error in check_workflow.check_document(changed)))
+
+    # (c) 工程の並びとオプション先行形
+    def test_r4d5_requires_python_before_the_comparison(self):
+        for mutation in ("missing", "late", "version"):
+            changed = copy.deepcopy(self.document)
+            steps = changed["jobs"]["r4d5"]["steps"]
+            if mutation == "missing":
+                del steps[2]
+            elif mutation == "late":
+                steps.append(steps.pop(2))
+            else:
+                steps[2]["with"]["python-version"] = "3.10.12"
+            with self.subTest(mutation=mutation):
+                self.assertTrue(check_workflow.check_document(changed))
+
+    def test_r4d5_option_first_forms_are_rejected(self):
+        for arguments in ("--platform linux-x86_64 r4d5", "--downloads downloads r4d5", "-- r4d5"):
+            changed = copy.deepcopy(self.document)
+            changed["jobs"]["r4d5"]["steps"][5]["run"] = "python3 -B native/ci/build.py " + arguments
+            with self.subTest(arguments=arguments):
+                self.assertTrue(any("コマンド名をオプションより先" in error
+                                    for error in check_workflow.check_document(changed)))
+
+    # (d) r4d5() が流すコマンドと、要約の行の確かめ
+    def run_r4d5(self, output, name="linux-x86_64"):
+        with mock.patch.object(build, "target_config", return_value=("t", None)) as target, \
+                mock.patch.object(build, "prepare_r4d3b", return_value="/gnu:/bin") as prepare, \
+                mock.patch.object(build, "build_environment", return_value={"MARK": "1", "PATH": "/bin"}) as environment, \
+                mock.patch.object(build, "stream_command", return_value=output) as stream, \
+                mock.patch.object(build, "r4d5_strace") as strace:
+            build.r4d5(name, self.root)
+        target.assert_called_once_with(name)
+        prepare.assert_called_once_with(name, self.root)
+        # strace は Linux だけで用意する。
+        self.assertEqual(strace.call_args_list, [mock.call(self.root)] if name.startswith("linux-") else [])
+        return environment, stream
+
+    def test_r4d5_runs_the_comparison_once_with_the_quality_environment(self):
+        environment, stream = self.run_r4d5(self.GOOD)
+        self.assertEqual((build.R4D5_TIMEOUT, build.R4D5_JOIN_TIMEOUT), (3600, 10))
+        stream.assert_called_once_with(self.COMMAND, env={"MARK": "1", "PATH": "/gnu:/bin"}, timeout=3600, join_timeout=10,
+                                       cwd=source_hash.ROOT / "native")
+        self.assertEqual(environment.call_args.args[1], "linux-x86_64")
+        self.assertEqual(environment.call_args.args[0].parent, self.root)
+
+    def test_r4d5_prepares_strace_only_on_linux(self):
+        for name in build.TARGETS:
+            with self.subTest(name=name):
+                self.run_r4d5(self.GOOD, name)
+
+    def strace(self, *, present, log=b'1 execve("/bin/true", ["/bin/true"], 0x0) = 0\n', fail=False):
+        calls = []
+
+        def run(args, **options):
+            calls.append([str(arg) for arg in args])
+            if args[0] == "strace":
+                if fail:
+                    raise subprocess.CalledProcessError(1, args)
+                Path(args[args.index("-o") + 1]).write_bytes(log)
+        with mock.patch.object(build.shutil, "which", return_value="/usr/bin/strace" if present else None), \
+                mock.patch.object(build, "run", side_effect=run):
+            build.r4d5_strace(self.root)
+        return calls
+
+    def test_r4d5_strace_is_installed_only_when_missing_and_must_record_once(self):
+        install = [["sudo", "apt-get", "update"], ["sudo", "apt-get", "install", "-y", "--no-install-recommends", "strace"]]
+        for present in (True, False):
+            calls = self.strace(present=present)
+            with self.subTest(present=present):
+                self.assertEqual(calls[:-1], [] if present else install)
+                self.assertEqual(calls[-1][:5], ["strace", "-f", "-e", "trace=execve", "-o"])
+        for log in (b"", b"1 execve(1)\n2 execve(2)\n"):
+            with self.subTest(log=log), self.assertRaises(ValueError):
+                self.strace(present=True, log=log)
+        with self.assertRaises(subprocess.CalledProcessError):
+            self.strace(present=True, fail=True)
+
+    def test_r4d5_rejects_outputs_without_exactly_one_passing_summary(self):
+        cases = {
+            "empty": "",
+            "not run": "R4D-5 の比較は流していない: 流すときは …\n",
+            "partial": "R4D-5 の一部だけを流した: 21 件・不一致 0 件・1.1 秒\n",
+            "mismatch": self.SUMMARY.replace("不一致 0", "不一致 1") + "\n",
+            "zero inputs": self.SUMMARY.replace("入力 361", "入力 0") + "\n",
+            "twice": self.GOOD + self.SUMMARY + "\n",
+            "trailing text": self.SUMMARY + " extra\n",
+            "leading space": " " + self.SUMMARY + "\n",
+            "carriage return": self.SUMMARY + "\r\n",
+        }
+        for label, output in cases.items():
+            with self.subTest(label=label), self.assertRaises(ValueError):
+                self.run_r4d5(output)
+
+    # (e) main() の呼び分け
+    def test_main_dispatches_r4d5_and_requires_platform(self):
+        for platform_name in build.TARGETS:
+            argv = ["build.py", "r4d5", "--platform", platform_name]
+            with self.subTest(platform=platform_name), mock.patch.object(sys, "argv", argv), \
+                    mock.patch.object(build, "workspace", return_value=self.root):
+                with mock.patch.object(build, "r4d5") as called:
+                    self.assertEqual(build.main(), 0)
+                called.assert_called_once_with(platform_name, self.root)
+                with mock.patch.object(build, "r4d5", side_effect=ValueError("x")), \
+                        contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                    self.assertEqual(build.main(), 1)
+        errors = io.StringIO()
+        with mock.patch.object(sys, "argv", ["build.py", "r4d5"]), mock.patch.object(build, "r4d5") as called, \
+                contextlib.redirect_stderr(errors), self.assertRaises(SystemExit):
+            build.main()
+        called.assert_not_called()
+        self.assertIn("--platform が必要です", errors.getvalue())
+
+    # (f) quality() は比較を流さない
+    def test_quality_does_not_run_the_r4d5_comparison(self):
+        with mock.patch.object(build, "build_environment", return_value={}), \
+                mock.patch.object(build, "run", side_effect=lambda args, *, env=None, capture=False: "" if capture else None) as called, \
+                mock.patch.object(build, "r4d5") as comparison, mock.patch.object(build, "stream_command") as stream:
+            build.quality("linux-x86_64", self.root)
+        comparison.assert_not_called()
+        stream.assert_not_called()
+        self.assertFalse(any("--r4d5-compare" in map(str, call.args[0]) for call in called.call_args_list))
+
+
 class R4EConnectionTests(TempCase):
     """R4E(#482)の検査入口 r4e_contract の CI への接続。比較は別のジョブ r4e・r4e-universal で流す。"""
 
@@ -4245,6 +4587,7 @@ for scope in ("full", "mac", "signed"):
             mock.patch.object(C, "load_launch_sites", return_value=[]), \\
             mock.patch.object(C, "run_launch_set", side_effect=one), \\
             mock.patch.object(C, "run_selftests", side_effect=one), \\
+            mock.patch.object(C.UNWRITABLE, "run", side_effect=lambda _c, _root, outcome, _fixed: one(None, outcome)), \\
             mock.patch.object(C, "run_signed", side_effect=one), \\
             mock.patch.object(C.os, "geteuid", return_value=1000), \\
             mock.patch.object(C.sys, "version_info", (3, 10, 11)), mock.patch("builtins.print"):
@@ -7130,10 +7473,10 @@ class R4VConnectionTests(TempCase):
 
 
 class MacToolsConnectionTests(TempCase):
-    """Intel Mac の比較の道具(#569)の接続。ジョブ mac-tools が 1 回だけ用意し、道具を使う 7 つのジョブへ渡す。"""
+    """Intel Mac の比較の道具(#569)の接続。ジョブ mac-tools が 1 回だけ用意し、道具を使う 9 つのジョブへ渡す。"""
 
     JOBS = {"s3d": "build", "s3d-universal": "combine", "r4c": "build", "r4c-universal": "combine", "r4d3b": "build",
-            "r4v": "build", "r4v-universal": "combine"}
+            "r4d4": "build", "r4d5": "build", "r4v": "build", "r4v-universal": "combine"}
     RUN = "python3 -B native/ci/build.py mac-tools --platform macos-x86_64"
 
     def setUp(self):
@@ -7165,7 +7508,7 @@ class MacToolsConnectionTests(TempCase):
                 self.assertEqual(jobs[name]["steps"][-2], MAC_TOOLS_STEP)
                 self.assertEqual(jobs[name]["steps"].count(MAC_TOOLS_STEP), 1)
         # 必須ジョブの一覧に mac-tools は足さない(mac-tools が必須であることは check_mac_tools が確かめる)。
-        self.assertEqual(len(check_workflow.REQUIRED_NATIVE_JOBS), 47)
+        self.assertEqual(len(check_workflow.REQUIRED_NATIVE_JOBS), 49)
         self.assertNotIn("mac-tools", check_workflow.REQUIRED_NATIVE_JOBS)
 
     def test_paths_in_the_workflow_match_the_scripts(self):
@@ -7208,7 +7551,7 @@ class MacToolsConnectionTests(TempCase):
         changed["jobs"]["mac-tools"]["timeout-minutes"] = 90
         self.assertIn("mac-tools: timeout-minutes は 60 が必要です", check_workflow.check_document(changed))
 
-    # (c) 道具を受け取る 7 つのジョブ
+    # (c) 道具を受け取る 9 つのジョブ
     def test_a_changed_receiver_is_rejected(self):
         for name, needs in self.JOBS.items():
             changes = {
@@ -7529,8 +7872,8 @@ class BundleTests(TempCase):
                 self.assertEqual((table[operation][0], check_workflow.operation_needs(operation)), (platforms, needs))
         for operation, platforms in check_workflow.S3D_OPERATIONS.items():
             self.assertEqual(table[operation][0], platforms)
-        # どの表にも機種が無かった 9 つ。
-        others = {"verify-universal", "r4u", "r4j", "r4q", "r4d1", "r4d2", "r4d2b", "r4d3", "r4d3b"}
+        # どの表にも機種が無かった 11 個。
+        others = {"verify-universal", "r4u", "r4j", "r4q", "r4d1", "r4d2", "r4d2b", "r4d3", "r4d3b", "r4d4", "r4d5"}
         self.assertEqual(set(table), {row[1] for row in rows} | set(check_workflow.S3D_OPERATIONS) | others)
         for operation in others - {"verify-universal"}:
             self.assertEqual(table[operation][0], set(build.TARGETS))
@@ -7542,7 +7885,7 @@ class BundleTests(TempCase):
         self.assertLessEqual(set(table), set(check_workflow.operation_timeouts()))
 
     def test_every_short_mac_check_is_bundled_once_per_machine(self):
-        alone = {"build-only", "quality", "build-probe", "s3d", "s3d-universal", "r4v", "r4v-universal", "d2"}
+        alone = {"build-only", "quality", "build-probe", "s3d", "s3d-universal", "r4d4", "r4d5", "r4v", "r4v-universal", "d2"}
         for platform in ("macos-x86_64", "macos-arm64"):
             operations = [operation for machine, bundled in check_workflow.MAC_BUNDLES.values() if machine == platform
                           for operation in bundled]
@@ -7950,7 +8293,7 @@ class MacCoverageTests(unittest.TestCase):
                     contextlib.redirect_stdout(io.StringIO()) as output:
                 self.assertEqual(mac_coverage.main(), code)
             self.assertIn(text, output.getvalue())
-            self.assertIn("macos-x86_64(44): ", output.getvalue())
+            self.assertIn("macos-x86_64(46): ", output.getvalue())
         for arguments in ([], ["--before=--output=x"]):
             with self.subTest(arguments=arguments), mock.patch.object(sys, "argv", ["mac_coverage.py", *arguments]), \
                     contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):

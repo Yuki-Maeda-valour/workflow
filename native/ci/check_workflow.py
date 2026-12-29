@@ -39,6 +39,8 @@ SCRIPT_COMMAND = re.compile(
 # 段階 0b(#443)の配布の確かめ。配布 commit の浅い clone で、配った入口を起動する。
 # native/ の外に置く(native/ はソース入力なので、0b では変えない)。この 1 行の字面だけを許す。
 DIST_LAUNCH_COMMAND = "python3 -B scripts/check_dist_launch.py --root ."
+# 許可の判定の読み方を、その機械の bash と比べる。この 1 行の字面だけを許す。
+SHELL_READING_COMMAND = "python3 -B scripts/test_loop_permission_shell.py"
 # R4G(#479)の比較のジョブの工程全体の上限(分)。根拠は native/ci/README.md の R4G の節(実測と見込み)。
 R4G_TIMEOUTS = {"r4g": 60, "r4g-universal": 30}
 # push 用の流れは main だけ。作業ブランチは PR の pull_request 用で検査する(#495)。
@@ -88,6 +90,10 @@ def native_build_command(command):
     match = match or re.match(r"python3 -B native/ci/build\.py" r" (r4d2b)(?: |$)", command)
     # R4D-3b(#544)の比較も、build の後の専用ジョブ(r4d3b)で流す。
     match = match or re.match(r"python3 -B native/ci/build\.py" r" (r4d3b)(?: |$)", command)
+    # R4D-4(#486)の比較も、build の後の専用ジョブ(r4d4)で流す。
+    match = match or re.match(r"python3 -B native/ci/build\.py" r" (r4d4)(?: |$)", command)
+    # R4D-5(#487)の比較も、build の後の専用ジョブ(r4d5)で流す。
+    match = match or re.match(r"python3 -B native/ci/build\.py" r" (r4d5)(?: |$)", command)
     # R4H-1(#550)の比較も、別のジョブ(r4h・r4h-universal)で流す。
     match = match or re.match(r"python3 -B native/ci/build\.py" r" (r4h-universal|r4h)(?: |$)", command)
     # D2(#542)の製品の実行ファイルでの比較も、別のジョブ(d2・d2-universal)で流す。
@@ -151,6 +157,8 @@ REQUIRED_NATIVE_JOBS = (
     "r4d2",
     "r4d2b",
     "r4d3b",
+    "r4d4",
+    "r4d5",
     "r4h",
     "r4h-universal",
     "r4j",
@@ -295,7 +303,7 @@ R4L_TIMEOUTS = {"r4l": 60, "r4l-universal": 55}
 # Intel Mac の比較の道具(#569)。ジョブ mac-tools が 1 回だけ用意し、同じ run の成果物として渡す。
 # 道具を使ってよいジョブ(build.py の操作と同じ名前)と、mac-tools のほかに待つジョブ。道具を使うジョブを足すときは、ここへ足す。
 MAC_TOOLS_JOBS = {"s3d": "build", "s3d-universal": "combine", "r4c": "build", "r4c-universal": "combine", "r4d3b": "build",
-                  "r4v": "build", "r4v-universal": "combine"}
+                  "r4d4": "build", "r4d5": "build", "r4v": "build", "r4v-universal": "combine"}
 # 上限(分)は、道具の準備の最長 27.6 分(run 51951514854 の r4c)の 2 倍の 55.2 分を、5 分単位に切り上げる。
 MAC_TOOLS_TIMEOUTS = {"mac-tools": 60}
 MAC_TOOLS_FOLDER = "${{ runner.temp }}/native-ci/mac-tools"
@@ -396,6 +404,8 @@ NATIVE_OPERATIONS = {
     "r4d2b": (set(RUNNERS), "build", None, False),
     "r4d3": (set(RUNNERS), "build", None, False),
     "r4d3b": (set(RUNNERS), "build", None, True),
+    "r4d4": (set(RUNNERS), "build", None, True),
+    "r4d5": (set(RUNNERS), "build", None, True),
     "r4u": (set(RUNNERS), "build", None, False),
     "r4j": (set(RUNNERS), "build", None, False),
     "r4q": (set(RUNNERS), "build", None, False),
@@ -790,6 +800,11 @@ def operation_timeouts():
     # 実測の最長は Intel Mac の 10.4 分(道具を受け取る形〈#569〉。run 52019874916)で、2 倍の 20.8 分は 25 分に切り上がるが、
     # 道具の準備が延びる前の上限 30 分より短くしない。
     native_timeouts["r4d3b"] = 30
+    # R4D-4 の比較も build の後の専用ジョブで流す。上限は 90 分。Intel の Mac で、道具の用意に 22.5 分、
+    # 比較に 1,663.8 秒かかったため(run 51983331076)。
+    native_timeouts["r4d4"] = 90
+    # R4D-5 の比較も build の後の専用ジョブで流す。上限は、道具の用意が同じ R4D-4 と同じ 90 分。
+    native_timeouts["r4d5"] = 90
     # R4Gは時間の枠に入らないので、別のジョブ(r4g・r4g-universal)で比較する(2026-11-12 12:59 の決定)。
     native_timeouts.update(R4G_TIMEOUTS)
     # R4Eも時間の枠に入らないので、別のジョブ(r4e・r4e-universal)で比較する。
@@ -952,6 +967,8 @@ def check_document(document):
         comparison_indices += [index for index, step in enumerate(steps) if isinstance(step, dict) and native_build_command(step.get("run")) == "r4d2"]
         comparison_indices += [index for index, step in enumerate(steps) if isinstance(step, dict) and native_build_command(step.get("run")) == "r4d2b"]
         comparison_indices += [index for index, step in enumerate(steps) if isinstance(step, dict) and native_build_command(step.get("run")) == "r4d3b"]
+        comparison_indices += [index for index, step in enumerate(steps) if isinstance(step, dict) and native_build_command(step.get("run")) == "r4d4"]
+        comparison_indices += [index for index, step in enumerate(steps) if isinstance(step, dict) and native_build_command(step.get("run")) == "r4d5"]
         comparison_indices += [index for index, step in enumerate(steps) if isinstance(step, dict)
                                and native_build_command(step.get("run")) in R4H_TIMEOUTS]
         comparison_indices += [index for index, step in enumerate(steps) if isinstance(step, dict)
@@ -996,9 +1013,9 @@ def check_document(document):
                 if isinstance(command, str) and command.startswith("python3 -B native/ci/build.py ") and native_build_command(command) is None:
                     problems.append(f"{name}: build.py はコマンド名をオプションより先に指定してください")
                 if not isinstance(command, str) or not (
-                        SCRIPT_COMMAND.fullmatch(command) or command == DIST_LAUNCH_COMMAND):
+                        SCRIPT_COMMAND.fullmatch(command) or command in (DIST_LAUNCH_COMMAND, SHELL_READING_COMMAND)):
                     problems.append(f"{name}: run は native/ci/ のスクリプトを 1 本呼ぶか、"
-                                    f"配布の確かめ({DIST_LAUNCH_COMMAND})を呼ぶだけにしてください")
+                                    f"配布の確かめ({DIST_LAUNCH_COMMAND})か読み方の確かめ({SHELL_READING_COMMAND})を呼ぶだけにしてください")
             if "uses" not in step:
                 if "with" in step:
                     problems.append(f"{name}: with は Action だけに指定できます")
