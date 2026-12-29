@@ -779,7 +779,7 @@ def main(argv=None):
         # 失敗した群・流さなかった群の観測は、印の抜けとして数えない。
         scopes = [scope for scope in scopes if scope not in failed_scopes and not (scope == 'full' and failures)]
         try:
-            excluded = compare_module.check_versions(data['version_fields'], scopes,
+            excluded = compare_module.check_versions(launch_cwd.version_fields(data['version_fields'], platform.system()), scopes,
                                                      not_run={(item['scope'], item['id']) for item in result['not_run'] if 'scope' in item})
             version_error = None
         except AssertionError as error:

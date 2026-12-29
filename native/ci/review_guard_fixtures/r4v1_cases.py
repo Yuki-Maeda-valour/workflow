@@ -82,10 +82,8 @@ AWAITING_S3D_FIX = {}
 # Mac だけの期待を持つ件(名前と理由)。旧版か Rust が Mac の OS で Linux と違う動きをする。場面の `mac` と同じ名前でなければ不合格。
 # 終了値は Mac の旧版の実測(2026-12-27 の Intel Mac。run 52145169357)。`B-sigchld-*` の文と行は、その終了値と旧版の本文から決めた。
 MAC_ONLY = {
-    'B-launch-unreadable-cwd': '旧版も終了 2 で止まる。文だけが違う',
-    'B-launch-unreadable-parent': '旧版も終了 2 で止まる。文だけが違う',
-    'B-launch-unreadable-parent-dot': 'Rust の文が Linux と違う。文だけが違う',
-    'B-launch-unreadable-parent-relative': '旧版の文に bash 自身の行が付く。文だけが違う',
+    'B-launch-unreadable-cwd': 'Mac の旧版は終了 2 で止まる(Linux と違う)。ふつうの比べ',
+    'B-launch-unreadable-parent': 'Mac の旧版は終了 2 で止まる(Linux と違う)。ふつうの比べ',
     'B-sigchld-git-fails': 'SIGCHLD を無視していても、旧版が子の失敗を見落とさない。ふつうの比べ',
     'B-sigchld-precheck-killed': 'SIGCHLD を無視していても、旧版が子の失敗を見落とさない。ふつうの比べ',
     'B-sigchld-precheck-refused': 'SIGCHLD を無視していても、旧版が子の失敗を見落とさない。ふつうの比べ',
@@ -168,10 +166,8 @@ def group_b():
     add('B-launch-closed-all', 'B', start(raw=True, launch={'stdin': 'close', 'stdout': 'close', 'stderr': 'close'}))
     add('B-launch-closed-stdin-stub', 'B', start(raw=True, launch={'stdin': 'close'}, stub="if read x 2>/dev/null; then echo read; else echo none; fi >&2\nexit 1\n"))
     add('B-launch-pipe-stdin', 'B', start(stdin=b'kept in the pipe\n'))
-    text = lambda message: {'err': re.escape(f'ERROR: precheck が拒否した: ERROR {message}\n'.encode())}
-    # 今のフォルダを取れないときの、Mac の Rust の文(2026-12-27 の実測。#593 を直した後は未測定)。
-    lost = text('[internal] 予期しない失敗(終了コード 1・行 601)')
-    stopped = {'step': {'check': 'texts', 'rust': lost}, 'wanted': {'exit': 2, 'out': [], 'type': None, 'line': None, 'fields': [], 'made': ['closed']}}
+    # 今のフォルダを取れないとき、Mac の旧版は事前検査で止まる(2026-12-29 の Intel Mac の実測。文は両版で同じ)。
+    stopped = {'wanted': {'exit': 2, 'out': [], 'type': None, 'line': None, 'fields': [], 'made': ['closed']}}
     add('B-launch-unreadable-parent', 'B', start(raw=True, launch=lambda w: {'cwd': str(w.root / 'closed/inner'), 'chmod': [[str(w.root / 'closed'), 0]]}),
         setup=lambda w: (w.root / 'closed/inner').mkdir(parents=True), mac=stopped)
     add('B-launch-unreadable-cwd', 'B', start(raw=True, launch=lambda w: {'cwd': str(w.root / 'closed'), 'chmod': [[str(w.root / 'closed'), 0]]}),
@@ -180,9 +176,8 @@ def group_b():
     relative = lambda w, cwd: ['start', '--cwd', cwd, '--state', str(w.start_state), '--exclude-ere', 'x', '--task-md', str(w.task)]
     add('B-launch-unreadable-parent-relative', 'B', Step(lambda w: relative(w, '../../repo'), raw=True,
                                                          launch=lambda w: {'cwd': str(w.root / 'closed/inner'), 'chmod': [[str(w.root / 'closed'), 0]]}),
-        setup=lambda w: (w.root / 'closed/inner').mkdir(parents=True), mac={'step': {'check': 'texts', 'rust': text('[usage] --cwd が存在しない: ../../repo')}})
-    add('B-launch-unreadable-parent-dot', 'B', Step(lambda w: relative(w, '.'), raw=True, launch=lambda w: {'cwd': str(w.repo), 'chmod': [[str(w.root), 0]]}),
-        mac={'step': {'check': 'texts', 'rust': lost}})
+        setup=lambda w: (w.root / 'closed/inner').mkdir(parents=True))
+    add('B-launch-unreadable-parent-dot', 'B', Step(lambda w: relative(w, '.'), raw=True, launch=lambda w: {'cwd': str(w.repo), 'chmod': [[str(w.root), 0]]}))
     # 消えた今のフォルダ。旧版の bash 自身の行も、Rust が同じ文を出す。
     removed = {'raw': True, 'launch': lambda w: {'cwd': str(w.root / 'gone'), 'remove_cwd': True}}
     reason = '削除した今のフォルダの扱いが、Mac の OS で違う'

@@ -67,6 +67,25 @@ class Manifest(unittest.TestCase):
             with self.subTest(change=change), mock.patch.object(Path,'read_text',autospec=True,side_effect=read), self.assertRaises(AssertionError):
                 subject.manifest()
 
+    def test_output_fault_codes_on_mac(self):
+        from diff_snapshot_fixtures import output_faults as group
+        name = 'output-removed-precheck-closed'
+
+        def codes(system):
+            with mock.patch.object(group, 'compare_case', return_value={}) as compared:
+                group.run_cases('unused', fixture_type=lambda root: None, legacy='unused', system=system)
+            return {call.args[0]['id']: call.args[0]['code'] for call in compared.call_args_list}
+
+        linux, mac = codes('Linux'), codes('Darwin')
+        self.assertEqual({name: 1}, group.MAC_CODES)
+        self.assertEqual((0, 1), (linux[name], mac[name]))
+        self.assertEqual(linux, {**mac, name: 0})
+        self.assertEqual({case['id']: case['code'] for case in group.cases()}[name], 0)
+        with mock.patch.object(group, 'UNMEASURED_ON_MAC', frozenset({name})):
+            with self.assertRaisesRegex(AssertionError, 'Macの期待が未定'):
+                codes('Darwin')
+            self.assertEqual(0, codes('Linux')[name])
+
     def test_binary_missing_empty_relative_directory_nonexecuting(self):
         with tempfile.TemporaryDirectory() as temporary:
             base = Path(temporary)
@@ -1704,8 +1723,23 @@ class LaunchCwd(unittest.TestCase):
         with mock.patch.object(self.group, 'compare_case'), self.assertRaises(AssertionError):
             self.group.run_cases('unused', legacy='unused', system='Linux', names=ids[:-1])
 
+    def test_mac_table_names_every_measured_case(self):
+        same, differ = self.group.MAC_SAME, set(self.group.MAC_CODES)
+        self.assertEqual((36, {'parent-no-pwd': 1}, frozenset()),
+                         (len(same), self.group.MAC_CODES, self.group.MAC_NOT_RUN))
+        self.assertEqual(set(self.group.SCENES), same | differ)
+        self.assertFalse(same & differ)
+        with self.assertRaisesRegex(AssertionError, '未定'):
+            self.group.expected_code('synthetic-new-case', 'Darwin')
+        manifest = {self.group.GROUP: {'removed-startup-lines': ['bash-message']}}
+        self.assertIs(manifest, self.group.version_fields(manifest, 'Linux'))
+        self.assertEqual({'removed-startup-lines': ['bash-message'], 'parent-no-pwd': ['bash-message']},
+                         self.group.version_fields(manifest, 'Darwin')[self.group.GROUP])
+        self.assertNotIn('parent-no-pwd', manifest[self.group.GROUP])
+
     def test_undecided_mac_cases_fail_and_recorded_ones_are_not_successes(self):
-        with mock.patch.object(self.group, 'compare_case') as compared, \
+        with mock.patch.object(self.group, 'MAC_CODES', {}), mock.patch.object(self.group, 'MAC_SAME', frozenset()), \
+                mock.patch.object(self.group, 'compare_case') as compared, \
                 self.assertRaisesRegex(AssertionError, '37 件が不一致'):
             self.group.run_cases('unused', legacy='unused', system='Darwin')
         compared.assert_not_called()

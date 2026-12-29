@@ -23,12 +23,33 @@ SECRET_PREFIX = b'SECRET-'
 JOB_LINE = b'job-working-directory: '
 REPORT_NAMES = ('out.md', 'o.md')
 
-# Macの期待(Mac 2機種で測ってから足す。今は空)。どれにも無い件は、期待が未定なのでMacでは失敗にする
+# Macの期待(2026-12-29のIntel Macの実測。bash 5.3.20)。どれにも無い件は、期待が未定なのでMacでは失敗にする
 # (黙って合格にしない)。`MAC_CODES`はLinuxと終了値が違う件、`MAC_SAME`はLinuxと同じと測った件、
 # `MAC_NOT_RUN`はMacで場面を作れない件(理由`launch-cwd`の未実施として記録する)。
-MAC_CODES = {}
-MAC_SAME = frozenset()
+# `parent-no-pwd`は、Macの旧版が601行の`PWD: unbound variable`で止まる。
+MAC_CODES = {'parent-no-pwd': 1}
+# 名前を並べて書く(`SCENES`から作らない。場面を足したときに、測っていない件が合格にならないため)。
+MAC_SAME = frozenset({
+    'closed-precheck', 'closed-report', 'closed-relative-out', 'closed-relative-cwd', 'unsearchable-precheck',
+    'closed-path-git', 'parent-precheck', 'parent-report', 'parent-relative-out', 'parent-dot',
+    'parent-dotdot', 'parent-not-repository', 'parent-worktree', 'out-below-closed', 'renamed-report',
+    'swapped-report', 'swapped-relative-out', 'relinked-report', 'link-in-closed-report', 'removed-precheck',
+    'removed-report', 'removed-relative-out', 'removed-dot', 'removed-worktree', 'removed-print',
+    'removed-startup-lines', 'removed-relative-pwd', 'removed-empty-pwd', 'removed-no-pwd-precheck',
+    'removed-no-pwd-report', 'removed-no-pwd-print', 'removed-no-pwd-worktree',
+    'removed-no-pwd-not-repository', 'removed-no-pwd-usage', 'removed-no-pwd-help',
+    'removed-no-pwd-missing-value',
+})
 MAC_NOT_RUN = frozenset()
+# Macの旧版だけが出す、版に依る欄(manifestの`version_fields`の`launch-cwd`へ、Macのときだけ足す)。
+MAC_VERSION_FIELDS = {'parent-no-pwd': ['bash-message']}
+
+
+def version_fields(manifest, system):
+    """この機械で照らす版に依る欄の一覧。渡した`manifest`は変えない。"""
+    if system != 'Darwin':
+        return manifest
+    return {**manifest, GROUP: {**manifest.get(GROUP, {}), **MAC_VERSION_FIELDS}}
 
 
 def cases():
@@ -355,7 +376,8 @@ def compare_case(name, root, binary, legacy, code):
     for files, result in ((old_files, old), (new_files, new)):
         check_secrets(files, result)
         check_outputs(files, scene)
-    if scene.get('location'):
+    # 終了1の件は、旧版が601行で止まる。期待の終了値(この機械の固定値)で決め、旧版の実際の結果からは決めない。
+    if scene.get('location') or code == 1:
         old = old_location(old, legacy)
     if scene.get('unordered'):
         old, new = reorder(old), reorder(new)

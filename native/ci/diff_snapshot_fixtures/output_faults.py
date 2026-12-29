@@ -44,8 +44,11 @@ def cases():
     return result
 
 
-# 上の2つの群の件は、Macで測っていない。
-UNMEASURED_ON_MAC=('removed-precheck','removed-print-no-pwd','mkdir')
+# MacがLinuxと終了値の違う件(2026-12-29のIntel Macの実測。両版とも1)。Macの`git init`は`core.ignorecase`を
+# 設定に書くので、`--precheck`がそのNOTEを閉じた標準エラーへ書けずに1で終わる(作業場所が消えたこととは関係ない)。
+MAC_CODES={'output-removed-precheck-closed':1}
+# Macの期待が未定の件(今は無い)。あれば、Macでは失敗にする(黙って合格にしない)。
+UNMEASURED_ON_MAC=frozenset()
 
 
 def execute(command,args,*,cwd,env,failure,mode,signal_state,case=None):
@@ -132,8 +135,9 @@ def run_cases(binary,*,fixture_type,legacy,system=None):
         for case in cases():
             if case['failure']=='full' and not Path('/dev/full').is_char_device():
                 done.append({'id':case['id'],'status':'input-unavailable','reason':'no-dev-full'});continue
-            if system=='Darwin' and case['mode'] in UNMEASURED_ON_MAC:
+            if system=='Darwin' and case['id'] in UNMEASURED_ON_MAC:
                 raise AssertionError(f'{case["id"]}: Macの期待が未定です(output_faults.pyのUNMEASURED_ON_MAC)')
+            if system=='Darwin':case=dict(case,code=MAC_CODES.get(case['id'],case['code']))
             root=Path(temporary)/case['id'];root.mkdir()
             try:done.append(compare_case(case,fixture_type(root),binary,legacy))
             except Exception as error:raise AssertionError(f'{case["id"]}: {error}') from error
