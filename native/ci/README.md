@@ -1046,7 +1046,7 @@ python3 -B native/ci/build.py implement-agent-universal --platform macos-arm64
 次はCIでは流しません。旧版か道具の版が変わったときに、手元の基準の容器で流します(cargo が要ります)。
 
 ```sh
-python3 -B native/ci/implement_agent_mutations.py --fixture <implement_agent_contract の絶対パス>   # Rust のソースへの変異の確かめ(58件)
+python3 -B native/ci/implement_agent_mutations.py --fixture <implement_agent_contract の絶対パス>   # Rust のソースへの変異の確かめ(61件)
 ```
 
 ### R4X-2で足した比較
@@ -1122,7 +1122,7 @@ python3 -B native/ci/build.py review-agent-universal --platform macos-arm64
 次はCIでは流しません。手元の基準の容器で流します(cargo が要ります)。
 
 ```sh
-python3 -B native/ci/review_agent_mutations.py --fixture <review_agent_contract の絶対パス>   # Rust のソースへの変異の確かめ(39本)
+python3 -B native/ci/review_agent_mutations.py --fixture <review_agent_contract の絶対パス>   # Rust のソースへの変異の確かめ(42本)
 ```
 
 ## R4Jの必須比較

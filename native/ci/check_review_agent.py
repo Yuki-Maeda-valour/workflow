@@ -1233,7 +1233,7 @@ def old_text(case, side):
         return SYNTAX_ERROR
     if MAC_NAMES:
         return base.normalize_old(mac_english(case, side.masked.stderr), error_codeset(case))
-    return base.normalize_old(side.masked.stderr, error_codeset(case))
+    return base.usage_order(case, base.normalize_old(side.masked.stderr, error_codeset(case)), USAGE)
 
 
 def compare_prompts(old, rust):
@@ -1338,6 +1338,8 @@ def compare_old(case, root, first, second):
             problems.append(f'旧版の {key} が 2 回で違う: {getattr(first, key)!r:.200}・{getattr(second, key)!r:.200}')
     for key in ('stdout', 'stderr'):
         one, two = (getattr(side.masked, key) for side in (first, second))
+        if key == 'stderr':
+            one, two = (base.usage_order(case, text, USAGE) for text in (one, two))
         if one != two:
             problems.append(base.diff_text(f'旧版の {key}(2 回)', one, two))
     trees = [side.masked.tree for side in (first, second)]

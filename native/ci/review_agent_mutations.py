@@ -38,7 +38,7 @@ REQUIRED = ('argv の照合を落とす', '空白だけのフラグを通す', '
             '動かさない文字コードで進む', '「最初の空でない値」で文字コードを決める', '止まる前にログを作る', '窓の長さ', '空白の集合', '長さの境目',
             'コマンド置換の中の変数を 876 行へ漏らす', 'mkdir_parents の途中の階層の mode', 'real_dir の実体の照合',
             '104 行の job-working-directory の行', '使い方の書き出しの失敗', '246 行の警告', '境界の前の行を落とす')
-EXPECTED = 39
+EXPECTED = 42
 FIELDS = {'name', 'group', 'required', 'about', 'file', 'function', 'old', 'new'}
 PREFIX = 'R4X-4 変異'
 

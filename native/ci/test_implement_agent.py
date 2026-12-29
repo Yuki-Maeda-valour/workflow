@@ -44,6 +44,7 @@ JA_LIBC = {
     b'No such file or directory': 'そのようなファイルやディレクトリはありません'.encode(),
     b'Quit': '終了'.encode(),
 }
+CWD_LOST = b'error retrieving current directory: getcwd: cannot access parent directories: No such file or directory\n'
 
 
 def side(returncode=0, stdout=b'', stderr=b'', records=None, marks=None, pid=100, tree=None):
@@ -157,6 +158,42 @@ class CompareTest(unittest.TestCase):
         changed = side(2, tree={'work': ('directory', 0o700, None)})
         changed.initial = {'work': ('directory', 0o755, None)}
         self.assertTrue(self.compare(case(), side(2), changed))
+
+    def differs(self, *sides):
+        """不合格になるか(英語へ戻せない行は、`run_case` が不合格にする)。"""
+        try:
+            return self.compare(*sides)
+        except check.Mismatch as error:
+            return [str(error)]
+
+    def test_only_the_old_side_may_show_the_warning_after_the_usage(self):
+        """消えた cwd の使い方の誤り(#613): 旧版だけ、警告が使い方の文の直後に回った形を認める。ほかの形と、Rust の側は認めない。"""
+        gone = case(cwd='GONE')
+        warning = b'job-working-directory: ' + CWD_LOST
+        start = b'shell-init: ' + CWD_LOST
+        head, usage = start + 'ERROR [usage] --runner に値が必要です\n'.encode(), check.USAGE_TXT.read_bytes()
+        first, late = head + warning + usage, head + usage + warning
+        self.assertEqual(self.compare(gone, side(2, stderr=first), side(2, stderr=first)), [])
+        self.assertEqual(self.compare(gone, side(2, stderr=late), side(2, stderr=first)), [])
+        cut = usage.index(b'\n', len(usage) // 2) + 1
+        wrong = {'欠けた': head + usage, '前と後の 2 回': first + warning, '後に 2 回': late + warning,
+                 '前に 2 回': head + warning + warning + usage,
+                 '途中の行の間': head + usage[:cut] + warning + usage[cut:],
+                 '途中の行の中': head + usage[:cut - 3] + warning + usage[cut - 3:],
+                 '文の中身が違う': head + usage.replace(b'CLI', b'cli', 1) + warning,
+                 '文の最後の行が無い': head + usage[:usage.rindex(b'\n', 0, -1) + 1] + warning,
+                 '警告の中身が違う': head + usage + warning.replace(b'getcwd', b'getwd'),
+                 '警告の後に続きがある': late + b'x\n', '警告の改行が無い': late[:-1],
+                 'ERROR の行が無い': start + usage + warning}
+        for name, text in wrong.items():
+            with self.subTest(side='旧版', form=name):
+                self.assertTrue(self.differs(gone, side(2, stderr=text), side(2, stderr=first)))
+        for name, text in {**wrong, '後に回った': late}.items():
+            for old in (first, late):
+                with self.subTest(side='Rust', form=name, old=old == late):
+                    self.assertTrue(self.differs(gone, side(2, stderr=old), side(2, stderr=text)))
+        self.assertTrue(self.differs(gone, side(3, stderr=late), side(2, stderr=first)))
+        self.assertTrue(self.differs(case(), side(2, stderr=late), side(2, stderr=first)))
 
     def test_stop_point_mismatch_is_found(self):
         c = case(stop=('grep', 'TERM'))
