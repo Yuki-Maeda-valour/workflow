@@ -12,6 +12,13 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+try:
+    import support_git
+except ModuleNotFoundError as error:
+    if error.name != "support_git":
+        raise
+    from scripts import support_git
+
 SCRIPT = Path(__file__).parents[1] / "plugins/dev-workflow/skills/ship-task/scripts/loop-permission.py"
 SPEC = importlib.util.spec_from_file_location("loop_permission_tree", SCRIPT)
 PERMISSION = importlib.util.module_from_spec(SPEC)
@@ -36,7 +43,7 @@ class TreePermissionTest(unittest.TestCase):
         os.symlink(".claude", self.wt / "link")
         self.home = str(top)
         self.assertEqual(0, self.run_shell("git init -q && git add link a.txt t/f && "
-                                           "git -c user.name=t -c user.email=t@example.invalid commit -qm x"))
+                                           f"git {' '.join(support_git.QUIET)} -c user.name=t -c user.email=t@example.invalid commit -qm x"))
         self.env = {"worktree": str(self.wt), "plugin_root": str(top / "plugin"), "permlog": str(top / "log"),
                     "allow": [{"kind": "all", "words": []}]}
 

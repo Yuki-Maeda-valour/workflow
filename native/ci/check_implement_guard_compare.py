@@ -58,6 +58,15 @@ A = T.A
 OBS = T.OBS
 Mismatch = T.Mismatch
 OLD = T.OLD
+support_git = A.support_git
+
+
+def quiet_git(cwd, *args, _git=T.git, **kwargs):
+    """配置の git に、手入れを止める指定を付ける(#600)。"""
+    return _git(cwd, *support_git.QUIET, *args, **kwargs)
+
+
+T.git = quiet_git   # この比較器が自分のために読み込んだ T だけに効く(new_world も T.git を使う)
 LINUX = T.LINUX
 SYSTEM = T.SYSTEM
 RETIRED_CODE = 99           # 消した境界の印の終了値。Rust が返したら、どの件でも不合格
@@ -762,7 +771,7 @@ def set_env(**values):
 def run_git(*args, cwd='repo', data=None):
     def change(world):
         full = dict(os.environ, HOME=str(world.base / 'nohome'), **T.GIT_ENV)
-        done = subprocess.run(['git', *[a.replace('{base}', str(world.base)) for a in args]],
+        done = subprocess.run(['git', *support_git.QUIET, *[a.replace('{base}', str(world.base)) for a in args]],
                               cwd=world.base / cwd, capture_output=True, env=full, input=data)
         if done.returncode:
             raise AssertionError(f'変更の git {args} が失敗した: {done.stderr.decode(errors="replace")}')

@@ -1312,5 +1312,19 @@ class ScriptNameTests(unittest.TestCase):
             C.script_names()
 
 
+class PreparationGitTests(unittest.TestCase):
+    """配置と変更の git が、commit の後に手入れを起こさないこと(#600)。"""
+
+    def test_the_layouts_and_the_changes_never_start_maintenance(self):
+        with tempfile.TemporaryDirectory() as temp:
+            base = Path(temp)
+            world = C.T.new_world(base / 'change')
+            for name, prepare in (('new_world', lambda: C.T.new_world(base / 'new')),
+                                  ('layout_sha256', lambda: C.layout_sha256(base / 'sha256')),
+                                  ('run_git', lambda: C.run_git('commit', '-q', '--allow-empty', '-m', 'x')(world))):
+                with self.subTest(name=name):
+                    C.support_git.assert_quiet(self, prepare)
+
+
 if __name__ == '__main__':
     unittest.main()

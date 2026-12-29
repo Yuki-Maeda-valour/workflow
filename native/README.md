@@ -811,7 +811,7 @@ unsafe の置き場は、次の 2 つだけです。
 - `config_origins/` の `walk.rs`・`context.rs`・`roots.rs` に、記録と比べる枝を足しました。
 - `crates/platform/src/implement_guard.rs` に、`SIGCHLD` を無視した起動でも子の終わりを待てるようにする `wait_for_children` を足しました。2つのコマンドだけが使います。
 - 検査専用入口は、S3I-Aと同じ `crates/cli/examples/implement_guard_contract.rs` です。
-- Rustの単体テストは、S3I-Aと同じ `cargo test --locked -p dev-workflow-cli --example implement_guard_contract` で流れます(Linuxで153件。S3I-A・S3I-B・S3I-C2・R4Rの分を含みます)。
+- Rustの単体テストは、S3I-Aと同じ `cargo test --locked -p dev-workflow-cli --example implement_guard_contract` で流れます(Linuxで154件。S3I-A・S3I-B・S3I-C2・R4Rの分を含みます)。
 
 契約と認めた差は [設計のS3I-C節](../docs/design.md#implement-guardのconfig-checkとcompareの照合s3i-c)にあります。
 [比較の手順と件数](../docs/testing.md#s3i-cの比較)に従ってください。

@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """S3D比較器の意図的な不具合を検出する。Rustビルドは要求しない。"""
+import ast
 import contextlib
 import dataclasses
 import datetime
@@ -22,6 +23,10 @@ from diff_snapshot_fixtures.compare import AuditEvent, Result, audit_reads, bina
 from diff_snapshot_fixtures.read_audit import parse_trace
 import s3d_ci
 import source_input_hash     # noqa: F401 mock.patch と比較器が、後から名前で引く(scripts/ の側は、読み込みの間だけこのフォルダを探す)
+
+if str(subject.ROOT / 'scripts') not in sys.path:
+    sys.path.append(str(subject.ROOT / 'scripts'))
+import support_git  # noqa: E402
 
 
 class Manifest(unittest.TestCase):
@@ -1079,6 +1084,18 @@ class StageC5(unittest.TestCase):
                     closed_env.check(env)
                 digest = closed_env.record(env, root)
                 self.assertEqual(bytes.fromhex(closed_env.ENVIRONMENTS[digest][b'HOME'.hex()]), b'<ROOT>/home')
+
+    def test_preparation_git_never_starts_maintenance(self):
+        from diff_snapshot_fixtures import fixed_extra
+        with self.closed(), tempfile.TemporaryDirectory() as root:
+            support_git.assert_quiet(self, lambda: subject.Fixture(root), lambda fixture: fixture.env)
+        # fixed_extra.py が直接流す commit は、比べる場面の中にあるので、字面で確かめる。
+        self.assertEqual(fixed_extra.QUIET, support_git.QUIET)
+        tree = ast.parse(Path(fixed_extra.__file__).read_text(encoding='utf-8'))
+        commits = [names for node in ast.walk(tree) if isinstance(node, ast.List)
+                   for names in [[ast.unparse(item) for item in node.elts]] if names[:1] == ["'git'"] and "'commit'" in names]
+        self.assertEqual(len(commits), 1)
+        self.assertIn('*QUIET', commits[0][:commits[0].index("'commit'")])
 
     def test_launch_before_closing_is_rejected(self):
         from diff_snapshot_fixtures import closed_env, compare
