@@ -20,6 +20,8 @@ from diff_snapshot_fixtures import legacy_adapter
 from diff_snapshot_fixtures.diagnostics import SOURCE_LINES, INTERNAL, SURROGATE_FRAMES, APPROVED_DIFFERENCES, bash_locations, compare_surrogate, compare_unknown_codec, thread_field, typed_report
 from diff_snapshot_fixtures.compare import AuditEvent, Result, audit_reads, binary_path, exact_ids, fixed, report_time, same_result, unchanged, high_fd
 from diff_snapshot_fixtures.read_audit import parse_trace
+import s3d_ci
+import source_input_hash     # noqa: F401 mock.patch と比較器が、後から名前で引く(scripts/ の側は、読み込みの間だけこのフォルダを探す)
 
 
 class Manifest(unittest.TestCase):
@@ -2003,7 +2005,6 @@ class Parts(unittest.TestCase):
         return code, value, ran, selected, errors.getvalue()
 
     def test_entrances_run_exactly_the_scopes_of_their_side(self):
-        import s3d_ci
         everything = ['launch-table', 'vectors', 'path-reduced', 'selftest', 'read-audit', 'profile', 'parser', 'platform', 'publication',
                       'output-faults', 'fd', 'raw-env', 'entry-signals', 'review', 'partial', 'fixed-extra', 'full']
         serial = ['path-reduced', 'selftest', 'publication', 'output-faults', 'fd', 'entry-signals', 'review', 'partial', 'fixed-extra', 'full']
@@ -2109,7 +2110,6 @@ class Parts(unittest.TestCase):
                     subject.check_finished(args, serial, base=False, result=result)
 
     def test_pretend_in_one_part_reaches_the_parent_record_and_is_rejected(self):
-        import s3d_ci
         for pretend in (False, True):
             outcomes = self.outcomes('Darwin')
             self.of(outcomes, 'profile-3')['record']['pretend'] = pretend
@@ -2337,7 +2337,6 @@ class PartProcesses(unittest.TestCase):
             os.kill(pid, signal.SIGKILL)
 
     def test_limit_in_a_part_or_in_the_parent_fails_and_leaves_no_descendant(self):
-        import s3d_ci
         (self.work / 'mode').write_text('hang')
         # 自分の子孫でないプロセス。止められてはいけない。
         other = subprocess.Popen(['sleep', '300'], start_new_session=True)
