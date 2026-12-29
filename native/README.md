@@ -1402,10 +1402,10 @@ D2(#542)で、製品の登録表へ2つの起動の形を足しました(`run_pr
 #605で、旧`integrate-guard.py`(取り込み先をmergeした結果を確かめるスクリプト)の土台と、`check`・`exclude`・`worktree`と、6コマンド全部の引数の解析を実装しました。
 旧`secret-profiles.py`の`--cwd`・`--ref`の処理も、独立した部品として実装しました。
 製品CLIの登録表・help・配布・版・`CHANGELOG.md`・既存呼出元は変えていません。未登録・未配布です。
-`merge`・`stage-resolved`・`commit`は、`ERROR [r4m-1-boundary] <コマンド> は R4M-2 で移す`の1行と終了コード99で止まります。
+`merge`・`stage-resolved`・`commit`の本体は、[R4M-2](#integrate-guardのmergestage-resolvedcommitr4m-2)で足しました。
 
 - `crates/cli/src/commands/integrate_guard/`の役割は次のとおりです。
-  - `mod`: `main`の流れ・出力・1回の実行の状態(`Guard`)・上限の値(`Limits`)・失敗の型(`Stop`・`Failure`)・境界の印。
+  - `mod`: `main`の流れ・出力・1回の実行の状態(`Guard`)・上限の値(`Limits`)・失敗の型(`Stop`・`Failure`)。
   - `args`: 6コマンドの引数の表。解析の本体は`subcommand_args.rs`です。
   - `child`: `git`・`grep`・自分の実行物の子の起動と、実行物の取り直し。
   - `readers`・`secrets`・`files`: `git`の出力の読み取りと取り込みの照合・除外の列・作業ツリーとJSONの読み取り。
@@ -1430,10 +1430,34 @@ D2(#542)で、製品の登録表へ2つの起動の形を足しました(`run_pr
 | `R4M_CONTRACT_ARGS=1` | 解析の結果をJSONの1行で出して終わる |
 
 - YAMLの読み取りは、S3Dの`core/src/s3d_profile/`を使います。深さの数え方を5か所(`legacy_scanner.rs`の1ファイルだけ)直したので、S3D(未配布)の動きも境目の1段で変わります。`loop-state`の動きは変わりません([直し](../docs/design.md#yamlの深い入れ子の1段の差の直し605))。
-- Rustの単体テストは、`integrate_guard_contract`の63件です(Linux・2026-12-29)。
+- Rustの単体テストは、R4M-1の時点で`integrate_guard_contract`の63件です(Linux・2026-12-29)。
 
 契約・認めた差・R4M-2へ渡す入口は [設計のR4M-1の節](../docs/design.md#integrate-guardの土台とcheckexcludeworktreer4m-1)、流し方と件数は [testing.md](../docs/testing.md#r4m-1の比較)にあります。
 通常の`cargo test --locked`だけでは、旧版との比較は完了しません。
+
+## integrate-guardのmerge・stage-resolved・commit(R4M-2)
+
+#606で、旧`integrate-guard.py`の残りの3コマンドを実装しました。6コマンドが、検査専用の入口で全部動きます。
+製品CLIの登録表・help・配布・版・`CHANGELOG.md`・既存呼出元は変えていません。未登録・未配布です。
+
+- `crates/cli/src/commands/integrate_guard/`に足したファイルの役割は次のとおりです。
+  - `merge`: `merge`の本体。中断(`git merge --abort`)の範囲を、1つの関数に閉じています。
+  - `resolve`: `stage-resolved`と`commit`の本体・結果のファイルの照合・commitの作成。commitの作成は`merge`も使います。
+  - `state`: 作業ツリーの状態・機密の照合・衝突の印。
+  - `index`: indexの項目の読み取りと、要約の計算。
+  - `origin`: originの確かめ。自分の実行物を子にします。
+- `mod`は、振り分けに3コマンドを足し、境界の印(終了コード99)を消しました。`readers`の`rev_parse`は、文字列とバイト列の両方を受けます。
+- 使う側の`main`は、`argv[0]`が`origin-repo.py`(`child::ORIGIN_REPO`)に完全に一致するとき、R4Nの`publish_guard`のoriginの入口へ、最初に入る必要があります。
+- 検査専用の入口`integrate_guard_contract`に、次の環境変数を足しました。
+
+| 環境変数 | 働き |
+|---|---|
+| `R4M_CONTRACT_NET_TIMEOUT` | fetch・merge・中断・commitの時間の上限(秒)。`INTEGRATE_GUARD_NET_TIMEOUT`より先に効きます |
+| `R4M_CONTRACT_ORIGIN_STUB` | originの子が、部品の代わりに実行するファイルの絶対パス |
+
+- Rustの単体テストは、R4M-1の分と合わせて81件です(Linux・2026-12-29)。
+
+契約と認めた差は [設計のR4M-2の節](../docs/design.md#integrate-guardのmergestage-resolvedcommitr4m-2)、流し方と件数は [testing.md](../docs/testing.md#r4m-2の比較)にあります。
 
 ## ソース入力の SHA256
 

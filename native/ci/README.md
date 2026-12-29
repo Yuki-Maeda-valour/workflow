@@ -1124,11 +1124,12 @@ Intel Macの2本は合格しました(2026-12-28)。Appleは未測定で、#592�
 - `r4v2_lines.json`は、止まる条件・機密のパスの守り・不一致を返す条件ごとの、場面と変異の一覧です。比較器が、流す前に旧版・固定の期待・変異と照らします。
 - 群ごとの件数・変異・時間は [testing.md](../../docs/testing.md#r4v-2の比較)、契約は [設計のR4V-2の節](../../docs/design.md#review-guardのverifyattestfinalizepr-evidencer4v-2)にあります。
 
-## R4M-1の必須比較と検査用実行物
+## R4M-1・R4M-2の必須比較と検査用実行物
 
-#605の`integrate-guard`の土台と`check`・`exclude`・`worktree`は未登録・未配布です。検査用の入口は`integrate_guard_contract`(cargoのexample)で、製品のCLIには登録しません。
+`integrate-guard`の6コマンド(#605の`check`・`exclude`・`worktree`と、#606の`merge`・`stage-resolved`・`commit`)は未登録・未配布です。検査用の入口は`integrate_guard_contract`(cargoのexample)で、製品のCLIには登録しません。
 
-- 契約は [設計のR4M-1の節](../../docs/design.md#integrate-guardの土台とcheckexcludeworktreer4m-1)、APIは [native/README.md](../README.md#integrate-guardの土台とcheckexcludeworktreer4m-1)、手順と件数は [testing.md](../../docs/testing.md#r4m-1の比較)にあります。
+- R4M-2(#606)は、同じ比較器とジョブに件を足しました。契約は [設計のR4M-2の節](../../docs/design.md#integrate-guardのmergestage-resolvedcommitr4m-2)、件数は [testing.md](../../docs/testing.md#r4m-2の比較)にあります。
+- R4M-1の契約は [設計のR4M-1の節](../../docs/design.md#integrate-guardの土台とcheckexcludeworktreer4m-1)、APIは [native/README.md](../README.md#integrate-guardの土台とcheckexcludeworktreer4m-1)、手順と件数は [testing.md](../../docs/testing.md#r4m-1の比較)にあります。
 
 ```bash
 python3 -B native/ci/build.py r4m --platform linux-x86_64
@@ -1139,19 +1140,21 @@ python3 -B native/ci/build.py r4m-universal --platform macos-arm64
 
 | ファイル | 役割 |
 |---|---|
-| `check_integrate_guard.py` | 比較器。群A〜Kの、Linux 4,382件・Mac 4,342件(`--part mac`は1,876件)を持ちます |
-| `check_integrate_guard_mutations.py`・`mutations/` | 変異(わざと入れる不具合)134件を流す入口と、一覧。CIでは流しません |
+| `check_integrate_guard.py` | 比較器。群A〜Pの、Linux 6,289件・Mac 6,237件(`--part mac`は2,020件)を持ちます |
+| `check_integrate_guard_mutations.py`・`mutations/` | 変異(わざと入れる不具合)269件を流す入口と、一覧。`--shard <i>/<n>`で組に分けられます。CIでは流しません |
 | `guard_cases.py`・`guard_f_cases.py`・`guard_edges.py` | 場面。順に、群A〜EとG〜J・機密指定の部品(群F)・深い入れ子の境目(群K) |
+| `guard_merge_cases.py`・`guard_resolve_cases.py`・`guard_stop_cases.py` | R4M-2の場面。順に、`merge`・`stage-resolved`と`commit`・途中で止まる場面と終わり方 |
+| `guard_relay.c` | 本物の`git`の前に立つ中継。決めた回だけ、眠る・失敗する・信号を送ります |
 | `guard_args_cases.py`・`guard_args_batch.py` | まとめて流す引数の入力と、流す補助 |
 | `guard_harness.py`・`guard_repos.py`・`guard_launch.py`・`guard_wrap.py` | 起動と比べ・使い捨てのリポジトリ・起動の形・旧版への差し込み |
 | `expected.json`・`edges.json`・`lines.json`・`tracebacks.json` | 旧版の固定の期待・境目の段・止まる行の一覧・呼出履歴を認める件 |
 | `accepted.json`・`refused.json`・`counts.json`・`mac_cases.json` | 旧版だけが止まってよい件・Rustだけが止まってよい件・固定の件数・Macで流す件 |
-| `guard_selftest.py` | 比較器自身の検査(36件)。比較の前に流れます |
+| `guard_selftest.py` | 比較器自身の検査(46件)。比較の前に流れます |
 
-- `quality()`は、`integrate_guard_contract`の単体テストを、取り込んだ部品のテストを外して実行します。外す名前は、`build.py`の`R4M_IMPORTED_SKIPS`の4つです。
+- `quality()`は、`integrate_guard_contract`の単体テストを、取り込んだ部品のテストを外して実行します。外す名前は、`build.py`の`R4M_IMPORTED_SKIPS`の5つです。
 - Linux 2種・Mac 2種の`build`/`reproduce`は、`integrate_guard_contract`を`CI_BINARIES`の1つとして各2回作り、tarに入れます。`combine`は、Macの2本を結合して署名します。配布物には入りません。
 - 比較は`build`・`verify-universal`には入れず、必須の2ジョブ`r4m`・`r4m-universal`で流します。どちらも`mac-tools`の道具を使います。
 - `distribution`の`needs`には足しません。必須のジョブの一覧(`REQUIRED_NATIVE_JOBS`)には足しました。
 - 上限は、ジョブが60分ずつ、比較器の外側(`R4M_TIMEOUT`)が42分、内側(`INNER_TIMEOUT`)が40分、準備(`R4M_PREPARATION_MINUTES`)が15分です。R4Vと同じ値です。目標は1本15分です。
 - `check_workflow.py`は、2つのジョブの機種と`needs`(`R4M_JOBS`)・上限(`R4M_TIMEOUTS`)・道具の受け取りを確かめます。`test_native_ci.py`の`R4MConnectionTests`が、`build.py`の流れ・機種ごとの`--part`・ワークフローの形を確かめます。
-- Macは、2機種とも`--part mac`の1,876件のうち1,869件(認めた差の38件を含む)が合格し、不一致は0件です(Intel 970秒・Apple 437秒)。残りの7件は、OSがUTF-8でない名前を拒んだので未実施です。`r4m-universal`(Mac共通の実行ファイル)と、Macでの全件も未実施です([実測と直した所](../../docs/testing.md#r4m-1のmac))。
+- R4M-2で件を足した後のMacの比較は未実施です。R4M-1の版では、2機種とも`--part mac`の1,876件のうち1,869件(認めた差の38件を含む)が合格し、不一致は0件です(Intel 970秒・Apple 437秒)。残りの7件は、OSがUTF-8でない名前を拒んだので未実施です。`r4m-universal`(Mac共通の実行ファイル)と、Macでの全件も未実施です([実測と直した所](../../docs/testing.md#r4m-1のmac))。

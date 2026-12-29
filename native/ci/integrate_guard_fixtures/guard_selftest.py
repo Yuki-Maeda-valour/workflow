@@ -330,10 +330,13 @@ class RunTest(unittest.TestCase):
                 self.run_writer(step(**changes), 'conflict')
 
     def test_a_child_signal_that_misses_the_precheck_is_refused(self):
-        """事前検査の子だけへ送る信号は、届かない・2 回目が無い・ほかの子へ届いた・起動の前と 1 バイトでも違う、のどれでも不合格になる。"""
-        if not harness.IS_LINUX:
-            self.skipTest('送り先の子を /proc で選ぶ')
+        """事前検査の子だけへ送る信号は、届かない・2 回目が無い・ほかの子へ届いた・起動の前と 1 バイトでも違う・Linux でない、のどれでも不合格になる。"""
         step = lambda words=' rev-parse ', n=1, number=signal.SIGINT, **kw: Step(lambda w: w.merge(), command='merge', child_signal=(words, n, number), **{'untouched': True, **kw})
+        # Linux の外では、送り先を選べないので、起動の前に断る。
+        with mock.patch.object(harness, 'IS_LINUX', False), self.assertRaisesRegex(Mismatch, 'Linux だけで使う'):
+            self.run_writer(step(), 'merge')
+        if not harness.IS_LINUX:
+            return
         for n in (1, 2):
             self.assertEqual(self.run_writer(step(n=n), 'merge')['exit'], 1)
         # 信号 0 は何も届けない。本体は最後まで進むので、中継が結果を変えないことも確かめる。

@@ -4642,7 +4642,7 @@ flowchart TD
 
 - 移した物: 引数(6コマンド全部)・`git`と`grep`の起動・取り込みの照合・作業ツリーとJSONの安全な読み取り・`check`・`exclude`・`worktree`。
 - 一緒に移した物: 機密のパスの一覧を作る`secret-profiles.py --cwd <フォルダ> [--ref <SHA>]…`。独立した部品`secret_profiles`にした。診断が使う`inspected`と`check`の差し込み口は移していない。
-- 移していない物: `merge`・`stage-resolved`・`commit`の本体と、originの確かめ。R4M-2(#606)で移す。
+- この単位で移していない物: `merge`・`stage-resolved`・`commit`の本体と、originの確かめ。[R4M-2](#integrate-guardのmergestage-resolvedcommitr4m-2)(#606)で移した。
 - 旧版は993行で、SHA-256は`541d66aff51c177ba1e18a0339325ec7287736bdf0b93e0cbe822dcb1103953f`である。旧`secret-profiles.py`のSHA-256は`974fa799a14250966f64591f100c971b1cc43288b822be948b58c849944fee7a`である。比較器は、どちらかが違えば比較の前に止まる。
 - 契約の正本は、[integration.md](../plugins/dev-workflow/skills/ship-task/references/integration.md)の§4と、Issue #605の本文である。
 - Macの比較は、IntelとAppleの2機種とも、`--part mac`の1,876件のうち1,869件(認めた差の38件を含む)が合格し、不一致は0件である。残りの7件は、OSがUTF-8でない名前を拒んだので未実施である。Mac共通の実行ファイルと、Macでの全件も未実施である([実測](testing.md#r4m-1のmac))。
@@ -4653,7 +4653,7 @@ flowchart TD
   A -->|diff-snapshot.sh| S["S3Dの部品"]
   A -->|secret-profiles.py| P["secret_profiles"]
   A -->|ほか| M["時刻帯・引数・--dir・時間の環境変数の確かめ"]
-  M -->|"merge・stage-resolved・commit"| Z["境界の印・終了99"]
+  M -->|"merge・stage-resolved・commit"| Z["R4M-2で移した本体"]
   M -->|"check・exclude・worktree"| C["事前検査の後に、照合の本体"]
   C -->|"自分の実行物を子にする"| S
   C -->|"excludeだけ"| P
@@ -4679,7 +4679,7 @@ flowchart TD
 
 | 区分 | 要点 |
 |---|---|
-| 終了値 | 0(成功)・1(拒否か失敗)・2(引数)・4(機密の重なり)。3(レビューが要る)は`merge`だけなので、R4M-2で移す |
+| 終了値 | 0(成功)・1(拒否か失敗)・2(引数)・4(機密の重なり)。3(レビューが要る)は`merge`だけなので、R4M-2で移した |
 | 出力 | 標準出力にJSONの1行、標準エラーに失敗の文を出す。欄の順と、失敗のときに残る欄は旧版と同じ |
 | 時刻帯 | 引数を読む前に、時刻帯のファイルを確かめる。壊れていれば、6コマンドとも呼出履歴と終了1で止まる。`secret_profiles`も同じ |
 | 起動する外部の道具 | `git`と`grep`だけ。`bash`と`python3`は起動しない |
@@ -4690,10 +4690,7 @@ flowchart TD
 | 並べ替え | Pythonの文字番号の順。UTF-8でない名前では、バイト列の順と違う |
 | SHA-1 | gitの番号と合わせるための計算である。セキュリティの用途には使わない。外部の部品は足さず、`sha1.rs`に書いた |
 
-境界の印:
-- `merge`・`stage-resolved`・`commit`は、時刻帯・引数・`--dir`・`INTEGRATE_GUARD_NET_TIMEOUT`を旧版と同じ順に確かめた後に止まる。
-- 標準エラーに`ERROR [r4m-1-boundary] <コマンド> は R4M-2 で移す`の1行を出す。標準出力は空、終了コードは99である。
-- 子を1つも起動せず、リポジトリを変えない。
+境界の印(まだ移していないコマンドが止まるときの、終了99の1行)は、R4M-2で消した。今は、どのコマンドも終了99で終わらない。
 
 #### 守り(R4M-1)
 
@@ -4763,13 +4760,14 @@ flowchart TD
 | `SIGCHLD`を無視した起動で子が失敗したとき、旧版は進み、Rustは止まる | 7件(`B-sigchld-*`) | R4Vの決定(2026-12-27)と同じ。旧版は失敗を見落とす |
 | 権限0の作業場所か、権限0の親の下から起動したとき、旧版は成功し、Rustは止まる | 6件(`I-cwd-unreadable-*`・`I-cwd-parent-unreadable-*`) | 2026-12-29の管理担当の決定。原因はS3Dの部品である。[Issue #593](https://github.com/Yuki-Maeda-valour/workflow/issues/593)で直ったら、ふつうの比べへ戻す |
 
-- 旧版が拒否してRustが成功する件は、上の10件のほかに0件であることを、比較器が確かめる。
+- 上の表の件数は、R4M-1の分である。R4M-2で足した件は [R4M-2の表](#認めた差r4m-2) にある。
+- 旧版が拒否してRustが成功する件は、2つの表の件のほかに0件であることを、比較器が確かめる。
 - Linuxで`SIGCHLD`を無視して起動した`worktree`は、両版とも`途中の merge が残っている`で必ず止まる。差は無い。
 - Macだけの期待を持つ件が19件ある。2機種とも、期待と一致した([実測と直した所](testing.md#r4m-1のmac))。
 
 #### R4M-2へ渡す入口
 
-R4M-2(#606)は次の関数を使う。関数は変えず、`mod.rs`の振り分けと`inject.rs`の地点を足す。indexの読み取りは新しいファイルに置く。
+R4M-2(#606)は次の関数を使った。引数の型を広げたのは`rev_parse`だけである。足した物は [R4M-2の節](#移した範囲と移した先r4m-2) にある。
 
 | 渡す物 | 使い方 |
 |---|---|
@@ -4791,6 +4789,132 @@ R4M-2(#606)は次の関数を使う。関数は変えず、`mod.rs`の振り分�
 - 比較のジョブをまとめる変更(#603)は、まだ土台に入っていない。入った後に、2つのジョブをそこへ移す。
 
 比較の手順・件数・時間は [testing.mdのR4M-1の比較](testing.md#r4m-1の比較)、APIは [native/README.md](../native/README.md#integrate-guardの土台とcheckexcludeworktreer4m-1) にある。
+
+### integrate-guardのmerge・stage-resolved・commit(R4M-2)
+
+[Issue #606](https://github.com/Yuki-Maeda-valour/workflow/issues/606)で、旧`integrate-guard.py`(以下、旧版)の、リポジトリを変える3コマンドを、開発用Rustソースへ移した。これで、旧版の6コマンドが検査専用の入口で全部動く。
+製品CLIへの登録・配布・版・`CHANGELOG.md`・旧版・既存の呼出元は変えていない。コマンドは製品の登録表にも配る実行物にも入っていない。
+
+- 移した物: `merge`(取り込み先をmergeして、レビューが要るかを決める)・`stage-resolved`(解いた衝突をステージする)・`commit`(取り込みのcommitを作る)と、originの確かめ。
+- 土台・守り・決定の当て方は、[R4M-1の節](#integrate-guardの土台とcheckexcludeworktreer4m-1)のとおりである。この節には、足した物だけを書く。
+- 旧版の動きを変えずに移した。旧版の不具合の修正は、この移植の範囲ではない。
+- 契約の正本は、[integration.md](../plugins/dev-workflow/skills/ship-task/references/integration.md)の§4と、Issue #606の本文である。
+- Macの比較は未実施である([時間と、流す条件](testing.md#r4m-2の時間とmac))。
+
+```mermaid
+flowchart TD
+  M["merge"] --> F["前提の確かめ・originの確かめ・fetch"]
+  F -->|"取り込む物が無い"| U["up-to-date・終了0"]
+  F -->|"機密のファイルを両方が変えた"| X["secret-overlap・終了4"]
+  F -->|"失敗"| E["終了1。mergeは始めない"]
+  F --> G["git merge(commitはまだ作らない)"]
+  G -->|"待つ間のSIGINT"| K["中断せずに終わる。途中の状態が残りうる"]
+  G -->|"終わった・失敗・時間切れ"| H["1回目のMERGE_HEADの確かめ"]
+  H -->|"確かめ自身の失敗・SIGINT"| K
+  H -->|"MERGE_HEADが無い"| N["中断せずに終了1"]
+  H -->|"MERGE_HEADがある"| V["事前検査・機密・差分の確かめ"]
+  V -->|"衝突・祖先が複数・差分が違う"| R["needs-review・終了3。途中の状態を残す"]
+  V -->|"失敗・時間切れ(git mergeの時間切れも)・SIGINT"| A["git merge --abort の後に、終了1か4"]
+  V -->|"変わりなし"| C["commitを作る・merged・終了0"]
+  R --> S["stage-resolved(衝突したときだけ)"] --> T["commit"]
+  R --> T
+```
+
+#### 移した範囲と移した先(R4M-2)
+
+移した先は`native/crates/cli/src/commands/integrate_guard/`である。
+
+| 旧版の行 | 中身 | 移した先 |
+|---|---|---|
+| 582〜775(`commit_merge`を除く) | `merge`の本体・中断・名前のぶつかり | `merge.rs` |
+| 543〜577・624〜652・780〜823 | 結果のファイルの照合・commitの作成・`stage-resolved`・`commit` | `resolve.rs` |
+| 480〜493・500〜501・514〜540 | 作業ツリーの状態・機密の照合・衝突の印 | `state.rs` |
+| 242〜264 | indexの読み取りと要約 | `index.rs` |
+| 67〜68 | 取り込みの`git`に足すオプション(`MERGE_FLAGS`) | `child.rs` |
+| 114〜118 | originの確かめの子の起動 | `child.rs`の`origin_repo` |
+| 504〜511 | originの判定 | `origin.rs` |
+
+- originの確かめは、R4N(#546)の部品を子として起動する。R4Nの部品は変えていない。
+- R4M-1が渡した関数のうち、引数の型を広げたのは`readers.rs`の`rev_parse`だけである。UTF-8でない`--base`を渡すため、文字列とバイト列の両方を受ける。今までの呼び出しの動きは変わらない。R4M-1の比較の全件で確かめた。
+- R4M-1の部品には、次も足した。
+  - `mod.rs`: `Stop`に足す欄と、処理中だった元の例外のつなぎ方。出力の深さと桁の上限。検査専用の入口が決める通信の上限。`check_branch`は、`--base`も確かめる`check_name`に変えた。
+  - `child.rs`: 通信の上限を使う`net`・`net_rc`。
+  - `secrets.rs`の`lines`を足し、`readers.rs`の`words`・`records`・`at_tab`をほかの部品から使えるようにした。
+
+#### 契約の要点(R4M-2)
+
+| 区分 | 要点 |
+|---|---|
+| 終了値 | 0(`up-to-date`・`merged`・`resolved`・`committed`)・1(拒否か失敗)・2(引数)・3(`needs-review`。`merge`だけ)・4(機密の重なり) |
+| 起動する外部の道具 | 本体は`git`と`grep`だけ。originの子は、`git`と、送信先がsshの形のときの`ssh -G`を起動する。どちらも旧版と同じ |
+| 自分の実行物を子にする所 | R4M-1の3つに、originの確かめを足した。`argv[0]`が`origin-repo.py`と完全に一致するときだけ、子の入口に入る |
+| 時間の上限 | fetch・merge・中断・commitは`INTEGRATE_GUARD_NET_TIMEOUT`(既定120秒)、ほかの`git`は30秒、originの子は30秒 |
+| 標準出力の欄 | どこで止まったかで、出る欄が変わる。欄に値が入る時点は旧版と同じ |
+
+途中で止まったときに残る状態:
+
+| 止まった所 | 残る状態 |
+|---|---|
+| fetchの後・`git merge`の前 | 取り込み先の参照だけが進む |
+| `git merge`を待っている間の`SIGINT` | 途中の状態が残りうる。中断しない |
+| 1回目の`MERGE_HEAD`の確かめ自身が、時間切れ・起動の失敗・`SIGINT`で止まった | 途中の状態が残る。中断しない |
+| 1回目の確かめで、`MERGE_HEAD`が無かった | 中断せずに終了1。`git merge`が時間内に終わり、`HEAD`・ブランチ・追跡しているファイルが元のままなら、文は`取り込みを始められない(作業ツリーは変わっていない)`。ほかは`取り込みの途中の状態が残った` |
+| `merge`の1回目の確かめの後から、commitができる前まで | `git merge --abort`で戻す。`SIGINT`と時間切れでも同じである。`git merge`自身の時間切れも、`MERGE_HEAD`があればここに入る |
+| `needs-review`(終了3) | 途中の状態を残す。中断しない |
+| 中断の失敗・中断の間の`SIGINT` | 途中の状態が残る。失敗なら終了1、`SIGINT`なら信号で終わる |
+| commitができた後の失敗・`SIGINT`・時間切れ | 作ったcommitが残る。`MERGE_HEAD`がもう無いので、中断は何もしない |
+| `stage-resolved`の`git add`の途中の失敗 | 前のパスはステージされたまま残る |
+| `commit`が、commitを作る前に失敗した | 途中の状態が残る。中断しない |
+| `SIGTERM`・`SIGKILL` | 後始末をしない |
+
+- 表は、旧版の動きをそのまま移した物である。どの行も、残るindex・作業ツリー・`MERGE_HEAD`・参照を旧版と比べた。
+- `SIGINT`で本体が終わるとき、起動の途中の子は、両版とも残ることがある。
+
+#### 守り(R4M-2)
+
+R4M-1の6つに、次を足す。弱くなる差は1件も認めない。
+
+1. 衝突の解消の後と、中身が変わった後に、レビューが要る印を消さない。`merge`の途中を残す所で、勝手に取り消さない。
+2. 途中で止めたとき・信号・時間切れのときに残る状態が、旧版と同じである。例外は、認めた差の表の件と、その下の「両版とも止まるが結果が違う件」だけである。
+3. 結果のファイルのSHA-256の照合を省かない。照合したバイト列を、そのまま読む。
+4. 利用者の`git`の設定の扱いが、旧版と同じである。Rustが新しく外部のプログラムを起動しない。
+
+R4M-1の守りの5(リポジトリを変えない)は、`check`・`exclude`・`worktree`だけに当てる。
+
+#### 認めた差(R4M-2)
+
+差の種類は、R4M-1と同じである。新しい種類は無い。件の名前は、同じ`accepted.json`と`refused.json`に固定した。
+
+| 差 | 足した件(Linux) |
+|---|---|
+| 道具か隣のスクリプトが無い配置で、旧版は止まり、Rustは成功する | 8件(`B-layout-no-*`) |
+| PyYAMLが無い環境で、旧版は止まり、Rustは成功する | 1件(`B-layout-no-yaml-merge`) |
+| 実行中に実行物が消えた・変わったとき、旧版は成功し、Rustは止まる | 28件(`B-exe-*`) |
+| `SIGCHLD`を無視した起動で子が失敗したとき、旧版は進み、Rustは止まる | 2件(`B-sigchld-stage-precheck-refused`・`B-sigchld-commit-precheck-refused`) |
+| 権限0の作業場所か、権限0の親の下から起動したとき、旧版は成功し、Rustは止まる | 6件(`I-cwd-*`。[Issue #593](https://github.com/Yuki-Maeda-valour/workflow/issues/593)が直ったら、ふつうの比べへ戻す) |
+
+- R4M-1と合わせると、旧版だけが止まってよい件は19件、Rustだけが止まってよい件は77件である。ほかに0件であることを、比較器が確かめる。
+
+R4M-2で足した`SIGCHLD`の件には、両版とも止まるが結果が違う物が、ほかに7件ある。どれも、Linuxで`SIGCHLD`を無視した起動で、子が失敗したときである。旧版は子の失敗を見落として先へ進み、後の確かめで止まる。Rustは失敗した所で終了1で止まる。
+両版とも成功しないので、上の19件と77件には数えない。両版の結果を、別々の固定の期待と比べる。
+道具か隣のスクリプトが無い配置でも、両版とも止まり、標準エラーの文だけが違う件がある(`B-layout-no-bash-*-refused`・`B-layout-no-origin-script-merge-refused`)。残る状態は同じである。
+
+| 件(`B-sigchld-`の後ろ) | 標準エラーの文のほかの違い |
+|---|---|
+| `merge-precheck-refused` | 無い |
+| `stage-add-first-fails`・`stage-add-second-fails` | 残るindexが違う。旧版は、失敗した`git add`の後のパスも、ステージか削除の記録をする。JSONの`problem_paths`に、残ったパスが入る(Rustは空) |
+| `stage-remove-fails` | 残るindexは同じである。JSONの`problem_paths`に、残ったパスが入る(Rustは空) |
+| `commit-write-tree-fails` | commitを作ってブランチを進めてから、終了1で止まる。Rustは何も変えない |
+| `commit-commit-fails` | 無い |
+| `commit-listing-fails` | 終了値が4、JSONの`result`が`secret-overlap`になり、`problem_paths`にパスが入る(Rustは1・`error`・空)。どちらも何も変えない |
+
+- `git merge`の後に実行物が変わったときは、Rustも中断して、旧版の失敗と同じ状態に戻す。
+- Linuxで`SIGCHLD`を無視して起動した`merge`は、両版とも必ず終了1で止まり、何も変えない。文は`途中の merge が残っている`である。事前検査が拒否したときだけ、Rustは先に事前検査の文で止まる。
+- 旧版の事前検査の`bash`は、コマンドの出力を受けるために孫のプロセスを作る。Rustには、この孫が無い。
+  - 事前検査の`git`の親へ`SIGINT`を送ると、違いが出ることがある。旧版ではその親が孫の`bash`のことがあり、そのときは続ける。Rustではいつも本体の直接の子なので、止まる。プロセスの作りの違いなので、比較の範囲の外とする。
+  - 本体の直接の子に届いたときは、両版とも終了1で止まる。この形は比較に入れた。
+
+比較の手順・件数・時間は [testing.mdのR4M-2の比較](testing.md#r4m-2の比較)、APIは [native/README.md](../native/README.md#integrate-guardのmergestage-resolvedcommitr4m-2) にある。
 
 ### Rust の構成とビルド入力(段階 0a)
 
