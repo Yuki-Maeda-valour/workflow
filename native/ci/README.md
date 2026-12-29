@@ -1014,7 +1014,7 @@ python3 -B native/ci/review_agent_mutations.py --fixture <review_agent_contract 
 
 - 比較器は `check_review_agent_run.py --fixture <review_agent_contractの絶対パス>` です。自己検査 `test_review_agent_run.py` も同じジョブで流します。
 - Linux では、準備で `jq`・`libjq1`(`1.7.1-3ubuntu0.24.04.4`)・`mawk`(`1.3.4.20240123-1build1`)・`gawk`(`1:5.2.1-2ubuntu0.1`)を入れます。比較の旧版は、`awk` に mawk を使います。CI の Linux の `awk` の先は gawk なので、固定しないと旧版の結果が変わります(run 52324089580)。版が違えば不合格になります。Ubuntu がこの版を配らなくなると、CI は止まります。そのときは、新しい版で旧版の側を測り直して値を替えます。
-- 最後の行が合格の形でなければ、`build.py` が失敗にします。期待する最後の行は、Linux が `合格: 7894 件(未実施 0 件)`、Mac が `合格: 1136 件(未実施 6753 件)` です。
+- 最後の行が合格の形でなければ、`build.py` が失敗にします。期待する最後の行は、Linux が `合格: 7950 件(未実施 0 件)`、Mac が `合格: 1136 件(未実施 6809 件)` です。
 - 上限は `check_workflow.py` の `R4X4_TIMEOUTS` と `native.yml` に書きます。85分と35分です。実測は [docs/testing.md](../../docs/testing.md#時間と上限r4x-5) にあります。
 - 比較の CI には `R4X5_SIMULATE_MAC` を渡しません(模擬は合格に数えないため)。
 

@@ -475,12 +475,12 @@
   },
   "Python の道": {
    "0 help-probe-run python32": {
-    "count": 602,
-    "sha256": "7e970f424c02c5d85325febc778f8e2f79f599a28b62fd48fd17d57d18c5bf50"
+    "count": 636,
+    "sha256": "5a95561de3c9ed09b95697d9ecb5ad3ea2bbf16e9d05ad13a8139fccc5737223"
    },
    "10 help-probe-run python31": {
-    "count": 623,
-    "sha256": "cf5126837689595125d60e606dcb8fe7edae864880330a78b5f778876f4f2d01"
+    "count": 645,
+    "sha256": "7e70546f8ed7f68ea8aa5ddaad933577d305ba95dc9386e6ed6f588da080735b"
    },
    "10 help-probe-run python32": {
     "count": 14,

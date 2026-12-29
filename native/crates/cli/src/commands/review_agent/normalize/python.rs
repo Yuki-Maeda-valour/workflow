@@ -8,7 +8,7 @@
 //! - 再帰の上限: `find_in_text` の深さ d のフレームは 2 + d。`json` の部品(`pyjson`)に、呼ぶフレームの深さを渡す。
 use super::trace::{self, Frame, Raised};
 use crate::commands::environment_guard::error::PyException;
-use crate::commands::environment_guard::pyjson::{self, DumpOptions, Hooks, PyCtx};
+use crate::commands::environment_guard::pyjson::{self, DumpOptions, Hooks, PyCtx, RawError};
 use crate::commands::environment_guard::pystr;
 use crate::commands::environment_guard::pyvalue::{PyDict, PyValue};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -73,7 +73,7 @@ pub fn read_text(data: &[u8]) -> Vec<u32> {
     out
 }
 
-/// `find_in_text` と、その後の組み立て。`max_digits` は整数の桁の上限(`PYTHONINTMAXSTRDIGITS`)。
+/// `find_in_text` と、その後の組み立て。`max_digits` は整数の桁の上限。
 pub fn normalize(text: &[u32], max_digits: usize, cancelled: &AtomicBool) -> Outcome {
     let search = Search {
         max_digits,
@@ -182,14 +182,18 @@ impl Search<'_> {
             let ctx = self.ctx(TEXT_FRAME + depth + 1);
             let value = match pyjson::raw_decode(rest, ctx) {
                 Ok((value, _)) => value,
-                Err(error) if error.is_instance("ValueError") => continue,
-                Err(error) => {
+                Err(RawError::Decode(_)) => continue,
+                Err(RawError::Raised(error)) if error.is_instance("ValueError") => continue,
+                Err(RawError::Raised(error)) => {
                     let mut frames = Vec::new();
                     if fails_in_init(
                         &error,
                         rest,
                         ctx.depth + 2,
-                        &|ctx| pyjson::raw_decode(rest, ctx).err(),
+                        &|ctx| match pyjson::raw_decode(rest, ctx) {
+                            Err(RawError::Decode(at)) => Some(at),
+                            _ => None,
+                        },
                         ctx,
                     ) {
                         frames.push(trace::ERROR_INIT);
@@ -242,7 +246,7 @@ impl Search<'_> {
                     &error,
                     candidate,
                     ctx.depth + 4,
-                    &|ctx| pyjson::loads_str(candidate, Hooks::None, ctx).err(),
+                    &|ctx| decode_error_at(&pyjson::loads_str(candidate, Hooks::None, ctx).err()?),
                     ctx,
                 ) {
                     frames.push(trace::ERROR_INIT);
@@ -407,6 +411,16 @@ pub fn known_verdict(text: &[u32]) -> Option<&'static str> {
         .find(|word| is(&upper, word))
 }
 
+/// `JSONDecodeError` の文の `(char N)` の N。ほかの例外なら `None`。
+fn decode_error_at(error: &PyException) -> Option<usize> {
+    if error.type_name != "JSONDecodeError" {
+        return None;
+    }
+    let message = pystr::to_string(error.message.as_codepoints());
+    let (_, tail) = message.rsplit_once("(char ")?;
+    tail.strip_suffix(')')?.parse().ok()
+}
+
 /// 上限の手前の構文の誤りが、`JSONDecodeError` を作る関数(`json/decoder.py` の 32 行)の中で上限に当たったか。
 ///
 /// 構文の誤りは、上限の手前の 3 段で別の文の `RecursionError` に替わる。そのうち一番浅い段だけに、32 行のフレームが付く。
@@ -417,7 +431,7 @@ fn fails_in_init(
     error: &PyException,
     text: &[u32],
     outside: usize,
-    again: &dyn Fn(PyCtx) -> Option<PyException>,
+    again: &dyn Fn(PyCtx) -> Option<usize>,
     ctx: PyCtx,
 ) -> bool {
     if *error != PyException::recursion(" while calling a Python object") {
@@ -427,14 +441,7 @@ fn fails_in_init(
         depth: ctx.depth - 1,
         ..ctx
     };
-    let Some(end) = again(shallower)
-        .filter(|e| e.type_name == "JSONDecodeError")
-        .and_then(|e| {
-            let message = pystr::to_string(e.message.as_codepoints());
-            let (_, tail) = message.rsplit_once("(char ")?;
-            tail.strip_suffix(')')?.parse::<usize>().ok()
-        })
-    else {
+    let Some(end) = again(shallower) else {
         return false;
     };
     let deepest = pyjson::RECURSION_LIMIT - outside;

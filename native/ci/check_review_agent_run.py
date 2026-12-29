@@ -205,7 +205,7 @@ class Collector(base.Collector):
 base.Collector = Collector
 
 BROKEN = {'終了値1': 'exit 1', '無い解釈器': None, 'KILLで死ぬ': 'kill -9 $$', '正しい出力の後に終了値3': '"$REAL" "$@"; exit 3',
-          '終了値0で何も出さない': 'exit 0', '終了値0でJSONでない文': '[ "$1" = - ] || exec "$REAL" "$@"; echo hello', '形の確かめだけ失敗': '[ "$1" = - ] && exec "$REAL" "$@"; exit 1'}
+          '終了値0で何も出さない': 'exit 0', '終了値0でJSONでない文': '[ "$1 $2 $3" = "-I -B -" ] || exec "$REAL" "$@"; echo hello', '形の確かめだけ失敗': '[ "$1 $2 $3" = "-I -B -" ] && exec "$REAL" "$@"; exit 1'}
 BROKEN_TEXTS = {name: ('指摘 JSON を取り出せない' if index < 4 else '正規化結果が指摘 JSON の形になっていない').encode()
                 for index, name in enumerate(BROKEN)}
 
@@ -1380,6 +1380,11 @@ def surrogates():
 PYTHON_ENV = {'PYTHONINTMAXSTRDIGITS=0': ('PYTHONINTMAXSTRDIGITS', '0'), 'PYTHONINTMAXSTRDIGITS=640': ('PYTHONINTMAXSTRDIGITS', '640'), 'PYTHONINTMAXSTRDIGITS=639': ('PYTHONINTMAXSTRDIGITS', '639'),
               'PYTHONINTMAXSTRDIGITS=abc': ('PYTHONINTMAXSTRDIGITS', 'abc'), 'PYTHONHASHSEED=0': ('PYTHONHASHSEED', '0'), 'PYTHONHASHSEED=random': ('PYTHONHASHSEED', 'random'), 'PYTHONHASHSEED=x': ('PYTHONHASHSEED', 'x'),
               'PYTHONUNBUFFERED=1': ('PYTHONUNBUFFERED', '1')}
+# 旧版は python3 に -I -B を付けるので、PYTHON で始まるほかの変数も効かない。Rust はどれも見ない。
+IGNORED_ENV = ('PYTHONIOENCODING=latin-1', 'PYTHONIOENCODING=ascii:strict', 'PYTHONIOENCODING=x', 'PYTHONUTF8=0', 'PYTHONUTF8=1', 'PYTHONUTF8=x', 'PYTHONCOERCECLOCALE=0', 'PYTHONCOERCECLOCALE=warn',
+               'PYTHONWARNINGS=error', 'PYTHONOPTIMIZE=2', 'PYTHONHOME=/no/such', 'PYTHONPATH=/no/such', 'PYTHONDEVMODE=1', 'PYTHONVERBOSE=1', 'PYTHONINSPECT=1', 'PYTHONDEBUG=1', 'PYTHONMALLOC=debug',
+               'PYTHONMALLOC=x', 'PYTHONTRACEMALLOC=1', 'PYTHONTRACEMALLOC=x', 'PYTHONFAULTHANDLER=1', 'PYTHONPROFILEIMPORTTIME=1', 'PYTHONNOUSERSITE=1', 'PYTHONUSERBASE=/no/such', 'PYTHONPLATLIBDIR=x',
+               'PYTHONPYCACHEPREFIX=/no/such', 'PYTHONWARNDEFAULTENCODING=1', 'PYTHONDONTWRITEBYTECODE=1')
 SECOND_ROAD = '-道2'
 
 
@@ -1406,6 +1411,10 @@ def group_python():
     for label, (name, value) in PYTHON_ENV.items():
         for size in (600, 641, 4301):
             add(f'{label}-{size}桁', acts=says(f'{{"verdict":"x","issues":[{{"line":{"7" * size}}}]}}'.encode()), env={name: value})
+    for item in IGNORED_ENV:
+        name, _, value = item.partition('=')
+        for label, data, code in (('日本語の指摘', pack(CHANGES), 0), ('指摘なし', '指摘は無い\n'.encode(), 10)):
+            add(f'{item}-{label}', acts=says(data), env={name: value}, code=code)
     # 大きい入力(旧版の時間がかかる形は小さくする)。
     fill = lambda count, unit, *more: {'run': text_of(f'fill 1 {count} {unit.hex()}', *map(out, more))}
     add('大きい-{だけ', acts=fill(250000, b'{'))

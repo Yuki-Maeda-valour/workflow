@@ -1,4 +1,4 @@
-//! 失敗の場所の表。旧版(sha256 `bfa322bc…`)の行番号と、その行の字面の一部と、ERR の罠が働くか。
+//! 失敗の場所の表。旧版(sha256 `7cabe7d3…`)の行番号と、その行の字面の一部と、ERR の罠が働くか。
 //! bash の文(`review-agent.sh: line <行>: …`)と ERR の罠の行(`…(終了コード <値>・行 <行>)`)は、
 //! この表の行番号で出す。Rust のソースの行番号へ置き換えない。単体テストが、旧版のその行に字面が
 //! あることを確かめる(`tests.rs`)。
@@ -44,7 +44,7 @@ pub const RUN_ELAPSED_LINE: u32 = 494;
 /// `extract_json_block` の 2 つの `awk`。
 pub const AWK_FENCE_LINE: u32 = 1095;
 pub const AWK_BLOCK_LINE: u32 = 1099;
-/// `norm_shape_ok` の `python3 -c`。
+/// `norm_shape_ok` の `python3 -I -B -c`。
 pub const SHAPE_PYTHON_LINE: u32 = 1176;
 
 // ---- 起動・罠・終わりの部品 ----
@@ -511,7 +511,7 @@ pub const RUN_CD_BACK: Site = site(
 pub const PYTHON_RUN: Site = site(
     "python-run",
     978,
-    "python3 - \"$RAW_OUT\" \"$TMP_DIR/raw_verdict.txt\" >\"$NORM_OUT\"",
+    "python3 -I -B - \"$RAW_OUT\" \"$TMP_DIR/raw_verdict.txt\" >\"$NORM_OUT\"",
     false,
 );
 pub const JQ_FUNCTION: Site = site("jq-function", 1116, "jq_pick_and_map() {", false);

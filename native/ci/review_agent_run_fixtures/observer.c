@@ -11,7 +11,8 @@
  *       raw_verdict.txt   verdict-cat
  *       probe.txt・probe.err・raw.err・jq.err   log-cat(ほかのログの節)
  *       ほか              cat(817 行のプロンプト)
- *   - python3: `-` は normalize(978 行)・`-c` だけは norm-written(1176 行の形の確かめ)・`-I …` は swap-check。
+ *   - python3: `-I -B -` は normalize(978 行)・`-I -B -c` は norm-written(1176 行の形の確かめ)・`-I -S -c` は swap-check(166 行)。
+ *     ほかの形(`-B` か `-I` の付け忘れを含む)は unknown になり、不合格になる。
  *   - jq: いつも jq(起動した順に数える)。`-e` の起動(1180 行)は、止める地点が norm-written でも止まる。
  *   - grep -qw は help-grep。timeout・gtimeout は、確かめの形なら timeout-check。cut は bin-basename に数える。
  *   - date は date(記録の日時)か date-seconds。tr は、853 行の形なら count-tr、1189 行の形なら verdict-tr。
@@ -43,9 +44,11 @@ static const char *review_point(const char *tool, int count, int argc, char **ar
         return "cat";
     }
     if (is(tool, "python3")) {
-        if (argc > 1 && is(argv[1], "-")) return "normalize";
-        if (argc > 1 && is(argv[1], "-c")) return "norm-written";
-        return argc > 1 && is(argv[1], "-I") ? "swap-check" : "unknown";
+        if (argc > 3 && is(argv[1], "-I") && is(argv[2], "-B")) {
+            if (is(argv[3], "-")) return "normalize";
+            if (is(argv[3], "-c")) return "norm-written";
+        }
+        return argc > 3 && is(argv[1], "-I") && is(argv[2], "-S") && is(argv[3], "-c") ? "swap-check" : "unknown";
     }
     if (is(tool, "tr")) {
         if (argc == 3 && is(argv[1], "-d")) return "count-tr";

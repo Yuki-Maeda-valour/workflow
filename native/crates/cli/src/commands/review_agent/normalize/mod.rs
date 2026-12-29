@@ -16,9 +16,10 @@ use super::output::{self, Cat, End};
 use super::shell::{Exit, Flow, Point, Shell, ToolWrite};
 use super::sites;
 use super::state;
-use super::{Context, childenv, paths};
+use super::{Context, paths};
 use crate::commands::environment_guard::error::PyException;
-use crate::commands::environment_guard::{error, pystr, runtime, startup};
+use crate::commands::environment_guard::pyjson::PyCtx;
+use crate::commands::environment_guard::{error, pystr};
 use dev_workflow_platform::implement_agent as os;
 use dev_workflow_platform::review_agent as review_os;
 use dev_workflow_platform::runner_process::Orphan;
@@ -37,6 +38,8 @@ const VERDICT: &[u8] = b"raw_verdict.txt";
 const STACK: usize = 128 * 1024 * 1024;
 /// 計算を待つ間に、信号の印を見る間隔。
 const TICK: Duration = Duration::from_millis(20);
+/// 整数の桁の上限。旧版は `python3 -I -B` で起動するので、`PYTHON` で始まる環境変数は効かず、いつも既定の値になる。
+const MAX_DIGITS: usize = PyCtx::DEFAULT_MAX_STR_DIGITS;
 
 /// 974 行から最後まで。
 pub fn run(shell: &mut Shell, context: &Context) -> Flow<u8> {
@@ -321,16 +324,6 @@ fn compute<T: Send + 'static>(
     }
 }
 
-/// `PYTHONINTMAXSTRDIGITS` の値。Python が起動で止まる設定なら、その文。
-fn python_limits(shell: &Shell) -> Result<usize, &'static str> {
-    let get = |name: &str| childenv::lookup(&shell.world.imported, name);
-    if !startup::hash_seed_is_valid(get("PYTHONHASHSEED")) {
-        return Err(startup::HASH_SEED_FATAL);
-    }
-    runtime::int_max_str_digits_from(get("PYTHONINTMAXSTRDIGITS"))
-        .map_err(|()| runtime::INT_MAX_STR_DIGITS_FATAL)
-}
-
 /// 978 行。`normalized.json` を書けたか。
 fn with_python(shell: &mut Shell, room: &mut Room<'_>) -> Flow<bool> {
     shell.stop_point(Point::Normalize, false)?;
@@ -346,10 +339,6 @@ fn with_python(shell: &mut Shell, room: &mut Room<'_>) -> Flow<bool> {
             return Ok(false);
         }
     };
-    let limits = match python_limits(shell) {
-        Ok(limits) => limits,
-        Err(message) => return python_failed(shell, message.as_bytes()),
-    };
     let raw = match read_raw(shell, &room.raw)? {
         Ok(raw) => raw,
         Err(error) => {
@@ -358,7 +347,7 @@ fn with_python(shell: &mut Shell, room: &mut Room<'_>) -> Flow<bool> {
         }
     };
     let work = move |cancelled: &AtomicBool| {
-        python::normalize(&python::read_text(&raw), limits, cancelled)
+        python::normalize(&python::read_text(&raw), MAX_DIGITS, cancelled)
     };
     let (verdict, json) = match compute(shell, work)? {
         Some(Outcome::Found { verdict, json }) => (verdict, json),
@@ -482,10 +471,10 @@ fn shape_ok(shell: &mut Shell, room: &mut Room<'_>) -> Flow<bool> {
     let Ok(file) = room.reopen(shell, NORMALIZED)? else {
         return Ok(false);
     };
-    let (Ok(limits), Ok(data)) = (python_limits(shell), read_all(&file)) else {
+    let Ok(data) = read_all(&file) else {
         return Ok(false);
     };
-    let shape = compute(shell, move |_| python::has_shape(&data, limits))?;
+    let shape = compute(shell, move |_| python::has_shape(&data, MAX_DIGITS))?;
     shell.checkpoint()?;
     Ok(shape == Some(true))
 }

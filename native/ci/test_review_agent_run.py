@@ -14,6 +14,7 @@ import os
 from pathlib import Path
 import re
 import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -634,6 +635,22 @@ class ToolTest(Base):
             self.assertFound(problems({**good, name: '1.0'}), f'{name} の版が基準と違う')
             self.assertFound(problems({key: value for key, value in good.items() if key != name}), f'{name} の版が基準と違う')
             self.assertFound(problems({**good, name: ''}), f'{name} の版が基準と違う')
+
+
+class PythonLaunchTest(Base):
+    """旧版の python3 の起動の形。決まった 3 つの形のほかは unknown(比較器が不合格にする)。"""
+
+    def test_a_missing_flag_is_found(self):
+        source = self.root / 'point.c'
+        source.write_text(f'#define main observer_main\n#include "{check.FIXTURES}/observer.c"\n#undef main\n'
+                          'int main(int argc, char **argv) { puts(review_point("python3", 1, argc, argv)); return 0; }\n', encoding='utf-8')
+        program = self.root / 'python3'
+        subprocess.run(['cc', '-o', str(program), str(source)], check=True, capture_output=True)
+        for args, point in ((['-I', '-B', '-', 'a', 'b'], 'normalize'), (['-I', '-B', '-c', 'x', 'a'], 'norm-written'), (['-I', '-S', '-c', 'x'], 'swap-check'),
+                            (['-', 'a'], 'unknown'), (['-I', '-', 'a'], 'unknown'), (['-B', '-', 'a'], 'unknown'), (['-c', 'x'], 'unknown'),
+                            (['-I', '-c', 'x'], 'unknown'), (['-B', '-c', 'x'], 'unknown'), (['-B', '-I', '-'], 'unknown'), ([], 'unknown')):
+            with self.subTest(args=args):
+                self.assertEqual(subprocess.run([str(program), *args], check=True, capture_output=True, text=True).stdout.strip(), point)
 
 
 class GawkTest(Base):
