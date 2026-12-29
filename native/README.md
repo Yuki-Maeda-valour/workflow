@@ -809,7 +809,7 @@ unsafe の置き場は、次の 2 つだけです。
   - `config_origins/verify.rs`: 設定の出典と使用先の照合。前半はファイルを読むだけで、gitを起動しません。
   - `verify_tests.rs`: 単体テスト。旧版を測った固定期待(`native/ci/implement_guard_compare_fixtures/`)と照らします。
 - `config_origins/` の `walk.rs`・`context.rs`・`roots.rs` に、記録と比べる枝を足しました。
-- `crates/platform/src/implement_guard.rs` に、`SIGCHLD` を無視した起動でも子の終わりを待てるようにする `wait_for_children` を足しました。2つのコマンドだけが使います。
+- `crates/platform/src/implement_guard.rs` に、`SIGCHLD` を無視した起動でも子の終わりを待てるようにする `wait_for_children` を足しました。#580 からは `take` も使います。
 - 検査専用入口は、S3I-Aと同じ `crates/cli/examples/implement_guard_contract.rs` です。
 - Rustの単体テストは、S3I-Aと同じ `cargo test --locked -p dev-workflow-cli --example implement_guard_contract` で流れます(Linuxで153件。S3I-A・S3I-B・S3I-C2・R4Rの分を含みます)。
 
@@ -824,7 +824,7 @@ unsafe の置き場は、次の 2 つだけです。
   - `compare.rs`: 取り直し・要素ごとの比較・退避の確かめ・判定。
   - `compare_tests.rs`: 単体テスト。
 - `take` と共通の部品(`snapshot.rs`・`untracked.rs`・`meta.rs`・`take.rs` など)に、`compare` の枝を足しました。`compare` の枝は、`cp` を起動しません。
-- `shell.rs` の `matches_old` は、gitが信号で終わったときの知らせの行と、作業ファイルを読めないときの文を出すかを決めます。今は `compare` だけで出します。`take` と `config-check` は #580 で扱います。
+- gitが信号で終わったときの知らせの行と、作業ファイルを読めないときの文は、`shell.rs` の `job_notice`・`sha256_notice` などの部品で出します。#580 からは、`take`・`config-check`・`compare` の3つが同じ部品を使います。
 - 検査専用入口は、S3I-Aと同じ `crates/cli/examples/implement_guard_contract.rs` です。
 
 契約と認めた差は [設計のS3I-C2節](../docs/design.md#implement-guardのcompareの取り直しと判定s3i-c2)にあります。

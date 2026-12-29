@@ -431,6 +431,12 @@ pub const PROBE_DEPTH_SECOND: Site = site(
     "isolated_config_git config --file \"$CONFIG_PARSE",
     false,
 );
+pub const RESERVE_READ_SIZE: Site = site(
+    "reserve-read-size",
+    718,
+    "size=\"$(config_target_size \"$1\" 2>/dev/null)\"",
+    false,
+);
 pub const PROBE_DEPTH_CAT: Site = site(
     "probe-depth-cat",
     816,
@@ -672,6 +678,8 @@ pub const ROOTS_NOSYSTEM_BOOL: Site = site(
     "if bool=\"$(env -u GIT_CONFIG -u GIT_CONFIG_GLOBA",
     false,
 );
+/// 上のコマンド置換の最後の行。bash は、子の `LINENO` と NUL の警告に、この行を出す。
+pub const ROOTS_NOSYSTEM_BOOL_END: u32 = 1809;
 pub const ROOTS_VAR_SYSTEM: Site = site(
     "roots-var-system",
     1814,
@@ -1159,6 +1167,12 @@ pub const CLEANUP_TMP_RM: Site = site(
     "if [ -n \"${WORK:-}\" ]; then rm -rf -- \"$WORK\"; fi",
     true,
 );
+pub const CLEANUP_STATE_RM: Site = site(
+    "cleanup-state-rm",
+    301,
+    "if [ -n \"${NEW_STATE:-}\" ] && [ \"${TAKE_DONE:-0}\" -eq 0 ]",
+    true,
+);
 pub const SAT_MUL: Site = site("sat-mul", 741, "else SAT=$((a * b)); fi", false);
 pub const NEW_CONTEXT_DEPTH: Site = site(
     "new-context-depth",
@@ -1307,6 +1321,7 @@ pub const SELECT_HEAD_CAT: Site = site(
 /// S3I-C の表の全部(単体テストが旧版の行と照らす)。
 pub const VERIFY_ALL: &[Site] = &[
     CLEANUP_TMP_RM,
+    CLEANUP_STATE_RM,
     SAT_MUL,
     NEW_CONTEXT_DEPTH,
     CONTEXT_LOAD_FIRST,
@@ -1350,6 +1365,7 @@ pub const TAKE_ALL: &[Site] = &[
     PROBE_DEPTH_TEST,
     PROBE_DEPTH_FIRST,
     PROBE_DEPTH_SECOND,
+    RESERVE_READ_SIZE,
     PROBE_DEPTH_CAT,
     HELD_BRANCH_CAT,
     EDGE_ACTIVE_GIT,
@@ -1617,6 +1633,15 @@ pub struct Notice {
     pub line: u32,
     pub command: &'static str,
 }
+pub const NOTICE_VALIDATE_FORMATS: Notice = Notice {
+    line: 1367,
+    command: r#"env -u GIT_OBJECT_DIRECTORY -u GIT_ALTERNATE_OBJECT_DIRECTORIES git "${GIT_PRE[@]}" --git-dir="${CTX_GD[$id]}" -C "${CTX_WT[${CTX_PARENT[$id]}]}" rev-parse --is-bare-repository > "$WORK/context-format" 2> /dev/null"#,
+};
+/// パイプの左の副シェルが出す(罠は既定に戻っている)。
+pub const NOTICE_EFFECTIVE: Notice = Notice {
+    line: 1672,
+    command: r#"( git "${GIT_PRE[@]}" -C "$TOP" "$@" ) < /dev/null 2> /dev/null"#,
+};
 pub const NOTICE_ISOLATED: Notice = Notice {
     line: 781,
     command: r#"env -i PATH="$PATH" LC_ALL=C ${home_env[@]+"${home_env[@]}"} GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null GIT_CONFIG_COUNT=0 GIT_DIR="$CONFIG_PARSE_CWD/repo.git" GIT_NO_LAZY_FETCH=1 GIT_TERMINAL_PROMPT=0 git "${GIT_PRE[@]}" -C "$CONFIG_PARSE_CWD" "$@" 2> /dev/null"#,
@@ -1656,6 +1681,14 @@ pub const NOTICE_STASH_REFLOG: Notice = Notice {
 pub const NOTICE_LS_OTHER: Notice = Notice {
     line: 2177,
     command: r#"git "${GIT_PRE[@]}" ls-files -o --exclude-standard -z > "$WORK/untracked.raw.z" 2> "$WORK/git.err""#,
+};
+pub const NOTICE_CP_ROW: Notice = Notice {
+    line: 2193,
+    command: r#"cp -a -- "$p" "$dest" 2> /dev/null"#,
+};
+pub const NOTICE_CP_TASKMD: Notice = Notice {
+    line: 2545,
+    command: r#"cp -a -- "$TASKMD_REAL" "$NEW_STATE/taskmd-body" 2> "$WORK/cp.err""#,
 };
 
 /// ループの `read` の行(途中で読めないときの文に出る)。

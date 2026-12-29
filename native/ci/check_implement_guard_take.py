@@ -45,6 +45,7 @@ PENDING = SCRIPTS / 'pending-implementation.py'
 DIAG_GIT = SCRIPTS / 'diagnostic-git.py'
 FIXTURES = HERE / 'implement_guard_take_fixtures'
 sys.path.insert(0, str(ROOT / 'scripts'))
+import support_git  # noqa: E402  準備の git の手入れを止める指定(#600)
 import support_proc  # noqa: E402  共通の補助(止め方・生死の確かめ。#532 と同じ名前と形)
 OLD_SHA256 = '42f34a93deebac59b6a6d36fb7a88b5ee408cc24fbf101da93acdd65dcaebf1a'
 HELPER_SHA256 = '0f33bf55b247ec289acb935db0c24061617deebd6b6e6dc70c52738bfdf97a90'
@@ -67,6 +68,7 @@ def load(path, name):
 A = load(HERE / 'check_implement_guard.py', 'check_implement_guard_s3ia')
 OBS = load(HERE / 'implement_guard_take_observer.py', 'implement_guard_take_observer')
 UNWRITABLE = load(HERE / 'implement_guard_unwritable.py', 'implement_guard_unwritable')
+MIDWAY = load(HERE / 'implement_guard_midway.py', 'implement_guard_midway')
 hang_report = load(HERE / 'hang_report.py', 'hang_report')
 
 
@@ -98,7 +100,7 @@ def git(cwd, *args, env=None, check=True):
     full.pop('GIT_DIR', None)
     if env:
         full.update(env)
-    done = subprocess.run(['git', *args], cwd=cwd, capture_output=True, env=full)
+    done = subprocess.run(['git', *support_git.QUIET, *args], cwd=cwd, capture_output=True, env=full)
     if check and done.returncode:
         raise AssertionError(f'配置の git {args} が失敗した: {done.stderr.decode(errors="replace")}')
     return done.stdout
@@ -761,6 +763,15 @@ def stop_group(pgid):
         raise Mismatch(f'take の群 {pgid} が残った({seen})')
 
 
+def mask_copies(run):
+    """bash の知らせの行の番号のうち、観測器が受けた `cp` の番号だけを伏せる。"""
+    err = run.result.stderr
+    for record in run.records:
+        if record['tool'] == 'cp':
+            err = MIDWAY.mask_notice(err, record['pid'])
+    run.result = dataclasses.replace(run.result, stderr=err)
+
+
 def text_of(result, run):
     out, err = result.stdout, result.stderr
     out = OWNER.sub(rb'\1<owner>', GUARD.sub(rb'\1<guard>', out))
@@ -907,6 +918,8 @@ case "{mode}:$*" in
   applegit-ok:*" --man-path") echo "/usr/share/man"; exit 0 ;;
   unknown-file:*" --show-origin "*) "$real" "$@"; rc=$?; printf 'file:/nowhere/a\tb.cfg\0core.k\0'; exit $rc ;;
   toplevel-gone:*" rev-parse --show-toplevel") echo /nowhere/missing/top; exit 0 ;;
+  nul-common-dir:*" --git-common-dir"|nul-toplevel:*" --show-toplevel"|nul-type:*" cat-file -t "*|nul-size:*" cat-file -s "*|nul-head:*" --quiet HEAD"|nul-format:*" --git-dir="*" --is-bare-repository"|nul-nosystem:*" --get config.guard.bool")
+    "$real" "$@"; rc=$?; printf 'a\0\n'; exit $rc ;;
   unknown-kind:*" --show-origin "*) "$real" "$@"; rc=$?; printf 'weird:x\0core.k\0'; exit $rc ;;
 esac
 exec "$real" "$@"
@@ -922,7 +935,9 @@ def make_observer(base, fake_git='', fake_cp=''):
         real['git'] = str(path)
     if fake_cp:
         path = Path(base) / 'fakecp'
-        path.write_text('#!/bin/sh\ncase "$1" in -a) exit 1 ;; esac\nexec \'' + OBS.real_tool('cp') + '\' "$@"\n')
+        what, _, name = fake_cp.partition(':')      # 'fail' か、'<先の名前の形>:<信号>'
+        act = f'-a:{what}) kill -{name} $$' if name else '-a:*) exit 1'
+        path.write_text(f'#!/bin/sh\ncase "$1:$4" in {act} ;; esac\nexec \'' + OBS.real_tool('cp') + '\' "$@"\n')
         path.chmod(0o755)
         real['cp'] = str(path)
     return OBS.Observer(Path(base) / 'observer', real=real)
@@ -972,6 +987,8 @@ def run_case(case, root, outcome):
                                     stderr=case.stderr, preexec=case.preexec, wrapper=case.wrapper)
             # 置き場(dev-workflow)に在る物を控えてから消して、2 回目も同じ経路で解決させる(記録の中身は読み終えた)。
             runs[legacy].ids = run_ids(runs[legacy])
+            if case.fake_cp:
+                mask_copies(runs[legacy])
             runs[legacy].places = place_entries(world)
             for place in state_places(world):
                 if place.exists() and not place.is_symlink():
@@ -1069,6 +1086,25 @@ def layout_worktree_elsewhere(base):
     return w
 
 
+def check_nul_warning(line):
+    def check(_case, _world, old, _new, problems):
+        if b'line %d: warning: command substitution: ignored null byte in input' % line not in old.result.stderr:
+            problems.append(f'旧版の NUL の警告が、行 {line} で出ていない: {old.result.stderr[:300]!r}')
+    return check
+
+
+def check_killed_copy(name, line):
+    """旧版で、`cp -a` の知らせが、信号ごとの形で出たこと。"""
+    word = signal.strsignal(getattr(signal, f'SIG{name}')).encode()
+
+    def check(_case, _world, old, _new, problems):
+        full = b'line %d: <pid> %s ' % (line, word) in old.result.stderr
+        bare = re.search(rb'^%s$' % word, old.result.stderr, flags=re.M) is not None
+        if (full, bare) != (name in ('KILL', 'SEGV'), name in ('TERM', 'HUP')):
+            problems.append(f'旧版の cp の知らせが、決めた形でない: {old.result.stderr[:400]!r}')
+    return check
+
+
 def check_not_git(reason):
     """旧版が、狙った理由の not-git(30)で止まったこと。"""
     def check(case, world, old, new, problems):
@@ -1104,6 +1140,10 @@ def group_failure():
     add('タスク MD: フォルダ', argv=lambda w: ['take', '--cwd', str(w.repo), '--task-md', 'task'])
     add('タスク MD: 読めない', with_change(layout_clean, lambda w: (w.repo / 'task/t.md').chmod(0)))
     add('タスク MD: 退避の cp が失敗する', fake_cp='fail')
+    for name in ('KILL', 'SEGV', 'TERM', 'HUP', 'INT', 'PIPE'):
+        for what, line in (('*/taskmd-body', 2545), ('*/files/*', 2193)):
+            add(f'退避の cp({what})が SIG{name} で終わる', MIDWAY.layout_every_git(sys.modules[__name__]), fake_cp=f'{what}:{name}',
+                preexec=MIDWAY.core_limit(1), check=check_killed_copy(name, line), mac_skip='信号の知らせの文')
     add('unmerged', layout_unmerged)
     add('上限: 2,000 件(通る)', big_untracked(1997))
     add('上限: 2,001 件', big_untracked(1998))
@@ -1116,6 +1156,13 @@ def group_failure():
     add('設定の出典: 理由なし(GIT_CONFIG_COUNT)', env={'GIT_CONFIG_COUNT': '1', 'GIT_CONFIG_KEY_0': 'core.abbrev',
                                                       'GIT_CONFIG_VALUE_0': '9'})
     add('設定の出典: 理由なし(GIT_CONFIG_PARAMETERS)', env={'GIT_CONFIG_PARAMETERS': "'core.abbrev'='9'"})
+    # git の出力に NUL が混ざると、bash はコマンド置換ごとに警告を 1 行出す。行番号は、置換の場所で決まる
+    for mode, build, line in (('nul-common-dir', layout_clean, 503), ('nul-toplevel', layout_clean, 503),
+                              ('nul-type', MIDWAY.layout_module_in_index(sys.modules[__name__]), 1186),
+                              ('nul-size', MIDWAY.layout_module_in_index(sys.modules[__name__]), 1188),
+                              ('nul-head', layout_clean, 1235), ('nul-format', layout_submodule, 1377)):
+        add(f'git の出力の NUL: {mode}', build, fake_git=mode, check=check_nul_warning(line))
+    add('git の出力の NUL: nul-nosystem', fake_git='nul-nosystem', env={'GIT_CONFIG_NOSYSTEM': '1'}, check=check_nul_warning(1809))
     add('gitfail: diff', fake_git='gitfail-diff')
     add('gitfail: status', fake_git='gitfail-status')
     add('gitfail: ls-files -o', fake_git='gitfail-ls-other')
@@ -1430,6 +1477,18 @@ def group_child_env():
         else:
             add(f'SHLVL={value}', env={'SHLVL': value})
     add('LINENO と EPOCHSECONDS を渡す', env={'LINENO': '7', 'EPOCHSECONDS': '1', 'EPOCHREALTIME': '1.5'})
+    # 下のリポジトリと stash があると、git の起動の場所の多くを 1 回で通る。子へ渡る LINENO は、起動ごとに旧版の行で決まる
+    for label, build in MIDWAY.layouts(sys.modules[__name__]).items():
+        add(f'LINENO を渡す({label})', build, env={'LINENO': '7'})
+    # 旧版の変数名も渡すと、代入のたびに export の配列を作り直すので、渡る行が起動ごとに変わる
+    for label, names in LINENO_NAMES:
+        add(f'LINENO と {label} を渡す', MIDWAY.layout_every_git(sys.modules[__name__]),
+            env={'LINENO': '7', **{name: f'v-{name}' for name in names or script_names()}})
+    add('LINENO と p を渡す(GIT_CONFIG_NOSYSTEM=false)', env={'LINENO': '7', 'p': 'v-p', 'GIT_CONFIG_NOSYSTEM': 'false'})
+    add('LINENO に数でない値を渡す', MIDWAY.layout_every_git(sys.modules[__name__]), env={'LINENO': 'a'})
+    # SIGCHLD を無視した起動(bash は起動した子を自分で待つために既定へ戻し、git へは無視のまま渡す)
+    for label, build in (('include', layout_include), ('every', MIDWAY.layout_every_git(sys.modules[__name__]))):
+        add(f'SIGCHLD を無視した起動({label})', build, preexec=ignore_signal(signal.SIGCHLD), check=check_ignored_child_signal)
     add('PWD と OLDPWD を渡す', env={'PWD': '/', 'OLDPWD': '/'})
     add('GIT_TRACE などを渡す', env={'GIT_TRACE': '0', 'GIT_TRACE2_EVENT': '0'})
     names = script_names()
@@ -1450,6 +1509,20 @@ def group_child_env():
     add('PATH の git がシバンの無いスクリプト(Rust だけを確かめる)', layout_noshebang_git, rust_only=True,
         check=check_noshebang_git, observe=False, mac_skip='strace が無い')
     return cases
+
+
+# 総当たり(旧版の 338 個の名前を 1 つずつ。docs/testing.md の「子の環境」)で違いが出た形の代表と、全部の名前
+LINENO_NAMES = (*((name, (name,)) for name in ('rc', 'out', 'a', 'id', 'CAP', 'SHA_CMD', 'ROW_KIND', 'CONFIG_SEEN', 'GENERATED_COST')),
+                ('全部の変数', ()))
+
+
+def check_ignored_child_signal(case, world, old, new, problems):
+    """旧版の take が最後まで進み、git の全部の起動に、SIGCHLD の無視が渡っていること(扱いの一致は、起動の列の比べで見る)。"""
+    check_old_succeeds(case, world, old, new, problems)
+    for label, run in (('旧版', old), ('Rust', new)):
+        lost = [i for i, record in enumerate(run.records) if signal.SIGCHLD not in record['sigign']]
+        if lost or not run.records:
+            problems.append(f'{label}の git に、SIGCHLD の無視が渡っていない: 起動 {lost[:8]}')
 
 
 def check_old_succeeds(case, world, old, new, problems):
@@ -2275,6 +2348,9 @@ MAC_NOT_RUN = (
     ('信号', 'Mac では流さない(詰めた FIFO の信号と、観測器で止めた地点の時刻の揺れ)'),
     ('起動するもの の strace・失敗の「書いた印を確かめられない」', 'Mac に strace が無い'),
     ('記録の「hooks の下のフォルダが r だけ」の 2 件', 'BSD の find は、lstat できない名前の扱いが GNU と違いうる'),
+    ('失敗の「退避の cp(…)が SIG… で終わる」', 'Mac では流さない(信号の知らせの文の字面は、群「途中」と同じ Linux だけの固定)'),
+    ('途中', 'Mac では流さない(決めた回の git で止める時刻の揺れと、道具の文の字面。Linux の full だけ)'),
+    ('書けない', 'Mac では流さない(git の起動の直前に止めて権限を替える時刻の揺れ。Linux の full だけ)'),
     ('UTF-8 でない名前・GNU の道具の文・版に依る欄', 'Mac のファイルシステムと道具の版が基準と違う'),
 )
 
@@ -2465,6 +2541,10 @@ def main(argv=None):
                 outcome = Outcome()
                 UNWRITABLE.run(sys.modules[__name__], root, outcome, FIXTURES / 'unwritable.json')
                 results['書けない'] = outcome
+            if scope == 'full' and not args.case and (not args.group or '途中' in args.group):
+                outcome = Outcome()
+                MIDWAY.run(sys.modules[__name__], root, outcome, FIXTURES / 'midway.json')
+                results['途中'] = outcome
             if scope == 'full' and not args.skip_selftest and (not args.group or '旧 selftest' in args.group):
                 # 旧 selftest の 2 通りの流しは、確かめの行を見る(旧版と比べた件数に数えない)
                 outcome = Outcome(kind='self')

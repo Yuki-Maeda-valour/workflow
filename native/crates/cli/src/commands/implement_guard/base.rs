@@ -38,6 +38,7 @@ impl Take<'_> {
     fn norm_rest(&mut self, rest: &[u8]) -> Option<Vec<u8>> {
         self.g.nrest.clear();
         self.set("NREST", b"");
+        self.vars.touch(&["rest", "seg", "out"]);
         let normalized = paths::norm_rest(rest)?;
         self.g.nrest.clone_from(&normalized);
         self.set("NREST", &normalized);

@@ -1,9 +1,10 @@
 --- a/native/crates/cli/src/commands/implement_guard/config_origins/budget.rs
 +++ b/native/crates/cli/src/commands/implement_guard/config_origins/budget.rs
-@@ -69,7 +69,8 @@
+@@ -71,8 +71,9 @@
      /// `reserve_config_bytes`。
      pub fn reserve_bytes(&mut self, n: u64) -> bool {
          self.read_bytes = self.add(self.read_bytes, n);
+         self.read_set = true;
 -        self.read_bytes <= CONFIG_LIMIT
 +        let _ = CONFIG_LIMIT;
 +        true

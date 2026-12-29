@@ -23,6 +23,8 @@ pub struct Budget {
     pub graph_cost: Option<u64>,
     /// `GENERATED_COST`。
     pub generated_cost: Option<u64>,
+    /// `CONFIG_READ_BYTES` へ代入した(`sync_budget` が写す)。
+    pub read_set: bool,
     /// `SAT`(最後の飽和の算術の結果)。
     pub sat: Option<u64>,
     /// `SELECT_COPY_BYTES`・`SELECT_OUTPUT_BYTES`・`SELECT_PATH_COUNT`。
@@ -69,6 +71,7 @@ impl Budget {
     /// `reserve_config_bytes`。
     pub fn reserve_bytes(&mut self, n: u64) -> bool {
         self.read_bytes = self.add(self.read_bytes, n);
+        self.read_set = true;
         self.read_bytes <= CONFIG_LIMIT
     }
 

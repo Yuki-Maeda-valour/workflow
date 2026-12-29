@@ -145,8 +145,8 @@
    }
   },
   "O 取り直しの失敗": {
-   "cases": 26,
-   "reads": 74,
+   "cases": 27,
+   "reads": 78,
    "skipped": {
     "compare": 0,
     "config-check": 0
@@ -251,8 +251,8 @@
    "labels_sha256": "ccc47c8709b8f6b272d72eb02d2a618ad4ba5a761fb3595e29daaa9a91a8fd21"
   },
   "O 取り直しの失敗": {
-   "count": 26,
-   "labels_sha256": "1565022f55631448988b47827ba3dc6c81a39f00440f86be8451519ca509cea6"
+   "count": 27,
+   "labels_sha256": "4dbb35d53243d0b4e2821cad662a19d1354b940030224d4abf9f233a56758a2f"
   },
   "O 特別なファイル(比較の前提の外)": {
    "count": 14,
