@@ -2611,8 +2611,8 @@ APIは [native/README.md](../native/README.md#implement-guardのgitを呼ばな�
 | `fsmeta.old`・`fsmeta.raw`・`fsmeta.new` | `compare` | **メモリ** | 元の記録が違う形: 群「F 記録の形」の `4-meta.txt: hooks-digest が違う` など | 旧版はgitを1回も起動しないうちに書いて読むので、先に置く形も作れない |
 | `fsmeta.old2`・`fsmeta.new2` | `compare` | **メモリ** | 元の記録が途中で変わる形: 群「O 取り直しの失敗」の `検査と取り直しの間に、記録の 4-meta.txt の hooks-digest が変わる`。「途中」2件(先にフォルダを置く) | ほかの形は理由1 |
 | `before.norm`・`after.norm` | `taskmd-diff` | **メモリ** | 無し | gitを起動しないコマンドなので、途中で止められない |
-| `config-stream-<番号>-<pid>-over` | 3つ | ファイル | 「途中」1件(標準入力へのリンク) | ほかの形は、`take`・`config-check`・`compare` で1回ずつ測って同じだった |
-| `context-<id>-head`・`config-keys.z`・`module-paths.z` | 3つ | ファイル | 「途中」18件(標準入力へのリンク) | ほかの形は理由2 |
+| `config-stream-<番号>-<pid>-over` | 3つ | ファイル | 「途中」4件(標準入力へのリンク) | ほかの形は、`take`・`config-check`・`compare` で1回ずつ測って同じだった |
+| `context-<id>-head`・`config-keys.z`・`module-paths.z` | 3つ | ファイル | 「途中」54件(標準入力へのリンク) | ほかの形は理由2 |
 | `context-<id>-stage.z` | 3つ | ファイル | 「途中」8件・群「O 読めない作業ファイル」 | — |
 | `context-<id>-tree.z`・`context-<id>-held-tree.z`・`config-values.z`・`blob-type`・`blob-size`・`module-<id>.config` | 3つ | ファイル | 無し | 理由2 |
 | `context-value.z`・`effective-origins.z` | `take` | ファイル | 無し | 理由2 |
@@ -2766,6 +2766,7 @@ APIは [native/README.md](../native/README.md#implement-guardのconfig-checkとc
 - 旧版の動きが2通りになる理由(推測。未確認): `dd` から見たリンクの先が、自分の読むパイプになり、書き戻し続ける。gitの出力があれば、上限を超えて止まる。無ければ、来ない入力を待ち続ける。
 - Rustは `dd` を起動しない。リンクの先は、起動の最初に標準入力として開いた `/dev/null` になる。だから、同じ所に `/dev/null` へのリンクを置いた旧版と同じ結果になる。
 - `take` と `config-check` でも同じ形になる。#580 で、3つのサブコマンドの件数を固定して比較に入れた(19件。2026-12-30の全体の管理担当の決定)。
+- リンクに替えるのと同じ時点で本当の変化も起こす形を、39件固定した(2026-12-30の全体の管理担当の決定)。`compare` は変化を見つけて31で終わる(15件)。`context-0-head` では、3つのサブコマンドとも、変化が無いときと同じ値で止まる(24件)。照合が済んだ後の変化は、両版とも対象の外である。
 - リンクは、それを書くgitの1つ前のgitで置く。書くgitの所で替えると、書き手が元のファイルを開いた後か前かで、旧版の結果が毎回変わった。
 - 訂正(2026-12-30): #579では、「起動した人の標準入力が中身のあるパイプなら、パイプの大きさが0と見えるのでRustが続ける」と書いた。これは誤りだった。どちらの版も、最初に標準入力を `/dev/null` へ替えるので、リンクの先は、起動した人のパイプにならない。
 - 本物の名前つきパイプと端末へのリンクに替えた形は、`compare` で測った(2026-12-30。5つの物)。旧版とRustは同じだった。`config-keys.z`・`module-paths.z`・`depth.out`・`condition.out` はどちらも終わらず、`-over` はどちらも0で終わる。

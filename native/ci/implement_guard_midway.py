@@ -11,7 +11,7 @@
 - Rust がメモリに持つ物では、Rust の結果を「何も替えない旧版」と同じに固定する。`also` のある件は、同じ時点で設定か
   追跡中のファイルも本当に変える。Rust が、変化だけを起こした旧版と同じ値で終わることを確かめる。
 - 標準入力へのリンクでは、旧版は上限を超えて止まるか、終わらない。Rust の結果は、同じ所に `/dev/null` へのリンクを
-  置いた旧版と比べる(Rust では、リンクの先が `/dev/null` になる)。
+  置いた旧版と比べる(Rust では、リンクの先が `/dev/null` になる)。`also` のある件は、本当の変化も同じ時点で起こす。
 比べるのは、終了値・標準出力・標準エラー・git の起動の列・置き場に残った物。
 伏せるのは、信号を送った git の番号・作業用のフォルダの名前・残った config-stream-* の名前の中のプロセス番号だけ。
 止めた git・旧版の終了値・標準エラーに出た行番号は、midway.json に固定する(狙いが外れたまま「同じ」にならないようにする)。
@@ -145,8 +145,9 @@ OVER = f'{STREAMS}-over'
 # 旧版が書くより前の git の所で、フォルダを先に置く
 AHEAD = ('.work/untracked.sel.z', '.work/hooks.list', '.work/fsmeta.old2', '.work/fsmeta.new2')
 ENDLESS = ('.work/config-keys.z', f'.work/{OVER}')     # git が何も書かないとき、旧版が終わらない物
-# 同じ時点で起こす、本当の変化 {名前: (変えるファイル, 足す中身)}
-REAL = {'config': ('.git/config', b'[z]\n\tz = 1\n'), 'file': ('a.txt', b'z\n')}
+# 同じ時点で起こす、本当の変化 {名前: (変えるファイル, 足す中身)}。sub の付く 2 つは、下のリポジトリの物(リンクの件だけで使う)
+REAL = {'config': ('.git/config', b'[z]\n\tz = 1\n'), 'file': ('a.txt', b'z\n'),
+        'subconfig': ('.git/modules/sub/config', b'[z]\n\tz = 1\n'), 'subfile': ('sub/x', b'z\n')}
 
 
 def folders(place, name):
@@ -303,7 +304,7 @@ def twin(lane, case):
     """`rust` のある件で、Rust の結果と比べる旧版の 1 回。"""
     word, name = case['what'].split(' ')
     if word in LINKS:           # Rust でのリンクの先と同じ、/dev/null へのリンクを置いた旧版
-        return lane.once(True, case['at'], f'null {name}')
+        return lane.once(True, case['at'], f'null {name}', also=case.get('also'))
     if 'also' in case:          # 本当の変化だけを起こした旧版
         return lane.once(True, case['at'], also=case['also'])
     return lane.plain
@@ -352,7 +353,8 @@ def run(T, root, outcome, fixed):
             also = case.get('also')
             label = f'途中/{sub}/{layout}/git {case["at"]}/{case["what"]}' + (f'/本当の変化 {also}' if also else '')
             try:
-                old, got = lane.outcome(case['at'], case['what'], also)
+                # リンクに替えた旧版の結果は、変化の無い件で固定してある。組み合わせでは、比べる旧版と Rust だけを流す
+                old, got = (None, {}) if paired_link(case) else lane.outcome(case['at'], case['what'], also)
                 absent = IN_MEMORY.match(case['what']) is not None and not case['what'].endswith(f'/{STREAMS}')
                 problems = judge(T, lane, case, old, got, lane.once(False, case['at'], case['what'], absent, also=also))
             except Exception as error:  # noqa: BLE001 - 1 件の失敗で、残りを止めない。
@@ -386,7 +388,7 @@ def plan(lane, layout):
     if layout == 'every':
         found = events(lane, layout)
         return found + [(at, what, {'also': also}) for at, what, *_ in found if what.startswith(('gone ', f'null .work/{STREAMS}')) and IN_MEMORY.match(what)
-                        for also in (REAL if lane.sub == 'compare' else ('config',))]
+                        for also in (('config', 'file') if lane.sub == 'compare' else ('config',))]
     return events(lane, layout)
 
 
@@ -398,7 +400,14 @@ def links(lane, records, watched):
         out += [(before, f'{word} {name}') for word in LINKS if before]
     if lane.sub == 'compare':
         out.append((first_stream(records), f'fd0 .work/{OVER}'))
-    return out
+    # 本当の変化との組み合わせ。替えなくても 0 で終わる時点の件と、照合が済んだ後の変化は入れない
+    return out + [(at, what, {'also': also}) for at, what in out for also in REAL
+                  if what.endswith('-head') or lane.sub == 'compare' and also != 'subconfig']
+
+
+def paired_link(case):
+    """標準入力へのリンクと、本当の変化の組み合わせか。"""
+    return 'also' in case and case['what'].split(' ')[0] in LINKS
 
 
 def first_stream(records):
@@ -480,7 +489,7 @@ def measure(T, root, fixed, subs=SUBS):
         lane, out = Lane(T, Path(root) / 'measure' / str(number), sub, layout), []
         plain = lane.plain.result
         for case in items:
-            old, got = lane.outcome(case['at'], case['what'], case.get('also'))
+            old, got = (None, {}) if paired_link(case) else lane.outcome(case['at'], case['what'], case.get('also'))
             if ' ' in case['what'] and old and (old.result.code, old.result.stderr) == (plain.code, plain.stderr):
                 continue
             case |= got

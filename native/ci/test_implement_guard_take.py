@@ -891,7 +891,7 @@ class MutationJudgeTests(unittest.TestCase):
         for name, (groups, ids, tests) in M.TAKE_TARGETS.items():
             with self.subTest(name=name):
                 self.assertTrue(groups or ids or tests)
-                self.assertLessEqual(set(groups), set(C.collect_groups('full')))
+                self.assertLessEqual(set(groups), {*C.collect_groups('full'), '途中'})     # 「途中」は、件の一覧をファイルに持つ
                 for test in tests:
                     module, _, function = test.rpartition('::')
                     self.assertEqual(module, 'implement_guard::take_tests')
@@ -972,9 +972,9 @@ class MidwayTests(unittest.TestCase):
     def test_the_fixed_table_covers_every_promised_kind(self):
         cases = self.cases()
         count = collections.Counter((c['sub'], c['layout'], c['what'].split(' ')[0]) for c in cases)
-        self.assertEqual(len(cases), 411)
+        self.assertEqual(len(cases), 450)
         self.assertEqual({sub: sum(n for (s, *_), n in count.items() if s == sub) for sub in self.M.SUBS},
-                         {'take': 228, 'config-check': 120, 'compare': 63})
+                         {'take': 236, 'config-check': 128, 'compare': 86})
         # KILL は、起動の全部の回で流す
         for sub, gits in (('take', 41), ('config-check', 11)):
             self.assertEqual([c['at'] for c in cases if (c['sub'], c['layout'], c['what']) == (sub, 'every', 'KILL')], [*range(1, gits + 1)])
@@ -988,6 +988,9 @@ class MidwayTests(unittest.TestCase):
         for case in self.cases():
             link = case['what'].split(' ')[0] in self.M.LINKS
             self.assertEqual('rust' in case, link or self.M.IN_MEMORY.match(case['what']) is not None, case)
+            if self.M.paired_link(case):        # 旧版にリンクを置く回は流さない。固定するのは Rust の終了値だけ
+                self.assertEqual(set(case), {'sub', 'layout', 'at', 'what', 'also', 'rust'})
+                continue
             self.assertEqual(case['rc'] is None, link and case['what'].endswith(self.M.ENDLESS), case)
             if 'rust' in case and case['rc'] == 0:          # 書けなくても、旧版は文を出して続ける
                 self.assertRegex(case['what'], r'^(?:dir|closed) \.work/(?:config-plan-record|hooks\.list)$')
@@ -1004,9 +1007,26 @@ class MidwayTests(unittest.TestCase):
         # 値は、同じ所に /dev/null へのリンクを置いた旧版と同じ。HEAD の確認用の値が空なら止まり、ほかの物が空なら 0
         for name, codes in (('context-0-head', {'take': 20, 'config-check': 33, 'compare': 33}), (self.M.OVER, {'compare': 0}),
                             ('config-keys.z', dict.fromkeys(self.M.SUBS, 0)), ('module-paths.z', dict.fromkeys(self.M.SUBS, 0))):
-            found = [case for case in self.cases() if case['what'].endswith(f' .work/{name}') and case['what'].split(' ')[0] in self.M.LINKS]
+            found = [case for case in self.cases() if case['what'].endswith(f' .work/{name}') and case['what'].split(' ')[0] in self.M.LINKS
+                     and 'also' not in case]
             self.assertEqual(collections.Counter(case['sub'] for case in found), dict.fromkeys(codes, 1 if name == self.M.OVER else 2))
             self.assertEqual({case['sub']: case['rust'] for case in found}, codes)
+
+    def test_a_real_change_is_still_found_with_a_link(self):
+        # compare は、変化を見つけて 31 で止まる。HEAD の確認用の値が空の件は、変化が無いときと同じ値で止まる
+        cases, every = self.cases(), tuple(self.M.REAL)
+        self.assertEqual(every, ('config', 'file', 'subconfig', 'subfile'))
+        plain = [case for case in cases if case['what'].split(' ')[0] in self.M.LINKS and 'also' not in case]
+        want = {}
+        for case in plain:
+            head = case['what'].endswith('/context-0-head')
+            for also in every:
+                if head or case['sub'] == 'compare' and also != 'subconfig':
+                    want[case['sub'], case['at'], case['what'], also] = case['rust'] if head else 31
+        found = {(case['sub'], case['at'], case['what'], case['also']): case['rust'] for case in cases if self.M.paired_link(case)}
+        self.assertEqual(found, want)
+        self.assertEqual(collections.Counter(sub for sub, *_ in found), {'take': 8, 'config-check': 8, 'compare': 23})
+        self.assertEqual(collections.Counter(found.values()), {20: 8, 33: 16, 31: 15})
 
     def test_everything_in_memory_is_replaced_somewhere(self):
         found = collections.defaultdict(set)
@@ -1028,7 +1048,7 @@ class MidwayTests(unittest.TestCase):
         self.assertEqual({case['sub'] for case in self.cases() if case['what'] == 'gone .work/config-after-1'}, {'compare'})
 
     def test_a_real_change_is_still_found_without_the_temporary_file(self):
-        real = [case for case in self.cases() if 'also' in case]
+        real = [case for case in self.cases() if 'also' in case and not self.M.paired_link(case)]
         # どの sub でも、設定の変化を見つけて旧版と同じ値で止まる件がある(compare は、追跡中のファイルの変化も)
         for sub, also, code in (('take', 'config', 20), ('config-check', 'config', 33), ('compare', 'config', 33),
                                 ('compare', 'file', 31)):
@@ -1045,7 +1065,7 @@ class MidwayTests(unittest.TestCase):
         for word in ('HUP', 'SEGV'):
             self.assertTrue([case for case in cases if case['what'] == word and 1672 in case['lines']], word)
         # 差 4: sha256 の対象を開けない件(config-check は implement_guard_measure.py で測った 1 件)
-        self.assertTrue([case for case in cases if case['sub'] == 'take' and 386 in case['lines']])
+        self.assertTrue([case for case in cases if case['sub'] == 'take' and 386 in case.get('lines', ())])
         faults = json.loads((HERE / 'implement_guard_compare_fixtures/expected_old_compare.json').read_text())['faults']
         self.assertIn('implement-guard.sh: line 386: <base>/repo/.gitmodules: Permission denied\n',
                       [case['outcome']['stderr'] for case in faults if case['sub'] == 'config-check'])
@@ -1073,8 +1093,9 @@ class MidwayTests(unittest.TestCase):
     def test_rust_is_compared_with_the_promised_old_run(self):
         same = self.ran(0, b'RESULT=normal\n', b'')
         for case, asked in (({}, []), ({'also': 'config'}, [((True, 3), {'also': 'config'})]),
-                            ({'what': 'fd0 .work/config-keys.z'}, [((True, 3, 'null .work/config-keys.z'), {})]),
-                            ({'what': 'fd0 .work/config-stream-over'}, [((True, 3, 'null .work/config-stream-over'), {})])):
+                            ({'what': 'fd0 .work/config-keys.z'}, [((True, 3, 'null .work/config-keys.z'), {'also': None})]),
+                            ({'what': 'fd0 .work/config-keys.z', 'also': 'file'}, [((True, 3, 'null .work/config-keys.z'), {'also': 'file'})]),
+                            ({'what': 'fd0 .work/config-stream-over'}, [((True, 3, 'null .work/config-stream-over'), {'also': None})])):
             with self.subTest(case=case):
                 self.assertEqual(self.judge(same, twin=same, rust=0, **case), [])
                 self.assertEqual(self.asked, asked)
