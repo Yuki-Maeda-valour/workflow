@@ -6,10 +6,13 @@ R4V の部品をそのまま使う所(木の写し・起動の記録・差し込
 import contextlib
 import copy
 import dataclasses
+import hashlib
 import io
 import json
 import os
 from pathlib import Path
+import signal
+import struct
 import subprocess
 import tempfile
 import time
@@ -24,6 +27,7 @@ subject = None
 HEADER = b'Traceback (most recent call last):\n'
 MIDDLE = b'  File "/x/integrate-guard.py", line 1, in main\n    y\n'
 ROOT = {b'.': ('dir', 0o755, None)}
+UNMEASURED = []  # Mac の期待がまだ無い件。今は無い
 
 
 def result(**changes):
@@ -33,6 +37,18 @@ def result(**changes):
 
 def call(*words, tool=b'git'):
     return {'tool': tool, 'arg': [tool, *words], 'env': []}
+
+
+def index_of(*names):
+    """中身の無い項目だけの index(版 2)。"""
+    data = b'DIRC' + struct.pack('>II', 2, len(names))
+    for name in names:
+        row = bytes(24) + struct.pack('>I', 0o100644) + bytes(32) + struct.pack('>H', len(name)) + name
+        data += row + bytes(8 - len(row) % 8)
+    return data + hashlib.sha1(data).digest()
+
+
+EMPTY = index_of()
 
 
 def pair(name):
@@ -57,6 +73,52 @@ class CompareTest(unittest.TestCase):
         harness.compare(step, result(calls=a + b + last), result(calls=b + a + last), {})
         for calls in (a + last, a + b[:1] + last, a + b + b + last, [a[0], b[0], a[1], b[1]] + last, a[::-1] + b + last, last + a + b, a + pair(b'c') + last):
             self.refuse(step, result(calls=a + b + last), result(calls=calls))
+
+    def test_a_different_origin_child_is_refused(self):
+        """origin の確かめの子が起動した git の、引数・環境・数・順の違い。"""
+        by = lambda *words, tool=b'git': {**call(*words, tool=tool), 'by': harness.ORIGIN.encode()}
+        items = [call(b'config'), by(b'remote'), by(b'remote', b'get-url'), by(b'-G', b'x', tool=b'ssh'), call(b'fetch')]
+        step = Step([], command='merge')
+        tree = {**ROOT, INDEX: ('file', 0o644, EMPTY)}
+        harness.compare(step, result(calls=items, tree=tree), result(calls=list(items), tree=tree), tree)
+        for calls in (items[:2] + items[3:], [*items[:2], by(b'remote', b'get-url', b'--push'), *items[3:]], [items[0], items[2], items[1], *items[3:]], items[:3] + items[4:], [items[0], call(b'remote'), *items[2:]],
+                      [*items[:3], by(b'-G', b'y', tool=b'ssh'), items[4]], [items[0], dict(items[1], env=[b'A=1']), *items[2:]], [*items, items[1]]):
+            self.refuse(step, result(calls=items, tree=tree), result(calls=calls, tree=tree), tree)
+
+    def test_a_fetch_without_the_origin_child_is_refused(self):
+        by, fetch, step = {**call(b'remote'), 'by': harness.ORIGIN.encode()}, call(b'-C', b'/x', b'fetch'), Step([], command='merge')
+        harness.check_origin(step, [by] * harness.ORIGIN_CALLS + [fetch], 'new')
+        harness.check_origin(step, [by], 'new')
+        harness.check_origin(dataclasses.replace(step, origin_stub='exit 0\n'), [fetch], 'new')
+        for calls in ([fetch], [by] * (harness.ORIGIN_CALLS - 1) + [fetch]):
+            with self.assertRaisesRegex(Mismatch, '起動が足りない'):
+                harness.check_origin(step, calls, 'new')
+
+    def test_the_left_index_and_files_are_fixed(self):
+        """結果の差を認めた件でも、両版の残った index と、Rust が変えた物を、固定の期待と照らす。"""
+        plain = {**ROOT, INDEX: ('file', 0o644, EMPTY), b'repo/a': ('file', 0o644, b'x')}
+        moved = {**plain, INDEX: ('file', 0o644, index_of(b'a'))}
+        rust = {'exit': 1, 'out': b'', 'err': b'E\n', 'made': [os.fsdecode(INDEX), 'repo/.git/objects/<object>']}
+        step = Step([], command='commit', check='differ', rust=rust, rows={'old': {}, 'new': {'a': [0]}})
+        added = {**moved, b'repo/.git/objects/' + b'a' * 2 + b'/' + b'b' * 38: ('file', 0o444, b'o')}
+        old, new = result(code=0, tree=plain), result(code=1, out=b'', err=b'E\n', tree=added)
+        harness.compare(step, old, new, plain)
+        for one, two, text in ((dataclasses.replace(old, tree=moved), new, 'index'), (old, dataclasses.replace(new, tree={**added, INDEX: plain[INDEX]}), 'index'), (old, dataclasses.replace(new, tree=moved), '変えたファイル'),
+                               (old, dataclasses.replace(new, tree={**added, b'repo/a': ('file', 0o644, b'y')}), '変えたファイル')):
+            self.refuse(step, one, two, plain, text)
+
+    def test_a_missing_tool_may_leave_only_what_was_fetched(self):
+        index = {INDEX: ('file', 0o644, EMPTY)}
+        tree = {**ROOT, **index}
+        fetched = {**tree, b'repo/.git/objects/aa': ('dir', 0o755, None), b'repo/.git/refs/remotes/origin/main': ('file', 0o644, b'1')}
+        usual = result(code=0, err=b'', tree=fetched)
+        step = Step([], command='merge', check='layout', reference=0)
+        harness.compare_layout(step, result(tree=fetched), usual, usual, tree)
+        for name in (b'repo/.git/MERGE_HEAD', b'repo/.git/refs/heads/task/x', b'repo/.git/logs/HEAD', b'repo/.git/ORIG_HEAD', b'repo/new'):
+            with self.assertRaisesRegex(Mismatch, '何も変えずに'):
+                harness.compare_layout(step, result(tree={**fetched, name: ('file', 0o644, b'1')}), usual, usual, tree)
+        with self.assertRaisesRegex(Mismatch, '何も変えずに'):
+            harness.compare_layout(dataclasses.replace(step, command='commit'), result(tree=fetched), usual, usual, tree)
 
     def test_secret_names_must_not_be_opened(self):
         opened = [{'site': 'read_entry:open', 'subject': '.env'}]
@@ -92,13 +154,11 @@ class CompareTest(unittest.TestCase):
         with mock.patch.object(harness, 'IS_LINUX', True):
             self.refuse(step, note(good), note(), text='木')
 
-    def test_boundary_starts_nothing(self):
+    def test_the_boundary_exit_never_passes(self):
+        """終了 99 は、両版で同じでも、固定の期待に書いてあっても、不合格になる。"""
         rust = {'exit': 99, 'out': b'', 'err': b'E\n', 'made': []}
-        step, good = Step([], check='differ', boundary=True, rust=rust), dict(code=99, out=b'', err=b'E\n', calls=[])
-        tree = result().tree
-        harness.compare(step, result(), result(**good), tree)
-        for changes in (dict(calls=[call(b'status')]), dict(precheck_calls=1), dict(opened=[{'site': 'x', 'subject': 'f'}]), dict(code=1), dict(out=b'x'), dict(err=b'F\n'), dict(tree=ROOT)):
-            self.refuse(step, result(), result(**dict(good, **changes)), tree)
+        for step, old in ((Step([]), 99), (Step([], check='differ', rust=rust), 1), (Step([], check='awaiting', rust=rust), 0)):
+            self.refuse(step, result(code=old), result(code=99, out=b'', err=b'E\n'), text='99')
 
     def test_awaiting_asks_to_remove_the_mark(self):
         rust = {'exit': 1, 'out': b'no\n', 'err': b'E\n', 'made': []}
@@ -241,6 +301,93 @@ class RunTest(unittest.TestCase):
         with self.assertRaisesRegex(Mismatch, 'ちょうど 1 回'):
             self.run_case(self.check(at=lambda w: [point('emit', 'before', 1, act('utime', w.repo, mtime_ns=5))]), self.fake('exec ' + self.legacy + '\n'))
 
+    def run_writer(self, step, template, fixture=None, record=None):
+        record = {} if record is None else record
+        case = Case('x', 'M', [step], template)
+        if not record:
+            harness.run_case(case, self.slot, None, {}, record)
+        harness.run_case(case, self.slot, fixture, record)
+        return record['x'][0]
+
+    def test_a_changed_state_after_a_merge_is_refused(self):
+        """MERGE_HEAD・参照・参照の記録・object・途中の状態のファイル・index の 1 つでも違えば、不合格になる。"""
+        step = Step(lambda w: w.merge(), command='merge', raw=True, calls=False)
+        record = {}
+        run = lambda more: self.run_writer(step, 'conflict', self.fake(f'{self.legacy}; code=$?; {more}; exit $code\n'), record)
+        self.assertEqual(run(':')['exit'], 3)
+        git = '/usr/bin/git -C repo'
+        for more in ('rm repo/.git/MERGE_HEAD', 'echo >> repo/.git/MERGE_HEAD', 'echo x >> repo/.git/MERGE_MSG', 'rm repo/.git/MERGE_MODE', f'{git} update-ref refs/heads/new HEAD', 'echo x >> repo/.git/logs/HEAD', 'rm repo/.git/ORIG_HEAD',
+                     f'echo late | {git} hash-object -w --stdin > /dev/null', f'{git} update-index --force-remove f.txt', ': > repo/.git/index.lock', 'echo x >> repo/f.txt', f'{git} update-ref refs/remotes/origin/main HEAD'):
+            with self.assertRaisesRegex(Mismatch, '木|index', msg=more):
+                run(more)
+
+    def test_a_stop_that_misses_its_moment_is_refused(self):
+        stop = harness.Stop(' merge --no-ff ', 'after', 'exit', 1, True, status=1)
+        step = lambda **changes: Step(lambda w: w.merge(), command='merge', stops=(dataclasses.replace(stop, **changes),))
+        self.assertEqual(self.run_writer(step(), 'conflict')['exit'], 3)
+        for changes in (dict(words=' no-such-word '), dict(n=2), dict(merging=False), dict(tip='base'), dict(status=0), dict(when='before'), dict(status=None)):
+            with self.assertRaisesRegex(Mismatch, '狙いの時点に届いていない', msg=changes):
+                self.run_writer(step(**changes), 'conflict')
+
+    def test_a_child_signal_that_misses_the_precheck_is_refused(self):
+        """事前検査の子だけへ送る信号は、届かない・2 回目が無い・ほかの子へ届いた・起動の前と 1 バイトでも違う、のどれでも不合格になる。"""
+        if not harness.IS_LINUX:
+            self.skipTest('送り先の子を /proc で選ぶ')
+        step = lambda words=' rev-parse ', n=1, number=signal.SIGINT, **kw: Step(lambda w: w.merge(), command='merge', child_signal=(words, n, number), **{'untouched': True, **kw})
+        for n in (1, 2):
+            self.assertEqual(self.run_writer(step(n=n), 'merge')['exit'], 1)
+        # 信号 0 は何も届けない。本体は最後まで進むので、中継が結果を変えないことも確かめる。
+        plain = self.run_writer(Step(lambda w: w.merge(), command='merge'), 'merge')
+        self.assertEqual(self.run_writer(step(number=0, untouched=False), 'merge'), plain)
+        self.assertEqual(plain['exit'], 0)
+        for missed in (step(' no-such-word '), step(n=99), step(' remote get-url ', untouched=False)):
+            with self.assertRaisesRegex(Mismatch, 'old: 信号が、事前検査の子へ 1 回だけ届いていない', msg=missed):
+                self.run_writer(missed, 'merge')
+        with self.assertRaisesRegex(Mismatch, 'old: 起動の前のバイト列のまま残っていない'):
+            self.run_writer(step(number=0), 'merge')
+        self.slot.load('merge')
+        with self.assertRaisesRegex(Mismatch, 'new: 信号が、事前検査の子へ 1 回だけ届いていない'):
+            harness.run_side('new', step(), self.slot.work, self.fake('exit 1\n'))
+
+    def test_a_rule_that_misses_its_count_is_refused(self):
+        """包みの規則は、狙いの回数に届かなければ、両版が同じ結果でも不合格になる。"""
+        rule = subject.guard_cases.rule
+        step = lambda *rules: Step(lambda w: w.merge(), command='merge', rules=list(rules))
+        self.assertEqual(self.run_writer(step(rule('git', 1, ' config ', 'exit', '128')), 'merge')['exit'], 1)
+        for missed in (rule('git', 1, ' no-such-word ', 'exit', '1'), rule('git', 2, ' config ', 'exit', '1'), rule('grep', 99, '', 'exit', '1')):
+            with self.assertRaisesRegex(Mismatch, 'old: 包みの規則が、狙いの回数に届いていない', msg=missed):
+                self.run_writer(step(missed), 'merge')
+        self.slot.load('merge')
+        with self.assertRaisesRegex(Mismatch, 'new: 包みの規則が、狙いの回数に届いていない'):
+            harness.run_side('new', step(rule('git', 1, ' config ', 'exit', '1')), self.slot.work, self.fake('exit 0\n'))
+
+    def test_the_origin_child_is_recorded(self):
+        self.slot.load('merge')
+        remote = harness.run_side('old', Step(lambda w: w.merge(), command='merge'), self.slot.work, None)
+        asked = [item for item in remote.calls if item.get('by') == harness.ORIGIN.encode()]
+        self.assertEqual((remote.code, remote.origins, len(asked)), (0, len(asked), len(asked)))
+        self.assertGreaterEqual(len(asked), harness.ORIGIN_CALLS)
+
+    def test_the_relay_changes_nothing(self):
+        """中継を通した先の信号の扱い・止めている信号・環境が、直に起動したときと同じ。"""
+        with tempfile.TemporaryDirectory(prefix='r4m-self-') as folder:
+            show, relay = Path(folder) / 'show', Path(folder) / 'git'
+            self.slot.tools.compile(harness.HERE / 'guard_relay.c', show, 'x', '', '-DSHOW')
+            self.slot.tools.compile(harness.HERE / 'guard_relay.c', relay, str(show), '')
+            spec = Path(folder) / 'spec'
+            spec.write_text(harness.relay_lines(Step([])), encoding='utf-8')
+            env = {'A': '1', 'R4M_RELAY': str(spec), 'R4M_RELAY_MAIN': str(os.getpid()), 'LC_ALL': 'C'}
+
+            def change():
+                signal.signal(signal.SIGINT, signal.SIG_IGN)
+                signal.signal(signal.SIGCHLD, signal.SIG_IGN)
+                signal.pthread_sigmask(signal.SIG_BLOCK, [signal.SIGTERM])
+            for prepare in (None, change):
+                one, two = (subprocess.run([str(path), 'status'], env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, preexec_fn=prepare, check=True).stdout for path in (show, relay))
+                self.assertEqual(one, two)
+                self.assertIn(b'2 ignore 0\n' if prepare else b'2 default 0\n', one)
+                self.assertIn(b'\nA=1\n', one)
+
     def test_an_unexpected_legacy_result_is_refused(self):
         case, record = Case('x', 'C', [Step(lambda w: w.check(dir=w.home), command='check')], 'merged'), {}
         harness.run_case(case, self.slot, None, {}, record)
@@ -273,9 +420,12 @@ class RunTest(unittest.TestCase):
         return dataclasses.replace(case, setup=twin.setup, steps=[dataclasses.replace(case.steps[0], **changes)])
 
     def test_foretold_mac_results(self):
-        """Mac だけの期待 19 件(流す前に固定した 18 件と、実測の後に足した 1 件): Mac をまねた旧版の結果と一致し、違う結果は、両版の結果を出して不合格になる。"""
-        cases = [case.on('mac') for case in subject.guard_cases.cases() if case.mac is not None]
-        self.assertEqual([sum(case.name.startswith(start) for case in cases) for start in ('B-sigchld-', 'I-cwd-', 'I-long-output-300-pipe-closed', '')], [12, 6, 1, 19])
+        """Mac だけの期待 37 件(流す前に固定した 36 件と、実測の後に足した 1 件): Mac をまねた旧版の結果と一致し、違う結果は、両版の結果を出して不合格になる。
+
+        未測定の件があれば、期待がまだ無いので、ここでは数えない(`test_mac_list` が、一覧を固定する)。"""
+        waiting = set(subject.unmeasured())
+        cases = [case.on('mac') for case in subject.guard_cases.cases() if case.mac is not None and case.name not in waiting]
+        self.assertEqual([sum(case.name.startswith(start) for case in cases) for start in ('B-sigchld-', 'I-cwd-', 'I-long-output-300-pipe-closed', '')], [24, 12, 1, 37])
         if not harness.IS_LINUX:
             return  # Mac では、本物の結果を比較の本体が照らす
         passed = []
@@ -290,7 +440,7 @@ class RunTest(unittest.TestCase):
             for key, value in case.wanted[0].items():
                 with self.assertRaisesRegex(Mismatch, '固定の期待と違う: ' + key):
                     harness.check_expectation({**case.wanted[0], key: 'x'}, case.wanted[0], 0, own=True)
-        self.assertEqual(passed, ['B-sigchld-commit-missing'])  # Linux でも Mac でも、同じ文で止まる件
+        self.assertEqual(passed, ['B-sigchld-commit-missing', 'B-sigchld-stage-resolved', 'B-sigchld-commit'])  # Linux でも Mac でも、同じ結果になる件
         # 旧版が期待どおりでも、Rust が違えば不合格になる。
         with self.assertRaisesRegex(Mismatch, '終了値: 旧 1 / Rust 0'):
             harness.run_case(self.like_the_mac([case for case in cases if case.name.startswith('I-cwd-')][-1]), self.slot, self.fake('exit 0\n'), {})
@@ -339,11 +489,12 @@ class TableTest(unittest.TestCase):
         subject.check_lines(self.cases, self.expected)
         broken = {name: [dict(item, line=1) if item['line'] == 839 else item for item in steps] for name, steps in self.expected.items()}
         self.refuse(subject.check_lines, self.cases, broken, text='839 行')
-        name = 'C-match'
-        self.refuse(subject.check_lines, self.cases, {**self.expected, name: [dict(self.expected[name][0], line=180)]}, text='180 行')
+        # 到達できないと書いた行に、場面が届いた。
+        name = next(case.name for case in self.cases if case.steps[0].program and len(self.expected[case.name]) == 1)
+        self.refuse(subject.check_lines, self.cases, {**self.expected, name: [dict(self.expected[name][0], line=78)]}, text='78 行')
         table = subject.load(subject.LINES)
         for change in (lambda t: t[harness.LEGACY.name].pop('839'), lambda t: t[PROGRAM].update({'1': {'cases': []}}), lambda t: t[PROGRAM].update({'78': {'unreachable': ''}}), lambda t: t[PROGRAM].update({'216': {'indirect': 'x', 'cases': []}}),
-                       lambda t: t[harness.LEGACY.name].update({'110': {'cases': []}}), lambda t: t['other'][PROGRAM].update({'NoSuchError': ['F-profile']})):
+                       lambda t: t[harness.LEGACY.name].update({'110': {'cases': []}}), lambda t: t[harness.LEGACY.name].update({'110': {'unreachable': 'x'}}), lambda t: t['other'][PROGRAM].update({'NoSuchError': ['F-profile']})):
             other = copy.deepcopy(table)
             change(other)
             with self.patched('LINES', other):
@@ -402,9 +553,11 @@ class TableTest(unittest.TestCase):
             with self.patched('MAC_CASES', broken):
                 self.refuse(subject.check_mac_cases, cases, self.items)
         self.assertTrue(subject.in_part('x', None) and subject.in_part('C-match', 'mac') and not subject.in_part('x', 'mac'))
-        # Mac だけの期待は、固定してある。期待の決まっていない件は無い。
-        self.assertEqual(subject.unmeasured(), [])
-        self.assertTrue(all(set(case.wanted[0]) == {'exit', 'out', 'err', 'type', 'line', 'made'} for case in cases if case.mac is not None))
+        # Mac だけの期待は、固定してある。
+        waiting = subject.unmeasured()
+        self.assertEqual(waiting, UNMEASURED)
+        self.assertLessEqual(set(waiting), set(names))
+        self.assertTrue(all(set(case.wanted[0]) == {'exit', 'out', 'err', 'type', 'line', 'made'} for case in cases if case.mac is not None and case.name not in waiting))
         self.assertFalse([case.name for case in self.cases if case.wanted])
         self.assertEqual({case.name for case in self.cases for step in case.steps if step.check == 'awaiting'} & {case.name for case in cases for step in case.steps if step.check == 'awaiting'}, set())
 

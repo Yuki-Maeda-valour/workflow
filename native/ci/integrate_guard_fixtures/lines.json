@@ -8,13 +8,17 @@
    ]
   },
   "117": {
-   "unreachable": "origin の確かめの子(tool)だけが使う。R4M-2(merge・stage-resolved・commit)で移す"
+   "cases": [
+    "B-layout-no-origin-script-merge",
+    "L-origin-stub-fails",
+    "L-origin-stub-fails-with-answer"
+   ]
   },
   "126": {
    "cases": [
-    "B-boundary-merge-refused-repository",
     "B-precheck-refused-check",
-    "B-precheck-needs-accept-check"
+    "B-precheck-needs-accept-check",
+    "B-precheck-refused-merge"
    ]
   },
   "132": {
@@ -25,9 +29,9 @@
   },
   "147": {
    "cases": [
-    "B-boundary-merge-bad-values",
-    "B-boundary-merge-not-repository",
-    "B-boundary-stage-resolved-bad-values"
+    "L-oid-short",
+    "L-oid-upper",
+    "L-oid-empty"
    ]
   },
   "152": {
@@ -38,7 +42,11 @@
    ]
   },
   "154": {
-   "unreachable": "--base を持つのは merge だけ。R4M-2 で移す(R4M-1 の merge は、境界の印で先に止まる)"
+   "cases": [
+    "L-base-empty",
+    "L-base-dots",
+    "L-base-space"
+   ]
   },
   "159": {
    "cases": [
@@ -55,7 +63,10 @@
    ]
   },
   "180": {
-   "unreachable": "path は NUL で区切った git の出力から作るので、NUL を含まない"
+   "cases": [
+    "O-problem-nul",
+    "P-problem-nul"
+   ]
   },
   "188": {
    "cases": [
@@ -161,9 +172,9 @@
   },
   "438": {
    "cases": [
-    "A-net-1-stage-resolved",
-    "A-net-1-commit",
-    "A-net-120-stage-resolved"
+    "O-file-missing",
+    "O-file-not-utf8",
+    "P-file-missing"
    ]
   },
   "442": {
@@ -197,6 +208,329 @@
    "cases": [
     "H-object-format-other",
     "H-object-format-empty"
+   ]
+  },
+  "483": {
+   "cases": [
+    "B-precheck-subdirectory-merge",
+    "L-content-crlf-attribute",
+    "L-content-ident"
+   ]
+  },
+  "491": {
+   "cases": [
+    "H-symbolic-ref-empty-merge",
+    "H-symbolic-ref-empty-stage-resolved",
+    "H-symbolic-ref-empty-commit"
+   ]
+  },
+  "493": {
+   "cases": [
+    "L-oid-missing",
+    "L-oid-sha256-form",
+    "L-head-moved"
+   ]
+  },
+  "508": {
+   "cases": [
+    "L-origin-stub-nothing",
+    "L-origin-stub-not-json",
+    "L-origin-stub-cut"
+   ]
+  },
+  "511": {
+   "cases": [
+    "L-repo-upper-host",
+    "L-repo-upper-owner",
+    "L-repo-git-suffix"
+   ]
+  },
+  "547": {
+   "cases": [
+    "O-oid-d-other",
+    "O-oid-b-other",
+    "O-file-nothing-body"
+   ]
+  },
+  "551": {
+   "cases": [
+    "O-result-index-missing",
+    "O-result-index-number",
+    "O-order-07-now-index"
+   ]
+  },
+  "554": {
+   "cases": [
+    "O-ere-other",
+    "O-result-ere-more",
+    "O-order-08-now-ere"
+   ]
+  },
+  "568": {
+   "cases": [
+    "H-merge-head-empty-stage-resolved",
+    "O-order-10-now-merge-head",
+    "O-merge-head-empty"
+   ]
+  },
+  "574": {
+   "cases": [
+    "P-result-binary",
+    "P-result-binary-surrogate",
+    "P-kind-binary"
+   ]
+  },
+  "577": {
+   "cases": [
+    "P-kind-link",
+    "G-commit-stat-before-1-link",
+    "G-commit-stat-after-1-link"
+   ]
+  },
+  "590": {
+   "cases": [
+    "N-late-change-before-commit",
+    "M-secret-index-changed",
+    "M-secret-index-mode"
+   ]
+  },
+  "628": {
+   "cases": [
+    "B-precheck-subdirectory-commit",
+    "N-secret-at-commit",
+    "P-subdirectory"
+   ]
+  },
+  "632": {
+   "cases": [
+    "P-problem-secret"
+   ]
+  },
+  "634": {
+   "cases": [
+    "H-listing-second-stage-wide-commit",
+    "N-unmerged-at-commit",
+    "N-unmerged-new-at-commit"
+   ]
+  },
+  "636": {
+   "cases": [
+    "G-merge-other-file-changes-before-merge",
+    "H-status-untracked-only-commit",
+    "P-config-filemode-off"
+   ]
+  },
+  "638": {
+   "cases": [
+    "N-index-changes-before-the-digest",
+    "P-result-index-other",
+    "P-result-index-surrogate"
+   ]
+  },
+  "641": {
+   "cases": [
+    "P-marker-start",
+    "P-marker-middle",
+    "P-marker-end"
+   ]
+  },
+  "651": {
+   "cases": [
+    "G-commit-merge-head-goes-before-commit",
+    "N-index-changes-before-commit",
+    "N-verify-branch-other"
+   ]
+  },
+  "659": {
+   "cases": [
+    "L-config-fails-2",
+    "L-config-fails-128",
+    "L-config-answers-with-3"
+   ]
+  },
+  "663": {
+   "cases": [
+    "L-order-07-now-driver",
+    "L-config-default",
+    "L-config-default-empty"
+   ]
+  },
+  "674": {
+   "cases": [
+    "L-repo-two-parts",
+    "L-repo-end-slash",
+    "L-repo-newline"
+   ]
+  },
+  "680": {
+   "cases": [
+    "B-sigchld-merge",
+    "L-order-08-now-merge-head",
+    "L-merge-in-progress"
+   ]
+  },
+  "682": {
+   "cases": [
+    "H-status-untracked-only-merge",
+    "L-order-09-now-tracked",
+    "L-order-10-now-content"
+   ]
+  },
+  "690": {
+   "cases": [
+    "L-fetch-result-missing",
+    "L-state-2-before"
+   ]
+  },
+  "699": {
+   "cases": [
+    "H-base-empty-merge",
+    "L-state-3-after",
+    "M-merge-base-first-2"
+   ]
+  },
+  "702": {
+   "cases": [
+    "M-contained"
+   ]
+  },
+  "704": {
+   "cases": [
+    "M-merge-base-second-2",
+    "M-merge-base-second-128"
+   ]
+  },
+  "708": {
+   "cases": [
+    "H-merge-bases-empty-merge",
+    "M-no-common-ancestor",
+    "M-merge-base-third-1"
+   ]
+  },
+  "717": {
+   "cases": [
+    "L-ere-everything",
+    "M-secret-both-changed",
+    "M-secret-both-same-change"
+   ]
+  },
+  "721": {
+   "cases": [
+    "M-secret-untracked-in-the-way",
+    "M-collision-file",
+    "M-collision-file-ignored"
+   ]
+  },
+  "732": {
+   "cases": [
+    "L-merge-head-garbage",
+    "L-merge-head-empty",
+    "M-identity-missing"
+   ]
+  },
+  "733": {
+   "cases": [
+    "G-merge-head-moves-before-merge",
+    "N-merge-cannot-start",
+    "N-merge-timeout-before"
+   ]
+  },
+  "736": {
+   "cases": [
+    "N-merge-timeout-after",
+    "N-merge-timeout-after-conflict"
+   ]
+  },
+  "738": {
+   "cases": [
+    "N-merge-fails-after-1",
+    "N-merge-fails-after-2",
+    "N-merge-fails-after-128"
+   ]
+  },
+  "743": {
+   "cases": [
+    "H-listing-no-final-nul-merge",
+    "M-secret-renamed-to-secret",
+    "M-secret-theirs-renames-to-secret"
+   ]
+  },
+  "763": {
+   "cases": [
+    "H-merge-bases-twice-merge",
+    "M-conflict",
+    "M-diff-changed"
+   ]
+  },
+  "769": {
+   "indirect": "終了 3 の停止を、途中のまま投げ直す行。行の番号は、元の所のまま残る",
+   "cases": [
+    "M-conflict",
+    "M-diff-changed",
+    "M-multiple-merge-bases"
+   ]
+  },
+  "771": {
+   "indirect": "中断した後に、元の停止を投げ直す行。行の番号は、元の所のまま残る",
+   "cases": [
+    "M-secret-index-changed",
+    "N-merge-code-without-conflict",
+    "N-precheck-again-refused"
+   ]
+  },
+  "774": {
+   "cases": [
+    "H-listing-few-fields-merge",
+    "N-after-ls-files-not-utf8",
+    "N-verify-parents-not-utf8"
+   ]
+  },
+  "785": {
+   "cases": [
+    "O-result-binary",
+    "O-result-binary-surrogate",
+    "O-kind-gitlink"
+   ]
+  },
+  "788": {
+   "cases": [
+    "O-ere-f-is-secret",
+    "O-problem-secret"
+   ]
+  },
+  "800": {
+   "cases": [
+    "O-problem-dotdot",
+    "O-problem-slash-end",
+    "O-problem-folder"
+   ]
+  },
+  "802": {
+   "cases": [
+    "O-unsolved-101",
+    "O-marker-untouched",
+    "O-marker-start"
+   ]
+  },
+  "804": {
+   "cases": [
+    "B-precheck-subdirectory-stage-resolved",
+    "O-subdirectory",
+    "O-result-index-other"
+   ]
+  },
+  "807": {
+   "cases": [
+    "H-status-untracked-only-stage-resolved",
+    "O-problem-empty-name",
+    "O-problem-outside"
+   ]
+  },
+  "814": {
+   "cases": [
+    "H-listing-last-stage-wide-stage-resolved",
+    "O-add-does-nothing",
+    "B-sigchld-stage-add-first-fails"
    ]
   },
   "839": {
@@ -321,7 +655,10 @@
    "BrokenPipeError": [
     "H-emit-fails-twice-check",
     "H-emit-fails-twice-exclude",
-    "H-emit-fails-twice-worktree"
+    "H-emit-fails-twice-worktree",
+    "H-emit-fails-twice-merge",
+    "H-emit-fails-twice-stage-resolved",
+    "H-emit-fails-twice-commit"
    ],
    "IndexError": [
     "H-diff-tree-few-fields"
@@ -329,26 +666,43 @@
    "KeyboardInterrupt": [
     "I-sigint-check-run-before-1",
     "I-sigint-check-run-after-1",
-    "I-sigint-check-run-before-3"
+    "I-sigint-check-run-before-3",
+    "I-sigint-in-merge-before",
+    "I-sigint-in-merge-after",
+    "I-sigint-in-merge-after-conflict"
    ],
    "OSError": [
     "H-emit-fails-check",
     "H-emit-fails-after-refusal-check",
-    "H-print-fails-check"
+    "H-print-fails-check",
+    "H-emit-fails-merge",
+    "H-emit-fails-stage-resolved",
+    "H-emit-fails-commit"
    ],
    "RecursionError": [
     "D-json-deep-list",
-    "D-json-deep-object"
+    "D-json-deep-object",
+    "L-origin-stub-deep"
    ],
    "UnicodeDecodeError": [
     "H-rev-parse-not-utf8",
     "H-rev-list-not-utf8",
-    "H-merge-base-not-utf8"
+    "H-merge-base-not-utf8",
+    "H-symbolic-ref-not-utf8-merge",
+    "H-listing-not-utf8-stage-resolved",
+    "H-listing-not-utf8-commit"
+   ],
+   "UnicodeEncodeError": [
+    "O-problem-surrogate",
+    "P-problem-surrogate"
    ],
    "ValueError": [
     "D-json-big-integer",
     "D-json-big-integer-over",
-    "H-ls-tree-few-fields"
+    "H-ls-tree-few-fields",
+    "H-listing-few-fields-stage-resolved",
+    "H-listing-few-fields-commit",
+    "L-origin-stub-big-number"
    ]
   },
   "secret-profiles.py": {

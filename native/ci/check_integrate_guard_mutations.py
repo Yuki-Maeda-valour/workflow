@@ -8,7 +8,8 @@
 
 使い方(リポジトリ直下。必要な環境は `check_integrate_guard.py` と同じ。ほかに cargo 1.99.1):
   python3 -B native/ci/check_integrate_guard_mutations.py --fixture <今回ビルドした integrate_guard_contract の絶対パス>
-    [--only <名前の先頭,…>] [--check]
+    [--only <名前の先頭,…>] [--shard <i>/<n>] [--check]
+`--shard 1/3` は、3 組に分けた 1 組目だけを流す。組ごとに別のコピーと出力先を使うので、同時に流せる。全部の組が、不合格の無い終了 2 なら合格。
 `--check` は、ビルドせずに、一覧の過不足と、字面がちょうど 1 か所にあることだけを確かめる。
 """
 import argparse
@@ -36,6 +37,21 @@ REQUIRED = {'nofollow-file', 'nofollow-folder', 'nonblock-file', 'entry-before',
             'order-eres', 'order-fields', 'zone', 'sigchld-lost', 'sigchld-reset', 'env-git-no-lazy-fetch', 'env-git-terminal-prompt',
             'env-git-literal-pathspecs', 'secret-depth-less', 'secret-depth-more', 'secret-depth-quoted',
             'secret-depth-block', 'secret-depth-escaped', 'secret-depth-escaped-more', 'secret-depth-pending'}
+# リポジトリを変える 3 コマンド(R4M-2)の、必ず入れる種類。
+REQUIRED |= {
+    # 中断の範囲と、終わり方の置き換え。
+    'scope-first-look', 'scope-none', 'line-769', 'line-771', 'line-774', 'abort-on-timeout', 'abort-failure', 'abort-look', 'sigint-in-merge', 'sigint-after-merge', 'sigint-in-abort',
+    'line-732', 'line-733', 'untouched-timeout', 'untouched-head', 'untouched-branch', 'untouched-tracked',
+    # 取り込みの後と、commit の前後の照合。
+    'precheck-again', 'line-743', 'secret-stages', 'secret-ours', 'secret-theirs', 'secret-listed', 'index-digest-mode', 'index-digest-skip', 'index-sha256', 'line-638', 'line-804', 'marker-open', 'marker-middle', 'marker-close',
+    'verify-head', 'verify-branch', 'verify-parents', 'verify-parents-order', 'verify-parents-more', 'verify-tree',
+    # 名前のぶつかり・origin の 4 つの条件・答えの桁と深さの上限。
+    'collision-any', 'collision-changed', 'collision-ours', 'collision-link', 'collision-unreadable', 'collision-parent', 'origin-origin', 'origin-same', 'origin-vcs', 'origin-repo', 'emit-digits', 'emit-depth', 'read-depth',
+    'emit-depth-refused',
+    # git へ渡す引数の要素ごとと、通信の上限。
+    'merge-flag-rerere-enabled', 'merge-flag-merge-conflictstyle', 'merge-flag-maintenance-auto', 'merge-flag-gc-auto', 'fs-flag-core-filemode', 'fs-flag-core-symlinks', 'add-flags', 'merge-arg-no-ff', 'merge-arg-no-commit',
+    'merge-arg-no-squash', 'merge-arg-no-autostash', 'merge-arg-no-verify-signatures', 'merge-arg-message', 'fetch-arg-no-tags', 'fetch-arg-no-recurse-submodules', 'fetch-arg-no-write-fetch-head', 'fetch-arg-refspec',
+    'commit-arg-cleanup', 'commit-arg-no-edit', 'net-limit', 'net-limit-merge', 'origin-limit'}
 
 
 def mutate(text, item):
@@ -107,10 +123,19 @@ def run_one(item, copy, target, jobs):
     return killed[0]
 
 
+def shard(items, text):
+    """`<i>/<n>` の組の変異。全部の組を合わせると、重なりも漏れも無い。"""
+    number, total = (int(part) for part in text.split('/'))
+    if not 1 <= number <= total:
+        raise ValueError(f'--shard は 1/<n> から <n>/<n> まで: {text}')
+    return items[number - 1::total]
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser()
     parser.add_argument('--fixture')
     parser.add_argument('--only')
+    parser.add_argument('--shard')
     parser.add_argument('--check', action='store_true')
     parser.add_argument('--jobs', type=int, default=min(4, os.cpu_count() or 1))
     args = parser.parse_args(argv)
@@ -121,6 +146,8 @@ def main(argv=None):
     fixture = checker.fixture_path(args.fixture or '')
     if args.only:
         items = [item for item in items if item['name'].startswith(tuple(args.only.split(',')))]
+    if args.shard:
+        items = shard(items, args.shard)
     if not items:
         raise AssertionError('流す変異が無い')
     started = time.monotonic()
@@ -140,9 +167,9 @@ def main(argv=None):
         shutil.rmtree(base, ignore_errors=True)
     for problem in problems:
         print(f'{PREFIX}: 不合格: {problem}', file=sys.stderr)
-    result = '不合格' if problems else '部分実行(合格に数えない)' if args.only else '合格'
+    result = '不合格' if problems else '部分実行(合格に数えない)' if args.only or args.shard else '合格'
     print(f'{PREFIX}: {result}: {len(items)} 件・生き残りか数えない物 {len(problems)} 件・{time.monotonic() - started:.0f} 秒')
-    return 1 if problems else 2 if args.only else 0
+    return 1 if problems else 2 if args.only or args.shard else 0
 
 
 if __name__ == '__main__':

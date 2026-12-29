@@ -77,6 +77,73 @@ def graph(w, commits, checkout='merged', algorithm=None):
     return oids
 
 
+def ancestors(commits, name):
+    """`name` と、その祖先だけの並び。"""
+    parents, wanted = {item[0]: item[2] for item in commits}, set()
+    pending = [name]
+    while pending:
+        item = pending.pop()
+        if item not in wanted:
+            wanted.add(item)
+            pending += parents[item]
+    return [item for item in commits if item[0] in wanted]
+
+
+def merging(w, commits, base='main', known='base', algorithm=None):
+    """`merge` の前の形: 作業のリポジトリは `work` までだけを持ち、手元の裸の origin の `base` が `theirs` を指す。
+
+    取り込み先の参照は、前に取ったときの `known` を指している(None なら無い)。
+    """
+    more = [f'--object-format={algorithm}'] if algorithm else []
+    origin = w.root / 'origin.git'
+    remove(origin)
+    w.home.mkdir(exist_ok=True)
+    w.git('init', '-q', '--bare', '-b', 'main', '--template=', *more, str(origin), cwd=w.root)
+    data, marks = stream(commits)
+    w.git('fast-import', '--quiet', '--force', f'--export-marks={w.slot.base / "marks"}', input=data, cwd=origin)
+    numbers = dict(line.split() for line in (w.slot.base / 'marks').read_text().split('\n')[:-1])
+    oids = {name: numbers[f':{index}'] for name, index in marks.items()}
+    w.git('update-ref', os.fsencode(f'refs/heads/{base}'), oids['theirs'], cwd=origin)
+    own = graph(w, ancestors(commits, 'work'), checkout='work', algorithm=algorithm)
+    assert all(oids[name] == value for name, value in own.items())
+    w.write('oids.json', json.dumps(oids))
+    if known is not None:
+        w.git('update-ref', os.fsencode(f'refs/remotes/origin/{base}'), oids[known])
+    with open(w.repo / '.git/config', 'a', encoding='utf-8') as config:
+        config.write(f'[remote "origin"]\n\turl = {origin}\n\tfetch = +refs/heads/*:refs/remotes/origin/*\n')
+    return oids
+
+
+def forked(work, theirs, base=None):
+    """基準・作業・取り込み先の 3 つの commit。どれも、親からの違いで書く。"""
+    start = edited(BASE, base or {})
+    return [('base', None, [], start), ('work', None, ['base'], edited(start, work)), ('theirs', None, ['base'], edited(start, theirs))]
+
+
+def crossed(work=None, theirs=None, one=None, two=None, base=None):
+    """共通の祖先が 2 つの形。"""
+    start = edited(BASE, base or {})
+    first, second = {'one.txt': '1\n', **(one or {})}, {'two.txt': '2\n', **(two or {})}
+    both = edited(edited(start, first), {**second, **{name: None for name, value in first.items() if value is None and name not in second}})
+    return [('base', None, [], start), ('one', None, ['base'], edited(start, first)), ('two', None, ['base'], edited(start, second)),
+            ('work', None, ['one', 'two'], edited(both, {'work.txt': 'work\n', **(work or {})})), ('theirs', None, ['two', 'one'], edited(both, {'their.txt': 'their\n', **(theirs or {})}))]
+
+
+CONFLICT = ({'f.txt': text({10: 'mine'}), 'work.txt': 'work\n'}, {'f.txt': text({10: 'theirs'}), 'their.txt': 'their\n'})
+NEAR = ({'f.txt': text({15: 'mine 15'})}, {'f.txt': text({17: 'theirs 17'})})
+
+
+def stop_for_review(w):
+    """旧版の `merge` を流し、レビューが要る形で止まった結果を `merge.json` に置く。"""
+    w.write('merge.json', w.prepared(w.merge(), 3))
+
+
+def solve(w):
+    """衝突を解いて、ステージする。"""
+    w.write('repo/f.txt', text({10: 'solved'}))
+    w.git('add', 'f.txt')
+
+
 def triple(work=WORK, theirs=THEIRS, merged=MERGED, base=BASE, parents=('work', 'theirs')):
     """基準・作業・取り込み先・取り込みの後の 4 つの commit。"""
     return [('base', None, [], base), ('work', None, ['base'], edited(base, work)), ('theirs', None, ['base'], edited(base, theirs)),
@@ -92,7 +159,10 @@ def build_sha256(w):
 
 
 def templates():
-    return {'merged': (None, build_merged), 'sha256': (None, build_sha256)}
+    return {'merged': (None, build_merged), 'sha256': (None, build_sha256),
+            'merge': (None, lambda w: merging(w, forked(WORK, THEIRS))), 'merge-sha256': (None, lambda w: merging(w, forked(WORK, THEIRS), algorithm='sha256')),
+            'conflict': (None, lambda w: merging(w, forked(*CONFLICT))), 'near': (None, lambda w: merging(w, forked(*NEAR))), 'crossed': (None, lambda w: merging(w, crossed())),
+            'stopped': ('conflict', stop_for_review), 'solved': ('stopped', solve), 'stopped-near': ('near', stop_for_review), 'stopped-crossed': ('crossed', stop_for_review)}
 
 
 def previous(w, globs=(), eres=(), **changes):

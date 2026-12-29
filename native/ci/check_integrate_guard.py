@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""R4M-1(#605)の比較器。旧版 `integrate-guard.py`・`secret-profiles.py` と、検査専用の入口 `integrate_guard_contract` を比べる。
+"""R4M(R4M-1 #605・R4M-2 #606)の比較器。旧版 `integrate-guard.py`・`secret-profiles.py` と、検査専用の入口 `integrate_guard_contract` を比べる。
 
 使い方(リポジトリ直下。本家の CPython 3.10.11・PyYAML 6.0.3・root 以外・git・GNU の grep・bash 4.0 以上・C コンパイラ cc が要る):
   python3 -B native/ci/check_integrate_guard.py --fixture <integrate_guard_contract の絶対パス>
@@ -14,6 +14,7 @@ Mac の CI は、OS で変わりうる件と各群の代表の一覧(`mac_cases.
 控えの作り直し(人が差を読んでから commit する): --write-expected(旧版の固定の期待。`--fixture` は要らない)
 
 場面は `integrate_guard_fixtures/guard_cases.py`(群 F は `guard_f_cases.py`、群 K は `guard_edges.py`、まとめて流す引数は `guard_args_cases.py`)にある。
+リポジトリを変える 3 コマンド(`merge`・`stage-resolved`・`commit`)の場面は `guard_merge_cases.py`・`guard_resolve_cases.py`・`guard_stop_cases.py` にある。
 """
 import argparse
 import collections
@@ -41,7 +42,7 @@ import guard_edges  # noqa: E402
 import guard_harness as harness  # noqa: E402
 import guard_repos  # noqa: E402
 
-GROUPS = tuple('ABCDEFGHIJ')              # 場面の群。深い入れ子の境目の群 K は `guard_edges.py`
+GROUPS = tuple('ABCDEFGHIJLMNOP')              # 場面の群。深い入れ子の境目の群 K は `guard_edges.py`
 EXPECTED = FIXTURES / 'expected.json'      # 旧版の固定の期待
 LINES = FIXTURES / 'lines.json'            # 止まる行ごとの場面か、到達できない理由
 TRACEBACKS = FIXTURES / 'tracebacks.json'  # 呼出履歴を出してよい件と、その関数
@@ -53,7 +54,7 @@ STDLIB = HERE / 'r4h_fixtures/stdlib.json'
 INNER_TIMEOUT = 40 * 60
 LIMIT_ENV = 'R4M_COMPARISON_TIMEOUT'
 SCRIPTS = {harness.LEGACY: harness.LEGACY_SHA256, harness.SECRET: harness.SECRET_SHA256}
-SIGCHLD_COMMANDS = ('check', 'exclude', 'worktree')
+SIGCHLD_COMMANDS = ('check', 'exclude', 'worktree', 'merge', 'stage-resolved', 'commit')
 
 
 def load(path):
@@ -145,12 +146,10 @@ def check_accepted(cases, expected):
 
 
 def raise_lines(path):
-    """旧版の、止まる行の番号。`integrate-guard.py` は R4M-1 が移す分だけ。"""
+    """旧版の、止まる行の番号。`integrate-guard.py` は、外部コマンドの起動(88 行)から後の全部。"""
     lines = path.read_text(encoding='utf-8').split('\n')
     if path == harness.LEGACY:
-        moved = [*range(88, 118), *range(121, 339), *range(344, 478), *range(496, 498), *range(828, 917), *range(920, 994)]
-        # 117 行(`tool`)は R4M-2 の origin の確かめだけが使う。
-        return [number for number in moved if re.search(r'\bfail\(|\braise (?!SystemExit)\w|\braise$|\bparser\.error\(', lines[number - 1]) and not lines[number - 1].startswith('def ')]
+        return [number for number in range(88, len(lines) + 1) if re.search(r'\bfail\(|\braise (?!SystemExit)\w|\braise$|\bparser\.error\(', lines[number - 1]) and not lines[number - 1].startswith('def ')]
     return [number for number, line in enumerate(lines, 1) if re.search(r'\braise (?!SystemExit)\w|\breturn 2\b', line)]
 
 
@@ -210,7 +209,7 @@ def check_counts(cases, items, machine):
 
 
 def check_mac_cases(cases, items):
-    """Mac の一覧: 無い名前を含まず、全部の群と、SIGCHLD を無視した 3 コマンド(成功と子の失敗)を含む。"""
+    """Mac の一覧: 無い名前を含まず、全部の群と、SIGCHLD を無視した 6 コマンドを含む。"""
     names = load(MAC_CASES)
     known = {case.name: case for case in cases}
     outside = [name for name in names if name not in known and name not in {item[0] for item in items + guard_edges.cases()} or name in known and known[name].linux_only]
@@ -461,7 +460,8 @@ def write_expected(cases, jobs, names, groups, deadline):
     failed = {name for name, _ in outcome.failures}
     kept = {**load(EXPECTED), **{name: value for name, value in record.items() if name not in failed}}
     rows = [json.dumps(case.name, ensure_ascii=False) + ': ' + json.dumps(kept[case.name], ensure_ascii=False, sort_keys=True) for case in cases if case.name in kept]
-    EXPECTED.write_text('{\n' + ',\n'.join(sorted(rows)) + '\n}\n', encoding='utf-8')
+    data = ('{\n' + ',\n'.join(sorted(rows)) + '\n}\n').encode()  # 書く前に符号にする。書けない文字で、今の一覧を失わない
+    EXPECTED.write_bytes(data)
     print(f'R4M: 固定の期待を書いた: {len(record) - len(failed & set(record))} 件・旧版どうしの不一致 {len(failed)} 件・未実施 {len(outcome.not_run)} 件(合格の判定はしない)')
     return 1 if failed or outcome.not_run else 2
 

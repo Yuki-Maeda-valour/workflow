@@ -5,7 +5,7 @@ use super::files::{branch_ref, content_mismatches, read_json_file, str_list};
 use super::readers::{merge_head, nul_list, rev_parse, status_entries, stripped};
 use super::secrets::excluded_paths;
 use super::{
-    Cps, Guard, Result, Stop, as_text, check_branch, check_eres, check_oids, fail, holds, text_of,
+    Cps, Guard, Result, Stop, as_text, check_eres, check_name, check_oids, fail, holds, text_of,
     texts,
 };
 use crate::commands::environment_guard::error::PyException;
@@ -55,7 +55,7 @@ fn allowed_paths(args: &Args) -> Result<HashSet<Cps>> {
 
 pub fn run(guard: &mut Guard<'_>, args: &Args) -> Result<i64> {
     let [head] = check_oids(args, ["head"])?;
-    let branch = check_branch(args)?;
+    let branch = check_name(args, "branch")?;
     let patterns = check_eres(args)?;
     guard.set("head", text_of(&head));
     guard.set("exclude_ere", texts(patterns.clone()));

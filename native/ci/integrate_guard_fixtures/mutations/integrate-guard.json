@@ -114,8 +114,8 @@
    "file": "native/crates/cli/src/commands/integrate_guard/mod.rs",
    "edits": [
     {
-     "old": ".filter(|name| valid_ref_name(name))",
-     "new": ".filter(|name| valid_ref_name(name) || true)"
+     "old": ".filter(|value| valid_ref_name(value))",
+     "new": ".filter(|value| valid_ref_name(value) || true)"
     }
    ],
    "cases": [
@@ -161,8 +161,8 @@
    "file": "native/crates/cli/src/commands/integrate_guard/readers.rs",
    "edits": [
     {
-     "old": "if rev_parse(guard, &format!(\"{oid}^{{commit}}\"))?.as_deref() != Some(oid) {",
-     "new": "if rev_parse(guard, &format!(\"{oid}^{{commit}}\"))?.as_deref() != Some(oid) && false {"
+     "old": "if rev_parse(guard, format!(\"{oid}^{{commit}}\"))?.as_deref() != Some(oid) {",
+     "new": "if rev_parse(guard, format!(\"{oid}^{{commit}}\"))?.as_deref() != Some(oid) && false {"
     }
    ],
    "cases": [
@@ -270,8 +270,8 @@
    "file": "native/crates/cli/src/commands/integrate_guard/secrets.rs",
    "edits": [
     {
-     "old": "[line] if !line.is_empty() => Some(line.to_vec()),",
-     "new": "[line, ..] if !line.is_empty() => Some(line.to_vec()),"
+     "old": "[line] if !line.is_empty() => Some(line.clone()),",
+     "new": "[line, ..] if !line.is_empty() => Some(line.clone()),"
     }
    ],
    "cases": [
@@ -285,8 +285,8 @@
    "file": "native/crates/cli/src/commands/integrate_guard/secrets.rs",
    "edits": [
     {
-     "old": "[line] if !line.is_empty() => Some(line.to_vec()),",
-     "new": "[line] => Some(line.to_vec()),"
+     "old": "[line] if !line.is_empty() => Some(line.clone()),",
+     "new": "[line] => Some(line.clone()),"
     }
    ],
    "cases": [
@@ -1414,11 +1414,2011 @@
     "H-diff-tree-few-fields"
    ],
    "about": "予期しない失敗の型を 1 つ落とす"
+  },
+  {
+   "name": "line-117",
+   "file": "native/crates/cli/src/commands/integrate_guard/child.rs",
+   "edits": [
+    {
+     "old": "if done.returncode != 0 {\n        return Err(fail(\"ローカル照合が失敗した\"));",
+     "new": "if done.returncode != 0 && false {\n        return Err(fail(\"ローカル照合が失敗した\"));"
+    }
+   ],
+   "cases": [
+    "L-origin-stub-fails-with-answer"
+   ],
+   "about": "origin の確かめの子の失敗を見ない",
+   "line": 117
+  },
+  {
+   "name": "line-154",
+   "file": "native/crates/cli/src/commands/integrate_guard/merge.rs",
+   "edits": [
+    {
+     "old": "let base_name = check_name(args, \"base\")?;",
+     "new": "let base_name = check_name(args, \"base\").or_else(|_| args.pattern_text(\"base\"))?;"
+    }
+   ],
+   "cases": [
+    "L-base-dots",
+    "L-base-space"
+   ],
+   "about": "取り込み先の名前の形を見ない",
+   "line": 154
+  },
+  {
+   "name": "line-180",
+   "file": "native/crates/cli/src/commands/integrate_guard/secrets.rs",
+   "edits": [
+    {
+     "old": "if unique.iter().any(|path| path.contains(&0)) {",
+     "new": "if unique.iter().any(|path| path.contains(&0)) && false {"
+    }
+   ],
+   "cases": [
+    "O-problem-nul",
+    "P-problem-nul"
+   ],
+   "about": "除外判定の名前の NUL を見ない",
+   "line": 180
+  },
+  {
+   "name": "line-483",
+   "file": "native/crates/cli/src/commands/integrate_guard/state.rs",
+   "edits": [
+    {
+     "old": "if !bad.is_empty() {\n        let message = \"作業ツリーの中身",
+     "new": "if !bad.is_empty() && false {\n        let message = \"作業ツリーの中身"
+    }
+   ],
+   "cases": [
+    "L-content-crlf-attribute",
+    "L-content-ident"
+   ],
+   "about": "作業ツリーの中身の違いを通す",
+   "line": 483
+  },
+  {
+   "name": "line-491",
+   "file": "native/crates/cli/src/commands/integrate_guard/state.rs",
+   "edits": [
+    {
+     "old": "if code != 0 || lit(&stripped(&out)?) != branch_ref(branch) {",
+     "new": "if code != 0 {"
+    }
+   ],
+   "cases": [
+    "L-head-other-branch"
+   ],
+   "about": "今のブランチを照らさない",
+   "line": 491
+  },
+  {
+   "name": "line-493",
+   "file": "native/crates/cli/src/commands/integrate_guard/state.rs",
+   "edits": [
+    {
+     "old": "if !is_at(guard, &fs_bytes(&branch_ref(branch))?, reviewed)?\n        || !is_at(guard, b\"HEAD\", reviewed)?\n    {",
+     "new": "if false && !is_at(guard, &fs_bytes(&branch_ref(branch))?, reviewed)? {"
+    }
+   ],
+   "cases": [
+    "L-head-moved",
+    "L-reviewed-is-older"
+   ],
+   "about": "ブランチの番号を照らさない",
+   "line": 493
+  },
+  {
+   "name": "line-508",
+   "file": "native/crates/cli/src/commands/integrate_guard/origin.rs",
+   "edits": [
+    {
+     "old": "\"JSONDecodeError\" | \"TypeError\"",
+     "new": "\"TypeError\""
+    }
+   ],
+   "cases": [
+    "L-origin-stub-nothing",
+    "L-origin-stub-not-json"
+   ],
+   "about": "origin の判定を読めない失敗を、決まった文にしない",
+   "line": 508
+  },
+  {
+   "name": "line-511",
+   "file": "native/crates/cli/src/commands/integrate_guard/origin.rs",
+   "edits": [
+    {
+     "old": "if !data.as_dict().is_some_and(|data| is_trusted(data, repo)) {",
+     "new": "if !data.as_dict().is_some_and(|data| is_trusted(data, repo)) && false {"
+    }
+   ],
+   "cases": [
+    "L-repo-other",
+    "L-origin-stub-list"
+   ],
+   "about": "origin の判定の答えを見ない",
+   "line": 511
+  },
+  {
+   "name": "origin-origin",
+   "file": "native/crates/cli/src/commands/integrate_guard/origin.rs",
+   "edits": [
+    {
+     "old": "is(\"origin\", true)",
+     "new": "true"
+    }
+   ],
+   "cases": [
+    "L-origin-origin-0"
+   ],
+   "about": "origin の判定の origin を見ない"
+  },
+  {
+   "name": "origin-same",
+   "file": "native/crates/cli/src/commands/integrate_guard/origin.rs",
+   "edits": [
+    {
+     "old": "is(\"same\", true)",
+     "new": "true"
+    }
+   ],
+   "cases": [
+    "L-origin-same-0"
+   ],
+   "about": "origin の判定の same を見ない"
+  },
+  {
+   "name": "origin-vcs",
+   "file": "native/crates/cli/src/commands/integrate_guard/origin.rs",
+   "edits": [
+    {
+     "old": "is(\"vcs\", false)",
+     "new": "true"
+    }
+   ],
+   "cases": [
+    "L-origin-vcs-0"
+   ],
+   "about": "origin の判定の vcs を見ない"
+  },
+  {
+   "name": "origin-repo",
+   "file": "native/crates/cli/src/commands/integrate_guard/origin.rs",
+   "edits": [
+    {
+     "old": "holds(data, \"repo\", repo)",
+     "new": "true"
+    }
+   ],
+   "cases": [
+    "L-origin-repo-0",
+    "L-repo-other"
+   ],
+   "about": "origin の判定の repo を見ない"
+  },
+  {
+   "name": "origin-exact",
+   "file": "native/crates/cli/src/commands/integrate_guard/origin.rs",
+   "edits": [
+    {
+     "old": "Some(PyValue::Bool(found)) if *found == wanted)",
+     "new": "Some(found) if !matches!(found, PyValue::Bool(other) if *other != wanted))"
+    }
+   ],
+   "cases": [
+    "L-origin-same-1",
+    "L-origin-vcs-1"
+   ],
+   "about": "真偽でない答えを通す"
+  },
+  {
+   "name": "line-547",
+   "file": "native/crates/cli/src/commands/integrate_guard/resolve.rs",
+   "edits": [
+    {
+     "old": "if !holds(&result, \"base_sha\", base)\n        || !holds(&result, \"reviewed_sha\", reviewed)\n        || !holds(&result, \"result\", \"needs-review\")\n    {",
+     "new": "if false && !holds(&result, \"base_sha\", base) && !holds(&result, \"reviewed_sha\", reviewed) {"
+    }
+   ],
+   "cases": [
+    "O-result-base-sha-other",
+    "P-result-result-merged"
+   ],
+   "about": "merge の結果のファイルを照らさない",
+   "line": 547
+  },
+  {
+   "name": "result-base",
+   "file": "native/crates/cli/src/commands/integrate_guard/resolve.rs",
+   "edits": [
+    {
+     "old": "!holds(&result, \"base_sha\", base)\n        || ",
+     "new": ""
+    }
+   ],
+   "cases": [
+    "O-result-base-sha-other"
+   ],
+   "about": "結果のファイルの取り込み先の番号を照らさない"
+  },
+  {
+   "name": "result-reviewed",
+   "file": "native/crates/cli/src/commands/integrate_guard/resolve.rs",
+   "edits": [
+    {
+     "old": "        || !holds(&result, \"reviewed_sha\", reviewed)\n",
+     "new": ""
+    }
+   ],
+   "cases": [
+    "O-result-reviewed-sha-other"
+   ],
+   "about": "結果のファイルのレビュー済みの番号を照らさない"
+  },
+  {
+   "name": "result-kind",
+   "file": "native/crates/cli/src/commands/integrate_guard/resolve.rs",
+   "edits": [
+    {
+     "old": "        || !holds(&result, \"result\", \"needs-review\")\n",
+     "new": ""
+    }
+   ],
+   "cases": [
+    "O-result-result-merged"
+   ],
+   "about": "結果のファイルの種類を照らさない"
+  },
+  {
+   "name": "line-551",
+   "file": "native/crates/cli/src/commands/integrate_guard/resolve.rs",
+   "edits": [
+    {
+     "old": ".and_then(as_text) else {",
+     "new": ".and_then(as_text).or(Some(&[])) else {"
+    }
+   ],
+   "cases": [
+    "O-result-index-missing"
+   ],
+   "about": "index_sha256 が無い結果を通す",
+   "line": 551
+  },
+  {
+   "name": "line-554",
+   "file": "native/crates/cli/src/commands/integrate_guard/resolve.rs",
+   "edits": [
+    {
+     "old": "if eres.iter().any(|value| !patterns.contains(value)) {",
+     "new": "if eres.iter().any(|value| !patterns.contains(value)) && false {"
+    }
+   ],
+   "cases": [
+    "O-ere-other",
+    "P-ere-other"
+   ],
+   "about": "機密の指定を落とした起動を通す",
+   "line": 554
+  },
+  {
+   "name": "line-568",
+   "file": "native/crates/cli/src/commands/integrate_guard/resolve.rs",
+   "edits": [
+    {
+     "old": "if merge_head(guard)?.as_ref() != Some(&base) {",
+     "new": "if merge_head(guard)?.is_none() {"
+    }
+   ],
+   "cases": [
+    "O-merge-head-other",
+    "P-merge-head-other"
+   ],
+   "about": "取り込み中の commit を照らさない",
+   "line": 568
+  },
+  {
+   "name": "line-574",
+   "file": "native/crates/cli/src/commands/integrate_guard/resolve.rs",
+   "edits": [
+    {
+     "old": "    refuse_binary(prepared)?;\n",
+     "new": ""
+    }
+   ],
+   "cases": [
+    "P-result-binary"
+   ],
+   "about": "commit で、印の無い衝突を通す",
+   "line": 574
+  },
+  {
+   "name": "line-577",
+   "file": "native/crates/cli/src/commands/integrate_guard/resolve.rs",
+   "edits": [
+    {
+     "old": "if !bad.is_empty() {\n        return refuse(NOT_REGULAR, bad);",
+     "new": "if !bad.is_empty() && false {\n        return refuse(NOT_REGULAR, bad);"
+    }
+   ],
+   "cases": [
+    "P-kind-link",
+    "P-kind-folder"
+   ],
+   "about": "commit で、通常ファイルでない物を通す",
+   "line": 577
+  },
+  {
+   "name": "line-590",
+   "file": "native/crates/cli/src/commands/integrate_guard/merge.rs",
+   "edits": [
+    {
+     "old": "if code != 0 {\n        return Err(fail(LEFT_BEHIND));",
+     "new": "if code != 0 && false {\n        return Err(fail(LEFT_BEHIND));"
+    }
+   ],
+   "cases": [
+    "N-abort-fails-1",
+    "N-abort-timeout-before"
+   ],
+   "about": "中断の失敗を見ない",
+   "line": 590
+  },
+  {
+   "name": "line-628",
+   "file": "native/crates/cli/src/commands/integrate_guard/resolve.rs",
+   "edits": [
+    {
+     "old": "if !bad.is_empty() {\n        return Err(unknown_secret(bad).into());",
+     "new": "if !bad.is_empty() && false {\n        return Err(unknown_secret(bad).into());"
+    }
+   ],
+   "cases": [
+    "N-secret-at-commit"
+   ],
+   "about": "commit の前の機密の照合を飛ばす",
+   "line": 628
+  },
+  {
+   "name": "line-632",
+   "file": "native/crates/cli/src/commands/integrate_guard/resolve.rs",
+   "edits": [
+    {
+     "old": "if !secret.is_empty() {\n        let message = \"衝突したパスが機密の除外に当たる(中身は読まない)\";",
+     "new": "if !secret.is_empty() && false {\n        let message = \"衝突したパスが機密の除外に当たる(中身は読まない)\";"
+    }
+   ],
+   "cases": [
+    "P-problem-secret"
+   ],
+   "about": "commit で、機密のパスの衝突を通す",
+   "line": 632
+  },
+  {
+   "name": "line-634",
+   "file": "native/crates/cli/src/commands/integrate_guard/resolve.rs",
+   "edits": [
+    {
+     "old": "    refuse_unmerged(guard)?;\n    if !tracked_clean",
+     "new": "    if !tracked_clean"
+    }
+   ],
+   "cases": [
+    "P-unsolved"
+   ],
+   "about": "commit で、衝突の項目の残りを見ない",
+   "line": 634
+  },
+  {
+   "name": "line-636",
+   "file": "native/crates/cli/src/commands/integrate_guard/resolve.rs",
+   "edits": [
+    {
+     "old": "if !tracked_clean(guard, true)? {",
+     "new": "if !tracked_clean(guard, true)? && false {"
+    }
+   ],
+   "cases": [
+    "P-unstaged"
+   ],
+   "about": "ステージしていない変更を見ない",
+   "line": 636
+  },
+  {
+   "name": "line-638",
+   "file": "native/crates/cli/src/commands/integrate_guard/resolve.rs",
+   "edits": [
+    {
+     "old": "    refuse_changed_index(guard, prepared)?;\n",
+     "new": ""
+    }
+   ],
+   "cases": [
+    "P-outside-index",
+    "P-result-index-other"
+   ],
+   "about": "commit で、衝突の外の index を照らさない",
+   "line": 638
+  },
+  {
+   "name": "line-641",
+   "file": "native/crates/cli/src/commands/integrate_guard/resolve.rs",
+   "edits": [
+    {
+     "old": "let marked = marker_paths(guard, problem)?;\n    if !marked.is_empty() {",
+     "new": "let marked = marker_paths(guard, problem)?;\n    if !marked.is_empty() && false {"
+    }
+   ],
+   "cases": [
+    "P-marker-start",
+    "P-marker-end"
+   ],
+   "about": "commit で、衝突の印を見ない",
+   "line": 641
+  },
+  {
+   "name": "line-651",
+   "file": "native/crates/cli/src/commands/integrate_guard/resolve.rs",
+   "edits": [
+    {
+     "old": "Err(fail(\"取り込みの commit の親か tree が想定と違う\"))",
+     "new": "Ok(tree)"
+    }
+   ],
+   "cases": [
+    "N-verify-one-parent",
+    "P-verify-other-tree"
+   ],
+   "about": "commit の後の確かめの失敗を通す",
+   "line": 651
+  },
+  {
+   "name": "verify-head",
+   "file": "native/crates/cli/src/commands/integrate_guard/resolve.rs",
+   "edits": [
+    {
+     "old": "let head = rev_parse(guard, \"HEAD\")?;",
+     "new": "let head = rev_parse(guard, \"HEAD\")?.or(Some(String::new()));"
+    }
+   ],
+   "cases": [
+    "N-verify-head-fails"
+   ],
+   "about": "commit の後の番号の有無を見ない"
+  },
+  {
+   "name": "verify-branch",
+   "file": "native/crates/cli/src/commands/integrate_guard/resolve.rs",
+   "edits": [
+    {
+     "old": "        && lit(&stripped(&current)?) == branch_ref(branch)\n",
+     "new": ""
+    }
+   ],
+   "cases": [
+    "N-verify-branch-other-same-commit"
+   ],
+   "about": "commit の後のブランチを照らさない"
+  },
+  {
+   "name": "verify-parents",
+   "file": "native/crates/cli/src/commands/integrate_guard/resolve.rs",
+   "edits": [
+    {
+     "old": "        && parents.get(1..).unwrap_or_default() == [work, base]\n",
+     "new": "        && !parents.is_empty()\n"
+    }
+   ],
+   "cases": [
+    "N-verify-one-parent"
+   ],
+   "about": "commit の後の親を照らさない"
+  },
+  {
+   "name": "verify-parents-order",
+   "file": "native/crates/cli/src/commands/integrate_guard/resolve.rs",
+   "edits": [
+    {
+     "old": "parents.get(1..).unwrap_or_default() == [work, base]",
+     "new": "(parents.get(1..).unwrap_or_default() == [work, base] || parents.get(1..).unwrap_or_default() == [base, work])"
+    }
+   ],
+   "cases": [
+    "N-verify-parents-reversed"
+   ],
+   "about": "commit の後の親の順を見ない"
+  },
+  {
+   "name": "verify-parents-more",
+   "file": "native/crates/cli/src/commands/integrate_guard/resolve.rs",
+   "edits": [
+    {
+     "old": "parents.get(1..).unwrap_or_default() == [work, base]",
+     "new": "parents.get(1..3).unwrap_or_default() == [work, base]"
+    }
+   ],
+   "cases": [
+    "N-verify-three-parents"
+   ],
+   "about": "commit の後の余分な親を通す"
+  },
+  {
+   "name": "verify-tree",
+   "file": "native/crates/cli/src/commands/integrate_guard/resolve.rs",
+   "edits": [
+    {
+     "old": "        && is_at(guard, b\"HEAD^{tree}\", &tree)?\n",
+     "new": "        && !tree.is_empty()\n"
+    }
+   ],
+   "cases": [
+    "N-verify-other-tree",
+    "P-verify-other-tree"
+   ],
+   "about": "commit の後の tree を照らさない"
+  },
+  {
+   "name": "line-659",
+   "file": "native/crates/cli/src/commands/integrate_guard/merge.rs",
+   "edits": [
+    {
+     "old": "if !matches!(code, 0 | 1) {\n        return Err(fail(\"git config を読めない\"));",
+     "new": "if !matches!(code, 0 | 1) && false {\n        return Err(fail(\"git config を読めない\"));"
+    }
+   ],
+   "cases": [
+    "L-config-fails-128"
+   ],
+   "about": "設定を読めない失敗を見ない",
+   "line": 659
+  },
+  {
+   "name": "line-663",
+   "file": "native/crates/cli/src/commands/integrate_guard/merge.rs",
+   "edits": [
+    {
+     "old": "if names_a_driver(&out) {",
+     "new": "if names_a_driver(&out) && false {"
+    }
+   ],
+   "cases": [
+    "L-config-default",
+    "L-config-driver"
+   ],
+   "about": "merge driver の設定を見ない",
+   "line": 663
+  },
+  {
+   "name": "driver-default",
+   "file": "native/crates/cli/src/commands/integrate_guard/merge.rs",
+   "edits": [
+    {
+     "old": "key == \"merge.default\" || ",
+     "new": ""
+    }
+   ],
+   "cases": [
+    "L-config-default"
+   ],
+   "about": "merge.default を見ない"
+  },
+  {
+   "name": "driver-key",
+   "file": "native/crates/cli/src/commands/integrate_guard/merge.rs",
+   "edits": [
+    {
+     "old": "let key = line.split(|&code| code == 0x20).next().unwrap_or_default();",
+     "new": "let key = &line[..];"
+    }
+   ],
+   "cases": [
+    "L-config-driver"
+   ],
+   "about": "設定の値も名前として読む"
+  },
+  {
+   "name": "line-674",
+   "file": "native/crates/cli/src/commands/integrate_guard/merge.rs",
+   "edits": [
+    {
+     "old": "if !is_repo(&repo) {",
+     "new": "if !is_repo(&repo) && false {"
+    }
+   ],
+   "cases": [
+    "L-repo-two-parts",
+    "L-repo-end-slash"
+   ],
+   "about": "--repo の形を見ない",
+   "line": 674
+  },
+  {
+   "name": "line-680",
+   "file": "native/crates/cli/src/commands/integrate_guard/merge.rs",
+   "edits": [
+    {
+     "old": "if merge_head(guard)?.is_some() {",
+     "new": "if merge_head(guard)?.is_some() && false {"
+    }
+   ],
+   "cases": [
+    "L-merge-in-progress"
+   ],
+   "about": "途中の merge を見ない",
+   "line": 680
+  },
+  {
+   "name": "line-682",
+   "file": "native/crates/cli/src/commands/integrate_guard/merge.rs",
+   "edits": [
+    {
+     "old": "if !tracked_clean(guard, false)? {",
+     "new": "if !tracked_clean(guard, false)? && false {"
+    }
+   ],
+   "cases": [
+    "L-tracked-modified"
+   ],
+   "about": "未 commit の変更を見ない",
+   "line": 682
+  },
+  {
+   "name": "tracked-staged",
+   "file": "native/crates/cli/src/commands/integrate_guard/merge.rs",
+   "edits": [
+    {
+     "old": "if !tracked_clean(guard, false)? {",
+     "new": "if !tracked_clean(guard, true)? {"
+    }
+   ],
+   "cases": [
+    "L-tracked-staged"
+   ],
+   "about": "ステージした変更を見ない"
+  },
+  {
+   "name": "line-690",
+   "file": "native/crates/cli/src/commands/integrate_guard/merge.rs",
+   "edits": [
+    {
+     "old": "let Some(base) = rev_parse(guard, latest)? else {",
+     "new": "let Some(base) = rev_parse(guard, latest)?.or(Some(work.clone())) else {"
+    }
+   ],
+   "cases": [
+    "L-fetch-result-missing"
+   ],
+   "about": "取り込み先の最新が無くても進む",
+   "line": 690
+  },
+  {
+   "name": "line-699",
+   "file": "native/crates/cli/src/commands/integrate_guard/merge.rs",
+   "edits": [
+    {
+     "old": "_ => Err(fail(\"git merge-base が失敗した\")),",
+     "new": "_ => Ok(false),"
+    }
+   ],
+   "cases": [
+    "M-merge-base-first-2",
+    "M-merge-base-first-128"
+   ],
+   "about": "1 回目の merge-base の失敗を見ない",
+   "line": 699
+  },
+  {
+   "name": "line-702",
+   "file": "native/crates/cli/src/commands/integrate_guard/merge.rs",
+   "edits": [
+    {
+     "old": "if is_ancestor(guard, &work, &base)? {",
+     "new": "if is_ancestor(guard, &work, &base)? && false {"
+    }
+   ],
+   "cases": [
+    "M-contained"
+   ],
+   "about": "作業が取り込み先に含まれていても進む",
+   "line": 702
+  },
+  {
+   "name": "line-704",
+   "file": "native/crates/cli/src/commands/integrate_guard/merge.rs",
+   "edits": [
+    {
+     "old": "_ => Err(fail(\"git merge-base が失敗した\")),",
+     "new": "_ => Ok(false),"
+    }
+   ],
+   "cases": [
+    "M-merge-base-second-2",
+    "M-merge-base-second-128"
+   ],
+   "about": "2 回目の merge-base の失敗を見ない",
+   "line": 704
+  },
+  {
+   "name": "line-708",
+   "file": "native/crates/cli/src/commands/integrate_guard/merge.rs",
+   "edits": [
+    {
+     "old": "if bases.is_empty() {",
+     "new": "if bases.is_empty() && false {"
+    }
+   ],
+   "cases": [
+    "M-no-common-ancestor"
+   ],
+   "about": "共通の祖先が無くても進む",
+   "line": 708
+  },
+  {
+   "name": "line-717",
+   "file": "native/crates/cli/src/commands/integrate_guard/merge.rs",
+   "edits": [
+    {
+     "old": "if !secret.is_empty() {\n        let message = \"機密のパスを作業",
+     "new": "if !secret.is_empty() && false {\n        let message = \"機密のパスを作業"
+    }
+   ],
+   "cases": [
+    "M-secret-both-changed",
+    "M-secret-both-remove"
+   ],
+   "about": "両方が変えた機密のパスを通す",
+   "line": 717
+  },
+  {
+   "name": "line-721",
+   "file": "native/crates/cli/src/commands/integrate_guard/merge.rs",
+   "edits": [
+    {
+     "old": "if !collisions.is_empty() {",
+     "new": "if !collisions.is_empty() && false {"
+    }
+   ],
+   "cases": [
+    "M-collision-file",
+    "G-collision-before-file"
+   ],
+   "about": "名前のぶつかりを見ない",
+   "line": 721
+  },
+  {
+   "name": "line-732",
+   "file": "native/crates/cli/src/commands/integrate_guard/merge.rs",
+   "edits": [
+    {
+     "old": "let untouched = !timed_out\n",
+     "new": "let untouched = false\n"
+    }
+   ],
+   "cases": [
+    "N-merge-fails-before-1"
+   ],
+   "about": "取り込みが始まっていない失敗を、途中が残ったと言う",
+   "line": 732
+  },
+  {
+   "name": "line-733",
+   "file": "native/crates/cli/src/commands/integrate_guard/merge.rs",
+   "edits": [
+    {
+     "old": "let untouched = !timed_out\n            && is_at(guard, b\"HEAD\", &merging.work)?\n            && is_at(guard, &branch, &merging.work)?\n            && tracked_clean(guard, false)?;",
+     "new": "let untouched = !timed_out || !branch.is_empty();"
+    }
+   ],
+   "cases": [
+    "N-no-merge-head-dirty",
+    "N-merge-timeout-before"
+   ],
+   "about": "途中が残ったことを確かめない",
+   "line": 733
+  },
+  {
+   "name": "untouched-timeout",
+   "file": "native/crates/cli/src/commands/integrate_guard/merge.rs",
+   "edits": [
+    {
+     "old": "let untouched = !timed_out\n            && ",
+     "new": "let untouched = "
+    }
+   ],
+   "cases": [
+    "N-merge-timeout-before"
+   ],
+   "about": "時間切れでも、変わっていないと言う"
+  },
+  {
+   "name": "untouched-head",
+   "file": "native/crates/cli/src/commands/integrate_guard/merge.rs",
+   "edits": [
+    {
+     "old": "            && is_at(guard, b\"HEAD\", &merging.work)?\n",
+     "new": ""
+    }
+   ],
+   "cases": [
+    "N-no-merge-head-other-head"
+   ],
+   "about": "取り込みの失敗の後に、HEAD を見ない"
+  },
+  {
+   "name": "untouched-branch",
+   "file": "native/crates/cli/src/commands/integrate_guard/merge.rs",
+   "edits": [
+    {
+     "old": "            && is_at(guard, &branch, &merging.work)?\n",
+     "new": "            && !branch.is_empty()\n"
+    }
+   ],
+   "cases": [
+    "N-no-merge-head-branch-moved",
+    "N-no-merge-head-branch-fails"
+   ],
+   "about": "取り込みの失敗の後に、ブランチを見ない"
+  },
+  {
+   "name": "untouched-tracked",
+   "file": "native/crates/cli/src/commands/integrate_guard/merge.rs",
+   "edits": [
+    {
+     "old": "            && tracked_clean(guard, false)?;",
+     "new": "            ;"
+    }
+   ],
+   "cases": [
+    "N-no-merge-head-tracked-changed"
+   ],
+   "about": "取り込みの失敗の後に、追跡の変更を見ない"
+  },
+  {
+   "name": "line-736",
+   "file": "native/crates/cli/src/commands/integrate_guard/merge.rs",
+   "edits": [
+    {
+     "old": "if timed_out {",
+     "new": "if timed_out && false {"
+    }
+   ],
+   "cases": [
+    "N-merge-timeout-after"
+   ],
+   "about": "取り込みの時間切れの後に進む",
+   "line": 736
+  },
+  {
+   "name": "line-738",
+   "file": "native/crates/cli/src/commands/integrate_guard/merge.rs",
+   "edits": [
+    {
+     "old": "if merge_head(guard)?.as_ref() != Some(&self.base)\n            || (code != 0 && unmerged_paths(guard)?.is_empty())\n        {",
+     "new": "if merge_head(guard)?.is_none() && code != 0 && unmerged_paths(guard)?.is_empty() {"
+    }
+   ],
+   "cases": [
+    "N-second-look-other",
+    "N-merge-code-without-conflict"
+   ],
+   "about": "取り込みの後の状態を照らさない",
+   "line": 738
+  },
+  {
+   "name": "merge-code",
+   "file": "native/crates/cli/src/commands/integrate_guard/merge.rs",
+   "edits": [
+    {
+     "old": "\n            || (code != 0 && unmerged_paths(guard)?.is_empty())\n",
+     "new": "\n            || (code < 0)\n"
+    }
+   ],
+   "cases": [
+    "N-merge-code-without-conflict"
+   ],
+   "about": "衝突の無い失敗を通す"
+  },
+  {
+   "name": "line-743",
+   "file": "native/crates/cli/src/commands/integrate_guard/merge.rs",
+   "edits": [
+    {
+     "old": "if !bad.is_empty() {\n            return Err(unknown_secret(bad).field",
+     "new": "if !bad.is_empty() && false {\n            return Err(unknown_secret(bad).field"
+    }
+   ],
+   "cases": [
+    "M-secret-index-changed",
+    "N-secret-then-abort"
+   ],
+   "about": "取り込みの後の機密の照合を飛ばす",
+   "line": 743
+  },
+  {
+   "name": "line-763",
+   "file": "native/crates/cli/src/commands/integrate_guard/merge.rs",
+   "edits": [
+    {
+     "old": "if !conflicts.is_empty() {",
+     "new": "if !conflicts.is_empty() && false {"
+    }
+   ],
+   "cases": [
+    "M-conflict"
+   ],
+   "about": "衝突のレビューを求めない",
+   "line": 763
+  },
+  {
+   "name": "review-ancestors",
+   "file": "native/crates/cli/src/commands/integrate_guard/merge.rs",
+   "edits": [
+    {
+     "old": "if self.bases.len() != 1 {",
+     "new": "if self.bases.len() != 1 && false {"
+    }
+   ],
+   "cases": [
+    "M-multiple-merge-bases"
+   ],
+   "about": "祖先が 2 つの取り込みのレビューを求めない"
+  },
+  {
+   "name": "review-diff",
+   "file": "native/crates/cli/src/commands/integrate_guard/merge.rs",
+   "edits": [
+    {
+     "old": "if let Some(paths) = mismatch {",
+     "new": "if let Some(paths) = mismatch.filter(|_| false) {"
+    }
+   ],
+   "cases": [
+    "M-diff-changed"
+   ],
+   "about": "差分が変わった取り込みのレビューを求めない"
+  },
+  {
+   "name": "line-769",
+   "file": "native/crates/cli/src/commands/integrate_guard/merge.rs",
+   "edits": [
+    {
+     "old": "if stop.code == 3)",
+     "new": "if stop.code == 99)"
+    }
+   ],
+   "cases": [
+    "M-conflict",
+    "M-diff-changed"
+   ],
+   "about": "レビューが要る終わり方でも中断する",
+   "line": 769
+  },
+  {
+   "name": "line-771",
+   "file": "native/crates/cli/src/commands/integrate_guard/merge.rs",
+   "edits": [
+    {
+     "old": "Failure::Stop(_) => failure,\n        Failure::Py(error)",
+     "new": "Failure::Stop(_) => fail_from(FAILED_MIDWAY, failure.exception()),\n        Failure::Py(error)"
+    }
+   ],
+   "cases": [
+    "M-secret-index-changed",
+    "N-merge-code-without-conflict"
+   ],
+   "about": "中断の後に、元の終わり方を保たない",
+   "line": 771
+  },
+  {
+   "name": "line-774",
+   "file": "native/crates/cli/src/commands/integrate_guard/merge.rs",
+   "edits": [
+    {
+     "old": "Failure::Py(error) => fail_from(FAILED_MIDWAY, error),",
+     "new": "Failure::Py(error) => error.into(),"
+    }
+   ],
+   "cases": [
+    "N-after-ls-files-not-utf8"
+   ],
+   "about": "取り込みの後の予期しない失敗を、決まった文にしない",
+   "line": 774
+  },
+  {
+   "name": "line-785",
+   "file": "native/crates/cli/src/commands/integrate_guard/resolve.rs",
+   "edits": [
+    {
+     "old": "    refuse_binary(&found.prepared)?;\n",
+     "new": ""
+    }
+   ],
+   "cases": [
+    "O-result-binary"
+   ],
+   "about": "stage-resolved で、印の無い衝突を通す",
+   "line": 785
+  },
+  {
+   "name": "line-788",
+   "file": "native/crates/cli/src/commands/integrate_guard/resolve.rs",
+   "edits": [
+    {
+     "old": "refuse(\"衝突したパスが機密の除外に当たる\", secret)?;",
+     "new": "drop(secret);"
+    }
+   ],
+   "cases": [
+    "O-ere-f-is-secret",
+    "O-problem-secret"
+   ],
+   "about": "stage-resolved で、機密のパスの衝突を通す",
+   "line": 788
+  },
+  {
+   "name": "line-800",
+   "file": "native/crates/cli/src/commands/integrate_guard/resolve.rs",
+   "edits": [
+    {
+     "old": "Entry::Symlink(_) | Entry::Other => refuse(NOT_REGULAR, [path.clone()])?,",
+     "new": "Entry::Symlink(_) | Entry::Other => {}"
+    }
+   ],
+   "cases": [
+    "O-kind-link",
+    "O-kind-fifo"
+   ],
+   "about": "stage-resolved で、通常ファイルでない物を通す",
+   "line": 800
+  },
+  {
+   "name": "line-802",
+   "file": "native/crates/cli/src/commands/integrate_guard/resolve.rs",
+   "edits": [
+    {
+     "old": "if has_marker(&data) {\n                    marked",
+     "new": "if has_marker(&data) && false {\n                    marked"
+    }
+   ],
+   "cases": [
+    "O-marker-untouched",
+    "O-marker-end"
+   ],
+   "about": "stage-resolved で、衝突の印を見ない",
+   "line": 802
+  },
+  {
+   "name": "line-804",
+   "file": "native/crates/cli/src/commands/integrate_guard/resolve.rs",
+   "edits": [
+    {
+     "old": "    refuse_changed_index(guard, &found.prepared)?;\n",
+     "new": ""
+    }
+   ],
+   "cases": [
+    "O-outside-index",
+    "O-result-index-other"
+   ],
+   "about": "stage-resolved で、衝突の外の index を照らさない",
+   "line": 804
+  },
+  {
+   "name": "line-807",
+   "file": "native/crates/cli/src/commands/integrate_guard/resolve.rs",
+   "edits": [
+    {
+     "old": "if !outside.is_empty() {",
+     "new": "if !outside.is_empty() && false {"
+    }
+   ],
+   "cases": [
+    "O-outside-work-tree",
+    "O-outside-removed"
+   ],
+   "about": "衝突の外の、ステージしていない変更を見ない",
+   "line": 807
+  },
+  {
+   "name": "line-814",
+   "file": "native/crates/cli/src/commands/integrate_guard/resolve.rs",
+   "edits": [
+    {
+     "old": "    refuse_unmerged(guard)?;\n    let fields",
+     "new": "    let fields"
+    }
+   ],
+   "cases": [
+    "O-left-then-ls-files-fails",
+    "H-listing-last-stage-word-stage-resolved",
+    "O-problem-list-is-short"
+   ],
+   "about": "ステージの後に、衝突の項目の残りを見ない",
+   "line": 814
+  },
+  {
+   "name": "scope-first-look",
+   "file": "native/crates/cli/src/commands/integrate_guard/merge.rs",
+   "edits": [
+    {
+     "old": "if merge_head(guard)?.is_none() {\n        let branch",
+     "new": "let first = match merge_head(guard) {\n        Ok(found) => found,\n        Err(failure) => return Err(given_up(guard, failure)),\n    };\n    if first.is_none() {\n        let branch"
+    }
+   ],
+   "cases": [
+    "N-first-look-timeout",
+    "N-first-look-cannot-start",
+    "I-sigint-in-first-look"
+   ],
+   "about": "中断の範囲を、1 回目の MERGE_HEAD の確かめまで広げる"
+  },
+  {
+   "name": "scope-none",
+   "file": "native/crates/cli/src/commands/integrate_guard/merge.rs",
+   "edits": [
+    {
+     "old": "if let Err(second) = abort_if_merging(guard) {",
+     "new": "if let Err(second) = merge_head(guard) {"
+    }
+   ],
+   "cases": [
+    "N-after-write-tree-1-fails",
+    "N-precheck-again-refused"
+   ],
+   "about": "取り込んだ後の失敗で中断しない"
+  },
+  {
+   "name": "abort-on-timeout",
+   "file": "native/crates/cli/src/commands/integrate_guard/merge.rs",
+   "edits": [
+    {
+     "old": "Err(failure) => return Err(given_up(guard, failure)),",
+     "new": "Err(failure) => return Err(if timed_out { failure } else { given_up(guard, failure) }),"
+    }
+   ],
+   "cases": [
+    "N-merge-timeout-after"
+   ],
+   "about": "取り込みの時間切れで中断しない"
+  },
+  {
+   "name": "sigint-in-merge",
+   "file": "native/crates/cli/src/commands/integrate_guard/merge.rs",
+   "edits": [
+    {
+     "old": "Err(Failure::Stop(_)) => (-1, true),",
+     "new": "Err(_) => (-1, true),"
+    }
+   ],
+   "cases": [
+    "I-sigint-in-merge-before",
+    "I-sigint-in-merge-after"
+   ],
+   "about": "git merge の間の SIGINT を、時間切れと同じに扱う"
+  },
+  {
+   "name": "sigint-after-merge",
+   "file": "native/crates/cli/src/commands/integrate_guard/merge.rs",
+   "edits": [
+    {
+     "old": "if let Err(second) = abort_if_merging(guard) {",
+     "new": "if matches!(&failure, Failure::Py(error) if error.type_name == \"KeyboardInterrupt\") {\n        return failure;\n    }\n    if let Err(second) = abort_if_merging(guard) {"
+    }
+   ],
+   "cases": [
+    "I-sigint-in-conflict-review",
+    "I-sigint-in-merge-commit-before"
+   ],
+   "about": "取り込んだ後の SIGINT で中断しない"
+  },
+  {
+   "name": "sigint-in-abort",
+   "file": "native/crates/cli/src/commands/integrate_guard/merge.rs",
+   "edits": [
+    {
+     "old": "Err(Failure::Stop(_)) => -1,",
+     "new": "Err(_) => -1,"
+    }
+   ],
+   "cases": [
+    "I-sigint-in-abort-before"
+   ],
+   "about": "中断の間の SIGINT を、中断の失敗と同じに扱う"
+  },
+  {
+   "name": "abort-failure",
+   "file": "native/crates/cli/src/commands/integrate_guard/merge.rs",
+   "edits": [
+    {
+     "old": "return second.during(failure.exception());",
+     "new": "drop(second);\n        return failure;"
+    }
+   ],
+   "cases": [
+    "N-abort-fails-1",
+    "N-secret-then-abort-fails"
+   ],
+   "about": "中断の失敗で、元の終わり方を置き換えない"
+  },
+  {
+   "name": "abort-look",
+   "file": "native/crates/cli/src/commands/integrate_guard/merge.rs",
+   "edits": [
+    {
+     "old": "if merge_head(guard)?.is_none() {\n        return Ok(());",
+     "new": "if false {\n        return Ok(());"
+    }
+   ],
+   "cases": [
+    "N-abort-look-gone",
+    "N-commit-fails-after"
+   ],
+   "about": "途中の取り込みが無くても中断する"
+  },
+  {
+   "name": "collision-any",
+   "file": "native/crates/cli/src/commands/integrate_guard/merge.rs",
+   "edits": [
+    {
+     "old": ".any(|fork| fork.get(path) != Some(entry))",
+     "new": ".all(|fork| fork.get(path) != Some(entry))"
+    }
+   ],
+   "cases": [
+    "M-collision-one-of-two-ancestors"
+   ],
+   "about": "祖先のどれかとの違いでなく、全部との違いで数える"
+  },
+  {
+   "name": "collision-changed",
+   "file": "native/crates/cli/src/commands/integrate_guard/merge.rs",
+   "edits": [
+    {
+     "old": "&& changed && is_taken",
+     "new": "&& (changed || true) && is_taken"
+    }
+   ],
+   "cases": [
+    "M-collision-both-ancestors-same",
+    "M-collision-work-removed-unchanged"
+   ],
+   "about": "祖先と同じ物も、ぶつかると数える"
+  },
+  {
+   "name": "collision-ours",
+   "file": "native/crates/cli/src/commands/integrate_guard/merge.rs",
+   "edits": [
+    {
+     "old": "if !ours.contains_key(path) && changed",
+     "new": "if changed"
+    }
+   ],
+   "cases": [
+    "M-collision-work-has-it"
+   ],
+   "about": "作業にある物も、ぶつかると数える"
+  },
+  {
+   "name": "collision-link",
+   "file": "native/crates/cli/src/commands/integrate_guard/merge.rs",
+   "edits": [
+    {
+     "old": "std::fs::symlink_metadata(",
+     "new": "std::fs::metadata("
+    }
+   ],
+   "cases": [
+    "M-collision-dangling-link"
+   ],
+   "about": "リンクをたどって見る"
+  },
+  {
+   "name": "collision-unreadable",
+   "file": "native/crates/cli/src/commands/integrate_guard/merge.rs",
+   "edits": [
+    {
+     "old": "Err(error) if error.is_instance(\"OSError\") => return Ok(true),",
+     "new": "Err(error) if error.is_instance(\"OSError\") => return Ok(false),"
+    }
+   ],
+   "cases": [
+    "G-collision-fails-EACCES",
+    "M-collision-unreadable-parent"
+   ],
+   "about": "見られない物を、空きと数える"
+  },
+  {
+   "name": "collision-parent",
+   "file": "native/crates/cli/src/commands/integrate_guard/merge.rs",
+   "edits": [
+    {
+     "old": "if index == parts.len() - 1 || !folder {",
+     "new": "if index == parts.len() - 1 {"
+    }
+   ],
+   "cases": [
+    "M-collision-parent-link",
+    "G-collision-parent-before-link"
+   ],
+   "about": "途中のフォルダでない物を見ない"
+  },
+  {
+   "name": "precheck-again",
+   "file": "native/crates/cli/src/commands/integrate_guard/merge.rs",
+   "edits": [
+    {
+     "old": "        precheck(guard)?;\n        let bad",
+     "new": "        let bad"
+    }
+   ],
+   "cases": [
+    "N-precheck-again-refused",
+    "N-precheck-again-output"
+   ],
+   "about": "取り込みの後の事前検査を飛ばす"
+  },
+  {
+   "name": "secret-stages",
+   "file": "native/crates/cli/src/commands/integrate_guard/state.rs",
+   "edits": [
+    {
+     "old": "rows.iter().any(|(_, stage)| *stage != 0)\n            || ",
+     "new": "rows.is_empty() && false || "
+    }
+   ],
+   "cases": [
+    "M-secret-index-unmerged-same"
+   ],
+   "about": "機密のパスの衝突の段を見ない"
+  },
+  {
+   "name": "secret-ours",
+   "file": "native/crates/cli/src/commands/integrate_guard/state.rs",
+   "edits": [
+    {
+     "old": "(now != ours.get(path) && now != theirs.get(path))",
+     "new": "(now != theirs.get(path))"
+    }
+   ],
+   "cases": [
+    "M-secret-only-work"
+   ],
+   "about": "作業の側と同じ機密の項目を認めない"
+  },
+  {
+   "name": "secret-theirs",
+   "file": "native/crates/cli/src/commands/integrate_guard/state.rs",
+   "edits": [
+    {
+     "old": "(now != ours.get(path) && now != theirs.get(path))",
+     "new": "(now != ours.get(path))"
+    }
+   ],
+   "cases": [
+    "M-secret-only-theirs"
+   ],
+   "about": "取り込み先の側と同じ機密の項目を認めない"
+  },
+  {
+   "name": "secret-listed",
+   "file": "native/crates/cli/src/commands/integrate_guard/state.rs",
+   "edits": [
+    {
+     "old": ".chain(theirs.keys()).chain(index.keys())",
+     "new": ".chain(theirs.keys())"
+    }
+   ],
+   "cases": [
+    "M-secret-index-added"
+   ],
+   "about": "index だけにある機密のパスを見ない"
+  },
+  {
+   "name": "index-digest-mode",
+   "file": "native/crates/cli/src/commands/integrate_guard/index.rs",
+   "edits": [
+    {
+     "old": "format!(\"{} {} \", entry.mode, entry.oid)",
+     "new": "format!(\"{} \", entry.oid)"
+    }
+   ],
+   "cases": [
+    "M-conflict"
+   ],
+   "about": "index の要約に権限を入れない"
+  },
+  {
+   "name": "index-digest-skip",
+   "file": "native/crates/cli/src/commands/integrate_guard/resolve.rs",
+   "edits": [
+    {
+     "old": "index_digest(guard, &prepared.problem_paths)?",
+     "new": "index_digest(guard, &[])?"
+    }
+   ],
+   "cases": [
+    "P-full"
+   ],
+   "about": "解いた後のパスを、要約から除かない"
+  },
+  {
+   "name": "index-sha256",
+   "file": "native/crates/cli/src/commands/integrate_guard/merge.rs",
+   "edits": [
+    {
+     "old": ".field(\"index_sha256\", text_of(&digest))",
+     "new": ".field(\"index_sha256\", text_of(\"\"))"
+    }
+   ],
+   "cases": [
+    "M-conflict"
+   ],
+   "about": "index の要約を答えに入れない"
+  },
+  {
+   "name": "stage-number",
+   "file": "native/crates/cli/src/commands/integrate_guard/index.rs",
+   "edits": [
+    {
+     "old": "stage: stage_number(stage, max_digits)?,",
+     "new": "stage: stage.parse().unwrap_or(OTHER_STAGE),"
+    }
+   ],
+   "cases": [
+    "H-listing-stage-word-merge",
+    "H-listing-stage-wide-merge"
+   ],
+   "about": "段の欄を、旧版と違う読み方で読む"
+  },
+  {
+   "name": "marker-open",
+   "file": "native/crates/cli/src/commands/integrate_guard/state.rs",
+   "edits": [
+    {
+     "old": "[OPENING, b\"||||||| \", b\">>>>>>> \"]",
+     "new": "[b\"||||||| \", b\"||||||| \", b\">>>>>>> \"]"
+    }
+   ],
+   "cases": [
+    "O-marker-start",
+    "P-marker-start"
+   ],
+   "about": "衝突の始まりの印を見ない"
+  },
+  {
+   "name": "marker-middle",
+   "file": "native/crates/cli/src/commands/integrate_guard/state.rs",
+   "edits": [
+    {
+     "old": "[OPENING, b\"||||||| \", b\">>>>>>> \"]",
+     "new": "[OPENING, OPENING, b\">>>>>>> \"]"
+    }
+   ],
+   "cases": [
+    "O-marker-middle",
+    "P-marker-middle"
+   ],
+   "about": "衝突の祖先の印を見ない"
+  },
+  {
+   "name": "marker-close",
+   "file": "native/crates/cli/src/commands/integrate_guard/state.rs",
+   "edits": [
+    {
+     "old": "[OPENING, b\"||||||| \", b\">>>>>>> \"]",
+     "new": "[OPENING, b\"||||||| \", OPENING]"
+    }
+   ],
+   "cases": [
+    "O-marker-end",
+    "P-marker-end"
+   ],
+   "about": "衝突の終わりの印を見ない"
+  },
+  {
+   "name": "marker-head",
+   "file": "native/crates/cli/src/commands/integrate_guard/state.rs",
+   "edits": [
+    {
+     "old": "line.starts_with(marker)",
+     "new": "line.windows(marker.len()).any(|part| part == *marker)"
+    }
+   ],
+   "cases": [
+    "O-marker-inside-line"
+   ],
+   "about": "行の途中の印も数える"
+  },
+  {
+   "name": "binary-sides",
+   "file": "native/crates/cli/src/commands/integrate_guard/merge.rs",
+   "edits": [
+    {
+     "old": "if stages.contains(&2) && stages.contains(&3) {",
+     "new": "if stages.contains(&2) || stages.contains(&3) {"
+    }
+   ],
+   "cases": [
+    "M-conflict-work-removed",
+    "M-conflict-theirs-removed"
+   ],
+   "about": "片方だけの衝突も、印の無い衝突と数える"
+  },
+  {
+   "name": "binary-marker",
+   "file": "native/crates/cli/src/commands/integrate_guard/merge.rs",
+   "edits": [
+    {
+     "old": "if has_opening_marker(&data)",
+     "new": "if has_opening_marker(&data) || true"
+    }
+   ],
+   "cases": [
+    "M-conflict-binary"
+   ],
+   "about": "印の無い衝突を答えない"
+  },
+  {
+   "name": "stage-removed",
+   "file": "native/crates/cli/src/commands/integrate_guard/resolve.rs",
+   "edits": [
+    {
+     "old": "Entry::Missing => plan.push((false, path)),",
+     "new": "Entry::Missing => {}"
+    }
+   ],
+   "cases": [
+    "O-solve-removed-by-work-removed",
+    "O-solve-both-added-removed"
+   ],
+   "about": "消した物を index から消さない"
+  },
+  {
+   "name": "reason-conflict",
+   "file": "native/crates/cli/src/commands/integrate_guard/resolve.rs",
+   "edits": [
+    {
+     "old": "holds(&result, \"reason\", \"conflict\")",
+     "new": "false"
+    }
+   ],
+   "cases": [
+    "P-kind-link"
+   ],
+   "about": "commit で、衝突の種類の確かめを飛ばす"
+  },
+  {
+   "name": "emit-digits",
+   "file": "native/crates/cli/src/commands/integrate_guard/mod.rs",
+   "edits": [
+    {
+     "old": "        let context = PyCtx {\n            depth,\n            max_str_digits: self.max_str_digits,",
+     "new": "        let context = PyCtx {\n            depth,\n            max_str_digits: 4300,"
+    }
+   ],
+   "cases": [
+    "P-echo-merge-base-digits-640-over",
+    "P-echo-overlap-digits-off"
+   ],
+   "about": "出力の桁の上限を、設定に合わせない"
+  },
+  {
+   "name": "emit-depth",
+   "file": "native/crates/cli/src/commands/integrate_guard/mod.rs",
+   "edits": [
+    {
+     "old": "self.emit(self.depth + 2, result",
+     "new": "self.emit(self.depth + 20, result"
+    }
+   ],
+   "cases": [
+    "P-echo-merge-base-list-at",
+    "P-echo-overlap-dict-at"
+   ],
+   "about": "成功の答えの、入れ子の深さを多く数える"
+  },
+  {
+   "name": "read-depth",
+   "file": "native/crates/cli/src/commands/integrate_guard/resolve.rs",
+   "edits": [
+    {
+     "old": "guard.depth += 2;",
+     "new": "guard.depth += 1;"
+    }
+   ],
+   "cases": [
+    "P-echo-merge-base-list-over",
+    "O-echo-exclude-globs-dict-over"
+   ],
+   "about": "結果のファイルの、入れ子の深さを少なく数える"
+  },
+  {
+   "name": "emit-depth-refused",
+   "file": "native/crates/cli/src/commands/integrate_guard/mod.rs",
+   "edits": [
+    {
+     "old": "const FAILURE_DEPTH: usize = 3;",
+     "new": "const FAILURE_DEPTH: usize = 30;"
+    }
+   ],
+   "cases": [
+    "P-echo-merge-base-list-at-refused",
+    "O-echo-exclude-globs-list-at-refused"
+   ],
+   "about": "失敗の答えの、入れ子の深さを多く数える"
+  },
+  {
+   "name": "echo-list",
+   "file": "native/crates/cli/src/commands/integrate_guard/resolve.rs",
+   "edits": [
+    {
+     "old": "Some(value @ PyValue::List(_)) => value.clone(),",
+     "new": "Some(value) => value.clone(),"
+    }
+   ],
+   "cases": [
+    "P-echo-overlap-text",
+    "O-echo-exclude-globs-dict"
+   ],
+   "about": "一覧でない値を、そのまま答える"
+  },
+  {
+   "name": "state-base-sha",
+   "file": "native/crates/cli/src/commands/integrate_guard/merge.rs",
+   "edits": [
+    {
+     "old": "    guard.set(\"base_sha\", text_of(&base));\n    let held = secret_globs(guard, None)?;",
+     "new": "    let held = secret_globs(guard, None)?;\n    guard.set(\"base_sha\", text_of(&base));"
+    }
+   ],
+   "cases": [
+    "L-state-2-after",
+    "L-state-3-before"
+   ],
+   "about": "取り込み先の番号を、答えに入れる時点を遅らせる"
+  },
+  {
+   "name": "state-globs",
+   "file": "native/crates/cli/src/commands/integrate_guard/resolve.rs",
+   "edits": [
+    {
+     "old": "    guard.set(\"exclude_globs\", list_or_empty(&result, \"exclude_globs\"));\n",
+     "new": ""
+    }
+   ],
+   "cases": [
+    "O-echo-exclude-globs-numbers",
+    "P-echo-exclude-globs-numbers-refused"
+   ],
+   "about": "結果のファイルの指定を、答えに入れない"
+  },
+  {
+   "name": "globs-theirs",
+   "file": "native/crates/cli/src/commands/integrate_guard/merge.rs",
+   "edits": [
+    {
+     "old": "secret_globs(guard, Some(&base))?",
+     "new": "secret_globs(guard, None)?"
+    }
+   ],
+   "cases": [
+    "M-secret-profile-grows-theirs"
+   ],
+   "about": "取り込み先の機密の指定を読まない"
+  },
+  {
+   "name": "merge-flag-rerere-enabled",
+   "file": "native/crates/cli/src/commands/integrate_guard/child.rs",
+   "edits": [
+    {
+     "old": "\"rerere.enabled=false\"",
+     "new": "\"rerere.enabled=true\""
+    }
+   ],
+   "cases": [
+    "M-conflict"
+   ],
+   "about": "取り込みの git へ、rerere.enabled=false を渡さない"
+  },
+  {
+   "name": "merge-flag-merge-conflictstyle",
+   "file": "native/crates/cli/src/commands/integrate_guard/child.rs",
+   "edits": [
+    {
+     "old": "\"merge.conflictStyle=diff3\"",
+     "new": "\"merge.conflictStyle=merge\""
+    }
+   ],
+   "cases": [
+    "M-conflict"
+   ],
+   "about": "取り込みの git へ、merge.conflictStyle=diff3 を渡さない"
+  },
+  {
+   "name": "merge-flag-maintenance-auto",
+   "file": "native/crates/cli/src/commands/integrate_guard/child.rs",
+   "edits": [
+    {
+     "old": "\"maintenance.auto=false\"",
+     "new": "\"maintenance.auto=true\""
+    }
+   ],
+   "cases": [
+    "M-conflict"
+   ],
+   "about": "取り込みの git へ、maintenance.auto=false を渡さない"
+  },
+  {
+   "name": "merge-flag-gc-auto",
+   "file": "native/crates/cli/src/commands/integrate_guard/child.rs",
+   "edits": [
+    {
+     "old": "\"gc.auto=0\"",
+     "new": "\"gc.auto=1\""
+    }
+   ],
+   "cases": [
+    "M-conflict"
+   ],
+   "about": "取り込みの git へ、gc.auto=0 を渡さない"
+  },
+  {
+   "name": "fs-flag-core-filemode",
+   "file": "native/crates/cli/src/commands/integrate_guard/child.rs",
+   "edits": [
+    {
+     "old": "\"core.filemode=true\"",
+     "new": "\"core.filemode=false\""
+    }
+   ],
+   "cases": [
+    "O-full"
+   ],
+   "about": "作業ツリーを見る git へ、core.filemode=true を渡さない"
+  },
+  {
+   "name": "fs-flag-core-symlinks",
+   "file": "native/crates/cli/src/commands/integrate_guard/child.rs",
+   "edits": [
+    {
+     "old": "\"core.symlinks=true\"",
+     "new": "\"core.symlinks=false\""
+    }
+   ],
+   "cases": [
+    "O-full"
+   ],
+   "about": "作業ツリーを見る git へ、core.symlinks=true を渡さない"
+  },
+  {
+   "name": "add-flags",
+   "file": "native/crates/cli/src/commands/integrate_guard/resolve.rs",
+   "edits": [
+    {
+     "old": "git(guard, &FS_FLAGS, &[&b\"add\"",
+     "new": "git(guard, &[], &[&b\"add\""
+    }
+   ],
+   "cases": [
+    "O-config-filemode-off",
+    "O-full"
+   ],
+   "about": "ステージの git へ、ファイルの扱いの指定を渡さない"
+  },
+  {
+   "name": "merge-arg-no-ff",
+   "file": "native/crates/cli/src/commands/integrate_guard/merge.rs",
+   "edits": [
+    {
+     "old": "b\"--no-ff\"",
+     "new": "b\"--ff\""
+    }
+   ],
+   "cases": [
+    "M-merged"
+   ],
+   "about": "git merge へ --no-ff を渡さない"
+  },
+  {
+   "name": "merge-arg-no-commit",
+   "file": "native/crates/cli/src/commands/integrate_guard/merge.rs",
+   "edits": [
+    {
+     "old": "b\"--no-commit\"",
+     "new": "b\"--commit\""
+    }
+   ],
+   "cases": [
+    "M-merged"
+   ],
+   "about": "git merge へ --no-commit を渡さない"
+  },
+  {
+   "name": "merge-arg-no-squash",
+   "file": "native/crates/cli/src/commands/integrate_guard/merge.rs",
+   "edits": [
+    {
+     "old": "b\"--no-squash\"",
+     "new": "b\"--squash\""
+    }
+   ],
+   "cases": [
+    "M-merged"
+   ],
+   "about": "git merge へ --no-squash を渡さない"
+  },
+  {
+   "name": "merge-arg-no-autostash",
+   "file": "native/crates/cli/src/commands/integrate_guard/merge.rs",
+   "edits": [
+    {
+     "old": "b\"--no-autostash\"",
+     "new": "b\"--autostash\""
+    }
+   ],
+   "cases": [
+    "M-merged"
+   ],
+   "about": "git merge へ --no-autostash を渡さない"
+  },
+  {
+   "name": "merge-arg-no-verify-signatures",
+   "file": "native/crates/cli/src/commands/integrate_guard/merge.rs",
+   "edits": [
+    {
+     "old": "b\"--no-verify-signatures\"",
+     "new": "b\"--verify-signatures\""
+    }
+   ],
+   "cases": [
+    "M-merged"
+   ],
+   "about": "git merge へ --no-verify-signatures を渡さない"
+  },
+  {
+   "name": "merge-arg-message",
+   "file": "native/crates/cli/src/commands/integrate_guard/merge.rs",
+   "edits": [
+    {
+     "old": "&lit(\"' into \"),",
+     "new": "&lit(\"' to \"),"
+    }
+   ],
+   "cases": [
+    "M-merged"
+   ],
+   "about": "取り込みの commit の文を変える"
+  },
+  {
+   "name": "fetch-arg-no-tags",
+   "file": "native/crates/cli/src/commands/integrate_guard/merge.rs",
+   "edits": [
+    {
+     "old": "b\"--no-tags\"",
+     "new": "b\"--tags\""
+    }
+   ],
+   "cases": [
+    "M-merged"
+   ],
+   "about": "git fetch へ --no-tags を渡さない"
+  },
+  {
+   "name": "fetch-arg-no-recurse-submodules",
+   "file": "native/crates/cli/src/commands/integrate_guard/merge.rs",
+   "edits": [
+    {
+     "old": "b\"--no-recurse-submodules\"",
+     "new": "b\"--recurse-submodules\""
+    }
+   ],
+   "cases": [
+    "M-merged"
+   ],
+   "about": "git fetch へ --no-recurse-submodules を渡さない"
+  },
+  {
+   "name": "fetch-arg-no-write-fetch-head",
+   "file": "native/crates/cli/src/commands/integrate_guard/merge.rs",
+   "edits": [
+    {
+     "old": "b\"--no-write-fetch-head\"",
+     "new": "b\"--write-fetch-head\""
+    }
+   ],
+   "cases": [
+    "M-merged"
+   ],
+   "about": "git fetch へ --no-write-fetch-head を渡さない"
+  },
+  {
+   "name": "fetch-arg-refspec",
+   "file": "native/crates/cli/src/commands/integrate_guard/merge.rs",
+   "edits": [
+    {
+     "old": "b\"+refs/heads/\"",
+     "new": "b\"refs/heads/\""
+    }
+   ],
+   "cases": [
+    "M-merged"
+   ],
+   "about": "取り込み先の参照を、強制で合わせない"
+  },
+  {
+   "name": "commit-arg-cleanup",
+   "file": "native/crates/cli/src/commands/integrate_guard/resolve.rs",
+   "edits": [
+    {
+     "old": "\"--cleanup=strip\"",
+     "new": "\"--cleanup=whitespace\""
+    }
+   ],
+   "cases": [
+    "M-merged",
+    "P-full"
+   ],
+   "about": "commit の文の整え方を変える"
+  },
+  {
+   "name": "commit-arg-no-edit",
+   "file": "native/crates/cli/src/commands/integrate_guard/resolve.rs",
+   "edits": [
+    {
+     "old": "\"--no-edit\"",
+     "new": "\"--no-verify\""
+    }
+   ],
+   "cases": [
+    "M-merged"
+   ],
+   "about": "commit で、文の編集を止めない"
+  },
+  {
+   "name": "net-limit",
+   "file": "native/crates/cli/src/commands/integrate_guard/child.rs",
+   "edits": [
+    {
+     "old": "let done = git_rc(guard, &MERGE_FLAGS, args, guard.limits.net)?;",
+     "new": "let done = git_rc(guard, &MERGE_FLAGS, args, guard.limits.git)?;"
+    }
+   ],
+   "cases": [
+    "A-net-1-merge",
+    "N-commit-timeout-before"
+   ],
+   "about": "fetch と commit に、通信の上限を使わない"
+  },
+  {
+   "name": "net-limit-merge",
+   "file": "native/crates/cli/src/commands/integrate_guard/child.rs",
+   "edits": [
+    {
+     "old": "let (code, _) = git_rc(guard, &MERGE_FLAGS, args, guard.limits.net)?;",
+     "new": "let (code, _) = git_rc(guard, &MERGE_FLAGS, args, guard.limits.git)?;"
+    }
+   ],
+   "cases": [
+    "N-merge-timeout-before",
+    "N-abort-timeout-before"
+   ],
+   "about": "取り込みと中断に、通信の上限を使わない"
+  },
+  {
+   "name": "origin-limit",
+   "file": "native/crates/cli/src/commands/integrate_guard/child.rs",
+   "edits": [
+    {
+     "old": "own(guard, ORIGIN_REPO, &args, guard.limits.tool)",
+     "new": "own(guard, ORIGIN_REPO, &args, guard.limits.net)"
+    }
+   ],
+   "cases": [
+    "L-origin-timeout"
+   ],
+   "about": "origin の確かめに、道具の上限を使わない"
   }
  ],
- "no_line": {
-  "117": "origin の確かめの子(tool)だけが使う。R4M-2 で移す",
-  "154": "--base を持つのは merge だけ。R4M-2 で移す",
-  "180": "path は NUL で区切った git の出力から作るので、NUL を含まない"
- }
+ "no_line": {}
 }

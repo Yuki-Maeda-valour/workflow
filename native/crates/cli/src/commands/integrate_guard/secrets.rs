@@ -65,11 +65,17 @@ fn glob_to_ere(guard: &mut Guard<'_>, glob: &[u32]) -> Result<Cps> {
 
 /// `stdout.decode("utf-8", "replace").splitlines()` が、空でない 1 行だけなら、その行。
 fn one_line(stdout: &[u8]) -> Option<Cps> {
-    let text = cps(&String::from_utf8_lossy(stdout));
-    match splitlines(&text)[..] {
-        [line] if !line.is_empty() => Some(line.to_vec()),
+    match &lines(stdout)[..] {
+        [line] if !line.is_empty() => Some(line.clone()),
         _ => None,
     }
+}
+
+/// 子の出力を、旧版と同じ分け方で読んだ行。
+pub fn lines(stdout: &[u8]) -> Vec<Cps> {
+    let text = cps(&String::from_utf8_lossy(stdout));
+    let lines = splitlines(&text);
+    lines.into_iter().map(<[u32]>::to_vec).collect()
 }
 
 /// 除外の列(glob と ERE)と、新しく足した glob。

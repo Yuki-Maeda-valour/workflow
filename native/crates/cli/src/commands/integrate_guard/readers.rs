@@ -20,7 +20,7 @@ pub fn stripped(raw: &[u8]) -> Result<String> {
 }
 
 /// `raw.decode().split()`。
-fn words(raw: &[u8]) -> Result<Vec<String>> {
+pub fn words(raw: &[u8]) -> Result<Vec<String>> {
     let text = decode_utf8(raw, false)?;
     Ok(split_whitespace(&text)
         .iter()
@@ -43,18 +43,18 @@ pub fn nul_list(data: &[u8]) -> Result<Vec<Cps>> {
 }
 
 /// `out.split(b"\0")[:-1]`。最後の要素は、空でなくても見ない。
-fn records(data: &[u8]) -> Vec<&[u8]> {
+pub fn records(data: &[u8]) -> Vec<&[u8]> {
     let mut parts: Vec<&[u8]> = data.split(|&byte| byte == 0).collect();
     parts.pop();
     parts
 }
 
-/// 旧版 `rev_parse`(162 行)。無ければ `None`。
+/// 旧版 `rev_parse`(162 行)。無ければ `None`。UTF-8 でない参照の名前は、元のバイト列で渡す。
 ///
 /// Linux で `SIGCHLD` を無視して起動されたとき、旧版は子の終了値を 0 と読み、無い参照を空の文字列にする。
 /// `MERGE_HEAD` が無いという答えを合格に変えないよう、同じ値にする。
-pub fn rev_parse(guard: &mut Guard<'_>, rev: &str) -> Result<Option<String>> {
-    let args = ["rev-parse", "-q", "--verify", rev];
+pub fn rev_parse(guard: &mut Guard<'_>, rev: impl AsRef<[u8]>) -> Result<Option<String>> {
+    let args = [&b"rev-parse"[..], b"-q", b"--verify", rev.as_ref()];
     let (code, out) = git_rc(guard, &[], &args, guard.limits.git)?;
     if code != 0 && !guard.child_status_lost {
         return Ok(None);
@@ -64,7 +64,7 @@ pub fn rev_parse(guard: &mut Guard<'_>, rev: &str) -> Result<Option<String>> {
 
 /// 旧版 `commit_exists`(167 行)。
 pub fn commit_exists(guard: &mut Guard<'_>, oid: &str) -> Result<()> {
-    if rev_parse(guard, &format!("{oid}^{{commit}}"))?.as_deref() != Some(oid) {
+    if rev_parse(guard, format!("{oid}^{{commit}}"))?.as_deref() != Some(oid) {
         return Err(fail("commit が見つからない"));
     }
     Ok(())
@@ -83,7 +83,7 @@ pub struct TreeEntry {
 }
 
 /// `record.partition(b"\t")` の前と後。
-fn at_tab(record: &[u8]) -> (&[u8], &[u8]) {
+pub fn at_tab(record: &[u8]) -> (&[u8], &[u8]) {
     match record.iter().position(|&byte| byte == b'\t') {
         Some(at) => (&record[..at], &record[at + 1..]),
         None => (record, b""),

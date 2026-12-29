@@ -73,8 +73,8 @@ CI_BINARIES += ("review_guard_contract",)
 EXAMPLES += ("review_guard_contract",)
 # R4M(#605)の検査専用入口。比較は build の外の別ジョブ(r4m・r4m-universal)で流す。
 # R4M の example が取り込んだ部品のモジュールの名前(単体検査を R4M の example の検査から外す `--skip` の値)。S2E・S3D と、時刻帯の
-# 部品を持つ R4H と、引数の解析の本体(`subcommand_args`。検査は R4V の example で流れる)。
-R4M_IMPORTED_SKIPS = ("environment_guard::", "diff_snapshot::", "host_check::", "subcommand_args::")
+# 部品を持つ R4H と、引数の解析の本体(`subcommand_args`。検査は R4V の example で流れる)と、origin の判定を持つ R4N。
+R4M_IMPORTED_SKIPS = ("environment_guard::", "diff_snapshot::", "host_check::", "subcommand_args::", "publish_guard::")
 CI_BINARIES += ("integrate_guard_contract",)
 EXAMPLES += ("integrate_guard_contract",)
 BUILD_FILES = tuple(f"{number}/{name}" for number in (1, 2) for name in CI_BINARIES)

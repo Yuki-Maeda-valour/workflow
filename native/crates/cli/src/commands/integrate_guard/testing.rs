@@ -169,3 +169,9 @@ pub fn strings(items: &[Cps]) -> Vec<String> {
     let shown = crate::commands::environment_guard::pystr::to_string;
     items.iter().map(|item| shown(item)).collect()
 }
+
+/// 大きな入れ子の値を、足りるスタックの上で扱う。
+pub fn with_big_stack(test: impl FnOnce() + Send + 'static) {
+    let thread = std::thread::Builder::new().stack_size(64 * 1024 * 1024);
+    thread.spawn(test).unwrap().join().unwrap();
+}

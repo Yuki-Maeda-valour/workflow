@@ -1,17 +1,20 @@
 #![deny(unsafe_code)]
-//! R4M(#605)専用の検査入口。製品の登録表を変えず、`integrate_guard` と `secret_profiles` を `#[path]` で取り込む。
+//! R4M(#605・#606)専用の検査入口。製品の登録表を変えず、`integrate_guard`・`secret_profiles`・`publish_guard` を
+//! `#[path]` で取り込む。
 //!
 //! - 引数は、旧版を `python3 -B <スクリプト> <引数…>` で起動したときの `<引数…>` と同じ。
 //! - 動かす物は `argv[0]` で決める。完全に一致するときだけ、子の入口へ入る。
 //!   - `diff-snapshot.sh`: S3D の入口(事前検査と、glob から ERE への変換の子)。
 //!   - `secret-profiles.py`: 機密指定の部品(`exclude` の子。旧版との直接の比べにも使う)。
+//!   - `origin-repo.py`: R4N の origin の判定(`merge` の子)。
 //!   - ほか: `integrate-guard.py`。
 //! - 検査だけの環境変数(どれも、製品の入口には無い。旧版の側は `native/ci/integrate_guard_fixtures/guard_wrap.py` が読む):
 //!   - `R4M_CONTRACT_INJECT`・`R4M_CONTRACT_LOG`: 決まった地点で変化を起こす差し込みの一覧のファイルと、その記録(下の [`Actions`])。
 //!   - `R4M_CONTRACT_OPENED`: 作業ツリーのファイルを開く直前と、リンクを読む直前に、名前を書き足すファイル。
 //!   - `R4M_CONTRACT_FILE_LIMIT`・`_JSON_LIMIT`・`_GIT_TIMEOUT`・`_PRECHECK_TIMEOUT`・`_TOOL_TIMEOUT`・`_GREP_TIMEOUT`・
 //!     `_SECRET_GIT_TIMEOUT`: 上限の値。
-//!   - `R4M_CONTRACT_PRECHECK_STUB`・`_ERE_STUB`・`_SECRET_STUB`: 子が、部品の代わりに実行するファイルの絶対パス。
+//!   - `R4M_CONTRACT_NET_TIMEOUT`: fetch・取り込み・中断・commit の `git` の上限。`INTEGRATE_GUARD_NET_TIMEOUT` より先に効く。
+//!   - `R4M_CONTRACT_PRECHECK_STUB`・`_ERE_STUB`・`_SECRET_STUB`・`_ORIGIN_STUB`: 子が、部品の代わりに実行するファイルの絶対パス。
 //!   - `R4M_CONTRACT_ARGS=1`: 解析の結果を JSON の 1 行で出して終わる。
 //!   - 値の形が違えば、本体を動かさずに終了 97 で止まる。
 
@@ -25,6 +28,9 @@ mod environment_guard;
 mod host_check;
 #[path = "../src/commands/integrate_guard/mod.rs"]
 mod integrate_guard;
+#[allow(dead_code)]
+#[path = "../src/commands/publish_guard/mod.rs"]
+mod publish_guard;
 #[path = "../src/commands/secret_profiles/mod.rs"]
 mod secret_profiles;
 #[allow(dead_code)]
@@ -44,7 +50,7 @@ use environment_guard::pyops::{as_text, text, text_of};
 use environment_guard::pystr::{encode_fs, to_string};
 use environment_guard::pyvalue::{PyDict, PyValue};
 use integrate_guard::Limits;
-use integrate_guard::child::DIFF_SNAPSHOT;
+use integrate_guard::child::{DIFF_SNAPSHOT, ORIGIN_REPO};
 use integrate_guard::inject::{Inject, Phase, known, sites};
 use std::ffi::OsString;
 use std::io::Write;
@@ -434,6 +440,11 @@ fn main() -> std::process::ExitCode {
         );
         return diff_snapshot::main_entry().into();
     }
+    if name == ORIGIN_REPO {
+        replaced("ORIGIN_STUB", &arguments);
+        let helper = publish_guard::helper::Helper::Origin;
+        return publish_guard::helper::run(helper, &arguments).into();
+    }
     let show_arguments = variable("ARGS").is_some_and(|value| value == "1");
     if name == secret_profiles::NAME {
         replaced("SECRET_STUB", &arguments);
@@ -452,7 +463,8 @@ fn main() -> std::process::ExitCode {
         grep: number("GREP_TIMEOUT", legacy.grep),
         json_bytes: number("JSON_LIMIT", legacy.json_bytes),
         file_bytes: number("FILE_LIMIT", legacy.file_bytes),
-        ..legacy
+        net: legacy.net,
+        fixed_net: variable("NET_TIMEOUT").map(|_| number("NET_TIMEOUT", legacy.net)),
     };
     let hooks = integrate_guard::Hooks {
         inject: Box::new(Actions::from_environment()),

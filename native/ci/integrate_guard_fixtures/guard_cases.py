@@ -111,9 +111,7 @@ def group_a():
         add(f'A-net-{name}-check', 'A', check(env=env))
         good = name in ('1', '120', 'three-digits')
         for each in ('merge', 'stage-resolved', 'commit', 'exclude', 'worktree'):
-            if each in ('merge', 'stage-resolved', 'commit') and good:
-                add(f'A-net-{name}-{each}', 'A', boundary(each, env=env))
-            else:
+            if each in ('exclude', 'worktree') or not good:  # 残りは `guard_stop_cases.py`
                 add(f'A-net-{name}-{each}', 'A', Step(lambda w, c=each: getattr(w, c)() if c in ('exclude', 'worktree') else [c, '--dir', str(w.repo), *required(c, '--dir')], command=each, env=env),
                     setup=ready)
     add('A-net-after-dir', 'A', check(args=lambda w: {'dir': w.root / 'nowhere'}, env={'INTEGRATE_GUARD_NET_TIMEOUT': 'x'}))
@@ -125,24 +123,11 @@ def group_a():
             add(f'A-zone-{kind}-{name}', 'A', Step(args, **fields), setup=setup, linux_only=only)
 
 
-# ---------------------------------------------------------------- 群 B(境界の印と事前検査)
+# ---------------------------------------------------------------- 群 B(事前検査と、自分の子の起動)
 
 def ready(w):
     """`exclude` の前の結果。機密の指定は既定の 3 つだけで、足す物が無い。"""
     previous(w, DEFAULT_GLOBS, [EXCLUDE])
-
-
-def boundary(name, *more, **kw):
-    """境界の印で止まる 3 コマンド。旧版は最後まで進む(この原本では、どこかで拒む)ので、Rust は固定の期待と比べる。"""
-    kw = {'check': 'differ', 'boundary': True, 'calls': False,
-          'rust': {'exit': 99, 'out': b'', 'err': f'ERROR [r4m-1-boundary] {name} は R4M-2 で移す\n'.encode().replace(b'[', b'\\['), 'made': []}, **kw}
-
-    def args(w):
-        value = {'--dir': str(w.repo), '--branch': 'task/x', '--reviewed-sha': w.oid('work'), '--base': 'main', '--base-sha': w.oid('theirs'), '--repo': 'github.com/o/r',
-                 '--merge-result': str(w.previous), '--expect-merge-result-sha256': '0' * 64, '--exclude-ere': EXCLUDE}
-        from guard_args_cases import REQUIRED
-        return [name, *(part for flag in REQUIRED[name] for part in (flag, value[flag])), *more]
-    return Step(args, command=name, **kw)
 
 
 def refused(w):
@@ -183,8 +168,11 @@ def foretold(command, message='', line=None, made=(), **fields):
 
     固定したときの根拠は、旧版の本文と、同じ種類の R4V の件の Mac の実測(`r4v1_cases.py` の `MAC_ONLY`)。Mac の実測と違えば不合格になり、両版の実測が
     出る。違ったときは、理由を調べてから人が直す。実測に合わせて書き直すだけにしない。
+    リポジトリを変える 3 コマンドの 18 件(`guard_stop_cases.py`)も同じ形で固定した。こちらは、まだ Mac で流していない。
     """
-    known = {'check': {'base_sha': '<oid1>', 'reviewed_sha': '<oid2>', 'head': '<oid3>', 'exclude_ere': [EXCLUDE]}, 'exclude': {'base_sha': '<oid1>', 'reviewed_sha': '<oid2>'},
+    merging = {'base_sha': '<oid1>', 'reviewed_sha': '<oid2>', 'exclude_ere': [EXCLUDE], 'exclude_globs': DEFAULT_GLOBS}
+    known = {'merge': {'base': 'main', 'reviewed_sha': '<oid1>', 'exclude_ere': [EXCLUDE]}, 'stage-resolved': merging, 'commit': merging,
+             'check': {'base_sha': '<oid1>', 'reviewed_sha': '<oid2>', 'head': '<oid3>', 'exclude_ere': [EXCLUDE]}, 'exclude': {'base_sha': '<oid1>', 'reviewed_sha': '<oid2>'},
              'worktree': {'head': '<oid1>', 'exclude_ere': [EXCLUDE]}}[command]
     lists = ('overlap', 'problem_paths', 'binary_conflicts', 'changed_paths', 'untracked', 'exclude_ere', 'exclude_globs', 'added_globs')
     names = ('result', 'reason', 'base', 'base_sha', 'reviewed_sha', 'merge_base', 'head', 'overlap', 'problem_paths', 'binary_conflicts', 'index_sha256', 'changed_paths', 'untracked', *lists[-3:])
@@ -193,15 +181,6 @@ def foretold(command, message='', line=None, made=(), **fields):
 
 
 def group_b():
-    from guard_args_cases import required
-    for name in ('merge', 'stage-resolved', 'commit'):
-        add(f'B-boundary-{name}', 'B', boundary(name))
-        add(f'B-boundary-{name}-bad-values', 'B', Step(lambda w, c=name: [c, '--dir', str(w.repo), *required(c, '--dir')], command=name, check='differ', boundary=True, calls=False,
-                                                     rust=boundary(name).rust))
-        add(f'B-boundary-{name}-refused-repository', 'B', boundary(name), setup=both(refused, suspicious))
-        add(f'B-boundary-{name}-not-repository', 'B', Step(lambda w, c=name: [c, '--dir', str(w.home), *required(c, '--dir')], command=name, check='differ', boundary=True,
-                                                         calls=False, rust=boundary(name).rust))
-        add(f'B-boundary-{name}-sigchld', 'B', boundary(name, launch={'sigchld': 'ignore'}, sigchld=passed('git') | {'new': {}} if name == 'merge' else {'old': {}, 'new': {}}))
     for name, make in RUNS.items():
         add(f'B-precheck-refused-{name}', 'B', make(), setup=both(ready, refused))
         add(f'B-precheck-needs-accept-{name}', 'B', make(), setup=both(ready, suspicious))
@@ -1023,7 +1002,12 @@ def group_j():
 
 def cases():
     from guard_f_cases import group_f
+    from guard_merge_cases import group_l, group_m, group_n
+    from guard_resolve_cases import group_o, group_p
+    import guard_stop_cases as stops
     CASES.clear()
     for build in (group_a, group_b, group_c, group_d, group_e, group_f, group_g, group_h, group_i, group_j):
         build()
+    for build in (stops.group_a, stops.group_b, stops.group_g, stops.group_h, stops.group_i, stops.group_j, group_l, group_m, group_n, group_o, group_p):
+        build(add)
     return list(CASES)

@@ -5,7 +5,7 @@
 - 環境変数の取り決めは、検査専用の入口 `examples/integrate_guard_contract.rs` と同じ(`R4M_CONTRACT_*`)。どれも無ければ、旧版の
   動きを変えない。動作の実行は R4V の `inject_actions.py` を使う。R4V の包みは、読み込むと `review-guard.py` を動かすので使えない。
 - 地点の名前は「旧版の関数名:中の呼出し」。対象は、その呼出しに渡した名前か、fd を開いたときの名前。
-- `integrate-guard.py` が起動する `secret-profiles.py` も、この包みで動かす。
+- `integrate-guard.py` が起動する `secret-profiles.py` も、この包みで動かす。`origin-repo.py` は素のまま動かす(地点が無い)。
 - `R4M_WRAP_TRACE` があれば、`main` へ届いた例外の型と行(旧版のファイルの中で最も深い行)を JSON で書く。比較器が、狙いの行に
   届いたことを確かめるために使う。Rust は読まない。
 """
@@ -106,6 +106,7 @@ OS_SITES = {
     ('read_entry', 'fstat'): lambda names: names['parts'][-1], ('read_entry', 'read'): lambda names: names['parts'][-1],
     ('read_json_file', 'open'): None, ('read_json_file', 'stat'): None,
     ('read_json_file', 'fstat'): lambda names: names['name'], ('read_json_file', 'read'): lambda names: names['name'],
+    ('name_collisions', 'lstat'): None,
     ('current_profile', 'open'): None, ('current_profile_fd', 'open'): None, ('current_profile_fd', 'lstat'): None,
     ('current_profile_fd', 'fstat'): lambda names: 'project-profile.yml', ('current_profile_fd', 'read'): lambda names: 'project-profile.yml',
 }
@@ -142,13 +143,16 @@ def own_child(argv, kwargs):
     """自分の子(旧版では bash と Python のスクリプト)の、対象の名前と、差し替えた後の引数と、上限の名前。"""
     script, rest = (argv[1], argv[2:]) if argv[0] == 'bash' else (argv[2], argv[3:])
     subject = os.path.basename(script)
-    stub = 'SECRET' if subject == 'secret-profiles.py' else 'PRECHECK' if '--precheck' in rest else 'ERE'
+    stub = 'SECRET' if subject == 'secret-profiles.py' else 'ORIGIN' if subject == 'origin-repo.py' else 'PRECHECK' if '--precheck' in rest else 'ERE'
     if ENV.get(f'R4M_CONTRACT_{stub}_STUB'):
         argv = [ENV[f'R4M_CONTRACT_{stub}_STUB'], *rest]
     elif stub == 'SECRET':
         argv = [sys.executable, '-B', os.path.abspath(__file__), script, *rest]
         kwargs['env'] = {key: value for key, value in kwargs['env'].items() if key != 'R4M_WRAP_TRACE'}
     return subject, argv, 'PRECHECK' if stub == 'PRECHECK' else 'TOOL'
+
+
+NET = ('fetch', 'merge', 'commit')  # 通信の上限を使う git(取り込みの中断も `merge`)
 
 
 class SubprocessProxy:
@@ -162,7 +166,8 @@ class SubprocessProxy:
         elif function == 'excluded_paths':
             site, subject, limit = 'excluded_paths:run', 'grep', 'GREP'
         elif command[0] == 'git':
-            site, subject, limit = 'run', git_command(command), 'GIT'
+            site, subject = 'run', git_command(command)
+            limit = 'NET' if subject in NET else 'GIT'
         else:
             subject, command, limit = own_child(command, kwargs)
             site = 'run'

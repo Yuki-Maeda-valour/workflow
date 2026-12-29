@@ -19,6 +19,7 @@ pub mod sites {
     pub const READ_JSON_STAT: &str = "read_json_file:stat"; // 419
     pub const READ_JSON_FSTAT: &str = "read_json_file:fstat"; // 424・433
     pub const READ_JSON_READ: &str = "read_json_file:read"; // 427・429
+    pub const NAME_COLLISIONS_LSTAT: &str = "name_collisions:lstat"; // 609
     pub const EMIT: &str = "emit"; // 930
     pub use crate::commands::secret_profiles::process::{MAIN_RETURN, PRINT}; // `main` の中の `print` と、返った直後
     // Rust だけの地点: 自分の実行ファイルの控えを取る所と、照らす所。
@@ -26,8 +27,8 @@ pub mod sites {
     pub const EXE_BEFORE_SPAWN: &str = "exe:before-spawn";
     pub const EXE_AFTER_WAIT: &str = "exe:after-wait";
 
-    /// この単位の地点の全部。
-    pub const ALL: [&str; 18] = [
+    /// `integrate-guard.py` の地点の全部。
+    pub const ALL: [&str; 19] = [
         RUN,
         EXCLUDED_PATHS_RUN,
         OPEN_PARENT_OPEN,
@@ -40,6 +41,7 @@ pub mod sites {
         READ_JSON_STAT,
         READ_JSON_FSTAT,
         READ_JSON_READ,
+        NAME_COLLISIONS_LSTAT,
         EMIT,
         PRINT,
         MAIN_RETURN,

@@ -1,16 +1,20 @@
-//! `integrate-guard.py`(取り込みの照合の補助)の土台と、リポジトリを変えない 3 コマンドの移植(R4M-1・#605)。
+//! `integrate-guard.py`(取り込みの照合の補助)の 6 コマンドの移植。土台と `check`・`exclude`・`worktree` は
+//! R4M-1(#605)、リポジトリを変える `merge`・`stage-resolved`・`commit` は R4M-2(#606)。
 //! 製品の登録表には載せず、検査専用の入口 `examples/integrate_guard_contract.rs` だけが使う。
-//!
-//! 残りの 3 コマンド(`merge`・`stage-resolved`・`commit`)は、引数を確かめた後に [`boundary`] で止まる(R4M-2 が移す)。
 pub mod args;
 mod check;
 pub mod child;
 mod exclude;
 mod files;
+mod index;
 pub mod inject;
+mod merge;
+mod origin;
 mod readers;
+mod resolve;
 mod secrets;
 mod sha1;
+mod state;
 mod worktree;
 
 use crate::commands::environment_guard::error::PyException;
@@ -59,8 +63,9 @@ const LIST_FIELDS: [&str; 8] = [
     "exclude_globs",
     "added_globs",
 ];
-/// 移していないコマンドの終了値。旧版に無い値にする。
-const BOUNDARY_CODE: i64 = 99;
+
+/// 失敗を答える `emit` の、旧 Python の呼出しの深さ(`main` から直に呼ばれる)。
+const FAILURE_DEPTH: usize = 3;
 
 // ---------------------------------------------------------------- 失敗
 
@@ -72,8 +77,10 @@ pub struct Stop {
     pub result: &'static str,
     pub reason: Option<&'static str>,
     pub fields: Vec<(&'static str, PyValue)>,
-    /// `raise … from exc` の `exc`。
-    cause: Option<PyException>,
+    /// `raise … from exc` の `exc` か、別の例外の処理中に起きたときの元の例外。
+    context: Option<PyException>,
+    /// `from` で明示したか。
+    explicit_cause: bool,
 }
 
 impl Stop {
@@ -84,7 +91,8 @@ impl Stop {
             result,
             reason: None,
             fields: Vec::new(),
-            cause: None,
+            context: None,
+            explicit_cause: false,
         }
     }
 
@@ -93,17 +101,21 @@ impl Stop {
         Self::new(1, message, "error")
     }
 
-    pub fn paths(mut self, paths: Vec<Cps>) -> Self {
-        self.fields.push(("problem_paths", texts(paths)));
+    pub fn paths(self, paths: Vec<Cps>) -> Self {
+        self.field("problem_paths", texts(paths))
+    }
+
+    pub fn field(mut self, name: &'static str, value: PyValue) -> Self {
+        self.fields.push((name, value));
         self
     }
 
     /// 呼出履歴に出す形。
     fn exception(self) -> PyException {
         let mut error = PyException::new("Stop", &self.message);
-        if let Some(cause) = self.cause {
-            error = error.during(cause);
-            error.explicit_cause = true;
+        if let Some(context) = self.context {
+            error = error.during(context);
+            error.explicit_cause = self.explicit_cause;
         }
         error
     }
@@ -114,6 +126,39 @@ impl Stop {
 pub enum Failure {
     Stop(Box<Stop>),
     Py(PyException),
+}
+
+impl Failure {
+    /// `original` の処理中に起きた失敗にする。呼出履歴の最も古い所につなぐ。
+    pub fn during(self, original: PyException) -> Self {
+        fn append(error: &mut PyException, original: PyException) {
+            match &mut error.context {
+                Some(context) => append(context, original),
+                None => error.context = Some(Box::new(original)),
+            }
+        }
+        match self {
+            Self::Stop(mut stop) => {
+                match &mut stop.context {
+                    Some(context) => append(context, original),
+                    None => stop.context = Some(original),
+                }
+                Self::Stop(stop)
+            }
+            Self::Py(mut error) => {
+                append(&mut error, original);
+                Self::Py(error)
+            }
+        }
+    }
+
+    /// 呼出履歴に出す形。
+    pub fn exception(self) -> PyException {
+        match self {
+            Self::Stop(stop) => stop.exception(),
+            Self::Py(error) => error,
+        }
+    }
 }
 
 impl From<PyException> for Failure {
@@ -138,7 +183,8 @@ pub fn fail(message: &str) -> Failure {
 /// `raise fail(message) from cause`。
 pub fn fail_from(message: &str, cause: PyException) -> Failure {
     let mut stop = Stop::refused(message);
-    stop.cause = Some(cause);
+    stop.context = Some(cause);
+    stop.explicit_cause = true;
     stop.into()
 }
 
@@ -156,12 +202,13 @@ fn is_unexpected(error: &PyException) -> bool {
 pub struct Limits {
     pub git: f64,
     pub precheck: f64,
-    /// ERE への変換と機密指定の子。
+    /// ERE への変換・機密指定・origin の確かめの子。
     pub tool: f64,
     pub grep: f64,
-    /// 通信の上限。値の確かめはこの単位で行い、使うのは R4M-2。
-    #[allow(dead_code)]
+    /// fetch・取り込み・中断・commit の `git`。
     pub net: f64,
+    /// 検査専用の入口が決めた `net`。環境変数より先に効く。
+    pub fixed_net: Option<f64>,
     pub json_bytes: i64,
     pub file_bytes: i64,
 }
@@ -173,6 +220,7 @@ impl Limits {
         tool: 30.0,
         grep: 30.0,
         net: 120.0,
+        fixed_net: None,
         json_bytes: 16 * 1024 * 1024,
         file_bytes: 64 * 1024 * 1024,
     };
@@ -227,9 +275,11 @@ impl Guard<'_> {
         })
     }
 
-    /// 旧版 `emit`(925 行)。
+    /// 旧版 `emit`(925 行)。`depth` は `emit` 自身の呼出しの深さ。`merge` の結果のファイルから来た値は、
+    /// 深い入れ子や大きな数を含みうるので、書けるかどうかが深さと桁の上限で決まる。
     fn emit(
         &mut self,
+        depth: usize,
         result: &'static str,
         reason: Option<&'static str>,
         fields: &[(&'static str, PyValue)],
@@ -249,8 +299,10 @@ impl Guard<'_> {
         }
         data.insert_str("result", text_of(result));
         data.insert_str("reason", reason.map_or(PyValue::None, text_of));
-        // 値は文字列とその一覧だけなので、深さは結果に効かない。
-        let context = PyCtx::new(self.depth);
+        let context = PyCtx {
+            depth,
+            max_str_digits: self.max_str_digits,
+        };
         let mut line = dumps(&PyValue::Dict(data), DumpOptions::RECEIPT, context)?;
         line.push(0x0a);
         let streams = &mut *self.streams;
@@ -266,7 +318,8 @@ impl Guard<'_> {
         result: &'static str,
         fields: &[(&'static str, PyValue)],
     ) -> Result<i64> {
-        self.emit(result, None, fields)?;
+        // コマンドの関数 → `finish` → `emit`。
+        self.emit(self.depth + 2, result, None, fields)?;
         Ok(code)
     }
 }
@@ -327,12 +380,12 @@ pub fn check_oids<const N: usize>(args: &Args, names: [&str; N]) -> Result<[Stri
     Ok(found)
 }
 
-/// 旧版 `check_names`(150 行)の `--branch`。
-pub fn check_branch(args: &Args) -> Result<Cps> {
-    as_text(&args.value("branch"))
-        .filter(|name| valid_ref_name(name))
+/// 旧版 `check_names`(150 行)の 1 つ分。`name` は `branch` か `base`。
+pub fn check_name(args: &Args, name: &str) -> Result<Cps> {
+    as_text(&args.value(name))
+        .filter(|value| valid_ref_name(value))
         .map(<[u32]>::to_vec)
-        .ok_or_else(|| fail("--branch が参照の名前の形でない"))
+        .ok_or_else(|| fail(&format!("--{name} が参照の名前の形でない")))
 }
 
 /// 旧版 `check_eres`(157 行)。
@@ -383,19 +436,14 @@ fn net_timeout(raw: &[u8]) -> Option<f64> {
     (1..=120).contains(&value).then(|| f64::from(value))
 }
 
-/// 移していないコマンド。子を起動せず、何も変えずに止まる。
-fn boundary(guard: &mut Guard<'_>, command: &str) -> Result<i64> {
-    let line = format!("ERROR [r4m-1-boundary] {command} は R4M-2 で移す");
-    guard.streams.print_error(&cps(&line))?;
-    Ok(BOUNDARY_CODE)
-}
-
 fn dispatch(guard: &mut Guard<'_>, args: &Args) -> Result<i64> {
     match args.command() {
         "check" => check::run(guard, args),
         "exclude" => exclude::run(guard, args),
         "worktree" => worktree::run(guard, args),
-        command => boundary(guard, command),
+        "merge" => merge::run(guard, args),
+        "stage-resolved" => resolve::stage_resolved(guard, args),
+        _ => resolve::commit(guard, args),
     }
 }
 
@@ -410,7 +458,7 @@ fn report(guard: &mut Guard<'_>, failure: Failure) -> std::result::Result<i64, P
     };
     guard
         .print_error(&stop.message)
-        .and_then(|()| guard.emit(stop.result, stop.reason, &stop.fields))
+        .and_then(|()| guard.emit(FAILURE_DEPTH, stop.result, stop.reason, &stop.fields))
         .map_err(|error| error.during(original))?;
     Ok(stop.code)
 }
@@ -439,6 +487,9 @@ fn guarded(guard: &mut Guard<'_>, args: &Args) -> std::result::Result<i64, PyExc
             guard.print_error("usage: INTEGRATE_GUARD_NET_TIMEOUT は 1〜120 の整数")?;
             return Ok(2);
         };
+        guard.limits.net = seconds;
+    }
+    if let Some(seconds) = guard.limits.fixed_net {
         guard.limits.net = seconds;
     }
     dispatch(guard, args).or_else(|failure| report(guard, failure))

@@ -1,4 +1,4 @@
-//! 子の起動(旧版 88〜111・121〜126 行)。外部のプログラムは `git` と `grep` だけで、旧版が起動する 2 つのスクリプトの
+//! 子の起動(旧版 88〜118・121〜126 行)。外部のプログラムは `git` と `grep` だけで、旧版が起動する 3 つのスクリプトの
 //! 代わりに、自分の実行ファイルを `argv[0]` を変えて起動する。
 //!
 //! 子の標準エラーは、認証の入った URL を含みうるので、どの経路でも利用者へ出さない。
@@ -17,6 +17,8 @@ use std::path::Path;
 
 /// 事前検査と ERE への変換の子の `argv[0]`。検査専用の入口は、これに完全に一致するときだけ S3D の入口へ入る。
 pub const DIFF_SNAPSHOT: &str = "diff-snapshot.sh";
+/// origin の確かめの子の `argv[0]`。同じく、完全に一致するときだけ R4N の部品の入口へ入る。
+pub const ORIGIN_REPO: &str = "origin-repo.py";
 
 /// 旧版の `SAFE_GIT_PREFIX`(51 行)。
 pub const SAFE_GIT_PREFIX: [&str; 26] = [
@@ -49,6 +51,17 @@ pub const SAFE_GIT_PREFIX: [&str; 26] = [
 ];
 /// 旧版の `FS_FLAGS`(71 行)。
 pub const FS_FLAGS: [&str; 4] = ["-c", "core.filemode=true", "-c", "core.symlinks=true"];
+/// 旧版の `MERGE_FLAGS`(67 行)。覚えた解決を使わず、読める印を残し、保守を動かさない。
+pub const MERGE_FLAGS: [&str; 8] = [
+    "-c",
+    "rerere.enabled=false",
+    "-c",
+    "merge.conflictStyle=diff3",
+    "-c",
+    "maintenance.auto=false",
+    "-c",
+    "gc.auto=0",
+];
 
 const CHANGED: &str = "自分の実行ファイルが起動の後に変わった";
 
@@ -171,12 +184,27 @@ fn command_name<A: AsRef<[u8]>>(args: &[A]) -> String {
 
 /// 旧版 `git`(107 行)。0 でない終了値は失敗。
 pub fn git<A: AsRef<[u8]>>(guard: &mut Guard<'_>, extra: &[&str], args: &[A]) -> Result<Vec<u8>> {
-    let seconds = guard.limits.git;
-    let (code, out) = git_rc(guard, extra, args, seconds)?;
+    let done = git_rc(guard, extra, args, guard.limits.git)?;
+    succeeded(args, done)
+}
+
+fn succeeded<A: AsRef<[u8]>>(args: &[A], (code, out): (i32, Vec<u8>)) -> Result<Vec<u8>> {
     if code != 0 {
         return Err(fail(&format!("git {} が失敗した", command_name(args))));
     }
     Ok(out)
+}
+
+/// 通信の上限と `MERGE_FLAGS` を使う `git_rc`(取り込みと、その中断)。
+pub fn net_rc<A: AsRef<[u8]>>(guard: &mut Guard<'_>, args: &[A]) -> Result<i32> {
+    let (code, _) = git_rc(guard, &MERGE_FLAGS, args, guard.limits.net)?;
+    Ok(code)
+}
+
+/// 通信の上限と `MERGE_FLAGS` を使う `git`(fetch と commit)。
+pub fn net<A: AsRef<[u8]>>(guard: &mut Guard<'_>, args: &[A]) -> Result<()> {
+    let done = git_rc(guard, &MERGE_FLAGS, args, guard.limits.net)?;
+    succeeded(args, done).map(drop)
 }
 
 /// 自分の実行ファイルを、`argv[0]` を `name` にして動かす。前後で実体を照らす。
@@ -233,6 +261,17 @@ pub fn secret_profiles(guard: &mut Guard<'_>, commit: Option<&str>) -> Result<Co
         args.extend([&b"--ref"[..], commit.as_bytes()]);
     }
     own(guard, SECRET_PROFILES, &args, guard.limits.tool)
+}
+
+/// `origin-repo.py --dir <root>`(旧版の `tool`〈114 行〉)。
+pub fn origin_repo(guard: &mut Guard<'_>) -> Result<Vec<u8>> {
+    let root = guard.root.clone();
+    let args = [&b"--dir"[..], &root];
+    let done = own(guard, ORIGIN_REPO, &args, guard.limits.tool)?;
+    if done.returncode != 0 {
+        return Err(fail("ローカル照合が失敗した"));
+    }
+    Ok(done.stdout)
 }
 
 /// `grep -Eiz -- <expression>`(183 行)。子の環境には `LC_ALL=C` だけを足す。
@@ -312,6 +351,10 @@ mod tests {
         assert_eq!(seen(&dir), expected);
         let failure = message(git(&mut guard, &[], &["show", "x"]));
         assert_eq!(failure, "git show が失敗した");
+        assert_eq!(message(net(&mut guard, &["show", "x"])), failure);
+        let options = [&SAFE_GIT_PREFIX[..], &MERGE_FLAGS].concat().join(",");
+        let expected = format!("1|0|1||kept|-C,{},{options},show,x,\n", root.display());
+        assert_eq!(seen(&dir), expected);
     }
 
     #[test]
@@ -337,6 +380,8 @@ mod tests {
         );
         secret_profiles(&mut guard, Some("abc")).unwrap();
         assert_eq!(seen(&dir), format!("1|0|1||kept|--cwd,{root},--ref,abc,\n"));
+        origin_repo(&mut guard).unwrap();
+        assert_eq!(seen(&dir), format!("1|0|1||kept|--dir,{root},\n"));
         print_exclude_ere(&mut guard, b"*.x").unwrap();
         assert_eq!(
             seen(&dir),
@@ -383,6 +428,11 @@ mod tests {
         held.limits.tool = 0.2;
         assert_eq!(message(secret_profiles(&mut held, None)), late);
         assert_eq!(message(print_exclude_ere(&mut held, b"x")), late);
+        assert_eq!(message(origin_repo(&mut held)), late);
+        let mut held = guard();
+        held.limits.net = 0.2;
+        assert_eq!(message(net(&mut held, &["x"])), late);
+        assert_eq!(message(net_rc(&mut held, &["x"])), late);
         let mut held = guard();
         held.limits.grep = 0.2;
         let failure = message(grep(&mut held, b"x".to_vec(), b"x"));

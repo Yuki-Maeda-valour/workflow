@@ -1,10 +1,8 @@
 //! `main` の流れ・出力・3 コマンドの単体テスト。
-use super::testing::{ARG_ENV, Once, Scratch, message};
+use super::testing::{ARG_ENV, Once, Scratch, message, with_big_stack};
 use super::*;
 use crate::commands::environment_guard::pyops::sha_hex;
-use std::collections::BTreeMap;
 use std::os::unix::ffi::OsStrExt;
-use std::path::Path;
 
 /// 出力を受ける口と、その中身。ファイルは、開いたらすぐに名前を消す。
 fn captured() -> (Streams, impl Fn() -> String) {
@@ -151,66 +149,84 @@ fn the_directory_and_the_time_limit_are_checked_before_every_command() {
             startup.environ.insert(name, value.as_bytes());
             let mut streams = Streams::discard([false; 2]);
             let found = main(startup, &mut streams, Hooks::default()).unwrap();
-            // 通れば、境界の印(99)か、形の誤り(1)まで進む。
+            // 通れば、形の誤り(1)まで進む。
             assert_eq!(found == 2, code == 2, "{command} {value}: {found}");
         }
     }
     assert_eq!(net_timeout(b"007"), Some(7.0));
 }
 
+/// 起動した子の対象の名前を、起動の前に控える。`fail` は、その名前の `n` 回目を起動の失敗にする。
+struct Children {
+    started: std::sync::mpsc::Sender<String>,
+    fail: Vec<(&'static str, u32)>,
+}
+
+impl Inject for Children {
+    fn at(&mut self, site: &'static str, phase: Phase, subject: Option<&[u32]>) -> Option<i32> {
+        if phase == Phase::After || ![sites::RUN, sites::EXCLUDED_PATHS_RUN].contains(&site) {
+            return None;
+        }
+        let name = to_string(subject.unwrap());
+        let mut failure = None;
+        for (_, n) in self.fail.iter_mut().filter(|(child, _)| *child == name) {
+            *n = n.wrapping_sub(1);
+            failure = failure.or((*n == 0).then_some(2));
+        }
+        self.started.send(name).unwrap();
+        failure
+    }
+}
+
+/// 控えと、起動した名前を読む口。
+fn children(fail: &[(&'static str, u32)]) -> (Box<Children>, impl Fn() -> Vec<String>) {
+    let (started, names) = std::sync::mpsc::channel();
+    let fail = fail.to_vec();
+    let held = Box::new(Children { started, fail });
+    (held, move || names.try_iter().collect())
+}
+
 #[test]
-fn the_three_later_commands_stop_at_the_boundary_without_children() {
+fn the_three_later_commands_enter_their_own_bodies() {
     let dir = Scratch::with_repository();
     let repo = dir.repo().display().to_string();
-    let before = tree(&dir.repo());
-    for command in ["merge", "stage-resolved", "commit"] {
-        let mut startup = startup(&line(command, &repo, "x"));
-        // 子を探せない `PATH` でも同じに終わる。
-        startup.environ.insert(b"PATH", b"/nonexistent");
-        let hooks = Hooks {
-            inject: Box::new(NoChildren),
-            ..Hooks::default()
-        };
-        let (mut streams, out) = captured();
-        assert_eq!(main(startup, &mut streams, hooks).unwrap(), 99, "{command}");
-        assert_eq!(out(), "");
-    }
-    assert!(tree(&dir.repo()) == before);
-}
-
-/// 子の起動の地点を通ったら失敗する。
-struct NoChildren;
-
-impl Inject for NoChildren {
-    fn at(&mut self, site: &'static str, _: Phase, _: Option<&[u32]>) -> Option<i32> {
-        assert!(site != sites::RUN && site != sites::EXCLUDED_PATHS_RUN);
-        None
-    }
-}
-
-/// フォルダの下の全部の名前・権限・時刻・中身。
-fn tree(root: &Path) -> BTreeMap<std::path::PathBuf, (std::fs::FileType, u32, i64, Vec<u8>)> {
-    use std::os::unix::fs::MetadataExt;
-    let mut found = BTreeMap::new();
-    let mut waiting = vec![root.to_owned()];
-    while let Some(path) = waiting.pop() {
-        let info = path.symlink_metadata().unwrap();
-        let data = if info.is_file() {
-            std::fs::read(&path).unwrap()
-        } else {
-            Vec::new()
-        };
-        if info.is_dir() {
-            waiting.extend(
-                std::fs::read_dir(&path)
-                    .unwrap()
-                    .map(|item| item.unwrap().path()),
-            );
+    let oid = "0".repeat(40);
+    let result = dir.0.join("result");
+    let text = format!(
+        r#"{{"result": "needs-review", "base_sha": "{oid}", "reviewed_sha": "{oid}", "problem_paths": [], "binary_conflicts": [], "exclude_ere": [], "index_sha256": ""}}"#
+    );
+    std::fs::write(&result, &text).unwrap();
+    let result = format!("--merge-result={}", result.display());
+    let digest = format!("--expect-merge-result-sha256={}", sha_hex(text.as_bytes()));
+    let base = format!("--base-sha={oid}");
+    for name in ["merge", "stage-resolved", "commit"] {
+        // 形の誤りは、子を起動する前に止まる。
+        let (held, started) = children(&[]);
+        let line = line(name, &repo, "x");
+        let (code, out) = command(&dir, &line, false, held);
+        assert!(code == 1 && out.contains(r#""result": "error""#), "{out}");
+        assert!(started().is_empty(), "{name}");
+        // 形が合えば、本体の前提の確かめまで進む(レビュー済みの番号が違う)。
+        let mut line = self::line(name, &repo, &oid);
+        for (option, value) in [
+            ("--branch=b", "--branch=work"),
+            ("--base-sha=x", &base[..]),
+            ("--merge-result=x", &result),
+            ("--expect-merge-result-sha256=x", &digest),
+        ] {
+            line.iter_mut()
+                .filter(|item| **item == option)
+                .for_each(|item| *item = value);
         }
-        let shown = (info.file_type(), info.mode(), info.mtime_nsec(), data);
-        found.insert(path, shown);
+        let (held, started) = children(&[]);
+        let (code, out) = command(&dir, &line, false, held);
+        assert!(code == 1 && out.contains(&oid), "{name}: {out}");
+        assert_eq!(
+            started(),
+            ["diff-snapshot.sh", "symbolic-ref", "rev-parse"],
+            "{name}"
+        );
     }
-    found
 }
 
 const EMPTY_TAIL: &str = r#""changed_paths": [], "untracked": [], "exclude_ere": [], "exclude_globs": [], "added_globs": []}"#;
@@ -230,7 +246,7 @@ fn the_output_keeps_the_legacy_order_and_defaults() {
         ("head", PyValue::None),
         ("merge_base", PyValue::None),
     ];
-    guard.emit("ok", Some("why"), &fields).unwrap();
+    guard.emit(5, "ok", Some("why"), &fields).unwrap();
     let expected = r#"{"result": "ok", "reason": "why", "base": null, "base_sha": "b", "reviewed_sha": null, "merge_base": null, "head": "h", "overlap": [], "problem_paths": ["\udcff", "\u3042"], "binary_conflicts": [], "index_sha256": null, "#;
     assert_eq!(out(), format!("{expected}{EMPTY_TAIL}\n"));
 }
@@ -341,16 +357,16 @@ fn argument_forms_follow_the_legacy_rules() {
     );
 }
 
-// ---------------------------------------------------------------- 3 コマンド
+// ---------------------------------------------------------------- コマンド
 
-/// `line` を `repo` で動かす。事前検査と機密指定の子は、`self` の台本で代える。
+/// `line` を `repo` で動かす。自分の子は、`self` の台本で代える。
 fn command(
     dir: &Scratch,
     line: &[&str],
     lost: bool,
     inject: Box<dyn Inject + Send>,
 ) -> (i64, String) {
-    let script = "#!/bin/sh\ncase \"$1 $3\" in --print*) printf '<%s>\\n' \"$3\";; *--precheck) ;; *) printf 'new\\000';; esac\n";
+    let script = "#!/bin/sh\ncase \"$1 $3\" in --dir*) printf '{\"origin\": true, \"same\": true, \"vcs\": false, \"repo\": \"h/o/r\"}';; --print*) printf '<%s>\\n' \"$3\";; *--precheck) ;; *) printf 'new\\000';; esac\n";
     dir.executable("bin/self", script);
     let items: Vec<Cps> = line.iter().map(|item| cps(item)).collect();
     let args = Args::parse(&items, &ARG_ENV, true).ok().unwrap();
@@ -532,9 +548,236 @@ fn the_legacy_limits_are_kept() {
         limits.net,
     ];
     assert_eq!(seconds, [30.0, 120.0, 30.0, 30.0, 120.0]);
+    assert_eq!(limits.fixed_net, None);
     assert_eq!(
         (limits.json_bytes, limits.file_bytes),
         (16_777_216, 67_108_864)
     );
     assert_eq!(crate::commands::secret_profiles::GIT_TIMEOUT, 10.0);
+}
+
+// ---------------------------------------------------------------- 出力の深さと桁
+
+/// `depth` 段の入れ子の一覧。
+fn nested(depth: usize) -> PyValue {
+    (1..depth).fold(PyValue::List(Vec::new()), |value, _| {
+        PyValue::List(vec![value])
+    })
+}
+
+#[test]
+fn success_and_failure_are_written_at_their_own_depth() {
+    with_big_stack(|| {
+        let dir = Scratch::new();
+        // 旧版で測った境目(本家の 3.10.11): 成功は 990 段、失敗は 992 段まで書ける。
+        for (depth, finished, reported) in [
+            (990, true, true),
+            (991, false, true),
+            (992, false, true),
+            (993, false, false),
+        ] {
+            let mut guard = dir.guard();
+            guard.set("exclude_globs", nested(depth));
+            assert_eq!(guard.finish(0, "ok", &[]).is_ok(), finished, "{depth}");
+            let answered = report(&mut guard, fail("x"));
+            assert_eq!(answered.is_ok(), reported, "{depth}");
+        }
+    });
+}
+
+#[test]
+fn the_digit_limit_applies_to_the_answer() {
+    use crate::commands::environment_guard::pyvalue::PyInt;
+    let dir = Scratch::new();
+    let number = |digits: usize| PyValue::Int(PyInt::from_decimal(false, &"9".repeat(digits)));
+    for (limit, digits, good) in [
+        (4300, 4300, true),
+        (4300, 4301, false),
+        (640, 641, false),
+        (0, 5000, true),
+    ] {
+        let mut guard = dir.guard();
+        guard.max_str_digits = limit;
+        guard.set("merge_base", number(digits));
+        let found = guard.finish(0, "ok", &[]);
+        assert_eq!(found.is_ok(), good, "{limit} {digits}");
+        if !good {
+            assert_eq!(testing::unexpected(found), "ValueError");
+        }
+    }
+}
+
+// ---------------------------------------------------------------- 取り込み
+
+/// 取り込み先が `theirs`、作業が `ours` を変えた、手元の origin つきのリポジトリと、作業と取り込み先の番号。
+fn diverged(ours: &[(&str, &str)], theirs: &[(&str, &str)]) -> (Scratch, String, String) {
+    let dir = Scratch::with_repository();
+    dir.git(&["config", "user.name", "t"]);
+    dir.git(&["config", "user.email", "t@example.invalid"]);
+    dir.git(&["checkout", "-q", "-b", "main"]);
+    let base = dir.commit(theirs);
+    let origin = dir.0.join("origin.git").display().to_string();
+    dir.git(&["clone", "-q", "--bare", ".", &origin]);
+    dir.git(&["remote", "add", "origin", &origin]);
+    dir.git(&["checkout", "-q", "work"]);
+    dir.git(&["branch", "-q", "-D", "main"]);
+    let work = dir.commit(ours);
+    (dir, work, base)
+}
+
+/// `merge` の結果。`fail` は、起動の失敗にする子。
+fn merged(dir: &Scratch, work: &str, fail: &[(&'static str, u32)]) -> (i64, String, Vec<String>) {
+    let repo = dir.repo().display().to_string();
+    let line = [
+        "merge",
+        "--dir",
+        &repo,
+        "--branch=work",
+        "--base=main",
+        "--repo=h/o/r",
+        "--exclude-ere=secret",
+        "--reviewed-sha",
+        work,
+    ];
+    let (held, started) = children(fail);
+    let (code, out) = command(dir, &line, false, held);
+    (code, out, started())
+}
+
+fn in_progress(dir: &Scratch) -> bool {
+    dir.repo().join(".git/MERGE_HEAD").exists()
+}
+
+#[test]
+fn a_clean_integration_is_committed_with_both_parents() {
+    let (dir, work, base) = diverged(&[("ours", "o\n")], &[("theirs", "t\n")]);
+    let (code, out, _) = merged(&dir, &work, &[]);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.starts_with(r#"{"result": "merged", "reason": null, "base": "main""#));
+    let line = dir.git(&["rev-list", "--parents", "-n", "1", "work"]);
+    assert!(line.ends_with(&format!(" {work} {base}")), "{line}");
+    let message = dir.git(&["log", "-1", "--format=%B"]);
+    assert_eq!(
+        message,
+        "Merge remote-tracking branch 'origin/main' into work"
+    );
+    // 取り込んだ後は、もう取り込む物が無い。
+    let head = dir.git(&["rev-parse", "HEAD"]);
+    let (code, out, started) = merged(&dir, &head, &[]);
+    assert!(code == 0 && out.contains("up-to-date"), "{out}");
+    assert!(!started.contains(&"merge".to_owned()));
+}
+
+#[test]
+fn a_failure_is_given_up_only_after_the_first_look_at_the_merge() {
+    const LEFT: &str = "取り込みの途中の状態が残った";
+    // `rev-parse` は、前提で 5 回(ブランチ・HEAD・MERGE_HEAD・object の形式・取り込み先)流れ、6 回目が 1 回目の確かめ。
+    let first = 6;
+    for (fail, code, left, aborted) in [
+        // 1 回目の確かめの失敗では、取り消さない。
+        (&[("rev-parse", first)][..], 1, true, false),
+        (&[("rev-parse", first + 1)], 1, false, true),
+        (&[("write-tree", 1)], 1, false, true),
+        (&[("commit", 1)], 1, false, true),
+        // 取り消しの直前の確かめと、取り消し自身の失敗。
+        (
+            &[("write-tree", 1), ("rev-parse", first + 2)],
+            1,
+            true,
+            false,
+        ),
+        (&[("write-tree", 1), ("merge", 2)], 1, true, true),
+        // 始まらなかった取り込み。
+        (&[("merge", 1)], 1, false, false),
+    ] {
+        let (dir, work, _) = diverged(&[("ours", "o\n")], &[("theirs", "t\n")]);
+        let (found, out, started) = merged(&dir, &work, fail);
+        assert_eq!(found, code, "{fail:?}: {out}");
+        assert_eq!(in_progress(&dir), left, "{fail:?}");
+        let merges = started.iter().filter(|name| *name == "merge").count();
+        assert_eq!(merges, if aborted { 2 } else { 1 }, "{fail:?}");
+        assert_eq!(dir.git(&["rev-parse", "HEAD"]), work, "{fail:?}");
+    }
+    let (dir, ..) = diverged(&[("ours", "o\n")], &[("theirs", "t\n")]);
+    dir.git(&["fetch", "-q", "origin", "main"]);
+    dir.git(&["merge", "-q", "--no-commit", "--no-ff", "FETCH_HEAD"]);
+    let mut guard = dir.guard();
+    let given_up = |guard: &mut Guard<'_>, failure| merge::given_up(guard, failure);
+    // レビューが要る終わり方は、途中のまま残す。
+    let review = given_up(&mut guard, Stop::new(3, "review", "needs-review").into());
+    assert_eq!(message(Err::<(), _>(review)), "review");
+    assert!(in_progress(&dir));
+    // 取り消せなければ、終了 4 も置き換わる。元の失敗は、呼出履歴に残る。
+    guard.environ.insert(b"PATH", b"/nonexistent");
+    let failure = given_up(&mut guard, Stop::new(4, "secret", "secret-overlap").into());
+    assert_eq!(message(Err::<(), _>(failure)), "外部コマンドを起動できない");
+    let (held, _started) = children(&[("merge", 1)]);
+    let mut guard = dir.guard();
+    guard.inject = held;
+    let failure = given_up(&mut guard, Stop::new(4, "secret", "secret-overlap").into());
+    let Failure::Stop(stop) = failure else {
+        panic!("Stop でない");
+    };
+    assert_eq!((stop.code, stop.message.as_str()), (1, LEFT));
+    assert_eq!(stop.exception().context.unwrap().type_name, "Stop");
+    // `SIGINT` は、取り消してから終了 1 になる。終了 4 は、そのまま。
+    let interrupt = process::interrupt();
+    let failure = given_up(&mut guard, interrupt.into());
+    assert_eq!(message(Err::<(), _>(failure)), "取り込みの途中で失敗した");
+    assert!(!in_progress(&dir));
+    let failure = given_up(&mut guard, Stop::new(4, "secret", "secret-overlap").into());
+    assert_eq!(message(Err::<(), _>(failure)), "secret");
+}
+
+#[test]
+fn a_conflict_is_kept_resolved_and_committed() {
+    let (ours, theirs) = ([("source.txt", "ours\n")], [("source.txt", "theirs\n")]);
+    let (dir, work, base) = diverged(&ours, &theirs);
+    let (code, held, _) = merged(&dir, &work, &[]);
+    assert_eq!(code, 3, "{held}");
+    assert!(held.starts_with(r#"{"result": "needs-review", "reason": "conflict""#));
+    assert!(held.contains(r#""problem_paths": ["source.txt"], "binary_conflicts": []"#));
+    assert!(in_progress(&dir));
+    let result = dir.0.join("result");
+    std::fs::write(&result, &held).unwrap();
+    let (result, digest) = (result.display().to_string(), sha_hex(held.as_bytes()));
+    let repo = dir.repo().display().to_string();
+    let resolution = |name: &'static str| {
+        let line = [
+            name,
+            "--dir",
+            &repo,
+            "--branch=work",
+            "--exclude-ere=secret",
+            "--exclude-ere=<new>",
+            "--reviewed-sha",
+            &work,
+            "--base-sha",
+            &base,
+            "--merge-result",
+            &result,
+            "--expect-merge-result-sha256",
+            &digest,
+        ];
+        command(&dir, &line, false, Box::new(Plain))
+    };
+    // 印が残る間は、どちらも進まない。
+    assert_eq!(resolution("stage-resolved").0, 1);
+    assert_eq!(resolution("commit").0, 1);
+    std::fs::write(dir.repo().join("source.txt"), "both\n").unwrap();
+    assert_eq!(resolution("commit").0, 1);
+    let (code, out) = resolution("stage-resolved");
+    assert!(
+        code == 0 && out.starts_with(r#"{"result": "resolved""#),
+        "{out}"
+    );
+    let (code, out) = resolution("commit");
+    assert!(
+        code == 0 && out.starts_with(r#"{"result": "committed""#),
+        "{out}"
+    );
+    assert!(out.contains(r#""overlap": ["source.txt"]"#), "{out}");
+    assert_eq!(dir.git(&["rev-parse", "work^2"]), base);
+    assert_eq!(dir.git(&["show", "work:source.txt"]), "both");
+    assert!(!in_progress(&dir));
 }

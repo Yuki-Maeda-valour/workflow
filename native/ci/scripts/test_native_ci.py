@@ -6900,7 +6900,7 @@ class R4MConnectionTests(TempCase):
     build に足したのは、example のビルドと単体検査だけ。比較は #516 の形で 1 回目のビルドだけ。"""
 
     UNIT = ["cargo", "test", "--locked", "-p", "dev-workflow-cli", "--example", "integrate_guard_contract", "--",
-            "--skip", "environment_guard::", "--skip", "diff_snapshot::", "--skip", "host_check::", "--skip", "subcommand_args::"]
+            "--skip", "environment_guard::", "--skip", "diff_snapshot::", "--skip", "host_check::", "--skip", "subcommand_args::", "--skip", "publish_guard::"]
     ENV = {"PATH": "/gnu"}
 
     def setUp(self):
