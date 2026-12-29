@@ -46,10 +46,7 @@
    ]
   },
   "mac-tools": {
-   "needs": [
-    "build-intel",
-    "build-apple"
-   ],
+   "needs": "build-intel",
    "runs-on": "macos-15-intel",
    "timeout-minutes": 60,
    "steps": [
@@ -119,16 +116,12 @@
       "retention-days": 7
      }
     }
-   ],
-   "needs": [
-    "build-intel"
    ]
   },
   "combine": {
    "needs": [
     "build-intel",
-    "build-apple",
-    "mac-tools"
+    "build-apple"
    ],
    "runs-on": "macos-15",
    "timeout-minutes": 15,
@@ -179,8 +172,7 @@
   "mac-intel-tools-1": {
    "needs": [
     "combine",
-    "mac-tools",
-    "mac-apple-tools-1"
+    "mac-tools"
    ],
    "runs-on": "macos-15-intel",
    "timeout-minutes": 145,
@@ -333,9 +325,7 @@
    ]
   },
   "build-probe": {
-   "needs": [
-    "mac-intel-tools-1"
-   ],
+   "needs": "build-intel",
    "runs-on": "macos-15-intel",
    "timeout-minutes": 90,
    "steps": [
@@ -373,9 +363,7 @@
    ]
   },
   "quality": {
-   "needs": [
-    "build-probe"
-   ],
+   "needs": "build-intel",
    "runs-on": "macos-15-intel",
    "timeout-minutes": 65,
    "steps": [
@@ -405,8 +393,7 @@
   },
   "mac-apple-tools-1-broken": {
    "needs": [
-    "mac-apple-tools-1",
-    "quality"
+    "combine"
    ],
    "runs-on": "macos-15",
    "timeout-minutes": 145,
