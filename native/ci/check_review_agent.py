@@ -9,10 +9,12 @@
   (853 行へ届いた全部のケースで全バイト)・止め所で止めた時の木・道具の起動の記録。
 - 組み立てた本文: 旧版は 853 行の `wc -c` の標準入力を観測用の包みが写す。Rust は `--r4x4-prompt-out <ファイル>` へ書く。
 - 旧版の道具の起動は、決まった地点と argv であることを確かめる。Rust が起動するのは、道具の文字コードが UTF-8 でも ASCII でも
-  ない地域設定の dirname・basename と、文を出すときの cat(817 行)だけ。そのときは argv・環境・fd・信号・cwd を比べる。
-- 境界(`--dry-run` でない起動): 旧版は PATH の観測用のランナーが最初に起動されたときに止まる。比較器がその時点の木を取り、
-  SIGKILL で止める。Rust は止め所 boundary で止め、木を取ってから合図を出す。旧版だけにある一時フォルダは、ちょうど 1 つで
-  中身が空であることを確かめて外す。
+  ない地域設定の dirname・basename と、文を出すときの cat(817 行)と、`--dry-run` でないときの timeout の確かめ(456〜461 行)だけ。
+  そのときは argv・環境・fd・信号・cwd を比べる。
+- 境界(ランナーを起動する手前。`--dry-run` でない起動だけが届く): 旧版は PATH の観測用のランナーが最初に起動されたときに、Rust は
+  止め所 boundary で止まる。どちらも、比較器がその時点の木を取ってから SIGKILL で止め、木・stdout・stderr を比べる。旧版だけに
+  ある一時フォルダは、ちょうど 1 つで中身が空であることを確かめて外す。境界から後は、check_review_agent_run.py(この比較器を
+  import する)が比べる。
 - 伏せるのは、ログの実行日時だけ(形と、始めと終わりの間にあることを、本物の date で確かめる)。
 - 最後の行は `合格: <N> 件(未実施 <M> 件)` か `不合格: …`。`--old-only` は、Rust を使わずに旧版を 2 回流して比べる
   (合格に数えない。終了値 3)。
@@ -76,8 +78,6 @@ OLD_SHA256 = '7cabe7d351626aac02d66152d28edf6958fd4804d2d94c7a7646554c2ce143a8'
 SOURCES = ROOT / 'native/crates/cli/src/commands/review_agent'
 FIXED_NAME = b'review-agent.sh'
 ENTRY = 'review_agent_contract'
-BOUNDARY = 99
-BOUNDARY_LINE = 'ERROR [r4x-4-boundary] ランナーの起動から後は R4X-5 で移す\n'.encode()
 CODESET_CODE = 20
 PREFIX = 'R4X-4'
 SIMULATE_MAC = os.environ.get('R4X4_SIMULATE_MAC') == '1'
@@ -109,7 +109,8 @@ NAMES = json.loads((FIXTURES / 'names.json').read_text(encoding='utf-8'))
 # 旧版がこの区間と境界で使う道具。observer.c で包む(timeout と python3 は Mac に無いことがある)。
 TOOL_NAMES = ('cat', 'cut', 'dirname', 'basename', 'mkdir', 'date', 'wc', 'tr', 'sed', 'mktemp', 'rm', 'timeout', 'python3')
 OPTIONAL_TOOLS = ('timeout', 'python3')
-RUST_NEVER = tuple(name for name in TOOL_NAMES if name not in ('cat', 'dirname', 'basename')) + ('runner',)
+RUST_NEVER = tuple(name for name in TOOL_NAMES if name not in ('cat', 'dirname', 'basename', 'timeout')) + ('runner',)
+TIMEOUT_CHECK = [b'timeout', b'-k', b'1', b'1', b'true']   # 456 行の確かめ
 # 旧版の側の止め方が PATH の包みでない地点(BASH_ENV の関数で止める)と、その関数の名前と呼び出し元の行。
 FUNCTION_POINTS = {'pin-cd-before': ('cd', (688, 710)), 'pin-pwd-before': ('pwd', (689, 712)),
                    'open-before': ('set', (657,))}
@@ -490,7 +491,6 @@ def case_entries(case, root, legacy):
 class Side(base.Side):
     prompt: bytes = None      # 853 行へ届いたときの、組み立てた本文
     stop_tree: dict = None    # 止め所で止めた時の木(比べる地点だけ)
-    final: dict = None        # 境界の合図の後の木(境界で止めた旧版には無い)
 
 
 def tool_order(case):
@@ -553,9 +553,9 @@ def prepare(case, root, legacy=True, real_cut=False):
         (root / 'gone').mkdir(exist_ok=True)
 
 
-def kill_old_at_boundary(process, root):
-    """境界で待つ旧版の bash・timeout・観測用のランナーを SIGKILL で止める(ランナーは合図を待っているので、記録の親の pid は
-    まだ生きている)。"""
+def kill_at_boundary(process, root):
+    """境界で止まっている本体と、旧版の timeout・観測用のランナーを SIGKILL で止める(ランナーは合図を待っているので、記録の
+    親の pid はまだ生きている)。"""
     os.kill(process.pid, signal.SIGKILL)
     process.wait()
     for record in base.records_of(root).get('runner', []):
@@ -700,13 +700,11 @@ def run_side(case, root, legacy, limit=None, real_cut=False):
                 if case.point not in TREE_DIFFERS_AT and case.fsize is None:
                     stop_tree = base.snapshot(root, force=False)
                 reader = at_stop(case, root, process)
-            if not at_boundary and (root / 'stop/stop-boundary').exists():
+            if (root / 'stop/stop-boundary').exists():
                 at_boundary = True
                 tree = base.snapshot(root, force=False)
-                if legacy:
-                    kill_old_at_boundary(process, root)
-                    break
-                base.release(root)
+                kill_at_boundary(process, root)
+                break
             if time.monotonic() > deadline:
                 timed_out = True
                 break
@@ -741,9 +739,8 @@ def run_side(case, root, legacy, limit=None, real_cut=False):
     copy = root / 'obs/prompt' if legacy else prompt_out
     if prompt is None and copy.is_file():
         prompt = copy.read_bytes()
-    final = None if legacy and at_boundary else base.snapshot(root)
-    side = Side(process.returncode, out, err, tree if at_boundary else final, records, marks, process.pid, timed_out,
-                plain_initial if at_boundary else initial, at_boundary, (begin, end), zone, prompt=prompt, stop_tree=stop_tree, final=final)
+    side = Side(process.returncode, out, err, tree if at_boundary else base.snapshot(root), records, marks, process.pid, timed_out,
+                plain_initial if at_boundary else initial, at_boundary, (begin, end), zone, prompt=prompt, stop_tree=stop_tree)
     side.masked = mask_side(case, root, side)
     return side
 
@@ -787,7 +784,6 @@ def mask_side(case, root, side):
         masked.problems += other.problems
         return other.tree
     masked.stop_tree = masked_tree(side.stop_tree)
-    masked.final = masked_tree(side.final)
     return masked
 
 
@@ -901,6 +897,33 @@ def measured_launches(case, root, tool, old, rust_items):
     return [f'{tool} の argv: 旧版 {o!r}・Rust {r!r}' for o, r in zip(want, got) if o != r]
 
 
+def timeout_check_problems(case, rust, alone):
+    """Rust の timeout の起動が、456 行の確かめの形だけか。`--dry-run` では流さない(結果を使わないため)。alone は、回数を照らす旧版の記録が無いこと。"""
+    theirs = rust.records.get('timeout', [])
+    wrong = [r['argv'] for r in theirs if r['argv'] != TIMEOUT_CHECK]
+    if wrong:
+        return [f'Rust の timeout の argv が確かめの形でない: {wrong!r}']
+    if case.dry_run and theirs:
+        return ['Rust が --dry-run で timeout を起動した']
+    if alone and len(theirs) > 1:
+        return [f'Rust の timeout の確かめが {len(theirs)} 回']
+    return []
+
+
+def compare_timeout_checks(case, old, rust, inherited, problems, measured):
+    """456 行の timeout の確かめを旧版と比べる。旧版の記録が無い Mac では、回数と argv だけを見る。"""
+    found = timeout_check_problems(case, rust, measured)
+    problems += found
+    if found or case.dry_run or measured:
+        return
+    ours, theirs = [r for r in old.records.get('timeout', []) if r['argv'] == TIMEOUT_CHECK], rust.records.get('timeout', [])
+    if len(ours) != len(theirs):
+        problems.append(f'timeout の確かめの回数: 旧版 {len(ours)}・Rust {len(theirs)}')
+        return
+    for o, r in zip(ours, theirs):
+        compare_launch('timeout', o, r, rust.pid, inherited, problems, case)
+
+
 def compare_records(case, root, old, rust, problems, measured=False):
     for tool in RUST_NEVER:
         if rust.records.get(tool):
@@ -913,6 +936,7 @@ def compare_records(case, root, old, rust, problems, measured=False):
         name, mark, value = entry.partition(b'=')
         if mark:
             inherited[name] = value
+    compare_timeout_checks(case, old, rust, inherited, problems, measured)
     if not measured:
         problems += old_record_problems(case, root, old)
     for tool in ('dirname', 'basename', 'cat'):
@@ -930,31 +954,6 @@ def compare_records(case, root, old, rust, problems, measured=False):
             continue
         for o, r in zip(old_items, rust_items):
             compare_launch(tool, o, r, rust.pid, inherited, problems, case)
-
-
-def split_boundary(stderr, want):
-    """Rust の stderr の末尾の境界の行(途中で切れたものも。行の頭から始まる want の頭の部分)と、その前。"""
-    for length in range(min(len(want), len(stderr)), 0, -1):
-        at = len(stderr) - length
-        if stderr[at:] == want[:length] and (at == 0 or stderr[at - 1:at] == b'\n'):
-            return stderr[:at], stderr[at:]
-    return stderr, b''
-
-
-def after_boundary(tree, final):
-    """境界で取った Rust の木と、合図の後の木の違い。境界では権限を変えずに読むので、その時点で
-    読めなかった物は種類と mode だけを比べ、そのフォルダの下に増えた名前は外す。"""
-    before, after = tree, final
-    sealed = {k for k, v in before.items() if v[0] != 'symlink' and v[2] == 'unreadable'}
-    after = {k: v for k, v in after.items() if not any(k.startswith(f'{folder}/') for folder in sealed)}
-    changed = []
-    for key in sorted(set(before) | set(after)):
-        a, z = before.get(key), after.get(key)
-        if key in sealed and a and z:
-            a, z = a[:2], z[:2]
-        if a != z:
-            changed.append(key)
-    return changed
 
 
 TEMPORARY = re.compile(r'^tmp/tmp\.[A-Za-z0-9]{10}$')
@@ -1103,7 +1102,7 @@ def euc_problems(case, root, entry, rust):
         if (rust.returncode, rust.stdout, rust.stderr) != (EUC_USAGE_RUST, b'', want) or rust.timed_out or rust.records or rust.prompt is not None:
             problems.append(f'EUC-JP の使い方の件の Rust が、固定した期待(終了値 {EUC_USAGE_RUST} と使い方の文)と違う: {rust.returncode}・{rust.stderr[:200]!r}')
         return problems
-    if rust.returncode in (0, BOUNDARY) or rust.at_boundary:
+    if rust.returncode == 0 or rust.at_boundary:
         problems.append(f'EUC-JP で Rust が進んだ: 終了値 {rust.returncode}')
     return problems + fixed_problems(dataclasses.replace(case, fixed=MAC_EUC), root, rust)
 
@@ -1280,23 +1279,10 @@ def compare_sides(case, root, old, rust, reference=None, plain=None, measured=Fa
     elif rust.at_boundary:
         if not getattr(result, 'from_fixed', False):
             old_tree = without_temporary(old_tree, known_runner(case), problems)
-        if rust.returncode != BOUNDARY:
-            problems.append(f'境界の後の Rust の終了値が {BOUNDARY} でない: {rust.returncode}')
-        before, line = split_boundary(rust_err, BOUNDARY_LINE)
-        if line != BOUNDARY_LINE and case.fsize is None and case.stderr in ('file', 'pipe'):
-            problems.append(f'境界の行が違う: {line!r}')
-        if before != old_err:
-            problems.append(base.diff_text('stderr(境界の行の前)', old_err, before))
-        changed = after_boundary(rust.masked.tree, rust.masked.final)
-        if changed:
-            problems.append(f'境界の後に、Rust が木を変えた: {changed[:8]}')
-    else:
-        if rust.returncode == BOUNDARY:
-            problems.append('境界に届かずに、Rust が終了値 99 で終わった')
-        if expected_code != rust.returncode:
-            problems.append(f'終了値: 旧版 {expected_code}・Rust {rust.returncode}')
-        if old_err != rust_err:
-            problems.append(base.diff_text('stderr', old_err, rust_err))
+    elif expected_code != rust.returncode:
+        problems.append(f'終了値: 旧版 {expected_code}・Rust {rust.returncode}')
+    if old_err != rust_err:
+        problems.append(base.diff_text('stderr', old_err, rust_err))
     if result.masked.stdout != rust.masked.stdout:
         problems.append(base.diff_text('stdout', result.masked.stdout, rust.masked.stdout))
     problems += base.tree_problems('ファイルの残り', old_tree, rust.masked.tree, rust, result)
@@ -1503,18 +1489,12 @@ def load_expected():
 
 def kept_outcome(case, root, side, legacy):
     """kept のケースの結果の全部: 終了値・stdout・stderr・変わった木(ログの場所と中身の sha256)・本文・境界に届いたか。
-    境界に届いた側は、旧版だけの一時フォルダと、Rust だけの境界の行を外し、終了値の欄を「境界」にする。"""
+    境界に届いた側は、旧版だけの一時フォルダを外し、終了値の欄を「境界」にする。"""
     problems, code = [], side.returncode
     stderr, tree = old_text(case, side) if legacy else side.masked.stderr, side.masked.tree
     if side.at_boundary:
         if legacy:
             tree = without_temporary(tree, known_runner(case), problems)
-        else:
-            if code != BOUNDARY or not stderr.endswith(BOUNDARY_LINE):
-                raise Mismatch(f'境界の終わり方が違う: {code}・{stderr[-200:]!r}')
-            stderr = stderr[:-len(BOUNDARY_LINE)]
-            if after_boundary(side.masked.tree, side.masked.final):
-                raise Mismatch('境界の後に、Rust が木を変えた')
         code = '境界'
     if problems or side.masked.problems or side.timed_out:
         raise Mismatch(f'結果を期待と比べられない: {problems + side.masked.problems}')
@@ -1536,7 +1516,10 @@ def kept_problems(case, root, rust, expected=None):
         return ['時間切れ(Rust)']
     got = kept_outcome(case, root, rust, legacy=False)
     problems = [f'{key} が固定した期待と違う: 期待 {want.get(key)!r:.400}・Rust {got[key]!r:.400}' for key in got if got[key] != want.get(key)]
-    allowed = ('dirname', 'basename') if tools_launched(case) else ()
+    problems += timeout_check_problems(case, rust, alone=True)
+    if rust.at_boundary and TOOLS is not None and 'timeout' in TOOLS.real and not rust.records.get('timeout'):
+        problems.append('Rust が timeout の確かめを流さずに、ランナーの起動まで進んだ')
+    allowed = ('timeout', *(('dirname', 'basename') if tools_launched(case) else ()))
     if any(rust.records.get(tool) for tool in TOOL_NAMES + ('runner',) if tool not in allowed):
         problems.append(f'Rust が道具を起動した: {sorted(rust.records)}')
     if case.expect is not None:
@@ -1562,7 +1545,7 @@ def back_to_raw(side, raw):
     def back_records(records):
         return {tool: [{**item, 'argv': [back(arg) for arg in item['argv']]} for item in items] for tool, items in records.items()}
     return dataclasses.replace(side, stdout=back(side.stdout), stderr=back(CD_NAME.sub(cd_line, side.stderr)), prompt=back(side.prompt), masked=None, records=back_records(side.records),
-                               **{name: back_tree(getattr(side, name)) for name in ('tree', 'initial', 'final', 'stop_tree')})
+                               **{name: back_tree(getattr(side, name)) for name in ('tree', 'initial', 'stop_tree')})
 
 
 def mirror_problems(case, root, old, kept, expected=None):
@@ -1800,13 +1783,10 @@ def expect_dry_run(side, root, legacy):
 
 
 def expect_boundary(side, root, legacy):
-    """完了条件 7: 境界まで進む(Rust は終了値 99。ランナーを起動しない)。"""
+    """完了条件 7: 境界まで進む(Rust は、境界の手前でランナーを起動しない)。"""
     problems = [] if side.at_boundary else ['境界に届いていない']
-    if not legacy:
-        if side.returncode != BOUNDARY or not side.stderr.endswith(BOUNDARY_LINE):
-            problems.append(f'境界の行と終了値 99 で終わっていない: {side.returncode} {side.stderr[-200:]!r}')
-        if side.records.get('runner'):
-            problems.append('Rust がランナーを起動した')
+    if not legacy and side.records.get('runner'):
+        problems.append('Rust が、境界の手前でランナーを起動した')
     return problems
 
 
@@ -1846,7 +1826,7 @@ def expect_body(body, note):
 
 
 def expect_launch(*words):
-    """境界で、旧版がその並びでランナーを起動しようとした(比べるのは、最後の本文の前まで)。Rust はランナーを起動しないので、記録の行だけを見る。"""
+    """境界で、旧版がその並びでランナーを起動しようとした(比べるのは、最後の本文の前まで)。Rust はランナーを起動する前に止まるので、記録の行だけを見る。"""
     line = '- 解決後のコマンド: `'.encode() + b' '.join([*words, '<プロンプト>'.encode()]) + b'`'
 
     def check(side, root, legacy):
@@ -1899,7 +1879,7 @@ def group_startup():
         add(f'SHLVL[{level}]-道具', tool, env={**EUC, 'SHLVL': level}, needs=('dirname',))
     for label, level in (('7LF', '7\n'), ('999LF', '999\n'), ('7CR', '7\r'), ('LF7', '\n7')):
         add(f'SHLVL[{label}]-道具', tool, env={**EUC, 'SHLVL': level}, needs=('dirname',))
-    for value in ('x', '99', '-1', '0', '1', '2'):
+    for value in ('x', '99', '-1', '0', '1', '2', '7', '8', '9'):      # 7・8・9 番は、起動の時には閉じている
         add(f'BASH_XTRACEFD[{value}]', ['--runner'], env={'BASH_XTRACEFD': value})
     for value in ('30', '53', '4.0', 'x', '5.2', '51'):
         add(f'BASH_COMPAT[{value}]', ['--runner'], env={'BASH_COMPAT': value}, allowed_env=('BASH_COMPAT',))
@@ -3531,8 +3511,8 @@ def measure_each(cases, root, jobs, one):
 
 
 def rust_alone_goes(old, rust):
-    """旧版が 0 以外で終わる入力で、Rust が進む(0 か境界の 99)か。境界まで進んだ旧版は、止まっていない。"""
-    return old not in (0, '境界') and rust in (0, BOUNDARY, '境界')
+    """旧版が 0 以外で終わる入力で、Rust が進む(0 か境界)か。境界まで進んだ旧版は、止まっていない。"""
+    return old not in (0, '境界') and rust in (0, '境界')
 
 
 def bash_version():

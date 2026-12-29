@@ -5,5 +5,5 @@
  "about": "Rust の中の rm が上限で死んだとき、INT の後でも知らせを書く",
  "file": "native/crates/cli/src/commands/implement_agent/shell.rs",
  "old": "        self.rm_notice(&status);\n    }\n",
- "new": "        launch::notify(self, sites::CLEANUP_RM.line, &status, RM_TEXT);\n    }\n"
+ "new": "        launch::notify(self, sites::CLEANUP_RM.line, &status, sites::CLEANUP_RM_TEXT);\n    }\n"
 }

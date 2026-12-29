@@ -1,0 +1,11 @@
+{
+ "name": "c-failure-normalized",
+ "group": "本実行",
+ "case": "終了値1",
+ "required": "本実行の失敗を正規化へ進める",
+ "about": "本実行の終了値が 0 でなくても、正規化へ進む",
+ "file": "native/crates/cli/src/commands/review_agent/execute.rs",
+ "function": "real_run",
+ "old": "    if status == 0 {\n        return Ok(());",
+ "new": "    if status != 124 {\n        return Ok(());"
+}

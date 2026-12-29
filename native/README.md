@@ -1204,12 +1204,12 @@ D2(#542)で、製品の登録表へ2つの起動の形を足しました(`run_pr
 
 ## review-agentのランナーを起動する前まで(R4X-4)
 
-#567で、`review-agent.sh` の1〜927行のうち、ランナーを起動しない部分(引数・上書きのコマンド・ログの置き場・記録の頭・プロンプトの組み立て・判定1〜3・`--dry-run` の終わり)を実装しました。未登録・未配布です。製品CLIの登録表・help・配布・既存の呼出元は変えていません。ランナーの起動から後は R4X-5(#568)で移します。
+#567で、`review-agent.sh` の1〜927行のうち、ランナーを起動しない部分(引数・上書きのコマンド・ログの置き場・記録の頭・プロンプトの組み立て・判定1〜3・`--dry-run` の終わり)を実装しました。未登録・未配布です。製品CLIの登録表・help・配布・既存の呼出元は変えていません。ランナーの起動から後は、次の R4X-5 の節にあります。
 
-- 入口は `main_entry(argv, stop, prompt_out)` です。検査専用の `review_agent_contract` だけが呼びます。
+- 入口は `main_entry(argv, stop, wait, prompt_out)` です。`wait` は R4X-5 で足しました。検査専用の `review_agent_contract` だけが呼びます。
   - `stop` は止め所の呼び返し、`prompt_out` は組み立てたプロンプトを書くファイルです。どちらも `None` なら何もしません。
   - `--dry-run` を付けると、旧版の最後(終了値0)まで動きます。
-  - 付けなければ、stderr に `ERROR [r4x-4-boundary] ランナーの起動から後は R4X-5 で移す` を出し、終了値99で止まります。
+  - 付けなければ、ランナーの起動へ進みます(R4X-5)。境界の印と終了値99は無くなりました。
 - `crates/cli/src/commands/review_agent/` の部品:
 
 | ファイル | 中身 |
@@ -1222,7 +1222,6 @@ D2(#542)で、製品の登録表へ2つの起動の形を足しました(`run_pr
 | `judge.rs` | 判定1〜3・コマンドの表示・dry-run の終わり |
 | `quoting.rs`・`wide.rs` | 文に出す名前の引用・bash が値を作り直すときの動き |
 | `sites.rs` | 失敗の場所と、旧版の行番号の表 |
-| `not_started.rs` | ランナーを起動する部品(`implement_agent` の `runner`・`output`・`execute`)の、何もしない代わり。共用の `shell.rs` を組むためだけに置く。R4X-5(#568)で本物に替えて消す |
 | `tests.rs` | 単体テスト |
 
 - `implement_agent` の `childenv`・`launch`・`locale`・`log_place`・`paths`・`quoting`・`remove`・`shell`・`stdio`・`tools`・`wprint` を、`#[path]` で読み込んで使います。使わない公開の関数の警告は、読み込みの宣言で止めています。
@@ -1234,7 +1233,7 @@ D2(#542)で、製品の登録表へ2つの起動の形を足しました(`run_pr
   - `implement-agent` の側の直し(#583)も使います。
 - `crates/platform/src/bash_locale.rs` は、Mac の libc の関数(`newlocale`・`mbrtowc_l`・`iswspace_l`・`iswprint_l`・`isspace_l`・`isprint_l`・`nl_langinfo_l`)を安全な関数で公開します。Mac だけで組み込みます。全部の種類が入っているかは、`crates/platform/src/implement_agent.rs` の `mac_all_installed` で確かめます。文字コードの名前は、同じファイルの `mac_codeset_of` で読みます(`en_US` のように名前が空のときは、`あ` を読んで UTF-8 かを決めます)。Mac の2機種(x86_64・arm64)の実機で、直した後の比較と単体が全部合格しました(2026-12-27)。
 - `crates/cli/examples/review_agent_contract.rs` は検査専用入口です。隠しの引数は、先頭にあるときだけ受けます。
-  - `--r4x1-stop <フォルダ>`: 止め所で合図を待ちます。`cat`・`cat-before`・`wc-before` は、入口の表 `RENAMED` で共用の地点に読み替えます。
+  - `--r4x1-stop <フォルダ>`: 止め所で合図を待ちます。`cat`・`cat-before`・`wc-before` は、R4X-5 で共用の `Point` に足しました(それまでは、入口の表で別の地点に読み替えていました)。
   - `--r4x4-prompt-out <ファイル>`: 853行の時点で、組み立てたプロンプトを書きます。
   - `--r4x4-bash-text`: 標準入力の値ごとに、字の扱いの結果を出します。ほかの引数と組にしません。
 - Rust の単体テストは、`cargo test --locked -p dev-workflow-cli --example review_agent_contract -- --skip environment_guard:: --skip host_check::` で流れます(Linux で128件。2026-12-27)。
@@ -1242,6 +1241,44 @@ D2(#542)で、製品の登録表へ2つの起動の形を足しました(`run_pr
 
 契約・止まる条件・認めた差は [設計のR4X-4節](../docs/design.md#review-agentのランナーを起動する前までr4x-4)にあります。
 [比較の手順と件数](../docs/testing.md#r4x-4の比較)に従ってください。通常の`cargo test --locked`だけでは、exampleの単体検査と旧版比較は完了しません。
+
+## review-agentの起動から後と出力の正規化(R4X-5)
+
+#568で、`review-agent.sh` の456〜521行と858〜1198行(起動と止め方・一時フォルダ・ヘルプ照合・疎通プローブ・本実行・出力の正規化・結果)を実装しました。これで `review-agent.sh` の全部の行が動きます。未登録・未配布です。製品CLIの登録表・help・配布・既存の呼出元は変えていません。
+
+- 入口は R4X-4 と同じ `review_agent_contract` です。`main_entry(argv, stop, wait, prompt_out)` の `wait` は、待ちに入った印の呼び返し(`runner::WaitHook`)で、検査専用の入口だけが使います。
+- `crates/cli/src/commands/review_agent/` に足した部品:
+
+| ファイル | 中身 |
+|---|---|
+| `execute.rs` | 一時フォルダ・ヘルプ照合・疎通プローブ・本実行・モデルと版の行 |
+| `normalize/mod.rs` | 正規化の道の選び方・正規化で作るファイル(`Room`)・形の確かめ・結果 |
+| `normalize/python.rs` | Python の道の計算。旧版の Python(本家 CPython 3.10.11)と同じ結果を作る |
+| `normalize/trace.rs` | Python が捕まえない例外で終わるときの呼出履歴 |
+| `normalize/jq.rs` | jq の道。`jq` の起動と、2つの `awk` の処理 |
+| `variables.rs` | スクリプトの変数と、bash が子へ渡す環境を作り直す行(`LINENO`) |
+
+- `judge::same_command` が、判定した引数の並びと起動する並びを、起動の直前に照らします。
+- `implement_agent` の `common_run`・`output`・`runner` も、`#[path]` で読み込んで使います。
+  - `common_run.rs` は、`cd` と戻り・ヘルプの語の照合・一時フォルダの名前の部品で、`implement-agent.sh` と `review-agent.sh` の Rust 版が使います。
+- `environment_guard` の2つのファイルを変えました。製品の `environment-guard` も使う部品です。配布物は変えていないので、次の配布から入ります。
+  - `pyjson.rs`: `raw_decode` を足しました。フックの無い読み取り(`parse_object`)は、読んだ順に辞書へ直接入れます。
+  - `pyvalue.rs` の `PyDict`: キーから位置を引く索引を、項目が8個を超えたときだけ作ります。探すときに鍵のコピーを作りません。
+  - 結果は変わりません。旧版の Python・直す前の Rust・直した後の Rust を5,349件で比べて違いは0件、S2E の比較758件も合格しました(2026-12-29)。
+- `crates/platform/src/review_agent.rs` は、次の操作を安全な関数で公開します。
+
+| 関数 | 中身 |
+|---|---|
+| `look`・`identity` | リンクをたどらずに種類・リンクの数・番号を調べます |
+| `open_to_write`・`open_to_read` | 握ったフォルダからの名前だけで開きます。普通のファイルで、名前が1つのときだけ渡します |
+| `raise`・`reserve_saved`・`with_saved` | `jq` の起動の間だけ、7・8・9番に、ログ・元の標準エラー・元の標準出力を置きます |
+
+- 止め所の地点は8つ増えました(`cat`・`cat-before`・`wc-before`・`normalize`・`jq`・`norm-written`・`verdict-cat`・`norm-cat`)。前の3つは R4X-4 で読み替えていた名前です。`<地点>-child` と書くと、その地点の後で最初に代わりの子を置いた所で止まります。
+- 単体テストは、R4X-4 と同じ `cargo test --locked -p dev-workflow-cli --example review_agent_contract -- --skip environment_guard:: --skip host_check::` で流れます(Linux で151件。2026-12-28)。platform の6件は `cargo test --locked` で流れます。
+- 新しい外部の crate は足していません。
+
+契約・安全の性質・認めた差は [設計のR4X-5節](../docs/design.md#review-agentの起動から後と出力の正規化r4x-5)にあります。
+[比較の手順と件数](../docs/testing.md#r4x-5の比較)に従ってください。
 
 ## Issue本文の取得・更新・作成(R4J)
 

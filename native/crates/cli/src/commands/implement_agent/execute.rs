@@ -1,27 +1,21 @@
 //! ヘルプ照合(937〜964 行)・疎通プローブ(975〜1018 行)・本実行と結果(1020〜1054 行)。
+use super::Context;
+use super::common_run::{enter, grep, leave, text};
 use super::judge;
-use super::launch;
-use super::locale::{Codeset, NeedTool, ToolLocale};
+use super::locale::{NeedTool, ToolLocale};
 use super::output::{self, Cat, End, Wanted};
 use super::paths;
-use super::record;
 use super::runner::{self, Redirect};
-use super::shell::{Flow, Part, Point, Shell, ToolWrite};
+use super::shell::{Flow, Point, Shell, ToolWrite};
 use super::sites::{self, Notice, Site};
 use super::state;
 use super::tools;
-use super::{Context, log_place};
 use dev_workflow_platform::implement_agent as os;
 use dev_workflow_platform::runner_process::Orphan;
-use os::Cwd;
 use std::os::fd::AsFd;
 
 /// ヘルプ照合の秒数(`HELP_TIMEOUT`)。
 const HELP_TIMEOUT: &[u8] = b"20";
-
-fn text(parts: &[&[u8]]) -> Vec<u8> {
-    parts.concat()
-}
 
 /// 937 行から最後まで。成功なら 0 で終わる。
 pub fn run(shell: &mut Shell, context: &Context, cmd: &[Vec<u8>]) -> Flow<u8> {
@@ -31,153 +25,6 @@ pub fn run(shell: &mut Shell, context: &Context, cmd: &[Vec<u8>]) -> Flow<u8> {
 }
 
 // ---- ヘルプ照合 ----
-
-/// `grep -qw -- <語> <ファイル>` の、Rust だけでの答え。
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Word {
-    Found,
-    Missing,
-    /// 当たりの隣が ASCII でないバイト(地域設定で結果が変わる)。
-    Unsure,
-}
-
-/// 語を探しながら読む。ためるのは、次の区切りへまたがりうる分(語の長さ+前の 1 バイト)だけ。
-pub struct WordSearch<'a> {
-    word: &'a [u8],
-    /// まだ照らしていない末尾と、その前の 1 バイト(`skip` が 1 のとき)。
-    kept: Vec<u8>,
-    skip: usize,
-    pub answer: Word,
-    /// 当たりのある行を、終わりまで読んだか。
-    line_read: bool,
-    /// 読んだ物が全部 ASCII か。
-    pub ascii: bool,
-}
-
-impl<'a> WordSearch<'a> {
-    pub fn new(word: &'a [u8]) -> Self {
-        Self {
-            word,
-            kept: Vec::new(),
-            skip: 0,
-            answer: Word::Missing,
-            line_read: false,
-            ascii: true,
-        }
-    }
-
-    pub fn feed(&mut self, data: &[u8]) {
-        self.ascii &= data.is_ascii();
-        self.line_read |= self.answer == Word::Found && data.contains(&b'\n');
-        self.kept.extend_from_slice(data);
-        self.scan(false);
-    }
-
-    /// ためているバイトの数。
-    #[cfg(test)]
-    pub fn kept(&self) -> usize {
-        self.kept.len()
-    }
-
-    /// 終わりまで読んだ。
-    pub fn end(&mut self) -> Word {
-        self.scan(true);
-        self.answer
-    }
-
-    /// 後ろの 1 バイトが分かる所まで照らす(`last` なら全部)。当たりの前後が「語の字」(ASCII の英数字と `_`)でないかを
-    /// 見る。
-    fn scan(&mut self, last: bool) {
-        let length = self.word.len();
-        if length == 0 {
-            self.kept.clear();
-            return;
-        }
-        let data = &self.kept;
-        let end = (data.len() + usize::from(last)).saturating_sub(length);
-        for at in self.skip..end {
-            if data.get(at..at + length) != Some(self.word) {
-                continue;
-            }
-            let before = at.checked_sub(1).and_then(|index| data.get(index));
-            let after = data.get(at + length);
-            let sides = [before, after];
-            if sides.iter().flatten().any(|byte| !byte.is_ascii()) {
-                self.answer = Word::Unsure;
-            } else if self.answer == Word::Missing
-                && !sides
-                    .iter()
-                    .flatten()
-                    .any(|byte| byte.is_ascii_alphanumeric() || **byte == b'_')
-            {
-                self.answer = Word::Found;
-                let rest = data.get(at + length..).unwrap_or_default();
-                self.line_read = rest.contains(&b'\n');
-            }
-        }
-        if end > self.skip {
-            self.kept.drain(..end - 1);
-            self.skip = 1;
-        }
-    }
-
-    /// 続きを読むか。読まずに答えが決まるのは、本物に聞くとき(`other` は、文字コードが UTF-8 でも ASCII でもないか)と、
-    /// 当たりのある行を読み終えたとき(本物の `grep -q` も、そこで読むのをやめる)。
-    pub fn wants_more(&self, other: bool) -> bool {
-        match self.answer {
-            _ if other && !self.ascii => false,
-            Word::Unsure => false,
-            Word::Found => !self.line_read,
-            Word::Missing => true,
-        }
-    }
-}
-
-/// 1 つの `grep -qw -- <語> "$HELP_OUT" 2>/dev/null`。
-fn grep(shell: &mut Shell, line: u32, word: &[u8], path: &[u8], notice: Notice) -> Flow<bool> {
-    let shown_line = shell.world.rebuild_environment(line);
-    let other = matches!(shell.tool_locale(line, b"grep").codeset, Codeset::Other(_));
-    let mut search = WordSearch::new(word);
-    let end = output::take(shell, path, None, Orphan::Dies, &mut |data| {
-        search.feed(data);
-        search.wants_more(other)
-    })?;
-    // 途中で読めなくなっても、当たりを見つけていれば成功。
-    let answer = match end {
-        _ if other && !search.ascii => Word::Unsure,
-        End::Open(_) | End::Died(_) => Word::Missing,
-        End::Done | End::Read(..) => search.end(),
-    };
-    let mut by_int = false;
-    let launched = answer == Word::Unsure;
-    let found = if launched {
-        let argv: Vec<Vec<u8>> = [b"grep".as_slice(), b"-qw", b"--", word, path]
-            .into_iter()
-            .map(<[u8]>::to_vec)
-            .collect();
-        let started = launch::start(
-            shell,
-            &launch::Command {
-                name: b"grep",
-                argv: &argv,
-                line: shown_line,
-                temporary: &[],
-                stdout: os::ChildOut::Inherit,
-                stderr: os::ChildErr::DevNull,
-                stdin: None,
-            },
-        );
-        let status = launch::wait(shell, started, launch::Kind::Foreground)?;
-        runner::notify_waited(shell, notice.line, &status, notice.command);
-        by_int = status.signal() == Some(os::SIGINT);
-        status.code() == Some(0)
-    } else {
-        answer == Word::Found
-    };
-    shell.stop_only(Point::HelpGrep, launched);
-    shell.after_foreground(by_int)?;
-    Ok(found)
-}
 
 /// 946・957 行: フラグ名と値の両方がヘルプに在るか。
 pub(super) fn help_has(shell: &mut Shell, context: &Context, line: u32, path: &[u8]) -> Flow<bool> {
@@ -304,59 +151,6 @@ pub fn probe_argv(shape: &state::Shape, cmd: &[Vec<u8>]) -> (Vec<Vec<u8>>, bool)
         index += 1;
     }
     (out, done)
-}
-
-/// 本体の `cd "<フォルダ>" || die 20 internal "<文>: <フォルダ>"`。元の居る所を返す。
-fn enter(shell: &mut Shell, site: Site, dir: &[u8], label: &str) -> Flow<Cwd> {
-    let moved = {
-        let place = &shell.world.place;
-        paths::cd(&place.here, &place.logical, dir)
-    };
-    shell.placed()?;
-    if !moved.stdout.is_empty() {
-        let shown = moved.stdout.clone();
-        shell.printf(site, 1, &[Part::Arg(&shown)])?;
-    }
-    if let Some(error) = &moved.error {
-        record::cd_error(shell, site.line, error);
-    } else if let Some(errno) = moved.lost {
-        shell.getcwd_error(b"cd", errno);
-    }
-    let before = shell.world.place.move_to(moved);
-    shell.checkpoint()?;
-    match before {
-        Some(before) => Ok(before),
-        None => Err(shell.die(20, "internal", &text(&[label.as_bytes(), b": ", dir]))),
-    }
-}
-
-/// `cd "$ORIG_PWD" || die 20 internal "元の作業ディレクトリへ戻れない: …"`。
-fn leave(shell: &mut Shell, site: Site, before: Cwd) -> Flow<()> {
-    let origin = shell
-        .world
-        .extra
-        .get("ORIG_PWD")
-        .unwrap_or_default()
-        .to_vec();
-    let back = shell.world.place.cd_home(before, &origin);
-    if shell.world.place.here.is_stuck() {
-        return Err(log_place::stuck(shell));
-    }
-    match back {
-        Ok(lost) => {
-            if let Some(errno) = lost {
-                shell.getcwd_error(b"cd", errno);
-            }
-            shell.checkpoint()
-        }
-        Err(errno) => {
-            let error = paths::CdError::Os(origin.clone(), errno);
-            record::cd_error(shell, site.line, &error);
-            shell.checkpoint()?;
-            let message = text(&["元の作業ディレクトリへ戻れない: ".as_bytes(), &origin]);
-            Err(shell.die(20, "internal", &message))
-        }
-    }
 }
 
 fn probe(shell: &mut Shell, context: &Context) -> Flow<()> {

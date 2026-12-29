@@ -1,0 +1,11 @@
+{
+ "name": "h-stderr-mixed",
+ "group": "引き継ぎ(道 2)",
+ "case": null,
+ "required": null,
+ "about": "道 2 で、ランナーの stderr を捨てる",
+ "file": "native/crates/cli/src/commands/review_agent/execute.rs",
+ "function": "turn",
+ "old": "stderr: Some(turn.stderr),",
+ "new": "stderr: Some(b\"/dev/null\"),"
+}

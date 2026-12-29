@@ -1324,9 +1324,24 @@
     "boundary": true,
     "problems": [],
     "prompt": "c280a1af7102eac8305a68b696a81e3202ba22ce915ad940dd9750545fd870ea",
-    "records": {},
-    "returncode": 99,
-    "stderr": "NOTE: ログ: @R/work/.claude/reviews/reviewer-codex-iter1.md\nERROR [r4x-4-boundary] ランナーの起動から後は R4X-5 で移す\n",
+    "records": {
+     "timeout": [
+      {
+       "argv": [
+        "timeout",
+        "-k",
+        "1",
+        "1",
+        "true"
+       ],
+       "fd0": "char",
+       "fd1": "char",
+       "fd2": "char"
+      }
+     ]
+    },
+    "returncode": -9,
+    "stderr": "NOTE: ログ: @R/work/.claude/reviews/reviewer-codex-iter1.md\n",
     "stdout": "",
     "tree": {
      "work/.claude": [
@@ -1373,8 +1388,23 @@
     "boundary": true,
     "problems": [],
     "prompt": "c280a1af7102eac8305a68b696a81e3202ba22ce915ad940dd9750545fd870ea",
-    "records": {},
-    "returncode": 99,
+    "records": {
+     "timeout": [
+      {
+       "argv": [
+        "timeout",
+        "-k",
+        "1",
+        "1",
+        "true"
+       ],
+       "fd0": "char",
+       "fd1": "char",
+       "fd2": "char"
+      }
+     ]
+    },
+    "returncode": -9,
     "stderr": "",
     "stdout": "",
     "tree": {
@@ -1422,9 +1452,24 @@
     "boundary": true,
     "problems": [],
     "prompt": "c280a1af7102eac8305a68b696a81e3202ba22ce915ad940dd9750545fd870ea",
-    "records": {},
-    "returncode": 99,
-    "stderr": "NOTE: ログ: @R/work/.claude/reviews/reviewer-codex-iter1.md\nERROR [r4x-4-boundary] ランナーの起動から後は R4X-5 で移す\n",
+    "records": {
+     "timeout": [
+      {
+       "argv": [
+        "timeout",
+        "-k",
+        "1",
+        "1",
+        "true"
+       ],
+       "fd0": "file",
+       "fd1": "char",
+       "fd2": "char"
+      }
+     ]
+    },
+    "returncode": -9,
+    "stderr": "NOTE: ログ: @R/work/.claude/reviews/reviewer-codex-iter1.md\n",
     "stdout": "",
     "tree": {
      "work/.claude": [
@@ -1471,8 +1516,23 @@
     "boundary": true,
     "problems": [],
     "prompt": "c280a1af7102eac8305a68b696a81e3202ba22ce915ad940dd9750545fd870ea",
-    "records": {},
-    "returncode": 99,
+    "records": {
+     "timeout": [
+      {
+       "argv": [
+        "timeout",
+        "-k",
+        "1",
+        "1",
+        "true"
+       ],
+       "fd0": "file",
+       "fd1": "char",
+       "fd2": "char"
+      }
+     ]
+    },
+    "returncode": -9,
     "stderr": "",
     "stdout": "",
     "tree": {
@@ -1572,8 +1632,23 @@
     "boundary": true,
     "problems": [],
     "prompt": "c280a1af7102eac8305a68b696a81e3202ba22ce915ad940dd9750545fd870ea",
-    "records": {},
-    "returncode": 99,
+    "records": {
+     "timeout": [
+      {
+       "argv": [
+        "timeout",
+        "-k",
+        "1",
+        "1",
+        "true"
+       ],
+       "fd0": "file",
+       "fd1": "char",
+       "fd2": "char"
+      }
+     ]
+    },
+    "returncode": -9,
     "stderr": "",
     "stdout": "",
     "tree": {

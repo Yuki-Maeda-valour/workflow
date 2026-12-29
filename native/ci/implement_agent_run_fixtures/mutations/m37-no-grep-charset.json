@@ -3,7 +3,7 @@
  "group": "文字コード",
  "case": "ヘルプ行の末の後-UTF-8の途中",
  "about": "UTF-8 と ASCII のほかの文字コードで grep を起動せずに決める",
- "file": "native/crates/cli/src/commands/implement_agent/execute.rs",
+ "file": "native/crates/cli/src/commands/implement_agent/common_run.rs",
  "old": "        _ if other && !search.ascii => Word::Unsure,\n",
  "new": ""
 }

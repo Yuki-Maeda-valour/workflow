@@ -1,0 +1,11 @@
+{
+ "name": "g-open-by-path",
+ "group": "正規化で作るファイル",
+ "case": "一時フォルダを",
+ "required": "握ったフォルダでなくパスで開く",
+ "about": "正規化のファイルを、握ったフォルダからでなく、パスから開く",
+ "file": "native/crates/cli/src/commands/review_agent/normalize/mod.rs",
+ "function": "Room::create",
+ "old": "        match self.place(shell, name)? {\n            Place::Held => {}\n            Place::Gone(errno) => return Ok(Err(Refusal::Errno(errno))),\n            Place::Replaced => return Ok(Err(Refusal::Replaced)),\n        }\n        let Some(held) = self.held else {\n            return Err(Self::strange(shell, name));\n        };\n        match review_os::open_to_write(held, name, append) {",
+ "new": "        let path = self.path(name);\n        match review_os::open_to_write(&shell.world.place.here, &path, append) {"
+}

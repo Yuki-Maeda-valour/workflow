@@ -1,0 +1,11 @@
+{
+ "name": "f-no-abort-line",
+ "group": "走行中の信号",
+ "case": "-run-TERM-終わる",
+ "required": "中止の行を落とす",
+ "about": "中止のときに、ログへ中止の行を書かない",
+ "file": "native/crates/cli/src/commands/implement_agent/shell.rs",
+ "function": "report_signal",
+ "old": "            format!(\"**中止**: シグナル {name} を受信したため外部ランナーのプロセスグループと直接の子プロセスに終了のシグナルを送った(終了コード {code})\").as_bytes(),",
+ "new": "            &[b'x'; 0][..usize::from(code == 0)],"
+}

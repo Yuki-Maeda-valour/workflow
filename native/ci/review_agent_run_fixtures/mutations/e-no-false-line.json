@@ -1,0 +1,11 @@
+{
+ "name": "e-no-false-line",
+ "group": "どちらも無い",
+ "case": "JSON",
+ "required": "`normalized:false` を出さない",
+ "about": "どちらも無い道のログに `normalized:false` の行を書かない",
+ "file": "native/crates/cli/src/commands/review_agent/normalize/mod.rs",
+ "function": "without_tools",
+ "old": "    shell.log_line(\"- 正規化: normalized:false(jq / python3 が無い)\".as_bytes())?;\n",
+ "new": ""
+}

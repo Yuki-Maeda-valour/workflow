@@ -2,6 +2,7 @@
 //! 保護領域の候補の解決と作成(693〜726 行)。
 use super::Context;
 use super::bash_text::STOP_EXIT;
+use super::common_run::make_unique;
 use super::launch;
 use super::paths;
 use super::shell::{Flow, Point, Shell, ToolWrite};
@@ -560,39 +561,6 @@ pub fn candidates(shell: &mut Shell, context: &mut Context) -> Flow<Vec<u8>> {
     Err(shell.die(20, "internal", &text))
 }
 
-/// `mktemp` の名前の字(gnulib の `tempname.c`)。
-const LETTERS: &[u8; 62] = b"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
-
-/// `mkdtemp` に当たる: 名前が当たったら作り直す。
-fn make_unique(shell: &Shell, prefix: &[u8]) -> Result<Vec<u8>, i32> {
-    let number = |error: std::io::Error| error.raw_os_error().unwrap_or(os::errno::EIO);
-    // gnulib の ATTEMPTS_MIN(62 の 3 乗)。
-    for _ in 0..62 * 62 * 62 {
-        let mut name = prefix.to_vec();
-        let mut made = 0usize;
-        while made < 6 {
-            let mut random = [0u8; 16];
-            os::random_bytes(&mut random).map_err(number)?;
-            for byte in random {
-                // 62 の倍数より上は捨てて、かたよりを無くす。
-                if made < 6
-                    && byte < 248
-                    && let Some(letter) = LETTERS.get(usize::from(byte % 62))
-                {
-                    name.push(*letter);
-                    made += 1;
-                }
-            }
-        }
-        match shell.world.place.here.mkdir(&name, 0o700) {
-            Ok(()) => return Ok(name),
-            Err(error) if error.raw_os_error() == Some(os::errno::EEXIST) => {}
-            Err(error) => return Err(number(error)),
-        }
-    }
-    Err(os::errno::EEXIST)
-}
-
 /// 726 行: `STATE_DIR="$(mktemp -d "$STATE_BASE/implement-XXXXXX")" || die 20 …`。
 pub fn make_state_dir(shell: &mut Shell, base: &[u8]) -> Flow<()> {
     let site = sites::MKTEMP;
@@ -610,7 +578,7 @@ pub fn make_state_dir(shell: &mut Shell, base: &[u8]) -> Flow<()> {
         status == 0
     } else {
         shell.stop_before(Point::MktempBefore);
-        let made = match make_unique(shell, &prefix) {
+        let made = match make_unique(shell, &prefix, 6) {
             Ok(name) => {
                 shell.state_dir = name;
                 true

@@ -1,0 +1,11 @@
+{
+ "name": "h-other-cwd",
+ "group": "引き継ぎ",
+ "case": null,
+ "required": null,
+ "about": "ランナーを、`--cwd` でなく起動時の場所で動かす",
+ "file": "native/crates/cli/src/commands/review_agent/execute.rs",
+ "function": "turn",
+ "old": "enter(shell, turn.cd, dir, \"cwd へ移動できない\")",
+ "new": "enter(shell, turn.cd, if dir.is_empty() { dir } else { b\".\" }, \"cwd へ移動できない\")"
+}

@@ -1,0 +1,11 @@
+{
+ "name": "a-no-dashes",
+ "group": "引数",
+ "case": "で始まる",
+ "required": "`--` を挟まない",
+ "about": "本文の前の `--` を挟まない",
+ "file": "native/crates/cli/src/commands/review_agent/state.rs",
+ "function": "build_cmd",
+ "old": "if prompt.first() == Some(&b'-') {",
+ "new": "if prompt.is_empty() {"
+}

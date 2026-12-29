@@ -61,18 +61,21 @@ def rust(*args, **kw):
     return side(*args, legacy=False, **kw)
 
 
-def boundary(legacy, stderr=b'', extra=None, inside=None, final=None, code=None, prompt=b'text'):
-    """境界に届いた側。旧版の木には、空の help.txt を持つ一時フォルダがある。"""
+def boundary(legacy, stderr=b'', extra=None, inside=None, prompt=b'text'):
+    """境界に届いて止められた側。旧版の木には、空の help.txt を持つ一時フォルダがある。"""
     tree = {**WORK, **(extra or {})}
     if legacy:
         tree['tmp/tmp.Ab12Cd34Ef'] = ('directory', 0o700, None)
         tree.update({f'tmp/tmp.Ab12Cd34Ef/{name}': value for name, value in (inside or {'help.txt': ('file', 0o600, b'')}).items()})
-    value = side(code if code is not None else (-signal.SIGKILL if legacy else check.BOUNDARY),
-                 stderr=stderr + (b'' if legacy else check.BOUNDARY_LINE), legacy=legacy, tree=tree, initial=WORK, prompt=prompt)
+    value = side(-signal.SIGKILL, stderr=stderr, legacy=legacy, tree=tree, initial=WORK, prompt=prompt)
     value.at_boundary = True
-    if not legacy:
-        value.final = dict(tree) if final is None else final
     return value
+
+
+def timeouts(*argvs, **change):
+    """timeout の起動の記録(親は側の pid 100)。argv を書かなければ、456 行の確かめの 1 回。"""
+    return {'timeout': [{'point': b'timeout', 'argv': list(argv), 'env': [b'A=1'], 'cwd': b'/w', 'fd0': b'file', 'fd1': b'char', 'fd2': b'char',
+                         'ppid': b'100', **change} for argv in argvs or (check.TIMEOUT_CHECK,)]}
 
 
 def case(**kw):
@@ -175,50 +178,64 @@ class BoundaryTest(Base):
         note = 'NOTE: ログ: x\n'.encode()
         self.assertSame(self.compare(case(args=list(check.VALID)), boundary(True, note), boundary(False, note)))
 
-    def test_one_line_before_the_boundary_is_found(self):
+    def test_one_line_at_the_boundary_is_found(self):
         c, note = case(args=list(check.VALID)), 'NOTE: ログ: x\n'.encode()
-        self.assertFound('境界の行の前', self.compare(c, boundary(True, note), boundary(False)))
-        self.assertFound('境界の行の前', self.compare(c, boundary(True, note), boundary(False, note.replace(b'x', b'y'))))
-        self.assertFound('境界の行の前', self.compare(c, boundary(True), boundary(False, note)))
+        self.assertFound('stderr', self.compare(c, boundary(True, note), boundary(False)))
+        self.assertFound('stderr', self.compare(c, boundary(True, note), boundary(False, note.replace(b'x', b'y'))))
+        self.assertFound('stderr', self.compare(c, boundary(True), boundary(False, note)))
+        printed = boundary(False)
+        printed.stdout = b'x'
+        self.assertFound('stdout', self.compare(c, boundary(True), printed))
+        self.assertFound('組み立てた本文', self.compare(c, boundary(True), boundary(False, prompt=b'other')))
 
-    def test_boundary_line_code_and_reach(self):
+    def test_only_one_side_at_the_boundary_is_found(self):
         c = case(args=list(check.VALID))
-        other = boundary(False)
-        other.stderr = other.stderr.replace(b'R4X-5', b'R4X-3')
-        self.assertTrue(self.compare(c, boundary(True), other))
-        self.assertFound('終了値が 99 でない', self.compare(c, boundary(True), boundary(False, code=0)))
         self.assertFound('境界に届いたか', self.compare(c, side(2), boundary(False)))
         self.assertFound('境界に届いたか', self.compare(c, boundary(True), rust(2)))
-        self.assertFound('99 で終わった', self.compare(c, side(99), rust(99)))
+        self.assertFound('終了値', self.compare(c, side(0), rust(99)))
 
-    def test_tree_after_the_boundary(self):
-        changed = boundary(False, final={**WORK, 'work/late': ('file', 0o644, b'')})
-        self.assertFound('境界の後に', self.compare(case(args=list(check.VALID)), boundary(True), changed))
-
-    def test_split_boundary_keeps_earlier_lines(self):
-        want = b'ERROR [r4x-4-boundary] abc\n'
-        self.assertEqual(check.split_boundary(b'x\nERROR [r4', want), (b'x\n', b'ERROR [r4'))
-        self.assertEqual(check.split_boundary(b'xERROR [r4', want), (b'xERROR [r4', b''))
-
-    def test_nothing_changes_after_the_boundary(self):
+    def test_the_tree_at_the_boundary(self):
+        c = case(args=list(check.VALID))
         extra = {'work/log.md': ('file', 0o644, b'log\n'), 'work/l': ('symlink', 0o777, b'a')}
-        final = {**WORK, **extra}
+        self.assertSame(self.compare(c, boundary(True, extra=extra), boundary(False, extra=extra)))
+        for label, wrong in (('ログへ 1 行足した', {**extra, 'work/log.md': ('file', 0o644, b'log\nmore\n')}),
+                             ('リンク先が変わった', {**extra, 'work/l': ('symlink', 0o777, b'b')}),
+                             ('ファイルが 1 つ増えた', {**extra, 'work/new': ('file', 0o644, b'')}),
+                             ('1 つ減った', {'work/log.md': extra['work/log.md']})):
+            with self.subTest(label):
+                self.assertFound('ファイルの残り', self.compare(c, boundary(True, extra=extra), boundary(False, extra=wrong)))
 
-        def run(final, extra=extra):
-            return self.compare(case(args=list(check.VALID)), boundary(True, extra=extra), boundary(False, extra=extra, final=final))
-        self.assertSame(run(final))
-        self.assertTrue(run({**final, 'work/log.md': ('file', 0o644, b'log\nmore\n')}), 'ログへ 1 行足した')
-        self.assertTrue(run({**final, 'work/l': ('symlink', 0o777, b'b')}), 'リンク先が変わった')
-        self.assertTrue(run({**final, 'work/new': ('file', 0o644, b'')}), 'ファイルが 1 つ増えた')
-        self.assertTrue(run({k: v for k, v in final.items() if k != 'work/l'}), '1 つ減った')
-        # 境界の時点で読めなかった物は、種類と mode だけを比べる。
-        sealed = {'work/s': ('directory', 0o333, 'unreadable'), 'work/f': ('file', 0o200, 'unreadable')}
-        opened = {**WORK, 'work/s': ('directory', 0o333, None),
-                  'work/s/in.md': ('file', 0o644, b'x'), 'work/f': ('file', 0o200, b'y')}
-        self.assertSame(run(opened, sealed))
-        self.assertTrue(run({**opened, 'work/s': ('directory', 0o755, None)}, sealed), 'mode が変わった')
-        self.assertTrue(run({**opened, 'work/s2': ('file', 0o644, b'')}, sealed), '読めないフォルダの外に増えた')
-        self.assertTrue(run({k: v for k, v in opened.items() if k != 'work/f'}, sealed), '読めない物が消えた')
+    def test_the_timeout_check_is_compared(self):
+        def run(ours, theirs, args=check.VALID, **kw):
+            old, new = boundary(True), boundary(False)
+            if '--dry-run' in args:
+                old, new = side(), rust()
+            old.records.update(ours)
+            new.records.update(theirs)
+            return self.compare(case(args=list(args)), old, new, **kw)
+        help_run = [b'timeout', b'-k', b'5', b'20', b'codex', b'--help']
+        self.assertSame(run(timeouts(check.TIMEOUT_CHECK, help_run), timeouts()))
+        self.assertFound('確かめの回数', run(timeouts(), {}))
+        self.assertFound('確かめの回数', run({}, timeouts()))
+        self.assertFound('確かめの回数', run(timeouts(), timeouts(check.TIMEOUT_CHECK, check.TIMEOUT_CHECK)))
+        self.assertFound('確かめの形でない', run(timeouts(), timeouts(help_run)))
+        for key in ('cwd', 'fd0', 'fd1', 'fd2'):
+            self.assertFound(f'timeout の {key}', run(timeouts(), timeouts(**{key: b'other'})))
+        self.assertFound('子の環境', run(timeouts(), timeouts(env=[b'A=2'])))
+        self.assertFound('親が Rust でない', run(timeouts(), timeouts(ppid=b'7')))
+        # `--dry-run` では、Rust は流さない。
+        self.assertSame(run(timeouts(), {}, check.D))
+        self.assertFound('--dry-run で timeout', run(timeouts(), timeouts(), check.D))
+        # 旧版の記録が無い Mac では、回数と argv だけを見る。
+        self.assertSame(run({}, timeouts(), measured=True))
+        self.assertFound('2 回', run({}, timeouts(check.TIMEOUT_CHECK, check.TIMEOUT_CHECK), measured=True))
+
+    def test_the_boundary_expectation_wants_no_runner(self):
+        self.assertEqual(check.expect_boundary(boundary(False), self.root, False), [])
+        launched = boundary(False)
+        launched.records['runner'] = [{'argv': [b'codex']}]
+        self.assertFound('ランナーを起動した', check.expect_boundary(launched, self.root, False))
+        self.assertFound('届いていない', check.expect_boundary(rust(), self.root, False))
 
     def test_only_one_empty_temporary_folder_is_removed(self):
         c = case(args=list(check.VALID))
@@ -540,6 +557,29 @@ class CutTest(Base):
                 self.assertFound(text, check.kept_problems(c, self.root, value, want))
         good.timed_out = True
         self.assertFound('時間切れ', check.kept_problems(c, self.root, good, want))
+
+    def test_a_kept_case_may_launch_only_one_timeout_check(self):
+        raw, dry = b'\\\xe3\\', self.kept()
+        c = dataclasses.replace(dry, args=[*check.VALID, *dry.args[len(check.D):]])
+        self.assertEqual((c.dry_run, dry.dry_run), (False, True))
+        want = {c.name: check.kept_outcome(c, self.root, self.result(raw), legacy=True)}
+
+        def run(records, c=c, reached=True, real=('timeout',)):
+            value = self.result(raw, False, records=records)
+            value.at_boundary = reached
+            fixed = {c.name: {**want[c.name], 'returncode': '境界' if reached else want[c.name]['returncode']}}
+            with mock.patch.object(check, 'TOOLS', mock.Mock(real=dict.fromkeys(real))):
+                return check.kept_problems(c, self.root, value, fixed)
+        self.assertSame(run(timeouts()))
+        self.assertSame(run({}, reached=False))
+        self.assertSame(run({}, real=()))
+        self.assertFound('確かめを流さずに', run({}))
+        self.assertFound('確かめの形でない', run(timeouts([b'timeout', b'-k', b'5', b'20', b'codex', b'--help'])))
+        self.assertFound('2 回', run(timeouts(check.TIMEOUT_CHECK, check.TIMEOUT_CHECK)))
+        self.assertSame(run({}, dry, reached=False))
+        self.assertFound('--dry-run で timeout', run(timeouts(), dry, reached=False))
+        self.assertFound('道具を起動した', run({**timeouts(), 'runner': [{'argv': [b'codex'], 'env': []}]}))
+        self.assertFound('道具を起動した', run({**timeouts(), 'date': [{'argv': [b'date'], 'env': []}]}))
 
     def test_the_plain_name_and_the_form_differ_only_in_the_name(self):
         c, raw = self.kept(), b'\\\xe3\\'
@@ -1218,8 +1258,8 @@ class MacAdmittedTest(Base):
             def compared(value, entry=entry, c=c):
                 return check.compare_fixed(c, self.root, entry, value)
             self.assertSame(compared(self.stopped(c)))
-            for code in (0, check.BOUNDARY):
-                self.assertFound('進んだ', compared(self.stopped(c, code)))
+            self.assertFound('進んだ', compared(self.stopped(c, 0)))
+            self.assertFound('進んだ', compared(self.masked(c, boundary(False))))
             for wrong in (self.stopped(c, 2), self.stopped(c, stdout=b'x'), self.stopped(c, tree={**WORK, 'more': ('file', 0o644, b'')}, initial=WORK)):
                 self.assertTrue(compared(wrong))
             # 止まる文の名前は、データの名前(eucJP)。
@@ -1437,7 +1477,7 @@ class MacAdmittedTest(Base):
             self.assertEqual((found['failed_line'], 'plain' in found), (int(line), line == '713'))
 
     def test_rust_alone_never_goes_on_in_the_unbound_measure(self):
-        for old, new, wrong in ((1, 0, True), (20, 99, True), (2, '境界', True), (0, 0, False), ('境界', '境界', False), (1, 20, False), (20, 5, False)):
+        for old, new, wrong in ((1, 0, True), (20, 0, True), (2, '境界', True), (0, 0, False), ('境界', '境界', False), (1, 20, False), (20, 5, False)):
             self.assertEqual(check.rust_alone_goes(old, new), wrong, (old, new))
         path = self.root / 'unbound.json'
 
@@ -1545,7 +1585,7 @@ class MutationTest(unittest.TestCase):
     def test_unwritten_mutations_never_pass(self):
         items = mutations.load()
         out = io.StringIO()
-        with mock.patch.object(mutations, 'load', lambda: [dict(items[0], old=None, new=None)]), contextlib.redirect_stdout(out):
+        with mock.patch.object(mutations, 'load', lambda **_: [dict(items[0], old=None, new=None)]), contextlib.redirect_stdout(out):
             self.assertEqual(mutations.main([]), 1)
         self.assertIn('未完成', out.getvalue())
 

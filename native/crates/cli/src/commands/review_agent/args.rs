@@ -98,19 +98,20 @@ pub fn parse(shell: &mut Shell, argv: &[OsString]) -> Flow<()> {
     let mut index = 0usize;
     while let Some(&word) = words.get(index) {
         let mut target = Vec::new();
-        let slot: &mut Vec<u8> = match word {
-            b"--runner" => &mut args.runner,
-            b"--command" => &mut args.command,
-            b"--model" => &mut args.model,
-            b"--readonly-flag" => &mut args.readonly_flag,
-            b"--prompt-file" => &mut args.prompt_file,
-            b"--target" => &mut target,
-            b"--cwd" => &mut args.cwd,
-            b"--probe-timeout" => &mut args.probe_timeout,
-            b"--run-timeout" => &mut args.run_timeout,
-            b"--log-file" => &mut args.log_file,
+        let (name, slot): (&'static str, &mut Vec<u8>) = match word {
+            b"--runner" => ("RUNNER", &mut args.runner),
+            b"--command" => ("COMMAND_TMPL", &mut args.command),
+            b"--model" => ("MODEL", &mut args.model),
+            b"--readonly-flag" => ("READONLY_FLAG_ARG", &mut args.readonly_flag),
+            b"--prompt-file" => ("PROMPT_FILE", &mut args.prompt_file),
+            b"--target" => ("TARGETS", &mut target),
+            b"--cwd" => ("CWD", &mut args.cwd),
+            b"--probe-timeout" => ("PROBE_TIMEOUT", &mut args.probe_timeout),
+            b"--run-timeout" => ("RUN_TIMEOUT", &mut args.run_timeout),
+            b"--log-file" => ("LOG_FILE", &mut args.log_file),
             b"--dry-run" => {
                 args.dry_run = true;
+                shell.world.touch("DRY_RUN");
                 index += 1;
                 continue;
             }
@@ -129,6 +130,7 @@ pub fn parse(shell: &mut Shell, argv: &[OsString]) -> Flow<()> {
             return Err(usage_error(shell, sites::NEED_VAL_ECHO, &text));
         };
         *slot = value.to_vec();
+        shell.world.touch(name);
         // 空の `--target` は無視する。
         if !target.is_empty() {
             args.targets.push(target);

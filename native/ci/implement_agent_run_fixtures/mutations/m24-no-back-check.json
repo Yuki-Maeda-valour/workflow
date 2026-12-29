@@ -3,7 +3,7 @@
  "group": "走行中の差し替え",
  "case": "起動時のcwd",
  "about": "元のフォルダへ戻る cd の失敗を無視する",
- "file": "native/crates/cli/src/commands/implement_agent/execute.rs",
- "old": "            Err(shell.die(20, \"internal\", &message))\n        }\n    }\n}\n\nfn probe(",
- "new": "            let _ = message;\n            Ok(())\n        }\n    }\n}\n\nfn probe("
+ "file": "native/crates/cli/src/commands/implement_agent/common_run.rs",
+ "old": "            Err(shell.die(20, \"internal\", &message))\n        }\n    }\n}\n\n// ---- 一意な名前のフォルダ ----",
+ "new": "            let _ = message;\n            Ok(())\n        }\n    }\n}\n\n// ---- 一意な名前のフォルダ ----"
 }

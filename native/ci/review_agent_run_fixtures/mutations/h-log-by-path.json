@@ -1,0 +1,11 @@
+{
+ "name": "h-log-by-path",
+ "group": "走行中の差し替え",
+ "case": "ログ[",
+ "required": null,
+ "about": "ログを、握ったファイルでなくパスで開き直して書く",
+ "file": "native/crates/cli/src/commands/implement_agent/shell.rs",
+ "function": "log_text",
+ "old": "            self.printf(site, LOG_FD, &[Part::Arg(text), Part::Text(b\"\\n\")])?;",
+ "new": "            use std::io::Write;\n            let path: &std::ffi::OsStr = std::os::unix::ffi::OsStrExt::from_bytes(self.log.file.as_slice());\n            let again = std::fs::OpenOptions::new().append(true).create(true).open(path);\n            if let Ok(mut again) = again {\n                let _ = again.write_all(&[text, b\"\\n\"].concat());\n                return Ok(());\n            }\n            self.printf(site, LOG_FD, &[Part::Arg(text), Part::Text(b\"\\n\")])?;"
+}

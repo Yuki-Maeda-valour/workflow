@@ -151,17 +151,20 @@ flowchart LR
 | `mac-intel-5` | `d2-universal`・`r4g-universal`・`implement-guard-compare` | 40 分 | 200 分 |
 | `mac-intel-6` | `s2e-universal`・`r4g`・`implement-agent` | 40 分 | 170 分 |
 | `mac-intel-7` | `r4h`・`r4h-universal`・`r4a-rest-universal`・`r4l-universal`・`implement-guard-take` | 40 分 | 270 分 |
-| `mac-intel-8` | `r4a-rest`・`r4d1`・`r4u`・`r4e-universal`・`r4d2b`・`implement-guard-universal`・`implement-agent-universal`・`implement-guard-take-universal`・`r4k`・`r4k-universal`・`review-agent`・`review-agent-universal` | 30 分と、`r4k`・`review-agent` の 2 つずつ(まとめた形では未測定) | 335 分 |
+| `mac-intel-8` | `r4a-rest`・`r4d1`・`r4u`・`r4e-universal`・`r4d2b`・`implement-guard-universal`・`implement-agent-universal`・`implement-guard-take-universal`・`r4k`・`r4k-universal` | 30 分と、`r4k` の 2 つ(CI では未測定) | 285 分 |
+| `mac-intel-9` | `review-agent`・`review-agent-universal` | 23 分(まとめた形では未測定) | 140 分 |
 | `mac-intel-tools-1` | `r4c`・`r4d3b`・`r4c-universal` | 32 分 | 145 分 |
 | `mac-apple-1` | `r4n`・`r4a-rest-universal`・`r4u`・`implement-agent`・`implement-guard-universal`・`implement-guard-compare` | 40 分 | 315 分 |
 | `mac-apple-2` | `r4n-universal`・`r4a-rest`・`r4q`・`implement-guard`・`implement-guard-take` | 40 分 | 355 分 |
-| `mac-apple-3` | `s2e`・`verify-universal`・`s2e-universal`・`implement-agent-universal`・`implement-guard-compare-universal`・`review-agent`・`review-agent-universal` | 40 分と `review-agent` の 2 つ(まとめた形では未測定) | 345 分 |
+| `mac-apple-3` | `s2e`・`verify-universal`・`s2e-universal`・`implement-agent-universal`・`implement-guard-compare-universal` | 40 分 | 295 分 |
 | `mac-apple-4` | `d2-universal`・`r4g`・`r4g-universal`・`r4h`・`r4h-universal`・`r4d2b`・`implement-guard-take-universal` | 40 分 | 340 分 |
 | `mac-apple-5` | `r4j`・`r4l`・`r4l-universal`・`r4k`・`r4k-universal`・`r4e`・`r4e-universal`・`r4d1`・`r4d3`・`r4d2` | 22 分と `r4k` の 2 つ(CI では未測定) | 345 分 |
+| `mac-apple-6` | `review-agent`・`review-agent-universal` | 21 分(まとめた形では未測定) | 140 分 |
 | `mac-apple-tools-1` | `r4c`・`r4d3b`・`r4c-universal` | 21 分 | 145 分 |
 
 - 1 つが約 40 分までになるように組みました。
   - 見込みは、R4X-3(#566)の比較を `implement-agent` に足す前の計算です。足した後の時間は、まとめた形では測っていません。
+  - `review-agent` の 2 つは、R4X-5(#568)の比較を足して 1 回が約 10 分になりました。ほかのジョブは約 40 分まで埋まっているので、2 つだけのジョブに分けました。
 - 上限は、準備 15 分 + 操作ごとの上限の合計 + 5 分です。360 分以上になると、`check_workflow.py` が止めます。
 - どれも `combine` を待ちます。CPU ごとの tar と署名後の tar を両方受け取ります。
 - 名前に `-tools-` があるジョブだけが、bash と GNU の道具を入れます。道具を入れる操作と入れない操作は混ぜません。`check_r4g.py` などは、機械に bash 4.0 以上があるかで比べ方が変わるためです。
@@ -1080,19 +1083,20 @@ python3 -B native/ci/implement_agent_mutations.py --fixture <implement_agent_con
 
 | ジョブ | 順 | 機種 | 上限 |
 |---|---|---|---|
-| `review-agent` | `build`の後 | 4機種 | 30分 |
-| `review-agent-universal` | `combine`の後 | Mac 2機種 | 20分 |
+| `review-agent` | `build`の後 | 4機種 | 85分 |
+| `review-agent-universal` | `combine`の後 | Mac 2機種 | 35分 |
 
-- 上限は`check_workflow.py`の`R4X4_TIMEOUTS`と`native.yml`に書きます。実測(比較2つの合計が Mac x86_64 で195秒・作業機の容器で172秒、自己検査が176秒・219秒)から決めました。
-- 2つの比較器を合わせた内側の上限は、ジョブの上限から準備の2分と、自己検査などの余りの6分(`REVIEW_AGENT_SPARE_MINUTES`)を引いた値です(`build.py`の`review_agent_timeout`。22分と12分)。
+- 上限は`check_workflow.py`の`R4X4_TIMEOUTS`と`native.yml`に書きます。実測から決めました([docs/testing.md](../../docs/testing.md#時間と上限r4x-5))。
+- 3つの比較器を合わせた内側の上限は、ジョブの上限から準備の2分と、自己検査などの余りの10分(`REVIEW_AGENT_SPARE_MINUTES`)を引いた値です(`build.py`の`review_agent_timeout`。73分と23分)。
 - ジョブの中の順序(`build.py`の`review_agent`・`review_agent_universal`):
   1. 準備: R4X-1 と同じです(Linuxは日本語の包み・`strace`・時刻帯のデータ)。Linuxで`kernel.apparmor_restrict_unprivileged_userns`が0でなければ、`sudo sysctl -w`で0にします(R4G・R4Cと同じ)。
   2. tarを受け取ります。`review-agent`は、2本が同じバイト列であることを`cmp`で確かめます。`review-agent-universal`は、署名と2種類のCPUを確かめます。
   3. `check_bash_text.py`: Linuxは`--bash /usr/bin/bash`、Macは`--expected native/ci/review_agent_fixtures/mac_bash_text.json`を付けます。
   4. `check_review_agent.py`: `review-agent`では、範囲を比較器が機械で決めます(Linuxは`full`、Macは`mac`)。`review-agent-universal`は`--scope mac`を付けます。
-  5. 自己検査`test_check_bash_text.py`と`test_review_agent.py`。Linuxでは`R4X4_TEST_FIXTURE`に実行物の絶対パスを渡します。
+  5. `check_review_agent_run.py`(R4X-5。下の節)。Linuxでは、続けて`--awk gawk`の検査も流します。
+  6. 自己検査`test_check_bash_text.py`・`test_review_agent.py`・`test_review_agent_run.py`。Linuxでは`R4X4_TEST_FIXTURE`に実行物の絶対パスを渡します。
 - 最後の行が合格の形でなければ、`build.py`が失敗にします。Linuxの比較は`未実施 0 件`、字の扱いは`不一致 0 件`であることも確かめます。
-  - 期待する最後の行は、Linuxが`合格: 6402 件(未実施 0 件)`、Macが`合格: 4511 件(未実施 1867 件)`です。
+  - 期待する最後の行は、Linuxが`合格: 6405 件(未実施 0 件)`、Macが`合格: 4511 件(未実施 1870 件)`です(R4X-5 で3件を足しました)。
 - `mac_bash_text.json`と`mac_measured.json`には、Macの2機種(arm64・x86_64)の実機で測った値が入っています。空か、無い機種の比較は、必ず不合格になります。
   - `mac_measured.json`には、測った期待(`cases`)と、測ったbashに訳のデータが在ったか(`translations`)と、測ったbashの版とlibintl(`bash`)を、機種ごとに書きます。
   - 期待は、gettextのlibintlとつながったbash 5.2.21だけで測ります。CIのMacはbashを動かさないので、この記録を比べる前に確かめ、無いか違えば止まります。
@@ -1124,6 +1128,23 @@ python3 -B native/ci/build.py review-agent-universal --platform macos-arm64
 ```sh
 python3 -B native/ci/review_agent_mutations.py --fixture <review_agent_contract の絶対パス>   # Rust のソースへの変異の確かめ(39本)
 ```
+
+## R4X-5の必須比較
+
+#568 の比較は、新しいジョブを足さず、R4X-4 の `review-agent`・`review-agent-universal` の中で、`check_review_agent.py` の次に流します。[契約](../../docs/design.md#review-agentの起動から後と出力の正規化r4x-5)と [実行手順・件数](../../docs/testing.md#r4x-5の比較)を参照してください。
+
+- 比較器は `check_review_agent_run.py --fixture <review_agent_contractの絶対パス>` です。自己検査 `test_review_agent_run.py` も同じジョブで流します。
+- Linux では、準備で `jq`・`libjq1`(`1.7.1-3ubuntu0.24.04.4`)・`mawk`(`1.3.4.20240123-1build1`)・`gawk`(`1:5.2.1-2ubuntu0.1`)を入れます。比較の旧版は、`awk` に mawk を使います。CI の Linux の `awk` の先は gawk なので、固定しないと旧版の結果が変わります(run 52324089580)。版が違えば不合格になります。Ubuntu がこの版を配らなくなると、CI は止まります。そのときは、新しい版で旧版の側を測り直して値を替えます。
+- 最後の行が合格の形でなければ、`build.py` が失敗にします。期待する最後の行は、Linux が `合格: 7950 件(未実施 0 件)`、Mac が `合格: 1136 件(未実施 6809 件)` です。
+- 上限は `check_workflow.py` の `R4X4_TIMEOUTS` と `native.yml` に書きます。85分と35分です。実測は [docs/testing.md](../../docs/testing.md#時間と上限r4x-5) にあります。
+- 比較の CI には `R4X5_SIMULATE_MAC` を渡しません(模擬は合格に数えないため)。
+
+| 引数 | 使い方 |
+|---|---|
+| `--groups <群,群>`・`--case <名前の一部>`・`--shard <組>/<数>` | 一部だけの確かめ。合格に数えません(終了値3) |
+| `--old-only <回数>` | 旧版だけを流し、揺れが無いかを見ます(終了値3) |
+| `--awk gawk` | gawk の旧版で字が壊れる2件だけの検査。最後の行は `合格(gawk): 2 件(不一致 0 件)` です。Linux のジョブで必ず流します |
+| `--result <JSON>`・`--merge <JSON…> --write-fixed <フォルダ>` | 分けて流した結果をまとめ、固定ファイルを作り直します |
 
 ## R4Jの必須比較
 
