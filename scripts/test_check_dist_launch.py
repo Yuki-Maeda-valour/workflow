@@ -444,13 +444,14 @@ class DistWorkflowTest(unittest.TestCase):
             {"platform": "macos-x86_64", "runner": "macos-15-intel"},
             {"platform": "macos-arm64", "runner": "macos-15"},
         ])
-        checkout, policy, launch = job["steps"]
+        checkout, policy, launch, reading = job["steps"]
         native_checkout = native["jobs"]["policy"]["steps"][0]
         self.assertEqual(checkout["uses"], native_checkout["uses"])
         self.assertEqual(checkout["with"], {**native_checkout["with"], "fetch-depth": 1})
         self.assertIs(checkout["with"]["persist-credentials"], False)
         self.assertEqual(policy["run"], "python3 -B native/ci/check_workflow.py")
         self.assertEqual(launch["run"], "python3 -B scripts/check_dist_launch.py --root .")
+        self.assertEqual(reading["run"], "python3 -B scripts/test_loop_permission_shell.py")
         self.assertEqual([step["uses"] for step in job["steps"] if "uses" in step], [checkout["uses"]])
 
 

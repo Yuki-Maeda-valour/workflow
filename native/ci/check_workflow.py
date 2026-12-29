@@ -38,6 +38,8 @@ SCRIPT_COMMAND = re.compile(
 # 段階 0b(#443)の配布の確かめ。配布 commit の浅い clone で、配った入口を起動する。
 # native/ の外に置く(native/ はソース入力なので、0b では変えない)。この 1 行の字面だけを許す。
 DIST_LAUNCH_COMMAND = "python3 -B scripts/check_dist_launch.py --root ."
+# 許可の判定の読み方を、その機械の bash と比べる。この 1 行の字面だけを許す。
+SHELL_READING_COMMAND = "python3 -B scripts/test_loop_permission_shell.py"
 # R4G(#479)の比較のジョブの工程全体の上限(分)。根拠は native/ci/README.md の R4G の節(実測と見込み)。
 R4G_TIMEOUTS = {"r4g": 60, "r4g-universal": 30}
 # push 用の流れは main だけ。作業ブランチは PR の pull_request 用で検査する(#495)。
@@ -613,9 +615,9 @@ def check_document(document):
                 if isinstance(command, str) and command.startswith("python3 -B native/ci/build.py ") and native_build_command(command) is None:
                     problems.append(f"{name}: build.py はコマンド名をオプションより先に指定してください")
                 if not isinstance(command, str) or not (
-                        SCRIPT_COMMAND.fullmatch(command) or command == DIST_LAUNCH_COMMAND):
+                        SCRIPT_COMMAND.fullmatch(command) or command in (DIST_LAUNCH_COMMAND, SHELL_READING_COMMAND)):
                     problems.append(f"{name}: run は native/ci/ のスクリプトを 1 本呼ぶか、"
-                                    f"配布の確かめ({DIST_LAUNCH_COMMAND})を呼ぶだけにしてください")
+                                    f"配布の確かめ({DIST_LAUNCH_COMMAND})か読み方の確かめ({SHELL_READING_COMMAND})を呼ぶだけにしてください")
             if "uses" not in step:
                 if "with" in step:
                     problems.append(f"{name}: with は Action だけに指定できます")

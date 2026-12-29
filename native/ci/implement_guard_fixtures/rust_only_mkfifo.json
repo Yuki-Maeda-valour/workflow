@@ -1,0 +1,460 @@
+{
+ "compare_faults": [
+  {
+   "errno": 5,
+   "fault": "mkfifo が失敗する",
+   "layout": "include も下のリポジトリも無い",
+   "old": "nth:mkfifo",
+   "outcome": {
+    "rc": 33,
+    "stderr": "mkfifo: cannot create fifo '<base>/state/dev-workflow/guard-<id>/.work-<name>/config-stream-0-<pid>': Input/output error\n",
+    "stdout": "RESULT=incomparable\nREASON=config-changed\nGIT_SKIPPED=no\nCHANGE=config\t<base>/repo/.gitmodules\n",
+    "work": 0
+   },
+   "point": "fail:mkfifo",
+   "scenario": "same",
+   "sub": "config-check"
+  },
+  {
+   "errno": 5,
+   "fault": "mkfifo が失敗する",
+   "layout": "include も下のリポジトリも無い",
+   "old": "nth:mkfifo",
+   "outcome": {
+    "rc": 33,
+    "stderr": "mkfifo: cannot create fifo '<base>/state/dev-workflow/guard-<id>/.work-<name>/config-stream-0-<pid>': Input/output error\n",
+    "stdout": "RESULT=incomparable\nWORKTREE_CHANGED=unknown\nGITMETA_CHANGED=yes\nREASON=config-changed\nGIT_SKIPPED=no\nCHANGE=config\t<base>/repo/.gitmodules\n",
+    "work": 0
+   },
+   "point": "fail:mkfifo",
+   "scenario": "same",
+   "sub": "compare"
+  }
+ ],
+ "compare_signals": [
+  {
+   "args": "<base>/state/dev-workflow/guard-<id>/.work-<name>/config-stream-0-48303",
+   "call": 1,
+   "layout": "include も下のリポジトリも無い",
+   "line": 1680,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "mkfifo",
+   "scenario": "same",
+   "signal": "TERM",
+   "stable": true,
+   "sub": "config-check",
+   "tool": "mkfifo"
+  },
+  {
+   "args": "<base>/state/dev-workflow/guard-<id>/.work-<name>/config-stream-0-48303",
+   "call": 1,
+   "layout": "include も下のリポジトリも無い",
+   "line": 1680,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "mkfifo",
+   "scenario": "same",
+   "signal": "INT",
+   "stable": true,
+   "sub": "config-check",
+   "tool": "mkfifo"
+  },
+  {
+   "args": "<base>/state/dev-workflow/guard-<id>/.work-<name>/config-stream-0-48303",
+   "call": 1,
+   "layout": "include も下のリポジトリも無い",
+   "line": 1680,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "mkfifo",
+   "scenario": "same",
+   "signal": "HUP",
+   "stable": true,
+   "sub": "config-check",
+   "tool": "mkfifo"
+  },
+  {
+   "args": "<base>/state/dev-workflow/guard-<id>/.work-<name>/config-stream-0-50205",
+   "call": 1,
+   "layout": "include も下のリポジトリも無い",
+   "line": 1680,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "mkfifo",
+   "scenario": "same",
+   "signal": "TERM",
+   "stable": true,
+   "sub": "compare",
+   "tool": "mkfifo"
+  },
+  {
+   "args": "<base>/state/dev-workflow/guard-<id>/.work-<name>/config-stream-0-50205",
+   "call": 1,
+   "layout": "include も下のリポジトリも無い",
+   "line": 1680,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "mkfifo",
+   "scenario": "same",
+   "signal": "INT",
+   "stable": true,
+   "sub": "compare",
+   "tool": "mkfifo"
+  },
+  {
+   "args": "<base>/state/dev-workflow/guard-<id>/.work-<name>/config-stream-0-50205",
+   "call": 1,
+   "layout": "include も下のリポジトリも無い",
+   "line": 1680,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "mkfifo",
+   "scenario": "same",
+   "signal": "HUP",
+   "stable": true,
+   "sub": "compare",
+   "tool": "mkfifo"
+  },
+  {
+   "args": "<base>/state/dev-workflow/guard-<id>/.work-<name>/config-stream-0-54719",
+   "call": 1,
+   "layout": "include と下のリポジトリ",
+   "line": 1680,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "mkfifo",
+   "scenario": "same",
+   "signal": "TERM",
+   "stable": true,
+   "sub": "config-check",
+   "tool": "mkfifo"
+  },
+  {
+   "args": "<base>/state/dev-workflow/guard-<id>/.work-<name>/config-stream-0-54719",
+   "call": 1,
+   "layout": "include と下のリポジトリ",
+   "line": 1680,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "mkfifo",
+   "scenario": "same",
+   "signal": "INT",
+   "stable": true,
+   "sub": "config-check",
+   "tool": "mkfifo"
+  },
+  {
+   "args": "<base>/state/dev-workflow/guard-<id>/.work-<name>/config-stream-0-54719",
+   "call": 1,
+   "layout": "include と下のリポジトリ",
+   "line": 1680,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "mkfifo",
+   "scenario": "same",
+   "signal": "HUP",
+   "stable": true,
+   "sub": "config-check",
+   "tool": "mkfifo"
+  },
+  {
+   "args": "<base>/state/dev-workflow/guard-<id>/.work-<name>/config-stream-0-58791",
+   "call": 1,
+   "layout": "include と下のリポジトリ",
+   "line": 1680,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "mkfifo",
+   "scenario": "same",
+   "signal": "TERM",
+   "stable": true,
+   "sub": "compare",
+   "tool": "mkfifo"
+  },
+  {
+   "args": "<base>/state/dev-workflow/guard-<id>/.work-<name>/config-stream-0-58791",
+   "call": 1,
+   "layout": "include と下のリポジトリ",
+   "line": 1680,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "mkfifo",
+   "scenario": "same",
+   "signal": "INT",
+   "stable": true,
+   "sub": "compare",
+   "tool": "mkfifo"
+  },
+  {
+   "args": "<base>/state/dev-workflow/guard-<id>/.work-<name>/config-stream-0-58791",
+   "call": 1,
+   "layout": "include と下のリポジトリ",
+   "line": 1680,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "rc": 20,
+     "stderr": "",
+     "stdout": "",
+     "work": 0
+    }
+   ],
+   "runs": 6,
+   "rust_point": "mkfifo",
+   "scenario": "same",
+   "signal": "HUP",
+   "stable": true,
+   "sub": "compare",
+   "tool": "mkfifo"
+  }
+ ],
+ "note": "直す前の旧版で測った値。直した旧版には無い地点",
+ "old_sha256": "b958cc12b60c26364d3eff11d9f31a98b532363d9556221f7e58b8d2a50a6981",
+ "take_signals": [
+  {
+   "args": "<base>/state/dev-workflow/guard-<id>/.work/config-stream-1-106",
+   "call": 1,
+   "layout": "include も下のリポジトリも無い",
+   "line": 1680,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "marks": 0,
+     "rc": 20,
+     "states": 0,
+     "stderr": "",
+     "stdout": ""
+    }
+   ],
+   "retries": 0,
+   "runs": 6,
+   "rust_point": "mkfifo",
+   "rust_seen": true,
+   "signal": "TERM",
+   "stable": true,
+   "tool": "mkfifo"
+  },
+  {
+   "args": "<base>/state/dev-workflow/guard-<id>/.work/config-stream-1-106",
+   "call": 1,
+   "layout": "include も下のリポジトリも無い",
+   "line": 1680,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "marks": 0,
+     "rc": 20,
+     "states": 0,
+     "stderr": "",
+     "stdout": ""
+    }
+   ],
+   "retries": 0,
+   "runs": 6,
+   "rust_point": "mkfifo",
+   "rust_seen": true,
+   "signal": "INT",
+   "stable": true,
+   "tool": "mkfifo"
+  },
+  {
+   "args": "<base>/state/dev-workflow/guard-<id>/.work/config-stream-1-106",
+   "call": 1,
+   "layout": "include も下のリポジトリも無い",
+   "line": 1680,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "marks": 0,
+     "rc": 20,
+     "states": 0,
+     "stderr": "",
+     "stdout": ""
+    }
+   ],
+   "retries": 0,
+   "runs": 6,
+   "rust_point": "mkfifo",
+   "rust_seen": true,
+   "signal": "HUP",
+   "stable": true,
+   "tool": "mkfifo"
+  },
+  {
+   "args": "<base>/state/dev-workflow/guard-<id>/.work/config-stream-1-246700",
+   "call": 1,
+   "layout": "include と下のリポジトリ",
+   "line": 1680,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "marks": 0,
+     "rc": 20,
+     "states": 0,
+     "stderr": "",
+     "stdout": ""
+    }
+   ],
+   "retries": 0,
+   "runs": 6,
+   "rust_point": "mkfifo",
+   "rust_seen": true,
+   "signal": "TERM",
+   "stable": true,
+   "tool": "mkfifo"
+  },
+  {
+   "args": "<base>/state/dev-workflow/guard-<id>/.work/config-stream-1-246700",
+   "call": 1,
+   "layout": "include と下のリポジトリ",
+   "line": 1680,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "marks": 0,
+     "rc": 20,
+     "states": 0,
+     "stderr": "",
+     "stdout": ""
+    }
+   ],
+   "retries": 0,
+   "runs": 6,
+   "rust_point": "mkfifo",
+   "rust_seen": true,
+   "signal": "INT",
+   "stable": true,
+   "tool": "mkfifo"
+  },
+  {
+   "args": "<base>/state/dev-workflow/guard-<id>/.work/config-stream-1-246700",
+   "call": 1,
+   "layout": "include と下のリポジトリ",
+   "line": 1680,
+   "occurrence": 1,
+   "outcomes": [
+    {
+     "count": 6,
+     "marks": 0,
+     "rc": 20,
+     "states": 0,
+     "stderr": "",
+     "stdout": ""
+    }
+   ],
+   "retries": 0,
+   "runs": 6,
+   "rust_point": "mkfifo",
+   "rust_seen": true,
+   "signal": "HUP",
+   "stable": true,
+   "tool": "mkfifo"
+  }
+ ]
+}

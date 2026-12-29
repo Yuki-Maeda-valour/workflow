@@ -1194,6 +1194,9 @@ fn selector_trees_match_the_measured_old_version() {
 
 const EXPECTED_OLD_TAKE_SIGNALS: &str =
     include_str!("../../../../../ci/implement_guard_take_fixtures/expected_old_take_signals.json");
+/// Rust だけにある `mkfifo` の地点の期待。直す前の旧版で測った値。直した旧版には無い地点(#596)。
+pub(super) const RUST_ONLY_MKFIFO: &str =
+    include_str!("../../../../../ci/implement_guard_fixtures/rust_only_mkfifo.json");
 
 /// `implement_guard_measure.py` の `fixed_hooks` と同じ(hooks の見本を決まった 2 つにする)。
 fn fixed_hooks(repo: &std::path::Path) {
@@ -1242,8 +1245,12 @@ fn take_signals_match_the_measured_old_version() {
     }
     let data: serde_json::Value = serde_json::from_str(EXPECTED_OLD_TAKE_SIGNALS).unwrap();
     let records = data["signals"].as_array().unwrap();
-    assert!(records.len() > 200);
-    for record in records {
+    // 旧版と比べる分と、Rust だけの分(合計 234)。
+    assert!(records.len() >= 228);
+    let only: serde_json::Value = serde_json::from_str(RUST_ONLY_MKFIFO).unwrap();
+    let only = only["take_signals"].as_array().unwrap();
+    assert!(only.len() >= 6);
+    for record in records.iter().chain(only) {
         let layout = record["layout"].as_str().unwrap();
         let number = match record["signal"].as_str().unwrap() {
             "TERM" => 15,
