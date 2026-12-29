@@ -546,6 +546,12 @@ class DirectChildrenTests(unittest.TestCase):
         self.assertEqual(C.direct_children(trace), [(11, b'/o/git'), (12, b'/o/cp')])
         self.assertEqual(self.judge(trace), [])
 
+    def test_exit_126_is_read_from_a_split_line(self):
+        self.assertTrue(C.exited_126(['11 exit_group(126)  = ?'], '11'))
+        self.assertTrue(C.exited_126(['11 exit_group(126 <unfinished ...>', '12 exit_group(0) = ?', '11 <... exit_group resumed>) = ?'], '11'))
+        for line in ('11 exit_group(1260) = ?', '11 exit_group(12 <unfinished ...>', '12 exit_group(126) = ?', '11 write(2, "exit_group(126)", 15) = 15'):
+            self.assertFalse(C.exited_126([line], '11'), line)
+
     def test_grandchildren_are_not_counted(self):
         # git が起動する道具(git の子)は、Rust の入口の直接の子ではない。
         inner = (b'11 clone(child_stack=NULL, flags=SIGCHLD) = 20\n'

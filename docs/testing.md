@@ -2038,7 +2038,7 @@ python3 -B native/ci/check_implement_guard_take.py --require-strace --fixture "$
 - `mac`(Macの既定): bash 4.0以上があれば、出力の故障・信号・`strace` の確かめなどを除いて旧版と比べる。除いたものは「未実施」の行に理由を出す。
   - bash 4.0以上が無ければ、旧版との比較を未実施と記録する。代わりに、`signed` の3件と、7つの配置でRustの記録のつじつまを確かめる。Mac の標準の `cp`(BSD)での `restore-taskmd` は、旧版の補助と同じく、終了値33・`REASON=runtime-unavailable` で止まり、本文を変えないことを確かめる。
 - `signed`: 署名後の実行物の確かめ(引数の誤り・`take`・`taskmd-diff` の3件)。
-- 比較器の自己検査(`test_implement_guard_take.py`。55件)は、どの範囲でも始めに流す。旧版と比べた件数には足さない。
+- 比較器の自己検査(`test_implement_guard_take.py`。62件)は、どの範囲でも始めに流す。旧版と比べた件数には足さない。
 - `take` が120秒の期限に当たったときと、比較の途中の確かめで失敗したときは、`take` を止める前に、どこで止まったかの記録を不合格の文に足す(`native/ci/hang_report.py`。#589)。合否と期限は変えない。
   - 記録するのは、止まったプロセスと子孫の一覧・待っている関数・開いているファイル・最後の3回の起動である。起動は、`take` の比較器ではgitとcpを合わせて、`compare` の比較器ではgitとcpを別々に数える。
   - Macは `sample` と `lsof`、Linuxは `/proc` を使う。`sample` が利用者の権限で取れなければ、パスワードを聞かない `sudo -n` で1回だけ取り直す(rootで動く。見るのは、止まったプロセスと子孫だけ)。
@@ -2290,6 +2290,31 @@ python3 -B -m unittest discover -s native/ci/scripts -p 'test_s3d_ci.py'
 - 比べるものは、終了値・標準出力・標準エラー・Markdown・patchの生バイト・元のindexと設定と入力の無変更・公開状態・子の終了・Rustが起動した子の列である。広い正規化で差を消さない。
 - 件数の下限は、旧71観点・旧assertion 926件・固定入力468件(承認済みの設計〈Issue #472本文〉の「専用検査の固定入力」の表19行の下限の合計。引数/モード39・GNU ERE/glob 170・表示byte 72・公開36・開始時の信号状態9・profile取得16の6行が342件で、部分出力17・継承した`GIT_*` 40・子の環境6などの13行を足した数)・型report 218件である。未到達・重複・0件・欠落・skip・時間切れ・誤った実装(変異)の見逃しを合格にしない。
 - Linuxでは、`strace`で親と全子のopen・read・mmap・close・子の生成を追い、合成した機密本文への余分な読取りがないことを旧版の呼出しと照合する。Macは操作の到達記録と子の起動記録を別欄で確かめる。Linuxの結果をMacの成功に数えない。
+
+#### `strace`の記録の、2行に分かれた呼出し(#614)
+
+- `strace -f`は、ほかのプロセスの行が挟まると、1つの呼出しを2行に分けて書く(`<unfinished ...>`と`<... resumed>`)。つなぐと、閉じ括弧の前に空白が残る(例: `rename("a", "b" )             = 0`)。
+- S3Dの読取り監査(`read_audit.py`)は、この空白を許す。許すのは空白だけで、名前・引数・結果は今までどおり全部読む。
+  - 直す前は、`link`と`rename`が分かれると「hardlink/renameを解釈できません」で止まった。
+  - `fchdir`が分かれても止まった。`chdir`が分かれると、作業フォルダの変化を読み落としたまま進んだ。今は、`chdir`を読めなければ止まる。
+- 読めないときは、その行を失敗の文に出す。引用符のある`read`の行だけは、本文が入っているかもしれないので出さない。監査の`strace`は、`read`の中身を記録しない設定(`raw=read,pread64`)で流すので、機密の本文は出ない。
+- 直した所は、ほかに4つある。
+  - `check_implement_agent.py`の`execve_env`(`check_review_agent.py`も使う): 道具の起動が分かれると、起動を読めず、正しい動きを不合格にする形だった。
+  - `check_implement_guard_take.py`の`exited_126`: 終わりの`exit_group`が分かれると、終了値を読めず、正しい動きを不合格にする形だった。
+  - `check_loop_startup.py`の`trace_lines`: 記録を読む所の一部だけが、分かれた行をつないでいた。残りの所では、分かれた呼出しが比較から抜けた。今は、読むときに必ずつなぐ。結果の前の空白の数の違いも、比べる前に落とす。
+  - `check_diagnostic_views.py`の`trace_problems`: 除外に当たる名前が結果の側にだけ出る呼出しは、分かれると見つけられなかった。
+  - この4つが、これまでの比較で実際に起きたかは未確認である。
+- 分かれた行で誤らないので、直さなかった所は次のとおり。
+  - 始まりの行と終わりの行を、プロセスの番号で対応づけて読む: `check_implement_guard_take.py`の`direct_children`。
+  - 終わりの行だけでも読める: `check_diagnostic_views.py`の`opened`。始まりの行だけを読む: 同じファイルの`temps_in_trace`。
+  - `execve`の始まりの行だけを読む: `check_implement_guard.py`・`check_implement_guard_compare.py`・`check_r4e.py`。
+  - プロセスごとに別のファイルへ書く(`-ff`): `check_r4g.py`・`write_cuts.py`。
+  - `strace`を使えるかの確かめは、1つのプロセスの記録だけを読む: `build.py`・`check_implement_guard.py`・`check_implement_agent.py`・`check_diagnostic_views.py`・`check_r4e.py`。
+- 手元の確かめ(2026-12-30。strace 5.16と6.8のそれぞれ): 名前の変更とリンクを、ほかのプロセス3本と同時に流した。分かれた2,250行のうち、直す前は1,800行で止まり、直した後は全部を読めた。
+- 直したきっかけは、PR #612のCIで、Linux x86_64の`s3d`の1件(`audit-mutant-hardlink-hash`)が、上の文で止まったことである。
+  - CIの`strace`の記録は残っていないので、行が分かれていたことは推測である。
+  - 手元で読取り監査を10回流したが、直す前の形でも止まらなかった(2026-12-30。同時に4本。直した後も10回とも合格)。
+- テストは、`test_diff_snapshot.py`・`test_implement_agent.py`・`test_implement_guard_take.py`・`test_loop_startup.py`・`test_diagnostic_views.py`にある。直しを1つずつ戻すと、どれもテストが落ちる。
 
 #### 版に依る欄
 
@@ -5090,7 +5115,7 @@ export CARGO_TARGET_DIR="$(mktemp -d)"
   - 標準ライブラリの読み込みの間の`SIGINT`: 旧版3040位置・Rust 412位置(旧版の数は、Pythonのビルドとglibcの版で変わる。作業機では1696)。「`SIGINT` 1回の例外」に当たった件数は0件。
   - 出力の前後の`SIGINT`(旧版/Rust): 最初のwriteの前が6/55、最後のwriteから既定に戻すまでが14/26、既定に戻した後が10/66。
 - 待たずに書くパイプの事例は80件である。
-- 比較器自身の検査は102件である。純粋な検査が72件、本家CPython 3.10.11と`strace`が要る検査(旧版をわざと壊したコピーによる検査など)が30件である。どれもglibcの版に依らず、作業機でも全件が通る。
+- 比較器自身の検査は103件である。純粋な検査が73件、本家CPython 3.10.11と`strace`が要る検査(旧版をわざと壊したコピーによる検査など)が30件である。どれもglibcの版に依らず、作業機でも全件が通る。
 - Rustの単体検査は、exampleの`loop_startup`が88件、platformの`loop_startup`が9件である。
 - `scripts/test_native_loop_startup.py`は78件である。純粋な検査72件と、起動前の登録の静的な検査6件で、`scripts/run-all.py`が集める。
 
@@ -5100,7 +5125,7 @@ Macの経路:
   - 内訳は、I 173・K 95・L 89・C 15・H 3・E 1である。
   - 名前の一覧は`native/ci/loop_startup_fixtures/mac-unsupported.json`にある。飛ばした事例が一覧とちょうど同じときだけ合格にし、成功の件数に数えない。
 - fdの上限が足りない事例は、別に「fdの上限による未実施」と数える。要る数の一覧は`fd-need.json`にある(51件。最大1540)。Macでは不合格にしないが、成功に数えない。CIのMacのsoftの上限は10240(同じrunの記録)である。`r4l`のMac 2機種では、この未実施は0件だった。`r4l-universal`の2機種でも0件だった(2026-12-26のNativeのrun 51907012373)。
-- 比較器自身の検査は、本家CPythonと`strace`が要る30件と、Linuxのパイプの大きさを使う1件を飛ばし、71件を流す。
+- 比較器自身の検査は、本家CPythonと`strace`が要る30件と、Linuxのパイプの大きさを使う1件を飛ばし、72件を流す。
 - Macの`/tmp`は`/private/tmp`へのリンクで、事例の根が1段深い。比較器は、根が1段深くても`/`からの要素の数が同じになるように木を作る。
 - Macでは1つのパスが1024バイトまでである。比較器は、900バイトを超えるパスの木を、親フォルダからの相対で作る・読む・消す。旧版とRustに渡す引数は、長い絶対パスのままである。
 - パイプの`st_blksize`が大きい機械では、長い出力を作るパスの一部を制御文字の名前に代える。要素の数が刻みの上限(512回)を超えないようにするためである。Linuxの4096では使わない。

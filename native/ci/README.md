@@ -743,7 +743,7 @@ python3 -B native/ci/implement_guard_mutations.py         # Rust のソースへ
 - `implement-guard-take`: `build`のtarを受け取り、2本の`implement_guard_contract`が同じバイト列かを`cmp`で確かめてから、1本目で比較します。範囲はLinuxが`full`、Macが`mac`です。
   - Linuxでは`--require-strace`を付けます。`strace`(プロセスの起動を記録する道具)が使えなければ失敗にします。
 - `implement-guard-take-universal`: 署名と2種類のCPUを確かめてから、範囲`signed`(3件)で流します。Linuxの名前を渡すと失敗します。
-- どの範囲でも、始めに比較器の自己検査(`test_implement_guard_take.py`。55件)を流します。失敗か0件なら不合格です。
+- どの範囲でも、始めに比較器の自己検査(`test_implement_guard_take.py`。62件)を流します。失敗か0件なら不合格です。
 - `hang_report.py`は、`take`が時間切れになったときなどに、どこで止まったかの記録を不合格の文に足します(#589)。合否は決めません。
 - 観測器`implement_guard_take_observer.py`は、gitとcpの起動を記録する小さなCのプログラムを作ります。記録した後に、本物のgitかcpを動かします。信号の比較では、起動の直前で止める役も持ちます。
 - 上限は、ジョブが`implement-guard-take`60分・`implement-guard-take-universal`20分です。比較1回は3000秒(`build.py`の`IMPLEMENT_GUARD_TAKE_TIMEOUT`)で、ジョブの60分より先に効きます。
@@ -1297,7 +1297,7 @@ python3 -B native/ci/build.py r4l-universal --platform macos-arm64
 | `loop_startup_trace.py` | `strace`の記録の読取りと、故障を入れる位置の計算 |
 | `loop_startup_hooks.py` | 旧版に、検査専用の差し込み(時計・故障・差し替え)を与える包み |
 | `loop_startup_probe.py` | 旧版の計装(刻みと、開いたfdの数の記録) |
-| `test_loop_startup.py` | 比較器自身の検査(102件) |
+| `test_loop_startup.py` | 比較器自身の検査(103件) |
 | `loop_startup_fixtures/` | 固定期待・Macで飛ばす事例の一覧・要るfdの数・作り直しのスクリプト |
 
 - `quality()`は、`cargo test --locked -p dev-workflow-cli --example loop_startup_contract`を、取り込んだ部品の単体検査を外して実行します。外す名前は、`build.py`の`R4L_IMPORTED_SKIPS`の2つ(`r4g_support::`・`environment_guard::`)です。

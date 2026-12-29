@@ -1521,8 +1521,13 @@ def check_noshebang_git(case, world, old, new, problems):
     child = [line.split()[0] for line in lines if want in line]
     if not child:
         problems.append(f'子が ENOEXEC の文を書かない: {text[-600:]!r}')
-    elif not any(line.startswith(child[0] + ' ') and 'exit_group(126)' in line for line in lines):
+    elif not exited_126(lines, child[0]):
         problems.append('ENOEXEC の文を書いた子の終了値が 126 でない')
+
+
+def exited_126(lines, pid):
+    """strace の記録で、その pid が終了値 126 で終わったか。ほかのプロセスの行が挟まって 2 行に分かれた記録は、始まりの行で読む(#614)。"""
+    return any(re.match(re.escape(pid) + r' +exit_group\(126(?:\)| <unfinished \.\.\.>)', line) for line in lines)
 
 
 def snapshot_repo(world):

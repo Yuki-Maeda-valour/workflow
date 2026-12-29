@@ -520,6 +520,44 @@ class ReadAudit(unittest.TestCase):
             with self.assertRaises(AssertionError):
                 parse(bad)
 
+    def test_trace_calls_split_in_two_lines_are_read(self):
+        """ほかのプロセスの行が挟まって2行に分かれた呼出しを、1行の記録と同じに読む(#614)。閉じ括弧の前に空白が残る。"""
+        calls = (('chdir("/fixture"', ''), ('fchdir(4</fixture>', ''), ('link(".env", "alias"', ''), ('rename("alias", "moved"', ''),
+                 ('linkat(4</fixture>, ".env", 4</fixture>, "second", 0', ''),
+                 ('renameat(4</fixture>, "second", 4</fixture>, "third"', ''),
+                 ('renameat2(4</fixture>, "third", 4</fixture>, "fourth", RENAME_NOREPLACE', ''),
+                 ('openat(AT_FDCWD</fixture>, "moved", O_RDONLY', '</fixture/moved>'))
+        head = ('10 execve("/usr/bin/git", ["git", "diff"], 0x123 /* vars */) = 0\n'
+                '10 openat(AT_FDCWD</>, "/fixture", O_RDONLY) = 4</fixture>\n')
+        tail = '10 read(0x5, 0x123456, 0x1000) = 0x8\n'
+        def trace(split):
+            text = head
+            for index, (call, note) in enumerate(calls):
+                value = '5' + note if note else '0'
+                text += (f'10 {call} <unfinished ...>\n11 close(99) = -1 EBADF (Bad file descriptor)\n'
+                         f'10 <... {call.split("(")[0]} resumed>)          = {value}\n' if index in split else f'10 {call}) = {value}\n')
+            return (text + tail).encode()
+        parse = lambda raw: parse_trace(raw, cwd=b'/elsewhere', secret_identities={self.secret: (1, 2)}, git_executables={self.git})
+        want = parse(trace(()))
+        self.assertEqual(['Spawn', 'Open', 'Read'], [event.operation for event in want])
+        for split in (*((index,) for index in range(len(calls))), tuple(range(len(calls)))):
+            with self.subTest(split=split):
+                self.assertEqual(want, parse(trace(split)))
+
+    def test_the_unread_line_is_in_the_failure(self):
+        head = b'10 execve("/usr/bin/git", ["git", "diff"], 0x123 /* vars */) = 0\n'
+        for line, reason in (('rename("a", "b"...) = 0', 'hardlink/rename'), ('chdir("a"...) = 0', 'chdir'), ('fchdir(x) = 0', 'fchdir'),
+                             ('open(0x12, O_RDONLY) = 3', 'open'), ('openat(AT_FDCWD, 0x12, O_RDONLY) = 3', 'openat'),
+                             ('read(0x5, 0x12, 0x10)', 'raw read')):
+            with self.subTest(line=line), self.assertRaises(AssertionError) as caught:
+                parse_trace(head + b'10 ' + line.encode() + b'\n', cwd=b'/fixture', secret_identities={}, git_executables={self.git})
+            self.assertIn(reason, str(caught.exception))
+            self.assertIn(line, str(caught.exception))
+        # 本文が入っているかもしれない `read` の行は出さない。
+        with self.assertRaisesRegex(AssertionError, 'raw read') as caught:
+            parse_trace(head + b'10 read(0x5, "SENTINEL", 0x10)\n', cwd=b'/fixture', secret_identities={}, git_executables={self.git})
+        self.assertNotIn('SENTINEL', str(caught.exception))
+
     def test_trace_relative_failed_open_non_git_and_mmap(self):
         trace = b'''10 execve("/binary/diff_snapshot_contract", ["diff_snapshot_contract"], 0x123 /* vars */) = 0
 10 openat(AT_FDCWD</fixture>, ".env", O_RDONLY) = -1 EACCES (Permission denied)

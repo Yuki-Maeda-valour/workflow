@@ -961,6 +961,10 @@ class StageTest(unittest.TestCase):
                             ' = 0\n', encoding='utf-8')
             self.assertEqual(check.execve_env(path, 'grep'), [b'A=x\ny', 'B=é'.encode()])
             self.assertIsNone(check.execve_env(Path(directory) / 'none', 'grep'))
+            # ほかのプロセスの行が挟まって 2 行に分かれた起動も、同じに読む(#614)
+            path.write_text('12 execve("/usr/bin/grep", ["grep"], ["A=x", "_=/usr/bin/grep"] <unfinished ...>\n'
+                            '13 close(3)                          = 0\n12 <... execve resumed>)             = 0\n', encoding='utf-8')
+            self.assertEqual(check.execve_env(path, 'grep'), [b'A=x'])
 
     def test_excluded_env_inputs_fail(self):
         check.check_input_env([b'PATH=/x', b'LANG=C'], ())

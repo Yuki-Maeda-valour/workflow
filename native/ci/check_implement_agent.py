@@ -79,6 +79,7 @@ PREFIX = 'R4X-1・R4X-2'
 sys.path.insert(0, str(ROOT / 'scripts'))
 sys.path.insert(0, str(ROOT / 'native/ci'))
 import check_bash_text as bash_text  # noqa: E402  (地域設定のフォルダの作り方と、別名・壊れたデータのケース)
+from loop_startup_trace import join_unfinished  # noqa: E402  (strace が 2 行に分けた記録を 1 行へ戻す)
 import support_proc  # noqa: E402  (比較器の共通の補助 #532: プロセスグループの止め方・状態の読み)
 
 
@@ -4781,13 +4782,14 @@ def wrapper_differences(with_wrapper, plain):
 
 
 def execve_env(path, tool):
-    """strace の記録から、その道具の execve の環境の項目を拾う(`_` を除く)。"""
+    """strace の記録から、その道具の execve の環境の項目を拾う(`_` を除く)。ほかのプロセスの行が挟まって 2 行に分かれた
+    起動は、1 行へ戻して読む(#614)。"""
     if not path.is_file():
         return None
-    for line in path.read_text(encoding='utf-8', errors='surrogateescape').splitlines():
+    for line in join_unfinished(path.read_text(encoding='utf-8', errors='surrogateescape').split('\n')):
         if 'execve("' not in line or f'["{tool}"' not in line:
             continue
-        found = re.search(r'\], (\[.*\])\) = 0', line)
+        found = re.search(r'\], (\[.*\])\s*\)\s+= 0', line)
         if not found:
             continue
         items = re.findall(r'"((?:[^"\\]|\\.)*)"', found.group(1))
