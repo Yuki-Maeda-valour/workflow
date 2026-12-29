@@ -119,9 +119,14 @@ mod tests {
         let mut paths = all(&["b/.ENV", "a", "a", "line\n.env", "\u{3042}.key"]);
         paths.push(vec![0xdcff, u32::from('k')]);
         let patterns = all(&["(^|/)\\.env$", "\\.key$"]);
-        let found = excluded_paths(&mut guard, paths.clone(), &patterns)
+        let mut found = excluded_paths(&mut guard, paths.clone(), &patterns)
             .ok()
             .unwrap();
+        // `-z` の `^` が名前の中の改行の後にも当たるかは、`grep` の実装で違う(GNU は当たらず、Mac の `grep` は当たる)。旧版も
+        // 同じ `grep` を呼ぶので、Mac ではこの 1 件の答えだけを決めない。
+        if cfg!(target_os = "macos") {
+            found.remove(&cps("line\n.env"));
+        }
         assert_eq!(
             found,
             all(&["b/.ENV", "\u{3042}.key"]).into_iter().collect()
@@ -130,7 +135,8 @@ mod tests {
         let found = excluded_paths(&mut guard, paths, &all(&["env$", "k$"]))
             .ok()
             .unwrap();
-        assert!(found.contains(&cps("line\n.env")) && found.contains(&vec![0xdcff, 0x6b]));
+        let whole = [cps("b/.ENV"), cps("line\n.env"), vec![0xdcff, 0x6b]];
+        assert_eq!(found, whole.into());
         let none = excluded_paths(&mut guard, all(&["a"]), &[]).ok().unwrap();
         assert!(none.is_empty());
         let nul = excluded_paths(&mut guard, [vec![0]], &all(&["a"]));
