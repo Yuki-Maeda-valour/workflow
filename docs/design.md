@@ -4211,9 +4211,10 @@ API は [native/README.md](../native/README.md#implement-agentのヘルプ照合
 
 ### review-agentのランナーを起動する前まで(R4X-4)
 
-[Issue #567](https://github.com/Yuki-Maeda-valour/workflow/issues/567)で、`plugins/dev-workflow/skills/do-task/scripts/review-agent.sh`(以下「旧版」。1,198行。sha256 `bfa322bcec41b1a7307d88af2fcbf84654aa9a82dcbd03dbf7dc01e29387018e`)の1〜927行のうち、ランナーを起動しない部分を、開発用Rustソースへ移した。
+[Issue #567](https://github.com/Yuki-Maeda-valour/workflow/issues/567)で、`plugins/dev-workflow/skills/do-task/scripts/review-agent.sh`(以下「旧版」。1,198行。sha256 `7cabe7d351626aac02d66152d28edf6958fd4804d2d94c7a7646554c2ce143a8`)の1〜927行のうち、ランナーを起動しない部分を、開発用Rustソースへ移した。
 開発中で未配布である。製品CLIの登録表・help・既存の呼出元・`plugins/` の下・版・`CHANGELOG.md` は変えていない。
 残りは、ランナーの起動から後(R4X-5 #568)である。
+旧版は、4.56.1(#607)で978行と1176行の2行だけが変わった(`python3` に `-I -B` を付けた)。どちらもこの節の範囲の外で、行番号は変わらない。
 
 - 移した部分: 引数・使い方・値の検査・既定表と上書きのコマンド・ログの置き場・記録の頭・プロンプトの組み立てと長さ・判定1〜3・`--dry-run` の終わりと、この区間で届いた TERM・HUP・INT の扱い。
 - 移していない行: 462〜521行(`timeout` の確かめから後と、起動の関数)・858〜863行(一時フォルダ)・886〜916行(ヘルプ照合)・928行から後。
