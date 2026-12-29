@@ -180,6 +180,15 @@ def tree(folder):
 
 
 class RoundTripTests(MacToolsCase):
+    def test_the_tools_can_be_restored_again_on_the_same_machine(self):
+        # まとめたジョブ(#603)では、道具を使う検査の数だけ、同じ機械・同じ作業フォルダで置き直す。
+        self.transfer()
+        self.restore()
+        first = tree(mac_tools.PREFIX)
+        for _ in range(2):
+            self.restore()
+            self.assertEqual(tree(mac_tools.PREFIX), first)
+
     def test_packed_tools_are_restored_with_the_same_content_modes_and_links(self):
         packed = json.loads(self.pack())
         original = tree(mac_tools.PREFIX)
