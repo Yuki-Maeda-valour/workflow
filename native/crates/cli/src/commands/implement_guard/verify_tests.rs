@@ -10,7 +10,7 @@ use super::shell::Sub;
 use super::sites;
 use super::take::Take;
 use super::take_tests::{
-    TakeWorld, normalize_take, pid_recording_git, run_take_child, signal_world,
+    RUST_ONLY_MKFIFO, TakeWorld, normalize_take, pid_recording_git, run_take_child, signal_world,
 };
 use super::tests::{context_for, fake_shell, make_world, serial};
 use sha2::{Digest, Sha256};
@@ -824,8 +824,12 @@ fn measured_outcome(ran: &Ran) -> serde_json::Value {
 fn faults_match_the_measured_old_version() {
     let data: serde_json::Value = serde_json::from_str(EXPECTED_OLD_COMPARE).unwrap();
     let faults = data["faults"].as_array().unwrap();
-    assert!(faults.len() >= 15);
-    for record in faults {
+    // 旧版と比べる分と、Rust だけの分(合計 15)。
+    assert!(faults.len() >= 13);
+    let only: serde_json::Value = serde_json::from_str(RUST_ONLY_MKFIFO).unwrap();
+    let only = only["compare_faults"].as_array().unwrap();
+    assert!(only.len() >= 2);
+    for record in faults.iter().chain(only) {
         // LD_PRELOAD で起こした失敗の文は、Linux の旧版で測った物なので、Linux だけで照らす。
         let old = record["old"].as_str().unwrap();
         if !cfg!(target_os = "linux") && old.starts_with("preload:") {
@@ -924,10 +928,14 @@ fn signals_match_the_measured_old_version() {
     }
     let data: serde_json::Value = serde_json::from_str(EXPECTED_OLD_COMPARE_SIGNALS).unwrap();
     let records = data["signals"].as_array().unwrap();
-    assert!(records.len() >= 300);
+    // 旧版と比べる分と、Rust だけの分(合計 300)。
+    assert!(records.len() >= 288);
+    let only: serde_json::Value = serde_json::from_str(RUST_ONLY_MKFIFO).unwrap();
+    let only = only["compare_signals"].as_array().unwrap();
+    assert!(only.len() >= 12);
     // 記録は、同じ配置と場面で使い回す(どちらのコマンドも、記録とリポジトリを変えない)。
     let mut worlds = std::collections::HashMap::new();
-    for record in records {
+    for record in records.iter().chain(only) {
         let place = (record["layout"].to_string(), record["scenario"].to_string());
         let held = worlds
             .entry(place)

@@ -1,4 +1,4 @@
-//! S3I-A: `implement-guard.sh`(以下「旧版」。sha256 `b958cc12…`)のうち、Git を呼ばない部分の内部部品。
+//! S3I-A: `implement-guard.sh`(以下「旧版」。sha256 `42f34a93…`)のうち、Git を呼ばない部分の内部部品。
 //! 製品のコマンド登録には接続しない(検査専用入口 `implement_guard_contract` だけが呼ぶ)。
 //! `take` の本体は S3I-B #475 で移した(`take` とその下のモジュール)。`config-check` の全部と、`compare` の
 //! Git を呼ぶ前の照合は S3I-C #476 で移した(`config_check`・`hooks_config`・`config_origins::verify`)。

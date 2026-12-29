@@ -4572,6 +4572,7 @@ for scope in ("full", "mac", "signed"):
             mock.patch.object(C, "load_launch_sites", return_value=[]), \\
             mock.patch.object(C, "run_launch_set", side_effect=one), \\
             mock.patch.object(C, "run_selftests", side_effect=one), \\
+            mock.patch.object(C.UNWRITABLE, "run", side_effect=lambda _c, _root, outcome, _fixed: one(None, outcome)), \\
             mock.patch.object(C, "run_signed", side_effect=one), \\
             mock.patch.object(C.os, "geteuid", return_value=1000), \\
             mock.patch.object(C.sys, "version_info", (3, 10, 11)), mock.patch("builtins.print"):
