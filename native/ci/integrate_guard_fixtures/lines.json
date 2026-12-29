@@ -1,0 +1,592 @@
+{
+ "integrate-guard.py": {
+  "110": {
+   "cases": [
+    "D-reviewed-missing-added",
+    "D-head-unborn-added",
+    "H-git-fails-rev-list"
+   ]
+  },
+  "117": {
+   "unreachable": "origin の確かめの子(tool)だけが使う。R4M-2(merge・stage-resolved・commit)で移す"
+  },
+  "126": {
+   "cases": [
+    "B-boundary-merge-refused-repository",
+    "B-precheck-refused-check",
+    "B-precheck-needs-accept-check"
+   ]
+  },
+  "132": {
+   "cases": [
+    "D-stub-secret-no-final-nul",
+    "H-ls-files-no-final-nul"
+   ]
+  },
+  "147": {
+   "cases": [
+    "B-boundary-merge-bad-values",
+    "B-boundary-merge-not-repository",
+    "B-boundary-stage-resolved-bad-values"
+   ]
+  },
+  "152": {
+   "cases": [
+    "E-branch-name-slash-start",
+    "E-branch-name-slash-end",
+    "E-branch-name-dot-end"
+   ]
+  },
+  "154": {
+   "unreachable": "--base を持つのは merge だけ。R4M-2 で移す(R4M-1 の merge は、境界の印で先に止まる)"
+  },
+  "159": {
+   "cases": [
+    "C-ere-empty",
+    "C-ere-empty-equals",
+    "C-ere-newline"
+   ]
+  },
+  "169": {
+   "cases": [
+    "B-sigchld-commit-missing",
+    "C-oid-sha-missing",
+    "C-oid-sha-missing-64"
+   ]
+  },
+  "180": {
+   "unreachable": "path は NUL で区切った git の出力から作るので、NUL を含まない"
+  },
+  "188": {
+   "cases": [
+    "G-grep-cannot-start",
+    "H-timeout-grep"
+   ]
+  },
+  "190": {
+   "cases": [
+    "C-ere-bad",
+    "C-ere-bad-equals",
+    "C-ere-bad-second"
+   ]
+  },
+  "193": {
+   "cases": [
+    "H-grep-output-no-final-nul"
+   ]
+  },
+  "196": {
+   "cases": [
+    "H-grep-output-unknown",
+    "H-grep-output-empty-name",
+    "H-grep-output-not-utf8"
+   ]
+  },
+  "206": {
+   "cases": [
+    "B-layout-no-secret-script-exclude",
+    "B-layout-no-yaml-exclude",
+    "B-layout-no-yaml-exclude-bad"
+   ]
+  },
+  "215": {
+   "cases": [
+    "D-glob-line-separator",
+    "D-glob-next-line",
+    "D-stub-secret-one-nul"
+   ]
+  },
+  "274": {
+   "cases": [
+    "H-status-short",
+    "H-status-no-space",
+    "H-status-empty-record"
+   ]
+  },
+  "282": {
+   "cases": [
+    "H-merge-base-2",
+    "H-merge-base-128"
+   ]
+  },
+  "289": {
+   "cases": [
+    "H-diff-tree-odd-count",
+    "H-diff-tree-no-final-nul",
+    "H-diff-tree-third-odd"
+   ]
+  },
+  "356": {
+   "cases": [
+    "G-parent-fails-ENOENT",
+    "G-parent-before-link",
+    "G-parent-after-gone"
+   ],
+   "indirect": "open_parent が捕まえて投げ直す行。呼び出した read_entry が other に替える"
+  },
+  "411": {
+   "cases": [
+    "D-previous-sha-upper",
+    "D-previous-sha-short",
+    "D-previous-sha-long"
+   ]
+  },
+  "416": {
+   "cases": [
+    "D-previous-parent-missing",
+    "D-previous-parent-file",
+    "D-previous-parent-loop"
+   ]
+  },
+  "421": {
+   "cases": [
+    "D-previous-folder",
+    "D-previous-link",
+    "D-previous-path-empty"
+   ]
+  },
+  "426": {
+   "cases": [
+    "G-previous-stat-after-1-replaced",
+    "G-previous-stat-after-1-grown",
+    "G-previous-stat-after-1-cut"
+   ]
+  },
+  "434": {
+   "cases": [
+    "G-previous-read-twice-restored",
+    "G-previous-read-twice-other",
+    "G-previous-read-twice-longer"
+   ]
+  },
+  "438": {
+   "cases": [
+    "A-net-1-stage-resolved",
+    "A-net-1-commit",
+    "A-net-120-stage-resolved"
+   ]
+  },
+  "442": {
+   "cases": [
+    "D-previous-sha-zero",
+    "E-baseline-sha-other"
+   ]
+  },
+  "446": {
+   "cases": [
+    "D-json-empty",
+    "D-json-not-utf8",
+    "D-json-not-json"
+   ]
+  },
+  "448": {
+   "cases": [
+    "D-json-list",
+    "D-json-null",
+    "D-json-number"
+   ]
+  },
+  "455": {
+   "cases": [
+    "D-field-exclude_globs-null",
+    "D-field-exclude_globs-string",
+    "D-field-exclude_globs-number"
+   ]
+  },
+  "464": {
+   "cases": [
+    "H-object-format-other",
+    "H-object-format-empty"
+   ]
+  },
+  "839": {
+   "cases": [
+    "B-precheck-grafts",
+    "C-shape-work-lost",
+    "C-shape-work-changed"
+   ]
+  },
+  "850": {
+   "cases": [
+    "D-previous-dotdot-other",
+    "D-json-spaces",
+    "D-json-big-integer-at"
+   ]
+  },
+  "864": {
+   "cases": [
+    "B-sigchld-ere-fails-after-output",
+    "D-overlap-joined",
+    "D-overlap-removed-here"
+   ]
+  },
+  "878": {
+   "cases": [
+    "E-branch-other",
+    "E-branch-current-other",
+    "E-branch-prefix"
+   ]
+  },
+  "880": {
+   "cases": [
+    "E-unborn",
+    "E-head-other",
+    "H-git-fails-head"
+   ]
+  },
+  "882": {
+   "cases": [
+    "B-sigchld-worktree",
+    "B-sigchld-measure-worktree",
+    "E-merge-in-progress"
+   ]
+  },
+  "884": {
+   "cases": [
+    "E-change-staged-content",
+    "E-change-staged-content-baseline",
+    "E-change-staged-content-allowed"
+   ]
+  },
+  "893": {
+   "cases": [
+    "E-baseline-head-other",
+    "E-baseline-head-missing",
+    "E-baseline-head-number"
+   ]
+  },
+  "895": {
+   "cases": [
+    "E-baseline-ere-more",
+    "E-baseline-ere-odd",
+    "E-order-ere-before-content"
+   ]
+  },
+  "899": {
+   "cases": [
+    "B-precheck-subdirectory-worktree",
+    "E-change-content",
+    "E-change-content-baseline"
+   ]
+  },
+  "902": {
+   "cases": [
+    "E-change-secret-content",
+    "E-change-secret-removed",
+    "E-change-secret-is-fifo"
+   ]
+  },
+  "908": {
+   "cases": [
+    "E-change-secret-content-baseline",
+    "E-change-secret-content-allowed",
+    "E-change-secret-removed-baseline"
+   ]
+  },
+  "911": {
+   "cases": [
+    "E-untracked-secret-allowed",
+    "E-tracked-secret-allowed"
+   ]
+  },
+  "914": {
+   "cases": [
+    "E-untracked-gone",
+    "E-untracked-gone-allowed",
+    "E-baseline-untracked-odd"
+   ]
+  },
+  "96": {
+   "cases": [
+    "B-precheck-timeout-check",
+    "B-precheck-timeout-exclude",
+    "B-precheck-timeout-worktree"
+   ]
+  },
+  "968": {
+   "cases": [
+    "A-pair-before-dir"
+   ]
+  },
+  "98": {
+   "cases": [
+    "B-precheck-cannot-start-check",
+    "B-precheck-cannot-start-exclude",
+    "B-precheck-cannot-start-worktree"
+   ]
+  }
+ },
+ "other": {
+  "integrate-guard.py": {
+   "BrokenPipeError": [
+    "H-emit-fails-twice-check",
+    "H-emit-fails-twice-exclude",
+    "H-emit-fails-twice-worktree"
+   ],
+   "IndexError": [
+    "H-diff-tree-few-fields"
+   ],
+   "KeyboardInterrupt": [
+    "I-sigint-check-run-before-1",
+    "I-sigint-check-run-after-1",
+    "I-sigint-check-run-before-3"
+   ],
+   "OSError": [
+    "H-emit-fails-check",
+    "H-emit-fails-after-refusal-check",
+    "H-print-fails-check"
+   ],
+   "RecursionError": [
+    "D-json-deep-list",
+    "D-json-deep-object"
+   ],
+   "UnicodeDecodeError": [
+    "H-rev-parse-not-utf8",
+    "H-rev-list-not-utf8",
+    "H-merge-base-not-utf8"
+   ],
+   "ValueError": [
+    "D-json-big-integer",
+    "D-json-big-integer-over",
+    "H-ls-tree-few-fields"
+   ]
+  },
+  "secret-profiles.py": {
+   "KeyboardInterrupt": [
+    "F-sigint-secret_git-run-before-1",
+    "F-sigint-secret_git-run-after-1",
+    "F-sigint-current_profile-open-before-1"
+   ],
+   "OSError": [
+    "F-cwd-long"
+   ],
+   "UnicodeDecodeError": [
+    "F-git-output-empty-tree-not-ascii",
+    "F-git-output-commit-not-ascii"
+   ],
+   "UnicodeEncodeError": [
+    "F-current-surrogate",
+    "F-ref-surrogate",
+    "F-current-surrogate-pair"
+   ]
+  }
+ },
+ "secret-profiles.py": {
+  "100": {
+   "cases": [
+    "F-kind-parent-link",
+    "F-kind-parent-file",
+    "F-kind-parent-fifo"
+   ]
+  },
+  "107": {
+   "cases": [
+    "F-kind-parent-no-search"
+   ]
+  },
+  "109": {
+   "cases": [
+    "F-kind-link",
+    "F-kind-dangling",
+    "F-kind-folder"
+   ]
+  },
+  "111": {
+   "cases": [
+    "F-current-limit-over"
+   ]
+  },
+  "115": {
+   "cases": [
+    "F-kind-unreadable",
+    "F-during-open-before-2-removed",
+    "F-during-open-before-2-link"
+   ]
+  },
+  "124": {
+   "cases": [
+    "F-during-open-before-2-replaced",
+    "F-during-open-before-2-grown",
+    "F-during-open-before-2-cut"
+   ]
+  },
+  "134": {
+   "cases": [
+    "F-during-read-over-limit"
+   ]
+  },
+  "142": {
+   "cases": [
+    "F-during-fstat-after-1-replaced",
+    "F-during-fstat-after-1-grown",
+    "F-during-fstat-after-1-cut"
+   ]
+  },
+  "147": {
+   "cases": [
+    "F-fails-read-1-EIO",
+    "F-fails-read-1-EISDIR",
+    "F-fails-read-2-EIO"
+   ]
+  },
+  "166": {
+   "unreachable": "相対の位置は、呼出元が固定の .claude/project-profile.yml だけを渡す"
+  },
+  "171": {
+   "cases": [
+    "F-git-output-ls-tree-no-nul",
+    "F-git-output-ls-tree-two"
+   ]
+  },
+  "177": {
+   "cases": [
+    "F-ref-kind-link",
+    "F-ref-kind-gitlink",
+    "F-ref-kind-folder"
+   ]
+  },
+  "181": {
+   "cases": [
+    "F-ref-limit-over",
+    "F-git-output-size-word",
+    "F-git-output-size-empty"
+   ]
+  },
+  "184": {
+   "cases": [
+    "F-git-output-size-ten",
+    "F-git-output-size-less",
+    "F-git-output-size-more"
+   ]
+  },
+  "192": {
+   "cases": [
+    "F-current-bytes-not-utf8",
+    "F-ref-bytes-not-utf8",
+    "F-current-bytes-utf-16"
+   ]
+  },
+  "196": {
+   "cases": [
+    "F-no-yaml",
+    "F-no-yaml-of-ref",
+    "F-no-yaml-bad-profile"
+   ]
+  },
+  "216": {
+   "cases": [
+    "F-current-twice",
+    "F-current-twice-nested",
+    "F-ref-twice"
+   ],
+   "indirect": "YAML の読み取りの中で投げ、227 行が言い直す"
+  },
+  "227": {
+   "cases": [
+    "F-current-twice",
+    "F-ref-twice",
+    "F-current-twice-quoted"
+   ]
+  },
+  "231": {
+   "cases": [
+    "F-current-scalar",
+    "F-ref-scalar",
+    "F-current-number"
+   ]
+  },
+  "234": {
+   "cases": [
+    "F-current-no-value",
+    "F-ref-no-value",
+    "F-current-null-value"
+   ]
+  },
+  "236": {
+   "cases": [
+    "F-current-string",
+    "F-ref-string",
+    "F-current-number-value"
+   ]
+  },
+  "244": {
+   "cases": [
+    "F-current-literal",
+    "F-ref-literal",
+    "F-current-glob-empty"
+   ]
+  },
+  "246": {
+   "cases": [
+    "F-current-glob-quote",
+    "F-ref-glob-quote",
+    "F-current-glob-double-quote"
+   ]
+  },
+  "248": {
+   "cases": [
+    "F-current-glob-only-slash",
+    "F-ref-glob-only-slash"
+   ]
+  },
+  "259": {
+   "cases": [
+    "F-cwd-missing",
+    "F-cwd-file"
+   ],
+   "indirect": "return 2 の行(例外ではない)"
+  },
+  "45": {
+   "cases": [
+    "F-git-timeout-format",
+    "F-git-cannot-start-format",
+    "F-git-timeout-empty-tree"
+   ]
+  },
+  "47": {
+   "cases": [
+    "F-cwd-not-repository",
+    "F-cwd-empty",
+    "F-cwd-dash-equals"
+   ]
+  },
+  "57": {
+   "cases": [
+    "F-git-output-format-other",
+    "F-git-output-format-empty",
+    "F-git-output-format-wide-space"
+   ]
+  },
+  "62": {
+   "cases": [
+    "F-ref-empty-tree-of-other-format",
+    "F-ref-bad-upper",
+    "F-ref-bad-short"
+   ]
+  },
+  "69": {
+   "cases": [
+    "F-ref-bad-missing",
+    "F-ref-bad-zero",
+    "F-ref-tree"
+   ]
+  },
+  "71": {
+   "cases": [
+    "F-ref-tag",
+    "F-git-output-commit-other",
+    "F-git-output-commit-empty"
+   ]
+  },
+  "78": {
+   "unreachable": "O_NOFOLLOW が無い OS だけの行。Linux と Mac にはある"
+  },
+  "84": {
+   "cases": [
+    "F-cwd-link",
+    "F-cwd-root-link",
+    "F-during-root-link"
+   ]
+  }
+ }
+}

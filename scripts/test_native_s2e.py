@@ -2,8 +2,8 @@
 
 `s2e_record_startup_state!`は、展開した側のcrateに`#[unsafe(link_section)]`の`static`を作る。
 展開してよいのは、検査専用の入口`examples/s2e_contract.rs`・`examples/loop_state_fixture.rs`・
-`examples/review_guard_contract.rs`(R4V-1・#590)と、製品の入口`src/main.rs`(D2・#542のQ2のA。製品へ
-`loop-state`・`environment-guard`を登録した)の4か所と、platformの
+`examples/review_guard_contract.rs`(R4V-1・#590)・`examples/integrate_guard_contract.rs`(R4M-1・#605)と、製品の入口`src/main.rs`(D2・#542のQ2のA。製品へ
+`loop-state`・`environment-guard`を登録した)の5か所と、platformの
 `environment_guard.rs`の`#[cfg(test)]`のテストのモジュールの中だけ。ほかの場所には入れない。
 先例は`scripts/test_native_r4g.py`。比較器自身の検査(`native/ci/test_s2e.py`)は別に流れる。
 """
@@ -17,14 +17,16 @@ ROOT = Path(__file__).resolve().parents[1]
 NATIVE = ROOT / 'native'
 
 # パスの順(`macro_findings` が見つける順)に並べる。最後が platform のテストのモジュール。
-ALLOWED_EXPANSIONS = ('native/crates/cli/examples/loop_state_fixture.rs',
+ALLOWED_EXPANSIONS = ('native/crates/cli/examples/integrate_guard_contract.rs',
+                      'native/crates/cli/examples/loop_state_fixture.rs',
                       'native/crates/cli/examples/review_guard_contract.rs',
                       'native/crates/cli/examples/s2e_contract.rs',
                       'native/crates/cli/src/main.rs',
                       'native/crates/platform/src/environment_guard.rs')
-# R4V-1(#590)の検査専用の入口。S3D の example と同じく、`diff_snapshot` の起動前の印を自分で登録するので、
-# `#![forbid(unsafe_code)]` にできない。`ENTRIES` には入れず、`check_review_guard_registration` で、登録が 1 か所だけなのを確かめる。
-REVIEW_GUARD_ENTRY = 'native/crates/cli/examples/review_guard_contract.rs'
+# R4V-1(#590)と R4M-1(#605)の検査専用の入口。S3D の example と同じく、`diff_snapshot` の起動前の印を自分で登録するので、
+# `#![forbid(unsafe_code)]` にできない。`ENTRIES` には入れず、`check_diff_snapshot_registration` で、登録が 1 か所だけなのを確かめる。
+REGISTERING_ENTRIES = ('native/crates/cli/examples/integrate_guard_contract.rs',
+                       'native/crates/cli/examples/review_guard_contract.rs')
 # 残りの 3 つの入口(検査専用の入口と製品の入口)。`#![forbid(unsafe_code)]` で始まり、登録の語を自分では書かない。
 ENTRIES = ('native/crates/cli/examples/loop_state_fixture.rs',
            'native/crates/cli/examples/s2e_contract.rs',
@@ -65,7 +67,7 @@ def macro_findings(root):
 
 
 def check_macro_placement(root):
-    """展開は4つの入口に1か所ずつとplatformのテストの中だけ。別名と、許可の外からの記録の関数の参照を拒む。"""
+    """展開は5つの入口に1か所ずつとplatformのテストの中だけ。別名と、許可の外からの記録の関数の参照を拒む。"""
     calls, aliases, references = macro_findings(root)
     if [item[0] for item in calls] != list(ALLOWED_EXPANSIONS):
         raise AssertionError(f'展開の場所が違う: {calls}')
@@ -112,7 +114,7 @@ def check_registration_inside_macro(root):
 
 
 UNSAFE_WORDS = re.compile(r'\bunsafe\b|\bunsafe_code\b|link_section|no_mangle|export_name')
-REVIEW_GUARD_REGISTRATION = [
+DIFF_SNAPSHOT_REGISTRATION = [
     '#[allow(unsafe_code)]',
     '#[used]',
     '#[cfg_attr(target_os = "linux", unsafe(link_section = ".init_array"))]',
@@ -122,14 +124,14 @@ REVIEW_GUARD_REGISTRATION = [
 ]
 
 
-def check_review_guard_registration(root):
-    """`review_guard_contract.rs`の`unsafe`と登録の語は、`diff_snapshot`の印を登録する1つの`static`だけ(行コメントを除く)。"""
-    path = root / REVIEW_GUARD_ENTRY
+def check_diff_snapshot_registration(root, entry):
+    """`REGISTERING_ENTRIES`の入口の`unsafe`と登録の語は、`diff_snapshot`の印を登録する1つの`static`だけ(行コメントを除く)。"""
+    path = root / entry
     if not path.read_text(encoding='utf-8').startswith('#![deny(unsafe_code)]\n'):
         raise AssertionError('入口が #![deny(unsafe_code)] で始まらない')
     code = [line.strip() for _, line in _code_lines(path)]
-    size = len(REVIEW_GUARD_REGISTRATION)
-    starts = [index for index in range(len(code)) if code[index:index + size] == REVIEW_GUARD_REGISTRATION]
+    size = len(DIFF_SNAPSHOT_REGISTRATION)
+    starts = [index for index in range(len(code)) if code[index:index + size] == DIFF_SNAPSHOT_REGISTRATION]
     if len(starts) != 1:
         raise AssertionError(f'登録の static が 1 か所でない: {len(starts)} か所')
     # 1 行目(`#![deny(unsafe_code)]`)と、登録の static を除いた残り。
@@ -180,20 +182,23 @@ class S2EStartupMacroPlacement(unittest.TestCase):
                 with self.subTest(path=path.name, line=number):
                     self.assertNotRegex(code, r'\bunsafe\b|link_section|no_mangle|export_name')
 
-    def test_review_guard_entry_registers_only_the_diff_snapshot_startup_state(self):
-        check_review_guard_registration(ROOT)
+    def test_registering_entries_register_only_the_diff_snapshot_startup_state(self):
+        for entry in REGISTERING_ENTRIES:
+            with self.subTest(entry=entry):
+                check_diff_snapshot_registration(ROOT, entry)
 
-    def test_review_guard_registration_check_rejects_an_added_registration(self):
-        with tempfile.TemporaryDirectory() as temp:
-            path = Path(temp) / REVIEW_GUARD_ENTRY
-            path.parent.mkdir(parents=True)
-            original = (ROOT / REVIEW_GUARD_ENTRY).read_text(encoding='utf-8')
-            path.write_text(original, encoding='utf-8')
-            check_review_guard_registration(Path(temp))
-            path.write_text(original + '\n#[allow(unsafe_code)]\n#[used]\n#[unsafe(link_section = ".init_array")]\n'
-                                       'static OTHER: extern "C" fn() = other_startup;\n', encoding='utf-8')
-            with self.assertRaisesRegex(AssertionError, '登録の static の外'):
-                check_review_guard_registration(Path(temp))
+    def test_registration_check_of_the_entries_rejects_an_added_registration(self):
+        for entry in REGISTERING_ENTRIES:
+            with self.subTest(entry=entry), tempfile.TemporaryDirectory() as temp:
+                path = Path(temp) / entry
+                path.parent.mkdir(parents=True)
+                original = (ROOT / entry).read_text(encoding='utf-8')
+                path.write_text(original, encoding='utf-8')
+                check_diff_snapshot_registration(Path(temp), entry)
+                path.write_text(original + '\n#[allow(unsafe_code)]\n#[used]\n#[unsafe(link_section = ".init_array")]\n'
+                                           'static OTHER: extern "C" fn() = other_startup;\n', encoding='utf-8')
+                with self.assertRaisesRegex(AssertionError, '登録の static の外'):
+                    check_diff_snapshot_registration(Path(temp), entry)
 
     def test_macro_check_rejects_other_brackets_aliases_and_direct_references(self):
         mutations = {
