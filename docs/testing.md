@@ -2079,7 +2079,7 @@ python3 -B native/ci/implement_guard_measure.py --check-take-signals --rust-test
 - `<単体テストの実行物>` は、`cargo test --locked -p dev-workflow-cli --example implement_guard_contract --no-run` が出すパスである。
 - `--check-take`: 故障20件・記録8件・上限つきの読み取りの境目12件・設定を調べるためのコピー8件。実装担当の回(2026-12-25)は52秒、管理担当の最後の回は68秒で一致した。
 - `--check-take-signals`: 旧版だけが起動する道具の地点の信号228件と、Rustだけの6件(`mkfifo`)。分ける前の234件の回は、旧版を1,404回流して1,274秒(管理担当の最後の回は1,391秒)で一致した。結果が揺れた地点は0件だった。
-- 群「書けない」(`native/ci/implement_guard_unwritable.py`): gitの起動の直前に作業用のフォルダを書けなくして、`take`・`config-check`・`compare` を旧版と並べる。`check_implement_guard_take.py` の全範囲(`--scope full`)だけで流す。作業機で約27秒。
+- 群「書けない」(`native/ci/implement_guard_unwritable.py`): gitの起動の直前に作業用のフォルダを書けなくして、`take`・`config-check`・`compare` を旧版と並べる。`check_implement_guard_take.py` の全範囲(`--scope full`)だけで流す。55地点で約19秒(2026-12-29。作業機の上の基準の容器)。
   - 比べるのは、終了値・標準出力・残る物の名前と種類と権限と中身である(55地点: `take` 30・`config-check` 6・`compare` 19)。その回の `git` まで進まない側があれば不合格にする。
   - そろえるのは、残った `config-stream-<番号>-<pid>` の種類(旧版は普通のファイル、RustはFIFO)だけである。15地点(`take` 7・`config-check` 4・`compare` 4)で固定した。旧版のファイルの中身は、空か数字だけでなければ不合格にする。
   - ほかの残り方の違いは #596 の前からある。地点ごとに `unwritable.json` で固定した。
@@ -2087,7 +2087,7 @@ python3 -B native/ci/implement_guard_measure.py --check-take-signals --rust-test
 - `mkfifo` の20件は、Rustの単体テストだけで照らす: 旧版は #596 から `mkfifo` を起動しない。Rustは起動し続ける。
   - 内訳は、`take` の信号6件・`config-check` と `compare` の信号12件・道具の失敗2件である。置き場は `native/ci/implement_guard_fixtures/rust_only_mkfifo.json`。
   - 期待の値は、直す前の旧版で測った値。直した旧版には無い地点。
-  - 単体テストの件数の下限は、旧版と比べる分(228・699・44)と、Rustだけの分(6・12・2)に分けた。合計は #596 の前と同じである。
+  - 単体テストの件数の下限は、旧版と比べる分(228・699・44)と、Rustだけの分(6・12・2)に分けた。合計(234・711・46)は、`mkfifo` を分ける前に旧版と比べていた件数と同じである。
 
 #### わざと壊す確かめ(S3I-B。手元だけ)
 

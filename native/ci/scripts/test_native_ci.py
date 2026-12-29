@@ -8419,7 +8419,7 @@ class BundleTests(TempCase):
         jobs = self.document["jobs"]
         needs = jobs["distribution"]["needs"]
         self.assertEqual(sorted(needs), sorted(set(jobs) - {"distribution", "policy", "mac-tools"}))
-        # 前から待っていた 17 件の操作は、Mac だけだった 7 件を含めて、待つジョブのどれかに入っている。
+        # 前から待っていた 17 件の操作は、Mac だけだった 8 件を含めて、待つジョブのどれかに入っている。
         waited = {operation for name in needs for operation, _, _ in check_workflow.job_operations(jobs[name])}
         self.assertLessEqual(DISTRIBUTION_NEEDS_BEFORE_603 - {"build", "combine"}, waited)
         self.assertLessEqual({"build", "combine"}, set(needs))
