@@ -541,7 +541,7 @@ def main():
         if not args.fixture.is_file():
             parser.error("今回作成したexampleが必要です")
     result = unittest.TextTestRunner(verbosity=2).run(unittest.defaultTestLoader.loadTestsFromTestCase(ComparisonTest))
-    return int(not result.wasSuccessful() or bool(result.skipped) or result.testsRun != 26)
+    return int(not result.wasSuccessful() or bool(result.skipped) or result.testsRun != 27)
 
 
 if __name__ == "__main__":

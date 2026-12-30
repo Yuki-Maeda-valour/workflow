@@ -380,7 +380,7 @@ R4Rの上記経路はコード上で必須にしました。今回の手元Linux
 - 転送用の固定一覧は、`CI_BINARIES`の4本(`dev-workflow`・`r4b_contract`・`r4r_contract`・`loop_state_fixture`)の各2回と`record.json`です。Mac結合後は4本と`record.json`です。
 - `package`は製品用だけを配布用へ渡します。`loop_state_fixture`は`native-dist.tar`の5ファイルへ入りません。
 - 比較は本家CPython 3.10.11・PyYAML 6.0.3・非rootで行います。件数の欠け・skip・時間切れを成功にしません。
-- 自己検査`test_loop_state.py`の26件は、比較器が不一致・外す環境変数の残り・固定名の誤った対応づけを拒否することを確かめます。
+- 自己検査`test_loop_state.py`の27件は、比較器が不一致・外す環境変数の残り・固定名の誤った対応づけを拒否することを確かめます。
 - 手元の比較は1回176〜235秒でした。CIの工程の上限(当時の値。`build`120分・`verify-universal`60分)の中で完走するかは未確認です。
 - 上限はS2Lで延ばしました。R4Rのpush用のrun 43085900763で、Mac Intelの`build`が48.2分(上限60分)、`verify-universal`が26.6分(上限30分)を使っており、S2Lの比較を足すと超えるおそれが高いためです。[根拠](../../docs/testing.md)を参照してください。
 

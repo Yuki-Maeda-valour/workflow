@@ -531,7 +531,7 @@ python3 -B native/ci/check_loop_state_mutations.py
 | 入口 | 確かめること |
 |---|---|
 | `check_loop_state.py` | 同じ物理入力で旧版とRustを起動し、生の標準出力・標準エラー・終了値・状態ファイル・入力の無変更を比べる。部品は`loop_state_arguments.py`・`loop_state_contract_cases.py`・`loop_state_encoding.py`・`loop_state_encoding_matrix.py`・`loop_state_yaml_cases.py`・`loop_state_decision_cases.py`ほか |
-| `test_loop_state.py` | 比較器の自己検査26件。出力・終了値・保存結果の不一致、外す環境変数の残り、固定名の対応づけの誤りを拒否することを確かめる |
+| `test_loop_state.py` | 比較器の自己検査27件。出力・終了値・保存結果の不一致、外す環境変数の残り、固定名の対応づけの誤りを拒否することを確かめる |
 | `check_loop_state_units.py` | 検査用exampleのRustテスト57件を、必須の名前・件数・未実行0で照らす。外部の`CARGO_TARGET_DIR`が必要 |
 | `check_loop_state_mutations.py` | ソースのコピーへ誤りを21種類入れ(設定のグラフ10・安全の観測とYAML11)、指定した検査が落ちることを確かめる |
 
@@ -5122,7 +5122,7 @@ TMPDIR=<同じフォルダ> R4Q_PYTHON=<同じ python3.10> python3 -B native/ci/
 
 ```text
 check_r4n.py
-  -> 自己検査 test_r4n.py(119 件)
+  -> 自己検査 test_r4n.py(123 件)
   -> 前提の確かめ(版・標準ライブラリ・代役〈偽の道具と手元の送り先〉・差し込み・固定期待)
   -> 比較 1,400 件(--jobs N なら N 個の子の比較器に分ける)
   -> まとめ(全ケースがちょうど 1 回・0 件の群が無い・旧版の文 33 種類の網羅)
@@ -5248,7 +5248,7 @@ export CARGO_TARGET_DIR="$(mktemp -d)"
 - `--jobs <N>`は、ケースを重い順にN個の子の比較器へ配る。子は、自分の一時フォルダ・代役・bareを持つ。
 - まとめた後に、選んだ全ケースがちょうど1回ずつ流れたことを確かめる。
 - 群ごとの秒は、1件ごとの時間の合計である。並べて流しても短くならない。
-- 自己検査は119件である。比較器が毎回、比較の前に流す。飛ばしたテストがあれば不合格にする。
+- 自己検査は123件である。比較器が毎回、比較の前に流す。飛ばしたテストがあれば不合格にする。
 - 自己検査は、比べる欄を1つだけ変えた偽の実装を、比較器が不合格にすることも確かめる。
 
 #### Macで未実施にする件(R4N)
