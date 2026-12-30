@@ -168,10 +168,10 @@ def note_field(name, kind):
     VERSION_HITS.setdefault(CURRENT_SCOPE[0], {}).setdefault(name, set()).add(kind)
 
 
-def note_versions(argv, cwd, stderr):
+def note_versions(argv, cwd, stderr, case=None):
     if len(argv) > 1 and str(argv[0]).rsplit('/', 1)[-1] == 'bash' and str(argv[1]).endswith('diff-snapshot.sh'):
         for kind in version_kinds(stderr):
-            note_field(Path(cwd).name, kind)
+            note_field(case or Path(cwd).name, kind)
 
 
 def version_tolerates(case, kind):
@@ -230,13 +230,14 @@ def check_versions(manifest, scopes, not_run=()):
     return sorted(excluded)
 
 
-def run(argv, *, cwd, env, report=None, patch=None, timeout=60, pass_fds=()):
+def run(argv, *, cwd, env, report=None, patch=None, timeout=60, pass_fds=(), preexec=None, case=None):
+    """`preexec`は子が`cwd`へ移った後の操作。`case`は版に依る欄を記録する件の名前(既定はcwdの名前)。"""
     from . import closed_env
     closed_env.guard(os.environ if env is None else env, cwd)
     started = time.time()
     process = subprocess.Popen(argv, cwd=cwd, env=env, stdin=subprocess.DEVNULL,
                                stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                               start_new_session=True, pass_fds=pass_fds)
+                               start_new_session=True, pass_fds=pass_fds, preexec_fn=preexec)
     timed_out = False
     try:
         stdout, stderr = process.communicate(timeout=timeout)
@@ -255,11 +256,11 @@ def run(argv, *, cwd, env, report=None, patch=None, timeout=60, pass_fds=()):
             process.kill()
             process.wait()
     ended = time.time()
-    note_versions(argv, cwd, stderr)
+    note_versions(argv, cwd, stderr, case)
     def content(path):
         return Path(path).read_bytes() if path is not None and Path(path).is_file() else None
     return Result(process.returncode, stdout, stderr, content(report), content(patch), started, ended, timed_out,
-                  Path(cwd).name)
+                  case or Path(cwd).name)
 
 
 def file_state(path):

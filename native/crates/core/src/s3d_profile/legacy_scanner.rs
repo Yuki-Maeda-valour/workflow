@@ -113,7 +113,8 @@ impl Scanner {
         if self.queue.is_empty() {
             return true;
         }
-        self.touch(depth + 1);
+        // A pending simple key adds an int comparison (one C-level frame).
+        self.touch(depth + 1 + usize::from(!self.keys.is_empty()));
         self.stale();
         self.keys.values().map(|k| k.number).min() == Some(self.taken)
     }
@@ -321,6 +322,7 @@ impl Scanner {
             '!' => {
                 self.save(depth + 2);
                 self.allow = false;
+                let start = self.pos;
                 self.forward(1);
                 if self.ch(0) == '<' {
                     self.forward(1);
@@ -336,7 +338,9 @@ impl Scanner {
                     }
                 }
                 self.queue.push_back(Token::Tag);
-                self.touch(depth + 5);
+                // scan_uri_escapes marks its start two frames further down.
+                let escaped = self.text[start..self.pos].contains(&'%');
+                self.touch(depth + if escaped { 7 } else { 5 });
             }
             '\'' | '"' => {
                 self.save(depth + 3);
@@ -379,8 +383,7 @@ impl Scanner {
                 self.forward(1);
                 let c = self.ch(0);
                 if Self::br(c) {
-                    self.touch(depth + 4);
-                    self.line_break();
+                    self.quoted_breaks(depth);
                 } else {
                     let skip = match c {
                         'x' => 3,
@@ -391,11 +394,25 @@ impl Scanner {
                     self.forward(skip);
                 }
             } else if Self::br(c) {
-                self.touch(depth + 4);
-                self.line_break();
+                self.quoted_breaks(depth);
             } else {
                 self.forward(1);
             }
+        }
+    }
+    /// The first break is read one frame above `scan_flow_scalar_breaks`, which
+    /// reads every later one.
+    fn quoted_breaks(&mut self, depth: usize) {
+        self.touch(depth + 4);
+        self.line_break();
+        loop {
+            while matches!(self.ch(0), ' ' | '\t') {
+                self.forward(1);
+            }
+            if !self.line_break() {
+                break;
+            }
+            self.touch(depth + 5);
         }
     }
     fn plain(&mut self, depth: usize) -> Result<(), ()> {
@@ -428,7 +445,8 @@ impl Scanner {
                 self.forward(1);
             }
             if Self::br(self.ch(0)) {
-                self.touch(depth + 3);
+                // scan_plain_spaces -> scan_line_break -> prefix/forward -> len
+                self.touch(depth + 4);
                 self.line_break();
                 self.allow = true;
                 if self.ch(0) == '\0' {
@@ -459,7 +477,8 @@ impl Scanner {
         Ok(())
     }
     fn block_scalar(&mut self, depth: usize) -> Result<(), ()> {
-        self.touch(depth + 3);
+        // scan_block_scalar_* -> get_mark -> type call -> Mark.__init__
+        self.touch(depth + 4);
         let min_indent = (self.indent + 1).max(1);
         let mut explicit = None;
         self.forward(1);
