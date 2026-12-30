@@ -13,7 +13,7 @@ use super::response::{ARGUMENT_RESPONSE, Output, RawWrite, unraisable_lines};
 use super::{Emitted, emit, exit_close, exit_flush};
 use dev_workflow_platform::restore_taskmd::{self as os, Stat};
 use sha2::{Digest, Sha256};
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 use std::ffi::{OsStr, OsString};
 use std::io;
@@ -973,7 +973,25 @@ fn test_cp_version_timeout_stops_and_reaps_direct_child() {
 #[cfg(target_os = "linux")]
 #[test]
 fn test_copy_deadline_term_ignore_kill_and_reap() {
+    use std::io::Write as _;
     let _guard = serial();
+    // 期限の中で偽の `cp` が番号を書けなかった回だけ、期限を延ばして流し直す(3 回まで。#618)。ほかの違いは、その場で落ちる。
+    for (number, limit) in [1000, 4000, 12000].into_iter().enumerate() {
+        if copy_deadline_reaps(Duration::from_millis(limit)) {
+            return;
+        }
+        let line = format!(
+            "測り直し: test_copy_deadline_term_ignore_kill_and_reap({}/3 回目): 期限 {limit} ミリ秒の中で、子が番号を書けなかった\n",
+            number + 1
+        );
+        let _ = std::io::stderr().write_all(line.as_bytes());
+    }
+    panic!("3 回とも、期限の中で子が番号を書けなかった");
+}
+
+/// 期限切れの後始末を 1 回確かめる。子が番号を書く前に期限が切れた回は false。
+#[cfg(target_os = "linux")]
+fn copy_deadline_reaps(limit: Duration) -> bool {
     let f = Fixture::new();
     let marker = f.root.join("child-pid");
     let cp = script(
@@ -987,28 +1005,34 @@ fn test_copy_deadline_term_ignore_kill_and_reap() {
     );
     let mut op = f.operation_with_cp(&cp);
     op.limits.stop = Duration::from_millis(50);
-    op.hook = hook(|op, point| {
+    // 期限を決めた時点から数える(起動からの時間では、期限が短くなる変化が見えない)。
+    let started = Rc::new(Cell::new(Instant::now()));
+    let decided = Rc::clone(&started);
+    op.hook = hook(move |op, point| {
         if let Point::Enter("copy_file", raw) = point
             && *raw == source_raw(op)
         {
-            op.set_deadline(Duration::from_millis(250));
+            decided.set(Instant::now());
+            op.set_deadline(limit);
         }
         Action::Continue
     });
-    let started = Instant::now();
     let (rc, output) = op.run();
+    let elapsed = started.get().elapsed();
     let values = fields(rc, &output);
     assert_eq!(values["REASON"], b"budget-exceeded");
     assert_eq!(values["TEMP"], b"removed");
-    assert!(started.elapsed() < Duration::from_secs(5));
-    let pid: i32 = std::fs::read_to_string(&marker)
-        .unwrap()
-        .trim()
-        .parse()
-        .unwrap();
+    assert!(elapsed >= limit, "{elapsed:?}");
+    assert!(elapsed < limit + Duration::from_millis(4750), "{elapsed:?}");
+    f.unchanged();
+    let text = std::fs::read_to_string(&marker).unwrap_or_default();
+    if text.trim().is_empty() {
+        return false;
+    }
+    let pid: i32 = text.trim().parse().unwrap();
     let error = os::wait_nohang(pid).unwrap_err();
     assert_eq!(error.raw_os_error(), Some(os::errno::ECHILD));
-    f.unchanged();
+    true
 }
 
 /// 終わらない偽の子。

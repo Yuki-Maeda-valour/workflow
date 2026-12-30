@@ -2979,6 +2979,11 @@
   "retake-failed/no: rev-parse --verify HEAD が失敗した(rc=128)",
   "retake-failed/no: rev-parse --verify HEAD が失敗した(rc=128)"
  ],
+ "O 取り直しの失敗/検査と取り直しの間に、記録の 4-meta.txt の hooks-digest が変わる": [
+  null,
+  "normal 作業ツリー=no git メタ=yes 変化=[hooks]",
+  "takeover 作業ツリー=no git メタ=yes 変化=[hooks]"
+ ],
  "O 取り直しの失敗/検査と取り直しの間のconfig の変更": [
   null,
   "normal 作業ツリー=no git メタ=yes 変化=[config]",

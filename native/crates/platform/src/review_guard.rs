@@ -512,6 +512,26 @@ mod tests {
         assert!(started.elapsed() < Duration::from_secs(30));
     }
 
+    /// 待ちの長さは、旧 `Popen` と同じ 0.25 秒。動き続ける子は、その長さだけ待ってから止める。
+    #[test]
+    fn a_running_child_is_waited_for_a_quarter_second_after_an_interrupt() {
+        assert_eq!(SIGINT_WAIT, Duration::from_millis(250));
+        let argv = ["sh", "-c", "exec sleep 60"].map(|arg| arg.as_bytes().to_vec());
+        let mut running = Direct {
+            child: spawn(b"/bin/sh", &argv).unwrap(),
+            returncode: None,
+        };
+        let started = Instant::now();
+        let failure = running.after_interrupt(None, true, &mut || false);
+        let waited = started.elapsed();
+        assert!(matches!(failure, Failure::Interrupted));
+        assert!(waited >= Duration::from_millis(250), "{waited:?}");
+        assert!(matches!(
+            running.wait(Some(Instant::now() + LONG), &mut || false),
+            Ok(Waited::Done(-9))
+        ));
+    }
+
     #[test]
     fn no_signal_is_sent_after_the_child_was_reaped() {
         let direct = |script: &str| Direct {

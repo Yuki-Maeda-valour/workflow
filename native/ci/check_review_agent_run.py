@@ -776,6 +776,7 @@ def run_case(case, root, expected=None):
                 result.kinds = [*result.kinds, run.late_kind(label, reason)]
                 continue
             if old is None:
+                rust = run.at_first(case, limit, rust)
                 entry, found = restored(now_case, root, expected, rust)
                 result.problems += found
                 old = run.fixed_side(entry, root, rust)
@@ -800,7 +801,7 @@ def run_case(case, root, expected=None):
             result.problems += run.short_problems(now_case, old, rust)
             result.slower = run.slowness(now_case, old, rust)
             if expected is None:
-                result.entry = run.fixed_entry(case, root, old)
+                result.entry = run.fixed_entry(case, root, run.at_first(case, limit, old))
             return result
         result.problems = [f'用意が最後まで間に合わない: {reasons}']
     except base.Mismatch as error:
@@ -1987,6 +1988,7 @@ def old_case(case, root, times):
             if now_case.dying and now_case.dying.tool == 'rm':
                 found = rm_notice(old)
                 result.note = [found[0], found[1].decode()] if found else None
+            old = run.at_first(case, limit, old)     # 回ごとにやり直しの回数が違っても、同じ秒数で比べる
             now = old_value(old, case)
             if first is None:
                 first = now

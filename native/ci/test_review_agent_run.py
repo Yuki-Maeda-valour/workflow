@@ -427,6 +427,64 @@ class FixedTest(Base):
         self.assertEqual(check.entries_of([first, second], {}), {first.name: check.static_reason(first)})
 
 
+class RetryTest(Base):
+    """やり直しで期限が延びた回と、最初の期限で作った固定期待の比べ方(#620)。"""
+
+    def flow(self, late=0, expected=None, shown=lambda limit: limit, logged=lambda limit: limit, late_side=False, stage='run', old_only=0):
+        """始めの late 回だけ、late_side の側(既定は Rust)の後始末の子が 20 ミリ秒生きて止められた形で流す。
+        old_only は、旧版だけを流す回数(2 回目の流しからは、やり直しが起きない)。"""
+        settled = []
+
+        def one(now_case, root, legacy, left=None, forced=False):
+            check.CURRENT, limit = now_case, now_case.limit
+            slow = legacy is late_side and limit in (3, 6, 12)[:late] and not settled
+            settled.extend([1] if old_only and not slow else [])
+            say, log = (shown(limit), logged(limit)) if not legacy else (limit, limit)
+            what = 'が本実行で' if stage == 'run' else 'がプローブに'
+            times = f'プローブ 60 秒 / 本実行 {log}' if stage == 'run' else f'プローブ {log} 秒 / 本実行 1800'
+            value = side(now_case, legacy, code=9, stdout=b'', waits=[*[(1, 1)] * limit, (run.GRACE, 1)],
+                         stderr=f"ERROR [{stage}-timeout] ランナー 'codex' {what} {say} 秒以内に終わらない\n".encode(),
+                         log=base.LOG_LEAD + f'\n- タイムアウト: {times} 秒(TERM → 5 秒 → KILL)\n'.encode(),
+                         records={'codex': [record(point=stage.encode(), ppid=b'%d' % MAIN)]})
+            value.run.marks.update({('ready', stage): 9.5, ('term', stage): 9.1 + limit, ('killed', stage): 0.02 if slow else None})
+            value.run.ended, value.run.exited = {RUNNER_PID: 14.1 + limit}, 14.2 + limit
+            value.initial = {'work': value.tree['work']}
+            value.masked = base.mask_side(now_case, root, value)
+            return value
+        with mock.patch.object(run, 'one_side', one), mock.patch.object(check, 'flow_side', one):
+            if old_only:
+                return check.old_case(self.use(case(road=2, deadline=stage, ladder=(3, 6, 12))), self.root / 'case', old_only)
+            return check.run_case(self.use(case(road=2, deadline=stage, ladder=(3, 6, 12))), self.root / 'case', expected)
+
+    def test_a_retry_does_not_change_the_fixed_result(self):
+        for stage in ('probe', 'run'):
+            with self.subTest(stage=stage):
+                first = self.flow(stage=stage)
+                self.assertEqual(first.problems, [])
+                self.assertIsInstance(first.entry, dict, first.entry)
+                fixed = json.loads(json.dumps(first.entry))
+                for late in (0, 1, 2):
+                    for late_side in (False, True):
+                        again = self.flow(late, late_side=late_side, stage=stage)
+                        self.assertEqual((again.problems, again.late, again.entry), ([], late, first.entry))
+                    result = self.flow(late, fixed, stage=stage)
+                    self.assertEqual((result.problems, result.late), ([], late))
+                    for wrong in (lambda limit: 3 if limit > 3 else 6, lambda limit: limit + 1, lambda limit: 60):
+                        for place in ('shown', 'logged'):
+                            self.assertTrue(self.flow(late, fixed, stage=stage, **{place: wrong}).problems, (late, place))
+                self.assertFound(self.flow(3, fixed, stage=stage).problems, '用意が最後まで間に合わない')
+
+    def test_the_old_side_alone_gives_the_same_fixed_result_after_a_retry(self):
+        for stage in ('probe', 'run'):
+            with self.subTest(stage=stage):
+                first = self.flow(stage=stage, late_side=True, old_only=2)
+                self.assertEqual((first.problems, first.late), ([], 0))
+                self.assertIsInstance(first.entry, dict, first.entry)
+                for late in (1, 2):
+                    again = self.flow(late, late_side=True, stage=stage, old_only=2)
+                    self.assertEqual((again.problems, again.late, again.entry), ([], late, first.entry))
+
+
 class FixedSideTest(Base):
     """固定期待のファイルを通した旧版の記録が、値も型も元のまま戻ること。"""
 

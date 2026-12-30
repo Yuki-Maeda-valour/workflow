@@ -6,6 +6,7 @@ import copy
 import dataclasses
 import errno
 import importlib.util
+import io
 import json
 import os
 from pathlib import Path
@@ -54,6 +55,38 @@ class Comparator(unittest.TestCase):
         return self.m.RunResult(code, out, err, timeout)
 
     # ---- 実行物の指定 ----
+
+    def test_only_a_late_cleanup_of_the_child_is_run_again(self):
+        def flow(*records):
+            """(片付けの印, 信号から終わるまで) の並びを渡す。戻り値は、流した回数・不合格の文(合格なら None)・標準エラー。"""
+            left, reasons = list(records), []
+
+            def run():
+                cleaned, after = left.pop(0)
+                return {'cleaned': cleaned, 'after_signal': after}
+
+            def fail(text):
+                reasons.append(text)
+                raise AssertionError(text)
+            with contextlib.redirect_stderr(io.StringIO()) as shown:
+                try:
+                    self.m.cleaned_in_time('rust', run, fail)
+                except AssertionError:
+                    pass
+            return len(records) - len(left), reasons[0] if reasons else None, shown.getvalue()
+
+        self.assertEqual(flow((True, 0.01), (True, 0.01)), (1, None, ''))
+        ran, reason, shown = flow((False, 0.26), (True, 0.05), (True, 0.05))
+        self.assertEqual((ran, reason), (2, None))
+        self.assertIn('流し直し: r4c の trap-fast・rust', shown)
+        self.assertIn('(1/3 回目)', shown)
+        # 待たずに終わった回は、1 回で不合格にする。
+        ran, reason, shown = flow((False, 0.01), (True, 0.05))
+        self.assertEqual((ran, shown), (1, ''))
+        self.assertIn('待たずに', reason)
+        ran, reason, _shown = flow(*[(False, 0.26)] * 4)
+        self.assertEqual(ran, 3)
+        self.assertIn('3 回とも', reason)
 
     def test_fixture_path_accepts_only_an_absolute_executable_native_file(self):
         good = write_executable(self.dir / 'native', b'\x7fELF' + b'\0' * 60)

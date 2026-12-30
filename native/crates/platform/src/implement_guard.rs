@@ -47,6 +47,7 @@ impl Disposition {
 pub const SIGHUP: i32 = libc::SIGHUP;
 pub const SIGINT: i32 = libc::SIGINT;
 pub const SIGTERM: i32 = libc::SIGTERM;
+pub const SIGKILL: i32 = libc::SIGKILL;
 pub const SIGPIPE: i32 = libc::SIGPIPE;
 pub const SIGXFSZ: i32 = libc::SIGXFSZ;
 pub const SIGCHLD: i32 = libc::SIGCHLD;

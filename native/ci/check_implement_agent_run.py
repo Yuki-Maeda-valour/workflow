@@ -9,7 +9,7 @@ import して使う。この比較器が足すのは、次のとおり。
 - 道 1 は PATH に `timeout` がある形、道 2 は `timeout` も `gtimeout` も無い形。
 - 時間に頼るケースは、印のファイルで合図する。ランナーの用意の印(`ready-<段>`)か、待ちに入った印(`waits` の行。旧版は
   sleep の包み、Rust は止め所の呼び返しが書く)を見てから信号を送る。用意が間に合わない回は、合格にも不合格にも数えず、
-  両方を長い期限でやり直す。回数を出す。最後まで間に合わなければ失敗にする。
+  両方を長い期限でやり直す(固定期待とは、at_first で最初の期限の秒数へ読み替えて比べる)。回数を出す。最後まで間に合わなければ失敗にする。
 - 期限の下限は両方で、上限は Rust だけで確かめる。上限だけを超えた回は、ほかのケースが終わった後に 1 回だけ流し直し、
   もう一度超えたら不合格にする。
 - 終わった後に残るランナーと孫は、Rust の方が多ければ不合格にする。残った物は、記録した番号だけを止める。
@@ -1084,6 +1084,35 @@ def sort_fixed_removals(side):
         side.masked.tree[name] = (kind, mode, value)
 
 
+# 期限の秒数が出る所: 時間切れの文と、ログの「タイムアウト」の行。
+STATED = re.compile('(プローブに |本実行で |タイムアウト: プローブ | / プローブ | / 本実行 )([0-9]+)(?= 秒)'.encode())
+
+
+def at_first(case, limit, side):
+    """やり直しの長い期限で流した結果の秒数を、最初の期限へ読み替える(#620)。Mac の固定期待は、最初の期限で作ったためである。
+
+    読み替えるのは、その回に渡した期限と同じ秒数だけ。始めから最初の期限の秒数が出ていれば、渡していない秒数なので、一致しない字にする。"""
+    first = case.ladder[0] if case.ladder else limit
+    if limit == first:
+        return side
+
+    def number(found):
+        lead, value = found.group(1), found.group(2)
+        if value == b'%d' % limit:
+            return lead + b'%d' % first
+        return lead + (value + '(渡した期限でない)'.encode() if value == b'%d' % first else value)
+    masked = side.masked
+    texts = {name: STATED.sub(number, text) for name, text in (masked.texts or {}).items()}
+    tree, removals = dict(masked.tree), dict(masked.removals or {})
+    for name, text in texts.items():
+        kind, mode, _ = tree[name]
+        tree[name] = (kind, mode, base.sha256_bytes(text))
+        if name in removals:
+            removals[name] = base.sha256_bytes(base.sorted_removals(text))
+    return dataclasses.replace(side, masked=dataclasses.replace(
+        masked, stdout=STATED.sub(number, masked.stdout), stderr=STATED.sub(number, masked.stderr), tree=tree, texts=texts, removals=removals))
+
+
 def run_case(case, root, expected=None):
     """旧版と Rust を流して比べる。expected は、Mac の固定期待の 1 件(旧版を流さない)。"""
     result = Result([])
@@ -1123,6 +1152,7 @@ def run_case(case, root, expected=None):
                 result.kinds = [*result.kinds, late_kind(label, reason)]
                 continue
             if old is None:
+                rust = at_first(case, limit, rust)
                 old = fixed_side(expected, root, rust)
                 sort_fixed_removals(rust)
             if now_case.dying:
@@ -1149,7 +1179,7 @@ def run_case(case, root, expected=None):
                 result.problems.append(f'本体が死んだ後、標準入力の読み口がすぐに無くなったか: 旧版 {old.run.input_free}・Rust {rust.run.input_free}')
             result.slower = slowness(now_case, old, rust)
             if expected is None:
-                result.entry = fixed_entry(case, root, old)
+                result.entry = fixed_entry(case, root, at_first(case, limit, old))
             return result
         result.problems = [f'用意が最後まで間に合わない: {reasons}']
     except base.Mismatch as error:
@@ -2732,6 +2762,7 @@ def old_once(case, root):
             late += 1
         else:
             return None, late
+        side = at_first(case, limit, side)     # 回ごとにやり直しの回数が違っても、同じ秒数で比べる
         codeset = base.locale_codeset(base.case_entries(case, root, True))
         text = base.mask_pids(base.normalize_old(side.masked.stderr, codeset))[0].replace(str(root).encode(), b'@R')
         text = re.sub(r'(本実行で|プローブに) [0-9]+ 秒', '<期限>', text.decode(errors='surrogateescape'))

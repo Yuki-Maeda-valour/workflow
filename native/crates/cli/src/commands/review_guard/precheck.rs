@@ -66,7 +66,7 @@ impl Executable {
     }
 
     /// 控えと今の実体を比べ、同じならパスを返す。
-    fn verified(&self) -> Result<&[u8], PyException> {
+    pub(super) fn verified(&self) -> Result<&[u8], PyException> {
         let (path, first) = self.0.as_ref().map_err(Clone::clone)?;
         let now = identity(Path::new(OsStr::from_bytes(path))).map_err(|error| unknown(&error))?;
         if now != *first {

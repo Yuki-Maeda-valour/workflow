@@ -1747,6 +1747,40 @@ def waited_class(seconds):
     return "0.24〜2 秒" if seconds < 2.0 else "2 秒より長い"
 
 
+# SIGINT から親が終わるまでの時間の区分が、旧版と Rust で違った組を、測ってよい回数(最初の 1 回を含む。#618)。
+WAIT_ATTEMPTS = 3
+
+
+def compare_waited(ctx, case, old, rust, again):
+    """待った時間の区分を比べる。違えば、`again()` で旧版と Rust の組を測り直す(片方だけを測り直さない)。
+
+    機械の一時的な遅れは、片方の時間だけを隣の区分へ動かす。待たない・待ち過ぎる不具合は、測り直しても続けて違うので、
+    WAIT_ATTEMPTS 回とも違えば不合格にする。旧版が待ったのに Rust が待たずに終わった回は、遅れでは起きないので、測り直さずに
+    不合格にする(測り直しの回も同じ)。SIGINT を無視して起動する件だけは、送るのが遅れると時間が短くなるので、測り直す。値・終了値・出力・後始末の不一致は `again()` の中で、その場で不合格になる。
+    """
+    seen = []
+    for number in range(1, WAIT_ATTEMPTS + 1):
+        if waited_class(old.waited) == waited_class(rust.waited):
+            break
+        if rust.waited < 0.24 <= old.waited and not (case.launch or {}).get("ignore_sigint"):
+            raise Failure("\n".join([f"{case.name}: SIGINT の後、旧版は待ったのに、Rust は待たずに終わった(旧版 {old.waited:.3f} 秒・"
+                                     f"Rust {rust.waited:.3f} 秒)", *seen]))
+        seen.append(f"{case.name}: 測り直し: SIGINT から親が終わるまでの時間の区分が違った(旧版 {old.waited:.3f} 秒・"
+                    f"Rust {rust.waited:.3f} 秒。{number}/{WAIT_ATTEMPTS} 回目)")
+        print(seen[-1], file=sys.stderr, flush=True)
+        if number == WAIT_ATTEMPTS:
+            raise Failure("\n".join([f"{case.name}: SIGINT から親が終わるまでの時間の区分が、{WAIT_ATTEMPTS} 回とも違う",
+                                     *seen]))
+        try:
+            old, rust = again()
+        except (Failure, Stopped) as error:
+            # 子の比較器の標準エラーは、不合格のとき親に届かない。測り直したことを、不合格の文に入れる。
+            raise type(error)("\n".join([str(error), *seen])) from error
+        except Exception as error:
+            raise Failure("\n".join([f"{case.name}: {error!r}", *seen])) from error
+    ctx.notes += seen
+
+
 def restore_tree(ctx, directory, initial):
     """作業ツリー 1 つの設定と ref を、初めの状態に戻す。"""
     (directory / ".git" / "config").write_bytes(bytes.fromhex(initial["config"]))
@@ -4414,10 +4448,16 @@ def compare_signal_runs(ctx, case, env, argv, checked, runs):
         compare(case, first, runs["rust"][0], ctx.notes)
         if case.signal == ("pid", "SIGINT"):
             # 親だけへの 1 回の SIGINT: 旧版は子を最大 0.25 秒待ってから SIGKILL を送る。待つ時間のゆるい区分を比べる。
-            old_class, rust_class = waited_class(first.waited), waited_class(runs["rust"][0].waited)
-            if old_class != rust_class:
-                raise Failure(f"{case.name}: SIGINT から親が終わるまでの時間の区分が違う(旧版 {first.waited:.3f} 秒・"
-                              f"Rust {runs['rust'][0].waited:.3f} 秒)")
+            def again():
+                pair = []
+                for side in ("old", "rust"):
+                    result = normalized(ctx, case, side, execute_signal(ctx, case, side, env, argv, checked))
+                    check_side(ctx, case, argv, result, side)
+                    pair.append(result)
+                compare(case, first, pair[0], ctx.notes)
+                compare(case, *pair, ctx.notes)
+                return pair
+            compare_waited(ctx, case, first, runs["rust"][0], again)
         return first
     if case.signal[0] not in ("group", "group2"):
         raise Failure(f"{case.name}: 何回も流す信号のケースは、群全体へ送る件だけ")
@@ -4681,7 +4721,7 @@ def run_cases(ctx, cases, done):
 
 def finished_reruns(runs):
     """流し終えたケースの、測り直した回数と標準エラーの全文の行(別のケースが不合格になった回でも出すため)。"""
-    return [line for run in runs if run.name in RERUN_LIMITS for line in run.notes
+    return [line for run in runs for line in run.notes
             if line.startswith(f"{run.name}: 測り直し")]
 
 

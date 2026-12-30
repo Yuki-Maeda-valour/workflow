@@ -9,9 +9,11 @@
 """
 import dataclasses
 import errno
+import hashlib
 import json
 import os
 from pathlib import Path
+import platform
 import re
 import shutil
 import signal
@@ -206,11 +208,12 @@ class Step:
     lock: tuple = ()                 # 起動の直前に権限を変えるパス: (relpath, mode)
     stdin: bytes = None              # パイプで渡す中身。残りも比べる
     before: object = None            # 起動の前に、両方の版の作業場所で行う準備
+    after: object = None             # 起動の後・木を読む前に、両方の版の作業場所で動かす関数(作業場所を受け取る。`launched` は、起動した版と Rust の実行ファイル)。戻り値も比べる
     cwd: object = None               # 起動する場所(既定は作業場所の親 `w`)
     check: str = 'same'              # same・signal・fatal・stops(止まること。文だけを比べない)・differ・
                                      # texts(標準エラーの文だけが違う)・awaiting(部品の修正待ちの差)・
                                      # layout(道具の無い配置。旧版は止まり、Rust は、旧版のふつうの配置の結果と同じ)
-    rust: dict = None                # Rust の固定の期待。differ と awaiting は exit・err・out・made、texts は err だけ
+    rust: dict = None                # Rust の固定の期待。differ と awaiting は exit・err・out・made(`after` があれば after も)、texts は err だけ
     calls: bool = True               # 本体が起動した git・grep の列を比べる
     timeout: int = STEP_TIMEOUT
     new_by: str = 'new'              # Rust の回で、この起動を行う版(相互読みでは old)
@@ -223,7 +226,10 @@ class Step:
     sigchld: dict = None             # 子へ渡る SIGCHLD の扱いの固定の期待: {'old': {道具: 扱い}, 'new': …}。無ければ、どの子も既定
     interrupt: float = None          # 起動から、この秒の後に SIGINT を 1 回送る(時点を決めない)
     inspect: object = None           # 旧版の回の後に、結果を確かめる関数(作業場所と結果を受け取る)
+    encoding_line: str = None        # Mac だけの認めた差: 残した出力のこのファイルで、旧版は `__CF_USER_TEXT_ENCODING` の値を伏せ、Rust は伏せない
     either: tuple = ()               # stops で、旧版の文が実行ごとに変わる件: 出てよい文の全部。固定の期待には 1 つ目を書く
+    first: bool = False              # 旧版の文の末尾の名前が、フォルダの並び順(ファイルシステムで違う)で決まる件。出てよいのは、旧版の回の `after` の
+                                     # `more`(そのフォルダの直下に残った名前)だけ。固定の期待には `<first>` と書く。旧版と Rust の文は、ほかの件と同じに比べる
 
 
 @dataclasses.dataclass
@@ -236,6 +242,7 @@ class Case:
     linux_only: str = None           # Mac の経路で流さない理由
     odd_names: bool = False          # UTF-8 でない名前を作る(Mac の APFS は拒む)
     races: int = 0                   # 時点を決めない SIGINT を、版ごとに送る回数(1 回の起動の場面だけ)
+    kinds: object = None             # その結果を種類に分ける関数。認めた種類のどれでもなければ Mismatch(無ければ `race_kind`)
     hidden: object = None            # 標準出力と標準エラーに出てはいけないバイト列
     mac: dict = None                 # 旧版か Rust が Mac で Linux と違う動きをする件: {'step': Step の欄の置き換え, 'wanted': 旧版の期待}
     wanted: list = None              # 固定の期待のファイルの代わりに照らす、旧版の期待(Mac だけの期待)
@@ -420,6 +427,7 @@ class Result:
     sigchld: dict = dataclasses.field(default_factory=dict)  # 本体が直接起動した道具 → 渡った SIGCHLD の扱い
     precheck_calls: int = 0
     precheck_sigchld: tuple = ()     # 事前検査の中の git と grep へ渡った扱い
+    after: object = None             # `Step.after` の戻り値
 
 
 def parse_calls(raw, pid):
@@ -640,7 +648,11 @@ def run_side(side, step, work, fixture):
     written = trace_file.read_bytes()
     trace = json.loads(written) if written else None
     out, err = mask_text(out), mask_text(err)
-    return Result(code, out, err, mask_names(tree(work.root)), calls, log, trace, leftover, sigchld, others, inside)
+    work.launched = side, fixture
+    if step.encoding_line is not None and platform.machine() == 'arm64':
+        check_raw_output(step.encoding_line, side, env, work.root)
+    after = None if step.after is None else step.after(work)
+    return Result(code, out, err, mask_names(tree(work.root)), calls, log, trace, leftover, sigchld, others, inside, after)
 
 
 # ---------------------------------------------------------------- 比べ方
@@ -748,9 +760,89 @@ def compare_layout(step, old, new, reference, before):
         raise Mismatch(f'ふつうの配置の旧版と違う: {error}') from None
 
 
+ENCODING_NAME = b'__CF_USER_TEXT_ENCODING'
+ENCODING_MASKED = ENCODING_NAME + '=<環境変数 '.encode() + ENCODING_NAME + b'>'
+ENCODING_VALUE = re.compile(ENCODING_NAME + rb'=0x[0-9A-Fa-f]+:0x[0-9A-Fa-f]+:0x[0-9A-Fa-f]+')
+
+
+def encoding_value():
+    return f'0x{os.getuid():X}:0x0:0x0'
+
+
+def check_raw_output(file, side, env, root):
+    """残した出力の伏せ字を元の値へ戻すと、受領書の `stdout_sha256` と `total_bytes` が指す、生の出力になること(Apple だけ)。
+
+    生の出力は残らないので、sha256 の違いが、旧版の環境に足された 1 行だけから来たことを、これで両版とも確かめる。"""
+    kept = (root / file).read_bytes()
+    receipt, number, stream = file.rsplit('.', 2)
+    item = json.loads((root / receipt).read_bytes())['results'][int(number)]
+    values = {**env, ENCODING_NAME.decode(): encoding_value()}
+    copy = f'{os.path.realpath(env["TMPDIR"])}/review-guard-clean-{json.loads(env["R4V_CONTRACT_TEMP_NAMES"])[0]}'
+    raw = re.sub('<環境変数 ([A-Z0-9_a-z]+)>'.encode(), lambda match: os.fsencode(values[match[1].decode()]), kept).replace('<検証用コピー>'.encode(), os.fsencode(copy))
+    noted = item['kept_output'][stream]
+    if (item[stream + '_sha256'], noted['total_bytes'], noted['kept_from_byte']) != (hashlib.sha256(raw).hexdigest(), len(raw), 0):
+        raise Mismatch(f'{side}: 伏せ字を戻した出力が、受領書の生の出力の sha256 か長さと違う: 記録 {item[stream + "_sha256"]}・{noted}、戻した長さ {len(raw)}')
+
+
+def same_but_encoding(file, old, new, cpu=None):
+    """R4V-3 の認めた差(2026-12-29・2026-12-30 の管理担当の決定)。Rust は、旧版より少なく伏せる。
+
+    Mac の部品が旧 Python 自身の環境に足した変数の値を、旧版は伏せ、Rust は伏せない。旧版は、どちらの Mac でも、伏せた形の行が
+    ちょうど 1 行ある。Rust は CPU で決まる: Intel は、コマンドの側の道具も足すので、値の形がちょうど 1 行。Apple は足さないので
+    0 行で、生の出力はその 1 行の分だけ短い(生の出力の sha256 は `check_raw_output` が両版で確かめる)。残したファイル・受領書・標準出力の sha256 のつながりも、両版で確かめる。戻り値は、
+    その 1 行と、それで変わる値だけを旧版にそろえた Rust の結果(ほかは全バイトを比べる)。"""
+    cpu = cpu or platform.machine()
+    if cpu not in ('x86_64', 'arm64'):
+        raise ValueError(f'知らない Mac の CPU: {cpu}')
+    absent = cpu == 'arm64'
+    file = file.encode()
+    receipt = file.split(b'.json.')[0] + b'.json'
+    field = re.compile(rb'("file": "' + re.escape(file) + rb'",\s+"kept_from_byte": [0-9]+,\s+"sha256": ")([0-9a-f]{64})(",\s+"total_bytes": )([0-9]+)(?![0-9])')
+    lines, outer, total = {}, {}, {}
+    for label, side, form in (('旧版', old, re.compile(re.escape(ENCODING_MASKED))), ('Rust', new, None if absent else ENCODING_VALUE)):
+        kept, record = (side.tree.get(name, (None, None, None))[2] for name in (file, receipt))
+        if kept is None or record is None:
+            raise Mismatch(f'{label} が、残した出力か受領書を作っていない')
+        found = [line for line in kept.split(b'\n') if ENCODING_NAME in line]
+        if found if form is None else len(found) != 1 or not form.fullmatch(found[0]):
+            raise Mismatch(f'{label} の {ENCODING_NAME.decode()} の行が、認めた形でない: {found!r:.400}')
+        inner, outer[label] = (hashlib.sha256(raw).hexdigest().encode() for raw in (kept, record))
+        noted = field.findall(record)
+        if [item[1] for item in noted] != [inner] or side.out.count(outer[label]) != 1:
+            raise Mismatch(f'{label} の sha256 が、残した出力か受領書の中身と違う')
+        lines[label], total[label] = (found or [None])[0], int(noted[0][3])
+    grown = len(ENCODING_NAME) + len(f'={encoding_value()}\n') if absent else 0
+    if total['旧版'] - total['Rust'] != grown:
+        raise Mismatch(f'生の出力の長さの差が、足された 1 行の長さ({grown})と違う: 旧 {total["旧版"]}・Rust {total["Rust"]}')
+    kind, mode, kept = new.tree[file]
+    if absent:
+        head, _, tail = old.tree[file][2].partition(ENCODING_MASKED + b'\n')
+        if kept != head + tail:
+            raise Mismatch('残した出力が、足された 1 行のほかでも違う')
+        kept = old.tree[file][2]
+    else:
+        kept = kept.replace(lines['Rust'], lines['旧版'])
+    made = dict(new.tree)
+    made[file] = kind, mode, kept
+    kind, mode, record = new.tree[receipt]
+    inner = hashlib.sha256(kept).hexdigest().encode()
+    record = field.sub(lambda match: match[1] + inner + match[3] + str(total['旧版']).encode(), record)
+    if absent:
+        # `<名>_sha256` は生の出力の値で、足された 1 行の分だけ違う。どちらも 1 か所だけにあるときだけ、旧版の値にそろえる。
+        whole = re.compile(b'"' + file.rsplit(b'.', 1)[1] + rb'_sha256": "([0-9a-f]{64})"')
+        raws = [whole.findall(side.tree[receipt][2]) for side in (old, new)]
+        if [len(found) for found in raws] != [1, 1] or raws[0] == raws[1]:
+            raise Mismatch(f'生の出力の sha256 が、認めた形でない: {raws}')
+        record = whole.sub(lambda match: match[0].replace(match[1], raws[0][0]), record)
+    made[receipt] = kind, mode, record
+    return dataclasses.replace(new, tree=made, out=new.out.replace(outer['Rust'], hashlib.sha256(record).hexdigest().encode()))
+
+
 def compare(step, old, new, before):
+    if step.encoding_line is not None:
+        new = same_but_encoding(step.encoding_line, old, new)
     if step.check == 'differ':
-        check_fixed(step.rust, new, before)
+        check_fixed(step.rust, new, before, step.after is not None)
         return
     if step.check != 'fatal':
         check_traceback(step, old, new)
@@ -760,8 +852,10 @@ def compare(step, old, new, before):
             raise Mismatch('Rust が旧版と一致した。AWAITING_S3D_FIX の印を外し、ふつうの比べ(same)へ戻す')
         if old.code != 0 or not old.out or not changed(before, old.tree):
             raise Mismatch(f'旧版が、終了 0 で記録を作っていない: 終了 {old.code}・{changed(before, old.tree)}')
-        check_fixed(step.rust, new, before)
+        check_fixed(step.rust, new, before, step.after is not None)
         return
+    if old.after != new.after:
+        raise Mismatch(f'起動の後に調べた値が違う: {value_difference(old.after, new.after)}')
     if step.check == 'stops':
         # 壊れた記録(欄の型の違い): 比べないのは文だけ。どちらも出力とファイルを残さずに止まり、終了値と起動の列が同じことを比べる。
         for label, side in (('旧版', old), ('Rust', new)):
@@ -810,14 +904,23 @@ def changed(before, after):
     return sorted(os.fsdecode(name) for name in set(before) | set(after) if before.get(name) != after.get(name))
 
 
-def check_fixed(expected, new, before):
-    """Rust だけの固定の期待。`exit`・`out`・`err`(正規表現の全体の一致)・`made`(変わったパス)の全部が要る。"""
-    if set(expected) != {'exit', 'out', 'err', 'made'}:
+def value_difference(old, new):
+    """`after` の値の、違う欄だけ。"""
+    if isinstance(old, dict) and isinstance(new, dict):
+        return '; '.join(f'{key!r} の下 {value_difference(old.get(key), new.get(key))}' for key in sorted(set(old) | set(new), key=repr) if old.get(key) != new.get(key))
+    return f'旧 {old!r:.500} / Rust {new!r:.500}'
+
+
+def check_fixed(expected, new, before, after=False):
+    """Rust だけの固定の期待。`exit`・`out`・`err`(正規表現の全体の一致)・`made`(変わったパス)の全部が要る。`after` を持つ件は、その値も要る。"""
+    if set(expected) != {'exit', 'out', 'err', 'made'} | ({'after'} if after else set()):
         raise ValueError('Rust の固定の期待の欄が足りない')
     if new.code != expected['exit'] or not re.fullmatch(expected['out'], new.out, re.S) or not re.fullmatch(expected['err'], new.err, re.S):
         raise Mismatch(f'Rust が固定の期待と違う: 終了 {new.code}・標準出力 {new.out!r:.400}・標準エラー {new.err!r:.600}')
     if changed(before, new.tree) != sorted(expected['made']):
         raise Mismatch(f'Rust が変えたファイルが固定の期待と違う: {changed(before, new.tree)}')
+    if after and new.after != expected['after']:
+        raise Mismatch(f'Rust の、起動の後に調べた値が固定の期待と違う: {value_difference(expected["after"], new.after)}')
 
 
 HEX64 = re.compile(r'[0-9a-f]{64}')
@@ -834,6 +937,12 @@ def expectation(step, old, before, work):
         if err not in step.either:
             raise Mismatch(f'旧版の文が、出しうる文のどれでもない: {err!r:.300}')
         err = step.either[0]
+    if step.first:
+        head, quote, name = err.removesuffix(b"'\n").rpartition(b"'")
+        left = [os.fsencode(item) for item in old.after['more']]
+        if not (quote and err.endswith(b"'\n") and name in left):
+            raise Mismatch(f'旧版の文の末尾の名前が、フォルダに残った名前 {left} のどれでもない: {err!r:.300}')
+        err = head + quote + b"<first>'\n"
     text = err.decode('utf-8', 'backslashreplace').replace(str(work.root), '<w>').replace(str(work.slot.aux), '<aux>')
     text = HEX64.sub('<sha256>', THREAD.sub(b'Current thread <t>', text.encode()).decode())
     trace = old.trace or {}
@@ -936,7 +1045,7 @@ def run_races(case, work, fixture):
             fresh()
             result = run_side(actual, dataclasses.replace(quiet, interrupt=length * number / case.races), work, fixture)
             try:
-                kind = race_kind(actual, result, before, normal)
+                kind = (case.kinds or race_kind)(actual, result, before, normal)
             except Mismatch as error:
                 raise Mismatch(f'{side}: 時点を決めない SIGINT の {number + 1} 回目: {error}') from None
             kinds[kind] = kinds.get(kind, 0) + 1

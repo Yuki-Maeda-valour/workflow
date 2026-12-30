@@ -952,7 +952,7 @@ def s2e_universal(name, downloads, work):
 # - R4H_TIMEOUT: R4H-1 の 25 分。比較器は、通常の場面を流す間だけ、起動から 25 分の期限(check_r4h.py の INNER_TIMEOUT)を見て
 #   止まる。CI の 6 機種のジョブ全体の実測が最長 5 分 50 秒だったので、R4H-3 を足すときに 35 分から下げた(35 分は、CI の実測が
 #   無いときに、手元の最長 238 秒の 8 倍で見積もった値)。
-# 4 + 10 + 25 + 準備(約 5 分)= 44 分 < ジョブの上限 45 分(check_workflow.py の R4H_TIMEOUTS)。
+# 4 + 10 + 25 + 準備(約 5 分)= 44 分 < ジョブの上限 50 分(check_workflow.py の R4H_TIMEOUTS)。
 R4H2_TIMEOUT = 4 * 60
 R4H3_TIMEOUT = 10 * 60
 R4H_TIMEOUT = 25 * 60
@@ -1249,15 +1249,25 @@ def r4l_universal(name, downloads, work):
 
 # R4V(#590・#591・#592)の比較は、build と verify-universal に入れず、別のジョブ(r4v・r4v-universal)で流す。どちらのジョブも、
 # 比較器を 1 回だけ流す(#516 の形)。
-# Mac は 1 つのジョブに収まらないので、比較を 2 つに分ける(`--part`)。r4v の Mac は thin、r4v-universal は universal で、2 つを合わせると
-# 全件になる(割り当ての表と、過不足の確かめは比較器にある)。Linux の r4v は分けずに全件を流す。
-# 比較器自身の検査は、Mac では thin だけが流す。universal は、同じ機種の thin に任せる(どちらも必須のジョブなので、検査は減らない)。
+# Mac は 1 つのジョブに収まらないので、比較を分ける(`--part`)。r4v の Mac は thin、r4v-universal は universal で、Intel Mac はそれぞれを
+# さらに分ける(数は比較器の PART_SPLITS)。1 つの機種の全部の本を合わせると全件になる(割り当ての表と、件の過不足の確かめは比較器に、
+# native.yml の行の過不足の確かめは check_workflow.py にある)。Linux の r4v は分けずに全件を流す。
+# 比較器自身の検査は、Mac では thin の 1 本目だけが流す。ほかの本は、同じ機種のその本に任せる(どれも必須のジョブなので、検査は減らない)。
 # 内側の上限(比較器の INNER_TIMEOUT)の 40 分は、遅い方(Intel の thin)の約 1,520 秒の 1.5 倍の 38 分より長くした。1,520 秒は、全件の
 # 実測(2026-12-28 の run 52163656135)を群ごとに足した計算値。外側は、内側が先に効くように 2 分長い 42 分にする。
 # 42 + 準備(check_workflow.py の R4V_PREPARATION_MINUTES の 15 分)= 57 分 < ジョブの上限 60 分(同じファイルの R4V_TIMEOUTS)。
 R4V_TIMEOUT = 42 * 60
 R4V_UNIVERSAL_PLATFORMS = ("macos-x86_64", "macos-arm64")
-R4V_MAC_PARTS = {"r4v": "thin", "r4v-universal": "universal"}
+
+
+def r4v_part(command, name, part):
+    """native.yml の行の本の名前を、この機種で許された名前だけ通す。Linux の行には無い(空の文字で届く)ので、None(全件)にする。"""
+    part = part or None
+    allowed = check_workflow.r4v_parts(command, name)
+    if part not in allowed:
+        shown = "・".join(item or "なし(全件)" for item in allowed)
+        raise ValueError(f"{command} の {name} で流せる本は {shown} です: {part or 'なし'}")
+    return part
 
 
 def r4v_prepare(name, work):
@@ -1269,31 +1279,33 @@ def r4v_prepare(name, work):
 
 
 def r4v_probe(fixture, env, part):
-    """R4V の専用比較(check_review_guard.py)。part は Mac の分け方(thin・universal)で、None なら全件。
-    ほかの絞り込みの引数は渡さない(固定の件数の照らしを含む。比較器自身の検査は、universal のときだけ流れない)。"""
+    """R4V の専用比較(check_review_guard.py)。part は Mac の本の名前(thin・universal-1 など)で、None なら全件。
+    ほかの絞り込みの引数は渡さない(固定の件数の照らしを含む。比較器自身の検査は、part が無いときと thin の 1 本目だけ流れる)。"""
     run([sys.executable, "-B", ROOT / "native/ci/check_review_guard.py", "--fixture", fixture, *(["--part", part] if part else [])],
         env=env, timeout=R4V_TIMEOUT)
 
 
-def r4v(name, downloads, work):
+def r4v(name, downloads, work, part=None):
     """build の tar を受け取り、2 本が同じことを確かめてから、1 回目の review_guard_contract で比較する(#516 の形)。"""
+    part = r4v_part("r4v", name, part)
     env = r4v_prepare(name, work)
     folder, _ = extract_build(name, downloads, work)
     same_builds(folder, "review_guard_contract")
-    r4v_probe(folder / "1" / "review_guard_contract", env, R4V_MAC_PARTS["r4v"] if name in R4V_UNIVERSAL_PLATFORMS else None)
+    r4v_probe(folder / "1" / "review_guard_contract", env, part)
 
 
-def r4v_universal(name, downloads, work):
+def r4v_universal(name, downloads, work, part=None):
     """署名後の Mac の tar を受け取り、署名と CPU を確かめてから、review_guard_contract で比較する。"""
     if name not in R4V_UNIVERSAL_PLATFORMS:
         raise ValueError("r4v-universal は Mac の 2 機種で実行してください")
+    part = r4v_part("r4v-universal", name, part)
     env = r4v_prepare(name, work)
     folder, _ = extract_universal(downloads, work)
     fixture = folder / "review_guard_contract"
     run(["codesign", "--verify", "--strict", "--verbose=2", fixture])
     if sorted(run(["lipo", "-archs", fixture], capture=True).split()) != ["arm64", "x86_64"]:
         raise ValueError("Mac の最終ファイルの CPU が違います")
-    r4v_probe(fixture, env, R4V_MAC_PARTS["r4v-universal"])
+    r4v_probe(fixture, env, part)
 
 
 # R4E(#482)の比較は、build と verify-universal の時間の枠に入らないので、別のジョブで流す。
@@ -2002,7 +2014,10 @@ def main():
     parser.add_argument("command", choices=("prepare", "build", "reproduce", "combine", "verify-universal", "package", "test", "r4u", "r4d1", "r4e", "r4e-universal", "implement-guard", "implement-guard-universal", "r4g", "r4g-universal", "s3d", "s3d-universal", "r4a-rest", "r4a-rest-universal", "r4c", "r4c-universal", "s2e", "s2e-universal", "r4d3", "r4d2", "r4d2b", "r4d3b", "r4d4", "r4d5", "r4h", "r4h-universal", "d2", "d2-universal", "implement-agent", "implement-agent-universal", "r4j", "r4k", "r4k-universal", "implement-guard-take", "implement-guard-take-universal", "r4q", "r4n", "r4n-universal", "r4l", "r4l-universal", "implement-guard-compare", "implement-guard-compare-universal", "review-agent", "review-agent-universal", "r4v", "r4v-universal", "mac-tools", "build-only", "quality", "build-probe"))
     parser.add_argument("--platform", choices=TARGETS)
     parser.add_argument("--downloads", type=Path)
+    parser.add_argument("--part")  # R4V の本の名前。Linux の行では空の文字で届く
     args = parser.parse_args()
+    if args.part is not None and args.command not in ("r4v", "r4v-universal"):
+        parser.error("--part は r4v・r4v-universal だけに指定できます")
     try:
         if args.command == "test":
             suite = unittest.defaultTestLoader.discover(str(ROOT / "native/ci/scripts"), pattern="test_*.py")
@@ -2140,9 +2155,9 @@ def main():
         elif args.command == "review-agent-universal":
             review_agent_universal(args.platform, downloads, work)
         elif args.command == "r4v":
-            r4v(args.platform, downloads, work)
+            r4v(args.platform, downloads, work, args.part)
         elif args.command == "r4v-universal":
-            r4v_universal(args.platform, downloads, work)
+            r4v_universal(args.platform, downloads, work, args.part)
         elif args.command == "mac-tools":
             mac_tools_pack(args.platform, work)
     except (OSError, ValueError, KeyError, subprocess.SubprocessError) as error:

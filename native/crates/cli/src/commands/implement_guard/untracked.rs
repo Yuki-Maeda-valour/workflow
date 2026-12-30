@@ -149,8 +149,8 @@ impl Take<'_> {
                 .loop_notice(sites::LOOP_UNTRACKED_RAW, &raw, &read);
         }
         let data = match read {
-            Data::Read(data, failure) if failure.is_none() || self.shell.matches_old() => data,
-            Data::Open(errno) | Data::Read(_, Some(errno)) => {
+            Data::Read(data, _) => data,
+            Data::Open(errno) => {
                 // `done 3<"$WORK/untracked.raw.z" … >"$WORK/untracked.sel.z"` の 3< を開けない: ループも
                 // >untracked.sel.z も走らない。続く `sort -z <"$WORK/untracked.sel.z"` の < も開けず(無い)、
                 // `一覧を並べ替えられない` で止まる。
@@ -169,7 +169,6 @@ impl Take<'_> {
                 self.set("COLLECT_ERR", &err);
                 return Ok(false);
             }
-            Data::Read(data, None) => data,
         };
         let mut selected: Vec<Vec<u8>> = Vec::new();
         for (f, _) in nul_entries(&data) {
@@ -257,7 +256,7 @@ impl Take<'_> {
         src: &[u8],
         dst: &[u8],
         stderr: Out,
-        _fd3: Option<(i32, u64)>,
+        notice: sites::Notice,
         label: &str,
     ) -> Flow<i32> {
         let mut launch = Launch::new(
@@ -267,6 +266,7 @@ impl Take<'_> {
             vec![b"-a".to_vec(), b"--".to_vec(), src.to_vec(), dst.to_vec()],
         );
         launch.stderr = stderr;
+        launch.notice = Some(notice);
         self.foreground(launch, &format!("cp-{label}"))
     }
 
@@ -284,13 +284,18 @@ impl Take<'_> {
         result
     }
 
-    fn set_row(&mut self, kind: &[u8], mode: Option<&[u8]>, val: Option<&[u8]>) {
+    /// `ROW_KIND=l; ROW_VAL="$(path_field "$lnk")"`。
+    fn set_link_row(&mut self, link: &[u8]) {
+        self.set_row(b"l", None);
+        self.parent_fork(2212);
+        self.g.row_val = path_field(link);
+        let val = self.g.row_val.clone();
+        self.set("ROW_VAL", &val);
+    }
+
+    fn set_row(&mut self, kind: &[u8], val: Option<&[u8]>) {
         self.g.row_kind = kind.to_vec();
         self.set("ROW_KIND", kind);
-        if let Some(mode) = mode {
-            self.g.row_mode = mode.to_vec();
-            self.set("ROW_MODE", mode);
-        }
         if let Some(val) = val {
             self.g.row_val = val.to_vec();
             self.set("ROW_VAL", val);
@@ -298,13 +303,14 @@ impl Take<'_> {
     }
 
     fn build_row_body(&mut self, f: &[u8], p: &[u8], how: How) -> Flow<()> {
-        self.set_row(b"u", None, Some(b"-"));
+        self.set_row(b"u", Some(b"-"));
         // ROW_MODE="$(stat_mode …)"(コマンド置換の fork で export の配列を作り直す)。
         self.parent_fork(2197);
         let mode = self.stat_mode(p, "row")?.unwrap_or_else(|| b"-".to_vec());
-        self.set_row(b"u", Some(&mode), None);
+        self.g.row_mode.clone_from(&mode);
+        self.set("ROW_MODE", &mode);
         if f.last() == Some(&b'/') {
-            self.set_row(b"o", None, None);
+            self.set_row(b"o", None);
             return Ok(());
         }
         match how {
@@ -317,16 +323,20 @@ impl Take<'_> {
     fn current_row(&mut self, p: &[u8]) -> Flow<()> {
         if paths::is_link(p) {
             if let Some(link) = self.read_link(p)? {
-                self.set_row(b"l", None, Some(&path_field(&link)));
+                self.set("lnk", &link);
+                self.set_link_row(&link);
             }
         } else if !paths::exists(p) {
             // 列挙の後に消えた(`u` のまま)。
         } else if !paths::is_file(p) {
-            self.set_row(b"o", None, None);
-        } else if paths::readable(p)
-            && let Some(digest) = self.sha256_file(p, "row")?.filter(|d| !d.is_empty())
-        {
-            self.set_row(b"f", None, Some(&digest));
+            self.set_row(b"o", None);
+        } else if paths::readable(p) {
+            self.parent_fork(2221);
+            let digest = self.sha256_file(p, "row")?.unwrap_or_default();
+            self.set("h", &digest);
+            if !digest.is_empty() {
+                self.set_row(b"f", Some(&digest));
+            }
         }
         Ok(())
     }
@@ -351,27 +361,38 @@ impl Take<'_> {
                 .get_or_insert_with(Assoc::new)
                 .insert(&key, ());
         }
-        let loop_fds = self.loop_fds.clone();
-        let fd3 = loop_fds.first().map(|(_, fd, pos)| (*fd, *pos));
         if paths::is_link(p) {
             let Some(link) = self.read_link(p)? else {
                 return Ok(());
             };
             self.set("lnk", &link);
-            if self.copy_archive(sites::ROW_CP_LINK.line, p, &dest, Out::DevNull, fd3, "link")? != 0
+            if self.copy_archive(
+                sites::ROW_CP_LINK.line,
+                p,
+                &dest,
+                Out::DevNull,
+                sites::NOTICE_CP_ROW,
+                "link",
+            )? != 0
             {
                 return Ok(());
             }
-            let field = path_field(&link);
-            self.set_row(b"l", None, Some(&field));
+            self.set_link_row(&link);
         } else if !paths::exists(p) {
             return Ok(());
         } else if !paths::is_file(p) {
-            self.set_row(b"o", None, None);
+            self.set_row(b"o", None);
         } else if !paths::readable(p) {
             return Ok(());
         } else {
-            if self.copy_archive(sites::ROW_CP_FILE.line, p, &dest, Out::DevNull, fd3, "file")? != 0
+            if self.copy_archive(
+                sites::ROW_CP_FILE.line,
+                p,
+                &dest,
+                Out::DevNull,
+                sites::NOTICE_CP_ROW,
+                "file",
+            )? != 0
             {
                 self.parent_fork(2218);
                 let _ = std::fs::remove_file(path(&dest));
@@ -383,7 +404,7 @@ impl Take<'_> {
             if digest.is_empty() {
                 return Ok(());
             }
-            self.set_row(b"f", None, Some(&digest));
+            self.set_row(b"f", Some(&digest));
         }
         Ok(())
     }

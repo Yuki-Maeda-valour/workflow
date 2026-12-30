@@ -286,7 +286,7 @@ impl Runner {
     pub fn environment(
         &self,
         vars: &Vars,
-        lineno: Option<u32>,
+        (lineno, made): (Option<u32>, super::vars::Exported),
         form: &Form,
         underscore: Option<&[u8]>,
         temp: &[(&'static str, Vec<u8>)],
@@ -301,7 +301,7 @@ impl Runner {
         for (name, value) in &self.passthrough {
             map.insert(name.clone(), value.clone());
         }
-        for (name, value) in vars.exported() {
+        for (name, value) in made {
             let text = std::str::from_utf8(&name).unwrap_or("");
             if NOT_PASSED.contains(&text) || RESET.contains(&text) {
                 continue;
@@ -683,10 +683,10 @@ pub fn run(
     } else {
         launch.line
     };
-    let lineno = vars.child_lineno(fork_line, background, !launch.temp.is_empty());
+    let exported = vars.child(fork_line, background, !launch.temp.is_empty());
     let environment = runner.environment(
         vars,
-        lineno,
+        exported,
         &launch.form,
         underscore.as_deref(),
         &launch.temp,
@@ -934,7 +934,7 @@ fn libc_wronly_creat_trunc() -> i32 {
 
 /// 前景の待ち(罠の信号の `EINTR` では待ち直し、子が終わってから戻る)。bash の `$?` と、信号で終わったときの
 /// 終わり方を返す(core の印が要るので、`implement_agent` の OS の操作を使う)。
-fn wait_foreground(pid: i32) -> (i32, Option<Killed>) {
+pub fn wait_foreground(pid: i32) -> (i32, Option<Killed>) {
     use dev_workflow_platform::implement_agent::{ChildStatus, wait_once};
     loop {
         match wait_once(pid) {
@@ -950,16 +950,20 @@ fn wait_foreground(pid: i32) -> (i32, Option<Killed>) {
 }
 
 /// 組み込みの `wait <pid>` の待ち(罠の信号の `EINTR` では、子を待たずにすぐ戻る)。
-pub fn wait_builtin(shell: &Shell, pid: i32) -> Option<i32> {
+pub fn wait_builtin(shell: &Shell, pid: i32) -> Option<(i32, Option<Killed>)> {
+    use dev_workflow_platform::implement_agent::{ChildStatus, wait_once};
     loop {
-        match os::wait_child(pid) {
-            Ok(status) => return Some(status.code()),
+        match wait_once(pid) {
+            Ok(ChildStatus::Exited(code)) => return Some((code, None)),
+            Ok(ChildStatus::Signaled(signal, core)) => {
+                return Some((128 + signal, Some(Killed { pid, signal, core })));
+            }
             Err(error) if error.raw_os_error() == Some(os::errno::EINTR) => {
                 if shell.trap_waiting() {
                     return None;
                 }
             }
-            Err(_) => return Some(127),
+            Err(_) => return Some((127, None)),
         }
     }
 }
@@ -972,10 +976,16 @@ pub fn strip_one_newline(mut data: Vec<u8>) -> Vec<u8> {
     data
 }
 
+/// bash のコマンド置換は NUL を落とす。落とした物と、NUL があったかを返す。
+pub fn drop_nul(data: &[u8]) -> (Vec<u8>, bool) {
+    let out: Vec<u8> = data.iter().copied().filter(|b| *b != 0).collect();
+    let had_nul = out.len() != data.len();
+    (out, had_nul)
+}
+
 /// コマンド置換の加工: NUL を落とし(落としたら警告の文を返す)、末尾の改行を全部落とす。
 pub fn substitution(data: &[u8]) -> (Vec<u8>, bool) {
-    let had_nul = data.contains(&0);
-    let mut out: Vec<u8> = data.iter().copied().filter(|b| *b != 0).collect();
+    let (mut out, had_nul) = drop_nul(data);
     while out.last() == Some(&b'\n') {
         out.pop();
     }

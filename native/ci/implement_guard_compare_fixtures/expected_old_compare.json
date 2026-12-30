@@ -606,6 +606,21 @@
    "sub": "compare"
   },
   {
+   "errno": 13,
+   "fault": ".gitmodules を sha256 のために開けない",
+   "layout": "include と下のリポジトリ",
+   "old": "preload:loud-open:/.gitmodules:bash",
+   "outcome": {
+    "rc": 33,
+    "stderr": "implement-guard.sh: line 386: <base>/repo/.gitmodules: Permission denied\n",
+    "stdout": "RESULT=incomparable\nREASON=config-changed\nGIT_SKIPPED=no\nCHANGE=config\t<base>/repo/sub/.gitmodules\n",
+    "work": 0
+   },
+   "point": "fail:sha256-open:module-file",
+   "scenario": "same",
+   "sub": "config-check"
+  },
+  {
    "errno": 5,
    "fault": "下のリポジトリの index の sha256sum が失敗する",
    "layout": "include と下のリポジトリ",
