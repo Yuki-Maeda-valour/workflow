@@ -210,12 +210,21 @@ class CompareTests(unittest.TestCase):
                 self.assertIn(notes[0], shown)
 
     def test_a_lasting_difference_of_the_wait_is_refused(self):
-        for plans in ({"old": [0.3] * 3, "rust": [0.05] * 3}, {"old": [0.3] * 3, "rust": [2.5] * 3}):
+        for plans in ({"old": [2.5] * 3, "rust": [0.3] * 3}, {"old": [0.3] * 3, "rust": [2.5] * 3}):
             with self.subTest(plans):
                 used, message, _shown = self.waited_runs(plans)
                 self.assertEqual(used, {"old": 3, "rust": 3})
                 self.assertIn("3 回とも違う", message)
                 self.assertIn("3/3 回目", message)
+
+    def test_rust_that_does_not_wait_is_refused_at_once(self):
+        for plans, count in (({"old": [0.3] * 3, "rust": [0.001, 0.3, 0.3]}, 1),
+                             ({"old": [0.3] * 3, "rust": [2.5, 0.001, 0.3]}, 2)):
+            with self.subTest(plans):
+                used, message, _shown = self.waited_runs(plans)
+                self.assertEqual(used, {"old": count, "rust": count})
+                self.assertIn("Rust は待たずに終わった", message)
+                self.assertEqual("測り直し" in message, count == 2)
 
     def test_another_difference_while_measuring_again_is_refused(self):
         for bad in (("rust", 2), ("old", 2)):

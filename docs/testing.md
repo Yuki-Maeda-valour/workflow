@@ -5770,9 +5770,9 @@ CI の定義は `.github/workflows/native.yml` にある。対象と同じ OS・
 | `publish_guard.rs` の `interrupts_match_subprocess` | 比較元かRustの時間が、決めた幅から外れた回(両側を流し直す) | 結果の違い |
 | `test_native_ci.py` の孫を止める2件 | 孫が番号を書く前に期限が来た回。期限を1・5・15秒と延ばす | 期限より早い終わり・期限から19秒以上の遅れ |
 | `loop_state_decision_cases.py` の時間を比べる4件 | 終わりが遅すぎた回(両側を測り直す) | 期限より早い終わり・終了値や出力の違い |
-| `check_diagnostic_supervise.py` の `deadline/budget-*` | 予算が子の起動の前に切れた回(両側を流し直す) | ほかの欄にも違いがある回 |
+| `check_diagnostic_supervise.py` の `deadline/budget-00`〜`budget-19` | 予算が子の起動の前に切れた回(両側を流し直す) | ほかの欄にも違いがある回 |
 | `check_adopt_candidate.py` の `trap-fast` と `adopt_candidate.rs` の同じ形の単体テスト | 親が0.24秒以上待っても、子の片付けが終わらなかった回 | 親が0.24秒より早く終わり、片付けの印が無い回 |
-| `check_r4n.py` の、SIGINTから終わるまでの時間の区分 | 旧版とRustの区分が違う回(両側を測り直す) | 測り直しの回の、区分のほかの違い |
+| `check_r4n.py` の、SIGINTから終わるまでの時間の区分 | 旧版とRustの区分が違う回(両側を測り直す) | 旧版が待ったのに、Rustが0.24秒より早く終わった回・区分のほかの違い |
 
 - `r4v` の自己検査 `test_a_race_with_a_broken_record_is_refused` は、測り直さない形で直した(#617)。偽物の旧版が、信号が届くまで終わらない。起動の長さの測りが外れても、信号は必ず動いている間に届く。
 - ほかの時間に左右される検査は、落ちたら同じ決まりで直す。
