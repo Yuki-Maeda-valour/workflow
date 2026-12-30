@@ -1,0 +1,9 @@
+{
+ "name": "m04-no-grace",
+ "group": "時間切れ",
+ "case": "run-TERMで走り続ける-道2",
+ "about": "TERM の後の 5 秒を待たない",
+ "file": "native/crates/cli/src/commands/implement_agent/runner.rs",
+ "old": "        shell,\n        KILL_GRACE,",
+ "new": "        shell,\n        0,"
+}

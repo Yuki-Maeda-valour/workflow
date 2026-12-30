@@ -1,0 +1,8 @@
+{
+ "name": "u6-iso-no-cleanup",
+ "group": "文字コード",
+ "about": "ISO-8859 系の文字コードでは、終わるときに保護領域を消さない(旧版の 290 行の失敗と同じ)",
+ "file": "native/crates/cli/src/commands/implement_agent/shell.rs",
+ "old": "        let mut replaced = if self.state_dir.is_empty() {\n",
+ "new": "        let single = matches!(&self.world.bash_codeset, Ok(text) if matches!(text.codeset(), super::bash_text::BashCodeset::Iso8859(_)));\n        let mut replaced = if single || self.state_dir.is_empty() {\n"
+}

@@ -1,0 +1,9 @@
+{
+ "name": "m54-no-drain",
+ "group": "走行中の差し替え",
+ "case": "途中で本体だけ",
+ "about": "本体が先に死んだとき、wc・tr の段の残りを読み捨てない",
+ "file": "native/crates/platform/src/runner_process.rs",
+ "old": "reader.is_some_and(|reader| reader.orphan == Orphan::Drains)",
+ "new": "reader.is_some_and(|_| false)"
+}

@@ -1,0 +1,12 @@
+--- a/native/crates/cli/src/commands/implement_guard/compare.rs
++++ b/native/crates/cli/src/commands/implement_guard/compare.rs
+@@ -520,7 +520,8 @@
+     /// `$(sanitize "$line")`(`tr` の地点)。
+     fn sanitized(&mut self, line: &[u8]) -> Flow<Vec<u8>> {
+         let shown = match fault(self.shell, "fail:tr:sanitize") {
+-            None => sanitize(line),
++            None if line.is_empty() => sanitize(line),
++            None => line.to_vec(),
+             Some(_) => {
+                 // コマンド置換の子で ERR の罠が文を出す。親は、空の値で続ける。
+                 self.shell.err_echo(1, sites::SANITIZE.line);

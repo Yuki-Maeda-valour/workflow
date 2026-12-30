@@ -1,0 +1,9 @@
+{
+ "name": "m28-binary-to-bash",
+ "group": "起動",
+ "case": "codexが1行目のNUL",
+ "about": "2 進のファイルを bash に渡す",
+ "file": "native/crates/cli/src/commands/implement_agent/runner.rs",
+ "old": "        Sample::Text => script_shell(shell),\n        _ => None,",
+ "new": "        _ => script_shell(shell),"
+}

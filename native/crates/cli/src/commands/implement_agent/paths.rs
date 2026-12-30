@@ -224,6 +224,8 @@ pub struct Cd {
     pub error: Option<CdError>,
     /// 移れたが、移った先の getcwd が失敗したときの番号(bash が文を出す。`real_dir` は捨てる)。
     pub lost: Option<i32>,
+    /// `-P` で移ったか(`PWD` は物理パス)。
+    pub physical: bool,
 }
 
 /// `cd` の失敗の理由。
@@ -253,6 +255,7 @@ pub fn cd(here: &Cwd, state: &Logical, arg: &[u8]) -> Cd {
         place: None,
         error: Some(error),
         lost: None,
+        physical: false,
     };
     // internal_getopt(list, "eLP"): `-` だけと、`-` で始まらない字は選択肢ではない。
     let mut no_symlinks = false;
@@ -322,6 +325,7 @@ pub fn cd(here: &Cwd, state: &Logical, arg: &[u8]) -> Cd {
         place: place.into_inner(),
         error: None,
         lost: lost.get(),
+        physical: no_symlinks,
     }
 }
 
@@ -398,6 +402,27 @@ impl Place {
         }?;
         self.bind(cwd, true);
         Ok(())
+    }
+
+    /// スクリプトの本体の `cd "<フォルダ>"`(995・1034 行)の成功を当てる。元の居る所を返す(`cd_home` に渡す)。
+    pub fn move_to(&mut self, moved: Cd) -> Option<Cwd> {
+        let (place, cwd) = (moved.place?, moved.cwd?);
+        self.bind(cwd, moved.physical);
+        Some(std::mem::replace(&mut self.here, place))
+    }
+
+    /// `move_to` の後の `cd "$ORIG_PWD"`(997・1036 行)。絶対のパスなら、元の居る所(起動時のフォルダかを知っている)で
+    /// 戻る。失敗したら、移った先に居るまま。
+    pub fn cd_home(&mut self, before: Cwd, name: &[u8]) -> Result<Option<i32>, i32> {
+        if name.first() != Some(&b'/') {
+            return self.cd_back(name);
+        }
+        let away = std::mem::replace(&mut self.here, before);
+        let back = self.cd_back(name);
+        if back.is_err() && !self.here.is_stuck() {
+            self.here = away;
+        }
+        back
     }
 
     /// 861 行の `cd "$ORIG_PWD"`(起動時のフォルダへ戻る)。固定も外す(外せなければ `here.is_stuck()` が真)。
@@ -545,12 +570,23 @@ pub fn search_for_command(
     path_list: &[u8],
     home: Option<&[u8]>,
 ) -> Option<Vec<u8>> {
+    search_noting_dot(here, name, path_list, home).map(|(found, _)| found)
+}
+
+/// `search_for_command` と、見つけるまでに今のフォルダを指す `.` で始まる要素を見たか(`dot_found_in_search`)。
+pub fn search_noting_dot(
+    here: &Cwd,
+    name: &[u8],
+    path_list: &[u8],
+    home: Option<&[u8]>,
+) -> Option<(Vec<u8>, bool)> {
     if name.contains(&b'/') {
-        return Some(name.to_vec());
+        return Some((name.to_vec(), false));
     }
     if path_list.is_empty() {
-        return Some(name.to_vec());
+        return Some((name.to_vec(), false));
     }
+    let mut dot = false;
     let mut lose_on: Option<Vec<u8>> = None;
     let mut index = 0usize;
     let length = path_list.len();
@@ -573,6 +609,7 @@ pub fn search_for_command(
         if element.first() == Some(&b'~') {
             element = tilde(&element, home);
         }
+        dot |= element.first() == Some(&b'.') && is_here(here, &element);
         let mut full = element.clone();
         if full.last() != Some(&b'/') {
             full.push(b'/');
@@ -583,13 +620,24 @@ pub fn search_for_command(
             continue;
         }
         if status.executable {
-            return Some(full);
+            return Some((full, dot));
         }
         if lose_on.is_none() {
             lose_on = Some(full);
         }
     }
-    lose_on
+    lose_on.map(|found| (found, dot))
+}
+
+/// `same_file(".", <パス>)`。
+pub fn is_here(here: &Cwd, p: &[u8]) -> bool {
+    let id = |name: &[u8]| here.stat(name, true).ok().map(|stat| (stat.dev, stat.ino));
+    id(p).is_some_and(|found| Some(found) == id(b"."))
+}
+
+/// `executable_file`(フォルダでなく、実行できる)。
+pub fn executable_file(here: &Cwd, p: &[u8]) -> bool {
+    file_status(here, p).executable
 }
 
 /// 実行できるファイルが PATH にあるか(`command -v` で見つかり、起動もできる)。

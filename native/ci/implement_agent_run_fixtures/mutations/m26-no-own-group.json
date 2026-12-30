@@ -1,0 +1,8 @@
+{
+ "name": "m26-no-own-group",
+ "group": "引き継ぎ(道 2)",
+ "about": "道 2 でプロセスグループを作らない",
+ "file": "native/crates/cli/src/commands/implement_agent/runner.rs",
+ "old": "leader: true,",
+ "new": "leader: false,"
+}

@@ -1,0 +1,11 @@
+--- a/native/crates/cli/src/commands/implement_guard/config_check.rs
++++ b/native/crates/cli/src/commands/implement_guard/config_check.rs
+@@ -113,8 +113,6 @@
+         self.g.taskmd_sel.clone_from(&meta.selected);
+         self.g.taskmd_real.clone_from(&meta.real);
+         self.g.taskmd_kind.clone_from(&meta.kind);
+-        self.g.taskmd_rel.clone_from(&rel);
+-        self.g.taskmd_sel_rel.clone_from(&sel_rel);
+         for (name, value) in [
+             ("TOP", &meta.toplevel),
+             ("CWD_PHYS", &meta.cwd),

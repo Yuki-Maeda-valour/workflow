@@ -1,9 +1,11 @@
-//! R4X-1・R4X-2専用の検査入口。製品の登録表(`commands/mod.rs`)を変えず、旧版 `implement-agent.sh` と同じ
+//! R4X-1〜R4X-3専用の検査入口。製品の登録表(`commands/mod.rs`)を変えず、旧版 `implement-agent.sh` と同じ
 //! argv(プログラム名の後ろ)を受ける。製品の CLI には登録しない。
 //!
 //! 比較のための操作は、この実行物だけが受ける先頭の隠しの引数で有効にする(R4G の `--r4g-clock` と同じ形)。
 //! - `--r4x1-stop <フォルダ>`: フォルダの `point` に書いた止め所(`<地点>` か `<地点>:<何回目>`。地点の名前は
 //!   `shell::Point` にある。行を分けて 2 つ以上書ける。境界でも止めて残りの木を比べるため)で、`stop-<地点>` の印を書いてから、フォルダの `fifo` の 1 バイトの合図を待つ。
+//!   空の `point` なら、どこでも止めない。どちらでも、待ちに入るたびに、フォルダの `waits` へ `<秒数> <待ちの子の番号>` の
+//!   1 行を足す(R4X-3 の比較器が、旧版の `sleep` の包みの印と同じ形で読む)。
 //!
 //! 先頭でない所の `--r4x1-stop` は、旧版と同じく不明な引数として扱う。
 #![deny(unsafe_code)]
@@ -59,6 +61,7 @@ fn stop_hook(dir: &[u8]) -> Result<implement_agent::shell::StopHook, String> {
         .strip_suffix(b"\n")
         .unwrap_or(&point)
         .split(|b| *b == b'\n')
+        .filter(|line| !line.is_empty())
         .map(|line| {
             implement_agent::shell::Point::from_spec(line)
                 .map(|(point, count)| (point, count, 0u32))
@@ -115,6 +118,20 @@ fn stop_hook(dir: &[u8]) -> Result<implement_agent::shell::StopHook, String> {
     ))
 }
 
+/// 待ちに入った印(`waits` へ 1 行を足す)。
+fn wait_hook(dir: &[u8]) -> implement_agent::runner::WaitHook {
+    let path = PathBuf::from(std::ffi::OsStr::from_bytes(dir)).join("waits");
+    Box::new(move |seconds: u32, pid: i32| {
+        if let Ok(mut file) = std::fs::OpenOptions::new()
+            .append(true)
+            .create(true)
+            .open(&path)
+        {
+            let _ = file.write_all(format!("{seconds} {pid}\n").as_bytes());
+        }
+    })
+}
+
 fn main() -> std::process::ExitCode {
     let argv = std::env::args_os().skip(1).collect::<Vec<OsString>>();
     let first = argv.first().map(|a| a.as_bytes().to_vec());
@@ -128,7 +145,11 @@ fn main() -> std::process::ExitCode {
                 Err(reason) => return stop_error(&reason),
             };
             let rest = argv.get(2..).unwrap_or_default();
-            std::process::ExitCode::from(implement_agent::main_entry(rest, Some(hook)))
+            std::process::ExitCode::from(implement_agent::main_entry_with(
+                rest,
+                Some(hook),
+                Some(wait_hook(dir.as_bytes())),
+            ))
         }
         _ => std::process::ExitCode::from(implement_agent::main_entry(&argv, None)),
     }

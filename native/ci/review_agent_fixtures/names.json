@@ -1,0 +1,7 @@
+{
+ "about": "判定 1 の名前の一覧。builtins と keywords は基準の bash 5.2.21 の compgen -b・compgen -k、functions_before は旧版の 871 行までに定義される関数、functions_after は 871 行より後で定義される関数(見つからない側)。範囲 full の比較器が、基準の容器の bash と旧版の行で照らす",
+ "builtins": [".", ":", "[", "alias", "bg", "bind", "break", "builtin", "caller", "cd", "command", "compgen", "complete", "compopt", "continue", "declare", "dirs", "disown", "echo", "enable", "eval", "exec", "exit", "export", "false", "fc", "fg", "getopts", "hash", "help", "history", "jobs", "kill", "let", "local", "logout", "mapfile", "popd", "printf", "pushd", "pwd", "read", "readarray", "readonly", "return", "set", "shift", "shopt", "source", "suspend", "test", "times", "trap", "true", "type", "typeset", "ulimit", "umask", "unalias", "unset", "wait"],
+ "keywords": ["!", "[[", "]]", "case", "coproc", "do", "done", "elif", "else", "esac", "fi", "for", "function", "if", "in", "select", "then", "time", "until", "while", "{", "}"],
+ "functions_before": ["build_cmd", "cleanup", "default_command", "default_probe_model_re", "default_probe_version_re", "default_readonly_flag", "die", "disp_val", "effective_bin", "ensure_tmp_dir", "fail_usage", "host_cli", "kill_tree", "lex_norm", "log_block", "log_line", "log_model_info", "log_path_same", "need_val", "note_log_swap", "on_err", "on_signal", "open_log", "pin_dir", "probe_read", "quote_cmd", "readonly_in_argv", "real_dir", "run_timeout", "usage"],
+ "functions_after": ["extract_json_block", "jq_pick_and_map", "norm_shape_ok", "normalize_with_jq", "normalize_with_python"]
+}

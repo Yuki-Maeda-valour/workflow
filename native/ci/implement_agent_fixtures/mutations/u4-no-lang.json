@@ -1,0 +1,8 @@
+{
+ "name": "u4-no-lang",
+ "group": "文字コード",
+ "about": "`LC_CTYPE` が無いとき、bash の文字コードを決めるのに `LANG` を見ない",
+ "file": "native/crates/cli/src/commands/implement_agent/bash_text.rs",
+ "old": "            .unwrap_or(name);",
+ "new": "            .unwrap_or_else(|| {\n                let _ = name;\n                b\"C\".to_vec()\n            });"
+}

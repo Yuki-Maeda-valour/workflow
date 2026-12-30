@@ -1,0 +1,9 @@
+{
+ "name": "m22-notice-to-stderr",
+ "group": "地域設定",
+ "case": "知らせ-道2",
+ "about": "知らせの行を、出力の stderr のファイルへ向けない",
+ "file": "native/crates/cli/src/commands/implement_agent/runner.rs",
+ "old": "shell.err_fd = RUN_ERR_FD;",
+ "new": "shell.err_fd = 2;"
+}

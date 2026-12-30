@@ -1,0 +1,10 @@
+{
+ "name": "b-iso-as-euc",
+ "group": "地域設定",
+ "required": "ISO-8859-1 に EUC-JP の規則を当てる",
+ "about": "ISO-8859 系の枝で、EUC-JP の表(tables::eucjp)を使う",
+ "file": "native/crates/cli/src/commands/implement_agent/bash_text.rs",
+ "function": "BashText::step_high",
+ "old": "            BashCodeset::Iso8859(number) => (\n                1,\n                if glibc_rules::iso8859_hole(number, first) {\n                    Status::Invalid\n                } else {\n                    Status::Valid\n                },\n            ),\n",
+ "new": "            BashCodeset::Iso8859(_) => glibc_rules::eucjp(first, bytes),\n"
+}

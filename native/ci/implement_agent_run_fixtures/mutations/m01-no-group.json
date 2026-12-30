@@ -1,0 +1,9 @@
+{
+ "name": "m01-no-group",
+ "group": "時間切れ",
+ "case": "孫がsameで無視-道2",
+ "about": "グループへ信号を送らない",
+ "file": "native/crates/platform/src/runner_process.rs",
+ "old": "    if target.unsigned_abs() > 1 {",
+ "new": "    if target > 1 {"
+}

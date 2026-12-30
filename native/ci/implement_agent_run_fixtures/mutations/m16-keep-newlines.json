@@ -1,0 +1,9 @@
+{
+ "name": "m16-keep-newlines",
+ "group": "本実行",
+ "case": "プロンプト[末尾の改行]",
+ "about": "プロンプトの末尾の改行を残す",
+ "file": "native/crates/cli/src/commands/implement_agent/execute.rs",
+ "old": "    let value = paths::strip_newlines(value);",
+ "new": "    let value = value;"
+}

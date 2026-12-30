@@ -1,99 +1,99 @@
 {
  "A 同じ/--cwd が下のフォルダ": [
   "same",
-  "border"
+  "normal 作業ツリー=no git メタ=no 変化=[]"
  ],
  "A 同じ/.claude/reviews の下のタスク本文": [
   "same",
-  "border"
+  "normal 作業ツリー=no git メタ=no 変化=[]"
  ],
  "A 同じ/HEAD 無し": [
   "same",
-  "border"
+  "normal 作業ツリー=no git メタ=no 変化=[]"
  ],
  "A 同じ/HOME と XDG の設定": [
   "same",
-  "border"
+  "normal 作業ツリー=no git メタ=no 変化=[]"
  ],
  "A 同じ/core.hooksPath": [
   "same",
-  "border"
+  "normal 作業ツリー=no git メタ=no 変化=[]"
  ],
  "A 同じ/extensions.worktreeConfig": [
   "same",
-  "border"
+  "normal 作業ツリー=no git メタ=no 変化=[]"
  ],
  "A 同じ/hooks がリンクで、先が x だけ": [
   "same",
-  "border"
+  "normal 作業ツリー=no git メタ=no 変化=[]"
  ],
  "A 同じ/hooks のフォルダが読めない": [
   "same",
-  "border"
+  "normal 作業ツリー=no git メタ=no 変化=[]"
  ],
  "A 同じ/hooks の下のフォルダが r だけ(中にフォルダ)": [
   "same",
-  "border"
+  "normal 作業ツリー=no git メタ=no 変化=[]"
  ],
  "A 同じ/hooks の下のフォルダが r だけ(中はファイル)": [
   "same",
-  "border"
+  "normal 作業ツリー=no git メタ=no 変化=[]"
  ],
  "A 同じ/hooks の下のフォルダが読めない": [
   "same",
-  "border"
+  "normal 作業ツリー=no git メタ=no 変化=[]"
  ],
  "A 同じ/include と includeIf": [
   "same",
-  "border"
+  "normal 作業ツリー=no git メタ=no 変化=[]"
  ],
  "A 同じ/linked worktree": [
   "same",
-  "border"
+  "normal 作業ツリー=no git メタ=no 変化=[]"
  ],
  "A 同じ/stash 有り": [
   "same",
-  "border"
+  "normal 作業ツリー=no git メタ=no 変化=[]"
  ],
  "A 同じ/ステージした変更": [
   "same",
-  "border"
+  "normal 作業ツリー=no git メタ=no 変化=[]"
  ],
  "A 同じ/リポジトリの外のタスク本文": [
   "same",
-  "border"
+  "normal 作業ツリー=no git メタ=no 変化=[]"
  ],
  "A 同じ/リンクと下のリポジトリと FIFO の未追跡": [
   "same",
-  "border"
+  "normal 作業ツリー=no git メタ=no 変化=[]"
  ],
  "A 同じ/リンクのタスク本文": [
   "same",
-  "border"
+  "normal 作業ツリー=no git メタ=no 変化=[]"
  ],
  "A 同じ/リンクを通る include": [
   "same",
-  "border"
+  "normal 作業ツリー=no git メタ=no 変化=[]"
  ],
  "A 同じ/下のリポジトリと .gitmodules": [
   "same",
-  "border"
+  "normal 作業ツリー=no git メタ=no 変化=[]"
  ],
  "A 同じ/日本語と改行と制御文字の名前": [
   "same",
-  "border"
+  "normal 作業ツリー=no git メタ=no 変化=[]"
  ],
  "A 同じ/汚れた作業ツリー": [
   "same",
-  "border"
+  "normal 作業ツリー=no git メタ=no 変化=[]"
  ],
  "A 同じ/清潔": [
   "same",
-  "border"
+  "normal 作業ツリー=no git メタ=no 変化=[]"
  ],
  "A 同じ/読めない未追跡と mode 444": [
   "same",
-  "border"
+  "normal 作業ツリー=no git メタ=no 変化=[]"
  ],
  "B 設定の違い/.git のフォルダを同じ中身で置き換える": [
   "config-changed/yes",
@@ -249,11 +249,11 @@
  ],
  "C 許す違い/config の mode だけを変える": [
   "same",
-  "border"
+  "normal 作業ツリー=no git メタ=no 変化=[]"
  ],
  "C 許す違い/config の時刻だけを変える": [
   "same",
-  "border"
+  "normal 作業ツリー=no git メタ=no 変化=[]"
  ],
  "C 許す違い/config を違う中身の新しいファイルに置き換える": [
   "config-changed/yes",
@@ -261,23 +261,23 @@
  ],
  "C 許す違い/include 先を同じ中身で置き換える": [
   "same",
-  "border"
+  "normal 作業ツリー=no git メタ=no 変化=[]"
  ],
  "C 許す違い/~/.gitconfig を同じ中身で置き換える": [
   "same",
-  "border"
+  "normal 作業ツリー=no git メタ=no 変化=[]"
  ],
  "C 許す違い/リポジトリの config を同じ中身で置き換える": [
   "same",
-  "border"
+  "normal 作業ツリー=no git メタ=no 変化=[]"
  ],
  "C 許す違い/リンクを通る include 先を同じ中身で置き換える": [
   "same",
-  "border"
+  "normal 作業ツリー=no git メタ=no 変化=[]"
  ],
  "C 許す違い/作業ツリーの .gitmodules を同じ中身で置き換える": [
   "same",
-  "border"
+  "normal 作業ツリー=yes git メタ=no 変化=[status untracked-added]"
  ],
  "C 許す違い/在った ~/.config を同じ中身で置き換える": [
   "config-changed/yes",
@@ -285,11 +285,11 @@
  ],
  "C 許す違い/無かった XDG_CONFIG_HOME のフォルダを作る": [
   "same",
-  "border"
+  "normal 作業ツリー=no git メタ=no 変化=[]"
  ],
  "C 許す違い/無かった ~/.config のフォルダだけを作る": [
   "same",
-  "border"
+  "normal 作業ツリー=no git メタ=no 変化=[]"
  ],
  "C 許す違い/無かった ~/.config をリンクで作る": [
   "config-changed/yes",
@@ -297,7 +297,7 @@
  ],
  "C 許す違い/無かった ~/.config/git のフォルダを作る": [
   "same",
-  "border"
+  "normal 作業ツリー=no git メタ=no 変化=[]"
  ],
  "C 許す違い/無かった ~/.config/git をファイルで作る": [
   "config-changed/yes",
@@ -313,7 +313,7 @@
  ],
  "C 許す違い/設定でないファイルを .git に足す": [
   "same",
-  "border"
+  "normal 作業ツリー=no git メタ=no 変化=[]"
  ],
  "D hooks の違い/FIFO を足す": [
   "same",
@@ -349,7 +349,7 @@
  ],
  "D hooks の違い/hooks の置き場のリンクを、同じ中身の別のフォルダへ付け替える": [
   "same",
-  "border"
+  "normal 作業ツリー=no git メタ=yes 変化=[hooks]"
  ],
  "D hooks の違い/mode を変える": [
   "same",
@@ -393,7 +393,7 @@
  ],
  "D hooks の違い/同じ中身の hooks に置き換える": [
   "same",
-  "border"
+  "normal 作業ツリー=no git メタ=no 変化=[]"
  ],
  "D hooks の違い/改行・タブ・引用符・日本語の名前を足す": [
   "same",
@@ -421,11 +421,11 @@
  ],
  "E 使用先の違い/.gitmodules が index から消える(HEAD に同じ物がある)": [
   "same",
-  "border"
+  "normal 作業ツリー=yes git メタ=yes 変化=[status index-tree]"
  ],
  "E 使用先の違い/.gitmodules が index と HEAD の両方から消える": [
   "same",
-  "border"
+  "normal 作業ツリー=yes git メタ=yes 変化=[tracked-diff status head index-tree refs]"
  ],
  "E 使用先の違い/HEAD が読めない": [
   "config-changed/yes",
@@ -449,7 +449,7 @@
  ],
  "E 使用先の違い/index の .gitmodules が unmerged になる": [
   "same",
-  "border"
+  "normal 作業ツリー=yes git メタ=yes 変化=[status index-tree]"
  ],
  "E 使用先の違い/index の .gitmodules の blob を変える(作業ツリーに無い)": [
   "config-changed/no",
@@ -457,7 +457,7 @@
  ],
  "E 使用先の違い/index の .gitmodules を同じ中身で書き直す(作業ツリーに無い)": [
   "same",
-  "border"
+  "normal 作業ツリー=no git メタ=no 変化=[]"
  ],
  "E 使用先の違い/index を壊す": [
   "config-changed/no",
@@ -465,11 +465,11 @@
  ],
  "E 使用先の違い/index を消す": [
   "same",
-  "border"
+  "normal 作業ツリー=yes git メタ=yes 変化=[tracked-diff status untracked-added index-tree]"
  ],
  "E 使用先の違い/packed-refs ができる": [
   "same",
-  "border"
+  "normal 作業ツリー=no git メタ=no 変化=[]"
  ],
  "E 使用先の違い/refs の下に壊れたリンクができる": [
   "config-changed/yes",
@@ -477,11 +477,11 @@
  ],
  "E 使用先の違い/sha256 の形式(同じ)": [
   "same",
-  "border"
+  "normal 作業ツリー=no git メタ=no 変化=[]"
  ],
  "E 使用先の違い/sha256 の形式で HEAD が進む": [
   "same",
-  "border"
+  "normal 作業ツリー=no git メタ=yes 変化=[head index-tree refs]"
  ],
  "E 使用先の違い/sha256 の形式で下のリポジトリを足す": [
   "config-changed/no",
@@ -493,7 +493,7 @@
  ],
  "E 使用先の違い/下のリポジトリの HEAD が進む": [
   "same",
-  "border"
+  "normal 作業ツリー=yes git メタ=no 変化=[tracked-diff status submodule]"
  ],
  "E 使用先の違い/下のリポジトリの index を壊す": [
   "config-changed/no",
@@ -513,7 +513,7 @@
  ],
  "E 使用先の違い/追跡しているフォルダに .git ができる": [
   "same",
-  "border"
+  "normal 作業ツリー=no git メタ=no 変化=[]"
  ],
  "F 記録の形/4-meta.txt: config-digest が違う": [
   "same",
@@ -573,7 +573,7 @@
  ],
  "F 記録の形/config-contexts.txt: HEAD が -": [
   "same",
-  "border"
+  "normal 作業ツリー=no git メタ=no 変化=[]"
  ],
  "F 記録の形/config-contexts.txt: HEAD が 16 進でない": [
   "config-changed/no",
@@ -609,7 +609,7 @@
  ],
  "F 記録の形/config-contexts.txt: root の行が無い": [
   "same",
-  "border"
+  "normal 作業ツリー=no git メタ=no 変化=[]"
  ],
  "F 記録の形/config-contexts.txt: root の行の値が相対パス": [
   "config-changed/yes",
@@ -629,7 +629,7 @@
  ],
  "F 記録の形/config-contexts.txt: root の行の対が 18446744073709551616:18446744073709551616": [
   "same",
-  "border"
+  "normal 作業ツリー=no git メタ=no 変化=[]"
  ],
  "F 記録の形/config-contexts.txt: root の行の対が 5:5": [
   "rc 1",
@@ -645,19 +645,19 @@
  ],
  "F 記録の形/config-contexts.txt: root の行の対に : が無い": [
   "same",
-  "border"
+  "normal 作業ツリー=no git メタ=no 変化=[]"
  ],
  "F 記録の形/config-contexts.txt: root の行の欠け": [
   "same",
-  "border"
+  "normal 作業ツリー=no git メタ=no 変化=[]"
  ],
  "F 記録の形/config-contexts.txt: root の行の重複": [
   "same",
-  "border"
+  "normal 作業ツリー=no git メタ=no 変化=[]"
  ],
  "F 記録の形/config-contexts.txt: root の行の順の入れ替え": [
   "same",
-  "border"
+  "normal 作業ツリー=no git メタ=no 変化=[]"
  ],
  "F 記録の形/config-contexts.txt: 下のリポジトリの行の欠け": [
   "config-changed/no",
@@ -673,7 +673,7 @@
  ],
  "F 記録の形/config-contexts.txt: 先頭の行がもう 1 つある": [
   "same",
-  "border"
+  "normal 作業ツリー=no git メタ=no 変化=[]"
  ],
  "F 記録の形/config-contexts.txt: 先頭の行が古い版": [
   "config-changed/yes",
@@ -685,7 +685,7 @@
  ],
  "F 記録の形/config-contexts.txt: 出どころが違う": [
   "same",
-  "border"
+  "normal 作業ツリー=no git メタ=no 変化=[]"
  ],
  "F 記録の形/config-contexts.txt: 参照の形式が reftable(実際は files)": [
   "config-changed/yes",
@@ -697,7 +697,7 @@
  ],
  "F 記録の形/config-contexts.txt: 大きさが 16 MiB": [
   "same",
-  "border"
+  "normal 作業ツリー=no git メタ=no 変化=[]"
  ],
  "F 記録の形/config-contexts.txt: 大きさが 16 MiB + 1": [
   "config-changed/yes",
@@ -721,15 +721,15 @@
  ],
  "F 記録の形/config-contexts.txt: 改行の無い知らない行で終わる": [
   "same",
-  "border"
+  "normal 作業ツリー=no git メタ=no 変化=[]"
  ],
  "F 記録の形/config-contexts.txt: 最後の行に改行が無い": [
   "same",
-  "border"
+  "normal 作業ツリー=no git メタ=no 変化=[]"
  ],
  "F 記録の形/config-contexts.txt: 有効の印が 0": [
   "same",
-  "border"
+  "normal 作業ツリー=no git メタ=no 変化=[]"
  ],
  "F 記録の形/config-contexts.txt: 有効の印が 2": [
   "config-changed/yes",
@@ -741,7 +741,7 @@
  ],
  "F 記録の形/config-contexts.txt: 深さが 40": [
   "same",
-  "border"
+  "normal 作業ツリー=no git メタ=no 変化=[]"
  ],
  "F 記録の形/config-contexts.txt: 深さが 41": [
   "config-changed/yes",
@@ -785,7 +785,7 @@
  ],
  "F 記録の形/config-contexts.txt: 行の後ろの余りの列": [
   "same",
-  "border"
+  "normal 作業ツリー=no git メタ=no 変化=[]"
  ],
  "F 記録の形/config-contexts.txt: 親が 0": [
   "config-changed/yes",
@@ -801,19 +801,19 @@
  ],
  "F 記録の形/config-origins.txt: NUL を含む行": [
   "same",
-  "border"
+  "normal 作業ツリー=no git メタ=no 変化=[]"
  ],
  "F 記録の形/config-origins.txt: candidate のまとまりの欠け": [
   "same",
-  "border"
+  "normal 作業ツリー=no git メタ=no 変化=[]"
  ],
  "F 記録の形/config-origins.txt: candidate のまとまりの重複": [
   "same",
-  "border"
+  "normal 作業ツリー=no git メタ=no 変化=[]"
  ],
  "F 記録の形/config-origins.txt: candidate のまとまりの順の入れ替え": [
   "same",
-  "border"
+  "normal 作業ツリー=no git メタ=no 変化=[]"
  ],
  "F 記録の形/config-origins.txt: candidate の値が相対パス": [
   "config-changed/yes",
@@ -845,7 +845,7 @@
  ],
  "F 記録の形/config-origins.txt: env の行の欠け": [
   "same",
-  "border"
+  "normal 作業ツリー=no git メタ=no 変化=[]"
  ],
  "F 記録の形/config-origins.txt: env の行の状態が違う": [
   "config-changed/yes",
@@ -853,7 +853,7 @@
  ],
  "F 記録の形/config-origins.txt: env の行の順の入れ替え": [
   "same",
-  "border"
+  "normal 作業ツリー=no git メタ=no 変化=[]"
  ],
  "F 記録の形/config-origins.txt: missing の行の欠け": [
   "config-changed/yes",
@@ -885,11 +885,11 @@
  ],
  "F 記録の形/config-origins.txt: plan-admin の列が 1 つ": [
   "same",
-  "border"
+  "normal 作業ツリー=no git メタ=no 変化=[]"
  ],
  "F 記録の形/config-origins.txt: plan-root が 2,000 行": [
   "same",
-  "border"
+  "normal 作業ツリー=no git メタ=no 変化=[]"
  ],
  "F 記録の形/config-origins.txt: plan-root が 2,001 行": [
   "config-changed/yes",
@@ -905,11 +905,11 @@
  ],
  "F 記録の形/config-origins.txt: plan-root の重複": [
   "same",
-  "border"
+  "normal 作業ツリー=no git メタ=no 変化=[]"
  ],
  "F 記録の形/config-origins.txt: plan-root の順の入れ替え": [
   "same",
-  "border"
+  "normal 作業ツリー=no git メタ=no 変化=[]"
  ],
  "F 記録の形/config-origins.txt: フォルダ": [
   "snapshot-digest/yes",
@@ -937,7 +937,7 @@
  ],
  "F 記録の形/config-origins.txt: 改行の無い知らない行で終わる": [
   "same",
-  "border"
+  "normal 作業ツリー=no git メタ=no 変化=[]"
  ],
  "F 記録の形/config-origins.txt: 最後の候補の後の余りの node の行": [
   "config-changed/yes",
@@ -949,7 +949,7 @@
  ],
  "F 記録の形/config-origins.txt: 末端の node の行の番号が違う": [
   "same",
-  "border"
+  "normal 作業ツリー=no git メタ=no 変化=[]"
  ],
  "F 記録の形/config-origins.txt: 末端の node の行の種類が違う": [
   "config-changed/yes",
@@ -1072,6 +1072,166 @@
   "rc 20"
  ],
  "H 出力の故障/compare 使用先の違い: stdout が閉じたパイプ(SIGPIPE 無視)": [
+  null,
+  "rc 20"
+ ],
+ "H 出力の故障/compare 判定 fallback: stderr が closed": [
+  null,
+  "rc -13"
+ ],
+ "H 出力の故障/compare 判定 fallback: stderr が dir": [
+  null,
+  "rc 1"
+ ],
+ "H 出力の故障/compare 判定 fallback: stderr が file": [
+  null,
+  "fallback 作業ツリー=no git メタ=no 変化=[]"
+ ],
+ "H 出力の故障/compare 判定 fallback: stderr が full": [
+  null,
+  "rc 1"
+ ],
+ "H 出力の故障/compare 判定 fallback: stderr が閉じたパイプ(SIGPIPE 無視)": [
+  null,
+  "rc 1"
+ ],
+ "H 出力の故障/compare 判定 fallback: stdout が closed": [
+  null,
+  "rc -13"
+ ],
+ "H 出力の故障/compare 判定 fallback: stdout が dir": [
+  null,
+  "rc 20"
+ ],
+ "H 出力の故障/compare 判定 fallback: stdout が file": [
+  null,
+  "fallback 作業ツリー=no git メタ=no 変化=[]"
+ ],
+ "H 出力の故障/compare 判定 fallback: stdout が full": [
+  null,
+  "rc 20"
+ ],
+ "H 出力の故障/compare 判定 fallback: stdout が閉じたパイプ(SIGPIPE 無視)": [
+  null,
+  "rc 20"
+ ],
+ "H 出力の故障/compare 判定 normal: stderr が closed": [
+  null,
+  "normal 作業ツリー=no git メタ=no 変化=[]"
+ ],
+ "H 出力の故障/compare 判定 normal: stderr が dir": [
+  null,
+  "normal 作業ツリー=no git メタ=no 変化=[]"
+ ],
+ "H 出力の故障/compare 判定 normal: stderr が file": [
+  null,
+  "normal 作業ツリー=no git メタ=no 変化=[]"
+ ],
+ "H 出力の故障/compare 判定 normal: stderr が full": [
+  null,
+  "normal 作業ツリー=no git メタ=no 変化=[]"
+ ],
+ "H 出力の故障/compare 判定 normal: stderr が閉じたパイプ(SIGPIPE 無視)": [
+  null,
+  "normal 作業ツリー=no git メタ=no 変化=[]"
+ ],
+ "H 出力の故障/compare 判定 normal: stdout が closed": [
+  null,
+  "rc -13"
+ ],
+ "H 出力の故障/compare 判定 normal: stdout が dir": [
+  null,
+  "rc 20"
+ ],
+ "H 出力の故障/compare 判定 normal: stdout が file": [
+  null,
+  "normal 作業ツリー=no git メタ=no 変化=[]"
+ ],
+ "H 出力の故障/compare 判定 normal: stdout が full": [
+  null,
+  "rc 20"
+ ],
+ "H 出力の故障/compare 判定 normal: stdout が閉じたパイプ(SIGPIPE 無視)": [
+  null,
+  "rc 20"
+ ],
+ "H 出力の故障/compare 判定 takeover: stderr が closed": [
+  null,
+  "rc -13"
+ ],
+ "H 出力の故障/compare 判定 takeover: stderr が dir": [
+  null,
+  "rc 1"
+ ],
+ "H 出力の故障/compare 判定 takeover: stderr が file": [
+  null,
+  "takeover 作業ツリー=yes git メタ=yes 変化=[untracked-changed refs] 退避=[ok]"
+ ],
+ "H 出力の故障/compare 判定 takeover: stderr が full": [
+  null,
+  "rc 1"
+ ],
+ "H 出力の故障/compare 判定 takeover: stderr が閉じたパイプ(SIGPIPE 無視)": [
+  null,
+  "rc 1"
+ ],
+ "H 出力の故障/compare 判定 takeover: stdout が closed": [
+  null,
+  "rc -13"
+ ],
+ "H 出力の故障/compare 判定 takeover: stdout が dir": [
+  null,
+  "rc 20"
+ ],
+ "H 出力の故障/compare 判定 takeover: stdout が file": [
+  null,
+  "takeover 作業ツリー=yes git メタ=yes 変化=[untracked-changed refs] 退避=[ok]"
+ ],
+ "H 出力の故障/compare 判定 takeover: stdout が full": [
+  null,
+  "rc 20"
+ ],
+ "H 出力の故障/compare 判定 takeover: stdout が閉じたパイプ(SIGPIPE 無視)": [
+  null,
+  "rc 20"
+ ],
+ "H 出力の故障/compare 取り直しの失敗: stderr が closed": [
+  null,
+  "rc -13"
+ ],
+ "H 出力の故障/compare 取り直しの失敗: stderr が dir": [
+  null,
+  "rc 1"
+ ],
+ "H 出力の故障/compare 取り直しの失敗: stderr が file": [
+  null,
+  "retake-failed/no: write-tree が失敗した(rc=128)"
+ ],
+ "H 出力の故障/compare 取り直しの失敗: stderr が full": [
+  null,
+  "rc 1"
+ ],
+ "H 出力の故障/compare 取り直しの失敗: stderr が閉じたパイプ(SIGPIPE 無視)": [
+  null,
+  "rc 1"
+ ],
+ "H 出力の故障/compare 取り直しの失敗: stdout が closed": [
+  null,
+  "rc -13"
+ ],
+ "H 出力の故障/compare 取り直しの失敗: stdout が dir": [
+  null,
+  "rc 20"
+ ],
+ "H 出力の故障/compare 取り直しの失敗: stdout が file": [
+  null,
+  "retake-failed/no: write-tree が失敗した(rc=128)"
+ ],
+ "H 出力の故障/compare 取り直しの失敗: stdout が full": [
+  null,
+  "rc 20"
+ ],
+ "H 出力の故障/compare 取り直しの失敗: stdout が閉じたパイプ(SIGPIPE 無視)": [
   null,
   "rc 20"
  ],
@@ -1237,19 +1397,19 @@
  ],
  "H 子の環境/CAP・RP・SP_DIR を渡す": [
   "same",
-  "border"
+  "normal 作業ツリー=no git メタ=no 変化=[]"
  ],
  "H 子の環境/GIT_DIR などを渡す": [
   "same",
-  "border"
+  "normal 作業ツリー=no git メタ=no 変化=[]"
  ],
  "H 子の環境/GIT_TRACE などを渡す": [
   "same",
-  "border"
+  "normal 作業ツリー=no git メタ=no 変化=[]"
  ],
  "H 子の環境/LINENO と EPOCHSECONDS を渡す": [
   "same",
-  "border"
+  "normal 作業ツリー=no git メタ=no 変化=[]"
  ],
  "H 子の環境/PATH を渡さない起動": [
   "same",
@@ -1257,23 +1417,23 @@
  ],
  "H 子の環境/PWD と OLDPWD を渡す": [
   "same",
-  "border"
+  "normal 作業ツリー=no git メタ=no 変化=[]"
  ],
  "H 子の環境/SHLVL=998": [
   "same",
-  "border"
+  "normal 作業ツリー=no git メタ=no 変化=[]"
  ],
  "H 子の環境/呼出元が fd 3〜6 を開いた起動": [
   "same",
-  "border"
+  "normal 作業ツリー=no git メタ=no 変化=[]"
  ],
  "H 子の環境/呼出元が fd 3・4・5 を開いた起動": [
   "same",
-  "border"
+  "normal 作業ツリー=no git メタ=no 変化=[]"
  ],
  "H 子の環境/旧スクリプトの変数と同じ名前を全部渡す": [
   "same",
-  "border"
+  "normal 作業ツリー=no git メタ=no 変化=[]"
  ],
  "H 子の環境/旧スクリプトの変数と同じ名前を全部渡す(hooks の違い)": [
   "same",
@@ -1281,7 +1441,7 @@
  ],
  "H 子の環境/旧スクリプトの変数と同じ名前を全部渡す(下のリポジトリ)": [
   "same",
-  "border"
+  "normal 作業ツリー=no git メタ=no 変化=[]"
  ],
  "H 子の環境/旧スクリプトの変数と同じ名前を全部渡す(使用先の違い)": [
   "config-changed/no",
@@ -1293,7 +1453,7 @@
  ],
  "H 起動の状態/BASH_COMPAT 範囲の外 99(同じ)": [
   "same",
-  "border"
+  "normal 作業ツリー=no git メタ=no 変化=[]"
  ],
  "H 起動の状態/BASH_XTRACEFD abc(hooks の違い)": [
   "same",
@@ -1301,7 +1461,7 @@
  ],
  "H 起動の状態/BASH_XTRACEFD abc(同じ)": [
   "same",
-  "border"
+  "normal 作業ツリー=no git メタ=no 変化=[]"
  ],
  "H 起動の状態/LANG が無い(hooks の違い)": [
   "same",
@@ -1309,7 +1469,7 @@
  ],
  "H 起動の状態/LANG が無い(同じ)": [
   "same",
-  "border"
+  "normal 作業ツリー=no git メタ=no 変化=[]"
  ],
  "H 起動の状態/LC_ALL C(hooks の違い)": [
   "same",
@@ -1317,7 +1477,7 @@
  ],
  "H 起動の状態/LC_ALL C(同じ)": [
   "same",
-  "border"
+  "normal 作業ツリー=no git メタ=no 変化=[]"
  ],
  "H 起動の状態/LC_ALL xx_YY(hooks の違い)": [
   "same",
@@ -1325,7 +1485,7 @@
  ],
  "H 起動の状態/LC_ALL xx_YY(同じ)": [
   "same",
-  "border"
+  "normal 作業ツリー=no git メタ=no 変化=[]"
  ],
  "H 起動の状態/SHLVL ''(hooks の違い)": [
   "same",
@@ -1333,7 +1493,7 @@
  ],
  "H 起動の状態/SHLVL ''(同じ)": [
   "same",
-  "border"
+  "normal 作業ツリー=no git メタ=no 変化=[]"
  ],
  "H 起動の状態/SHLVL '999'(hooks の違い)": [
   "same",
@@ -1341,7 +1501,7 @@
  ],
  "H 起動の状態/SHLVL '999'(同じ)": [
   "same",
-  "border"
+  "normal 作業ツリー=no git メタ=no 変化=[]"
  ],
  "H 起動の状態/SHLVL 'abc'(hooks の違い)": [
   "same",
@@ -1349,7 +1509,7 @@
  ],
  "H 起動の状態/SHLVL 'abc'(同じ)": [
   "same",
-  "border"
+  "normal 作業ツリー=no git メタ=no 変化=[]"
  ],
  "H 起動の状態/SIGCHLD を無視した起動(hooks の違い)": [
   "same",
@@ -1357,7 +1517,7 @@
  ],
  "H 起動の状態/SIGCHLD を無視した起動(同じ)": [
   "same",
-  "border"
+  "normal 作業ツリー=no git メタ=no 変化=[]"
  ],
  "H 起動の状態/SIGCHLD・TERM・USR1 を止めた起動(hooks の違い)": [
   "same",
@@ -1365,7 +1525,7 @@
  ],
  "H 起動の状態/SIGCHLD・TERM・USR1 を止めた起動(同じ)": [
   "same",
-  "border"
+  "normal 作業ツリー=no git メタ=no 変化=[]"
  ],
  "H 起動の状態/TERM・INT・HUP を無視した起動(hooks の違い)": [
   "same",
@@ -1373,7 +1533,7 @@
  ],
  "H 起動の状態/TERM・INT・HUP を無視した起動(同じ)": [
   "same",
-  "border"
+  "normal 作業ツリー=no git メタ=no 変化=[]"
  ],
  "H 起動の状態/警告が 4 つ重なる(hooks の違い)": [
   "same",
@@ -1381,76 +1541,1784 @@
  ],
  "H 起動の状態/警告が 4 つ重なる(同じ)": [
   "same",
-  "border"
+  "normal 作業ツリー=no git メタ=no 変化=[]"
  ],
  "I 予算/1 ファイル 16 MiB: compare": [
-  "border",
-  "config-changed/yes"
+  "normal 作業ツリー=no git メタ=no 変化=[]・git 13",
+  "config-changed/yes・git 0"
  ],
  "I 予算/1 ファイル 16 MiB: config-check": [
-  "same",
-  "config-changed/yes"
+  "same・git 0",
+  "config-changed/yes・git 0"
  ],
  "I 予算/plan-root の数 2,000: compare": [
-  "border",
-  "config-changed/yes"
+  "normal 作業ツリー=no git メタ=no 変化=[]・git 13",
+  "config-changed/yes・git 0"
  ],
  "I 予算/plan-root の数 2,000: config-check": [
-  "same",
-  "config-changed/yes"
+  "same・git 0",
+  "config-changed/yes・git 0"
  ],
  "I 予算/使用先の root の候補の数 2,000: compare": [
-  "border",
-  "config-changed/no"
+  "normal 作業ツリー=no git メタ=no 変化=[]・git 13",
+  "config-changed/no・git 0"
  ],
  "I 予算/使用先の root の候補の数 2,000: config-check": [
-  "same",
-  "config-changed/no"
+  "same・git 0",
+  "config-changed/no・git 0"
  ],
  "I 予算/使用先の行の数 2,000: compare": [
-  "border",
-  "config-changed/yes"
+  "normal 作業ツリー=no git メタ=no 変化=[]・git 13",
+  "config-changed/yes・git 0"
  ],
  "I 予算/使用先の行の数 2,000: config-check": [
-  "same",
-  "config-changed/yes"
- ],
- "I 予算/読む量 200 MiB(include 先の 1 つの大きさを 1 バイトずつ動かす): compare": [
-  "border",
-  "config-changed/no",
-  "config-changed/yes"
+  "same・git 0",
+  "config-changed/yes・git 0"
  ],
  "I 予算/読む量 200 MiB(include 先の 1 つの大きさを 1 バイトずつ動かす): config-check": [
-  "same",
-  "config-changed/no",
-  "config-changed/yes"
+  "same・git 0",
+  "config-changed/no・git 0",
+  "config-changed/yes・git 0"
+ ],
+ "I 予算/読む量 200 MiB: compare 1/4: compare": [
+  "normal 作業ツリー=no git メタ=no 変化=[]・git 13",
+  "retake-failed/no: 設定本文の読取予算を超える・git 12",
+  "retake-failed/no: 設定本文の読取予算を超える・git 11",
+  "retake-failed/no: 設定本文の読取予算を超える・git 10"
+ ],
+ "I 予算/読む量 200 MiB: compare 2/4: compare": [
+  "retake-failed/no: 設定本文の読取予算を超える・git 10",
+  "retake-failed/no: 設定本文の読取予算を超える・git 9",
+  "retake-failed/no: config.worktree のパスを解決できない・git 8",
+  "retake-failed/no: config のパスを解決できない・git 7",
+  "retake-failed/no: hooks ディレクトリを解決できない・git 6"
+ ],
+ "I 予算/読む量 200 MiB: compare 3/4: compare": [
+  "retake-failed/no: hooks ディレクトリを解決できない・git 6",
+  "retake-failed/no: 設定本文の読取予算を超える・git 5",
+  "retake-failed/no: 設定本文の読取予算を超える・git 4",
+  "retake-failed/no: 設定本文の読取予算を超える・git 3",
+  "retake-failed/no: 設定本文の読取予算を超える・git 2"
+ ],
+ "I 予算/読む量 200 MiB: compare 4/4: compare": [
+  "retake-failed/no: 設定本文の読取予算を超える・git 2",
+  "retake-failed/no: 設定本文の読取予算を超える・git 1",
+  "retake-failed/no: 設定本文の読取予算を超える・git 0",
+  "config-changed/no・git 0",
+  "config-changed/yes・git 0"
  ],
  "K 計画だけが変わる/HEAD が無い所に commit ができる": [
   "same",
-  "border"
+  "normal 作業ツリー=yes git メタ=yes 変化=[tracked-diff status head refs]"
  ],
  "K 計画だけが変わる/HEAD が進む": [
   "same",
-  "border"
+  "normal 作業ツリー=no git メタ=yes 変化=[head index-tree refs]"
  ],
  "K 計画だけが変わる/HEAD を切り離す": [
   "same",
-  "border"
+  "normal 作業ツリー=no git メタ=yes 変化=[branch]"
  ],
  "K 計画だけが変わる/onbranch の枝から離れる": [
   "same",
-  "border"
+  "normal 作業ツリー=no git メタ=yes 変化=[branch refs]"
  ],
  "K 計画だけが変わる/onbranch の枝へ移る(1 MiB の include 先。元のリポジトリへの git の途中で予算が尽きる)": [
   "same",
-  "border"
+  "retake-failed/no: 設定本文の読取予算を超える"
  ],
  "K 計画だけが変わる/onbranch の枝へ移る(13 MiB の include 先。最初の git の前に予算が尽きる)": [
   "same",
-  "border0"
+  "retake-failed/no: 設定本文の読取予算を超える"
  ],
  "K 計画だけが変わる/onbranch の枝へ移る(小さい include 先)": [
   "same",
-  "border"
+  "normal 作業ツリー=no git メタ=yes 変化=[branch]"
+ ],
+ "L 判定/Git の情報だけ": [
+  null,
+  "normal 作業ツリー=no git メタ=yes 変化=[refs]",
+  "normal 作業ツリー=no git メタ=yes 変化=[refs]",
+  "takeover 作業ツリー=no git メタ=yes 変化=[refs]",
+  "takeover 作業ツリー=no git メタ=yes 変化=[refs]",
+  "takeover 作業ツリー=no git メタ=yes 変化=[refs]",
+  "takeover 作業ツリー=no git メタ=yes 変化=[refs]",
+  "takeover 作業ツリー=no git メタ=yes 変化=[refs]",
+  "takeover 作業ツリー=no git メタ=yes 変化=[refs]",
+  "normal 作業ツリー=no git メタ=yes 変化=[refs]"
+ ],
+ "L 判定/両方": [
+  null,
+  "normal 作業ツリー=yes git メタ=yes 変化=[untracked-changed refs] 退避=[ok]",
+  "normal 作業ツリー=yes git メタ=yes 変化=[untracked-changed refs] 退避=[ok]",
+  "takeover 作業ツリー=yes git メタ=yes 変化=[untracked-changed refs] 退避=[ok]",
+  "takeover 作業ツリー=yes git メタ=yes 変化=[untracked-changed refs] 退避=[ok]",
+  "takeover 作業ツリー=yes git メタ=yes 変化=[untracked-changed refs] 退避=[ok]",
+  "takeover 作業ツリー=yes git メタ=yes 変化=[untracked-changed refs] 退避=[ok]",
+  "takeover 作業ツリー=yes git メタ=yes 変化=[untracked-changed refs] 退避=[ok]",
+  "takeover 作業ツリー=yes git メタ=yes 変化=[untracked-changed refs] 退避=[ok]",
+  "normal 作業ツリー=yes git メタ=yes 変化=[untracked-changed refs] 退避=[ok]"
+ ],
+ "L 判定/作業ツリーだけ": [
+  null,
+  "normal 作業ツリー=yes git メタ=no 変化=[untracked-changed] 退避=[ok]",
+  "normal 作業ツリー=yes git メタ=no 変化=[untracked-changed] 退避=[ok]",
+  "takeover 作業ツリー=yes git メタ=no 変化=[untracked-changed] 退避=[ok]",
+  "takeover 作業ツリー=yes git メタ=no 変化=[untracked-changed] 退避=[ok]",
+  "takeover 作業ツリー=yes git メタ=no 変化=[untracked-changed] 退避=[ok]",
+  "takeover 作業ツリー=yes git メタ=no 変化=[untracked-changed] 退避=[ok]",
+  "takeover 作業ツリー=yes git メタ=no 変化=[untracked-changed] 退避=[ok]",
+  "takeover 作業ツリー=yes git メタ=no 変化=[untracked-changed] 退避=[ok]",
+  "normal 作業ツリー=yes git メタ=no 変化=[untracked-changed] 退避=[ok]"
+ ],
+ "L 判定/変化なし": [
+  null,
+  "normal 作業ツリー=no git メタ=no 変化=[]",
+  "normal 作業ツリー=no git メタ=no 変化=[]",
+  "fallback 作業ツリー=no git メタ=no 変化=[]",
+  "fallback 作業ツリー=no git メタ=no 変化=[]",
+  "fallback 作業ツリー=no git メタ=no 変化=[]",
+  "fallback 作業ツリー=no git メタ=no 変化=[]",
+  "fallback 作業ツリー=no git メタ=no 変化=[]",
+  "fallback 作業ツリー=no git メタ=no 変化=[]",
+  "normal 作業ツリー=no git メタ=no 変化=[]"
+ ],
+ "M 変化/--cwd が下のフォルダのときの、外側の変更": [
+  null,
+  "takeover 作業ツリー=yes git メタ=no 変化=[tracked-diff status untracked-changed] 退避=[ok]"
+ ],
+ "M 変化/.claude/reviews の中のタスク本文の削除": [
+  null,
+  "takeover 作業ツリー=yes git メタ=no 変化=[untracked-removed] 退避=[ok]"
+ ],
+ "M 変化/.claude/reviews の中のタスク本文の変更": [
+  null,
+  "takeover 作業ツリー=yes git メタ=no 変化=[untracked-changed] 退避=[ok]"
+ ],
+ "M 変化/.claude/reviews の中のタスク本文の隣の変更(出ない)": [
+  null,
+  "fallback 作業ツリー=no git メタ=no 変化=[]"
+ ],
+ "M 変化/.claude/reviews の中のファイルの削除(出ない)": [
+  null,
+  "fallback 作業ツリー=no git メタ=no 変化=[]"
+ ],
+ "M 変化/.claude/reviews の中の変更・追加・削除(出ない)": [
+  null,
+  "fallback 作業ツリー=no git メタ=no 変化=[]"
+ ],
+ "M 変化/.claude/reviews の中の選んだリンクの付け替え": [
+  null,
+  "takeover 作業ツリー=yes git メタ=no 変化=[untracked-changed] 退避=[ok]"
+ ],
+ "M 変化/.claude/reviews の中の選んだリンクの削除": [
+  null,
+  "takeover 作業ツリー=yes git メタ=no 変化=[untracked-removed] 退避=[ok]"
+ ],
+ "M 変化/.claude/reviews の中の選んだリンクの実体の変更": [
+  null,
+  "takeover 作業ツリー=yes git メタ=no 変化=[untracked-changed] 退避=[ok]"
+ ],
+ "M 変化/.claude/reviews の中の選んだリンクの隣の変更(出ない)": [
+  null,
+  "fallback 作業ツリー=no git メタ=no 変化=[]"
+ ],
+ "M 変化/.git/info/exclude で隠す": [
+  null,
+  "takeover 作業ツリー=yes git メタ=no 変化=[status untracked-removed] 退避=[ok]"
+ ],
+ "M 変化/.gitattributes で diff の見せ方を変える": [
+  null,
+  "takeover 作業ツリー=yes git メタ=no 変化=[status untracked-added]"
+ ],
+ "M 変化/.gitignore で隠す": [
+  null,
+  "takeover 作業ツリー=yes git メタ=no 変化=[status untracked-added untracked-removed untracked-removed] 退避=[ok ok]"
+ ],
+ "M 変化/HEAD が無い(同じ)": [
+  null,
+  "fallback 作業ツリー=no git メタ=no 変化=[]"
+ ],
+ "M 変化/HEAD が無い所での変更とステージ": [
+  null,
+  "takeover 作業ツリー=yes git メタ=yes 変化=[tracked-diff status untracked-removed index-tree] 退避=[ok]"
+ ],
+ "M 変化/HEAD が無い所に commit ができる": [
+  null,
+  "takeover 作業ツリー=yes git メタ=yes 変化=[tracked-diff status head refs]"
+ ],
+ "M 変化/HEAD が進む": [
+  null,
+  "takeover 作業ツリー=no git メタ=yes 変化=[head index-tree refs]"
+ ],
+ "M 変化/HEAD だけが戻る(--soft)": [
+  null,
+  "takeover 作業ツリー=yes git メタ=yes 変化=[tracked-diff status head refs]"
+ ],
+ "M 変化/HEAD と作業ツリーが戻る(--hard)": [
+  null,
+  "takeover 作業ツリー=no git メタ=yes 変化=[head index-tree refs]"
+ ],
+ "M 変化/assume-unchanged のファイルを消す": [
+  null,
+  "fallback 作業ツリー=no git メタ=no 変化=[]"
+ ],
+ "M 変化/assume-unchanged を付けて変える": [
+  null,
+  "fallback 作業ツリー=no git メタ=no 変化=[]"
+ ],
+ "M 変化/detached からブランチへ戻る": [
+  null,
+  "takeover 作業ツリー=no git メタ=yes 変化=[branch]"
+ ],
+ "M 変化/detached にする": [
+  null,
+  "takeover 作業ツリー=no git メタ=yes 変化=[branch]"
+ ],
+ "M 変化/index から外す(作業ツリーに残る)": [
+  null,
+  "takeover 作業ツリー=yes git メタ=yes 変化=[tracked-diff status untracked-added index-tree]"
+ ],
+ "M 変化/index だけ(作業ツリーは HEAD と同じ)": [
+  null,
+  "takeover 作業ツリー=yes git メタ=yes 変化=[status index-tree]"
+ ],
+ "M 変化/index の mode だけ": [
+  null,
+  "takeover 作業ツリー=yes git メタ=yes 変化=[status index-tree]"
+ ],
+ "M 変化/intent-to-add": [
+  null,
+  "takeover 作業ツリー=yes git メタ=yes 変化=[tracked-diff status untracked-removed index-tree] 退避=[ok]"
+ ],
+ "M 変化/linked worktree の中の変更": [
+  null,
+  "takeover 作業ツリー=yes git メタ=no 変化=[untracked-changed] 退避=[ok]"
+ ],
+ "M 変化/linked worktree の外のブランチの移動": [
+  null,
+  "takeover 作業ツリー=no git メタ=yes 変化=[refs]"
+ ],
+ "M 変化/linked worktree の外の作業ツリーの変更(出ない)": [
+  null,
+  "fallback 作業ツリー=no git メタ=no 変化=[]"
+ ],
+ "M 変化/refs の削除": [
+  null,
+  "takeover 作業ツリー=no git メタ=yes 変化=[refs]"
+ ],
+ "M 変化/refs の削除・移動・追加が重なる(並び)": [
+  null,
+  "takeover 作業ツリー=no git メタ=yes 変化=[refs refs refs refs]"
+ ],
+ "M 変化/refs の名前の付け替え": [
+  null,
+  "takeover 作業ツリー=no git メタ=yes 変化=[refs refs]"
+ ],
+ "M 変化/refs の移動": [
+  null,
+  "takeover 作業ツリー=no git メタ=yes 変化=[refs]"
+ ],
+ "M 変化/refs の追加": [
+  null,
+  "takeover 作業ツリー=no git メタ=yes 変化=[refs]"
+ ],
+ "M 変化/refs の追加(タグとリモートと、ほかの置き場)": [
+  null,
+  "takeover 作業ツリー=no git メタ=yes 変化=[refs refs refs]"
+ ],
+ "M 変化/refs をまとめる(出ない)": [
+  null,
+  "fallback 作業ツリー=no git メタ=no 変化=[]"
+ ],
+ "M 変化/sha256 の形式の全部の変化": [
+  null,
+  "takeover 作業ツリー=yes git メタ=yes 変化=[tracked-diff status untracked-changed head index-tree refs] 退避=[ok]"
+ ],
+ "M 変化/skip-worktree を付けて変える": [
+  null,
+  "fallback 作業ツリー=no git メタ=no 変化=[]"
+ ],
+ "M 変化/stash の並び": [
+  null,
+  "takeover 作業ツリー=no git メタ=yes 変化=[stash]"
+ ],
+ "M 変化/stash の削除(1 つ残る)": [
+  null,
+  "takeover 作業ツリー=no git メタ=yes 変化=[refs stash]"
+ ],
+ "M 変化/stash の削除(全部)": [
+  null,
+  "takeover 作業ツリー=no git メタ=yes 変化=[refs stash stash stash]"
+ ],
+ "M 変化/stash の古い方の削除": [
+  null,
+  "takeover 作業ツリー=no git メタ=yes 変化=[stash]"
+ ],
+ "M 変化/stash の文だけ": [
+  null,
+  "takeover 作業ツリー=no git メタ=yes 変化=[stash]"
+ ],
+ "M 変化/stash の追加(在った記録)": [
+  null,
+  "takeover 作業ツリー=no git メタ=yes 変化=[refs stash]"
+ ],
+ "M 変化/stash の追加(無かった記録)": [
+  null,
+  "takeover 作業ツリー=yes git メタ=yes 変化=[tracked-diff status refs stash stash]"
+ ],
+ "M 変化/ステージ": [
+  null,
+  "takeover 作業ツリー=yes git メタ=yes 変化=[tracked-diff status index-tree]"
+ ],
+ "M 変化/ステージの取り消し": [
+  null,
+  "takeover 作業ツリー=yes git メタ=yes 変化=[tracked-diff status untracked-added index-tree]"
+ ],
+ "M 変化/タスク本文(リポジトリの外)の mode": [
+  null,
+  "takeover 作業ツリー=yes git メタ=no 変化=[untracked-changed] 退避=[ok]"
+ ],
+ "M 変化/タスク本文(リポジトリの外)の削除": [
+  null,
+  "takeover 作業ツリー=yes git メタ=no 変化=[untracked-removed] 退避=[ok]"
+ ],
+ "M 変化/タスク本文(リポジトリの外)の変更": [
+  null,
+  "takeover 作業ツリー=yes git メタ=no 変化=[untracked-changed] 退避=[ok]"
+ ],
+ "M 変化/タスク本文(未追跡)の mode": [
+  null,
+  "takeover 作業ツリー=yes git メタ=no 変化=[untracked-changed] 退避=[ok]"
+ ],
+ "M 変化/タスク本文(未追跡)の削除": [
+  null,
+  "takeover 作業ツリー=yes git メタ=no 変化=[status untracked-removed] 退避=[ok]"
+ ],
+ "M 変化/タスク本文(未追跡)の変更": [
+  null,
+  "takeover 作業ツリー=yes git メタ=no 変化=[untracked-changed] 退避=[ok]"
+ ],
+ "M 変化/タスク本文(未追跡)をフォルダに置き換える": [
+  null,
+  "takeover 作業ツリー=yes git メタ=no 変化=[status untracked-added untracked-removed] 退避=[ok]"
+ ],
+ "M 変化/タスク本文(未追跡)をリンクに置き換える": [
+  null,
+  "takeover 作業ツリー=yes git メタ=no 変化=[untracked-changed] 退避=[ok]"
+ ],
+ "M 変化/タスク本文(無視)が読めなくなる": [
+  null,
+  "takeover 作業ツリー=yes git メタ=no 変化=[untracked-changed] 退避=[ok]"
+ ],
+ "M 変化/タスク本文(無視)の削除": [
+  null,
+  "takeover 作業ツリー=yes git メタ=no 変化=[untracked-removed] 退避=[ok]"
+ ],
+ "M 変化/タスク本文(無視)の変更": [
+  null,
+  "takeover 作業ツリー=yes git メタ=no 変化=[untracked-changed] 退避=[ok]"
+ ],
+ "M 変化/タスク本文(無視)をフォルダに置き換える": [
+  null,
+  "takeover 作業ツリー=yes git メタ=no 変化=[untracked-changed] 退避=[ok]"
+ ],
+ "M 変化/タスク本文(無視)をリンクに置き換える": [
+  null,
+  "takeover 作業ツリー=yes git メタ=no 変化=[untracked-changed] 退避=[ok]"
+ ],
+ "M 変化/タスク本文(無視)を壊れたリンクに置き換える": [
+  null,
+  "takeover 作業ツリー=yes git メタ=no 変化=[untracked-changed] 退避=[ok]"
+ ],
+ "M 変化/タスク本文(追跡中)のステージ": [
+  null,
+  "takeover 作業ツリー=yes git メタ=yes 変化=[tracked-diff status untracked-changed index-tree] 退避=[ok]"
+ ],
+ "M 変化/タスク本文(追跡中)の削除": [
+  null,
+  "takeover 作業ツリー=yes git メタ=no 変化=[tracked-diff status untracked-removed] 退避=[ok]"
+ ],
+ "M 変化/タスク本文(追跡中)の変更": [
+  null,
+  "takeover 作業ツリー=yes git メタ=no 変化=[tracked-diff status untracked-changed] 退避=[ok]"
+ ],
+ "M 変化/タスク本文(追跡中)をフォルダに置き換える": [
+  null,
+  "takeover 作業ツリー=yes git メタ=no 変化=[tracked-diff status untracked-added untracked-changed] 退避=[ok]"
+ ],
+ "M 変化/タスク本文(追跡中)をリンクに置き換える": [
+  null,
+  "takeover 作業ツリー=yes git メタ=no 変化=[tracked-diff status untracked-changed] 退避=[ok]"
+ ],
+ "M 変化/リンクのタスク本文のリンクの付け替え": [
+  null,
+  "takeover 作業ツリー=yes git メタ=no 変化=[untracked-changed] 退避=[ok]"
+ ],
+ "M 変化/リンクのタスク本文のリンクの削除": [
+  null,
+  "takeover 作業ツリー=yes git メタ=no 変化=[status untracked-removed] 退避=[ok]"
+ ],
+ "M 変化/リンクのタスク本文の実体の変更": [
+  null,
+  "takeover 作業ツリー=yes git メタ=no 変化=[untracked-changed] 退避=[ok]"
+ ],
+ "M 変化/下のリポジトリの HEAD が進む": [
+  null,
+  "takeover 作業ツリー=yes git メタ=no 変化=[tracked-diff status submodule]"
+ ],
+ "M 変化/下のリポジトリの refs だけ(出ない)": [
+  null,
+  "fallback 作業ツリー=no git メタ=no 変化=[]"
+ ],
+ "M 変化/下のリポジトリのステージだけ": [
+  null,
+  "takeover 作業ツリー=yes git メタ=no 変化=[submodule]"
+ ],
+ "M 変化/下のリポジトリの中身だけ": [
+  null,
+  "takeover 作業ツリー=yes git メタ=no 変化=[submodule]"
+ ],
+ "M 変化/下のリポジトリの未追跡だけ": [
+  null,
+  "takeover 作業ツリー=yes git メタ=no 変化=[submodule]"
+ ],
+ "M 変化/全部が重なる(並び)": [
+  null,
+  "takeover 作業ツリー=yes git メタ=yes 変化=[tracked-diff status submodule untracked-changed untracked-changed untracked-added untracked-removed head index-tree branch refs refs stash stash] 退避=[ok ok ok]"
+ ],
+ "M 変化/別の commit のブランチへ切り替える": [
+  null,
+  "takeover 作業ツリー=no git メタ=yes 変化=[head index-tree branch]"
+ ],
+ "M 変化/同じ commit の今あるブランチへ切り替える": [
+  null,
+  "takeover 作業ツリー=no git メタ=yes 変化=[branch]"
+ ],
+ "M 変化/同じ commit の新しいブランチへ切り替える": [
+  null,
+  "takeover 作業ツリー=no git メタ=yes 変化=[branch refs]"
+ ],
+ "M 変化/変えてあったファイルのステージ(差分は同じ)": [
+  null,
+  "takeover 作業ツリー=yes git メタ=yes 変化=[status index-tree]"
+ ],
+ "M 変化/変えてあったファイルをさらに変える(状態の一覧は同じ)": [
+  null,
+  "takeover 作業ツリー=yes git メタ=no 変化=[tracked-diff]"
+ ],
+ "M 変化/変えてあったファイルを元へ戻す": [
+  null,
+  "takeover 作業ツリー=yes git メタ=no 変化=[tracked-diff status]"
+ ],
+ "M 変化/新しいファイルのステージ": [
+  null,
+  "takeover 作業ツリー=yes git メタ=yes 変化=[tracked-diff status untracked-removed index-tree] 退避=[ok]"
+ ],
+ "M 変化/時刻だけ(出ない)": [
+  null,
+  "fallback 作業ツリー=no git メタ=no 変化=[]"
+ ],
+ "M 変化/未解決のマージ": [
+  null,
+  "takeover 作業ツリー=yes git メタ=yes 変化=[tracked-diff status index-tree]"
+ ],
+ "M 変化/未追跡の mode": [
+  null,
+  "takeover 作業ツリー=yes git メタ=no 変化=[untracked-changed] 退避=[ok]"
+ ],
+ "M 変化/未追跡のリンクの先の中身(リンクは同じ)": [
+  null,
+  "takeover 作業ツリー=yes git メタ=no 変化=[tracked-diff status]"
+ ],
+ "M 変化/未追跡のリンクの削除": [
+  null,
+  "takeover 作業ツリー=yes git メタ=no 変化=[status untracked-removed] 退避=[ok]"
+ ],
+ "M 変化/未追跡のリンクの行き先": [
+  null,
+  "takeover 作業ツリー=yes git メタ=no 変化=[untracked-changed] 退避=[ok]"
+ ],
+ "M 変化/未追跡のリンクをファイルに置き換える": [
+  null,
+  "takeover 作業ツリー=yes git メタ=no 変化=[untracked-changed] 退避=[ok]"
+ ],
+ "M 変化/未追跡の下のリポジトリの mode": [
+  null,
+  "takeover 作業ツリー=yes git メタ=no 変化=[untracked-changed] 退避=[unverified]"
+ ],
+ "M 変化/未追跡の下のリポジトリの中身だけ(出ない)": [
+  null,
+  "fallback 作業ツリー=no git メタ=no 変化=[]"
+ ],
+ "M 変化/未追跡の下のリポジトリの削除": [
+  null,
+  "takeover 作業ツリー=yes git メタ=no 変化=[status untracked-removed] 退避=[unverified]"
+ ],
+ "M 変化/未追跡の中身の入れ替え": [
+  null,
+  "takeover 作業ツリー=yes git メタ=no 変化=[untracked-changed untracked-changed] 退避=[ok ok]"
+ ],
+ "M 変化/未追跡の削除": [
+  null,
+  "takeover 作業ツリー=yes git メタ=no 変化=[status untracked-removed] 退避=[ok]"
+ ],
+ "M 変化/未追跡の変更": [
+  null,
+  "takeover 作業ツリー=yes git メタ=no 変化=[untracked-changed] 退避=[ok]"
+ ],
+ "M 変化/未追跡の改名": [
+  null,
+  "takeover 作業ツリー=yes git メタ=no 変化=[status untracked-added untracked-removed] 退避=[ok]"
+ ],
+ "M 変化/未追跡の追加": [
+  null,
+  "takeover 作業ツリー=yes git メタ=no 変化=[status untracked-added]"
+ ],
+ "M 変化/未追跡の追加(下のフォルダ)": [
+  null,
+  "takeover 作業ツリー=yes git メタ=no 変化=[status untracked-added untracked-added]"
+ ],
+ "M 変化/未追跡をフォルダに置き換える": [
+  null,
+  "takeover 作業ツリー=yes git メタ=no 変化=[status untracked-added untracked-removed] 退避=[ok]"
+ ],
+ "M 変化/未追跡をリンクに置き換える": [
+  null,
+  "takeover 作業ツリー=yes git メタ=no 変化=[untracked-changed] 退避=[ok]"
+ ],
+ "M 変化/未追跡を名前付きパイプに置き換える": [
+  null,
+  "takeover 作業ツリー=yes git メタ=no 変化=[status untracked-removed] 退避=[ok]"
+ ],
+ "M 変化/未追跡を壊れたリンクに置き換える": [
+  null,
+  "takeover 作業ツリー=yes git メタ=no 変化=[untracked-changed] 退避=[ok]"
+ ],
+ "M 変化/未追跡を空にする": [
+  null,
+  "takeover 作業ツリー=yes git メタ=no 変化=[untracked-changed] 退避=[ok]"
+ ],
+ "M 変化/注釈つきのタグに替える": [
+  null,
+  "takeover 作業ツリー=no git メタ=yes 変化=[refs]"
+ ],
+ "M 変化/無視されたファイルの変更(出ない)": [
+  null,
+  "fallback 作業ツリー=no git メタ=no 変化=[]"
+ ],
+ "M 変化/空の commit": [
+  null,
+  "takeover 作業ツリー=no git メタ=yes 変化=[head refs]"
+ ],
+ "M 変化/読めないまま": [
+  null,
+  "fallback 作業ツリー=no git メタ=no 変化=[]"
+ ],
+ "M 変化/読めないまま中身だけ変わる(出ない)": [
+  null,
+  "fallback 作業ツリー=no git メタ=no 変化=[]"
+ ],
+ "M 変化/読めないファイルが読めるようになる": [
+  null,
+  "takeover 作業ツリー=yes git メタ=no 変化=[untracked-changed] 退避=[unverified]"
+ ],
+ "M 変化/読めないファイルの削除": [
+  null,
+  "takeover 作業ツリー=yes git メタ=no 変化=[status untracked-removed] 退避=[unverified]"
+ ],
+ "M 変化/読めるファイルが読めなくなる": [
+  null,
+  "takeover 作業ツリー=yes git メタ=no 変化=[untracked-changed] 退避=[ok]"
+ ],
+ "M 変化/追跡中のファイルの mode": [
+  null,
+  "takeover 作業ツリー=yes git メタ=no 変化=[tracked-diff status]"
+ ],
+ "M 変化/追跡中のファイルの中身": [
+  null,
+  "takeover 作業ツリー=yes git メタ=no 変化=[tracked-diff status]"
+ ],
+ "M 変化/追跡中のファイルの中身(大きさが同じ・時刻も同じ)": [
+  null,
+  "takeover 作業ツリー=yes git メタ=no 変化=[tracked-diff status]"
+ ],
+ "M 変化/追跡中のファイルの削除": [
+  null,
+  "takeover 作業ツリー=yes git メタ=no 変化=[tracked-diff status]"
+ ],
+ "M 変化/追跡中のファイルをフォルダに置き換える": [
+  null,
+  "takeover 作業ツリー=yes git メタ=no 変化=[tracked-diff status untracked-added]"
+ ],
+ "M 変化/追跡中のファイルをリンクに置き換える": [
+  null,
+  "takeover 作業ツリー=yes git メタ=no 変化=[tracked-diff status]"
+ ],
+ "N 記録/1-diff.bin: 改変": [
+  null,
+  "takeover 作業ツリー=yes git メタ=no 変化=[tracked-diff]"
+ ],
+ "N 記録/1-diff.bin: 無い": [
+  null,
+  "takeover 作業ツリー=yes git メタ=no 変化=[tracked-diff]"
+ ],
+ "N 記録/1-diff.bin: 空のファイルにする(元が空でない)": [
+  null,
+  "takeover 作業ツリー=yes git メタ=no 変化=[tracked-diff]"
+ ],
+ "N 記録/2-status.z: 改変": [
+  null,
+  "takeover 作業ツリー=yes git メタ=no 変化=[status]"
+ ],
+ "N 記録/2-status.z: 無い": [
+  null,
+  "takeover 作業ツリー=yes git メタ=no 変化=[status]"
+ ],
+ "N 記録/2-status.z: 空のファイルにする(元が空でない)": [
+  null,
+  "takeover 作業ツリー=yes git メタ=no 変化=[status]"
+ ],
+ "N 記録/4-meta.txt: branch の値が空": [
+  null,
+  "takeover 作業ツリー=no git メタ=yes 変化=[branch]"
+ ],
+ "N 記録/4-meta.txt: branch の値の改変": [
+  null,
+  "takeover 作業ツリー=no git メタ=yes 変化=[branch]"
+ ],
+ "N 記録/4-meta.txt: branch の行の欠け": [
+  null,
+  "takeover 作業ツリー=no git メタ=yes 変化=[branch]"
+ ],
+ "N 記録/4-meta.txt: branch の行の重複(前の行が違う)": [
+  null,
+  "fallback 作業ツリー=no git メタ=no 変化=[]"
+ ],
+ "N 記録/4-meta.txt: branch の行の重複(後の行が違う)": [
+  null,
+  "takeover 作業ツリー=no git メタ=yes 変化=[branch]"
+ ],
+ "N 記録/4-meta.txt: head と index-tree の値の入れ替え": [
+  null,
+  "takeover 作業ツリー=no git メタ=yes 変化=[head index-tree]"
+ ],
+ "N 記録/4-meta.txt: head の値が空": [
+  null,
+  "takeover 作業ツリー=no git メタ=yes 変化=[head]"
+ ],
+ "N 記録/4-meta.txt: head の値の改変": [
+  null,
+  "takeover 作業ツリー=no git メタ=yes 変化=[head]"
+ ],
+ "N 記録/4-meta.txt: head の行の欠け": [
+  null,
+  "takeover 作業ツリー=no git メタ=yes 変化=[head]"
+ ],
+ "N 記録/4-meta.txt: head の行の重複(前の行が違う)": [
+  null,
+  "fallback 作業ツリー=no git メタ=no 変化=[]"
+ ],
+ "N 記録/4-meta.txt: head の行の重複(後の行が違う)": [
+  null,
+  "takeover 作業ツリー=no git メタ=yes 変化=[head]"
+ ],
+ "N 記録/4-meta.txt: index-tree の値が空": [
+  null,
+  "takeover 作業ツリー=no git メタ=yes 変化=[index-tree]"
+ ],
+ "N 記録/4-meta.txt: index-tree の値の改変": [
+  null,
+  "takeover 作業ツリー=no git メタ=yes 変化=[index-tree]"
+ ],
+ "N 記録/4-meta.txt: index-tree の行の欠け": [
+  null,
+  "takeover 作業ツリー=no git メタ=yes 変化=[index-tree]"
+ ],
+ "N 記録/4-meta.txt: index-tree の行の重複(前の行が違う)": [
+  null,
+  "fallback 作業ツリー=no git メタ=no 変化=[]"
+ ],
+ "N 記録/4-meta.txt: index-tree の行の重複(後の行が違う)": [
+  null,
+  "takeover 作業ツリー=no git メタ=yes 変化=[index-tree]"
+ ],
+ "N 記録/4-meta.txt: ref の SHA の取り違え": [
+  null,
+  "takeover 作業ツリー=no git メタ=yes 変化=[refs refs]"
+ ],
+ "N 記録/4-meta.txt: ref の値が空": [
+  null,
+  "takeover 作業ツリー=no git メタ=yes 変化=[refs refs]"
+ ],
+ "N 記録/4-meta.txt: ref の行にタブの余り": [
+  null,
+  "takeover 作業ツリー=no git メタ=yes 変化=[refs refs]"
+ ],
+ "N 記録/4-meta.txt: ref の行に空白が無い": [
+  null,
+  "takeover 作業ツリー=no git メタ=yes 変化=[refs refs]"
+ ],
+ "N 記録/4-meta.txt: ref の行の入れ替え(出ない)": [
+  null,
+  "fallback 作業ツリー=no git メタ=no 変化=[]"
+ ],
+ "N 記録/4-meta.txt: ref の行の全部の欠け": [
+  null,
+  "takeover 作業ツリー=no git メタ=yes 変化=[refs refs refs]"
+ ],
+ "N 記録/4-meta.txt: ref の行の欠け": [
+  null,
+  "takeover 作業ツリー=no git メタ=yes 変化=[refs]"
+ ],
+ "N 記録/4-meta.txt: ref の行の追加": [
+  null,
+  "takeover 作業ツリー=no git メタ=yes 変化=[refs]"
+ ],
+ "N 記録/4-meta.txt: ref の行の重複(同じ)": [
+  null,
+  "fallback 作業ツリー=no git メタ=no 変化=[]"
+ ],
+ "N 記録/4-meta.txt: ref の行の重複(後の行が違う。行の数だけ出る)": [
+  null,
+  "takeover 作業ツリー=no git メタ=yes 変化=[refs refs]"
+ ],
+ "N 記録/4-meta.txt: 最後の改行の欠け": [
+  null,
+  "takeover 作業ツリー=no git メタ=yes 変化=[refs]"
+ ],
+ "N 記録/5 要素のファイルの取り違え(1 と 2)": [
+  null,
+  "takeover 作業ツリー=yes git メタ=no 変化=[tracked-diff status]"
+ ],
+ "N 記録/5-stash.txt: SHA の改変": [
+  null,
+  "takeover 作業ツリー=no git メタ=yes 変化=[stash stash]"
+ ],
+ "N 記録/5-stash.txt: 「stash 無し」に替える": [
+  null,
+  "takeover 作業ツリー=no git メタ=yes 変化=[stash stash stash]"
+ ],
+ "N 記録/5-stash.txt: 文だけの改変": [
+  null,
+  "takeover 作業ツリー=no git メタ=yes 変化=[stash]"
+ ],
+ "N 記録/5-stash.txt: 最後の改行の欠け": [
+  null,
+  "takeover 作業ツリー=no git メタ=yes 変化=[stash]"
+ ],
+ "N 記録/5-stash.txt: 無い": [
+  null,
+  "rc 20"
+ ],
+ "N 記録/5-stash.txt: 空": [
+  null,
+  "takeover 作業ツリー=no git メタ=yes 変化=[stash]"
+ ],
+ "N 記録/5-stash.txt: 空の行": [
+  null,
+  "takeover 作業ツリー=no git メタ=yes 変化=[stash]"
+ ],
+ "N 記録/5-stash.txt: 行の余り": [
+  null,
+  "takeover 作業ツリー=no git メタ=yes 変化=[stash]"
+ ],
+ "N 記録/5-stash.txt: 行の入れ替え": [
+  null,
+  "takeover 作業ツリー=no git メタ=yes 変化=[stash]"
+ ],
+ "N 記録/5-stash.txt: 行の欠け": [
+  null,
+  "takeover 作業ツリー=no git メタ=yes 変化=[stash]"
+ ],
+ "N 記録/5-stash.txt: 行の重複": [
+  null,
+  "takeover 作業ツリー=no git メタ=yes 変化=[stash]"
+ ],
+ "N 記録/6-contexts.txt: 改変": [
+  null,
+  "takeover 作業ツリー=yes git メタ=no 変化=[submodule]"
+ ],
+ "N 記録/6-contexts.txt: 無い": [
+  null,
+  "takeover 作業ツリー=yes git メタ=no 変化=[submodule]"
+ ],
+ "N 記録/6-contexts.txt: 空のファイルにする(元が空でない)": [
+  null,
+  "takeover 作業ツリー=yes git メタ=no 変化=[submodule]"
+ ],
+ "N 記録/T 行: 2 行目(未追跡としては比べる)": [
+  null,
+  "takeover 作業ツリー=yes git メタ=no 変化=[untracked-changed] 退避=[ok]"
+ ],
+ "N 記録/T 行: 2 行目(本文の変化を見ない)": [
+  null,
+  "fallback 作業ツリー=no git メタ=no 変化=[]"
+ ],
+ "N 記録/T 行: mode の改変": [
+  null,
+  "takeover 作業ツリー=yes git メタ=no 変化=[untracked-changed] 退避=[unverified]"
+ ],
+ "N 記録/T 行: パスの引用 \"\\1%\"": [
+  null,
+  "takeover 作業ツリー=yes git メタ=no 変化=[untracked-changed] 退避=[unverified]"
+ ],
+ "N 記録/T 行: パスの引用 \"\\x\"": [
+  null,
+  "takeover 作業ツリー=yes git メタ=no 変化=[untracked-changed] 退避=[unverified]"
+ ],
+ "N 記録/T 行: パスの引用 \"open": [
+  null,
+  "takeover 作業ツリー=yes git メタ=no 変化=[untracked-changed] 退避=[unverified]"
+ ],
+ "N 記録/T 行: パスの改変": [
+  null,
+  "takeover 作業ツリー=yes git メタ=no 変化=[untracked-changed] 退避=[unverified]"
+ ],
+ "N 記録/T 行: 値が空の列(タブをまとめ、パスを値と読む)": [
+  null,
+  "takeover 作業ツリー=yes git メタ=no 変化=[untracked-changed] 退避=[unverified]"
+ ],
+ "N 記録/T 行: 値の改変": [
+  null,
+  "takeover 作業ツリー=yes git メタ=no 変化=[untracked-changed] 退避=[unverified]"
+ ],
+ "N 記録/T 行: 値もパスも無い(本文の変化を見ない)": [
+  null,
+  "fallback 作業ツリー=no git メタ=no 変化=[]"
+ ],
+ "N 記録/T 行: 欠け(本文の変化を見ない)": [
+  null,
+  "fallback 作業ツリー=no git メタ=no 変化=[]"
+ ],
+ "N 記録/T 行: 種別の改変": [
+  null,
+  "takeover 作業ツリー=yes git メタ=no 変化=[untracked-removed] 退避=[unverified]"
+ ],
+ "N 記録/manifest.tsv: 2 つの行の値の取り違え": [
+  null,
+  "takeover 作業ツリー=yes git メタ=no 変化=[untracked-changed untracked-changed] 退避=[unverified unverified]"
+ ],
+ "N 記録/manifest.tsv: mode の改変": [
+  null,
+  "takeover 作業ツリー=yes git メタ=no 変化=[untracked-changed] 退避=[unverified]"
+ ],
+ "N 記録/manifest.tsv: 値の改変": [
+  null,
+  "takeover 作業ツリー=yes git メタ=no 変化=[untracked-changed] 退避=[unverified]"
+ ],
+ "N 記録/manifest.tsv: 列が 1 つ": [
+  null,
+  "takeover 作業ツリー=yes git メタ=no 変化=[untracked-added untracked-removed] 退避=[unverified]"
+ ],
+ "N 記録/manifest.tsv: 列の不足": [
+  null,
+  "takeover 作業ツリー=yes git メタ=no 変化=[untracked-added untracked-removed] 退避=[unverified]"
+ ],
+ "N 記録/manifest.tsv: 列の余り": [
+  null,
+  "takeover 作業ツリー=yes git メタ=no 変化=[untracked-added untracked-removed] 退避=[unverified]"
+ ],
+ "N 記録/manifest.tsv: 最後の改行の欠け": [
+  null,
+  "takeover 作業ツリー=yes git メタ=no 変化=[untracked-added]"
+ ],
+ "N 記録/manifest.tsv: 消えた物の行の引用 \"": [
+  null,
+  "takeover 作業ツリー=yes git メタ=no 変化=[untracked-removed] 退避=[unverified]"
+ ],
+ "N 記録/manifest.tsv: 消えた物の行の引用 \"\\\"": [
+  null,
+  "takeover 作業ツリー=yes git メタ=no 変化=[untracked-removed] 退避=[unverified]"
+ ],
+ "N 記録/manifest.tsv: 消えた物の行の引用 \"\\1%\"": [
+  null,
+  "rc 20"
+ ],
+ "N 記録/manifest.tsv: 消えた物の行の引用 \"\\400\"": [
+  null,
+  "takeover 作業ツリー=yes git メタ=no 変化=[untracked-removed] 退避=[unverified]"
+ ],
+ "N 記録/manifest.tsv: 消えた物の行の引用 \"\\9\"": [
+  null,
+  "takeover 作業ツリー=yes git メタ=no 変化=[untracked-removed] 退避=[unverified]"
+ ],
+ "N 記録/manifest.tsv: 消えた物の行の引用 \"\\x\"": [
+  null,
+  "takeover 作業ツリー=yes git メタ=no 変化=[untracked-removed] 退避=[unverified]"
+ ],
+ "N 記録/manifest.tsv: 消えた物の行の引用 \"open": [
+  null,
+  "takeover 作業ツリー=yes git メタ=no 変化=[untracked-removed] 退避=[unverified]"
+ ],
+ "N 記録/manifest.tsv: 種別の改変": [
+  null,
+  "takeover 作業ツリー=yes git メタ=no 変化=[untracked-changed] 退避=[unverified]"
+ ],
+ "N 記録/manifest.tsv: 種別を u にする": [
+  null,
+  "takeover 作業ツリー=yes git メタ=no 変化=[untracked-changed] 退避=[unverified]"
+ ],
+ "N 記録/manifest.tsv: 空": [
+  null,
+  "takeover 作業ツリー=yes git メタ=no 変化=[untracked-added untracked-added untracked-added]"
+ ],
+ "N 記録/manifest.tsv: 空の行": [
+  null,
+  "takeover 作業ツリー=yes git メタ=no 変化=[untracked-removed] 退避=[unverified]"
+ ],
+ "N 記録/manifest.tsv: 行の入れ替え(出ない)": [
+  null,
+  "fallback 作業ツリー=no git メタ=no 変化=[]"
+ ],
+ "N 記録/manifest.tsv: 行の欠け": [
+  null,
+  "takeover 作業ツリー=yes git メタ=no 変化=[untracked-added]"
+ ],
+ "N 記録/manifest.tsv: 行の追加(在ったことにする)": [
+  null,
+  "takeover 作業ツリー=yes git メタ=no 変化=[untracked-removed] 退避=[unverified]"
+ ],
+ "N 記録/manifest.tsv: 行の重複(前の行が違う。出ない)": [
+  null,
+  "fallback 作業ツリー=no git メタ=no 変化=[]"
+ ],
+ "N 記録/manifest.tsv: 行の重複(同じ)": [
+  null,
+  "fallback 作業ツリー=no git メタ=no 変化=[]"
+ ],
+ "N 記録/manifest.tsv: 行の重複(後の行が違う)": [
+  null,
+  "takeover 作業ツリー=yes git メタ=no 変化=[untracked-changed] 退避=[unverified]"
+ ],
+ "N 記録/manifest.tsv: 行の重複の後に消える(行の数だけ出る)": [
+  null,
+  "takeover 作業ツリー=yes git メタ=no 変化=[status untracked-removed untracked-removed] 退避=[ok ok]"
+ ],
+ "N 記録/manifest.tsv: 除外の中の行(出ない)": [
+  null,
+  "fallback 作業ツリー=no git メタ=no 変化=[]"
+ ],
+ "N 記録/タスク本文の退避: mode": [
+  null,
+  "takeover 作業ツリー=yes git メタ=no 変化=[untracked-changed] 退避=[unverified]"
+ ],
+ "N 記録/タスク本文の退避: リンク": [
+  null,
+  "takeover 作業ツリー=yes git メタ=no 変化=[untracked-changed] 退避=[unverified]"
+ ],
+ "N 記録/タスク本文の退避: 改変": [
+  null,
+  "takeover 作業ツリー=yes git メタ=no 変化=[untracked-changed] 退避=[unverified]"
+ ],
+ "N 記録/タスク本文の退避: 改変(本文は同じ。出ない)": [
+  null,
+  "fallback 作業ツリー=no git メタ=no 変化=[]"
+ ],
+ "N 記録/タスク本文の退避: 欠け": [
+  null,
+  "takeover 作業ツリー=yes git メタ=no 変化=[untracked-changed] 退避=[unverified]"
+ ],
+ "N 記録/タスク本文の退避: 読めない": [
+  null,
+  "takeover 作業ツリー=yes git メタ=no 変化=[untracked-changed] 退避=[unverified]"
+ ],
+ "N 記録/退避: files のフォルダごと無い": [
+  null,
+  "takeover 作業ツリー=yes git メタ=no 変化=[untracked-changed] 退避=[unverified]"
+ ],
+ "N 記録/退避: mode": [
+  null,
+  "takeover 作業ツリー=yes git メタ=no 変化=[untracked-changed] 退避=[unverified]"
+ ],
+ "N 記録/退避: フォルダ": [
+  null,
+  "takeover 作業ツリー=yes git メタ=no 変化=[untracked-changed] 退避=[unverified]"
+ ],
+ "N 記録/退避: リンクが通常のファイル": [
+  null,
+  "takeover 作業ツリー=yes git メタ=no 変化=[untracked-changed] 退避=[unverified]"
+ ],
+ "N 記録/退避: リンクの行き先の改変": [
+  null,
+  "takeover 作業ツリー=yes git メタ=no 変化=[untracked-changed] 退避=[unverified]"
+ ],
+ "N 記録/退避: 同じ": [
+  null,
+  "takeover 作業ツリー=yes git メタ=no 変化=[untracked-changed] 退避=[ok]"
+ ],
+ "N 記録/退避: 同じ中身へのリンク": [
+  null,
+  "takeover 作業ツリー=yes git メタ=no 変化=[untracked-changed] 退避=[unverified]"
+ ],
+ "N 記録/退避: 変えた後のファイルと同じ中身": [
+  null,
+  "takeover 作業ツリー=yes git メタ=no 変化=[untracked-changed] 退避=[unverified]"
+ ],
+ "N 記録/退避: 改変": [
+  null,
+  "takeover 作業ツリー=yes git メタ=no 変化=[untracked-changed] 退避=[unverified]"
+ ],
+ "N 記録/退避: 欠け": [
+  null,
+  "takeover 作業ツリー=yes git メタ=no 変化=[untracked-changed] 退避=[unverified]"
+ ],
+ "N 記録/退避: 消えたファイルの退避の改変": [
+  null,
+  "takeover 作業ツリー=yes git メタ=no 変化=[status untracked-removed] 退避=[unverified]"
+ ],
+ "N 記録/退避: 読めない": [
+  null,
+  "takeover 作業ツリー=yes git メタ=no 変化=[untracked-changed] 退避=[unverified]"
+ ],
+ "N 記録/退避: 読めない(記録の mode も 0)": [
+  null,
+  "takeover 作業ツリー=yes git メタ=no 変化=[untracked-changed] 退避=[unverified]"
+ ],
+ "O 予算/読む量の予算の境目(HEAD が無い。空ツリーの計算の前で切れると理由が空): compare 1/4: compare": [
+  "normal 作業ツリー=no git メタ=no 変化=[]・git 14",
+  "retake-failed/no: 設定本文の読取予算を超える・git 13",
+  "retake-failed/no: 設定本文の読取予算を超える・git 12",
+  "retake-failed/no: 設定本文の読取予算を超える・git 11",
+  "retake-failed/no: 設定本文の読取予算を超える・git 10"
+ ],
+ "O 予算/読む量の予算の境目(HEAD が無い。空ツリーの計算の前で切れると理由が空): compare 2/4: compare": [
+  "retake-failed/no: 設定本文の読取予算を超える・git 10",
+  "retake-failed/no: (理由なし)・git 9",
+  "retake-failed/no: config.worktree のパスを解決できない・git 8",
+  "retake-failed/no: config のパスを解決できない・git 7",
+  "retake-failed/no: hooks ディレクトリを解決できない・git 6"
+ ],
+ "O 予算/読む量の予算の境目(HEAD が無い。空ツリーの計算の前で切れると理由が空): compare 3/4: compare": [
+  "retake-failed/no: hooks ディレクトリを解決できない・git 6",
+  "retake-failed/no: 設定本文の読取予算を超える・git 5",
+  "retake-failed/no: 設定本文の読取予算を超える・git 4",
+  "retake-failed/no: 設定本文の読取予算を超える・git 3",
+  "retake-failed/no: 設定本文の読取予算を超える・git 2"
+ ],
+ "O 予算/読む量の予算の境目(HEAD が無い。空ツリーの計算の前で切れると理由が空): compare 4/4: compare": [
+  "retake-failed/no: 設定本文の読取予算を超える・git 2",
+  "retake-failed/no: 設定本文の読取予算を超える・git 1",
+  "retake-failed/no: 設定本文の読取予算を超える・git 0",
+  "config-changed/no・git 0",
+  "config-changed/yes・git 0"
+ ],
+ "O 信号で終わる git/HUP: ls-files -s": [
+  null,
+  "retake-failed/no: ls-files -s が失敗した"
+ ],
+ "O 信号で終わる git/HUP: rev-parse refs/stash": [
+  null,
+  "retake-failed/no: rev-parse refs/stash が失敗した(rc=129)"
+ ],
+ "O 信号で終わる git/HUP: symbolic-ref": [
+  null,
+  "retake-failed/no: symbolic-ref HEAD が失敗した(rc=129)"
+ ],
+ "O 信号で終わる git/HUP: 下の diff": [
+  null,
+  "retake-failed/no: 下のリポジトリの状態を取得できない"
+ ],
+ "O 信号で終わる git/HUP: 下の空ツリーの hash-object": [
+  null,
+  "retake-failed/no: 下のリポジトリの状態を取得できない"
+ ],
+ "O 信号で終わる git/HUP: 隔離 config の最後": [
+  null,
+  "config-changed/no"
+ ],
+ "O 信号で終わる git/HUP: 隔離 ls-files --stage": [
+  null,
+  "config-changed/no"
+ ],
+ "O 信号で終わる git/INT: ls-files -s": [
+  null,
+  "retake-failed/no: ls-files -s が失敗した"
+ ],
+ "O 信号で終わる git/INT: rev-parse refs/stash": [
+  null,
+  "retake-failed/no: rev-parse refs/stash が失敗した(rc=130)"
+ ],
+ "O 信号で終わる git/INT: symbolic-ref": [
+  null,
+  "retake-failed/no: symbolic-ref HEAD が失敗した(rc=130)"
+ ],
+ "O 信号で終わる git/INT: 下の diff": [
+  null,
+  "retake-failed/no: 下のリポジトリの状態を取得できない"
+ ],
+ "O 信号で終わる git/INT: 下の空ツリーの hash-object": [
+  null,
+  "retake-failed/no: 下のリポジトリの状態を取得できない"
+ ],
+ "O 信号で終わる git/INT: 隔離 config の最後": [
+  null,
+  "config-changed/no"
+ ],
+ "O 信号で終わる git/INT: 隔離 ls-files --stage": [
+  null,
+  "config-changed/no"
+ ],
+ "O 信号で終わる git/KILL: cat-file -s": [
+  null,
+  "config-changed/no"
+ ],
+ "O 信号で終わる git/KILL: cat-file -t": [
+  null,
+  "config-changed/no"
+ ],
+ "O 信号で終わる git/KILL: cat-file blob": [
+  null,
+  "config-changed/no"
+ ],
+ "O 信号で終わる git/KILL: diff": [
+  null,
+  "retake-failed/no: diff が失敗した"
+ ],
+ "O 信号で終わる git/KILL: for-each-ref": [
+  null,
+  "retake-failed/no: for-each-ref が失敗した"
+ ],
+ "O 信号で終わる git/KILL: git-path config": [
+  null,
+  "normal 作業ツリー=no git メタ=no 変化=[]"
+ ],
+ "O 信号で終わる git/KILL: git-path config.worktree": [
+  null,
+  "normal 作業ツリー=no git メタ=no 変化=[]"
+ ],
+ "O 信号で終わる git/KILL: git-path hooks": [
+  null,
+  "normal 作業ツリー=no git メタ=no 変化=[]"
+ ],
+ "O 信号で終わる git/KILL: ls-files -o": [
+  null,
+  "retake-failed/no: ls-files -o が失敗した"
+ ],
+ "O 信号で終わる git/KILL: ls-files -s": [
+  null,
+  "retake-failed/no: ls-files -s が失敗した"
+ ],
+ "O 信号で終わる git/KILL: ls-files -u": [
+  null,
+  "retake-failed/no: write-tree が失敗した(rc=128)"
+ ],
+ "O 信号で終わる git/KILL: reflog": [
+  null,
+  "retake-failed/no: reflog show refs/stash が失敗した"
+ ],
+ "O 信号で終わる git/KILL: rev-parse HEAD": [
+  null,
+  "retake-failed/no: rev-parse --verify HEAD が失敗した(rc=137)"
+ ],
+ "O 信号で終わる git/KILL: rev-parse refs/stash": [
+  null,
+  "retake-failed/no: rev-parse refs/stash が失敗した(rc=137)"
+ ],
+ "O 信号で終わる git/KILL: status": [
+  null,
+  "retake-failed/no: status が失敗した"
+ ],
+ "O 信号で終わる git/KILL: symbolic-ref": [
+  null,
+  "retake-failed/no: symbolic-ref HEAD が失敗した(rc=137)"
+ ],
+ "O 信号で終わる git/KILL: update-index": [
+  null,
+  "retake-failed/no: 使い捨ての index を作れない"
+ ],
+ "O 信号で終わる git/KILL: write-tree": [
+  null,
+  "retake-failed/no: write-tree が失敗した(rc=137)"
+ ],
+ "O 信号で終わる git/KILL: 下の diff": [
+  null,
+  "retake-failed/no: 下のリポジトリの状態を取得できない"
+ ],
+ "O 信号で終わる git/KILL: 下の status": [
+  null,
+  "retake-failed/no: 下のリポジトリの状態を取得できない"
+ ],
+ "O 信号で終わる git/KILL: 下の空ツリーの hash-object": [
+  null,
+  "retake-failed/no: 下のリポジトリの状態を取得できない"
+ ],
+ "O 信号で終わる git/KILL: 空ツリーの hash-object": [
+  null,
+  "retake-failed/no: 空ツリーの ID を計算できない"
+ ],
+ "O 信号で終わる git/KILL: 隔離 config の 2 番目": [
+  null,
+  "config-changed/no"
+ ],
+ "O 信号で終わる git/KILL: 隔離 config の 3 番目": [
+  null,
+  "config-changed/no"
+ ],
+ "O 信号で終わる git/KILL: 隔離 config の後ろから 2 番目": [
+  null,
+  "normal 作業ツリー=no git メタ=no 変化=[]"
+ ],
+ "O 信号で終わる git/KILL: 隔離 config の最初": [
+  null,
+  "config-changed/no"
+ ],
+ "O 信号で終わる git/KILL: 隔離 config の最後": [
+  null,
+  "config-changed/no"
+ ],
+ "O 信号で終わる git/KILL: 隔離 ls-files --stage": [
+  null,
+  "config-changed/no"
+ ],
+ "O 信号で終わる git/KILL: 隔離 ls-files --stage(下)": [
+  null,
+  "config-changed/no"
+ ],
+ "O 信号で終わる git/KILL: 隔離 ls-tree": [
+  null,
+  "config-changed/no"
+ ],
+ "O 信号で終わる git/KILL: 隔離 ls-tree(下)": [
+  null,
+  "config-changed/no"
+ ],
+ "O 信号で終わる git/KILL: 隔離 rev-parse HEAD": [
+  null,
+  "config-changed/no"
+ ],
+ "O 信号で終わる git/KILL: 隔離 rev-parse HEAD(下)": [
+  null,
+  "config-changed/no"
+ ],
+ "O 信号で終わる git/PIPE: ls-files -s": [
+  null,
+  "retake-failed/no: ls-files -s が失敗した"
+ ],
+ "O 信号で終わる git/PIPE: rev-parse refs/stash": [
+  null,
+  "retake-failed/no: rev-parse refs/stash が失敗した(rc=141)"
+ ],
+ "O 信号で終わる git/PIPE: symbolic-ref": [
+  null,
+  "retake-failed/no: symbolic-ref HEAD が失敗した(rc=141)"
+ ],
+ "O 信号で終わる git/PIPE: 下の diff": [
+  null,
+  "retake-failed/no: 下のリポジトリの状態を取得できない"
+ ],
+ "O 信号で終わる git/PIPE: 下の空ツリーの hash-object": [
+  null,
+  "retake-failed/no: 下のリポジトリの状態を取得できない"
+ ],
+ "O 信号で終わる git/PIPE: 隔離 config の最後": [
+  null,
+  "config-changed/no"
+ ],
+ "O 信号で終わる git/PIPE: 隔離 ls-files --stage": [
+  null,
+  "config-changed/no"
+ ],
+ "O 信号で終わる git/SEGV(core の上限 0): ls-files -s": [
+  null,
+  "retake-failed/no: ls-files -s が失敗した"
+ ],
+ "O 信号で終わる git/SEGV(core の上限 0): rev-parse refs/stash": [
+  null,
+  "retake-failed/no: rev-parse refs/stash が失敗した(rc=139)"
+ ],
+ "O 信号で終わる git/SEGV(core の上限 0): symbolic-ref": [
+  null,
+  "retake-failed/no: symbolic-ref HEAD が失敗した(rc=139)"
+ ],
+ "O 信号で終わる git/SEGV(core の上限 0): 下の diff": [
+  null,
+  "retake-failed/no: 下のリポジトリの状態を取得できない"
+ ],
+ "O 信号で終わる git/SEGV(core の上限 0): 下の空ツリーの hash-object": [
+  null,
+  "retake-failed/no: 下のリポジトリの状態を取得できない"
+ ],
+ "O 信号で終わる git/SEGV(core の上限 0): 隔離 config の最後": [
+  null,
+  "config-changed/no"
+ ],
+ "O 信号で終わる git/SEGV(core の上限 0): 隔離 ls-files --stage": [
+  null,
+  "config-changed/no"
+ ],
+ "O 信号で終わる git/SEGV(core の上限 1): ls-files -s": [
+  null,
+  "retake-failed/no: ls-files -s が失敗した"
+ ],
+ "O 信号で終わる git/SEGV(core の上限 1): rev-parse refs/stash": [
+  null,
+  "retake-failed/no: rev-parse refs/stash が失敗した(rc=139)"
+ ],
+ "O 信号で終わる git/SEGV(core の上限 1): symbolic-ref": [
+  null,
+  "retake-failed/no: symbolic-ref HEAD が失敗した(rc=139)"
+ ],
+ "O 信号で終わる git/SEGV(core の上限 1): 下の diff": [
+  null,
+  "retake-failed/no: 下のリポジトリの状態を取得できない"
+ ],
+ "O 信号で終わる git/SEGV(core の上限 1): 下の空ツリーの hash-object": [
+  null,
+  "retake-failed/no: 下のリポジトリの状態を取得できない"
+ ],
+ "O 信号で終わる git/SEGV(core の上限 1): 隔離 config の最後": [
+  null,
+  "config-changed/no"
+ ],
+ "O 信号で終わる git/SEGV(core の上限 1): 隔離 ls-files --stage": [
+  null,
+  "config-changed/no"
+ ],
+ "O 信号で終わる git/TERM: ls-files -s": [
+  null,
+  "retake-failed/no: ls-files -s が失敗した"
+ ],
+ "O 信号で終わる git/TERM: rev-parse refs/stash": [
+  null,
+  "retake-failed/no: rev-parse refs/stash が失敗した(rc=143)"
+ ],
+ "O 信号で終わる git/TERM: symbolic-ref": [
+  null,
+  "retake-failed/no: symbolic-ref HEAD が失敗した(rc=143)"
+ ],
+ "O 信号で終わる git/TERM: 下の diff": [
+  null,
+  "retake-failed/no: 下のリポジトリの状態を取得できない"
+ ],
+ "O 信号で終わる git/TERM: 下の空ツリーの hash-object": [
+  null,
+  "retake-failed/no: 下のリポジトリの状態を取得できない"
+ ],
+ "O 信号で終わる git/TERM: 隔離 config の最後": [
+  null,
+  "config-changed/no"
+ ],
+ "O 信号で終わる git/TERM: 隔離 ls-files --stage": [
+  null,
+  "config-changed/no"
+ ],
+ "O 取り直しの失敗/HEAD の blob が無い(作業ツリーは違う)": [
+  null,
+  "retake-failed/no: diff が失敗した"
+ ],
+ "O 取り直しの失敗/HEAD の tree が無い(取り直しの前に、隔離した git が止まる)": [
+  null,
+  "config-changed/no"
+ ],
+ "O 取り直しの失敗/index の物(blob)が無い": [
+  null,
+  "retake-failed/no: write-tree が失敗した(rc=128)"
+ ],
+ "O 取り直しの失敗/index の物(blob)が無い(--run-rc 0)": [
+  null,
+  "retake-failed/no: write-tree が失敗した(rc=128)"
+ ],
+ "O 取り直しの失敗/objects のフォルダに書けない(ステージの後)": [
+  null,
+  "retake-failed/no: write-tree が失敗した(rc=128)"
+ ],
+ "O 取り直しの失敗/packed-refs が壊れる(取り直しの前に、隔離した git が止まる)": [
+  null,
+  "config-changed/no"
+ ],
+ "O 取り直しの失敗/refs の字面が壊れる": [
+  null,
+  "fallback 作業ツリー=no git メタ=no 変化=[]"
+ ],
+ "O 取り直しの失敗/refs の字面が壊れる(在ったブランチ)": [
+  null,
+  "takeover 作業ツリー=no git メタ=yes 変化=[refs]"
+ ],
+ "O 取り直しの失敗/refs の物が無い": [
+  null,
+  "takeover 作業ツリー=no git メタ=yes 変化=[refs]"
+ ],
+ "O 取り直しの失敗/refs/stash の字面が壊れる": [
+  null,
+  "takeover 作業ツリー=no git メタ=yes 変化=[refs stash stash]"
+ ],
+ "O 取り直しの失敗/stash の記録(reflog)が無い": [
+  null,
+  "takeover 作業ツリー=no git メタ=yes 変化=[stash]"
+ ],
+ "O 取り直しの失敗/toplevel へ移れない": [
+  null,
+  "retake-failed/no: toplevel へ移動できない",
+  "retake-failed/no: toplevel へ移動できない"
+ ],
+ "O 取り直しの失敗/下のリポジトリの HEAD の tree が無い(取り直しの前に、隔離した git が止まる)": [
+  null,
+  "config-changed/no"
+ ],
+ "O 取り直しの失敗/下のリポジトリの作業ツリーのファイルが読めない": [
+  null,
+  "retake-failed/no: 下のリポジトリの状態を取得できない"
+ ],
+ "O 取り直しの失敗/下のリポジトリの物(blob)が無い": [
+  null,
+  "retake-failed/no: 下のリポジトリの状態を取得できない"
+ ],
+ "O 取り直しの失敗/検査と取り直しの間にHEAD を壊す": [
+  null,
+  "retake-failed/no: rev-parse --verify HEAD が失敗した(rc=128)",
+  "retake-failed/no: rev-parse --verify HEAD が失敗した(rc=128)"
+ ],
+ "O 取り直しの失敗/検査と取り直しの間にindex を壊す": [
+  null,
+  "retake-failed/no: ls-files -s が失敗した",
+  "retake-failed/no: ls-files -s が失敗した"
+ ],
+ "O 取り直しの失敗/検査と取り直しの間にpacked-refs を壊す": [
+  null,
+  "retake-failed/no: rev-parse --verify HEAD が失敗した(rc=128)",
+  "retake-failed/no: rev-parse --verify HEAD が失敗した(rc=128)"
+ ],
+ "O 取り直しの失敗/検査と取り直しの間のconfig の変更": [
+  null,
+  "normal 作業ツリー=no git メタ=yes 変化=[config]",
+  "takeover 作業ツリー=no git メタ=yes 変化=[config]"
+ ],
+ "O 取り直しの失敗/検査と取り直しの間のconfig.worktree の追加": [
+  null,
+  "normal 作業ツリー=no git メタ=yes 変化=[config]",
+  "takeover 作業ツリー=no git メタ=yes 変化=[config]"
+ ],
+ "O 取り直しの失敗/検査と取り直しの間のcore.hooksPath の付け替え": [
+  null,
+  "normal 作業ツリー=no git メタ=yes 変化=[hooks hooks hooks hooks config]",
+  "takeover 作業ツリー=no git メタ=yes 変化=[hooks hooks hooks hooks config]"
+ ],
+ "O 取り直しの失敗/検査と取り直しの間のhooks と config の両方": [
+  null,
+  "normal 作業ツリー=no git メタ=yes 変化=[hooks config config]",
+  "takeover 作業ツリー=no git メタ=yes 変化=[hooks config config]"
+ ],
+ "O 取り直しの失敗/検査と取り直しの間のhooks のファイルの mode": [
+  null,
+  "normal 作業ツリー=no git メタ=yes 変化=[hooks]",
+  "takeover 作業ツリー=no git メタ=yes 変化=[hooks]"
+ ],
+ "O 取り直しの失敗/検査と取り直しの間のhooks のファイルの変更": [
+  null,
+  "normal 作業ツリー=no git メタ=yes 変化=[hooks]",
+  "takeover 作業ツリー=no git メタ=yes 変化=[hooks]"
+ ],
+ "O 取り直しの失敗/検査と取り直しの間のhooks のファイルの追加": [
+  null,
+  "normal 作業ツリー=no git メタ=yes 変化=[hooks]",
+  "takeover 作業ツリー=no git メタ=yes 変化=[hooks]"
+ ],
+ "O 取り直しの失敗/追跡中のファイルが読めない": [
+  null,
+  "retake-failed/no: diff が失敗した"
+ ],
+ "O 特別なファイル(比較の前提の外)/1 回目の git(ls-files)の途中で、config が /proc/self/mem へのリンクに変わる": [
+  null,
+  "normal 作業ツリー=no git メタ=yes 変化=[config]",
+  "takeover 作業ツリー=no git メタ=yes 変化=[config]"
+ ],
+ "O 特別なファイル(比較の前提の外)/1 回目の git(ls-files)の途中で、config.worktree が /proc/self/mem へのリンクに変わる": [
+  null,
+  "normal 作業ツリー=no git メタ=yes 変化=[config]",
+  "takeover 作業ツリー=no git メタ=yes 変化=[config]"
+ ],
+ "O 特別なファイル(比較の前提の外)/12 回目の git(rev-parse HEAD)の途中で、まだ書いていない作業ファイルの context-diff.bin が /proc/self/mem へのリンクに変わる": [
+  null,
+  "normal 作業ツリー=no git メタ=no 変化=[]",
+  "fallback 作業ツリー=no git メタ=no 変化=[]"
+ ],
+ "O 特別なファイル(比較の前提の外)/12 回目の git(rev-parse HEAD)の途中で、まだ書いていない作業ファイルの context-status.z が /proc/self/mem へのリンクに変わる": [
+  null,
+  "normal 作業ツリー=no git メタ=no 変化=[]",
+  "fallback 作業ツリー=no git メタ=no 変化=[]"
+ ],
+ "O 特別なファイル(比較の前提の外)/16 回目の git(rev-parse HEAD)の途中で、作業ファイルの context-1-stage.z が /proc/self/mem へのリンクに変わる": [
+  null,
+  "normal 作業ツリー=yes git メタ=no 変化=[submodule]",
+  "takeover 作業ツリー=yes git メタ=no 変化=[submodule]"
+ ],
+ "O 特別なファイル(比較の前提の外)/16 回目の git(rev-parse HEAD)の途中で、作業ファイルの context-2-stage.z が /proc/self/mem へのリンクに変わる": [
+  null,
+  "normal 作業ツリー=yes git メタ=no 変化=[submodule]",
+  "takeover 作業ツリー=yes git メタ=no 変化=[submodule]"
+ ],
+ "O 特別なファイル(比較の前提の外)/2 回目の git(rev-parse)の途中で、config が /proc/self/mem へのリンクに変わる": [
+  null,
+  "normal 作業ツリー=no git メタ=yes 変化=[config]",
+  "takeover 作業ツリー=no git メタ=yes 変化=[config]"
+ ],
+ "O 特別なファイル(比較の前提の外)/2 回目の git(rev-parse)の途中で、config.worktree が /proc/self/mem へのリンクに変わる": [
+  null,
+  "normal 作業ツリー=no git メタ=yes 変化=[config]",
+  "takeover 作業ツリー=no git メタ=yes 変化=[config]"
+ ],
+ "O 特別なファイル(比較の前提の外)/3 回目の git(ls-tree)の途中で、config が /proc/self/mem へのリンクに変わる": [
+  null,
+  "normal 作業ツリー=no git メタ=yes 変化=[config]",
+  "takeover 作業ツリー=no git メタ=yes 変化=[config]"
+ ],
+ "O 特別なファイル(比較の前提の外)/3 回目の git(ls-tree)の途中で、config.worktree が /proc/self/mem へのリンクに変わる": [
+  null,
+  "normal 作業ツリー=no git メタ=yes 変化=[config]",
+  "takeover 作業ツリー=no git メタ=yes 変化=[config]"
+ ],
+ "O 特別なファイル(比較の前提の外)/30 回目の git(下の diff)の途中で、作業ファイルの context-diff.bin が /proc/self/mem へのリンクに変わる": [
+  null,
+  "normal 作業ツリー=yes git メタ=no 変化=[submodule]",
+  "takeover 作業ツリー=yes git メタ=no 変化=[submodule]"
+ ],
+ "O 特別なファイル(比較の前提の外)/31 回目の git(下の status)の途中で、作業ファイルの context-status.z が /proc/self/mem へのリンクに変わる": [
+  null,
+  "normal 作業ツリー=yes git メタ=no 変化=[submodule]",
+  "takeover 作業ツリー=yes git メタ=no 変化=[submodule]"
+ ],
+ "O 特別なファイル(比較の前提の外)/4 回目の git(config)の途中で、config が /proc/self/mem へのリンクに変わる": [
+  null,
+  "config-changed/no",
+  "config-changed/no"
+ ],
+ "O 特別なファイル(比較の前提の外)/4 回目の git(config)の途中で、config.worktree が /proc/self/mem へのリンクに変わる": [
+  null,
+  "normal 作業ツリー=no git メタ=yes 変化=[config]",
+  "takeover 作業ツリー=no git メタ=yes 変化=[config]"
+ ],
+ "O 読めない作業ファイル/config が /proc/self/mem へのリンクに変わり、CHANGE の行に git の番号が出る": [
+  null,
+  "normal 作業ツリー=no git メタ=yes 変化=[config]",
+  "takeover 作業ツリー=no git メタ=yes 変化=[config]"
+ ],
+ "O 読めない作業ファイル/config が /proc/self/mem へのリンクに変わる(認める差: stderr の 1 行)": [
+  null,
+  "normal 作業ツリー=no git メタ=yes 変化=[config]"
+ ],
+ "O 読めない作業ファイル/config.worktree が、読めると判定されるのに読めない": [
+  null,
+  "normal 作業ツリー=no git メタ=yes 変化=[config]"
+ ],
+ "O 読めない作業ファイル/for-each-ref の出力の refs.txt がフォルダに変わる": [
+  null,
+  "normal 作業ツリー=no git メタ=yes 変化=[refs refs]"
+ ],
+ "O 読めない作業ファイル/for-each-ref の出力の refs.txt が開けない": [
+  null,
+  "retake-failed/no: 4-meta.txt を書けない"
+ ],
+ "O 読めない作業ファイル/ls-files -o の出力の untracked.raw.z がフォルダに変わる": [
+  null,
+  "normal 作業ツリー=yes git メタ=no 変化=[untracked-removed untracked-removed untracked-removed] 退避=[ok ok ok]"
+ ],
+ "O 読めない作業ファイル/ls-files -o の出力の untracked.raw.z が開けない": [
+  null,
+  "retake-failed/no: 一覧を並べ替えられない"
+ ],
+ "O 読めない作業ファイル/ls-files -o の途中で、untracked.z がフォルダに替わる": [
+  null,
+  "retake-failed/no: 一覧を並べ替えられない"
+ ],
+ "O 読めない作業ファイル/ls-files -o の途中で、untracked.z が開けない": [
+  null,
+  "retake-failed/no: 一覧を並べ替えられない"
+ ],
+ "O 読めない作業ファイル/ls-files -o の途中で、untracked.z が開けるが書けない": [
+  null,
+  "retake-failed/no: 一覧を並べ替えられない"
+ ],
+ "O 読めない作業ファイル/ls-files -s の出力の stage.z がフォルダに変わる": [
+  null,
+  "normal 作業ツリー=no git メタ=yes 変化=[index-tree]"
+ ],
+ "O 読めない作業ファイル/ls-files -s の出力の stage.z が開けない": [
+  null,
+  "retake-failed/no: 使い捨ての index を作れない"
+ ],
+ "O 読めない作業ファイル/ls-files -s の途中で、index.tmp がフォルダに替わる": [
+  null,
+  "retake-failed/no: 使い捨ての index を作れない"
+ ],
+ "O 読めない作業ファイル/下の index の一覧が開けない": [
+  null,
+  "retake-failed/no: 下のリポジトリの状態を取得できない"
+ ],
+ "O 読めない作業ファイル/下の status のファイルが開けない": [
+  null,
+  "retake-failed/no: 下のリポジトリの状態を取得できない"
+ ],
+ "O 読めない作業ファイル/下の差分のファイルがフォルダに変わる": [
+  null,
+  "retake-failed/no: 下のリポジトリの状態を取得できない"
+ ],
+ "O 読めない作業ファイル/下の差分のファイルが無い": [
+  null,
+  "retake-failed/no: 下のリポジトリの状態を取得できない"
+ ],
+ "O 読めない作業ファイル/下の差分のファイルが開けない": [
+  null,
+  "retake-failed/no: 下のリポジトリの状態を取得できない"
+ ],
+ "O 読めない作業ファイル/照合の ls-tree の途中で、index の一覧がフォルダに変わる": [
+  null,
+  "normal 作業ツリー=no git メタ=no 変化=[]"
+ ],
+ "O 読めない作業ファイル/照合の ls-tree の途中で、index の一覧が開けない": [
+  null,
+  "normal 作業ツリー=no git メタ=no 変化=[]"
+ ],
+ "O 読めない作業ファイル/照合の 下の ls-tree の途中で、index の一覧がフォルダに変わる": [
+  null,
+  "retake-failed/no: 下のリポジトリの状態を取得できない"
+ ],
+ "O 読めない作業ファイル/照合の 下の ls-tree の途中で、index の一覧が開けない": [
+  null,
+  "retake-failed/no: 下のリポジトリの状態を取得できない"
+ ],
+ "O 読めない作業ファイル/照合の 下の rev-parse HEAD の途中で、index の一覧がフォルダに変わる": [
+  null,
+  "retake-failed/no: 下のリポジトリの状態を取得できない"
+ ],
+ "O 読めない作業ファイル/照合の 下の rev-parse HEAD の途中で、index の一覧が開けない": [
+  null,
+  "retake-failed/no: 下のリポジトリの状態を取得できない"
+ ],
+ "P 名前と表示/stash の文: %": [
+  null,
+  "takeover 作業ツリー=no git メタ=yes 変化=[refs stash stash]"
+ ],
+ "P 名前と表示/stash の文: - で始まる": [
+  null,
+  "takeover 作業ツリー=no git メタ=yes 変化=[refs stash stash]"
+ ],
+ "P 名前と表示/stash の文: UTF-8 でない": [
+  null,
+  "takeover 作業ツリー=no git メタ=yes 変化=[refs stash stash]"
+ ],
+ "P 名前と表示/stash の文: タブ": [
+  null,
+  "takeover 作業ツリー=no git メタ=yes 変化=[refs stash stash]"
+ ],
+ "P 名前と表示/stash の文: 制御文字": [
+  null,
+  "takeover 作業ツリー=no git メタ=yes 変化=[refs stash stash]"
+ ],
+ "P 名前と表示/stash の文: 復帰": [
+  null,
+  "takeover 作業ツリー=no git メタ=yes 変化=[refs stash stash]"
+ ],
+ "P 名前と表示/stash の文: 日本語": [
+  null,
+  "takeover 作業ツリー=no git メタ=yes 変化=[refs stash stash]"
+ ],
+ "P 名前と表示/stash の文: 空白": [
+  null,
+  "takeover 作業ツリー=no git メタ=yes 変化=[refs stash stash]"
+ ],
+ "P 名前と表示/タスク本文の名前": [
+  null,
+  "takeover 作業ツリー=yes git メタ=no 変化=[untracked-changed] 退避=[ok]"
+ ],
+ "P 名前と表示/タスク本文の名前(無視。T 行の報告)": [
+  null,
+  "takeover 作業ツリー=yes git メタ=no 変化=[untracked-changed] 退避=[ok]"
+ ],
+ "P 名前と表示/ブランチの名前: $ と `": [
+  null,
+  "takeover 作業ツリー=no git メタ=yes 変化=[branch refs refs]"
+ ],
+ "P 名前と表示/ブランチの名前: ->": [
+  null,
+  "takeover 作業ツリー=no git メタ=yes 変化=[branch refs refs]"
+ ],
+ "P 名前と表示/ブランチの名前: =": [
+  null,
+  "takeover 作業ツリー=no git メタ=yes 変化=[branch refs refs]"
+ ],
+ "P 名前と表示/ブランチの名前: UTF-8 でない": [
+  null,
+  "takeover 作業ツリー=no git メタ=yes 変化=[branch refs refs]"
+ ],
+ "P 名前と表示/ブランチの名前: 引用符": [
+  null,
+  "takeover 作業ツリー=no git メタ=yes 変化=[branch refs refs]"
+ ],
+ "P 名前と表示/ブランチの名前: 日本語": [
+  null,
+  "takeover 作業ツリー=no git メタ=yes 変化=[branch refs refs]"
+ ],
+ "P 名前と表示/未追跡のリンクの行き先の全部の名前": [
+  null,
+  "takeover 作業ツリー=yes git メタ=no 変化=[untracked-changed untracked-changed untracked-changed untracked-changed untracked-changed untracked-changed untracked-changed untracked-changed untracked-changed untracked-changed untracked-changed untracked-changed untracked-changed untracked-changed untracked-changed] 退避=[ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok]"
+ ],
+ "P 名前と表示/未追跡の名前: $ と `": [
+  null,
+  "takeover 作業ツリー=yes git メタ=no 変化=[status untracked-added untracked-changed untracked-removed] 退避=[ok ok]"
+ ],
+ "P 名前と表示/未追跡の名前: - で始まる": [
+  null,
+  "takeover 作業ツリー=yes git メタ=no 変化=[status untracked-added untracked-changed untracked-removed] 退避=[ok ok]"
+ ],
+ "P 名前と表示/未追跡の名前: 8 進に見える": [
+  null,
+  "takeover 作業ツリー=yes git メタ=no 変化=[status untracked-added untracked-changed untracked-removed] 退避=[ok ok]"
+ ],
+ "P 名前と表示/未追跡の名前: UTF-8 でない": [
+  null,
+  "takeover 作業ツリー=yes git メタ=no 変化=[status untracked-added untracked-changed untracked-removed] 退避=[ok ok]"
+ ],
+ "P 名前と表示/未追跡の名前: グロブ": [
+  null,
+  "takeover 作業ツリー=yes git メタ=no 変化=[status untracked-added untracked-changed untracked-removed] 退避=[ok ok]"
+ ],
+ "P 名前と表示/未追跡の名前: タブ": [
+  null,
+  "takeover 作業ツリー=yes git メタ=no 変化=[status untracked-added untracked-changed untracked-removed] 退避=[ok ok]"
+ ],
+ "P 名前と表示/未追跡の名前: 円記号": [
+  null,
+  "takeover 作業ツリー=yes git メタ=no 変化=[status untracked-added untracked-changed untracked-removed] 退避=[ok ok]"
+ ],
+ "P 名前と表示/未追跡の名前: 制御文字": [
+  null,
+  "takeover 作業ツリー=yes git メタ=no 変化=[status untracked-added untracked-changed untracked-removed] 退避=[ok ok]"
+ ],
+ "P 名前と表示/未追跡の名前: 引用符": [
+  null,
+  "takeover 作業ツリー=yes git メタ=no 変化=[status untracked-added untracked-changed untracked-removed] 退避=[ok ok]"
+ ],
+ "P 名前と表示/未追跡の名前: 改行": [
+  null,
+  "takeover 作業ツリー=yes git メタ=no 変化=[status untracked-added untracked-changed untracked-removed] 退避=[ok ok]"
+ ],
+ "P 名前と表示/未追跡の名前: 改行と偽の行": [
+  null,
+  "takeover 作業ツリー=yes git メタ=no 変化=[status untracked-added untracked-changed untracked-removed] 退避=[ok ok]"
+ ],
+ "P 名前と表示/未追跡の名前: 日本語": [
+  null,
+  "takeover 作業ツリー=yes git メタ=no 変化=[status untracked-added untracked-changed untracked-removed] 退避=[ok ok]"
+ ],
+ "P 名前と表示/未追跡の名前: 末尾の改行": [
+  null,
+  "takeover 作業ツリー=yes git メタ=no 変化=[status untracked-added untracked-changed untracked-removed] 退避=[ok ok]"
+ ],
+ "P 名前と表示/未追跡の名前: 空白": [
+  null,
+  "takeover 作業ツリー=yes git メタ=no 変化=[status untracked-added untracked-changed untracked-removed] 退避=[ok ok]"
+ ],
+ "P 名前と表示/未追跡の名前: 行の頭": [
+  null,
+  "takeover 作業ツリー=yes git メタ=no 変化=[status untracked-added untracked-changed untracked-removed] 退避=[ok ok]"
+ ],
+ "P 名前と表示/記録の置き場の名前": [
+  null,
+  "takeover 作業ツリー=yes git メタ=no 変化=[tracked-diff status untracked-changed] 退避=[ok]"
+ ],
+ "P 名前と表示/追跡中の名前の全部": [
+  null,
+  "takeover 作業ツリー=yes git メタ=no 変化=[tracked-diff status]"
  ]
 }

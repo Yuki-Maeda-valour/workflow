@@ -15,7 +15,7 @@ use super::text::path_field;
 use std::collections::HashMap;
 
 /// `fs_meta_filter` が残す鍵。
-const META_KEYS: &[&[u8]] = &[
+pub const META_KEYS: &[&[u8]] = &[
     b"hooks-path",
     b"hooks-real",
     b"hooks-digest",
@@ -97,8 +97,8 @@ impl Take<'_> {
     }
 
     /// `echo <文> >&2; emit_incomparable <理由>`。
-    fn incomparable_with(&mut self, site: sites::Site, text: &str, reason: &str) -> Exit {
-        match self.shell.echo_err(site, text.as_bytes()) {
+    pub fn incomparable_with(&mut self, site: sites::Site, text: &[u8], reason: &str) -> Exit {
+        match self.shell.echo_err(site, text) {
             Ok(_) => self.incomparable(reason),
             Err(exit) => exit,
         }
@@ -114,7 +114,7 @@ impl Take<'_> {
             Origins::Missing => {
                 return Err(self.incomparable_with(
                     sites::HOOKS_CONFIG_MISSING,
-                    "ERROR [config-origin-missing] 開始時の設定候補記録が無い。旧 state は比較できない",
+                    "ERROR [config-origin-missing] 開始時の設定候補記録が無い。旧 state は比較できない".as_bytes(),
                     "config-origin-missing",
                 ));
             }
@@ -155,13 +155,14 @@ impl Take<'_> {
         if self.g.fs_hooks_changed {
             return Err(self.incomparable_with(
                 sites::HOOKS_CONFIG_HOOKS,
-                "ERROR [hooks-changed] hooks が起動前から変わっている(以後の git を実行しない)",
+                "ERROR [hooks-changed] hooks が起動前から変わっている(以後の git を実行しない)"
+                    .as_bytes(),
                 "hooks-changed",
             ));
         }
         Err(self.incomparable_with(
             sites::HOOKS_CONFIG_CONFIG,
-            "ERROR [config-changed] リポジトリの config が起動前から変わっている(以後の git を実行しない)",
+            "ERROR [config-changed] リポジトリの config が起動前から変わっている(以後の git を実行しない)".as_bytes(),
             "config-changed",
         ))
     }

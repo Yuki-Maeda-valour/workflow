@@ -1,0 +1,11 @@
+--- a/native/crates/cli/src/commands/implement_guard/compare.rs
++++ b/native/crates/cli/src/commands/implement_guard/compare.rs
+@@ -312,7 +312,7 @@
+             }
+         }
+         for pf in &order {
+-            if seen.contains(pf) {
++            if seen.contains(pf) || !pf.is_empty() {
+                 continue;
+             }
+             let raw = field_value_errexit(self.shell, pf)?;

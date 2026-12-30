@@ -10,6 +10,8 @@ use std::cell::RefCell;
 use std::path::PathBuf;
 use std::rc::Rc;
 
+mod run;
+
 const OLD: &[u8] = include_bytes!(
     "../../../../../../plugins/dev-workflow/skills/do-task/scripts/implement-agent.sh"
 );
@@ -223,6 +225,49 @@ fn state_folder(shell: &mut Shell, dir: &std::path::Path) -> PathBuf {
     state
 }
 
+/// 閉じたパイプ(SIGPIPE)で終わるときに消すのは、この回に自分が作った保護領域だけ。先に在った同じ形の名前の
+/// フォルダは、空でも中身があっても残る。
+#[test]
+fn signal_death_removes_only_the_state_folder_made_by_this_run() {
+    let dir = tempdir("own-state-only");
+    let names = |dir: &std::path::Path| {
+        let mut names: Vec<_> = std::fs::read_dir(dir)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name())
+            .collect();
+        names.sort();
+        names
+    };
+    std::fs::create_dir(dir.join("implement-AAAAAA")).unwrap();
+    std::fs::create_dir(dir.join("implement-BBBBBB")).unwrap();
+    std::fs::write(dir.join("implement-BBBBBB/help.txt"), b"keep\n").unwrap();
+    let before = names(&dir);
+    let (mut shell, _, _guard) = shell_with(None);
+    state::make_state_dir(&mut shell, &bytes(&dir)).unwrap();
+    let own = PathBuf::from(
+        <std::ffi::OsStr as std::os::unix::ffi::OsStrExt>::from_bytes(&shell.state_dir),
+    );
+    assert_eq!(own.parent(), Some(dir.as_path()));
+    assert!(
+        !before
+            .iter()
+            .any(|name| Some(name.as_os_str()) == own.file_name())
+    );
+    assert_eq!(
+        std::fs::read_dir(&own).unwrap().count(),
+        0,
+        "作った直後は空"
+    );
+    assert_eq!(names(&dir).len(), before.len() + 1);
+    assert_eq!(shell.die_by(os::SIGPIPE), Exit::Signal(os::SIGPIPE));
+    assert_eq!(names(&dir), before);
+    assert_eq!(
+        std::fs::read(dir.join("implement-BBBBBB/help.txt")).unwrap(),
+        b"keep\n"
+    );
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 #[test]
 fn exit_trap_runs_once_at_exit_and_signal_death() {
     let dir = tempdir("exit-trap");
@@ -295,6 +340,111 @@ fn job_notice_line_matches_bash_format() {
         let (mut shell, out, _guard) = shell_with(None);
         launch::notify(&mut shell, 354, &status(signal, core), args::GREP_TEXT);
         assert_eq!(String::from_utf8(written(&out, 2)).unwrap(), want);
+    }
+}
+
+/// 罠のある信号で死んだ子の知らせは、信号の名前の 1 行だけ。罠の前と、罠を外した後は、番号つきの行に戻る。
+#[test]
+fn notice_of_a_trapped_signal_is_only_its_name() {
+    let notice = |shell: &mut Shell, signal| {
+        let status = launch::Status {
+            pid: 20,
+            status: os::ChildStatus::Signaled(signal, false),
+            stdout: Vec::new(),
+        };
+        launch::notify(shell, 150, &status, b"x");
+    };
+    let numbered = |name: &str| format!("implement-agent.sh: line 150:    20 {name:<24}x\n");
+    // (信号, 罠が無いとき, 罠があるとき)
+    for (signal, before, during) in [
+        (os::SIGHUP, numbered("Hangup"), "Hangup\n".to_owned()),
+        (os::SIGTERM, "Terminated\n".into(), "Terminated\n".into()),
+        (os::SIGINT, String::new(), String::new()),
+        (os::SIGPIPE, String::new(), String::new()),
+        (9, numbered("Killed"), numbered("Killed")),
+        (
+            25,
+            numbered("File size limit exceeded"),
+            numbered("File size limit exceeded"),
+        ),
+    ] {
+        let (mut shell, out, _guard) = shell_with(None);
+        notice(&mut shell, signal);
+        assert_eq!(String::from_utf8(written(&out, 2)).unwrap(), before);
+        out.borrow_mut().clear();
+        shell.set_signal_traps();
+        notice(&mut shell, signal);
+        assert_eq!(String::from_utf8(written(&out, 2)).unwrap(), during);
+        // 起動時に無視されていて罠を置けなかった信号は、番号つきの行のまま。
+        let hooked = std::mem::take(&mut shell.hooked);
+        out.borrow_mut().clear();
+        notice(&mut shell, signal);
+        assert_eq!(String::from_utf8(written(&out, 2)).unwrap(), before);
+        shell.hooked = hooked;
+        // 中止の処理は、始めに罠を外す。
+        assert_eq!(shell.on_signal(os::SIGTERM), Exit::Code(143));
+        out.borrow_mut().clear();
+        notice(&mut shell, signal);
+        assert_eq!(String::from_utf8(written(&out, 2)).unwrap(), before);
+    }
+}
+
+/// Mac の信号の番号の読み替えは、darwin の `signal.h` の名前と Linux の名前の組で決まる(どの OS でも確かめる)。
+#[test]
+fn mac_signal_numbers_map_to_the_same_names() {
+    let same = (1..=31).filter(|n| ![7, 10, 12, 16, 17, 18, 19, 20, 23, 29, 30, 31].contains(n));
+    let table = [
+        (7, None),      // SIGEMT(Linux に無い)
+        (10, Some(7)),  // SIGBUS
+        (12, Some(31)), // SIGSYS
+        (16, Some(23)), // SIGURG
+        (17, Some(19)), // SIGSTOP
+        (18, Some(20)), // SIGTSTP
+        (19, Some(18)), // SIGCONT
+        (20, Some(17)), // SIGCHLD
+        (23, Some(29)), // SIGIO
+        (29, None),     // SIGINFO(Linux に無い)
+        (30, Some(10)), // SIGUSR1
+        (31, Some(12)), // SIGUSR2
+    ];
+    for (signal, want) in table.into_iter().chain(same.map(|n| (n, Some(n)))) {
+        assert_eq!(launch::linux_number(signal, true), want, "{signal}");
+        assert_eq!(launch::linux_number(signal, false), Some(signal));
+    }
+}
+
+/// 知らせの行は、OS の信号の番号の違いを吸収して、Linux の旧版と同じ文になる。
+#[test]
+fn notices_use_the_names_of_this_systems_numbers() {
+    #[cfg(target_os = "macos")]
+    let table = [
+        (7, "Unknown signal 7"),
+        (10, "Bus error"),
+        (12, "Bad system call"),
+        (30, "User defined signal 1"),
+        (31, "User defined signal 2"),
+    ];
+    #[cfg(not(target_os = "macos"))]
+    let table = [
+        (7, "Bus error"),
+        (10, "User defined signal 1"),
+        (12, "User defined signal 2"),
+    ];
+    for (signal, text) in table
+        .into_iter()
+        .chain([(9, "Killed"), (14, "Alarm clock")])
+    {
+        let status = launch::Status {
+            pid: 20,
+            status: os::ChildStatus::Signaled(signal, false),
+            stdout: Vec::new(),
+        };
+        let (mut shell, out, _guard) = shell_with(None);
+        launch::notify(&mut shell, 534, &status, b"x");
+        assert_eq!(
+            String::from_utf8(written(&out, 2)).unwrap(),
+            format!("implement-agent.sh: line 534:    20 {text:<24}x\n")
+        );
     }
 }
 
@@ -1169,14 +1319,6 @@ fn candidates_skip_the_three_fixed_names() {
     }
 }
 
-#[test]
-fn boundary_text_is_fixed() {
-    assert_eq!(
-        BOUNDARY_TEXT,
-        "ERROR [r4x-2-boundary] ヘルプ照合から後は R4X-3 で移す"
-    );
-}
-
 /// `in_child` と同じ。作業フォルダは親だけが作り、子が終わったら消す(子は自分の cwd から知る)。`prepare` は、中の用意を
 /// して、子の cwd を返す。
 fn in_child_at(name: &str, label: &str, prepare: impl FnOnce(&std::path::Path) -> PathBuf) -> bool {
@@ -1766,6 +1908,86 @@ fn signal_keeps_its_code_and_text_when_the_folder_was_swapped() {
     println!("CHILD-OK");
 }
 
+/// 後始末の `rm` の知らせの行は、INT で止まった後(`silent`)と、`rm` を待つ間に罠のある INT が届いたときだけ出ない。
+/// 罠を外した後の INT と、TERM では出る(どれも基準の容器で測った)。
+#[test]
+fn the_rm_notice_is_dropped_only_after_a_trapped_int() {
+    for (silent, trapped, signal, shown) in [
+        (false, false, None, true),
+        (false, true, None, true),
+        (false, false, Some(os::SIGINT), true),
+        (false, true, Some(os::SIGINT), false),
+        (false, true, Some(os::SIGTERM), true),
+        (true, false, None, false),
+        (true, true, None, false),
+    ] {
+        let (mut shell, out, _guard) = shell_with(None);
+        if trapped {
+            shell.set_signal_traps();
+        }
+        shell.silent = silent;
+        if let Some(signal) = signal {
+            os::simulate_signal(signal);
+        }
+        shell.tool_died(os::SIGXFSZ);
+        os::clear_all_pending();
+        let text = String::from_utf8(written(&out, 2)).unwrap();
+        let what = format!("{silent} {trapped} {signal:?}: {text}");
+        assert_eq!(text.lines().count(), usize::from(shown), "{what}");
+        assert!(!shown || text.contains(": line 150: "), "{what}");
+    }
+}
+
+/// 子の終わりと同時に届いた信号: 罠の無い信号なら、終了値を返さずにその信号で終わる。罠のある信号と前面の INT では、
+/// 終了値を返す。
+#[test]
+fn a_signal_that_came_with_the_end_of_a_child_wins() {
+    for (trapped, signal, dies) in [
+        (false, os::SIGTERM, true),
+        (false, os::SIGHUP, true),
+        (false, os::SIGINT, false),
+        (true, os::SIGTERM, false),
+        (true, os::SIGHUP, false),
+        (true, os::SIGINT, false),
+    ] {
+        let (mut shell, _, _guard) = shell_with(None);
+        shell.world = World::new(vec![b"PATH=/usr/bin:/bin".to_vec()]);
+        if trapped {
+            shell.set_signal_traps();
+        }
+        let argv: Vec<Vec<u8>> = [b"sh".as_slice(), b"-c", b"kill -KILL $$"]
+            .into_iter()
+            .map(<[u8]>::to_vec)
+            .collect();
+        let started = launch::start(
+            &mut shell,
+            &launch::Command {
+                name: b"sh",
+                argv: &argv,
+                line: 150,
+                temporary: &[],
+                stdout: os::ChildOut::Inherit,
+                stderr: os::ChildErr::Inherit,
+                stdin: None,
+            },
+        );
+        // 待つ前に届いているので、待ちが EINTR で戻ることは無い。
+        os::simulate_signal(signal);
+        let ended = launch::wait(&mut shell, started, launch::Kind::Foreground);
+        os::clear_all_pending();
+        match ended {
+            Ok(status) => {
+                assert!(!dies, "{trapped} {signal}");
+                assert_eq!(status.code(), Some(137));
+            }
+            Err(exit) => {
+                assert!(dies, "{trapped} {signal}");
+                assert_eq!(exit, Exit::Signal(signal));
+            }
+        }
+    }
+}
+
 #[test]
 fn thread_count_hook_is_used_only_by_tests() {
     // スレッドの数を差し替える口を、製品のソースが使わないこと。
@@ -1789,17 +2011,15 @@ fn thread_count_hook_is_used_only_by_tests() {
         look(&root.join(dir), &mut found);
     }
     found.sort();
-    assert_eq!(found.len(), 2, "{found:?}");
-    assert!(
-        found
-            .iter()
-            .any(|path| path.ends_with("commands/implement_agent/tests.rs"))
-    );
-    assert!(
-        found
-            .iter()
-            .any(|path| path.ends_with("platform/src/implement_agent.rs"))
-    );
+    // 口の定義と、`#[cfg(test)]` のときだけ組み込むテストのファイル。足すときは名前を 1 つずつ書く。
+    let mut allowed = [
+        "../platform/src/implement_agent.rs",
+        "src/commands/implement_agent/tests.rs",
+        "src/commands/review_agent/tests.rs",
+    ]
+    .map(|name| root.join(name).display().to_string());
+    allowed.sort();
+    assert_eq!(found, allowed);
 }
 
 #[test]
@@ -2127,45 +2347,6 @@ fn link_placed_between_stat_and_open_is_not_followed() {
 }
 
 #[test]
-fn boundary_always_ends_with_99_unless_a_signal_arrives() {
-    let name = "boundary_always_ends_with_99_unless_a_signal_arrives";
-    if !in_child_at(name, "boundary", |dir| dir.to_path_buf()) {
-        return;
-    }
-    // 保護領域を消せなくても、終了値は 99 のまま(旧版に無い `on_err` の行も出さない)。
-    std::fs::create_dir_all("st/k").unwrap();
-    std::fs::write("st/k/f", b"x").unwrap();
-    set_mode(std::path::Path::new("st/k"), 0o555);
-    let (mut shell, out, _guard) = shell_with(None);
-    shell.set_signal_traps();
-    shell.state_dir = b"st".to_vec();
-    shell.world.args = args::Args::default();
-    assert_eq!(boundary(&mut shell), Exit::Code(99));
-    let text = String::from_utf8(written(&out, 2)).unwrap();
-    assert!(
-        text.starts_with(&format!("{BOUNDARY_TEXT}\nrm: ")),
-        "{text}"
-    );
-    assert_eq!(text.lines().count(), 2, "{text}");
-    set_mode(std::path::Path::new("st/k"), 0o755);
-    drop(_guard);
-    // 境界で信号を受けたら、中止の処理(境界の行は出ない)。
-    for (signal, code) in [(os::SIGTERM, 143), (os::SIGHUP, 129), (os::SIGINT, 130)] {
-        let (mut shell, out, _guard) = shell_with(None);
-        shell.set_signal_traps();
-        shell.hook = Some(Box::new(move |point| {
-            (point == Point::Boundary.name()).then_some(signal)
-        }));
-        assert_eq!(boundary(&mut shell), Exit::Code(code));
-        let text = String::from_utf8(written(&out, 2)).unwrap();
-        assert!(text.starts_with("ERROR [aborted] "), "{text}");
-        assert!(!text.contains("r4x-2-boundary"), "{text}");
-        os::clear_all_pending();
-    }
-    println!("CHILD-OK");
-}
-
-#[test]
 fn rm_reports_what_it_cannot_remove() {
     let dir = tempdir("rm");
     std::fs::create_dir_all(dir.join("st/k")).unwrap();
@@ -2385,4 +2566,323 @@ fn child_environment_follows_bash_rules() {
             "a-b=3"
         ]
     );
+}
+
+/// 引数の検査から先を、決めた文字コードで流す(cwd は今のフォルダ)。終わり方と、stderr と stdout。
+fn run_in(
+    codeset: Result<BashText, UnsupportedCodeset>,
+    argv: &[&str],
+) -> (Option<Exit>, String, Vec<u8>) {
+    let (mut shell, out, _guard) = shell_with(None);
+    let cwd = std::env::current_dir().unwrap();
+    let entry = |name: &str, value: &std::path::Path| [name.as_bytes(), &bytes(value)].concat();
+    shell.world = World::new(vec![
+        entry("HOME=", &cwd.join("home")),
+        entry("PATH=", &cwd.join("none")),
+    ]);
+    shell.world.bash_codeset = codeset;
+    startup(&mut shell);
+    let mut context = Context::new(&shell.world);
+    let argv: Vec<OsString> = argv.iter().map(OsString::from).collect();
+    let ended = run(&mut shell, &mut context, &argv).err();
+    let text = String::from_utf8(written(&out, 2)).unwrap();
+    (ended, text, written(&out, 1))
+}
+
+/// 448 行の所: 動かさない文字コードと合わないデータは、文の 1 行と終了値 20 だけで、何も作らずに終わる。使い方の
+/// 誤りは、その前に出る。
+#[test]
+fn unusable_codesets_stop_before_anything_is_made() {
+    let name = "unusable_codesets_stop_before_anything_is_made";
+    if !in_child_at(name, "codeset", |dir| dir.to_path_buf()) {
+        return;
+    }
+    std::fs::write("p.md", "x\n").unwrap();
+    let stopped = |name: &[u8], unusable| UnsupportedCodeset {
+        name: name.to_vec(),
+        unusable,
+    };
+    let valid = ["--runner", "codex", "--prompt-file", "p.md", "--cwd", "."];
+    for (codeset, want) in [
+        (
+            stopped(b"GBK", false),
+            "ERROR [codeset] この地域設定の文字コード 'GBK' では動かない。UTF-8 の地域設定を付けて実行する(例: LC_ALL=C.UTF-8。Mac は LC_ALL=en_US.UTF-8)\n",
+        ),
+        (
+            stopped(b"", true),
+            "ERROR [codeset] 地域設定のデータが壊れているか、この機械の glibc に合わないので動かない。機械に合う地域設定を /usr/lib/locale に入れて LOCPATH を外すか、LC_ALL=C を付けて実行する\n",
+        ),
+    ] {
+        for more in [
+            &["--dry-run"][..],
+            &[],
+            &["--dry-run", "--log-file", "logs/x.md"],
+        ] {
+            let ended = run_in(Err(codeset.clone()), &[&valid[..], more].concat());
+            assert_eq!(
+                ended,
+                (Some(Exit::Code(20)), want.to_owned(), Vec::new()),
+                "{more:?}"
+            );
+        }
+        let (ended, text, _) = run_in(
+            Err(codeset),
+            &["--runner", "x", "--prompt-file", "p.md", "--cwd", "."],
+        );
+        assert_eq!(ended, Some(Exit::Code(2)));
+        assert!(
+            text.starts_with("ERROR [usage] ランナー 'x' は実装用既定表に無い"),
+            "{text}"
+        );
+    }
+    let left: Vec<_> = std::fs::read_dir(".")
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name())
+        .collect();
+    assert_eq!(left, ["p.md"], "ログも保護領域も作らない");
+    println!("CHILD-OK");
+}
+
+/// データが機械に合うかを確かめられないだけなら、ASCII でない値が在っても止めない(照らす値の一覧は空)。
+#[test]
+fn unverified_locale_data_does_not_stop() {
+    let (mut shell, out, _guard) = shell_with(None);
+    let text = BashText::fixed(bash_text::BashCodeset::Utf8).into_unverified();
+    assert!(
+        text.unverified_message(&["読む".as_bytes()]).is_some(),
+        "前提: 値を渡せば止まる"
+    );
+    shell.world.bash_codeset = Ok(text);
+    shell.world.args.runner = b"codex".to_vec();
+    shell.world.args.model = "読む".as_bytes().to_vec();
+    let mut context = Context::new(&shell.world);
+    state::default_table(&mut shell, &mut context).unwrap();
+    assert!(written(&out, 2).is_empty());
+}
+
+/// `DEV_WORKFLOW_HOST_CLI` の、途中で切れた字の直後の改行も行の区切りと読む(認めた差。自分自身を起動しないための
+/// 判定なので、測った bash のうち最も厳しい側に固定する)。UTF-8 の 20 通りと EUC-JP の 10 通り。
+#[test]
+fn a_newline_after_a_cut_character_still_separates_host_names() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempdir("host-cli");
+    std::fs::write(dir.join("codex"), "#!/bin/sh\n").unwrap();
+    std::fs::set_permissions(dir.join("codex"), std::fs::Permissions::from_mode(0o755)).unwrap();
+    let forms: [&[&[u8]]; 5] = [
+        &[b"", b"\ncodex"],
+        &[b"x", b"\ncodex"],
+        &[b"other", b"\ncodex\nfoo"],
+        &[b"other\n", b"\ncodex"],
+        &[b"", b"\n", b"\ncodex"],
+    ];
+    let mut count = 0;
+    for (codeset, cuts) in [
+        (
+            bash_text::BashCodeset::Utf8,
+            &[&b"\xe3"[..], b"\xe3\x81", b"\xc3", b"\xf0\x9f"][..],
+        ),
+        (
+            bash_text::BashCodeset::EucJp,
+            &[&b"\xa4"[..], b"\x8f\xb0"][..],
+        ),
+    ] {
+        for (form, cut) in forms
+            .iter()
+            .flat_map(|form| cuts.iter().map(move |cut| (form, cut)))
+        {
+            // Mac は EUC-JP を動かさないので、文字コードの部品は作らない(行の分け方には使わない)。
+            let Some(text) = BashText::fixed_if_supported(codeset) else {
+                continue;
+            };
+            let value = form.join(*cut);
+            let (mut shell, out, _guard) = shell_with(None);
+            shell.world = World::new(vec![
+                [b"PATH=".as_slice(), &bytes(&dir)].concat(),
+                [b"DEV_WORKFLOW_HOST_CLI=".as_slice(), &value].concat(),
+            ]);
+            shell.world.bash_codeset = Ok(text);
+            shell.world.args.runner = b"codex".to_vec();
+            let mut context = Context::new(&shell.world);
+            state::default_table(&mut shell, &mut context).unwrap();
+            assert_eq!(
+                judge::run(&mut shell, &context).err(),
+                Some(Exit::Code(4)),
+                "{value:x?}"
+            );
+            assert_eq!(
+                String::from_utf8(written(&out, 2)).unwrap(),
+                "ERROR [self-host] ホスト自身と同じ CLI('codex')はランナーにできない(二重課金の回避。ホストのエージェント機構を使う)\n"
+            );
+            count += 1;
+        }
+    }
+    assert_eq!(count, if cfg!(target_os = "macos") { 20 } else { 30 });
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// `\` と切れた字の並びを含むログの場所: 照らす・作る・表示する・記録する場所が、渡した 1 つの値のまま。
+#[test]
+fn a_log_place_with_a_cut_character_is_one_value() {
+    let name = "a_log_place_with_a_cut_character_is_one_value";
+    if !in_child_at(name, "cut-place", |dir| dir.to_path_buf()) {
+        return;
+    }
+    let cwd = bytes(&std::env::current_dir().unwrap());
+    for (index, segment) in [
+        &b"\\\xe3\\"[..],
+        b"aa\\\xe3\x81\\zz",
+        b"\xe3\\",
+        b"\\\xa4\\",
+        b"\\\x8f\xb0\\",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        for absolute in [false, true] {
+            let (mut shell, out, _guard) = shell_with(None);
+            let mut context = ready(&mut shell);
+            let relative = [
+                format!("l{index}{absolute}/").as_bytes(),
+                segment,
+                b"/./m/x.md",
+            ]
+            .concat();
+            let dir = [
+                cwd.as_slice(),
+                format!("/l{index}{absolute}/").as_bytes(),
+                segment,
+                b"/m",
+            ]
+            .concat();
+            let file = [dir.as_slice(), b"/x.md"].concat();
+            shell.world.args.log_file = if absolute {
+                [cwd.as_slice(), b"/", &relative].concat()
+            } else {
+                relative
+            };
+            state::log_file(&mut shell, &mut context).unwrap();
+            assert_eq!((&context.log_dir, &context.log_norm), (&dir, &file));
+            // Mac の置き場は、UTF-8 でない名前を受けないので、作る所は Linux だけで見る。
+            if cfg!(target_os = "macos") {
+                continue;
+            }
+            log_place::open(&mut shell, &context).unwrap();
+            assert_eq!(
+                (&shell.log.file, &shell.world.args.log_file),
+                (&file, &file)
+            );
+            record::head(&mut shell, &context).unwrap();
+            assert_eq!(
+                written(&out, 2),
+                ["NOTE: ログ: ".as_bytes(), &file, b"\n"].concat()
+            );
+            assert!(paths::non_empty(&file), "その場所に記録が在る");
+        }
+    }
+    println!("CHILD-OK");
+}
+
+/// 失敗する前に道具へ任せるかは、errno の文が全部 Rust の中で作れるかで決まる。
+#[test]
+fn every_errno_text_must_be_ready_for_ascii() {
+    let dir = tempdir("errno");
+    let place = dir.join("xx/LC_MESSAGES");
+    std::fs::create_dir_all(&place).unwrap();
+    let ready = |translated: &str, codeset: Codeset| {
+        // 試すのは最後の番号(133)の文だけ。EACCES の文は、どれも作れる。
+        let last = super::strerror(if cfg!(target_os = "macos") { 100 } else { 133 });
+        let table: [(&[u8], &[u8]); 2] = [
+            (b"Permission denied", "許可がありません".as_bytes()),
+            (last.as_bytes(), translated.as_bytes()),
+        ];
+        std::fs::write(place.join("libc.mo"), mo("UTF-8", &table)).unwrap();
+        let mut locale = ToolLocale::fixed(b"xx", &[b"xx"], codeset);
+        locale.dirs = vec![dir.clone()];
+        assert!(locale.strerror(os::errno::EACCES).is_ok());
+        locale.strerror_ready()
+    };
+    assert!(ready("壊れています", Codeset::Ascii));
+    assert!(!ready("mémoire", Codeset::Ascii));
+    assert!(ready("mémoire", Codeset::Utf8));
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// `wc` を任せるときは、読み位置を先頭へ戻し、道具の終了値と数を使う(Rust が読めた所までの数を使わない)。
+#[test]
+fn a_delegated_count_starts_over_and_uses_the_result_of_the_tool() {
+    use std::io::Read;
+    let dir = tempdir("wc");
+    std::fs::write(dir.join("p.md"), [b'a'; 1234]).unwrap();
+    let (mut shell, out, _guard) = shell_with(None);
+    shell.world = World::new(vec![b"PATH=/usr/bin:/bin".to_vec()]);
+    // Rust が途中まで読んだ後でも、読み取りが成功した道具の値は、全部の数と終了値 0。
+    let mut file = std::fs::File::open(dir.join("p.md")).unwrap();
+    file.read_exact(&mut [0; 1000]).unwrap();
+    let done = record::count_with_tool(&mut shell, 899, file.into()).unwrap();
+    assert_eq!(done, Some((0, b"1234".to_vec())));
+    // 道具も失敗したら、その終了値と、道具が出した数(フォルダは 0)。
+    let folder = std::fs::File::open(&dir).unwrap();
+    let (status, text) = record::count_with_tool(&mut shell, 899, folder.into())
+        .unwrap()
+        .unwrap();
+    assert_eq!(status, 1);
+    assert!(matches!(text.as_slice(), b"0" | b""), "{text:?}");
+    // 読み位置を戻せない物では、残りだけを数えさせないように起動しない。
+    let (end, _other) = std::io::pipe().unwrap();
+    assert_eq!(
+        record::count_with_tool(&mut shell, 899, end.into()).unwrap(),
+        None
+    );
+    assert!(written(&out, 2).is_empty(), "文は道具が出す");
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// 訳を任せるしかなく、読み位置も戻せないとき: 道具を起動せず、文を英語の原文で出し、読み取りの失敗のまま止まる。
+#[test]
+fn a_count_that_cannot_start_over_stops_with_the_english_text() {
+    let run = |tool: bool| {
+        let dir = tempdir("wc-english");
+        let place = dir.join("xx/LC_MESSAGES");
+        std::fs::create_dir_all(&place).unwrap();
+        // `é` は ASCII への変え方を決めていない字なので、道具に任せる。
+        std::fs::write(
+            place.join("coreutils.mo"),
+            mo(
+                "UTF-8",
+                &[(b"standard input", "entrée standard".as_bytes())],
+            ),
+        )
+        .unwrap();
+        let mut locale = ToolLocale::fixed(b"xx", &[b"xx"], Codeset::Ascii);
+        if tool {
+            locale.dirs = vec![dir.clone()];
+        }
+        assert_eq!(tools::wc_error(&mut locale, os::errno::EIO).is_err(), tool);
+        let (mut shell, out, _guard) = shell_with(None);
+        // `wc` を起動すれば、このフォルダの `wc` が印を残す。
+        let mark = dir.join("launched");
+        let bin = dir.join("bin");
+        std::fs::create_dir(&bin).unwrap();
+        std::fs::write(
+            bin.join("wc"),
+            format!("#!/bin/sh\n: >'{}'\n", mark.display()),
+        )
+        .unwrap();
+        set_mode(&bin.join("wc"), 0o755);
+        shell.world = World::new(vec![[b"PATH=", bytes(&bin).as_slice()].concat()]);
+        let (end, _other) = std::io::pipe().unwrap();
+        let ended =
+            record::finish_length(&mut shell, end.into(), 7, Some((os::errno::EIO, locale)));
+        assert!(!mark.exists(), "起動しない");
+        std::fs::remove_dir_all(dir).unwrap();
+        (ended, String::from_utf8(written(&out, 2)).unwrap())
+    };
+    let (ended, text) = run(true);
+    assert!(
+        text.starts_with("wc: 'standard input': Input/output error\n"),
+        "{text}"
+    );
+    // 任せずに文を作れたとき(訳が無い)と、終了値も文も同じ。
+    assert!(matches!(ended, Err(Exit::Code(code)) if code != 0));
+    assert_eq!((ended, text), run(false));
 }

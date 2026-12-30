@@ -1,0 +1,10 @@
+--- a/native/crates/cli/src/commands/implement_guard/compare.rs
++++ b/native/crates/cli/src/commands/implement_guard/compare.rs
+@@ -113,7 +113,6 @@
+             self.compare_bytes(name, label, class, site)?;
+         }
+         self.compare_manifest()?;
+-        self.compare_taskmd_row()?;
+         self.compare_meta(meta)?;
+         self.compare_stash()?;
+         self.judge()

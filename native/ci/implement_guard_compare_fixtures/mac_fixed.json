@@ -13,6 +13,18 @@
     "stdout": "RESULT=incomparable\nREASON=config-changed\nGIT_SKIPPED=yes\nCHANGE=config\t<base>/repo/.git/config\n"
    }
   },
+  "fallback": {
+   "compare": {
+    "code": 32,
+    "stderr": "NOTE: 縮退(--run-rc=1 で、作業ツリーにも git メタにも変化が無い)\n",
+    "stdout": "RESULT=fallback\nWORKTREE_CHANGED=no\nGITMETA_CHANGED=no\n"
+   },
+   "config-check": {
+    "code": 0,
+    "stderr": "",
+    "stdout": "CONFIG=same\nGIT_SKIPPED=no\n"
+   }
+  },
   "hooks": {
    "compare": {
     "code": 33,
@@ -49,11 +61,35 @@
     "stdout": "RESULT=incomparable\nREASON=config-origin-missing\nGIT_SKIPPED=yes\n"
    }
   },
+  "retake": {
+   "compare": {
+    "code": 33,
+    "stderr": "ERROR [retake-failed] 5 要素を取り直せない: write-tree が失敗した(rc=128)\n",
+    "stdout": "RESULT=incomparable\nWORKTREE_CHANGED=unknown\nGITMETA_CHANGED=unknown\nREASON=retake-failed\nGIT_SKIPPED=no\n"
+   },
+   "config-check": {
+    "code": 0,
+    "stderr": "",
+    "stdout": "CONFIG=same\nGIT_SKIPPED=no\n"
+   }
+  },
   "same": {
    "compare": {
-    "code": "border",
+    "code": 0,
     "stderr": "",
-    "stdout": ""
+    "stdout": "RESULT=normal\nWORKTREE_CHANGED=no\nGITMETA_CHANGED=no\n"
+   },
+   "config-check": {
+    "code": 0,
+    "stderr": "",
+    "stdout": "CONFIG=same\nGIT_SKIPPED=no\n"
+   }
+  },
+  "takeover": {
+   "compare": {
+    "code": 31,
+    "stderr": "NOTE: 引き継ぎ(--run-rc=1 で、作業ツリーか git メタに変化がある)\n",
+    "stdout": "RESULT=takeover\nWORKTREE_CHANGED=yes\nGITMETA_CHANGED=yes\nCHANGE=tracked-diff\t<base>/state/dev-workflow/<guard>/snapshot/1-diff.bin\t427990050605dae44ef5c85106b332da8b1979b89ed883d8f6a76a9e57c397b4\nCHANGE=status\t<base>/state/dev-workflow/<guard>/snapshot/2-status.z\t91f1f317640ca50b30eb2cd379004bdaff0aa4e162ae470a23766efb79e44140\nCHANGE=untracked-changed\ttask/t.md\nBASE=<base>/state/dev-workflow/<guard>/files/task/t.md\tok\nCHANGE=untracked-changed\tu1.txt\nBASE=<base>/state/dev-workflow/<guard>/files/u1.txt\tok\nCHANGE=untracked-added\tu3.txt\nCHANGE=untracked-removed\tu2.txt\nBASE=<base>/state/dev-workflow/<guard>/files/u2.txt\tok\nCHANGE=refs\t+ af413b9dfd122020c39a4c8e8c6254723beb704c refs/heads/added\n"
    },
    "config-check": {
     "code": 0,
