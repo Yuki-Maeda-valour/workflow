@@ -1,0 +1,11 @@
+{
+ "name": "h-write-failure",
+ "group": "書き込みの故障",
+ "case": "normalized.jsonが書けない",
+ "required": null,
+ "about": "`normalized.json` を開けない失敗を見ない",
+ "file": "native/crates/cli/src/commands/review_agent/normalize/mod.rs",
+ "function": "with_python",
+ "old": "            redirect_error(shell, sites::PYTHON_RUN.line, &path, errno);\n            shell.checkpoint()?;\n            return Ok(false);",
+ "new": "            let _ = (path, errno);\n            None"
+}

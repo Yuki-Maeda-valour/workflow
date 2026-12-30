@@ -2,7 +2,7 @@
 //! git の順は、bash の連想配列の並びで決まる(`assoc`)。
 use super::super::git::{Form, Launch, Out};
 use super::super::paths;
-use super::super::shell::{Flow, Part, Sub};
+use super::super::shell::{Flow, Part};
 use super::super::sites;
 use super::super::take::{DIFF_CFG, GIT_PRE, Take, argv};
 use super::super::text::path_field;
@@ -153,7 +153,7 @@ impl Take<'_> {
             .unwrap_or_default();
         list.push(n);
         self.config.ctx.root_list.insert(pair, list);
-        self.config.enqueue_candidate(p)
+        self.enqueue_candidate(p)
     }
 
     /// `context_env_root` :1071-1076。
@@ -327,10 +327,7 @@ impl Take<'_> {
         if !paths::exists(file) {
             return Ok(true);
         }
-        let reserved = self.config.budget.reserve_read(file);
-        self.sync_budget();
-        self.shell.tool_point("stat-target-size")?;
-        if !reserved {
+        if !self.reserve_config_read(file)? {
             return Ok(false);
         }
         let work = self.shell.work.clone().unwrap_or_default();
@@ -406,7 +403,7 @@ impl Take<'_> {
 
     /// `context_admin_read` :1117-1125(`ADMIN_TEXT`)。
     fn context_admin_read(&mut self, p: &[u8]) -> Flow<bool> {
-        if !self.config.enqueue_admin_candidate(p) {
+        if !self.enqueue_admin_candidate(p) {
             return Ok(false);
         }
         if !self.drain_context_candidates()? {
@@ -417,10 +414,7 @@ impl Take<'_> {
         if !paths::exists(p) {
             return Ok(true);
         }
-        let reserved = self.config.budget.reserve_read(p);
-        self.sync_budget();
-        self.shell.tool_point("stat-target-size")?;
-        if !reserved {
+        if !self.reserve_config_read(p)? {
             return Ok(false);
         }
         let Some(text) = self.cat_substitution(sites::ADMIN_READ_CAT.line, p, "admin")? else {
@@ -459,7 +453,7 @@ impl Take<'_> {
         self.set("CHILD_GD", b"");
         self.set("CHILD_COMMON", b"");
         self.set("CHILD_ACTIVE", "0");
-        if !self.config.enqueue_admin_entry(entry) || !self.drain_context_candidates()? {
+        if !self.enqueue_admin_entry(entry) || !self.drain_context_candidates()? {
             return Ok(false);
         }
         let mut gd: Vec<u8>;
@@ -468,10 +462,7 @@ impl Take<'_> {
             self.config.child_active = true;
             self.set("CHILD_ACTIVE", "1");
         } else if paths::is_file(entry) {
-            let reserved = self.config.budget.reserve_read(entry);
-            self.sync_budget();
-            self.shell.tool_point("stat-target-size")?;
-            if !reserved {
+            if !self.reserve_config_read(entry)? {
                 return Ok(false);
             }
             let Some(raw) =
@@ -502,7 +493,7 @@ impl Take<'_> {
             gd = [self.ctx(parent).common.as_slice(), b"/modules/", name].concat();
         }
         self.set("gd", &gd);
-        if !self.config.enqueue_admin_entry(&gd) || !self.drain_context_candidates()? {
+        if !self.enqueue_admin_entry(&gd) || !self.drain_context_candidates()? {
             return Ok(false);
         }
         if paths::is_dir(&gd) {
@@ -530,7 +521,7 @@ impl Take<'_> {
                 [gd.as_slice(), b"/", admin.as_slice()].concat()
             };
             self.set("common", &common);
-            if !self.config.enqueue_admin_entry(&common) || !self.drain_context_candidates()? {
+            if !self.enqueue_admin_entry(&common) || !self.drain_context_candidates()? {
                 return Ok(false);
             }
             let Some(real) = self.real_dir(&common) else {
@@ -548,10 +539,10 @@ impl Take<'_> {
 
     /// `selector_git` の結果のファイルを読む(`$(cat …)`)。
     fn selector_cat(&mut self, file: &[u8], label: &str) -> Flow<Option<Vec<u8>>> {
-        // 警告の行番号。take は S3I-B の動き(3 か所とも blob-type の行)のまま変えない。
+        // 警告の行番号。
         let site = match label {
-            "blob-size" if self.shell.sub != Some(Sub::Take) => sites::MODULES_SIZE_CAT,
-            "context-head" if self.shell.sub != Some(Sub::Take) => sites::SELECT_HEAD_CAT,
+            "blob-size" => sites::MODULES_SIZE_CAT,
+            "context-head" => sites::SELECT_HEAD_CAT,
             _ => sites::MODULES_CAT,
         };
         self.cat_substitution(site.line, file, label)
@@ -759,20 +750,14 @@ impl Take<'_> {
             };
             size = found;
             self.set_num("size", size);
-            let reserved = self.config.budget.reserve_read(&file);
-            self.sync_budget();
-            self.shell.tool_point("stat-target-size")?;
-            if !reserved {
+            if !self.reserve_config_read(&file)? {
                 return Ok(false);
             }
             let Some(digest) = self.sha256_file_loud(&file, "module-file")? else {
                 return Ok(false);
             };
             hash = digest;
-            let reserved = self.config.budget.reserve_read(&file);
-            self.sync_budget();
-            self.shell.tool_point("stat-target-size")?;
-            if !reserved {
+            if !self.reserve_config_read(&file)? {
                 return Ok(false);
             }
             oid = b"-".to_vec();
@@ -958,9 +943,7 @@ impl Take<'_> {
         // take: worktree の .gitmodules を通常の候補へ入れる。
         if !self.config.select_compare {
             let gitmodules = [self.ctx(id).wt.as_slice(), b"/.gitmodules"].concat();
-            if !self.config.enqueue_admin_candidate(&gitmodules)
-                || !self.drain_context_candidates()?
-            {
+            if !self.enqueue_admin_candidate(&gitmodules) || !self.drain_context_candidates()? {
                 return Ok(false);
             }
         }
@@ -1359,6 +1342,7 @@ impl Take<'_> {
             );
             launch.stdout = Out::File(out.clone());
             launch.stderr = Out::DevNull;
+            launch.notice = Some(sites::NOTICE_VALIDATE_FORMATS);
             if self.foreground(launch, "validate-format")? != 0 {
                 return Ok(false);
             }
@@ -1366,7 +1350,12 @@ impl Take<'_> {
                 self.cat_substitution(sites::VALIDATE_FORMATS_CAT.line, &out, "context-format")?;
             match value.as_deref() {
                 Some(b"true") | Some(b"false") => {}
-                _ => return Ok(false),
+                Some(_) => return Ok(false),
+                None => {
+                    // `case "$(cat …)"` の置換の子の失敗で、受け継いだ ERR の罠が子で動く(親は続く)。
+                    self.shell.err_echo(1, sites::VALIDATE_FORMATS_CAT.line);
+                    return Ok(false);
+                }
             }
         }
         Ok(true)
@@ -1445,6 +1434,15 @@ impl Take<'_> {
         }
     }
 
+    /// `context_real_git` の前景の起動。関数の `local id="$1"` は、`id` が export されていれば環境を作り直させる。
+    fn context_real_git(&mut self, id: usize, launch: Launch, label: &str) -> Flow<i32> {
+        self.vars.enter();
+        self.vars.local_set("id", id.to_string());
+        let result = self.foreground(launch, label);
+        self.vars.leave();
+        result
+    }
+
     /// `printf … >>"$out/6-contexts.txt"` の 1 命令。書けたかを返す。
     fn contexts_row(
         &mut self,
@@ -1471,9 +1469,7 @@ impl Take<'_> {
         self.vars
             .local(&["id", "base", "rc", "file", "hash", "part"]);
         // `context_real_git` の中の起動の行(子の環境の `LINENO`)。
-        if self.shell.sub == Some(Sub::Compare) {
-            self.function_line = sites::CONTEXT_REAL_GIT.line;
-        }
+        self.function_line = sites::CONTEXT_REAL_GIT.line;
         let result = self.collect_context_snapshots_body(out);
         self.function_line = 0;
         self.vars.leave();
@@ -1495,6 +1491,7 @@ impl Take<'_> {
                 last = true;
                 continue;
             }
+            self.parent_fork(sites::CONTEXTS_CONTEXT.line);
             self.contexts_row(
                 &contexts,
                 sites::CONTEXTS_CONTEXT,
@@ -1516,6 +1513,9 @@ impl Take<'_> {
                 }
                 let args =
                     self.context_real_args(id, &[b"hash-object", b"-t", b"tree", b"/dev/null"]);
+                // 親は :1422 で fork する。子の中の `local id="$1"` は、`id` が export されていれば作り直させる。
+                self.parent_fork(sites::CONTEXTS_HASH_OBJECT.line);
+                self.vars.touch(&["id"]);
                 let (rc, value) = self.substitution(
                     sites::CONTEXTS_HASH_OBJECT.line,
                     Self::context_real_form(true),
@@ -1555,7 +1555,7 @@ impl Take<'_> {
             );
             launch.stdout = Out::File(file.clone());
             launch.stderr = Out::DevNull;
-            if self.foreground(launch, "context-diff")? != 0 {
+            if self.context_real_git(id, launch, "context-diff")? != 0 {
                 return Ok(false);
             }
             let Some(hash) = self.sha256_file_loud(&file, "context-diff")? else {
@@ -1590,7 +1590,7 @@ impl Take<'_> {
             );
             launch.stdout = Out::File(file.clone());
             launch.stderr = Out::DevNull;
-            if self.foreground(launch, "context-status")? != 0 {
+            if self.context_real_git(id, launch, "context-status")? != 0 {
                 return Ok(false);
             }
             let Some(hash) = self.sha256_file_loud(&file, "context-status")? else {
@@ -1599,6 +1599,6 @@ impl Take<'_> {
             self.set("hash", &hash);
             last = self.contexts_row(&contexts, sites::CONTEXTS_STATUS_ROW, b"status\t", &hash)?;
         }
-        Ok(last || !self.shell.matches_old())
+        Ok(last)
     }
 }

@@ -1,0 +1,11 @@
+{
+ "name": "b-no-124",
+ "group": "時間切れ",
+ "case": "道1",
+ "required": "124 の読み替え",
+ "about": "終了値 124 を時間切れと読まない",
+ "file": "native/crates/cli/src/commands/review_agent/execute.rs",
+ "function": "real_run",
+ "old": "let (code, reason, tail) = if status == 124 {",
+ "new": "let (code, reason, tail) = if status == 125 {"
+}

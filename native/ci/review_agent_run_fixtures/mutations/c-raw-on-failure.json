@@ -1,0 +1,11 @@
+{
+ "name": "c-raw-on-failure",
+ "group": "本実行",
+ "case": "-失敗",
+ "required": "失敗で生出力を stdout へ出す",
+ "about": "本実行の失敗で、生出力を stdout へ出す",
+ "file": "native/crates/cli/src/commands/review_agent/execute.rs",
+ "function": "real_run",
+ "old": "    block(shell, \"標準エラー\", &files.raw_err)?;\n",
+ "new": "    block(shell, \"標準エラー\", &files.raw_err)?;\n    output::cat(\n        shell,\n        &output::Cat {\n            path: &files.raw_out,\n            to: 1,\n            quiet: true,\n            line: sites::OUT_CAT_RAW.line,\n            notice: sites::OUT_CAT_RAW_NOTICE,\n            point: None,\n        },\n    )?;\n"
+}

@@ -111,7 +111,7 @@ def native_build_command(command):
     match = match or re.match(r"python3 -B native/ci/build\.py" r" (r4n-universal|r4n)(?: |$)", command)
     # R4L(#547)の比較も、別のジョブ(r4l・r4l-universal)で流す。
     match = match or re.match(r"python3 -B native/ci/build\.py" r" (r4l-universal|r4l)(?: |$)", command)
-    # R4X-4(#567)の比較も、別のジョブ(review-agent・review-agent-universal)で流す。
+    # R4X-4(#567)と R4X-5(#568)の比較も、別のジョブ(review-agent・review-agent-universal)で流す。
     match = match or re.match(r"python3 -B native/ci/build\.py" r" (review-agent-universal|review-agent)(?: |$)", command)
     # R4V(#590)の比較も、別のジョブ(r4v・r4v-universal)で流す。
     match = match or re.match(r"python3 -B native/ci/build\.py" r" (r4v-universal|r4v)(?: |$)", command)
@@ -320,9 +320,13 @@ R4N_TIMEOUTS = {"r4n": 110, "r4n-universal": 110}
 # 準備の分は推測で、CI の実測で見直す(docs/testing.md の R4L の節)。
 R4L_PREPARATION_MINUTES = {"r4l": 10, "r4l-universal": 5}
 R4L_TIMEOUTS = {"r4l": 60, "r4l-universal": 55}
-# R4X-4(#567)の比較のジョブの上限(分)。準備 2 分 + 比較 + 自己検査などの余り 6 分(build.py の review_agent_timeout)。比較 2 つの
-# 合計の実測は、Mac x86_64 の CI で 195 秒、基準の容器で 172 秒で、内側の上限(22 分・12 分)はその 3 倍より長い。
-R4X4_TIMEOUTS = {"review-agent": 30, "review-agent-universal": 20}
+# R4X-4(#567)と R4X-5(#568)の比較のジョブの上限(分)。準備 2 分 + 比較 + 自己検査などの余り 10 分(build.py の review_agent_timeout)。
+# 比較の内側の上限が、実測(字の扱いの突き合わせ・R4X-4・R4X-5 の比較の合計。秒)の 2 倍を下回らないように決め、5 分単位に切り上げた値。
+# - Linux の CI(run 52324089580): x86_64 は 79・428・1580 で 2087、arm64 は 81・218・1432 で 1731(字の扱いは約の値)。
+#   自己検査は arm64 で 72 + 336 + 2 = 410(x86_64 は未測定)。内側の上限は 73 分で、2087 秒の 2.1 倍。gawk の旧版の検査(2 件。基準の容器に gawk を足した所で約 10 秒)も、この中で流す。
+# - CI の Mac(1 本ずつ): x86_64 は 23・149・322 で 494(自己検査 157)、arm64 は 6・102・446 で 554(自己検査 39)。
+#   内側の上限は 23 分で、554 秒の 2.5 倍。
+R4X4_TIMEOUTS = {"review-agent": 85, "review-agent-universal": 35}
 
 # Intel Mac の比較の道具(#569)。ジョブ mac-tools が 1 回だけ用意し、同じ run の成果物として渡す。
 # 道具を使ってよいジョブ(build.py の操作と同じ名前)と、mac-tools のほかに待つジョブ。道具を使うジョブを足すときは、ここへ足す。
@@ -485,8 +489,8 @@ MAC_BUNDLES = {
     "mac-intel-6": ("macos-x86_64", ("s2e-universal", "r4g", "implement-agent")),
     "mac-intel-7": ("macos-x86_64", ("r4h", "r4h-universal", "r4a-rest-universal", "r4l-universal", "implement-guard-take")),
     "mac-intel-8": ("macos-x86_64", ("r4a-rest", "r4d1", "r4u", "r4e-universal", "r4d2b", "implement-guard-universal",
-                                     "implement-agent-universal", "implement-guard-take-universal", "r4k", "r4k-universal",
-                                     "review-agent", "review-agent-universal")),
+                                     "implement-agent-universal", "implement-guard-take-universal", "r4k", "r4k-universal")),
+    "mac-intel-9": ("macos-x86_64", ("review-agent", "review-agent-universal")),
     "mac-intel-tools-1": ("macos-x86_64", ("r4c", "r4d3b", "r4c-universal")),
     # R4M は Intel の比較 1 回が 24 分(1,440 秒)なので、2 つを同じジョブに入れず、ほかの操作とも混ぜない。
     "mac-intel-tools-2": ("macos-x86_64", ("r4m",)),
@@ -495,11 +499,12 @@ MAC_BUNDLES = {
                                     "implement-guard-compare")),
     "mac-apple-2": ("macos-arm64", ("r4n-universal", "r4a-rest", "r4q", "implement-guard", "implement-guard-take")),
     "mac-apple-3": ("macos-arm64", ("s2e", "verify-universal", "s2e-universal", "implement-agent-universal",
-                                    "implement-guard-compare-universal", "review-agent", "review-agent-universal")),
+                                    "implement-guard-compare-universal")),
     "mac-apple-4": ("macos-arm64", ("d2-universal", "r4g", "r4g-universal", "r4h", "r4h-universal", "r4d2b",
                                     "implement-guard-take-universal")),
     "mac-apple-5": ("macos-arm64", ("r4j", "r4l", "r4l-universal", "r4k", "r4k-universal", "r4e", "r4e-universal",
                                     "r4d1", "r4d3", "r4d2")),
+    "mac-apple-6": ("macos-arm64", ("review-agent", "review-agent-universal")),
     "mac-apple-tools-1": ("macos-arm64", ("r4c", "r4d3b", "r4c-universal")),
     "mac-apple-tools-2": ("macos-arm64", ("r4m", "r4m-universal")),
 }
@@ -875,7 +880,7 @@ def operation_timeouts():
     native_timeouts.update(R4N_TIMEOUTS)
     # R4L(#547)の比較も別のジョブ(r4l・r4l-universal)で流す。
     native_timeouts.update(R4L_TIMEOUTS)
-    # R4X-4(#567)の比較も別のジョブ(review-agent・review-agent-universal)で流す。
+    # R4X-4(#567)と R4X-5(#568)の比較も別のジョブ(review-agent・review-agent-universal)で流す。
     native_timeouts.update(R4X4_TIMEOUTS)
     # R4V(#590)の比較も別のジョブ(r4v・r4v-universal)で流す。
     native_timeouts.update(R4V_TIMEOUTS)

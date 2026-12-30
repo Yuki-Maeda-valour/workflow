@@ -241,10 +241,12 @@ fn hex(bytes: &[u8]) -> String {
 }
 
 /// `snapshot_digest` の失敗の種類(take の ERR の罠の文が変わる。S3I-B #475)。
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum DigestFail {
-    /// ファイルを読めない(旧版は `h="$(sha256_file "$f")"` の中のパイプの失敗)。
+    /// フォルダを読めない。
     Unreadable,
+    /// そのファイルを読めない(旧版は `h="$(sha256_file "$f")"` の中のパイプの失敗)。
+    File(Vec<u8>, ShaFail),
     /// 通常ファイルでない物がある(旧版は `exit 1`)。
     NotRegular,
 }
@@ -279,7 +281,8 @@ pub fn snapshot_digest_detail(dir: &[u8]) -> Result<String, DigestFail> {
         if paths::is_link(&full) || !paths::is_file(&full) {
             return Err(DigestFail::NotRegular);
         }
-        let digest = file_sha256(&full).ok_or(DigestFail::Unreadable)?;
+        let digest =
+            file_sha256_detail(&full).map_err(|fail| DigestFail::File(full.clone(), fail))?;
         listing.extend_from_slice(digest.as_bytes());
         listing.extend_from_slice(b"  ");
         listing.extend_from_slice(&name);

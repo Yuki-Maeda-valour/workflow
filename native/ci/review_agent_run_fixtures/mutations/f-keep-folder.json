@@ -1,0 +1,11 @@
+{
+ "name": "f-keep-folder",
+ "group": "完了条件",
+ "case": "3・4",
+ "required": "一時フォルダを残す",
+ "about": "後始末で、一時フォルダを消さない",
+ "file": "native/crates/cli/src/commands/implement_agent/shell.rs",
+ "function": "cleanup",
+ "old": "        let target = self.state_dir.clone();\n        // 起動時のフォルダへ",
+ "new": "        let target = self.state_dir.clone();\n        if !target.is_empty() {\n            return Ok(());\n        }\n        // 起動時のフォルダへ"
+}

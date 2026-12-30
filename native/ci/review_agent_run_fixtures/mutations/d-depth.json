@@ -1,0 +1,11 @@
+{
+ "name": "d-depth",
+ "group": "Python の道",
+ "case": "/99",
+ "required": "深さの上限を 1 段ずらす",
+ "about": "読める深さの上限を 1 段大きくする",
+ "file": "native/crates/cli/src/commands/review_agent/normalize/python.rs",
+ "function": "Search::try_text",
+ "old": "let ctx = self.ctx(TEXT_FRAME + depth);",
+ "new": "let ctx = self.ctx(TEXT_FRAME + depth - 1);"
+}

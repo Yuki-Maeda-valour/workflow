@@ -58,17 +58,17 @@ pub struct Running {
 // ---- 起動 ----
 
 /// 起動の仕方。
-struct Mode {
+pub(super) struct Mode {
     /// 旧版の行(`LINENO` と、失敗の文)。
-    line: u32,
-    leader: bool,
-    ignore_keys: bool,
+    pub(super) line: u32,
+    pub(super) leader: bool,
+    pub(super) ignore_keys: bool,
     /// 背景の子か(`SHLVL` が 1 小さく、7・8・9 番を閉じる)。
-    background: bool,
+    pub(super) background: bool,
     /// 失敗の文を出さない(`2>/dev/null`)。
-    quiet: bool,
+    pub(super) quiet: bool,
     /// 子に見える `LINENO`(`line` と違うのは、bash が環境を作り直さなかったとき)。
-    shown_line: u32,
+    pub(super) shown_line: u32,
 }
 
 /// `#!` の無いファイルの見分け(bash の `shell_execve` と `check_binary_file`)。
@@ -141,7 +141,7 @@ fn script_shell(shell: &Shell) -> Option<Vec<u8>> {
 
 /// 命令を起動する。`path` が無ければ `command not found`。起動の失敗の文は、旧版の子と同じ向き(今の fd 2)へ書く。
 /// 失敗しても子は在り、旧版と同じ終了値で終わる。
-fn start(
+pub(super) fn start(
     shell: &mut Shell,
     path: Option<&[u8]>,
     argv: &[Vec<u8>],
@@ -303,7 +303,7 @@ fn wait_background(shell: &mut Shell, pid: i32) -> Flow<Status> {
 }
 
 /// 前面の子を待つ(bash の `wait_for`)。罠のある信号は、子が終わってから効く。
-fn wait_foreground(shell: &mut Shell, pid: i32) -> Flow<Status> {
+pub(super) fn wait_foreground(shell: &mut Shell, pid: i32) -> Flow<Status> {
     loop {
         if let Some(signal) = shell.dies_now_signal(Wait::Foreground) {
             return Err(shell.die_by(signal));

@@ -392,6 +392,8 @@ pub enum Hooks {
 enum Failure {
     /// scanner の `StopIteration(idx)`。
     Stop(usize),
+    /// 文を作らない読み方(`Scanner::quiet`)の `JSONDecodeError`。値は誤りの位置。
+    Decode(usize),
     Error(PyException),
 }
 
@@ -407,6 +409,8 @@ struct Scanner<'a> {
     /// いまの再帰の深さ(`tstate->recursion_depth` 相当)。
     depth: usize,
     max_digits: usize,
+    /// `JSONDecodeError` の文を作らず、位置だけを返す。
+    quiet: bool,
 }
 
 fn is_json_space(c: u32) -> bool {
@@ -422,6 +426,9 @@ impl Scanner<'_> {
         // C から `JSONDecodeError` を作る呼出しも、再帰の深さを使う。
         if let Err(error) = json_error_calls(self.depth) {
             return Failure::Error(error);
+        }
+        if self.quiet {
+            return Failure::Decode(pos);
         }
         Failure::Error(json_decode_error(message, self.text, pos))
     }
@@ -658,6 +665,8 @@ impl Scanner<'_> {
 
     fn parse_object(&mut self, start: usize) -> Result<(PyValue, usize), Failure> {
         let mut idx = self.skip_space(start);
+        let mut dict = PyDict::new();
+        // フックに渡す組。フックが無ければ、読んだ順に辞書へ入れる(文字列のキーは、入れるときに失敗しない)。
         let mut pairs: Vec<(CodepointString, PyValue)> = Vec::new();
         if self.at(idx) != Some(0x7d) {
             loop {
@@ -673,7 +682,10 @@ impl Scanner<'_> {
                 }
                 idx = self.skip_space(idx + 1);
                 let (value, next) = self.scan_once(idx)?;
-                pairs.push((key, value));
+                match self.hooks {
+                    Hooks::None => dict.insert(PyValue::Str(key), value)?,
+                    Hooks::Pairs { .. } | Hooks::Strict { .. } => pairs.push((key, value)),
+                }
                 idx = self.skip_space(next);
                 if self.at(idx) == Some(0x7d) {
                     break;
@@ -685,13 +697,8 @@ impl Scanner<'_> {
             }
         }
         let next = idx + 1;
-        let mut dict = PyDict::new();
         match self.hooks {
-            Hooks::None => {
-                for (key, value) in pairs {
-                    dict.insert(PyValue::Str(key), value)?;
-                }
-            }
+            Hooks::None => {}
             Hooks::Pairs { duplicate } => {
                 // `object_pairs_hook(pairs)` の呼出し(Python のフレーム 1 つ)と、重複のときの例外の型の呼出し。
                 enter_call(self.depth + 1, Call::Frame)?;
@@ -757,6 +764,7 @@ fn decode_text(
         hooks,
         depth: frame + 3,
         max_digits,
+        quiet: false,
     };
     let start = scanner.skip_space(0);
     let (value, end) = match scanner.scan_once(start) {
@@ -766,6 +774,7 @@ fn decode_text(
             json_error_calls(frame + 2)?;
             return Err(json_decode_error("Expecting value", text, at));
         }
+        Err(Failure::Decode(_)) => unreachable!("quiet は raw_decode だけ"),
         Err(Failure::Error(error)) => return Err(error),
     };
     let end = scanner.skip_space(end);
@@ -774,6 +783,44 @@ fn decode_text(
         return Err(json_decode_error("Extra data", text, end));
     }
     Ok(value)
+}
+
+/// `raw_decode` の誤り。
+pub enum RawError {
+    /// `JSONDecodeError`。文は作らず、誤りの位置(文の `(char N)` の N)だけを持つ。
+    /// 呼ぶ側は `{` ごとに読んで捨てるので、そのたびにメモリを取って返すと、入力が大きいときに遅くなる。
+    Decode(usize),
+    /// ほかの例外。
+    Raised(PyException),
+}
+
+impl From<PyException> for RawError {
+    fn from(error: PyException) -> Self {
+        RawError::Raised(error)
+    }
+}
+
+/// `JSONDecoder().raw_decode(text)`(値と、読み終えた位置)。`ctx.depth` は `raw_decode` を呼ぶフレームの深さ。
+pub fn raw_decode(text: &[u32], ctx: PyCtx) -> Result<(PyValue, usize), RawError> {
+    let frame = ctx.depth + 1;
+    enter_call(frame, Call::Frame)?;
+    enter_call(frame + 1, Call::Native)?;
+    let mut scanner = Scanner {
+        text,
+        hooks: Hooks::None,
+        depth: frame + 1,
+        max_digits: ctx.max_str_digits,
+        quiet: true,
+    };
+    match scanner.scan_once(0) {
+        Ok(found) => Ok(found),
+        Err(Failure::Stop(at)) => {
+            json_error_calls(frame)?;
+            Err(RawError::Decode(at))
+        }
+        Err(Failure::Decode(at)) => Err(RawError::Decode(at)),
+        Err(Failure::Error(error)) => Err(RawError::Raised(error)),
+    }
 }
 
 /// `JSONDecodeError(...)` を作る呼出し。`depth` は呼ぶ側の再帰の深さ。

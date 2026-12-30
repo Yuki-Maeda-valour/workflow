@@ -210,6 +210,8 @@ pub const CLEANUP_RM: Site = site(
     "if [ -n \"$STATE_DIR\" ]; then rm -rf \"$STATE_DIR\"; fi",
     true,
 );
+/// `CLEANUP_RM` の `rm` の字面(ジョブの知らせの行の最後)。
+pub const CLEANUP_RM_TEXT: &[u8] = b"rm -rf \"$STATE_DIR\"";
 pub const MODEL_PROBE: Site = site(
     "model-probe",
     260,
@@ -649,6 +651,11 @@ pub const BLOCK_CAT_NOTICE: Notice = notice(BLOCK_FUNCTION, b"cat \"$2\" 2> /dev
 const QUIET_RAW: &[u8] = b"cat \"$RAW_OUT\" 1>&9 2> /dev/null";
 pub const ON_ERR_CAT_NOTICE: Notice = notice(ON_ERR_FUNCTION, QUIET_RAW);
 pub const ON_SIGNAL_CAT_NOTICE: Notice = notice(ON_SIGNAL_FUNCTION, QUIET_RAW);
+/// 途中までの生出力を stdout にも出す `cat`(想定外の失敗・中止)。stdout へ出さないスクリプトでは `None`。
+pub const HALTED_CATS: Option<[(Site, Notice); 2]> = Some([
+    (ON_ERR_CAT, ON_ERR_CAT_NOTICE),
+    (ON_SIGNAL_CAT, ON_SIGNAL_CAT_NOTICE),
+]);
 pub const PROBE_FAIL_CAT_NOTICE: Notice =
     notice(PROBE_FAIL_FUNCTION, b"cat \"$PROBE_OUT\" 2> /dev/null");
 pub const OUT_CAT_TIMEOUT_NOTICE: Notice = notice(OUT_CAT_TIMEOUT_END, b"cat \"$RAW_OUT\"");

@@ -31,6 +31,8 @@ class PublishGuardTest(unittest.TestCase):
         self.real_git = shutil.which("git")
         assert self.real_git
         self.git("init", "-q", "--bare", str(self.remote), cwd=self.root)
+        # push の受け側には -c の指定が届かない。受け側の裏の手入れは、受け側の設定で止める(#600)。
+        self.git("config", "receive.autogc", "false", cwd=self.remote)
         self.git("init", "-q", str(self.wt), cwd=self.root)
         self.git("config", "user.name", "test", cwd=self.wt)
         self.git("config", "user.email", "test@example.invalid", cwd=self.wt)

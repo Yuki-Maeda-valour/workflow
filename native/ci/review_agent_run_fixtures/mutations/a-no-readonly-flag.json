@@ -1,0 +1,11 @@
+{
+ "name": "a-no-readonly-flag",
+ "group": "引数",
+ "case": "ふつう",
+ "required": "読み取り専用のフラグを落とす",
+ "about": "起動の並びから、読み取り専用のフラグを落とす",
+ "file": "native/crates/cli/src/commands/review_agent/execute.rs",
+ "function": "turn",
+ "old": "    shell.world.extra.set(\"rc\", b\"0\");\n    let origin",
+ "new": "    let argv: Vec<Vec<u8>> = argv\n        .into_iter()\n        .filter(|word| !context.ro_tokens.contains(word))\n        .collect();\n    shell.world.extra.set(\"rc\", b\"0\");\n    let origin"
+}

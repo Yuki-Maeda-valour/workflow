@@ -1,0 +1,11 @@
+{
+ "name": "h-writer-held",
+ "group": "本体の SIGKILL",
+ "case": "標準入力の書き手",
+ "required": null,
+ "about": "本体が死んだ後も、標準入力の読み口を持ち続ける",
+ "file": "native/crates/platform/src/runner_process.rs",
+ "function": "start_nap",
+ "old": "        unsafe { libc::close(0) };\n",
+ "new": ""
+}

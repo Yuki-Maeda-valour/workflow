@@ -603,6 +603,9 @@ CALL_SITES = {
     'native/ci/check_implement_agent.py': (2, 1),
     'native/ci/check_implement_agent_run.py': (0, 0),   # R4X-3(#566)。残った子は番号ごとに止める
     'native/ci/test_implement_agent_run.py': (0, 0),
+    # R4X-5(#568)。止めるための送信は、R4X-1・R4X-3 の比較器の物を使う。1 か所は、ptrace で子を止めている間に送る、比べる信号
+    'native/ci/check_review_agent_run.py': (1, 0),
+    'native/ci/test_review_agent_run.py': (0, 0),
     # S2E(#540)。止めるための送信を、それぞれの stop_group の 1 か所にまとめた
     'native/ci/s2e_commands.py': (1, 1),
     'native/ci/check_s2e.py': (1, 1),
@@ -701,7 +704,7 @@ class KillpgCallSitesTest(unittest.TestCase):
         # R4N(#546)の 1 か所(reap= 1)を足して 32 か所(うち 22)。
         # R4X-3(#566)の、比べる信号を送る 1 か所(reap= なし)を足して 33 か所(うち 22)。
         # S2E(#540)の 2 か所(reap= 2)を足して 35 か所(うち 24)。
-        self.assertEqual((35, 24), tuple(map(sum, zip(*CALL_SITES.values()))))
+        self.assertEqual((36, 24), tuple(map(sum, zip(*CALL_SITES.values()))))
         for name, expected in CALL_SITES.items():
             with self.subTest(file=name):
                 found = signal_group_calls((ROOT / name).read_text(encoding='utf-8'))

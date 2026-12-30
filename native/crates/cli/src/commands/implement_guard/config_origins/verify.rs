@@ -333,7 +333,7 @@ impl Take<'_> {
         }
         for path in self.config.ctx.root_paths.clone() {
             self.set("p", &path);
-            if !self.config.enqueue_candidate(&path) {
+            if !self.enqueue_candidate(&path) {
                 return Ok(false);
             }
         }

@@ -1,21 +1,24 @@
 #!/usr/bin/env python3
-"""R4X-4: Rust のソースへ変異(わざと入れる不具合)を 1 つずつ当てたコピーをビルドし、比較器がその群で不合格になることを
+"""R4X-4・R4X-5: Rust のソースへ変異(わざと入れる不具合)を 1 つずつ当てたコピーをビルドし、比較器がその群で不合格になることを
 確かめる。CI では流さない。基準の容器で流し、結果を Issue に記録する。
 
 変異は native/ci/review_agent_fixtures/mutations/<記号>-<名前>.json。欄は次のとおり。
 - group: 不一致が出るはずの比較の群。required: 設計が「必ず入れる」とした変異の字面(足した変異は null)
 - file・function・about: 変えるファイル・関数と、変え方
 - old・new: ファイルの字面 `old`(ちょうど 1 か所)を `new` に置き換える。まだ書いていない変異は null
+- case(--set run だけ): 狙ったケースの名前の一部(待つケースの多い群を短く流すため。null は群の全部)
 null が 1 つでも残っている間は、比較を流す前に「未完成」として不合格にする(--only で選んだ変異だけなら、その分だけを見る)。
 比較器の群ごとに 1 つ以上ある。各変異で「当てたことを確かめる(字面が 1 か所にあり、ビルドが通る)」「狙った群の比較が
 不一致を出す」を見る(時間切れと比較器の例外だけの不一致は数えない)。落ちなければ、その変異は生き残った(不合格)。
 
 使い方(リポジトリ直下。基準の容器・Python 3.10 系・root 以外・cargo 1.99.1):
   python3 -B native/ci/review_agent_mutations.py --fixture <今回ビルドした review_agent_contract の絶対パス>
-  [--only <記号か名前の頭>] | --list(流さずに、変異と、差分の有無の一覧を出す)
+  [--set run] [--only <記号か名前の頭>] | --list(流さずに、変異と、差分の有無の一覧を出す)
+--set run は、R4X-5 の比較器(check_review_agent_run.py)と native/ci/review_agent_run_fixtures/mutations/ を使う。
 --fixture の実行物で、狙った群が全部合格することを先に確かめる(変異の前の比較器と Rust が正しいこと)。
 """
 import argparse
+import dataclasses
 import json
 import os
 from pathlib import Path
@@ -42,26 +45,59 @@ EXPECTED = 42
 FIELDS = {'name', 'group', 'required', 'about', 'file', 'function', 'old', 'new'}
 PREFIX = 'R4X-4 変異'
 
+RUN_MUTATIONS = Path(__file__).with_name('review_agent_run_fixtures') / 'mutations'
+RUN_CHECKER = ROOT / 'native/ci/check_review_agent_run.py'
+RUN_GROUPS = ('引き継ぎ', '引き継ぎ(道 2)', '引数', 'ヘルプ照合', 'プローブ', '本実行', '時間切れ', '走行中の信号', '本体の SIGKILL', '起動', 'LINENO と変数', '走行中の差し替え',
+              '同じファイル', '大きい入力', 'Python の道', 'Python の道(乱数)', '動かない python3', 'jq の道', '偽の jq', 'どちらも無い', '正規化の途中',
+              '正規化で作るファイル', '書き込みの故障', '地域設定', '知らせの行', '計算の時間', '完了条件')
+# #568 の設計が「必ず入れる」とした変異(Task 2.3)。
+RUN_REQUIRED = ('読み取り専用のフラグを落とす', '判定と違う並びを起動する', '本文を 2 回入れる', '`--` を挟まない', 'TERM を送らない', 'KILL を送らない', '5 秒を待たない', '124 の読み替え',
+                '137 の読み替え', 'ヘルプの 2 回目を見ない', '空のプローブを通す', '本実行の失敗を正規化へ進める', '失敗で生出力を stdout へ出す', '見つからないときに「指摘 0 件」を返す',
+                'verdict の読み替えを逆にする', '封筒を見ない', 'フェンスを見ない', '深さの上限を 1 段ずらす', 'サロゲートを置き換える', '元の verdict の行を落とす',
+                'python3 が無いのに Python の道へ進む', 'jq の失敗を無視する', '`normalized:false` を出さない', 'どちらも無い道の終了値を変える', '形の確かめを外す',
+                '封筒の再挑戦をしない', 'awk の 1 段目を崩す', 'awk の 2 段目を崩す', '元の verdict の行に `upper()` を使う', '中止の後に次の `jq` を起動する',
+                '一時フォルダを残す', '中止の行を落とす', '普通のファイルかの確かめを外す', 'リンクの数を見ない', 'リンクをたどって開く', '待つ指定で開く', 'パスの先が同じファイルかを見ない',
+                '一時フォルダが同じ物かを見ない', '開くと同時に空にする', '握ったフォルダでなくパスで開く')
+RUN_EXPECTED = 56
+RUN_PREFIX = 'R4X-5 変異'
 
-def load(folder=MUTATIONS):
+
+@dataclasses.dataclass(frozen=True)
+class Set:
+    folder: Path
+    checker: Path
+    groups: tuple
+    required: tuple
+    expected: int
+    fields: frozenset
+    prefix: str
+
+
+SETS = {'args': Set(MUTATIONS, CHECKER, GROUPS, REQUIRED, EXPECTED, frozenset(FIELDS), PREFIX),
+        'run': Set(RUN_MUTATIONS, RUN_CHECKER, RUN_GROUPS, RUN_REQUIRED, RUN_EXPECTED, frozenset(FIELDS | {'case'}), RUN_PREFIX)}
+
+
+def load(folder=None, chosen='args'):
+    kind = SETS[chosen]
+    folder = folder or kind.folder
     items = []
     for path in sorted(folder.glob('*.json')):
         data = json.loads(path.read_text(encoding='utf-8'))
-        if set(data) != FIELDS:
-            raise SystemExit(f'{path.name}: 欄が決まりと違う: {sorted(set(data) ^ FIELDS)}')
+        if set(data) != kind.fields:
+            raise SystemExit(f'{path.name}: 欄が決まりと違う: {sorted(set(data) ^ kind.fields)}')
         if path.stem != data['name']:
             raise SystemExit(f'{path.name}: 名前がファイル名と違う')
-        if data['group'] not in GROUPS:
+        if data['group'] not in kind.groups:
             raise SystemExit(f'{path.name}: 群が比較器の群でない: {data["group"]}')
         if (data['old'] is None) != (data['new'] is None) or data['old'] is not None and data['old'] in ('', data['new']):
             raise SystemExit(f'{path.name}: old と new は、両方を書くか、両方を null にする(同じ字面にはしない)')
         items.append(data)
-    if len(items) != EXPECTED:
-        raise SystemExit(f'変異の数が {EXPECTED} でない: {len(items)}')
+    if len(items) != kind.expected:
+        raise SystemExit(f'変異の数が {kind.expected} でない: {len(items)}')
     required = sorted(item['required'] for item in items if item['required'])
-    if required != sorted(REQUIRED):
-        raise SystemExit(f'必ず入れる変異の一覧が違う: {sorted(set(required) ^ set(REQUIRED))}')
-    missing = set(GROUPS) - {item['group'] for item in items}
+    if required != sorted(kind.required):
+        raise SystemExit(f'必ず入れる変異の一覧が違う: {sorted(set(required) ^ set(kind.required))}')
+    missing = set(kind.groups) - {item['group'] for item in items}
     if missing:
         raise SystemExit(f'変異の無い群がある: {sorted(missing)}')
     return items
@@ -72,9 +108,10 @@ def unwritten(items):
     return [item['name'] for item in items if item['old'] is None]
 
 
-def comparator(fixture, group):
-    """比較器をその群だけで流し、(比べた件数, 不一致の件数, 結果の違いが在る件数, 出力の末尾)。"""
-    done = subprocess.run([sys.executable, '-B', str(CHECKER), '--fixture', str(fixture), f'--groups={group}'],
+def comparator(fixture, group, case=None, checker=CHECKER):
+    """比較器をその群(と、名前に case を含むケース)だけで流し、(比べた件数, 不一致の件数, 結果の違いが在る件数, 出力の末尾)。"""
+    done = subprocess.run([sys.executable, '-B', str(checker), '--fixture', str(fixture), f'--groups={group}',
+                           *([f'--case={case}'] if case else [])],
                           capture_output=True, timeout=3600)
     text = done.stdout.decode(errors='replace') + done.stderr.decode(errors='replace')
     match = re.search(r'部分実行\(合格に数えない\): (\d+) 件・不一致 (\d+) 件', text)
@@ -120,10 +157,13 @@ def build(copy, target):
 def main(argv=None):
     parser = argparse.ArgumentParser()
     parser.add_argument('--fixture')
+    parser.add_argument('--set', choices=tuple(SETS), default='args')
     parser.add_argument('--only')
     parser.add_argument('--list', action='store_true')
     args = parser.parse_args(argv)
-    items = [item for item in load() if not args.only or item['name'].startswith(args.only)]
+    kind = SETS[args.set]
+    prefix = kind.prefix
+    items = [item for item in load(chosen=args.set) if not args.only or item['name'].startswith(args.only)]
     if not items:
         raise SystemExit(f'--only に当たる変異が無い: {args.only}')
     if args.list:
@@ -132,7 +172,7 @@ def main(argv=None):
         return 0
     empty = unwritten(items)
     if empty:
-        print(f'{PREFIX}: 不合格: 未完成(当てる差分が無い): {len(empty)} 件 {empty}')
+        print(f'{prefix}: 不合格: 未完成(当てる差分が無い): {len(empty)} 件 {empty}')
         return 1
     if sys.version_info[:2] != (3, 10) or os.geteuid() == 0:
         raise SystemExit('Python 3.10 系・root 以外で流してください')
@@ -140,14 +180,15 @@ def main(argv=None):
     if not fixture.is_absolute() or not fixture.is_file() or not os.access(fixture, os.X_OK):
         raise SystemExit('--fixture は今回ビルドした review_agent_contract の絶対パスで指定してください')
     problems = []
-    for group in sorted({item['group'] for item in items}):
-        count, mismatches, _, tail = comparator(fixture, group)
-        print(f'{PREFIX}: 変異の前の {group}: {count} 件・不一致 {mismatches} 件', flush=True)
+    for group, case in sorted({(item['group'], item.get('case') or '') for item in items}):
+        count, mismatches, _, tail = comparator(fixture, group, case, kind.checker)
+        group = f'{group}/{case}' if case else group
+        print(f'{prefix}: 変異の前の {group}: {count} 件・不一致 {mismatches} 件', flush=True)
         if count == 0 or mismatches:
             problems.append(f'変異の前の比較器が {group} で合格しない(件数 {count}・不一致 {mismatches}): {tail}')
     if problems:
         for problem in problems:
-            print(f'{PREFIX}: 不合格: {problem}', file=sys.stderr)
+            print(f'{prefix}: 不合格: {problem}', file=sys.stderr)
         return 1
     base = Path(tempfile.mkdtemp(prefix='r4x4-mutation-', dir=os.environ.get('R4X4_WORK')))
     try:
@@ -162,10 +203,10 @@ def main(argv=None):
             path.write_text(original.replace(item['old'], item['new']), encoding='utf-8')
             try:
                 mutant = build(copy, target)
-                count, mismatches, real, _ = comparator(mutant, item['group'])
+                count, mismatches, real, _ = comparator(mutant, item['group'], item.get('case'), kind.checker)
             finally:
                 path.write_text(original, encoding='utf-8')
-            print(f'{PREFIX} {item["name"]}: {item["group"]} の {count} 件のうち不一致 {mismatches} 件・うち結果の違い {real} 件({item["about"]})',
+            print(f'{prefix} {item["name"]}: {item["group"]} の {count} 件のうち不一致 {mismatches} 件・うち結果の違い {real} 件({item["about"]})',
                   flush=True)
             problem = survived(item['name'], mismatches, real)
             if problem:
@@ -173,11 +214,11 @@ def main(argv=None):
     finally:
         shutil.rmtree(base, ignore_errors=True)
     for problem in problems:
-        print(f'{PREFIX}: 不合格: {problem}', file=sys.stderr)
+        print(f'{prefix}: 不合格: {problem}', file=sys.stderr)
     if problems:
-        print(f'{PREFIX}: 不合格: {len(problems)} 件')
+        print(f'{prefix}: 不合格: {len(problems)} 件')
         return 1
-    print(f'{PREFIX}: 合格: {len(items)} 件の変異の全部で比較器が不合格になった')
+    print(f'{prefix}: 合格: {len(items)} 件の変異の全部で比較器が不合格になった')
     return 0
 
 

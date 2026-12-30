@@ -1,0 +1,11 @@
+{
+ "name": "h-broken-python",
+ "group": "動かない python3",
+ "case": "指摘なし",
+ "required": null,
+ "about": "指摘を返して終わるときの終了値を変える",
+ "file": "native/crates/cli/src/commands/review_agent/normalize/mod.rs",
+ "function": "finish",
+ "old": "    shell.after(sites::OUT_CAT, status == 0, status)?;\n    Err(shell.exit(0))",
+ "new": "    shell.after(sites::OUT_CAT, status == 0, status)?;\n    Err(shell.exit(8))"
+}

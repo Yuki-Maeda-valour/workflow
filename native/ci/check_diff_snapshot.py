@@ -149,7 +149,7 @@ class Fixture:
         argv = ['git', '--no-pager', '--no-replace-objects', '-c', 'core.fsmonitor=',
                 '-c', 'core.hooksPath=/dev/null', '-c', 'commit.gpgSign=false',
                 '-c', 'user.name=S3D fixture', '-c', 'user.email=s3d@example.invalid',
-                '-c', 'init.defaultBranch=main', '-C', str(self.repo), *args]
+                '-c', 'init.defaultBranch=main', *fixed_extra.QUIET, '-C', str(self.repo), *args]
         done = subprocess.run(argv, input=data, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                               env=self.env, check=False)
         if done.returncode:

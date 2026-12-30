@@ -439,7 +439,7 @@ class ComparisonTest(unittest.TestCase):
 
     def test_existing_legacy_and_tests_are_unchanged(self):
         import hashlib
-        for relative,expected in [("plugins/dev-workflow/skills/ship-task/scripts/loop-state.py",CHECK.LEGACY_SHA256),("scripts/test_loop_state.py","6401da9382a2da2d0ea5ed5d4356e7488aec9d6cc018d838751f5ffcbf565e92"),("scripts/check_loop_state_mutations.py","7aaf7a70e21facf8838b5b2a91e1f9496793a5b2f59c5aabbbb553d4a5ff033c")]:
+        for relative,expected in [("plugins/dev-workflow/skills/ship-task/scripts/loop-state.py",CHECK.LEGACY_SHA256),("scripts/test_loop_state.py","de55c91b9b43805a5e0200311bb9b4581f958bc56d28fae5cdbd4c41afc52992"),("scripts/check_loop_state_mutations.py","7aaf7a70e21facf8838b5b2a91e1f9496793a5b2f59c5aabbbb553d4a5ff033c")]:
             self.assertEqual(hashlib.sha256((CHECK.ROOT/relative).read_bytes()).hexdigest(),expected,relative)
 
     def test_legacy_runs_with_comparator_python_and_fixed_name(self):

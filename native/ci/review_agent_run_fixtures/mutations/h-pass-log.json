@@ -1,0 +1,11 @@
+{
+ "name": "h-pass-log",
+ "group": "起動",
+ "case": "fd",
+ "required": null,
+ "about": "ランナーへ fd 7(ログ)を渡す",
+ "file": "native/crates/cli/src/commands/implement_agent/runner.rs",
+ "function": "start",
+ "old": "close_saved: mode.background,",
+ "new": "close_saved: false,"
+}

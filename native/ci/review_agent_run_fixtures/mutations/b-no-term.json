@@ -1,0 +1,11 @@
+{
+ "name": "b-no-term",
+ "group": "時間切れ",
+ "case": "道2",
+ "required": "TERM を送らない",
+ "about": "時間切れで、ランナーのグループへ TERM を送らない",
+ "file": "native/crates/cli/src/commands/implement_agent/runner.rs",
+ "function": "kill_tree",
+ "old": "    process::send(-pid, os::SIGTERM);\n",
+ "new": ""
+}

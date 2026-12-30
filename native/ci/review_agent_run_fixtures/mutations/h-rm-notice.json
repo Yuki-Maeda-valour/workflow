@@ -1,0 +1,11 @@
+{
+ "name": "h-rm-notice",
+ "group": "知らせの行",
+ "case": "後始末-rm",
+ "required": null,
+ "about": "後始末の rm が死んだときの知らせの行を書かない",
+ "file": "native/crates/cli/src/commands/implement_agent/shell.rs",
+ "function": "rm_notice",
+ "old": "if !self.silent && !int {",
+ "new": "if !self.silent && !int && status.pid == 0 {"
+}

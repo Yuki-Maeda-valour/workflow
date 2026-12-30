@@ -1,0 +1,11 @@
+{
+ "name": "h-cut-word",
+ "group": "大きい入力",
+ "case": "区切り",
+ "required": null,
+ "about": "ヘルプの読み取りの区切りをまたぐ語を見落とす",
+ "file": "native/crates/cli/src/commands/implement_agent/common_run.rs",
+ "function": "grep",
+ "old": "            self.kept.drain(..end - 1);\n            self.skip = 1;",
+ "new": "            self.kept.clear();\n            self.skip = 0;"
+}

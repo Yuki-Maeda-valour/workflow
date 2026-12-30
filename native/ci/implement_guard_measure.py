@@ -1563,6 +1563,10 @@ COMPARE_FAULTS = (
 )
 # 下のリポジトリのある配置だけで起こせる失敗(同じ形)
 COMPARE_CONTEXT_FAULTS = (
+    # config-check が sha256 の対象を開けない形。直前の確かめから git の起動が無いので、比較器の偽の git では作れない。
+    # 同じファイルを前にも開き、そこでは文を捨てる。loud-open は、文が出る最初の回の open だけを失敗させる
+    ('.gitmodules を sha256 のために開けない', 'config-check', 'same', ('preload', 'loud-open:/.gitmodules', 'bash'),
+     'fail:sha256-open:module-file', 13),
     ('下のリポジトリの index の sha256sum が失敗する', 'compare', 'same', ('nth', 'sha256:context-stage'), 'fail:sha256:context-stage', 5),
     ('下のリポジトリの git の env が失敗する', 'compare', 'same', ('nth', 'git:context-diff'), 'fail:git:context-diff', 1),
     ('下のリポジトリの差分の sha256sum が失敗する', 'compare', 'same', ('nth', 'sha256:context-diff'), 'fail:sha256:context-diff', 5),
@@ -2006,6 +2010,22 @@ def measure_compare_signals(root, binary, jobs):
             'max_repeat': MAX_REPEAT, 'signals': records}, problems
 
 
+def loud_open(held, place, sub, how, errno_value):
+    """旧版が、失敗の文(行 386)を出す最初の回の open だけを失敗させる環境。"""
+    source, library, count = place / 'nth.c', place / 'nth.so', place / 'nth.count'
+    source.write_text(NTH_OPEN_C)
+    subprocess.run([base.compiler(), '-shared', '-fPIC', '-O1', '-o', str(library), str(source), '-ldl'], check=True)
+    for nth in range(1, 30):
+        env = {'LD_PRELOAD': str(library), 'S3IB_NTH_PATH': how[1].partition(':')[2], 'S3IB_NTH': str(nth), 'S3IB_NTH_COMM': how[2],
+               'S3IB_NTH_MODE': 'read', 'S3IB_NTH_FILE': str(count), 'S3IB_NTH_ERRNO': str(errno_value)}
+        count.unlink(missing_ok=True)
+        got = held.outcome(*held.old(sub, env))
+        count.unlink(missing_ok=True)
+        if ' line 386: ' in got['stderr']:
+            return env
+    raise AssertionError(f'{sub}: 行 386 の文を出す open が無い')
+
+
 def measure_compare_faults(root, binary):
     take = take_module()
     library = build_preload(root)
@@ -2016,7 +2036,9 @@ def measure_compare_faults(root, binary):
         place = fresh(Path(root) / 'fault')
         held = Held(place, build, scene)
         env = {}
-        if how[0] == 'preload':
+        if how[1].startswith('loud-open:'):
+            env = loud_open(held, place, sub, how, errno_value)
+        elif how[0] == 'preload':
             env = {'LD_PRELOAD': str(library), 'S3IA_FAIL': f'{how[1]}:{errno_value}', 'S3IA_FAIL_COMM': how[2]}
         else:
             wanted, _, number = how[1].partition('#')

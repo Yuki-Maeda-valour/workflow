@@ -1,0 +1,11 @@
+{
+ "name": "h-same-log",
+ "group": "同じファイル",
+ "case": null,
+ "required": null,
+ "about": "生出力がログと同じファイルのときの止まり方をしない",
+ "file": "native/crates/platform/src/runner_process.rs",
+ "function": "start_copy",
+ "old": "if copies_onto_itself(BorrowedFd::borrow_raw(from), BorrowedFd::borrow_raw(to)) {",
+ "new": "if false && copies_onto_itself(BorrowedFd::borrow_raw(from), BorrowedFd::borrow_raw(to)) {"
+}

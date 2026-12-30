@@ -278,9 +278,7 @@ impl Take<'_> {
         if !paths::exists(file) && !paths::is_link(file) {
             digest = "(無し)".as_bytes().to_vec();
         } else if paths::is_file(file) && paths::readable(file) {
-            let reserved = self.config.budget.reserve_read(file);
-            self.sync_budget();
-            self.shell.tool_point("stat-target-size")?;
+            let reserved = self.reserve_config_read(file)?;
             if reserved
                 && let Some(h) = self.sha256_file_loud(file, "config-digest")?
                 && !h.is_empty()
@@ -710,8 +708,6 @@ impl Take<'_> {
         let excl = path_field(&self.g.excl);
         let refs_data = match super::meta::read_data(&refs, None) {
             Data::Open(errno) => Err(errno),
-            // `take` は、途中で読めないときも開けないときと同じに止まる(#580 で旧版にそろえる)。
-            Data::Read(_, Some(errno)) if !self.shell.matches_old() => Err(errno),
             Data::Read(data, failure) => Ok((data, failure)),
         };
         let opened = self.with_stdout(
@@ -781,12 +777,8 @@ impl Take<'_> {
                         take.set("line", b"");
                     }
                     Err(errno) => {
-                        let line = if take.shell.matches_old() {
-                            sites::LOOP_META_REFS.open
-                        } else {
-                            sites::META_REF.line
-                        };
-                        take.shell.redirect_error(line, &refs, *errno);
+                        take.shell
+                            .redirect_error(sites::LOOP_META_REFS.open, &refs, *errno);
                         last = false;
                     }
                 }

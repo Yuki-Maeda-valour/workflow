@@ -98,6 +98,7 @@ WEIGHTS = {
     "test_adopt_candidate.py": 2,
     "test_loop_supervisor.py": 2,
     "test_secret_profiles.py": 2,
+    "test_support_git.py": 2,
     "test_task_directory.py": 2,
     "test_task_store.py": 2,
     "test_diagnostic_contract.py": 1,
