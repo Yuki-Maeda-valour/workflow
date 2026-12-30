@@ -1,87 +1,35 @@
 {
   "name": "Native",
-  "run-name": "S3D #593 の Mac の先の確かめ ${{ inputs.target }}",
+  "run-name": "S3D の launch-cwd を Linux 2 機種で確かめる(確かめ専用)",
   "on": {
-    "workflow_dispatch": {
-      "inputs": {
-        "target": {
-          "required": true,
-          "type": "choice",
-          "options": [
-            "intel-measure",
-            "intel-s3d",
-            "intel-thin",
-            "intel-universal",
-            "intel-all",
-            "arm-measure",
-            "arm-s3d",
-            "arm-thin",
-            "arm-universal",
-            "arm-all"
-          ]
-        }
-      }
-    }
+    "workflow_dispatch": {}
   },
   "concurrency": {
-    "group": "s3d-593-mac-probe-${{ inputs.target }}",
+    "group": "r4m-s3d-linux-probe",
     "cancel-in-progress": false
   },
   "permissions": {
     "contents": "read"
   },
   "jobs": {
-    "p-intel-measure": {
-      "if": "${{ inputs.target == 'intel-measure' }}",
-      "runs-on": "macos-15-intel",
-      "timeout-minutes": 240,
-      "steps": [
-        {
-          "name": "ソース SHA を取得",
-          "uses": "actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
-          "with": {
-            "ref": "${{ github.sha }}",
-            "persist-credentials": false
-          }
-        },
-        {
-          "name": "比較用の Python 3.10.11 を用意",
-          "uses": "actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0",
-          "with": {
-            "python-version": "3.10.11"
-          }
-        },
-        {
-          "name": "Rust と比較用の依存を用意",
-          "run": "python3 -B native/ci/build.py prepare --platform 'macos-x86_64'"
-        },
-        {
-          "name": "比較の道具を用意",
-          "run": "python3 -B native/ci/build.py mac-tools --platform macos-x86_64"
-        },
-        {
-          "name": "検査入口をビルド(この機種だけ・署名なし)",
-          "run": "cd native && CARGO_TARGET_DIR=\"$RUNNER_TEMP/target\" cargo build --release --locked -p dev-workflow-cli --example review_guard_contract --example diff_snapshot_contract"
-        },
-        {
-          "name": "道具の PATH",
-          "if": "${{ !cancelled() }}",
-          "run": "python3 -B -c \"import sys; sys.path.insert(0,'native/ci'); import build, s3d_ci; print('PATH='+s3d_ci.environment(build.workspace())['PATH'])\" >> \"$GITHUB_ENV\""
-        },
-        {
-          "name": "流す measure",
-          "if": "${{ !cancelled() }}",
-          "env": {
-            "PART": "measure"
-          },
-          "run": "set +e -u\nd=\"$RUNNER_TEMP/target/release/examples\"; shasum -a 256 \"$d\"/*_contract\nfor t in git grep bash mkdir python3; do echo \"道具 $t: $(command -v $t)\"; done; bash --version | head -1; id -u\nif [ \"$PART\" = measure ]; then\n  python3 -u -B .github/measure.py \"$d/diff_snapshot_contract\" > \"$RUNNER_TEMP/m.txt\" 2>&1; echo \"測定の終了 $?\"; cat \"$RUNNER_TEMP/m.txt\"\n  for g in launch-cwd output-faults; do echo \"== S3D $g\"; DEV_WORKFLOW_TEST_DIFF_SNAPSHOT_BINARY=\"$d/diff_snapshot_contract\" python3 -u -B native/ci/check_diff_snapshot.py --only $g --report \"$RUNNER_TEMP/r-$g.json\" 2>&1 | tail -15 | cut -c1-3000; done\n  python3 -u -B native/ci/check_review_guard.py --fixture \"$d/review_guard_contract\" --only B-launch- 2>&1 | tail -60\n  grep -q '^測定の終わり' \"$RUNNER_TEMP/m.txt\"; exit $?\nfi\nif [ \"$PART\" = s3d ]; then\n  s=$(date +%s); (cd native && DEV_WORKFLOW_S3D_TYPED_REPORT=\"$RUNNER_TEMP/typed.json\" CARGO_TARGET_DIR=\"$RUNNER_TEMP/target\" cargo test --locked -p dev-workflow-cli --example diff_snapshot_contract) || exit 1\n  DEV_WORKFLOW_TEST_DIFF_SNAPSHOT_BINARY=\"$d/diff_snapshot_contract\" DEV_WORKFLOW_S3D_TYPED_REPORT=\"$RUNNER_TEMP/typed.json\" python3 -u -B native/ci/check_diff_snapshot.py --report \"$RUNNER_TEMP/r.json\"; rc=$?\n  python3 -c \"import json,collections;d=json.load(open('$RUNNER_TEMP/r.json'));print('未実施の理由',collections.Counter(x['reason'] for x in d['not_run']))\"\n  python3 -B -c \"import json,sys;sys.path.insert(0,'native/ci');import s3d_ci;print('CI の記録の検査',s3d_ci.check_report(json.load(open('$RUNNER_TEMP/r.json')),'Darwin')['not_run'])\" || rc=1\n  echo \"s3d: 全件 $rc・$(( $(date +%s) - s )) 秒\"; exit $rc\nfi\na=(); [ \"$PART\" = all ] || a=(--part \"$PART\")\ns=$(date +%s); R4V_COMPARISON_TIMEOUT=5400 python3 -u -B native/ci/check_review_guard.py --fixture \"$d/review_guard_contract\" --slowest 10 ${a[@]+\"${a[@]}\"}; rc=$?\necho \"$PART: 終了 $rc・$(( $(date +%s) - s )) 秒\"; exit $rc\n"
+    "linux": {
+      "strategy": {
+        "fail-fast": false,
+        "matrix": {
+          "include": [
+            {
+              "platform": "linux-x86_64",
+              "runner": "ubuntu-24.04"
+            },
+            {
+              "platform": "linux-arm64",
+              "runner": "ubuntu-24.04-arm"
+            }
+          ]
         }
-      ]
-    },
-    "p-intel-s3d": {
-      "if": "${{ inputs.target == 'intel-s3d' }}",
-      "runs-on": "macos-15-intel",
-      "timeout-minutes": 240,
+      },
+      "runs-on": "${{ matrix.runner }}",
+      "timeout-minutes": 30,
       "steps": [
         {
           "name": "ソース SHA を取得",
@@ -92,51 +40,9 @@
           }
         },
         {
-          "name": "比較用の Python 3.10.11 を用意",
-          "uses": "actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0",
-          "with": {
-            "python-version": "3.10.11"
-          }
-        },
-        {
-          "name": "Rust と比較用の依存を用意",
-          "run": "python3 -B native/ci/build.py prepare --platform 'macos-x86_64'"
-        },
-        {
-          "name": "比較の道具を用意",
-          "run": "python3 -B native/ci/build.py mac-tools --platform macos-x86_64"
-        },
-        {
-          "name": "検査入口をビルド(この機種だけ・署名なし)",
-          "run": "cd native && CARGO_TARGET_DIR=\"$RUNNER_TEMP/target\" cargo build --release --locked -p dev-workflow-cli --example review_guard_contract --example diff_snapshot_contract"
-        },
-        {
-          "name": "道具の PATH",
+          "name": "道具の版",
           "if": "${{ !cancelled() }}",
-          "run": "python3 -B -c \"import sys; sys.path.insert(0,'native/ci'); import build, s3d_ci; print('PATH='+s3d_ci.environment(build.workspace())['PATH'])\" >> \"$GITHUB_ENV\""
-        },
-        {
-          "name": "流す s3d",
-          "if": "${{ !cancelled() }}",
-          "env": {
-            "PART": "s3d"
-          },
-          "run": "set +e -u\nd=\"$RUNNER_TEMP/target/release/examples\"; shasum -a 256 \"$d\"/*_contract\nfor t in git grep bash mkdir python3; do echo \"道具 $t: $(command -v $t)\"; done; bash --version | head -1; id -u\nif [ \"$PART\" = measure ]; then\n  python3 -u -B .github/measure.py \"$d/diff_snapshot_contract\" > \"$RUNNER_TEMP/m.txt\" 2>&1; echo \"測定の終了 $?\"; cat \"$RUNNER_TEMP/m.txt\"\n  for g in launch-cwd output-faults; do echo \"== S3D $g\"; DEV_WORKFLOW_TEST_DIFF_SNAPSHOT_BINARY=\"$d/diff_snapshot_contract\" python3 -u -B native/ci/check_diff_snapshot.py --only $g --report \"$RUNNER_TEMP/r-$g.json\" 2>&1 | tail -15 | cut -c1-3000; done\n  python3 -u -B native/ci/check_review_guard.py --fixture \"$d/review_guard_contract\" --only B-launch- 2>&1 | tail -60\n  grep -q '^測定の終わり' \"$RUNNER_TEMP/m.txt\"; exit $?\nfi\nif [ \"$PART\" = s3d ]; then\n  s=$(date +%s); (cd native && DEV_WORKFLOW_S3D_TYPED_REPORT=\"$RUNNER_TEMP/typed.json\" CARGO_TARGET_DIR=\"$RUNNER_TEMP/target\" cargo test --locked -p dev-workflow-cli --example diff_snapshot_contract) || exit 1\n  DEV_WORKFLOW_TEST_DIFF_SNAPSHOT_BINARY=\"$d/diff_snapshot_contract\" DEV_WORKFLOW_S3D_TYPED_REPORT=\"$RUNNER_TEMP/typed.json\" python3 -u -B native/ci/check_diff_snapshot.py --report \"$RUNNER_TEMP/r.json\"; rc=$?\n  python3 -c \"import json,collections;d=json.load(open('$RUNNER_TEMP/r.json'));print('未実施の理由',collections.Counter(x['reason'] for x in d['not_run']))\"\n  python3 -B -c \"import json,sys;sys.path.insert(0,'native/ci');import s3d_ci;print('CI の記録の検査',s3d_ci.check_report(json.load(open('$RUNNER_TEMP/r.json')),'Darwin')['not_run'])\" || rc=1\n  echo \"s3d: 全件 $rc・$(( $(date +%s) - s )) 秒\"; exit $rc\nfi\na=(); [ \"$PART\" = all ] || a=(--part \"$PART\")\ns=$(date +%s); R4V_COMPARISON_TIMEOUT=5400 python3 -u -B native/ci/check_review_guard.py --fixture \"$d/review_guard_contract\" --slowest 10 ${a[@]+\"${a[@]}\"}; rc=$?\necho \"$PART: 終了 $rc・$(( $(date +%s) - s )) 秒\"; exit $rc\n"
-        }
-      ]
-    },
-    "p-intel-thin": {
-      "if": "${{ inputs.target == 'intel-thin' }}",
-      "runs-on": "macos-15-intel",
-      "timeout-minutes": 240,
-      "steps": [
-        {
-          "name": "ソース SHA を取得",
-          "uses": "actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
-          "with": {
-            "ref": "${{ github.sha }}",
-            "persist-credentials": false
-          }
+          "run": "ls -l /bin/sh; dpkg-query -W dash bash git coreutils; git --version; bash --version | head -1"
         },
         {
           "name": "比較用の Python 3.10.11 を用意",
@@ -147,357 +53,24 @@
         },
         {
           "name": "Rust と比較用の依存を用意",
-          "run": "python3 -B native/ci/build.py prepare --platform 'macos-x86_64'"
+          "run": "python3 -B native/ci/build.py prepare --platform '${{ matrix.platform }}'"
         },
         {
           "name": "比較の道具を用意",
-          "run": "python3 -B native/ci/build.py mac-tools --platform macos-x86_64"
+          "run": "python3 -B -c \"import sys; sys.path.insert(0,'native/ci'); import build, s3d_ci; s3d_ci.prepare_tools('${{ matrix.platform }}', build.workspace())\""
         },
         {
-          "name": "検査入口をビルド(この機種だけ・署名なし)",
-          "run": "cd native && CARGO_TARGET_DIR=\"$RUNNER_TEMP/target\" cargo build --release --locked -p dev-workflow-cli --example review_guard_contract --example diff_snapshot_contract"
+          "name": "検査入口をビルド",
+          "run": "cd native && CARGO_TARGET_DIR=\"$RUNNER_TEMP/target\" cargo build --locked -p dev-workflow-cli --example diff_snapshot_contract"
         },
         {
-          "name": "道具の PATH",
+          "name": "S3D の launch-cwd だけを比べる",
+          "run": "DEV_WORKFLOW_TEST_DIFF_SNAPSHOT_BINARY=\"$RUNNER_TEMP/target/debug/examples/diff_snapshot_contract\" python3 -u -B native/ci/check_diff_snapshot.py --only launch-cwd --report \"$RUNNER_TEMP/launch-cwd.json\""
+        },
+        {
+          "name": "記録",
           "if": "${{ !cancelled() }}",
-          "run": "python3 -B -c \"import sys; sys.path.insert(0,'native/ci'); import build, s3d_ci; print('PATH='+s3d_ci.environment(build.workspace())['PATH'])\" >> \"$GITHUB_ENV\""
-        },
-        {
-          "name": "流す thin",
-          "if": "${{ !cancelled() }}",
-          "env": {
-            "PART": "thin"
-          },
-          "run": "set +e -u\nd=\"$RUNNER_TEMP/target/release/examples\"; shasum -a 256 \"$d\"/*_contract\nfor t in git grep bash mkdir python3; do echo \"道具 $t: $(command -v $t)\"; done; bash --version | head -1; id -u\nif [ \"$PART\" = measure ]; then\n  python3 -u -B .github/measure.py \"$d/diff_snapshot_contract\" > \"$RUNNER_TEMP/m.txt\" 2>&1; echo \"測定の終了 $?\"; cat \"$RUNNER_TEMP/m.txt\"\n  for g in launch-cwd output-faults; do echo \"== S3D $g\"; DEV_WORKFLOW_TEST_DIFF_SNAPSHOT_BINARY=\"$d/diff_snapshot_contract\" python3 -u -B native/ci/check_diff_snapshot.py --only $g --report \"$RUNNER_TEMP/r-$g.json\" 2>&1 | tail -15 | cut -c1-3000; done\n  python3 -u -B native/ci/check_review_guard.py --fixture \"$d/review_guard_contract\" --only B-launch- 2>&1 | tail -60\n  grep -q '^測定の終わり' \"$RUNNER_TEMP/m.txt\"; exit $?\nfi\nif [ \"$PART\" = s3d ]; then\n  s=$(date +%s); (cd native && DEV_WORKFLOW_S3D_TYPED_REPORT=\"$RUNNER_TEMP/typed.json\" CARGO_TARGET_DIR=\"$RUNNER_TEMP/target\" cargo test --locked -p dev-workflow-cli --example diff_snapshot_contract) || exit 1\n  DEV_WORKFLOW_TEST_DIFF_SNAPSHOT_BINARY=\"$d/diff_snapshot_contract\" DEV_WORKFLOW_S3D_TYPED_REPORT=\"$RUNNER_TEMP/typed.json\" python3 -u -B native/ci/check_diff_snapshot.py --report \"$RUNNER_TEMP/r.json\"; rc=$?\n  python3 -c \"import json,collections;d=json.load(open('$RUNNER_TEMP/r.json'));print('未実施の理由',collections.Counter(x['reason'] for x in d['not_run']))\"\n  python3 -B -c \"import json,sys;sys.path.insert(0,'native/ci');import s3d_ci;print('CI の記録の検査',s3d_ci.check_report(json.load(open('$RUNNER_TEMP/r.json')),'Darwin')['not_run'])\" || rc=1\n  echo \"s3d: 全件 $rc・$(( $(date +%s) - s )) 秒\"; exit $rc\nfi\na=(); [ \"$PART\" = all ] || a=(--part \"$PART\")\ns=$(date +%s); R4V_COMPARISON_TIMEOUT=5400 python3 -u -B native/ci/check_review_guard.py --fixture \"$d/review_guard_contract\" --slowest 10 ${a[@]+\"${a[@]}\"}; rc=$?\necho \"$PART: 終了 $rc・$(( $(date +%s) - s )) 秒\"; exit $rc\n"
-        }
-      ]
-    },
-    "p-intel-universal": {
-      "if": "${{ inputs.target == 'intel-universal' }}",
-      "runs-on": "macos-15-intel",
-      "timeout-minutes": 240,
-      "steps": [
-        {
-          "name": "ソース SHA を取得",
-          "uses": "actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
-          "with": {
-            "ref": "${{ github.sha }}",
-            "persist-credentials": false
-          }
-        },
-        {
-          "name": "比較用の Python 3.10.11 を用意",
-          "uses": "actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0",
-          "with": {
-            "python-version": "3.10.11"
-          }
-        },
-        {
-          "name": "Rust と比較用の依存を用意",
-          "run": "python3 -B native/ci/build.py prepare --platform 'macos-x86_64'"
-        },
-        {
-          "name": "比較の道具を用意",
-          "run": "python3 -B native/ci/build.py mac-tools --platform macos-x86_64"
-        },
-        {
-          "name": "検査入口をビルド(この機種だけ・署名なし)",
-          "run": "cd native && CARGO_TARGET_DIR=\"$RUNNER_TEMP/target\" cargo build --release --locked -p dev-workflow-cli --example review_guard_contract --example diff_snapshot_contract"
-        },
-        {
-          "name": "道具の PATH",
-          "if": "${{ !cancelled() }}",
-          "run": "python3 -B -c \"import sys; sys.path.insert(0,'native/ci'); import build, s3d_ci; print('PATH='+s3d_ci.environment(build.workspace())['PATH'])\" >> \"$GITHUB_ENV\""
-        },
-        {
-          "name": "流す universal",
-          "if": "${{ !cancelled() }}",
-          "env": {
-            "PART": "universal"
-          },
-          "run": "set +e -u\nd=\"$RUNNER_TEMP/target/release/examples\"; shasum -a 256 \"$d\"/*_contract\nfor t in git grep bash mkdir python3; do echo \"道具 $t: $(command -v $t)\"; done; bash --version | head -1; id -u\nif [ \"$PART\" = measure ]; then\n  python3 -u -B .github/measure.py \"$d/diff_snapshot_contract\" > \"$RUNNER_TEMP/m.txt\" 2>&1; echo \"測定の終了 $?\"; cat \"$RUNNER_TEMP/m.txt\"\n  for g in launch-cwd output-faults; do echo \"== S3D $g\"; DEV_WORKFLOW_TEST_DIFF_SNAPSHOT_BINARY=\"$d/diff_snapshot_contract\" python3 -u -B native/ci/check_diff_snapshot.py --only $g --report \"$RUNNER_TEMP/r-$g.json\" 2>&1 | tail -15 | cut -c1-3000; done\n  python3 -u -B native/ci/check_review_guard.py --fixture \"$d/review_guard_contract\" --only B-launch- 2>&1 | tail -60\n  grep -q '^測定の終わり' \"$RUNNER_TEMP/m.txt\"; exit $?\nfi\nif [ \"$PART\" = s3d ]; then\n  s=$(date +%s); (cd native && DEV_WORKFLOW_S3D_TYPED_REPORT=\"$RUNNER_TEMP/typed.json\" CARGO_TARGET_DIR=\"$RUNNER_TEMP/target\" cargo test --locked -p dev-workflow-cli --example diff_snapshot_contract) || exit 1\n  DEV_WORKFLOW_TEST_DIFF_SNAPSHOT_BINARY=\"$d/diff_snapshot_contract\" DEV_WORKFLOW_S3D_TYPED_REPORT=\"$RUNNER_TEMP/typed.json\" python3 -u -B native/ci/check_diff_snapshot.py --report \"$RUNNER_TEMP/r.json\"; rc=$?\n  python3 -c \"import json,collections;d=json.load(open('$RUNNER_TEMP/r.json'));print('未実施の理由',collections.Counter(x['reason'] for x in d['not_run']))\"\n  python3 -B -c \"import json,sys;sys.path.insert(0,'native/ci');import s3d_ci;print('CI の記録の検査',s3d_ci.check_report(json.load(open('$RUNNER_TEMP/r.json')),'Darwin')['not_run'])\" || rc=1\n  echo \"s3d: 全件 $rc・$(( $(date +%s) - s )) 秒\"; exit $rc\nfi\na=(); [ \"$PART\" = all ] || a=(--part \"$PART\")\ns=$(date +%s); R4V_COMPARISON_TIMEOUT=5400 python3 -u -B native/ci/check_review_guard.py --fixture \"$d/review_guard_contract\" --slowest 10 ${a[@]+\"${a[@]}\"}; rc=$?\necho \"$PART: 終了 $rc・$(( $(date +%s) - s )) 秒\"; exit $rc\n"
-        }
-      ]
-    },
-    "p-intel-all": {
-      "if": "${{ inputs.target == 'intel-all' }}",
-      "runs-on": "macos-15-intel",
-      "timeout-minutes": 240,
-      "steps": [
-        {
-          "name": "ソース SHA を取得",
-          "uses": "actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
-          "with": {
-            "ref": "${{ github.sha }}",
-            "persist-credentials": false
-          }
-        },
-        {
-          "name": "比較用の Python 3.10.11 を用意",
-          "uses": "actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0",
-          "with": {
-            "python-version": "3.10.11"
-          }
-        },
-        {
-          "name": "Rust と比較用の依存を用意",
-          "run": "python3 -B native/ci/build.py prepare --platform 'macos-x86_64'"
-        },
-        {
-          "name": "比較の道具を用意",
-          "run": "python3 -B native/ci/build.py mac-tools --platform macos-x86_64"
-        },
-        {
-          "name": "検査入口をビルド(この機種だけ・署名なし)",
-          "run": "cd native && CARGO_TARGET_DIR=\"$RUNNER_TEMP/target\" cargo build --release --locked -p dev-workflow-cli --example review_guard_contract --example diff_snapshot_contract"
-        },
-        {
-          "name": "道具の PATH",
-          "if": "${{ !cancelled() }}",
-          "run": "python3 -B -c \"import sys; sys.path.insert(0,'native/ci'); import build, s3d_ci; print('PATH='+s3d_ci.environment(build.workspace())['PATH'])\" >> \"$GITHUB_ENV\""
-        },
-        {
-          "name": "流す all",
-          "if": "${{ !cancelled() }}",
-          "env": {
-            "PART": "all"
-          },
-          "run": "set +e -u\nd=\"$RUNNER_TEMP/target/release/examples\"; shasum -a 256 \"$d\"/*_contract\nfor t in git grep bash mkdir python3; do echo \"道具 $t: $(command -v $t)\"; done; bash --version | head -1; id -u\nif [ \"$PART\" = measure ]; then\n  python3 -u -B .github/measure.py \"$d/diff_snapshot_contract\" > \"$RUNNER_TEMP/m.txt\" 2>&1; echo \"測定の終了 $?\"; cat \"$RUNNER_TEMP/m.txt\"\n  for g in launch-cwd output-faults; do echo \"== S3D $g\"; DEV_WORKFLOW_TEST_DIFF_SNAPSHOT_BINARY=\"$d/diff_snapshot_contract\" python3 -u -B native/ci/check_diff_snapshot.py --only $g --report \"$RUNNER_TEMP/r-$g.json\" 2>&1 | tail -15 | cut -c1-3000; done\n  python3 -u -B native/ci/check_review_guard.py --fixture \"$d/review_guard_contract\" --only B-launch- 2>&1 | tail -60\n  grep -q '^測定の終わり' \"$RUNNER_TEMP/m.txt\"; exit $?\nfi\nif [ \"$PART\" = s3d ]; then\n  s=$(date +%s); (cd native && DEV_WORKFLOW_S3D_TYPED_REPORT=\"$RUNNER_TEMP/typed.json\" CARGO_TARGET_DIR=\"$RUNNER_TEMP/target\" cargo test --locked -p dev-workflow-cli --example diff_snapshot_contract) || exit 1\n  DEV_WORKFLOW_TEST_DIFF_SNAPSHOT_BINARY=\"$d/diff_snapshot_contract\" DEV_WORKFLOW_S3D_TYPED_REPORT=\"$RUNNER_TEMP/typed.json\" python3 -u -B native/ci/check_diff_snapshot.py --report \"$RUNNER_TEMP/r.json\"; rc=$?\n  python3 -c \"import json,collections;d=json.load(open('$RUNNER_TEMP/r.json'));print('未実施の理由',collections.Counter(x['reason'] for x in d['not_run']))\"\n  python3 -B -c \"import json,sys;sys.path.insert(0,'native/ci');import s3d_ci;print('CI の記録の検査',s3d_ci.check_report(json.load(open('$RUNNER_TEMP/r.json')),'Darwin')['not_run'])\" || rc=1\n  echo \"s3d: 全件 $rc・$(( $(date +%s) - s )) 秒\"; exit $rc\nfi\na=(); [ \"$PART\" = all ] || a=(--part \"$PART\")\ns=$(date +%s); R4V_COMPARISON_TIMEOUT=5400 python3 -u -B native/ci/check_review_guard.py --fixture \"$d/review_guard_contract\" --slowest 10 ${a[@]+\"${a[@]}\"}; rc=$?\necho \"$PART: 終了 $rc・$(( $(date +%s) - s )) 秒\"; exit $rc\n"
-        }
-      ]
-    },
-    "p-arm-measure": {
-      "if": "${{ inputs.target == 'arm-measure' }}",
-      "runs-on": "macos-15",
-      "timeout-minutes": 240,
-      "steps": [
-        {
-          "name": "ソース SHA を取得",
-          "uses": "actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
-          "with": {
-            "ref": "${{ github.sha }}",
-            "persist-credentials": false
-          }
-        },
-        {
-          "name": "比較用の Python 3.10.11 を用意",
-          "uses": "actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0",
-          "with": {
-            "python-version": "3.10.11"
-          }
-        },
-        {
-          "name": "Rust と比較用の依存を用意",
-          "run": "python3 -B native/ci/build.py prepare --platform 'macos-arm64'"
-        },
-        {
-          "name": "比較の道具を用意",
-          "run": "cd native/ci && python3 -B -c \"import build, s3d_ci; s3d_ci.prepare_tools('macos-arm64', build.workspace())\""
-        },
-        {
-          "name": "検査入口をビルド(この機種だけ・署名なし)",
-          "run": "cd native && CARGO_TARGET_DIR=\"$RUNNER_TEMP/target\" cargo build --release --locked -p dev-workflow-cli --example review_guard_contract --example diff_snapshot_contract"
-        },
-        {
-          "name": "道具の PATH",
-          "if": "${{ !cancelled() }}",
-          "run": "python3 -B -c \"import sys; sys.path.insert(0,'native/ci'); import build, s3d_ci; print('PATH='+s3d_ci.environment(build.workspace())['PATH'])\" >> \"$GITHUB_ENV\""
-        },
-        {
-          "name": "流す measure",
-          "if": "${{ !cancelled() }}",
-          "env": {
-            "PART": "measure"
-          },
-          "run": "set +e -u\nd=\"$RUNNER_TEMP/target/release/examples\"; shasum -a 256 \"$d\"/*_contract\nfor t in git grep bash mkdir python3; do echo \"道具 $t: $(command -v $t)\"; done; bash --version | head -1; id -u\nif [ \"$PART\" = measure ]; then\n  python3 -u -B .github/measure.py \"$d/diff_snapshot_contract\" > \"$RUNNER_TEMP/m.txt\" 2>&1; echo \"測定の終了 $?\"; cat \"$RUNNER_TEMP/m.txt\"\n  for g in launch-cwd output-faults; do echo \"== S3D $g\"; DEV_WORKFLOW_TEST_DIFF_SNAPSHOT_BINARY=\"$d/diff_snapshot_contract\" python3 -u -B native/ci/check_diff_snapshot.py --only $g --report \"$RUNNER_TEMP/r-$g.json\" 2>&1 | tail -15 | cut -c1-3000; done\n  python3 -u -B native/ci/check_review_guard.py --fixture \"$d/review_guard_contract\" --only B-launch- 2>&1 | tail -60\n  grep -q '^測定の終わり' \"$RUNNER_TEMP/m.txt\"; exit $?\nfi\nif [ \"$PART\" = s3d ]; then\n  s=$(date +%s); (cd native && DEV_WORKFLOW_S3D_TYPED_REPORT=\"$RUNNER_TEMP/typed.json\" CARGO_TARGET_DIR=\"$RUNNER_TEMP/target\" cargo test --locked -p dev-workflow-cli --example diff_snapshot_contract) || exit 1\n  DEV_WORKFLOW_TEST_DIFF_SNAPSHOT_BINARY=\"$d/diff_snapshot_contract\" DEV_WORKFLOW_S3D_TYPED_REPORT=\"$RUNNER_TEMP/typed.json\" python3 -u -B native/ci/check_diff_snapshot.py --report \"$RUNNER_TEMP/r.json\"; rc=$?\n  python3 -c \"import json,collections;d=json.load(open('$RUNNER_TEMP/r.json'));print('未実施の理由',collections.Counter(x['reason'] for x in d['not_run']))\"\n  python3 -B -c \"import json,sys;sys.path.insert(0,'native/ci');import s3d_ci;print('CI の記録の検査',s3d_ci.check_report(json.load(open('$RUNNER_TEMP/r.json')),'Darwin')['not_run'])\" || rc=1\n  echo \"s3d: 全件 $rc・$(( $(date +%s) - s )) 秒\"; exit $rc\nfi\na=(); [ \"$PART\" = all ] || a=(--part \"$PART\")\ns=$(date +%s); R4V_COMPARISON_TIMEOUT=5400 python3 -u -B native/ci/check_review_guard.py --fixture \"$d/review_guard_contract\" --slowest 10 ${a[@]+\"${a[@]}\"}; rc=$?\necho \"$PART: 終了 $rc・$(( $(date +%s) - s )) 秒\"; exit $rc\n"
-        }
-      ]
-    },
-    "p-arm-s3d": {
-      "if": "${{ inputs.target == 'arm-s3d' }}",
-      "runs-on": "macos-15",
-      "timeout-minutes": 240,
-      "steps": [
-        {
-          "name": "ソース SHA を取得",
-          "uses": "actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
-          "with": {
-            "ref": "${{ github.sha }}",
-            "persist-credentials": false
-          }
-        },
-        {
-          "name": "比較用の Python 3.10.11 を用意",
-          "uses": "actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0",
-          "with": {
-            "python-version": "3.10.11"
-          }
-        },
-        {
-          "name": "Rust と比較用の依存を用意",
-          "run": "python3 -B native/ci/build.py prepare --platform 'macos-arm64'"
-        },
-        {
-          "name": "比較の道具を用意",
-          "run": "cd native/ci && python3 -B -c \"import build, s3d_ci; s3d_ci.prepare_tools('macos-arm64', build.workspace())\""
-        },
-        {
-          "name": "検査入口をビルド(この機種だけ・署名なし)",
-          "run": "cd native && CARGO_TARGET_DIR=\"$RUNNER_TEMP/target\" cargo build --release --locked -p dev-workflow-cli --example review_guard_contract --example diff_snapshot_contract"
-        },
-        {
-          "name": "道具の PATH",
-          "if": "${{ !cancelled() }}",
-          "run": "python3 -B -c \"import sys; sys.path.insert(0,'native/ci'); import build, s3d_ci; print('PATH='+s3d_ci.environment(build.workspace())['PATH'])\" >> \"$GITHUB_ENV\""
-        },
-        {
-          "name": "流す s3d",
-          "if": "${{ !cancelled() }}",
-          "env": {
-            "PART": "s3d"
-          },
-          "run": "set +e -u\nd=\"$RUNNER_TEMP/target/release/examples\"; shasum -a 256 \"$d\"/*_contract\nfor t in git grep bash mkdir python3; do echo \"道具 $t: $(command -v $t)\"; done; bash --version | head -1; id -u\nif [ \"$PART\" = measure ]; then\n  python3 -u -B .github/measure.py \"$d/diff_snapshot_contract\" > \"$RUNNER_TEMP/m.txt\" 2>&1; echo \"測定の終了 $?\"; cat \"$RUNNER_TEMP/m.txt\"\n  for g in launch-cwd output-faults; do echo \"== S3D $g\"; DEV_WORKFLOW_TEST_DIFF_SNAPSHOT_BINARY=\"$d/diff_snapshot_contract\" python3 -u -B native/ci/check_diff_snapshot.py --only $g --report \"$RUNNER_TEMP/r-$g.json\" 2>&1 | tail -15 | cut -c1-3000; done\n  python3 -u -B native/ci/check_review_guard.py --fixture \"$d/review_guard_contract\" --only B-launch- 2>&1 | tail -60\n  grep -q '^測定の終わり' \"$RUNNER_TEMP/m.txt\"; exit $?\nfi\nif [ \"$PART\" = s3d ]; then\n  s=$(date +%s); (cd native && DEV_WORKFLOW_S3D_TYPED_REPORT=\"$RUNNER_TEMP/typed.json\" CARGO_TARGET_DIR=\"$RUNNER_TEMP/target\" cargo test --locked -p dev-workflow-cli --example diff_snapshot_contract) || exit 1\n  DEV_WORKFLOW_TEST_DIFF_SNAPSHOT_BINARY=\"$d/diff_snapshot_contract\" DEV_WORKFLOW_S3D_TYPED_REPORT=\"$RUNNER_TEMP/typed.json\" python3 -u -B native/ci/check_diff_snapshot.py --report \"$RUNNER_TEMP/r.json\"; rc=$?\n  python3 -c \"import json,collections;d=json.load(open('$RUNNER_TEMP/r.json'));print('未実施の理由',collections.Counter(x['reason'] for x in d['not_run']))\"\n  python3 -B -c \"import json,sys;sys.path.insert(0,'native/ci');import s3d_ci;print('CI の記録の検査',s3d_ci.check_report(json.load(open('$RUNNER_TEMP/r.json')),'Darwin')['not_run'])\" || rc=1\n  echo \"s3d: 全件 $rc・$(( $(date +%s) - s )) 秒\"; exit $rc\nfi\na=(); [ \"$PART\" = all ] || a=(--part \"$PART\")\ns=$(date +%s); R4V_COMPARISON_TIMEOUT=5400 python3 -u -B native/ci/check_review_guard.py --fixture \"$d/review_guard_contract\" --slowest 10 ${a[@]+\"${a[@]}\"}; rc=$?\necho \"$PART: 終了 $rc・$(( $(date +%s) - s )) 秒\"; exit $rc\n"
-        }
-      ]
-    },
-    "p-arm-thin": {
-      "if": "${{ inputs.target == 'arm-thin' }}",
-      "runs-on": "macos-15",
-      "timeout-minutes": 240,
-      "steps": [
-        {
-          "name": "ソース SHA を取得",
-          "uses": "actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
-          "with": {
-            "ref": "${{ github.sha }}",
-            "persist-credentials": false
-          }
-        },
-        {
-          "name": "比較用の Python 3.10.11 を用意",
-          "uses": "actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0",
-          "with": {
-            "python-version": "3.10.11"
-          }
-        },
-        {
-          "name": "Rust と比較用の依存を用意",
-          "run": "python3 -B native/ci/build.py prepare --platform 'macos-arm64'"
-        },
-        {
-          "name": "比較の道具を用意",
-          "run": "cd native/ci && python3 -B -c \"import build, s3d_ci; s3d_ci.prepare_tools('macos-arm64', build.workspace())\""
-        },
-        {
-          "name": "検査入口をビルド(この機種だけ・署名なし)",
-          "run": "cd native && CARGO_TARGET_DIR=\"$RUNNER_TEMP/target\" cargo build --release --locked -p dev-workflow-cli --example review_guard_contract --example diff_snapshot_contract"
-        },
-        {
-          "name": "道具の PATH",
-          "if": "${{ !cancelled() }}",
-          "run": "python3 -B -c \"import sys; sys.path.insert(0,'native/ci'); import build, s3d_ci; print('PATH='+s3d_ci.environment(build.workspace())['PATH'])\" >> \"$GITHUB_ENV\""
-        },
-        {
-          "name": "流す thin",
-          "if": "${{ !cancelled() }}",
-          "env": {
-            "PART": "thin"
-          },
-          "run": "set +e -u\nd=\"$RUNNER_TEMP/target/release/examples\"; shasum -a 256 \"$d\"/*_contract\nfor t in git grep bash mkdir python3; do echo \"道具 $t: $(command -v $t)\"; done; bash --version | head -1; id -u\nif [ \"$PART\" = measure ]; then\n  python3 -u -B .github/measure.py \"$d/diff_snapshot_contract\" > \"$RUNNER_TEMP/m.txt\" 2>&1; echo \"測定の終了 $?\"; cat \"$RUNNER_TEMP/m.txt\"\n  for g in launch-cwd output-faults; do echo \"== S3D $g\"; DEV_WORKFLOW_TEST_DIFF_SNAPSHOT_BINARY=\"$d/diff_snapshot_contract\" python3 -u -B native/ci/check_diff_snapshot.py --only $g --report \"$RUNNER_TEMP/r-$g.json\" 2>&1 | tail -15 | cut -c1-3000; done\n  python3 -u -B native/ci/check_review_guard.py --fixture \"$d/review_guard_contract\" --only B-launch- 2>&1 | tail -60\n  grep -q '^測定の終わり' \"$RUNNER_TEMP/m.txt\"; exit $?\nfi\nif [ \"$PART\" = s3d ]; then\n  s=$(date +%s); (cd native && DEV_WORKFLOW_S3D_TYPED_REPORT=\"$RUNNER_TEMP/typed.json\" CARGO_TARGET_DIR=\"$RUNNER_TEMP/target\" cargo test --locked -p dev-workflow-cli --example diff_snapshot_contract) || exit 1\n  DEV_WORKFLOW_TEST_DIFF_SNAPSHOT_BINARY=\"$d/diff_snapshot_contract\" DEV_WORKFLOW_S3D_TYPED_REPORT=\"$RUNNER_TEMP/typed.json\" python3 -u -B native/ci/check_diff_snapshot.py --report \"$RUNNER_TEMP/r.json\"; rc=$?\n  python3 -c \"import json,collections;d=json.load(open('$RUNNER_TEMP/r.json'));print('未実施の理由',collections.Counter(x['reason'] for x in d['not_run']))\"\n  python3 -B -c \"import json,sys;sys.path.insert(0,'native/ci');import s3d_ci;print('CI の記録の検査',s3d_ci.check_report(json.load(open('$RUNNER_TEMP/r.json')),'Darwin')['not_run'])\" || rc=1\n  echo \"s3d: 全件 $rc・$(( $(date +%s) - s )) 秒\"; exit $rc\nfi\na=(); [ \"$PART\" = all ] || a=(--part \"$PART\")\ns=$(date +%s); R4V_COMPARISON_TIMEOUT=5400 python3 -u -B native/ci/check_review_guard.py --fixture \"$d/review_guard_contract\" --slowest 10 ${a[@]+\"${a[@]}\"}; rc=$?\necho \"$PART: 終了 $rc・$(( $(date +%s) - s )) 秒\"; exit $rc\n"
-        }
-      ]
-    },
-    "p-arm-universal": {
-      "if": "${{ inputs.target == 'arm-universal' }}",
-      "runs-on": "macos-15",
-      "timeout-minutes": 240,
-      "steps": [
-        {
-          "name": "ソース SHA を取得",
-          "uses": "actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
-          "with": {
-            "ref": "${{ github.sha }}",
-            "persist-credentials": false
-          }
-        },
-        {
-          "name": "比較用の Python 3.10.11 を用意",
-          "uses": "actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0",
-          "with": {
-            "python-version": "3.10.11"
-          }
-        },
-        {
-          "name": "Rust と比較用の依存を用意",
-          "run": "python3 -B native/ci/build.py prepare --platform 'macos-arm64'"
-        },
-        {
-          "name": "比較の道具を用意",
-          "run": "cd native/ci && python3 -B -c \"import build, s3d_ci; s3d_ci.prepare_tools('macos-arm64', build.workspace())\""
-        },
-        {
-          "name": "検査入口をビルド(この機種だけ・署名なし)",
-          "run": "cd native && CARGO_TARGET_DIR=\"$RUNNER_TEMP/target\" cargo build --release --locked -p dev-workflow-cli --example review_guard_contract --example diff_snapshot_contract"
-        },
-        {
-          "name": "道具の PATH",
-          "if": "${{ !cancelled() }}",
-          "run": "python3 -B -c \"import sys; sys.path.insert(0,'native/ci'); import build, s3d_ci; print('PATH='+s3d_ci.environment(build.workspace())['PATH'])\" >> \"$GITHUB_ENV\""
-        },
-        {
-          "name": "流す universal",
-          "if": "${{ !cancelled() }}",
-          "env": {
-            "PART": "universal"
-          },
-          "run": "set +e -u\nd=\"$RUNNER_TEMP/target/release/examples\"; shasum -a 256 \"$d\"/*_contract\nfor t in git grep bash mkdir python3; do echo \"道具 $t: $(command -v $t)\"; done; bash --version | head -1; id -u\nif [ \"$PART\" = measure ]; then\n  python3 -u -B .github/measure.py \"$d/diff_snapshot_contract\" > \"$RUNNER_TEMP/m.txt\" 2>&1; echo \"測定の終了 $?\"; cat \"$RUNNER_TEMP/m.txt\"\n  for g in launch-cwd output-faults; do echo \"== S3D $g\"; DEV_WORKFLOW_TEST_DIFF_SNAPSHOT_BINARY=\"$d/diff_snapshot_contract\" python3 -u -B native/ci/check_diff_snapshot.py --only $g --report \"$RUNNER_TEMP/r-$g.json\" 2>&1 | tail -15 | cut -c1-3000; done\n  python3 -u -B native/ci/check_review_guard.py --fixture \"$d/review_guard_contract\" --only B-launch- 2>&1 | tail -60\n  grep -q '^測定の終わり' \"$RUNNER_TEMP/m.txt\"; exit $?\nfi\nif [ \"$PART\" = s3d ]; then\n  s=$(date +%s); (cd native && DEV_WORKFLOW_S3D_TYPED_REPORT=\"$RUNNER_TEMP/typed.json\" CARGO_TARGET_DIR=\"$RUNNER_TEMP/target\" cargo test --locked -p dev-workflow-cli --example diff_snapshot_contract) || exit 1\n  DEV_WORKFLOW_TEST_DIFF_SNAPSHOT_BINARY=\"$d/diff_snapshot_contract\" DEV_WORKFLOW_S3D_TYPED_REPORT=\"$RUNNER_TEMP/typed.json\" python3 -u -B native/ci/check_diff_snapshot.py --report \"$RUNNER_TEMP/r.json\"; rc=$?\n  python3 -c \"import json,collections;d=json.load(open('$RUNNER_TEMP/r.json'));print('未実施の理由',collections.Counter(x['reason'] for x in d['not_run']))\"\n  python3 -B -c \"import json,sys;sys.path.insert(0,'native/ci');import s3d_ci;print('CI の記録の検査',s3d_ci.check_report(json.load(open('$RUNNER_TEMP/r.json')),'Darwin')['not_run'])\" || rc=1\n  echo \"s3d: 全件 $rc・$(( $(date +%s) - s )) 秒\"; exit $rc\nfi\na=(); [ \"$PART\" = all ] || a=(--part \"$PART\")\ns=$(date +%s); R4V_COMPARISON_TIMEOUT=5400 python3 -u -B native/ci/check_review_guard.py --fixture \"$d/review_guard_contract\" --slowest 10 ${a[@]+\"${a[@]}\"}; rc=$?\necho \"$PART: 終了 $rc・$(( $(date +%s) - s )) 秒\"; exit $rc\n"
-        }
-      ]
-    },
-    "p-arm-all": {
-      "if": "${{ inputs.target == 'arm-all' }}",
-      "runs-on": "macos-15",
-      "timeout-minutes": 240,
-      "steps": [
-        {
-          "name": "ソース SHA を取得",
-          "uses": "actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
-          "with": {
-            "ref": "${{ github.sha }}",
-            "persist-credentials": false
-          }
-        },
-        {
-          "name": "比較用の Python 3.10.11 を用意",
-          "uses": "actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0",
-          "with": {
-            "python-version": "3.10.11"
-          }
-        },
-        {
-          "name": "Rust と比較用の依存を用意",
-          "run": "python3 -B native/ci/build.py prepare --platform 'macos-arm64'"
-        },
-        {
-          "name": "比較の道具を用意",
-          "run": "cd native/ci && python3 -B -c \"import build, s3d_ci; s3d_ci.prepare_tools('macos-arm64', build.workspace())\""
-        },
-        {
-          "name": "検査入口をビルド(この機種だけ・署名なし)",
-          "run": "cd native && CARGO_TARGET_DIR=\"$RUNNER_TEMP/target\" cargo build --release --locked -p dev-workflow-cli --example review_guard_contract --example diff_snapshot_contract"
-        },
-        {
-          "name": "道具の PATH",
-          "if": "${{ !cancelled() }}",
-          "run": "python3 -B -c \"import sys; sys.path.insert(0,'native/ci'); import build, s3d_ci; print('PATH='+s3d_ci.environment(build.workspace())['PATH'])\" >> \"$GITHUB_ENV\""
-        },
-        {
-          "name": "流す all",
-          "if": "${{ !cancelled() }}",
-          "env": {
-            "PART": "all"
-          },
-          "run": "set +e -u\nd=\"$RUNNER_TEMP/target/release/examples\"; shasum -a 256 \"$d\"/*_contract\nfor t in git grep bash mkdir python3; do echo \"道具 $t: $(command -v $t)\"; done; bash --version | head -1; id -u\nif [ \"$PART\" = measure ]; then\n  python3 -u -B .github/measure.py \"$d/diff_snapshot_contract\" > \"$RUNNER_TEMP/m.txt\" 2>&1; echo \"測定の終了 $?\"; cat \"$RUNNER_TEMP/m.txt\"\n  for g in launch-cwd output-faults; do echo \"== S3D $g\"; DEV_WORKFLOW_TEST_DIFF_SNAPSHOT_BINARY=\"$d/diff_snapshot_contract\" python3 -u -B native/ci/check_diff_snapshot.py --only $g --report \"$RUNNER_TEMP/r-$g.json\" 2>&1 | tail -15 | cut -c1-3000; done\n  python3 -u -B native/ci/check_review_guard.py --fixture \"$d/review_guard_contract\" --only B-launch- 2>&1 | tail -60\n  grep -q '^測定の終わり' \"$RUNNER_TEMP/m.txt\"; exit $?\nfi\nif [ \"$PART\" = s3d ]; then\n  s=$(date +%s); (cd native && DEV_WORKFLOW_S3D_TYPED_REPORT=\"$RUNNER_TEMP/typed.json\" CARGO_TARGET_DIR=\"$RUNNER_TEMP/target\" cargo test --locked -p dev-workflow-cli --example diff_snapshot_contract) || exit 1\n  DEV_WORKFLOW_TEST_DIFF_SNAPSHOT_BINARY=\"$d/diff_snapshot_contract\" DEV_WORKFLOW_S3D_TYPED_REPORT=\"$RUNNER_TEMP/typed.json\" python3 -u -B native/ci/check_diff_snapshot.py --report \"$RUNNER_TEMP/r.json\"; rc=$?\n  python3 -c \"import json,collections;d=json.load(open('$RUNNER_TEMP/r.json'));print('未実施の理由',collections.Counter(x['reason'] for x in d['not_run']))\"\n  python3 -B -c \"import json,sys;sys.path.insert(0,'native/ci');import s3d_ci;print('CI の記録の検査',s3d_ci.check_report(json.load(open('$RUNNER_TEMP/r.json')),'Darwin')['not_run'])\" || rc=1\n  echo \"s3d: 全件 $rc・$(( $(date +%s) - s )) 秒\"; exit $rc\nfi\na=(); [ \"$PART\" = all ] || a=(--part \"$PART\")\ns=$(date +%s); R4V_COMPARISON_TIMEOUT=5400 python3 -u -B native/ci/check_review_guard.py --fixture \"$d/review_guard_contract\" --slowest 10 ${a[@]+\"${a[@]}\"}; rc=$?\necho \"$PART: 終了 $rc・$(( $(date +%s) - s )) 秒\"; exit $rc\n"
+          "run": "python3 -c \"import json,os; d=json.load(open(os.environ['RUNNER_TEMP']+'/launch-cwd.json')); print({k:d.get(k) for k in ('tool_versions','tool_versions_base','not_run','version_failures','group_failures')}, len(d['launch_cwd']))\""
         }
       ]
     }
