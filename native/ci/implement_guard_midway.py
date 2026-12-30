@@ -15,6 +15,7 @@
 比べるのは、終了値・標準出力・標準エラー・git の起動の列・置き場に残った物。
 伏せるのは、信号を送った git の番号・作業用のフォルダの名前・残った config-stream-* の名前の中のプロセス番号だけ。
 止めた git・旧版の終了値・標準エラーに出た行番号は、midway.json に固定する(狙いが外れたまま「同じ」にならないようにする)。
+文の数がフォルダの深さで変わる件(STEPPED)は、数を除いて固定する。
 
 止め方・番号の伏せ方・フォルダへの替え方は、compare の比較器(check_implement_guard_compare.py)もここの物を使う。
 """
@@ -132,6 +133,9 @@ LINKS = {'stdin': into_link('/dev/stdin'), 'fd0': into_link('/proc/self/fd/0')}
 
 # Rust が中身をメモリに持つので、ファイルを変えても結果が変わらない物(どれも作業用のフォルダの一時の物)
 IN_MEMORY = re.compile(r'(?:gone|dir|closed|empty|null) \.work/(?:config-(?:before|after)-\d+|config-plan-record|hooks\.list|config-stream(?:-rc)?|untracked\.sel\.z|fsmeta\.(?:old|new)2)$')
+# 旧版が、設定ファイルのパスをたどるフォルダ 1 段ごとに 1 行書く物。書けないと、同じ文が段の数だけ出る。段の数は、
+# 比較の置き場(HOME の下)の深さで変わるので、文の数は固定しない。出た行番号だけを固定する(1 回も出ない・ほかの行が出る、は違い)
+STEPPED = re.compile(r'(?:dir|closed) \.work/config-plan-record$')
 # 標準入力へのリンクに替える物。それを書く git の 1 つ前の git で、まだ無い所にリンクを置く。書く git の所で替えると、
 # 書き手が元のファイルを開いた後か前かで、旧版の結果が毎回変わる(終わらないか、止まるか)
 LINKED = ('.work/context-0-head', '.work/config-keys.z', '.work/module-paths.z')
@@ -280,6 +284,8 @@ class Lane:
                 raise
             self.clear()
             old, code, found, records = None, None, [], self.observer.records()
+        if STEPPED.match(what):
+            found = sorted(set(found))
         return old, {'git': words(records[at - 1]) if len(records) >= at else None, 'rc': code, 'lines': found}
 
     @property

@@ -1009,6 +1009,30 @@ class MidwayTests(unittest.TestCase):
         for name in ('.work/config-keys.z', '.work/stage.z', 'snapshot/config-plan-record', '.work/config-before-1x'):
             self.assertIsNone(self.M.IN_MEMORY.match(f'gone {name}'))
 
+    def test_the_number_of_the_same_line_is_not_fixed_only_where_it_follows_the_depth(self):
+        # 固定した一覧で、数を固定しないのは 5 件だけ。旧版は 0 で終わり、出るのは行 1515 だけ
+        found = [case for case in self.cases() if self.M.STEPPED.match(case['what'])]
+        self.assertEqual([(c['sub'], c['at'], c['what'].split(' ')[0]) for c in found],
+                         [('config-check', 8, 'dir'), ('config-check', 9, 'dir'), ('config-check', 9, 'closed'), ('compare', 8, 'dir'), ('compare', 9, 'dir')])
+        for case in found:
+            self.assertEqual((case['rc'], case['lines'], case['rust']), (0, [1515], 0))
+        line, other = b'x: line 1515: y\n', b'x: line 386: y\n'
+
+        def problems(err, what='dir .work/config-plan-record'):
+            old, plain = self.ran(0, err=err), self.ran(0, err=b'')
+            lane = types.SimpleNamespace(once=lambda *_, **__: old, plain=plain, world=None)
+            old.records = [{'argv': [b'git', b'x', b'HEAD']}]
+            old, got = self.M.Lane.outcome(lane, 1, what)
+            T = types.SimpleNamespace(compare_runs=lambda *_: None)
+            return self.M.judge(T, lane, {'at': 1, 'what': what, 'git': 'x HEAD', 'rc': 0, 'lines': [1515], 'rust': 0}, old, got, plain)
+        for count in (1, 12, 17, 96):
+            self.assertEqual(problems(line * count), [])
+        for err in (b'', other, line * 17 + other, other + line):        # 1 回も出ない・ほかの行が混ざる
+            self.assertEqual(len(problems(err)), 1, err)
+        # ほかの物では、数の違いも見つける
+        self.assertEqual(problems(line, 'dir .work/hooks.list'), [])
+        self.assertEqual(len(problems(line * 2, 'dir .work/hooks.list')), 1)
+
     def test_a_link_to_the_standard_input_is_the_null_device(self):
         # 値は、同じ所に /dev/null へのリンクを置いた旧版と同じ。HEAD の確認用の値が空なら止まり、ほかの物が空なら 0
         for name, codes in (('context-0-head', {'take': 20, 'config-check': 33, 'compare': 33}), (self.M.OVER, {'compare': 0}),
