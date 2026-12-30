@@ -58,6 +58,8 @@ pub const COMMANDS: &[Command] = &[
         },
     },
     // 受け継いだ SIGPIPE の扱いは、製品の入口が控えた値を渡す(main より前の処理を増やさない)。
+    // 下の 2 つは、閉じた標準出力・標準エラーを launch.sh が止める前提である(#626 の K4)。直接起動すると、旧版が
+    // 0 以外で終わる場面で 0 を返すことがある。
     Command {
         name: "implement-guard",
         run: |args, _io| {
