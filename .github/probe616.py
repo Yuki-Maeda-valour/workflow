@@ -14,20 +14,14 @@ real = m.run_unreadable
 def logged(argv, kind, cwd, style, change, **kw):
     out = real(argv, kind, cwd, style, change, **kw)
     print('値', '旧版' if 'python' in argv[0].lower() else 'Rust', kind, cwd, style, change and (change[0], oct(change[1])), out[0], out[1][:120].decode(errors='replace'), repr(out[2].decode(errors='replace'))[:400], flush=True)
+    if out[0] == 1: print('全文', out[2].decode(errors='replace'), '全文の終わり', flush=True)
     return out
 m.run_unreadable = logged
 r = unittest.TextTestRunner(verbosity=1).run(unittest.defaultTestLoader.loadTestsFromNames(['test_e25_unreadable_places'], m.Contract)); m.print_tally()
 e25 = r.wasSuccessful(); bad += not e25
 print('E25', '合格' if e25 else '不合格', flush=True)
-# 認めた差の 2 件(Mac では未実施に数える)と、作業場所のパスを読めない場所からの相対の起動の値を測る。合否には入れない。
-def programs(base):
-    m.legacy_tree(base / 'closed/in'); shutil.copy(m.FIXTURE, base / 'closed/in/adopt')
-old = [str(m.OLD_PYTHON), '-B', 'legacy-tree/skills/create-task/scripts/adopt-candidate.py']
-print('== 測るだけ', flush=True)
-for mode in (0, 0o111, 0o311, 0o444):
-    for kind in ('none', 'untracked', 'tracked'):
-        for argv in (old, ['./adopt']):
-            try: logged(argv, kind, 'closed/in', 'abs', ('closed', mode), prepare=programs)
-            except Exception as e: print('測れない', oct(mode), kind, argv[0], repr(e)[:300], flush=True)
+# 認めた差の 2 件も、比較器の個別期待で合格していること。
+tally = m.TALLY; ok = tally['approved_old_match'] == tally['approved_native_match'] == 2 and len(m.APPROVED_DIFFERENCE_RUN) == 2 and not m.NOT_RUN; bad += not ok
+print('認めた差の 2 件', '合格' if ok else '不合格', m.NOT_RUN, flush=True)
 print('測定の終わり 不合格', int(bad), flush=True)
 sys.exit(bool(bad))
