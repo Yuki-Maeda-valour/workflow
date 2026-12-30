@@ -927,7 +927,7 @@ unsafe の置き場は、次の 2 つだけです。
 - 既知の窓: forkの直後から`prepare_child`の信号のmaskの設定までの短い間に届いたSIGINTは、子へ届くのが少し遅れます(2026-11-12の実装レビュー4回目のトリアージで決めました)。旧版にも似た窓があり、0.25秒の待ちの中に収まります。
 - Rustの単体テストは、`cargo test --locked -p dev-workflow-cli --example adopt_candidate_contract -- --skip diff_snapshot:: --skip candidate_keys:: --skip r4a_rest_support:: --skip resolve_task_dir_definition:: --skip task_digest_definition::`です。取り込んだS3DとR4Aの部品の単体テストは、それぞれのexampleの単体検査(ジョブ`quality`の`quality()`。S3DのMacは`s3d`ジョブの型検査)に残すので外します。件数は未確認です。
 
-認めた旧版との差と、比較の前提の外は、全コマンドの決定の範囲と、#616で足した1つ(旧版の本体を開けない場所からの相対の起動)だけです。時刻つきの一覧は [設計のR4C節](../docs/design.md#r4cに限る承認済みの差)にあります。
+認めた旧版との差と、比較の前提の外は、全コマンドの決定の範囲と、#616で足した1つ(作業場所の親に通る権限が無い場所からの、本体の相対の起動)だけです。時刻つきの一覧は [設計のR4C節](../docs/design.md#r4cに限る承認済みの差)にあります。
 契約は [設計のR4C節](../docs/design.md#候補の採用と改名r4c)にあります。
 [比較の手順と件数](../docs/testing.md#r4cの比較)に従ってください。通常の`cargo test --locked`だけでは、旧版との比較は完了しません。
 

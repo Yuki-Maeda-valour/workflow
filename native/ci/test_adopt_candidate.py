@@ -183,6 +183,30 @@ class Comparator(unittest.TestCase):
             with self.subTest(kind=kind, after=after, done=done), self.assertRaises(AssertionError):
                 check(kind, before, after, done)
 
+    def test_old_program_stop_accepts_only_the_known_shapes(self):
+        check = self.m.check_old_program_stop
+        head, line, last = 'Traceback (most recent call last):', '    import argparse', 'PermissionError: [Errno 13] Permission denied'
+        frame = '  File "legacy-tree/skills/create-task/scripts/adopt-candidate.py", line 3, in <module>'
+        crash = lambda *lines: ('\n'.join(lines) + '\n').encode()  # noqa: E731
+        good = crash(head, frame, line, last)
+        check('darwin', (1, b'', good))
+        check('darwin', (1, b'', crash(head, frame.replace('line 3', 'line 9'), line, 'PermissionError')))
+        # Mac の実機の形(2 機種とも同じ)。`KeyError` の Traceback の後に、2 つ目の Traceback が続く。
+        check('darwin', (1, b'', crash(
+            head, '  File "<frozen importlib._bootstrap_external>", line 1372, in _path_importer_cache', "KeyError: 'legacy-tree/skills/create-task/scripts'",
+            '', 'During handling of the above exception, another exception occurred:', '',
+            head, frame, line, '  File "<frozen importlib._bootstrap_external>", line 1505, in __init__', last)))
+        opened = (f"{self.m.OLD_PYTHON}: can't open file '<W>/closed/in/legacy-tree/skills/create-task/scripts/adopt-candidate.py': "
+                  '[Errno 13] Permission denied\n').encode()
+        check('linux', (2, b'', opened))
+        for platform, result in (
+                ('darwin', (2, b'', good)), ('darwin', (0, b'', good)), ('darwin', (1, b'x', good)), ('darwin', (1, b'', b'')),
+                ('darwin', (2, b'', opened)), ('darwin', (1, b'', crash(head, frame, '    import json', last))),
+                ('darwin', (1, b'', crash(head, frame, line, 'KeyError: 1'))), ('darwin', (1, b'', crash(frame, line, last))),
+                ('linux', (1, b'', good)), ('linux', (1, b'', opened)), ('linux', (2, b'x', opened)), ('linux', (2, b'', opened + b'x'))):
+            with self.subTest(platform=platform, result=result), self.assertRaises(AssertionError):
+                check(platform, result)
+
     def test_map_covers_every_old_method_exactly_once(self):
         methods = self.m.old_test_methods()
         self.assertEqual(len(methods), 26)
