@@ -1,8 +1,22 @@
-//! `verify` の枠。本体は R4V-2(#591) が書く。それまでは境界の印を返し、ファイルを作らない。
+//! `verify`(旧版 1056〜1064 行)。今の対象が、レビューした記録と同じかを答える。
 use super::args::Args;
-use super::{Guard, boundary};
+use super::check::check_current;
+use super::seal::read_context;
+use super::state::{add_text, get};
+use super::{Guard, frame};
 use crate::commands::environment_guard::error::PyException;
+use crate::commands::environment_guard::pyops::lit;
 
-pub fn verify(_guard: &mut Guard<'_>, args: &Args) -> Result<i64, PyException> {
-    Err(boundary(args.command()))
+pub fn verify(guard: &mut Guard<'_>, args: &Args) -> Result<i64, PyException> {
+    let _frame = frame();
+    let context = read_context(guard, args)?;
+    if !check_current(guard, args, &context)? {
+        guard.print(&lit("RESULT=mismatch"))?;
+        guard.print(&lit("CHANGE=review-or-commit-set"))?;
+        return Ok(1);
+    }
+    guard.print(&lit("RESULT=match"))?;
+    let sum = get(&context.saved, "review_binding_sha256")?;
+    guard.print(&add_text("REVIEW_BINDING_SHA256=", sum)?)?;
+    Ok(0)
 }

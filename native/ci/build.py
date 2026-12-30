@@ -75,11 +75,18 @@ CI_BINARIES += ("review_agent_contract",)
 EXAMPLES += ("review_agent_contract",)
 # R4V(#590)の検査専用入口。比較は build の外の別ジョブ(r4v・r4v-universal)で流す。
 # R4V の example が取り込んだ部品のモジュールの名前(単体検査を R4V の example の検査から外す `--skip` の値)。S2E・S3D・本文ダイジェストと、
-# パスの解決の部品(`review_guard/paths.rs` の中の 3 つ)。`--skip` は部分一致なので、R4V 自身の検査に当たらない `::` つきの名前だけを書く。
+# パスの解決の部品(`review_guard/paths.rs` の中の 3 つ)と、時刻帯の部品を持つ R4H(検査は `r4h_contract` で全部流れる)。
+# `--skip` は部分一致なので、R4V 自身の検査に当たらない `::` つきの名前だけを書く。
 R4V_IMPORTED_SKIPS = ("environment_guard::", "diff_snapshot::", "task_digest_definition::",
-                      "paths::bytes::", "paths::resolver::", "paths::unicode::")
+                      "paths::bytes::", "paths::resolver::", "paths::unicode::", "host_check::")
 CI_BINARIES += ("review_guard_contract",)
 EXAMPLES += ("review_guard_contract",)
+# R4M(#605)の検査専用入口。比較は build の外の別ジョブ(r4m・r4m-universal)で流す。
+# R4M の example が取り込んだ部品のモジュールの名前(単体検査を R4M の example の検査から外す `--skip` の値)。S2E・S3D と、時刻帯の
+# 部品を持つ R4H と、引数の解析の本体(`subcommand_args`。検査は R4V の example で流れる)と、origin の判定を持つ R4N。
+R4M_IMPORTED_SKIPS = ("environment_guard::", "diff_snapshot::", "host_check::", "subcommand_args::", "publish_guard::")
+CI_BINARIES += ("integrate_guard_contract",)
+EXAMPLES += ("integrate_guard_contract",)
 BUILD_FILES = tuple(f"{number}/{name}" for number in (1, 2) for name in CI_BINARIES)
 UNIVERSAL_FILES = CI_BINARIES
 # Rust 1.99.1 の src/ci/docker/scripts/musl-toolchain.sh / musl.sh で確認。
@@ -608,6 +615,10 @@ def quality(name, work):
         # それぞれの検査に残し、ここからは外す。
         run(["cargo", "test", "--locked", "-p", "dev-workflow-cli", "--example", "review_guard_contract", "--",
              *[argument for module in R4V_IMPORTED_SKIPS for argument in ("--skip", module)]], env=env)
+        # R4M の example の単体検査(比較は、必須ジョブ r4m・r4m-universal で流す)。取り込んだ部品の単体検査(`R4M_IMPORTED_SKIPS`)は、
+        # それぞれの検査に残し、ここからは外す。
+        run(["cargo", "test", "--locked", "-p", "dev-workflow-cli", "--example", "integrate_guard_contract", "--",
+             *[argument for module in R4M_IMPORTED_SKIPS for argument in ("--skip", module)]], env=env)
 
 
 def r4r_map(env, folder):
@@ -1295,6 +1306,52 @@ def r4v_universal(name, downloads, work):
     r4v_probe(fixture, env, R4V_MAC_PARTS["r4v-universal"])
 
 
+# R4M(#605)の比較は、build と verify-universal に入れず、別のジョブ(r4m・r4m-universal)で流す。どちらのジョブも、比較器を 1 回だけ
+# 流す(#516 の形)。Linux は全件、Mac は 2 つのジョブとも同じ一覧の件(`--part mac`。OS で変わりうる件と各群の代表)を流す。
+# 違うのは実行ファイルで、r4m は CPU ごとの物、r4m-universal は署名後の Mac 共通の物を使う。
+# 上限は R4V と同じ値にした。内側の上限(比較器の INNER_TIMEOUT)の 40 分が先に効くように、外側は 42 分にする。
+# 42 + 準備(check_workflow.py の R4M_PREPARATION_MINUTES の 15 分)= 57 分 < ジョブの上限 60 分(同じファイルの R4M_TIMEOUTS)。
+# 目標は 1 本 15 分。Mac の比較の実測は、最長 1,440 秒(Intel・R4M-2 #606 の版)で、内側の上限は約 1.7 倍。r4m-universal は未実施。
+R4M_TIMEOUT = 42 * 60
+R4M_UNIVERSAL_PLATFORMS = ("macos-x86_64", "macos-arm64")
+
+
+def r4m_prepare(name, work):
+    """機械を確かめ、S3D・R4C・R4V と同じ道具を用意する(旧版が GNU の grep と bash を使う。Intel Mac は mac-tools の成果物〈#569〉)。
+    返す環境は比較器へ渡す(Mac の比較器は、この PATH から道具を探す)。"""
+    target_config(name)
+    s3d_ci.prepare_tools(name, work)
+    return s3d_ci.environment(work)
+
+
+def r4m_probe(fixture, env, part):
+    """R4M の専用比較(check_integrate_guard.py)。part は Mac の一覧(mac)で、None なら全件。
+    ほかの絞り込みの引数は渡さない(固定の件数の照らしと、比較器自身の検査を含む)。"""
+    run([sys.executable, "-B", ROOT / "native/ci/check_integrate_guard.py", "--fixture", fixture, *(["--part", part] if part else [])],
+        env=env, timeout=R4M_TIMEOUT)
+
+
+def r4m(name, downloads, work):
+    """build の tar を受け取り、2 本が同じことを確かめてから、1 回目の integrate_guard_contract で比較する(#516 の形)。"""
+    env = r4m_prepare(name, work)
+    folder, _ = extract_build(name, downloads, work)
+    same_builds(folder, "integrate_guard_contract")
+    r4m_probe(folder / "1" / "integrate_guard_contract", env, "mac" if name in R4M_UNIVERSAL_PLATFORMS else None)
+
+
+def r4m_universal(name, downloads, work):
+    """署名後の Mac の tar を受け取り、署名と CPU を確かめてから、integrate_guard_contract で比較する。"""
+    if name not in R4M_UNIVERSAL_PLATFORMS:
+        raise ValueError("r4m-universal は Mac の 2 機種で実行してください")
+    env = r4m_prepare(name, work)
+    folder, _ = extract_universal(downloads, work)
+    fixture = folder / "integrate_guard_contract"
+    run(["codesign", "--verify", "--strict", "--verbose=2", fixture])
+    if sorted(run(["lipo", "-archs", fixture], capture=True).split()) != ["arm64", "x86_64"]:
+        raise ValueError("Mac の最終ファイルの CPU が違います")
+    r4m_probe(fixture, env, "mac")
+
+
 # R4E(#482)の比較は、build と verify-universal の時間の枠に入らないので、別のジョブで流す。
 R4E_LEGACY_PYTHON = "3.10.11"
 R4E_UNIVERSAL_PLATFORMS = ("macos-x86_64", "macos-arm64")
@@ -1962,7 +2019,7 @@ def mac_tools_pack(name, work):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=("prepare", "build", "reproduce", "combine", "verify-universal", "package", "test", "r4u", "r4d1", "r4e", "r4e-universal", "implement-guard", "implement-guard-universal", "r4g", "r4g-universal", "s3d", "s3d-universal", "r4a-rest", "r4a-rest-universal", "r4c", "r4c-universal", "s2e", "s2e-universal", "r4d3", "r4d2", "r4d2b", "r4d3b", "r4d4", "r4d5", "r4h", "r4h-universal", "d2", "d2-universal", "implement-agent", "implement-agent-universal", "r4j", "r4k", "r4k-universal", "implement-guard-take", "implement-guard-take-universal", "r4q", "r4n", "r4n-universal", "r4l", "r4l-universal", "implement-guard-compare", "implement-guard-compare-universal", "review-agent", "review-agent-universal", "r4v", "r4v-universal", "mac-tools", "build-only", "quality", "build-probe"))
+    parser.add_argument("command", choices=("prepare", "build", "reproduce", "combine", "verify-universal", "package", "test", "r4u", "r4d1", "r4e", "r4e-universal", "implement-guard", "implement-guard-universal", "r4g", "r4g-universal", "s3d", "s3d-universal", "r4a-rest", "r4a-rest-universal", "r4c", "r4c-universal", "s2e", "s2e-universal", "r4d3", "r4d2", "r4d2b", "r4d3b", "r4d4", "r4d5", "r4h", "r4h-universal", "d2", "d2-universal", "implement-agent", "implement-agent-universal", "r4j", "r4k", "r4k-universal", "implement-guard-take", "implement-guard-take-universal", "r4q", "r4n", "r4n-universal", "r4l", "r4l-universal", "implement-guard-compare", "implement-guard-compare-universal", "review-agent", "review-agent-universal", "r4v", "r4v-universal", "r4m", "r4m-universal", "mac-tools", "build-only", "quality", "build-probe"))
     parser.add_argument("--platform", choices=TARGETS)
     parser.add_argument("--downloads", type=Path)
     args = parser.parse_args()
@@ -1987,6 +2044,8 @@ def main():
         if args.command in ("implement-guard-compare", "implement-guard-compare-universal") and not args.platform:
             parser.error("--platform が必要です")
         if args.command in ("r4v", "r4v-universal") and not args.platform:
+            parser.error("--platform が必要です")
+        if args.command in ("r4m", "r4m-universal") and not args.platform:
             parser.error("--platform が必要です")
         if args.command in ("build-only", "quality", "build-probe") and not args.platform:
             parser.error("--platform が必要です")
@@ -2106,6 +2165,10 @@ def main():
             r4v(args.platform, downloads, work)
         elif args.command == "r4v-universal":
             r4v_universal(args.platform, downloads, work)
+        elif args.command == "r4m":
+            r4m(args.platform, downloads, work)
+        elif args.command == "r4m-universal":
+            r4m_universal(args.platform, downloads, work)
         elif args.command == "mac-tools":
             mac_tools_pack(args.platform, work)
     except (OSError, ValueError, KeyError, subprocess.SubprocessError) as error:

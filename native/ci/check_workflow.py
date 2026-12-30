@@ -117,6 +117,8 @@ def native_build_command(command):
     match = match or re.match(r"python3 -B native/ci/build\.py" r" (r4v-universal|r4v)(?: |$)", command)
     # 操作 build を分けた 3 つ(#603)。別々のジョブ(build・quality・build-probe)で流す。
     match = match or re.match(r"python3 -B native/ci/build\.py" r" (build-only|quality|build-probe)(?: |$)", command)
+    # R4M(#605)の比較も、別のジョブ(r4m・r4m-universal)で流す。
+    match = match or re.match(r"python3 -B native/ci/build\.py" r" (r4m-universal|r4m)(?: |$)", command)
     # Intel Mac の比較の道具(#569)は、ジョブ mac-tools で 1 回だけ用意する。
     match = match or re.match(r"python3 -B native/ci/build\.py" r" (mac-tools)(?: |$)", command)
     return match[1] if match else None
@@ -179,6 +181,8 @@ REQUIRED_NATIVE_JOBS = (
     "review-agent-universal",
     "r4v",
     "r4v-universal",
+    "r4m",
+    "r4m-universal",
     "quality",
     "build-probe",
 )
@@ -248,6 +252,14 @@ R4V_JOBS = (
 # (2026-12-28 の run 52163656135)で、取得から単体検査まで約 3.6 分(道具の組み立ては mac-tools のジョブなので除く)。
 R4V_PREPARATION_MINUTES = 15
 R4V_TIMEOUTS = {"r4v": 60, "r4v-universal": 60}
+# R4M(#605)の比較のジョブ。R4V と同じ道具を使うので、mac-tools も待つ。
+R4M_JOBS = (
+    ("r4m", "r4m", set(RUNNERS), ["build", "mac-tools"]),
+    ("r4m-universal", "r4m-universal", {"macos-x86_64", "macos-arm64"}, ["combine", "mac-tools"]),
+)
+# 上限(分)は R4V と同じ形と値: 比較器の 1 回の上限(build.py の R4M_TIMEOUT 42 分)+ 準備 15 分 = 57 < 60 分。Mac の比較の実測は、最長 1,440 秒。
+R4M_PREPARATION_MINUTES = 15
+R4M_TIMEOUTS = {"r4m": 60, "r4m-universal": 60}
 # 上限(分)は S3D の形で決める: 内側の上限(build.py の S2E_TIMEOUT = 3000 秒 = 50 分)× 比較の回数 + 準備(約 5 分)< ジョブの上限。
 # s2e は 2 回(2 回目は比較器自身の検査を省く)で 50 × 2 + 5 = 105 < 120 分、s2e-universal は 1 回で 50 + 5 = 55 < 60 分。
 # 内側の上限が先に効く。ジョブの上限は既存の build(120 分)・verify-universal(60 分)と同じ枠にした。
@@ -315,7 +327,8 @@ R4X4_TIMEOUTS = {"review-agent": 30, "review-agent-universal": 20}
 # Intel Mac の比較の道具(#569)。ジョブ mac-tools が 1 回だけ用意し、同じ run の成果物として渡す。
 # 道具を使ってよいジョブ(build.py の操作と同じ名前)と、mac-tools のほかに待つジョブ。道具を使うジョブを足すときは、ここへ足す。
 MAC_TOOLS_JOBS = {"s3d": "build", "s3d-universal": "combine", "r4c": "build", "r4c-universal": "combine", "r4d3b": "build",
-                  "r4d4": "build", "r4d5": "build", "r4v": "build", "r4v-universal": "combine"}
+                  "r4d4": "build", "r4d5": "build", "r4v": "build", "r4v-universal": "combine",
+                  "r4m": "build", "r4m-universal": "combine"}
 # 上限(分)は、道具の準備の最長 27.6 分(run 51951514854 の r4c)の 2 倍の 55.2 分を、5 分単位に切り上げる。
 MAC_TOOLS_TIMEOUTS = {"mac-tools": 60}
 MAC_TOOLS_FOLDER = "${{ runner.temp }}/native-ci/mac-tools"
@@ -455,6 +468,8 @@ NATIVE_OPERATIONS = {
     "r4l-universal": (MAC_PLATFORMS, "combine", "universal", False),
     "r4v": (set(RUNNERS), "build", "cpu", True),
     "r4v-universal": (MAC_PLATFORMS, "combine", "universal", True),
+    "r4m": (set(RUNNERS), "build", "cpu", True),
+    "r4m-universal": (MAC_PLATFORMS, "combine", "universal", True),
 }
 # 検査ではない、準備・組み立ての操作(1 台で 1 回だけ流すか、どのジョブも流す)。上の一覧には書かない。
 PREPARATION_OPERATIONS = {"prepare", "combine", "package", "test", "mac-tools"}
@@ -473,6 +488,9 @@ MAC_BUNDLES = {
                                      "implement-agent-universal", "implement-guard-take-universal", "r4k", "r4k-universal",
                                      "review-agent", "review-agent-universal")),
     "mac-intel-tools-1": ("macos-x86_64", ("r4c", "r4d3b", "r4c-universal")),
+    # R4M は Intel の比較 1 回が 24 分(1,440 秒)なので、2 つを同じジョブに入れず、ほかの操作とも混ぜない。
+    "mac-intel-tools-2": ("macos-x86_64", ("r4m",)),
+    "mac-intel-tools-3": ("macos-x86_64", ("r4m-universal",)),
     "mac-apple-1": ("macos-arm64", ("r4n", "r4a-rest-universal", "r4u", "implement-agent", "implement-guard-universal",
                                     "implement-guard-compare")),
     "mac-apple-2": ("macos-arm64", ("r4n-universal", "r4a-rest", "r4q", "implement-guard", "implement-guard-take")),
@@ -483,6 +501,7 @@ MAC_BUNDLES = {
     "mac-apple-5": ("macos-arm64", ("r4j", "r4l", "r4l-universal", "r4k", "r4k-universal", "r4e", "r4e-universal",
                                     "r4d1", "r4d3", "r4d2")),
     "mac-apple-tools-1": ("macos-arm64", ("r4c", "r4d3b", "r4c-universal")),
+    "mac-apple-tools-2": ("macos-arm64", ("r4m", "r4m-universal")),
 }
 BUNDLE_NAME = re.compile(r"mac-(intel|apple)-(tools-)?[0-9]+")
 # まとめたジョブの上限(分)= 準備 + 手順の上限の合計 + 余り。GitHub の 1 ジョブの上限 360 分より短くする。
@@ -770,7 +789,7 @@ def check_native_required(document):
     jobs = open_bundles(document)[0]["jobs"]
     problems += [f"必須のジョブがありません: {name}" for name in REQUIRED_NATIVE_JOBS if name not in jobs]
     # 比較のジョブの一覧を足すときは、この並びに足す。
-    for name, subcommand, platforms, needs in (*COMPARISON_JOBS, *R4G_JOBS, *R4C_JOBS, *S2E_JOBS, *D2_JOBS, *IMPLEMENT_GUARD_TAKE_JOBS, *R4L_JOBS, *R4V_JOBS, *BUILD_JOBS):
+    for name, subcommand, platforms, needs in (*COMPARISON_JOBS, *R4G_JOBS, *R4C_JOBS, *S2E_JOBS, *D2_JOBS, *IMPLEMENT_GUARD_TAKE_JOBS, *R4L_JOBS, *R4V_JOBS, *R4M_JOBS, *BUILD_JOBS):
         job = jobs.get(name)
         if not isinstance(job, dict):
             continue
@@ -860,6 +879,8 @@ def operation_timeouts():
     native_timeouts.update(R4X4_TIMEOUTS)
     # R4V(#590)の比較も別のジョブ(r4v・r4v-universal)で流す。
     native_timeouts.update(R4V_TIMEOUTS)
+    # R4M(#605)の比較も別のジョブ(r4m・r4m-universal)で流す。
+    native_timeouts.update(R4M_TIMEOUTS)
     # 操作 build を分けた 3 つ(#603)。
     native_timeouts.update(BUILD_TIMEOUTS)
     # Intel Mac の比較の道具(#569)を用意するジョブ mac-tools。
@@ -1007,6 +1028,8 @@ def check_document(document):
                                and native_build_command(step.get("run")) in R4X4_TIMEOUTS]
         comparison_indices += [index for index, step in enumerate(steps) if isinstance(step, dict)
                                and native_build_command(step.get("run")) in R4V_TIMEOUTS]
+        comparison_indices += [index for index, step in enumerate(steps) if isinstance(step, dict)
+                               and native_build_command(step.get("run")) in R4M_TIMEOUTS]
         python_indices = [index for index, step in enumerate(steps) if isinstance(step, dict)
                           and str(step.get("uses", "")).startswith("actions/setup-python@")]
         if comparison_indices and (len(python_indices) != 1 or not 2 <= python_indices[0] < min(comparison_indices)):
