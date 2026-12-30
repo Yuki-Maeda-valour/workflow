@@ -73,6 +73,29 @@ def wait_absent(pid, timeout=30, send=os.kill):
     return True
 
 
+def ending(pid):
+    """止められた物が、まだ消えていないだけか(回収待ち・終わる途中・届く前の SIGKILL がある)。動いている・眠っている物は False。"""
+    if not sys.platform.startswith('linux'):
+        state = process_state(pid)      # E は、終わる途中(Mac の ps)
+        return state is not None and state in 'ZE'
+    try:
+        with open('/proc/%d/stat' % pid) as handle:
+            fields = handle.read().rsplit(') ', 1)[1].split()
+        with open('/proc/%d/status' % pid) as handle:
+            pending = [int(line.split()[1], 16) for line in handle if line.startswith(('SigPnd:', 'ShdPnd:'))]
+    except OSError:
+        return True      # 読む間に消えた
+    # 6 番目の欄は、カーネルの印(PF_EXITING = 4)。
+    return fields[0] in 'ZX' or bool(int(fields[6]) & 4) or any(mask >> (signal.SIGKILL - 1) & 1 for mask in pending)
+
+
+def wait_gone(pid, timeout=1.0, slow=20.0):
+    """残る物を数えるための待ち。timeout 秒で消えなくても、終わる途中(ending)なら slow 秒まで待つ(#623)。
+
+    止めた物が消えるのが機械の遅れで長引いた回を、「残った」と数えない。止められていない物は、timeout 秒で False。"""
+    return wait_absent(pid, timeout) or ending(pid) and wait_absent(pid, slow)
+
+
 # 後続コマンドの中で、assert_absent_now と同じ規則で不在を確かめる関数(品質コマンドに埋め込む)。
 ABSENT_NOW = '''def absent_now(send, target):
     end = time.monotonic() + 1

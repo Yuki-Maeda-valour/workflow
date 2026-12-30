@@ -10,6 +10,7 @@
 """
 import ast
 import errno
+import io
 import os
 from pathlib import Path
 import pty
@@ -17,6 +18,7 @@ import select
 import signal
 import subprocess
 import sys
+import threading
 import time
 import unittest
 from unittest import mock
@@ -389,6 +391,49 @@ class ProcessStateTest(unittest.TestCase):
             self.assertEqual((False, 'S'), self.wait(4242, lambda state: state == 'Z', .02,
                                                      read=lambda pid: reads.append(pid) or 'S'))
             self.assertGreaterEqual(len(reads), 2)
+
+
+class WaitGoneTest(unittest.TestCase):
+    """残る物を数えるための待ち(wait_gone): 終わる途中の物だけを長く待つ(#623)。"""
+
+    def child(self):
+        process = subprocess.Popen(['sleep', '60'], stdin=subprocess.DEVNULL)
+        self.addCleanup(process.wait)
+        self.addCleanup(process.kill)
+        return process
+
+    def test_a_process_that_is_going_away_is_waited_for(self):
+        wait_gone = need(self, 'wait_gone')
+        process = self.child()
+        process.kill()
+        # 回収されるまでの間は、kill(0) には在るように見える。
+        reaper = threading.Timer(1.0, process.wait)
+        reaper.start()
+        self.addCleanup(reaper.join)
+        self.assertTrue(wait_gone(process.pid, timeout=0.2))
+
+    def test_a_process_that_stays_is_left_at_once(self):
+        wait_gone = need(self, 'wait_gone')
+        process = self.child()
+        started = time.monotonic()
+        self.assertFalse(wait_gone(process.pid, timeout=0.2))
+        self.assertLess(time.monotonic() - started, 10)
+        # 回収されない物も、上限で「残った」と数える。
+        process.kill()
+        self.assertFalse(wait_gone(process.pid, timeout=0.2, slow=0.2))
+
+    @unittest.skipUnless(LINUX, '/proc は Linux だけ')
+    def test_a_pending_kill_is_going_away(self):
+        ending = need(self, 'ending')
+        status = 'Name:\tx\nSigPnd:\t%s\nShdPnd:\t%s\n'
+        line = '12 (a) b) %s 1 1 1 0 -1 %d 0 0'
+        clear, kill, term = '0' * 16, '%016x' % (1 << 8), '%016x' % (1 << 14)
+        for state, flags, own, shared, want in (('S', 0, clear, clear, False), ('S', 0, clear, kill, True),
+                                                ('S', 0, kill, clear, True), ('S', 0, term, term, False),
+                                                ('R', 4, clear, clear, True), ('Z', 0, clear, clear, True)):
+            texts = {'stat': line % (state, flags), 'status': status % (own, shared)}
+            with mock.patch('builtins.open', lambda path, *a: io.StringIO(texts[path.rsplit('/', 1)[1]])):
+                self.assertEqual(ending(12), want, (state, flags, own, shared))
 
 
 class ReadUntilMarkerTest(unittest.TestCase):
