@@ -164,6 +164,7 @@ python3 -c "import ast,sys; [ast.parse(open(p).read()) for p in sys.argv[1:]]" s
 
 - `python3 -B scripts/run-all.py`
   - 6 種類のテスト(unittest・loop-selftest・review-agent・implement-agent・diff-snapshot・implement-guard の selftest)を流す。共通の枠(同時に動かす数。既定は使える CPU の数)で重い順に流すのは 4 種(unittest・loop-selftest・implement-guard-selftest・diff-snapshot-selftest)。review-agent と implement-agent の selftest は、待ちが主なので枠を使わず、最初に始める。
+  - implement-guard と diff-snapshot の selftest は、共通入口 `launch.sh` を経た形でも流す(未設定と `rust` の 2 通り。#626。落ちてよい確かめは `scripts/selftest-via-launch.tsv` に固定)。
   - loop-selftest は、legacy の単位と、同じ節を `DEV_WORKFLOW_ENGINE=rust` で流す rust の単位(D2・#542。節の扱いは `scripts/loop-selftest-rust.tsv`)の 2 通りを流す。
   - `~/.local/state/dev-workflow` が無ければ、自分で作る。
 - 2.36 より古い git(この作業機の 2.34.1 など)では、loop 系のテストが変更と関係なく落ちる。新しい git の容器で流す: `bash scripts/run-all-container.sh`
@@ -573,7 +574,7 @@ EOF
 - SHA は 40 桁で書く。
 - 終了コードは、容器の入口の終了コード(`run-all.py` と同じ。時間切れは 124)。
 - 「最後の `結果:` の行」の所には、`run-all.py` が最後に出す、`結果:` で始まる行を、字面を変えずに書く。
-- 「内訳」は、`run-all.py` が出す `結果(` で始まる 7 行を、出た順に 1 行ずつ `- 内訳: ` を付けて、字面を変えずに書く。件数はこの行にあり、省かない。
+- 「内訳」は、`run-all.py` が出す `結果(` で始まる 9 行を、出た順に 1 行ずつ `- 内訳: ` を付けて、字面を変えずに書く。件数はこの行にあり、省かない。
 - 流し直したら、`- 流し直し: なし` の代わりに、回ごとに `- 流し直し <回>: <理由>。前の回は <前の回の終了コードと結果の行>` の行を書く。
   - 前の回に結果の行が出なかったとき(時間切れで止めたときなど。`run-all.py` は、止められると最後の `結果:` の行を出さない)は、`<前の回の終了コードと結果の行>` の所に `終了コード <数> / 結果の行なし(<理由>)` と書く。
   - 最後に流した回の内訳の行の件数は、省かない。

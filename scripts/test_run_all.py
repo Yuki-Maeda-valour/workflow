@@ -153,6 +153,12 @@ def write_rust_table(scripts, sections):
     (scripts / "loop-selftest-rust.tsv").write_text("".join(f"{name}\tsame\t0\t0\n" for name in names), encoding="utf-8")
 
 
+def write_via_table(scripts, *rows):
+    """入口を経た selftest の表(selftest-via-launch.tsv)。既定は、流さないケースも落ちる行も無い表。"""
+    text = "# 注記\n" + "".join("\t".join(map(str, row)) + "\n" for row in rows)
+    (scripts / "selftest-via-launch.tsv").write_text(text, encoding="utf-8")
+
+
 def selftest(passed, extra="", lock=True):
     """偽の selftest。PASS を passed 件出す。extra は、結果の行の前に走る処理。lock が偽なら、枠を使わない単位。"""
     return f'''#!/usr/bin/env bash
@@ -197,7 +203,7 @@ if [ "${1:-}" = "--list" ]; then
 fi
 ''' + LOCK_SH + r'''
 if [ "$mode" = one0 ]; then echo "結果: PASS 0 件 / FAIL 0 件"; exit 0; fi
-[ -z "${FAKE_GUARD_LOG:-}" ] || printf '%s\n' "${2:-(なし)}" >>"$FAKE_GUARD_LOG"
+[ -z "${FAKE_GUARD_LOG:-}" ] || [ -n "${IMPLEMENT_GUARD:-}" ] || printf '%s\n' "${2:-(なし)}" >>"$FAKE_GUARD_LOG"
 echo "結果: PASS $(count_of "${2:-}") 件 / FAIL 0 件"
 '''
 
@@ -247,6 +253,7 @@ class RunAllTest(unittest.TestCase):
         self.write_test("test_a.py", PASSING)
         self.write_test("test_b.py", OTHER)
         self.write_loop()
+        write_via_table(self.scripts)
         self.write_guard()
         self.write(AGENT, selftest(4, OUTSIDE_HANG, lock=False))
         self.write(REVIEW, selftest(3, OUTSIDE_HANG, lock=False))
@@ -297,7 +304,7 @@ class RunAllTest(unittest.TestCase):
 
     # ---- 全部合格 ----
 
-    def test_all_pass_prints_seven_result_lines_and_final_line(self):
+    def test_all_pass_prints_nine_result_lines_and_final_line(self):
         result = self.run_all("-j", "4")
         self.assertEqual(0, result.returncode, result.stdout + result.stderr)
         out = result.stdout
@@ -309,14 +316,17 @@ class RunAllTest(unittest.TestCase):
             "結果(implement-agent-selftest.sh): PASS 4 件 / FAIL 0 件",
             "結果(diff-snapshot-selftest.sh): PASS 5 件 / FAIL 0 件",
             "結果(implement-guard-selftest.sh): PASS 8 件 / FAIL 0 件",
+            "結果(入口を経た 2 本の selftest の未設定の分): PASS 13 件 / FAIL 0 件",
+            "結果(入口を経た 2 本の selftest の rust の分): PASS 13 件 / FAIL 0 件",
         ]
-        tail = out.strip().splitlines()[-8:]
-        self.assertEqual(order, tail[:7], out)
-        self.assertRegex(tail[7], r"^結果: 合格 / \d+\.\d 秒$")
+        tail = out.strip().splitlines()[-10:]
+        self.assertEqual(order, tail[:9], out)
+        self.assertRegex(tail[9], r"^結果: 合格 / \d+\.\d 秒$")
         self.assertNotIn("異常:", out)
         self.assertNotIn("=====", out)
-        # 単位は 2(unittest)+ 3(loop)+ 3(loop の rust)+ 7(guard)+ 1(diff)+ 2(枠の外)= 18。
-        self.assertIn("18 個の単位を、同時に 4 個まで流す(枠の外: review-agent-selftest.sh・implement-agent-selftest.sh)", out)
+        # 単位は 2(unittest)+ 3(loop)+ 3(loop の rust)+ 7(guard)+ 1(diff)+ 2(枠の外)と、
+        # 入口を経た 2 本の未設定と rust の 2 × (7 + 1)= 34。
+        self.assertIn("34 個の単位を、同時に 4 個まで流す(枠の外: review-agent-selftest.sh・implement-agent-selftest.sh)", out)
         self.assertIn("loop-selftest rust (節の外だけ)  PASS 3 件 / FAIL 0 件", out)
         self.assertIn("unittest test_a.py  3 件", out)
         self.assertIn("loop-selftest (節の外だけ)  PASS 3 件 / FAIL 0 件", out)
@@ -412,6 +422,64 @@ class RunAllTest(unittest.TestCase):
         self.assertEqual(1, result.returncode, result.stdout + result.stderr)
         self.assertIn("異常: implement-guard-selftest.sh --only A: 確かめが 1 件も流れていない", result.stdout)
 
+    # ---- 入口を経た selftest(#626) ----
+
+    GOOD_ROWS = (("implement-guard", "both", "skip", "L", 3, "写しを流すケース"),
+                 ("implement-guard", "both", "fail", "A1 写し(実際: PLACE=<TMP>/x / 期待: <SHA256>)", 1, "写しにならない"),
+                 ("diff-snapshot", "rust", "fail", "⑬ 偽の mv(実際: 0 / 期待: 20)", 2, "mv を起動しない"))
+
+    def via_run(self, *rows, guard_fail=1, diff_fail=2, code=1, **extra):
+        """入口を経たときだけ決まった行が落ちる偽の selftest を、表 rows で流す。"""
+        write_via_table(self.scripts, *(rows or self.GOOD_ROWS))
+        note = ('printf "%s|" "$(basename "$0")" "${2:-}" "${DEV_WORKFLOW_ENGINE-unset}" "$SELFTEST_VIA_COMMAND" '
+                '"$SELFTEST_VIA_LAUNCH" "$(umask)" "$@NAME@" >>"$RUN_ALL_MARKS/via.log"; echo >>"$RUN_ALL_MARKS/via.log"\n')
+        self.write(GUARD, GUARD_UNIVERSE.replace("%(all_cases)s", ALL_CASES_STANDARD).replace(
+            'if [ "$mode" = one0 ]', 'if [ -n "${IMPLEMENT_GUARD:-}" ]; then\n' + note.replace("@NAME@", "IMPLEMENT_GUARD")
+            + f'if [ "$2" = A ]; then for i in $(seq {guard_fail}); do '
+              'echo "FAIL  A1 写し(実際: PLACE=/some/tmp.abcdefgh1$i/x / 期待: ' + "a" * 64 + ')"; done\n'
+              f'echo "結果: PASS $((2 - {guard_fail})) 件 / FAIL {guard_fail} 件"; exit {code}; fi\nfi\n'
+              'if [ "$mode" = one0 ]'))
+        self.write(DIFF, selftest(5, 'if [ -n "${DIFF_SNAPSHOT:-}" ]; then\n' + note.replace("@NAME@", "DIFF_SNAPSHOT")
+                                  + f'if [ "${{DEV_WORKFLOW_ENGINE-}}" = rust ]; then for i in $(seq {diff_fail}); do '
+                                    'echo "FAIL  ⑬ 偽の mv(実際: 0 / 期待: 20)"; done\n'
+                                    f'echo "結果: PASS $((5 - {diff_fail})) 件 / FAIL {diff_fail} 件"; exit 1; fi\nfi'))
+        return self.run_all("-j", "4", **extra)
+
+    def test_via_launch_units_pass_only_when_failures_equal_the_table(self):
+        result = self.via_run(DEV_WORKFLOW_ENGINE="rust", DIFF_SNAPSHOT="", IMPLEMENT_GUARD="", SELFTEST_VIA_LAUNCH="/x")
+        self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+        self.assertIn("入口経由(未設定) implement-guard-selftest.sh --only A  PASS 1 件 / FAIL 1 件(一覧どおり)", result.stdout)
+        self.assertIn("結果(入口を経た 2 本の selftest の未設定の分): PASS 9 件 / FAIL 1 件", result.stdout)
+        self.assertIn("結果(入口を経た 2 本の selftest の rust の分): PASS 7 件 / FAIL 3 件", result.stdout)
+        # 流さない L は起動しない。渡す環境変数と umask は、呼び出し元の値によらない。
+        self.assertNotIn("入口経由(rust) implement-guard-selftest.sh --only L", result.stdout)
+        launch = self.root / "plugins/dev-workflow/bin/dev-workflow/launch.sh"
+        via = self.scripts / "selftest-via-launch.sh"
+        expected = [f"{script}|{only}|{engine}|{command}|{launch}|0022|{via}|"
+                    for engine in ("unset", "rust")
+                    for script, command, onlys in ((GUARD.name, "implement-guard", ("A", "B", "M1", "M2")),
+                                                   (DIFF.name, "diff-snapshot", ("",))) for only in onlys]
+        self.assertEqual(sorted(expected), sorted((self.marks / "via.log").read_text(encoding="utf-8").splitlines()))
+
+    def test_via_launch_units_reject_every_difference_from_the_table(self):
+        good = self.GOOD_ROWS
+        other = ("implement-guard", "unset", "fail", "B1 落ちない行", 1, "理由")
+        for name, rows, options, message in (
+                ("表に無い失敗", (good[0], good[2]), {}, "一覧に無い失敗(実際 1 件・一覧 0 件): A1 写し"),
+                ("落ちなかった行", (*good, other), {}, "一覧にあるのに落ちなかった(実際 0 件・一覧 1 件): B1 落ちない行"),
+                ("片方の設定だけの行", (good[0], good[1], (*good[2][:1], "both", *good[2][2:])), {},
+                 "入口経由(未設定) diff-snapshot-selftest.sh: 一覧にあるのに落ちなかった"),
+                ("件数", good, {"diff_fail": 1}, "落ちた件数が一覧と違う(実際 1 件・一覧 2 件): ⑬ 偽の mv"),
+                ("終了コード", good, {"code": 0}, "終了コード 0 が、FAIL 1 件と合わない"),
+                ("流さない件数", ((*good[0][:4], 2, "理由"), *good[1:]), {},
+                 "launch-rust の implement-guard の確かめ 5 件が、直接流した数から流さない 2 件を引いた 6 件と合わない"),
+                ("無いケース", (*good, (*other[:3], "Z9 行", 1, "理由")), {}, "ALL_CASES に無いケースの行がある: Z9")):
+            with self.subTest(name=name):
+                result = self.via_run(*rows, **options)
+                self.assertEqual(1, result.returncode, result.stdout + result.stderr)
+                self.assertIn(message, result.stdout)
+                self.assertNotIn("結果: 合格", result.stdout)
+
     # ---- 重い順・重み ----
 
     def test_plan_lists_outside_first_then_slot_units_by_weight(self):
@@ -420,13 +488,13 @@ class RunAllTest(unittest.TestCase):
         result = self.run_all("--plan", "-j", "5", PATH=self.fake_git("2.56.0"))
         self.assertEqual(0, result.returncode, result.stdout + result.stderr)
         lines = result.stdout.splitlines()
-        self.assertEqual("計画: 枠の単位 16 個を、同時に 5 個まで流す(ほかに枠の外 2 個)", lines[0])
+        self.assertEqual("計画: 枠の単位 32 個を、同時に 5 個まで流す(ほかに枠の外 2 個)", lines[0])
         outside = [line for line in lines if line.startswith("枠の外  ")]
         self.assertEqual(["枠の外  review-agent-selftest.sh", "枠の外  implement-agent-selftest.sh"], outside)
         slot = [re.match(r"^\s*(\d+)  +([\d.]+) 秒  (記録|表|既定)  (.*)$", line) for line in lines]
         slot = [match.groups() for match in slot if match]
-        self.assertEqual(16, len(slot), result.stdout)
-        self.assertEqual([str(number) for number in range(1, 17)], [item[0] for item in slot])
+        self.assertEqual(32, len(slot), result.stdout)
+        self.assertEqual([str(number) for number in range(1, 33)], [item[0] for item in slot])
         weights = [float(item[1]) for item in slot]
         self.assertEqual(sorted(weights, reverse=True), weights)
         # 出所は、記録 → 表 → 既定の順に決まる。
@@ -437,7 +505,7 @@ class RunAllTest(unittest.TestCase):
         self.assertEqual((14.0, "表"), by_label["loop-selftest (節の外だけ)"])
         self.assertEqual((14.0, "表"), by_label["loop-selftest rust (節の外だけ)"])
         self.assertEqual("unittest test_b.py", slot[0][3])
-        self.assertRegex(lines[-1], r"^  16  ")
+        self.assertRegex(lines[-1], r"^  32  ")
 
     def test_plan_prints_no_start_lines_and_runs_nothing(self):
         result = self.run_all("--plan")
@@ -532,10 +600,10 @@ class RunAllTest(unittest.TestCase):
         self.assertIn("git: git version 2.34.1", lines)
         self.assertIn("(bash scripts/run-all-container.sh)で流す", lines[warnings[0]])
         progress = [index for index, line in enumerate(lines) if line.startswith(("ok  ", "FAIL"))]
-        # 始めの警告は最初の単位の前に、最後の警告は最後の単位の後で、部ごとの結果の行(7 行)と最後の行の前に出る。
+        # 始めの警告は最初の単位の前に、最後の警告は最後の単位の後で、部ごとの結果の行(9 行)と最後の行の前に出る。
         self.assertLess(warnings[0], min(progress))
         self.assertGreater(warnings[1], max(progress))
-        self.assertEqual(len(lines) - 9, warnings[1], result.stdout)
+        self.assertEqual(len(lines) - 11, warnings[1], result.stdout)
         plan = self.run_all("--plan", PATH=path)
         planned = [line for line in plan.stdout.splitlines() if line.startswith("警告:")]
         self.assertEqual(2, len(planned), plan.stdout)
@@ -572,10 +640,10 @@ class RunAllTest(unittest.TestCase):
         self.assertEqual(lines.index("git: git version 2.56.0") + 1, lines.index("python: 3.9.18 (fake)"), result.stdout)
         self.assertIn("Python 3.10 の容器(bash scripts/run-all-container.sh)で流す", lines[warnings[0]])
         progress = [index for index, line in enumerate(lines) if line.startswith(("ok  ", "FAIL"))]
-        # 始めの警告は最初の単位の前に、最後の警告は最後の単位の後で、部ごとの結果の行(7 行)と最後の行の前に出る。
+        # 始めの警告は最初の単位の前に、最後の警告は最後の単位の後で、部ごとの結果の行(9 行)と最後の行の前に出る。
         self.assertLess(warnings[0], min(progress))
         self.assertGreater(warnings[1], max(progress))
-        self.assertEqual(len(lines) - 9, warnings[1], result.stdout)
+        self.assertEqual(len(lines) - 11, warnings[1], result.stdout)
         self.assertRegex(lines[-1], r"^結果: 合格 / \d+\.\d 秒$")
         plan = self.run_as_python((3, 9, 18), "--plan", PATH=path)
         self.assertEqual(0, plan.returncode, plan.stdout + plan.stderr)
@@ -624,7 +692,9 @@ class RunAllTest(unittest.TestCase):
         for expected in ("unittest_test_a.py.log", "loop_alpha.log", "loop_(節の外だけ).log", "implement-guard_A.log",
                          "diff-snapshot.log", "review-agent.log", "implement-agent.log"):
             self.assertIn(expected, names)
-        self.assertEqual(18, len(names), names)
+        self.assertEqual(34, len(names), names)
+        self.assertIn("launch-rust_implement-guard_L-a.log", names)
+        self.assertIn("launch-unset_diff-snapshot.log", names)
         self.assertIn("loop-rust_alpha.log", names)
         self.assertIn("PASS  alpha 1", (self.logs / "loop_alpha.log").read_text(encoding="utf-8"))
 
@@ -756,12 +826,14 @@ class Three(unittest.TestCase):
 
 # モックの diff-snapshot-selftest.sh の仕掛け(印のフォルダの中の印のファイルで、一度だけ働く。鍵に入るものは変えない)。
 DIFF_HOOKS = r"""
+if [ -z "${DIFF_SNAPSHOT:-}" ]; then
 if [ -e "$RUN_ALL_MARKS/fail-once" ]; then rm -f "$RUN_ALL_MARKS/fail-once"; echo "結果: PASS 0 件 / FAIL 1 件"; exit 1; fi
 if [ -e "$RUN_ALL_MARKS/touch-plugins" ]; then rm -f "$RUN_ALL_MARKS/touch-plugins"; echo "書き換えた" >>plugins/dev-workflow/notes.md; fi
 if [ -e "$RUN_ALL_MARKS/write-pycache" ]; then
   rm -f "$RUN_ALL_MARKS/write-pycache"
   mkdir -p plugins/dev-workflow/__pycache__
   echo pyc >plugins/dev-workflow/__pycache__/m.cpython-310.pyc
+fi
 fi
 """
 
@@ -794,7 +866,9 @@ UNITTEST_LABELS = frozenset({"unittest test_a.py", "unittest test_b.py", "unitte
 BASH_LABELS = frozenset({
     "loop-selftest (節の外だけ)", "loop-selftest alpha", "loop-selftest beta",
     "loop-selftest rust (節の外だけ)", "loop-selftest rust alpha", "loop-selftest rust beta",
-    *(f"implement-guard-selftest.sh --only {name}" for name in ("A", "B", "M1", "M2", "L-a", "L-b", "L-c")),
+    *(f"{prefix}implement-guard-selftest.sh --only {name}" for prefix in ("", "入口経由(未設定) ", "入口経由(rust) ")
+      for name in ("A", "B", "M1", "M2", "L-a", "L-b", "L-c")),
+    "入口経由(未設定) diff-snapshot-selftest.sh", "入口経由(rust) diff-snapshot-selftest.sh",
     "diff-snapshot-selftest.sh", "review-agent-selftest.sh", "implement-agent-selftest.sh"})
 ALL_LABELS = UNITTEST_LABELS | BASH_LABELS
 PROGRESS = re.compile(r"^(?:ok  |FAIL) +\d+\.\d 秒  (.+?)  ", re.M)
@@ -825,6 +899,7 @@ class RunAllReuseTest(unittest.TestCase):
         self.write_test("test_b.py", OTHER)
         self.write_test("test_host_check.py", THREE)
         self.write_loop()
+        write_via_table(self.scripts)
         self.write(GUARD, GUARD_UNIVERSE.replace(LOCK_SH, MARK_SH + LOCK_SH, 1).replace("%(all_cases)s",
                                                                                           ALL_CASES_STANDARD))
         self.write(AGENT, selftest(4, MARK_SH, lock=False))
@@ -917,21 +992,21 @@ class RunAllReuseTest(unittest.TestCase):
 
     def test_default_run_is_unchanged_and_records_results(self):
         out = self.run_ok()
-        self.assertEqual(20, self.started())
+        self.assertEqual(36, self.started())
         self.assertFalse([line for line in out.splitlines() if line.startswith("使い回し")], out)
         self.assertNotIn("使い回せない", out)
-        self.assertIn("20 個の単位を、同時に 8 個まで流す(枠の外: review-agent-selftest.sh・implement-agent-selftest.sh)", out)
+        self.assertIn("36 個の単位を、同時に 8 個まで流す(枠の外: review-agent-selftest.sh・implement-agent-selftest.sh)", out)
         self.assertRegex(out.strip().splitlines()[-1], r"^結果: 合格 / \d+\.\d 秒$")
-        self.assertEqual(20, len(self.record()["units"]))
+        self.assertEqual(36, len(self.record()["units"]))
         self.run_ok()
-        self.assertEqual(40, self.started())
+        self.assertEqual(72, self.started())
 
     def test_first_reuse_runs_everything_because_no_record(self):
         out = self.run_ok("--reuse")
-        self.assertEqual(20, self.started())
-        self.assertIn("使い回し: 入力が前の合格と同じ 0 個の単位は流さない(新しく流すのは 20 個)", out)
-        self.assertIn("新しく流す理由: 記録が無い 20 個\n", out)
-        self.assertIn("使い回した単位: 0 個 / 新しく流した単位: 20 個", out)
+        self.assertEqual(36, self.started())
+        self.assertIn("使い回し: 入力が前の合格と同じ 0 個の単位は流さない(新しく流すのは 36 個)", out)
+        self.assertIn("新しく流す理由: 記録が無い 36 個\n", out)
+        self.assertIn("使い回した単位: 0 個 / 新しく流した単位: 36 個", out)
         self.assertRegex(out.strip().splitlines()[-1], r"^結果: 合格 / \d+\.\d 秒$")
 
     def test_second_reuse_starts_no_unit_and_keeps_the_counts(self):
@@ -939,17 +1014,17 @@ class RunAllReuseTest(unittest.TestCase):
         count = self.started()
         second = self.run_ok("--reuse")
         self.assertEqual(count, self.started(), second)
-        self.assertIn("使い回し: 入力が前の合格と同じ 20 個の単位は流さない(新しく流すのは 0 個)", second)
+        self.assertIn("使い回し: 入力が前の合格と同じ 36 個の単位は流さない(新しく流すのは 0 個)", second)
         self.assertNotIn("新しく流す理由:", second)
         self.assertIn("0 個の単位を、同時に 8 個まで流す(枠の外: なし)", second)
         self.assertEqual(set(ALL_LABELS), set(REUSED.findall(second)))
         self.assertRegex(second, r"(?m)^使い回し +\d+\.\d 秒  implement-guard-selftest.sh --only L-a  PASS 1 件 / FAIL 0 件$")
         self.assertRegex(second, r"(?m)^使い回し +\d+\.\d 秒  unittest test_host_check.py \[2/2\]  1 件$")
-        self.assertEqual(7, len(self.result_lines(first)))
+        self.assertEqual(9, len(self.result_lines(first)))
         self.assertEqual(self.result_lines(first), self.result_lines(second))
         lines = second.strip().splitlines()
-        self.assertEqual("使い回した単位: 20 個 / 新しく流した単位: 0 個", lines[-9])
-        self.assertRegex(lines[-1], r"^結果: 合格\(20 個の単位は使い回した\)/ \d+\.\d 秒$")
+        self.assertEqual("使い回した単位: 36 個 / 新しく流した単位: 0 個", lines[-11])
+        self.assertRegex(lines[-1], r"^結果: 合格\(36 個の単位は使い回した\)/ \d+\.\d 秒$")
 
     def test_host_and_unknown_image_neither_reuse_nor_record(self):
         for image, reason in ((None, "ホストで流しているので、使い回さない"), ("不明", "容器のイメージの ID が分からない"),
@@ -957,7 +1032,7 @@ class RunAllReuseTest(unittest.TestCase):
             with self.subTest(image=image):
                 before = self.started()
                 out = self.run_ok("--reuse", RUN_ALL_IMAGE=image)
-                self.assertEqual(20, self.started() - before)
+                self.assertEqual(36, self.started() - before)
                 self.assertIn(f"注意: 使い回せない({reason})。全部の単位を新しく流す", out)
                 self.assertNotIn("使い回し:", out)
                 self.assertRegex(out.strip().splitlines()[-1], r"^結果: 合格 / \d+\.\d 秒$")
@@ -980,14 +1055,14 @@ class RunAllReuseTest(unittest.TestCase):
     def test_change_under_plugins_runs_everything(self):
         self.run_ok("--reuse")
         self.append(NOTES, "!")
-        self.rerun(ALL_LABELS, "入力のファイルが違う 20 個")
+        self.rerun(ALL_LABELS, "入力のファイルが違う 36 個")
 
     def test_adding_or_changing_the_dockerfile_runs_everything(self):
         self.run_ok("--reuse")
         self.write("scripts/container/Dockerfile", "FROM ubuntu:22.04\n")
-        self.rerun(ALL_LABELS, "入力のファイルが違う 20 個")
+        self.rerun(ALL_LABELS, "入力のファイルが違う 36 個")
         self.append("scripts/container/Dockerfile", "#")
-        self.rerun(ALL_LABELS, "入力のファイルが違う 20 個")
+        self.rerun(ALL_LABELS, "入力のファイルが違う 36 個")
 
     def test_permission_only_changes_run_the_units_that_hold_the_file(self):
         self.run_ok("--reuse")
@@ -997,7 +1072,7 @@ class RunAllReuseTest(unittest.TestCase):
         (self.root / "docs").chmod(0o700)
         self.rerun(UNITTEST_LABELS, "入力のファイルが違う 4 個")
         (self.root / NOTES).chmod(0o444)
-        self.rerun(ALL_LABELS, "入力のファイルが違う 20 個")
+        self.rerun(ALL_LABELS, "入力のファイルが違う 36 個")
 
     def test_git_folders_are_not_in_the_inventory(self):
         # 容器の入口は、流すたびに git init と commit をする(.git の中身は毎回変わる)。
@@ -1012,19 +1087,19 @@ class RunAllReuseTest(unittest.TestCase):
     def test_empty_directory_under_plugins_runs_everything(self):
         self.run_ok("--reuse")
         (self.root / "plugins/dev-workflow/skills/empty-probe").mkdir(parents=True)
-        self.rerun(ALL_LABELS, "入力のファイルが違う 20 個")
+        self.rerun(ALL_LABELS, "入力のファイルが違う 36 個")
 
     def test_modules_that_can_shadow_the_standard_library_run_everything(self):
         self.run_ok("--reuse")
         self.write("json.py", "FAIL = 0\n")
-        self.rerun(ALL_LABELS, "入力のファイルが違う 20 個")
+        self.rerun(ALL_LABELS, "入力のファイルが違う 36 個")
         self.write("scripts/json.py", SHADOW_JSON)
-        self.rerun(ALL_LABELS, "入力のファイルが違う 20 個")
+        self.rerun(ALL_LABELS, "入力のファイルが違う 36 個")
         self.write("json/__init__.py", "")
         self.write("json/decoder.py", "VALUE = 1\n")
-        self.rerun(ALL_LABELS, "入力のファイルが違う 20 個")
+        self.rerun(ALL_LABELS, "入力のファイルが違う 36 個")
         self.append("json/decoder.py", "#")
-        self.rerun(ALL_LABELS, "入力のファイルが違う 20 個")
+        self.rerun(ALL_LABELS, "入力のファイルが違う 36 個")
 
     def test_shadow_module_in_the_working_folder_changes_the_loop_result(self):
         self.write_loop(LOOP_SECTIONS + LOOP_SHADOW)
@@ -1033,7 +1108,7 @@ class RunAllReuseTest(unittest.TestCase):
         self.run_ok("--reuse")
         self.rerun(set())
         self.write("json.py", "FAIL = 1\n")
-        out = self.rerun(self.labels, "入力のファイルが違う 22 個", 1)
+        out = self.rerun(self.labels, "入力のファイルが違う 38 個", 1)
         self.assertRegex(out, r"(?m)^FAIL +\d+\.\d 秒  loop-selftest shadow  PASS \d+ 件 / FAIL 1 件$")
 
     def test_ignored_file_runs_only_unittest(self):
@@ -1058,15 +1133,15 @@ class RunAllReuseTest(unittest.TestCase):
         self.run_ok("--reuse")
         self.rerun(set())
         self.append(NOTES, "!")
-        self.rerun(ALL_LABELS, "入力のファイルが違う 20 個")
+        self.rerun(ALL_LABELS, "入力のファイルが違う 36 個")
 
     def test_links_out_of_the_part_make_the_scope_undetermined(self):
         self.run_ok("--reuse")
         outside = self.base / "outside.txt"
         outside.write_text("外\n", encoding="utf-8")
-        cases = (("to-docs.md", "../../docs/x.md", "範囲が決まらない 16 個・入力のファイルが違う 4 個"),
-                 ("to-outside.md", str(outside), "範囲が決まらない 20 個"),
-                 ("to-folder", "../../docs", "範囲が決まらない 20 個"))
+        cases = (("to-docs.md", "../../docs/x.md", "範囲が決まらない 32 個・入力のファイルが違う 4 個"),
+                 ("to-outside.md", str(outside), "範囲が決まらない 36 個"),
+                 ("to-folder", "../../docs", "範囲が決まらない 36 個"))
         for name, target, reasons in cases:
             with self.subTest(name=name):
                 link = self.root / "plugins/dev-workflow" / name
@@ -1084,16 +1159,16 @@ class RunAllReuseTest(unittest.TestCase):
         (package / "__init__.py").write_text("FAIL = 1\n", encoding="utf-8")
         # 作業場所の import json が、リポジトリの外のパッケージを読みうる。bash の単位も使い回さない。
         os.symlink(package, self.root / "json")
-        self.rerun(ALL_LABELS, "範囲が決まらない 20 個")
+        self.rerun(ALL_LABELS, "範囲が決まらない 36 個")
 
     def test_pycache_before_the_run_stops_reuse_but_one_written_during_the_run_is_ignored(self):
         (self.marks / "write-pycache").touch()
         self.run_ok("--reuse")
         self.assertTrue((self.root / "plugins/dev-workflow/__pycache__").is_dir())
-        self.assertEqual(20, len(self.record()["units"]))
+        self.assertEqual(36, len(self.record()["units"]))
         before = self.started()
         out = self.run_ok("--reuse")
-        self.assertEqual(20, self.started() - before)
+        self.assertEqual(36, self.started() - before)
         self.assertIn("注意: 使い回せない(流す前に __pycache__ がある(plugins/dev-workflow/__pycache__))。"
                       "全部の単位を新しく流す", out)
         self.assertNotIn("使い回し:", out)
@@ -1102,7 +1177,7 @@ class RunAllReuseTest(unittest.TestCase):
 
     def test_environment_variables_are_in_the_key_except_the_skipped_names(self):
         self.run_ok("--reuse")
-        self.rerun(ALL_LABELS, "環境変数が違う 20 個", 0, REUSE_PROBE="1")
+        self.rerun(ALL_LABELS, "環境変数が違う 36 個", 0, REUSE_PROBE="1")
         self.rerun(set(), None, 0, PWD="/elsewhere", HOSTNAME="other-container")
 
     def test_tool_versions_are_in_the_key(self):
@@ -1120,9 +1195,9 @@ class RunAllReuseTest(unittest.TestCase):
         fake_git("2.56.0")
         self.run_ok("--reuse", PATH=path, umask=0o022)
         fake_git("2.56.1")
-        self.rerun(ALL_LABELS, "道具の版が違う 20 個", 0, PATH=path, umask=0o022)
-        self.rerun(ALL_LABELS, "道具の版が違う 20 個", 0, PATH=path, umask=0o022, RUN_ALL_IMAGE=OTHER_IMAGE)
-        self.rerun(ALL_LABELS, "道具の版が違う 20 個", 0, PATH=path, umask=0o077)
+        self.rerun(ALL_LABELS, "道具の版が違う 36 個", 0, PATH=path, umask=0o022)
+        self.rerun(ALL_LABELS, "道具の版が違う 36 個", 0, PATH=path, umask=0o022, RUN_ALL_IMAGE=OTHER_IMAGE)
+        self.rerun(ALL_LABELS, "道具の版が違う 36 個", 0, PATH=path, umask=0o077)
         self.rerun(set(), None, 0, PATH=path, umask=0o022)
 
     # ---- 失敗を使い回さない ----
@@ -1154,7 +1229,7 @@ class RunAllReuseTest(unittest.TestCase):
         self.write(NOTES, changed)
         self.assertEqual({1}, {len(items) for items in self.record()["units"].values()})
         # 流す前の中身で記録していれば、ここで使い回してしまう。
-        self.rerun(ALL_LABELS, "入力のファイルが違う 20 個")
+        self.rerun(ALL_LABELS, "入力のファイルが違う 36 個")
 
     # ---- 使い回した結果を含めた集計 ----
 
@@ -1197,12 +1272,12 @@ class RunAllReuseTest(unittest.TestCase):
     def test_broken_record_warns_runs_everything_and_is_rewritten(self):
         self.results.parent.mkdir(parents=True)
         self.results.write_text("これは JSON ではない", encoding="utf-8")
-        out = self.rerun(ALL_LABELS, "記録が無い 20 個")
+        out = self.rerun(ALL_LABELS, "記録が無い 36 個")
         self.assertIn(f"注意: 使い回しの記録を読めない({self.results}: ", out)
         self.assertIn("。全部の単位を新しく流す", out)
         data = self.record()
         self.assertEqual(1, data["version"])
-        self.assertEqual(20, len(data["units"]))
+        self.assertEqual(36, len(data["units"]))
 
     def test_plan_with_reuse_lists_only_fresh_units_and_starts_nothing(self):
         self.run_ok("--reuse")
@@ -1213,7 +1288,7 @@ class RunAllReuseTest(unittest.TestCase):
         self.assertEqual(0, result.returncode, result.stdout + result.stderr)
         lines = result.stdout.splitlines()
         self.assertEqual("計画: 枠の単位 4 個を、同時に 8 個まで流す(ほかに枠の外 0 個)", lines[0])
-        self.assertIn("使い回し: 入力が前の合格と同じ 16 個の単位は流さない(新しく流すのは 4 個)", lines)
+        self.assertIn("使い回し: 入力が前の合格と同じ 32 個の単位は流さない(新しく流すのは 4 個)", lines)
         self.assertIn("新しく流す理由: 入力のファイルが違う 4 個", lines)
         self.assertEqual(set(BASH_LABELS), {line[len("使い回し  "):] for line in lines if line.startswith("使い回し  ")})
         planned = [re.match(r"^\s*\d+  +[\d.]+ 秒  (?:記録|表|既定)  (.*)$", line) for line in lines]
@@ -1452,6 +1527,45 @@ class RunAllScopeTest(unittest.TestCase):
         self.assertEqual(["runner", "top", "plugins"], [part for part, _ in files("loop:a", "plugins/x.sh")])
         self.assertEqual(["all"], [part for part, _ in files("unittest:test_x.py", "docs/x.md")])
         self.assertEqual((None, "範囲が決まらない"), module.reuse_of(None, None, []))
+
+
+class RunAllViaTableTest(unittest.TestCase):
+    """入口を経た selftest の表(run-all.py の read_via_table・via_units を直接呼ぶ)。"""
+
+    def setUp(self):
+        self.module = load_run_all()
+
+    def test_malformed_tables_are_rejected(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        path = Path(temporary.name) / "t.tsv"
+        good = "implement-guard\tboth\tfail\tA1 x\t1\t理由"
+        path.write_text(f"# 注記\n\n{good}\n", encoding="utf-8")
+        self.assertEqual([("implement-guard", "both", "fail", "A1 x", 1)], self.module.read_via_table(path))
+        for text in (good.replace("implement-guard", "implement-agent"), good.replace("both", "legacy"),
+                     good.replace("fail", "allow"), good.replace("\t1\t", "\t0\t"), good.replace("理由", " "),
+                     good.replace("\t理由", ""), good.replace("A1 x", ""), f"{good}\n{good}",
+                     f"{good}\n{good.replace('both', 'rust')}", good.replace("A1 x", "A1 " + "a" * 64),
+                     good.replace("A1 x", "A1 (=/tmp/tmp.abcdefghij/x)"),
+                     "implement-guard\trust\tskip\tL\t1\t理由", "diff-snapshot\tboth\tskip\tc32\t1\t理由"):
+            with self.subTest(text=text):
+                path.write_text(text + "\n", encoding="utf-8")
+                with self.assertRaisesRegex(ValueError, "t.tsv の [0-9]+ 行目"):
+                    self.module.read_via_table(path)
+
+    def test_real_table_matches_the_real_cases_and_scopes(self):
+        rows = self.module.read_via_table()
+        guards, warning = self.module.guard_units()
+        self.assertIsNone(warning)
+        units = self.module.via_units(guards, rows)
+        names = {engine: [unit.key.partition(":")[2] for unit in units if unit.key.startswith(f"launch-{engine}:")]
+                 for engine in ("unset", "rust")}
+        self.assertEqual(names["unset"], names["rust"])
+        self.assertEqual(len(units), 2 * len(names["rust"]))
+        direct = [unit.key for unit in guards]
+        skipped = [key for key in direct if key.startswith("implement-guard:L") or key.endswith((":N13", ":N14"))]
+        self.assertEqual([key for key in direct if key not in skipped] + ["diff-snapshot"], names["rust"])
+        self.assertTrue(all(self.module.group_of(unit) in self.module.SCOPES and unit.weight for unit in units))
 
 
 class RunAllPythonLinesTest(unittest.TestCase):
