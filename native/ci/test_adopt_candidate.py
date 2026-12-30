@@ -191,6 +191,11 @@ class Comparator(unittest.TestCase):
         good = crash(head, frame, line, last)
         check('darwin', (1, b'', good))
         check('darwin', (1, b'', crash(head, frame.replace('line 3', 'line 9'), line, 'PermissionError')))
+        # Mac の実機の形(2 機種とも同じ)。`KeyError` の Traceback の後に、2 つ目の Traceback が続く。
+        check('darwin', (1, b'', crash(
+            head, '  File "<frozen importlib._bootstrap_external>", line 1372, in _path_importer_cache', "KeyError: 'legacy-tree/skills/create-task/scripts'",
+            '', 'During handling of the above exception, another exception occurred:', '',
+            head, frame, line, '  File "<frozen importlib._bootstrap_external>", line 1505, in __init__', last)))
         opened = (f"{self.m.OLD_PYTHON}: can't open file '<W>/closed/in/legacy-tree/skills/create-task/scripts/adopt-candidate.py': "
                   '[Errno 13] Permission denied\n').encode()
         check('linux', (2, b'', opened))
