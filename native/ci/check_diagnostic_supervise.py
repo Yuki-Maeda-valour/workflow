@@ -467,6 +467,7 @@ class Case:
         self.added = defaultdict(list)  # 旧版か Rust か → 環境から外した値。条件ごとに持ち、スレッドで共有しない
         self.rule = {}
         self.max_seconds = DEFAULT_SECONDS
+        self.short_budget = False       # 予算が短く、子の起動の前に切れうる(run_case が、その回だけ流し直す)
         # 書く役だけを流す条件(組 writer)
         self.writer_args = None
         self.feed, self.feed_after = 0, None
@@ -652,7 +653,8 @@ def build_cases(tools):
     c = case('deadline', 'stopped').op('stop').child('exit', 0).expect(None, 'interrupted', children=[])
     for index in range(20):
         # 1 回の待ち(0.05 秒)の区切りから離した、端数のある期限。待ちを切り捨てると、期限の直前で空回りする。
-        timed('budget-%02d' % index, round(0.38 + index * 0.00097, 5), 'time-limit', 'pause').expect(children=[-15])
+        c = timed('budget-%02d' % index, round(0.38 + index * 0.00097, 5), 'time-limit', 'pause')
+        c.expect(children=[-15]).short_budget = True
     timed('child', 300.0, 'child-time-limit', 'pause', timeout=0.3).expect(children=[-15])
     timed('child-zero', 300.0, 'child-time-limit', 'pause', timeout=0).expect(children=[-15])
     timed('child-pipes-closed', 300.0, 'child-time-limit', 'close', 0, 'close', 1, 'close', 2, 'pause',
@@ -1290,12 +1292,30 @@ def run_side(case, side):
     return value
 
 
+ATTEMPTS = 3
+
+
+def unstarted(case, old, new):
+    """予算が子の起動の前に切れた版の並び。ほかの欄に違いがあれば、空にする(流し直さずに不合格にする)。"""
+    if not case.short_budget: return []
+    sides = [label for label, value in (('旧版', old), ('Rust', new)) if value['children'] == []]
+    want = case.rule['expect']['children']
+    filled = [dict(value, children=want) if value['children'] == [] else value for value in (old, new)]
+    return sides if sides and not compare(case.rule, *filled) else []
+
+
 def run_case(case):
     started = time.monotonic()
     case.key = case.name.replace('/', '.')
     try:
-        old, new = run_side(case, 'legacy'), run_side(case, 'native')
-        problems = compare(case.rule, old, new)
+        for number in range(1, ATTEMPTS + 1):
+            old, new = run_side(case, 'legacy'), run_side(case, 'native')
+            problems = compare(case.rule, old, new)
+            sides = unstarted(case, old, new) if problems else []
+            if not sides or number == ATTEMPTS: break
+            # 機械の一時的な遅れで、予算が子の起動の前に切れた回だけ、両版を流し直す(#618)。
+            print('流し直し %s: %s の予算が、子の起動の前に切れた(%d/%d 回目)' % (case.name, '・'.join(sides), number, ATTEMPTS),
+                  file=sys.stderr, flush=True)
     except (CheckError, OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
         problems = ['流せなかった: %s: %s' % (type(error).__name__, error)]
     return case, problems, time.monotonic() - started
