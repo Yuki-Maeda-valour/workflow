@@ -529,7 +529,9 @@ class TableTest(unittest.TestCase):
         self.refuse(count, [('a', 0, old, old)], {'a': 'x'}, cases, text='固定の一覧と違う')
         names = set(subject.load(subject.REFUSED))
         self.assertLessEqual(names, {case.name for case in self.cases})
-        self.assertLessEqual({case.name for case in self.cases for step in case.steps if step.check == 'awaiting'}, names)
+        # 部品の修正待ちの件は、今は 0 件(#593 は直った)。Mac の側は test_mac_list が見る。印を足すときは、ここも直す。
+        self.assertEqual([case.name for case in self.cases for step in case.steps if step.check == 'awaiting'], [])
+        self.assertFalse([name for name, reason in subject.load(subject.REFUSED).items() if '修正待ち' in reason])
         problems = [('a', '終了値: 旧 20 / Rust 0; x'), ('b', '1 回目: 終了値: 旧 0 / Rust 20'), ('c', '終了値: 旧 1 / Rust 2'), ('d', '標準出力: x')]
         self.assertEqual(subject.one_sided(problems), (1, 1))
 
@@ -562,7 +564,7 @@ class TableTest(unittest.TestCase):
         self.assertLessEqual(set(waiting), set(names))
         self.assertTrue(all(set(case.wanted[0]) == {'exit', 'out', 'err', 'type', 'line', 'made'} for case in cases if case.mac is not None and case.name not in waiting))
         self.assertFalse([case.name for case in self.cases if case.wanted])
-        self.assertEqual({case.name for case in self.cases for step in case.steps if step.check == 'awaiting'} & {case.name for case in cases for step in case.steps if step.check == 'awaiting'}, set())
+        self.assertEqual([case.name for case in cases for step in case.steps if step.check == 'awaiting'], [])
 
     def test_not_run_is_only_for_the_mac(self):
         subject.check_not_run([], [])

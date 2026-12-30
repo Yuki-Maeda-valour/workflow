@@ -517,7 +517,7 @@ base_compare = base.compare
 
 
 def compare_awaiting(step, old, new, before):
-    """部品の修正待ちの差(#593): 旧版は成功し、Rust は固定の期待どおりに止まる。一致したら、印を外してふつうの比べへ戻させる。"""
+    """部品の修正待ちの差(今は 0 件。#593 の 12 件は直った): 旧版は成功し、Rust は固定の期待どおりに止まる。一致したら、印を外してふつうの比べへ戻させる。"""
     if (old.code, old.out, normal_old(old.err)) == (new.code, new.out, new.err):
         raise Mismatch('Rust が旧版と一致した。修正待ちの印(awaiting)を外し、ふつうの比べへ戻す')
     if old.code != 0 or not old.out or old.err:

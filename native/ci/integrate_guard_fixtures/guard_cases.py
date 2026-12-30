@@ -932,13 +932,13 @@ def group_i():
             i(f'locale-{label}-refused-{name}', make(args=lambda w: {'dir': w.home}, raw=True, env=env))
         # 今のフォルダが使えない起動。
         i(f'cwd-removed-{name}', make(raw=True, launch=lambda w: {'cwd': str(w.root / 'gone'), 'remove_cwd': True}), setup=both(ready, lambda w: (w.root / 'gone').mkdir()), linux_only='削除した今のフォルダの扱いが、Mac の OS で違う')
-        # 権限 0 の作業場所と、権限 0 の親の下: 旧版は進み、Rust は事前検査の子(S3D の部品)が止まる。#593 が直ったら印を外す。
+        # 権限 0 の作業場所と、権限 0 の親の下: Linux では両版とも進む(#593 で S3D の部品を直した)。
         # Mac の期待(流す前に固定し、run 52449033355 の 2 機種で一致した): Mac の `getcwd` は、今のフォルダか親を読めないと失敗する。旧版が起動する `diff-snapshot.sh` は事前検査の
         # 途中で止まり、旧版は 126 行の文で終了 1。R4V の `B-launch-unreadable-cwd`・`-parent` が、同じ子の同じ起動で、Mac の実測で止まった。
         # Rust の子も同じ理由で止まる。子の文はどちらの版も出さないので、両版は全バイト同じになる。包みなしの起動なので、型と行は残らない。
         for label, inner in (('cwd-unreadable', 'closed'), ('cwd-parent-unreadable', 'closed/inner')):
-            i(f'{label}-{name}', make(raw=True, check='awaiting', calls=False, rust={**refusal(PRECHECK_TEXT), 'made': ['closed']}, launch=lambda w, p=inner: {'cwd': str(w.root / p), 'chmod': [[str(w.root / 'closed'), 0]]}),
-              setup=both(ready, lambda w, p=inner: (w.root / p).mkdir(parents=True)), mac={'step': {'check': 'same', 'calls': True, 'rust': None}, 'wanted': foretold(name, PRECHECK_TEXT, made=['closed'])})
+            i(f'{label}-{name}', make(raw=True, launch=lambda w, p=inner: {'cwd': str(w.root / p), 'chmod': [[str(w.root / 'closed'), 0]]}),
+              setup=both(ready, lambda w, p=inner: (w.root / p).mkdir(parents=True)), mac={'wanted': foretold(name, PRECHECK_TEXT, made=['closed'])})
         i(f'extra-environment-{name}', make(raw=True, env={'A B': 'x', '日本': '値', 'EMPTY': '', 'GIT_TRACE2': '0'}))
     i('cwd-removed-relative-previous', exclude(raw=True, args=lambda w: {'path': 'previous.json'}, launch=lambda w: {'cwd': str(w.root / 'gone'), 'remove_cwd': True}), setup=both(ready, lambda w: (w.root / 'gone').mkdir()),
       linux_only='削除した今のフォルダの扱いが、Mac の OS で違う')

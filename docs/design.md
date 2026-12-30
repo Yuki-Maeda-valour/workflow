@@ -6398,8 +6398,8 @@ flowchart TD
 | PyYAMLが無い環境で、旧版は止まり、Rustは成功する | 3件(`B-layout-no-yaml-exclude`・`F-no-yaml`・`F-no-yaml-of-ref`) | 上の「PyYAML」 |
 | 実行中に実行物が消えた・変わったとき、旧版は成功し、Rustは止まる | 28件(`B-exe-*`) | R4Vの決定(2026-12-27)と同じ。Rustが厳しい側 |
 | `SIGCHLD`を無視した起動で子が失敗したとき、旧版は進み、Rustは止まる | 7件(`B-sigchld-*`) | R4Vの決定(2026-12-27)と同じ。旧版は失敗を見落とす |
-| 権限0の作業場所か、権限0の親の下から起動したとき、旧版は成功し、Rustは止まる | 6件(`I-cwd-unreadable-*`・`I-cwd-parent-unreadable-*`) | 2026-12-29の管理担当の決定。原因はS3Dの部品である。[Issue #593](https://github.com/Yuki-Maeda-valour/workflow/issues/593)で直ったら、ふつうの比べへ戻す |
 
+- 権限0の作業場所か、権限0の親の下からの起動の差(`I-cwd-unreadable-*`・`I-cwd-parent-unreadable-*`)は、S3Dの部品が原因だった。[Issue #593](https://github.com/Yuki-Maeda-valour/workflow/issues/593)で直り、R4M-2の分も合わせた12件を、ふつうの比べへ戻した(2026-12-30。Macは未測定)。
 - 上の表の件数は、R4M-1の分である。R4M-2で足した件は [R4M-2の表](#認めた差r4m-2) にある。
 - 旧版が拒否してRustが成功する件は、2つの表の件のほかに0件であることを、比較器が確かめる。
 - Linuxで`SIGCHLD`を無視して起動した`worktree`は、両版とも`途中の merge が残っている`で必ず止まる。差は無い。
@@ -6531,12 +6531,11 @@ R4M-1の守りの5(リポジトリを変えない)は、`check`・`exclude`・`w
 | PyYAMLが無い環境で、旧版は止まり、Rustは成功する | 1件(`B-layout-no-yaml-merge`) |
 | 実行中に実行物が消えた・変わったとき、旧版は成功し、Rustは止まる | 28件(`B-exe-*`) |
 | `SIGCHLD`を無視した起動で子が失敗したとき、旧版は進み、Rustは止まる | 2件(`B-sigchld-stage-precheck-refused`・`B-sigchld-commit-precheck-refused`) |
-| 権限0の作業場所か、権限0の親の下から起動したとき、旧版は成功し、Rustは止まる | 6件(`I-cwd-*`。[Issue #593](https://github.com/Yuki-Maeda-valour/workflow/issues/593)が直ったら、ふつうの比べへ戻す) |
 
-- R4M-1と合わせると、旧版だけが止まってよい件は19件、Rustだけが止まってよい件は77件である。ほかに0件であることを、比較器が確かめる。
+- R4M-1と合わせると、旧版だけが止まってよい件は19件、Rustだけが止まってよい件は65件である。ほかに0件であることを、比較器が確かめる。
 
 R4M-2で足した`SIGCHLD`の件には、両版とも止まるが結果が違う物が、ほかに7件ある。どれも、Linuxで`SIGCHLD`を無視した起動で、子が失敗したときである。旧版は子の失敗を見落として先へ進み、後の確かめで止まる。Rustは失敗した所で終了1で止まる。
-両版とも成功しないので、上の19件と77件には数えない。両版の結果を、別々の固定の期待と比べる。
+両版とも成功しないので、上の19件と65件には数えない。両版の結果を、別々の固定の期待と比べる。
 道具か隣のスクリプトが無い配置でも、両版とも止まり、標準エラーの文だけが違う件がある(`B-layout-no-bash-*-refused`・`B-layout-no-origin-script-merge-refused`)。残る状態は同じである。
 
 | 件(`B-sigchld-`の後ろ) | 標準エラーの文のほかの違い |

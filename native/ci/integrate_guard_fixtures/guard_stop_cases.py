@@ -385,11 +385,11 @@ def group_i_launch(i):
         for label, env in (('c', {'LC_ALL': 'C'}), ('unset', {'LC_ALL': None}), ('coerce-off', {'LC_ALL': None, 'PYTHONCOERCECLOCALE': '0'})):
             i(f'locale-{label}-{command}', command, plain(env=env))
         i(f'cwd-removed-{command}', command, plain(launch=lambda w: {'cwd': str(w.root / 'gone'), 'remove_cwd': True}), lambda w: (w.root / 'gone').mkdir(), linux_only='削除した今のフォルダの扱いが、Mac の OS で違う')
-        # 権限 0 の作業場所: 旧版は進み、Rust は事前検査の子(S3D の部品)が止まる。#593 が直ったら印を外す。
+        # 権限 0 の作業場所: Linux では両版とも進む(#593 で S3D の部品を直した)。
         # Mac の見込み(流す前に固定): `getcwd` が失敗し、旧版も事前検査の子が止まる。3 コマンドとも事前検査は git と書き込みの前なので、R4M-1 の 6 件(Mac 2 機種で一致)と同じ形になる。
         for label, inner in (('cwd-unreadable', 'closed'), ('cwd-parent-unreadable', 'closed/inner')):
-            i(f'{label}-{command}', command, plain(check='awaiting', calls=False, rust={**refusal(PRECHECK_TEXT), 'made': ['closed']}, launch=lambda w, p=inner: {'cwd': str(w.root / p), 'chmod': [[str(w.root / 'closed'), 0]]}),
-              lambda w, p=inner: (w.root / p).mkdir(parents=True), mac={'step': {'check': 'same', 'calls': True, 'rust': None}, 'wanted': foretold(command, PRECHECK_TEXT, made=['closed'])})
+            i(f'{label}-{command}', command, plain(launch=lambda w, p=inner: {'cwd': str(w.root / p), 'chmod': [[str(w.root / 'closed'), 0]]}),
+              lambda w, p=inner: (w.root / p).mkdir(parents=True), mac={'wanted': foretold(command, PRECHECK_TEXT, made=['closed'])})
     # UTF-8 でない文字・多言語の文字を、地域設定 C で出す。
     odd = prepared(forked({'日本': 'w\n'}, {'日本': 't\n'}))
     i('locale-c-japanese-conflict', 'merge', merge(raw=True, full=True, env={'LC_ALL': 'C'}), odd, template='conflict')
