@@ -575,6 +575,69 @@ class ListTest(unittest.TestCase):
         self.assertTrue(compare(side(c, False, records=records)))
 
 
+class RetryTest(unittest.TestCase):
+    """やり直しで期限が延びた回と、最初の期限で作った固定期待の比べ方(#620)。"""
+
+    def setUp(self):
+        base.BACK = base.Back(bash={}, libc={})
+        self.addCleanup(setattr, base, 'BACK', None)
+        self.root = Path(tempfile.mkdtemp()) / 'case'
+        self.addCleanup(shutil.rmtree, self.root.parent, True)
+
+    def flow(self, late=0, expected=None, shown=lambda limit: limit, logged=lambda limit: limit, late_side=False, stage='run', old_only=False):
+        """始めの late 回だけ、late_side の側(既定は Rust)の後始末の子が 20 ミリ秒生きて止められた形で流す。"""
+        def one(now_case, root, legacy, left=None):
+            limit, start = now_case.limit, 9.0
+            slow = legacy is late_side and limit in (3, 6, 12)[:late]
+            say, log = (shown(limit), logged(limit)) if not legacy else (limit, limit)
+            what = 'が本実行で' if stage == 'run' else 'がプローブに'
+            times = f'プローブ 60 秒 / 本実行 {log}' if stage == 'run' else f'プローブ {log} 秒 / 本実行 1800'
+            value = side(now_case, legacy, code=9, stdout=b'', waits=[*[(1, 1)] * limit, (check.GRACE, 1)],
+                         stderr=f"ERROR [{stage}-timeout] ランナー 'codex' {what} {say} 秒以内に終わらない\n".encode(),
+                         log=base.LOG_LEAD + f'\n- タイムアウト: ヘルプ照合 20 秒 / {times} 秒(TERM → 5 秒 → KILL)\n'.encode(),
+                         records={'codex': [record(stage, ppid=MAIN, pgid=b'%d' % RUNNER_PID)]},
+                         marks={('ready', stage): 9.5, ('term', stage): start + limit + 0.1, ('killed', stage): 0.02 if slow else None},
+                         ended={RUNNER_PID: start + limit + 5.1}, exited=start + limit + 5.2)
+            value.initial = {'work': value.tree['work']}
+            value.masked = base.mask_side(now_case, root, value)
+            return value
+        with mock.patch.object(check, 'one_side', one):
+            if old_only:
+                return check.old_once(case(road=2, deadline=stage, ladder=(3, 6, 12)), self.root)
+            return check.run_case(case(road=2, deadline=stage, ladder=(3, 6, 12)), self.root, expected)
+
+    def test_the_old_side_alone_does_not_waver_with_the_retries(self):
+        for stage in ('probe', 'run'):
+            with self.subTest(stage=stage):
+                value, _ = self.flow(late_side=True, stage=stage, old_only=True)
+                self.assertIsNotNone(value)
+                for late in (1, 2):
+                    self.assertEqual(self.flow(late, late_side=True, stage=stage, old_only=True), (value, late))
+
+    def test_the_fixed_result_does_not_depend_on_the_retries(self):
+        for stage in ('probe', 'run'):
+            with self.subTest(stage=stage):
+                first = self.flow(stage=stage)
+                self.assertEqual(first.problems, [])
+                self.assertIsInstance(first.entry, dict, first.entry)
+                for late in (1, 2):
+                    for late_side in (False, True):      # 旧版の側がやり直しの理由になる回もある
+                        again = self.flow(late, late_side=late_side, stage=stage)
+                        self.assertEqual((again.problems, again.late, again.entry), ([], late, first.entry))
+
+    def test_rust_passes_after_a_retry_and_a_wrong_number_is_found(self):
+        for stage in ('probe', 'run'):
+            with self.subTest(stage=stage):
+                fixed = json.loads(json.dumps(self.flow(stage=stage).entry))
+                for late in (0, 1, 2):
+                    result = self.flow(late, fixed, stage=stage)
+                    self.assertEqual((result.problems, result.late), ([], late))
+                    for wrong in (lambda limit: 3 if limit > 3 else 6, lambda limit: limit + 1, lambda limit: 60):
+                        for place in ('shown', 'logged'):
+                            self.assertTrue(self.flow(late, fixed, stage=stage, **{place: wrong}).problems, (late, place))
+                self.assertIn('用意が最後まで間に合わない', self.flow(3, fixed, stage=stage).problems[0])
+
+
 class MacTest(unittest.TestCase):
     """Mac の実機(2026-12-27)で見つけた比較器の誤りと、認めた Mac だけの差の守り。"""
 
