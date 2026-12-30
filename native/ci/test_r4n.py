@@ -173,10 +173,11 @@ class CompareTests(unittest.TestCase):
         self.assertEqual(m.waited_class(0.26), "0.24〜2 秒")
         self.assertEqual(m.waited_class(2.0), "2 秒より長い")
 
-    def waited_runs(self, plans, bad=()):
+    def waited_runs(self, plans, bad=(), **options):
         """旧版と Rust の待った時間の並びを渡して 1 件を流す。戻り値は、側ごとに流した回数と記録(不合格なら例外)。"""
         m = module()
-        case = m.Case("wait", "sigint-git", 2, [], kind="signal", signal=("pid", "SIGINT"), last="KeyboardInterrupt")
+        case = m.Case("wait", "sigint-git", 2, [], kind="signal", signal=("pid", "SIGINT"), last="KeyboardInterrupt",
+                      **options)
         call = {"name": "git", "args": [arg.encode().hex() for arg in ("rev-parse", "--verify")]}
         used = {"old": 0, "rust": 0}
 
@@ -225,6 +226,9 @@ class CompareTests(unittest.TestCase):
                 self.assertEqual(used, {"old": count, "rust": count})
                 self.assertIn("Rust は待たずに終わった", message)
                 self.assertEqual("測り直し" in message, count == 2)
+        # SIGINT を無視して起動する件は、送るのが遅れると時間が短くなるので、測り直す。
+        used, notes, _shown = self.waited_runs({"old": [0.6] * 3, "rust": [0.1, 0.6, 0.6]}, launch={"ignore_sigint": True})
+        self.assertEqual((used, len(notes)), ({"old": 2, "rust": 2}, 1))
 
     def test_another_difference_while_measuring_again_is_refused(self):
         for bad in (("rust", 2), ("old", 2)):

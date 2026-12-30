@@ -1756,13 +1756,13 @@ def compare_waited(ctx, case, old, rust, again):
 
     機械の一時的な遅れは、片方の時間だけを隣の区分へ動かす。待たない・待ち過ぎる不具合は、測り直しても続けて違うので、
     WAIT_ATTEMPTS 回とも違えば不合格にする。旧版が待ったのに Rust が待たずに終わった回は、遅れでは起きないので、測り直さずに
-    不合格にする(測り直しの回も同じ)。値・終了値・出力・後始末の不一致は `again()` の中で、その場で不合格になる。
+    不合格にする(測り直しの回も同じ)。SIGINT を無視して起動する件だけは、送るのが遅れると時間が短くなるので、測り直す。値・終了値・出力・後始末の不一致は `again()` の中で、その場で不合格になる。
     """
     seen = []
     for number in range(1, WAIT_ATTEMPTS + 1):
         if waited_class(old.waited) == waited_class(rust.waited):
             break
-        if rust.waited < 0.24 <= old.waited:
+        if rust.waited < 0.24 <= old.waited and not (case.launch or {}).get("ignore_sigint"):
             raise Failure("\n".join([f"{case.name}: SIGINT の後、旧版は待ったのに、Rust は待たずに終わった(旧版 {old.waited:.3f} 秒・"
                                      f"Rust {rust.waited:.3f} 秒)", *seen]))
         seen.append(f"{case.name}: 測り直し: SIGINT から親が終わるまでの時間の区分が違った(旧版 {old.waited:.3f} 秒・"
