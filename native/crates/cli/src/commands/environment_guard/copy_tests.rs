@@ -898,18 +898,16 @@ fn send_sigint_when(ready: &str) -> std::process::Child {
         .unwrap()
 }
 
-/// `send_sigint_when` が送ってから今までの時間。
+/// `send_sigint_when` が送ってから `ended` までの時間。終了値と標準エラーを確かめた後に呼ぶ(送る前に終わった回は、時刻が無い)。
 #[cfg(target_os = "linux")]
-fn since_sigint(ready: &str) -> Duration {
-    let now = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap();
+fn sigint_to(ready: &str, ended: std::time::SystemTime) -> Duration {
+    let ended = ended.duration_since(std::time::UNIX_EPOCH).unwrap();
     let sent: f64 = std::fs::read_to_string(format!("{ready}.sent"))
         .unwrap()
         .trim()
         .parse()
         .unwrap();
-    now.saturating_sub(Duration::from_secs_f64(sent))
+    ended.saturating_sub(Duration::from_secs_f64(sent))
 }
 
 #[cfg(target_os = "linux")]
@@ -943,12 +941,13 @@ fn sigint_while_exec_waits_is_a_keyboard_interrupt_and_the_child_is_killed() {
     let pid_file = format!("{root}/probe/pid");
     let mut sender = send_sigint_when(&pid_file);
     let (code, out, err) = run_cli(&TestHost::new(&pairs, &root_path), &args);
-    let elapsed = since_sigint(&pid_file);
-    assert!(sender.wait().unwrap().success());
+    let ended = std::time::SystemTime::now();
     // 旧版: 最初の `KeyboardInterrupt` で子を 0.25 秒だけ待ち、`kill` して、捕まえずに終わる(U4: 最後の行は `KeyboardInterrupt`)。
     let text = String::from_utf8_lossy(&err).into_owned();
     assert_eq!((code, out.is_empty()), (1, true), "{text}");
     assert!(text.ends_with("KeyboardInterrupt\n"), "{text}");
+    assert!(sender.wait().unwrap().success());
+    let elapsed = sigint_to(&pid_file, ended);
     assert!(
         elapsed >= Duration::from_millis(240) && elapsed < Duration::from_secs(9),
         "{elapsed:?}"
@@ -999,11 +998,12 @@ fn sigint_while_verify_pair_waits_for_go_is_a_keyboard_interrupt_after_verified(
         close: false,
     };
     let (code, out, err) = run_pair(&pairs, &root_path, &args, feed, Some(ops));
-    assert!(sender.wait().unwrap().success());
+    let ended = std::time::SystemTime::now();
     let text = String::from_utf8_lossy(&err).into_owned();
     assert_eq!((code, out.as_slice()), (1, &b"verified\n"[..]), "{text}");
     assert!(text.ends_with("KeyboardInterrupt\n"), "{text}");
-    let elapsed = since_sigint(&ready);
+    assert!(sender.wait().unwrap().success());
+    let elapsed = sigint_to(&ready, ended);
     assert!(elapsed < Duration::from_secs(9), "{elapsed:?}");
 }
 

@@ -165,6 +165,16 @@ class ShortLimitTests(unittest.TestCase):
         self.assertEqual(self.flow("timeout-both-quick", (done, late), (done, done))[:2],
                          (["1.5,0.8"] * 2 + ["3.0,1.6"] * 2, ""))
 
+    def test_an_ssh_that_is_stopped_before_its_record_uses_the_ssh_limit(self):
+        # 偽の ssh が記録を書く前に、0.8 秒の上限が切れた: 記録は git で終わり、gh の上限(1.5 秒)より早く終わる。
+        for name in ("timeout-ssh-sleep", "timeout-both-quick"):
+            late, good = (1, ("git",), 1.1), ((0, ("git", "ssh", "gh"), 0.3) if name.endswith("quick") else (1, ("git", "ssh"), 0.9))
+            self.assertEqual(self.flow(name, (good, late), (good, good))[:2], (["1.5,0.8"] * 2 + ["3.0,1.6"] * 2, ""), name)
+            # ssh の上限より早い終わりと、続けて届かない実装は不合格。
+            limits, result, _ = self.flow(name, (good, (1, ("git",), 0.7)))
+            self.assertEqual((len(limits), bool(result)), (2, True), name)
+            self.assertIn("3 回とも", self.flow(name, *[(good, (1, ("git",), seconds)) for seconds in (1.1, 1.9, 2.7)])[1])
+
     def test_a_lasting_delay_is_refused(self):
         limits, result, _ = self.flow("timeout-gh-sleep", *[(self.GOOD, (1, ("git",), seconds)) for seconds in (1.6, 3.1, 4.6)])
         self.assertEqual(limits, ["1.5,0.8"] * 2 + ["3.0,1.6"] * 2 + ["4.5,2.4"] * 2)

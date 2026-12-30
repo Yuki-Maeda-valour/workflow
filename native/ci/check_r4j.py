@@ -1148,9 +1148,15 @@ def scaled(case, scale):
 
 
 def unreached(case, obs):
-    """上限が、比べる所に届く前に切れたか。最後に呼ばれた偽物の上限より早く終わった回は、遅れで説明できないので数えない。"""
+    """上限が、比べる所に届く前に切れたか。切れえた上限より早く終わった回は、遅れで説明できないので数えない。
+
+    切れえた上限は、最後に呼ばれた偽物が ssh なら ssh の上限。git の次に ssh を呼ぶ件(reaches が gh でない件)では、
+    起動した ssh が記録を書く前に切れると記録が git で終わるので、このときも ssh の上限で比べる。"""
     names = [record["name"] for record in obs.records]
-    if case.reaches is None or obs.seconds < float(case.limits.split(",")[names[-1:] == ["ssh"]]):
+    if case.reaches is None:
+        return False
+    ssh = names[-1:] == ["ssh"] or names[-1:] == ["git"] and case.reaches != "gh"
+    if obs.seconds < float(case.limits.split(",")[ssh]):
         return False
     return obs.exit != 0 if case.reaches == "end" else case.reaches not in names
 

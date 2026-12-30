@@ -73,11 +73,22 @@ def wait_absent(pid, timeout=30, send=os.kill):
     return True
 
 
+def ps_words(pid):
+    """Linux 以外の `ps` の stat と、CPU の時間の並び。無ければ空。"""
+    result = subprocess.run(['ps', '-o', 'stat=,time=', '-p', str(pid)], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    return result.stdout.decode('ascii', 'replace').split()
+
+
+def ps_ending(words):
+    """`ps_words` の値が、回収待ちか終わる途中か。Mac の E(終わる途中)は、状態の字の後ろに付く印(`?E`・`UE` など)。"""
+    return bool(words) and (words[0][0] in 'ZX' or 'E' in words[0])
+
+
 def ending(pid):
     """止められた物が、まだ消えていないだけか(回収待ち・終わる途中・届く前の SIGKILL がある)。動いている・眠っている物は False。"""
     if not sys.platform.startswith('linux'):
-        state = process_state(pid)      # E は、終わる途中(Mac の ps)
-        return state is not None and state in 'ZE'
+        words = ps_words(pid)
+        return not words or ps_ending(words)      # 空は、読む間に消えた物
     try:
         with open('/proc/%d/stat' % pid) as handle:
             fields = handle.read().rsplit(') ', 1)[1].split()
@@ -103,20 +114,16 @@ WRITE_NUMBERS = {'x86_64': '1', 'aarch64': '64'}
 QUIET = 0.3  # Linux 以外で「止まっている」と読むまでの、眠ったまま CPU の時間が増えない長さ(秒)
 
 
-def wait_quiet(pid, timeout, *, read=None):
+def wait_quiet(pid, timeout, *, read=ps_words):
     """Linux 以外の代わりの見方: 眠ったまま、CPU の時間が QUIET 秒増えなくなるのを待つ。終わった物も真。
 
     機械が遅れて実行を待っている物は R なので、固定の秒数を眠るのと違い、止まる前を「止まった」と読まない。"""
-    if read is None:
-        def read(pid):
-            result = subprocess.run(['ps', '-o', 'stat=,time=', '-p', str(pid)], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
-            return result.stdout.decode('ascii', 'replace').split()
     deadline = time.monotonic() + timeout
     last, since = None, None
     while time.monotonic() < deadline:
         now = time.monotonic()
         seen = read(pid)
-        if not seen or seen[0][0] in 'ZXE':
+        if not seen or ps_ending(seen):
             return True
         if seen[0][0] not in 'SI' or seen[1:] != last:
             last, since = seen[1:], now
