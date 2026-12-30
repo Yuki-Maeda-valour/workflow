@@ -270,9 +270,9 @@ IMPLEMENT_GUARD_COMPARE_TIMEOUTS = {"implement-guard-compare": 60, "implement-gu
 # R4D-3(#485)の比較のジョブの上限(分)。R4D-1 の r4d1 と同じ 30 分(build.py の R4D3_TIMEOUT 1800 秒より先にジョブの上限に当たる)。
 R4D3_TIMEOUTS = {"r4d3": 30}
 # R4H のジョブの上限(分): 内側の上限の和(build.py の R4H2_TIMEOUT 4 分〈#548〉・R4H3_TIMEOUT 10 分〈#549〉・R4H_TIMEOUT 25 分〈#550〉。
-# どれも比較器自身の検査を含む 1 回の比較)+ 準備(約 5 分)= 44 < 45 分。比較は #516 の形で 1 回目のビルドだけ(2 本が同じことは
+# どれも比較器自身の検査を含む 1 回の比較)+ 準備(約 5 分)= 44 分に、余り 6 分を足す(#618)。比較は #516 の形で 1 回目のビルドだけ(2 本が同じことは
 # cmp で確かめる)。R4H-1 の 25 分の根拠は、CI の 6 機種のジョブ全体の実測が最長 5 分 50 秒だったこと。
-R4H_TIMEOUTS = {"r4h": 45, "r4h-universal": 45}
+R4H_TIMEOUTS = {"r4h": 50, "r4h-universal": 50}
 # R4K(#588)の比較のジョブの上限(分)。比較の上限 10 分 × 1 回 + 準備 3 分 + 余り 2 分(式と根拠は build.py の R4K_TIMEOUT の横)。
 R4K_TIMEOUTS = {"r4k": 15, "r4k-universal": 15}
 # D2(#542)の製品の実行ファイルでの比較のジョブ。d2 は Linux の 2 機種(新しい読み込み器は memfd を使う)、d2-universal は Mac の 2 機種。

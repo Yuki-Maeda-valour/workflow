@@ -89,6 +89,29 @@ def macho():
     return bytes(data)
 
 
+def time_out_with_a_grandchild(case, name):
+    """孫がパイプを持ったままの子を、時間切れにする。上限の中で孫の pid が書かれなかった回だけ、上限を延ばしてやり直す(3 回まで。#618)。
+
+    時間切れにならない・止まるのが遅い回は、やり直さずに不合格にする。"""
+    limits = (1, 5, 15)
+    for number, limit in enumerate(limits):
+        pid_file = case.root / f"{name}-{number}"
+        case.kill_later(pid_file)
+        started = time.monotonic()
+        with case.assertRaises(subprocess.TimeoutExpired):
+            case.stream(case.GRANDCHILD + "time.sleep(60)", timeout=limit, join_timeout=1, extra=[str(pid_file)])
+        elapsed = time.monotonic() - started
+        case.assertGreaterEqual(elapsed, limit)
+        case.assertLess(elapsed, limit + 19)
+        if pid_file.exists() and pid_file.read_text().strip().isdigit():
+            # 孫がパイプを持つので、上限の後に join_timeout の 1 秒も使い切る(上限が短くなる変化は、ここで見える)。
+            case.assertGreaterEqual(elapsed, limit + 0.9)
+            return
+        print(f"やり直し: {name}: 上限 {limit} 秒の中で、孫の pid が書かれなかった({number + 1}/{len(limits)} 回目)",
+              file=sys.stderr, flush=True)
+    case.fail(f"{name}: {len(limits)} 回とも、上限の中で孫の pid が書かれなかった")
+
+
 class TempCase(unittest.TestCase):
     def setUp(self):
         self.temporary = tempfile.TemporaryDirectory()
@@ -2073,14 +2096,8 @@ class R4D1Tests(TempCase):
         self.assertLess(time.monotonic() - started, 20)
 
     def test_stream_command_times_out_when_a_grandchild_holds_the_pipe(self):
-        pid_file = self.root / "pid-timeout"
-        self.kill_later(pid_file)
-        started = time.monotonic()
-        with self.assertRaises(subprocess.TimeoutExpired):
-            self.stream(self.GRANDCHILD + "time.sleep(60)", timeout=1, join_timeout=1, extra=[str(pid_file)])
-        self.assertLess(time.monotonic() - started, 20)
-        # 孫の経路を通ったことの確かめ(孫の pid が記録されている)。
-        self.assertTrue(pid_file.read_text().strip().isdigit())
+        # 孫の経路を通ったことは、孫の pid の記録で確かめる。
+        time_out_with_a_grandchild(self, "pid-timeout")
 
     def test_stream_command_fails_when_a_grandchild_outlives_a_normal_exit(self):
         pid_file = self.root / "pid-exit"
@@ -2576,14 +2593,8 @@ class R4D2Tests(TempCase):
         self.assertLess(time.monotonic() - started, 20)
 
     def test_stream_command_times_out_when_a_grandchild_holds_the_pipe(self):
-        pid_file = self.root / "pid-timeout-r4d2"
-        self.kill_later(pid_file)
-        started = time.monotonic()
-        with self.assertRaises(subprocess.TimeoutExpired):
-            self.stream(self.GRANDCHILD + "time.sleep(60)", timeout=1, join_timeout=1, extra=[str(pid_file)])
-        self.assertLess(time.monotonic() - started, 20)
-        # 孫の経路を通ったことの確かめ(孫の pid が記録されている)。
-        self.assertTrue(pid_file.read_text().strip().isdigit())
+        # 孫の経路を通ったことは、孫の pid の記録で確かめる。
+        time_out_with_a_grandchild(self, "pid-timeout-r4d2")
 
     def test_stream_command_fails_when_a_grandchild_outlives_a_normal_exit(self):
         pid_file = self.root / "pid-exit-r4d2"
@@ -5183,7 +5194,7 @@ class R4HConnectionTests(TempCase):
         # 内側の上限の和(R4H-2・R4H-3・R4H-1 を 1 回ずつ。#516)+ 準備(5 分)< ジョブの上限。R4H-1 の比較器の内側の上限も同じ 25 分。
         inner = (build.R4H_TIMEOUT + build.R4H2_TIMEOUT + build.R4H3_TIMEOUT) / 60
         self.assertEqual(build.R4H_TIMEOUT, 25 * 60)
-        self.assertEqual(check_workflow.R4H_TIMEOUTS, {"r4h": 45, "r4h-universal": 45})
+        self.assertEqual(check_workflow.R4H_TIMEOUTS, {"r4h": 50, "r4h-universal": 50})
         for job in ("r4h", "r4h-universal"):
             self.assertLess(inner * 1 + 5, check_workflow.R4H_TIMEOUTS[job])
         source = (source_hash.ROOT / "native/ci/check_r4h.py").read_text(encoding="utf-8")
@@ -8159,8 +8170,8 @@ class BundleTests(TempCase):
         minutes = {name: self.document["jobs"][name]["timeout-minutes"] for name in check_workflow.MAC_BUNDLES}
         self.assertEqual(minutes, {
             "mac-intel-1": 225, "mac-intel-2": 190, "mac-intel-3": 200, "mac-intel-4": 170, "mac-intel-5": 200, "mac-intel-6": 170,
-            "mac-intel-7": 270, "mac-intel-8": 335, "mac-intel-tools-1": 145, "mac-apple-1": 315, "mac-apple-2": 355,
-            "mac-apple-3": 345, "mac-apple-4": 340, "mac-apple-5": 345, "mac-apple-tools-1": 145})
+            "mac-intel-7": 280, "mac-intel-8": 335, "mac-intel-tools-1": 145, "mac-apple-1": 315, "mac-apple-2": 355,
+            "mac-apple-3": 345, "mac-apple-4": 350, "mac-apple-5": 345, "mac-apple-tools-1": 145})
 
     def test_a_bundle_has_the_fixed_order_of_steps_and_limits(self):
         timeouts = check_workflow.operation_timeouts()
