@@ -861,7 +861,7 @@ python3 -B native/ci/build.py implement-guard-compare-universal --platform macos
 - 候補の採用と改名(旧`adopt-candidate.py`。#478)の移植は、未登録・未配布です。
 - 実行物は開発用の`adopt_candidate_contract`です。事前検査のために、同じ成果物の`diff_snapshot_contract`(S3Dの検査用実行物)も比較の入力にします。
 - 契約は [設計のR4C節](../../docs/design.md#候補の採用と改名r4c)、APIは [native/README.md](../README.md#候補の採用と改名r4c)、手順と件数は [testing.md](../../docs/testing.md#r4cの比較)にあります。
-- 旧版との比較は、固定期待の照合(旧版411件・基準16件)・Rust432件・承認済みの差(旧版112件・Rust40件。E24の36ケースを含む)・未接続0件でした(2026-11-24・作業機)。
+- 旧版との比較は、固定期待の照合(旧版440件・基準16件)・Rust461件・承認済みの差(旧版117件・Rust45件。E24の36ケースとE25の2ケースを含む)・未接続0件でした(2026-12-30・基準の版の容器)。
   - 作業機(Ubuntu 22.04・bash 5.1.16)の回は、版に依る4ケース(E20cと、E21のうち3ケース)が失敗し、終了1でした。基準の版の容器(Ubuntu 24.04)では通りました。
   - 作業機で比較1回は約228秒です。件数と内訳は [testing.md](../../docs/testing.md#r4cの比較)にあります。
 

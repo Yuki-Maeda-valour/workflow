@@ -102,6 +102,7 @@ EXTRA_GROUPS = (
     ('E22', '事前検査の 60 秒の期限: 直接の子を kill して wait・時間切れの表示', 'test_e22_precheck_deadline'),
     ('E23', '旧版の補助が無い・壊れている: candidate-keys.py が無い・task-digest.py が無い・candidate-keys.py に構文の誤り(承認済みの差の個別期待。Rust は採用に成功)', 'test_e23_candidate_helpers_missing'),
     ('E24', '起動時に閉じた標準の fd(0〜2): 採用の成功・停止・引数の誤り・help・追跡済みの成功と拒否(追跡済みは root の階層の偶数と奇数の両方)。閉じたままの旧版の個別期待と、`/dev/null` にした旧版の結果を Rust の期待にする(承認済みの差の個別期待。2026-11-12 08:55 の決定)', 'test_e24_closed_std_fds'),
+    ('E25', '読めない親・権限の無い作業場所・消えた作業場所からの起動(#616): 親・root・途中のフォルダ・候補・`.git`の権限、作業場所の権限と消失、`PATH`の先頭の読めないフォルダ。旧版の本体を開けない場所からの相対の起動だけは、認めた差の個別期待', 'test_e25_unreadable_places'),
     ('E13a', '出口(依存部品なしで流せる部分): help と引数の誤りの出力の故障(途中書込みを含む)', 'test_e13a_output_faults'),
 )
 
@@ -2460,6 +2461,7 @@ def git_in(root, *args):
                           env=env, capture_output=True, timeout=30)
     if done.returncode:
         raise AssertionError(f'準備の git が失敗した: {args}')
+    return done.stdout
 
 
 def precheck_repository(base, name, *, tamper=False):
@@ -3033,6 +3035,211 @@ def _contract_candidate_helpers_missing(self):
                 APPROVED_DIFFERENCE_RUN.append(f'{label}:{case_id}')
 
 
+# E25(#616)の場面。どの場面も `<w>/up/repo/tasks/候補_例.md` を採用する。値は順に:
+# 名前・追跡('none' は Git なし)・作業場所・引数の形('abs'・'rel')・権限を変える物と権限(None は変えない)・期待(None は採用の成功、文字列は停止の文)。
+# 権限は所有者の桁だけを見ればよい(比較器は所有者で動く)。0111・0311 は「通れるが読めない」で、所有者でない利用者から見た 0711 と同じ形。
+UNREADABLE_SCENES = (
+    ('parent-000', 'tracked', 'plain', 'abs', ('up', 0), "[Errno 13] Permission denied: 'up'"),
+    ('parent-111-tracked', 'tracked', 'plain', 'abs', ('up', 0o111), "[Errno 13] Permission denied: 'up'"),
+    ('parent-111-untracked', 'untracked', 'plain', 'abs', ('up', 0o111), "[Errno 13] Permission denied: 'up'"),
+    ('parent-111-no-git', 'none', 'plain', 'abs', ('up', 0o111), "[Errno 13] Permission denied: 'up'"),
+    ('parent-311', 'tracked', 'plain', 'abs', ('up', 0o311), "[Errno 13] Permission denied: 'up'"),
+    ('parent-444', 'tracked', 'plain', 'abs', ('up', 0o444), "[Errno 13] Permission denied: 'repo'"),
+    ('parent-555', 'tracked', 'plain', 'abs', ('up', 0o555), None),
+    ('root-111', 'tracked', 'plain', 'abs', ('up/repo', 0o111), "[Errno 13] Permission denied: 'repo'"),
+    ('root-444', 'tracked', 'plain', 'abs', ('up/repo', 0o444), "[Errno 13] Permission denied: 'tasks'"),
+    ('folder-311', 'untracked', 'plain', 'abs', ('up/repo/tasks', 0o311), "[Errno 13] Permission denied: 'tasks'"),
+    ('folder-444', 'untracked', 'plain', 'abs', ('up/repo/tasks', 0o444), "[Errno 13] Permission denied: '候補_例.md'"),
+    ('folder-555-untracked', 'untracked', 'plain', 'abs', ('up/repo/tasks', 0o555), '[Errno 13] 上書きしない改名に失敗'),
+    ('folder-555-tracked', 'tracked', 'plain', 'abs', ('up/repo/tasks', 0o555),
+     'git mv に失敗: <GIT-MV>'),
+    ('candidate-000', 'tracked', 'plain', 'abs', ('up/repo/tasks/候補_例.md', 0), "[Errno 13] Permission denied: '候補_例.md'"),
+    ('git-000', 'tracked', 'plain', 'abs', ('up/repo/.git', 0),
+     'git の事前検査に通らない: ERROR [usage] --cwd が git リポジトリの中でない: <W>/up/repo\n'),
+    ('git-111', 'tracked', 'plain', 'abs', ('up/repo/.git', 0o111),
+     "git mv に失敗: fatal: Unable to create '<W>/up/repo/.git/index.lock': Permission denied\n"),
+    ('cwd-000-tracked', 'tracked', 'closed', 'abs', ('closed', 0), None),
+    ('cwd-111-untracked', 'untracked', 'closed', 'abs', ('closed', 0o111), None),
+    ('cwd-parent-000-tracked', 'tracked', 'closed/in', 'abs', ('closed', 0), None),
+    ('cwd-parent-000-no-git', 'none', 'closed/in', 'abs', ('closed', 0), None),
+    ('cwd-parent-311-untracked', 'untracked', 'closed/in', 'abs', ('closed', 0o311), None),
+    ('cwd-removed-tracked', 'tracked', 'gone', 'abs', None, None),
+    ('cwd-removed-no-git', 'none', 'gone', 'abs', None, None),
+    ('cwd-removed-relative', 'tracked', 'gone', 'rel', None, '[Errno 2] No such file or directory'),
+    ('cwd-root-parent-111-relative', 'tracked', 'up/repo', 'rel', ('up', 0o111), "[Errno 13] Permission denied: 'up'"),
+    ('cwd-root-111-relative', 'tracked', 'up/repo', 'rel', ('up/repo', 0o111), "[Errno 13] Permission denied: 'repo'"),
+    ('path-000-first', 'tracked', 'plain', 'abs', ('closed', 0), None),
+    ('path-444-first', 'tracked', 'plain', 'abs', ('closed', 0o444), None),
+)
+# 相対の引数で、作業場所の親に読む権限が無い場面。Mac の `getcwd` は親をたどるので、ファイル名の無い errno 13 で止まりうる(実機で未確認)。
+UNREADABLE_GETCWD_MAY_FAIL = ('cwd-root-parent-111-relative', 'cwd-root-111-relative')
+
+
+# 旧版は、Linux では `renameat2`、無い機械(Mac)では `os.link` で改名する。止まる文がこの 2 つで違う。
+UNREADABLE_LINK_MESSAGE = "[Errno 13] Permission denied: '候補_例.md' -> '進行中_例.md'"
+# `git mv` の失敗の文は、git の版で 2 通りある(改名先の名前が出るのは新しい版だけ)。
+GIT_MV_MESSAGES = (
+    "fatal: renaming 'tasks/候補_例.md' failed: Permission denied\n",
+    "fatal: renaming 'tasks/候補_例.md' to 'tasks/進行中_例.md' failed: Permission denied\n",
+)
+
+
+def git_mv_message():
+    """この機械の git が、書けないフォルダの中の改名で出す文。旧版も Rust も使わずに、`git mv` を直接流して決める。2 通りの外なら失敗。"""
+    with tempfile.TemporaryDirectory(prefix='r4c-git-mv-') as directory:
+        check_no_git_ancestor(directory)
+        root = Path(directory).resolve()
+        (root / 'tasks').mkdir()
+        (root / 'tasks/候補_例.md').write_text(CANDIDATE, encoding='utf-8')
+        git_in(root, 'init', '-q')
+        git_in(root, 'add', '--', 'tasks')
+        os.chmod(root / 'tasks', 0o555)
+        try:
+            done = subprocess.run(['git', '-c', 'core.quotePath=false', 'mv', '--', 'tasks/候補_例.md', 'tasks/進行中_例.md'], cwd=root,
+                                  env=environment(), stdin=subprocess.DEVNULL, capture_output=True, timeout=30)
+        finally:
+            os.chmod(root / 'tasks', 0o755)
+    text = done.stderr.decode('utf-8', 'replace')
+    if done.returncode != 128 or text not in GIT_MV_MESSAGES:
+        raise AssertionError(f'git mv の失敗の文が、知っている 2 通りでない: {done.returncode} {text!r}')
+    return text
+
+
+def run_unreadable(argv, kind, cwd, style, change, *, path_first=False, prepare=None):
+    """E25 の 1 回。使い捨ての木を作り、子が作業場所へ移った後に権限を変えるか作業場所を消してから、`argv` を起動する。
+    (終了値, 標準出力, 標準エラー, 起動前の木, 起動後の木) を返す。木は、変えた権限を戻してから読む(一時フォルダの絶対パスは `<W>`)。"""
+    with tempfile.TemporaryDirectory(prefix='r4c-unreadable-') as directory:
+        check_no_git_ancestor(directory)
+        base = Path(directory).resolve()
+        root, candidate = base / 'up/repo', base / 'up/repo/tasks/候補_例.md'
+        for name in ('plain', 'closed/in', 'gone', 'up/repo/tasks'):
+            (base / name).mkdir(parents=True)
+        candidate.write_text(CANDIDATE, encoding='utf-8')
+        if kind != 'none':
+            (root / 'a').write_text('a', encoding='utf-8')
+            git_in(root, 'init', '-q')
+            git_in(root, 'add', '--', 'a', *(['tasks'] if kind == 'tracked' else []))
+            git_in(root, 'commit', '-qm', 'base')
+        if prepare:
+            prepare(base)
+        work = base / cwd
+        env = environment()
+        env['PWD'] = str(work)
+        if path_first:
+            # 権限の無いフォルダの中に名前だけ在る `git`(起動はできない)。探索が、権限の失敗を飛ばして次の候補へ進むことを見る。
+            fake = base / 'closed/git'
+            fake.write_text('#!/bin/sh\nexit 9\n', encoding='utf-8')
+            fake.chmod(0o755)
+            env['PATH'] = f"{base / 'closed'}:{env['PATH']}"
+        target = base / change[0] if change else None
+        before_mode = stat.S_IMODE(target.stat().st_mode) if target else None
+
+        def tree():
+            # 作業場所(`plain`・`closed`)も含めて全部を見る。消した作業場所 `gone` は、置いた側が消すので外す。
+            result = {key: value for key, value in snapshot_tree(base).items()
+                      if key != 'gone' and key != 'up/repo/.git' and not key.startswith('up/repo/.git/')}
+            if kind != 'none':
+                result['<git-index-lock>'] = os.path.lexists(root / '.git/index.lock')
+                result['<git-index>'] = hashlib.sha256(git_in(root, 'ls-files', '--stage', '-z')).hexdigest()
+            return result
+
+        def enter():
+            os.chdir(work)
+            if cwd == 'gone':
+                os.rmdir(work)
+            if target:
+                os.chmod(target, change[1])
+        paths = (str(root), str(candidate)) if style == 'abs' else ('.', 'tasks/候補_例.md')
+        before = tree()
+        try:
+            done = subprocess.run([*argv, '--root', paths[0], '--expect-sha256', hashlib.sha256(CANDIDATE.encode()).hexdigest(), paths[1]],
+                                  env=env, stdin=subprocess.DEVNULL, capture_output=True, preexec_fn=enter, timeout=100)
+        finally:
+            if target and os.path.lexists(target):
+                os.chmod(target, before_mode)
+        clean = lambda data: data.replace(os.fsencode(base), b'<W>')  # noqa: E731
+        return done.returncode, clean(done.stdout), clean(done.stderr), before, tree()
+
+
+def unreadable_adopted(tracked):
+    return ('{"path": "<W>/up/repo/tasks/進行中_例.md", "tracked": %s, "sha256": "%s", "warnings": []}\n'
+            % ('true' if tracked else 'false', hashlib.sha256(CANDIDATE.encode()).hexdigest())).encode()
+
+
+def check_unreadable_tree(kind, before, after, adopted):
+    """止まったら何も変わらない。採用したら、候補の名前だけが変わる(中身・ほかのファイルは同じ。index は追跡済みだけ変わる)。"""
+    source, destination = 'up/repo/tasks/候補_例.md', 'up/repo/tasks/進行中_例.md'
+    expected = dict(before)
+    if adopted:
+        expected[destination] = expected.pop(source)
+        if kind == 'tracked':
+            if after.get('<git-index>') == before['<git-index>']:
+                raise AssertionError('追跡済みの候補を採用したのに、index が変わっていない')
+            expected['<git-index>'] = after.get('<git-index>')
+    if after != expected:
+        raise AssertionError('残ったファイルが期待と違う')
+
+
+def _contract_unreadable_places(self):
+    """E25(#616)。旧版と Rust を、同じ固定期待と別々に照らす。子の起動の前に親を読み取り用に開くのは両方とも同じなので、止まる所も同じになる。"""
+    label = 'e25:unreadable'
+    guard = legacy_guard_ready(label)
+    self.assertEqual(len({scene[0] for scene in UNREADABLE_SCENES}), len(UNREADABLE_SCENES))
+    for name, kind, cwd, style, change, message in UNREADABLE_SCENES:
+        with self.subTest(scene=name):
+            if kind != 'none' and not guard:
+                continue
+            if name == 'folder-555-untracked' and not sys.platform.startswith('linux'):
+                message = UNREADABLE_LINK_MESSAGE
+            if name == 'folder-555-tracked':
+                message = message.replace('<GIT-MV>', git_mv_message())
+            expected = (0, unreadable_adopted(kind == 'tracked'), b'') if message is None else (2, b'', stop(message))
+            sides = {}
+            for which, argv in (('old', [str(OLD_PYTHON), '-B', str(LEGACY_SCRIPT)]), ('native', [str(FIXTURE)])):
+                sides[which] = run_unreadable(argv, kind, cwd, style, change, path_first=name.startswith('path-'))
+            if sys.platform == 'darwin' and name in UNREADABLE_GETCWD_MAY_FAIL and sides['old'][2] == stop('[Errno 13] Permission denied'):
+                expected = (2, b'', stop('[Errno 13] Permission denied'))
+            judge_sides(f'{label}:{name}', sides['old'][:3], sides['native'][:3], expected)
+            for which in ('old', 'native'):
+                check_unreadable_tree(kind, sides[which][3], sides[which][4], message is None)
+            if kind == 'tracked':
+                self.assertEqual(sides['old'][4]['<git-index>'], sides['native'][4]['<git-index>'])
+    _unreadable_program(self, f'{label}:program')
+
+
+def _unreadable_program(self, label):
+    """旧版の本体と Rust の実行物を、親を読めない場所から相対パスで起動する(認めた差の個別期待)。
+    旧版は、Python が本体を開けず、何もせずに終了 2。Rust は起動でき、Git の外では採用が進む。Git の中では、自分を子にできずに止まる。"""
+    if not sys.platform.startswith('linux'):
+        NOT_RUN.append(f'{label}: 親を読めない場所からの相対パスの起動は、Linux の期待だけを作った')
+        return
+
+    def programs(base):
+        import shutil
+        legacy_tree(base / 'closed/in')
+        shutil.copy(FIXTURE, base / 'closed/in/adopt')
+    old_argv = [str(OLD_PYTHON), '-B', 'legacy-tree/skills/create-task/scripts/adopt-candidate.py']
+    old_error = (f"{OLD_PYTHON}: can't open file '<W>/closed/in/legacy-tree/skills/create-task/scripts/adopt-candidate.py': "
+                 '[Errno 13] Permission denied\n').encode()
+    for kind, native_expected in (('none', (0, unreadable_adopted(False), b'')),
+                                  ('tracked', (2, b'', stop("[Errno 13] Permission denied: 'diff-snapshot.sh'")))):
+        passed = True
+        for which, argv, expected in (('approved_old', old_argv, (2, b'', old_error)), ('approved_native', ['./adopt'], native_expected)):
+            result = run_unreadable(argv, kind, 'closed/in', 'abs', ('closed', 0), prepare=programs)
+
+            def check(result=result, expected=expected, kind=kind):
+                self.assertEqual(result[:3], expected)
+                check_unreadable_tree(kind, result[3], result[4], expected[0] == 0)
+            with self.subTest(case=kind, which=which):
+                try:
+                    judge_run(which, f'{label}:{kind}', check)
+                except AssertionError:
+                    passed = False
+                    raise
+        if passed:
+            APPROVED_DIFFERENCE_RUN.append(f'{label}:{kind}')
+
+
 Contract.test_e19_child_mode = _contract_child_mode
 Contract.test_e19b_child_mode_without_proc = _contract_child_mode_without_proc
 Contract.test_e19c_child_mode_sigint = _contract_child_mode_sigint
@@ -3043,6 +3250,7 @@ Contract.test_e20c_precheck_bash_warning = _contract_precheck_refusal_with_bash_
 Contract.test_e21_precheck_tools_missing = _contract_precheck_tools_missing
 Contract.test_e22_precheck_deadline = _contract_precheck_deadline
 Contract.test_e23_candidate_helpers_missing = _contract_candidate_helpers_missing
+Contract.test_e25_unreadable_places = _contract_unreadable_places
 
 
 def collect_evidence(python, fixture):

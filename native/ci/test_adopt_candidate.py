@@ -168,10 +168,25 @@ class Comparator(unittest.TestCase):
 
     # ---- 観点の表 ----
 
+    def test_unreadable_tree_check_rejects_extra_missing_and_unchanged_index(self):
+        source, destination = 'up/repo/tasks/候補_例.md', 'up/repo/tasks/進行中_例.md'
+        before = {source: 1, 'plain': 2, '<git-index>': 'a', '<git-index-lock>': False}
+        adopted = {destination: 1, 'plain': 2, '<git-index>': 'b', '<git-index-lock>': False}
+        check = self.m.check_unreadable_tree
+        check('tracked', before, dict(before), False)
+        check('tracked', before, adopted, True)
+        check('untracked', before, {**adopted, '<git-index>': 'a'}, True)
+        for kind, after, done in (
+                ('tracked', adopted, False), ('tracked', before, True), ('tracked', {**adopted, '<git-index>': 'a'}, True),
+                ('untracked', adopted, True), ('tracked', {**adopted, 'plain/extra': 3}, True), ('tracked', {**adopted, source: 1}, True),
+                ('tracked', {**adopted, destination: 9}, True), ('tracked', {**before, '<git-index-lock>': True}, False)):
+            with self.subTest(kind=kind, after=after, done=done), self.assertRaises(AssertionError):
+                check(kind, before, after, done)
+
     def test_map_covers_every_old_method_exactly_once(self):
         methods = self.m.old_test_methods()
         self.assertEqual(len(methods), 26)
-        self.assertEqual(self.m.verify_map(), (26, 26))
+        self.assertEqual(self.m.verify_map(), (26, 27))
         table = list(self.m.OLD_TEST_MAP)
         broken = {
             'missing': (table[1:], methods),
