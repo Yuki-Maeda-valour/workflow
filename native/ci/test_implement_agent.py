@@ -8,6 +8,7 @@
 """
 import dataclasses
 import importlib.util
+import itertools
 import json
 import os
 from pathlib import Path
@@ -779,19 +780,19 @@ class MaskTest(unittest.TestCase):
         self.addCleanup(setattr, check, 'BACK', None)
         # 実体のパスで持つ。Mac の `/var` は `/private/var` へのリンクなので、そのままだと実体の長さを照らすテストがずれる。
         self.root = Path(tempfile.mkdtemp()).resolve()
-        self.addCleanup(lambda: check.remove_root(self.root))
+        self.addCleanup(check.remove_root, self.root)
+        self.moment = int(time.time())       # 日時の字と範囲を、同じ時刻から作る(間に秒が変わると、範囲を外れるため。#621)
 
     def problems(self, c, value):
         return check.mask_side(c, self.root, value).problems
 
     def log(self, date, tail=b'\nx\n'):
         value = side(tree={'work/l.md': ('file', 0o644, check.LOG_LEAD + '\n- 実行日時: '.encode() + date + tail)})
-        now = int(time.time())
-        value.span, value.zone = (now, now + 1), (b'UTC0', None)
+        value.span, value.zone = (self.moment, self.moment + 1), (b'UTC0', None)
         return value
 
-    def now(self):
-        return time.strftime('%Y-%m-%d %H:%M:%S', time.gmtime()).encode()
+    def now(self, shift=0):
+        return time.strftime('%Y-%m-%d %H:%M:%S', time.gmtime(self.moment + shift)).encode()
 
     def test_one_name_is_masked_and_two_names_fail(self):
         one = side(stderr=b'/s/implement-Ab12Cd\n', tree={'s/implement-Ab12Cd': ('directory', 0o700, None)})
@@ -820,6 +821,20 @@ class MaskTest(unittest.TestCase):
         self.assertTrue(self.problems(case(), self.log(self.now().replace(b' ', b'T'))), '形の違い')
         self.assertTrue(self.problems(case(), self.log(self.now() + b' UTC')), '後ろに字がある')
         self.assertTrue(self.problems(case(), self.log(self.now()[:-1])), '切っていないのに短い')
+
+    def test_the_edges_of_the_range(self):
+        for shift, good in ((-1, False), (0, True), (1, True), (2, False)):
+            with self.subTest(shift=shift):
+                self.assertEqual(not self.problems(case(), self.log(self.now(shift))), good)
+
+    def test_the_dates_do_not_depend_on_the_moving_clock(self):
+        clock, plain = itertools.count(1_800_000_000), time.gmtime
+        with mock.patch.object(time, 'time', lambda: float(next(clock))), \
+                mock.patch.object(time, 'gmtime', lambda n=None: plain(next(clock) if n is None else n)):
+            self.setUp()                     # 時計を読むたびに 1 秒進む形で、始めから流す
+            self.test_date_shape_and_range()
+            self.test_a_cut_date_must_be_a_prefix_of_a_real_date()
+            self.test_masking_problems_reach_the_comparison()
 
     def test_a_cut_date_must_be_a_prefix_of_a_real_date(self):
         cut = case(fsize=10)
