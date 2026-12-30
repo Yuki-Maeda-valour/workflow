@@ -436,6 +436,30 @@ class RunTest(unittest.TestCase):
         with self.assertRaisesRegex(Mismatch, 'どれでもない'):
             harness.expectation(step, result(err=b'ERROR: c\n'), tree, work)
 
+    def test_a_first_name_depends_on_the_order_of_the_folder(self):
+        """固定の期待は、フォルダに残った名前のどれかだけを認める。文の形は固定で、旧版と Rust の文は、名前が違えば不一致になる。"""
+        text = lambda name: b"ERROR: [Errno 13] Permission denied: '" + name + b"'\n"
+        value = lambda err, **kw: result(err=err, after={'more': ['.git', 'a']}, **kw)
+        step, tree, work = Step([], first=True), result().tree, self.load()
+
+        def check(old):
+            harness.check_expectation(harness.expectation(step, old, tree, work), wanted, 0, own=True)
+
+        wanted = harness.expectation(step, value(text(b'a')), tree, work)
+        self.assertEqual(wanted['err'], text(b'<first>').decode())
+        check(value(text(b'.git')))
+        for wrong in (text(b'b'), text(b'<first>'), text(b'sub/a'), text(b''), text(b'a')[:-1], text(b'a')[:-2], b'ERROR: a\n', b"a'\n", b''):
+            with self.subTest(wrong), self.assertRaisesRegex(Mismatch, 'フォルダに残った名前'):
+                check(value(wrong))
+        for wrong in (text(b'a') * 2, b'x\n' + text(b'a'), text(b'a').replace(b'13', b'1'), b"'a'\n"):
+            with self.subTest(wrong), self.assertRaisesRegex(Mismatch, '固定の期待と違う: err'):
+                check(value(wrong))
+        with self.assertRaisesRegex(Mismatch, '固定の期待と違う: exit'):
+            check(value(text(b'a'), code=1))
+        harness.compare(step, value(text(b'a')), value(text(b'a')), tree)
+        with self.assertRaises(Mismatch):
+            harness.compare(step, value(text(b'a')), value(text(b'.git')), tree)
+
     def test_time_limit_and_missing_program(self):
         case = Case('x', 'C', [Step(['x'], timeout=1, calls=False, stub='sleep 0\n')])
         with self.assertRaisesRegex(Mismatch, '時間切れ'):

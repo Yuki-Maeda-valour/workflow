@@ -228,6 +228,8 @@ class Step:
     inspect: object = None           # 旧版の回の後に、結果を確かめる関数(作業場所と結果を受け取る)
     encoding_line: str = None        # Mac だけの認めた差: 残した出力のこのファイルで、旧版は `__CF_USER_TEXT_ENCODING` の値を伏せ、Rust は伏せない
     either: tuple = ()               # stops で、旧版の文が実行ごとに変わる件: 出てよい文の全部。固定の期待には 1 つ目を書く
+    first: bool = False              # 旧版の文の末尾の名前が、フォルダの並び順(ファイルシステムで違う)で決まる件。出てよいのは、旧版の回の `after` の
+                                     # `more`(そのフォルダの直下に残った名前)だけ。固定の期待には `<first>` と書く。旧版と Rust の文は、ほかの件と同じに比べる
 
 
 @dataclasses.dataclass
@@ -935,6 +937,12 @@ def expectation(step, old, before, work):
         if err not in step.either:
             raise Mismatch(f'旧版の文が、出しうる文のどれでもない: {err!r:.300}')
         err = step.either[0]
+    if step.first:
+        head, quote, name = err.removesuffix(b"'\n").rpartition(b"'")
+        left = [os.fsencode(item) for item in old.after['more']]
+        if not (quote and err.endswith(b"'\n") and name in left):
+            raise Mismatch(f'旧版の文の末尾の名前が、フォルダに残った名前 {left} のどれでもない: {err!r:.300}')
+        err = head + quote + b"<first>'\n"
     text = err.decode('utf-8', 'backslashreplace').replace(str(work.root), '<w>').replace(str(work.slot.aux), '<aux>')
     text = HEX64.sub('<sha256>', THREAD.sub(b'Current thread <t>', text.encode()).decode())
     trace = old.trace or {}
