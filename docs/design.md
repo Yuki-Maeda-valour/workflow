@@ -6426,7 +6426,7 @@ flowchart TD
 | 828〜915 | 3コマンドの本体 | `check.rs`・`exclude.rs`・`worktree.rs` |
 | 旧`secret-profiles.py` | 機密指定の部品 | `../secret_profiles/` |
 
-`secret_profiles/process.rs`の`docstrings_removed`・起動と終わり方の処理と、`integrate_guard/child.rs`の`Executable`は、既存の部品を変えずに新しく書いた。`review_guard/`の部品とほぼ同じ処理なので、同じ関数のコピーを1つにまとめる[Issue #582](https://github.com/Yuki-Maeda-valour/workflow/issues/582)の対象に入る。
+`secret_profiles/process.rs`の`docstrings_removed`・起動と終わり方の処理と、`integrate_guard/child.rs`の`Executable`は、既存の部品を変えずに新しく書いた。`review_guard/`の部品とほぼ同じ処理なので、同じ関数のコピーを1つにまとめる[Issue #615](https://github.com/Yuki-Maeda-valour/workflow/issues/615)の対象に入る。
 
 #### 契約の要点(R4M-1)
 
