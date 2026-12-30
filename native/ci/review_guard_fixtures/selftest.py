@@ -359,9 +359,15 @@ class RunTest(unittest.TestCase):
             harness.run_side('new', Step(['x'], interrupt=2, timeout=1, calls=False), self.load(), self.fake("trap '' INT\nexec sleep 30\n"))
 
     def test_a_race_with_a_broken_record_is_refused(self):
-        script = f'trap "mkdir -p start; echo x > start/start.json; trap - INT; kill -INT $$" INT\n"{harness.PY}" -B "{harness.LEGACY}" "$@"\n'
+        # 信号を送らない 2 回(場面の比較と、長さの測り)は、ふつうに終わる。3 回目からは、信号が届くまで終わらない。
+        # 長さの測りだけが機械の都合で長くかかると、そこから決めた時点が 3 回目からの終わりより後になり、壊れた記録を書かないため。
+        ran = self.base / 'ran'
+        ran.write_text('')
+        script = (f'trap "mkdir -p -m 700 start; echo x > start/start.json; trap - INT; kill -INT $$" INT\n'
+                  f'if [ "$(wc -l < "{ran}")" -ge 2 ]; then sleep 30 & wait; exit 9; fi\n'
+                  f'echo >> "{ran}"\n"{harness.PY}" -B "{harness.LEGACY}" "$@"\n')
         case = Case('x', 'I', [Step(lambda w: w.start(), raw=True, calls=False)], races=3)
-        with self.assertRaises(Mismatch):
+        with self.assertRaisesRegex(Mismatch, "SIGINT の [123] 回目: SIGINT の後に、正しくない物が残った: b'start/start.json'"):
             self.run_case(case, self.fake(script))
 
     def load(self):
