@@ -880,15 +880,34 @@ fn thread_id() -> String {
     link.file_name().unwrap().to_str().unwrap().to_owned()
 }
 
-/// `seconds` 後に、検査を動かしているスレッドへ `SIGINT` を送る別の process。試験の枠組みは、検査を主スレッドでない
+/// `ready` のファイルに中身ができてから 0.5 秒後に、検査を動かしているスレッドへ `SIGINT` を送る別の process。
+/// 起動からの秒数では送らない(機械が遅れると、用意が終わる前に届くため。#623)。30 秒待っても無ければ、送らずに終了 1。
+/// 送る直前の時刻を `<ready>.sent` に書く。試験の枠組みは、検査を主スレッドでない
 /// スレッドで動かすので、プロセス宛の `kill` では、待っているシステムコールが中断されないことがある(Linux は、
 /// `kill` に渡した識別子のスレッドを優先して信号を届ける)。製品の入口は 1 スレッドで、主スレッドが受ける。
 #[cfg(target_os = "linux")]
-fn send_sigint_after(seconds: &str) -> std::process::Child {
+fn send_sigint_when(ready: &str) -> std::process::Child {
+    let script = format!(
+        "n=0; until [ -s \"$1\" ]; do n=$((n+1)); [ $n -le 1500 ] || exit 1; sleep 0.02; done; \
+         sleep 0.5; date +%s.%N > \"$1.sent\"; kill -INT {}",
+        thread_id()
+    );
     std::process::Command::new("sh")
-        .args(["-c", &format!("sleep {seconds}; kill -INT {}", thread_id())])
+        .args(["-c", &script, "sh", ready])
         .spawn()
         .unwrap()
+}
+
+/// `send_sigint_when` が送ってから `ended` までの時間。終了値と標準エラーを確かめた後に呼ぶ(送る前に終わった回は、時刻が無い)。
+#[cfg(target_os = "linux")]
+fn sigint_to(ready: &str, ended: std::time::SystemTime) -> Duration {
+    let ended = ended.duration_since(std::time::UNIX_EPOCH).unwrap();
+    let sent: f64 = std::fs::read_to_string(format!("{ready}.sent"))
+        .unwrap()
+        .trim()
+        .parse()
+        .unwrap();
+    ended.saturating_sub(Duration::from_secs_f64(sent))
 }
 
 #[cfg(target_os = "linux")]
@@ -919,20 +938,21 @@ fn sigint_while_exec_waits_is_a_keyboard_interrupt_and_the_child_is_killed() {
     .map(|arg| (*arg).to_owned())
     .collect();
     install_sigint();
-    let mut sender = send_sigint_after("1.0");
-    let started = Instant::now();
+    let pid_file = format!("{root}/probe/pid");
+    let mut sender = send_sigint_when(&pid_file);
     let (code, out, err) = run_cli(&TestHost::new(&pairs, &root_path), &args);
-    let elapsed = started.elapsed();
-    assert!(sender.wait().unwrap().success());
+    let ended = std::time::SystemTime::now();
     // 旧版: 最初の `KeyboardInterrupt` で子を 0.25 秒だけ待ち、`kill` して、捕まえずに終わる(U4: 最後の行は `KeyboardInterrupt`)。
     let text = String::from_utf8_lossy(&err).into_owned();
     assert_eq!((code, out.is_empty()), (1, true), "{text}");
     assert!(text.ends_with("KeyboardInterrupt\n"), "{text}");
+    assert!(sender.wait().unwrap().success());
+    let elapsed = sigint_to(&pid_file, ended);
     assert!(
-        elapsed >= Duration::from_millis(1200) && elapsed < Duration::from_secs(10),
+        elapsed >= Duration::from_millis(240) && elapsed < Duration::from_secs(9),
         "{elapsed:?}"
     );
-    let pid: i32 = std::fs::read_to_string(format!("{root}/probe/pid"))
+    let pid: i32 = std::fs::read_to_string(&pid_file)
         .unwrap()
         .trim()
         .parse()
@@ -967,20 +987,24 @@ fn sigint_while_verify_pair_waits_for_go_is_a_keyboard_interrupt_after_verified(
     .map(|arg| (*arg).to_owned())
     .collect();
     install_sigint();
-    let mut sender = send_sigint_after("1.0");
-    let started = Instant::now();
+    // `verified` を出した後に、合図のファイルを作る。
+    let ready = format!("{root}/probe/verified");
+    let ops = vec![json!({"op": "write", "path": "probe/verified", "body": "x"})];
+    let mut sender = send_sigint_when(&ready);
     let feed = Feed {
         chunks: vec![],
         gap: Duration::ZERO,
         delay: Duration::ZERO,
         close: false,
     };
-    let (code, out, err) = run_pair(&pairs, &root_path, &args, feed, None);
-    assert!(sender.wait().unwrap().success());
+    let (code, out, err) = run_pair(&pairs, &root_path, &args, feed, Some(ops));
+    let ended = std::time::SystemTime::now();
     let text = String::from_utf8_lossy(&err).into_owned();
     assert_eq!((code, out.as_slice()), (1, &b"verified\n"[..]), "{text}");
     assert!(text.ends_with("KeyboardInterrupt\n"), "{text}");
-    assert!(started.elapsed() < Duration::from_secs(10));
+    assert!(sender.wait().unwrap().success());
+    let elapsed = sigint_to(&ready, ended);
+    assert!(elapsed < Duration::from_secs(9), "{elapsed:?}");
 }
 
 /// 待ちに入る前に `SIGINT` の印が立っていたら、`--go-timeout` を待たずに `KeyboardInterrupt` にする

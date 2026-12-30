@@ -225,6 +225,9 @@ class Step:
     reference: int = None            # layout で、ふつうの配置の旧版の終了値(0 は記録を作る。ほかは何も作らない)
     sigchld: dict = None             # 子へ渡る SIGCHLD の扱いの固定の期待: {'old': {道具: 扱い}, 'new': …}。無ければ、どの子も既定
     interrupt: float = None          # 起動から、この秒の後に SIGINT を 1 回送る(時点を決めない)
+    started: object = None           # interrupt の前に、真になるまで待つ関数(起動した物が、送ってよい所まで進んだか)
+    reach: bool = False              # 短い上限(contract の *_TIMEOUT)に、`rules` の 1 行目の子が当たる件。その子が動く前に別の子が上限に当たった
+                                     # 回(機械の遅れ)だけ、上限を延ばして流し直す(run_reaching)
     inspect: object = None           # 旧版の回の後に、結果を確かめる関数(作業場所と結果を受け取る)
     encoding_line: str = None        # Mac だけの認めた差: 残した出力のこのファイルで、旧版は `__CF_USER_TEXT_ENCODING` の値を伏せ、Rust は伏せない
     either: tuple = ()               # stops で、旧版の文が実行ごとに変わる件: 出てよい文の全部。固定の期待には 1 つ目を書く
@@ -537,6 +540,26 @@ def missing_script(slot):
     return slot.aux / 'skills/ship-task/scripts'
 
 
+REACH_SCALES = (1, 2, 3)  # `reach` の件の、短い上限の倍数。最初の回を含めて 3 回まで(#623)
+
+
+def run_reaching(side, step, work, fixture, fresh):
+    """run_side と同じ。`reach` の件では、上限に当たるはずの子(`rules` の 1 行目)が動いていない回だけ、`fresh` で作業場所を作り直し、上限を
+    延ばして流し直す。動いたかは、包みが規則に当たるたびに 1 文字足すファイルで見る。動いた回の結果は、違っていても流し直さない。"""
+    for scale in REACH_SCALES:
+        contract = {key: value * scale if key.endswith('_TIMEOUT') else value for key, value in (step.contract or {}).items()} if step.reach else step.contract
+        result = run_side(side, dataclasses.replace(step, contract=contract), work, fixture)
+        if not step.reach:
+            return result
+        fired, wanted = work.slot.aux / 'rules.1', int(resolve(step.rules, work)[0].split('\t')[1])
+        if fired.exists() and fired.stat().st_size >= wanted or scale == REACH_SCALES[-1]:
+            # 延ばした上限は、子へ渡した環境にも出る。比べる前に、件の値へ戻す。
+            back = {os.fsencode(f'R4V_CONTRACT_{key}={value}'): os.fsencode(f'R4V_CONTRACT_{key}={step.contract[key]}') for key, value in contract.items()}
+            return dataclasses.replace(result, calls=[dict(call, env=[back.get(item, item) for item in call['env']]) for call in result.calls])
+        print(f'測り直し: {side}: 上限に当たる子が動く前に終わった(上限の {scale} 倍・終了 {result.code})', file=sys.stderr, flush=True)
+        fresh()
+
+
 def wait_without_reaping(pid, seconds):
     """子が終わるのを、回収せずに待つ。回収するまで、番号はほかのプロセスに使われない。"""
     limit = time.monotonic() + seconds
@@ -556,6 +579,11 @@ def interrupt(process, step):
     """決めた秒の後に SIGINT を送り、終わりを待ってから、残った子(途中で切られた git など)の群を止める。
 
     どちらも、まだ回収していない番号へ送る。先に終わっていれば、信号は終わったプロセスに届いて消える。"""
+    limit = time.monotonic() + step.timeout
+    while step.started is not None and not step.started():
+        if time.monotonic() >= limit or process.poll() is not None:
+            raise Mismatch(f'SIGINT を送る前に、起動した物が決めた所まで進まない(終了 {process.poll()})')
+        time.sleep(0.005)
     time.sleep(step.interrupt)
     os.kill(process.pid, signal.SIGINT)
     wait_without_reaping(process.pid, step.timeout)
@@ -1064,17 +1092,20 @@ def run_case(case, slot, fixture, expected, record=None, stats=None):
     clone(work.root, slot.pristine)
     sides, broken = {}, None
     layout = any(step.layout for step in case.steps)
-    if (layout or case.races) and len(case.steps) != 1:
-        raise ValueError('道具の無い配置と、時点を決めない SIGINT は、1 回の起動の場面だけで使う')
+    if (layout or case.races or any(step.reach for step in case.steps)) and len(case.steps) != 1:
+        raise ValueError('道具の無い配置と、短い上限に当たる子を決めた件と、時点を決めない SIGINT は、1 回の起動の場面だけで使う')
+
+    def fresh():
+        remove(work.root)
+        clone(slot.pristine, work.root)
     for side in ('old', 'reference', 'new') if layout else ('old', 'new'):
         if side != 'old':
-            remove(work.root)
-            clone(slot.pristine, work.root)
+            fresh()
         results = []
         for step in case.steps:
             before = mask_names(tree(work.root)) if side == 'old' or step.check in ('differ', 'stops', 'awaiting', 'layout') else None
             try:
-                result = run_side('old' if side == 'new' and (fixture is None or step.new_by == 'old') else side, step, work, fixture)
+                result = run_reaching('old' if side == 'new' and (fixture is None or step.new_by == 'old') else side, step, work, fixture, fresh)
             except (OSError, ValueError, KeyError) as error:
                 # 前の起動が記録を作らず、次の起動を組めないとき。前の起動の違いを先に示す(下で、終わった起動だけを比べる)。
                 if side == 'old' or not results:

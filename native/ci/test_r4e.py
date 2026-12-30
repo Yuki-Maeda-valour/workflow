@@ -26,6 +26,7 @@ import signal
 import stat
 import struct
 import sys
+import tempfile
 import time
 import unittest
 import zlib
@@ -1038,6 +1039,38 @@ class TimedOutRuns(Base):
         return self.m.RunSpec(argv=[b'/bin/sh', b'-c', script], cwd=place, components=[], env={}, umask=0o022,
                               stdin='devnull', stdout='pipe', stderr='pipe', stream_dir=place, timeout=timeout)
 
+    def execute_started(self, script):
+        """上限 1 秒で流す。子が番号を書く前に上限が来た回だけ、上限を延ばして流し直す(#623)。"""
+        for limit in (1.0, 3.0, 9.0):
+            raw = self.m.execute(self.spec(script, limit))
+            if raw.stdout.split():
+                break
+            self.say_again(limit)
+        return raw
+
+    @staticmethod
+    def say_again(limit):
+        print(f'測り直し: 子が番号を書く前に、上限の {limit} 秒が来た', file=sys.stderr, flush=True)
+
+    def execute_released(self, script):
+        """`@WAIT@` の所で待つ子を、時間切れと決まって 1 回目の様子を取った後に放す。戻り値は RawResult(#623)。"""
+        with tempfile.TemporaryDirectory(prefix='r4e-release-') as folder:
+            release, real = Path(folder) / 'go', self.m.group_snapshot
+
+            def snapshot(pgid):
+                text = real(pgid)
+                release.touch()
+                return text
+            wait = f'while [ ! -e {release} ]; do /bin/sleep 0.05; done'.encode()
+            with unittest.mock.patch.object(self.m, 'group_snapshot', snapshot):
+                for limit in (1.0, 3.0, 9.0):
+                    raw = self.m.execute(self.spec(script.replace(b'@WAIT@', wait), limit))
+                    if raw.stdout.split():
+                        return raw
+                    release.unlink(missing_ok=True)
+                    self.say_again(limit)
+            return raw
+
     def snapshot_of(self, raw):
         snapshot = getattr(raw, 'snapshot', '')
         self.assertIsInstance(snapshot, str)
@@ -1086,7 +1119,7 @@ class TimedOutRuns(Base):
             self.assertIn(part, line)
 
     def test_execute_takes_the_group_snapshot_before_killing(self):
-        raw = self.m.execute(self.spec(b'echo $$; exec /bin/sleep 30'))
+        raw = self.execute_started(b'echo $$; exec /bin/sleep 30')
         child = int(raw.stdout.split()[0])
         self.assertTrue(raw.timed_out)
         snapshot = self.snapshot_of(raw)
@@ -1102,8 +1135,8 @@ class TimedOutRuns(Base):
         self.assertGroupGone(child)
 
     def test_a_child_that_ends_during_the_snapshot_wait_is_still_a_timeout(self):
-        # 上限 1 秒を過ぎた後、2 秒の待ちの間に子が終わる。上限を過ぎた時点で時間切れと決まっているので、時間切れのまま。
-        raw = self.m.execute(self.spec(b'echo $$; exec /bin/sleep 1.5'))
+        # 上限を過ぎた後、2 秒の待ちの間に子が終わる。上限を過ぎた時点で時間切れと決まっているので、時間切れのまま。
+        raw = self.execute_released(b'echo $$; @WAIT@; exit 0')
         child = int(raw.stdout.split()[0])
         self.assertTrue(raw.timed_out)
         snapshot = self.snapshot_of(raw)
@@ -1113,7 +1146,7 @@ class TimedOutRuns(Base):
 
     def test_a_grandchild_holding_the_pipe_is_stopped_after_the_timeout(self):
         # 子はすぐ終わるが、孫がパイプを持ち続ける(手順 2 の道: 止める時刻に killpg で止める)。
-        raw = self.m.execute(self.spec(b'/bin/sleep 30 & echo $!; exit 0'))
+        raw = self.execute_started(b'/bin/sleep 30 & echo $!; exit 0')
         grandchild = int(raw.stdout.split()[0])
         self.addCleanup(self.stop_grandchild, grandchild)
         self.assertTrue(raw.timed_out)
@@ -1122,7 +1155,7 @@ class TimedOutRuns(Base):
 
     def test_a_grandchild_without_the_pipe_is_stopped_when_the_child_ends_during_the_wait(self):
         # 孫はパイプを持たず、子は 2 秒の待ちの間に終わる(手順 3 の道: 抜ける前に killpg を送る)。
-        raw = self.m.execute(self.spec(b'/bin/sleep 30 >/dev/null 2>&1 & echo $!; exec /bin/sleep 1.5'))
+        raw = self.execute_released(b'/bin/sleep 30 >/dev/null 2>&1 & echo $!; @WAIT@; exit 0')
         grandchild = int(raw.stdout.split()[0])
         self.addCleanup(self.stop_grandchild, grandchild)
         self.assertTrue(raw.timed_out)

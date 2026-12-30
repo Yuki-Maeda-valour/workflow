@@ -381,14 +381,15 @@ def read_children(path):
 def settle(world, calls):
     """動き続ける道具を数えてから、自分の物だけを止める。戻り値は、止めるまで動いていた数。"""
     records = sorted((world.shim / 'procs').glob('*.json'))
-    # 群ごと止められた物が消えるまでの短い間は、残ったと数えない。
-    deadline = time.monotonic() + 1
+    # 群ごと止められた物が消えるまでの短い間は、残ったと数えない。1 秒で消えなくても、終わる途中の物だけなら待つ(#623)。
+    started = time.monotonic()
     while True:
-        running = [path for path in records if (value := support_proc.read_record(path)) and support_proc.owned(world.root, *value)]
-        if not running or time.monotonic() > deadline:
+        running = [(path, value[0]) for path in records if (value := support_proc.read_record(path)) and support_proc.owned(world.root, *value)]
+        spent = time.monotonic() - started
+        if not running or spent > 20 or spent > 1 and not all(support_proc.ending(pid) for _, pid in running):
             break
         time.sleep(0.02)
-    if running and support_proc.cleanup(world.root, records=running):
+    if running and support_proc.cleanup(world.root, records=[path for path, _ in running]):
         raise Failure('動き続ける道具を止められない')
     # 道具を起動した子(旧版の Python・bash など)が、記録を書き終えて消えるまで待つ。
     for call in calls:

@@ -10,6 +10,7 @@
 """
 import ast
 import errno
+import io
 import os
 from pathlib import Path
 import pty
@@ -17,6 +18,7 @@ import select
 import signal
 import subprocess
 import sys
+import threading
 import time
 import unittest
 from unittest import mock
@@ -389,6 +391,130 @@ class ProcessStateTest(unittest.TestCase):
             self.assertEqual((False, 'S'), self.wait(4242, lambda state: state == 'Z', .02,
                                                      read=lambda pid: reads.append(pid) or 'S'))
             self.assertGreaterEqual(len(reads), 2)
+
+
+class WaitGoneTest(unittest.TestCase):
+    """残る物を数えるための待ち(wait_gone): 終わる途中の物だけを長く待つ(#623)。"""
+
+    def child(self):
+        process = subprocess.Popen(['sleep', '60'], stdin=subprocess.DEVNULL)
+        self.addCleanup(process.wait)
+        self.addCleanup(process.kill)
+        return process
+
+    def test_a_process_that_is_going_away_is_waited_for(self):
+        wait_gone = need(self, 'wait_gone')
+        process = self.child()
+        process.kill()
+        # 回収されるまでの間は、kill(0) には在るように見える。
+        reaper = threading.Timer(1.0, process.wait)
+        reaper.start()
+        self.addCleanup(reaper.join)
+        self.assertTrue(wait_gone(process.pid, timeout=0.2))
+
+    def test_a_process_that_stays_is_left_at_once(self):
+        wait_gone = need(self, 'wait_gone')
+        process = self.child()
+        started = time.monotonic()
+        self.assertFalse(wait_gone(process.pid, timeout=0.2))
+        self.assertLess(time.monotonic() - started, 10)
+        # 回収されない物も、上限で「残った」と数える。
+        process.kill()
+        self.assertFalse(wait_gone(process.pid, timeout=0.2, slow=0.2))
+
+    @unittest.skipUnless(LINUX, '/proc は Linux だけ')
+    def test_a_pending_kill_is_going_away(self):
+        ending = need(self, 'ending')
+        status = 'Name:\tx\nSigPnd:\t%s\nShdPnd:\t%s\n'
+        line = '12 (a) b) %s 1 1 1 0 -1 %d 0 0'
+        clear, kill, term = '0' * 16, '%016x' % (1 << 8), '%016x' % (1 << 14)
+        for state, flags, own, shared, want in (('S', 0, clear, clear, False), ('S', 0, clear, kill, True),
+                                                ('S', 0, kill, clear, True), ('S', 0, term, term, False),
+                                                ('R', 4, clear, clear, True), ('Z', 0, clear, clear, True)):
+            texts = {'stat': line % (state, flags), 'status': status % (own, shared)}
+            with mock.patch('builtins.open', lambda path, *a: io.StringIO(texts[path.rsplit('/', 1)[1]])):
+                self.assertEqual(ending(12), want, (state, flags, own, shared))
+
+
+class WriteAndSignalTest(unittest.TestCase):
+    """書き込みの詰まりと、信号の受け取りを、固定の秒数でなく相手の状態で見る(#623)。"""
+
+    def child(self, code):
+        """`code` を流す子。用意が済むと fd 2 へ 1 バイト書く。fd 1 は満杯にできるパイプ。"""
+        read, write = os.pipe()
+        self.addCleanup(os.close, read)
+        process = subprocess.Popen([sys.executable, '-I', '-B', '-c', 'import os,signal,time\n' + code], stdin=subprocess.DEVNULL, stdout=write,
+                                   stderr=subprocess.PIPE)
+        os.close(write)
+        self.addCleanup(process.stderr.close)
+        self.addCleanup(process.wait)
+        self.addCleanup(process.kill)
+        return process, read
+
+    def test_a_late_writer_is_waited_for(self):
+        wait_writing = need(self, 'wait_writing')
+        process, _read = self.child('time.sleep(0.5); os.write(2, b"r"); os.write(1, b"x" * 1000000)')
+        self.assertTrue(wait_writing(process.pid))
+        if LINUX:      # ほかの機種は、眠っている物の種類を見分けない
+            self.assertTrue(select.select([process.stderr], [], [], 0)[0], '書き始める前に、止まったと読んだ')
+
+    @unittest.skipUnless(LINUX, '/proc は Linux だけ')
+    def test_other_waits_and_other_pipes_are_not_a_blocked_write(self):
+        wait_writing = need(self, 'wait_writing')
+        process, _read = self.child('os.write(2, b"r"); time.sleep(60)')
+        process.stderr.read(1)
+        self.assertFalse(wait_writing(process.pid, timeout=0.2))
+        process, _read = self.child('os.write(2, b"r"); os.write(1, b"x" * 1000000)')
+        self.assertTrue(wait_writing(process.pid, fds=(1,)))
+        self.assertFalse(wait_writing(process.pid, timeout=0.2, fds=(2,)))
+        process.kill()
+        process.wait()
+        self.assertFalse(wait_writing(process.pid, timeout=0.2))
+
+    def test_the_mark_for_going_away_follows_the_state_in_ps(self):
+        ps_ending = need(self, 'ps_ending')
+        for word, want in (('Z', True), ('?E', True), ('UE', True), ('UEs+', True), ('S', False), ('Ss+', False), ('R+', False), ('U', False)):
+            self.assertEqual(ps_ending([word, '0:00.01']), want, word)
+        self.assertFalse(ps_ending([]))
+
+    @unittest.skipUnless(LINUX, '/proc は Linux だけ')
+    def test_a_signal_is_taken_ignored_blocked_or_still_pending(self):
+        wait_taken = need(self, 'wait_taken')
+        for name, code in (('既定', ''), ('受ける', 'signal.signal(15, lambda *a: None); '), ('無視', 'signal.signal(15, signal.SIG_IGN); '),
+                           ('塞ぐ', 'signal.pthread_sigmask(signal.SIG_BLOCK, [15]); ')):
+            with self.subTest(name):
+                process, _read = self.child(code + 'os.write(2, b"r"); time.sleep(60)')
+                process.stderr.read(1)
+                process.send_signal(15)
+                self.assertTrue(wait_taken(process.pid, 15))
+        # 止めてある物は、信号を受け取れない。動かすと受け取る。
+        process, _read = self.child('signal.signal(15, lambda *a: None); os.write(2, b"r"); time.sleep(60)')
+        process.stderr.read(1)
+        process.send_signal(signal.SIGSTOP)
+        self.assertTrue(support_proc.wait_state(process.pid, lambda state: state == 'T', 10)[0])
+        process.send_signal(15)
+        self.assertFalse(wait_taken(process.pid, 15, timeout=0.2))
+        process.send_signal(signal.SIGCONT)
+        self.assertTrue(wait_taken(process.pid, 15))
+
+    def test_quiet_needs_a_sleep_without_new_cpu_time(self):
+        wait_quiet = need(self, 'wait_quiet')
+
+        def drive(*rows, timeout=5):
+            seen, begun = list(rows), time.monotonic()
+            got = wait_quiet(1, timeout, read=lambda _pid: (seen.pop(0) if len(seen) > 1 else seen[0]).split())
+            return got, time.monotonic() - begun, len(seen)
+        got, spent, _ = drive('S+ 0:00.03')
+        self.assertTrue(got)
+        self.assertGreaterEqual(spent, support_proc.QUIET)
+        self.assertEqual(drive('S 0:00.01', 'R 0:00.02', 'S 0:00.03', 'S 0:00.04')[::2], (True, 1))
+        for ended in ('', 'Z 0:00.03'):
+            self.assertLess(drive(ended)[1], support_proc.QUIET)
+        self.assertFalse(drive('R+ 0:00.03', timeout=0.5)[0])
+        # 実物(ps の欄)。
+        process, _read = self.child('os.write(2, b"r"); time.sleep(60)')
+        process.stderr.read(1)
+        self.assertTrue(wait_quiet(process.pid, 10))
 
 
 class ReadUntilMarkerTest(unittest.TestCase):

@@ -11,6 +11,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from unittest import mock
@@ -667,16 +668,21 @@ class Comparator(unittest.TestCase):
                 self.m.race_at_shell_end(broken, closed, dict(counts), 'x')
 
     def test_settle_waits_for_the_stub_and_the_stderr_holder_without_releasing_them(self):
-        def popen(script):
+        def popen(script, stdin=subprocess.DEVNULL):
             # 新しい群で起こす(後片付けで、孫だけをこの群ごと止める)。
-            return subprocess.Popen(['sh', '-c', script], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+            return subprocess.Popen(['sh', '-c', script], stdin=stdin, stdout=subprocess.DEVNULL,
                                     stderr=subprocess.PIPE, start_new_session=True)
-        # 標準エラーを 0.3 秒持つ孫と、0.3 秒で終わる代用品: 待てば両方とも終わる。
-        holder = popen('(sleep 0.3; echo late >&2) & exit 0')
-        stub = subprocess.Popen(['sleep', '0.3'])
+        # 標準エラーを持つ孫と代用品は、開いているのを見た 0.3 秒後に放す: 待てば両方とも終わる。先に数え始めない(#623)。
+        gate, release = os.pipe()
+        holder = popen('exec 3<&0; (read x <&3; echo late >&2) & exit 0', stdin=gate)
+        stub = subprocess.Popen(['cat'], stdin=gate, stdout=subprocess.DEVNULL)
+        os.close(gate)
         holder.wait(timeout=10)
         stderr_open, early = self.m.stderr_still_open(holder)
         self.assertTrue(stderr_open)
+        timer = threading.Timer(0.3, os.close, (release,))
+        timer.start()
+        self.addCleanup(timer.join)
         remained, stderr_open, early = self.m.settle_after_shell(holder, stub.pid, True, early, seconds=10)
         self.assertEqual((remained, stderr_open, early), (False, False, b'late\n'))
         stub.wait(timeout=10)
@@ -715,12 +721,18 @@ class Comparator(unittest.TestCase):
             self.not_linux_waits_only(lambda: self.m.wait_sleeping_in(os.getpid(), self.m.GROUP_WAITS, 'self-test',
                                                                       timeout=0.1))
             return
-        # 群の頭(cat)は pipe を読んで眠り、隣の子(sleep)は待つ所の外で 0.4 秒眠る: 隣が終わるまで待つ。
-        leader = subprocess.Popen(['sh', '-c', 'sleep 0.4 & exec cat'], stdin=subprocess.PIPE,
-                                  stdout=subprocess.DEVNULL, start_new_session=True)
+        # 群の頭(cat)は pipe を読んで眠り、隣の子(sleep)は待つ所の外で眠る。測り始めてから 0.4 秒後に隣を止める:
+        # 隣が終わるまで待つ(#623)。
+        leader = subprocess.Popen(['sh', '-c', 'sleep 30 >/dev/null & echo $!; exec cat >/dev/null'], stdin=subprocess.PIPE,
+                                  stdout=subprocess.PIPE, start_new_session=True)
         stuck = subprocess.Popen(['sleep', '30'], start_new_session=True)
         try:
+            neighbour = int(leader.stdout.readline())
+            leader.stdout.close()
             started = time.monotonic()
+            timer = threading.Timer(0.4, os.kill, (neighbour, signal.SIGKILL))
+            timer.start()
+            self.addCleanup(timer.join)
             self.m.wait_group_settled(leader.pid, 'self-test', timeout=10)
             self.assertGreaterEqual(time.monotonic() - started, 0.2)
             # 待つ所の外で眠り続ける群は、上限で不合格(信号を送らない)。
@@ -972,10 +984,15 @@ class Comparator(unittest.TestCase):
                           'while [ ! -s "$1" ]; do sleep 0.01; done; exit 0')
             for argv in (['sleep', '30'], ['yes'], ['sh', '-c', grandchild, 'sh', str(marker)]):
                 with self.subTest(argv=argv[:2]):
-                    started = time.monotonic()
-                    with self.assertRaisesRegex(self.m.Difference, '読み終わらない'):
-                        self.m.pty_run(argv, dict(os.environ), temp, 80, timeout=0.5)
-                    self.assertLess(time.monotonic() - started, 10)
+                    # 孫が印を書く前に上限が来た回だけ、上限を延ばして流し直す(#623)。
+                    for limit in (0.5, 2, 6):
+                        started = time.monotonic()
+                        with self.assertRaisesRegex(self.m.Difference, '読み終わらない'):
+                            self.m.pty_run(argv, dict(os.environ), temp, 80, timeout=limit)
+                        self.assertLess(time.monotonic() - started, limit + 9.5)
+                        if argv[0] != 'sh' or marker.exists() and marker.stat().st_size:
+                            break
+                        print(f'測り直し: 孫が印を書く前に、上限の {limit} 秒が来た', file=sys.stderr, flush=True)
             # 終わった後も書き続けた孫も止めた。
             pid = int(marker.read_text())
             states, waited = self.m.wait_process_dead(pid, 10)

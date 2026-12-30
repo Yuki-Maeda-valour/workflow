@@ -11,7 +11,10 @@
 """
 from __future__ import annotations
 
+import contextlib
+import dataclasses
 import errno
+import io
 import json
 import os
 import platform
@@ -23,6 +26,7 @@ import sys
 import sysconfig
 import tempfile
 import time
+import types
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -123,6 +127,90 @@ class CompareTests(unittest.TestCase):
         self.assertEqual(first, second)
         third, _ = checker.normalize_record({**record, "env": ["413d31", "413d31", "423d32"]})
         self.assertNotEqual(first, third)
+
+
+class ShortLimitTests(unittest.TestCase):
+    """短い上限の件: 上限が比べる所の前に切れた回だけ、両側を延ばして流し直す(#623)。"""
+
+    def flow(self, name, *rounds):
+        """rounds は、回ごとの (旧版, Rust) の (終了値, 呼ばれた偽物, 秒数[, 残った子])。戻り値は (流した上限の並び, 結果か Failure の文, 記録)。"""
+        case = next(case for case in checker.timeout_cases() if case.id == name)
+        plan, limits = iter([side for pair in rounds for side in pair]), []
+
+        def side(ctx, root, now, kind):
+            limits.append(now.limits)
+            exit, names, seconds, *left = next(plan)
+            made = obs(exit, records=[{"name": item} for item in names], leftover=left)
+            made.kind, made.seconds = kind, seconds
+            return made
+        context = types.SimpleNamespace(new_case_root=lambda: None, shim_works=True)
+        shown = io.StringIO()
+        with patch.object(checker, "run_side", side), patch.object(checker, "observe", lambda ctx, case, value: value), \
+                contextlib.redirect_stderr(shown):
+            try:
+                result = checker.run_case(context, dataclasses.replace(case, shim=None))
+            except checker.Failure as error:
+                result = str(error)
+        return limits, result, shown.getvalue()
+
+    GOOD, LATE = (1, ("git", "gh"), 1.6), (1, ("git",), 1.6)
+
+    def test_a_limit_that_ends_before_the_tool_is_flowed_again_on_both_sides(self):
+        for pair in ((self.LATE, self.GOOD), (self.GOOD, self.LATE)):
+            limits, result, shown = self.flow("timeout-gh-sleep", pair, (self.GOOD, self.GOOD))
+            self.assertEqual((limits, result), (["1.5,0.8"] * 2 + ["3.0,1.6"] * 2, ""))
+            self.assertIn("timeout-gh-sleep: 測り直し: ", shown)
+            self.assertIn("(1/3 回目)", shown)
+        done, late = (0, ("git", "ssh", "gh"), 0.3), (1, ("git", "ssh"), 0.9)
+        self.assertEqual(self.flow("timeout-both-quick", (done, late), (done, done))[:2],
+                         (["1.5,0.8"] * 2 + ["3.0,1.6"] * 2, ""))
+
+    def test_an_ssh_that_is_stopped_before_its_record_uses_the_ssh_limit(self):
+        # 偽の ssh が記録を書く前に、0.8 秒の上限が切れた: 記録は git で終わり、gh の上限(1.5 秒)より早く終わる。
+        for name in ("timeout-ssh-sleep", "timeout-both-quick"):
+            late, good = (1, ("git",), 1.1), ((0, ("git", "ssh", "gh"), 0.3) if name.endswith("quick") else (1, ("git", "ssh"), 0.9))
+            self.assertEqual(self.flow(name, (good, late), (good, good))[:2], (["1.5,0.8"] * 2 + ["3.0,1.6"] * 2, ""), name)
+            # ssh の上限より早い終わりと、続けて届かない実装は不合格。
+            limits, result, _ = self.flow(name, (good, (1, ("git",), 0.7)))
+            self.assertEqual((len(limits), bool(result)), (2, True), name)
+            self.assertIn("3 回とも", self.flow(name, *[(good, (1, ("git",), seconds)) for seconds in (1.1, 1.9, 2.7)])[1])
+
+    def test_a_lasting_delay_is_refused(self):
+        limits, result, _ = self.flow("timeout-gh-sleep", *[(self.GOOD, (1, ("git",), seconds)) for seconds in (1.6, 3.1, 4.6)])
+        self.assertEqual(limits, ["1.5,0.8"] * 2 + ["3.0,1.6"] * 2 + ["4.5,2.4"] * 2)
+        self.assertIn("3 回とも", result)
+
+    def test_other_differences_are_refused_at_once(self):
+        # 値の違い・上限より早い終わりは、流し直さない。
+        for bad in ((2, ("git", "gh"), 1.6), (1, ("git",), 1.0)):
+            limits, result, _ = self.flow("timeout-gh-sleep", (self.GOOD, bad))
+            self.assertEqual(len(limits), 2)
+            self.assertIn("timeout-gh-sleep: ", result)
+
+    def test_a_child_left_in_a_late_round_is_refused_at_once(self):
+        # 遅れた回でも、子が残れば後始末の誤り: 流し直さない。
+        for pair in ((self.LATE + (77,), self.GOOD), (self.GOOD, self.LATE + (77,))):
+            limits, result, shown = self.flow("timeout-gh-sleep", pair, (self.GOOD, self.GOOD))
+            self.assertEqual((len(limits), shown), (2, ""))
+            self.assertIn("終わった後に子が残った", result)
+
+    def test_scales_keep_the_form_and_the_order_of_the_limits(self):
+        for case in checker.timeout_cases():
+            if case.reaches is None:
+                self.assertEqual(case.id, "timeout-accept-just-inside")
+                continue
+            for scale in checker.LIMIT_SCALES:
+                now = checker.scaled(case, scale)
+                limits = [float(part) for part in now.limits.split(",")]
+                self.assertEqual([part.partition(".")[1] for part in now.limits.split(",")],
+                                 [part.partition(".")[1] for part in case.limits.split(",")])
+                for name, state in now.fakes.items():
+                    limit = limits[name == "ssh"]
+                    for item in state["responses"]:
+                        for key in ("sleep", "hold", "close"):
+                            if key in item:
+                                self.assertGreater(item[key], limit + 1)
+                                self.assertLess(item[key] - limit, checker.LEFTOVER_WAIT)
 
 
 class UnitThreeTests(unittest.TestCase):

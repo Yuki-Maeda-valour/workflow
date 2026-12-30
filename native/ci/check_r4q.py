@@ -59,6 +59,8 @@ sys.dont_write_bytecode = True
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "native/ci"))
 import build  # noqa: E402(標準ライブラリの固定の一覧と本家 3.10.11 の SHA-256 は build.py の 1 か所に置く)
+sys.path.append(str(ROOT / "scripts"))
+import support_proc  # noqa: E402(書き込みの詰まりと、信号の受け取りの見分け。#623)
 
 SCRIPTS = ROOT / "plugins/dev-workflow/skills/ship-task/scripts"
 LS_SCRIPT = SCRIPTS / "loop-supervisor.py"
@@ -800,6 +802,20 @@ def check_terms(rule, terms, relax, side):
     relax.add("TERM の回数")
     print(f"  記録({side}): 品質コマンドが受けた TERM {len(terms)} 回", flush=True)
     return "2 回以上"
+
+
+def check_grace(params, floor, times, begun, ended, where):
+    """品質コマンドが TERM を受けてから親が終わるまでの下限。TERM の受け取りが遅れたと測れた回だけ NotReady(流し直す)。"""
+    if not times:
+        raise Failure(f"{where}: TERM を受けていないので、片付けの経過を確かめられない")
+    spent = ended - times[0]
+    if spent >= floor:
+        return
+    late = times[0] - begun - float(params["stage"])
+    # 監督が grace の長さだけ待っていれば、ここへ来るのは、受け取りが grace - floor より遅れた回だけ(#623)。
+    if late > float(next(iter(params["grace"].values()))) - floor:
+        raise NotReady(f"{where}: 時間切れから TERM の受け取りまで {late:.2f} 秒・TERM から親の終わりまで {spent:.2f} 秒")
+    raise Failure(f"{where}: TERM から親の終わりまでが {spent:.3f} 秒で、下限 {floor} 秒より短い")
 
 
 def file_mode(path):
@@ -1566,9 +1582,12 @@ def case_closed_std(ctx, case, relax):
 
 def drain_after_sigint(ctx, proc, case_dir, targets, notice_fd, side):
     """stdout の詰まったパイプへの書き込みで止まった監督に SIGINT を送り、パイプを空にして終わりを待つ。"""
-    time.sleep(0.5)
+    # 固定の秒数を待たずに、書き込みで止まったことと、信号を受け取ったことを見てから進む(#623)。
+    if not support_proc.wait_writing(proc.pid, fds=(1,)):
+        raise Failure(f"{side}: 詰まったパイプへの書き込みで止まらない(終了値 {proc.poll()})")
     os.kill(proc.pid, signal.SIGINT)
-    time.sleep(0.3)
+    if not support_proc.wait_taken(proc.pid, signal.SIGINT):
+        raise Failure(f"{side}: 送った SIGINT を受け取らない")
     read_fd = targets["stdout-read"]
     os.set_blocking(read_fd, False)
     deadline = time.monotonic() + 60
@@ -1782,11 +1801,7 @@ def rc_side(ctx, case, parent, monitor, case_dir, token, relax):
         obs["terms"] = check_terms(params["term_rule"], times, relax, f"{parent}×{monitor}")
         floor = params.get("grace_floor")
         if floor is not None:
-            if not times:
-                raise Failure(f"{parent}×{monitor}: TERM を受けていないので、片付けの経過を確かめられない")
-            spent = run.ended - times[0]
-            if spent < floor:
-                raise Failure(f"{parent}×{monitor}: TERM から親の終わりまでが {spent:.3f} 秒で、下限 {floor} 秒より短い")
+            check_grace(params, floor, times, run.begun, run.ended, f"{parent}×{monitor}")
     obs["leftover"] = sweep(token)
     if not params.get("leftover_ok") and obs["leftover"]:
         raise Failure(f"{parent}×{monitor}: 残ったプロセスが {obs['leftover']} 件ある")
@@ -2301,7 +2316,7 @@ def cli_cases():
         env={"PATH": "@D@/x:@D@/plain"}, prepare=[("dir", "x"), ("file", "plain", b"x")], expect=97)
     add("ls-timeout-term", "ls", ls_args(timeout=STAGE, grace="1", command=ready_cmd("--sleep", "300")),
         record="rec", linux=True, loop=True, ready=READY, expect=0)
-    add("ls-timeout-ignore-term", "ls", ls_args(timeout=STAGE, grace="0.5", command=ready_cmd(
+    add("ls-timeout-ignore-term", "ls", ls_args(timeout=STAGE, grace="1.5", command=ready_cmd(
         "--ignore-term", "--term-log", "@D@/terms", "--sleep", "300")), record="rec", linux=True, loop=True,
         term_rule="many", ready=READY, expect=0)
     add("ls-timeout-grace0", "ls", ls_args(timeout=STAGE, grace="0", command=ready_cmd(
@@ -2508,7 +2523,7 @@ def rc_cases():
             add("timeout-term", method, ready_cmd("--term-log", "@D@/terms", "--sleep", "300"), ready=READY,
                 grace={"float": "1.5"}, term_rule="exact", grace_floor=0.75, expect=ok("ok", -9))
         add("timeout-ignore-term", method, ready_cmd("--ignore-term", "--term-log", "@D@/terms", "--sleep", "300"),
-            ready=READY, grace={"float": "0.5" if linux else "1.5"}, term_rule="many" if linux else "exact",
+            ready=READY, grace={"float": "1.5"}, term_rule="many" if linux else "exact",
             grace_floor=None if linux else 0.75, expect=ok("ok", -9))
         # grace=0: Linux の supervise は TERM を送らず KILL だけ(受けた TERM は 0 回で決まり、そのまま比べる)。
         # POSIX の stop_group は TERM の直後に KILL を送るので、品質コマンドが TERM の処理を走らせるかは競り合いで
