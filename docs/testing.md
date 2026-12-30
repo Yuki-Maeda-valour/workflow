@@ -554,7 +554,7 @@ python3 -B native/ci/check_loop_state_mutations.py
 | 引数・疑似端末(PTY) | 404・40 | 404・40 |
 | 契約(値・例外・パス・出力の故障) | 610 | 473 |
 | 文字コード設定・YAMLの境界・文字コードの組 | 35・80・126 | 35・80・126 |
-| 全コマンド共通の決定と点検の比較 | 331 | 208 |
+| 全コマンド共通の決定と点検の比較 | 357 | 220 |
 
 - Macでは、旧版が`/proc/self/fd/<番号>`を渡す`git config --file`の解析の失敗で、`snapshot`・`preflight`を拒否する。全7コマンドの拒否と成功を、個別の期待で比べる。
 - 決定の比較は、起動の失敗の`Current thread`・`PYTHONHASHSEED`・`PYTHONOPTIMIZE`・SIGINT・SIGTERM・時間切れ・保存の途中の書き込みの失敗・`onbranch`の一時の置き場・Git以外を起動しないことを含む。
