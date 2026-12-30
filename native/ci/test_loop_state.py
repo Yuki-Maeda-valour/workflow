@@ -215,16 +215,64 @@ class ComparisonTest(unittest.TestCase):
         # 実時間で上限が効くこと(上限より早い・余裕より遅い終わりは不合格)。
         class Timed:
             timing = {}
-        for seconds, accepted in [((1.0, 1.9), True), ((0.9, 1.2), False), ((1.2, 2.1), False)]:
+        Timed.last_seconds = (1.0, 1.9)
+        self.assertIsNone(decisions.elapsed_within(Timed, "elapsed", 1, 1.0))
+        Timed.last_seconds = (1.2, 2.1)
+        self.assertRegex(decisions.elapsed_within(Timed, "elapsed", 1, 1.0), "S2L_TIMEOUT_ELAPSED: elapsed/new")
+        for seconds in [(0.9, 1.2), (2.1, 0.9)]:
             Timed.last_seconds = seconds
-            if accepted:
+            with self.assertRaisesRegex(CHECK.Mismatch, "S2L_TIMEOUT_ELAPSED"):
                 decisions.elapsed_within(Timed, "elapsed", 1, 1.0)
-            else:
-                with self.assertRaisesRegex(CHECK.Mismatch, "S2L_TIMEOUT_ELAPSED"):
-                    decisions.elapsed_within(Timed, "elapsed", 1, 1.0)
         with self.assertRaisesRegex(CHECK.Mismatch, "S2L_STDERR"):
             changed = subprocess.CompletedProcess([], 1, b"", result(b"1.5").stderr.replace(b"'x'", b"'y'"))
             decisions.timeout_compare(2)("other", result(b"1.5"), changed)
+
+    def test_a_timed_pair_is_measured_again_only_when_it_is_late(self):
+        """測り直すのは、余裕より遅い回だけ。早い終わりと、比べる中身の違いは、1 回で不合格にする(#618)。"""
+        import contextlib
+        import io
+        import loop_state_decision_cases as decisions
+
+        class Fake:
+            def __init__(self, *rounds):
+                self.rounds, self.groups, self.cases, self.timing, self.runs = list(rounds), {}, [], {}, 0
+
+            def pair(self, label, argv, group, **options):
+                self.runs += 1
+                step = self.rounds.pop(0)
+                if step == "differs":
+                    raise CHECK.Mismatch("S2L_STDERR")
+                self.groups[group] = self.groups.get(group, 0) + 1
+                self.cases.append(label)
+                self.last_seconds = step
+                return "old", "new", None
+
+        def run(*rounds):
+            fake, seen, text = Fake(*rounds), [], io.StringIO()
+            with contextlib.redirect_stderr(text):
+                try:
+                    decisions.timed_pair(fake, "x", [], "timeouts", 1, 1.0, seen.append)
+                    error = None
+                except CHECK.Mismatch as caught:
+                    error = str(caught)
+            self.assertEqual(seen, ["old"] * (fake.runs - ("differs" in rounds[:fake.runs])))
+            return error, fake, text.getvalue()
+
+        good, late = (1.1, 1.2), (1.1, 2.5)
+        error, fake, text = run(good, good)
+        self.assertEqual((error, fake.runs, fake.groups, fake.cases, text), (None, 1, {"timeouts": 1}, ["x"], ""))
+        error, fake, text = run(late, late, good)
+        self.assertEqual((error, fake.runs, fake.groups, fake.cases), (None, 3, {"timeouts": 1}, ["x"]))
+        self.assertEqual(text.count("測り直し: S2L_TIMEOUT_ELAPSED: x/new: 2.500"), 2)
+        error, fake, _ = run(late, late, late, good)
+        self.assertRegex(error, "3 回とも遅い")
+        self.assertEqual(fake.runs, 3)
+        for rounds, runs in [(((0.9, 1.1), good), 1), ((late, (2.5, 0.9), good), 2), (("differs", good), 1),
+                             ((late, "differs", good), 2)]:
+            with self.subTest(rounds=rounds):
+                error, fake, _ = run(*rounds)
+                self.assertIsNotNone(error)
+                self.assertEqual(fake.runs, runs)
 
     def test_signal_comparison_requires_signal_header_and_last_line(self):
         import signal as signals
