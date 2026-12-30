@@ -131,9 +131,14 @@ version_ge() {
   done
 }
 
-# 実行名の --version の最初の行
+# 実行名の --version の最初の行。起動できなければ(126・127)失敗を返す
+# (sh のエラー文に入る、置き場のパスや行番号の数字を、版として読まないように)
 version_line() {
-  "$1" --version 2>&1 </dev/null | sed -n 1p
+  vl_out=$("$1" --version 2>&1 </dev/null)
+  case $? in
+    126|127) return 1 ;;
+  esac
+  printf '%s\n' "$vl_out" | sed -n 1p
 }
 
 # 1 行を確かめ、found(見つけた版)と result(結果)を決める
@@ -168,7 +173,7 @@ check_row() {
           result="無い($cr_cmd)"
           continue
         fi
-        cr_line=$(version_line "$cr_cmd")
+        cr_line=$(version_line "$cr_cmd") || { result="版を読めない($cr_cmd)"; continue; }
         case $cr_line in
           *"(GNU $cr_pkg)"*) ;;
           *) result="GNU の版でない($cr_cmd)"; continue ;;
@@ -218,7 +223,12 @@ check_row() {
       set -f
       for cr_cmd in $cr_cmds; do
         IFS=$cr_old_ifs
-        [ -n "$result" ] || command -v "$cr_cmd" >/dev/null 2>&1 || result="無い($cr_cmd)"
+        [ -z "$result" ] || continue
+        # 実行できるファイルが無いと、実行の権限が無いファイルのパスを返す sh がある
+        cr_path=$(command -v "$cr_cmd" 2>/dev/null) || { result="無い($cr_cmd)"; continue; }
+        case $cr_path in
+          /*) [ -x "$cr_path" ] || result="実行できない($cr_cmd)" ;;
+        esac
       done
       IFS=$cr_old_ifs
       set +f
