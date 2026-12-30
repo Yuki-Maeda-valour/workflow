@@ -1,7 +1,7 @@
 {
  "name": "m03-no-kill",
  "group": "時間切れ",
- "case": "run-TERMを無視-道2",
+ "case": "run-孫がsameで無視-道2",
  "about": "KILL を送らない",
  "file": "native/crates/platform/src/runner_process.rs",
  "old": "    if target.unsigned_abs() > 1 {",

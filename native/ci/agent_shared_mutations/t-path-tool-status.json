@@ -1,0 +1,19 @@
+{
+ "name": "t-path-tool-status",
+ "function": "path_tool",
+ "covers": [],
+ "about": "Rust の中で作った dirname・basename の終了値を、いつも 0 にする",
+ "file": "native/crates/cli/src/commands/implement_agent/common_state.rs",
+ "old": "ToolWrite::Done | ToolWrite::Failed(_) => run.status,",
+ "new": "ToolWrite::Done | ToolWrite::Failed(_) => run.status.min(0),",
+ "implement": {
+  "set": "args",
+  "group": "想定外の失敗",
+  "case": "dirname"
+ },
+ "review": {
+  "set": "args",
+  "group": "--log-file",
+  "case": "-で始まる値[-x]"
+ }
+}

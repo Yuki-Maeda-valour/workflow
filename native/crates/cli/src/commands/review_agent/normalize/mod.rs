@@ -11,11 +11,11 @@ mod tests;
 mod trace;
 
 use super::common_run::text;
+use super::common_state;
 use super::execute;
 use super::output::{self, Cat, End};
 use super::shell::{Exit, Flow, Point, Shell, ToolWrite};
 use super::sites;
-use super::state;
 use super::{Context, paths};
 use crate::commands::environment_guard::error::PyException;
 use crate::commands::environment_guard::pyjson::PyCtx;
@@ -505,13 +505,13 @@ fn original_verdict(shell: &mut Shell, room: &Room<'_>) -> Flow<()> {
             },
             Err(_) => {
                 let argv = [b"cat".to_vec(), path];
-                let (status, out) = state::launch_captured(shell, shown_line, &argv, None)?;
+                let (status, out) = common_state::launch_captured(shell, shown_line, &argv, None)?;
                 data = out;
                 status
             }
         };
     }
-    let value = state::comsub_value(shell, site.line, data);
+    let value = common_state::comsub_value(shell, site.line, data);
     shell.world.extra.set("RAW_VERDICT", &value);
     shell.after(site, status == 0, status)?;
     shell.world.rebuild_environment(site.line + 1);

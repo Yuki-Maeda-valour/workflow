@@ -672,10 +672,10 @@ class MacDirectTest(unittest.TestCase):
     def test_the_list_decides_which_cases_run(self):
         cases, entries, skipped, problems = self.chosen()
         names = [c.name for c in cases]
-        self.assertEqual((problems, len(names), len(set(names)), len(entries)), ([], 919 + 96, 919 + 96, 108))
-        self.assertEqual(len(skipped) + 919, len(check.all_cases('mac')))
+        self.assertEqual((problems, len(names), len(set(names)), len(entries)), ([], 920 + 96, 920 + 96, 108))
+        self.assertEqual(len(skipped) + 920, len(check.all_cases('mac')))
         self.assertTrue(set(entries) <= set(names))
-        self.assertTrue(all(c.env['LC_ALL'] == 'C' for c in cases[:919]))
+        self.assertTrue(all(c.env['LC_ALL'] == 'C' for c in cases[:920]))
         self.assertEqual([c.env for c in cases if c.name == f'{self.PLAIN} <変数なし>'], [{}])
         # 一覧に無い名前を足すと不合格。1 件を抜くと、その件の差をふつうの件と同じに比べるので不合格。
         extra = {**self.LISTED, 'cases': {**self.LISTED['cases'], '保護領域/無い件': self.LISTED['cases'][self.PLAIN]}}
@@ -691,7 +691,7 @@ class MacDirectTest(unittest.TestCase):
 
     def test_another_rm_admits_nothing_and_runs_the_c_locale_only(self):
         cases, entries, _, problems = self.chosen(rm='/opt/homebrew/bin/grm')
-        self.assertEqual((len(cases), entries, problems), (919, {}, []))
+        self.assertEqual((len(cases), entries, problems), (920, {}, []))
         self.assertEqual({c.env['LC_ALL'] for c in cases}, {'C'})
 
     def test_nothing_is_admitted_unless_the_option_is_given(self):

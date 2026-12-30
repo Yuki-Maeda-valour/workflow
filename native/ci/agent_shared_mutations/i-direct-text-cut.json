@@ -1,0 +1,17 @@
+{
+ "name": "i-direct-text-cut",
+ "function": "DIRECT_TEXT",
+ "covers": [],
+ "about": "直接の起動の知らせから、fd 9 を閉じる字を落とす",
+ "file": "native/crates/cli/src/commands/implement_agent/common_sites.rs",
+ "old": "const DIRECT_TEXT: &[u8] = b\"\\\"$@\\\" 7>&- 8>&- 9>&-\";",
+ "new": "const DIRECT_TEXT: &[u8] = b\"\\\"$@\\\" 7>&- 8>&-\";",
+ "implement": {
+  "set": "run",
+  "group": "知らせの行"
+ },
+ "review": {
+  "set": "run",
+  "group": "知らせの行"
+ }
+}

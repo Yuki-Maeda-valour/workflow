@@ -1,0 +1,17 @@
+{
+ "name": "a-value-lost",
+ "function": "with_value",
+ "covers": [],
+ "about": "文の後ろに値を付けない",
+ "file": "native/crates/cli/src/commands/implement_agent/common_args.rs",
+ "old": "    text.extend_from_slice(value);\n    text\n}",
+ "new": "    let _ = value;\n    text\n}",
+ "implement": {
+  "set": "args",
+  "group": "引数"
+ },
+ "review": {
+  "set": "args",
+  "group": "引数"
+ }
+}

@@ -699,7 +699,7 @@ def run_side(case, root, legacy, limit=None, real_cut=False):
                 waiting = False
                 if case.point not in TREE_DIFFERS_AT and case.fsize is None:
                     stop_tree = base.snapshot(root, force=False)
-                reader = at_stop(case, root, process)
+                reader = at_stop(case, root, process, legacy)
             if (root / 'stop/stop-boundary').exists():
                 at_boundary = True
                 tree = base.snapshot(root, force=False)
@@ -745,7 +745,7 @@ def run_side(case, root, legacy, limit=None, real_cut=False):
     return side
 
 
-def at_stop(case, root, process):
+def at_stop(case, root, process, legacy):
     """止めている間の差し替えと信号と合図。開いた読み手の fd を返す(無ければ None)。"""
     reader = None
     if case.swap:
@@ -755,22 +755,7 @@ def at_stop(case, root, process):
     if case.stop[1] and not case.waits:
         os.kill(process.pid, SIGNALS[case.stop[1]])
     base.release(root)
-    if case.waits in ('signal', 'ignored'):
-        if not base.wait_stalled(process):
-            raise AssertionError('FIFO の open で待っていることを確かめられない')
-        os.kill(process.pid, SIGNALS[case.stop[1]])
-        if case.waits == 'ignored':
-            if not base.wait_stalled(process):
-                raise AssertionError('無視した信号の後に、FIFO の open で待ち続けていない')
-            reader = base.open_reader(root)
-    if case.waits == 'writer':
-        for moment in ('信号の前', '信号の後'):
-            if not base.wait_stalled(process, reading=True):
-                raise AssertionError(f'{moment}に、プロンプトの FIFO の open で待っていない')
-            if moment == '信号の前':
-                os.kill(process.pid, SIGNALS[case.stop[1]])
-        base.feed_prompt(root)
-    return reader
+    return base.signal_in_open(case, root, process, legacy) or reader
 
 
 def mask_side(case, root, side):
@@ -1883,6 +1868,8 @@ def group_startup():
         add(f'SHLVL[{label}]-道具', tool, env={**EUC, 'SHLVL': level}, needs=('dirname',))
     for value in ('x', '99', '-1', '0', '1', '2', '7', '8', '9'):      # 7・8・9 番は、起動の時には閉じている
         add(f'BASH_XTRACEFD[{value}]', ['--runner'], env={'BASH_XTRACEFD': value})
+    # 罠を置く前の警告の書き込みで SIGPIPE を受けると、bash はそこで死ぬ。進んでしまうと、ログのファイルが残る。
+    add('BASH_XTRACEFD[99]-正常-stderrclosed', D, env={'BASH_XTRACEFD': '99'}, stderr='closed')
     for value in ('30', '53', '4.0', 'x', '5.2', '51'):
         add(f'BASH_COMPAT[{value}]', ['--runner'], env={'BASH_COMPAT': value}, allowed_env=('BASH_COMPAT',))
     for name, value in (('LC_ALL', BAD), ('LANG', BAD), ('LC_CTYPE', 'xx_YY'), ('LC_MESSAGES', 'xx_YY'),
@@ -2317,6 +2304,8 @@ def group_log_file():
     for label, kw in kinds.items():
         named(f'既存[{label}]', 'l/x.md', setup=layout(**kw))
         named(f'既存[{label}]-..で', 'z/../l/x.md', setup=layout(**kw))
+    # 引数の検査の所で止まること(ログを開く所まで進むと、その前の誤りの文に変わる)。
+    named('既存[先の無いsymlink]-後ろにも誤り', 'l/x.md', D + ['--command', 'foo --ro'], setup=layout(**kinds['先の無いsymlink']))
     # 置き場の途中。
     out = {'dirs': ('out/b',)}
     for label, value, kw in (

@@ -1,0 +1,19 @@
+{
+ "name": "r-runner-as-wrapper",
+ "function": "WRAPPERS",
+ "covers": [],
+ "about": "包みの名前の `env` を `codex` に替える",
+ "file": "native/crates/cli/src/commands/implement_agent/common_record.rs",
+ "old": "b\"env\"",
+ "new": "b\"codex\"",
+ "implement": {
+  "set": "run",
+  "group": "起動",
+  "case": "変数の名前"
+ },
+ "review": {
+  "set": "args",
+  "group": "判定 2",
+  "case": "包み"
+ }
+}

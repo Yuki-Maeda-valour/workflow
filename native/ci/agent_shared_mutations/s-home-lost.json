@@ -1,0 +1,19 @@
+{
+ "name": "s-home-lost",
+ "function": "World::home",
+ "covers": [],
+ "about": "`HOME` を無い物として扱う",
+ "file": "native/crates/cli/src/commands/implement_agent/common_start.rs",
+ "old": "childenv::lookup(&self.imported, \"HOME\")",
+ "new": "childenv::lookup(&self.imported, \"HOME\").filter(|_| false)",
+ "implement": {
+  "set": "args",
+  "group": "判定",
+  "case": "~"
+ },
+ "review": {
+  "set": "args",
+  "group": "判定 1",
+  "case": "~"
+ }
+}

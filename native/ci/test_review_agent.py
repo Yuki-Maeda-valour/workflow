@@ -40,6 +40,7 @@ def load(name):
 
 check = load('check_review_agent')
 mutations = load('review_agent_mutations')
+shared = mutations.shared
 base = check.base
 
 OLD_PATH = str(check.OLD).encode()
@@ -1596,12 +1597,12 @@ class MacAdmittedTest(Base):
 class MutationTest(unittest.TestCase):
     def test_groups_and_required_items(self):
         self.assertEqual(set(mutations.GROUPS), {c.group for c in check.every_case()})
-        items = mutations.load()
+        items = shared.load(mutations.SETS['args'])
         self.assertEqual({item['group'] for item in items}, set(mutations.GROUPS))
         self.assertEqual(len(mutations.REQUIRED), 27)
 
     def test_every_old_text_is_in_its_file_exactly_once(self):
-        items = mutations.load()
+        items = shared.load(mutations.SETS['args'])
         self.assertEqual(len(items), 42)
         for item in items:
             with self.subTest(item['name']):
@@ -1613,22 +1614,21 @@ class MutationTest(unittest.TestCase):
         only = {'g/a': slow, 'g/b': broken, 'g/c': limit, 'g/d': ['時間切れ(Rust)'], 'g/e': []}
         self.assertEqual(check.differing(only), [])
         self.assertEqual(check.differing({**only, 'g/f': ['終了値: 旧版 0・Rust 1'], 'g/g': [*slow, 'stderr が違う']}), ['g/f', 'g/g'])
-        self.assertIsNone(mutations.survived('x', 3, 1))
-        self.assertIn('生き残った', mutations.survived('x', 0, 0))
-        self.assertIn('検出に数えない', mutations.survived('x', 3, 0))
 
         def output(text):
-            return mock.patch.object(mutations.subprocess, 'run', lambda *a, **k: subprocess.CompletedProcess(a, 1, text.encode(), b''))
+            return mock.patch.object(shared.subprocess, 'run', lambda *a, **k: subprocess.CompletedProcess(a, 1, text.encode(), b''))
         line = 'R4X-4: 部分実行(合格に数えない): 9 件・不一致 3 件\n'
         with output('R4X-4: 不一致のうち、結果の違いが在るケース: 0 件\n' + line):
-            self.assertEqual(mutations.comparator('/x', 'g')[:3], (9, 3, 0))
+            outcome = shared.comparator(mutations.CHECKER, '/x', 'g')
+        self.assertEqual((outcome.count, outcome.mismatches, outcome.real), (9, 3, 0))
+        self.assertIn('検出に数えない', shared.survived('x', outcome))
         with output(line), self.assertRaises(AssertionError):
-            mutations.comparator('/x', 'g')
+            shared.comparator(mutations.CHECKER, '/x', 'g')
 
     def test_unwritten_mutations_never_pass(self):
-        items = mutations.load()
+        items = shared.load(mutations.SETS['args'])
         out = io.StringIO()
-        with mock.patch.object(mutations, 'load', lambda **_: [dict(items[0], old=None, new=None)]), contextlib.redirect_stdout(out):
+        with mock.patch.object(shared, 'load', lambda _: [dict(items[0], old=None, new=None)]), contextlib.redirect_stdout(out):
             self.assertEqual(mutations.main([]), 1)
         self.assertIn('未完成', out.getvalue())
 
@@ -1640,16 +1640,16 @@ class MutationTest(unittest.TestCase):
                 shutil.rmtree(target, ignore_errors=True)
                 shutil.copytree(mutations.MUTATIONS, target)
             fresh()
-            self.assertEqual(len(mutations.load(target)), mutations.EXPECTED)
+            self.assertEqual(len(shared.load(mutations.SETS['args'], target)), mutations.EXPECTED)
             first = sorted(target.glob('*.json'))[0]
             first.unlink()
             with self.assertRaises(SystemExit):
-                mutations.load(target)
+                shared.load(mutations.SETS['args'], target)
             for change in ({'required': None}, {'group': '無い群'}, {'name': 'other'}, {'old': 'x'}, {'old': 'x', 'new': 'x'}, {'more': 1}):
                 fresh()
                 first.write_text(json.dumps({**json.loads(first.read_text(encoding='utf-8')), 'old': None, 'new': None, **change}), encoding='utf-8')
                 with self.subTest(change), self.assertRaises(SystemExit):
-                    mutations.load(target)
+                    shared.load(mutations.SETS['args'], target)
 
 
 @unittest.skipUnless(os.environ.get('R4X4_TEST_FIXTURE'), 'R4X4_TEST_FIXTURE が無い(本体ができてから、基準の容器で流す)')

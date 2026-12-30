@@ -4,7 +4,7 @@
  "required": "配列になった変数を渡す",
  "about": "配列になった後の名前を子の環境から外す所を外す",
  "file": "native/crates/cli/src/commands/review_agent/mod.rs",
- "function": "World::child_environment",
- "old": "            !self.arrays.iter().any(|array| array.as_bytes() == name)",
- "new": "            !name.is_empty() || entry.first() == Some(&b'=')"
+ "function": "World::is_array",
+ "old": "        self.arrays.iter().any(|array| array.as_bytes() == name)",
+ "new": "        name.is_empty() && !self.arrays.is_empty()"
 }

@@ -615,7 +615,7 @@ pub fn run_timeout(
     ];
     shell.world.extra.set("rt_secs", seconds);
     shell.world.fix_environment(super::sites::RUN_START.line);
-    let start = super::record::now();
+    let start = super::common_record::now();
     shell
         .world
         .extra
@@ -687,7 +687,7 @@ fn by_tool(
     let status = normalize(
         status.code().unwrap_or(1),
         begun,
-        super::record::now(),
+        super::common_record::now(),
         seconds,
     );
     shell

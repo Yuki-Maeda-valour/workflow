@@ -1,0 +1,19 @@
+{
+ "name": "i-cat-text-cut",
+ "function": "BLOCK_CAT_NOTICE",
+ "covers": [],
+ "about": "`cat` の知らせから、stderr の行き先を落とす",
+ "file": "native/crates/cli/src/commands/implement_agent/common_sites.rs",
+ "old": "b\"cat \\\"$2\\\" 2> /dev/null\"",
+ "new": "b\"cat \\\"$2\\\"\"",
+ "implement": {
+  "set": "run",
+  "group": "知らせの行",
+  "case": "cat"
+ },
+ "review": {
+  "set": "run",
+  "group": "書き込みの故障",
+  "case": "ログの上限["
+ }
+}

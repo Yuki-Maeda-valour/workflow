@@ -1,0 +1,19 @@
+{
+ "name": "u-mktemp-always-tool",
+ "function": "mktemp_needs_tool",
+ "covers": [],
+ "about": "Rust の中で作れるときも、`mktemp` を起動する",
+ "file": "native/crates/cli/src/commands/implement_agent/common_run.rs",
+ "old": "    !locale.strerror_ready() ||",
+ "new": "    locale.strerror_ready() ||",
+ "implement": {
+  "set": "args",
+  "group": "地域設定",
+  "case": "mktempの失敗"
+ },
+ "review": {
+  "set": "run",
+  "group": "起動",
+  "case": "TMPDIR["
+ }
+}

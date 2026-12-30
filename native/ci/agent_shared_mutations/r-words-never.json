@@ -1,0 +1,18 @@
+{
+ "name": "r-words-never",
+ "function": "words_in_argv",
+ "covers": [],
+ "about": "フラグの語の並びを、いつも「無い」と答える",
+ "file": "native/crates/cli/src/commands/implement_agent/common_record.rs",
+ "old": "    if cmd.windows(tokens.len()).any(|words| words == tokens) {",
+ "new": "    if cmd.windows(tokens.len()).any(|words| words == tokens) && cmd.is_empty() {",
+ "implement": {
+  "set": "args",
+  "group": "判定",
+  "case": "PATHの要素"
+ },
+ "review": {
+  "set": "args",
+  "group": "判定 3"
+ }
+}

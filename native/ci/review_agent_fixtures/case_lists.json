@@ -1,8 +1,8 @@
 {
  "full": {
   "起動": {
-   "count": 99,
-   "sha256": "32531cc02a20d7911191f240d75e49558c42ceda08826d6983bfa82d7d8d202d"
+   "count": 100,
+   "sha256": "cf46f2d79c83574c658431fa01387b619d1512f6a73a7f9db447c5b2642bd7ba"
   },
   "引数": {
    "count": 87,
@@ -33,8 +33,8 @@
    "sha256": "22e94e83a3b1ae87988b9c8a20cec6f1cf8d89cd2f3a27e348d05282f435e0bd"
   },
   "--log-file": {
-   "count": 167,
-   "sha256": "cdd3985a8329d8121e2a622d6d9bfe11e9e2ed4ddf12a5c75fd91d8a5402f253"
+   "count": 168,
+   "sha256": "04b598b250a095c70d91147c16259d843ec10af44d71522a325638524f53faba"
   },
   "既定名のログ": {
    "count": 75,
@@ -95,8 +95,8 @@
  },
  "mac": {
   "起動": {
-   "count": 31,
-   "sha256": "2999d6a6f87ef9551b3c164673248dc268099ad340967a7f1919cf911f74f176"
+   "count": 32,
+   "sha256": "2a8c9460f6a8133d7606c5e97562a26bbd91863b8c55debd29d4e24d4d570e42"
   },
   "引数": {
    "count": 87,
@@ -127,8 +127,8 @@
    "sha256": "d803109186cc71df26c77eabc32c3c9d65d37ad7c615d71869eacd7d4e62eae9"
   },
   "--log-file": {
-   "count": 110,
-   "sha256": "4d82b54e52b74d91e199a6589b962cd4f073fd1dcacc7cfc491b6fddb1566343"
+   "count": 111,
+   "sha256": "8c011087fdd3a8f2fdc57ba41d6547f70e19d678be3636614697e523e65df63c"
   },
   "既定名のログ": {
    "count": 74,

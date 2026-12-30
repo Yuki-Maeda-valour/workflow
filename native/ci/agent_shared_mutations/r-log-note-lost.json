@@ -1,0 +1,19 @@
+{
+ "name": "r-log-note-lost",
+ "function": "log_note",
+ "covers": [],
+ "about": "`NOTE: ログ: …` の 1 行を書かない",
+ "file": "native/crates/cli/src/commands/implement_agent/common_record.rs",
+ "old": "    shell.echo_err(sites::LOG_NOTE, &note)?;\n",
+ "new": "    let _ = &note;\n",
+ "implement": {
+  "set": "args",
+  "group": "記録と dry-run",
+  "case": "完了条件"
+ },
+ "review": {
+  "set": "args",
+  "group": "記録と dry-run",
+  "case": "完了条件"
+ }
+}

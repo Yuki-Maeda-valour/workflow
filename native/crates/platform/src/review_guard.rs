@@ -339,7 +339,7 @@ fn os_error(code: Errno) -> io::Error {
 ///
 /// 読み方は S2E の `environment_guard::scan_dir` と同じ(複製した fd で開く・`.` と `..` は渡さない・順序は OS が
 /// 返した順・終わったら失敗でも位置を先頭へ戻す)。あちらは開いてすぐ読むので、間に変化を起こす比較に使えない。
-/// 同じ関数のまとめ(#582)の対象。
+/// 同じ関数のまとめ(#615)の対象。
 ///
 /// 中身を読む時点は OS で違う。Linux の [`Listing::open`] は読まない。Mac の `fdopendir` は、最初の一塊を読む。
 pub struct Listing<'fd> {

@@ -1,0 +1,19 @@
+{
+ "name": "t-timeout-not-found",
+ "function": "dry_run_timeout",
+ "covers": [],
+ "about": "`--dry-run` で `gtimeout` だけを探す",
+ "file": "native/crates/cli/src/commands/implement_agent/common_state.rs",
+ "old": "[b\"timeout\".as_slice(), b\"gtimeout\"]",
+ "new": "[b\"gtimeout\".as_slice()]",
+ "implement": {
+  "set": "args",
+  "group": "地域設定",
+  "case": "eucJP-TIMEOUT_BIN"
+ },
+ "review": {
+  "set": "args",
+  "group": "子の環境",
+  "case": "旧スクリプトの全部の変数"
+ }
+}

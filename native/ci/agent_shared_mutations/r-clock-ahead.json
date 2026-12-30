@@ -1,0 +1,19 @@
+{
+ "name": "r-clock-ahead",
+ "function": "now",
+ "covers": [],
+ "about": "今の時刻を 1 日進める",
+ "file": "native/crates/cli/src/commands/implement_agent/common_record.rs",
+ "old": "i64::try_from(elapsed.as_secs())",
+ "new": "i64::try_from(elapsed.as_secs() + 86400)",
+ "implement": {
+  "set": "args",
+  "group": "記録と dry-run",
+  "case": "TZ[U"
+ },
+ "review": {
+  "set": "args",
+  "group": "記録と dry-run",
+  "case": "TZ[U"
+ }
+}

@@ -1,0 +1,19 @@
+{
+ "name": "r-static-line-lost",
+ "function": "report",
+ "covers": [],
+ "about": "`- dry-run: 静的検査のみ` の行を書かない",
+ "file": "native/crates/cli/src/commands/implement_agent/common_record.rs",
+ "old": "    shell.log_line(\"- dry-run: 静的検査のみ(起動しない)\".as_bytes())?;\n",
+ "new": "",
+ "implement": {
+  "set": "args",
+  "group": "記録と dry-run",
+  "case": "完了条件"
+ },
+ "review": {
+  "set": "args",
+  "group": "記録と dry-run",
+  "case": "完了条件"
+ }
+}

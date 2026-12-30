@@ -1124,14 +1124,15 @@ D2(#542)で、製品の登録表へ2つの起動の形を足しました(`run_pr
   - `paths.rs`: `[ -f ]` などの判定・論理の `cd`・`pwd -P`(bash 5.2 の `sh_physpath` と同じ解き方)・`real_dir`・bash のコマンドの探し方。
   - `locale.rs`・`tools.rs`: glibc の setlocale・`LC_CTYPE` の文字コード・gettext の選び方と翻訳ファイルの読み方・訳した errno の文、`dirname`・`basename`(GNU coreutils 9.4 と glibc の `getopt_long`)。
   - `childenv.rs`・`launch.rs`: bash が子へ渡す環境(R4X-2 の区間の変数を含む)と、道具の起動(決定の表の (1)(2) の場合だけ)・待ち方・ジョブの知らせの行。
-  - `state.rs`: `--log-file` の正規化・実装用既定表と形の検査・保護領域の候補(作成は R4X-2)。
+  - `state.rs`: 実装用既定表と形の検査・保護領域の候補(作成は R4X-2)。`--log-file` の正規化は、#582 で `common_state.rs` へ移しました。
+  - `common_*.rs`・`quoting.rs`・`wide.rs`: `review-agent` と共用する部品です([一覧](#2つの側で共用する部品582))。
   - `tests.rs`: 単体テスト(#545 の時点で21件。既定表の形の崩れ G1・G4・行番号の表・使い方の写し・gettext と翻訳ファイル〈2つの所に分かれた翻訳ファイルを含む〉・`dirname`・`basename` の固定期待・論理の `cd` の固定期待・EXIT の罠の時点・罠を外した後の2回目の信号・`SHLVL` の数の読み方・書き込みの誤りの文・訳した errno の文)。`locale.rs` の4件・`tools.rs` の4件と合わせて29件です(2026-11-27)。
 - `crates/platform/src/implement_agent.rs` は、起動の前の記録(信号の扱いと止め)・信号の扱いと受けた印・`raise`・fd の `fstat`・`write`・`read`・環境の読み取り・`getpwuid`・`faccessat`・道具の起動(`fork`・`dup2`・`execve`・`waitpid`・`pipe`)・Mac の `newlocale` と `nl_langinfo_l` を、安全な関数で公開します。R4X-1 の `unsafe` は、このファイルの中だけにあります。
 - `crates/cli/examples/implement_agent_contract.rs` は検査専用入口です。`args_os()` からプログラム名を除いた argv を、旧版と同じ形で受けます。
   - `#![deny(unsafe_code)]` の中で、初期化の表への登録(Linuxは `.init_array`、Macは `__DATA,__mod_init_func`)の1項目だけを `#[allow(unsafe_code)]` にしています。製品の実行ファイルはこの関数を参照しません。
   - 先頭の隠しの引数 `--r4x1-stop <フォルダ>`(止め所で合図を待つ。地点は23個)は、この実行物だけが受けます。隠しの引数は、この1つだけです。
   - `dirname`・`basename` の Rust の再現は、隠しの引数で流さず、単体テストが固定期待 `native/ci/implement_agent_fixtures/tool_outputs.json`(基準の容器で本物の道具を測った594件)と照らします。
-- 比較器は、`--mac-old-bash` を渡さない Mac では、Rust の結果を Mac の固定期待(`native/ci/implement_agent_fixtures/mac_fixed.json`。R4X-2 を足して944件。基準の容器で旧版を流して作る)と比べます。範囲 mac の残りの77件は、名前と理由を付けて未実施にします。扱いは [設計のR4X-1節](../docs/design.md#mac-での比べ方) にあります。
+- 比較器は、`--mac-old-bash` を渡さない Mac では、Rust の結果を Mac の固定期待(`native/ci/implement_agent_fixtures/mac_fixed.json`。R4X-2 と #582 を足して946件。基準の容器で旧版を流して作る)と比べます。範囲 mac の残りの77件は、名前と理由を付けて未実施にします。扱いは [設計のR4X-1節](../docs/design.md#mac-での比べ方) にあります。
 - Rust の単体テストは、`cargo test --locked -p dev-workflow-cli --example implement_agent_contract -- --skip environment_guard:: --skip host_check::` で流れます(Linux で192件〈R4X-3 と #583 を足した後。2026-12-28〉。R4R の60件を含む)。外した2つの部品のテストは、`s2e_contract` と `r4h_contract` で流れます。platform の15件(終わりの信号の表・受けた印・子の信号の扱い・Mac の `getcwd` の子の7件・Linux の長いパスの `getcwd` の1件・Mac のフォルダの持ち方の4件。子の信号の扱いの1件と長いパスの1件は Linux だけ)は `cargo test --locked` で流れます。
 
 契約と当てた決定は [設計のR4X-1節](../docs/design.md#implement-agentの引数の検査の区間r4x-1)にあります。
@@ -1152,8 +1153,8 @@ D2(#542)で、製品の登録表へ2つの起動の形を足しました(`run_pr
 - `crates/cli/src/commands/implement_agent/` に足した部品:
   - `state.rs`: 候補の `mkdir -p`・`chmod 700`・除外の判定と、`mktemp -d`(`make_state_dir`)。`timeout_name` は、子の環境の `TIMEOUT_BIN` の値を決めます。
   - `log_place.rs`: `open_log`(既にあるファイルを壊さずに開く規則)・`pin_dir`(置き場の固定)・既定名の番号・`--log-file` の置き場・起動時の cwd へ戻る操作。
-  - `record.rs`: プロンプトの絶対パス・記録の頭・実行日時・プロンプトの長さ。
-  - `judge.rs`: `quote_cmd`・`effective_bin`・判定1〜3′・dry-run の終わり。
+  - `record.rs`: 記録の頭・プロンプトの長さ。プロンプトの絶対パスと実行日時は、#582 で `common_record.rs` へ移しました。
+  - `judge.rs`: `shown_command`(コマンドの表示)・`effective_bin`・判定1〜3′。`quote_cmd` と dry-run の終わりは、#582 で `common_record.rs` へ移しました。
   - `remove.rs`: `rm -rf` の再現。symlink を辿らず、いま居るフォルダから相対で探します。
   - `quoting.rs`・`wprint.rs`・`cd_help.txt`: 文に出す値の引用・印字できる字の表・`cd --help` の文。
   - `shell.rs`: ログへの書き込み(`log_line`)・差し替えの照合(`note_log_swap`)・モデルの行(`log_model_info`)・止め所の23地点(R4X-3 で足した分は、次の節)。
@@ -1214,17 +1215,16 @@ D2(#542)で、製品の登録表へ2つの起動の形を足しました(`run_pr
 
 | ファイル | 中身 |
 |---|---|
-| `mod.rs` | 入口・旧版の行との対応表(先頭)・起動時の動き・子の環境・固定値(`SCRIPT_NAME`・`ARRAYS`・`LOG_PREFIX`) |
+| `mod.rs` | 入口・旧版の行との対応表(先頭)・子の環境・固定値(`SCRIPT_NAME`・`ARRAYS`・`LOG_PREFIX`) |
 | `args.rs`・`usage.txt` | 引数・使い方(旧版の2〜71行)・値の検査 |
-| `state.rs` | `--log-file` の正規化・既定表・上書きの決まり・コマンドの組み立て・文字コードで止まる所(443行。`--log-file` があるときの `dirname`・`basename` だけは先に動く) |
-| `record.rs` | プロンプトの絶対パス・記録の頭 |
+| `state.rs` | 既定表・上書きの決まり・コマンドの組み立て・文字コードで止まる所(443行。`--log-file` があるときの `dirname`・`basename` だけは先に動く) |
+| `record.rs` | 記録の頭 |
 | `prompt.rs`・`schema.txt` | プロンプトの組み立て・付与ブロック・長さの判定 |
-| `judge.rs` | 判定1〜3・コマンドの表示・dry-run の終わり |
-| `quoting.rs`・`wide.rs` | 文に出す名前の引用・bash が値を作り直すときの動き |
+| `judge.rs` | 判定1〜3・コマンドの表示 |
 | `sites.rs` | 失敗の場所と、旧版の行番号の表 |
 | `tests.rs` | 単体テスト |
 
-- `implement_agent` の `childenv`・`launch`・`locale`・`log_place`・`paths`・`quoting`・`remove`・`shell`・`stdio`・`tools`・`wprint` を、`#[path]` で読み込んで使います。使わない公開の関数の警告は、読み込みの宣言で止めています。
+- `implement_agent` の `childenv`・`launch`・`locale`・`log_place`・`paths`・`quoting`・`remove`・`shell`・`stdio`・`tools`・`wprint` を、`#[path]` で読み込んで使います。#582 でまとめた部品は、[一覧](#2つの側で共用する部品582)に書きます。使わない公開の関数の警告は、読み込みの宣言で止めています。
 - `implement_agent/bash_text.rs` は、旧版の bash が使う文字コードの決め方と、字の区切りの規則です。`implement_agent/mod.rs` と `review_agent/mod.rs` の両方が読み込みます(#583 から)。
   - `BashText::from_env(&lookup)` で文字コードを決めます。動かさないときは `UnsupportedCodeset` を返します。
   - 呼ぶ側は `message()` を stderr へ出し、`STOP_EXIT`(20)で終わります。
@@ -1260,7 +1260,7 @@ D2(#542)で、製品の登録表へ2つの起動の形を足しました(`run_pr
 
 - `judge::same_command` が、判定した引数の並びと起動する並びを、起動の直前に照らします。
 - `implement_agent` の `common_run`・`output`・`runner` も、`#[path]` で読み込んで使います。
-  - `common_run.rs` は、`cd` と戻り・ヘルプの語の照合・一時フォルダの名前の部品で、`implement-agent.sh` と `review-agent.sh` の Rust 版が使います。
+  - `common_run.rs` は、`cd` と戻り・ヘルプの語の照合・一時フォルダの名前の部品で、`implement-agent.sh` と `review-agent.sh` の Rust 版が使います。#582 で、一時フォルダを作る部品も足しました。
 - `environment_guard` の2つのファイルを変えました。製品の `environment-guard` も使う部品です。配布物は変えていないので、次の配布から入ります。
   - `pyjson.rs`: `raw_decode` を足しました。フックの無い読み取り(`parse_object`)は、読んだ順に辞書へ直接入れます。
   - `pyvalue.rs` の `PyDict`: キーから位置を引く索引を、項目が8個を超えたときだけ作ります。探すときに鍵のコピーを作りません。
@@ -1279,6 +1279,27 @@ D2(#542)で、製品の登録表へ2つの起動の形を足しました(`run_pr
 
 契約・安全の性質・認めた差は [設計のR4X-5節](../docs/design.md#review-agentの起動から後と出力の正規化r4x-5)にあります。
 [比較の手順と件数](../docs/testing.md#r4x-5の比較)に従ってください。
+
+### 2つの側で共用する部品(#582)
+
+`implement_agent` と `review_agent` で動きが同じ関数は、`crates/cli/src/commands/implement_agent/` の次のファイルだけに置きます。`review_agent/mod.rs` は、`#[path]` で読み込みます。
+
+| ファイル | 主な関数と型 |
+|---|---|
+| `common_args.rs` | `usage`・`unknown_argument`・`missing_value`・`check_names`・`check_prompt`・`check_cwd`・`check_seconds`・`check_zero` |
+| `common_start.rs` | `Moment`・`startup`・`trace_fd_warning`・`prepare_signals`・`exit_code`・`strerror`・`World::environment` |
+| `common_state.rs` | `path_tool`・`comsub_value`・`launch_captured`・`pwd_comsub`・`real_dir`・`lex_norm`・`log_file`・`mkdir_parents`・`dry_run_timeout` |
+| `common_record.rs` | `absolute_prompt`・`cd_error`・`log_note`・`record_line`・`head_date`・`quote_cmd`・`words_in_argv`・`dry_run` |
+| `common_sites.rs` | `Site`・`Notice`・`RunLines`・`RUN` |
+| `common_run.rs` | `enter`・`leave`・`grep`・`help_has`・`mktemp_needs_tool`・`mktemp_inside` |
+| `common_tests.rs` | 単体テストの補助と、両側で同じ11個のテスト |
+| `quoting.rs`・`wide.rs` | 文に出す名前の引用・bash が値を作り直すときの動き |
+
+- 各側の `World` は、`note`・`is_array`・`path_text` を持ちます。共用の関数は、環境を作り直す節目を `World::note(Moment)` で知らせます。
+- 各側の `state::log_segment` と `judge::shown_command` も、側ごとの違いを受け持ちます。
+- 両側で同じ関数を足すときは、共用のファイルだけに置きます。
+
+まとめなかった物と理由は、[設計の #582 の節](../docs/design.md#2つの側でまとめた部品と残した違い582)にあります。
 
 ## Issue本文の取得・更新・作成(R4J)
 
@@ -1630,7 +1651,7 @@ Linuxでの比較には、bash 5.2.21(Ubuntu 24.04の版)が必要です。違�
   - 作業場所・標準入力・環境は受け継ぎ、3番以上の記述子は渡しません。子を回収した後は、その番号へ信号を送りません。
   - `Listing::open(fd)`・`Listing::read()`: フォルダの一覧の「開く」と「読む」を分けた部品です。`.`と`..`は返しません。終わると、失敗しても読む位置を先頭へ戻します。
     - Linuxの`open`は中身を読みません。Macの`open`は、最初の一塊を読みます。
-    - S2Eの`environment_guard::scan_dir`と役割が重なるので、同じ関数のまとめ(#582)の対象です。
+    - S2Eの`environment_guard::scan_dir`と役割が重なるので、同じ関数のまとめ(#615)の対象です。
 - `crates/cli/examples/review_guard_contract.rs`は検査専用の入口です。次の環境変数は、この入口だけが読みます。値の形が違えば、本体を動かさずに終了コード97で止まります。
 
 | 環境変数 | 働き |

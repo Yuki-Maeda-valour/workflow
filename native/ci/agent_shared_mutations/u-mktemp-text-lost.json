@@ -1,0 +1,19 @@
+{
+ "name": "u-mktemp-text-lost",
+ "function": "mktemp_inside",
+ "covers": [],
+ "about": "`mktemp` の失敗の文を書かない",
+ "file": "native/crates/cli/src/commands/implement_agent/common_run.rs",
+ "old": "                shell.tool_write(2, &pieces);\n",
+ "new": "                let _ = pieces;\n",
+ "implement": {
+  "set": "args",
+  "group": "差し替え",
+  "case": "mktemp-before"
+ },
+ "review": {
+  "set": "run",
+  "group": "起動",
+  "case": "TMPDIR["
+ }
+}

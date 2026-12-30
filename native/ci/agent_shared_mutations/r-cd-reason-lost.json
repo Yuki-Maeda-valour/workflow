@@ -1,0 +1,19 @@
+{
+ "name": "r-cd-reason-lost",
+ "function": "cd_error",
+ "covers": [],
+ "about": "`cd` の失敗の文から、理由を落とす",
+ "file": "native/crates/cli/src/commands/implement_agent/common_record.rs",
+ "old": "            text.extend_from_slice(super::strerror(*errno).as_bytes());\n            shell.builtin_error(line, b\"cd\", &text);",
+ "new": "            let _ = errno;\n            shell.builtin_error(line, b\"cd\", &text);",
+ "implement": {
+  "set": "args",
+  "group": "差し替え",
+  "case": "prompt-dirname"
+ },
+ "review": {
+  "set": "args",
+  "group": "差し替え",
+  "case": "prompt-dirname"
+ }
+}

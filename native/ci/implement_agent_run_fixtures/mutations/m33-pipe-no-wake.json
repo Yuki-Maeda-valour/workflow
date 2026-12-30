@@ -1,7 +1,7 @@
 {
  "name": "m33-pipe-no-wake",
  "group": "走行中の信号",
- "case": "本体-道1-走行中のPIPE",
+ "case": "走行中のPIPE-ランナーは8秒で終わる",
  "about": "罠の無い終わりの信号で待ちが戻らない",
  "file": "native/crates/cli/src/commands/implement_agent/runner.rs",
  "old": "        shell.checkpoint()?;\n        shell.point(\"wait-after\");",

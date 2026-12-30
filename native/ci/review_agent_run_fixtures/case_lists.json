@@ -28,16 +28,16 @@
   "sha256": "d4867cf287008ad7031e23d9505c9439ebdbd6ef914675f110e3e8fe728b1ad7"
  },
  "走行中の信号": {
-  "count": 204,
-  "sha256": "ff662a9b76e7799796eb034f46412195f59ce895605314726720340f715d82b2"
+  "count": 205,
+  "sha256": "f7c796edddc7fc81b81e7f4c5da88f1b65f804b0455e88b1284e0b6d1b75c65a"
  },
  "本体の SIGKILL": {
   "count": 10,
   "sha256": "e49b5a7859d23c81075e8f48276f9341b4ccf66c780eb86d24ce89f2480c45cb"
  },
  "起動": {
-  "count": 188,
-  "sha256": "e7714f9d706f7d17b96886c848695fadc18189a6cd8a3f1aa86e0bba97e7896c"
+  "count": 189,
+  "sha256": "654cba63188d3e0069e40f48f6cfaa992198bcc78510bd6fcc21f42d89152442"
  },
  "LINENO と変数": {
   "count": 34,

@@ -1,0 +1,19 @@
+{
+ "name": "a-cwd-search",
+ "function": "check_cwd",
+ "covers": [],
+ "about": "--cwd の検索の権限を見ない",
+ "file": "native/crates/cli/src/commands/implement_agent/common_args.rs",
+ "old": "!super::paths::executable(&args.cwd)",
+ "new": "!super::paths::exists(&args.cwd)",
+ "implement": {
+  "set": "args",
+  "group": "--cwd",
+  "case": "検索権限なし"
+ },
+ "review": {
+  "set": "args",
+  "group": "プロンプトのファイルと --cwd",
+  "case": "--cwdの権限"
+ }
+}

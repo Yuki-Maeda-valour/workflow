@@ -1032,7 +1032,7 @@ python3 -B native/ci/build.py d2-universal --platform macos-arm64
 - `build`/`reproduce`は、`implement_agent_contract`を`CI_BINARIES`の1つとして各2回作ります(`CI_BINARIES += …` の行)。転送の一覧(`BUILD_FILES`・`UNIVERSAL_FILES`)にも入ります。
 - `implement-agent`: Linuxでは比較の前に、日本語の包み(`locales`・`language-pack-ja`・`language-pack-ja-base`)と`strace`と時刻帯のデータ(`tzdata`・`tzdata-legacy`)とフランス語の包み(`language-pack-fr`・`language-pack-fr-base`。#583)を、足りないときだけ`apt-get`で入れます(S3Dの`s3d_ci.py`と同じ形)。入れた後も`bash`・`coreutils`・`libc`の日本語の翻訳ファイル・`ja_JP.UTF-8`・`strace`・`localedef`・`cc`・`Asia/Tokyo`・`right/Asia/Tokyo`・`fr_FR.UTF-8`・`coreutils`と`libc`のフランス語の翻訳ファイルのどれかが無ければ失敗にします。`build`のtarを受け取り、2本が同じバイト列であることを`cmp`で確かめてから、1本目で比較します(#516)。範囲はLinuxが`full`、Macが`mac`です(比較器が機械で決めます)。Linuxでは、比較器の最後の行が`未実施 0 件`であることも確かめます(`build.py`の`IMPLEMENT_AGENT_FULL_LINE`)。
 - `implement-agent-universal`: 署名と2種類のCPUを確かめてから、範囲`mac`で比較します。Linuxの名前を渡すと失敗します。
-- Macの実行機では、比較器は、Rustの結果をMacの固定期待(`implement_agent_fixtures/mac_fixed.json`。944件)と比べます。機械に bash 4.0 以上が在っても同じです。旧版と比べるのは、手元で `--mac-old-bash` を渡したときだけです(#583。[手順](../../docs/testing.md#mac-の実機で旧版と比べる583))。 Macの実機では、地域設定の11件(`mac_locale_fixed.json`)が加わります(R4X-4)。
+- Macの実行機では、比較器は、Rustの結果をMacの固定期待(`implement_agent_fixtures/mac_fixed.json`。946件)と比べます。機械に bash 4.0 以上が在っても同じです。旧版と比べるのは、手元で `--mac-old-bash` を渡したときだけです(#583。[手順](../../docs/testing.md#mac-の実機で旧版と比べる583))。 Macの実機では、地域設定の11件(`mac_locale_fixed.json`)が加わります(R4X-4)。
 - Linuxの機種の自己検査には、`build.py`が実行物の絶対パス(`R4X1_TEST_FIXTURE`)を渡し、Macの経路の模擬(`R4X1_SIMULATE_MAC=1`)も流します。CIの比較には`R4X1_SIMULATE_MAC`を渡しません。
 - 上限は`implement-agent`が30分、`implement-agent-universal`が15分です(`check_workflow.py`の`R4X1_TIMEOUTS`)。R4X-2 で5分・5分から10分・5分に、R4X-3 で30分・15分に上げました。根拠は [testing.md](../../docs/testing.md#時間と上限r4x-3)にあります。
 - 比較器の内側の上限は、ジョブの上限から準備の2分と余りの1分を引いた値です(`build.py`の`implement_agent_timeout`。今は1620秒と720秒)。
@@ -1052,11 +1052,13 @@ python3 -B native/ci/build.py implement-agent-universal --platform macos-arm64
 python3 -B native/ci/implement_agent_mutations.py --fixture <implement_agent_contract の絶対パス>   # Rust のソースへの変異の確かめ(61件)
 ```
 
+- 一覧を分けて流す `--shard` と、ビルドの置き場を渡す `--target` の使い方は、[testing.md](../../docs/testing.md#変異の流し方582) にあります(R4X-3・R4X-4・R4X-5 の変異も同じです)。
+
 ### R4X-2で足した比較
 
 #565 の区間(保護領域の作成から `--dry-run` の終わりまで)は、新しいジョブを足さず、上の2つのジョブで流します。[契約](../../docs/design.md#implement-agentの保護領域の作成からdry-runまでr4x-2)と [件数](../../docs/testing.md#r4x-2の比較)を参照してください。
 
-- 期待する最後の行は、Linux が `合格: 3428 件(未実施 0 件)`、Mac が `合格: 955 件(未実施 1871 件)` です(#583 の後)。
+- 期待する最後の行は、Linux が `合格: 3430 件(未実施 0 件)`、Mac が `合格: 957 件(未実施 1871 件)` です(#582 で2件足した後。Mac の実機では未確認)。
   - Linux の行は、手元の基準の容器で確かめました(2026-12-27)。CI ではどちらの行も未確認です(PR の CI で確かめます)。
   - #583 より前の Mac の行 `合格: 944 件(未実施 907 件)` は、`implement-agent` の実機2機種で確かめました(run 51849644776・2026-12-26、run 52147286834・52147313044・2026-12-28)。
   - #565 の時点の自己検査47件は、PR #584 の CI の Mac の4ジョブで合格しました(run 51951514854)。R4X-3 を足した後の自己検査は1件が落ち、直しました。直した後は、2機種とも合格しました(run 52147286834・52147313044)。#583 と合わせた後の自己検査(76件と、R4X-3 の52件)は、Mac の CI では未確認です。
@@ -1069,7 +1071,7 @@ python3 -B native/ci/implement_agent_mutations.py --fixture <implement_agent_con
 #566 の区間(ヘルプ照合から後)も、新しいジョブを足さず、同じ2つのジョブで流します。[契約](../../docs/design.md#implement-agentのヘルプ照合から後r4x-3)と [件数](../../docs/testing.md#r4x-3の比較)を参照してください。
 
 - `build.py`の`IMPLEMENT_AGENT_CHECKERS`の順に、`check_implement_agent.py`・`check_implement_agent_run.py`を流します。内側の上限は2つの合計に当てます(2つ目には、1つ目が使った残りを渡します)。
-- `check_implement_agent_run.py`の期待する最後の行は、Linux が `合格: 3451 件(未実施 0 件)`、Mac が `合格: 501 件(未実施 2944 件)` です。Linux は CI では未確認です。Mac は実機2機種で7件が不一致になり、比較器を直しました(2026-12-27)。直した後は、2機種とも合格しました(run 52147286834・52147313044。2026-12-28)。
+- `check_implement_agent_run.py`の期待する最後の行は、Linux が `合格: 3453 件(未実施 0 件)`、Mac が `合格: 501 件(未実施 2946 件)` です。Linux は CI では未確認です。Mac は実機2機種で7件が不一致になり、比較器を直しました(2026-12-27)。直した後は、2機種とも合格しました(run 52147286834・52147313044。2026-12-28)。
 - その前に出る`Mac だけの差として認めた形…`の行(Mac は標準出力の12件とログの6件の2行、Linux は標準出力の12件の1行。どれも不一致0件が合格)は、合格にも未実施にも数えません。不一致が1件でもあれば、全体を不合格にします。
 - 偽のランナー(`implement_agent_run_fixtures/runner.c`)を`cc`で組みます。実際のホストの CLI は呼びません。
 - Mac では、`timeout`の無い形(道 2)だけを固定期待(`implement_agent_run_fixtures/mac_fixed.json`)と比べます。
@@ -1096,7 +1098,7 @@ python3 -B native/ci/implement_agent_mutations.py --fixture <implement_agent_con
   5. `check_review_agent_run.py`(R4X-5。下の節)。Linuxでは、続けて`--awk gawk`の検査も流します。
   6. 自己検査`test_check_bash_text.py`・`test_review_agent.py`・`test_review_agent_run.py`。Linuxでは`R4X4_TEST_FIXTURE`に実行物の絶対パスを渡します。
 - 最後の行が合格の形でなければ、`build.py`が失敗にします。Linuxの比較は`未実施 0 件`、字の扱いは`不一致 0 件`であることも確かめます。
-  - 期待する最後の行は、Linuxが`合格: 6405 件(未実施 0 件)`、Macが`合格: 4511 件(未実施 1870 件)`です(R4X-5 で3件を足しました)。
+  - 期待する最後の行は、Linuxが`合格: 6407 件(未実施 0 件)`、Macが`合格: 4513 件(未実施 1870 件)`です(R4X-5 で3件、#582 で2件を足しました。足した後の Mac の実機は未確認)。
 - `mac_bash_text.json`と`mac_measured.json`には、Macの2機種(arm64・x86_64)の実機で測った値が入っています。空か、無い機種の比較は、必ず不合格になります。
   - `mac_measured.json`には、測った期待(`cases`)と、測ったbashに訳のデータが在ったか(`translations`)と、測ったbashの版とlibintl(`bash`)を、機種ごとに書きます。
   - 期待は、gettextのlibintlとつながったbash 5.2.21だけで測ります。CIのMacはbashを動かさないので、この記録を比べる前に確かめ、無いか違えば止まります。
@@ -1135,9 +1137,11 @@ python3 -B native/ci/review_agent_mutations.py --fixture <review_agent_contract 
 
 - 比較器は `check_review_agent_run.py --fixture <review_agent_contractの絶対パス>` です。自己検査 `test_review_agent_run.py` も同じジョブで流します。
 - Linux では、準備で `jq`・`libjq1`(`1.7.1-3ubuntu0.24.04.4`)・`mawk`(`1.3.4.20240123-1build1`)・`gawk`(`1:5.2.1-2ubuntu0.1`)を入れます。比較の旧版は、`awk` に mawk を使います。CI の Linux の `awk` の先は gawk なので、固定しないと旧版の結果が変わります(run 52324089580)。版が違えば不合格になります。Ubuntu がこの版を配らなくなると、CI は止まります。そのときは、新しい版で旧版の側を測り直して値を替えます。
-- 最後の行が合格の形でなければ、`build.py` が失敗にします。期待する最後の行は、Linux が `合格: 7950 件(未実施 0 件)`、Mac が `合格: 1136 件(未実施 6809 件)` です。
+- 最後の行が合格の形でなければ、`build.py` が失敗にします。期待する最後の行は、Linux が `合格: 7952 件(未実施 0 件)`、Mac が `合格: 1136 件(未実施 6811 件)` です。
 - 上限は `check_workflow.py` の `R4X4_TIMEOUTS` と `native.yml` に書きます。85分と35分です。実測は [docs/testing.md](../../docs/testing.md#時間と上限r4x-5) にあります。
 - 比較の CI には `R4X5_SIMULATE_MAC` を渡しません(模擬は合格に数えないため)。
+- 変異の確かめは CI では流しません。手元で `python3 -B native/ci/review_agent_mutations.py --set run --fixture <絶対パス>` を流します(56件)。
+- 共用の関数の変異を両側の比較器で確かめる `agent_shared_mutations.py` も、CI では流しません([手順](../../docs/testing.md#両側で確かめる変異582)。65件)。
 
 | 引数 | 使い方 |
 |---|---|

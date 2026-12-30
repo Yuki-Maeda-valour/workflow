@@ -1,0 +1,19 @@
+{
+ "name": "r-prompt-as-given",
+ "function": "absolute_prompt",
+ "covers": [],
+ "about": "相対のプロンプトのフォルダを、実体のパスでなく渡した字面にする",
+ "file": "native/crates/cli/src/commands/implement_agent/common_record.rs",
+ "old": "            value.extend_from_slice(&path);\n",
+ "new": "            let _ = path;\n            value.extend_from_slice(&dir);\n",
+ "implement": {
+  "set": "args",
+  "group": "プロンプトの長さ",
+  "case": "相対"
+ },
+ "review": {
+  "set": "args",
+  "group": "プロンプトのファイルと --cwd",
+  "case": "link/"
+ }
+}

@@ -1,0 +1,18 @@
+{
+ "name": "s-default-world",
+ "function": "World::default",
+ "covers": [],
+ "about": "`World` の始めの値に、無いフォルダの `PATH` を入れる",
+ "file": "native/crates/cli/src/commands/implement_agent/common_start.rs",
+ "old": "Self::new(Vec::new())",
+ "new": "Self::new(vec![b\"PATH=/none\".to_vec()])",
+ "implement": null,
+ "review": null,
+ "exception": {
+  "reason": "`Shell::new` が仮に入れる値で、両側の本体は、信号・引数・環境を使う前に `World::new` の値へ替える。だから、実行物の動きには出ない",
+  "tests": {
+   "implement": "implement_agent::common_tests::folder_swapped_after_going_back_stops",
+   "review": "review_agent::common_tests::folder_swapped_after_going_back_stops"
+  }
+ }
+}

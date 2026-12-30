@@ -1,0 +1,19 @@
+{
+ "name": "u-mktemp-always-inside",
+ "function": "mktemp_needs_tool",
+ "covers": [],
+ "about": "失敗の文を作れない地域設定でも、`mktemp` を起動しない",
+ "file": "native/crates/cli/src/commands/implement_agent/common_run.rs",
+ "old": "    !locale.strerror_ready() || tools::mktemp_error(locale, template, os::errno::EACCES).is_err()\n",
+ "new": "    let _ = (locale, template);\n    false\n",
+ "implement": {
+  "set": "args",
+  "group": "地域設定",
+  "case": "mktempの失敗"
+ },
+ "review": {
+  "set": "run",
+  "group": "起動",
+  "case": "TMPDIR[無い]-ASCIIへ変えられない訳"
+ }
+}

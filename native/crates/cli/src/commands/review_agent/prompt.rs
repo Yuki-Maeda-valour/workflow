@@ -1,6 +1,7 @@
 //! プロンプトの組み立てと長さの判定(817〜856 行)。
 use super::Context;
 use super::bash_text::{BashText, Status};
+use super::common_state;
 use super::locale::{Codeset, NeedTool, ToolLocale};
 use super::quoting;
 use super::shell::{Flow, Point, Shell, ToolWrite};
@@ -184,13 +185,13 @@ fn read_prompt(shell: &mut Shell) -> Flow<Vec<u8>> {
             Err(NeedTool) => {
                 launched = true;
                 let argv = [b"cat".to_vec(), file];
-                (status, data) = state::launch_captured(shell, site.line, &argv, None)?;
+                (status, data) = common_state::launch_captured(shell, site.line, &argv, None)?;
             }
         }
     }
     shell.stop_only(Point::Cat, launched);
     shell.quit()?;
-    let value = state::comsub_value(shell, site.line, data);
+    let value = common_state::comsub_value(shell, site.line, data);
     shell.world.extra.set("PROMPT_TEXT", &value);
     shell.after(site, status == 0, status)?;
     Ok(value)

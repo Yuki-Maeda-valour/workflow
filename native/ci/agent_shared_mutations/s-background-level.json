@@ -1,0 +1,19 @@
+{
+ "name": "s-background-level",
+ "function": "World::background_environment",
+ "covers": [],
+ "about": "背景の子の `SHLVL` を減らさない",
+ "file": "native/crates/cli/src/commands/implement_agent/common_start.rs",
+ "old": "saturating_sub(1)",
+ "new": "saturating_sub(0)",
+ "implement": {
+  "set": "run",
+  "group": "引き継ぎ",
+  "case": "--cwd/"
+ },
+ "review": {
+  "set": "run",
+  "group": "引き継ぎ",
+  "case": "--cwd/"
+ }
+}
