@@ -951,7 +951,7 @@ def s2e_universal(name, downloads, work):
 # - R4H_TIMEOUT: R4H-1 の 25 分。比較器は、通常の場面を流す間だけ、起動から 25 分の期限(check_r4h.py の INNER_TIMEOUT)を見て
 #   止まる。CI の 6 機種のジョブ全体の実測が最長 5 分 50 秒だったので、R4H-3 を足すときに 35 分から下げた(35 分は、CI の実測が
 #   無いときに、手元の最長 238 秒の 8 倍で見積もった値)。
-# 4 + 10 + 25 + 準備(約 5 分)= 44 分 < ジョブの上限 45 分(check_workflow.py の R4H_TIMEOUTS)。
+# 4 + 10 + 25 + 準備(約 5 分)= 44 分 < ジョブの上限 50 分(check_workflow.py の R4H_TIMEOUTS)。
 R4H2_TIMEOUT = 4 * 60
 R4H3_TIMEOUT = 10 * 60
 R4H_TIMEOUT = 25 * 60

@@ -1767,7 +1767,13 @@ def compare_waited(ctx, case, old, rust, again):
         if number == WAIT_ATTEMPTS:
             raise Failure("\n".join([f"{case.name}: SIGINT から親が終わるまでの時間の区分が、{WAIT_ATTEMPTS} 回とも違う",
                                      *seen]))
-        old, rust = again()
+        try:
+            old, rust = again()
+        except (Failure, Stopped) as error:
+            # 子の比較器の標準エラーは、不合格のとき親に届かない。測り直したことを、不合格の文に入れる。
+            raise type(error)("\n".join([str(error), *seen])) from error
+        except Exception as error:
+            raise Failure("\n".join([f"{case.name}: {error!r}", *seen])) from error
     ctx.notes += seen
 
 

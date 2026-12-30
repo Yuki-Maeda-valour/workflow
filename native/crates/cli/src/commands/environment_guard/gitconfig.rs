@@ -786,13 +786,15 @@ mod tests {
 
     #[test]
     fn the_wait_ticks_the_budget_every_tenth_of_a_second() {
+        // 期限を延ばすのは、子が番号を書けなかった回の後だけ(遅れただけの回は、同じ期限で測り直す)。
+        let step = std::cell::Cell::new(0);
         measure("the_wait_ticks_the_budget", |number| {
             let dir = Dir::new(&format!("git-tick-{number}"));
             let pidfile = dir.0.join("pid");
             let script = slow_script(&dir, &pidfile);
             // 予算の期限が、`tick` で先に見つかる(3 秒の解析の期限より前)。測り直しの期限も、秒の区切りの 0.2 秒後に置く
             // (1 秒ごとの `tick` なら、どの回も次の区切りまで遅れて、下の幅を超える)。
-            let limit = Duration::from_millis([200, 1200, 2200][number]);
+            let limit = Duration::from_millis([200, 1200, 2200][step.get()]);
             let started = Instant::now();
             let mut budget = EnvBudget::with_deadline(started + limit);
             let error =
@@ -802,7 +804,7 @@ mod tests {
             assert!(elapsed >= limit, "{elapsed:?}");
             // `tick(0)` なので、項目の数は増えない。
             assert_eq!(budget.entries(), 0);
-            let pid = written_pid(&pidfile)?;
+            let pid = written_pid(&pidfile).inspect_err(|_| step.set(step.get() + 1))?;
             assert!(pid_is_gone(pid), "子が残っている: {pid}");
             // 0.1 秒ごとの `tick` で見つけるので、期限から 0.1 秒ほどの内に止まる(1 秒ごとなら、これより遅い)。
             if elapsed >= limit + Duration::from_millis(700) {
@@ -1055,7 +1057,6 @@ mod tests {
             .spawn()
             .unwrap();
         let mut budget = EnvBudget::new();
-        let started = Instant::now();
         // 番号を書くのが遅れても、解析の 3 秒の上限より先に SIGINT が届くように、上限を延ばす(子の眠りの 30 秒より短い)。
         let error = git_config_output_within(
             &argv_of(&script),
@@ -1066,7 +1067,9 @@ mod tests {
         )
         .unwrap_err();
         assert_eq!(error.type_name, "KeyboardInterrupt");
-        assert!(started.elapsed() < Duration::from_secs(28));
+        // 子が番号を書いた時点から数えて、10 秒の内に止まる(SIGINT は、その 0.3 秒後に届く)。
+        let written = std::fs::metadata(&pidfile).unwrap().modified().unwrap();
+        assert!(written.elapsed().unwrap() < Duration::from_secs(10));
         assert!(sender.wait().unwrap().success());
         assert!(!os::sigint_pending());
         let pid: i32 = std::fs::read_to_string(&pidfile)

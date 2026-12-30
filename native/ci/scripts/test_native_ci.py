@@ -107,7 +107,7 @@ def time_out_with_a_grandchild(case, name):
             # 孫がパイプを持つので、上限の後に join_timeout の 1 秒も使い切る(上限が短くなる変化は、ここで見える)。
             case.assertGreaterEqual(elapsed, limit + 0.9)
             return
-        print(f"やり直し: {name}: 上限 {limit} 秒の中で、孫の pid が書かれなかった({number + 1}/{len(limits)} 回目)",
+        print(f"測り直し: {name}: 上限 {limit} 秒の中で、孫の pid が書かれなかった({number + 1}/{len(limits)} 回目)",
               file=sys.stderr, flush=True)
     case.fail(f"{name}: {len(limits)} 回とも、上限の中で孫の pid が書かれなかった")
 

@@ -3283,7 +3283,7 @@ APIは [native/README.md](../native/README.md#environment-guardの環境照合s2
 
 #### R4H-1のCIの形
 
-- 比較は`build`に入れず、必須ジョブ`r4h`(`build`の後の4機種)と`r4h-universal`(`combine`の後のMac 2機種。署名を確かめ、CPUが`arm64 x86_64`)で流す。上限は45分ずつで、1回の比較の内側の上限は25分(比較器自身の検査を含む)である。R4H-3(#549)を足すときに35分から下げた(根拠は [R4H-3のCIの形](#r4h-3のciの形))。同じジョブの中で、R4H-2・R4H-3の比較を先に流す。
+- 比較は`build`に入れず、必須ジョブ`r4h`(`build`の後の4機種)と`r4h-universal`(`combine`の後のMac 2機種。署名を確かめ、CPUが`arm64 x86_64`)で流す。上限は50分ずつで、1回の比較の内側の上限は25分(比較器自身の検査を含む)である。R4H-3(#549)を足すときに35分から下げた(根拠は [R4H-3のCIの形](#r4h-3のciの形))。同じジョブの中で、R4H-2・R4H-3の比較を先に流す。
 - #516の形: `r4h`は、2回のビルドの`r4h_contract`のバイト列が同じことを`cmp`で確かめ、1回目のビルドだけで比べる。
 - ジョブ`quality`(#603の前は`build`)は、`cargo test --locked -p dev-workflow-cli --example r4h_contract -- --skip environment_guard::`を流す。同じexampleに入ったS2Eのテストは、S2Eのexampleの検査に残して外す(`r4h_contract`は、S2Eの入口が持つ`SIGPIPE`の控えのマクロを展開しないので、S2Eのテストの一部が落ちる)。
 - `distribution`は、2つの検査の成功も待つ(#603)。

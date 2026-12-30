@@ -223,6 +223,7 @@ class CompareTests(unittest.TestCase):
                 used, message, _shown = self.waited_runs({"old": [0.3] * 3, "rust": [2.5, 0.3, 0.3]}, bad=[bad])
                 self.assertIsInstance(message, str)
                 self.assertNotIn("回とも違う", message)
+                self.assertIn("wait: 測り直し: ", message)
                 self.assertEqual(max(used.values()), 2)
 
     def test_group_signal_runs_must_stay_within_the_legacy_residue(self):
