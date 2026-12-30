@@ -71,31 +71,6 @@
             {
               "platform": "linux-x86_64",
               "runner": "ubuntu-24.04",
-              "form": "fixed-1"
-            },
-            {
-              "platform": "linux-x86_64",
-              "runner": "ubuntu-24.04",
-              "form": "fixed-2"
-            },
-            {
-              "platform": "linux-x86_64",
-              "runner": "ubuntu-24.04",
-              "form": "fixed-3"
-            },
-            {
-              "platform": "linux-x86_64",
-              "runner": "ubuntu-24.04",
-              "form": "fixed-4"
-            },
-            {
-              "platform": "linux-x86_64",
-              "runner": "ubuntu-24.04",
-              "form": "fixed-5"
-            },
-            {
-              "platform": "linux-x86_64",
-              "runner": "ubuntu-24.04",
               "form": "reverted-1"
             },
             {
@@ -139,12 +114,8 @@
           }
         },
         {
-          "name": "形を切り替える",
-          "run": "python3 -B native/ci/probe_614_form.py '${{ matrix.form }}' && git diff"
-        },
-        {
           "name": "2 回のビルドの一致を確かめ、1 回目の diff_snapshot_contract で S3D の全体の比較",
-          "run": "python3 -B native/ci/build.py s3d --platform '${{ matrix.platform }}'"
+          "run": "python3 -B native/ci/probe_614_form.py '${{ matrix.form }}' s3d --platform '${{ matrix.platform }}'"
         }
       ],
       "name": "s3d (${{ matrix.form }})"
