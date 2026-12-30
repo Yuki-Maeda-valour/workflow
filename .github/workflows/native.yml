@@ -1,8 +1,20 @@
 {
   "name": "Native",
-  "run-name": "5 本目の束の Mac の全件(R4M と R4C・arm → intel)",
+  "run-name": "5 本目の束の Mac の全件(R4M と R4C・${{ inputs.target }})",
   "on": {
-    "workflow_dispatch": {}
+    "workflow_dispatch": {
+      "inputs": {
+        "target": {
+          "description": "流す機種",
+          "required": true,
+          "type": "choice",
+          "options": [
+            "intel",
+            "arm"
+          ]
+        }
+      }
+    }
   },
   "concurrency": {
     "group": "r4m-bundle-mac-full",
@@ -61,7 +73,8 @@
             "R4M_COMPARISON_TIMEOUT": "6000"
           }
         }
-      ]
+      ],
+      "if": "${{ inputs.target == 'arm' }}"
     },
     "intel": {
       "runs-on": "macos-15-intel",
@@ -113,8 +126,7 @@
           }
         }
       ],
-      "needs": "arm",
-      "if": "${{ !cancelled() }}"
+      "if": "${{ inputs.target == 'intel' }}"
     }
   }
 }
