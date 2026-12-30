@@ -1374,7 +1374,7 @@ D2(#542)で、製品の登録表へ2つの起動の形を足しました(`run_pr
 | `R4V_CONTRACT_ARGS=1` | 解析の結果をJSONの1行で出して終わる。R4V-2・R4V-3の後も残す |
 
 - 製品の`commands/mod.rs`には、登録していません。
-- Rustの単体テストは、R4V-1の時点で`review_guard_contract`の39件でした(2026-12-28)。取り込んだ部品のテストを外す`--skip`の並びは、[比較の手順](../docs/testing.md#r4v-1の比較)にあります。`platform`の`review_guard`は7件です。
+- Rustの単体テストは、R4V-1の時点で`review_guard_contract`の39件でした(2026-12-28)。取り込んだ部品のテストを外す`--skip`の並びは、[比較の手順](../docs/testing.md#r4v-1の比較)にあります。`platform`の`review_guard`は、R4V-1の時点で7件、今は8件です(R4V-3で1件足しました)。
 
 認めた旧版との差は [設計のR4V-1の節](../docs/design.md#認めた差r4v-1)、契約は [同じ節の先頭](../docs/design.md#review-guardの土台とstarttakesealr4v-1)にあります。
 [比較の手順と件数](../docs/testing.md#r4v-1の比較)に従ってください。通常の`cargo test --locked`だけでは、旧版との比較は完了しません。

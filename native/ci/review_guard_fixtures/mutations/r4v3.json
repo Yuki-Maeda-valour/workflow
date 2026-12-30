@@ -398,9 +398,42 @@
    "cases": [
     "I-signal-term",
     "I-signal-int",
-    "I-signal-hup"
+    "I-signal-hup",
+    "I-signal-and-success"
    ],
    "about": "コマンドの途中の信号の後に、受領書を書く"
+  },
+  {
+   "name": "sigint-without-a-wait",
+   "file": "native/crates/platform/src/review_guard.rs",
+   "edits": [
+    {
+     "old": "const SIGINT_WAIT: Duration = Duration::from_millis(250);",
+     "new": "const SIGINT_WAIT: Duration = Duration::from_millis(0);"
+    }
+   ],
+   "cases": [
+    "I-sigint-precheck-wait"
+   ],
+   "about": "SIGINT の後に、事前検査の子を待たずに止める"
+  },
+  {
+   "name": "sigint-without-a-kill",
+   "file": "native/crates/platform/src/review_guard.rs",
+   "edits": [
+    {
+     "old": "            return Err(child.after_interrupt(Some(deadline), true, interrupted));",
+     "new": "            return Err(child.after_interrupt(Some(deadline), false, interrupted));"
+    },
+    {
+     "old": "Ok(Waited::Interrupted) => Err(child.after_interrupt(Some(deadline), true, interrupted)),",
+     "new": "Ok(Waited::Interrupted) => Err(child.after_interrupt(Some(deadline), false, interrupted)),"
+    }
+   ],
+   "cases": [
+    "I-sigint-precheck-wait"
+   ],
+   "about": "SIGINT の後に、事前検査の子を止めずに終わる"
   },
   {
    "name": "signal-read-early",

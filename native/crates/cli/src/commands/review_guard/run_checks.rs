@@ -1148,27 +1148,63 @@ mod tests {
             .unwrap();
     }
 
+    /// `root` の下へ `d` を 1 段ずつ `count` 段たどり、たどれた段の数を返す。`make` なら、作りながらたどる。
+    /// 全体のパスは Mac の上限(1,024 バイト)を超えるので、1 段ずつ fd で開く。
+    fn walk(root: &std::path::Path, count: usize, make: bool) -> usize {
+        let mut held = std::os::fd::OwnedFd::from(File::open(root).unwrap());
+        for depth in 0..count {
+            if make {
+                os::mkdir_at(held.as_fd(), b"d", 0o755).unwrap();
+            }
+            match open_dir_at(held.as_fd(), b"d") {
+                Ok(next) => held = next,
+                Err(error) => {
+                    assert_eq!(error.kind(), std::io::ErrorKind::NotFound);
+                    return depth;
+                }
+            }
+        }
+        count
+    }
+
     fn stop_at_the_legacy_depth() {
         let dir = Scratch::new();
-        let nested = |count: usize| vec!["d"; count].join("/");
         // 根から数えて `RMTREE_DEPTH` 段のフォルダは、空なら消せる。
         for (count, removed) in [(RMTREE_DEPTH, true), (RMTREE_DEPTH + 1, false)] {
             let root = dir.0.join("r");
-            std::fs::create_dir_all(root.join(nested(count))).unwrap();
+            std::fs::create_dir(&root).unwrap();
+            assert_eq!(walk(&root, count, true), count);
             let result = rmtree(&mut guard(), &dir.path("r"));
-            assert_eq!(result.is_ok(), removed);
+            assert_eq!(
+                result.is_ok(),
+                removed,
+                "{:?}",
+                result.map_err(|e| e.type_name)
+            );
             if let Err(error) = result {
                 assert_eq!(error.type_name, "RecursionError");
-                assert!(root.join(nested(count)).exists());
+                assert_eq!(walk(&root, count, false), count);
                 std::fs::remove_dir_all(&root).unwrap();
             }
+            assert!(!root.exists());
         }
         for (count, made) in [(MKDIR_DEPTH - 1, true), (MKDIR_DEPTH, false)] {
             let root = dir.0.join("m");
             std::fs::create_dir(&root).unwrap();
-            let path = pypath(&root.join(nested(count)));
-            assert_eq!(mkdir(&mut guard(), &path, true, true, 1).is_ok(), made);
-            assert_eq!(root.join("d").exists(), made);
+            let path = pypath(&root.join(vec!["d"; count].join("/")));
+            let result = mkdir(&mut guard(), &path, true, true, 1);
+            if cfg!(target_os = "macos") {
+                // Mac では、この段の数に届く前にパスの上限に当たる。親を作らずに、1 回目の誤りで止まる。
+                let found = message(result);
+                assert!(
+                    found.starts_with("[Errno 63] File name too long: '"),
+                    "{found}"
+                );
+                assert_eq!(walk(&root, count, false), 0);
+            } else {
+                assert_eq!(result.is_ok(), made);
+                assert_eq!(walk(&root, count, false), if made { count } else { 0 });
+            }
             std::fs::remove_dir_all(&root).unwrap();
         }
         let found = message(mkdir(&mut guard(), &dir.path(""), false, false, 1));
