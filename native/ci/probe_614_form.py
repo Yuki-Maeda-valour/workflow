@@ -23,18 +23,18 @@ def change():
     print(form, flush=True)
 
 
-# ビルド元の照らし合わせが済んだ後、比較の直前に形を切り替える。
+# ビルド元の照らし合わせが済んだ後、型検査の記録(ソースの確認用の値を持つ)を作る前に形を切り替える。
 sys.path.insert(0, str(here))
 sys.dont_write_bytecode = True
 import build  # noqa: E402
 import s3d_ci  # noqa: E402
-original = s3d_ci.probe
+original = s3d_ci.typed_report
 
 
-def probe(*args, **options):
+def typed_report(*args, **options):
     change()
     return original(*args, **options)
 
 
-s3d_ci.probe = probe
+s3d_ci.typed_report = typed_report
 raise SystemExit(build.main())
