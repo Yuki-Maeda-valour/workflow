@@ -17,7 +17,7 @@
     }
   },
   "concurrency": {
-    "group": "r4m-bundle-mac-full",
+    "group": "r4m-bundle-mac-full-${{ inputs.target }}",
     "cancel-in-progress": false
   },
   "permissions": {
