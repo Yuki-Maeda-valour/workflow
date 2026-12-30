@@ -238,6 +238,24 @@ class CompareTest(unittest.TestCase):
                 with self.assertRaises(Mismatch, msg=repr((side, changes))):
                     kind(side, dataclasses.replace(cut, **changes), before, normal)
 
+    def test_race_kind_needs_the_two_fixed_lines_of_rust(self):
+        """`run-checks` を SIGINT で切ったとき、Rust のエラー出力は決まった 2 行だけ。旧版の呼出履歴の行は、Rust では不合格。"""
+        kind, name = r4v3_cases.race_kind, 'tmp.Ab3dEf7h1J'
+        before = {b'.': ('dir', 0o755, None)}
+        whole = {**before, b'checks.json': ('file', 0o600, b'{}\n')}
+        nothing, folder = {'left': [], 'alive': [], 'more': []}, {'left': [name], 'alive': [], 'more': [name]}
+        normal = result(code=0, out=b'CHECKS_SHA256=1\n', err=b'', tree=whole, after=nothing)
+        fixed = HEADER + b'KeyboardInterrupt\n'
+        for wanted, changes in ((r4v3_cases.PRECHECK_LEFT, {'tree': before, 'after': folder}), (r4v3_cases.WROTE, {}), (harness.SIGNALED, {'tree': before})):
+            cut = dataclasses.replace(normal, code=-2, out=b'', err=fixed, **changes)
+            for side in ('old', 'new'):
+                self.assertEqual(kind(side, cut, before, normal), wanted)
+            for err in (HEADER + b'  File "x", line 1\nKeyboardInterrupt\n', b'x\n' + fixed, fixed + b'KeyboardInterrupt\n'):
+                more = dataclasses.replace(cut, err=err)
+                self.assertEqual(kind('old', more, before, normal), wanted)
+                with self.assertRaises(Mismatch, msg=repr((wanted, err))):
+                    kind('new', more, before, normal)
+
     def test_race_kind_of_the_monitor_on_mac(self):
         """監督が信号の準備の前に終わった形の、Mac だけの文。ほかの条件は 1 つも緩めない。両版で同じ。"""
         kind = r4v3_cases.race_kind

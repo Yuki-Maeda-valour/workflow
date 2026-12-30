@@ -525,7 +525,8 @@ def group_c():
     c('child-state', run_checks(env={'GIT_SAMPLE': 'removed from the commands', 'R4V_SAMPLE': '日本 値'}), setup=plan(STATE), mac={'step': {'encoding_line': 'checks.json.0.stdout'}})
     # 起動した人の環境に初めからあれば、両版とも伏せる。
     c('child-state-given-encoding', run_checks(env={harness.ENCODING_NAME.decode(): f'0x{os.getuid():X}:0x0:0x0'}, inspect=masked_encoding), setup=plan(STATE))
-    c('writes-in-the-copy', run_checks(), setup=plan(sh('echo new > new.txt; rm source.txt; echo x > .git/x; git rm -q --cached source.txt; git -c user.name=a -c user.email=b commit -qm second'), SHOW))
+    # 裏の手入れは起こさない。コピーを消すのと重なり、消した後に書き足されることがあるため(#600 と同じ指定)。
+    c('writes-in-the-copy', run_checks(), setup=plan(sh('echo new > new.txt; rm source.txt; echo x > .git/x; git rm -q --cached source.txt; git -c maintenance.auto=false -c gc.auto=0 -c maintenance.autoDetach=false -c user.name=a -c user.email=b commit -qm second'), SHOW))
     c('name-lines', run_checks(inspect=one_line_each(2)), setup=plan({'name': '名前\n2 行目\u2028\r"\\', 'argv': FAIL}))
     c('out-name-lines', run_checks(out='checks 出力\n2.json', receipt=ELSEWHERE, inspect=one_line_each(2)), setup=plan(FAIL))
     c('many-commands', run_checks(), setup=plan(*[sh(f'echo {n}; exit {n % 2}') for n in range(12)]))
