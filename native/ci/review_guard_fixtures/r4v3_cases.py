@@ -1009,9 +1009,11 @@ def group_g_remove():
     r('no-permission-folder', run_checks(left=BOTH), sh('mkdir a; echo x > a/f; chmod 000 a'))
     r('read-only-empty-folder', run_checks(), sh('mkdir b; chmod 500 b'))
     r('no-permission-empty-folder', run_checks(left=BOTH), sh('mkdir a; chmod 000 a'))
-    r('read-only-copy', run_checks(left=BOTH), sh('chmod 500 .'))
+    # `closed` の件は、書けないフォルダに物が 2 つ以上ある。どれに最初に当たるかは、フォルダの並び順で決まる。
+    closed = lambda *folder: {'first': True, 'look': lambda w: sorted(os.listdir(temporary(w, *folder)))}
+    r('read-only-copy', run_checks(left=BOTH, **closed('clean')), sh('chmod 500 .'))
     r('after-a-broken-command', run_checks(left=BOTH), sh('mkdir a; echo x > a/f; chmod 500 a'), {'name': 'x', 'argv': []})
-    r('diagnostics-read-only', run_checks(left=('checks',)), lambda w: sh(f'chmod 500 {shlex.quote(temporary(w, "checks", "0"))}'))
+    r('diagnostics-read-only', run_checks(left=('checks',), **closed('checks', '0')), lambda w: sh(f'chmod 500 {shlex.quote(temporary(w, "checks", "0"))}'))
     r('copy-is-gone', run_checks(left=('checks',)), lambda w: sh(f'rm -rf {shlex.quote(temporary(w, "clean"))}'))
     r('diagnostics-are-gone', run_checks(left=('clean',)), lambda w: sh(f'cd /; mv {shlex.quote(temporary(w, "checks"))} {shlex.quote(str(w.slot.aux / "away"))}; exit 0'), linux_only=LINUX_ONLY['record'])
     r('copy-becomes-a-file', run_checks(left=BOTH), lambda w: sh(f'cd /; rm -rf {shlex.quote(temporary(w, "clean"))}; echo x > {shlex.quote(temporary(w, "clean"))}'))
