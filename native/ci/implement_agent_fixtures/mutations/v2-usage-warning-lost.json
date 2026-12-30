@@ -1,0 +1,8 @@
+{
+ "name": "v2-usage-warning-lost",
+ "group": "bash の起動",
+ "about": "消えた cwd の使い方の誤りで、job-working-directory の警告を書かない(#613)",
+ "file": "native/crates/cli/src/commands/implement_agent/args.rs",
+ "old": "    shell.job_working_directory();\n    let status = write_usage(shell);\n",
+ "new": "    let status = write_usage(shell);\n"
+}

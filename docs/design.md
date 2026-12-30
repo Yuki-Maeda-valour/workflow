@@ -2220,7 +2220,7 @@ reap: 終わりを確かめる → TERM → 最大 5 秒 → KILL → 最初の�
 
 #### R4D-5 へ残した範囲
 
-- 入口(`diagnostic-git.py:166-217`)・7 つの観測・`Matcher` の `excluded` と `scope`・`selected`・`run` で操作を解決し直して照らす所は、#487 で移す。
+- 入口(`diagnostic-git.py:166-217`)・7 つの観測・`Matcher` の `excluded` と `scope`・`selected`・`run` で操作を解決し直して照らす所は、R4D-4 では移さなかった。#487 で移した([R4D-5 の節](#診断の観測と入口r4d-5))。
 
 #### 比較
 
