@@ -5615,6 +5615,7 @@ CIの形:
 - `git`・GNUの`grep`・`bash`・Cコンパイラ`cc`。`cc`は、`git`と`grep`の起動を記録する小さいプログラム(`probe.c`)を組むのに使う。
 - 道具を探す場所は、Linuxでは`/usr/bin:/bin`に固定し、Macでは比較器の`PATH`を使う。Macでは、GNUの`grep`と`bash`を先に置いた`PATH`で流す。
 - `requirements-dev.txt`の依存・`strace`・利用者の名前空間は要らない。
+- 一時フォルダは、tmpfs(メモリ上の置き場。`/dev/shm`など)に置かない。R4VとR4Mの比較に当てる。tmpfsでは、中身の無い大きなファイルの使用ブロック数が、読むだけで変わるためである(どのプログラムが読んだかは未確認)。
 
 ```bash
 export CARGO_TARGET_DIR="$(mktemp -d)"
