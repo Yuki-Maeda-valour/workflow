@@ -471,13 +471,13 @@ class WriteAndSignalTest(unittest.TestCase):
         process.wait()
         self.assertFalse(wait_writing(process.pid, timeout=0.2))
 
-    @unittest.skipUnless(LINUX, '/proc は Linux だけ')
     def test_the_mark_for_going_away_follows_the_state_in_ps(self):
         ps_ending = need(self, 'ps_ending')
         for word, want in (('Z', True), ('?E', True), ('UE', True), ('UEs+', True), ('S', False), ('Ss+', False), ('R+', False), ('U', False)):
             self.assertEqual(ps_ending([word, '0:00.01']), want, word)
         self.assertFalse(ps_ending([]))
 
+    @unittest.skipUnless(LINUX, '/proc は Linux だけ')
     def test_a_signal_is_taken_ignored_blocked_or_still_pending(self):
         wait_taken = need(self, 'wait_taken')
         for name, code in (('既定', ''), ('受ける', 'signal.signal(15, lambda *a: None); '), ('無視', 'signal.signal(15, signal.SIG_IGN); '),
