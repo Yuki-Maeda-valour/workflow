@@ -890,7 +890,7 @@ for s in plugins/dev-workflow/skills/*/scripts; do [ -d "$s" ] && grep -rhoE "$V
 
 | 値 | 1b の入口で選ぶ動作 |
 |---|---|
-| 未設定 | `resolve-task-dir` は同梱の旧 Python。それ以外の未登録コマンドは終了 2 |
+| 未設定 | `resolve-task-dir` は同梱の旧 Python、`diff-snapshot` と `implement-guard` は同梱の旧版の `.sh`([D3](#diff-snapshotとimplement-guardの配布d3))。それ以外の未登録コマンドは終了 2 |
 | `legacy` | 未設定と同じ |
 | `rust` | Rust 版 |
 | 空文字・ほかの値 | 設定の誤りとして終了 2 |
@@ -1086,9 +1086,9 @@ z: [a: {b: c, d: e}]
 - 効く範囲: 同じ部品を使うS2L・S3D・製品の`loop-state`のソースにも効く。
 - 今のソースには、旧版との差は残っていない(下の「確かめた範囲」の入力で0件)。
 
-配布済みの`loop-state`に残る差:
+v4.56.0とv4.56.1で配った`loop-state`にあった差(D3で作り直した実行ファイルで直る):
 
-- 配布済みの実行ファイルは作り直していない。次の配布のPR(D3)で直る。記録は [Issue #574](https://github.com/Yuki-Maeda-valour/workflow/issues/574) にある。
+- 記録は [Issue #574](https://github.com/Yuki-Maeda-valour/workflow/issues/574) にある。
 - `DEV_WORKFLOW_ENGINE=rust`のときだけ起きる。未設定と`legacy`は旧Pythonを使うので起きない。
 - 普通の書き方では起きない。`.claude/project-profile.yml`に、上の2つの形のどちらかがあるときだけ起きる。例えば`secret_paths: [private/*]`は、旧版と同じ結果になる。
 - 差は次の3種類である。1つ目の形で見つかったのは「読めないで止める」と、理由の文の違いだけだった。
@@ -2514,7 +2514,7 @@ APIは [native/README.md](../native/README.md#implement-guardのgitを呼ばな�
 ### implement-guardのtake(S3I-B)
 
 [Issue #475](https://github.com/Yuki-Maeda-valour/workflow/issues/475)で、`implement-guard.sh`(以下「旧版」。sha256はS3I-Aと同じ)の `take` の本体を開発用Rustソースへ移した。`take` は、実装を任せる前のリポジトリの状態を、保護領域に記録するサブコマンドである。
-開発中で未配布である。製品CLIの登録表・help・既存の呼出元・配布物・プラグインの版は変えていない。
+この単位では、製品CLIの登録表・help・既存の呼出元・配布物・プラグインの版を変えなかった。D3(#626)で製品の`implement-guard`として登録し、配る([D3の節](#diff-snapshotとimplement-guardの配布d3))。
 `config-check` の全部と、`compare` のGitを呼ぶ前の照合は、S3I-C #476 で移した([次の節](#implement-guardのconfig-checkとcompareの照合s3i-c))。
 
 - 検査専用入口は、S3I-Aと同じ `implement_guard_contract` である。
@@ -2650,7 +2650,7 @@ APIは [native/README.md](../native/README.md#implement-guardのtakes3i-b)、比
 ### implement-guardのconfig-checkとcompareの照合(S3I-C)
 
 [Issue #476](https://github.com/Yuki-Maeda-valour/workflow/issues/476)で、`implement-guard.sh`(以下「旧版」。sha256はS3I-Aと同じ)の `config-check` の全部と、`compare` のGitを呼ぶ前の照合を開発用Rustソースへ移した。照合は、`take` の記録と今のhooks(Gitが自動で実行するスクリプト)・設定を比べることである。
-開発中で未配布である。製品CLIの登録表・help・既存の呼出元・配布物・プラグインの版は変えていない。
+この単位では、製品CLIの登録表・help・既存の呼出元・配布物・プラグインの版を変えなかった。D3(#626)で製品の`implement-guard`として登録し、配る([D3の節](#diff-snapshotとimplement-guardの配布d3))。
 `compare` の取り直し(5つの要素をもう一度記録すること)と判定は、S3I-C2 #579 で移した([次の節](#implement-guardのcompareの取り直しと判定s3i-c2))。
 
 - 検査専用入口は、S3I-Aと同じ `implement_guard_contract` である。
@@ -2704,7 +2704,7 @@ APIは [native/README.md](../native/README.md#implement-guardのconfig-checkとc
 ### implement-guardのcompareの取り直しと判定(S3I-C2)
 
 [Issue #579](https://github.com/Yuki-Maeda-valour/workflow/issues/579)で、`implement-guard.sh`(以下「旧版」。sha256はS3I-Aと同じ)の `compare` の残りを開発用Rustソースへ移した。これで、旧版の6つのサブコマンドが、検査専用入口 `implement_guard_contract` で最後まで動く。
-開発中で未配布である。製品CLIの登録表・help・既存の呼出元・配布物・プラグインの版は変えていない。
+この単位では、製品CLIの登録表・help・既存の呼出元・配布物・プラグインの版を変えなかった。D3(#626)で製品の`implement-guard`として登録し、配る([D3の節](#diff-snapshotとimplement-guardの配布d3))。
 
 - 移したのは、取り直し(5つの要素をもう一度記録すること)・記録との比較・判定である。照合([S3I-C](#implement-guardのconfig-checkとcompareの照合s3i-c))が同じだったときだけ、ここへ進む。
 - S3I-Cで使った境界の印(終了値99)は消した。Rustが99を返したら、どの比較器でも不合格にする。
@@ -2795,7 +2795,7 @@ APIは [native/README.md](../native/README.md#implement-guardのcompareの取り
 ### diff-snapshotの全モード(S3D)
 
 [Issue #472](https://github.com/Yuki-Maeda-valour/workflow/issues/472)で、`diff-snapshot.sh`の全モードを開発用Rustソースへ移した。
-製品CLIの登録表・help・既存呼出元・版・`CHANGELOG.md`は変えていない。コマンドは製品の登録表にも配る実行物にも入っていない。D2(#542)からは、R4Sの部品が`#[path]`で読み込むYAMLの再帰の上限の部品(`core/src/s3d_profile/parser_budget.rs`と、その中の`legacy_parser.rs`・`legacy_scanner.rs`)が、配る実行物の`loop-state`の中に組み込まれる。製品の`loop-state`はこの部品の入力(`snapshot`)に`None`を渡すので、この部品は動かない。
+#472では、製品CLIの登録表・help・既存呼出元・版・`CHANGELOG.md`を変えなかった。D3(#626)で製品の`diff-snapshot`として登録し、配る([D3の節](#diff-snapshotとimplement-guardの配布d3))。D2(#542)からは、R4Sの部品が`#[path]`で読み込むYAMLの再帰の上限の部品(`core/src/s3d_profile/parser_budget.rs`と、その中の`legacy_parser.rs`・`legacy_scanner.rs`)が、配る実行物の`loop-state`の中に組み込まれる。製品の`loop-state`はこの部品の入力(`snapshot`)に`None`を渡すので、この部品は動かない。
 
 - 入口は`cli/examples/diff_snapshot_contract.rs`だけである。`cli/src/commands/diff_snapshot/`が、引数・事前検査・承認値・profile・分類・11節・patch公開を受け持つ。
 - 対象は通常・`--precheck`・`--print-exclude-ere`・`--exclude-glob`・`--exclude`・`--secret-profile-ref`・`--secret-profile-union-sha256`・`--pre-untracked`系・`--max-untracked-bytes`・`-h`・`--accept`・`--patch-out`・`--patch-base`である。
@@ -3625,6 +3625,59 @@ Rustは、コピーの読み取りとSHA-256の照合を、旧版と同じ順・
 | P4・P5・P10・P13 | 製品の2つの形でS2Eの比較(CIの`d2`) |
 | P7・P9 | loop-selftestの`python3`の包みの記録(rustの起動は旧版のguard・loop-stateを起動しない)・`NativeLoaderTests`(fd 7と照合のパイプを渡さない・memfdが残らない) |
 | 混在・hook・エンジン・起動時の検査 | loop-selftestのrustの単位・`scripts/test_native_mixed_state.py`(旧 guard のテストの`scripts/test_environment_guard.py`とは分けた。あちらの全メソッドはS2Eの比較器の対応表が数えるため)・`scripts/test_native_launch.py`(`launch.sh`と`loop.sh`の判定が同じ) |
+
+### diff-snapshotとimplement-guardの配布(D3)
+
+[#626](https://github.com/Yuki-Maeda-valour/workflow/issues/626)(D3。段階3)で、S3D(`diff-snapshot`の全モード)とS3I(`implement-guard`の6サブコマンド)を製品の実行ファイル`dev-workflow`に登録し、do-taskとship-taskの手順から共通入口`launch.sh`で起動する。
+- `DEV_WORKFLOW_ENGINE=rust`のときだけRustを使う。未設定と`legacy`は、同梱の旧版(`implement-guard.sh`・`diff-snapshot.sh`)を起動する。旧版の2本は1バイトも変えない(SHA256は`scripts/test_native_distribution.py`が固定する)。
+- 段階4の旧Pythonの5本(`review-guard.py`・`integrate-guard.py`・`implementer-choice.py`・`adopt-candidate.py`・`implementation-git.py`)が中で起動する`diff-snapshot.sh`は、`rust`でも旧版である。
+- 出典は#626の本文(設計)である。起動の形・入口が無い配置の扱い・設定しない人に変わる6つは、[runtime-requirements.md](../plugins/dev-workflow/skills/do-task/references/runtime-requirements.md#diff-スナップショットと実装の前後の保護の起動)を正本とする。検査は[docs/testing.md](testing.md#d3の検査)にある。
+
+```mermaid
+flowchart LR
+  skill["do-task と ship-task の手順"] -->|"bash launch.sh コマンド名"| entry["共通入口 launch.sh"]
+  entry -->|"未設定・legacy"| old["旧版の .sh(変えない)"]
+  entry -->|"rust: 閉じた標準出力と標準エラー・OS・CPU・SHA256 を検査"| new["製品の実行ファイル"]
+  py["旧 Python の 5 本(段階4)"] -->|"直接起動"| old
+```
+
+#### 決めたこと(D3)
+
+| 番号 | 決めたこと | 理由 |
+|---|---|---|
+| K1 | 手順の起動は`bash "<プラグインルート>/bin/dev-workflow/launch.sh" <名前> …` | 引数・環境変数・プロセス番号・許可の判定が、旧版の直接の起動と同じになる。`sh`の形は、名前に`.`を含む環境変数とexportした関数を落とすことがあり、`bash`だけを許した無人ループで拒否される |
+| K2 | 旧版のパスは、物理パスにそろえて渡す | 使い方の表示とエラーの文の中のパスが、直接の起動と同じになる |
+| K3 | 旧版の枝は、旧版のファイルが読めるかだけを確かめる | bashの版などの要件とエラーの文を変えない |
+| K4 | `rust`の2コマンドだけ、標準出力か標準エラーが閉じていれば、入口が`ERROR [stdio]`と終了1で止める | 旧版が0以外で終わる入力を、Rustが0にしない。確かめは3番への複製で行う(bashは、同じ番号への複製を確かめずに成功にするため) |
+| K5 | 受け継いだ`SIGPIPE`の扱いは、製品の入口が控えた値を2つの部品へ渡す | `main`より前の処理を増やさない |
+| K6 | 段階4の旧Pythonが中から起動する所は変えない。`restore-taskmd`は単独のコマンドとして登録しない | 段階4の範囲 |
+| K7 | 実行ファイルは`opt-level = "s"`(大きさ優先)で作る。照合1回で読む最大は48 MiB以下、Mac共通は8 MiB以下にする | 設定しない人の無人ループの余裕を残す。時間は、今までの設定(3)と比べて1割を超えて遅くならないことを確かめた |
+| K11 | 入口が無い配置では、未設定と`legacy`のときだけ旧版を直接起動する。`rust`・空文字・ほかの値は止める | 今動いている配置を止めず、`rust`を選んだ人を黙って旧版で動かさない |
+| K13 | `launch.sh`の変数と関数の名前を、`dwl_`で始まる名前に変える | 利用者がexportした同じ名前を書き換えない |
+| K14 | `restore_taskmd_supervised`は、第1引数のファイル名が`launch.sh`なら`implement-guard restore-taskmd`を、ほかなら今までどおり`restore-taskmd`を足す | 入口の無い配置と、旧版を直接調べる自己テストが、今のまま動く |
+
+#### 新しく認めた差(D3)
+
+- K4の1つだけである。標準出力か標準エラーを閉じて起動すると、旧版が0で終わる場面(標準エラーを閉じた`compare`など)でも、`rust`は終了1で止まる。記録は作らない。
+- 移した2つの道具の差は、それぞれの移植で認めた差([S3I-A〜S3I-C2](#認めた差と比較の前提の外s3i-b)・[S3D](#s3dに限る承認済みの差))のままである。
+- 実行ファイルを、入口を通さずに直接起動する形は、使い方として案内しない。この形では、閉じた標準入出力の差(2026-11-12 08:55の決定)が残る。
+
+#### 子の終了を待つ間隔(diff-snapshot)
+
+- 登録の後の時間の測定で、未追跡のファイル1件ごとに約50ミリ秒かかり、旧版より約3.6倍遅いことが分かった。
+- 子の出力がすべて閉じた後に、終了を拾えるまで25ミリ秒まるごと眠っていたためである。0.1ミリ秒から始めて25ミリ秒まで倍にする形に直した(`native/crates/platform/src/diff_snapshot/process.rs`)。
+- 結果・期限・子の回収の経路は変えていない。
+
+#### 同じ配布で直す物
+
+- [#574](https://github.com/Yuki-Maeda-valour/workflow/issues/574): 配布済みの`loop-state`のYAMLの読み取りの差3種類。ソースの直しは#548で済んでいて、実行ファイルを作り直して配る。
+- [#609](https://github.com/Yuki-Maeda-valour/workflow/issues/609): `tool-versions.sh`が、起動できない道具を「足りる」と出すことがある件。終了値126・127の出力から版を読まない。実行の権限が無いファイルも「足りる」としない。
+
+#### 戻し方
+
+1. 利用者: `DEV_WORKFLOW_ENGINE`を外すか`legacy`にする。記録の形は同じなので、途中の作業も旧版で続けられる。
+2. 入口か手順の不具合: 手順の起動の形と`launch.sh`の枝だけを戻し、次のパッチ版で配る。
+3. 実行ファイルの不具合: 直したソースから作り直し、5ファイルを1組で取り替える。PRの全体は戻さない(#574の不具合が戻るため)。
 
 ### implement-agentの引数の検査の区間(R4X-1)
 
@@ -6475,7 +6528,7 @@ flowchart TD
 | `%` を含むタグ | +5 → +7 | `fetch_more_tokens` → `fetch_tag`(1)→ `scan_tag`(2)→ `scan_tag_uri`(3)→ `scan_uri_escapes`(4)→ `get_mark`(5)→ 型の呼び出し(6)→ `Mark.__init__`(7) |
 | 後で key になりうる項目が残っているとき | +1 → +2 | `need_more_tokens` → `stale_possible_simple_keys`(1)→ 行番号の比較(2)。項目が無ければ比較をしないので +1 のまま |
 
-- 動きが変わる物: R4M-1の入口と、**S3D(`diff-snapshot.sh`の移植。未配布)**。
+- 動きが変わる物: R4M-1の入口と、**S3D(`diff-snapshot.sh`の移植。#605の時点では未配布)**。
 - 動きが変わらない物: 配布済みの`loop-state`。52の形・640点で、直す前と後の出力と終了値が同じだった。
 - 再発を見つける物: `core`の単体テスト5本(原因ごとに1本)と、比較の群K(42の形・6つの入口・506件)。
 - 違いの数: 境目の広い測定1,888件で、直す前は148件、直した後は0件。乱数で混ぜた3,377件でも0件だった。

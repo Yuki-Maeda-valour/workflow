@@ -1885,7 +1885,7 @@ python3 -B -m unittest discover -s scripts -p 'test_native_r4g.py'
 
 ### S3I-Aの比較
 
-#474の `implement-guard.sh` のGitを呼ばない部分は、製品CLIへ未登録・未配布の開発用実装である。
+#474の `implement-guard.sh` のGitを呼ばない部分は、#474の時点では製品CLIへ未登録・未配布の開発用実装だった。D3(#626)で製品に登録して配る(下の「D3の検査」)。
 [契約と当てた決定](design.md#implement-guardのgitを呼ばない3コマンドと記録の読み取りs3i-a)、[部品と入口](../native/README.md#implement-guardのgitを呼ばない3コマンドs3i-a)を参照する。
 
 - 比較はPython3.10系・root以外の通常利用者で行い、Cコンパイラ(`cc`)を要る。どれかが欠ければ、比較器は省略せずに失敗する。
@@ -2003,7 +2003,7 @@ CIの接続は [CI入口の説明](../native/ci/README.md#s3i-aの必須比較�
 
 ### S3I-Bの比較
 
-#475の `implement-guard.sh` の `take` は、製品CLIへ未登録・未配布の開発用実装である。
+#475の `implement-guard.sh` の `take` は、#475の時点では製品CLIへ未登録・未配布の開発用実装だった。D3(#626)で製品に登録して配る(下の「D3の検査」)。
 [契約と認めた差](design.md#implement-guardのtakes3i-b)、[部品と入口](../native/README.md#implement-guardのtakes3i-b)を参照する。
 
 - 比較は、Python3.10系・root以外の通常利用者・Cコンパイラ(`cc`)で行う。
@@ -2149,7 +2149,7 @@ CIの接続は [CI入口の説明](../native/ci/README.md#s3i-bの必須比較�
 
 ### S3I-Cの比較
 
-#476の `implement-guard.sh` の `config-check` と `compare` の照合、#579(S3I-C2)の `compare` の取り直しと判定は、製品CLIへ未登録・未配布の開発用実装である。同じ比較器で、最後まで比べる。
+#476の `implement-guard.sh` の `config-check` と `compare` の照合、#579(S3I-C2)の `compare` の取り直しと判定は、その時点では製品CLIへ未登録・未配布の開発用実装だった。D3(#626)で製品に登録して配る(下の「D3の検査」)。同じ比較器で、最後まで比べる。
 契約と認めた差は、[設計のS3I-C節](design.md#implement-guardのconfig-checkとcompareの照合s3i-c)と [S3I-C2節](design.md#implement-guardのcompareの取り直しと判定s3i-c2)にある。部品と入口は [native/README.md](../native/README.md#implement-guardのcompareの取り直しと判定s3i-c2)を参照する。
 
 - 必要な環境は、[S3I-Bの比較](#s3i-bの比較)と同じである。
@@ -2303,7 +2303,7 @@ CIの接続は [CI入口の説明](../native/ci/README.md#s3i-cの必須比較�
 
 ### S3Dの比較
 
-#472の`diff-snapshot.sh`の開発用実装は、製品CLIへ未登録・未配布である。D2(#542)からは、R4Sの部品が`#[path]`で読み込むYAMLの再帰の上限の部品(`core/src/s3d_profile/parser_budget.rs`と、その中の`legacy_parser.rs`・`legacy_scanner.rs`)が、配る実行物の`loop-state`の中に組み込まれる。製品の`loop-state`はこの部品の入力(`snapshot`)に`None`を渡すので、この部品は動かない。
+#472の`diff-snapshot.sh`の実装は、#472の時点では製品CLIへ未登録・未配布だった。D3(#626)で製品に登録して配る(下の「D3の検査」)。D2(#542)からは、R4Sの部品が`#[path]`で読み込むYAMLの再帰の上限の部品(`core/src/s3d_profile/parser_budget.rs`と、その中の`legacy_parser.rs`・`legacy_scanner.rs`)が、配る実行物の`loop-state`の中に組み込まれる。製品の`loop-state`はこの部品の入力(`snapshot`)に`None`を渡すので、この部品は動かない。
 [契約と承認済みの差](design.md#diff-snapshotの全モードs3d)、[専用部品と入口](../native/README.md#diff-snapshotの全モードs3d)を参照する。
 比較は旧`diff-snapshot.sh`・旧`secret-profiles.py`と、今回のソースから作った検査用実行物`diff_snapshot_contract`を同じ物理入力で動かして行う。
 
