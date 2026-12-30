@@ -17,7 +17,7 @@ R4J(#498)のIssue本文の取得・更新・作成の部品は、開発用ソー
 R4K(#588)の実装の担当の選択の保存の部品も、開発用ソースだけにあります。製品の登録表にも配る実行物にも入っていません。
 R4N(#546)の確認済みSHAの公開の部品も、開発用ソースだけにあります。製品の登録表にも配る実行物にも入っていません。
 R4V-1(#590)のreview-guardの土台と`start`・`take`・`seal`の部品と、R4V-2(#591)の`verify`・`attest`・`finalize`・`pr-evidence`の部品も、開発用ソースだけにあります。製品の登録表にも配る実行物にも入っていません。
-R4M-1(#605)のintegrate-guardの土台と`check`・`exclude`・`worktree`の部品と、機密指定の部品`secret_profiles`も、開発用ソースだけにあります。製品の登録表にも配る実行物にも入っていません。
+R4M-1(#605)のintegrate-guardの土台と`check`・`exclude`・`worktree`の部品と、機密指定の部品`secret_profiles`と、R4M-2(#606)の`merge`・`stage-resolved`・`commit`の部品も、開発用ソースだけにあります。製品の登録表にも配る実行物にも入っていません。
 現在の配布状況は [README.md](../README.md) を参照してください。
 内部の版は `0.1.0` です。配布プラグインの版とは別に管理します。
 `probe --json` は実行環境とビルド情報を JSON で返します。
