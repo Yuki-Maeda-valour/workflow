@@ -7011,8 +7011,8 @@ python3 -B scripts/check_loop_state_mutations.py
 | 操作(上限) | Mac Intel | Mac Apple |
 |---|---|---|
 | `build-only`(20 分) | 412 秒(上限の 34%) | 179 秒(上限の 15%) |
-| `quality`(65 分) | 1,769 秒(上限の 45%) | 未測定 |
-| `build-probe`(90 分) | 2,526 秒(上限の 47%) | 未測定 |
+| `quality`(65 分) | 1,769 秒(上限の 45%) | 下の PR #612 の実測を見る |
+| `build-probe`(90 分) | 2,526 秒(上限の 47%) | 下の PR #612 の実測を見る |
 
 - `build-only` は、別の run 52494104951 では Intel 639 秒(上限の 53%)・Apple 281 秒(上限の 23%)だった。
 
@@ -7025,7 +7025,7 @@ python3 -B scripts/check_loop_state_mutations.py
 
 - `mac-intel-tools-1` は、`r4c` の 42 件のうち E19c の 1 件がエラーになった。準備の書き込みの `BrokenPipeError` である(Mac で時々起きる揺れ。#538)。
   - 旧版・Rust・基準の照合の不一致は 0 件だった。
-  - この形では、`r4c` の Intel の合格をまだ取れていない。#603 を入れる束の PR の CI で確かめる。
+  - #538 を直した後の PR #612 の CI(run 52677720730)では、`mac-intel-tools-1` が合格した。
 - 1 つの検査が落ちた時の動きは、run 52479402966 で実際に起きたこの不合格で、次の 3 つを確かめた。
   - 後の `r4d3b`・`r4c-universal` は、最後まで流れて合格した。
   - ジョブは不合格になった。
@@ -7033,9 +7033,27 @@ python3 -B scripts/check_loop_state_mutations.py
 - わざと 1 つの検査を落とす形は、未実施である(run 52494104951。`combine` の機械の割り当てが失敗し、手順は 0 件だった)。
 - Apple のまとめたジョブで検査が落ちた時の動きは、まだ見ていない(Intel と同じ表から作る形である)。
 - `mac-tools` は 1,916 秒だった。
-- ほかのまとめたジョブ(`mac-intel-1`〜`9`・`mac-apple-1`〜`6`)の所要は、未測定である。
-- 直した後の全体の所要・Mac のジョブの件数と合計も、未測定である。
-- 未測定の値は、#603 を入れる束の PR の CI で測る。
+
+PR #612 の CI の実測(run 52677720730・2026-12-30。ジョブ全体の所要。どれも合格した回の値):
+
+| ジョブ | 所要 | ジョブ | 所要 |
+|---|---|---|---|
+| `mac-intel-1` | 38.9 分 | `mac-apple-1` | 46.9 分 |
+| `mac-intel-2` | 39.0 分 | `mac-apple-2` | 40.1 分 |
+| `mac-intel-3` | 34.8 分 | `mac-apple-3` | 57.8 分 |
+| `mac-intel-4` | 36.9 分 | `mac-apple-4` | 38.4 分 |
+| `mac-intel-5` | 36.4 分 | `mac-apple-5` | 19.4 分 |
+| `mac-intel-6` | 41.5 分 | `mac-apple-tools-1` | 18.7 分 |
+| `mac-intel-7` | 34.9 分 | `quality`(Apple) | 14.8 分 |
+| `mac-intel-8` | 46.6 分 | `quality`(Intel) | 27.2 分 |
+| `mac-intel-tools-1` | 35.0 分 | `build-probe`(Apple) | 30.2 分 |
+| `mac-tools` | 24.7 分 | `build-probe`(Intel) | 51.7 分 |
+
+- Mac のジョブは 34 件(Intel 19・Apple 15)で、合計は約 1,078 分だった。割り当てを待った時間は入れていない。
+- 目安の 40 分を大きく超えたのは、`mac-apple-3`・`mac-apple-1`・`mac-intel-8` である。
+- 割り当ての失敗と、不合格 1 件(#617)の流し直しで、4 回に分けて流した。始めから最後の成功までは約 6 時間 3 分だった。
+- 流し直しのない全体の所要は、未測定である。
+- 後から足した `mac-intel-9`・`mac-apple-6`(#568)と、後から中身が変わったジョブの所要は、未測定である。それぞれを入れる束の PR の CI で測る。
 
 ## 全回帰テストのコマンド(run-all.py)
 
