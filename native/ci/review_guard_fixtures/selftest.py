@@ -1,0 +1,629 @@
+"""R4V の比較器自身の検査。`check_review_guard.py` が、比較の前に必ず流す。
+
+わざと変えた結果・件数 0・未起動・時間切れ・件数の違い・差し込みの空振り・期待と違う旧版の結果を、合格にしないことを確かめる。
+"""
+import collections
+import contextlib
+import copy
+import dataclasses
+import io
+import json
+import os
+from pathlib import Path
+import tempfile
+import time
+import unittest
+from unittest import mock
+
+import harness
+import inject_actions
+import r4v1_cases
+import receipts
+import repos
+from harness import Case, Mismatch, Result, Step, act, point
+
+subject = None
+HEADER = b'Traceback (most recent call last):\n'
+MIDDLE = b'  File "/x/review-guard.py", line 1, in main\n    y\n  File "/x/review-guard.py", line 2, in target\n    z\n'
+
+
+def result(**changes):
+    value = Result(2, b'', b'ERROR: a\n', {b'.': ('dir', 0o755, None), b'f': ('file', 0o644, b'x')}, [{'tool': b'git', 'arg': [b'git'], 'env': []}], [], None)
+    return dataclasses.replace(value, **changes)
+
+
+class CompareTest(unittest.TestCase):
+    def refuse(self, step, old, new, before=None):
+        with self.assertRaises(Mismatch):
+            harness.compare(step, old, new, before or old.tree)
+
+    def test_same_passes_and_each_change_is_refused(self):
+        step = Step([])
+        harness.compare(step, result(), result(), {})
+        for changes in (dict(code=1), dict(out=b'x'), dict(err=b'ERROR: b\n'), dict(tree={b'.': ('dir', 0o755, None)}), dict(tree={b'.': ('dir', 0o755, None), b'f': ('file', 0o600, b'x')}),
+                        dict(tree={b'.': ('dir', 0o755, None), b'f': ('file', 0o644, b'y')}), dict(calls=[]), dict(calls=[{'tool': b'git', 'arg': [b'git', b'x'], 'env': []}]),
+                        dict(calls=[{'tool': b'git', 'arg': [b'git'], 'env': [b'A=1']}]), dict(log=[{'id': 'a'}]), dict(leftover=b'x')):
+            self.refuse(step, result(), result(**changes))
+
+    def test_signal_needs_both_to_die_by_sigint(self):
+        step = Step([], check='signal', traceback='target')
+        good = dict(code=-2, err=HEADER + MIDDLE + b'KeyboardInterrupt\n')
+        rust = dict(code=-2, err=HEADER + b'KeyboardInterrupt\n')
+        harness.compare(step, result(**good), result(**rust), {})
+        self.refuse(step, result(**good), result(code=2))
+        self.refuse(step, result(**dict(good, code=1)), result(**dict(rust, code=1)))
+        self.refuse(step, result(**good), result(**dict(rust, err=b'note\n' + rust['err'])))
+
+    def test_traceback_rules(self):
+        step = Step([], traceback='target')
+        chained = b'\nDuring handling of the above exception, another exception occurred:\n\n'
+        old = HEADER + MIDDLE + b'OSError: a\n' + chained + HEADER + MIDDLE + b'RuntimeError: loop\n'
+        new = HEADER + b'OSError: a\n' + chained + HEADER + b'RuntimeError: loop\n'
+        harness.compare(step, result(code=1, err=old), result(code=1, err=new), {})
+        # 最後の行だけ・区切りだけを変えた物と、一覧の外の件。
+        self.refuse(step, result(code=1, err=old), result(code=1, err=new.replace(b'loop', b'other')))
+        self.refuse(step, result(code=1, err=old), result(code=1, err=new.replace(b'During handling of the above exception, another exception occurred:',
+                                                                                 b'The above exception was the direct cause of the following exception:')))
+        self.refuse(Step([]), result(code=1, err=old), result(code=1, err=new))
+        # 狙いの関数が無い・Rust に余分な行がある・Rust だけ、旧版だけの呼出履歴。
+        self.refuse(Step([], traceback='elsewhere'), result(code=1, err=old), result(code=1, err=new))
+        self.refuse(step, result(code=1, err=old), result(code=1, err=old))
+        self.refuse(step, result(), result())
+        self.refuse(Step([]), result(), result(err=new))
+
+    def test_exception_ignored_is_compared_in_full(self):
+        text = b"Exception ignored in: <_io.TextIOWrapper name='<stdout>' mode='w' encoding='utf-8'>\nBrokenPipeError: [Errno 32] Broken pipe\n"
+        harness.compare(Step([]), result(err=text), result(err=text), {})
+        self.refuse(Step([]), result(err=text), result(err=text.replace(b'stdout', b'stderr')))
+
+    def test_stops_refuses_output_files_and_success(self):
+        step, tree = Step([], check='stops'), result().tree
+        harness.compare(step, result(), result(err=b'other text\n'), tree)
+        for changes in (dict(code=0), dict(code=-9), dict(code=1), dict(calls=[]), dict(out=b'x'), dict(tree={**tree, b'new': ('file', 0o600, b'')})):
+            self.refuse(step, result(), result(**changes), tree)
+            self.refuse(step, result(**changes), result(), tree)
+
+    def test_fixed_rust_expectation(self):
+        rust = {'exit': 99, 'out': b'', 'err': rb'ERROR \[x\]\n', 'made': []}
+        step, tree = Step([], check='differ', rust=rust), result().tree
+        harness.compare(step, result(), result(code=99, err=b'ERROR [x]\n'), tree)
+        for changes in (dict(code=2), dict(out=b'a'), dict(err=b'ERROR [x]\nmore\n'), dict(tree={**tree, b'new': ('file', 0o600, b'')}), dict(tree={b'.': tree[b'.']})):
+            self.refuse(step, result(), result(**dict(dict(code=99, err=b'ERROR [x]\n'), **changes)), tree)
+        with self.assertRaises(ValueError):
+            harness.check_fixed({'exit': 0}, result(), {})
+
+    def test_texts_compares_all_but_the_message(self):
+        step, tree = Step([], check='texts', rust={'err': rb'ERROR: fixed\n'}), result().tree
+        good = dict(err=b'ERROR: fixed\n')
+        harness.compare(step, result(), result(**good), tree)
+        for changes in (dict(code=1), dict(out=b'x'), dict(err=b'ERROR: a\n'), dict(err=b'fixed\n'), dict(tree={b'.': tree[b'.']}), dict(calls=[])):
+            self.refuse(step, result(), result(**dict(good, **changes)))
+        self.refuse(step, result(err=b'a\n'), result(**good))
+        self.refuse(step, result(code=0), result(code=0, **good))
+
+    def test_awaiting_asks_to_remove_the_mark(self):
+        step, tree = Step([], check='awaiting', rust={'exit': 2, 'out': b'', 'err': b'ERROR: x\n', 'made': []}), result().tree
+        old = result(code=0, out=b'STATE\n', err=b'', tree={**tree, b'new': ('file', 0o600, b'')})
+        harness.compare(step, old, result(err=b'ERROR: x\n'), tree)
+        with self.assertRaisesRegex(Mismatch, '印を外し'):
+            harness.compare(step, old, old, tree)
+        for changes in (dict(code=1), dict(out=b'x'), dict(err=b'ERROR: y\n'), dict(tree=old.tree)):
+            self.refuse(step, old, result(**dict(dict(err=b'ERROR: x\n'), **changes)), tree)
+        self.refuse(step, result(code=2, out=b'STATE\n', tree=old.tree), result(err=b'ERROR: x\n'), tree)
+        self.refuse(step, result(code=0, out=b'STATE\n'), result(err=b'ERROR: x\n'), tree)
+
+    def test_awaiting_list_is_exact(self):
+        for machine, number in (('linux', 2), ('mac', 0)):
+            units = subject.load_units(machine)
+            self.assertEqual(subject.check_awaiting(units, machine), number)
+            with self.assertRaises(AssertionError):
+                subject.check_awaiting(units + [('r4v1', Case('new', 'B', [Step([], check='awaiting')]))], machine)
+
+    def test_expectation_of_the_legacy_result(self):
+        wanted = {'exit': 2, 'out': [], 'err': 'a', 'type': 'GuardError', 'line': 5, 'fields': [], 'made': []}
+        harness.check_expectation(dict(wanted), wanted, 0)
+        for key, value in (('exit', 0), ('type', None), ('line', 6), ('fields', ['index'])):
+            with self.assertRaises(Mismatch):
+                harness.check_expectation(dict(wanted, **{key: value}), wanted, 0)
+        with self.assertRaises(Mismatch):
+            harness.check_expectation(wanted, None, 0)
+
+    def test_temporary_name_is_masked_only_in_the_exact_shape(self):
+        good = b'state/.review-guard-' + b'0a' * 12
+        self.assertEqual(list(harness.mask_names({good: 1})), [b'state/.review-guard-<hex24>'])
+        for bad in (good[:-1], good + b'0', good.upper()):
+            self.assertEqual(list(harness.mask_names({bad: 1})), [bad])
+
+    def test_race_kinds(self):
+        """時点を決めない SIGINT: 認めた種類だけを通し、壊れた記録・残った一時ファイル・ほかの終わり方を拒む。"""
+        kind = harness.race_kind
+        root, folder, full, empty = ('dir', 0o755, None), ('dir', 0o700, None), ('file', 0o600, b'{}\n'), ('file', 0o600, b'')
+        before = {b'.': root}
+        spoken = HEADER + b'KeyboardInterrupt\n'
+        normal = result(code=0, out=b'A=1\nB=2\n', err=b'', tree={b'.': root, b'start': folder, b'start/start.json': full})
+        cut = dataclasses.replace(normal, code=-2, out=b'', err=spoken, tree=before)
+        self.assertEqual(kind('new', normal, before, normal), harness.FINISHED)
+        for changes in ({}, {'err': b''}, {'tree': {b'.': root, b'start': folder}}, {'tree': {b'.': root, b'start': folder, b'start/start.json': empty}},
+                        {'tree': normal.tree, 'out': b'A=1\n'}, {'tree': normal.tree, 'out': normal.out, 'err': b''}):
+            self.assertEqual(kind('new', dataclasses.replace(cut, **changes), before, normal), harness.SIGNALED, changes)
+        temporary = {b'.': root, b'start': folder, b'start/.review-guard-<hex24>': empty}
+        self.assertEqual(kind('old', dataclasses.replace(cut, tree=temporary), before, normal), harness.LEFT)
+        dropped = dataclasses.replace(normal, err=b'Exception ignored in: <x>\nKeyboardInterrupt: \n')
+        self.assertEqual(kind('old', dropped, before, normal), harness.DROPPED)
+        starting = dataclasses.replace(cut, code=1, err=b'KeyboardInterrupt\n')
+        self.assertEqual(kind('old', starting, before, normal), harness.STARTING)
+        text = 'ERROR: state manifestを安全に読めない: [Errno 9] Bad file descriptor\n'.encode()
+        twice = dataclasses.replace(cut, code=2, err=text)
+        for tree in (before, temporary, normal.tree, {b'.': root, b'start': folder, b'start/start.json': empty}):
+            self.assertEqual(kind('old', dataclasses.replace(twice, tree=tree), before, normal), harness.TWICE)
+        for side, wrong in (('new', dataclasses.replace(cut, tree=temporary)), ('new', dropped), ('new', starting), ('new', twice),
+                            ('old', dataclasses.replace(twice, err=text.replace(b'[Errno 9] Bad file descriptor', b'[Errno 5] Input/output error'))),
+                            ('old', dataclasses.replace(twice, err=text[7:])), ('old', dataclasses.replace(twice, err=text[:-1] + b' x\n')),
+                            ('old', dataclasses.replace(twice, err=text + text)), ('old', dataclasses.replace(twice, err=b'x\n' + text)), ('old', dataclasses.replace(twice, err=text[:-1])),
+                            ('old', dataclasses.replace(twice, out=b'A=1\n')), ('old', dataclasses.replace(twice, code=1)),
+                            ('old', dataclasses.replace(twice, tree={b'.': root, b'start': folder, b'start/start.json': ('file', 0o600, b'{')})),
+                            ('old', dataclasses.replace(starting, err=b'  File "/x/review-guard.py", line 1\nKeyboardInterrupt\n')),
+                            ('new', dataclasses.replace(cut, tree={b'.': root, b'start': folder, b'start/start.json': ('file', 0o600, b'{')})),
+                            ('new', dataclasses.replace(cut, tree={b'.': root, b'start': folder, b'start/start.json': ('file', 0o644, b'')})),
+                            ('new', dataclasses.replace(cut, tree={b'.': root, b'other': empty})), ('new', dataclasses.replace(cut, tree={})),
+                            ('new', dataclasses.replace(cut, tree={b'.': root, b'start': folder}, err=b'')), ('new', dataclasses.replace(cut, out=b'x')),
+                            ('new', dataclasses.replace(cut, err=HEADER + b'  File "x"\nKeyboardInterrupt\n')), ('new', dataclasses.replace(cut, code=2)),
+                            ('new', dataclasses.replace(cut, code=-9)), ('new', dataclasses.replace(cut, code=0)), ('new', dataclasses.replace(normal, tree=before)),
+                            ('new', dataclasses.replace(normal, out=b'')), ('new', dataclasses.replace(normal, code=1))):
+            with self.assertRaises(Mismatch, msg=repr((side, wrong))):
+                kind(side, wrong, before, normal)
+
+    def test_sigchld_is_fixed(self):
+        check = harness.check_sigchld
+        usual = result(sigchld={'git': 'default'}, precheck_sigchld=('default',))
+        ignored = result(sigchld={'git': 'ignore'}, precheck_sigchld=('ignore',))
+        fixed = Step([], sigchld={'old': {'git': 'ignore'}, 'new': {'git': 'default'}})
+        check(Step([]), usual, usual)
+        check(fixed, ignored, usual)
+        for step, old, new in ((Step([]), ignored, usual), (Step([]), usual, ignored), (fixed, usual, usual), (fixed, ignored, ignored),
+                               (fixed, ignored, dataclasses.replace(usual, sigchld={})), (fixed, ignored, dataclasses.replace(usual, precheck_sigchld=('ignore',)))):
+            with self.assertRaisesRegex(Mismatch, 'SIGCHLD'):
+                check(step, old, new)
+
+    def test_layout_compares_with_the_usual_legacy(self):
+        before = {b'.': ('dir', 0o755, None)}
+        call = lambda path: [{'tool': b'git', 'arg': [b'git'], 'env': [b'A=1', b'PATH=' + path]}]
+        old = result(tree=before)
+        usual = result(code=0, out=b'S\n', err=b'', calls=call(b'/a'))
+        step = Step([], check='layout', layout='no-bash', reference=0)
+        check = harness.compare_layout
+        check(step, old, dataclasses.replace(usual, calls=call(b'/b')), usual, before)
+        check(dataclasses.replace(step, reference=2), old, old, old, before)
+        for step_, a, b, c in ((step, old, old, usual), (step, old, dataclasses.replace(usual, tree=before), usual), (step, old, dataclasses.replace(usual, calls=[]), usual),
+                               (step, usual, usual, usual), (step, result(), usual, usual), (step, old, old, old), (dataclasses.replace(step, reference=2), old, usual, usual),
+                               (dataclasses.replace(step, reference=2), old, usual, old)):
+            with self.assertRaises(Mismatch):
+                check(step_, a, b, c, before)
+
+    def test_broken_call_log_is_refused(self):
+        with self.assertRaises((Mismatch, ValueError)):
+            harness.parse_calls(b'tool 3\ngit\nppid 1\n1\n', 1)
+
+
+class RunTest(unittest.TestCase):
+    """本物の旧版と、まねの Rust(シェルのスクリプト)で、1 件の流れを確かめる。"""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.folder = harness.temporary_base()
+        base = Path(os.path.realpath(cls.folder.name))
+        cls.slot = harness.Slot(base, 0, harness.Tools(base), repos.templates())
+        cls.base = base
+
+    @classmethod
+    def tearDownClass(cls):
+        for item in list(cls.base.iterdir()):
+            harness.remove(item)
+        cls.folder.cleanup()
+
+    def fake(self, text):
+        path = self.base / 'fake'
+        path.write_text('#!/bin/sh\n' + text)
+        path.chmod(0o755)
+        return path
+
+    def run_case(self, case, fixture=None):
+        record = {}
+        harness.run_case(case, self.slot, None, {}, record)
+        harness.run_case(case, self.slot, fixture, record)
+        return record[case.name]
+
+    def test_legacy_against_itself(self):
+        got = self.run_case(Case('x', 'C', [Step(lambda w: w.start()), Step(lambda w: w.take()), Step(lambda w: w.seal())]))
+        self.assertEqual([item['exit'] for item in got], [0, 0, 0])
+        self.assertEqual(got[0]['made'], ['start', 'start/start.json'])
+
+    def test_wrapped_and_plain_legacy_agree(self):
+        case = Case('x', 'C', [Step(lambda w: w.start(), raw=True), Step(lambda w: w.take()), Step(lambda w: w.seal(), raw=True)], template='full')
+        plain = Case('y', 'C', [dataclasses.replace(step, raw=not step.raw) for step in case.steps], template='full')
+        a, b = self.run_case(case), self.run_case(plain)
+        for one, two in zip(a, b):
+            self.assertEqual((one['exit'], one['out'], one['made']), (two['exit'], two['out'], two['made']))
+
+    def test_a_program_that_does_nothing_is_refused(self):
+        case = Case('x', 'C', [Step(lambda w: w.start())])
+        with self.assertRaises(Mismatch):
+            self.run_case(case, self.fake('exit 0\n'))
+
+    def test_a_mutated_record_is_refused(self):
+        script = f'"{harness.PY}" -B "{harness.LEGACY}" "$@" || exit $?\nchmod 0644 start/start.json\n'
+        with self.assertRaisesRegex(Mismatch, '木'):
+            self.run_case(Case('x', 'C', [Step(lambda w: w.start(), raw=True, calls=False)]), self.fake(script))
+
+    def test_calls_of_a_grandchild_are_not_counted(self):
+        script = f'"{harness.PY}" -B "{harness.LEGACY}" "$@"\nexit $?\n'
+        with self.assertRaisesRegex(Mismatch, '起動の数が違う'):
+            self.run_case(Case('x', 'C', [Step(lambda w: w.start(), raw=True)]), self.fake(script))
+
+    def test_an_injection_that_never_happens_is_refused(self):
+        for spec in (point('current', 'before', 9, act('sigint')), point('no-such-site', 'before', 1, act('sigint')),
+                     point('read_regular', 'before', 1, act('sigint'), subject='/nowhere')):
+            with self.assertRaisesRegex(Mismatch, 'ちょうど 1 回'):
+                harness.run_case(Case('x', 'C', [Step(lambda w: w.start(), at=[spec])]), self.slot, None, {}, {})
+
+    def test_an_injection_only_in_one_version_is_refused(self):
+        case = Case('x', 'E', [Step(lambda w: w.start(), at=lambda w: [point('current', 'before', 1, act('utime', w.review, mtime_ns=5))])])
+        with self.assertRaisesRegex(Mismatch, 'ちょうど 1 回'):
+            self.run_case(case, self.fake(f'exec "{harness.PY}" -B "{harness.LEGACY}" "$@"\n'))
+
+    def test_a_failing_action_is_refused(self):
+        case = Case('x', 'E', [Step(lambda w: w.start(), at=lambda w: [point('current', 'before', 1, act('remove', w.root / 'none'))])])
+        with self.assertRaisesRegex(Mismatch, '差し込みが失敗'):
+            harness.run_case(case, self.slot, None, {}, {})
+
+    def test_an_unexpected_legacy_result_is_refused(self):
+        case = Case('x', 'D', [Step(lambda w: w.start(task=False))])
+        record = {}
+        harness.run_case(case, self.slot, None, {}, record)
+        self.assertEqual((record['x'][0]['type'], record['x'][0]['line']), ('GuardError', 763))
+        wrong = copy.deepcopy(record)
+        wrong['x'][0]['line'] = 1
+        with self.assertRaisesRegex(Mismatch, '固定の期待と違う'):
+            harness.run_case(case, self.slot, None, wrong)
+        with self.assertRaisesRegex(Mismatch, '期待の数'):
+            harness.run_case(case, self.slot, None, {})
+
+    def test_mac_expectation_of_a_child_failure(self):
+        """`B-sigchld-*` の Mac の期待(文と行)は、旧版が子の失敗を受け取ったときの物と同じ。SIGCHLD を無視しない起動で確かめる。"""
+        for _, case in subject.load_units('mac'):
+            if case.name in r4v1_cases.MAC_ONLY and case.name.startswith('B-sigchld-'):
+                step = dataclasses.replace(case.steps[0], launch=None, sigchld=None)
+                harness.run_case(dataclasses.replace(case, steps=[step]), self.slot, None, {})
+                wrong = [dict(case.wanted[0], err='ERROR: x\n')]
+                with self.assertRaisesRegex(Mismatch, '固定の期待と違う: err'):
+                    harness.run_case(dataclasses.replace(case, steps=[step], wanted=wrong), self.slot, None, {})
+
+    def test_a_wrong_expectation_shows_both_outputs(self):
+        case = Case('x', 'D', [Step(lambda w: w.start(task=False))])
+        wrong = [{'exit': 0, 'out': [], 'err': '', 'type': None, 'line': None, 'fields': [], 'made': []}]
+        with self.assertRaisesRegex(Mismatch, r"実際 2・期待 0。例外 GuardError・763 行・変わった物 \[\]。旧版: 終了 2・標準出力 b''・標準エラー b'ERROR: .* / Rust: 終了 7・標準出力 b'out\\n'・標準エラー b'err\\n'"):
+            harness.run_case(case, self.slot, self.fake('echo out; echo err >&2; exit 7\n'), {'x': wrong})
+
+    def test_a_changed_record_shows_the_fields(self):
+        """記録の中身が違えば、違う欄だけを出す。"""
+        script = f'echo late > repo/late\nexec "{harness.PY}" -B "{harness.LEGACY}" "$@"\n'
+        with self.assertRaisesRegex(Mismatch, r"start/start.json の worktree: 旧 \[\] / Rust \[.*'path': 'late'"):
+            self.run_case(Case('x', 'E', [Step(lambda w: w.start(), raw=True, calls=False)]), self.fake(script))
+
+    def test_a_text_that_varies_is_one_of_the_list(self):
+        texts = (b'ERROR: a\n', b'ERROR: b\n')
+        step = Step([], check='stops', either=texts)
+        tree = result().tree
+        for new in texts:
+            harness.compare(step, result(), result(err=new), tree)
+        with self.assertRaisesRegex(Mismatch, 'どれでもない'):
+            harness.compare(step, result(), result(err=b'ERROR: c\n'), tree)
+        work = self.load()
+        self.assertEqual({harness.expectation(step, result(err=text), tree, work)['err'] for text in texts}, {'ERROR: a\n'})
+        with self.assertRaisesRegex(Mismatch, 'どれでもない'):
+            harness.expectation(step, result(err=b'ERROR: c\n'), tree, work)
+
+    def test_time_limit_and_missing_program(self):
+        case = Case('x', 'C', [Step(['x'], timeout=1, calls=False, stub='sleep 0\n')])
+        with self.assertRaisesRegex(Mismatch, '時間切れ'):
+            harness.run_side('new', case.steps[0], self.load(), self.fake('exec sleep 30\n'))
+        with self.assertRaises(OSError):
+            harness.run_side('new', Step(['x']), self.load(), self.base / 'missing')
+        with self.assertRaisesRegex(Mismatch, '起動の補助'):
+            harness.run_side('new', Step(['x'], launch={}), self.load(), self.base / 'missing')
+
+    def test_an_interrupted_run_leaves_no_child(self):
+        # 子を残して終わる起動。群ごと止めるので、パイプを持ったままの孫を待たずに戻る。前景は `exec` で sleep そのものにする
+        # (sh の `wait` は、SIGINT のときの終了値が bash の版で違う)。信号は、遅い機械でも孫が動き始めた後に送る。
+        alive = self.base / 'alive'
+        os.mkfifo(alive)
+        reader = os.open(alive, os.O_RDONLY | os.O_NONBLOCK)
+        try:
+            begun = time.monotonic()
+            got = harness.run_side('new', Step(['x'], interrupt=2, calls=False), self.load(), self.fake(f'(echo up; exec sleep 30) 3> "{alive}" >&3 &\nsleep 30 &\nexec sleep 30\n'))
+            self.assertEqual(got.code, -2)
+            self.assertLess(time.monotonic() - begun, 15)
+            # 孫が動いていて、もう終わっていること。生きていれば書く側が開いたままで、読みは BlockingIOError になる。止めた孫が
+            # fd を閉じ終わるまでの間だけ待つ(上限の 10 秒は、孫の寿命の 30 秒より短い)。
+            blocks, limit = [], time.monotonic() + 10
+            while b'' not in blocks:
+                try:
+                    blocks.append(os.read(reader, 100))
+                except BlockingIOError:
+                    self.assertLess(time.monotonic(), limit, '孫が生き残っている')
+                    time.sleep(0.01)
+            self.assertEqual(blocks, [b'up\n', b''])
+        finally:
+            os.close(reader)
+        with self.assertRaisesRegex(Mismatch, '終わらない'):
+            harness.run_side('new', Step(['x'], interrupt=2, timeout=1, calls=False), self.load(), self.fake("trap '' INT\nexec sleep 30\n"))
+
+    def test_a_race_with_a_broken_record_is_refused(self):
+        script = f'trap "mkdir -p start; echo x > start/start.json; trap - INT; kill -INT $$" INT\n"{harness.PY}" -B "{harness.LEGACY}" "$@"\n'
+        case = Case('x', 'I', [Step(lambda w: w.start(), raw=True, calls=False)], races=3)
+        with self.assertRaises(Mismatch):
+            self.run_case(case, self.fake(script))
+
+    def load(self):
+        self.slot.load('mini')
+        return self.slot.work
+
+    def test_secret_values_in_output_are_refused(self):
+        case = Case('x', 'E', [Step(lambda w: w.start(task=False))], hidden=lambda w: ['task MD'.encode()])
+        with self.assertRaisesRegex(Mismatch, '出してはいけない'):
+            harness.run_case(case, self.slot, None, {}, {})
+
+    def test_a_locked_file_is_locked_at_the_start_and_read_afterwards(self):
+        work = self.load()
+        got = harness.run_side('old', Step(lambda w: w.start(), lock=(('repo/source.txt', 0),)), work, None)
+        self.assertEqual((got.code, got.tree[b'repo/source.txt']), (2, ('file', 0, b'base\n')))
+
+    def test_clone_keeps_modes_and_times(self):
+        work = self.load()
+        for name in ('.git/index', 'source.txt', '.'):
+            a, b = (os.lstat(root / 'repo' / name) for root in (self.slot.cache / 'mini', work.root))
+            self.assertEqual((a.st_mode, a.st_mtime_ns), (b.st_mode, b.st_mtime_ns))
+        self.assertEqual(harness.tree(self.slot.cache / 'mini'), harness.tree(work.root))
+
+
+class TableTest(unittest.TestCase):
+    def test_requirements(self):
+        subject.requirements()
+        for changes in (dict(version=(3, 10, 12)), dict(version=(3, 11, 11)), dict(implementation='pypy'), dict(euid=0)):
+            with self.assertRaises(ValueError):
+                subject.requirements(**changes)
+        with self.assertRaises(ValueError):
+            subject.fixture_path('relative')
+        with self.assertRaises(ValueError):
+            subject.fixture_path(str(harness.LEGACY.parent))
+
+    def test_counts(self):
+        good = subject.expected_counts('linux')
+        subject.check_counts(good, 'linux')
+        less = copy.deepcopy(good)
+        less['r4v1']['C'] -= 1
+        for bad in (less, {unit: {} for unit in good}):
+            with self.assertRaises(AssertionError):
+                subject.check_counts(bad, 'linux')
+
+    def test_choice_of_cases(self):
+        """絞り込みは、ふつうの比較と期待の作り直しで同じ。0 件なら、期待を書かない。"""
+        self.assertTrue(subject.chosen('BC', None, 'C', 'C-mini'))
+        self.assertTrue(subject.chosen('C', ['x', 'min'], 'C', 'C-mini-two'))
+        self.assertTrue(subject.chosen('C', ['=C-mini'], 'C', 'C-mini'))
+        for groups, names, name in (('B', None, 'C-mini'), ('C', ['=C-mini'], 'C-mini-two'), ('C', ['=C-min'], 'C-mini'), ('C', ['x'], 'C-mini')):
+            self.assertFalse(subject.chosen(groups, names, 'C', name))
+        units = [('r4v1', Case('C-mini', 'C', [Step([])]))]
+        saved, called = (subject.run_all, subject.EXPECTED), []
+        with tempfile.TemporaryDirectory(prefix='r4v-') as folder:
+            subject.EXPECTED = Path(folder) / 'expected'
+            subject.run_all = lambda selected, *rest, record, **more: (called.append([case.name for case in selected]), record.update({'C-mini': []}), ([], [], []))[2]
+            try:
+                for names, groups in ((['=C-min'], 'C'), (['none'], 'C'), (None, 'B')):
+                    with self.assertRaisesRegex(ValueError, '0 件'):
+                        subject.write_expected(units, 1, names, groups)
+                self.assertFalse(subject.EXPECTED.exists() or called)
+                if harness.IS_LINUX:
+                    with contextlib.redirect_stdout(io.StringIO()):
+                        self.assertEqual(subject.write_expected(units, 1, ['=C-mini'], 'C'), 2)
+                    self.assertEqual(called, [['C-mini']])
+            finally:
+                subject.run_all, subject.EXPECTED = saved
+
+    def test_not_run_is_only_for_the_mac(self):
+        subject.check_not_run([], [])
+        with self.assertRaises(AssertionError):
+            subject.check_not_run([('C-odd-names', 'x')], [('r4v1', Case('C-odd-names', 'C', [Step([])], odd_names=True))] if harness.IS_LINUX else [])
+
+    def test_line_table_refuses_a_wrong_line(self):
+        expected = subject.load_expected()
+        subject.check_lines(expected)
+        broken = copy.deepcopy(expected)
+        broken['D-no-task'][0]['line'] = 1
+        with self.assertRaises(AssertionError):
+            subject.check_lines(broken)
+
+    def test_field_table_refuses_a_missing_field(self):
+        expected = subject.load_expected()
+        subject.check_fields(expected)
+        broken = {name: [dict(item, fields=[]) for item in steps] for name, steps in expected.items()}
+        with self.assertRaises(AssertionError):
+            subject.check_fields(broken)
+
+    def test_traceback_list_refuses_an_extra_case(self):
+        units = subject.load_units()
+        subject.check_tracebacks(units)
+        with self.assertRaises(AssertionError):
+            subject.check_tracebacks(units + [('r4v1', Case('new', 'D', [Step([], traceback='main')]))])
+
+    def test_arguments_refuse_a_changed_result(self):
+        cases = [('A-x', ['start', '-h'], None, False)]
+        wanted = subject.legacy_batch(cases, False)
+        with tempfile.TemporaryDirectory(prefix='r4v-self-') as folder:
+            fake = Path(folder) / 'fake'
+            fake.write_text(f'#!/bin/sh\nexec "{harness.PY}" -B "{harness.LEGACY}" "$@"\n')
+            fake.chmod(0o755)
+            self.assertIsNone(subject.run_argument(cases[0], wanted[0], fake))
+            self.assertIsNotNone(subject.run_argument(cases[0], dict(wanted[0], exit=2), fake))
+            self.assertIsNotNone(subject.run_argument(cases[0], dict(wanted[0], out='x'), fake))
+
+    def test_inner_limit_stops_the_run(self):
+        with tempfile.TemporaryDirectory(prefix='r4v-self-') as folder:
+            fake = Path(folder) / 'fake'
+            fake.write_text('#!/bin/sh\nexit 1\n')
+            fake.chmod(0o755)
+            with self.assertRaisesRegex(AssertionError, '内側の上限'), contextlib.redirect_stdout(io.StringIO()):
+                subject.run_arguments([('A-x', ['start', '-h'], None, False)], fake, 1, time.monotonic() - 1)
+        with self.assertRaisesRegex(AssertionError, '内側の上限'), contextlib.redirect_stdout(io.StringIO()):
+            subject.run_all([Case('D-no-task', 'D', [Step(lambda w: w.start(task=False))])], None, 1, time.monotonic() - 1, record={})
+
+    def quiet(self, call, *args, **kw):
+        """標準出力を集めて流す。戻り値は (例外の文か None, 出力)。"""
+        out, error = io.StringIO(), None
+        with contextlib.redirect_stdout(out):
+            try:
+                call(*args, **kw)
+            except AssertionError as problem:
+                error = str(problem)
+        return error, out.getvalue()
+
+    def test_time_limit_shows_what_is_finished_and_what_is_running(self):
+        """上限に当たったら、途中の件の終わりを待たずに、そこまでの結果を出す。"""
+        quick = Case('D-quick', 'D', [Step(lambda w: w.start(task=False))])
+        left = Case('F-left', 'F', [Step(lambda w: w.start(task=False))])
+        begun = time.monotonic()
+        self.quiet(subject.run_all, [quick], None, 1, begun + 300)
+        limit = 2 + 3 * (time.monotonic() - begun)  # 遅い機械でも、上限までに `D-quick` が終わる長さ
+        slow = Case('E-slow', 'E', [Step(lambda w: w.start(), stub=f'exec sleep {limit + 1:.1f}\n')])
+        begun, shown = time.monotonic(), []
+        report = subject.Progress.report
+        subject.Progress.report = lambda self, *rest: (shown.append(time.monotonic() - begun), report(self, *rest))[1]
+        try:
+            # `D-quick` は、照らす期待が無いので不一致になる。
+            error, text = self.quiet(subject.run_all, [left, slow, quick], None, 1, begun + limit)
+        finally:
+            subject.Progress.report = report
+        self.assertIn('内側の上限', error)
+        self.assertLess(shown[0], time.monotonic() - begun - 0.3)
+        for line in ('R4V: 不一致: D-quick: ', 'R4V: 群 D を流し終えた: 1 件・', 'R4V: 上限に当たった。終わった件 1/3・不一致 1 件', 'R4V: 流し終えた群: D 1 件\n',
+                     'R4V: 途中の群: E 0/1 件・F 0/1 件\n', 'R4V: 途中の件: E-slow(', 'R4V: 群ごとの時間(各件の秒の和。終わった件だけ): D '):
+            self.assertIn(line, text)
+
+    def test_parts_cover_everything_once(self):
+        units, expected = {machine: subject.load_units(machine) for machine in ('linux', 'mac')}, subject.load_expected()
+        for machine in units:
+            totals = subject.check_parts(units[machine], machine, expected)
+            shared = sum(1 for item in subject.everything(units[machine], machine) if item[1] in subject.SHARED_GROUPS)
+            self.assertEqual(sum(totals.values()) - shared, len(subject.everything(units[machine], machine)))
+        cases = units['linux']
+        self.assertEqual({part: subject.in_part('r4v1', 'E', 'E-walk-late-file', part) for part in (None, 'thin', 'universal')}, {None: True, 'thin': True, 'universal': False})
+
+        def refused(pattern, unit='r4v1', table=None, overrides=None, more=()):
+            module = subject.UNITS[unit]
+            saved = module.PARTS, module.PART_OVERRIDES
+            module.PARTS, module.PART_OVERRIDES = table or saved[0], overrides or saved[1]
+            try:
+                with self.assertRaisesRegex(AssertionError, pattern):
+                    subject.check_parts(cases + list(more), 'linux', expected)
+            finally:
+                module.PARTS, module.PART_OVERRIDES = saved
+        table = r4v1_cases.PARTS
+        refused('場面の群と違う', table={key: value for key, value in table.items() if key != 'G'})  # 割り当てを 1 つ外す
+        refused('場面の群と違う', table={**table, 'J': 'both'})
+        refused('知らない分け方', table={**table, 'G': 'none'})
+        refused('決めた群と違う', table={**table, 'G': 'both'})
+        refused('決めた群と違う', table={**table, 'B': 'thin'})
+        refused('無い件の名前', overrides={'G-no-such-case': 'thin'})
+        refused('決めた群と違う', overrides={'E-walk-late-file': 'both'})
+        refused('固定の値と違う', overrides={'E-walk-late-file': 'universal'})
+        refused('固定の値と違う', unit='r4v2', table={**subject.UNITS['r4v2'].PARTS, 'F': 'thin'})
+        refused('固定の値と違う', more=[('r4v1', Case('G-new', 'G', [Step([])]))])
+        refused('表に無い単位か群', more=[('r4v4', Case('G-new', 'G', [Step([])]))])
+        refused('表に無い単位か群', more=[('r4v3', Case('G-new', 'G', [Step([])]))])
+        # ふつうに成功する件が無い part。
+        nothing = {name: [dict(item, exit=1) for item in steps] if name[0] not in 'DFGHI' else steps for name, steps in expected.items()}
+        with self.assertRaisesRegex(AssertionError, 'thin: ふつうに成功する件が無い'):
+            subject.check_parts(cases, 'linux', nothing)
+
+    def test_self_checks_run_only_in_one_part(self):
+        """`universal` は自己検査を呼ばず、その旨を出す。一覧と件数の確かめは、どの part でも比べる前に落ちる。"""
+        class Started(Exception):
+            """一覧の確かめを通り、比べ始めた。"""
+
+        def begin(*args):
+            raise Started
+
+        def run(*more):
+            """戻り値: (自己検査を呼んだ回数, 止まった例外, 出力)。"""
+            called, out = [], io.TextIOWrapper(io.BytesIO(), encoding='utf-8')
+            with mock.patch.object(subject, 'self_checks', lambda: called.append(1) or 48), mock.patch.object(subject, 'run_arguments', begin), \
+                    contextlib.redirect_stdout(out), self.assertRaises((Started, AssertionError)) as caught:
+                subject.main(['--fixture', harness.PY, *more])
+            out.flush()
+            return len(called), caught.exception, out.buffer.getvalue().decode()
+        for more, number in (((), 1), (('--part', 'thin'), 1), (('--part', 'universal'), 0)):
+            called, error, text = run(*more)
+            self.assertEqual((called, type(error)), (number, Started), more)
+            self.assertEqual('R4V: 自己検査 48 件・' in text, number == 1)
+            self.assertEqual('R4V: 自己検査は流していない。thin のジョブに任せた' in text, number == 0)
+            self.assertNotIn('合格', text)
+        last, first = subject.UNITS['r4v3'], subject.UNITS['r4v1']
+        cases = last.cases()
+        extra = lambda name, group: mock.patch.object(last, 'cases', lambda: [*cases, Case(name, group, [Step([])])])
+        fewer = copy.deepcopy(first.EXPECTED_COUNTS)
+        fewer[harness.MACHINE]['G'] -= 1
+        parts = copy.deepcopy(first.EXPECTED_PART_COUNTS)
+        parts[harness.MACHINE]['universal'] -= 1
+        for change, pattern in ((extra(cases[0].name, 'J'), '名前が重なっている'), (extra('G-forgotten', 'G'), '表に無い単位か群'), (extra('J-forgotten', 'J'), '場面と違う'),
+                                (mock.patch.object(first, 'PARTS', {key: value for key, value in first.PARTS.items() if key != 'C'}), '表に無い単位か群'),
+                                (mock.patch.object(first, 'PARTS', {**first.PARTS, 'G': 'both'}), '決めた群と違う'),
+                                (mock.patch.object(first, 'PART_OVERRIDES', {'G-take-dot': 'thin'}), '固定の値と違う'),
+                                (mock.patch.object(first, 'EXPECTED_COUNTS', fewer), '件数が、固定の値と違う'),
+                                (mock.patch.object(first, 'EXPECTED_PART_COUNTS', parts), 'universal の件数が、固定の値と違う')):
+            with change:
+                called, error, _ = run('--part', 'universal')
+            self.assertEqual((called, type(error)), (0, AssertionError), pattern)
+            self.assertRegex(str(error), pattern)
+
+    def test_mac_only_cases(self):
+        """Mac だけの期待は、一覧の名前の件だけに、Mac だけで効く。#593 待ちの印は Linux だけ。"""
+        linux, mac = ({case.name: case for _, case in subject.load_units(machine)} for machine in ('linux', 'mac'))
+        self.assertEqual(sorted(name for name in linux if repr(linux[name].steps[0].check) != repr(mac[name].steps[0].check) or linux[name].steps[0].rust != mac[name].steps[0].rust
+                                or mac[name].wanted), sorted(r4v1_cases.MAC_ONLY))
+        self.assertFalse([case.name for case in linux.values() if case.wanted])
+        self.assertEqual((subject.check_awaiting(subject.load_units('linux'), 'linux'), subject.check_awaiting(subject.load_units('mac'), 'mac')), (2, 0))
+        with self.assertRaises(AssertionError):
+            subject.check_awaiting(subject.load_units('linux'), 'mac')
+        extra = Case('new', 'B', [Step([])], mac={'step': {'check': 'texts'}})
+        with self.assertRaises(AssertionError):
+            subject.check_mac_only(subject.load_units() + [('r4v1', extra)])
+        for broken in ({}, {'other': 1}):
+            with self.assertRaises(ValueError):
+                dataclasses.replace(extra, mac=broken).on('mac')
+
+    def test_receipt_samples(self):
+        self.assertEqual(sorted(path.stem for path in receipts.FOLDER.glob('*.json')), sorted(receipts.NAMES))
+        values = {'review_binding_sha256': 'b' * 64, 'plan_sha256': 'a' * 64, 'sha256': '0' * 64, 'recovery_method': 'm', 'recovery_scope': 's'}
+        filled = receipts.fill(receipts.load('success')['receipt'], values)
+        good = dict(binding='b' * 64, plan_sha256='a' * 64, files='/')
+        receipts.check_shape('success', receipts.encode(filled), **good)
+        for change in (lambda v: v.pop('kind'), lambda v: v.update(clean_checkout=1), lambda v: v['results'][0].update(exit_code=False), lambda v: v['results'].pop(),
+                       lambda v: v['results'][0].update(extra=1), lambda v: v.update(review_binding_sha256='c' * 64)):
+            broken = copy.deepcopy(filled)
+            change(broken)
+            with self.assertRaises(AssertionError):
+                receipts.check_shape('success', receipts.encode(broken), **good)
+        with self.assertRaises(AssertionError):
+            receipts.check_shape('success', json.dumps(filled).encode(), **good)
+
+    def test_actions_and_fingerprints(self):
+        with tempfile.TemporaryDirectory(prefix='r4v-self-') as folder:
+            path = os.path.join(folder, 'a')
+            seen = [inject_actions.fingerprint(path)]
+            for action in (act('write', path, data='x'), act('append', path, data='y'), act('chmod', path, mode=0o600), act('remove', path), act('mkfifo', path)):
+                inject_actions.perform(action)
+                seen.append(inject_actions.fingerprint(path))
+            self.assertEqual(len(set(seen)), 5)
+            self.assertEqual(collections.Counter(seen)['absent'], 2)
+            with self.assertRaises(ValueError):
+                inject_actions.perform({'action': 'unknown'})

@@ -170,6 +170,114 @@ impl Shell {
         err.vfprintf(&mut writer, 2, &message);
     }
 
+    /// #580 で `take` と `config-check` も旧版にそろえるまで、`compare` だけに当てる物の条件(ここだけに置く)。
+    /// - 前景の子が信号で終わったときの bash の知らせ(`job_notice`)。
+    /// - 旧版が stderr を捨てない `sha256_file` の失敗の文(`sha256_notice`)。
+    /// - 作業ファイルを読むループと `cat` の失敗の文(`loop_notice`・`cat_notice`)。
+    /// - `rm -f index.tmp`・未追跡の `sort`・stderr を捨てない `stat` の失敗の文(`rm_notice`・`sort_notice`・
+    ///   `stat_notice`)。
+    /// - `6-contexts.txt` の最後の行を書けないときの失敗(`collect_context_snapshots`)。
+    pub fn matches_old(&self) -> bool {
+        self.sub == Some(Sub::Compare)
+    }
+
+    /// 前景の子が信号で終わったときの bash の知らせ(`notify_of_job_status` と `print_pipeline`。基準の容器で
+    /// 測った)。SIGINT と SIGPIPE は出さない。SIGTERM と、罠を置けた信号(HUP。起動時に無視されていれば置けない)
+    /// は語だけの 1 行、ほかは行番号・番号・文・命令の字面。
+    pub fn job_notice(&mut self, notice: super::sites::Notice, killed: super::git::Killed) {
+        if !self.matches_old() || [os::SIGINT, os::SIGPIPE].contains(&killed.signal) {
+            return;
+        }
+        let description = super::strsignal(killed.signal);
+        let trapped = os::TRAP_SIGNALS
+            .iter()
+            .zip(self.trapped)
+            .any(|(signal, installed)| *signal == killed.signal && installed);
+        if trapped || killed.signal == os::SIGTERM {
+            self.raw_stderr_line(description.as_bytes());
+            return;
+        }
+        let core = if killed.core { "(core dumped) " } else { "" };
+        let text = format!("{:5} {description:<24}{core}{}", killed.pid, notice.command);
+        self.builtin_error(notice.line, b"", text.as_bytes());
+    }
+
+    /// 作業ファイルを読むループ(`while read … done <ファイル`)の失敗の文。開けなければ bash のリダイレクトの文、
+    /// 途中で読めなければ `read` の文。
+    pub fn loop_notice(&mut self, site: super::sites::Loop, path: &[u8], data: &super::meta::Data) {
+        use super::meta::Data;
+        if !self.matches_old() {
+            return;
+        }
+        match data {
+            Data::Open(errno) => self.redirect_error(site.open, path, *errno),
+            Data::Read(_, Some(errno)) => super::meta::read_error(self, site.read, *errno),
+            Data::Read(_, None) => {}
+        }
+    }
+
+    /// `$(cat ファイル)` の失敗の文(旧版は stderr を捨てない)。
+    pub fn cat_notice(&mut self, path: &[u8], errno: i32) {
+        if self.matches_old() {
+            self.tool_error(b"cat", &super::text::quotef(path), Some(errno));
+        }
+    }
+
+    /// `rm -f -- <パス>` の失敗の文(無いパスでは出さない)。フォルダは、Mac の `unlink` の番号でも同じ文にする。
+    pub fn rm_notice(&mut self, path: &[u8], errno: i32) {
+        if !self.matches_old() || [os::errno::ENOENT, os::errno::ENOTDIR].contains(&errno) {
+            return;
+        }
+        let folder = super::paths::is_dir(path) && !super::paths::is_link(path);
+        let errno = if folder { os::errno::EISDIR } else { errno };
+        let text = [b"cannot remove ".as_slice(), &super::text::quoteaf(path)].concat();
+        self.tool_error(b"rm", &text, Some(errno));
+    }
+
+    /// 旧版が stderr を捨てない `stat -c %s`・`stat -Lc %s` の失敗の文。
+    pub fn stat_notice(&mut self, path: &[u8], errno: i32) {
+        if self.matches_old() {
+            let text = [b"cannot statx ".as_slice(), &super::text::quoteaf(path)].concat();
+            self.tool_error(b"stat", &text, Some(errno));
+        }
+    }
+
+    /// `sort … >"$out"` の失敗の文(基準の容器の coreutils 9.4 で測った)。開けなければ bash、書けなければ
+    /// `sort` の 2 行。
+    pub fn sort_notice(&mut self, path: &[u8], fail: super::untracked::SortFail) {
+        use super::untracked::SortFail;
+        if !self.matches_old() {
+            return;
+        }
+        let (stage, errno) = match fail {
+            SortFail::Open(errno) => {
+                self.redirect_error(super::sites::UNTRACKED_SORT.line, path, errno);
+                return;
+            }
+            SortFail::Write(errno) => ("write", errno),
+            SortFail::Flush(errno) => ("fflush", errno),
+        };
+        let text = format!("{stage} failed: 'standard output'");
+        self.tool_error(b"sort", text.as_bytes(), Some(errno));
+        self.tool_error(b"sort", b"write error", None);
+    }
+
+    /// `sha256sum <ファイル` の失敗の文(旧版が stderr を捨てない所)。開けなければ bash、読めなければ `sha256sum`。
+    pub fn sha256_notice(&mut self, path: &[u8], fail: super::state::ShaFail) {
+        use super::state::ShaFail;
+        if !self.matches_old() {
+            return;
+        }
+        match fail {
+            ShaFail::Open(errno) => {
+                self.redirect_error(super::sites::SHA256_FILE.line, path, errno);
+            }
+            ShaFail::Read(errno) => {
+                self.tool_error(b"sha256sum", b"-", Some(errno));
+            }
+        }
+    }
+
     /// `sh_wrerror`: `write error: <strerror(errno)>`。
     fn write_error(&mut self, line: u32, command: &[u8]) {
         let mut text = b"write error: ".to_vec();
@@ -211,11 +319,6 @@ impl Shell {
         message.push(b'\n');
         let (_, err, mut writer) = self.writer_parts();
         err.vfprintf(&mut writer, 2, &message);
-    }
-
-    /// 境界の印(検査専用入口だけ)。
-    pub fn boundary_message(&mut self, text: &[u8]) {
-        self.raw_stderr_line(text);
     }
 
     /// 起動しない道具の文(道具の stderr は bash の fd 2。GNU の `error` と同じく、名前・本文・

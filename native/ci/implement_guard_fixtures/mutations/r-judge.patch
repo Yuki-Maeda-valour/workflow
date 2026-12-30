@@ -1,0 +1,11 @@
+--- a/native/crates/cli/src/commands/implement_guard/compare.rs
++++ b/native/crates/cli/src/commands/implement_guard/compare.rs
+@@ -540,7 +540,7 @@
+         let (result, code): (&[u8], u8) =
+             if self.test_number(sites::JUDGE_RUN_RC, &run_rc) == Some(0) {
+                 (b"normal", 0)
+-            } else if changed {
++            } else if changed && run_rc.is_empty() {
+                 (b"takeover", 31)
+             } else {
+                 (b"fallback", 32)

@@ -1,0 +1,41 @@
+{
+  "phase": "implementation",
+  "attest": {
+    "exit": 0,
+    "verdict": "APPROVED"
+  },
+  "receipt": {
+    "clean_checkout": true,
+    "kind": "direct-checks",
+    "plan_sha256": "<plan_sha256>",
+    "results": [
+      {
+        "argv": [
+          "sh",
+          "-c",
+          "exit 0"
+        ],
+        "exit_code": 0,
+        "name": "one",
+        "recovery_method": "<recovery_method>",
+        "recovery_scope": "<recovery_scope>",
+        "stderr_sha256": "<sha256>",
+        "stdout_sha256": "<sha256>"
+      },
+      {
+        "argv": [
+          "sh",
+          "-c",
+          "echo out; echo err >&2"
+        ],
+        "exit_code": 0,
+        "name": "two",
+        "recovery_method": "<recovery_method>",
+        "recovery_scope": "<recovery_scope>",
+        "stderr_sha256": "<sha256>",
+        "stdout_sha256": "<sha256>"
+      }
+    ],
+    "review_binding_sha256": "<review_binding_sha256>"
+  }
+}

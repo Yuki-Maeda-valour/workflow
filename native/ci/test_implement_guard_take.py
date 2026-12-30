@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """S3I-B の比較器(check_implement_guard_take.py)自身の検査。正しい例を先に通し、1 つずつを壊した結果を
-すべて失敗と判定することを確かめる(壊した入口・時間切れ・実行不能・0 件・境界の印の誤用・版の違う文・
+すべて失敗と判定することを確かめる(壊した入口・時間切れ・実行不能・0 件・消した境界の印の終了値・版の違う文・
 許す FAIL の外れ・Rust を通った行の不足)。プロセスを起動する検査は、観測器の自己検査と、偽の実行物を
 --fixture に渡す 1 件だけ。"""
 import copy
@@ -208,15 +208,33 @@ class RunnerTests(unittest.TestCase):
                 (Path(temp) / 'root').mkdir()
                 self.assertEqual(C.main(['--fixture', str(fake), '--group', 'なし', '--skip-selftest']), 1)
 
-    def test_boundary_misuse_is_a_failure(self):
-        # 比べるケースで Rust が境界の印(99)を返したら、終了値の違いで失敗になる。
+    def test_the_retired_code_is_a_failure(self):
+        # 比べるケースで Rust が、消した境界の印の終了値(99)を返したら、終了値の違いで失敗になる。
         base = Path(tempfile.mkdtemp())
         world = C.World(base, base, base, base, base, 't.md')
         old, new = good_pair(world)
-        new.result = FakeResult(99, b'', C.A.BOUNDARY_LINE)
+        new.result = FakeResult(C.RETIRED_CODE, b'', b'')
         found = []
         C.compare_runs(old, new, world, found)
         self.assertTrue(found)
+
+    def test_the_readers_are_compared_with_the_old_version(self):
+        # 相互読みの config-check と compare: 終了値・stdout・stderr の違い・99・狙いと違う終わり方は、どれも失敗。
+        for (sub, extra), code in C.READER_CODES.items():
+            good = FakeResult(code, b'RESULT=x\nCHANGE=refs\ty\n', b'NOTE: x\n')
+            with self.subTest(sub=sub, extra=extra):
+                C.judge_reader(sub, extra, good, FakeResult(code, good.stdout, good.stderr))
+                for label, old, new in (
+                        ('終了値', good, FakeResult(code + 1, good.stdout, good.stderr)),
+                        ('CHANGE の行の欠け', good, FakeResult(code, b'RESULT=x\n', good.stderr)),
+                        ('stderr', good, FakeResult(code, good.stdout, b'')),
+                        ('両側が 99', FakeResult(C.RETIRED_CODE, b'', b''), FakeResult(C.RETIRED_CODE, b'', b'')),
+                        ('両側が狙いと違う', FakeResult(33, b'', b''), FakeResult(33, b'', b''))):
+                    with self.subTest(label=label), self.assertRaises(C.Mismatch):
+                        C.judge_reader(sub, extra, old, new)
+        # Rust の読み手の件は、必ずこの表のどれかで旧版と比べる
+        self.assertEqual({(sub, extra) for _, legacy, sub, extra in C.READERS if not legacy and sub in ('config-check', 'compare')},
+                         set(C.READER_CODES))
 
 
 class SelfTestCallTests(unittest.TestCase):
@@ -527,6 +545,12 @@ class DirectChildrenTests(unittest.TestCase):
         trace = self.HEAD + self.GIT + self.CP
         self.assertEqual(C.direct_children(trace), [(11, b'/o/git'), (12, b'/o/cp')])
         self.assertEqual(self.judge(trace), [])
+
+    def test_exit_126_is_read_from_a_split_line(self):
+        self.assertTrue(C.exited_126(['11 exit_group(126)  = ?'], '11'))
+        self.assertTrue(C.exited_126(['11 exit_group(126 <unfinished ...>', '12 exit_group(0) = ?', '11 <... exit_group resumed>) = ?'], '11'))
+        for line in ('11 exit_group(1260) = ?', '11 exit_group(12 <unfinished ...>', '12 exit_group(126) = ?', '11 write(2, "exit_group(126)", 15) = 15'):
+            self.assertFalse(C.exited_126([line], '11'), line)
 
     def test_grandchildren_are_not_counted(self):
         # git が起動する道具(git の子)は、Rust の入口の直接の子ではない。
@@ -903,10 +927,16 @@ class UnwritableTests(unittest.TestCase):
         self.assertEqual(len(self.judge({}, {}, rc=0)[2]), 1)
         self.assertEqual(len(self.judge({}, {}, out=b'x')[2]), 1)
 
+    def test_a_side_that_did_not_reach_the_git_is_a_problem(self):
+        for old, new, count in ((True, True, 0), (True, False, 1), (False, True, 1), (False, False, 2)):
+            self.assertEqual(len(C.UNWRITABLE.missed('compare', 7, {'hit': old}, {'hit': new})), count)
+
     def test_fixed_table_rejects_a_missing_or_changed_point(self):
         want = json.loads((C.FIXTURES / 'unwritable.json').read_text())['subs']
         self.assertEqual({s: sum(p['stream'] > 0 for p in v['points']) for s, v in want.items()},
                          {'take': 7, 'config-check': 4, 'compare': 4})
+        self.assertEqual({s: (v['gits'], len(v['points'])) for s, v in want.items()},
+                         {'take': ([30, 30], 30), 'config-check': ([6, 6], 6), 'compare': ([19, 19], 19)})
         for sub, table in want.items():
             self.assertEqual(C.UNWRITABLE.judge_fixed(sub, table, table), [])
             less = copy.deepcopy(table)

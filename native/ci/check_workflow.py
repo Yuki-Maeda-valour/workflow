@@ -2,12 +2,13 @@
 """全ワークフローを JSON 形式の YAML に限定して安全条件を検査する。"""
 
 import argparse
+import collections
 import json
 from pathlib import Path
 import re
 import sys
 
-from make_dist import read_json
+from make_dist import read_json, write_json
 from source_input_hash import ROOT
 
 
@@ -101,6 +102,8 @@ def native_build_command(command):
     match = match or re.match(r"python3 -B native/ci/build\.py" r" (implement-agent-universal|implement-agent)(?: |$)", command)
     # R4J(#498)の比較も、別のジョブ(r4j)で流す。
     match = match or re.match(r"python3 -B native/ci/build\.py" r" (r4j)(?: |$)", command)
+    # R4K(#588)の比較も、別のジョブ(r4k・r4k-universal)で流す。
+    match = match or re.match(r"python3 -B native/ci/build\.py" r" (r4k-universal|r4k)(?: |$)", command)
     if match is None:
         # R4Q(#494)の比較の操作(ジョブ r4q)。既存の名前の並びとは別の行で足す。
         match = re.match(r"python3 -B native/ci/build[.]py (r4q)(?: |$)", command)
@@ -110,6 +113,10 @@ def native_build_command(command):
     match = match or re.match(r"python3 -B native/ci/build\.py" r" (r4l-universal|r4l)(?: |$)", command)
     # R4X-4(#567)の比較も、別のジョブ(review-agent・review-agent-universal)で流す。
     match = match or re.match(r"python3 -B native/ci/build\.py" r" (review-agent-universal|review-agent)(?: |$)", command)
+    # R4V(#590)の比較も、別のジョブ(r4v・r4v-universal)で流す。
+    match = match or re.match(r"python3 -B native/ci/build\.py" r" (r4v-universal|r4v)(?: |$)", command)
+    # 操作 build を分けた 3 つ(#603)。別々のジョブ(build・quality・build-probe)で流す。
+    match = match or re.match(r"python3 -B native/ci/build\.py" r" (build-only|quality|build-probe)(?: |$)", command)
     # Intel Mac の比較の道具(#569)は、ジョブ mac-tools で 1 回だけ用意する。
     match = match or re.match(r"python3 -B native/ci/build\.py" r" (mac-tools)(?: |$)", command)
     return match[1] if match else None
@@ -157,6 +164,8 @@ REQUIRED_NATIVE_JOBS = (
     "r4h",
     "r4h-universal",
     "r4j",
+    "r4k",
+    "r4k-universal",
     "r4q",
     "r4l",
     "r4l-universal",
@@ -168,7 +177,20 @@ REQUIRED_NATIVE_JOBS = (
     "r4n-universal",
     "review-agent",
     "review-agent-universal",
+    "r4v",
+    "r4v-universal",
+    "quality",
+    "build-probe",
 )
+# 操作 build を分けた 3 つのジョブ(#603)。
+BUILD_JOBS = (
+    ("build", "build-only", set(RUNNERS), "policy"),
+    ("quality", "quality", set(RUNNERS), "policy"),
+    ("build-probe", "build-probe", set(RUNNERS), "build"),
+)
+# 上限(分)は、Intel Mac の見込み(約 9 分・約 32 分・約 43 分。run 52217449335 の build の中の時間から計算)の 2 倍を、
+# 5 分単位に切り上げる。
+BUILD_TIMEOUTS = {"build-only": 20, "quality": 65, "build-probe": 90}
 # 比較のジョブ(R4E #482・S3I-A #474): (ジョブ名, build.py の位置引数, matrix の機種の集合, needs)。
 COMPARISON_JOBS = (
     ("r4e", "r4e", set(RUNNERS), "build"),
@@ -181,6 +203,9 @@ COMPARISON_JOBS = (
     # R4H-1(#550)
     ("r4h", "r4h", set(RUNNERS), "build"),
     ("r4h-universal", "r4h-universal", {"macos-x86_64", "macos-arm64"}, "combine"),
+    # R4K(#588)
+    ("r4k", "r4k", set(RUNNERS), "build"),
+    ("r4k-universal", "r4k-universal", {"macos-x86_64", "macos-arm64"}, "combine"),
     # R4X-1(#545)
     ("implement-agent", "implement-agent", set(RUNNERS), "build"),
     ("implement-agent-universal", "implement-agent-universal", {"macos-x86_64", "macos-arm64"}, "combine"),
@@ -214,6 +239,15 @@ R4L_JOBS = (
     ("r4l", "r4l", set(RUNNERS), "build"),
     ("r4l-universal", "r4l-universal", {"macos-x86_64", "macos-arm64"}, "combine"),
 )
+# R4V(#590・#591・#592)の比較のジョブ。旧版が GNU の grep と bash を使うので、Intel Mac の道具(mac-tools)も待つ。
+R4V_JOBS = (
+    ("r4v", "r4v", set(RUNNERS), ["build", "mac-tools"]),
+    ("r4v-universal", "r4v-universal", {"macos-x86_64", "macos-arm64"}, ["combine", "mac-tools"]),
+)
+# 上限(分): 比較器の 1 回の上限(build.py の R4V_TIMEOUT 42 分。根拠も同じ所)+ 準備 15 分 = 57 < 60 分。準備は、Intel Mac の実測
+# (2026-12-28 の run 52163656135)で、取得から単体検査まで約 3.6 分(道具の組み立ては mac-tools のジョブなので除く)。
+R4V_PREPARATION_MINUTES = 15
+R4V_TIMEOUTS = {"r4v": 60, "r4v-universal": 60}
 # 上限(分)は S3D の形で決める: 内側の上限(build.py の S2E_TIMEOUT = 3000 秒 = 50 分)× 比較の回数 + 準備(約 5 分)< ジョブの上限。
 # s2e は 2 回(2 回目は比較器自身の検査を省く)で 50 × 2 + 5 = 105 < 120 分、s2e-universal は 1 回で 50 + 5 = 55 < 60 分。
 # 内側の上限が先に効く。ジョブの上限は既存の build(120 分)・verify-universal(60 分)と同じ枠にした。
@@ -239,6 +273,8 @@ R4D3_TIMEOUTS = {"r4d3": 30}
 # どれも比較器自身の検査を含む 1 回の比較)+ 準備(約 5 分)= 44 < 45 分。比較は #516 の形で 1 回目のビルドだけ(2 本が同じことは
 # cmp で確かめる)。R4H-1 の 25 分の根拠は、CI の 6 機種のジョブ全体の実測が最長 5 分 50 秒だったこと。
 R4H_TIMEOUTS = {"r4h": 45, "r4h-universal": 45}
+# R4K(#588)の比較のジョブの上限(分)。比較の上限 10 分 × 1 回 + 準備 3 分 + 余り 2 分(式と根拠は build.py の R4K_TIMEOUT の横)。
+R4K_TIMEOUTS = {"r4k": 15, "r4k-universal": 15}
 # D2(#542)の製品の実行ファイルでの比較のジョブ。d2 は Linux の 2 機種(新しい読み込み器は memfd を使う)、d2-universal は Mac の 2 機種。
 D2_JOBS = (
     ("d2", "d2", {"linux-x86_64", "linux-arm64"}, "build"),
@@ -279,7 +315,7 @@ R4X4_TIMEOUTS = {"review-agent": 30, "review-agent-universal": 20}
 # Intel Mac の比較の道具(#569)。ジョブ mac-tools が 1 回だけ用意し、同じ run の成果物として渡す。
 # 道具を使ってよいジョブ(build.py の操作と同じ名前)と、mac-tools のほかに待つジョブ。道具を使うジョブを足すときは、ここへ足す。
 MAC_TOOLS_JOBS = {"s3d": "build", "s3d-universal": "combine", "r4c": "build", "r4c-universal": "combine", "r4d3b": "build",
-                  "r4d4": "build", "r4d5": "build"}
+                  "r4d4": "build", "r4d5": "build", "r4v": "build", "r4v-universal": "combine"}
 # 上限(分)は、道具の準備の最長 27.6 分(run 51951514854 の r4c)の 2 倍の 55.2 分を、5 分単位に切り上げる。
 MAC_TOOLS_TIMEOUTS = {"mac-tools": 60}
 MAC_TOOLS_FOLDER = "${{ runner.temp }}/native-ci/mac-tools"
@@ -366,14 +402,375 @@ def check_mac_tools(jobs):
     return problems
 
 
+# native.yml の検査の操作の一覧(#603)。操作 → (機種の集合, 待つジョブ, 受け取る tar, Intel Mac の道具の要否)。
+# tar は、None(受け取らない)・"cpu"(build が作った、機種ごとの物)・"universal"(combine が作った、署名後の Mac の物)。
+# 検査の操作を足すときは、ここへ 1 行足す。MAC_BUNDLES からは作らない(両方から同じ操作が抜けても見つけるため)。
+MAC_PLATFORMS = {"macos-x86_64", "macos-arm64"}
+NATIVE_OPERATIONS = {
+    "build-only": (set(RUNNERS), "policy", None, False),
+    "quality": (set(RUNNERS), "policy", None, False),
+    "build-probe": (set(RUNNERS), "build", "cpu", False),
+    "verify-universal": (MAC_PLATFORMS, "combine", "universal", False),
+    "r4d1": (set(RUNNERS), "build", None, False),
+    "r4d2": (set(RUNNERS), "build", None, False),
+    "r4d2b": (set(RUNNERS), "build", None, False),
+    "r4d3": (set(RUNNERS), "build", None, False),
+    "r4d3b": (set(RUNNERS), "build", None, True),
+    "r4d4": (set(RUNNERS), "build", None, True),
+    "r4d5": (set(RUNNERS), "build", None, True),
+    "r4u": (set(RUNNERS), "build", None, False),
+    "r4j": (set(RUNNERS), "build", None, False),
+    "r4q": (set(RUNNERS), "build", None, False),
+    "r4e": (set(RUNNERS), "build", "cpu", False),
+    "r4e-universal": (MAC_PLATFORMS, "combine", "universal", False),
+    "implement-guard": (set(RUNNERS), "build", "cpu", False),
+    "implement-guard-universal": (MAC_PLATFORMS, "combine", "universal", False),
+    "implement-guard-take": (set(RUNNERS), "build", "cpu", False),
+    "implement-guard-take-universal": (MAC_PLATFORMS, "combine", "universal", False),
+    "implement-guard-compare": (set(RUNNERS), "build", "cpu", False),
+    "implement-guard-compare-universal": (MAC_PLATFORMS, "combine", "universal", False),
+    "implement-agent": (set(RUNNERS), "build", "cpu", False),
+    "implement-agent-universal": (MAC_PLATFORMS, "combine", "universal", False),
+    "review-agent": (set(RUNNERS), "build", "cpu", False),
+    "review-agent-universal": (MAC_PLATFORMS, "combine", "universal", False),
+    "r4g": (set(RUNNERS), "build", "cpu", False),
+    "r4g-universal": (MAC_PLATFORMS, "combine", "universal", False),
+    "s3d": (set(RUNNERS), "build", "cpu", True),
+    "s3d-universal": (MAC_PLATFORMS, "combine", "universal", True),
+    "r4a-rest": (set(RUNNERS), "build", "cpu", False),
+    "r4a-rest-universal": (MAC_PLATFORMS, "combine", "universal", False),
+    "r4c": (set(RUNNERS), "build", "cpu", True),
+    "r4c-universal": (MAC_PLATFORMS, "combine", "universal", True),
+    "s2e": (set(RUNNERS), "build", "cpu", False),
+    "s2e-universal": (MAC_PLATFORMS, "combine", "universal", False),
+    "r4h": (set(RUNNERS), "build", "cpu", False),
+    "r4h-universal": (MAC_PLATFORMS, "combine", "universal", False),
+    "d2": ({"linux-x86_64", "linux-arm64"}, "build", "cpu", False),
+    "d2-universal": (MAC_PLATFORMS, "combine", "universal", False),
+    "r4k": (set(RUNNERS), "build", "cpu", False),
+    "r4k-universal": (MAC_PLATFORMS, "combine", "universal", False),
+    "r4n": (set(RUNNERS), "build", "cpu", False),
+    "r4n-universal": (MAC_PLATFORMS, "combine", "universal", False),
+    "r4l": (set(RUNNERS), "build", "cpu", False),
+    "r4l-universal": (MAC_PLATFORMS, "combine", "universal", False),
+    "r4v": (set(RUNNERS), "build", "cpu", True),
+    "r4v-universal": (MAC_PLATFORMS, "combine", "universal", True),
+}
+# 検査ではない、準備・組み立ての操作(1 台で 1 回だけ流すか、どのジョブも流す)。上の一覧には書かない。
+PREPARATION_OPERATIONS = {"prepare", "combine", "package", "test", "mac-tools"}
+# Mac の短い検査を、1 台で順に流すジョブ(#603)。ジョブの名前 → (機種, 操作の並び)。上限と道具の要否は、ここに書かず、
+# operation_timeouts と NATIVE_OPERATIONS から引く。並びは、1 つが約 40 分までになるように、
+# 機種ごとの実測から組んだ(#603)。直したら --write-bundles を流す。
+MAC_BUNDLES = {
+    "mac-intel-1": ("macos-x86_64", ("r4n", "r4e", "implement-guard", "implement-guard-compare-universal")),
+    "mac-intel-2": ("macos-x86_64", ("r4n-universal", "r4q")),
+    "mac-intel-3": ("macos-x86_64", ("s2e", "r4l")),
+    "mac-intel-4": ("macos-x86_64", ("verify-universal", "r4j", "r4d2", "r4d3")),
+    "mac-intel-5": ("macos-x86_64", ("d2-universal", "r4g-universal", "implement-guard-compare")),
+    "mac-intel-6": ("macos-x86_64", ("s2e-universal", "r4g", "implement-agent")),
+    "mac-intel-7": ("macos-x86_64", ("r4h", "r4h-universal", "r4a-rest-universal", "r4l-universal", "implement-guard-take")),
+    "mac-intel-8": ("macos-x86_64", ("r4a-rest", "r4d1", "r4u", "r4e-universal", "r4d2b", "implement-guard-universal",
+                                     "implement-agent-universal", "implement-guard-take-universal", "r4k", "r4k-universal",
+                                     "review-agent", "review-agent-universal")),
+    "mac-intel-tools-1": ("macos-x86_64", ("r4c", "r4d3b", "r4c-universal")),
+    "mac-apple-1": ("macos-arm64", ("r4n", "r4a-rest-universal", "r4u", "implement-agent", "implement-guard-universal",
+                                    "implement-guard-compare")),
+    "mac-apple-2": ("macos-arm64", ("r4n-universal", "r4a-rest", "r4q", "implement-guard", "implement-guard-take")),
+    "mac-apple-3": ("macos-arm64", ("s2e", "verify-universal", "s2e-universal", "implement-agent-universal",
+                                    "implement-guard-compare-universal", "review-agent", "review-agent-universal")),
+    "mac-apple-4": ("macos-arm64", ("d2-universal", "r4g", "r4g-universal", "r4h", "r4h-universal", "r4d2b",
+                                    "implement-guard-take-universal")),
+    "mac-apple-5": ("macos-arm64", ("r4j", "r4l", "r4l-universal", "r4k", "r4k-universal", "r4e", "r4e-universal",
+                                    "r4d1", "r4d3", "r4d2")),
+    "mac-apple-tools-1": ("macos-arm64", ("r4c", "r4d3b", "r4c-universal")),
+}
+BUNDLE_NAME = re.compile(r"mac-(intel|apple)-(tools-)?[0-9]+")
+# まとめたジョブの上限(分)= 準備 + 手順の上限の合計 + 余り。GitHub の 1 ジョブの上限 360 分より短くする。
+BUNDLE_PREPARATION_MINUTES = 15
+BUNDLE_MARGIN_MINUTES = 5
+GITHUB_JOB_LIMIT_MINUTES = 360
+# 1 つの検査が落ちても残りを流す。落ちた事実は変わらないので、ジョブは不合格になる。まとめたジョブの検査の手順だけに付ける。
+BUNDLE_STEP_CONDITION = "${{ !cancelled() }}"
+MATRIX_PLATFORM = "${{ matrix.platform }}"
+DOWNLOAD_FOLDER = "${{ runner.temp }}/native-ci/downloads"
+TAR_ARTIFACTS = {"cpu": "native-build-" + MATRIX_PLATFORM, "universal": "native-universal"}
+WRITE_BUNDLES_COMMAND = POLICY_COMMAND + " --write-bundles"
+# distribution が直接は待たないジョブと、その理由。どちらも検査ではなく準備のジョブで、待つジョブを経て間接に待っている。
+DISTRIBUTION_INDIRECT_JOBS = {
+    "policy": "build と quality が待つ",
+    "mac-tools": "道具を使うジョブが待つ",
+}
+
+
+def operation_command(operation, platform=MATRIX_PLATFORM):
+    """検査の操作の工程のコマンド。verify-universal だけは、機種を渡さない。"""
+    command = f"python3 -B native/ci/build.py {operation}"
+    if operation == "verify-universal":
+        return command
+    # 固定の機種の字面には引用符を付けない(ほかの固定の字面のジョブと同じ)。
+    return command + (f" --platform '{platform}'" if platform == MATRIX_PLATFORM else f" --platform {platform}")
+
+
+def preparation_steps(platform, tars, tools):
+    """検査の手順の前に置く手順: 取得 → 検査 → Python → prepare → tar の受け取り → 道具の受け取り。"""
+    def action(name):
+        return f"{name}@{VERIFIED_ACTIONS[name]}"
+
+    steps = [
+        {"name": "ソース SHA を取得", "uses": action("actions/checkout"),
+         "with": {"repository": SOURCE_REPO, "ref": SOURCE_REF, "persist-credentials": False}},
+        {"name": "ワークフローを検査", "run": POLICY_COMMAND},
+        {"name": "比較用の Python 3.10.11 を用意", "uses": action("actions/setup-python"),
+         "with": {"python-version": "3.10.11"}},
+        {"name": "Rust と比較用の依存を用意", "run": operation_command("prepare", platform)},
+    ]
+    steps += [{"name": "tar を取得", "uses": action("actions/download-artifact"),
+               "with": {"name": TAR_ARTIFACTS[tar].replace(MATRIX_PLATFORM, platform), "path": DOWNLOAD_FOLDER,
+                        "merge-multiple": True}} for tar in tars]
+    if tools:
+        steps.append({**MAC_TOOLS_DOWNLOAD, "with": {**MAC_TOOLS_DOWNLOAD["with"], "pattern": "mac-tools-" + platform}})
+    return steps
+
+
+def operation_needs(operation):
+    _, needs, _, tools = NATIVE_OPERATIONS[operation]
+    return [needs, "mac-tools"] if tools else needs
+
+
+def bundle_minutes(operations):
+    timeouts = operation_timeouts()
+    return (BUNDLE_PREPARATION_MINUTES + sum(timeouts[operation] for operation in operations) + BUNDLE_MARGIN_MINUTES)
+
+
+def bundle_job(name):
+    """表から作る、まとめたジョブの形。native.yml のまとめたジョブは、これと完全に同じ物だけを許す。"""
+    platform, operations = MAC_BUNDLES[name]
+    timeouts = operation_timeouts()
+    tools = NATIVE_OPERATIONS[operations[0]][3]
+    return {
+        "needs": ["combine", "mac-tools"] if tools else "combine",
+        "runs-on": RUNNERS[platform],
+        "timeout-minutes": bundle_minutes(operations),
+        "steps": [
+            *preparation_steps(platform, ("cpu", "universal"), tools),
+            *({"name": f"{operation} の検査", "if": BUNDLE_STEP_CONDITION, "timeout-minutes": timeouts[operation],
+               "run": operation_command(operation, platform)} for operation in operations),
+        ],
+    }
+
+
+def single_job(operation):
+    """今の形(1 操作 1 ジョブ)の、機種の行がまだ無いジョブ。"""
+    _, _, tar, tools = NATIVE_OPERATIONS[operation]
+    return {
+        "needs": operation_needs(operation),
+        "strategy": {"fail-fast": False, "matrix": {"include": []}},
+        "runs-on": "${{ matrix.runner }}",
+        "timeout-minutes": operation_timeouts()[operation],
+        "steps": [*preparation_steps(MATRIX_PLATFORM, () if tar is None else (tar,), tools),
+                  {"name": f"{operation} の検査", "run": operation_command(operation)}],
+    }
+
+
+def bundle_table_problems():
+    """MAC_BUNDLES の書き間違い。1 つでもあれば、まとめたジョブを作らず、開かない。"""
+    problems = []
+    timeouts = operation_timeouts()
+    places = collections.defaultdict(list)
+    for name, (platform, operations) in MAC_BUNDLES.items():
+        if BUNDLE_NAME.fullmatch(name) is None:
+            problems.append(f"{name}: まとめたジョブの名前は mac-intel-<番号>・mac-apple-<番号>(道具を入れる物は -tools- を挟む)にしてください")
+        unknown = [operation for operation in operations
+                   if operation not in NATIVE_OPERATIONS or operation not in timeouts]
+        if not operations or unknown:
+            problems.append(f"{name}: MAC_BUNDLES の操作が空か、NATIVE_OPERATIONS か上限の表にありません: {unknown}")
+            continue
+        for operation in operations:
+            places[platform, operation].append(name)
+            if platform not in MAC_PLATFORMS or platform not in NATIVE_OPERATIONS[operation][0]:
+                problems.append(f"{name}: 操作 {operation} は {platform} で流しません")
+        if len({NATIVE_OPERATIONS[operation][3] for operation in operations}) != 1:
+            problems.append(f"{name}: 道具を入れる検査と入れない検査を、同じジョブにまとめられません(検査の条件が変わるため)")
+        minutes = bundle_minutes(operations)
+        if minutes >= GITHUB_JOB_LIMIT_MINUTES:
+            problems.append(f"{name}: ジョブの上限が {minutes} 分で、{GITHUB_JOB_LIMIT_MINUTES} 分未満になりません。"
+                            "空きのあるまとめたジョブへ移すか、新しく作ってください")
+    problems += [f"{operation}: {platform} の検査が、まとめたジョブに重なっています: {'・'.join(names)}"
+                 for (platform, operation), names in places.items() if len(names) != 1]
+    return problems
+
+
+def matrix_rows(job):
+    """ジョブの matrix の include。読めない形なら None。"""
+    try:
+        return job["strategy"]["matrix"]["include"]
+    except (KeyError, TypeError):
+        return None
+
+
+def open_bundles(document):
+    """まとめたジョブを今の形(1 操作 1 ジョブ)に開いた控えと、問題の一覧を返す。
+
+    開くのは、表から作った形と完全に同じジョブだけ。違う物は開かずに残すので、`if` などの今までの決まりでも不合格になる。
+    distribution の needs の中のまとめたジョブの名前は、その中の操作の名前に置き換える。"""
+    jobs = document.get("jobs") if isinstance(document, dict) else None
+    if not isinstance(jobs, dict):
+        return document, []
+    present = [name for name in jobs if name in MAC_BUNDLES]
+    problems = [f"{name}: MAC_BUNDLES に無いまとめたジョブです" for name in jobs
+                if name not in MAC_BUNDLES and BUNDLE_NAME.fullmatch(name)]
+    if not present:
+        return document, problems
+    problems += bundle_table_problems()
+    if problems:
+        return document, problems
+    opened = {}
+    for name in present:
+        if same_json(jobs[name], bundle_job(name)):
+            opened[name] = MAC_BUNDLES[name]
+        else:
+            problems.append(f"{name}: まとめたジョブが、表 MAC_BUNDLES から作った形と違います({WRITE_BUNDLES_COMMAND} で書き直せます)")
+    result = {name: job for name, job in jobs.items() if name not in opened}
+    copied = set()
+    for name, (platform, operations) in opened.items():
+        for operation in operations:
+            if operation not in copied:
+                copied.add(operation)
+                if operation in result and matrix_rows(result[operation]) == []:
+                    # 開くと Mac の行が足されて見えなくなるので、もとのジョブが 1 機種も流さないことを先に止める。
+                    problems.append(f"{operation}: 開く前のジョブの matrix に機種が 1 つもありません(include が空です)")
+                result[operation] = json.loads(json.dumps(result[operation])) if operation in result else single_job(operation)
+            try:
+                rows = result[operation]["strategy"]["matrix"]["include"]
+                rows.append({"platform": platform, "runner": RUNNERS[platform]})
+            except (AttributeError, KeyError, TypeError):
+                problems.append(f"{operation}: matrix に機種の一覧が無いので、{name} の {platform} を足せません")
+    distribution = result.get("distribution")
+    if isinstance(distribution, dict) and isinstance(distribution.get("needs"), list):
+        needs = []
+        for name in distribution["needs"]:
+            if isinstance(name, str) and name in opened:
+                # 書いてある物の重なりは残し(check_distribution が見つける)、置き換えで増える重なりだけを省く。
+                needs += [operation for operation in opened[name][1] if operation not in [*needs, *distribution["needs"]]]
+            else:
+                needs.append(name)
+        result["distribution"] = {**distribution, "needs": needs}
+    return {**document, "jobs": result}, problems
+
+
+def job_operations(job):
+    """ジョブが流す (操作, 機種, 行のほかの欄) の一覧。機種は matrix の行か、固定の runs-on から読む。"""
+    if not isinstance(job, dict) or not isinstance(job.get("steps"), list):
+        return []
+    strategy = job.get("strategy")
+    matrix = strategy.get("matrix") if isinstance(strategy, dict) else None
+    rows = matrix.get("include") if isinstance(matrix, dict) else None
+    if isinstance(rows, list):
+        # 同じ機種の検査を分けて流す行(ほかの欄が違う行)は、重なりと数えない。
+        platforms = [(row.get("platform"), json.dumps({key: value for key, value in row.items()
+                                                       if key not in ("platform", "runner")}, sort_keys=True))
+                     for row in rows if isinstance(row, dict)]
+    else:
+        platforms = [(platform, "{}") for platform, runner in RUNNERS.items() if runner == job.get("runs-on")]
+    operations = [native_build_command(step.get("run")) for step in job["steps"] if isinstance(step, dict)]
+    return [(operation, platform, detail) for operation in operations
+            if operation is not None and operation not in PREPARATION_OPERATIONS for platform, detail in platforms]
+
+
+def check_operations(jobs):
+    """開いた形の(操作, 機種)が NATIVE_OPERATIONS と過不足なく同じで、重なりが無いことと、待つジョブと tar を確かめる。"""
+    problems = []
+    found = collections.Counter()
+    for name, job in jobs.items():
+        for operation in dict.fromkeys(operation for operation, _, _ in job_operations(job)):
+            if operation not in NATIVE_OPERATIONS:
+                problems.append(f"{name}: 操作 {operation} が NATIVE_OPERATIONS にありません。1 行足してください")
+                continue
+            if not same_json(job.get("needs"), operation_needs(operation)):
+                problems.append(f"{name}: 操作 {operation} の needs は {operation_needs(operation)} が必要です")
+            tar = NATIVE_OPERATIONS[operation][2]
+            received = [step["with"].get("name") for step in job["steps"] if isinstance(step, dict)
+                        and str(step.get("uses", "")).startswith("actions/download-artifact@")
+                        and isinstance(step.get("with"), dict) and not same_json(step, MAC_TOOLS_DOWNLOAD)]
+            if received != ([] if tar is None else [TAR_ARTIFACTS[tar]]):
+                problems.append(f"{name}: 操作 {operation} が受け取る tar が、NATIVE_OPERATIONS と違います: {received}")
+        found.update((operation, str(platform), detail) for operation, platform, detail in job_operations(job))
+    pairs = {(operation, platform) for operation, platform, _ in found}
+    wanted = {(operation, platform) for operation, row in NATIVE_OPERATIONS.items() for platform in row[0]}
+    problems += [f"{operation}: {platform} の検査がありません" for operation, platform in sorted(wanted - pairs)]
+    problems += [f"{operation}: {platform} の検査は NATIVE_OPERATIONS にありません"
+                 for operation, platform in sorted(pairs - wanted) if operation in NATIVE_OPERATIONS]
+    problems += [f"{operation}: {platform} の検査が重なっています({number} 回)"
+                 for (operation, platform, _), number in sorted(found.items()) if number != 1]
+    return problems
+
+
+def distribution_needs(jobs):
+    """distribution が待つジョブ: 自身と、間接に待つ準備のジョブを除く全部(native.yml の並び)。"""
+    return [name for name in jobs if name != "distribution" and name not in DISTRIBUTION_INDIRECT_JOBS]
+
+
+def check_distribution(jobs):
+    """検査のジョブが 1 つでも落ちたら配布物を作らないよう、distribution が全部の検査を待つことを確かめる。"""
+    distribution = jobs.get("distribution")
+    if not isinstance(distribution, dict):
+        return []  # 必須のジョブの確かめが不合格にする。
+    needs = distribution.get("needs")
+    if not isinstance(needs, list) or not all(isinstance(name, str) for name in needs):
+        return [f"distribution: needs はジョブの名前の一覧が必要です({WRITE_BUNDLES_COMMAND} で直せます)"]
+    wanted = distribution_needs(jobs)
+    problems = [f'{name}: 検査のジョブなので、distribution の needs に "{name}" を足してください({WRITE_BUNDLES_COMMAND} でも直せます)'
+                for name in wanted if name not in needs]
+    for name in dict.fromkeys(needs):
+        if name not in jobs:
+            problems.append(f'{name}: native.yml に無いジョブなので、distribution の needs から "{name}" を消してください'
+                            f"({WRITE_BUNDLES_COMMAND} でも直せます)")
+        elif name not in wanted:
+            reason = DISTRIBUTION_INDIRECT_JOBS.get(name, "distribution 自身")
+            problems.append(f'{name}: 直接待つジョブではないので({reason})、distribution の needs から "{name}" を消してください')
+        if needs.count(name) != 1:
+            problems.append(f'distribution: needs に "{name}" が {needs.count(name)} 回あります')
+    return problems
+
+
+def check_native_bundles(document):
+    """native.yml に、表のまとめたジョブが全部あることを確かめる(形は open_bundles が確かめる)。"""
+    jobs = document.get("jobs") if isinstance(document, dict) else None
+    if not isinstance(jobs, dict):
+        return []
+    return bundle_table_problems() + [
+        f"{name}: 表 MAC_BUNDLES のまとめたジョブがありません({WRITE_BUNDLES_COMMAND} で書けます)"
+        for name in MAC_BUNDLES if name not in jobs]
+
+
+def write_bundles(root=ROOT):
+    """native.yml のまとめたジョブを表から、distribution の needs を書き直した後の全ジョブから書き直す。"""
+    problems = bundle_table_problems()
+    if problems:
+        raise ValueError("MAC_BUNDLES を直してください: " + " / ".join(problems))
+    path = Path(root) / ".github/workflows/native.yml"
+    document = read_json(path)
+    jobs = document.get("jobs") if isinstance(document, dict) else None
+    if not isinstance(jobs, dict) or not isinstance(jobs.get("distribution"), dict):
+        raise ValueError("native.yml に jobs と distribution が必要です")
+    # 今ある物は同じ場所で書き直し、新しい物は末尾に足す。表から消えたまとめたジョブは消す。
+    jobs = {name: bundle_job(name) if name in MAC_BUNDLES else job for name, job in jobs.items()
+            if name in MAC_BUNDLES or BUNDLE_NAME.fullmatch(name) is None}
+    jobs.update({name: bundle_job(name) for name in MAC_BUNDLES if name not in jobs})
+    jobs["distribution"] = {**jobs["distribution"], "needs": distribution_needs(jobs)}
+    write_json(path, {**document, "jobs": jobs})
+
+
 def check_native_required(document):
     """native.yml だけに当てる追加の判定(必須のジョブと、R4E・S3I-A・R4G の比較のジョブの工程・機種・needs)。"""
     if not isinstance(document, dict) or not isinstance(document.get("jobs"), dict):
         return []
-    jobs = document["jobs"]
-    problems = [f"必須のジョブがありません: {name}" for name in REQUIRED_NATIVE_JOBS if name not in jobs]
+    # distribution の needs は、開く前の、実際に動くジョブの名前で照らす。
+    problems = check_distribution(document["jobs"])
+    jobs = open_bundles(document)[0]["jobs"]
+    problems += [f"必須のジョブがありません: {name}" for name in REQUIRED_NATIVE_JOBS if name not in jobs]
     # 比較のジョブの一覧を足すときは、この並びに足す。
-    for name, subcommand, platforms, needs in (*COMPARISON_JOBS, *R4G_JOBS, *R4C_JOBS, *S2E_JOBS, *D2_JOBS, *IMPLEMENT_GUARD_TAKE_JOBS, *R4L_JOBS):
+    for name, subcommand, platforms, needs in (*COMPARISON_JOBS, *R4G_JOBS, *R4C_JOBS, *S2E_JOBS, *D2_JOBS, *IMPLEMENT_GUARD_TAKE_JOBS, *R4L_JOBS, *R4V_JOBS, *BUILD_JOBS):
         job = jobs.get(name)
         if not isinstance(job, dict):
             continue
@@ -395,13 +792,87 @@ def check_native_required(document):
         if job.get("needs") != needs:
             problems.append(f"{name}: needs は {needs} が必要です")
     problems.extend(check_mac_tools(jobs))
+    problems.extend(check_s3d_jobs(jobs, required=True))
+    problems.extend(check_operations(jobs))
     return problems
+
+
+def operation_timeouts():
+    """操作ごとの上限(分)。今の形のジョブと、まとめたジョブの手順(#603)の両方に当てる。"""
+    # R4Bはbuildで2回、署名後は各CPUで1回比較する。外側で打ち切らない。
+    # S2L(#468)はbuildの各回の比較とqualityの単体・変異の検査、署名後の各CPUの比較を足す。
+    # R4Rのpush用run 43085900763でMac Intelのbuildが48.2分・verify-universalが26.6分を使ったため、120分・60分にする。
+    # R4U(#480)の比較は build の枠に入れず、ジョブ r4u で流す(2026-11-12 12:59 の決定)。
+    native_timeouts = {"build": 120, "verify-universal": 60, "r4u": 30}
+    native_timeouts.update(S3D_TIMEOUTS)
+    # R4D-1 の比較は build の後の専用ジョブで流す。上限は 30 分。
+    native_timeouts["r4d1"] = 30
+    # R4D-2 の比較も build の後の専用ジョブで流す。上限は 30 分。
+    native_timeouts["r4d2"] = 30
+    # R4D-2b の比較も build の後の専用ジョブで流す。上限は 30 分。
+    native_timeouts["r4d2b"] = 30
+    # R4D-3b の比較も build の後の専用ジョブで流す。最長の 2 倍を 5 分単位に切り上げる。
+    # 実測の最長は Intel Mac の 10.4 分(道具を受け取る形〈#569〉。run 52019874916)で、2 倍の 20.8 分は 25 分に切り上がるが、
+    # 道具の準備が延びる前の上限 30 分より短くしない。
+    native_timeouts["r4d3b"] = 30
+    # R4D-4 の比較も build の後の専用ジョブで流す。上限は 90 分。Intel の Mac で、道具の用意に 22.5 分、
+    # 比較に 1,663.8 秒かかったため(run 51983331076)。
+    native_timeouts["r4d4"] = 90
+    # R4D-5 の比較も build の後の専用ジョブで流す。上限は、道具の用意が同じ R4D-4 と同じ 90 分。
+    native_timeouts["r4d5"] = 90
+    # R4Gは時間の枠に入らないので、別のジョブ(r4g・r4g-universal)で比較する(2026-11-12 12:59 の決定)。
+    native_timeouts.update(R4G_TIMEOUTS)
+    # R4Eも時間の枠に入らないので、別のジョブ(r4e・r4e-universal)で比較する。
+    native_timeouts.update({"r4e": 30, "r4e-universal": 30})
+    # S3I-Aの比較のジョブ(手元の所要時間の 2 倍以上。2026-11-12 12:59 の決定)。
+    native_timeouts.update({"implement-guard": 45, "implement-guard-universal": 20})
+    # R4A 残り 5 本は、1 回の比較の上限 900 秒 × 比較の回数 + 比較器の自己検査(900 秒)+ 準備と余裕で決める(r4a-rest は 2 回の時の値のまま 60 分〈比較は 1 回になった。#516〉、r4a-rest-universal は 1 回で 45 分)。
+    native_timeouts.update({"r4a-rest": 60, "r4a-rest-universal": 45})
+    # R4C(#478)の比較も別のジョブ(r4c・r4c-universal)で流す。
+    # r4c は最長の 2 倍を 5 分単位に切り上げる: Intel Mac の 16.5 分(道具を受け取る形〈#569〉。run 52019874916)の 2 倍の 33 分から 35 分。
+    # r4c-universal は、道具を受け取る形でまだ測っていないので変えない。
+    native_timeouts.update({"r4c": 35, "r4c-universal": 60})
+    # S2E(#470)の比較も別のジョブ(s2e・s2e-universal)で流す。
+    native_timeouts.update(S2E_TIMEOUTS)
+    # S3I-B(#475)の take の比較も別のジョブ(implement-guard-take・implement-guard-take-universal)で流す。
+    native_timeouts.update(IMPLEMENT_GUARD_TAKE_TIMEOUTS)
+    # S3I-C(#476)の比較も別のジョブ(implement-guard-compare・implement-guard-compare-universal)で流す。
+    native_timeouts.update(IMPLEMENT_GUARD_COMPARE_TIMEOUTS)
+    # R4D-3(#485)の比較も別のジョブ(r4d3)で流す。
+    native_timeouts.update(R4D3_TIMEOUTS)
+    # R4H-1(#550)の比較も別のジョブ(r4h・r4h-universal)で流す。
+    native_timeouts.update(R4H_TIMEOUTS)
+    # D2(#542)の製品の実行ファイルでの比較も別のジョブ(d2・d2-universal)で流す。
+    native_timeouts.update(D2_TIMEOUTS)
+    # R4X-1(#545)の比較も別のジョブ(implement-agent・implement-agent-universal)で流す。根拠は docs/testing.md の R4X-1 の節。
+    native_timeouts.update(R4X1_TIMEOUTS)
+    # R4J(#498)の比較のジョブ r4j(上限の式は build.py の R4J_COMMAND の横)。
+    native_timeouts.update({"r4j": 30})
+    # R4K(#588)の比較も別のジョブ(r4k・r4k-universal)で流す。
+    native_timeouts.update(R4K_TIMEOUTS)
+    # R4Q(#494)の比較はジョブ r4q で流す。上限は最初の CI で所要時間を測るまで仮に 60 分(設計の Task 3.3)。
+    native_timeouts["r4q"] = 60
+    # R4N(#546)の比較も別のジョブ(r4n・r4n-universal)で流す。
+    native_timeouts.update(R4N_TIMEOUTS)
+    # R4L(#547)の比較も別のジョブ(r4l・r4l-universal)で流す。
+    native_timeouts.update(R4L_TIMEOUTS)
+    # R4X-4(#567)の比較も別のジョブ(review-agent・review-agent-universal)で流す。
+    native_timeouts.update(R4X4_TIMEOUTS)
+    # R4V(#590)の比較も別のジョブ(r4v・r4v-universal)で流す。
+    native_timeouts.update(R4V_TIMEOUTS)
+    # 操作 build を分けた 3 つ(#603)。
+    native_timeouts.update(BUILD_TIMEOUTS)
+    # Intel Mac の比較の道具(#569)を用意するジョブ mac-tools。
+    native_timeouts.update(MAC_TOOLS_TIMEOUTS)
+    return native_timeouts
 
 
 def check_document(document):
     if not isinstance(document, dict):
         return ["ワークフローは object が必要です"]
-    problems = []
+    # まとめたジョブ(#603)は、決めた形と同じときだけ今の形に開き、下の決まりを開いた形に当てる。
+    document, problems = open_bundles(document)
+    native_timeouts = operation_timeouts()
     if set(document) - TOP_KEYS:
         problems.append("トップの設定は name・on・concurrency・permissions・jobs に限ります")
     events = document.get("on")
@@ -450,65 +921,6 @@ def check_document(document):
             continue
         if set(job) - JOB_KEYS:
             problems.append(f"{name}: job の設定は needs・strategy・runs-on・timeout-minutes・steps に限ります")
-        # R4Bはbuildで2回、署名後は各CPUで1回比較する。外側で打ち切らない。
-        # S2L(#468)はbuildの各回の比較とqualityの単体・変異の検査、署名後の各CPUの比較を足す。
-        # R4Rのpush用run 43085900763でMac Intelのbuildが48.2分・verify-universalが26.6分を使ったため、120分・60分にする。
-        # R4U(#480)の比較は build の枠に入れず、ジョブ r4u で流す(2026-11-12 12:59 の決定)。
-        native_timeouts = {"build": 120, "verify-universal": 60, "r4u": 30}
-        native_timeouts.update(S3D_TIMEOUTS)
-        # R4D-1 の比較は build の後の専用ジョブで流す。上限は 30 分。
-        native_timeouts["r4d1"] = 30
-        # R4D-2 の比較も build の後の専用ジョブで流す。上限は 30 分。
-        native_timeouts["r4d2"] = 30
-        # R4D-2b の比較も build の後の専用ジョブで流す。上限は 30 分。
-        native_timeouts["r4d2b"] = 30
-        # R4D-3b の比較も build の後の専用ジョブで流す。最長の 2 倍を 5 分単位に切り上げる。
-        # 実測の最長は Intel Mac の 10.4 分(道具を受け取る形〈#569〉。run 52019874916)で、2 倍の 20.8 分は 25 分に切り上がるが、
-        # 道具の準備が延びる前の上限 30 分より短くしない。
-        native_timeouts["r4d3b"] = 30
-        # R4D-4 の比較も build の後の専用ジョブで流す。上限は 90 分。Intel の Mac で、道具の用意に 22.5 分、
-        # 比較に 1,663.8 秒かかったため(run 51983331076)。
-        native_timeouts["r4d4"] = 90
-        # R4D-5 の比較も build の後の専用ジョブで流す。上限は、道具の用意が同じ R4D-4 と同じ 90 分。
-        native_timeouts["r4d5"] = 90
-        # R4Gは時間の枠に入らないので、別のジョブ(r4g・r4g-universal)で比較する(2026-11-12 12:59 の決定)。
-        native_timeouts.update(R4G_TIMEOUTS)
-        # R4Eも時間の枠に入らないので、別のジョブ(r4e・r4e-universal)で比較する。
-        native_timeouts.update({"r4e": 30, "r4e-universal": 30})
-        # S3I-Aの比較のジョブ(手元の所要時間の 2 倍以上。2026-11-12 12:59 の決定)。
-        native_timeouts.update({"implement-guard": 45, "implement-guard-universal": 20})
-        # R4A 残り 5 本は、1 回の比較の上限 900 秒 × 比較の回数 + 比較器の自己検査(900 秒)+ 準備と余裕で決める(r4a-rest は 2 回の時の値のまま 60 分〈比較は 1 回になった。#516〉、r4a-rest-universal は 1 回で 45 分)。
-        native_timeouts.update({"r4a-rest": 60, "r4a-rest-universal": 45})
-        # R4C(#478)の比較も別のジョブ(r4c・r4c-universal)で流す。
-        # r4c は最長の 2 倍を 5 分単位に切り上げる: Intel Mac の 16.5 分(道具を受け取る形〈#569〉。run 52019874916)の 2 倍の 33 分から 35 分。
-        # r4c-universal は、道具を受け取る形でまだ測っていないので変えない。
-        native_timeouts.update({"r4c": 35, "r4c-universal": 60})
-        # S2E(#470)の比較も別のジョブ(s2e・s2e-universal)で流す。
-        native_timeouts.update(S2E_TIMEOUTS)
-        # S3I-B(#475)の take の比較も別のジョブ(implement-guard-take・implement-guard-take-universal)で流す。
-        native_timeouts.update(IMPLEMENT_GUARD_TAKE_TIMEOUTS)
-        # S3I-C(#476)の比較も別のジョブ(implement-guard-compare・implement-guard-compare-universal)で流す。
-        native_timeouts.update(IMPLEMENT_GUARD_COMPARE_TIMEOUTS)
-        # R4D-3(#485)の比較も別のジョブ(r4d3)で流す。
-        native_timeouts.update(R4D3_TIMEOUTS)
-        # R4H-1(#550)の比較も別のジョブ(r4h・r4h-universal)で流す。
-        native_timeouts.update(R4H_TIMEOUTS)
-        # D2(#542)の製品の実行ファイルでの比較も別のジョブ(d2・d2-universal)で流す。
-        native_timeouts.update(D2_TIMEOUTS)
-        # R4X-1(#545)の比較も別のジョブ(implement-agent・implement-agent-universal)で流す。根拠は docs/testing.md の R4X-1 の節。
-        native_timeouts.update(R4X1_TIMEOUTS)
-        # R4J(#498)の比較のジョブ r4j(上限の式は build.py の R4J_COMMAND の横)。
-        native_timeouts.update({"r4j": 30})
-        # R4Q(#494)の比較はジョブ r4q で流す。上限は最初の CI で所要時間を測るまで仮に 60 分(設計の Task 3.3)。
-        native_timeouts["r4q"] = 60
-        # R4N(#546)の比較も別のジョブ(r4n・r4n-universal)で流す。
-        native_timeouts.update(R4N_TIMEOUTS)
-        # R4L(#547)の比較も別のジョブ(r4l・r4l-universal)で流す。
-        native_timeouts.update(R4L_TIMEOUTS)
-        # R4X-4(#567)の比較も別のジョブ(review-agent・review-agent-universal)で流す。
-        native_timeouts.update(R4X4_TIMEOUTS)
-        # Intel Mac の比較の道具(#569)を用意するジョブ mac-tools。
-        native_timeouts.update(MAC_TOOLS_TIMEOUTS)
         steps = job.get("steps")
         for step in steps if isinstance(steps, list) else []:
             command = step.get("run") if isinstance(step, dict) else None
@@ -518,6 +930,9 @@ def check_document(document):
                 timeout = job.get("timeout-minutes")
                 if type(timeout) is not int or timeout != required:
                     problems.append(f"{name}: timeout-minutes は {required} が必要です")
+            # 行の機種と違う機種を流す書き方(固定の --platform など)で、検査が抜けないようにする。
+            if operation in NATIVE_OPERATIONS and command != operation_command(operation):
+                problems.append(f"{name}: 操作 {operation} は {operation_command(operation)} の形で流してください")
         strategy = job.get("strategy")
         valid_matrix = False
         if "strategy" in job:
@@ -551,6 +966,8 @@ def check_document(document):
         comparison_indices = [index for index, step in enumerate(steps) if isinstance(step, dict)
                               and native_build_command(step.get("run")) in {"build", "reproduce", "verify-universal", "r4u", "r4d1", "r4e", "r4e-universal", "implement-guard", "implement-guard-universal", "r4c", "r4c-universal"}]
         comparison_indices += [index for index, step in enumerate(steps) if isinstance(step, dict)
+                               and native_build_command(step.get("run")) in BUILD_TIMEOUTS]
+        comparison_indices += [index for index, step in enumerate(steps) if isinstance(step, dict)
                                and native_build_command(step.get("run")) in R4G_TIMEOUTS]
         comparison_indices += [index for index, step in enumerate(steps) if isinstance(step, dict)
                                and native_build_command(step.get("run")) in S3D_OPERATIONS]
@@ -577,6 +994,8 @@ def check_document(document):
                                and native_build_command(step.get("run")) in R4X1_TIMEOUTS]
         comparison_indices += [index for index, step in enumerate(steps) if isinstance(step, dict)
                                and native_build_command(step.get("run")) in R4J_OPERATIONS]
+        comparison_indices += [index for index, step in enumerate(steps) if isinstance(step, dict)
+                               and native_build_command(step.get("run")) in R4K_TIMEOUTS]
         # R4Q(#494)の比較も、checkout 直後の検査の後に Python 3.10.11 を用意してから流す。
         comparison_indices += [index for index, step in enumerate(steps) if isinstance(step, dict)
                                and native_build_command(step.get("run")) == "r4q"]
@@ -586,6 +1005,8 @@ def check_document(document):
                                and native_build_command(step.get("run")) in R4L_TIMEOUTS]
         comparison_indices += [index for index, step in enumerate(steps) if isinstance(step, dict)
                                and native_build_command(step.get("run")) in R4X4_TIMEOUTS]
+        comparison_indices += [index for index, step in enumerate(steps) if isinstance(step, dict)
+                               and native_build_command(step.get("run")) in R4V_TIMEOUTS]
         python_indices = [index for index, step in enumerate(steps) if isinstance(step, dict)
                           and str(step.get("uses", "")).startswith("actions/setup-python@")]
         if comparison_indices and (len(python_indices) != 1 or not 2 <= python_indices[0] < min(comparison_indices)):
@@ -648,18 +1069,20 @@ def check_document(document):
     return problems
 
 
-def check_s3d_jobs(jobs):
-    """build を流すワークフローでは、S3D の比較のジョブを必須にする(機種をそろえ、省けない形に限る)。"""
+def check_s3d_jobs(jobs, required=False):
+    """build を流すワークフローでは、S3D の比較のジョブを必須にする(機種をそろえ、省けない形に限る)。
+
+    native.yml には required を付け、build の操作の名前が変わっても必ず求める。"""
     found = {operation: [] for operation in S3D_OPERATIONS}
     builds = False
     for job in jobs.values():
         steps = job.get("steps") if isinstance(job, dict) else None
         for step in steps if isinstance(steps, list) else []:
             operation = native_build_command(step.get("run") if isinstance(step, dict) else None)
-            builds = builds or operation == "build"
+            builds = builds or operation in {"build", "build-only"}
             if operation in found:
                 found[operation].append((job, step["run"]))
-    if not builds:
+    if not builds and not required:
         return []
     problems = []
     if any(RUNNERS.get(platform) != runner for platform, runner in S3D_BASE_RUNNERS.items()):
@@ -712,10 +1135,15 @@ def check_workflows(root=ROOT):
             errors = [f"JSON 形式の YAML が必要です(重複キーも拒否します): {error}"]
         if path.name == "native.yml":
             try:
-                errors = [*errors, *check_native_required(read_json(path))]
+                native = read_json(path)
+                errors = [*errors, *check_native_bundles(native), *check_native_required(native)]
             except (OSError, ValueError):
                 pass
-        problems.extend(f"{path.name}: {error}" for error in errors)
+        elif isinstance(document, dict) and isinstance(document.get("jobs"), dict):
+            errors = [*errors, *(f"{name}: まとめたジョブを置けるのは native.yml だけです"
+                                 for name in document["jobs"] if name in MAC_BUNDLES)]
+        # 同じ決まりを check_document と check_native_required の両方が当てるので、同じ文は 1 回だけ出す。
+        problems.extend(f"{path.name}: {error}" for error in dict.fromkeys(errors))
         problems.extend(overlap_problems(path.name, document, names))
     return problems
 
@@ -723,7 +1151,15 @@ def check_workflows(root=ROOT):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, default=ROOT)
+    parser.add_argument("--write-bundles", action="store_true",
+                        help="native.yml のまとめたジョブと distribution の needs を、表と全ジョブから書き直してから検査する")
     args = parser.parse_args()
+    if args.write_bundles:
+        try:
+            write_bundles(args.root)
+        except (OSError, ValueError) as error:
+            print(f"ERROR: {error}", file=sys.stderr)
+            return 1
     problems = check_workflows(args.root)
     for problem in problems:
         print("ERROR: " + problem, file=sys.stderr)

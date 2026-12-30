@@ -28,7 +28,7 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[2]
 MUTATIONS = Path(__file__).with_name('implement_agent_fixtures') / 'mutations'
 CHECKER = ROOT / 'native/ci/check_implement_agent.py'
-EXPECTED = 58
+EXPECTED = 61
 RUN_MUTATIONS = Path(__file__).with_name('implement_agent_run_fixtures') / 'mutations'
 RUN_CHECKER = ROOT / 'native/ci/check_implement_agent_run.py'
 RUN_EXPECTED = 59

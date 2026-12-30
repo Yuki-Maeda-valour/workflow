@@ -3,7 +3,7 @@
 
 正しい例(今回ビルドした検査専用入口)を先に通し、次に 1 か所ずつ壊した偽の入口(追加の決定 4 の名前を
 受け継いだ値と違う値で渡すものを含む)・時間切れ・実行不能・0 件・
-境界の印の誤用・版の違う道具の文・musl の strerror の文・selftest の許す失敗の一覧の外れと中の成功・
+消した境界の印の終了値・版の違う道具の文・musl の strerror の文・selftest の許す失敗の一覧の外れと中の成功・
 Rust を通った行の不足を与え、すべて失敗になることを確かめる。bash 4.0 以上が無い Mac をまねた範囲 mac・signed
 (偽の bash 3.2 を PATH の先頭に置く)で、Mac の固定期待の全件が比べられて合格することも確かめる。偽の入口は C で組み、本物を起動してから
 (または起動の前に)1 か所だけを変える。詰めた FIFO の段の見分け方(偽の /proc)と、段の始めの試しの各経路・
@@ -272,8 +272,10 @@ class Broken(unittest.TestCase):
     def test_fake_git_call(self):
         self.expect('git', self.cases('taskmd-diff 偽の git'), '偽の git')
 
-    def test_boundary_misuse(self):
-        self.expect('boundary', self.cases('same'), '境界の印')
+    def test_the_retired_code_is_a_failure(self):
+        # 消した境界の印の終了値(99)は、前の単位で境界を許していた compare の件でも不合格。
+        self.expect('boundary', self.cases('same'), '境界の印の終了値')
+        self.expect('boundary', self.cases('compare 4-meta.txt が無い'), '境界の印の終了値')
 
     def test_timeout(self):
         case = dataclasses.replace(self.cases('引数なし')[0], timeout=2)

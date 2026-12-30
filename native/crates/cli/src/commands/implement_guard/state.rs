@@ -204,9 +204,25 @@ pub fn emit_incomparable(
     Ok(())
 }
 
+/// `sha256sum <file` の失敗(errno)。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ShaFail {
+    /// リダイレクトで開けない(文は bash が出す)。
+    Open(i32),
+    /// 開けたが読めない(文は `sha256sum` が出す)。
+    Read(i32),
+}
+
 /// ファイルの sha256(`sha256sum <file`。開けない・読めない・リンクを辿った先が読めなければ `None`)。
 pub fn file_sha256(path: &[u8]) -> Option<String> {
-    let mut file = fs::File::open(Path::new(OsStr::from_bytes(path))).ok()?;
+    file_sha256_detail(path).ok()
+}
+
+/// `file_sha256` の、失敗の種類つき。
+pub fn file_sha256_detail(path: &[u8]) -> Result<String, ShaFail> {
+    let errno_of = |error: &std::io::Error| error.raw_os_error().unwrap_or(os::errno::EIO);
+    let mut file = fs::File::open(Path::new(OsStr::from_bytes(path)))
+        .map_err(|error| ShaFail::Open(errno_of(&error)))?;
     let mut hasher = Sha256::new();
     let mut buffer = vec![0u8; 65536];
     loop {
@@ -214,10 +230,10 @@ pub fn file_sha256(path: &[u8]) -> Option<String> {
             Ok(0) => break,
             Ok(n) => hasher.update(buffer.get(..n).unwrap_or_default()),
             Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
-            Err(_) => return None,
+            Err(error) => return Err(ShaFail::Read(errno_of(&error))),
         }
     }
-    Some(hex(&hasher.finalize()))
+    Ok(hex(&hasher.finalize()))
 }
 
 fn hex(bytes: &[u8]) -> String {

@@ -27,6 +27,7 @@ from pathlib import Path
 if str(Path(__file__).resolve().parent) not in sys.path:
     sys.path.append(str(Path(__file__).resolve().parent))
 import check_diagnostic_plan as plans  # noqa: E402
+from loop_startup_trace import join_unfinished  # noqa: E402
 
 base = plans.base
 LEGACY, EXPIRED = base.LEGACY, base.EXPIRED
@@ -558,8 +559,8 @@ def command_problems(lines, allowed):
 
 
 def trace_problems(text, marks=MARKS):
-    """strace の記録に、目印のある名前の `open` か `readlink` が無いか。"""
-    rows = [row for row in text.splitlines() if re.search(r'\b(open|openat|readlink|readlinkat)\(', row)]
+    """strace の記録に、目印のある名前の `open` か `readlink` が無いか。2 行に分かれた呼出しは、結果の側の目印も見るため、1 行へ戻して読む(#614)。"""
+    rows = [row for row in join_unfinished(text.splitlines()) if re.search(r'\b(open|openat|readlink|readlinkat)\(', row)]
     if not rows: return ['strace の記録が空である']
     return ['除外に当たる名前を開いた: %s' % row[:300] for row in rows if any(mark in row for mark in marks)][:3]
 

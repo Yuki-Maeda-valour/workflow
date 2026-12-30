@@ -1,5 +1,5 @@
 //! S3I-C の単体テスト。`cargo test -p dev-workflow-cli --example implement_guard_contract` で流れる。
-//! - S3I-C の失敗の場所の表の各行が、固定した旧版のその行番号の行にあること。
+//! - S3I-C と S3I-C2 の失敗の場所の表の各行が、固定した旧版のその行番号の行にあること。
 //! - 記録の行との照合(`candidate_row`)の許す 2 つと、許さない違い。`diff_fs_meta` の並び。添え字の算術。
 //! - `config-check`・`compare` の全体: この実行物を子のプロセスとして起動し(`reader_child`)、Rust の take が
 //!   作った記録を読む。`GIT_SKIPPED` の出方・記録の不正な行・`.work-*` を消せないとき・hooks か設定が
@@ -10,7 +10,8 @@ use super::shell::Sub;
 use super::sites;
 use super::take::Take;
 use super::take_tests::{
-    RUST_ONLY_MKFIFO, TakeWorld, normalize_take, pid_recording_git, run_take_child, signal_world,
+    RUST_ONLY_MKFIFO, TakeWorld, git_in, normalize_take, pid_recording_git, run_take_child,
+    signal_world,
 };
 use super::tests::{context_for, fake_shell, make_world, serial};
 use sha2::{Digest, Sha256};
@@ -31,7 +32,7 @@ const OLD: &str = include_str!(
 #[test]
 fn verify_sites_match_the_old_script() {
     let lines: Vec<&str> = OLD.split('\n').collect();
-    for site in sites::VERIFY_ALL {
+    for site in sites::VERIFY_ALL.iter().chain(sites::COMPARE_ALL) {
         assert!(
             lines[site.line as usize - 1].contains(site.text),
             "{} (行 {}) に字面が無い: {}",
@@ -41,11 +42,16 @@ fn verify_sites_match_the_old_script() {
         );
         assert!(site.err_line >= site.line);
     }
-    let mut names: Vec<&str> = [sites::ALL, sites::TAKE_ALL, sites::VERIFY_ALL]
-        .concat()
-        .iter()
-        .map(|s| s.name)
-        .collect();
+    let mut names: Vec<&str> = [
+        sites::ALL,
+        sites::TAKE_ALL,
+        sites::VERIFY_ALL,
+        sites::COMPARE_ALL,
+    ]
+    .concat()
+    .iter()
+    .map(|s| s.name)
+    .collect();
     let total = names.len();
     names.sort();
     names.dedup();
@@ -251,17 +257,21 @@ fn changes_come_in_the_old_order() {
 // ---- 子のプロセスで、Rust の take の記録を読む ----
 
 /// take の記録。
-struct Held {
-    world: TakeWorld,
-    state: PathBuf,
-    manifest: String,
+pub(super) struct Held {
+    pub(super) world: TakeWorld,
+    pub(super) state: PathBuf,
+    pub(super) manifest: String,
     snapshot: String,
     /// git の包みを先頭に置いた PATH(`base/pids` に、起動された git の数だけ行が増える)。
     search: String,
 }
 
 fn held(layout: &str) -> Held {
-    let world = signal_world(layout);
+    held_in(signal_world(layout))
+}
+
+/// 用意した配置で、Rust の take の記録を作る。
+pub(super) fn held_in(world: TakeWorld) -> Held {
     let (code, out, err) = run_take_child(&world, "", 0, "", &[("GIT_CONFIG_NOSYSTEM", "1")]);
     assert_eq!(code, 0, "{}", String::from_utf8_lossy(&err));
     let out = String::from_utf8(out).unwrap();
@@ -281,14 +291,14 @@ fn held(layout: &str) -> Held {
     }
 }
 
-struct Ran {
-    code: i32,
-    out: String,
-    err: String,
+pub(super) struct Ran {
+    pub(super) code: i32,
+    pub(super) out: String,
+    pub(super) err: String,
     /// 起動された git の数。
-    git: usize,
+    pub(super) git: usize,
     /// 残った `.work-*` の数。
-    work: usize,
+    pub(super) work: usize,
 }
 
 fn reader_name() -> String {
@@ -299,7 +309,7 @@ fn reader_name() -> String {
 
 impl Held {
     /// 書き換えた記録の値を付け直す。
-    fn redigest(&mut self) {
+    pub(super) fn redigest(&mut self) {
         let hex = |data: &[u8]| -> String {
             Sha256::digest(data)
                 .iter()
@@ -319,9 +329,22 @@ impl Held {
             })
             .collect();
         self.snapshot = hex(listing.as_bytes());
+        self.manifest = hex(&std::fs::read(self.state.join("manifest.tsv")).unwrap());
     }
 
     fn run(&self, sub: &str, point: &str, number: i32, side: &str) -> Ran {
+        self.run_rc(sub, point, number, side, "0")
+    }
+
+    /// `compare` に渡す `--run-rc` を選ぶ `run`。
+    pub(super) fn run_rc(
+        &self,
+        sub: &str,
+        point: &str,
+        number: i32,
+        side: &str,
+        run_rc: &str,
+    ) -> Ran {
         let base = &self.world.base;
         let spec = base.join("reader.spec");
         let (out, err, pids) = (
@@ -342,6 +365,7 @@ impl Held {
             text(&self.state),
             self.manifest.clone(),
             self.snapshot.clone(),
+            run_rc.to_string(),
         ];
         std::fs::write(&spec, fields.join("\n")).unwrap();
         let done = std::process::Command::new(std::env::current_exe().unwrap())
@@ -373,6 +397,47 @@ impl Held {
             err: normalize_reader(&std::fs::read(&err).unwrap_or_default(), base),
             git: std::fs::read_to_string(&pids).map_or(0, |t| t.lines().count()),
             work,
+        }
+    }
+
+    /// 元のリポジトリへの最初の git の直前に、hooks のファイルを変える(測定の `MIDWAY_GIT` と同じ形)。
+    fn change_hooks_midway(&mut self) {
+        let place = self.world.base.join("midway");
+        std::fs::create_dir(&place).unwrap();
+        let hook = self.world.repo.join(".git/hooks/pre-commit");
+        std::fs::copy(&hook, place.join("kept")).unwrap();
+        let text = format!(
+            "#!/bin/sh\ncase \"${{GIT_DIR-}}\" in\n  */.work-*) ;;\n  *) [ -e '{mark}' ] || {{ : > '{mark}'; printf 'x\\n' >> '{hook}'; }} ;;\nesac\nexec '{git}' \"$@\"\n",
+            mark = place.join("mark").display(),
+            hook = hook.display(),
+            git = self.world.base.join("pidbin/git").display(),
+        );
+        std::fs::write(place.join("git"), text).unwrap();
+        let open = std::fs::Permissions::from_mode(0o755);
+        std::fs::set_permissions(place.join("git"), open).unwrap();
+        self.search = format!("{}:{}", place.display(), self.search);
+    }
+
+    /// git の前に、シェルの文を挟む(`$*` は git の引数)。何度でも書き換えられる。
+    pub(super) fn before_git(&mut self, script: &str) {
+        let place = self.world.base.join("before");
+        let real = self.world.base.join("pidbin/git");
+        if !place.exists() {
+            std::fs::create_dir(&place).unwrap();
+            self.search = format!("{}:{}", place.display(), self.search);
+        }
+        let text = format!("#!/bin/sh\n{script}\nexec '{}' \"$@\"\n", real.display());
+        std::fs::write(place.join("git"), text).unwrap();
+        let open = std::fs::Permissions::from_mode(0o755);
+        std::fs::set_permissions(place.join("git"), open).unwrap();
+    }
+
+    /// 途中の変化を元へ戻す(次の流しが同じ状態から始まるように)。
+    fn restore_midway(&self) {
+        let place = self.world.base.join("midway");
+        if std::fs::remove_file(place.join("mark")).is_ok() {
+            let hook = self.world.repo.join(".git/hooks/pre-commit");
+            std::fs::write(hook, std::fs::read(place.join("kept")).unwrap()).unwrap();
         }
     }
 
@@ -409,7 +474,7 @@ fn normalize_reader(data: &[u8], base: &Path) -> String {
 }
 
 /// 子のプロセスの入口。環境の `S3IC_READER_CHILD`(書き付け)が無ければ何もしない。書き付けは改行区切りの
-/// 10 欄: 差し込み点(名前#何回目。末尾の `*` は前方一致)・errno か信号の番号・side(空=失敗・signal=道具の
+/// 10 欄(と、あれば 11 欄めの `--run-rc`。無ければ 0): 差し込み点(名前#何回目。末尾の `*` は前方一致)・errno か信号の番号・side(空=失敗・signal=道具の
 /// 地点の信号・`hold:<地点>`=その地点の最初の回に `.work-*` の中へ消せない物を置き、差し込み点では信号・
 /// `log:<パス>`=通った差し込み点の名前を全部書く)・stdout・stderr・sub・cwd・state・
 /// manifest-sha256・snapshot-sha256。
@@ -422,7 +487,12 @@ fn reader_child() {
         return;
     };
     let text = std::fs::read_to_string(spec).unwrap();
-    let fields: Vec<String> = text.split('\n').map(str::to_string).collect();
+    let mut fields: Vec<String> = text.split('\n').map(str::to_string).collect();
+    let run_rc = if fields.len() > 10 {
+        fields.remove(10)
+    } else {
+        "0".to_string()
+    };
     let [
         point,
         number,
@@ -498,7 +568,7 @@ fn reader_child() {
         &snapshot,
     ];
     if sub == "compare" {
-        argv.extend(["--run-rc", "0"]);
+        argv.extend(["--run-rc", &run_rc]);
     }
     let argv: Vec<std::ffi::OsString> = argv.iter().map(std::ffi::OsString::from).collect();
     let code = super::main_entry_with(&argv, Some(hook));
@@ -539,7 +609,8 @@ fn append(path: &Path, text: &str) {
 /// 差し込み点ではなく、`SIGCHLD` を無視して起動した形にする印。
 const IGNORE_CHILD: &str = "ignore-sigchld";
 const SAME: &str = "CONFIG=same\nGIT_SKIPPED=no\n";
-const BOUNDARY: &str = "ERROR [s3i-c-boundary] compare の取り直しと判定は S3I-C2 で移す\n";
+/// 変化が無く、`--run-rc 0` のときの `compare` の出力。
+const NORMAL: &str = "RESULT=normal\nWORKTREE_CHANGED=no\nGITMETA_CHANGED=no\n";
 const COMPARE_HEAD: &str = "RESULT=incomparable\nWORKTREE_CHANGED=unknown\nGITMETA_CHANGED=yes\n";
 const CONFIG: &str = "<base>/repo/.git/config";
 
@@ -556,7 +627,7 @@ fn the_same_state_is_the_same() {
         let ran = held.plain("compare");
         assert_eq!(
             (ran.code, ran.out.as_str(), ran.err.as_str(), ran.work),
-            (99, "", BOUNDARY, 0)
+            (0, NORMAL, "", 0)
         );
     }
 }
@@ -803,15 +874,64 @@ fn an_ignored_sigchld_does_not_lose_the_children() {
     let ran = held.run("compare", IGNORE_CHILD, 0, "");
     assert_eq!(
         (ran.code, ran.out.as_str(), ran.err.as_str()),
-        (99, "", BOUNDARY)
+        (0, NORMAL, "")
     );
 }
 
-/// 固定期待の配置の記録。`hooks` は、記録の後に hooks を 1 つ足した形。
+/// 固定期待の配置の記録。場面は、測定(`implement_guard_measure.py` の `HELD_SCENES`)と同じ。
 fn measured_world(record: &serde_json::Value) -> Held {
-    let held = held(record["layout"].as_str().unwrap());
-    if record["scenario"].as_str().unwrap() == "hooks" {
-        append(&held.world.repo.join(".git/hooks/added"), "x\n");
+    let world = signal_world(record["layout"].as_str().unwrap());
+    let repo = world.repo.clone();
+    let put = |rel: &str, text: &str| std::fs::write(repo.join(rel), text).unwrap();
+    let relink = |target: &str| {
+        let _ = std::fs::remove_file(repo.join("ln"));
+        std::os::unix::fs::symlink(target, repo.join("ln")).unwrap();
+    };
+    let stash = |text: &str| {
+        let kept = std::fs::read(repo.join("a.txt")).unwrap();
+        put("a.txt", text);
+        git_in(&repo, &["stash", "-q"], true);
+        std::fs::write(repo.join("a.txt"), kept).unwrap();
+    };
+    let scene = record["scenario"].as_str().unwrap();
+    match scene {
+        "worktree" => {
+            relink("a.txt");
+            append(&repo.join(".git/info/exclude"), "/task/\n");
+        }
+        "gitmeta" => {
+            git_in(&repo, &["branch", "gone"], true);
+            stash("one\n");
+        }
+        _ => {}
+    }
+    let mut held = held_in(world);
+    match scene {
+        "same" => {}
+        "hooks" => append(&repo.join(".git/hooks/added"), "x\n"),
+        "worktree" => {
+            put("a.txt", "changed\n");
+            put("u1.txt", "changed\n");
+            std::fs::remove_file(repo.join("u2.txt")).unwrap();
+            relink("u1.txt");
+            put("task/t.md", "changed\n");
+            if repo.join("sub").exists() {
+                put("sub/x", "changed\n");
+            }
+        }
+        "gitmeta" => {
+            git_in(&repo, &["branch", "-q", "-D", "gone"], true);
+            git_in(&repo, &["branch", "added"], true);
+            git_in(&repo, &["stash", "drop", "-q"], true);
+            stash("two\n");
+        }
+        "midway" => held.change_hooks_midway(),
+        "unreadable" => {
+            put("a.txt", "changed\n");
+            let closed = std::fs::Permissions::from_mode(0);
+            std::fs::set_permissions(repo.join("a.txt"), closed).unwrap();
+        }
+        other => panic!("知らない場面 {other}"),
     }
     held
 }
@@ -824,11 +944,12 @@ fn measured_outcome(ran: &Ran) -> serde_json::Value {
 fn faults_match_the_measured_old_version() {
     let data: serde_json::Value = serde_json::from_str(EXPECTED_OLD_COMPARE).unwrap();
     let faults = data["faults"].as_array().unwrap();
-    // 旧版と比べる分と、Rust だけの分(合計 15)。
-    assert!(faults.len() >= 13);
+    // 旧版と比べる分と、Rust だけの分(合計 46)。
+    assert!(faults.len() >= 44);
     let only: serde_json::Value = serde_json::from_str(RUST_ONLY_MKFIFO).unwrap();
     let only = only["compare_faults"].as_array().unwrap();
     assert!(only.len() >= 2);
+    let mut failures = Vec::new();
     for record in faults.iter().chain(only) {
         // LD_PRELOAD で起こした失敗の文は、Linux の旧版で測った物なので、Linux だけで照らす。
         let old = record["old"].as_str().unwrap();
@@ -837,23 +958,27 @@ fn faults_match_the_measured_old_version() {
         }
         let sub = record["sub"].as_str().unwrap();
         let errno = i32::try_from(record["errno"].as_i64().unwrap()).unwrap();
-        // hooks の find の失敗は、固定期待に差し込み点の名前が無い。
         let point = match record["point"].as_str().unwrap() {
-            "" => {
-                assert_eq!(old, "nth:find-hooks");
-                "fail:find-hooks"
-            }
+            // 固定期待に差し込み点の名前が無い物。
+            "" => match old {
+                "nth:find-hooks" => "fail:find-hooks",
+                // Rust は fsmeta.old2 をファイルにしないので、この失敗は起きない。
+                "preload:read:/fsmeta.old2:cmp" => continue,
+                other => panic!("差し込み点の無い失敗 {other}"),
+            },
             point => point,
         };
         // 測定の errno 0 は、道具の文を出さない失敗。
         let ran = measured_world(record).run(sub, point, errno.max(1), "");
-        assert_eq!(
-            measured_outcome(&ran),
-            record["outcome"],
-            "{} {sub}",
-            record["fault"]
-        );
+        let got = measured_outcome(&ran);
+        if got != record["outcome"] {
+            failures.push(format!(
+                "{} {sub}: Rust {got} / 旧版 {}",
+                record["fault"], record["outcome"]
+            ));
+        }
     }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
     check_roots(&data);
 }
 
@@ -906,17 +1031,11 @@ fn check_roots(data: &serde_json::Value) {
         let row = format!("\nroot\t{pair}\t");
         std::fs::write(&file, text.replace("\nroot\t0:0\t", &row)).unwrap();
         held.redigest();
-        let mut want = record["outcome"].clone();
-        if sub == "compare"
-            && want["stdout"]
-                .as_str()
-                .unwrap()
-                .starts_with("RESULT=normal")
-        {
-            // 照合を抜けた形: 取り直しと判定(S3I-C2)の手前の境界で止まる。
-            want = serde_json::json!({"rc": 99, "stdout": "", "stderr": BOUNDARY, "work": 0});
-        }
-        assert_eq!(measured_outcome(&held.plain(sub)), want, "{pair} {sub}");
+        assert_eq!(
+            measured_outcome(&held.plain(sub)),
+            record["outcome"],
+            "{pair} {sub}"
+        );
     }
 }
 
@@ -928,8 +1047,8 @@ fn signals_match_the_measured_old_version() {
     }
     let data: serde_json::Value = serde_json::from_str(EXPECTED_OLD_COMPARE_SIGNALS).unwrap();
     let records = data["signals"].as_array().unwrap();
-    // 旧版と比べる分と、Rust だけの分(合計 300)。
-    assert!(records.len() >= 288);
+    // 旧版と比べる分と、Rust だけの分(合計 711)。
+    assert!(records.len() >= 699);
     let only: serde_json::Value = serde_json::from_str(RUST_ONLY_MKFIFO).unwrap();
     let only = only["compare_signals"].as_array().unwrap();
     assert!(only.len() >= 12);
@@ -953,6 +1072,7 @@ fn signals_match_the_measured_old_version() {
             record["occurrence"].as_u64().unwrap()
         );
         let got = measured_outcome(&held.run(sub, &point, number, "signal"));
+        held.restore_midway();
         let seen: Vec<serde_json::Value> = record["outcomes"]
             .as_array()
             .unwrap()

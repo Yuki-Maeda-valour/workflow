@@ -80,6 +80,12 @@ def judge_point(old, new):
     return aligned, rest, problems
 
 
+def missed(sub, at, old, new):
+    """その回の git まで進まなかった側。進まなければ、書けなくした後を比べたことにならない。"""
+    return [f'書けない/{sub}/git {at}: {label}が、この回の git を起動しなかった'
+            for label, side in (('旧版', old), ('Rust', new)) if not side['hit']]
+
+
 def measure(T, base, sub):
     """sub の全部の地点を流して、固定と同じ形の結果と、問題を返す。"""
     base.mkdir(parents=True)
@@ -123,11 +129,10 @@ def measure(T, base, sub):
         record = argv[argv.index('--state') + 1]
     count = [once(legacy, 0, argv, record)['gits'] for legacy in (True, False)]
     got = {'gits': count, 'points': []}
-    problems = []
+    problems = [] if count[0] == count[1] else [f'書けない/{sub}: git の起動の数が、旧版 {count[0]}・Rust {count[1]}']
     for at in range(1, max(count) + 1):
         old, new = (once(legacy, at, argv, record) for legacy in (True, False))
-        if not (old['hit'] and new['hit']):
-            continue                    # Rust がまだ動かない所(S3I-C2 #579)。数は gits の差で固定される
+        problems += missed(sub, at, old, new)
         aligned, rest, found = judge_point(old, new)
         problems += [f'書けない/{sub}/git {at}: {text}' for text in found]
         got['points'].append({'at': at, 'rc': old['rc'], 'stream': aligned, 'rest': rest})
@@ -158,8 +163,5 @@ def run(T, root, outcome, fixed):
         table[sub] = got
         outcome.failures += problems + judge_fixed(sub, got, want.get(sub, {'gits': None, 'points': []}))
         outcome.count += len(got['points'])
-        missing = got['gits'][0] - len(got['points'])
-        if missing > 0:
-            print(f'S3I-B: 書けない/{sub}: Rust がまだ動かない地点 {missing} 件は比べていない')
     outcome.seconds += time.monotonic() - started
     return table

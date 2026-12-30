@@ -79,6 +79,7 @@ PREFIX = 'R4X-1・R4X-2'
 sys.path.insert(0, str(ROOT / 'scripts'))
 sys.path.insert(0, str(ROOT / 'native/ci'))
 import check_bash_text as bash_text  # noqa: E402  (地域設定のフォルダの作り方と、別名・壊れたデータのケース)
+from loop_startup_trace import join_unfinished  # noqa: E402  (strace が 2 行に分けた記録を 1 行へ戻す)
 import support_proc  # noqa: E402  (比較器の共通の補助 #532: プロセスグループの止め方・状態の読み)
 
 
@@ -707,6 +708,26 @@ def normalize_old(stderr, codeset='UTF-8'):
     out = [BACK.english(line, codeset) for line in lines[:-1]]
     out.append(lines[-1])
     return b'\n'.join(out)
+
+
+JOB_LINE = re.compile(rb'job-working-directory: [^\n]*\n')
+
+
+def usage_order(case, stderr, usage):
+    """旧版の stderr で、使い方の文の直後に回った job-working-directory の警告を、使い方の文の直前へ戻す(#613)。
+
+    作業フォルダが消えていて `PWD` も無い旧版は、使い方の文を出すパイプの 2 つの子を作った後に、親の bash がこの 1 行を
+    出す。親と子は並行に動くので、機械が混むと、警告が使い方の文の後に回る。Rust はいつも前に出すので、旧版だけに当てる。
+    戻すのは、`ERROR [usage] ` の 1 行・使い方の文の全部・警告の 1 行がこの順で並んで終わる形だけ。警告が無い形・2 回
+    出た形・使い方の文の途中に割り込んだ形は、そのまま返す(差として見える)。"""
+    if case.cwd != 'GONE':
+        return stderr
+    before, mark, warning = stderr.partition(usage)
+    if not mark or not before.endswith(b'\n') or not JOB_LINE.fullmatch(warning):
+        return stderr
+    if not before[:-1].rpartition(b'\n')[2].startswith(b'ERROR [usage] '):
+        return stderr
+    return before + warning + usage
 
 
 PID_NOTICE = re.compile(rb'^(implement-agent\.sh: line [0-9]+: )'
@@ -1718,7 +1739,7 @@ def compare_sides(case, root, old, rust, reference=None, compare_tools=None):
             key, value = entry.split(b'=', 1)
             inherited[key] = value
     codeset = locale_codeset(entries)
-    old_err = normalize_old(old.masked.stderr, codeset)
+    old_err = usage_order(case, normalize_old(old.masked.stderr, codeset), USAGE_TXT.read_bytes())
     expected_code = old.returncode
     if reference is not None:
         full = normalize_old(reference.masked.stderr, codeset)
@@ -4781,13 +4802,14 @@ def wrapper_differences(with_wrapper, plain):
 
 
 def execve_env(path, tool):
-    """strace の記録から、その道具の execve の環境の項目を拾う(`_` を除く)。"""
+    """strace の記録から、その道具の execve の環境の項目を拾う(`_` を除く)。ほかのプロセスの行が挟まって 2 行に分かれた
+    起動は、1 行へ戻して読む(#614)。"""
     if not path.is_file():
         return None
-    for line in path.read_text(encoding='utf-8', errors='surrogateescape').splitlines():
+    for line in join_unfinished(path.read_text(encoding='utf-8', errors='surrogateescape').split('\n')):
         if 'execve("' not in line or f'["{tool}"' not in line:
             continue
-        found = re.search(r'\], (\[.*\])\) = 0', line)
+        found = re.search(r'\], (\[.*\])\s*\)\s+= 0', line)
         if not found:
             continue
         items = re.findall(r'"((?:[^"\\]|\\.)*)"', found.group(1))

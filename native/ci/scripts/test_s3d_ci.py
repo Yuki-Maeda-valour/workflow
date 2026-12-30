@@ -1,12 +1,14 @@
 """S3Dの必須比較・型記録・配布除外・道具の変更を検出する。"""
 import contextlib
 import copy
+import io
 import json
 import os
 from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -14,6 +16,7 @@ import build
 import check_workflow
 import s3d_ci
 import make_dist
+from diff_snapshot_fixtures import parts
 import source_input_hash as source_hash
 
 
@@ -190,7 +193,9 @@ class S3DCiTests(unittest.TestCase):
             s3d_ci.probe(self.root/'binary',self.root/'typed.json',self.root,root=self.root,run=run)
         argv=run.call_args.args[0];env=run.call_args.kwargs['env']
         self.assertEqual(argv[:3],[sys.executable,'-B',self.root/'native/ci/check_diff_snapshot.py'])
+        self.assertIn('--parallel',argv)
         self.assertNotIn('--only',argv)
+        self.assertNotIn('--part',argv)
         self.assertEqual(env['DEV_WORKFLOW_TEST_DIFF_SNAPSHOT_BINARY'],str(self.root/'binary'))
         self.assertEqual(env['DEV_WORKFLOW_S3D_TYPED_REPORT'],str(self.root/'typed.json'))
         self.assertEqual(run.call_args.kwargs['timeout'],3600)
@@ -304,7 +309,9 @@ class S3DCiTests(unittest.TestCase):
         value = {'tool_versions': versions, 'tool_versions_base': True, 'not_run': [], 'version_failures': [],
                  'case_insensitive_store': {'allowed': False, 'insensitive': False, 'pretend': False}, 'group_failures': [],
                  'version_fields': {'review': {'review-a': ['tool-message']}}, 'version_dependent': ['review-a'],
-                 'scope': 'full-external'}
+                 'scope': 'full-external', 'finished_scopes': list(parts.SERIAL), 'scope_seconds': {'fd': 1.5},
+                 'parallel': {'cpus': 3, 'jobs': 3, 'seconds': 9.5,
+                              'parts': [{'name': name, 'returncode': 0, 'seconds': 2.5} for name in parts.NAMES]}}
         value.update(changes)
         return value
 
@@ -379,16 +386,76 @@ class S3DCiTests(unittest.TestCase):
         # Linuxの1回の上限は、2026-11-12の手元の実測(MEASURED_SECONDS。いちばん遅い値)の2倍より長い。
         self.assertGreaterEqual(s3d_ci.COMPARISON_LIMIT_SECONDS, 2 * s3d_ci.MEASURED_SECONDS)
         # 外部の比較は上限つきで流し、時間切れは失敗にする。
-        with mock.patch.object(s3d_ci.subprocess, 'run', side_effect=subprocess.TimeoutExpired('S3D', 1)) as run:
+        with mock.patch.object(s3d_ci.subprocess, 'Popen') as start:
+            start.return_value.wait.side_effect = [subprocess.TimeoutExpired('S3D', 1), 0]
             with self.assertRaises(subprocess.TimeoutExpired):
                 s3d_ci.run_limited(['compare'], env={}, timeout=s3d_ci.COMPARISON_LIMIT_SECONDS)
-        self.assertEqual(run.call_args.kwargs['timeout'], s3d_ci.COMPARISON_LIMIT_SECONDS)
-        self.assertTrue(run.call_args.kwargs['check'])
+        self.assertEqual(start.return_value.wait.call_args_list, [mock.call(timeout=s3d_ci.COMPARISON_LIMIT_SECONDS), mock.call(timeout=30)])
+        start.return_value.terminate.assert_called_once_with()
+        start.return_value.kill.assert_not_called()
+
+    def test_limit_sends_sigterm_first_and_sigkill_only_after_the_grace(self):
+        # 0で終わる・SIGTERMで0を返す・SIGTERMを無視する の3つ。上限に当たった回は、終了値0でも不合格。
+        quiet = contextlib.redirect_stderr(io.StringIO())
+        with quiet:
+            s3d_ci.run_limited([sys.executable, '-c', 'pass'], env=dict(os.environ), timeout=30)
+            with self.assertRaises(subprocess.CalledProcessError) as caught:
+                s3d_ci.run_limited([sys.executable, '-c', 'raise SystemExit(3)'], env=dict(os.environ), timeout=30)
+        self.assertEqual(caught.exception.returncode, 3)
+        for name, action, written in (('stops', 'lambda *_: (open(sys.argv[1], "w").write("stopped"), os._exit(0))', 'stopped'),
+                                      ('ignores', 'signal.SIG_IGN', None)):
+            marker = self.root / name
+            code = f'import os, signal, sys, time\nsignal.signal(signal.SIGTERM, {action})\ntime.sleep(60)\n'
+            began = time.monotonic()
+            with self.subTest(name=name), mock.patch.object(s3d_ci, 'STOP_GRACE_SECONDS', 2), contextlib.redirect_stderr(io.StringIO()), \
+                    self.assertRaises(subprocess.TimeoutExpired):
+                s3d_ci.run_limited([sys.executable, '-c', code, marker], env=dict(os.environ), timeout=5)
+            self.assertLess(time.monotonic() - began, 30)
+            self.assertEqual(marker.read_text() if marker.exists() else None, written)
+
+    def test_report_without_every_part_is_rejected(self):
+        good = self.report()['parallel']
+        s3d_ci.check_report(self.report(), 'Linux')
+        listed = good['parts']
+        for name, value in {'missing': None, 'empty': {}, 'no-parts': dict(good, parts=[]), 'one-missing': dict(good, parts=listed[1:]),
+                            'duplicate': dict(good, parts=[*listed, listed[-1]]), 'replaced': dict(good, parts=[listed[1], *listed[1:]]),
+                            'not-a-record': dict(good, parts=[*listed, None]),
+                            'failed': dict(good, parts=[dict(listed[0], returncode=1), *listed[1:]]),
+                            'no-returncode': dict(good, parts=[{'name': item['name']} for item in listed])}.items():
+            for system in ('Linux', 'Darwin'):
+                with self.subTest(name=name, system=system), self.assertRaisesRegex(RuntimeError, '同時に流した組'):
+                    s3d_ci.check_report(self.report(parallel=value), system)
+
+    def test_report_must_list_every_serial_scope_once(self):
+        listed = list(parts.SERIAL)
+        s3d_ci.check_report(self.report(finished_scopes=listed[::-1]), 'Linux')
+        changes = {'missing': None, 'empty': [], 'twice': [*listed, 'fd'], 'extra': [*listed, 'vectors'], 'not-a-name': [*listed[1:], None]}
+        changes.update({'without-' + scope: [item for item in listed if item != scope] for scope in listed})
+        for name, value in changes.items():
+            for system in ('Linux', 'Darwin'):
+                with self.subTest(name=name, system=system), self.assertRaisesRegex(RuntimeError, '順番に流す群'):
+                    s3d_ci.check_report(self.report(finished_scopes=value), system)
+        report = self.report()
+        del report['finished_scopes']
+        with self.assertRaisesRegex(RuntimeError, '順番に流す群'):
+            s3d_ci.check_report(report, 'Linux')
+
+    def test_seconds_are_printed_for_measurement_and_never_decide_the_result(self):
+        summary = s3d_ci.check_report(self.report(), 'Linux')
+        self.assertEqual((summary['parallel_cpus'], summary['parallel_jobs'], summary['parallel_seconds']), (3, 3, 9.5))
+        self.assertEqual(summary['part_seconds'], {name: 2.5 for name in parts.NAMES})
+        self.assertEqual(summary['scope_seconds'], {'fd': 1.5})
+        report = self.report()
+        del report['scope_seconds']
+        report['parallel'] = {'parts': [{'name': name, 'returncode': 0} for name in parts.NAMES]}
+        s3d_ci.check_report(report, 'Linux')
 
 
 class S3DWorkflowTests(unittest.TestCase):
     def setUp(self):
-        self.document = make_dist.read_json(source_hash.ROOT / '.github/workflows/native.yml')
+        # まとめたジョブを、今の書き方(1つの操作に1つのジョブ)に開いてから確かめる(#603)。
+        self.document, problems = check_workflow.open_bundles(make_dist.read_json(source_hash.ROOT / '.github/workflows/native.yml'))
+        self.assertEqual(problems, [])
 
     def jobs_running(self, document, operation):
         return [name for name, job in document['jobs'].items()
@@ -406,8 +473,8 @@ class S3DWorkflowTests(unittest.TestCase):
         self.assertEqual(platforms('s3d-universal'), set(build.S3D_UNIVERSAL_PLATFORMS))
         self.assertEqual(jobs['s3d']['steps'][4]['with']['name'], 'native-build-${{ matrix.platform }}')
         self.assertEqual(jobs['s3d-universal']['steps'][4]['with']['name'], 'native-universal')
-        # S3D は既存の build と verify-universal の上限を変えない(S2L #468 で延ばした値のまま)。
-        self.assertEqual((jobs['build']['timeout-minutes'], jobs['verify-universal']['timeout-minutes']), (120, 60))
+        # S3D は build(操作 build-only)と verify-universal の上限に入らない。build の 20 分は #603 で分けた値。
+        self.assertEqual((jobs['build']['timeout-minutes'], jobs['verify-universal']['timeout-minutes']), (20, 60))
 
     def test_comparison_jobs_cannot_be_dropped_or_reduced(self):
         for job, platform_name in (('s3d', 'linux-arm64'), ('s3d', 'macos-x86_64'), ('s3d-universal', 'macos-arm64')):

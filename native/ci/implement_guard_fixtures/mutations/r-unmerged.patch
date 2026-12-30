@@ -1,0 +1,11 @@
+--- a/native/crates/cli/src/commands/implement_guard/snapshot.rs
++++ b/native/crates/cli/src/commands/implement_guard/snapshot.rs
+@@ -630,7 +630,7 @@
+             self.set("COLLECT_UNMERGED", "1");
+             tree = b"(unmerged)".to_vec();
+             self.set("tree", &tree);
+-            if how == How::Take {
++            if how == How::Take || how == How::Compare {
+                 return Ok(true);
+             }
+         }

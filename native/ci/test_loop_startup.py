@@ -747,6 +747,26 @@ class PureTests(unittest.TestCase):
         mid = check.boundary_template('bindmid', 4, 300)['hooks_after_resolve']('/r', 5)
         self.assertTrue({effect['kind'] for rule in mid['rules'] for effect in rule['effects']} & set(check.TREE_EFFECTS))
 
+    def test_a_record_with_a_split_call_is_read_like_the_whole_one(self):
+        whole = ['10 openat(AT_FDCWD</>, "/tmp/root/x", O_RDONLY) = 3</tmp/root/x>', '11 futex(0x1, FUTEX_WAKE, 1) = 0']
+        split = ['10 openat(AT_FDCWD</>, "/tmp/root/x", O_RDONLY <unfinished ...>', whole[1], '10 <... openat resumed>)            = 3</tmp/root/x>']
+        with tempfile.TemporaryDirectory() as folder:
+            got = []
+            for lines in (whole, split):
+                record = Path(folder) / 'trace'
+                record.write_text('\n'.join(lines) + '\n', encoding='utf-8')
+                got.append(check.normalize_trace(check.trace_lines(record), '/tmp/root'))
+        self.assertEqual(len(got[0]), 1)
+        self.assertEqual(got[0], got[1])
+        # `)` の後の空白の数も、分かれると変わる。
+        for call, result in (('close(3</tmp/root/x>', '0'), ('write(1<pipe:[7]>, "x", 1', '1'), ('execve("/x", ["x"], 0x7 /* 1 var */', '0')):
+            one = '10 %s)   = %s' % (call, result)
+            two = check.trace.join_unfinished(['10 %s <unfinished ...>' % call, '10 <... %s resumed>)             = %s' % (call.split('(')[0], result)])
+            self.assertEqual(len(two), 1)
+            self.assertEqual(check.line_signature(one), check.line_signature(two[0]))
+            self.assertEqual([check.succeeded_exec(line) for line in (one, two[0])], [call.startswith('execve')] * 2)
+        self.assertFalse(check.succeeded_exec('10 execve("/x", ["x"], 0x7 /* 1 var */) = -1 ENOENT (No such file or directory)'))
+
     def test_the_sweep_points_pair_the_old_and_new_recordings_by_unit_and_count_per_thread(self):
         root = '/tmp/root'
         old = ['10 execve("/usr/bin/python3", ["python3"], []) = 0',

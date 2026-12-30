@@ -1,0 +1,11 @@
+--- a/native/crates/cli/src/commands/implement_guard/compare.rs
++++ b/native/crates/cli/src/commands/implement_guard/compare.rs
+@@ -475,7 +475,7 @@
+         self.read_failed(sites::FS_META_FILTER_READ, new_failure);
+         let after = filter_rows(&new_lines, META_KEYS);
+         self.shell.tool_point("cmp-fsmeta2")?;
+-        if before != after {
++        if before.len() == usize::MAX && before != after {
+             self.diff_fs_meta(&before, &after)?;
+             self.g.meta_changed = true;
+         }
