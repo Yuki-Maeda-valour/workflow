@@ -2328,7 +2328,19 @@ python3 -B -m unittest discover -s native/ci/scripts -p 'test_s3d_ci.py'
 
 - 出力先はリポジトリの外に置く。他機種は、その機械のRust対象名へ変える。`DEV_WORKFLOW_TEST_DIFF_SNAPSHOT_BINARY`は検査専用で、未設定・空・不在・実行不能なら失敗にする。配布済みの実行物へ切り替えない。
 - `--parallel`は、全部の比較を、6組を同時に流して短くする。CIもこの形で流す。付けなければ、今までどおり全部を順に流す。詳しくは「S3Dの同時実行」の節にある。
-- `--only <群>`で1つの群だけを流せる(`vectors`・`selftest`・`read-audit`・`profile`・`parser`・`platform`・`publication`・`output-faults`・`fd`・`raw-env`・`entry-signals`・`review`・`partial`・`launch-table`・`path-reduced`・`fixed-extra`)。作業の途中の確認用であり、全体の合格にはならない。
+- `--only <群>`で1つの群だけを流せる(`vectors`・`selftest`・`read-audit`・`profile`・`parser`・`platform`・`publication`・`output-faults`・`fd`・`raw-env`・`entry-signals`・`review`・`partial`・`launch-table`・`path-reduced`・`fixed-extra`・`launch-cwd`)。作業の途中の確認用であり、全体の合格にはならない。
+- 群`launch-cwd`(#593)は、起動元の作業場所の場面37件である。権限の無いフォルダ・消えた作業場所・名前やsymlinkが変わる作業場所から起動して比べる。
+  - 終了値は件ごとに固定する。出力・報告・patchに加えて、起動の後の場面のフォルダ全体(`.git`の中を除く)を比べる。
+  - 不一致が出ても37件を最後まで流し、不一致の名前を全部出してから不合格にする。流した件と未実施の件を合わせて37件でなければ不合格にする。
+  - 使い方の文の3件(`removed-no-pwd-usage`・`-help`・`-missing-value`)は、`sed`とbashの出力の順が決まらない。`job-working-directory`の行の列と、残りの全バイトを別々に比べる。
+  - Macは、IntelとApple Siliconの2機種の比較が合格である。
+  - Macの期待は、`launch_cwd.py`の`MAC_CODES`(`parent-no-pwd`の終了1。Linuxは0)と`MAC_SAME`(残りの36件)にある。`MAC_NOT_RUN`は空である。どれにも無い件は、Macでは失敗にする。
+- 群`output-faults`は、#593の次の13件を含む。
+  - `output-removed-*`の4件: 消えた作業場所から起動し、標準エラーを閉じた場合と`/dev/full`の場合を比べる(`PWD`ありの`--precheck`と、`PWD`無しの`--print-exclude-ere`)。
+  - `output-mkdir-*`の9件: 出力先の親を作れないときの`mkdir`の理由の文を比べる。最後の親と途中のそれぞれで、通常ファイル・切れたsymlink・自分を指すsymlink・入れないフォルダの中を指すsymlinkを比べる。残りの1件は、通常ファイルの下を指す最後の親を比べる。
+  - Macは、IntelとApple Siliconの2機種の比較が合格である。
+  - Macでは、`/dev/full`の2件は理由`no-dev-full`の未実施にし、ほかの11件を比べる。
+  - `output-removed-precheck-closed`は、Macの期待が終了1である(Linuxは0。`output_faults.py`の`MAC_CODES`)。
 - 型report(Rustの型で操作を差し替えた検査の結果のJSON)は、exampleの単体検査が`DEV_WORKFLOW_S3D_TYPED_REPORT`のパスへ作る。比較器はソース入力の値・manifestの値・期待するIDの集合と照らす。古いreportは使えず、`s3d_ci.typed_report`が毎回消してから作る。
 - 比較器は、旧自己テストをリポジトリ外へコピーして使う。元のSHA-256と変更ブロックを確かめ、旧自己テストは編集しない。
 - bashの動きを変える変数(09:58の決定)を比較の入力に使わないことは、`native/ci/diff_snapshot_fixtures/bash_behavior_vars.json`(bash 5.2.21の`variables.c`の初期化と`sv_*`の代入から作った27件の一覧と、外した名前63件の理由)を比較器が固定する。`closed_env.check`が起動のたびに一覧の変数を止める。
@@ -2416,6 +2428,7 @@ flowchart LR
 | `entry-signals` | 入口で待つ間の信号を含む |
 | `review` | 時間切れを含む |
 | `partial` | `SIGXFSZ`の設定を含む |
+| `launch-cwd` | 起動の間に、作業場所の権限の変更・削除・改名をする |
 | `fixed-extra` | 信号と実時間の上限を含み、ほかの群が動かした番号を使う |
 | `full` | 全部の群の結果を照らす |
 
@@ -2443,6 +2456,37 @@ flowchart LR
 - 止める途中で`ps`を使えなくなったときは、動いている組だけを、プロセスの番号で止める。このときは、組の子が残ることがある。そのことを知らせる文を出す。
 
 時間は、[CIの時間の記録](#ciの時間の記録603)にある。
+
+#### Mac 2機種の実測(2026-12-29〜30・#593)
+
+Mac 2機種とも、S3Dの比較とR4Vの比較は合格である。環境は、2機種ともmacOS 15.8.3・bash 5.3.20である。
+
+- Intel Macで流した物は、確かめ用のcommit `64324125`(S3D)と`2c064ff7`(R4V)である(2026-12-29)。
+- Apple Silicon(arm64)で流した物は、確かめ用のcommit `6a115278`である(2026-12-30)。
+- `native/`の中身は、3つのcommitと`c7647461`で同じである。
+
+| 機種 | 流した物 | 結果 |
+|---|---|---|
+| Intel | S3Dの全件(run 52464706238) | ジョブは不合格・比較は合格(比較器の終了値0・4,010秒。起動元の場面37件を含む) |
+| Intel | R4Vの`--part`なしの全件(run 52479189867) | 5,633件・`R4V: 合格`・終了0・4,352秒 |
+| Apple Silicon | S3Dの全件(run 52671941242) | ジョブも比較も合格(比較は2,248秒。起動元の場面37件を含む) |
+| Apple Silicon | R4Vの`--part`なしの全件(run 52678641171) | 5,633件・`R4V: 合格`・終了0・2,282秒 |
+
+- Intel MacのS3Dのジョブで落ちたのは、Linux専用の自己検査1件(`test_diff_snapshot.py`の`test_sync_descriptors_avoid_the_legacy_fixed_numbers_even_with_only_0_to_2_open`。`/proc/self/fd`を読む)である。
+  - この検査は、確かめ用の台本が余分に流した物で、CIのMacでは流れない。#593では変えていない。
+- Apple SiliconのS3Dの比較は、成功225件・追加1,167件・旧assertion 926件・起動元の場面37件である。CIの記録の検査(`s3d_ci.check_report`)も通った。
+- S3Dの比較の未実施は、2機種とも198件である。理由の件数も同じで、版(`version`)155件・`strace` 22件・大文字と小文字を区別しない置き場(`case-insensitive-store`)10件・`no-dev-full` 6件・日本語の環境(`japanese-environment`)3件・`proc` 2件である。
+- 実行ファイルのsha256は、次のとおりである。
+  - Intel(S3Dのrunの記録の値)
+    - S3D(`diff_snapshot_contract`): `74bfdc27eddffb9a09a5b67d9762bb3a98960505dcec994ccfde90654f4f2e1a`
+    - R4V(`review_guard_contract`): `d528ac2289bb6cb086ec984fb97aa82c719f8dc0e89bd12c58794caddd20bff8`
+  - Apple Silicon
+    - S3D(`diff_snapshot_contract`): `5645ed1026ea92918173891e33c0402b02a36fe61e962ea4f19a1ef5d7a72ffd`
+    - R4V(`review_guard_contract`): `4565df48902f38298f962d515f7ba2cff920fd74978dee15acb90d5fcf1c7967`
+- MacとLinuxで旧版の動きが違う件は、次のとおりである。どれもRust版は旧版と同じ結果である。新しく認めた差は0件である。Apple Siliconも、Intelと同じ期待で合格した。
+  - `parent-no-pwd`: 親の権限が0で`PWD`が無いと、Macでは`getcwd`が失敗し、両版とも601行で終了1になる(Linuxは0)。残りの36件は、Linuxと同じ終了値である。
+  - `output-removed-precheck-closed`: Macの`git init`が`core.ignorecase`を設定に書く。両版とも、閉じた標準エラーへ注意の行を書けず、終了1になる(Linuxは0)。
+  - R4Vの`B-launch-unreadable-*`の4件: 文だけの差が無くなり、ふつうの比べになった。`-cwd`と`-parent`は、Macの旧版が終了2で止まる期待だけを残す。Macだけの期待は、7件から5件になった。
 
 #### CIでの扱い
 
@@ -5610,8 +5654,8 @@ export CARGO_TARGET_DIR="$(mktemp -d)"
   - `take`と`seal`へ渡す記録の、一覧の要素と本文の出どころの値の型が違う90件(`F-start-item-*`・`F-state-item-*`。次の1件を除く)。文まで全部比べる。
   - `quality_paths`に数と文字列が混ざった1件(`F-start-item-quality_paths-mixed`)。旧版の文は、実行ごとに2通りのどちらかになる。両版の文が、その2通りのどちらかであることを確かめる。
   - `check_current`へ渡す記録の、欄か要素の型が違う213件(`F-check-type-*`が115件・`F-check-item-*`が80件・`F-check-set-*`が18件)。文まで全部比べる。
-- Macだけの期待を持つ場面は7件である(`r4v1_cases.py`の`MAC_ONLY`)。旧版かRustが、MacでLinuxと違う動きをする場面である。7件とも、Mac 2機種で一致した(run 52163656135・2026-12-28)。
-  - 文だけが違う4件: `B-launch-unreadable-cwd`・`-parent`・`-parent-dot`・`-parent-relative`。
+- Macだけの期待を持つ場面は5件である(`r4v1_cases.py`の`MAC_ONLY`)。旧版かRustが、MacでLinuxと違う動きをする場面である。#593を直した版は、全件がMac 2機種で合格した(Intelはrun 52479189867・2026-12-29。Apple Siliconはrun 52678641171・2026-12-30)。
+  - 旧版が終了2で止まる2件(Linuxと違う): `B-launch-unreadable-cwd`・`-parent`。
   - 旧版と同じになる3件: `B-sigchld-precheck-refused`・`B-sigchld-precheck-killed`・`B-sigchld-git-fails`。
 - `E-walk-late-file`(一覧を開いた後に足したファイル)は、Intel Macの最初の回で不一致だった。原因は、Rustの差し込みの地点が、旧版と違って一覧を開く前に在ったことである。
   - Macの`fdopendir`は、開いた時に最初の一塊を読む。旧版は足したファイルを見ず、Rustだけが見た。Rustの地点を「開いた後・読む前」へ直した。Linuxは読む時に見るので、この違いが出なかった。
@@ -5657,18 +5701,6 @@ export CARGO_TARGET_DIR="$(mktemp -d)"
 - R4V-1の時点の合格は、終了コードが0で、最後の行が`R4V 変異: 合格: 165 件・生き残りか数えない物 0 件・<秒> 秒`のときである。
 - 比べた結果が違ったときだけ、見つけたと数える。ビルドの失敗・差し込みの空振り・旧版の側の違い・Rustの異常終了は数えず、不合格にする。
 - CIでは流さない。
-
-#### #593が直った後に印を外す手順
-
-`B-launch-unreadable-cwd`・`B-launch-unreadable-parent`の2件は、S3Dの部品の不具合([Issue #593](https://github.com/Yuki-Maeda-valour/workflow/issues/593))で、旧版と違う結果になる。今は「直るのを待つ差」の印を付けてある。印はLinuxだけに効く。Macでは旧版も止まるので、Macだけの期待(`mac=`と`MAC_ONLY`)で文を固定してある。
-部品が直ると、比較器が`Rust が旧版と一致した。AWAITING_S3D_FIX の印を外し、ふつうの比べ(same)へ戻す`と出して不合格になる。次の順に直す。
-
-1. `native/ci/review_guard_fixtures/r4v1_cases.py`の`AWAITING_S3D_FIX`から、2件の名前を消す。
-2. 同じファイルの2つの場面の`**waiting`を`raw=True`に替え、使わなくなった`waiting`を消す。
-3. `B-launch-unreadable-parent-dot`(文だけの差)が、固定の文と違うと出て不合格になったら、`check='texts'`と`rust=`を外して流す。旧版と一致すれば、ふつうの比べのままにする。一致しなければ、Rustの新しい文を固定するかを管理担当へ質問する。
-4. Macの全件も流す。Rustの文が変わって、`MAC_ONLY`の4件(`B-launch-unreadable-*`)が不合格になったら、Macの出力を見て期待を直す。
-5. 比較の全件を流し、合格を確かめる。旧版は変わらないので、固定の期待と件数は変えない。
-6. [設計のR4V-1の節](design.md#認めた差r4v-1)の差の表と、「配布の前に利用者へ確かめる項目」から、この差を消す。
 
 #### R4V-1のMacの比較の分け方
 
@@ -5865,6 +5897,7 @@ Linuxの値は、2026-12-28に、Linux x86_64の作業機で、デバッグ版�
 | Intel Macの`--part universal` | 5,007件 | 2,049秒・`R4V: 合格(universal の分だけ。残り 626 件は thin のジョブ)`・終了0(run 52286097746) |
 | ↳ 流した実行ファイルのsha256 | | `thin`と同じ値 |
 | Apple Siliconの、`--part`なしの全件 | 5,633件 | 未測定。#592の版でまとめて流す |
+| Intel Macの`--part`なしの全件(#593を直した版・2026-12-29) | 5,633件 | 4,352秒・`R4V: 合格`・終了0(run 52479189867・確かめ用のcommit `2c064ff7`) |
 
 - R4V-2のMacの確かめは、Intel Macの`thin`と`universal`の2本で終わりにする。Appleの全件は、R4V-2だけでは流さず、R4V-3(#592)の確定する版で1回流して代える(2026-12-28の管理担当の決定)。R4V-2とR4V-3をまとめたPRは、その合格まで開かない。
 - 代え方の決まりは[全件の代え方](#r4v-1のmacの比較の分け方)にある。Intel Macの2本は、sha256が同じ実行ファイルで流した。

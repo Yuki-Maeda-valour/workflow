@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 // errno values shared by Linux and macOS.
 const ENOENT: i32 = 2;
 const EEXIST: i32 = 17;
+const EACCES: i32 = 13;
 const ENOTDIR: i32 = 20;
 const EISDIR: i32 = 21;
 
@@ -269,7 +270,11 @@ pub fn mktemp_dir(template: Option<&[u8]>) -> Result<PathBuf, Vec<u8>> {
 }
 
 /// `mkdir -p -- PATH`: creates each missing prefix; reports the first one
-/// that fails (an existing non-directory reports ENOTDIR).
+/// that fails. For an existing prefix, what following it finds decides: a
+/// non-directory reports ENOTDIR above the last prefix and keeps EEXIST at the
+/// last; a dangling symlink keeps EEXIST, and so does a last prefix whose target
+/// lies below a non-directory; another failure reports its own error, as
+/// `cannot stat` at the last prefix.
 pub fn mkdir_parents(path: &[u8]) -> Result<(), Vec<u8>> {
     let mut ends = vec![];
     for (i, b) in path.iter().enumerate() {
@@ -281,23 +286,46 @@ pub fn mkdir_parents(path: &[u8]) -> Result<(), Vec<u8>> {
     if trimmed > 0 && ends.last() != Some(&trimmed) {
         ends.push(trimmed);
     }
+    let last = ends.last().copied();
     for end in ends {
         let prefix = &path[..end];
         let p = Path::new(std::ffi::OsStr::from_bytes(prefix));
         if p.is_dir() {
+            // GNU mkdir enters every directory above the last one, so it names
+            // the one it cannot enter.
+            if Some(end) != last && !super::sfs::searchable(p) {
+                return Err(line(&[
+                    b"mkdir: cannot create directory ",
+                    &quote(prefix),
+                    b": ",
+                    strerror(&io::Error::from_raw_os_error(EACCES)).as_bytes(),
+                ]));
+            }
             continue;
         }
         if let Err(e) = std::fs::create_dir(p) {
-            let e = if e.raw_os_error() == Some(EEXIST) && !p.is_dir() {
-                io::Error::from_raw_os_error(ENOTDIR)
-            } else {
-                e
+            let mut failed: &[u8] = b"mkdir: cannot create directory ";
+            let e = match std::fs::metadata(p) {
+                _ if e.raw_os_error() != Some(EEXIST) => e,
+                Ok(found) if !found.is_dir() && Some(end) != last => {
+                    io::Error::from_raw_os_error(ENOTDIR)
+                }
+                Err(followed)
+                    if followed.kind() != io::ErrorKind::NotFound
+                        && !(Some(end) == last && followed.raw_os_error() == Some(ENOTDIR)) =>
+                {
+                    if Some(end) == last {
+                        failed = b"mkdir: cannot stat ";
+                    }
+                    followed
+                }
+                _ => e,
             };
             if p.is_dir() {
                 continue;
             }
             return Err(line(&[
-                b"mkdir: cannot create directory ",
+                failed,
                 &quote(prefix),
                 b": ",
                 strerror(&e).as_bytes(),

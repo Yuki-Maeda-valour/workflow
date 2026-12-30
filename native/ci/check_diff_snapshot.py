@@ -17,7 +17,7 @@ import time
 
 from diff_snapshot_fixtures import closed_env
 from diff_snapshot_fixtures import compare as compare_module
-from diff_snapshot_fixtures import legacy_adapter, profile_cases, parser_cases, platform_cases, publication, profile_races, output_faults, fd_cases, raw_env, typed_audit, coverage, entry_signals, review_cases, launch_sites, path_reduction, fixed_extra, parts
+from diff_snapshot_fixtures import legacy_adapter, profile_cases, parser_cases, platform_cases, publication, profile_races, output_faults, fd_cases, raw_env, typed_audit, coverage, entry_signals, review_cases, launch_sites, path_reduction, fixed_extra, launch_cwd, parts
 from diff_snapshot_fixtures.diagnostics import APPROVED_DIFFERENCES, typed_report
 from diff_snapshot_fixtures.compare import binary_path, exact_ids, file_state, fixed, run, same_result, unchanged
 from diff_snapshot_fixtures.vectors import PATHS, vectors
@@ -59,6 +59,8 @@ def manifest():
     if value.get('fixed_extra')!=fixed_extra.cases():
         raise AssertionError('固定入力の追加の群が設計の表と違います')
     fixed_extra.check_counts()
+    if value.get('launch_cwd') != launch_cwd.cases() or len(launch_cwd.cases()) != launch_cwd.COUNT:
+        raise AssertionError('起動元の作業場所の場面が設計の表と違います')
     if value.get('review_cases')!=review_cases.cases() or value.get('partial_outputs')!=review_cases.partial_cases():
         raise AssertionError('先行点検と部分出力の入力集合が違います')
     inventory=json.loads((FIXTURES/'legacy_ids.json').read_text())
@@ -603,7 +605,7 @@ class GroupFailures:
 
 FIXED_EXTRA_PREREQUISITES = {'vectors', 'review', 'profile', 'parser', 'raw-env'}
 SCOPES = ['vectors', 'selftest', 'read-audit', 'profile', 'parser', 'platform', 'publication', 'output-faults', 'fd',
-          'raw-env', 'entry-signals', 'review', 'partial', 'launch-table', 'path-reduced', 'fixed-extra']
+          'raw-env', 'entry-signals', 'review', 'partial', 'launch-table', 'path-reduced', 'fixed-extra', 'launch-cwd']
 
 
 def check_finished(args, finished, *, base, result):
@@ -697,7 +699,7 @@ def compare_all(args, runner=None):
                       approved_differences=APPROVED_DIFFERENCES, external=[], legacy=[],
                       typed_required=[case['id'] for case in data['vectors'] if case['executor'] == 'typed'],
                       typed_assertions_required=[case['id'] for case in data['typed_assertions']],
-                      typed_extra_required=data['typed_extra_required'], additional=[], platform=[], publication=[], signals=[], profile_replacements=[], output_faults=[], fd=[], entry_signals=[], review=[], partial_outputs=[], version_failures=[], not_run=[])
+                      typed_extra_required=data['typed_extra_required'], additional=[], platform=[], publication=[], signals=[], profile_replacements=[], output_faults=[], fd=[], entry_signals=[], review=[], partial_outputs=[], launch_cwd=[], version_failures=[], not_run=[])
         base, versions = launch_sites.is_base(launch_sites.load())
         darwin = platform.system() == 'Darwin'
         result['tool_versions'], result['tool_versions_base'] = versions, base
@@ -807,6 +809,12 @@ def compare_all(args, runner=None):
                 except compare_module.NotRun as error:
                     exact_ids([case['id'] for case in data['partial_outputs']], error.ids)
                     result['not_run'] += [{'id': case_id, 'reason': error.reason, 'scope': 'partial'} for case_id in error.ids]
+        if wanted('launch-cwd'):
+            with attempt('launch-cwd'):
+                compare_module.CURRENT_SCOPE[0] = 'launch-cwd'
+                launched = launch_cwd.run_cases(binary, legacy=LEGACY)
+                result['launch_cwd'] = launched['ran']
+                result['not_run'] += launched['not_run']
         if wanted('fixed-extra'):
             with attempt('fixed-extra'):
                 if failed_scopes & FIXED_EXTRA_PREREQUISITES:
@@ -870,7 +878,7 @@ def compare_all(args, runner=None):
         # 失敗した群・流さなかった群の観測は、印の抜けとして数えない。
         scopes = [scope for scope in scopes if scope not in failed_scopes and not (scope == 'full' and failures)]
         try:
-            excluded = compare_module.check_versions(data['version_fields'], scopes,
+            excluded = compare_module.check_versions(launch_cwd.version_fields(data['version_fields'], platform.system()), scopes,
                                                      not_run={(item['scope'], item['id']) for item in result['not_run'] if 'scope' in item})
             version_error = None
         except AssertionError as error:
@@ -905,7 +913,7 @@ def compare_all(args, runner=None):
         check_finished(args, collector.finished, base=base, result=result)
         if version_error:
             raise AssertionError(version_error)
-        print(f'外部比較: 成功 {len(result["external"])} / 追加 {len(result["additional"])} / 旧assertion {len(result["legacy"])} / 入口の信号 {len(result["entry_signals"])} / 点検 {len(result["review"])} / 部分出力 {len(result["partial_outputs"])} / {result["seconds"]} 秒')
+        print(f'外部比較: 成功 {len(result["external"])} / 追加 {len(result["additional"])} / 旧assertion {len(result["legacy"])} / 入口の信号 {len(result["entry_signals"])} / 点検 {len(result["review"])} / 部分出力 {len(result["partial_outputs"])} / 起動元の場面 {len(result["launch_cwd"])} / {result["seconds"]} 秒')
         print(f'型検査は別実行: 入力 {len(result["typed_required"])} / 旧assertion {len(result["typed_assertions_required"])}')
         if result['not_run']:
             print(f'未実施(成功に数えない): {len(result["not_run"])} 件: '

@@ -838,6 +838,7 @@ unsafe の置き場は、次の 2 つだけです。
 - `crates/cli/src/commands/diff_snapshot::execute(Vec<OsString>, Signals)`は、`CommandOutput`を返します。`main_entry()`は引数を`args_os()`から取り、信号の受け口を入れて最終の標準エラーを出します。
 - `crates/cli/examples/diff_snapshot_contract.rs`が`main_entry()`だけを呼びます。製品の`dev-workflow`には登録しません。`#![deny(unsafe_code)]`で、起動前の信号とfdの状態を記録する`.init_array`の初期化子だけを例外にしています。
 - 専用モジュールは、引数(`args`・`helper_args`)・GNU ERE(`ere`)・安全なGit実行(`git`)・事前検査(`precheck`)・承認値(`approval`)・profile(`secret_profiles`)・追跡と未追跡の分類(`tracked`・`untracked`)・11節(`report`)・出力(`output`)・公開(`publish`)に分かれます。
+- `git::Git`の`root`は、対象のルートが決まるまで「無し」です。そのときの`git`は、作業場所を引き継いで起動します。`profile`は、ルートが無ければ起動せずにエラーを返します(#593)。
 - 外部に起動するのは`git`と`grep`だけです。ほかの道具の処理と失敗の診断は`tools`が持ち、旧版の行番号・文面(`LC_ALL=C`の英語)・終了値に合わせます。`strerror_table`はglibc 2.39の固定表(134件)です。
 - 生バイトの引数・パス・Git出力を`to_string_lossy`で変えません。`legacy_text`は、旧Pythonの`PYTHONINTMAXSTRDIGITS`・不正な`PYTHONHASHSEED`・標準入力がディレクトリのときの起動失敗とUTF-8の診断を受け持ちます。文字コード設定は読みません。
 - `typed_tests`(`cfg(test)`)は、Rustの型で操作を差し替えて、公開の前後・信号・profileの差替え・時刻・書き込みの故障を検査します。通常の入口にはこの差替えを有効にする引数や環境変数がありません。
