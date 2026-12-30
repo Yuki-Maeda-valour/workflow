@@ -471,18 +471,26 @@ class RunTest(unittest.TestCase):
 
     def test_an_interrupted_run_leaves_no_child(self):
         # 子を残して終わる起動。群ごと止めるので、パイプを持ったままの孫を待たずに戻る。前景は `exec` で sleep そのものにする
-        # (sh の `wait` は、SIGINT のときの終了値が bash の版で違う)。信号は、遅い機械でも孫が動き始めた後に送る。
+        # (sh の `wait` は、SIGINT のときの終了値が bash の版で違う)。信号は、孫が `up` を書き、前景が印を書いた後に送る。
         alive = self.base / 'alive'
         os.mkfifo(alive)
-        reader = os.open(alive, os.O_RDONLY | os.O_NONBLOCK)
+        reader, mark, blocks = os.open(alive, os.O_RDONLY | os.O_NONBLOCK), self.base / 'mark', []
+
+        def started():
+            try:
+                blocks.extend(filter(None, [os.read(reader, 100)]))
+            except BlockingIOError:
+                pass
+            return blocks and mark.exists()
         try:
             begun = time.monotonic()
-            got = harness.run_side('new', Step(['x'], interrupt=2, calls=False), self.load(), self.fake(f'(echo up; exec sleep 30) 3> "{alive}" >&3 &\nsleep 30 &\nexec sleep 30\n'))
+            got = harness.run_side('new', Step(['x'], interrupt=0.1, started=started, calls=False), self.load(),
+                                   self.fake(f'(echo up; exec sleep 30) 3> "{alive}" >&3 &\nsleep 30 &\n: > "{mark}"\nexec sleep 30\n'))
             self.assertEqual(got.code, -2)
             self.assertLess(time.monotonic() - begun, 15)
             # 孫が動いていて、もう終わっていること。生きていれば書く側が開いたままで、読みは BlockingIOError になる。止めた孫が
             # fd を閉じ終わるまでの間だけ待つ(上限の 10 秒は、孫の寿命の 30 秒より短い)。
-            blocks, limit = [], time.monotonic() + 10
+            limit = time.monotonic() + 10
             while b'' not in blocks:
                 try:
                     blocks.append(os.read(reader, 100))
@@ -492,8 +500,34 @@ class RunTest(unittest.TestCase):
             self.assertEqual(blocks, [b'up\n', b''])
         finally:
             os.close(reader)
+        trapped = self.base / 'trapped'
         with self.assertRaisesRegex(Mismatch, '終わらない'):
-            harness.run_side('new', Step(['x'], interrupt=2, timeout=1, calls=False), self.load(), self.fake("trap '' INT\nexec sleep 30\n"))
+            harness.run_side('new', Step(['x'], interrupt=0, started=trapped.exists, timeout=5, calls=False), self.load(),
+                             self.fake(f"trap '' INT\n: > '{trapped}'\nexec sleep 30\n"))
+        with self.assertRaisesRegex(Mismatch, '決めた所まで進まない'):
+            harness.run_side('new', Step(['x'], interrupt=0, started=lambda: False, timeout=5, calls=False), self.load(), self.fake('exit 0\n'))
+
+    def test_a_short_limit_is_stretched_only_when_the_chosen_child_did_not_run(self):
+        """上限に当たるはずの子が動いた回は、結果が違っても流し直さない。動いていない回だけ、3 回まで流し直す(#623)。"""
+        step = Step(['x'], rules=['git\t2\t\tsleep\t20'], contract={'CHILD_TIMEOUT': 1, 'MAX_FILE_BYTES': 9}, reach=True)
+        work = self.load()
+
+        def drive(counts):
+            seen, fresh = [], []
+
+            def side(name, given, _work, _fixture):
+                seen.append(given.contract)
+                fired = work.slot.aux / 'rules.1'
+                fired.parent.mkdir(exist_ok=True)
+                fired.write_bytes(b'.' * counts[len(seen) - 1])
+                return result(code=len(seen))
+            with mock.patch.object(harness, 'run_side', side), contextlib.redirect_stderr(io.StringIO()) as err:
+                got = harness.run_reaching('new', step, work, None, lambda: fresh.append(1))
+            self.assertEqual(err.getvalue().count('測り直し'), len(fresh))
+            return got.code, [one['CHILD_TIMEOUT'] for one in seen], {one['MAX_FILE_BYTES'] for one in seen}, len(fresh)
+        self.assertEqual(drive([2]), (1, [1], {9}, 0))
+        self.assertEqual(drive([1, 2]), (2, [1, 2], {9}, 1))
+        self.assertEqual(drive([0, 1, 0]), (3, [1, 2, 3], {9}, 2))
 
     def test_a_change_after_one_version_is_refused(self):
         """`after` は、両方の版で、起動の後・木を読む前に 1 回ずつ動く。片方だけが残した物を見つける。"""

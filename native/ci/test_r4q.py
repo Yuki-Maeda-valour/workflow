@@ -677,6 +677,21 @@ class ReadyRuleTests(unittest.TestCase):
         path.write_bytes(checker.struct.pack("=qq", 7, 500000000))
         self.assertEqual(7.5, checker.mark_time(folder, "ready"))
 
+    def test_a_late_term_is_rerun_only_when_the_delay_was_measured(self):
+        params = {"stage": "1.5", "grace": {"float": "1.5"}}
+
+        def judge(term, ended):
+            return checker.check_grace(params, 0.75, [100 + term], 100.0, 100 + ended, "x")
+        self.assertIsNone(judge(1.6, 3.1))
+        self.assertIsNone(judge(2.2, 3.1))
+        with self.assertRaisesRegex(checker.NotReady, "受け取りまで 1.00 秒"):
+            judge(2.5, 3.1)
+        # 受け取りが遅れていないのに早く終わった回(監督が待たない誤り)は、流し直さない。
+        with self.assertRaisesRegex(checker.Failure, "下限 0.75 秒より短い"):
+            judge(1.6, 2.0)
+        with self.assertRaisesRegex(checker.Failure, "TERM を受けていない"):
+            checker.check_grace(params, 0.75, [], 100.0, 104.0, "x")
+
     def test_longer_timeout_reruns_the_base_and_is_kept_for_the_next_pair(self):
         folder = base_for("stages")
         ctx = checker.Ctx(rust="rust", rust_head=["rust"], python=PYTHON, stdlib="/stdlib", temp=folder, probe="probe",

@@ -1444,6 +1444,21 @@ class StageC5(unittest.TestCase):
 
 
 
+    def test_group_signal_waits_until_the_other_stubs_became_the_real_tools(self):
+        from diff_snapshot_fixtures import group_signals
+        listing = ('  10  77 python3 /t/bin/git show\n  11  77 python3 /t/bin/git ls-files\n  12  77 /usr/bin/git ls-files\n'
+                   '  13  78 python3 /t/bin/git ls-files\n  14  77\n')
+        self.assertEqual(group_signals.starting_stubs(listing, 77, '/t/bin/git', 10), [11])
+        self.assertEqual(group_signals.starting_stubs(listing, 77, '/t/bin/git', 11), [10])
+        before, after = listing.encode(), listing.replace('python3 /t/bin/git ls-files', '/usr/bin/git').encode()
+        with mock.patch.object(group_signals.subprocess, 'run', side_effect=[mock.Mock(stdout=item) for item in (before, before, after)]) as run:
+            group_signals.wait_for_stubs(77, '/t/bin/git', 10)
+        self.assertEqual(run.call_count, 3)
+        with mock.patch.object(group_signals.subprocess, 'run', return_value=mock.Mock(stdout=before)), \
+                self.assertRaisesRegex(AssertionError, r'替わりません: \[11\]'):
+            group_signals.wait_for_stubs(77, '/t/bin/git', 10, seconds=0.05)
+
+
 class BashBehaviorVariables(unittest.TestCase):
     """2026-11-12 09:58 追加の決定 3: bashが環境から読んで動きを変える変数を、比較の入力に使わない。"""
 

@@ -96,6 +96,82 @@ def wait_gone(pid, timeout=1.0, slow=20.0):
     return wait_absent(pid, timeout) or ending(pid) and wait_absent(pid, slow)
 
 
+# ---------------------------------------------------------------- 書き込みの詰まりと、信号の受け取り(#623)
+
+# write の系の呼び出しの番号(/proc/<pid>/syscall の最初の欄)。
+WRITE_NUMBERS = {'x86_64': '1', 'aarch64': '64'}
+QUIET = 0.3  # Linux 以外で「止まっている」と読むまでの、眠ったまま CPU の時間が増えない長さ(秒)
+
+
+def wait_quiet(pid, timeout, *, read=None):
+    """Linux 以外の代わりの見方: 眠ったまま、CPU の時間が QUIET 秒増えなくなるのを待つ。終わった物も真。
+
+    機械が遅れて実行を待っている物は R なので、固定の秒数を眠るのと違い、止まる前を「止まった」と読まない。"""
+    if read is None:
+        def read(pid):
+            result = subprocess.run(['ps', '-o', 'stat=,time=', '-p', str(pid)], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+            return result.stdout.decode('ascii', 'replace').split()
+    deadline = time.monotonic() + timeout
+    last, since = None, None
+    while time.monotonic() < deadline:
+        now = time.monotonic()
+        seen = read(pid)
+        if not seen or seen[0][0] in 'ZXE':
+            return True
+        if seen[0][0] not in 'SI' or seen[1:] != last:
+            last, since = seen[1:], now
+        elif now - since >= QUIET:
+            return True
+        time.sleep(.02)
+    return False
+
+
+def writing(pid, fds=(1, 2)):
+    """fds のどれかへの write の中で眠っているか(Linux の /proc/<pid>)。読めない物・動いている物は False。"""
+    try:
+        with open('/proc/%d/syscall' % pid) as handle:
+            call = handle.read().split()
+        with open('/proc/%d/stat' % pid) as handle:
+            state = handle.read().rsplit(') ', 1)[1][0]
+    except OSError:
+        return False
+    return state == 'S' and call[:1] == [WRITE_NUMBERS.get(os.uname().machine)] and int(call[1], 16) in fds
+
+
+def wait_writing(pid, timeout=30.0, fds=(1, 2)):
+    """満杯のパイプへの書き込みで止まるのを待つ。止まれば真、時間切れは偽。Linux 以外は wait_quiet で見る。"""
+    if not sys.platform.startswith('linux'):
+        return wait_quiet(pid, timeout)
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if writing(pid, fds):
+            return True
+        time.sleep(.005)
+    return False
+
+
+def undelivered(pid, number):
+    """送った信号 number が、まだ受け取られていないか(Linux)。塞がれている信号は、受け取られないので False。"""
+    try:
+        with open('/proc/%d/status' % pid) as handle:
+            mask = {line[:6]: int(line.split()[1], 16) for line in handle if line.startswith(('SigPnd:', 'ShdPnd:', 'SigBlk:'))}
+    except OSError:
+        return False     # 終わって消えた
+    return bool((mask['SigPnd'] | mask['ShdPnd']) & ~mask['SigBlk'] & 1 << (number - 1))
+
+
+def wait_taken(pid, number, timeout=30.0):
+    """送った信号が受け取られる(か、相手が終わる)のを待つ。受け取られれば真、時間切れは偽。Linux 以外は wait_quiet で見る。"""
+    if not sys.platform.startswith('linux'):
+        return wait_quiet(pid, timeout)
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if not undelivered(pid, number) or ending(pid):
+            return True
+        time.sleep(.005)
+    return False
+
+
 # 後続コマンドの中で、assert_absent_now と同じ規則で不在を確かめる関数(品質コマンドに埋め込む)。
 ABSENT_NOW = '''def absent_now(send, target):
     end = time.monotonic() + 1
