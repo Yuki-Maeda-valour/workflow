@@ -1698,19 +1698,13 @@ open(report, 'w').write(json.dumps([outcome, ended - (first[0] if first else sta
                 match timeout_attempt(shape, script, limit) {
                     Ok(()) => break,
                     Err(reason) => {
-                        remeasured(&reason);
+                        crate::test_timing::remeasured(&reason);
                         reasons.push(reason);
                     }
                 }
             }
             assert!(reasons.len() < 3, "{reasons:?}");
         }
-    }
-
-    /// 流し直したことを、合格のときも見えるように、標準エラーへ直に書く(`eprintln!` は、合格したテストの分が出ない)。
-    fn remeasured(reason: &str) {
-        use std::io::Write as _;
-        let _ = std::io::stderr().write_all(format!("流し直す: {reason}\n").as_bytes());
     }
 
     /// 時間切れの 1 回の照合。結果の種類・時間・子の状態の違いは、その場で落ちる。子が番号を書けなかった回だけ Err(理由)。
@@ -1860,7 +1854,7 @@ open(report, 'w').write(json.dumps([outcome, ended - (first[0] if first else sta
                 match interrupt_attempt(mode, attempt) {
                     Ok(()) => break,
                     Err(reason) => {
-                        remeasured(&reason);
+                        crate::test_timing::remeasured(&reason);
                         reasons.push(reason);
                     }
                 }

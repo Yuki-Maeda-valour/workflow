@@ -2823,55 +2823,29 @@ for probe in sys.argv[2:]:\n    args = probe.split('\\x1f')\n    r = subprocess.
 
     #[test]
     fn python_run_timeout_stages_match_subprocess() {
-        let cases = [
-            "sleep 4",
-            "exec >&- 2>&-; sleep 4",
-            "sleep 3 & echo started",
-        ];
-        let script = "import subprocess, sys\nfor case in sys.argv[1:]:\n    try:\n        subprocess.run(['sh', '-c', case], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=1.0)\n        print('done')\n    except subprocess.TimeoutExpired as e:\n        print('reading' if e.timeout == 1.0 else 'waiting', repr(e.output))\n";
-        let args: Vec<&[u8]> = cases.iter().map(|case| case.as_bytes()).collect();
-        let expected = String::from_utf8(python(script, &args, &[])).unwrap();
         let mut env = PythonEnviron::default();
         env.insert(b"PATH", b"/usr/bin:/bin");
-        let mut ours = String::new();
-        for case in cases {
-            let args = [b"sh".to_vec(), b"-c".to_vec(), case.as_bytes().to_vec()];
-            let started = Instant::now();
-            let result = python_run(
-                &PythonCommand {
+        crate::test_timing::assert_timeout_stages(
+            |script, args| python(script, args, &[]),
+            |case, limit| {
+                let args = [b"sh".to_vec(), b"-c".to_vec(), case.as_bytes().to_vec()];
+                let command = PythonCommand {
                     args: &args,
                     env: &env,
-                },
-                Duration::from_secs(1),
-                &mut never,
-            );
-            // 期限の後は孫が持つpipeを待たない。
-            assert!(started.elapsed() < Duration::from_millis(2000), "{case}");
-            match result {
-                Err(RunError::Timeout { stage, stdout, .. }) => {
-                    let output = if stdout.is_empty() {
-                        "None".to_string()
-                    } else {
-                        format!(
-                            "b'{}'",
-                            String::from_utf8(stdout).unwrap().replace('\n', "\\n")
-                        )
-                    };
-                    match stage {
-                        TimeoutStage::Reading => ours.push_str(&format!("reading {output}\n")),
-                        TimeoutStage::Waiting { remaining_seconds } => {
-                            assert!(remaining_seconds > 0.0 && remaining_seconds <= 1.0);
-                            ours.push_str(&format!("waiting {output}\n"));
+                };
+                match python_run(&command, limit, &mut never) {
+                    Err(RunError::Timeout { stage, stdout, .. }) => {
+                        if let TimeoutStage::Waiting { remaining_seconds } = stage {
+                            assert!(
+                                remaining_seconds > 0.0 && remaining_seconds <= limit.as_secs_f64()
+                            );
                         }
+                        let waiting = matches!(stage, TimeoutStage::Waiting { .. });
+                        crate::test_timing::stage_line(waiting, stdout)
                     }
+                    other => panic!("{other:?}"),
                 }
-                other => panic!("{other:?}"),
-            }
-        }
-        assert_eq!(ours, expected);
-        assert_eq!(
-            expected,
-            "reading None\nwaiting None\nreading b'started\\n'\n"
+            },
         );
     }
 
@@ -2935,8 +2909,8 @@ for probe in sys.argv[2:]:\n    args = probe.split('\\x1f')\n    r = subprocess.
         // 割込みを求める中断は、0.25 秒まで待ってから SIGKILL を送り、回収せずに返す。
         INTERRUPTED.store(false, Ordering::SeqCst);
         let args = [b"sleep".to_vec(), b"5".to_vec()];
-        let sender = interrupt_later(me, Duration::from_millis(100));
         let started = Instant::now();
+        let sender = interrupt_later(me, Duration::from_millis(100));
         let result = python_run(
             &PythonCommand {
                 args: &args,

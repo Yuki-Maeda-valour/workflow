@@ -4,6 +4,9 @@
 
 pub mod fs;
 
+#[cfg(test)]
+mod test_timing;
+
 pub mod process;
 
 pub mod check_links;
