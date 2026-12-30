@@ -1167,7 +1167,7 @@ def r4v_universal(name, downloads, work):
 # 違うのは実行ファイルで、r4m は CPU ごとの物、r4m-universal は署名後の Mac 共通の物を使う。
 # 上限は R4V と同じ値にした。内側の上限(比較器の INNER_TIMEOUT)の 40 分が先に効くように、外側は 42 分にする。
 # 42 + 準備(check_workflow.py の R4M_PREPARATION_MINUTES の 15 分)= 57 分 < ジョブの上限 60 分(同じファイルの R4M_TIMEOUTS)。
-# 目標は 1 本 15 分。Mac の比較の実測は、最長 1,185 秒(Intel)で、内側の上限は約 2 倍。r4m-universal は未実施。
+# 目標は 1 本 15 分。Mac の比較の実測は、最長 1,440 秒(Intel・R4M-2 #606 の版)で、内側の上限は約 1.7 倍。r4m-universal は未実施。
 R4M_TIMEOUT = 42 * 60
 R4M_UNIVERSAL_PLATFORMS = ("macos-x86_64", "macos-arm64")
 

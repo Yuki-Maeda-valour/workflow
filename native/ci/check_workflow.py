@@ -221,7 +221,7 @@ R4M_JOBS = (
     ("r4m", "r4m", set(RUNNERS), ["build", "mac-tools"]),
     ("r4m-universal", "r4m-universal", {"macos-x86_64", "macos-arm64"}, ["combine", "mac-tools"]),
 )
-# 上限(分)は R4V と同じ形と値: 比較器の 1 回の上限(build.py の R4M_TIMEOUT 42 分)+ 準備 15 分 = 57 < 60 分。Mac の比較の実測は、最長 1,185 秒。
+# 上限(分)は R4V と同じ形と値: 比較器の 1 回の上限(build.py の R4M_TIMEOUT 42 分)+ 準備 15 分 = 57 < 60 分。Mac の比較の実測は、最長 1,440 秒。
 R4M_PREPARATION_MINUTES = 15
 R4M_TIMEOUTS = {"r4m": 60, "r4m-universal": 60}
 # 上限(分)は S3D の形で決める: 内側の上限(build.py の S2E_TIMEOUT = 3000 秒 = 50 分)× 比較の回数 + 準備(約 5 分)< ジョブの上限。

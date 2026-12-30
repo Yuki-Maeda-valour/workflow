@@ -4799,7 +4799,7 @@ R4M-2(#606)は次の関数を使った。引数の型を広げたのは`rev_pars
 - 土台・守り・決定の当て方は、[R4M-1の節](#integrate-guardの土台とcheckexcludeworktreer4m-1)のとおりである。この節には、足した物だけを書く。
 - 旧版の動きを変えずに移した。旧版の不具合の修正は、この移植の範囲ではない。
 - 契約の正本は、[integration.md](../plugins/dev-workflow/skills/ship-task/references/integration.md)の§4と、Issue #606の本文である。
-- Macの比較は未実施である([時間と、流す条件](testing.md#r4m-2の時間とmac))。
+- Macの比較は、2機種とも`--part mac`の2,020件のうち2,007件(認めた差の41件を含む)が合格し、不一致は0件である。残りの13件は、OSがUTF-8でない名前を拒んだので未実施である。Mac共通の実行ファイルと、Macでの全件も未実施である([実測](testing.md#r4m-2の時間とmac))。
 
 ```mermaid
 flowchart TD

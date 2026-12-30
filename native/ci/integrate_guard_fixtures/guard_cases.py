@@ -168,7 +168,8 @@ def foretold(command, message='', line=None, made=(), **fields):
 
     固定したときの根拠は、旧版の本文と、同じ種類の R4V の件の Mac の実測(`r4v1_cases.py` の `MAC_ONLY`)。Mac の実測と違えば不合格になり、両版の実測が
     出る。違ったときは、理由を調べてから人が直す。実測に合わせて書き直すだけにしない。
-    リポジトリを変える 3 コマンドの 18 件(`guard_stop_cases.py`)も同じ形で固定した。こちらは、まだ Mac で流していない。
+    リポジトリを変える 3 コマンドの 18 件(`guard_stop_cases.py`)も同じ形で固定し、run 52560609630(Intel)と
+    run 52623087058(Apple)で一致した。
     """
     merging = {'base_sha': '<oid1>', 'reviewed_sha': '<oid2>', 'exclude_ere': [EXCLUDE], 'exclude_globs': DEFAULT_GLOBS}
     known = {'merge': {'base': 'main', 'reviewed_sha': '<oid1>', 'exclude_ere': [EXCLUDE]}, 'stage-resolved': merging, 'commit': merging,
