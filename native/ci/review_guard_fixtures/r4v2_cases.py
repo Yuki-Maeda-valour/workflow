@@ -34,13 +34,6 @@ FOLDER = Path(__file__).resolve().parent
 CASES = []
 
 
-def boundary(command, *more):
-    """境界の印: 終了値 99・標準エラーの 1 行・標準出力なし・ファイルなし(`r4v3_cases.py` が使う)。"""
-    text = f'ERROR [r4v-1-boundary] {command} は R4V-1 の範囲の外\n'
-    return Step(lambda w: w.later(command, *[item(w) if callable(item) else item for item in more]), check='differ',
-                rust={'exit': 99, 'out': b'', 'err': re.escape(text).encode(), 'made': []}, calls=False)
-
-
 # ---------------------------------------------------------------- 時刻帯
 
 def utc_minutes():
@@ -1230,9 +1223,6 @@ def group_i():
     # 時差を 0 にすると、ファイルが読まれずに UTC になった時と見分けられない。
     for command, (args, template) in commands.items():
         step = Step(args, env=lambda w: {'TZ': str(w.root / 'zone')}, raw=True)
-        if command == 'run-checks':
-            # Rust はまだ境界の印で止まる。R4V-3(#592)が移した後に、ふつうの比べへ替える。
-            step = dataclasses.replace(boundary(command), args=step.args, env=step.env, raw=True)
         i(f'odd-zone-{command}', step, template=template, setup=both(COMMANDS[command][1] if command in COMMANDS else None, odd_zone))
 
 

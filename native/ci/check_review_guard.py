@@ -5,9 +5,10 @@
 Linux では、旧版の `run-checks` が使う pidfd のある 3.10.11 が要る。uv の 3.10.11 には無い):
   python3 -B native/ci/check_review_guard.py --fixture <review_guard_contract の絶対パス>
 合格は、最後の行が `R4V: 合格` で終了 0 のときだけ。
-Mac の CI は 2 つのジョブに分けて流す(割り当ては、場面のファイルの `PARTS`):
+Mac の CI は、実行ファイルの種類(thin = CPU ごと・universal = Mac 共通)で分けて流す(割り当ては、場面のファイルの `PARTS`):
   --part thin|universal   終了 0 で、最後の行は `R4V: 合格(thin の分だけ。残り <n> 件は universal のジョブ)` の形。2 つのジョブの両方がそろって全件になる。
                           比較器自身の検査(selftest.py)は thin だけが流す。一覧と件数の確かめは、どの回でも流す
+  1 種類を何本に分けるかは、下の表 `PART_SPLITS` だけで決める。2 本以上にすると、`--part` の名前は thin-1・thin-2 の形になる
 
 絞り込み(合格の判定はしない。不一致が無ければ終了 2):
   --groups A,B    群で絞る
@@ -24,6 +25,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import platform
 import queue
 import re
 import signal
@@ -54,9 +56,14 @@ STDLIB = HERE / 'r4h_fixtures/stdlib.json'
 # 内側の上限。Intel Mac の実測(run 52163656135)で遅い方の thin が 1,521 秒。その 1.5 倍の約 38 分(2,282 秒)より長い 40 分にした。
 INNER_TIMEOUT = 40 * 60
 LIMIT_ENV = 'R4V_COMPARISON_TIMEOUT'
-PART_NAMES = ('thin', 'universal')
-SELF_CHECK_PART = 'thin'         # 比較器自身の検査を流す part(もう片方の時間を短くするため、1 つのジョブだけで流す)
-SHARED_GROUPS = ('A', 'B', 'J')  # 両方のジョブで流すと決めた群
+PART_KINDS = ('thin', 'universal')  # 流す実行ファイルの種類(CPU ごと・Mac 共通)
+# 1 種類の件を何本(何個のジョブ)に分けるか。数はこの表だけに書く(CI の `check_workflow.py` と `build.py` も、ここを読む。数を変えたら
+# `native.yml` の行も合わせる)。Intel Mac の thin 2 本・universal 3 本は、2026-12-28 の管理担当の決定。1 なら名前は `thin`、2 以上なら `thin-1`〜`thin-<数>`。
+# 行は CPU で選ぶ。Linux の x86_64 でも、Intel Mac の分け方を試せる。
+PART_SPLITS = {'x86_64': {'thin': 2, 'universal': 3}, 'arm64': {'thin': 1, 'universal': 1}}
+CPU = {'aarch64': 'arm64'}.get(platform.machine(), platform.machine())
+SELF_CHECK_KIND = 'thin'         # 比較器自身の検査を流す種類(ほかの時間を短くするため、この種類の 1 本目だけで流す)
+SHARED_GROUPS = ('A', 'B', 'J')  # 両方の種類で流すと決めた群
 
 
 # ---------------------------------------------------------------- 前提
@@ -133,8 +140,12 @@ def check_awaiting(units, machine):
 def check_mac_only(units):
     """Mac だけの期待を持つ件は、名前の一覧にある件だけ。"""
     actual = {case.name for _, case in units if case.mac is not None}
-    if actual != set(r4v1_cases.MAC_ONLY):
-        raise AssertionError(f'Mac だけの期待を持つ件が、MAC_ONLY と違う: {sorted(actual ^ set(r4v1_cases.MAC_ONLY))}')
+    wanted = set(r4v1_cases.MAC_ONLY) | r4v3_cases.MAC_ONLY
+    if actual != wanted:
+        raise AssertionError(f'Mac だけの期待を持つ件が、MAC_ONLY と違う: {sorted(actual ^ wanted)}')
+    marked = {case.name for machine in ('linux', 'mac') for _, case in load_units(machine) for step in case.steps if step.encoding_line is not None}
+    if marked != r4v3_cases.MAC_ONLY or any(step.encoding_line is not None for _, case in load_units('linux') for step in case.steps):
+        raise AssertionError(f'少なく伏せる差を認める件が、一覧と違う: {sorted(marked)}')
     return len(actual)
 
 
@@ -222,20 +233,48 @@ def check_counts(actual, machine):
         raise AssertionError(f'場面の件数が、固定の値と違う({machine}): 実際 {actual}・固定 {expected_counts(machine)}')
 
 
-# ---------------------------------------------------------------- Mac の 2 つのジョブへの分け方
+# ---------------------------------------------------------------- Mac のジョブへの分け方
+
+def part_names(kind=None):
+    """この CPU の、1 種類(省けば全部の種類)の part の名前。"""
+    if any(set(row) != set(PART_KINDS) or any(type(number) is not int or number < 1 for number in row.values()) for row in PART_SPLITS.values()):
+        raise AssertionError(f'PART_SPLITS の種類か数が正しくない: {PART_SPLITS}')
+    if CPU not in PART_SPLITS:
+        raise AssertionError(f'PART_SPLITS に無い CPU: {CPU}')
+    return [name if total == 1 else f'{name}-{number + 1}' for name in PART_KINDS if kind in (None, name)
+            for total in (PART_SPLITS[CPU][name],) for number in range(total)]
+
+
+def self_check_part():
+    return part_names(SELF_CHECK_KIND)[0]
+
+
+def split_number(kind, name, total):
+    """件が何本目に入るか(0 から)。種類と件の名前だけで決めるので、場面を足しても、ほかの件の行き先は変わらない。
+
+    自己検査を流す 1 本目は、その分だけ長くなる。時間をならすため、1 本目の 4 件に 1 件ほどを 2 本目へ回す。"""
+    rest, number = divmod(int(hashlib.sha256(name.encode('utf-8', 'surrogateescape')).hexdigest(), 16), total)
+    return 1 if kind == SELF_CHECK_KIND and total > 1 and number == 0 and rest % 4 == 0 else number
+
 
 def part_of(unit, group, name):
     module = UNITS.get(unit)
     if module is None or group not in module.PARTS:
         raise AssertionError(f'分け方の表に無い単位か群: {unit} の {group}({name})')
     value = module.PART_OVERRIDES.get(name, module.PARTS[group])
-    if value not in (*PART_NAMES, 'both'):
+    if value not in (*PART_KINDS, 'both'):
         raise AssertionError(f'知らない分け方: {unit} の {group}({name}): {value!r}')
     return value
 
 
 def in_part(unit, group, name, part):
-    return part is None or part_of(unit, group, name) in (part, 'both')
+    if part is None:
+        return True
+    if part not in part_names():
+        raise AssertionError(f'知らない part: {part}(この CPU では {"・".join(part_names())})')
+    kind = part.split('-')[0]
+    names = part_names(kind)
+    return part_of(unit, group, name) in (kind, 'both') and names[split_number(kind, name, len(names))] == part
 
 
 def everything(units, machine):
@@ -258,7 +297,8 @@ def succeeding(case, expected):
 
 
 def check_parts(units, machine, expected):
-    """2 つの part を合わせると全件と同じで、重なりは決めた群だけ。どちらにも、3 コマンドがふつうに成功する件がある。"""
+    """1 種類の中の本は、重なりが無く、合わせるとその種類の全件になる。2 つの種類を合わせると全件と同じで、重なりは決めた群だけ。
+    どの本にも、3 コマンドがふつうに成功する件がある。"""
     names = {name for _, _, name in everything(units, 'linux')}
     for unit, module in UNITS.items():
         if set(module.PARTS) != set(module.EXPECTED_COUNTS[machine]):
@@ -266,21 +306,47 @@ def check_parts(units, machine, expected):
         if set(module.PART_OVERRIDES) - names:
             raise AssertionError(f'{unit}: 分け方の上書きに、無い件の名前がある: {sorted(set(module.PART_OVERRIDES) - names)[:3]}')
     items = everything(units, machine)
-    picked = {part: [item for item in items if in_part(*item, part)] for part in PART_NAMES}
-    if set().union(*picked.values()) != set(items):
-        raise AssertionError('2 つの part を合わせても、全件にならない')
-    both = set(picked['thin']) & set(picked['universal'])
+    picked = {part: [item for item in items if in_part(*item, part)] for part in part_names()}
+    kinds = {}
+    for kind in PART_KINDS:
+        names = part_names(kind)
+        kinds[kind] = [item for part in names for item in picked[part]]
+        double = [item for item, number in collections.Counter(kinds[kind]).items() if number > 1]
+        if double:
+            raise AssertionError(f'{kind} の中で、同じ件を 2 回流す: {double[:3]}')
+        wrong = set(kinds[kind]) ^ {item for item in items if part_of(*item) in (kind, 'both')}
+        if wrong:
+            raise AssertionError(f'{kind} の本を合わせても、この種類の全件と同じにならない: {sorted(wrong)[:3]}')
+        for number, part in enumerate(names):
+            moved = [item for item in picked[part] if split_number(kind, item[2], len(names)) != number]
+            if moved:
+                raise AssertionError(f'{part}: 名前で決まる本と違う本に入っている: {moved[:3]}')
+    if set().union(*kinds.values()) != set(items):
+        raise AssertionError('全部の part を合わせても、全件にならない')
+    both = set(kinds['thin']) & set(kinds['universal'])
     if both != {item for item in items if item[1] in SHARED_GROUPS}:
         raise AssertionError(f'両方で流す件が、決めた群と違う: {sorted(both ^ {item for item in items if item[1] in SHARED_GROUPS})[:3]}')
-    for part in PART_NAMES:
+    for part in picked:
         done = set().union(*(succeeding(case, expected) for unit, case in units if in_part(unit, case.group, case.name, part) and (machine == 'linux' or not case.linux_only)))
         if done != {'start', 'take', 'seal'}:
             raise AssertionError(f'{part}: ふつうに成功する件が無いコマンドがある: {sorted({"start", "take", "seal"} - done)}')
-        actual = dict(collections.Counter(unit for unit, _, _ in picked[part]))
-        wanted = {unit: module.EXPECTED_PART_COUNTS[machine][part] for unit, module in UNITS.items()}
+    for kind in PART_KINDS:
+        actual = dict(collections.Counter(unit for unit, _, _ in kinds[kind]))
+        wanted = {unit: module.EXPECTED_PART_COUNTS[machine][kind] for unit, module in UNITS.items()}
         if actual != wanted:
-            raise AssertionError(f'{part} の件数が、固定の値と違う({machine}): 実際 {actual}・固定 {wanted}')
+            raise AssertionError(f'{kind} の件数が、固定の値と違う({machine}): 実際 {actual}・固定 {wanted}')
     return {part: len(items) for part, items in picked.items()}
+
+
+def part_sizes(units, machine):
+    """この CPU の全部の本の件数の 1 行。偏りに気づくための記録で、合否には使わない。"""
+    scenes = [(unit, case.group, case.name) for unit, case in units if machine == 'linux' or not case.linux_only]
+    arguments = [('r4v1', 'A', item[0]) for item in batch_cases()]
+    shown = []
+    for part in part_names():
+        numbers = [sum(in_part(*item, part) for item in items) for items in (scenes, arguments)]
+        shown.append(f'{part} {sum(numbers)}(場面 {numbers[0]} + 引数 {numbers[1]})')
+    return f'R4V: 本ごとの件数({CPU}・{machine}): ' + '・'.join(shown)
 
 
 def group_numbers(items):
@@ -505,7 +571,7 @@ def print_mac_only(units, stats):
 def main(argv=None):
     parser = argparse.ArgumentParser()
     parser.add_argument('--fixture')
-    parser.add_argument('--part', choices=PART_NAMES)
+    parser.add_argument('--part', choices=part_names())
     parser.add_argument('--groups')
     parser.add_argument('--only')
     parser.add_argument('--legacy-pair', action='store_true')
@@ -539,6 +605,7 @@ def main(argv=None):
     selected = [case for unit, case in usable if chosen(groups, names, case.group, case.name) and in_part(unit, case.group, case.name, args.part)]
     arguments = [item for item in batch_cases() if chosen(groups, names, 'A', item[0]) and in_part('r4v1', 'A', item[0], args.part)]
     progress = Progress(selected)
+    print(part_sizes(units, machine))
     if partial:
         stats = []
         argument_count, argument_failures = run_arguments(arguments, fixture, args.jobs, deadline) if arguments else (0, [])
@@ -552,19 +619,19 @@ def main(argv=None):
         total = len(selected) + argument_count
         print(f'R4V: 部分実行(合格に数えない): {total} 件・不一致 {len(failures)} 件・未実施 {len(not_run)} 件・{time.monotonic() - started:.1f} 秒')
         return 1 if failures or not total else 2
-    if args.part in (None, SELF_CHECK_PART):
+    if args.part in (None, self_check_part()):
         checks = self_checks()
         print(f'R4V: 自己検査 {checks} 件・{time.monotonic() - started:.1f} 秒・内側の上限 {limit:.0f} 秒')
         checked = f'自己検査 {checks}'
     else:
-        checked = f'自己検査は {SELF_CHECK_PART} のジョブ'
-        print(f'R4V: 自己検査は流していない。{SELF_CHECK_PART} のジョブに任せた(一覧と件数の確かめは流す)。内側の上限 {limit:.0f} 秒')
+        checked = f'自己検査は {self_check_part()} のジョブ'
+        print(f'R4V: 自己検査は流していない。{self_check_part()} のジョブに任せた(一覧と件数の確かめは流す)。内側の上限 {limit:.0f} 秒')
     counts, part_totals, awaiting, summary = startup_checks(units, machine)
     others = []
     if args.part:
         items = everything(units, machine)
         others = [item for item in items if not in_part(*item, args.part)]
-        other = next(name for name in PART_NAMES if name != args.part)
+        other = '・'.join(name for name in part_names() if name != args.part)
         print(f'R4V: {args.part} の分だけを流す。流す群: {group_numbers([item for item in items if in_part(*item, args.part)])}')
         print(f'R4V: {other} のジョブに任せる群: {group_numbers(others)}({len(others)} 件)')
         if len(selected) + len(arguments) != part_totals[args.part] or part_totals[args.part] + len(others) != len(items):
