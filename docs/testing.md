@@ -4193,6 +4193,10 @@ R4X4_SIMULATE_MAC=1 python3 -B native/ci/check_review_agent.py --fixture "$fixtu
   - `implement-agent` の `grepとLC_ALL[INT]` の1件(2つの比較器で同じ件): 比較器が送る信号が、遅らせた書き込みの途中に届き、旧版が先に終わった。遅らせない比較では起きていない。
   - Mac 用の固定の期待との照らし: `strace` の下では、警告の頭の bash の名前がフルパスになる。
   - `implement-agent` の `bashの特別な変数-道2` の1件: `strace` の下では、変数 `BASH` のパスが変わる。
+- 後から足した2つの比較器も調べた(2026-12-30)。同じ直しが要る所は無かった。
+  - R4X-5(`check_review_agent_run.py`): 同じ遅らせ方で全7,950件を流した。不一致は46件で、45件は警告の頭の bash の名前がフルパスになるためだった。名前をそろえて、その46件がある群を流し直すと、残りは `bashの特別な変数-道2` の1件(上と同じ理由)だけだった。
+  - R4V(`check_review_guard.py`): 旧版の `review-guard.py` は、子の標準エラーをパイプか `/dev/null` へ向けるので、親の文と並行にならない(スクリプトを読んで確かめた。`run-checks` が使う `check-process.py` は、#592 を取り込むときに調べる)。
+  - どちらの比較器も、`strace` の記録を自分では読まない。
 
 #### 自己検査と変異(R4X-4)
 
