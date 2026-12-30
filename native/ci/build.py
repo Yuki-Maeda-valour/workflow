@@ -1074,6 +1074,79 @@ def d2_universal(name, downloads, work):
     d2_probe(folder / "dev-workflow", folder / "s2e_contract", linux=False)
 
 
+# D3(#626)の製品の implement-guard と diff-snapshot の比較も、別のジョブで流す。配る実行ファイルそのもの(Linux は build の 1 回目、
+# Mac は署名後の共通の物)を使う。d3-guard・d3-guard-universal は S3I の比較器 3 本と、共通入口を経た形の比較(check_d3.py)、
+# d3-snapshot・d3-snapshot-universal は S3D の比較の全件を流す。どれも検査専用の実行ファイルのジョブとは別で、そちらも残す。
+# 上限は内側の上限の和 + 準備 < ジョブの上限(check_workflow.py の D3_TIMEOUTS)。
+D3_PLATFORMS = ("linux-x86_64", "linux-arm64")
+D3_UNIVERSAL_PLATFORMS = ("macos-x86_64", "macos-arm64")
+D3_GUARD_CHECKERS = ("check_implement_guard.py", "check_implement_guard_take.py", "check_implement_guard_compare.py")
+D3_TIMEOUT = 1200
+
+
+def d3_guard_probe(name, product, work):
+    """製品の implement-guard を S3I の 3 本の比較器で比べ、その後に共通入口を経た形(check_d3.py)を比べる。
+    Mac の bash 4 以上は、3 本を今までと同じ道具で流し終えてから用意する。"""
+    linux = name.startswith("linux-")
+    env = {**os.environ, "DEV_WORKFLOW_TEST_NATIVE_BINARY": str(product)}
+    for checker in D3_GUARD_CHECKERS:
+        args = [sys.executable, "-B", ROOT / "native/ci" / checker, "--product", "--scope", "full" if linux else "signed"]
+        if linux and checker != "check_implement_guard.py":
+            args.append("--require-strace")
+        run(args, env=env, timeout=IMPLEMENT_GUARD_COMPARE_TIMEOUT if linux else IMPLEMENT_GUARD_COMPARE_UNIVERSAL_TIMEOUT)
+    s3d_ci.prepare_tools(name, work)
+    run([sys.executable, "-B", ROOT / "native/ci/check_d3.py"],
+        env={**s3d_ci.environment(work), "DEV_WORKFLOW_TEST_NATIVE_BINARY": str(product)}, timeout=D3_TIMEOUT)
+
+
+def d3_linux_product(command, name, downloads, work):
+    if name not in D3_PLATFORMS:
+        raise ValueError(f"{command} は Linux の 2 機種で実行してください(配らない Mac の CPU ごとの物では流さない)")
+    target_config(name)
+    folder, _ = extract_build(name, downloads, work)
+    same_builds(folder, "dev-workflow")
+    return folder / "1" / "dev-workflow"
+
+
+def d3_mac_product(command, name, downloads, work):
+    if name not in D3_UNIVERSAL_PLATFORMS:
+        raise ValueError(f"{command} は Mac の 2 機種で実行してください")
+    target_config(name)
+    folder, _ = extract_universal(downloads, work)
+    product = folder / "dev-workflow"
+    run(["codesign", "--verify", "--strict", "--verbose=2", product])
+    if sorted(run(["lipo", "-archs", product], capture=True).split()) != ["arm64", "x86_64"]:
+        raise ValueError("Mac の最終ファイルの CPU が違います")
+    return product
+
+
+def d3_guard(name, downloads, work):
+    """配る Linux の実行ファイルで、implement-guard の比較 3 本と、共通入口を経た形を比べる。"""
+    d3_guard_probe(name, d3_linux_product("d3-guard", name, downloads, work), work)
+
+
+def d3_guard_universal(name, downloads, work):
+    """配る Mac 共通の実行ファイルで、d3-guard と同じ比較を流す。"""
+    d3_guard_probe(name, d3_mac_product("d3-guard-universal", name, downloads, work), work)
+
+
+def d3_snapshot_probe(name, product, work):
+    """製品の diff-snapshot で、S3D の比較の全件を流す。"""
+    s3d_ci.prepare_tools(name, work)
+    report = s3d_ci.typed_report(name, work, root=ROOT, build_environment=build_environment, run=run)
+    s3d_ci.probe(product, report, work, root=ROOT, product=True)
+
+
+def d3_snapshot(name, downloads, work):
+    """配る Linux の実行ファイルで、diff-snapshot の比較の全件を流す。"""
+    d3_snapshot_probe(name, d3_linux_product("d3-snapshot", name, downloads, work), work)
+
+
+def d3_snapshot_universal(name, downloads, work):
+    """配る Mac 共通の実行ファイルで、diff-snapshot の比較の全件を流す。"""
+    d3_snapshot_probe(name, d3_mac_product("d3-snapshot-universal", name, downloads, work), work)
+
+
 def package(downloads, work):
     binaries, targets = [], {}
     for name in ("linux-x86_64", "linux-arm64"):
@@ -2067,7 +2140,7 @@ def mac_tools_pack(name, work):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=("prepare", "build", "reproduce", "combine", "verify-universal", "package", "test", "r4u", "r4d1", "r4e", "r4e-universal", "implement-guard", "implement-guard-universal", "r4g", "r4g-universal", "s3d", "s3d-universal", "r4a-rest", "r4a-rest-universal", "r4c", "r4c-universal", "s2e", "s2e-universal", "r4d3", "r4d2", "r4d2b", "r4d3b", "r4d4", "r4d5", "r4h", "r4h-universal", "d2", "d2-universal", "implement-agent", "implement-agent-universal", "r4j", "r4k", "r4k-universal", "implement-guard-take", "implement-guard-take-universal", "r4q", "r4n", "r4n-universal", "r4l", "r4l-universal", "implement-guard-compare", "implement-guard-compare-universal", "review-agent", "review-agent-universal", "r4v", "r4v-universal", "r4m", "r4m-universal", "mac-tools", "build-only", "quality", "build-probe"))
+    parser.add_argument("command", choices=("prepare", "build", "reproduce", "combine", "verify-universal", "package", "test", "r4u", "r4d1", "r4e", "r4e-universal", "implement-guard", "implement-guard-universal", "r4g", "r4g-universal", "s3d", "s3d-universal", "r4a-rest", "r4a-rest-universal", "r4c", "r4c-universal", "s2e", "s2e-universal", "r4d3", "r4d2", "r4d2b", "r4d3b", "r4d4", "r4d5", "r4h", "r4h-universal", "d2", "d2-universal", "d3-guard", "d3-guard-universal", "d3-snapshot", "d3-snapshot-universal", "implement-agent", "implement-agent-universal", "r4j", "r4k", "r4k-universal", "implement-guard-take", "implement-guard-take-universal", "r4q", "r4n", "r4n-universal", "r4l", "r4l-universal", "implement-guard-compare", "implement-guard-compare-universal", "review-agent", "review-agent-universal", "r4v", "r4v-universal", "r4m", "r4m-universal", "mac-tools", "build-only", "quality", "build-probe"))
     parser.add_argument("--platform", choices=TARGETS)
     parser.add_argument("--downloads", type=Path)
     parser.add_argument("--part")  # R4V の本の名前。Linux の行では空の文字で届く
@@ -2080,7 +2153,7 @@ def main():
             return 0 if unittest.TextTestRunner(verbosity=2).run(suite).wasSuccessful() else 1
         if args.command in ("prepare", "build", "reproduce", "r4u", "r4d1", "r4e", "r4e-universal", "implement-guard", "implement-guard-universal", "r4g", "r4g-universal", "r4a-rest", "r4a-rest-universal", "r4c", "r4c-universal", "s2e", "s2e-universal", "r4d3", "r4d2", "r4d2b", "r4d3b", "r4d4", "r4d5", "implement-agent", "implement-agent-universal", "r4j", "implement-guard-take", "implement-guard-take-universal", "r4q", "r4l", "r4l-universal") and not args.platform:
             parser.error("--platform が必要です")
-        if args.command in ("d2", "d2-universal") and not args.platform:
+        if args.command in ("d2", "d2-universal", "d3-guard", "d3-guard-universal", "d3-snapshot", "d3-snapshot-universal") and not args.platform:
             parser.error("--platform が必要です")
         if args.command in ("s3d", "s3d-universal") and not args.platform:
             parser.error("--platform が必要です")
@@ -2194,6 +2267,14 @@ def main():
             d2(args.platform, downloads, work)
         elif args.command == "d2-universal":
             d2_universal(args.platform, downloads, work)
+        elif args.command == "d3-guard":
+            d3_guard(args.platform, downloads, work)
+        elif args.command == "d3-guard-universal":
+            d3_guard_universal(args.platform, downloads, work)
+        elif args.command == "d3-snapshot":
+            d3_snapshot(args.platform, downloads, work)
+        elif args.command == "d3-snapshot-universal":
+            d3_snapshot_universal(args.platform, downloads, work)
         elif args.command == "implement-agent":
             implement_agent(args.platform, downloads, work)
         elif args.command == "implement-agent-universal":
