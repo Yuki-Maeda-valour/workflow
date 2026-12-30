@@ -430,7 +430,12 @@ fn read_from(shell: &Shell, path: &[u8], wanted: Wanted) -> (Option<Vec<u8>>, bo
     let Ok(fd) = here.open_read(path) else {
         return (None, false);
     };
-    let mut reader = BufReader::new(std::fs::File::from(fd));
+    search_lines(fd, wanted)
+}
+
+/// 開いたファイルの先頭 200 行から読む。返す物は `read_from` と同じ。
+pub(super) fn search_lines(fd: OwnedFd, wanted: Wanted) -> (Option<Vec<u8>>, bool) {
+    let mut reader = BufReader::new(os::InputReader::new(fd.as_fd()));
     let mut tested = false;
     for _ in 0..200 {
         let mut line = Vec::new();

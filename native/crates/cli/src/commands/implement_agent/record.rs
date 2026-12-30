@@ -145,11 +145,15 @@ const MAX_PROMPT_BYTES: u64 = 100_000;
 
 /// `wc -c < <ファイル>` の数(読めなければ、そこまでの数と errno)。
 /// 割り込まれたら、終わりの信号だけを見て読み続ける(罠は、旧版の子が終わった後の命令の区切りで走る)。
-fn count_bytes(shell: &mut Shell, fd: std::os::fd::BorrowedFd<'_>) -> Flow<(u64, Option<i32>)> {
+pub(super) fn count_bytes(
+    shell: &mut Shell,
+    fd: std::os::fd::BorrowedFd<'_>,
+) -> Flow<(u64, Option<i32>)> {
     let mut total = 0u64;
+    let mut input = os::InputReader::new(fd);
     let mut buffer = vec![0u8; 65536];
     loop {
-        match os::read_once(fd, &mut buffer) {
+        match input.read_once(&mut buffer) {
             Ok(0) => return Ok((total, None)),
             Ok(count) => total += count as u64,
             Err(error) if error.raw_os_error() == Some(os::errno::EINTR) => shell.quit()?,

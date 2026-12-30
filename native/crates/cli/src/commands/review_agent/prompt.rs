@@ -136,7 +136,7 @@ pub fn cat_error(
 
 /// `cat <ファイル>` の中身と、失敗の番号(読めた所までは中身に入る)。
 /// 割り込まれたら、終わりの信号だけを見てやり直す(罠は、旧版の子が終わった後の命令の区切りで走る)。
-fn read_all(shell: &mut Shell, file: &[u8]) -> Flow<(Vec<u8>, Option<i32>)> {
+pub(super) fn read_all(shell: &mut Shell, file: &[u8]) -> Flow<(Vec<u8>, Option<i32>)> {
     let number = |error: std::io::Error| error.raw_os_error().unwrap_or(os::errno::EIO);
     let mut data = Vec::new();
     // FIFO なら書き手を待つ。
@@ -150,9 +150,10 @@ fn read_all(shell: &mut Shell, file: &[u8]) -> Flow<(Vec<u8>, Option<i32>)> {
             },
         }
     };
+    let mut input = os::InputReader::new(fd.as_fd());
     let mut buffer = vec![0u8; 65536];
     loop {
-        match os::read_once(fd.as_fd(), &mut buffer) {
+        match input.read_once(&mut buffer) {
             Ok(0) => return Ok((data, None)),
             Ok(count) => data.extend_from_slice(buffer.get(..count).unwrap_or_default()),
             Err(error) => match number(error) {

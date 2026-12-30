@@ -4478,6 +4478,39 @@ python3 -B native/ci/agent_shared_mutations.py --implement "$implement" --review
 - `implement_agent/` に、各側のファイルか、両側が読むファイルかの分類が無いファイルが在る。
 - `common_` のファイルに、変異の一覧に無い関数が在る。
 
+#### FIFO の終わりの検査(#599)
+
+`implement_agent` と `review_agent` が、FIFO(名前つきパイプ)の終わりを受け取れずに止まらないことを、単体テストで確かめる。書き手が閉じる時点を1回ごとにずらし、何も書かずに閉じる形と、書いてから閉じる形を、別のテストで流す。
+
+| テスト | 在る所 | 既定の回数 |
+|---|---|---|
+| `input_reader_ends_when_the_writer_closes_*`(2個) | `platform` | 20,000回 |
+| `copy_by_path_ends_…`・`late_copy_ends_…`(4個) | `platform` | 4,000回 |
+| `count_bytes_ends_…`・`blank_check_ends_…`・`probe_reading_ends_…`・`program_head_ends_…`(8個) | `implement_agent_contract` | 20,000回 |
+| `prompt_ends_when_the_writer_closes_*`(2個) | `review_agent_contract` | 20,000回 |
+
+ほかに、次の3個を足した。
+
+- `input_reader_reads_high_numbers`・`high_numbers_are_copied_to_the_end`: 番号が1,024以上の FIFO と普通のファイルを、最後まで読む。
+- `input_reader_reads_again_after_the_end`(Linux だけ): 終わりの後に来た2人目の書き手の続きを読む。
+
+```bash
+# 回数を増やして流す例(native/ で流す)
+R4X_FIFO_ROUNDS=60000 cargo test --locked -p dev-workflow-platform --lib -- --test-threads=1 input_reader_ends
+R4X_FIFO_ROUNDS=20000 cargo test --locked -p dev-workflow-platform --lib -- --test-threads=1 copy_by_path_ends late_copy_ends
+R4X_FIFO_ROUNDS=60000 cargo test --locked -p dev-workflow-cli --example implement_agent_contract -- --test-threads=1 ends_when_the_writer
+R4X_FIFO_ROUNDS=60000 cargo test --locked -p dev-workflow-cli --example review_agent_contract -- --test-threads=1 ends_when_the_writer
+```
+
+- 回数は、環境変数 `R4X_FIFO_ROUNDS` で変える。
+- 止まると、見張りが30秒から60秒で `FIFO を待ったまま止まった(<何回目> 回目)` を出し、不合格にする。代わりの子(`cat` などの仕事をする、fork だけの子)と書き手も止める。
+- わざと書き手を開いたままにした形で、14個とも不合格になることを確かめた(2026-12-30・Linux。`review_agent` の2個は、同じ補助を使うので流していない)。
+- `Source::Late` の待ちを消した形では、`late_copy_ends_…` の2個と、前からある `a_late_fifo_is_opened_without_waiting_and_read_by_the_child` が落ちた。
+- 回数を増やした回は、全部合格した(2026-12-30・Linux)。時間は、上の例の順に7.4秒・53.4秒・18.5秒・5.8秒だった(テストを組む時間を除く)。
+- 止まる形は macOS だけで起きる。だから、Linux の合格は、本体の5か所の確かめにならない。5か所の待ちを外しても、Linux では合格する。
+- Mac の実機の結果は、結果待ちである。
+- Mac の CI で「プロンプトのFIFOで待つ」の6件(`check_implement_agent.py` と `check_review_agent.py` に3件ずつ)が時間切れになったら、この原因を先に疑う。
+
 #### 時間と上限(R4X-5)
 
 CI の Linux の実測(run 52370312436・2026-12-29。commit `df4ed649` と同じ `native/`)は次のとおり。Mac は 2026-12-28 の実測である。

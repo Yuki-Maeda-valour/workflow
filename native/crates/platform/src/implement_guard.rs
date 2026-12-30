@@ -1548,9 +1548,14 @@ impl FifoReader {
     }
 }
 
+/// `select` で扱える番号か(0 以上 `FD_SETSIZE` 未満)。
+pub(crate) fn selectable(fd: RawFd) -> bool {
+    usize::try_from(fd).is_ok_and(|fd| fd < libc::FD_SETSIZE)
+}
+
 /// 読めるか終わるまで `select` で待つ(期限なし。`EINTR` はそのまま返す)。
-fn wait_readable(fd: RawFd) -> io::Result<()> {
-    if fd < 0 || fd as usize >= libc::FD_SETSIZE {
+pub(crate) fn wait_readable(fd: RawFd) -> io::Result<()> {
+    if !selectable(fd) {
         return Err(io::Error::from_raw_os_error(libc::EBADF));
     }
     // SAFETY: fd_set を 0 で埋めて初期化し、範囲を確かめた fd だけを入れる。期限には NULL を渡す。

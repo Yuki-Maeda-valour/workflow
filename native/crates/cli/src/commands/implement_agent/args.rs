@@ -10,7 +10,7 @@ use super::shell::{Flow, Point, Shell};
 use super::sites;
 use dev_workflow_platform::implement_agent as os;
 use std::ffi::OsString;
-use std::io::Read;
+use std::os::fd::AsFd;
 use std::os::unix::ffi::OsStrExt;
 
 /// 使い方の文(旧版の 2 行目から `# --- end usage ---` の前の行まで。バイト列そのもの)。
@@ -215,13 +215,14 @@ fn after_fork(shell: &mut Shell) -> Flow<()> {
 /// ファイルに、NUL と C の地域設定の空白 6 文字のほかのバイトがあるか(GNU grep は NUL を行の区切りとして
 /// 扱う。読めなければ一致しない)。
 pub fn file_has_non_space(path: &[u8]) -> bool {
-    let Ok(mut file) = std::fs::File::open(std::path::Path::new(std::ffi::OsStr::from_bytes(path)))
+    let Ok(file) = std::fs::File::open(std::path::Path::new(std::ffi::OsStr::from_bytes(path)))
     else {
         return false;
     };
+    let mut input = os::InputReader::new(file.as_fd());
     let mut buffer = vec![0u8; 65536];
     loop {
-        match file.read(&mut buffer) {
+        match input.read_once(&mut buffer) {
             Ok(0) => return false,
             Ok(n) => {
                 if buffer

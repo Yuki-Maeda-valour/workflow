@@ -4,8 +4,8 @@
 //! 補助の関数と、両側で同じテスト(行の表・置き場・罠・時刻帯)は `common_tests`。
 //! 論理の `cd` の値は、基準の容器の bash 5.2.21 で測った固定期待。
 use super::common_tests::{
-    Written, bytes, in_child_at, mo, ready_shell, set_mode, shell_raising, shell_with, swap,
-    tempdir, written,
+    Written, bytes, in_child_at, mo, no_data, read_many_fifos, ready_shell, set_mode,
+    shell_raising, shell_with, some_data, swap, tempdir, written,
 };
 use super::locale::{Catalog, Codeset, ToolLocale, catalog_candidates, select_languages};
 use super::shell::{Exit, Shell};
@@ -2229,4 +2229,108 @@ fn a_count_that_cannot_start_over_stops_with_the_english_text() {
     // 任せずに文を作れたとき(訳が無い)と、終了値も文も同じ。
     assert!(matches!(ended, Err(Exit::Code(code)) if code != 0));
     assert_eq!((ended, text), run(false));
+}
+
+// ---- 書き手が閉じる FIFO(#599) ----
+
+fn count_fifos(data: fn(u64) -> Vec<u8>) {
+    let (mut shell, _out, _guard) = shell_with(None);
+    read_many_fifos(data, |path, round| {
+        let file = std::fs::File::open(path).unwrap();
+        let counted = record::count_bytes(&mut shell, std::os::fd::AsFd::as_fd(&file));
+        assert_eq!(
+            counted,
+            Ok((data(round).len() as u64, None)),
+            "{round} 回目"
+        );
+    });
+}
+
+#[test]
+fn count_bytes_ends_when_the_writer_closes_without_writing() {
+    let name = "count_bytes_ends_when_the_writer_closes_without_writing";
+    if in_child_at(module_path!(), name, "countw", std::path::Path::to_path_buf) {
+        count_fifos(no_data);
+    }
+}
+
+#[test]
+fn count_bytes_ends_when_the_writer_closes_after_writing() {
+    let name = "count_bytes_ends_when_the_writer_closes_after_writing";
+    if in_child_at(module_path!(), name, "counta", std::path::Path::to_path_buf) {
+        count_fifos(some_data);
+    }
+}
+
+fn check_blank_fifos(data: fn(u64) -> Vec<u8>) {
+    read_many_fifos(data, |path, round| {
+        assert!(!args::file_has_non_space(&bytes(path)), "{round} 回目");
+    });
+}
+
+#[test]
+fn blank_check_ends_when_the_writer_closes_without_writing() {
+    let name = "blank_check_ends_when_the_writer_closes_without_writing";
+    if in_child_at(module_path!(), name, "blankw", std::path::Path::to_path_buf) {
+        check_blank_fifos(no_data);
+    }
+}
+
+#[test]
+fn blank_check_ends_when_the_writer_closes_after_writing() {
+    let name = "blank_check_ends_when_the_writer_closes_after_writing";
+    if in_child_at(module_path!(), name, "blanka", std::path::Path::to_path_buf) {
+        check_blank_fifos(|_| b" \n\t ".to_vec());
+    }
+}
+
+fn search_fifos(data: fn(u64) -> Vec<u8>) {
+    read_many_fifos(data, |path, round| {
+        let file = std::fs::File::open(path).unwrap();
+        let read = output::search_lines(file.into(), output::Wanted::Model);
+        assert_eq!(read, (None, !data(round).is_empty()), "{round} 回目");
+    });
+}
+
+#[test]
+fn probe_reading_ends_when_the_writer_closes_without_writing() {
+    let name = "probe_reading_ends_when_the_writer_closes_without_writing";
+    if in_child_at(module_path!(), name, "probew", std::path::Path::to_path_buf) {
+        search_fifos(no_data);
+    }
+}
+
+#[test]
+fn probe_reading_ends_when_the_writer_closes_after_writing() {
+    let name = "probe_reading_ends_when_the_writer_closes_after_writing";
+    if in_child_at(module_path!(), name, "probea", std::path::Path::to_path_buf) {
+        search_fifos(|_| b"no such line\n".to_vec());
+    }
+}
+
+fn read_heads(data: fn(u64) -> Vec<u8>) {
+    read_many_fifos(data, |path, round| {
+        let file = std::fs::File::open(path).unwrap();
+        assert_eq!(
+            runner::first_bytes(file.into()),
+            Some(data(round)),
+            "{round} 回目"
+        );
+    });
+}
+
+#[test]
+fn program_head_ends_when_the_writer_closes_without_writing() {
+    let name = "program_head_ends_when_the_writer_closes_without_writing";
+    if in_child_at(module_path!(), name, "headw", std::path::Path::to_path_buf) {
+        read_heads(no_data);
+    }
+}
+
+#[test]
+fn program_head_ends_when_the_writer_closes_after_writing() {
+    let name = "program_head_ends_when_the_writer_closes_after_writing";
+    if in_child_at(module_path!(), name, "heada", std::path::Path::to_path_buf) {
+        read_heads(|_| b"#!/bin/sh\n".to_vec());
+    }
 }

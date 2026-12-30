@@ -5,7 +5,8 @@
 //! 補助の関数と、両側で同じテスト(行の表・置き場・罠・時刻帯)は `common_tests`。
 use super::bash_text::{BashCodeset, BashText};
 use super::common_tests::{
-    Capture, bytes, in_child_at, lock, mo, ready_shell, set_mode, shell_with, tempdir, written,
+    Capture, bytes, in_child_at, lock, mo, no_data, read_many_fifos, ready_shell, set_mode,
+    shell_with, some_data, tempdir, written,
 };
 use super::shell::{Exit, Shell};
 use super::*;
@@ -1175,5 +1176,45 @@ fn the_trace_number_is_judged_before_the_seats_are_taken() {
         assert!(output.status.success(), "{text}");
         let want = format!("BASH_XTRACEFD: {value}: invalid value for trace file descriptor");
         assert!(text.contains(&want), "{text}");
+    }
+}
+
+// ---- 書き手が閉じる FIFO(#599) ----
+
+fn read_prompts(data: fn(u64) -> Vec<u8>) {
+    let (mut shell, _out, _guard) = shell_with(None);
+    read_many_fifos(data, |path, round| {
+        let read = prompt::read_all(&mut shell, &bytes(path)).unwrap();
+        assert!(
+            read == (data(round), None),
+            "{round} 回目: {} バイト",
+            read.0.len()
+        );
+    });
+}
+
+#[test]
+fn prompt_ends_when_the_writer_closes_without_writing() {
+    let name = "prompt_ends_when_the_writer_closes_without_writing";
+    if in_child_at(
+        module_path!(),
+        name,
+        "promptw",
+        std::path::Path::to_path_buf,
+    ) {
+        read_prompts(no_data);
+    }
+}
+
+#[test]
+fn prompt_ends_when_the_writer_closes_after_writing() {
+    let name = "prompt_ends_when_the_writer_closes_after_writing";
+    if in_child_at(
+        module_path!(),
+        name,
+        "prompta",
+        std::path::Path::to_path_buf,
+    ) {
+        read_prompts(some_data);
     }
 }

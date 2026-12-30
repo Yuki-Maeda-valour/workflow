@@ -198,6 +198,61 @@ pub(super) fn swap(place: &Path, mode: u32) -> PathBuf {
     moved
 }
 
+/// 書き手(別のスレッド)が閉じる時点をずらしながら、`read` で FIFO を終わりまで繰り返し読む(#599)。`read` だけで待つと、
+/// macOS ではまれに止まる(#589)。止まったら、見張りが何回目かを書いて、このプロセスを不合格で終わらせる。
+/// `in_child_at` の子の中で呼ぶ(ほかのテストの子が、FIFO の端を受け継がないように)。`data` が書く中身を決め、`read` は、
+/// 開いて読んで確かめて閉じる。
+pub(super) fn read_many_fifos(data: fn(u64) -> Vec<u8>, mut read: impl FnMut(&Path, u64)) {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    use std::time::{Duration, Instant};
+    static TURN: AtomicU64 = AtomicU64::new(0);
+    let rounds = std::env::var("R4X_FIFO_ROUNDS").map_or(20_000, |text| text.parse().unwrap());
+    let fifo = Path::new("fifo");
+    dev_workflow_platform::implement_guard::make_fifo(b"fifo", 0o600).unwrap();
+    let writer = std::thread::spawn(move || {
+        for round in 0..rounds {
+            let mut file = std::fs::OpenOptions::new().write(true).open(fifo).unwrap();
+            std::io::Write::write_all(&mut file, &data(round)).unwrap();
+            let start = Instant::now();
+            while start.elapsed() < Duration::from_nanos((round * 7919) % 30_000) {}
+            drop(file);
+            // 読み手がこの回の FIFO を閉じるまで、次を開かない。
+            while TURN.load(Ordering::SeqCst) <= round {
+                std::thread::yield_now();
+            }
+        }
+    });
+    std::thread::spawn(|| {
+        let mut last = u64::MAX;
+        loop {
+            let turn = TURN.load(Ordering::SeqCst);
+            if turn == last {
+                // テストの出力の取り込みを通さずに書く。
+                let text = format!("FIFO を待ったまま止まった({turn} 回目)\n");
+                let _ = std::io::Write::write_all(&mut std::io::stderr(), text.as_bytes());
+                std::process::exit(101);
+            }
+            last = turn;
+            std::thread::sleep(Duration::from_secs(30));
+        }
+    });
+    for round in 0..rounds {
+        read(fifo, round);
+        TURN.store(round + 1, Ordering::SeqCst);
+    }
+    writer.join().unwrap();
+    println!("CHILD-OK");
+}
+
+/// 書く中身: 何も書かない形と、短い中身(500 回に 1 回は、FIFO に入りきらない量)。
+pub(super) fn no_data(_round: u64) -> Vec<u8> {
+    Vec::new()
+}
+
+pub(super) fn some_data(round: u64) -> Vec<u8> {
+    vec![b'a'; if round % 500 == 499 { 200_000 } else { 13 }]
+}
+
 /// 2 つの項目(見出しと訳)を持つ小さな `.mo` を組む。
 pub(super) fn mo(charset: &str, pairs: &[(&[u8], &[u8])]) -> Vec<u8> {
     let header = format!("Content-Type: text/plain; charset={charset}\n");
