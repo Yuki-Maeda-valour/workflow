@@ -42,21 +42,22 @@ hook は配置しないので、一覧と確かめのスクリプトは、この
 
 ## Rust 版を試す条件(段階 1b)
 
-Rust 版は、保存先の解決と起動・ビルド情報を確かめるための試用である。保存先の解決は共通入口を使い、未設定では旧 Python を使う。
+Rust 版は試用である。保存先の解決・diff スナップショット・実装の前後の保護は、共通入口から起動し、未設定では旧版を使う。
 Python 3.10 以上・PyYAML・bash など、上の条件は引き続き適用する。利用者による Rust・Cargo の導入は不要である。
 
 ### 設定と終了コード
 
-配布した `bin/dev-workflow/launch.sh` を `sh` で起動する。選択に使う設定は環境変数 `DEV_WORKFLOW_ENGINE` だけである。
+配布した `bin/dev-workflow/launch.sh` を起動する。`resolve-task-dir` などは `sh`、`diff-snapshot` と `implement-guard` は `bash` で起動する(理由は[起動の形](#diff-スナップショットと実装の前後の保護の起動))。選択に使う設定は環境変数 `DEV_WORKFLOW_ENGINE` だけである。
 
 | 設定・状況 | 入口の動き |
 |---|---|
-| 未設定・`legacy` | `resolve-task-dir` は同梱の旧 Python を起動する。未登録コマンドは `ERROR [legacy-unavailable]` と Rust 指定の案内を標準エラーへ出して終了 2 |
-| `rust` | OS・CPU・配布物を検査し、選んだ 1 本を起動する |
+| 未設定・`legacy` | `resolve-task-dir` は同梱の旧 Python を、`diff-snapshot` と `implement-guard` は同梱の旧版(`.sh`)を起動する。未登録コマンドは `ERROR [legacy-unavailable]` と Rust 指定の案内を標準エラーへ出して終了 2 |
+| `rust` | OS・CPU・配布物を検査し、選んだ 1 本を起動する。`diff-snapshot` と `implement-guard` は、標準出力か標準エラーが閉じていれば、先に `ERROR [stdio]` を出して終了 1 |
 | 空文字・ほかの値 | `ERROR [engine]` を標準エラーへ出して終了 2。未設定とは区別する |
 | 対応外・OS の版が下限未満・検査不能・配布物の欠落や不正・ハッシュ不一致 | 理由を標準エラーへ出して終了 1。実行ファイルを起動しない |
 | Rust 起動後 | Rust の出力と終了コードをそのまま返す。不明なコマンド・不正な引数は終了 2 |
 
+- 旧版の `diff-snapshot` と `implement-guard` は、旧版のファイルが読めるかだけを入口が確かめる。bash の版などは旧版が確かめる。
 - 旧版の `resolve-task-dir` は Python だけを必要とし、Rust 用の OS・CPU・ハッシュ道具や配布バイナリを検査しない。Python または旧スクリプトが無ければ終了 1 で止める。
 - `resolve-task-dir --help` と解決後の出力・終了値は選んだ実装からそのまま返す。保存先の契約は [task-directory.md](../../create-task/references/task-directory.md) に従う。
 - `probe` に旧版は無い。入口の `--version`・`--help` も未設定・`legacy` では終了 2 になる。
@@ -146,6 +147,40 @@ DEV_WORKFLOW_ENGINE=rust sh "$installed_plugin/bin/dev-workflow/launch.sh" probe
 - hook・`host-check.py`・`loop-permission.py`・3 つの SKILL.md の固定の読み込み器は、`rust` でも旧 Python のまま動く。
 - 試し方: `DEV_WORKFLOW_ENGINE=rust bash <ship-task の scripts>/loop.sh --repo <リポジトリ> --dry-run` で起動時の検査までを確かめ、続けて通常どおり流す。理由コードと止まり方は [loop.md](../../ship-task/references/loop.md) にある。
 
+### diff スナップショットと、実装の前後の保護の起動
+
+`diff-snapshot`(基準からの変更を 1 つの Markdown にまとめる道具)と `implement-guard`(外部の実装担当の前後で、作業ツリーの変化を調べる道具)の起動の形は、ここを正本(ほかが合わせる元)とする。
+
+```bash
+bash "<プラグインルート>/bin/dev-workflow/launch.sh" diff-snapshot <引数...>
+bash "<プラグインルート>/bin/dev-workflow/launch.sh" implement-guard <サブコマンド> <引数...>
+```
+
+- `<プラグインルート>` は、do-task のフォルダ(`SKILL.md` があるフォルダ)の 2 つ上の絶対パスである。`setup.sh` で入れたときも同じ形になる。
+- 引数・標準出力・終了値は、旧版の `diff-snapshot.sh`・`implement-guard.sh` の直接の起動と同じである。文書の中の `diff-snapshot.sh`・`implement-guard.sh` という名前は、道具の名前として読み、起動はこの形で行う。
+- `sh` ではなく `bash` で起動する。`sh` の実体によっては、名前に `.` を含む環境変数と、export した bash の関数が、旧版へ渡らない。無人ループの許可の判定も、`bash` の形なら旧版の直接の起動と同じになる。
+- 入口が止めたときの終了値は 1 か 2 で、標準エラーが `ERROR [<理由>]` で始まる。各手順の表に無い終了値として、止めて報告する。旧版へ切り替えない。
+- 途中で `DEV_WORKFLOW_ENGINE` が変わってもよい。記録の形・承認の値・機密指定の確認の値は、両方の版で同じである。
+- `review-guard.py`・`integrate-guard.py`・`implementer-choice.py`・`adopt-candidate.py`・`implementation-git.py` が中で使う `diff-snapshot.sh` は、`rust` を設定しても旧版である。
+
+手で一部だけをコピーしたなどで `<プラグインルート>/bin/dev-workflow/launch.sh` が無いときは、`printenv DEV_WORKFLOW_ENGINE` の終了値と出力で分ける。
+
+| `printenv DEV_WORKFLOW_ENGINE` | 扱い |
+|---|---|
+| 終了値 1(未設定)か、出力が `legacy` | 旧版を直接起動する(`bash {do-task の}scripts/diff-snapshot.sh …`・`bash {do-task の}scripts/implement-guard.sh …`)。報告に「共通入口が無いので、旧版を直接起動した」と書く |
+| `rust`・空文字・ほかの値 | 起動せずに止め、入口が無いことを報告する |
+
+`DEV_WORKFLOW_ENGINE` を設定していない人に変わるのは、次の 6 つである。
+
+| 変わる所 | 前(旧版の直接の起動) | 今(共通入口) |
+|---|---|---|
+| `DEV_WORKFLOW_ENGINE` が空文字か知らない値 | 旧版で動く | 終了 2 で止まる |
+| `BASH_ENV`(bash が起動時に読むファイル)を設定している | 1 回読まれる | 入口と旧版で 2 回読まれる |
+| 起動の前に作業場所が消えた | bash の警告が 1 行 | 2 行。終了値は同じ |
+| bash の起動時の表示を増やす設定をしている(入っていない地域設定・範囲外の `BASH_COMPAT`・無効な `BASH_XTRACEFD`・`xtrace` か `verbose` を入れて export した `SHELLOPTS`) | 旧版の分だけが標準エラーに出る | 入口の分も出る。終了値は同じ。`xtrace` と `BASH_XTRACEFD=1` を重ねると、入口が終了 1 で止まる |
+| 旧版の `.sh` の字面だけを許す許可の設定をしている | 許される | `bash "<プラグインルート>/bin/dev-workflow/launch.sh" …` を許す設定が要る |
+| 無人ループの環境の照合で読む量 | 最大 37.4 MiB(4.56.0) | 実行ファイルが大きくなった分だけ増える。上限の 64 MiB は同じ(ほかのプラグインの分も入る) |
+
 ### 失敗したときに戻す手順
 
 1. Rust の試用を止める場合は `unset DEV_WORKFLOW_ENGINE`、または `export DEV_WORKFLOW_ENGINE=legacy` を実行し、既存の skill を使う。`probe` は旧版に無いので、終了 2 のままである。
@@ -160,7 +195,7 @@ DEV_WORKFLOW_ENGINE=rust sh "$installed_plugin/bin/dev-workflow/launch.sh" probe
   - 所属の印・`.git` ファイル・`HEAD`・`commondir` を読むため、`os.read`・`O_NONBLOCK`(書き手を待たずに開く)と、`os.open` の `dir_fd` も必要。
   - `os.stat` の `dir_fd` と `follow_symlinks=False`、`st_dev`・`st_ino`・`st_mode`・`st_uid`・`st_size`・`st_mtime_ns`・`st_ctime_ns`、`os.fsencode`・`os.fsdecode`・`time.monotonic` も必要。
   - helper は起動時の機能検査と実利用時の未対応を 11/`scan-unavailable` にする。`listdir` や shell での代行へ切り替えない。
-  - Python 不在・helper 不在・起動不能・解釈失敗なら停止する。JSON を受け取れた扱いにせず、検査を省いて続行しない。引数・結果・人の確認の正本(ほかが合わせる元)は [external-runners.md](external-runners.md) §12-9。
+  - Python 不在・helper 不在・起動不能・解釈失敗なら停止する。JSON を受け取れた扱いにせず、検査を省いて続行しない。引数・結果・人の確認の正本は [external-runners.md](external-runners.md) §12-9。
   - 3.10 で動く構文・API だけを使い、3.11 以降にしか無いもの(`except*`・`tomllib`・`typing.Self`・`datetime.UTC` など)を使わない。テストの容器(3.10.12)で全回帰テストを流して確かめる。既存の macOS 実測はこの新しい helper の実機確認を含まない。
 
 - Git 対象の内蔵 implementer(実装を受け持つ AI)へ委託(作業を別の AI に任せること)する前は、次の確認を独立した bash で実行する。`$1` は解決した do-task の `scripts` ディレクトリとする。PATH で選んだ同じ Python 実体を使う。エントリポイントと通常の Git は起動しない。
@@ -241,7 +276,7 @@ PYTHON
   - 通常のパスでのコピーへは戻さない。そのため、正常な復元は macOS では確かめられない。実機の確認の記録は [Issue #271](https://github.com/Yuki-Maeda-valour/workflow/issues/271) に置く。Linux の別名切替のテストは macOS の実測に数えない。
 - Python パッケージの追加はない。API の有無と実際の操作を検査し、不足は無変更で止める。構文・API の不要な版引上げはしない。
 
-公開入口全体は GNU `timeout` で必ず監督する。次の関数を呼出側で定義する。第1引数は同梱 `implement-guard.sh`、残りは既存の各引数とする。`timeout` が無ければ `gtimeout` を選ぶ。GNU 版・必要オプションを確認できなければ復元を起動しない。
+公開入口全体は GNU `timeout` で必ず監督する。次の関数を呼出側で定義する。第1引数は共通入口 `launch.sh`、残りは既存の各引数とする。入口の無い配置([起動の形](#diff-スナップショットと実装の前後の保護の起動))では、第1引数を同梱 `implement-guard.sh` にする。`timeout` が無ければ `gtimeout` を選ぶ。GNU 版・必要オプションを確認できなければ復元を起動しない。
 
 <!-- restore-taskmd-supervision:start -->
 ```bash
@@ -256,12 +291,16 @@ restore_taskmd_supervised() {
   case "$banner" in 'timeout (GNU coreutils)'*) ;; *) return 125 ;; esac
   probe="$(type -P true)" || return 125
   "$supervisor" --signal=TERM --kill-after=5s 1s "$probe" </dev/null >/dev/null 2>&1 || return 125
-  "$supervisor" --signal=TERM --kill-after=5s 330s bash "$guard_script" restore-taskmd "$@"
+  case "${guard_script##*/}" in
+    launch.sh) set -- implement-guard restore-taskmd "$@" ;;
+    *) set -- restore-taskmd "$@" ;;
+  esac
+  "$supervisor" --signal=TERM --kill-after=5s 330s bash "$guard_script" "$@"
 }
 ```
 <!-- restore-taskmd-supervision:end -->
 
-呼出しは `restore_taskmd_supervised <implement-guard.sh> --cwd <管理ルート> --state <保護領域> --manifest-sha256 <hex> --snapshot-sha256 <hex>` とし、各値を独立した引数で渡す。shell 文字列へ組み立てず、`--foreground` を足さない。
+呼出しは `restore_taskmd_supervised <launch.sh> --cwd <管理ルート> --state <保護領域> --manifest-sha256 <hex> --snapshot-sha256 <hex>` とし、各値を独立した引数で渡す。shell 文字列へ組み立てず、`--foreground` を足さない。
 330秒後の TERM と追加5秒後の KILL は、今回起動したプロセスグループ(信号をまとめて送れるプロセスの集まり。`--foreground` を付けない GNU `timeout` が作るもの)だけを対象とする。保存 PID や他の利用者プロセスを探索しない。124・137・監督の失敗・欠落/不正な応答は `TOUCHED=unknown / TEMP=unknown` として止め、自動再実行や推測した一時ファイルやフォルダの削除をしない。通常の pipe 送出待ちも打ち切る。カーネル I/O が KILL でも終了しない場合は335秒以内の停止確認を保証せず、停止未確認として保持する。
 
 結果形式、300秒の作業予算、子プロセスの停止・回収、同じ UID の競合限界は [external-runners.md](external-runners.md) §12-2 が正本。
