@@ -173,6 +173,72 @@ class CompareTests(unittest.TestCase):
         self.assertEqual(m.waited_class(0.26), "0.24〜2 秒")
         self.assertEqual(m.waited_class(2.0), "2 秒より長い")
 
+    def waited_runs(self, plans, bad=(), **options):
+        """旧版と Rust の待った時間の並びを渡して 1 件を流す。戻り値は、側ごとに流した回数と記録(不合格なら例外)。"""
+        m = module()
+        case = m.Case("wait", "sigint-git", 2, [], kind="signal", signal=("pid", "SIGINT"), last="KeyboardInterrupt",
+                      **options)
+        call = {"name": "git", "args": [arg.encode().hex() for arg in ("rev-parse", "--verify")]}
+        used = {"old": 0, "rust": 0}
+
+        class Ctx:
+            notes = []
+
+        def fake(ctx, case, side, env, argv, checked=None):
+            used[side] += 1
+            code = 1 if (side, used[side]) in bad else -2
+            return m.Result(code, b"", b"KeyboardInterrupt\n", [call], {"refs": "", "config": ""},
+                            waited=plans[side][used[side] - 1])
+        with mock.patch.object(m, "execute_signal", fake), \
+                mock.patch.object(m, "normalized", lambda ctx, case, side, value: value), \
+                contextlib.redirect_stderr(io.StringIO()) as shown:
+            try:
+                m.run_signal_case(Ctx(), case, {}, [], {})
+            except m.Failure as error:
+                return used, str(error), shown.getvalue()
+        return used, list(Ctx.notes), shown.getvalue()
+
+    def test_a_different_wait_is_measured_again_on_both_sides(self):
+        # 同じ区分なら 1 回だけ。
+        self.assertEqual(self.waited_runs({"old": [0.3], "rust": [0.3]}), ({"old": 1, "rust": 1}, [], ""))
+        # 1 回だけの遅れ(どちらの側でも): 両側を同じ回数だけ測り直して合格し、記録に出す。
+        for plans in ({"old": [2.1, 0.3], "rust": [0.3, 0.3]}, {"old": [0.3, 0.3], "rust": [2.1, 0.3]}):
+            with self.subTest(plans):
+                used, notes, shown = self.waited_runs(plans)
+                self.assertEqual(used, {"old": 2, "rust": 2})
+                self.assertEqual(len(notes), 1)
+                self.assertRegex(notes[0], r"^wait: 測り直し: .*2\.100 秒.*1/3 回目")
+                self.assertIn(notes[0], shown)
+
+    def test_a_lasting_difference_of_the_wait_is_refused(self):
+        for plans in ({"old": [2.5] * 3, "rust": [0.3] * 3}, {"old": [0.3] * 3, "rust": [2.5] * 3}):
+            with self.subTest(plans):
+                used, message, _shown = self.waited_runs(plans)
+                self.assertEqual(used, {"old": 3, "rust": 3})
+                self.assertIn("3 回とも違う", message)
+                self.assertIn("3/3 回目", message)
+
+    def test_rust_that_does_not_wait_is_refused_at_once(self):
+        for plans, count in (({"old": [0.3] * 3, "rust": [0.001, 0.3, 0.3]}, 1),
+                             ({"old": [0.3] * 3, "rust": [2.5, 0.001, 0.3]}, 2)):
+            with self.subTest(plans):
+                used, message, _shown = self.waited_runs(plans)
+                self.assertEqual(used, {"old": count, "rust": count})
+                self.assertIn("Rust は待たずに終わった", message)
+                self.assertEqual("測り直し" in message, count == 2)
+        # SIGINT を無視して起動する件は、送るのが遅れると時間が短くなるので、測り直す。
+        used, notes, _shown = self.waited_runs({"old": [0.6] * 3, "rust": [0.1, 0.6, 0.6]}, launch={"ignore_sigint": True})
+        self.assertEqual((used, len(notes)), ({"old": 2, "rust": 2}, 1))
+
+    def test_another_difference_while_measuring_again_is_refused(self):
+        for bad in (("rust", 2), ("old", 2)):
+            with self.subTest(bad):
+                used, message, _shown = self.waited_runs({"old": [0.3] * 3, "rust": [2.5, 0.3, 0.3]}, bad=[bad])
+                self.assertIsInstance(message, str)
+                self.assertNotIn("回とも違う", message)
+                self.assertIn("wait: 測り直し: ", message)
+                self.assertEqual(max(used.values()), 2)
+
     def test_group_signal_runs_must_stay_within_the_legacy_residue(self):
         m = module()
         case = m.Case("group", "sigint-git", 2, [], kind="signal", signal=("group", "SIGINT"), repeat=3,

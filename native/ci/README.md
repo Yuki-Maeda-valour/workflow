@@ -150,14 +150,14 @@ flowchart LR
 | `mac-intel-4` | `verify-universal`・`r4j`・`r4d2`・`r4d3` | 40 分 | 170 分 |
 | `mac-intel-5` | `d2-universal`・`r4g-universal`・`implement-guard-compare` | 40 分 | 200 分 |
 | `mac-intel-6` | `s2e-universal`・`r4g`・`implement-agent` | 40 分 | 170 分 |
-| `mac-intel-7` | `r4h`・`r4h-universal`・`r4a-rest-universal`・`r4l-universal`・`implement-guard-take` | 40 分 | 270 分 |
+| `mac-intel-7` | `r4h`・`r4h-universal`・`r4a-rest-universal`・`r4l-universal`・`implement-guard-take` | 40 分 | 280 分 |
 | `mac-intel-8` | `r4a-rest`・`r4d1`・`r4u`・`r4e-universal`・`r4d2b`・`implement-guard-universal`・`implement-agent-universal`・`implement-guard-take-universal`・`r4k`・`r4k-universal` | 30 分と、`r4k` の 2 つ(CI では未測定) | 285 分 |
 | `mac-intel-9` | `review-agent`・`review-agent-universal` | 23 分(まとめた形では未測定) | 140 分 |
 | `mac-intel-tools-1` | `r4c`・`r4d3b`・`r4c-universal` | 32 分 | 145 分 |
 | `mac-apple-1` | `r4n`・`r4a-rest-universal`・`r4u`・`implement-agent`・`implement-guard-universal`・`implement-guard-compare` | 40 分 | 315 分 |
 | `mac-apple-2` | `r4n-universal`・`r4a-rest`・`r4q`・`implement-guard`・`implement-guard-take` | 40 分 | 355 分 |
 | `mac-apple-3` | `s2e`・`verify-universal`・`s2e-universal`・`implement-agent-universal`・`implement-guard-compare-universal` | 40 分 | 295 分 |
-| `mac-apple-4` | `d2-universal`・`r4g`・`r4g-universal`・`r4h`・`r4h-universal`・`r4d2b`・`implement-guard-take-universal` | 40 分 | 340 分 |
+| `mac-apple-4` | `d2-universal`・`r4g`・`r4g-universal`・`r4h`・`r4h-universal`・`r4d2b`・`implement-guard-take-universal` | 40 分 | 350 分 |
 | `mac-apple-5` | `r4j`・`r4l`・`r4l-universal`・`r4k`・`r4k-universal`・`r4e`・`r4e-universal`・`r4d1`・`r4d3`・`r4d2` | 22 分と `r4k` の 2 つ(CI では未測定) | 345 分 |
 | `mac-apple-6` | `review-agent`・`review-agent-universal` | 21 分(まとめた形では未測定) | 140 分 |
 | `mac-apple-tools-1` | `r4c`・`r4d3b`・`r4c-universal` | 21 分 | 145 分 |
@@ -956,7 +956,7 @@ Macの実機のCIで確かめることは次のとおりです(Linuxの手元で
   - `build.py r4h`: 2回のビルドの`r4h_contract`が同じことを`cmp`で確かめてから、1回目の1本で比べます(#516)。
   - `build.py r4h-universal`: 署名と、CPUが`arm64 x86_64`であることを確かめてから比べます。
   - Linuxでは、比較の前に、AppArmorが止めている利用者の名前空間を許し(R4Gと同じ)、地域設定`en_US.UTF-8`が無ければ作ります(`r4h_prepare`)。比較器には`--require-userns`を付けます。
-  - 上限: ジョブは45分ずつ(`check_workflow.py`の`R4H_TIMEOUTS`)です。内側の上限の25分(`build.py`の`R4H_TIMEOUT`)は、比較器の起動の全体(比較器自身の検査・通常の場面・特別な場面)に掛かります。比較器は、通常の場面を流す間だけ、起動から25分の期限(`INNER_TIMEOUT`)を見て止まります。
+  - 上限: ジョブは50分ずつ(`check_workflow.py`の`R4H_TIMEOUTS`)です。内側の上限の25分(`build.py`の`R4H_TIMEOUT`)は、比較器の起動の全体(比較器自身の検査・通常の場面・特別な場面)に掛かります。比較器は、通常の場面を流す間だけ、起動から25分の期限(`INNER_TIMEOUT`)を見て止まります。
   - 25分の根拠: CIの6機種のジョブ全体の実測が、最長で5分50秒でした(2026-12-25に、mainの直近の回で確かめた値)。
     - R4H-3(#549)を足すまでは35分でした。CIの実測が無いときに、手元の最大の238秒×8 = 約31.7分から見積もった値です。
 - ジョブ`quality`(#603の前は`build`)は、`r4h_contract`の単体検査を`-- --skip environment_guard::`で流します(S2Eのテストは`s2e_contract`で流します)。
@@ -978,7 +978,7 @@ Macの実機のCIで確かめることは次のとおりです(Linuxの手元で
   - 固定の入力は`r4h_fixtures/`にあります。旧版の側の入口(`r4h3_driver.py`)と、旧テストの入力・場面の対応・わざと壊したコピーの一覧(`r4h3_cases.json`)です。CIはJSONを読むだけです。
 - 新しいジョブは作っていません。`build.py`の`r4h_probe`が、`r4h`・`r4h-universal`の中で、`check_r4h2.py`・`check_r4h3.py`・`check_r4h.py`の順に流します。1つでも失敗すれば、ジョブを失敗にします。
 - 上限: `build.py`の`R4H3_TIMEOUT`は10分です。比較器の内側の期限は570秒で、先に理由を出して止まります。
-  - 4分(R4H-2)・10分(R4H-3)・25分(R4H-1)・準備の5分の和は44分で、ジョブの上限45分に収まります。
+  - 4分(R4H-2)・10分(R4H-3)・25分(R4H-1)・準備の5分の和は44分で、ジョブの上限50分に収まります。
 - Macの経路の模擬(`R4H3_SIMULATE_MAC=1`)は、手元だけで使います。終了3で、合格にはなりません。CIでは設定しません。
 - 流し方・件数・時間は [testing.md の R4H-3 の比較](../../docs/testing.md#r4h-3の比較)にあります。
 

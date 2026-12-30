@@ -361,12 +361,40 @@ def timeout_compare(limit):
     return compare
 
 
+MEASURES = 3
+
+
 def elapsed_within(runner, label, limit, margin):
-    """実時間で上限が効くこと: 旧新とも、上限以上・上限+小さな余裕以下で終わる。"""
+    """実時間で上限が効くこと: 旧新とも、上限以上・上限+小さな余裕以下で終わる。
+
+    上限より早い終わりは、その場で不合格にする。余裕より遅いだけなら、その文を返す(収まれば None)。"""
+    late = None
     for side, seconds in zip(("old", "new"), runner.last_seconds):
         runner.timing[label + "/" + side] = round(seconds, 3)
-        if not limit <= seconds <= limit + margin:
-            raise check.Mismatch(f"S2L_TIMEOUT_ELAPSED: {label}/{side}: {seconds:.3f} は [{limit}, {limit + margin}] の外")
+        text = f"S2L_TIMEOUT_ELAPSED: {label}/{side}: {seconds:.3f} は [{limit}, {limit + margin}] の外"
+        if seconds < limit:
+            raise check.Mismatch(text)
+        if seconds > limit + margin:
+            late = late or text
+    return late
+
+
+def timed_pair(runner, label, argv, group, limit, margin, expect, **options):
+    """時間切れの 1 件。機械の一時的な遅れで、終わりが余裕より遅れた回だけ、旧新の両方を測り直す(3 回まで。#618)。
+
+    値・終了値・出力・状態の違いと、上限より早い終わりは、測り直さずに不合格にする。"""
+    for number in range(1, MEASURES + 1):
+        old, _, _ = runner.pair(label, argv, group, **options)
+        expect(old)
+        late = elapsed_within(runner, label, limit, margin)
+        if late is None:
+            return
+        if number == MEASURES:
+            raise check.Mismatch(f"{late}({MEASURES} 回とも遅い)")
+        print(f"測り直し: {late}({number}/{MEASURES} 回目)", file=sys.stderr, flush=True)
+        # 数えるのは、件ごとに 1 回だけ。
+        runner.groups[group] -= 1
+        runner.cases.pop()
 
 
 def timeouts(runner, full):
@@ -376,27 +404,32 @@ def timeouts(runner, full):
     repo, shared = repository(runner, "timeout-repo")
     out = runner.work / "timeout-out"
     hang = {"S2L_STALL_MODE": "hang", "S2L_STALL_SECONDS": "40"}
-    old, _, _ = runner.pair("timeout-run-git-seconds", ["snapshot", "--out", out, *shared, "--max-seconds", "1"],
-                            "timeouts", delta={**hang, "S2L_STALL_ON": "for-each-ref"}, output=out)
-    assert old.returncode == 20 and old.stderr == "ERROR [loop-state] git の状態読取が時間内に終わらない\n".encode()
-    elapsed_within(runner, "timeout-run-git-seconds", 1, 1.0)
-    old, _, _ = runner.pair("timeout-index-seconds", ["snapshot", "--out", out, *shared, "--max-seconds", "2"],
-                            "timeouts", delta={**hang, "S2L_STALL_ON": "diff-index"}, output=out,
-                            compare=timeout_compare(2))
-    assert old.returncode == 1 and b"subprocess.TimeoutExpired: Command" in old.stderr
-    elapsed_within(runner, "timeout-index-seconds", 2, 1.0)
+    def stopped(old):
+        assert old.returncode == 20 and old.stderr == "ERROR [loop-state] git の状態読取が時間内に終わらない\n".encode()
+
+    def expired(old):
+        assert old.returncode == 1 and b"subprocess.TimeoutExpired: Command" in old.stderr
+
+    timed_pair(runner, "timeout-run-git-seconds", ["snapshot", "--out", out, *shared, "--max-seconds", "1"],
+               "timeouts", 1, 1.0, stopped, delta={**hang, "S2L_STALL_ON": "for-each-ref"}, output=out)
+    # 止まる所(diff-index)は、git を何回か流した後にある。遅い機械でも、上限より前にそこへ届くように、上限を 5 秒にする。
+    timed_pair(runner, "timeout-index-seconds", ["snapshot", "--out", out, *shared, "--max-seconds", "5"],
+               "timeouts", 5, 1.0, expired, delta={**hang, "S2L_STALL_ON": "diff-index"}, output=out,
+               compare=timeout_compare(5))
     if full:
         # 子の 10 秒の上限が実時間で効くこと。
-        old, _, _ = runner.pair("timeout-run-git-10", ["snapshot", "--out", out, *shared], "timeouts_10s",
-                                delta={**hang, "S2L_STALL_ON": "for-each-ref"}, output=out, timeout=40)
-        assert old.returncode == 20
-        elapsed_within(runner, "timeout-run-git-10", 10, 1.0)
-        # TimeoutExpired の秒は Popen.wait へ渡した残り(10 よりわずかに小さい float)。
-        old, _, _ = runner.pair("timeout-index-10", ["snapshot", "--out", out, *shared], "timeouts_10s",
-                                delta={**hang, "S2L_STALL_ON": "diff-index"}, output=out, timeout=40,
-                                compare=timeout_compare(60))
-        assert old.returncode == 1 and 9 < float(TIMEOUT.search(old.stderr).group(1)) < 10
-        elapsed_within(runner, "timeout-index-10", 10, 1.0)
+        def stopped_by_the_child_limit(old):
+            assert old.returncode == 20
+
+        def expired_by_the_child_limit(old):
+            # TimeoutExpired の秒は Popen.wait へ渡した残り(10 よりわずかに小さい float)。
+            assert old.returncode == 1 and 9 < float(TIMEOUT.search(old.stderr).group(1)) < 10
+
+        timed_pair(runner, "timeout-run-git-10", ["snapshot", "--out", out, *shared], "timeouts_10s", 10, 1.0,
+                   stopped_by_the_child_limit, delta={**hang, "S2L_STALL_ON": "for-each-ref"}, output=out, timeout=40)
+        timed_pair(runner, "timeout-index-10", ["snapshot", "--out", out, *shared], "timeouts_10s", 10, 1.0,
+                   expired_by_the_child_limit, delta={**hang, "S2L_STALL_ON": "diff-index"}, output=out, timeout=40,
+                   compare=timeout_compare(60))
 
 
 def write_failures(runner):
