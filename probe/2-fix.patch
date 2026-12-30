@@ -1,0 +1,481 @@
+diff --git a/native/crates/cli/src/commands/implement_agent/args.rs b/native/crates/cli/src/commands/implement_agent/args.rs
+index 35ed153..eed696c 100644
+--- a/native/crates/cli/src/commands/implement_agent/args.rs
++++ b/native/crates/cli/src/commands/implement_agent/args.rs
+@@ -10,7 +10,7 @@ use super::shell::{Flow, Point, Shell};
+ use super::sites;
+ use dev_workflow_platform::implement_agent as os;
+ use std::ffi::OsString;
+-use std::io::Read;
++use std::os::fd::AsFd;
+ use std::os::unix::ffi::OsStrExt;
+ 
+ /// 使い方の文(旧版の 2 行目から `# --- end usage ---` の前の行まで。バイト列そのもの)。
+@@ -215,13 +215,14 @@ fn after_fork(shell: &mut Shell) -> Flow<()> {
+ /// ファイルに、NUL と C の地域設定の空白 6 文字のほかのバイトがあるか(GNU grep は NUL を行の区切りとして
+ /// 扱う。読めなければ一致しない)。
+ pub fn file_has_non_space(path: &[u8]) -> bool {
+-    let Ok(mut file) = std::fs::File::open(std::path::Path::new(std::ffi::OsStr::from_bytes(path)))
++    let Ok(file) = std::fs::File::open(std::path::Path::new(std::ffi::OsStr::from_bytes(path)))
+     else {
+         return false;
+     };
++    let mut input = os::InputReader::new(file.as_fd());
+     let mut buffer = vec![0u8; 65536];
+     loop {
+-        match file.read(&mut buffer) {
++        match input.read_once(&mut buffer) {
+             Ok(0) => return false,
+             Ok(n) => {
+                 if buffer
+diff --git a/native/crates/cli/src/commands/implement_agent/output.rs b/native/crates/cli/src/commands/implement_agent/output.rs
+index 0c68d3c..3e880a2 100644
+--- a/native/crates/cli/src/commands/implement_agent/output.rs
++++ b/native/crates/cli/src/commands/implement_agent/output.rs
+@@ -435,7 +435,7 @@ fn read_from(shell: &Shell, path: &[u8], wanted: Wanted) -> (Option<Vec<u8>>, bo
+ 
+ /// 開いたファイルの先頭 200 行から読む。返す物は `read_from` と同じ。
+ pub(super) fn search_lines(fd: OwnedFd, wanted: Wanted) -> (Option<Vec<u8>>, bool) {
+-    let mut reader = BufReader::new(std::fs::File::from(fd));
++    let mut reader = BufReader::new(os::InputReader::new(fd.as_fd()));
+     let mut tested = false;
+     for _ in 0..200 {
+         let mut line = Vec::new();
+diff --git a/native/crates/cli/src/commands/implement_agent/record.rs b/native/crates/cli/src/commands/implement_agent/record.rs
+index f2114ef..955c83d 100644
+--- a/native/crates/cli/src/commands/implement_agent/record.rs
++++ b/native/crates/cli/src/commands/implement_agent/record.rs
+@@ -150,9 +150,10 @@ pub(super) fn count_bytes(
+     fd: std::os::fd::BorrowedFd<'_>,
+ ) -> Flow<(u64, Option<i32>)> {
+     let mut total = 0u64;
++    let mut input = os::InputReader::new(fd);
+     let mut buffer = vec![0u8; 65536];
+     loop {
+-        match os::read_once(fd, &mut buffer) {
++        match input.read_once(&mut buffer) {
+             Ok(0) => return Ok((total, None)),
+             Ok(count) => total += count as u64,
+             Err(error) if error.raw_os_error() == Some(os::errno::EINTR) => shell.quit()?,
+diff --git a/native/crates/cli/src/commands/implement_agent/runner.rs b/native/crates/cli/src/commands/implement_agent/runner.rs
+index 6d81b41..3edfa6b 100644
+--- a/native/crates/cli/src/commands/implement_agent/runner.rs
++++ b/native/crates/cli/src/commands/implement_agent/runner.rs
+@@ -127,9 +127,11 @@ fn sample(shell: &Shell, path: &[u8]) -> Option<Vec<u8>> {
+ 
+ /// 開いたファイルの先頭 128 バイト。
+ pub(super) fn first_bytes(fd: OwnedFd) -> Option<Vec<u8>> {
+-    let file = std::fs::File::from(fd);
+     let mut out = Vec::new();
+-    file.take(128).read_to_end(&mut out).ok()?;
++    os::InputReader::new(fd.as_fd())
++        .take(128)
++        .read_to_end(&mut out)
++        .ok()?;
+     Some(out)
+ }
+ 
+diff --git a/native/crates/cli/src/commands/review_agent/prompt.rs b/native/crates/cli/src/commands/review_agent/prompt.rs
+index fc25895..8021c37 100644
+--- a/native/crates/cli/src/commands/review_agent/prompt.rs
++++ b/native/crates/cli/src/commands/review_agent/prompt.rs
+@@ -150,9 +150,10 @@ pub(super) fn read_all(shell: &mut Shell, file: &[u8]) -> Flow<(Vec<u8>, Option<
+             },
+         }
+     };
++    let mut input = os::InputReader::new(fd.as_fd());
+     let mut buffer = vec![0u8; 65536];
+     loop {
+-        match os::read_once(fd.as_fd(), &mut buffer) {
++        match input.read_once(&mut buffer) {
+             Ok(0) => return Ok((data, None)),
+             Ok(count) => data.extend_from_slice(buffer.get(..count).unwrap_or_default()),
+             Err(error) => match number(error) {
+diff --git a/native/crates/platform/src/implement_agent.rs b/native/crates/platform/src/implement_agent.rs
+index 0c135eb..7eff6ab 100644
+--- a/native/crates/platform/src/implement_agent.rs
++++ b/native/crates/platform/src/implement_agent.rs
+@@ -10,6 +10,7 @@
+ //!   各所に安全の理由を書く。
+ #![deny(unsafe_op_in_unsafe_fn)]
+ 
++use crate::implement_guard;
+ use std::cell::RefCell;
+ use std::ffi::CString;
+ use std::io;
+@@ -335,6 +336,52 @@ pub fn read_once(fd: BorrowedFd<'_>, data: &mut [u8]) -> io::Result<usize> {
+     rustix::io::read(fd, data).map_err(|error| io::Error::from_raw_os_error(error.raw_os_error()))
+ }
+ 
++/// `fd` が、`select` で待てる FIFO か(種類を調べられなければ偽)。
++pub(crate) fn is_selectable_fifo(fd: BorrowedFd<'_>) -> bool {
++    implement_guard::selectable(fd.as_raw_fd())
++        && rustix::fs::fstat(fd).is_ok_and(|stat| {
++            rustix::fs::FileType::from_raw_mode(stat.st_mode) == rustix::fs::FileType::Fifo
++        })
++}
++
++/// 種類の分からない入力の読み口。1 つの入力を、同じ `InputReader` で終わりまで読む。
++///
++/// FIFO は、読むたびに `select` で待つ(`FifoReader`)。macOS では、`read` の中で待つと、書き手が閉じても戻らないことが
++/// ある(#589)。FIFO でない物と、`select` で扱えない番号(1,024 以上)の FIFO は、`read` だけで読む。後の形だけは、macOS
++/// でまれに止まりうる。
++///
++/// macOS では、FIFO の終わりを 1 度読んだら、もう読まない(次の `select` が、来ない書き手を待ち続けるため)。Linux では、
++/// `read` だけのときと同じく、終わりの後も読み直す(2 人目の書き手の続きを読める)。
++pub struct InputReader<'a> {
++    fd: BorrowedFd<'a>,
++    fifo: Option<implement_guard::FifoReader>,
++}
++
++impl<'a> InputReader<'a> {
++    pub fn new(fd: BorrowedFd<'a>) -> Self {
++        let fifo = is_selectable_fifo(fd).then(|| implement_guard::FifoReader::new(fd.as_raw_fd()));
++        Self { fd, fifo }
++    }
++
++    /// 1 回読む(終わりなら 0。`EINTR` も失敗として返す)。
++    pub fn read_once(&mut self, data: &mut [u8]) -> io::Result<usize> {
++        let Some(fifo) = &mut self.fifo else {
++            return read_once(self.fd, data);
++        };
++        if cfg!(not(target_os = "macos")) {
++            // 終わりを覚えた読み口を使い続けない。
++            *fifo = implement_guard::FifoReader::new(self.fd.as_raw_fd());
++        }
++        fifo.read_once(data)
++    }
++}
++
++impl io::Read for InputReader<'_> {
++    fn read(&mut self, data: &mut [u8]) -> io::Result<usize> {
++        self.read_once(data)
++    }
++}
++
+ /// `fd` 番の fd を、使う間だけ借りる。閉じた番号なら `None`。
+ pub fn borrow_fd(fd: RawFd) -> Option<BorrowedFd<'static>> {
+     // SAFETY: 0〜2 番は Rust の実行時が開いたままにする(閉じた 0〜2 は /dev/null で開き直す)。
+@@ -2107,6 +2154,9 @@ pub fn mac_all_installed(name: &[u8]) -> bool {
+ mod tests {
+     //! 信号・fd を変える検査は、このテスト実行物を子として起動し、その中だけで行う。
+     use super::*;
++    use crate::runner_process::tests::{
++        FIFO_TURN, fifo_body, fifo_rounds, high_copy, watch_fifo, write_fifo,
++    };
+     use std::process::Command;
+ 
+     const CHILD: &str = "R4X1_PLATFORM_CHILD";
+@@ -2136,6 +2186,139 @@ mod tests {
+         false
+     }
+ 
++    /// 開いた入力を、`InputReader` で終わりまで読む。`again` なら、終わりの後にもう一度読む(`select` で扱えない番号の
++    /// FIFO では偽にする。終わりを覚えないので、Mac では来ない書き手を待ち続ける)。
++    fn read_input(fd: BorrowedFd<'_>, again: bool) -> Vec<u8> {
++        let mut input = InputReader::new(fd);
++        let mut buffer = vec![0u8; 65536];
++        let mut out = Vec::new();
++        loop {
++            let count = input.read_once(&mut buffer).unwrap();
++            if count == 0 {
++                if again {
++                    // 終わりの後に読んでも、待たずに 0 を返す。
++                    assert_eq!(input.read_once(&mut buffer).unwrap(), 0);
++                }
++                return out;
++            }
++            out.extend_from_slice(&buffer[..count]);
++        }
++    }
++
++    fn fifo_dir(label: &str) -> (std::path::PathBuf, std::path::PathBuf) {
++        let dir = std::env::temp_dir().join(format!("r4x-input-{label}-{}", std::process::id()));
++        std::fs::create_dir(&dir).unwrap();
++        let fifo = dir.join("fifo");
++        implement_guard::make_fifo(fifo.as_os_str().as_encoded_bytes(), 0o600).unwrap();
++        (dir, fifo)
++    }
++
++    /// 書き手(別のスレッド)が閉じる時点をずらしながら、終わりまで読めることを繰り返し確かめる(#599)。
++    fn read_many_inputs(name: &str, writes: bool) {
++        if !in_child(name) {
++            return;
++        }
++        let rounds = fifo_rounds(20_000);
++        let (dir, fifo) = fifo_dir("many");
++        let path = fifo.clone();
++        let writer = std::thread::spawn(move || {
++            for round in 0..rounds {
++                write_fifo(&path, round, writes);
++                // 読み手がこの回の FIFO を閉じるまで、次を開かない。
++                while FIFO_TURN.load(Ordering::SeqCst) <= round {
++                    std::thread::yield_now();
++                }
++            }
++        });
++        watch_fifo();
++        for round in 0..rounds {
++            let file = std::fs::File::open(&fifo).unwrap();
++            let out = read_input(file.as_fd(), true);
++            assert!(
++                out == fifo_body(round, writes),
++                "{round} 回目: {} バイト",
++                out.len()
++            );
++            drop(file);
++            FIFO_TURN.store(round + 1, Ordering::SeqCst);
++        }
++        writer.join().unwrap();
++        std::fs::remove_dir_all(dir).unwrap();
++        println!("CHILD-OK");
++    }
++
++    #[test]
++    fn input_reader_ends_when_the_writer_closes_without_writing() {
++        read_many_inputs(
++            "input_reader_ends_when_the_writer_closes_without_writing",
++            false,
++        );
++    }
++
++    #[test]
++    fn input_reader_ends_when_the_writer_closes_after_writing() {
++        read_many_inputs(
++            "input_reader_ends_when_the_writer_closes_after_writing",
++            true,
++        );
++    }
++
++    /// `select` で扱えない番号の FIFO と通常ファイルも読む。
++    #[test]
++    fn input_reader_reads_high_numbers() {
++        if !in_child("input_reader_reads_high_numbers") {
++            return;
++        }
++        let (dir, fifo) = fifo_dir("high");
++        let want = fifo_body(0, true);
++        let plain = dir.join("file");
++        std::fs::write(&plain, &want).unwrap();
++        let file = std::fs::File::open(&plain).unwrap();
++        assert_eq!(read_input(high_copy(file.as_fd()).as_fd(), true), want);
++        watch_fifo();
++        // 書き終えて閉じてから読み始める(Mac では、読む間に閉じると止まりうる)。
++        let writer = std::thread::spawn({
++            let fifo = fifo.clone();
++            move || write_fifo(&fifo, 0, true)
++        });
++        let file = std::fs::File::open(&fifo).unwrap();
++        writer.join().unwrap();
++        let high = high_copy(file.as_fd());
++        assert!(!is_selectable_fifo(high.as_fd()) && is_selectable_fifo(file.as_fd()));
++        drop(file);
++        assert_eq!(read_input(high.as_fd(), false), want);
++        std::fs::remove_dir_all(dir).unwrap();
++        println!("CHILD-OK");
++    }
++
++    /// Linux では、終わりの後に来た 2 人目の書き手の続きも読む(`read` だけのときと同じ)。
++    #[cfg(not(target_os = "macos"))]
++    #[test]
++    fn input_reader_reads_again_after_the_end() {
++        if !in_child("input_reader_reads_again_after_the_end") {
++            return;
++        }
++        let (dir, fifo) = fifo_dir("again");
++        watch_fifo();
++        let write = || {
++            let fifo = fifo.clone();
++            std::thread::spawn(move || write_fifo(&fifo, 0, true))
++        };
++        let writer = write();
++        let file = std::fs::File::open(&fifo).unwrap();
++        let mut input = InputReader::new(file.as_fd());
++        for (turn, mut writer) in [Some(writer), None].into_iter().enumerate() {
++            let writer = writer.take().unwrap_or_else(write);
++            writer.join().unwrap();
++            let mut buffer = [0u8; 64];
++            let count = input.read_once(&mut buffer).unwrap();
++            assert_eq!(buffer[..count], fifo_body(0, true), "{turn}");
++            assert_eq!(input.read_once(&mut buffer).unwrap(), 0, "{turn}");
++        }
++        std::fs::remove_dir_all(dir).unwrap();
++        println!("CHILD-OK");
++    }
++
+     #[test]
+     fn terminating_signals_follow_bash_sig_c() {
+         // bash 5.2.21 の sig.c の terminating_signals の表から、罠の 3 つ(TERM・HUP・INT)を除いた順。
+diff --git a/native/crates/platform/src/implement_guard.rs b/native/crates/platform/src/implement_guard.rs
+index 9429829..c03f7ba 100644
+--- a/native/crates/platform/src/implement_guard.rs
++++ b/native/crates/platform/src/implement_guard.rs
+@@ -1548,9 +1548,14 @@ impl FifoReader {
+     }
+ }
+ 
++/// `select` で扱える番号か(0 以上 `FD_SETSIZE` 未満)。
++pub(crate) fn selectable(fd: RawFd) -> bool {
++    usize::try_from(fd).is_ok_and(|fd| fd < libc::FD_SETSIZE)
++}
++
+ /// 読めるか終わるまで `select` で待つ(期限なし。`EINTR` はそのまま返す)。
+-fn wait_readable(fd: RawFd) -> io::Result<()> {
+-    if fd < 0 || fd as usize >= libc::FD_SETSIZE {
++pub(crate) fn wait_readable(fd: RawFd) -> io::Result<()> {
++    if !selectable(fd) {
+         return Err(io::Error::from_raw_os_error(libc::EBADF));
+     }
+     // SAFETY: fd_set を 0 で埋めて初期化し、範囲を確かめた fd だけを入れる。期限には NULL を渡す。
+diff --git a/native/crates/platform/src/runner_process.rs b/native/crates/platform/src/runner_process.rs
+index 91792a2..ba565c4 100644
+--- a/native/crates/platform/src/runner_process.rs
++++ b/native/crates/platform/src/runner_process.rs
+@@ -8,8 +8,10 @@
+ //!   信号での死に方を、旧版の道具と同じにするため。子だけがパイプの書き口を持つので、終わると読み口がすぐ閉じる。
+ //! - `unsafe` と `libc` の呼出しは、このファイルの安全な関数の中だけに置く。各所に安全の理由を書く。
+ use crate::implement_agent::{
+-    ChildStatus, Cwd, Disposition, blocked_at_start, disposition, inherited_disposition, wait_once,
++    ChildStatus, Cwd, Disposition, blocked_at_start, disposition, inherited_disposition,
++    is_selectable_fifo, wait_once,
+ };
++use crate::implement_guard;
+ use std::ffi::CString;
+ use std::io;
+ use std::os::fd::{AsFd, AsRawFd, BorrowedFd, FromRawFd, OwnedFd, RawFd};
+@@ -494,14 +496,16 @@ pub enum Source<'a> {
+     Open(BorrowedFd<'a>),
+     /// 子が開くパス(FIFO。書き手が来るまで開く所で待つ)と、相対のパスの基点。
+     Path(Option<BorrowedFd<'a>>, &'a [u8]),
+-    /// 親が `open_now` で待たずに開いた FIFO など。子が、書き手か中身が来るまで待ってから読む。
++    /// 親が `open_now` で開いた FIFO など。子が、中身か書き手の終わりが来るまで待ってから読む。
+     Late(BorrowedFd<'a>),
+ }
+ 
+ /// 入力を開く(`<` と `cat <パス>`)。Linux では FIFO でも待たない(種類を調べた後に FIFO へ替わっても、本体が開く所で
+ /// 眠らない)。開いた物が通常ファイルでもフォルダでもなければ、`Source::Late` で読む。
+ pub fn open_now(cwd: &Cwd, name: &[u8]) -> io::Result<OwnedFd> {
+-    // Mac の poll は、書き手がまだ来ていない FIFO を終わりと区別しない見込みなので、今までどおり開く。
++    // Mac では、書き手が来るまで待つ開き方のままにする。書き手がまだ来ていない FIFO を、`select` でも終わりと区別できない
++    // と推測するため。`poll` も使えない(Mac の FIFO では、データの数だけを見て、書き手が閉じたことを知らせない。#589 の
++    // 実測)。
+     #[cfg(not(target_os = "macos"))]
+     if let Ok((base, path)) = cwd.at(name) {
+         use rustix::fs::{Mode, OFlags};
+@@ -549,6 +553,14 @@ pub struct Reader<'a> {
+     pub orphan: Orphan,
+ }
+ 
++/// 代わりの子の中で、`fd` が読めるか終わるまで `select` で待つ(確保をしない)。割り込まれたら待ち直す。ほかの失敗なら
++/// 待たずに戻り、続く `read` の失敗として報告させる。
++fn wait_input(fd: RawFd) {
++    while implement_guard::wait_readable(fd)
++        .is_err_and(|error| error.raw_os_error() == Some(libc::EINTR))
++    {}
++}
++
+ /// `cat` の代わりの子: `source` を `to` へ全部写す。失敗したら(同じファイルへ写す形も)、報告して 1 で終わる。`to` が親の作ったパイプなら、その
+ /// 読み口を `reader` に渡す(子が閉じる)。
+ pub fn start_copy(
+@@ -595,7 +607,11 @@ pub fn start_copy(
+                     return failed(0);
+                 }
+             }
+-            if late {
++            // FIFO は、`read` の中で待たない(Mac では、書き手が閉じても戻らないことがある。#589)。
++            let fifo = is_selectable_fifo(BorrowedFd::borrow_raw(from));
++            if late && implement_guard::selectable(from) {
++                wait_input(from);
++            } else if late {
+                 let mut wait = libc::pollfd {
+                     fd: from,
+                     events: libc::POLLIN,
+@@ -607,6 +623,9 @@ pub fn start_copy(
+                 return failed(3);
+             }
+             loop {
++                if fifo {
++                    wait_input(from);
++                }
+                 let got = libc::read(from, start.cast(), size);
+                 if got == 0 {
+                     return 0;
+@@ -1288,6 +1307,78 @@ pub(crate) mod tests {
+         );
+     }
+ 
++    /// 1,024 以上の番号の複製。
++    pub(crate) fn high_copy(fd: BorrowedFd<'_>) -> OwnedFd {
++        // SAFETY: getrlimit・setrlimit には有効な置き場を渡し、fcntl は整数だけを使う。複製の持ち主は、返す値だけ。
++        unsafe {
++            let mut limit: libc::rlimit = std::mem::zeroed();
++            assert_eq!(libc::getrlimit(libc::RLIMIT_NOFILE, &mut limit), 0);
++            if limit.rlim_cur < 2_048 {
++                limit.rlim_cur = 2_048;
++                assert_eq!(
++                    libc::setrlimit(libc::RLIMIT_NOFILE, &limit),
++                    0,
++                    "開けるファイルの数の上限を 2,048 へ上げられない: {}",
++                    io::Error::last_os_error()
++                );
++            }
++            let high = libc::fcntl(fd.as_raw_fd(), libc::F_DUPFD_CLOEXEC, 1_024);
++            assert!(high >= 1_024, "{}", io::Error::last_os_error());
++            OwnedFd::from_raw_fd(high)
++        }
++    }
++
++    /// `select` で扱えない番号の入力も、代わりの子が終わりまで読む。
++    #[test]
++    fn high_numbers_are_copied_to_the_end() {
++        if !alone("high_numbers_are_copied_to_the_end") {
++            return;
++        }
++        let dir = scratch("high");
++        watch_fifo();
++        let want = fifo_body(0, true);
++        let file = dir.join("file");
++        std::fs::write(&file, &want).unwrap();
++        let fifo = dir.join("fifo");
++        let name = fifo.clone().into_os_string().into_encoded_bytes();
++        crate::implement_guard::make_fifo(&name, 0o600).unwrap();
++        for late in [false, true] {
++            let read = |fd: OwnedFd| {
++                let source = if late {
++                    Source::Late(fd.as_fd())
++                } else {
++                    Source::Open(fd.as_fd())
++                };
++                copied(&source, |_| {})
++            };
++            let opened = std::fs::File::open(&file).unwrap();
++            assert_eq!(read(high_copy(opened.as_fd())), want, "{late}");
++            // 書き終えて閉じてから読み始める(Mac では、読む間に閉じると止まりうる)。
++            let mut writer = FifoWriter::start(&fifo, true);
++            writer.go();
++            let opened = std::fs::File::open(&fifo).unwrap();
++            writer.finish();
++            assert_eq!(read(high_copy(opened.as_fd())), want, "{late}");
++        }
++        // Linux の `Source::Late` は、書き手も待つ。
++        #[cfg(not(target_os = "macos"))]
++        for writes in [false, true] {
++            let mut writer = FifoWriter::start(&fifo, writes);
++            let opened = open_now(&Cwd::startup(), &name).unwrap();
++            let high = high_copy(opened.as_fd());
++            drop(opened);
++            let out = copied(&Source::Late(high.as_fd()), |worker| {
++                std::thread::sleep(Duration::from_millis(200));
++                assert!(!has_ended(worker.pid), "書き手を待たずに終わった");
++                writer.go();
++            });
++            assert_eq!(out, fifo_body(0, writes));
++            writer.finish();
++        }
++        std::fs::remove_dir_all(dir).unwrap();
++        println!("CHILD-OK");
++    }
++
+     /// `peek` は終わり方を読むだけで、回収しない。
+     #[test]
+     fn peek_reads_the_end_without_reaping() {
