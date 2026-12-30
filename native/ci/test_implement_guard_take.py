@@ -3,6 +3,7 @@
 すべて失敗と判定することを確かめる(壊した入口・時間切れ・実行不能・0 件・消した境界の印の終了値・版の違う文・
 許す FAIL の外れ・Rust を通った行の不足)。プロセスを起動する検査は、観測器の自己検査と、偽の実行物を
 --fixture に渡す 1 件だけ。"""
+import collections
 import copy
 import dataclasses
 import hashlib
@@ -10,6 +11,7 @@ import importlib.util
 import json
 import os
 from pathlib import Path
+import re
 import stat
 import subprocess
 import sys
@@ -895,7 +897,7 @@ class MutationJudgeTests(unittest.TestCase):
         for name, (groups, ids, tests) in M.TAKE_TARGETS.items():
             with self.subTest(name=name):
                 self.assertTrue(groups or ids or tests)
-                self.assertLessEqual(set(groups), set(C.collect_groups('full')))
+                self.assertLessEqual(set(groups), {*C.collect_groups('full'), '途中'})     # 「途中」は、件の一覧をファイルに持つ
                 for test in tests:
                     module, _, function = test.rpartition('::')
                     self.assertEqual(module, 'implement_guard::take_tests')
@@ -945,6 +947,219 @@ class UnwritableTests(unittest.TestCase):
             changed['points'][-1]['rest']['x'] = ['file', None]
             for got in (less, changed, {**table, 'gits': [1, 1]}):
                 self.assertEqual(len(C.UNWRITABLE.judge_fixed(sub, got, table)), 1)
+
+
+class MidwayTests(unittest.TestCase):
+    """群「途中」: 固定した件の一覧の形と、違いを不合格にすること。"""
+    M = C.MIDWAY
+
+    def cases(self):
+        return json.loads((C.FIXTURES / 'midway.json').read_text())['cases']
+
+    @staticmethod
+    def ran(code=20, out=b'', err=b'line 386: x\n', places=()):
+        return types.SimpleNamespace(result=C.A.Result(code, out, err, False, 0.0), places=list(places))
+
+    def judge(self, new, got=None, twin=None, **case):
+        """twin は、`rust` のある件で比べる旧版の結果。呼ばれ方は self.asked に残す。"""
+        fixed = {'git': 'x HEAD', 'rc': 20, 'lines': [386]}
+        self.asked = []
+
+        def once(*args, **kw):
+            self.asked.append((args, kw))
+            return twin
+        old, lane = self.ran(), types.SimpleNamespace(world=None, plain=twin, once=once)
+
+        def compare(a, b, _world, problems):
+            problems += [] if a.result == b.result else ['違う']
+        T = types.SimpleNamespace(compare_runs=compare)
+        return self.M.judge(T, lane, {'at': 3, 'what': 'gone .work/config-before-1', **fixed, **case}, old, got or fixed, new)
+
+    def test_the_fixed_table_covers_every_promised_kind(self):
+        cases = self.cases()
+        count = collections.Counter((c['sub'], c['layout'], c['what'].split(' ')[0]) for c in cases)
+        self.assertEqual(len(cases), 450)
+        self.assertEqual({sub: sum(n for (s, *_), n in count.items() if s == sub) for sub in self.M.SUBS},
+                         {'take': 236, 'config-check': 128, 'compare': 86})
+        # KILL は、起動の全部の回で流す
+        for sub, gits in (('take', 41), ('config-check', 11)):
+            self.assertEqual([c['at'] for c in cases if (c['sub'], c['layout'], c['what']) == (sub, 'every', 'KILL')], [*range(1, gits + 1)])
+            for word in self.M.SIGNALS:
+                self.assertGreaterEqual(count[sub, 'every', word], 4, (sub, word))
+            self.assertEqual(count[sub, 'every', 'hold'], {'take': 12, 'config-check': 6}[sub])
+        keys = [(c['sub'], c['layout'], c['at'], c['what'], c.get('also')) for c in cases]
+        self.assertEqual(len(set(keys)), len(keys))
+
+    def test_only_the_things_in_memory_and_the_endless_ones_differ(self):
+        for case in self.cases():
+            link = case['what'].split(' ')[0] in self.M.LINKS
+            self.assertEqual('rust' in case, link or self.M.IN_MEMORY.match(case['what']) is not None, case)
+            if self.M.paired_link(case):        # 旧版にリンクを置く回は流さない。固定するのは Rust の終了値だけ
+                self.assertEqual(set(case), {'sub', 'layout', 'at', 'what', 'also', 'rust'})
+                continue
+            self.assertEqual(case['rc'] is None, link and case['what'].endswith(self.M.ENDLESS), case)
+            if 'rust' in case and case['rc'] == 0:          # 書けなくても、旧版は文を出して続ける
+                self.assertRegex(case['what'], r'^(?:dir|closed) \.work/(?:config-plan-record|hooks\.list)$')
+            if link:
+                self.assertIn(case['what'].split(' ')[1], (*self.M.LINKED, f'.work/{self.M.OVER}'))
+            elif 'rust' in case and 'also' not in case:
+                self.assertEqual(case['rust'], 0)
+        for name in ('.work/config-before-1', '.work/config-after-12', '.work/hooks.list', '.work/config-plan-record'):
+            self.assertTrue(self.M.IN_MEMORY.match(f'gone {name}'))
+        for name in ('.work/config-keys.z', '.work/stage.z', 'snapshot/config-plan-record', '.work/config-before-1x'):
+            self.assertIsNone(self.M.IN_MEMORY.match(f'gone {name}'))
+
+    def test_a_link_to_the_standard_input_is_the_null_device(self):
+        # 値は、同じ所に /dev/null へのリンクを置いた旧版と同じ。HEAD の確認用の値が空なら止まり、ほかの物が空なら 0
+        for name, codes in (('context-0-head', {'take': 20, 'config-check': 33, 'compare': 33}), (self.M.OVER, {'compare': 0}),
+                            ('config-keys.z', dict.fromkeys(self.M.SUBS, 0)), ('module-paths.z', dict.fromkeys(self.M.SUBS, 0))):
+            found = [case for case in self.cases() if case['what'].endswith(f' .work/{name}') and case['what'].split(' ')[0] in self.M.LINKS
+                     and 'also' not in case]
+            self.assertEqual(collections.Counter(case['sub'] for case in found), dict.fromkeys(codes, 1 if name == self.M.OVER else 2))
+            self.assertEqual({case['sub']: case['rust'] for case in found}, codes)
+
+    def test_a_real_change_is_still_found_with_a_link(self):
+        # compare は、変化を見つけて 31 で止まる。HEAD の確認用の値が空の件は、変化が無いときと同じ値で止まる
+        cases, every = self.cases(), tuple(self.M.REAL)
+        self.assertEqual(every, ('config', 'file', 'subconfig', 'subfile'))
+        plain = [case for case in cases if case['what'].split(' ')[0] in self.M.LINKS and 'also' not in case]
+        want = {}
+        for case in plain:
+            head = case['what'].endswith('/context-0-head')
+            for also in every:
+                if head or case['sub'] == 'compare' and also != 'subconfig':
+                    want[case['sub'], case['at'], case['what'], also] = case['rust'] if head else 31
+        found = {(case['sub'], case['at'], case['what'], case['also']): case['rust'] for case in cases if self.M.paired_link(case)}
+        self.assertEqual(found, want)
+        self.assertEqual(collections.Counter(sub for sub, *_ in found), {'take': 8, 'config-check': 8, 'compare': 23})
+        self.assertEqual(collections.Counter(found.values()), {20: 8, 33: 16, 31: 15})
+
+    def test_everything_in_memory_is_replaced_somewhere(self):
+        found = collections.defaultdict(set)
+        for case in self.cases():
+            if self.M.IN_MEMORY.match(case['what']) and 'also' not in case:
+                word, name = case['what'].split(' ')
+                found[re.sub(r'-\d+$', '', name.removeprefix('.work/'))].add((case['sub'], word))
+        every = {(sub, word) for sub in self.M.SUBS for word in ('gone', 'dir', 'empty', 'null')}
+        self.assertLessEqual(every, found['config-before'])
+        self.assertLessEqual({(sub, word) for sub in self.M.SUBS for word in ('closed', 'null')}, found['config-stream'])
+        self.assertLessEqual({(sub, word) for sub in self.M.SUBS for word in ('dir', 'null')}, found['config-stream-rc'])
+        self.assertLessEqual({('config-check', 'dir'), ('compare', 'dir')}, found['config-plan-record'])
+        # 書いた後には替えられないので、先にフォルダを置いた物
+        for name in ('hooks.list', 'untracked.sel.z'):
+            self.assertLessEqual({('take', 'dir'), ('compare', 'dir')}, found[name])
+        for name in ('fsmeta.old2', 'fsmeta.new2'):
+            self.assertEqual(found[name], {('compare', 'dir')})
+        # 次の git の時点では、旧版が読み終えている。config-after だけを替えても、旧版の結果は変わらない。本当の変化と組み合わせた件だけがある
+        self.assertEqual({case['sub'] for case in self.cases() if case['what'] == 'gone .work/config-after-1'}, {'compare'})
+
+    def test_a_real_change_is_still_found_without_the_temporary_file(self):
+        real = [case for case in self.cases() if 'also' in case and not self.M.paired_link(case)]
+        # どの sub でも、設定の変化を見つけて旧版と同じ値で止まる件がある(compare は、追跡中のファイルの変化も)
+        for sub, also, code in (('take', 'config', 20), ('config-check', 'config', 33), ('compare', 'config', 33),
+                                ('compare', 'file', 31)):
+            self.assertIn(code, [case['rust'] for case in real if (case['sub'], case['also']) == (sub, also)], (sub, also))
+        # 照合が済んだ後の変化は、両版とも対象の外
+        self.assertEqual(collections.Counter(case['sub'] for case in real if case['rust'] == 0), {'take': 3, 'config-check': 3})
+        self.assertTrue(all(case['rc'] != 0 for case in real))
+
+    def test_the_promised_failures_are_there(self):
+        # 差 3: git が 4 つの信号で終わる件。行 1672 の git は、罠の無い副シェルなので、HUP でも行番号が付く
+        cases = self.cases()
+        for sub in ('take', 'config-check'):
+            self.assertLessEqual({'KILL', 'SEGV', 'TERM', 'HUP'}, {case['what'] for case in cases if case['sub'] == sub})
+        for word in ('HUP', 'SEGV'):
+            self.assertTrue([case for case in cases if case['what'] == word and 1672 in case['lines']], word)
+        # 差 4: sha256 の対象を開けない件(config-check は implement_guard_measure.py で測った 1 件)
+        self.assertTrue([case for case in cases if case['sub'] == 'take' and 386 in case.get('lines', ())])
+        faults = json.loads((HERE / 'implement_guard_compare_fixtures/expected_old_compare.json').read_text())['faults']
+        self.assertIn('implement-guard.sh: line 386: <base>/repo/.gitmodules: Permission denied\n',
+                      [case['outcome']['stderr'] for case in faults if case['sub'] == 'config-check'])
+
+    def test_rust_gets_the_foreign_thing_too(self):
+        # メモリに持つ物では、Rust がまだ作っていないことを確かめてから、同じ物を置く。在れば失敗にする
+        with tempfile.TemporaryDirectory() as temp:
+            work = Path(temp) / 'dev-workflow/guard-a/.work'
+            work.mkdir(parents=True)
+            world = types.SimpleNamespace(xdg=Path(temp))
+            self.M.act('gone .work/hooks.list', world, 0, 0, True)
+            self.assertEqual(list(work.iterdir()), [])
+            self.M.act('dir .work/hooks.list', world, 0, 0, True)
+            self.assertTrue((work / 'hooks.list').is_dir())
+            with self.assertRaisesRegex(RuntimeError, 'Rust がこのファイルを作った'):
+                self.M.act('dir .work/hooks.list', world, 0, 0, True)
+
+    def test_a_difference_is_a_problem(self):
+        self.assertEqual(self.judge(self.ran()), [])
+        for new in (self.ran(0), self.ran(err=b''), self.ran(out=b'x'), self.ran(places=[(0, b'x')])):
+            self.assertEqual(len(self.judge(new)), 1)
+        for got in ({'git': 'y', 'rc': 20, 'lines': [386]}, {'git': 'x HEAD', 'rc': 0, 'lines': [386]}, {'git': 'x HEAD', 'rc': 20, 'lines': []}):
+            self.assertIn('固定と違う', self.judge(self.ran(), got)[0])
+
+    def test_rust_is_compared_with_the_promised_old_run(self):
+        same = self.ran(0, b'RESULT=normal\n', b'')
+        for case, asked in (({}, []), ({'also': 'config'}, [((True, 3), {'also': 'config'})]),
+                            ({'what': 'fd0 .work/config-keys.z'}, [((True, 3, 'null .work/config-keys.z'), {'also': None})]),
+                            ({'what': 'fd0 .work/config-keys.z', 'also': 'file'}, [((True, 3, 'null .work/config-keys.z'), {'also': 'file'})]),
+                            ({'what': 'fd0 .work/config-stream-over'}, [((True, 3, 'null .work/config-stream-over'), {'also': None})])):
+            with self.subTest(case=case):
+                self.assertEqual(self.judge(same, twin=same, rust=0, **case), [])
+                self.assertEqual(self.asked, asked)
+                for new in (self.ran(), self.ran(0, b'RESULT=takeover\n', b''), self.ran(0, b'RESULT=normal\n', b'x')):
+                    self.assertEqual(len(self.judge(new, twin=same, rust=0, **case)), 1)
+        # 比べる旧版が、固定と違う値で終わる
+        self.assertIn('固定と違う', self.judge(same, twin=same, rust=33)[0])
+
+    def test_a_real_change_is_put_back(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / 'a.txt'
+            path.write_bytes(b'c\n')
+            before = path.stat()
+            lane = types.SimpleNamespace(world=types.SimpleNamespace(repo=Path(temp)), seen=[], real_argv=[])
+
+            def once(_legacy, _at, _what, _absent, _timeout, _argv, real):
+                real()
+                lane.seen.append(path.read_bytes())
+                raise RuntimeError('途中の失敗でも戻す')
+            lane._once = once
+            with self.assertRaises(RuntimeError):
+                self.M.Lane.once(lane, True, 1, also='file')
+            after = path.stat()
+            self.assertEqual((lane.seen, path.read_bytes(), after.st_ino, after.st_mtime_ns),
+                             ([b'c\nz\n'], b'c\n', before.st_ino, before.st_mtime_ns))
+
+    def test_an_action_that_hits_nothing_is_an_error(self):
+        with tempfile.TemporaryDirectory() as temp:
+            world = types.SimpleNamespace(xdg=Path(temp))
+            work = Path(temp) / 'dev-workflow/guard-A/.work-abcdef'
+            work.mkdir(parents=True)
+            (work / 'a').write_text('x')
+            for what, absent in (('gone .work/none', False), ('gone snapshot/a', False), ('gone .work/a', True)):
+                with self.subTest(what=what), self.assertRaises((RuntimeError, FileNotFoundError)):
+                    self.M.act(what, world, 0, 0, absent)
+            self.M.act('gone .work/none', world, 0, 0, True)
+            self.M.act('stdin .work/a', world, 0, 0)
+            self.assertEqual(os.readlink(work / 'a'), '/dev/stdin')
+
+    def test_the_chunks_keep_every_case(self):
+        cases = self.cases()
+        parts = self.M.chunks(cases)
+        self.assertEqual(sum(len(items) for *_, items in parts), len(cases))
+        self.assertTrue(all(0 < len(items) <= self.M.LANE_CASES for *_, items in parts))
+
+
+class PreparationGitTests(unittest.TestCase):
+    def test_the_layouts_never_start_maintenance(self):
+        # 配置の commit の後に裏の手入れが始まると、配置を消すのとぶつかる(#600)。指定の無い commit では始まることも見る
+        with tempfile.TemporaryDirectory() as temp:
+            C.git(temp, 'init', '-q', '.')
+            for quiet, started in ((C.support_git.QUIET, False), (('-c', 'maintenance.autoDetach=false'), True)):
+                trace = Path(temp) / f'trace-{started}'
+                with self.subTest(quiet=quiet), mock.patch.object(C.support_git, 'QUIET', quiet):
+                    C.git(temp, 'commit', '-q', '--allow-empty', '-m', 'x', env={'GIT_TRACE': str(trace), 'GIT_CONFIG_GLOBAL': os.devnull})
+                    text = trace.read_text()
+                    self.assertIn('built-in: git commit', text)
+                    self.assertEqual('maintenance run' in text or 'gc --auto' in text, started)
 
 
 class ObserverTests(unittest.TestCase):

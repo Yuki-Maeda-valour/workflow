@@ -248,17 +248,35 @@ impl<'a> Take<'a> {
         Ok(done)
     }
 
+    /// コマンド置換の出力に NUL があったときの bash の警告。
+    pub fn nul_warning(&mut self, line: u32) {
+        self.shell.redirect_error_text(
+            line,
+            b"",
+            b"warning: command substitution: ignored null byte in input",
+        );
+    }
+
     /// `capture_path git …`(`out="$("$@" 2>/dev/null; printf 'r%s' "$?")"`)。`CAP` に stdout の末尾の改行
     /// 1 個を落とした物を入れ、終了値を返す。
     pub fn capture_path(&mut self, line: u32, args: Vec<Vec<u8>>, label: &str) -> Flow<i32> {
         let mut launch = Launch::new(line, Form::Substitution, b"git", args);
         launch.stdout = Out::Capture;
         launch.stderr = Out::DevNull;
+        // local out rc
+        self.vars.enter();
+        self.vars.local(&["out", "rc"]);
         // `"$@" 2>/dev/null` は capture_path の :503 で動く。
         launch.fork_line = 503;
         let done = self.launch(&launch, label)?;
+        let (output, had_nul) = git::drop_nul(&done.stdout);
+        if had_nul {
+            self.nul_warning(503);
+        }
         self.shell.tool_point(&format!("git:{label}"))?;
-        let cap = git::strip_one_newline(done.stdout);
+        // `out` と `rc` への代入は、関数を出るときに消える(残るのは作り直しの印だけ)。
+        self.vars.leave();
+        let cap = git::strip_one_newline(output);
         self.g.cap.clone_from(&cap);
         self.set("CAP", &cap);
         Ok(done.status)
@@ -281,11 +299,7 @@ impl<'a> Take<'a> {
         let done = self.launch(&launch, label)?;
         let (value, had_nul) = git::substitution(&done.stdout);
         if had_nul {
-            self.shell.redirect_error_text(
-                line,
-                b"",
-                b"warning: command substitution: ignored null byte in input",
-            );
+            self.nul_warning(line);
         }
         self.shell.tool_point(&format!("git:{label}"))?;
         Ok((done.status, value))
@@ -305,26 +319,34 @@ impl<'a> Take<'a> {
 
     // ---- 道具の地点 ----
 
+    /// `capture_path` で道具か関数を動かした後の `CAP`。
+    fn captured(&mut self, cap: &[u8]) {
+        self.vars.enter();
+        self.vars.local(&["out", "rc"]);
+        self.parent_fork(503);
+        self.vars.leave();
+        self.g.cap = cap.to_vec();
+        self.set("CAP", cap);
+    }
+
     /// `abs_existing_dir` :521-531(realpath → readlink -f → cd -P)。`RP` に入れる。
     pub fn abs_existing_dir(&mut self, path: &[u8]) -> Flow<bool> {
         self.g.rp.clear();
         self.set("RP", b"");
         let found = paths::realpath(path).filter(|p| !p.is_empty());
         self.shell.tool_point("realpath")?;
+        self.captured(found.as_deref().unwrap_or_default());
         if let Some(found) = found {
-            self.g.cap.clone_from(&found);
-            self.set("CAP", &found);
             self.g.rp.clone_from(&found);
             self.set("RP", &found);
             return Ok(true);
         }
         // readlink -f(全部の要素が在ること)。realpath が失敗した値では、これも失敗する。
-        self.g.cap.clear();
-        self.set("CAP", b"");
+        self.captured(b"");
         self.shell.tool_point("readlink-f")?;
-        if let Some(found) = paths::phys_dir(path) {
-            self.g.cap.clone_from(&found);
-            self.set("CAP", &found);
+        let found = paths::phys_dir(path);
+        self.captured(found.as_deref().unwrap_or_default());
+        if let Some(found) = found {
             self.g.rp.clone_from(&found);
             self.set("RP", &found);
             return Ok(true);
@@ -338,15 +360,13 @@ impl<'a> Take<'a> {
         self.set("RP", b"");
         let found = paths::realpath(path).filter(|p| !p.is_empty());
         self.shell.tool_point("realpath")?;
+        self.captured(found.as_deref().unwrap_or_default());
         if let Some(found) = found {
-            self.g.cap.clone_from(&found);
-            self.set("CAP", &found);
             self.g.rp.clone_from(&found);
             self.set("RP", &found);
             return Ok(true);
         }
-        self.g.cap.clear();
-        self.set("CAP", b"");
+        self.captured(b"");
         self.shell.tool_point("readlink-f")?;
         Ok(false)
     }
@@ -354,9 +374,7 @@ impl<'a> Take<'a> {
     /// `real_dir` :553(`capture_path pwd_of`)。
     pub fn real_dir(&mut self, path: &[u8]) -> Option<Vec<u8>> {
         let found = paths::phys_dir(path);
-        let cap = found.clone().unwrap_or_default();
-        self.g.cap.clone_from(&cap);
-        self.set("CAP", &cap);
+        self.captured(found.as_deref().unwrap_or_default());
         if let Some(found) = &found {
             self.g.rp.clone_from(found);
             self.set("RP", found);
@@ -375,6 +393,8 @@ impl<'a> Take<'a> {
                 .map(|p| p.as_os_str().as_bytes().to_vec()),
         };
         self.shell.tool_point("readlink")?;
+        self.parent_fork(545);
+        self.vars.touch(&["lnk"]);
         if let Some(link) = &link {
             self.g.rp.clone_from(link);
             self.set("RP", link);
@@ -424,17 +444,23 @@ impl<'a> Take<'a> {
     }
 
     /// `sha256_file`(旧版が stderr を捨てない所)。失敗の文は、開けなければ bash(:386)、読めなければ `sha256sum`
-    /// が出す。文を出すのは `Shell::matches_old` のときだけ。
+    /// が出す。
     pub fn sha256_file_loud(&mut self, path: &[u8], label: &str) -> Flow<Option<Vec<u8>>> {
         let digest = match fault(self.shell, &format!("fail:sha256:{label}")) {
             Some(_) => None,
-            None => match state::file_sha256_detail(path) {
-                Ok(hex) => Some(hex.into_bytes()),
-                Err(fail) => {
-                    self.shell.sha256_notice(path, fail);
-                    None
+            None => {
+                let read = match fault(self.shell, &format!("fail:sha256-open:{label}")) {
+                    Some(errno) => Err(state::ShaFail::Open(errno)),
+                    None => state::file_sha256_detail(path),
+                };
+                match read {
+                    Ok(hex) => Some(hex.into_bytes()),
+                    Err(fail) => {
+                        self.shell.sha256_notice(path, fail);
+                        None
+                    }
                 }
-            },
+            }
         };
         self.shell.tool_point(&format!("sha256:{label}"))?;
         Ok(digest)
@@ -457,14 +483,9 @@ impl<'a> Take<'a> {
             .ok()
     }
 
-    /// `[ -s <作業ファイル> ]`。旧版はリンクの先を見る。`take` と `config-check` は、まだリンクそのものを見る(#580)。
+    /// `[ -s <作業ファイル> ]`(リンクの先を見る)。
     pub fn has_bytes(&self, path: &[u8]) -> bool {
-        let size = if self.shell.matches_old() {
-            super::config_origins::budget::target_size(path)
-        } else {
-            paths::size_of(path).ok()
-        };
-        size.is_some_and(|size| size > 0)
+        super::config_origins::budget::target_size(path).is_some_and(|size| size > 0)
     }
 
     /// `stat_size`(`stat -c %s`)。旧版が stderr を捨てる所で使う。
@@ -626,20 +647,20 @@ impl<'a> Take<'a> {
 }
 
 impl Take<'_> {
+    /// `resolve_tools` の代入。最初の fork は、間の `stat -c %a -- /`(:404)。
+    pub fn assume_tools(&mut self) {
+        #[cfg(not(target_os = "macos"))]
+        let (sha, stat) = ("sha256sum", "gnu");
+        #[cfg(target_os = "macos")]
+        let (sha, stat) = ("shasum", "bsd");
+        self.set("SHA_CMD", sha);
+        self.parent_fork(404);
+        self.set("STAT_FLAVOR", stat);
+    }
+
     /// `resolve_tools`(道具を使わないので確かめない。値は基準の環境の値)と `init_excl`。
     pub fn resolve_tools_and_excl(&mut self) -> Flow<()> {
-        // 最初の fork は resolve_stat の `stat -c %a -- /`(:404)。export の配列はそこで作り直される。
-        self.vars.fork_at(404);
-        #[cfg(not(target_os = "macos"))]
-        {
-            self.set("SHA_CMD", "sha256sum");
-            self.set("STAT_FLAVOR", "gnu");
-        }
-        #[cfg(target_os = "macos")]
-        {
-            self.set("SHA_CMD", "shasum");
-            self.set("STAT_FLAVOR", "bsd");
-        }
+        self.assume_tools();
         super::prelude_tools(self.shell)?;
         let excluded = state::init_excl(&self.context.places);
         self.g.excl_tmp = excluded.tmp.clone();
@@ -989,7 +1010,7 @@ impl Take<'_> {
             &real,
             &body,
             Out::File(cp_err),
-            None,
+            sites::NOTICE_CP_TASKMD,
             "taskmd-body",
         )?;
         if copied == 0 {
@@ -1062,7 +1083,9 @@ impl Take<'_> {
         // rm -rf -- "$WORK"
         self.parent_fork(sites::TAKE_RM_WORK.line);
         let removed = super::cleanup::remove_tree(self.shell, &work);
+        self.shell.tool_failed = !removed;
         self.shell.tool_point("rm-work-end")?;
+        self.shell.tool_failed = false;
         if !removed {
             return Err(self.shell.err_trap(1, sites::TAKE_RM_WORK.line));
         }
@@ -1084,6 +1107,9 @@ impl Take<'_> {
             Some(_) => Err(state::DigestFail::Unreadable),
             None => state::snapshot_digest_detail(&snapshot),
         };
+        if let Err(state::DigestFail::File(file, fail)) = &digest {
+            self.shell.sha256_notice(file, *fail);
+        }
         self.shell.tool_point("snapshot-digest")?;
         let snap_sha = match digest {
             Ok(sha) => sha.into_bytes(),

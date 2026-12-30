@@ -28,7 +28,6 @@ import json
 import os
 from pathlib import Path
 import re
-import resource
 import shutil
 import signal
 import stat
@@ -55,6 +54,7 @@ def load(path, name):
 
 T = load(HERE / 'check_implement_guard_take.py', 'check_implement_guard_take_s3ib')
 A = T.A
+M = T.MIDWAY           # git の途中で止めて何かを起こす部品と配置
 OBS = T.OBS
 Mismatch = T.Mismatch
 OLD = T.OLD
@@ -136,7 +136,7 @@ class Watch:
 
 
 BAD_HEAD = b'zzz'
-WORK = re.compile(rb'\.work-[A-Za-z0-9]{6}')
+WORK = M.WORK
 
 
 def mask_work(value):
@@ -146,16 +146,10 @@ def mask_work(value):
 def mask_record(record):
     """観測器の 1 回の記録の `.work-` の名前(実行ごとに変わる)を伏せる。take の `.work` と同じ字面にして、S3I-B の
     起動の場所の表に当てる(隔離した置き場への git だけを比べるので、どれも表に在る)。"""
-    def mask_work(value):
-        return WORK.sub(b'.work', value) if isinstance(value, bytes) else value
-    out = dict(record)
-    out['argv'] = [mask_work(a) for a in record['argv']]
-    out['env'] = [mask_work(e) for e in record['env']]
+    out = M.mask_record(record)
     if BAD_HEAD in record['argv']:      # 記録の HEAD を 16 進でない値にした件。表の形に合わせ、元の値は環境の欄に残す
         out['argv'] = [b'1' * 40 if a == BAD_HEAD else a for a in out['argv']]
         out['env'].append(b'<HEAD>=' + BAD_HEAD)
-    out['cwd'] = mask_work(record.get('cwd') or b'')
-    out['fds'] = {k: dict(v, target=mask_work(v['target'])) for k, v in record['fds'].items()}
     return out
 
 
@@ -500,25 +494,8 @@ def stop_number(world, watch, record, sub, env, at):
 
 
 def midway_during(watch, number, change):
-    """number 番目の git が止まったら change(その git の pid)を呼び、続きへ進める。止まった git は解放を待っているので、
-    pid はまだ回収されていない。"""
-    def during(process):
-        deadline = time.monotonic() + 100
-        try:
-            while (pid := watch.git.stopped(number)) is None:
-                if process.poll() is not None or time.monotonic() > deadline:
-                    raise Mismatch(f'{number} 番目の git に届かない')
-                time.sleep(0.003)
-            change(pid)
-        finally:
-            watch.git.release(number)
-    return during
-
-
-def mask_notice(stderr, pid):
-    """bash が信号で終わった子を知らせる行の番号のうち、信号を送った git の pid と等しい物だけを伏せる(幅は 5 桁にそろえて
-    出る)。ほかの番号はそのまま残るので、比べる所で不一致になる。"""
-    return re.sub(rb'^(\S+: line \d+: )%5d (?=\S)' % pid, rb'\1<pid> ', stderr, flags=re.M)
+    """number 番目の git が止まったら change(その git の pid)を呼び、続きへ進める。"""
+    return M.during(watch.git, number, change, Mismatch)
 
 
 def mask_shown(stdout, pid):
@@ -553,7 +530,7 @@ def read_midway(world, watch, record, legacy, sub, env, midway, number, **kw):
     if not hit or killed and killed != [stopped['pid']]:
         raise Mismatch(f'{number} 番目の git が、狙った所でない')
     if killed:
-        read.text = (read.text[0], mask_notice(read.text[1], killed[0]))
+        read.text = (read.text[0], M.mask_notice(read.text[1], killed[0]))
     if midway.shows_pid:
         read.text = (mask_shown(read.text[0], stopped['pid']), read.text[1])
     return read
@@ -822,7 +799,8 @@ def layout_hooks_file(base):
 layout_hooks_linked = with_change(layout_hooks_file, lambda w: (w.repo / '.git/hooks').rename(w.base / 'realhooks'),
                                   link('repo/.git/hooks', '{base}/realhooks'))
 layout_no_hooks = with_change(T.layout_clean, lambda w: shutil.rmtree(w.repo / '.git/hooks', ignore_errors=True))
-layout_module_in_index = with_change(T.layout_submodule, remove('repo/.gitmodules'))
+layout_module_in_index = M.layout_module_in_index(T)
+layout_every_git = M.layout_every_git(T)
 layout_module_in_head = with_change(T.layout_submodule, remove('repo/.gitmodules'),
                                     run_git('rm', '-q', '--cached', '.gitmodules'))
 layout_system = T.with_files(T.layout_clean, {'system.cfg': b'[core]\n\tabbrev = 16\n'},
@@ -1931,15 +1909,29 @@ def group_retake():
         apply, undo = keep_and(change, *paths)
         add(f'検査と取り直しの間の{label}', tuple(named(*changes, run_rc=r) for r in ('0', '1')), build=layout_hooks_file,
             midway=Midway('first', apply, undo), rcs=('0', '1'))
+    # 取り直しの後の照合は、記録の 4-meta.txt をもう一度読む(旧版の fsmeta.old2)
+    add(f'検査と取り直しの間に、記録の {META} の hooks-digest が変わる', tuple(named('hooks', run_rc=r) for r in ('0', '1')),
+        midway=Midway('first', *record_meta(swap(b'hooks-digest\t', b'hooks-digest\t' + b'0' * 64))), rcs=('0', '1'))
     return cases
 
 
+def record_meta(change):
+    """読んでいる途中の記録の 4-meta.txt の行を変える変更と、その戻し。"""
+    kept = {}
+
+    def apply(world):
+        [work] = world.xdg.glob('dev-workflow/guard-*/.work-*')
+        path = work.parent / 'snapshot' / META
+        kept[world.base] = path, path.read_bytes()
+        path.write_bytes(b''.join(row + b'\n' for row in change(path.read_bytes().split(b'\n')[:-1])))
+
+    def undo(world):
+        path, body = kept.pop(world.base)
+        path.write_bytes(body)
+    return apply, undo
+
+
 # ---- 信号で終わる git(知らせの行)と、読めない作業ファイル ----
-
-def layout_every_git(base):
-    """compare の git の起動の場所の多くを 1 回で通る配置: 下のリポジトリと stash。"""
-    return with_change(T.layout_submodule, write('repo/a.txt', b'c\n'), run_git('stash', '-q'))(base)
-
 
 # (名前, 止める git)。隔離した config の数は /etc/gitconfig の有無で変わるので、前と後ろから数える
 KILLED_CHECK, KILLED_QUIET, KILLED_CONTEXTS = 'config-changed/no', named(run_rc='0'), failed('下のリポジトリの状態を取得できない')
@@ -1979,14 +1971,6 @@ SIGNAL_SITES = tuple((name, layout_every_git, site, want) for name, site, want i
         ('下の空ツリーの hash-object', T.layout_sub_no_head, Site((b'hash-object',)), KILLED_CONTEXTS),)
 
 
-def core_limit(value):
-    """core の上限。0 と 1 では、core を外の道具へ渡す設定の Linux で、終わり方の状態の core の印が変わる
-    (1 は渡さない)。どちらも、作業フォルダへ core のファイルを作らない。"""
-    def preexec():
-        resource.setrlimit(resource.RLIMIT_CORE, (value, value))
-    return preexec
-
-
 def group_killed():
     cases = []
 
@@ -2001,7 +1985,7 @@ def group_killed():
         for word in ('TERM', 'HUP', 'INT', 'PIPE'):
             add(f'{word}: {name}', build, site, want, getattr(signal, 'SIG' + word))
         for limit in (0, 1):
-            add(f'SEGV(core の上限 {limit}): {name}', build, site, want, signal.SIGSEGV, kw={'preexec': core_limit(limit)})
+            add(f'SEGV(core の上限 {limit}): {name}', build, site, want, signal.SIGSEGV, kw={'preexec': M.core_limit(limit)})
     return cases
 
 
@@ -2023,11 +2007,6 @@ def new_in_work(name, make):
             raise Mismatch(f'作業フォルダが {len(found)} 個か、{name} がもう在る')
         make(found[0] / name)
     return apply
-
-
-def into_directory(path):
-    path.unlink()
-    path.mkdir()
 
 
 def to_self_mem(name):
@@ -2055,7 +2034,7 @@ def group_unreadable_work():
     closed = lambda path: path.chmod(0)      # noqa: E731
     for label, site, name, change in (
             ('下の差分のファイルが開けない', diff, 'context-diff.bin', closed), ('下の差分のファイルが無い', diff, 'context-diff.bin', Path.unlink),
-            ('下の差分のファイルがフォルダに変わる', diff, 'context-diff.bin', into_directory),
+            ('下の差分のファイルがフォルダに変わる', diff, 'context-diff.bin', M.into_directory),
             ('下の status のファイルが開けない', status, 'context-status.z', closed),
             ('下の index の一覧が開けない', SITE_OF['rev-parse HEAD'], 'context-1-stage.z', closed)):
         cases.append(Case('O 読めない作業ファイル', label, layout_every_git, (None, KILLED_CONTEXTS), subs=('compare',),
@@ -2066,7 +2045,7 @@ def group_unreadable_work():
             ('下の rev-parse HEAD', '隔離 rev-parse HEAD(下)', 'context-1-stage.z', KILLED_CONTEXTS),
             ('下の ls-tree', '隔離 ls-tree(下)', 'context-1-stage.z', KILLED_CONTEXTS),
             ('ls-tree', '隔離 ls-tree', 'context-0-stage.z', KILLED_QUIET)):
-        for word, change in (('開けない', closed), ('フォルダに変わる', into_directory)):
+        for word, change in (('開けない', closed), ('フォルダに変わる', M.into_directory)):
             cases.append(Case('O 読めない作業ファイル', f'照合の {label} の途中で、index の一覧が{word}', layout_every_git,
                               (None, want), subs=('compare',),
                               midway=Midway(SITE_OF[name], in_work(stage, change), lambda _world: None)))
@@ -2077,7 +2056,7 @@ def group_unreadable_work():
             ('for-each-ref', 'refs.txt', 'retake-failed/no: 4-meta.txt を書けない', 'normal 作業ツリー=no git メタ=yes 変化=[refs refs]'),
             ('ls-files -o', 'untracked.raw.z', 'retake-failed/no: 一覧を並べ替えられない',
              'normal 作業ツリー=yes git メタ=no 変化=[untracked-removed untracked-removed untracked-removed] 退避=[ok ok ok]')):
-        for word, change, want in (('開けない', closed, closed_want), ('フォルダに変わる', into_directory, directory_want)):
+        for word, change, want in (('開けない', closed, closed_want), ('フォルダに変わる', M.into_directory, directory_want)):
             cases.append(Case('O 読めない作業ファイル', f'{name} の出力の {work} が{word}', layout_every_git, (None, want),
                               subs=('compare',), midway=Midway(SITE_OF[name], in_work(work, change), lambda _world: None)))
 
@@ -3178,8 +3157,8 @@ def run_no_mark(_root, outcome):
 
 # 固定ファイルの sha256。ファイルだけを書き換えても通らないようにする。
 FIXED_PINS = {
-    'case_lists.json': '4c9bf19a2ffad82c08ef91ca48d0218f1f01697462850f2206d18b7f2cec3ac7',
-    'verdicts.json': '87e8b96a54cbc5531fdaca84bc92149b22b94cb258a9c40b90ac0c742fdc1279',
+    'case_lists.json': 'c064b85eea67a0d53aae5ffec2390c3dc8bbfb3ecf562a23f0ed93dc56a30ce7',
+    'verdicts.json': 'df2f346ef1f5d4096f1ad9bee903cb6790c6d16c585178c6aa72e97ecc3ff47e',
     'closed_fds.json': '6da6951b2ee64f6d297b2dddfffbabad22f71259f9c60900a33819344f394122',
     'mac_fixed.json': 'c458cf62bb6ce3802b3efaba5d4a4326528ec360a073c89aab7eb947e286aba5',
     'old_git.json': 'e7a68030ccbfa4d941e57db3bf1f0188f6bbee95214dc40a95a4f38758776050',

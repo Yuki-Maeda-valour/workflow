@@ -753,13 +753,13 @@ fn a_killed_foreground_git_is_announced_before_the_error() {
             ran.err
         );
     }
-    // 隔離した git config。`config-check` では、まだ出さない(#580)。
+    // 隔離した git config。`config-check` でも同じ文を出す。
     let isolated = "*' guard.depth '";
-    let (ran, _) = kill(isolated, "compare");
     let command = sites::NOTICE_ISOLATED.command;
-    assert!(ran.err.contains(command), "{}", ran.err);
-    let (ran, _) = kill(isolated, "config-check");
-    assert!(!ran.err.contains(command), "{}", ran.err);
+    for sub in ["compare", "config-check"] {
+        let (ran, _) = kill(isolated, sub);
+        assert!(ran.err.contains(command), "{sub}: {}", ran.err);
+    }
 }
 
 /// 下のリポジトリの作業ファイルが読めなければ、旧版が stderr を捨てない `sha256_file` の文を出す。
@@ -807,7 +807,7 @@ fn unreadable_context_files_are_reported_like_the_old_version() {
 }
 
 /// 照合と取り直しの作業ファイルが途中で読めなくなると、旧版の bash と `cat` の文を出す。行と終了値は、基準の容器の
-/// 旧版で測った。`config-check` では、まだ出さない(#580)。
+/// 旧版で測った。`config-check` も、照合の読み取りでは同じ文を出す。
 #[test]
 fn unreadable_work_files_are_reported_like_the_old_version() {
     let mut held = held_in(signal_world("include と下のリポジトリ"));
@@ -872,9 +872,14 @@ fn unreadable_work_files_are_reported_like_the_old_version() {
     // 未追跡の一覧は、読めた所まで(ここでは無し)で続ける。消えたと報告する(「同じ」にはしない)。
     let (code, err) = run("compare", "*' ls-files -o '*", "untracked.raw.z", folder);
     assert_eq!((code, err), (0, read(2184)));
-    for action in [gone, folder] {
-        assert_eq!(run("config-check", head, sub_index, action).1, "");
-    }
+    assert_eq!(
+        run("config-check", head, sub_index, gone).1,
+        open(1226, sub_index) + &open(1157, sub_index)
+    );
+    assert_eq!(
+        run("config-check", head, sub_index, folder).1,
+        read(1241) + &read(1161)
+    );
 }
 
 /// 使い捨ての index を消せない・未追跡の一覧を書けないときの文(`rm`・bash・`sort`)。行と文は、基準の容器の旧版で

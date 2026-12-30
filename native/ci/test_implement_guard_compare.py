@@ -600,7 +600,7 @@ class FixedTests(unittest.TestCase):
         self.assertEqual([r['signal'] for r in rows], ['TERM', 'INT', 'HUP'] * 233)
         self.assertTrue(all(r['stable'] for r in rows))
         faults = read('expected_old_compare.json')
-        self.assertEqual([len(faults[k]) for k in ('faults', 'held_work', 'roots')], [44, 33, 10])
+        self.assertEqual([len(faults[k]) for k in ('faults', 'held_work', 'roots')], [45, 33, 10])
 
     def test_every_check_reason_is_seen(self):
         """旧版の照合の失敗の REASON 6 つが、固定した結果の一覧に在ること。"""
@@ -837,11 +837,11 @@ class KilledGitTests(unittest.TestCase):
 
     def test_only_the_number_of_the_killed_git_is_hidden(self):
         for pid in (7, 1234, 99999, 1234567):
-            text = C.mask_notice(self.NOTICE % pid, pid)
+            text = C.M.mask_notice(self.NOTICE % pid, pid)
             self.assertIn(b'line 2070: <pid> Killed                  git x', text)
-            self.assertEqual(C.mask_notice(self.NOTICE % (pid + 1), pid), self.NOTICE % (pid + 1))      # ほかの番号は残る
-        self.assertEqual(C.mask_notice(b'a: line 1: 12 Killed x\n', 12), b'a: line 1: 12 Killed x\n')        # 幅が違う
-        self.assertEqual(C.mask_notice(b'x    12 Killed\n', 12), b'x    12 Killed\n')
+            self.assertEqual(C.M.mask_notice(self.NOTICE % (pid + 1), pid), self.NOTICE % (pid + 1))      # ほかの番号は残る
+        self.assertEqual(C.M.mask_notice(b'a: line 1: 12 Killed x\n', 12), b'a: line 1: 12 Killed x\n')        # 幅が違う
+        self.assertEqual(C.M.mask_notice(b'x    12 Killed\n', 12), b'x    12 Killed\n')
 
     def killed(self, stderr, stopped=4321, words=(b'diff',)):
         records = [dict(raw(True), seq=1, argv=[b'git', b'diff'], pid=4321)]

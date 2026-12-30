@@ -6,12 +6,13 @@
   a: ダイジェストの照合を外す / f: チェックの正規化で任意の 1 文字を受ける / m: `..` の正規化を外す /
   e: R4R の段の検査を外す(旧版の変異 e と同じく、親のリンクを辿らない開き方〈O_NOFOLLOW〉と、段ごとの確かめ
      〈check_chains〉の両方を外す)
-S3I-B #475 の take 用の 7 つ(t-<名前>.patch):
+take の比較器で見張る 8 つ(t-<名前>.patch。S3I-B #475 の 7 つと、#580 の t-linked):
   t-unmerged: unmerged の検査を外す / t-limit: 上限の検査を外す / t-mark: 書いた印の確かめを外す /
   t-digest: ダイジェストの対象を減らす(snapshot の 4-meta.txt を数えない) / t-index: 使い捨てのインデックスをやめる /
   t-budget-read: 設定本文の累積の読み取りの上限を外す(旧版の `# MUT:p` と同じ考え。旧 selftest M23 の代わり) /
   t-budget-git: 実効の git の予定の読み取りの予約を外す(旧版の `# MUT:r` と同じ考え。旧 selftest M24 の代わり)
-  take の変異は、表 TAKE_TARGETS の見張り(take の比較器の群・Rust 流しの旧 selftest の ID・Rust の単体テスト)の
+  t-linked: compare の途中で作業用のファイルがリンクに替わっていたら、変化が無かったことにする(#580)
+  この 8 つは、表 TAKE_TARGETS の見張り(take の比較器の群・Rust 流しの旧 selftest の ID・Rust の単体テスト)の
   全部が落ちることを見る。どれかが落ちなければ、その変異は生き残った(不合格)。
 S3I-C #476 の config-check・compare 用の 9 つ(c-<名前>.patch):
   c-hooks-skip: hooks の照合を飛ばす / c-config-skip: 設定の照合を飛ばす / c-order: 使用先の照合を hooks の照合より
@@ -62,6 +63,7 @@ TAKE_TARGETS = {
     't-index': (('記録',), (), ()),
     't-budget-read': (('設定の出典',), ('M23',), ()),
     't-budget-git': (('設定の出典',), ('M24',), ()),
+    't-linked': (('途中',), (), ()),
 }
 # config-check・compare の変異 → (S3I-C の比較器の群の名前の先頭の列, Rust 流しの旧 selftest の ID)
 COMPARE_TARGETS = {
@@ -94,7 +96,7 @@ RETAKE_TARGETS = {
     'r-recheck': ('O 取り直しの失敗',),
     'r-unmerged': ('M ',),
 }
-EXPECTED = 36       # 4 + TAKE_TARGETS + COMPARE_TARGETS + RETAKE_TARGETS
+EXPECTED = 37       # 4 + TAKE_TARGETS + COMPARE_TARGETS + RETAKE_TARGETS
 
 
 def tracked_files():

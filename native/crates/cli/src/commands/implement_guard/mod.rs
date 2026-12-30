@@ -337,7 +337,7 @@ fn entry(argv: &[OsString], setup: impl FnOnce(&mut Shell)) -> u8 {
 fn run(shell: &mut Shell, context: &mut Context, argv: &[OsString]) -> Flow<u8> {
     let (sub, args) = args::parse(shell, argv)?;
     context.args = args;
-    if matches!(sub, Sub::ConfigCheck | Sub::Compare) {
+    if matches!(sub, Sub::Take | Sub::ConfigCheck | Sub::Compare) {
         let _ = os::wait_for_children();
     }
     match sub {
