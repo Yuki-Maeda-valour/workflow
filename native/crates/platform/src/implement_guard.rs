@@ -120,7 +120,19 @@ pub extern "C" fn remember_startup_state() {
     }
 }
 
-/// 記録した `SIGPIPE` の扱い。記録が無ければ `None`(製品の実行ファイルなど)。
+/// 製品の入口が `main` の前に控えた扱いを受け取る(D3)。製品は `implement-guard` の処理の最初に 1 回だけ呼ぶ。
+/// 控えが無ければ(`None`)何も変えない。起動の直後の扱いは既定か無視だけなので、それ以外は既定とする。
+pub fn adopt_inherited_pipe(value: Option<crate::environment_guard::Disposition>) {
+    use crate::environment_guard::Disposition as Recorded;
+    let raw = match value {
+        None => return,
+        Some(Recorded::Ignore) => libc::SIG_IGN,
+        Some(Recorded::Default | Recorded::Handler) => libc::SIG_DFL,
+    };
+    INHERITED_PIPE.store(raw, Ordering::SeqCst);
+}
+
+/// 記録した `SIGPIPE` の扱い。記録が無ければ `None`。
 pub fn inherited_pipe() -> Option<Disposition> {
     match INHERITED_PIPE.load(Ordering::SeqCst) {
         NOT_RECORDED => None,

@@ -464,14 +464,20 @@ pub fn execute(input: Vec<OsString>, signals: Signals) -> CommandOutput {
         },
     }
 }
+/// 検査専用の入口。起動時の引数を、プログラム名を除いて使う。
+#[allow(dead_code)]
 pub fn main_entry() -> ExitCode {
+    main_entry_with(std::env::args_os().skip(1).collect())
+}
+/// `argv` は、旧版の `$1` から後の引数(製品ではコマンド名 `diff-snapshot` も除いた物)。
+pub fn main_entry_with(argv: Vec<OsString>) -> ExitCode {
     // Judge BASH_XTRACEFD before this process opens its own descriptors.
     *TRACE_WARNING.lock().unwrap_or_else(|p| p.into_inner()) = Some(trace_warning_now());
     let signals = match Signals::install() {
         Ok(s) => s,
         Err(_) => return ExitCode::new(20),
     };
-    let output = execute(std::env::args_os().skip(1).collect(), signals.clone());
+    let output = execute(argv, signals.clone());
     if output::stderr(&output.stderr).is_err() {
         ExitCode::new(1)
     } else {
