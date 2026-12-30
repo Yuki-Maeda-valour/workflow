@@ -158,6 +158,26 @@ pub fn profile_capture_clocked(
     }
 }
 
+/// How long one round waits. While a stream is open, its closing ends the wait,
+/// so the full interval is fine. With every stream closed nothing does: the
+/// child is about to exit, so start short and lengthen, instead of sleeping the
+/// full interval once per child.
+struct Pause(Duration);
+impl Pause {
+    const FULL: Duration = Duration::from_millis(25);
+    fn new() -> Self {
+        Self(Duration::from_micros(100))
+    }
+    fn next(&mut self, open: bool) -> Duration {
+        if open {
+            return Self::FULL;
+        }
+        let now = self.0;
+        self.0 = (now * 2).min(Self::FULL);
+        now
+    }
+}
+
 pub fn capture(
     command: &mut Command,
     input: &[u8],
@@ -184,6 +204,7 @@ pub fn capture_observed(
     let mut written = 0;
     let mut status = None;
     let mut streams = [Vec::new(), Vec::new()];
+    let mut pause = Pause::new();
     if input.is_empty() {
         child.close(0);
     }
@@ -192,7 +213,7 @@ pub fn capture_observed(
             recover(child.into_child(), true);
             return Err(io::ErrorKind::TimedOut.into());
         }
-        let ready = match child.poll(Duration::from_millis(25)) {
+        let ready = match child.poll(pause.next(child.open_streams().contains(&true))) {
             Ok(r) => r,
             Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
             Err(e) => {
@@ -532,6 +553,7 @@ fn drain(
     let mut out = Vec::new();
     let mut err = Vec::new();
     let mut status = None;
+    let mut pause = Pause::new();
     loop {
         let mut failure = None;
         if let Some(stream) = stdout.as_mut() {
@@ -580,8 +602,8 @@ fn drain(
                 stderr: err,
             });
         }
-        let timeout =
-            rustix::event::Timespec::try_from(Duration::from_millis(25)).expect("small duration");
+        let open = stdout.is_some() || stderr.is_some();
+        let timeout = rustix::event::Timespec::try_from(pause.next(open)).expect("small duration");
         let mut fds = Vec::new();
         if let Some(s) = &stdout {
             fds.push(rustix::event::PollFd::new(s, rustix::event::PollFlags::IN));
@@ -760,6 +782,19 @@ fn observed_spawn(command: &Command, pid: u32) {
 mod tests {
     use super::*;
     static SERIAL: Mutex<()> = Mutex::new(());
+    #[test]
+    fn the_wait_is_short_only_after_every_stream_has_closed() {
+        let mut pause = Pause::new();
+        assert_eq!(pause.next(true), Pause::FULL);
+        assert_eq!(pause.next(false), Duration::from_micros(100));
+        assert_eq!(pause.next(false), Duration::from_micros(200));
+        assert_eq!(pause.next(true), Pause::FULL);
+        assert_eq!(pause.next(false), Duration::from_micros(400));
+        for _ in 0..10 {
+            pause.next(false);
+        }
+        assert_eq!(pause.next(false), Pause::FULL);
+    }
     #[test]
     fn failed_wait_preserves_the_actual_child_until_retry() {
         let _serial = SERIAL.lock().unwrap();
