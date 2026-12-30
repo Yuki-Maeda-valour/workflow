@@ -4568,7 +4568,10 @@ R4X_FIFO_ROUNDS=60000 cargo test --locked -p dev-workflow-cli --example review_a
 - `Source::Late` の待ちを消した形では、`late_copy_ends_…` の2個と、前からある `a_late_fifo_is_opened_without_waiting_and_read_by_the_child` が落ちた。
 - 回数を増やした回は、全部合格した(2026-12-30・Linux)。時間は、上の例の順に7.4秒・53.4秒・18.5秒・5.8秒だった(テストを組む時間を除く)。
 - 止まる形は macOS だけで起きる。だから、Linux の合格は、本体の5か所の確かめにならない。5か所の待ちを外しても、Linux では合格する。
-- Mac の実機の結果は、結果待ちである。
+- Mac の実機2機種で、直す前と後を流した(run 52767657066・2026-12-30。上の表の16個のテスト。このうち `input_reader_…` の2個は、直した後だけにある)。
+  - 直す前: Intel は14個の全部で止まった。Apple Silicon は7個で止まり、7個は再現しなかった。
+  - Apple Silicon で再現しなかった7個は、`program_head` の2個、`prompt` の「何も書かずに閉じる形」、`copy_by_path`・`count_bytes`・`blank_check`・`probe_reading` の「書いてから閉じる形」である。この機種では、この7個の直しの効き目は未確認である。
+  - 直した後: 2機種とも、16個の全部が止まらなかった(上の例と同じ回数)。番号が1,024以上の2個も合格した。
 - Mac の CI で「プロンプトのFIFOで待つ」の6件(`check_implement_agent.py` と `check_review_agent.py` に3件ずつ)が時間切れになったら、この原因を先に疑う。
 
 #### 時間と上限(R4X-5)
