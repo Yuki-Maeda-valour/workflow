@@ -6565,7 +6565,7 @@ Intel Macで、直す前の`I-recovery-monitor-killed`を各版40回ずつ流し
 | 2 | `precheck.rs` | `Executable::verified`を、`review_guard`の中から呼べるようにした。中身は変えていない |
 | 3 | `inject.rs`とexampleの`Actions` | 一時フォルダの名前を、検査のときだけ固定する関数`temp_name`を足した |
 | 4 | `examples/review_guard_contract.rs` | `check_process`を読み込み、`main`の最初に監督の子への分かれ道を足した。`check_process`の単体テストは、このexampleでも流す |
-| 5 | `harness.py`・`selftest.py` | `Step.after`(起動の後に、両方の版で動かして戻り値も比べる関数)と、`Case.kinds`(時点を決めない`SIGINT`の結果を分ける関数)を足した。自己検査を3件足した(ほかの番号の分も合わせて、自己検査は今59件) |
+| 5 | `harness.py`・`selftest.py` | `Step.after`(起動の後に、両方の版で動かして戻り値も比べる関数)と、`Case.kinds`(時点を決めない`SIGINT`の結果を分ける関数)を足した。自己検査を3件足した(ほかの番号の分も合わせて、R4V-3の時点で59件。今の件数は[testing.md](testing.md#r4v-3の件数)にある) |
 | 6 | `tracebacks.json` | R4V-3の24件を足した |
 | 7 | 文書のR4Vの節のうち、事実でなくなった行 | 境界の印と、全件の件数が変わったため |
 | 8 | exampleと`scripts/test_native_s2e.py` | `main`より前の登録を1つ足した。許す登録は、字面を固定した2つの組だけである |
