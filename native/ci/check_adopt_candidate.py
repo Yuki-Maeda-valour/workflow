@@ -102,7 +102,7 @@ EXTRA_GROUPS = (
     ('E22', '事前検査の 60 秒の期限: 直接の子を kill して wait・時間切れの表示', 'test_e22_precheck_deadline'),
     ('E23', '旧版の補助が無い・壊れている: candidate-keys.py が無い・task-digest.py が無い・candidate-keys.py に構文の誤り(承認済みの差の個別期待。Rust は採用に成功)', 'test_e23_candidate_helpers_missing'),
     ('E24', '起動時に閉じた標準の fd(0〜2): 採用の成功・停止・引数の誤り・help・追跡済みの成功と拒否(追跡済みは root の階層の偶数と奇数の両方)。閉じたままの旧版の個別期待と、`/dev/null` にした旧版の結果を Rust の期待にする(承認済みの差の個別期待。2026-11-12 08:55 の決定)', 'test_e24_closed_std_fds'),
-    ('E25', '読めない親・権限の無い作業場所・消えた作業場所からの起動(#616): 親・root・途中のフォルダ・候補・`.git`の権限、作業場所の権限と消失、`PATH`の先頭の読めないフォルダ。旧版の本体を開けない場所からの相対の起動だけは、認めた差の個別期待', 'test_e25_unreadable_places'),
+    ('E25', '読めない親・権限の無い作業場所・消えた作業場所からの起動(#616): 親・root・途中のフォルダ・候補・`.git`の権限、作業場所の権限と消失、`PATH`の先頭の読めないフォルダ。作業場所の親に通る権限が無い場所からの、本体の相対の起動だけは、認めた差の個別期待', 'test_e25_unreadable_places'),
     ('E13a', '出口(依存部品なしで流せる部分): help と引数の誤りの出力の故障(途中書込みを含む)', 'test_e13a_output_faults'),
 )
 
@@ -3071,10 +3071,6 @@ UNREADABLE_SCENES = (
     ('path-000-first', 'tracked', 'plain', 'abs', ('closed', 0), None),
     ('path-444-first', 'tracked', 'plain', 'abs', ('closed', 0o444), None),
 )
-# 相対の引数で、作業場所の親に読む権限が無い場面。Mac の `getcwd` は親をたどるので、ファイル名の無い errno 13 で止まりうる(実機で未確認)。
-UNREADABLE_GETCWD_MAY_FAIL = ('cwd-root-parent-111-relative', 'cwd-root-111-relative')
-
-
 # 旧版は、Linux では `renameat2`、無い機械(Mac)では `os.link` で改名する。止まる文がこの 2 つで違う。
 UNREADABLE_LINK_MESSAGE = "[Errno 13] Permission denied: '候補_例.md' -> '進行中_例.md'"
 # `git mv` の失敗の文は、git の版で 2 通りある(改名先の名前が出るのは新しい版だけ)。
@@ -3197,8 +3193,6 @@ def _contract_unreadable_places(self):
             sides = {}
             for which, argv in (('old', [str(OLD_PYTHON), '-B', str(LEGACY_SCRIPT)]), ('native', [str(FIXTURE)])):
                 sides[which] = run_unreadable(argv, kind, cwd, style, change, path_first=name.startswith('path-'))
-            if sys.platform == 'darwin' and name in UNREADABLE_GETCWD_MAY_FAIL and sides['old'][2] == stop('[Errno 13] Permission denied'):
-                expected = (2, b'', stop('[Errno 13] Permission denied'))
             judge_sides(f'{label}:{name}', sides['old'][:3], sides['native'][:3], expected)
             for which in ('old', 'native'):
                 check_unreadable_tree(kind, sides[which][3], sides[which][4], message is None)
@@ -3207,11 +3201,28 @@ def _contract_unreadable_places(self):
     _unreadable_program(self, f'{label}:program')
 
 
+def check_old_program_stop(platform, result):
+    """作業場所の親に通る権限が無い場所からの、旧版の本体の相対の起動。どちらの OS でも、採用の処理が始まる前に Python が異常終了する。
+    Linux は本体を開けずに終了 2。Mac は本体を開けるが、最初の `import argparse` で落ちて終了 1。
+    Mac の Traceback は、`import argparse` の行と最後の例外の種類だけを固定する(行番号と標準ライブラリの場所は Python の版で変わる)。"""
+    code, out, err = result
+    if platform != 'darwin':
+        expected = (f"{OLD_PYTHON}: can't open file '<W>/closed/in/legacy-tree/skills/create-task/scripts/adopt-candidate.py': "
+                    '[Errno 13] Permission denied\n').encode()
+        if (code, out, err) != (2, b'', expected):
+            raise AssertionError(f'旧版の止まり方が期待と違う: {result!r}')
+        return
+    lines = err.decode('utf-8', 'replace').splitlines()
+    if (code != 1 or out != b'' or not lines or lines[0] != 'Traceback (most recent call last):'
+            or lines.count('    import argparse') != 1 or lines[-1].split(':')[0] != 'PermissionError'):
+        raise AssertionError(f'旧版の止まり方が期待と違う: {result!r}')
+
+
 def _unreadable_program(self, label):
-    """旧版の本体と Rust の実行物を、親を読めない場所から相対パスで起動する(認めた差の個別期待)。
-    旧版は、Python が本体を開けず、何もせずに終了 2。Rust は起動でき、Git の外では採用が進む。Git の中では、自分を子にできずに止まる。"""
-    if not sys.platform.startswith('linux'):
-        NOT_RUN.append(f'{label}: 親を読めない場所からの相対パスの起動は、Linux の期待だけを作った')
+    """旧版の本体と Rust の実行物を、作業場所の親に通る権限が無い場所から相対パスで起動する(認めた差の個別期待)。
+    旧版は、採用の処理の前に異常終了する(形は OS で違う)。Rust は OS を問わず同じで、Git の外では採用が進み、Git の中では自分を子にできずに止まる。"""
+    if not sys.platform.startswith(('linux', 'darwin')):
+        NOT_RUN.append(f'{label}: 作業場所の親に通る権限が無い場所からの相対パスの起動は、Linux と Mac の期待だけを作った')
         return
 
     def programs(base):
@@ -3219,17 +3230,18 @@ def _unreadable_program(self, label):
         legacy_tree(base / 'closed/in')
         shutil.copy(FIXTURE, base / 'closed/in/adopt')
     old_argv = [str(OLD_PYTHON), '-B', 'legacy-tree/skills/create-task/scripts/adopt-candidate.py']
-    old_error = (f"{OLD_PYTHON}: can't open file '<W>/closed/in/legacy-tree/skills/create-task/scripts/adopt-candidate.py': "
-                 '[Errno 13] Permission denied\n').encode()
     for kind, native_expected in (('none', (0, unreadable_adopted(False), b'')),
                                   ('tracked', (2, b'', stop("[Errno 13] Permission denied: 'diff-snapshot.sh'")))):
         passed = True
-        for which, argv, expected in (('approved_old', old_argv, (2, b'', old_error)), ('approved_native', ['./adopt'], native_expected)):
+        for which, argv, expected in (('approved_old', old_argv, None), ('approved_native', ['./adopt'], native_expected)):
             result = run_unreadable(argv, kind, 'closed/in', 'abs', ('closed', 0), prepare=programs)
 
             def check(result=result, expected=expected, kind=kind):
-                self.assertEqual(result[:3], expected)
-                check_unreadable_tree(kind, result[3], result[4], expected[0] == 0)
+                if expected is None:
+                    check_old_program_stop(sys.platform, result[:3])
+                else:
+                    self.assertEqual(result[:3], expected)
+                check_unreadable_tree(kind, result[3], result[4], expected is not None and expected[0] == 0)
             with self.subTest(case=kind, which=which):
                 try:
                     judge_run(which, f'{label}:{kind}', check)
