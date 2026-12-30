@@ -216,7 +216,7 @@ class CompareTests(unittest.TestCase):
             with self.subTest(plans):
                 used, message, _shown = self.waited_runs(plans)
                 self.assertEqual(used, {"old": 3, "rust": 3})
-                self.assertIn("3 回とも違う", message)
+                self.assertIn("3 回測ってもそろわない", message)
                 self.assertIn("3/3 回目", message)
 
     def test_rust_that_does_not_wait_is_refused_at_once(self):
@@ -236,7 +236,7 @@ class CompareTests(unittest.TestCase):
             with self.subTest(bad):
                 used, message, _shown = self.waited_runs({"old": [0.3] * 3, "rust": [2.5, 0.3, 0.3]}, bad=[bad])
                 self.assertIsInstance(message, str)
-                self.assertNotIn("回とも違う", message)
+                self.assertNotIn("そろわない", message)
                 self.assertIn("wait: 測り直し: ", message)
                 self.assertEqual(max(used.values()), 2)
 
@@ -248,6 +248,11 @@ class CompareTests(unittest.TestCase):
                 self.assertEqual((used, len(notes)), ({"old": 2, "rust": 2}, 1))
                 self.assertRegex(notes[0], r"^wait: 測り直し: 親が終わるのが遅れ.*1\.600 秒。1/3 回目")
                 self.assertIn(notes[0], shown)
+        # 2 つの理由の測り直しは、合わせて 3 回まで。
+        plans = {"old": [0.3] * 4, "rust": [1.6, 2.5, 1.6, 0.3]}
+        used, message, _shown = self.waited_runs(plans, marked=[("rust", 1), ("rust", 3)])
+        self.assertEqual(used, {"old": 3, "rust": 3})
+        self.assertIsInstance(message, str)
         # 待ちが長い実装は、続けて遅れるので不合格。
         used, message, _shown = self.waited_runs({"old": [0.3] * 3, "rust": [1.6] * 3}, marked=[("rust", n) for n in (1, 2, 3)])
         self.assertEqual(used, {"old": 3, "rust": 3})

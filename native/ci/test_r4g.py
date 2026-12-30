@@ -992,6 +992,7 @@ class Comparator(unittest.TestCase):
                         self.assertLess(time.monotonic() - started, limit + 9.5)
                         if argv[0] != 'sh' or marker.exists() and marker.stat().st_size:
                             break
+                        print(f'測り直し: 孫が印を書く前に、上限の {limit} 秒が来た', file=sys.stderr, flush=True)
             # 終わった後も書き続けた孫も止めた。
             pid = int(marker.read_text())
             states, waited = self.m.wait_process_dead(pid, 10)

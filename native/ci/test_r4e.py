@@ -1045,7 +1045,12 @@ class TimedOutRuns(Base):
             raw = self.m.execute(self.spec(script, limit))
             if raw.stdout.split():
                 break
+            self.say_again(limit)
         return raw
+
+    @staticmethod
+    def say_again(limit):
+        print(f'測り直し: 子が番号を書く前に、上限の {limit} 秒が来た', file=sys.stderr, flush=True)
 
     def execute_released(self, script):
         """`@WAIT@` の所で待つ子を、時間切れと決まって 1 回目の様子を取った後に放す。戻り値は RawResult(#623)。"""
@@ -1063,6 +1068,7 @@ class TimedOutRuns(Base):
                     if raw.stdout.split():
                         return raw
                     release.unlink(missing_ok=True)
+                    self.say_again(limit)
             return raw
 
     def snapshot_of(self, raw):

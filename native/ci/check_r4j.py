@@ -1218,6 +1218,9 @@ def run_once(ctx, case):
         return f"{case.record_only}。旧版 終了 {legacy.exit}・Rust 終了 {rust.exit}・出力は{'同じ' if same else '違う'}"
     late = [obs.kind for obs in (legacy, rust) if unreached(case, obs)]
     if late:
+        # 流し直す回も、後始末の誤りは見逃さない(偽物の孫を残す件だけは、残って正しい)。
+        if not case.leftover_ok and (legacy.leftover or rust.leftover):
+            raise Failure(f"{case.id}: 終わった後に子が残った(旧版 {legacy.leftover}・Rust {rust.leftover})")
         raise NotReached(f"上限 {case.limits} 秒が、比べる所({case.reaches})に届く前に切れた({'・'.join(late)})")
     compare_obs(case, legacy, rust)
     if case.id == BASIC_CASE:
