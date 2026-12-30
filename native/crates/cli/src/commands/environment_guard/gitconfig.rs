@@ -723,72 +723,93 @@ mod tests {
             .is_ok_and(|status| !status.success())
     }
 
-    #[test]
-    fn a_slow_child_is_stopped_at_the_deadline_and_killed() {
-        let dir = Dir::new("git-slow");
-        let pidfile = dir.0.join("pid");
-        let script = write_script(
+    /// 番号を書いてから眠る子の script。
+    fn slow_script(dir: &Dir, pidfile: &Path) -> String {
+        write_script(
             &dir.0,
             "slow",
             &format!(
                 "#!/bin/sh\necho $$ > {}\nexec sleep 30\n",
                 pidfile.display()
             ),
-        );
-        let mut budget = EnvBudget::new();
-        let started = Instant::now();
-        let error = git_config_output_within(
-            &argv_of(&script),
-            b"",
-            &sh_env(),
-            &mut budget,
-            Duration::from_millis(400),
         )
-        .unwrap_err();
-        assert_eq!(message(&error), "Git 設定の解析が時間上限を超える");
-        let elapsed = started.elapsed();
-        assert!(elapsed >= Duration::from_millis(400), "{elapsed:?}");
-        assert!(elapsed < Duration::from_secs(10), "{elapsed:?}");
-        let pid: i32 = std::fs::read_to_string(&pidfile)
-            .unwrap()
-            .trim()
-            .parse()
-            .unwrap();
-        // 後始末で kill と回収が済んでいる。
-        assert!(pid_is_gone(pid), "子が残っている: {pid}");
+    }
+
+    /// 時間の条件が外れた回だけ、3 回まで測り直す(#618)。結果の種類と後始末の確かめは `attempt` の中で行い、違えばその場で落ちる。
+    /// 測り直したことは、合格のときも見えるように、標準エラーへ直に書く(`eprintln!` は、合格したテストの分が出ない)。
+    fn measure(name: &str, attempt: impl Fn(usize) -> Result<(), String>) {
+        use std::io::Write as _;
+        for number in 0..3 {
+            match attempt(number) {
+                Ok(()) => return,
+                Err(reason) => {
+                    let line = format!("測り直し: {name}({}/3 回目): {reason}\n", number + 1);
+                    let _ = std::io::stderr().write_all(line.as_bytes());
+                }
+            }
+        }
+        panic!("{name}: 3 回とも時間の条件が外れた");
+    }
+
+    /// 子が書いた番号。上限の中で書けなかった回は `Err`(子が動き始める前に止めた)。
+    fn written_pid(pidfile: &Path) -> Result<i32, String> {
+        match std::fs::read_to_string(pidfile) {
+            Ok(text) if !text.trim().is_empty() => Ok(text.trim().parse().unwrap()),
+            _ => Err("上限の中で、子が番号を書けなかった".to_owned()),
+        }
+    }
+
+    #[test]
+    fn a_slow_child_is_stopped_at_the_deadline_and_killed() {
+        measure("a_slow_child", |number| {
+            let dir = Dir::new(&format!("git-slow-{number}"));
+            let pidfile = dir.0.join("pid");
+            let script = slow_script(&dir, &pidfile);
+            let limit = Duration::from_millis([400, 2000, 8000][number]);
+            let mut budget = EnvBudget::new();
+            let started = Instant::now();
+            let error =
+                git_config_output_within(&argv_of(&script), b"", &sh_env(), &mut budget, limit)
+                    .unwrap_err();
+            assert_eq!(message(&error), "Git 設定の解析が時間上限を超える");
+            let elapsed = started.elapsed();
+            assert!(elapsed >= limit, "{elapsed:?}");
+            assert!(elapsed < limit + Duration::from_millis(9600), "{elapsed:?}");
+            let pid = written_pid(&pidfile)?;
+            // 後始末で kill と回収が済んでいる。
+            assert!(pid_is_gone(pid), "子が残っている: {pid}");
+            Ok(())
+        });
         // 製品の上限は 3 秒。
         assert_eq!(GIT_TIMEOUT, Duration::from_secs(3));
     }
 
     #[test]
     fn the_wait_ticks_the_budget_every_tenth_of_a_second() {
-        let dir = Dir::new("git-tick");
-        let pidfile = dir.0.join("pid");
-        let script = write_script(
-            &dir.0,
-            "slow",
-            &format!(
-                "#!/bin/sh\necho $$ > {}\nexec sleep 30\n",
-                pidfile.display()
-            ),
-        );
-        // 予算の期限(0.2 秒)が、`tick` で先に見つかる(3 秒の解析の期限より前)。
-        let mut budget = EnvBudget::with_deadline(Instant::now() + Duration::from_millis(200));
-        let started = Instant::now();
-        let error = git_config_output(&argv_of(&script), b"", &sh_env(), &mut budget).unwrap_err();
-        assert_eq!(message(&error), super::super::budget::TICK_STOP);
-        let elapsed = started.elapsed();
-        // 0.1 秒ごとの `tick` で見つけるので、期限から 0.1 秒ほどの内に止まる(1 秒ごとなら、これより遅い)。
-        assert!(elapsed >= Duration::from_millis(200), "{elapsed:?}");
-        assert!(elapsed < Duration::from_millis(900), "{elapsed:?}");
-        // `tick(0)` なので、項目の数は増えない。
-        assert_eq!(budget.entries(), 0);
-        let pid: i32 = std::fs::read_to_string(&pidfile)
-            .unwrap()
-            .trim()
-            .parse()
-            .unwrap();
-        assert!(pid_is_gone(pid), "子が残っている: {pid}");
+        measure("the_wait_ticks_the_budget", |number| {
+            let dir = Dir::new(&format!("git-tick-{number}"));
+            let pidfile = dir.0.join("pid");
+            let script = slow_script(&dir, &pidfile);
+            // 予算の期限が、`tick` で先に見つかる(3 秒の解析の期限より前)。測り直しの期限も、秒の区切りの 0.2 秒後に置く
+            // (1 秒ごとの `tick` なら、どの回も次の区切りまで遅れて、下の幅を超える)。
+            let limit = Duration::from_millis([200, 1200, 2200][number]);
+            let started = Instant::now();
+            let mut budget = EnvBudget::with_deadline(started + limit);
+            let error =
+                git_config_output(&argv_of(&script), b"", &sh_env(), &mut budget).unwrap_err();
+            let elapsed = started.elapsed();
+            assert_eq!(message(&error), super::super::budget::TICK_STOP);
+            assert!(elapsed >= limit, "{elapsed:?}");
+            // `tick(0)` なので、項目の数は増えない。
+            assert_eq!(budget.entries(), 0);
+            let pid = written_pid(&pidfile)?;
+            assert!(pid_is_gone(pid), "子が残っている: {pid}");
+            // 0.1 秒ごとの `tick` で見つけるので、期限から 0.1 秒ほどの内に止まる(1 秒ごとなら、これより遅い)。
+            if elapsed >= limit + Duration::from_millis(700) {
+                return Err(format!("期限 {limit:?} に対して {elapsed:?} かかった"));
+            }
+            Ok(())
+        });
     }
 
     #[test]
@@ -1017,29 +1038,35 @@ mod tests {
         }
         let dir = Dir::new("git-sigint");
         let pidfile = dir.0.join("pid");
-        let script = write_script(
-            &dir.0,
-            "slow",
-            &format!(
-                "#!/bin/sh\necho $$ > {}\nexec sleep 30\n",
-                pidfile.display()
-            ),
-        );
+        let script = slow_script(&dir, &pidfile);
         os::signal_set_default(os::SIGINT).unwrap();
         assert!(os::install_sigint_handler().unwrap());
-        // 子が眠り始めた後(0.3 秒後)に、自分へ `SIGINT` を送る別の process。
+        // 子が番号を書いたのを見てから 0.3 秒後に、自分へ `SIGINT` を送る別の process(時間だけで決めると、遅い機械では
+        // 子が番号を書く前に届く。#618)。
         let mut sender = std::process::Command::new("sh")
             .args([
                 "-c",
-                &format!("sleep 0.3; kill -INT {}", std::process::id()),
+                &format!(
+                    "n=0; until [ -s '{}' ] || [ $n -ge 2000 ]; do n=$((n + 1)); sleep 0.01; done; sleep 0.3; kill -INT {}",
+                    pidfile.display(),
+                    std::process::id()
+                ),
             ])
             .spawn()
             .unwrap();
         let mut budget = EnvBudget::new();
         let started = Instant::now();
-        let error = git_config_output(&argv_of(&script), b"", &sh_env(), &mut budget).unwrap_err();
+        // 番号を書くのが遅れても、解析の 3 秒の上限より先に SIGINT が届くように、上限を延ばす(子の眠りの 30 秒より短い)。
+        let error = git_config_output_within(
+            &argv_of(&script),
+            b"",
+            &sh_env(),
+            &mut budget,
+            Duration::from_secs(28),
+        )
+        .unwrap_err();
         assert_eq!(error.type_name, "KeyboardInterrupt");
-        assert!(started.elapsed() < Duration::from_secs(10));
+        assert!(started.elapsed() < Duration::from_secs(28));
         assert!(sender.wait().unwrap().success());
         assert!(!os::sigint_pending());
         let pid: i32 = std::fs::read_to_string(&pidfile)

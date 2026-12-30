@@ -1490,7 +1490,7 @@ def send(count):\n    signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGINT})\
 outcome = 'done'\n\
 if mode in ('sigint', 'sigint2', 'sigint-none'):\n    threading.Thread(target=send, args=(2 if mode == 'sigint2' else 1,), daemon=True).start()\n\
 started = time.monotonic()\n\
-try:\n    subprocess.run(['sh', '-c', script], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=None if mode == 'sigint-none' else 0.5 if mode == 'timeout' else 30)\n\
+try:\n    subprocess.run(['sh', '-c', script], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=None if mode == 'sigint-none' else float(mode[8:]) if mode.startswith('timeout-') else 30)\n\
 except subprocess.TimeoutExpired:\n    outcome = 'timeout'\n\
 except KeyboardInterrupt:\n    outcome = 'interrupted'\n\
 ended = time.monotonic()\n\
@@ -1691,55 +1691,85 @@ open(report, 'w').write(json.dumps([outcome, ended - (first[0] if first else sta
                 "exec >/dev/null 2>&1; echo $$ > \"$MARK.tmp\"; mv \"$MARK.tmp\" \"$MARK\"; exec sleep 30",
             ),
         ];
+        // 子が番号を書く前に上限が切れた回だけ、比較元と Rust の両方を、延ばした上限で流し直す(3 回まで。#618)。
         for (shape, script) in shapes {
-            let tree = Tree::new(&format!("timeout-{shape}"));
-            let (oracle, oracle_elapsed, _) = run_oracle(
-                "timeout",
-                script,
-                &tree.0.join("oracle.mark"),
-                &tree.0.join("oracle.json"),
-            );
-            let mark = tree.0.join("ours.mark");
-            let args = vec![
-                b"sh".to_vec(),
-                b"-c".to_vec(),
-                script
-                    .replace("$MARK", &mark.display().to_string())
-                    .into_bytes(),
-            ];
-            let mut env = PythonEnviron::default();
-            env.insert(b"PATH", b"/usr/bin:/bin");
-            let started = Instant::now();
-            let result = run(
-                &ChildCommand {
-                    args: &args,
-                    env: &env,
-                    executable: None,
-                    input: None,
-                },
-                Some(Duration::from_millis(500)),
-                &mut never,
-            );
-            let elapsed = started.elapsed().as_secs_f64();
-            let stage = match result {
-                Err(RunError::Timeout { stage, .. }) => stage,
-                other => panic!("{shape}: {other:?}"),
-            };
-            assert_eq!(oracle, "timeout", "{shape}");
-            // 出力を閉じた子は、読み終えた後の待ちで時間切れになる。
-            assert_eq!(
-                matches!(stage, TimeoutStage::Waiting { .. }),
-                shape == "closed",
-                "{shape}"
-            );
-            let (child, grandchild) = read_pids(&mark);
-            let (state, alive) = residue(child, grandchild);
-            // 子は SIGKILL を受けて回収済み(か、先に終わって回収済み)。孫は残る。
-            assert_eq!(state, "reaped", "{shape}");
-            assert_eq!(alive, grandchild.is_some(), "{shape}");
-            assert!((0.45..10.0).contains(&elapsed), "{elapsed}");
-            assert!((0.45..10.0).contains(&oracle_elapsed), "{oracle_elapsed}");
+            let mut reasons = Vec::new();
+            for limit in [0.5, 2.5, 10.0] {
+                match timeout_attempt(shape, script, limit) {
+                    Ok(()) => break,
+                    Err(reason) => {
+                        remeasured(&reason);
+                        reasons.push(reason);
+                    }
+                }
+            }
+            assert!(reasons.len() < 3, "{reasons:?}");
         }
+    }
+
+    /// 流し直したことを、合格のときも見えるように、標準エラーへ直に書く(`eprintln!` は、合格したテストの分が出ない)。
+    fn remeasured(reason: &str) {
+        use std::io::Write as _;
+        let _ = std::io::stderr().write_all(format!("流し直す: {reason}\n").as_bytes());
+    }
+
+    /// 時間切れの 1 回の照合。結果の種類・時間・子の状態の違いは、その場で落ちる。子が番号を書けなかった回だけ Err(理由)。
+    fn timeout_attempt(shape: &str, script: &str, limit: f64) -> Result<(), String> {
+        let tree = Tree::new(&format!("timeout-{shape}-{limit}"));
+        let oracle_mark = tree.0.join("oracle.mark");
+        let (oracle, oracle_elapsed, _) = run_oracle(
+            &format!("timeout-{limit}"),
+            script,
+            &oracle_mark,
+            &tree.0.join("oracle.json"),
+        );
+        let mark = tree.0.join("ours.mark");
+        let args = vec![
+            b"sh".to_vec(),
+            b"-c".to_vec(),
+            script
+                .replace("$MARK", &mark.display().to_string())
+                .into_bytes(),
+        ];
+        let mut env = PythonEnviron::default();
+        env.insert(b"PATH", b"/usr/bin:/bin");
+        let started = Instant::now();
+        let result = run(
+            &ChildCommand {
+                args: &args,
+                env: &env,
+                executable: None,
+                input: None,
+            },
+            Some(Duration::from_secs_f64(limit)),
+            &mut never,
+        );
+        let elapsed = started.elapsed().as_secs_f64();
+        let stage = match result {
+            Err(RunError::Timeout { stage, .. }) => stage,
+            other => panic!("{shape}: {other:?}"),
+        };
+        assert_eq!(oracle, "timeout", "{shape}");
+        let waiting = matches!(stage, TimeoutStage::Waiting { .. });
+        assert!(!waiting || shape == "closed", "{shape}");
+        let window = limit - 0.05..limit + 9.5;
+        assert!(window.contains(&elapsed), "{elapsed}");
+        assert!(window.contains(&oracle_elapsed), "{oracle_elapsed}");
+        if !mark.exists() || !oracle_mark.exists() {
+            return Err(format!(
+                "{shape}: 上限 {limit} 秒の中で、子が番号を書けなかった(比較元 {}・Rust {})",
+                oracle_mark.exists(),
+                mark.exists()
+            ));
+        }
+        // 出力を閉じた子は、読み終えた後の待ちで時間切れになる(番号を書くのは、出力を閉じた後)。
+        assert_eq!(waiting, shape == "closed", "{shape}");
+        let (child, grandchild) = read_pids(&mark);
+        let (state, alive) = residue(child, grandchild);
+        // 子は SIGKILL を受けて回収済み(か、先に終わって回収済み)。孫は残る。
+        assert_eq!(state, "reaped", "{shape}");
+        assert_eq!(alive, grandchild.is_some(), "{shape}");
+        Ok(())
     }
 
     /// 1 回の照合(比較元と Rust)。時間の区分が負荷で崩れたときだけ Err(理由) を返す(結果の種類と子の状態は必ず比べる)。
@@ -1830,7 +1860,7 @@ open(report, 'w').write(json.dumps([outcome, ended - (first[0] if first else sta
                 match interrupt_attempt(mode, attempt) {
                     Ok(()) => break,
                     Err(reason) => {
-                        eprintln!("流し直す: {reason}");
+                        remeasured(&reason);
                         reasons.push(reason);
                     }
                 }
