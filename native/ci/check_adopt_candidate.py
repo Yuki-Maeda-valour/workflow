@@ -1711,8 +1711,9 @@ trap-fast|trap-slow) ;;
 case "$R4C_SHIM_MODE" in
 log) { pwd -P; env | sort; echo "ARGV:$*"; echo "STDIN:$(cat)"; } > "$R4C_SHIM_DIR/shim.log"; exec "$R4C_REAL_GIT" "$@";;
 # INT を受けたら、短い片付け(印のファイル)を書いて終わる。端末の Ctrl-C は子にも届くので、親が待てば片付けは終わる。
+# 片付けは 0.05 秒かかる(すぐ終わると、待たない親でも印が残ることがあり、違いが見えない)。
 # `wait` で待つので、INT の処理は、待ちの刻み(sleep)を待たずにすぐ走る(機械の負荷で揺れにくくする)。
-trap-fast) trap 'kill $!; echo cleaned > "$R4C_SHIM_DIR/cleaned"; exit 0' INT; sleep 120 & echo $$ > "$R4C_SHIM_DIR/shim.pid"; wait;;
+trap-fast) trap 'sleep 0.05; kill $!; echo cleaned > "$R4C_SHIM_DIR/cleaned"; exit 0' INT; sleep 120 & echo $$ > "$R4C_SHIM_DIR/shim.pid"; wait;;
 # 片付けが 0.25 秒を超える。親が待ち切れずに kill すれば、印は書かれない。
 trap-slow) trap 'sleep 10; echo cleaned > "$R4C_SHIM_DIR/cleaned"; exit 0' INT; sleep 120 & echo $$ > "$R4C_SHIM_DIR/shim.pid"; wait;;
 # 少し待って本物へ渡す。SIGINT を無視して起動されたとき、親も子も止まらずに終わることを見る。
@@ -1746,6 +1747,25 @@ def _is_zombie(pid):
     except OSError:
         return False
     return text.rsplit(')', 1)[-1].split()[:1] in (['Z'], ['X'])
+
+
+SIGNAL_ATTEMPTS = 3
+
+
+def cleaned_in_time(which, run, fail):
+    """子の短い片付けを、親が待つこと(`run()` は、信号を送って確かめた 1 回の記録を返す)。
+
+    片付けの印が無くても、親が製品の 0.25 秒を待った後に終わったのなら、子の側が機械の一時的な遅れで間に合わなかった回なので、
+    3 回まで流し直す(#618)。待たずに終わった回は、流し直さずに `fail` へ渡す。"""
+    for number in range(1, SIGNAL_ATTEMPTS + 1):
+        record = run()
+        if record['cleaned']:
+            return
+        if record['after_signal'] < 0.24:
+            fail(f"{which}: 子の片付けを待たずに終わった(信号から {record['after_signal']:.3f} 秒)")
+        print(f"流し直し: r4c の trap-fast・{which}: 信号から {record['after_signal']:.3f} 秒待っても、子の片付けが終わらなかった"
+              f"({number}/{SIGNAL_ATTEMPTS} 回目)", file=sys.stderr, flush=True)
+    fail(f'{which}: {SIGNAL_ATTEMPTS} 回とも、子の片付けが終わる前に止めた')
 
 
 def _run_with_shim(which, mode, sigint, ignore_sigint, extra_env, stdin_data, timeout):
@@ -1786,6 +1806,7 @@ def _run_with_shim(which, mode, sigint, ignore_sigint, extra_env, stdin_data, ti
                     detail = process.communicate()[1].decode('utf-8', 'replace') if process.poll() is not None else '時間切れ'
                     raise AssertionError('git の代役が起動しない: ' + detail.strip())
                 time.sleep(0.02)
+            signaled = time.monotonic()
             if sigint == 'group':
                 signal_group(process.pid, signal.SIGINT)
             else:
@@ -1797,6 +1818,7 @@ def _run_with_shim(which, mode, sigint, ignore_sigint, extra_env, stdin_data, ti
             process.communicate()
             raise AssertionError('git の代役の実行が時間切れになった')
         elapsed = time.monotonic() - started
+        after_signal = time.monotonic() - signaled if sigint else None
         alive = None
         if pid_file.exists() and pid_file.read_text().strip():
             shim_pid = int(pid_file.read_text())
@@ -1819,7 +1841,7 @@ def _run_with_shim(which, mode, sigint, ignore_sigint, extra_env, stdin_data, ti
             # 各実行の独立した一時フォルダ(root と、包みを置く base)だけを固定の語へ対応づける(旧版と Rust の記録を比べるため)。
             return data.replace(os.fsencode(root), b'<ROOT>').replace(os.fsencode(base), b'<BASE>')
         return {'code': process.returncode, 'stdout': normalized(out).decode(), 'stderr': normalized(err).decode(),
-                'elapsed': elapsed, 'child_alive': alive, 'cleaned': (shims / 'cleaned').exists(),
+                'elapsed': elapsed, 'after_signal': after_signal, 'child_alive': alive, 'cleaned': (shims / 'cleaned').exists(),
                 'log': log.replace(root_text, '<ROOT>').replace(str(base), '<BASE>') if log else None,
                 'tree_before': before, 'tree_after': _snapshot(root, os.lstat(source).st_ino if source.exists() else None)}
 
@@ -1895,14 +1917,20 @@ def _contract_sigint_with_a_running_child(self):
             judge_run(which, 'sigint:process', process_only)
     for mode, cleaned in (('trap-fast', True), ('trap-slow', False)):
         for which in ('old', 'native'):
-            def group():
+            def once():
                 record = run_with_shim(which, mode, sigint='group')
                 self.assertEqual(record['code'], -signal.SIGINT, which)
                 self.assertEqual(record['stdout'], '', which)
                 self.assertEqual(_last_line(record['stderr']), 'KeyboardInterrupt', which)
-                self.assertEqual(record['cleaned'], cleaned, which + ': 子の片付けが終わるまで待つかどうかが旧版と違う')
                 self.assertFalse(record['child_alive'], which + ': 子が残った')
                 self.assertEqual(record['tree_after'], record['tree_before'], which)
+                return record
+
+            def group():
+                if cleaned:
+                    cleaned_in_time(which, once, self.fail)
+                else:
+                    self.assertFalse(once()['cleaned'], which + ': 子の片付けが終わるまで待った')
             with self.subTest(f'グループ全体への SIGINT・{mode}・{which}'):
                 judge_run(which, f'sigint:group:{mode}', group)
     results = {}
