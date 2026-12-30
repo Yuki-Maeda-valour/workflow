@@ -113,6 +113,7 @@
  "I-sigint-pr-evidence-print-after-1": "main",
  "I-sigint-pr-evidence-print-before-1": "main",
  "I-sigint-pr-evidence-print-before-6": "main",
+ "I-sigint-precheck-wait": "precheck",
  "I-sigint-seal-current-before-2": "main",
  "I-sigint-seal-main-return-before-1": "main",
  "I-sigint-seal-print-before-1": "main",

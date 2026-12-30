@@ -16,6 +16,7 @@ import shutil
 import signal
 import subprocess
 import sys
+import time
 
 import harness
 import r4v3_mask
@@ -23,15 +24,17 @@ import receipts
 import repos
 from harness import IS_LINUX, LEGACY, PY, Case, Mismatch, Step, act, apply, changed, point, tree
 from r4v1_cases import JSON_TEXTS, changing_setup, forge_manifest, nest, refused, rule
-from r4v2_cases import FLOW, HOLD, INDEX, WHOLE, Flow, answer, both, drop, evidence_args, expect, expected_args, move, offset_for, put, record_commit, stage, touch, zone, zone_file
+from r4v2_cases import FLOW, HOLD, INDEX, WHOLE, Flow, answer, both, drop, evidence_args, expect, expected_args, move, odd_zone, offset_for, put, record_commit, stage, touch, zone, zone_file
 from repos import CHANGES, secret_values
 
-EXPECTED_COUNTS = {'linux': {'B': 50, 'C': 106, 'D': 56, 'E': 142, 'F': 104, 'G': 90, 'H': 24, 'I': 122, 'J': 3},
-                   'mac': {'B': 28, 'C': 106, 'D': 56, 'E': 142, 'F': 103, 'G': 89, 'H': 24, 'I': 109, 'J': 3}}
+EXPECTED_COUNTS = {'linux': {'B': 50, 'C': 107, 'D': 56, 'E': 142, 'F': 104, 'G': 90, 'H': 24, 'I': 124, 'J': 3},
+                   'mac': {'B': 28, 'C': 107, 'D': 56, 'E': 142, 'F': 103, 'G': 89, 'H': 24, 'I': 111, 'J': 3}}
 # Mac の CI の 2 つのジョブの分け方(r4v1_cases.py の PARTS と同じ形)。
 PARTS = {'B': 'both', 'C': 'thin', 'D': 'universal', 'E': 'thin', 'F': 'universal', 'G': 'universal', 'H': 'universal', 'I': 'universal', 'J': 'both'}
 PART_OVERRIDES = {}
-EXPECTED_PART_COUNTS = {'linux': {'thin': 301, 'universal': 449}, 'mac': {'thin': 279, 'universal': 412}}
+EXPECTED_PART_COUNTS = {'linux': {'thin': 302, 'universal': 451}, 'mac': {'thin': 280, 'universal': 414}}
+# Mac だけの期待を持つ件。認めた差(旧版より少なく伏せる)の印 `Step.encoding_line` も、この件だけが持つ。
+MAC_ONLY = {'C-child-state'}
 FOLDER = Path(__file__).resolve().parent
 CHECK_PROCESS = LEGACY.with_name('check-process.py')
 MONITOR = '--review-guard-check-process'
@@ -500,6 +503,12 @@ def one_line_each(number):
     return inspect
 
 
+def masked_encoding(w, result):
+    lines = [line for line in result.tree[b'checks.json.0.stdout'][2].split(b'\n') if harness.ENCODING_NAME in line]
+    if lines != [harness.ENCODING_MASKED]:
+        raise Mismatch(f'渡した変数の値が伏せられていない: {lines!r:.400}')
+
+
 def group_c():
     c = lambda name, *steps, setup=GOOD, **kw: add('C-' + name, 'C', *steps, setup=setup, **kw)
     c('success-random-names', run_checks(names=None))
@@ -512,7 +521,10 @@ def group_c():
     c('timeout-default', run_checks(timeout=None))
     c('not-started', run_checks(), setup=plan(['/nowhere/none'], OK, ['no-such-command-here'], ['./source.txt'], ['.']))
     c('no-output-failed', run_checks(), setup=plan(sh('exit 1')))
-    c('child-state', run_checks(env={'GIT_SAMPLE': 'removed from the commands', 'R4V_SAMPLE': '日本 値'}), setup=plan(STATE))
+    # Mac では、部品が旧 Python 自身の環境に `__CF_USER_TEXT_ENCODING` を足す。旧版はその値を伏せ、Rust は伏せない(認めた差)。
+    c('child-state', run_checks(env={'GIT_SAMPLE': 'removed from the commands', 'R4V_SAMPLE': '日本 値'}), setup=plan(STATE), mac={'step': {'encoding_line': 'checks.json.0.stdout'}})
+    # 起動した人の環境に初めからあれば、両版とも伏せる。
+    c('child-state-given-encoding', run_checks(env={harness.ENCODING_NAME.decode(): f'0x{os.getuid():X}:0x0:0x0'}, inspect=masked_encoding), setup=plan(STATE))
     c('writes-in-the-copy', run_checks(), setup=plan(sh('echo new > new.txt; rm source.txt; echo x > .git/x; git rm -q --cached source.txt; git -c user.name=a -c user.email=b commit -qm second'), SHOW))
     c('name-lines', run_checks(inspect=one_line_each(2)), setup=plan({'name': '名前\n2 行目\u2028\r"\\', 'argv': FAIL}))
     c('out-name-lines', run_checks(out='checks 出力\n2.json', receipt=ELSEWHERE, inspect=one_line_each(2)), setup=plan(FAIL))
@@ -1064,6 +1076,9 @@ def group_h():
 
 MAIN = {'launch': {}, 'env': {'R4V_PROBE_MAIN': '{pid}'}}  # 品質コマンドへ、本体の番号を渡す(記録用の包みが比べない名前)
 TO_MAIN = 'kill -{} "$R4V_PROBE_MAIN"; sleep 6'
+# TERM を無視するシェルは、子を待ったまま KILL される。Mac では、子が先に止まると、シェルが「Killed: 9」の行を書くことがある
+# (旧版だけで 40 回中 3 回)。その行を捨てるため、待ちの前に置く。それより前のエラー出力は、今までどおり比べる。
+QUIET = 'echo waiting >&2; exec 2>/dev/null'
 SIGNALS = {'int': 2, 'term': 15, 'hup': 1}
 
 
@@ -1087,9 +1102,53 @@ def written(*labels):
     return look
 
 
+def waited(w):
+    """`run_checks` の `look`。監督を KILL するコマンドが、番号と、待つ前の 1 行を書く所まで進んだこと(両方の回で確かめる)。"""
+    path = Path(temporary(w, 'checks', '0', 'stderr'))
+    said = path.read_bytes() if path.is_file() else None
+    if said != b'waiting\n':
+        raise Mismatch(f'待つ前の 1 行が無い: {said!r}')
+    return written('main')(w)
+
+
+def stopped_after_a_while(w):
+    """`run_checks` の `look`。事前検査の子が、SIGINT の後の 0.25 秒の待ちの間(0.05 秒後)までは動き、待ちの後まではいないこと。
+
+    本体は約 0.25 秒で終わる。止められずに残った子は、`soon` の 3 秒後に `late` を書くので、その 1 秒後まで待ってから見る。"""
+    folder = w.slot.aux / 'stub'
+    soon = folder / 'soon'
+    if soon.exists():
+        time.sleep(max(0.0, min(4.0, soon.stat().st_mtime + 4 - time.time())))
+    found = sorted(name for name in os.listdir(folder) if name != 'bash')
+    if found != ['soon']:
+        raise Mismatch(f'SIGINT の後の待ちが違う: {found}')
+    return found
+
+
+def folders_left(w):
+    """`run_checks` の `look`。一時フォルダの置き場の直下に残った、本物のフォルダの名前(ファイルとリンクは入れない)。"""
+    return sorted(item.name for item in os.scandir(w.slot.aux / 'tmp') if item.is_dir(follow_symlinks=False))
+
+
+def all_passed(number):
+    """受領書に `number` 個の結果があり、どれも終了 0 で、時間切れが無いこと。監督の子が動かなければ、結果は残らない。"""
+    def inspect(w, result):
+        found = [(item['exit_code'], item.get('error')) for item in json.loads(result.tree[b'checks.json'][2])['results']]
+        if result.code != 0 or found != [(0, None)] * number:
+            raise Mismatch(f'品質コマンドが全部は成功していない: 終了 {result.code}・{found}')
+    return inspect
+
+
 def started(w, number):
     """`number` 個のプロセスが番号を書くまで待つ。"""
     return f'while [ "$(cat {shlex.quote(str(pids(w)))} 2>/dev/null | wc -l)" -lt {number} ]; do sleep 0.01; done'
+
+
+def until_stopped(name, then):
+    """本体へ信号を送り、監督が自分を止めに来る(`TERM` が届く)まで待つ。届いたら `then` をする。
+
+    Linux の監督は直接の子にだけ `TERM` を送るので、シェル自身が受ける。待つのは 500 回(約 5 秒)までで、届かなければ印を残さずに終了 9 で終わる。"""
+    return f'trap {shlex.quote(then)} TERM; got=; n=0; {QUIET}; kill -{name} "$R4V_PROBE_MAIN"; while [ -z "$got" ]; do n=$((n + 1)); [ "$n" -le 500 ] || exit 9; sleep 0.01; done; '
 
 
 def leaving(label, body=':', tail='exit 0'):
@@ -1137,12 +1196,12 @@ def group_i():
     for name in SIGNALS:
         i(f'signal-{name}', run_checks(**MAIN, left=BOTH), setup=plan(sh('echo out; ' + TO_MAIN.format(name.upper())), later_mark))
         i(f'signal-{name}-after-failure', run_checks(**MAIN, left=BOTH), setup=plan(FAIL, sh(TO_MAIN.format(name.upper())), later_mark))
-        i(f'signal-{name}-ignored-by-the-command', run_checks(**MAIN, left=BOTH), setup=plan(lambda w, name=name: sh(f'trap "" INT TERM HUP; {write_number(w, "main")}; sh -c {shlex.quote(recorded(w, "child", ":"))} & {started(w, 2)}; {TO_MAIN.format(name.upper())}')))
-    # 2 つ目は、1 つ目を受けた監督が子を止め始めた後に届く。
-    i('signal-twice', run_checks(**MAIN, left=BOTH), setup=plan(sh('sleep 6 & trap "" TERM; kill -HUP "$R4V_PROBE_MAIN"; wait; ' + TO_MAIN.format('INT'))))
+        i(f'signal-{name}-ignored-by-the-command', run_checks(**MAIN, left=BOTH), setup=plan(lambda w, name=name: sh(f'trap "" INT TERM HUP; {write_number(w, "main")}; sh -c {shlex.quote(recorded(w, "child", QUIET))} & {started(w, 2)}; {QUIET}; {TO_MAIN.format(name.upper())}')))
+    # 2 つ目は、1 つ目を受けた監督が子を止め始めた後に届く。送れたら `second` の番号を書く。
+    i('signal-twice', run_checks(**MAIN, left=BOTH, look=written('second')), setup=plan(lambda w: sh(until_stopped('HUP', 'got=1') + f'kill -INT "$R4V_PROBE_MAIN" && {write_number(w, "second")}; sleep 6')))
     i('signal-int-when-ignored', run_checks(launch={'sigint': 'ignore'}, env=MAIN['env'], left=BOTH), setup=plan(sh(TO_MAIN.format('INT'))))
-    # 監督が信号を記録して子を止め始めた後に、コマンド自身は 0 で終わる。
-    i('signal-and-success', run_checks(**MAIN, left=BOTH), setup=plan(sh('sleep 6 & trap "" TERM; kill -TERM "$R4V_PROBE_MAIN"; wait; exit 0'), later_mark))
+    # 監督が信号を記録して子を止め始めた後に、コマンド自身は 0 で終わる。そこまで進んだら `success` の番号を書く。
+    i('signal-and-success', run_checks(**MAIN, left=BOTH, look=written('success')), setup=plan(lambda w: sh(until_stopped('TERM', f'trap "" TERM; {write_number(w, "success")}; exit 0')), later_mark))
     # `git` の途中の SIGINT(記録用の包みが送り、本物の `git` を動かさずに終わる)。
     for name in ('commit', 'init'):
         i(f'signal-int-in-git-{name}', run_checks(rules=[rule('git', 1, SPECIAL[name], 'sigint', '0')], left=BOTH), setup=plan(later_mark))
@@ -1161,24 +1220,35 @@ def group_i():
     i('after-last-check-and-changed', run_checks(left=BOTH, intact=False, at=inject(('run_checks:signals', 'before', 1, SIGTERM), ('check_current', 'before', 2, late_change))))
     i('signal-with-a-broken-command', run_checks(left=BOTH, at=inject(('run_checks:git', 'before', 3, SIGTERM), ('run_checks:signals', 'before', 1, lambda w: [act('write', w.stage / 'mark', data='x')]))), setup=plan({'name': 'x', 'argv': []}))
     i('signal-with-a-changed-copy', run_checks(left=BOTH, intact=False, at=inject(('run_checks:mkdtemp', 'after', 2, lambda w: [act('write', source(w), data='BASE\n')]), ('run_checks:copy', 'before', 1, SIGTERM))))
-    CASES.append(Case('I-race-sigint-run-checks', 'I', [run_checks(raw=True)], template='mini-sealed', setup=GOOD, races=RACE_COUNT, kinds=race_kind))
+    CASES.append(Case('I-race-sigint-run-checks', 'I', [run_checks(raw=True, look=folders_left)], template='mini-sealed', setup=GOOD, races=RACE_COUNT, kinds=race_kind))
+    # 子が動いている間の SIGINT。両版とも、子の終わりを 0.25 秒まで待ってから止める。待ちが無くなると、`soon` が残らない。止めなくなると、`late` が残る。
+    # 遅い機械で、起動だけで待ちを使い切らないように、信号の後は何も起動しない。
+    waiting = ('import os, signal, sys, time; mark = lambda name: open(os.path.join(os.path.dirname(sys.argv[1]), name), "w").close(); '
+               'os.kill(os.getppid(), signal.SIGINT); time.sleep(0.05); mark("soon"); time.sleep(3); mark("late")')
+    i('sigint-precheck-wait', run_checks(check='signal', traceback='precheck', calls=False, receipt=False, look=stopped_after_a_while, inspect=not_success(),
+                                         stub=f'exec {shlex.quote(PY)} -I -c {shlex.quote(waiting)} "$0"\n'))
     # 残ろうとする子。
     survives = () if IS_LINUX else ('escaped',)
     i('child-left', run_checks(), setup=plan(leaving('child'), later_ok))
     i('child-left-after-failure', run_checks(), setup=plan(leaving('child', tail='exit 3')))
-    i('child-ignores-term', run_checks(), setup=plan(leaving('child', 'trap "" TERM INT HUP')))
+    i('child-ignores-term', run_checks(), setup=plan(leaving('child', 'trap "" TERM INT HUP; ' + QUIET)))
     i('child-closes-output', run_checks(), setup=plan(leaving('child', 'exec >&- 2>&-', tail='echo out; exit 3')))
     i('child-keeps-writing', run_checks(), setup=plan(leaving('child', 'echo begun', tail='echo done; exit 3')))
     i('child-escapes', run_checks(alive=survives), setup=plan(escaping, later_ok))
     i('child-escapes-twice', run_checks(alive=survives), setup=plan(lambda w: escaping(w, True)))
     # 番号は `trap` の後に書く。混んだ機械で、無視する前に時間切れになった回を合格にしない。
-    i('timeout-ignores-term', run_checks(timeout='2', look=written('main')), setup=plan(lambda w: sh(recorded(w, 'main', 'trap "" TERM'))))
+    i('timeout-ignores-term', run_checks(timeout='2', look=written('main')), setup=plan(lambda w: sh(recorded(w, 'main', 'trap "" TERM; ' + QUIET))))
     i('timeout-with-child', run_checks(timeout='2'), setup=plan(leaving('child', tail='echo out; sleep 6')))
     i('timeout-exits-on-term', run_checks(timeout='2'), setup=plan(sh('trap "echo bye; exit 0" TERM; echo out; sleep 6 & wait')))
+    # 旧版が進む、ふつうでない略称の時刻帯(R4V-2 の `I-odd-zone-*` と同じ準備)。本体と監督の子の両方が、止まらずに進む。
+    i('odd-zone-monitor', run_checks(raw=True, env=lambda w: {'TZ': str(w.root / 'zone')}, look=written('main'), receipt=True, inspect=all_passed(2)),
+      setup=both(odd_zone, plan(OK, lambda w: sh(write_number(w, 'main')))))
     i('command-closes-its-output', run_checks(), setup=plan(sh('exec >&- 2>&-; exit 3')))
     # 回収の失敗: 終了 2・受領書なし・2 つのフォルダが残る・場所が文に出る・2 つ目のコマンドを流さない。
-    killed = lambda w: sh(recorded(w, 'main', ':', 'kill -KILL $PPID'))
-    i('recovery-monitor-killed', run_checks(left=BOTH, alive=('main',) if IS_LINUX else ()), setup=plan(killed, later_mark))
+    # Mac の監督が最後に KILL を送るとき、相手が全部終わっていれば「Operation not permitted」、残っていれば「anchor が終了通知の前に失われた」になる。
+    # 1 つ目は TERM を無視して必ず残り、2 つ目は必ず先に終わる。どちらの文も、毎回同じになる。
+    killed = lambda w: sh(recorded(w, 'main', 'trap "" TERM; ' + QUIET, 'kill -KILL $PPID'))
+    i('recovery-monitor-killed', run_checks(left=BOTH, alive=('main',) if IS_LINUX else (), look=waited), setup=plan(killed, later_mark))
     i('recovery-monitor-killed-after-failure', run_checks(left=BOTH), setup=plan(FAIL, sh('kill -KILL $PPID'), later_mark))
     shape = '{"clean": true, "returncode": 0, "timed_out": false, "signal": 0, "nonce": "%s"}'
     records = {
@@ -1228,8 +1298,11 @@ def later_ok(w):
 
 RACE_COUNT = 40
 STOPPED, KILLED, PASSED, WROTE = '次の確かめで止まり、2 つのフォルダが残った', '監督が信号の準備の前に終わり、2 つのフォルダが残った', '最後の確かめの後に届き、フォルダが残って受領書を書いた', '受領書を書いた後に、信号で終わった'
+# 両版とも、事前検査の途中の SIGINT では、子(`diff-snapshot`)を 0.25 秒待ってから KILL する。遅い機械では、子は自分の一時フォルダを消せない。
+PRECHECK_LEFT = '信号で終わり、事前検査の一時フォルダが残った'
 PLACES = '; 検証用コピーを保持: [^\n;]*/review-guard-clean-[a-z0-9_]{8}; 診断: [^\n;]*/review-guard-checks-[a-z0-9_]{8}\n'
-STOPPED_TEXT, KILLED_TEXT = (re.compile(('ERROR: ' + text + PLACES).encode()) for text in ('終了通知 2 を受けた', '監督が正常に終了しなかった'))
+STOPPED_TEXT, KILLED_TEXT, KILLED_ON_MAC = (re.compile(('ERROR: ' + text + PLACES).encode()) for text in (
+    '終了通知 2 を受けた', '監督が正常に終了しなかった', r'品質プロセスの回収を確認できない: \[Errno 1\] Operation not permitted'))
 
 
 def race_kind(side, result, before, normal):
@@ -1239,6 +1312,13 @@ def race_kind(side, result, before, normal):
     whole = receipt is not None and receipt == normal.tree[b'checks.json']
     names = [name for name in changed(before, result.tree) if name != 'checks.json']
     refuse = Mismatch(f'SIGINT の結果が、認めた種類のどれでもない: 終了 {result.code}・{result.out!r:.200}・{result.err!r:.600}・残り {left}・受領書 {receipt!r:.100}・ほか {names}')
+    folders = result.after['left']
+    if len(folders) == 1 and re.fullmatch(r'tmp\.[A-Za-z0-9]{10}', folders[0]):
+        lines = result.err.rstrip(b'\n').split(b'\n')
+        spoken = lines[-1] == b'KeyboardInterrupt' and harness.HEADER in lines and (side == 'old' or result.err == harness.HEADER + b'\nKeyboardInterrupt\n')
+        if result.code == -signal.SIGINT and spoken and not result.out and receipt is None and not names and not result.after['alive'] and result.after['more'] == folders:
+            return PRECHECK_LEFT
+        raise refuse
     if names or result.after['alive'] or receipt is not None and not whole and receipt[2] != b'' or set(left) - set(BOTH):
         raise refuse
     if result.code == 0 and whole and result.out == normal.out:
@@ -1257,7 +1337,8 @@ def race_kind(side, result, before, normal):
         if left == ['checks', 'clean'] and STOPPED_TEXT.fullmatch(result.err):
             return STOPPED
         # 本体は、受けた信号を監督へ渡す。監督が受ける準備をする前なら、監督はその信号で終わり、回収を確かめられない扱いで止まる。
-        if left == ['checks', 'clean'] and KILLED_TEXT.fullmatch(result.err):
+        # Mac では、終わった監督だけの群への `KILL` が EPERM になり、その文で止まる(Linux では認めない)。
+        if left == ['checks', 'clean'] and (KILLED_TEXT.fullmatch(result.err) or not IS_LINUX and KILLED_ON_MAC.fullmatch(result.err)):
             return KILLED
         raise refuse
     if result.code == -signal.SIGINT and normal.out.startswith(result.out):

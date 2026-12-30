@@ -1,2771 +1,50 @@
 {
   "name": "Native",
+  "run-name": "R4V-3 の Mac の先の確かめ ${{ inputs.target }}",
   "on": {
-    "pull_request": {},
-    "push": {
-      "branches": [
-        "main"
-      ]
-    },
-    "workflow_dispatch": {}
+    "workflow_dispatch": {
+      "inputs": {
+        "target": {
+          "required": true,
+          "type": "choice",
+          "options": [
+            "intel-thin-1",
+            "intel-thin-2",
+            "intel-universal-1",
+            "intel-universal-2",
+            "intel-universal-3",
+            "intel-diag",
+            "arm-all",
+            "arm-c",
+            "arm-self",
+            "arm-one",
+            "intel-one",
+            "arm-diag"
+          ]
+        }
+      }
+    }
   },
   "concurrency": {
-    "group": "${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}",
-    "cancel-in-progress": "${{ github.event_name == 'pull_request' }}"
+    "group": "r4v-3-mac-probe-${{ inputs.target }}",
+    "cancel-in-progress": false
   },
   "permissions": {
     "contents": "read"
   },
   "jobs": {
-    "policy": {
-      "runs-on": "ubuntu-24.04",
-      "timeout-minutes": 10,
-      "steps": [
-        {
-          "name": "ソース SHA を取得",
-          "uses": "actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
-          "with": {
-            "repository": "${{ github.event.pull_request.head.repo.full_name || github.repository }}",
-            "ref": "${{ github.event.pull_request.head.sha || github.sha }}",
-            "persist-credentials": false
-          }
-        },
-        {
-          "name": "ワークフローを検査",
-          "run": "python3 -B native/ci/check_workflow.py"
-        },
-        {
-          "name": "CI のスクリプトをテスト",
-          "run": "python3 -B native/ci/build.py test"
-        }
-      ]
-    },
-    "build": {
-      "needs": "policy",
-      "strategy": {
-        "fail-fast": false,
-        "matrix": {
-          "include": [
-            {
-              "platform": "linux-x86_64",
-              "runner": "ubuntu-24.04"
-            },
-            {
-              "platform": "linux-arm64",
-              "runner": "ubuntu-24.04-arm"
-            },
-            {
-              "platform": "macos-x86_64",
-              "runner": "macos-15-intel"
-            },
-            {
-              "platform": "macos-arm64",
-              "runner": "macos-15"
-            }
-          ]
-        }
-      },
-      "runs-on": "${{ matrix.runner }}",
-      "timeout-minutes": 120,
-      "steps": [
-        {
-          "name": "ソース SHA を取得",
-          "uses": "actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
-          "with": {
-            "repository": "${{ github.event.pull_request.head.repo.full_name || github.repository }}",
-            "ref": "${{ github.event.pull_request.head.sha || github.sha }}",
-            "persist-credentials": false
-          }
-        },
-        {
-          "name": "ワークフローを検査",
-          "run": "python3 -B native/ci/check_workflow.py"
-        },
-        {
-          "name": "比較用の Python 3.10.11 を用意",
-          "uses": "actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0",
-          "with": {
-            "python-version": "3.10.11"
-          }
-        },
-        {
-          "name": "Rust と比較用の依存を用意",
-          "run": "python3 -B native/ci/build.py prepare --platform '${{ matrix.platform }}'"
-        },
-        {
-          "name": "検査と 2 回のビルド",
-          "run": "python3 -B native/ci/build.py build --platform '${{ matrix.platform }}'"
-        },
-        {
-          "name": "tar を保存",
-          "uses": "actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02",
-          "with": {
-            "name": "native-build-${{ matrix.platform }}",
-            "path": "${{ runner.temp }}/native-ci/${{ matrix.platform }}.tar",
-            "if-no-files-found": "error",
-            "retention-days": 7
-          }
-        }
-      ]
-    },
-    "combine": {
-      "needs": "build",
-      "runs-on": "macos-15",
-      "timeout-minutes": 15,
-      "steps": [
-        {
-          "name": "ソース SHA を取得",
-          "uses": "actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
-          "with": {
-            "repository": "${{ github.event.pull_request.head.repo.full_name || github.repository }}",
-            "ref": "${{ github.event.pull_request.head.sha || github.sha }}",
-            "persist-credentials": false
-          }
-        },
-        {
-          "name": "ワークフローを検査",
-          "run": "python3 -B native/ci/check_workflow.py"
-        },
-        {
-          "name": "比較用の Python 3.10.11 を用意",
-          "uses": "actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0",
-          "with": {
-            "python-version": "3.10.11"
-          }
-        },
-        {
-          "name": "Rust と比較用の依存を用意",
-          "run": "python3 -B native/ci/build.py prepare --platform macos-arm64"
-        },
-        {
-          "name": "tar を取得",
-          "uses": "actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093",
-          "with": {
-            "pattern": "native-build-macos-*",
-            "path": "${{ runner.temp }}/native-ci/downloads",
-            "merge-multiple": true
-          }
-        },
-        {
-          "name": "2 回分の Mac を結合・署名・比較",
-          "run": "python3 -B native/ci/build.py combine"
-        },
-        {
-          "name": "tar を保存",
-          "uses": "actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02",
-          "with": {
-            "name": "native-universal",
-            "path": "${{ runner.temp }}/native-ci/macos-universal.tar",
-            "if-no-files-found": "error",
-            "retention-days": 7
-          }
-        }
-      ]
-    },
-    "verify-universal": {
-      "needs": "combine",
-      "strategy": {
-        "fail-fast": false,
-        "matrix": {
-          "include": [
-            {
-              "platform": "macos-x86_64",
-              "runner": "macos-15-intel"
-            },
-            {
-              "platform": "macos-arm64",
-              "runner": "macos-15"
-            }
-          ]
-        }
-      },
-      "runs-on": "${{ matrix.runner }}",
-      "timeout-minutes": 60,
-      "steps": [
-        {
-          "name": "ソース SHA を取得",
-          "uses": "actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
-          "with": {
-            "repository": "${{ github.event.pull_request.head.repo.full_name || github.repository }}",
-            "ref": "${{ github.event.pull_request.head.sha || github.sha }}",
-            "persist-credentials": false
-          }
-        },
-        {
-          "name": "ワークフローを検査",
-          "run": "python3 -B native/ci/check_workflow.py"
-        },
-        {
-          "name": "比較用の Python 3.10.11 を用意",
-          "uses": "actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0",
-          "with": {
-            "python-version": "3.10.11"
-          }
-        },
-        {
-          "name": "Rust と比較用の依存を用意",
-          "run": "python3 -B native/ci/build.py prepare --platform '${{ matrix.platform }}'"
-        },
-        {
-          "name": "tar を取得",
-          "uses": "actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093",
-          "with": {
-            "name": "native-universal",
-            "path": "${{ runner.temp }}/native-ci/downloads",
-            "merge-multiple": true
-          }
-        },
-        {
-          "name": "署名後の同じファイルを起動",
-          "run": "python3 -B native/ci/build.py verify-universal"
-        }
-      ]
-    },
-    "distribution": {
-      "needs": [
-        "build",
-        "combine",
-        "verify-universal",
-        "r4e",
-        "r4e-universal",
-        "implement-guard",
-        "implement-guard-universal",
-        "r4g",
-        "r4g-universal",
-        "implement-agent",
-        "implement-agent-universal",
-        "implement-guard-take",
-        "implement-guard-take-universal",
-        "implement-guard-compare",
-        "implement-guard-compare-universal"
-      ],
-      "runs-on": "ubuntu-24.04",
-      "timeout-minutes": 15,
-      "steps": [
-        {
-          "name": "ソース SHA を取得",
-          "uses": "actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
-          "with": {
-            "repository": "${{ github.event.pull_request.head.repo.full_name || github.repository }}",
-            "ref": "${{ github.event.pull_request.head.sha || github.sha }}",
-            "persist-credentials": false
-          }
-        },
-        {
-          "name": "ワークフローを検査",
-          "run": "python3 -B native/ci/check_workflow.py"
-        },
-        {
-          "name": "比較用の Python 3.10.11 を用意",
-          "uses": "actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0",
-          "with": {
-            "python-version": "3.10.11"
-          }
-        },
-        {
-          "name": "Rust と比較用の依存を用意",
-          "run": "python3 -B native/ci/build.py prepare --platform linux-x86_64"
-        },
-        {
-          "name": "tar を取得",
-          "uses": "actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093",
-          "with": {
-            "pattern": "native-build-linux-*",
-            "path": "${{ runner.temp }}/native-ci/downloads",
-            "merge-multiple": true
-          }
-        },
-        {
-          "name": "tar を取得",
-          "uses": "actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093",
-          "with": {
-            "name": "native-universal",
-            "path": "${{ runner.temp }}/native-ci/downloads",
-            "merge-multiple": true
-          }
-        },
-        {
-          "name": "5 ファイルを検査して tar にする",
-          "run": "python3 -B native/ci/build.py package"
-        },
-        {
-          "name": "tar を保存",
-          "uses": "actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02",
-          "with": {
-            "name": "native-dist",
-            "path": "${{ runner.temp }}/native-ci/native-dist.tar",
-            "if-no-files-found": "error",
-            "retention-days": 7
-          }
-        }
-      ]
-    },
-    "r4d1": {
-      "needs": "build",
-      "strategy": {
-        "fail-fast": false,
-        "matrix": {
-          "include": [
-            {
-              "platform": "linux-x86_64",
-              "runner": "ubuntu-24.04"
-            },
-            {
-              "platform": "linux-arm64",
-              "runner": "ubuntu-24.04-arm"
-            },
-            {
-              "platform": "macos-x86_64",
-              "runner": "macos-15-intel"
-            },
-            {
-              "platform": "macos-arm64",
-              "runner": "macos-15"
-            }
-          ]
-        }
-      },
-      "runs-on": "${{ matrix.runner }}",
-      "timeout-minutes": 30,
-      "steps": [
-        {
-          "name": "ソース SHA を取得",
-          "uses": "actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
-          "with": {
-            "repository": "${{ github.event.pull_request.head.repo.full_name || github.repository }}",
-            "ref": "${{ github.event.pull_request.head.sha || github.sha }}",
-            "persist-credentials": false
-          }
-        },
-        {
-          "name": "ワークフローを検査",
-          "run": "python3 -B native/ci/check_workflow.py"
-        },
-        {
-          "name": "比較用の Python 3.10.11 を用意",
-          "uses": "actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0",
-          "with": {
-            "python-version": "3.10.11"
-          }
-        },
-        {
-          "name": "Rust と比較用の依存を用意",
-          "run": "python3 -B native/ci/build.py prepare --platform '${{ matrix.platform }}'"
-        },
-        {
-          "name": "R4D-1 の旧版との比較",
-          "run": "python3 -B native/ci/build.py r4d1 --platform '${{ matrix.platform }}'"
-        }
-      ]
-    },
-    "r4d3": {
-      "needs": "build",
-      "strategy": {
-        "fail-fast": false,
-        "matrix": {
-          "include": [
-            {
-              "platform": "linux-x86_64",
-              "runner": "ubuntu-24.04"
-            },
-            {
-              "platform": "linux-arm64",
-              "runner": "ubuntu-24.04-arm"
-            },
-            {
-              "platform": "macos-x86_64",
-              "runner": "macos-15-intel"
-            },
-            {
-              "platform": "macos-arm64",
-              "runner": "macos-15"
-            }
-          ]
-        }
-      },
-      "runs-on": "${{ matrix.runner }}",
-      "timeout-minutes": 30,
-      "steps": [
-        {
-          "name": "ソース SHA を取得",
-          "uses": "actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
-          "with": {
-            "repository": "${{ github.event.pull_request.head.repo.full_name || github.repository }}",
-            "ref": "${{ github.event.pull_request.head.sha || github.sha }}",
-            "persist-credentials": false
-          }
-        },
-        {
-          "name": "ワークフローを検査",
-          "run": "python3 -B native/ci/check_workflow.py"
-        },
-        {
-          "name": "比較用の Python 3.10.11 を用意",
-          "uses": "actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0",
-          "with": {
-            "python-version": "3.10.11"
-          }
-        },
-        {
-          "name": "Rust と比較用の依存を用意",
-          "run": "python3 -B native/ci/build.py prepare --platform '${{ matrix.platform }}'"
-        },
-        {
-          "name": "R4D-3 の旧版との比較",
-          "run": "python3 -B native/ci/build.py r4d3 --platform '${{ matrix.platform }}'"
-        }
-      ]
-    },
-    "r4u": {
-      "needs": "build",
-      "strategy": {
-        "fail-fast": false,
-        "matrix": {
-          "include": [
-            {
-              "platform": "linux-x86_64",
-              "runner": "ubuntu-24.04"
-            },
-            {
-              "platform": "linux-arm64",
-              "runner": "ubuntu-24.04-arm"
-            },
-            {
-              "platform": "macos-x86_64",
-              "runner": "macos-15-intel"
-            },
-            {
-              "platform": "macos-arm64",
-              "runner": "macos-15"
-            }
-          ]
-        }
-      },
-      "runs-on": "${{ matrix.runner }}",
-      "timeout-minutes": 30,
-      "steps": [
-        {
-          "name": "ソース SHA を取得",
-          "uses": "actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
-          "with": {
-            "repository": "${{ github.event.pull_request.head.repo.full_name || github.repository }}",
-            "ref": "${{ github.event.pull_request.head.sha || github.sha }}",
-            "persist-credentials": false
-          }
-        },
-        {
-          "name": "ワークフローを検査",
-          "run": "python3 -B native/ci/check_workflow.py"
-        },
-        {
-          "name": "比較用の Python 3.10.11 を用意",
-          "uses": "actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0",
-          "with": {
-            "python-version": "3.10.11"
-          }
-        },
-        {
-          "name": "Rust と比較用の依存を用意",
-          "run": "python3 -B native/ci/build.py prepare --platform '${{ matrix.platform }}'"
-        },
-        {
-          "name": "R4U の比較(旧版・固定期待・Rust)",
-          "run": "python3 -B native/ci/build.py r4u --platform '${{ matrix.platform }}'"
-        }
-      ]
-    },
-    "r4e": {
-      "needs": "build",
-      "strategy": {
-        "fail-fast": false,
-        "matrix": {
-          "include": [
-            {
-              "platform": "linux-x86_64",
-              "runner": "ubuntu-24.04"
-            },
-            {
-              "platform": "linux-arm64",
-              "runner": "ubuntu-24.04-arm"
-            },
-            {
-              "platform": "macos-x86_64",
-              "runner": "macos-15-intel"
-            },
-            {
-              "platform": "macos-arm64",
-              "runner": "macos-15"
-            }
-          ]
-        }
-      },
-      "runs-on": "${{ matrix.runner }}",
-      "timeout-minutes": 30,
-      "steps": [
-        {
-          "name": "ソース SHA を取得",
-          "uses": "actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
-          "with": {
-            "repository": "${{ github.event.pull_request.head.repo.full_name || github.repository }}",
-            "ref": "${{ github.event.pull_request.head.sha || github.sha }}",
-            "persist-credentials": false
-          }
-        },
-        {
-          "name": "ワークフローを検査",
-          "run": "python3 -B native/ci/check_workflow.py"
-        },
-        {
-          "name": "比較用の Python 3.10.11 を用意",
-          "uses": "actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0",
-          "with": {
-            "python-version": "3.10.11"
-          }
-        },
-        {
-          "name": "Rust と比較用の依存を用意",
-          "run": "python3 -B native/ci/build.py prepare --platform '${{ matrix.platform }}'"
-        },
-        {
-          "name": "tar を取得",
-          "uses": "actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093",
-          "with": {
-            "name": "native-build-${{ matrix.platform }}",
-            "path": "${{ runner.temp }}/native-ci/downloads",
-            "merge-multiple": true
-          }
-        },
-        {
-          "name": "2 回のビルドの一致を確かめ、1 回目の r4e_contract で R4E の比較",
-          "run": "python3 -B native/ci/build.py r4e --platform '${{ matrix.platform }}'"
-        }
-      ]
-    },
-    "r4e-universal": {
-      "needs": "combine",
-      "strategy": {
-        "fail-fast": false,
-        "matrix": {
-          "include": [
-            {
-              "platform": "macos-x86_64",
-              "runner": "macos-15-intel"
-            },
-            {
-              "platform": "macos-arm64",
-              "runner": "macos-15"
-            }
-          ]
-        }
-      },
-      "runs-on": "${{ matrix.runner }}",
-      "timeout-minutes": 30,
-      "steps": [
-        {
-          "name": "ソース SHA を取得",
-          "uses": "actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
-          "with": {
-            "repository": "${{ github.event.pull_request.head.repo.full_name || github.repository }}",
-            "ref": "${{ github.event.pull_request.head.sha || github.sha }}",
-            "persist-credentials": false
-          }
-        },
-        {
-          "name": "ワークフローを検査",
-          "run": "python3 -B native/ci/check_workflow.py"
-        },
-        {
-          "name": "比較用の Python 3.10.11 を用意",
-          "uses": "actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0",
-          "with": {
-            "python-version": "3.10.11"
-          }
-        },
-        {
-          "name": "Rust と比較用の依存を用意",
-          "run": "python3 -B native/ci/build.py prepare --platform '${{ matrix.platform }}'"
-        },
-        {
-          "name": "tar を取得",
-          "uses": "actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093",
-          "with": {
-            "name": "native-universal",
-            "path": "${{ runner.temp }}/native-ci/downloads",
-            "merge-multiple": true
-          }
-        },
-        {
-          "name": "署名後の r4e_contract で R4E の比較",
-          "run": "python3 -B native/ci/build.py r4e-universal --platform '${{ matrix.platform }}'"
-        }
-      ]
-    },
-    "implement-guard": {
-      "needs": "build",
-      "strategy": {
-        "fail-fast": false,
-        "matrix": {
-          "include": [
-            {
-              "platform": "linux-x86_64",
-              "runner": "ubuntu-24.04"
-            },
-            {
-              "platform": "linux-arm64",
-              "runner": "ubuntu-24.04-arm"
-            },
-            {
-              "platform": "macos-x86_64",
-              "runner": "macos-15-intel"
-            },
-            {
-              "platform": "macos-arm64",
-              "runner": "macos-15"
-            }
-          ]
-        }
-      },
-      "runs-on": "${{ matrix.runner }}",
-      "timeout-minutes": 45,
-      "steps": [
-        {
-          "name": "ソース SHA を取得",
-          "uses": "actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
-          "with": {
-            "repository": "${{ github.event.pull_request.head.repo.full_name || github.repository }}",
-            "ref": "${{ github.event.pull_request.head.sha || github.sha }}",
-            "persist-credentials": false
-          }
-        },
-        {
-          "name": "ワークフローを検査",
-          "run": "python3 -B native/ci/check_workflow.py"
-        },
-        {
-          "name": "比較用の Python 3.10.11 を用意",
-          "uses": "actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0",
-          "with": {
-            "python-version": "3.10.11"
-          }
-        },
-        {
-          "name": "Rust と比較用の依存を用意",
-          "run": "python3 -B native/ci/build.py prepare --platform '${{ matrix.platform }}'"
-        },
-        {
-          "name": "tar を取得",
-          "uses": "actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093",
-          "with": {
-            "name": "native-build-${{ matrix.platform }}",
-            "path": "${{ runner.temp }}/native-ci/downloads",
-            "merge-multiple": true
-          }
-        },
-        {
-          "name": "1 本目の implement_guard_contract で S3I-A の比較",
-          "run": "python3 -B native/ci/build.py implement-guard --platform '${{ matrix.platform }}'"
-        }
-      ]
-    },
-    "implement-guard-universal": {
-      "needs": "combine",
-      "strategy": {
-        "fail-fast": false,
-        "matrix": {
-          "include": [
-            {
-              "platform": "macos-x86_64",
-              "runner": "macos-15-intel"
-            },
-            {
-              "platform": "macos-arm64",
-              "runner": "macos-15"
-            }
-          ]
-        }
-      },
-      "runs-on": "${{ matrix.runner }}",
-      "timeout-minutes": 20,
-      "steps": [
-        {
-          "name": "ソース SHA を取得",
-          "uses": "actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
-          "with": {
-            "repository": "${{ github.event.pull_request.head.repo.full_name || github.repository }}",
-            "ref": "${{ github.event.pull_request.head.sha || github.sha }}",
-            "persist-credentials": false
-          }
-        },
-        {
-          "name": "ワークフローを検査",
-          "run": "python3 -B native/ci/check_workflow.py"
-        },
-        {
-          "name": "比較用の Python 3.10.11 を用意",
-          "uses": "actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0",
-          "with": {
-            "python-version": "3.10.11"
-          }
-        },
-        {
-          "name": "Rust と比較用の依存を用意",
-          "run": "python3 -B native/ci/build.py prepare --platform '${{ matrix.platform }}'"
-        },
-        {
-          "name": "tar を取得",
-          "uses": "actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093",
-          "with": {
-            "name": "native-universal",
-            "path": "${{ runner.temp }}/native-ci/downloads",
-            "merge-multiple": true
-          }
-        },
-        {
-          "name": "署名後の implement_guard_contract で S3I-A の比較",
-          "run": "python3 -B native/ci/build.py implement-guard-universal --platform '${{ matrix.platform }}'"
-        }
-      ]
-    },
-    "r4g": {
-      "needs": "build",
-      "strategy": {
-        "fail-fast": false,
-        "matrix": {
-          "include": [
-            {
-              "platform": "linux-x86_64",
-              "runner": "ubuntu-24.04"
-            },
-            {
-              "platform": "linux-arm64",
-              "runner": "ubuntu-24.04-arm"
-            },
-            {
-              "platform": "macos-x86_64",
-              "runner": "macos-15-intel"
-            },
-            {
-              "platform": "macos-arm64",
-              "runner": "macos-15"
-            }
-          ]
-        }
-      },
-      "runs-on": "${{ matrix.runner }}",
-      "timeout-minutes": 60,
-      "steps": [
-        {
-          "name": "ソース SHA を取得",
-          "uses": "actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
-          "with": {
-            "repository": "${{ github.event.pull_request.head.repo.full_name || github.repository }}",
-            "ref": "${{ github.event.pull_request.head.sha || github.sha }}",
-            "persist-credentials": false
-          }
-        },
-        {
-          "name": "ワークフローを検査",
-          "run": "python3 -B native/ci/check_workflow.py"
-        },
-        {
-          "name": "比較用の Python 3.10.11 を用意",
-          "uses": "actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0",
-          "with": {
-            "python-version": "3.10.11"
-          }
-        },
-        {
-          "name": "Rust と比較用の依存を用意",
-          "run": "python3 -B native/ci/build.py prepare --platform '${{ matrix.platform }}'"
-        },
-        {
-          "name": "tar を取得",
-          "uses": "actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093",
-          "with": {
-            "name": "native-build-${{ matrix.platform }}",
-            "path": "${{ runner.temp }}/native-ci/downloads",
-            "merge-multiple": true
-          }
-        },
-        {
-          "name": "2 回のビルドの一致を確かめ、1 回目の r4g_contract で R4G の比較",
-          "run": "python3 -B native/ci/build.py r4g --platform '${{ matrix.platform }}'"
-        }
-      ]
-    },
-    "r4g-universal": {
-      "needs": "combine",
-      "strategy": {
-        "fail-fast": false,
-        "matrix": {
-          "include": [
-            {
-              "platform": "macos-x86_64",
-              "runner": "macos-15-intel"
-            },
-            {
-              "platform": "macos-arm64",
-              "runner": "macos-15"
-            }
-          ]
-        }
-      },
-      "runs-on": "${{ matrix.runner }}",
-      "timeout-minutes": 30,
-      "steps": [
-        {
-          "name": "ソース SHA を取得",
-          "uses": "actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
-          "with": {
-            "repository": "${{ github.event.pull_request.head.repo.full_name || github.repository }}",
-            "ref": "${{ github.event.pull_request.head.sha || github.sha }}",
-            "persist-credentials": false
-          }
-        },
-        {
-          "name": "ワークフローを検査",
-          "run": "python3 -B native/ci/check_workflow.py"
-        },
-        {
-          "name": "比較用の Python 3.10.11 を用意",
-          "uses": "actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0",
-          "with": {
-            "python-version": "3.10.11"
-          }
-        },
-        {
-          "name": "Rust と比較用の依存を用意",
-          "run": "python3 -B native/ci/build.py prepare --platform '${{ matrix.platform }}'"
-        },
-        {
-          "name": "tar を取得",
-          "uses": "actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093",
-          "with": {
-            "name": "native-universal",
-            "path": "${{ runner.temp }}/native-ci/downloads",
-            "merge-multiple": true
-          }
-        },
-        {
-          "name": "署名後の r4g_contract で R4G の比較",
-          "run": "python3 -B native/ci/build.py r4g-universal --platform '${{ matrix.platform }}'"
-        }
-      ]
-    },
-    "s3d": {
-      "needs": [
-        "build",
-        "mac-tools"
-      ],
-      "strategy": {
-        "fail-fast": false,
-        "matrix": {
-          "include": [
-            {
-              "platform": "linux-x86_64",
-              "runner": "ubuntu-24.04"
-            },
-            {
-              "platform": "linux-arm64",
-              "runner": "ubuntu-24.04-arm"
-            },
-            {
-              "platform": "macos-x86_64",
-              "runner": "macos-15-intel"
-            },
-            {
-              "platform": "macos-arm64",
-              "runner": "macos-15"
-            }
-          ]
-        }
-      },
-      "runs-on": "${{ matrix.runner }}",
-      "timeout-minutes": 270,
-      "steps": [
-        {
-          "name": "ソース SHA を取得",
-          "uses": "actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
-          "with": {
-            "repository": "${{ github.event.pull_request.head.repo.full_name || github.repository }}",
-            "ref": "${{ github.event.pull_request.head.sha || github.sha }}",
-            "persist-credentials": false
-          }
-        },
-        {
-          "name": "ワークフローを検査",
-          "run": "python3 -B native/ci/check_workflow.py"
-        },
-        {
-          "name": "比較用の Python 3.10.11 を用意",
-          "uses": "actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0",
-          "with": {
-            "python-version": "3.10.11"
-          }
-        },
-        {
-          "name": "Rust と比較用の依存を用意",
-          "run": "python3 -B native/ci/build.py prepare --platform '${{ matrix.platform }}'"
-        },
-        {
-          "name": "tar を取得",
-          "uses": "actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093",
-          "with": {
-            "name": "native-build-${{ matrix.platform }}",
-            "path": "${{ runner.temp }}/native-ci/downloads",
-            "merge-multiple": true
-          }
-        },
-        {
-          "name": "Intel Mac の道具を取得",
-          "uses": "actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093",
-          "with": {
-            "pattern": "mac-tools-${{ matrix.platform }}",
-            "path": "${{ runner.temp }}/native-ci/mac-tools",
-            "merge-multiple": true
-          }
-        },
-        {
-          "name": "2 回のビルドの一致を確かめ、1 回目の diff_snapshot_contract で S3D の全体の比較",
-          "run": "python3 -B native/ci/build.py s3d --platform '${{ matrix.platform }}'"
-        }
-      ]
-    },
-    "s3d-universal": {
-      "needs": [
-        "combine",
-        "mac-tools"
-      ],
-      "strategy": {
-        "fail-fast": false,
-        "matrix": {
-          "include": [
-            {
-              "platform": "macos-x86_64",
-              "runner": "macos-15-intel"
-            },
-            {
-              "platform": "macos-arm64",
-              "runner": "macos-15"
-            }
-          ]
-        }
-      },
-      "runs-on": "${{ matrix.runner }}",
-      "timeout-minutes": 150,
-      "steps": [
-        {
-          "name": "ソース SHA を取得",
-          "uses": "actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
-          "with": {
-            "repository": "${{ github.event.pull_request.head.repo.full_name || github.repository }}",
-            "ref": "${{ github.event.pull_request.head.sha || github.sha }}",
-            "persist-credentials": false
-          }
-        },
-        {
-          "name": "ワークフローを検査",
-          "run": "python3 -B native/ci/check_workflow.py"
-        },
-        {
-          "name": "比較用の Python 3.10.11 を用意",
-          "uses": "actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0",
-          "with": {
-            "python-version": "3.10.11"
-          }
-        },
-        {
-          "name": "Rust と比較用の依存を用意",
-          "run": "python3 -B native/ci/build.py prepare --platform '${{ matrix.platform }}'"
-        },
-        {
-          "name": "tar を取得",
-          "uses": "actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093",
-          "with": {
-            "name": "native-universal",
-            "path": "${{ runner.temp }}/native-ci/downloads",
-            "merge-multiple": true
-          }
-        },
-        {
-          "name": "Intel Mac の道具を取得",
-          "uses": "actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093",
-          "with": {
-            "pattern": "mac-tools-${{ matrix.platform }}",
-            "path": "${{ runner.temp }}/native-ci/mac-tools",
-            "merge-multiple": true
-          }
-        },
-        {
-          "name": "署名後の diff_snapshot_contract で S3D の全体の比較",
-          "run": "python3 -B native/ci/build.py s3d-universal --platform '${{ matrix.platform }}'"
-        }
-      ]
-    },
-    "r4a-rest": {
-      "needs": "build",
-      "strategy": {
-        "fail-fast": false,
-        "matrix": {
-          "include": [
-            {
-              "platform": "linux-x86_64",
-              "runner": "ubuntu-24.04"
-            },
-            {
-              "platform": "linux-arm64",
-              "runner": "ubuntu-24.04-arm"
-            },
-            {
-              "platform": "macos-x86_64",
-              "runner": "macos-15-intel"
-            },
-            {
-              "platform": "macos-arm64",
-              "runner": "macos-15"
-            }
-          ]
-        }
-      },
-      "runs-on": "${{ matrix.runner }}",
-      "timeout-minutes": 60,
-      "steps": [
-        {
-          "name": "ソース SHA を取得",
-          "uses": "actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
-          "with": {
-            "repository": "${{ github.event.pull_request.head.repo.full_name || github.repository }}",
-            "ref": "${{ github.event.pull_request.head.sha || github.sha }}",
-            "persist-credentials": false
-          }
-        },
-        {
-          "name": "ワークフローを検査",
-          "run": "python3 -B native/ci/check_workflow.py"
-        },
-        {
-          "name": "比較用の Python 3.10.11 を用意",
-          "uses": "actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0",
-          "with": {
-            "python-version": "3.10.11"
-          }
-        },
-        {
-          "name": "Rust と比較用の依存を用意",
-          "run": "python3 -B native/ci/build.py prepare --platform '${{ matrix.platform }}'"
-        },
-        {
-          "name": "tar を取得",
-          "uses": "actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093",
-          "with": {
-            "name": "native-build-${{ matrix.platform }}",
-            "path": "${{ runner.temp }}/native-ci/downloads",
-            "merge-multiple": true
-          }
-        },
-        {
-          "name": "同じ機種の 2 回のビルドの一致を確かめ、1 回目の専用比較(R4A 残り 5 本)",
-          "run": "python3 -B native/ci/build.py r4a-rest --platform '${{ matrix.platform }}'"
-        }
-      ]
-    },
-    "r4a-rest-universal": {
-      "needs": "combine",
-      "strategy": {
-        "fail-fast": false,
-        "matrix": {
-          "include": [
-            {
-              "platform": "macos-x86_64",
-              "runner": "macos-15-intel"
-            },
-            {
-              "platform": "macos-arm64",
-              "runner": "macos-15"
-            }
-          ]
-        }
-      },
-      "runs-on": "${{ matrix.runner }}",
-      "timeout-minutes": 45,
-      "steps": [
-        {
-          "name": "ソース SHA を取得",
-          "uses": "actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
-          "with": {
-            "repository": "${{ github.event.pull_request.head.repo.full_name || github.repository }}",
-            "ref": "${{ github.event.pull_request.head.sha || github.sha }}",
-            "persist-credentials": false
-          }
-        },
-        {
-          "name": "ワークフローを検査",
-          "run": "python3 -B native/ci/check_workflow.py"
-        },
-        {
-          "name": "比較用の Python 3.10.11 を用意",
-          "uses": "actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0",
-          "with": {
-            "python-version": "3.10.11"
-          }
-        },
-        {
-          "name": "Rust と比較用の依存を用意",
-          "run": "python3 -B native/ci/build.py prepare --platform '${{ matrix.platform }}'"
-        },
-        {
-          "name": "tar を取得",
-          "uses": "actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093",
-          "with": {
-            "name": "native-universal",
-            "path": "${{ runner.temp }}/native-ci/downloads",
-            "merge-multiple": true
-          }
-        },
-        {
-          "name": "署名後の同じファイルの専用比較(R4A 残り 5 本)",
-          "run": "python3 -B native/ci/build.py r4a-rest-universal --platform '${{ matrix.platform }}'"
-        }
-      ]
-    },
-    "r4c": {
-      "needs": [
-        "build",
-        "mac-tools"
-      ],
-      "strategy": {
-        "fail-fast": false,
-        "matrix": {
-          "include": [
-            {
-              "platform": "linux-x86_64",
-              "runner": "ubuntu-24.04"
-            },
-            {
-              "platform": "linux-arm64",
-              "runner": "ubuntu-24.04-arm"
-            },
-            {
-              "platform": "macos-x86_64",
-              "runner": "macos-15-intel"
-            },
-            {
-              "platform": "macos-arm64",
-              "runner": "macos-15"
-            }
-          ]
-        }
-      },
-      "runs-on": "${{ matrix.runner }}",
-      "timeout-minutes": 35,
-      "steps": [
-        {
-          "name": "ソース SHA を取得",
-          "uses": "actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
-          "with": {
-            "repository": "${{ github.event.pull_request.head.repo.full_name || github.repository }}",
-            "ref": "${{ github.event.pull_request.head.sha || github.sha }}",
-            "persist-credentials": false
-          }
-        },
-        {
-          "name": "ワークフローを検査",
-          "run": "python3 -B native/ci/check_workflow.py"
-        },
-        {
-          "name": "比較用の Python 3.10.11 を用意",
-          "uses": "actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0",
-          "with": {
-            "python-version": "3.10.11"
-          }
-        },
-        {
-          "name": "Rust と比較用の依存を用意",
-          "run": "python3 -B native/ci/build.py prepare --platform '${{ matrix.platform }}'"
-        },
-        {
-          "name": "tar を取得",
-          "uses": "actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093",
-          "with": {
-            "name": "native-build-${{ matrix.platform }}",
-            "path": "${{ runner.temp }}/native-ci/downloads",
-            "merge-multiple": true
-          }
-        },
-        {
-          "name": "Intel Mac の道具を取得",
-          "uses": "actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093",
-          "with": {
-            "pattern": "mac-tools-${{ matrix.platform }}",
-            "path": "${{ runner.temp }}/native-ci/mac-tools",
-            "merge-multiple": true
-          }
-        },
-        {
-          "name": "R4C の比較",
-          "run": "python3 -B native/ci/build.py r4c --platform '${{ matrix.platform }}'"
-        }
-      ]
-    },
-    "r4c-universal": {
-      "needs": [
-        "combine",
-        "mac-tools"
-      ],
-      "strategy": {
-        "fail-fast": false,
-        "matrix": {
-          "include": [
-            {
-              "platform": "macos-x86_64",
-              "runner": "macos-15-intel"
-            },
-            {
-              "platform": "macos-arm64",
-              "runner": "macos-15"
-            }
-          ]
-        }
-      },
-      "runs-on": "${{ matrix.runner }}",
-      "timeout-minutes": 60,
-      "steps": [
-        {
-          "name": "ソース SHA を取得",
-          "uses": "actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
-          "with": {
-            "repository": "${{ github.event.pull_request.head.repo.full_name || github.repository }}",
-            "ref": "${{ github.event.pull_request.head.sha || github.sha }}",
-            "persist-credentials": false
-          }
-        },
-        {
-          "name": "ワークフローを検査",
-          "run": "python3 -B native/ci/check_workflow.py"
-        },
-        {
-          "name": "比較用の Python 3.10.11 を用意",
-          "uses": "actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0",
-          "with": {
-            "python-version": "3.10.11"
-          }
-        },
-        {
-          "name": "Rust と比較用の依存を用意",
-          "run": "python3 -B native/ci/build.py prepare --platform '${{ matrix.platform }}'"
-        },
-        {
-          "name": "tar を取得",
-          "uses": "actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093",
-          "with": {
-            "name": "native-universal",
-            "path": "${{ runner.temp }}/native-ci/downloads",
-            "merge-multiple": true
-          }
-        },
-        {
-          "name": "Intel Mac の道具を取得",
-          "uses": "actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093",
-          "with": {
-            "pattern": "mac-tools-${{ matrix.platform }}",
-            "path": "${{ runner.temp }}/native-ci/mac-tools",
-            "merge-multiple": true
-          }
-        },
-        {
-          "name": "R4C の比較",
-          "run": "python3 -B native/ci/build.py r4c-universal --platform '${{ matrix.platform }}'"
-        }
-      ]
-    },
-    "s2e": {
-      "needs": "build",
-      "strategy": {
-        "fail-fast": false,
-        "matrix": {
-          "include": [
-            {
-              "platform": "linux-x86_64",
-              "runner": "ubuntu-24.04"
-            },
-            {
-              "platform": "linux-arm64",
-              "runner": "ubuntu-24.04-arm"
-            },
-            {
-              "platform": "macos-x86_64",
-              "runner": "macos-15-intel"
-            },
-            {
-              "platform": "macos-arm64",
-              "runner": "macos-15"
-            }
-          ]
-        }
-      },
-      "runs-on": "${{ matrix.runner }}",
-      "timeout-minutes": 120,
-      "steps": [
-        {
-          "name": "ソース SHA を取得",
-          "uses": "actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
-          "with": {
-            "repository": "${{ github.event.pull_request.head.repo.full_name || github.repository }}",
-            "ref": "${{ github.event.pull_request.head.sha || github.sha }}",
-            "persist-credentials": false
-          }
-        },
-        {
-          "name": "ワークフローを検査",
-          "run": "python3 -B native/ci/check_workflow.py"
-        },
-        {
-          "name": "比較用の Python 3.10.11 を用意",
-          "uses": "actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0",
-          "with": {
-            "python-version": "3.10.11"
-          }
-        },
-        {
-          "name": "Rust と比較用の依存を用意",
-          "run": "python3 -B native/ci/build.py prepare --platform '${{ matrix.platform }}'"
-        },
-        {
-          "name": "tar を取得",
-          "uses": "actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093",
-          "with": {
-            "name": "native-build-${{ matrix.platform }}",
-            "path": "${{ runner.temp }}/native-ci/downloads",
-            "merge-multiple": true
-          }
-        },
-        {
-          "name": "2 回のビルドの s2e_contract で S2E の比較",
-          "run": "python3 -B native/ci/build.py s2e --platform '${{ matrix.platform }}'"
-        }
-      ]
-    },
-    "s2e-universal": {
-      "needs": "combine",
-      "strategy": {
-        "fail-fast": false,
-        "matrix": {
-          "include": [
-            {
-              "platform": "macos-x86_64",
-              "runner": "macos-15-intel"
-            },
-            {
-              "platform": "macos-arm64",
-              "runner": "macos-15"
-            }
-          ]
-        }
-      },
-      "runs-on": "${{ matrix.runner }}",
-      "timeout-minutes": 60,
-      "steps": [
-        {
-          "name": "ソース SHA を取得",
-          "uses": "actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
-          "with": {
-            "repository": "${{ github.event.pull_request.head.repo.full_name || github.repository }}",
-            "ref": "${{ github.event.pull_request.head.sha || github.sha }}",
-            "persist-credentials": false
-          }
-        },
-        {
-          "name": "ワークフローを検査",
-          "run": "python3 -B native/ci/check_workflow.py"
-        },
-        {
-          "name": "比較用の Python 3.10.11 を用意",
-          "uses": "actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0",
-          "with": {
-            "python-version": "3.10.11"
-          }
-        },
-        {
-          "name": "Rust と比較用の依存を用意",
-          "run": "python3 -B native/ci/build.py prepare --platform '${{ matrix.platform }}'"
-        },
-        {
-          "name": "tar を取得",
-          "uses": "actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093",
-          "with": {
-            "name": "native-universal",
-            "path": "${{ runner.temp }}/native-ci/downloads",
-            "merge-multiple": true
-          }
-        },
-        {
-          "name": "署名後の s2e_contract で S2E の比較",
-          "run": "python3 -B native/ci/build.py s2e-universal --platform '${{ matrix.platform }}'"
-        }
-      ]
-    },
-    "implement-guard-take": {
-      "needs": "build",
-      "strategy": {
-        "fail-fast": false,
-        "matrix": {
-          "include": [
-            {
-              "platform": "linux-x86_64",
-              "runner": "ubuntu-24.04"
-            },
-            {
-              "platform": "linux-arm64",
-              "runner": "ubuntu-24.04-arm"
-            },
-            {
-              "platform": "macos-x86_64",
-              "runner": "macos-15-intel"
-            },
-            {
-              "platform": "macos-arm64",
-              "runner": "macos-15"
-            }
-          ]
-        }
-      },
-      "runs-on": "${{ matrix.runner }}",
-      "timeout-minutes": 60,
-      "steps": [
-        {
-          "name": "ソース SHA を取得",
-          "uses": "actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
-          "with": {
-            "repository": "${{ github.event.pull_request.head.repo.full_name || github.repository }}",
-            "ref": "${{ github.event.pull_request.head.sha || github.sha }}",
-            "persist-credentials": false
-          }
-        },
-        {
-          "name": "ワークフローを検査",
-          "run": "python3 -B native/ci/check_workflow.py"
-        },
-        {
-          "name": "比較用の Python 3.10.11 を用意",
-          "uses": "actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0",
-          "with": {
-            "python-version": "3.10.11"
-          }
-        },
-        {
-          "name": "Rust と比較用の依存を用意",
-          "run": "python3 -B native/ci/build.py prepare --platform '${{ matrix.platform }}'"
-        },
-        {
-          "name": "tar を取得",
-          "uses": "actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093",
-          "with": {
-            "name": "native-build-${{ matrix.platform }}",
-            "path": "${{ runner.temp }}/native-ci/downloads",
-            "merge-multiple": true
-          }
-        },
-        {
-          "name": "1 本目の implement_guard_contract で S3I-B の take の比較",
-          "run": "python3 -B native/ci/build.py implement-guard-take --platform '${{ matrix.platform }}'"
-        }
-      ]
-    },
-    "implement-guard-take-universal": {
-      "needs": "combine",
-      "strategy": {
-        "fail-fast": false,
-        "matrix": {
-          "include": [
-            {
-              "platform": "macos-x86_64",
-              "runner": "macos-15-intel"
-            },
-            {
-              "platform": "macos-arm64",
-              "runner": "macos-15"
-            }
-          ]
-        }
-      },
-      "runs-on": "${{ matrix.runner }}",
-      "timeout-minutes": 20,
-      "steps": [
-        {
-          "name": "ソース SHA を取得",
-          "uses": "actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
-          "with": {
-            "repository": "${{ github.event.pull_request.head.repo.full_name || github.repository }}",
-            "ref": "${{ github.event.pull_request.head.sha || github.sha }}",
-            "persist-credentials": false
-          }
-        },
-        {
-          "name": "ワークフローを検査",
-          "run": "python3 -B native/ci/check_workflow.py"
-        },
-        {
-          "name": "比較用の Python 3.10.11 を用意",
-          "uses": "actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0",
-          "with": {
-            "python-version": "3.10.11"
-          }
-        },
-        {
-          "name": "Rust と比較用の依存を用意",
-          "run": "python3 -B native/ci/build.py prepare --platform '${{ matrix.platform }}'"
-        },
-        {
-          "name": "tar を取得",
-          "uses": "actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093",
-          "with": {
-            "name": "native-universal",
-            "path": "${{ runner.temp }}/native-ci/downloads",
-            "merge-multiple": true
-          }
-        },
-        {
-          "name": "署名後の implement_guard_contract で S3I-B の take の比較",
-          "run": "python3 -B native/ci/build.py implement-guard-take-universal --platform '${{ matrix.platform }}'"
-        }
-      ]
-    },
-    "implement-guard-compare": {
-      "needs": "build",
-      "strategy": {
-        "fail-fast": false,
-        "matrix": {
-          "include": [
-            {
-              "platform": "linux-x86_64",
-              "runner": "ubuntu-24.04"
-            },
-            {
-              "platform": "linux-arm64",
-              "runner": "ubuntu-24.04-arm"
-            },
-            {
-              "platform": "macos-x86_64",
-              "runner": "macos-15-intel"
-            },
-            {
-              "platform": "macos-arm64",
-              "runner": "macos-15"
-            }
-          ]
-        }
-      },
-      "runs-on": "${{ matrix.runner }}",
-      "timeout-minutes": 60,
-      "steps": [
-        {
-          "name": "ソース SHA を取得",
-          "uses": "actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
-          "with": {
-            "repository": "${{ github.event.pull_request.head.repo.full_name || github.repository }}",
-            "ref": "${{ github.event.pull_request.head.sha || github.sha }}",
-            "persist-credentials": false
-          }
-        },
-        {
-          "name": "ワークフローを検査",
-          "run": "python3 -B native/ci/check_workflow.py"
-        },
-        {
-          "name": "比較用の Python 3.10.11 を用意",
-          "uses": "actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0",
-          "with": {
-            "python-version": "3.10.11"
-          }
-        },
-        {
-          "name": "Rust と比較用の依存を用意",
-          "run": "python3 -B native/ci/build.py prepare --platform '${{ matrix.platform }}'"
-        },
-        {
-          "name": "tar を取得",
-          "uses": "actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093",
-          "with": {
-            "name": "native-build-${{ matrix.platform }}",
-            "path": "${{ runner.temp }}/native-ci/downloads",
-            "merge-multiple": true
-          }
-        },
-        {
-          "name": "1 本目の implement_guard_contract で S3I-C の config-check と compare の比較",
-          "run": "python3 -B native/ci/build.py implement-guard-compare --platform '${{ matrix.platform }}'"
-        }
-      ]
-    },
-    "implement-guard-compare-universal": {
-      "needs": "combine",
-      "strategy": {
-        "fail-fast": false,
-        "matrix": {
-          "include": [
-            {
-              "platform": "macos-x86_64",
-              "runner": "macos-15-intel"
-            },
-            {
-              "platform": "macos-arm64",
-              "runner": "macos-15"
-            }
-          ]
-        }
-      },
-      "runs-on": "${{ matrix.runner }}",
-      "timeout-minutes": 20,
-      "steps": [
-        {
-          "name": "ソース SHA を取得",
-          "uses": "actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
-          "with": {
-            "repository": "${{ github.event.pull_request.head.repo.full_name || github.repository }}",
-            "ref": "${{ github.event.pull_request.head.sha || github.sha }}",
-            "persist-credentials": false
-          }
-        },
-        {
-          "name": "ワークフローを検査",
-          "run": "python3 -B native/ci/check_workflow.py"
-        },
-        {
-          "name": "比較用の Python 3.10.11 を用意",
-          "uses": "actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0",
-          "with": {
-            "python-version": "3.10.11"
-          }
-        },
-        {
-          "name": "Rust と比較用の依存を用意",
-          "run": "python3 -B native/ci/build.py prepare --platform '${{ matrix.platform }}'"
-        },
-        {
-          "name": "tar を取得",
-          "uses": "actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093",
-          "with": {
-            "name": "native-universal",
-            "path": "${{ runner.temp }}/native-ci/downloads",
-            "merge-multiple": true
-          }
-        },
-        {
-          "name": "署名後の implement_guard_contract で S3I-C の config-check と compare の比較",
-          "run": "python3 -B native/ci/build.py implement-guard-compare-universal --platform '${{ matrix.platform }}'"
-        }
-      ]
-    },
-    "r4d2": {
-      "needs": "build",
-      "strategy": {
-        "fail-fast": false,
-        "matrix": {
-          "include": [
-            {
-              "platform": "linux-x86_64",
-              "runner": "ubuntu-24.04"
-            },
-            {
-              "platform": "linux-arm64",
-              "runner": "ubuntu-24.04-arm"
-            },
-            {
-              "platform": "macos-x86_64",
-              "runner": "macos-15-intel"
-            },
-            {
-              "platform": "macos-arm64",
-              "runner": "macos-15"
-            }
-          ]
-        }
-      },
-      "runs-on": "${{ matrix.runner }}",
-      "timeout-minutes": 30,
-      "steps": [
-        {
-          "name": "ソース SHA を取得",
-          "uses": "actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
-          "with": {
-            "repository": "${{ github.event.pull_request.head.repo.full_name || github.repository }}",
-            "ref": "${{ github.event.pull_request.head.sha || github.sha }}",
-            "persist-credentials": false
-          }
-        },
-        {
-          "name": "ワークフローを検査",
-          "run": "python3 -B native/ci/check_workflow.py"
-        },
-        {
-          "name": "比較用の Python 3.10.11 を用意",
-          "uses": "actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0",
-          "with": {
-            "python-version": "3.10.11"
-          }
-        },
-        {
-          "name": "Rust と比較用の依存を用意",
-          "run": "python3 -B native/ci/build.py prepare --platform '${{ matrix.platform }}'"
-        },
-        {
-          "name": "R4D-2 の旧版との比較",
-          "run": "python3 -B native/ci/build.py r4d2 --platform '${{ matrix.platform }}'"
-        }
-      ]
-    },
-    "r4d2b": {
-      "needs": "build",
-      "strategy": {
-        "fail-fast": false,
-        "matrix": {
-          "include": [
-            {
-              "platform": "linux-x86_64",
-              "runner": "ubuntu-24.04"
-            },
-            {
-              "platform": "linux-arm64",
-              "runner": "ubuntu-24.04-arm"
-            },
-            {
-              "platform": "macos-x86_64",
-              "runner": "macos-15-intel"
-            },
-            {
-              "platform": "macos-arm64",
-              "runner": "macos-15"
-            }
-          ]
-        }
-      },
-      "runs-on": "${{ matrix.runner }}",
-      "timeout-minutes": 30,
-      "steps": [
-        {
-          "name": "ソース SHA を取得",
-          "uses": "actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
-          "with": {
-            "repository": "${{ github.event.pull_request.head.repo.full_name || github.repository }}",
-            "ref": "${{ github.event.pull_request.head.sha || github.sha }}",
-            "persist-credentials": false
-          }
-        },
-        {
-          "name": "ワークフローを検査",
-          "run": "python3 -B native/ci/check_workflow.py"
-        },
-        {
-          "name": "比較用の Python 3.10.11 を用意",
-          "uses": "actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0",
-          "with": {
-            "python-version": "3.10.11"
-          }
-        },
-        {
-          "name": "Rust と比較用の依存を用意",
-          "run": "python3 -B native/ci/build.py prepare --platform '${{ matrix.platform }}'"
-        },
-        {
-          "name": "R4D-2b の旧版との比較",
-          "run": "python3 -B native/ci/build.py r4d2b --platform '${{ matrix.platform }}'"
-        }
-      ]
-    },
-    "r4d3b": {
-      "needs": [
-        "build",
-        "mac-tools"
-      ],
-      "strategy": {
-        "fail-fast": false,
-        "matrix": {
-          "include": [
-            {
-              "platform": "linux-x86_64",
-              "runner": "ubuntu-24.04"
-            },
-            {
-              "platform": "linux-arm64",
-              "runner": "ubuntu-24.04-arm"
-            },
-            {
-              "platform": "macos-x86_64",
-              "runner": "macos-15-intel"
-            },
-            {
-              "platform": "macos-arm64",
-              "runner": "macos-15"
-            }
-          ]
-        }
-      },
-      "runs-on": "${{ matrix.runner }}",
-      "timeout-minutes": 30,
-      "steps": [
-        {
-          "name": "ソース SHA を取得",
-          "uses": "actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
-          "with": {
-            "repository": "${{ github.event.pull_request.head.repo.full_name || github.repository }}",
-            "ref": "${{ github.event.pull_request.head.sha || github.sha }}",
-            "persist-credentials": false
-          }
-        },
-        {
-          "name": "ワークフローを検査",
-          "run": "python3 -B native/ci/check_workflow.py"
-        },
-        {
-          "name": "比較用の Python 3.10.11 を用意",
-          "uses": "actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0",
-          "with": {
-            "python-version": "3.10.11"
-          }
-        },
-        {
-          "name": "Rust と比較用の依存を用意",
-          "run": "python3 -B native/ci/build.py prepare --platform '${{ matrix.platform }}'"
-        },
-        {
-          "name": "Intel Mac の道具を取得",
-          "uses": "actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093",
-          "with": {
-            "pattern": "mac-tools-${{ matrix.platform }}",
-            "path": "${{ runner.temp }}/native-ci/mac-tools",
-            "merge-multiple": true
-          }
-        },
-        {
-          "name": "R4D-3b の旧版との比較",
-          "run": "python3 -B native/ci/build.py r4d3b --platform '${{ matrix.platform }}'"
-        }
-      ]
-    },
-    "r4h": {
-      "needs": "build",
-      "strategy": {
-        "fail-fast": false,
-        "matrix": {
-          "include": [
-            {
-              "platform": "linux-x86_64",
-              "runner": "ubuntu-24.04"
-            },
-            {
-              "platform": "linux-arm64",
-              "runner": "ubuntu-24.04-arm"
-            },
-            {
-              "platform": "macos-x86_64",
-              "runner": "macos-15-intel"
-            },
-            {
-              "platform": "macos-arm64",
-              "runner": "macos-15"
-            }
-          ]
-        }
-      },
-      "runs-on": "${{ matrix.runner }}",
-      "timeout-minutes": 45,
-      "steps": [
-        {
-          "name": "ソース SHA を取得",
-          "uses": "actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
-          "with": {
-            "repository": "${{ github.event.pull_request.head.repo.full_name || github.repository }}",
-            "ref": "${{ github.event.pull_request.head.sha || github.sha }}",
-            "persist-credentials": false
-          }
-        },
-        {
-          "name": "ワークフローを検査",
-          "run": "python3 -B native/ci/check_workflow.py"
-        },
-        {
-          "name": "比較用の Python 3.10.11 を用意",
-          "uses": "actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0",
-          "with": {
-            "python-version": "3.10.11"
-          }
-        },
-        {
-          "name": "Rust と比較用の依存を用意",
-          "run": "python3 -B native/ci/build.py prepare --platform '${{ matrix.platform }}'"
-        },
-        {
-          "name": "tar を取得",
-          "uses": "actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093",
-          "with": {
-            "name": "native-build-${{ matrix.platform }}",
-            "path": "${{ runner.temp }}/native-ci/downloads",
-            "merge-multiple": true
-          }
-        },
-        {
-          "name": "2 回のビルドが同じことを確かめ、1 回目の r4h_contract で R4H-1 の比較",
-          "run": "python3 -B native/ci/build.py r4h --platform '${{ matrix.platform }}'"
-        }
-      ]
-    },
-    "r4h-universal": {
-      "needs": "combine",
-      "strategy": {
-        "fail-fast": false,
-        "matrix": {
-          "include": [
-            {
-              "platform": "macos-x86_64",
-              "runner": "macos-15-intel"
-            },
-            {
-              "platform": "macos-arm64",
-              "runner": "macos-15"
-            }
-          ]
-        }
-      },
-      "runs-on": "${{ matrix.runner }}",
-      "timeout-minutes": 45,
-      "steps": [
-        {
-          "name": "ソース SHA を取得",
-          "uses": "actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
-          "with": {
-            "repository": "${{ github.event.pull_request.head.repo.full_name || github.repository }}",
-            "ref": "${{ github.event.pull_request.head.sha || github.sha }}",
-            "persist-credentials": false
-          }
-        },
-        {
-          "name": "ワークフローを検査",
-          "run": "python3 -B native/ci/check_workflow.py"
-        },
-        {
-          "name": "比較用の Python 3.10.11 を用意",
-          "uses": "actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0",
-          "with": {
-            "python-version": "3.10.11"
-          }
-        },
-        {
-          "name": "Rust と比較用の依存を用意",
-          "run": "python3 -B native/ci/build.py prepare --platform '${{ matrix.platform }}'"
-        },
-        {
-          "name": "tar を取得",
-          "uses": "actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093",
-          "with": {
-            "name": "native-universal",
-            "path": "${{ runner.temp }}/native-ci/downloads",
-            "merge-multiple": true
-          }
-        },
-        {
-          "name": "署名後の r4h_contract で R4H-1 の比較",
-          "run": "python3 -B native/ci/build.py r4h-universal --platform '${{ matrix.platform }}'"
-        }
-      ]
-    },
-    "d2": {
-      "needs": "build",
-      "strategy": {
-        "fail-fast": false,
-        "matrix": {
-          "include": [
-            {
-              "platform": "linux-x86_64",
-              "runner": "ubuntu-24.04"
-            },
-            {
-              "platform": "linux-arm64",
-              "runner": "ubuntu-24.04-arm"
-            }
-          ]
-        }
-      },
-      "runs-on": "${{ matrix.runner }}",
-      "timeout-minutes": 150,
-      "steps": [
-        {
-          "name": "ソース SHA を取得",
-          "uses": "actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
-          "with": {
-            "repository": "${{ github.event.pull_request.head.repo.full_name || github.repository }}",
-            "ref": "${{ github.event.pull_request.head.sha || github.sha }}",
-            "persist-credentials": false
-          }
-        },
-        {
-          "name": "ワークフローを検査",
-          "run": "python3 -B native/ci/check_workflow.py"
-        },
-        {
-          "name": "比較用の Python 3.10.11 を用意",
-          "uses": "actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0",
-          "with": {
-            "python-version": "3.10.11"
-          }
-        },
-        {
-          "name": "Rust と比較用の依存を用意",
-          "run": "python3 -B native/ci/build.py prepare --platform '${{ matrix.platform }}'"
-        },
-        {
-          "name": "tar を取得",
-          "uses": "actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093",
-          "with": {
-            "name": "native-build-${{ matrix.platform }}",
-            "path": "${{ runner.temp }}/native-ci/downloads",
-            "merge-multiple": true
-          }
-        },
-        {
-          "name": "製品の実行ファイルで S2E(2 つの形)・S2L・新しい読み込み器の比較",
-          "run": "python3 -B native/ci/build.py d2 --platform '${{ matrix.platform }}'"
-        }
-      ]
-    },
-    "d2-universal": {
-      "needs": "combine",
-      "strategy": {
-        "fail-fast": false,
-        "matrix": {
-          "include": [
-            {
-              "platform": "macos-x86_64",
-              "runner": "macos-15-intel"
-            },
-            {
-              "platform": "macos-arm64",
-              "runner": "macos-15"
-            }
-          ]
-        }
-      },
-      "runs-on": "${{ matrix.runner }}",
-      "timeout-minutes": 90,
-      "steps": [
-        {
-          "name": "ソース SHA を取得",
-          "uses": "actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
-          "with": {
-            "repository": "${{ github.event.pull_request.head.repo.full_name || github.repository }}",
-            "ref": "${{ github.event.pull_request.head.sha || github.sha }}",
-            "persist-credentials": false
-          }
-        },
-        {
-          "name": "ワークフローを検査",
-          "run": "python3 -B native/ci/check_workflow.py"
-        },
-        {
-          "name": "比較用の Python 3.10.11 を用意",
-          "uses": "actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0",
-          "with": {
-            "python-version": "3.10.11"
-          }
-        },
-        {
-          "name": "Rust と比較用の依存を用意",
-          "run": "python3 -B native/ci/build.py prepare --platform '${{ matrix.platform }}'"
-        },
-        {
-          "name": "tar を取得",
-          "uses": "actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093",
-          "with": {
-            "name": "native-universal",
-            "path": "${{ runner.temp }}/native-ci/downloads",
-            "merge-multiple": true
-          }
-        },
-        {
-          "name": "署名後の製品で S2E の直接の形と S2L の比較",
-          "run": "python3 -B native/ci/build.py d2-universal --platform '${{ matrix.platform }}'"
-        }
-      ]
-    },
-    "implement-agent": {
-      "needs": "build",
-      "strategy": {
-        "fail-fast": false,
-        "matrix": {
-          "include": [
-            {
-              "platform": "linux-x86_64",
-              "runner": "ubuntu-24.04"
-            },
-            {
-              "platform": "linux-arm64",
-              "runner": "ubuntu-24.04-arm"
-            },
-            {
-              "platform": "macos-x86_64",
-              "runner": "macos-15-intel"
-            },
-            {
-              "platform": "macos-arm64",
-              "runner": "macos-15"
-            }
-          ]
-        }
-      },
-      "runs-on": "${{ matrix.runner }}",
-      "timeout-minutes": 10,
-      "steps": [
-        {
-          "name": "ソース SHA を取得",
-          "uses": "actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
-          "with": {
-            "repository": "${{ github.event.pull_request.head.repo.full_name || github.repository }}",
-            "ref": "${{ github.event.pull_request.head.sha || github.sha }}",
-            "persist-credentials": false
-          }
-        },
-        {
-          "name": "ワークフローを検査",
-          "run": "python3 -B native/ci/check_workflow.py"
-        },
-        {
-          "name": "比較用の Python 3.10.11 を用意",
-          "uses": "actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0",
-          "with": {
-            "python-version": "3.10.11"
-          }
-        },
-        {
-          "name": "Rust と比較用の依存を用意",
-          "run": "python3 -B native/ci/build.py prepare --platform '${{ matrix.platform }}'"
-        },
-        {
-          "name": "tar を取得",
-          "uses": "actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093",
-          "with": {
-            "name": "native-build-${{ matrix.platform }}",
-            "path": "${{ runner.temp }}/native-ci/downloads",
-            "merge-multiple": true
-          }
-        },
-        {
-          "name": "1 本目の implement_agent_contract で R4X-1・R4X-2 の比較",
-          "run": "python3 -B native/ci/build.py implement-agent --platform '${{ matrix.platform }}'"
-        }
-      ]
-    },
-    "implement-agent-universal": {
-      "needs": "combine",
-      "strategy": {
-        "fail-fast": false,
-        "matrix": {
-          "include": [
-            {
-              "platform": "macos-x86_64",
-              "runner": "macos-15-intel"
-            },
-            {
-              "platform": "macos-arm64",
-              "runner": "macos-15"
-            }
-          ]
-        }
-      },
-      "runs-on": "${{ matrix.runner }}",
-      "timeout-minutes": 5,
-      "steps": [
-        {
-          "name": "ソース SHA を取得",
-          "uses": "actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
-          "with": {
-            "repository": "${{ github.event.pull_request.head.repo.full_name || github.repository }}",
-            "ref": "${{ github.event.pull_request.head.sha || github.sha }}",
-            "persist-credentials": false
-          }
-        },
-        {
-          "name": "ワークフローを検査",
-          "run": "python3 -B native/ci/check_workflow.py"
-        },
-        {
-          "name": "比較用の Python 3.10.11 を用意",
-          "uses": "actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0",
-          "with": {
-            "python-version": "3.10.11"
-          }
-        },
-        {
-          "name": "Rust と比較用の依存を用意",
-          "run": "python3 -B native/ci/build.py prepare --platform '${{ matrix.platform }}'"
-        },
-        {
-          "name": "tar を取得",
-          "uses": "actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093",
-          "with": {
-            "name": "native-universal",
-            "path": "${{ runner.temp }}/native-ci/downloads",
-            "merge-multiple": true
-          }
-        },
-        {
-          "name": "署名後の implement_agent_contract で R4X-1・R4X-2 の比較",
-          "run": "python3 -B native/ci/build.py implement-agent-universal --platform '${{ matrix.platform }}'"
-        }
-      ]
-    },
-    "r4j": {
-      "needs": "build",
-      "strategy": {
-        "fail-fast": false,
-        "matrix": {
-          "include": [
-            {
-              "platform": "linux-x86_64",
-              "runner": "ubuntu-24.04"
-            },
-            {
-              "platform": "linux-arm64",
-              "runner": "ubuntu-24.04-arm"
-            },
-            {
-              "platform": "macos-x86_64",
-              "runner": "macos-15-intel"
-            },
-            {
-              "platform": "macos-arm64",
-              "runner": "macos-15"
-            }
-          ]
-        }
-      },
-      "runs-on": "${{ matrix.runner }}",
-      "timeout-minutes": 30,
-      "steps": [
-        {
-          "name": "ソース SHA を取得",
-          "uses": "actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
-          "with": {
-            "repository": "${{ github.event.pull_request.head.repo.full_name || github.repository }}",
-            "ref": "${{ github.event.pull_request.head.sha || github.sha }}",
-            "persist-credentials": false
-          }
-        },
-        {
-          "name": "ワークフローを検査",
-          "run": "python3 -B native/ci/check_workflow.py"
-        },
-        {
-          "name": "比較用の Python 3.10.11 を用意",
-          "uses": "actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0",
-          "with": {
-            "python-version": "3.10.11"
-          }
-        },
-        {
-          "name": "Rust と比較用の依存を用意",
-          "run": "python3 -B native/ci/build.py prepare --platform '${{ matrix.platform }}'"
-        },
-        {
-          "name": "R4J の比較(旧版・固定期待・Rust)",
-          "run": "python3 -B native/ci/build.py r4j --platform '${{ matrix.platform }}'"
-        }
-      ]
-    },
-    "r4q": {
-      "needs": "build",
-      "strategy": {
-        "fail-fast": false,
-        "matrix": {
-          "include": [
-            {
-              "platform": "linux-x86_64",
-              "runner": "ubuntu-24.04"
-            },
-            {
-              "platform": "linux-arm64",
-              "runner": "ubuntu-24.04-arm"
-            },
-            {
-              "platform": "macos-x86_64",
-              "runner": "macos-15-intel"
-            },
-            {
-              "platform": "macos-arm64",
-              "runner": "macos-15"
-            }
-          ]
-        }
-      },
-      "runs-on": "${{ matrix.runner }}",
-      "timeout-minutes": 60,
-      "steps": [
-        {
-          "name": "ソース SHA を取得",
-          "uses": "actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
-          "with": {
-            "repository": "${{ github.event.pull_request.head.repo.full_name || github.repository }}",
-            "ref": "${{ github.event.pull_request.head.sha || github.sha }}",
-            "persist-credentials": false
-          }
-        },
-        {
-          "name": "ワークフローを検査",
-          "run": "python3 -B native/ci/check_workflow.py"
-        },
-        {
-          "name": "比較用の Python 3.10.11 を用意",
-          "uses": "actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0",
-          "with": {
-            "python-version": "3.10.11"
-          }
-        },
-        {
-          "name": "Rust と比較用の依存を用意",
-          "run": "python3 -B native/ci/build.py prepare --platform '${{ matrix.platform }}'"
-        },
-        {
-          "name": "R4Q の比較(旧版・固定期待・Rust)",
-          "run": "python3 -B native/ci/build.py r4q --platform '${{ matrix.platform }}'"
-        }
-      ]
-    },
-    "r4n": {
-      "needs": "build",
-      "strategy": {
-        "fail-fast": false,
-        "matrix": {
-          "include": [
-            {
-              "platform": "linux-x86_64",
-              "runner": "ubuntu-24.04"
-            },
-            {
-              "platform": "linux-arm64",
-              "runner": "ubuntu-24.04-arm"
-            },
-            {
-              "platform": "macos-x86_64",
-              "runner": "macos-15-intel"
-            },
-            {
-              "platform": "macos-arm64",
-              "runner": "macos-15"
-            }
-          ]
-        }
-      },
-      "runs-on": "${{ matrix.runner }}",
-      "timeout-minutes": 110,
-      "steps": [
-        {
-          "name": "ソース SHA を取得",
-          "uses": "actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
-          "with": {
-            "repository": "${{ github.event.pull_request.head.repo.full_name || github.repository }}",
-            "ref": "${{ github.event.pull_request.head.sha || github.sha }}",
-            "persist-credentials": false
-          }
-        },
-        {
-          "name": "ワークフローを検査",
-          "run": "python3 -B native/ci/check_workflow.py"
-        },
-        {
-          "name": "比較用の Python 3.10.11 を用意",
-          "uses": "actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0",
-          "with": {
-            "python-version": "3.10.11"
-          }
-        },
-        {
-          "name": "Rust と比較用の依存を用意",
-          "run": "python3 -B native/ci/build.py prepare --platform '${{ matrix.platform }}'"
-        },
-        {
-          "name": "tar を取得",
-          "uses": "actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093",
-          "with": {
-            "name": "native-build-${{ matrix.platform }}",
-            "path": "${{ runner.temp }}/native-ci/downloads",
-            "merge-multiple": true
-          }
-        },
-        {
-          "name": "2 回のビルドが同じことを確かめ、1 回目の publish_guard_contract で R4N の比較",
-          "run": "python3 -B native/ci/build.py r4n --platform '${{ matrix.platform }}'"
-        }
-      ]
-    },
-    "r4n-universal": {
-      "needs": "combine",
-      "strategy": {
-        "fail-fast": false,
-        "matrix": {
-          "include": [
-            {
-              "platform": "macos-x86_64",
-              "runner": "macos-15-intel"
-            },
-            {
-              "platform": "macos-arm64",
-              "runner": "macos-15"
-            }
-          ]
-        }
-      },
-      "runs-on": "${{ matrix.runner }}",
-      "timeout-minutes": 110,
-      "steps": [
-        {
-          "name": "ソース SHA を取得",
-          "uses": "actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
-          "with": {
-            "repository": "${{ github.event.pull_request.head.repo.full_name || github.repository }}",
-            "ref": "${{ github.event.pull_request.head.sha || github.sha }}",
-            "persist-credentials": false
-          }
-        },
-        {
-          "name": "ワークフローを検査",
-          "run": "python3 -B native/ci/check_workflow.py"
-        },
-        {
-          "name": "比較用の Python 3.10.11 を用意",
-          "uses": "actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0",
-          "with": {
-            "python-version": "3.10.11"
-          }
-        },
-        {
-          "name": "Rust と比較用の依存を用意",
-          "run": "python3 -B native/ci/build.py prepare --platform '${{ matrix.platform }}'"
-        },
-        {
-          "name": "tar を取得",
-          "uses": "actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093",
-          "with": {
-            "name": "native-universal",
-            "path": "${{ runner.temp }}/native-ci/downloads",
-            "merge-multiple": true
-          }
-        },
-        {
-          "name": "署名後の publish_guard_contract で R4N の比較",
-          "run": "python3 -B native/ci/build.py r4n-universal --platform '${{ matrix.platform }}'"
-        }
-      ]
-    },
-    "r4l": {
-      "needs": "build",
-      "strategy": {
-        "fail-fast": false,
-        "matrix": {
-          "include": [
-            {
-              "platform": "linux-x86_64",
-              "runner": "ubuntu-24.04"
-            },
-            {
-              "platform": "linux-arm64",
-              "runner": "ubuntu-24.04-arm"
-            },
-            {
-              "platform": "macos-x86_64",
-              "runner": "macos-15-intel"
-            },
-            {
-              "platform": "macos-arm64",
-              "runner": "macos-15"
-            }
-          ]
-        }
-      },
-      "runs-on": "${{ matrix.runner }}",
-      "timeout-minutes": 60,
-      "steps": [
-        {
-          "name": "ソース SHA を取得",
-          "uses": "actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
-          "with": {
-            "repository": "${{ github.event.pull_request.head.repo.full_name || github.repository }}",
-            "ref": "${{ github.event.pull_request.head.sha || github.sha }}",
-            "persist-credentials": false
-          }
-        },
-        {
-          "name": "ワークフローを検査",
-          "run": "python3 -B native/ci/check_workflow.py"
-        },
-        {
-          "name": "比較用の Python 3.10.11 を用意",
-          "uses": "actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0",
-          "with": {
-            "python-version": "3.10.11"
-          }
-        },
-        {
-          "name": "Rust と比較用の依存を用意",
-          "run": "python3 -B native/ci/build.py prepare --platform '${{ matrix.platform }}'"
-        },
-        {
-          "name": "tar を取得",
-          "uses": "actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093",
-          "with": {
-            "name": "native-build-${{ matrix.platform }}",
-            "path": "${{ runner.temp }}/native-ci/downloads",
-            "merge-multiple": true
-          }
-        },
-        {
-          "name": "2 回のビルドの一致を確かめ、1 回目の loop_startup_contract で R4L の比較",
-          "run": "python3 -B native/ci/build.py r4l --platform '${{ matrix.platform }}'"
-        }
-      ]
-    },
-    "r4l-universal": {
-      "needs": "combine",
-      "strategy": {
-        "fail-fast": false,
-        "matrix": {
-          "include": [
-            {
-              "platform": "macos-x86_64",
-              "runner": "macos-15-intel"
-            },
-            {
-              "platform": "macos-arm64",
-              "runner": "macos-15"
-            }
-          ]
-        }
-      },
-      "runs-on": "${{ matrix.runner }}",
-      "timeout-minutes": 55,
-      "steps": [
-        {
-          "name": "ソース SHA を取得",
-          "uses": "actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
-          "with": {
-            "repository": "${{ github.event.pull_request.head.repo.full_name || github.repository }}",
-            "ref": "${{ github.event.pull_request.head.sha || github.sha }}",
-            "persist-credentials": false
-          }
-        },
-        {
-          "name": "ワークフローを検査",
-          "run": "python3 -B native/ci/check_workflow.py"
-        },
-        {
-          "name": "比較用の Python 3.10.11 を用意",
-          "uses": "actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0",
-          "with": {
-            "python-version": "3.10.11"
-          }
-        },
-        {
-          "name": "Rust と比較用の依存を用意",
-          "run": "python3 -B native/ci/build.py prepare --platform '${{ matrix.platform }}'"
-        },
-        {
-          "name": "tar を取得",
-          "uses": "actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093",
-          "with": {
-            "name": "native-universal",
-            "path": "${{ runner.temp }}/native-ci/downloads",
-            "merge-multiple": true
-          }
-        },
-        {
-          "name": "署名と CPU を確かめ、署名後の loop_startup_contract で R4L の比較",
-          "run": "python3 -B native/ci/build.py r4l-universal --platform '${{ matrix.platform }}'"
-        }
-      ]
-    },
-    "r4v": {
-      "needs": [
-        "build",
-        "mac-tools"
-      ],
-      "strategy": {
-        "fail-fast": false,
-        "matrix": {
-          "include": [
-            {
-              "platform": "linux-x86_64",
-              "runner": "ubuntu-24.04"
-            },
-            {
-              "platform": "linux-arm64",
-              "runner": "ubuntu-24.04-arm"
-            },
-            {
-              "platform": "macos-x86_64",
-              "runner": "macos-15-intel",
-              "part": "thin-1"
-            },
-            {
-              "platform": "macos-x86_64",
-              "runner": "macos-15-intel",
-              "part": "thin-2"
-            },
-            {
-              "platform": "macos-arm64",
-              "runner": "macos-15",
-              "part": "thin"
-            }
-          ]
-        }
-      },
-      "runs-on": "${{ matrix.runner }}",
-      "timeout-minutes": 60,
-      "steps": [
-        {
-          "name": "ソース SHA を取得",
-          "uses": "actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
-          "with": {
-            "repository": "${{ github.event.pull_request.head.repo.full_name || github.repository }}",
-            "ref": "${{ github.event.pull_request.head.sha || github.sha }}",
-            "persist-credentials": false
-          }
-        },
-        {
-          "name": "ワークフローを検査",
-          "run": "python3 -B native/ci/check_workflow.py"
-        },
-        {
-          "name": "比較用の Python 3.10.11 を用意",
-          "uses": "actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0",
-          "with": {
-            "python-version": "3.10.11"
-          }
-        },
-        {
-          "name": "Rust と比較用の依存を用意",
-          "run": "python3 -B native/ci/build.py prepare --platform '${{ matrix.platform }}'"
-        },
-        {
-          "name": "tar を取得",
-          "uses": "actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093",
-          "with": {
-            "name": "native-build-${{ matrix.platform }}",
-            "path": "${{ runner.temp }}/native-ci/downloads",
-            "merge-multiple": true
-          }
-        },
-        {
-          "name": "Intel Mac の道具を取得",
-          "uses": "actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093",
-          "with": {
-            "pattern": "mac-tools-${{ matrix.platform }}",
-            "path": "${{ runner.temp }}/native-ci/mac-tools",
-            "merge-multiple": true
-          }
-        },
-        {
-          "name": "2 回のビルドが同じことを確かめ、1 回目の review_guard_contract で R4V の比較",
-          "run": "python3 -B native/ci/build.py r4v --platform '${{ matrix.platform }}' --part '${{ matrix.part }}'"
-        }
-      ]
-    },
-    "r4v-universal": {
-      "needs": [
-        "combine",
-        "mac-tools"
-      ],
-      "strategy": {
-        "fail-fast": false,
-        "matrix": {
-          "include": [
-            {
-              "platform": "macos-x86_64",
-              "runner": "macos-15-intel",
-              "part": "universal-1"
-            },
-            {
-              "platform": "macos-x86_64",
-              "runner": "macos-15-intel",
-              "part": "universal-2"
-            },
-            {
-              "platform": "macos-x86_64",
-              "runner": "macos-15-intel",
-              "part": "universal-3"
-            },
-            {
-              "platform": "macos-arm64",
-              "runner": "macos-15",
-              "part": "universal"
-            }
-          ]
-        }
-      },
-      "runs-on": "${{ matrix.runner }}",
-      "timeout-minutes": 60,
-      "steps": [
-        {
-          "name": "ソース SHA を取得",
-          "uses": "actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
-          "with": {
-            "repository": "${{ github.event.pull_request.head.repo.full_name || github.repository }}",
-            "ref": "${{ github.event.pull_request.head.sha || github.sha }}",
-            "persist-credentials": false
-          }
-        },
-        {
-          "name": "ワークフローを検査",
-          "run": "python3 -B native/ci/check_workflow.py"
-        },
-        {
-          "name": "比較用の Python 3.10.11 を用意",
-          "uses": "actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0",
-          "with": {
-            "python-version": "3.10.11"
-          }
-        },
-        {
-          "name": "Rust と比較用の依存を用意",
-          "run": "python3 -B native/ci/build.py prepare --platform '${{ matrix.platform }}'"
-        },
-        {
-          "name": "tar を取得",
-          "uses": "actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093",
-          "with": {
-            "name": "native-universal",
-            "path": "${{ runner.temp }}/native-ci/downloads",
-            "merge-multiple": true
-          }
-        },
-        {
-          "name": "Intel Mac の道具を取得",
-          "uses": "actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093",
-          "with": {
-            "pattern": "mac-tools-${{ matrix.platform }}",
-            "path": "${{ runner.temp }}/native-ci/mac-tools",
-            "merge-multiple": true
-          }
-        },
-        {
-          "name": "署名と CPU を確かめ、署名後の review_guard_contract で R4V の比較",
-          "run": "python3 -B native/ci/build.py r4v-universal --platform '${{ matrix.platform }}' --part '${{ matrix.part }}'"
-        }
-      ]
-    },
-    "mac-tools": {
-      "needs": "policy",
+    "r4v-intel-thin-1": {
+      "if": "${{ inputs.target == 'intel-thin-1' }}",
       "runs-on": "macos-15-intel",
-      "timeout-minutes": 60,
+      "timeout-minutes": 120,
       "steps": [
         {
           "name": "ソース SHA を取得",
           "uses": "actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
           "with": {
-            "repository": "${{ github.event.pull_request.head.repo.full_name || github.repository }}",
-            "ref": "${{ github.event.pull_request.head.sha || github.sha }}",
+            "ref": "${{ github.sha }}",
             "persist-credentials": false
           }
-        },
-        {
-          "name": "ワークフローを検査",
-          "run": "python3 -B native/ci/check_workflow.py"
         },
         {
           "name": "比較用の Python 3.10.11 を用意",
@@ -2775,18 +54,565 @@
           }
         },
         {
-          "name": "Intel Mac の比較の道具を 1 回だけ用意",
+          "name": "Rust と比較用の依存を用意",
+          "run": "python3 -B native/ci/build.py prepare --platform 'macos-x86_64'"
+        },
+        {
+          "name": "比較の道具を用意",
           "run": "python3 -B native/ci/build.py mac-tools --platform macos-x86_64"
         },
         {
-          "name": "道具の tar と記録を保存",
-          "uses": "actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02",
+          "name": "検査入口をビルド(この機種だけ・署名なし)",
+          "run": "cd native && CARGO_TARGET_DIR=\"$RUNNER_TEMP/target\" cargo build --release --locked -p dev-workflow-cli --example review_guard_contract"
+        },
+        {
+          "name": "道具の PATH(先の確かめ)",
+          "run": "python3 -B -c \"import sys; sys.path.insert(0,'native/ci'); import build, s3d_ci; print('PATH='+s3d_ci.environment(build.workspace())['PATH'])\" >> \"$GITHUB_ENV\""
+        },
+        {
+          "name": "認めた差の 2 件を先に流す",
+          "run": "rc=0; python3 -u -B native/ci/check_review_guard.py --fixture \"$RUNNER_TEMP/target/release/examples/review_guard_contract\" --only child-state || rc=$?; [ \"$rc\" = 2 ]"
+        },
+        {
+          "name": "単体検査",
+          "run": "cd native && CARGO_TARGET_DIR=\"$RUNNER_TEMP/target\" cargo test --locked -p dev-workflow-platform review_guard && CARGO_TARGET_DIR=\"$RUNNER_TEMP/target\" cargo test --locked -p dev-workflow-cli --example review_guard_contract -- --skip environment_guard:: --skip diff_snapshot:: --skip task_digest_definition:: --skip paths::bytes:: --skip paths::resolver:: --skip paths::unicode:: --skip host_check::"
+        },
+        {
+          "name": "道具の PATH",
+          "if": "${{ !cancelled() }}",
+          "run": "python3 -B -c \"import sys; sys.path.insert(0,'native/ci'); import build, s3d_ci; print('PATH='+s3d_ci.environment(build.workspace())['PATH'])\" >> \"$GITHUB_ENV\""
+        },
+        {
+          "name": "R4V の比較 thin-1",
+          "if": "${{ success() }}",
+          "env": {
+            "PART": "thin-1"
+          },
+          "run": "# $1: all(分けない全件)か、本の名前(thin-1 など)。時間と群ごとの内訳は比較器が出す\nset +e -u\nf=\"$RUNNER_TEMP/target/release/examples/review_guard_contract\"\nshasum -a 256 \"$f\"\nfor t in git grep bash; do echo \"道具 $t: $(command -v $t)\"; done\na=(); [ \"$PART\" = all ] || a=(--part \"$PART\")\ns=$(date +%s); R4V_COMPARISON_TIMEOUT=5400 python3 -u -B native/ci/check_review_guard.py --fixture \"$f\" --slowest 25 ${a[@]+\"${a[@]}\"}; rc=$?\necho \"$PART: 終了 $rc・$(( $(date +%s) - s )) 秒\"\nexit $rc\n"
+        },
+        {
+          "name": "SIGCHLD を無視した失敗の測定(各版 20 回)",
+          "if": "${{ !cancelled() }}",
+          "run": "python3 -u -B native/ci/sigchld_mac.py \"$PWD\" \"$RUNNER_TEMP/target/release/examples/review_guard_contract\""
+        }
+      ]
+    },
+    "r4v-intel-thin-2": {
+      "if": "${{ inputs.target == 'intel-thin-2' }}",
+      "runs-on": "macos-15-intel",
+      "timeout-minutes": 120,
+      "steps": [
+        {
+          "name": "ソース SHA を取得",
+          "uses": "actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
           "with": {
-            "name": "mac-tools-macos-x86_64",
-            "path": "${{ runner.temp }}/native-ci/mac-tools/",
-            "if-no-files-found": "error",
-            "retention-days": 7
+            "ref": "${{ github.sha }}",
+            "persist-credentials": false
           }
+        },
+        {
+          "name": "比較用の Python 3.10.11 を用意",
+          "uses": "actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0",
+          "with": {
+            "python-version": "3.10.11"
+          }
+        },
+        {
+          "name": "Rust と比較用の依存を用意",
+          "run": "python3 -B native/ci/build.py prepare --platform 'macos-x86_64'"
+        },
+        {
+          "name": "比較の道具を用意",
+          "run": "python3 -B native/ci/build.py mac-tools --platform macos-x86_64"
+        },
+        {
+          "name": "検査入口をビルド(この機種だけ・署名なし)",
+          "run": "cd native && CARGO_TARGET_DIR=\"$RUNNER_TEMP/target\" cargo build --release --locked -p dev-workflow-cli --example review_guard_contract"
+        },
+        {
+          "name": "道具の PATH",
+          "if": "${{ !cancelled() }}",
+          "run": "python3 -B -c \"import sys; sys.path.insert(0,'native/ci'); import build, s3d_ci; print('PATH='+s3d_ci.environment(build.workspace())['PATH'])\" >> \"$GITHUB_ENV\""
+        },
+        {
+          "name": "R4V の比較 thin-2",
+          "if": "${{ success() }}",
+          "env": {
+            "PART": "thin-2"
+          },
+          "run": "# $1: all(分けない全件)か、本の名前(thin-1 など)。時間と群ごとの内訳は比較器が出す\nset +e -u\nf=\"$RUNNER_TEMP/target/release/examples/review_guard_contract\"\nshasum -a 256 \"$f\"\nfor t in git grep bash; do echo \"道具 $t: $(command -v $t)\"; done\na=(); [ \"$PART\" = all ] || a=(--part \"$PART\")\ns=$(date +%s); R4V_COMPARISON_TIMEOUT=5400 python3 -u -B native/ci/check_review_guard.py --fixture \"$f\" --slowest 25 ${a[@]+\"${a[@]}\"}; rc=$?\necho \"$PART: 終了 $rc・$(( $(date +%s) - s )) 秒\"\nexit $rc\n"
+        }
+      ]
+    },
+    "r4v-intel-universal-1": {
+      "if": "${{ inputs.target == 'intel-universal-1' }}",
+      "runs-on": "macos-15-intel",
+      "timeout-minutes": 120,
+      "steps": [
+        {
+          "name": "ソース SHA を取得",
+          "uses": "actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+          "with": {
+            "ref": "${{ github.sha }}",
+            "persist-credentials": false
+          }
+        },
+        {
+          "name": "比較用の Python 3.10.11 を用意",
+          "uses": "actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0",
+          "with": {
+            "python-version": "3.10.11"
+          }
+        },
+        {
+          "name": "Rust と比較用の依存を用意",
+          "run": "python3 -B native/ci/build.py prepare --platform 'macos-x86_64'"
+        },
+        {
+          "name": "比較の道具を用意",
+          "run": "python3 -B native/ci/build.py mac-tools --platform macos-x86_64"
+        },
+        {
+          "name": "検査入口をビルド(この機種だけ・署名なし)",
+          "run": "cd native && CARGO_TARGET_DIR=\"$RUNNER_TEMP/target\" cargo build --release --locked -p dev-workflow-cli --example review_guard_contract"
+        },
+        {
+          "name": "道具の PATH",
+          "if": "${{ !cancelled() }}",
+          "run": "python3 -B -c \"import sys; sys.path.insert(0,'native/ci'); import build, s3d_ci; print('PATH='+s3d_ci.environment(build.workspace())['PATH'])\" >> \"$GITHUB_ENV\""
+        },
+        {
+          "name": "R4V の比較 universal-1",
+          "if": "${{ success() }}",
+          "env": {
+            "PART": "universal-1"
+          },
+          "run": "# $1: all(分けない全件)か、本の名前(thin-1 など)。時間と群ごとの内訳は比較器が出す\nset +e -u\nf=\"$RUNNER_TEMP/target/release/examples/review_guard_contract\"\nshasum -a 256 \"$f\"\nfor t in git grep bash; do echo \"道具 $t: $(command -v $t)\"; done\na=(); [ \"$PART\" = all ] || a=(--part \"$PART\")\ns=$(date +%s); R4V_COMPARISON_TIMEOUT=5400 python3 -u -B native/ci/check_review_guard.py --fixture \"$f\" --slowest 25 ${a[@]+\"${a[@]}\"}; rc=$?\necho \"$PART: 終了 $rc・$(( $(date +%s) - s )) 秒\"\nexit $rc\n"
+        }
+      ]
+    },
+    "r4v-intel-universal-2": {
+      "if": "${{ inputs.target == 'intel-universal-2' }}",
+      "runs-on": "macos-15-intel",
+      "timeout-minutes": 120,
+      "steps": [
+        {
+          "name": "ソース SHA を取得",
+          "uses": "actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+          "with": {
+            "ref": "${{ github.sha }}",
+            "persist-credentials": false
+          }
+        },
+        {
+          "name": "比較用の Python 3.10.11 を用意",
+          "uses": "actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0",
+          "with": {
+            "python-version": "3.10.11"
+          }
+        },
+        {
+          "name": "Rust と比較用の依存を用意",
+          "run": "python3 -B native/ci/build.py prepare --platform 'macos-x86_64'"
+        },
+        {
+          "name": "比較の道具を用意",
+          "run": "python3 -B native/ci/build.py mac-tools --platform macos-x86_64"
+        },
+        {
+          "name": "検査入口をビルド(この機種だけ・署名なし)",
+          "run": "cd native && CARGO_TARGET_DIR=\"$RUNNER_TEMP/target\" cargo build --release --locked -p dev-workflow-cli --example review_guard_contract"
+        },
+        {
+          "name": "道具の PATH",
+          "if": "${{ !cancelled() }}",
+          "run": "python3 -B -c \"import sys; sys.path.insert(0,'native/ci'); import build, s3d_ci; print('PATH='+s3d_ci.environment(build.workspace())['PATH'])\" >> \"$GITHUB_ENV\""
+        },
+        {
+          "name": "R4V の比較 universal-2",
+          "if": "${{ success() }}",
+          "env": {
+            "PART": "universal-2"
+          },
+          "run": "# $1: all(分けない全件)か、本の名前(thin-1 など)。時間と群ごとの内訳は比較器が出す\nset +e -u\nf=\"$RUNNER_TEMP/target/release/examples/review_guard_contract\"\nshasum -a 256 \"$f\"\nfor t in git grep bash; do echo \"道具 $t: $(command -v $t)\"; done\na=(); [ \"$PART\" = all ] || a=(--part \"$PART\")\ns=$(date +%s); R4V_COMPARISON_TIMEOUT=5400 python3 -u -B native/ci/check_review_guard.py --fixture \"$f\" --slowest 25 ${a[@]+\"${a[@]}\"}; rc=$?\necho \"$PART: 終了 $rc・$(( $(date +%s) - s )) 秒\"\nexit $rc\n"
+        }
+      ]
+    },
+    "r4v-intel-universal-3": {
+      "if": "${{ inputs.target == 'intel-universal-3' }}",
+      "runs-on": "macos-15-intel",
+      "timeout-minutes": 120,
+      "steps": [
+        {
+          "name": "ソース SHA を取得",
+          "uses": "actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+          "with": {
+            "ref": "${{ github.sha }}",
+            "persist-credentials": false
+          }
+        },
+        {
+          "name": "比較用の Python 3.10.11 を用意",
+          "uses": "actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0",
+          "with": {
+            "python-version": "3.10.11"
+          }
+        },
+        {
+          "name": "Rust と比較用の依存を用意",
+          "run": "python3 -B native/ci/build.py prepare --platform 'macos-x86_64'"
+        },
+        {
+          "name": "比較の道具を用意",
+          "run": "python3 -B native/ci/build.py mac-tools --platform macos-x86_64"
+        },
+        {
+          "name": "検査入口をビルド(この機種だけ・署名なし)",
+          "run": "cd native && CARGO_TARGET_DIR=\"$RUNNER_TEMP/target\" cargo build --release --locked -p dev-workflow-cli --example review_guard_contract"
+        },
+        {
+          "name": "道具の PATH",
+          "if": "${{ !cancelled() }}",
+          "run": "python3 -B -c \"import sys; sys.path.insert(0,'native/ci'); import build, s3d_ci; print('PATH='+s3d_ci.environment(build.workspace())['PATH'])\" >> \"$GITHUB_ENV\""
+        },
+        {
+          "name": "R4V の比較 universal-3",
+          "if": "${{ success() }}",
+          "env": {
+            "PART": "universal-3"
+          },
+          "run": "# $1: all(分けない全件)か、本の名前(thin-1 など)。時間と群ごとの内訳は比較器が出す\nset +e -u\nf=\"$RUNNER_TEMP/target/release/examples/review_guard_contract\"\nshasum -a 256 \"$f\"\nfor t in git grep bash; do echo \"道具 $t: $(command -v $t)\"; done\na=(); [ \"$PART\" = all ] || a=(--part \"$PART\")\ns=$(date +%s); R4V_COMPARISON_TIMEOUT=5400 python3 -u -B native/ci/check_review_guard.py --fixture \"$f\" --slowest 25 ${a[@]+\"${a[@]}\"}; rc=$?\necho \"$PART: 終了 $rc・$(( $(date +%s) - s )) 秒\"\nexit $rc\n"
+        }
+      ]
+    },
+    "r4v-intel-diag": {
+      "if": "${{ inputs.target == 'intel-diag' }}",
+      "runs-on": "macos-15-intel",
+      "timeout-minutes": 120,
+      "steps": [
+        {
+          "name": "ソース SHA を取得",
+          "uses": "actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+          "with": {
+            "ref": "${{ github.sha }}",
+            "persist-credentials": false
+          }
+        },
+        {
+          "name": "比較用の Python 3.10.11 を用意",
+          "uses": "actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0",
+          "with": {
+            "python-version": "3.10.11"
+          }
+        },
+        {
+          "name": "Rust と比較用の依存を用意",
+          "run": "python3 -B native/ci/build.py prepare --platform 'macos-x86_64'"
+        },
+        {
+          "name": "比較の道具を用意",
+          "run": "python3 -B native/ci/build.py mac-tools --platform macos-x86_64"
+        },
+        {
+          "name": "検査入口をビルド(この機種だけ・署名なし)",
+          "run": "cd native && CARGO_TARGET_DIR=\"$RUNNER_TEMP/target\" cargo build --release --locked -p dev-workflow-cli --example review_guard_contract"
+        },
+        {
+          "name": "深さのテスト",
+          "if": "${{ !cancelled() }}",
+          "run": "ulimit -n; cd native && CARGO_TARGET_DIR=\"$RUNNER_TEMP/target\" cargo test --locked -p dev-workflow-cli --example review_guard_contract -- legacy_depth"
+        },
+        {
+          "name": "道具の PATH",
+          "if": "${{ !cancelled() }}",
+          "run": "python3 -B -c \"import sys; sys.path.insert(0,'native/ci'); import build, s3d_ci; print('PATH='+s3d_ci.environment(build.workspace())['PATH'])\" >> \"$GITHUB_ENV\""
+        },
+        {
+          "name": "診断",
+          "if": "${{ !cancelled() }}",
+          "run": "shasum -a 256 \"$RUNNER_TEMP/target/release/examples/review_guard_contract\"; python3 -u -B native/ci/race2_mac.py \"$PWD\" \"$RUNNER_TEMP/target/release/examples/review_guard_contract\" 160 40"
+        }
+      ]
+    },
+    "r4v-arm-all": {
+      "if": "${{ inputs.target == 'arm-all' }}",
+      "runs-on": "macos-15",
+      "timeout-minutes": 120,
+      "steps": [
+        {
+          "name": "ソース SHA を取得",
+          "uses": "actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+          "with": {
+            "ref": "${{ github.sha }}",
+            "persist-credentials": false
+          }
+        },
+        {
+          "name": "比較用の Python 3.10.11 を用意",
+          "uses": "actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0",
+          "with": {
+            "python-version": "3.10.11"
+          }
+        },
+        {
+          "name": "Rust と比較用の依存を用意",
+          "run": "python3 -B native/ci/build.py prepare --platform 'macos-arm64'"
+        },
+        {
+          "name": "比較の道具を用意",
+          "run": "cd native/ci && python3 -B -c \"import build, s3d_ci; s3d_ci.prepare_tools('macos-arm64', build.workspace())\""
+        },
+        {
+          "name": "検査入口をビルド(この機種だけ・署名なし)",
+          "run": "cd native && CARGO_TARGET_DIR=\"$RUNNER_TEMP/target\" cargo build --release --locked -p dev-workflow-cli --example review_guard_contract"
+        },
+        {
+          "name": "道具の PATH(先の確かめ)",
+          "run": "python3 -B -c \"import sys; sys.path.insert(0,'native/ci'); import build, s3d_ci; print('PATH='+s3d_ci.environment(build.workspace())['PATH'])\" >> \"$GITHUB_ENV\""
+        },
+        {
+          "name": "認めた差の 2 件を先に流す",
+          "run": "rc=0; python3 -u -B native/ci/check_review_guard.py --fixture \"$RUNNER_TEMP/target/release/examples/review_guard_contract\" --only child-state || rc=$?; [ \"$rc\" = 2 ]"
+        },
+        {
+          "name": "単体検査",
+          "run": "cd native && CARGO_TARGET_DIR=\"$RUNNER_TEMP/target\" cargo test --locked -p dev-workflow-platform review_guard && CARGO_TARGET_DIR=\"$RUNNER_TEMP/target\" cargo test --locked -p dev-workflow-cli --example review_guard_contract -- --skip environment_guard:: --skip diff_snapshot:: --skip task_digest_definition:: --skip paths::bytes:: --skip paths::resolver:: --skip paths::unicode:: --skip host_check::"
+        },
+        {
+          "name": "道具の PATH",
+          "if": "${{ !cancelled() }}",
+          "run": "python3 -B -c \"import sys; sys.path.insert(0,'native/ci'); import build, s3d_ci; print('PATH='+s3d_ci.environment(build.workspace())['PATH'])\" >> \"$GITHUB_ENV\""
+        },
+        {
+          "name": "R4V の比較 all",
+          "if": "${{ success() }}",
+          "env": {
+            "PART": "all"
+          },
+          "run": "# $1: all(分けない全件)か、本の名前(thin-1 など)。時間と群ごとの内訳は比較器が出す\nset +e -u\nf=\"$RUNNER_TEMP/target/release/examples/review_guard_contract\"\nshasum -a 256 \"$f\"\nfor t in git grep bash; do echo \"道具 $t: $(command -v $t)\"; done\na=(); [ \"$PART\" = all ] || a=(--part \"$PART\")\ns=$(date +%s); R4V_COMPARISON_TIMEOUT=5400 python3 -u -B native/ci/check_review_guard.py --fixture \"$f\" --slowest 25 ${a[@]+\"${a[@]}\"}; rc=$?\necho \"$PART: 終了 $rc・$(( $(date +%s) - s )) 秒\"\nexit $rc\n"
+        },
+        {
+          "name": "SIGCHLD を無視した失敗の測定(各版 20 回)",
+          "if": "${{ !cancelled() }}",
+          "run": "python3 -u -B native/ci/sigchld_mac.py \"$PWD\" \"$RUNNER_TEMP/target/release/examples/review_guard_contract\""
+        }
+      ]
+    },
+    "r4v-arm-c": {
+      "if": "${{ inputs.target == 'arm-c' }}",
+      "runs-on": "macos-15",
+      "timeout-minutes": 120,
+      "steps": [
+        {
+          "name": "ソース SHA を取得",
+          "uses": "actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+          "with": {
+            "ref": "${{ github.sha }}",
+            "persist-credentials": false
+          }
+        },
+        {
+          "name": "比較用の Python 3.10.11 を用意",
+          "uses": "actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0",
+          "with": {
+            "python-version": "3.10.11"
+          }
+        },
+        {
+          "name": "Rust と比較用の依存を用意",
+          "run": "python3 -B native/ci/build.py prepare --platform 'macos-arm64'"
+        },
+        {
+          "name": "比較の道具を用意",
+          "run": "cd native/ci && python3 -B -c \"import build, s3d_ci; s3d_ci.prepare_tools('macos-arm64', build.workspace())\""
+        },
+        {
+          "name": "検査入口をビルド(この機種だけ・署名なし)",
+          "run": "cd native && CARGO_TARGET_DIR=\"$RUNNER_TEMP/target\" cargo build --release --locked -p dev-workflow-cli --example review_guard_contract"
+        },
+        {
+          "name": "道具の PATH",
+          "run": "python3 -B -c \"import sys; sys.path.insert(0,'native/ci'); import build, s3d_ci; print('PATH='+s3d_ci.environment(build.workspace())['PATH'])\" >> \"$GITHUB_ENV\""
+        },
+        {
+          "name": "自己検査と群 C",
+          "run": "f=\"$RUNNER_TEMP/target/release/examples/review_guard_contract\"; shasum -a 256 \"$f\"; rc=0; python3 -u -B native/ci/check_review_guard.py --fixture \"$f\" --groups C || rc=$?; [ \"$rc\" = 2 ]"
+        }
+      ]
+    },
+    "r4v-arm-self": {
+      "if": "${{ inputs.target == 'arm-self' }}",
+      "runs-on": "macos-15",
+      "timeout-minutes": 120,
+      "steps": [
+        {
+          "name": "ソース SHA を取得",
+          "uses": "actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+          "with": {
+            "ref": "${{ github.sha }}",
+            "persist-credentials": false
+          }
+        },
+        {
+          "name": "比較用の Python 3.10.11 を用意",
+          "uses": "actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0",
+          "with": {
+            "python-version": "3.10.11"
+          }
+        },
+        {
+          "name": "Rust と比較用の依存を用意",
+          "run": "python3 -B native/ci/build.py prepare --platform 'macos-arm64'"
+        },
+        {
+          "name": "比較の道具を用意",
+          "run": "cd native/ci && python3 -B -c \"import build, s3d_ci; s3d_ci.prepare_tools('macos-arm64', build.workspace())\""
+        },
+        {
+          "name": "検査入口をビルド(この機種だけ・署名なし)",
+          "run": "cd native && CARGO_TARGET_DIR=\"$RUNNER_TEMP/target\" cargo build --release --locked -p dev-workflow-cli --example review_guard_contract"
+        },
+        {
+          "name": "道具の PATH",
+          "run": "python3 -B -c \"import sys; sys.path.insert(0,'native/ci'); import build, s3d_ci; print('PATH='+s3d_ci.environment(build.workspace())['PATH'])\" >> \"$GITHUB_ENV\""
+        },
+        {
+          "name": "自己検査だけ",
+          "run": "f=\"$RUNNER_TEMP/target/release/examples/review_guard_contract\"; shasum -a 256 \"$f\"; python3 -u -B -c \"import sys,time; sys.path[:0]=['native/ci','native/ci/review_guard_fixtures']; import check_review_guard as c; t=time.monotonic(); print('自己検査',c.self_checks(),'件・秒',round(time.monotonic()-t,1))\""
+        }
+      ]
+    },
+    "r4v-arm-one": {
+      "if": "${{ inputs.target == 'arm-one' }}",
+      "runs-on": "macos-15",
+      "timeout-minutes": 120,
+      "steps": [
+        {
+          "name": "ソース SHA を取得",
+          "uses": "actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+          "with": {
+            "ref": "${{ github.sha }}",
+            "persist-credentials": false
+          }
+        },
+        {
+          "name": "比較用の Python 3.10.11 を用意",
+          "uses": "actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0",
+          "with": {
+            "python-version": "3.10.11"
+          }
+        },
+        {
+          "name": "Rust と比較用の依存を用意",
+          "run": "python3 -B native/ci/build.py prepare --platform 'macos-arm64'"
+        },
+        {
+          "name": "比較の道具を用意",
+          "run": "cd native/ci && python3 -B -c \"import build, s3d_ci; s3d_ci.prepare_tools('macos-arm64', build.workspace())\""
+        },
+        {
+          "name": "検査入口をビルド(この機種だけ・署名なし)",
+          "run": "cd native && CARGO_TARGET_DIR=\"$RUNNER_TEMP/target\" cargo build --release --locked -p dev-workflow-cli --example review_guard_contract"
+        },
+        {
+          "name": "道具の PATH",
+          "run": "python3 -B -c \"import sys; sys.path.insert(0,'native/ci'); import build, s3d_ci; print('PATH='+s3d_ci.environment(build.workspace())['PATH'])\" >> \"$GITHUB_ENV\""
+        },
+        {
+          "name": "強めた場面だけ",
+          "run": "f=\"$RUNNER_TEMP/target/release/examples/review_guard_contract\"; shasum -a 256 \"$f\"; for n in 1 2 3 4 5 6 7 8 9 10; do rc=0; python3 -u -B native/ci/check_review_guard.py --fixture \"$f\" --only I-sigint-precheck-wait || rc=$?; [ \"$rc\" = 2 ] || exit 1; done"
+        }
+      ]
+    },
+    "r4v-intel-one": {
+      "if": "${{ inputs.target == 'intel-one' }}",
+      "runs-on": "macos-15-intel",
+      "timeout-minutes": 120,
+      "steps": [
+        {
+          "name": "ソース SHA を取得",
+          "uses": "actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+          "with": {
+            "ref": "${{ github.sha }}",
+            "persist-credentials": false
+          }
+        },
+        {
+          "name": "比較用の Python 3.10.11 を用意",
+          "uses": "actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0",
+          "with": {
+            "python-version": "3.10.11"
+          }
+        },
+        {
+          "name": "Rust と比較用の依存を用意",
+          "run": "python3 -B native/ci/build.py prepare --platform 'macos-x86_64'"
+        },
+        {
+          "name": "比較の道具を用意",
+          "run": "python3 -B native/ci/build.py mac-tools --platform macos-x86_64"
+        },
+        {
+          "name": "検査入口をビルド(この機種だけ・署名なし)",
+          "run": "cd native && CARGO_TARGET_DIR=\"$RUNNER_TEMP/target\" cargo build --release --locked -p dev-workflow-cli --example review_guard_contract"
+        },
+        {
+          "name": "道具の PATH",
+          "run": "python3 -B -c \"import sys; sys.path.insert(0,'native/ci'); import build, s3d_ci; print('PATH='+s3d_ci.environment(build.workspace())['PATH'])\" >> \"$GITHUB_ENV\""
+        },
+        {
+          "name": "強めた場面だけ",
+          "run": "f=\"$RUNNER_TEMP/target/release/examples/review_guard_contract\"; shasum -a 256 \"$f\"; for n in 1 2 3 4 5 6 7 8 9 10; do rc=0; python3 -u -B native/ci/check_review_guard.py --fixture \"$f\" --only I-sigint-precheck-wait || rc=$?; [ \"$rc\" = 2 ] || exit 1; done"
+        }
+      ]
+    },
+    "r4v-arm-diag": {
+      "if": "${{ inputs.target == 'arm-diag' }}",
+      "runs-on": "macos-15",
+      "timeout-minutes": 120,
+      "steps": [
+        {
+          "name": "ソース SHA を取得",
+          "uses": "actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+          "with": {
+            "ref": "${{ github.sha }}",
+            "persist-credentials": false
+          }
+        },
+        {
+          "name": "比較用の Python 3.10.11 を用意",
+          "uses": "actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0",
+          "with": {
+            "python-version": "3.10.11"
+          }
+        },
+        {
+          "name": "Rust と比較用の依存を用意",
+          "run": "python3 -B native/ci/build.py prepare --platform 'macos-arm64'"
+        },
+        {
+          "name": "比較の道具を用意",
+          "run": "cd native/ci && python3 -B -c \"import build, s3d_ci; s3d_ci.prepare_tools('macos-arm64', build.workspace())\""
+        },
+        {
+          "name": "検査入口をビルド(この機種だけ・署名なし)",
+          "run": "cd native && CARGO_TARGET_DIR=\"$RUNNER_TEMP/target\" cargo build --release --locked -p dev-workflow-cli --example review_guard_contract"
+        },
+        {
+          "name": "道具の PATH",
+          "run": "python3 -B -c \"import sys; sys.path.insert(0,'native/ci'); import build, s3d_ci; print('PATH='+s3d_ci.environment(build.workspace())['PATH'])\" >> \"$GITHUB_ENV\""
+        },
+        {
+          "name": "診断",
+          "run": "python3 -u -B native/ci/child_state_mac.py \"$PWD\" \"$RUNNER_TEMP/target/release/examples/review_guard_contract\""
+        },
+        {
+          "name": "R4V の比較 all(まだ 1 回も流れていない全件)",
+          "if": "${{ !cancelled() }}",
+          "env": {
+            "PART": "all"
+          },
+          "run": "# $1: all(分けない全件)か、本の名前(thin-1 など)。時間と群ごとの内訳は比較器が出す\nset +e -u\nf=\"$RUNNER_TEMP/target/release/examples/review_guard_contract\"\nshasum -a 256 \"$f\"\nfor t in git grep bash; do echo \"道具 $t: $(command -v $t)\"; done\na=(); [ \"$PART\" = all ] || a=(--part \"$PART\")\ns=$(date +%s); R4V_COMPARISON_TIMEOUT=5400 python3 -u -B native/ci/check_review_guard.py --fixture \"$f\" --slowest 25 ${a[@]+\"${a[@]}\"}; rc=$?\necho \"$PART: 終了 $rc・$(( $(date +%s) - s )) 秒\"\nexit $rc\n"
         }
       ]
     }

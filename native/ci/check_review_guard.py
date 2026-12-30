@@ -140,8 +140,12 @@ def check_awaiting(units, machine):
 def check_mac_only(units):
     """Mac だけの期待を持つ件は、名前の一覧にある件だけ。"""
     actual = {case.name for _, case in units if case.mac is not None}
-    if actual != set(r4v1_cases.MAC_ONLY):
-        raise AssertionError(f'Mac だけの期待を持つ件が、MAC_ONLY と違う: {sorted(actual ^ set(r4v1_cases.MAC_ONLY))}')
+    wanted = set(r4v1_cases.MAC_ONLY) | r4v3_cases.MAC_ONLY
+    if actual != wanted:
+        raise AssertionError(f'Mac だけの期待を持つ件が、MAC_ONLY と違う: {sorted(actual ^ wanted)}')
+    marked = {case.name for machine in ('linux', 'mac') for _, case in load_units(machine) for step in case.steps if step.encoding_line is not None}
+    if marked != r4v3_cases.MAC_ONLY or any(step.encoding_line is not None for _, case in load_units('linux') for step in case.steps):
+        raise AssertionError(f'少なく伏せる差を認める件が、一覧と違う: {sorted(marked)}')
     return len(actual)
 
 
@@ -245,9 +249,12 @@ def self_check_part():
     return part_names(SELF_CHECK_KIND)[0]
 
 
-def split_number(name, total):
-    """件が何本目に入るか(0 から)。件の名前だけで決めるので、場面を足しても、ほかの件の行き先は変わらない。"""
-    return int(hashlib.sha256(name.encode('utf-8', 'surrogateescape')).hexdigest(), 16) % total
+def split_number(kind, name, total):
+    """件が何本目に入るか(0 から)。種類と件の名前だけで決めるので、場面を足しても、ほかの件の行き先は変わらない。
+
+    自己検査を流す 1 本目は、その分だけ長くなる。時間をならすため、1 本目の 4 件に 1 件ほどを 2 本目へ回す。"""
+    rest, number = divmod(int(hashlib.sha256(name.encode('utf-8', 'surrogateescape')).hexdigest(), 16), total)
+    return 1 if kind == SELF_CHECK_KIND and total > 1 and number == 0 and rest % 4 == 0 else number
 
 
 def part_of(unit, group, name):
@@ -267,7 +274,7 @@ def in_part(unit, group, name, part):
         raise AssertionError(f'知らない part: {part}(この CPU では {"・".join(part_names())})')
     kind = part.split('-')[0]
     names = part_names(kind)
-    return part_of(unit, group, name) in (kind, 'both') and names[split_number(name, len(names))] == part
+    return part_of(unit, group, name) in (kind, 'both') and names[split_number(kind, name, len(names))] == part
 
 
 def everything(units, machine):
@@ -311,7 +318,7 @@ def check_parts(units, machine, expected):
         if wrong:
             raise AssertionError(f'{kind} の本を合わせても、この種類の全件と同じにならない: {sorted(wrong)[:3]}')
         for number, part in enumerate(names):
-            moved = [item for item in picked[part] if split_number(item[2], len(names)) != number]
+            moved = [item for item in picked[part] if split_number(kind, item[2], len(names)) != number]
             if moved:
                 raise AssertionError(f'{part}: 名前で決まる本と違う本に入っている: {moved[:3]}')
     if set().union(*kinds.values()) != set(items):

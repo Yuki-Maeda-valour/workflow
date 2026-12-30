@@ -6,6 +6,7 @@ import collections
 import contextlib
 import copy
 import dataclasses
+import hashlib
 import io
 import json
 import os
@@ -217,6 +218,55 @@ class CompareTest(unittest.TestCase):
                             ('old', dataclasses.replace(twice, tree=blank)), ('new', twice), ('new', dataclasses.replace(cut, tree=blank, out=b'', err=b''))):
             with self.assertRaises(Mismatch, msg=repr((side, wrong))):
                 kind(side, wrong, before, normal)
+
+    def test_race_kind_of_the_precheck_folder(self):
+        """事前検査の一時フォルダが残る種類は、`tmp.<10 字>` のフォルダ 1 つだけで、ほかに何も無いときだけ。両版で同じ。"""
+        kind, name = r4v3_cases.race_kind, 'tmp.Ab3dEf7h1J'
+        root, full = ('dir', 0o755, None), ('file', 0o600, b'{}\n')
+        before = {b'.': root}
+        normal = result(code=0, out=b'CHECKS_SHA256=1\n', err=b'', tree={b'.': root, b'checks.json': full}, after={'left': [], 'alive': [], 'more': []})
+        after = {'left': [name], 'alive': [], 'more': [name]}
+        cut = dataclasses.replace(normal, code=-2, out=b'', err=HEADER + b'KeyboardInterrupt\n', tree=before, after=after)
+        both = [name, 'tmp.0123456789']
+        for side in ('old', 'new'):
+            self.assertEqual(kind(side, cut, before, normal), r4v3_cases.PRECHECK_LEFT)
+            for changes in (*({'after': {**after, **more}} for more in (
+                    {'left': both, 'more': both}, {'left': [name, 'review-guard-clean-<8>'], 'more': [name]}, {'left': ['tmp.short'], 'more': ['tmp.short']}, {'left': [name + 'x'], 'more': [name + 'x']},
+                    {'left': ['other'], 'more': ['other']}, {'more': []}, {'alive': ['main']})),  # `more` が空なら、フォルダではない(ファイルかリンク)
+                    {'tree': normal.tree}, {'tree': {b'.': root, b'checks.json': ('file', 0o600, b'')}}, {'tree': {b'.': root, b'repo/a': full}}, {'tree': {}},
+                    {'code': 0}, {'code': 2}, {'code': -9}, {'out': normal.out}, {'err': b''}, {'err': b'KeyboardInterrupt\n'}):
+                with self.assertRaises(Mismatch, msg=repr((side, changes))):
+                    kind(side, dataclasses.replace(cut, **changes), before, normal)
+
+    def test_race_kind_of_the_monitor_on_mac(self):
+        """監督が信号の準備の前に終わった形の、Mac だけの文。ほかの条件は 1 つも緩めない。両版で同じ。"""
+        kind = r4v3_cases.race_kind
+        root, full = ('dir', 0o755, None), ('file', 0o600, b'{}\n')
+        before = {b'.': root}
+        normal = result(code=0, out=b'CHECKS_SHA256=1\n', err=b'', tree={b'.': root, b'checks.json': full}, after={'left': [], 'alive': [], 'more': []})
+        names = ['review-guard-checks-abcd_123', 'review-guard-clean-abcd_123']
+        places = f'; 検証用コピーを保持: /t/{names[1]}; 診断: /t/{names[0]}\n'
+        text = 'ERROR: 品質プロセスの回収を確認できない: [Errno 1] Operation not permitted'
+        after = {'left': names, 'alive': [], 'more': names}
+        cut = dataclasses.replace(normal, code=2, out=b'', err=(text + places).encode(), tree=before, after=after)
+        for side in ('old', 'new'):
+            with mock.patch.object(r4v3_cases, 'IS_LINUX', False):
+                self.assertEqual(kind(side, cut, before, normal), r4v3_cases.KILLED)
+                for changes in ({'code': 0}, {'code': 1}, {'code': -2}, {'out': b'x'}, {'tree': normal.tree}, {'tree': {**before, b'checks.json': ('file', 0o600, b'')}}, {'tree': {**before, b'a': full}},
+                                {'after': {**after, 'left': names[:1]}}, {'after': {**after, 'left': names[1:]}}, {'after': {**after, 'left': []}}, {'after': {**after, 'left': [*names, 'other']}}, {'after': {**after, 'alive': ['main']}},
+                                {'err': (text + '\n').encode()}, {'err': ('x' + text + places).encode()}, {'err': (text + places + 'x').encode()}, {'err': (text.replace('1]', '3]') + places).encode()}):
+                    with self.assertRaises(Mismatch, msg=repr((side, changes))):
+                        kind(side, dataclasses.replace(cut, **changes), before, normal)
+            with mock.patch.object(r4v3_cases, 'IS_LINUX', True), self.assertRaises(Mismatch):
+                kind(side, cut, before, normal)
+
+    def test_folders_left_ignores_files_and_links(self):
+        with tempfile.TemporaryDirectory() as base:
+            place = Path(base) / 'tmp'
+            (place / 'folder').mkdir(parents=True)
+            (place / 'file').touch()
+            (place / 'link').symlink_to(place / 'folder')
+            self.assertEqual(r4v3_cases.folders_left(mock.Mock(**{'slot.aux': Path(base)})), ['folder'])
 
     def test_sigchld_is_fixed(self):
         check = harness.check_sigchld
@@ -636,7 +686,7 @@ class TableTest(unittest.TestCase):
                 for machine in units:
                     totals = subject.check_parts(units[machine], machine, expected)
                     self.assertEqual({kind: sum(totals[part] for part in subject.part_names(kind)) for kind in subject.PART_KINDS}, whole[machine])
-                home = f'thin-{subject.split_number(name, total) + 1}'
+                home = f'thin-{subject.split_number("thin", name, total) + 1}'
                 other = next(part for part in subject.part_names('thin') if part != home)
                 for pattern, change in (('同じ件を 2 回流す', {other: True}), ('全件と同じにならない', {home: False}), ('違う本に入っている', {home: False, other: True}),
                                         ('全件と同じにならない', {'universal-1': True})):
@@ -653,7 +703,14 @@ class TableTest(unittest.TestCase):
                     with self.assertRaisesRegex(AssertionError, '知らない part'):
                         subject.in_part('r4v1', 'E', name, unknown)
         # 行き先は、件の名前の sha256 だけで決まる(固定の値)。
-        self.assertEqual([[subject.split_number(item, total) for total in (1, 2, 3)] for item in (name, 'I-race-sigint-run-checks', 'F-plan-sha-empty')], [[0, 0, 0], [0, 1, 1], [0, 0, 1]])
+        self.assertEqual([[subject.split_number('universal', item, total) for total in (1, 2, 3)] for item in (name, 'I-race-sigint-run-checks', 'F-plan-sha-empty')], [[0, 0, 0], [0, 1, 1], [0, 0, 1]])
+        # 自己検査を流す thin の 1 本目からは、4 件に 1 件ほどが 2 本目へ回る。ほかの行き先は変わらない。
+        names = {item[2] for item in subject.everything(units['mac'], 'mac') if subject.part_of(*item) in ('thin', 'both')}
+        for total in (1, 2, 3):
+            pairs = [(subject.split_number('universal', item, total), subject.split_number('thin', item, total)) for item in names]
+            first, moved = sum(plain == 0 for plain, _ in pairs), pairs.count((0, 1))
+            self.assertTrue(all(plain == thin or (plain, thin) == (0, 1) for plain, thin in pairs))
+            self.assertTrue(first * 0.2 < moved < first * 0.3 if total > 1 else moved == 0, (total, first, moved))
         # CI の行の検査が表から作る本の名前は、比較器が受け付ける名前と同じ。
         for job, kind in check_workflow.R4V_KINDS.items():
             for platform, cpu in check_workflow.R4V_CPUS.items():
@@ -760,7 +817,7 @@ class TableTest(unittest.TestCase):
         """Mac だけの期待は、一覧の名前の件だけに、Mac だけで効く。#593 待ちの印は Linux だけ。"""
         linux, mac = ({case.name: case for _, case in subject.load_units(machine)} for machine in ('linux', 'mac'))
         self.assertEqual(sorted(name for name in linux if repr(linux[name].steps[0].check) != repr(mac[name].steps[0].check) or linux[name].steps[0].rust != mac[name].steps[0].rust
-                                or mac[name].wanted), sorted(r4v1_cases.MAC_ONLY))
+                                or linux[name].steps[0].encoding_line != mac[name].steps[0].encoding_line or mac[name].wanted), sorted({*r4v1_cases.MAC_ONLY, *r4v3_cases.MAC_ONLY}))
         self.assertFalse([case.name for case in linux.values() if case.wanted])
         self.assertEqual((subject.check_awaiting(subject.load_units('linux'), 'linux'), subject.check_awaiting(subject.load_units('mac'), 'mac')), (2, 0))
         with self.assertRaises(AssertionError):
@@ -771,6 +828,61 @@ class TableTest(unittest.TestCase):
         for broken in ({}, {'other': 1}):
             with self.assertRaises(ValueError):
                 dataclasses.replace(extra, mac=broken).on('mac')
+
+    def test_encoding_line_is_the_only_allowed_difference(self):
+        shown = harness.ENCODING_NAME + b'=0x%X:0x0:0x0' % os.getuid()
+        sha = lambda raw: hashlib.sha256(raw).hexdigest().encode()
+        size = 8 + len(shown) + 1
+
+        def side(line, before=b'A=1\n', more=b'', forged=None, total=size, raw=None):
+            kept = before + (b'' if line is None else line + b'\n') + b'Z=1\n'
+            record = b'{"file": "checks.json.0.stdout", "kept_from_byte": 0, "sha256": "' + (forged or sha(kept)) + b'", "total_bytes": %d}' % total + b', "stdout_sha256": "' + (sha(b'%d' % total) if raw is None else raw) + b'"' + more
+            return Result(0, b'CHECKS_SHA256=' + sha(record) + b'\n', b'', {b'checks.json': ('file', 0o600, record), b'checks.json.0.stdout': ('file', 0o600, kept)}, [], [], None)
+        step = Step([], calls=False, encoding_line='checks.json.0.stdout')
+        old = side(harness.ENCODING_MASKED)
+        name = harness.ENCODING_NAME + b'='
+        more = {'more': b' '}, {'forged': b'0' * 64}, {'before': b'A=2\n'}, {'before': b'A=1\nB=1\n'}
+        # Intel は値の行がちょうど 1 行、Apple は 0 行。もう一方の形は、どちらの CPU でも不一致にする。
+        for cpu, good, wrong in (('x86_64', side(shown), [side(None), side(None, total=8), side(shown, total=8), side(shown + b' '), side(name + b'0x1F5:0x0'), side(name + b'0x1F5:0x0:zz')]),
+                                 ('arm64', side(None, total=8), [side(shown), side(shown, total=8), side(None), side(None, total=7), side(None, total=9), side(None, total=8, raw=sha(b'%d' % size)), side(None, total=8, raw=b'x'),
+                                                                  side(None, total=8, more=b', "stdout_sha256": "' + sha(b'8') + b'"')])):
+            line, total = (shown, size) if cpu == 'x86_64' else (None, 8)
+            wrong += [old, side(b'B=1', total=total), side(shown + b'\n' + shown, total=total), side(name, total=total), *(side(line, total=total, **changes) for changes in more),
+                      dataclasses.replace(good, out=old.out), dataclasses.replace(good, code=2), dataclasses.replace(good, tree={})]
+            with mock.patch.object(harness.platform, 'machine', lambda cpu=cpu: cpu):
+                harness.compare(step, old, good, {})
+                with self.assertRaises(Mismatch):
+                    harness.compare(dataclasses.replace(step, encoding_line=None), old, good, {})
+                for new in wrong:
+                    with self.assertRaises(Mismatch, msg=repr((cpu, new))):
+                        harness.compare(step, old, new, {})
+                for broken in (side(shown), side(None), side(b'B=1'), side(harness.ENCODING_MASKED + b'\n' + harness.ENCODING_MASKED)):
+                    with self.assertRaises(Mismatch, msg=repr((cpu, broken))):
+                        harness.compare(step, broken, good, {})
+        with mock.patch.object(harness.platform, 'machine', lambda: 'other'), self.assertRaises(ValueError):
+            harness.compare(step, old, side(shown), {})
+
+    def test_raw_output_of_the_encoding_line(self):
+        with tempfile.TemporaryDirectory(prefix='r4v-self-') as folder:
+            root = Path(folder)
+            env = {'HOME': '/h', 'TMPDIR': folder, 'R4V_CONTRACT_TEMP_NAMES': '["clean_01", "check_01"]'}
+            line = f'{harness.ENCODING_NAME.decode()}={harness.encoding_value()}\n'
+            raw = f'HOME=/h\n{line}{os.path.realpath(folder)}/review-guard-clean-clean_01\n'
+            kept = f'HOME=<環境変数 HOME>\n{harness.ENCODING_MASKED.decode()}\n<検証用コピー>\n'
+
+            def check(kept, raw, **more):
+                (root / 'checks.json.0.stdout').write_text(kept, encoding='utf-8')
+                noted = {'total_bytes': len(raw.encode()), 'kept_from_byte': 0, **more}
+                (root / 'checks.json').write_text(json.dumps({'results': [{'stdout_sha256': hashlib.sha256(raw.encode()).hexdigest(), 'kept_output': {'stdout': noted}}]}), encoding='utf-8')
+                harness.check_raw_output('checks.json.0.stdout', 'x', env, root)
+            check(kept, raw)
+            check(kept.replace(harness.ENCODING_MASKED.decode() + '\n', ''), raw.replace(line, ''))
+            for wrong in ((kept, raw.replace(line, '')), (kept.replace(harness.ENCODING_MASKED.decode() + '\n', ''), raw), (kept, raw + 'x'), (kept, raw.replace('/h', '/i'))):
+                with self.assertRaises(Mismatch):
+                    check(*wrong)
+            for more in ({'total_bytes': 1}, {'kept_from_byte': 1}):
+                with self.assertRaises(Mismatch):
+                    check(kept, raw, **more)
 
     def test_receipt_samples(self):
         self.assertEqual(sorted(path.stem for path in receipts.FOLDER.glob('*.json')), sorted(receipts.NAMES))
