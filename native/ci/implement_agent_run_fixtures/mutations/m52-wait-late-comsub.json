@@ -1,0 +1,10 @@
+{
+ "name": "m52-wait-late-comsub",
+ "group": "知らせの行",
+ "case": "mktempが送る信号",
+ "about": "コマンド置換の道具の終了値を受け取った直後だけ、届いた信号を確かめない",
+ "file": "native/crates/cli/src/commands/implement_agent/launch.rs",
+ "old": "                if let Some(signal) = shell.dies_now_signal(kind.wait()) {\n                    return Err(shell.die_by(signal));\n                }\n                return Ok(Status {",
+ "new": "                let late = shell.dies_now_signal(kind.wait());\n                if let Some(signal) = late.filter(|_| kind != Kind::Comsub) {\n                    return Err(shell.die_by(signal));\n                }\n                return Ok(Status {",
+ "repeat": 10
+}

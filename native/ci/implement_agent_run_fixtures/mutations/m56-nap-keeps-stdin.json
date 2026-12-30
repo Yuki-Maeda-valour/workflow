@@ -1,0 +1,9 @@
+{
+ "name": "m56-nap-keeps-stdin",
+ "group": "本体の SIGKILL",
+ "case": "標準入力の書き手",
+ "about": "待ちの代わりの子が、本体の標準入力を持ち続ける",
+ "file": "native/crates/platform/src/runner_process.rs",
+ "old": "        unsafe { libc::close(0) };\n",
+ "new": ""
+}

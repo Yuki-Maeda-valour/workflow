@@ -45,6 +45,14 @@ pub fn path_field(value: &[u8]) -> Vec<u8> {
     }
 }
 
+/// `sanitize` :465(表示の行にだけ掛ける。比較は置き換える前のバイト列で行う)。
+pub fn sanitize(value: &[u8]) -> Vec<u8> {
+    value
+        .iter()
+        .map(|&c| if is_control(c) { b'?' } else { c })
+        .collect()
+}
+
 /// `printf -v ch "\\$oct"` が stderr へ出す診断(「printf: 」より後ろ)と終了値。
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PrintfNote {
@@ -318,6 +326,24 @@ pub fn quoteaf(value: &[u8]) -> Vec<u8> {
         return out;
     }
     shell_pass(value, first.pending).out
+}
+
+/// coreutils 9.4 の `quotef`(`cat` の文の名前)。引用の要る文字があるときだけ `quoteaf` の形にする
+/// (`:` も要る側。基準の容器の `cat` で測った)。
+pub fn quotef(value: &[u8]) -> Vec<u8> {
+    let plain = |(index, byte): (usize, &u8)| match byte {
+        b'#' | b'~' => index != 0,
+        b'{' | b'}' => value.len() != 1,
+        b':' | b' ' | b'!' | b'"' | b'$' | b'&' | b'\'' | b'(' | b')' | b'*' | b';' | b'<'
+        | b'=' | b'>' | b'?' | b'[' | b'\\' | b'^' | b'`' | b'|' => false,
+        0x21..=0x7e => true,
+        _ => false,
+    };
+    if !value.is_empty() && value.iter().enumerate().all(plain) {
+        value.to_vec()
+    } else {
+        quoteaf(value)
+    }
 }
 
 struct Pass {

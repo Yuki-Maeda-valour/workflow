@@ -1,0 +1,9 @@
+{
+ "name": "m29-second-int",
+ "group": "走行中の信号",
+ "case": "本体-道2-2回目INT",
+ "about": "2 回目の INT ですぐ終わる",
+ "file": "native/crates/cli/src/commands/implement_agent/shell.rs",
+ "old": "                    && !(signal == os::SIGINT && wait == Wait::Foreground)\n",
+ "new": ""
+}

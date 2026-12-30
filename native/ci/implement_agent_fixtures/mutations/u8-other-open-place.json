@@ -1,0 +1,8 @@
+{
+ "name": "u8-other-open-place",
+ "group": "文字コード",
+ "about": "切れた字と `\\` の並びを含むログの場所で、ログを開く所だけが、`\\` の無い別のフォルダになる(文は元の名前のまま)",
+ "file": "native/crates/cli/src/commands/implement_agent/log_place.rs",
+ "old": "    if let Opened::No = open_log(shell, &pin, &name)? {\n        // 検査と作成の間に置かれた物は",
+ "new": "    let odd = pin.dir.windows(2).position(|pair| pair[0] >= 0x80 && pair[1] == b'\\\\');\n    let place = match odd {\n        Some(at) => {\n            let mut other = pin.dir.clone();\n            other.remove(at + 1);\n            let _ = std::fs::create_dir_all(<std::ffi::OsStr as std::os::unix::ffi::OsStrExt>::from_bytes(&other));\n            join(&other, &name)\n        }\n        None => name.clone(),\n    };\n    if let Opened::No = open_log(shell, &pin, &place)? {\n        // 検査と作成の間に置かれた物は"
+}

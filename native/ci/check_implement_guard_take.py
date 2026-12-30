@@ -53,7 +53,7 @@ SYSTEM = 'linux' if sys.platform.startswith('linux') else 'darwin' if sys.platfo
 LINUX = SYSTEM == 'linux'
 FIXTURE = None
 BASH = None
-BOUNDARY = 99
+RETIRED_CODE = 99       # 消した境界の印の終了値(S3I-C2 #579)。どの読み手でも不合格
 
 
 def load(path, name):
@@ -456,7 +456,8 @@ def state_of(result):
     return ''
 
 
-def record_tree(state, xattr):
+def record_tree(state, xattr, unreadable=None):
+    """記録の中の全部の物。unreadable を渡すと、読めないファイルの中身をその値にする(渡さなければ失敗)。"""
     if not state or not os.path.isdir(state):
         return {}
     out = {}
@@ -470,7 +471,12 @@ def record_tree(state, xattr):
             if stat.S_ISLNK(info.st_mode):
                 data = os.readlink(full)
             elif stat.S_ISREG(info.st_mode):
-                data = Path(os.fsdecode(full)).read_bytes()
+                try:
+                    data = Path(os.fsdecode(full)).read_bytes()
+                except PermissionError:
+                    if unreadable is None:
+                        raise
+                    data = unreadable
             else:
                 data = b''
             entry = [kind, stat.S_IMODE(info.st_mode), data]
@@ -1515,8 +1521,13 @@ def check_noshebang_git(case, world, old, new, problems):
     child = [line.split()[0] for line in lines if want in line]
     if not child:
         problems.append(f'子が ENOEXEC の文を書かない: {text[-600:]!r}')
-    elif not any(line.startswith(child[0] + ' ') and 'exit_group(126)' in line for line in lines):
+    elif not exited_126(lines, child[0]):
         problems.append('ENOEXEC の文を書いた子の終了値が 126 でない')
+
+
+def exited_126(lines, pid):
+    """strace の記録で、その pid が終了値 126 で終わったか。ほかのプロセスの行が挟まって 2 行に分かれた記録は、始まりの行で読む(#614)。"""
+    return any(re.match(re.escape(pid) + r' +exit_group\(126(?:\)| <unfinished \.\.\.>)', line) for line in lines)
 
 
 def snapshot_repo(world):
@@ -1602,7 +1613,8 @@ READERS = (
     ('Rust restore-taskmd', False, 'restore-taskmd', None),
     ('Rust cleanup', False, 'cleanup', None),
     ('Rust config-check(旧版と同じ)', False, 'config-check', None),
-    ('Rust compare(境界)', False, 'compare', ('0', None)),
+    ('Rust compare(変化なし・--run-rc 0。旧版と同じ)', False, 'compare', ('0', None)),
+    ('Rust compare(変化あり・--run-rc 1。旧版と同じ)', False, 'compare', ('1', 'change')),
 )
 
 
@@ -1664,6 +1676,21 @@ def scrub_volatile(data):
     return json.dumps(walk(value), ensure_ascii=False, sort_keys=True).encode()
 
 
+READER_CODES = {('config-check', None): 0, ('compare', ('0', None)): 0, ('compare', ('1', 'change')): 31}
+
+
+def judge_reader(sub, extra, old, new):
+    """同じ記録を読んだ旧版と Rust の config-check・compare。終わり方は読み方ごとに 1 つに決まる。"""
+    want = READER_CODES[sub, extra]
+    if new.code == RETIRED_CODE:
+        raise Mismatch(f'Rust の {sub} が、消した境界の印の終了値 {RETIRED_CODE} を返した')
+    if (new.code, new.stdout, new.stderr) != (old.code, old.stdout, old.stderr):
+        raise Mismatch(f'Rust の {sub} が旧版と違う: 旧版 {old.code} {old.stdout!r} {old.stderr!r} / '
+                       f'Rust {new.code} {new.stdout!r} {new.stderr!r}')
+    if old.code != want:
+        raise Mismatch(f'{sub} の終了値が狙いと違う(狙い {want} / 今 {old.code}): {old.stderr!r}')
+
+
 def run_cross_read(case, root, outcome):
     base = Path(root) / f'cross-{outcome.count + len(outcome.failures)}'
     base.mkdir(parents=True)
@@ -1703,13 +1730,8 @@ def run_cross_read(case, root, outcome):
                     (world.repo / 'a.txt').write_bytes(b'changed after take\n')
                 argv = reader_argv(sub, world, fields, extra)
                 result = run_reader(world, legacy, argv, env)
-                if not legacy and sub == 'config-check':        # S3I-C #476 から、全部を Rust が行う
-                    old = run_reader(world, True, argv, env)
-                    if result.code != 0 or (result.code, result.stdout, result.stderr) != (old.code, old.stdout, old.stderr):
-                        raise Mismatch(f'Rust の config-check が旧版と違う: {result.code} {result.stdout!r} {result.stderr!r}')
-                if not legacy and sub == 'compare':             # 照合が同じなので、取り直しの前の境界で止まる
-                    if result.code != BOUNDARY or result.stderr != A.BOUNDARY_LINE or result.stdout:
-                        raise Mismatch(f'Rust の compare が照合の後に境界で止まらない: {result.code} {result.stderr!r}')
+                if not legacy and sub in ('config-check', 'compare'):       # git を起動する 2 つ。同じ記録を旧版でも読む
+                    judge_reader(sub, extra, run_reader(world, True, argv, env), result)
                 after = record_tree(taken.state, False)
                 results[legacy_take] = (result.code, scrub(result.stdout), scrub(result.stderr),
                                         sorted((k, v[:2]) for k, v in after.items()))

@@ -1,0 +1,9 @@
+{
+ "name": "m51-notice-killed-line",
+ "group": "知らせの行",
+ "case": "中止の後のrm-TERMを無視",
+ "about": "KILL で止めたランナーの知らせの行(478 行)を出さない",
+ "file": "native/crates/cli/src/commands/implement_agent/runner.rs",
+ "old": "    notify_background(shell, &status, notice);\n}",
+ "new": "    let _ = (&status, notice);\n}"
+}

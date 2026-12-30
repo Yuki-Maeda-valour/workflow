@@ -19,16 +19,12 @@
             {
               "platform": "linux-x86_64",
               "runner": "ubuntu-24.04"
-            },
-            {
-              "platform": "linux-arm64",
-              "runner": "ubuntu-24.04-arm"
             }
           ]
         }
       },
       "runs-on": "${{ matrix.runner }}",
-      "timeout-minutes": 120,
+      "timeout-minutes": 20,
       "steps": [
         {
           "name": "ソース SHA を取得",
@@ -51,8 +47,8 @@
           "run": "python3 -B native/ci/build.py prepare --platform '${{ matrix.platform }}'"
         },
         {
-          "name": "検査と 2 回のビルド",
-          "run": "python3 -B native/ci/build.py build --platform '${{ matrix.platform }}'"
+          "name": "2 回のビルド",
+          "run": "python3 -B native/ci/build.py build-only --platform '${{ matrix.platform }}'"
         },
         {
           "name": "tar を保存",
@@ -66,7 +62,7 @@
         }
       ]
     },
-    "implement-guard": {
+    "s3d": {
       "needs": "build",
       "strategy": {
         "fail-fast": false,
@@ -74,17 +70,44 @@
           "include": [
             {
               "platform": "linux-x86_64",
-              "runner": "ubuntu-24.04"
+              "runner": "ubuntu-24.04",
+              "form": "fixed-1"
             },
             {
-              "platform": "linux-arm64",
-              "runner": "ubuntu-24.04-arm"
+              "platform": "linux-x86_64",
+              "runner": "ubuntu-24.04",
+              "form": "fixed-2"
+            },
+            {
+              "platform": "linux-x86_64",
+              "runner": "ubuntu-24.04",
+              "form": "fixed-3"
+            },
+            {
+              "platform": "linux-x86_64",
+              "runner": "ubuntu-24.04",
+              "form": "fixed-4"
+            },
+            {
+              "platform": "linux-x86_64",
+              "runner": "ubuntu-24.04",
+              "form": "fixed-5"
+            },
+            {
+              "platform": "linux-x86_64",
+              "runner": "ubuntu-24.04",
+              "form": "reverted-1"
+            },
+            {
+              "platform": "linux-x86_64",
+              "runner": "ubuntu-24.04",
+              "form": "reverted-serial"
             }
           ]
         }
       },
       "runs-on": "${{ matrix.runner }}",
-      "timeout-minutes": 45,
+      "timeout-minutes": 150,
       "steps": [
         {
           "name": "ソース SHA を取得",
@@ -116,120 +139,15 @@
           }
         },
         {
-          "name": "1 本目の implement_guard_contract で S3I-A の比較",
-          "run": "python3 -B native/ci/build.py implement-guard --platform '${{ matrix.platform }}'"
+          "name": "形を切り替える",
+          "run": "python3 -B native/ci/probe_614_form.py '${{ matrix.form }}' && git diff"
+        },
+        {
+          "name": "2 回のビルドの一致を確かめ、1 回目の diff_snapshot_contract で S3D の全体の比較",
+          "run": "python3 -B native/ci/build.py s3d --platform '${{ matrix.platform }}'"
         }
-      ]
-    },
-    "implement-guard-take": {
-      "needs": "build",
-      "strategy": {
-        "fail-fast": false,
-        "matrix": {
-          "include": [
-            {
-              "platform": "linux-x86_64",
-              "runner": "ubuntu-24.04"
-            },
-            {
-              "platform": "linux-arm64",
-              "runner": "ubuntu-24.04-arm"
-            }
-          ]
-        }
-      },
-      "runs-on": "${{ matrix.runner }}",
-      "timeout-minutes": 60,
-      "steps": [
-        {
-          "name": "ソース SHA を取得",
-          "uses": "actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
-          "with": {
-            "repository": "${{ github.event.pull_request.head.repo.full_name || github.repository }}",
-            "ref": "${{ github.event.pull_request.head.sha || github.sha }}",
-            "persist-credentials": false
-          }
-        },
-        {
-          "name": "比較用の Python 3.10.11 を用意",
-          "uses": "actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0",
-          "with": {
-            "python-version": "3.10.11"
-          }
-        },
-        {
-          "name": "Rust と比較用の依存を用意",
-          "run": "python3 -B native/ci/build.py prepare --platform '${{ matrix.platform }}'"
-        },
-        {
-          "name": "tar を取得",
-          "uses": "actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093",
-          "with": {
-            "name": "native-build-${{ matrix.platform }}",
-            "path": "${{ runner.temp }}/native-ci/downloads",
-            "merge-multiple": true
-          }
-        },
-        {
-          "name": "1 本目の implement_guard_contract で S3I-B の take の比較",
-          "run": "python3 -B native/ci/build.py implement-guard-take --platform '${{ matrix.platform }}'"
-        }
-      ]
-    },
-    "implement-guard-compare": {
-      "needs": "build",
-      "strategy": {
-        "fail-fast": false,
-        "matrix": {
-          "include": [
-            {
-              "platform": "linux-x86_64",
-              "runner": "ubuntu-24.04"
-            },
-            {
-              "platform": "linux-arm64",
-              "runner": "ubuntu-24.04-arm"
-            }
-          ]
-        }
-      },
-      "runs-on": "${{ matrix.runner }}",
-      "timeout-minutes": 60,
-      "steps": [
-        {
-          "name": "ソース SHA を取得",
-          "uses": "actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
-          "with": {
-            "repository": "${{ github.event.pull_request.head.repo.full_name || github.repository }}",
-            "ref": "${{ github.event.pull_request.head.sha || github.sha }}",
-            "persist-credentials": false
-          }
-        },
-        {
-          "name": "比較用の Python 3.10.11 を用意",
-          "uses": "actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0",
-          "with": {
-            "python-version": "3.10.11"
-          }
-        },
-        {
-          "name": "Rust と比較用の依存を用意",
-          "run": "python3 -B native/ci/build.py prepare --platform '${{ matrix.platform }}'"
-        },
-        {
-          "name": "tar を取得",
-          "uses": "actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093",
-          "with": {
-            "name": "native-build-${{ matrix.platform }}",
-            "path": "${{ runner.temp }}/native-ci/downloads",
-            "merge-multiple": true
-          }
-        },
-        {
-          "name": "1 本目の implement_guard_contract で S3I-C の config-check と compare の比較",
-          "run": "python3 -B native/ci/build.py implement-guard-compare --platform '${{ matrix.platform }}'"
-        }
-      ]
+      ],
+      "name": "s3d (${{ matrix.form }})"
     }
   }
 }

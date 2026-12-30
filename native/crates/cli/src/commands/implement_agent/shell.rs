@@ -7,21 +7,20 @@
 //!   bash と同じに扱う(`QUIT` と `run_pending_traps` の位置)。
 //! - 失敗した命令は、受けた信号を先に確かめてから、errexit の働く所なら ERR の罠へ進む。
 //! - `die`・`on_err`・`on_signal` は、ログを開いた後(`LOG_FD_OPEN` が 1)なら、差し替えの確かめ・モデルの行・
-//!   結果の行もログへ書く(`log_text`)。プローブと本実行の生出力の節(`log_block`)は、値が空のこの区間では
-//!   書かれない。R4X-3 が `RESULT_BLOCKS` の印の所へ足す。
+//!   結果の行もログへ書く(`log_text`)。`on_err`・`on_signal` は、走っている子を先に止め、得られた分の生出力を
+//!   節と stdout に残す(`output::result_blocks`)。
 //! - ログの fd は、旧版の `exec 7>` と同じ論理の番号 7 で書く(`Io::attach_log` が本物の fd と結ぶ。プロセスの
 //!   fd 7 には触れない)。
-use super::World;
 use super::launch;
 use super::locale::{Codeset, ToolLocale};
+use super::output::{self, Files, Halted, Wanted};
 use super::remove;
+use super::runner::Running;
 use super::sites::{self, Site};
 use super::stdio::{Io, LOG_FD, Stream, Writer};
+use super::{SCRIPT_NAME, World};
 use dev_workflow_platform::implement_agent as os;
 use std::os::fd::OwnedFd;
-
-/// bash の文の先頭に出す、旧版の呼出名(2026-11-11 17:58・21:35 の決定の固定名)。
-pub const SCRIPT_NAME: &[u8] = b"implement-agent.sh";
 
 /// 終わり方。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -105,10 +104,22 @@ pub enum Point {
     RmBefore,
     /// 937 行の手前。
     Boundary,
+    /// 473・475 行の `timeout -k 1 1 true`(いつも起動するので、PATH の包みが止める)。
+    TimeoutCheck,
+    /// 946・957 行の `grep`。
+    HelpGrep,
+    /// 1006 行の `cat`(プローブの失敗の生出力)。
+    ProbeCat,
+    /// 1022 行の `wc`(プロンプトを開いた後)。
+    PromptWc,
+    /// 164 行の `cat`(`log_block`)。
+    BlockCat,
+    /// 1041・1046・1054 行の `cat`。
+    OutCat,
 }
 
 impl Point {
-    pub const ALL: [Self; 23] = [
+    pub const ALL: [Self; 29] = [
         Self::Grep,
         Self::Dirname,
         Self::Basename,
@@ -132,6 +143,12 @@ impl Point {
         Self::Rm,
         Self::RmBefore,
         Self::Boundary,
+        Self::TimeoutCheck,
+        Self::HelpGrep,
+        Self::ProbeCat,
+        Self::PromptWc,
+        Self::BlockCat,
+        Self::OutCat,
     ];
 
     pub fn name(self) -> &'static str {
@@ -159,6 +176,12 @@ impl Point {
             Self::Rm => "rm",
             Self::RmBefore => "rm-before",
             Self::Boundary => "boundary",
+            Self::TimeoutCheck => "timeout-check",
+            Self::HelpGrep => "help-grep",
+            Self::ProbeCat => "probe-cat",
+            Self::PromptWc => "prompt-wc",
+            Self::BlockCat => "block-cat",
+            Self::OutCat => "out-cat",
         }
     }
 
@@ -191,6 +214,7 @@ impl Point {
             | Self::PromptBasename
             | Self::Date
             | Self::Wc
+            | Self::PromptWc
             | Self::BinBasename => Wait::Comsub,
             _ => Wait::Foreground,
         }
@@ -242,6 +266,8 @@ pub struct Shell {
     pub io: Box<dyn Io>,
     out: Stream,
     err: Stream,
+    /// 今の fd 2 の論理の番号(`run_timeout` の間は `RUN_ERR_FD`。`>&8`・`>&2` の `echo` は元の fd 2 に書く)。
+    pub err_fd: i32,
     /// bash の `errno`(最後に失敗した書き込みの番号)。
     pub errno: i32,
     /// 罠の時点。
@@ -258,6 +284,13 @@ pub struct Shell {
     pub terminating: Vec<i32>,
     /// ログの状態。
     pub log: LogState,
+    /// プローブと本実行の出力のファイル。
+    pub outputs: Files,
+    /// ランナーの見張りの状態。
+    pub run: Running,
+    /// 前面の子を待つ間に、罠のある SIGINT が届いたか。bash は、この罠を子の後始末の途中で動かすので、この後は、信号で
+    /// 死んだ子の知らせの行を出さない(測定)。
+    pub silent: bool,
     /// 終わりの信号で終わる途中か(EXIT の罠の中で 2 つ目を受けたら、すぐに終わる)。
     dying: bool,
     /// 信号で終わる途中か(中止の処理か、終わりの信号)。差し替えに気付いても、終了値も文も替えない。
@@ -270,6 +303,8 @@ pub struct Shell {
     place_reported: bool,
     /// プロセスの信号の扱いを変えるか(単体テストでは変えない)。
     pub real_signals: bool,
+    /// ヒアドキュメントを標準入力にした `while` の中で終わるときの、その標準入力(起動する `rm` が受け継ぐ)。
+    pub loop_stdin: Option<std::io::PipeReader>,
     /// 止め所の呼び返し。
     pub stop: Option<StopHook>,
     /// ジョブを作るときに cwd を決められないか(`PWD` が無く、論理の cwd も無い。起動で cwd が消えた)。
@@ -285,6 +320,7 @@ impl Shell {
             io,
             out: Stream::default(),
             err: Stream::default(),
+            err_fd: 2,
             errno: 0,
             phase: Phase::Start,
             exit_trap: false,
@@ -293,12 +329,16 @@ impl Shell {
             hooked: [false; 3],
             terminating: Vec::new(),
             log: LogState::default(),
+            outputs: Files::default(),
+            run: Running::default(),
+            silent: false,
             dying: false,
             by_signal: false,
             pinned: false,
             place_label: None,
             place_reported: false,
             real_signals: true,
+            loop_stdin: None,
             stop: None,
             job_cwd_unknown: false,
             #[cfg(test)]
@@ -349,8 +389,9 @@ impl Shell {
         }
         message.extend_from_slice(text);
         message.push(b'\n');
+        let fd = self.err_fd;
         let (_, err, mut writer) = self.writer_parts();
-        err.vfprintf(&mut writer, 2, &message);
+        err.vfprintf(&mut writer, fd, &message);
     }
 
     /// `internal_warning`: `implement-agent.sh: line <行>: warning: <文>`。
@@ -380,20 +421,9 @@ impl Shell {
     pub fn raw_stderr_line(&mut self, text: &[u8]) {
         let mut message = text.to_vec();
         message.push(b'\n');
+        let fd = self.err_fd;
         let (_, err, mut writer) = self.writer_parts();
-        err.vfprintf(&mut writer, 2, &message);
-    }
-
-    /// 境界の印(検査専用入口だけ)。書き込みの失敗は見ない(終了値は 99 のまま)。
-    pub fn boundary_message(&mut self, text: &[u8]) {
-        let mut message = text.to_vec();
-        message.push(b'\n');
-        let mut ignored = 0;
-        let mut writer = Writer {
-            io: self.io.as_mut(),
-            errno: &mut ignored,
-        };
-        let _ = write_piece(&mut writer, 2, &message);
+        err.vfprintf(&mut writer, fd, &message);
     }
 
     /// 起動しない道具の文(道具の stderr は bash の fd 2)。`pieces` は、道具が 1 回ずつ書く単位。
@@ -401,6 +431,7 @@ impl Shell {
     /// 道具が書き込みで信号を受けて終わったら、その番号を返す。
     pub fn tool_write(&mut self, fd: i32, pieces: &[Vec<u8>]) -> ToolWrite {
         let mut ignored = 0;
+        let fd = if fd == 2 { self.err_fd } else { fd };
         let mut writer = Writer {
             io: self.io.as_mut(),
             errno: &mut ignored,
@@ -635,6 +666,15 @@ impl Shell {
         })
     }
 
+    /// 今、その信号に罠があるか(`signal_is_trapped`)。
+    pub fn trapped(&self, signal: i32) -> bool {
+        self.phase == Phase::Traps
+            && os::TRAP_SIGNALS
+                .iter()
+                .zip(self.hooked)
+                .any(|(known, hooked)| *known == signal && hooked)
+    }
+
     /// 受けた、罠のある信号(run_pending_traps は番号の順に走らせる。HUP・INT・TERM)。
     fn trapped_signal(&self) -> Option<i32> {
         let pending = os::pending();
@@ -811,7 +851,7 @@ impl Shell {
     }
 
     /// `note_log_swap`(194〜201 行)。
-    fn note_log_swap(&mut self, guarded: bool) -> Flow<()> {
+    pub fn note_log_swap(&mut self, guarded: bool) -> Flow<()> {
         if self.log.open && !self.log.swap_noted && !self.log_path_same() {
             let mut text = "NOTE: ログのパスが走行中に差し替えられた: "
                 .as_bytes()
@@ -832,9 +872,8 @@ impl Shell {
         Ok(())
     }
 
-    /// `probe_read`(229〜250 行)の、プローブの出力がまだ無いときの動き: `local LC_ALL=C` を戻すときに、入っていない
-    /// 地域設定の警告が出るだけで、値は空のまま。
-    fn probe_read_nothing(&mut self, site: Site) {
+    /// `probe_read`(229〜250 行)の終わり: `local LC_ALL=C` を戻すときに、入っていない地域設定の警告が出る。
+    fn restore_lc_all(&mut self, site: Site) {
         if let Some(value) = self.world.startup_lc_all.clone()
             && let Some((mut text, errno)) = self.world.bash_locale.set_lc_all(&value)
         {
@@ -854,26 +893,31 @@ impl Shell {
         self.log.model_logged = true;
         self.world.extra.set("MODEL_INFO_LOGGED", b"1");
         let model = if self.world.args.model.is_empty() {
-            self.probe_read_nothing(sites::MODEL_PROBE);
-            "ランナー既定(未確認)".as_bytes().to_vec()
+            let read = super::execute::model_line(self, Wanted::Model);
+            self.restore_lc_all(sites::MODEL_PROBE);
+            read.unwrap_or_else(|| "ランナー既定(未確認)".as_bytes().to_vec())
         } else {
             let mut text = self.world.args.model.clone();
             text.extend_from_slice("(--model で指定)".as_bytes());
             text
         };
         self.world.extra.set("mi_model", &model);
-        self.probe_read_nothing(sites::VERSION_PROBE);
-        self.world.extra.set("mi_version", "未確認".as_bytes());
+        let version = super::execute::model_line(self, Wanted::Version)
+            .unwrap_or_else(|| "未確認".as_bytes().to_vec());
+        self.restore_lc_all(sites::VERSION_PROBE);
+        self.world.extra.set("mi_version", &version);
         let mut line = "- モデル: ".as_bytes().to_vec();
         line.extend_from_slice(&model);
         self.log_text(&line, guarded)?;
-        self.log_text("- CLI の版: 未確認".as_bytes(), guarded)
+        let line = ["- CLI の版: ".as_bytes(), &version].concat();
+        self.log_text(&line, guarded)
     }
 
     // ---- 罠と終わり ----
 
-    /// `on_err` :282-304(子が無いとき)。罠の中の失敗は `|| true` で守られ、終了値は 20。
+    /// `on_err` :282-304。走っている子を止めてから、得られた分の生出力を残す。罠の中の失敗は `|| true` で守られ、終了値は 20。
     pub fn on_err(&mut self, status: i32, line: u32) -> Exit {
+        self.run.before_trap = self.run.last.take();
         self.err_trap = false;
         let text = format!("ERROR [internal] 予期しない失敗(終了コード {status}・行 {line})");
         self.world
@@ -887,10 +931,11 @@ impl Shell {
     }
 
     fn report_error(&mut self, text: &str) -> Flow<()> {
+        super::runner::stop_child(self, false)?;
         self.echo_err(sites::ON_ERR_ECHO, text.as_bytes())?;
         self.note_log_swap(true)?;
         self.log_model_info(true)?;
-        // RESULT_BLOCKS: プローブと本実行の生出力の節(R4X-3)。
+        output::result_blocks(self, Halted::Failed)?;
         self.log_text(b"", true)?;
         self.log_text(format!("**結果**: {text}").as_bytes(), true)
     }
@@ -987,6 +1032,7 @@ impl Shell {
         let known = self.world.place.here.trouble().is_some();
         let mut locale = self.tool_locale(sites::CLEANUP_RM.line, b"rm");
         let needs_tool = matches!(locale.codeset, Codeset::Other(_))
+            || !locale.strerror_ready()
             || super::tools::rm_error(&mut locale, &target, os::errno::EACCES).is_err();
         // Mac で固定したままのときと、差し替えに気付いた後は、子を起動しない(文も Rust が作る)。
         let here = &mut self.world.place.here;
@@ -1000,6 +1046,7 @@ impl Shell {
         }
         let status = if launches {
             let argv = vec![b"rm".to_vec(), b"-rf".to_vec(), target];
+            let stdin = self.loop_stdin.take();
             let started = launch::start(
                 self,
                 &launch::Command {
@@ -1009,11 +1056,11 @@ impl Shell {
                     temporary: &[],
                     stdout: os::ChildOut::Inherit,
                     stderr: os::ChildErr::Inherit,
-                    stdin: None,
+                    stdin: stdin.as_ref().map(std::os::fd::AsFd::as_fd),
                 },
             );
             let status = launch::wait(self, started, launch::Kind::Foreground)?;
-            launch::notify(self, sites::CLEANUP_RM.line, &status, RM_TEXT);
+            self.rm_notice(&status);
             self.stop_point(Point::Rm, true)?;
             status.code().unwrap_or(1)
         } else {
@@ -1038,7 +1085,16 @@ impl Shell {
             status: os::ChildStatus::Signaled(signal, false),
             stdout: Vec::new(),
         };
-        launch::notify(self, sites::CLEANUP_RM.line, &status, RM_TEXT);
+        self.rm_notice(&status);
+    }
+
+    /// 後始末の `rm` が信号で死んだときの知らせの行。前面の子(この `rm` を含む)を待つ間に、罠のある SIGINT が届いて
+    /// いれば、bash は出さない(測定)。罠を外した後に届いた SIGINT では出す。
+    fn rm_notice(&mut self, status: &launch::Status) {
+        let int = self.trapped(os::SIGINT) && os::pending() & (1u32 << os::SIGINT) != 0;
+        if !self.silent && !int {
+            launch::notify(self, sites::CLEANUP_RM.line, status, RM_TEXT);
+        }
     }
 
     /// 道具の地域設定(bash が子へ渡す環境から決める)。
@@ -1047,7 +1103,7 @@ impl Shell {
         ToolLocale::from_env(&|name: &[u8]| super::childenv::first_value(&env, name))
     }
 
-    /// `on_signal` :496-515(子が無いとき)。
+    /// `on_signal` :496-515。
     pub fn on_signal(&mut self, signal: i32) -> Exit {
         let (name, code) = match signal {
             s if s == os::SIGTERM => ("TERM", 143u8),
@@ -1056,6 +1112,7 @@ impl Shell {
         };
         os::clear_pending(signal);
         self.by_signal = true;
+        self.run.before_trap = self.run.last.take();
         self.world.extra.set("os_sig", name.as_bytes());
         self.world.extra.set("os_code", code.to_string().as_bytes());
         // trap - TERM HUP INT ERR: 罠を外す。EXIT の罠があるので、bash 5.2.21 は外した信号に終わりの信号の処理を
@@ -1070,6 +1127,7 @@ impl Shell {
     }
 
     fn report_signal(&mut self, name: &str, code: u8) -> Flow<()> {
+        super::runner::stop_child(self, true)?;
         self.note_log_swap(false)?;
         self.log_model_info(true)?;
         self.log_text(b"", false)?;
@@ -1077,7 +1135,7 @@ impl Shell {
             format!("**中止**: シグナル {name} を受信したため外部ランナーのプロセスグループと直接の子プロセスに終了のシグナルを送った(終了コード {code})").as_bytes(),
             false,
         )?;
-        // RESULT_BLOCKS: プローブと本実行の生出力の節(R4X-3)。
+        output::result_blocks(self, Halted::Signal)?;
         self.echo_err(
             sites::ON_SIGNAL_ECHO,
             format!(

@@ -347,6 +347,131 @@ pub(super) fn fake_shell(sub: Sub) -> (Shell, Rc<RefCell<Fake>>) {
     (shell, fake)
 }
 
+/// stderr を捨てない `rm`・`stat`・`sort` の失敗の文は、`compare` だけが出す。
+#[test]
+fn tool_notices_belong_to_compare() {
+    use super::untracked::SortFail;
+    use os::errno;
+    let _guard = serial();
+    let texts = |sub: Sub| {
+        let (mut shell, fake) = fake_shell(sub);
+        shell.rm_notice(b"/none/a b", errno::ENOENT);
+        shell.rm_notice(b"/none/a b", errno::ENOTDIR);
+        shell.rm_notice(b"/none/a b", 13);
+        shell.stat_notice(b"/none/x", errno::ENOENT);
+        shell.sort_notice(b"/none/out", SortFail::Open(13));
+        shell.sort_notice(b"/none/out", SortFail::Write(28));
+        shell.sort_notice(b"/none/out", SortFail::Flush(28));
+        String::from_utf8(fake.borrow().written[2].clone()).unwrap()
+    };
+    assert_eq!(
+        texts(Sub::Compare),
+        "rm: cannot remove '/none/a b': Permission denied\n\
+         stat: cannot statx '/none/x': No such file or directory\n\
+         implement-guard.sh: line 2187: /none/out: Permission denied\n\
+         sort: write failed: 'standard output': No space left on device\nsort: write error\n\
+         sort: fflush failed: 'standard output': No space left on device\nsort: write error\n"
+    );
+    assert_eq!(texts(Sub::Take), "");
+    assert_eq!(texts(Sub::ConfigCheck), "");
+}
+
+/// bash の知らせの行の形(基準の容器の旧版で測った物)と、`compare` だけで出すこと。
+#[test]
+fn killed_children_are_announced_like_bash_only_in_compare() {
+    use super::git::Killed;
+    let _guard = serial();
+    let announce = |sub: Sub, trapped: bool, signal: i32, core: bool| {
+        let (mut shell, fake) = fake_shell(sub);
+        shell.trapped = [trapped; 3];
+        let killed = Killed {
+            pid: 123,
+            signal,
+            core,
+        };
+        shell.job_notice(sites::NOTICE_LS_FILES, killed);
+        shell.flush_all();
+        let err = fake.borrow().written[2].clone();
+        String::from_utf8(err).unwrap()
+    };
+    let git = "git \"${GIT_PRE[@]}\" ls-files -s -z > \"$WORK/stage.z\" 2> \"$WORK/git.err\"\n";
+    let head = "implement-guard.sh: line 2070:   123 ";
+    let compare = |signal, core| announce(Sub::Compare, true, signal, core);
+    assert_eq!(compare(os::SIGINT, false), "");
+    assert_eq!(compare(os::SIGPIPE, false), "");
+    if cfg!(target_os = "linux") {
+        for (signal, core, text) in [
+            (9, false, "Killed                  "),
+            (11, false, "Segmentation fault      "),
+            (11, true, "Segmentation fault      (core dumped) "),
+            (31, true, "Bad system call         (core dumped) "),
+            (34, false, "Real-time signal 0      "),
+            (64, false, "Real-time signal 30     "),
+        ] {
+            assert_eq!(compare(signal, core), format!("{head}{text}{git}"));
+        }
+        // 罠を置いた HUP と、TERM は 1 行だけ。無視を引き継いで罠を置けなかった HUP は、ほかと同じ形。
+        assert_eq!(compare(1, false), "Hangup\n");
+        assert_eq!(compare(os::SIGTERM, false), "Terminated\n");
+        assert_eq!(
+            announce(Sub::Compare, false, os::SIGTERM, false),
+            "Terminated\n"
+        );
+        assert_eq!(
+            announce(Sub::Compare, false, 1, false),
+            format!("{head}Hangup                  {git}")
+        );
+    }
+    for sub in [Sub::Take, Sub::ConfigCheck] {
+        for signal in [1, 9, 15] {
+            assert_eq!(announce(sub, true, signal, false), "");
+        }
+        let (mut shell, fake) = fake_shell(sub);
+        shell.sha256_notice(b"/f", super::state::ShaFail::Open(13));
+        shell.sha256_notice(b"/f", super::state::ShaFail::Read(21));
+        shell.cat_notice(b"/f", 13);
+        for data in [
+            super::meta::Data::Open(13),
+            super::meta::Data::Read(Vec::new(), Some(21)),
+        ] {
+            shell.loop_notice(sites::LOOP_SELECT_STAGE, b"/f", &data);
+        }
+        shell.flush_all();
+        assert!(fake.borrow().written[2].is_empty());
+    }
+}
+
+/// 読めない作業ファイルの文の名前(基準の容器の `cat` で測った形)。
+#[test]
+fn cat_quotes_names_like_coreutils() {
+    use super::text::quotef;
+    let same = [
+        "/x/plain", "/x/~a", "/x/#a", "/x/a{b", "/x/a,b", "/x/a]b", "/x/a%b", "/x/{",
+    ];
+    for name in same.iter().chain(&["/x/a@b+c-d.e_"]) {
+        assert_eq!(quotef(name.as_bytes()), name.as_bytes());
+    }
+    for (name, want) in [
+        ("/x/a b", "'/x/a b'"),
+        ("/x/a:b", "'/x/a:b'"),
+        ("/x/a'b", "\"/x/a'b\""),
+        ("/x/a\"b", "'/x/a\"b'"),
+        ("/x/a\nb", "'/x/a'$'\\n''b'"),
+        ("/x/\u{3042}", "'/x/'$'\\343\\201\\202'"),
+        ("/x/a=b", "'/x/a=b'"),
+        ("/x/a^b", "'/x/a^b'"),
+        ("/x/a\\b", "'/x/a\\b'"),
+        ("/x/a$b", "'/x/a$b'"),
+        ("/x/a?b", "'/x/a?b'"),
+    ] {
+        assert_eq!(
+            String::from_utf8(quotef(name.as_bytes())).unwrap(),
+            want,
+            "{name}"
+        );
+    }
+}
+
 #[test]
 fn printf_writes_one_line_per_write() {
     let _guard = serial();
@@ -515,8 +640,8 @@ fn not_reproduced_names_follow_decision_4() {
 }
 
 #[test]
-fn boundary_code_is_not_an_old_exit_code() {
-    // 境界の印の終了値 99 は、固定した旧版(sha256 42f34a93…)のどの終わり方にも無い。
+fn no_unfinished_part_is_left() {
+    // S3I-C2 #579 で、途中で止める印と終了値 99 が無くなった。旧版の終わり方にも 99 は無い。
     const OLD: &[u8] = include_bytes!(
         "../../../../../../plugins/dev-workflow/skills/do-task/scripts/implement-guard.sh"
     );
@@ -531,10 +656,17 @@ fn boundary_code_is_not_an_old_exit_code() {
             String::from_utf8_lossy(needle)
         );
     }
-    let _guard = serial();
-    // S3I-B #475 から take は本体を流すので、境界の印は config-check で確かめる。
-    let (mut shell, _) = fake_shell(Sub::ConfigCheck);
-    assert_eq!(shell.finish(99), Exit::Code(99));
+    for (name, text) in [
+        ("mod.rs", include_str!("mod.rs")),
+        ("shell.rs", include_str!("shell.rs")),
+        ("take.rs", include_str!("take.rs")),
+        ("config_check.rs", include_str!("config_check.rs")),
+        ("compare.rs", include_str!("compare.rs")),
+        ("hooks_config.rs", include_str!("hooks_config.rs")),
+    ] {
+        assert!(!text.contains("finish(99)"), "{name}");
+        assert!(!text.contains("-boundary]"), "{name}");
+    }
 }
 
 // ---- 旧版を測った固定期待(道具の地点の信号・LD_PRELOAD の故障)と同じ地点を差し込み点で起こす ----

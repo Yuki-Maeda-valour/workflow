@@ -575,6 +575,38 @@ pub fn wc_error(locale: &mut ToolLocale, errno: i32) -> Result<Vec<Vec<u8>>, Nee
     error_pieces(locale, b"wc", shown, errno)
 }
 
+/// `cat: <パス>: <strerror>`(開けない・読めない)。
+pub fn cat_error(
+    locale: &mut ToolLocale,
+    path: &[u8],
+    errno: i32,
+) -> Result<Vec<Vec<u8>>, NeedTool> {
+    let shown = quoting::quotef(path, &locale.codeset);
+    error_pieces(locale, b"cat", shown, errno)
+}
+
+/// `cat: <パス>: input file is output file`。
+pub fn cat_same(locale: &mut ToolLocale, path: &[u8]) -> Result<Vec<Vec<u8>>, NeedTool> {
+    let text = locale.gettext("coreutils", b"%s: input file is output file")?;
+    let shown = quoting::quotef(path, &locale.codeset);
+    Ok(vec![
+        b"cat: ".to_vec(),
+        format(&text, &[&shown]),
+        b"\n".to_vec(),
+    ])
+}
+
+/// `cat: write error: <strerror>`・`tr: read error: <strerror>`。
+pub fn plain_error(
+    locale: &mut ToolLocale,
+    program: &[u8],
+    msgid: &[u8],
+    errno: i32,
+) -> Result<Vec<Vec<u8>>, NeedTool> {
+    let text = locale.gettext("coreutils", msgid)?;
+    error_pieces(locale, program, text, errno)
+}
+
 /// 道具の 1 回の実行(引数は `argv[1..]`)。
 pub fn run(
     tool: Tool,

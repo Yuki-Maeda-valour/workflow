@@ -1,0 +1,1599 @@
+{
+ "about": "起動時に閉じた fd の固定期待(基準の容器で測った。旧版と Rust は互いに比べない。2026-11-12 08:55 の決定)。rust が null の間は不合格",
+ "cases": {
+  "die-閉0": {
+   "old": {
+    "boundary": false,
+    "problems": [],
+    "prompt": "2cde5e2ed7882ebb7734e33d262ede8445d88e272a28ace11a8474601f11e231",
+    "records": {
+     "cat": [
+      {
+       "argv": [
+        "cat"
+       ],
+       "fd0": "fifo",
+       "fd1": "fifo",
+       "fd2": "file"
+      },
+      {
+       "argv": [
+        "cat",
+        "@R/p.md"
+       ],
+       "fd0": "fifo",
+       "fd1": "fifo",
+       "fd2": "file"
+      }
+     ],
+     "date": [
+      {
+       "argv": [
+        "date",
+        "+%Y-%m-%d %H:%M:%S"
+       ],
+       "fd0": "fifo",
+       "fd1": "fifo",
+       "fd2": "file"
+      }
+     ],
+     "mkdir": [
+      {
+       "argv": [
+        "mkdir",
+        "--",
+        ".claude"
+       ],
+       "fd0": "file",
+       "fd1": "file",
+       "fd2": "char"
+      },
+      {
+       "argv": [
+        "mkdir",
+        "--",
+        "reviews"
+       ],
+       "fd0": "file",
+       "fd1": "file",
+       "fd2": "char"
+      }
+     ],
+     "timeout": [
+      {
+       "argv": [
+        "timeout",
+        "-k",
+        "1",
+        "1",
+        "true"
+       ],
+       "fd0": "file",
+       "fd1": "char",
+       "fd2": "char"
+      }
+     ],
+     "tr": [
+      {
+       "argv": [
+        "tr",
+        "-d",
+        " "
+       ],
+       "fd0": "fifo",
+       "fd1": "fifo",
+       "fd2": "file"
+      }
+     ],
+     "wc": [
+      {
+       "argv": [
+        "wc",
+        "-c"
+       ],
+       "fd0": "fifo",
+       "fd1": "fifo",
+       "fd2": "file"
+      }
+     ]
+    },
+    "returncode": 12,
+    "stderr": "NOTE: ログ: @R/work/.claude/reviews/reviewer-codex-iter1.md\nERROR [prompt-too-large] プロンプトが 100901 バイトで上限 100000 を超える(argv 1 個の上限 128KiB)。diff を直接貼らずパスで渡す\n",
+    "stdout": "",
+    "tree": {
+     "work/.claude": [
+      "directory",
+      493,
+      null
+     ],
+     "work/.claude/reviews": [
+      "directory",
+      493,
+      null
+     ],
+     "work/.claude/reviews/reviewer-codex-iter1.md": [
+      "file",
+      420,
+      "011a3835b04634dd9a2cf0ffe065aa8284fe362ac8d4f8d4ed3b034871fe1f8e"
+     ]
+    }
+   },
+   "rust": {
+    "boundary": false,
+    "problems": [],
+    "prompt": "2cde5e2ed7882ebb7734e33d262ede8445d88e272a28ace11a8474601f11e231",
+    "records": {},
+    "returncode": 12,
+    "stderr": "NOTE: ログ: @R/work/.claude/reviews/reviewer-codex-iter1.md\nERROR [prompt-too-large] プロンプトが 100901 バイトで上限 100000 を超える(argv 1 個の上限 128KiB)。diff を直接貼らずパスで渡す\n",
+    "stdout": "",
+    "tree": {
+     "work/.claude": [
+      "directory",
+      493,
+      null
+     ],
+     "work/.claude/reviews": [
+      "directory",
+      493,
+      null
+     ],
+     "work/.claude/reviews/reviewer-codex-iter1.md": [
+      "file",
+      420,
+      "011a3835b04634dd9a2cf0ffe065aa8284fe362ac8d4f8d4ed3b034871fe1f8e"
+     ]
+    }
+   }
+  },
+  "die-閉012": {
+   "old": {
+    "boundary": false,
+    "problems": [],
+    "prompt": null,
+    "records": {
+     "cat": [
+      {
+       "argv": [
+        "cat"
+       ],
+       "fd0": "fifo",
+       "fd1": "fifo",
+       "fd2": "file"
+      }
+     ]
+    },
+    "returncode": 1,
+    "stderr": "",
+    "stdout": "",
+    "tree": {}
+   },
+   "rust": {
+    "boundary": false,
+    "problems": [],
+    "prompt": "2cde5e2ed7882ebb7734e33d262ede8445d88e272a28ace11a8474601f11e231",
+    "records": {},
+    "returncode": 12,
+    "stderr": "",
+    "stdout": "",
+    "tree": {
+     "work/.claude": [
+      "directory",
+      493,
+      null
+     ],
+     "work/.claude/reviews": [
+      "directory",
+      493,
+      null
+     ],
+     "work/.claude/reviews/reviewer-codex-iter1.md": [
+      "file",
+      420,
+      "011a3835b04634dd9a2cf0ffe065aa8284fe362ac8d4f8d4ed3b034871fe1f8e"
+     ]
+    }
+   }
+  },
+  "die-閉1": {
+   "old": {
+    "boundary": false,
+    "problems": [],
+    "prompt": null,
+    "records": {
+     "cat": [
+      {
+       "argv": [
+        "cat"
+       ],
+       "fd0": "fifo",
+       "fd1": "fifo",
+       "fd2": "file"
+      }
+     ]
+    },
+    "returncode": 1,
+    "stderr": "review-agent.sh: line 118: 1: Bad file descriptor\n",
+    "stdout": "",
+    "tree": {}
+   },
+   "rust": {
+    "boundary": false,
+    "problems": [],
+    "prompt": "2cde5e2ed7882ebb7734e33d262ede8445d88e272a28ace11a8474601f11e231",
+    "records": {},
+    "returncode": 12,
+    "stderr": "NOTE: ログ: @R/work/.claude/reviews/reviewer-codex-iter1.md\nERROR [prompt-too-large] プロンプトが 100901 バイトで上限 100000 を超える(argv 1 個の上限 128KiB)。diff を直接貼らずパスで渡す\n",
+    "stdout": "",
+    "tree": {
+     "work/.claude": [
+      "directory",
+      493,
+      null
+     ],
+     "work/.claude/reviews": [
+      "directory",
+      493,
+      null
+     ],
+     "work/.claude/reviews/reviewer-codex-iter1.md": [
+      "file",
+      420,
+      "011a3835b04634dd9a2cf0ffe065aa8284fe362ac8d4f8d4ed3b034871fe1f8e"
+     ]
+    }
+   }
+  },
+  "die-閉12": {
+   "old": {
+    "boundary": false,
+    "problems": [],
+    "prompt": null,
+    "records": {
+     "cat": [
+      {
+       "argv": [
+        "cat"
+       ],
+       "fd0": "fifo",
+       "fd1": "fifo",
+       "fd2": "fifo"
+      }
+     ]
+    },
+    "returncode": 1,
+    "stderr": "",
+    "stdout": "",
+    "tree": {}
+   },
+   "rust": {
+    "boundary": false,
+    "problems": [],
+    "prompt": "2cde5e2ed7882ebb7734e33d262ede8445d88e272a28ace11a8474601f11e231",
+    "records": {},
+    "returncode": 12,
+    "stderr": "",
+    "stdout": "",
+    "tree": {
+     "work/.claude": [
+      "directory",
+      493,
+      null
+     ],
+     "work/.claude/reviews": [
+      "directory",
+      493,
+      null
+     ],
+     "work/.claude/reviews/reviewer-codex-iter1.md": [
+      "file",
+      420,
+      "011a3835b04634dd9a2cf0ffe065aa8284fe362ac8d4f8d4ed3b034871fe1f8e"
+     ]
+    }
+   }
+  },
+  "die-閉2": {
+   "old": {
+    "boundary": false,
+    "problems": [],
+    "prompt": null,
+    "records": {
+     "cat": [
+      {
+       "argv": [
+        "cat"
+       ],
+       "fd0": "fifo",
+       "fd1": "fifo",
+       "fd2": "file"
+      }
+     ],
+     "mkdir": [
+      {
+       "argv": [
+        "mkdir",
+        "--",
+        ".claude"
+       ],
+       "fd0": "file",
+       "fd1": "file",
+       "fd2": "char"
+      },
+      {
+       "argv": [
+        "mkdir",
+        "--",
+        "reviews"
+       ],
+       "fd0": "file",
+       "fd1": "file",
+       "fd2": "char"
+      }
+     ],
+     "timeout": [
+      {
+       "argv": [
+        "timeout",
+        "-k",
+        "1",
+        "1",
+        "true"
+       ],
+       "fd0": "file",
+       "fd1": "char",
+       "fd2": "char"
+      }
+     ]
+    },
+    "returncode": 20,
+    "stderr": "",
+    "stdout": "",
+    "tree": {
+     "work/.claude": [
+      "directory",
+      493,
+      null
+     ],
+     "work/.claude/reviews": [
+      "directory",
+      493,
+      null
+     ],
+     "work/.claude/reviews/reviewer-codex-iter1.md": [
+      "file",
+      420,
+      "2d39b5c9b1e1ea7e8141e0d958c546d75a0c50377962a495de166a36ceb6ed6a"
+     ]
+    }
+   },
+   "rust": {
+    "boundary": false,
+    "problems": [],
+    "prompt": "2cde5e2ed7882ebb7734e33d262ede8445d88e272a28ace11a8474601f11e231",
+    "records": {},
+    "returncode": 12,
+    "stderr": "",
+    "stdout": "",
+    "tree": {
+     "work/.claude": [
+      "directory",
+      493,
+      null
+     ],
+     "work/.claude/reviews": [
+      "directory",
+      493,
+      null
+     ],
+     "work/.claude/reviews/reviewer-codex-iter1.md": [
+      "file",
+      420,
+      "011a3835b04634dd9a2cf0ffe065aa8284fe362ac8d4f8d4ed3b034871fe1f8e"
+     ]
+    }
+   }
+  },
+  "dry-run-閉0": {
+   "old": {
+    "boundary": false,
+    "problems": [],
+    "prompt": "c280a1af7102eac8305a68b696a81e3202ba22ce915ad940dd9750545fd870ea",
+    "records": {
+     "basename": [
+      {
+       "argv": [
+        "basename",
+        "codex"
+       ],
+       "fd0": "fifo",
+       "fd1": "fifo",
+       "fd2": "file"
+      }
+     ],
+     "cat": [
+      {
+       "argv": [
+        "cat"
+       ],
+       "fd0": "fifo",
+       "fd1": "fifo",
+       "fd2": "file"
+      },
+      {
+       "argv": [
+        "cat",
+        "@R/p.md"
+       ],
+       "fd0": "fifo",
+       "fd1": "fifo",
+       "fd2": "file"
+      }
+     ],
+     "date": [
+      {
+       "argv": [
+        "date",
+        "+%Y-%m-%d %H:%M:%S"
+       ],
+       "fd0": "fifo",
+       "fd1": "fifo",
+       "fd2": "file"
+      }
+     ],
+     "mkdir": [
+      {
+       "argv": [
+        "mkdir",
+        "--",
+        ".claude"
+       ],
+       "fd0": "file",
+       "fd1": "file",
+       "fd2": "char"
+      },
+      {
+       "argv": [
+        "mkdir",
+        "--",
+        "reviews"
+       ],
+       "fd0": "file",
+       "fd1": "file",
+       "fd2": "char"
+      }
+     ],
+     "timeout": [
+      {
+       "argv": [
+        "timeout",
+        "-k",
+        "1",
+        "1",
+        "true"
+       ],
+       "fd0": "file",
+       "fd1": "char",
+       "fd2": "char"
+      }
+     ],
+     "tr": [
+      {
+       "argv": [
+        "tr",
+        "-d",
+        " "
+       ],
+       "fd0": "fifo",
+       "fd1": "fifo",
+       "fd2": "file"
+      }
+     ],
+     "wc": [
+      {
+       "argv": [
+        "wc",
+        "-c"
+       ],
+       "fd0": "fifo",
+       "fd1": "fifo",
+       "fd2": "file"
+      }
+     ]
+    },
+    "returncode": 0,
+    "stderr": "NOTE: ログ: @R/work/.claude/reviews/reviewer-codex-iter1.md\n",
+    "stdout": "codex exec --sandbox read-only <プロンプト>\n",
+    "tree": {
+     "work/.claude": [
+      "directory",
+      493,
+      null
+     ],
+     "work/.claude/reviews": [
+      "directory",
+      493,
+      null
+     ],
+     "work/.claude/reviews/reviewer-codex-iter1.md": [
+      "file",
+      420,
+      "c0d93bcd30baed0f2ef9db5e6d1e4f0afd4a079391b901d5c7be818fbdef4955"
+     ]
+    }
+   },
+   "rust": {
+    "boundary": false,
+    "problems": [],
+    "prompt": "c280a1af7102eac8305a68b696a81e3202ba22ce915ad940dd9750545fd870ea",
+    "records": {},
+    "returncode": 0,
+    "stderr": "NOTE: ログ: @R/work/.claude/reviews/reviewer-codex-iter1.md\n",
+    "stdout": "codex exec --sandbox read-only <プロンプト>\n",
+    "tree": {
+     "work/.claude": [
+      "directory",
+      493,
+      null
+     ],
+     "work/.claude/reviews": [
+      "directory",
+      493,
+      null
+     ],
+     "work/.claude/reviews/reviewer-codex-iter1.md": [
+      "file",
+      420,
+      "c0d93bcd30baed0f2ef9db5e6d1e4f0afd4a079391b901d5c7be818fbdef4955"
+     ]
+    }
+   }
+  },
+  "dry-run-閉012": {
+   "old": {
+    "boundary": false,
+    "problems": [],
+    "prompt": null,
+    "records": {
+     "cat": [
+      {
+       "argv": [
+        "cat"
+       ],
+       "fd0": "fifo",
+       "fd1": "fifo",
+       "fd2": "file"
+      }
+     ]
+    },
+    "returncode": 1,
+    "stderr": "",
+    "stdout": "",
+    "tree": {}
+   },
+   "rust": {
+    "boundary": false,
+    "problems": [],
+    "prompt": "c280a1af7102eac8305a68b696a81e3202ba22ce915ad940dd9750545fd870ea",
+    "records": {},
+    "returncode": 0,
+    "stderr": "",
+    "stdout": "",
+    "tree": {
+     "work/.claude": [
+      "directory",
+      493,
+      null
+     ],
+     "work/.claude/reviews": [
+      "directory",
+      493,
+      null
+     ],
+     "work/.claude/reviews/reviewer-codex-iter1.md": [
+      "file",
+      420,
+      "c0d93bcd30baed0f2ef9db5e6d1e4f0afd4a079391b901d5c7be818fbdef4955"
+     ]
+    }
+   }
+  },
+  "dry-run-閉1": {
+   "old": {
+    "boundary": false,
+    "problems": [],
+    "prompt": null,
+    "records": {
+     "cat": [
+      {
+       "argv": [
+        "cat"
+       ],
+       "fd0": "fifo",
+       "fd1": "fifo",
+       "fd2": "file"
+      }
+     ]
+    },
+    "returncode": 1,
+    "stderr": "review-agent.sh: line 118: 1: Bad file descriptor\n",
+    "stdout": "",
+    "tree": {}
+   },
+   "rust": {
+    "boundary": false,
+    "problems": [],
+    "prompt": "c280a1af7102eac8305a68b696a81e3202ba22ce915ad940dd9750545fd870ea",
+    "records": {},
+    "returncode": 0,
+    "stderr": "NOTE: ログ: @R/work/.claude/reviews/reviewer-codex-iter1.md\n",
+    "stdout": "",
+    "tree": {
+     "work/.claude": [
+      "directory",
+      493,
+      null
+     ],
+     "work/.claude/reviews": [
+      "directory",
+      493,
+      null
+     ],
+     "work/.claude/reviews/reviewer-codex-iter1.md": [
+      "file",
+      420,
+      "c0d93bcd30baed0f2ef9db5e6d1e4f0afd4a079391b901d5c7be818fbdef4955"
+     ]
+    }
+   }
+  },
+  "dry-run-閉12": {
+   "old": {
+    "boundary": false,
+    "problems": [],
+    "prompt": null,
+    "records": {
+     "cat": [
+      {
+       "argv": [
+        "cat"
+       ],
+       "fd0": "fifo",
+       "fd1": "fifo",
+       "fd2": "fifo"
+      }
+     ]
+    },
+    "returncode": 1,
+    "stderr": "",
+    "stdout": "",
+    "tree": {}
+   },
+   "rust": {
+    "boundary": false,
+    "problems": [],
+    "prompt": "c280a1af7102eac8305a68b696a81e3202ba22ce915ad940dd9750545fd870ea",
+    "records": {},
+    "returncode": 0,
+    "stderr": "",
+    "stdout": "",
+    "tree": {
+     "work/.claude": [
+      "directory",
+      493,
+      null
+     ],
+     "work/.claude/reviews": [
+      "directory",
+      493,
+      null
+     ],
+     "work/.claude/reviews/reviewer-codex-iter1.md": [
+      "file",
+      420,
+      "c0d93bcd30baed0f2ef9db5e6d1e4f0afd4a079391b901d5c7be818fbdef4955"
+     ]
+    }
+   }
+  },
+  "dry-run-閉2": {
+   "old": {
+    "boundary": false,
+    "problems": [],
+    "prompt": null,
+    "records": {
+     "cat": [
+      {
+       "argv": [
+        "cat"
+       ],
+       "fd0": "fifo",
+       "fd1": "fifo",
+       "fd2": "file"
+      }
+     ],
+     "mkdir": [
+      {
+       "argv": [
+        "mkdir",
+        "--",
+        ".claude"
+       ],
+       "fd0": "file",
+       "fd1": "file",
+       "fd2": "char"
+      },
+      {
+       "argv": [
+        "mkdir",
+        "--",
+        "reviews"
+       ],
+       "fd0": "file",
+       "fd1": "file",
+       "fd2": "char"
+      }
+     ],
+     "timeout": [
+      {
+       "argv": [
+        "timeout",
+        "-k",
+        "1",
+        "1",
+        "true"
+       ],
+       "fd0": "file",
+       "fd1": "char",
+       "fd2": "char"
+      }
+     ]
+    },
+    "returncode": 20,
+    "stderr": "",
+    "stdout": "",
+    "tree": {
+     "work/.claude": [
+      "directory",
+      493,
+      null
+     ],
+     "work/.claude/reviews": [
+      "directory",
+      493,
+      null
+     ],
+     "work/.claude/reviews/reviewer-codex-iter1.md": [
+      "file",
+      420,
+      "2d39b5c9b1e1ea7e8141e0d958c546d75a0c50377962a495de166a36ceb6ed6a"
+     ]
+    }
+   },
+   "rust": {
+    "boundary": false,
+    "problems": [],
+    "prompt": "c280a1af7102eac8305a68b696a81e3202ba22ce915ad940dd9750545fd870ea",
+    "records": {},
+    "returncode": 0,
+    "stderr": "",
+    "stdout": "codex exec --sandbox read-only <プロンプト>\n",
+    "tree": {
+     "work/.claude": [
+      "directory",
+      493,
+      null
+     ],
+     "work/.claude/reviews": [
+      "directory",
+      493,
+      null
+     ],
+     "work/.claude/reviews/reviewer-codex-iter1.md": [
+      "file",
+      420,
+      "c0d93bcd30baed0f2ef9db5e6d1e4f0afd4a079391b901d5c7be818fbdef4955"
+     ]
+    }
+   }
+  },
+  "fail_usage-閉0": {
+   "old": {
+    "boundary": false,
+    "problems": [],
+    "prompt": null,
+    "records": {
+     "cat": [
+      {
+       "argv": [
+        "cat"
+       ],
+       "fd0": "fifo",
+       "fd1": "fifo",
+       "fd2": "file"
+      }
+     ]
+    },
+    "returncode": 2,
+    "stderr": "ERROR [usage] --prompt-file が必要です\n",
+    "stdout": "",
+    "tree": {}
+   },
+   "rust": {
+    "boundary": false,
+    "problems": [],
+    "prompt": null,
+    "records": {},
+    "returncode": 2,
+    "stderr": "ERROR [usage] --prompt-file が必要です\n",
+    "stdout": "",
+    "tree": {}
+   }
+  },
+  "fail_usage-閉012": {
+   "old": {
+    "boundary": false,
+    "problems": [],
+    "prompt": null,
+    "records": {
+     "cat": [
+      {
+       "argv": [
+        "cat"
+       ],
+       "fd0": "fifo",
+       "fd1": "fifo",
+       "fd2": "file"
+      }
+     ]
+    },
+    "returncode": 1,
+    "stderr": "",
+    "stdout": "",
+    "tree": {}
+   },
+   "rust": {
+    "boundary": false,
+    "problems": [],
+    "prompt": null,
+    "records": {},
+    "returncode": 2,
+    "stderr": "",
+    "stdout": "",
+    "tree": {}
+   }
+  },
+  "fail_usage-閉1": {
+   "old": {
+    "boundary": false,
+    "problems": [],
+    "prompt": null,
+    "records": {
+     "cat": [
+      {
+       "argv": [
+        "cat"
+       ],
+       "fd0": "fifo",
+       "fd1": "fifo",
+       "fd2": "file"
+      }
+     ]
+    },
+    "returncode": 1,
+    "stderr": "review-agent.sh: line 118: 1: Bad file descriptor\n",
+    "stdout": "",
+    "tree": {}
+   },
+   "rust": {
+    "boundary": false,
+    "problems": [],
+    "prompt": null,
+    "records": {},
+    "returncode": 2,
+    "stderr": "ERROR [usage] --prompt-file が必要です\n",
+    "stdout": "",
+    "tree": {}
+   }
+  },
+  "fail_usage-閉12": {
+   "old": {
+    "boundary": false,
+    "problems": [],
+    "prompt": null,
+    "records": {
+     "cat": [
+      {
+       "argv": [
+        "cat"
+       ],
+       "fd0": "fifo",
+       "fd1": "fifo",
+       "fd2": "fifo"
+      }
+     ]
+    },
+    "returncode": 1,
+    "stderr": "",
+    "stdout": "",
+    "tree": {}
+   },
+   "rust": {
+    "boundary": false,
+    "problems": [],
+    "prompt": null,
+    "records": {},
+    "returncode": 2,
+    "stderr": "",
+    "stdout": "",
+    "tree": {}
+   }
+  },
+  "fail_usage-閉2": {
+   "old": {
+    "boundary": false,
+    "problems": [],
+    "prompt": null,
+    "records": {
+     "cat": [
+      {
+       "argv": [
+        "cat"
+       ],
+       "fd0": "fifo",
+       "fd1": "fifo",
+       "fd2": "file"
+      }
+     ]
+    },
+    "returncode": 20,
+    "stderr": "",
+    "stdout": "",
+    "tree": {}
+   },
+   "rust": {
+    "boundary": false,
+    "problems": [],
+    "prompt": null,
+    "records": {},
+    "returncode": 2,
+    "stderr": "",
+    "stdout": "",
+    "tree": {}
+   }
+  },
+  "usage-閉0": {
+   "old": {
+    "boundary": false,
+    "problems": [],
+    "prompt": null,
+    "records": {
+     "cat": [
+      {
+       "argv": [
+        "cat"
+       ],
+       "fd0": "fifo",
+       "fd1": "fifo",
+       "fd2": "file"
+      }
+     ],
+     "sed": [
+      {
+       "argv": [
+        "sed",
+        "-n",
+        "2,/^# --- end usage ---$/p",
+        "@OLD"
+       ],
+       "fd0": "file",
+       "fd1": "fifo",
+       "fd2": "file"
+      },
+      {
+       "argv": [
+        "sed",
+        "$d"
+       ],
+       "fd0": "fifo",
+       "fd1": "file",
+       "fd2": "file"
+      }
+     ]
+    },
+    "returncode": 2,
+    "stderr": "ERROR [usage] --runner に値が必要です\n# 外部 CLI をレビュアーとして起動する共有アダプタ(dev-workflow)。\n# 仕様は ../references/external-runners.md。呼び出し側(skill)が設定を解決し、\n# このスクリプトには引数で渡す(**このスクリプトは YAML を読まない**)。\n#\n# 信頼モデル(external-runners.md §1・design §7-2):\n#   `.claude/project-profile.yml` は commit される共有ファイルであり、リポジトリ側が書ける値から\n#   実行されるコマンドが変わってはならない。したがって\n#     - 既定表のランナー名(--runner)は「選ぶだけ」で任意コマンドにならない\n#     - **既定表のランナーには --command / --readonly-flag を指定できない**(usage エラー)。\n#       任意コマンド文字列を検査して「読み取り専用である」と保証するのは原理的に困難なため、\n#       上書き経路そのものを既定表ランナーから外している(差し替えは {model} のみ)\n#     - 既定表に無いランナーは --command + --readonly-flag が必須。**その保証はユーザー責任**\n#\n# 使い方:\n#   bash review-agent.sh --runner <名前> --prompt-file <パス> --cwd <ディレクトリ> [オプション]\n#\n# オプション:\n#   --runner <名前>         ランナー名(既定表: cursor-agent / gemini / codex)\n#   --command \"<テンプレ>\"  起動コマンド(空白区切り。{model} / {prompt} をプレースホルダとして使う)。\n#                           **既定表に無いランナーでのみ指定でき、必須**(既定表ランナーに渡すと usage エラー)\n#   --model <名前>          ランナーへ渡すモデル名(省略時はモデル指定フラグごと落とす)。\n#                           実行記録の「モデル」の行は、渡したときはその名前、渡さないときはプローブの出力から読めた名前\n#                           (読んだ所を添える。読めなければ「ランナー既定(未確認)」)。「CLI の版」の行もプローブの出力から読む\n#                           (読む形は既定表。読んだ値は表示だけに使い、判定には使わない。external-runners.md §4・§7)\n#   --readonly-flag \"<語>\"  読み取り専用フラグ。**既定表に無いランナーでのみ指定でき、必須**\n#   --prompt-file <パス>    レビュー依頼プロンプト(必須)。出力形式(指摘 JSON)の指示はスクリプトが末尾に付ける\n#                           (呼び出し側は不要。付与ブロックのバイト数も prompt-too-large の上限判定に含まれる)\n#   --target <パス>         レビュー対象(繰り返し可。プロンプト末尾・出力形式の指示の前に付記しログに残す)\n#   --cwd <ディレクトリ>    ランナーの実行ディレクトリ。**必須**(--dry-run を除く)。機密ガードの一時ツリーを渡す\n#                           (external-runners.md §9-1)。空・未指定は usage(2)で、ログを作る前に止まる。\n#   --probe-timeout <秒>    疎通プローブのタイムアウト(既定 60。0 は不可)\n#   --run-timeout <秒>      本実行のタイムアウト(既定 600。0 は不可)\n#   --log-file <パス>       ログ出力先(既定 .claude/reviews/reviewer-<runner>-iter<N>.md。起動時の cwd の下)。既にエントリが在るパスは usage\n#                           (語彙的に正規化したパスで見る)。既定名は、その番号の名前にエントリ(FIFO・symlink を含む)が在れば次の番号へ進む。\n#                           ログのパス・置き場に関わる usage の失敗(置き場が symlink・差し替え・作れない・書けない・名前に既に\n#                           エントリが在る)は、どれも stderr の ERROR [usage] の行に「既定のログ置き場」か「--log-file の置き場」の語を含む。\n#                           置き場は物理パスで固定してから開く: 起動時の pwd -P を基点に、その下の階層(既定名なら .claude と\n#                           .claude/reviews。明示なら語彙的に正規化した置き場のうち、浅い順に最初に基点と物理的に一致した接頭辞より\n#                           後ろ)を階層ごとに symlink を拒み、cd -P の後の pwd -P の照合で固定し、その中で相対名で開く。経路が\n#                           symlink か差し替えられていれば usage(2)で止まり、ランナーは起動しない。基点の外の --log-file は\n#                           信頼して mkdir -p で作る。相対の --log-file は起動時の cwd の下と読む(plain.md・./x.md は起動時の\n#                           cwd の直下、../x.md はその親)。\n#                           ログは作るときに 1 回だけ開き(noclobber)、以後の書き込みはすべてその fd に行う\n#                           (開いたものが通常ファイルでなければ usage)。開いたら stderr に \"NOTE: ログ: <パス>\" を出す\n#                           (基点の中なら固定した物理パス、基点の外なら語彙的に正規化した絶対パス)。\n#                           ログを開く前の失敗(使い方の誤り・初期化より前の失敗)はログに書かず、stderr だけに出す\n#   --dry-run               静的検査(プロンプトの大きさの判定を含む)のみ行い、解決したコマンドを表示して終了(起動しない)\n#\n# 出力契約:\n#   exit 0  stdout = 指摘 JSON(既存スキーマへ正規化済み)\n#           jq も python3 も無い環境に限り stdout = 生出力・stderr に normalized:false\n#   exit>0  stderr に \"ERROR [理由コード] 説明\"\n#   stderr には診断用の \"NOTE:\" 行も出る(ログを開いたら \"NOTE: ログ: <パス>\" — 基点の中なら固定した物理パス、\n#   基点の外なら語彙的に正規化した絶対パス。記録のパスはここから取る。\n#   走行中にログのパスが差し替えられたら \"NOTE: ログのパスが走行中に差し替えられた: <パス>…\")\n#\n# 終了コード: 2=usage 3=not-found 4=self-host 5=no-readonly 6=probe-failed\n#             7=probe-timeout 8=run-failed 9=run-timeout 10=parse-failed\n#             12=prompt-too-large 20=internal 128+N=aborted(シグナル N で中止。走行中の外部ランナーのプロセスグループと\n#             直接の子プロセスに終了のシグナルを送る。止まったことは確かめない)\n#\n# 空文字の扱い: --model \"\" / --target \"\" / --cwd \"\" / --log-file \"\" は「省略」として扱う\n#               (--cwd は必須なので、空は usage(2)になる)。\n#               --runner / --prompt-file、既定表に無いランナーの --command が空・未指定なら usage(2)。\n#               既定表に無いランナーで --readonly-flag が空・未指定なら no-readonly(5)。\n#\n# 副作用: ログファイルの書き出しのみ(冪等)。ランナーは読み取り専用フラグを付けた形でのみ起動する。\n#         ただし「そのフラグで本当に書き込まない」ことはランナー側の実装への信頼であり、\n#         このスクリプトが保証できるものではない(保証範囲は external-runners.md §3 の表)。\n#         機構として封じるため --cwd に使い捨ての一時ツリーを必ず渡す(同 §9)。\n",
+    "stdout": "",
+    "tree": {}
+   },
+   "rust": {
+    "boundary": false,
+    "problems": [],
+    "prompt": null,
+    "records": {},
+    "returncode": 2,
+    "stderr": "ERROR [usage] --runner に値が必要です\n# 外部 CLI をレビュアーとして起動する共有アダプタ(dev-workflow)。\n# 仕様は ../references/external-runners.md。呼び出し側(skill)が設定を解決し、\n# このスクリプトには引数で渡す(**このスクリプトは YAML を読まない**)。\n#\n# 信頼モデル(external-runners.md §1・design §7-2):\n#   `.claude/project-profile.yml` は commit される共有ファイルであり、リポジトリ側が書ける値から\n#   実行されるコマンドが変わってはならない。したがって\n#     - 既定表のランナー名(--runner)は「選ぶだけ」で任意コマンドにならない\n#     - **既定表のランナーには --command / --readonly-flag を指定できない**(usage エラー)。\n#       任意コマンド文字列を検査して「読み取り専用である」と保証するのは原理的に困難なため、\n#       上書き経路そのものを既定表ランナーから外している(差し替えは {model} のみ)\n#     - 既定表に無いランナーは --command + --readonly-flag が必須。**その保証はユーザー責任**\n#\n# 使い方:\n#   bash review-agent.sh --runner <名前> --prompt-file <パス> --cwd <ディレクトリ> [オプション]\n#\n# オプション:\n#   --runner <名前>         ランナー名(既定表: cursor-agent / gemini / codex)\n#   --command \"<テンプレ>\"  起動コマンド(空白区切り。{model} / {prompt} をプレースホルダとして使う)。\n#                           **既定表に無いランナーでのみ指定でき、必須**(既定表ランナーに渡すと usage エラー)\n#   --model <名前>          ランナーへ渡すモデル名(省略時はモデル指定フラグごと落とす)。\n#                           実行記録の「モデル」の行は、渡したときはその名前、渡さないときはプローブの出力から読めた名前\n#                           (読んだ所を添える。読めなければ「ランナー既定(未確認)」)。「CLI の版」の行もプローブの出力から読む\n#                           (読む形は既定表。読んだ値は表示だけに使い、判定には使わない。external-runners.md §4・§7)\n#   --readonly-flag \"<語>\"  読み取り専用フラグ。**既定表に無いランナーでのみ指定でき、必須**\n#   --prompt-file <パス>    レビュー依頼プロンプト(必須)。出力形式(指摘 JSON)の指示はスクリプトが末尾に付ける\n#                           (呼び出し側は不要。付与ブロックのバイト数も prompt-too-large の上限判定に含まれる)\n#   --target <パス>         レビュー対象(繰り返し可。プロンプト末尾・出力形式の指示の前に付記しログに残す)\n#   --cwd <ディレクトリ>    ランナーの実行ディレクトリ。**必須**(--dry-run を除く)。機密ガードの一時ツリーを渡す\n#                           (external-runners.md §9-1)。空・未指定は usage(2)で、ログを作る前に止まる。\n#   --probe-timeout <秒>    疎通プローブのタイムアウト(既定 60。0 は不可)\n#   --run-timeout <秒>      本実行のタイムアウト(既定 600。0 は不可)\n#   --log-file <パス>       ログ出力先(既定 .claude/reviews/reviewer-<runner>-iter<N>.md。起動時の cwd の下)。既にエントリが在るパスは usage\n#                           (語彙的に正規化したパスで見る)。既定名は、その番号の名前にエントリ(FIFO・symlink を含む)が在れば次の番号へ進む。\n#                           ログのパス・置き場に関わる usage の失敗(置き場が symlink・差し替え・作れない・書けない・名前に既に\n#                           エントリが在る)は、どれも stderr の ERROR [usage] の行に「既定のログ置き場」か「--log-file の置き場」の語を含む。\n#                           置き場は物理パスで固定してから開く: 起動時の pwd -P を基点に、その下の階層(既定名なら .claude と\n#                           .claude/reviews。明示なら語彙的に正規化した置き場のうち、浅い順に最初に基点と物理的に一致した接頭辞より\n#                           後ろ)を階層ごとに symlink を拒み、cd -P の後の pwd -P の照合で固定し、その中で相対名で開く。経路が\n#                           symlink か差し替えられていれば usage(2)で止まり、ランナーは起動しない。基点の外の --log-file は\n#                           信頼して mkdir -p で作る。相対の --log-file は起動時の cwd の下と読む(plain.md・./x.md は起動時の\n#                           cwd の直下、../x.md はその親)。\n#                           ログは作るときに 1 回だけ開き(noclobber)、以後の書き込みはすべてその fd に行う\n#                           (開いたものが通常ファイルでなければ usage)。開いたら stderr に \"NOTE: ログ: <パス>\" を出す\n#                           (基点の中なら固定した物理パス、基点の外なら語彙的に正規化した絶対パス)。\n#                           ログを開く前の失敗(使い方の誤り・初期化より前の失敗)はログに書かず、stderr だけに出す\n#   --dry-run               静的検査(プロンプトの大きさの判定を含む)のみ行い、解決したコマンドを表示して終了(起動しない)\n#\n# 出力契約:\n#   exit 0  stdout = 指摘 JSON(既存スキーマへ正規化済み)\n#           jq も python3 も無い環境に限り stdout = 生出力・stderr に normalized:false\n#   exit>0  stderr に \"ERROR [理由コード] 説明\"\n#   stderr には診断用の \"NOTE:\" 行も出る(ログを開いたら \"NOTE: ログ: <パス>\" — 基点の中なら固定した物理パス、\n#   基点の外なら語彙的に正規化した絶対パス。記録のパスはここから取る。\n#   走行中にログのパスが差し替えられたら \"NOTE: ログのパスが走行中に差し替えられた: <パス>…\")\n#\n# 終了コード: 2=usage 3=not-found 4=self-host 5=no-readonly 6=probe-failed\n#             7=probe-timeout 8=run-failed 9=run-timeout 10=parse-failed\n#             12=prompt-too-large 20=internal 128+N=aborted(シグナル N で中止。走行中の外部ランナーのプロセスグループと\n#             直接の子プロセスに終了のシグナルを送る。止まったことは確かめない)\n#\n# 空文字の扱い: --model \"\" / --target \"\" / --cwd \"\" / --log-file \"\" は「省略」として扱う\n#               (--cwd は必須なので、空は usage(2)になる)。\n#               --runner / --prompt-file、既定表に無いランナーの --command が空・未指定なら usage(2)。\n#               既定表に無いランナーで --readonly-flag が空・未指定なら no-readonly(5)。\n#\n# 副作用: ログファイルの書き出しのみ(冪等)。ランナーは読み取り専用フラグを付けた形でのみ起動する。\n#         ただし「そのフラグで本当に書き込まない」ことはランナー側の実装への信頼であり、\n#         このスクリプトが保証できるものではない(保証範囲は external-runners.md §3 の表)。\n#         機構として封じるため --cwd に使い捨ての一時ツリーを必ず渡す(同 §9)。\n",
+    "stdout": "",
+    "tree": {}
+   }
+  },
+  "usage-閉012": {
+   "old": {
+    "boundary": false,
+    "problems": [],
+    "prompt": null,
+    "records": {
+     "cat": [
+      {
+       "argv": [
+        "cat"
+       ],
+       "fd0": "fifo",
+       "fd1": "fifo",
+       "fd2": "file"
+      }
+     ]
+    },
+    "returncode": 1,
+    "stderr": "",
+    "stdout": "",
+    "tree": {}
+   },
+   "rust": {
+    "boundary": false,
+    "problems": [],
+    "prompt": null,
+    "records": {},
+    "returncode": 2,
+    "stderr": "",
+    "stdout": "",
+    "tree": {}
+   }
+  },
+  "usage-閉1": {
+   "old": {
+    "boundary": false,
+    "problems": [],
+    "prompt": null,
+    "records": {
+     "cat": [
+      {
+       "argv": [
+        "cat"
+       ],
+       "fd0": "fifo",
+       "fd1": "fifo",
+       "fd2": "file"
+      }
+     ]
+    },
+    "returncode": 1,
+    "stderr": "review-agent.sh: line 118: 1: Bad file descriptor\n",
+    "stdout": "",
+    "tree": {}
+   },
+   "rust": {
+    "boundary": false,
+    "problems": [],
+    "prompt": null,
+    "records": {},
+    "returncode": 2,
+    "stderr": "ERROR [usage] --runner に値が必要です\n# 外部 CLI をレビュアーとして起動する共有アダプタ(dev-workflow)。\n# 仕様は ../references/external-runners.md。呼び出し側(skill)が設定を解決し、\n# このスクリプトには引数で渡す(**このスクリプトは YAML を読まない**)。\n#\n# 信頼モデル(external-runners.md §1・design §7-2):\n#   `.claude/project-profile.yml` は commit される共有ファイルであり、リポジトリ側が書ける値から\n#   実行されるコマンドが変わってはならない。したがって\n#     - 既定表のランナー名(--runner)は「選ぶだけ」で任意コマンドにならない\n#     - **既定表のランナーには --command / --readonly-flag を指定できない**(usage エラー)。\n#       任意コマンド文字列を検査して「読み取り専用である」と保証するのは原理的に困難なため、\n#       上書き経路そのものを既定表ランナーから外している(差し替えは {model} のみ)\n#     - 既定表に無いランナーは --command + --readonly-flag が必須。**その保証はユーザー責任**\n#\n# 使い方:\n#   bash review-agent.sh --runner <名前> --prompt-file <パス> --cwd <ディレクトリ> [オプション]\n#\n# オプション:\n#   --runner <名前>         ランナー名(既定表: cursor-agent / gemini / codex)\n#   --command \"<テンプレ>\"  起動コマンド(空白区切り。{model} / {prompt} をプレースホルダとして使う)。\n#                           **既定表に無いランナーでのみ指定でき、必須**(既定表ランナーに渡すと usage エラー)\n#   --model <名前>          ランナーへ渡すモデル名(省略時はモデル指定フラグごと落とす)。\n#                           実行記録の「モデル」の行は、渡したときはその名前、渡さないときはプローブの出力から読めた名前\n#                           (読んだ所を添える。読めなければ「ランナー既定(未確認)」)。「CLI の版」の行もプローブの出力から読む\n#                           (読む形は既定表。読んだ値は表示だけに使い、判定には使わない。external-runners.md §4・§7)\n#   --readonly-flag \"<語>\"  読み取り専用フラグ。**既定表に無いランナーでのみ指定でき、必須**\n#   --prompt-file <パス>    レビュー依頼プロンプト(必須)。出力形式(指摘 JSON)の指示はスクリプトが末尾に付ける\n#                           (呼び出し側は不要。付与ブロックのバイト数も prompt-too-large の上限判定に含まれる)\n#   --target <パス>         レビュー対象(繰り返し可。プロンプト末尾・出力形式の指示の前に付記しログに残す)\n#   --cwd <ディレクトリ>    ランナーの実行ディレクトリ。**必須**(--dry-run を除く)。機密ガードの一時ツリーを渡す\n#                           (external-runners.md §9-1)。空・未指定は usage(2)で、ログを作る前に止まる。\n#   --probe-timeout <秒>    疎通プローブのタイムアウト(既定 60。0 は不可)\n#   --run-timeout <秒>      本実行のタイムアウト(既定 600。0 は不可)\n#   --log-file <パス>       ログ出力先(既定 .claude/reviews/reviewer-<runner>-iter<N>.md。起動時の cwd の下)。既にエントリが在るパスは usage\n#                           (語彙的に正規化したパスで見る)。既定名は、その番号の名前にエントリ(FIFO・symlink を含む)が在れば次の番号へ進む。\n#                           ログのパス・置き場に関わる usage の失敗(置き場が symlink・差し替え・作れない・書けない・名前に既に\n#                           エントリが在る)は、どれも stderr の ERROR [usage] の行に「既定のログ置き場」か「--log-file の置き場」の語を含む。\n#                           置き場は物理パスで固定してから開く: 起動時の pwd -P を基点に、その下の階層(既定名なら .claude と\n#                           .claude/reviews。明示なら語彙的に正規化した置き場のうち、浅い順に最初に基点と物理的に一致した接頭辞より\n#                           後ろ)を階層ごとに symlink を拒み、cd -P の後の pwd -P の照合で固定し、その中で相対名で開く。経路が\n#                           symlink か差し替えられていれば usage(2)で止まり、ランナーは起動しない。基点の外の --log-file は\n#                           信頼して mkdir -p で作る。相対の --log-file は起動時の cwd の下と読む(plain.md・./x.md は起動時の\n#                           cwd の直下、../x.md はその親)。\n#                           ログは作るときに 1 回だけ開き(noclobber)、以後の書き込みはすべてその fd に行う\n#                           (開いたものが通常ファイルでなければ usage)。開いたら stderr に \"NOTE: ログ: <パス>\" を出す\n#                           (基点の中なら固定した物理パス、基点の外なら語彙的に正規化した絶対パス)。\n#                           ログを開く前の失敗(使い方の誤り・初期化より前の失敗)はログに書かず、stderr だけに出す\n#   --dry-run               静的検査(プロンプトの大きさの判定を含む)のみ行い、解決したコマンドを表示して終了(起動しない)\n#\n# 出力契約:\n#   exit 0  stdout = 指摘 JSON(既存スキーマへ正規化済み)\n#           jq も python3 も無い環境に限り stdout = 生出力・stderr に normalized:false\n#   exit>0  stderr に \"ERROR [理由コード] 説明\"\n#   stderr には診断用の \"NOTE:\" 行も出る(ログを開いたら \"NOTE: ログ: <パス>\" — 基点の中なら固定した物理パス、\n#   基点の外なら語彙的に正規化した絶対パス。記録のパスはここから取る。\n#   走行中にログのパスが差し替えられたら \"NOTE: ログのパスが走行中に差し替えられた: <パス>…\")\n#\n# 終了コード: 2=usage 3=not-found 4=self-host 5=no-readonly 6=probe-failed\n#             7=probe-timeout 8=run-failed 9=run-timeout 10=parse-failed\n#             12=prompt-too-large 20=internal 128+N=aborted(シグナル N で中止。走行中の外部ランナーのプロセスグループと\n#             直接の子プロセスに終了のシグナルを送る。止まったことは確かめない)\n#\n# 空文字の扱い: --model \"\" / --target \"\" / --cwd \"\" / --log-file \"\" は「省略」として扱う\n#               (--cwd は必須なので、空は usage(2)になる)。\n#               --runner / --prompt-file、既定表に無いランナーの --command が空・未指定なら usage(2)。\n#               既定表に無いランナーで --readonly-flag が空・未指定なら no-readonly(5)。\n#\n# 副作用: ログファイルの書き出しのみ(冪等)。ランナーは読み取り専用フラグを付けた形でのみ起動する。\n#         ただし「そのフラグで本当に書き込まない」ことはランナー側の実装への信頼であり、\n#         このスクリプトが保証できるものではない(保証範囲は external-runners.md §3 の表)。\n#         機構として封じるため --cwd に使い捨ての一時ツリーを必ず渡す(同 §9)。\n",
+    "stdout": "",
+    "tree": {}
+   }
+  },
+  "usage-閉12": {
+   "old": {
+    "boundary": false,
+    "problems": [],
+    "prompt": null,
+    "records": {
+     "cat": [
+      {
+       "argv": [
+        "cat"
+       ],
+       "fd0": "fifo",
+       "fd1": "fifo",
+       "fd2": "fifo"
+      }
+     ]
+    },
+    "returncode": 1,
+    "stderr": "",
+    "stdout": "",
+    "tree": {}
+   },
+   "rust": {
+    "boundary": false,
+    "problems": [],
+    "prompt": null,
+    "records": {},
+    "returncode": 2,
+    "stderr": "",
+    "stdout": "",
+    "tree": {}
+   }
+  },
+  "usage-閉2": {
+   "old": {
+    "boundary": false,
+    "problems": [],
+    "prompt": null,
+    "records": {
+     "cat": [
+      {
+       "argv": [
+        "cat"
+       ],
+       "fd0": "fifo",
+       "fd1": "fifo",
+       "fd2": "file"
+      }
+     ]
+    },
+    "returncode": 20,
+    "stderr": "",
+    "stdout": "",
+    "tree": {}
+   },
+   "rust": {
+    "boundary": false,
+    "problems": [],
+    "prompt": null,
+    "records": {},
+    "returncode": 2,
+    "stderr": "",
+    "stdout": "",
+    "tree": {}
+   }
+  },
+  "境界-閉0": {
+   "old": {
+    "boundary": true,
+    "problems": [],
+    "prompt": "c280a1af7102eac8305a68b696a81e3202ba22ce915ad940dd9750545fd870ea",
+    "records": {
+     "basename": [
+      {
+       "argv": [
+        "basename",
+        "codex"
+       ],
+       "fd0": "fifo",
+       "fd1": "fifo",
+       "fd2": "file"
+      }
+     ],
+     "cat": [
+      {
+       "argv": [
+        "cat"
+       ],
+       "fd0": "fifo",
+       "fd1": "fifo",
+       "fd2": "file"
+      },
+      {
+       "argv": [
+        "cat",
+        "@R/p.md"
+       ],
+       "fd0": "fifo",
+       "fd1": "fifo",
+       "fd2": "file"
+      }
+     ],
+     "date": [
+      {
+       "argv": [
+        "date",
+        "+%Y-%m-%d %H:%M:%S"
+       ],
+       "fd0": "fifo",
+       "fd1": "fifo",
+       "fd2": "file"
+      },
+      {
+       "argv": [
+        "date",
+        "+%s"
+       ],
+       "fd0": "char",
+       "fd1": "fifo",
+       "fd2": "file"
+      }
+     ],
+     "mkdir": [
+      {
+       "argv": [
+        "mkdir",
+        "--",
+        ".claude"
+       ],
+       "fd0": "file",
+       "fd1": "file",
+       "fd2": "char"
+      },
+      {
+       "argv": [
+        "mkdir",
+        "--",
+        "reviews"
+       ],
+       "fd0": "file",
+       "fd1": "file",
+       "fd2": "char"
+      }
+     ],
+     "mktemp": [
+      {
+       "argv": [
+        "mktemp",
+        "-d"
+       ],
+       "fd0": "fifo",
+       "fd1": "fifo",
+       "fd2": "file"
+      }
+     ],
+     "runner": [
+      {
+       "argv": [
+        "codex",
+        "--help"
+       ],
+       "fd0": "char",
+       "fd1": "file",
+       "fd2": "file"
+      }
+     ],
+     "timeout": [
+      {
+       "argv": [
+        "timeout",
+        "-k",
+        "1",
+        "1",
+        "true"
+       ],
+       "fd0": "file",
+       "fd1": "char",
+       "fd2": "char"
+      },
+      {
+       "argv": [
+        "timeout",
+        "-k",
+        "5",
+        "20",
+        "codex",
+        "--help"
+       ],
+       "fd0": "char",
+       "fd1": "file",
+       "fd2": "file"
+      }
+     ],
+     "tr": [
+      {
+       "argv": [
+        "tr",
+        "-d",
+        " "
+       ],
+       "fd0": "fifo",
+       "fd1": "fifo",
+       "fd2": "file"
+      }
+     ],
+     "wc": [
+      {
+       "argv": [
+        "wc",
+        "-c"
+       ],
+       "fd0": "fifo",
+       "fd1": "fifo",
+       "fd2": "file"
+      }
+     ]
+    },
+    "returncode": -9,
+    "stderr": "NOTE: ログ: @R/work/.claude/reviews/reviewer-codex-iter1.md\n",
+    "stdout": "",
+    "tree": {
+     "work/.claude": [
+      "directory",
+      493,
+      null
+     ],
+     "work/.claude/reviews": [
+      "directory",
+      493,
+      null
+     ],
+     "work/.claude/reviews/reviewer-codex-iter1.md": [
+      "file",
+      420,
+      "72d6f9fec5e9268f08a4f42822f53bd29c8dcfba46553479b3559d3837500e52"
+     ]
+    }
+   },
+   "rust": {
+    "boundary": true,
+    "problems": [],
+    "prompt": "c280a1af7102eac8305a68b696a81e3202ba22ce915ad940dd9750545fd870ea",
+    "records": {},
+    "returncode": 99,
+    "stderr": "NOTE: ログ: @R/work/.claude/reviews/reviewer-codex-iter1.md\nERROR [r4x-4-boundary] ランナーの起動から後は R4X-5 で移す\n",
+    "stdout": "",
+    "tree": {
+     "work/.claude": [
+      "directory",
+      493,
+      null
+     ],
+     "work/.claude/reviews": [
+      "directory",
+      493,
+      null
+     ],
+     "work/.claude/reviews/reviewer-codex-iter1.md": [
+      "file",
+      420,
+      "72d6f9fec5e9268f08a4f42822f53bd29c8dcfba46553479b3559d3837500e52"
+     ]
+    }
+   }
+  },
+  "境界-閉012": {
+   "old": {
+    "boundary": false,
+    "problems": [],
+    "prompt": null,
+    "records": {
+     "cat": [
+      {
+       "argv": [
+        "cat"
+       ],
+       "fd0": "fifo",
+       "fd1": "fifo",
+       "fd2": "file"
+      }
+     ]
+    },
+    "returncode": 1,
+    "stderr": "",
+    "stdout": "",
+    "tree": {}
+   },
+   "rust": {
+    "boundary": true,
+    "problems": [],
+    "prompt": "c280a1af7102eac8305a68b696a81e3202ba22ce915ad940dd9750545fd870ea",
+    "records": {},
+    "returncode": 99,
+    "stderr": "",
+    "stdout": "",
+    "tree": {
+     "work/.claude": [
+      "directory",
+      493,
+      null
+     ],
+     "work/.claude/reviews": [
+      "directory",
+      493,
+      null
+     ],
+     "work/.claude/reviews/reviewer-codex-iter1.md": [
+      "file",
+      420,
+      "72d6f9fec5e9268f08a4f42822f53bd29c8dcfba46553479b3559d3837500e52"
+     ]
+    }
+   }
+  },
+  "境界-閉1": {
+   "old": {
+    "boundary": false,
+    "problems": [],
+    "prompt": null,
+    "records": {
+     "cat": [
+      {
+       "argv": [
+        "cat"
+       ],
+       "fd0": "fifo",
+       "fd1": "fifo",
+       "fd2": "file"
+      }
+     ]
+    },
+    "returncode": 1,
+    "stderr": "review-agent.sh: line 118: 1: Bad file descriptor\n",
+    "stdout": "",
+    "tree": {}
+   },
+   "rust": {
+    "boundary": true,
+    "problems": [],
+    "prompt": "c280a1af7102eac8305a68b696a81e3202ba22ce915ad940dd9750545fd870ea",
+    "records": {},
+    "returncode": 99,
+    "stderr": "NOTE: ログ: @R/work/.claude/reviews/reviewer-codex-iter1.md\nERROR [r4x-4-boundary] ランナーの起動から後は R4X-5 で移す\n",
+    "stdout": "",
+    "tree": {
+     "work/.claude": [
+      "directory",
+      493,
+      null
+     ],
+     "work/.claude/reviews": [
+      "directory",
+      493,
+      null
+     ],
+     "work/.claude/reviews/reviewer-codex-iter1.md": [
+      "file",
+      420,
+      "72d6f9fec5e9268f08a4f42822f53bd29c8dcfba46553479b3559d3837500e52"
+     ]
+    }
+   }
+  },
+  "境界-閉12": {
+   "old": {
+    "boundary": false,
+    "problems": [],
+    "prompt": null,
+    "records": {
+     "cat": [
+      {
+       "argv": [
+        "cat"
+       ],
+       "fd0": "fifo",
+       "fd1": "fifo",
+       "fd2": "fifo"
+      }
+     ]
+    },
+    "returncode": 1,
+    "stderr": "",
+    "stdout": "",
+    "tree": {}
+   },
+   "rust": {
+    "boundary": true,
+    "problems": [],
+    "prompt": "c280a1af7102eac8305a68b696a81e3202ba22ce915ad940dd9750545fd870ea",
+    "records": {},
+    "returncode": 99,
+    "stderr": "",
+    "stdout": "",
+    "tree": {
+     "work/.claude": [
+      "directory",
+      493,
+      null
+     ],
+     "work/.claude/reviews": [
+      "directory",
+      493,
+      null
+     ],
+     "work/.claude/reviews/reviewer-codex-iter1.md": [
+      "file",
+      420,
+      "72d6f9fec5e9268f08a4f42822f53bd29c8dcfba46553479b3559d3837500e52"
+     ]
+    }
+   }
+  },
+  "境界-閉2": {
+   "old": {
+    "boundary": false,
+    "problems": [],
+    "prompt": null,
+    "records": {
+     "cat": [
+      {
+       "argv": [
+        "cat"
+       ],
+       "fd0": "fifo",
+       "fd1": "fifo",
+       "fd2": "file"
+      }
+     ],
+     "mkdir": [
+      {
+       "argv": [
+        "mkdir",
+        "--",
+        ".claude"
+       ],
+       "fd0": "file",
+       "fd1": "file",
+       "fd2": "char"
+      },
+      {
+       "argv": [
+        "mkdir",
+        "--",
+        "reviews"
+       ],
+       "fd0": "file",
+       "fd1": "file",
+       "fd2": "char"
+      }
+     ],
+     "timeout": [
+      {
+       "argv": [
+        "timeout",
+        "-k",
+        "1",
+        "1",
+        "true"
+       ],
+       "fd0": "file",
+       "fd1": "char",
+       "fd2": "char"
+      }
+     ]
+    },
+    "returncode": 20,
+    "stderr": "",
+    "stdout": "",
+    "tree": {
+     "work/.claude": [
+      "directory",
+      493,
+      null
+     ],
+     "work/.claude/reviews": [
+      "directory",
+      493,
+      null
+     ],
+     "work/.claude/reviews/reviewer-codex-iter1.md": [
+      "file",
+      420,
+      "2d39b5c9b1e1ea7e8141e0d958c546d75a0c50377962a495de166a36ceb6ed6a"
+     ]
+    }
+   },
+   "rust": {
+    "boundary": true,
+    "problems": [],
+    "prompt": "c280a1af7102eac8305a68b696a81e3202ba22ce915ad940dd9750545fd870ea",
+    "records": {},
+    "returncode": 99,
+    "stderr": "",
+    "stdout": "",
+    "tree": {
+     "work/.claude": [
+      "directory",
+      493,
+      null
+     ],
+     "work/.claude/reviews": [
+      "directory",
+      493,
+      null
+     ],
+     "work/.claude/reviews/reviewer-codex-iter1.md": [
+      "file",
+      420,
+      "72d6f9fec5e9268f08a4f42822f53bd29c8dcfba46553479b3559d3837500e52"
+     ]
+    }
+   }
+  }
+ }
+}

@@ -1,0 +1,4 @@
+## 出力形式(review-agent.sh が付与)
+返答は次の形の JSON だけを返す(前後に説明文を置かない。```json フェンスは可)。例:
+{"verdict":"CHANGES_REQUESTED","issues":[{"file":"src/example.ts","line":42,"category":"契約整合","severity":"major","description":"戻り値の型が呼び出し元の期待と一致しない","suggestion":"呼び出し元に合わせて型を修正する"}]}
+制約: verdict は APPROVED / CHANGES_REQUESTED のいずれか。severity は blocker / major / minor のいずれか。category は「機能保全」「契約整合」「タスク充足」「テスト妥当性」「規約」「セキュリティ / 機密」の 6 つのいずれか(review-protocol.md の観点名。セキュリティと機密で 1 つの category)。line は行番号(不明なら 0)。指摘が無ければ {"verdict":"APPROVED","issues":[]} を返す。

@@ -1,0 +1,9 @@
+{
+ "name": "m30-late-signal-lost",
+ "group": "走行中の信号",
+ "case": "本体-期限の後の5秒の間のTERM-run",
+ "about": "道 2 の期限の後の信号を無視して 9 で終わる",
+ "file": "native/crates/cli/src/commands/implement_agent/runner.rs",
+ "old": "    notify_waited(shell, notice.line, &status, notice.command);\n    shell.after_foreground(status.signal() == Some(os::SIGINT))?;\n    Ok(status.code().unwrap_or(1))",
+ "new": "    notify_waited(shell, notice.line, &status, notice.command);\n    if seconds == KILL_GRACE {\n        for signal in os::TRAP_SIGNALS {\n            os::clear_pending(signal);\n        }\n    }\n    shell.after_foreground(status.signal() == Some(os::SIGINT))?;\n    Ok(status.code().unwrap_or(1))"
+}

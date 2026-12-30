@@ -1,0 +1,8 @@
+{
+ "name": "u5-host-newline",
+ "group": "文字コード",
+ "about": "自分自身の起動を止める判定で、旧版の bash 5.2.21 と同じく、切れた字の直後の改行を区切りと読まない",
+ "file": "native/crates/cli/src/commands/implement_agent/judge.rs",
+ "old": "    for candidate in paths::strip_newlines(listed).split(|b| *b == b'\\n') {\n",
+ "new": "    let listed = paths::strip_newlines(listed);\n    let mut parts = vec![Vec::new()];\n    let mut at = 0;\n    while let Some(byte) = listed.get(at) {\n        let length = match &shell.world.bash_codeset {\n            Ok(text) => text.step(&listed[at..]).length.max(1),\n            Err(_) => 1,\n        };\n        if *byte == b'\\n' {\n            parts.push(Vec::new());\n        } else if let Some(part) = parts.last_mut() {\n            part.extend_from_slice(&listed[at..at + length]);\n        }\n        at += length;\n    }\n    for candidate in parts.iter().map(Vec::as_slice) {\n"
+}

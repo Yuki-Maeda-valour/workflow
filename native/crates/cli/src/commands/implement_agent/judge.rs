@@ -57,30 +57,35 @@ fn basename(shell: &mut Shell, word: &[u8]) -> Flow<Vec<u8>> {
     Ok(paths::strip_newlines(name))
 }
 
-/// 905〜935 行。解決後のコマンドの行(`RESOLVED`)を返す。
-pub fn run(shell: &mut Shell, context: &Context) -> Flow<Vec<u8>> {
+/// `build_cmd`(569〜603 行)と、それが残す変数。
+pub fn compose(shell: &mut Shell, context: &Context, prompt: &[u8]) -> Vec<Vec<u8>> {
     let template = context.table.map(|t| t.command).unwrap_or_default();
-    let write_flag = context.table.map(|t| t.write_flag).unwrap_or_default();
     let model = shell.world.args.model.clone();
+    let words = state::read_tokens(template);
+    let extra = &mut shell.world.extra;
+    extra.make_array("bc_words");
+    extra.set("bc_prompt", prompt);
+    extra.set("bc_placed", b"0");
+    extra.set("w", words.last().map(Vec::as_slice).unwrap_or_default());
+    if model.is_empty()
+        && let Some(at) = words.iter().position(|word| word == b"{model}")
+    {
+        // `{model}` を読む時点の数と、その 1 つ前の語。
+        extra.set("bc_n", at.to_string().as_bytes());
+        let last = at.checked_sub(1).and_then(|index| words.get(index));
+        extra.set("bc_last", last.map(Vec::as_slice).unwrap_or_default());
+    }
+    state::build_cmd(template, &model, prompt)
+}
+
+/// 905〜935 行。解決後のコマンドの行(`RESOLVED`)と、組んだ argv(`CMD`)を返す。
+pub fn run(shell: &mut Shell, context: &Context) -> Flow<(Vec<u8>, Vec<Vec<u8>>)> {
+    let write_flag = context.table.map(|t| t.write_flag).unwrap_or_default();
     let runner = shell.world.args.runner.clone();
     let prompt = "<プロンプト>".as_bytes();
-    let cmd = state::build_cmd(template, &model, prompt);
+    let cmd = compose(shell, context, prompt);
     let binary = cmd.first().cloned().unwrap_or_default();
-    for (name, value) in [
-        ("bc_prompt", prompt),
-        ("bc_placed", b"0"),
-        ("w", b"{model}"),
-        ("BIN", &binary),
-    ] {
-        shell.world.extra.set(name, value);
-    }
-    if model.is_empty() {
-        shell
-            .world
-            .extra
-            .set("bc_n", (cmd.len()).to_string().as_bytes());
-        shell.world.extra.set("bc_last", b"-m");
-    }
+    shell.world.extra.set("BIN", &binary);
     shell.checkpoint()?;
     let effective = effective_bin(&cmd, &mut |word| basename(shell, word))?;
     shell.world.extra.set("EFF_BIN", &effective);
@@ -136,6 +141,9 @@ pub fn run(shell: &mut Shell, context: &Context) -> Flow<Vec<u8>> {
         candidates.extend_from_slice(candidate);
         shell.world.extra.set("HOST_CANDIDATES", &candidates);
         if candidate == runner || candidate == effective || candidate == base {
+            // 917〜925 行の `while … done <<EOF` の中なので、後始末の `rm` の標準入力は、bash がヒアドキュメントに使う
+            // パイプになる(`rm` は読まない。作れなければ、起動時の標準入力のまま)。
+            shell.loop_stdin = std::io::pipe().ok().map(|(reader, _)| reader);
             return Err(shell.die(
                 4,
                 "self-host",
@@ -175,7 +183,7 @@ pub fn run(shell: &mut Shell, context: &Context) -> Flow<Vec<u8>> {
         ]
         .concat(),
     )?;
-    Ok(resolved)
+    Ok((resolved, cmd))
 }
 
 /// 932〜934 行(今の既定表では、入力からは落ちない)。

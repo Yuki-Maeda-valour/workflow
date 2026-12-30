@@ -1,0 +1,9 @@
+{
+ "name": "m02-no-children",
+ "group": "時間切れ",
+ "case": "孫がsetpgidで、ランナーは走り続ける-道2",
+ "about": "直接の子へ TERM を送らない",
+ "file": "native/crates/cli/src/commands/implement_agent/runner.rs",
+ "old": "for kin in process::children(pid) {\n        process::send(kin.pid, os::SIGTERM);",
+ "new": "for kin in process::children(pid).into_iter().take(0) {\n        process::send(kin.pid, os::SIGTERM);"
+}

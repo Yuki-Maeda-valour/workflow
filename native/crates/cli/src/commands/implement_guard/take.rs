@@ -17,6 +17,7 @@ use super::state;
 use super::text::{needs_quote, path_field};
 use super::vars::Vars;
 use dev_workflow_platform::implement_guard as os;
+use std::collections::HashSet;
 use std::ffi::OsStr;
 use std::os::fd::{AsRawFd, OwnedFd};
 use std::os::unix::ffi::OsStrExt;
@@ -75,6 +76,22 @@ pub fn argv(parts: &[&[&[u8]]]) -> Vec<Vec<u8>> {
     out
 }
 
+/// `collect_git`・`build_row` の `how`(take の記録を作るか、compare で取り直すか)。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum How {
+    Take,
+    Compare,
+}
+
+impl How {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Take => "take",
+            Self::Compare => "compare",
+        }
+    }
+}
+
 /// take の旧版の大域の変数(子の環境に出す値は `vars` にも写す)。
 #[derive(Default)]
 pub struct Globals {
@@ -123,6 +140,11 @@ pub struct Globals {
     pub changes: Vec<Vec<u8>>,
     pub fs_hooks_changed: bool,
     pub fs_config_changed: bool,
+    /// `WT_CHANGED`・`META_CHANGED`(S3I-C2)。
+    pub wt_changed: bool,
+    pub meta_changed: bool,
+    /// `REPORTED`(未追跡として報告したパスの欄。鍵の先頭の `:` は付けない)。
+    pub reported: HashSet<Vec<u8>>,
 }
 
 /// take の実行の状態。
@@ -139,6 +161,8 @@ pub struct Take<'a> {
     pub loop_fds: Vec<(i32, i32, u64)>,
     /// `fs_meta_lines` の行をメモリに取る間の書き先(S3I-C)。
     pub meta_sink: Option<Vec<u8>>,
+    /// 起動の指定に `fork_line` が無いときの行(関数の中で起動する所。0 なら指定の `line`)。
+    pub function_line: u32,
 }
 
 /// 実行物の差し込み点の結果(検査の故障の番号)。
@@ -180,8 +204,13 @@ impl<'a> Take<'a> {
             stdout: launch.stdout.clone(),
             stderr: launch.stderr.clone(),
             extra: launch.extra.clone(),
+            notice: launch.notice,
             restore_line: launch.restore_line,
-            fork_line: launch.fork_line,
+            fork_line: if launch.fork_line == 0 {
+                self.function_line
+            } else {
+                launch.fork_line
+            },
         };
         launch_copy.extra.extend(self.loop_fds.iter().copied());
         if let Some(status) = fault(self.shell, &format!("fail:git:{label}")) {
@@ -211,6 +240,10 @@ impl<'a> Take<'a> {
                 self.shell.redirect_error_text(299, b"", text.as_bytes());
             }
             return Err(self.shell.exit(254));
+        }
+        if let (Some(notice), Some(killed)) = (launch.notice, done.killed) {
+            // bash は、待ち終わってすぐ(次の命令と罠より前に)出す。
+            self.shell.job_notice(notice, killed);
         }
         Ok(done)
     }
@@ -335,9 +368,12 @@ impl<'a> Take<'a> {
     pub fn read_link(&mut self, path: &[u8]) -> Flow<Option<Vec<u8>>> {
         self.g.rp.clear();
         self.set("RP", b"");
-        let link = std::fs::read_link(Path::new(OsStr::from_bytes(path)))
-            .ok()
-            .map(|p| p.as_os_str().as_bytes().to_vec());
+        let link = match fault(self.shell, "fail:readlink") {
+            Some(_) => None,
+            None => std::fs::read_link(Path::new(OsStr::from_bytes(path)))
+                .ok()
+                .map(|p| p.as_os_str().as_bytes().to_vec()),
+        };
         self.shell.tool_point("readlink")?;
         if let Some(link) = &link {
             self.g.rp.clone_from(link);
@@ -376,6 +412,34 @@ impl<'a> Take<'a> {
         Ok(digest)
     }
 
+    /// 作業ファイルを読むループの入力。読めなければ `Shell::loop_notice` の文を出し、読めた所までを返す。
+    pub fn loop_input(&mut self, site: sites::Loop, file: &[u8]) -> Vec<u8> {
+        use super::meta::Data;
+        let data = super::meta::read_data(file, None);
+        self.shell.loop_notice(site, file, &data);
+        match data {
+            Data::Read(data, _) => data,
+            Data::Open(_) => Vec::new(),
+        }
+    }
+
+    /// `sha256_file`(旧版が stderr を捨てない所)。失敗の文は、開けなければ bash(:386)、読めなければ `sha256sum`
+    /// が出す。文を出すのは `Shell::matches_old` のときだけ。
+    pub fn sha256_file_loud(&mut self, path: &[u8], label: &str) -> Flow<Option<Vec<u8>>> {
+        let digest = match fault(self.shell, &format!("fail:sha256:{label}")) {
+            Some(_) => None,
+            None => match state::file_sha256_detail(path) {
+                Ok(hex) => Some(hex.into_bytes()),
+                Err(fail) => {
+                    self.shell.sha256_notice(path, fail);
+                    None
+                }
+            },
+        };
+        self.shell.tool_point(&format!("sha256:{label}"))?;
+        Ok(digest)
+    }
+
     /// `stat_mode`(`stat -c %a`。リンクを辿らない)。
     pub fn stat_mode(&mut self, path: &[u8], label: &str) -> Flow<Option<Vec<u8>>> {
         let mode = match fault(self.shell, &format!("fail:stat:{label}")) {
@@ -386,11 +450,41 @@ impl<'a> Take<'a> {
         Ok(mode)
     }
 
-    /// `stat_size`(`stat -c %s`)。
+    /// `config_target_size`(旧版が stderr を捨てない所)。
+    pub fn target_size_loud(&mut self, path: &[u8]) -> Option<u64> {
+        super::config_origins::budget::target_size_detail(path)
+            .map_err(|errno| self.shell.stat_notice(path, errno))
+            .ok()
+    }
+
+    /// `[ -s <作業ファイル> ]`。旧版はリンクの先を見る。`take` と `config-check` は、まだリンクそのものを見る(#580)。
+    pub fn has_bytes(&self, path: &[u8]) -> bool {
+        let size = if self.shell.matches_old() {
+            super::config_origins::budget::target_size(path)
+        } else {
+            paths::size_of(path).ok()
+        };
+        size.is_some_and(|size| size > 0)
+    }
+
+    /// `stat_size`(`stat -c %s`)。旧版が stderr を捨てる所で使う。
     pub fn stat_size(&mut self, path: &[u8], label: &str) -> Flow<Option<u64>> {
+        Ok(self.stat_size_detail(path, label)?.ok())
+    }
+
+    /// 旧版が stderr を捨てない所の `stat_size`(失敗の文も出す)。
+    pub fn stat_size_loud(&mut self, path: &[u8], label: &str) -> Flow<Option<u64>> {
+        let size = self.stat_size_detail(path, label)?;
+        if let Err(Some(errno)) = size {
+            self.shell.stat_notice(path, errno);
+        }
+        Ok(size.ok())
+    }
+
+    fn stat_size_detail(&mut self, path: &[u8], label: &str) -> Flow<Result<u64, Option<i32>>> {
         let size = match fault(self.shell, &format!("fail:stat:{label}")) {
-            Some(_) => None,
-            None => paths::size_of(path).ok(),
+            Some(_) => Err(None),
+            None => paths::size_of(path).map_err(Some),
         };
         self.shell.tool_point(&format!("stat-size:{label}"))?;
         Ok(size)
@@ -526,6 +620,7 @@ impl<'a> Take<'a> {
             fd6_replaced: false,
             loop_fds: Vec::new(),
             meta_sink: None,
+            function_line: 0,
         }
     }
 }
@@ -668,7 +763,7 @@ impl Take<'_> {
         // ④ → ①②⑤。
         self.set("rc", "0");
         let snapshot = [self.shell.take.new_state.as_slice(), b"/snapshot"].concat();
-        let ok = self.collect_git(&snapshot)?;
+        let ok = self.collect_git(&snapshot, How::Take)?;
         if !ok {
             self.set("rc", "1");
             let mut text = "スナップショットを取れない: ".as_bytes().to_vec();
@@ -974,7 +1069,9 @@ impl Take<'_> {
         self.shell.work = Some(Vec::new());
         self.set("WORK", b"");
         let manifest = [new_state.as_slice(), b"/manifest.tsv"].concat();
-        let man_sha = self.sha256_file(&manifest, "manifest")?.unwrap_or_default();
+        let man_sha = self
+            .sha256_file_loud(&manifest, "manifest")?
+            .unwrap_or_default();
         if man_sha.is_empty() {
             // 旧版 `man_sha="$(sha256_file …)"`(:2661): コマンド置換の中の `sha256sum <… | …`(:386)が失敗し、
             // 受け継いだ ERR の罠が子で先に動いて(終了コード 1)exit 20。外の代入の失敗で ERR(:2661・20)。

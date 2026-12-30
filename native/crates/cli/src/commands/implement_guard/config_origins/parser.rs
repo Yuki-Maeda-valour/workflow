@@ -2,6 +2,7 @@
 //! `probe_config_depth` :790-818・`held_config_branch` :820-852・`config_edge_active` :853-874・
 //! `plan_config_git` :875-920・`write_generated_config` :760-764・`parse_candidate_includes` :1718-1773)。
 use super::super::git::{Form, Launch, Out};
+use super::super::meta::{Data, read_data};
 use super::super::paths;
 use super::super::shell::{Flow, Part};
 use super::super::sites;
@@ -158,6 +159,7 @@ impl Take<'_> {
         launch.stderr = Out::DevNull;
         // env -i は isolated_config_git の :785 で動く。
         launch.fork_line = 785;
+        launch.notice = Some(sites::NOTICE_ISOLATED);
         let status = self.foreground(launch, label);
         self.vars.leave();
         status
@@ -172,7 +174,14 @@ impl Take<'_> {
     ) -> Flow<Option<Vec<u8>>> {
         let data = match fault(self.shell, &format!("fail:cat:{label}")) {
             Some(_) => None,
-            None => std::fs::read(path(file)).ok(),
+            None => match std::fs::read(path(file)) {
+                Ok(data) => Some(data),
+                Err(error) => {
+                    let errno = error.raw_os_error().unwrap_or(os::errno::EIO);
+                    self.shell.cat_notice(file, errno);
+                    None
+                }
+            },
         };
         self.shell.tool_point(&format!("cat:{label}"))?;
         let Some(data) = data else {
@@ -270,7 +279,7 @@ impl Take<'_> {
         ];
         let rc = self.isolated_to_file(sites::PROBE_DEPTH_FIRST.line, &out, &rest, "depth-11")?;
         self.set("rc", rc.to_string());
-        let empty = paths::size_of(&out).map_or(true, |s| s == 0);
+        let empty = !self.has_bytes(&out);
         if !(rc != 0 && empty) {
             return Ok(false);
         }
@@ -508,7 +517,7 @@ impl Take<'_> {
                 }
             }
             1 => {
-                if paths::size_of(&out).is_ok_and(|s| s > 0) {
+                if self.has_bytes(&out) {
                     return Ok(false);
                 }
                 self.config.active = false;
@@ -670,7 +679,7 @@ impl Take<'_> {
             return Ok(true);
         }
         self.config.parsed.insert(parse_key.clone());
-        let size = super::budget::target_size(f);
+        let size = self.target_size_loud(f);
         self.shell.tool_point("stat-target-size")?;
         let Some(size) = size else {
             return Ok(false);
@@ -723,7 +732,7 @@ impl Take<'_> {
         let rc = self.bounded_config_parse(&keys, rest)?;
         self.set("rc", rc.to_string());
         if rc != 0 {
-            let empty = paths::size_of(&keys).map_or(true, |s| s == 0);
+            let empty = !self.has_bytes(&keys);
             if !(rc == 1 && empty) {
                 return Ok(false);
             }
@@ -762,19 +771,28 @@ impl Take<'_> {
         parse_key: &[u8],
     ) -> Flow<bool> {
         let read = match fault(self.shell, "fail:open:config-keys") {
-            Some(errno) => Err(std::io::Error::from_raw_os_error(errno)),
-            None => std::fs::read(path(keys_path)),
+            Some(errno) => Data::Open(errno),
+            None => read_data(keys_path, None),
         };
         let data = match read {
-            Ok(data) => data,
-            Err(error) => {
+            // 途中で読めないとき、旧版は `read` の文を出して、読めた所までで続ける。
+            Data::Read(data, failure) if failure.is_none() || self.shell.matches_old() => {
+                let read = Data::Read(data, failure);
+                self.shell
+                    .loop_notice(sites::LOOP_INCLUDE_KEYS, keys_path, &read);
+                match read {
+                    Data::Read(data, _) => data,
+                    Data::Open(_) => Vec::new(),
+                }
+            }
+            Data::Open(errno) | Data::Read(_, Some(errno)) => {
                 // `done 3<"$WORK/config-keys.z"` を開けない: bash の文(実際の errno)を出し、ループは走らない。
                 // parse_candidate_includes は `||` の左辺で呼ばれるので、ループの失敗は無視して後へ進む。
-                let errno = error.raw_os_error().unwrap_or(os::errno::EIO);
                 self.shell
                     .redirect_error(sites::INCLUDE_KEYS_LOOP.line, keys_path, errno);
                 return Ok(true);
             }
+            Data::Read(data, None) => data,
         };
         // 子へ渡す fd 3(`3<"$WORK/config-keys.z"`。位置は読んだ要素の NUL の直後)。
         let reader = super::super::take::open_high_read(keys_path);
@@ -844,7 +862,7 @@ impl Take<'_> {
             if rc != 0 {
                 return Ok(false);
             }
-            let values = std::fs::read(path(&values_path)).unwrap_or_default();
+            let values = self.loop_input(sites::LOOP_INCLUDE_VALUES, &values_path);
             let mut position = 0usize;
             loop {
                 self.set("value", b"");

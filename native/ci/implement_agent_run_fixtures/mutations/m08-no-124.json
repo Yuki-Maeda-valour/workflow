@@ -1,0 +1,9 @@
+{
+ "name": "m08-no-124",
+ "group": "時間切れ",
+ "case": "run-TERMの既定で終わる",
+ "about": "124 を時間切れと読み替えない",
+ "file": "native/crates/cli/src/commands/implement_agent/execute.rs",
+ "old": "if status == 124 {\n            (\n",
+ "new": "if status == 125 {\n            (\n"
+}

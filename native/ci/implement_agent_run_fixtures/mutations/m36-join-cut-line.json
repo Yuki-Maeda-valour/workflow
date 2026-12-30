@@ -1,0 +1,9 @@
+{
+ "name": "m36-join-cut-line",
+ "group": "文字コード",
+ "case": "モデルの前の行の末-stderr-UTF-8の途中",
+ "about": "切れた字の直後の改行で行を分けない",
+ "file": "native/crates/cli/src/commands/implement_agent/output.rs",
+ "old": "        if end.is_some() {\n            return Ok(true);",
+ "new": "        if end.is_some() {\n            if line.last().is_some_and(|b| *b >= 0x80) && std::str::from_utf8(line).is_err() {\n                line.push(b'\\n');\n                continue;\n            }\n            return Ok(true);"
+}

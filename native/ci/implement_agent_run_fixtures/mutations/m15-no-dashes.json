@@ -1,0 +1,9 @@
+{
+ "name": "m15-no-dashes",
+ "group": "本実行",
+ "case": "-で始まる",
+ "about": "- で始まるプロンプトの前に -- を挟まない",
+ "file": "native/crates/cli/src/commands/implement_agent/state.rs",
+ "old": "if prompt.first() == Some(&b'-') {",
+ "new": "if prompt.is_empty() {"
+}

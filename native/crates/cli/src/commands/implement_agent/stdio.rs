@@ -9,11 +9,19 @@ use std::os::fd::{AsFd, AsRawFd, BorrowedFd, OwnedFd};
 
 /// ログの論理の番号(旧版の `exec 7>`)。
 pub const LOG_FD: i32 = 7;
+/// `run_timeout` の間の fd 2 の論理の番号(旧版の `2>"$RAW_ERR"` など。本物の fd 2 は変えない)。
+pub const RUN_ERR_FD: i32 = 102;
 
 /// 書き込み先(検査では偽に差し替える)。
 pub trait Io {
     /// ログの fd を `LOG_FD` に結ぶ。
     fn attach_log(&mut self, fd: OwnedFd);
+    /// `run_timeout` の間の fd 2 を `RUN_ERR_FD` に結ぶ(`None` で外す)。
+    fn attach_run_err(&mut self, _fd: Option<OwnedFd>) {}
+    /// 子へ渡せる本物の fd(偽の書き先には無い)。
+    fn raw(&self, _fd: i32) -> Option<BorrowedFd<'_>> {
+        None
+    }
     /// 1 回の `write`。
     fn write(&mut self, fd: i32, data: &[u8]) -> io::Result<usize>;
     /// その fd の `st_blksize`。
@@ -24,14 +32,15 @@ pub trait Io {
 #[derive(Debug, Default)]
 pub struct RealIo {
     log: Option<OwnedFd>,
+    run_err: Option<OwnedFd>,
 }
 
 impl RealIo {
     fn fd(&self, fd: i32) -> Option<BorrowedFd<'_>> {
-        if fd == LOG_FD {
-            self.log.as_ref().map(AsFd::as_fd)
-        } else {
-            os::borrow_fd(fd)
+        match fd {
+            LOG_FD => self.log.as_ref().map(AsFd::as_fd),
+            RUN_ERR_FD => self.run_err.as_ref().map(AsFd::as_fd),
+            _ => os::borrow_fd(fd),
         }
     }
 }
@@ -39,6 +48,14 @@ impl RealIo {
 impl Io for RealIo {
     fn attach_log(&mut self, fd: OwnedFd) {
         self.log = Some(fd);
+    }
+
+    fn attach_run_err(&mut self, fd: Option<OwnedFd>) {
+        self.run_err = fd;
+    }
+
+    fn raw(&self, fd: i32) -> Option<BorrowedFd<'_>> {
+        self.fd(fd)
     }
 
     fn write(&mut self, fd: i32, data: &[u8]) -> io::Result<usize> {

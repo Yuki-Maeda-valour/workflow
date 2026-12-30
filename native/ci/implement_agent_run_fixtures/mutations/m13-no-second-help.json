@@ -1,0 +1,9 @@
+{
+ "name": "m13-no-second-help",
+ "group": "ヘルプ照合",
+ "case": "2回目で見つかる",
+ "about": "2 回目のヘルプを見ない",
+ "file": "native/crates/cli/src/commands/implement_agent/execute.rs",
+ "old": "if sub.first() != Some(&b'-') {",
+ "new": "if sub.is_empty() {"
+}

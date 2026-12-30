@@ -1,0 +1,9 @@
+{
+ "name": "m38-argv-byte",
+ "group": "文字コード",
+ "case": "プロンプト末-0xff",
+ "about": "プロンプトの 1 バイトを替えて渡す",
+ "file": "native/crates/cli/src/commands/implement_agent/execute.rs",
+ "old": "let argv = judge::compose(shell, context, &prompt);",
+ "new": "let prompt: Vec<u8> = prompt.iter().map(|b| if *b == 0xff { 0xfe } else { *b }).collect();\n    let argv = judge::compose(shell, context, &prompt);"
+}

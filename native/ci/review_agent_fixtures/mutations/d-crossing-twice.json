@@ -1,0 +1,10 @@
+{
+ "name": "d-crossing-twice",
+ "group": "プロンプトの組み立て",
+ "required": null,
+ "about": "1 字が逆斜線を 2 回またぐ並びで、値を直せないと見なさずに先へ進む",
+ "file": "native/crates/cli/src/commands/review_agent/wide.rs",
+ "function": "rearranged",
+ "old": "        if at == 0 {\n",
+ "new": "        if at == 0 && chunk.len() == length {\n"
+}
