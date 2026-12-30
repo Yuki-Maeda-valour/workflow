@@ -5767,7 +5767,7 @@ CI の定義は `.github/workflows/native.yml` にある。対象と同じ OS・
 | 検査 | 測り直す回 | 測り直さずに不合格にする回 |
 |---|---|---|
 | `gitconfig.rs`・`restore_taskmd/tests.rs`・`publish_guard.rs` の期限の単体テスト | 子が番号を書く前に期限が来た回(期限を延ばして測り直す)。`tick`の間隔のテストだけは、終わりが遅すぎた回も(同じ期限で測り直す) | 期限より早く終わった回・ほかのテストの遅すぎた回・理由や後始末の違い |
-| `publish_guard.rs` の `interrupts_match_subprocess` | 比較元と時間の区分が違った回(両側を流し直す) | 結果の違い |
+| `publish_guard.rs` の `interrupts_match_subprocess` | 比較元かRustの時間が、決めた幅から外れた回(両側を流し直す) | 結果の違い |
 | `test_native_ci.py` の孫を止める2件 | 孫が番号を書く前に期限が来た回。期限を1・5・15秒と延ばす | 期限より早い終わり・期限から19秒以上の遅れ |
 | `loop_state_decision_cases.py` の時間を比べる4件 | 終わりが遅すぎた回(両側を測り直す) | 期限より早い終わり・終了値や出力の違い |
 | `check_diagnostic_supervise.py` の `deadline/budget-*` | 予算が子の起動の前に切れた回(両側を流し直す) | ほかの欄にも違いがある回 |
