@@ -1,0 +1,11 @@
+{
+ "name": "b-no-grace",
+ "group": "時間切れ",
+ "case": "TERMで終わる-道2",
+ "required": "5 秒を待たない",
+ "about": "TERM の後に 5 秒を待たずに KILL を送る",
+ "file": "native/crates/cli/src/commands/implement_agent/runner.rs",
+ "function": "kill_tree",
+ "old": "        shell,\n        KILL_GRACE,",
+ "new": "        shell,\n        0,"
+}

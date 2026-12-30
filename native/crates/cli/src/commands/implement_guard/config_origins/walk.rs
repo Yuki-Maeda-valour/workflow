@@ -270,11 +270,9 @@ impl Take<'_> {
                 if kind != b'f' || !paths::readable(&p) {
                     return fail;
                 }
-                if !self.config.budget.reserve_read(&p) {
-                    self.shell.tool_point("stat-target-size")?;
+                if !self.reserve_config_read(&p)? {
                     return fail;
                 }
-                self.shell.tool_point("stat-target-size")?;
                 let digest = self.sha256_file(&p, "candidate")?;
                 let Some(digest) = digest.filter(|d| !d.is_empty()) else {
                     return fail;

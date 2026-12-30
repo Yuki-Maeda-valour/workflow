@@ -1,5 +1,5 @@
-//! R4X-4 の単体テスト。旧版との比較で見えない部分(行の表・字の写し・組み立ての規則・時刻帯の決定・Mac のフォルダの固定・
-//! 旧版を止められない隙間・境界の終わり方)と、大きな入力の時間を確かめる。
+//! R4X-4 と、R4X-5 の正規化の手前まで(正規化は `normalize/tests.rs`)の単体テスト。旧版との比較で見えない部分(行の表・字の写し・組み立ての規則・時刻帯の決定・Mac のフォルダの固定・
+//! 旧版を止められない隙間・起動の手前の信号・起動する並びの照らし合わせ・一時フォルダの型)と、大きな入力の時間を確かめる。
 //! 共用の部品も、`review_agent` の側の固定値と写した関数を通して、ここでもう一度確かめる。
 //! 補助の関数と、置き場・罠・時刻帯のテストは `implement_agent/tests.rs` の写し(1 か所へまとめるのは #582)。
 use super::bash_text::{BashCodeset, BashText};
@@ -697,7 +697,7 @@ fn cut_characters_between_backslashes_keep_the_given_command() {
             // 表示する値: 引用した起動コマンド・実行記録・dry-run の出力。
             let shown = [&template, b" ".as_slice(), prompt].concat();
             record::head(&mut shell, &context).unwrap();
-            let resolved = judge::run(&mut shell, &context).unwrap();
+            let resolved = judge::run(&mut shell, &context).unwrap().resolved;
             assert_eq!(resolved, shown, "{label}");
             assert_eq!(judge::dry_run(&mut shell, &resolved), Exit::Code(0));
             assert_eq!(
@@ -859,7 +859,7 @@ fn a_cut_character_before_a_newline_gives_one_argv_to_judge_launch_and_show() {
         state::split_flag(&mut shell, &mut context).unwrap();
         record::head(&mut shell, &context).unwrap();
         // 判定と、解決後のコマンドの行。
-        let resolved = judge::run(&mut shell, &context);
+        let resolved = judge::run(&mut shell, &context).map(|judged| judged.resolved);
         // 並びを組み立てたのは 1 回だけ(組み立てるたびに、`bc_words` が配列になった印が 1 つ増える)。
         let built = |shell: &Shell| {
             let arrays = &shell.world.arrays;
@@ -1033,11 +1033,80 @@ fn large_prompts_take_time_in_proportion_to_their_length() {
 }
 
 #[test]
-fn boundary_text_is_fixed() {
-    assert_eq!(
-        BOUNDARY_TEXT,
-        "ERROR [r4x-4-boundary] ランナーの起動から後は R4X-5 で移す"
-    );
+fn the_launched_command_matches_the_judged_one() {
+    let placeholder = judge::PLACEHOLDER.as_bytes();
+    // 起動コマンド × 本文(`-` で始まる形も)。どちらの並びも、同じ関数から作る。
+    let templates: [&[u8]; 6] = [
+        b"echo --ro",
+        b"echo --ro {prompt}",
+        b"echo --ro -p={prompt}",
+        b"echo --ro --prompt={prompt} x",
+        "echo --ro <プロンプト>".as_bytes(),
+        "echo --ro -p=<プロンプト> {prompt}".as_bytes(),
+    ];
+    let prompts: [&[u8]; 6] = [b"x", b"-x", b"--", b"", b"--ro", placeholder];
+    for template in templates {
+        for prompt in prompts {
+            let (mut shell, _, _guard) = shell_with(None);
+            shell.world.bash_codeset = Ok(utf8());
+            let judged = state::build_cmd(&mut shell, template, placeholder).unwrap();
+            let actual = state::build_cmd(&mut shell, template, prompt).unwrap();
+            let label = format!("{} / {}", text_of(template), text_of(prompt));
+            assert!(judge::same_command(&judged, &actual, prompt), "{label}");
+            // 語を 1 つ足す・落とす・替えると、違う並びになる。
+            let extra = [actual.clone(), vec![b"y".to_vec()]].concat();
+            assert!(!judge::same_command(&judged, &extra, prompt), "{label}");
+            let mut fewer = actual.clone();
+            fewer.remove(1);
+            assert!(!judge::same_command(&judged, &fewer, prompt), "{label}");
+            let mut other = actual.clone();
+            other[1] = b"--rw".to_vec();
+            assert!(!judge::same_command(&judged, &other, prompt), "{label}");
+        }
+    }
+    let words = |words: &[&str]| -> Vec<Vec<u8>> {
+        words.iter().map(|word| word.as_bytes().to_vec()).collect()
+    };
+    let judged = words(&["echo", "--ro", "<プロンプト>"]);
+    // `--` を足せるのは、本文の直前の 1 つだけで、本文が `-` で始まるときだけ。
+    for (actual, prompt, same) in [
+        (words(&["echo", "--ro", "--", "-x"]), "-x", true),
+        (words(&["echo", "--ro", "--", "x"]), "x", false),
+        (words(&["echo", "--ro", "--", "--", "-x"]), "-x", false),
+        (words(&["echo", "--", "--ro", "-x"]), "-x", false),
+        (words(&["echo", "--ro", "y"]), "x", false),
+    ] {
+        assert_eq!(
+            judge::same_command(&judged, &actual, prompt.as_bytes()),
+            same,
+            "{actual:?}"
+        );
+    }
+}
+
+fn text_of(value: &[u8]) -> String {
+    String::from_utf8_lossy(value).into_owned()
+}
+
+#[test]
+fn the_template_of_the_temporary_folder_follows_gnu_mktemp() {
+    for (tmpdir, expect) in [
+        (None, "/tmp/tmp."),
+        (Some(""), "/tmp/tmp."),
+        (Some("/tmp"), "/tmp/tmp."),
+        (Some("/tmp/"), "/tmp/tmp."),
+        (Some("/tmp//"), "/tmp/tmp."),
+        (Some("a"), "a/tmp."),
+        (Some("."), "./tmp."),
+        (Some("/"), "/tmp."),
+        (Some("//"), "//tmp."),
+    ] {
+        assert_eq!(
+            text_of(&execute::temporary_prefix(tmpdir.map(str::as_bytes))),
+            expect,
+            "{tmpdir:?}"
+        );
+    }
 }
 
 #[test]
@@ -1444,28 +1513,29 @@ fn stuck_cwd_stops_with_20_and_leaves_relative_state() {
 }
 
 #[test]
-fn boundary_always_ends_with_99_unless_a_signal_arrives() {
-    let name = "boundary_always_ends_with_99_unless_a_signal_arrives";
+fn the_boundary_only_stops_when_a_signal_arrives() {
+    let name = "the_boundary_only_stops_when_a_signal_arrives";
     if !in_child_at(name, "boundary", |dir| dir.to_path_buf()) {
         return;
     }
     let (mut shell, out, _guard) = shell_with(None);
     shell.set_signal_traps();
-    assert_eq!(boundary(&mut shell), Exit::Code(99));
-    let text = String::from_utf8(written(&out, 2)).unwrap();
-    assert_eq!(text, format!("{BOUNDARY_TEXT}\n"));
+    assert_eq!(shell.stop_point(Point::Boundary, false), Ok(()));
+    assert_eq!(written(&out, 2), b"");
     drop(_guard);
-    // 境界で信号を受けたら、中止の処理(境界の行は出ない)。
+    // 起動の手前で信号を受けたら、中止の処理。
     for (signal, code) in [(os::SIGTERM, 143), (os::SIGHUP, 129), (os::SIGINT, 130)] {
         let (mut shell, out, _guard) = shell_with(None);
         shell.set_signal_traps();
         shell.hook = Some(Box::new(move |point| {
             (point == Point::Boundary.name()).then_some(signal)
         }));
-        assert_eq!(boundary(&mut shell), Exit::Code(code));
+        assert_eq!(
+            shell.stop_point(Point::Boundary, false),
+            Err(Exit::Code(code))
+        );
         let text = String::from_utf8(written(&out, 2)).unwrap();
         assert!(text.starts_with("ERROR [aborted] "), "{text}");
-        assert!(!text.contains("r4x-4-boundary"), "{text}");
         os::clear_all_pending();
     }
     println!("CHILD-OK");
@@ -1602,4 +1672,167 @@ fn cat_and_dirname_are_delegated_for_other_translations() {
     assert_eq!(delegated(kana, plus, Codeset::Ascii), (false, true));
     assert_eq!(delegated(french, plus, Codeset::Utf8), (false, false));
     std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// `LINENO` と、もう 1 つの名前だけを受け継いだ変数の表。
+fn variables(name: &str) -> variables::Variables {
+    variables::Variables::new(vec![b"LINENO".to_vec(), name.as_bytes().to_vec()])
+}
+
+#[test]
+fn the_environment_is_rebuilt_only_after_an_inherited_name_changes() {
+    let mut values = variables("rc");
+    values.set("help_rc", b"0");
+    values.rebuild(100);
+    assert_eq!(values.line(), 0);
+    values.set("rc", b"0");
+    values.rebuild(200);
+    values.rebuild(300);
+    assert_eq!(values.line(), 200);
+    values.renew(400);
+    assert_eq!(values.line(), 400);
+}
+
+#[test]
+fn the_run_rebuilds_the_environment_on_the_line_of_each_road() {
+    // 道 1: 起動の行。成功したときの `rt_rc` は代入されない。
+    let mut values = variables("rt_rc");
+    values.set("rt_secs", b"9");
+    values.set("rt_rc", b"0");
+    values.set("CHILD_PID", b"12");
+    assert_eq!(values.line(), sites::RUN_TOOL.line);
+    values.set("CHILD_PID", b"");
+    values.set("rt_rc", b"0");
+    assert!(!values.changed());
+    values.set("rt_rc", b"3");
+    assert!(values.changed());
+    // 道 2: 起動の後の `rt_pid` は、次の `sleep` で効く。
+    let mut values = variables("rt_pid");
+    values.set("rt_secs", b"9");
+    values.set("rt_pid", b"12");
+    values.set("CHILD_PID", b"12");
+    assert_eq!(values.line(), 0);
+    values.rebuild(sites::RUN_SLEEP.line);
+    assert_eq!(values.line(), sites::RUN_SLEEP.line);
+    // `pkill` の行。
+    let mut values = variables("kt_pid");
+    values.set("kt_pid", b"12");
+    assert_eq!(values.line(), sites::KILL_CHILDREN_LINE);
+}
+
+#[test]
+fn the_log_place_knows_the_line_of_the_next_pwd() {
+    let mut values = variables("LOG_FILE");
+    values.set("PIN_LABEL", b"x");
+    assert_eq!(values.place_line(), sites::PIN_BASE_PWD.line);
+    values.set("pd_seg", b".claude");
+    assert_eq!(values.place_line(), sites::PIN_SEG_PWD.line);
+    assert!(!values.changed());
+    values.set("ol_path", b"a.md");
+    assert_eq!(values.place_line(), sites::PWD_BACK.line);
+    assert!(values.changed());
+    // 無い階層だけ、`mkdir` の行で作り直す。
+    for (path, line) in [
+        (b"/".as_slice(), 0),
+        (b"/no/such/folder", sites::PIN_MKDIR.line),
+    ] {
+        let mut values = variables("pd_child");
+        values.set("pd_child", path);
+        assert_eq!(values.line(), line);
+    }
+}
+
+#[test]
+fn leaving_the_probe_reader_rebuilds_the_environment_on_the_calling_line() {
+    let _guard = lock();
+    for (name, changes) in [("PR_VAL", true), ("PR_SRC", true), ("rc", false)] {
+        let mut shell = Shell::new(Box::new(Capture::default()));
+        shell.world.args.runner = b"gemini".to_vec();
+        shell.world.extra = variables(name);
+        for (wanted, line) in [
+            (super::output::Wanted::Model, sites::MODEL_PROBE.line),
+            (super::output::Wanted::Version, sites::VERSION_PROBE.line),
+        ] {
+            assert!(execute::model_line(&mut shell, wanted).is_none());
+            assert_eq!(shell.world.extra.line(), if changes { line } else { 0 });
+            assert!(!shell.world.extra.changed(), "{name}");
+        }
+    }
+}
+
+#[test]
+fn the_cleanup_sees_the_line_of_the_halted_block() {
+    let written = bytes(&std::env::current_exe().unwrap());
+    let line = |log: &[u8], output: &[u8]| {
+        let mut world = World::new(owned(&[b"LINENO=x", b"CHILD_PID=v"]));
+        world.extra.set("os_sig", b"TERM");
+        world.extra.set("LOG_FD_OPEN", log);
+        world.extra.set("RAW_OUT", output);
+        world.touch("CHILD_PID");
+        // 起動するときの名前は、見つけた絶対パスになる。
+        let list = world.child_environment(sites::CLEANUP_RM.line, b"/usr/bin/rm", &[], (0, 0));
+        let entry = list.iter().find(|entry| entry.starts_with(b"LINENO="));
+        String::from_utf8(entry.unwrap().clone()).unwrap()
+    };
+    let (block, own) = (sites::BLOCK_CAT.line, sites::CLEANUP_RM.line);
+    assert_eq!(line(b"1", &written), format!("LINENO={block}"));
+    assert_eq!(line(b"0", &written), format!("LINENO={own}"));
+    assert_eq!(line(b"1", b""), format!("LINENO={own}"));
+}
+
+#[test]
+fn the_trace_number_is_judged_by_the_inherited_descriptors() {
+    use std::os::fd::AsRawFd;
+    let path = std::env::current_exe().unwrap();
+    let read_only = std::fs::File::open(path).unwrap();
+    let writable = std::fs::OpenOptions::new()
+        .write(true)
+        .open("/dev/null")
+        .unwrap();
+    let warning = |value: &str| {
+        let imported = vec![(b"BASH_XTRACEFD".to_vec(), value.as_bytes().to_vec())];
+        trace_fd_warning(&imported).map(|text| String::from_utf8(text).unwrap())
+    };
+    let invalid =
+        |value: &str| format!("BASH_XTRACEFD: {value}: invalid value for trace file descriptor");
+    let number = read_only.as_raw_fd().to_string();
+    assert_eq!(
+        warning(&number),
+        Some(format!("BASH_XTRACEFD: {number}: cannot open as FILE"))
+    );
+    assert_eq!(warning(&writable.as_raw_fd().to_string()), None);
+    assert_eq!(warning(""), None);
+    for value in ["x", "-1", "2000000000"] {
+        assert_eq!(warning(value), Some(invalid(value)));
+    }
+}
+
+/// 席取りより前に `BASH_XTRACEFD` を調べることを、7〜9 番が閉じた子のプロセスで `main_entry` を呼んで確かめる。
+#[test]
+fn the_trace_number_is_judged_before_the_seats_are_taken() {
+    const NAME: &str = "review_agent::tests::the_trace_number_is_judged_before_the_seats_are_taken";
+    const MARK: &str = "R4X5_TRACE_NUMBER";
+    if std::env::var_os(MARK).is_some() {
+        for fd in 7..10 {
+            assert_eq!(os::xtrace_fd(fd), None);
+        }
+        assert_eq!(main_entry(&["--runner".into()], None, None, None), 2);
+        // 席は、調べた後に取れている(読み取り専用の `/dev/null`)。
+        for fd in 7..10 {
+            assert_eq!(os::xtrace_fd(fd), Some(false));
+        }
+        return;
+    }
+    for value in ["7", "8", "9"] {
+        let output = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", NAME, "--test-threads=1", "--nocapture"])
+            .env(MARK, "1")
+            .env("BASH_XTRACEFD", value)
+            .output()
+            .unwrap();
+        let text = String::from_utf8_lossy(&output.stderr).into_owned();
+        assert!(output.status.success(), "{text}");
+        let want = format!("BASH_XTRACEFD: {value}: invalid value for trace file descriptor");
+        assert!(text.contains(&want), "{text}");
+    }
 }

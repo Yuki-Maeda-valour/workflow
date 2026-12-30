@@ -1,0 +1,11 @@
+{
+ "name": "h-random-choice",
+ "group": "Python の道(乱数)",
+ "case": "/00",
+ "required": null,
+ "about": "候補が複数あるときに、違う方を選ぶ",
+ "file": "native/crates/cli/src/commands/review_agent/normalize/python.rs",
+ "function": "Search::find_in_text",
+ "old": "for (at, _) in text.iter().enumerate().filter(|(_, c)| **c == BRACE) {",
+ "new": "for (at, _) in text.iter().enumerate().filter(|(_, c)| **c == BRACE).rev() {"
+}

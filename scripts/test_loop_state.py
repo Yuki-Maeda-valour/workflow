@@ -20,6 +20,9 @@ SCRIPT = pathlib.Path(__file__).parents[1] / "plugins/dev-workflow/skills/ship-t
 SPEC = importlib.util.spec_from_file_location("loop_state_test_module", SCRIPT)
 assert SPEC and SPEC.loader
 LOOP_STATE = importlib.util.module_from_spec(SPEC); SPEC.loader.exec_module(LOOP_STATE)
+# support_git.QUIET と同じ。native/ci/check_loop_state.py が scripts/ を読み込みの場所に入れずにこのファイルを読み込むので、
+# import しないで書く。同じことは test_support_git.py が確かめる。
+QUIET = ("-c", "maintenance.auto=false", "-c", "gc.auto=0", "-c", "maintenance.autoDetach=false")
 
 
 class LoopStateTest(unittest.TestCase):
@@ -37,7 +40,7 @@ class LoopStateTest(unittest.TestCase):
 
     def tearDown(self) -> None: self.temp.cleanup()
     def git(self, *args: str) -> subprocess.CompletedProcess[bytes]:
-        return subprocess.run(["git", "-C", str(self.root), *args], check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        return subprocess.run(["git", "-C", str(self.root), *QUIET, *args], check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     def snap(self, name: str, secret_patterns_from: str = "", fresh_config_baseline: bool = False,
              stop_control: tuple[str, str, tuple[str, ...]] | None = None,
              **limits: int) -> subprocess.CompletedProcess[bytes]:
@@ -1339,7 +1342,7 @@ class LoopStateTest(unittest.TestCase):
         subprocess.run(["git", "-C", str(own), "checkout", "-qb", "task/demo"], check=True)
         (own / "tracked").write_text("commit")
         subprocess.run(["git", "-C", str(own), "add", "tracked"], check=True)
-        subprocess.run(["git", "-C", str(own), "commit", "-qm", "task"], check=True)
+        subprocess.run(["git", "-C", str(own), *QUIET, "commit", "-qm", "task"], check=True)
         oid = subprocess.run(["git", "-C", str(own), "rev-parse", "HEAD"], check=True, stdout=subprocess.PIPE).stdout.decode().strip()
         self.git("update-ref", "refs/remotes/origin/task/demo", oid)
         after = self.snap("self-b.json", exclude_worktree=str(own)); self.assertEqual(0, after.returncode, after.stderr.decode())

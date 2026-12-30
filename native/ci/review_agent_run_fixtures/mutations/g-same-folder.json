@@ -1,0 +1,11 @@
+{
+ "name": "g-same-folder",
+ "group": "正規化で作るファイル",
+ "case": "同じ中身のフォルダに",
+ "required": "一時フォルダが同じ物かを見ない",
+ "about": "一時フォルダの名前の指す先が、握ったフォルダかを確かめない",
+ "file": "native/crates/cli/src/commands/review_agent/normalize/mod.rs",
+ "function": "Room::place",
+ "old": ".is_some_and(|id| id == seen.id);",
+ "new": ".is_some_and(|id| id == seen.id || true);"
+}

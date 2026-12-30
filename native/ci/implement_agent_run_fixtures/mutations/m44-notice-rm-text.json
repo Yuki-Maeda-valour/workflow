@@ -3,7 +3,7 @@
  "group": "知らせの行",
  "case": "後始末-rm-何も消さない",
  "about": "後始末の rm の知らせの字面を替える",
- "file": "native/crates/cli/src/commands/implement_agent/shell.rs",
- "old": "const RM_TEXT: &[u8] = b\"rm -rf \\\"$STATE_DIR\\\"\";",
- "new": "const RM_TEXT: &[u8] = b\"rm -rf\";"
+ "file": "native/crates/cli/src/commands/implement_agent/sites.rs",
+ "old": "pub const CLEANUP_RM_TEXT: &[u8] = b\"rm -rf \\\"$STATE_DIR\\\"\";",
+ "new": "pub const CLEANUP_RM_TEXT: &[u8] = b\"rm -rf\";"
 }

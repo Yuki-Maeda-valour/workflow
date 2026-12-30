@@ -1,8 +1,8 @@
 //! `review-guard.py`(レビュー・検証結果・最終 task・commit の集合を照合する保護器)の移植(R4V-1・#590)。
 //! 製品の登録表には載せず、検査専用の入口 `examples/review_guard_contract.rs` だけが使う。
 //!
-//! この単位は土台と `start`・`take`・`seal`。残りの 5 コマンドは、それぞれの空の枠が境界の印を返す(R4V-2 #591・
-//! R4V-3 #592 が本体に置き換える)。
+//! R4V-1 は土台と `start`・`take`・`seal`、R4V-2(#591)は `verify`・`attest`・`finalize`・`pr-evidence`、
+//! R4V-3(#592)は `run-checks`。
 pub mod args;
 mod attest;
 pub mod check;
@@ -35,6 +35,8 @@ use crate::commands::environment_guard::runtime::{
     Env, INT_MAX_STR_DIGITS_FATAL, PyStream, StreamKind, finalize as flush_streams,
 };
 use crate::commands::environment_guard::startup;
+use crate::commands::host_check::localtime::import_time;
+use crate::commands::host_check::runtime::HostEnv;
 use crate::commands::subcommand_args::ArgEnv;
 use args::Args;
 use dev_workflow_core::loop_state::CodepointString;
@@ -82,10 +84,9 @@ pub const DEFAULT_EXCLUDE: &str =
 
 /// 旧版の `GuardError` の型名。
 pub const GUARD_ERROR: &str = "GuardError";
-/// 境界の印の型名(旧版には無い)。`main` が決まった 1 行と [`BOUNDARY_STATUS`] にする。
-pub const BOUNDARY: &str = "R4V-1 の範囲の外";
-/// 境界の印の終了値。
-pub const BOUNDARY_STATUS: i64 = 99;
+
+/// 監督の子の印。入口は、[`check_process_arguments`] が値を返すときだけ [`check_process_child`] へ入る。
+pub const CHECK_PROCESS_ARGUMENT: &str = "--review-guard-check-process";
 
 pub fn exception(type_name: &str, message: Cps) -> PyException {
     PyException::with_cps(
@@ -107,11 +108,6 @@ pub fn caused(message: &str, cause: PyException) -> PyException {
 
 pub fn interrupt() -> PyException {
     PyException::new("KeyboardInterrupt", "")
-}
-
-/// この単位では扱わない指定(5 コマンドの本体と、`check_current` の残り)。成功にも不一致にもしない。
-pub fn boundary(command: &str) -> PyException {
-    PyException::new(BOUNDARY, command)
 }
 
 /// `main` の `except` が捕まえる型(1444 行)。`RecursionError` などの `RuntimeError` は捕まえない。
@@ -310,8 +306,6 @@ pub struct Hooks<'a> {
     pub limits: Limits,
     /// 解析が成功した後、事前検査の前に、代わりに動かす物。
     pub parsed: Option<Handler>,
-    /// `verify` の本体の代わり。
-    pub verify: Option<Handler>,
 }
 
 impl Default for Hooks<'_> {
@@ -320,21 +314,42 @@ impl Default for Hooks<'_> {
             inject: Box::new(inject::Plain),
             limits: Limits::LEGACY,
             parsed: None,
-            verify: None,
         }
     }
 }
 
-fn handler(command: &str, hooks: (Option<Handler>, Option<Handler>)) -> Handler {
+fn handler(command: &str) -> Handler {
     match command {
         "start" => start::start,
         "take" => take::take,
         "seal" => seal::seal,
-        "verify" => hooks.1.unwrap_or(verify::verify),
-        "run-checks" => run_checks::run_checks,
+        "verify" => verify::verify,
         "attest" => attest::attest,
         "finalize" => finalize::finalize,
         _ => evidence::pr_evidence,
+    }
+}
+
+/// 今の時刻(C の `time(NULL)` と同じく、秒で切り捨てる)。
+fn now() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |elapsed| {
+            i64::try_from(elapsed.as_secs()).unwrap_or(i64::MAX)
+        })
+}
+
+/// 時刻帯を決める環境。Mac の部品は、libc がプロセスの環境から読む。
+fn time_env(guard: &Guard<'_>) -> HostEnv {
+    time_env_of(&guard.environ)
+}
+
+fn time_env_of(environ: &PythonEnviron) -> HostEnv {
+    let value = |name: &[u8]| environ.get(name).map(<[u8]>::to_vec);
+    HostEnv {
+        tz: value(b"TZ"),
+        tzdir: value(b"TZDIR"),
+        ..HostEnv::default()
     }
 }
 
@@ -345,8 +360,10 @@ fn main(
     arguments: &[Cps],
     env: &Env,
     docstrings: bool,
-    hooks: (Option<Handler>, Option<Handler>),
+    parsed: Option<Handler>,
 ) -> Result<i64, PyException> {
+    // 旧版は、壊れた時刻帯では `import time` の所で止まる。引数の解析より前に、捕まえない誤りにする。
+    import_time(&time_env(guard), now())?;
     let _frame = frame();
     let arg_env = ArgEnv {
         columns: env.columns.clone(),
@@ -366,24 +383,18 @@ fn main(
             return Ok(i64::from(exit.code));
         }
     };
-    if let Some(parsed) = hooks.0 {
+    if let Some(parsed) = parsed {
         return parsed(guard, &args);
     }
     let result = precheck::precheck(guard, executable, &args).and_then(|()| {
         args.default_reviewer();
-        handler(args.command(), hooks)(guard, &args)
+        match args.command() {
+            // 監督の子も、控えた自分の実行ファイルから起動する。
+            "run-checks" => run_checks::run_checks(guard, executable, &args),
+            command => handler(command)(guard, &args),
+        }
     });
     let code = match result {
-        Err(error) if error.type_name == BOUNDARY => {
-            let line = [
-                &lit("ERROR [r4v-1-boundary] "),
-                error.message.as_codepoints(),
-                &lit(" は R4V-1 の範囲の外"),
-            ]
-            .concat();
-            guard.stderr.print(&line)?;
-            BOUNDARY_STATUS
-        }
         Err(error) if caught_by_main(&error) => {
             let line = [&lit("ERROR: "), error.message.as_codepoints()].concat();
             guard
@@ -435,6 +446,27 @@ fn docstrings_removed(value: Option<&[u8]>) -> bool {
 
 /// 本体を動かすスレッドのスタックの大きさ(予約するだけで、使った分だけ確保される)。
 const STACK_BYTES: usize = 128 * 1024 * 1024;
+
+/// 先頭の引数が監督の子の印に完全に一致するときだけ、残りの引数を返す。
+pub fn check_process_arguments(arguments: &[std::ffi::OsString]) -> Option<&[std::ffi::OsString]> {
+    let (first, rest) = arguments.split_first()?;
+    (first == CHECK_PROCESS_ARGUMENT).then_some(rest)
+}
+
+/// 監督の子の入口(旧版は、隣の `check-process.py` を `python3 -B` で起動する)。`arguments` は、印の後ろ。
+///
+/// 旧 `check-process.py` も、壊れた時刻帯では `import time` の所で止まる。`run` は R4Q の入口。
+pub fn check_process_child(
+    arguments: &[std::ffi::OsString],
+    run: fn(&[std::ffi::OsString]) -> u8,
+) -> u8 {
+    if let Err(error) = import_time(&time_env_of(&PythonEnviron::from_process()), now()) {
+        let report = pystr::encode_backslashreplace(&error.uncaught_report());
+        let _ = std::io::stderr().write_all(&report);
+        return 1;
+    }
+    run(arguments)
+}
 
 /// 旧版を `python3 -B review-guard.py <arguments>` で起動したときと同じ流れ。戻り値は終了値。
 ///
@@ -554,7 +586,7 @@ fn run_process_inner(arguments: &[std::ffi::OsString], mut hooks: Hooks<'_>) -> 
         &arguments,
         &env,
         docstrings,
-        (hooks.parsed, hooks.verify),
+        hooks.parsed,
     );
     if interruptible && result.is_ok() && os::take_sigint() {
         result = Err(interrupt());
@@ -617,9 +649,74 @@ mod tests {
             "AttributeError",
             "IndexError",
             "KeyboardInterrupt",
-            BOUNDARY,
         ] {
             assert!(!caught_by_main(&PyException::new(name, "")), "{name}");
+        }
+    }
+
+    // Mac は、libc がプロセスの環境の `TZ` を読む。
+    #[cfg(not(target_os = "macos"))]
+    #[test]
+    fn a_broken_time_zone_stops_every_command_before_its_arguments() {
+        let dir = testing::Scratch::new();
+        // 版 1 の TZif。型の数・時差・略称の 1 バイト目を変える。
+        let zone = |types: u32, offset: i32, letter: u8| {
+            let mut raw = b"TZif".to_vec();
+            raw.extend([0; 16]);
+            for count in [0, 0, 0, 0, types, types * 2] {
+                raw.extend(count.to_be_bytes());
+            }
+            for _ in 0..types {
+                raw.extend(offset.to_be_bytes());
+                raw.extend([0, 0, letter, 0]);
+            }
+            raw
+        };
+        let offset = "invalid GMT offset";
+        let letter = "'utf-8' codec can't decode byte 0xff in position 0: invalid start byte";
+        let env = Env::from_values(None, 80, None, None).unwrap();
+        let mut plain = inject::Plain;
+        let executable = precheck::Executable::capture(&mut plain);
+        for (raw, kind, reason) in [
+            (zone(0, 0, 0), "RuntimeError", offset),
+            (zone(1, 172_801, b'A'), "RuntimeError", offset),
+            (zone(1, 0, 0xff), "UnicodeDecodeError", letter),
+        ] {
+            let path = dir.write("zone", &raw);
+            for command in args::COMMANDS {
+                let mut held = dir.guard();
+                held.environ.insert(b"TZ", path.as_os_str().as_bytes());
+                let line = [cps(command), cps("--unknown")];
+                let error = main(&mut held, &executable, &line, &env, true, None).unwrap_err();
+                assert_eq!(error.type_name, kind, "{command}");
+                assert_eq!(testing::message::<()>(Err(error)), reason);
+                // 壊れていなければ、引数の誤りまで進む。
+                held.environ.insert(b"TZ", b"UTC0");
+                let code = main(&mut held, &executable, &line, &env, true, None);
+                assert_eq!(code.unwrap(), 2);
+            }
+        }
+    }
+
+    #[test]
+    fn only_the_exact_first_argument_enters_the_monitor() {
+        let enters = |line: &[&str]| {
+            let line: Vec<std::ffi::OsString> = line.iter().map(Into::into).collect();
+            check_process_arguments(&line).map(<[_]>::len)
+        };
+        assert_eq!(enters(&[CHECK_PROCESS_ARGUMENT]), Some(0));
+        assert_eq!(enters(&[CHECK_PROCESS_ARGUMENT, "--linux", "x"]), Some(2));
+        for line in [
+            &[][..],
+            &["run-checks", CHECK_PROCESS_ARGUMENT],
+            &["--review-guard-check-process="],
+            &["--review-guard-check-process=x"],
+            &["--review-guard-check-process2"],
+            &["--review-guard-check-proces"],
+            &[" --review-guard-check-process"],
+            &["-review-guard-check-process"],
+        ] {
+            assert_eq!(enters(line), None, "{line:?}");
         }
     }
 

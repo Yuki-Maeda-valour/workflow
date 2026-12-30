@@ -16,7 +16,7 @@ R4H(#548・#549・#550)の`host-check.py`の9コマンドは、開発用ソー�
 R4J(#498)のIssue本文の取得・更新・作成の部品は、開発用ソースだけにあります。製品の登録表にも配る実行物にも入っていません。
 R4K(#588)の実装の担当の選択の保存の部品も、開発用ソースだけにあります。製品の登録表にも配る実行物にも入っていません。
 R4N(#546)の確認済みSHAの公開の部品も、開発用ソースだけにあります。製品の登録表にも配る実行物にも入っていません。
-R4V-1(#590)のreview-guardの土台と`start`・`take`・`seal`の部品も、開発用ソースだけにあります。製品の登録表にも配る実行物にも入っていません。
+R4V-1(#590)のreview-guardの土台と`start`・`take`・`seal`の部品と、R4V-2(#591)の`verify`・`attest`・`finalize`・`pr-evidence`の部品も、開発用ソースだけにあります。製品の登録表にも配る実行物にも入っていません。
 現在の配布状況は [README.md](../README.md) を参照してください。
 内部の版は `0.1.0` です。配布プラグインの版とは別に管理します。
 `probe --json` は実行環境とビルド情報を JSON で返します。
@@ -809,9 +809,9 @@ unsafe の置き場は、次の 2 つだけです。
   - `config_origins/verify.rs`: 設定の出典と使用先の照合。前半はファイルを読むだけで、gitを起動しません。
   - `verify_tests.rs`: 単体テスト。旧版を測った固定期待(`native/ci/implement_guard_compare_fixtures/`)と照らします。
 - `config_origins/` の `walk.rs`・`context.rs`・`roots.rs` に、記録と比べる枝を足しました。
-- `crates/platform/src/implement_guard.rs` に、`SIGCHLD` を無視した起動でも子の終わりを待てるようにする `wait_for_children` を足しました。2つのコマンドだけが使います。
+- `crates/platform/src/implement_guard.rs` に、`SIGCHLD` を無視した起動でも子の終わりを待てるようにする `wait_for_children` を足しました。#580 からは `take` も使います。
 - 検査専用入口は、S3I-Aと同じ `crates/cli/examples/implement_guard_contract.rs` です。
-- Rustの単体テストは、S3I-Aと同じ `cargo test --locked -p dev-workflow-cli --example implement_guard_contract` で流れます(Linuxで153件。S3I-A・S3I-B・S3I-C2・R4Rの分を含みます)。
+- Rustの単体テストは、S3I-Aと同じ `cargo test --locked -p dev-workflow-cli --example implement_guard_contract` で流れます(Linuxで158件。S3I-A・S3I-B・S3I-C2・R4Rの分を含みます)。
 
 契約と認めた差は [設計のS3I-C節](../docs/design.md#implement-guardのconfig-checkとcompareの照合s3i-c)にあります。
 [比較の手順と件数](../docs/testing.md#s3i-cの比較)に従ってください。
@@ -824,7 +824,7 @@ unsafe の置き場は、次の 2 つだけです。
   - `compare.rs`: 取り直し・要素ごとの比較・退避の確かめ・判定。
   - `compare_tests.rs`: 単体テスト。
 - `take` と共通の部品(`snapshot.rs`・`untracked.rs`・`meta.rs`・`take.rs` など)に、`compare` の枝を足しました。`compare` の枝は、`cp` を起動しません。
-- `shell.rs` の `matches_old` は、gitが信号で終わったときの知らせの行と、作業ファイルを読めないときの文を出すかを決めます。今は `compare` だけで出します。`take` と `config-check` は #580 で扱います。
+- gitが信号で終わったときの知らせの行と、作業ファイルを読めないときの文は、`shell.rs` の `job_notice`・`sha256_notice` などの部品で出します。#580 からは、`take`・`config-check`・`compare` の3つが同じ部品を使います。
 - 検査専用入口は、S3I-Aと同じ `crates/cli/examples/implement_guard_contract.rs` です。
 
 契約と認めた差は [設計のS3I-C2節](../docs/design.md#implement-guardのcompareの取り直しと判定s3i-c2)にあります。
@@ -1204,12 +1204,12 @@ D2(#542)で、製品の登録表へ2つの起動の形を足しました(`run_pr
 
 ## review-agentのランナーを起動する前まで(R4X-4)
 
-#567で、`review-agent.sh` の1〜927行のうち、ランナーを起動しない部分(引数・上書きのコマンド・ログの置き場・記録の頭・プロンプトの組み立て・判定1〜3・`--dry-run` の終わり)を実装しました。未登録・未配布です。製品CLIの登録表・help・配布・既存の呼出元は変えていません。ランナーの起動から後は R4X-5(#568)で移します。
+#567で、`review-agent.sh` の1〜927行のうち、ランナーを起動しない部分(引数・上書きのコマンド・ログの置き場・記録の頭・プロンプトの組み立て・判定1〜3・`--dry-run` の終わり)を実装しました。未登録・未配布です。製品CLIの登録表・help・配布・既存の呼出元は変えていません。ランナーの起動から後は、次の R4X-5 の節にあります。
 
-- 入口は `main_entry(argv, stop, prompt_out)` です。検査専用の `review_agent_contract` だけが呼びます。
+- 入口は `main_entry(argv, stop, wait, prompt_out)` です。`wait` は R4X-5 で足しました。検査専用の `review_agent_contract` だけが呼びます。
   - `stop` は止め所の呼び返し、`prompt_out` は組み立てたプロンプトを書くファイルです。どちらも `None` なら何もしません。
   - `--dry-run` を付けると、旧版の最後(終了値0)まで動きます。
-  - 付けなければ、stderr に `ERROR [r4x-4-boundary] ランナーの起動から後は R4X-5 で移す` を出し、終了値99で止まります。
+  - 付けなければ、ランナーの起動へ進みます(R4X-5)。境界の印と終了値99は無くなりました。
 - `crates/cli/src/commands/review_agent/` の部品:
 
 | ファイル | 中身 |
@@ -1222,7 +1222,6 @@ D2(#542)で、製品の登録表へ2つの起動の形を足しました(`run_pr
 | `judge.rs` | 判定1〜3・コマンドの表示・dry-run の終わり |
 | `quoting.rs`・`wide.rs` | 文に出す名前の引用・bash が値を作り直すときの動き |
 | `sites.rs` | 失敗の場所と、旧版の行番号の表 |
-| `not_started.rs` | ランナーを起動する部品(`implement_agent` の `runner`・`output`・`execute`)の、何もしない代わり。共用の `shell.rs` を組むためだけに置く。R4X-5(#568)で本物に替えて消す |
 | `tests.rs` | 単体テスト |
 
 - `implement_agent` の `childenv`・`launch`・`locale`・`log_place`・`paths`・`quoting`・`remove`・`shell`・`stdio`・`tools`・`wprint` を、`#[path]` で読み込んで使います。使わない公開の関数の警告は、読み込みの宣言で止めています。
@@ -1234,7 +1233,7 @@ D2(#542)で、製品の登録表へ2つの起動の形を足しました(`run_pr
   - `implement-agent` の側の直し(#583)も使います。
 - `crates/platform/src/bash_locale.rs` は、Mac の libc の関数(`newlocale`・`mbrtowc_l`・`iswspace_l`・`iswprint_l`・`isspace_l`・`isprint_l`・`nl_langinfo_l`)を安全な関数で公開します。Mac だけで組み込みます。全部の種類が入っているかは、`crates/platform/src/implement_agent.rs` の `mac_all_installed` で確かめます。文字コードの名前は、同じファイルの `mac_codeset_of` で読みます(`en_US` のように名前が空のときは、`あ` を読んで UTF-8 かを決めます)。Mac の2機種(x86_64・arm64)の実機で、直した後の比較と単体が全部合格しました(2026-12-27)。
 - `crates/cli/examples/review_agent_contract.rs` は検査専用入口です。隠しの引数は、先頭にあるときだけ受けます。
-  - `--r4x1-stop <フォルダ>`: 止め所で合図を待ちます。`cat`・`cat-before`・`wc-before` は、入口の表 `RENAMED` で共用の地点に読み替えます。
+  - `--r4x1-stop <フォルダ>`: 止め所で合図を待ちます。`cat`・`cat-before`・`wc-before` は、R4X-5 で共用の `Point` に足しました(それまでは、入口の表で別の地点に読み替えていました)。
   - `--r4x4-prompt-out <ファイル>`: 853行の時点で、組み立てたプロンプトを書きます。
   - `--r4x4-bash-text`: 標準入力の値ごとに、字の扱いの結果を出します。ほかの引数と組にしません。
 - Rust の単体テストは、`cargo test --locked -p dev-workflow-cli --example review_agent_contract -- --skip environment_guard:: --skip host_check::` で流れます(Linux で128件。2026-12-27)。
@@ -1242,6 +1241,44 @@ D2(#542)で、製品の登録表へ2つの起動の形を足しました(`run_pr
 
 契約・止まる条件・認めた差は [設計のR4X-4節](../docs/design.md#review-agentのランナーを起動する前までr4x-4)にあります。
 [比較の手順と件数](../docs/testing.md#r4x-4の比較)に従ってください。通常の`cargo test --locked`だけでは、exampleの単体検査と旧版比較は完了しません。
+
+## review-agentの起動から後と出力の正規化(R4X-5)
+
+#568で、`review-agent.sh` の456〜521行と858〜1198行(起動と止め方・一時フォルダ・ヘルプ照合・疎通プローブ・本実行・出力の正規化・結果)を実装しました。これで `review-agent.sh` の全部の行が動きます。未登録・未配布です。製品CLIの登録表・help・配布・既存の呼出元は変えていません。
+
+- 入口は R4X-4 と同じ `review_agent_contract` です。`main_entry(argv, stop, wait, prompt_out)` の `wait` は、待ちに入った印の呼び返し(`runner::WaitHook`)で、検査専用の入口だけが使います。
+- `crates/cli/src/commands/review_agent/` に足した部品:
+
+| ファイル | 中身 |
+|---|---|
+| `execute.rs` | 一時フォルダ・ヘルプ照合・疎通プローブ・本実行・モデルと版の行 |
+| `normalize/mod.rs` | 正規化の道の選び方・正規化で作るファイル(`Room`)・形の確かめ・結果 |
+| `normalize/python.rs` | Python の道の計算。旧版の Python(本家 CPython 3.10.11)と同じ結果を作る |
+| `normalize/trace.rs` | Python が捕まえない例外で終わるときの呼出履歴 |
+| `normalize/jq.rs` | jq の道。`jq` の起動と、2つの `awk` の処理 |
+| `variables.rs` | スクリプトの変数と、bash が子へ渡す環境を作り直す行(`LINENO`) |
+
+- `judge::same_command` が、判定した引数の並びと起動する並びを、起動の直前に照らします。
+- `implement_agent` の `common_run`・`output`・`runner` も、`#[path]` で読み込んで使います。
+  - `common_run.rs` は、`cd` と戻り・ヘルプの語の照合・一時フォルダの名前の部品で、`implement-agent.sh` と `review-agent.sh` の Rust 版が使います。
+- `environment_guard` の2つのファイルを変えました。製品の `environment-guard` も使う部品です。配布物は変えていないので、次の配布から入ります。
+  - `pyjson.rs`: `raw_decode` を足しました。フックの無い読み取り(`parse_object`)は、読んだ順に辞書へ直接入れます。
+  - `pyvalue.rs` の `PyDict`: キーから位置を引く索引を、項目が8個を超えたときだけ作ります。探すときに鍵のコピーを作りません。
+  - 結果は変わりません。旧版の Python・直す前の Rust・直した後の Rust を5,349件で比べて違いは0件、S2E の比較758件も合格しました(2026-12-29)。
+- `crates/platform/src/review_agent.rs` は、次の操作を安全な関数で公開します。
+
+| 関数 | 中身 |
+|---|---|
+| `look`・`identity` | リンクをたどらずに種類・リンクの数・番号を調べます |
+| `open_to_write`・`open_to_read` | 握ったフォルダからの名前だけで開きます。普通のファイルで、名前が1つのときだけ渡します |
+| `raise`・`reserve_saved`・`with_saved` | `jq` の起動の間だけ、7・8・9番に、ログ・元の標準エラー・元の標準出力を置きます |
+
+- 止め所の地点は8つ増えました(`cat`・`cat-before`・`wc-before`・`normalize`・`jq`・`norm-written`・`verdict-cat`・`norm-cat`)。前の3つは R4X-4 で読み替えていた名前です。`<地点>-child` と書くと、その地点の後で最初に代わりの子を置いた所で止まります。
+- 単体テストは、R4X-4 と同じ `cargo test --locked -p dev-workflow-cli --example review_agent_contract -- --skip environment_guard:: --skip host_check::` で流れます(Linux で151件。2026-12-28)。platform の6件は `cargo test --locked` で流れます。
+- 新しい外部の crate は足していません。
+
+契約・安全の性質・認めた差は [設計のR4X-5節](../docs/design.md#review-agentの起動から後と出力の正規化r4x-5)にあります。
+[比較の手順と件数](../docs/testing.md#r4x-5の比較)に従ってください。
 
 ## Issue本文の取得・更新・作成(R4J)
 
@@ -1567,7 +1604,7 @@ Linuxでの比較には、bash 5.2.21(Ubuntu 24.04の版)が必要です。違�
 
 #590で、旧`review-guard.py`(レビューした物・検査した物・commitする物が同じかを確かめるスクリプト)の土台と、`start`・`take`・`seal`と、8コマンド全部の引数の解析を実装しました。
 製品CLIの登録表・help・配布・既存呼出元は変えていません。未登録・未配布です。
-残りの5コマンド(`verify`・`run-checks`・`attest`・`finalize`・`pr-evidence`)は、`ERROR [r4v-1-boundary] <コマンド名> は R4V-1 の範囲の外`の1行と終了コード99で止まります。本体は、R4V-2(#591)とR4V-3(#592)が書きます。
+`verify`・`attest`・`finalize`・`pr-evidence`の本体は[R4V-2](#review-guardのverifyattestfinalizepr-evidencer4v-2)、`run-checks`の本体は[R4V-3](#review-guardのrun-checksr4v-3)で足しました。
 
 - 本体は`crates/cli/src/commands/review_guard/`にあります。役割は次のとおりです。
   - `mod`: `main`の流れ・例外の文への変換・1回の実行の状態(`Guard`)・上限の値(`Limits`)。
@@ -1577,10 +1614,13 @@ Linuxでの比較には、bash 5.2.21(Ubuntu 24.04の版)が必要です。違�
   - `collect`・`state`・`source`: 対象の集合・記録の比べと値の計算・本文の出どころと本文ダイジェスト。
   - `start`・`take`・`seal`・`check`: 3コマンドの本体と、記録と今の集合の比べ(`check_current`)。
   - `inject`: 決まった地点で変化を起こす差し込みの口。既定の`Plain`は何もしません。
-  - `verify`・`attest`・`finalize`・`evidence`・`run_checks`・`mask`: R4V-2・R4V-3のための空の枠。
+  - `verify`・`attest`・`finalize`・`evidence`: R4V-2の4コマンドの本体。
+  - `run_checks`・`mask`: R4V-3の`run-checks`の本体と、出力の値を伏せる処理。
 - 起動の入口は`review_guard::run_process(arguments, hooks)`です。戻り値は終了コードです。
+  - 引数を読む前に、時刻帯のファイルを読んで確かめます(R4V-2で足しました)。壊れていれば、どのコマンドも終了コード1で止まります。
   - `Hooks::default()`は、差し込みなしで、旧版の上限(1件64 MiB・15秒、事前検査120秒、`git`と`grep`は30秒)です。
   - `CHILD_NAME`(`diff-snapshot.sh`)は、事前検査の子の`argv[0]`です。使う側の`main`は、この名前に完全に一致するとき、最初にS3Dの入口へ入る必要があります。
+  - 使う側の`main`は、監督の子の入口への分かれ道も要ります([R4V-3](#review-guardのrun-checksr4v-3))。
 - R4V-2・R4V-3へ渡す関数の名前と値は、[設計の入口の表](../docs/design.md#r4v-2とr4v-3へ渡す入口)に固定しました。
 - `crates/cli/src/commands/subcommand_args.rs`は、サブコマンドを持つ旧`argparse`(Python 3.10.11)の再現です。crateの中で使えます(`pub(crate)`)。
   - 使う側は、`Table`(道具の名前・説明・コマンド)と、`Opt`(`store`・`append`・`required`・`choices`・`int`・`default`)の表を渡します。
@@ -1600,14 +1640,54 @@ Linuxでの比較には、bash 5.2.21(Ubuntu 24.04の版)が必要です。違�
 | `R4V_CONTRACT_PRECHECK_TIMEOUT`・`R4V_CONTRACT_CHILD_TIMEOUT` | 事前検査と、`git`・`grep`の時間の上限(秒) |
 | `R4V_CONTRACT_PRECHECK_STUB` | 事前検査の子が、S3Dの代わりに実行するファイルの絶対パス |
 | `R4V_CONTRACT_NO_PASSWD=1` | 利用者の登録情報が無いことにする |
+| `R4V_CONTRACT_TEMP_NAMES` | `run-checks`の一時フォルダの名前。8文字の名前のJSONの配列で、前から使う。使い切ったら終了コード97で止まる(R4V-3で足した) |
 | `R4V_CONTRACT_ARGS=1` | 解析の結果をJSONの1行で出して終わる。R4V-2・R4V-3の後も残す |
-| `R4V_CONTRACT_CHECK=1` | `verify`の代わりに、`check_current`の結果を旧`verify`と同じ形で出す。R4V-2が消す |
 
 - 製品の`commands/mod.rs`には、登録していません。
-- Rustの単体テストは、`review_guard_contract`の39件です(2026-12-28)。取り込んだ部品のテストを外す`--skip`の並びは、[比較の手順](../docs/testing.md#r4v-1の比較)にあります。`platform`の`review_guard`は7件です。
+- Rustの単体テストは、R4V-1の時点で`review_guard_contract`の39件でした(2026-12-28)。取り込んだ部品のテストを外す`--skip`の並びは、[比較の手順](../docs/testing.md#r4v-1の比較)にあります。`platform`の`review_guard`は、R4V-1の時点で7件、今は8件です(R4V-3で1件足しました)。
 
 認めた旧版との差は [設計のR4V-1の節](../docs/design.md#認めた差r4v-1)、契約は [同じ節の先頭](../docs/design.md#review-guardの土台とstarttakesealr4v-1)にあります。
 [比較の手順と件数](../docs/testing.md#r4v-1の比較)に従ってください。通常の`cargo test --locked`だけでは、旧版との比較は完了しません。
+
+## review-guardのverify・attest・finalize・pr-evidence(R4V-2)
+
+#591で、旧`review-guard.py`の4コマンドの本体を実装しました。未登録・未配布です。
+入口・部品・検査専用の環境変数は、[R4V-1の節](#review-guardの土台とstarttakesealr4v-1)と同じです。ここには、`review_guard/`に足した関数だけを書きます。
+
+| 関数 | 受け取る値 → 返す値 |
+|---|---|
+| `check::check_current(guard, args, context)` | 引数と`Context` → 一致したか。`pre-stage`・`stage`・`commit`と遷移の全部を扱います |
+| `check::new_task_path(saved, mode)` | 記録と遷移 → 遷移の後のタスクのパス。外部の本文では変わりません |
+| `evidence::evidence(guard, args, context)` | 根拠のファイルを、`--expect-evidence-sha256`と照らして読む → 辞書。呼ぶたびに読み直します |
+| `finalize::final_bytes(guard, saved, proof, mode)` | 記録・根拠・遷移(`complete`か`pending`) → 書き換えた後の本文の生バイト |
+| `verify::verify`・`attest::attest`・`finalize::finalize`・`evidence::pr_evidence` | `(guard, args)` → 終了コード。4コマンドの本体です |
+
+- 現地の日付と時刻帯の確かめは、R4Hの`host_check::localtime`(`probe_date`・`import_time`)を使います。変えていません。
+- Rustの単体テストは、R4V-2の時点で`review_guard_contract`の63件でした(Linux・R4V-1の分を含む・2026-12-28)。
+
+契約と認めた差は [設計のR4V-2の節](../docs/design.md#review-guardのverifyattestfinalizepr-evidencer4v-2)、比較の件数は [testing.md](../docs/testing.md#r4v-2の比較)にあります。
+
+## review-guardのrun-checks(R4V-3)
+
+#592で、旧`review-guard.py`の`run-checks`の本体と、出力の値を伏せる処理を実装しました。未登録・未配布です。
+土台の部品と検査専用の環境変数は、[R4V-1の節](#review-guardの土台とstarttakesealr4v-1)と同じです。ここには、`review_guard/`に足した物だけを書きます。
+
+| 名前 | 受け取る値 → 返す値 |
+|---|---|
+| `run_checks::run_checks(guard, executable, args)` | 1回の実行の状態・自分の実行ファイルの控え・引数 → 終了コード |
+| `mask::mask_table(environ, copies)` | `GIT_`の変数を除く前の環境と、コピーのパス → 伏せる値の表(`Table`) |
+| `mask::kept_part(tail, total, table)` | 出力の末尾・全体の長さ・表 → 伏せた後の残す中身と、その始まりの元の位置 |
+| `CHECK_PROCESS_ARGUMENT` | 監督の子の印。値は`--review-guard-check-process`です |
+| `check_process_arguments(arguments)` | 引数の全部 → 先頭が印に完全に一致するときだけ、残りの引数 |
+| `check_process_child(arguments, run)` | 残りの引数と、R4Qの入口(`check_process::run`) → 終了コード。入る前に時刻帯を確かめます |
+| `inject::Inject::temp_name()` | → 次の一時フォルダの名前の8文字。既定の`None`では、乱数で作ります |
+
+- 使う側の`main`は、`run_process`より前に`check_process_arguments`を呼び、値が返れば`check_process_child`へ入る必要があります。
+- 使う側は、`main`より前に`capture_before_main`を呼ぶ`static`も置きます。監督の子の入口が、標準の入出力の最初の状態を読むためです。`review_guard_contract.rs`の末尾に例があります。
+- 品質コマンドの起動と回収は、[R4Qの部品](../docs/design.md#r4q品質の実行の子の監督)を使います。変えていません。
+- Rustの単体テストは、`review_guard_contract`の82件です(Linux・R4V-1とR4V-2の分を含む・2026-12-28)。
+
+契約と認めた差は [設計のR4V-3の節](../docs/design.md#review-guardのrun-checksr4v-3)、比較の件数は [testing.md](../docs/testing.md#r4v-3の比較)にあります。
 
 ## ソース入力の SHA256
 

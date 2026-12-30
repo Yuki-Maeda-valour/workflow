@@ -9,7 +9,7 @@ use super::tools::Tool;
 
 /// 組み込みの `cd` の失敗の文(bash 5.2.21)。
 // `implement_agent/record.rs` の `cd_error` の写し(1 か所へまとめるのは #582)。
-fn cd_error(shell: &mut Shell, line: u32, error: &CdError) {
+pub(super) fn cd_error(shell: &mut Shell, line: u32, error: &CdError) {
     match error {
         CdError::Help => {}
         CdError::Option(letter) => {
@@ -72,6 +72,7 @@ pub fn absolute_prompt(shell: &mut Shell) -> Flow<()> {
     shell.quit()?;
     value.extend_from_slice(&state::comsub_value(shell, line, stdout));
     shell.world.args.prompt_file = value;
+    shell.world.touch("PROMPT_FILE");
     shell.after(sites::ABSOLUTE_PROMPT, status == 0, status)?;
     Ok(())
 }
@@ -114,7 +115,7 @@ pub fn date_text(_tz: Option<&[u8]>, _tzdir: Option<&[u8]>, now: i64) -> Vec<u8>
     out
 }
 
-fn now() -> i64 {
+pub(super) fn now() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .ok()
@@ -168,6 +169,7 @@ pub fn head(shell: &mut Shell, context: &Context) -> Flow<()> {
         sites::HEAD_TITLE,
         &["# 外部ランナー実行記録: ".as_bytes(), runner, b"\n\n"],
     )?;
+    shell.world.rebuild_environment(sites::HEAD_DATE.line);
     let date = {
         let world = &shell.world;
         let env = world.child_environment(sites::HEAD_DATE.line, b"date", &[], (0, 0));
@@ -181,6 +183,7 @@ pub fn head(shell: &mut Shell, context: &Context) -> Flow<()> {
         sites::HEAD_DATE,
         &["- 実行日時: ".as_bytes(), &date, b"\n"],
     )?;
+    shell.world.rebuild_environment(sites::HEAD_RUNNER.line);
     let known = if context.known { "あり" } else { "なし" };
     line(
         shell,
@@ -218,6 +221,7 @@ pub fn head(shell: &mut Shell, context: &Context) -> Flow<()> {
         line(shell, site, &[name.as_bytes(), value, b"\n"])?;
     }
     let cwd = if args.cwd.is_empty() {
+        shell.world.rebuild_environment(sites::HEAD_CWD.line);
         pwd(shell)
     } else {
         args.cwd.clone()
@@ -249,6 +253,7 @@ pub fn head(shell: &mut Shell, context: &Context) -> Flow<()> {
             " 秒 → KILL)\n".as_bytes(),
         ],
     )?;
+    shell.world.rebuild_environment(sites::HEAD_TARGETS.line);
     // `printf '%s '` なので、最後の対象の後ろにも空白が 1 つ残る。
     let targets = if args.targets.is_empty() {
         "(--target 指定なし)".as_bytes().to_vec()

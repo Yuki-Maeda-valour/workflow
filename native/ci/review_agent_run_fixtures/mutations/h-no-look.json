@@ -1,0 +1,11 @@
+{
+ "name": "h-no-look",
+ "group": "計算の時間",
+ "case": "計算の途中のTERM",
+ "required": null,
+ "about": "計算の途中で、信号が届いたかを見ない",
+ "file": "native/crates/cli/src/commands/review_agent/normalize/mod.rs",
+ "function": "compute",
+ "old": "if let Err(exit) = shell.checkpoint() {\n                    cancelled",
+ "new": "if let Err(exit) = Ok::<(), Exit>(()) {\n                    cancelled"
+}

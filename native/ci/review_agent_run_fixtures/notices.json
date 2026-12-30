@@ -1,0 +1,349 @@
+{
+ "about": "後始末の rm が信号で死んだときの、旧版の知らせの行(置き場と 1 行。番号は <pid>)。Rust の行は、番号が後始末の行、命令が後始末の字面になる",
+ "cases": {
+  "知らせの行/catの間の中止の後のrm-block-cat[HUP]": [
+   "stderr",
+   "review-agent.sh: line 113: <pid> Killed                  cat \"$2\" 2> /dev/null"
+  ],
+  "知らせの行/catの間の中止の後のrm-block-cat[TERM]": [
+   "stderr",
+   "review-agent.sh: line 113: <pid> Killed                  cat \"$2\" 2> /dev/null"
+  ],
+  "知らせの行/catの間の中止の後のrm-out-cat[HUP]": [
+   "stderr",
+   "review-agent.sh: line 113: <pid> Killed                  cat \"$RAW_OUT\""
+  ],
+  "知らせの行/catの間の中止の後のrm-out-cat[TERM]": [
+   "stderr",
+   "review-agent.sh: line 113: <pid> Killed                  cat \"$RAW_OUT\""
+  ],
+  "知らせの行/rmが送る信号-正常(本実行)[HUP]-道1": [
+   "stderr",
+   "review-agent.sh: line 113: <pid> Killed                  cat \"$NORM_OUT\""
+  ],
+  "知らせの行/rmが送る信号-正常(本実行)[HUP]-道2": [
+   "stderr",
+   "review-agent.sh: line 113: <pid> Killed                  cat \"$NORM_OUT\""
+  ],
+  "知らせの行/rmが送る信号-正常(本実行)[TERM]-道1": [
+   "stderr",
+   "review-agent.sh: line 113: <pid> Killed                  cat \"$NORM_OUT\""
+  ],
+  "知らせの行/rmが送る信号-正常(本実行)[TERM]-道2": [
+   "stderr",
+   "review-agent.sh: line 113: <pid> Killed                  cat \"$NORM_OUT\""
+  ],
+  "知らせの行/rmの間の信号-die[HUP]-道1": [
+   "stderr",
+   "review-agent.sh: line 113: <pid> Killed                  exit \"$code\""
+  ],
+  "知らせの行/rmの間の信号-die[HUP]-道2": [
+   "stderr",
+   "review-agent.sh: line 113: <pid> Killed                  exit \"$code\""
+  ],
+  "知らせの行/rmの間の信号-die[TERM]-道1": [
+   "stderr",
+   "review-agent.sh: line 113: <pid> Killed                  exit \"$code\""
+  ],
+  "知らせの行/rmの間の信号-die[TERM]-道2": [
+   "stderr",
+   "review-agent.sh: line 113: <pid> Killed                  exit \"$code\""
+  ],
+  "知らせの行/rmの間の信号-中止HUP[INT]-道1": [
+   "raw.err",
+   "review-agent.sh: line 113: <pid> Killed                  wait \"$CHILD_PID\""
+  ],
+  "知らせの行/rmの間の信号-中止HUP[INT]-道2": [
+   "raw.err",
+   "review-agent.sh: line 113: <pid> Killed                  sleep 1"
+  ],
+  "知らせの行/rmの間の信号-中止INT[INT]-道1": [
+   "raw.err",
+   "review-agent.sh: line 113: <pid> Killed                  wait \"$CHILD_PID\""
+  ],
+  "知らせの行/rmの間の信号-中止TERM[INT]-道1": [
+   "raw.err",
+   "review-agent.sh: line 113: <pid> Killed                  wait \"$CHILD_PID\""
+  ],
+  "知らせの行/rmの間の信号-中止TERM[INT]-道2": [
+   "raw.err",
+   "review-agent.sh: line 113: <pid> Killed                  sleep 1"
+  ],
+  "知らせの行/rmの間の信号-想定外の失敗[HUP]-道1": [
+   "stderr",
+   "review-agent.sh: line 113: <pid> Killed                  cat \"$RAW_OUT\""
+  ],
+  "知らせの行/rmの間の信号-想定外の失敗[HUP]-道2": [
+   "stderr",
+   "review-agent.sh: line 113: <pid> Killed                  cat \"$RAW_OUT\""
+  ],
+  "知らせの行/rmの間の信号-想定外の失敗[TERM]-道1": [
+   "stderr",
+   "review-agent.sh: line 113: <pid> Killed                  cat \"$RAW_OUT\""
+  ],
+  "知らせの行/rmの間の信号-想定外の失敗[TERM]-道2": [
+   "stderr",
+   "review-agent.sh: line 113: <pid> Killed                  cat \"$RAW_OUT\""
+  ],
+  "知らせの行/rmの間の信号-正常(本実行)[HUP]-道1": [
+   "stderr",
+   "review-agent.sh: line 113: <pid> Killed                  cat \"$NORM_OUT\""
+  ],
+  "知らせの行/rmの間の信号-正常(本実行)[HUP]-道2": [
+   "stderr",
+   "review-agent.sh: line 113: <pid> Killed                  cat \"$NORM_OUT\""
+  ],
+  "知らせの行/rmの間の信号-正常(本実行)[TERM]-道1": [
+   "stderr",
+   "review-agent.sh: line 113: <pid> Killed                  cat \"$NORM_OUT\""
+  ],
+  "知らせの行/rmの間の信号-正常(本実行)[TERM]-道2": [
+   "stderr",
+   "review-agent.sh: line 113: <pid> Killed                  cat \"$NORM_OUT\""
+  ],
+  "知らせの行/rmの間の信号-罠の無いUSR1[HUP]-道1": [
+   "raw.err",
+   "review-agent.sh: line 113: <pid> Killed                  wait \"$CHILD_PID\""
+  ],
+  "知らせの行/rmの間の信号-罠の無いUSR1[HUP]-道2": [
+   "raw.err",
+   "review-agent.sh: line 113: <pid> Killed                  sleep 1"
+  ],
+  "知らせの行/rmの間の信号-罠の無いUSR1[TERM]-道1": [
+   "raw.err",
+   "review-agent.sh: line 113: <pid> Killed                  wait \"$CHILD_PID\""
+  ],
+  "知らせの行/rmの間の信号-罠の無いUSR1[TERM]-道2": [
+   "raw.err",
+   "review-agent.sh: line 113: <pid> Killed                  sleep 1"
+  ],
+  "知らせの行/中止の後のrm-TERMを無視[HUP]-道1": [
+   "raw.err",
+   "review-agent.sh: line 113: <pid> Killed                  wait \"$CHILD_PID\""
+  ],
+  "知らせの行/中止の後のrm-TERMを無視[HUP]-道2": [
+   "raw.err",
+   "review-agent.sh: line 113: <pid> Killed                  sleep 1"
+  ],
+  "知らせの行/中止の後のrm-TERMを無視[INT]-道1": [
+   "raw.err",
+   "review-agent.sh: line 113: <pid> Killed                  wait \"$CHILD_PID\""
+  ],
+  "知らせの行/中止の後のrm-TERMを無視[TERM]-道1": [
+   "raw.err",
+   "review-agent.sh: line 113: <pid> Killed                  wait \"$CHILD_PID\""
+  ],
+  "知らせの行/中止の後のrm-TERMを無視[TERM]-道2": [
+   "raw.err",
+   "review-agent.sh: line 113: <pid> Killed                  sleep 1"
+  ],
+  "知らせの行/中止の後のrm-すぐ止まる[HUP]-道1": [
+   "raw.err",
+   "review-agent.sh: line 113: <pid> Killed                  wait \"$CHILD_PID\""
+  ],
+  "知らせの行/中止の後のrm-すぐ止まる[HUP]-道2": [
+   "raw.err",
+   "review-agent.sh: line 113: <pid> Killed                  sleep 1"
+  ],
+  "知らせの行/中止の後のrm-すぐ止まる[INT]-道1": [
+   "raw.err",
+   "review-agent.sh: line 113: <pid> Killed                  wait \"$CHILD_PID\""
+  ],
+  "知らせの行/中止の後のrm-すぐ止まる[TERM]-道1": [
+   "raw.err",
+   "review-agent.sh: line 113: <pid> Killed                  wait \"$CHILD_PID\""
+  ],
+  "知らせの行/中止の後のrm-すぐ止まる[TERM]-道2": [
+   "raw.err",
+   "review-agent.sh: line 113: <pid> Killed                  sleep 1"
+  ],
+  "知らせの行/後始末-rm-core-die[XFSZ]": [
+   "stderr",
+   "review-agent.sh: line 113: <pid> File size limit exceeded(core dumped) exit \"$code\""
+  ],
+  "知らせの行/後始末-rm-core-中止HUP[XFSZ]": [
+   "raw.err",
+   "review-agent.sh: line 113: <pid> File size limit exceeded(core dumped) wait \"$CHILD_PID\""
+  ],
+  "知らせの行/後始末-rm-core-中止INT[XFSZ]": [
+   "raw.err",
+   "review-agent.sh: line 113: <pid> File size limit exceeded(core dumped) wait \"$CHILD_PID\""
+  ],
+  "知らせの行/後始末-rm-core-中止TERM[XFSZ]": [
+   "raw.err",
+   "review-agent.sh: line 113: <pid> File size limit exceeded(core dumped) wait \"$CHILD_PID\""
+  ],
+  "知らせの行/後始末-rm-core-想定外の失敗[XFSZ]": [
+   "stderr",
+   "review-agent.sh: line 113: <pid> File size limit exceeded(core dumped) cat \"$RAW_OUT\""
+  ],
+  "知らせの行/後始末-rm-core-正常(本実行)[XFSZ]": [
+   "stderr",
+   "review-agent.sh: line 113: <pid> File size limit exceeded(core dumped) cat \"$NORM_OUT\""
+  ],
+  "知らせの行/後始末-rm-core-罠の無いUSR1[XFSZ]": [
+   "raw.err",
+   "review-agent.sh: line 113: <pid> File size limit exceeded(core dumped) wait \"$CHILD_PID\""
+  ],
+  "知らせの行/後始末-rm-raw.errを残す-die[KILL]": [
+   "stderr",
+   "review-agent.sh: line 113: <pid> Killed                  exit \"$code\""
+  ],
+  "知らせの行/後始末-rm-raw.errを残す-die[XFSZ]": [
+   "stderr",
+   "review-agent.sh: line 113: <pid> File size limit exceededexit \"$code\""
+  ],
+  "知らせの行/後始末-rm-raw.errを残す-中止HUP[HUP]": [
+   "raw.err",
+   "review-agent.sh: line 113: <pid> Hangup                  wait \"$CHILD_PID\""
+  ],
+  "知らせの行/後始末-rm-raw.errを残す-中止HUP[KILL]": [
+   "raw.err",
+   "review-agent.sh: line 113: <pid> Killed                  wait \"$CHILD_PID\""
+  ],
+  "知らせの行/後始末-rm-raw.errを残す-中止HUP[XFSZ]": [
+   "raw.err",
+   "review-agent.sh: line 113: <pid> File size limit exceededwait \"$CHILD_PID\""
+  ],
+  "知らせの行/後始末-rm-raw.errを残す-中止INT[HUP]": [
+   "raw.err",
+   "review-agent.sh: line 113: <pid> Hangup                  wait \"$CHILD_PID\""
+  ],
+  "知らせの行/後始末-rm-raw.errを残す-中止INT[KILL]": [
+   "raw.err",
+   "review-agent.sh: line 113: <pid> Killed                  wait \"$CHILD_PID\""
+  ],
+  "知らせの行/後始末-rm-raw.errを残す-中止INT[XFSZ]": [
+   "raw.err",
+   "review-agent.sh: line 113: <pid> File size limit exceededwait \"$CHILD_PID\""
+  ],
+  "知らせの行/後始末-rm-raw.errを残す-中止TERM[HUP]": [
+   "raw.err",
+   "review-agent.sh: line 113: <pid> Hangup                  wait \"$CHILD_PID\""
+  ],
+  "知らせの行/後始末-rm-raw.errを残す-中止TERM[KILL]": [
+   "raw.err",
+   "review-agent.sh: line 113: <pid> Killed                  wait \"$CHILD_PID\""
+  ],
+  "知らせの行/後始末-rm-raw.errを残す-中止TERM[XFSZ]": [
+   "raw.err",
+   "review-agent.sh: line 113: <pid> File size limit exceededwait \"$CHILD_PID\""
+  ],
+  "知らせの行/後始末-rm-raw.errを残す-想定外の失敗[KILL]": [
+   "stderr",
+   "review-agent.sh: line 113: <pid> Killed                  cat \"$RAW_OUT\""
+  ],
+  "知らせの行/後始末-rm-raw.errを残す-想定外の失敗[XFSZ]": [
+   "stderr",
+   "review-agent.sh: line 113: <pid> File size limit exceededcat \"$RAW_OUT\""
+  ],
+  "知らせの行/後始末-rm-raw.errを残す-正常(本実行)[KILL]": [
+   "stderr",
+   "review-agent.sh: line 113: <pid> Killed                  cat \"$NORM_OUT\""
+  ],
+  "知らせの行/後始末-rm-raw.errを残す-正常(本実行)[XFSZ]": [
+   "stderr",
+   "review-agent.sh: line 113: <pid> File size limit exceededcat \"$NORM_OUT\""
+  ],
+  "知らせの行/後始末-rm-raw.errを残す-罠の無いUSR1[KILL]": [
+   "raw.err",
+   "review-agent.sh: line 113: <pid> Killed                  wait \"$CHILD_PID\""
+  ],
+  "知らせの行/後始末-rm-raw.errを残す-罠の無いUSR1[XFSZ]": [
+   "raw.err",
+   "review-agent.sh: line 113: <pid> File size limit exceededwait \"$CHILD_PID\""
+  ],
+  "知らせの行/後始末-rm-一部を消す-die[KILL]": [
+   "stderr",
+   "review-agent.sh: line 113: <pid> Killed                  exit \"$code\""
+  ],
+  "知らせの行/後始末-rm-一部を消す-die[XFSZ]": [
+   "stderr",
+   "review-agent.sh: line 113: <pid> File size limit exceededexit \"$code\""
+  ],
+  "知らせの行/後始末-rm-一部を消す-想定外の失敗[KILL]": [
+   "stderr",
+   "review-agent.sh: line 113: <pid> Killed                  cat \"$RAW_OUT\""
+  ],
+  "知らせの行/後始末-rm-一部を消す-想定外の失敗[XFSZ]": [
+   "stderr",
+   "review-agent.sh: line 113: <pid> File size limit exceededcat \"$RAW_OUT\""
+  ],
+  "知らせの行/後始末-rm-一部を消す-正常(本実行)[KILL]": [
+   "stderr",
+   "review-agent.sh: line 113: <pid> Killed                  cat \"$NORM_OUT\""
+  ],
+  "知らせの行/後始末-rm-一部を消す-正常(本実行)[XFSZ]": [
+   "stderr",
+   "review-agent.sh: line 113: <pid> File size limit exceededcat \"$NORM_OUT\""
+  ],
+  "知らせの行/後始末-rm-何も消さない-die[KILL]": [
+   "stderr",
+   "review-agent.sh: line 113: <pid> Killed                  exit \"$code\""
+  ],
+  "知らせの行/後始末-rm-何も消さない-die[XFSZ]": [
+   "stderr",
+   "review-agent.sh: line 113: <pid> File size limit exceededexit \"$code\""
+  ],
+  "知らせの行/後始末-rm-何も消さない-中止HUP[HUP]": [
+   "raw.err",
+   "review-agent.sh: line 113: <pid> Hangup                  wait \"$CHILD_PID\""
+  ],
+  "知らせの行/後始末-rm-何も消さない-中止HUP[KILL]": [
+   "raw.err",
+   "review-agent.sh: line 113: <pid> Killed                  wait \"$CHILD_PID\""
+  ],
+  "知らせの行/後始末-rm-何も消さない-中止HUP[XFSZ]": [
+   "raw.err",
+   "review-agent.sh: line 113: <pid> File size limit exceededwait \"$CHILD_PID\""
+  ],
+  "知らせの行/後始末-rm-何も消さない-中止INT[HUP]": [
+   "raw.err",
+   "review-agent.sh: line 113: <pid> Hangup                  wait \"$CHILD_PID\""
+  ],
+  "知らせの行/後始末-rm-何も消さない-中止INT[KILL]": [
+   "raw.err",
+   "review-agent.sh: line 113: <pid> Killed                  wait \"$CHILD_PID\""
+  ],
+  "知らせの行/後始末-rm-何も消さない-中止INT[XFSZ]": [
+   "raw.err",
+   "review-agent.sh: line 113: <pid> File size limit exceededwait \"$CHILD_PID\""
+  ],
+  "知らせの行/後始末-rm-何も消さない-中止TERM[HUP]": [
+   "raw.err",
+   "review-agent.sh: line 113: <pid> Hangup                  wait \"$CHILD_PID\""
+  ],
+  "知らせの行/後始末-rm-何も消さない-中止TERM[KILL]": [
+   "raw.err",
+   "review-agent.sh: line 113: <pid> Killed                  wait \"$CHILD_PID\""
+  ],
+  "知らせの行/後始末-rm-何も消さない-中止TERM[XFSZ]": [
+   "raw.err",
+   "review-agent.sh: line 113: <pid> File size limit exceededwait \"$CHILD_PID\""
+  ],
+  "知らせの行/後始末-rm-何も消さない-想定外の失敗[KILL]": [
+   "stderr",
+   "review-agent.sh: line 113: <pid> Killed                  cat \"$RAW_OUT\""
+  ],
+  "知らせの行/後始末-rm-何も消さない-想定外の失敗[XFSZ]": [
+   "stderr",
+   "review-agent.sh: line 113: <pid> File size limit exceededcat \"$RAW_OUT\""
+  ],
+  "知らせの行/後始末-rm-何も消さない-正常(本実行)[KILL]": [
+   "stderr",
+   "review-agent.sh: line 113: <pid> Killed                  cat \"$NORM_OUT\""
+  ],
+  "知らせの行/後始末-rm-何も消さない-正常(本実行)[XFSZ]": [
+   "stderr",
+   "review-agent.sh: line 113: <pid> File size limit exceededcat \"$NORM_OUT\""
+  ],
+  "知らせの行/後始末-rm-何も消さない-罠の無いUSR1[KILL]": [
+   "raw.err",
+   "review-agent.sh: line 113: <pid> Killed                  wait \"$CHILD_PID\""
+  ],
+  "知らせの行/後始末-rm-何も消さない-罠の無いUSR1[XFSZ]": [
+   "raw.err",
+   "review-agent.sh: line 113: <pid> File size limit exceededwait \"$CHILD_PID\""
+  ]
+ }
+}

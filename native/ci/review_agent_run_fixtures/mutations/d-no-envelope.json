@@ -1,0 +1,11 @@
+{
+ "name": "d-no-envelope",
+ "group": "Python の道",
+ "case": "封筒",
+ "required": "封筒を見ない",
+ "about": "文字列の欄に包まれた JSON を取り出さない",
+ "file": "native/crates/cli/src/commands/review_agent/normalize/python.rs",
+ "function": "Search::find",
+ "old": "let envelope = ENVELOPE_KEYS.iter().filter_map",
+ "new": "let envelope = ENVELOPE_KEYS.iter().take(0).filter_map"
+}

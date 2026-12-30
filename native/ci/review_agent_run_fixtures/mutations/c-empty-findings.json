@@ -1,0 +1,11 @@
+{
+ "name": "c-empty-findings",
+ "group": "完了条件",
+ "case": "5-",
+ "required": "見つからないときに「指摘 0 件」を返す",
+ "about": "JSON が見つからないときに、指摘 0 件の APPROVED を返す",
+ "file": "native/crates/cli/src/commands/review_agent/normalize/mod.rs",
+ "function": "with_python",
+ "old": "Some(Outcome::Missing) | None => return python_failed(shell, b\"\"),",
+ "new": "Some(Outcome::Missing) | None => (\n            pystr::cps(\"APPROVED\"),\n            pystr::cps(\"{\\n  \\\"verdict\\\": \\\"APPROVED\\\",\\n  \\\"issues\\\": []\\n}\"),\n        ),"
+}

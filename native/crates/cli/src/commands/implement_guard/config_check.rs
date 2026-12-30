@@ -58,14 +58,7 @@ impl Take<'_> {
     /// 比較が読む値(`TOP`・除外の置き場・タスク本文のパス)は `Globals` にも入れる。タスク本文の相対パスが
     /// 無いと、除外の置き場の中のタスク本文の変化を見落とす。
     fn assume_opened(&mut self, meta: &Meta) -> Flow<()> {
-        self.vars.fork_at(404);
-        #[cfg(not(target_os = "macos"))]
-        let tools = [("SHA_CMD", "sha256sum"), ("STAT_FLAVOR", "gnu")];
-        #[cfg(target_os = "macos")]
-        let tools = [("SHA_CMD", "shasum"), ("STAT_FLAVOR", "bsd")];
-        for (name, value) in tools {
-            self.set(name, value);
-        }
+        self.assume_tools();
         self.g.excl_tmp = self.context.excluded.tmp.clone();
         self.g.excl_tmpdir = self.context.excluded.tmpdir.clone();
         let (tmp, tmpdir) = (self.g.excl_tmp.clone(), self.g.excl_tmpdir.clone());

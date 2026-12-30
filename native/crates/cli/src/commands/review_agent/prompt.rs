@@ -166,8 +166,8 @@ fn read_all(shell: &mut Shell, file: &[u8]) -> Flow<(Vec<u8>, Option<i32>)> {
 fn read_prompt(shell: &mut Shell) -> Flow<Vec<u8>> {
     let site = sites::PROMPT_TEXT;
     let file = shell.world.args.prompt_file.clone();
-    // 817 行の前後の止め所は、この区間で使わない `mktemp` の地点に当てる(入口が `cat` の名前に読み替える)。
-    shell.stop_before(Point::MktempBefore);
+    shell.world.rebuild_environment(site.line);
+    shell.stop_before(Point::CatBefore);
     let (mut data, failed) = read_all(shell, &file)?;
     shell.placed()?;
     let mut status = 0;
@@ -188,7 +188,7 @@ fn read_prompt(shell: &mut Shell) -> Flow<Vec<u8>> {
             }
         }
     }
-    shell.stop_only(Point::Mktemp, launched);
+    shell.stop_only(Point::Cat, launched);
     shell.quit()?;
     let value = state::comsub_value(shell, site.line, data);
     shell.world.extra.set("PROMPT_TEXT", &value);
@@ -233,8 +233,9 @@ pub fn run(shell: &mut Shell, context: &Context) -> Flow<()> {
     }
     extra.set("PROMPT_TEXT", &made.prompt);
     shell.log_line(format!("- スキーマ指示: {}", made.note).as_bytes())?;
-    // 853 行。前の止め所は、この区間で使わない `mkdir` の地点に当てる(入口が `wc-before` の名前に読み替える)。
-    shell.stop_before(Point::MkdirBefore);
+    // 853 行。
+    shell.world.rebuild_environment(sites::PROMPT_BYTES.line);
+    shell.stop_before(Point::WcBefore);
     shell.stop_only(Point::Wc, false);
     write_out(context, &made.prompt);
     let bytes = made.prompt.len();

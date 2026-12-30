@@ -1,0 +1,11 @@
+{
+ "name": "e-no-envelope-retry",
+ "group": "jq の道",
+ "case": "封筒の中",
+ "required": "封筒の再挑戦をしない",
+ "about": "jq の道で、封筒の中の文字列をもう 1 度見ない",
+ "file": "native/crates/cli/src/commands/review_agent/normalize/jq.rs",
+ "function": "convert",
+ "old": "    if opened\n        && room",
+ "new": "    if opened\n        && false\n        && room"
+}

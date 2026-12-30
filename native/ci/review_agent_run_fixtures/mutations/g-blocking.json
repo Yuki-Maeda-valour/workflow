@@ -1,0 +1,11 @@
+{
+ "name": "g-blocking",
+ "group": "正規化で作るファイル",
+ "case": "FIFOに",
+ "required": "待つ指定で開く",
+ "about": "相手を待たない指定を付けずに開く",
+ "file": "native/crates/platform/src/review_agent.rs",
+ "function": "open",
+ "old": "OFlags::NOFOLLOW | OFlags::NONBLOCK;",
+ "new": "OFlags::NOFOLLOW;"
+}

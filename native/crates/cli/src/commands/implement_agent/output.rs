@@ -291,21 +291,12 @@ pub enum Halted {
     Signal,
 }
 
-/// 途中までの生出力: プローブと本実行の節と、本実行の分の stdout(294〜300・506〜512 行)。
+/// 途中までの生出力: プローブと本実行の節と、本実行の分の stdout(294〜300・506〜512 行。stdout は
+/// `sites::HALTED_CATS` が在るときだけ)。
 pub fn result_blocks(shell: &mut Shell, halted: Halted) -> Flow<()> {
-    let (until, guarded, site, notice) = match halted {
-        Halted::Failed => (
-            "想定外の失敗の時点まで",
-            true,
-            sites::ON_ERR_CAT,
-            sites::ON_ERR_CAT_NOTICE,
-        ),
-        Halted::Signal => (
-            "中止時点まで",
-            false,
-            sites::ON_SIGNAL_CAT,
-            sites::ON_SIGNAL_CAT_NOTICE,
-        ),
+    let (until, guarded) = match halted {
+        Halted::Failed => ("想定外の失敗の時点まで", true),
+        Halted::Signal => ("中止時点まで", false),
     };
     let files = shell.outputs.clone();
     if has_content(shell, &files.probe_out) {
@@ -314,17 +305,23 @@ pub fn result_blocks(shell: &mut Shell, halted: Halted) -> Flow<()> {
     }
     if has_content(shell, &files.raw_out) {
         log_block(shell, &format!("生出力({until})"), &files.raw_out, guarded)?;
-        cat(
-            shell,
-            &Cat {
-                path: &files.raw_out,
-                to: 1,
-                quiet: true,
-                line: site.line,
-                notice,
-                point: Some(Point::OutCat),
-            },
-        )?;
+        if let Some([failed, signal]) = sites::HALTED_CATS {
+            let (site, notice) = match halted {
+                Halted::Failed => failed,
+                Halted::Signal => signal,
+            };
+            cat(
+                shell,
+                &Cat {
+                    path: &files.raw_out,
+                    to: 1,
+                    quiet: true,
+                    line: site.line,
+                    notice,
+                    point: Some(Point::OutCat),
+                },
+            )?;
+        }
     }
     Ok(())
 }

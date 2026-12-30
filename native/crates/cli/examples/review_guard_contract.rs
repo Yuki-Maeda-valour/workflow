@@ -3,13 +3,14 @@
 //!
 //! - 引数は、旧版を `python3 -B review-guard.py <引数…>` で起動したときの `<引数…>` と同じ。
 //! - `argv[0]` が `diff-snapshot.sh` に完全に一致するときだけ、`main` の最初で S3D の入口へ入る(事前検査の子)。
+//! - 先頭の引数が `--review-guard-check-process` に完全に一致するときだけ、`main` の最初で監督の子の入口へ入る。
 //! - 検査だけの環境変数(どれも、製品の入口には無い。旧版の側は `native/ci/review_guard_fixtures/wrap.py` が読む):
 //!   - `R4V_CONTRACT_AT`・`R4V_CONTRACT_LOG`: 決まった地点で変化を起こす差し込みと、その記録(下の [`Actions`])。
 //!   - `R4V_CONTRACT_MAX_FILE_BYTES`・`_MAX_READ_SECONDS`・`_PRECHECK_TIMEOUT`・`_CHILD_TIMEOUT`: 上限の値。
 //!   - `R4V_CONTRACT_PRECHECK_STUB`: 事前検査の子が、S3D の代わりに実行するファイルの絶対パス。
 //!   - `R4V_CONTRACT_NO_PASSWD=1`: 利用者の登録情報が無いことにする。
+//!   - `R4V_CONTRACT_TEMP_NAMES`: 一時フォルダの名前の 8 文字の並び(JSON の配列)。使い切ったら終了 97。
 //!   - `R4V_CONTRACT_ARGS=1`: 解析の結果を JSON の 1 行で出して終わる。
-//!   - `R4V_CONTRACT_CHECK=1`: `verify` の代わりに、`check_current` の結果を旧 `verify` と同じ形で出す(R4V-2 が消す)。
 //!   - 値の形が違えば、本体を動かさずに終了 97 で止まる。
 
 #[allow(dead_code)]
@@ -17,6 +18,9 @@
 mod diff_snapshot;
 #[path = "../src/commands/environment_guard/mod.rs"]
 mod environment_guard;
+#[allow(dead_code)]
+#[path = "../src/commands/host_check/mod.rs"]
+mod host_check;
 #[path = "../src/commands/review_guard/mod.rs"]
 mod review_guard;
 #[path = "../src/commands/subcommand_args.rs"]
@@ -27,19 +31,22 @@ mod task_digest_definition;
 
 // 製品の `commands` の形を、この入口の中に作る(登録表には載せない)。
 mod commands {
+    pub(crate) use super::check_process;
     pub(crate) use super::environment_guard;
+    pub(crate) use super::host_check;
     pub(crate) use super::subcommand_args;
     pub(crate) use super::task_digest_definition as task_digest;
 }
 
 use environment_guard::error::PyException;
 use environment_guard::pyjson::{DumpOptions, Hooks as JsonHooks, PyCtx, dumps, loads_bytes};
-use environment_guard::pyops::{as_text, lit, text, text_of};
+use environment_guard::pyops::{as_text, text, text_of};
 use environment_guard::pystr::{encode_fs, to_string};
 use environment_guard::pyvalue::{PyDict, PyValue};
 use review_guard::args::Args;
 use review_guard::inject::{Inject, Phase, sites};
 use review_guard::{Cps, Guard, Hooks, Limit, Limits};
+use std::collections::VecDeque;
 use std::ffi::OsString;
 use std::io::Write;
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
@@ -96,6 +103,7 @@ struct Actions {
     log: Option<PathBuf>,
     clock: f64,
     no_passwd: bool,
+    temp_names: Option<VecDeque<String>>,
 }
 
 fn field<'a>(data: &'a PyDict, key: &str) -> &'a PyValue {
@@ -150,6 +158,21 @@ fn point(value: &PyValue) -> Point {
     }
 }
 
+/// `R4V_CONTRACT_TEMP_NAMES`。
+fn temp_names(raw: &[u8]) -> VecDeque<String> {
+    let Ok(PyValue::List(items)) = loads_bytes(raw, JsonHooks::None, PyCtx::new(1)) else {
+        fail("R4V_CONTRACT_TEMP_NAMES が JSON の配列でない");
+    };
+    let names = items.iter().map(|item| as_text(item).map(to_string));
+    names
+        .map(|name| match name {
+            // パスの区切りを通さない。
+            Some(name) if name.len() == 8 && !name.contains('/') => name,
+            _ => fail("R4V_CONTRACT_TEMP_NAMES の名前が 8 文字でない"),
+        })
+        .collect()
+}
+
 impl Actions {
     fn from_environment() -> Self {
         let points = variable("AT").filter(|value| !value.is_empty());
@@ -164,6 +187,7 @@ impl Actions {
             log: variable("LOG").map(PathBuf::from),
             clock: 0.0,
             no_passwd: enabled("NO_PASSWD"),
+            temp_names: variable("TEMP_NAMES").map(|value| temp_names(value.as_bytes())),
         }
     }
 
@@ -255,6 +279,11 @@ impl Inject for Actions {
 
     fn no_passwd(&self) -> bool {
         self.no_passwd
+    }
+
+    fn temp_name(&mut self) -> Option<String> {
+        let name = self.temp_names.as_mut()?.pop_front();
+        Some(name.unwrap_or_else(|| fail("R4V_CONTRACT_TEMP_NAMES の名前を使い切った")))
     }
 }
 
@@ -395,23 +424,6 @@ fn print_arguments(guard: &mut Guard<'_>, args: &Args) -> Result<i64, PyExceptio
     Ok(0)
 }
 
-/// `R4V_CONTRACT_CHECK`: `check_current` の結果を、旧 `verify`(1056 行)と同じ形で出す。R4V-2 が本体と入れ替えて消す。
-fn check_only(guard: &mut Guard<'_>, args: &Args) -> Result<i64, PyException> {
-    let context = review_guard::seal::read_context(guard, args)?;
-    if !review_guard::check::check_current(guard, args, &context)? {
-        guard.print(&lit("RESULT=mismatch"))?;
-        guard.print(&lit("CHANGE=review-or-commit-set"))?;
-        return Ok(1);
-    }
-    guard.print(&lit("RESULT=match"))?;
-    let sum = review_guard::state::get(&context.saved, "review_binding_sha256")?;
-    guard.print(&review_guard::state::add_text(
-        "REVIEW_BINDING_SHA256=",
-        sum,
-    )?)?;
-    Ok(0)
-}
-
 /// 事前検査の子。`R4V_CONTRACT_PRECHECK_STUB` があれば、S3D の代わりにそれを実行する。
 fn precheck_child(arguments: Vec<OsString>) -> std::process::ExitCode {
     use std::os::unix::process::CommandExt;
@@ -429,6 +441,9 @@ fn main() -> std::process::ExitCode {
     if name.is_some_and(|name| name == review_guard::CHILD_NAME) {
         return precheck_child(arguments);
     }
+    if let Some(rest) = review_guard::check_process_arguments(&arguments) {
+        return review_guard::check_process_child(rest, check_process::run).into();
+    }
     let limits = Limits {
         max_file_bytes: number("MAX_FILE_BYTES").unwrap_or(Limits::LEGACY.max_file_bytes),
         max_read_seconds: number("MAX_READ_SECONDS").unwrap_or(Limits::LEGACY.max_read_seconds),
@@ -440,7 +455,6 @@ fn main() -> std::process::ExitCode {
         inject: Box::new(Actions::from_environment()),
         limits,
         parsed: enabled("ARGS").then_some(print_arguments as review_guard::Handler),
-        verify: enabled("CHECK").then_some(check_only as review_guard::Handler),
     };
     review_guard::run_process(&arguments, hooks).into()
 }
@@ -464,6 +478,7 @@ mod tests {
             log: Some(log.clone()),
             clock: 0.0,
             no_passwd: false,
+            temp_names: None,
         };
         assert_eq!(actions.at(sites::GIT, Phase::Before, None), None);
         assert_eq!(actions.at(sites::GIT, Phase::After, None), None);
@@ -482,3 +497,18 @@ mod tests {
 }
 
 // ---------------------------------------------------------------- R4V-3 の取り込み(R4V-3〈#592〉が、この下に足す)
+
+#[allow(dead_code, unused_imports, clippy::duplicate_mod)]
+#[path = "../src/commands/check_process/mod.rs"]
+mod check_process;
+
+// 監督の子の入口(R4Q)が読む、`main` より前の標準の入出力の状態。読むだけで変えない(R4Q の検査の入口と同じ)。
+#[allow(unsafe_code)]
+#[used]
+#[cfg_attr(target_os = "linux", unsafe(link_section = ".init_array"))]
+#[cfg_attr(
+    target_os = "macos",
+    unsafe(link_section = "__DATA,__mod_init_func,mod_init_funcs")
+)]
+static CAPTURE_BEFORE_MAIN: unsafe extern "C" fn() =
+    dev_workflow_platform::check_links::capture_before_main;

@@ -363,6 +363,42 @@ class NameTests(unittest.TestCase):
 
 
 class RequirementTests(unittest.TestCase):
+    def retried(self, plans, short_budget=True):
+        """旧版と Rust の結果の並びを渡して 1 件を流す。戻り値は、違い・流した版の並び・標準エラー。"""
+        case = checker.Case(mock.MagicMock(), 'deadline', 'x').expect('ok', 'time-limit', 'os:ENOENT', 'nul', None,
+                                                                 children=[0, -15])
+        case.short_budget, ran, plans = short_budget, [], {side: list(items) for side, items in plans.items()}
+
+        def side(_case, name):
+            ran.append(name)
+            return plans[name].pop(0)
+        with mock.patch.object(checker, 'run_side', side), contextlib.redirect_stderr(io.StringIO()) as shown:
+            return checker.run_case(case)[1], ran, shown.getvalue()
+
+    def test_a_budget_that_ends_before_the_child_starts_is_run_again_on_both_sides(self):
+        good, late, both = result(), result(dict(raw(), children=[])), ['legacy', 'native']
+        self.assertEqual(self.retried({'legacy': [good], 'native': [good]}), ([], both, ''))
+        for name in both:
+            with self.subTest(name):
+                problems, ran, shown = self.retried({side: [late if side == name else good, good] for side in both})
+                self.assertEqual((problems, ran), ([], both * 2))
+                self.assertIn('流し直し deadline/x', shown)
+                self.assertIn('(1/3 回目)', shown)
+        problems, ran, _shown = self.retried({'legacy': [good] * 3, 'native': [late] * 3})
+        self.assertEqual(ran, both * 3)
+        self.assertTrue(problems)
+
+    def test_any_other_difference_is_not_run_again(self):
+        good, late, both = result(), result(dict(raw(), children=[])), ['legacy', 'native']
+        wrong = result(dict(raw(), children=[], temp_exists=False))
+        for name, plans, short in (('ほかの欄も違う', {'legacy': [good], 'native': [wrong]}, True),
+                                   ('子の終わり方が違う', {'legacy': [good], 'native': [result(dict(raw(), children=[0, 0]))]}, True),
+                                   ('短い予算の条件でない', {'legacy': [good], 'native': [late]}, False)):
+            with self.subTest(name):
+                problems, ran, shown = self.retried(plans, short)
+                self.assertTrue(problems)
+                self.assertEqual((ran, shown), (both, ''))
+
     def test_missing_prerequisites_fail(self):
         good = {'version': (3, 10), 'euid': 1000, 'compiler': '/usr/bin/cc'}
         self.assertEqual(checker.check_prerequisites(**good), '/usr/bin/cc')

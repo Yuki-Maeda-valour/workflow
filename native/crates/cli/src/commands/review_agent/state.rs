@@ -107,10 +107,17 @@ pub fn command_source(shell: &mut Shell, context: &mut Context) -> Flow<()> {
         context.template = args.command;
         context.source = "上書き(--command)";
     }
-    let extra = &mut shell.world.extra;
-    extra.set("READONLY_FLAG", &context.readonly_flag);
-    extra.set("TMPL", &context.template);
-    extra.set("CMD_SOURCE", context.source.as_bytes());
+    // 既定表の 2 つは、コマンド置換で読む(433・434 行)。
+    let world = &mut shell.world;
+    if context.known {
+        world.rebuild_environment(sites::DEFAULT_FLAG_LINE);
+    }
+    world.extra.set("READONLY_FLAG", &context.readonly_flag);
+    if context.known {
+        world.rebuild_environment(sites::DEFAULT_FLAG_LINE + 1);
+    }
+    world.extra.set("TMPL", &context.template);
+    world.extra.set("CMD_SOURCE", context.source.as_bytes());
     shell.checkpoint()
 }
 
@@ -163,7 +170,11 @@ pub fn build_cmd(shell: &mut Shell, template: &[u8], prompt: &[u8]) -> Flow<Vec<
     let model = shell.world.args.model.clone();
     shell.world.extra.set("bc_prompt", prompt);
     shell.world.extra.set("bc_placed", b"0");
-    shell.world.arrays.push("bc_words");
+    // 配列になった後は、子へ渡らないので、代入しても環境は作り直されない。
+    if !shell.world.arrays.contains(&"bc_words") {
+        shell.world.arrays.push("bc_words");
+        shell.world.touch("bc_words");
+    }
     let words = read_tokens(shell, sites::READ_TEMPLATE, template)?;
     let extra = &mut shell.world.extra;
     let mut cmd: Vec<Vec<u8>> = Vec::new();
@@ -279,6 +290,7 @@ pub fn path_tool(
     line: u32,
     arg: &[u8],
 ) -> Flow<(i32, Vec<u8>, bool)> {
+    shell.world.rebuild_environment(line);
     let mut locale = shell.tool_locale(line, tool.name());
     // 文字コードが UTF-8 でも ASCII でもなければ、Rust の中で作らずに起動する(決定の表の (2))。
     let emulated = if matches!(locale.codeset, super::locale::Codeset::Other(_)) {
@@ -346,6 +358,8 @@ fn run_tool(shell: &mut Shell, tool: Tool, site: Site) -> Flow<Vec<u8>> {
 /// `$(pwd -P)` の値。失敗なら bash の文を出して `None`。
 // `implement_agent/state.rs` の `pwd_comsub` の写し(1 か所へまとめるのは #582)。
 pub fn pwd_comsub(shell: &mut Shell) -> Option<Vec<u8>> {
+    let line = shell.world.extra.place_line();
+    shell.world.rebuild_environment(line);
     match shell.world.place.pwd_physical() {
         Ok(path) => Some(paths::strip_newlines(path)),
         Err(errno) => {
@@ -358,6 +372,7 @@ pub fn pwd_comsub(shell: &mut Shell) -> Option<Vec<u8>> {
 /// 685 行の `real_dir`(`cd` の文は捨てる。`pwd -P` の文は出る)。
 // `implement_agent/state.rs` の `real_dir` の写し(1 か所へまとめるのは #582)。
 pub fn real_dir(shell: &mut Shell, arg: &[u8]) -> Option<Vec<u8>> {
+    shell.world.rebuild_environment(sites::REAL_DIR_LINE);
     let place = &shell.world.place;
     let moved = paths::cd(&place.here, &place.logical, arg);
     let value = paths::captured(&moved);
@@ -386,6 +401,7 @@ pub fn timeout_name(shell: &Shell) -> &'static [u8] {
 /// 文は `/dev/null` へ行くので、成否だけを返す。
 // `implement_agent/state.rs` の `mkdir_parents` の写し(1 か所へまとめるのは #582)。
 pub fn mkdir_parents(shell: &mut Shell, path: &[u8]) -> bool {
+    shell.world.rebuild_environment(sites::OUTSIDE_MKDIR.line);
     if path.is_empty() {
         return false;
     }
@@ -451,6 +467,7 @@ pub fn mkdir_parents(shell: &mut Shell, path: &[u8]) -> bool {
 // `implement_agent/state.rs` の `log_file` の写しに、`ln_out` が配列になる時点を足した(1 か所へまとめるのは #582)。
 pub fn log_file(shell: &mut Shell, context: &mut Context) -> Flow<()> {
     // 370 行: PHYS_PWD="$(pwd -P)"。
+    shell.world.rebuild_environment(sites::PWD_P.line);
     let Some(phys) = pwd_comsub(shell) else {
         shell.checkpoint()?;
         return Err(shell.fail(1, sites::PWD_P.line));
@@ -476,6 +493,7 @@ pub fn log_file(shell: &mut Shell, context: &mut Context) -> Flow<()> {
     let (log_dir, segment) = lex_norm(shell.world.bash_codeset.as_ref().ok(), &absolute);
     // ここから後の子には、`ln_out` は渡らない。
     shell.world.arrays.push("ln_out");
+    shell.world.touch("ln_out");
     shell.world.extra.set("LEX", &log_dir);
     shell.world.extra.set("ln_rem", b"");
     if let Some(segment) = segment {

@@ -35,7 +35,7 @@
 //! | `build_cmd`・`quote_cmd`・`tokens_in_argv`・`effective_bin` 569〜685 | `state::build_cmd`・`judge::quote_cmd`・`state::tokens_in_argv`・`judge::effective_bin` |
 //! | `apply_probe_mode` 607〜635 | `execute::probe_argv` |
 //! | `real_dir`・`under_dir`・候補 699〜725 | `state::real_dir`・`state::under_dir`・`state::candidates` |
-//! | `mktemp -d` 726 | `state::make_state_dir` |
+//! | `mktemp -d` 726 | `state::make_state_dir`・`common_run::make_unique` |
 //! | `open_log` 735〜746 | `log_place::open_log` |
 //! | `pin_dir` 763〜795 | `log_place::pin_dir`(居るフォルダは platform の `Cwd`) |
 //! | 既定名のログ 796〜818 | `log_place::default_name` |
@@ -45,10 +45,10 @@
 //! | `NOTE: ログ: …`・記録の頭 873〜894 | `record::head` |
 //! | プロンプトの長さ 899〜902 | `record::check_length` |
 //! | 判定 1〜3′ 905〜935 | `judge::run` |
-//! | ヘルプ照合 937〜964 | `execute::help_check`(当たりの隣が ASCII でないときなどだけ `grep` を起動) |
+//! | ヘルプ照合 937〜964 | `execute::help_check`・`common_run::grep`(当たりの隣が ASCII でないときなどだけ `grep` を起動) |
 //! | dry-run 965〜974 | `judge::dry_run` |
-//! | 疎通プローブ 975〜1019 | `execute::probe`・`execute::probe_fail` |
-//! | 本実行と結果 1021〜1054 | `execute::prompt_text`・`execute::real_run` |
+//! | 疎通プローブ 975〜1019 | `execute::probe`・`execute::probe_fail`(`cd` と戻りは `common_run::enter`・`common_run::leave`) |
+//! | 本実行と結果 1021〜1054 | `execute::prompt_text`・`execute::real_run`(`cd` と戻りは `common_run::enter`・`common_run::leave`) |
 //!
 //! 道具(`dirname`・`basename`)の再現(`tools`)は、基準の容器で本物の道具を測った固定期待
 //! (`native/ci/implement_agent_fixtures/tool_outputs.json`)と単体テストで照らす。
@@ -57,6 +57,7 @@ pub mod args;
 #[allow(dead_code)]
 pub mod bash_text;
 pub mod childenv;
+pub mod common_run;
 pub mod execute;
 pub mod judge;
 pub mod launch;

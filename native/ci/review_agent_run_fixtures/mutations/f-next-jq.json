@@ -1,0 +1,11 @@
+{
+ "name": "f-next-jq",
+ "group": "正規化の途中",
+ "case": "jq-指摘-1回目",
+ "required": "中止の後に次の `jq` を起動する",
+ "about": "中止の信号の後に、次の jq を起動する",
+ "file": "native/crates/cli/src/commands/review_agent/normalize/jq.rs",
+ "function": "run",
+ "old": "    shell.after_foreground(status.signal() == Some(os::SIGINT))?;\n    let ok",
+ "new": "    let _ = shell.after_foreground(status.signal() == Some(os::SIGINT));\n    let ok"
+}

@@ -42,6 +42,8 @@ impl Scratch {
             .arg(self.0.join("repo"))
             .args(["-c", "user.name=u", "-c", "user.email=u@example.invalid"])
             .args(["-c", "commit.gpgSign=false"])
+            .args(["-c", "maintenance.auto=false", "-c", "gc.auto=0"])
+            .args(["-c", "maintenance.autoDetach=false"])
             .args(args)
             .env("GIT_CONFIG_GLOBAL", "/dev/null")
             .env("GIT_CONFIG_NOSYSTEM", "1")

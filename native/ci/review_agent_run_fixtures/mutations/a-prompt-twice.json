@@ -1,0 +1,11 @@
+{
+ "name": "a-prompt-twice",
+ "group": "引数",
+ "case": "ふつう",
+ "required": "本文を 2 回入れる",
+ "about": "本文を、起動の並びの最後にもう 1 度足す",
+ "file": "native/crates/cli/src/commands/review_agent/execute.rs",
+ "function": "turn",
+ "old": "    shell.world.extra.set(\"rc\", b\"0\");\n    let origin",
+ "new": "    let mut argv = argv;\n    argv.push(turn.prompt.to_vec());\n    shell.world.extra.set(\"rc\", b\"0\");\n    let origin"
+}

@@ -236,18 +236,36 @@ impl Take<'_> {
         Ok(written == Some(true))
     }
 
+    /// 旧版の関数の `local p` も写す。
+    pub fn enqueue_candidate(&mut self, path: &[u8]) -> bool {
+        self.vars.touch(&["p"]);
+        self.config.enqueue_candidate(path)
+    }
+
+    /// 旧版の関数の `local p` も写す。
+    pub fn enqueue_admin_candidate(&mut self, path: &[u8]) -> bool {
+        self.vars.touch(&["p"]);
+        self.config.enqueue_admin_candidate(path)
+    }
+
+    /// 旧版の関数の `local p` も写す。
+    pub fn enqueue_admin_entry(&mut self, path: &[u8]) -> bool {
+        self.vars.touch(&["p"]);
+        self.config.enqueue_admin_entry(path)
+    }
+
     /// `enqueue_config_path` :1642-1648。
     pub fn enqueue_config_path(&mut self, value: &[u8]) -> bool {
         if value.first() == Some(&b'/') {
-            return self.config.enqueue_candidate(value);
+            return self.enqueue_candidate(value);
         }
         let first = [self.g.cwd_phys.as_slice(), b"/", value].concat();
-        if !self.config.enqueue_candidate(&first) {
+        if !self.enqueue_candidate(&first) {
             return false;
         }
         if self.g.cwd_phys != self.g.top {
             let second = [self.g.top.as_slice(), b"/", value].concat();
-            return self.config.enqueue_candidate(&second);
+            return self.enqueue_candidate(&second);
         }
         true
     }

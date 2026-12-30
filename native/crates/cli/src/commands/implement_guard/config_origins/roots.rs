@@ -126,6 +126,7 @@ impl Take<'_> {
             self.set("value", v);
             self.set("state", "set");
         }
+        self.parent_fork(sites::CONFIG_ENV_ROW.line);
         let (state, digest) = env_digest(name.as_bytes(), value.as_deref());
         self.shell.tool_point("sha256-env")?;
         let result = self.printf(
@@ -225,7 +226,7 @@ impl Take<'_> {
         }
         let p = self.absolute_from_top(&self.g.cap.clone());
         self.set("p", &p);
-        if !self.config.enqueue_candidate(&p) {
+        if !self.enqueue_candidate(&p) {
             return Ok(false);
         }
         self.set("rc", "0");
@@ -242,7 +243,7 @@ impl Take<'_> {
         }
         let p = self.absolute_from_top(&self.g.cap.clone());
         self.set("p", &p);
-        if !self.config.enqueue_candidate(&p) {
+        if !self.enqueue_candidate(&p) {
             return Ok(false);
         }
         self.set("rc", "0");
@@ -259,16 +260,10 @@ impl Take<'_> {
         }
         let common = self.absolute_from_top(&self.g.cap.clone());
         self.set("common", &common);
-        if !self
-            .config
-            .enqueue_candidate(&[common.as_slice(), b"/config"].concat())
-        {
+        if !self.enqueue_candidate(&[common.as_slice(), b"/config"].concat()) {
             return Ok(false);
         }
-        if !self
-            .config
-            .enqueue_candidate(&[common.as_slice(), b"/config.worktree"].concat())
-        {
+        if !self.enqueue_candidate(&[common.as_slice(), b"/config.worktree"].concat()) {
             return Ok(false);
         }
         self.set("rc", "0");
@@ -285,22 +280,17 @@ impl Take<'_> {
         }
         let gitdir = self.absolute_from_top(&self.g.cap.clone());
         self.set("gitdir", &gitdir);
-        if !self
-            .config
-            .enqueue_candidate(&[gitdir.as_slice(), b"/config"].concat())
-        {
+        if !self.enqueue_candidate(&[gitdir.as_slice(), b"/config"].concat()) {
             return Ok(false);
         }
-        if !self
-            .config
-            .enqueue_candidate(&[gitdir.as_slice(), b"/config.worktree"].concat())
-        {
+        if !self.enqueue_candidate(&[gitdir.as_slice(), b"/config.worktree"].concat()) {
             return Ok(false);
         }
         self.config.gitdir.clone_from(&gitdir);
         self.config.common.clone_from(&common);
         self.set("CONFIG_GITDIR", &gitdir);
         self.set("CONFIG_COMMON", &common);
+        self.parent_fork(sites::ROOTS_PLAN_ADMIN.line);
         let gitdir_field = path_field(&gitdir);
         let common_field = path_field(&common);
         self.printf(
@@ -314,12 +304,10 @@ impl Take<'_> {
             ],
         )?;
         let top_git = [self.g.top.as_slice(), b"/.git"].concat();
-        if !self.config.enqueue_admin_entry(&top_git)
-            || !self.config.enqueue_admin_entry(&gitdir)
-            || !self
-                .config
-                .enqueue_admin_candidate(&[gitdir.as_slice(), b"/commondir"].concat())
-            || !self.config.enqueue_admin_entry(&common)
+        if !self.enqueue_admin_entry(&top_git)
+            || !self.enqueue_admin_entry(&gitdir)
+            || !self.enqueue_admin_candidate(&[gitdir.as_slice(), b"/commondir"].concat())
+            || !self.enqueue_admin_entry(&common)
         {
             return Ok(false);
         }
@@ -394,7 +382,7 @@ impl Take<'_> {
                     args.push(a.to_vec());
                 }
                 let (rc, bool_value) = self.substitution(
-                    sites::ROOTS_NOSYSTEM_BOOL.line,
+                    sites::ROOTS_NOSYSTEM_BOOL_END,
                     form,
                     args,
                     Out::DevNull,

@@ -11,6 +11,13 @@ import unittest
 from unittest import mock
 from pathlib import Path
 
+try:
+    import support_git
+except ModuleNotFoundError as error:
+    if error.name != "support_git":
+        raise
+    from scripts import support_git
+
 
 SCRIPT = Path(__file__).parents[1] / "plugins/dev-workflow/skills/ship-task/scripts/loop-permission.py"
 SPEC = importlib.util.spec_from_file_location("loop_permission", SCRIPT)
@@ -290,7 +297,7 @@ class LoopPermissionSymlinkTest(unittest.TestCase):
     def test_h27_stdin_hook_and_real_git_checkout(self):
         git_env = dict(os.environ, GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull)
         def git(*args):
-            return subprocess.run(["git", *args], cwd=self.wt, env=git_env, check=True,
+            return subprocess.run(["git", *support_git.QUIET, *args], cwd=self.wt, env=git_env, check=True,
                                   capture_output=True, text=True)
         git("init")
         paths = (".claude/settings.json", ".claude/reviews/settings.json", "ordinary/settings.json")
@@ -583,7 +590,7 @@ class LoopPermissionSymlinkTest(unittest.TestCase):
         subprocess.run(["git", "config", "user.name", "Loop Test"], cwd=self.wt, env=git_env, check=True)
         subprocess.run(["git", "config", "commit.gpgsign", "false"], cwd=self.wt, env=git_env, check=True)
         subprocess.run(["git", "add", "safe.txt"], cwd=self.wt, env=git_env, check=True)
-        subprocess.run(["git", "commit", "-qm", "probe"], cwd=self.wt, env=git_env, check=True)
+        subprocess.run(["git", *support_git.QUIET, "commit", "-qm", "probe"], cwd=self.wt, env=git_env, check=True)
         original = "git format-patch -1 -o.git HEAD > .claude/reviews/z"
         subprocess.run(["bash", "-c", original], cwd=self.wt, env=git_env, check=True)
         self.assertTrue(any((self.wt / ".git").glob("*.patch")))
@@ -965,7 +972,7 @@ class LoopPermissionSymlinkTest(unittest.TestCase):
         (self.wt / "subtree/.claude/settings.json").write_text("protected")
         (self.wt / "deleted.txt").write_text("normal")
         subprocess.run(["git", "add", "subtree/.claude/settings.json", "deleted.txt"], cwd=self.wt, check=True)
-        subprocess.run(["git", "-c", "user.name=test", "-c", "user.email=test@example.invalid",
+        subprocess.run(["git", *support_git.QUIET, "-c", "user.name=test", "-c", "user.email=test@example.invalid",
                         "commit", "-qm", "fixture"], cwd=self.wt, check=True)
         subprocess.run(["rm", "-rf", "subtree"], cwd=self.wt, check=True)
         (self.wt / "deleted.txt").unlink()

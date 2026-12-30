@@ -1,0 +1,11 @@
+{
+ "name": "g-follow",
+ "group": "正規化で作るファイル",
+ "case": "symlinkに",
+ "required": "リンクをたどって開く",
+ "about": "symlink をたどって開く",
+ "file": "native/crates/platform/src/review_agent.rs",
+ "function": "open",
+ "old": "OFlags::CLOEXEC | OFlags::NOFOLLOW | ",
+ "new": "OFlags::CLOEXEC | "
+}

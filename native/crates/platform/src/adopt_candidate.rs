@@ -1423,9 +1423,9 @@ mod tests {
         // 直接の子が動いている間に SIGINT を受ける。
         let script = match mode.as_str() {
             "run" | "forward" => format!("echo $$ > {notify}.pid; exec sleep 60"),
-            // INT を受けたら、短い片付けをして終わる(端末の Ctrl-C は子にも届く)。
+            // INT を受けたら、0.05 秒の片付けをして終わる(端末の Ctrl-C は子にも届く)。
             "trap-fast" => format!(
-                "trap 'kill $!; echo cleaned > {notify}.cleaned; exit 0' INT; sleep 60 & echo $$ > {notify}.pid; wait"
+                "trap 'sleep 0.05; kill $!; echo cleaned > {notify}.cleaned; exit 0' INT; sleep 60 & echo $$ > {notify}.pid; wait"
             ),
             // 片付けが 0.25 秒を超える。
             "trap-slow" => format!(
@@ -1455,6 +1455,8 @@ mod tests {
         stderr: String,
         child_pid: i32,
         scratch: Scratch,
+        /// SIGINT を送ってから、検査の子が終わるまで。
+        after_signal: Duration,
     }
 
     /// 検査の子を `mode` で起動し、直接の子の pid が書かれるのを待ってから、SIGINT を送る
@@ -1496,6 +1498,7 @@ mod tests {
             .trim()
             .parse()
             .unwrap();
+        let signaled = Instant::now();
         // SAFETY: 起動したばかりの検査の子(と、その子)へ SIGINT を送る。
         unsafe {
             libc::kill(parent.id() as i32, libc::SIGINT);
@@ -1506,6 +1509,7 @@ mod tests {
         let mut stderr = String::new();
         std::io::Read::read_to_string(parent.stderr.as_mut().unwrap(), &mut stderr).unwrap();
         let status = parent.wait().unwrap();
+        let after_signal = signaled.elapsed();
         // SAFETY: 自分が作ったプロセスグループの残り(孫)を止める。もう無ければ ESRCH で失敗するだけ。
         unsafe {
             libc::killpg(parent.id() as i32, libc::SIGKILL);
@@ -1515,6 +1519,7 @@ mod tests {
             stderr,
             child_pid,
             scratch,
+            after_signal,
         }
     }
 
@@ -1573,14 +1578,29 @@ mod tests {
     /// 旧 `Popen.communicate` は、SIGINT の後に子の終了を最大 0.25 秒待つ。その間に自分で片付けて終われば、kill されない。
     #[test]
     fn interrupt_waits_briefly_for_a_child_that_cleans_up_on_its_own() {
+        use std::io::Write as _;
         use std::os::unix::process::ExitStatusExt;
-        let run = interrupt_run("trap-fast", true);
-        assert_eq!(run.status.signal(), Some(libc::SIGINT), "{}", run.stderr);
-        assert!(
-            run.scratch.0.join("notify.cleaned").exists(),
-            "子の片付けが終わる前に kill された"
-        );
-        assert_child_gone(run.child_pid);
+        // 片付けの印が無くても、親が 0.25 秒を待った後に終わったのなら、子の側が機械の一時的な遅れで間に合わなかった回なので、
+        // 3 回まで流し直す(#618)。待たずに終わった回は、その場で落ちる。
+        for number in 1..=3 {
+            let run = interrupt_run("trap-fast", true);
+            assert_eq!(run.status.signal(), Some(libc::SIGINT), "{}", run.stderr);
+            assert_child_gone(run.child_pid);
+            if run.scratch.0.join("notify.cleaned").exists() {
+                return;
+            }
+            assert!(
+                run.after_signal >= Duration::from_millis(240),
+                "子の片付けを待たずに終わった({:?})",
+                run.after_signal
+            );
+            let line = format!(
+                "流し直し: interrupt_waits_briefly({number}/3 回目): {:?} 待っても、子の片付けが終わらなかった\n",
+                run.after_signal
+            );
+            let _ = std::io::stderr().write_all(line.as_bytes());
+        }
+        panic!("3 回とも、子の片付けが終わる前に kill された");
     }
 
     /// 片付けが 0.25 秒を超える子は kill される(片付けは終わらない)。

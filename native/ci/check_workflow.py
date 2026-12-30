@@ -2,6 +2,7 @@
 """全ワークフローを JSON 形式の YAML に限定して安全条件を検査する。"""
 
 import argparse
+import ast
 import collections
 import json
 from pathlib import Path
@@ -111,7 +112,7 @@ def native_build_command(command):
     match = match or re.match(r"python3 -B native/ci/build\.py" r" (r4n-universal|r4n)(?: |$)", command)
     # R4L(#547)の比較も、別のジョブ(r4l・r4l-universal)で流す。
     match = match or re.match(r"python3 -B native/ci/build\.py" r" (r4l-universal|r4l)(?: |$)", command)
-    # R4X-4(#567)の比較も、別のジョブ(review-agent・review-agent-universal)で流す。
+    # R4X-4(#567)と R4X-5(#568)の比較も、別のジョブ(review-agent・review-agent-universal)で流す。
     match = match or re.match(r"python3 -B native/ci/build\.py" r" (review-agent-universal|review-agent)(?: |$)", command)
     # R4V(#590)の比較も、別のジョブ(r4v・r4v-universal)で流す。
     match = match or re.match(r"python3 -B native/ci/build\.py" r" (r4v-universal|r4v)(?: |$)", command)
@@ -248,6 +249,93 @@ R4V_JOBS = (
 # (2026-12-28 の run 52163656135)で、取得から単体検査まで約 3.6 分(道具の組み立ては mac-tools のジョブなので除く)。
 R4V_PREPARATION_MINUTES = 15
 R4V_TIMEOUTS = {"r4v": 60, "r4v-universal": 60}
+# Mac の比較の分け方。ジョブ → 流す実行ファイルの種類と、機種 → CPU。1 種類を何本に分けるかは、比較器の表 PART_SPLITS だけに書く。
+R4V_KINDS = {"r4v": "thin", "r4v-universal": "universal"}
+R4V_CPUS = {"macos-x86_64": "x86_64", "macos-arm64": "arm64"}
+R4V_COMPARATOR = ROOT / "native/ci/check_review_guard.py"
+
+
+def r4v_splits():
+    """比較器の表 PART_SPLITS。比較器の import は比較用の Python と依存を求めるので、表の 1 文だけを読む。"""
+    tree = ast.parse(R4V_COMPARATOR.read_text(encoding="utf-8"))
+    values = [node.value for node in tree.body if isinstance(node, ast.Assign)
+              and any(isinstance(target, ast.Name) and target.id == "PART_SPLITS" for target in node.targets)]
+    if len(values) != 1:
+        raise ValueError("check_review_guard.py の PART_SPLITS がちょうど 1 つ必要です")
+    table = ast.literal_eval(values[0])
+    if (not isinstance(table, dict) or set(table) != set(R4V_CPUS.values())
+            or any(not isinstance(row, dict) or set(row) != set(R4V_KINDS.values())
+                   or any(type(number) is not int or number < 1 for number in row.values()) for row in table.values())):
+        raise ValueError(f"check_review_guard.py の PART_SPLITS の形が正しくありません: {table}")
+    return table
+
+
+def r4v_parts(job, platform):
+    """このジョブのこの機種が流す本の名前の一覧。Linux は、本に分けずに全件を流すので [None]。"""
+    if platform not in R4V_CPUS:
+        return [None]
+    kind = R4V_KINDS[job]
+    total = r4v_splits()[R4V_CPUS[platform]][kind]
+    return [kind] if total == 1 else [f"{kind}-{number}" for number in range(1, total + 1)]
+
+
+def comparison_command(operation):
+    """比較のジョブの工程のコマンド。R4V だけは、行の本の名前も渡す(Linux の行には無いので、空の文字になる)。"""
+    command = f"python3 -B native/ci/build.py {operation} --platform '${{{{ matrix.platform }}}}'"
+    return command + " --part '${{ matrix.part }}'" if operation in R4V_TIMEOUTS else command
+
+
+def without_r4v_parts(document):
+    """R4V の 2 つのジョブから、本の名前(行の part と、比較のコマンドの --part)だけを外した控え。
+
+    ほかの決まり(機械の組・式・コマンドの形)を、R4V の全部の行にもそのまま当てるため。外すのは決めた形だけで、ほかの形とほかの
+    ジョブの part は残り、今までどおり不合格になる。本の名前が正しいかは check_r4v_parts が見る。"""
+    jobs = document.get("jobs")
+    if not isinstance(jobs, dict):
+        return document
+    jobs = dict(jobs)
+    for name in R4V_TIMEOUTS:
+        job = jobs.get(name)
+        if not isinstance(job, dict):
+            continue
+        job = jobs[name] = json.loads(json.dumps(job))
+        strategy = job.get("strategy")
+        matrix = strategy.get("matrix") if isinstance(strategy, dict) else None
+        rows = matrix.get("include") if isinstance(matrix, dict) else None
+        for row in rows if isinstance(rows, list) else []:
+            if isinstance(row, dict) and re.fullmatch(r"[a-z]+(-[0-9]+)?", str(row.get("part"))) and isinstance(row["part"], str):
+                del row["part"]
+        steps = job.get("steps")
+        for step in steps if isinstance(steps, list) else []:
+            if isinstance(step, dict) and step.get("run") == comparison_command(name):
+                step["run"] = step["run"].removesuffix(" --part '${{ matrix.part }}'")
+    return {**document, "jobs": jobs}
+
+
+def check_r4v_parts(jobs):
+    """native.yml の行の(ジョブ・機種・本の名前)が、比較器の PART_SPLITS から作った一覧と、過不足も重複も無く同じか。"""
+    try:
+        wanted = collections.Counter((name, platform, part) for name, _, platforms, _ in R4V_JOBS
+                                     for platform in platforms for part in r4v_parts(name, platform))
+    except (OSError, SyntaxError, ValueError) as error:
+        return [f"r4v: 比較の分け方の表を読めません: {error}"]
+    actual = collections.Counter()
+    for name in R4V_TIMEOUTS:
+        job = jobs.get(name)
+        strategy = job.get("strategy") if isinstance(job, dict) else None
+        matrix = strategy.get("matrix") if isinstance(strategy, dict) else None
+        rows = matrix.get("include") if isinstance(matrix, dict) else None
+        for row in rows if isinstance(rows, list) else []:
+            row = row if isinstance(row, dict) else {}
+            # 値の無い part(null や空の文字)を、「本の名前なし」と同じに見ない。
+            part = row.get("part")
+            actual[name, str(row.get("platform")), part if isinstance(part, str) or "part" not in row else repr(part)] += 1
+    problems = []
+    for label, difference in (("足りない", wanted - actual), ("余分か重複の", actual - wanted)):
+        for (name, platform, part), number in sorted(difference.items(), key=repr):
+            problems.append(f"{name}: matrix に{label}行があります: {platform} の {'全件(本の名前なし)' if part is None else part}({number} 行)")
+    return problems
+
 # 上限(分)は S3D の形で決める: 内側の上限(build.py の S2E_TIMEOUT = 3000 秒 = 50 分)× 比較の回数 + 準備(約 5 分)< ジョブの上限。
 # s2e は 2 回(2 回目は比較器自身の検査を省く)で 50 × 2 + 5 = 105 < 120 分、s2e-universal は 1 回で 50 + 5 = 55 < 60 分。
 # 内側の上限が先に効く。ジョブの上限は既存の build(120 分)・verify-universal(60 分)と同じ枠にした。
@@ -270,9 +358,9 @@ IMPLEMENT_GUARD_COMPARE_TIMEOUTS = {"implement-guard-compare": 60, "implement-gu
 # R4D-3(#485)の比較のジョブの上限(分)。R4D-1 の r4d1 と同じ 30 分(build.py の R4D3_TIMEOUT 1800 秒より先にジョブの上限に当たる)。
 R4D3_TIMEOUTS = {"r4d3": 30}
 # R4H のジョブの上限(分): 内側の上限の和(build.py の R4H2_TIMEOUT 4 分〈#548〉・R4H3_TIMEOUT 10 分〈#549〉・R4H_TIMEOUT 25 分〈#550〉。
-# どれも比較器自身の検査を含む 1 回の比較)+ 準備(約 5 分)= 44 < 45 分。比較は #516 の形で 1 回目のビルドだけ(2 本が同じことは
+# どれも比較器自身の検査を含む 1 回の比較)+ 準備(約 5 分)= 44 分に、余り 6 分を足す(#618)。比較は #516 の形で 1 回目のビルドだけ(2 本が同じことは
 # cmp で確かめる)。R4H-1 の 25 分の根拠は、CI の 6 機種のジョブ全体の実測が最長 5 分 50 秒だったこと。
-R4H_TIMEOUTS = {"r4h": 45, "r4h-universal": 45}
+R4H_TIMEOUTS = {"r4h": 50, "r4h-universal": 50}
 # R4K(#588)の比較のジョブの上限(分)。比較の上限 10 分 × 1 回 + 準備 3 分 + 余り 2 分(式と根拠は build.py の R4K_TIMEOUT の横)。
 R4K_TIMEOUTS = {"r4k": 15, "r4k-universal": 15}
 # D2(#542)の製品の実行ファイルでの比較のジョブ。d2 は Linux の 2 機種(新しい読み込み器は memfd を使う)、d2-universal は Mac の 2 機種。
@@ -308,9 +396,13 @@ R4N_TIMEOUTS = {"r4n": 110, "r4n-universal": 110}
 # 準備の分は推測で、CI の実測で見直す(docs/testing.md の R4L の節)。
 R4L_PREPARATION_MINUTES = {"r4l": 10, "r4l-universal": 5}
 R4L_TIMEOUTS = {"r4l": 60, "r4l-universal": 55}
-# R4X-4(#567)の比較のジョブの上限(分)。準備 2 分 + 比較 + 自己検査などの余り 6 分(build.py の review_agent_timeout)。比較 2 つの
-# 合計の実測は、Mac x86_64 の CI で 195 秒、基準の容器で 172 秒で、内側の上限(22 分・12 分)はその 3 倍より長い。
-R4X4_TIMEOUTS = {"review-agent": 30, "review-agent-universal": 20}
+# R4X-4(#567)と R4X-5(#568)の比較のジョブの上限(分)。準備 2 分 + 比較 + 自己検査などの余り 10 分(build.py の review_agent_timeout)。
+# 比較の内側の上限が、実測(字の扱いの突き合わせ・R4X-4・R4X-5 の比較の合計。秒)の 2 倍を下回らないように決め、5 分単位に切り上げた値。
+# - Linux の CI(run 52324089580): x86_64 は 79・428・1580 で 2087、arm64 は 81・218・1432 で 1731(字の扱いは約の値)。
+#   自己検査は arm64 で 72 + 336 + 2 = 410(x86_64 は未測定)。内側の上限は 73 分で、2087 秒の 2.1 倍。gawk の旧版の検査(2 件。基準の容器に gawk を足した所で約 10 秒)も、この中で流す。
+# - CI の Mac(1 本ずつ): x86_64 は 23・149・322 で 494(自己検査 157)、arm64 は 6・102・446 で 554(自己検査 39)。
+#   内側の上限は 23 分で、554 秒の 2.5 倍。
+R4X4_TIMEOUTS = {"review-agent": 85, "review-agent-universal": 35}
 
 # Intel Mac の比較の道具(#569)。ジョブ mac-tools が 1 回だけ用意し、同じ run の成果物として渡す。
 # 道具を使ってよいジョブ(build.py の操作と同じ名前)と、mac-tools のほかに待つジョブ。道具を使うジョブを足すときは、ここへ足す。
@@ -377,8 +469,7 @@ def check_mac_tools(jobs):
             if len(compared) != 1 or received != [compared[0] - 1]:
                 problems.append(f"{name}: 比較の直前に、Intel Mac の道具を受け取る手順がちょうど 1 つ必要です")
             # 道具を置いた機械で、配る成果物を作らせない。書き方の違いで抜けないよう、コマンドの全体で比べる。
-            commands = (POLICY_COMMAND, *(f"python3 -B native/ci/build.py {operation} --platform '${{{{ matrix.platform }}}}'"
-                                          for operation in ("prepare", name)))
+            commands = (POLICY_COMMAND, *(comparison_command(operation) for operation in ("prepare", name)))
             for step in steps:
                 if "run" in step and step["run"] not in commands:
                     problems.append(f"{name}: 道具を使うジョブで流せるのは、検査・prepare・自分の比較だけです: {step['run']}")
@@ -470,18 +561,19 @@ MAC_BUNDLES = {
     "mac-intel-6": ("macos-x86_64", ("s2e-universal", "r4g", "implement-agent")),
     "mac-intel-7": ("macos-x86_64", ("r4h", "r4h-universal", "r4a-rest-universal", "r4l-universal", "implement-guard-take")),
     "mac-intel-8": ("macos-x86_64", ("r4a-rest", "r4d1", "r4u", "r4e-universal", "r4d2b", "implement-guard-universal",
-                                     "implement-agent-universal", "implement-guard-take-universal", "r4k", "r4k-universal",
-                                     "review-agent", "review-agent-universal")),
+                                     "implement-agent-universal", "implement-guard-take-universal", "r4k", "r4k-universal")),
+    "mac-intel-9": ("macos-x86_64", ("review-agent", "review-agent-universal")),
     "mac-intel-tools-1": ("macos-x86_64", ("r4c", "r4d3b", "r4c-universal")),
     "mac-apple-1": ("macos-arm64", ("r4n", "r4a-rest-universal", "r4u", "implement-agent", "implement-guard-universal",
                                     "implement-guard-compare")),
     "mac-apple-2": ("macos-arm64", ("r4n-universal", "r4a-rest", "r4q", "implement-guard", "implement-guard-take")),
     "mac-apple-3": ("macos-arm64", ("s2e", "verify-universal", "s2e-universal", "implement-agent-universal",
-                                    "implement-guard-compare-universal", "review-agent", "review-agent-universal")),
+                                    "implement-guard-compare-universal")),
     "mac-apple-4": ("macos-arm64", ("d2-universal", "r4g", "r4g-universal", "r4h", "r4h-universal", "r4d2b",
                                     "implement-guard-take-universal")),
     "mac-apple-5": ("macos-arm64", ("r4j", "r4l", "r4l-universal", "r4k", "r4k-universal", "r4e", "r4e-universal",
                                     "r4d1", "r4d3", "r4d2")),
+    "mac-apple-6": ("macos-arm64", ("review-agent", "review-agent-universal")),
     "mac-apple-tools-1": ("macos-arm64", ("r4c", "r4d3b", "r4c-universal")),
 }
 BUNDLE_NAME = re.compile(r"mac-(intel|apple)-(tools-)?[0-9]+")
@@ -776,7 +868,7 @@ def check_native_required(document):
             continue
         steps = job.get("steps")
         steps = steps if isinstance(steps, list) else []
-        expected = f"python3 -B native/ci/build.py {subcommand} --platform '${{{{ matrix.platform }}}}'"
+        expected = comparison_command(subcommand)
         found = any(
             isinstance(step, dict) and native_build_command(step.get("run")) == subcommand and step.get("run") == expected
             for step in steps
@@ -787,13 +879,15 @@ def check_native_required(document):
         include = strategy.get("matrix", {}).get("include") if isinstance(strategy, dict) and isinstance(strategy.get("matrix"), dict) else None
         rows = include if isinstance(include, list) else []
         got = [row.get("platform") for row in rows if isinstance(row, dict)]
-        if len(got) != len(platforms) or set(got) != platforms:
+        # R4V の行は、機種だけでなく本の名前まで check_r4v_parts で照らす。
+        if name not in R4V_TIMEOUTS and (len(got) != len(platforms) or set(got) != platforms):
             problems.append(f"{name}: matrix の機種は {sorted(platforms)} の {len(platforms)} 機種が必要です")
         if job.get("needs") != needs:
             problems.append(f"{name}: needs は {needs} が必要です")
     problems.extend(check_mac_tools(jobs))
     problems.extend(check_s3d_jobs(jobs, required=True))
     problems.extend(check_operations(jobs))
+    problems.extend(check_r4v_parts(jobs))
     return problems
 
 
@@ -856,7 +950,7 @@ def operation_timeouts():
     native_timeouts.update(R4N_TIMEOUTS)
     # R4L(#547)の比較も別のジョブ(r4l・r4l-universal)で流す。
     native_timeouts.update(R4L_TIMEOUTS)
-    # R4X-4(#567)の比較も別のジョブ(review-agent・review-agent-universal)で流す。
+    # R4X-4(#567)と R4X-5(#568)の比較も別のジョブ(review-agent・review-agent-universal)で流す。
     native_timeouts.update(R4X4_TIMEOUTS)
     # R4V(#590)の比較も別のジョブ(r4v・r4v-universal)で流す。
     native_timeouts.update(R4V_TIMEOUTS)
@@ -872,6 +966,7 @@ def check_document(document):
         return ["ワークフローは object が必要です"]
     # まとめたジョブ(#603)は、決めた形と同じときだけ今の形に開き、下の決まりを開いた形に当てる。
     document, problems = open_bundles(document)
+    document = without_r4v_parts(document)
     native_timeouts = operation_timeouts()
     if set(document) - TOP_KEYS:
         problems.append("トップの設定は name・on・concurrency・permissions・jobs に限ります")
