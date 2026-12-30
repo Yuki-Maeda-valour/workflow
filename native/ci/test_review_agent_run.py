@@ -484,6 +484,35 @@ class RetryTest(Base):
                     self.assertEqual((again.problems, again.late, again.entry), ([], late, first.entry))
 
 
+class SenderTest(Base):
+    """信号を送る側の見回りが止まった回だけを、やり直すこと(#622。測り方は test_implement_agent_run.py が見る)。"""
+
+    def flow(self, *rounds):
+        turn = iter(rounds)
+
+        def one(now_case, root, legacy, left=None, forced=False):
+            check.CURRENT, looks = now_case, None if legacy else next(turn)
+            value = side(now_case, legacy, code=143 if looks is None else 10, stdout=b'')
+            value.run.sent = [10.0] if looks is None else []
+            if looks is not None:
+                value.run.step, value.run.looks, value.run.exited, value.run.lived = 0, looks, 11.1, 11.8
+                value.run.marks.update({('ready', 'run'): 9.5, ('bye', 'run'): 11.0})
+            value.initial = {'work': value.tree['work']}
+            value.masked = base.mask_side(now_case, root, value)
+            return value
+        with mock.patch.object(run, 'one_side', one), mock.patch.object(check, 'flow_side', one):
+            result = check.run_case(self.use(case(road=2, plan=(('tick:run', 'TERM', False),))), self.root / 'case')
+        return result.late, result.problems
+
+    def test_a_stalled_sender_is_tried_again_and_an_early_end_is_not(self):
+        stalled, steady = [9.4, 9.52, 11.1], [9.0 + 0.04 * count for count in range(60)]
+        self.assertEqual(self.flow(stalled, None), (1, []))
+        for rounds, late in (((steady,), 0), ((stalled, steady), 1)):
+            found = self.flow(*rounds)
+            self.assertEqual(found[0], late)
+            self.assertFound(found[1], 'Rust だけが早く終わった')
+
+
 class FixedSideTest(Base):
     """固定期待のファイルを通した旧版の記録が、値も型も元のまま戻ること。"""
 
