@@ -2467,7 +2467,7 @@ APIは [native/README.md](../native/README.md#implement-guardのconfig-checkとc
 - 入口は`cli/examples/diff_snapshot_contract.rs`だけである。`cli/src/commands/diff_snapshot/`が、引数・事前検査・承認値・profile・分類・11節・patch公開を受け持つ。
 - 対象は通常・`--precheck`・`--print-exclude-ere`・`--exclude-glob`・`--exclude`・`--secret-profile-ref`・`--secret-profile-union-sha256`・`--pre-untracked`系・`--max-untracked-bytes`・`-h`・`--accept`・`--patch-out`・`--patch-base`である。
 - 終了値は0/2/4/20/21/22を旧版に合わせる。11節の順序は`追跡差分(stat)`から`gitignore により除外(.gitignore 以外)`までを固定する。
-- 対象のルートが決まるまでの`git`(旧版の576行と587行)は、作業場所を指定せずに起動して引き継がせる(#593)。権限の無い作業場所や消えた作業場所からの起動も、LinuxとIntel Macで旧版と同じ結果になる。Apple Siliconは未測定である。
+- 対象のルートが決まるまでの`git`(旧版の576行と587行)は、作業場所を指定せずに起動して引き継がせる(#593)。権限の無い作業場所や消えた作業場所からの起動も、LinuxとMac 2機種(Intel・Apple Silicon)で旧版と同じ結果になる。
   - ルートが決まった後の`git`は、ルートをパスで指定する。ルートが無いときのprofile用の`git`は、起動せずに止める。
   - `CALLER_PWD`は旧版の601行の位置で求める。`PWD`も`getcwd`も使えないときは、受け継いだ`PWD`の値を使う。値が無ければ終了1で止まる。
   - 作業場所を取れないときのbashの文(`shell-init`・`chdir`・`job-working-directory`)も、旧版の位置で出す。
@@ -4472,7 +4472,7 @@ flowchart TD
 | `quality_paths`に数と文字列が混ざった記録を読んだときの文 | `F-start-item-quality_paths-mixed`の1件 | 旧版の文は、型の名前の順が実行ごとに変わる(R4V-1の単位の判断。2026-12-28。上の(a)と(b)に当たる)。両版とも終了2で止まり、記録を作らない。どちらの文も、出うる2通りのどちらかであることを確かめる |
 | 捕まえない例外の呼出履歴の、途中の行(ファイル名・行番号・ソースの行)を、Rustは出さない | `tracebacks.json`のうち、R4V-1の75件 | 違いは文の字面だけ(R4V-1の単位の判断。2026-12-27)。比べるものは下のとおり |
 
-Linuxと動きが違う件は、Macだけの期待を5件に固定した(`r4v1_cases.py`の`MAC_ONLY`)。終了値は、Intel Macの旧版の実測である(run 52145169357)。#593を直した版は、Intel Macの`--part`なしの全件が合格した(run 52479189867・2026-12-29)。Apple Siliconは未測定である。
+Linuxと動きが違う件は、Macだけの期待を5件に固定した(`r4v1_cases.py`の`MAC_ONLY`)。終了値は、Intel Macの旧版の実測である(run 52145169357)。#593を直した版は、`--part`なしの全件がMac 2機種で合格した(Intelはrun 52479189867・2026-12-29。Apple Siliconはrun 52678641171・2026-12-30)。
 - `SIGCHLD`を無視した起動の3件: Macでは、旧版も子の失敗を受け取って終了2で止まる。差が無いので、ふつうの比べにした。
 - `B-launch-unreadable-cwd`・`B-launch-unreadable-parent`: Macでは、旧版も終了2で止まる。文は両版で同じなので、ふつうの比べにした。
 - Macだけ文が違うという認めた差(`B-launch-unreadable-*`の4件)は、#593で無くなった。
