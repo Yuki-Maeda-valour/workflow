@@ -553,7 +553,9 @@ def run_reaching(side, step, work, fixture, fresh):
             return result
         fired, wanted = work.slot.aux / 'rules.1', int(resolve(step.rules, work)[0].split('\t')[1])
         if fired.exists() and fired.stat().st_size >= wanted or scale == REACH_SCALES[-1]:
-            return result
+            # 延ばした上限は、子へ渡した環境にも出る。比べる前に、件の値へ戻す。
+            back = {os.fsencode(f'R4V_CONTRACT_{key}={value}'): os.fsencode(f'R4V_CONTRACT_{key}={step.contract[key]}') for key, value in contract.items()}
+            return dataclasses.replace(result, calls=[dict(call, env=[back.get(item, item) for item in call['env']]) for call in result.calls])
         print(f'測り直し: {side}: 上限に当たる子が動く前に終わった(上限の {scale} 倍・終了 {result.code})', file=sys.stderr, flush=True)
         fresh()
 

@@ -520,10 +520,11 @@ class RunTest(unittest.TestCase):
                 fired = work.slot.aux / 'rules.1'
                 fired.parent.mkdir(exist_ok=True)
                 fired.write_bytes(b'.' * counts[len(seen) - 1])
-                return result(code=len(seen))
+                return result(code=len(seen), calls=[{'env': [b'A=1', b'R4V_CONTRACT_CHILD_TIMEOUT=%d' % given.contract['CHILD_TIMEOUT']]}])
             with mock.patch.object(harness, 'run_side', side), contextlib.redirect_stderr(io.StringIO()) as err:
                 got = harness.run_reaching('new', step, work, None, lambda: fresh.append(1))
             self.assertEqual(err.getvalue().count('測り直し'), len(fresh))
+            self.assertEqual(got.calls, [{'env': [b'A=1', b'R4V_CONTRACT_CHILD_TIMEOUT=1']}])
             return got.code, [one['CHILD_TIMEOUT'] for one in seen], {one['MAX_FILE_BYTES'] for one in seen}, len(fresh)
         self.assertEqual(drive([2]), (1, [1], {9}, 0))
         self.assertEqual(drive([1, 2]), (2, [1, 2], {9}, 1))

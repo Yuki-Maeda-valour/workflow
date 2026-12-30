@@ -1941,6 +1941,8 @@ class CheckLifecycleTest(unittest.TestCase):
             if limit == 6 or all(path.exists() and path.stat().st_size for path in started):
                 return rc
             print(f"測り直し: 上限の {limit} 秒より前に、品質コマンドの用意が済まない", file=sys.stderr, flush=True)
+            for path in (*self.root.glob("receipt.json*"), *started):
+                path.unlink(missing_ok=True)
 
     def invoke(self, codes, timeout=30, current=None):
         import argparse
