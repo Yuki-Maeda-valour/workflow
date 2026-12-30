@@ -133,14 +133,14 @@ class ShortLimitTests(unittest.TestCase):
     """短い上限の件: 上限が比べる所の前に切れた回だけ、両側を延ばして流し直す(#623)。"""
 
     def flow(self, name, *rounds):
-        """rounds は、回ごとの (旧版, Rust) の (終了値, 呼ばれた偽物, 秒数)。戻り値は (流した上限の並び, 結果か Failure の文, 記録)。"""
+        """rounds は、回ごとの (旧版, Rust) の (終了値, 呼ばれた偽物, 秒数[, 残った子])。戻り値は (流した上限の並び, 結果か Failure の文, 記録)。"""
         case = next(case for case in checker.timeout_cases() if case.id == name)
         plan, limits = iter([side for pair in rounds for side in pair]), []
 
         def side(ctx, root, now, kind):
             limits.append(now.limits)
-            exit, names, seconds = next(plan)
-            made = obs(exit, records=[{"name": item} for item in names])
+            exit, names, seconds, *left = next(plan)
+            made = obs(exit, records=[{"name": item} for item in names], leftover=left)
             made.kind, made.seconds = kind, seconds
             return made
         context = types.SimpleNamespace(new_case_root=lambda: None, shim_works=True)
@@ -186,6 +186,13 @@ class ShortLimitTests(unittest.TestCase):
             limits, result, _ = self.flow("timeout-gh-sleep", (self.GOOD, bad))
             self.assertEqual(len(limits), 2)
             self.assertIn("timeout-gh-sleep: ", result)
+
+    def test_a_child_left_in_a_late_round_is_refused_at_once(self):
+        # 遅れた回でも、子が残れば後始末の誤り: 流し直さない。
+        for pair in ((self.LATE + (77,), self.GOOD), (self.GOOD, self.LATE + (77,))):
+            limits, result, shown = self.flow("timeout-gh-sleep", pair, (self.GOOD, self.GOOD))
+            self.assertEqual((len(limits), shown), (2, ""))
+            self.assertIn("終わった後に子が残った", result)
 
     def test_scales_keep_the_form_and_the_order_of_the_limits(self):
         for case in checker.timeout_cases():
