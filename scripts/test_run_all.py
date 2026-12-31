@@ -431,8 +431,9 @@ class RunAllTest(unittest.TestCase):
     def via_run(self, *rows, guard_fail=1, diff_fail=2, code=1, **extra):
         """入口を経たときだけ決まった行が落ちる偽の selftest を、表 rows で流す。"""
         write_via_table(self.scripts, *(rows or self.GOOD_ROWS))
-        note = ('printf "%s|" "$(basename "$0")" "${2:-}" "${DEV_WORKFLOW_ENGINE-unset}" "$SELFTEST_VIA_COMMAND" '
-                '"$SELFTEST_VIA_LAUNCH" "$(umask)" "$@NAME@" >>"$RUN_ALL_MARKS/via.log"; echo >>"$RUN_ALL_MARKS/via.log"\n')
+        # 並んで流れる偽物どうしの行が混ざらないように、1 行を 1 回で書く
+        note = ('printf "%s|%s|%s|%s|%s|%s|%s|\\n" "$(basename "$0")" "${2:-}" "${DEV_WORKFLOW_ENGINE-unset}" "$SELFTEST_VIA_COMMAND" '
+                '"$SELFTEST_VIA_LAUNCH" "$(umask)" "$@NAME@" >>"$RUN_ALL_MARKS/via.log"\n')
         self.write(GUARD, GUARD_UNIVERSE.replace("%(all_cases)s", ALL_CASES_STANDARD).replace(
             'if [ "$mode" = one0 ]', 'if [ -n "${IMPLEMENT_GUARD:-}" ]; then\n' + note.replace("@NAME@", "IMPLEMENT_GUARD")
             + f'if [ "$2" = A ]; then for i in $(seq {guard_fail}); do '
