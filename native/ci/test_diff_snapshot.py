@@ -2495,7 +2495,22 @@ class PartProcesses(unittest.TestCase):
     def kill_recorded(self, pids):
         """このテストが起動し、番号を記録したプロセスだけを片付ける(後始末の試しが落ちたときに残さない)。"""
         for pid in self.alive(pids):
-            os.kill(pid, signal.SIGKILL)
+            # 一覧を取った後に自分で終わったプロセスだけは済みと扱う。ほかの失敗(権限など)は隠さない。
+            with contextlib.suppress(ProcessLookupError):
+                os.kill(pid, signal.SIGKILL)
+
+    def test_cleanup_skips_only_a_process_that_already_ended(self):
+        # 一覧を取ってから止めるまでの間に終わった子(回収まで済ませるので、番号はもう無い)。
+        ended = subprocess.Popen(['true'])
+        ended.wait()
+        left = subprocess.Popen(['sleep', '300'])
+        self.addCleanup(lambda: (left.kill(), left.wait()))
+        order = [ended.pid, left.pid]
+        with mock.patch.object(self, 'alive', return_value=order):
+            self.kill_recorded(set(order))
+            self.assertEqual(-signal.SIGKILL, left.wait(timeout=30))
+            with mock.patch.object(os, 'kill', side_effect=PermissionError), self.assertRaises(PermissionError):
+                self.kill_recorded(set(order))
 
     def test_limit_in_a_part_or_in_the_parent_fails_and_leaves_no_descendant(self):
         (self.work / 'mode').write_text('hang')
