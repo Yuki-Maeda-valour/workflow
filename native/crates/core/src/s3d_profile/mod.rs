@@ -1,12 +1,16 @@
 //! The snapshot helper's purpose-specific YAML contract.
 //!
-//! Parsing is pure. Filesystem inspection, source names, default patterns, and
-//! ordered union construction remain with the caller. Python code points are
+//! Parsing is pure. Filesystem inspection, source names, and Git processes
+//! remain with the caller. The default patterns, the reading of a profile in a
+//! commit, and the ordered union shared by the commands are in `union`. Python code points are
 //! retained until the caller explicitly asks for strict UTF-8 output.
 pub mod codec;
 pub mod recursion;
 #[cfg(test)]
 mod recursion_tests;
+pub mod union;
+#[cfg(test)]
+mod union_tests;
 
 use crate::loop_state::{CodepointString, LegacyIntLimit, PatternInput, PatternItem};
 

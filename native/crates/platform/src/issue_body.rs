@@ -13,55 +13,21 @@
 //!
 //! 単位 3 で置いたもの: 旧 `subprocess.run`(gh・git・`ssh -G`)と同じ子の起動と待ち([`run`])。
 //!
-//! ## R4G からの写し(Task 3.1a)
+//! 本体は R4G の `platform::r4g::process` の `subprocess_run` の 1 つだけで、ここには薄い包みを置く(#615)。
+//! 包みが決めるのは、次の 2 つである。
 //!
-//! R4G の `platform::r4g::process` の `python_run` の内部は非公開なので、次の範囲をここへ写した
-//! (`r4g/process.rs` は変えない。R4G の `implementation_git`・`reviews_dir` が使う部品のため)。
+//! - `PATH` を探さずに実行するファイルを渡す口は、使わない。
+//! - 起動の間の SIGINT は見ない(`StartInterrupt::Ignore`)。印は残り、起動の後の最初の確かめで見る。
 //!
-//! | 写した物 | 元の行(`r4g/process.rs`) | 元との違い |
-//! |---|---|---|
-//! | `SIGNAL_LIMIT` | 26・28 | 29 行の `assert!`(`super::startup::SIGNAL_SLOTS` を使う)は写さない |
-//! | `Child` | 956〜1048 | `flavor`(`Flavor` は写さない)と `core`(旧 bash の `(core dumped)` だけが使う)を除いた。回収できない子(`ECHILD`)は、いつも終了値 0(元の `Flavor::Python` の側)。`core_dumped`・`record_reaped`(旧 bash だけが使う)と、`pid`・`status`(子を外へ返さないので使わない)は写さない。型と関数は非公開にした |
-//! | `status_from_raw` | 939(`Status::from_raw`) | `Status` は公開の enum なので、自由な関数にした |
-//! | `last_errno` | `r4g/mod.rs:22` | なし |
-//! | `Plan`・`ForkError` | 1076〜1089 | `signals`(`SignalPlan`)・`flavor`・`close_inherited` を除いた(旧 Python の値だけを使う) |
-//! | テスト専用の切替え・閉じ方の選び方 | 1091〜1187 | `CloseInherited::Keep`(旧 bash だけ)を除いた。テスト専用の `TEST_WRITES`(Task 3.1b の書込みの長さの記録。スレッドごと)を足した |
-//! | `errno_value`・`child_fail`・`ChildArgs`・`child_set_signal`・`child_cloexec`・`child_main` | 1189〜1404 | `ChildArgs` の `signals` を除き、`child_main` の信号は `SignalPlan::Python` の枝だけにした。閉じ方の `Keep` の枝を除いた |
-//! | `c_strings`・`pointers`・`high`・`fork_exec` | 1406〜1553 | `bash_pipe` は写さない。`Child` の作り方を上の違いに合わせた |
-//! | `SIGINT_WAIT_SECONDS`〜`kill_and_reap` | 1616〜1727 | なし |
-//! | `popen`(元 `python_popen`) | 1730〜1776 | Task 3.1b の 3 点を足した(下) |
-//! | `ReadOutcome`・`communicate`(元 `read_outputs`) | 1778〜1872 | Task 3.1b の 3 点を足した(下) |
-//! | [`run`](元 `python_run`) | 1874〜1943 | Task 3.1b の 3 点を足した(下) |
-//!
-//! 写さずに R4G の公開の物を使う: `Status`・`ExecStage`・`ExecFailure`・`Errno`・`pipe`・`ValueError`・
-//! `SpawnError`・`TimeoutStage`・`RunError`・`Completed`・`PythonEnviron`・`python_executable_list`・
-//! `environ_entries`・`r4g::fs::open_at`・`r4g::fs::scandir`・`r4g::fs::ScanError`。旧 bash の枝
-//! (`SignalPlan::Bash`・`BashSignals`・`bash_spawn` など)は写さない。
-//!
-//! ## Task 3.1b で足した 3 点
-//!
-//! 1. 標準入力に本文を渡すパイプ(旧 `run(input=…)`。[`Command::input`])。旧 `_communicate` と同じく、
-//!    `select.PIPE_BUF`(Linux 4096・Mac 512。`libc::PIPE_BUF`)バイトずつ、書けると分かった時に書く。
-//!    子が標準入力を閉じたときの `EPIPE` は捨てて閉じる。空の本文は、待つ前に閉じる。
-//! 2. 時間の上限なし(旧 git の `timeout=None`。[`Command::timeout`] が `None`)。読取りは期限なしの `poll`、
-//!    子の終わりは期限なしの `waitpid` で待つ。割込みの後の待ちは 0.25 秒。
-//! 3. 生の環境の項目の列(旧 git と ssh の `env=None`。[`Environment::Inherit`])。項目のバイト列をそのまま
-//!    `execve` に渡し、元の `python_popen` の名前の確かめ(:1739 の `=` で `illegal environment variable name`)を
-//!    しない(旧版の `env=None` は環境の名前を確かめないため)。実行ファイルの探索は、旧版の `os.get_exec_path()`
-//!    と同じく、その列から作った `os.environ`(`PythonEnviron::from_entries`)の `PATH` で行う。
-//!
-//! 足した 3 点は、標準入力が `/dev/null`・上限あり・`Environment::Mapping` の経路(元の `python_run`)の動きを
-//! 変えない(元の R4G の単体検査に当たる検査を、その経路で写して流す)。
-//!
-//! fork の後の子では、確保もパニックもせず、async-signal-safe な libc の呼出しだけで `execve` か `_exit` へ進む。
-//! 待ちはスレッドを使わず `poll` で行う(旧 Python は 1 本のスレッドで待ち、信号は待ちを `EINTR` で起こす)。
+//! 標準入力の本文・時間の上限なし・生の環境の項目の列(旧 `env=None`)は、[`Command`] の欄で本体へ渡す。
 #![deny(unsafe_op_in_unsafe_fn)]
 
 pub use crate::r4g::process::{
-    Completed, ExecFailure, ExecStage, PythonEnviron, RunError, SpawnError, Status, TimeoutStage,
-    ValueError, environ_entries, python_executable_list,
+    Completed, Environment, ExecFailure, ExecStage, PythonEnviron, RunError, SpawnError, Status,
+    TimeoutStage, ValueError, environ_entries, python_executable_list,
 };
-pub use child::{Command, Environment, run};
+use crate::r4g::process::{StartInterrupt, Subprocess, subprocess_run};
+use std::time::Duration;
 
 /// OS エラーの番号。
 pub type Errno = i32;
@@ -108,1019 +74,46 @@ pub fn write_c_stderr(data: &[u8]) -> usize {
     done
 }
 
-/// 旧 `subprocess.run` と同じ子の起動と待ち(R4G の写しと Task 3.1b の 3 点。モジュールの先頭の表)。
-mod child {
-    use crate::r4g::process::{
-        Completed, ExecFailure, ExecStage, PythonEnviron, RunError, SpawnError, Status,
-        TimeoutStage, ValueError, pipe, python_executable_list,
-    };
-    use rustix::event::{PollFd, PollFlags, Timespec, poll};
-    use rustix::fd::{AsFd, AsRawFd, OwnedFd, RawFd};
-    use rustix::io::Errno;
-    use std::ffi::CString;
-    use std::os::raw::{c_char, c_int};
-    use std::time::{Duration, Instant};
+/// 旧 `subprocess.run(args, env=…, input=…, stdout=PIPE, stderr=PIPE, timeout=…)` へ渡す内容。
+#[derive(Clone, Copy, Debug)]
+pub struct Command<'a> {
+    /// `args`。先頭が実行するプログラムの名前で、子の `argv[0]` にもなる。
+    pub args: &'a [Vec<u8>],
+    pub env: Environment<'a>,
+    /// `input=`。`None` なら `stdin=DEVNULL`。
+    pub input: Option<&'a [u8]>,
+    /// `timeout=`。`None` なら上限なし。
+    pub timeout: Option<Duration>,
+}
 
-    // ------------------------------------------------------------ 信号
-
-    /// 信号の数(Linuxは`_NSIG`、Macは`NSIG`)。
-    #[cfg(target_os = "linux")]
-    const SIGNAL_LIMIT: c_int = 65;
-    #[cfg(not(target_os = "linux"))]
-    const SIGNAL_LIMIT: c_int = 32;
-
-    /// 直前の失敗のエラー番号を読む。確保をしないので、forkの後の子でも使える(`r4g/mod.rs:22`の写し)。
-    fn last_errno() -> Errno {
-        Errno::from_raw_os_error(
-            std::io::Error::last_os_error()
-                .raw_os_error()
-                .unwrap_or(libc::EIO),
-        )
-    }
-
-    // ------------------------------------------------------------ 子の回収
-
-    /// `Status::from_raw`(`r4g/process.rs:939`)の写し。
-    fn status_from_raw(raw: c_int) -> Status {
-        if libc::WIFSIGNALED(raw) {
-            Status::Signaled(libc::WTERMSIG(raw))
-        } else {
-            Status::Exited(libc::WEXITSTATUS(raw) as u8)
-        }
-    }
-
-    /// 起動した直接の子1個。`Drop`は回収しない(旧Pythonの割込みの経路と同じく、残りうる)。
-    #[derive(Debug)]
-    struct Child {
-        pid: libc::pid_t,
-        status: Option<Status>,
-    }
-
-    impl Child {
-        fn waitpid(&mut self, options: c_int) -> Result<Option<Status>, Errno> {
-            if let Some(status) = self.status {
-                return Ok(Some(status));
-            }
-            let mut raw = 0;
-            // SAFETY: 自分が起動した子の番号と、有効な出力先を渡す。
-            let result = unsafe { libc::waitpid(self.pid, &mut raw, options) };
-            if result == 0 {
-                return Ok(None);
-            }
-            let status = if result < 0 {
-                let error = last_errno();
-                // 旧`subprocess`は、回収できない子(SIGCHLDを無視した起動など)を終了値0とする。
-                if error != Errno::CHILD {
-                    return Err(error);
-                }
-                Status::Exited(0)
-            } else {
-                status_from_raw(raw)
-            };
-            self.status = Some(status);
-            Ok(Some(status))
-        }
-
-        /// `waitpid(pid, WNOHANG)`。
-        fn try_wait(&mut self) -> Result<Option<Status>, Errno> {
-            self.waitpid(libc::WNOHANG)
-        }
-
-        /// `waitpid(pid, 0)`。信号で中断したら`Err(INTR)`を返し、呼出側に信号を確かめさせる。
-        fn wait(&mut self) -> Result<Status, Errno> {
-            self.waitpid(0)
-                .map(|status| status.expect("blocking waitpid"))
-        }
-
-        /// 旧`Popen.send_signal`: まず回収を試み、終わっていなければ送る。`ESRCH`は無視する。
-        fn send_signal(&mut self, signal: c_int) -> Result<(), Errno> {
-            if self.try_wait()?.is_some() {
-                return Ok(());
-            }
-            self.kill(signal)
-        }
-
-        /// 回収済みでなければ`kill(pid, signal)`する(回収を試みない)。
-        fn kill(&mut self, signal: c_int) -> Result<(), Errno> {
-            if self.status.is_some() {
-                return Ok(());
-            }
-            // SAFETY: 自分が起動し、まだ回収していない子の番号へ送る。
-            if unsafe { libc::kill(self.pid, signal) } == 0 {
-                return Ok(());
-            }
-            match last_errno() {
-                Errno::SRCH => Ok(()),
-                error => Err(error),
-            }
-        }
-    }
-
-    // ------------------------------------------------------------ forkとexec
-
-    struct Plan {
-        candidates: Vec<CString>,
-        argv: Vec<CString>,
-        envp: Vec<CString>,
-        targets: [Option<RawFd>; 3],
-    }
-
-    enum ForkError {
-        Os(Errno),
-        Child(ExecFailure),
-    }
-
-    /// テスト専用の切替え。`close_range`が使えない経路(1)と、fdの列挙にも失敗する経路(2)を流す。
-    /// 製品と検査専用の入口のビルドには無い。
-    #[cfg(test)]
-    pub(super) static TEST_CLOSE_PATH: std::sync::atomic::AtomicU8 =
-        std::sync::atomic::AtomicU8::new(0);
-
-    #[cfg(test)]
-    fn test_close_path() -> u8 {
-        TEST_CLOSE_PATH.load(std::sync::atomic::Ordering::SeqCst)
-    }
-
-    #[cfg(not(test))]
-    fn test_close_path() -> u8 {
-        0
-    }
-
-    /// テスト専用。最後の起動で選んだ閉じ方(1: close_range・2: 列挙・3: 総当たり)。
-    #[cfg(test)]
-    pub(super) static TEST_LAST_CLOSE: std::sync::atomic::AtomicU8 =
-        std::sync::atomic::AtomicU8::new(0);
-
-    #[cfg(test)]
-    thread_local! {
-        /// テスト専用。このスレッドの最後の起動で、標準入力のパイプへ書いた各回の長さ(Task 3.1b の確かめ)。
-        pub(super) static TEST_WRITES: std::cell::RefCell<Vec<usize>> =
-            const { std::cell::RefCell::new(Vec::new()) };
-    }
-
-    /// `close_range(CLOSE_RANGE_CLOEXEC)`が使えるか(Linux 5.11以上)。親で1回だけ確かめる。
-    #[cfg(target_os = "linux")]
-    fn close_range_cloexec_works() -> bool {
-        static WORKS: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-        test_close_path() == 0
-            && *WORKS.get_or_init(|| {
-                // 開いていない最大の番号だけを範囲にするので、何も変わらない。
-                // SAFETY: 引数の型をc_uintにそろえた、可変長の引数のシステムコール。
-                unsafe {
-                    libc::syscall(
-                        libc::SYS_close_range,
-                        libc::c_uint::MAX,
-                        libc::c_uint::MAX,
-                        libc::CLOSE_RANGE_CLOEXEC,
-                    ) == 0
-                }
-            })
-    }
-
-    #[cfg(not(target_os = "linux"))]
-    fn close_range_cloexec_works() -> bool {
-        false
-    }
-
-    /// 開いているfdの番号を親で列挙する(Linuxは`/proc/self/fd`、Macは`/dev/fd`)。
-    fn open_descriptors() -> Result<Vec<RawFd>, Errno> {
-        if test_close_path() == 2 {
-            return Err(Errno::NOENT);
-        }
-        let directory = if cfg!(target_os = "linux") {
-            c"/proc/self/fd"
-        } else {
-            c"/dev/fd"
-        };
-        let fd = crate::r4g::fs::open_at(
-            None,
-            directory,
-            rustix::fs::OFlags::RDONLY | rustix::fs::OFlags::DIRECTORY,
-        )?;
-        let mut list = Vec::new();
-        crate::r4g::fs::scandir::<()>(fd.as_fd(), |name| {
-            if let Some(number) = std::str::from_utf8(name)
-                .ok()
-                .and_then(|text| text.parse::<RawFd>().ok())
-            {
-                list.push(number);
-            }
-            Ok(())
-        })
-        .map_err(|error| match error {
-            crate::r4g::fs::ScanError::Os(error) => error,
-            crate::r4g::fs::ScanError::Stopped(()) => Errno::IO,
-        })?;
-        Ok(list)
-    }
-
-    /// 旧Pythonの`safe_get_max_fd`: `sysconf(_SC_OPEN_MAX)`、取れなければ256。
-    fn max_descriptor() -> RawFd {
-        // SAFETY: 設定値を読むだけである。
-        let limit = unsafe { libc::sysconf(libc::_SC_OPEN_MAX) };
-        if limit < 0 {
-            256
-        } else {
-            RawFd::try_from(limit).unwrap_or(RawFd::MAX)
-        }
-    }
-
-    /// 子で3以上のfdに`FD_CLOEXEC`を付ける方法(旧Pythonの`close_fds=True`と同じ結果)。
-    enum CloseInherited {
-        /// `close_range`。失敗したら上限までの総当たりへ切り替える。
-        CloseRange { limit: RawFd },
-        /// 親で列挙した番号。
-        Listed(Vec<RawFd>),
-        /// 列挙にも失敗したときの、上限までの総当たり(旧Pythonの`_close_range_brute_force`)。
-        UpTo(RawFd),
-    }
-
-    fn errno_value() -> c_int {
-        last_errno().raw_os_error()
-    }
-
-    /// 子の中で、失敗の段階とエラー番号を報告のpipeへ書き、終わる。確保をしない。
-    ///
-    /// # Safety
-    ///
-    /// forkの後の子の中でだけ呼ぶ。
-    unsafe fn child_fail(report: RawFd, stage: ExecStage, errno: c_int) -> ! {
-        let mut record = [0u8; 5];
-        record[0] = match stage {
-            ExecStage::BeforeExec => 0,
-            ExecStage::Exec => 1,
-        };
-        record[1..].copy_from_slice(&errno.to_le_bytes());
-        let mut written = 0;
-        while written < record.len() {
-            // SAFETY: 有効な受け皿の残りを渡す。
-            let count = unsafe {
-                libc::write(
-                    report,
-                    record[written..].as_ptr().cast(),
-                    record.len() - written,
-                )
-            };
-            if count > 0 {
-                written += count as usize;
-            } else if count < 0 && errno_value() == libc::EINTR {
-                continue;
-            } else {
-                break;
-            }
-        }
-        // 終了値は使わない(旧Pythonの子と同じ255)。
-        // SAFETY: 子を終える。atexitの処理もバッファのflushもしない。
-        unsafe { libc::_exit(255) }
-    }
-
-    struct ChildArgs<'a> {
-        candidates: &'a [*const c_char],
-        argv: *const *const c_char,
-        envp: *const *const c_char,
-        targets: [Option<RawFd>; 3],
-        close: &'a CloseInherited,
-    }
-
-    /// 子で`sigaction`を1つ設定する。失敗は見ない(旧Pythonの PyOS_setsig と同じ)。
-    ///
-    /// # Safety
-    ///
-    /// forkの後の子の中でだけ呼ぶ。
-    unsafe fn child_set_signal(signal: c_int, handler: libc::sighandler_t) {
-        // SAFETY: zeroedのsigactionへ既定か無視を入れる。
-        let mut action: libc::sigaction = unsafe { std::mem::zeroed() };
-        action.sa_sigaction = handler;
-        // SAFETY: 有効なsigactionを渡す。
-        unsafe { libc::sigaction(signal, &action, std::ptr::null_mut()) };
-    }
-
-    /// 子で3以上の番号へ`FD_CLOEXEC`を付ける。閉じた番号のEBADFは無視する(旧Pythonと同じ)。
-    ///
-    /// # Safety
-    ///
-    /// forkの後の子の中でだけ呼ぶ。
-    unsafe fn child_cloexec(fd: RawFd) {
-        // SAFETY: 番号の印を付けるだけである。
-        unsafe { libc::fcntl(fd, libc::F_SETFD, libc::FD_CLOEXEC) };
-    }
-
-    /// forkの後の子。確保・panic・ロックを使わず、libcの呼出しだけで進む。
-    ///
-    /// # Safety
-    ///
-    /// forkの直後の子の中でだけ呼ぶ。`args`の指す値は、forkの前に親が作って生かしたもの。
-    unsafe fn child_main(args: &ChildArgs<'_>, mask: &libc::sigset_t, report: RawFd) -> ! {
-        // 1. 標準入出力。0〜2にある元のfdは、上書きされないよう先に3以上へ移す。
-        let mut targets = args.targets;
-        for (index, target) in targets.iter_mut().enumerate() {
-            if let Some(source) = *target
-                && source < 3
-                && source != index as RawFd
-            {
-                // SAFETY: 開いた番号を複製するだけである。
-                let moved = unsafe { libc::fcntl(source, libc::F_DUPFD_CLOEXEC, 3) };
-                if moved < 0 {
-                    // SAFETY: この関数は子の中でだけ動く。
-                    unsafe { child_fail(report, ExecStage::BeforeExec, errno_value()) };
-                }
-                *target = Some(moved);
-            }
-        }
-        for (index, target) in targets.iter().enumerate() {
-            let index = index as RawFd;
-            match *target {
-                None => {}
-                Some(source) if source == index => {
-                    // dup2が何もしない場合は、旧Pythonと同じくFD_CLOEXECを外す。
-                    // SAFETY: 番号の印を読み書きするだけである。
-                    let flags = unsafe { libc::fcntl(index, libc::F_GETFD) };
-                    if flags < 0
-                        || unsafe { libc::fcntl(index, libc::F_SETFD, flags & !libc::FD_CLOEXEC) }
-                            < 0
-                    {
-                        // SAFETY: この関数は子の中でだけ動く。
-                        unsafe { child_fail(report, ExecStage::BeforeExec, errno_value()) };
-                    }
-                }
-                // SAFETY: 開いた番号を0〜2へ複製する。
-                Some(source) if unsafe { libc::dup2(source, index) } < 0 => {
-                    // SAFETY: この関数は子の中でだけ動く。
-                    unsafe { child_fail(report, ExecStage::BeforeExec, errno_value()) };
-                }
-                Some(_) => {}
-            }
-        }
-        // 2. 信号の扱い(旧Python)。
-        // SAFETY: 子の中である。
-        unsafe {
-            child_set_signal(libc::SIGPIPE, libc::SIG_DFL);
-            child_set_signal(libc::SIGXFSZ, libc::SIG_DFL);
-        }
-        // 関数を登録した信号を既定へ戻す(旧Pythonの reset_signal_handlers)。
-        // maskで止めたままexecveを越える信号は、カーネルが戻すので触れない。
-        for signal in 1..SIGNAL_LIMIT {
-            if signal == libc::SIGKILL || signal == libc::SIGSTOP {
-                continue;
-            }
-            // SAFETY: maskは親が渡した有効なsigset_tである。
-            if unsafe { libc::sigismember(mask, signal) } == 1 {
-                continue;
-            }
-            // SAFETY: zeroedのsigactionは出力先として有効である。
-            let mut old: libc::sigaction = unsafe { std::mem::zeroed() };
-            // SAFETY: 読むだけの呼出し。内部用の信号ではEINVALになるので飛ばす。
-            if unsafe { libc::sigaction(signal, std::ptr::null(), &mut old) } != 0 {
-                continue;
-            }
-            if old.sa_sigaction == libc::SIG_DFL || old.sa_sigaction == libc::SIG_IGN {
-                continue;
-            }
-            // SAFETY: 子の中である。
-            unsafe { child_set_signal(signal, libc::SIG_DFL) };
-        }
-        // 3. 親が起動の前に持っていたmaskへ戻す。
-        // SAFETY: maskは親が渡した有効なsigset_tである。
-        let result =
-            unsafe { libc::pthread_sigmask(libc::SIG_SETMASK, mask, std::ptr::null_mut()) };
-        if result != 0 {
-            // SAFETY: この関数は子の中でだけ動く。
-            unsafe { child_fail(report, ExecStage::BeforeExec, result) };
-        }
-        // 4. 3以上のfdにFD_CLOEXECを付ける。
-        match args.close {
-            CloseInherited::CloseRange { limit } => {
-                #[cfg(target_os = "linux")]
-                // SAFETY: 引数の型をc_uintにそろえた、可変長の引数のシステムコール。
-                let done = unsafe {
-                    libc::syscall(
-                        libc::SYS_close_range,
-                        3 as libc::c_uint,
-                        libc::c_uint::MAX,
-                        libc::CLOSE_RANGE_CLOEXEC,
-                    )
-                } == 0;
-                #[cfg(not(target_os = "linux"))]
-                let done = false;
-                if !done {
-                    for fd in 3..*limit {
-                        // SAFETY: 子の中である。
-                        unsafe { child_cloexec(fd) };
-                    }
-                }
-            }
-            CloseInherited::Listed(list) => {
-                for fd in list.iter().filter(|fd| **fd >= 3) {
-                    // SAFETY: 子の中である。
-                    unsafe { child_cloexec(*fd) };
-                }
-            }
-            CloseInherited::UpTo(limit) => {
-                for fd in 3..*limit {
-                    // SAFETY: 子の中である。
-                    unsafe { child_cloexec(fd) };
-                }
-            }
-        }
-        // 5. 候補へ順にexecveする。報告するのは、ENOENT・ENOTDIRでない最初の失敗か、最後の失敗。
-        let mut saved = 0;
-        let mut last = libc::ENOENT;
-        for candidate in args.candidates {
-            // SAFETY: 親が作ったNUL終端の文字列と、nullで終わる並びを渡す。
-            unsafe { libc::execve(*candidate, args.argv, args.envp) };
-            last = errno_value();
-            if last != libc::ENOENT && last != libc::ENOTDIR && saved == 0 {
-                saved = last;
-            }
-        }
-        let errno = if saved != 0 { saved } else { last };
-        // SAFETY: この関数は子の中でだけ動く。
-        unsafe { child_fail(report, ExecStage::Exec, errno) }
-    }
-
-    fn c_strings(items: &[Vec<u8>]) -> Option<Vec<CString>> {
-        items
-            .iter()
-            .map(|item| CString::new(item.clone()).ok())
-            .collect()
-    }
-
-    fn pointers(items: &[CString]) -> Vec<*const c_char> {
-        items
-            .iter()
-            .map(|item| item.as_ptr())
-            .chain(std::iter::once(std::ptr::null()))
-            .collect()
-    }
-
-    fn high(fd: OwnedFd) -> Result<OwnedFd, Errno> {
-        if fd.as_raw_fd() >= 3 {
-            Ok(fd)
-        } else {
-            rustix::io::fcntl_dupfd_cloexec(&fd, 3)
-        }
-    }
-
-    fn fork_exec(plan: &Plan, report: (OwnedFd, OwnedFd)) -> Result<Child, ForkError> {
-        let candidates: Vec<*const c_char> = plan.candidates.iter().map(|c| c.as_ptr()).collect();
-        let argv = pointers(&plan.argv);
-        let envp = pointers(&plan.envp);
-        let close = if close_range_cloexec_works() {
-            CloseInherited::CloseRange {
-                limit: max_descriptor(),
-            }
-        } else {
-            match open_descriptors() {
-                Ok(list) => CloseInherited::Listed(list),
-                Err(_) => CloseInherited::UpTo(max_descriptor()),
-            }
-        };
-        #[cfg(test)]
-        TEST_LAST_CLOSE.store(
-            match close {
-                CloseInherited::CloseRange { .. } => 1,
-                CloseInherited::Listed(_) => 2,
-                CloseInherited::UpTo(_) => 3,
-            },
-            std::sync::atomic::Ordering::SeqCst,
-        );
-        let args = ChildArgs {
-            candidates: &candidates,
-            argv: argv.as_ptr(),
-            envp: envp.as_ptr(),
-            targets: plan.targets,
-            close: &close,
-        };
-        let (report_read, report_write) = report;
-        // 子が信号の関数を動かさないよう、forkの前後は全部の信号を止める(旧Pythonのvforkと同じ)。
-        // SAFETY: zeroedのsigset_tへsigfillsetで書く。
-        let mut all: libc::sigset_t = unsafe { std::mem::zeroed() };
-        // SAFETY: zeroedのsigset_tは出力先として有効である。
-        let mut old: libc::sigset_t = unsafe { std::mem::zeroed() };
-        // SAFETY: 有効なsigset_tを渡す。
-        let result = unsafe {
-            libc::sigfillset(&mut all);
-            libc::pthread_sigmask(libc::SIG_BLOCK, &all, &mut old)
-        };
-        if result != 0 {
-            return Err(ForkError::Os(Errno::from_raw_os_error(result)));
-        }
-        // SAFETY: 子はchild_mainへ進み、確保もpanicもせずにexecveか_exitで終わる。
-        let pid = unsafe { libc::fork() };
-        if pid == 0 {
-            // SAFETY: forkの直後の子である。
-            unsafe { child_main(&args, &old, report_write.as_raw_fd()) };
-        }
-        let fork_error = (pid < 0).then(last_errno);
-        // SAFETY: 起動の前のmaskへ戻す。
-        unsafe { libc::pthread_sigmask(libc::SIG_SETMASK, &old, std::ptr::null_mut()) };
-        drop(report_write);
-        if let Some(error) = fork_error {
-            return Err(ForkError::Os(error));
-        }
-        let mut child = Child { pid, status: None };
-        let mut record = [0u8; 5];
-        let mut received = 0;
-        while received < record.len() {
-            match rustix::io::read(&report_read, &mut record[received..]) {
-                Ok(0) => break,
-                Ok(count) => received += count,
-                Err(Errno::INTR) => continue,
-                Err(error) => return Err(ForkError::Os(error)),
-            }
-        }
-        if received == 0 {
-            return Ok(child);
-        }
-        let failure = if received == record.len() {
-            ExecFailure {
-                stage: if record[0] == 1 {
-                    ExecStage::Exec
-                } else {
-                    ExecStage::BeforeExec
-                },
-                errno: Errno::from_raw_os_error(i32::from_le_bytes([
-                    record[1], record[2], record[3], record[4],
-                ])),
-            }
-        } else {
-            ExecFailure {
-                stage: ExecStage::BeforeExec,
-                errno: Errno::IO,
-            }
-        };
-        // 報告の後に終わった子を回収する。回収できない子(ECHILD)は、もう居ないので待たない。
-        loop {
-            match child.wait() {
-                Ok(_) | Err(Errno::CHILD) => break,
-                Err(Errno::INTR) => continue,
-                Err(error) => return Err(ForkError::Os(error)),
-            }
-        }
-        Err(ForkError::Child(failure))
-    }
-
-    // ------------------------------------------------------------ 旧Pythonの子
-
-    /// 子の環境(旧`subprocess.run`の`env=`)。
-    #[derive(Clone, Copy, Debug)]
-    pub enum Environment<'a> {
-        /// `env=<辞書>`(旧版の gh)。各項目を`名前=値`にして渡す。名前に`=`があれば
-        /// `ValueError: illegal environment variable name`。実行ファイルは、この辞書の`PATH`で探す。
-        Mapping(&'a PythonEnviron),
-        /// `env=None`(旧版の git と `ssh -G`。Task 3.1b)。項目のバイト列をそのまま渡す(同じ名前の重複と
-        /// `=`の無い項目も残し、名前を確かめない)。実行ファイルは、この列から作った`os.environ`の`PATH`で探す。
-        Inherit(&'a [Vec<u8>]),
-    }
-
-    /// 旧`subprocess.run(args, env=…, input=…, stdout=PIPE, stderr=PIPE, timeout=…)`へ渡す内容。
-    #[derive(Clone, Copy, Debug)]
-    pub struct Command<'a> {
-        /// `args`。先頭が実行するプログラムの名前で、子の`argv[0]`にもなる。
-        pub args: &'a [Vec<u8>],
-        pub env: Environment<'a>,
-        /// `input=`(Task 3.1b)。`None`なら`stdin=DEVNULL`(`/dev/null`を`O_RDWR`で開いたもの)。
-        pub input: Option<&'a [u8]>,
-        /// `timeout=`(Task 3.1b)。`None`なら上限なし。
-        pub timeout: Option<Duration>,
-    }
-
-    /// 旧`Popen._sigint_wait_secs`。
-    const SIGINT_WAIT_SECONDS: f64 = 0.25;
-
-    fn seconds_until(deadline: Instant) -> f64 {
-        let now = Instant::now();
-        if now <= deadline {
-            (deadline - now).as_secs_f64()
-        } else {
-            -(now - deadline).as_secs_f64()
-        }
-    }
-
-    /// 期限までの残り秒数。期限なしは無限大(旧`_remaining_time`の`None`)。
-    fn remaining(deadline: Option<Instant>) -> f64 {
-        deadline.map_or(f64::INFINITY, seconds_until)
-    }
-
-    /// 信号で中断できる眠り(旧`time.sleep`)。中断したら`false`。
-    fn sleep_interruptible(seconds: f64) -> bool {
-        let duration = Duration::from_secs_f64(seconds.max(0.0));
-        let Ok(timeout) = Timespec::try_from(duration) else {
-            return true;
-        };
-        !matches!(poll(&mut [], Some(&timeout)), Err(Errno::INTR))
-    }
-
-    enum WaitOutcome {
-        Done(Status),
-        Timeout,
-        /// 割込み。値は、その時点の待ちの期限までの残り秒数。
-        Interrupted(f64),
-    }
-
-    /// 旧`Popen._wait(timeout)`の、期限付きの待ち。眠る前と、眠りが中断した後に割込みを確かめる。
-    fn wait_with_timeout(
-        child: &mut Child,
-        timeout: f64,
-        interrupted: &mut dyn FnMut() -> bool,
-    ) -> Result<WaitOutcome, Errno> {
-        let started = Instant::now();
-        let remaining = |started: Instant| timeout - started.elapsed().as_secs_f64();
-        let mut delay = 0.0005_f64;
-        loop {
-            if let Some(status) = child.try_wait()? {
-                return Ok(WaitOutcome::Done(status));
-            }
-            let left = remaining(started);
-            if left <= 0.0 {
-                return Ok(WaitOutcome::Timeout);
-            }
-            delay = (delay * 2.0).min(left).min(0.05);
-            if interrupted() || (!sleep_interruptible(delay) && interrupted()) {
-                return Ok(WaitOutcome::Interrupted(remaining(started)));
-            }
-        }
-    }
-
-    /// 旧`Popen.wait()`(期限なし)。待つ前と、待ちが中断した後に割込みを確かめる。
-    fn wait_blocking(
-        child: &mut Child,
-        interrupted: &mut dyn FnMut() -> bool,
-    ) -> Result<WaitOutcome, Errno> {
-        loop {
-            if interrupted() {
-                return Ok(WaitOutcome::Interrupted(f64::INFINITY));
-            }
-            match child.wait() {
-                Ok(status) => return Ok(WaitOutcome::Done(status)),
-                Err(Errno::INTR) => {
-                    if interrupted() {
-                        return Ok(WaitOutcome::Interrupted(f64::INFINITY));
-                    }
-                }
-                Err(error) => return Err(error),
-            }
-        }
-    }
-
-    /// 割込みの後の旧版の流れ。
-    ///
-    /// 最大0.25秒(待ちの期限の残りが短ければその分)子を待つ。待つ間の新しい割込みで待ちを打ち切る。
-    /// `extra_poll`なら、さらに1回だけ回収を試みる(`wait`の中の割込みが`communicate`へ伝わる経路)。
-    /// `kill`なら、終わっていない子へ`SIGKILL`を送る。
-    fn after_interrupt(
-        child: &mut Child,
-        limit: f64,
-        extra_poll: bool,
-        kill: bool,
-        interrupted: &mut dyn FnMut() -> bool,
-    ) -> RunError {
-        let _ = wait_with_timeout(child, SIGINT_WAIT_SECONDS.min(limit), interrupted);
-        if extra_poll {
-            let _ = child.try_wait();
-        }
-        if kill {
-            let _ = child.send_signal(libc::SIGKILL);
-        }
-        RunError::Interrupted
-    }
-
-    /// 期限切れか読取りの失敗の後の旧版の流れ: `SIGKILL`を送り(回収済みなら送らない)、回収する。
-    /// 回収を待つ間の割込みは、旧版と同じく0.25秒だけ待って、`SIGKILL`を送り直さずに返す。
-    fn kill_and_reap(
-        child: &mut Child,
-        interrupted: &mut dyn FnMut() -> bool,
-        error: RunError,
-    ) -> RunError {
-        if let Err(kill_error) = child.send_signal(libc::SIGKILL) {
-            return RunError::Os(kill_error);
-        }
-        match wait_blocking(child, interrupted) {
-            Ok(WaitOutcome::Interrupted(limit)) => {
-                after_interrupt(child, limit, false, false, interrupted)
-            }
-            Ok(_) => error,
-            Err(wait_error) => RunError::Os(wait_error),
-        }
-    }
-
-    /// 起動した子と、親の側の端(標準入力のパイプの書く端・標準出力と標準エラーの読む端)。
-    struct Spawned {
-        child: Child,
-        stdin: Option<OwnedFd>,
-        stdout: OwnedFd,
-        stderr: OwnedFd,
-    }
-
-    /// 旧`Popen(args, env=…, stdin=DEVNULL か PIPE, stdout=PIPE, stderr=PIPE)`。
-    fn popen(command: &Command<'_>) -> Result<Spawned, SpawnError> {
-        // 旧`_get_handles`の順: 標準入力(/dev/null か pipe)・標準出力・標準エラー。
-        let (child_stdin, parent_stdin) = match command.input {
-            None => {
-                let devnull = crate::r4g::fs::open_at(None, c"/dev/null", rustix::fs::OFlags::RDWR)
-                    .map_err(SpawnError::DevNull)?;
-                (high(devnull).map_err(SpawnError::DevNull)?, None)
-            }
-            Some(_) => {
-                let (reader, writer) = pipe().map_err(SpawnError::Os)?;
-                (reader, Some(writer))
-            }
-        };
-        let (out_read, out_write) = pipe().map_err(SpawnError::Os)?;
-        let (err_read, err_write) = pipe().map_err(SpawnError::Os)?;
-        let report = pipe().map_err(SpawnError::Os)?;
-        let (envp, lookup) = match command.env {
-            Environment::Mapping(env) => {
-                let mut envp = Vec::with_capacity(env.len());
-                for (key, value) in env.iter() {
-                    if key.contains(&b'=') {
-                        return Err(SpawnError::Value(ValueError::IllegalEnvironmentName));
-                    }
-                    let mut entry = key.to_vec();
-                    entry.push(b'=');
-                    entry.extend_from_slice(value);
-                    envp.push(entry);
-                }
-                (envp, None)
-            }
-            Environment::Inherit(entries) => {
-                (entries.to_vec(), Some(PythonEnviron::from_entries(entries)))
-            }
-        };
-        let program = command.args.first().map(Vec::as_slice).unwrap_or_default();
-        let candidates = match (&command.env, &lookup) {
-            (Environment::Mapping(env), _) => python_executable_list(program, env),
-            (Environment::Inherit(_), Some(environ)) => python_executable_list(program, environ),
-            (Environment::Inherit(_), None) => unreachable!("Inherit は os.environ を作った"),
-        };
-        let (Some(candidates), Some(argv), Some(envp)) = (
-            c_strings(&candidates),
-            c_strings(command.args),
-            c_strings(&envp),
-        ) else {
-            return Err(SpawnError::Value(ValueError::EmbeddedNull));
-        };
-        let plan = Plan {
-            candidates,
-            argv,
-            envp,
-            targets: [
-                Some(child_stdin.as_raw_fd()),
-                Some(out_write.as_raw_fd()),
-                Some(err_write.as_raw_fd()),
-            ],
-        };
-        let child = fork_exec(&plan, report).map_err(|error| match error {
-            ForkError::Os(error) => SpawnError::Os(error),
-            ForkError::Child(failure) => SpawnError::Child(failure),
-        })?;
-        // 旧版の _close_pipe_fds と同じく、子の側の端を閉じる。
-        drop((child_stdin, out_write, err_write));
-        Ok(Spawned {
-            child,
-            stdin: parent_stdin,
-            stdout: out_read,
-            stderr: err_read,
-        })
-    }
-
-    enum ReadOutcome {
-        Done(Vec<u8>, Vec<u8>),
-        Timeout(Vec<u8>, Vec<u8>),
-        Interrupted,
-        Os(Errno),
-    }
-
-    /// 旧`Popen._communicate`の読み書きの段階(PollSelector・本文は`PIPE_BUF`バイトずつの書込み・
-    /// 32768バイトずつの読取り)。
-    ///
-    /// 書き終えたか`EPIPE`の標準入力と、読み終えたpipeだけをここで閉じる。期限切れ・失敗・割込みのときは
-    /// 開いたまま返し、呼出側が旧版と同じ時点(回収の前か後)で閉じる。割込みは、待つ前と中断した後に確かめる。
-    /// `deadline`が`None`なら期限なし(旧`_remaining_time`の`None`。`poll`に期限を渡さない)。
-    fn communicate(
-        stdin: &mut Option<OwnedFd>,
-        input: &[u8],
-        streams: &mut [Option<OwnedFd>; 2],
-        deadline: Option<Instant>,
-        interrupted: &mut dyn FnMut() -> bool,
-    ) -> ReadOutcome {
-        // 旧版: `if not input: self.stdin.close()`(本文が空なら、待つ前に閉じる)。
-        if input.is_empty() {
-            *stdin = None;
-        }
-        let mut offset = 0;
-        let mut outputs = [Vec::new(), Vec::new()];
-        #[cfg(test)]
-        TEST_WRITES.with_borrow_mut(Vec::clear);
-        while stdin.is_some() || streams.iter().any(Option::is_some) {
-            let timeout = match deadline {
-                None => None,
-                Some(deadline) => {
-                    let remaining = seconds_until(deadline);
-                    if remaining < 0.0 {
-                        let [out, err] = outputs;
-                        return ReadOutcome::Timeout(out, err);
-                    }
-                    // 旧版の PollSelector と同じく、ミリ秒へ切り上げる。
-                    let milliseconds = (remaining * 1e3).ceil();
-                    Some(
-                        Timespec::try_from(Duration::from_millis(milliseconds as u64)).unwrap_or(
-                            Timespec {
-                                tv_sec: i64::MAX,
-                                tv_nsec: 0,
-                            },
-                        ),
-                    )
-                }
-            };
-            if interrupted() {
-                return ReadOutcome::Interrupted;
-            }
-            // 並びは旧版の登録の順(標準入力・標準出力・標準エラー)。
-            let mut ready = [false; 3];
-            {
-                let mut fds = Vec::with_capacity(3);
-                let mut indices = Vec::with_capacity(3);
-                if let Some(stdin) = stdin {
-                    fds.push(PollFd::new(stdin, PollFlags::OUT));
-                    indices.push(0);
-                }
-                for (index, stream) in streams.iter().enumerate() {
-                    if let Some(stream) = stream {
-                        fds.push(PollFd::new(stream, PollFlags::IN));
-                        indices.push(index + 1);
-                    }
-                }
-                match poll(&mut fds, timeout.as_ref()) {
-                    Ok(_) => {}
-                    Err(Errno::INTR) => {
-                        if interrupted() {
-                            return ReadOutcome::Interrupted;
-                        }
-                        continue;
-                    }
-                    Err(error) => return ReadOutcome::Os(error),
-                }
-                for (fd, index) in fds.iter().zip(indices) {
-                    ready[index] = !fd.revents().is_empty();
-                }
-            }
-            if deadline.is_some_and(|deadline| seconds_until(deadline) < 0.0) {
-                let [out, err] = outputs;
-                return ReadOutcome::Timeout(out, err);
-            }
-            if ready[0] {
-                let pipe = stdin.as_ref().expect("ready stdin");
-                let end = input.len().min(offset + libc::PIPE_BUF);
-                let written = loop {
-                    match rustix::io::write(pipe, &input[offset..end]) {
-                        Ok(count) => break Some(count),
-                        // 旧版の BrokenPipeError: 登録を外して閉じる。
-                        Err(Errno::PIPE) => break None,
-                        Err(Errno::INTR) => {
-                            if interrupted() {
-                                return ReadOutcome::Interrupted;
-                            }
-                        }
-                        Err(error) => return ReadOutcome::Os(error),
-                    }
-                };
-                match written {
-                    None => *stdin = None,
-                    Some(count) => {
-                        #[cfg(test)]
-                        TEST_WRITES.with_borrow_mut(|writes| writes.push(count));
-                        offset += count;
-                        if offset >= input.len() {
-                            *stdin = None;
-                        }
-                    }
-                }
-            }
-            for index in 0..2 {
-                if !ready[index + 1] {
-                    continue;
-                }
-                let stream = streams[index].as_ref().expect("ready stream");
-                let mut buffer = [0u8; 32768];
-                let count = loop {
-                    match rustix::io::read(stream, &mut buffer) {
-                        Ok(count) => break count,
-                        Err(Errno::INTR) => {
-                            if interrupted() {
-                                return ReadOutcome::Interrupted;
-                            }
-                        }
-                        Err(error) => return ReadOutcome::Os(error),
-                    }
-                };
-                if count == 0 {
-                    streams[index] = None;
-                } else {
-                    outputs[index].extend_from_slice(&buffer[..count]);
-                }
-            }
-        }
-        let [out, err] = outputs;
-        ReadOutcome::Done(out, err)
-    }
-
-    /// 旧`subprocess.run(args, env=…, input=…, stdout=PIPE, stderr=PIPE, timeout=…)`。
-    ///
-    /// 期限は起動の後から数える。期限までは孫が持つpipeの終わりも待ち、期限の後は待たない。
-    /// 期限なし(`timeout: None`)なら、pipeの終わりと子の終わりを待ち続ける。
-    ///
-    /// `interrupted`は、旧Pythonの「信号を受けた印」を読む関数。poll・書込み・眠り・回収の待ちの前と、
-    /// それらが信号で中断した後に呼ぶ。真を返すときは印を消す(1回の信号で1回だけ真を返す)。
-    /// 真なら旧版の`KeyboardInterrupt`の流れへ進み、その後の0.25秒の待ちの間も呼ぶ。
-    pub fn run(
-        command: &Command<'_>,
-        interrupted: &mut dyn FnMut() -> bool,
-    ) -> Result<Completed, RunError> {
-        let Spawned {
-            mut child,
-            stdin,
-            stdout,
-            stderr,
-        } = popen(command).map_err(RunError::Spawn)?;
-        let deadline = command.timeout.map(|timeout| Instant::now() + timeout);
-        let mut stdin = stdin;
-        let mut streams = [Some(stdout), Some(stderr)];
-        let input = command.input.unwrap_or_default();
-        let (out, err) = match communicate(&mut stdin, input, &mut streams, deadline, interrupted) {
-            ReadOutcome::Done(out, err) => (out, err),
-            ReadOutcome::Timeout(stdout, stderr) => {
-                // run の except TimeoutExpired: kill と wait の後に、__exit__ がpipeを閉じる。
-                let error = RunError::Timeout {
-                    stage: TimeoutStage::Reading,
-                    stdout,
-                    stderr,
-                };
-                let error = kill_and_reap(&mut child, interrupted, error);
-                drop((streams, stdin));
-                return Err(error);
-            }
-            ReadOutcome::Interrupted => {
-                // communicate の except KeyboardInterrupt と run の kill の後に、__exit__ が閉じる。
-                let limit = remaining(deadline);
-                let error = after_interrupt(&mut child, limit, false, true, interrupted);
-                drop((streams, stdin));
-                return Err(error);
-            }
-            ReadOutcome::Os(error) => {
-                // run の except: kill の後、__exit__ がpipeを閉じてから wait する。
-                if let Err(kill_error) = child.send_signal(libc::SIGKILL) {
-                    return Err(RunError::Os(kill_error));
-                }
-                drop((streams, stdin));
-                return Err(match wait_blocking(&mut child, interrupted) {
-                    Ok(WaitOutcome::Interrupted(limit)) => {
-                        after_interrupt(&mut child, limit, false, false, interrupted)
-                    }
-                    Ok(_) => RunError::Os(error),
-                    Err(wait_error) => RunError::Os(wait_error),
-                });
-            }
-        };
-        let waited = match deadline {
-            None => wait_blocking(&mut child, interrupted),
-            Some(deadline) => {
-                let remaining_seconds = seconds_until(deadline);
-                match wait_with_timeout(&mut child, remaining_seconds, interrupted) {
-                    Ok(WaitOutcome::Timeout) => {
-                        let error = RunError::Timeout {
-                            stage: TimeoutStage::Waiting { remaining_seconds },
-                            stdout: out,
-                            stderr: err,
-                        };
-                        return Err(kill_and_reap(&mut child, interrupted, error));
-                    }
-                    other => other,
-                }
-            }
-        };
-        match waited {
-            Ok(WaitOutcome::Done(status)) => Ok(Completed {
-                returncode: status.returncode(),
-                stdout: out,
-                stderr: err,
-            }),
-            Ok(WaitOutcome::Timeout) => unreachable!("期限の切れは上で扱った"),
-            Ok(WaitOutcome::Interrupted(limit)) => {
-                Err(after_interrupt(&mut child, limit, true, true, interrupted))
-            }
-            Err(error) => Err(kill_and_reap(&mut child, interrupted, RunError::Os(error))),
-        }
-    }
+/// 旧 `subprocess.run` と同じ子の起動と待ち。R4G の `subprocess_run` の薄い包み。
+///
+/// `interrupted` の決まりは `subprocess_run` と同じ。起動の間は呼ばない。
+pub fn run(
+    command: &Command<'_>,
+    interrupted: &mut dyn FnMut() -> bool,
+) -> Result<Completed, RunError> {
+    subprocess_run(
+        &Subprocess {
+            args: command.args,
+            env: command.env,
+            executable: None,
+            input: command.input,
+            timeout: command.timeout,
+            start_interrupt: StartInterrupt::Ignore,
+        },
+        interrupted,
+    )
 }
 
 #[cfg(test)]
 mod tests {
     //! R4G の `python_run` の単体検査(`r4g/process.rs` の `python_run_*`・`interrupts_*`・`scenario_child`)を
     //! 写したもの(上限あり・`/dev/null`・`Environment::Mapping` の経路)と、Task 3.1b の 3 点の検査。
-    use super::child::{TEST_CLOSE_PATH, TEST_LAST_CLOSE, TEST_WRITES};
     use super::*;
-    use crate::r4g::process::{BashLookup, bash_find_command};
+    use crate::r4g::process::{
+        BashLookup, TEST_CLOSE_PATH, TEST_LAST_CLOSE, TEST_WRITES, bash_find_command,
+    };
     use crate::r4g::startup::Disposition;
     use std::os::raw::c_int;
     use std::os::unix::ffi::OsStrExt;
@@ -1128,7 +121,7 @@ mod tests {
     use std::path::{Path, PathBuf};
     use std::process::Command as Std;
     use std::sync::atomic::{AtomicBool, Ordering};
-    use std::time::{Duration, Instant};
+    use std::time::Instant;
 
     struct Tree(PathBuf);
     impl Tree {
@@ -1806,5 +799,144 @@ for probe in sys.argv[2:]:\n    args = probe.split('\\x1f')\n    r = subprocess.
                 "{ours:?}"
             );
         }
+    }
+
+    // ------------------------------------------------------------ 止め方と標準入力(#615)
+
+    /// 子が番号を書いた後に1行を出し、眠り続ける(呼出側は、その1行で待ちから起きる)。
+    const STOPPED_CHILD: &str =
+        "echo $$ > \"$1.tmp\"; mv \"$1.tmp\" \"$1\"; echo ready; exec sleep 30";
+
+    fn run_to_stop(
+        mark: &Path,
+        timeout: Duration,
+        interrupted: &mut dyn FnMut() -> bool,
+    ) -> Result<Completed, RunError> {
+        let mut args = words(&["sh", "-c", STOPPED_CHILD, "sh"]);
+        args.push(mark.as_os_str().as_bytes().to_vec());
+        python_run(
+            &args,
+            &mapping(&[("PATH", b"/usr/bin:/bin")]),
+            timeout,
+            interrupted,
+        )
+    }
+
+    fn run_plain(args: &[Vec<u8>]) -> Result<Completed, RunError> {
+        python_run(
+            args,
+            &mapping(&[("PATH", b"/usr/bin:/bin")]),
+            Duration::from_secs(20),
+            &mut never,
+        )
+    }
+
+    /// 子の番号を読み、回収済みか(`reaped`)・回収されずに終わったか(終わり方)・生きているかを返す。
+    /// 残っていた子は、ここで止めて回収する。
+    fn child_state(mark: &Path) -> String {
+        let pid: libc::pid_t = std::fs::read_to_string(mark)
+            .unwrap()
+            .trim()
+            .parse()
+            .unwrap();
+        let mut raw = 0;
+        // 送った SIGKILL が届くまでの短い間を待つ(5秒たっても終わらなければ、生きている)。
+        let until = Instant::now() + Duration::from_secs(5);
+        loop {
+            // SAFETY: このテストが起動した子の番号を、待たずに確かめるだけである。
+            let reaped = unsafe { libc::waitpid(pid, &mut raw, libc::WNOHANG) };
+            if reaped < 0 {
+                return "reaped".to_owned();
+            }
+            if reaped == pid {
+                return format!("zombie:{raw}");
+            }
+            if Instant::now() >= until {
+                // SAFETY: このテストが起動し、まだ回収していない子を止めて回収する。
+                unsafe {
+                    libc::kill(pid, libc::SIGKILL);
+                    libc::waitpid(pid, &mut raw, 0);
+                }
+                return "alive".to_owned();
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    /// 期限切れでは、子へ SIGKILL を送り、回収してから返す。
+    #[test]
+    fn a_timeout_kills_and_reaps_the_child() {
+        let tree = Tree::new("timeout-state");
+        // 子が番号を書く前に期限が切れた回だけ、延ばした期限で流し直す。
+        for (index, limit) in [1, 4, 12].into_iter().enumerate() {
+            let mark = tree.0.join(format!("mark-{index}"));
+            let started = Instant::now();
+            let result = run_to_stop(&mark, Duration::from_secs(limit), &mut never);
+            assert!(
+                matches!(result, Err(RunError::Timeout { .. })),
+                "{result:?}"
+            );
+            // 子の眠り(30秒)の終わりを待っていない。
+            assert!(started.elapsed() < Duration::from_secs(25));
+            if mark.exists() {
+                assert_eq!(child_state(&mark), "reaped");
+                return;
+            }
+        }
+        panic!("子が期限の中で番号を書けなかった");
+    }
+
+    /// 割込みでは、子へ SIGKILL を送り、回収せずに返す。
+    #[test]
+    fn an_interrupt_kills_the_child_without_reaping_it() {
+        let tree = Tree::new("interrupt-state");
+        let mark = tree.0.join("mark");
+        let mut fired = false;
+        let result = run_to_stop(&mark, Duration::from_secs(25), &mut || {
+            // 子が番号を書いた後の、最初の確かめでだけ真を返す。
+            let now = !fired && mark.exists();
+            fired |= now;
+            now
+        });
+        assert_eq!(result, Err(RunError::Interrupted));
+        assert_eq!(child_state(&mark), format!("zombie:{}", libc::SIGKILL));
+    }
+
+    const OWN_STDIN: &str = "R4J_PROCESS_OWN_STDIN";
+
+    /// 本文を渡さない子の標準入力は、いつも`/dev/null`にする(自分の標準入力を継がせない)。
+    #[test]
+    fn a_child_without_input_never_reads_our_own_stdin() {
+        if std::env::var_os(OWN_STDIN).is_some() {
+            let result = run_plain(&[b"cat".to_vec()]);
+            assert_eq!(
+                result,
+                Ok(Completed {
+                    returncode: 0,
+                    stdout: Vec::new(),
+                    stderr: Vec::new()
+                })
+            );
+            println!("own stdin was not read");
+            return;
+        }
+        let tree = Tree::new("own-stdin");
+        let data = tree.0.join("data");
+        std::fs::write(&data, b"must not be read\n").unwrap();
+        // 中身のあるファイルを標準入力にして、自分自身のこのテストだけを動かす。
+        let output = Std::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "issue_body::tests::a_child_without_input_never_reads_our_own_stdin",
+                "--nocapture",
+                "--test-threads=1",
+            ])
+            .env(OWN_STDIN, "1")
+            .stdin(std::fs::File::open(&data).unwrap())
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+        let text = String::from_utf8_lossy(&output.stdout);
+        assert!(text.contains("own stdin was not read"), "{text}");
     }
 }

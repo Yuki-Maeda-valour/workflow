@@ -3109,7 +3109,7 @@ APIは [native/README.md](../native/README.md#候補の採用と改名r4c)、比
 |---|---|
 | `cli/examples/s2e_contract.rs` | 検査専用の入口。9コマンドと、比較用の内部readerの隠しコマンド3つ(`reader-host-settings`・`reader-components`・`reader-policy-digest`)を動かす。`#![forbid(unsafe_code)]` |
 | `cli/src/commands/environment_guard/` | 引数・出力・Pythonの値とJSON・文字列とパス・予算・ファイル操作・部品の木・記録・Git設定・控え・9コマンド・reader。製品の登録表には入れない |
-| `platform/src/environment_guard.rs` | 安全でないOS呼出しを閉じる所。ディレクトリ一覧・`readlinkat`・排他作成・リンクを辿らない`chmod`・子の起動(`fork`と`execve`)・信号・利用者データベース・`main`より前の初期化 |
+| `platform/src/environment_guard.rs` | 安全でないOS呼出しを閉じる所。ディレクトリ一覧(本体は、#615から`listing.rs`)・`readlinkat`・排他作成・リンクを辿らない`chmod`・子の起動(`fork`と`execve`)・信号・利用者データベース・`main`より前の初期化 |
 | `native/ci/check_s2e.py`ほか | 旧版との比較器(`s2e_commands.py`)・比較器自身の検査(`test_s2e.py`)・固定入力と固定期待(`s2e_fixtures/`) |
 
 - `unsafe`は`platform`の中だけに置く。例外は、公開する`unsafe`関数`capture_inherited_sigpipe`(`#[doc(hidden)]`。展開した側の`static`からローダーが呼ぶ形でだけ使う)と、マクロを展開した側(検査専用入口とplatformのテスト)に生まれる`#[unsafe(link_section)]`の`static`である。外部のマクロの展開なので、`#![forbid(unsafe_code)]`には当たらない。`cli`の`environment_guard`は`unsafe`を使わない。
@@ -3293,7 +3293,7 @@ APIは [native/README.md](../native/README.md#environment-guardの環境照合s2
 |---|---|
 | `cli/examples/r4h_contract.rs` | 検査専用の入口。`R4H_CONTRACT_*`の環境変数(時計・期限・決まった地点の信号とファイルの変更)と、旧版が読む`COLUMNS`・`LINES`・`TZ`・`TZDIR`を読み、値の構造体で部品へ渡す。`#![forbid(unsafe_code)]` |
 | `cli/src/commands/host_check/` | 引数の解析・Pythonの出力の溜め方と終わり方・JSON・`realpath`・ファイルの安全な読み書き・時刻・6コマンド。環境変数を読まない。製品の登録表には入れない |
-| `cli/src/commands/environment_guard/`(S2E) | Pythonの値・JSON・例外・出力の部品を使う。足したのは、`pyjson.rs`の名前の重複を確かめる読み方(`Hooks::Pairs`)と、`fsio.rs`の2つの関数の公開だけで、S2Eの動きは変えていない |
+| `cli/src/commands/environment_guard/`(S2E) | Pythonの値・JSON・例外・出力の部品を使う。#615から、引数の解析の本体(`subcommand_args.rs`)も使う。R4H-1で足したのは、`pyjson.rs`の名前の重複を確かめる読み方(`Hooks::Pairs`)と、`fsio.rs`の2つの関数の公開だけで、S2Eの動きは変えていない |
 | `platform/src/r4h.rs` | 安全でないOS呼出しを閉じる所。`renameat`・自分への`SIGTERM`・Macの`tzset`と`localtime_r`と`strftime` |
 | `native/ci/check_r4h.py`ほか | 旧版との比較器・比較器自身の検査(`test_r4h.py`)・固定期待と起動の補助(`r4h_fixtures/`) |
 
@@ -5191,14 +5191,14 @@ R4X-5 で変えた共用の部品:
 | 場所 | 責務 |
 |---|---|
 | `cli/src/commands/issue_body/` | 引数・起動と出力と例外の表示・文字列とJSONと日時・ファイル・gh と git と`ssh -G`の呼出し・originの判定・5コマンド。製品の登録表には入れない。`#![forbid(unsafe_code)]` |
-| `platform/src/issue_body.rs` | 旧`subprocess.run`と同じ子の起動と待ち、Cの標準エラー(`fprintf`・`fputs`)と同じ書き方の書き込み。安全でないOS呼出しを閉じる所 |
+| `platform/src/issue_body.rs` | 子の起動と待ちの薄い包み(本体は`r4g/process.rs`。#615でまとめた)、Cの標準エラー(`fprintf`・`fputs`)と同じ書き方の書き込み。安全でないOS呼出しを閉じる所 |
 | `cli/tests/issue_body.rs` | 検査専用の入口(`harness = false`)。mainの前に、R4Uの`capture_before_main`を呼ぶ`static`を置く |
 | `cli/tests/issue_body_units.rs` | 単体検査(Pythonを使わない) |
 | `native/ci/check_r4j.py`・`test_r4j.py`・`r4j_probe.c` | 比較器・比較器の自己検査・起動と記録の道具(親だけに効く書き込みの差し込みを兼ねる。下の「比較器の部品」) |
 | `native/fixtures/r4j/values.json` | 単体検査の固定期待(15項目)。比較器が本家3.10.11で毎回作り直して、同じことを確かめる |
 
 - 共有ファイルは足すだけにした(2026-11-12 11:57の決定)。`native/crates/cli/Cargo.toml`の末尾の`[[test]]`(`issue_body`・`harness = false`)と、`native/crates/platform/src/lib.rs`の`pub mod issue_body;`の1行である。
-- `unsafe`は`platform/src/issue_body.rs`の中だけに置く。公開するのは安全な関数だけで、公開する`unsafe`関数は足していない。例外は`tests/issue_body.rs`の`static`だけである(R4Uの`tests/check_links.rs`と同じ形。ファイルの根は`#![deny(unsafe_code)]`で、`static`だけに`#[allow(unsafe_code)]`を付ける)。
+- R4Jが足した`unsafe`は`platform/src/issue_body.rs`の中だけに置く(子の起動と待ちは、#615から`r4g/process.rs`の本体を呼ぶ)。公開するのは安全な関数だけで、公開する`unsafe`関数は足していない。例外は`tests/issue_body.rs`の`static`だけである(R4Uの`tests/check_links.rs`と同じ形。ファイルの根は`#![deny(unsafe_code)]`で、`static`だけに`#[allow(unsafe_code)]`を付ける)。
 - 次の部品は`#[path]`で読み込んだ。元のファイルは変えていない。
   - R4Uの`check_links/`の`pyio.rs`・`oserror.rs`・`startup.rs`・`path.rs`・`posix.rs`。
   - `resolve_task_dir/`の`bytes.rs`・`unicode.rs`。
@@ -5214,7 +5214,7 @@ R4X-5 で変えた共用の部品:
 | 起動・出力・終了 | R4Uの`run`と同じ順に起動を確かめる。標準出力と標準エラーは、R4Uの`pyio.rs`と同じ2段で溜め、libcの`write`を通して書く。終わりの書き出しの失敗は終了120 |
 | 例外の表示 | 呼出履歴は旧版と同じ行を出す。`File`欄は固定名にする。段の表(`traceback.rs`の`frames::ALL`。220行)の各行が、旧版3本と本家3.10.11の標準ライブラリのその行の字面と関数名に合うことを、比較器が毎回確かめる。型の名前は`__main__.IssueError`・`__main__.ExecutionError`である(下の「Issue #498の本文の誤り」) |
 | 文字列・JSON・日時 | Pythonの文字列と同じく、符号位置の列で持つ(単独のサロゲートを失わない)。JSONの入れ子の上限は、呼出しの場所ごとに991段(`preflight`の権限)か990段(ほかの場所)。上限の近くの読み取りの誤り7種と定数(`NaN`など)も、旧版と同じ所で`RecursionError`にする。日時はPython 3.10の`datetime.fromisoformat`と同じに読む |
-| 子の起動 | R4Gの`platform::r4g::process`の`python_run`の内部を、`r4g/process.rs`を変えずに`issue_body.rs`へコピーし、3点(本文を渡すパイプ・時間の上限なし・生の環境)を足した。コピーした範囲と元の行と違いは、`issue_body.rs`の先頭の表にある。PATHの探し方・子へ渡すfd(0〜2だけ)・子の信号・環境・`LC_CTYPE`の書き換えを旧版に合わせる |
+| 子の起動 | 本体は`platform::r4g::process`の`subprocess_run`で、`issue_body.rs`には薄い包みを置く。はじめは`issue_body.rs`へコピーしたが、#615で1か所へまとめた([コマンドをまたいで使う共通の部品](#コマンドをまたいで使う共通の部品615))。PATHの探し方・子へ渡すfd(0〜2だけ)・子の信号・環境・`LC_CTYPE`の書き換えを旧版に合わせる |
 | originの判定 | 旧`judge`の手順を、`issue_body/origin.rs`に同じ順で作った。R4Bの部品は使わない(子の起動が旧Pythonと違い、`judge`も非公開のため)。旧版と同じことは、比較の群`origin`で確かめる |
 | 時間の上限 | gh は60秒、`ssh -G`は10秒、git は上限なし。入口`run`は固定の値を使う。検査の入口だけが、`run_with_limits`へ短い時間(環境変数`R4J_TEST_LIMITS`)を渡す |
 | SIGINT | 子を待つ間に受けたら、旧版と同じく子の終わりを最大0.25秒待ち、まだ動いていればSIGKILLを送る。呼出履歴(比べるのは最初と最後の行)を出し、標準出力の残りを書き出してから、SIGINTで自分を終える(22:31の決定) |
@@ -5753,7 +5753,7 @@ R4Q で認めた旧版との差は、`__CF_USER_TEXT_ENCODING`(02:41)と、閉�
 | 場所 | 責務 |
 |---|---|
 | `cli/src/commands/publish_guard/` | 引数・起動と出力と例外の表示・確かめ・送信・本文・PRの作成と照合。`#![forbid(unsafe_code)]` |
-| `platform/src/publish_guard.rs` | 旧`subprocess.run`と同じ子の起動と待ち、本文を開く操作と読む操作。R4Nの`unsafe`はここと、下の検査入口の`static`だけに置く |
+| `platform/src/publish_guard.rs` | 子の起動と待ちの薄い包み(本体は`r4g/process.rs`。#615でまとめた)、本文を開く操作と読む操作。R4Nの`unsafe`はここと、下の検査入口の`static`だけに置く |
 | `cli/examples/publish_guard_contract.rs` | 検査専用の入口(以下、検査入口)。mainの前に、R4Uの`capture_before_main`を呼ぶ`static`を置く |
 | `native/ci/check_r4n.py`・`test_r4n.py` | 比較器(旧版とRust版の結果を比べる道具)と、その自己検査 |
 | `native/ci/r4n_fault_shim.c`・`r4n_state_probe.c` | 旧版へ故障を起こす共有ライブラリと、偽の道具の起動時の状態を書く記録係 |
@@ -6275,15 +6275,15 @@ flowchart TD
 |---|---|
 | `cli/examples/review_guard_contract.rs` | 検査専用の入口。`R4V_CONTRACT_*`の環境変数(差し込み・上限・解析の結果の出力)を読む。`argv[0]`が`diff-snapshot.sh`に完全に一致するときだけ、`main`の最初でS3Dの入口へ入る。先頭の引数が`--review-guard-check-process`に完全に一致するときだけ、[監督の子の入口](#監督の子の入口r4v-3)へ入る(R4V-3で足した) |
 | `cli/src/commands/review_guard/` | 本体。製品の登録表には入れない。検査専用の環境変数を読まない |
-| `cli/src/commands/subcommand_args.rs` | サブコマンドを持つ旧`argparse`の再現の本体。引数の表を渡して使う。表に依らない |
-| `platform/src/review_guard.rs` | OS操作を2つ持つ。事前検査の子の起動(`run`。シェルを使わず、`PATH`も探さない)と、フォルダの一覧(`Listing`。「開く」と「読む」を分けた部品)である |
+| `cli/src/commands/environment_guard/subcommand_args.rs` | サブコマンドを持つ旧`argparse`の再現の本体。引数の表を渡して使う。表に依らない(#615でS2Eの下へ移した) |
+| `platform/src/review_guard.rs` | 事前検査の子の起動(`run`。シェルを使わず、`PATH`も探さない)。フォルダの一覧(`Listing`)は、#615で`platform/src/listing.rs`へ移した |
 | `native/ci/check_review_guard.py`ほか | 旧版との比較器・変異(わざと入れる不具合)を流す入口・場面と固定の期待(`review_guard_fixtures/`) |
 
 - 値・JSON・文字・例外・出力の部品はS2Eのもの、`git`と`grep`の起動はR4Nの`publish_guard::run`、本文ダイジェストはR4Aのもの、事前検査の中身はS3Dのものを使う。どれも変えていない。
-- `subcommand_args.rs`と`platform/src/review_guard.rs`は、既存の部品を変えずに新しく書いた。前から在る部品と役割が重なるので、同じ関数のコピーを1つにまとめる[Issue #615](https://github.com/Yuki-Maeda-valour/workflow/issues/615)の対象に入る。
+- `subcommand_args.rs`と`platform/src/review_guard.rs`は、R4V-1の時点では、既存の部品を変えずに新しく書いた。前から在る部品と重なる引数の解析とフォルダの一覧は、#615で1か所へまとめた([コマンドをまたいで使う共通の部品](#コマンドをまたいで使う共通の部品615))。
   - `subcommand_args.rs`を書いた理由: 8サブコマンド・繰り返せる引数・必須・選択肢・整数・既定値の全部を、変更なしで扱える部品が無かった。
   - `platform/src/review_guard.rs`の`run`を書いた理由: 標準入力を継ぎ、標準出力と標準エラーの両方を受け取り、3番以上の記述子を渡さない起動の部品が無かった。R4V-3の`run-checks`は、この部品ではなくR4Qの部品を使う。
-  - 同じファイルの`Listing`を書いた理由: S2Eの`environment_guard::scan_dir`は、開いてすぐ読む。そのため、旧版の`os.scandir`と同じ所(開いた後・読む前)に、差し込みの地点を置けなかった。
+  - `Listing`を書いた理由: S2Eの`environment_guard::scan_dir`は、開いてすぐ読む。そのため、旧版の`os.scandir`と同じ所(開いた後・読む前)に、差し込みの地点を置けなかった。
 
 #### 契約の要点(R4V-1)
 
@@ -6354,7 +6354,7 @@ flowchart TD
 | `store::safe_output(guard, path, root)` | 出力先の確かめ → なし | 2・3 |
 | `store::output_json(guard, path, data, root, label)` | → 書いた生バイトのsha256 | 2・3 |
 | `files::read_regular(guard, path, label)`・`files::create_bytes(guard, path, raw)` | → 生バイト・なし | 2・3 |
-| `files::sorted_names(guard, site, path)` | フォルダのパス → 名前の一覧(文字番号の順)。中で`platform`の`review_guard::Listing`を使い、差し込みの地点`site`は「開く」までを囲む | 2・3 |
+| `files::sorted_names(guard, site, path)` | フォルダのパス → 名前の一覧(文字番号の順)。中で`platform`の`listing::Listing`を使い、差し込みの地点`site`は「開く」までを囲む | 2・3 |
 | `paths::public_path(guard, root, path, patterns, label)`・`paths::rel_path(root, path, label)` | → なし・相対パス | 2・3 |
 | `child::git(guard, cwd, args, input, missing_ok)`・`child::excluded_paths(guard, paths, patterns)` | → 標準出力・当たったパスの集合 | 2・3 |
 | `source::checked_digest(guard, raw)` | 生バイト → 本文ダイジェスト(`PyValue`)。差し込みの地点`BODY_DIGEST`を通る。旧版の`body_digest`の呼び出し(R4V-2では978行)を移すときは、こちらを使う | 2 |
@@ -6683,9 +6683,9 @@ flowchart TD
 | 174〜228 | 除外の判定・glob(パスの型)からERE(`grep`の正規表現)への変換・除外の列 | `secrets.rs` |
 | 344〜477 | 作業ツリーとJSONの読み取り・中身の照合 | `files.rs`(番号の計算は`sha1.rs`) |
 | 828〜915 | 3コマンドの本体 | `check.rs`・`exclude.rs`・`worktree.rs` |
-| 旧`secret-profiles.py` | 機密指定の部品 | `../secret_profiles/` |
+| 旧`secret-profiles.py` | 機密指定の部品 | `../secret_profiles/`(既定の指定・和集合・commitの中のprofileの読み取りは、#615から`core`の`s3d_profile/union.rs`) |
 
-`secret_profiles/process.rs`の`docstrings_removed`・起動と終わり方の処理と、`integrate_guard/child.rs`の`Executable`は、既存の部品を変えずに新しく書いた。`review_guard/`の部品とほぼ同じ処理なので、同じ関数のコピーを1つにまとめる[Issue #615](https://github.com/Yuki-Maeda-valour/workflow/issues/615)の対象に入る。
+`secret_profiles/process.rs`の`docstrings_removed`・起動と終わり方の処理と、`integrate_guard/child.rs`の`Executable`は、既存の部品を変えずに新しく書いた。`review_guard/`の部品とほぼ同じ処理だが、文と控える時点が違うので、#615でもまとめずに残した([残した物](#まとめずに残した物615))。
 
 #### 契約の要点(R4M-1)
 
@@ -6926,6 +6926,67 @@ R4M-2で足した`SIGCHLD`の件には、両版とも止まるが結果が違う
   - 本体の直接の子に届いたときは、両版とも終了1で止まる。この形は比較に入れた。
 
 比較の手順・件数・時間は [testing.mdのR4M-2の比較](testing.md#r4m-2の比較)、APIは [native/README.md](../native/README.md#integrate-guardのmergestage-resolvedcommitr4m-2) にある。
+
+### コマンドをまたいで使う共通の部品(#615)
+
+[Issue #615](https://github.com/Yuki-Maeda-valour/workflow/issues/615)で、別々のコマンドのRust版が持っていた4種類の処理のうち、下の図の範囲を、種類ごとに1か所へまとめた。動きは変えていない。ほかに残した物は[表](#まとめずに残した物615)にある。
+
+```mermaid
+flowchart LR
+  S2E --> A[引数の解析]
+  R4H --> A
+  R4V --> A
+  R4M --> A
+  R4G --> P[子の起動]
+  R4J --> P
+  R4N --> P
+  R4K --> U[機密指定の和集合]
+  R4M --> U
+  R4D4[R4D-4] --> U
+  S3D --> U
+  S2E --> L[フォルダの一覧]
+  R4K --> L
+  R4V --> L
+```
+
+R4MとR4Vは、R4Nの包みを通して子を起動する。
+
+| 部品(`native/crates/`の下) | 旧版の元 | 使う側の違いの渡し方 |
+|---|---|---|
+| `cli/src/commands/environment_guard/subcommand_args.rs` | サブコマンドを持つ`argparse` | 引数の表(`Table`・`Opt`)で渡す |
+| `platform/src/r4g/process.rs`の`subprocess_run` | `subprocess.run` | 標準入力・時間の上限・環境・決めた実行ファイルを引数で渡す。起動の間のSIGINTを見るかは、列挙型`StartInterrupt`で渡す |
+| `core/src/s3d_profile/union.rs` | `secret-profiles.py`の、入出力を持たない所 | gitへの問い合わせを関数で渡す |
+| `platform/src/listing.rs` | `os.scandir(fd)` | 「開く」と「読む」を分け、1件ずつ呼ぶ側の関数へ渡す |
+
+- `StartInterrupt`には既定値が無い。呼ぶ側は、SIGINTを見るか見ないかを必ず書く。
+- R4JとR4Nは、`platform`の`issue_body`と`publish_guard`に、同じ名前の薄い包みを残した。`cli`の呼ぶ側は変えていない。
+
+#### まとめずに残した物(#615)
+
+| 種類 | 残した物 | 理由 |
+|---|---|---|
+| 引数の解析 | R4J・R4K・R4G・S2L・R4D-4・R4Qなど、ほかの`argparse`の再現 | 文字の型と返す物が違う |
+| 子の起動 | S2Eの`spawn` | 配布済みの製品の中にある。ほかのfdを閉じる手段・信号のマスク・後始末が違う |
+| 子の起動 | R4Cの`run_in_dir_with_executable` | 信号の処理の中で子を止めて回収する。寄せると、割込みの後に子が残りうる |
+| 子の起動 | R4Vの`platform::review_guard::run` | 標準入力を継ぎ、回収できない子を誤りにする。ほかは終了値0にする |
+| 子の起動 | R4VとR4Mの、実行ファイルの控え・失敗の変換・起動と終わり方 | 文・差し込みの口・控える時点が違う。まとめて減る行は少ない |
+| 子の起動 | R4D-2b・R4Q・R4R・旧bashの子・標準ライブラリで起動する所 | 作業場所・セッション・上限などが、それぞれの旧版に合わせてある |
+| 機密指定 | gitの起動と、失敗の文と終了値 | 環境・上限・文が、使う側ごとに違う |
+| 機密指定 | 空のtreeかの判定と、object formatの答えの空白の扱い | 答えの読み方が、使う側ごとに違う。R4Kは0x0bを空白に数えない |
+| 機密指定 | R4D-4の、今のprofileの読み取りと計画への足し方 | 予算と`EINTR`の扱いが違う。計画のJSONへ足す |
+| 機密指定 | `core/src/loop_state/`の既定の3つと検査 | 旧`loop-state.py`の別の処理である |
+| 一覧 | `loop_state.rs`の`DirectoryNames` | 配布済みの製品。Macでの先頭への戻し方が違う |
+| 一覧 | `r4g/fs.rs`・`diagnostic.rs` | glibcの読み方を自前で再現している |
+| 一覧 | `implement_agent.rs`・`r4e.rs` | `getcwd`の再現である。項目の番号を見て、途中で先頭へ戻す |
+| 一覧 | `implement_guard.rs`の`tree_list` | 項目の種類も返し、先頭へ戻さない |
+
+#### コピーを戻さないための検査(#615)
+
+- `native/ci/scripts/test_shared_parts.py`は、まとめた処理の定義が、決めたファイルに1か所だけ在ることを確かめる。部品を足すときは、`DEFINITIONS`に1行足す。
+- 部品を変えたら、`native/ci/shared_mutations.py`の変異を流し、使う側の全部が見つけることを確かめる。1つの側だけで見つかる変異は不合格になる。
+- 機密指定の部品か旧版を変えたら、`native/ci/secret_union_cases.py --check`も流す。
+
+流し方は[testing.mdの共通の部品の変異](testing.md#共通の部品の変異615)にある。
 
 ### CIのジョブの分け方とまとめ方(#603)
 

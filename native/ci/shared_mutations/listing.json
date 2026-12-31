@@ -1,0 +1,267 @@
+{
+ "mutations": [
+  {
+   "id": "listing-names-collected-first",
+   "file": "native/crates/platform/src/listing.rs",
+   "old": "        let result = self.rest(each);\n",
+   "new": "        let (mut each, mut names) = (each, Vec::new());\n        let result = self\n            .rest(|name| {\n                names.push(name.to_vec());\n                Ok(())\n            })\n            .and_then(|()| {\n                names\n                    .iter()\n                    .try_for_each(|name| each(name).map_err(ScanError::Callback))\n            });\n",
+   "why": "名前を 1 件ずつ渡さず、全部を読んでから渡す",
+   "sides": {
+    "s2e": {
+     "test": {
+      "package": "dev-workflow-platform",
+      "names": [
+       "environment_guard::tests::scan_dir_hands_over_names_before_reading_the_rest"
+      ]
+     }
+    }
+   }
+  },
+  {
+   "id": "listing-callback-failure-ignored",
+   "file": "native/crates/platform/src/listing.rs",
+   "old": "each(name).map_err(ScanError::Callback)?;",
+   "new": "let _ = each(name).map_err(ScanError::Callback);",
+   "why": "呼ぶ側の失敗を捨てて、読み続ける",
+   "sides": {
+    "s2e": {
+     "test": {
+      "package": "dev-workflow-platform",
+      "names": [
+       "environment_guard::tests::scan_dir_skips_dots_visits_one_by_one_and_rewinds"
+      ]
+     }
+    },
+    "r4k": {
+     "compare": {
+      "tool": "check_implementer_choice.py",
+      "select": [
+       "--only",
+       "config-link"
+      ]
+     }
+    }
+   }
+  },
+  {
+   "id": "listing-rewind-lost",
+   "file": "native/crates/platform/src/listing.rs",
+   "old": "            let _ = fs::seek(self.fd, SeekFrom::Start(0));\n",
+   "new": "",
+   "why": "読み終えた後に、位置を先頭へ戻さない",
+   "sides": {
+    "s2e": {
+     "test": {
+      "package": "dev-workflow-platform",
+      "names": [
+       "environment_guard::tests::scan_dir_skips_dots_visits_one_by_one_and_rewinds"
+      ]
+     }
+    },
+    "r4v": {
+     "test": {
+      "package": "dev-workflow-platform",
+      "names": [
+       "review_guard::tests::a_listing_reads_after_the_open_and_always_rewinds"
+      ]
+     }
+    }
+   }
+  },
+  {
+   "id": "listing-second-read-not-reopened",
+   "file": "native/crates/platform/src/listing.rs",
+   "old": "        if self.dir.is_none() {",
+   "new": "        if false && self.dir.is_none() {",
+   "why": "2 回目の読みで開き直さず、空の一覧を全部と取り違える",
+   "sides": {
+    "r4v": {
+     "test": {
+      "package": "dev-workflow-platform",
+      "names": [
+       "review_guard::tests::a_listing_reads_after_the_open_and_always_rewinds"
+      ]
+     }
+    }
+   }
+  },
+  {
+   "id": "listing-duplicate-failure-untold",
+   "file": "native/crates/platform/src/listing.rs",
+   "old": ".map_err(|code| ScanError::Dup(os_error(code)))?;",
+   "new": ".map_err(|code| ScanError::Os(os_error(code)))?;",
+   "why": "fd の複製の失敗を、読取りの失敗と区別しない",
+   "sides": {
+    "s2e": {
+     "test": {
+      "package": "dev-workflow-platform",
+      "names": [
+       "environment_guard::tests::scan_dir_tells_a_failed_duplicate_from_a_failed_read"
+      ]
+     }
+    }
+   }
+  },
+  {
+   "id": "listing-read-failure-as-end",
+   "file": "native/crates/platform/src/listing.rs",
+   "old": "            let entry = entry.map_err(|code| ScanError::Os(os_error(code)))?;\n",
+   "new": "            let Ok(entry) = entry else { break };\n",
+   "why": "読取りの失敗を、一覧の終わりと取り違える",
+   "sides": {
+    "s2e": {
+     "test": {
+      "package": "dev-workflow-platform",
+      "names": [
+       "environment_guard::tests::scan_dir_tells_a_failed_duplicate_from_a_failed_read"
+      ]
+     }
+    },
+    "r4v": {
+     "test": {
+      "package": "dev-workflow-platform",
+      "names": [
+       "review_guard::tests::a_listing_reads_after_the_open_and_always_rewinds"
+      ]
+     }
+    }
+   }
+  },
+  {
+   "id": "listing-first-entry-only",
+   "file": "native/crates/platform/src/listing.rs",
+   "old": "        while let Some(entry) = self.dir.as_mut().and_then(Dir::read) {",
+   "new": "        if let Some(entry) = self.dir.as_mut().and_then(Dir::read) {",
+   "why": "最初の 1 件だけを読んで終わる",
+   "sides": {
+    "s2e": {
+     "test": {
+      "package": "dev-workflow-platform",
+      "names": [
+       "environment_guard::tests::scan_dir_skips_dots_visits_one_by_one_and_rewinds"
+      ]
+     }
+    },
+    "r4k": {
+     "compare": {
+      "tool": "check_implementer_choice.py",
+      "select": [
+       "--only",
+       "config-order"
+      ]
+     }
+    },
+    "r4v": {
+     "compare": {
+      "tool": "check_review_guard.py",
+      "select": [
+       "--only",
+       "E-walk-late-file"
+      ]
+     }
+    }
+   }
+  }
+ ],
+ "exceptions": [
+  {
+   "id": "listing-names-collected-first",
+   "side": "r4k",
+   "why": "渡す順は同じで、途中で中身が変わる件でも、1 回の読取りに収まる数では違いが出ない",
+   "test": {
+    "package": "dev-workflow-platform",
+    "names": [
+     "environment_guard::tests::scan_dir_hands_over_names_before_reading_the_rest"
+    ]
+   }
+  },
+  {
+   "id": "listing-names-collected-first",
+   "side": "r4v",
+   "why": "全部を集めてから使うので、渡す時点の違いが結果に出ない",
+   "test": {
+    "package": "dev-workflow-platform",
+    "names": [
+     "environment_guard::tests::scan_dir_hands_over_names_before_reading_the_rest"
+    ]
+   }
+  },
+  {
+   "id": "listing-callback-failure-ignored",
+   "side": "r4v",
+   "why": "全部を集めるだけの関数を渡すので、呼ぶ側の失敗が起きない",
+   "test": {
+    "package": "dev-workflow-platform",
+    "names": [
+     "environment_guard::tests::scan_dir_skips_dots_visits_one_by_one_and_rewinds"
+    ]
+   }
+  },
+  {
+   "id": "listing-rewind-lost",
+   "side": "r4k",
+   "why": "フォルダを開くたびに新しい fd で 1 回だけ読むので、戻さなくても結果に出ない",
+   "test": {
+    "package": "dev-workflow-platform",
+    "names": [
+     "environment_guard::tests::scan_dir_skips_dots_visits_one_by_one_and_rewinds"
+    ]
+   }
+  },
+  {
+   "id": "listing-second-read-not-reopened",
+   "side": "s2e",
+   "why": "開いた一覧を 1 回だけ読む",
+   "test": {
+    "package": "dev-workflow-platform",
+    "names": [
+     "review_guard::tests::a_listing_reads_after_the_open_and_always_rewinds"
+    ]
+   }
+  },
+  {
+   "id": "listing-second-read-not-reopened",
+   "side": "r4k",
+   "why": "開いた一覧を 1 回だけ読む",
+   "test": {
+    "package": "dev-workflow-platform",
+    "names": [
+     "review_guard::tests::a_listing_reads_after_the_open_and_always_rewinds"
+    ]
+   }
+  },
+  {
+   "id": "listing-duplicate-failure-untold",
+   "side": "r4k",
+   "why": "2 つの失敗を同じ文にするので、区別が結果に出ない",
+   "test": {
+    "package": "dev-workflow-platform",
+    "names": [
+     "environment_guard::tests::scan_dir_tells_a_failed_duplicate_from_a_failed_read"
+    ]
+   }
+  },
+  {
+   "id": "listing-duplicate-failure-untold",
+   "side": "r4v",
+   "why": "2 つの失敗を同じ文にするので、区別が結果に出ない",
+   "test": {
+    "package": "dev-workflow-platform",
+    "names": [
+     "environment_guard::tests::scan_dir_tells_a_failed_duplicate_from_a_failed_read"
+    ]
+   }
+  },
+  {
+   "id": "listing-read-failure-as-end",
+   "side": "r4k",
+   "why": "開いた後のフォルダの読取りを失敗させる場面が、比較器に無い",
+   "test": {
+    "package": "dev-workflow-platform",
+    "names": [
+     "environment_guard::tests::scan_dir_tells_a_failed_duplicate_from_a_failed_read"
+    ]
+   }
+  }
+ ]
+}

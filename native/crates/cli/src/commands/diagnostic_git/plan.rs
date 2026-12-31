@@ -23,6 +23,7 @@ use super::request::{
 use super::runtime::{Runtime, is_within, join, realpath};
 use super::state::{Error, State, under};
 use dev_workflow_core::loop_state::CodepointString;
+use dev_workflow_core::s3d_profile::union::DEFAULT_PATHS;
 use dev_workflow_core::s3d_profile::validate_glob;
 use dev_workflow_platform::{diagnostic as os, diagnostic_process};
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -47,8 +48,6 @@ const ROLES: [&str; 9] = [
     "observed-ref",
 ];
 const DEFAULT_POLICY: &str = "snapshot-v1";
-/// 計画にいつも入れる glob。
-pub const DEFAULT_PATHS: [&str; 3] = [".env", ".env.*", ".dev.vars"];
 /// 計画のファイルの大きさの上限(16MiB)。
 const MAX_PLAN_BYTES: u64 = 16 * 1024 * 1024;
 /// 1 つの式の長さの上限(UTF-8 のバイト数)。

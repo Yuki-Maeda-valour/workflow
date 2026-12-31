@@ -9,7 +9,7 @@ const MANIFEST: &str = include_str!(concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/../../ci/diff_snapshot_fixtures/cases.json"
 ));
-fn snapshot(root: &Path) -> Snapshot {
+pub(super) fn snapshot(root: &Path) -> Snapshot {
     // A run exports its throw-away index (1260) for the rest of that run; an
     // earlier in-process run must not lend it to this snapshot's Git children.
     process::export("GIT_INDEX_FILE", None);

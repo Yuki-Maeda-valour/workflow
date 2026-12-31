@@ -3,8 +3,8 @@
 //! 旧版 `diagnostic-runtime.py` の `Runtime` と `diagnostic-output.py` が、本家 CPython 3.10 を通して行う OS の呼出しと、
 //! 同じ状態・同じ errno にする。
 //!
-//! - 起動([`spawn`])は旧 `subprocess.Popen(…, close_fds=True)` と同じ状態で `execve` する。手順は R4J の
-//!   `issue_body.rs`(`fork_exec`・`child_main`)から写し、作業場所の移動と、標準出力・標準エラーの受け継ぎを足した。
+//! - 起動([`spawn`])は旧 `subprocess.Popen(…, close_fds=True)` と同じ状態で `execve` する。手順は R4G の
+//!   `r4g/process.rs`(`fork_exec`・`child_main`)から写し、作業場所の移動と、標準出力・標準エラーの受け継ぎを足した。
 //!   `/` の無い実行ファイル名の探索は移さない(呼出元は絶対パスだけを渡す)ので、`EINVAL` にする。
 //! - 子([`Child`])は、落としても、止めも待ちもしない(旧 `Popen` と同じ。監督は呼出元の `Runtime` が行う)。
 //! - 信号の処理の中で行うのは、停止の印を立てることか `_exit` だけである。

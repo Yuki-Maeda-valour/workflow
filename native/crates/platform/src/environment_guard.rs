@@ -19,13 +19,15 @@
 
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use rustix::fd::{BorrowedFd, OwnedFd};
-use rustix::fs::{self, AtFlags, Dir, Mode, OFlags};
+use rustix::fs::{self, AtFlags, Mode, OFlags};
 use std::ffi::{CString, c_char, c_int};
 use std::io;
 use std::os::fd::{AsFd, AsRawFd};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
+use crate::listing::Listing;
+pub use crate::listing::ScanError;
 pub use crate::restore_taskmd::{S_IFDIR, S_IFLNK, S_IFMT, S_IFREG};
 
 /// 旧版が比べるstatの値を損失なく持つ。
@@ -202,42 +204,12 @@ pub fn raise_open_file_limit(want: libc::rlim_t) -> io::Result<libc::rlim_t> {
     Ok(target)
 }
 
-/// `scan_dir`の失敗: OSの誤りか、呼び出し側の関数の失敗。
-#[derive(Debug)]
-pub enum ScanError<E> {
-    /// fdの複製に失敗した(旧版の`os.scandir(fd)`は、ファイル名の無い`OSError`にする)。
-    Dup(io::Error),
-    /// `fdopendir`か読取りに失敗した(旧版は、ファイル名がfdの整数の`OSError`にする)。
-    Os(io::Error),
-    Callback(E),
-}
-
-/// `os.scandir(fd)`と同じ読み方。fdを複製して`fdopendir`し(読み取り権限だけで読める)、
-/// 1項目ごとに`each`を呼ぶ(旧版の`tick(1)`と名前の追加の間に、次の項目を読まない)。
-/// `.`と`..`は渡さない。順序はOSが返した順。終わったら(失敗でも)fdの位置を先頭へ戻す
-/// (旧版の`ScandirIterator_closedir`の`rewinddir`。複製したfdは位置を共有するため)。
+/// `os.scandir(fd)`と同じ読み方。開いてすぐ、1項目ごとに`each`を呼ぶ。読み方の決まりは[`crate::listing`]に書いてある。
 pub fn scan_dir<E>(
     fd: BorrowedFd<'_>,
-    mut each: impl FnMut(&[u8]) -> Result<(), E>,
+    each: impl FnMut(&[u8]) -> Result<(), E>,
 ) -> Result<(), ScanError<E>> {
-    let duplicate =
-        rustix::io::fcntl_dupfd_cloexec(fd, 0).map_err(|code| ScanError::Dup(errno(code)))?;
-    let mut dir = Dir::new(duplicate).map_err(|code| ScanError::Os(errno(code)))?;
-    let result = (|| {
-        while let Some(entry) = dir.read() {
-            let entry = entry.map_err(|code| ScanError::Os(errno(code)))?;
-            let name = entry.file_name().to_bytes();
-            if name != b"." && name != b".." {
-                each(name).map_err(ScanError::Callback)?;
-            }
-        }
-        Ok(())
-    })();
-    drop(dir);
-    // 複製したfdは位置を共有する。rustixの`Dir::rewind`は次の読取りの前に巻き戻す印を持つだけなので、
-    // glibcの`rewinddir`と同じく、fdの位置を直接先頭へ戻す(失敗は旧版も無視する)。
-    let _ = fs::seek(fd, rustix::fs::SeekFrom::Start(0));
-    result
+    Listing::open_or_dup(fd)?.read_each(each)
 }
 
 /// Macの`select`が受ける待ち時間の上限(秒)。旧版の`select`は、これを超えると`EINVAL`にする。
@@ -1650,6 +1622,48 @@ mod tests {
         );
         assert_eq!(seen, 1);
         assert_eq!(scan_names(root.as_fd()).unwrap().len(), 3);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// 名前を全部集めてからではなく、1項目を読むごとに渡す。1回の`getdents`に収まらない数の名前を置き、渡されたときの
+    /// 位置(元のfdと共有している)が、最初と最後で違うことで確かめる。Macの位置の進み方は確かめていないので、Linuxだけで流す。
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn scan_dir_hands_over_names_before_reading_the_rest() {
+        let dir = unique_dir("scan-interleaved");
+        for number in 0..2000 {
+            std::fs::write(dir.join(format!("{number:0>60}")), b"").unwrap();
+        }
+        let root = open_dir_path(&dir);
+        let mut places = Vec::new();
+        scan_dir::<()>(root.as_fd(), |_| {
+            places.push(fs::seek(root.as_fd(), fs::SeekFrom::Current(0)).unwrap());
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(places.len(), 2000);
+        assert_ne!(places.first(), places.last());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// 旧版の`OSError`の形が違うので、fdの複製の失敗を、開いた後の失敗と区別する。読取りの失敗を、空の一覧にしない。
+    #[test]
+    fn scan_dir_tells_a_failed_duplicate_from_a_failed_read() {
+        // SAFETY: 開いていない番号。複製の`fcntl`へ渡すだけで、`EBADF`になる。
+        let closed = unsafe { BorrowedFd::borrow_raw(c_int::MAX) };
+        let result = scan_dir::<()>(closed, |_| Ok(()));
+        assert!(
+            matches!(&result, Err(ScanError::Dup(error)) if error.raw_os_error() == Some(libc::EBADF)),
+            "{result:?}"
+        );
+        let dir = unique_dir("scan-file");
+        std::fs::write(dir.join("f"), b"").unwrap();
+        let file = std::fs::File::open(dir.join("f")).unwrap();
+        let result = scan_dir::<()>(file.as_fd(), |_| Ok(()));
+        assert!(
+            matches!(&result, Err(ScanError::Os(error)) if error.raw_os_error() == Some(libc::ENOTDIR)),
+            "{result:?}"
+        );
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

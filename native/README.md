@@ -952,7 +952,7 @@ D2(#542)で、製品の登録表へ2つの起動の形を足しました(`run_pr
   - `bootstrap`・`copy`・`pair`・`dispatch`: `bootstrap`、`read`・`exec`・`hook`、`verify-pair`と、コマンドの振り分け。
   - `reader`: 内部reader3つ(`read_host_settings`・`read_components`・`component_policy_digest`)のAPI。Pythonの値と同じ意味の型(`PyValue`)か、旧版の例外と同じ型名と理由を持つエラーを返します。
 - `crates/platform/src/environment_guard.rs`は、S2Eだけが使うOS操作を、安全な関数で公開します(例外は、`main`より前に呼ぶ`unsafe`関数`capture_inherited_sigpipe`だけです)。
-  - ディレクトリ一覧・`readlinkat`・排他作成・`fchmod`・リンクを辿らない`chmod`・`fsync`・`mkdirat`・標準入力の期限つき待ち(`poll`。Macの`verify-pair`は旧版の`select`と同じ呼出しを使う)。`go`の待ち(`wait_readable_interruptible`)は約100ミリ秒に区切り、待ちの前と区切りごとに`SIGINT`の印を見ます。残りの時間は、入口で決めた期限(単調な時計)から区切りごとに計算し、区切りの回数では数えません(区切り1回が延びても、合計は期限を大きく越えません)。子の`wait`も、`WNOHANG`と最大10ミリ秒の休みで印を見直します(印を見てから待ちに入るまでに届いた信号を取りこぼさないため)。
+  - ディレクトリ一覧(本体は、#615から`listing.rs`)・`readlinkat`・排他作成・`fchmod`・リンクを辿らない`chmod`・`fsync`・`mkdirat`・標準入力の期限つき待ち(`poll`。Macの`verify-pair`は旧版の`select`と同じ呼出しを使う)。`go`の待ち(`wait_readable_interruptible`)は約100ミリ秒に区切り、待ちの前と区切りごとに`SIGINT`の印を見ます。残りの時間は、入口で決めた期限(単調な時計)から区切りごとに計算し、区切りの回数では数えません(区切り1回が延びても、合計は期限を大きく越えません)。子の`wait`も、`WNOHANG`と最大10ミリ秒の休みで印を見直します(印を見てから待ちに入るまでに届いた信号を取りこぼさないため)。
   - 子の起動(`fork`と`execve`。PATHの探し方・受け継ぐfd・子の信号の設定を旧Pythonの`subprocess`に合わせます)と、`SIGINT`・`SIGXFSZ`の扱い、利用者データベースの読取り(`~user`)。
   - `unsafe`は、この1ファイルの関数の中だけに置きます(各所に安全の理由を書きました)。ただし、初期化の表への登録の`static`だけは、マクロを展開した側(下の5つの入口とplatformのテスト)に生まれます(下の`main`より前の初期化を参照)。`cli`の`environment_guard`は`unsafe`を使いません。
 - `crates/cli/examples/s2e_contract.rs`は検査専用入口です。`#![forbid(unsafe_code)]`で、9コマンドを動かします。
@@ -1058,7 +1058,7 @@ D2(#542)で、製品の登録表へ2つの起動の形を足しました(`run_pr
 製品CLIの登録表・help・配布・既存呼出元は変えていません。未登録・未配布です。
 
 - 本体は`crates/cli/src/commands/host_check/`にあります。役割は次のとおりです。
-  - `args`: 9コマンドの旧`argparse`(Python 3.10)と同じ引数の解析・使い方の誤り・help(`COLUMNS`と端末の幅)。
+  - `args`: 9コマンドの旧`argparse`(Python 3.10)と同じ引数の解析・使い方の誤り・help(`COLUMNS`と端末の幅)。#615から、解析の本体はS2Eの下の`subcommand_args.rs`で、ここには引数の表と読み口があります。
   - `runtime`・`py`: 旧版の`main`の失敗の変換(終了3・20・2)、捕まえない例外の報告、差し込みの受け口(`Inject`。既定の`Plain`は何もしません)、旧版の31行目の`import time`の確かめの位置、Pythonの`str()`と`repr()`。
   - `fs`・`realpath`: リンクを辿らない読み書き・一時ファイルと`rename`・`fsync`の順、Python 3.10の`posixpath.realpath`。
   - `localtime`: 証明の日時(`time.strftime('%Y-%m-%dT%H:%M:%S%z')`)と、`import time`の確かめ(`import_time`)。Linuxはglibc 2.39の時刻帯の手順をRustで作り直し、MacはOSのlibcを呼びます。
@@ -1383,7 +1383,7 @@ D2(#542)で、製品の登録表へ2つの起動の形を足しました(`run_pr
   - `Command { args, env, input, timeout }`: `args`の先頭が実行するプログラムの名前で、子の`argv[0]`にもなります。`input`が`None`なら標準入力は`/dev/null`(`O_RDWR`)、`timeout`が`None`なら上限なしです。
   - `Environment::Mapping(&PythonEnviron)`は gh に渡す`os.environ`の辞書、`Environment::Inherit(&[Vec<u8>])`は git と ssh に渡す生の環境の項目の列です(名前を確かめず、そのまま`execve`に渡します)。
   - `interrupted`は、旧Pythonの「信号を受けた印」を読む関数です。R4J は`platform::check_links::take_interrupt`をつなぎます(印はR4Uの1つだけにそろえます)。
-  - R4Gの`r4g::process::python_run`の内部を、`r4g/process.rs`を変えずにコピーし、3点を足しました。足したのは、本文を`select.PIPE_BUF`バイトずつ渡すパイプ・時間の上限なし・生の環境です。コピーした範囲と元の行と違いは、ファイルの先頭の表にあります。
+  - 本体は、R4Gの`r4g::process::subprocess_run`の1つだけです。ここには薄い包みを置きます(#615で、コピーをなくしました)。起動の間のSIGINTは見ません(`StartInterrupt::Ignore`)。
   - 待ちはスレッドを使わず`poll`で行います。fork の後の子では、確保もpanicもせず、async-signal-safeなlibcの呼出しだけで`execve`か`_exit`へ進みます。
 - `write_c_stderr(data: &[u8]) -> usize`: バッファなしのCの標準エラー(`fprintf`・`fputs`)と同じ書き方で、fd 2へ書きます。旧Pythonが地域設定の警告を書く形です。
   - Linuxは、glibcの標準入出力と同じく、libcの`write`を通らない`rustix`で書きます(共有ライブラリの差し込みを通りません)。
@@ -1588,7 +1588,7 @@ Linuxでの比較には、bash 5.2.21(Ubuntu 24.04の版)が必要です。違�
   - `ChildCommand { args, env, executable, input }`: `executable`があれば、そのパスだけを実行します。`args`の先頭は子の`argv[0]`です。`executable`が`None`なら、子の環境の`PATH`から探します。
   - `input`は標準入力へ渡す本文です。`None`なら`/dev/null`です。
   - `timeout`が`None`なら、上限なしで待ちます。
-  - R4Gの`r4g/process.rs`の非公開の部品をコピーし、本文を渡すパイプと`executable`を足しました。
+  - 本体は、R4Gの`r4g::process::subprocess_run`の1つだけです。ここには薄い包みを置きます(#615で、コピーをなくしました)。起動の間のSIGINTも見ます(`StartInterrupt::Watch`)。
 - `open_body_root`・`open_body_directory`・`open_body_file`・`fstat_body`・`read_body`: 本文を、symlinkをたどらずに1段ずつ開いて読みます。
 - `is_dir`・`stdout_terminal_columns`: フォルダかの確かめと、端末の幅です。幅が0なら0のまま返します。
 - `append_newline_to_body`・`stop_self`: 検査入口の故障の規則だけが使います。
@@ -1716,15 +1716,16 @@ Linuxでの比較には、bash 5.2.21(Ubuntu 24.04の版)が必要です。違�
   - `CHILD_NAME`(`diff-snapshot.sh`)は、事前検査の子の`argv[0]`です。使う側の`main`は、この名前に完全に一致するとき、最初にS3Dの入口へ入る必要があります。
   - 使う側の`main`は、監督の子の入口への分かれ道も要ります([R4V-3](#review-guardのrun-checksr4v-3))。
 - R4V-2・R4V-3へ渡す関数の名前と値は、[設計の入口の表](../docs/design.md#r4v-2とr4v-3へ渡す入口)に固定しました。
-- `crates/cli/src/commands/subcommand_args.rs`は、サブコマンドを持つ旧`argparse`(Python 3.10.11)の再現です。crateの中で使えます(`pub(crate)`)。
-  - 使う側は、`Table`(道具の名前・説明・コマンド)と、`Opt`(`store`・`append`・`required`・`choices`・`int`・`default`)の表を渡します。
+- `crates/cli/src/commands/environment_guard/subcommand_args.rs`は、サブコマンドを持つ旧`argparse`(Python 3.10.11)の再現です。crateの中で使えます(`pub(crate)`)。S2E・R4H・R4V・R4Mが使います(#615で、3つの再現を1つにまとめました)。
+  - 使う側は、`Table`(道具の名前・説明・コマンド)と、`Opt`(`store`・`append`・`store_true`・`required`・`choices`・`int`・`default`)の表を渡します。
   - 長い名前の省略・曖昧なときの誤り・`=`の形・`-h`・`--`・負の数の形の値・知らない引数の誤りも、旧版と同じに扱います。
-- `crates/platform/src/review_guard.rs`は、事前検査の子の起動と、フォルダの一覧を、安全な関数で公開します。
+- `crates/platform/src/review_guard.rs`は、事前検査の子の起動を、安全な関数で公開します。
   - `run(path, argv, timeout, interrupted)`: 渡されたパスだけを直接起動し、`Finished`(終了コード・標準出力・標準エラー)か`Failure`(`Spawn`・`Timeout`・`Interrupted`・`Os`)を返します。
   - 作業場所・標準入力・環境は受け継ぎ、3番以上の記述子は渡しません。子を回収した後は、その番号へ信号を送りません。
-  - `Listing::open(fd)`・`Listing::read()`: フォルダの一覧の「開く」と「読む」を分けた部品です。`.`と`..`は返しません。終わると、失敗しても読む位置を先頭へ戻します。
+- `crates/platform/src/listing.rs`は、開いたフォルダの名前の一覧です(#615で、S2EとR4Vのコピーを1つにまとめました)。
+  - `Listing::open(fd)`・`Listing::read()`: 一覧の「開く」と「読む」を分けた部品です。`.`と`..`は返しません。終わると、失敗しても読む位置を先頭へ戻します。
     - Linuxの`open`は中身を読みません。Macの`open`は、最初の一塊を読みます。
-    - S2Eの`environment_guard::scan_dir`と役割が重なるので、同じ関数のまとめ(#615)の対象です。
+    - S2EとR4Kは、`environment_guard::scan_dir`から同じ部品を使います。まとめずに残した物は、[設計の表](../docs/design.md#まとめずに残した物615)にあります。
 - `crates/cli/examples/review_guard_contract.rs`は検査専用の入口です。次の環境変数は、この入口だけが読みます。値の形が違えば、本体を動かさずに終了コード97で止まります。
 
 | 環境変数 | 働き |
@@ -1792,14 +1793,14 @@ Linuxでの比較には、bash 5.2.21(Ubuntu 24.04の版)が必要です。違�
 
 - `crates/cli/src/commands/integrate_guard/`の役割は次のとおりです。
   - `mod`: `main`の流れ・出力・1回の実行の状態(`Guard`)・上限の値(`Limits`)・失敗の型(`Stop`・`Failure`)。
-  - `args`: 6コマンドの引数の表。解析の本体は`subcommand_args.rs`です。
+  - `args`: 6コマンドの引数の表。解析の本体は`environment_guard/subcommand_args.rs`です。
   - `child`: `git`・`grep`・自分の実行物の子の起動と、実行物の取り直し。
   - `readers`・`secrets`・`files`: `git`の出力の読み取りと取り込みの照合・除外の列・作業ツリーとJSONの読み取り。
   - `sha1`: gitの番号と合わせるための計算。セキュリティの用途には使いません。
   - `check`・`exclude`・`worktree`: 3コマンドの本体。
   - `inject`: 決まった地点で変化を起こす差し込みの口。既定の`Plain`は何もしません。
 - 起動の入口は`integrate_guard::run_process(arguments, hooks)`です。戻り値は終了コードです。
-- `crates/cli/src/commands/secret_profiles/`は、機密のパスの一覧を作る部品です。`integrate_guard`を参照しません。
+- `crates/cli/src/commands/secret_profiles/`は、機密のパスの一覧を作る部品です。`integrate_guard`を参照しません。和集合の本体は、`core`の`s3d_profile::union`です(#615)。
   - 入口は`secret_profiles::run_process(arguments, hooks)`です。入出力は旧`secret-profiles.py --cwd <フォルダ> [--ref <SHA>]…`と同じです。
   - `process`は、旧Pythonの起動・標準の出力・子の起動・終わり方の部品です。`integrate_guard`も使います。
 - 使う側の`main`は、`argv[0]`が`diff-snapshot.sh`(`child::DIFF_SNAPSHOT`)に完全に一致するときはS3Dの入口へ、`secret-profiles.py`(`secret_profiles::NAME`)に完全に一致するときは`secret_profiles`へ、最初に入る必要があります。
@@ -1896,8 +1897,8 @@ R4D-1(#481)は、閉じる失敗を返すために `platform` で `try_close` �
 R4D-2(#484)の `platform/src/diagnostic.rs` は、`platform` で既に有効な rustix の `process` 機能の `getcwd`・`geteuid` と、`fs` の一覧の読み取り(Linux は `RawDir`、Mac は `Dir`)を使います。新しい機能も自作の `unsafe` も足していません(閉じる失敗は R4D-1 の `close_owned` を使います)。理由は [設計のR4D-2節](../docs/design.md#診断の-json-と上限付きの読み取りr4d-2) にあります。
 R4Gも `platform` の `libc` を使います。R4G が足した自作の `unsafe` は、`platform` の `r4g` の3つのファイル(`startup.rs`・`fs.rs`・`process.rs`)だけに置き、`restore_taskmd` には足しません。理由と範囲は [設計のR4G節](../docs/design.md#保護記録の探索reviewsの配置内蔵のgit読取りr4g)にあります。
 S3I-Aが起動するのは、本文の復元の GNU `cp` だけです(R4R の部品が起動します)。S3I-Bが起動するのは、gitと退避の `cp -a` だけです(`platform` の `implement_guard` の `fork` と `execve` で起動します。`rustix` の機能と依存の版は増やしていません)。`platform` の `implement_guard` が、検査専用入口の OS の呼び出しに `libc` と `unsafe` を使います(並びの例は上の S3I-A の節)。Macの `strerror_text` は `restore_taskmd` に足しました。`rm -rf` の走査は `rustix` の `openat`・`Dir`・`statat`・`unlinkat` を使い、`unsafe` を増やしていません。
-R4Jも `platform` の `libc` を使います。R4J が足した自作の `unsafe` は、`platform/src/issue_body.rs` の1ファイルだけに置きます(R4G の `r4g/process.rs` からコピーした子の起動と待ちと、標準入出力への書き込み)。例外は、検査用の実行物 `crates/cli/tests/issue_body.rs` の、main の前に呼ぶ static の `#[unsafe(link_section)]` です(R4U と同じ形。Linux 用と Mac 用の2つの定義があり、組み込まれるのはどちらか1つ。`#[allow(unsafe_code)]` はこの static だけに付けます)。公開する `unsafe` 関数は足していません。範囲は [設計のR4J節](../docs/design.md#issue本文の取得更新作成r4j)にあります。
-R4Nも `platform` の `libc` を使います。R4N が足した自作の `unsafe` は、`platform/src/publish_guard.rs` の1ファイルに置きます。例外は、検査用の実行物 `crates/cli/examples/publish_guard_contract.rs` の、main の前に呼ぶ static の属性です(R4J と同じ形)。公開する `unsafe` 関数は足していません。
+R4Jも `platform` の `libc` を使います。R4J が足した自作の `unsafe` は、`platform/src/issue_body.rs` の1ファイルだけに置きます(標準入出力への書き込み。子の起動と待ちは、#615 から `r4g/process.rs` の本体を呼びます)。例外は、検査用の実行物 `crates/cli/tests/issue_body.rs` の、main の前に呼ぶ static の `#[unsafe(link_section)]` です(R4U と同じ形。Linux 用と Mac 用の2つの定義があり、組み込まれるのはどちらか1つ。`#[allow(unsafe_code)]` はこの static だけに付けます)。公開する `unsafe` 関数は足していません。範囲は [設計のR4J節](../docs/design.md#issue本文の取得更新作成r4j)にあります。
+R4Nも `platform` の `libc` を使います。R4N が足した自作の `unsafe` は、`platform/src/publish_guard.rs` の1ファイルに置きます(子の起動と待ちは、#615 から `r4g/process.rs` の本体を呼びます)。例外は、検査用の実行物 `crates/cli/examples/publish_guard_contract.rs` の、main の前に呼ぶ static の属性です(R4J と同じ形)。公開する `unsafe` 関数は足していません。
 YAML部品は `saphyr-parser 0.1.2`の局所修正版です。`arraydeque =0.5.1`・`thiserror =2.0.21`を固定し、ライセンス原文を保持します。[出典と更新手順](crates/yaml-parser/UPSTREAM.md)に従い、自動で上流の新版へ替えないでください。
 共有の `Cargo.toml`・`Cargo.lock`・CLI入口と登録表・coreの公開する型とテストは、タスクごとに変更担当を1名へ固定してください。
 

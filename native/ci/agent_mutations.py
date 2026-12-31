@@ -247,17 +247,17 @@ def fixture_path(text, example, option='--fixture'):
     return path
 
 
-def finish(prefix, problems, chosen, total, partial):
-    """最後の行を出し、終了値を返す。一部だけを流した回は、合格に数えない。"""
+def finish(prefix, problems, chosen, total, partial, found='比較器が結果の違いを出した'):
+    """最後の行を出し、終了値を返す。一部だけを流した回は、合格に数えない。`found` は、何をもって見つけたとするか。"""
     for problem in problems:
         print(f'{prefix}: 不合格: {problem}', file=sys.stderr)
     if problems:
         print(f'{prefix}: 不合格: {len(problems)} 件')
         return 1
     if partial:
-        print(f'{prefix}: 部分実行(合格に数えない): {total} 件のうち {chosen} 件の変異の全部で、比較器が結果の違いを出した')
+        print(f'{prefix}: 部分実行(合格に数えない): {total} 件のうち {chosen} 件の変異の全部で、{found}')
         return PARTIAL_EXIT
-    print(f'{prefix}: 合格: {chosen} 件の変異の全部で、比較器が結果の違いを出した')
+    print(f'{prefix}: 合格: {chosen} 件の変異の全部で、{found}')
     return 0
 
 

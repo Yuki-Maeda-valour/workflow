@@ -1,14 +1,18 @@
 //! サブコマンドを持つ旧版の道具の `argparse`(Python 3.10.11)の再現。引数の表を渡して使う。
 //!
-//! 入れてある機能は、旧版の表が使う物だけ: `store`・`append`・`required`・`choices`・`type=int`・`default`・`--help`・
-//! サブコマンド。旧 `argparse` が既定で受け付ける形(長い名前の省略と曖昧の誤り・`=` の形・`-h`・`--`・負の数の形の値・
+//! 入れてある機能は、旧版の表が使う物だけ: `store`・`store_true`・`append`・`required`・`choices`・`type=int`・
+//! `default`・`nargs=REMAINDER` の位置引数・`--help`・サブコマンド。旧 `argparse` が既定で受け付ける形(長い名前の省略と曖昧の誤り・`=` の形・`-h`・`--`・負の数の形の値・
 //! 知らない引数の誤り)も同じに扱う。
 //!
-//! 表は、この本体に依らない(R4V-1 の表は `review_guard/args.rs`)。翻訳ファイルの効果は再現しない(全コマンド共通の決定)。
-use crate::commands::environment_guard::pyops::text;
-use crate::commands::environment_guard::pystr::{cps, decimal, parse_int, repr};
-use crate::commands::environment_guard::pyvalue::{PyDict, PyInt, PyValue};
-use crate::commands::environment_guard::runtime::StreamKind;
+//! 表は、この本体に依らない。表は各側の `args.rs` にある(S2E の `environment_guard`・R4H の `host_check`・R4V-1 の
+//! `review_guard`・R4M-1 の `integrate_guard`)。翻訳ファイルの効果は再現しない(全コマンド共通の決定)。
+//!
+//! `environment_guard/` の中に置くのは、文字列と値の型をここに頼るためと、`mod commands` を持たない検査専用の入口が
+//! この部品ごと取り込めるようにするため。読み込みは `super::` にする。
+use super::pystr::{cps, decimal, parse_int, repr};
+use super::pyvalue::{PyDict, PyInt, PyValue};
+use super::runtime::StreamKind;
+use dev_workflow_core::loop_state::CodepointString;
 use std::collections::{BTreeMap, HashMap};
 
 type Cps = Vec<u32>;
@@ -19,14 +23,16 @@ const HELP_TEXT: &str = "show this help message and exit";
 
 /// `add_argument` の `action`。
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) enum Action {
+pub enum Action {
     Store,
     Append,
+    /// `store_true`(値を取らない。既定は偽)。
+    StoreTrue,
 }
 
 /// `add_argument` の `default`。
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) enum Default {
+pub enum Default {
     None,
     /// `default=[]`(`append` だけが使う)。
     EmptyList,
@@ -36,7 +42,7 @@ pub(crate) enum Default {
 
 /// `add_argument("--…", …)` の 1 行。値の名前(`dest`)は、名前の `-` を `_` にした物。
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct Opt {
+pub struct Opt {
     pub flag: &'static str,
     pub action: Action,
     pub required: bool,
@@ -47,7 +53,7 @@ pub(crate) struct Opt {
 
 impl Opt {
     /// `add_argument(flag)`。
-    pub(crate) const fn store(flag: &'static str) -> Self {
+    pub const fn store(flag: &'static str) -> Self {
         Self {
             flag,
             action: Action::Store,
@@ -59,34 +65,50 @@ impl Opt {
     }
 
     /// `add_argument(flag, action="append")`。
-    pub(crate) const fn append(flag: &'static str) -> Self {
+    pub const fn append(flag: &'static str) -> Self {
         Self {
             action: Action::Append,
             ..Self::store(flag)
         }
     }
 
-    pub(crate) const fn required(self) -> Self {
+    /// `add_argument(flag, action="store_true")`。
+    pub const fn store_true(flag: &'static str) -> Self {
+        Self {
+            action: Action::StoreTrue,
+            ..Self::store(flag)
+        }
+    }
+
+    pub const fn required(self) -> Self {
         Self {
             required: true,
             ..self
         }
     }
 
-    pub(crate) const fn choices(self, choices: &'static [&'static str]) -> Self {
+    pub const fn choices(self, choices: &'static [&'static str]) -> Self {
         Self { choices, ..self }
     }
 
-    pub(crate) const fn int(self) -> Self {
+    pub const fn int(self) -> Self {
         Self { int: true, ..self }
     }
 
-    pub(crate) const fn default(self, default: Default) -> Self {
+    pub const fn default(self, default: Default) -> Self {
         Self { default, ..self }
     }
 
     fn dest(&self) -> String {
         self.flag.trim_start_matches('-').replace('-', "_")
+    }
+
+    /// `_format_action_invocation`(値を取る名前は、値の名前を付ける)。
+    fn invocation(&self) -> String {
+        match self.action {
+            Action::StoreTrue => self.flag.to_owned(),
+            _ => format!("{} {}", self.flag, self.metavar()),
+        }
     }
 
     fn metavar(&self) -> String {
@@ -100,14 +122,16 @@ impl Opt {
 
 /// `add_parser(name)` の 1 つ。
 #[derive(Clone, Debug)]
-pub(crate) struct Command {
+pub struct Command {
     pub name: &'static str,
     pub options: Vec<Opt>,
+    /// `add_argument(name, nargs=argparse.REMAINDER)` の名前。
+    pub remainder: Option<&'static str>,
 }
 
 /// 道具 1 つの引数の表。`add_subparsers(dest="command", required=True)` の形だけを扱う。
 #[derive(Clone, Debug)]
-pub(crate) struct Table {
+pub struct Table {
     /// `os.path.basename(sys.argv[0])`(旧スクリプトの固定名)。
     pub prog: &'static str,
     /// `description`。`None` は説明なし。`textwrap` の `--` での切り方は扱わない(使う表が無い)。
@@ -117,31 +141,50 @@ pub(crate) struct Table {
 
 /// 引数の値 1 つ。
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub(crate) enum ArgValue {
-    Str(Cps),
+pub enum ArgValue {
+    Str(CodepointString),
     Int(PyInt),
     /// `--x=--` の値(旧 `argparse` は `--` を落とし、空の一覧を値にする)。
     EmptyList,
 }
 
+fn codepoints(value: &[u32]) -> CodepointString {
+    CodepointString::try_from_codepoints(value.to_vec()).expect("文字番号は範囲内")
+}
+
+impl ArgValue {
+    /// `str(value)`。空の一覧は `[]`。
+    pub fn py_str(&self) -> Cps {
+        match self {
+            ArgValue::Str(value) => value.as_codepoints().to_vec(),
+            ArgValue::Int(value) => cps(&value.to_decimal(0).expect("上限なし")),
+            ArgValue::EmptyList => cps("[]"),
+        }
+    }
+}
+
 /// `Namespace` の 1 欄。
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub(crate) enum NsValue {
+pub enum NsValue {
     None,
     One(ArgValue),
     Many(Vec<ArgValue>),
+    /// `store_true` の値。
+    Flag(bool),
+    /// `REMAINDER` の値(`--` も残る。外すかは使う側が決める)。
+    Words(Vec<CodepointString>),
 }
 
 /// `parse_args` の結果。欄は、選んだサブコマンドの表の全部。
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub(crate) struct Parsed {
+pub struct Parsed {
     pub command: &'static str,
     values: BTreeMap<String, NsValue>,
 }
 
 fn py_value(value: &ArgValue) -> PyValue {
     match value {
-        ArgValue::Str(value) => text(value.clone()),
+        ArgValue::Str(value) => PyValue::Str(value.clone()),
         ArgValue::Int(value) => PyValue::Int(value.clone()),
         ArgValue::EmptyList => PyValue::List(Vec::new()),
     }
@@ -149,16 +192,52 @@ fn py_value(value: &ArgValue) -> PyValue {
 
 impl Parsed {
     /// 欄の値。表に無い欄は `None`(旧 `getattr(args, name, None)`)。
-    pub(crate) fn get(&self, dest: &str) -> Option<&NsValue> {
+    pub fn get(&self, dest: &str) -> Option<&NsValue> {
         self.values.get(dest)
     }
 
-    pub(crate) fn set(&mut self, dest: &str, value: NsValue) {
+    /// `store` の値(指定も既定も無ければ `None`)。
+    pub fn value(&self, dest: &str) -> Option<&ArgValue> {
+        match self.get(dest) {
+            Some(NsValue::One(value)) => Some(value),
+            _ => None,
+        }
+    }
+
+    /// `append` の値。欄が無いときと、値が `None`(表に既定の無い `append`)のときは空。
+    pub fn many(&self, dest: &str) -> &[ArgValue] {
+        match self.get(dest) {
+            Some(NsValue::Many(items)) => items,
+            _ => &[],
+        }
+    }
+
+    /// `REMAINDER` の位置引数の値。
+    pub fn words(&self, dest: &str) -> &[CodepointString] {
+        match self.get(dest) {
+            Some(NsValue::Words(words)) => words,
+            _ => &[],
+        }
+    }
+
+    /// `store_true` の値(既定は `False`)。
+    pub fn flag(&self, dest: &str) -> bool {
+        matches!(self.get(dest), Some(NsValue::Flag(true)))
+    }
+
+    /// 全部の欄(固定の期待の検査が使う)。
+    pub fn entries(&self) -> impl Iterator<Item = (&str, &NsValue)> {
+        self.values
+            .iter()
+            .map(|(dest, value)| (dest.as_str(), value))
+    }
+
+    pub fn set(&mut self, dest: &str, value: NsValue) {
         self.values.insert(dest.to_owned(), value);
     }
 
     /// `vars(args)`。
-    pub(crate) fn to_dict(&self) -> PyDict {
+    pub fn to_dict(&self) -> PyDict {
         let mut dict = PyDict::new();
         dict.insert_str("command", PyValue::from(self.command));
         for (dest, value) in &self.values {
@@ -166,6 +245,10 @@ impl Parsed {
                 NsValue::None => PyValue::None,
                 NsValue::One(value) => py_value(value),
                 NsValue::Many(items) => PyValue::List(items.iter().map(py_value).collect()),
+                NsValue::Flag(value) => PyValue::Bool(*value),
+                NsValue::Words(words) => {
+                    PyValue::List(words.iter().cloned().map(PyValue::Str).collect())
+                }
             };
             dict.insert_str(dest, value);
         }
@@ -175,7 +258,7 @@ impl Parsed {
 
 /// 解析の途中で終わるとき(誤り・ヘルプ)の出力と終了値。
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub(crate) struct Exit {
+pub struct Exit {
     /// `write` の順。
     pub outputs: Vec<(StreamKind, Cps)>,
     pub code: i32,
@@ -183,7 +266,7 @@ pub(crate) struct Exit {
 
 /// 旧版が起動時に読む幅の元と、整数の桁の上限。
 #[derive(Clone, Debug)]
-pub(crate) struct ArgEnv {
+pub struct ArgEnv {
     /// `COLUMNS`(無ければ `None`)。
     pub columns: Option<Cps>,
     /// 標準出力の端末の幅(端末でなければ 80)。
@@ -194,7 +277,7 @@ pub(crate) struct ArgEnv {
 
 impl ArgEnv {
     /// `shutil.get_terminal_size().columns - 2`。`COLUMNS` が 0 以下か読めないときだけ端末の幅を使う。
-    fn width(&self) -> i64 {
+    pub fn width(&self) -> i64 {
         let columns = self
             .columns
             .as_deref()
@@ -346,6 +429,7 @@ struct Parser<'a> {
     description: Option<&'static str>,
     options: &'a [Opt],
     commands: &'a [Command],
+    remainder: Option<&'static str>,
     env: &'a ArgEnv,
 }
 
@@ -389,10 +473,12 @@ impl Parser<'_> {
             if option.required {
                 optionals.extend([option.flag.to_owned(), option.metavar()]);
             } else {
-                optionals.push(format!("[{} {}]", option.flag, option.metavar()));
+                optionals.push(format!("[{}]", option.invocation()));
             }
         }
-        let positionals = if self.commands.is_empty() {
+        let positionals = if self.remainder.is_some() {
+            vec!["...".to_owned()]
+        } else if self.commands.is_empty() {
             Vec::new()
         } else {
             vec![choices_text(&self.command_names()), "...".to_owned()]
@@ -424,15 +510,14 @@ impl Parser<'_> {
     fn help(&self) -> Exit {
         let width = self.env.width();
         let mut invocations = vec!["-h, --help".to_owned()];
-        invocations.extend(
-            self.options
-                .iter()
-                .map(|option| format!("{} {}", option.flag, option.metavar())),
-        );
-        let commands = (!self.commands.is_empty()).then(|| choices_text(&self.command_names()));
+        invocations.extend(self.options.iter().map(Opt::invocation));
+        let positional = match self.remainder {
+            Some(name) => Some(name.to_owned()),
+            None => (!self.commands.is_empty()).then(|| choices_text(&self.command_names())),
+        };
         let longest = invocations
             .iter()
-            .chain(&commands)
+            .chain(&positional)
             .map(|text| length(text) + 2)
             .max()
             .unwrap_or(0);
@@ -443,8 +528,8 @@ impl Parser<'_> {
             text.push_str(&wrap(description, width.max(11)).join("\n"));
             text.push_str("\n\n");
         }
-        if let Some(commands) = commands {
-            text.push_str(&format!("positional arguments:\n  {commands}\n\n"));
+        if let Some(positional) = positional {
+            text.push_str(&format!("positional arguments:\n  {positional}\n\n"));
         }
         text.push_str("options:\n");
         for (index, invocation) in invocations.iter().enumerate() {
@@ -600,13 +685,13 @@ impl Parser<'_> {
             if !option.choices.is_empty() && !option.choices.iter().any(|c| cps(c) == raw) {
                 return Err(self.invalid_choice(option.flag, raw, option.choices));
             }
-            ArgValue::Str(raw.to_vec())
+            ArgValue::Str(codepoints(raw))
         };
         let slot = values.entry(option.dest()).or_insert(NsValue::None);
         match (option.action, slot) {
             (Action::Append, NsValue::Many(items)) => items.push(value),
             (Action::Append, slot) => *slot = NsValue::Many(vec![value]),
-            (Action::Store, slot) => *slot = NsValue::One(value),
+            (_, slot) => *slot = NsValue::One(value),
         }
         Ok(())
     }
@@ -644,6 +729,16 @@ impl Parser<'_> {
                 }
             });
         }
+        if self.options[option].action == Action::StoreTrue {
+            if let Some(explicit) = &tuple.explicit {
+                let message = "ignored explicit argument ";
+                return Err(self.argument_error(option, message, Some(explicit)));
+            }
+            state.seen.push(option);
+            let dest = self.options[option].dest();
+            state.values.insert(dest, NsValue::Flag(true));
+            return Ok(start + 1);
+        }
         let (value, stop) = match &tuple.explicit {
             Some(explicit) => (explicit, start + 1),
             None if pattern.get(start + 1) == Some(&'A') => (&args[start + 1], start + 2),
@@ -662,6 +757,15 @@ impl Parser<'_> {
         pattern: &[char],
         state: &mut State,
     ) -> Result<usize, Exit> {
+        if let Some(name) = self.remainder {
+            if !std::mem::replace(&mut state.rest_taken, true) {
+                let words = args[start..].iter().map(|word| codepoints(word)).collect();
+                let words = NsValue::Words(words);
+                state.values.insert(name.to_owned(), words);
+                return Ok(args.len());
+            }
+            return Ok(start);
+        }
         let selected = &pattern[start..];
         let skip = selected.iter().take_while(|&&c| c == '-').count();
         if self.commands.is_empty() || state.chosen.is_some() || selected.get(skip) != Some(&'A') {
@@ -676,6 +780,7 @@ impl Parser<'_> {
             description: None,
             options: &command.options,
             commands: &[],
+            remainder: command.remainder,
             env: self.env,
         };
         let sub = parser.parse_known(&args[start + 1..])?;
@@ -692,9 +797,10 @@ impl Parser<'_> {
         let mut state = State::default();
         for option in self.options {
             let value = match option.default {
+                _ if option.action == Action::StoreTrue => NsValue::Flag(false),
                 Default::None => NsValue::None,
                 Default::EmptyList => NsValue::Many(Vec::new()),
-                Default::Str(value) => NsValue::One(ArgValue::Str(cps(value))),
+                Default::Str(value) => NsValue::One(ArgValue::Str(codepoints(&cps(value)))),
                 Default::Int(value) => NsValue::One(ArgValue::Int(PyInt::from_i64(value))),
             };
             state.values.insert(option.dest(), value);
@@ -761,15 +867,18 @@ struct State {
     seen: Vec<usize>,
     extras: Vec<Cps>,
     chosen: Option<Chosen>,
+    /// `REMAINDER` を取り終えたか。
+    rest_taken: bool,
 }
 
 /// `parser.parse_args(sys.argv[1:])`。
-pub(crate) fn parse_args(table: &Table, args: &[Cps], env: &ArgEnv) -> Result<Parsed, Exit> {
+pub fn parse_args(table: &Table, args: &[Cps], env: &ArgEnv) -> Result<Parsed, Exit> {
     let parser = Parser {
         prog: table.prog.to_owned(),
         description: table.description,
         options: &[],
         commands: &table.commands,
+        remainder: None,
         env,
     };
     let state = parser.parse_known(args)?;
@@ -788,8 +897,8 @@ pub(crate) fn parse_args(table: &Table, args: &[Cps], env: &ArgEnv) -> Result<Pa
 
 #[cfg(test)]
 mod tests {
+    use super::super::pystr::to_string;
     use super::*;
-    use crate::commands::environment_guard::pystr::to_string;
 
     fn env(columns: usize) -> ArgEnv {
         ArgEnv {
@@ -815,10 +924,12 @@ mod tests {
                             .default(Default::Str("fast")),
                         Opt::append("--name").default(Default::EmptyList),
                     ],
+                    remainder: None,
                 },
                 Command {
                     name: "stop",
                     options: vec![],
+                    remainder: None,
                 },
             ],
         }
@@ -835,6 +946,7 @@ mod tests {
                     Opt::append("--pattern").required(),
                     Opt::store("--mode").choices(&["x"]).required(),
                 ],
+                remainder: None,
             }],
         }
     }
@@ -845,6 +957,10 @@ mod tests {
             let text: String = exit.outputs.iter().map(|(_, t)| to_string(t)).collect();
             format!("{}|{text}", exit.code)
         })
+    }
+
+    fn text(value: &str) -> ArgValue {
+        ArgValue::Str(CodepointString::from(value))
     }
 
     fn last_line(result: Result<Parsed, String>) -> String {
@@ -858,7 +974,7 @@ mod tests {
     }
 
     fn one(value: &str) -> Option<NsValue> {
-        Some(NsValue::One(ArgValue::Str(cps(value))))
+        Some(NsValue::One(text(value)))
     }
 
     #[test]
@@ -903,10 +1019,7 @@ mod tests {
         );
         assert_eq!(
             parsed.get("name"),
-            Some(&NsValue::Many(vec![
-                ArgValue::Str(cps("a")),
-                ArgValue::Str(cps("-5"))
-            ]))
+            Some(&NsValue::Many(vec![text("a"), text("-5")]))
         );
         assert_eq!(
             parsed.get("pattern"),
@@ -1000,5 +1113,91 @@ mod tests {
         assert_eq!(wrap("a-1-bc de", 4), ["a-1-", "bc", "de"]);
         let help = run(&first(), &["-h"]).unwrap_err();
         assert!(help.contains("\n\n説明の first-word と 続き\n\npositional arguments:\n"));
+    }
+
+    /// `store_true` と `REMAINDER` を持つ表。
+    fn third() -> Table {
+        Table {
+            prog: "three.py",
+            description: None,
+            commands: vec![
+                Command {
+                    name: "run",
+                    options: vec![Opt::store_true("--hash"), Opt::store("--state")],
+                    remainder: Some("argv"),
+                },
+                Command {
+                    name: "check",
+                    options: vec![Opt::store_true("--hash")],
+                    remainder: None,
+                },
+            ],
+        }
+    }
+
+    #[test]
+    fn store_true_takes_no_value() {
+        let parsed = run(&third(), &["check"]).unwrap();
+        assert_eq!(parsed.get("hash"), Some(&NsValue::Flag(false)));
+        assert!(!parsed.flag("hash"));
+        // 省略した名前でも立つ。続く語は値にならない。
+        let parsed = run(&third(), &["check", "--ha", "--hash"]).unwrap();
+        assert!(parsed.flag("hash"));
+        assert!(matches!(
+            parsed.to_dict().get_str("hash"),
+            Some(PyValue::Bool(true))
+        ));
+        assert_eq!(
+            last_line(run(&third(), &["check", "--hash", "x"])),
+            "three.py: error: unrecognized arguments: x"
+        );
+        for (arg, shown) in [("--hash=", "''"), ("--ha=1", "'1'")] {
+            assert_eq!(
+                last_line(run(&third(), &["check", arg])),
+                format!(
+                    "three.py check: error: argument --hash: ignored explicit argument {shown}"
+                )
+            );
+        }
+        assert_eq!(
+            run(&third(), &["check", "-h"]).unwrap_err(),
+            "0|usage: three.py check [-h] [--hash]\n\noptions:\n  -h, --help  show this help message and exit\n  --hash\n"
+        );
+    }
+
+    #[test]
+    fn remainder_takes_the_rest_and_keeps_the_double_dash() {
+        let words = |parsed: &Parsed| -> Vec<String> {
+            parsed
+                .words("argv")
+                .iter()
+                .map(|word| to_string(word.as_codepoints()))
+                .collect()
+        };
+        let parsed = run(
+            &third(),
+            &["run", "--state", "s", "--", "ls", "--hash", "--"],
+        )
+        .unwrap();
+        assert_eq!(words(&parsed), ["--", "ls", "--hash", "--"]);
+        assert!(!parsed.flag("hash"));
+        // 最初の値の後は、名前の形でも残りに入る。
+        let parsed = run(&third(), &["run", "ls", "--state", "s", "-h"]).unwrap();
+        assert_eq!(words(&parsed), ["ls", "--state", "s", "-h"]);
+        assert_eq!(parsed.value("state"), None);
+        // 値が無ければ空。
+        assert_eq!(
+            run(&third(), &["run", "--hash"]).unwrap().get("argv"),
+            Some(&NsValue::Words(Vec::new()))
+        );
+        let help = run(&third(), &["run", "-h"]).unwrap_err();
+        assert!(
+            help.starts_with("0|usage: three.py run [-h] [--hash] [--state STATE] ...\n\n"),
+            "{help}"
+        );
+        assert!(
+            help.contains("\n\npositional arguments:\n  argv\n\n"),
+            "{help}"
+        );
     }
 }

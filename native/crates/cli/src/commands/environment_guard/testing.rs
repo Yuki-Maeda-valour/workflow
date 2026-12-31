@@ -70,28 +70,31 @@ pub fn with_big_stack(test: impl FnOnce() + Send + 'static) {
 
 /// 固定期待の `namespace`(`vars(args)` の型の印つきの形)。
 pub fn namespace_json(parsed: &super::args::Parsed) -> Value {
-    use super::args::{ArgValue, NsValue};
+    use super::args::ArgValue;
+    use super::subcommand_args::NsValue;
     let typed_arg = |value: &ArgValue| match value {
         ArgValue::Str(s) => json!({"t": "str", "v": s.as_codepoints()}),
         ArgValue::Int(i) => json!({"t": "int", "v": i.to_decimal(0).unwrap()}),
         ArgValue::EmptyList => json!({"t": "list", "v": []}),
     };
+    let typed_str =
+        |text: &str| json!({"t": "str", "v": text.chars().map(u32::from).collect::<Vec<_>>()});
     let mut map = serde_json::Map::new();
+    map.insert("command".to_owned(), typed_str(&parsed.command));
     for (dest, value) in parsed.namespace.entries() {
         let typed = match value {
             NsValue::None => json!({"t": "none"}),
-            NsValue::Value(v) => typed_arg(v),
+            NsValue::One(v) => typed_arg(v),
             NsValue::Many(items) => {
                 json!({"t": "list", "v": items.iter().map(typed_arg).collect::<Vec<_>>()})
             }
             NsValue::Words(words) => {
                 json!({"t": "list", "v": words.iter().map(|w| json!({"t": "str", "v": w.as_codepoints()})).collect::<Vec<_>>()})
             }
-            NsValue::Name(name) => {
-                json!({"t": "str", "v": name.chars().map(u32::from).collect::<Vec<_>>()})
-            }
+            // S2E の表は `store_true` を持たない。
+            NsValue::Flag(_) => unreachable!("store_true の欄は無い"),
         };
-        map.insert((*dest).to_owned(), typed);
+        map.insert(dest.to_owned(), typed);
     }
     Value::Object(map)
 }

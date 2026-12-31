@@ -1,4 +1,5 @@
-//! R4V(#590)専用の OS 部品。`review-guard` の事前検査の子の起動と、フォルダの一覧([`Listing`])を持つ。
+//! R4V(#590)専用の OS 部品。`review-guard` の事前検査の子の起動を持つ。フォルダの一覧([`Listing`])は、S2E・R4K と同じ部品
+//! (`listing.rs`)を使う。
 //!
 //! 事前検査の子の起動: 旧版は `subprocess.run(["bash", …], stdout=PIPE, stderr=PIPE, timeout=120)` で子を動かす。ここでは、呼出元が
 //! 控えた自分の実行ファイルを、決めた `argv` で直接の子にする。
@@ -8,16 +9,17 @@
 //! - 時間切れと `SIGINT` の流れは、R4N の `publish_guard::run` と同じ順(旧 `subprocess.run`)。
 //! - 子を回収した後は、その番号へ信号を送らない([`Direct::kill`])。回収できない子は、成功にしない。
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
-use rustix::fs::{Dir, SeekFrom, seek};
 use rustix::io::Errno;
 use std::ffi::{CString, OsStr};
 use std::io;
-use std::os::fd::{AsFd, BorrowedFd, OwnedFd, RawFd};
+use std::os::fd::{AsFd, OwnedFd, RawFd};
 use std::os::raw::c_char;
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::process::{CommandExt, ExitStatusExt};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
+
+pub use crate::listing::Listing;
 
 /// 旧 `Popen._sigint_wait_secs`。
 const SIGINT_WAIT: Duration = Duration::from_millis(250);
@@ -328,72 +330,6 @@ pub fn run(
         Ok(Waited::Timeout) => Err(child.stop(Failure::Timeout, interrupted)),
         Ok(Waited::Interrupted) => Err(child.after_interrupt(Some(deadline), true, interrupted)),
         Err(error) => Err(child.stop(Failure::Os(error), interrupted)),
-    }
-}
-
-fn os_error(code: Errno) -> io::Error {
-    io::Error::from_raw_os_error(code.raw_os_error())
-}
-
-/// 開いたフォルダの名前の一覧。旧 `os.scandir(fd)` の「開く」と「読む」を分けた形。
-///
-/// 読み方は S2E の `environment_guard::scan_dir` と同じ(複製した fd で開く・`.` と `..` は渡さない・順序は OS が
-/// 返した順・終わったら失敗でも位置を先頭へ戻す)。あちらは開いてすぐ読むので、間に変化を起こす比較に使えない。
-/// 同じ関数のまとめ(#615)の対象。
-///
-/// 中身を読む時点は OS で違う。Linux の [`Listing::open`] は読まない。Mac の `fdopendir` は、最初の一塊を読む。
-pub struct Listing<'fd> {
-    fd: BorrowedFd<'fd>,
-    dir: Option<Dir>,
-}
-
-impl<'fd> Listing<'fd> {
-    /// fd を複製して `fdopendir` する。
-    pub fn open(fd: BorrowedFd<'fd>) -> io::Result<Self> {
-        let dir = Some(Self::start(fd)?);
-        Ok(Self { fd, dir })
-    }
-
-    fn start(fd: BorrowedFd<'_>) -> io::Result<Dir> {
-        let duplicate = rustix::io::fcntl_dupfd_cloexec(fd, 0).map_err(os_error)?;
-        Dir::new(duplicate).map_err(os_error)
-    }
-
-    /// 名前をすべて読む。2 回目からは、開き直して先頭から読む(`EINTR` で呼び直されても、途中までの一覧を
-    /// 全部と取り違えない)。
-    pub fn read(&mut self) -> io::Result<Vec<Vec<u8>>> {
-        if self.dir.is_none() {
-            self.dir = Some(Self::start(self.fd)?);
-        }
-        let result = self.rest();
-        self.close();
-        result
-    }
-
-    fn rest(&mut self) -> io::Result<Vec<Vec<u8>>> {
-        let mut names = Vec::new();
-        while let Some(entry) = self.dir.as_mut().and_then(Dir::read) {
-            let entry = entry.map_err(os_error)?;
-            let name = entry.file_name().to_bytes();
-            if name != b"." && name != b".." {
-                names.push(name.to_vec());
-            }
-        }
-        Ok(names)
-    }
-
-    /// 複製した fd は位置を共有する。旧 `ScandirIterator_closedir` の `rewinddir` と同じく、先頭へ戻す
-    /// (失敗は旧版も無視する)。
-    fn close(&mut self) {
-        if self.dir.take().is_some() {
-            let _ = seek(self.fd, SeekFrom::Start(0));
-        }
-    }
-}
-
-impl Drop for Listing<'_> {
-    fn drop(&mut self) {
-        self.close();
     }
 }
 

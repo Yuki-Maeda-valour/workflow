@@ -23,8 +23,6 @@ mod environment_guard;
 mod host_check;
 #[path = "../src/commands/review_guard/mod.rs"]
 mod review_guard;
-#[path = "../src/commands/subcommand_args.rs"]
-mod subcommand_args;
 #[allow(dead_code, clippy::duplicate_mod)]
 #[path = "../src/commands/task_digest/mod.rs"]
 mod task_digest_definition;
@@ -34,7 +32,6 @@ mod commands {
     pub(crate) use super::check_process;
     pub(crate) use super::environment_guard;
     pub(crate) use super::host_check;
-    pub(crate) use super::subcommand_args;
     pub(crate) use super::task_digest_definition as task_digest;
 }
 

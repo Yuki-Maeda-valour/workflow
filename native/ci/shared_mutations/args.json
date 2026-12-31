@@ -1,0 +1,248 @@
+{
+ "mutations": [
+  {
+   "id": "args-store-true",
+   "file": "native/crates/cli/src/commands/environment_guard/subcommand_args.rs",
+   "old": "state.values.insert(dest, NsValue::Flag(true));",
+   "new": "state.values.insert(dest, NsValue::Flag(false));",
+   "why": "store_true の引数を渡しても立たない",
+   "sides": {
+    "r4h": {
+     "test": {
+      "package": "dev-workflow-cli",
+      "example": "r4h_contract",
+      "names": [
+       "host_check::args::tests::argparse_cases_match_the_legacy_host_check"
+      ]
+     }
+    }
+   },
+   "not_used": {
+    "s2e": "この側の表に store_true の引数が無い",
+    "r4v": "この側の表に store_true の引数が無い",
+    "r4m": "この側の表に store_true の引数が無い"
+   }
+  },
+  {
+   "id": "args-remainder-double-dash",
+   "file": "native/crates/cli/src/commands/environment_guard/subcommand_args.rs",
+   "old": ".map(|word| codepoints(word))",
+   "new": ".filter(|word| word.as_slice() != [DASH, DASH])\n                    .map(|word| codepoints(word))",
+   "why": "REMAINDER の値から -- を落とす",
+   "sides": {
+    "s2e": {
+     "test": {
+      "package": "dev-workflow-cli",
+      "example": "s2e_contract",
+      "names": [
+       "environment_guard::args::tests::argparse_cases_match_python_3_10"
+      ]
+     }
+    }
+   },
+   "not_used": {
+    "r4h": "この側の表に REMAINDER の位置引数が無い",
+    "r4v": "この側の表に REMAINDER の位置引数が無い",
+    "r4m": "この側の表に REMAINDER の位置引数が無い"
+   }
+  },
+  {
+   "id": "args-append-default",
+   "file": "native/crates/cli/src/commands/environment_guard/subcommand_args.rs",
+   "old": "Default::EmptyList => NsValue::Many(Vec::new()),",
+   "new": "Default::EmptyList => NsValue::None,",
+   "why": "default=[] の欄が None になる",
+   "sides": {
+    "s2e": {
+     "test": {
+      "package": "dev-workflow-cli",
+      "example": "s2e_contract",
+      "names": [
+       "environment_guard::args::tests::argparse_cases_match_python_3_10"
+      ]
+     }
+    },
+    "r4h": {
+     "test": {
+      "package": "dev-workflow-cli",
+      "example": "r4h_contract",
+      "names": [
+       "host_check::args::tests::argparse_cases_match_the_legacy_host_check"
+      ]
+     }
+    },
+    "r4v": {
+     "compare": {
+      "tool": "check_review_guard.py",
+      "select": [
+       "--groups",
+       "A"
+      ]
+     }
+    },
+    "r4m": {
+     "compare": {
+      "tool": "check_integrate_guard.py",
+      "select": [
+       "--groups",
+       "A"
+      ]
+     }
+    }
+   }
+  },
+  {
+   "id": "args-abbreviation",
+   "file": "native/crates/cli/src/commands/environment_guard/subcommand_args.rs",
+   "old": "} else if flag.starts_with(prefix) {",
+   "new": "} else if flag == prefix {",
+   "why": "長い名前の省略を受け付けない",
+   "sides": {
+    "s2e": {
+     "test": {
+      "package": "dev-workflow-cli",
+      "example": "s2e_contract",
+      "names": [
+       "environment_guard::args::tests::argparse_cases_match_python_3_10"
+      ]
+     }
+    },
+    "r4h": {
+     "test": {
+      "package": "dev-workflow-cli",
+      "example": "r4h_contract",
+      "names": [
+       "host_check::args::tests::argparse_cases_match_the_legacy_host_check"
+      ]
+     }
+    },
+    "r4v": {
+     "compare": {
+      "tool": "check_review_guard.py",
+      "select": [
+       "--groups",
+       "A"
+      ]
+     }
+    },
+    "r4m": {
+     "compare": {
+      "tool": "check_integrate_guard.py",
+      "select": [
+       "--groups",
+       "A"
+      ]
+     }
+    }
+   }
+  },
+  {
+   "id": "args-int-digits",
+   "file": "native/crates/cli/src/commands/environment_guard/subcommand_args.rs",
+   "old": "match parse_int(raw, self.env.max_str_digits) {",
+   "new": "match parse_int(raw, 0) {",
+   "why": "type=int の桁の上限を外す",
+   "sides": {
+    "s2e": {
+     "test": {
+      "package": "dev-workflow-cli",
+      "example": "s2e_contract",
+      "names": [
+       "environment_guard::args::tests::argparse_cases_match_python_3_10"
+      ]
+     }
+    },
+    "r4v": {
+     "compare": {
+      "tool": "check_review_guard.py",
+      "select": [
+       "--groups",
+       "A"
+      ]
+     }
+    },
+    "r4h": {
+     "test": {
+      "package": "dev-workflow-cli",
+      "example": "r4h_contract",
+      "names": [
+       "host_check::args::tests::the_int_digit_limit_does_not_follow_the_environment"
+      ]
+     }
+    }
+   },
+   "not_used": {
+    "r4m": "この側の表に type=int の引数が無い"
+   }
+  },
+  {
+   "id": "args-host-check-digit-limit",
+   "file": "native/crates/cli/src/commands/host_check/args.rs",
+   "old": "const MAX_STR_DIGITS: usize = 4300;",
+   "new": "const MAX_STR_DIGITS: usize = 0;",
+   "why": "host-check の桁の上限を 4300 に固定しない",
+   "sides": {
+    "r4h": {
+     "test": {
+      "package": "dev-workflow-cli",
+      "example": "r4h_contract",
+      "names": [
+       "host_check::args::tests::the_int_digit_limit_does_not_follow_the_environment"
+      ]
+     }
+    }
+   },
+   "not_used": {
+    "s2e": "host_check の args.rs の定数で、この側は読み込んでも通らない",
+    "r4v": "host_check の args.rs の定数で、この側は読み込んでも通らない",
+    "r4m": "host_check の args.rs の定数で、この側は読み込んでも通らない"
+   }
+  },
+  {
+   "id": "args-usage-wrap",
+   "file": "native/crates/cli/src/commands/environment_guard/subcommand_args.rs",
+   "old": "if line_len + 1 + length(part) > text_width && !line.is_empty() {",
+   "new": "if line_len + length(part) > text_width && !line.is_empty() {",
+   "why": "使い方の行の折り返しが 1 字ずれる",
+   "sides": {
+    "s2e": {
+     "test": {
+      "package": "dev-workflow-cli",
+      "example": "s2e_contract",
+      "names": [
+       "environment_guard::args::tests::argparse_cases_match_python_3_10"
+      ]
+     }
+    },
+    "r4h": {
+     "test": {
+      "package": "dev-workflow-cli",
+      "example": "r4h_contract",
+      "names": [
+       "host_check::args::tests::argparse_cases_match_the_legacy_host_check"
+      ]
+     }
+    },
+    "r4v": {
+     "compare": {
+      "tool": "check_review_guard.py",
+      "select": [
+       "--groups",
+       "A"
+      ]
+     }
+    },
+    "r4m": {
+     "compare": {
+      "tool": "check_integrate_guard.py",
+      "select": [
+       "--groups",
+       "A"
+      ]
+     }
+    }
+   }
+  }
+ ],
+ "exceptions": []
+}

@@ -2,7 +2,8 @@
 
 このディレクトリは、`secret-profiles.py` の snapshot 用の受理条件を保持する。
 製品の実行中には Python を起動しない。
-OS の操作、環境変数、Git、source の表示、既定値と和集合は CLI 側が受け持つ。
+OS の操作、環境変数、Git、source の表示は CLI 側が受け持つ。
+`union.rs` は、既定値・和集合・commit の中の profile の読み取りを持つ。S3D・R4K・R4M・R4D-4 が使う(#615)。
 
 ## 参照元とライセンス
 
@@ -46,6 +47,16 @@ python3 -B native/crates/core/src/s3d_profile/generate_recursion_cases.py \
 Python は上記の固定版でなければ停止する。
 helper のソースの SHA-256 も照合する。
 通常の開発テストは固定データを使うため Python を必要としない。
+
+## 和集合の固定値
+
+`union_cases.json` は、`union.rs` と S3D の側の固定の期待を持つ。旧 helper から作る。
+S3D の側の場面は、決めた答えを返す偽の Git(`native/ci/secret_union_git.sh`)で、出力・文・Git を呼ぶ順を取る。
+
+```bash
+python3 -B native/ci/secret_union_cases.py \
+  --helper plugins/dev-workflow/skills/do-task/scripts/secret-profiles.py --check
+```
 
 ## block scalar ヘッダの固定値
 

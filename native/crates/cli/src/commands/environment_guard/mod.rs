@@ -46,6 +46,7 @@ pub mod snapshot;
 pub mod specs;
 pub mod startup;
 pub mod state;
+pub mod subcommand_args;
 #[cfg(test)]
 mod testing;
 mod unicode_tables;

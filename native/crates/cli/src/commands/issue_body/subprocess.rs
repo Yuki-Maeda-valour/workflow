@@ -1,6 +1,6 @@
 //! 旧 `subprocess.run`(本家 3.10.11)の呼出しと、それが投げる例外の形。
 //!
-//! - 子の起動と待ちは platform の `issue_body::run`(R4G の `python_run` の写しと Task 3.1b の 3 点)。
+//! - 子の起動と待ちは platform の `issue_body::run`(共通の `r4g::process::subprocess_run` の薄い包み)。
 //! - SIGINT の印は R4U の `platform::check_links` の 1 つ(`take_interrupt`)を見る。
 //! - 例外は、呼出しの段より下の段([`Failure::below`]。`subprocess.py` の段)と例外の行で返す。呼出側が、
 //!   自分までの段をその前に足す(捕まえたら、捕まえた段から並べる)。

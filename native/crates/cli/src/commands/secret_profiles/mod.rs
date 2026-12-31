@@ -14,26 +14,22 @@ use crate::commands::environment_guard::pystr::{cps, encode_error, encode_fs};
 use crate::commands::environment_guard::pyvalue::PyValue;
 use dev_workflow_core::loop_state::{CodepointString, LegacyIntLimit};
 use dev_workflow_core::s3d_profile::codec::strict_utf8;
+use dev_workflow_core::s3d_profile::union::PathUnion;
 use dev_workflow_core::s3d_profile::{SnapshotYamlPolicy, snapshot_patterns};
 use dev_workflow_platform::diff_snapshot::fs::{ProfileError, current_profile as read_profile};
 use dev_workflow_platform::diff_snapshot::{Operations, SyncPoint};
 use dev_workflow_platform::publish_guard::PythonEnviron;
 use process::{Cps, Inject, Phase, Plain, Startup, Streams, check, point, through};
-use std::collections::HashSet;
 use std::ffi::OsString;
 use std::os::unix::ffi::OsStringExt;
 use std::path::{Path, PathBuf};
 
 /// 旧スクリプトの名前。検査専用の入口は、`argv[0]` がこれに完全に一致するときだけ、この部品へ入る。
 pub const NAME: &str = "secret-profiles.py";
-/// 旧版の `DEFAULT_PATHS`(20 行)。
-const DEFAULT_PATHS: [&str; 3] = [".env", ".env.*", ".dev.vars"];
 /// 旧版の `PROFILE_PATH`(21 行)。
 const PROFILE_PATH: &str = ".claude/project-profile.yml";
 const PROFILE_DIR: &str = ".claude";
 const PROFILE_NAME: &str = "project-profile.yml";
-/// 旧版の `MAX_PROFILE_BYTES`(24 行)。
-const MAX_PROFILE_BYTES: usize = 1024 * 1024;
 /// 旧版の `GIT_TIMEOUT`(25 行)。
 pub const GIT_TIMEOUT: f64 = 10.0;
 /// 旧版の `ProfileError` の型名。
@@ -229,23 +225,18 @@ fn union(
         };
         commits.extend(git::commit_ref(run, value, length)?);
     }
-    let mut values: Vec<CodepointString> = DEFAULT_PATHS
-        .into_iter()
-        .map(CodepointString::from)
-        .collect();
+    let mut union = PathUnion::with_defaults();
     if let Some(raw) = current_profile(run, root)? {
-        values.extend(paths_from_yaml(&raw, "現在", max_str_digits)?);
+        union.add(paths_from_yaml(&raw, "現在", max_str_digits)?);
     }
     for commit in &commits {
         if let Some(raw) = git::ref_profile(run, commit)? {
             let source = format!("参照 {commit}");
-            values.extend(paths_from_yaml(&raw, &source, max_str_digits)?);
+            union.add(paths_from_yaml(&raw, &source, max_str_digits)?);
         }
     }
-    let mut seen = HashSet::new();
-    values.retain(|value| seen.insert(value.clone()));
     let mut out = Vec::new();
-    for value in &values {
+    for value in union.values() {
         let raw = strict_utf8(value)
             .map_err(|error| PyException::new("UnicodeEncodeError", &error.message()))?;
         out.extend(raw);
@@ -324,7 +315,7 @@ pub fn run_process(arguments: &[OsString], hooks: Hooks) -> u8 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::commands::subcommand_args::ArgEnv;
+    use crate::commands::environment_guard::subcommand_args::ArgEnv;
     use std::process::Command;
     use std::sync::atomic::{AtomicU32, Ordering};
 

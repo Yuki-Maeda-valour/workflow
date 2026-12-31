@@ -1,0 +1,837 @@
+{
+ "mutations": [
+  {
+   "id": "spawn-start-sigint-unwatched",
+   "file": "native/crates/platform/src/r4g/process.rs",
+   "old": "        StartInterrupt::Watch => interrupted(),",
+   "new": "        StartInterrupt::Watch => false,",
+   "why": "起動の間の SIGINT を、見る側(Watch)でも見ない",
+   "sides": {
+    "r4n": {
+     "test": {
+      "package": "dev-workflow-platform",
+      "names": [
+       "publish_guard::tests::interrupts_match_subprocess"
+      ]
+     }
+    }
+   },
+   "not_used": {
+    "r4g": "この側の包みは Ignore を渡し、Watch の枝を通らない",
+    "r4j": "この側の包みは Ignore を渡し、Watch の枝を通らない"
+   }
+  },
+  {
+   "id": "spawn-start-sigint-watched",
+   "file": "native/crates/platform/src/r4g/process.rs",
+   "old": "        StartInterrupt::Ignore => false,",
+   "new": "        StartInterrupt::Ignore => interrupted(),",
+   "why": "起動の間の SIGINT を、見ない側(Ignore)でも見る",
+   "sides": {
+    "r4g": {
+     "test": {
+      "package": "dev-workflow-platform",
+      "names": [
+       "r4g::process::tests::interrupts_follow_the_keyboard_interrupt_flow_only_when_requested"
+      ]
+     }
+    },
+    "r4j": {
+     "test": {
+      "package": "dev-workflow-platform",
+      "names": [
+       "issue_body::tests::interrupts_follow_the_keyboard_interrupt_flow_only_when_requested"
+      ]
+     }
+    }
+   },
+   "not_used": {
+    "r4n": "R4N の包みは Watch を渡し、Ignore の枝を通らない",
+    "r4m": "R4N の包みは Watch を渡し、Ignore の枝を通らない",
+    "r4v": "R4N の包みは Watch を渡し、Ignore の枝を通らない"
+   }
+  },
+  {
+   "id": "spawn-start-sigint-reaps",
+   "file": "native/crates/platform/src/r4g/process.rs",
+   "old": "    if received == 0 {\n        if interrupted_at_start() {\n",
+   "new": "    if received == 0 {\n        if interrupted_at_start() {\n            let _ = child.wait();\n",
+   "why": "起動の間の SIGINT の後に、子の終わりを待って回収する",
+   "sides": {
+    "r4n": {
+     "test": {
+      "package": "dev-workflow-platform",
+      "names": [
+       "publish_guard::tests::interrupts_match_subprocess"
+      ]
+     }
+    }
+   },
+   "not_used": {
+    "r4g": "この側の包みは Ignore を渡し、Watch の枝を通らない",
+    "r4j": "この側の包みは Ignore を渡し、Watch の枝を通らない"
+   }
+  },
+  {
+   "id": "spawn-mask-child",
+   "file": "native/crates/platform/src/r4g/process.rs",
+   "old": "libc::pthread_sigmask(libc::SIG_SETMASK, mask, std::ptr::null_mut())",
+   "new": "libc::pthread_sigmask(libc::SIG_BLOCK, mask, std::ptr::null_mut())",
+   "why": "子で、信号のマスクを起動の前の値へ戻さない",
+   "sides": {
+    "r4g": {
+     "test": {
+      "package": "dev-workflow-platform",
+      "names": [
+       "r4g::process::tests::python_run_matches_subprocess_for_fds_signals_env_and_argv"
+      ]
+     }
+    },
+    "r4j": {
+     "test": {
+      "package": "dev-workflow-platform",
+      "names": [
+       "issue_body::tests::run_matches_subprocess_for_fds_signals_env_and_argv"
+      ]
+     }
+    },
+    "r4n": {
+     "test": {
+      "package": "dev-workflow-platform",
+      "names": [
+       "publish_guard::tests::run_matches_subprocess_for_fds_signals_env_argv_and_input"
+      ]
+     }
+    },
+    "r4m": {
+     "compare": {
+      "tool": "check_integrate_guard.py",
+      "select": [
+       "--only",
+       "=B-stub-signal-term"
+      ]
+     }
+    }
+   }
+  },
+  {
+   "id": "spawn-mask-parent",
+   "file": "native/crates/platform/src/r4g/process.rs",
+   "old": "libc::pthread_sigmask(libc::SIG_SETMASK, &old, std::ptr::null_mut())",
+   "new": "libc::pthread_sigmask(libc::SIG_BLOCK, &old, std::ptr::null_mut())",
+   "why": "親で、信号のマスクを起動の前の値へ戻さない",
+   "sides": {
+    "r4g": {
+     "test": {
+      "package": "dev-workflow-platform",
+      "names": [
+       "r4g::process::tests::python_run_matches_subprocess_for_fds_signals_env_and_argv"
+      ]
+     }
+    },
+    "r4j": {
+     "test": {
+      "package": "dev-workflow-platform",
+      "names": [
+       "issue_body::tests::run_matches_subprocess_for_fds_signals_env_and_argv"
+      ]
+     }
+    },
+    "r4n": {
+     "test": {
+      "package": "dev-workflow-platform",
+      "names": [
+       "publish_guard::tests::run_matches_subprocess_for_fds_signals_env_argv_and_input"
+      ]
+     }
+    },
+    "r4m": {
+     "compare": {
+      "tool": "check_integrate_guard.py",
+      "select": [
+       "--only",
+       "=I-sigint-child-git-check"
+      ]
+     }
+    },
+    "r4v": {
+     "compare": {
+      "tool": "check_review_guard.py",
+      "select": [
+       "--only",
+       "=I-sigint-child-git-start"
+      ]
+     }
+    }
+   }
+  },
+  {
+   "id": "spawn-cloexec-range",
+   "file": "native/crates/platform/src/r4g/process.rs",
+   "old": "                    3 as libc::c_uint,\n",
+   "new": "                    libc::c_uint::MAX,\n",
+   "why": "close_range で、継いだ fd に CLOEXEC を付けない",
+   "sides": {
+    "r4g": {
+     "test": {
+      "package": "dev-workflow-platform",
+      "names": [
+       "r4g::process::tests::python_run_matches_subprocess_for_fds_signals_env_and_argv"
+      ]
+     }
+    },
+    "r4j": {
+     "test": {
+      "package": "dev-workflow-platform",
+      "names": [
+       "issue_body::tests::run_matches_subprocess_for_fds_signals_env_and_argv"
+      ]
+     }
+    },
+    "r4n": {
+     "test": {
+      "package": "dev-workflow-platform",
+      "names": [
+       "publish_guard::tests::run_matches_subprocess_for_fds_signals_env_argv_and_input"
+      ]
+     }
+    }
+   }
+  },
+  {
+   "id": "spawn-cloexec-listed",
+   "file": "native/crates/platform/src/r4g/process.rs",
+   "old": "libc::fcntl(fd, libc::F_SETFD, libc::FD_CLOEXEC)",
+   "new": "libc::fcntl(fd, libc::F_GETFD, libc::FD_CLOEXEC)",
+   "why": "close_range が使えない経路で、継いだ fd に CLOEXEC を付けない",
+   "sides": {
+    "r4g": {
+     "test": {
+      "package": "dev-workflow-platform",
+      "names": [
+       "r4g::process::tests::python_run_matches_subprocess_for_fds_signals_env_and_argv"
+      ]
+     }
+    },
+    "r4j": {
+     "test": {
+      "package": "dev-workflow-platform",
+      "names": [
+       "issue_body::tests::run_matches_subprocess_for_fds_signals_env_and_argv"
+      ]
+     }
+    },
+    "r4n": {
+     "test": {
+      "package": "dev-workflow-platform",
+      "names": [
+       "publish_guard::tests::run_matches_subprocess_for_fds_signals_env_argv_and_input"
+      ]
+     }
+    }
+   }
+  },
+  {
+   "id": "spawn-timeout-no-kill",
+   "file": "native/crates/platform/src/r4g/process.rs",
+   "old": "    if let Err(kill_error) = child.send_signal(libc::SIGKILL) {\n        return RunError::Os(kill_error);",
+   "new": "    if let Err(kill_error) = child.send_signal(0) {\n        return RunError::Os(kill_error);",
+   "why": "時間切れの後に SIGKILL を送らず、子が自分で終わるのを待つ",
+   "sides": {
+    "r4g": {
+     "test": {
+      "package": "dev-workflow-platform",
+      "names": [
+       "r4g::process::tests::a_timeout_kills_and_reaps_the_child"
+      ]
+     }
+    },
+    "r4j": {
+     "test": {
+      "package": "dev-workflow-platform",
+      "names": [
+       "issue_body::tests::a_timeout_kills_and_reaps_the_child"
+      ]
+     }
+    },
+    "r4n": {
+     "test": {
+      "package": "dev-workflow-platform",
+      "names": [
+       "publish_guard::tests::timeouts_match_subprocess"
+      ]
+     }
+    }
+   }
+  },
+  {
+   "id": "spawn-timeout-leaves-child",
+   "file": "native/crates/platform/src/r4g/process.rs",
+   "old": ") -> RunError {\n    if let Err(kill_error)",
+   "new": ") -> RunError {\n    if !matches!(error, RunError::Os(_)) {\n        return error;\n    }\n    if let Err(kill_error)",
+   "why": "時間切れの後に、子を止めず、回収もせずに返す",
+   "sides": {
+    "r4g": {
+     "test": {
+      "package": "dev-workflow-platform",
+      "names": [
+       "r4g::process::tests::a_timeout_kills_and_reaps_the_child"
+      ]
+     }
+    },
+    "r4j": {
+     "test": {
+      "package": "dev-workflow-platform",
+      "names": [
+       "issue_body::tests::a_timeout_kills_and_reaps_the_child"
+      ]
+     }
+    },
+    "r4n": {
+     "test": {
+      "package": "dev-workflow-platform",
+      "names": [
+       "publish_guard::tests::timeouts_match_subprocess"
+      ]
+     }
+    }
+   }
+  },
+  {
+   "id": "spawn-interrupt-no-kill",
+   "file": "native/crates/platform/src/r4g/process.rs",
+   "old": "    if kill {\n        let _ = child.send_signal(libc::SIGKILL);\n",
+   "new": "    if kill {\n        let _ = child.send_signal(0);\n",
+   "why": "割込みの後に、子へ SIGKILL を送らない",
+   "sides": {
+    "r4g": {
+     "test": {
+      "package": "dev-workflow-platform",
+      "names": [
+       "r4g::process::tests::an_interrupt_kills_the_child_without_reaping_it"
+      ]
+     }
+    },
+    "r4j": {
+     "test": {
+      "package": "dev-workflow-platform",
+      "names": [
+       "issue_body::tests::an_interrupt_kills_the_child_without_reaping_it"
+      ]
+     }
+    },
+    "r4n": {
+     "test": {
+      "package": "dev-workflow-platform",
+      "names": [
+       "publish_guard::tests::interrupts_match_subprocess"
+      ]
+     }
+    }
+   }
+  },
+  {
+   "id": "spawn-echild-error",
+   "file": "native/crates/platform/src/r4g/process.rs",
+   "old": "if error != Errno::CHILD || self.flavor != Flavor::Python {",
+   "new": "if error != Errno::CHILD || self.flavor == Flavor::Python {",
+   "why": "旧 Python の子で、回収できない子(ECHILD)を終了値 0 にせず誤りにする",
+   "sides": {
+    "r4g": {
+     "test": {
+      "package": "dev-workflow-platform",
+      "names": [
+       "r4g::process::tests::python_run_matches_subprocess_for_fds_signals_env_and_argv"
+      ]
+     }
+    },
+    "r4j": {
+     "test": {
+      "package": "dev-workflow-platform",
+      "names": [
+       "issue_body::tests::run_matches_subprocess_for_fds_signals_env_and_argv"
+      ]
+     }
+    },
+    "r4n": {
+     "test": {
+      "package": "dev-workflow-platform",
+      "names": [
+       "publish_guard::tests::run_matches_subprocess_for_fds_signals_env_argv_and_input"
+      ]
+     }
+    }
+   }
+  },
+  {
+   "id": "spawn-sigpipe-ignored",
+   "file": "native/crates/platform/src/r4g/process.rs",
+   "old": "child_set_signal(libc::SIGPIPE, libc::SIG_DFL);",
+   "new": "child_set_signal(libc::SIGPIPE, libc::SIG_IGN);",
+   "why": "子で、SIGPIPE を既定へ戻さない",
+   "sides": {
+    "r4g": {
+     "test": {
+      "package": "dev-workflow-platform",
+      "names": [
+       "r4g::process::tests::python_run_matches_subprocess_for_fds_signals_env_and_argv"
+      ]
+     }
+    },
+    "r4j": {
+     "test": {
+      "package": "dev-workflow-platform",
+      "names": [
+       "issue_body::tests::run_matches_subprocess_for_fds_signals_env_and_argv"
+      ]
+     }
+    },
+    "r4n": {
+     "test": {
+      "package": "dev-workflow-platform",
+      "names": [
+       "publish_guard::tests::run_matches_subprocess_for_fds_signals_env_argv_and_input"
+      ]
+     }
+    }
+   }
+  },
+  {
+   "id": "spawn-stdin-inherited",
+   "file": "native/crates/platform/src/r4g/process.rs",
+   "old": "            Some(child_stdin.as_raw_fd()),\n",
+   "new": "            command.input.and(Some(child_stdin.as_raw_fd())),\n",
+   "why": "本文を渡さない子に、/dev/null でなく自分の標準入力を継がせる",
+   "sides": {
+    "r4g": {
+     "test": {
+      "package": "dev-workflow-platform",
+      "names": [
+       "r4g::process::tests::a_child_without_input_never_reads_our_own_stdin"
+      ]
+     }
+    },
+    "r4j": {
+     "test": {
+      "package": "dev-workflow-platform",
+      "names": [
+       "issue_body::tests::a_child_without_input_never_reads_our_own_stdin"
+      ]
+     }
+    },
+    "r4n": {
+     "test": {
+      "package": "dev-workflow-platform",
+      "names": [
+       "publish_guard::tests::a_child_without_input_never_reads_our_own_stdin"
+      ]
+     }
+    },
+    "r4m": {
+     "compare": {
+      "tool": "check_integrate_guard.py",
+      "select": [
+       "--only",
+       "=I-pipe-stdin-check"
+      ]
+     }
+    },
+    "r4v": {
+     "compare": {
+      "tool": "check_review_guard.py",
+      "select": [
+       "--only",
+       "=B-launch-pipe-stdin"
+      ]
+     }
+    }
+   }
+  },
+  {
+   "id": "spawn-executable-ignored",
+   "file": "native/crates/platform/src/r4g/process.rs",
+   "old": "match command.executable {",
+   "new": "match command.executable.filter(|_| false) {",
+   "why": "決めた実行ファイルを使わず、args の先頭を探す",
+   "sides": {
+    "r4n": {
+     "test": {
+      "package": "dev-workflow-platform",
+      "names": [
+       "publish_guard::tests::run_matches_subprocess_for_fds_signals_env_argv_and_input"
+      ]
+     }
+    },
+    "r4m": {
+     "compare": {
+      "tool": "check_integrate_guard.py",
+      "select": [
+       "--only",
+       "=B-stub-output"
+      ]
+     }
+    }
+   },
+   "not_used": {
+    "r4g": "この側の包みは executable に None だけを渡す",
+    "r4j": "この側の包みは executable に None だけを渡す",
+    "r4v": "git・grep・品質コマンドの起動は、どれも executable に None を渡す。事前検査の子は別の部品で起動する"
+   }
+  },
+  {
+   "id": "spawn-stage-mixed",
+   "file": "native/crates/platform/src/r4g/process.rs",
+   "old": "stage: if record[0] == 1 {",
+   "new": "stage: if record[0] == 0 {",
+   "why": "起動の失敗の段階(exec の前・exec)を取り違える",
+   "sides": {
+    "r4g": {
+     "test": {
+      "package": "dev-workflow-platform",
+      "names": [
+       "r4g::process::tests::python_run_reports_the_same_exec_errno_as_subprocess"
+      ]
+     }
+    },
+    "r4j": {
+     "test": {
+      "package": "dev-workflow-platform",
+      "names": [
+       "issue_body::tests::run_reports_the_same_exec_errno_as_subprocess"
+      ]
+     }
+    },
+    "r4n": {
+     "test": {
+      "package": "dev-workflow-platform",
+      "names": [
+       "publish_guard::tests::a_missing_program_is_reported_as_an_exec_failure"
+      ]
+     }
+    }
+   }
+  },
+  {
+   "id": "spawn-wrapper-r4n-ignore",
+   "file": "native/crates/platform/src/publish_guard.rs",
+   "old": "start_interrupt: StartInterrupt::Watch,",
+   "new": "start_interrupt: StartInterrupt::Ignore,",
+   "why": "R4N の包みが、起動の間の SIGINT を見ない側を選ぶ",
+   "sides": {
+    "r4n": {
+     "test": {
+      "package": "dev-workflow-platform",
+      "names": [
+       "publish_guard::tests::interrupts_match_subprocess"
+      ]
+     }
+    }
+   },
+   "not_used": {
+    "r4g": "R4N の包みを通らない",
+    "r4j": "R4N の包みを通らない"
+   }
+  },
+  {
+   "id": "spawn-wrapper-r4j-watch",
+   "file": "native/crates/platform/src/issue_body.rs",
+   "old": "start_interrupt: StartInterrupt::Ignore,",
+   "new": "start_interrupt: StartInterrupt::Watch,",
+   "why": "R4J の包みが、起動の間の SIGINT を見る側を選ぶ",
+   "sides": {
+    "r4j": {
+     "test": {
+      "package": "dev-workflow-platform",
+      "names": [
+       "issue_body::tests::interrupts_follow_the_keyboard_interrupt_flow_only_when_requested"
+      ]
+     }
+    }
+   },
+   "not_used": {
+    "r4g": "R4J の包みを通らない",
+    "r4n": "R4J の包みを通らない",
+    "r4m": "R4J の包みを通らない",
+    "r4v": "R4J の包みを通らない"
+   }
+  },
+  {
+   "id": "spawn-wrapper-r4g-watch",
+   "file": "native/crates/platform/src/r4g/process.rs",
+   "old": "start_interrupt: StartInterrupt::Ignore,",
+   "new": "start_interrupt: StartInterrupt::Watch,",
+   "why": "R4G の包みが、起動の間の SIGINT を見る側を選ぶ",
+   "sides": {
+    "r4g": {
+     "test": {
+      "package": "dev-workflow-platform",
+      "names": [
+       "r4g::process::tests::interrupts_follow_the_keyboard_interrupt_flow_only_when_requested"
+      ]
+     }
+    }
+   },
+   "not_used": {
+    "r4j": "R4G の包みを通らない",
+    "r4n": "R4G の包みを通らない",
+    "r4m": "R4G の包みを通らない",
+    "r4v": "R4G の包みを通らない"
+   }
+  }
+ ],
+ "exceptions": [
+  {
+   "id": "spawn-start-sigint-unwatched",
+   "side": "r4m",
+   "why": "比較器は、起動の報告を読む短い間を選んで SIGINT を送れない(時点を決めない SIGINT の場面が、たまたま当たることはある)。絞った比較では、旧版との不一致が 0 件だった",
+   "test": {
+    "package": "dev-workflow-platform",
+    "names": [
+     "publish_guard::tests::interrupts_match_subprocess"
+    ]
+   }
+  },
+  {
+   "id": "spawn-start-sigint-unwatched",
+   "side": "r4v",
+   "why": "比較器は、起動の報告を読む短い間を選んで SIGINT を送れない(時点を決めない SIGINT の場面が、たまたま当たることはある)。絞った比較では、旧版との不一致が 0 件だった",
+   "test": {
+    "package": "dev-workflow-platform",
+    "names": [
+     "publish_guard::tests::interrupts_match_subprocess"
+    ]
+   }
+  },
+  {
+   "id": "spawn-start-sigint-reaps",
+   "side": "r4m",
+   "why": "比較器は、起動の報告を読む短い間を選んで SIGINT を送れない(時点を決めない SIGINT の場面が、たまたま当たることはある)。絞った比較では、旧版との不一致が 0 件だった",
+   "test": {
+    "package": "dev-workflow-platform",
+    "names": [
+     "publish_guard::tests::interrupts_match_subprocess"
+    ]
+   }
+  },
+  {
+   "id": "spawn-start-sigint-reaps",
+   "side": "r4v",
+   "why": "比較器は、起動の報告を読む短い間を選んで SIGINT を送れない(時点を決めない SIGINT の場面が、たまたま当たることはある)。絞った比較では、旧版との不一致が 0 件だった",
+   "test": {
+    "package": "dev-workflow-platform",
+    "names": [
+     "publish_guard::tests::interrupts_match_subprocess"
+    ]
+   }
+  },
+  {
+   "id": "spawn-mask-child",
+   "side": "r4v",
+   "why": "git と grep の子のマスクを、比較器は結果に数えない。絞った比較では不一致が 0 件だった",
+   "test": {
+    "package": "dev-workflow-platform",
+    "names": [
+     "publish_guard::tests::run_matches_subprocess_for_fds_signals_env_argv_and_input"
+    ]
+   }
+  },
+  {
+   "id": "spawn-cloexec-range",
+   "side": "r4m",
+   "why": "子へ継いだ fd を、比較器は結果に数えない。絞った比較では不一致が 0 件だった",
+   "test": {
+    "package": "dev-workflow-platform",
+    "names": [
+     "publish_guard::tests::run_matches_subprocess_for_fds_signals_env_argv_and_input"
+    ]
+   }
+  },
+  {
+   "id": "spawn-cloexec-range",
+   "side": "r4v",
+   "why": "子へ継いだ fd を、比較器は結果に数えない。絞った比較では不一致が 0 件だった",
+   "test": {
+    "package": "dev-workflow-platform",
+    "names": [
+     "publish_guard::tests::run_matches_subprocess_for_fds_signals_env_argv_and_input"
+    ]
+   }
+  },
+  {
+   "id": "spawn-cloexec-listed",
+   "side": "r4m",
+   "why": "子へ継いだ fd を、比較器は結果に数えない。絞った比較では不一致が 0 件だった",
+   "test": {
+    "package": "dev-workflow-platform",
+    "names": [
+     "publish_guard::tests::run_matches_subprocess_for_fds_signals_env_argv_and_input"
+    ]
+   }
+  },
+  {
+   "id": "spawn-cloexec-listed",
+   "side": "r4v",
+   "why": "子へ継いだ fd を、比較器は結果に数えない。絞った比較では不一致が 0 件だった",
+   "test": {
+    "package": "dev-workflow-platform",
+    "names": [
+     "publish_guard::tests::run_matches_subprocess_for_fds_signals_env_argv_and_input"
+    ]
+   }
+  },
+  {
+   "id": "spawn-timeout-no-kill",
+   "side": "r4m",
+   "why": "時間切れの偽物は、止めなくても自分で終わる。出力と終了値は変わらず、絞った比較では不一致が 0 件だった",
+   "test": {
+    "package": "dev-workflow-platform",
+    "names": [
+     "publish_guard::tests::timeouts_match_subprocess"
+    ]
+   }
+  },
+  {
+   "id": "spawn-timeout-no-kill",
+   "side": "r4v",
+   "why": "時間切れの偽物は、止めなくても自分で終わる。出力と終了値は変わらず、絞った比較では不一致が 0 件だった",
+   "test": {
+    "package": "dev-workflow-platform",
+    "names": [
+     "publish_guard::tests::timeouts_match_subprocess"
+    ]
+   }
+  },
+  {
+   "id": "spawn-timeout-leaves-child",
+   "side": "r4m",
+   "why": "出力と終了値は変わらない。残った子は結果に出ず、絞った比較では不一致が 0 件だった",
+   "test": {
+    "package": "dev-workflow-platform",
+    "names": [
+     "publish_guard::tests::timeouts_match_subprocess"
+    ]
+   }
+  },
+  {
+   "id": "spawn-timeout-leaves-child",
+   "side": "r4v",
+   "why": "出力と終了値は変わらない。残った子は結果に出ず、絞った比較では不一致が 0 件だった",
+   "test": {
+    "package": "dev-workflow-platform",
+    "names": [
+     "publish_guard::tests::timeouts_match_subprocess"
+    ]
+   }
+  },
+  {
+   "id": "spawn-interrupt-no-kill",
+   "side": "r4m",
+   "why": "出力と終了値は変わらない。残った子は結果に出ず、絞った比較では不一致が 0 件だった",
+   "test": {
+    "package": "dev-workflow-platform",
+    "names": [
+     "publish_guard::tests::interrupts_match_subprocess"
+    ]
+   }
+  },
+  {
+   "id": "spawn-interrupt-no-kill",
+   "side": "r4v",
+   "why": "出力と終了値は変わらない。残った子は結果に出ず、絞った比較では不一致が 0 件だった",
+   "test": {
+    "package": "dev-workflow-platform",
+    "names": [
+     "publish_guard::tests::interrupts_match_subprocess"
+    ]
+   }
+  },
+  {
+   "id": "spawn-echild-error",
+   "side": "r4m",
+   "why": "この側は、子を起動する前に SIGCHLD を既定へ戻すので、比較では ECHILD が起きない",
+   "test": {
+    "package": "dev-workflow-platform",
+    "names": [
+     "publish_guard::tests::run_matches_subprocess_for_fds_signals_env_argv_and_input"
+    ]
+   }
+  },
+  {
+   "id": "spawn-echild-error",
+   "side": "r4v",
+   "why": "この側は、子を起動する前に SIGCHLD を既定へ戻すので、比較では ECHILD が起きない",
+   "test": {
+    "package": "dev-workflow-platform",
+    "names": [
+     "publish_guard::tests::run_matches_subprocess_for_fds_signals_env_argv_and_input"
+    ]
+   }
+  },
+  {
+   "id": "spawn-sigpipe-ignored",
+   "side": "r4m",
+   "why": "子へ渡った SIGPIPE の扱いを、比較器は結果に数えない。絞った比較では不一致が 0 件だった",
+   "test": {
+    "package": "dev-workflow-platform",
+    "names": [
+     "publish_guard::tests::run_matches_subprocess_for_fds_signals_env_argv_and_input"
+    ]
+   }
+  },
+  {
+   "id": "spawn-sigpipe-ignored",
+   "side": "r4v",
+   "why": "子へ渡った SIGPIPE の扱いを、比較器は結果に数えない。絞った比較では不一致が 0 件だった",
+   "test": {
+    "package": "dev-workflow-platform",
+    "names": [
+     "publish_guard::tests::run_matches_subprocess_for_fds_signals_env_argv_and_input"
+    ]
+   }
+  },
+  {
+   "id": "spawn-stage-mixed",
+   "side": "r4m",
+   "why": "段階で変わるのは例外に付くファイルの名前だけで、絞った比較では不一致が 0 件だった",
+   "test": {
+    "package": "dev-workflow-platform",
+    "names": [
+     "publish_guard::tests::a_missing_program_is_reported_as_an_exec_failure"
+    ]
+   }
+  },
+  {
+   "id": "spawn-stage-mixed",
+   "side": "r4v",
+   "why": "段階で変わるのは例外に付くファイルの名前だけで、絞った比較では不一致が 0 件だった",
+   "test": {
+    "package": "dev-workflow-platform",
+    "names": [
+     "publish_guard::tests::a_missing_program_is_reported_as_an_exec_failure"
+    ]
+   }
+  },
+  {
+   "id": "spawn-wrapper-r4n-ignore",
+   "side": "r4m",
+   "why": "比較器は、起動の報告を読む短い間を選んで SIGINT を送れない(時点を決めない SIGINT の場面が、たまたま当たることはある)。絞った比較では、旧版との不一致が 0 件だった",
+   "test": {
+    "package": "dev-workflow-platform",
+    "names": [
+     "publish_guard::tests::interrupts_match_subprocess"
+    ]
+   }
+  },
+  {
+   "id": "spawn-wrapper-r4n-ignore",
+   "side": "r4v",
+   "why": "比較器は、起動の報告を読む短い間を選んで SIGINT を送れない(時点を決めない SIGINT の場面が、たまたま当たることはある)。絞った比較では、旧版との不一致が 0 件だった",
+   "test": {
+    "package": "dev-workflow-platform",
+    "names": [
+     "publish_guard::tests::interrupts_match_subprocess"
+    ]
+   }
+  }
+ ]
+}
