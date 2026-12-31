@@ -24,11 +24,13 @@ CRATES = ROOT / 'native/crates'
 PLATFORM = 'platform/src/'
 # 引数の解析の本体(サブコマンドを持つ旧 `argparse` の再現)。
 SUBCOMMAND_ARGS = 'cli/src/commands/environment_guard/subcommand_args.rs'
+# 旧 Python の `subprocess.run` の再現の本体(子の起動・待ち・止め方)。
+PROCESS = PLATFORM + 'r4g/process.rs'
 UNION = 'core/src/s3d_profile/union.rs'
 # 機密指定の写しのうち、S3D に今は残す物(寄せるのは設計の Phase 5。`ls-tree` の読み取りは、そのときに決める)。
 S3D_SECRET = 'cli/src/commands/diff_snapshot/secret_profiles.rs'
 # 種類ごとの、写しを探すフォルダ。書かない種類は platform/src だけ。
-FOLDERS = {'args': ('cli/src',), 'secret': ('core/src', 'cli/src')}
+FOLDERS = {'args': ('cli/src',), 'secret': ('core/src', 'cli/src'), 'spawn': ('platform/src', 'cli/src')}
 
 # (種類, 何か, 定義の字面の正規表現, 在ってよいファイル〈1 つにつき 1 か所〉)。コメントの行は見ない。
 DEFINITIONS = (
@@ -38,6 +40,13 @@ DEFINITIONS = (
     ('listing', '一覧の失敗の種類', r'\benum ScanError<', (PLATFORM + 'listing.rs', PLATFORM + 'r4g/fs.rs')),
     ('listing', 'fd から一覧を開く所', r'(?<!Raw)\bDir::new\((?!")', tuple(PLATFORM + name for name in (
         'listing.rs', 'diagnostic.rs', 'implement_agent.rs', 'implement_guard.rs', 'loop_state.rs', 'r4e.rs', 'r4g/fs.rs'))),
+    # 子の起動。R4J と R4N は r4g/process.rs の薄い包み。ほかのファイルは、まとめずに残した別の処理(理由は #615 の設計)。
+    ('spawn', 'fork から exec の報告を読むまで', r'\bfn fork_exec\b', (PROCESS,)),
+    ('spawn', 'fork の後の子の本体', r'\bunsafe fn child_main\b', (PROCESS, *(PLATFORM + name for name in ('diagnostic_process.rs', 'environment_guard.rs', 'implement_guard.rs')))),
+    ('spawn', '期限のある待ち', r'\bfn wait_with_timeout\b', (PROCESS,)),
+    ('spawn', '止めて回収する所', r'\bfn kill_and_reap\b', (PROCESS,)),
+    ('spawn', '割込みの後の止め方', r'\bfn after_interrupt\b', (PROCESS, PLATFORM + 'review_guard.rs')),
+    ('spawn', '割込みの後に待つ秒', r'\bSIGINT_WAIT_SECONDS: f64 =', (PROCESS,)),
     # secret_profiles・implement_agent などの解析は、サブコマンドの無い形や旧 bash の再現という別の処理なので、対象にしない。
     ('args', '名前と値の振り分け', r"if pattern\.contains\(&'-'\)", (SUBCOMMAND_ARGS,)),
     ('args', 'サブコマンドを取った結果の型', r'\bstruct Chosen\b', (SUBCOMMAND_ARGS,)),

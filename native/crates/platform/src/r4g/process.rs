@@ -4,9 +4,12 @@
 //! 継いだfdを閉じず、PATHの探索の規則も旧版と違うので使わない。
 //! forkの後の子は、確保もpanicもせず、libcの呼出しだけで`execve`か`_exit`へ進む。
 //!
-//! - 旧Python: 標準入力`/dev/null`・標準出力と標準エラーのpipe・3以上のfdを閉じる・
+//! - 旧Python: 標準入力は`/dev/null`か本文のpipe・標準出力と標準エラーのpipe・3以上のfdを閉じる・
 //!   `SIGPIPE`と`SIGXFSZ`を既定へ戻す・関数を登録した信号を既定へ戻す・maskは継ぐ・
 //!   PATHの各候補へ順に`execve`する。回収できない子(`ECHILD`)は終了値0とする。
+//!   本体は[`subprocess_run`]の1つだけである(#615)。R4Gの[`python_run`]・R4Jの`issue_body::run`・
+//!   R4Nの`publish_guard::run`は、違いを引数で渡す薄い包みである。待ちはスレッドを使わず`poll`で行う
+//!   (旧Pythonは1本のスレッドで待ち、信号は待ちを`EINTR`で起こす)。
 //! - 旧bash: 0〜2は呼出側の指定・ほかの継いだfdはそのまま渡す・全部の信号を起動時の扱い
 //!   ([`BashSignals`])へ戻す・maskは継ぐ・探索は呼出側が[`bash_find_command`]で先に決める。
 //!   `execve`の失敗は、子からエラー番号だけを受け取り、[`bash_exec_failure`]で旧bashの経路を決める。
@@ -945,6 +948,12 @@ impl Status {
     }
 }
 
+/// テスト専用。`waitpid`の生の値を、旧`subprocess`の`returncode`にする。
+#[cfg(test)]
+pub(crate) fn returncode_of(raw: c_int) -> i32 {
+    Status::from_raw(raw).returncode()
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Flavor {
     Python,
@@ -1086,12 +1095,33 @@ struct Plan<'a> {
 enum ForkError {
     Os(Errno),
     Child(ExecFailure),
+    /// 起動の報告を待つ間か、execが済んだ直後に、割込みの印が立っていた([`StartInterrupt::Watch`]だけ)。
+    /// 子は止めず、待たず、回収しない。
+    Interrupted,
+}
+
+/// 起動の間(起動の報告を待つ間と、execが済んだ直後)の割込み(SIGINT)の扱い。
+///
+/// 旧Pythonの`Popen._execute_child`は、報告のpipeを`os.read`で待つ。その間か直後(`run`の`with`に入る前)の
+/// SIGINTは`KeyboardInterrupt`になり、`Popen.__init__`から外へ出る。`with`に入らないので、子に`SIGKILL`を
+/// 送らず、待たず、回収しない(子は残る)。
+///
+/// 取り違えると、割込みの動きが黙って変わる。だから既定値を作らず、呼ぶ側に必ず書かせる。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StartInterrupt {
+    /// 起動の間は見ない。印は取らずに残し、起動の後の最初の確かめで見る(R4G・R4J・旧bashの子)。
+    Ignore,
+    /// 旧版と同じく、起動の間も見る。立っていれば、子を止めず、待たずに返す(R4N)。
+    Watch,
 }
 
 /// テスト専用の切替え。`close_range`が使えない経路(1)と、fdの列挙にも失敗する経路(2)を流す。
 /// 製品と検査専用の入口のビルドには無い。
+///
+/// 変数は1つを、R4G・R4J・R4Nのテストで共用する。書き換えるテストは、自分自身を別のプロセスで動かす。
 #[cfg(test)]
-static TEST_CLOSE_PATH: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+pub(crate) static TEST_CLOSE_PATH: std::sync::atomic::AtomicU8 =
+    std::sync::atomic::AtomicU8::new(0);
 
 #[cfg(test)]
 fn test_close_path() -> u8 {
@@ -1105,7 +1135,15 @@ fn test_close_path() -> u8 {
 
 /// テスト専用。最後の起動で選んだ閉じ方(1: close_range・2: 列挙・3: 総当たり)。
 #[cfg(test)]
-static TEST_LAST_CLOSE: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+pub(crate) static TEST_LAST_CLOSE: std::sync::atomic::AtomicU8 =
+    std::sync::atomic::AtomicU8::new(0);
+
+#[cfg(test)]
+thread_local! {
+    /// テスト専用。このスレッドの最後の起動で、標準入力のpipeへ書いた各回の長さ。
+    pub(crate) static TEST_WRITES: std::cell::RefCell<Vec<usize>> =
+        const { std::cell::RefCell::new(Vec::new()) };
+}
 
 /// `close_range(CLOSE_RANGE_CLOEXEC)`が使えるか(Linux 5.11以上)。親で1回だけ確かめる。
 #[cfg(target_os = "linux")]
@@ -1388,6 +1426,7 @@ unsafe fn child_main(args: &ChildArgs<'_>, mask: &libc::sigset_t, report: RawFd)
         }
     }
     // 5. 候補へ順にexecveする。報告するのは、ENOENT・ENOTDIRでない最初の失敗か、最後の失敗。
+    // ENOEXECでshに替えない(旧Pythonの`_posixsubprocess`と同じ)。
     let mut saved = 0;
     let mut last = libc::ENOENT;
     for candidate in args.candidates {
@@ -1441,7 +1480,13 @@ fn high(fd: OwnedFd) -> Result<OwnedFd, Errno> {
     }
 }
 
-fn fork_exec(plan: &Plan<'_>, report: (OwnedFd, OwnedFd)) -> Result<Child, ForkError> {
+/// 子を起動し、execの成否の報告を待つ。待つ間の割込みは`start_interrupt`に従う。
+fn fork_exec(
+    plan: &Plan<'_>,
+    report: (OwnedFd, OwnedFd),
+    start_interrupt: StartInterrupt,
+    interrupted: &mut dyn FnMut() -> bool,
+) -> Result<Child, ForkError> {
     let candidates: Vec<*const c_char> = plan.candidates.iter().map(|c| c.as_ptr()).collect();
     let argv = pointers(&plan.argv);
     let envp = pointers(&plan.envp);
@@ -1508,17 +1553,29 @@ fn fork_exec(plan: &Plan<'_>, report: (OwnedFd, OwnedFd)) -> Result<Child, ForkE
         core: false,
         flavor: plan.flavor,
     };
+    // Ignoreでは印を読まない(読むと印が消え、後の確かめが取りこぼす)。
+    let mut interrupted_at_start = || match start_interrupt {
+        StartInterrupt::Ignore => false,
+        StartInterrupt::Watch => interrupted(),
+    };
     let mut record = [0u8; 5];
     let mut received = 0;
     while received < record.len() {
         match rustix::io::read(&report_read, &mut record[received..]) {
             Ok(0) => break,
             Ok(count) => received += count,
-            Err(Errno::INTR) => continue,
+            Err(Errno::INTR) => {
+                if interrupted_at_start() {
+                    return Err(ForkError::Interrupted);
+                }
+            }
             Err(error) => return Err(ForkError::Os(error)),
         }
     }
     if received == 0 {
+        if interrupted_at_start() {
+            return Err(ForkError::Interrupted);
+        }
         return Ok(child);
     }
     let failure = if received == record.len() {
@@ -1572,7 +1629,38 @@ pub enum SpawnError {
     Child(ExecFailure),
 }
 
-/// 旧`subprocess.run`へ渡す内容。標準入力は`/dev/null`、標準出力と標準エラーは捕捉する。
+/// 子の環境(旧`subprocess.run`の`env=`)。
+#[derive(Clone, Copy, Debug)]
+pub enum Environment<'a> {
+    /// `env=<辞書>`。各項目を`名前=値`にして渡す。名前に`=`があれば
+    /// `ValueError: illegal environment variable name`。実行ファイルは、この辞書の`PATH`で探す。
+    Mapping(&'a PythonEnviron),
+    /// `env=None`(R4Jの git と`ssh -G`)。項目のバイト列をそのまま渡す(同じ名前の重複と`=`の無い項目も
+    /// 残し、名前を確かめない)。実行ファイルは、旧`os.get_exec_path()`と同じく、この列から作った
+    /// `os.environ`の`PATH`で探す。
+    Inherit(&'a [Vec<u8>]),
+}
+
+/// 旧`subprocess.run(args, env=…, input=…, stdout=PIPE, stderr=PIPE, timeout=…)`へ渡す内容。
+///
+/// R4G・R4J・R4Nの違いは、全部ここの欄で渡す。既定値は作らない。
+#[derive(Clone, Copy, Debug)]
+pub struct Subprocess<'a> {
+    /// `args`。先頭が実行するプログラムの名前で、子の`argv[0]`にもなる。
+    pub args: &'a [Vec<u8>],
+    pub env: Environment<'a>,
+    /// 実行するファイル。`None`なら`args[0]`を子の環境の`PATH`で探す(`/`を含めばそのまま)。`Some`なら
+    /// そのパスだけを`execve`する(R4Nの確かめの子。`PATH`を探さず、`argv[0]`と分ける)。
+    pub executable: Option<&'a [u8]>,
+    /// 標準入力の本文(`input=`)。`None`なら`stdin=DEVNULL`(`/dev/null`を`O_RDWR`で開いたもの)。
+    pub input: Option<&'a [u8]>,
+    /// `timeout=`。`None`なら期限なし。
+    pub timeout: Option<Duration>,
+    /// 起動の間の割込みの扱い。
+    pub start_interrupt: StartInterrupt,
+}
+
+/// R4Gが旧`subprocess.run`へ渡す内容。標準入力は`/dev/null`、標準出力と標準エラーは捕捉する。
 pub struct PythonCommand<'a> {
     /// `args`。先頭が実行するプログラムの名前で、子の`argv[0]`にもなる。
     pub args: &'a [Vec<u8>],
@@ -1622,6 +1710,11 @@ fn seconds_until(deadline: Instant) -> f64 {
     } else {
         -(now - deadline).as_secs_f64()
     }
+}
+
+/// 期限までの残り秒数。期限なしは無限大(旧`_remaining_time`の`None`)。
+fn remaining_until(deadline: Option<Instant>) -> f64 {
+    deadline.map_or(f64::INFINITY, seconds_until)
 }
 
 /// 信号で中断できる眠り(旧`time.sleep`)。中断したら`false`。
@@ -1726,39 +1819,86 @@ fn kill_and_reap(
     }
 }
 
-/// 旧`Popen(args, env=env, stdin=DEVNULL, stdout=PIPE, stderr=PIPE)`。
-fn python_popen(command: &PythonCommand<'_>) -> Result<(Child, OwnedFd, OwnedFd), SpawnError> {
-    let devnull = super::fs::open_at(None, c"/dev/null", rustix::fs::OFlags::RDWR)
-        .map_err(SpawnError::DevNull)?;
-    let devnull = high(devnull).map_err(SpawnError::DevNull)?;
+/// 起動した子と、親の側の端(標準入力のpipeの書く端・標準出力と標準エラーの読む端)。
+struct Spawned {
+    child: Child,
+    stdin: Option<OwnedFd>,
+    stdout: OwnedFd,
+    stderr: OwnedFd,
+}
+
+/// [`python_popen`]の失敗(起動の失敗か、起動の間の割込み)。
+enum PopenError {
+    Spawn(SpawnError),
+    Interrupted,
+}
+
+impl From<SpawnError> for PopenError {
+    fn from(error: SpawnError) -> Self {
+        Self::Spawn(error)
+    }
+}
+
+/// 旧`Popen(args, env=…, stdin=DEVNULL か PIPE, stdout=PIPE, stderr=PIPE)`。
+fn python_popen(
+    command: &Subprocess<'_>,
+    interrupted: &mut dyn FnMut() -> bool,
+) -> Result<Spawned, PopenError> {
+    // 旧`_get_handles`の順: 標準入力(/dev/null か pipe)・標準出力・標準エラー。
+    let (child_stdin, parent_stdin) = match command.input {
+        None => {
+            let devnull = super::fs::open_at(None, c"/dev/null", rustix::fs::OFlags::RDWR)
+                .map_err(SpawnError::DevNull)?;
+            (high(devnull).map_err(SpawnError::DevNull)?, None)
+        }
+        Some(_) => {
+            let (reader, writer) = pipe().map_err(SpawnError::Os)?;
+            (reader, Some(writer))
+        }
+    };
     let (out_read, out_write) = pipe().map_err(SpawnError::Os)?;
     let (err_read, err_write) = pipe().map_err(SpawnError::Os)?;
     let report = pipe().map_err(SpawnError::Os)?;
-    let mut envp = Vec::with_capacity(command.env.len());
-    for (key, value) in command.env.iter() {
-        if key.contains(&b'=') {
-            return Err(SpawnError::Value(ValueError::IllegalEnvironmentName));
+    let inherited;
+    let (envp, lookup) = match command.env {
+        Environment::Mapping(env) => {
+            let mut envp = Vec::with_capacity(env.len());
+            for (key, value) in env.iter() {
+                if key.contains(&b'=') {
+                    return Err(SpawnError::Value(ValueError::IllegalEnvironmentName).into());
+                }
+                let mut entry = key.to_vec();
+                entry.push(b'=');
+                entry.extend_from_slice(value);
+                envp.push(entry);
+            }
+            (envp, env)
         }
-        let mut entry = key.to_vec();
-        entry.push(b'=');
-        entry.extend_from_slice(value);
-        envp.push(entry);
-    }
-    let program = command.args.first().map(Vec::as_slice).unwrap_or_default();
-    let candidates = python_executable_list(program, command.env);
+        Environment::Inherit(entries) => {
+            inherited = PythonEnviron::from_entries(entries);
+            (entries.to_vec(), &inherited)
+        }
+    };
+    let candidates = match command.executable {
+        Some(path) => vec![path.to_vec()],
+        None => {
+            let program = command.args.first().map(Vec::as_slice).unwrap_or_default();
+            python_executable_list(program, lookup)
+        }
+    };
     let (Some(candidates), Some(argv), Some(envp)) = (
         c_strings(&candidates),
         c_strings(command.args),
         c_strings(&envp),
     ) else {
-        return Err(SpawnError::Value(ValueError::EmbeddedNull));
+        return Err(SpawnError::Value(ValueError::EmbeddedNull).into());
     };
     let plan = Plan {
         candidates,
         argv,
         envp,
         targets: [
-            Some(devnull.as_raw_fd()),
+            Some(child_stdin.as_raw_fd()),
             Some(out_write.as_raw_fd()),
             Some(err_write.as_raw_fd()),
         ],
@@ -1766,13 +1906,21 @@ fn python_popen(command: &PythonCommand<'_>) -> Result<(Child, OwnedFd, OwnedFd)
         signals: SignalPlan::Python,
         flavor: Flavor::Python,
     };
-    let child = fork_exec(&plan, report).map_err(|error| match error {
-        ForkError::Os(error) => SpawnError::Os(error),
-        ForkError::Child(failure) => SpawnError::Child(failure),
-    })?;
+    let child = fork_exec(&plan, report, command.start_interrupt, interrupted).map_err(
+        |error| match error {
+            ForkError::Os(error) => PopenError::Spawn(SpawnError::Os(error)),
+            ForkError::Child(failure) => PopenError::Spawn(SpawnError::Child(failure)),
+            ForkError::Interrupted => PopenError::Interrupted,
+        },
+    )?;
     // 旧版の _close_pipe_fds と同じく、子の側の端を閉じる。
-    drop((devnull, out_write, err_write));
-    Ok((child, out_read, err_read))
+    drop((child_stdin, out_write, err_write));
+    Ok(Spawned {
+        child,
+        stdin: parent_stdin,
+        stdout: out_read,
+        stderr: err_read,
+    })
 }
 
 enum ReadOutcome {
@@ -1782,43 +1930,67 @@ enum ReadOutcome {
     Os(Errno),
 }
 
-/// 旧`Popen._communicate`の読取りの段階(PollSelectorと32768バイトずつの読取り)。
+/// 旧`Popen._communicate`の読み書きの段階(PollSelector・本文は`PIPE_BUF`バイトずつの書込み・
+/// 32768バイトずつの読取り)。
 ///
-/// 読み終えたpipeだけをここで閉じる。期限切れ・失敗・割込みのときは開いたまま返し、
-/// 呼出側が旧版と同じ時点(回収の前か後)で閉じる。割込みは、待つ前と中断した後に確かめる。
-fn read_outputs(
+/// 書き終えたか`EPIPE`の標準入力と、読み終えたpipeだけをここで閉じる。期限切れ・失敗・割込みのときは
+/// 開いたまま返し、呼出側が旧版と同じ時点(回収の前か後)で閉じる。割込みは、待つ前と中断した後に確かめる。
+/// `deadline`が`None`なら期限なし(旧`_remaining_time`の`None`。`poll`に期限を渡さない)。
+fn communicate(
+    stdin: &mut Option<OwnedFd>,
+    input: &[u8],
     streams: &mut [Option<OwnedFd>; 2],
-    deadline: Instant,
+    deadline: Option<Instant>,
     interrupted: &mut dyn FnMut() -> bool,
 ) -> ReadOutcome {
+    // 旧版: `if not input: self.stdin.close()`(本文が空なら、待つ前に閉じる)。
+    if input.is_empty() {
+        *stdin = None;
+    }
+    let mut offset = 0;
     let mut outputs = [Vec::new(), Vec::new()];
-    while streams.iter().any(Option::is_some) {
-        let remaining = seconds_until(deadline);
-        if remaining < 0.0 {
-            let [out, err] = outputs;
-            return ReadOutcome::Timeout(out, err);
-        }
+    #[cfg(test)]
+    TEST_WRITES.with_borrow_mut(Vec::clear);
+    while stdin.is_some() || streams.iter().any(Option::is_some) {
+        let timeout = match deadline {
+            None => None,
+            Some(deadline) => {
+                let remaining = seconds_until(deadline);
+                if remaining < 0.0 {
+                    let [out, err] = outputs;
+                    return ReadOutcome::Timeout(out, err);
+                }
+                // 旧版の PollSelector と同じく、ミリ秒へ切り上げる。
+                let milliseconds = (remaining * 1e3).ceil();
+                Some(
+                    Timespec::try_from(Duration::from_millis(milliseconds as u64)).unwrap_or(
+                        Timespec {
+                            tv_sec: i64::MAX,
+                            tv_nsec: 0,
+                        },
+                    ),
+                )
+            }
+        };
         if interrupted() {
             return ReadOutcome::Interrupted;
         }
-        // 旧版の PollSelector と同じく、ミリ秒へ切り上げる。
-        let milliseconds = (remaining * 1e3).ceil();
-        let timeout =
-            Timespec::try_from(Duration::from_millis(milliseconds as u64)).unwrap_or(Timespec {
-                tv_sec: i64::MAX,
-                tv_nsec: 0,
-            });
-        let mut ready = [false; 2];
+        // 並びは旧版の登録の順(標準入力・標準出力・標準エラー)。
+        let mut ready = [false; 3];
         {
-            let mut fds = Vec::with_capacity(2);
-            let mut indices = Vec::with_capacity(2);
+            let mut fds = Vec::with_capacity(3);
+            let mut indices = Vec::with_capacity(3);
+            if let Some(stdin) = stdin {
+                fds.push(PollFd::new(stdin, PollFlags::OUT));
+                indices.push(0);
+            }
             for (index, stream) in streams.iter().enumerate() {
                 if let Some(stream) = stream {
                     fds.push(PollFd::new(stream, PollFlags::IN));
-                    indices.push(index);
+                    indices.push(index + 1);
                 }
             }
-            match poll(&mut fds, Some(&timeout)) {
+            match poll(&mut fds, timeout.as_ref()) {
                 Ok(_) => {}
                 Err(Errno::INTR) => {
                     if interrupted() {
@@ -1832,12 +2004,40 @@ fn read_outputs(
                 ready[index] = !fd.revents().is_empty();
             }
         }
-        if seconds_until(deadline) < 0.0 {
+        if deadline.is_some_and(|deadline| seconds_until(deadline) < 0.0) {
             let [out, err] = outputs;
             return ReadOutcome::Timeout(out, err);
         }
+        if ready[0] {
+            let pipe = stdin.as_ref().expect("ready stdin");
+            let end = input.len().min(offset + libc::PIPE_BUF);
+            let written = loop {
+                match rustix::io::write(pipe, &input[offset..end]) {
+                    Ok(count) => break Some(count),
+                    // 旧版の BrokenPipeError: 登録を外して閉じる。
+                    Err(Errno::PIPE) => break None,
+                    Err(Errno::INTR) => {
+                        if interrupted() {
+                            return ReadOutcome::Interrupted;
+                        }
+                    }
+                    Err(error) => return ReadOutcome::Os(error),
+                }
+            };
+            match written {
+                None => *stdin = None,
+                Some(count) => {
+                    #[cfg(test)]
+                    TEST_WRITES.with_borrow_mut(|writes| writes.push(count));
+                    offset += count;
+                    if offset >= input.len() {
+                        *stdin = None;
+                    }
+                }
+            }
+        }
         for index in 0..2 {
-            if !ready[index] {
+            if !ready[index + 1] {
                 continue;
             }
             let stream = streams[index].as_ref().expect("ready stream");
@@ -1864,22 +2064,36 @@ fn read_outputs(
     ReadOutcome::Done(out, err)
 }
 
-/// 旧`subprocess.run(args, env=env, stdin=DEVNULL, stdout=PIPE, stderr=PIPE, timeout=timeout)`。
+/// 旧`subprocess.run(args, env=…, input=…, stdout=PIPE, stderr=PIPE, timeout=…)`。
 ///
-/// 期限は起動の後から数える。期限までは孫が持つpipeの終わりも待ち、期限の後は待たない。
+/// 復号は呼出側が行う(ここは生のバイト列を返す)。期限は起動の後から数え、本文の書込みを含む。
+/// 期限までは孫が持つpipeの終わりも待ち、期限の後は待たない。期限切れでは、直接の子がまだ動いていれば
+/// `SIGKILL`を送って回収する(孫は止めない)。
+/// 期限なし(`timeout: None`)なら、pipeの終わりと子の終わりを待ち続ける。
 ///
-/// `interrupted`は、旧Pythonの「信号を受けた印」を読む関数。poll・眠り・回収の待ちの前と、
+/// `interrupted`は、旧Pythonの「信号を受けた印」を読む関数。poll・書込み・眠り・回収の待ちの前と、
 /// それらが信号で中断した後に呼ぶ。真を返すときは印を消す(1回の信号で1回だけ真を返す)。
-/// 真なら旧版の`KeyboardInterrupt`の流れへ進み、その後の0.25秒の待ちの間も呼ぶ。
-pub fn python_run(
-    command: &PythonCommand<'_>,
-    timeout: Duration,
+/// 真なら旧版の`KeyboardInterrupt`の流れへ進み(最大0.25秒待って`SIGKILL`。回収しない)、その0.25秒の
+/// 待ちの間も呼ぶ(2回目の印で待ちを打ち切る)。起動の間に呼ぶかは[`Subprocess::start_interrupt`]で決まる。
+pub fn subprocess_run(
+    command: &Subprocess<'_>,
     interrupted: &mut dyn FnMut() -> bool,
 ) -> Result<Completed, RunError> {
-    let (mut child, stdout, stderr) = python_popen(command).map_err(RunError::Spawn)?;
-    let deadline = Instant::now() + timeout;
+    let Spawned {
+        mut child,
+        stdin,
+        stdout,
+        stderr,
+    } = python_popen(command, interrupted).map_err(|error| match error {
+        PopenError::Spawn(error) => RunError::Spawn(error),
+        // `with`に入る前のKeyboardInterrupt: 子は止めず、待たず、回収しない。
+        PopenError::Interrupted => RunError::Interrupted,
+    })?;
+    let deadline = command.timeout.map(|timeout| Instant::now() + timeout);
+    let mut stdin = stdin;
     let mut streams = [Some(stdout), Some(stderr)];
-    let (out, err) = match read_outputs(&mut streams, deadline, interrupted) {
+    let input = command.input.unwrap_or_default();
+    let (out, err) = match communicate(&mut stdin, input, &mut streams, deadline, interrupted) {
         ReadOutcome::Done(out, err) => (out, err),
         ReadOutcome::Timeout(stdout, stderr) => {
             // run の except TimeoutExpired: kill と wait の後に、__exit__ がpipeを閉じる。
@@ -1889,14 +2103,14 @@ pub fn python_run(
                 stderr,
             };
             let error = kill_and_reap(&mut child, interrupted, error);
-            drop(streams);
+            drop((streams, stdin));
             return Err(error);
         }
         ReadOutcome::Interrupted => {
             // communicate の except KeyboardInterrupt と run の kill の後に、__exit__ が閉じる。
-            let limit = seconds_until(deadline);
+            let limit = remaining_until(deadline);
             let error = after_interrupt(&mut child, limit, false, true, interrupted);
-            drop(streams);
+            drop((streams, stdin));
             return Err(error);
         }
         ReadOutcome::Os(error) => {
@@ -1904,7 +2118,7 @@ pub fn python_run(
             if let Err(kill_error) = child.send_signal(libc::SIGKILL) {
                 return Err(RunError::Os(kill_error));
             }
-            drop(streams);
+            drop((streams, stdin));
             return Err(match wait_blocking(&mut child, interrupted) {
                 Ok(WaitOutcome::Interrupted(limit)) => {
                     after_interrupt(&mut child, limit, false, false, interrupted)
@@ -1914,26 +2128,56 @@ pub fn python_run(
             });
         }
     };
-    let remaining_seconds = seconds_until(deadline);
-    match wait_with_timeout(&mut child, remaining_seconds, interrupted) {
+    let waited = match deadline {
+        None => wait_blocking(&mut child, interrupted),
+        Some(deadline) => {
+            let remaining_seconds = seconds_until(deadline);
+            match wait_with_timeout(&mut child, remaining_seconds, interrupted) {
+                Ok(WaitOutcome::Timeout) => {
+                    let error = RunError::Timeout {
+                        stage: TimeoutStage::Waiting { remaining_seconds },
+                        stdout: out,
+                        stderr: err,
+                    };
+                    return Err(kill_and_reap(&mut child, interrupted, error));
+                }
+                other => other,
+            }
+        }
+    };
+    match waited {
         Ok(WaitOutcome::Done(status)) => Ok(Completed {
             returncode: status.returncode(),
             stdout: out,
             stderr: err,
         }),
-        Ok(WaitOutcome::Timeout) => {
-            let error = RunError::Timeout {
-                stage: TimeoutStage::Waiting { remaining_seconds },
-                stdout: out,
-                stderr: err,
-            };
-            Err(kill_and_reap(&mut child, interrupted, error))
-        }
+        Ok(WaitOutcome::Timeout) => unreachable!("期限の切れは上で扱った"),
         Ok(WaitOutcome::Interrupted(limit)) => {
             Err(after_interrupt(&mut child, limit, true, true, interrupted))
         }
         Err(error) => Err(kill_and_reap(&mut child, interrupted, RunError::Os(error))),
     }
+}
+
+/// R4Gの旧`subprocess.run(args, env=env, stdin=DEVNULL, stdout=PIPE, stderr=PIPE, timeout=timeout)`。
+///
+/// [`subprocess_run`]の薄い包み。起動の間の割込みは見ない。
+pub fn python_run(
+    command: &PythonCommand<'_>,
+    timeout: Duration,
+    interrupted: &mut dyn FnMut() -> bool,
+) -> Result<Completed, RunError> {
+    subprocess_run(
+        &Subprocess {
+            args: command.args,
+            env: Environment::Mapping(command.env),
+            executable: None,
+            input: None,
+            timeout: Some(timeout),
+            start_interrupt: StartInterrupt::Ignore,
+        },
+        interrupted,
+    )
 }
 
 // ---------------------------------------------------------------- 旧bashの子
@@ -1998,9 +2242,12 @@ pub fn bash_spawn(command: &BashCommand<'_>) -> Result<Child, BashSpawnError> {
         signals: SignalPlan::Bash(&command.signals.original),
         flavor: Flavor::Bash,
     };
-    fork_exec(&plan, report).map_err(|error| match error {
+    // 旧bashの子では、起動の間の割込みを見ない(呼出側が、待ちの中で信号を確かめる)。
+    let mut never = || false;
+    fork_exec(&plan, report, StartInterrupt::Ignore, &mut never).map_err(|error| match error {
         ForkError::Os(error) => BashSpawnError::Os(error),
         ForkError::Child(failure) => BashSpawnError::Child(failure),
+        ForkError::Interrupted => unreachable!("起動の間の割込みを見ない"),
     })
 }
 
@@ -3284,5 +3531,154 @@ for probe in sys.argv[2:]:\n    args = probe.split('\\x1f')\n    r = subprocess.
         }
         let (read, write) = pipe().unwrap();
         assert!(read.as_raw_fd() >= 3 && write.as_raw_fd() >= 3);
+    }
+
+    // ------------------------------------------------------------ 止め方と標準入力(#615)
+
+    /// 子が番号を書いた後に1行を出し、眠り続ける(呼出側は、その1行で待ちから起きる)。
+    const STOPPED_CHILD: &str =
+        "echo $$ > \"$1.tmp\"; mv \"$1.tmp\" \"$1\"; echo ready; exec sleep 30";
+
+    fn run_to_stop(
+        mark: &Path,
+        timeout: Duration,
+        interrupted: &mut dyn FnMut() -> bool,
+    ) -> Result<Completed, RunError> {
+        let mut env = PythonEnviron::default();
+        env.insert(b"PATH", b"/usr/bin:/bin");
+        let args = [
+            b"sh".to_vec(),
+            b"-c".to_vec(),
+            STOPPED_CHILD.as_bytes().to_vec(),
+            b"sh".to_vec(),
+            mark.as_os_str().as_bytes().to_vec(),
+        ];
+        python_run(
+            &PythonCommand {
+                args: &args,
+                env: &env,
+            },
+            timeout,
+            interrupted,
+        )
+    }
+
+    fn run_plain(args: &[Vec<u8>]) -> Result<Completed, RunError> {
+        let mut env = PythonEnviron::default();
+        env.insert(b"PATH", b"/usr/bin:/bin");
+        python_run(
+            &PythonCommand { args, env: &env },
+            Duration::from_secs(20),
+            &mut never,
+        )
+    }
+
+    /// 子の番号を読み、回収済みか(`reaped`)・回収されずに終わったか(終わり方)・生きているかを返す。
+    /// 残っていた子は、ここで止めて回収する。
+    fn child_state(mark: &Path) -> String {
+        let pid: libc::pid_t = std::fs::read_to_string(mark)
+            .unwrap()
+            .trim()
+            .parse()
+            .unwrap();
+        let mut raw = 0;
+        // 送った SIGKILL が届くまでの短い間を待つ(5秒たっても終わらなければ、生きている)。
+        let until = Instant::now() + Duration::from_secs(5);
+        loop {
+            // SAFETY: このテストが起動した子の番号を、待たずに確かめるだけである。
+            let reaped = unsafe { libc::waitpid(pid, &mut raw, libc::WNOHANG) };
+            if reaped < 0 {
+                return "reaped".to_owned();
+            }
+            if reaped == pid {
+                return format!("zombie:{raw}");
+            }
+            if Instant::now() >= until {
+                // SAFETY: このテストが起動し、まだ回収していない子を止めて回収する。
+                unsafe {
+                    libc::kill(pid, libc::SIGKILL);
+                    libc::waitpid(pid, &mut raw, 0);
+                }
+                return "alive".to_owned();
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    /// 期限切れでは、子へ SIGKILL を送り、回収してから返す。
+    #[test]
+    fn a_timeout_kills_and_reaps_the_child() {
+        let tree = Tree::new("timeout-state");
+        // 子が番号を書く前に期限が切れた回だけ、延ばした期限で流し直す。
+        for (index, limit) in [1, 4, 12].into_iter().enumerate() {
+            let mark = tree.0.join(format!("mark-{index}"));
+            let started = Instant::now();
+            let result = run_to_stop(&mark, Duration::from_secs(limit), &mut never);
+            assert!(
+                matches!(result, Err(RunError::Timeout { .. })),
+                "{result:?}"
+            );
+            // 子の眠り(30秒)の終わりを待っていない。
+            assert!(started.elapsed() < Duration::from_secs(25));
+            if mark.exists() {
+                assert_eq!(child_state(&mark), "reaped");
+                return;
+            }
+        }
+        panic!("子が期限の中で番号を書けなかった");
+    }
+
+    /// 割込みでは、子へ SIGKILL を送り、回収せずに返す。
+    #[test]
+    fn an_interrupt_kills_the_child_without_reaping_it() {
+        let tree = Tree::new("interrupt-state");
+        let mark = tree.0.join("mark");
+        let mut fired = false;
+        let result = run_to_stop(&mark, Duration::from_secs(25), &mut || {
+            // 子が番号を書いた後の、最初の確かめでだけ真を返す。
+            let now = !fired && mark.exists();
+            fired |= now;
+            now
+        });
+        assert_eq!(result, Err(RunError::Interrupted));
+        assert_eq!(child_state(&mark), format!("zombie:{}", libc::SIGKILL));
+    }
+
+    const OWN_STDIN: &str = "R4G_PROCESS_OWN_STDIN";
+
+    /// 本文を渡さない子の標準入力は、いつも`/dev/null`にする(自分の標準入力を継がせない)。
+    #[test]
+    fn a_child_without_input_never_reads_our_own_stdin() {
+        if std::env::var_os(OWN_STDIN).is_some() {
+            let result = run_plain(&[b"cat".to_vec()]);
+            assert_eq!(
+                result,
+                Ok(Completed {
+                    returncode: 0,
+                    stdout: Vec::new(),
+                    stderr: Vec::new()
+                })
+            );
+            println!("own stdin was not read");
+            return;
+        }
+        let tree = Tree::new("own-stdin");
+        let data = tree.0.join("data");
+        std::fs::write(&data, b"must not be read\n").unwrap();
+        // 中身のあるファイルを標準入力にして、自分自身のこのテストだけを動かす。
+        let output = Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "r4g::process::tests::a_child_without_input_never_reads_our_own_stdin",
+                "--nocapture",
+                "--test-threads=1",
+            ])
+            .env(OWN_STDIN, "1")
+            .stdin(std::fs::File::open(&data).unwrap())
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+        let text = String::from_utf8_lossy(&output.stdout);
+        assert!(text.contains("own stdin was not read"), "{text}");
     }
 }
