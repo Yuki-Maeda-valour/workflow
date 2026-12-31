@@ -5820,7 +5820,7 @@ export CARGO_TARGET_DIR="$(mktemp -d)"
   - 720秒に準備の見込みの5分(推測)を足しても17分で、20分より短い。
 - `build`には、exampleのビルドと単体検査と、文字の表の照らし合わせだけを足した。`build`と`verify-universal`の上限は変えていない。
 - Macの分は、まとめたジョブの`mac-intel-9`と`mac-apple-6`の中で流す([まとめ方](../native/ci/README.md#ciのジョブの分け方とまとめ方603))。この2つのジョブの上限は、140分から180分になった。
-- `native.yml`のジョブの定義は62個、機種ごとに数えた実行は116個(うちMacは46個)、必須のジョブの一覧(`REQUIRED_NATIVE_JOBS`)は59個になった(2026-12-31に、段階3の配布の形の上で数えた)。増えたのは、Linuxの`r4p`の定義1個・実行2個である。
+- `native.yml`のジョブの定義は62個、機種ごとに数えた実行は116個(うちMacは46個)、必須のジョブの一覧(`REQUIRED_NATIVE_JOBS`)は59個になった(2026-12-31に、段階3の配布の形の上で数えた)。増えたのは、Linuxの`r4p`の定義1個・実行2個である。 #630を取り込んだ後は、定義が67個、実行が117個である(Macの46個と、必須の59個は同じ。2026-12-31に数えた)。
 
 | 環境 | 比較の時間 |
 |---|---|
@@ -7381,7 +7381,7 @@ python3 -B scripts/check_loop_state_mutations.py
 
 - #612 は、CI の流し方そのものを作り直した PR なので、全部になる。
 - どの PR も、Mac の `build`・`quality`・`build-probe`・`combine` の時間を含む。
-- D3 の比較(`d3-guard`・`d3-snapshot`)は、当時まだ無かったので、個数にも時間にも入れていない。
+- D3 の比較(`d3-guard`・`d3-snapshot`)と R4P の比較(`r4p`)は、当時まだ無かったので、個数にも時間にも入れていない。
 - CI での実測は未確認である。この仕組みが main に入った後の、最初の配布しない PR で測る。
 
 検査は `native/ci/scripts/test_mac_scope.py` にある。`build.py test` が毎回流す。ネットワークは使わない。
