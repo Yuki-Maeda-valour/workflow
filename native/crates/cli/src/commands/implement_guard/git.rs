@@ -143,6 +143,8 @@ pub struct Runner {
     pub path_exported: bool,
     /// `PWD` の値(無ければ渡さない)。
     pub pwd: Option<Vec<u8>>,
+    /// `PWD` を子へ渡すか。起動時に作業場所を読めず、受け継いだ `PWD` も無ければ、bash は後の `cd` で決めた値を export しない。
+    pwd_exported: bool,
     /// `OLDPWD` の値(見えない間は `None`)。
     pub oldpwd: Option<Vec<u8>>,
     /// bash の起動で決めた `SHLVL`。
@@ -247,6 +249,7 @@ impl Runner {
                 .unwrap_or_else(|| paths::DEFAULT_PATH.to_vec()),
             path_exported: path.is_some(),
             pwd: startup.pwd.clone(),
+            pwd_exported: startup.pwd.is_some(),
             oldpwd,
             shell_level: startup.shell_level,
             passthrough,
@@ -355,7 +358,7 @@ impl Runner {
             _ => self.shell_level,
         };
         map.insert(b"SHLVL".to_vec(), level.to_string().into_bytes());
-        if let Some(pwd) = &self.pwd {
+        if let Some(pwd) = self.pwd.as_ref().filter(|_| self.pwd_exported) {
             map.insert(b"PWD".to_vec(), pwd.clone());
         }
         if let Some(oldpwd) = &self.oldpwd {
