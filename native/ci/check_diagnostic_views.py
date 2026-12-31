@@ -2449,6 +2449,7 @@ REPLACED = {
     'test_diagnostic_contract.DiagnosticCallerContractTests.test_schema_and_each_variant_are_public_not_only_names': '文書だけを見るテスト。起動する物が無い',
     'test_diagnostic_contract.DiagnosticCallerContractTests.test_start_is_held_before_branch_and_base_is_not_replaced': '文書だけを見るテスト。起動する物が無い',
     'test_diagnostic_contract.DiagnosticCallerContractTests.test_take_plan_carry_parent_report_then_external_launch': '文書だけを見るテスト。起動する物が無い',
+    'test_diagnostic_contract.DiagnosticCallerContractTests.test_the_two_tools_are_started_through_the_common_entry': '文書だけを見るテスト。起動する物が無い',
     'test_diagnostic_contract.DiagnosticCallerContractTests.test_usual_builtin_five_operations_do_not_require_new_plan': '文書だけを見るテスト。起動する物が無い',
     'test_diagnostic_input_boundaries.DiagnosticInputBoundaries.test_head_and_selected_ref_stale_fail_before_worktree_body_open': '組 stale の head・branch(選んだファイルの本文を、strace と atime で見る。対照は current-head・current-branch)',
     'test_diagnostic_io_boundaries.DiagnosticIOBoundaries.test_v01_missing_runtime_apis_git_and_grep_stop_before_observation': '組 entry の tools(git と grep が無い・GNU でない grep)。Python の機能の欠けは、Rust には無い',
