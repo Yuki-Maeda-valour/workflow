@@ -25,6 +25,8 @@ NAME_LISTS = {"CI_BINARIES", "EXAMPLES", "BUILD_FILES", "UNIVERSAL_FILES"}
 # 比較でない操作(毎回流すか、組み立て)。
 ALWAYS = {"quality", "build-probe", "test"}
 SHARED = {"prepare", "combine", "build-only", "package"}
+# トップの定義の中で使っても、ほかの物を変えない呼び出し。
+HARMLESS_CALLS = {"re.compile", "Path", "set", "frozenset", "tuple", "list", "dict", "sorted"}
 UNIVERSAL = "-universal"
 # 比較の場面のフォルダの中のファイル。
 FIXTURE_FOLDER = re.compile(r"native/(?:fixtures|ci/\w+_fixtures)/")
@@ -94,6 +96,21 @@ class Tree:
         if folder not in self._inside:
             self._inside[folder] = frozenset(name for name in self.files if name.startswith(folder + "/"))
         return self._inside[folder]
+
+    @functools.cached_property
+    def loaded(self):
+        """build.py と check_workflow.py が、読み込んだ時に動かすリポジトリの部品(部品が読み込む部品も)。"""
+        found = set()
+        waiting = [BUILD, CHECK_WORKFLOW]
+        while waiting:
+            for node in ast.walk(ast.parse(self.text(waiting.pop()))):
+                if not isinstance(node, (ast.Import, ast.ImportFrom)):
+                    continue
+                for module in [node.module or ""] if isinstance(node, ast.ImportFrom) else [alias.name for alias in node.names]:
+                    names = {folder + module.split(".")[0] + ".py" for folder in ("native/ci/", "scripts/")} & self.files - found
+                    found |= names
+                    waiting += names
+        return found - {BUILD, CHECK_WORKFLOW}
 
     @functools.cached_property
     def build(self):
@@ -203,6 +220,21 @@ def defined_names(node):
         targets = node.targets if isinstance(node, ast.Assign) else [node.target]
         return [item.id for target in targets for item in ast.walk(target) if isinstance(item, ast.Name)]
     return []
+
+
+def inert(node):
+    """トップの定義が、読み込んだ時に名前を 1 つ決めるだけか。ほかの物を変えうる文(属性や添字への代入・知らない呼び出し・飾り)なら偽。"""
+    if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+        # 本体は、読み込んだ時には動かない。
+        parts = [node.args, *([node.returns] if node.returns else [])]
+        plain = not node.decorator_list
+    elif isinstance(node, (ast.Assign, ast.AnnAssign)):
+        targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+        parts = [node]
+        plain = all(isinstance(item, (ast.Name, ast.Tuple, ast.List, ast.expr_context)) for target in targets for item in ast.walk(target))
+    else:
+        return False
+    return plain and all(ast.unparse(item.func) in HARMLESS_CALLS for part in parts for item in ast.walk(part) if isinstance(item, ast.Call))
 
 
 def global_names(node):

@@ -256,7 +256,7 @@ flowchart LR
 - 選ぶ仕組み(`mac_scope*`。表の行を除く)を変えた。
 - 表の `"all"` の行に当たるファイル、または行の無いファイルを変えた。
 - `native.yml` の土台・`build.py` の共通の処理・`platform` と `core` の `lib.rs` を変えた(`lib.rs` は、`mod` の行を足すだけなら数えません)。
-- `build.py` か `check_workflow.py` のトップに、関数・クラス・代入の定義でない文を足した、変えた、消した。足すだけでよいのは、今ある名前を隠さない `import` と、`build.py` の名前の一覧(`EXAMPLES`・`CI_BINARIES`・`BUILD_FILES`)への `+=` だけです。
+- `build.py` か `check_workflow.py` のトップに、読み込んだ時にほかの物を変えうる文(`if`・呼び出し・属性や添字への代入・飾りの付いた関数・クラスなど)を足した、変えた、消した。名前を決めるだけの代入と関数は、使う比較だけを流します。ほかに足してよいのは、今ある名前を隠さない `import` と、`build.py` の名前の一覧(`EXAMPLES`・`CI_BINARIES`・`BUILD_FILES`)への `+=` だけです。
 
 次の 5 つのファイルは、表に行を置かず、中身の差で決めます: `native.yml`・`build.py`・`check_workflow.py`・`platform/src/lib.rs`・`core/src/lib.rs`。
 

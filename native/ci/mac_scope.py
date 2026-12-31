@@ -225,13 +225,18 @@ def harmless_addition(node, before, after, lists):
 
 
 def top_differences(name, before, after, lists=()):
-    """名前の定義でないトップの文の、数えなければならない違い。"""
+    """読み込んだ時にほかの物を変えうるトップの文の違い。どの比較の物でも、全部を流す理由にする。"""
+    from mac_scope_deps import inert
     old, new = ([ast.dump(node) for node in module.other] for module in (before, after))
     lost, more = missing_lines(old, new), set(missing_lines(new, old))
     added = [node for node, text in zip(after.other, new) if text in more
              and not harmless_addition(node, before, after, lists)]
-    return ([f"{name} のトップの文が消えたか変わった({len(lost)} 個)"] if lost else []) + [
-        f"{name} のトップに足した文: {ast.unparse(node).splitlines()[0][:80]}" for node in added]
+    # 名前の定義の形でも、属性や添字への代入・知らない呼び出し・飾りがあれば、同じに扱う。
+    for one, other in ((before, after), (after, before)):
+        for defined, nodes in one.names.items():
+            added += [node for node, text in zip(nodes, one.dumps[defined]) if text not in other.dumps.get(defined, ()) and not inert(node)]
+    return ([f"{name} のトップの文が消えたか変わった({len(lost)} 個)"] if lost else []) + list(dict.fromkeys(
+        f"{name} のトップの、ほかの物を変えうる文の違い: {ast.unparse(node).splitlines()[0][:80]}" for node in added))
 
 
 def by_build(before, after, operations, tools, borrowed):
@@ -691,6 +696,8 @@ def check_table(tree, table, dependencies):
             prefix = owners.get(name)
             if prefix is not None and rows[prefix] != "all" and comparison not in rows[prefix]["run"]:
                 problems.append(f"{prefix}: 比較 {comparison} の入口 {name} の行なのに、run に {comparison} がありません")
+    problems += [f"{name}: build.py か check_workflow.py が読み込むので、行を空にできません" for name in sorted(tree.loaded)
+                 if owners.get(name) is not None and rows[owners[name]] != "all" and not rows[owners[name]]["run"]]
     used = collections.defaultdict(set)
     for name, prefix in owners.items():
         if prefix is None or rows[prefix] == "all" or name in exceptions:

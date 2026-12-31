@@ -452,14 +452,24 @@ class ContentTests(PlanCase):
             "全部の import": "from os.path import *\n",
             "名前の一覧でない足し算": "R4E_NEW += (1,)\n",
             "字面でない足し算": "EXAMPLES += tuple(sys.argv)\n",
-            "消す文": "del r4e_build\n",
+            "消す文": "del main\n",
+            "添字への代入": 'os.environ["A"] = "1"\n',
+            "属性への代入": "subprocess.run = None\n",
+            "型を書いた属性への代入": "sys.path: list = []\n",
+            "右辺の呼び出し": 'MARK = os.environ.update(R4E_SKIP="1")\n',
+            "既定値の呼び出し": 'def mark(x=os.environ.update(A="1")):\n    pass\n',
+            "飾り": "@print\ndef mark():\n    pass\n",
+            "クラスの本体": 'class Mark:\n    os.environ["A"] = "1"\n',
         }
         for path in (mac_scope.BUILD, mac_scope.CHECK_WORKFLOW):
             end = '\nif __name__ == "__main__":\n'
             self.assertIn(end, REPO.text(path))
             for label, text in additions.items():
                 with self.subTest(path=path, change=label):
-                    self.assert_full(self.decide(REPO.edited(path, (end, "\n" + text + end))), "のトップに足した文")
+                    self.assert_full(self.decide(REPO.edited(path, (end, "\n" + text + end))), "ほかの物を変えうる文の違い")
+        # 名前を決めるだけの定義は、check_workflow.py では、比較が使わなければ数えない。
+        self.assert_chosen(self.decide(REPO.edited(mac_scope.CHECK_WORKFLOW, (
+            end, '\nMARK = re.compile("x")\nPAIR, OTHER = {"a"}, set()\n\n\ndef mark(x=1):\n    return print(x)\n' + end))))
         self.assert_chosen(self.build((end, '\nEXAMPLES += ("brand_new_contract",)\n' + end)))
 
     def test_the_signature_of_main(self):
@@ -659,6 +669,17 @@ class CheckTests(unittest.TestCase):
 
         views = "native/ci/check_diagnostic_views.py"
         self.assert_problem("no_such_*.py: 当たるファイルがありません", files={views: REPO.files[views] + b"\nMORE = 'no_such_*.py'\n"})
+
+    def test_a_module_loaded_by_build_cannot_have_an_empty_row(self):
+        name = "native/ci/brand_new_patch.py"
+        for path in (mac_scope.BUILD, mac_scope.CHECK_WORKFLOW):
+            text = REPO.text(path).replace("\nimport sys\n", "\nimport sys\nimport brand_new_patch\n", 1)
+            self.assertIn("brand_new_patch", text)
+            files = {path: text.encode(), name: b"x = 1\n"}
+            with self.subTest(path=path):
+                self.assert_problem(f"{name}: build.py か", lambda table: table["rows"].update({name: {"run": []}}), files)
+                self.assertFalse([problem for problem in self.problems(lambda table: table["rows"].update({name: "all"}), files)
+                                  if name in problem])
 
     def test_a_pattern_of_build_must_match_in_its_own_folder(self):
         """build.py の discover は native/ci/ を探す。scripts/ だけに当たる形は、読めない使い方とする。"""
