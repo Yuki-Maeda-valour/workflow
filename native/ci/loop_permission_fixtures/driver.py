@@ -145,6 +145,8 @@ def replaceable(module):
 
 def old_tests(legacy, tests, fixture, work, now, as_darwin):
     import unittest
+    # 旧版のテストは、同じフォルダの補助(`support_git`)を読む。
+    sys.path.insert(0, str(Path(tests).parent))
     source, module = load(tests, 'r4p_old_tests')
     permission = module.PERMISSION
     if Path(permission.__file__).resolve() != Path(legacy).resolve():

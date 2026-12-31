@@ -78,14 +78,14 @@ READING_LINE = b'raw = sys.stdin.buffer.read()'
 STEADY = 10
 SELF_CHECKS = 28
 
-# 固定した件数(旧版の結果の種類と、組の内訳)。Mac の値は Linux の模擬(`--as-darwin`)で数えた。
+# 固定した件数(旧版の結果の種類と、組の内訳)。組 A は、旧版のテスト(`scripts/test_loop_permission*.py`)を変えると変わる。Mac の値は Linux の模擬(`--as-darwin`)で数えた。
 EXPECTED = {
-    'A(Linux)': {'allow': 2181, 'deny': 1903, 'tests': 101, 'rows': 1738, 'excluded': 21, 'skipped': 0, 'examples': 2346},
+    'A(Linux)': {'allow': 2270, 'deny': 2464, 'tests': 102, 'rows': 2388, 'excluded': 21, 'skipped': 0, 'examples': 2346},
     'B(Linux)': {'allow': 1225, 'crash': 45, 'deny': 2140},
     'C(Linux)': {'allow': 44288, 'deny': 75712},
     'D(Linux)': {'allow': 239, 'crash': 62, 'deny': 459, 'hidden': 10, 'interrupt': 3, 'panic': 3, 'protected-check': 72, '代表': 650, '境目': 76, '中身の数': 2, '時刻': 17, '標準入出力': 22, '閉じた標準の fd': 14, '消えた作業フォルダ': 3, '中止の信号': 3, '--is-protected': 72, '異常終了': 3},
     'E(Linux)': {'allow': 43, 'deny': 47, 'single': 7, '書かれる': 48, '書かれない': 42, '1 件ずつ': 7},
-    'A(Mac)': {'allow': 2180, 'deny': 1901, 'tests': 99, 'rows': 1735, 'excluded': 20, 'skipped': 0, 'examples': 2346},
+    'A(Mac)': {'allow': 2269, 'deny': 2462, 'tests': 100, 'rows': 2385, 'excluded': 20, 'skipped': 0, 'examples': 2346},
     'B(Mac)': {'allow': 1225, 'crash': 45, 'deny': 2140},
     'C(Mac)': {'allow': 4458, 'deny': 7542},
     'D(Mac)': {'allow': 117, 'bad-zone': 3, 'crash': 27, 'deny': 80, 'hidden': 6, 'interrupt': 3, 'panic': 3, 'protected-check': 72, '代表': 119, '境目': 76, '中身の数': 2, '時刻': 17, '標準入出力': 16, '閉じた標準の fd': 14, '消えた作業フォルダ': 3, '中止の信号': 3, '--is-protected': 72, '異常終了': 3},
