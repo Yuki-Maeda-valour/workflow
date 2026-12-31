@@ -120,10 +120,18 @@ class LoopPermissionSymlinkTest(unittest.TestCase):
                      ("diff-snapshot", "--cwd nested --precheck"),
                      ("implement-guard", "config-check --cwd=nested --state .claude/reviews/s"))
         settings = {"bash だけ": [{"kind": "prefix", "words": ["bash"]}], "全部": [{"kind": "all", "words": []}], "無し": []}
+        # フォルダを移る形は、移った後の場所の検査まで進むこと(決まった形でない cd として、先に拒まれないこと)。
+        self.env["allow"] = settings["bash だけ"]
+        for where, behavior in (("plain", "allow"), ("nested", "deny")):
+            got = self.bash(f"CDPATH= cd -P -- {where} && bash {launch} diff-snapshot --cwd . --precheck")
+            self.assertEqual(behavior, got[0], got)
+            if behavior == "deny":
+                self.assertIn("別のリポジトリの形", str(got))
         seen = {}
         for setting, allow in settings.items():
             self.env["allow"] = allow
-            for prefix in ("", "DEV_WORKFLOW_ENGINE=rust ", f"cd {self.wt} && ", "cd plain && ", "cd nested && ",
+            for prefix in ("", "DEV_WORKFLOW_ENGINE=rust ", f"cd {self.wt} && ", f"CDPATH= cd -P -- {self.wt} && ",
+                           "CDPATH= cd -P -- plain && ", "CDPATH= cd -P -- nested && ",
                            "touch plain/HEAD && ", "mkdir made && ", "git add safe.txt && "):
                 for name, rest in arguments:
                     old = f"{prefix}bash {self.pr}/skills/do-task/scripts/{name}.sh {rest}"
