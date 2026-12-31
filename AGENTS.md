@@ -244,6 +244,11 @@ python3 -c "import ast,sys; [ast.parse(open(p).read()) for p in sys.argv[1:]]" s
 - R4M-1の`integrate-guard`の土台と`check`・`exclude`・`worktree`(旧`integrate-guard.py`)と、6コマンドの引数の解析と、機密指定の部品`secret_profiles`(旧`secret-profiles.py`の`--cwd`・`--ref`)は#605で開発用ソースへ実装済み。コマンドは製品の登録表にも配る実行物にも入っていない。版と`CHANGELOG.md`は変えていない。`merge`・`stage-resolved`・`commit`の本体は、R4M-2 #606で移した(次の項)。YAMLの深い入れ子の境目が旧版と1段違う所を、数え方の5か所(`s3d_profile/legacy_scanner.rs`の1ファイルだけ)で直した。このため、S3D(未配布)の動きも境目の1段で変わる。`loop-state`の動きは変わらない。認めた差と比較の前提の外は、全コマンドの決定と、R4Vと同じ決定と、管理担当の決定(2026-12-29)の範囲だけ。S3Dの部品が原因の差6件は#593で直り、ふつうの比べへ戻した(Macも、2機種の全件で合格)。契約と認めた差は [docs/design.md](docs/design.md#integrate-guardの土台とcheckexcludeworktreer4m-1)、APIは [native/README.md](native/README.md#integrate-guardの土台とcheckexcludeworktreer4m-1)、比較(`check_integrate_guard.py --fixture <integrate_guard_contractの絶対パス>`。本家CPython 3.10.11・PyYAML 6.0.3・root以外・`git`・GNUの`grep`・`bash` 4.0以上・Cコンパイラ `cc` が要る。比較器は、自分を動かしたPythonで旧版を動かす)と、手元だけで流す変異(`check_integrate_guard_mutations.py`)は [docs/testing.md](docs/testing.md#r4m-1の比較)にある。exampleの単体検査は`cargo test --locked -p dev-workflow-cli --example integrate_guard_contract -- --skip environment_guard:: --skip diff_snapshot:: --skip host_check:: --skip subcommand_args:: --skip publish_guard::`で流す。比較は`build`・`verify-universal`に入れず、必須ジョブ`r4m`・`r4m-universal`(上限60分ずつ)で流す。Linuxは全件、Macは`--part mac`の一覧だけを流す(R4M-1の時は4,382件と1,876件。今の件数は次の項)。R4M-1の版のMacは、2機種とも1,876件のうち1,869件(認めた差の38件を含む)が合格し、不一致は0件だった。残りの7件は、OSがUTF-8でない名前を拒んだので未実施である。その後のMacの全件とMac共通の実行ファイルの結果は、次の項にある([R4M-1の実測と直した所](docs/testing.md#r4m-1のmac))。
 - R4M-2の`integrate-guard`の`merge`・`stage-resolved`・`commit`とoriginの確かめは#606で開発用ソースへ実装済み。これで旧`integrate-guard.py`の6コマンドが、検査専用の入口で全部動く。コマンドは製品の登録表にも配る実行物にも入っていない。版と`CHANGELOG.md`は変えていない。認めた差の種類は、R4M-1と同じで、新しい種類は無い(件は19件と65件)。R4M-2で足した`I-cwd-*`の6件も、#593で直ったので、ふつうの比べへ戻した(Macも、2機種の全件で合格)。契約・途中で止まったときに残る状態・認めた差は [docs/design.md](docs/design.md#integrate-guardのmergestage-resolvedcommitr4m-2)、APIは [native/README.md](native/README.md#integrate-guardのmergestage-resolvedcommitr4m-2)、件数と変異は [docs/testing.md](docs/testing.md#r4m-2の比較)にある。比較器・必要な環境・CIのジョブと上限はR4M-1と同じ。比較器は1回の起動で、R4M-1とR4M-2の場面を全部流す(Linux 6,289件・Macの一覧2,020件)。変異は269件で、`--shard <i>/<n>`で組に分けて同時に流せる。R4M-2の版のMacは、2機種とも`--part mac`の2,020件のうち2,007件(認めた差の41件を含む)が合格し、不一致は0件だった。残りの13件は、OSがUTF-8でない名前を拒んだので未実施である。5本目の束の版では、CPUごとの実行ファイルで、Macの全件6,237件も2機種で流した。6,224件(認めた差の75件を含む)が合格し、不一致は0件、未実施は同じ13件だった(2026-12-31)。Mac共通の実行ファイル(`r4m-universal`)は、PR #625のCIで、`--part mac`の2,020件を2機種で流した。2,007件が合格し、不一致は0件、未実施は同じ13件である。Mac共通の実行ファイルでの全件は未実施である([実測](docs/testing.md#r4m-2の時間とmac))。止まる行を変えたら、`native/ci/integrate_guard_fixtures/lines.json`の一覧も直す。
 - CIのジョブは、`build`を`build`・`quality`・`build-probe`の3つに分け、Macの検査を21のジョブ(`mac-intel-*`・`mac-apple-*`)にまとめた(#603。R4Mの3つは#605、`mac-intel-tools-4`は#626で足した)。上の項の「必須ジョブ」のMacの分は、まとめたジョブの手順で流れる(`s3d`・`r4v`の組と`r4d4`・`r4d5`・`d3-snapshot-universal`はまとめない)。`distribution`は検査を全部待つ。ジョブを足すときは、[手順](native/ci/README.md#ジョブを足す手順)に従う。
+- 配布しないPRでは、Macの「旧版との比較」を、変えた部品の分だけ流す(#630)。配布のPR・mainへのpush・手での起動では全部を流す。Linuxはいつも全部を流す。決め方の表は`native/ci/mac_scope.json`で、`python3 -B native/ci/mac_scope.py check`がコードと照らす(`build.py test`でも流れる)。ファイルや比較を足したら、[表の行を直す](native/ci/README.md#表の行を直す)。`s3d`・`r4d4`・`r4d5`・`r4v`のMacの分は、`<名前>-mac`のジョブになった。決めた理由は [docs/design.md](docs/design.md#配布しない-pr-で流す-mac-の比較630)、効き目の計算は [docs/testing.md](docs/testing.md#配布しない-pr-で流す-mac-の比較の効き目630) にある。
+  - 配布に使うtarは、`native-result`が成功した全部の回から取る。一部だけの回には、成果物`native-dist`が無い。
+  - mainへのpushの全部の回が落ちたら、次の配布のPRを開く前に直す。
+  - mainへのpushの`native.yml`の回は、次のPRのCIでMacが要れば止めてよい。止めた回と、まだ全部の回が済んでいない範囲を、親のIssue #400に書く([手順と記録の形](native/ci/README.md#main-の全部の回を止める))。
+  - 配布のPRを開く前に、止めた回の範囲を求めて、PRの本文に書く。その範囲を全部の回で確かめてからmergeする([手順](native/ci/README.md#配布の-pr-の前に確かめる))。
 - Intel MacのCIの比較の道具(Homebrewのbash・GNUの道具)は、`native.yml`の`mac-tools`のジョブが1回だけ用意し、`s3d`・`s3d-universal`・`r4c`・`r4c-universal`・`r4d3b`・`r4d4`・`r4d5`・`r4v`・`r4v-universal`・`r4m`・`r4m-universal`・`d3-guard-universal`・`d3-snapshot-universal`が同じrunの成果物から受け取る(#569)。道具を使うジョブを足すときは、[手順](native/ci/README.md#intel-mac-の比較の道具を-1-回だけ用意する569)に従う。
 - Rust を開発する人は、`rustup`(Rust の版を入れて管理する道具)を用意し、`1.99.1` を入れる。導入の説明は [docs/testing.md](docs/testing.md#rust-の開発と検査段階-0a)。
 - ビルド先は `CARGO_TARGET_DIR` でリポジトリの外へ指定する。`native/target/` は無視される設定でも、そこへ出力しない。既存テストのコピーと全体走査に生成物を混ぜないため。
@@ -266,6 +271,7 @@ export CARGO_TARGET_DIR="$(mktemp -d)"
 (cd native && cargo test --locked -p dev-workflow-cli --test diagnostic_state -- --ignored --exact rust_matches_the_legacy_state_and_ref_checks_on_every_input)
 (cd native && cargo test --locked -p dev-workflow-cli --test diagnostic_runtime -- --ignored --exact rust_matches_the_legacy_runtime_parts_on_every_input)
 python3 -B native/ci/check_workflow.py
+python3 -B native/ci/mac_scope.py check
 python3 -B native/ci/build.py test
 python3 -B -m unittest discover -s scripts -p 'test_task_directory.py'
 python3 -B -m unittest discover -s scripts -p 'test_native_distribution.py'
@@ -331,7 +337,12 @@ PR を開く前に、merge する状態(main を取り込み、要るときは�
 5. merge の直前に `git <安全用のオプション> fetch origin main` をして、次の 2 つを確かめる。
    - PR の元の SHA(`gh pr view <番号> -R <リポジトリ> --json headRefOid -q .headRefOid`)が、全回帰テストを流した commit(記録の確かめ ④ の `last`)と同じ。
    - `git <安全用のオプション> merge-base --is-ancestor origin/main <その SHA>` が終了コード 0(PR を開いた後に、main が進んでいない)。
-   - 2 つとも成り立てば、merge は `gh pr merge <番号> -R <リポジトリ> --merge --match-head-commit <全回帰テストを流した commit の SHA>` で行う。
+   - あわせて、CI の次の 3 つを確かめる。1 つでも違えば merge しない(詳しくは [必須の印](native/ci/README.md#必須の印-native-result))。
+     - `native.yml` の `native-result` の結果が、ちょうど `success` である。`skipped`・`neutral`・`cancelled` や、ジョブが見つからないときは merge しない。
+     - `dist-check.yml` の全部のジョブが成功している。
+     - `policy` の要約の「比べた main の SHA」が、今の `origin/main` と同じである。または、要約が「全部」である。違えば、run の全部のジョブを流し直す(失敗したジョブだけの流し直しでは、計画は変わらない)。
+   - `native/ci/mac_scope*` を変えた PR は、要約が「全部」であることも確かめる。
+   - 上の確かめが全部成り立てば、merge は `gh pr merge <番号> -R <リポジトリ> --merge --match-head-commit <全回帰テストを流した commit の SHA>` で行う。
 6. 5 のどちらかが成り立たなければ、merge しない。2 と 3 をやり直し、送り(push)、PR の本文を直してから、5 に戻る。
    - 送る前に、「PR の前の手順」の 5 の記録の確かめ ④ を流し直し、4 と同じ確かめをする: Issue 方式の契約 §6 の確かめ(Issue 本文を取り直して R と比べる・`origin-repo.py` の `repo` と Issue の `repo` が同じか)と、最後の commit の照合(この回に PR の前の commit を作ったら、その状態の記録で `verify --mode commit` と `pr-evidence` をやり直す。作らなかったら、4 の分かれ道のとおりに代える)。
    - 送るのは `python3 -B plugins/dev-workflow/skills/ship-task/scripts/publish-guard.py --dir <ルート> --sha <全回帰テストを流した commit の SHA> --branch <ブランチ> --config-digest <控える値> --push-only --push-url-digest <origin-repo.py の push_url_sha256>`。`<控える値>` は、`git-config-digest.py --dir <ルート>` の出力。

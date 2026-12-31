@@ -6515,6 +6515,7 @@ CI の定義は `.github/workflows/native.yml` にある。対象と同じ OS・
 - `build` を、`build`(操作 `build-only`)・`quality`・`build-probe` の 3 つのジョブに分けた。
 - Mac の検査を、21 のジョブにまとめた(#603 の時点では 15。R4X-5 で 2 つ、R4M〈#605〉で 3 つ、D3〈#626〉で 1 つ増えた)。この文書に「ジョブ `r4n` を 4 機種で流す」とあるとき、Mac の分は、まとめたジョブの手順として流れる。
 - `distribution` は、検査のジョブを全部待つ。
+- 配布しない PR では、Mac の比較を、変えた部品の分だけ流す(#630)。正本は [CI の入口の説明](../native/ci/README.md#配布しない-pr-で流す-mac-の比較630) にある。
 
 
 | 機械 | `build.py --platform` の値 | Rust の対象名 | 最終ファイル |
@@ -7202,6 +7203,29 @@ python3 -B scripts/check_loop_state_mutations.py
 - 上の2つと R4K(#588)・R4V-1(#590)をまとめた後は、ジョブの定義が 51 個、機種ごとに数えた実行が 97 個(うち Mac は 35 個)、必須のジョブの一覧が 51 個である(2026-12-29 に `native.yml` を数えた)。`review-agent`・`review-agent-universal` の Mac の分は、このときは `mac-intel-8` と `mac-apple-3` で流した。
 - R4X-5(#568)を足した後は、`review-agent` の 2 つを `mac-intel-9` と `mac-apple-6` に分けた。上限の合計が 360 分を超えたためである。ジョブの定義が 53 個、機種ごとに数えた実行が 99 個(うち Mac は 37 個)、必須のジョブの一覧が 51 個である(2026-12-29 に `native.yml` を数えた)。
 - R4V-3(#592)で Intel Mac の `r4v` を 2 本、`r4v-universal` を 3 本に分けた後は、機種ごとに数えた実行が 102 個(うち Mac は 40 個)である。ジョブの定義と必須のジョブの一覧は変わらない(2026-12-30 に `native.yml` を数えた)。
+
+### 配布しない PR で流す Mac の比較の効き目(#630)
+
+`python3 -B native/ci/mac_scope.py plan --base <main> --head <PR の先頭> --table native/ci/mac_scope.json` を、過去の PR 5 件に当てた(2026-12-31)。
+時間は計算である。run 52846096397 のジョブの時間を当てた。まとめたジョブは、準備の全部と、選んだ手順の時間を足した。
+
+| PR | 流す比較(29 個中) | Mac の合計(全部なら 1,234 分) | 割合 |
+|---|---|---|---|
+| #598 | 5 個 | 318 分 | 26% |
+| #604 | 2 個 | 207 分 | 17% |
+| #612 | 全部 | 1,234 分 | 100% |
+| #619 | 16 個 | 980 分 | 79% |
+| #625 | 7 個 | 688 分 | 56% |
+
+- #612 は、CI の流し方そのものを作り直した PR なので、全部になる。
+- どの PR も、Mac の `build`・`quality`・`build-probe`・`combine` の時間を含む。
+- D3 の比較(`d3-guard`・`d3-snapshot`)は、当時まだ無かったので、個数にも時間にも入れていない。
+- CI での実測は未確認である。この仕組みが main に入った後の、最初の配布しない PR で測る。
+
+検査は `native/ci/scripts/test_mac_scope.py` にある。`build.py test` が毎回流す。ネットワークは使わない。
+
+- 計画・表の変更・中身の差・表とコードの照らし・ジョブの形・判定・飛ばしの伝わり方を確かめる。
+- 手元で分けて流すときは、クラスの名前を渡す(例: `python3 -B native/ci/scripts/test_mac_scope.py ContentTests`)。
 
 ### CIの時間の記録(#603)
 

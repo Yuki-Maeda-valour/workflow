@@ -358,7 +358,11 @@ def decide(root, base, head, table=None):
                                    or library_changed(before.text(name), after.text(name)))]
     chosen = {name: why for name, why in chosen.items() if why}
     current = {comparison_of(operation) for operation in mac[1]}
-    full += [f"native.yml に無い比較: {name}" for name in sorted(chosen.keys() - current)]
+    if table is None:
+        full += [f"native.yml に無い比較: {name}" for name in sorted(chosen.keys() - current)]
+    else:
+        # 古い PR に今の表を当てるときは、当時まだ無かった比較を外す。
+        chosen = {name: why for name, why in chosen.items() if name in current}
     if not full and chosen.keys() == current:
         full.append("全部の比較を選んだ")
     plan = Plan(base, full, chosen)

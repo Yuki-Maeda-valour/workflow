@@ -23,6 +23,7 @@ CI では `RUNNER_TEMP/native-ci` が既定です。`CARGO_HOME` は呼び出し
 
 ```sh
 python3 -B native/ci/check_workflow.py
+python3 -B native/ci/mac_scope.py check
 python3 -B native/ci/source_input_hash.py --root .
 python3 -B native/ci/build.py test
 python3 -B native/ci/build.py prepare --platform linux-x86_64
@@ -121,7 +122,8 @@ flowchart LR
   quality & probe & linux & cpu & combine & bundles & uni --> distribution
 ```
 
-図では、Linux の `r4c`・`r4d3b`・`r4m` が `mac-tools` も待つことを省いています。
+図は、流す物を選ぶ前の形です。配布しない PR では、`policy` が選んだ Mac の比較だけが流れます([下の節](#配布しない-pr-で流す-mac-の比較630))。
+`s3d`・`r4d4`・`r4d5`・`r4v` の Mac の行は、`<名前>-mac` のジョブに分かれています。`mac-tools` を待つのは Mac のジョブだけです。
 
 ### ジョブの形
 
@@ -133,13 +135,13 @@ flowchart LR
 
 - どれも 4 機種で流します。ほかのジョブは、`build` の tar ができれば始まります。`quality` と `build-probe` は待ちません。
 - `distribution` は、検査のジョブを全部待ちます。どれか 1 つが落ちたら、配布用の tar を作りません。
-  - 直接には待たないジョブは、`policy` と `mac-tools` だけです。ほかのジョブを通して待ちます。
+  - 直接には待たない検査のジョブは、`mac-tools` だけです。ほかのジョブを通して待ちます。
 - Linux の検査は、1 つの操作が 1 つのジョブのままです。
 - Mac の検査は、次の表のジョブにまとめました。ほかの節に「ジョブ `r4n` を 4 機種で流す」とあるとき、Mac の分は、まとめたジョブの中の手順として流れます。
   - Mac だけの `verify-universal` や `r4n-universal` なども同じです。ジョブの名前としては残りません。
   - ほかの節にある、まとめた操作のジョブの上限は、まとめたジョブの上限を計算する元の値です。
 - ほかの節に、`build` が単体検査や R4B・R4R・S2L の比較を流すとあるとき、CI では、単体検査は `quality`、比較は `build-probe` が流します。
-- まとめないジョブは、`build`・`quality`・`build-probe`・`s3d`・`s3d-universal`・`d3-snapshot-universal`・`r4d4`・`r4d5`・`r4v`・`r4v-universal`・`combine`・`mac-tools` です。
+- まとめないジョブは、次のとおりです(`s3d`・`r4d4`・`r4d5`・`r4v` は、`native.yml` では Linux の分と `<名前>-mac` の 2 つに分かれます)。`build`・`quality`・`build-probe`・`s3d`・`s3d-universal`・`d3-snapshot-universal`・`r4d4`・`r4d5`・`r4v`・`r4v-universal`・`combine`・`mac-tools` です。
 
 ### まとめ方の表
 
@@ -180,6 +182,7 @@ flowchart LR
 ### 手順の `if` を許す範囲
 
 - まとめたジョブの検査の手順には、`if: ${{ !cancelled() }}` を付けます。1 つの検査が落ちても、残りの検査を流すためです。
+  - `native.yml` では、その操作が計画に入っているか(`contains(…)`)も条件に足します。字面は `mac_scope_form.py` が作ります。
 - 前の手順が落ちた事実は変わりません。1 つでも落ちれば、ジョブは不合格です。
 - 準備が落ちたときも、検査の手順は動いて落ちます。成功には見えません。
 - 許すのは、`MAC_BUNDLES` から作った形と完全に同じジョブだけです。ほかのジョブの手順に `if` を書くと、`check_workflow.py` が止めます。
@@ -190,7 +193,8 @@ flowchart LR
 2. `check_workflow.py` の `NATIVE_OPERATIONS` に 1 行足します。書くのは、機種・待つジョブ・受け取る tar・道具の要否です。
 3. `python3 -B native/ci/check_workflow.py --write-bundles` を流します。`distribution` の `needs` に入ります。
 4. Mac の分をまとめるときは、ジョブから Mac の行を消し、`MAC_BUNDLES` に操作の名前を足して、3 をもう 1 回流します。Mac だけの操作は、ジョブごと消します。
-5. `python3 -B native/ci/check_workflow.py` と `python3 -B native/ci/build.py test` を流します。
+5. 比較を足したときは、`mac_scope.json` に行を足します([表の行を直す](#表の行を直す))。比較が使う共通の部品の行にも、`run` に足すかを決めてから、`python3 -B native/ci/mac_scope.py check --write` を流します。
+6. `python3 -B native/ci/check_workflow.py` と `python3 -B native/ci/build.py test` を流します。
 
 - 2 と 3 の入れ忘れは、`check_workflow.py` の不合格の文で分かります。
 - まとめたジョブの中身は、手で直しません。表を直して `--write-bundles` を流します。
@@ -214,6 +218,168 @@ python3 -B native/ci/mac_coverage.py --before <直す前の commit> --before ori
 - まとめたジョブが 1 つ落ちると、流し直しはそのジョブの全部の操作になります。見込みは最長で約 40 分です(計算)。run 52846096397 の実測の最長は、`mac-apple-3` の 49.1 分でした。
 - 引き換えに、Mac の割り当ての回数は、2 機種の合計で 80 回から 31 回に減ります(計算。#603 の時の値で、`r4v` と `r4m` は入れていません。数え方は design.md の見込みの表)。
 
+## 配布しない PR で流す Mac の比較(#630)
+
+配布しない PR では、Mac の「旧版との比較」を、変えた部品の分だけ流します。配布の PR・main への push・手での起動(`workflow_dispatch`)では、全部を流します。
+Linux の比較は、どの回でも全部流します。Mac の `build`・`quality`・`build-probe`・`combine` も、どの回でも流します。
+理由と決めたことは [design.md](../../docs/design.md#配布しない-pr-で流す-mac-の比較630)、効き目の計算は [testing.md](../../docs/testing.md#配布しない-pr-で流す-mac-の比較の効き目630) にあります。
+
+```mermaid
+flowchart LR
+  diff["PR と今の main の差"] --> plan["policy の最後の手順<br>mac_scope.py plan"]
+  table["mac_scope.json"] --> plan
+  plan -- "流すジョブと操作" --> mac["Mac の比較のジョブ<br>if で選ぶ"]
+  plan -- "全部の回だけ" --> tar["distribution"]
+  linux["Linux の比較・build・quality<br>いつも流す"] --> result
+  mac --> result["native-result<br>mac_scope.py judge"]
+  tar --> result
+  plan --> result
+```
+
+| ファイル | 役割 |
+|---|---|
+| `mac_scope.json` | 決め方の表。パスの頭ごとに、流す比較(`run`)と、使うが流さない比較(`not_run`)を書く |
+| `mac_scope.py` | コマンド。`plan`(流す物を決める)・`judge`(結果を照らす)・`check`(表とコードを照らす)・`restore`(選ぶ仕組みを外す) |
+| `mac_scope_deps.py` | 比較がどのファイルを使うかを、コードから読む |
+| `mac_scope_form.py` | `native.yml` の「全部の形」と「選ぶ形」を行き来する |
+
+- 「比較」は、2 回分をまとめた名前です。`r4n` を選ぶと、操作 `r4n` と `r4n-universal` が、Intel と Apple の両方で流れます。
+- 下の各節に「全ジョブの成功を確かめる」とあるのは、`native-result` の成功を確かめることです。
+
+### 全部を流すとき
+
+次のどれかに当たると、理由を要約に書いて、全部を流します。
+
+- `pull_request` でない、取り込み先が main でない、または別のリポジトリからの PR。
+- 今の main を取れない、main に表が無い、または途中で失敗した。
+- 配布する物(`plugins/`・`.claude-plugin/`・`setup.sh`)を変えた。
+- 選ぶ仕組み(`mac_scope*`。表の行を除く)を変えた。
+- 表の `"all"` の行に当たるファイル、または行の無いファイルを変えた。
+- `native.yml` の土台・`build.py` の共通の処理・`platform` と `core` の `lib.rs` を変えた(`lib.rs` は、`mod` の行を足すだけなら数えません)。
+
+次の 5 つのファイルは、表に行を置かず、中身の差で決めます: `native.yml`・`build.py`・`check_workflow.py`・`platform/src/lib.rs`・`core/src/lib.rs`。
+
+### 共通の部品は代表だけを流す
+
+多くの比較が使う部品を変えたときは、使う比較の全部ではなく、表で決めた代表だけを Mac で流します。
+流さなかった比較は、`policy` の要約の「変えたファイルを使うのに、Mac で流さない比較」に出ます。心配なときは、手で起動すれば全部を流せます。
+
+```sh
+gh workflow run native.yml -R <リポジトリ> --ref <ブランチ>
+```
+
+見落としうる場面:
+
+- 共通の部品の変更が、代表に選ばなかった比較を Mac でだけ壊した。
+- コードの読み取りが拾えない使い方があり、表の誤りを見つけられなかった。
+- GitHub の Mac の機械の更新で、変えていない比較が壊れた。
+- PR が選ぶ仕組みそのものを壊した。
+
+どれも、main への push の全部の回か、配布の PR の全部の回で見つかります。
+
+### 表の行を直す
+
+新しいファイルを足すと、行が無ければ `check` が不合格にします。
+
+1. `python3 -B native/ci/mac_scope.py check` を流します。`build.py test` でも毎回流れます。
+2. 不合格の文に出たファイルの行を、`mac_scope.json` に足します。いちばん長く一致した行が使われます。
+   - 部品そのもののファイルは、その部品の比較を `run` に書きます。
+   - ほかの比較も使う部品は、その部品を実際に動かす比較から、代表を選びます。
+   - 流す比較が空の行は、ファイルの完全な名前だけを書けます。フォルダは `docs/` だけです。
+3. `python3 -B native/ci/mac_scope.py check --write` を流します。`not_run` だけを書き直します。
+   - `not_run` が増えたら、代表のままでよいかを見直します。
+4. 名前だけが出て、比較が使わないファイルは、`exceptions` に理由を書きます。
+
+### PR の前に手元で見る
+
+```sh
+python3 -B native/ci/mac_scope.py plan --base origin/main --head HEAD
+```
+
+- 流す比較・理由・流さない比較が出ます。`--base` と `--head` は、GitHub Actions の中では使えません。
+- `--table <表>` を足すと、表が無かった頃の古い PR にも当てられます。
+
+### 必須の印 `native-result`
+
+`native-result` は、計画と全部のジョブの結果を照らします。前のジョブが落ちても、止められても、飛ばされても動きます。
+
+| 計画 | 結果 | 判定 | 要約の言葉 |
+|---|---|---|---|
+| 流す | `success` | 合格 | 流した |
+| 流す | `failure`・`cancelled` | 不合格 | 失敗した・止められた |
+| 流す | `skipped` | 不合格 | 前の失敗で飛ばされた |
+| 流さない | `skipped` | 合格 | 選ばなかった |
+| 流さない | ほかの結果 | 不合格 | 計画と違う |
+
+- まとめたジョブは、中の操作の結果も 1 つずつ照らします。
+- `if` を付けないジョブ(Linux の比較など)は、`success` だけが合格です。
+
+merge の条件は次の 3 つです。
+
+1. `native-result` の結果が、ちょうど `success` である。`skipped`・`neutral`・`cancelled` や、ジョブが見つからないときは、merge しません。
+2. `dist-check.yml` の全部のジョブが成功している。
+3. `policy` の要約の「比べた main の SHA」が、merge の直前の `origin/main` と同じである。または、その回が全部を流した回である。
+   - 違えば、run の全部のジョブを流し直します(`gh run rerun <run の番号> -R <リポジトリ>`)。`policy` から計画が作り直されます。
+   - 失敗したジョブだけの流し直し(`--failed`)では、計画は変わりません。
+
+選ぶ仕組み(`mac_scope*`)を変えた PR は、要約が「全部」であることも、merge の前に確かめます。仕組みが壊れると、全部にする判断も一緒に壊れうるためです。
+
+### 配布用の tar を取る回
+
+`distribution` は、全部の回だけで動きます。一部の回には、成果物 `native-dist` がありません。
+配布に使う tar は、`native-result` が成功した全部の回から取ります。
+
+### main の全部の回を止める
+
+merge の後の main の全部の回は、次の PR の CI で Mac が要れば、止めてもかまいません。代わりは、配布の PR の全部の回か、手での起動です。
+止めてよいのは、main への push で起きた `native.yml` の回だけです。`dist-check.yml` の回・手で起動した回・PR の回は止めません。
+止めた回の `native-result` は、不合格か `cancelled` になります。これは正しい表示です。
+
+1. もう失敗した物があるかを見ます。ジョブと手順の両方の `conclusion` を調べます。まとめたジョブは、中の操作が落ちても、終わるまで実行中に見えるためです。
+   ```sh
+   gh run view <run の番号> -R <リポジトリ> --json jobs
+   ```
+2. `gh run cancel <run の番号> -R <リポジトリ>` で止めます。
+3. run が終わってから、1 をもう一度行います。
+4. 失敗があれば、原因を調べます。検査の不合格なら、次の配布の PR を開く前に直します。
+5. 親の Issue #400 に、次の形のコメントを 1 件足します。
+
+```text
+main の全部の回を止めた
+- 止めた回: <run の URL>(commit `<40 桁の SHA>`)
+- 確かめ済みの commit: `<40 桁の SHA>`(<全部の回の run の URL>)
+- まだ全部の回が済んでいない範囲: `<確かめ済みの SHA>..<止めた commit の SHA>`
+- 止まるまでに失敗していたジョブと操作: <なし | 名前と原因>
+- 理由: <Mac を使う PR の番号>
+```
+
+「確かめ済みの commit」は、main の commit のうち、次のどちらかを満たす、いちばん新しい物です。
+
+- その commit の全部の回(push か手での起動)で、`native-result` が `success`。
+- その commit と tree(ファイルの中身の全体)が同じ commit の全部の回で、`native-result` が `success`。
+
+一部だけを流した回は数えません。コメントが無いか、run の一覧と食い違うときは、run の一覧と tree から求め直した値を使います。
+
+### 配布の PR の前に確かめる
+
+git のコマンドには、`AGENTS.md` の決まりの安全用のオプションを付けます。
+
+1. PR を開く前に、`git <安全用のオプション> fetch origin main` の後、確かめ済みの commit `<L>` を求めます。`git <安全用のオプション> log --first-parent <L>..origin/main` で、まだ全部の回が済んでいない commit を出します。
+2. その範囲の main の回に、検査の不合格が残っていないことを見ます。`cancelled` のジョブの中の、失敗した手順も見ます。残っていれば、直すまで PR を開きません。
+3. PR の本文に、範囲 `<L>..<origin/main の SHA>` と、確かめ方を書きます。範囲が空なら「なし」と書きます。確かめ方は次のどちらかです。
+   - 開く前に、main で手での起動をして、`native-result` が `success` になった。
+   - この PR の全部の回で確かめる。
+4. merge の前に、3 で選んだ回の `native-result` が `success` で、要約が「全部」であることを見ます。どちらかが違えば merge しません。
+5. merge の後に、確かめた範囲と回の URL を #400 に書きます。
+
+### 選ぶ仕組みを外す
+
+旧版を外して、比較が無くなったときに行います。
+
+1. `python3 -B native/ci/mac_scope.py restore` を流します。`native.yml` が全部の形に戻ります。
+2. `check_workflow.py` の呼び出しと、`test_native_ci.py`・`test_s3d_ci.py` の補助の利用を外します。`mac_scope*` の 4 ファイルと `test_mac_scope.py` を消します。
+3. `AGENTS.md` の merge の条件を、全部のジョブの成功に戻します。この節と、`docs/` の節を消します。
+
 ## Intel Mac の比較の道具を 1 回だけ用意する(#569)
 
 Intel Mac の比較で使う bash と GNU の道具は、ジョブ `mac-tools` が 1 回だけ用意します。道具を使う 13 の操作は、同じ run の成果物から受け取ります。
@@ -222,7 +388,7 @@ Homebrew に、Intel Mac 向けの出来上がった部品が一部しか無く�
 ```mermaid
 flowchart LR
   policy --> tools["mac-tools<br>brew install を 1 回"]
-  tools -- "成果物 mac-tools-macos-x86_64" --> jobs["s3d・r4v・r4d4・r4d5・s3d-universal・r4v-universal・d3-snapshot-universal<br>mac-intel-tools-4(d3-guard-universal)<br>mac-intel-tools-1(r4c・r4d3b・r4c-universal)<br>r4m(Linux)・mac-intel-tools-2・mac-intel-tools-3(r4m・r4m-universal)"]
+  tools -- "成果物 mac-tools-macos-x86_64" --> jobs["s3d-mac・r4v-mac・r4d4-mac・r4d5-mac・s3d-universal・r4v-universal・d3-snapshot-universal<br>mac-intel-tools-4(d3-guard-universal)<br>mac-intel-tools-1(r4c・r4d3b・r4c-universal)<br>mac-intel-tools-2・mac-intel-tools-3(r4m・r4m-universal)"]
   policy --> build --> jobs
   build --> combine --> jobs
   combine --> distribution["distribution(道具を受け取らない)"]
@@ -245,7 +411,7 @@ flowchart LR
 
 流し直し:
 
-- `mac-tools` が失敗すると、道具を使うジョブ(名前に `-tools-` があるまとめたジョブを含む)と `distribution` は、Linux と arm64 の Mac の分も含めて飛ばされます。失敗したジョブだけの流し直し(`gh run rerun <run> --failed`)で、`mac-tools` と、飛ばされたジョブが流れます。
+- `mac-tools` が失敗すると、道具を使う Mac のジョブ(名前に `-tools-` があるまとめたジョブと `<名前>-mac` を含む。arm64 の分も)と `distribution` は飛ばされます。Linux の分は流れます(#630)。`native-result` は不合格になります。失敗したジョブだけの流し直し(`gh run rerun <run> --failed`)で、`mac-tools` と、飛ばされたジョブが流れます。
 - 比較のジョブだけが失敗したときの流し直しは、前の回の成果物を使います。`mac-tools` は流れません。
 - 成果物を残す期間は 7 日です。過ぎた後は、run の全体を流し直します。
 
