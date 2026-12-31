@@ -50,6 +50,8 @@ class Repository:
             if name.startswith(("native/", "scripts/", ".github/")) and path.is_file() and not path.is_symlink():
                 self.files[name] = path.read_bytes()
         self.files["plugins/dev-workflow/bin/x"] = b"x\n"
+        # 旧版のテストが `diagnostic-*.py` の形で探すファイル。
+        self.files["plugins/dev-workflow/skills/do-task/scripts/diagnostic-git.py"] = b"x = 1\n"
         self.files["README.md"] = b"readme\n"
         records = []
         for name, data in self.files.items():
@@ -238,6 +240,8 @@ class PlanTests(PlanCase):
         self.assertEqual(failed.call_count, 3)
         slow = mock.Mock(side_effect=subprocess.TimeoutExpired("git", 1))
         self.assertIsNone(mac_scope.fetch_main(REPO.root, REPOSITORY, slow))
+        # 3 回とも詰まっても、policy の上限までに「全部」を出せる。
+        self.assertLessEqual(sum(call.kwargs["timeout"] for call in slow.call_args_list), SCOPED["jobs"]["policy"]["timeout-minutes"] * 60 / 5)
         for name in (None, "", "x", "a/b/c", "a b/c", "a/b?x=y"):
             unused = mock.Mock()
             self.assertIsNone(mac_scope.fetch_main(REPO.root, name, unused))
@@ -422,6 +426,11 @@ class ContentTests(PlanCase):
         names = deps.Dependencies(deps.Tree.from_commit(REPO.root, REPO.base)).borrowed_by("build")
         self.assertIn("R4Q_LEGACY_PYTHON", names["r4q"])
         self.assertIn("r4n", names)
+        # 比較器だけが build.<名前> の形で使う値も、その値を使う比較が流れる。
+        plan = self.build(('R4Q_LEGACY_PYTHON = "3.10.11"', 'R4Q_LEGACY_PYTHON = "3.10.12"'))
+        self.assertEqual(plan.full, [])
+        self.assertEqual(set(plan.comparisons), {name for name, used in names.items() if "R4Q_LEGACY_PYTHON" in used} | {"r4q"})
+        self.assertLess(set(plan.comparisons), COMPARISONS)
 
     def test_adding_names_and_imports_is_not_counted_but_removing_is(self):
         text = REPO.text(mac_scope.BUILD)
@@ -432,11 +441,57 @@ class ContentTests(PlanCase):
         self.assert_chosen(self.build((start, start + '"brand-new", ')))
         self.assert_full(self.build((start + '"r4b_contract", ', start)), "EXAMPLES")
 
+    def test_other_statements_added_to_the_top_run_everything(self):
+        """名前の定義でない文は、足しただけでも、今ある処理を変えうる。"""
+        additions = {
+            "分岐の中の書き換え": 'if sys.platform == "darwin":\n    s3d_ci.compare = lambda *a, **k: None\n',
+            "分岐の中の定義し直し": "if True:\n    def r4e_build(*a, **k):\n        return None\n",
+            "呼び出し": 'os.environ.update(R4E_SKIP="1")\n',
+            "今ある名前を隠す import": "from os import getcwd as main\n",
+            "組み込みの名前を隠す import": "from os import getcwd as print\n",
+            "全部の import": "from os.path import *\n",
+            "名前の一覧でない足し算": "R4E_NEW += (1,)\n",
+            "字面でない足し算": "EXAMPLES += tuple(sys.argv)\n",
+            "消す文": "del r4e_build\n",
+        }
+        for path in (mac_scope.BUILD, mac_scope.CHECK_WORKFLOW):
+            end = '\nif __name__ == "__main__":\n'
+            self.assertIn(end, REPO.text(path))
+            for label, text in additions.items():
+                with self.subTest(path=path, change=label):
+                    self.assert_full(self.decide(REPO.edited(path, (end, "\n" + text + end))), "のトップに足した文")
+        self.assert_chosen(self.build((end, '\nEXAMPLES += ("brand_new_contract",)\n' + end)))
+
+    def test_the_signature_of_main(self):
+        for change in ("@staticmethod\ndef main():", "def main(more=None):"):
+            with self.subTest(change=change):
+                self.assert_full(self.build(("\ndef main():", "\n" + change)), "main")
+
     def test_the_rest_of_main(self):
         text = REPO.text(mac_scope.BUILD)
         line = re.search(r"^    args = parser\.parse_args\(\)$", text, re.M)[0]
         self.assert_chosen(self.build((line, line + "\n    added = 1")))
         self.assert_full(self.build((line, "    args = parser.parse_args(None)")), "main から消えたか変わった")
+
+    def branch(self, operation):
+        """main の、1 つの操作の分岐の、最初の行。"""
+        text = REPO.text(mac_scope.BUILD)
+        return re.search(rf'^        (?:el)?if args\.command == "{operation}":\n( +).*\n', text, re.M)
+
+    def test_a_branch_of_main_belongs_to_its_operation(self):
+        for operation in ("r4e", "r4e-universal", "r4q", "review-agent"):
+            line = self.branch(operation)
+            with self.subTest(operation=operation):
+                self.assert_chosen(self.build((line[0], line[0] + line[1] + "unused = 1\n")), deps.comparison_of(operation))
+                self.assert_chosen(self.build((line[0], line[0].replace(f'"{operation}":', f'"{operation}" and True:'))), deps.comparison_of(operation))
+
+    def test_what_mac_tools_reaches_belongs_to_the_comparisons_that_receive_the_tools(self):
+        line = self.branch("mac-tools")
+        entry = re.search(r"(\w+)\(", line[0].splitlines()[1])[1]
+        head = re.search(rf"^def {entry}\((.*)\):", REPO.text(mac_scope.BUILD), re.M)[0]
+        for old, new in ((line[0], line[0] + line[1] + "unused = 1\n"), (head, head + "\n    unused = 1")):
+            with self.subTest(old=old):
+                self.assert_chosen(self.build((old, new)), *mac_scope.tool_comparisons(SCOPED))
 
     def test_check_workflow_counts_only_the_names_used_by_comparisons(self):
         text = REPO.text(mac_scope.CHECK_WORKFLOW)
@@ -601,6 +656,33 @@ class CheckTests(unittest.TestCase):
         for added in ("\nvalue = getattr(build, 'x')\n", "\nfrom build import run\n"):
             with self.subTest(added=added):
                 self.assert_problem("build.<名前>", files={checker: REPO.files[checker] + added.encode()})
+
+        views = "native/ci/check_diagnostic_views.py"
+        self.assert_problem("no_such_*.py: 当たるファイルがありません", files={views: REPO.files[views] + b"\nMORE = 'no_such_*.py'\n"})
+
+    def test_files_found_by_a_pattern_are_uses(self):
+        """旧版のテストを `scripts` の `test_diagnostic_*.py` の形で集めて流す比較は、足したファイルも使う。"""
+        legacy = {name for name in self.tree.files if re.fullmatch(r"scripts/test_diagnostic_\w+\.py", name)}
+        self.assertEqual(len(legacy), 15)
+        self.assertLessEqual(legacy, self.dependencies.uses["r4d5"])
+        for name in sorted(legacy):
+            with self.subTest(name=name):
+                self.assertIn("r4d5", self.table["rows"][name]["run"])
+                self.assert_problem(f"{name}: 比較が使うファイルなのに、流す比較が空です",
+                                    lambda table: table["rows"].update({name: {"run": []}}))
+        added = "scripts/test_diagnostic_brand_new.py"
+        problems = self.problems(lambda table: table["rows"].update({added: {"run": []}}), files={added: b"x = 1\n"})
+        self.assertTrue(any(problem.startswith(added + ": ") and "r4d5" in problem for problem in problems), problems)
+
+    def test_a_file_with_the_same_name_as_a_near_one_is_a_use(self):
+        """場面のフォルダの物と、ソースのフォルダの物が同じ名前でも、両方を使うと数える。"""
+        name = "native/crates/core/src/s3d_profile/recursion_inputs.py"
+        near = "native/ci/diff_snapshot_fixtures/recursion_inputs.py"
+        self.assertLessEqual({name, near}, self.dependencies.uses["s3d"])
+        self.assertIn("s3d", self.table["rows"][name]["run"])
+        # 名前の出てこないほかの場面のフォルダの、同じ名前の物は、使うと数えない。
+        self.assertIn("native/ci/adopt_candidate_fixtures/arg_cases.json", self.dependencies.uses["r4c"])
+        self.assertNotIn("native/ci/loop_startup_fixtures/arg_cases.json", self.dependencies.uses["r4c"])
 
     def test_names_in_comments_and_the_standard_library_are_not_uses(self):
         name = "native/crates/cli/examples/r4e_contract.rs"
@@ -844,6 +926,18 @@ class JudgeTests(unittest.TestCase):
         del needs["r4u"]
         self.assertEqual(self.run_judge(needs), 1)
         self.assertEqual(self.run_judge({**self.needs, "more": {"result": "success", "outputs": {}}}), 1)
+        # 操作の数え落とし: 流す物が 1 つも無い `if` のあるジョブを、「選ばなかった」と読まない。
+        document = copy.deepcopy(SCOPED)
+        for step in document["jobs"]["s3d-mac"]["steps"]:
+            if form.step_operation(step) in KNOWN:
+                step["run"] = "true"
+        counted = {name for name in KNOWN if name in deps.mac_operations(document)}
+        needs = results(mac_scope.Plan("", ["x"]))
+        needs["policy"]["outputs"]["operations"] = json.dumps(sorted(counted))
+        needs["policy"]["outputs"]["jobs"] = json.dumps(mac_scope.jobs_for(document, counted))
+        needs["s3d-mac"] = {"result": "skipped", "outputs": {}}
+        problems = mac_scope.judge(document, needs, "pull_request")[0]
+        self.assertEqual(problems, ["s3d-mac: `if` のあるジョブに、比較の操作が 1 つもありません"])
         for broken in ("", "x", "[]", "null", "{}", '{"policy": 1}', '{"policy": {}, "policy": {}}'):
             with self.subTest(results=broken):
                 self.assertEqual(self.run_judge(broken), 1)

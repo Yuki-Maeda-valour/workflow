@@ -26,6 +26,8 @@ NAME_LISTS = {"CI_BINARIES", "EXAMPLES", "BUILD_FILES", "UNIVERSAL_FILES"}
 ALWAYS = {"quality", "build-probe", "test"}
 SHARED = {"prepare", "combine", "build-only", "package"}
 UNIVERSAL = "-universal"
+# 比較の場面のフォルダの中のファイル。
+FIXTURE_FOLDER = re.compile(r"native/(?:fixtures|ci/\w+_fixtures)/")
 PRODUCT = "dev-workflow"
 # 名前だけでは、どのファイルか決められないもの。パスの形で書いてあるときだけ数える。
 COMMON_NAMES = {"lib.rs", "mod.rs", "main.rs", "README.md", "AGENTS.md", "CHANGELOG.md", "SKILL.md", "Cargo.toml", "Cargo.lock"}
@@ -120,6 +122,14 @@ class Module:
     def dumps(self):
         return {name: [ast.dump(node) for node in nodes] for name, nodes in self.names.items()}
 
+    @functools.cached_property
+    def known(self):
+        """定義する名前・読み込む名前・使う名前の全部。同じ名前の import を足すと、今ある処理が変わりうる。"""
+        nodes = [item for top in [*self.other, *(node for listed in self.names.values() for node in listed)] for item in ast.walk(top)]
+        return (self.names.keys() | {node.id for node in nodes if isinstance(node, ast.Name)}
+                | {alias.asname or alias.name.split(".")[0] for node in nodes if isinstance(node, (ast.Import, ast.ImportFrom))
+                   for alias in node.names})
+
     def used_by(self, name):
         """name が直接使う、トップの名前。"""
         if name not in self._used:
@@ -145,7 +155,8 @@ class Module:
         if len(nodes) != 1 or not isinstance(nodes[0], ast.FunctionDef):
             raise ValueError("build.py の main を読めません")
         branches = {}
-        rest = []
+        # 引数と飾りも、分岐の外の文と同じに比べる。
+        rest = [" ".join(["def main", *(ast.unparse(item) for item in (nodes[0].args, *nodes[0].decorator_list))])]
 
         def visit(body):
             for node in body:
@@ -502,11 +513,12 @@ class Dependencies:
                                     found.add(path)
         return found
 
-    def _pattern(self, pattern, folder):
-        names = {name for name in self.tree.files if name.startswith(folder) and "/" not in name[len(folder):]
+    def _pattern(self, pattern, *folders):
+        names = {name for folder in folders for name in self.tree.files if name.startswith(folder) and "/" not in name[len(folder):]
                  and fnmatch.fnmatchcase(name[len(folder):], pattern)}
-        if not names:
-            self.problem(f"{pattern}: 当たるファイルが {folder} にありません")
+        # ほかのフォルダ(plugins/ など)のファイルだけに当たるなら、数えない。どこにも当たらなければ、読めない使い方とする。
+        if not names and not any(fnmatch.fnmatchcase(name.rsplit("/", 1)[-1], pattern) for name in self.tree.files):
+            self.problem(f"{pattern}: 当たるファイルがありません")
         return names
 
     # ---- たどる ----
@@ -665,7 +677,8 @@ class Dependencies:
     def _named(self, token, folders):
         base = token.rsplit("/", 1)[-1]
         if "*" in token:
-            return self._pattern(base, "native/ci/") if base.startswith("test_") and base.endswith(".py") else set()
+            # 「*.py」だけの字面は、並べて書いたフォルダのほうで数える。
+            return self._pattern(base, "native/ci/", "scripts/") if base.endswith(".py") and base != "*.py" else set()
         # Rust のファイルは同じ名前が多いので、フォルダと並べて書いてあるときだけ数える。
         if "/" not in token and (base in COMMON_NAMES or base.endswith(".rs")):
             return set()
@@ -673,7 +686,9 @@ class Dependencies:
         if token.startswith("native/") or token.startswith("scripts/"):
             hits &= {token}
         near = {item for item in hits if any(item.startswith(folder + "/") for folder in folders)}
-        return near or hits
+        # 名前を書いたフォルダに当たる物があれば、名前の出てこないほかの場面のフォルダの、同じ名前の物は数えない。
+        # 場面のフォルダは、名前を書いた(または、その名前を書いた部品を読み込んだ)ファイルが、中身の全部を使うと数えるので、漏れない。
+        return near | {item for item in hits if not FIXTURE_FOLDER.match(item)} if near else hits
 
 
 class PythonFacts:

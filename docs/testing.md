@@ -2500,7 +2500,7 @@ Mac 2機種とも、S3Dの比較とR4Vの比較は合格である。環境は、
 - `s3d-universal`は`combine`の後に、Mac 2機種で流す。署名後の一致したexampleを実際のMacで比較する。上限は150分である。
 - `distribution`は、`s3d`・`s3d-universal`の成功も待つ(#603)。S3Dのexampleは、配布物(`native-dist.tar`)に入らない。
   - #603の前は、最長270分の比較を待たないように、`needs`に入れていなかった。
-  - 必須であることは、マージの条件でも担う。マージの条件には、PRの先頭のSHAの、打ち切られていないrunの最新のattempt(やり直しの回)だけを数える。そのattemptで全ジョブが成功していることが要る。失敗したジョブだけをやり直したattemptも数える。
+  - 必須であることは、マージの条件でも担う。マージの条件には、PRの先頭のSHAの、打ち切られていないrunの最新のattempt(やり直しの回)だけを数える。そのattemptで`native-result`が`success`であることが要る(#630。前は全ジョブの成功。[今の条件](../native/ci/README.md#必須の印-native-result))。失敗したジョブだけをやり直したattemptも数える。
 - 比較1回の上限は、Linuxが60分、Macが120分である(`native/ci/s3d_ci.py`の`COMPARISON_LIMITS`)。
   - ジョブの上限は4機種で共通である。Macの比較1回の上限×回数に、準備の30分を足した値である(#516 で `s3d` の比較は1回になったが、上限は2回の時の値のまま)。`s3d`は2×120+30=270分、`s3d-universal`は1×120+30=150分である。
   - 根拠の1つ目は、Issue #472の設計である。時間の上限は、新旧の専用比較の実測の後に決める。既存の必須の比較を減らして時間内に収めない。
@@ -2512,7 +2512,8 @@ Mac 2機種とも、S3Dの比較とR4Vの比較は合格である。環境は、
   - `REQUIRED_NATIVE_JOBS`で、`s3d`・`s3d-universal`のジョブの欠落を拒否する。
   - `check_s3d_jobs`で、比較のジョブが1つずつあること・matrixの機種(`s3d`は4機種、`s3d-universal`はMac 2機種)・コマンドの形・Linuxの比較が基準の版の機械(Ubuntu 24.04)で流れることを確かめる。
   - 上限(270分・150分)と、比較の前のPython 3.10.11も確かめる。
-- `test_s3d_ci.py`の`S3DWorkflowTests`は、`native.yml`の`needs`(`s3d`は`build`と`mac-tools`、`s3d-universal`は`combine`と`mac-tools`)と機種を確かめる。
+- `test_s3d_ci.py`の`S3DWorkflowTests`は、`native.yml`の`needs`と機種を確かめる。見るのは、`mac_scope_form.py`で戻した「全部の形」である(`s3d`は`build`と`mac-tools`、`s3d-universal`は`combine`と`mac-tools`)。
+  - 実物の`native.yml`では、#630から、Linuxの`s3d`は`build`だけを待つ。Macの分の`s3d-mac`が、`build`と`mac-tools`を待つ。
   - ジョブ・工程・機種を抜く変異と、コマンドの形・ジョブの重複・上限・Python・Linuxの機械を変える変異を、`check_workflow.py`が拒否することも確かめる。
 - 配布一覧へのexampleの混入は、`test_s3d_ci.py`の`S3DCiTests`(`test_example_is_transferred_and_never_distributed`)が拒否する。
 - `test_native_ci.py`の`S3DConnectionTests`は1件である。exampleの単体検査をLinuxの`quality()`だけで流し、道具を入れないことを確かめる。
@@ -6588,7 +6589,7 @@ CI の定義は `.github/workflows/native.yml` にある。対象と同じ OS・
 - `r4d1` のジョブは、`build` の後に、4 機種で R4D-1 の旧版との比較だけを流す。
   - 上限は 30 分である。`build.py r4d1 --platform <表の値>` が、`quality()` と同じ環境で比較のコマンドを 1 回流す。
   - 比較のテストがちょうど 1 件合格したことを確かめる。0 件・飛ばし・別のテストの合格・時間切れは、合格にしない。
-  - `distribution` は、このジョブの成功も待つ(#603)。必須であることは、必須 CI の全ジョブの成功を確かめてから merge する決まりでも担う。
+  - `distribution` は、このジョブの成功も待つ(#603)。必須であることは、`native-result` の成功を確かめてから merge する決まりでも担う(#630。前は全ジョブの成功)。
 - `r4d3` のジョブ(R4D-3 #485)は、`r4d1` と同じ形で、`build` の後に 4 機種で R4D-3 の旧版との比較だけを流す。上限は 30 分である。`distribution` は、このジョブの成功も待つ(#603)。
   - `build.py r4d3` は、比較のテストがちょうど 1 件合格したことを確かめる。自己検査の行は比較器の標準エラーに出るので、`build.py` では確かめず、比較のテストが確かめる。
 - `r4d2` のジョブは、`build` の後に、4 機種で R4D-2 の旧版との比較だけを流す([R4D-2 の比較](#r4d-2-の-json-と-reader-の比較))。
@@ -6614,7 +6615,7 @@ CI の定義は `.github/workflows/native.yml` にある。対象と同じ OS・
   - 下の個数は、それぞれを足した時点の記録である。
   - R4E は `r4e`(`build` の後・4 機種・`build` の 2 本)と `r4e-universal`(`combine` の後・Mac 2 機種・署名後の 1 本)の 2 つを足した。上限はどちらも 30 分。`distribution` の `needs` の末尾に 2 つを足し、R4E の比較が落ちたら配布用 tar を作らない。
   - `check_workflow.py` は、`build.py` の `r4e`・`r4e-universal` のコマンドを許し、上限 30 分と、比較の前の Python 3.10.11 を求める。`native.yml` には、必須のジョブの集合(`REQUIRED_NATIVE_JOBS`)が欠けていないことも求める。ジョブを足す担当は、この集合の末尾に足す。
-  - マージの条件(同じ SHA の `pull_request` の CI の全ジョブの成功)で数える Native のジョブは、R4U・R4D-1・R4E の後は 23 個になる。内訳は `policy` 1・`build` 4・`combine` 1・`verify-universal` 2・`distribution` 1・`r4d1` 4・`r4u` 4・`r4e` 4・`r4e-universal` 2 である。
+  - マージの条件(その時は、同じ SHA の `pull_request` の CI の全ジョブの成功。#630 からは `native-result` の成功)で数えた Native のジョブは、R4U・R4D-1・R4E の後は 23 個になる。内訳は `policy` 1・`build` 4・`combine` 1・`verify-universal` 2・`distribution` 1・`r4d1` 4・`r4u` 4・`r4e` 4・`r4e-universal` 2 である。
   - S3I-A(#474)の `implement-guard`(`build` の後・4 機種)と `implement-guard-universal`(`combine` の後・Mac 2 機種)を足した後は 29 個になる。内訳は、上の 23 個に `implement-guard` 4・`implement-guard-universal` 2 を足したものである。
   - S3I-A の取り込みの後は、`REQUIRED_NATIVE_JOBS` が 11 個になった(`policy`・`build`・`combine`・`verify-universal`・`distribution`・`r4u`・`r4d1`・`r4e`・`r4e-universal`・`implement-guard`・`implement-guard-universal`)。比較のジョブの一覧は `COMPARISON_JOBS` の 1 つにまとめ、`r4e`・`r4e-universal` の `needs`(`build`・`combine`)も確かめる。
   - R4J(#498)の `r4j`(`build` の後・4 機種・上限 30 分)を足し、main `7bc3631` を取り込んだ後は、`REQUIRED_NATIVE_JOBS` が 30 個になった。並びの最後の6つは `r4h-universal`・`r4j`・`d2`・`d2-universal`・`implement-agent`・`implement-agent-universal` である。そのときは `distribution` の `needs` に入れなかった(#603 で入れた)。

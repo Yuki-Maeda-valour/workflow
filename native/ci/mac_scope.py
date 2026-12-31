@@ -39,6 +39,8 @@ ALWAYS_RUN = ("quality", "build-probe", "test")
 # 足すだけなら数えない、名前の一覧の定数。
 NAME_LISTS = ("BUILD_FILES", "CI_BINARIES", "EXAMPLES")
 FETCH_TRIES = 3
+# 1 回の上限(秒)。3 回とも詰まっても 2 分で終わり、policy の上限(10 分)の中で「全部」を出せる。
+FETCH_SECONDS = 40
 
 
 # ---- 差 ----
@@ -211,19 +213,37 @@ def missing_lines(before, after):
             if tag in ("delete", "replace") for index in range(start, end)]
 
 
+def harmless_addition(node, before, after, lists):
+    """トップへ足しても、今ある処理が変わらない文か。名前の一覧への `+=` と、今ある名前を隠さない import だけ。"""
+    if isinstance(node, ast.AugAssign):
+        return (isinstance(node.target, ast.Name) and node.target.id in lists and isinstance(node.op, ast.Add)
+                and isinstance(node.value, ast.Tuple) and all(isinstance(item, ast.Constant) for item in node.value.elts))
+    if isinstance(node, (ast.Import, ast.ImportFrom)):
+        bound = {alias.asname or alias.name.split(".")[0] for alias in node.names}
+        return not bound & (before.known | after.names.keys() | {"*"})
+    return False
+
+
+def top_differences(name, before, after, lists=()):
+    """名前の定義でないトップの文の、数えなければならない違い。"""
+    old, new = ([ast.dump(node) for node in module.other] for module in (before, after))
+    lost, more = missing_lines(old, new), set(missing_lines(new, old))
+    added = [node for node, text in zip(after.other, new) if text in more
+             and not harmless_addition(node, before, after, lists)]
+    return ([f"{name} のトップの文が消えたか変わった({len(lost)} 個)"] if lost else []) + [
+        f"{name} のトップに足した文: {ast.unparse(node).splitlines()[0][:80]}" for node in added]
+
+
 def by_build(before, after, operations, tools, borrowed):
     """build.py の差。operations は、どちらかの版の native.yml が Mac か Linux で流す操作。
 
     どこにも割り当てられない違いが 1 つでもあれば、全部にする。"""
     from mac_scope_deps import comparison_of
     chosen = collections.defaultdict(set)
-    full = []
+    full = top_differences("build.py", before, after, NAME_LISTS)
     changed = {name for name in before.dumps.keys() | after.dumps.keys()
                if name != "main" and before.dumps.get(name) != after.dumps.get(name)}
     changed -= {name for name in NAME_LISTS if name in changed and only_added(before.names.get(name), after.names.get(name))}
-    lost = missing_lines([ast.dump(node) for node in before.other], [ast.dump(node) for node in after.other])
-    if lost:
-        full.append(f"build.py のトップの文が消えたか変わった({len(lost)} 個)")
     entries = [module.entries() for module in (before, after)]
     branches = [{operation: [ast.dump(node) for node in body] for operation, body in module.main[0].items()}
                 for module in (before, after)]
@@ -264,14 +284,14 @@ def by_build(before, after, operations, tools, borrowed):
 
 
 def by_check_workflow(before, after, borrowed):
-    """check_workflow.py の差。比較が流れるときに使う名前から届く違いだけを数える(ほかは policy が毎回確かめる)。"""
+    """check_workflow.py の差。名前の定義は、比較が流れるときに使う名前から届く違いだけを数える(ほかは policy が毎回確かめる)。"""
     changed = {name for name in before.dumps.keys() | after.dumps.keys() if before.dumps.get(name) != after.dumps.get(name)}
     chosen = {}
     for comparison, names in borrowed.items():
         found = (before.reach(names) | after.reach(names)) & changed
         if found:
             chosen[comparison] = {f"check_workflow.py の {name}" for name in found}
-    return chosen
+    return chosen, top_differences("check_workflow.py", before, after)
 
 
 def library_text(text):
@@ -349,8 +369,9 @@ def decide(root, base, head, table=None):
         for name, why in found.items():
             chosen[name] |= why
     if CHECK_WORKFLOW in names:
-        found = by_check_workflow(before.check_workflow, after.check_workflow,
-                                  merged(item.borrowed_by("check_workflow") for item in dependencies(root, base, head)))
+        found, reasons = by_check_workflow(before.check_workflow, after.check_workflow,
+                                           merged(item.borrowed_by("check_workflow") for item in dependencies(root, base, head)))
+        full += reasons
         for name, why in found.items():
             chosen[name] |= why
     full += [f"{name} の mod の宣言のほかを変えた" for name in LIBRARIES
@@ -422,7 +443,7 @@ def fetch_main(root, repository, run=subprocess.run):
     environment = {**os.environ, "GIT_TERMINAL_PROMPT": "0"}
     for _ in range(FETCH_TRIES):
         try:
-            if run(command, cwd=root, stdin=subprocess.DEVNULL, timeout=120, env=environment, check=False).returncode == 0:
+            if run(command, cwd=root, stdin=subprocess.DEVNULL, timeout=FETCH_SECONDS, env=environment, check=False).returncode == 0:
                 return git(root, "rev-parse", "--verify", "FETCH_HEAD^{commit}").decode("ascii").strip()
         except subprocess.TimeoutExpired:
             pass
@@ -572,6 +593,9 @@ def judge(document, needs, event):
     expected = set(document["jobs"]) - {form.RESULT}
     if set(needs) != expected:
         problems.append(f"照らすジョブの一覧が native.yml と違います: {sorted(set(needs) ^ expected)}")
+    # 操作の数え落としで、流すはずのジョブを「選ばなかった」と読まないため。
+    problems += [f"{name}: `if` のあるジョブに、比較の操作が 1 つもありません" for name, own in conditional.items()
+                 if not own and name not in (form.MAC_TOOLS, form.DISTRIBUTION)]
     for name in document["jobs"]:
         if name == form.RESULT:
             continue

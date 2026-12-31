@@ -334,7 +334,7 @@ PR を開く前に、merge する状態(main を取り込み、要るときは�
    - 先頭でない commit の SHA を渡すと、ブランチの先頭と一致しないので、送る前に止まる。
    - PR の本文は、ship-task の Phase 5 の 3 の欄に、「PR の前の手順」の 5 の欄を足して作る。
    - Issue 方式の公開の前の確かめ(Issue 本文を取り直して R と比べることと、`origin-repo.py` の `repo` と Issue の `repo` が同じかの確かめ)は、Issue 方式の契約 §6 のとおり行う。
-5. merge の直前に `git <安全用のオプション> fetch origin main` をして、次の 2 つを確かめる。
+5. merge の直前に `git <安全用のオプション> fetch origin main` をして、次を全部確かめる。
    - PR の元の SHA(`gh pr view <番号> -R <リポジトリ> --json headRefOid -q .headRefOid`)が、全回帰テストを流した commit(記録の確かめ ④ の `last`)と同じ。
    - `git <安全用のオプション> merge-base --is-ancestor origin/main <その SHA>` が終了コード 0(PR を開いた後に、main が進んでいない)。
    - あわせて、CI の次の 3 つを確かめる。1 つでも違えば merge しない(詳しくは [必須の印](native/ci/README.md#必須の印-native-result))。
@@ -343,7 +343,11 @@ PR を開く前に、merge する状態(main を取り込み、要るときは�
      - `policy` の要約の「比べた main の SHA」が、今の `origin/main` と同じである。または、要約が「全部」である。違えば、run の全部のジョブを流し直す(失敗したジョブだけの流し直しでは、計画は変わらない)。
    - `native/ci/mac_scope*` を変えた PR は、要約が「全部」であることも確かめる。
    - 上の確かめが全部成り立てば、merge は `gh pr merge <番号> -R <リポジトリ> --merge --match-head-commit <全回帰テストを流した commit の SHA>` で行う。
-6. 5 のどちらかが成り立たなければ、merge しない。2 と 3 をやり直し、送り(push)、PR の本文を直してから、5 に戻る。
+6. 5 のどれかが成り立たなければ、merge しない。外れた物で、戻る所を分ける。
+   - PR の元の SHA が違うか、main が進んでいれば、2 と 3 をやり直し、送り(push)、PR の本文を直してから、5 に戻る。下の行は、このときの決まり。
+   - CI の確かめだけが外れたときは、2 と 3 をやり直さない。
+     - 「比べた main の SHA」だけが古いか、`native/ci/mac_scope*` を変えたのに要約が「全部」でなければ、run の全部のジョブを流し直し、5 に戻る。
+     - ジョブが落ちていれば、理由を調べる。機械の都合なら流し直し、5 に戻る。変更が理由なら、直して 1 からやり直す。
    - 送る前に、「PR の前の手順」の 5 の記録の確かめ ④ を流し直し、4 と同じ確かめをする: Issue 方式の契約 §6 の確かめ(Issue 本文を取り直して R と比べる・`origin-repo.py` の `repo` と Issue の `repo` が同じか)と、最後の commit の照合(この回に PR の前の commit を作ったら、その状態の記録で `verify --mode commit` と `pr-evidence` をやり直す。作らなかったら、4 の分かれ道のとおりに代える)。
    - 送るのは `python3 -B plugins/dev-workflow/skills/ship-task/scripts/publish-guard.py --dir <ルート> --sha <全回帰テストを流した commit の SHA> --branch <ブランチ> --config-digest <控える値> --push-only --push-url-digest <origin-repo.py の push_url_sha256>`。`<控える値>` は、`git-config-digest.py --dir <ルート>` の出力。
    - 出力が `PUSH_ONLY` で終了コード 0 なら、送った SHA と、送った先のブランチの SHA が一致している(`publish-guard.py` が、SHA を指定して送り、送った後に確かめる)。
