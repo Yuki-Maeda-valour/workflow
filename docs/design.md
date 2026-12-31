@@ -3233,7 +3233,7 @@ Linuxだけにした項目(`check_s2e.py`の`EXPECTED_LINUX_ONLY`)は37件で、
   - Macで確かめるRustの`bootstrap`の振る舞いは、既定の監視先での失敗の一致(`run_mac_default`)だけになる。
   - `verify`以降は、置き換えた旧版が作った出力一式を、旧版とRustで比べる(`run_patched_sample`と、全機種の流れ)。
 - `/dev/full`への出力の故障は、前提の外ではなく、旧版に合わせて比べる。Linuxだけで流すのは、Macに`/dev/full`が無いから(比較器の`has_dev_full`)である。Macの経路では、読む側の閉じたパイプ(`pipe-closed`)だけで比べる。
-  - この分は、37項目の印とは別で、比較の件数の差(Linux 710・Macの経路660)に入る。
+  - この分は、37項目の印とは別で、比較の件数の差(#470の時の値で、Linux 710・Macの経路660)に入る。
   - 差の内訳(2026-11-26に、`all_cases()`を模擬の有無で数えて確かめた): 差の50件は、すべて`/dev/full`を出力先にしたケースである。`PYTHONUNBUFFERED`の10値ごとに5つの形(`host-paths`の標準出力・`host-paths-error`の標準エラーと両方・`help`の標準出力・`usage-error`の標準エラー)で、10×5=50件である。ほかの差は無い。
   - 9コマンドの項目数の差(Linux 238・Macの経路201)の37件は、この50件とは別の数え方で、`EXPECTED_LINUX_ONLY`の37項目だけである。
   - 9コマンドの項目`u45-copy-output-env`(全機種で流す項目)も、`/dev/full`の切り替え(`s2e_commands.py`の`targets`)を持つ。項目数(37)にも、比較の件数の差(50)にも入らず、Rustを起動した比較の件数(1751・1357)の差に入る。この項目の`/dev/full`の比較は、`PYTHONUNBUFFERED`の4値×`read`と`verify-pair`の2つで8件である(コードの数え方。差の394件のうちの8件。実行して数えてはいない)。

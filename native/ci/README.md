@@ -915,9 +915,9 @@ python3 -B native/ci/build.py s2e-universal --platform macos-arm64
   - 手元のLinuxからMacの経路を模擬するには`S2E_SIMULATE_MAC=1`を付けます(比較器の検査用。Mac実機の確認ではありません)。
 - 比較器自身の検査(`test_s2e.py`。秒は、各回の全体から比較と9コマンドを引いた「残り」で、[testing.md](../../docs/testing.md)の「時間」の表にある)は、`s2e`の1回目だけ流します。2回目は`s2e_probe(fixture, selftest=False)`が`check_s2e.py --no-selftest`を付けて省き、比較器が「比較器自身の検査は省いた」と出力します(件数の行の自己検査の欄は「省略(--no-selftest)」。最後の行は`S2E: 合格`です)。`s2e-universal`は1回なので必ず流します。
 - 件数(手元のLinux x86_64で`check_s2e.py`を流した値):
-  - 比較: 710件(通常の一致691・認めた差19)。比較器自身の検査: 94件(#540で8件、#623で2件を足しました)。
+  - 比較: 758件(通常の一致739・認めた差19。4.57.0の版。#470の時は710件)。比較器自身の検査: 94件(#540で8件、#623で2件を足しました)。
   - `exec`と`verify-pair`の中断の比較は、止まり所を見つけてから0.5秒待って`SIGINT`を送ります(#540)。理由と時間の増え方は[testing.md](../../docs/testing.md#s2eの比較)にあります。
-  - 9コマンドの旧新比較: Linux 233項目(全機種で必須197・Linuxだけ36)、Macの経路197項目。D2で項目`x-locale-copy`(全機種で必須。108組の地域設定)を足して、Linux 234項目・Macの経路198項目になりました。4.57.0で4項目を足し、Linux 238項目・Macの経路201項目です。比較のケースにも`locale_cases`の48件を足しました。機種ごとの項目数は完全一致で確かめ、どの項目もRustを起動した比較が1件以上なければ不合格です(Rustを起動した比較は計1751件)。
+  - 9コマンドの旧新比較: Linux 233項目(全機種で必須197・Linuxだけ36)、Macの経路197項目。D2で項目`x-locale-copy`(全機種で必須。108組の地域設定)を足して、Linux 234項目・Macの経路198項目になりました。4.57.0で4項目を足し、Linux 238項目・Macの経路201項目です。比較のケースにも`locale_cases`の48件を足しました。機種ごとの項目数は完全一致で確かめ、どの項目もRustを起動した比較が1件以上なければ不合格です(Rustを起動した比較は、4.57.0の版で計1914件。#470の時は1751件)。
   - 既存テストの対応表: 120件。対応表が指す比較のケースとRustのテストの名前: 259件(4.57.0の版)。
 - `gen_cases.py`(`s2e_fixtures/`)はCIで流しません。固定期待を作り直す人がLinuxで流します(`--check`もLinuxで流します)。Linux以外では`main2`の領域が理由を出して止まります。Macの疑似端末の挙動は未確認です。
 - 注意(機種を問わない): コンテナのPID 1が子を回収しない機械では、`left`が旧新とも真になる誤判定が出ないことを確かめます。
@@ -1001,7 +1001,7 @@ python3 -B native/ci/build.py d2-universal --platform macos-arm64
 
 - `d2`: `build`の後にLinux 2機種で流します。`build`のtarの2回のビルドの`dev-workflow`が同じことを`cmp`で確かめてから、1回目の製品で次の4つを流します(`d2_probe()`)。
   - `check_s2e.py --fixture <1回目のs2e_contract> --product --no-selftest`(隠しのreaderを使う項目だけ検査専用の入口。比較器自身の検査は`s2e`ジョブで流すので省く)
-  - `check_s2e.py --fixture <同じ> --product --form held --no-selftest`(読み込み器を経た形。旧版は`loop.sh`の`py environment-run`の形、Rustは新しい読み込み器を経た`environment-guard-held`。9コマンドの流れ・read・exec・hook・verify-pairの流れ・上限の端の136項目と、出力の故障114件)
+  - `check_s2e.py --fixture <同じ> --product --form held --no-selftest`(読み込み器を経た形。旧版は`loop.sh`の`py environment-run`の形、Rustは新しい読み込み器を経た`environment-guard-held`。9コマンドの流れ・read・exec・hook・verify-pairの流れ・上限の端の138項目と、出力の故障114件)
   - `check_loop_state.py --product`
   - `check_d2.py`(新しい読み込み器はmemfdを使うのでLinuxだけ)
 - `d2-universal`: `combine`の後にMac 2機種で流します。署名後のMac共通の`dev-workflow`と`s2e_contract`の署名と2種類のCPUを確かめてから、`check_s2e.py --product --no-selftest`と`check_loop_state.py --product`を流します。Linuxの名前を渡すと失敗します。

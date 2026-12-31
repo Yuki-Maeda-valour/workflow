@@ -671,7 +671,8 @@ fn marketplace_entry(entry: &PyDict, depth: usize) -> Result<(), Refuse> {
 ///
 /// 外すのは、次のすべてが成り立つ plugin の root の `hooks/hooks.json` だけ。
 /// 1. skill の中の plugin でなく、中身が [`WORKFLOW_HOOKS_JSON`] とバイトで同じ。
-/// 2. 同じ root の plugin.json が 1 つで、`name` が `dev-workflow`(読めない JSON は、理由を出さずに見送る)。
+/// 2. 同じ root の本物の plugin.json がちょうど 1 つで、`name` が `dev-workflow`(仮の `selected-entry` は数えず、`name` だけ見る。
+///    読めない JSON は、理由を出さずに見送る)。
 /// 3. 同じ root の `hooks/` の下のファイルの集合と中身が、`source` が `workflow` のただ 1 つの root と同じで、
 ///    その root の `hooks/hooks.json` も [`WORKFLOW_HOOKS_JSON`] と同じ。
 pub fn workflow_hook_exemptions(
