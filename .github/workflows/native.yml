@@ -4351,20 +4351,24 @@
         },
         {
           "name": "r4p の検査",
-          "if": "${{ !cancelled() }}",
+          "id": "r4p",
+          "if": "${{ !cancelled() && contains(fromJSON(needs.policy.outputs.operations), 'r4p') }}",
           "timeout-minutes": 20,
           "run": "python3 -B native/ci/build.py r4p --platform macos-x86_64"
         },
         {
           "name": "r4p-universal の検査",
-          "if": "${{ !cancelled() }}",
+          "id": "r4p-universal",
+          "if": "${{ !cancelled() && contains(fromJSON(needs.policy.outputs.operations), 'r4p-universal') }}",
           "timeout-minutes": 20,
           "run": "python3 -B native/ci/build.py r4p-universal --platform macos-x86_64"
         }
       ],
       "outputs": {
         "review-agent": "${{ steps.review-agent.outcome }}",
-        "review-agent-universal": "${{ steps.review-agent-universal.outcome }}"
+        "review-agent-universal": "${{ steps.review-agent-universal.outcome }}",
+        "r4p": "${{ steps.r4p.outcome }}",
+        "r4p-universal": "${{ steps.r4p-universal.outcome }}"
       }
     },
     "mac-apple-6": {
@@ -4434,20 +4438,24 @@
         },
         {
           "name": "r4p の検査",
-          "if": "${{ !cancelled() }}",
+          "id": "r4p",
+          "if": "${{ !cancelled() && contains(fromJSON(needs.policy.outputs.operations), 'r4p') }}",
           "timeout-minutes": 20,
           "run": "python3 -B native/ci/build.py r4p --platform macos-arm64"
         },
         {
           "name": "r4p-universal の検査",
-          "if": "${{ !cancelled() }}",
+          "id": "r4p-universal",
+          "if": "${{ !cancelled() && contains(fromJSON(needs.policy.outputs.operations), 'r4p-universal') }}",
           "timeout-minutes": 20,
           "run": "python3 -B native/ci/build.py r4p-universal --platform macos-arm64"
         }
       ],
       "outputs": {
         "review-agent": "${{ steps.review-agent.outcome }}",
-        "review-agent-universal": "${{ steps.review-agent-universal.outcome }}"
+        "review-agent-universal": "${{ steps.review-agent-universal.outcome }}",
+        "r4p": "${{ steps.r4p.outcome }}",
+        "r4p-universal": "${{ steps.r4p-universal.outcome }}"
       }
     },
     "mac-intel-tools-2": {
@@ -4716,6 +4724,7 @@
         "r4j",
         "r4k",
         "r4q",
+        "r4p",
         "r4n",
         "r4l",
         "r4v",
