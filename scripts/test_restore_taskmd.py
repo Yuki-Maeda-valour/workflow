@@ -925,7 +925,14 @@ class RestoreTests(unittest.TestCase):
         runner.write_text(self.supervision_code() + '\nrestore_taskmd_supervised "$@"\n')
         env = {key: value for key, value in os.environ.items()
                if key != 'DEV_WORKFLOW_ENGINE' and not key.startswith('GIT_')}
-        env.update(XDG_STATE_HOME=str(self.root / 'state'), GIT_CONFIG_NOSYSTEM='1', GIT_CONFIG_GLOBAL=os.devnull)
+        # /tmp の下の置き場は take が退け、次の候補の HOME の下へ書く。だから専用のフォルダをホームの下に作り、終われば消す。
+        # HOME も一時の場所にして、利用者の置き場の直下に記録を残さない。
+        states = Path.home() / '.local/state/dev-workflow'
+        states.mkdir(parents=True, exist_ok=True)
+        scratch = tempfile.TemporaryDirectory(prefix='selftest-restore-', dir=states)
+        self.addCleanup(scratch.cleanup)
+        state = Path(os.path.realpath(scratch.name))
+        env.update(HOME=str(self.root), XDG_STATE_HOME=str(state), GIT_CONFIG_NOSYSTEM='1', GIT_CONFIG_GLOBAL=os.devnull)
         for name, guard, take in (('entry', entry, ['bash', str(entry), 'implement-guard']),
                                   ('bare', bare / scripts / 'implement-guard.sh',
                                    ['bash', str(bare / scripts / 'implement-guard.sh')])):
@@ -937,6 +944,7 @@ class RestoreTests(unittest.TestCase):
                                        env=env, capture_output=True, text=True, timeout=120)
                 self.assertEqual(taken.returncode, 0, taken.stderr)
                 record = dict(line.split('=', 1) for line in taken.stdout.splitlines())
+                self.assertEqual(Path(record['STATE_DIR']).parent, state / 'dev-workflow')
                 task.write_text('# 後\n')
                 result = subprocess.run(['/bin/bash', str(runner), str(guard), '--cwd', str(work),
                                          '--state', record['STATE_DIR'],
