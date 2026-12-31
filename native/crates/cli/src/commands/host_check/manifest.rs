@@ -717,22 +717,38 @@ pub fn workflow_hook_exemptions(
         {
             continue;
         }
-        let manifests: Vec<&&Component> = plugins
+        let held: Vec<&&Component> = plugins
             .iter()
             .filter(|other| other.root == item.root && other.relative == cps(MANIFEST_RELATIVE))
             .collect();
-        let [manifest] = manifests[..] else { continue };
-        let manifest = match strict_json(&manifest.raw, Label::PLUGIN_JSON, depth + 1) {
-            Ok(manifest) => manifest,
-            Err(Refuse::Unclear(_)) => continue,
-            Err(error) => return Err(error),
-        };
-        if manifest.as_dict().is_some_and(|manifest| {
-            manifest
-                .get_str("name")
-                .and_then(as_text)
-                .is_some_and(|name| name == cps(WORKFLOW_PLUGIN_NAME))
-        }) {
+        // 導入元の一覧の項目から作った仮の plugin.json(selected-entry)は数えない。名前だけは同じ条件を求める。
+        let real = held
+            .iter()
+            .filter(|other| !other.source_is("selected-entry"));
+        if real.count() != 1 {
+            continue;
+        }
+        let mut named = true;
+        for other in held {
+            let manifest = match strict_json(&other.raw, Label::PLUGIN_JSON, depth + 1) {
+                Ok(manifest) => manifest,
+                Err(Refuse::Unclear(_)) => {
+                    named = false;
+                    break;
+                }
+                Err(error) => return Err(error),
+            };
+            named = manifest.as_dict().is_some_and(|manifest| {
+                manifest
+                    .get_str("name")
+                    .and_then(as_text)
+                    .is_some_and(|name| name == cps(WORKFLOW_PLUGIN_NAME))
+            });
+            if !named {
+                break;
+            }
+        }
+        if named {
             exempt.insert(item.key.clone());
         }
     }

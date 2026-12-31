@@ -331,7 +331,8 @@ Permission hook の `permlog` は報告用で、制御判断の根拠にしな�
 - skill・command・利用者と管理側の agent の非空の hook、plugin の非空の hook と `modules` は拒否する。空の容器は許すが、型や参照を確定できなければ止める。plugin hook の参照先も同じ保持 root 内に限る
   - 例外は 1 つだけ: dev-workflow 自身の `SessionStart` の hook(使う道具の版を確かめて知らせる。#431)。plugin の root の `hooks/hooks.json` が、次のすべてを満たすときだけ通す(`host-check.py` の `workflow_hook_exemptions`)。
     - 中身が、`host-check.py` の `WORKFLOW_HOOKS_JSON` とバイトで同じ(`sh "${CLAUDE_PLUGIN_ROOT}/hooks/tool-versions.sh" --session-start` を呼ぶだけ)。
-    - 同じ root の `.claude-plugin/plugin.json` の `name` が `dev-workflow`。
+    - 同じ root の本物の `.claude-plugin/plugin.json` がちょうど 1 つで、その `name` が `dev-workflow`。
+    - 導入元の一覧(marketplace)から入れた plugin では、選んだ項目から仮の `plugin.json` を作って検査する。この仮の物は、上の「ちょうど 1 つ」に数えない。ただし `name` は同じく `dev-workflow` であることを求める。仮の物の `hooks` などの検査は、今までどおり別に行う。
     - 同じ root の `hooks/` の下のファイルの集合と中身が、`loop.sh` 自身のプラグインの `hooks/` の下と同じ。`loop.sh` 自身のプラグインの `hooks/hooks.json` も、同じ字面。
   - `loop.sh` 自身のプラグイン(`source: workflow`)が 1 つに決まらないとき(0 個か 2 個以上)は、比べる相手が決まらないので、例外は 1 つも作らない。
   - ほかのプラグインの hook・中身が違う `hooks.json`・`plugin.json` の `hooks` の鍵・marketplace の項目の `hooks`・root の `hooks/` のほかの場所の `hooks.json` は、今までどおり拒否する。skill-folder plugin の中の `hooks.json` も、利用者の skill としても調べるので拒否する。

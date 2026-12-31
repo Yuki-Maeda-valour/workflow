@@ -1719,10 +1719,9 @@ def plugin_agent_only_paths(components):
 def workflow_hook_exemptions(expanded):
     """空でない hook の拒否から外す hooks.json の component の鍵を返す(#431。条件の正本は loop.md §4)。
 
-    外すのは、次のすべてが成り立つ plugin の root の hooks/hooks.json だけ。
-    ① skill-folder plugin でなく、中身が WORKFLOW_HOOKS_JSON とバイトで同じ。② 同じ root の plugin.json の name が dev-workflow。
-    ③ 同じ root の hooks/ の下のファイルの集合と中身が、loop.sh 自身のプラグイン(source が workflow の
-    ただ 1 つの root)の hooks/ の下と同じで、その root の hooks/hooks.json も WORKFLOW_HOOKS_JSON と同じ。
+    外すのは、次のすべてが成り立つ plugin の root の hooks/hooks.json だけ。① skill-folder plugin でなく、中身が WORKFLOW_HOOKS_JSON と
+    バイトで同じ。② 同じ root の本物の plugin.json がちょうど 1 つで、name が dev-workflow(仮の selected-entry は数えず、name だけ見る)。
+    ③ 同じ root の hooks/ の下が、loop.sh 自身のプラグイン(source が workflow のただ 1 つの root)と同じで、その hooks.json も同じ字面。
     loop.sh は自分のプラグインのスクリプトをもともと信頼して動かすので、信頼する範囲は広がらない。
     """
     workflow_roots = {item['root'] for item in expanded
@@ -1731,9 +1730,8 @@ def workflow_hook_exemptions(expanded):
         return frozenset()
 
     def hook_files(root):
-        return {item['relative']: item['raw'] for item in expanded
-                if item['kind'] == 'plugin' and item['root'] == root
-                and item['relative'].startswith(WORKFLOW_HOOKS_DIR)}
+        return {item['relative']: item['raw'] for item in expanded if item['kind'] == 'plugin'
+                and item['root'] == root and item['relative'].startswith(WORKFLOW_HOOKS_DIR)}
 
     own = hook_files(next(iter(workflow_roots)))
     if own.get(WORKFLOW_HOOKS_RELATIVE) != WORKFLOW_HOOKS_JSON:
@@ -1744,16 +1742,18 @@ def workflow_hook_exemptions(expanded):
                 item['relative'] != WORKFLOW_HOOKS_RELATIVE or item['raw'] != WORKFLOW_HOOKS_JSON or \
                 hook_files(item['root']) != own:
             continue
-        manifests = [other['raw'] for other in expanded
-                     if other['kind'] == 'plugin' and other['root'] == item['root']
-                     and other['relative'] == '.claude-plugin/plugin.json']
-        if len(manifests) != 1:
+        held = [other for other in expanded if other['kind'] == 'plugin'
+                and other['root'] == item['root'] and other['relative'] == '.claude-plugin/plugin.json']
+        if len([other for other in held if other.get('source') != 'selected-entry']) != 1:
             continue
-        try:
-            manifest = strict_json(manifests[0], 'plugin.json')
-        except Unclear:
-            continue
-        if isinstance(manifest, dict) and manifest.get('name') == WORKFLOW_PLUGIN_NAME:
+        for other in held:
+            try:
+                manifest = strict_json(other['raw'], 'plugin.json')
+            except Unclear:
+                break
+            if not isinstance(manifest, dict) or manifest.get('name') != WORKFLOW_PLUGIN_NAME:
+                break
+        else:
             exempt.add(item['key'])
     return frozenset(exempt)
 

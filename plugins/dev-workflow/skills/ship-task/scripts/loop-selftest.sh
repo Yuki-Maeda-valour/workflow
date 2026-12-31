@@ -5650,6 +5650,28 @@ check "H46 自身の決まった hook: prove" 0 "$RC"
 newrec h46-own-hook-dry
 run_loop h46-own-hook-dry -- --repo "$R" --dry-run "${COMMON_ARGS[@]}"
 check "H46 自身の決まった hook: 別runの証明一致" 0 "$RC"
+# 導入元の一覧(marketplace)から入れた形。選んだ項目から作る仮の plugin.json は数えない。
+H46OCFG="$W/h46-own-config"; H46OMARKET="$W/h46-own-market"; H46OINSTALL="$W/h46-own-installed"
+mkdir -p "$H46OCFG/plugins" "$H46OMARKET/.claude-plugin"
+for root in "$H46OMARKET/own" "$H46OINSTALL"; do
+  mkdir -p "$root/.claude-plugin"
+  printf '{"name":"dev-workflow"}' >"$root/.claude-plugin/plugin.json"
+  cp -R "$PLUG/hooks" "$root/hooks"
+done
+printf '{"plugins":[{"name":"dev-workflow","source":"./own"}]}' >"$H46OMARKET/.claude-plugin/marketplace.json"
+printf '{"m":{"installLocation":"%s"}}' "$H46OMARKET" >"$H46OCFG/plugins/known_marketplaces.json"
+printf '{"plugins":{"dev-workflow@m":[{"scope":"user","installPath":"%s"}]}}' "$H46OINSTALL" >"$H46OCFG/plugins/installed_plugins.json"
+# 版は loop.sh 自身と同じにする(違えば、版の照合で先に止まる)。
+printf '[{"id":"dev-workflow@m","scope":"user","enabled":true,"version":"%s","installPath":"%s"}]' "$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["version"])' "$PLUG/.claude-plugin/plugin.json")" "$H46OINSTALL" >"$W/h46-own-active.json"
+H46OENV=("CLAUDE_CONFIG_DIR=$H46OCFG" "SELFTEST_PLUGINS_FILE=$W/h46-own-active.json")
+newrec h46-own-market
+run_loop h46-own-market "${H46OENV[@]}" -- --repo "$R" --prove-host "${COMMON_ARGS[@]}"
+check "H46 導入元から入れた自身の hook: prove" 0 "$RC"
+printf 'echo extra\n' >"$H46OINSTALL/hooks/extra.sh"
+newrec h46-own-market-extra
+run_loop h46-own-market-extra "${H46OENV[@]}" -- --repo "$R" --prove-host "${COMMON_ARGS[@]}"
+check "H46 導入元から入れた自身の hook に余分なファイル: 拒否" 20 "$RC"
+check "H46 導入元から入れた自身の hook に余分なファイル: session 0件" "" "$(cat "$REC/child-starts.log" 2>/dev/null)"
 cp "$PLUG/hooks/hooks.json" "$PLUG/hooks/tool-versions.sh" "$PLUG/hooks/tool-requirements.tsv" "$H46PLUGIN/hooks/"
 newrec h46-own-hook-copy
 run_loop h46-own-hook-copy "SELFTEST_PLUGINS_FILE=$W/h46-active.json" -- --repo "$R" --prove-host "${COMMON_ARGS[@]}"

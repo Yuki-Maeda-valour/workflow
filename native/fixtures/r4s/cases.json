@@ -5,7 +5,7 @@
   "legacy_sources": {
     "plugins/dev-workflow/skills/ship-task/scripts/loop-state.py": "bc85c2f6b0060371d204f057c7183bd13fbdc04e8523de949d1ccbbfe9a9ea10",
     "plugins/dev-workflow/skills/do-task/scripts/secret-profiles.py": "974fa799a14250966f64591f100c971b1cc43288b822be948b58c849944fee7a",
-    "plugins/dev-workflow/skills/ship-task/scripts/host-check.py": "7e89c17323e6c40401c02545cf75a1bda6d98a7cf4861194de26ef048c3f909f"
+    "plugins/dev-workflow/skills/ship-task/scripts/host-check.py": "167012bcc5758c157af22b26d10b1142fe9149c2c0b0845cec1a4d09229c5923"
   },
   "fixed_case_count": 634,
   "counts": {

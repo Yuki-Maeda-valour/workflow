@@ -790,6 +790,58 @@ class GrantsTests(Base):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(self.grants(receipt).returncode, 0)
 
+    def market_own(self, name='dev-workflow', **entry):
+        """導入元の一覧(marketplace)から入れた形。選んだ項目から、仮の plugin.json(selected-entry)が作られる。"""
+        source, installed = self.base / 'market/own', self.base / 'installed'
+        for root in (self.root, source, installed):
+            shutil.rmtree(root / 'hooks', ignore_errors=True)
+            self.own_hooks(root)
+        (self.base / 'market/.claude-plugin').mkdir(exist_ok=True)
+        (self.base / 'market/.claude-plugin/marketplace.json').write_text(json.dumps({'plugins': [
+            {'name': name, 'source': './own', **entry}]}))
+        registry = self.cfg / 'plugins'
+        registry.mkdir(exist_ok=True)
+        (registry / 'known_marketplaces.json').write_text(json.dumps({'m': {'installLocation': str(self.base / 'market')}}))
+        (registry / 'installed_plugins.json').write_text(json.dumps({'plugins': {name + '@m': [
+            {'installPath': str(installed), 'scope': 'user'}]}}))
+        self.inventory.write_text(json.dumps([{'id': name + '@m', 'version': '1', 'scope': 'user',
+                                              'enabled': True, 'installPath': str(installed)}]))
+        return source, installed
+
+    def test_own_hook_installed_from_a_marketplace_is_allowed(self):
+        for entry in ({}, {'strict': False}):
+            with self.subTest(entry=entry):
+                self.market_own(**entry)
+                receipt = self.boot()
+                result = self.policy(receipt)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(self.grants(receipt).returncode, 0)
+
+    def test_own_hook_installed_from_a_marketplace_keeps_the_other_conditions(self):
+        def append(path, raw):
+            path.write_bytes((path.read_bytes() if path.exists() else b'') + raw)
+
+        hooks = {'hooks': {'SessionStart': [{'hooks': [{'type': 'command', 'command': 'SECRET_COMMAND'}]}]}}
+        cases = {
+            'bytes': ({}, lambda root: append(root / 'hooks/hooks.json', b'\n')),
+            'extra-file': ({}, lambda root: append(root / 'hooks/extra.sh', b'echo extra\n')),
+            'script': ({}, lambda root: append(root / 'hooks/tool-versions.sh', b'# x\n')),
+            'no-manifest': ({}, lambda root: (root / '.claude-plugin/plugin.json').unlink()),
+            'manifest-name': ({}, lambda root: (root / '.claude-plugin/plugin.json').write_text('{"name":"other"}')),
+            'entry-name': ({'name': 'other'}, None),
+            'entry-hooks': (hooks, None),
+            'entry-hooks-path': ({'hooks': './hooks/hooks.json'}, None),
+        }
+        for label, (entry, change) in cases.items():
+            for place in (0, 1) if change else (0,):  # 導入元のフォルダと、導入先のフォルダ
+                with self.subTest(case=label, place=place):
+                    roots = self.market_own(**entry)
+                    if change:
+                        change(roots[place])
+                    result = self.policy(self.boot())
+                    self.assertEqual(result.returncode, 20, result.stderr)
+                    self.assertNotIn('SECRET_COMMAND', result.stderr)
+
     def test_own_hook_with_other_bytes_stops(self):
         self.own_hooks(self.root)
         hooks = self.root / 'hooks/hooks.json'
@@ -848,6 +900,19 @@ class GrantsTests(Base):
         self.assertEqual(frozenset(), HC.workflow_hook_exemptions(own + plugin('/w2', 'workflow') + copy))
         self.assertEqual(keys('/w'), HC.workflow_hook_exemptions(own + plugin('/s', 'skill-folder-plugin')))
         self.assertEqual(keys('/w'), HC.workflow_hook_exemptions(own + plugin('/o', name='other')))
+        # 導入元の一覧の項目から作った仮の plugin.json(selected-entry)は数えないが、名前は同じ条件を求める
+        manifest = next(item for item in copy if item['relative'] == '.claude-plugin/plugin.json')
+        rest = [item for item in copy if item is not manifest]
+
+        def entry(raw=manifest['raw']):
+            return dict(manifest, key='entry', raw=raw, source='selected-entry')
+
+        self.assertEqual(keys('/w', '/c'), HC.workflow_hook_exemptions(own + copy + [entry()]))
+        for parts in (rest + [entry()], rest + [entry(), entry()], copy + [manifest], copy + [manifest, entry()],
+                      copy + [entry(b'{"name": "other"}')], copy + [entry(), entry(b'{}')], copy + [entry(b'[]')], copy + [entry(b'{')],
+                      plugin('/c', 'skill-folder-plugin') + [entry()]):
+            with self.subTest(parts=[(item['relative'], item.get('source'), item['raw'][:20]) for item in parts]):
+                self.assertEqual(keys('/w'), HC.workflow_hook_exemptions(own + parts))
 
     def test_fixed_hook_bytes_elsewhere_stop(self):
         self.own_hooks(self.root)
