@@ -6273,7 +6273,7 @@ Intel Macの1本ごとの、流す前の見込み(推測。実測は上の表):
 ```bash
 export CARGO_TARGET_DIR="$(mktemp -d)"
 (cd native && cargo test --locked -p dev-workflow-cli --example integrate_guard_contract -- \
-  --skip environment_guard:: --skip diff_snapshot:: --skip host_check:: --skip subcommand_args:: --skip publish_guard::)
+  --skip environment_guard:: --skip diff_snapshot:: --skip host_check:: --skip publish_guard::)
 (cd native && cargo build --locked -p dev-workflow-cli --example integrate_guard_contract)
 <本家 CPython 3.10.11 の python3> -B native/ci/check_integrate_guard.py \
   --fixture "$CARGO_TARGET_DIR/debug/examples/integrate_guard_contract"
@@ -6506,6 +6506,30 @@ Macだけの期待を持つ件は19件である。
 - Macだけの期待を持つ件を18件足した。流す前に旧版の結果を見込みで固定した。2機種とも、18件すべてが見込みと一致した。
 - Linuxだけで流す件は、R4M-1の40件に12件を足して52件である。`I-sigint-to-precheck-child-1`・`-2`もここに入る。
 - Intel Macの時間の目標は、比較1回で20分までである。実測は24分(1,440秒)で、目標を4分超えた。組には分けていない。比較の上限は、内側が40分、外側が42分である。
+
+### 共通の部品の変異(#615)
+
+`native/ci/shared_mutations.py`は、[共通の部品](design.md#コマンドをまたいで使う共通の部品615)へ変異(わざと入れる不具合)を1つずつ当て、使うコマンドの側の全部が見つけることを確かめる。CIでは流さない。部品を変えたら、手元で流す。
+
+```bash
+python3 -B native/ci/shared_mutations.py --check
+python3 -B native/ci/shared_mutations.py --python <本家 CPython 3.10.11 の絶対パス> [--only <種類か、idの頭>] [--shard <K>/<N>] [--target <ビルドの置き場の絶対パス>]
+python3 -B native/ci/secret_union_cases.py --helper plugins/dev-workflow/skills/do-task/scripts/secret-profiles.py --check
+```
+
+| 種類 | 件数 | 確かめる側 |
+|---|---|---|
+| `listing`(フォルダの一覧) | 7 | S2E・R4K・R4V |
+| `args`(引数の解析) | 7 | S2E・R4H・R4V・R4M |
+| `secret`(機密指定の和集合) | 16 | 部品の単体テスト・S3D・R4K・R4M・R4D-4 |
+| `spawn`(子の起動) | 18 | R4G・R4J・R4N・R4M・R4V |
+
+- 側ごとに、旧版との比較か、名前を選んだ単体テストで見つける。比較で起こせない側は、一覧の`exceptions`に理由と代わりの単体テストを書く。変えた所を通らない側は、`not_used`に理由を書く。
+- 時間切れ・比較器の例外・Rustの異常終了・組めないこと・流れたテストが0件のことは、検出に数えない。
+- `--check`は、一覧の形と字面だけを確かめる。問題が無くても終了値3で、合格に数えない。
+- `--only`か`--shard`を付けた回は、全部を検出しても終了値3で、合格に数えない。不合格は終了値1である。
+- `--python`のPythonには、PyYAML 6.0.3が要る。Linuxではpidfdも要る([作り方](#r4qの比較))。S3Dの側には、`PATH`に`git-lfs`も要る。ほかに要る物は、使う比較器と同じである。
+- `secret_union_cases.py`は、機密指定の部品の固定の期待(`union_cases.json`)を旧版から作り直して比べる。旧版か場面を変えたら、`--check`を付けずに流して書き直す。
 
 ### 4 種類の CI と成果物
 

@@ -1175,6 +1175,7 @@ python3 -B native/ci/review_agent_mutations.py --fixture <review_agent_contract 
 - 比較の CI には `R4X5_SIMULATE_MAC` を渡しません(模擬は合格に数えないため)。
 - 変異の確かめは CI では流しません。手元で `python3 -B native/ci/review_agent_mutations.py --set run --fixture <絶対パス>` を流します(56件)。
 - 共用の関数の変異を両側の比較器で確かめる `agent_shared_mutations.py` も、CI では流しません([手順](../../docs/testing.md#両側で確かめる変異582)。65件)。
+- コマンドをまたいで使う部品の変異を流す `shared_mutations.py` も、CI では流しません([手順](../../docs/testing.md#共通の部品の変異615)。48件)。一覧の形と字面は、自己検査 `scripts/test_shared_parts.py` が毎回確かめます。
 
 | 引数 | 使い方 |
 |---|---|
