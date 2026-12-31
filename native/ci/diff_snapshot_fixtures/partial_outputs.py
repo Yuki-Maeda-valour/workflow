@@ -17,7 +17,7 @@ import re
 import shutil
 import tempfile
 
-from .compare import exact_ids, fixed, same_result, unchanged
+from .compare import exact_ids, fixed, rust_argv, same_result, unchanged
 from .diagnostics import bash_locations
 from . import compare, write_cuts
 
@@ -116,7 +116,7 @@ def compare_stream_case(case, f, binary, legacy, rejected):
     args = _arguments(case['mode'])
     old, old_cut = _run([*old_command, *args], case, f, env, stdout_limited=case['stdout'],
                         stderr_limited=case['stderr'], size=size)
-    new, new_cut = _run([str(binary), *args], case, f, env, stdout_limited=case['stdout'],
+    new, new_cut = _run([*rust_argv(binary), *args], case, f, env, stdout_limited=case['stdout'],
                         stderr_limited=case['stderr'], size=size)
     # 故障の無かったときの旧版: 同じstdoutの故障だけを残し、標準エラーは全文。
     clean, _ = _run([*old_command, *args], case, f, env, stdout_limited=case['stdout'], stderr_limited=False,
@@ -164,7 +164,7 @@ def _limited_pair(f, binary, legacy, args, size):
     scratch.mkdir(exist_ok=True)
     env = dict(f.env, TMPDIR=str(scratch))
     values = []
-    for command in (['bash', str(legacy)], [str(binary)]):
+    for command in (['bash', str(legacy)], rust_argv(binary)):
         f.clean_outputs()
         before = f.input_state()
         listed = sorted(os.listdir(f.root))

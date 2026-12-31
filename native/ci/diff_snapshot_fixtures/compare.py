@@ -45,6 +45,30 @@ def binary_path(value):
     return path
 
 
+PRODUCT_VARIABLE = 'DEV_WORKFLOW_TEST_NATIVE_BINARY'
+
+
+class Product(type(Path())):
+    """D3(#626): `--product`で渡された製品の実行ファイル。起動の先頭にコマンドの名前が付く。"""
+    arguments = ('diff-snapshot',)
+
+
+def product_path(environ=None):
+    """`--product`の製品(環境変数 DEV_WORKFLOW_TEST_NATIVE_BINARY)。未設定・空・相対・不在・実行不能は止める。"""
+    value = (os.environ if environ is None else environ).get(PRODUCT_VARIABLE, '')
+    if not value or not Path(value).is_absolute():
+        raise ValueError(f'--productには{PRODUCT_VARIABLE}に製品の実行ファイルの絶対パスが必要です')
+    path = Product(value)
+    if not path.is_file() or not os.access(path, os.X_OK):
+        raise ValueError(f'{PRODUCT_VARIABLE}の製品が存在しないか、実行できません')
+    return path
+
+
+def rust_argv(binary):
+    """Rustの側の起動の先頭(`[検査専用の実行物]`か、製品なら`[製品, 'diff-snapshot']`)。"""
+    return [str(binary), *getattr(binary, 'arguments', ())]
+
+
 def exact_ids(expected, actual):
     expected, actual = list(expected), list(actual)
     if len(set(expected)) != len(expected):
@@ -168,10 +192,10 @@ def note_field(name, kind):
     VERSION_HITS.setdefault(CURRENT_SCOPE[0], {}).setdefault(name, set()).add(kind)
 
 
-def note_versions(argv, cwd, stderr):
+def note_versions(argv, cwd, stderr, case=None):
     if len(argv) > 1 and str(argv[0]).rsplit('/', 1)[-1] == 'bash' and str(argv[1]).endswith('diff-snapshot.sh'):
         for kind in version_kinds(stderr):
-            note_field(Path(cwd).name, kind)
+            note_field(case or Path(cwd).name, kind)
 
 
 def version_tolerates(case, kind):
@@ -230,13 +254,14 @@ def check_versions(manifest, scopes, not_run=()):
     return sorted(excluded)
 
 
-def run(argv, *, cwd, env, report=None, patch=None, timeout=60, pass_fds=()):
+def run(argv, *, cwd, env, report=None, patch=None, timeout=60, pass_fds=(), preexec=None, case=None):
+    """`preexec`は子が`cwd`へ移った後の操作。`case`は版に依る欄を記録する件の名前(既定はcwdの名前)。"""
     from . import closed_env
     closed_env.guard(os.environ if env is None else env, cwd)
     started = time.time()
     process = subprocess.Popen(argv, cwd=cwd, env=env, stdin=subprocess.DEVNULL,
                                stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                               start_new_session=True, pass_fds=pass_fds)
+                               start_new_session=True, pass_fds=pass_fds, preexec_fn=preexec)
     timed_out = False
     try:
         stdout, stderr = process.communicate(timeout=timeout)
@@ -255,11 +280,11 @@ def run(argv, *, cwd, env, report=None, patch=None, timeout=60, pass_fds=()):
             process.kill()
             process.wait()
     ended = time.time()
-    note_versions(argv, cwd, stderr)
+    note_versions(argv, cwd, stderr, case)
     def content(path):
         return Path(path).read_bytes() if path is not None and Path(path).is_file() else None
     return Result(process.returncode, stdout, stderr, content(report), content(patch), started, ended, timed_out,
-                  Path(cwd).name)
+                  case or Path(cwd).name)
 
 
 def file_state(path):

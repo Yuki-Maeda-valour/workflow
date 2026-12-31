@@ -1,0 +1,19 @@
+{
+ "name": "a-prompt-exists",
+ "function": "check_prompt",
+ "covers": [],
+ "about": "プロンプトのファイルが、在るかだけを見る",
+ "file": "native/crates/cli/src/commands/implement_agent/common_args.rs",
+ "old": "!super::paths::is_file(&args.prompt_file)",
+ "new": "!super::paths::exists(&args.prompt_file)",
+ "implement": {
+  "set": "args",
+  "group": "プロンプトのファイル",
+  "case": "フォルダ"
+ },
+ "review": {
+  "set": "args",
+  "group": "プロンプトのファイルと --cwd",
+  "case": "フォルダ"
+ }
+}

@@ -16911,6 +16911,119 @@
       "signal_state": "ignored",
       "invocation": "absolute",
       "code": 1
+    },
+    {
+      "id": "output-removed-precheck-closed",
+      "mode": "removed-precheck",
+      "failure": "closed",
+      "signal_state": "default",
+      "invocation": "absolute",
+      "code": 0
+    },
+    {
+      "id": "output-removed-precheck-full",
+      "mode": "removed-precheck",
+      "failure": "full",
+      "signal_state": "default",
+      "invocation": "absolute",
+      "code": 0
+    },
+    {
+      "id": "output-removed-print-no-pwd-closed",
+      "mode": "removed-print-no-pwd",
+      "failure": "closed",
+      "signal_state": "default",
+      "invocation": "absolute",
+      "code": 0
+    },
+    {
+      "id": "output-removed-print-no-pwd-full",
+      "mode": "removed-print-no-pwd",
+      "failure": "full",
+      "signal_state": "default",
+      "invocation": "absolute",
+      "code": 0
+    },
+    {
+      "id": "output-mkdir-last-file",
+      "mode": "mkdir",
+      "failure": "none",
+      "signal_state": "default",
+      "invocation": "absolute",
+      "code": 20,
+      "out": "m/f/out.md"
+    },
+    {
+      "id": "output-mkdir-last-dangling",
+      "mode": "mkdir",
+      "failure": "none",
+      "signal_state": "default",
+      "invocation": "absolute",
+      "code": 20,
+      "out": "m/dang/out.md"
+    },
+    {
+      "id": "output-mkdir-under-dangling",
+      "mode": "mkdir",
+      "failure": "none",
+      "signal_state": "default",
+      "invocation": "absolute",
+      "code": 20,
+      "out": "m/dang/x/out.md"
+    },
+    {
+      "id": "output-mkdir-under-file",
+      "mode": "mkdir",
+      "failure": "none",
+      "signal_state": "default",
+      "invocation": "absolute",
+      "code": 20,
+      "out": "m/f/x/out.md"
+    },
+    {
+      "id": "output-mkdir-last-loop",
+      "mode": "mkdir",
+      "failure": "none",
+      "signal_state": "default",
+      "invocation": "absolute",
+      "code": 20,
+      "out": "m/loop/out.md"
+    },
+    {
+      "id": "output-mkdir-under-loop",
+      "mode": "mkdir",
+      "failure": "none",
+      "signal_state": "default",
+      "invocation": "absolute",
+      "code": 20,
+      "out": "m/loop/x/out.md"
+    },
+    {
+      "id": "output-mkdir-last-shut",
+      "mode": "mkdir",
+      "failure": "none",
+      "signal_state": "default",
+      "invocation": "absolute",
+      "code": 20,
+      "out": "m/shut/out.md"
+    },
+    {
+      "id": "output-mkdir-under-shut",
+      "mode": "mkdir",
+      "failure": "none",
+      "signal_state": "default",
+      "invocation": "absolute",
+      "code": 20,
+      "out": "m/shut/x/out.md"
+    },
+    {
+      "id": "output-mkdir-last-through-file",
+      "mode": "mkdir",
+      "failure": "none",
+      "signal_state": "default",
+      "invocation": "absolute",
+      "code": 20,
+      "out": "m/lff/out.md"
     }
   ],
   "initial_fds": [
@@ -18121,6 +18234,71 @@
       "id": "review-base-blob-head",
       "kind": "base-blob-head",
       "item": 12
+    },
+    {
+      "id": "review-git-answer-hash-object-not-ascii",
+      "kind": "git-answer",
+      "item": 13
+    },
+    {
+      "id": "review-git-answer-rev-parse-not-ascii",
+      "kind": "git-answer",
+      "item": 13
+    },
+    {
+      "id": "review-git-answer-object-format-vertical-tab",
+      "kind": "git-answer",
+      "item": 13
+    },
+    {
+      "id": "review-git-answer-blob-size-space",
+      "kind": "git-answer",
+      "item": 13
+    },
+    {
+      "id": "review-git-answer-blob-size-not-number",
+      "kind": "git-answer",
+      "item": 13
+    },
+    {
+      "id": "review-git-answer-version-minor-not-number",
+      "kind": "git-answer",
+      "item": 13
+    },
+    {
+      "id": "review-git-answer-version-minor-sign",
+      "kind": "git-answer",
+      "item": 13
+    },
+    {
+      "id": "review-git-answer-version-major-sign",
+      "kind": "git-answer",
+      "item": 13
+    },
+    {
+      "id": "review-git-answer-version-nul",
+      "kind": "git-answer",
+      "item": 13
+    },
+    {
+      "id": "review-git-answer-toplevel-nul",
+      "kind": "git-answer",
+      "item": 13
+    },
+    {
+      "id": "review-git-answer-head-nul",
+      "kind": "git-answer",
+      "item": 13
+    },
+    {
+      "id": "review-git-answer-sparse-nul",
+      "kind": "git-answer",
+      "item": 13
+    },
+    {
+      "id": "review-git-answer-sparse-control",
+      "kind": "git-answer",
+      "item": 13
     },
     {
       "id": "review-env-probe-normal",
@@ -20767,6 +20945,156 @@
       "setup": "gitignore"
     }
   ],
+  "launch_cwd": [
+    {
+      "id": "closed-precheck",
+      "code": 0
+    },
+    {
+      "id": "closed-report",
+      "code": 0
+    },
+    {
+      "id": "closed-relative-out",
+      "code": 20
+    },
+    {
+      "id": "closed-relative-cwd",
+      "code": 2
+    },
+    {
+      "id": "unsearchable-precheck",
+      "code": 0
+    },
+    {
+      "id": "closed-path-git",
+      "code": 0
+    },
+    {
+      "id": "parent-precheck",
+      "code": 0
+    },
+    {
+      "id": "parent-no-pwd",
+      "code": 0
+    },
+    {
+      "id": "parent-report",
+      "code": 0
+    },
+    {
+      "id": "parent-relative-out",
+      "code": 20
+    },
+    {
+      "id": "parent-dot",
+      "code": 2
+    },
+    {
+      "id": "parent-dotdot",
+      "code": 2
+    },
+    {
+      "id": "parent-not-repository",
+      "code": 2
+    },
+    {
+      "id": "parent-worktree",
+      "code": 22
+    },
+    {
+      "id": "out-below-closed",
+      "code": 20
+    },
+    {
+      "id": "renamed-report",
+      "code": 0
+    },
+    {
+      "id": "swapped-report",
+      "code": 0
+    },
+    {
+      "id": "swapped-relative-out",
+      "code": 0
+    },
+    {
+      "id": "relinked-report",
+      "code": 0
+    },
+    {
+      "id": "link-in-closed-report",
+      "code": 0
+    },
+    {
+      "id": "removed-precheck",
+      "code": 0
+    },
+    {
+      "id": "removed-report",
+      "code": 0
+    },
+    {
+      "id": "removed-relative-out",
+      "code": 0
+    },
+    {
+      "id": "removed-dot",
+      "code": 2
+    },
+    {
+      "id": "removed-worktree",
+      "code": 22
+    },
+    {
+      "id": "removed-print",
+      "code": 0
+    },
+    {
+      "id": "removed-startup-lines",
+      "code": 0
+    },
+    {
+      "id": "removed-relative-pwd",
+      "code": 0
+    },
+    {
+      "id": "removed-empty-pwd",
+      "code": 0
+    },
+    {
+      "id": "removed-no-pwd-precheck",
+      "code": 1
+    },
+    {
+      "id": "removed-no-pwd-report",
+      "code": 1
+    },
+    {
+      "id": "removed-no-pwd-print",
+      "code": 0
+    },
+    {
+      "id": "removed-no-pwd-worktree",
+      "code": 22
+    },
+    {
+      "id": "removed-no-pwd-not-repository",
+      "code": 2
+    },
+    {
+      "id": "removed-no-pwd-usage",
+      "code": 2
+    },
+    {
+      "id": "removed-no-pwd-help",
+      "code": 0
+    },
+    {
+      "id": "removed-no-pwd-missing-value",
+      "code": 2
+    }
+  ],
   "version_fields": {
     "fd": {
       "fd-print-1-closed-default": [
@@ -21161,6 +21489,33 @@
       ],
       "output-print-pipe-ignored-relative": [
         "bash-message"
+      ],
+      "output-mkdir-last-file": [
+        "tool-message"
+      ],
+      "output-mkdir-last-dangling": [
+        "tool-message"
+      ],
+      "output-mkdir-under-dangling": [
+        "tool-message"
+      ],
+      "output-mkdir-under-file": [
+        "tool-message"
+      ],
+      "output-mkdir-last-loop": [
+        "tool-message"
+      ],
+      "output-mkdir-under-loop": [
+        "tool-message"
+      ],
+      "output-mkdir-last-shut": [
+        "tool-message"
+      ],
+      "output-mkdir-under-shut": [
+        "tool-message"
+      ],
+      "output-mkdir-last-through-file": [
+        "tool-message"
       ]
     },
     "partial": {
@@ -21243,11 +21598,47 @@
       "review-fail-tmpdir-missing-ja": [
         "tool-message"
       ],
+      "review-git-answer-blob-size-not-number": [
+        "bash-message"
+      ],
+      "review-git-answer-head-nul": [
+        "bash-message"
+      ],
+      "review-git-answer-sparse-nul": [
+        "bash-message"
+      ],
+      "review-git-answer-toplevel-nul": [
+        "bash-message"
+      ],
+      "review-git-answer-version-nul": [
+        "bash-message"
+      ],
       "review-max-bytes-intmax-plus-one": [
         "bash-message"
       ],
       "review-max-bytes-overflow": [
         "bash-message"
+      ]
+    },
+    "launch-cwd": {
+      "closed-relative-out": [
+        "tool-message"
+      ],
+      "out-below-closed": [
+        "tool-message"
+      ],
+      "parent-relative-out": [
+        "tool-message"
+      ],
+      "removed-no-pwd-precheck": [
+        "bash-message"
+      ],
+      "removed-no-pwd-report": [
+        "bash-message"
+      ],
+      "removed-startup-lines": [
+        "bash-message",
+        "bash-startup-warning"
       ]
     }
   }

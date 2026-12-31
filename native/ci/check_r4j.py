@@ -30,6 +30,7 @@ import ast
 import collections
 import concurrent.futures
 import dataclasses
+import decimal
 import difflib
 import errno
 import fcntl
@@ -457,6 +458,9 @@ class Case:
     fatal: bool = False
     # 検査の入口の短い時間 "<gh の秒>,<ssh の秒>"(Rust へ R4J_TEST_LIMITS で渡し、旧版は 2 行を置き換えた写し)。
     limits: str | None = None
+    # 短い時間の件で、上限の前に届くはずの所: 偽物の名前(その偽物が呼ばれて待つ所)か "end"(時間切れにならずに終わる)。
+    # 届かずに上限が切れた回だけ、run_case が両側を延ばして流し直す(#623)。
+    reaches: str | None = None
     # 件の置き場に足す物 {相対パス: "recorder"(記録の道具の写し)| 雛形(make_input と同じ形)}。
     bins: dict = dataclasses.field(default_factory=dict)
     # <件>/bin から外す偽物の名前。
@@ -1121,8 +1125,58 @@ class Outcome:
     seconds: float = 0.0
 
 
+class NotReached(Exception):
+    """短い上限が、比べる所(case.reaches)に届く前に切れた回。合格にも不合格にも数えない。"""
+
+
+# 短い上限の件の、流す回ごとの上限の倍率。
+LIMIT_SCALES = (1, 2, 3)
+
+
+def scaled(case, scale):
+    """上限を scale 倍にした件(書式は変えない)。偽物の眠り(sleep・hold・close)は、長い方の上限が延びた分だけ長くする
+    (倍にすると、残した孫が LEFTOVER_WAIT より長く残る)。"""
+    if scale == 1:
+        return case
+    parts = [decimal.Decimal(part) for part in case.limits.split(",")]
+    limits = ",".join(str(part * scale) for part in parts)
+    more = float(max(parts) * (scale - 1))
+    fakes = {name: {"responses": [{key: value + more if key in ("sleep", "hold", "close") else value
+                                   for key, value in item.items()} for item in state["responses"]]}
+             for name, state in case.fakes.items()}
+    return dataclasses.replace(case, limits=limits, fakes=fakes)
+
+
+def unreached(case, obs):
+    """上限が、比べる所に届く前に切れたか。切れえた上限より早く終わった回は、遅れで説明できないので数えない。
+
+    切れえた上限は、最後に呼ばれた偽物が ssh なら ssh の上限。git の次に ssh を呼ぶ件(reaches が gh でない件)では、
+    起動した ssh が記録を書く前に切れると記録が git で終わるので、このときも ssh の上限で比べる。"""
+    names = [record["name"] for record in obs.records]
+    if case.reaches is None:
+        return False
+    ssh = names[-1:] == ["ssh"] or names[-1:] == ["git"] and case.reaches != "gh"
+    if obs.seconds < float(case.limits.split(",")[ssh]):
+        return False
+    return obs.exit != 0 if case.reaches == "end" else case.reaches not in names
+
+
 def run_case(ctx, case):
-    """1 件を流して比べる。不合格は Failure、閉じた一覧の未実施は Skip。
+    """1 件を流して比べる。短い上限の件(reaches)は、上限が比べる所の前に切れた回だけ、両側を延ばして流し直す。"""
+    seen = []
+    for number, scale in enumerate(LIMIT_SCALES, 1):
+        try:
+            return run_once(ctx, scaled(case, scale))
+        except NotReached as error:
+            seen.append(f"{case.id}: 測り直し: {error}({number}/{len(LIMIT_SCALES)} 回目)")
+            print(seen[-1], file=sys.stderr, flush=True)
+        except Failure as error:
+            raise Failure("\n".join([str(error), *seen])) from error
+    raise Failure("\n".join([f"{case.id}: {len(LIMIT_SCALES)} 回とも、上限が比べる所の前に切れた", *seen]))
+
+
+def run_once(ctx, case):
+    """1 件を 1 回流して比べる。不合格は Failure、閉じた一覧の未実施は Skip。
 
     1 件の上限は、2 回の起動の上限の和に準備の PREPARE_TIMEOUT 秒を足した値(超えたら不合格)。
     """
@@ -1162,6 +1216,12 @@ def run_case(ctx, case):
     if case.record_only:
         same = (legacy.exit, legacy.stdout, legacy.stderr) == (rust.exit, rust.stdout, rust.stderr)
         return f"{case.record_only}。旧版 終了 {legacy.exit}・Rust 終了 {rust.exit}・出力は{'同じ' if same else '違う'}"
+    late = [obs.kind for obs in (legacy, rust) if unreached(case, obs)]
+    if late:
+        # 流し直す回も、後始末の誤りは見逃さない(偽物の孫を残す件だけは、残って正しい)。
+        if not case.leftover_ok and (legacy.leftover or rust.leftover):
+            raise Failure(f"{case.id}: 終わった後に子が残った(旧版 {legacy.leftover}・Rust {rust.leftover})")
+        raise NotReached(f"上限 {case.limits} 秒が、比べる所({case.reaches})に届く前に切れた({'・'.join(late)})")
     compare_obs(case, legacy, rust)
     if case.id == BASIC_CASE:
         for obs in (legacy, rust):
@@ -2666,8 +2726,8 @@ def timeout_cases():
     cases = []
 
     def add(name, limits="1.5,0.8", **extra):
-        extra.setdefault("fakes", {"git": git_origin(), "gh": gh_permission()})
-        cases.append(Case(f"timeout-{name}", "timeout", PREFLIGHT, limits=limits, **extra))
+        reaches = "end" if name == "both-quick" else name.split("-")[0] if name.split("-")[0] in ("gh", "ssh") else None
+        cases.append(Case(f"timeout-{name}", "timeout", PREFLIGHT, limits=limits, reaches=reaches, **extra))
 
     add("gh-sleep", fakes={"git": git_origin(), "gh": gh_permission(sleep=5)})
     add("gh-sleep-trace", fakes={"git": git_origin(), "gh": gh_permission(sleep=5)}, shim=STOP_SHIM)

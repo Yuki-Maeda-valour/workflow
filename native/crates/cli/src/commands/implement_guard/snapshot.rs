@@ -1,12 +1,13 @@
-//! S3I-B: Git で取る 5 要素(Task 2.5)。`collect_git … take` :2070-2174・`git_path_abs` :2049-2069・
+//! S3I-B: Git で取る 5 要素(Task 2.5)。`collect_git … take|compare` :2070-2174・`git_path_abs` :2049-2069・
 //! `fs_meta_lines` :1968-1998・`hooks_listing` :1945-1959・`config_file_digest` :1960-1967。
 //! 使い捨てのインデックス(`GIT_INDEX_FILE=.work/index.tmp`)を必ず通す。`hooks.list` はメモリに持つ。
 //! `collect_git` は `||` の左辺で呼ばれるので、中では errexit が効かない(失敗は 1 つずつ拾う)。
 use super::git::{Form, In, Launch, Out};
+use super::meta::Data;
 use super::paths;
 use super::shell::{Flow, Part};
 use super::sites;
-use super::take::{DIFF_CFG, GIT_PRE, GIT_PRE_HOOKS, Take, argv, fault};
+use super::take::{DIFF_CFG, GIT_PRE, GIT_PRE_HOOKS, How, Take, argv, fault};
 use super::text::path_field;
 use sha2::{Digest, Sha256};
 use std::ffi::OsStr;
@@ -233,7 +234,7 @@ impl Take<'_> {
                 kind = b"d";
             } else if paths::is_file(&p) {
                 let digest = if paths::readable(&p) {
-                    self.sha256_file(&p, "hook")?
+                    self.sha256_file_loud(&p, "hook")?
                 } else {
                     None
                 };
@@ -277,11 +278,9 @@ impl Take<'_> {
         if !paths::exists(file) && !paths::is_link(file) {
             digest = "(無し)".as_bytes().to_vec();
         } else if paths::is_file(file) && paths::readable(file) {
-            let reserved = self.config.budget.reserve_read(file);
-            self.sync_budget();
-            self.shell.tool_point("stat-target-size")?;
+            let reserved = self.reserve_config_read(file)?;
             if reserved
-                && let Some(h) = self.sha256_file(file, "config-digest")?
+                && let Some(h) = self.sha256_file_loud(file, "config-digest")?
                 && !h.is_empty()
             {
                 digest = h;
@@ -391,7 +390,9 @@ impl Take<'_> {
         )?;
         // cat "$list"(1 回の書き出し)。
         self.parent_fork(1984);
-        if let Some(sink) = self.meta_sink.as_mut() {
+        if fault(self.shell, "fail:cat-hooks").is_some() {
+            // 何も書かずに失敗した形。行が欠けるので、hooks の違いになる。
+        } else if let Some(sink) = self.meta_sink.as_mut() {
             sink.extend_from_slice(&listing);
         } else if !listing.is_empty() {
             self.shell.raw_write_stdout(b"cat", &listing);
@@ -445,10 +446,12 @@ impl Take<'_> {
         Ok(())
     }
 
-    /// git の起動(前景・stdout と stderr をファイルへ)。`io` は (stdin, stdout, stderr)。
+    /// git の起動(前景・stdout と stderr をファイルへ)。`io` は (stdin, stdout, stderr)。`notice` は、git が
+    /// 信号で終わったときに bash が出す知らせ。
     fn git_to_files(
         &mut self,
         line: u32,
+        notice: sites::Notice,
         args: Vec<Vec<u8>>,
         io: (In, Out, Out),
         temp: Vec<(&'static str, Vec<u8>)>,
@@ -457,6 +460,7 @@ impl Take<'_> {
         let mut launch = Launch::new(line, Form::Foreground, b"git", args);
         (launch.stdin, launch.stdout, launch.stderr) = io;
         launch.temp = temp;
+        launch.notice = Some(notice);
         // collect_git の中の一時の代入つきの命令の後は、関数の始まりの行(:2070)で作り直す。
         launch.restore_line = sites::COLLECT_META_BLOCK.line;
         self.foreground(launch, label)
@@ -464,27 +468,31 @@ impl Take<'_> {
 
     fn git_err_line(&mut self) -> Flow<Vec<u8>> {
         let work = self.shell.work.clone().unwrap_or_default();
-        let data =
-            std::fs::read(path(&[work.as_slice(), b"/git.err"].concat())).unwrap_or_default();
+        let data = match fault(self.shell, "fail:head-tr") {
+            Some(_) => Vec::new(),
+            None => {
+                std::fs::read(path(&[work.as_slice(), b"/git.err"].concat())).unwrap_or_default()
+            }
+        };
         self.shell.tool_point("head-tr")?;
         Ok(first_line_sanitized(&data))
     }
 
-    /// `collect_git <out> take`(真は `return 0`)。
-    pub fn collect_git(&mut self, out: &[u8]) -> Flow<bool> {
+    /// `collect_git <out> <how>`(真は `return 0`)。未解決のマージで先へ進まずに戻るのは `take` だけ。
+    pub fn collect_git(&mut self, out: &[u8], how: How) -> Flow<bool> {
         // local out="$1" how="$2" rc head tree branch base hooks_p cfg_p cfgw_p line
         self.vars.enter();
         self.vars.local_set("out", out);
-        self.vars.local_set("how", "take");
+        self.vars.local_set("how", how.name());
         self.vars.local(&[
             "rc", "head", "tree", "branch", "base", "hooks_p", "cfg_p", "cfgw_p", "line",
         ]);
-        let result = self.collect_git_body(out);
+        let result = self.collect_git_body(out, how);
         self.vars.leave();
         result
     }
 
-    fn collect_git_body(&mut self, out: &[u8]) -> Flow<bool> {
+    fn collect_git_body(&mut self, out: &[u8], how: How) -> Flow<bool> {
         self.g.collect_err.clear();
         self.g.collect_unmerged = false;
         self.set("COLLECT_ERR", b"");
@@ -534,6 +542,7 @@ impl Take<'_> {
         let args = argv(&[GIT_PRE, &[b"ls-files", b"-s", b"-z"]]);
         if self.git_to_files(
             sites::COLLECT_LS_FILES.line,
+            sites::NOTICE_LS_FILES,
             args,
             (
                 In::Inherit,
@@ -548,7 +557,14 @@ impl Take<'_> {
         }
         let index_tmp = [work.as_slice(), b"/index.tmp"].concat();
         self.parent_fork(2092);
-        let _ = std::fs::remove_file(path(&index_tmp));
+        if fault(self.shell, "fail:rm-index-tmp").is_none()
+            && let Err(error) = std::fs::remove_file(path(&index_tmp))
+        {
+            let errno = error
+                .raw_os_error()
+                .unwrap_or(dev_workflow_platform::implement_guard::errno::EIO);
+            self.shell.rm_notice(&index_tmp, errno);
+        }
         self.shell.tool_point("rm-index-tmp")?;
         if !self.reserve_git_one() {
             return self.collect_fail(budget_text);
@@ -556,6 +572,7 @@ impl Take<'_> {
         let args = argv(&[GIT_PRE, &[b"update-index", b"-z", b"--index-info"]]);
         if self.git_to_files(
             sites::COLLECT_UPDATE_INDEX.line,
+            sites::NOTICE_UPDATE_INDEX,
             args,
             (
                 In::File(stage.clone()),
@@ -593,6 +610,7 @@ impl Take<'_> {
             let args = argv(&[GIT_PRE, &[b"ls-files", b"-u", b"-z"]]);
             let failed = self.git_to_files(
                 sites::COLLECT_LS_UNMERGED.line,
+                sites::NOTICE_LS_UNMERGED,
                 args,
                 (In::Inherit, Out::File(unmerged.clone()), Out::DevNull),
                 Vec::new(),
@@ -602,7 +620,7 @@ impl Take<'_> {
                 return self
                     .collect_fail_bytes(format!("write-tree が失敗した(rc={rc})").into_bytes());
             }
-            if paths::size_of(&unmerged).map_or(true, |s| s == 0) {
+            if !self.has_bytes(&unmerged) {
                 return self
                     .collect_fail_bytes(format!("write-tree が失敗した(rc={rc})").into_bytes());
             }
@@ -610,7 +628,9 @@ impl Take<'_> {
             self.set("COLLECT_UNMERGED", "1");
             tree = b"(unmerged)".to_vec();
             self.set("tree", &tree);
-            return Ok(true);
+            if how == How::Take {
+                return Ok(true);
+            }
         }
         // ④ ブランチ名と refs
         self.set("rc", "0");
@@ -652,6 +672,7 @@ impl Take<'_> {
         ]);
         if self.git_to_files(
             sites::COLLECT_FOR_EACH_REF.line,
+            sites::NOTICE_FOR_EACH_REF,
             args,
             (
                 In::Inherit,
@@ -685,7 +706,10 @@ impl Take<'_> {
         let top = path_field(&self.g.top);
         let cwd = path_field(&self.g.cwd_phys);
         let excl = path_field(&self.g.excl);
-        let refs_data = std::fs::read(path(&refs));
+        let refs_data = match super::meta::read_data(&refs, None) {
+            Data::Open(errno) => Err(errno),
+            Data::Read(data, failure) => Ok((data, failure)),
+        };
         let opened = self.with_stdout(
             sites::COLLECT_META_BLOCK.line,
             &meta,
@@ -736,7 +760,10 @@ impl Take<'_> {
                 // while IFS= read -r line; do printf 'ref\t%s\n' "$line"; done <"$WORK/refs.txt"
                 let mut last = true;
                 match &refs_data {
-                    Ok(data) => {
+                    Ok((data, failure)) => {
+                        if let Some(errno) = failure {
+                            super::meta::read_error(take.shell, sites::LOOP_META_REFS.read, *errno);
+                        }
                         for line in read_lines(data) {
                             take.vars.mark();
                             take.set("line", &line);
@@ -749,12 +776,9 @@ impl Take<'_> {
                         take.vars.mark();
                         take.set("line", b"");
                     }
-                    Err(error) => {
-                        let errno = error
-                            .raw_os_error()
-                            .unwrap_or(dev_workflow_platform::implement_guard::errno::EIO);
+                    Err(errno) => {
                         take.shell
-                            .redirect_error(sites::META_REF.line, &refs, errno);
+                            .redirect_error(sites::LOOP_META_REFS.open, &refs, *errno);
                         last = false;
                     }
                 }
@@ -808,6 +832,7 @@ impl Take<'_> {
         args.push(exclude.clone());
         if self.git_to_files(
             sites::COLLECT_DIFF.line,
+            sites::NOTICE_DIFF,
             args,
             (
                 In::Inherit,
@@ -843,6 +868,7 @@ impl Take<'_> {
         args.push(exclude);
         if self.git_to_files(
             sites::COLLECT_STATUS.line,
+            sites::NOTICE_STATUS,
             args,
             (
                 In::Inherit,
@@ -868,6 +894,7 @@ impl Take<'_> {
         ]);
         let rc = self.git_to_files(
             sites::COLLECT_STASH_VERIFY.line,
+            sites::NOTICE_STASH_VERIFY,
             args,
             (In::Inherit, Out::DevNull, Out::DevNull),
             Vec::new(),
@@ -888,6 +915,7 @@ impl Take<'_> {
                 ]);
                 if self.git_to_files(
                     sites::COLLECT_STASH_REFLOG.line,
+                    sites::NOTICE_STASH_REFLOG,
                     args,
                     (In::Inherit, Out::File(stash), Out::File(git_err)),
                     Vec::new(),

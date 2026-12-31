@@ -1,0 +1,1307 @@
+{
+ "mutations": [
+  {
+   "name": "cond-913-name",
+   "file": "native/crates/cli/src/commands/review_guard/check.rs",
+   "edits": [
+    {
+     "old": "if !starts_with(&name, old) {",
+     "new": "if false && !starts_with(&name, old) {"
+    }
+   ],
+   "cases": [
+    "D-from-done"
+   ],
+   "about": "完了の名前からも遷移する"
+  },
+  {
+   "name": "cond-931-path",
+   "file": "native/crates/cli/src/commands/review_guard/evidence.rs",
+   "edits": [
+    {
+     "old": "        let Some(path) = path.as_ref()",
+     "new": "        if path.is_none() && expected.truthy() {\n            return Ok(PyDict::new());\n        }\n        let Some(path) = path.as_ref()"
+    }
+   ],
+   "cases": [
+    "D-evidence-missing",
+    "D-evidence-missing-commit",
+    "D-evidence-empty"
+   ],
+   "about": "根拠を渡さなくても進む"
+  },
+  {
+   "name": "cond-931-sha",
+   "file": "native/crates/cli/src/commands/review_guard/evidence.rs",
+   "edits": [
+    {
+     "old": ".filter(|_| expected.truthy())",
+     "new": ".filter(|_| true)"
+    }
+   ],
+   "cases": [
+    "D-evidence-sha-missing"
+   ],
+   "about": "sha256 の無い根拠を読みに行く"
+  },
+  {
+   "name": "cond-935-binding",
+   "file": "native/crates/cli/src/commands/review_guard/evidence.rs",
+   "edits": [
+    {
+     "old": "        if differs(\n            &result,\n            \"review_binding_sha256\",\n            get(saved, \"review_binding_sha256\")?,\n        ) || differs(&result, \"phase\", get(saved, \"phase\")?)\n",
+     "new": "        if differs(&result, \"phase\", get(saved, \"phase\")?)\n"
+    }
+   ],
+   "cases": [
+    "D-evidence-binding"
+   ],
+   "about": "ほかの集合の根拠を受け取る"
+  },
+  {
+   "name": "cond-935-phase",
+   "file": "native/crates/cli/src/commands/review_guard/evidence.rs",
+   "edits": [
+    {
+     "old": ") || differs(&result, \"phase\", get(saved, \"phase\")?)",
+     "new": ")"
+    }
+   ],
+   "cases": [
+    "D-evidence-phase"
+   ],
+   "about": "ほかの段階の根拠を受け取る"
+  },
+  {
+   "name": "cond-938-verdict",
+   "file": "native/crates/cli/src/commands/review_guard/evidence.rs",
+   "edits": [
+    {
+     "old": "if differs(&result, \"verdict\", &PyValue::from(verdict)) {",
+     "new": "if false && differs(&result, \"verdict\", &PyValue::from(verdict)) {"
+    }
+   ],
+   "cases": [
+    "D-evidence-verdict",
+    "D-evidence-verdict-hold"
+   ],
+   "about": "区分の違う根拠を受け取る"
+  },
+  {
+   "name": "cond-944-complete",
+   "file": "native/crates/cli/src/commands/review_guard/finalize.rs",
+   "edits": [
+    {
+     "old": "if pending != is_hold(saved)? {",
+     "new": "if pending && !is_hold(saved)? {"
+    }
+   ],
+   "cases": [
+    "D-complete-of-hold"
+   ],
+   "about": "未承認の保留を完了にする"
+  },
+  {
+   "name": "cond-944-pending",
+   "file": "native/crates/cli/src/commands/review_guard/finalize.rs",
+   "edits": [
+    {
+     "old": "if pending != is_hold(saved)? {",
+     "new": "if !pending && is_hold(saved)? {"
+    }
+   ],
+   "cases": [
+    "D-pending-of-approved"
+   ],
+   "about": "承認の記録を保留にする"
+  },
+  {
+   "name": "cond-953-status",
+   "file": "native/crates/cli/src/commands/review_guard/finalize.rs",
+   "edits": [
+    {
+     "old": "if status.next().is_some() {",
+     "new": "if false && status.next().is_some() {"
+    }
+   ],
+   "cases": [
+    "D-status-twice"
+   ],
+   "about": "ステータスの行が 2 つでも進む"
+  },
+  {
+   "name": "cond-971-none",
+   "file": "native/crates/cli/src/commands/review_guard/finalize.rs",
+   "edits": [
+    {
+     "old": "let [section] = record_sections(&lines)[..] else {",
+     "new": "let mut found = record_sections(&lines);\n    if found.is_empty() {\n        found.push(lines.len() - 1);\n    }\n    let [section] = found[..] else {"
+    }
+   ],
+   "cases": [
+    "D-records-none"
+   ],
+   "about": "追加修正記録の節が無くても最後へ足す"
+  },
+  {
+   "name": "cond-971-twice",
+   "file": "native/crates/cli/src/commands/review_guard/finalize.rs",
+   "edits": [
+    {
+     "old": "let [section] = record_sections(&lines)[..] else {",
+     "new": "let [section, ..] = record_sections(&lines)[..] else {"
+    }
+   ],
+   "cases": [
+    "D-records-twice"
+   ],
+   "about": "追加修正記録の節が 2 つでも最初へ足す"
+  },
+  {
+   "name": "cond-979-digest",
+   "file": "native/crates/cli/src/commands/review_guard/finalize.rs",
+   "edits": [
+    {
+     "old": "if checked_digest(guard, &result)?.py_ne(get(saved, \"task_body_digest\")?) {",
+     "new": "if false && checked_digest(guard, &result)?.py_ne(get(saved, \"task_body_digest\")?) {"
+    }
+   ],
+   "cases": [
+    "D-digest-changes",
+    "F-text-split-in-records"
+   ],
+   "about": "変換で本文が変わっても進む"
+  },
+  {
+   "name": "cond-986-path",
+   "file": "native/crates/cli/src/commands/review_guard/check.rs",
+   "edits": [
+    {
+     "old": "if args.given(\"expected_task\") || args.given(\"expect_task_sha256\") {",
+     "new": "if args.given(\"expect_task_sha256\") {"
+    }
+   ],
+   "cases": [
+    "E-check-expected-only"
+   ],
+   "about": "遷移の無い期待の本文を見逃す"
+  },
+  {
+   "name": "cond-986-sha",
+   "file": "native/crates/cli/src/commands/review_guard/check.rs",
+   "edits": [
+    {
+     "old": "if args.given(\"expected_task\") || args.given(\"expect_task_sha256\") {",
+     "new": "if args.given(\"expected_task\") {"
+    }
+   ],
+   "cases": [
+    "D-expected-sha-without-transition",
+    "E-check-expected-sha-only"
+   ],
+   "about": "遷移の無い期待の sha256 を見逃す"
+  },
+  {
+   "name": "cond-991-path",
+   "file": "native/crates/cli/src/commands/review_guard/check.rs",
+   "edits": [
+    {
+     "old": "if !args.given(\"expected_task\") || !args.given(\"expect_task_sha256\") {",
+     "new": "if !args.given(\"expected_task\") {\n        return Ok(Some(expected));\n    }\n    if !args.given(\"expect_task_sha256\") {"
+    }
+   ],
+   "cases": [
+    "D-expected-missing"
+   ],
+   "about": "期待の本文が無くても進む"
+  },
+  {
+   "name": "cond-991-sha",
+   "file": "native/crates/cli/src/commands/review_guard/check.rs",
+   "edits": [
+    {
+     "old": "if !args.given(\"expected_task\") || !args.given(\"expect_task_sha256\") {",
+     "new": "if args.given(\"expected_task\") && !args.given(\"expect_task_sha256\") {\n        return Ok(Some(expected));\n    }\n    if !args.given(\"expected_task\") {"
+    }
+   ],
+   "cases": [
+    "D-expected-sha-missing"
+   ],
+   "about": "期待の sha256 が無くても進む"
+  },
+  {
+   "name": "cond-995-sha",
+   "file": "native/crates/cli/src/commands/review_guard/check.rs",
+   "edits": [
+    {
+     "old": "text_of(&sha_hex(&supplied)).py_ne(&args.value(\"expect_task_sha256\")) || supplied != expected",
+     "new": "supplied != expected"
+    }
+   ],
+   "cases": [
+    "D-expected-other-sha"
+   ],
+   "about": "期待の sha256 の違いを見逃す"
+  },
+  {
+   "name": "cond-995-bytes",
+   "file": "native/crates/cli/src/commands/review_guard/check.rs",
+   "edits": [
+    {
+     "old": "text_of(&sha_hex(&supplied)).py_ne(&args.value(\"expect_task_sha256\")) || supplied != expected",
+     "new": "text_of(&sha_hex(&supplied)).py_ne(&args.value(\"expect_task_sha256\"))"
+    }
+   ],
+   "cases": [
+    "D-expected-other-bytes"
+   ],
+   "about": "正規の変換と違う本文を受け取る"
+  },
+  {
+   "name": "cond-1047-sealed",
+   "file": "native/crates/cli/src/commands/review_guard/check.rs",
+   "edits": [
+    {
+     "old": "if !get(saved, \"sealed\")?.truthy() {",
+     "new": "if false && !get(saved, \"sealed\")?.truthy() {"
+    }
+   ],
+   "cases": [
+    "D-not-sealed"
+   ],
+   "about": "seal の前の記録で進む"
+  },
+  {
+   "name": "cond-1305-changed",
+   "file": "native/crates/cli/src/commands/review_guard/attest.rs",
+   "edits": [
+    {
+     "old": "if !check_current(guard, args, &context)? {",
+     "new": "if !check_current(guard, args, &context)? && false {"
+    }
+   ],
+   "cases": [
+    "D-attest-changed"
+   ],
+   "about": "集合が変わっても根拠を作る"
+  },
+  {
+   "name": "cond-1308-fewer",
+   "file": "native/crates/cli/src/commands/review_guard/attest.rs",
+   "edits": [
+    {
+     "old": "if paths.len() != sums.len() {",
+     "new": "if paths.len() < sums.len() {"
+    }
+   ],
+   "cases": [
+    "D-attest-fewer-sha"
+   ],
+   "about": "sha256 の無い返答を捨てて進む"
+  },
+  {
+   "name": "cond-1308-more",
+   "file": "native/crates/cli/src/commands/review_guard/attest.rs",
+   "edits": [
+    {
+     "old": "if paths.len() != sums.len() {",
+     "new": "if paths.len() > sums.len() {"
+    }
+   ],
+   "cases": [
+    "D-attest-more-sha"
+   ],
+   "about": "返答の無い sha256 を捨てて進む"
+  },
+  {
+   "name": "cond-1313-binding",
+   "file": "native/crates/cli/src/commands/review_guard/attest.rs",
+   "edits": [
+    {
+     "old": "if differs(&result, \"review_binding_sha256\", sum_of_set)\n            || ",
+     "new": "let _ = sum_of_set;\n        if "
+    }
+   ],
+   "cases": [
+    "D-reply-binding"
+   ],
+   "about": "ほかの集合への返答を受け取る"
+  },
+  {
+   "name": "cond-1313-verdict",
+   "file": "native/crates/cli/src/commands/review_guard/attest.rs",
+   "edits": [
+    {
+     "old": "            || differs(&result, \"verdict\", &PyValue::from(\"APPROVED\"))\n",
+     "new": ""
+    }
+   ],
+   "cases": [
+    "D-reply-verdict"
+   ],
+   "about": "承認でない返答を受け取る"
+  },
+  {
+   "name": "cond-1313-issues",
+   "file": "native/crates/cli/src/commands/review_guard/attest.rs",
+   "edits": [
+    {
+     "old": "            || (differs(&result, \"issues\", &PyValue::List(Vec::new()))\n                && differs(&result, \"issues\", &PyValue::None))\n",
+     "new": ""
+    }
+   ],
+   "cases": [
+    "D-reply-issues"
+   ],
+   "about": "`issues` の付いた承認を通す"
+  },
+  {
+   "name": "cond-1320-kind",
+   "file": "native/crates/cli/src/commands/review_guard/attest.rs",
+   "edits": [
+    {
+     "old": "if differs(&checks, \"kind\", &PyValue::from(\"direct-checks\"))\n        || differs(",
+     "new": "if differs("
+    }
+   ],
+   "cases": [
+    "D-checks-kind"
+   ],
+   "about": "検査の受領書でないファイルを受け取る"
+  },
+  {
+   "name": "cond-1320-binding",
+   "file": "native/crates/cli/src/commands/review_guard/attest.rs",
+   "edits": [
+    {
+     "old": "        || differs(\n            &checks,\n            \"review_binding_sha256\",\n            get(&context.saved, \"review_binding_sha256\")?,\n        )\n",
+     "new": ""
+    }
+   ],
+   "cases": [
+    "D-checks-binding"
+   ],
+   "about": "ほかの集合の受領書を受け取る"
+  },
+  {
+   "name": "cond-1320-clean",
+   "file": "native/crates/cli/src/commands/review_guard/attest.rs",
+   "edits": [
+    {
+     "old": "        || !matches!(checks.get_str(\"clean_checkout\"), Some(PyValue::Bool(true)))\n",
+     "new": ""
+    }
+   ],
+   "cases": [
+    "D-checks-dirty",
+    "D-checks-dirty-number"
+   ],
+   "about": "作業ツリーで流した受領書を受け取る"
+  },
+  {
+   "name": "cond-1320-empty",
+   "file": "native/crates/cli/src/commands/review_guard/attest.rs",
+   "edits": [
+    {
+     "old": "        || !checks.get_str(\"results\").is_some_and(PyValue::truthy)\n",
+     "new": ""
+    }
+   ],
+   "cases": [
+    "D-checks-empty"
+   ],
+   "about": "検査が 1 件も無い受領書を受け取る"
+  },
+  {
+   "name": "cond-1324-list",
+   "file": "native/crates/cli/src/commands/review_guard/attest.rs",
+   "edits": [
+    {
+     "old": "if !results.is_some_and(|results| results.iter().all(is_result)) {",
+     "new": "if !results.is_none_or(|results| results.iter().all(is_result)) {"
+    }
+   ],
+   "cases": [
+    "D-checks-results-object"
+   ],
+   "about": "配列でない `results` を受け取る"
+  },
+  {
+   "name": "cond-1324-item",
+   "file": "native/crates/cli/src/commands/review_guard/attest.rs",
+   "edits": [
+    {
+     "old": "value.as_dict().is_some_and(|result| {",
+     "new": "value.as_dict().is_none_or(|result| {"
+    }
+   ],
+   "cases": [
+    "D-checks-item-list"
+   ],
+   "about": "辞書でない要素を受け取る"
+  },
+  {
+   "name": "cond-1324-name",
+   "file": "native/crates/cli/src/commands/review_guard/attest.rs",
+   "edits": [
+    {
+     "old": "result.get_str(\"name\").is_some_and(PyValue::is_str)\n            && ",
+     "new": ""
+    }
+   ],
+   "cases": [
+    "D-checks-name"
+   ],
+   "about": "名前が文字列でない検査を受け取る"
+  },
+  {
+   "name": "cond-1324-argv",
+   "file": "native/crates/cli/src/commands/review_guard/attest.rs",
+   "edits": [
+    {
+     "old": "            && matches!(result.get_str(\"argv\"), Some(PyValue::List(_)))\n",
+     "new": ""
+    }
+   ],
+   "cases": [
+    "D-checks-argv"
+   ],
+   "about": "引数が配列でない検査を受け取る"
+  },
+  {
+   "name": "cond-1324-exit",
+   "file": "native/crates/cli/src/commands/review_guard/attest.rs",
+   "edits": [
+    {
+     "old": "(matches!(result.get_str(\"exit_code\"), Some(PyValue::Int(_)))\n                || ",
+     "new": "(result.get_str(\"exit_code\").is_some()\n                || "
+    }
+   ],
+   "cases": [
+    "D-checks-exit-string",
+    "D-checks-exit-null"
+   ],
+   "about": "整数でない終了値を受け取る"
+  },
+  {
+   "name": "named-exit-bool",
+   "file": "native/crates/cli/src/commands/review_guard/attest.rs",
+   "edits": [
+    {
+     "old": "Some(PyValue::Int(_)))\n",
+     "new": "Some(PyValue::Int(_) | PyValue::Bool(_)))\n"
+    }
+   ],
+   "cases": [
+    "D-checks-exit-false",
+    "D-checks-exit-true"
+   ],
+   "about": "受領書の `exit_code` の真偽値を通す"
+  },
+  {
+   "name": "cond-1327-names",
+   "file": "native/crates/cli/src/commands/review_guard/attest.rs",
+   "edits": [
+    {
+     "old": "if names.py_ne(get(saved, \"reviewers\")?) || reviews.is_empty() {",
+     "new": "let _ = names;\n    if reviews.is_empty() {"
+    }
+   ],
+   "cases": [
+    "D-reviewer-other"
+   ],
+   "about": "必要な顔ぶれでない返答で進む"
+  },
+  {
+   "name": "cond-1327-none",
+   "file": "native/crates/cli/src/commands/review_guard/attest.rs",
+   "edits": [
+    {
+     "old": "if names.py_ne(get(saved, \"reviewers\")?) || reviews.is_empty() {",
+     "new": "if names.py_ne(get(saved, \"reviewers\")?) {"
+    }
+   ],
+   "cases": [
+    "D-reviewer-none"
+   ],
+   "about": "返答が 1 つも無くても進む"
+  },
+  {
+   "name": "cond-1329-missing",
+   "file": "native/crates/cli/src/commands/review_guard/attest.rs",
+   "edits": [
+    {
+     "old": "        None => false,\n    };\n    if !passed",
+     "new": "        None => true,\n    };\n    if !passed"
+    }
+   ],
+   "cases": [
+    "D-checks-missing"
+   ],
+   "about": "受領書が無くても承認にする"
+  },
+  {
+   "name": "cond-1329-failed",
+   "file": "native/crates/cli/src/commands/review_guard/attest.rs",
+   "edits": [
+    {
+     "old": ".all(|result| !differs(result, \"exit_code\", &PyValue::from(0))),",
+     "new": ".all(|result| !differs(result, \"exit_code\", &PyValue::from(3))\n                || !differs(result, \"exit_code\", &PyValue::from(0))),"
+    }
+   ],
+   "cases": [
+    "D-checks-failed"
+   ],
+   "about": "失敗した検査で承認にする"
+  },
+  {
+   "name": "cond-1329-timeout",
+   "file": "native/crates/cli/src/commands/review_guard/attest.rs",
+   "edits": [
+    {
+     "old": ".all(|result| !differs(result, \"exit_code\", &PyValue::from(0))),",
+     "new": ".all(|result| !differs(result, \"error\", &PyValue::from(\"timeout\"))\n                || !differs(result, \"exit_code\", &PyValue::from(0))),"
+    }
+   ],
+   "cases": [
+    "D-checks-timeout"
+   ],
+   "about": "時間切れの検査で承認にする"
+  },
+  {
+   "name": "cond-1332-reply",
+   "file": "native/crates/cli/src/commands/review_guard/attest.rs",
+   "edits": [
+    {
+     "old": "} else if !reviews.is_empty()\n        || !is_hold_reason(&reason)",
+     "new": "} else if !is_hold_reason(&reason)"
+    }
+   ],
+   "cases": [
+    "D-hold-with-reply"
+   ],
+   "about": "承認の返答を付けた保留を通す"
+  },
+  {
+   "name": "cond-1332-no-reason",
+   "file": "native/crates/cli/src/commands/review_guard/attest.rs",
+   "edits": [
+    {
+     "old": "|| !is_hold_reason(&reason)",
+     "new": "|| (reason.truthy() && !is_hold_reason(&reason))"
+    }
+   ],
+   "cases": [
+    "D-hold-no-reason"
+   ],
+   "about": "理由の無い保留を通す"
+  },
+  {
+   "name": "cond-1332-reason",
+   "file": "native/crates/cli/src/commands/review_guard/attest.rs",
+   "edits": [
+    {
+     "old": "|| !is_hold_reason(&reason)",
+     "new": "|| !reason.truthy()"
+    }
+   ],
+   "cases": [
+    "D-hold-reason-letter",
+    "D-hold-reason-no-number",
+    "D-hold-reason-no-text",
+    "D-hold-reason-separator",
+    "D-hold-reason-newline",
+    "D-hold-reason-last-newline",
+    "D-hold-reason-wide-digit"
+   ],
+   "about": "番号で始まらない理由を通す"
+  },
+  {
+   "name": "cond-1332-no-next",
+   "file": "native/crates/cli/src/commands/review_guard/attest.rs",
+   "edits": [
+    {
+     "old": "        || !next.truthy()\n        || !as_text(&next).is_some_and(is_one_line)\n",
+     "new": "        || (next.truthy() && !as_text(&next).is_some_and(is_one_line))\n"
+    }
+   ],
+   "cases": [
+    "D-hold-no-next"
+   ],
+   "about": "次の操作の無い保留を通す"
+  },
+  {
+   "name": "cond-1332-next-line",
+   "file": "native/crates/cli/src/commands/review_guard/attest.rs",
+   "edits": [
+    {
+     "old": "        || !as_text(&next).is_some_and(is_one_line)\n",
+     "new": ""
+    }
+   ],
+   "cases": [
+    "D-hold-next-newline",
+    "D-hold-next-return"
+   ],
+   "about": "次の操作の改行を通す"
+  },
+  {
+   "name": "cond-1345-changed",
+   "file": "native/crates/cli/src/commands/review_guard/finalize.rs",
+   "edits": [
+    {
+     "old": "if !check_current(guard, args, &context)? {",
+     "new": "if !check_current(guard, args, &context)? && false {"
+    }
+   ],
+   "cases": [
+    "D-finalize-changed"
+   ],
+   "about": "集合が変わっても最終の本文を作る"
+  },
+  {
+   "name": "cond-1359-changed",
+   "file": "native/crates/cli/src/commands/review_guard/evidence.rs",
+   "edits": [
+    {
+     "old": "if !check_current(guard, args, &context)? {",
+     "new": "if !check_current(guard, args, &context)? && false {"
+    }
+   ],
+   "cases": [
+    "D-pr-changed"
+   ],
+   "about": "集合が変わっても PR の根拠を出す"
+  },
+  {
+   "name": "cond-1361-mode",
+   "file": "native/crates/cli/src/commands/review_guard/evidence.rs",
+   "edits": [
+    {
+     "old": "if !is(&args.value(\"mode\"), \"commit\") {",
+     "new": "if false && !is(&args.value(\"mode\"), \"commit\") {"
+    }
+   ],
+   "cases": [
+    "D-pr-other-mode"
+   ],
+   "about": "commit の前の照合で PR の根拠を出す"
+  },
+  {
+   "name": "secret-932-evidence",
+   "file": "native/crates/cli/src/commands/review_guard/evidence.rs",
+   "edits": [
+    {
+     "old": "        public_path(guard, &context.root, path, &context.patterns[1..], label)?;\n",
+     "new": ""
+    }
+   ],
+   "cases": [
+    "D-path-evidence-inside",
+    "D-path-evidence-outside"
+   ],
+   "about": "機密のパスの根拠を読む"
+  },
+  {
+   "name": "secret-992-expected",
+   "file": "native/crates/cli/src/commands/review_guard/check.rs",
+   "edits": [
+    {
+     "old": "    public_path(guard, &context.root, &path, &context.patterns[1..], label)?;\n",
+     "new": ""
+    }
+   ],
+   "cases": [
+    "D-path-expected-inside",
+    "D-path-expected-outside"
+   ],
+   "about": "機密のパスの期待の本文を読む"
+  },
+  {
+   "name": "secret-1310-reply",
+   "file": "native/crates/cli/src/commands/review_guard/attest.rs",
+   "edits": [
+    {
+     "old": "        public_path(guard, &context.root, &path, &context.patterns[1..], label)?;\n        let result",
+     "new": "        let result"
+    }
+   ],
+   "cases": [
+    "D-path-reply-inside",
+    "D-path-reply-outside"
+   ],
+   "about": "機密のパスの返答を読む"
+  },
+  {
+   "name": "secret-1317-checks",
+   "file": "native/crates/cli/src/commands/review_guard/attest.rs",
+   "edits": [
+    {
+     "old": "    public_path(guard, &context.root, &path, &context.patterns[1..], label)?;\n    let expected",
+     "new": "    let expected"
+    }
+   ],
+   "cases": [
+    "D-path-checks-inside",
+    "D-path-checks-outside"
+   ],
+   "about": "機密のパスの受領書を読む"
+  },
+  {
+   "name": "miss-1004-path",
+   "file": "native/crates/cli/src/commands/review_guard/check.rs",
+   "edits": [
+    {
+     "old": "if get(actual, \"task_path\")?.py_ne(&new) || get(actual, \"task_sha256\")?.py_ne(&sum) {",
+     "new": "if get(actual, \"task_sha256\")?.py_ne(&sum) {"
+    }
+   ],
+   "cases": [
+    "E-moved-external-other-name"
+   ],
+   "about": "遷移の後の名前の違いを見逃す"
+  },
+  {
+   "name": "miss-1004-sha",
+   "file": "native/crates/cli/src/commands/review_guard/check.rs",
+   "edits": [
+    {
+     "old": "if get(actual, \"task_path\")?.py_ne(&new) || get(actual, \"task_sha256\")?.py_ne(&sum) {",
+     "new": "if get(actual, \"task_path\")?.py_ne(&new) {"
+    }
+   ],
+   "cases": [
+    "E-moved-external-original"
+   ],
+   "about": "遷移の後の本文の違いを見逃す"
+  },
+  {
+   "name": "miss-1010-new",
+   "file": "native/crates/cli/src/commands/review_guard/check.rs",
+   "edits": [
+    {
+     "old": "    let (Some(replacement), Some(original)) = (replacement, original) else {",
+     "new": "    if replacement.is_none() && original.is_some() {\n        return Ok(Some((now, before)));\n    }\n    let (Some(replacement), Some(original)) = (replacement, original) else {"
+    }
+   ],
+   "cases": [
+    "E-moved-new-unlisted"
+   ],
+   "about": "新しい名前が一覧に無くても進む"
+  },
+  {
+   "name": "miss-1010-old",
+   "file": "native/crates/cli/src/commands/review_guard/check.rs",
+   "edits": [
+    {
+     "old": "    let (Some(replacement), Some(original)) = (replacement, original) else {",
+     "new": "    if replacement.is_some() && original.is_none() {\n        return Ok(Some((now, before)));\n    }\n    let (Some(replacement), Some(original)) = (replacement, original) else {"
+    }
+   ],
+   "cases": [
+    "E-moved-old-unlisted"
+   ],
+   "about": "元の名前が記録に無くても進む"
+  },
+  {
+   "name": "miss-1010-remains",
+   "file": "native/crates/cli/src/commands/review_guard/check.rs",
+   "edits": [
+    {
+     "old": "if in_set(&now, old)? || in_set(&before, new)? {",
+     "new": "if in_set(&before, new)? {"
+    }
+   ],
+   "cases": [
+    "E-moved-old-remains-only"
+   ],
+   "about": "元の名前の本文が残っていても進む"
+  },
+  {
+   "name": "miss-1010-taken",
+   "file": "native/crates/cli/src/commands/review_guard/check.rs",
+   "edits": [
+    {
+     "old": "if in_set(&now, old)? || in_set(&before, new)? {",
+     "new": "if in_set(&now, old)? {"
+    }
+   ],
+   "cases": [
+    "E-moved-name-taken-only"
+   ],
+   "about": "新しい名前の先客を上書きしても進む"
+  },
+  {
+   "name": "miss-1012-kind",
+   "file": "native/crates/cli/src/commands/review_guard/check.rs",
+   "edits": [
+    {
+     "old": "if !is(item(&replacement, \"kind\")?, \"file\")\n        || ",
+     "new": "if "
+    }
+   ],
+   "cases": [
+    "E-moved-link-while-walking"
+   ],
+   "about": "リンクに替わっても、その場で止めない"
+  },
+  {
+   "name": "miss-1012-sha",
+   "file": "native/crates/cli/src/commands/review_guard/check.rs",
+   "edits": [
+    {
+     "old": "        || item(&replacement, \"sha256\")?.py_ne(sum)\n",
+     "new": ""
+    }
+   ],
+   "cases": [
+    "E-moved-content-while-listing"
+   ],
+   "about": "一覧の中身の違いを見逃す"
+  },
+  {
+   "name": "named-task-mode",
+   "file": "native/crates/cli/src/commands/review_guard/check.rs",
+   "edits": [
+    {
+     "old": "\n        || item(&replacement, \"mode\")?.py_ne(item(&original, \"mode\")?)",
+     "new": ""
+    }
+   ],
+   "cases": [
+    "E-moved-chmod-only",
+    "E-moved-stage-chmod",
+    "E-moved-commit-chmod"
+   ],
+   "about": "本文の権限を見ない"
+  },
+  {
+   "name": "miss-1023-set",
+   "file": "native/crates/cli/src/commands/review_guard/check.rs",
+   "edits": [
+    {
+     "old": "    Ok(PyValue::Dict(a).py_eq(&PyValue::Dict(b))\n        && get(actual, \"review_inputs\")?.py_eq(get(saved, \"review_inputs\")?))",
+     "new": "    let _ = (a, b);\n    Ok(get(actual, \"review_inputs\")?.py_eq(get(saved, \"review_inputs\")?))"
+    }
+   ],
+   "cases": [
+    "E-stage-worktree-content",
+    "E-commit-worktree-content",
+    "E-stage-index-secret-replace"
+   ],
+   "about": "ステージの後の作業ツリーの変化を見逃す"
+  },
+  {
+   "name": "miss-1023-inputs",
+   "file": "native/crates/cli/src/commands/review_guard/check.rs",
+   "edits": [
+    {
+     "old": "    Ok(PyValue::Dict(a).py_eq(&PyValue::Dict(b))\n        && get(actual, \"review_inputs\")?.py_eq(get(saved, \"review_inputs\")?))",
+     "new": "    let _ = (actual, saved);\n    Ok(PyValue::Dict(a).py_eq(&PyValue::Dict(b)))"
+    }
+   ],
+   "cases": [
+    "E-stage-review-input",
+    "E-commit-review-input"
+   ],
+   "about": "ステージの後のレビュー入力の変化を見逃す"
+  },
+  {
+   "name": "miss-1030-secret",
+   "file": "native/crates/cli/src/commands/review_guard/check.rs",
+   "edits": [
+    {
+     "old": "if index.py_ne(&guarded(get(saved, \"excluded_head_tree\")?)?) {",
+     "new": "if false && index.py_ne(&guarded(get(saved, \"excluded_head_tree\")?)?) {"
+    }
+   ],
+   "cases": [
+    "E-stage-secret-add-before-start",
+    "E-stage-secret-add-between-start",
+    "E-stage-secret-replace-before-start",
+    "E-stage-secret-replace-between-start",
+    "E-stage-secret-remove-before-start",
+    "E-stage-secret-remove-between-start"
+   ],
+   "about": "前からステージしてあった機密のパスを見逃す"
+  },
+  {
+   "name": "miss-1034-index",
+   "file": "native/crates/cli/src/commands/review_guard/check.rs",
+   "edits": [
+    {
+     "old": "if PyValue::Dict(entries).py_ne(&PyValue::Dict(wanted.clone())) {",
+     "new": "if false && PyValue::Dict(entries).py_ne(&PyValue::Dict(wanted.clone())) {"
+    }
+   ],
+   "cases": [
+    "E-stage-index-extra",
+    "E-stage-index-partial-new",
+    "E-stage-index-content",
+    "E-stage-index-mode",
+    "E-stage-index-one-stage"
+   ],
+   "about": "レビューしていない index を見逃す"
+  },
+  {
+   "name": "miss-1036-head",
+   "file": "native/crates/cli/src/commands/review_guard/check.rs",
+   "edits": [
+    {
+     "old": "get(actual, \"head\")?.py_eq(get(saved, \"head\")?)\n            && get(actual, \"head_tree\")?.py_eq(get(saved, \"head_tree\")?)",
+     "new": "get(actual, \"head_tree\")?.py_eq(get(saved, \"head_tree\")?)"
+    }
+   ],
+   "cases": [
+    "E-stage-head-same-tree"
+   ],
+   "about": "ステージの後の HEAD の移動を見逃す"
+  },
+  {
+   "name": "miss-1036-tree",
+   "file": "native/crates/cli/src/commands/review_guard/check.rs",
+   "edits": [
+    {
+     "old": "get(actual, \"head\")?.py_eq(get(saved, \"head\")?)\n            && get(actual, \"head_tree\")?.py_eq(get(saved, \"head_tree\")?)",
+     "new": "get(actual, \"head\")?.py_eq(get(saved, \"head\")?)"
+    }
+   ],
+   "cases": [
+    "E-stage-head-moves-between"
+   ],
+   "about": "ステージの後の HEAD の tree の違いを見逃す"
+  },
+  {
+   "name": "miss-1039-tree",
+   "file": "native/crates/cli/src/commands/review_guard/check.rs",
+   "edits": [
+    {
+     "old": "if PyValue::Dict(tree).py_ne(&PyValue::Dict(wanted_tree)) {",
+     "new": "if false && PyValue::Dict(tree).py_ne(&PyValue::Dict(wanted_tree)) {"
+    }
+   ],
+   "cases": [
+    "E-commit-tree-partial",
+    "E-commit-tree-extra",
+    "E-commit-tree-mode",
+    "E-commit-tree-content"
+   ],
+   "about": "候補と違う commit の tree を見逃す"
+  },
+  {
+   "name": "miss-1042-head",
+   "file": "native/crates/cli/src/commands/review_guard/check.rs",
+   "edits": [
+    {
+     "old": "let parents = split_whitespace(&shown).into_iter().map(text).collect();",
+     "new": "let parents: Vec<PyValue> = split_whitespace(&shown).into_iter().map(text).collect();"
+    },
+    {
+     "old": "Ok(PyValue::List(parents).py_eq(&PyValue::List(expected)))",
+     "new": "Ok(PyValue::List(parents[1..].to_vec()).py_eq(&PyValue::List(expected[1..].to_vec())))"
+    }
+   ],
+   "cases": [
+    "E-commit-head-moves-between"
+   ],
+   "about": "比べた後の HEAD の移動を見逃す"
+  },
+  {
+   "name": "miss-1042-parent",
+   "file": "native/crates/cli/src/commands/review_guard/check.rs",
+   "edits": [
+    {
+     "old": "let parents = split_whitespace(&shown).into_iter().map(text).collect();",
+     "new": "let parents: Vec<PyValue> = split_whitespace(&shown).into_iter().map(text).collect();"
+    },
+    {
+     "old": "Ok(PyValue::List(parents).py_eq(&PyValue::List(expected)))",
+     "new": "Ok(parents.len() == expected.len() && parents[0].py_eq(&expected[0]))"
+    }
+   ],
+   "cases": [
+    "E-commit-extra-commit",
+    "E-commit-other-parent"
+   ],
+   "about": "途中の commit と違う親を見逃す"
+  },
+  {
+   "name": "named-first-parent",
+   "file": "native/crates/cli/src/commands/review_guard/check.rs",
+   "edits": [
+    {
+     "old": "let parents = split_whitespace(&shown).into_iter().map(text).collect();",
+     "new": "let parents = split_whitespace(&shown).into_iter().map(text).take(2).collect();"
+    }
+   ],
+   "cases": [
+    "E-commit-two-parents"
+   ],
+   "about": "commit の親を 1 つ目だけ見る"
+  },
+  {
+   "name": "miss-1042-no-parent",
+   "file": "native/crates/cli/src/commands/review_guard/check.rs",
+   "edits": [
+    {
+     "old": "let parents = split_whitespace(&shown).into_iter().map(text).collect();",
+     "new": "let parents: Vec<PyValue> = split_whitespace(&shown).into_iter().map(text).collect();"
+    },
+    {
+     "old": "Ok(PyValue::List(parents).py_eq(&PyValue::List(expected)))",
+     "new": "Ok(parents.len() == 1 || PyValue::List(parents).py_eq(&PyValue::List(expected)))"
+    }
+   ],
+   "cases": [
+    "E-commit-no-parent"
+   ],
+   "about": "親の無い commit を通す"
+  },
+  {
+   "name": "named-evidence-reuse",
+   "file": "native/crates/cli/src/commands/review_guard/evidence.rs",
+   "edits": [
+    {
+     "old": "let result = load_json(guard, &absolute(path)?, &expected, label)?;",
+     "new": "thread_local!(static KEPT: std::cell::RefCell<Option<PyDict>> = const { std::cell::RefCell::new(None) });\n        let result = match KEPT.with_borrow(Clone::clone) {\n            Some(kept) => kept,\n            None => load_json(guard, &absolute(path)?, &expected, label)?,\n        };\n        KEPT.set(Some(result.clone()));"
+    }
+   ],
+   "cases": [
+    "E-between-evidence-verify",
+    "E-between-evidence-finalize-after-compare",
+    "E-between-evidence-pr",
+    "E-between-evidence-pr-moved"
+   ],
+   "about": "1 回目に読んだ根拠を使い回す"
+  },
+  {
+   "name": "named-stage-without-evidence",
+   "file": "native/crates/cli/src/commands/review_guard/check.rs",
+   "edits": [
+    {
+     "old": "if !is(&mode, \"pre-stage\") {\n        evidence(guard, args, context)?;",
+     "new": "if is(&mode, \"commit\") {\n        evidence(guard, args, context)?;"
+    }
+   ],
+   "cases": [
+    "D-evidence-missing",
+    "D-evidence-empty"
+   ],
+   "about": "`stage` で根拠を読まない"
+  },
+  {
+   "name": "named-commit-without-evidence",
+   "file": "native/crates/cli/src/commands/review_guard/check.rs",
+   "edits": [
+    {
+     "old": "if !is(&mode, \"pre-stage\") {\n        evidence(guard, args, context)?;",
+     "new": "if is(&mode, \"stage\") {\n        evidence(guard, args, context)?;"
+    }
+   ],
+   "cases": [
+    "D-evidence-missing-commit"
+   ],
+   "about": "`commit` で根拠を読まない"
+  },
+  {
+   "name": "named-broken-zone",
+   "file": "native/crates/cli/src/commands/review_guard/mod.rs",
+   "edits": [
+    {
+     "old": "import_time(&time_env(guard), now())?;",
+     "new": "let _ = import_time(&time_env(guard), now());"
+    }
+   ],
+   "cases": [
+    "I-broken-zone-far-start",
+    "I-broken-zone-far-take",
+    "I-broken-zone-far-seal",
+    "I-broken-zone-far-verify",
+    "I-broken-zone-far-attest",
+    "I-broken-zone-far-finalize",
+    "I-broken-zone-far-pr-evidence",
+    "I-broken-zone-far-run-checks",
+    "I-broken-zone-not-utf8-start",
+    "I-broken-zone-not-utf8-take",
+    "I-broken-zone-not-utf8-seal",
+    "I-broken-zone-not-utf8-verify",
+    "I-broken-zone-not-utf8-attest",
+    "I-broken-zone-not-utf8-finalize",
+    "I-broken-zone-not-utf8-pr-evidence",
+    "I-broken-zone-not-utf8-run-checks"
+   ],
+   "about": "壊れた時刻帯で進む"
+  },
+  {
+   "name": "form-reason-letter",
+   "file": "native/crates/cli/src/commands/review_guard/attest.rs",
+   "edits": [
+    {
+     "old": "one_of(first, \"SDUG\")\n        && ",
+     "new": ""
+    }
+   ],
+   "cases": [
+    "D-hold-reason-letter"
+   ],
+   "about": "決まった文字で始まらない理由を通す"
+  },
+  {
+   "name": "form-reason-digits",
+   "file": "native/crates/cli/src/commands/review_guard/attest.rs",
+   "edits": [
+    {
+     "old": "        && digits > 0\n",
+     "new": ""
+    }
+   ],
+   "cases": [
+    "D-hold-reason-no-number"
+   ],
+   "about": "番号の無い理由を通す"
+  },
+  {
+   "name": "form-reason-empty",
+   "file": "native/crates/cli/src/commands/review_guard/attest.rs",
+   "edits": [
+    {
+     "old": "one_of(mark, \" :\") && !tail.is_empty() && is_one_line(tail)",
+     "new": "one_of(mark, \" :\") && is_one_line(tail)"
+    }
+   ],
+   "cases": [
+    "D-hold-reason-no-text"
+   ],
+   "about": "中身の無い理由を通す"
+  },
+  {
+   "name": "form-reason-mark",
+   "file": "native/crates/cli/src/commands/review_guard/attest.rs",
+   "edits": [
+    {
+     "old": "one_of(mark, \" :\") && !tail.is_empty() && is_one_line(tail)",
+     "new": "{\n            let _ = mark;\n            !tail.is_empty() && is_one_line(tail)\n        }"
+    }
+   ],
+   "cases": [
+    "D-hold-reason-separator"
+   ],
+   "about": "区切りの違う理由を通す"
+  },
+  {
+   "name": "form-reason-line",
+   "file": "native/crates/cli/src/commands/review_guard/attest.rs",
+   "edits": [
+    {
+     "old": "one_of(mark, \" :\") && !tail.is_empty() && is_one_line(tail)",
+     "new": "one_of(mark, \" :\") && !tail.is_empty()"
+    }
+   ],
+   "cases": [
+    "D-hold-reason-newline",
+    "D-hold-reason-last-newline"
+   ],
+   "about": "改行のある理由を通す"
+  },
+  {
+   "name": "form-secret-oid",
+   "file": "native/crates/cli/src/commands/review_guard/check.rs",
+   "edits": [
+    {
+     "old": "let kept = [item(&entry, \"mode\")?, item(&entry, \"_guard_oid\")?];",
+     "new": "let kept = [item(&entry, \"mode\")?];"
+    }
+   ],
+   "cases": [
+    "E-stage-secret-replace-before-start",
+    "E-stage-secret-replace-between-start"
+   ],
+   "about": "機密のパスの中身の差し替えを見逃す"
+  },
+  {
+   "name": "form-line-ends",
+   "file": "native/crates/cli/src/commands/review_guard/finalize.rs",
+   "edits": [
+    {
+     "old": "LF | 0x0b | 0x0c | CR | 0x1c | 0x1d | 0x1e | 0x85 | 0x2028 | 0x2029",
+     "new": "LF | CR"
+    }
+   ],
+   "cases": [
+    "F-text-split-vt",
+    "F-text-split-ff",
+    "F-text-split-fs",
+    "F-text-split-gs",
+    "F-text-split-rs",
+    "F-text-split-nel",
+    "F-text-split-ls",
+    "F-text-split-ps"
+   ],
+   "about": "改行だけで行を分ける"
+  },
+  {
+   "name": "form-fence",
+   "file": "native/crates/cli/src/commands/review_guard/finalize.rs",
+   "edits": [
+    {
+     "old": "if let Some(open) = fence {\n            if closes(bare, open) {",
+     "new": "if let Some(open) = fence {\n            if fence_start(bare).is_some() || closes(bare, open) {"
+    }
+   ],
+   "cases": [
+    "F-text-tilde-fence",
+    "F-text-heading-in-long-fence"
+   ],
+   "about": "短い囲みの記号で囲みを閉じる"
+  },
+  {
+   "name": "form-today-utc",
+   "file": "native/crates/cli/src/commands/review_guard/attest.rs",
+   "edits": [
+    {
+     "old": "probe_date(env, now, now)?",
+     "new": "{\n        let _ = env;\n        let days = now.div_euclid(86_400) + 719_468;\n        let era = days.div_euclid(146_097);\n        let doe = days.rem_euclid(146_097);\n        let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;\n        let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);\n        let mp = (5 * doy + 2) / 153;\n        let month = if mp < 10 { mp + 3 } else { mp - 9 };\n        let year = yoe + era * 400 + i64::from(month <= 2);\n        lit(&format!(\"{year:04}-{month:02}-{:02}T\", doy - (153 * mp + 2) / 5 + 1))\n    }"
+    }
+   ],
+   "cases": [
+    "I-date-zones"
+   ],
+   "about": "時差を見ずに日付を書く"
+  },
+  {
+   "name": "depth-one-more",
+   "file": "native/crates/cli/src/commands/review_guard/store.rs",
+   "edits": [
+    {
+     "old": "if parent + calls > RECURSION_LIMIT {",
+     "new": "if parent + calls > RECURSION_LIMIT + 1 {"
+    }
+   ],
+   "cases": [
+    "F-depth-list-number-over",
+    "F-depth-object-number-over",
+    "F-depth-pair-number-over",
+    "F-depth-list-float-over"
+   ],
+   "about": "入れ子の深さの境目を 1 段ゆるめる"
+  },
+  {
+   "name": "depth-one-less",
+   "file": "native/crates/cli/src/commands/review_guard/store.rs",
+   "edits": [
+    {
+     "old": "if parent + calls > RECURSION_LIMIT {",
+     "new": "if parent + calls > RECURSION_LIMIT - 1 {"
+    }
+   ],
+   "cases": [
+    "F-depth-list-number-last",
+    "F-depth-object-number-last",
+    "F-depth-pair-number-last",
+    "F-depth-list-float-last",
+    "F-depth-seal-list-pair-last"
+   ],
+   "about": "入れ子の深さの境目を 1 段厳しくする"
+  }
+ ]
+}

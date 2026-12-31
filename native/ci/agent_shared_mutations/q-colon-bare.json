@@ -1,0 +1,19 @@
+{
+ "name": "q-colon-bare",
+ "function": "quotef",
+ "covers": [],
+ "about": "`:` を含む名前を引用しない",
+ "file": "native/crates/cli/src/commands/implement_agent/quoting.rs",
+ "old": "b\" !\\\"$&()*:;<=>[^`|?\\\\'\"",
+ "new": "b\" !\\\"$&()*;<=>[^`|?\\\\'\"",
+ "implement": {
+  "set": "run",
+  "group": "走行中の差し替え",
+  "case": "コロン"
+ },
+ "review": {
+  "set": "run",
+  "group": "起動",
+  "case": "コロン"
+ }
+}

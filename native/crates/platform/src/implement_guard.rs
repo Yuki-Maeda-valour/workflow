@@ -47,6 +47,7 @@ impl Disposition {
 pub const SIGHUP: i32 = libc::SIGHUP;
 pub const SIGINT: i32 = libc::SIGINT;
 pub const SIGTERM: i32 = libc::SIGTERM;
+pub const SIGKILL: i32 = libc::SIGKILL;
 pub const SIGPIPE: i32 = libc::SIGPIPE;
 pub const SIGXFSZ: i32 = libc::SIGXFSZ;
 pub const SIGCHLD: i32 = libc::SIGCHLD;
@@ -119,7 +120,19 @@ pub extern "C" fn remember_startup_state() {
     }
 }
 
-/// 記録した `SIGPIPE` の扱い。記録が無ければ `None`(製品の実行ファイルなど)。
+/// 製品の入口が `main` の前に控えた扱いを受け取る(D3)。製品は `implement-guard` の処理の最初に 1 回だけ呼ぶ。
+/// 控えが無ければ(`None`)何も変えない。起動の直後の扱いは既定か無視だけなので、それ以外は既定とする。
+pub fn adopt_inherited_pipe(value: Option<crate::environment_guard::Disposition>) {
+    use crate::environment_guard::Disposition as Recorded;
+    let raw = match value {
+        None => return,
+        Some(Recorded::Ignore) => libc::SIG_IGN,
+        Some(Recorded::Default | Recorded::Handler) => libc::SIG_DFL,
+    };
+    INHERITED_PIPE.store(raw, Ordering::SeqCst);
+}
+
+/// 記録した `SIGPIPE` の扱い。記録が無ければ `None`。
 pub fn inherited_pipe() -> Option<Disposition> {
     match INHERITED_PIPE.load(Ordering::SeqCst) {
         NOT_RECORDED => None,
@@ -1548,9 +1561,14 @@ impl FifoReader {
     }
 }
 
+/// `select` で扱える番号か(0 以上 `FD_SETSIZE` 未満)。
+pub(crate) fn selectable(fd: RawFd) -> bool {
+    usize::try_from(fd).is_ok_and(|fd| fd < libc::FD_SETSIZE)
+}
+
 /// 読めるか終わるまで `select` で待つ(期限なし。`EINTR` はそのまま返す)。
-fn wait_readable(fd: RawFd) -> io::Result<()> {
-    if fd < 0 || fd as usize >= libc::FD_SETSIZE {
+pub(crate) fn wait_readable(fd: RawFd) -> io::Result<()> {
+    if !selectable(fd) {
         return Err(io::Error::from_raw_os_error(libc::EBADF));
     }
     // SAFETY: fd_set を 0 で埋めて初期化し、範囲を確かめた fd だけを入れる。期限には NULL を渡す。

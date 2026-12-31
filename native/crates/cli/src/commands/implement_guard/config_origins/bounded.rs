@@ -12,7 +12,6 @@
 //!   ように `read` の中で待つと、macOS では書き手が閉じたことを受け取れずに止まることがある(#589)。
 //! - `$out` と `-over` はディスクに書く。通常の経路では書き手へ信号を送らない。
 use super::super::git::{Form, Launch, Out};
-use super::super::paths;
 use super::super::shell::Flow;
 use super::super::sites;
 use super::super::take::{GIT_PRE, Take, argv, fault};
@@ -242,6 +241,7 @@ impl Take<'_> {
         // EXIT の罠が .work ごと消す(旧版と同じ)。
         let done = self.launch(&launch, "bounded-writer")?;
         let writer = done.pid;
+        self.shell.writer = writer;
         if let Some(pid) = writer {
             self.set("writer", pid.to_string());
         }
@@ -276,6 +276,8 @@ impl Take<'_> {
                     self.shell.checkpoint()?;
                     if super::super::git::wait_builtin(self.shell, pid).is_none() {
                         self.shell.checkpoint()?;
+                    } else {
+                        self.shell.writer = None;
                     }
                 }
                 self.parent_fork(sites::BOUNDED_OPEN.line);
@@ -341,9 +343,17 @@ impl Take<'_> {
         // exec 6<&-
         os::close_raw(6);
         self.shell.checkpoint()?;
+        // 検査の差し込み点(git を待つ直前)。
+        self.shell.point("fail:bounded-wait");
         let writer_rc = match writer {
             Some(pid) => match super::super::git::wait_builtin(self.shell, pid) {
-                Some(code) => code,
+                Some((code, killed)) => {
+                    self.shell.writer = None;
+                    if let (Mode::Effective, Some(killed)) = (mode, killed) {
+                        self.shell.job_notice(sites::NOTICE_EFFECTIVE, killed);
+                    }
+                    code
+                }
                 None => {
                     // 組み込みの wait の間に罠の信号: すぐ罠を動かす。
                     self.shell.checkpoint()?;
@@ -358,7 +368,7 @@ impl Take<'_> {
             rc = writer_rc;
             self.set("rc", rc.to_string());
         }
-        if rc == 0 && paths::size_of(&probe).is_ok_and(|s| s > 0) {
+        if rc == 0 && self.has_bytes(&probe) {
             rc = 125;
             self.set("rc", "125");
         }
@@ -522,12 +532,18 @@ impl Take<'_> {
 
     /// 予算の大域の変数を子の環境の値に写す。
     pub fn sync_budget(&mut self) {
-        let budget = self.config.budget.clone();
-        self.set_num("CONFIG_READ_BYTES", budget.read_bytes);
-        if let Some(sat) = budget.sat {
+        let budget = &mut self.config.budget;
+        let (sat, cost) = (budget.sat.take(), budget.generated_cost.take());
+        let read = std::mem::take(&mut budget.read_set).then_some(budget.read_bytes);
+        if let Some(read) = read {
+            self.set_num("CONFIG_READ_BYTES", read);
+        }
+        if let Some(sat) = sat {
+            self.vars.touch(&["a", "b", "cap"]);
             self.set_num("SAT", sat);
         }
-        if let Some(cost) = budget.generated_cost {
+        if let Some(cost) = cost {
+            self.vars.touch(&["g", "d", "n", "total"]);
             self.set_num("GENERATED_COST", cost);
         }
     }

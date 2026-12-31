@@ -1,0 +1,19 @@
+{
+ "name": "r-cut-40",
+ "function": "quote_cmd",
+ "covers": [],
+ "about": "表示用のコマンドの語を 40 バイトで切る",
+ "file": "native/crates/cli/src/commands/implement_agent/common_record.rs",
+ "old": "line.get(..60)",
+ "new": "line.get(..40)",
+ "implement": {
+  "set": "run",
+  "group": "プローブ",
+  "case": "--modelあり"
+ },
+ "review": {
+  "set": "args",
+  "group": "語の引用",
+  "case": "60バイトの境目"
+ }
+}

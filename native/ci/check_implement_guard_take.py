@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""S3I-B専用比較。旧版 implement-guard.sh(sha256 b958cc12…)の take を変えず、同じ配置・同じ argv・同じ環境で、
+"""S3I-B専用比較。旧版 implement-guard.sh(sha256 42f34a93…)の take を変えず、同じ配置・同じ argv・同じ環境で、
 検査専用入口 implement_guard_contract の take と比べる。
 
 - 起動は S3I-A の比較器の launch(C の起動器。環境は並びのまま渡す)。git と cp は観測器
@@ -22,6 +22,7 @@ import itertools
 import json
 import os
 from pathlib import Path
+import platform
 import re
 import shutil
 import signal
@@ -44,15 +45,16 @@ PENDING = SCRIPTS / 'pending-implementation.py'
 DIAG_GIT = SCRIPTS / 'diagnostic-git.py'
 FIXTURES = HERE / 'implement_guard_take_fixtures'
 sys.path.insert(0, str(ROOT / 'scripts'))
+import support_git  # noqa: E402  準備の git の手入れを止める指定(#600)
 import support_proc  # noqa: E402  共通の補助(止め方・生死の確かめ。#532 と同じ名前と形)
-OLD_SHA256 = 'b958cc12b60c26364d3eff11d9f31a98b532363d9556221f7e58b8d2a50a6981'
+OLD_SHA256 = '42f34a93deebac59b6a6d36fb7a88b5ee408cc24fbf101da93acdd65dcaebf1a'
 HELPER_SHA256 = '0f33bf55b247ec289acb935db0c24061617deebd6b6e6dc70c52738bfdf97a90'
-SELFTEST_SHA256 = '146862a956b7ef2d4648cc854e08747b521467d51e45cd7151b0019a2112bdef'
+SELFTEST_SHA256 = '448626d288e5faf2e3dbd58557c4f573bedb128a33740dd3091edce9f63ea735'
 SYSTEM = 'linux' if sys.platform.startswith('linux') else 'darwin' if sys.platform == 'darwin' else 'other'
 LINUX = SYSTEM == 'linux'
 FIXTURE = None
 BASH = None
-BOUNDARY = 99
+RETIRED_CODE = 99       # 消した境界の印の終了値(S3I-C2 #579)。どの読み手でも不合格
 
 
 def load(path, name):
@@ -65,6 +67,8 @@ def load(path, name):
 
 A = load(HERE / 'check_implement_guard.py', 'check_implement_guard_s3ia')
 OBS = load(HERE / 'implement_guard_take_observer.py', 'implement_guard_take_observer')
+UNWRITABLE = load(HERE / 'implement_guard_unwritable.py', 'implement_guard_unwritable')
+MIDWAY = load(HERE / 'implement_guard_midway.py', 'implement_guard_midway')
 hang_report = load(HERE / 'hang_report.py', 'hang_report')
 
 
@@ -96,7 +100,7 @@ def git(cwd, *args, env=None, check=True):
     full.pop('GIT_DIR', None)
     if env:
         full.update(env)
-    done = subprocess.run(['git', *args], cwd=cwd, capture_output=True, env=full)
+    done = subprocess.run(['git', *support_git.QUIET, *args], cwd=cwd, capture_output=True, env=full)
     if check and done.returncode:
         raise AssertionError(f'配置の git {args} が失敗した: {done.stderr.decode(errors="replace")}')
     return done.stdout
@@ -454,7 +458,8 @@ def state_of(result):
     return ''
 
 
-def record_tree(state, xattr):
+def record_tree(state, xattr, unreadable=None):
+    """記録の中の全部の物。unreadable を渡すと、読めないファイルの中身をその値にする(渡さなければ失敗)。"""
     if not state or not os.path.isdir(state):
         return {}
     out = {}
@@ -468,7 +473,12 @@ def record_tree(state, xattr):
             if stat.S_ISLNK(info.st_mode):
                 data = os.readlink(full)
             elif stat.S_ISREG(info.st_mode):
-                data = Path(os.fsdecode(full)).read_bytes()
+                try:
+                    data = Path(os.fsdecode(full)).read_bytes()
+                except PermissionError:
+                    if unreadable is None:
+                        raise
+                    data = unreadable
             else:
                 data = b''
             entry = [kind, stat.S_IMODE(info.st_mode), data]
@@ -529,6 +539,9 @@ def run_ids(run):
             out.append((b'%d:%d' % (info.st_dev, info.st_ino), b'<mark-id>'))
     return out
 STREAM = re.compile(rb'(config-stream-\d+-)(\d+)')
+STREAM_PIPE = re.compile(rb'/config-stream-\d+-<pid>$')
+# 名前で開いた fd に付く O_LARGEFILE の、OS の中の値。CPU で違う(os.O_LARGEFILE は 64 bit では 0)。Mac には無い。
+LARGEFILE = {'x86_64': 0o100000, 'aarch64': 0o400000}[platform.machine()] if LINUX else 0
 EPOCH = re.compile(rb'^(EPOCHSECONDS|EPOCHREALTIME)=(.*)$')
 
 
@@ -619,6 +632,10 @@ def normalize_launches(records, run, world):
             env.append(norm(e))
         fds = {k: (v['kind'], v['flags'], v['pos'], norm(v['target'] or b''))
                for k, v in sorted(r['fds'].items())}
+        # 旧版は git の出力を普通のパイプで、Rust は名前つきパイプで受ける(#596)。fd 1 の、パイプの名前と、名前で開くと
+        # 付く O_LARGEFILE だけをそろえる。種類・ほかの開き方・位置は比べる。
+        if 1 in fds and fds[1][0] == 'fifo' and STREAM_PIPE.search(fds[1][3]):
+            fds[1] = ('fifo', fds[1][1] & ~LARGEFILE, fds[1][2], b'pipe')
         out.append({'tool': r['tool'], 'argv': argv, 'env': sorted(env), 'cwd': norm(r.get('cwd') or b''),
                     'fds': fds, 'sigblk': r['sigblk'], 'sigign': r['sigign'], 'umask': r['umask'],
                     'exe': norm(r.get('exe') or b'')})
@@ -645,7 +662,7 @@ def run_take(world, legacy, observer, *, env_entries, argv=None, stdout='pipe', 
     if legacy:
         program, argv0, prefix = A.old_command()
     else:
-        program, argv0, prefix = FIXTURE, str(FIXTURE), []
+        program, argv0, prefix = FIXTURE, str(FIXTURE), list(A.PREFIX)
     args = prefix + (argv if argv is not None else ['take', '--cwd', str(world.cwd), '--task-md', world.task])
     args = [os.fsencode(a) if isinstance(a, str) else a for a in args]
     pid_box = {}
@@ -744,6 +761,15 @@ def stop_group(pgid):
             support_proc.wait_state(pgid, lambda s: s in support_proc.DEAD_STATES, 0.05)
     if not gone:
         raise Mismatch(f'take の群 {pgid} が残った({seen})')
+
+
+def mask_copies(run):
+    """bash の知らせの行の番号のうち、観測器が受けた `cp` の番号だけを伏せる。"""
+    err = run.result.stderr
+    for record in run.records:
+        if record['tool'] == 'cp':
+            err = MIDWAY.mask_notice(err, record['pid'])
+    run.result = dataclasses.replace(run.result, stderr=err)
 
 
 def text_of(result, run):
@@ -892,6 +918,8 @@ case "{mode}:$*" in
   applegit-ok:*" --man-path") echo "/usr/share/man"; exit 0 ;;
   unknown-file:*" --show-origin "*) "$real" "$@"; rc=$?; printf 'file:/nowhere/a\tb.cfg\0core.k\0'; exit $rc ;;
   toplevel-gone:*" rev-parse --show-toplevel") echo /nowhere/missing/top; exit 0 ;;
+  nul-common-dir:*" --git-common-dir"|nul-toplevel:*" --show-toplevel"|nul-type:*" cat-file -t "*|nul-size:*" cat-file -s "*|nul-head:*" --quiet HEAD"|nul-format:*" --git-dir="*" --is-bare-repository"|nul-nosystem:*" --get config.guard.bool")
+    "$real" "$@"; rc=$?; printf 'a\0\n'; exit $rc ;;
   unknown-kind:*" --show-origin "*) "$real" "$@"; rc=$?; printf 'weird:x\0core.k\0'; exit $rc ;;
 esac
 exec "$real" "$@"
@@ -907,7 +935,9 @@ def make_observer(base, fake_git='', fake_cp=''):
         real['git'] = str(path)
     if fake_cp:
         path = Path(base) / 'fakecp'
-        path.write_text('#!/bin/sh\ncase "$1" in -a) exit 1 ;; esac\nexec \'' + OBS.real_tool('cp') + '\' "$@"\n')
+        what, _, name = fake_cp.partition(':')      # 'fail' か、'<先の名前の形>:<信号>'
+        act = f'-a:{what}) kill -{name} $$' if name else '-a:*) exit 1'
+        path.write_text(f'#!/bin/sh\ncase "$1:$4" in {act} ;; esac\nexec \'' + OBS.real_tool('cp') + '\' "$@"\n')
         path.chmod(0o755)
         real['cp'] = str(path)
     return OBS.Observer(Path(base) / 'observer', real=real)
@@ -957,6 +987,8 @@ def run_case(case, root, outcome):
                                     stderr=case.stderr, preexec=case.preexec, wrapper=case.wrapper)
             # 置き場(dev-workflow)に在る物を控えてから消して、2 回目も同じ経路で解決させる(記録の中身は読み終えた)。
             runs[legacy].ids = run_ids(runs[legacy])
+            if case.fake_cp:
+                mask_copies(runs[legacy])
             runs[legacy].places = place_entries(world)
             for place in state_places(world):
                 if place.exists() and not place.is_symlink():
@@ -1054,6 +1086,25 @@ def layout_worktree_elsewhere(base):
     return w
 
 
+def check_nul_warning(line):
+    def check(_case, _world, old, _new, problems):
+        if b'line %d: warning: command substitution: ignored null byte in input' % line not in old.result.stderr:
+            problems.append(f'旧版の NUL の警告が、行 {line} で出ていない: {old.result.stderr[:300]!r}')
+    return check
+
+
+def check_killed_copy(name, line):
+    """旧版で、`cp -a` の知らせが、信号ごとの形で出たこと。"""
+    word = signal.strsignal(getattr(signal, f'SIG{name}')).encode()
+
+    def check(_case, _world, old, _new, problems):
+        full = b'line %d: <pid> %s ' % (line, word) in old.result.stderr
+        bare = re.search(rb'^%s$' % word, old.result.stderr, flags=re.M) is not None
+        if (full, bare) != (name in ('KILL', 'SEGV'), name in ('TERM', 'HUP')):
+            problems.append(f'旧版の cp の知らせが、決めた形でない: {old.result.stderr[:400]!r}')
+    return check
+
+
 def check_not_git(reason):
     """旧版が、狙った理由の not-git(30)で止まったこと。"""
     def check(case, world, old, new, problems):
@@ -1089,6 +1140,10 @@ def group_failure():
     add('タスク MD: フォルダ', argv=lambda w: ['take', '--cwd', str(w.repo), '--task-md', 'task'])
     add('タスク MD: 読めない', with_change(layout_clean, lambda w: (w.repo / 'task/t.md').chmod(0)))
     add('タスク MD: 退避の cp が失敗する', fake_cp='fail')
+    for name in ('KILL', 'SEGV', 'TERM', 'HUP', 'INT', 'PIPE'):
+        for what, line in (('*/taskmd-body', 2545), ('*/files/*', 2193)):
+            add(f'退避の cp({what})が SIG{name} で終わる', MIDWAY.layout_every_git(sys.modules[__name__]), fake_cp=f'{what}:{name}',
+                preexec=MIDWAY.core_limit(1), check=check_killed_copy(name, line), mac_skip='信号の知らせの文')
     add('unmerged', layout_unmerged)
     add('上限: 2,000 件(通る)', big_untracked(1997))
     add('上限: 2,001 件', big_untracked(1998))
@@ -1101,6 +1156,13 @@ def group_failure():
     add('設定の出典: 理由なし(GIT_CONFIG_COUNT)', env={'GIT_CONFIG_COUNT': '1', 'GIT_CONFIG_KEY_0': 'core.abbrev',
                                                       'GIT_CONFIG_VALUE_0': '9'})
     add('設定の出典: 理由なし(GIT_CONFIG_PARAMETERS)', env={'GIT_CONFIG_PARAMETERS': "'core.abbrev'='9'"})
+    # git の出力に NUL が混ざると、bash はコマンド置換ごとに警告を 1 行出す。行番号は、置換の場所で決まる
+    for mode, build, line in (('nul-common-dir', layout_clean, 503), ('nul-toplevel', layout_clean, 503),
+                              ('nul-type', MIDWAY.layout_module_in_index(sys.modules[__name__]), 1186),
+                              ('nul-size', MIDWAY.layout_module_in_index(sys.modules[__name__]), 1188),
+                              ('nul-head', layout_clean, 1235), ('nul-format', layout_submodule, 1377)):
+        add(f'git の出力の NUL: {mode}', build, fake_git=mode, check=check_nul_warning(line))
+    add('git の出力の NUL: nul-nosystem', fake_git='nul-nosystem', env={'GIT_CONFIG_NOSYSTEM': '1'}, check=check_nul_warning(1809))
     add('gitfail: diff', fake_git='gitfail-diff')
     add('gitfail: status', fake_git='gitfail-status')
     add('gitfail: ls-files -o', fake_git='gitfail-ls-other')
@@ -1415,6 +1477,18 @@ def group_child_env():
         else:
             add(f'SHLVL={value}', env={'SHLVL': value})
     add('LINENO と EPOCHSECONDS を渡す', env={'LINENO': '7', 'EPOCHSECONDS': '1', 'EPOCHREALTIME': '1.5'})
+    # 下のリポジトリと stash があると、git の起動の場所の多くを 1 回で通る。子へ渡る LINENO は、起動ごとに旧版の行で決まる
+    for label, build in MIDWAY.layouts(sys.modules[__name__]).items():
+        add(f'LINENO を渡す({label})', build, env={'LINENO': '7'})
+    # 旧版の変数名も渡すと、代入のたびに export の配列を作り直すので、渡る行が起動ごとに変わる
+    for label, names in LINENO_NAMES:
+        add(f'LINENO と {label} を渡す', MIDWAY.layout_every_git(sys.modules[__name__]),
+            env={'LINENO': '7', **{name: f'v-{name}' for name in names or script_names()}})
+    add('LINENO と p を渡す(GIT_CONFIG_NOSYSTEM=false)', env={'LINENO': '7', 'p': 'v-p', 'GIT_CONFIG_NOSYSTEM': 'false'})
+    add('LINENO に数でない値を渡す', MIDWAY.layout_every_git(sys.modules[__name__]), env={'LINENO': 'a'})
+    # SIGCHLD を無視した起動(bash は起動した子を自分で待つために既定へ戻し、git へは無視のまま渡す)
+    for label, build in (('include', layout_include), ('every', MIDWAY.layout_every_git(sys.modules[__name__]))):
+        add(f'SIGCHLD を無視した起動({label})', build, preexec=ignore_signal(signal.SIGCHLD), check=check_ignored_child_signal)
     add('PWD と OLDPWD を渡す', env={'PWD': '/', 'OLDPWD': '/'})
     add('GIT_TRACE などを渡す', env={'GIT_TRACE': '0', 'GIT_TRACE2_EVENT': '0'})
     names = script_names()
@@ -1435,6 +1509,20 @@ def group_child_env():
     add('PATH の git がシバンの無いスクリプト(Rust だけを確かめる)', layout_noshebang_git, rust_only=True,
         check=check_noshebang_git, observe=False, mac_skip='strace が無い')
     return cases
+
+
+# 総当たり(旧版の 338 個の名前を 1 つずつ。docs/testing.md の「子の環境」)で違いが出た形の代表と、全部の名前
+LINENO_NAMES = (*((name, (name,)) for name in ('rc', 'out', 'a', 'id', 'CAP', 'SHA_CMD', 'ROW_KIND', 'CONFIG_SEEN', 'GENERATED_COST')),
+                ('全部の変数', ()))
+
+
+def check_ignored_child_signal(case, world, old, new, problems):
+    """旧版の take が最後まで進み、git の全部の起動に、SIGCHLD の無視が渡っていること(扱いの一致は、起動の列の比べで見る)。"""
+    check_old_succeeds(case, world, old, new, problems)
+    for label, run in (('旧版', old), ('Rust', new)):
+        lost = [i for i, record in enumerate(run.records) if signal.SIGCHLD not in record['sigign']]
+        if lost or not run.records:
+            problems.append(f'{label}の git に、SIGCHLD の無視が渡っていない: 起動 {lost[:8]}')
 
 
 def check_old_succeeds(case, world, old, new, problems):
@@ -1497,7 +1585,7 @@ def check_noshebang_git(case, world, old, new, problems):
         return
     log = Path(world.base) / 'noshebang.strace'
     env = dict(entry.split(b'=', 1) for entry in side_env(world))
-    subprocess.run([strace, '-f', '-qq', '-s', '400', '-e', 'trace=write,exit_group', '-o', str(log), str(FIXTURE), 'take',
+    subprocess.run([strace, '-f', '-qq', '-s', '400', '-e', 'trace=write,exit_group', '-o', str(log), str(FIXTURE), *A.PREFIX, 'take',
                     '--cwd', str(world.cwd), '--task-md', world.task], env=env, cwd=str(world.cwd),
                    capture_output=True, timeout=120)
     text = log.read_text(errors='replace').replace(str(world.base), '<base>')
@@ -1506,8 +1594,13 @@ def check_noshebang_git(case, world, old, new, problems):
     child = [line.split()[0] for line in lines if want in line]
     if not child:
         problems.append(f'子が ENOEXEC の文を書かない: {text[-600:]!r}')
-    elif not any(line.startswith(child[0] + ' ') and 'exit_group(126)' in line for line in lines):
+    elif not exited_126(lines, child[0]):
         problems.append('ENOEXEC の文を書いた子の終了値が 126 でない')
+
+
+def exited_126(lines, pid):
+    """strace の記録で、その pid が終了値 126 で終わったか。ほかのプロセスの行が挟まって 2 行に分かれた記録は、始まりの行で読む(#614)。"""
+    return any(re.match(re.escape(pid) + r' +exit_group\(126(?:\)| <unfinished \.\.\.>)', line) for line in lines)
 
 
 def snapshot_repo(world):
@@ -1593,7 +1686,8 @@ READERS = (
     ('Rust restore-taskmd', False, 'restore-taskmd', None),
     ('Rust cleanup', False, 'cleanup', None),
     ('Rust config-check(旧版と同じ)', False, 'config-check', None),
-    ('Rust compare(境界)', False, 'compare', ('0', None)),
+    ('Rust compare(変化なし・--run-rc 0。旧版と同じ)', False, 'compare', ('0', None)),
+    ('Rust compare(変化あり・--run-rc 1。旧版と同じ)', False, 'compare', ('1', 'change')),
 )
 
 
@@ -1615,7 +1709,7 @@ def reader_argv(sub, world, fields, extra):
 
 
 def run_reader(world, legacy, argv, env):
-    program, argv0, prefix = A.old_command() if legacy else (FIXTURE, str(FIXTURE), [])
+    program, argv0, prefix = A.old_command() if legacy else (FIXTURE, str(FIXTURE), list(A.PREFIX))
     result = A.launch(program, argv0, [os.fsencode(a) for a in prefix + argv], env, cwd=str(world.cwd),
                       base=str(world.base), timeout=120, label='reader')
     if result.timed_out:
@@ -1653,6 +1747,21 @@ def scrub_volatile(data):
             return [walk(v) for v in item]
         return item
     return json.dumps(walk(value), ensure_ascii=False, sort_keys=True).encode()
+
+
+READER_CODES = {('config-check', None): 0, ('compare', ('0', None)): 0, ('compare', ('1', 'change')): 31}
+
+
+def judge_reader(sub, extra, old, new):
+    """同じ記録を読んだ旧版と Rust の config-check・compare。終わり方は読み方ごとに 1 つに決まる。"""
+    want = READER_CODES[sub, extra]
+    if new.code == RETIRED_CODE:
+        raise Mismatch(f'Rust の {sub} が、消した境界の印の終了値 {RETIRED_CODE} を返した')
+    if (new.code, new.stdout, new.stderr) != (old.code, old.stdout, old.stderr):
+        raise Mismatch(f'Rust の {sub} が旧版と違う: 旧版 {old.code} {old.stdout!r} {old.stderr!r} / '
+                       f'Rust {new.code} {new.stdout!r} {new.stderr!r}')
+    if old.code != want:
+        raise Mismatch(f'{sub} の終了値が狙いと違う(狙い {want} / 今 {old.code}): {old.stderr!r}')
 
 
 def run_cross_read(case, root, outcome):
@@ -1694,13 +1803,8 @@ def run_cross_read(case, root, outcome):
                     (world.repo / 'a.txt').write_bytes(b'changed after take\n')
                 argv = reader_argv(sub, world, fields, extra)
                 result = run_reader(world, legacy, argv, env)
-                if not legacy and sub == 'config-check':        # S3I-C #476 から、全部を Rust が行う
-                    old = run_reader(world, True, argv, env)
-                    if result.code != 0 or (result.code, result.stdout, result.stderr) != (old.code, old.stdout, old.stderr):
-                        raise Mismatch(f'Rust の config-check が旧版と違う: {result.code} {result.stdout!r} {result.stderr!r}')
-                if not legacy and sub == 'compare':             # 照合が同じなので、取り直しの前の境界で止まる
-                    if result.code != BOUNDARY or result.stderr != A.BOUNDARY_LINE or result.stdout:
-                        raise Mismatch(f'Rust の compare が照合の後に境界で止まらない: {result.code} {result.stderr!r}')
+                if not legacy and sub in ('config-check', 'compare'):       # git を起動する 2 つ。同じ記録を旧版でも読む
+                    judge_reader(sub, extra, run_reader(world, True, argv, env), result)
                 after = record_tree(taken.state, False)
                 results[legacy_take] = (result.code, scrub(result.stdout), scrub(result.stderr),
                                         sorted((k, v[:2]) for k, v in after.items()))
@@ -2019,7 +2123,8 @@ def run_launch_set(root, outcome):
         strace = shutil.which('strace')
         trace = base / 'trace'
         result = A.launch(strace, 'strace', [b'-f', b'-qq', b'-e', TRACE_CHILDREN, b'-o', os.fsencode(trace),
-                                             os.fsencode(str(FIXTURE)), b'take', b'--cwd', os.fsencode(str(world.cwd)),
+                                             os.fsencode(str(FIXTURE)), *A.encode_all(A.PREFIX), b'take',
+                                             b'--cwd', os.fsencode(str(world.cwd)),
                                              b'--task-md', os.fsencode(world.task)],
                           side_env(world), cwd=str(world.cwd), base=str(world.base), timeout=300, label='strace')
         if result.code != 0:
@@ -2103,7 +2208,7 @@ esac
 def write_wrapper(path, rust, log):
     """包みの末尾に旧版の本文をそのまま置く(実行されない。旧版から関数を取り出して直接呼ぶ selftest の
     ケース〈N4・N8 の一部・N13・N14〉のため)。"""
-    head = WRAPPER.format(old=OLD, rust=rust, log=log).encode()
+    head = WRAPPER.format(old=OLD, rust=A.wrapped_command(rust), log=log).encode()
     path.write_bytes(head + 'exit 99\n# ---- 以下は旧版の本文(実行されない) ----\n'.encode() + OLD.read_bytes())
     path.chmod(0o755)
 
@@ -2158,17 +2263,17 @@ def run_signed(root, outcome):
     try:
         world = layout_clean(base / 'w')
         env = side_env(world)
-        bad = A.launch(FIXTURE, str(FIXTURE), [b'take', b'--bogus'], env, cwd=str(world.cwd), base=str(base), timeout=60)
+        bad = A.launch(FIXTURE, str(FIXTURE), [*A.encode_all(A.PREFIX), b'take', b'--bogus'], env, cwd=str(world.cwd), base=str(base), timeout=60)
         if bad.code != 2 or b'ERROR [usage]' not in bad.stderr:
             raise Mismatch(f'引数の誤りの結果が違う: {bad.code} {bad.stderr!r}')
-        taken = A.launch(FIXTURE, str(FIXTURE), [b'take', b'--cwd', os.fsencode(str(world.cwd)), b'--task-md',
+        taken = A.launch(FIXTURE, str(FIXTURE), [*A.encode_all(A.PREFIX), b'take', b'--cwd', os.fsencode(str(world.cwd)), b'--task-md',
                                                  os.fsencode(world.task)], env, cwd=str(world.cwd), base=str(base),
                          timeout=120)
         if taken.code != 0:
             raise Mismatch(f'take が終了値 {taken.code}: {taken.stderr!r}')
         check_self_consistent(taken, world)
         fields = stdout_fields(taken)
-        diff = A.launch(FIXTURE, str(FIXTURE), [os.fsencode(a) for a in reader_argv('taskmd-diff', world, fields, None)],
+        diff = A.launch(FIXTURE, str(FIXTURE), [os.fsencode(a) for a in [*A.PREFIX, *reader_argv('taskmd-diff', world, fields, None)]],
                         env, cwd=str(world.cwd), base=str(base), timeout=60)
         if diff.code != 0 or b'TASKMD=same' not in diff.stdout:
             raise Mismatch(f'taskmd-diff が same でない: {diff.code} {diff.stdout!r}')
@@ -2212,7 +2317,7 @@ def run_self_layouts(root, outcome):
         try:
             world = RECORD_LAYOUTS[label](base / 'w')
             env = side_env(world)
-            taken = A.launch(FIXTURE, str(FIXTURE), [b'take', b'--cwd', os.fsencode(str(world.cwd)), b'--task-md',
+            taken = A.launch(FIXTURE, str(FIXTURE), [*A.encode_all(A.PREFIX), b'take', b'--cwd', os.fsencode(str(world.cwd)), b'--task-md',
                                                      os.fsencode(world.task)], env, cwd=str(world.cwd), base=str(base),
                              timeout=120)
             if taken.code != 0:
@@ -2249,6 +2354,9 @@ MAC_NOT_RUN = (
     ('信号', 'Mac では流さない(詰めた FIFO の信号と、観測器で止めた地点の時刻の揺れ)'),
     ('起動するもの の strace・失敗の「書いた印を確かめられない」', 'Mac に strace が無い'),
     ('記録の「hooks の下のフォルダが r だけ」の 2 件', 'BSD の find は、lstat できない名前の扱いが GNU と違いうる'),
+    ('失敗の「退避の cp(…)が SIG… で終わる」', 'Mac では流さない(信号の知らせの文の字面は、群「途中」と同じ Linux だけの固定)'),
+    ('途中', 'Mac では流さない(決めた回の git で止める時刻の揺れと、道具の文の字面。Linux の full だけ)'),
+    ('書けない', 'Mac では流さない(git の起動の直前に止めて権限を替える時刻の揺れ。Linux の full だけ)'),
     ('UTF-8 でない名前・GNU の道具の文・版に依る欄', 'Mac のファイルシステムと道具の版が基準と違う'),
 )
 
@@ -2336,7 +2444,7 @@ def run_self_tests(problems, not_run, path=SELF_TESTS):
         raise AssertionError('比較器の自己検査の中から、同じ自己検査を流そうとした')
     before = sys.modules.get(SUBJECT)
     kept = {name: getattr(this, name) for name in ('FIXTURE', 'BASH', 'REQUIRE_STRACE')}
-    kept_a = {name: getattr(A, name) for name in ('FIXTURE', 'BASH', 'TOOLS')}
+    kept_a = {name: getattr(A, name) for name in ('FIXTURE', 'BASH', 'TOOLS', 'PREFIX')}
     holders = [(holder, holder.copy()) for holder in (SITE_HITS, _STRACE, _PROBES, _BUDGET)]
     sys.modules[SUBJECT] = this
     try:
@@ -2366,7 +2474,7 @@ def run_self_tests(problems, not_run, path=SELF_TESTS):
 def main(argv=None):
     global FIXTURE, BASH, REQUIRE_STRACE
     parser = argparse.ArgumentParser(description='S3I-B: take の旧版と Rust の比較')
-    parser.add_argument('--fixture', required=True)
+    A.add_target(parser)
     parser.add_argument('--scope', choices=('full', 'mac', 'signed'))
     parser.add_argument('--require-strace', action='store_true')
     parser.add_argument('--group', action='append', default=[], help='開発用: 指定した群だけ(終了値 3)')
@@ -2377,7 +2485,7 @@ def main(argv=None):
     if args.print_case_lists:
         print(json.dumps({s: case_lists(s) for s in ('full', 'mac')}, ensure_ascii=False, indent=1, sort_keys=True))
         return 0
-    FIXTURE = A.fixture_path(args.fixture)
+    FIXTURE = A.use_target(args)
     A.FIXTURE = FIXTURE
     REQUIRE_STRACE = args.require_strace
     scope = args.scope or ('full' if LINUX else 'mac')
@@ -2435,6 +2543,14 @@ def main(argv=None):
                 outcome = Outcome(kind='self')
                 run_launch_set(root, outcome)
                 results['起動するもの'] = outcome
+            if scope == 'full' and not args.case and (not args.group or '書けない' in args.group):
+                outcome = Outcome()
+                UNWRITABLE.run(sys.modules[__name__], root, outcome, FIXTURES / 'unwritable.json')
+                results['書けない'] = outcome
+            if scope == 'full' and not args.case and (not args.group or '途中' in args.group):
+                outcome = Outcome()
+                MIDWAY.run(sys.modules[__name__], root, outcome, FIXTURES / 'midway.json')
+                results['途中'] = outcome
             if scope == 'full' and not args.skip_selftest and (not args.group or '旧 selftest' in args.group):
                 # 旧 selftest の 2 通りの流しは、確かめの行を見る(旧版と比べた件数に数えない)
                 outcome = Outcome(kind='self')

@@ -4,6 +4,9 @@
 
 pub mod fs;
 
+#[cfg(test)]
+mod test_timing;
+
 pub mod process;
 
 pub mod check_links;
@@ -53,10 +56,20 @@ pub mod r4h;
 
 /// R4X-1専用のimplement-agentの検査専用入口のOSの操作。
 pub mod implement_agent;
+/// R4X-5専用のreview-agentの、正規化で作るファイルの開き方と、jqへ7・8・9番を渡す起動のOSの操作。
+pub mod review_agent;
+/// R4X-3専用の外部ランナーの起動・待ち・直接の子の一覧・信号の送信のOSの操作。
+pub mod runner_process;
+
+/// R4X-4専用。Macの地域設定で、bashと同じlibcの関数(字の長さ・空白・印字)を呼ぶ。
+#[cfg(target_os = "macos")]
+pub mod bash_locale;
 
 pub mod r4q_process;
 
 pub mod publish_guard;
 
+pub mod integrate_guard;
 /// R4L専用の`loop-startup`のOSの操作(`flock`・`open`・排他の新規作成・`fsync`の`EINTR`の呼び直し〈呼び直す前に割り込みの印を確かめる〉・本体のスレッドへ`SIGINT`を届けるスレッドごとの止め・検査用のFIFOの作成・起動前に受け継いだ`SIGPIPE`の扱いの控え)。
 pub mod loop_startup;
+pub mod review_guard;

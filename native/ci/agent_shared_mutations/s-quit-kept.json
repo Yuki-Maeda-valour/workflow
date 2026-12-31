@@ -1,0 +1,19 @@
+{
+ "name": "s-quit-kept",
+ "function": "prepare_signals",
+ "covers": [],
+ "about": "本体の SIGQUIT を無視にしない",
+ "file": "native/crates/cli/src/commands/implement_agent/common_start.rs",
+ "old": "    let _ = os::set_disposition(os::SIGQUIT, os::Disposition::Ignore);\n",
+ "new": "",
+ "implement": {
+  "set": "run",
+  "group": "走行中の信号",
+  "case": "QUIT"
+ },
+ "review": {
+  "set": "run",
+  "group": "走行中の信号",
+  "case": "QUIT"
+ }
+}

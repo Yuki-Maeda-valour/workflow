@@ -1,0 +1,10 @@
+{
+ "name": "e-setlocale-warning",
+ "group": "地域設定",
+ "required": "246 行の警告",
+ "about": "setlocale の警告の行を書かない",
+ "file": "native/crates/cli/src/commands/implement_agent/shell.rs",
+ "function": "probe_read_nothing",
+ "old": "            self.internal_warning(site.line, &text);",
+ "new": "            if site.line != 246 {\n                self.internal_warning(site.line, &text);\n            }"
+}

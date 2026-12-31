@@ -28,6 +28,7 @@
 - 時間切れを待つケースは、品質コマンドの代わりの用意が、時間切れより前に済んだことを時刻で確かめてから比べる(#577)。
   済んでいない回は合格にも未実施にもせず、時間切れを READY_TIMEOUTS の順に長くして、基準の組から流し直す。最も長い
   時間切れでも済まなければ不合格にする(judge_ready)。
+  Mac では、済んでいない回に、群への KILL が届かなかった子が 1 件だけ残った形(is_late_child)も流し直す(#610)。
 - Mac で行わなくてよいケースは、設計の閉じた一覧(CLOSED_LIST・MAC_SKIPPED_LS)だけ。件数と理由を出し、
   成功に数えない。
 """
@@ -58,6 +59,8 @@ sys.dont_write_bytecode = True
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "native/ci"))
 import build  # noqa: E402(標準ライブラリの固定の一覧と本家 3.10.11 の SHA-256 は build.py の 1 か所に置く)
+sys.path.append(str(ROOT / "scripts"))
+import support_proc  # noqa: E402(書き込みの詰まりと、信号の受け取りの見分け。#623)
 
 SCRIPTS = ROOT / "plugins/dev-workflow/skills/ship-task/scripts"
 LS_SCRIPT = SCRIPTS / "loop-supervisor.py"
@@ -82,6 +85,9 @@ CHILD_PATH = "/usr/bin:/bin"
 RUN_TIMEOUT = [120]  # 1 回の起動の上限(秒)。自己検査だけが --run-timeout で縮める。
 # 用意を確かめるケースの時間切れ(秒)。用意が間に合わなければ、次の値で基準の組から流し直す(#577)。自己検査だけが縮める。
 READY_TIMEOUTS = ["1.5", "6.5", "25.5"]
+# macOS の killpg は、群の pid の一覧を写し取り、鍵を放してから 1 つずつ送る(XNU の pgrp_iterate)。写し取った後に fork で
+# 群へ入った子には、KILL が届かない(#610)。Linux の fork は、群への信号と割り込み合わない。
+KILLPG_MISSES_NEW_CHILD = MAC
 STAGE = "@TIMEOUT@"  # 監督の引数の中で、READY_TIMEOUTS の今の値に置き換える所
 # 時刻を比べる時計。比べる親が時間切れを数える時計(旧版の time.monotonic と Rust の Instant)・r4q_probe.c の STAMP_CLOCK と
 # 同じにする。
@@ -318,6 +324,50 @@ def sweep(token):
             raise Failure(f"残ったプロセスを片付けられない(印 {token})")
         time.sleep(0.05)
     return len(found)
+
+
+def survivors(token):
+    """印の付いた、終わっていないプロセスの (pid, 親の pid, 群, 状態) の並び。"""
+    found = []
+    for pid in processes_with(token):
+        if LINUX:
+            try:
+                raw = Path(f"/proc/{pid}/stat").read_bytes()
+            except OSError:
+                continue
+            state, parent, group = raw[raw.rindex(b")") + 2:].split()[:3]
+        else:
+            done = subprocess.run(["ps", "-o", "stat=,ppid=,pgid=", "-p", str(pid)], stdout=subprocess.PIPE,
+                                  stderr=subprocess.DEVNULL, timeout=30)
+            fields = done.stdout.split()
+            if len(fields) != 3:
+                continue
+            state, parent, group = fields
+        if not state.startswith(b"Z"):
+            found.append((pid, int(parent), int(group), state.decode("ascii", "replace")))
+    return found
+
+
+def describe_left(found):
+    return "残ったプロセス: " + (" / ".join(f"pid {pid}・親 {parent}・群 {group}・状態 {state}"
+                                     for pid, parent, group, state in found) or "なし")
+
+
+def is_late_child(found):
+    """残ったのが、群への KILL が届かなかった子 1 件だけか: 群の長(anchor)は回収済みで、その子は同じ群で普通に動いている。
+    終わりかけ(Mac の E)や割り込めない待ち(Mac の U・Linux の D)は、KILL が届いて遅れている場合があるので含めない。"""
+    if not KILLPG_MISSES_NEW_CHILD or len(found) != 1:
+        return False
+    pid, _, group, state = found[0]
+    if pid == group or state[0] not in "SRI" or "E" in state:
+        return False
+    try:
+        os.kill(group, 0)
+    except ProcessLookupError:
+        return True
+    except PermissionError:
+        pass
+    return False
 
 
 def zombie(pid):
@@ -618,9 +668,13 @@ def timeout_record(kind, returncode):
     return (json.dumps(record, sort_keys=kind == "ls") + "\n").encode()
 
 
-def not_ready_form(case, obs, marks, state_seen, mac=None):
+LATE_CHILD_ERROR = {"type": "RecoveryError", "message": "プロセスグループの不在を確認できない"}
+LATE_CHILD_FORM = "不在を確認できない誤り(KILL の途中で生まれた子が 1 件残った)"
+
+
+def not_ready_form(case, obs, marks, state_seen, mac=None, late_child=False):
     """用意が済んでいない回の結果が、決まった形のどれかならその名前。どれでもなければ None。
-    流し直すかを決めるときだけに使い、合格の条件には使わない。"""
+    流し直すかを決めるときだけに使い、合格の条件には使わない。late_child は、残ったプロセスについての is_late_child。"""
     mac = MAC if mac is None else mac
     params = case.params
     if case.kind == "rc":
@@ -638,6 +692,8 @@ def not_ready_form(case, obs, marks, state_seen, mac=None):
         elif mac and method == "posix" and not state_seen and marks["ready"] is None \
                 and data["error"] == {"type": "RecoveryError", "message": MAC_EPERM}:
             return "EPERM の誤り(state.json も用意の印も無い)"
+        elif late_child and method == "posix" and data["error"] == LATE_CHILD_ERROR:
+            return LATE_CHILD_FORM
     elif obs["exit"] == 0 and not obs["stdout"] and not obs["stderr"]:
         for code in (-9, -15):
             if obs["record"] == timeout_record(params["kind"], code):
@@ -650,7 +706,7 @@ def not_ready_form(case, obs, marks, state_seen, mac=None):
 MARK_LABELS = {"ready": "用意", "stopped": "監督を止めるまで"}
 
 
-def judge_ready(case, begun, ended, marks, state_seen, obs, where, mac=None):
+def judge_ready(case, begun, ended, marks, state_seen, obs, where, mac=None, late_child=False):
     """用意を確かめるケースの 1 回の起動を判定する。戻り値は、用意が時間切れより前に済んだなら None、済んでいなければ
     その回の説明(流し直す)。早すぎる終わりと、決まった形の外の結果は Failure。
 
@@ -665,7 +721,7 @@ def judge_ready(case, begun, ended, marks, state_seen, obs, where, mac=None):
                       f"grace {grace} 秒より短い")
     if all(at is not None and at < begun + timeout for at in marks.values()):
         return None
-    form = not_ready_form(case, obs, marks, state_seen, mac)
+    form = not_ready_form(case, obs, marks, state_seen, mac, late_child)
     if form is None:
         raise Failure(f"{where}: 用意が時間切れ {timeout} 秒より前に済んでいない回の結果が、決まった形のどれでもない: "
                       f"{short(obs)}")
@@ -680,12 +736,19 @@ def check_ready(ctx, case, run, case_dir, obs, where):
     if not case.params.get("ready"):
         return
     marks = {name: mark_time(case_dir, name) for name in case.params["ready"]}
-    line = judge_ready(case, run.begun, run.ended, marks, read_state(case_dir) is not None, obs, where)
+    found = survivors(ctx.token)
+    late = is_late_child(found)
+    try:
+        line = judge_ready(case, run.begun, run.ended, marks, read_state(case_dir) is not None, obs, where, late_child=late)
+    except Failure as exc:
+        raise Failure(f"{exc}({describe_left(found)})") from exc
     if line is None:
         return
     left = sweep(ctx.token)
-    if left and not case.params.get("leftover_ok"):
-        raise Failure(f"{where}: 残ったプロセスが {left} 件ある({line})")
+    if LATE_CHILD_FORM in line and left == 1:
+        line += f"({describe_left(found)})"
+    elif left and not case.params.get("leftover_ok"):
+        raise Failure(f"{where}: 残ったプロセスが {left} 件ある({line}・{describe_left(found)})")
     raise NotReady(line)
 
 
@@ -739,6 +802,20 @@ def check_terms(rule, terms, relax, side):
     relax.add("TERM の回数")
     print(f"  記録({side}): 品質コマンドが受けた TERM {len(terms)} 回", flush=True)
     return "2 回以上"
+
+
+def check_grace(params, floor, times, begun, ended, where):
+    """品質コマンドが TERM を受けてから親が終わるまでの下限。TERM の受け取りが遅れたと測れた回だけ NotReady(流し直す)。"""
+    if not times:
+        raise Failure(f"{where}: TERM を受けていないので、片付けの経過を確かめられない")
+    spent = ended - times[0]
+    if spent >= floor:
+        return
+    late = times[0] - begun - float(params["stage"])
+    # 監督が grace の長さだけ待っていれば、ここへ来るのは、受け取りが grace - floor より遅れた回だけ(#623)。
+    if late > float(next(iter(params["grace"].values()))) - floor:
+        raise NotReady(f"{where}: 時間切れから TERM の受け取りまで {late:.2f} 秒・TERM から親の終わりまで {spent:.2f} 秒")
+    raise Failure(f"{where}: TERM から親の終わりまでが {spent:.3f} 秒で、下限 {floor} 秒より短い")
 
 
 def file_mode(path):
@@ -1505,9 +1582,12 @@ def case_closed_std(ctx, case, relax):
 
 def drain_after_sigint(ctx, proc, case_dir, targets, notice_fd, side):
     """stdout の詰まったパイプへの書き込みで止まった監督に SIGINT を送り、パイプを空にして終わりを待つ。"""
-    time.sleep(0.5)
+    # 固定の秒数を待たずに、書き込みで止まったことと、信号を受け取ったことを見てから進む(#623)。
+    if not support_proc.wait_writing(proc.pid, fds=(1,)):
+        raise Failure(f"{side}: 詰まったパイプへの書き込みで止まらない(終了値 {proc.poll()})")
     os.kill(proc.pid, signal.SIGINT)
-    time.sleep(0.3)
+    if not support_proc.wait_taken(proc.pid, signal.SIGINT):
+        raise Failure(f"{side}: 送った SIGINT を受け取らない")
     read_fd = targets["stdout-read"]
     os.set_blocking(read_fd, False)
     deadline = time.monotonic() + 60
@@ -1721,11 +1801,7 @@ def rc_side(ctx, case, parent, monitor, case_dir, token, relax):
         obs["terms"] = check_terms(params["term_rule"], times, relax, f"{parent}×{monitor}")
         floor = params.get("grace_floor")
         if floor is not None:
-            if not times:
-                raise Failure(f"{parent}×{monitor}: TERM を受けていないので、片付けの経過を確かめられない")
-            spent = run.ended - times[0]
-            if spent < floor:
-                raise Failure(f"{parent}×{monitor}: TERM から親の終わりまでが {spent:.3f} 秒で、下限 {floor} 秒より短い")
+            check_grace(params, floor, times, run.begun, run.ended, f"{parent}×{monitor}")
     obs["leftover"] = sweep(token)
     if not params.get("leftover_ok") and obs["leftover"]:
         raise Failure(f"{parent}×{monitor}: 残ったプロセスが {obs['leftover']} 件ある")
@@ -2240,7 +2316,7 @@ def cli_cases():
         env={"PATH": "@D@/x:@D@/plain"}, prepare=[("dir", "x"), ("file", "plain", b"x")], expect=97)
     add("ls-timeout-term", "ls", ls_args(timeout=STAGE, grace="1", command=ready_cmd("--sleep", "300")),
         record="rec", linux=True, loop=True, ready=READY, expect=0)
-    add("ls-timeout-ignore-term", "ls", ls_args(timeout=STAGE, grace="0.5", command=ready_cmd(
+    add("ls-timeout-ignore-term", "ls", ls_args(timeout=STAGE, grace="1.5", command=ready_cmd(
         "--ignore-term", "--term-log", "@D@/terms", "--sleep", "300")), record="rec", linux=True, loop=True,
         term_rule="many", ready=READY, expect=0)
     add("ls-timeout-grace0", "ls", ls_args(timeout=STAGE, grace="0", command=ready_cmd(
@@ -2447,7 +2523,7 @@ def rc_cases():
             add("timeout-term", method, ready_cmd("--term-log", "@D@/terms", "--sleep", "300"), ready=READY,
                 grace={"float": "1.5"}, term_rule="exact", grace_floor=0.75, expect=ok("ok", -9))
         add("timeout-ignore-term", method, ready_cmd("--ignore-term", "--term-log", "@D@/terms", "--sleep", "300"),
-            ready=READY, grace={"float": "0.5" if linux else "1.5"}, term_rule="many" if linux else "exact",
+            ready=READY, grace={"float": "1.5"}, term_rule="many" if linux else "exact",
             grace_floor=None if linux else 0.75, expect=ok("ok", -9))
         # grace=0: Linux の supervise は TERM を送らず KILL だけ(受けた TERM は 0 回で決まり、そのまま比べる)。
         # POSIX の stop_group は TERM の直後に KILL を送るので、品質コマンドが TERM の処理を走らせるかは競り合いで
@@ -2776,13 +2852,14 @@ def compare_all(ctx, cases):
 def after_case(ctx, outcome):
     """ケースごとの後始末: 印の付いたプロセス(失敗の経路で残った別のセッションの anchor や孫を含む)を止める。
     見つけたら、そのケースを不合格にして件数を出す(次のケースの不合格に誤って数えない)。"""
+    found = survivors(ctx.token)
     try:
         left = sweep(ctx.token)
     except Failure as exc:
         return Outcome("不合格", f"ケースの後の片付け: {exc}(元の結果: {outcome.status} {outcome.message})",
                        relax=outcome.relax)
     if left:
-        return Outcome("不合格", f"ケースの後に、印の付いたプロセスが {left} 件残った(止めた。元の結果: "
+        return Outcome("不合格", f"ケースの後に、印の付いたプロセスが {left} 件残った(止めた。{describe_left(found)}。元の結果: "
                        f"{outcome.status} {outcome.message})", relax=outcome.relax)
     return outcome
 

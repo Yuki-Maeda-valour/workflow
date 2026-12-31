@@ -4,10 +4,10 @@
 //! 置き場は外部の書き込み範囲の中にあるので、検査と操作の間に差し替えられうる。旧版は、実際に `cd` したフォルダ
 //! から相対の名前で作り・開く。Rust も、固定したフォルダ(platform の `Cwd`)から相対の名前で操作し、検査と操作の
 //! 順を旧版と同じにする(順を変えると、差し替えたときの結果が変わる)。
-use super::Context;
 use super::shell::{Exit, Flow, Point, Shell};
 use super::sites;
-use super::{paths, state};
+use super::{Context, LOG_PREFIX};
+use super::{common_state, paths};
 use dev_workflow_platform::implement_agent as os;
 use std::os::fd::AsFd;
 
@@ -97,7 +97,7 @@ fn open_log(shell: &mut Shell, pin: &Pin, name: &[u8]) -> Flow<Opened> {
 /// 768・791 行の `pd_real="$(pwd -P)"`。
 fn pinned_real(shell: &mut Shell, line: u32) -> Flow<Vec<u8>> {
     shell.stop_before(Point::PinPwdBefore);
-    let real = state::pwd_comsub(shell);
+    let real = common_state::pwd_comsub(shell);
     shell.checkpoint()?;
     match real {
         Some(real) => {
@@ -247,7 +247,7 @@ fn default_name(shell: &mut Shell, context: &Context) -> Flow<Vec<u8>> {
     loop {
         shell.world.extra.set("iter", number.to_string().as_bytes());
         let name = [
-            b"implementer-",
+            LOG_PREFIX,
             runner.as_slice(),
             format!("-iter{number}.md").as_bytes(),
         ]
@@ -295,7 +295,7 @@ fn named_file(shell: &mut Shell, context: &Context) -> Flow<Vec<u8>> {
     loop {
         shell.world.extra.set("pf_acc", &acc);
         shell.world.extra.set("pf_rem", &rest);
-        let real = state::real_dir(shell, &acc).unwrap_or_default();
+        let real = common_state::real_dir(shell, &acc).unwrap_or_default();
         shell.world.extra.set("pf_real", &real);
         shell.checkpoint()?;
         if !real.is_empty() && (real == context.phys_pwd || real == context.excl_cwd) {
@@ -321,7 +321,7 @@ fn named_file(shell: &mut Shell, context: &Context) -> Flow<Vec<u8>> {
             // 基点の外は信頼し、正規化したパスを作って開く。
             shell.checkpoint()?;
             shell.stop_before(Point::OutsideMkdirBefore);
-            let made = state::mkdir_parents(shell, dir);
+            let made = common_state::mkdir_parents(shell, dir);
             shell.stop_point(Point::OutsideMkdir, false)?;
             if !made {
                 return Err(shell.fail_usage(&text(&[
@@ -387,10 +387,10 @@ fn go_back(shell: &mut Shell, context: &Context, origin: &[u8]) -> Flow<()> {
     }
     shell.pinned = false;
     shell.checkpoint()?;
-    let real = state::pwd_comsub(shell).unwrap_or_default();
+    let real = common_state::pwd_comsub(shell).unwrap_or_default();
     shell.checkpoint()?;
     if real != context.phys_pwd {
-        let shown = state::pwd_comsub(shell).unwrap_or_default();
+        let shown = common_state::pwd_comsub(shell).unwrap_or_default();
         return Err(shell.die(
             20,
             "internal",
@@ -414,7 +414,7 @@ fn paths_message(shell: &Shell, name: &[u8]) -> Vec<u8> {
 }
 
 /// 起動時のフォルダへ戻せない(Mac のスレッドの cwd を外せないときだけ。2026-12-25 の決定)。
-fn stuck(shell: &mut Shell) -> Exit {
+pub(super) fn stuck(shell: &mut Shell) -> Exit {
     let message = super::shell::STUCK_TEXT
         .strip_prefix("ERROR [internal] ")
         .unwrap_or(super::shell::STUCK_TEXT);

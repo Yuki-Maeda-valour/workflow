@@ -6,12 +6,13 @@
   a: ダイジェストの照合を外す / f: チェックの正規化で任意の 1 文字を受ける / m: `..` の正規化を外す /
   e: R4R の段の検査を外す(旧版の変異 e と同じく、親のリンクを辿らない開き方〈O_NOFOLLOW〉と、段ごとの確かめ
      〈check_chains〉の両方を外す)
-S3I-B #475 の take 用の 7 つ(t-<名前>.patch):
+take の比較器で見張る 8 つ(t-<名前>.patch。S3I-B #475 の 7 つと、#580 の t-linked):
   t-unmerged: unmerged の検査を外す / t-limit: 上限の検査を外す / t-mark: 書いた印の確かめを外す /
   t-digest: ダイジェストの対象を減らす(snapshot の 4-meta.txt を数えない) / t-index: 使い捨てのインデックスをやめる /
   t-budget-read: 設定本文の累積の読み取りの上限を外す(旧版の `# MUT:p` と同じ考え。旧 selftest M23 の代わり) /
   t-budget-git: 実効の git の予定の読み取りの予約を外す(旧版の `# MUT:r` と同じ考え。旧 selftest M24 の代わり)
-  take の変異は、表 TAKE_TARGETS の見張り(take の比較器の群・Rust 流しの旧 selftest の ID・Rust の単体テスト)の
+  t-linked: compare の途中で作業用のファイルがリンクに替わっていたら、変化が無かったことにする(#580)
+  この 8 つは、表 TAKE_TARGETS の見張り(take の比較器の群・Rust 流しの旧 selftest の ID・Rust の単体テスト)の
   全部が落ちることを見る。どれかが落ちなければ、その変異は生き残った(不合格)。
 S3I-C #476 の config-check・compare 用の 9 つ(c-<名前>.patch):
   c-hooks-skip: hooks の照合を飛ばす / c-config-skip: 設定の照合を飛ばす / c-order: 使用先の照合を hooks の照合より
@@ -19,6 +20,14 @@ S3I-C #476 の config-check・compare 用の 9 つ(c-<名前>.patch):
   途中のリンクを許す / c-submodule: 記録に無い下のリポジトリを許す / c-oid: `.gitmodules` の blob の OID の違いを許す /
   c-git-used: `GIT_USED` を立てない
   表 COMPARE_TARGETS の見張り(S3I-C の比較器の群・Rust 流しの旧 selftest の ID)の全部が落ちることを見る。
+  旧 selftest の包みは compare だけを Rust へ、config-check を旧版へ渡す(compare だけの見落としを見る)。
+S3I-C2 #579 の compare の取り直しと判定用の 16 個(r-<名前>.patch):
+  r-diff・r-status・r-contexts・r-manifest・r-removed・r-taskmd・r-head・r-index・r-refs・r-stash: それぞれの要素の
+  比較を飛ばす / r-scope: compare の側だけ、タスク本文のパスを渡さない / r-judge: 変化があっても fallback にする /
+  r-backup: 退避のコピーの確かめを必ず ok にする / r-sanitize: 表示の置き換えを外す / r-recheck: 取り直しの後の hooks と
+  設定の再照合を外す / r-unmerged: compare の unmerged の検査を外す
+  表 RETAKE_TARGETS の群で、compare の読みが旧版と違うことを見る。Rust の単体テストだけが落ちる変異は合格に数えない。
+  件の準備の失敗(take の失敗・旧版と Rust の take の記録の違いを含む)が 1 つでもあれば「変異の誤り」で不合格。
 各変異で「当てたことを確かめる(patch が当たる・ビルドが通る)」「狙った群の比較が不一致を出す」「Rust 流しの
 selftest の狙ったケースが FAIL を出す」の 3 つを見る。どれかが落ちなければ、その変異は生き残った(不合格)。
 
@@ -54,11 +63,12 @@ TAKE_TARGETS = {
     't-index': (('記録',), (), ()),
     't-budget-read': (('設定の出典',), ('M23',), ()),
     't-budget-git': (('設定の出典',), ('M24',), ()),
+    't-linked': (('途中',), (), ()),
 }
 # config-check・compare の変異 → (S3I-C の比較器の群の名前の先頭の列, Rust 流しの旧 selftest の ID)
 COMPARE_TARGETS = {
     'c-hooks-skip': (('D ',), ('D3', 'G')),
-    'c-config-skip': (('B ',), ('M2', 'M7')),
+    'c-config-skip': (('B ',), ('M2',)),        # M7 は config-check だけを流すので、compare の見張りにならない
     'c-order': (('D ',), ()),
     'c-dir-id': (('B ', 'F '), ()),
     'c-digest': (('B ',), ()),
@@ -67,7 +77,26 @@ COMPARE_TARGETS = {
     'c-oid': (('E ', 'F '), ()),
     'c-git-used': (('E ',), ()),
 }
-EXPECTED = 4 + len(TAKE_TARGETS) + len(COMPARE_TARGETS)
+# compare の取り直しと判定の変異 → 落ちるはずの、S3I-C の比較器の群の名前の先頭の列
+RETAKE_TARGETS = {
+    'r-diff': ('M ',),
+    'r-status': ('M ',),
+    'r-contexts': ('M ',),
+    'r-manifest': ('M ',),
+    'r-removed': ('M ',),
+    'r-taskmd': ('M ',),
+    'r-scope': ('M ',),
+    'r-head': ('M ',),
+    'r-index': ('M ',),
+    'r-refs': ('M ',),
+    'r-stash': ('M ',),
+    'r-judge': ('L 判定',),
+    'r-backup': ('N ',),
+    'r-sanitize': ('P ',),
+    'r-recheck': ('O 取り直しの失敗',),
+    'r-unmerged': ('M ',),
+}
+EXPECTED = 37       # 4 + TAKE_TARGETS + COMPARE_TARGETS + RETAKE_TARGETS
 
 
 def tracked_files():
@@ -118,7 +147,7 @@ def comparator_fails(copy, fixture, group):
     done = subprocess.run([sys.executable, '-B', str(copy / 'native/ci/check_implement_guard.py'), '--fixture', str(fixture),
                            '--groups', group], capture_output=True, timeout=3600)
     text = done.stdout.decode(errors='replace') + done.stderr.decode(errors='replace')
-    match = re.search(r'群 ' + re.escape(group) + r': 比べた \d+ 件・境界 \d+ 件・不一致 (\d+) 件', text)
+    match = re.search(r'群 ' + re.escape(group) + r': 比べた \d+ 件・不一致 (\d+) 件', text)
     if not match:
         raise AssertionError(f'比較器の結果の行が無い: {text[-1500:]}')
     return int(match.group(1))
@@ -190,8 +219,25 @@ def take_selftest_problems(copy, fixture, base, ids):
     rust = C.A.run_selftest(wrapper, list(ids), root, log)
     data = json.loads((copy / 'native/ci/implement_guard_take_fixtures/selftest_allowed.json').read_text(encoding='utf-8'))
     allowed = {(e['case'], e['line']) for e in data['items'] if e['case'] in ids}
-    _, _, problems = C.A.judge_selftest(old, rust, allowed, 1)
-    return problems
+    return selftest_detections(old, rust, allowed, C.A.selftest_text_key)
+
+
+def selftest_detections(old, rust, allowed, text_key):
+    """旧 selftest の 2 通りの流しから、Rust 流しの、許す一覧の外の FAIL だけを返す。旧版流しの不合格・ケースの並びの違い・
+    確かめの行の数の違い・Rust の起動が 0 回のケースは、見張りが落ちたのではなく変異の誤りなので、AssertionError にする。"""
+    wrong = [] if [r[0] for r in old] == [r[0] for r in rust] and rust else ['ケースの並びが違うか、ケースが無い']
+    found = []
+    for (case_id, old_lines, _), (_, new_lines, launches) in zip(old, rust):
+        wrong += [f'{case_id}: 旧版流しの不合格: {text}' for verdict, _, text in old_lines if verdict != 'PASS']
+        if len(old_lines) != len(new_lines) or not old_lines:
+            wrong.append(f'{case_id}: 確かめの行の数が違うか 0(旧 {len(old_lines)} / Rust {len(new_lines)})')
+        if launches < 1:
+            wrong.append(f'{case_id}: Rust の起動が 0 回')
+        found += [f'{case_id}: {text}' for verdict, cid, text in new_lines
+                  if verdict == 'FAIL' and (cid, text_key(text)) not in allowed]
+    if wrong:
+        raise AssertionError(f'変異の誤り: 旧 selftest の流しが成り立たない: {wrong[:5]}')
+    return found
 
 
 def unit_tests_fail(copy, target_dir):
@@ -247,12 +293,12 @@ def run_take_one(patch, base):
     return '; '.join(problems) or None
 
 
-def compare_group_failures(copy, fixture, group):
-    """S3I-C の比較器の群(名前の先頭が group)を流し、失敗の数を返す。"""
+def run_compare_group(copy, fixture, group):
+    """S3I-C の比較器の群(名前の先頭が group)を流す。(stdout, stderr)。"""
     done = subprocess.run([sys.executable, '-B', str(copy / 'native/ci/check_implement_guard_compare.py'), '--fixture',
                            str(fixture), '--group', group, '--skip-self-tests', '--require-strace'],
                           capture_output=True, timeout=3600)
-    return compare_failures(group, done.stdout.decode(errors='replace'), done.stderr.decode(errors='replace'))
+    return done.stdout.decode(errors='replace'), done.stderr.decode(errors='replace')
 
 
 def compare_failures(group, stdout, stderr):
@@ -262,17 +308,27 @@ def compare_failures(group, stdout, stderr):
     return sum(int(failed) for _, failed in rows)
 
 
+def retake_failures(group, stdout, stderr):
+    """r- の変異の比較器の結果: compare の読みが旧版と違った件の数。準備の失敗など、ほかの失敗が 1 つでもあれば、
+    見張りが落ちたのではなく変異の誤りなので AssertionError にする。"""
+    count = compare_failures(group, stdout, stderr)
+    rows = re.findall(r'^  異常: (.*)$', stdout, re.M)
+    other = [row for row in rows if not re.search(r'compare(?: --run-rc \d+)?\(記録 [OR]\)', row)]
+    if other or len(rows) != count:
+        raise AssertionError(f'変異の誤り: compare の読みの違いでない失敗がある(失敗 {count} 件・行 {len(rows)}): {other[:3]}')
+    return count
+
+
 def compare_selftest_problems(copy, fixture, base, ids):
-    """S3I-C の比較器の Rust 流しを、決めた ID だけで流す。(問題の一覧, 見落としの印の数)。"""
+    """旧 selftest を、compare だけを Rust へ渡す包みで、決めた ID だけ流す。Rust 流しの、許す一覧の外の FAIL の一覧。"""
     C = load_module(copy / 'native/ci/check_implement_guard_compare.py', 'mutation_compare')
     C.T.FIXTURE = str(fixture)
     root = base / 'compare-selftest'
     root.mkdir()
-    old = [C.selftest_once(i, root, False)[0] for i in ids]
-    rust = [C.selftest_once(i, root, True) for i in ids]
+    old = [C.selftest_once(i, root, False) for i in ids]
+    rust = [C.selftest_once(i, root, True, ('compare',)) for i in ids]
     allowed = {(e['case'], e['line']) for e in C.fixed_json('selftest_allowed.json')['items'] if e['case'] in ids}
-    _, _, problems = C.A.judge_selftest(old, [r for r, _ in rust], allowed, 1)
-    return problems, sum(len(missed) for _, missed in rust)
+    return selftest_detections(old, rust, allowed, C.A.selftest_text_key)
 
 
 def run_compare_one(patch, base):
@@ -285,20 +341,39 @@ def run_compare_one(patch, base):
     fixture = build(copy, base / 'target')
     seen, problems = [], []
     for group in groups:
-        failures = compare_group_failures(copy, fixture, group)
+        failures = compare_failures(group, *run_compare_group(copy, fixture, group))
         seen.append(f'比較器の失敗 {failures} 件(群 {group.strip()})')
         if failures == 0:
             problems.append(f'{name}: S3I-C の比較器の群 {group.strip()} が落ちない(生き残った)')
     if ids:
-        found, missed = compare_selftest_problems(copy, fixture, base, ids)
-        seen.append(f'Rust 流しの旧 selftest の問題 {len(found)} 件・見落としの印 {missed} 件({",".join(ids)})')
-        if not found or not missed:
-            problems.append(f'{name}: Rust 流しの旧 selftest({",".join(ids)})が、見落としの印つきで落ちない(生き残った)')
+        found = compare_selftest_problems(copy, fixture, base, ids)
+        seen.append(f'Rust 流しの旧 selftest の、許す一覧の外の問題 {len(found)} 件({",".join(ids)})')
+        if not found:
+            problems.append(f'{name}: Rust 流しの旧 selftest({",".join(ids)})が落ちない(生き残った)')
     print(f'S3I-C 変異 {name}: ' + '・'.join(seen), flush=True)
     return '; '.join(problems) or None
 
 
+def run_retake_one(patch, base):
+    name = patch.name[:-len('.patch')]
+    copy = make_copy(base)
+    applied = subprocess.run(['git', '-C', str(copy), 'apply', '--unidiff-zero', str(patch)], capture_output=True)
+    if applied.returncode:
+        return f'{name}: 当たらない(patch の誤り): ' + applied.stderr.decode(errors='replace')
+    fixture = build(copy, base / 'target')
+    seen, problems = [], []
+    for group in RETAKE_TARGETS[name]:
+        failures = retake_failures(group, *run_compare_group(copy, fixture, group))
+        seen.append(f'比較器の失敗 {failures} 件(群 {group.strip()})')
+        if failures == 0:
+            problems.append(f'{name}: S3I-C の比較器の群 {group.strip()} が落ちない(生き残った)')
+    print(f'S3I-C2 変異 {name}: ' + '・'.join(seen), flush=True)
+    return '; '.join(problems) or None
+
+
 def run_one(patch, base):
+    if patch.name.startswith('r-'):
+        return run_retake_one(patch, base)
     if patch.name.startswith('c-'):
         return run_compare_one(patch, base)
     if patch.name.startswith('t-'):
@@ -346,7 +421,7 @@ def main(argv=None):
         print(f'S3I-A 変異: 不合格: {problem}', file=sys.stderr)
     if problems:
         return 1
-    print('S3I-A・S3I-B・S3I-C 変異: 合格(全部の変異で、決めた見張りが落ちた)')
+    print('S3I-A・S3I-B・S3I-C・S3I-C2 変異: 合格(全部の変異で、決めた見張りが落ちた)')
     return 0
 
 

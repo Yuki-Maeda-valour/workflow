@@ -253,6 +253,10 @@ class SafetyTests(unittest.TestCase):
         for call in ('open("/a/%s-x", O_RDONLY) = -1 ENOENT', 'openat(3, "%s", O_RDONLY) = 4', 'readlink("/a/%s", ""..., 9) = 1',
                      'readlinkat(3, "x%sy", ""..., 9) = 1'):
             with self.subTest(call): self.assertTrue(checker.trace_problems(good + '12 ' + call % MARK + '\n'))
+        # 目印が結果の側にだけある呼出しが、2 行に分かれたとき(#614)
+        for call, result in (('openat(3</a>, "link", O_RDONLY', ') = 4</a/%s>'), ('readlink("/a/link", ', '"%s", 99) = 9')):
+            text = '12 %s <unfinished ...>\n13 close(3) = 0\n12 <... %s resumed>%s\n' % (call, call.split('(')[0], result % MARK)
+            with self.subTest(split=call): self.assertEqual(len(checker.trace_problems(good + text)), 1)
 
     def test_opened_bodies_are_found_by_their_real_path(self):
         text = '\n'.join(('12 openat(AT_FDCWD</w>, "/r/x", O_RDONLY) = 5</r/x>', '12 openat(5</r>, "y", O_RDONLY <unfinished ...>',

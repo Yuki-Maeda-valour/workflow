@@ -150,37 +150,44 @@ pub fn startup() -> Result<()> {
     }
     Ok(())
 }
+/// The traceback of the old helper and the script's last line. Only the
+/// source-location fields differ from the legacy helper, as approved on
+/// 2026-11-11: the stack, old lines, source text and exception remain.
+fn traceback(frames: &[(u32, &str, &str)], exception: &str) -> Failure {
+    let mut text = String::from("Traceback (most recent call last):\n");
+    for (line, function, source) in frames {
+        text +=
+            &format!("  File \"secret-profiles.py\", line {line}, in {function}\n    {source}\n");
+    }
+    text += exception;
+    text += "\nERROR [internal] secret profile の和集合を作れない\n";
+    Failure::raw(20, text.into_bytes())
+}
 pub fn unicode_failure(message: &str) -> Failure {
-    // Only these three source-location fields differ from the legacy helper, as
-    // approved on 2026-11-11. The stack, old lines, source text, and exception remain.
     let line =
         r#"sys.stdout.buffer.write(b"".join(item.encode("utf-8") + b"\0" for item in unique))"#;
-    let trace = [
-        "Traceback (most recent call last):\n",
-        "  File \"secret-profiles.py\", line 287, in <module>\n",
-        "    sys.exit(main())\n",
-        "  File \"secret-profiles.py\", line 279, in main\n",
-        "    ",
-        line,
-        "\n",
-        "  File \"secret-profiles.py\", line 279, in <genexpr>\n",
-        "    ",
-        line,
-        "\n",
-        "UnicodeEncodeError: ",
-        message,
-        "\n",
-    ]
-    .concat();
-    Failure::raw(
-        20,
-        [
-            trace.into_bytes(),
-            "ERROR [internal] secret profile の和集合を作れない\n"
-                .as_bytes()
-                .to_vec(),
-        ]
-        .concat(),
+    traceback(
+        &[
+            (287, "<module>", "sys.exit(main())"),
+            (279, "main", line),
+            (279, "<genexpr>", line),
+        ],
+        &format!("UnicodeEncodeError: {message}"),
+    )
+}
+/// Git's answer was not ASCII where the old helper decoded it (#628).
+pub fn ascii_failure(line: u32, source: &str, byte: u8, position: usize) -> Failure {
+    let refs = "refs = [commit_ref(str(root), ref, length) for ref in args.ref]";
+    traceback(
+        &[
+            (287, "<module>", "sys.exit(main())"),
+            (262, "main", refs),
+            (262, "<listcomp>", refs),
+            (line, "commit_ref", source),
+        ],
+        &format!(
+            "UnicodeDecodeError: 'ascii' codec can't decode byte 0x{byte:02x} in position {position}: ordinal not in range(128)"
+        ),
     )
 }
 #[cfg(test)]

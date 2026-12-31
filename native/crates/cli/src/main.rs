@@ -11,7 +11,7 @@ use dev_workflow_core::{
 };
 use std::ffi::OsString;
 
-const HELP: &str = "使い方:\n  dev-workflow --version\n  dev-workflow --help\n  dev-workflow probe --json\n  dev-workflow probe --self-sha256\n  dev-workflow resolve-task-dir --project-root ROOT [--task-dir PATH]\n  dev-workflow loop-state COMMAND [ARGS...]\n  dev-workflow environment-guard COMMAND [ARGS...]\n  dev-workflow environment-guard-held COMMAND [ARGS...]\n";
+const HELP: &str = "使い方:\n  dev-workflow --version\n  dev-workflow --help\n  dev-workflow probe --json\n  dev-workflow probe --self-sha256\n  dev-workflow resolve-task-dir --project-root ROOT [--task-dir PATH]\n  dev-workflow loop-state COMMAND [ARGS...]\n  dev-workflow environment-guard COMMAND [ARGS...]\n  dev-workflow environment-guard-held COMMAND [ARGS...]\n  dev-workflow implement-guard COMMAND [ARGS...]\n  dev-workflow diff-snapshot [ARGS...]\n";
 
 fn main() -> std::process::ExitCode {
     let args = std::env::args_os().skip(1).collect::<Vec<_>>();
@@ -138,6 +138,19 @@ mod tests {
         assert_eq!(stand_in_code("loop-state"), ExitCode::new(202));
     }
 
+    // 2 つの置き換えは、渡った引数が `argument` だけ(コマンド名を含まない)であることも確かめる。
+    #[test]
+    fn implement_guard_and_diff_snapshot_reach_their_entries_without_the_command_name() {
+        assert_eq!(stand_in_code("implement-guard"), ExitCode::new(203));
+        assert_eq!(stand_in_code("diff-snapshot"), ExitCode::new(204));
+    }
+
+    #[test]
+    fn restore_taskmd_is_not_a_command() {
+        let output = run(&["restore-taskmd".into()]);
+        assert_eq!(output.code, ExitCode::USAGE);
+    }
+
     #[test]
     fn registered_commands_receive_arguments_and_the_same_io() {
         let commands = [commands::Command {
@@ -173,7 +186,9 @@ mod tests {
                 "resolve-task-dir",
                 "loop-state",
                 "environment-guard",
-                "environment-guard-held"
+                "environment-guard-held",
+                "implement-guard",
+                "diff-snapshot"
             ]
         );
     }

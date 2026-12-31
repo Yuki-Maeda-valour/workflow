@@ -1,0 +1,19 @@
+{
+ "name": "u-help-21-seconds",
+ "function": "HELP_TIMEOUT",
+ "covers": [],
+ "about": "ヘルプ照合の秒数を 21 にする",
+ "file": "native/crates/cli/src/commands/implement_agent/common_run.rs",
+ "old": "pub const HELP_TIMEOUT: &[u8] = b\"20\";",
+ "new": "pub const HELP_TIMEOUT: &[u8] = b\"21\";",
+ "implement": {
+  "set": "run",
+  "group": "起動",
+  "case": "fd-道1"
+ },
+ "review": {
+  "set": "run",
+  "group": "起動",
+  "case": "fd-道1"
+ }
+}

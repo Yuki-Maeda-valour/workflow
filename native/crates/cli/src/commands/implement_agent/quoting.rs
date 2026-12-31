@@ -1,6 +1,7 @@
-//! 値を文に出すときの引用: coreutils 9.4 の `quote`(`mktemp`)・`quoteaf`(`rm`)・`quotef`(`wc`)と、bash 5.2.21 の
+//! 値を文に出すときの引用: coreutils 9.4 の `quote`(`mktemp`)・`quoteaf`(`rm`)・`quotef`(`cat`)と、bash 5.2.21 の
 //! `printable_filename`(`cd` の失敗の文)。S3I-A の `implement_guard/text.rs` は C の地域設定だけを扱うので、
 //! ここでは文字コード(ASCII・UTF-8)で、非 ASCII の字を字のまま出すかを分ける。
+use super::bash_text::{BashText, UnsupportedCodeset};
 use super::locale::Codeset;
 use super::wprint::printable;
 
@@ -178,48 +179,25 @@ pub fn quoteaf(value: &[u8], codeset: &Codeset) -> Vec<u8> {
     shell_pass(value, codeset, first.pending).out
 }
 
-/// 値の中の字が全部そのまま出せるか(bash の `ansic_shouldquote`)。
-fn needs_ansic(value: &[u8], codeset: &Codeset) -> bool {
-    let mut index = 0usize;
-    while let Some(rest) = value.get(index..).filter(|rest| !rest.is_empty()) {
-        let (length, shown) = next(rest, codeset);
-        if !shown {
-            return true;
-        }
-        index += length;
+/// bash の `printable_filename`(要るときだけ `$'…'` にする)。動かさない文字コードは、どちらの側も、`cd` の文を出す行より
+/// 前に終了値 20 で止まるので、ここまでは来ない。
+pub fn printable_filename(value: &[u8], text: &Result<BashText, UnsupportedCodeset>) -> Vec<u8> {
+    match text {
+        Ok(text) => text.printable_filename(value, &printable),
+        Err(_) => value.to_vec(),
     }
-    false
 }
 
-/// bash の `printable_filename`(要るときだけ `$'…'` にする)。
-pub fn printable_filename(value: &[u8], codeset: &Codeset) -> Vec<u8> {
-    if !needs_ansic(value, codeset) {
-        return value.to_vec();
+/// coreutils の `quotef`(shell_escape_quoting_style と、引用する字の `:`。シェルの特別な字か、`:` か、そのまま出せない字があるときだけ囲む)。
+pub fn quotef(value: &[u8], codeset: &Codeset) -> Vec<u8> {
+    let quoted = quoteaf(value, codeset);
+    let special = value.iter().enumerate().any(|(index, byte)| match byte {
+        b'#' | b'~' => index == 0,
+        b'{' | b'}' => value.len() == 1,
+        _ => b" !\"$&()*:;<=>[^`|?\\'".contains(byte),
+    });
+    if special || value.is_empty() || quoted != [b"'", value, b"'"].concat() {
+        return quoted;
     }
-    let mut out = b"$'".to_vec();
-    let mut index = 0usize;
-    while let Some(rest) = value.get(index..).filter(|rest| !rest.is_empty()) {
-        let byte = rest.first().copied().unwrap_or(0);
-        let escaped = match byte {
-            0x1b => Some(b'E'),
-            b'\\' | b'\'' => Some(byte),
-            _ => letter(byte),
-        };
-        if let Some(escaped) = escaped {
-            out.extend_from_slice(&[b'\\', escaped]);
-            index += 1;
-            continue;
-        }
-        let (length, shown) = next(rest, codeset);
-        if shown {
-            out.extend_from_slice(rest.get(..length).unwrap_or_default());
-            index += length;
-        } else {
-            // 印字できない字は、1 バイトずつ 8 進にする。
-            out.extend_from_slice(format!("\\{byte:03o}").as_bytes());
-            index += 1;
-        }
-    }
-    out.push(b'\'');
-    out
+    value.to_vec()
 }

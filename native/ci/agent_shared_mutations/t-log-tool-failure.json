@@ -1,0 +1,19 @@
+{
+ "name": "t-log-tool-failure",
+ "function": "run_tool",
+ "covers": [],
+ "about": "`--log-file` の dirname・basename の失敗で止まらない",
+ "file": "native/crates/cli/src/commands/implement_agent/common_state.rs",
+ "old": "    if status != 0 {\n        return Err(shell.fail(status, site.line));",
+ "new": "    if status > 128 {\n        return Err(shell.fail(status, site.line));",
+ "implement": {
+  "set": "args",
+  "group": "想定外の失敗",
+  "case": "dirname"
+ },
+ "review": {
+  "set": "args",
+  "group": "--log-file",
+  "case": "-で始まる値[-x]"
+ }
+}

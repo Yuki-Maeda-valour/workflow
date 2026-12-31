@@ -1,0 +1,9 @@
+{
+ "name": "m43-notice-core",
+ "group": "知らせの行",
+ "case": "後始末-rm-core",
+ "about": "(core dumped) の付記を出さない",
+ "file": "native/crates/cli/src/commands/implement_agent/launch.rs",
+ "old": "    if core {\n        text",
+ "new": "    if core && command.is_empty() {\n        text"
+}

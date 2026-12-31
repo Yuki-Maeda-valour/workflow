@@ -1,0 +1,150 @@
+# implement-guard-selftest.sh と diff-snapshot-selftest.sh を、共通の入口(launch.sh)を経て流すとき(#626)に、効かない確かめ。
+# run-all.py が、未設定と rust(DEV_WORKFLOW_ENGINE=rust)の 2 通りで流し、落ちた行がこの表と完全に同じことを確かめる。
+# 表に無い失敗も、表にあるのに落ちなかった行も不合格になる。落ちる行が増えたら、先に理由を確かめる。旧版が 0 以外で終わる入力を
+# Rust が 0 にしたのなら、ここに足さずに直す。
+# 列(タブ区切り): 対象 / 設定(both = 2 通りとも・unset・rust) / 扱い / 名前 / 件数 / 理由
+# 扱い: skip = 流さない(名前はケースの ID。件数は、直接流したときの確かめの数) / fail = 落ちる(名前は「FAIL  」の後の文面。件数は落ちる数)
+# 文面の中の、流すたびに変わる所は <STATE>・<TMP>・<SHA256> に置き換えて書く(run-all.py の VIA_VOLATILE)。
+implement-guard	both	skip	L	168	旧版の本文を 1 か所ずつ壊した写しを流すケース。対象が受け渡しの 1 枚なので、壊す行が無い
+implement-guard	both	skip	N13	12	旧版の本文から関数を取り出して試すケース。対象が受け渡しの 1 枚なので、取り出せない
+implement-guard	both	skip	N14	33	旧版の本文から関数を取り出して試すケース。対象が受け渡しの 1 枚なので、取り出せない
+implement-guard	both	fail	J9 同梱helper不在 → 33(実際: 0 / 期待: 33)	1	旧版の本文か関数を写して(書き換えて)試すケース。対象が受け渡しの 1 枚なので、写しにならない
+implement-guard	both	fail	J9 同梱helper不在: runtime-unavailable(stdout に行が無い: REASON=runtime-unavailable)	1	旧版の本文か関数を写して(書き換えて)試すケース。対象が受け渡しの 1 枚なので、写しにならない
+implement-guard	both	fail	J9 同梱helper不在: TEMP=none(stdout に行が無い: TEMP=none)	1	旧版の本文か関数を写して(書き換えて)試すケース。対象が受け渡しの 1 枚なので、写しにならない
+implement-guard	both	fail	J9 同梱helper不在: TOUCHED=none(stdout に行が無い: TOUCHED=none)	1	旧版の本文か関数を写して(書き換えて)試すケース。対象が受け渡しの 1 枚なので、写しにならない
+implement-guard	both	fail	J9 同梱helper不在: 元bytes保持(実際: <SHA256> / 期待: <SHA256>)	1	旧版の本文か関数を写して(書き換えて)試すケース。対象が受け渡しの 1 枚なので、写しにならない
+implement-guard	both	fail	J9 同梱helper構文不正 → 33(実際: 0 / 期待: 33)	1	旧版の本文か関数を写して(書き換えて)試すケース。対象が受け渡しの 1 枚なので、写しにならない
+implement-guard	both	fail	J9 同梱helper構文不正: runtime-unavailable(stdout に行が無い: REASON=runtime-unavailable)	1	旧版の本文か関数を写して(書き換えて)試すケース。対象が受け渡しの 1 枚なので、写しにならない
+implement-guard	both	fail	J9 同梱helper構文不正: 元mode保持(実際: 644 / 期待: 640)	1	旧版の本文か関数を写して(書き換えて)試すケース。対象が受け渡しの 1 枚なので、写しにならない
+implement-guard	both	fail	J9 Python起動不能: 元bytes保持(実際: <SHA256> / 期待: <SHA256>)	1	旧版の本文か関数を写して(書き換えて)試すケース。対象が受け渡しの 1 枚なので、写しにならない
+implement-guard	both	fail	J10 exec前の所有不明一時物: helperへ引き渡さず33(実際: 0 / 期待: 33)	1	旧版の本文か関数を写して(書き換えて)試すケース。対象が受け渡しの 1 枚なので、写しにならない
+implement-guard	both	fail	J10 所有不明一時物: cleanup-failed(stdout に行が無い: REASON=cleanup-failed)	1	旧版の本文か関数を写して(書き換えて)試すケース。対象が受け渡しの 1 枚なので、写しにならない
+implement-guard	both	fail	J10 所有不明一時物: TEMP=unknown(stdout に行が無い: TEMP=unknown)	1	旧版の本文か関数を写して(書き換えて)試すケース。対象が受け渡しの 1 枚なので、写しにならない
+implement-guard	both	fail	J10 所有不明一時物: TOUCHED=none(stdout に行が無い: TOUCHED=none)	1	旧版の本文か関数を写して(書き換えて)試すケース。対象が受け渡しの 1 枚なので、写しにならない
+implement-guard	both	fail	J10 所有不明一時物: 元bytes保持(実際: <SHA256> / 期待: <SHA256>)	1	旧版の本文か関数を写して(書き換えて)試すケース。対象が受け渡しの 1 枚なので、写しにならない
+implement-guard	both	fail	J10 中断fixture: 元bytes保持(実際: <SHA256> / 期待: <SHA256>)	1	旧版の本文か関数を写して(書き換えて)試すケース。対象が受け渡しの 1 枚なので、写しにならない
+implement-guard	both	fail	J10 中断fixture: 元mode保持(実際: 644 / 期待: 640)	1	旧版の本文か関数を写して(書き換えて)試すケース。対象が受け渡しの 1 枚なので、写しにならない
+implement-guard	both	fail	M23 設定本文予算: 上限なし版だけが20候補の state を作れる(実際: 20 / 期待: 0)	1	旧版の本文か関数を写して(書き換えて)試すケース。対象が受け渡しの 1 枚なので、写しにならない
+implement-guard	both	fail	M23 設定本文予算: 累積超過 state の config-check は33(実際: 2 / 期待: 33)	1	旧版の本文か関数を写して(書き換えて)試すケース。対象が受け渡しの 1 枚なので、写しにならない
+implement-guard	both	fail	M23 設定本文予算: 累積超過 state の compare は33(実際: 2 / 期待: 33)	1	旧版の本文か関数を写して(書き換えて)試すケース。対象が受け渡しの 1 枚なので、写しにならない
+implement-guard	both	fail	M24 実効設定予算: Git予約なし版は対照stateを作れる(実際: 20 / 期待: 0)	1	旧版の本文か関数を写して(書き換えて)試すケース。対象が受け渡しの 1 枚なので、写しにならない
+implement-guard	both	fail	M24 実効設定予算: compareでも全Git予定読取の超過を止める(実際: 2 / 期待: 33)	1	旧版の本文か関数を写して(書き換えて)試すケース。対象が受け渡しの 1 枚なので、写しにならない
+implement-guard	both	fail	M24 実効設定予算: compareはretake-failed(stdout に行が無い: REASON=retake-failed)	1	旧版の本文か関数を写して(書き換えて)試すケース。対象が受け渡しの 1 枚なので、写しにならない
+implement-guard	both	fail	N4 F=16G+D+32Nの残額exactは成功(32Nは1回)(実際: 127 / 期待: 0)	1	旧版の本文か関数を写して(書き換えて)試すケース。対象が受け渡しの 1 枚なので、写しにならない
+implement-guard	both	fail	N4 metadata単独: 残額32Bは成功(実際: 127 / 期待: 0)	1	旧版の本文か関数を写して(書き換えて)試すケース。対象が受け渡しの 1 枚なので、写しにならない
+implement-guard	both	fail	N4 ゼロFと大きな積の飽和(実際: 1 / 期待: 0)	1	旧版の本文か関数を写して(書き換えて)試すケース。対象が受け渡しの 1 枚なので、写しにならない
+implement-guard	both	fail	N4 生成設定16MiB exactと+1byte拒否(実際: 1 / 期待: 0)	1	旧版の本文か関数を写して(書き換えて)試すケース。対象が受け渡しの 1 枚なので、写しにならない
+implement-guard	both	fail	N8 context 2000成功・2001拒否(実際: 127 / 期待: 0)	1	旧版の本文か関数を写して(書き換えて)試すケース。対象が受け渡しの 1 枚なので、写しにならない
+implement-guard	both	fail	N8 context depth40成功・41拒否(実際: 127 / 期待: 0)	1	旧版の本文か関数を写して(書き換えて)試すケース。対象が受け渡しの 1 枚なので、写しにならない
+implement-guard	both	fail	N8 selectorコピー200MiB exact/+1・選択path2000/2001(実際: 1 / 期待: 0)	1	旧版の本文か関数を写して(書き換えて)試すケース。対象が受け渡しの 1 枚なので、写しにならない
+diff-snapshot	both	fail	④″(ii) 設定検査を外した変異版: exit 0(実際: 22 / 期待: 0)	1	旧版の本文か関数を写して(書き換えて)試すケース。対象が受け渡しの 1 枚なので、写しにならない
+diff-snapshot	both	fail	④″(ii) --no-textconv により実内容が出る	1	旧版の本文か関数を写して(書き換えて)試すケース。対象が受け渡しの 1 枚なので、写しにならない
+diff-snapshot	both	fail	④″(ii) CONVERTED: が出力全体に無い	1	旧版の本文か関数を写して(書き換えて)試すケース。対象が受け渡しの 1 枚なので、写しにならない
+diff-snapshot	both	fail	④‴H1 検査を外した変異版は偽gitlinkを通す(実際: 22 / 期待: 0)	1	旧版の本文か関数を写して(書き換えて)試すケース。対象が受け渡しの 1 枚なので、写しにならない
+diff-snapshot	both	fail	H2 C1全32文字が各1個の?になり正常UTF-8を保持する(実際:  / 期待: 日本語éà€🙂 ÀÁÂÃÄÅÆÇÈÉÊËÌÍÎÏÐÑÒÓÔÕÖ×ØÙÚÛÜÝÞß????????????????????????????????)	1	旧版の本文か関数を写して(書き換えて)試すケース。対象が受け渡しの 1 枚なので、写しにならない
+diff-snapshot	both	fail	H2 既存C0全31文字とDELの置換を保持する	1	旧版の本文か関数を写して(書き換えて)試すケース。対象が受け渡しの 1 枚なので、写しにならない
+diff-snapshot	both	fail	H2 200文字で切る前にC1を置換する	1	旧版の本文か関数を写して(書き換えて)試すケース。対象が受け渡しの 1 枚なので、写しにならない
+diff-snapshot	both	fail	H2 疑い行の全4列をsnapshot表示で置換する	1	旧版の本文か関数を写して(書き換えて)試すケース。対象が受け渡しの 1 枚なので、写しにならない
+diff-snapshot	both	fail	H2 疑い行の全4列をstderr表示で置換する	1	旧版の本文か関数を写して(書き換えて)試すケース。対象が受け渡しの 1 枚なので、写しにならない
+implement-guard	rust	fail	J9 Python起動不能 → 33(実際: 0 / 期待: 33)	1	Rust は python3 と補助のスクリプトを起動しないので、偽の python3 で起こす故障が起きない(S3I-A の許す失敗の一覧)
+implement-guard	rust	fail	J9 Python起動不能: runtime-unavailable(stdout に行が無い: REASON=runtime-unavailable)	1	Rust は python3 と補助のスクリプトを起動しないので、偽の python3 で起こす故障が起きない(S3I-A の許す失敗の一覧)
+implement-guard	rust	fail	J10 execそのものの失敗 → 33(実際: 0 / 期待: 33)	1	Rust は python3 と補助のスクリプトを起動しないので、偽の python3 で起こす故障が起きない(S3I-A の許す失敗の一覧)
+implement-guard	rust	fail	J10 exec失敗: runtime-unavailable(stdout に行が無い: REASON=runtime-unavailable)	1	Rust は python3 と補助のスクリプトを起動しないので、偽の python3 で起こす故障が起きない(S3I-A の許す失敗の一覧)
+implement-guard	rust	fail	J10 exec前に捕捉したTERM → 20(実際: 0 / 期待: 20)	1	Rust は python3 と補助のスクリプトを起動しないので、偽の python3 で起こす故障が起きない(S3I-A の許す失敗の一覧)
+implement-guard	rust	fail	J10 exec前TERM: interrupted(stdout に行が無い: REASON=interrupted)	1	Rust は python3 と補助のスクリプトを起動しないので、偽の python3 で起こす故障が起きない(S3I-A の許す失敗の一覧)
+implement-guard	rust	fail	J10 exec前TERM: TOUCHED=none(stdout に行が無い: TOUCHED=none)	1	Rust は python3 と補助のスクリプトを起動しないので、偽の python3 で起こす故障が起きない(S3I-A の許す失敗の一覧)
+implement-guard	rust	fail	J10 exec後KILLは非成功137(実際: 0 / 期待: 137)	1	Rust は python3 と補助のスクリプトを起動しないので、偽の python3 で起こす故障が起きない(S3I-A の許す失敗の一覧)
+implement-guard	rust	fail	J10 exec後KILLは無応答: callerでunknownと扱う(実際: 43 / 期待: 0)	1	Rust は python3 と補助のスクリプトを起動しないので、偽の python3 で起こす故障が起きない(S3I-A の許す失敗の一覧)
+implement-guard	rust	fail	M23 設定本文予算: 17 MiB 候補の config-check は33(実際: 1 / 期待: 33)	1	偽の sha256sum の出力が入口の形に合わず、入口が ERROR [hash] で止まる(製品は動いていない。直接の比べは S3I-C の比較器)
+implement-guard	rust	fail	M23 設定本文予算: 17 MiB 候補の compare は33(実際: 1 / 期待: 33)	1	偽の sha256sum の出力が入口の形に合わず、入口が ERROR [hash] で止まる(製品は動いていない。直接の比べは S3I-C の比較器)
+implement-guard	rust	fail	P2 印の名前にフォルダ: STATE_DIR は決めた名前(stdout に行が無い: STATE_DIR=<STATE>/dev-workflow/guard-p2dir)	1	旧版が起動する道具(mktemp・link・rm・od など)の偽物で起こす故障が、道具を起動しない Rust では起きない(S3I-A・S3I-B の許す失敗の一覧)
+implement-guard	rust	fail	P2 印の名前にフォルダ: OWNER_MARK=no(stdout に行が無い: OWNER_MARK=no)	1	旧版が起動する道具(mktemp・link・rm・od など)の偽物で起こす故障が、道具を起動しない Rust では起きない(S3I-A・S3I-B の許す失敗の一覧)
+implement-guard	rust	fail	P2 印の名前にフォルダ: NOTE を出す(stderr に無い: NOTE: 所属の印を書けない:)	1	旧版が起動する道具(mktemp・link・rm・od など)の偽物で起こす故障が、道具を起動しない Rust では起きない(S3I-A・S3I-B の許す失敗の一覧)
+implement-guard	rust	fail	P2 印の名前にフォルダ: cleanup は exit 0(実際: 2 / 期待: 0)	1	旧版が起動する道具(mktemp・link・rm・od など)の偽物で起こす故障が、道具を起動しない Rust では起きない(S3I-A・S3I-B の許す失敗の一覧)
+implement-guard	rust	fail	P2 印の名前にフォルダを指すリンク: OWNER_MARK=no(stdout に行が無い: OWNER_MARK=no)	1	旧版が起動する道具(mktemp・link・rm・od など)の偽物で起こす故障が、道具を起動しない Rust では起きない(S3I-A・S3I-B の許す失敗の一覧)
+implement-guard	rust	fail	P2 印の名前にフォルダを指すリンク: cleanup は exit 0(実際: 2 / 期待: 0)	1	旧版が起動する道具(mktemp・link・rm・od など)の偽物で起こす故障が、道具を起動しない Rust では起きない(S3I-A・S3I-B の許す失敗の一覧)
+implement-guard	rust	fail	P2 印の名前が空いている(対照): 印が在る	1	旧版が起動する道具(mktemp・link・rm・od など)の偽物で起こす故障が、道具を起動しない Rust では起きない(S3I-A・S3I-B の許す失敗の一覧)
+implement-guard	rust	fail	P2 印の名前が空いている(対照): cleanup は exit 0(実際: 2 / 期待: 0)	1	旧版が起動する道具(mktemp・link・rm・od など)の偽物で起こす故障が、道具を起動しない Rust では起きない(S3I-A・S3I-B の許す失敗の一覧)
+implement-guard	rust	fail	P2 番号の違う印(guard_dev): cleanup は exit 0(実際: 2 / 期待: 0)	1	旧版が起動する道具(mktemp・link・rm・od など)の偽物で起こす故障が、道具を起動しない Rust では起きない(S3I-A・S3I-B の許す失敗の一覧)
+implement-guard	rust	fail	P2 番号の違う印(guard_dev): NOTE を出す(stderr に無い: NOTE: 所属の印の名前に、この記録の印と確かめられないものが在る(消さない))	1	旧版が起動する道具(mktemp・link・rm・od など)の偽物で起こす故障が、道具を起動しない Rust では起きない(S3I-A・S3I-B の許す失敗の一覧)
+implement-guard	rust	fail	P2 番号の違う印(guard_ino): cleanup は exit 0(実際: 2 / 期待: 0)	1	旧版が起動する道具(mktemp・link・rm・od など)の偽物で起こす故障が、道具を起動しない Rust では起きない(S3I-A・S3I-B の許す失敗の一覧)
+implement-guard	rust	fail	P2 番号の違う印(guard_ino): NOTE を出す(stderr に無い: NOTE: 所属の印の名前に、この記録の印と確かめられないものが在る(消さない))	1	旧版が起動する道具(mktemp・link・rm・od など)の偽物で起こす故障が、道具を起動しない Rust では起きない(S3I-A・S3I-B の許す失敗の一覧)
+implement-guard	rust	fail	P3 link なし: OWNER_MARK=no(stdout に行が無い: OWNER_MARK=no)	1	旧版が起動する道具(mktemp・link・rm・od など)の偽物で起こす故障が、道具を起動しない Rust では起きない(S3I-A・S3I-B の許す失敗の一覧)
+implement-guard	rust	fail	P3 link なし: 理由の NOTE(stderr に無い: NOTE: 所属の印を書けない: link が無い)	1	旧版が起動する道具(mktemp・link・rm・od など)の偽物で起こす故障が、道具を起動しない Rust では起きない(S3I-A・S3I-B の許す失敗の一覧)
+implement-guard	rust	fail	P3 link なし: 印を作らない	1	旧版が起動する道具(mktemp・link・rm・od など)の偽物で起こす故障が、道具を起動しない Rust では起きない(S3I-A・S3I-B の許す失敗の一覧)
+implement-guard	rust	fail	P4 link の直後の TERM(前提): link の中で止まっている	1	旧版が起動する道具(mktemp・link・rm・od など)の偽物で起こす故障が、道具を起動しない Rust では起きない(S3I-A・S3I-B の許す失敗の一覧)
+implement-guard	rust	fail	P4 link の直後の TERM: exit 20(実際: 0 / 期待: 20)	1	旧版が起動する道具(mktemp・link・rm・od など)の偽物で起こす故障が、道具を起動しない Rust では起きない(S3I-A・S3I-B の許す失敗の一覧)
+implement-guard	rust	fail	P4 link の直後の TERM: 記録が残らない(実際: 8 / 期待: 7)	1	旧版が起動する道具(mktemp・link・rm・od など)の偽物で起こす故障が、道具を起動しない Rust では起きない(S3I-A・S3I-B の許す失敗の一覧)
+implement-guard	rust	fail	P4 link の直後の TERM: 印が残らない(実際: 8 / 期待: 7)	1	旧版が起動する道具(mktemp・link・rm・od など)の偽物で起こす故障が、道具を起動しない Rust では起きない(S3I-A・S3I-B の許す失敗の一覧)
+implement-guard	rust	fail	P5 フォルダの変化(対照): 指す先が張り替わった(stdout に行が無い: TASKMD_REAL=<TMP>/p5/taskB/t.md)	1	旧版が起動する道具(mktemp・link・rm・od など)の偽物で起こす故障が、道具を起動しない Rust では起きない(S3I-A・S3I-B の許す失敗の一覧)
+implement-guard	rust	fail	P5 フォルダの変化(対照): OWNER_MARK=no(stdout に行が無い: OWNER_MARK=no)	1	旧版が起動する道具(mktemp・link・rm・od など)の偽物で起こす故障が、道具を起動しない Rust では起きない(S3I-A・S3I-B の許す失敗の一覧)
+implement-guard	rust	fail	P5 フォルダの変化(対照): NOTE を出す(stderr に無い: NOTE: 所属の印を書けない: タスク MD の在るフォルダが、印を書いた後に変わった)	1	旧版が起動する道具(mktemp・link・rm・od など)の偽物で起こす故障が、道具を起動しない Rust では起きない(S3I-A・S3I-B の許す失敗の一覧)
+implement-guard	rust	fail	P5 フォルダの変化(対照): cleanup は exit 0(実際: 2 / 期待: 0)	1	旧版が起動する道具(mktemp・link・rm・od など)の偽物で起こす故障が、道具を起動しない Rust では起きない(S3I-A・S3I-B の許す失敗の一覧)
+implement-guard	rust	fail	P5 印を消せない: take が exit 20(実際: 0 / 期待: 20)	1	旧版が起動する道具(mktemp・link・rm・od など)の偽物で起こす故障が、道具を起動しない Rust では起きない(S3I-A・S3I-B の許す失敗の一覧)
+implement-guard	rust	fail	P5 印を消せない: ERROR を出す(stderr に無い: ERROR [internal] 所属の印を消せない(タスク MD の在るフォルダが、印を書いた後に変わった)	1	旧版が起動する道具(mktemp・link・rm・od など)の偽物で起こす故障が、道具を起動しない Rust では起きない(S3I-A・S3I-B の許す失敗の一覧)
+implement-guard	rust	fail	P5 印を消せない: stdout に STATE_DIR を出さない(実際: 1 / 期待: 0)	1	旧版が起動する道具(mktemp・link・rm・od など)の偽物で起こす故障が、道具を起動しない Rust では起きない(S3I-A・S3I-B の許す失敗の一覧)
+implement-guard	rust	fail	P5 印を消せない: stdout に OWNER_MARK を出さない(実際: 1 / 期待: 0)	1	旧版が起動する道具(mktemp・link・rm・od など)の偽物で起こす故障が、道具を起動しない Rust では起きない(S3I-A・S3I-B の許す失敗の一覧)
+implement-guard	rust	fail	P5 印を消せない: 記録が残らない(実際: 10 / 期待: 8)	1	旧版が起動する道具(mktemp・link・rm・od など)の偽物で起こす故障が、道具を起動しない Rust では起きない(S3I-A・S3I-B の許す失敗の一覧)
+implement-guard	rust	fail	P5 印を消せない: 残った印を NOTE で知らせる(stderr に無い: NOTE: 所属の印を消せずに残った)	1	旧版が起動する道具(mktemp・link・rm・od など)の偽物で起こす故障が、道具を起動しない Rust では起きない(S3I-A・S3I-B の許す失敗の一覧)
+implement-guard	rust	fail	P5 印を消せない: 残った印は対応する記録の無い 1 つだけ(実際: 10 / 期待: 9)	1	旧版が起動する道具(mktemp・link・rm・od など)の偽物で起こす故障が、道具を起動しない Rust では起きない(S3I-A・S3I-B の許す失敗の一覧)
+implement-guard	rust	fail	P5 確かめられない(前提): rm が owner-* の削除を断った	1	旧版が起動する道具(mktemp・link・rm・od など)の偽物で起こす故障が、道具を起動しない Rust では起きない(S3I-A・S3I-B の許す失敗の一覧)
+implement-guard	rust	fail	P5 確かめられない: take が exit 20(実際: 0 / 期待: 20)	1	旧版が起動する道具(mktemp・link・rm・od など)の偽物で起こす故障が、道具を起動しない Rust では起きない(S3I-A・S3I-B の許す失敗の一覧)
+implement-guard	rust	fail	P5 確かめられない: ERROR を出す(stderr に無い: ERROR [internal] 所属の印を消せたか確かめられない(タスク MD の在るフォルダが、印を書いた後に変わった)	1	旧版が起動する道具(mktemp・link・rm・od など)の偽物で起こす故障が、道具を起動しない Rust では起きない(S3I-A・S3I-B の許す失敗の一覧)
+implement-guard	rust	fail	P5 確かめられない: stdout に STATE_DIR を出さない(実際: 1 / 期待: 0)	1	旧版が起動する道具(mktemp・link・rm・od など)の偽物で起こす故障が、道具を起動しない Rust では起きない(S3I-A・S3I-B の許す失敗の一覧)
+implement-guard	rust	fail	P5 確かめられない: stdout に OWNER_MARK を出さない(実際: 1 / 期待: 0)	1	旧版が起動する道具(mktemp・link・rm・od など)の偽物で起こす故障が、道具を起動しない Rust では起きない(S3I-A・S3I-B の許す失敗の一覧)
+implement-guard	rust	fail	P5 確かめられない: 記録が残らない(実際: 11 / 期待: 8)	1	旧版が起動する道具(mktemp・link・rm・od など)の偽物で起こす故障が、道具を起動しない Rust では起きない(S3I-A・S3I-B の許す失敗の一覧)
+implement-guard	rust	fail	P5 確かめられない: 残ったエントリを NOTE で知らせる(stderr に無い: NOTE: 所属の印の名前に、自分の印と確かめられないエントリが残った)	1	旧版が起動する道具(mktemp・link・rm・od など)の偽物で起こす故障が、道具を起動しない Rust では起きない(S3I-A・S3I-B の許す失敗の一覧)
+implement-guard	rust	fail	P5 確かめられない: 残った印は対応する記録の無い 1 つだけ(実際: 11 / 期待: 9)	1	旧版が起動する道具(mktemp・link・rm・od など)の偽物で起こす故障が、道具を起動しない Rust では起きない(S3I-A・S3I-B の許す失敗の一覧)
+implement-guard	rust	fail	P6 link の後に属性を取れない(前提): link が印を付けた	1	旧版が起動する道具(mktemp・link・rm・od など)の偽物で起こす故障が、道具を起動しない Rust では起きない(S3I-A・S3I-B の許す失敗の一覧)
+implement-guard	rust	fail	P6 link の後に属性を取れない(前提): タスク MD は作業ツリーの外を指す	1	旧版が起動する道具(mktemp・link・rm・od など)の偽物で起こす故障が、道具を起動しない Rust では起きない(S3I-A・S3I-B の許す失敗の一覧)
+implement-guard	rust	fail	P6 link の後に属性を取れない: take が exit 20(実際: 0 / 期待: 20)	1	旧版が起動する道具(mktemp・link・rm・od など)の偽物で起こす故障が、道具を起動しない Rust では起きない(S3I-A・S3I-B の許す失敗の一覧)
+implement-guard	rust	fail	P6 link の後に属性を取れない: ERROR を出す(stderr に無い: ERROR [internal] 所属の印を消せたか確かめられない(書いた印を確かめられない)	1	旧版が起動する道具(mktemp・link・rm・od など)の偽物で起こす故障が、道具を起動しない Rust では起きない(S3I-A・S3I-B の許す失敗の一覧)
+implement-guard	rust	fail	P6 link の後に属性を取れない: stdout に STATE_DIR を出さない(実際: 1 / 期待: 0)	1	旧版が起動する道具(mktemp・link・rm・od など)の偽物で起こす故障が、道具を起動しない Rust では起きない(S3I-A・S3I-B の許す失敗の一覧)
+implement-guard	rust	fail	P6 link の後に属性を取れない: stdout に OWNER_MARK を出さない(実際: 1 / 期待: 0)	1	旧版が起動する道具(mktemp・link・rm・od など)の偽物で起こす故障が、道具を起動しない Rust では起きない(S3I-A・S3I-B の許す失敗の一覧)
+implement-guard	rust	fail	P6 link の後に属性を取れない: 記録が残らない(実際: 12 / 期待: 11)	1	旧版が起動する道具(mktemp・link・rm・od など)の偽物で起こす故障が、道具を起動しない Rust では起きない(S3I-A・S3I-B の許す失敗の一覧)
+implement-guard	rust	fail	P6 link の後に属性を取れない: 残ったエントリを NOTE で知らせる(stderr に無い: NOTE: 所属の印の名前に、自分の印と確かめられないエントリが残った)	1	旧版が起動する道具(mktemp・link・rm・od など)の偽物で起こす故障が、道具を起動しない Rust では起きない(S3I-A・S3I-B の許す失敗の一覧)
+implement-guard	rust	fail	P6 属性を取れる(対照): OWNER_MARK=no(stdout に行が無い: OWNER_MARK=no)	1	旧版が起動する道具(mktemp・link・rm・od など)の偽物で起こす故障が、道具を起動しない Rust では起きない(S3I-A・S3I-B の許す失敗の一覧)
+implement-guard	rust	fail	P6 属性を取れる(対照): cleanup は exit 0(実際: 2 / 期待: 0)	1	旧版が起動する道具(mktemp・link・rm・od など)の偽物で起こす故障が、道具を起動しない Rust では起きない(S3I-A・S3I-B の許す失敗の一覧)
+implement-guard	rust	fail	P8 属性だけ取れない(前提): rm が owner-* の削除を断った	1	旧版が起動する道具(mktemp・link・rm・od など)の偽物で起こす故障が、道具を起動しない Rust では起きない(S3I-A・S3I-B の許す失敗の一覧)
+implement-guard	rust	fail	P8 属性だけ取れない(前提): 印は名前に残っている	1	旧版が起動する道具(mktemp・link・rm・od など)の偽物で起こす故障が、道具を起動しない Rust では起きない(S3I-A・S3I-B の許す失敗の一覧)
+implement-guard	rust	fail	P8 属性だけ取れない: take が exit 20(実際: 0 / 期待: 20)	1	旧版が起動する道具(mktemp・link・rm・od など)の偽物で起こす故障が、道具を起動しない Rust では起きない(S3I-A・S3I-B の許す失敗の一覧)
+implement-guard	rust	fail	P8 属性だけ取れない: ERROR を出す(stderr に無い: ERROR [internal] 所属の印を消せたか確かめられない(タスク MD の在るフォルダが、印を書いた後に変わった)	1	旧版が起動する道具(mktemp・link・rm・od など)の偽物で起こす故障が、道具を起動しない Rust では起きない(S3I-A・S3I-B の許す失敗の一覧)
+implement-guard	rust	fail	P8 属性だけ取れない: stdout に STATE_DIR を出さない(実際: 1 / 期待: 0)	1	旧版が起動する道具(mktemp・link・rm・od など)の偽物で起こす故障が、道具を起動しない Rust では起きない(S3I-A・S3I-B の許す失敗の一覧)
+implement-guard	rust	fail	P8 属性だけ取れない: 記録が残らない(実際: 15 / 期待: 14)	1	旧版が起動する道具(mktemp・link・rm・od など)の偽物で起こす故障が、道具を起動しない Rust では起きない(S3I-A・S3I-B の許す失敗の一覧)
+implement-guard	rust	fail	P8 cleanup で属性だけ取れない: exit 20(実際: 2 / 期待: 20)	1	旧版が起動する道具(mktemp・link・rm・od など)の偽物で起こす故障が、道具を起動しない Rust では起きない(S3I-A・S3I-B の許す失敗の一覧)
+implement-guard	rust	fail	P8 cleanup で属性だけ取れない: ERROR を出す(stderr に無い: ERROR [internal] 保護領域は消したが、所属の印が残ったか確かめられない)	1	旧版が起動する道具(mktemp・link・rm・od など)の偽物で起こす故障が、道具を起動しない Rust では起きない(S3I-A・S3I-B の許す失敗の一覧)
+implement-guard	rust	fail	P8 cleanup で属性だけ取れない: 印は残る(消せたと言わない)	1	旧版が起動する道具(mktemp・link・rm・od など)の偽物で起こす故障が、道具を起動しない Rust では起きない(S3I-A・S3I-B の許す失敗の一覧)
+implement-guard	rust	fail	P8 属性だけ取れない: 試験の後に印が増えていない(実際: 16 / 期待: 14)	1	旧版が起動する道具(mktemp・link・rm・od など)の偽物で起こす故障が、道具を起動しない Rust では起きない(S3I-A・S3I-B の許す失敗の一覧)
+implement-guard	rust	fail	P9 tmpdir の変換の失敗: OWNER_MARK=no(stdout に行が無い: OWNER_MARK=no)	1	旧版が起動する道具(mktemp・link・rm・od など)の偽物で起こす故障が、道具を起動しない Rust では起きない(S3I-A・S3I-B の許す失敗の一覧)
+implement-guard	rust	fail	P9 tmpdir の変換の失敗: 理由の NOTE(stderr に無い: NOTE: 所属の印を書けない: パスを 16 進にできない)	1	旧版が起動する道具(mktemp・link・rm・od など)の偽物で起こす故障が、道具を起動しない Rust では起きない(S3I-A・S3I-B の許す失敗の一覧)
+implement-guard	rust	fail	P9 tmpdir の変換の失敗: 印を作らない	1	旧版が起動する道具(mktemp・link・rm・od など)の偽物で起こす故障が、道具を起動しない Rust では起きない(S3I-A・S3I-B の許す失敗の一覧)
+diff-snapshot	rust	fail	④‴H1 gitlink の列挙不能: --precheck exit 22(実際: 0 / 期待: 22)	1	偽の find で起こす故障が、find を起動しない Rust では起きない(S3D の型検査へ移した範囲 gitlink-list-fault)
+diff-snapshot	rust	fail	④‴H1 gitlink の列挙不能は理由を報告	1	偽の find で起こす故障が、find を起動しない Rust では起きない(S3D の型検査へ移した範囲 gitlink-list-fault)
+diff-snapshot	rust	fail	⑬′ realpath / readlink 無し(1 回目): exit 0(実際: 1 / 期待: 0)	1	絞った PATH に uname が無く、入口が ERROR [platform] で止まる(製品は動いていない。直接の比べは S3D の比較器)
+diff-snapshot	rust	fail	⑬′ realpath / readlink 無し(2 回目): exit 0(実際: 1 / 期待: 0)	1	絞った PATH に uname が無く、入口が ERROR [platform] で止まる(製品は動いていない。直接の比べは S3D の比較器)
+diff-snapshot	rust	fail	⑬′ フォールバックでも出力先自身を判定できる	1	絞った PATH に uname が無く、入口が ERROR [platform] で止まる(製品は動いていない。直接の比べは S3D の比較器)
+diff-snapshot	rust	fail	⑬⁗ template 付きの mktemp -d が実際に呼ばれている	1	mktemp・mv の偽物に残る記録を見る確かめ。Rust はどちらも起動しない(S3D の型検査へ移した範囲 publication-operations)
+diff-snapshot	rust	fail	⑬⁗ mv が実際に呼ばれている(実際: 0)	1	mktemp・mv の偽物に残る記録を見る確かめ。Rust はどちらも起動しない(S3D の型検査へ移した範囲 publication-operations)
+diff-snapshot	rust	fail	㉑″ --out 宛の mv 失敗: exit 20(実際: 0 / 期待: 20)	1	偽の mv で起こす故障が、mv を起動しない Rust では起きない(S3D の型検査へ移した範囲 rename-failures)
+diff-snapshot	rust	fail	㉑″ 公開済みの新しい --patch-out が削除される	1	偽の mv で起こす故障が、mv を起動しない Rust では起きない(S3D の型検査へ移した範囲 rename-failures)
+diff-snapshot	rust	fail	㉑″ 既存の --out は元の内容のまま(実際: <SHA256> / 期待: <SHA256>)	1	偽の mv で起こす故障が、mv を起動しない Rust では起きない(S3D の型検査へ移した範囲 rename-failures)
+diff-snapshot	rust	fail	㉑‴ --patch-out 宛の mv 失敗: exit 20(実際: 0 / 期待: 20)	1	偽の mv で起こす故障が、mv を起動しない Rust では起きない(S3D の型検査へ移した範囲 rename-failures)
+diff-snapshot	rust	fail	㉑‴ --patch-out は存在しない	1	偽の mv で起こす故障が、mv を起動しない Rust では起きない(S3D の型検査へ移した範囲 rename-failures)
+diff-snapshot	rust	fail	㉑‴ 既存の --out が元の内容のまま(実際: <SHA256> / 期待: <SHA256>)	1	偽の mv で起こす故障が、mv を起動しない Rust では起きない(S3D の型検査へ移した範囲 rename-failures)
+diff-snapshot	rust	fail	㉒ 既存 out なしで mv 失敗: exit 20(実際: 0 / 期待: 20)	1	偽の mv で起こす故障と中断が、mv を起動しない Rust では起きない(S3D の型検査へ移した範囲 publication-signals)
+diff-snapshot	rust	fail	㉒ --patch-out が存在しない	1	偽の mv で起こす故障と中断が、mv を起動しない Rust では起きない(S3D の型検査へ移した範囲 publication-signals)
+diff-snapshot	rust	fail	㉒ --out が存在しない	1	偽の mv で起こす故障と中断が、mv を起動しない Rust では起きない(S3D の型検査へ移した範囲 publication-signals)
+diff-snapshot	rust	fail	㉒′ patch 公開直後の中断(exist): exit 20(実際: 0 / 期待: 20)	1	偽の mv で起こす故障と中断が、mv を起動しない Rust では起きない(S3D の型検査へ移した範囲 publication-signals)
+diff-snapshot	rust	fail	㉒′ 新 patch が削除される(exist)	1	偽の mv で起こす故障と中断が、mv を起動しない Rust では起きない(S3D の型検査へ移した範囲 publication-signals)
+diff-snapshot	rust	fail	㉒′ 旧 out がそのまま残る(exist)(実際: <SHA256> / 期待: <SHA256>)	1	偽の mv で起こす故障と中断が、mv を起動しない Rust では起きない(S3D の型検査へ移した範囲 publication-signals)
+diff-snapshot	rust	fail	㉒′ patch 公開直後の中断(none): exit 20(実際: 0 / 期待: 20)	1	偽の mv で起こす故障と中断が、mv を起動しない Rust では起きない(S3D の型検査へ移した範囲 publication-signals)
+diff-snapshot	rust	fail	㉒′ 新 patch が削除される(none)	1	偽の mv で起こす故障と中断が、mv を起動しない Rust では起きない(S3D の型検査へ移した範囲 publication-signals)
+diff-snapshot	rust	fail	㉒′ --out が存在しない(none)	1	偽の mv で起こす故障と中断が、mv を起動しない Rust では起きない(S3D の型検査へ移した範囲 publication-signals)
+diff-snapshot	rust	fail	㉒″(i) out 公開の直前の中断(exist): exit 20(実際: 0 / 期待: 20)	1	偽の mv で起こす故障と中断が、mv を起動しない Rust では起きない(S3D の型検査へ移した範囲 publication-signals)
+diff-snapshot	rust	fail	㉒″(i) 新 patch が削除される(exist)	1	偽の mv で起こす故障と中断が、mv を起動しない Rust では起きない(S3D の型検査へ移した範囲 publication-signals)
+diff-snapshot	rust	fail	㉒″(i) 旧 out がそのまま残る(exist)(実際: <SHA256> / 期待: <SHA256>)	1	偽の mv で起こす故障と中断が、mv を起動しない Rust では起きない(S3D の型検査へ移した範囲 publication-signals)
+diff-snapshot	rust	fail	㉒″(ii) out 公開の直後の中断(exist): exit 20(実際: 0 / 期待: 20)	1	偽の mv で起こす故障と中断が、mv を起動しない Rust では起きない(S3D の型検査へ移した範囲 publication-signals)
+diff-snapshot	rust	fail	㉒″(i) out 公開の直前の中断(none): exit 20(実際: 0 / 期待: 20)	1	偽の mv で起こす故障と中断が、mv を起動しない Rust では起きない(S3D の型検査へ移した範囲 publication-signals)
+diff-snapshot	rust	fail	㉒″(i) 新 patch が削除される(none)	1	偽の mv で起こす故障と中断が、mv を起動しない Rust では起きない(S3D の型検査へ移した範囲 publication-signals)
+diff-snapshot	rust	fail	㉒″(i) --out が存在しない(none)	1	偽の mv で起こす故障と中断が、mv を起動しない Rust では起きない(S3D の型検査へ移した範囲 publication-signals)
+diff-snapshot	rust	fail	㉒″(ii) out 公開の直後の中断(none): exit 20(実際: 0 / 期待: 20)	1	偽の mv で起こす故障と中断が、mv を起動しない Rust では起きない(S3D の型検査へ移した範囲 publication-signals)

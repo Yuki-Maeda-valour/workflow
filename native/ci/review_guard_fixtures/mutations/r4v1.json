@@ -1,0 +1,2535 @@
+{
+ "mutations": [
+  {
+   "name": "line-62",
+   "file": "native/crates/cli/src/commands/review_guard/files.rs",
+   "edits": [
+    {
+     "old": "if absolute.has_part(&lit(\"..\")) {",
+     "new": "if (absolute.has_part(&lit(\"..\"))) && false {"
+    }
+   ],
+   "cases": [
+    "D-review-dotdot"
+   ],
+   "about": "親移動を含むパスを通す",
+   "line": 62
+  },
+  {
+   "name": "line-81",
+   "file": "native/crates/cli/src/commands/review_guard/files.rs",
+   "edits": [
+    {
+     "old": "if (old.dev, old.ino) != (now.dev, now.ino) {",
+     "new": "if ((old.dev, old.ino) != (now.dev, now.ino)) && false {"
+    }
+   ],
+   "cases": [
+    "E-parent-replaced-named",
+    "G-folder-swapped-seal",
+    "G-start-folder-swapped"
+   ],
+   "about": "親フォルダの差し替わりを見ない",
+   "line": 81
+  },
+  {
+   "name": "line-106",
+   "file": "native/crates/cli/src/commands/review_guard/files.rs",
+   "edits": [
+    {
+     "old": "\n        .map_err(|error| os_failure(&format!(\"{label}を検査できない\"), error))?;",
+     "new": "?;"
+    }
+   ],
+   "cases": [
+    "D-task-folder-no-search",
+    "D-task-missing",
+    "F-state-value-task_path-0"
+   ],
+   "about": "検査の失敗を GuardError にしない",
+   "line": 106
+  },
+  {
+   "name": "line-108",
+   "file": "native/crates/cli/src/commands/review_guard/files.rs",
+   "edits": [
+    {
+     "old": "if info.kind() != os::S_IFREG {",
+     "new": "if (info.kind() != os::S_IFREG) && false {"
+    }
+   ],
+   "cases": [
+    "D-other-task-is-link",
+    "D-task-is-link"
+   ],
+   "about": "通常ファイルでない物を通す(regular)",
+   "line": 108
+  },
+  {
+   "name": "line-118",
+   "file": "native/crates/cli/src/commands/review_guard/files.rs",
+   "edits": [
+    {
+     "old": "if initial.kind() != os::S_IFREG {",
+     "new": "if (initial.kind() != os::S_IFREG) && false {"
+    }
+   ],
+   "cases": [
+    "F-start-fifo",
+    "F-start-link",
+    "F-state-fifo"
+   ],
+   "about": "通常ファイルでない物を通す(read_regular)",
+   "line": 118
+  },
+  {
+   "name": "line-123",
+   "file": "native/crates/cli/src/commands/review_guard/files.rs",
+   "edits": [
+    {
+     "old": "if before.kind() != os::S_IFREG || identity(&initial) != identity(&before) {",
+     "new": "if (before.kind() != os::S_IFREG || identity(&initial) != identity(&before)) && false {"
+    }
+   ],
+   "cases": [
+    "E-reading-fifo-before-open",
+    "E-reading-mode-before-open",
+    "E-reading-mtime-before-open"
+   ],
+   "about": "開くまでの変化を見ない",
+   "line": 123
+  },
+  {
+   "name": "line-125",
+   "file": "native/crates/cli/src/commands/review_guard/files.rs",
+   "edits": [
+    {
+     "old": "if before.size > guard.limits.max_file_bytes {",
+     "new": "if (before.size > guard.limits.max_file_bytes) && false {"
+    }
+   ],
+   "cases": [
+    "D-file-over-limit"
+   ],
+   "about": "読み取りの上限を外す",
+   "line": 125
+  },
+  {
+   "name": "line-130",
+   "file": "native/crates/cli/src/commands/review_guard/files.rs",
+   "edits": [
+    {
+     "old": "if elapsed > guard.limits.max_read_seconds {",
+     "new": "if (elapsed > guard.limits.max_read_seconds) && false {"
+    }
+   ],
+   "cases": [
+    "D-read-time-limit",
+    "E-reading-time-limit"
+   ],
+   "about": "読み取りの時間の上限を外す",
+   "line": 130
+  },
+  {
+   "name": "line-137",
+   "file": "native/crates/cli/src/commands/review_guard/files.rs",
+   "edits": [
+    {
+     "old": "return Err(failed(\"が読取り中に増大した\"));",
+     "new": "break;"
+    }
+   ],
+   "cases": [
+    "E-reading-manifest",
+    "E-reading-review",
+    "E-reading-start"
+   ],
+   "about": "読む間の増大を別の検査に任せる",
+   "line": 137
+  },
+  {
+   "name": "line-142",
+   "file": "native/crates/cli/src/commands/review_guard/files.rs",
+   "edits": [
+    {
+     "old": "return Err(failed(\"の読取り中に差し替わった\"));",
+     "new": "let _ = failed;"
+    }
+   ],
+   "cases": [
+    "E-reading-content-after-check",
+    "E-reading-link-after-read",
+    "E-reading-mode-while-reading"
+   ],
+   "about": "読む間の差し替わりを見ない",
+   "line": 142
+  },
+  {
+   "name": "line-146",
+   "file": "native/crates/cli/src/commands/review_guard/files.rs",
+   "edits": [
+    {
+     "old": "\n            .map_err(|error| os_failure(&format!(\"{label}を安全に読めない\"), error))",
+     "new": ""
+    }
+   ],
+   "cases": [
+    "D-review-missing",
+    "F-start-gone",
+    "F-state-gone"
+   ],
+   "about": "読み取りの失敗を GuardError にしない",
+   "line": 146
+  },
+  {
+   "name": "line-156",
+   "file": "native/crates/cli/src/commands/review_guard/files.rs",
+   "edits": [
+    {
+     "old": "if raw.len() as i64 > guard.limits.max_file_bytes {",
+     "new": "if (raw.len() as i64 > guard.limits.max_file_bytes) && false {"
+    }
+   ],
+   "cases": [
+    "D-start-over-limit"
+   ],
+   "about": "出力の上限を外す",
+   "line": 156
+  },
+  {
+   "name": "line-183",
+   "file": "native/crates/cli/src/commands/review_guard/child.rs",
+   "edits": [
+    {
+     "old": "\n        .map_err(unavailable(\"git を安全に実行できない\"))?;",
+     "new": "?;"
+    }
+   ],
+   "cases": [
+    "D-git-missing",
+    "D-git-timeout"
+   ],
+   "about": "git の起動の失敗を GuardError にしない",
+   "line": 183
+  },
+  {
+   "name": "line-187",
+   "file": "native/crates/cli/src/commands/review_guard/child.rs",
+   "edits": [
+    {
+     "old": "if done.returncode != 0 {",
+     "new": "if (done.returncode != 0) && false {"
+    }
+   ],
+   "cases": [
+    "D-git-killed",
+    "D-root-empty",
+    "D-root-parent"
+   ],
+   "about": "git の失敗を見ない",
+   "line": 187
+  },
+  {
+   "name": "line-194",
+   "file": "native/crates/cli/src/commands/review_guard/paths.rs",
+   "edits": [
+    {
+     "old": "if place != root && !is_below(&root, &place) {",
+     "new": "if (place != root && !is_below(&root, &place)) && false {"
+    }
+   ],
+   "cases": [
+    "D-root-elsewhere"
+   ],
+   "about": "作業場所がルートの外でも通す",
+   "line": 194
+  },
+  {
+   "name": "line-202",
+   "file": "native/crates/cli/src/commands/review_guard/paths.rs",
+   "edits": [
+    {
+     "old": "if !parts.starts_with(&above) {",
+     "new": "if (!parts.starts_with(&above)) && false {"
+    }
+   ],
+   "cases": [
+    "D-quality-outside",
+    "D-external-dir-outside",
+    "D-external-empty-dir"
+   ],
+   "about": "管理ルートの外のパスを通す",
+   "line": 202
+  },
+  {
+   "name": "line-204",
+   "file": "native/crates/cli/src/commands/review_guard/paths.rs",
+   "edits": [
+    {
+     "old": "if rest.iter().any(|part| *part == lit(\"..\")) {",
+     "new": "if (rest.iter().any(|part| *part == lit(\"..\"))) && false {"
+    }
+   ],
+   "cases": [
+    "D-external-dir-dotdot",
+    "D-quality-dotdot"
+   ],
+   "about": "相対の名前の親移動を通す",
+   "line": 204
+  },
+  {
+   "name": "line-213",
+   "file": "native/crates/cli/src/commands/review_guard/paths.rs",
+   "edits": [
+    {
+     "old": "if error.is_instance(\"OSError\") {",
+     "new": "if error.is_instance(\"OSError\") && false {"
+    }
+   ],
+   "cases": [
+    "C-no-ignore-files",
+    "D-quality-parent-missing",
+    "D-task-parent-missing"
+   ],
+   "about": "親の解決の失敗を GuardError にしない",
+   "line": 213
+  },
+  {
+   "name": "line-215",
+   "file": "native/crates/cli/src/commands/review_guard/paths.rs",
+   "edits": [
+    {
+     "old": "if parent != *root && !is_below(root, &parent) {",
+     "new": "if (parent != *root && !is_below(root, &parent)) && false {"
+    }
+   ],
+   "cases": [
+    "D-quality-parent-link",
+    "D-task-outside",
+    "D-task-parent-link"
+   ],
+   "about": "親が管理ルートの外でも通す",
+   "line": 215
+  },
+  {
+   "name": "line-221",
+   "file": "native/crates/cli/src/commands/review_guard/child.rs",
+   "edits": [
+    {
+     "old": "if values.pop() != Some(b\"\") {",
+     "new": "if values.pop().is_none() {"
+    }
+   ],
+   "cases": [
+    "D-others-no-nul"
+   ],
+   "about": "NUL で終わらない出力を通す",
+   "line": 221
+  },
+  {
+   "name": "line-237",
+   "file": "native/crates/cli/src/commands/review_guard/child.rs",
+   "edits": [
+    {
+     "old": "if pure.is_absolute() || pure.has_part(&lit(\"..\")) || raw.is_empty() || raw == b\".\" {",
+     "new": "if (pure.is_absolute() || pure.has_part(&lit(\"..\")) || raw.is_empty() || raw == b\".\") && false {"
+    }
+   ],
+   "cases": [
+    "D-grep-bad-path",
+    "D-others-bad-0",
+    "D-others-empty-name"
+   ],
+   "about": "git の不正なパスを通す",
+   "line": 237
+  },
+  {
+   "name": "line-244",
+   "file": "native/crates/cli/src/commands/review_guard/child.rs",
+   "edits": [
+    {
+     "old": "if known.len() != paths.len() {",
+     "new": "if (known.len() != paths.len()) && false {"
+    }
+   ],
+   "cases": [
+    "D-index-conflict",
+    "D-others-duplicate",
+    "E-after-seal-index-conflict"
+   ],
+   "about": "重なったパスを通す",
+   "line": 244
+  },
+  {
+   "name": "line-246",
+   "file": "native/crates/cli/src/commands/review_guard/child.rs",
+   "edits": [
+    {
+     "old": "if paths.iter().any(|path| path.contains(&0)) {",
+     "new": "if (paths.iter().any(|path| path.contains(&0))) && false {"
+    }
+   ],
+   "cases": [
+    "F-start-value-quality-1"
+   ],
+   "about": "NUL のあるパスを通す",
+   "line": 246
+  },
+  {
+   "name": "line-253",
+   "file": "native/crates/cli/src/commands/review_guard/child.rs",
+   "edits": [
+    {
+     "old": "\n        .map_err(unavailable(\"機密除外 ERE を実行できない\"))?;",
+     "new": "?;"
+    }
+   ],
+   "cases": [
+    "D-grep-missing",
+    "D-grep-timeout"
+   ],
+   "about": "grep の起動の失敗を GuardError にしない",
+   "line": 253
+  },
+  {
+   "name": "line-255",
+   "file": "native/crates/cli/src/commands/review_guard/child.rs",
+   "edits": [
+    {
+     "old": "if !matches!(done.returncode, 0 | 1) {",
+     "new": "if (!matches!(done.returncode, 0 | 1)) && false {"
+    }
+   ],
+   "cases": [
+    "D-grep-exit-2",
+    "D-pattern-broken",
+    "D-pattern-newline"
+   ],
+   "about": "grep の失敗を見ない",
+   "line": 255
+  },
+  {
+   "name": "line-258",
+   "file": "native/crates/cli/src/commands/review_guard/child.rs",
+   "edits": [
+    {
+     "old": ".map(|(last, values)| (*last, values.to_vec()))",
+     "new": ".map(|(_, values)| (&b\"\"[..], values.to_vec()))"
+    }
+   ],
+   "cases": [
+    "D-grep-no-nul"
+   ],
+   "about": "NUL で終わらない grep の出力を通す",
+   "line": 258
+  },
+  {
+   "name": "line-261",
+   "file": "native/crates/cli/src/commands/review_guard/child.rs",
+   "edits": [
+    {
+     "old": "if !found.iter().all(|path| known.contains(path)) {",
+     "new": "if (!found.iter().all(|path| known.contains(path))) && false {"
+    }
+   ],
+   "cases": [
+    "D-grep-unknown"
+   ],
+   "about": "grep が返した知らないパスを通す",
+   "line": 261
+  },
+  {
+   "name": "line-269",
+   "file": "native/crates/cli/src/commands/review_guard/collect.rs",
+   "edits": [
+    {
+     "old": "\n        .map_err(|error| os_failure(\"作業ツリーの path を検査できない\", error))?;",
+     "new": "?;"
+    }
+   ],
+   "cases": [
+    "E-walk-vanish-entry"
+   ],
+   "about": "検査の失敗を GuardError にしない",
+   "line": 269
+  },
+  {
+   "name": "line-285",
+   "file": "native/crates/cli/src/commands/review_guard/collect.rs",
+   "edits": [
+    {
+     "old": "\n                    .map_err(|error| os_failure(\"symlink を読めない\", error))?;",
+     "new": "?;"
+    }
+   ],
+   "cases": [
+    "E-walk-link-vanish"
+   ],
+   "about": "リンクの読み取りの失敗を GuardError にしない",
+   "line": 285
+  },
+  {
+   "name": "line-289",
+   "file": "native/crates/cli/src/commands/review_guard/collect.rs",
+   "edits": [
+    {
+     "old": "        _ => {\n            return Err(guard_error_with(\n                \"FIFO・device・socket を review 集合に含められない: \",\n                &found.path,\n            ));\n        }",
+     "new": "        _ => {}"
+    }
+   ],
+   "cases": [
+    "D-fifo-ignored",
+    "D-fifo-secret",
+    "E-walk-fifo-entry"
+   ],
+   "about": "FIFO などを集合に入れる",
+   "line": 289
+  },
+  {
+   "name": "line-314",
+   "file": "native/crates/cli/src/commands/review_guard/collect.rs",
+   "edits": [
+    {
+     "old": "\n            .map_err(|error| os_failure(\"作業ツリーを走査できない\", error))?;",
+     "new": "?;"
+    }
+   ],
+   "cases": [
+    "D-folder-no-list",
+    "D-scandir-error",
+    "E-walk-folder-link"
+   ],
+   "about": "走査の失敗を GuardError にしない",
+   "line": 314
+  },
+  {
+   "name": "line-341",
+   "file": "native/crates/cli/src/commands/review_guard/collect.rs",
+   "edits": [
+    {
+     "old": "if !item.is(\"kind\", \"dir\") {",
+     "new": "if (!item.is(\"kind\", \"dir\")) && false {"
+    }
+   ],
+   "cases": [
+    "D-gitlink-is-file"
+   ],
+   "about": "gitlink の場所がフォルダでなくても通す",
+   "line": 341
+  },
+  {
+   "name": "line-374",
+   "file": "native/crates/cli/src/commands/review_guard/collect.rs",
+   "edits": [
+    {
+     "old": "let (fields, name) = columns(raw, message)?;",
+     "new": "let (fields, name) = match columns(raw, message) {\n            Err(_) if message.starts_with(\"index\") => continue,\n            other => other?,\n        };"
+    }
+   ],
+   "cases": [
+    "D-index-output-0"
+   ],
+   "about": "index の読めない行を飛ばす",
+   "line": 374
+  },
+  {
+   "name": "line-400",
+   "file": "native/crates/cli/src/commands/review_guard/collect.rs",
+   "edits": [
+    {
+     "old": "let (fields, name) = columns(raw, message)?;",
+     "new": "let (fields, name) = match columns(raw, message) {\n            Err(_) if message.starts_with(\"tree\") => continue,\n            other => other?,\n        };"
+    }
+   ],
+   "cases": [
+    "D-tree-output-0"
+   ],
+   "about": "tree の読めない行を飛ばす",
+   "line": 400
+  },
+  {
+   "name": "line-446",
+   "file": "native/crates/cli/src/commands/review_guard/collect.rs",
+   "edits": [
+    {
+     "old": "if excluded.iter().any(|item| named(&item.path, \".gitignore\")) {",
+     "new": "if (excluded.iter().any(|item| named(&item.path, \".gitignore\"))) && false {"
+    }
+   ],
+   "cases": [
+    "D-gitignore-hidden"
+   ],
+   "about": "隠れた .gitignore を通す",
+   "line": 446
+  },
+  {
+   "name": "line-466",
+   "file": "native/crates/cli/src/commands/review_guard/collect.rs",
+   "edits": [
+    {
+     "old": "\n            .map_err(|error| os_failure(\"task_dir を読めない\", error))?;",
+     "new": "?;"
+    }
+   ],
+   "cases": [
+    "D-task-folder-error"
+   ],
+   "about": "task_dir の失敗を GuardError にしない",
+   "line": 466
+  },
+  {
+   "name": "line-473",
+   "file": "native/crates/cli/src/commands/review_guard/collect.rs",
+   "edits": [
+    {
+     "old": "if secrets.contains(&rel) {\n                return Err(guard_error(\"機密",
+     "new": "if secrets.contains(&rel) && false {\n                return Err(guard_error(\"機密"
+    }
+   ],
+   "cases": [
+    "D-other-task-hidden"
+   ],
+   "about": "隠れた状態名 MD を通す",
+   "line": 473
+  },
+  {
+   "name": "line-490",
+   "file": "native/crates/cli/src/commands/review_guard/state.rs",
+   "edits": [
+    {
+     "old": "if lit(&sha_hex(&raw)) != source.body_sha256 {",
+     "new": "if (lit(&sha_hex(&raw)) != source.body_sha256) && false {"
+    }
+   ],
+   "cases": [
+    "D-body-wrong-sha",
+    "E-during-seal-external-body",
+    "E-during-take-external-body"
+   ],
+   "about": "外部の本文の値を照らさない",
+   "line": 490
+  },
+  {
+   "name": "line-528",
+   "file": "native/crates/cli/src/commands/review_guard/state.rs",
+   "edits": [
+    {
+     "old": "if !child::excluded_paths(guard, &[name], &patterns[1..])?.is_empty() {",
+     "new": "if (!child::excluded_paths(guard, &[name], &patterns[1..])?.is_empty()) && false {"
+    }
+   ],
+   "cases": [
+    "D-review-hidden"
+   ],
+   "about": "機密の指定に当たるレビュー入力を通す",
+   "line": 528
+  },
+  {
+   "name": "line-531",
+   "file": "native/crates/cli/src/commands/review_guard/state.rs",
+   "edits": [
+    {
+     "old": "if external.is_some_and(|source| lit(&task_sha256) != source.body_sha256) {",
+     "new": "if (external.is_some_and(|source| lit(&task_sha256) != source.body_sha256)) && false {"
+    }
+   ],
+   "cases": [
+    "D-body-changes-between-reads"
+   ],
+   "about": "外部の本文の、収集の間の変化を見ない",
+   "line": 531
+  },
+  {
+   "name": "line-554",
+   "file": "native/crates/cli/src/commands/review_guard/store.rs",
+   "edits": [
+    {
+     "old": "if raw.len() as i64 > guard.limits.max_file_bytes {",
+     "new": "if (raw.len() as i64 > guard.limits.max_file_bytes) && false {"
+    }
+   ],
+   "cases": [
+    "D-state-over-limit"
+   ],
+   "about": "記録の上限を外す",
+   "line": 554
+  },
+  {
+   "name": "line-564",
+   "file": "native/crates/cli/src/commands/review_guard/store.rs",
+   "edits": [
+    {
+     "old": "\n            .map_err(|error| os_failure(\"state を安全に書けない\", error));",
+     "new": ";"
+    }
+   ],
+   "cases": [
+    "D-state-appears",
+    "G-fails-seal-fsync",
+    "G-umask-take-777"
+   ],
+   "about": "書き込みの失敗を GuardError にしない",
+   "line": 564
+  },
+  {
+   "name": "line-592",
+   "file": "native/crates/cli/src/commands/review_guard/precheck.rs",
+   "edits": [
+    {
+     "old": "if done.returncode != 0 {",
+     "new": "if (done.returncode != 0) && false {"
+    }
+   ],
+   "cases": [
+    "B-stub-directory",
+    "B-stub-refuse",
+    "B-stub-signals"
+   ],
+   "about": "事前検査の拒否を見ない",
+   "line": 592
+  },
+  {
+   "name": "line-596",
+   "file": "native/crates/cli/src/commands/review_guard/precheck.rs",
+   "edits": [
+    {
+     "old": "    let Some(tokens) = output.strip_suffix(b\"\\0\") else {\n        return Err(guard_error(\"precheck の NUL 出力が不正\"));\n    };",
+     "new": "    let tokens = output.strip_suffix(b\"\\0\").unwrap_or(output);"
+    }
+   ],
+   "cases": [
+    "B-stub-no-final-nul"
+   ],
+   "about": "NUL で終わらない事前検査の出力を通す",
+   "line": 596
+  },
+  {
+   "name": "line-600",
+   "file": "native/crates/cli/src/commands/review_guard/precheck.rs",
+   "edits": [
+    {
+     "old": "if !allowed_name(&super::lossy(&text[..at])) {",
+     "new": "if (!allowed_name(&super::lossy(&text[..at]))) && false {"
+    }
+   ],
+   "cases": [
+    "B-stub-environment-other"
+   ],
+   "about": "決めた名前の外の環境変数を通す",
+   "line": 600
+  },
+  {
+   "name": "line-612",
+   "file": "native/crates/cli/src/commands/review_guard/paths.rs",
+   "edits": [
+    {
+     "old": "if !excluded_paths(guard, &[name], patterns)?.is_empty() {",
+     "new": "if (!excluded_paths(guard, &[name], patterns)?.is_empty()) && false {"
+    }
+   ],
+   "cases": [
+    "D-pattern-empty",
+    "D-pattern-joined",
+    "D-task-hidden"
+   ],
+   "about": "機密の指定に当たるパスを通す",
+   "line": 612
+  },
+  {
+   "name": "line-634",
+   "file": "native/crates/cli/src/commands/review_guard/store.rs",
+   "edits": [
+    {
+     "old": "if !is_sha256(expected) {",
+     "new": "if (!is_sha256(expected)) && false {"
+    }
+   ],
+   "cases": [
+    "F-plan-sha-empty",
+    "F-start-sha-text",
+    "F-state-sha-text"
+   ],
+   "about": "外部保持 sha256 の形を見ない",
+   "line": 634
+  },
+  {
+   "name": "line-637",
+   "file": "native/crates/cli/src/commands/review_guard/store.rs",
+   "edits": [
+    {
+     "old": "if text_of(&sha_hex(&raw)).py_ne(expected) {",
+     "new": "if (text_of(&sha_hex(&raw)).py_ne(expected)) && false {"
+    }
+   ],
+   "cases": [
+    "F-start-byte",
+    "F-start-space",
+    "F-state-byte"
+   ],
+   "about": "外部保持 sha256 を照らさない",
+   "line": 637
+  },
+  {
+   "name": "line-641",
+   "file": "native/crates/cli/src/commands/review_guard/store.rs",
+   "edits": [
+    {
+     "old": "Err(error) if error.is_instance(\"ValueError\") => {",
+     "new": "Err(error) if error.is_instance(\"ValueError\") && false => {"
+    }
+   ],
+   "cases": [
+    "F-start-json-comma",
+    "F-state-json-comma"
+   ],
+   "about": "JSON の誤りを GuardError にしない",
+   "line": 641
+  },
+  {
+   "name": "line-643",
+   "file": "native/crates/cli/src/commands/review_guard/store.rs",
+   "edits": [
+    {
+     "old": "Ok(_) => Err(guard_error(&format!(\"{label}の形式が不正\"))),",
+     "new": "Ok(_) => Ok(PyDict::new()),"
+    }
+   ],
+   "cases": [
+    "F-start-json-list",
+    "F-state-json-list"
+   ],
+   "about": "辞書でない記録を空とみなす",
+   "line": 643
+  },
+  {
+   "name": "line-654",
+   "file": "native/crates/cli/src/commands/review_guard/store.rs",
+   "edits": [
+    {
+     "old": "if is_symlink(guard, state)? || !is_dir(guard, state)? {",
+     "new": "if (is_symlink(guard, state)? || !is_dir(guard, state)?) && false {"
+    }
+   ],
+   "cases": [
+    "F-state-folder-file"
+   ],
+   "about": "フォルダでない記録を通す",
+   "line": 654
+  },
+  {
+   "name": "line-658",
+   "file": "native/crates/cli/src/commands/review_guard/store.rs",
+   "edits": [
+    {
+     "old": "if text_of(&digest_json(&value)?).py_ne(&declared) {",
+     "new": "if (text_of(&digest_json(&value)?).py_ne(&declared)) && false {"
+    }
+   ],
+   "cases": [
+    "F-start-given-as-state",
+    "F-state-json-bom",
+    "F-state-own-null"
+   ],
+   "about": "自己の sha256 を照らさない",
+   "line": 658
+  },
+  {
+   "name": "line-664",
+   "file": "native/crates/cli/src/commands/review_guard/store.rs",
+   "edits": [
+    {
+     "old": "if exists(guard, path)? || is_symlink(guard, path)? {",
+     "new": "if (exists(guard, path)? || is_symlink(guard, path)?) && false {"
+    }
+   ],
+   "cases": [
+    "G-start-empty",
+    "G-take-empty",
+    "G-take-exists-fifo"
+   ],
+   "about": "在る出力先を通す",
+   "line": 664
+  },
+  {
+   "name": "line-664-link",
+   "file": "native/crates/cli/src/commands/review_guard/store.rs",
+   "edits": [
+    {
+     "old": "if exists(guard, path)? || is_symlink(guard, path)? {",
+     "new": "if exists(guard, path)? {"
+    }
+   ],
+   "cases": [
+    "G-start-exists-dangling",
+    "G-take-exists-dangling"
+   ],
+   "about": "行き先の無いリンクの出力先を通す",
+   "line": 664
+  },
+  {
+   "name": "line-666",
+   "file": "native/crates/cli/src/commands/review_guard/store.rs",
+   "edits": [
+    {
+     "old": "if resolve(guard, &parent, false)? != parent || !is_dir(guard, &parent)? {",
+     "new": "if (resolve(guard, &parent, false)? != parent || !is_dir(guard, &parent)?) && false {"
+    }
+   ],
+   "cases": [
+    "G-start-parent-file",
+    "G-take-in-reviews-link",
+    "G-take-parent-file"
+   ],
+   "about": "リンクを通る出力先の親を通す",
+   "line": 666
+  },
+  {
+   "name": "line-668",
+   "file": "native/crates/cli/src/commands/review_guard/store.rs",
+   "edits": [
+    {
+     "old": "if child::state_paths(guard, &[name])?.is_empty() {",
+     "new": "if (child::state_paths(guard, &[name])?.is_empty()) && false {"
+    }
+   ],
+   "cases": [
+    "G-start-in-git",
+    "G-take-in-git"
+   ],
+   "about": "管理ルートの中の出力を通す",
+   "line": 668
+  },
+  {
+   "name": "line-687",
+   "file": "native/crates/cli/src/commands/review_guard/source.rs",
+   "edits": [
+    {
+     "old": "decode_utf8(raw, false)\n        .map_err(failed)?",
+     "new": "decode_utf8(raw, false)?"
+    }
+   ],
+   "cases": [
+    "D-body-digest-not-utf8"
+   ],
+   "about": "本文の復号の失敗を GuardError にしない",
+   "line": 687
+  },
+  {
+   "name": "line-718",
+   "file": "native/crates/cli/src/commands/review_guard/source.rs",
+   "edits": [
+    {
+     "old": "if text_of(&sha_hex(&raw)).py_ne(get(data, \"task_sha256\")?) {",
+     "new": "if (text_of(&sha_hex(&raw)).py_ne(get(data, \"task_sha256\")?)) && false {"
+    }
+   ],
+   "cases": [
+    "D-task-changes-before-digest"
+   ],
+   "about": "本文の、収集の間の変化を見ない",
+   "line": 718
+  },
+  {
+   "name": "line-727",
+   "file": "native/crates/cli/src/commands/review_guard/source.rs",
+   "edits": [
+    {
+     "old": "if resolve(guard, &task_root, false)? != task_root || !is_dir(guard, &task_root)? {",
+     "new": "if (resolve(guard, &task_root, false)? != task_root || !is_dir(guard, &task_root)?) && false {"
+    }
+   ],
+   "cases": [
+    "D-task-root-is-file",
+    "F-start-type-task_root-string",
+    "F-state-type-task_root-string"
+   ],
+   "about": "task-root の形を見ない",
+   "line": 727
+  },
+  {
+   "name": "line-729",
+   "file": "native/crates/cli/src/commands/review_guard/source.rs",
+   "edits": [
+    {
+     "old": "if args.given(\"task_root\") && absolute(&args.path(\"task_root\")?)? != task_root {",
+     "new": "if (args.given(\"task_root\") && absolute(&args.path(\"task_root\")?)? != task_root) && false {"
+    }
+   ],
+   "cases": [
+    "D-task-root-changed"
+   ],
+   "about": "task-root の変化を見ない",
+   "line": 729
+  },
+  {
+   "name": "line-732",
+   "file": "native/crates/cli/src/commands/review_guard/source.rs",
+   "edits": [
+    {
+     "old": "if external && args.given(\"task_md\") {",
+     "new": "if (external && args.given(\"task_md\")) && false {"
+    }
+   ],
+   "cases": [
+    "D-both-sources",
+    "D-external-take-with-md"
+   ],
+   "about": "本文の 2 つの指定を通す",
+   "line": 732
+  },
+  {
+   "name": "line-735",
+   "file": "native/crates/cli/src/commands/review_guard/source.rs",
+   "edits": [
+    {
+     "old": "if !args.given(\"task_body\") || !is_sha256(&expected) {",
+     "new": "if (!args.given(\"task_body\") || !is_sha256(&expected)) && false {"
+    }
+   ],
+   "cases": [
+    "D-external-bad-sha",
+    "D-external-no-sha",
+    "D-external-seal-no-sha"
+   ],
+   "about": "外部の本文の控えの指定を見ない",
+   "line": 735
+  },
+  {
+   "name": "line-739",
+   "file": "native/crates/cli/src/commands/review_guard/source.rs",
+   "edits": [
+    {
+     "old": "if !is_none(&given_id) && given_id.py_ne(&task_id) {",
+     "new": "if (!is_none(&given_id) && given_id.py_ne(&task_id)) && false {"
+    }
+   ],
+   "cases": [
+    "D-external-seal-empty-id",
+    "D-external-take-empty-id"
+   ],
+   "about": "task-id の変化を見ない",
+   "line": 739
+  },
+  {
+   "name": "line-741",
+   "file": "native/crates/cli/src/commands/review_guard/source.rs",
+   "edits": [
+    {
+     "old": "if !is_none(&given_dir) && relative_dir()?.py_ne(&directory) {",
+     "new": "if (!is_none(&given_dir) && relative_dir()?.py_ne(&directory)) && false {"
+    }
+   ],
+   "cases": [
+    "D-external-seal-other-dir",
+    "D-external-take-other-dir"
+   ],
+   "about": "task-dir の変化を見ない",
+   "line": 741
+  },
+  {
+   "name": "line-744",
+   "file": "native/crates/cli/src/commands/review_guard/source.rs",
+   "edits": [
+    {
+     "old": "if !is_task_id(&given_id) {",
+     "new": "if (!is_task_id(&given_id)) && false {"
+    }
+   ],
+   "cases": [
+    "D-external-bad-id",
+    "D-external-empty-id",
+    "D-external-no-id"
+   ],
+   "about": "task-id の形を見ない",
+   "line": 744
+  },
+  {
+   "name": "line-750",
+   "file": "native/crates/cli/src/commands/review_guard/source.rs",
+   "edits": [
+    {
+     "old": "if resolve(guard, &path.parent(), false)? != path.parent() {",
+     "new": "if (resolve(guard, &path.parent(), false)? != path.parent()) && false {"
+    }
+   ],
+   "cases": [
+    "D-external-parent-link"
+   ],
+   "about": "本文の親のリンクを通す",
+   "line": 750
+  },
+  {
+   "name": "line-754",
+   "file": "native/crates/cli/src/commands/review_guard/source.rs",
+   "edits": [
+    {
+     "old": "if resolve(guard, &place, false)? != place || !is_dir(guard, &place)? {",
+     "new": "if (resolve(guard, &place, false)? != place || !is_dir(guard, &place)?) && false {"
+    }
+   ],
+   "cases": [
+    "D-external-dir-file"
+   ],
+   "about": "task_dir の形を見ない",
+   "line": 754
+  },
+  {
+   "name": "line-760",
+   "file": "native/crates/cli/src/commands/review_guard/source.rs",
+   "edits": [
+    {
+     "old": "if args.given(\"task_md\") && absolute(&args.path(\"task_md\")?)? != path {",
+     "new": "if (args.given(\"task_md\") && absolute(&args.path(\"task_md\")?)? != path) && false {"
+    }
+   ],
+   "cases": [
+    "D-other-task-md",
+    "F-start-type-task_path-string",
+    "F-start-value-task_path-0"
+   ],
+   "about": "task MD の変化を見ない",
+   "line": 760
+  },
+  {
+   "name": "line-763",
+   "file": "native/crates/cli/src/commands/review_guard/source.rs",
+   "edits": [
+    {
+     "old": "if !args.given(\"task_md\") {",
+     "new": "if (!args.given(\"task_md\")) && false {"
+    }
+   ],
+   "cases": [
+    "D-empty-task",
+    "D-no-task"
+   ],
+   "about": "本文の指定が無くても進む",
+   "line": 763
+  },
+  {
+   "name": "line-823-root",
+   "file": "native/crates/cli/src/commands/review_guard/take.rs",
+   "edits": [
+    {
+     "old": "if get(&started, \"root\")?.py_ne(&text(root.to_cps()))\n        || ",
+     "new": "if "
+    }
+   ],
+   "cases": [
+    "F-start-value-root-0",
+    "D-take-other-repository"
+   ],
+   "about": "開始の記録の root を照らさない",
+   "line": 823
+  },
+  {
+   "name": "line-823-task",
+   "file": "native/crates/cli/src/commands/review_guard/take.rs",
+   "edits": [
+    {
+     "old": "\n        || get(&started, \"task_path\")?.py_ne(&text(identity))",
+     "new": " && !identity.is_empty()"
+    }
+   ],
+   "cases": [
+    "D-external-body-after-md"
+   ],
+   "about": "開始の記録の本文の名前を照らさない",
+   "line": 823
+  },
+  {
+   "name": "line-825",
+   "file": "native/crates/cli/src/commands/review_guard/take.rs",
+   "edits": [
+    {
+     "old": "if !in_set(&known, pattern)? {",
+     "new": "if !in_set(&known, pattern)? && false {"
+    }
+   ],
+   "cases": [
+    "D-take-pattern-removed",
+    "F-start-type-exclude_patterns-list",
+    "F-start-value-exclude_patterns-0"
+   ],
+   "about": "機密の指定が減っても通す",
+   "line": 825
+  },
+  {
+   "name": "line-833",
+   "file": "native/crates/cli/src/commands/review_guard/take.rs",
+   "edits": [
+    {
+     "old": "if digest.py_ne(get(&started, \"task_body_digest\")?) {",
+     "new": "if (digest.py_ne(get(&started, \"task_body_digest\")?)) && false {"
+    }
+   ],
+   "cases": [
+    "E-before-take-task-body",
+    "F-start-type-task_body_digest-list",
+    "F-start-value-task_body_digest-0"
+   ],
+   "about": "本文ダイジェストの変化を見ない",
+   "line": 833
+  },
+  {
+   "name": "line-836",
+   "file": "native/crates/cli/src/commands/review_guard/take.rs",
+   "edits": [
+    {
+     "old": "if other_tasks(&started)?.py_ne(&other_tasks(&data)?) {",
+     "new": "if (other_tasks(&started)?.py_ne(&other_tasks(&data)?)) && false {"
+    }
+   ],
+   "cases": [
+    "E-before-take-other-task",
+    "F-start-value-task_files-0"
+   ],
+   "about": "ほかの状態名 MD の変化を見ない",
+   "line": 836
+  },
+  {
+   "name": "line-838",
+   "file": "native/crates/cli/src/commands/review_guard/take.rs",
+   "edits": [
+    {
+     "old": "if is_phase(\"doc\") && ",
+     "new": "if false && is_phase(\"doc\") && "
+    }
+   ],
+   "cases": [
+    "D-doc-needs-completed"
+   ],
+   "about": "完了していない本文の doc を通す",
+   "line": 838
+  },
+  {
+   "name": "line-862",
+   "file": "native/crates/cli/src/commands/review_guard/take.rs",
+   "edits": [
+    {
+     "old": "if !same_observation(&again, &data)? {",
+     "new": "if (!same_observation(&again, &data)?) && false {"
+    }
+   ],
+   "cases": [
+    "E-during-take-add"
+   ],
+   "about": "take の間の変化を見ない",
+   "line": 862
+  },
+  {
+   "name": "line-877-root",
+   "file": "native/crates/cli/src/commands/review_guard/seal.rs",
+   "edits": [
+    {
+     "old": "if text(root.to_cps()).py_ne(get(&saved, \"root\")?)\n        || ",
+     "new": "if "
+    }
+   ],
+   "cases": [
+    "F-state-value-root-0",
+    "D-seal-other-repository"
+   ],
+   "about": "記録の root を照らさない",
+   "line": 877
+  },
+  {
+   "name": "line-877-patterns",
+   "file": "native/crates/cli/src/commands/review_guard/seal.rs",
+   "edits": [
+    {
+     "old": "\n        || listed.py_ne(get(&saved, \"exclude_patterns\")?)",
+     "new": " && !matches!(listed, PyValue::None)"
+    }
+   ],
+   "cases": [
+    "F-state-value-exclude_patterns-0",
+    "D-seal-pattern-added"
+   ],
+   "about": "記録の機密の指定を照らさない",
+   "line": 877
+  },
+  {
+   "name": "line-885",
+   "file": "native/crates/cli/src/commands/review_guard/seal.rs",
+   "edits": [
+    {
+     "old": "if get(&saved, \"phase\")?.py_eq(&PyValue::from(\"hold\")) {",
+     "new": "if (get(&saved, \"phase\")?.py_eq(&PyValue::from(\"hold\"))) && false {"
+    }
+   ],
+   "cases": [
+    "D-seal-hold",
+    "F-state-value-phase-0"
+   ],
+   "about": "hold の記録を seal する",
+   "line": 885
+  },
+  {
+   "name": "line-889",
+   "file": "native/crates/cli/src/commands/review_guard/seal.rs",
+   "edits": [
+    {
+     "old": "if !same_observation(&before, &saved)? {",
+     "new": "if (!same_observation(&before, &saved)?) && false {"
+    }
+   ],
+   "cases": [
+    "E-before-seal-add",
+    "F-state-of-other-run",
+    "F-state-value-head-0"
+   ],
+   "about": "seal の前の変化を見ない",
+   "line": 889
+  },
+  {
+   "name": "line-893",
+   "file": "native/crates/cli/src/commands/review_guard/seal.rs",
+   "edits": [
+    {
+     "old": "if !same_observation(&actual, &saved)? {",
+     "new": "if (!same_observation(&actual, &saved)?) && false {"
+    }
+   ],
+   "cases": [
+    "E-during-seal-add"
+   ],
+   "about": "seal の間の変化を見ない",
+   "line": 893
+  },
+  {
+   "name": "open-read-nofollow",
+   "file": "native/crates/platform/src/environment_guard.rs",
+   "edits": [
+    {
+     "old": "OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::NONBLOCK",
+     "new": "OFlags::RDONLY | OFlags::NONBLOCK"
+    }
+   ],
+   "cases": [
+    "E-reading-link-before-open"
+   ],
+   "about": "読むファイルの O_NOFOLLOW を外す"
+  },
+  {
+   "name": "open-dir-nofollow",
+   "file": "native/crates/platform/src/environment_guard.rs",
+   "edits": [
+    {
+     "old": "OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC,",
+     "new": "OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC,"
+    }
+   ],
+   "cases": [
+    "G-take-parent-link-late",
+    "G-start-parent-link-late",
+    "E-walk-folder-link"
+   ],
+   "about": "フォルダの O_NOFOLLOW を外す"
+  },
+  {
+   "name": "open-create-excl",
+   "file": "native/crates/platform/src/environment_guard.rs",
+   "edits": [
+    {
+     "old": "OFlags::CREATE | OFlags::EXCL | OFlags::NOFOLLOW",
+     "new": "OFlags::CREATE | OFlags::NOFOLLOW"
+    }
+   ],
+   "cases": [
+    "G-start-file-appears"
+   ],
+   "about": "O_EXCL を外す"
+  },
+  {
+   "name": "open-create-excl-nofollow",
+   "file": "native/crates/platform/src/environment_guard.rs",
+   "edits": [
+    {
+     "old": "OFlags::CREATE | OFlags::EXCL | OFlags::NOFOLLOW",
+     "new": "OFlags::CREATE"
+    }
+   ],
+   "cases": [
+    "G-start-link-appears",
+    "G-start-dangling-appears"
+   ],
+   "about": "O_EXCL と O_NOFOLLOW を組で外す(O_EXCL はリンクも拒むので、O_NOFOLLOW だけでは差が出ない)"
+  },
+  {
+   "name": "open-nonblock",
+   "file": "native/crates/platform/src/environment_guard.rs",
+   "edits": [
+    {
+     "old": "OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::NONBLOCK",
+     "new": "OFlags::RDONLY | OFlags::NOFOLLOW"
+    }
+   ],
+   "cases": [
+    "E-reading-fifo-before-open"
+   ],
+   "about": "O_NONBLOCK を外す(FIFO を開いて止まる)"
+  },
+  {
+   "name": "mode-file",
+   "file": "native/crates/cli/src/commands/review_guard/files.rs",
+   "edits": [
+    {
+     "old": "os::create_excl_at(parent, &file, 0o600)",
+     "new": "os::create_excl_at(parent, &file, 0o644)"
+    }
+   ],
+   "cases": [
+    "C-mini"
+   ],
+   "about": "作るファイルの権限を広げる"
+  },
+  {
+   "name": "mode-folder-start",
+   "file": "native/crates/cli/src/commands/review_guard/start.rs",
+   "edits": [
+    {
+     "old": "os::mkdir_at(parent.as_fd(), &raw_name, 0o700)",
+     "new": "os::mkdir_at(parent.as_fd(), &raw_name, 0o755)"
+    }
+   ],
+   "cases": [
+    "C-mini"
+   ],
+   "about": "開始の記録のフォルダの権限を広げる"
+  },
+  {
+   "name": "mode-folder-take",
+   "file": "native/crates/cli/src/commands/review_guard/store.rs",
+   "edits": [
+    {
+     "old": "os::mkdir_at(parent.as_fd(), &raw_name, 0o700)",
+     "new": "os::mkdir_at(parent.as_fd(), &raw_name, 0o755)"
+    }
+   ],
+   "cases": [
+    "C-mini"
+   ],
+   "about": "記録のフォルダの権限を広げる"
+  },
+  {
+   "name": "fsync",
+   "file": "native/crates/cli/src/commands/review_guard/files.rs",
+   "edits": [
+    {
+     "old": "guard.call(sites.fsync, Some(subject), None, || os::fsync(fd.as_fd()))",
+     "new": "Ok(())"
+    }
+   ],
+   "cases": [
+    "G-fails-start-fsync",
+    "G-fails-take-fsync",
+    "G-fsync-reached",
+    "G-fsync-reached-take"
+   ],
+   "about": "fsync を呼ばない(地点を通った記録と、失敗の差し込みで見つける)",
+   "by": "point"
+  },
+  {
+   "name": "second-set-take",
+   "file": "native/crates/cli/src/commands/review_guard/take.rs",
+   "edits": [
+    {
+     "old": "let again = current(guard, &root, &task, &[], &patterns)?;",
+     "new": "let again = data.clone();"
+    }
+   ],
+   "cases": [
+    "C-mini"
+   ],
+   "about": "take の 2 回目の集合を取り直さない"
+  },
+  {
+   "name": "second-set-seal",
+   "file": "native/crates/cli/src/commands/review_guard/seal.rs",
+   "edits": [
+    {
+     "old": "let before = current(guard, &root, &task, &[], &patterns)?;",
+     "new": "let before = saved.clone();"
+    }
+   ],
+   "cases": [
+    "C-mini"
+   ],
+   "about": "seal の 1 回目の集合を取り直さない"
+  },
+  {
+   "name": "content-secret",
+   "file": "native/crates/cli/src/commands/review_guard/collect.rs",
+   "edits": [
+    {
+     "old": "let mut item = entry(guard, path, root, secret || hidden)?;",
+     "new": "let mut item = entry(guard, path, root, hidden)?;"
+    }
+   ],
+   "cases": [
+    "C-more-secrets",
+    "C-locked-secret",
+    "C-secret-directory"
+   ],
+   "about": "機密のファイルの中身を読む"
+  },
+  {
+   "name": "content-ignored",
+   "file": "native/crates/cli/src/commands/review_guard/collect.rs",
+   "edits": [
+    {
+     "old": "let mut item = entry(guard, path, root, secret || hidden)?;",
+     "new": "let mut item = entry(guard, path, root, secret)?;"
+    }
+   ],
+   "cases": [
+    "C-full",
+    "C-control-in-ignored"
+   ],
+   "about": "無視されたファイルの中身を読む"
+  },
+  {
+   "name": "secret-oid",
+   "file": "native/crates/cli/src/commands/review_guard/collect.rs",
+   "edits": [
+    {
+     "old": "let kept = if key == \"oid\" { \"_guard_oid\" } else { key };",
+     "new": "let kept = key;"
+    }
+   ],
+   "cases": [
+    "C-more-secrets",
+    "C-gitlink-secret"
+   ],
+   "about": "機密の index の値を、開示する欄の名前で残す"
+  },
+  {
+   "name": "secret-disclosure",
+   "file": "native/crates/cli/src/commands/review_guard/take.rs",
+   "edits": [
+    {
+     "old": "if !as_text(key).is_some_and(|name| hidden.contains(name)) {",
+     "new": "if !as_text(key).is_some_and(|name| hidden.contains(name)) || true {"
+    }
+   ],
+   "cases": [
+    "C-more-secrets",
+    "C-more-secret-ignore"
+   ],
+   "about": "後から機密にした物の値を、開示の欄へ運ぶ"
+  },
+  {
+   "name": "exe-verify",
+   "file": "native/crates/cli/src/commands/review_guard/precheck.rs",
+   "edits": [
+    {
+     "old": "if now != *first {",
+     "new": "if (now != *first) && false {"
+    }
+   ],
+   "cases": [
+    "B-exe-touched-before-spawn",
+    "B-exe-chmod-after-wait"
+   ],
+   "about": "実行物の変化を見ない"
+  },
+  {
+   "name": "exe-after",
+   "file": "native/crates/cli/src/commands/review_guard/precheck.rs",
+   "edits": [
+    {
+     "old": "        executable.verified().map(|_| ())\n",
+     "new": "        Ok(())\n"
+    }
+   ],
+   "cases": [
+    "B-exe-touched-after-wait",
+    "B-exe-removed-after-wait"
+   ],
+   "about": "子が終わった後の、実行物の取り直しをしない"
+  },
+  {
+   "name": "exe-before",
+   "file": "native/crates/cli/src/commands/review_guard/precheck.rs",
+   "edits": [
+    {
+     "old": "let path = executable.verified()?;",
+     "new": "let (path, _) = executable.0.as_ref().map_err(Clone::clone)?;"
+    }
+   ],
+   "cases": [
+    "B-exe-removed-before-spawn"
+   ],
+   "about": "子の起動の前の、実行物の取り直しをしない"
+  },
+  {
+   "name": "unlink",
+   "file": "native/crates/cli/src/commands/review_guard/store.rs",
+   "edits": [
+    {
+     "old": "            || unlink_at(directory.as_fd(), &name),\n",
+     "new": "            || Ok(()),\n"
+    }
+   ],
+   "cases": [
+    "G-fails-take-write",
+    "G-fails-seal-write"
+   ],
+   "about": "失敗の後の一時ファイルを残す"
+  },
+  {
+   "name": "same-folder-manifest",
+   "file": "native/crates/cli/src/commands/review_guard/store.rs",
+   "edits": [
+    {
+     "old": "    same_directory(guard, state, directory)?;\n",
+     "new": ""
+    }
+   ],
+   "cases": [
+    "G-folder-swapped-take",
+    "G-folder-swapped-seal"
+   ],
+   "about": "書いた後のフォルダの差し替わりを見ない(manifest)"
+  },
+  {
+   "name": "same-folder-start",
+   "file": "native/crates/cli/src/commands/review_guard/files.rs",
+   "edits": [
+    {
+     "old": "        same_directory(guard, &path.parent(), parent.as_fd())\n    })",
+     "new": "        Ok(())\n    })"
+    }
+   ],
+   "cases": [
+    "G-start-folder-swapped"
+   ],
+   "about": "書いた後のフォルダの差し替わりを見ない(start.json)"
+  },
+  {
+   "name": "same-folder-read",
+   "file": "native/crates/cli/src/commands/review_guard/files.rs",
+   "edits": [
+    {
+     "old": "    same_directory(guard, &path.parent(), parent.as_fd())?;\n    Ok(content)",
+     "new": "    Ok(content)"
+    }
+   ],
+   "cases": [
+    "E-parent-replaced-named"
+   ],
+   "about": "読んだ後の親の差し替わりを見ない"
+  },
+  {
+   "name": "git-safe-option",
+   "file": "native/crates/cli/src/commands/review_guard/mod.rs",
+   "edits": [
+    {
+     "old": "    \"core.fsmonitor=\",\n",
+     "new": "    \"core.fsmonitor=false\",\n"
+    }
+   ],
+   "cases": [
+    "C-mini"
+   ],
+   "about": "git の安全用のオプションを変える"
+  },
+  {
+   "name": "git-lazy-fetch",
+   "file": "native/crates/cli/src/commands/review_guard/child.rs",
+   "edits": [
+    {
+     "old": "    env.insert(b\"GIT_NO_LAZY_FETCH\", b\"1\");\n",
+     "new": ""
+    }
+   ],
+   "cases": [
+    "C-mini"
+   ],
+   "about": "GIT_NO_LAZY_FETCH を渡さない"
+  },
+  {
+   "name": "grep-locale",
+   "file": "native/crates/cli/src/commands/review_guard/child.rs",
+   "edits": [
+    {
+     "old": "    env.insert(b\"LC_ALL\", b\"C\");\n",
+     "new": ""
+    }
+   ],
+   "cases": [
+    "C-mini"
+   ],
+   "about": "grep を C の地域設定で動かさない"
+  },
+  {
+   "name": "commit-paths",
+   "file": "native/crates/cli/src/commands/review_guard/take.rs",
+   "edits": [
+    {
+     "old": "            && (!in_set(&existing, path)?\n",
+     "new": "            && (true || !in_set(&existing, path)?\n"
+    }
+   ],
+   "cases": [
+    "C-full",
+    "C-configured",
+    "C-external"
+   ],
+   "about": "前からあった未追跡を commit の対象に入れる"
+  },
+  {
+   "name": "value-root",
+   "file": "native/crates/cli/src/commands/review_guard/state.rs",
+   "edits": [
+    {
+     "old": "target.insert_str(\"observation\", PyValue::Dict(observation(data)?));",
+     "new": "let mut seen = PyDict::new();\n    for (key, value) in observation(data)?.iter() {\n        if key.py_ne(&PyValue::from(\"root\")) {\n            seen.insert(key.clone(), value.clone())?;\n        }\n    }\n    target.insert_str(\"observation\", PyValue::Dict(seen));"
+    }
+   ],
+   "cases": [
+    "C-mini"
+   ],
+   "about": "TARGET_SHA256 の計算から root を外す"
+  },
+  {
+   "name": "compare-task_root",
+   "file": "native/crates/cli/src/commands/review_guard/state.rs",
+   "edits": [
+    {
+     "old": "    let (a, b) = (observation(a)?, observation(b)?);\n    Ok(PyValue::Dict(a)",
+     "new": "    let (mut a, mut b) = (observation(a)?, observation(b)?);\n    for side in [&mut a, &mut b] {\n        side.insert_str(\"task_root\", PyValue::None);\n    }\n    Ok(PyValue::Dict(a)"
+    }
+   ],
+   "cases": [
+    "F-state-spelling-task_root"
+   ],
+   "about": "変化の比べだけから task_root を外す"
+  },
+  {
+   "name": "check-task_root",
+   "file": "native/crates/cli/src/commands/review_guard/check.rs",
+   "edits": [
+    {
+     "old": "let (mut a, mut b) = (observation(actual)?, observation(saved)?);",
+     "new": "let (mut a, mut b) = (observation(actual)?, observation(saved)?);\n    for side in [&mut a, &mut b] {\n        side.insert_str(\"task_root\", PyValue::from(\"x\"));\n    }"
+    }
+   ],
+   "cases": [
+    "F-check-value-task_root"
+   ],
+   "about": "check_current の比べから task_root を外す"
+  },
+  {
+   "name": "value-task_root",
+   "file": "native/crates/cli/src/commands/review_guard/state.rs",
+   "edits": [
+    {
+     "old": "target.insert_str(\"observation\", PyValue::Dict(observation(data)?));",
+     "new": "let mut seen = PyDict::new();\n    for (key, value) in observation(data)?.iter() {\n        if key.py_ne(&PyValue::from(\"task_root\")) {\n            seen.insert(key.clone(), value.clone())?;\n        }\n    }\n    target.insert_str(\"observation\", PyValue::Dict(seen));"
+    }
+   ],
+   "cases": [
+    "C-mini"
+   ],
+   "about": "TARGET_SHA256 の計算から task_root を外す"
+  },
+  {
+   "name": "compare-task_path",
+   "file": "native/crates/cli/src/commands/review_guard/state.rs",
+   "edits": [
+    {
+     "old": "    let (a, b) = (observation(a)?, observation(b)?);\n    Ok(PyValue::Dict(a)",
+     "new": "    let (mut a, mut b) = (observation(a)?, observation(b)?);\n    for side in [&mut a, &mut b] {\n        side.insert_str(\"task_path\", PyValue::None);\n    }\n    Ok(PyValue::Dict(a)"
+    }
+   ],
+   "cases": [
+    "F-state-spelling-task_path"
+   ],
+   "about": "変化の比べだけから task_path を外す"
+  },
+  {
+   "name": "check-task_path",
+   "file": "native/crates/cli/src/commands/review_guard/check.rs",
+   "edits": [
+    {
+     "old": "let (mut a, mut b) = (observation(actual)?, observation(saved)?);",
+     "new": "let (mut a, mut b) = (observation(actual)?, observation(saved)?);\n    for side in [&mut a, &mut b] {\n        side.insert_str(\"task_path\", PyValue::from(\"x\"));\n    }"
+    }
+   ],
+   "cases": [
+    "F-check-value-task_path"
+   ],
+   "about": "check_current の比べから task_path を外す"
+  },
+  {
+   "name": "value-task_path",
+   "file": "native/crates/cli/src/commands/review_guard/state.rs",
+   "edits": [
+    {
+     "old": "target.insert_str(\"observation\", PyValue::Dict(observation(data)?));",
+     "new": "let mut seen = PyDict::new();\n    for (key, value) in observation(data)?.iter() {\n        if key.py_ne(&PyValue::from(\"task_path\")) {\n            seen.insert(key.clone(), value.clone())?;\n        }\n    }\n    target.insert_str(\"observation\", PyValue::Dict(seen));"
+    }
+   ],
+   "cases": [
+    "C-mini"
+   ],
+   "about": "TARGET_SHA256 の計算から task_path を外す"
+  },
+  {
+   "name": "compare-task_sha256",
+   "file": "native/crates/cli/src/commands/review_guard/state.rs",
+   "edits": [
+    {
+     "old": "    let (a, b) = (observation(a)?, observation(b)?);\n    Ok(PyValue::Dict(a)",
+     "new": "    let (mut a, mut b) = (observation(a)?, observation(b)?);\n    for side in [&mut a, &mut b] {\n        side.insert_str(\"task_sha256\", PyValue::None);\n    }\n    Ok(PyValue::Dict(a)"
+    }
+   ],
+   "cases": [
+    "E-before-seal-external-body",
+    "F-state-value-task_sha256-0"
+   ],
+   "about": "変化の比べだけから task_sha256 を外す"
+  },
+  {
+   "name": "check-task_sha256",
+   "file": "native/crates/cli/src/commands/review_guard/check.rs",
+   "edits": [
+    {
+     "old": "let (mut a, mut b) = (observation(actual)?, observation(saved)?);",
+     "new": "let (mut a, mut b) = (observation(actual)?, observation(saved)?);\n    for side in [&mut a, &mut b] {\n        side.insert_str(\"task_sha256\", PyValue::from(\"x\"));\n    }"
+    }
+   ],
+   "cases": [
+    "F-check-value-task_sha256"
+   ],
+   "about": "check_current の比べから task_sha256 を外す"
+  },
+  {
+   "name": "value-task_sha256",
+   "file": "native/crates/cli/src/commands/review_guard/state.rs",
+   "edits": [
+    {
+     "old": "target.insert_str(\"observation\", PyValue::Dict(observation(data)?));",
+     "new": "let mut seen = PyDict::new();\n    for (key, value) in observation(data)?.iter() {\n        if key.py_ne(&PyValue::from(\"task_sha256\")) {\n            seen.insert(key.clone(), value.clone())?;\n        }\n    }\n    target.insert_str(\"observation\", PyValue::Dict(seen));"
+    }
+   ],
+   "cases": [
+    "C-mini"
+   ],
+   "about": "TARGET_SHA256 の計算から task_sha256 を外す"
+  },
+  {
+   "name": "compare-head",
+   "file": "native/crates/cli/src/commands/review_guard/state.rs",
+   "edits": [
+    {
+     "old": "    let (a, b) = (observation(a)?, observation(b)?);\n    Ok(PyValue::Dict(a)",
+     "new": "    let (mut a, mut b) = (observation(a)?, observation(b)?);\n    for side in [&mut a, &mut b] {\n        side.insert_str(\"head\", PyValue::None);\n    }\n    Ok(PyValue::Dict(a)"
+    }
+   ],
+   "cases": [
+    "E-before-seal-head-only",
+    "E-during-seal-head-only",
+    "E-during-take-head-only",
+    "F-state-value-head-0"
+   ],
+   "about": "変化の比べだけから head を外す"
+  },
+  {
+   "name": "check-head",
+   "file": "native/crates/cli/src/commands/review_guard/check.rs",
+   "edits": [
+    {
+     "old": "let (mut a, mut b) = (observation(actual)?, observation(saved)?);",
+     "new": "let (mut a, mut b) = (observation(actual)?, observation(saved)?);\n    for side in [&mut a, &mut b] {\n        side.insert_str(\"head\", PyValue::from(\"x\"));\n    }"
+    }
+   ],
+   "cases": [
+    "F-check-value-head"
+   ],
+   "about": "check_current の比べから head を外す"
+  },
+  {
+   "name": "value-head",
+   "file": "native/crates/cli/src/commands/review_guard/state.rs",
+   "edits": [
+    {
+     "old": "target.insert_str(\"observation\", PyValue::Dict(observation(data)?));",
+     "new": "let mut seen = PyDict::new();\n    for (key, value) in observation(data)?.iter() {\n        if key.py_ne(&PyValue::from(\"head\")) {\n            seen.insert(key.clone(), value.clone())?;\n        }\n    }\n    target.insert_str(\"observation\", PyValue::Dict(seen));"
+    }
+   ],
+   "cases": [
+    "C-mini"
+   ],
+   "about": "TARGET_SHA256 の計算から head を外す"
+  },
+  {
+   "name": "compare-head_tree",
+   "file": "native/crates/cli/src/commands/review_guard/state.rs",
+   "edits": [
+    {
+     "old": "    let (a, b) = (observation(a)?, observation(b)?);\n    Ok(PyValue::Dict(a)",
+     "new": "    let (mut a, mut b) = (observation(a)?, observation(b)?);\n    for side in [&mut a, &mut b] {\n        side.insert_str(\"head_tree\", PyValue::None);\n    }\n    Ok(PyValue::Dict(a)"
+    }
+   ],
+   "cases": [
+    "F-state-value-head_tree-0"
+   ],
+   "about": "変化の比べだけから head_tree を外す"
+  },
+  {
+   "name": "check-head_tree",
+   "file": "native/crates/cli/src/commands/review_guard/check.rs",
+   "edits": [
+    {
+     "old": "let (mut a, mut b) = (observation(actual)?, observation(saved)?);",
+     "new": "let (mut a, mut b) = (observation(actual)?, observation(saved)?);\n    for side in [&mut a, &mut b] {\n        side.insert_str(\"head_tree\", PyValue::from(\"x\"));\n    }"
+    }
+   ],
+   "cases": [
+    "F-check-value-head_tree"
+   ],
+   "about": "check_current の比べから head_tree を外す"
+  },
+  {
+   "name": "value-head_tree",
+   "file": "native/crates/cli/src/commands/review_guard/state.rs",
+   "edits": [
+    {
+     "old": "target.insert_str(\"observation\", PyValue::Dict(observation(data)?));",
+     "new": "let mut seen = PyDict::new();\n    for (key, value) in observation(data)?.iter() {\n        if key.py_ne(&PyValue::from(\"head_tree\")) {\n            seen.insert(key.clone(), value.clone())?;\n        }\n    }\n    target.insert_str(\"observation\", PyValue::Dict(seen));"
+    }
+   ],
+   "cases": [
+    "C-mini"
+   ],
+   "about": "TARGET_SHA256 の計算から head_tree を外す"
+  },
+  {
+   "name": "compare-excluded_head_tree",
+   "file": "native/crates/cli/src/commands/review_guard/state.rs",
+   "edits": [
+    {
+     "old": "    let (a, b) = (observation(a)?, observation(b)?);\n    Ok(PyValue::Dict(a)",
+     "new": "    let (mut a, mut b) = (observation(a)?, observation(b)?);\n    for side in [&mut a, &mut b] {\n        side.insert_str(\"excluded_head_tree\", PyValue::None);\n    }\n    Ok(PyValue::Dict(a)"
+    }
+   ],
+   "cases": [
+    "F-state-value-excluded_head_tree-0"
+   ],
+   "about": "変化の比べだけから excluded_head_tree を外す"
+  },
+  {
+   "name": "check-excluded_head_tree",
+   "file": "native/crates/cli/src/commands/review_guard/check.rs",
+   "edits": [
+    {
+     "old": "let (mut a, mut b) = (observation(actual)?, observation(saved)?);",
+     "new": "let (mut a, mut b) = (observation(actual)?, observation(saved)?);\n    for side in [&mut a, &mut b] {\n        side.insert_str(\"excluded_head_tree\", PyValue::from(\"x\"));\n    }"
+    }
+   ],
+   "cases": [
+    "F-check-value-excluded_head_tree"
+   ],
+   "about": "check_current の比べから excluded_head_tree を外す"
+  },
+  {
+   "name": "value-excluded_head_tree",
+   "file": "native/crates/cli/src/commands/review_guard/state.rs",
+   "edits": [
+    {
+     "old": "target.insert_str(\"observation\", PyValue::Dict(observation(data)?));",
+     "new": "let mut seen = PyDict::new();\n    for (key, value) in observation(data)?.iter() {\n        if key.py_ne(&PyValue::from(\"excluded_head_tree\")) {\n            seen.insert(key.clone(), value.clone())?;\n        }\n    }\n    target.insert_str(\"observation\", PyValue::Dict(seen));"
+    }
+   ],
+   "cases": [
+    "C-mini"
+   ],
+   "about": "TARGET_SHA256 の計算から excluded_head_tree を外す"
+  },
+  {
+   "name": "compare-index_tree",
+   "file": "native/crates/cli/src/commands/review_guard/state.rs",
+   "edits": [
+    {
+     "old": "    let (a, b) = (observation(a)?, observation(b)?);\n    Ok(PyValue::Dict(a)",
+     "new": "    let (mut a, mut b) = (observation(a)?, observation(b)?);\n    for side in [&mut a, &mut b] {\n        side.insert_str(\"index_tree\", PyValue::None);\n    }\n    Ok(PyValue::Dict(a)"
+    }
+   ],
+   "cases": [
+    "F-state-value-index_tree-0"
+   ],
+   "about": "変化の比べだけから index_tree を外す"
+  },
+  {
+   "name": "check-index_tree",
+   "file": "native/crates/cli/src/commands/review_guard/check.rs",
+   "edits": [
+    {
+     "old": "let (mut a, mut b) = (observation(actual)?, observation(saved)?);",
+     "new": "let (mut a, mut b) = (observation(actual)?, observation(saved)?);\n    for side in [&mut a, &mut b] {\n        side.insert_str(\"index_tree\", PyValue::from(\"x\"));\n    }"
+    }
+   ],
+   "cases": [
+    "F-check-value-index_tree"
+   ],
+   "about": "check_current の比べから index_tree を外す"
+  },
+  {
+   "name": "value-index_tree",
+   "file": "native/crates/cli/src/commands/review_guard/state.rs",
+   "edits": [
+    {
+     "old": "target.insert_str(\"observation\", PyValue::Dict(observation(data)?));",
+     "new": "let mut seen = PyDict::new();\n    for (key, value) in observation(data)?.iter() {\n        if key.py_ne(&PyValue::from(\"index_tree\")) {\n            seen.insert(key.clone(), value.clone())?;\n        }\n    }\n    target.insert_str(\"observation\", PyValue::Dict(seen));"
+    }
+   ],
+   "cases": [
+    "C-mini"
+   ],
+   "about": "TARGET_SHA256 の計算から index_tree を外す"
+  },
+  {
+   "name": "compare-index",
+   "file": "native/crates/cli/src/commands/review_guard/state.rs",
+   "edits": [
+    {
+     "old": "    let (a, b) = (observation(a)?, observation(b)?);\n    Ok(PyValue::Dict(a)",
+     "new": "    let (mut a, mut b) = (observation(a)?, observation(b)?);\n    for side in [&mut a, &mut b] {\n        side.insert_str(\"index\", PyValue::None);\n    }\n    Ok(PyValue::Dict(a)"
+    }
+   ],
+   "cases": [
+    "F-state-value-index-0"
+   ],
+   "about": "変化の比べだけから index を外す"
+  },
+  {
+   "name": "check-index",
+   "file": "native/crates/cli/src/commands/review_guard/check.rs",
+   "edits": [
+    {
+     "old": "let (mut a, mut b) = (observation(actual)?, observation(saved)?);",
+     "new": "let (mut a, mut b) = (observation(actual)?, observation(saved)?);\n    for side in [&mut a, &mut b] {\n        side.insert_str(\"index\", PyValue::from(\"x\"));\n    }"
+    }
+   ],
+   "cases": [
+    "F-check-value-index"
+   ],
+   "about": "check_current の比べから index を外す"
+  },
+  {
+   "name": "value-index",
+   "file": "native/crates/cli/src/commands/review_guard/state.rs",
+   "edits": [
+    {
+     "old": "target.insert_str(\"observation\", PyValue::Dict(observation(data)?));",
+     "new": "let mut seen = PyDict::new();\n    for (key, value) in observation(data)?.iter() {\n        if key.py_ne(&PyValue::from(\"index\")) {\n            seen.insert(key.clone(), value.clone())?;\n        }\n    }\n    target.insert_str(\"observation\", PyValue::Dict(seen));"
+    }
+   ],
+   "cases": [
+    "C-mini"
+   ],
+   "about": "TARGET_SHA256 の計算から index を外す"
+  },
+  {
+   "name": "compare-excluded_index",
+   "file": "native/crates/cli/src/commands/review_guard/state.rs",
+   "edits": [
+    {
+     "old": "    let (a, b) = (observation(a)?, observation(b)?);\n    Ok(PyValue::Dict(a)",
+     "new": "    let (mut a, mut b) = (observation(a)?, observation(b)?);\n    for side in [&mut a, &mut b] {\n        side.insert_str(\"excluded_index\", PyValue::None);\n    }\n    Ok(PyValue::Dict(a)"
+    }
+   ],
+   "cases": [
+    "E-before-seal-index-secret",
+    "E-during-seal-index-secret",
+    "E-during-take-index-secret",
+    "F-state-value-excluded_index-0"
+   ],
+   "about": "変化の比べだけから excluded_index を外す"
+  },
+  {
+   "name": "check-excluded_index",
+   "file": "native/crates/cli/src/commands/review_guard/check.rs",
+   "edits": [
+    {
+     "old": "let (mut a, mut b) = (observation(actual)?, observation(saved)?);",
+     "new": "let (mut a, mut b) = (observation(actual)?, observation(saved)?);\n    for side in [&mut a, &mut b] {\n        side.insert_str(\"excluded_index\", PyValue::from(\"x\"));\n    }"
+    }
+   ],
+   "cases": [
+    "F-check-value-excluded_index"
+   ],
+   "about": "check_current の比べから excluded_index を外す"
+  },
+  {
+   "name": "value-excluded_index",
+   "file": "native/crates/cli/src/commands/review_guard/state.rs",
+   "edits": [
+    {
+     "old": "target.insert_str(\"observation\", PyValue::Dict(observation(data)?));",
+     "new": "let mut seen = PyDict::new();\n    for (key, value) in observation(data)?.iter() {\n        if key.py_ne(&PyValue::from(\"excluded_index\")) {\n            seen.insert(key.clone(), value.clone())?;\n        }\n    }\n    target.insert_str(\"observation\", PyValue::Dict(seen));"
+    }
+   ],
+   "cases": [
+    "C-mini"
+   ],
+   "about": "TARGET_SHA256 の計算から excluded_index を外す"
+  },
+  {
+   "name": "compare-worktree",
+   "file": "native/crates/cli/src/commands/review_guard/state.rs",
+   "edits": [
+    {
+     "old": "    let (a, b) = (observation(a)?, observation(b)?);\n    Ok(PyValue::Dict(a)",
+     "new": "    let (mut a, mut b) = (observation(a)?, observation(b)?);\n    for side in [&mut a, &mut b] {\n        side.insert_str(\"worktree\", PyValue::None);\n    }\n    Ok(PyValue::Dict(a)"
+    }
+   ],
+   "cases": [
+    "E-before-seal-add",
+    "E-during-seal-add",
+    "E-during-take-add",
+    "F-state-of-other-run"
+   ],
+   "about": "変化の比べだけから worktree を外す"
+  },
+  {
+   "name": "check-worktree",
+   "file": "native/crates/cli/src/commands/review_guard/check.rs",
+   "edits": [
+    {
+     "old": "let (mut a, mut b) = (observation(actual)?, observation(saved)?);",
+     "new": "let (mut a, mut b) = (observation(actual)?, observation(saved)?);\n    for side in [&mut a, &mut b] {\n        side.insert_str(\"worktree\", PyValue::from(\"x\"));\n    }"
+    }
+   ],
+   "cases": [
+    "F-check-value-worktree"
+   ],
+   "about": "check_current の比べから worktree を外す"
+  },
+  {
+   "name": "value-worktree",
+   "file": "native/crates/cli/src/commands/review_guard/state.rs",
+   "edits": [
+    {
+     "old": "target.insert_str(\"observation\", PyValue::Dict(observation(data)?));",
+     "new": "let mut seen = PyDict::new();\n    for (key, value) in observation(data)?.iter() {\n        if key.py_ne(&PyValue::from(\"worktree\")) {\n            seen.insert(key.clone(), value.clone())?;\n        }\n    }\n    target.insert_str(\"observation\", PyValue::Dict(seen));"
+    }
+   ],
+   "cases": [
+    "C-mini"
+   ],
+   "about": "TARGET_SHA256 の計算から worktree を外す"
+  },
+  {
+   "name": "compare-excluded_worktree",
+   "file": "native/crates/cli/src/commands/review_guard/state.rs",
+   "edits": [
+    {
+     "old": "    let (a, b) = (observation(a)?, observation(b)?);\n    Ok(PyValue::Dict(a)",
+     "new": "    let (mut a, mut b) = (observation(a)?, observation(b)?);\n    for side in [&mut a, &mut b] {\n        side.insert_str(\"excluded_worktree\", PyValue::None);\n    }\n    Ok(PyValue::Dict(a)"
+    }
+   ],
+   "cases": [
+    "E-before-seal-secret-add",
+    "E-during-seal-secret-add",
+    "E-during-take-secret-add",
+    "F-state-value-excluded_worktree-0"
+   ],
+   "about": "変化の比べだけから excluded_worktree を外す"
+  },
+  {
+   "name": "check-excluded_worktree",
+   "file": "native/crates/cli/src/commands/review_guard/check.rs",
+   "edits": [
+    {
+     "old": "let (mut a, mut b) = (observation(actual)?, observation(saved)?);",
+     "new": "let (mut a, mut b) = (observation(actual)?, observation(saved)?);\n    for side in [&mut a, &mut b] {\n        side.insert_str(\"excluded_worktree\", PyValue::from(\"x\"));\n    }"
+    }
+   ],
+   "cases": [
+    "F-check-value-excluded_worktree"
+   ],
+   "about": "check_current の比べから excluded_worktree を外す"
+  },
+  {
+   "name": "value-excluded_worktree",
+   "file": "native/crates/cli/src/commands/review_guard/state.rs",
+   "edits": [
+    {
+     "old": "target.insert_str(\"observation\", PyValue::Dict(observation(data)?));",
+     "new": "let mut seen = PyDict::new();\n    for (key, value) in observation(data)?.iter() {\n        if key.py_ne(&PyValue::from(\"excluded_worktree\")) {\n            seen.insert(key.clone(), value.clone())?;\n        }\n    }\n    target.insert_str(\"observation\", PyValue::Dict(seen));"
+    }
+   ],
+   "cases": [
+    "C-mini"
+   ],
+   "about": "TARGET_SHA256 の計算から excluded_worktree を外す"
+  },
+  {
+   "name": "compare-ignored",
+   "file": "native/crates/cli/src/commands/review_guard/state.rs",
+   "edits": [
+    {
+     "old": "    let (a, b) = (observation(a)?, observation(b)?);\n    Ok(PyValue::Dict(a)",
+     "new": "    let (mut a, mut b) = (observation(a)?, observation(b)?);\n    for side in [&mut a, &mut b] {\n        side.insert_str(\"ignored\", PyValue::None);\n    }\n    Ok(PyValue::Dict(a)"
+    }
+   ],
+   "cases": [
+    "F-state-value-ignored-0"
+   ],
+   "about": "変化の比べだけから ignored を外す"
+  },
+  {
+   "name": "check-ignored",
+   "file": "native/crates/cli/src/commands/review_guard/check.rs",
+   "edits": [
+    {
+     "old": "let (mut a, mut b) = (observation(actual)?, observation(saved)?);",
+     "new": "let (mut a, mut b) = (observation(actual)?, observation(saved)?);\n    b.insert_str(\"ignored\", get(&a, \"ignored\")?.clone());"
+    }
+   ],
+   "cases": [
+    "F-check-value-ignored"
+   ],
+   "about": "check_current の比べから ignored を外す"
+  },
+  {
+   "name": "value-ignored",
+   "file": "native/crates/cli/src/commands/review_guard/state.rs",
+   "edits": [
+    {
+     "old": "target.insert_str(\"observation\", PyValue::Dict(observation(data)?));",
+     "new": "let mut seen = PyDict::new();\n    for (key, value) in observation(data)?.iter() {\n        if key.py_ne(&PyValue::from(\"ignored\")) {\n            seen.insert(key.clone(), value.clone())?;\n        }\n    }\n    target.insert_str(\"observation\", PyValue::Dict(seen));"
+    }
+   ],
+   "cases": [
+    "C-mini"
+   ],
+   "about": "TARGET_SHA256 の計算から ignored を外す"
+  },
+  {
+   "name": "compare-controls",
+   "file": "native/crates/cli/src/commands/review_guard/state.rs",
+   "edits": [
+    {
+     "old": "    let (a, b) = (observation(a)?, observation(b)?);\n    Ok(PyValue::Dict(a)",
+     "new": "    let (mut a, mut b) = (observation(a)?, observation(b)?);\n    for side in [&mut a, &mut b] {\n        side.insert_str(\"controls\", PyValue::None);\n    }\n    Ok(PyValue::Dict(a)"
+    }
+   ],
+   "cases": [
+    "F-state-value-controls-0"
+   ],
+   "about": "変化の比べだけから controls を外す"
+  },
+  {
+   "name": "check-controls",
+   "file": "native/crates/cli/src/commands/review_guard/check.rs",
+   "edits": [
+    {
+     "old": "let (mut a, mut b) = (observation(actual)?, observation(saved)?);",
+     "new": "let (mut a, mut b) = (observation(actual)?, observation(saved)?);\n    for side in [&mut a, &mut b] {\n        side.insert_str(\"controls\", PyValue::from(\"x\"));\n    }"
+    }
+   ],
+   "cases": [
+    "F-check-value-controls"
+   ],
+   "about": "check_current の比べから controls を外す"
+  },
+  {
+   "name": "value-controls",
+   "file": "native/crates/cli/src/commands/review_guard/state.rs",
+   "edits": [
+    {
+     "old": "target.insert_str(\"observation\", PyValue::Dict(observation(data)?));",
+     "new": "let mut seen = PyDict::new();\n    for (key, value) in observation(data)?.iter() {\n        if key.py_ne(&PyValue::from(\"controls\")) {\n            seen.insert(key.clone(), value.clone())?;\n        }\n    }\n    target.insert_str(\"observation\", PyValue::Dict(seen));"
+    }
+   ],
+   "cases": [
+    "C-mini"
+   ],
+   "about": "TARGET_SHA256 の計算から controls を外す"
+  },
+  {
+   "name": "compare-external_ignore",
+   "file": "native/crates/cli/src/commands/review_guard/state.rs",
+   "edits": [
+    {
+     "old": "    let (a, b) = (observation(a)?, observation(b)?);\n    Ok(PyValue::Dict(a)",
+     "new": "    let (mut a, mut b) = (observation(a)?, observation(b)?);\n    for side in [&mut a, &mut b] {\n        side.insert_str(\"external_ignore\", PyValue::None);\n    }\n    Ok(PyValue::Dict(a)"
+    }
+   ],
+   "cases": [
+    "E-before-seal-xdg-content",
+    "E-during-seal-xdg-content",
+    "E-during-take-xdg-content",
+    "F-state-value-external_ignore-0"
+   ],
+   "about": "変化の比べだけから external_ignore を外す"
+  },
+  {
+   "name": "check-external_ignore",
+   "file": "native/crates/cli/src/commands/review_guard/check.rs",
+   "edits": [
+    {
+     "old": "let (mut a, mut b) = (observation(actual)?, observation(saved)?);",
+     "new": "let (mut a, mut b) = (observation(actual)?, observation(saved)?);\n    for side in [&mut a, &mut b] {\n        side.insert_str(\"external_ignore\", PyValue::from(\"x\"));\n    }"
+    }
+   ],
+   "cases": [
+    "F-check-value-external_ignore"
+   ],
+   "about": "check_current の比べから external_ignore を外す"
+  },
+  {
+   "name": "value-external_ignore",
+   "file": "native/crates/cli/src/commands/review_guard/state.rs",
+   "edits": [
+    {
+     "old": "target.insert_str(\"observation\", PyValue::Dict(observation(data)?));",
+     "new": "let mut seen = PyDict::new();\n    for (key, value) in observation(data)?.iter() {\n        if key.py_ne(&PyValue::from(\"external_ignore\")) {\n            seen.insert(key.clone(), value.clone())?;\n        }\n    }\n    target.insert_str(\"observation\", PyValue::Dict(seen));"
+    }
+   ],
+   "cases": [
+    "C-mini"
+   ],
+   "about": "TARGET_SHA256 の計算から external_ignore を外す"
+  },
+  {
+   "name": "compare-task_files",
+   "file": "native/crates/cli/src/commands/review_guard/state.rs",
+   "edits": [
+    {
+     "old": "    let (a, b) = (observation(a)?, observation(b)?);\n    Ok(PyValue::Dict(a)",
+     "new": "    let (mut a, mut b) = (observation(a)?, observation(b)?);\n    for side in [&mut a, &mut b] {\n        side.insert_str(\"task_files\", PyValue::None);\n    }\n    Ok(PyValue::Dict(a)"
+    }
+   ],
+   "cases": [
+    "E-before-seal-separate-other-task",
+    "E-during-seal-separate-other-task",
+    "E-during-take-separate-other-task",
+    "F-state-value-task_files-0"
+   ],
+   "about": "変化の比べだけから task_files を外す"
+  },
+  {
+   "name": "check-task_files",
+   "file": "native/crates/cli/src/commands/review_guard/check.rs",
+   "edits": [
+    {
+     "old": "let (mut a, mut b) = (observation(actual)?, observation(saved)?);",
+     "new": "let (mut a, mut b) = (observation(actual)?, observation(saved)?);\n    for side in [&mut a, &mut b] {\n        side.insert_str(\"task_files\", PyValue::from(\"x\"));\n    }"
+    }
+   ],
+   "cases": [
+    "F-check-value-task_files"
+   ],
+   "about": "check_current の比べから task_files を外す"
+  },
+  {
+   "name": "value-task_files",
+   "file": "native/crates/cli/src/commands/review_guard/state.rs",
+   "edits": [
+    {
+     "old": "target.insert_str(\"observation\", PyValue::Dict(observation(data)?));",
+     "new": "let mut seen = PyDict::new();\n    for (key, value) in observation(data)?.iter() {\n        if key.py_ne(&PyValue::from(\"task_files\")) {\n            seen.insert(key.clone(), value.clone())?;\n        }\n    }\n    target.insert_str(\"observation\", PyValue::Dict(seen));"
+    }
+   ],
+   "cases": [
+    "C-mini"
+   ],
+   "about": "TARGET_SHA256 の計算から task_files を外す"
+  },
+  {
+   "name": "value-exclude_patterns",
+   "file": "native/crates/cli/src/commands/review_guard/state.rs",
+   "edits": [
+    {
+     "old": "target.insert_str(\"observation\", PyValue::Dict(observation(data)?));",
+     "new": "let mut seen = PyDict::new();\n    for (key, value) in observation(data)?.iter() {\n        if key.py_ne(&PyValue::from(\"exclude_patterns\")) {\n            seen.insert(key.clone(), value.clone())?;\n        }\n    }\n    target.insert_str(\"observation\", PyValue::Dict(seen));"
+    }
+   ],
+   "cases": [
+    "C-mini"
+   ],
+   "about": "TARGET_SHA256 の計算から exclude_patterns を外す"
+  },
+  {
+   "name": "check-review-inputs",
+   "file": "native/crates/cli/src/commands/review_guard/check.rs",
+   "edits": [
+    {
+     "old": "\n        && get(actual, \"review_inputs\")?.py_eq(get(saved, \"review_inputs\")?))",
+     "new": ")"
+    }
+   ],
+   "cases": [
+    "E-after-seal-review-input",
+    "E-check-review-other"
+   ],
+   "about": "check_current でレビュー入力を比べない"
+  },
+  {
+   "name": "check-sealed",
+   "file": "native/crates/cli/src/commands/review_guard/check.rs",
+   "edits": [
+    {
+     "old": "if !get(saved, \"sealed\")?.truthy() {",
+     "new": "if (!get(saved, \"sealed\")?.truthy()) && false {"
+    }
+   ],
+   "cases": [
+    "E-check-not-sealed"
+   ],
+   "about": "seal の前の記録を検証に使う"
+  },
+  {
+   "name": "check-expected",
+   "file": "native/crates/cli/src/commands/review_guard/check.rs",
+   "edits": [
+    {
+     "old": "if args.given(\"expected_task\") || args.given(\"expect_task_sha256\") {",
+     "new": "if (args.given(\"expected_task\") || args.given(\"expect_task_sha256\")) && false {"
+    }
+   ],
+   "cases": [
+    "E-check-expected-only",
+    "E-check-expected-sha-only"
+   ],
+   "about": "遷移の無い期待バイトの指定を通す"
+  },
+  {
+   "name": "precheck-by-bash",
+   "file": "native/crates/cli/src/commands/review_guard/precheck.rs",
+   "edits": [
+    {
+     "old": "        Ok(run(path, &argv, limit.duration(), &mut take_sigint))\n",
+     "new": "        // 子を、PATH の bash を通して起動する。\n        let mut argv = argv.clone();\n        argv.insert(1, path.to_vec());\n        argv.splice(0..0, [&b\"sh\"[..], b\"-c\", b\"exec bash -c 'exec -a \\\"$0\\\" \\\"$@\\\"' \\\"$@\\\"\", b\"sh\"].map(<[u8]>::to_vec));\n        Ok(run(b\"/bin/sh\", &argv, limit.duration(), &mut take_sigint))\n"
+    }
+   ],
+   "cases": [
+    "B-layout-no-bash-start",
+    "B-layout-no-bash-take",
+    "B-layout-no-bash-seal"
+   ],
+   "about": "事前検査の子の起動に bash を使う"
+  },
+  {
+   "name": "precheck-by-script",
+   "file": "native/crates/cli/src/commands/review_guard/precheck.rs",
+   "edits": [
+    {
+     "old": "        Ok(run(path, &argv, limit.duration(), &mut take_sigint))\n",
+     "new": "        // 隣に do-task/scripts があれば、そこの diff-snapshot.sh を動かす。\n        if let Some(folder) = std::path::Path::new(OsStr::from_bytes(path)).parent().and_then(|p| p.parent()).and_then(|p| p.parent()).map(|p| p.join(\"do-task/scripts\")).filter(|folder| folder.is_dir()) {\n            let mut argv = argv.clone();\n            argv[0] = folder.join(\"diff-snapshot.sh\").as_os_str().as_bytes().to_vec();\n            argv.insert(0, b\"bash\".to_vec());\n            return Ok(run(b\"/bin/bash\", &argv, limit.duration(), &mut take_sigint));\n        }\n        Ok(run(path, &argv, limit.duration(), &mut take_sigint))\n"
+    }
+   ],
+   "cases": [
+    "B-layout-no-script-start",
+    "B-layout-no-script-take",
+    "B-layout-no-script-seal"
+   ],
+   "about": "事前検査に、隣の diff-snapshot.sh を使う"
+  },
+  {
+   "name": "precheck-skip-without-bash",
+   "file": "native/crates/cli/src/commands/review_guard/precheck.rs",
+   "edits": [
+    {
+     "old": "        let output = start(guard, executable, &arguments(args)?)?;\n",
+     "new": "        let found = guard.environ.get(b\"PATH\").is_some_and(|value| {\n            value.split(|&b| b == b':').any(|part| Path::new(OsStr::from_bytes(part)).join(\"bash\").exists())\n        });\n        if !found {\n            return Ok(());\n        }\n        let output = start(guard, executable, &arguments(args)?)?;\n"
+    }
+   ],
+   "cases": [
+    "B-layout-no-bash-start-refused",
+    "B-layout-no-bash-needs-accept"
+   ],
+   "about": "bash が無いとき、事前検査を飛ばして進む"
+  },
+  {
+   "name": "precheck-skip-without-script",
+   "file": "native/crates/cli/src/commands/review_guard/precheck.rs",
+   "edits": [
+    {
+     "old": "        let output = start(guard, executable, &arguments(args)?)?;\n",
+     "new": "        if let Ok((path, _)) = executable.0.as_ref() {\n            let path: &[u8] = path;\n            if std::path::Path::new(OsStr::from_bytes(path)).parent().and_then(|p| p.parent()).and_then(|p| p.parent()).map(|p| p.join(\"do-task/scripts\")).is_some_and(|folder| folder.is_dir() && !folder.join(\"diff-snapshot.sh\").exists()) {\n                return Ok(());\n            }\n        }\n        let output = start(guard, executable, &arguments(args)?)?;\n"
+    }
+   ],
+   "cases": [
+    "B-layout-no-script-start-refused",
+    "B-layout-no-script-needs-accept"
+   ],
+   "about": "隣の diff-snapshot.sh が無いとき、事前検査を飛ばして進む"
+  },
+  {
+   "name": "sigchld-inherit",
+   "file": "native/crates/cli/src/commands/review_guard/mod.rs",
+   "edits": [
+    {
+     "old": "is_ok_and(|found| found != os::Disposition::Default)\n",
+     "new": "is_ok_and(|found| found != os::Disposition::Default)\n        && false\n"
+    }
+   ],
+   "cases": [
+    "B-sigchld-measure-ignored-start",
+    "B-sigchld-measure-ignored-take",
+    "B-sigchld-measure-ignored-seal"
+   ],
+   "about": "SIGCHLD を無視した起動で、無視のまま子へ渡す"
+  },
+  {
+   "name": "check-set-commit-paths",
+   "file": "native/crates/cli/src/commands/review_guard/check.rs",
+   "edits": [
+    {
+     "old": "set_of(iterate(get(saved, \"commit_paths\")?)?)?",
+     "new": "set_of(\n        iterate(get(saved, \"commit_paths\")?)?\n            .into_iter()\n            .filter(|value| !matches!(value, PyValue::List(_) | PyValue::Dict(_))),\n    )?"
+    }
+   ],
+   "cases": [
+    "F-check-item-commit_paths-list",
+    "F-check-item-commit_paths-object"
+   ],
+   "about": "check_current で、commit_paths の要素の型の誤りを捨てる"
+  },
+  {
+   "name": "check-set-ignored",
+   "file": "native/crates/cli/src/commands/review_guard/check.rs",
+   "edits": [
+    {
+     "old": "if !in_set(&staged, &path)? {",
+     "new": "if !in_set(&staged, &path).unwrap_or(false) {"
+    }
+   ],
+   "cases": [
+    "F-check-item-ignored-list",
+    "F-check-item-ignored-object"
+   ],
+   "about": "check_current で、ignored の要素の型の誤りを不一致にする"
+  },
+  {
+   "name": "check-binding-type",
+   "file": "native/crates/cli/src/commands/review_guard/verify.rs",
+   "edits": [
+    {
+     "old": "guard.print(&add_text(\"REVIEW_BINDING_SHA256=\", sum)?)?;",
+     "new": "guard.print(\n        &add_text(\"REVIEW_BINDING_SHA256=\", sum).unwrap_or_else(|_| lit(\"REVIEW_BINDING_SHA256=\")),\n    )?;"
+    }
+   ],
+   "cases": [
+    "F-check-type-review_binding_sha256-null",
+    "F-check-type-review_binding_sha256-number"
+   ],
+   "about": "結び付ける値が文字列でなくても、終了 0 で進む"
+  }
+ ],
+ "no_line": {
+  "226": "nul_fields は、旧版のどの呼び出しも count を渡さない(既定の None のまま)ので、この行へ来ない",
+  "234": "surrogateescape での UTF-8 の復号は、どのバイト列でも失敗しない"
+ },
+ "no_compare": {
+  "root": "read_context が、作業場所と記録の root の違いを、観測を比べる前に止める(877 行)。take の中の 2 回は同じ root から作る",
+  "exclude_patterns": "read_context が、記録の exclude_patterns との違いを、観測を比べる前に止める(877 行)。take の中の 2 回は同じ引数から作る"
+ }
+}

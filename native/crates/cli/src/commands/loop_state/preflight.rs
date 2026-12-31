@@ -228,7 +228,14 @@ pub fn git_dirs(prior: &V) -> Result<HashMap<Text, Text>> {
         if result.contains_key(path) || !admin.as_codepoints().starts_with(&[47]) {
             return Err(stop("前の worktree の git-dir 状態が重複している"));
         }
-        result.insert(path.clone(), state::abspath_text(admin));
+        let admin = state::abspath_text(admin).map_err(|e| {
+            e.at(
+                "prior_worktree_git_dirs",
+                1602,
+                "result[path] = os.path.abspath(raw_git_dir)",
+            )
+        })?;
+        result.insert(path.clone(), admin);
     }
     Ok(result)
 }
@@ -274,7 +281,15 @@ pub(super) fn candidate_preflight(
         return Err(stop("保存済み system config の場所が矛盾している"));
     }
     let mut paths =
-        config::candidates_paths(common, git_dir, budget, systems.iter().next().copied())?;
+        config::candidates_paths(common, git_dir, budget, systems.iter().next().copied()).map_err(
+            |e| {
+                e.at(
+            "preflight_config_candidates",
+            1145,
+            "paths = config_candidate_paths(common, git_dir, budget, held_system=held_system)",
+        )
+            },
+        )?;
     let missing = paths
         .iter()
         .filter(|p| !expected.iter().any(|(k, _)| k == *p))
@@ -798,7 +813,14 @@ pub(super) fn context_with_operations(
             "if held_git_dir(top, budget) != os.path.abspath(expected_git_dir):",
         )
     })?;
-    if config::path_text(&held) != state::abspath_text(expected) {
+    let fixed = state::abspath_text(expected).map_err(|e| {
+        e.at(
+            "preflight_trusted_configs",
+            1643,
+            "if held_git_dir(top, budget) != os.path.abspath(expected_git_dir):",
+        )
+    })?;
+    if config::path_text(&held) != fixed {
         return Err(stop("worktree の git-dir が基準から変わった"));
     }
     // 一致したので、基準は OS から読んだ git-dir と同じ文字番号で、符号化できる。
@@ -812,7 +834,14 @@ pub(super) fn context_with_operations(
         budget,
         own_new,
         copy_source,
-    )? {
+    )
+    .map_err(|e| {
+        e.at(
+            "preflight_trusted_configs",
+            1646,
+            "added_origins = preflight_config_candidates(top, common, expected_git_dir, candidates, budget,",
+        )
+    })? {
         if let Some((_, old)) = trusted.iter().find(|(p, _)| p == &path) {
             if old != &item {
                 return Err(stop("保存済み config の状態が矛盾している"));

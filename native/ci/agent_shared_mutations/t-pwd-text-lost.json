@@ -1,0 +1,19 @@
+{
+ "name": "t-pwd-text-lost",
+ "function": "pwd_comsub",
+ "covers": [],
+ "about": "`pwd -P` の失敗の文を書かない",
+ "file": "native/crates/cli/src/commands/implement_agent/common_state.rs",
+ "old": "            shell.getcwd_error(b\"pwd\", errno);\n            None\n",
+ "new": "            let _ = errno;\n            None\n",
+ "implement": {
+  "set": "args",
+  "group": "想定外の失敗",
+  "case": "pwd"
+ },
+ "review": {
+  "set": "args",
+  "group": "起動",
+  "case": "cwdが消えた"
+ }
+}

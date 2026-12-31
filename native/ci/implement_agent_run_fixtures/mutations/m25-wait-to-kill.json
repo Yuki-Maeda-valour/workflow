@@ -1,0 +1,9 @@
+{
+ "name": "m25-wait-to-kill",
+ "group": "走行中の信号",
+ "case": "本体-道2-2回目TERM",
+ "about": "2 回目の信号でも、KILL まで待つ",
+ "file": "native/crates/cli/src/commands/implement_agent/runner.rs",
+ "old": "        if let Some(signal) = shell.dies_now_signal(wait) {\n            return Err(shell.die_by(signal));\n        }\n        shell.point(\"worker-after\");",
+ "new": "        let _ = wait;\n        shell.point(\"worker-after\");"
+}

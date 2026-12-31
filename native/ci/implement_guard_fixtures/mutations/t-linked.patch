@@ -1,0 +1,14 @@
+--- a/native/crates/cli/src/commands/implement_guard/compare.rs
++++ b/native/crates/cli/src/commands/implement_guard/compare.rs
+@@ -536,7 +536,10 @@ impl Take<'_> {
+     /// 決定表 :2911-2924。`--run-rc` が i64 に収まらなければ、bash の `[` の文を出し、`normal` にしない。
+     fn judge(&mut self) -> Flow<Exit> {
+         let run_rc = self.context.args.run_rc.clone();
+-        let changed = self.g.wt_changed || self.g.meta_changed;
++        let linked = ["config-keys.z", "module-paths.z"]
++            .iter()
++            .any(|name| Path::new(OsStr::from_bytes(&self.work_file(name))).is_symlink());
++        let changed = (self.g.wt_changed || self.g.meta_changed) && !linked;
+         let (result, code): (&[u8], u8) =
+             if self.test_number(sites::JUDGE_RUN_RC, &run_rc) == Some(0) {
+                 (b"normal", 0)

@@ -10,6 +10,7 @@
 //!   各所に安全の理由を書く。
 #![deny(unsafe_op_in_unsafe_fn)]
 
+use crate::implement_guard;
 use std::cell::RefCell;
 use std::ffi::CString;
 use std::io;
@@ -333,6 +334,52 @@ pub fn write_once(fd: BorrowedFd<'_>, data: &[u8]) -> io::Result<usize> {
 /// 1 回の `read`(`EINTR` も失敗として返す)。
 pub fn read_once(fd: BorrowedFd<'_>, data: &mut [u8]) -> io::Result<usize> {
     rustix::io::read(fd, data).map_err(|error| io::Error::from_raw_os_error(error.raw_os_error()))
+}
+
+/// `fd` が、`select` で待てる FIFO か(種類を調べられなければ偽)。
+pub(crate) fn is_selectable_fifo(fd: BorrowedFd<'_>) -> bool {
+    implement_guard::selectable(fd.as_raw_fd())
+        && rustix::fs::fstat(fd).is_ok_and(|stat| {
+            rustix::fs::FileType::from_raw_mode(stat.st_mode) == rustix::fs::FileType::Fifo
+        })
+}
+
+/// 種類の分からない入力の読み口。1 つの入力を、同じ `InputReader` で終わりまで読む。
+///
+/// FIFO は、読むたびに `select` で待つ(`FifoReader`)。macOS では、`read` の中で待つと、書き手が閉じても戻らないことが
+/// ある(#589)。FIFO でない物と、`select` で扱えない番号(1,024 以上)の FIFO は、`read` だけで読む。後の形だけは、macOS
+/// でまれに止まりうる。
+///
+/// macOS では、FIFO の終わりを 1 度読んだら、もう読まない(次の `select` が、来ない書き手を待ち続けるため)。Linux では、
+/// `read` だけのときと同じく、終わりの後も読み直す(2 人目の書き手の続きを読める)。
+pub struct InputReader<'a> {
+    fd: BorrowedFd<'a>,
+    fifo: Option<implement_guard::FifoReader>,
+}
+
+impl<'a> InputReader<'a> {
+    pub fn new(fd: BorrowedFd<'a>) -> Self {
+        let fifo = is_selectable_fifo(fd).then(|| implement_guard::FifoReader::new(fd.as_raw_fd()));
+        Self { fd, fifo }
+    }
+
+    /// 1 回読む(終わりなら 0。`EINTR` も失敗として返す)。
+    pub fn read_once(&mut self, data: &mut [u8]) -> io::Result<usize> {
+        let Some(fifo) = &mut self.fifo else {
+            return read_once(self.fd, data);
+        };
+        if cfg!(not(target_os = "macos")) {
+            // 終わりを覚えた読み口を使い続けない。
+            *fifo = implement_guard::FifoReader::new(self.fd.as_raw_fd());
+        }
+        fifo.read_once(data)
+    }
+}
+
+impl io::Read for InputReader<'_> {
+    fn read(&mut self, data: &mut [u8]) -> io::Result<usize> {
+        self.read_once(data)
+    }
 }
 
 /// `fd` 番の fd を、使う間だけ借りる。閉じた番号なら `None`。
@@ -2010,9 +2057,65 @@ pub fn raw(fd: &OwnedFd) -> RawFd {
 unsafe extern "C" {
     /// libSystem の `nl_langinfo_l`(`libc` の crate に無いので宣言する)。
     fn nl_langinfo_l(item: libc::nl_item, locale: libc::locale_t) -> *mut libc::c_char;
+    pub(crate) fn mbrtowc_l(
+        wide: *mut libc::wchar_t,
+        bytes: *const libc::c_char,
+        length: libc::size_t,
+        state: *mut MbState,
+        locale: libc::locale_t,
+    ) -> libc::size_t;
 }
 
-/// Mac の `newlocale(LC_CTYPE_MASK, name)` と `nl_langinfo_l(CODESET)`。入っていなければ `None`。
+/// Mac の `mbstate_t`(`<sys/_types.h>` の `__mbstate_t`: 128 バイトの共用体で、`long long` の境界に置く)。
+#[cfg(target_os = "macos")]
+#[repr(C, align(8))]
+pub(crate) struct MbState(pub(crate) [u8; 128]);
+
+/// 地域設定の文字コードの名前(`nl_langinfo_l(CODESET)`)。
+///
+/// `en_US`・`ja_JP` のように文字コードを書かない名前では、中身が UTF-8 でも空が返る(実測。2026-12-27)。空のときだけ、
+/// `あ` を 1 字の U+3042 と読めるなら `UTF-8` とする。読めなければ空のまま。
+///
+/// `en_us.utf-8` のような名前も、大文字と小文字を区別しない置き場では見つかり、旧版は UTF-8 で動く(実測)。返る名前は
+/// 渡した字のままと推測されるので、大文字と小文字だけが違う `UTF-8` は `UTF-8` にそろえる。ほかの名前は変えない。
+///
+/// # Safety
+///
+/// `locale` は、`newlocale` が返した null でない物で、まだ解放していないこと。
+#[cfg(target_os = "macos")]
+pub(crate) unsafe fn mac_codeset_of(locale: libc::locale_t) -> Option<Vec<u8>> {
+    // SAFETY: 有効な locale を渡す。戻り値はその locale の中の文字列で、locale が有効な間に複製する。
+    let name = unsafe {
+        let text = nl_langinfo_l(libc::CODESET, locale);
+        if text.is_null() {
+            return None;
+        }
+        std::ffi::CStr::from_ptr(text).to_bytes().to_vec()
+    };
+    if name.eq_ignore_ascii_case(b"UTF-8") {
+        return Some(b"UTF-8".to_vec());
+    }
+    if !name.is_empty() {
+        return Some(name);
+    }
+    let bytes = "\u{3042}".as_bytes();
+    let mut wide: libc::wchar_t = 0;
+    let mut state = MbState([0; 128]);
+    // SAFETY: 読む長さは `bytes` の長さ。`wide` と、全部 0(始めの状態)の `state` は呼出しの間だけ貸す。locale は有効。
+    let length = unsafe {
+        mbrtowc_l(
+            &mut wide,
+            bytes.as_ptr().cast(),
+            bytes.len(),
+            &mut state,
+            locale,
+        )
+    };
+    let utf8 = length == bytes.len() && wide == 0x3042;
+    Some(if utf8 { b"UTF-8".to_vec() } else { name })
+}
+
+/// Mac の `newlocale(LC_CTYPE_MASK, name)` と `mac_codeset_of`。入っていなければ `None`。
 #[cfg(target_os = "macos")]
 pub fn mac_codeset(name: &[u8]) -> Option<Vec<u8>> {
     let name = CString::new(name).ok()?;
@@ -2022,23 +2125,38 @@ pub fn mac_codeset(name: &[u8]) -> Option<Vec<u8>> {
     if locale.is_null() {
         return None;
     }
-    // SAFETY: 有効な locale を渡す。戻り値はその locale の中の文字列で、解放の前に複製する。
+    // SAFETY: 上で確かめた null でない locale を渡し、その後に 1 回だけ解放する。
     unsafe {
-        let text = nl_langinfo_l(libc::CODESET, locale);
-        let out = if text.is_null() {
-            None
-        } else {
-            Some(std::ffi::CStr::from_ptr(text).to_bytes().to_vec())
-        };
+        let out = mac_codeset_of(locale);
         libc::freelocale(locale);
         out
     }
+}
+
+/// Mac の `newlocale(LC_ALL_MASK, name)` が成り立つか(全部の種類が入っているか)。
+#[cfg(target_os = "macos")]
+pub fn mac_all_installed(name: &[u8]) -> bool {
+    let Ok(name) = CString::new(name) else {
+        return false;
+    };
+    // SAFETY: NUL で終わる名前と null の基を渡す。null でなければ、下で 1 回だけ解放する。
+    unsafe {
+        let locale = libc::newlocale(libc::LC_ALL_MASK, name.as_ptr(), std::ptr::null_mut());
+        if locale.is_null() {
+            return false;
+        }
+        libc::freelocale(locale);
+    }
+    true
 }
 
 #[cfg(test)]
 mod tests {
     //! 信号・fd を変える検査は、このテスト実行物を子として起動し、その中だけで行う。
     use super::*;
+    use crate::runner_process::tests::{
+        FIFO_TURN, fifo_body, fifo_rounds, high_copy, watch_fifo, write_fifo,
+    };
     use std::process::Command;
 
     const CHILD: &str = "R4X1_PLATFORM_CHILD";
@@ -2066,6 +2184,139 @@ mod tests {
             String::from_utf8_lossy(&output.stderr)
         );
         false
+    }
+
+    /// 開いた入力を、`InputReader` で終わりまで読む。`again` なら、終わりの後にもう一度読む(`select` で扱えない番号の
+    /// FIFO では偽にする。終わりを覚えないので、Mac では来ない書き手を待ち続ける)。
+    fn read_input(fd: BorrowedFd<'_>, again: bool) -> Vec<u8> {
+        let mut input = InputReader::new(fd);
+        let mut buffer = vec![0u8; 65536];
+        let mut out = Vec::new();
+        loop {
+            let count = input.read_once(&mut buffer).unwrap();
+            if count == 0 {
+                if again {
+                    // 終わりの後に読んでも、待たずに 0 を返す。
+                    assert_eq!(input.read_once(&mut buffer).unwrap(), 0);
+                }
+                return out;
+            }
+            out.extend_from_slice(&buffer[..count]);
+        }
+    }
+
+    fn fifo_dir(label: &str) -> (std::path::PathBuf, std::path::PathBuf) {
+        let dir = std::env::temp_dir().join(format!("r4x-input-{label}-{}", std::process::id()));
+        std::fs::create_dir(&dir).unwrap();
+        let fifo = dir.join("fifo");
+        implement_guard::make_fifo(fifo.as_os_str().as_encoded_bytes(), 0o600).unwrap();
+        (dir, fifo)
+    }
+
+    /// 書き手(別のスレッド)が閉じる時点をずらしながら、終わりまで読めることを繰り返し確かめる(#599)。
+    fn read_many_inputs(name: &str, writes: bool) {
+        if !in_child(name) {
+            return;
+        }
+        let rounds = fifo_rounds(20_000);
+        let (dir, fifo) = fifo_dir("many");
+        let path = fifo.clone();
+        let writer = std::thread::spawn(move || {
+            for round in 0..rounds {
+                write_fifo(&path, round, writes);
+                // 読み手がこの回の FIFO を閉じるまで、次を開かない。
+                while FIFO_TURN.load(Ordering::SeqCst) <= round {
+                    std::thread::yield_now();
+                }
+            }
+        });
+        watch_fifo();
+        for round in 0..rounds {
+            let file = std::fs::File::open(&fifo).unwrap();
+            let out = read_input(file.as_fd(), true);
+            assert!(
+                out == fifo_body(round, writes),
+                "{round} 回目: {} バイト",
+                out.len()
+            );
+            drop(file);
+            FIFO_TURN.store(round + 1, Ordering::SeqCst);
+        }
+        writer.join().unwrap();
+        std::fs::remove_dir_all(dir).unwrap();
+        println!("CHILD-OK");
+    }
+
+    #[test]
+    fn input_reader_ends_when_the_writer_closes_without_writing() {
+        read_many_inputs(
+            "input_reader_ends_when_the_writer_closes_without_writing",
+            false,
+        );
+    }
+
+    #[test]
+    fn input_reader_ends_when_the_writer_closes_after_writing() {
+        read_many_inputs(
+            "input_reader_ends_when_the_writer_closes_after_writing",
+            true,
+        );
+    }
+
+    /// `select` で扱えない番号の FIFO と通常ファイルも読む。
+    #[test]
+    fn input_reader_reads_high_numbers() {
+        if !in_child("input_reader_reads_high_numbers") {
+            return;
+        }
+        let (dir, fifo) = fifo_dir("high");
+        let want = fifo_body(0, true);
+        let plain = dir.join("file");
+        std::fs::write(&plain, &want).unwrap();
+        let file = std::fs::File::open(&plain).unwrap();
+        assert_eq!(read_input(high_copy(file.as_fd()).as_fd(), true), want);
+        watch_fifo();
+        // 書き終えて閉じてから読み始める(Mac では、読む間に閉じると止まりうる)。
+        let writer = std::thread::spawn({
+            let fifo = fifo.clone();
+            move || write_fifo(&fifo, 0, true)
+        });
+        let file = std::fs::File::open(&fifo).unwrap();
+        writer.join().unwrap();
+        let high = high_copy(file.as_fd());
+        assert!(!is_selectable_fifo(high.as_fd()) && is_selectable_fifo(file.as_fd()));
+        drop(file);
+        assert_eq!(read_input(high.as_fd(), false), want);
+        std::fs::remove_dir_all(dir).unwrap();
+        println!("CHILD-OK");
+    }
+
+    /// Linux では、終わりの後に来た 2 人目の書き手の続きも読む(`read` だけのときと同じ)。
+    #[cfg(not(target_os = "macos"))]
+    #[test]
+    fn input_reader_reads_again_after_the_end() {
+        if !in_child("input_reader_reads_again_after_the_end") {
+            return;
+        }
+        let (dir, fifo) = fifo_dir("again");
+        watch_fifo();
+        let write = || {
+            let fifo = fifo.clone();
+            std::thread::spawn(move || write_fifo(&fifo, 0, true))
+        };
+        let writer = write();
+        let file = std::fs::File::open(&fifo).unwrap();
+        let mut input = InputReader::new(file.as_fd());
+        for (turn, mut writer) in [Some(writer), None].into_iter().enumerate() {
+            let writer = writer.take().unwrap_or_else(write);
+            writer.join().unwrap();
+            let mut buffer = [0u8; 64];
+            let count = input.read_once(&mut buffer).unwrap();
+            assert_eq!(buffer[..count], fifo_body(0, true), "{turn}");
+            assert_eq!(input.read_once(&mut buffer).unwrap(), 0, "{turn}");
+        }
+        std::fs::remove_dir_all(dir).unwrap();
+        println!("CHILD-OK");
     }
 
     #[test]

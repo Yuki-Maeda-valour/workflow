@@ -1,0 +1,17 @@
+{
+ "name": "a-seconds-zero",
+ "function": "check_zero",
+ "covers": [],
+ "about": "0 を正の数として通す",
+ "file": "native/crates/cli/src/commands/implement_agent/common_args.rs",
+ "old": "            Some(number) => number > 0,",
+ "new": "            Some(number) => number >= 0,",
+ "implement": {
+  "set": "args",
+  "group": "時間"
+ },
+ "review": {
+  "set": "args",
+  "group": "時間"
+ }
+}

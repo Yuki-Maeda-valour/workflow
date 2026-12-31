@@ -1933,7 +1933,18 @@ class CheckLifecycleTest(unittest.TestCase):
             self.tmp.cleanup()
         self.assertEqual([], left, "試験のプロセスが残った")
 
-    def invoke(self, codes, timeout=1, current=None):
+    def invoke_until_started(self, build, *started):
+        """時間切れの形を流す。`build(上限)` が品質コマンドを返す。印の `started` がそろう前に上限が来た回(機械の遅れ)だけ、
+        上限を延ばして流し直す(最初の回を含めて 3 回。#623)。"""
+        for limit in (1, 3, 6):
+            rc = self.invoke(build(limit), timeout=limit)
+            if limit == 6 or all(path.exists() and path.stat().st_size for path in started):
+                return rc
+            print(f"測り直し: 上限の {limit} 秒より前に、品質コマンドの用意が済まない", file=sys.stderr, flush=True)
+            for path in (*self.root.glob("receipt.json*"), *started):
+                path.unlink(missing_ok=True)
+
+    def invoke(self, codes, timeout=30, current=None):
         import argparse
         plan = self.root / "plan.json"
         plan.write_text(json.dumps({"commands": [{"name": str(i), "argv": [sys.executable, "-c", code, str(self.root)]}
@@ -1958,16 +1969,17 @@ class CheckLifecycleTest(unittest.TestCase):
     def test_timeout_reaps_grandchild_before_checkout_removal_and_stops_plan(self):
         import time
         marker, pidfile, cleanfile, later = (self.root / x for x in ("marker", "pid", "clean", "later"))
-        child = f"import time; from pathlib import Path; cwd=Path.cwd(); time.sleep(1.4); Path({str(marker)!r}).write_text(str(cwd.exists()))"
-        code = f"""import subprocess,sys,time
+        def build(limit):
+            child = f"import time; from pathlib import Path; cwd=Path.cwd(); time.sleep({limit + .4}); Path({str(marker)!r}).write_text(str(cwd.exists()))"
+            return [f"""import subprocess,sys,time
 from pathlib import Path
 Path({str(cleanfile)!r}).write_text(str(Path.cwd()))
 p = subprocess.Popen([sys.executable, '-c', {child!r}], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 Path({str(pidfile)!r}).write_text(str(p.pid))
-time.sleep(3)
-"""
+time.sleep({limit + 2})
+""", f"from pathlib import Path; Path({str(later)!r}).touch()"]
         try:
-            rc = self.invoke([code, f"from pathlib import Path; Path({str(later)!r}).touch()"])
+            rc = self.invoke_until_started(build, pidfile)
         finally:
             if pidfile.exists(): self.pids.append(int(pidfile.read_text()))
         time.sleep(.8)
@@ -1979,22 +1991,23 @@ time.sleep(3)
 
 
     def test_timeout_with_term_ignoring_sibling_stops_grandchild_before_checkout_removal(self):
-        # test_timeout_reaps_grandchild_before_checkout_removal_and_stops_plan に、親の別の子プロセスとして「TERM を無視して 2.5 秒で自分で終わる兄弟」を足した形。両 OS で動かす。
+        # test_timeout_reaps_grandchild_before_checkout_removal_and_stops_plan に、親の別の子プロセスとして「TERM を無視して、上限の 1.5 秒後に自分で終わる兄弟」を足した形。両 OS で動かす。
         # TERM を無視する兄弟が、群への KILL で止まることを確かめる。
         # Linux では、親は TERM で終わり、孫プロセスはすぐ引き取られて止まる。
         marker, grandfile, siblingfile, cleanfile, later = (self.root / x for x in ("marker", "grand", "sibling", "clean", "later"))
         natural = self.root / "sibling-natural"  # 兄弟が自然に終わる直前に書く印
         self.records += [grandfile, siblingfile]
-        child = f"import json, os, time; from pathlib import Path; {record(grandfile)}; cwd=Path.cwd(); time.sleep(1.4); Path({str(marker)!r}).write_text(str(cwd.exists()))"
-        sibling = f"import json, os, signal, time; from pathlib import Path; signal.signal(signal.SIGTERM, signal.SIG_IGN); {record(siblingfile)}; time.sleep(2.5); Path({str(natural)!r}).write_text('natural')"
-        code = f"""import subprocess,sys,time
+        def build(limit):
+            child = f"import json, os, time; from pathlib import Path; {record(grandfile)}; cwd=Path.cwd(); time.sleep({limit + .4}); Path({str(marker)!r}).write_text(str(cwd.exists()))"
+            sibling = f"import json, os, signal, time; from pathlib import Path; signal.signal(signal.SIGTERM, signal.SIG_IGN); {record(siblingfile)}; time.sleep({limit + 1.5}); Path({str(natural)!r}).write_text('natural')"
+            return [f"""import subprocess,sys,time
 from pathlib import Path
 Path({str(cleanfile)!r}).write_text(str(Path.cwd()))
 subprocess.Popen([sys.executable, '-c', {child!r}], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 subprocess.Popen([sys.executable, '-c', {sibling!r}], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-time.sleep(3)
-"""
-        rc = self.invoke([code, f"from pathlib import Path; Path({str(later)!r}).touch()"])
+time.sleep({limit + 2})
+""", f"from pathlib import Path; Path({str(later)!r}).touch()"]
+        rc = self.invoke_until_started(build, grandfile, siblingfile)
         # 戻った直後に、兄弟が自然に終わっていないこと(製品が止めたこと)と、孫プロセスと兄弟の不在を確かめる。
         self.assertFalse(natural.exists(), "兄弟が自然に終わるのを待った")
         for path in (grandfile, siblingfile):

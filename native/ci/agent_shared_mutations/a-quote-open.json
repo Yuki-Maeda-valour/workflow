@@ -1,0 +1,17 @@
+{
+ "name": "a-quote-open",
+ "function": "quoted",
+ "covers": [],
+ "about": "値の後ろの引用符を書かない",
+ "file": "native/crates/cli/src/commands/implement_agent/common_args.rs",
+ "old": "    text.extend_from_slice(value);\n    text.push(b'\\'');\n    text\n",
+ "new": "    text.extend_from_slice(value);\n    text\n",
+ "implement": {
+  "set": "args",
+  "group": "runner と model"
+ },
+ "review": {
+  "set": "args",
+  "group": "ランナーとモデル"
+ }
+}

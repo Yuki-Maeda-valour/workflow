@@ -1,0 +1,9 @@
+{
+ "name": "m23-no-enter",
+ "group": "完了条件",
+ "case": "3-道",
+ "about": "本実行で --cwd へ移らない",
+ "file": "native/crates/cli/src/commands/implement_agent/execute.rs",
+ "old": "enter(shell, sites::RUN_CD, &args.cwd, \"--cwd へ移動できない\")",
+ "new": "enter(shell, sites::RUN_CD, b\".\", \"--cwd へ移動できない\")"
+}

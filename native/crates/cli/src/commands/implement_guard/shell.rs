@@ -4,6 +4,7 @@
 //! - 命令の区切り(組み込みの命令の後・道具に当たる処理の後)で `checkpoint` を呼び、罠の信号を
 //!   受けていれば `on_signal` を行う(bash の `run_pending_traps` と同じ位置)。
 //! - 失敗した命令は、罠の信号を先に確かめてから、errexit の働く所なら ERR の罠へ進む。
+use super::owner::Stopped;
 use super::sites::{self, Site};
 use super::stdio::{Io, Stream, Writer};
 use dev_workflow_platform::implement_guard as os;
@@ -70,6 +71,10 @@ pub struct Shell {
     pub work: Option<Vec<u8>>,
     /// EXIT の罠が残っているか(`trap - EXIT` で外れる)。
     exit_trap: bool,
+    /// 直前の道具が失敗し、その ERR の罠がまだ走っていないか(`on_signal` の文が変わる)。
+    pub tool_failed: bool,
+    /// 上限つきの読み取りの、まだ回収していない git。
+    pub writer: Option<i32>,
     /// 罠を置いた信号(起動時に無視されていた信号には置けない)。
     pub trapped: [bool; 3],
     /// 終わりの信号のうち、処理を置いたもの(bash の `initialize_terminating_signals`)。
@@ -106,6 +111,8 @@ impl Shell {
             sub: None,
             work: None,
             exit_trap: true,
+            tool_failed: false,
+            writer: None,
             trapped: [false; 3],
             terminating: Vec::new(),
             inherited: [os::Disposition::Default; 3],
@@ -170,6 +177,91 @@ impl Shell {
         err.vfprintf(&mut writer, 2, &message);
     }
 
+    /// 前景の子が信号で終わったときの bash の知らせ(`notify_of_job_status` と `print_pipeline`。基準の容器で
+    /// 測った)。SIGINT と SIGPIPE は出さない。SIGTERM と、罠を置けた信号(HUP。起動時に無視されていれば置けない)
+    /// は語だけの 1 行、ほかは行番号・番号・文・命令の字面。
+    pub fn job_notice(&mut self, notice: super::sites::Notice, killed: super::git::Killed) {
+        if [os::SIGINT, os::SIGPIPE].contains(&killed.signal) {
+            return;
+        }
+        let description = super::strsignal(killed.signal);
+        let trapped = os::TRAP_SIGNALS
+            .iter()
+            .zip(self.trapped)
+            .any(|(signal, installed)| *signal == killed.signal && installed)
+            && notice != super::sites::NOTICE_EFFECTIVE;
+        if trapped || killed.signal == os::SIGTERM {
+            self.raw_stderr_line(description.as_bytes());
+            return;
+        }
+        let core = if killed.core { "(core dumped) " } else { "" };
+        let text = format!("{:5} {description:<24}{core}{}", killed.pid, notice.command);
+        self.builtin_error(notice.line, b"", text.as_bytes());
+    }
+
+    /// 作業ファイルを読むループ(`while read … done <ファイル`)の失敗の文。開けなければ bash のリダイレクトの文、
+    /// 途中で読めなければ `read` の文。
+    pub fn loop_notice(&mut self, site: super::sites::Loop, path: &[u8], data: &super::meta::Data) {
+        use super::meta::Data;
+        match data {
+            Data::Open(errno) => self.redirect_error(site.open, path, *errno),
+            Data::Read(_, Some(errno)) => super::meta::read_error(self, site.read, *errno),
+            Data::Read(_, None) => {}
+        }
+    }
+
+    /// `$(cat ファイル)` の失敗の文(旧版は stderr を捨てない)。
+    pub fn cat_notice(&mut self, path: &[u8], errno: i32) {
+        self.tool_error(b"cat", &super::text::quotef(path), Some(errno));
+    }
+
+    /// `rm -f -- <パス>` の失敗の文(無いパスでは出さない)。フォルダは、Mac の `unlink` の番号でも同じ文にする。
+    pub fn rm_notice(&mut self, path: &[u8], errno: i32) {
+        if [os::errno::ENOENT, os::errno::ENOTDIR].contains(&errno) {
+            return;
+        }
+        let folder = super::paths::is_dir(path) && !super::paths::is_link(path);
+        let errno = if folder { os::errno::EISDIR } else { errno };
+        let text = [b"cannot remove ".as_slice(), &super::text::quoteaf(path)].concat();
+        self.tool_error(b"rm", &text, Some(errno));
+    }
+
+    /// 旧版が stderr を捨てない `stat -c %s`・`stat -Lc %s` の失敗の文。
+    pub fn stat_notice(&mut self, path: &[u8], errno: i32) {
+        let text = [b"cannot statx ".as_slice(), &super::text::quoteaf(path)].concat();
+        self.tool_error(b"stat", &text, Some(errno));
+    }
+
+    /// `sort … >"$out"` の失敗の文(基準の容器の coreutils 9.4 で測った)。開けなければ bash、書けなければ
+    /// `sort` の 2 行。
+    pub fn sort_notice(&mut self, path: &[u8], fail: super::untracked::SortFail) {
+        use super::untracked::SortFail;
+        let (stage, errno) = match fail {
+            SortFail::Open(errno) => {
+                self.redirect_error(super::sites::UNTRACKED_SORT.line, path, errno);
+                return;
+            }
+            SortFail::Write(errno) => ("write", errno),
+            SortFail::Flush(errno) => ("fflush", errno),
+        };
+        let text = format!("{stage} failed: 'standard output'");
+        self.tool_error(b"sort", text.as_bytes(), Some(errno));
+        self.tool_error(b"sort", b"write error", None);
+    }
+
+    /// `sha256sum <ファイル` の失敗の文(旧版が stderr を捨てない所)。開けなければ bash、読めなければ `sha256sum`。
+    pub fn sha256_notice(&mut self, path: &[u8], fail: super::state::ShaFail) {
+        use super::state::ShaFail;
+        match fail {
+            ShaFail::Open(errno) => {
+                self.redirect_error(super::sites::SHA256_FILE.line, path, errno);
+            }
+            ShaFail::Read(errno) => {
+                self.tool_error(b"sha256sum", b"-", Some(errno));
+            }
+        }
+    }
+
     /// `sh_wrerror`: `write error: <strerror(errno)>`。
     fn write_error(&mut self, line: u32, command: &[u8]) {
         let mut text = b"write error: ".to_vec();
@@ -211,11 +303,6 @@ impl Shell {
         message.push(b'\n');
         let (_, err, mut writer) = self.writer_parts();
         err.vfprintf(&mut writer, 2, &message);
-    }
-
-    /// 境界の印(検査専用入口だけ)。
-    pub fn boundary_message(&mut self, text: &[u8]) {
-        self.raw_stderr_line(text);
     }
 
     /// 起動しない道具の文(道具の stderr は bash の fd 2。GNU の `error` と同じく、名前・本文・
@@ -365,11 +452,9 @@ impl Shell {
         os::clear_trap(signal);
         if self.exit_trap {
             self.exit_trap = false;
-            if self.sub == Some(Sub::Take) {
-                let _ = super::owner::cleanup_tmp(self);
-            } else if !self.cleanup_tmp() {
-                // ERR の罠がまだ外れていないので、`rm` の失敗で文が出る(終わり方は信号のまま)。
-                self.err_echo(1, sites::CLEANUP_TMP_RM.line);
+            // ERR の罠がまだ外れていないので、`rm` の失敗で文が出る(終わり方は信号のまま)。
+            if let Err(Stopped::Failed(line)) = self.cleanup_tmp() {
+                self.err_echo(1, line);
             }
         }
         self.flush_all();
@@ -506,21 +591,20 @@ impl Shell {
         if self.exit_trap {
             self.exit_trap = false;
             let has_work = self.work.as_ref().is_some_and(|work| !work.is_empty());
-            if self.sub == Some(Sub::Take) {
-                return match super::owner::cleanup_tmp(self) {
-                    Ok(()) => Exit::Code(code),
-                    Err(exit) => exit,
-                };
-            }
-            let removed = self.cleanup_tmp();
+            let cleaned = self.cleanup_tmp();
             // EXIT の罠の `rm -rf -- "$WORK"` は前面の道具なので、bash は終わった後に罠の信号を確かめる
-            // (受けていれば on_signal で終了値 20)。
-            if has_work && let Err(exit) = self.tool_point("rm-work") {
+            // (受けていれば on_signal で終了値 20)。take は owner::cleanup_tmp の中で段ごとに確かめる。
+            if self.sub != Some(Sub::Take)
+                && has_work
+                && let Err(exit) = self.tool_point("rm-work")
+            {
                 return exit;
             }
-            // `rm` の失敗は、罠の中の errexit で終了値 1(基準の容器で測った)。
-            if !removed {
-                return Exit::Code(1);
+            match cleaned {
+                Ok(()) => {}
+                Err(Stopped::Exit(exit)) => return exit,
+                // `rm` の失敗は、罠の中の errexit で終了値 1(基準の容器で測った)。
+                Err(Stopped::Failed(_)) => return Exit::Code(1),
             }
         }
         Exit::Code(code)
@@ -531,11 +615,22 @@ impl Shell {
         self.exit(code)
     }
 
-    /// `cleanup_tmp` :299-313(take のほかは `WORK` だけを持つ)。`rm` が失敗したら偽。
-    pub fn cleanup_tmp(&mut self) -> bool {
+    /// `cleanup_tmp` :299-313(take のほかは `WORK` だけを持つ)。
+    fn cleanup_tmp(&mut self) -> Result<(), Stopped> {
+        // 上限つきの読み取りの途中で終わる道。旧版は git が終わってから罠を動かす。ここでは、もう読まない出力なので、
+        // 止めて待ってから消す(FIFO を開く前の git は読み手が来ないと終わらず、後で `.work` に物を作りうる)。
+        if let Some(writer) = self.writer.take() {
+            let _ = os::send_signal(writer, os::SIGKILL);
+            let _ = super::git::wait_foreground(writer);
+        }
+        if self.sub == Some(Sub::Take) {
+            return super::owner::cleanup_tmp(self);
+        }
         match self.work.clone() {
-            Some(work) if !work.is_empty() => super::cleanup::remove_tree(self, &work),
-            _ => true,
+            Some(work) if !work.is_empty() && !super::cleanup::remove_tree(self, &work) => {
+                Err(Stopped::Failed(sites::CLEANUP_TMP_RM.err_line))
+            }
+            _ => Ok(()),
         }
     }
 
@@ -550,26 +645,30 @@ impl Shell {
             }
             self.trapped = [false; 3];
         }
+        // 失敗した道具を待つ間に TERM・HUP を受けると、bash は ERR の罠を始めてから、その中でこの罠を走らせる
+        // (INT は、ERR の罠より前に走る。基準の容器で測った)。ERR の罠の中なので、下の失敗で ERR の文は出ない。
+        let in_err_trap = self.tool_failed && os::pending_traps() & (1u32 << os::SIGINT) == 0;
         // 罠の中は、ほかの罠の信号を確かめない(bash は走っている罠の中で同じ罠を走らせない)。
         os::clear_traps();
-        if self.sub == Some(Sub::Take) {
-            if let Err(Exit::Code(code)) = super::owner::cleanup_tmp(self) {
-                // 罠の中の errexit: その値で終わり、EXIT の罠(まだ外していない)が走る。
-                return self.exit(code);
+        match self.cleanup_tmp() {
+            Ok(()) => {}
+            // 後始末の中でもう一度受けた信号の罠で終わった。EXIT の罠がまだ外れていなければ走る。
+            Err(Stopped::Exit(Exit::Code(code))) => return self.exit(code),
+            Err(Stopped::Exit(exit)) => return exit,
+            Err(Stopped::Failed(line)) => {
+                // `rm` の失敗(基準の容器で測った): EXIT の罠の中で受けた信号なら、罠の中の errexit で終了値 1。
+                // bash 5.2 は、このとき自分の内部の文を 1 行出す(行の番号は 1)。
+                // まだ終わりへ進んでいなければ、ERR の罠の文を出し、exit 20 の EXIT の罠がもう一度消す。
+                if !self.exit_trap {
+                    let text = b"pop_var_context: head of shell_variables not a function context";
+                    self.builtin_error(1, b"", text);
+                    return Exit::Code(1);
+                }
+                if in_err_trap {
+                    return self.exit(1);
+                }
+                return self.err_trap(1, line);
             }
-            self.exit_trap = false;
-            return Exit::Code(20);
-        }
-        if !self.cleanup_tmp() {
-            // `rm` の失敗(基準の容器で測った): EXIT の罠の中で受けた信号なら、罠の中の errexit で終了値 1。
-            // bash 5.2 は、このとき自分の内部の文を 1 行出す(行の番号は 1)。
-            // まだ終わりへ進んでいなければ、ERR の罠の文を出し、exit 20 の EXIT の罠がもう一度消す。
-            if !self.exit_trap {
-                let text = b"pop_var_context: head of shell_variables not a function context";
-                self.builtin_error(1, b"", text);
-                return Exit::Code(1);
-            }
-            return self.err_trap(1, sites::CLEANUP_TMP_RM.err_line);
         }
         if restore {
             let touched = self.touched_state.clone();

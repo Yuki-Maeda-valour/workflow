@@ -27,6 +27,7 @@ Bash の `cd` は、`CDPATH= cd -P -- <P> && pwd -P` と、先頭の前置き `C
 
 from __future__ import annotations
 
+import errno
 import hashlib
 import json
 import os
@@ -88,6 +89,22 @@ GIT_DIRECT_STATE_COMMANDS = {
     "checkout-index", "remote", "tag",
 }
 
+# 中身ごと置く・移す操作(`cp` の再帰と `mv`)で、1 回の判定で並べる項目の数と時間(秒)の上限。超えたら拒否する
+TREE_ITEMS = 20000
+TREE_SECONDS = 15.0
+# ファイルを作らず・消さず・動かさないコマンド。ほかの許可リストのコマンドは、何でも変えうるものとして扱う
+QUIET_COMMANDS = {"echo", "printf", "test", "[", "true", "false", "pwd", "ls", "cat", "grep", "head", "tail", "wc", "find", "awk"}
+# 何も変えない Git(QUIET_COMMANDS と同じに扱う)
+GIT_QUIET_COMMANDS = {"status", "rev-parse", "show", "diff", "log", "ls-files", "for-each-ref"}
+# 作業ツリーを変えない Git。add・commit は hook が動かない形(core.hooksPath=/dev/null)のときだけ当てる(push は check_git が
+# その形だけを通す)。ここにも GIT_QUIET_COMMANDS にも無い Git は、作業ツリーとリンクを変えうるものとして扱う
+GIT_NO_TREE_COMMANDS = {
+    "blame", "branch", "cat-file", "check-attr", "check-ignore", "check-ref-format", "describe", "diff-tree", "grep",
+    "hash-object", "ls-tree", "merge-base", "name-rev", "reflog", "remote", "rev-list", "show-ref", "symbolic-ref",
+    "version",
+}
+GIT_HOOK_COMMANDS = {"add", "commit", "push"}
+
 # deny の message に理由へ続けて添える固定の文(D22 ③ (d))。無人のイテレーションではもう一度実行せず、unattended-mode.md の
 # 許可の拒否(G1)に従う(拒否されたら別の手段で回り込まない — 保留か失敗扱い)。判定の記録(PERMLOG)の reason には入れない
 DENY_NOTE = (
@@ -121,8 +138,49 @@ def inside(path: str, root: str) -> bool:
     return path == root or path.startswith(root.rstrip("/") + "/")
 
 
+def check_fixed(path: str) -> None:
+    """読むプロセスごとに行き先が変わる場所(/proc の下と /dev/fd)を通るパスを拒否する。
+
+    判定した場所と、コマンドが動いた時の場所が別の物になるため。リンクの先も 1 段ずつ見る。"""
+    at, rest, links = "/", path.split("/")[::-1], 0
+    while rest:
+        part = rest.pop()
+        if part in ("", "."):
+            continue
+        if part == "..":
+            at = os.path.dirname(at)
+            continue
+        at = os.path.join(at, part)
+        if at in ("/proc", "/dev/fd"):
+            raise other(f"プロセスごとに行き先が変わる場所を通るパス: {path[:200]}")
+        try:
+            target = os.readlink(at)
+        except (OSError, ValueError):
+            continue  # リンクでない・無い・読めない(読めない場所は、後の検査が決める)
+        links += 1
+        if links > 40:
+            raise other(f"リンクが多すぎて行き先を決められない: {path[:200]}")
+        at = "/" if target.startswith("/") else os.path.dirname(at)
+        rest.extend(target.split("/")[::-1])
+
+
+def check_up(path: str) -> None:
+    """今フォルダでない要素(無い物・ファイル・symlink)の後に `..` が続くパスを拒否する。
+
+    コマンドごとに縮め方が違い、前の部分がフォルダを作ることもあるので、行き先を先に読まない。"""
+    at, plain = "/", True
+    for part in path.split("/"):
+        if part in ("", "."):
+            continue
+        if part == ".." and not plain:
+            raise other(f"フォルダでない要素の後に .. が続くパス: {path[:200]}")
+        at = os.path.join(at, part)  # 字面で縮めない(リンクの下では、違う場所になる)
+        plain = part == ".." or (os.path.isdir(at) and not os.path.islink(at))
+
+
 def locate(path: str) -> tuple[str, str, bool]:
     """(親の symlink と `..` を解決した場所, 対象の symlink も辿った実体, 対象そのものが symlink か)。"""
+    check_fixed(path)
     trimmed = path.rstrip("/") or "/"
     head, name = os.path.split(trimmed)
     if name in ("", ".", ".."):
@@ -133,15 +191,18 @@ def locate(path: str) -> tuple[str, str, bool]:
 
 
 def is_protected(rel: str) -> bool:
+    """保護の名前とは、大文字と小文字を区別せずに比べる(区別しないファイルシステムがある)。除外の
+    `.claude/worktrees` は、字面の完全一致だけにする。"""
     comps = [c for c in rel.split("/") if c]
-    for i, comp in enumerate(comps):
+    folded = [c.casefold() for c in comps]
+    for i, comp in enumerate(folded):
         if comp in PROTECTED_DIRS:
-            if comp == ".claude" and i + 1 < len(comps) and comps[i + 1] == "worktrees":
+            if comps[i:i + 2] == [".claude", "worktrees"]:
                 continue
             return True
-        if comp == ".config" and i + 1 < len(comps) and comps[i + 1] == "git":
+        if folded[i:i + 2] == [".config", "git"]:
             return True
-    return bool(comps) and comps[-1] in PROTECTED_FILES
+    return bool(folded) and folded[-1] in PROTECTED_FILES
 
 
 class Ctx:
@@ -158,9 +219,29 @@ class Ctx:
         # 同じ場所が書き込み先でもあれば、その書き込み先の判定(protected)に任せる。そうでなければ other
         self.nonwrite_hits: list[tuple[str, str]] = []
         self.write_rels: set[str] = set()
+        # 同じコマンド行の前の部分が変えうる場所。(場所, 作り直し・削除・移動か)。判定は実行の前に 1 回だけなので、
+        # 後ろの部分が見る中身は、判定のときと違いうる
+        self.changed: list[tuple[str, bool]] = []
+        self.dropped_link = False  # いま見ているコマンドが symlink を消す
+        self.unknown = False  # 前の部分に、何を変えるか分からないコマンドがある
+        self.git_tree = False  # 前の部分に、作業ツリーとリンクを変えうる Git がある
+        # いま見ている部分の、同じパイプラインの後ろに、何かを変えうる物・symlink を戻すか置く物がある
+        self.piped_change = self.piped_links = False
+        self.place_unknown = False  # 前の部分に、何を変えるか分からないコマンドがある(check_git_place が見る)
+        # 同じパイプラインの後ろの部分が、git の作業フォルダの中身を変えうるか(値は git_place_piped)
+        self.place_piped = 0
+        self.links_moved = False  # 前の部分が symlink を動かすか消す
+        self.may_place = False  # いま見ている部分がリンクを置いてよいか(後ろとパイプの相手が、ファイルに触らない物だけ)
+        self.new_links: set[str] = set()  # 前の部分が symlink を置く場所(casefold した形)
+        self.tree_items = 0
+        self.tree_start: float | None = None
 
     def rel(self, loc: str) -> str:
         return os.path.relpath(loc, self.wt)
+
+    @staticmethod
+    def git_named(rel: str) -> bool:
+        return any(part.casefold() == ".git" for part in rel.split("/"))
 
     def in_w(self, rel: str, *, mkdir: bool = False) -> bool:
         # W: .claude/reviews/ の下・.claude/grasp.md・.claude/.understand-project-done だけ(task_dir が保護パスの下の
@@ -171,28 +252,64 @@ class Ctx:
             return True
         return rel in W_FILES
 
-    def resolve(self, word: str, tilde: bool) -> str:
+    def resolve(self, word: str, tilde: bool, up: bool = True) -> str:
         if tilde:
             if not self.home:
                 raise other("HOME が無いので ~ を解けない")
             if word == "~" or word.startswith("~/"):
-                return self.home + word[1:]
+                path = self.home + word[1:]
+                check_fixed(path)
+                return path
             raise other(f"~ の形を解けない: {word[:100]}")
-        if os.path.isabs(word):
-            return word
-        return os.path.join(self.cwd, word)
+        path = word if os.path.isabs(word) else os.path.join(self.cwd, word)
+        check_fixed(path)
+        if up:
+            check_up(path)
+        return path
 
     def protected(self, reason: str) -> None:
         # 保護パスの下で W の外への書き込み(書き込み先)だけが理由の拒否。ほかの理由が無いかを見るため、
         # ここでは止めずに集める
         self.protected_hits.append(reason)
 
+    def steady(self, path: str) -> None:
+        """前の部分が symlink を動かした後は、symlink を通るパスの行き先が判定のときと変わるので拒否する。"""
+        if not self.links_moved:
+            return
+        at = "/"
+        for part in path.split("/"):
+            if part in ("", "."):
+                continue
+            here = os.path.join(at, part)
+            if part != ".." and (os.path.islink(here) or here.casefold() in self.new_links):
+                raise other(f"同じ行の前の部分が動かしたリンクで行き先が変わりうる: {path[:200]}")
+            at = os.path.realpath(here)
+
+    def settled(self, path: str, what: str) -> None:
+        """symlink を戻すか置く物が、前か、同じパイプラインの後ろにあれば、書き込みの行き先が決まらないので拒否する。"""
+        if (self.git_tree or self.piped_links) and path != "/dev/null":
+            raise other(f"{what}の場所を、同じ行の別の部分が変えうる: {path[:200]}")
+
+    def may_change(self, loc: str, rebuilt_only: bool = False) -> bool:
+        """前の部分が、loc か、その祖先か子孫を変えうるか。大文字と小文字だけが違う場所は、同じ場所と見なす。"""
+        loc = loc.casefold()
+        return any((rebuilt or not rebuilt_only) and (inside(at.casefold(), loc) or inside(loc, at.casefold()))
+                   for at, rebuilt in self.changed)
+
+    def mark_changed(self, paths: list[str], rebuilt: bool) -> None:
+        """変える場所を控える。リンクを通すと先のファイルが変わるので、リンク自体の場所と先の場所の両方を入れる。"""
+        self.changed.extend((at, rebuilt) for path in paths for at in locate(path)[:2])
+
     def mark_write(self, loc: str) -> None:
         if inside(loc, self.wt):
             self.write_rels.add(self.rel(loc))
 
     # 書き込み先(ファイル操作の対象・行き先・リダイレクト・Write/Edit)
-    def check_write(self, path: str, what: str, *, mkdir: bool = False, allow_devnull: bool = False) -> None:
+    def check_write(self, path: str, what: str, *, mkdir: bool = False, allow_devnull: bool = False,
+                    by_git: bool = False) -> None:
+        self.steady(path)
+        if not by_git:
+            self.settled(path, what)
         loc, full, link = locate(path)
         if allow_devnull and (loc == "/dev/null" or full == "/dev/null"):
             return
@@ -203,6 +320,8 @@ class Ctx:
             rel = self.rel(target)
             if is_protected(rel) and (link or not self.in_w(rel, mkdir=mkdir)):
                 self.protected(f"{what}が保護パスの下で W の外: {rel[:200]}")
+            elif what != "Git の書き込み pathspec" and self.git_named(rel):
+                self.protected(f"{what}が .git の下: {rel[:200]}")
 
     def remove_allowed(self, loc: str, link: bool, directory: bool, recursive: bool) -> bool:
         """loc の削除に既存の保護パスと W の例外を適用する。"""
@@ -237,6 +356,7 @@ class Ctx:
                     raise other(f"再帰削除の子孫を検査できない: {str(exc)[:160]}") from exc
                 link = stat.S_ISLNK(entry_stat.st_mode)
                 directory_entry = stat.S_ISDIR(entry_stat.st_mode)
+                self.dropped_link = self.dropped_link or link
                 if not self.remove_allowed(entry.path, link, directory_entry, True):
                     rel = self.rel(entry.path)
                     self.protected(f"再帰削除の子孫が保護パスの下で W の外: {rel[:200]}")
@@ -245,6 +365,8 @@ class Ctx:
 
     # 削除・移動の元(rm・rmdir・mv の元)
     def check_remove(self, path: str, what: str, recursive: bool) -> None:
+        self.steady(path)
+        self.settled(path, what)
         loc, full, link = locate(path)
         # 最終リンクの末尾 `/` の意味を解く前にも、削除するリンク自体は worktree の中でなければならない。
         # check_path_word は plugin_root の読取りを許すため、ここで従来の削除元の範囲を保つ。
@@ -272,11 +394,113 @@ class Ctx:
         if not self.remove_allowed(loc, link, directory, recursive):
             rel = self.rel(loc)
             self.protected(f"{what}が保護パスの下で W の外: {rel[:200]}")
+        if link:
+            self.dropped_link = True
         if recursive and target_stat is not None:
             self.check_recursive_descendants(loc, target_stat)
 
+    def check_tree_time(self) -> None:
+        """中身の検査を始めてからの時間が上限を超えていれば拒否する。"""
+        if self.tree_start is not None and time.monotonic() - self.tree_start > TREE_SECONDS:
+            raise other(f"中身の検査が上限({TREE_SECONDS:g} 秒)を超える")
+
+    def scan(self, directory: str) -> list[tuple[str, str, bool, bool]]:
+        """directory の直下の (名前, パス, symlink か, ディレクトリか)。上限を超えるか、読めなければ拒否する。"""
+        if self.tree_start is None:
+            self.tree_start = time.monotonic()
+        out = []
+        try:
+            with os.scandir(directory) as entries:
+                for entry in entries:
+                    self.tree_items += 1
+                    if self.tree_items > TREE_ITEMS:
+                        raise other(f"中身の数が上限({TREE_ITEMS})を超える")
+                    self.check_tree_time()
+                    mode = os.lstat(entry.path).st_mode
+                    out.append((entry.name, entry.path, stat.S_ISLNK(mode), stat.S_ISDIR(mode)))
+        except OSError as exc:
+            raise other(f"中身を検査できない: {str(exc)[:160]}") from exc
+        self.check_tree_time()
+        return out
+
+    def check_tree(self, name: str, source: str, targets: list[str]) -> None:
+        """source の中身を symlink を辿らず全部並べ、置かれる先を 1 つずつ書き込みの検査に通す。
+        mv は、元の側も再帰削除の子孫と同じ検査に通す。1 つでも通らなければ、そこで終える。"""
+        stack = [(source, targets)]
+        while stack:
+            directory, bases = stack.pop()
+            for child, path, link, is_dir in self.scan(directory):
+                self.check_tree_time()
+                placed = [os.path.join(base, child) for base in bases]
+                for target in placed:
+                    self.check_write(target, f"{name} の中身の行き先")
+                if name == "mv" and not self.remove_allowed(path, link, is_dir, True):
+                    self.protected(f"mv の元の中身が保護パスの下で W の外: {self.rel(path)[:200]}")
+                if self.protected_hits:
+                    return
+                if link:
+                    self.pending_links.extend(placed)
+                if is_dir:
+                    stack.append((path, placed))
+        self.check_tree_time()
+
+    def check_transfer(self, name: str, recursive: bool, sources: list[str], dest: str) -> None:
+        """cp・mv が実際に置く場所の検査。行き先と元の、字面だけでは決まらない分を見る。"""
+        self.pending_links: list[str] = []
+        moved = False
+        records: list[tuple[str, bool]] = []
+        dest_loc = locate(dest)[0]
+        for src in sources:
+            trimmed = src.rstrip("/") or "/"
+            base = os.path.basename(trimmed)
+            base = "" if base in (".", "..") else base
+            loc, full, link = locate(src)
+            # 置かれる場所。行き先がディレクトリ(リンクの先も含む)なら、その中。前の部分が行き先を変えうるなら両方
+            inner = os.path.join(os.path.realpath(dest), base) if base else os.path.realpath(dest)
+            unsure = self.unknown or self.piped_change or self.may_change(dest_loc)
+            if unsure:
+                targets = [inner, dest]
+            else:
+                targets = [inner] if os.path.isdir(dest) else [dest]
+            for target in targets:
+                self.check_write(target, f"{name} の行き先")
+            if name == "mv" or recursive:
+                if link and src.endswith("/"):
+                    raise other(f"{name} の元が、末尾の / でたどるリンク: {src[:200]}")
+                try:
+                    mode = os.lstat(loc).st_mode
+                except FileNotFoundError:
+                    raise other(f"{name} の元が判定のときに無い: {src[:200]}")
+                if stat.S_ISDIR(mode):
+                    if self.unknown or self.piped_change or self.may_change(loc):
+                        raise other(f"{name} の元の中身を、同じ行の別の部分が変えうる: {src[:200]}")
+                    if name == "mv" and inside(self.cwd, loc):
+                        raise other(f"mv の元が作業ディレクトリを含む: {src[:200]}")
+                    self.check_tree(name, loc, targets)
+                elif self.may_change(loc, rebuilt_only=True):
+                    raise other(f"{name} の元を、同じ行の別の部分が作り直しうる: {src[:200]}")
+                if link:
+                    self.pending_links.extend(targets)
+                    moved = moved or name == "mv"
+                if name == "mv":
+                    records.append((loc, True))
+            records.extend((at, name == "mv" or recursive) for target in targets for at in locate(target)[:2])
+            if self.protected_hits:
+                return
+        self.changed.extend(records)
+        # 置いたリンクは判定のときには無いので、同じ行のほかのコマンドが裸の名前で使うと、行き先を検査できない。
+        # 元が 2 つ以上なら、先の元が置いたリンクを、後の元が通して書きうる
+        if self.pending_links and (len(sources) > 1 or not self.may_place):
+            raise other(f"{name} がリンクを置く。元を 1 つにして、同じ行のほかのコマンドと分ける: {dest[:200]}")
+        if self.pending_links or moved:
+            self.links_moved = True
+            for target in self.pending_links:
+                self.new_links.add(locate(target)[0].casefold())
+                self.check_tree_time()
+
     # パスとして解ける単語(どのコマンドでも)
     def check_path_word(self, path: str) -> None:
+        self.steady(path)
         loc, full, link = locate(path)
         if loc == "/dev/null" or full == "/dev/null":
             return
@@ -331,8 +555,16 @@ class Word:
         return None
 
 
+def too_big(digits: str) -> bool:
+    """リダイレクトの番号が int の上限を超えるか(桁の多い数字を int() に渡さない)。"""
+    digits = digits.lstrip("0")
+    return len(digits) > 10 or (len(digits) == 10 and digits > "2147483647")
+
+
 def tokenize(s: str) -> list[tuple]:
     """('word', Word) / ('op', '&&'|'||'|';'|'|') / ('redir', 演算子, fd) の列。読めなければ Denied。"""
+    if "\0" in s:
+        raise other("NUL を含むコマンドは受け付けない")
     toks: list[tuple] = []
     i, n = 0, len(s)
     cur: Word | None = None
@@ -449,11 +681,22 @@ def tokenize(s: str) -> list[tuple]:
             toks.append(("redir", "<", None))
             i += 1
             continue
-        if c == ">" or (c.isdigit() and cur is None and re.match(r"\d+>", s[i:])):
+        # 数字・空白は ASCII だけを見る(bash の読み方。Unicode の数字・空白は、bash ではただの文字)
+        lead = re.match(r"[0-9]+(?=[<>])", s[i:]) if cur is None else None
+        wide = re.match(r"\d+(?=>)", s[i:]) if cur is None else None
+        if wide and not wide.group().isascii():
+            raise other("リダイレクトの番号が ASCII の数字でない")
+        if lead and s[i + lead.end()] == "<":
+            raise other("番号つきの読み込みは受け付けない")
+        if lead and too_big(lead.group()):
+            raise other("リダイレクトの番号が大きすぎる")
+        if c == ">" or lead:
             flush()
-            m = re.match(r"(\d*)(>>|>\||>&(\d+)(?=[\s;&|]|$)|>)", s[i:])
+            m = re.match(r"([0-9]*)(>>|>\||>&([0-9]+)(?=[ \t\n;&|]|$)|>)", s[i:])
             if not m or s[i + m.end():].startswith("("):
                 raise other("受け付けないリダイレクトの形")
+            if m.group(3) and too_big(m.group(3)):
+                raise other("リダイレクトの番号が大きすぎる")
             fd = m.group(1) or None
             op = m.group(2)
             if op.startswith(">&"):
@@ -501,6 +744,8 @@ def parse(toks: list[tuple]) -> tuple[list[dict], list[str]]:
             i += 2
             continue
         word = t[1]
+        if not cur["words"] and re.match(r"[A-Za-z_][A-Za-z0-9_]*\+=", word.text) and not word.had_quote:
+            raise other("+= の代入は受け付けない")
         if not cur["words"] and word.assignment() is not None:
             cur["assigns"].append(word)
         else:
@@ -516,7 +761,7 @@ def parse(toks: list[tuple]) -> tuple[list[dict], list[str]]:
 def looks_like_path(text: str, tilde: bool) -> bool:
     if tilde:
         return True
-    return "/" in text or text.startswith(".") or text in PROTECTED_NAMES
+    return "/" in text or text.startswith(".") or text.casefold() in PROTECTED_NAMES
 
 
 def is_bare_symlink(ctx: Ctx, text: str, tilde: bool) -> bool:
@@ -553,6 +798,9 @@ def check_words_as_paths(ctx: Ctx, words: list[Word], *, skip_bare_first: bool =
             options = False
             continue
         if options and text.startswith("-"):
+            if is_bare_symlink(ctx, text, False):
+                # `-` で始まる名前のリンクは、前のオプションの値としてパスになりうる
+                ctx.check_path_word(ctx.resolve(text, False))
             if "=" in text and text.startswith("--"):
                 value = text.split("=", 1)[1]
                 # --name=値 の値の部分を見る(~ は引用符の外で値の先頭にあるときだけ)
@@ -583,7 +831,8 @@ def check_git_words_as_paths(ctx: Ctx, words: list[Word]) -> None:
         if text.startswith("-") or text == "--":
             continue
         if looks_like_path(text, word.tilde) or is_bare_path(ctx, text, word.tilde):
-            ctx.check_path_word(ctx.resolve(text, word.tilde))
+            # `:(literal)` の後ろは Git の pathspec で、語の全体はパスでない。後ろの部分は git_pathspec_safe が見る
+            ctx.check_path_word(ctx.resolve(text, word.tilde, up=not text.startswith(":(literal)")))
 
 
 def check_assignment(ctx: Ctx, word: Word) -> None:
@@ -592,6 +841,8 @@ def check_assignment(ctx: Ctx, word: Word) -> None:
         raise other(f"代入を許さない環境変数の名: {name}")
     if name == "CDPATH" and value.text != "":
         raise other("CDPATH の値は空だけ")
+    if name == "GIT_NO_LAZY_FETCH" and value.text != "1":
+        raise other("GIT_NO_LAZY_FETCH の値は 1 だけ")
     if value.text and (looks_like_path(value.text, value.tilde) or is_bare_path(ctx, value.text, value.tilde)):
         ctx.check_path_word(ctx.resolve(value.text, value.tilde))
 
@@ -614,6 +865,7 @@ def check_file_op(ctx: Ctx, name: str, args: list[Word]) -> None:
     allowed = FILE_OP_SHORT[name]
     opts, operands = split_opts(args)
     recursive = False
+    ctx.dropped_link = False
     for o in opts:
         if o.startswith("--") or not all(ch in allowed for ch in o[1:]) or len(o) < 2:
             raise other(f"{name} のオプションを受け付けない: {o[:100]}")
@@ -625,12 +877,16 @@ def check_file_op(ctx: Ctx, name: str, args: list[Word]) -> None:
     if name in ("mkdir",):
         for p in paths:
             ctx.check_write(p, "mkdir の作成先", mkdir=True)
+        ctx.mark_changed(paths, True)
     elif name in ("touch", "tee"):
         for p in paths:
             ctx.check_write(p, f"{name} の対象")
+        ctx.mark_changed(paths, False)
     elif name in ("rm", "rmdir"):
         for p in paths:
             ctx.check_remove(p, f"{name} の対象", recursive)
+        ctx.mark_changed(paths, True)
+        ctx.links_moved = ctx.links_moved or ctx.dropped_link
     else:  # cp・mv
         if len(paths) < 2:
             raise other(f"{name} の行き先が無い")
@@ -645,6 +901,9 @@ def check_file_op(ctx: Ctx, name: str, args: list[Word]) -> None:
                 ctx.check_path_word(src)
             target = os.path.join(dest, os.path.basename(src.rstrip("/"))) if dest_is_dir else dest
             ctx.check_write(target, f"{name} の行き先")
+        # ほかの理由で拒否が決まっていれば、その理由のまま返す
+        if pending_denial(ctx) is None:
+            ctx.check_transfer(name, recursive, sources, dest)
 
 
 def _sed_command_start(script: str) -> int | None:
@@ -790,8 +1049,8 @@ def check_awk(args: list[Word]) -> None:
         raise other("awk の program 後の option を受け付けない")
 
 
-def git_pathspec_safe(ctx: Ctx, word: Word, *, source: bool = True) -> None:
-    """書き込み Git の pathspec を通常ファイル 1 件に限定する。"""
+def git_pathspec_safe(ctx: Ctx, word: Word, *, source: bool = True, places: bool = False) -> str:
+    """書き込み Git の pathspec を通常ファイル 1 件に限定し、そのパスを返す。places は、作業ツリーへ置く操作か。"""
     text = word.text
     if text in ("", ".") or text.startswith("-"):
         raise other("Git の広域 pathspec を受け付けない")
@@ -799,30 +1058,43 @@ def git_pathspec_safe(ctx: Ctx, word: Word, *, source: bool = True) -> None:
         if not text.startswith(":(literal)"):
             raise other("Git の magic/glob pathspec を受け付けない")
         text = text[len(":(literal)"):]
-    elif text.startswith(":") or any(ch in text for ch in "*?["):
+    elif text.startswith(":") or any(ch in text for ch in "*?[\\"):
         raise other("Git の magic/glob pathspec を受け付けない")
     path = ctx.resolve(text, word.tilde)
     loc, full, link = locate(path)
     if link or not (inside(loc, ctx.wt) and inside(full, ctx.wt)):
         raise other("Git の pathspec が worktree の外か symlink")
+    if os.path.normpath(path) != loc:
+        # Git は `リンク/..` を字面で縮める。判定はリンクをたどるので、途中にリンクがあると別の場所を見る
+        raise other("Git の pathspec の途中に symlink")
     if os.path.isdir(loc):
         raise other("Git のディレクトリ pathspec を受け付けない")
-    if source and not git_source_pathspec_safe(ctx, loc):
+    if source and not git_source_pathspec_safe(ctx, loc, places):
         raise other("Git の pathspec が index/HEAD の通常ファイル 1 件と整合しない")
     if is_protected(ctx.rel(ctx.cwd)) and not ctx.in_w(ctx.rel(ctx.cwd), mkdir=True) and not looks_like_path(text, word.tilde):
         raise other("保護 cwd の裸の Git pathspec")
-    ctx.check_write(path, "Git の書き込み pathspec")
+    # Git は pathspec の途中の symlink を通らない。ただし mv の行き先は、古い版で通りうる。親のディレクトリが今あれば、
+    # 前の Git が symlink に置き換えることは無い(ディレクトリの pathspec を受け付けないため)
+    ctx.check_write(path, "Git の書き込み pathspec", by_git=source or (
+        # "/" か "/." で終わる行き先はフォルダを指す。今は無いので、前の Git が置く symlink でありうる
+        os.path.basename(text) not in ("", ".", "..") and os.path.isdir(os.path.dirname(loc))))
+    return path
 
 
-def git_source_pathspec_safe(ctx: Ctx, loc: str) -> bool:
+def git_source_pathspec_safe(ctx: Ctx, loc: str, places: bool = False) -> bool:
     """Git pathspec を index と HEAD の 1 ファイル集合に照合する。
 
     不存在の `subtree` を Git が directory pathspec として展開すると保護ファイルを
     復元できる。逆に、現在の通常ファイル `subtree` でも index/HEAD に `subtree/.claude/...`
     が残れば `git add -- subtree` が保護 path を index から消せる。`reset` と
     `restore --source=HEAD` は HEAD tree を使うため、両方の descendant を見る。
+    作業ツリーへ置く操作(places。restore・checkout・mv)では、index か HEAD にリンクとして記録された物を、後ろと
+    パイプの相手がファイルに触らない物だけのときに限って受け付ける。今は無いリンクが戻ると、同じ行のほかのコマンドが、
+    判定と違う場所を読み書きするため。
     """
     rel = os.path.relpath(loc, ctx.wt)
+    if rel.startswith(":"):
+        return False  # 下の照合で、Git が名前を記号として読む
     dotgit = os.path.join(ctx.wt, ".git")
     if not os.path.exists(dotgit):
         # 単体の permission regression fixture は Git worktree ではない。この場合は実行時の
@@ -838,7 +1110,7 @@ def git_source_pathspec_safe(ctx: Ctx, loc: str) -> bool:
             timeout=3, check=False, env=git_env,
         )
         tree = subprocess.run(
-            [*git_prefix, "ls-tree", "-r", "-z", "--name-only", "HEAD", "--", rel],
+            [*git_prefix, "ls-tree", "-r", "-z", "HEAD", "--", rel],
             stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
             timeout=3, check=False, env=git_env,
         )
@@ -846,23 +1118,20 @@ def git_source_pathspec_safe(ctx: Ctx, loc: str) -> bool:
         return False
     if index.returncode != 0:
         return False
+    # unborn HEAD では ls-tree が失敗する。index に通常ファイルが 1 件だけなら、
+    # pathspec の展開で保護ファイルを復元する source tree 自体が存在しない。
     paths: set[str] = set()
-    for record in index.stdout.split(b"\0"):
+    for record in (index.stdout + (tree.stdout if tree.returncode == 0 else b"")).split(b"\0"):
         if not record:
             continue
         try:
-            _meta, path = record.split(b"\t", 1)
+            meta, path = record.split(b"\t", 1)
         except ValueError:
+            return False
+        if places and not ctx.may_place and meta.startswith(b"120000 "):
             return False
         try:
             paths.add(path.decode("utf-8", "strict"))
-        except UnicodeDecodeError:
-            return False
-    # unborn HEAD では ls-tree が失敗する。index に通常ファイルが 1 件だけなら、
-    # pathspec の展開で保護ファイルを復元する source tree 自体が存在しない。
-    if tree.returncode == 0:
-        try:
-            paths.update(item.decode("utf-8", "strict") for item in tree.stdout.split(b"\0") if item)
         except UnicodeDecodeError:
             return False
     if any(path != rel for path in paths):
@@ -871,6 +1140,44 @@ def git_source_pathspec_safe(ctx: Ctx, loc: str) -> bool:
         return (paths == {rel}
                 and (not is_protected(rel) or ctx.in_w(rel, mkdir=True)))
     return True
+
+
+def check_patch_links(ctx: Ctx, rest: list[Word]) -> None:
+    """format-patch の出力先に symlink が無いことを確かめる。出力の名前は commit の件名で決まり、git は symlink を通して書く。"""
+    places, stdout, words = [], False, iter([word.text for word in rest])
+    for text in words:
+        # `-o` の次の 1 語は、`--` でも出力先として読む(git と同じ)
+        if text == "--":
+            break
+        if text.startswith("-o"):
+            places.append(text[2:] or next(words, "."))
+        elif re.fullmatch(r"-[npv]*v", text) and next(words, "").startswith("-"):
+            # `v` で終わる束は次の 1 語を値に取る(git と同じ)。option の形の値は、出力先の読み方を変える
+            raise other("Git format-patch の -v の値に option を受け付けない")
+        stdout = stdout or text == "--stdout"
+    if not places:
+        if stdout:
+            return
+        try:
+            configured = subprocess.run(
+                ["git", "-C", ctx.cwd, *SAFE_GIT_PREFIX, "config", "--get", "format.outputDirectory"],
+                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                timeout=3, check=False, env={**os.environ, "GIT_NO_LAZY_FETCH": "1"},
+            ).returncode != 1
+        except (OSError, subprocess.SubprocessError):
+            configured = True
+        if configured:
+            raise other("Git format-patch の出力先を設定が決めている(-o で渡す)")
+    for place in places or ["."]:
+        try:
+            with os.scandir(ctx.resolve(place, False)) as entries:
+                linked = any(entry.is_symlink() for entry in entries)
+        except FileNotFoundError:
+            continue
+        except OSError as exc:
+            raise other(f"Git format-patch の出力先を検査できない: {str(exc)[:160]}") from exc
+        if linked:
+            raise other(f"Git format-patch の出力先に symlink がある: {place[:200]}")
 
 
 def git_output_dir_safe(ctx: Ctx, word: Word) -> None:
@@ -977,6 +1284,133 @@ def _check_git_global_options(ctx: Ctx, args: list[Word]) -> int:
     return i
 
 
+GIT_PLACE_NAMES = {"head", "objects", "refs", "commondir", "gitdir", ".git"}
+# 作業フォルダの中身を変えないと分かっている、プラグインの読み取りのスクリプト
+GIT_PLACE_QUIET_SCRIPTS = {
+    "create-task/scripts/task-digest.py", "create-task/scripts/candidate-keys.py",
+    "ship-task/scripts/git-config-digest.py", "ship-task/scripts/origin-repo.py",
+}
+
+
+# スクリプトに、git が動く場所を渡すオプション。ここに無い名前の値も、いま在る形と、前の部分が作る形は検査する
+GIT_PLACE_OPTIONS = ("--cwd", "--dir", "--root", "--top", "--project-root", "--project", "--source-root",
+                     "--task-root", "--worktree-root", "--own-worktree", "--self-worktree", "--git-dir")
+
+
+def quiet_script(ctx: Ctx, words: list[Word]) -> bool:
+    """`python3 [-B] <プラグインの読み取りのスクリプト> …` か。スクリプトは実体の場所で比べる。"""
+    k = 2 if len(words) > 1 and words[1].text == "-B" else 1
+    if len(words) <= k or words[0].text != "python3" or words[k].text.startswith("-"):
+        return False
+    loc, full, link = locate(ctx.resolve(words[k].text, words[k].tilde))
+    return (not link and loc == full
+            and any(full == os.path.join(ctx.pr, "skills", name) for name in GIT_PLACE_QUIET_SCRIPTS))
+
+
+def git_place_piped(ctx: Ctx, command: dict) -> int:
+    """同じパイプラインの後ろの部分が、作業フォルダの中身を変えうるか。0 = 変えない / 1 = 変えうる / 2 = フォルダも作る。"""
+    words = command["words"]
+    if changes_tree_by_git(command) or (words and words[0].text in ("mkdir", "cp", "mv")):
+        return 2
+    if any(target is not None and op != "<" and target.text != "/dev/null" for op, _, target in command["redirs"]):
+        return 1
+    return int(may_write({"words": words, "redirs": []}) and not quiet_script(ctx, words))
+
+
+def git_shape(at: str) -> bool:
+    """at に、git がリポジトリと読む形があるか。無いと言い切れなければ OSError。"""
+    found = set()
+    for name in ("HEAD", "objects", "refs", "commondir", "gitdir"):
+        try:
+            os.lstat(os.path.join(at, name))
+        except FileNotFoundError:
+            continue
+        found.add(name)
+    return "HEAD" in found and bool({"objects", "refs"} <= found or found & {"commondir", "gitdir"})
+
+
+def check_git_place(ctx: Ctx, path: str | None = None, *, named: bool = False) -> None:
+    """git が動く場所から worktree の直下の手前までに、別のリポジトリの形が無いことを確かめる。
+
+    path は、スクリプトに渡す値をパスとして読んだもの(named は、場所を渡すと分かっているオプションの値か)。
+    まだ無い段は、同じ行の前の部分が作りうるかだけを見る。
+    """
+    here = os.path.realpath(ctx.cwd if path is None else path)
+    if not inside(here, ctx.wt):
+        if path is not None:
+            return  # worktree の外の値は、パスの検査が決める
+        raise other("Git の作業フォルダが worktree の外")
+    levels = []
+    while here != ctx.wt:
+        levels.append(here)
+        here = os.path.dirname(here)
+    if not levels:
+        return
+    # 何を変えるか分からないコマンドの後ろでは、場所を渡すオプションの値と、いま在るフォルダだけを疑う
+    # (ファイルの名前や副コマンドまで疑うと、`<テスト> && <スクリプト> <ファイル>` のふつうの形が通らない)
+    doubt = path is None or named or os.path.isdir(path)
+    if ctx.git_tree or ctx.place_piped == 2 or (doubt and (ctx.place_unknown or ctx.place_piped)):
+        raise other("Git の作業フォルダの中身を、同じ行の別の部分が変えうる")
+    for level in levels:
+        low_level = level.casefold()
+        for at, rebuilt in ctx.changed:
+            low = at.casefold()
+            if (rebuilt and (inside(low_level, low) or inside(low_level + "/.git", low))) or (
+                    os.path.dirname(low) in (low_level, low_level + "/.git")
+                    and os.path.basename(low) in GIT_PLACE_NAMES):
+                raise other("Git の作業フォルダの中身を、同じ行の別の部分が変えうる")
+        try:
+            try:
+                mode = os.lstat(level).st_mode
+            except OSError as exc:
+                if path is not None and exc.errno in (errno.ENOENT, errno.ENOTDIR, errno.ENAMETOOLONG):
+                    continue
+                raise
+            if not stat.S_ISDIR(mode):
+                if path is not None and not stat.S_ISLNK(mode):
+                    continue  # ファイルの下に、git が動くフォルダは無い
+                raise other("Git の作業フォルダをたどれない")
+            bad = git_shape(level)
+            dotgit = os.path.join(level, ".git")
+            try:
+                mode = os.lstat(dotgit).st_mode
+            except FileNotFoundError:
+                pass
+            else:
+                bad = bad or not stat.S_ISDIR(mode) or git_shape(dotgit)
+        except OSError as exc:
+            raise other("Git の作業フォルダを検査できない") from exc
+        if bad:
+            raise other("Git の作業フォルダに別のリポジトリの形がある")
+
+
+def check_script_places(ctx: Ctx, words: list[Word]) -> None:
+    """プラグインのスクリプトを含むコマンドの、作業フォルダと、渡す値の全部を検査する。
+
+    引数の名前では選ばない。引数が増えても見落とさないように、どの値もパスとして読む。
+    """
+    if not any(inside(os.path.realpath(ctx.resolve(w.text, w.tilde)), ctx.pr) for w in words):
+        return
+    check_git_place(ctx)
+    known = lambda name: len(name) > 2 and any(option.startswith(name) for option in GIT_PLACE_OPTIONS)
+    before = ""
+    for word in words[1:]:
+        text = word.text
+        long = text.startswith("--")
+        # `-` で始まる名前のフォルダもあるので、語の全体は、オプションに見えてもパスとして読む
+        values = [(text, known(before))]
+        if text.startswith("-") and os.path.islink(ctx.resolve(text, False)):
+            ctx.check_path_word(ctx.resolve(text, False))  # 字面の検査は、`-` で始まる裸の語を見ない
+        named = known(text.split("=", 1)[0] if long else before)
+        values += [(text[k + 1:], named) for k, char in enumerate(text) if char == "="]
+        if text.startswith("-") and not long:
+            values.append((text[2:], named))
+        before = text if long and "=" not in text else ""
+        for value, place in values:
+            if value:
+                check_git_place(ctx, ctx.resolve(value, False), named=place)
+
+
 def check_git(ctx: Ctx, args: list[Word]) -> None:
     """Git の global option・subcommand・書き込み pathspec を先に限定する。"""
     if not args:
@@ -988,6 +1422,16 @@ def check_git(ctx: Ctx, args: list[Word]) -> None:
             raise other("Git の subcommand が無い")
         subcommand = args[i].text
         rest = args[i + 1:]
+        if (subcommand == "mv" or "--literal-pathspecs" in [w.text for w in args[:i]]) and any(
+                w.text.startswith(":") for w in rest):
+            # Git はこの 2 つで `:(literal)` を外さず、名前の一部として読む
+            raise other("Git が : で始まる語を字面のまま読む形を受け付けない")
+        if subcommand in {"add", "rm", "mv"} and any(
+                w.text.startswith("-") for w in rest[[*(w.text for w in rest), "--"].index("--") + 1:]):
+            raise other("Git の -- の後の - で始まる名前を受け付けない")
+        if ctx.cwd != original_cwd:
+            check_git_words_as_paths(ctx, args[i:])
+        check_git_place(ctx)
         if subcommand == "symbolic-ref":
             if [word.text for word in rest] in (["--quiet", "HEAD"], ["-q", "HEAD"],
                                                 ["--quiet", "refs/remotes/origin/HEAD"],
@@ -1057,7 +1501,7 @@ def check_git(ctx: Ctx, args: list[Word]) -> None:
             if not operands:
                 raise other(f"Git {subcommand} の pathspec が無い")
             for word in operands:
-                git_pathspec_safe(ctx, word)
+                git_pathspec_safe(ctx, word, places=subcommand != "reset")
             return
         if subcommand == "mv":
             if any(word.text.startswith("-") and word.text not in {"--", "-f", "--force"} for word in rest):
@@ -1065,8 +1509,11 @@ def check_git(ctx: Ctx, args: list[Word]) -> None:
             operands = [w for w in rest if not w.text.startswith("-") and w.text != "--"]
             if len(operands) != 2:
                 raise other("Git mv は通常ファイル 2 件だけ")
-            git_pathspec_safe(ctx, operands[0])
-            git_pathspec_safe(ctx, operands[1], source=False)
+            moved = git_pathspec_safe(ctx, operands[0], places=True)
+            dest = git_pathspec_safe(ctx, operands[1], source=False)
+            if ctx.unknown or ctx.piped_change or ctx.may_change(locate(dest)[0]):
+                # 前の部分が行き先をフォルダにしうるなら、その中に置かれる場所も見る
+                ctx.check_write(os.path.join(dest, os.path.basename(moved)), "Git の書き込み pathspec", by_git=True)
             return
         if subcommand == "hash-object":
             values = [word.text for word in rest]
@@ -1078,6 +1525,7 @@ def check_git(ctx: Ctx, args: list[Word]) -> None:
                 raise other("Git hash-object の入力が無い")
             return
         if subcommand == "format-patch":
+            check_patch_links(ctx, rest)
             k = 0
             while k < len(rest):
                 text = rest[k].text
@@ -1393,7 +1841,7 @@ def decide_bash(ctx: Ctx, command: str, env: dict) -> None:
         raise other("gh に pipe の stdin を渡せない")
     uses_cd = any(c["words"] and c["words"][0].text == "cd" for c in cmds)
     if not uses_cd:
-        check_cmds(ctx, cmds)
+        check_cmds(ctx, cmds, ops)
         return
     # 1. `CDPATH= cd -P -- <P> && pwd -P`(全体でこれだけ。P はプラグインルートも可)は今までどおり先に判定する
     if is_cd_form(ctx, cmds, ops):
@@ -1413,26 +1861,26 @@ def decide_bash(ctx: Ctx, command: str, env: dict) -> None:
     ctx.cwd = prefix
     after = rest[k + 1:]
     if not after:
-        check_cmds(ctx, rest)
+        check_cmds(ctx, rest, rest_ops)
         return  # decide が ctx の判定を返す
     # 最初の `||`・`;` より後ろは、入力の cwd を作業ディレクトリとして別の Ctx でも判定する(状態を混ぜない)。
     # 2 つの判定は、その場で投げた拒否も受け止めて、どちらも必ず最後まで行う(各判定の結果は、その場で投げた拒否・
     # 溜めた拒否・なしのどれか)。両方の結果を合わせる: どちらかに other があれば other、そうでなく protected が
     # あれば protected、どちらも無ければ allow。理由は、各判定の理由をそれぞれ 240 字までに切ってからつなぐ(つないだ
     # 後に切ると、1 回目の理由が長いときに 2 回目の理由が消える。合計は 240 + 2 + 240 = 482 字で 500 字を超えない)
-    first = judge_cmds(ctx, rest)
-    second = judge_cmds(Ctx(env, input_cwd), after)
+    first = judge_cmds(ctx, rest, rest_ops)
+    second = judge_cmds(Ctx(env, input_cwd), after, rest_ops[k + 1:])
     denials = [d for d in (first, second) if d is not None]
     if denials:
         kind = "other" if any(d.kind == "other" for d in denials) else "protected"
         raise Denied(kind, "; ".join(d.reason[:240] for d in denials))
 
 
-def judge_cmds(ctx: Ctx, cmds: list[dict]) -> Denied | None:
+def judge_cmds(ctx: Ctx, cmds: list[dict], ops: list[str]) -> Denied | None:
     """check_cmds で判定し、その場で投げた拒否(投げたところでこの判定は終わる)を投げずに返す。投げなければ ctx に
     溜まった拒否(pending_denial)を返し、それも無ければ None。"""
     try:
-        check_cmds(ctx, cmds)
+        check_cmds(ctx, cmds, ops)
     except Denied as exc:
         return exc
     return pending_denial(ctx)
@@ -1491,9 +1939,74 @@ def environment_command(ctx: Ctx, command: dict) -> bool:
     return True
 
 
-def check_cmds(ctx: Ctx, cmds: list[dict]) -> None:
+def git_effect(words: list[Word]) -> str:
+    """Git の呼び出しが変えうる物。"none" = 何も変えない / "state" = 作業ツリーを変えない / "tree" = 作業ツリーとリンクを
+    変えうる。形の検査は check_git が行うので、ここで読めない形は "tree" にする。"""
+    texts = [word.text for word in words[1:]]
+    i, hooks_off = 0, False
+    while i < len(texts):
+        text = texts[i]
+        if text in ("-c", "-C"):
+            hooks_off = hooks_off or texts[i:i + 2] == ["-c", "core.hooksPath=/dev/null"]
+            i += 2
+        elif text in SAFE_GIT_GLOBALS or text.startswith("-c"):
+            hooks_off = hooks_off or text == "-ccore.hooksPath=/dev/null"
+            i += 1
+        else:
+            break
+    subcommand = texts[i] if i < len(texts) else ""
+    if subcommand in GIT_QUIET_COMMANDS:
+        return "none"
+    if subcommand in GIT_NO_TREE_COMMANDS or (hooks_off and subcommand in GIT_HOOK_COMMANDS):
+        return "state"
+    return "tree"
+
+
+def may_write(command: dict) -> bool:
+    """何かを変えうるコマンドか。変えないと分かっている物(QUIET_COMMANDS と、何も変えない Git)だけを外す。"""
+    if any(target is not None and op != "<" for op, _, target in command["redirs"]):
+        return True
+    words = command["words"]
+    if not words:
+        return False
+    if words[0].text == "git":
+        return git_effect(words) != "none"
+    return words[0].text not in QUIET_COMMANDS
+
+
+def touches_no_file(command: dict) -> bool:
+    """ファイルを読み書きしないと分かっている物か。"""
+    return (not command["redirs"] and not command["assigns"] and bool(command["words"])
+            and command["words"][0].text in ("echo", "printf", "true", "false", "pwd"))
+
+
+def changes_tree_by_git(command: dict) -> bool:
+    words = command["words"]
+    return bool(words) and words[0].text == "git" and git_effect(words) == "tree"
+
+
+def may_place_links(command: dict) -> bool:
+    """symlink を戻すか置くと分かっている物か(許可リストの一般のコマンドは含めない)。"""
+    return changes_tree_by_git(command) or (bool(command["words"]) and command["words"][0].text in ("cp", "mv"))
+
+
+def check_cmds(ctx: Ctx, cmds: list[dict], ops: list[str]) -> None:
     """コマンドの並びを、ctx.cwd を作業ディレクトリとして通常の規則で判定する(cd を含まないこと)。"""
-    for c in cmds:
+    for index, c in enumerate(cmds):
+        # パイプの後ろの部分は同時に動くので、前の部分と同じに扱う
+        # (後ろの部分が残す影響は、その部分の番に控える)
+        later = index
+        ctx.piped_change = ctx.piped_links = False
+        first = index
+        while first > 0 and ops[first - 1] == "|":
+            first -= 1
+        ctx.may_place = all(touches_no_file(other_part) for other_part in cmds[first:index] + cmds[index + 1:])
+        ctx.place_piped = 0
+        while later < len(ops) and ops[later] == "|":
+            later += 1
+            ctx.piped_change = ctx.piped_change or may_write(cmds[later])
+            ctx.place_piped = max(ctx.place_piped, git_place_piped(ctx, cmds[later]))
+            ctx.piped_links = ctx.piped_links or may_place_links(cmds[later])
         # 読む場所を削除・書き込み先として扱う例外は、同じコマンド内だけに限る。
         # 書き込みの拒否は後続の other を優先できるよう残し、読み取りの拒否はここで確定する。
         previous = pending_denial(ctx)
@@ -1524,8 +2037,11 @@ def check_cmds(ctx: Ctx, cmds: list[dict]) -> None:
                     raise other(f"読み込み元がイテレーションの worktree とプラグインルートの外: {target.text[:200]}")
             else:
                 ctx.check_write(path, "リダイレクトの先", allow_devnull=True)
+                ctx.mark_changed([path], False)
         if not words:
             continue
+        if not re.fullmatch(r"[^\x00-\x20\x7f=]+", name) or any(ch.isspace() for ch in name) or name.isdigit():
+            raise other(f"コマンドの名前が決まった形でない: {name[:100]}")
         check_sensitive_wrappers(words)
         if name == "export":
             if len(words) < 2:
@@ -1544,10 +2060,14 @@ def check_cmds(ctx: Ctx, cmds: list[dict]) -> None:
                     raise pending
             check_git(ctx, words[1:])
             require_allow(ctx, words)
+            if changes_tree_by_git(c):
+                ctx.unknown = ctx.git_tree = True
             continue
         if name == "gh":
+            check_git_place(ctx)
             check_gh(ctx, c)
             require_allow(ctx, words)
+            ctx.unknown = True
             continue
         if name == "sed":
             check_sed(ctx, words[1:])
@@ -1555,6 +2075,7 @@ def check_cmds(ctx: Ctx, cmds: list[dict]) -> None:
             if pending is not None:
                 raise pending
             require_allow(ctx, words)
+            ctx.unknown = ctx.place_unknown = True
             continue
         if name == "find":
             check_find(words[1:])
@@ -1572,6 +2093,9 @@ def check_cmds(ctx: Ctx, cmds: list[dict]) -> None:
         literal = [w.text for w in words]
         if not matches_allow(literal, ctx.allow):
             raise other(f"許可リストに無いコマンド: {' '.join(literal)[:200]}")
+        check_script_places(ctx, words)
+        ctx.unknown = ctx.unknown or name not in QUIET_COMMANDS
+        ctx.place_unknown = ctx.place_unknown or (name not in QUIET_COMMANDS and not quiet_script(ctx, words))
 
 
 def decide(inp: dict, env: dict) -> tuple[str, str | None, str, str]:
@@ -1595,7 +2119,7 @@ def decide(inp: dict, env: dict) -> tuple[str, str | None, str, str]:
             if not (inside(loc, ctx.wt) and inside(full, ctx.wt)):
                 raise other(f"{tool} の対象がイテレーションの worktree の外: {target[:200]}")
             rel = ctx.rel(loc)
-            if link or not ctx.in_w(rel):
+            if link or not ctx.in_w(rel) or ctx.git_named(rel):
                 if is_protected(rel):
                     ctx.protected(f"{tool} の対象が保護パスの下で W の外: {rel[:200]}")
                 else:

@@ -7,6 +7,7 @@ pub fn matches(path: &[u8], ere: &[u8]) -> Result<bool> {
     // `printf '%s' PATH | LC_ALL=C grep -Eiqz -- ERE` (372): the shell forks the
     // pipeline there, and grep's own assignment gives it that line.
     process::fork(372);
+    super::job();
     let mut grep = Command::new("grep");
     grep.args(["-Eiqz", "--"]).arg(os(ere)).env("LC_ALL", "C");
     grep.envs(process::own_line(372));
@@ -17,6 +18,7 @@ fn validate(ere: &[u8], line: u32) -> Result<()> {
     // `printf '' | grep -Eqz -- ERE 2>/dev/null` (519 for one element, 556 for
     // the combined ERE).
     process::fork(line);
+    super::job();
     let mut grep = Command::new("grep");
     grep.args(["-Eqz", "--"]).arg(os(ere));
     process::pipeline_element(&mut grep);

@@ -1,0 +1,19 @@
+{
+ "name": "s-trace-closed-fd",
+ "function": "trace_fd_warning",
+ "covers": [],
+ "about": "`BASH_XTRACEFD` の番号が閉じていても、警告しない",
+ "file": "native/crates/cli/src/commands/implement_agent/common_start.rs",
+ "old": "        Some(true) => return None,\n        Some(false) => \"cannot open as FILE\",\n",
+ "new": "        Some(_) => return None,\n",
+ "implement": {
+  "set": "args",
+  "group": "bash の起動",
+  "case": "BASH_XTRACEFD"
+ },
+ "review": {
+  "set": "args",
+  "group": "起動",
+  "case": "BASH_XTRACEFD"
+ }
+}

@@ -1,7 +1,7 @@
 /*
  * R4X-1 の起動の包み(check_implement_agent.py が cc で組む)。旧版と Rust を同じ起動の状態にする。
  *
- *   launcher [--fsize <バイト>] [--core0] [--core1] [--ignore <番号>]... [--block <番号>]... [--close <fd>]...
+ *   launcher [--fsize <バイト>] [--core0] [--core1] [--corefull] [--one-cpu] [--open <fd>:<パス>]... [--ignore <番号>]... [--block <番号>]... [--close <fd>]...
  *            [--umask <8進>] [--rmdir <パス>] [--seal <パス>] [--env-file <パス>] -- <パス> <argv0> <引数>...
  *
  * - `--fsize`: RLIMIT_FSIZE の軟らかい上限をその値にする(硬い上限は変えない。観測用の包みが記録を書く間だけ
@@ -11,6 +11,10 @@
  *   パイプなら「RLIMIT_CORE set to 1」で打ち切り、ファイルなら 1 ページに満たない)。パイプの core_pattern では上限 0 でも
  *   core を送り、同時に死ぬ数(core_pipe_limit)や受け手の都合で `(core dumped)` の有無が揺れるので、ジョブの知らせを
  *   比べるケースで、子が core を残さないことを決める。
+ * - `--corefull`: RLIMIT_CORE の軟らかい上限を硬い上限まで上げる(子が core を残す死のケース)。
+ * - `--one-cpu`: 今の CPU 1 つに固定し、SCHED_BATCH にする(子も受け継ぐ。Linux だけ)。信号で起こされた親が、走っている子を
+ *   押しのけないので、「子が親へ信号を送った直後に終わる」ときに、親が気付く前に子が終わる順がほぼ決まる。
+ * - `--open`: そのパスを読み取りで開き、その番号の fd にしてから exec する(呼び出し元が開いていた fd)。
  * - `--ignore`: その信号を無視にしてから exec する(起動時に無視されていた信号)。
  * - `--block`: その信号を止めてから exec する。
  * - `--close`: その fd を閉じてから exec する(起動時に閉じた標準の fd)。
@@ -22,6 +26,8 @@
  */
 #define _GNU_SOURCE
 #include <errno.h>
+#include <fcntl.h>
+#include <sched.h>
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -87,7 +93,8 @@ int main(int argc, char **argv) {
             i++;
             break;
         }
-        if (strcmp(argv[i], "--core0") != 0 && strcmp(argv[i], "--core1") != 0 && i + 1 >= argc) {
+        if (strcmp(argv[i], "--core0") != 0 && strcmp(argv[i], "--core1") != 0 &&
+            strcmp(argv[i], "--corefull") != 0 && strcmp(argv[i], "--one-cpu") != 0 && i + 1 >= argc) {
             errno = EINVAL;
             die("missing value");
         }
@@ -108,6 +115,35 @@ int main(int argc, char **argv) {
             limit.rlim_cur = 1;
             if (setrlimit(RLIMIT_CORE, &limit) != 0) die("setrlimit core");
             continue; /* 値を取らない選択肢。 */
+        } else if (strcmp(argv[i], "--corefull") == 0) {
+            struct rlimit limit;
+            if (getrlimit(RLIMIT_CORE, &limit) != 0) die("getrlimit core");
+            limit.rlim_cur = limit.rlim_max;
+            if (setrlimit(RLIMIT_CORE, &limit) != 0) die("setrlimit core");
+            continue; /* 値を取らない選択肢。 */
+        } else if (strcmp(argv[i], "--one-cpu") == 0) {
+#ifdef __linux__
+            cpu_set_t one;
+            CPU_ZERO(&one);
+            CPU_SET((size_t)sched_getcpu(), &one);
+            struct sched_param param = {0};
+            if (sched_setaffinity(0, sizeof one, &one) != 0) die("sched_setaffinity");
+            if (sched_setscheduler(0, SCHED_BATCH, &param) != 0) die("sched_setscheduler");
+#endif
+            continue; /* 値を取らない選択肢。 */
+        } else if (strcmp(argv[i], "--open") == 0) {
+            char *path = strchr(argv[++i], ':');
+            if (!path) {
+                errno = EINVAL;
+                die("open");
+            }
+            int number = atoi(argv[i]);
+            int fd = open(path + 1, O_RDONLY);
+            if (fd < 0) die("open");
+            if (fd != number) {
+                if (dup2(fd, number) < 0) die("dup2");
+                close(fd);
+            }
         } else if (strcmp(argv[i], "--ignore") == 0) {
             int number = atoi(argv[++i]);
             struct sigaction action;

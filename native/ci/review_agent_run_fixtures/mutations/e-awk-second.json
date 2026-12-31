@@ -1,0 +1,11 @@
+{
+ "name": "e-awk-second",
+ "group": "jq の道",
+ "case": "文の中",
+ "required": "awk の 2 段目を崩す",
+ "about": "波かっこの塊を取る処理で、開くかっこを 2 つと数える",
+ "file": "native/crates/cli/src/commands/review_agent/normalize/jq.rs",
+ "function": "first_block",
+ "old": "            if c == b'{' {\n                depth += 1;",
+ "new": "            if c == b'{' {\n                depth += 2;"
+}

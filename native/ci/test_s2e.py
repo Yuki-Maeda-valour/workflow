@@ -940,6 +940,40 @@ class DeniedKillpg:
         return self.real(pgid, number)
 
 
+class LateGoTest(unittest.TestCase):
+    """verify-pair へ書くのが遅れた回だけを流し直す(#623)。"""
+
+    def test_only_a_measured_delay_counts(self):
+        late, args = s2e_commands.go_was_late, ['verify-pair', '--go-timeout', '1']
+        go = {'chunks': ['go\n'], 'delay': 0.4}
+        self.assertTrue(late(args, go, 1.0))
+        for name, value in (('間に合った', (args, go, 0.99)), ('わざと遅らせる件', (args, dict(go, delay=1.6), 2.0)), ('書かない件', (args, {'chunks': []}, 2.0)),
+                            ('長い上限', (['verify-pair', '--go-timeout', '30'], go, 40.0)), ('ほかのコマンド', (['exec', '--go-timeout', '1'], go, 2.0)),
+                            ('書かずに終わった', (args, go, None))):
+            with self.subTest(name):
+                self.assertFalse(late(*value))
+
+    def drive(self, waits):
+        """書くまでの秒数の並びを渡して copy_run を流す。戻り値は、採った回の番号・流した回数・記録を消した回数。"""
+        with tempfile.TemporaryDirectory() as folder:
+            flow = mock.Mock(root=Path(folder), run_cwd=folder, env={}, run_env=None)
+            ran = []
+
+            def run(argv, *, moments, **_kw):
+                ran.append(1)
+                moments.append(waits[len(ran) - 1])
+                return len(ran)
+            with mock.patch.object(s2e_commands, 'run_with_stdin', run), contextlib.redirect_stderr(io.StringIO()) as err:
+                got, _ = s2e_commands.Flow.copy_run(flow, 'old', ['verify-pair', '--go-timeout', '1'], {'stdin': {'chunks': ['go\n']}})
+            self.assertEqual(err.getvalue().count('測り直し'), len(ran) - 1)
+            return got, len(ran), flow.reset_calls.call_count
+
+    def test_the_run_is_repeated_at_most_three_times(self):
+        self.assertEqual(self.drive([0.1]), (1, 1, 0))
+        self.assertEqual(self.drive([1.2, 0.1]), (2, 2, 1))
+        self.assertEqual(self.drive([1.2, 1.2, 1.2]), (3, 3, 2))
+
+
 class SelfCheckGate(unittest.TestCase):
     """比較器自身の検査を流すか省くかの分かれ目(--no-selftest)。"""
 

@@ -14,6 +14,7 @@
 use super::childenv;
 use super::paths;
 use super::shell::{SCRIPT_NAME, Shell};
+use super::sites;
 use super::vars::Vars;
 use dev_workflow_platform::implement_guard as os;
 use std::collections::BTreeMap;
@@ -84,6 +85,8 @@ pub struct Launch {
     /// git(か env)を実際に起動する旧版の行(`capture_path` の :503 など。0 なら `line`)。`LINENO` と、
     /// 子が出す文(`command not found` など)の行。
     pub fork_line: u32,
+    /// 前景の子が信号で終わったとき、bash が知らせの行を出す起動(行と、命令の字面)。出ない起動は `None`。
+    pub notice: Option<sites::Notice>,
 }
 
 impl Launch {
@@ -100,8 +103,18 @@ impl Launch {
             extra: Vec::new(),
             restore_line: 0,
             fork_line: 0,
+            notice: None,
         }
     }
+}
+
+/// 信号で終わった前景の子。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Killed {
+    pub pid: i32,
+    pub signal: i32,
+    /// core を残したか(終わり方の状態の印)。
+    pub core: bool,
 }
 
 /// 起動の結果。
@@ -113,6 +126,8 @@ pub struct Done {
     pub stdout: Vec<u8>,
     /// 裏のサブシェルの pid(`$!`)。
     pub pid: Option<i32>,
+    /// 前景の子が信号で終わったときの番号など(知らせの行に使う。`Shell::job_notice`)。
+    pub killed: Option<Killed>,
     /// `fork` の失敗の errno(bash は文を出して 254 で終わる。`Take::launch` が扱う)。
     pub fork_failed: Option<i32>,
 }
@@ -128,6 +143,8 @@ pub struct Runner {
     pub path_exported: bool,
     /// `PWD` の値(無ければ渡さない)。
     pub pwd: Option<Vec<u8>>,
+    /// `PWD` を子へ渡すか。起動時に作業場所を読めず、受け継いだ `PWD` も無ければ、bash は後の `cd` で決めた値を export しない。
+    pwd_exported: bool,
     /// `OLDPWD` の値(見えない間は `None`)。
     pub oldpwd: Option<Vec<u8>>,
     /// bash の起動で決めた `SHLVL`。
@@ -232,6 +249,7 @@ impl Runner {
                 .unwrap_or_else(|| paths::DEFAULT_PATH.to_vec()),
             path_exported: path.is_some(),
             pwd: startup.pwd.clone(),
+            pwd_exported: startup.pwd.is_some(),
             oldpwd,
             shell_level: startup.shell_level,
             passthrough,
@@ -271,7 +289,7 @@ impl Runner {
     pub fn environment(
         &self,
         vars: &Vars,
-        lineno: Option<u32>,
+        (lineno, made): (Option<u32>, super::vars::Exported),
         form: &Form,
         underscore: Option<&[u8]>,
         temp: &[(&'static str, Vec<u8>)],
@@ -286,7 +304,7 @@ impl Runner {
         for (name, value) in &self.passthrough {
             map.insert(name.clone(), value.clone());
         }
-        for (name, value) in vars.exported() {
+        for (name, value) in made {
             let text = std::str::from_utf8(&name).unwrap_or("");
             if NOT_PASSED.contains(&text) || RESET.contains(&text) {
                 continue;
@@ -340,7 +358,7 @@ impl Runner {
             _ => self.shell_level,
         };
         map.insert(b"SHLVL".to_vec(), level.to_string().into_bytes());
-        if let Some(pwd) = &self.pwd {
+        if let Some(pwd) = self.pwd.as_ref().filter(|_| self.pwd_exported) {
             map.insert(b"PWD".to_vec(), pwd.clone());
         }
         if let Some(oldpwd) = &self.oldpwd {
@@ -668,10 +686,10 @@ pub fn run(
     } else {
         launch.line
     };
-    let lineno = vars.child_lineno(fork_line, background, !launch.temp.is_empty());
+    let exported = vars.child(fork_line, background, !launch.temp.is_empty());
     let environment = runner.environment(
         vars,
-        lineno,
+        exported,
         &launch.form,
         underscore.as_deref(),
         &launch.temp,
@@ -814,6 +832,7 @@ pub fn run(
             status: 0,
             stdout: Vec::new(),
             pid: Some(pid),
+            killed: None,
             fork_failed: None,
         };
     }
@@ -830,7 +849,7 @@ pub fn run(
             }
         }
     }
-    let status = wait_foreground(pid);
+    let (status, killed) = wait_foreground(pid);
     if launch.restore_line != 0 && !launch.temp.is_empty() && !subshell {
         vars.remake_at(launch.restore_line);
     }
@@ -838,6 +857,7 @@ pub fn run(
         status,
         stdout,
         pid: None,
+        killed,
         fork_failed: None,
     }
 }
@@ -915,29 +935,38 @@ fn libc_wronly_creat_trunc() -> i32 {
     os::open_flags_write_truncate()
 }
 
-/// 前景の待ち(罠の信号の `EINTR` では待ち直し、子が終わってから戻る)。
-pub fn wait_foreground(pid: i32) -> i32 {
+/// 前景の待ち(罠の信号の `EINTR` では待ち直し、子が終わってから戻る)。bash の `$?` と、信号で終わったときの
+/// 終わり方を返す(core の印が要るので、`implement_agent` の OS の操作を使う)。
+pub fn wait_foreground(pid: i32) -> (i32, Option<Killed>) {
+    use dev_workflow_platform::implement_agent::{ChildStatus, wait_once};
     loop {
-        match os::wait_child(pid) {
-            Ok(status) => return status.code(),
+        match wait_once(pid) {
+            Ok(ChildStatus::Exited(code)) => return (code, None),
+            Ok(ChildStatus::Signaled(signal, core)) => {
+                return (128 + signal, Some(Killed { pid, signal, core }));
+            }
             Err(error) if error.raw_os_error() == Some(os::errno::EINTR) => continue,
             // 回収できない子(`ECHILD`)は、bash と同じく終了値 127。
-            Err(_) => return 127,
+            Err(_) => return (127, None),
         }
     }
 }
 
 /// 組み込みの `wait <pid>` の待ち(罠の信号の `EINTR` では、子を待たずにすぐ戻る)。
-pub fn wait_builtin(shell: &Shell, pid: i32) -> Option<i32> {
+pub fn wait_builtin(shell: &Shell, pid: i32) -> Option<(i32, Option<Killed>)> {
+    use dev_workflow_platform::implement_agent::{ChildStatus, wait_once};
     loop {
-        match os::wait_child(pid) {
-            Ok(status) => return Some(status.code()),
+        match wait_once(pid) {
+            Ok(ChildStatus::Exited(code)) => return Some((code, None)),
+            Ok(ChildStatus::Signaled(signal, core)) => {
+                return Some((128 + signal, Some(Killed { pid, signal, core })));
+            }
             Err(error) if error.raw_os_error() == Some(os::errno::EINTR) => {
                 if shell.trap_waiting() {
                     return None;
                 }
             }
-            Err(_) => return Some(127),
+            Err(_) => return Some((127, None)),
         }
     }
 }
@@ -950,10 +979,16 @@ pub fn strip_one_newline(mut data: Vec<u8>) -> Vec<u8> {
     data
 }
 
+/// bash のコマンド置換は NUL を落とす。落とした物と、NUL があったかを返す。
+pub fn drop_nul(data: &[u8]) -> (Vec<u8>, bool) {
+    let out: Vec<u8> = data.iter().copied().filter(|b| *b != 0).collect();
+    let had_nul = out.len() != data.len();
+    (out, had_nul)
+}
+
 /// コマンド置換の加工: NUL を落とし(落としたら警告の文を返す)、末尾の改行を全部落とす。
 pub fn substitution(data: &[u8]) -> (Vec<u8>, bool) {
-    let had_nul = data.contains(&0);
-    let mut out: Vec<u8> = data.iter().copied().filter(|b| *b != 0).collect();
+    let (mut out, had_nul) = drop_nul(data);
     while out.last() == Some(&b'\n') {
         out.pop();
     }

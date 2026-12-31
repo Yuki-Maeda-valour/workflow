@@ -6,7 +6,7 @@
 ## コマンド
 
 リポジトリ直下から実行します。CIの補助はPython 3.10以上と標準ライブラリを使います。R4Sの比較には`requirements-dev.txt`の開発依存も必要です。
-旧版との比較を含む `build`・`reproduce`・`verify-universal` は、Python 3.10 系と root 以外の通常利用者での実行が必要です。
+旧版との比較を含む `build`・`quality`・`build-probe`・`reproduce`・`verify-universal` は、Python 3.10 系と root 以外の通常利用者での実行が必要です。
 `r4d1` も、Python 3.10 系と root 以外の通常利用者での実行が必要です。
 `r4d1` には、reftable(Git が参照を表の形のファイルに保存する形式)を作れる git 2.45 以上も必要です。欠ければ失敗にします。
 `r4d3` も、Python 3.10 系(整数の桁の上限 4300)と root 以外の通常利用者での実行が必要です。Linux では、本物の `take` のための bash 4.0 以上と git 2.45 以上も必要です。欠ければ失敗にします。
@@ -17,6 +17,7 @@
 `r4d5` には、`r4d4` と同じ物が必要です。Linux では、記録のできる `strace` も必要です。欠ければ失敗にします。
 `r4a-rest`・`r4a-rest-universal` も、Python 3.10 系と root 以外の通常利用者での実行が必要です。
 `CARGO_TARGET_DIR` にはリポジトリの外のフォルダを指定してください。
+CI は、検査を `build-only`・`quality`・`build-probe` に分けて流します。Mac の検査は、いくつかを 1 つのジョブにまとめます。形は [CIのジョブの分け方とまとめ方](#ciのジョブの分け方とまとめ方603) にあります。
 CIの`build.py`呼出しは、コマンド名を先に置き、その後にオプションを指定します。オプション先行形と`--`を先に置く形はCI定義の検査で拒否します。
 CI では `RUNNER_TEMP/native-ci` が既定です。`CARGO_HOME` は呼び出し側の値を保ちます。
 
@@ -26,6 +27,8 @@ python3 -B native/ci/source_input_hash.py --root .
 python3 -B native/ci/build.py test
 python3 -B native/ci/build.py prepare --platform linux-x86_64
 python3 -B native/ci/build.py build --platform linux-x86_64
+python3 -B native/ci/build.py build-only --platform linux-x86_64
+python3 -B native/ci/build.py quality --platform linux-x86_64
 python3 -B native/ci/build.py r4d1 --platform linux-x86_64
 python3 -B native/ci/build.py r4d3 --platform linux-x86_64
 python3 -B native/ci/build.py r4d2 --platform linux-x86_64
@@ -40,11 +43,15 @@ python3 -B native/ci/build.py r4d5 --platform linux-x86_64
   - そのとき、`rustup --version` と `rustup toolchain list` を、自動導入を止めて(`RUSTUP_AUTO_INSTALL=0`)リポジトリ直下で流します。`native/` の中では、`native/rust-toolchain.toml` の指定で、rustup が入れかけの道具を入れ直そうとするためです。
   - 1.99.1 が一覧にあれば、`rustup show home` の下の状態を 1 行で標準エラーへ出してから、`rustup toolchain uninstall 1.99.1` を流します。状態の行は、入れかけになる理由を後で調べる材料です。
   - 手元の機械(`GITHUB_ACTIONS` が `true` でない)では消しません。rustup の失敗は、どの工程でも止めます。
-- `build`: 書式・clippy・Rust テストの後に 2 回ビルドします。RustテストにはR4Sとtask-digestの専用比較も含まれます。各回の製品用実行物を `check_probe.py` と `check_resolve_task_dir.py` で検査します。R4BとR4Rのexample単体検査、R4Rの対応表の照合、各回の `r4b_contract`・`r4r_contract` の専用比較も必須です。S2Lの単体と変異の検査(`check_loop_state_units.py`・`check_loop_state_mutations.py`)と、各回の `loop_state_fixture` の比較(`check_loop_state.py`・`test_loop_state.py`)も必須です。
+- `build-only`・`quality`・`build-probe`: `build` を 3 つに分けた操作です(#603)。CI はこの 3 つを流します。
+  - `build-only`: 2 回ビルドし、2 本が同じことと記録を確かめてから、tar を作ります。
+  - `quality`: 書式・clippy・Rust テストなど、`quality()` の検査を流します。
+  - `build-probe`: `build-only` の tar を受け取り、記録と照らしてから、2 本それぞれを旧版と比べます。`build-only` の成果物が要るので、手元では `build` を使います。
+- `build`: 手元用の操作です。上の 3 つと同じ検査を、1 回で流します。CI では流しません。書式・clippy・Rust テストの後に 2 回ビルドします。RustテストにはR4Sとtask-digestの専用比較も含まれます。各回の製品用実行物を `check_probe.py` と `check_resolve_task_dir.py` で検査します。R4BとR4Rのexample単体検査、R4Rの対応表の照合、各回の `r4b_contract`・`r4r_contract` の専用比較も必須です。S2Lの単体と変異の検査(`check_loop_state_units.py`・`check_loop_state_mutations.py`)と、各回の `loop_state_fixture` の比較(`check_loop_state.py`・`test_loop_state.py`)も必須です。
 - `reproduce`: 書式・clippy・Rust テストを省き、2 回のビルドと比較、各回の製品用実行物とR4B・R4R検査用実行物の上記の検査を行います。各回の `loop_state_fixture` の比較(`check_loop_state.py`・`test_loop_state.py`)も行います。
 - `combine`: Mac の 2 回分をそれぞれ `lipo` で結合します。固定識別子で簡易署名し、署名を検査してから `cmp` で比べます。
 - `verify-universal`: 同じ最終 Mac ファイルを受け取り、署名の検査と `check_probe.py`・`check_resolve_task_dir.py` を行います。R4B・R4R検査用実行物の署名検査と専用比較も行います。Intel と Apple Silicon の両方で実行し、署名し直しません。S2Lの `loop_state_fixture` も、署名検査と比較(`check_loop_state.py`・`test_loop_state.py`)を行います。
-- CIの工程全体の上限は`build`が120分、`verify-universal`が60分です(S2L #468の前は60分・30分)。Mac IntelでR4Bの1回の比較に838.626秒かかり、2回比較する`build`が従来の40分で打ち切られたため延ばしました。署名後の工程も製品用比較とR4B比較を各1回行うため、従来の15分から延ばしました。[実測と根拠](../../docs/testing.md)を参照してください。Macの`build`は、run 43085911008で当時の上限60分の中で終わりました(x86_64が44分46秒、arm64が28分35秒)。`verify-universal`は、run 43085911008でMac arm64が13分9秒、Mac x86_64が17分8秒で成功しました(上限30分)。同じcommitのpush用のrun 43085900763では、Mac x86_64が26分39秒で、上限まで残り約3分でした。2つのrunとも`distribution`の工程は待ちのまま始まらず、GitHub側の実行機の割り当ての問題と推測しています。推測の根拠(HTTP 502の記録と、mainの過去のrunの`distribution`の成功)は [testing.md](../../docs/testing.md#pr用ciの記録run-43085911008) にあります。
+- CIの上限は、`build`が20分・`quality`が65分・`build-probe`が90分・`verify-universal`が60分です(#603)。決め方は [分け方の節](#ciのジョブの分け方とまとめ方603) にあります。#603の前は、3つを1つにした`build`が120分でした(S2L #468の前は`build`が60分・`verify-universal`が30分)。次は、分ける前の`build`の記録です。Mac IntelでR4Bの1回の比較に838.626秒かかり、2回比較する`build`が従来の40分で打ち切られたため延ばしました。署名後の工程も製品用比較とR4B比較を各1回行うため、従来の15分から延ばしました。[実測と根拠](../../docs/testing.md)を参照してください。Macの`build`は、run 43085911008で当時の上限60分の中で終わりました(x86_64が44分46秒、arm64が28分35秒)。`verify-universal`は、run 43085911008でMac arm64が13分9秒、Mac x86_64が17分8秒で成功しました(上限30分)。同じcommitのpush用のrun 43085900763では、Mac x86_64が26分39秒で、上限まで残り約3分でした。2つのrunとも`distribution`の工程は待ちのまま始まらず、GitHub側の実行機の割り当ての問題と推測しています。推測の根拠(HTTP 502の記録と、mainの過去のrunの`distribution`の成功)は [testing.md](../../docs/testing.md#pr用ciの記録run-43085911008) にあります。
 - `r4a-rest`: `build`の後に、同じ機種の2回のビルド(`1/`・`2/`)の`r4a_rest_contract`が同じことを`cmp`で確かめてから、`1/`を専用比較します(R4A残り5本。2回目の比較は#516でやめました)。Linux 2種・Mac 2種です。
 - `r4a-rest-universal`: `combine`の後に、署名後のMac共通の`r4a_rest_contract`を、Intel/Apple Siliconの両CPUで専用比較します(署名し直しません)。
 - `r4c`: `build`の後に、同じ機種の2回のビルドの`adopt_candidate_contract`を、同じ番号の`diff_snapshot_contract`と組にして専用比較します(R4C)。Linux 2種・Mac 2種です。
@@ -53,8 +60,13 @@ python3 -B native/ci/build.py r4d5 --platform linux-x86_64
 - `r4l-universal`: `combine`の後に、署名後のMac共通の`loop_startup_contract`を、Intel/Apple Siliconの両CPUで専用比較します(署名し直しません)。
 - `r4p`: `build`の後に、同じ機種の2回のビルドの`loop_permission_contract`が同じことを`cmp`で確かめてから、`1/`を専用比較します(R4P-1・R4P-2)。Linux 2種・Mac 2種です。
 - `r4p-universal`: `combine`の後に、署名後のMac共通の`loop_permission_contract`を、Intel/Apple Siliconの両CPUで専用比較します(署名し直しません)。
+- `r4v`: `build`の後に、同じ機種の2回のビルドの`review_guard_contract`が同じことを`cmp`で確かめてから、`1/`を専用比較します(R4V)。Linux 2種・Mac 2種です。Linuxは全件、Macは`thin`の分だけを流します。Intel Macは`thin-1`・`thin-2`の2本に分けます。
+- `r4v-universal`: `combine`の後に、署名後のMac共通の`review_guard_contract`を、Intel/Apple Siliconの両CPUで専用比較します(署名し直しません)。`universal`の分だけを流します。Intel Macは`universal-1`〜`universal-3`の3本に分けます。
+- `r4m`: `build`の後に、同じ機種の2回のビルドの`integrate_guard_contract`が同じことを`cmp`で確かめてから、`1/`を専用比較します(R4M)。Linux 2種・Mac 2種です。Linuxは全件、Macは`--part mac`の一覧だけを流します。
+- `r4m-universal`: `combine`の後に、署名後のMac共通の`integrate_guard_contract`を、Intel/Apple Siliconの両CPUで専用比較します(署名し直しません)。`r4m`のMacと同じ一覧を流します。
 - `package`: Linux 2 本と最終 Mac 1 本を集め、`make_dist.py` の検査を通して tar に包みます。
 - `d2`・`d2-universal`: D2(#542)の製品の実行ファイルでの比較の必須ジョブです([D2の節](#d2の必須比較製品の実行ファイル))。
+- `d3-guard`・`d3-guard-universal`・`d3-snapshot`・`d3-snapshot-universal`: D3(#626)の、配る実行ファイルでの2つの道具の比較の必須ジョブです([D3の節](#d3の必須比較配る実行ファイル))。
 - `r4d1`: `build` の後の必須ジョブです。上限は 30 分です。次の比較のコマンドを `quality()` と同じ環境で流し、比較のテストがちょうど 1 件合格したことを確かめます。比較のテストには `#[ignore]` の印があり、通常の `cargo test` では流れません(結果は `ignored`)。
   - `cargo test --locked -p dev-workflow-cli --test diagnostic_reftable -- --ignored --exact rust_matches_the_legacy_reftable_reader_on_every_input`
 - `r4d3`: `build` の後の必須ジョブです(R4D-3 #485)。上限は 30 分です。`r4d1` と同じく、次の比較のコマンドを `quality()` と同じ環境で流し、比較のテストがちょうど 1 件合格したことを確かめます。比較のテストには `#[ignore]` の印があり、通常の `cargo test` では流れません(結果は `ignored`)。
@@ -88,15 +100,131 @@ musl の版は Rust `1.99.1` の [musl-toolchain.sh](https://github.com/rust-lan
 [musl.sh](https://github.com/rust-lang/rust/blob/1.99.1/src/ci/docker/scripts/musl.sh) の `1.2.5` です。
 Rust 側の修正を含む実体を識別できるように、付属する各ファイルの SHA256 も記録します。
 
+## CIのジョブの分け方とまとめ方(#603)
+
+Mac の CI は、同時に 5 台までしか動きません。小さいジョブが多いと、割り当ての待ちと準備の回数が増えます。
+そこで `build` を 3 つに分け、Mac の検査を 21 のジョブにまとめました(R4M の 3 つは #605、`mac-intel-tools-4` は #626 で足しました)。検査は減らしていません。
+決めた理由・見込み・実測は [design.md](../../docs/design.md#ciのジョブの分け方とまとめ方603) と [testing.md](../../docs/testing.md#ciの時間の記録603) にあります。
+
+```mermaid
+flowchart LR
+  policy --> build["build<br>build-only"]
+  policy --> quality
+  policy --> tools["mac-tools"]
+  build --> probe["build-probe"]
+  build --> linux["Linux の検査<br>1 操作 1 ジョブ"]
+  build --> combine
+  build --> cpu["s3d・r4d4・r4d5・r4v"]
+  tools --> cpu
+  combine --> bundles["Mac のまとめたジョブ<br>mac-intel-*・mac-apple-*"]
+  combine --> uni["s3d-universal・r4v-universal<br>d3-snapshot-universal"]
+  tools --> uni
+  tools -- "tools のある物だけ" --> bundles
+  quality & probe & linux & cpu & combine & bundles & uni --> distribution
+```
+
+図では、Linux の `r4c`・`r4d3b`・`r4m` が `mac-tools` も待つことを省いています。
+
+### ジョブの形
+
+| ジョブ | 操作 | 待つジョブ | 上限 |
+|---|---|---|---|
+| `build` | `build-only` | `policy` | 20 分 |
+| `quality` | `quality` | `policy` | 65 分 |
+| `build-probe` | `build-probe` | `build` | 90 分 |
+
+- どれも 4 機種で流します。ほかのジョブは、`build` の tar ができれば始まります。`quality` と `build-probe` は待ちません。
+- `distribution` は、検査のジョブを全部待ちます。どれか 1 つが落ちたら、配布用の tar を作りません。
+  - 直接には待たないジョブは、`policy` と `mac-tools` だけです。ほかのジョブを通して待ちます。
+- Linux の検査は、1 つの操作が 1 つのジョブのままです。
+- Mac の検査は、次の表のジョブにまとめました。ほかの節に「ジョブ `r4n` を 4 機種で流す」とあるとき、Mac の分は、まとめたジョブの中の手順として流れます。
+  - Mac だけの `verify-universal` や `r4n-universal` なども同じです。ジョブの名前としては残りません。
+  - ほかの節にある、まとめた操作のジョブの上限は、まとめたジョブの上限を計算する元の値です。
+- ほかの節に、`build` が単体検査や R4B・R4R・S2L の比較を流すとあるとき、CI では、単体検査は `quality`、比較は `build-probe` が流します。
+- まとめないジョブは、`build`・`quality`・`build-probe`・`s3d`・`s3d-universal`・`d3-snapshot-universal`・`r4d4`・`r4d5`・`r4v`・`r4v-universal`・`combine`・`mac-tools` です。
+
+### まとめ方の表
+
+正本は `check_workflow.py` の `MAC_BUNDLES` です。見込みは計算で、準備を含みます。
+
+| ジョブ | 操作 | 見込み(計算。実測と書いた行は実測) | 上限 |
+|---|---|---|---|
+| `mac-intel-1` | `r4n`・`r4e`・`implement-guard`・`implement-guard-compare-universal` | 40 分 | 225 分 |
+| `mac-intel-2` | `r4n-universal`・`r4q` | 40 分 | 190 分 |
+| `mac-intel-3` | `s2e`・`r4l` | 40 分 | 200 分 |
+| `mac-intel-4` | `verify-universal`・`r4j`・`r4d2`・`r4d3` | 40 分 | 170 分 |
+| `mac-intel-5` | `d2-universal`・`r4g-universal`・`implement-guard-compare` | 40 分 | 200 分 |
+| `mac-intel-6` | `s2e-universal`・`r4g`・`implement-agent` | 40 分 | 170 分 |
+| `mac-intel-7` | `r4h`・`r4h-universal`・`r4a-rest-universal`・`r4l-universal`・`implement-guard-take` | 40 分 | 280 分 |
+| `mac-intel-8` | `r4a-rest`・`r4d1`・`r4u`・`r4e-universal`・`r4d2b`・`implement-guard-universal`・`implement-agent-universal`・`implement-guard-take-universal`・`r4k`・`r4k-universal` | 33.0 分(実測。run 52846096397 の job 全体。うち `r4k` の 2 つは 6.5 分) | 285 分 |
+| `mac-intel-9` | `review-agent`・`review-agent-universal`・`r4p`・`r4p-universal` | 23.8 分(実測。run 52846096397 の job 全体。`r4p` の 2 つを足す前)と `r4p` の 2 つ(未測定) | 180 分 |
+| `mac-intel-tools-1` | `r4c`・`r4d3b`・`r4c-universal` | 32 分 | 145 分 |
+| `mac-intel-tools-2` | `r4m` | 25.0 分(実測。run 52846096397 の job 全体。前の run 52560609630 では約 32 分) | 80 分 |
+| `mac-intel-tools-3` | `r4m-universal` | 25.7 分(実測。run 52846096397 の job 全体) | 80 分 |
+| `mac-intel-tools-4` | `d3-guard-universal` | 未測定 | 110 分 |
+| `mac-apple-1` | `r4n`・`r4a-rest-universal`・`r4u`・`implement-agent`・`implement-guard-universal`・`implement-guard-compare` | 40 分 | 315 分 |
+| `mac-apple-2` | `r4n-universal`・`r4a-rest`・`r4q`・`implement-guard`・`implement-guard-take` | 40 分 | 355 分 |
+| `mac-apple-3` | `s2e`・`verify-universal`・`s2e-universal`・`implement-agent-universal`・`implement-guard-compare-universal` | 40 分 | 295 分 |
+| `mac-apple-4` | `d2-universal`・`r4g`・`r4g-universal`・`r4h`・`r4h-universal`・`r4d2b`・`implement-guard-take-universal` | 40 分 | 350 分 |
+| `mac-apple-5` | `r4j`・`r4l`・`r4l-universal`・`r4k`・`r4k-universal`・`r4e`・`r4e-universal`・`r4d1`・`r4d3`・`r4d2` | 23.0 分(実測。run 52846096397 の job 全体。うち `r4k` の 2 つは 3.7 分) | 345 分 |
+| `mac-apple-6` | `review-agent`・`review-agent-universal`・`r4p`・`r4p-universal` | 23.0 分(実測。run 52846096397 の job 全体。`r4p` の 2 つを足す前)と `r4p` の 2 つ(未測定) | 180 分 |
+| `mac-apple-tools-1` | `r4c`・`r4d3b`・`r4c-universal`・`d3-guard-universal` | 21 分と `d3-guard-universal`(未測定) | 235 分 |
+| `mac-apple-tools-2` | `r4m`・`r4m-universal` | 21.1 分(実測。run 52846096397 の job 全体) | 140 分 |
+
+- 1 つが約 40 分までになるように組みました。
+  - R4M(#605・#606)は、Intel の比較 1 回が 24 分です。2 つを同じジョブに入れず、ほかの操作とも混ぜません。
+  - 見込みは、R4X-3(#566)の比較を `implement-agent` に足す前の計算です。足した後のジョブ全体の時間は、run 52846096397 で `mac-intel-6` が 36.3 分、`mac-apple-1` が 46.2 分でした。
+  - `review-agent` の 2 つは、R4X-5(#568)の比較を足して 1 回が約 10 分になりました。ほかのジョブは約 40 分まで埋まっているので、2 つだけのジョブに分けました。空きがあるので、後から `r4p` の 2 つ(#601・#602)を足しました。
+- 上限は、準備 15 分 + 操作ごとの上限の合計 + 5 分です。360 分以上になると、`check_workflow.py` が止めます。
+- どれも `combine` を待ちます。CPU ごとの tar と署名後の tar を両方受け取ります。
+- 名前に `-tools-` があるジョブだけが、bash と GNU の道具を入れます。道具を入れる操作と入れない操作は混ぜません。`check_r4g.py` などは、機械に bash 4.0 以上があるかで比べ方が変わるためです。
+
+### 手順の `if` を許す範囲
+
+- まとめたジョブの検査の手順には、`if: ${{ !cancelled() }}` を付けます。1 つの検査が落ちても、残りの検査を流すためです。
+- 前の手順が落ちた事実は変わりません。1 つでも落ちれば、ジョブは不合格です。
+- 準備が落ちたときも、検査の手順は動いて落ちます。成功には見えません。
+- 許すのは、`MAC_BUNDLES` から作った形と完全に同じジョブだけです。ほかのジョブの手順に `if` を書くと、`check_workflow.py` が止めます。
+
+### ジョブを足す手順
+
+1. 今の書き方のジョブを `native.yml` に足します。`build.py` の操作と `check_workflow.py` の上限も、今までどおり足します。
+2. `check_workflow.py` の `NATIVE_OPERATIONS` に 1 行足します。書くのは、機種・待つジョブ・受け取る tar・道具の要否です。
+3. `python3 -B native/ci/check_workflow.py --write-bundles` を流します。`distribution` の `needs` に入ります。
+4. Mac の分をまとめるときは、ジョブから Mac の行を消し、`MAC_BUNDLES` に操作の名前を足して、3 をもう 1 回流します。Mac だけの操作は、ジョブごと消します。
+5. `python3 -B native/ci/check_workflow.py` と `python3 -B native/ci/build.py test` を流します。
+
+- 2 と 3 の入れ忘れは、`check_workflow.py` の不合格の文で分かります。
+- まとめたジョブの中身は、手で直しません。表を直して `--write-bundles` を流します。
+- 上限が 360 分以上になるときは、空きのあるまとめたジョブへ移すか、新しいまとめたジョブを作ります。
+
+### 4 機種の検査の抜けと重なりを確かめる(`mac_coverage.py`)
+
+```sh
+python3 -B native/ci/mac_coverage.py --before <直す前の commit>
+python3 -B native/ci/mac_coverage.py --before <直す前の commit> --before origin/main
+```
+
+- 直す前の版の `native.yml` と今の `native.yml` で、(機種・操作)の一覧を比べます。名前に `mac` とありますが、Linux 2 種・Mac 2 種の 4 機種を全部比べます。`check_workflow.py` の表は使いません。
+- 「抜け」か「重なり」があれば、終了コード 1 です。「足した操作」だけなら 0 です。
+- `--before` は何回でも書けます。書いた版の一覧の和と比べます。
+- 直す前の `build` は、`build-only`・`quality`・`build-probe` の 3 つに開いて数えます。
+- main を取り込んだ後は、`--before origin/main` も足します。取り込みで検査が抜けていないかを見るためです。取り込む前に足すと、main にだけある操作が「抜け」に出ます。
+
+### 流し直し
+
+- まとめたジョブが 1 つ落ちると、流し直しはそのジョブの全部の操作になります。見込みは最長で約 40 分です(計算)。run 52846096397 の実測の最長は、`mac-apple-3` の 49.1 分でした。
+- 引き換えに、Mac の割り当ての回数は、2 機種の合計で 80 回から 31 回に減ります(計算。#603 の時の値で、`r4v` と `r4m` は入れていません。数え方は design.md の見込みの表)。
+
 ## Intel Mac の比較の道具を 1 回だけ用意する(#569)
 
-Intel Mac の比較で使う bash と GNU の道具は、ジョブ `mac-tools` が 1 回だけ用意します。比較の 7 つのジョブは、同じ run の成果物から受け取ります。
+Intel Mac の比較で使う bash と GNU の道具は、ジョブ `mac-tools` が 1 回だけ用意します。道具を使う 13 の操作は、同じ run の成果物から受け取ります。
 Homebrew に、Intel Mac 向けの出来上がった部品が一部しか無く、残りをソースから組むと 1 回に 21〜28 分かかるためです。
 
 ```mermaid
 flowchart LR
   policy --> tools["mac-tools<br>brew install を 1 回"]
-  tools -- "成果物 mac-tools-macos-x86_64" --> jobs["s3d・r4c・r4d3b・r4d4・r4d5<br>s3d-universal・r4c-universal"]
+  tools -- "成果物 mac-tools-macos-x86_64" --> jobs["s3d・r4v・r4d4・r4d5・s3d-universal・r4v-universal・d3-snapshot-universal<br>mac-intel-tools-4(d3-guard-universal)<br>mac-intel-tools-1(r4c・r4d3b・r4c-universal)<br>r4m(Linux)・mac-intel-tools-2・mac-intel-tools-3(r4m・r4m-universal)"]
   policy --> build --> jobs
   build --> combine --> jobs
   combine --> distribution["distribution(道具を受け取らない)"]
@@ -110,21 +238,22 @@ flowchart LR
   - 記録と tar を確かめてから、`/usr/local/Cellar` に置き、`brew link --overwrite` でつなぎます。元からつながっている版は、先に外します。
   - 置いた後に、`/usr/local/bin` の代表の道具の実体と、`--version` を、記録と比べます。
 - 止まり方: 成果物が無い・commit か `run_id` が違う・SHA-256 が違う・版が違う、のどれでも比較の前に失敗します。`brew install` をやり直して別の版で進むことはありません。
+- #603 から、Mac の `r4c`・`r4d3b`・`r4c-universal` は、`mac-intel-tools-1` と `mac-apple-tools-1` の手順として流れます。Linux の `r4c`・`r4d3b` のジョブは残ります。
 - 受け取る手順は、`pattern` に合う成果物が無くても失敗しません。Linux と arm64 の Mac は、何も受け取らずに今までどおり準備します。
-- `check_workflow.py` の `check_mac_tools` が、次を確かめます。
+- `check_workflow.py` の `check_mac_tools` が、次を確かめます。まとめたジョブは、1 操作 1 ジョブの形に開いてから確かめます。
   - `mac-tools` の形が、決めた 1 つの形(`MAC_TOOLS_JOB`)と同じこと。
-  - 受け取るのが、決めた 7 つのジョブ(`MAC_TOOLS_JOBS`)だけなこと。配る成果物を作る `build`・`combine`・`distribution` へは渡しません。
-  - 7 つのジョブが、検査・`prepare`・自分の比較のほかのコマンドを流さず、成果物を保存しないこと。
+  - 受け取るのが、決めた 11 のジョブ(`MAC_TOOLS_JOBS`)だけなこと。配る成果物を作る `build`・`combine`・`distribution` へは渡しません。
+  - 11 のジョブが、検査・`prepare`・自分の比較のほかのコマンドを流さず、成果物を保存しないこと。
 
 流し直し:
 
-- `mac-tools` が失敗すると、7 つのジョブは、Linux と arm64 の Mac の分も含めて飛ばされます。失敗したジョブだけの流し直し(`gh run rerun <run> --failed`)で、`mac-tools` と、飛ばされたジョブが流れます。
+- `mac-tools` が失敗すると、道具を使うジョブ(名前に `-tools-` があるまとめたジョブを含む)と `distribution` は、Linux と arm64 の Mac の分も含めて飛ばされます。失敗したジョブだけの流し直し(`gh run rerun <run> --failed`)で、`mac-tools` と、飛ばされたジョブが流れます。
 - 比較のジョブだけが失敗したときの流し直しは、前の回の成果物を使います。`mac-tools` は流れません。
 - 成果物を残す期間は 7 日です。過ぎた後は、run の全体を流し直します。
 
-道具を使うジョブを足すとき:
+道具を使うジョブを足すとき([ジョブを足す手順](#ジョブを足す手順) のほかに行います):
 
-1. `check_workflow.py` の `MAC_TOOLS_JOBS` に、ジョブの名前と、`mac-tools` のほかに待つジョブを足します。
+1. `check_workflow.py` の `MAC_TOOLS_JOBS` に、ジョブの名前と、`mac-tools` のほかに待つジョブを足します。`NATIVE_OPERATIONS` の行は、道具の要否を `True` にします。まとめるときは、名前に `-tools-` があるジョブに入れます。
 2. `native.yml` のジョブの `needs` に `mac-tools` を足し、比較の直前に、受け取る手順(`MAC_TOOLS_DOWNLOAD`)を置きます。
 3. `build.py` で、`s3d_ci.prepare_tools` か `prepare_r4d3b` を呼びます。
 4. `test_native_ci.py` の `MacToolsConnectionTests.JOBS` に同じ組を足し、そのジョブの `needs` のテストの期待を直します。
@@ -135,7 +264,7 @@ flowchart LR
 ## R4Sの必須比較
 
 - #454の調査を基に、#462でloop-state用の純粋部品を実装しました。`core`の`loop_state_profile`テストが、標準の`cargo test --locked`から`check_r4s.py --bridge <今回のテスト実行物>`を必ず起動します。
-- Linux2種・Mac2種の`build`はPython 3.10.11を用意し、`prepare`でPyYAML 6.0.3を含む開発依存を入れます。比較はUnicode 13.0.0と非rootも要求します。依存不在や失敗を省略しません。
+- 4機種のジョブ`quality`はPython 3.10.11を用意し、`prepare`でPyYAML 6.0.3を含む開発依存を入れます。比較はUnicode 13.0.0と非rootも要求します。依存不在や失敗を省略しません。
 - 比較対象は固定634件、追加218件と56件、JSON境界4件、旧用途94件、Unicode全域と公開matcherの5716方向です。自己検査20件には実装故障10種を含みます。内部例外が旧版の既知の拒否へ変わって見える場合も不合格にします。
 - 旧用途94件の確認はRustへの移植ではありません。Pythonの再帰上限だけの承認済み差を、固定した入力と別期待で検査します。[比較の契約と手順](../../docs/testing.md#loop-state用の純粋部品の検査r4s)に従ってください。
 - `build.py test`はCI補助の検査です。R4Sの実比較はCargoの経路で行います。`reproduce`はRustテストを省くため、その代わりにはなりません。公開CLIや配布物に比較用の入口はありません。
@@ -144,7 +273,7 @@ flowchart LR
 ## task-digestの必須比較(R4A)
 
 - #460の専用入口は[専用テスト](../crates/cli/tests/task_digest.rs)です。`harness = false`の通常起動で`check_task_digest.py --fixture <今回のテスト実行物>`と比較器の自己検査を必ず実行します。製品CLIへは登録していません。
-- Linux2種・Mac2種の`build`は、Python3.10.11・非rootで`quality()`の`cargo test --locked`からこの比較を実行します。0件、時間切れ、入力欠落、比較器の失敗やskipを成功にしません。
+- 4機種のジョブ`quality`は、Python3.10.11・非rootで`quality()`の`cargo test --locked`からこの比較を実行します。0件、時間切れ、入力欠落、比較器の失敗やskipを成功にしません。
 - 旧Pythonと固定期待に対し、本文・値・生の入出力・終了値・入力無変更を比較します。承認済みの特殊入出力3条件と対照、環境設定の境界は通常件数と分けます。
 - `COLUMNS`の4300/4301桁と、有効な`PYTHONINTMAXSTRDIGITS`の無制限・最小値・上書き値も実PTYで比較します。
 - `build.py test`と`reproduce`、配布物のprobe/保存先比較は、この専用比較の代わりになりません。
@@ -261,8 +390,8 @@ R4Rの上記経路はコード上で必須にしました。今回の手元Linux
 - 転送用の固定一覧は、`CI_BINARIES`の4本(`dev-workflow`・`r4b_contract`・`r4r_contract`・`loop_state_fixture`)の各2回と`record.json`です。Mac結合後は4本と`record.json`です。
 - `package`は製品用だけを配布用へ渡します。`loop_state_fixture`は`native-dist.tar`の5ファイルへ入りません。
 - 比較は本家CPython 3.10.11・PyYAML 6.0.3・非rootで行います。件数の欠け・skip・時間切れを成功にしません。
-- 自己検査`test_loop_state.py`の26件は、比較器が不一致・外す環境変数の残り・固定名の誤った対応づけを拒否することを確かめます。
-- 手元の比較は1回176〜235秒でした。CIの工程の上限(`build`120分・`verify-universal`60分)の中で完走するかは未確認です。
+- 自己検査`test_loop_state.py`の27件は、比較器が不一致・外す環境変数の残り・固定名の誤った対応づけを拒否することを確かめます。
+- 手元の比較は1回176〜235秒でした。CIの工程の上限(当時の値。`build`120分・`verify-universal`60分)の中で完走するかは未確認です。
 - 上限はS2Lで延ばしました。R4Rのpush用のrun 43085900763で、Mac Intelの`build`が48.2分(上限60分)、`verify-universal`が26.6分(上限30分)を使っており、S2Lの比較を足すと超えるおそれが高いためです。[根拠](../../docs/testing.md)を参照してください。
 
 ## check_links の必須比較(R4U)
@@ -272,8 +401,8 @@ R4Rの上記経路はコード上で必須にしました。今回の手元Linux
 - 比較は、2026-11-12 12:59 の決定のとおり、`build` と `verify-universal` に入れず、必須ジョブ `r4u` で流します(Task 3.1c)。
 - 入口は [専用テスト](../crates/cli/tests/check_links.rs)(`harness = false`)です。
   - テストの引数 `--r4u-compare` を受けたときだけ、`check_r4u.py --fixture <今回のテスト実行物>` と `test_r4u.py` を起動します。どちらかの失敗・未実行・時間切れ(全体900秒)でテストが落ちます。
-  - 引数が無いとき(`build` の `quality()` が流す、`--r4u-compare` を付けない `cargo test --locked`)は、`R4U の比較は流していない: ` で始まる1行を出して終了0にします。比較の合格には数えません。比較器の結果の行の頭 `R4U の比較: ` とは別の文字列です。
-- `build` に残るのは、単体テスト(`check_links_units`)と `cargo clippy --all-targets` の検査だけです。`reproduce` と `verify-universal` は R4U を流しません。
+  - 引数が無いとき(ジョブ`quality`の`quality()` が流す、`--r4u-compare` を付けない `cargo test --locked`)は、`R4U の比較は流していない: ` で始まる1行を出して終了0にします。比較の合格には数えません。比較器の結果の行の頭 `R4U の比較: ` とは別の文字列です。
+- ジョブ `quality`(#603 の前は `build`)に残るのは、単体テスト(`check_links_units`)と `cargo clippy --all-targets` の検査だけです。`reproduce` と `verify-universal` は R4U を流しません。
 - R4U は検査用の実行物を別に作りません。`CI_BINARIES`・`BUILD_FILES`・`UNIVERSAL_FILES` と、配布用の `native-dist.tar` の5ファイルは変わりません。
 
 ### ジョブ `r4u` と `build.py r4u`
@@ -286,7 +415,7 @@ python3 -B native/ci/build.py r4u --platform linux-x86_64
 - `.github/workflows/native.yml` の末尾のジョブ `r4u` は、`build` の後に、`build` と同じ4機種の matrix(`fail-fast` なし)で流れます。上限は30分です。最初の実測(run 43157591744)では、最も長い機械でも3分21秒でした。
 - 手順は5つです。checkout・`check_workflow.py`・`actions/setup-python` の 3.10.11 の3つは、`build` と同じです。続けて `build.py prepare --platform <機械>` と `build.py r4u --platform <機械>` を流します。
 - `build` の成果物は受け取りません。ジョブの中で、検査対象のテストの実行物を作ります。Mac 共通の実行物を作らないので、`combine` の後のジョブはありません。
-- `distribution` の `needs` には入れません(R4E #482 の `r4e` と同じ形)。main に保護の設定は無く、PR 用の CI の全ジョブの成功がマージの条件なので、`r4u` の失敗はマージを止めます。
+- `distribution` は、このジョブの成功も待ちます(#603)。main に保護の設定は無く、PR 用の CI の全ジョブの成功がマージの条件なので、`r4u` の失敗はマージを止めます。
 - `build.py r4u` は、`--platform` が必須です。Rust が `1.99.1` で、実行中の Python が CPython 3.10.11 であることを確かめます。どちらかが違えば、比較の前に止まります。
 - 確かめた後、その Python を `R4U_PYTHON` に渡して、`cargo test --locked -p dev-workflow-cli --test check_links -- --r4u-compare` を流します。出力先は、作業フォルダの中の一時フォルダです。比較の失敗は工程全体の失敗です。
 
@@ -300,8 +429,8 @@ python3 -B native/ci/build.py r4u --platform linux-x86_64
 - `build.py` では、操作の選択肢と、`--platform` が要る操作の集合に `r4u` を入れました。
 - `scripts/test_native_ci.py` の `R4UConnectionTests` の10件が、次を確かめます。
   - `build.py r4u` が、Rust と Python を確かめてから、その Python を `R4U_PYTHON` に渡して比較を流すこと。違う Rust や Python では比較の前に止まること。比較の失敗が工程の失敗になること。
-  - `build.py` の `main` が `r4u` に `--platform` を求め、`r4u` だけを呼ぶこと。`build` が、`--r4u-compare` を付けない `cargo test --locked` を流すこと。
-  - `native.yml` のジョブ `r4u` が、`build` の後に4機種で、上限30分・5手順の形で流れ、`distribution` の `needs` に入らないこと。
+  - `build.py` の `main` が `r4u` に `--platform` を求め、`r4u` だけを呼ぶこと。操作 `build` と `quality` が、`--r4u-compare` を付けない `cargo test --locked` を流すこと。
+  - `native.yml` のジョブ `r4u` が、`build` の後に4機種で、上限30分・5手順の形で流れ、`distribution` の `needs` に入ること(#603)。
   - `check_workflow.py` の3つの集合の `r4u` が、どれも欠かせないこと。1つずつ除いた版で確かめます。操作の名前を除いた版は、今の `native.yml` を不合格にします。上限と比較の操作を除いた版は、壊れた形(上限の違うジョブ `r4u`・Python 3.10.11 を用意しないジョブ `r4u`)を通し、今の版はそれを拒みます。
 - `build.py test` は80件です(2026-11-12 の手元の実測。commit 841eb03)。
 
@@ -359,7 +488,7 @@ attempt 1 は、build (macos-x86_64) の成果物の保存が GitHub 側の通�
 - Linux 2種は、508件がすべて合格しました(固定期待と比べた507件)。
 - Mac 2種は、合格492件・未実施16件・不合格0件でした(固定期待と比べた491件)。未実施は閉じた一覧の2条件だけです(`/dev/full` が無い11件・UTF-8 でない名前を作れない5件)。
 - 4種とも、旧版と Rust の試しの書き込みが記録に現れました。自己検査は79件がすべて合格しました。
-- ジョブ `build` では比較が流れませんでした(`R4U の比較は流していない: ` の行があり、`R4U の比較: ` の行はありません)。
+- ジョブ `build`(#603 で `quality` に分ける前)では比較が流れませんでした(`R4U の比較は流していない: ` の行があり、`R4U の比較: ` の行はありません)。
 - ジョブ `r4u` の時間は、最も長い Mac x86_64 でも3分21秒でした(上限30分)。機械ごとの時間は [testing.md](../../docs/testing.md#check_links-の比較r4u) の「R4U の時間の記録」にあります。
 - Task 3.1c の前(run 43118591090・commit 5b142a1)は比較が `build` の中で流れ、Mac x86_64 の `build` は43分29秒でした(上限60分)。
 
@@ -369,7 +498,7 @@ attempt 1 は、build (macos-x86_64) の成果物の保存が GitHub 側の通�
 - 通常の `cargo test --locked` では、比較のテストは流れません。`quality()` も比較を流しません。
 - `r4d1()` は、`quality()` と同じ環境(`build_environment()`・Python 3.10.11・root 以外)で比較のコマンドを 1 回流します。標準出力は 1 行ずつ CI のログに出します。
 - 比較のテストがちょうど 1 件合格したことを確かめます。0 件・飛ばし・別のテストの合格・時間切れは、合格にしません。
-- `distribution` の `needs` には入れません。必須 CI の全ジョブの成功を確かめてから merge する決まり([testing.md](../../docs/testing.md#共通の終了値と入出力の検査c0a))があるので、必須です。
+- `distribution` は、このジョブの成功も待ちます(#603)。必須 CI の全ジョブの成功を確かめてから merge する決まり([testing.md](../../docs/testing.md#共通の終了値と入出力の検査c0a))があるので、必須です。
   - この決まりは、CI が自動で止めるものではありません。merge の前に、管理担当が `r4d1` を含む全ジョブの成功を確かめます。
 - 件数と時間は [testing.md](../../docs/testing.md#r4d-1-の-reftable-の比較) にあります。
 
@@ -382,7 +511,7 @@ attempt 1 は、build (macos-x86_64) の成果物の保存が GitHub 側の通�
 - `build.py` が控えるのは cargo test の標準出力だけです。比較器の自己検査の行(標準エラー)は、比較のテスト(`tests/diagnostic_state.rs`)が確かめます。
 - 比較器は `native/ci/check_diagnostic_state.py`、その自己検査は `native/ci/test_diagnostic_state.py` です。自己検査は、印の環境変数 `R4D3_NO_SELFTEST` が無いときの `--compare` の中で流れます。
 - Mac で、本物の `take` の組(T)に要る bash・git の版と GNU の `stat`・`find`・`grep` が足りなければ、`R4D-3 作れなかった入力: T(darwin・<足りない物>)` の行が出ます。その行の名前は PR の本文に書きます。
-- `distribution` の `needs` には入れません。merge の前に、管理担当が `r4d3` を含む全ジョブの成功を確かめます。
+- `distribution` は、このジョブの成功も待ちます(#603)。merge の前に、管理担当が `r4d3` を含む全ジョブの成功を確かめます。
 - `check_workflow.py` は、`build.py r4d3` のコマンド・必須のジョブ・上限 30 分(`R4D3_TIMEOUTS`)・比較の前の Python 3.10.11 を確かめます。`test_native_ci.py` の `R4D3Tests` は、ジョブの形・上限・要約の行の確かめ・`main()` の呼び分けを確かめます。
 - 件数と時間は [testing.md](../../docs/testing.md#r4d-3-の保護記録と参照の比較) にあります。
 
@@ -393,7 +522,7 @@ attempt 1 は、build (macos-x86_64) の成果物の保存が GitHub 側の通�
 - `r4d2()` は、`quality()` と同じ環境(`build_environment()`・Python 3.10.11・root 以外)で比較のコマンドを 1 回流します。標準出力は 1 行ずつ CI のログに出します。上限は 1,800 秒(`R4D2_TIMEOUT`)で、CI ではジョブの上限 30 分が先に効きます。
 - 比較のテストがちょうど 1 件合格したことを確かめます。0 件・飛ばし・別のテストの合格・時間切れは、合格にしません。比較のテストが起動する R10 の子(自分の実行物)の標準出力は、比較のテストが受け止めるので、`test result:` の行は 1 行です。
 - 比較のテストの実行物を 1 回作り、比較を 1 回だけ流します(#516 の決まりと同じ)。
-- `distribution` の `needs` には入れません。merge の前に、管理担当が `r4d2` を含む全ジョブの成功を確かめます。
+- `distribution` は、このジョブの成功も待ちます(#603)。merge の前に、管理担当が `r4d2` を含む全ジョブの成功を確かめます。
 - 件数と時間は [testing.md](../../docs/testing.md#r4d-2-の-json-と-reader-の比較) にあります。
 
 ## R4D-2bの必須比較
@@ -403,7 +532,7 @@ attempt 1 は、build (macos-x86_64) の成果物の保存が GitHub 側の通�
 - 比較器は `check_diagnostic_supervise.py`、自己検査は `test_diagnostic_supervise.py`、検査用の C のプログラムは `r4d2b_probe.c` です。比較器が、始めに自己検査を流し、`cc` で C のプログラムを組みます。
 - `r4d2b()` は、`R4D-2b の比較: 入力 <件数> 件・不一致 0 件・<秒> 秒` の行がちょうど 1 行あることを確かめます。0 件・不一致・一部だけの実行・時間切れは、合格にしません。
 - 上限は 1,800 秒(`R4D2B_TIMEOUT`)で、CI ではジョブの上限 30 分が先に効きます。
-- `distribution` の `needs` には入れません。merge の前に、管理担当が `r4d2b` を含む全ジョブの成功を確かめます。
+- `distribution` は、このジョブの成功も待ちます(#603)。merge の前に、管理担当が `r4d2b` を含む全ジョブの成功を確かめます。
 - 件数と時間は [testing.md](../../docs/testing.md#r4d-2b-の子の監督と送出の比較) にあります。
 
 ## R4D-3bの必須比較
@@ -416,7 +545,7 @@ attempt 1 は、build (macos-x86_64) の成果物の保存が GitHub 側の通�
 - 比較のコマンドの上限は 1,800 秒(`R4D3B_TIMEOUT`)、ジョブの上限は 30 分です。ジョブの上限が先に効きます。
 - ジョブの上限は、Intel の Mac で brew が部品をソースから組むのに約 24 分かかったため、一時 60 分でした。#569 で道具の準備を 1 回にまとめ、30 分に戻しました。
 - 比較器は、実 HOME の下に新しいフォルダを 1 つ作り、終わりに消します。
-- `distribution` の `needs` には入れません。merge の前に、管理担当が `r4d3b` を含む全ジョブの成功を確かめます。
+- `distribution` は、このジョブの成功も待ちます(#603)。merge の前に、管理担当が `r4d3b` を含む全ジョブの成功を確かめます。
 - 件数と時間は [testing.md](../../docs/testing.md#r4d-3b-の結び付けと専用の管理領域の比較) にあります。
 
 ## R4D-4の必須比較
@@ -428,7 +557,7 @@ attempt 1 は、build (macos-x86_64) の成果物の保存が GitHub 側の通�
 - `r4d4()` は、`R4D-4 の比較: 入力 <件数> 件・不一致 0 件・<秒> 秒` の行がちょうど 1 行あることを確かめます。0 件・不一致・一部だけの実行・時間切れは、合格にしません。
 - 比較のコマンドの上限は 2,700 秒(`R4D4_TIMEOUT`)、ジョブの上限は 90 分です。
 - 比較器は、実 HOME の下に新しいフォルダを 1 つ作り、終わりに消します。
-- `distribution` の `needs` には入れません。merge の前に、管理担当が `r4d4` を含む全ジョブの成功を確かめます。
+- `distribution` は、このジョブの成功も待ちます(#603)。merge の前に、管理担当が `r4d4` を含む全ジョブの成功を確かめます。
 - 件数と時間は [testing.md](../../docs/testing.md#r4d-4-の除外の計画の比較) にあります。
 
 ## R4D-5の必須比較
@@ -441,7 +570,7 @@ attempt 1 は、build (macos-x86_64) の成果物の保存が GitHub 側の通�
 - `r4d5()` は、`R4D-5 の比較: 入力 <件数> 件・不一致 0 件・<秒> 秒` の行がちょうど 1 行あることを確かめます。0 件・不一致・一部だけの実行・時間切れは、合格にしません。
 - 比較のコマンドの上限は 3,600 秒(`R4D5_TIMEOUT`)、ジョブの上限は 90 分です。
 - 比較器は、実 HOME の下に新しいフォルダを 1 つ作り、終わりに消します。
-- `distribution` の `needs` には入れません。merge の前に、管理担当が `r4d5` を含む全ジョブの成功を確かめます。
+- `distribution` は、このジョブの成功も待ちます(#603)。merge の前に、管理担当が `r4d5` を含む全ジョブの成功を確かめます。
 - 件数と時間は [testing.md](../../docs/testing.md#r4d-5-の観測と入口の比較) にあります。
 
 ## R4Gの必須比較と検査用実行物
@@ -454,7 +583,7 @@ python3 -B native/ci/build.py r4g --platform linux-x86_64
 python3 -B native/ci/build.py r4g-universal --platform macos-arm64
 ```
 
-- `quality()`は通常のCargo検査に加え、`cargo test --locked -p dev-workflow-cli --example r4g_contract`を実行します。`build`に残るR4Gの分は、この単体検査と`r4g_contract`のビルドだけです。
+- `quality()`は通常のCargo検査に加え、`cargo test --locked -p dev-workflow-cli --example r4g_contract`を実行します。R4Gのほかの分は、`quality`が流すこの単体検査と、`build`が作る`r4g_contract`だけです(#603の前は、どちらも`build`)。
 - Linux2種・Mac2種の`build`/`reproduce`は、`r4g_contract`を`CI_BINARIES`の1つとして各2回作り、tarに入れます。転送の一覧(`BUILD_FILES`・`UNIVERSAL_FILES`)にも入ります。ELFの検査・バイト列の比較・Macの結合と署名は、[R4Bの節](#r4bの必須比較と検査用実行物)にまとめてあります。
 - `r4g`: `build`の後に4機種で流します。`build`のtarを受け取り、2回のビルドの`r4g_contract`が同じことを`cmp`で確かめてから、`1/`で`check_r4g.py --fixture <受け取ったr4g_contractの絶対パス>`を流します(`r4g_probe()`。2回目の比較は#516でやめました)。
 - `r4g-universal`: `combine`の後にMac2機種で流します。署名後のtarを受け取り、`r4g_contract`の署名と2種類のCPUを確かめてから比較します。Linuxの名前を渡すと失敗します。
@@ -507,7 +636,7 @@ JSON の重複キーも拒否します。新しい CI も同じ形式で追加�
 - 各 job は checkout の直後に `check_workflow.py` を呼びます。
 - 旧版との比較を行う工程は、その検査の後、比較の前に `actions/setup-python` で Python 3.10.11 を用意します。指定は `python-version` だけとし、キャッシュは追加しません。
 - `run` は `native/ci/` のスクリプト 1 本を呼ぶだけです。ビルド設定は書きません。
-  - 例外は、段階 0b(#443)の配布の確かめの 1 行 `python3 -B scripts/check_dist_launch.py --root .` だけです。配布 commit の浅い clone で、配った入口を起動します。`native/` の外に置くのは、0b で `native/`(ソース入力)を変えないためです。字面が少しでも違えば拒みます。
+  - 例外は 2 行だけです。1 つ目は、段階 0b(#443)の配布の確かめの 1 行 `python3 -B scripts/check_dist_launch.py --root .` です。配布 commit の浅い clone で、配った入口を起動します。`native/` の外に置くのは、0b で `native/`(ソース入力)を変えないためです。2 つ目は `python3 -B scripts/test_loop_permission_shell.py` で、許可の判定の読み方を、その機械の `bash` と比べます。どちらも、字面が少しでも違えば拒みます。
 - Mac の 2 種類の実行確認が成功するまで、配布用 tar を作りません。
 
 外部 Action は 2026-11-08 に `gh api` でタグを解決しました。
@@ -563,7 +692,7 @@ python3 -B native/ci/build.py r4e-universal --platform macos-arm64
 - `build`の内訳は、`check_r4b.py`が1回約13分50秒(2回で約27分40秒)、`check_r4r.py`が1回約54秒、品質の検査が約10分でした。
 - 上限の2割を残す予算では、`build`にR4Eの比較を足せる時間は約50秒しかありません。
 - R4Eの比較は、手元のLinux x86_64で1回約40〜70秒です。`build`で2回・`verify-universal`で1回流す形は収まりません。
-- `build`に残る分(`r4e_contract`のreleaseビルド2回とexampleの単体検査)は、手元のLinux x86_64で約25秒増えました(releaseビルド1回あたり約8秒、exampleの単体検査約9秒)。Mac Intelでの増え方は未確認です。
+- 別のジョブにした後も残る分は、`r4e_contract`のreleaseビルド2回とexampleの単体検査です。releaseビルドは`build`(操作`build-only`)、単体検査は`quality`が流します(#603の前は、どちらも`build`)。この分は、手元のLinux x86_64で約25秒増えました(releaseビルド1回あたり約8秒、exampleの単体検査約9秒)。Mac Intelでの増え方は未確認です。
 
 4機種と署名後のMacのCIでの成功は未確認です。
 
@@ -627,11 +756,11 @@ python3 -B native/ci/implement_guard_mutations.py         # Rust のソースへ
 - `implement-guard-take`: `build`のtarを受け取り、2本の`implement_guard_contract`が同じバイト列かを`cmp`で確かめてから、1本目で比較します。範囲はLinuxが`full`、Macが`mac`です。
   - Linuxでは`--require-strace`を付けます。`strace`(プロセスの起動を記録する道具)が使えなければ失敗にします。
 - `implement-guard-take-universal`: 署名と2種類のCPUを確かめてから、範囲`signed`(3件)で流します。Linuxの名前を渡すと失敗します。
-- どの範囲でも、始めに比較器の自己検査(`test_implement_guard_take.py`。54件)を流します。失敗か0件なら不合格です。
+- どの範囲でも、始めに比較器の自己検査(`test_implement_guard_take.py`。77件)を流します。失敗か0件なら不合格です。
 - `hang_report.py`は、`take`が時間切れになったときなどに、どこで止まったかの記録を不合格の文に足します(#589)。合否は決めません。
 - 観測器`implement_guard_take_observer.py`は、gitとcpの起動を記録する小さなCのプログラムを作ります。記録した後に、本物のgitかcpを動かします。信号の比較では、起動の直前で止める役も持ちます。
 - 上限は、ジョブが`implement-guard-take`60分・`implement-guard-take-universal`20分です。比較1回は3000秒(`build.py`の`IMPLEMENT_GUARD_TAKE_TIMEOUT`)で、ジョブの60分より先に効きます。
-  - 根拠は、手元の基準の容器(Linux x86_64・範囲`full`)の実測984〜1,161秒です(2026-12-25)。3000秒は、長いほうの約2.6倍です。
+  - 根拠は、手元の基準の容器(Linux x86_64・範囲`full`)の実測984〜1,161秒です(2026-12-25)。3000秒は、長いほうの約2.6倍です。#580で件を足した後は1,352秒です(2026-12-30。ほかの検査と同時に流した回。841件のとき)。3000秒は約2.2倍なので、上限は変えません。その後に39件を足しました。足した39件とリンクの19件の合わせて58件は、単独で80秒です。
 - `distribution`の`needs`の末尾に2つのジョブを足しました。main `7937d33`を取り込んだ後の`check_workflow.py`の`REQUIRED_NATIVE_JOBS`は32個、`r4q`の入ったmain `6b0c936`を取り込んだ後は33個です。`IMPLEMENT_GUARD_TAKE_JOBS`が、機種・工程・`needs`を確かめます。
 - `implement_guard_contract`は、`native-dist.tar`の5ファイルへ入りません。
 
@@ -653,14 +782,14 @@ python3 -B native/ci/implement_guard_mutations.py --only t-digest               
 ## S3I-Cの必須比較と検査専用入口
 
 - 比較器`check_implement_guard_compare.py`は、2つの必須ジョブ`implement-guard-compare`(`build`の後・4機種)と`implement-guard-compare-universal`(`combine`の後・Mac2機種)で流します。`build`と`verify-universal`では流しません(2026-11-12 12:59の決定)。
-- #476の`config-check`と`compare`の照合は開発用で、未登録・未配布です。検査専用入口は、S3I-Aと同じ`implement_guard_contract`です。
-- S3I-C2(#579)は、同じ比較器と同じジョブに群を足します。
+- #476の`config-check`と`compare`の照合、#579(S3I-C2)の`compare`の取り直しと判定は開発用で、未登録・未配布です。検査専用入口は、S3I-Aと同じ`implement_guard_contract`です。
+- S3I-C2(#579)は、同じ比較器と同じジョブに群を足しました。ジョブの数と上限は変えていません。
 
 比較はPython3.10系・root以外の利用者で行い、Cコンパイラ(`cc`)が要ります。[契約](../../docs/design.md#implement-guardのconfig-checkとcompareの照合s3i-c)と [実行手順・件数](../../docs/testing.md#s3i-cの比較)を参照してください。
 
 - `implement-guard-compare`: `build`のtarを受け取り、2本の`implement_guard_contract`が同じバイト列かを`cmp`で確かめてから、1本目で比較します。範囲はLinuxが`full`(`--require-strace`つき)、Macが`mac`です。
 - `implement-guard-compare-universal`: 署名と2種類のCPUを確かめてから、範囲`signed`で流します。Linuxの名前を渡すと失敗します。
-- 上限は、ジョブが60分と20分です。比較1回は3000秒と900秒(`build.py`の`IMPLEMENT_GUARD_COMPARE_TIMEOUT`・`IMPLEMENT_GUARD_COMPARE_UNIVERSAL_TIMEOUT`)で、ジョブの上限より先に効きます。手元の基準の容器の実測は、信号の件が24件のときに495秒です(2026-12-27。その後、48件に増やしました)。
+- 上限は、ジョブが60分と20分です。比較1回は3000秒と900秒(`build.py`の`IMPLEMENT_GUARD_COMPARE_TIMEOUT`・`IMPLEMENT_GUARD_COMPARE_UNIVERSAL_TIMEOUT`)で、ジョブの上限より先に効きます。手元の基準の容器の実測は608秒です(2026-12-28)。
 - `implement_guard_contract`は、`native-dist.tar`の5ファイルへ入りません。
 
 CIのジョブの手元での再現(リポジトリ直下):
@@ -736,12 +865,12 @@ python3 -B native/ci/build.py implement-guard-compare-universal --platform macos
 - 候補の採用と改名(旧`adopt-candidate.py`。#478)の移植は、未登録・未配布です。
 - 実行物は開発用の`adopt_candidate_contract`です。事前検査のために、同じ成果物の`diff_snapshot_contract`(S3Dの検査用実行物)も比較の入力にします。
 - 契約は [設計のR4C節](../../docs/design.md#候補の採用と改名r4c)、APIは [native/README.md](../README.md#候補の採用と改名r4c)、手順と件数は [testing.md](../../docs/testing.md#r4cの比較)にあります。
-- 旧版との比較は、固定期待の照合(旧版411件・基準16件)・Rust432件・承認済みの差(旧版112件・Rust40件。E24の36ケースを含む)・未接続0件でした(2026-11-24・作業機)。
+- 旧版との比較は、固定期待の照合(旧版440件・基準16件)・Rust461件・承認済みの差(旧版117件・Rust45件。E24の36ケースとE25の2ケースを含む)・未接続0件でした(2026-12-30・基準の版の容器)。
   - 作業機(Ubuntu 22.04・bash 5.1.16)の回は、版に依る4ケース(E20cと、E21のうち3ケース)が失敗し、終了1でした。基準の版の容器(Ubuntu 24.04)では通りました。
   - 作業機で比較1回は約228秒です。件数と内訳は [testing.md](../../docs/testing.md#r4cの比較)にあります。
 
 - `quality()`は、`cargo test --locked -p dev-workflow-cli --example adopt_candidate_contract`を、取り込んだS3DとR4Aの部品の単体検査を外して実行します。
-  - 外す名前は、`build.py`の`ADOPT_IMPORTED_SKIPS`の5つ(`diff_snapshot::`・`candidate_keys::`・`r4a_rest_support::`・`resolve_task_dir_definition::`・`task_digest_definition::`)です。S3DとR4Aの部品の単体検査は、それぞれのexampleの単体検査(`build`の`quality()`。S3DのMacは`s3d`ジョブの型検査)に残します。
+  - 外す名前は、`build.py`の`ADOPT_IMPORTED_SKIPS`の5つ(`diff_snapshot::`・`candidate_keys::`・`r4a_rest_support::`・`resolve_task_dir_definition::`・`task_digest_definition::`)です。S3DとR4Aの部品の単体検査は、それぞれのexampleの単体検査(ジョブ`quality`の`quality()`。S3DのMacは`s3d`ジョブの型検査)に残します。
   - `--skip`は名前の一部に一致したものを外すので、R4Cの検査の名前に、この5つを含めません。
 - 専用比較(`check_adopt_candidate.py`)は`build`・`verify-universal`には入れず、必須の2ジョブで流します(2026-11-12 12:59の決定)。
   - `r4c`: `build`の後。4機種で、同じ機種の`1/`と`2/`の`adopt_candidate_contract`を、同じ番号の`diff_snapshot_contract`と組にして比べます。Linuxでは`--require-userns`を付けます。
@@ -775,20 +904,20 @@ python3 -B native/ci/build.py s2e --platform linux-x86_64
 python3 -B native/ci/build.py s2e-universal --platform macos-arm64
 ```
 
-- `quality()`は、`cargo test --locked -p dev-workflow-cli --example s2e_contract`を実行します。`build`に残るS2Eの分は、この単体検査と`s2e_contract`のビルドだけです。
+- `quality()`は、`cargo test --locked -p dev-workflow-cli --example s2e_contract`を実行します。S2Eのほかの分は、`quality`が流すこの単体検査と、`build`が作る`s2e_contract`だけです(#603の前は、どちらも`build`)。
 - Linux2種・Mac2種の`build`/`reproduce`は、`s2e_contract`を`CI_BINARIES`の1つとして各2回作り、tarに入れます(`BUILD_FILES`・`UNIVERSAL_FILES`にも入ります)。Macの結合と署名は[R4Bの節](#r4bの必須比較と検査用実行物)と同じです。
 - 比較(`check_s2e.py`)は`build`・`verify-universal`には入れず、必須の2ジョブで流します(2026-11-12 12:59の決定)。
   - `s2e`: `build`の後に4機種で流します。`build`のtarを受け取り、2回のビルドの`s2e_contract`のそれぞれで`check_s2e.py --fixture <絶対パス>`を流します(`s2e_probe()`)。
   - `s2e-universal`: `combine`の後にMac2機種で流します。署名後のtarを受け取り、署名と2種類のCPUを確かめてから比較します。Linuxの名前を渡すと失敗します。
   - どちらも`actions/setup-python`の3.10.11の後に`build.py prepare`を流します(`requirements-dev.txt`を入れます)。`prepare`はRustと開発依存を用意します。受け取ったtarの記録を照らす`read_record`→`identity()`が`rustc 1.99.1`を要るためです。比較器はPython3.10系・非rootでなければ止まります。
   - `s2e_probe()`は環境変数`S2E_SIMULATE_MAC`を外して流します。比較器は、模擬の合格を終了コード3(Linuxの合格ではない)で返すので、CIでは合格にしません。
-- `distribution`の`needs`には足しません(S3D・R4Cと同じ。末尾2つを`r4g`・`r4g-universal`に固定する既存の検査を変えないため)。必須のジョブの一覧(`REQUIRED_NATIVE_JOBS`)には足したので、ジョブが無いと`check_workflow.py`が失敗します。
+- `distribution`は、2つの検査の成功も待ちます(#603)。必須のジョブの一覧(`REQUIRED_NATIVE_JOBS`)には足したので、ジョブが無いと`check_workflow.py`が失敗します。
 - `check_workflow.py`は、`s2e`(4機種・`build`の後)と`s2e-universal`(Mac2機種・`combine`の後)の工程・機種・`needs`(`S2E_JOBS`)と、上限(`S2E_TIMEOUTS`)を確かめます。`test_native_ci.py`の`S2EConnectionTests`が、`build.py`の流れ・署名とCPUの確かめ・ワークフローの形を確かめます。
 - Linuxだけの項目の扱い: 比較器が各項目に付けた「Linuxだけ」の印(`EXPECTED_LINUX_ONLY`の36項目)は、Macでは流しません(流さなかった名前と理由は出力に出ます)。理由は、Rustの`bootstrap`が要ること・`PATH_MAX`・`~user`・localeの名前です([設計](../../docs/design.md)に表があります)。`/dev/full`は、36項目の印とは別に`has_dev_full()`で切り替え、Macの経路では`pipe-closed`だけで比べます。機種ごとの項目数は完全一致で確かめます。
   - 手元のLinuxからMacの経路を模擬するには`S2E_SIMULATE_MAC=1`を付けます(比較器の検査用。Mac実機の確認ではありません)。
 - 比較器自身の検査(`test_s2e.py`。秒は、各回の全体から比較と9コマンドを引いた「残り」で、[testing.md](../../docs/testing.md)の「時間」の表にある)は、`s2e`の1回目だけ流します。2回目は`s2e_probe(fixture, selftest=False)`が`check_s2e.py --no-selftest`を付けて省き、比較器が「比較器自身の検査は省いた」と出力します(件数の行の自己検査の欄は「省略(--no-selftest)」。最後の行は`S2E: 合格`です)。`s2e-universal`は1回なので必ず流します。
 - 件数(手元のLinux x86_64で`check_s2e.py`を流した値):
-  - 比較: 710件(通常の一致691・認めた差19)。比較器自身の検査: 92件(#540で8件を足しました)。
+  - 比較: 710件(通常の一致691・認めた差19)。比較器自身の検査: 94件(#540で8件、#623で2件を足しました)。
   - `exec`と`verify-pair`の中断の比較は、止まり所を見つけてから0.5秒待って`SIGINT`を送ります(#540)。理由と時間の増え方は[testing.md](../../docs/testing.md#s2eの比較)にあります。
   - 9コマンドの旧新比較: Linux 233項目(全機種で必須197・Linuxだけ36)、Macの経路197項目。D2で項目`x-locale-copy`(全機種で必須。108組の地域設定)を足して、Linux 234項目・Macの経路198項目になりました。比較のケースにも`locale_cases`の48件を足しました。機種ごとの項目数は完全一致で確かめ、どの項目もRustを起動した比較が1件以上なければ不合格です(Rustを起動した比較は計1751件)。
   - 既存テストの対応表: 117件。対応表が指す比較のケースとRustのテストの名前: 256件。
@@ -796,7 +925,7 @@ python3 -B native/ci/build.py s2e-universal --platform macos-arm64
 - 注意(機種を問わない): コンテナのPID 1が子を回収しない機械では、`left`が旧新とも真になる誤判定が出ないことを確かめます。
 - 1回の比較の上限(内側の上限`S2E_TIMEOUT`)は3000秒(50分)です。
 
-ジョブの上限(`check_workflow.py`の`S2E_TIMEOUTS`)は、`s2e`が120分、`s2e-universal`が60分です。`build`(120分)・`verify-universal`(60分)と同じ枠にしました。S3Dと同じ形で、内側の上限×比較の回数+準備(約5分)が、ジョブの上限より小さくなるように決めました(内側の上限が先に効きます)。
+ジョブの上限(`check_workflow.py`の`S2E_TIMEOUTS`)は、`s2e`が120分、`s2e-universal`が60分です。当時の`build`(120分)・`verify-universal`(60分)と同じ枠にしました。S3Dと同じ形で、内側の上限×比較の回数+準備(約5分)が、ジョブの上限より小さくなるように決めました(内側の上限が先に効きます)。
 - `s2e`(2回): 50分×2+5分=105分<120分。`s2e-universal`(1回): 50分+5分=55分<60分。
 - 測った値(手元の作業機)は、回ごとの表にまとめました([testing.md](../../docs/testing.md)の「時間」)。CIの見積りに使ったMacの経路の模擬の値は、次の3つです。
   - 自己検査つきのMacの経路の模擬: 310.1秒(2026-11-26)。
@@ -809,8 +938,8 @@ python3 -B native/ci/build.py s2e-universal --platform macos-arm64
   - CIのLinuxからMac x86_64への倍率(2.55〜3.2倍)を当てると約13〜17分です(手元とCIのLinuxが同じ速さという仮定。未確認)。
   - 内側の上限50分は、時間の順に決めました。先に、326.1秒の見積りの上端(約43分)が当初の35分を超えたので50分にしました。後で測った自己検査つきの310.1秒でも、上端は約2,450秒(約41分)で35分を超えます。50分には約550秒(約9分。326.1秒なら約7分)の余裕があり、倍率が上端を超えるかCIが混むと足りないおそれがあります。上限の値は変えていません。
   - 177.0秒(自己検査を含まない)に同じ倍率を当てると約16〜23分で、Mac x86_64(Mac Intel)の`s2e`の2回目の見積り(推測)になります。Mac arm64とLinuxの機種には、この倍率は当たりません。どちらの見積りも、PRのCIの実測で確かめます。Linuxは、手元の値で1回約7.5〜8分(表の447.5〜477.4秒の回)、2回目は約4.5〜5.3分(表の269.9〜315.8秒の回)です。CIのLinuxが手元と同じ速さという仮定です(未確認)。
-- 既存のジョブ(`build`の120分・`verify-universal`の60分など)の上限は変えていません。`build`に足したのは、`s2e_contract`のビルドと単体検査と、D2で製品の`dev-workflow`に組んだS2L・S2Eのモジュールのビルドです。
-  - D2で、`build`の各回と`verify-universal`が流すS2Lの比較(`build.py`の`loop_state_probe`)の決定の比較が140件増えました(`locale_coercion`108・`locale_sigpipe`24・`startup_sigpipe`4・`startup_sigxfsz`4)。
+- 既存のジョブ(当時の`build`の120分・`verify-universal`の60分など)の上限は変えていません。`build`に足したのは、`s2e_contract`のビルドと単体検査(#603 の後は`quality`が流します)と、D2で製品の`dev-workflow`に組んだS2L・S2Eのモジュールのビルドです。
+  - D2で、`build-probe`の各回(#603の前は`build`)と`verify-universal`が流すS2Lの比較(`build.py`の`loop_state_probe`)の決定の比較が140件増えました(`locale_coercion`108・`locale_sigpipe`24・`startup_sigpipe`4・`startup_sigxfsz`4)。
   - 時間の記録は[testing.md](../../docs/testing.md)にあります。
 - PRのCIで機種ごとの時間を記録してから、上限を見直します。50分を超えるときは、内側の上限・ジョブの上限・`check_workflow.py`を同じPRで直します。
 
@@ -837,10 +966,10 @@ Macの実機のCIで確かめることは次のとおりです(Linuxの手元で
   - `build.py r4h`: 2回のビルドの`r4h_contract`が同じことを`cmp`で確かめてから、1回目の1本で比べます(#516)。
   - `build.py r4h-universal`: 署名と、CPUが`arm64 x86_64`であることを確かめてから比べます。
   - Linuxでは、比較の前に、AppArmorが止めている利用者の名前空間を許し(R4Gと同じ)、地域設定`en_US.UTF-8`が無ければ作ります(`r4h_prepare`)。比較器には`--require-userns`を付けます。
-  - 上限: ジョブは45分ずつ(`check_workflow.py`の`R4H_TIMEOUTS`)です。内側の上限の25分(`build.py`の`R4H_TIMEOUT`)は、比較器の起動の全体(比較器自身の検査・通常の場面・特別な場面)に掛かります。比較器は、通常の場面を流す間だけ、起動から25分の期限(`INNER_TIMEOUT`)を見て止まります。
+  - 上限: ジョブは50分ずつ(`check_workflow.py`の`R4H_TIMEOUTS`)です。内側の上限の25分(`build.py`の`R4H_TIMEOUT`)は、比較器の起動の全体(比較器自身の検査・通常の場面・特別な場面)に掛かります。比較器は、通常の場面を流す間だけ、起動から25分の期限(`INNER_TIMEOUT`)を見て止まります。
   - 25分の根拠: CIの6機種のジョブ全体の実測が、最長で5分50秒でした(2026-12-25に、mainの直近の回で確かめた値)。
     - R4H-3(#549)を足すまでは35分でした。CIの実測が無いときに、手元の最大の238秒×8 = 約31.7分から見積もった値です。
-- `build`の品質の工程は、`r4h_contract`の単体検査を`-- --skip environment_guard::`で流します(S2Eのテストは`s2e_contract`で流します)。
+- ジョブ`quality`(#603の前は`build`)は、`r4h_contract`の単体検査を`-- --skip environment_guard::`で流します(S2Eのテストは`s2e_contract`で流します)。
 - `r4h_contract`は配布物に入れません(`make_dist.py`の配る物の一覧に無いことを、`test_native_ci.py`の`R4HConnectionTests`が確かめます)。
 
 ## R4H-2の必須比較
@@ -859,7 +988,7 @@ Macの実機のCIで確かめることは次のとおりです(Linuxの手元で
   - 固定の入力は`r4h_fixtures/`にあります。旧版の側の入口(`r4h3_driver.py`)と、旧テストの入力・場面の対応・わざと壊したコピーの一覧(`r4h3_cases.json`)です。CIはJSONを読むだけです。
 - 新しいジョブは作っていません。`build.py`の`r4h_probe`が、`r4h`・`r4h-universal`の中で、`check_r4h2.py`・`check_r4h3.py`・`check_r4h.py`の順に流します。1つでも失敗すれば、ジョブを失敗にします。
 - 上限: `build.py`の`R4H3_TIMEOUT`は10分です。比較器の内側の期限は570秒で、先に理由を出して止まります。
-  - 4分(R4H-2)・10分(R4H-3)・25分(R4H-1)・準備の5分の和は44分で、ジョブの上限45分に収まります。
+  - 4分(R4H-2)・10分(R4H-3)・25分(R4H-1)・準備の5分の和は44分で、ジョブの上限50分に収まります。
 - Macの経路の模擬(`R4H3_SIMULATE_MAC=1`)は、手元だけで使います。終了3で、合格にはなりません。CIでは設定しません。
 - 流し方・件数・時間は [testing.md の R4H-3 の比較](../../docs/testing.md#r4h-3の比較)にあります。
 
@@ -892,7 +1021,7 @@ python3 -B native/ci/build.py d2-universal --platform macos-arm64
   - locale: 地域設定は、`check_d2.py`が3つの形で比べる。
   - mac: Macの経路の項目。読み込み器を経た形はLinuxだけ。
   - 内部readerの値: 起動の形に依らない(直接の形の比較で比べる。flowの中のreaderの比較も流さない)。
-- 比較は`build`・`verify-universal`に入れません(2026-11-12 12:59の決定)。`distribution`の`needs`にも足しません(S2Eと同じ)。必須のジョブの一覧(`REQUIRED_NATIVE_JOBS`)の末尾に足したので、ジョブが無いと`check_workflow.py`が失敗します。
+- 比較は`build`・`verify-universal`に入れません(2026-11-12 12:59の決定)。`distribution`は、2つの検査の成功も待ちます(#603)。必須のジョブの一覧(`REQUIRED_NATIVE_JOBS`)の末尾に足したので、ジョブが無いと`check_workflow.py`が失敗します。
 - `check_workflow.py`は、工程・機種・`needs`(`D2_JOBS`)と上限(`D2_TIMEOUTS`)を確かめます。`test_native_ci.py`の`D2ConnectionTests`が、`build.py`の流れ・署名とCPUの確かめ・ワークフローの形・`check_d2.py`の字面の読み方を確かめます。
 - 上限は、内側の上限の和と準備(約5分)より長くします(S3Dと同じ形)。
   - `d2`: S2E 50分(`S2E_TIMEOUT`)+ 読み込み器を経た形のS2E 30分(`D2_HELD_TIMEOUT`)+ S2L 30分(`run`の既定)+ D2 20分(`D2_TIMEOUT`)+ 5分 = 135分 < 150分。
@@ -902,21 +1031,46 @@ python3 -B native/ci/build.py d2-universal --platform macos-arm64
   - `--only <群>`で一部だけを流すと、最後の行は合格ではなく、終了コードは3です。
   - `--standalone-python <Python>`を渡すと、memfdの名前を持たないそのPythonで読み込み器を動かす群(3件)を足します(CIでは渡さない。CIでは、名前を消した前置きで同じ形を`loader`の群が再現します)。
 
+## D3の必須比較(配る実行ファイル)
+
+#626(D3)で製品の登録表に足した`implement-guard`と`diff-snapshot`を、配る実行ファイルそのもので旧版と比べます。検査専用の実行ファイルのジョブ(`implement-guard*`・`s3d*`)も残します。
+
+```bash
+python3 -B native/ci/build.py d3-guard --platform linux-x86_64
+python3 -B native/ci/build.py d3-guard-universal --platform macos-arm64
+python3 -B native/ci/build.py d3-snapshot --platform linux-x86_64
+python3 -B native/ci/build.py d3-snapshot-universal --platform macos-arm64
+```
+
+| 操作 | 機種 | 使う実行ファイル | 流す比較 |
+|---|---|---|---|
+| `d3-guard` | Linux 2 種 | `build`の1回目の`dev-workflow`(2回が同じことを`cmp`で確かめる) | `check_implement_guard.py`・`check_implement_guard_take.py`・`check_implement_guard_compare.py`の`--product`、`check_d3.py` |
+| `d3-guard-universal` | Mac 2 種 | 署名後のMac共通の`dev-workflow`(署名と2種類のCPUを確かめる) | 同じ。比較の範囲は`signed` |
+| `d3-snapshot` | Linux 2 種 | `d3-guard`と同じ | `check_diff_snapshot.py --product`の全件 |
+| `d3-snapshot-universal` | Mac 2 種 | `d3-guard-universal`と同じ | 同じ |
+
+- 製品は環境変数`DEV_WORKFLOW_TEST_NATIVE_BINARY`で渡します。配らないMacのCPUごとの実行ファイルでは流しません。機種が違えば、比べる前に失敗します。
+- `check_d3.py`は、共通入口`launch.sh`を経た形を、旧版の直接の起動と比べます。Macでは、`implement-guard`の3本を流し終えてから、bash 4以上とGNUの道具を用意して流します。3本は、今までのジョブと同じ道具で流すためです。
+- 上限: `d3-guard`は50分 × 3 + 20分 + 5分 = 175分 < 180分です。`d3-guard-universal`は15分 × 3 + 20分 + 15分(道具の用意)= 80分 < 90分です。`d3-snapshot`の2つは、S3Dの1回分と同じ形の150分です。
+- `d3-snapshot-universal`は、重いので、まとめずに別のジョブにします。
+- `check_workflow.py`は、工程・機種・`needs`(`D3_JOBS`)と上限(`D3_TIMEOUTS`)を確かめます。`test_native_ci.py`の`D3ConnectionTests`が、`build.py`の流れとワークフローの形を確かめます。
+- 手元とCIの時間の記録は[testing.md](../../docs/testing.md#d3の検査)にあります。
+
 ## R4X-1の必須比較と検査専用入口
 
-- 比較器`check_implement_agent.py`は、R4X-1 と [R4X-2](#r4x-2で足した比較) の両方を、2つのジョブ`implement-agent`(`build`の後・4機種)と`implement-agent-universal`(`combine`の後・Mac2機種)で流します。`build`と`verify-universal`では流しません(2026-11-12 12:59の決定)。比較の後に、比較器の自己検査(`test_implement_agent.py`)も流します。
+- 比較器`check_implement_agent.py`(R4X-1 と [R4X-2](#r4x-2で足した比較))と`check_implement_agent_run.py`([R4X-3](#r4x-3で足した比較))を、2つのジョブ`implement-agent`(`build`の後・4機種)と`implement-agent-universal`(`combine`の後・Mac2機種)で流します。`build`と`verify-universal`では流しません(2026-11-12 12:59の決定)。比較の後に、比較器の自己検査(`test_implement_agent*.py`)も流します。
 - #545 の測定のCI(run 46088618352・commit 209bbc4)で、6ジョブすべてが成功しました。Linuxは`合格: 1471 件(未実施 0 件)`、Macは`合格: 344 件(未実施 514 件)`です。
 
 比較はPython3.10系・root以外の利用者で行い、Cコンパイラ(`cc`)を要ります。#545の部品は未登録・未配布です。検査専用入口は`implement_agent_contract`(cargoのexample)です。[契約](../../docs/design.md#implement-agentの引数の検査の区間r4x-1)と [実行手順・件数](../../docs/testing.md#r4x-1の比較)を参照してください。
 
 - `quality()`は、`cargo test --locked -p dev-workflow-cli --example implement_agent_contract -- --skip environment_guard:: --skip host_check::`を実行します(外した2つは、それぞれのexampleの行で流します)。
 - `build`/`reproduce`は、`implement_agent_contract`を`CI_BINARIES`の1つとして各2回作ります(`CI_BINARIES += …` の行)。転送の一覧(`BUILD_FILES`・`UNIVERSAL_FILES`)にも入ります。
-- `implement-agent`: Linuxでは比較の前に、日本語の包み(`locales`・`language-pack-ja`・`language-pack-ja-base`)と`strace`と時刻帯のデータ(`tzdata`・`tzdata-legacy`)を、足りないときだけ`apt-get`で入れます(S3Dの`s3d_ci.py`と同じ形)。入れた後も`bash`・`coreutils`・`libc`の日本語の翻訳ファイル・`ja_JP.UTF-8`・`strace`・`localedef`・`cc`・`Asia/Tokyo`・`right/Asia/Tokyo`のどれかが無ければ失敗にします。`build`のtarを受け取り、2本が同じバイト列であることを`cmp`で確かめてから、1本目で比較します(#516)。範囲はLinuxが`full`、Macが`mac`です(比較器が機械で決めます)。Linuxでは、比較器の最後の行が`未実施 0 件`であることも確かめます(`build.py`の`IMPLEMENT_AGENT_FULL_LINE`)。
+- `implement-agent`: Linuxでは比較の前に、日本語の包み(`locales`・`language-pack-ja`・`language-pack-ja-base`)と`strace`と時刻帯のデータ(`tzdata`・`tzdata-legacy`)とフランス語の包み(`language-pack-fr`・`language-pack-fr-base`。#583)を、足りないときだけ`apt-get`で入れます(S3Dの`s3d_ci.py`と同じ形)。入れた後も`bash`・`coreutils`・`libc`の日本語の翻訳ファイル・`ja_JP.UTF-8`・`strace`・`localedef`・`cc`・`Asia/Tokyo`・`right/Asia/Tokyo`・`fr_FR.UTF-8`・`coreutils`と`libc`のフランス語の翻訳ファイルのどれかが無ければ失敗にします。`build`のtarを受け取り、2本が同じバイト列であることを`cmp`で確かめてから、1本目で比較します(#516)。範囲はLinuxが`full`、Macが`mac`です(比較器が機械で決めます)。Linuxでは、比較器の最後の行が`未実施 0 件`であることも確かめます(`build.py`の`IMPLEMENT_AGENT_FULL_LINE`)。
 - `implement-agent-universal`: 署名と2種類のCPUを確かめてから、範囲`mac`で比較します。Linuxの名前を渡すと失敗します。
-- Macの実行機にbash 4.0以上が無いとき(GitHubのMacはBash 3.2.57だけ)、比較器は、Rustの結果をMacの固定期待(`implement_agent_fixtures/mac_fixed.json`。944件)と比べます。
+- Macの実行機では、比較器は、Rustの結果をMacの固定期待(`implement_agent_fixtures/mac_fixed.json`。946件)と比べます。機械に bash 4.0 以上が在っても同じです。旧版と比べるのは、手元で `--mac-old-bash` を渡したときだけです(#583。[手順](../../docs/testing.md#mac-の実機で旧版と比べる583))。 Macの実機では、地域設定の11件(`mac_locale_fixed.json`)が加わります(R4X-4)。
 - Linuxの機種の自己検査には、`build.py`が実行物の絶対パス(`R4X1_TEST_FIXTURE`)を渡し、Macの経路の模擬(`R4X1_SIMULATE_MAC=1`)も流します。CIの比較には`R4X1_SIMULATE_MAC`を渡しません。
-- 上限は`implement-agent`が10分、`implement-agent-universal`が5分です(`check_workflow.py`の`R4X1_TIMEOUTS`)。`implement-agent`は、R4X-2 で5分から上げました。根拠は [testing.md](../../docs/testing.md#時間と上限)にあります。
-- 比較器の内側の上限は、ジョブの上限から準備の2分と余りの1分を引いた値です(`build.py`の`implement_agent_timeout`。今は420秒と120秒)。
+- 上限は`implement-agent`が30分、`implement-agent-universal`が15分です(`check_workflow.py`の`R4X1_TIMEOUTS`)。R4X-2 で5分・5分から10分・5分に、R4X-3 で30分・15分に上げました。根拠は [testing.md](../../docs/testing.md#時間と上限r4x-3)にあります。
+- 比較器の内側の上限は、ジョブの上限から準備の2分と余りの1分を引いた値です(`build.py`の`implement_agent_timeout`。今は1620秒と720秒)。
 - `package`は製品用のLinux2本とMac1本だけを配布用へ渡します。`implement_agent_contract`は`native-dist.tar`の5ファイルへ入りません。
 - `distribution`の`needs`の末尾に2つのジョブを足しました。`check_workflow.py`の`REQUIRED_NATIVE_JOBS`の末尾と`COMPARISON_JOBS`の末尾にも足しました。
 
@@ -930,18 +1084,106 @@ python3 -B native/ci/build.py implement-agent-universal --platform macos-arm64
 次はCIでは流しません。旧版か道具の版が変わったときに、手元の基準の容器で流します(cargo が要ります)。
 
 ```sh
-python3 -B native/ci/implement_agent_mutations.py --fixture <implement_agent_contract の絶対パス>   # Rust のソースへの変異の確かめ(50件)
+python3 -B native/ci/implement_agent_mutations.py --fixture <implement_agent_contract の絶対パス>   # Rust のソースへの変異の確かめ(61件)
 ```
+
+- 一覧を分けて流す `--shard` と、ビルドの置き場を渡す `--target` の使い方は、[testing.md](../../docs/testing.md#変異の流し方582) にあります(R4X-3・R4X-4・R4X-5 の変異も同じです)。
 
 ### R4X-2で足した比較
 
 #565 の区間(保護領域の作成から `--dry-run` の終わりまで)は、新しいジョブを足さず、上の2つのジョブで流します。[契約](../../docs/design.md#implement-agentの保護領域の作成からdry-runまでr4x-2)と [件数](../../docs/testing.md#r4x-2の比較)を参照してください。
 
-- 期待する最後の行は、Linux が `合格: 2464 件(未実施 0 件)`、Mac が `合格: 944 件(未実施 907 件)` です。
-  - Mac の行は、`implement-agent` の実機2機種で確かめました(run 51849644776・2026-12-26)。その後の自己検査は1件が落ち、直しました。直した後の Mac での流し直しはまだです。
-  - Linux の行と、`implement-agent-universal` の Mac の行は、CI では未確認です(PR の CI で確かめます)。
+- 期待する最後の行は、Linux が `合格: 3430 件(未実施 0 件)`、Mac が `合格: 957 件(未実施 1871 件)` です(#582 で2件足した後。Mac の実機では未確認)。
+  - Linux の行は、手元の基準の容器で確かめました(2026-12-27)。CI ではどちらの行も未確認です(PR の CI で確かめます)。
+  - #583 より前の Mac の行 `合格: 944 件(未実施 907 件)` は、`implement-agent` の実機2機種で確かめました(run 51849644776・2026-12-26、run 52147286834・52147313044・2026-12-28)。
+  - #565 の時点の自己検査47件は、PR #584 の CI の Mac の4ジョブで合格しました(run 51951514854)。R4X-3 を足した後の自己検査は1件が落ち、直しました。直した後は、2機種とも合格しました(run 52147286834・52147313044)。#583 と合わせた後の自己検査(76件と、R4X-3 の52件)は、Mac の CI では未確認です。
+- フランス語の包みは、`review-agent` のジョブには入れません。入れると、`LANGUAGE=fr:ja` の件の旧版の文が変わります。
 - 比較の根は、`/tmp` と `TMPDIR` の外に要ります。CI では `RUNNER_TEMP` の下を使います。
 - Mac の2つのジョブは、フォルダの固定(スレッドの cwd を移す方法)を、置き場の権限5種・差し替え・信号のケースで固定期待と比べます。
+
+### R4X-3で足した比較
+
+#566 の区間(ヘルプ照合から後)も、新しいジョブを足さず、同じ2つのジョブで流します。[契約](../../docs/design.md#implement-agentのヘルプ照合から後r4x-3)と [件数](../../docs/testing.md#r4x-3の比較)を参照してください。
+
+- `build.py`の`IMPLEMENT_AGENT_CHECKERS`の順に、`check_implement_agent.py`・`check_implement_agent_run.py`を流します。内側の上限は2つの合計に当てます(2つ目には、1つ目が使った残りを渡します)。
+- `check_implement_agent_run.py`の期待する最後の行は、Linux が `合格: 3453 件(未実施 0 件)`、Mac が `合格: 501 件(未実施 2946 件)` です。Linux は CI では未確認です。Mac は実機2機種で7件が不一致になり、比較器を直しました(2026-12-27)。直した後は、2機種とも合格しました(run 52147286834・52147313044。2026-12-28)。
+- その前に出る`Mac だけの差として認めた形…`の行(Mac は標準出力の12件とログの6件の2行、Linux は標準出力の12件の1行。どれも不一致0件が合格)は、合格にも未実施にも数えません。不一致が1件でもあれば、全体を不合格にします。
+- 偽のランナー(`implement_agent_run_fixtures/runner.c`)を`cc`で組みます。実際のホストの CLI は呼びません。
+- Mac では、`timeout`の無い形(道 2)だけを固定期待(`implement_agent_run_fixtures/mac_fixed.json`)と比べます。
+- 変異の確かめは CI では流しません。手元で`python3 -B native/ci/implement_agent_mutations.py --set run --fixture <絶対パス>`を流します(59件)。
+
+## R4X-4の必須比較と検査専用入口
+
+#567 の `review-agent.sh` の部品は未登録・未配布です。検査専用入口は`review_agent_contract`(cargoのexample)です。[契約](../../docs/design.md#review-agentのランナーを起動する前までr4x-4)と [実行手順・件数](../../docs/testing.md#r4x-4の比較)を参照してください。
+
+- 比較は`build`・`verify-universal`に入れず、必須の2つのジョブで流します(2026-11-12 12:59の決定)。
+
+| ジョブ | 順 | 機種 | 上限 |
+|---|---|---|---|
+| `review-agent` | `build`の後 | 4機種 | 85分 |
+| `review-agent-universal` | `combine`の後 | Mac 2機種 | 35分 |
+
+- 上限は`check_workflow.py`の`R4X4_TIMEOUTS`と`native.yml`に書きます。実測から決めました([docs/testing.md](../../docs/testing.md#時間と上限r4x-5))。
+- 3つの比較器を合わせた内側の上限は、ジョブの上限から準備の2分と、自己検査などの余りの10分(`REVIEW_AGENT_SPARE_MINUTES`)を引いた値です(`build.py`の`review_agent_timeout`。73分と23分)。
+- ジョブの中の順序(`build.py`の`review_agent`・`review_agent_universal`):
+  1. 準備: R4X-1 と同じです(Linuxは日本語の包み・`strace`・時刻帯のデータ)。Linuxで`kernel.apparmor_restrict_unprivileged_userns`が0でなければ、`sudo sysctl -w`で0にします(R4G・R4Cと同じ)。
+  2. tarを受け取ります。`review-agent`は、2本が同じバイト列であることを`cmp`で確かめます。`review-agent-universal`は、署名と2種類のCPUを確かめます。
+  3. `check_bash_text.py`: Linuxは`--bash /usr/bin/bash`、Macは`--expected native/ci/review_agent_fixtures/mac_bash_text.json`を付けます。
+  4. `check_review_agent.py`: `review-agent`では、範囲を比較器が機械で決めます(Linuxは`full`、Macは`mac`)。`review-agent-universal`は`--scope mac`を付けます。
+  5. `check_review_agent_run.py`(R4X-5。下の節)。Linuxでは、続けて`--awk gawk`の検査も流します。
+  6. 自己検査`test_check_bash_text.py`・`test_review_agent.py`・`test_review_agent_run.py`。Linuxでは`R4X4_TEST_FIXTURE`に実行物の絶対パスを渡します。
+- 最後の行が合格の形でなければ、`build.py`が失敗にします。Linuxの比較は`未実施 0 件`、字の扱いは`不一致 0 件`であることも確かめます。
+  - 期待する最後の行は、Linuxが`合格: 6407 件(未実施 0 件)`、Macが`合格: 4513 件(未実施 1870 件)`です(R4X-5 で3件、#582 で2件を足しました。足した後の Mac の実機は未確認)。
+- `mac_bash_text.json`と`mac_measured.json`には、Macの2機種(arm64・x86_64)の実機で測った値が入っています。空か、無い機種の比較は、必ず不合格になります。
+  - `mac_measured.json`には、測った期待(`cases`)と、測ったbashに訳のデータが在ったか(`translations`)と、測ったbashの版とlibintl(`bash`)を、機種ごとに書きます。
+  - 期待は、gettextのlibintlとつながったbash 5.2.21だけで測ります。CIのMacはbashを動かさないので、この記録を比べる前に確かめ、無いか違えば止まります。
+- CIの比較には`R4X4_SIMULATE_MAC`を渡しません(模擬は合格に数えないため)。
+- `quality()`は、`cargo test --locked -p dev-workflow-cli --example review_agent_contract -- --skip environment_guard:: --skip host_check::`を実行します。
+- `build`/`reproduce`は、`review_agent_contract`を`CI_BINARIES`の1つとして各2回作ります。配布用の`native-dist.tar`には入りません。
+- `distribution`の`needs`の末尾に、2つのジョブを足しました。
+
+比較器の引数:
+
+| 引数 | 使い方 |
+|---|---|
+| `check_review_agent.py --fixture <絶対パス>` | 全件の比較。`--scope {full,mac}`・`-j <数>`(上限8)を付けられます |
+| `--groups <群,群>`・`--case <名前の一部>`・`--stages`・`--old-only` | 一部だけの確かめ。合格に数えません(終了値3) |
+| `--write-case-lists`・`--write-closed-fds`・`--write-backslash`・`--write-mac-list`・`--write-mac-fixed`・`--write-mac-measured`・`--write-mac-unbound` | 固定ファイルを作り直します。合格に数えません |
+| `--measure-unbound <JSON>`・`--measure-real-cut <JSON>` | 測定だけ。`--bash`が要ります(後のほうはMacだけ)。合格に数えません |
+| `check_bash_text.py --fixture <絶対パス> --bash <絶対パス>` | その場でbash 5.2.21を流して比べます。Macでは`--write-mac <JSON>`を足すと、結果を書きます |
+| `check_bash_text.py --fixture <絶対パス> --expected <JSON>` | Macだけ。書いた結果と比べます |
+
+CIのジョブの手元での再現(リポジトリ直下):
+
+```sh
+python3 -B native/ci/build.py review-agent --platform linux-x86_64
+python3 -B native/ci/build.py review-agent-universal --platform macos-arm64
+```
+
+次はCIでは流しません。手元の基準の容器で流します(cargo が要ります)。
+
+```sh
+python3 -B native/ci/review_agent_mutations.py --fixture <review_agent_contract の絶対パス>   # Rust のソースへの変異の確かめ(42本)
+```
+
+## R4X-5の必須比較
+
+#568 の比較は、新しいジョブを足さず、R4X-4 の `review-agent`・`review-agent-universal` の中で、`check_review_agent.py` の次に流します。[契約](../../docs/design.md#review-agentの起動から後と出力の正規化r4x-5)と [実行手順・件数](../../docs/testing.md#r4x-5の比較)を参照してください。
+
+- 比較器は `check_review_agent_run.py --fixture <review_agent_contractの絶対パス>` です。自己検査 `test_review_agent_run.py` も同じジョブで流します。
+- Linux では、準備で `jq`・`libjq1`(`1.7.1-3ubuntu0.24.04.4`)・`mawk`(`1.3.4.20240123-1build1`)・`gawk`(`1:5.2.1-2ubuntu0.1`)を入れます。比較の旧版は、`awk` に mawk を使います。CI の Linux の `awk` の先は gawk なので、固定しないと旧版の結果が変わります(run 52324089580)。版が違えば不合格になります。Ubuntu がこの版を配らなくなると、CI は止まります。そのときは、新しい版で旧版の側を測り直して値を替えます。
+- 最後の行が合格の形でなければ、`build.py` が失敗にします。期待する最後の行は、Linux が `合格: 7952 件(未実施 0 件)`、Mac が `合格: 1136 件(未実施 6811 件)` です。
+- 上限は `check_workflow.py` の `R4X4_TIMEOUTS` と `native.yml` に書きます。85分と35分です。実測は [docs/testing.md](../../docs/testing.md#時間と上限r4x-5) にあります。
+- 比較の CI には `R4X5_SIMULATE_MAC` を渡しません(模擬は合格に数えないため)。
+- 変異の確かめは CI では流しません。手元で `python3 -B native/ci/review_agent_mutations.py --set run --fixture <絶対パス>` を流します(56件)。
+- 共用の関数の変異を両側の比較器で確かめる `agent_shared_mutations.py` も、CI では流しません([手順](../../docs/testing.md#両側で確かめる変異582)。65件)。
+
+| 引数 | 使い方 |
+|---|---|
+| `--groups <群,群>`・`--case <名前の一部>`・`--shard <組>/<数>` | 一部だけの確かめ。合格に数えません(終了値3) |
+| `--old-only <回数>` | 旧版だけを流し、揺れが無いかを見ます(終了値3) |
+| `--awk gawk` | gawk の旧版で字が壊れる2件だけの検査。最後の行は `合格(gawk): 2 件(不一致 0 件)` です。Linux のジョブで必ず流します |
+| `--result <JSON>`・`--merge <JSON…> --write-fixed <フォルダ>` | 分けて流した結果をまとめ、固定ファイルを作り直します |
 
 ## R4Jの必須比較
 
@@ -952,12 +1194,47 @@ python3 -B native/ci/build.py r4j --platform linux-x86_64
 ```
 
 - 比較は `build`・`verify-universal` に入れず、必須のジョブ `r4j` で流します(2026-11-12 12:59 の決定)。`build` の後に 4 機種で流し、`build` の成果物は受け取りません(`r4u` と同じ形)。`actions/setup-python` の 3.10.11 の後に `build.py prepare` を流し、`build.py r4j` がジョブの中で検査用の実行物を作ります。
-- `build.py r4j` は、Rust が 1.99.1 で CPython が 3.10.11 であることを確かめてから、`R4J_PYTHON` にその Python を渡して `cargo test --locked -p dev-workflow-cli --test issue_body -- --r4j-compare` を流します。比較の失敗は致命です。`build` の `cargo test --locked` は比較の引数を渡さないので、`R4J の比較は流していない: ` の 1 行を出すだけです。
+- `build.py r4j` は、Rust が 1.99.1 で CPython が 3.10.11 であることを確かめてから、`R4J_PYTHON` にその Python を渡して `cargo test --locked -p dev-workflow-cli --test issue_body -- --r4j-compare` を流します。比較の失敗は致命です。ジョブ `quality` の `cargo test --locked` は比較の引数を渡さないので、`R4J の比較は流していない: ` の 1 行を出すだけです。
 - 比較器は、旧版と Rust を同じ入力・同じ偽の gh・git・ssh で起動して全バイトで比べる群と、検査の入口の固定期待の群 `timeout-limits` と、既存のテスト `scripts/test_issue_body.py` を Rust の検査入口へ向けて流す群 `existing`(差し替えた `SCRIPT` を起動したテストがちょうど 91 件)を流します。比較器と自己検査は同時に流れ、全体の上限は 1200 秒です。
 - ジョブの上限は 30 分です。式は `build.py` の `R4J_COMMAND` の横にあります: 比較 1 回の上限 20 分 + 準備とビルド約 7 分(R4U のジョブの全体が最も長い機械の 3 分 21 秒〈run 43157591744〉の約 2 倍の見込み。未確認)+ 余裕 3 分。
 - 実測(手元の Linux x86_64。CI の実測は PR の CI で記録する): `build.py r4j` の全体 2 分 51 秒(ビルドを含む。2026-11-28)、比較 2535 件(一致 2530・記録だけ 5)・163.5 秒。
-- `distribution` の `needs` には足しません(R4U・R4D-1 と同じ)。`check_workflow.py` は、操作の名前(`r4j`)・必須のジョブ・上限 30 分・比較の前の Python 3.10.11 を、既存の行を書き換えない r4j だけの行で確かめます(`test_native_ci.py` の `R4JConnectionTests`)。
+- `distribution` は、このジョブの成功も待ちます(#603)。`check_workflow.py` は、操作の名前(`r4j`)・必須のジョブ・上限 30 分・比較の前の Python 3.10.11 を、既存の行を書き換えない r4j だけの行で確かめます(`test_native_ci.py` の `R4JConnectionTests`)。
 
+
+## R4Kの必須比較と検査用実行物
+
+#588 の `implementer-choice.py`(実装の担当の選択の保存)の移植は未登録・未配布です。検査専用の入口は `implementer_choice_contract`(cargo の example)で、製品の CLI には登録しません。
+
+- 契約は [設計のR4K節](../../docs/design.md#実装の担当の選択の保存r4k)、APIは [native/README.md](../README.md#実装の担当の選択の保存r4k)、手順と件数は [testing.md](../../docs/testing.md#r4kの比較)にあります。
+
+```bash
+python3 -B native/ci/build.py r4k --platform linux-x86_64
+python3 -B native/ci/build.py r4k-universal --platform macos-arm64
+```
+
+| ファイル | 役割 |
+|---|---|
+| `check_implementer_choice.py` | 比較器。旧版とRustを同じ入力で流して比べます |
+| `test_implementer_choice.py` | 比較器の自己検査。比較器が、比較の前に自分で流します |
+| `implementer_choice_mutations.py` | わざと壊したコピーを、比較器が不合格にすることの確かめ。CIでは流しません |
+| `implementer_choice_fixtures/cases.py`・`cases.json` | 件の一覧と、旧版から作った固定期待 |
+| `implementer_choice_fixtures/legacy_hooks.py`・`launch.py` | 旧版へ差し込みを当てる起動器と、標準入出力・信号・上限を整える補助 |
+| `implementer_choice_fixtures/recorder.c`・`fake_grep.py` | 起動した道具の記録係と、Macで使う代わりの `grep` |
+
+- 比較は `build`・`verify-universal` に入れず、必須の 2 つのジョブで流します(2026-11-12 12:59 の決定)。`build` に足したのは、`implementer_choice_contract` のビルドと単体検査だけです。#603 の後は、単体検査は `quality` が流します。
+  - 単体検査は、取り込んだ部品の検査を外して流します。外す名前は、`build.py` の `R4K_IMPORTED_SKIPS` の 2 つ(`environment_guard::`・`diff_snapshot::`)です。
+  - `r4k`: `build` の後の 4 機種です。2 回のビルドが同じことを `cmp` で確かめてから、1 回目の 1 本で比べます(#516)。
+  - `r4k-universal`: `combine` の後の Mac 2 機種です。署名と、CPU が `arm64 x86_64` であることを確かめてから比べます。
+- 旧版は、`actions/setup-python` の 3.10.11 と、`build.py prepare` が入れる PyYAML 6.0.3 で動かします。版が違えば、比較器が止まります。
+- Linux では、bash 5.2.21(Ubuntu 24.04 の版)が必要です(2026-11-12 00:35 の決定)。違う版では、ほかに違いが無くても、全件の比較は不合格で終わります。
+- ジョブの上限は、どちらも 15 分です(`check_workflow.py` の `R4K_TIMEOUTS`)。式は、比較の上限 10 分(`build.py` の `R4K_TIMEOUT`)× 1 回 + 準備 3 分(`R4K_PREPARE_MINUTES`)+ 余り 2 分(`R4K_SPARE_MINUTES`)です。
+  - 比較の上限は、実機での最長 279 秒の 2 倍を 5 分単位に切り上げた値です。比較は、Intel の Mac(`macos-15-intel`)で 222 秒と 279 秒、Apple の Mac(`macos-15`)で 133 秒でした。準備(ジョブの始まりから `build.py prepare` の終わりまで)は、4 回の実測で 41〜68 秒でした。本番のジョブがする成果物の受け取りは測っていません。
+  - この実測は、確かめ用のブランチで、その機種だけのビルド(署名なし)を流した物です。CI の本番の 2 つのジョブの時間は未確認です。
+- Mac では、`secret-set` の件を固定期待と比べます。bash 4.0 以上と GNU の `grep` が無いためです。どの件でも、置き場が流す前と同じことと、残った道具が旧版の数(固定期待の `left`)以下であることも確かめます。元からある `grep` の件(`tools-mac-system-grep`)は、本物の Mac では流した件に数えます。流さない件と理由は [testing.md](../../docs/testing.md#macで流さない件r4k) にあります。
+- `mac-tools` の成果物は使いません(#569 の道具を待つと、ジョブの始まりが遅くなるため)。
+- `distribution` は、2 つの検査の成功も待ちます(#603)。必須のジョブの一覧(`REQUIRED_NATIVE_JOBS`)には、`r4j` のすぐ後ろに足しました。ジョブが無いと `check_workflow.py` が失敗します。
+- `check_workflow.py` は、操作の名前・上限・比較の前の Python 3.10.11・機種・`needs` を確かめます。`test_native_ci.py` の `R4KConnectionTests` は、`build.py` の流れと、これらの検査が壊れた形を拒むことを確かめます。
+- `implementer_choice_contract` は配布物に入れません。
 
 ## R4Qの必須比較と検査用実行物
 
@@ -966,8 +1243,8 @@ python3 -B native/ci/build.py r4j --platform linux-x86_64
 
 - 比較は、2026-11-12 12:59の決定のとおり、`build`と`verify-universal`に入れず、必須ジョブ`r4q`で流します。
   - テストの引数`--r4q-compare`を受けたときだけ、`check_r4q.py --rust <今回のテスト実行物>`と`test_r4q.py`を起動します。どちらかの失敗・未実行・時間切れでテストが落ちます。
-  - 引数が無いとき(`build`の`quality()`が流す、`--r4q-compare`を付けない`cargo test --locked`)は、`R4Q の比較は流していない: `で始まる1行を出して終了0にします。比較の合格には数えません。
-- `build`に残るのは、単体テスト(`r4q_units`)と`cargo clippy --all-targets`の検査だけです。`reproduce`と`verify-universal`はR4Qを流しません。
+  - 引数が無いとき(ジョブ`quality`の`quality()`が流す、`--r4q-compare`を付けない`cargo test --locked`)は、`R4Q の比較は流していない: `で始まる1行を出して終了0にします。比較の合格には数えません。
+- ジョブ`quality`(#603の前は`build`)に残るのは、単体テスト(`r4q_units`)と`cargo clippy --all-targets`の検査だけです。`reproduce`と`verify-universal`はR4Qを流しません。
 - R4Qは検査用の実行物を別に作らず、`CI_BINARIES`・`BUILD_FILES`・`UNIVERSAL_FILES`と、配布用の`native-dist.tar`の5ファイルは変わりません。
 
 ```bash
@@ -979,7 +1256,7 @@ python3 -B native/ci/build.py r4q --platform linux-x86_64
 - `.github/workflows/native.yml`のジョブ`r4q`は、`build`の後に、4機種(Linux 2種・Mac 2種。`fail-fast`なし)で流れます。`build`の成果物は使わず、ジョブの中で検査用の実行物を1回だけ作って比べます(`r4u`と同じ形)。2回目の比較はありません。
 - 上限はいま60分(ジョブ)、`R4Q_TIMEOUT`は3300秒です。最も長いジョブの所要時間が上限の3分の2を超えたときは、上限を直します。CIの4機種の所要時間と、上限をこの値に決めた理由は、Issue #494とPRの本文に書きます。
 - 手順は、checkout・`check_workflow.py`・`actions/setup-python`の3.10.11・`build.py prepare --platform <機械>`・`build.py r4q --platform <機械>`です。
-- `distribution`の`needs`には入れません。Mac共通の実行物は比べないので、`combine`の後のジョブも作りません。
+- `distribution`は、このジョブの成功も待ちます(#603)。Mac共通の実行物は比べないので、`combine`の後のジョブも作りません。
 - `build.py r4q`は、`--platform`が必須です。
   - Rustが`1.99.1`であることを確かめます。
   - 比べるPython(`R4Q_PYTHON`。無ければ実行中のPython)を確かめます。CPython 3.10.11・標準ライブラリの固定の一覧が本家と同じ・Linuxでは`os.pidfd_open`と`signal.pidfd_send_signal`があること(自分への pidfd と signal 0 の呼出しも含む)です。確かめの結果は、比較の前にログへ出します。違えば比較の前に止まります。
@@ -998,7 +1275,7 @@ python3 -B native/ci/build.py r4q --platform linux-x86_64
 - 自己検査`test_r4q.py`は、わざと誤った Rust の代わり(旧版のコピーを1か所だけ変えたもの)を`--rust`へ渡し、比較器が不合格にすることを確かめます。ケースの欠落・重複・0件・skip・時間切れ・両側の同じ誤り・基準でない Python・外すべき変数の残り・残った一時フォルダとプロセスも、不合格にします。
   - 品質コマンドか監督の始まりを遅らせて、流し直して合格すること、いつも遅ければ不合格になることを確かめます。TERM を送らない誤りと、早く止める誤りが、流し直しで隠れないことも確かめます(#577)。
   - 比較器を KILL した後も、補助が保持した子が30秒以内に回収されることを、Linuxで確かめます。
-- 件数: 必須のケースはLinuxが832件、Macが589件(PR #552の1回目のPR用のCI〈Nativeのrun 45962269782〉で、Mac 2台とも流しました。固定期待のOS依存などで落ちたので直しました。直した後の結果は、Issue #494とPRの本文に書きます)。自己検査は66件です。ケースの一覧は、件数とSHA-256を比較器の`CASE_LIST`に固定し、欠けと重なりは不合格にします。
+- 件数: 必須のケースはLinuxが832件、Macが589件(PR #552の1回目のPR用のCI〈Nativeのrun 45962269782〉で、Mac 2台とも流しました。固定期待のOS依存などで落ちたので直しました。直した後の結果は、Issue #494とPRの本文に書きます)。自己検査は70件です。ケースの一覧は、件数とSHA-256を比較器の`CASE_LIST`に固定し、欠けと重なりは不合格にします。
 
 ## R4Nの必須比較と検査用実行物
 
@@ -1009,7 +1286,7 @@ python3 -B native/ci/build.py r4n --platform linux-x86_64
 python3 -B native/ci/build.py r4n-universal --platform macos-arm64
 ```
 
-- 比較は `build`・`verify-universal` に入れず、必須の 2 つのジョブで流します(2026-11-12 12:59 の決定)。`build` に足したのは、`publish_guard_contract` のビルドと単体検査(`cargo test --locked -p dev-workflow-cli --example publish_guard_contract`)だけです。
+- 比較は `build`・`verify-universal` に入れず、必須の 2 つのジョブで流します(2026-11-12 12:59 の決定)。`build` に足したのは、`publish_guard_contract` のビルドと単体検査(`cargo test --locked -p dev-workflow-cli --example publish_guard_contract`。#603 の後は `quality` が流します)だけです。
   - `r4n`: `build` の後の 4 機種です。2 回のビルドが同じことを `cmp` で確かめてから、1 回目の 1 本で比べます(#516)。
   - `r4n-universal`: `combine` の後の Mac 2 機種です。署名と、CPU が `arm64 x86_64` であることを確かめてから比べます。
 - 旧版は、`actions/setup-python` の 3.10.11 で動かします。版か標準ライブラリが本家と違えば、比較器が止まります。
@@ -1056,7 +1333,7 @@ python3 -B native/ci/build.py r4n-universal --platform macos-arm64
   - 書けない出力の確かめは、読み手を閉じた pipe のケース(15 件)が Mac にも残ります。
   - Linux では外しません。`/dev/full` が無ければ不合格です。件数は `test_r4n.py` で固定しています。
 - 群 `existing` は、既存の `scripts/test_publish_guard.py` の 19 件を検査入口に向けて流します。比較の 1 件として数えます。流れたテストがちょうど 19 件でないとき、飛ばしたテストがあるときは不合格です。
-- `distribution` の `needs` には足しません。必須のジョブの一覧(`REQUIRED_NATIVE_JOBS`)の末尾に足したので、ジョブが無いと `check_workflow.py` が失敗します。merge の前に、管理担当が 2 つのジョブを含む全ジョブの成功を確かめます。
+- `distribution` は、2 つの検査の成功も待ちます(#603)。必須のジョブの一覧(`REQUIRED_NATIVE_JOBS`)の末尾に足したので、ジョブが無いと `check_workflow.py` が失敗します。merge の前に、管理担当が 2 つのジョブを含む全ジョブの成功を確かめます。
 - `check_workflow.py` は、操作の名前・上限・比較の前の Python 3.10.11・機種・`needs` を確かめます。`test_native_ci.py` の `R4NConnectionTests` は、`build.py` の流れと、これらの検査が壊れた形を拒むことを確かめます。
 - `publish_guard_contract` は配布物に入れません。
 
@@ -1080,7 +1357,7 @@ python3 -B native/ci/build.py r4l-universal --platform macos-arm64
 | `loop_startup_trace.py` | `strace`の記録の読取りと、故障を入れる位置の計算 |
 | `loop_startup_hooks.py` | 旧版に、検査専用の差し込み(時計・故障・差し替え)を与える包み |
 | `loop_startup_probe.py` | 旧版の計装(刻みと、開いたfdの数の記録) |
-| `test_loop_startup.py` | 比較器自身の検査(102件) |
+| `test_loop_startup.py` | 比較器自身の検査(103件) |
 | `loop_startup_fixtures/` | 固定期待・Macで飛ばす事例の一覧・要るfdの数・作り直しのスクリプト |
 
 - `quality()`は、`cargo test --locked -p dev-workflow-cli --example loop_startup_contract`を、取り込んだ部品の単体検査を外して実行します。外す名前は、`build.py`の`R4L_IMPORTED_SKIPS`の2つ(`r4g_support::`・`environment_guard::`)です。
@@ -1090,7 +1367,7 @@ python3 -B native/ci/build.py r4l-universal --platform macos-arm64
   - `r4l-universal`: `combine`の後にMac 2機種で流します。署名と2種類のCPUを確かめてから比べます。Linuxの名前を渡すと失敗します。
   - どちらも、`actions/setup-python`の3.10.11の後に`build.py prepare`を流します。比較器は、自分を動かしたPythonで旧版を動かします。本家の3.10.11でなければ止まります。
   - どちらも、比較器自身の検査を省かずに、1回だけ流します。
-- `distribution`の`needs`には足しません(S3D・R4C・S2Eと同じ)。必須のジョブの一覧(`REQUIRED_NATIVE_JOBS`)には足しました。
+- `distribution`は、2つの検査の成功も待ちます(#603)。必須のジョブの一覧(`REQUIRED_NATIVE_JOBS`)には足しました。
 - `check_workflow.py`は、2つのジョブの機種と`needs`(`R4L_JOBS`)・上限(`R4L_TIMEOUTS`)・比較の前のPython 3.10.11を確かめます。`test_native_ci.py`の`R4LConnectionTests`が、`build.py`の流れとワークフローの形を確かめます。
 - 上限は、`r4l`が60分、`r4l-universal`が55分です。比較器1回の上限(`R4L_TIMEOUT`)は2400秒(40分)です。
   - 準備の見込み(`R4L_PREPARATION_MINUTES`)は、`r4l`が10分、`r4l-universal`が5分です。40分に足した値は50分と45分で、どちらもジョブの上限より小さいです。
@@ -1139,10 +1416,112 @@ python3 -B native/ci/build.py r4p-universal --platform macos-arm64
   - `r4p-universal`: `combine`の後にMac 2機種で流します。署名と2種類のCPUを確かめてから比べます。Linuxの名前を渡すと失敗します。
   - どちらも、`actions/setup-python`の3.10.11の後に`build.py prepare`を流します。比較器は、自分を動かしたPythonで旧版を動かします。本家の3.10.11でなければ、比べずに不合格にします。
   - どちらも、R4P-1とR4P-2の2本の比較器を、比較器自身の検査を省かずに、1回ずつ続けて流します。OSの道具は足しません。
-- `distribution`の`needs`には足しません。必須のジョブの一覧(`REQUIRED_NATIVE_JOBS`)には足しました(45個)。
+- Macの分は、`mac-intel-9`・`mac-apple-6`の中の手順として流れます([まとめ方](#ciのジョブの分け方とまとめ方603))。`distribution`は、`r4p`とこの2つのジョブを待ちます。必須のジョブの一覧(`REQUIRED_NATIVE_JOBS`)は59個です。
 - `check_workflow.py`は、2つのジョブの機種と`needs`・上限(`R4P_TIMEOUTS`)・比較の前のPython 3.10.11を確かめます。`test_native_ci.py`の`R4PConnectionTests`が、`build.py`の流れとワークフローの形を確かめます。
 - 上限は、どちらのジョブも20分です。
   - 2本の比較器の、起動の合計に掛ける上限(`R4P_TIMEOUT`)は720秒、比較器の中の期限は、R4P-1が690秒、R4P-2が420秒です。
   - 準備の見込み(`R4P_PREPARATION_MINUTES`)は5分です(推測)。720秒に足した値は17分で、ジョブの上限より小さいです。
 - 今のソースでは、Macの2機種とも比較の合格と時間は未確認です。CIのLinuxの時間も未確認です。
   - 参考の値: 今のソースより前の版では、IntelのMacの比較は186.7秒で、合格でした(自己検査46.3秒を含む。2026-12-28、確かめ専用のブランチの実行 52298133225)。
+
+## R4V-1の必須比較と検査用実行物
+
+#590のreview-guardの土台と`start`・`take`・`seal`(旧`review-guard.py`)は未登録・未配布です。検査用の入口は`review_guard_contract`(cargoのexample)で、製品のCLIには登録しません。
+
+- 契約は [設計のR4V-1の節](../../docs/design.md#review-guardの土台とstarttakesealr4v-1)、APIは [native/README.md](../README.md#review-guardの土台とstarttakesealr4v-1)、手順と件数は [testing.md](../../docs/testing.md#r4v-1の比較)にあります。
+
+```bash
+python3 -B native/ci/build.py r4v --platform linux-x86_64
+python3 -B native/ci/build.py r4v-universal --platform macos-arm64 --part universal
+```
+
+比較器のファイルは次のとおりです。`check_review_guard.py`と`check_review_guard_mutations.py`のほかは、`review_guard_fixtures/`にあります。
+
+| ファイル | 役割 |
+|---|---|
+| `check_review_guard.py` | 比較器。群A〜Jの、Linux 6,353件・Mac 6,292件(R4V-1〜3の合計)を、旧版とRustで流して比べます。Macの比較を何本に分けるかは、表`PART_SPLITS`で決めます(Intelは`thin` 2本・`universal` 3本、Appleは1本ずつ) |
+| `check_review_guard_mutations.py`・`mutations/` | 変異(わざと入れる不具合)304件(R4V-1が165件・R4V-2が87件・R4V-3が52件)を流す入口と、一覧。CIでは流しません |
+| `r4v1_cases.py`・`r4v2_cases.py`・`r4v3_cases.py` | 場面と、機種ごとの固定の件数と、Macの2つのジョブへの割り当て(`PARTS`)。`r4v2_cases.py`はR4V-2(#591)が書きました。`r4v3_cases.py`はR4V-3(#592)が書きました |
+| `args_cases.py`・`args_batch.py` | 引数の群の入力と、まとめて流す補助 |
+| `harness.py`・`repos.py`・`launch.py`・`probe.c` | 起動と比べ・使い捨てのリポジトリ・起動の形・`git`と`grep`の起動の記録 |
+| `wrap.py`・`r4v2_wrap.py`・`r4v3_wrap.py`・`inject_actions.py` | 旧版への差し込みと、地点で起こす動作 |
+| `expected/`・`lines.json`・`fields.json`・`tracebacks.json` | 旧版の固定の期待・止まる行の一覧・比べる欄の一覧・呼出履歴を認める件の一覧 |
+| `receipts/`・`receipts.py` | 受領書の見本3つと、形の確かめ |
+| `selftest.py` | 比較器自身の検査(65件)。比較の前に流れます(`--part`の回は、`thin`の1本目だけが流します) |
+
+- `quality()`は、`cargo test --locked -p dev-workflow-cli --example review_guard_contract`を、取り込んだ部品の単体テストを外して実行します。外す名前は、`build.py`の`R4V_IMPORTED_SKIPS`の7つです。
+- Linux 2種・Mac 2種の`build`/`reproduce`は、`review_guard_contract`を`CI_BINARIES`の1つとして各2回作り、tarに入れます。配布物には入りません。
+- 比較は`build`・`verify-universal`には入れず、必須の2ジョブで流します。
+  - `r4v`: `build`と`mac-tools`の後に4機種で流します。2回のビルドが同じことを`cmp`で確かめてから、`1/`だけを比べます。
+  - `r4v-universal`: `combine`と`mac-tools`の後にMac 2機種で流します。署名と2種類のCPUを確かめてから比べます。Linuxの名前を渡すと失敗します。
+  - Macは、比較を2つのジョブに分けます。`r4v`は`thin`、`r4v-universal`は`universal`の分です。Intel Macは、それぞれを2本と3本に分けます。`native.yml`の行が本の名前(`part`)を持ち、`build.py`が`--part`で比較器へ渡します。その機種で許されない名前なら、比較の前に止まります。Linuxの行には本の名前が無く、全件を流します。
+  - 比較器自身の検査は、`thin`の1本目(Intelは`thin-1`)だけが流します。Macの1本の時間を短くするためです。どの本も必須のジョブなので、検査は減りません。
+  - Mac共通の実行ファイルで全件は流していません。R4V-1の確定する版の`--part`なしの全件は、CPUごとの実行ファイルで、Mac 2機種とも合格しました(run 52188602902・2026-12-28)。比較器・場面・Rustを変えたら、確定の前にもう1回ずつ手で流します。Intelは、同じ実行ファイルで全部の本(今は5本)を流して代えられます。Appleは、同じPRに入れる後の単位の、確定する版の1回で代えられます。合格するまで、そのPRを開きません([分け方と決まり](../../docs/testing.md#r4v-1のmacの比較の分け方))。
+  - どちらも、比較の前に`s3d_ci.prepare_tools`で道具を用意し、`s3d_ci.environment`の`PATH`で流します。旧版がGNUの`grep`と`bash`を使うためです。
+- `distribution`は、2つの検査の成功も待ちます(#603)。必須のジョブの一覧(`REQUIRED_NATIVE_JOBS`)には足しました。
+- `check_workflow.py`は、2つのジョブの行(機種と本の名前。`PART_SPLITS`から作った一覧と照らし、不足・余分・重複を不合格にします)と`needs`(`R4V_JOBS`)・上限(`R4V_TIMEOUTS`)・比較の前のPython 3.10.11・道具の受け取りを確かめます。`test_native_ci.py`の`R4VConnectionTests`が、`build.py`の流れ・行ごとの`--part`・ワークフローの形を確かめます。
+- 上限は、ジョブが60分ずつ、比較器1回の外側(`R4V_TIMEOUT`)が42分、比較器の内側(`INNER_TIMEOUT`)が40分、準備(`R4V_PREPARATION_MINUTES`)が15分です。
+  - R4V-1の時点で、最も遅いIntel Macの`thin`は約1,520秒です。1.5倍の38分が、内側の40分に収まります。1,520秒は、Mac 2機種の全件の実測(2026-12-28)から出した計算値です。分けた形でのMacの実測ではありません([実測と計算](../../docs/testing.md#r4v-1の時間とciの上限))。
+
+## R4V-2の必須比較
+
+#591の`verify`・`attest`・`finalize`・`pr-evidence`は、[R4V-1の必須比較](#r4v-1の必須比較と検査用実行物)と同じ2つのジョブ・同じ比較器・同じ実行物で流れます。R4V-2では、ジョブ・上限・Macの分け方を変えていません。
+Intel Macの2本は合格しました(2026-12-28)。Appleは、#592の版でまとめて流し、R4V-2の場面の不一致は0件でした(2026-12-30。[時間と、PRを開く条件](../../docs/testing.md#r4v-2の時間))。
+
+- R4V-2の場面は、Linuxが888件、Macが872件です。R4V-2の時点の全件は、Linuxが5,657件、Macが5,633件で、Macの1本は、`thin`が4,119件、`universal`が5,007件でした。今の件数は[R4V-3の必須比較](#r4v-3の必須比較)にあります。
+- R4V-2の担当のファイルは、`r4v2_cases.py`・`r4v2_wrap.py`・`r4v2_lines.json`・`expected/r4v2.json`・`mutations/r4v2.json`です。
+- `r4v2_lines.json`は、止まる条件・機密のパスの守り・不一致を返す条件ごとの、場面と変異の一覧です。比較器が、流す前に旧版・固定の期待・変異と照らします。
+- 群ごとの件数・変異・時間は [testing.md](../../docs/testing.md#r4v-2の比較)、契約は [設計のR4V-2の節](../../docs/design.md#review-guardのverifyattestfinalizepr-evidencer4v-2)にあります。
+
+## R4V-3の必須比較
+
+#592の`run-checks`は、[R4V-1の必須比較](#r4v-1の必須比較と検査用実行物)と同じ2つのジョブ・同じ比較器・同じ実行物で流れます。Intel Macの比較を、2本から5本に分けました。測り直した結果、上限は変えません。
+Macの確かめは、2機種とも済みました(2026-12-30。[時間と流し方](../../docs/testing.md#r4v-3の時間))。
+
+- 比較の全件は、R4V-1〜3の合計で、Linuxが6,353件、Macが6,292件です。そのうちR4V-3は、700件と663件です。
+- Macの種類ごとの件数は、`thin`が4,395件、`universal`が5,417件です。Appleは、これを1本ずつで流します。
+- Intel Macの1本は、`thin-1`が1,626件、`thin-2`が2,769件、`universal-1`が1,827件、`universal-2`が1,819件、`universal-3`が1,771件です。
+- R4V-3の担当のファイルは、`r4v3_cases.py`・`r4v3_wrap.py`・`r4v3_lines.json`・`r4v3_mask.py`・`r4v3_mask.json`・`expected/r4v3.json`・`mutations/r4v3.json`です。
+- `r4v3_lines.json`は、止まる条件ごとの、場面と変異の一覧です。比較器が、流す前に旧版・固定の期待・変異と照らします。
+- `r4v3_mask.py`は、値を伏せる処理の固定の期待`r4v3_mask.json`を、旧版から作ります。Rustの単体テストも、同じ期待と照らします。
+- `quality()`の単体検査は、R4V-3で取り込んだ`check_process`のテストも流します。`R4V_IMPORTED_SKIPS`は7つのままです。
+- 本の数を変えるときは、`check_review_guard.py`の`PART_SPLITS`と`native.yml`の行を合わせて変えます。決定と理由は[設計](../../docs/design.md#ciの分け方r4v-3)にあります。
+- 群ごとの件数・変異・時間は [testing.md](../../docs/testing.md#r4v-3の比較)、契約は [設計のR4V-3の節](../../docs/design.md#review-guardのrun-checksr4v-3)にあります。
+
+## R4M-1・R4M-2の必須比較と検査用実行物
+
+`integrate-guard`の6コマンド(#605の`check`・`exclude`・`worktree`と、#606の`merge`・`stage-resolved`・`commit`)は未登録・未配布です。検査用の入口は`integrate_guard_contract`(cargoのexample)で、製品のCLIには登録しません。
+
+- R4M-2(#606)は、同じ比較器とジョブに件を足しました。契約は [設計のR4M-2の節](../../docs/design.md#integrate-guardのmergestage-resolvedcommitr4m-2)、件数は [testing.md](../../docs/testing.md#r4m-2の比較)にあります。
+- R4M-1の契約は [設計のR4M-1の節](../../docs/design.md#integrate-guardの土台とcheckexcludeworktreer4m-1)、APIは [native/README.md](../README.md#integrate-guardの土台とcheckexcludeworktreer4m-1)、手順と件数は [testing.md](../../docs/testing.md#r4m-1の比較)にあります。
+
+```bash
+python3 -B native/ci/build.py r4m --platform linux-x86_64
+python3 -B native/ci/build.py r4m-universal --platform macos-arm64
+```
+
+比較器のファイルは次のとおりです。初めの2つのほかは、`integrate_guard_fixtures/`にあります。起動と比べの土台は、R4Vの`review_guard_fixtures/`を変えずに使います。
+
+| ファイル | 役割 |
+|---|---|
+| `check_integrate_guard.py` | 比較器。群A〜Pの、Linux 6,289件・Mac 6,237件(`--part mac`は2,020件)を持ちます |
+| `check_integrate_guard_mutations.py`・`mutations/` | 変異(わざと入れる不具合)269件を流す入口と、一覧。`--shard <i>/<n>`で組に分けられます。CIでは流しません |
+| `guard_cases.py`・`guard_f_cases.py`・`guard_edges.py` | 場面。順に、群A〜EとG〜J・機密指定の部品(群F)・深い入れ子の境目(群K) |
+| `guard_merge_cases.py`・`guard_resolve_cases.py`・`guard_stop_cases.py` | R4M-2の場面。順に、`merge`・`stage-resolved`と`commit`・途中で止まる場面と終わり方 |
+| `guard_relay.c` | 本物の`git`の前に立つ中継。決めた回だけ、眠る・失敗する・信号を送ります |
+| `guard_args_cases.py`・`guard_args_batch.py` | まとめて流す引数の入力と、流す補助 |
+| `guard_harness.py`・`guard_repos.py`・`guard_launch.py`・`guard_wrap.py` | 起動と比べ・使い捨てのリポジトリ・起動の形・旧版への差し込み |
+| `expected.json`・`edges.json`・`lines.json`・`tracebacks.json` | 旧版の固定の期待・境目の段・止まる行の一覧・呼出履歴を認める件 |
+| `accepted.json`・`refused.json`・`counts.json`・`mac_cases.json` | 旧版だけが止まってよい件・Rustだけが止まってよい件・固定の件数・Macで流す件 |
+| `guard_selftest.py` | 比較器自身の検査(46件)。比較の前に流れます |
+
+- `quality()`は、`integrate_guard_contract`の単体テストを、取り込んだ部品のテストを外して実行します。外す名前は、`build.py`の`R4M_IMPORTED_SKIPS`の5つです。
+- Linux 2種・Mac 2種の`build`/`reproduce`は、`integrate_guard_contract`を`CI_BINARIES`の1つとして各2回作り、tarに入れます。`combine`は、Macの2本を結合して署名します。配布物には入りません。
+- 比較は`build`・`verify-universal`には入れず、必須の2ジョブ`r4m`・`r4m-universal`で流します。どちらも`mac-tools`の道具を使います。
+- `distribution`は、2つの検査の成功も待ちます(#603)。必須のジョブの一覧(`REQUIRED_NATIVE_JOBS`)には足しました。
+- Macの分は、[まとめ方の表](#まとめ方の表)の`mac-intel-tools-2`・`mac-intel-tools-3`・`mac-apple-tools-2`で流します。
+- 上限は、ジョブが60分ずつ、比較器の外側(`R4M_TIMEOUT`)が42分、内側(`INNER_TIMEOUT`)が40分、準備(`R4M_PREPARATION_MINUTES`)が15分です。R4Vと同じ値です。目標は1本15分です。Intel Macの比較だけは、1回で20分までです(#606)。
+- `check_workflow.py`は、2つのジョブの機種と`needs`(`R4M_JOBS`)・上限(`R4M_TIMEOUTS`)・道具の受け取りを確かめます。`test_native_ci.py`の`R4MConnectionTests`が、`build.py`の流れ・機種ごとの`--part`・ワークフローの形を確かめます。
+- R4M-2の版のMacの比較は、2機種とも`--part mac`の2,020件のうち2,007件(認めた差の41件を含む)が合格し、不一致は0件です(Intel 1,440秒・Apple 667秒)。残りの13件は、OSがUTF-8でない名前を拒んだので未実施です。
+- 5本目の束の版では、CPUごとの実行ファイルで、Macの全件6,237件も2機種で流しました。6,224件(認めた差の75件を含む)が合格し、不一致は0件、未実施は同じ13件です(Intel 3,955秒・Apple 1,522秒)。Mac共通の実行ファイル(`r4m-universal`)は、PR #625のCIで、`--part mac`の2,020件を2機種で流しました。2,007件が合格し、不一致は0件、未実施は同じ13件です。Mac共通の実行ファイルでの全件は未実施です([実測](../../docs/testing.md#r4m-2の時間とmac))。
+- R4M-1の版では、2機種とも`--part mac`の1,876件のうち1,869件(認めた差の38件を含む)が合格し、不一致は0件です(Intel 970秒・Apple 437秒)。残りの7件は、OSがUTF-8でない名前を拒んだので未実施です。その後のMacの全件とMac共通の実行ファイルの結果は、上の行にあります([R4M-1の実測と直した所](../../docs/testing.md#r4m-1のmac))。

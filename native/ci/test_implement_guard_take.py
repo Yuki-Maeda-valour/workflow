@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """S3I-B の比較器(check_implement_guard_take.py)自身の検査。正しい例を先に通し、1 つずつを壊した結果を
-すべて失敗と判定することを確かめる(壊した入口・時間切れ・実行不能・0 件・境界の印の誤用・版の違う文・
+すべて失敗と判定することを確かめる(壊した入口・時間切れ・実行不能・0 件・消した境界の印の終了値・版の違う文・
 許す FAIL の外れ・Rust を通った行の不足)。プロセスを起動する検査は、観測器の自己検査と、偽の実行物を
 --fixture に渡す 1 件だけ。"""
+import collections
 import copy
 import dataclasses
 import hashlib
@@ -10,6 +11,7 @@ import importlib.util
 import json
 import os
 from pathlib import Path
+import re
 import stat
 import subprocess
 import sys
@@ -63,8 +65,10 @@ def good_pair(world):
             record(1, 'git', [b'git', b'-C', base + b'/repo', b'rev-parse', b'--show-toplevel']),
             record(2, 'git', [b'git', b'-C', os.fsencode(state) + b'/.work/config-parse', b'config', b'--file',
                               base + b'/repo/.git/config', b'--no-includes', b'--null', b'--get', b'core.k'],
-                   fds={1: {'kind': 'fifo', 'flags': 0o100001, 'pos': None,
-                            'target': os.fsencode(state) + b'/.work/config-stream-1-%d' % pid}}),
+                   # 旧版は普通のパイプ、Rust は名前つきパイプ(#596)
+                   fds={1: {'kind': 'fifo', 'flags': 1, 'pos': None, 'target': b'pipe:[1]'} if state == state_old else
+                        {'kind': 'fifo', 'flags': 1 | C.LARGEFILE, 'pos': None,
+                         'target': os.fsencode(state) + b'/.work/config-stream-1-%d' % pid}}),
             record(3, 'cp', [b'cp', b'-a', b'--', b'./u1', os.fsencode(state) + b'/files/u1'],
                    fds={3: {'kind': 'file', 'flags': 0o100000, 'pos': 3, 'target': os.fsencode(state) + b'/.work/untracked.z'}}),
         ]
@@ -96,6 +100,15 @@ class CompareTests(unittest.TestCase):
         old, new = good_pair(self.world)
         self.assertEqual(self.problems(old, new), [])
 
+    def test_only_the_large_file_bit_of_the_cpu_is_removed(self):
+        # O_LARGEFILE の値は CPU で違う(x86_64 は 0o100000、arm64 は 0o400000)。その CPU の値だけを外す。
+        for own, other in ((0o100000, 0o400000), (0o400000, 0o100000)):
+            with self.subTest(own=oct(own)), mock.patch.object(C, 'LARGEFILE', own):
+                old, new = good_pair(self.world)
+                self.assertEqual(self.problems(old, new), [])
+                new.records[1]['fds'][1]['flags'] = 1 | other
+                self.assertTrue(self.problems(old, new))
+
     def mutate(self, change):
         old, new = good_pair(self.world)
         change(new)
@@ -115,6 +128,10 @@ class CompareTests(unittest.TestCase):
             '起動の環境': lambda r: r.records[0]['env'].append(b'X=1'),
             '起動の fd の位置': lambda r: r.records[2]['fds'][3].__setitem__('pos', 4),
             '起動の fd の flags': lambda r: r.records[2]['fds'][3].__setitem__('flags', 0o100002),
+            'git の出力先の種類': lambda r: r.records[1]['fds'][1].__setitem__('kind', 'file'),
+            'git の出力先の開き方': lambda r: r.records[1]['fds'][1].__setitem__('flags', 0o102001),
+            'git の出力先がほかの名前つきパイプ': lambda r: r.records[1]['fds'][1].__setitem__('target', b'/elsewhere/fifo'),
+            'git の出力のほかの fd が名前つきパイプ': lambda r: r.records[1]['fds'].__setitem__(2, dict(r.records[1]['fds'][1])),
             '起動の止め': lambda r: r.records[0].__setitem__('sigblk', (10,)),
             '起動の無視': lambda r: r.records[0].__setitem__('sigign', (2,)),
             '起動の umask': lambda r: r.records[0].__setitem__('umask', 0o22),
@@ -193,15 +210,33 @@ class RunnerTests(unittest.TestCase):
                 (Path(temp) / 'root').mkdir()
                 self.assertEqual(C.main(['--fixture', str(fake), '--group', 'なし', '--skip-selftest']), 1)
 
-    def test_boundary_misuse_is_a_failure(self):
-        # 比べるケースで Rust が境界の印(99)を返したら、終了値の違いで失敗になる。
+    def test_the_retired_code_is_a_failure(self):
+        # 比べるケースで Rust が、消した境界の印の終了値(99)を返したら、終了値の違いで失敗になる。
         base = Path(tempfile.mkdtemp())
         world = C.World(base, base, base, base, base, 't.md')
         old, new = good_pair(world)
-        new.result = FakeResult(99, b'', C.A.BOUNDARY_LINE)
+        new.result = FakeResult(C.RETIRED_CODE, b'', b'')
         found = []
         C.compare_runs(old, new, world, found)
         self.assertTrue(found)
+
+    def test_the_readers_are_compared_with_the_old_version(self):
+        # 相互読みの config-check と compare: 終了値・stdout・stderr の違い・99・狙いと違う終わり方は、どれも失敗。
+        for (sub, extra), code in C.READER_CODES.items():
+            good = FakeResult(code, b'RESULT=x\nCHANGE=refs\ty\n', b'NOTE: x\n')
+            with self.subTest(sub=sub, extra=extra):
+                C.judge_reader(sub, extra, good, FakeResult(code, good.stdout, good.stderr))
+                for label, old, new in (
+                        ('終了値', good, FakeResult(code + 1, good.stdout, good.stderr)),
+                        ('CHANGE の行の欠け', good, FakeResult(code, b'RESULT=x\n', good.stderr)),
+                        ('stderr', good, FakeResult(code, good.stdout, b'')),
+                        ('両側が 99', FakeResult(C.RETIRED_CODE, b'', b''), FakeResult(C.RETIRED_CODE, b'', b'')),
+                        ('両側が狙いと違う', FakeResult(33, b'', b''), FakeResult(33, b'', b''))):
+                    with self.subTest(label=label), self.assertRaises(C.Mismatch):
+                        C.judge_reader(sub, extra, old, new)
+        # Rust の読み手の件は、必ずこの表のどれかで旧版と比べる
+        self.assertEqual({(sub, extra) for _, legacy, sub, extra in C.READERS if not legacy and sub in ('config-check', 'compare')},
+                         set(C.READER_CODES))
 
 
 class SelfTestCallTests(unittest.TestCase):
@@ -268,6 +303,38 @@ class SelfTestCallTests(unittest.TestCase):
             found = self.run_file('    def test_a(self):\n        C.FIXTURE = 1\n        C.SITE_HITS.add("take-02-git")\n')
             self.assertEqual(found, ([], []))
             self.assertEqual((C.FIXTURE, C.SITE_HITS), ('前の値', {'take-01-git'}))
+
+
+class ProductForm(unittest.TestCase):
+    """D3(#626): 製品の形(--product)では、take と読み手と包みの起動の先頭に、コマンドの名前が付くこと。"""
+
+    def test_take_and_the_readers_put_the_command_name_first(self):
+        base = Path('/x')
+        world = C.World(base, base, base, base, base, 't.md')
+        observer = mock.Mock()
+        observer.records.return_value = []
+        for prefix in ((), ('implement-guard',)):
+            result = C.A.Result(0, b'', b'', False, 1.0)
+            want = [name.encode() for name in prefix]
+            with self.subTest(prefix=prefix), mock.patch.object(C.A, 'PREFIX', prefix), mock.patch.object(C, 'FIXTURE', base), \
+                    mock.patch.object(C.A, 'launch', return_value=result) as launched:
+                C.run_reader(world, False, ['cleanup'], [])
+                self.assertEqual(launched.call_args.args[:3], (base, '/x', want + [b'cleanup']))
+                try:
+                    C.run_take(world, False, observer, env_entries=[])
+                except (C.Mismatch, OSError):
+                    pass        # 起動の後の確かめは、この件では見ない
+                self.assertEqual(launched.call_args.args[2][:len(want) + 1], want + [b'take'])
+
+    def test_the_wrapper_starts_the_product_with_its_command_name(self):
+        with tempfile.TemporaryDirectory() as temp:
+            target, wrapper = Path(temp) / 'dev-workflow', Path(temp) / 'wrapper.sh'
+            target.write_text('#!/bin/sh\nprintf "<%s>" "$@"\n')
+            target.chmod(0o755)
+            with mock.patch.object(C.A, 'PREFIX', ('implement-guard',)):
+                C.write_wrapper(wrapper, target, Path(temp) / 'log')
+            done = subprocess.run(['bash', str(wrapper), 'take', 'a b'], capture_output=True)
+        self.assertEqual((done.returncode, done.stdout), (0, b'<implement-guard><take><a b>'))
 
 
 class LeftoverTests(unittest.TestCase):
@@ -513,6 +580,12 @@ class DirectChildrenTests(unittest.TestCase):
         self.assertEqual(C.direct_children(trace), [(11, b'/o/git'), (12, b'/o/cp')])
         self.assertEqual(self.judge(trace), [])
 
+    def test_exit_126_is_read_from_a_split_line(self):
+        self.assertTrue(C.exited_126(['11 exit_group(126)  = ?'], '11'))
+        self.assertTrue(C.exited_126(['11 exit_group(126 <unfinished ...>', '12 exit_group(0) = ?', '11 <... exit_group resumed>) = ?'], '11'))
+        for line in ('11 exit_group(1260) = ?', '11 exit_group(12 <unfinished ...>', '12 exit_group(126) = ?', '11 write(2, "exit_group(126)", 15) = 15'):
+            self.assertFalse(C.exited_126([line], '11'), line)
+
     def test_grandchildren_are_not_counted(self):
         # git が起動する道具(git の子)は、Rust の入口の直接の子ではない。
         inner = (b'11 clone(child_stack=NULL, flags=SIGCHLD) = 20\n'
@@ -550,7 +623,9 @@ class CleanupTests(unittest.TestCase):
         self.base = Path(self.temp.name)
         self.pid_file = self.base / 'grandchild'
         self.fake = self.base / 'fake'
+        # 番号は、孫が sleep を起動し終わって(コマンドの名前が変わって)から出す。fork の直後は、まだ sh のまま。
         self.fake.write_text(f'#!/bin/sh\nsleep 300 &\necho $! > {self.pid_file}.part\n'
+                             'until case $(ps -o comm= -p $!) in *sleep) ;; *) false ;; esac; do sleep .01; done\n'
                              f'mv {self.pid_file}.part {self.pid_file}\necho started\nwait\n')
         self.fake.chmod(0o755)
         self.recording = 0.0
@@ -598,7 +673,7 @@ class CleanupTests(unittest.TestCase):
     def test_time_out_with_a_grandchild_returns(self):
         started = time.monotonic()
         with self.assertRaisesRegex(C.Mismatch, '時間切れ') as caught:
-            self.take(timeout=2)
+            self.take(timeout=2, during=self.wait_grandchild)   # 孫を確かめた後から、上限を数える(#623)
         # どこで止まったかが、不合格の文に残る(#589)。止める前に控えるので、take と孫の両方が見える。
         text = str(caught.exception)
         self.assertIn('sleep 300', text)
@@ -663,14 +738,14 @@ class CleanupTests(unittest.TestCase):
 
     def test_s3ia_launch_without_a_group_returns(self):
         # S3I-A の起動(新しいセッションを作らず、止め方を渡さない)も、孫のパイプを待ち続けない。出た分は受ける。
-        for during, error in ((None, None), (self.fail_after_grandchild, C.Mismatch)):
+        for during, error in ((self.wait_grandchild, None), (self.fail_after_grandchild, C.Mismatch)):
             with self.subTest(during=during), mock.patch.object(C.A, 'STOP_WAIT', 1):
                 if self.pid_file.exists():
                     self.pid_file.unlink()
                 started = time.monotonic()
                 args = (self.fake, str(self.fake), [], [b'PATH=/usr/bin:/bin'])
                 if error is None:
-                    result = C.A.launch(*args, cwd=str(self.base), timeout=2)
+                    result = C.A.launch(*args, cwd=str(self.base), timeout=2, during=during)
                     self.assertTrue(result.timed_out)
                     self.assertEqual(result.stdout, b'started\n')
                 else:
@@ -854,11 +929,293 @@ class MutationJudgeTests(unittest.TestCase):
         for name, (groups, ids, tests) in M.TAKE_TARGETS.items():
             with self.subTest(name=name):
                 self.assertTrue(groups or ids or tests)
-                self.assertLessEqual(set(groups), set(C.collect_groups('full')))
+                self.assertLessEqual(set(groups), {*C.collect_groups('full'), '途中'})     # 「途中」は、件の一覧をファイルに持つ
                 for test in tests:
                     module, _, function = test.rpartition('::')
                     self.assertEqual(module, 'implement_guard::take_tests')
                     self.assertIn(f'fn {function}(', source)
+
+
+class UnwritableTests(unittest.TestCase):
+    NAME = 'guard-<n>/.work/config-stream-1-<pid>'
+
+    def judge(self, old, new, **changed):
+        base = {'rc': 1, 'out': b''}
+        return C.UNWRITABLE.judge_point({**base, 'files': old}, {**base, 'files': new, **changed})
+
+    def test_only_the_kind_of_the_stream_is_aligned(self):
+        fifo = {self.NAME: ('fifo', 0o600, b'')}
+        for data in (b'', b'12\n'):
+            self.assertEqual(self.judge({self.NAME: ('file', 0o600, data)}, fifo), (1, {}, []))
+        # 権限が違う・種類が逆・名前が違う物は、そろえない
+        self.assertEqual(self.judge({self.NAME: ('file', 0o644, b'')}, fifo)[:2], (0, {self.NAME: ['file', 'fifo']}))
+        self.assertEqual(self.judge(fifo, {self.NAME: ('file', 0o600, b'')})[:2], (0, {self.NAME: ['fifo', 'file']}))
+        for name in (self.NAME + '-over', self.NAME + '-rc', 'guard-<n>/.work/config-keys.z'):
+            self.assertEqual(self.judge({name: ('file', 0o600, b'')}, {name: ('fifo', 0o600, b'')})[0], 0)
+
+    def test_settings_left_in_the_stream_are_a_problem(self):
+        aligned, _, problems = self.judge({self.NAME: ('file', 0o600, b'core.bare\n')}, {self.NAME: ('fifo', 0o600, b'')})
+        self.assertEqual((aligned, len(problems)), (0, 1))
+
+    def test_result_difference_is_a_problem(self):
+        self.assertEqual(len(self.judge({}, {}, rc=0)[2]), 1)
+        self.assertEqual(len(self.judge({}, {}, out=b'x')[2]), 1)
+
+    def test_a_side_that_did_not_reach_the_git_is_a_problem(self):
+        for old, new, count in ((True, True, 0), (True, False, 1), (False, True, 1), (False, False, 2)):
+            self.assertEqual(len(C.UNWRITABLE.missed('compare', 7, {'hit': old}, {'hit': new})), count)
+
+    def test_fixed_table_rejects_a_missing_or_changed_point(self):
+        want = json.loads((C.FIXTURES / 'unwritable.json').read_text())['subs']
+        self.assertEqual({s: sum(p['stream'] > 0 for p in v['points']) for s, v in want.items()},
+                         {'take': 7, 'config-check': 4, 'compare': 4})
+        self.assertEqual({s: (v['gits'], len(v['points'])) for s, v in want.items()},
+                         {'take': ([30, 30], 30), 'config-check': ([6, 6], 6), 'compare': ([19, 19], 19)})
+        for sub, table in want.items():
+            self.assertEqual(C.UNWRITABLE.judge_fixed(sub, table, table), [])
+            less = copy.deepcopy(table)
+            less['points'].pop()
+            changed = copy.deepcopy(table)
+            changed['points'][-1]['rest']['x'] = ['file', None]
+            for got in (less, changed, {**table, 'gits': [1, 1]}):
+                self.assertEqual(len(C.UNWRITABLE.judge_fixed(sub, got, table)), 1)
+
+
+class MidwayTests(unittest.TestCase):
+    """群「途中」: 固定した件の一覧の形と、違いを不合格にすること。"""
+    M = C.MIDWAY
+
+    def cases(self):
+        return json.loads((C.FIXTURES / 'midway.json').read_text())['cases']
+
+    @staticmethod
+    def ran(code=20, out=b'', err=b'line 386: x\n', places=()):
+        return types.SimpleNamespace(result=C.A.Result(code, out, err, False, 0.0), places=list(places))
+
+    def judge(self, new, got=None, twin=None, **case):
+        """twin は、`rust` のある件で比べる旧版の結果。呼ばれ方は self.asked に残す。"""
+        fixed = {'git': 'x HEAD', 'rc': 20, 'lines': [386]}
+        self.asked = []
+
+        def once(*args, **kw):
+            self.asked.append((args, kw))
+            return twin
+        old, lane = self.ran(), types.SimpleNamespace(world=None, plain=twin, once=once)
+
+        def compare(a, b, _world, problems):
+            problems += [] if a.result == b.result else ['違う']
+        T = types.SimpleNamespace(compare_runs=compare)
+        return self.M.judge(T, lane, {'at': 3, 'what': 'gone .work/config-before-1', **fixed, **case}, old, got or fixed, new)
+
+    def test_the_fixed_table_covers_every_promised_kind(self):
+        cases = self.cases()
+        count = collections.Counter((c['sub'], c['layout'], c['what'].split(' ')[0]) for c in cases)
+        self.assertEqual(len(cases), 450)
+        self.assertEqual({sub: sum(n for (s, *_), n in count.items() if s == sub) for sub in self.M.SUBS},
+                         {'take': 236, 'config-check': 128, 'compare': 86})
+        # KILL は、起動の全部の回で流す
+        for sub, gits in (('take', 41), ('config-check', 11)):
+            self.assertEqual([c['at'] for c in cases if (c['sub'], c['layout'], c['what']) == (sub, 'every', 'KILL')], [*range(1, gits + 1)])
+            for word in self.M.SIGNALS:
+                self.assertGreaterEqual(count[sub, 'every', word], 4, (sub, word))
+            self.assertEqual(count[sub, 'every', 'hold'], {'take': 12, 'config-check': 6}[sub])
+        keys = [(c['sub'], c['layout'], c['at'], c['what'], c.get('also')) for c in cases]
+        self.assertEqual(len(set(keys)), len(keys))
+
+    def test_only_the_things_in_memory_and_the_endless_ones_differ(self):
+        for case in self.cases():
+            link = case['what'].split(' ')[0] in self.M.LINKS
+            self.assertEqual('rust' in case, link or self.M.IN_MEMORY.match(case['what']) is not None, case)
+            if self.M.paired_link(case):        # 旧版にリンクを置く回は流さない。固定するのは Rust の終了値だけ
+                self.assertEqual(set(case), {'sub', 'layout', 'at', 'what', 'also', 'rust'})
+                continue
+            self.assertEqual(case['rc'] is None, link and case['what'].endswith(self.M.ENDLESS), case)
+            if 'rust' in case and case['rc'] == 0:          # 書けなくても、旧版は文を出して続ける
+                self.assertRegex(case['what'], r'^(?:dir|closed) \.work/(?:config-plan-record|hooks\.list)$')
+            if link:
+                self.assertIn(case['what'].split(' ')[1], (*self.M.LINKED, f'.work/{self.M.OVER}'))
+            elif 'rust' in case and 'also' not in case:
+                self.assertEqual(case['rust'], 0)
+        for name in ('.work/config-before-1', '.work/config-after-12', '.work/hooks.list', '.work/config-plan-record'):
+            self.assertTrue(self.M.IN_MEMORY.match(f'gone {name}'))
+        for name in ('.work/config-keys.z', '.work/stage.z', 'snapshot/config-plan-record', '.work/config-before-1x'):
+            self.assertIsNone(self.M.IN_MEMORY.match(f'gone {name}'))
+
+    def test_the_number_of_the_same_line_is_not_fixed_only_where_it_follows_the_depth(self):
+        # 固定した一覧で、数を固定しないのは 5 件だけ。旧版は 0 で終わり、出るのは行 1515 だけ
+        found = [case for case in self.cases() if self.M.STEPPED.match(case['what'])]
+        self.assertEqual([(c['sub'], c['at'], c['what'].split(' ')[0]) for c in found],
+                         [('config-check', 8, 'dir'), ('config-check', 9, 'dir'), ('config-check', 9, 'closed'), ('compare', 8, 'dir'), ('compare', 9, 'dir')])
+        for case in found:
+            self.assertEqual((case['rc'], case['lines'], case['rust']), (0, [1515], 0))
+        line, other = b'x: line 1515: y\n', b'x: line 386: y\n'
+
+        def problems(err, what='dir .work/config-plan-record'):
+            old, plain = self.ran(0, err=err), self.ran(0, err=b'')
+            lane = types.SimpleNamespace(once=lambda *_, **__: old, plain=plain, world=None)
+            old.records = [{'argv': [b'git', b'x', b'HEAD']}]
+            old, got = self.M.Lane.outcome(lane, 1, what)
+            T = types.SimpleNamespace(compare_runs=lambda *_: None)
+            return self.M.judge(T, lane, {'at': 1, 'what': what, 'git': 'x HEAD', 'rc': 0, 'lines': [1515], 'rust': 0}, old, got, plain)
+        for count in (1, 12, 17, 96):
+            self.assertEqual(problems(line * count), [])
+        for err in (b'', other, line * 17 + other, other + line):        # 1 回も出ない・ほかの行が混ざる
+            self.assertEqual(len(problems(err)), 1, err)
+        # ほかの物では、数の違いも見つける
+        self.assertEqual(problems(line, 'dir .work/hooks.list'), [])
+        self.assertEqual(len(problems(line * 2, 'dir .work/hooks.list')), 1)
+
+    def test_a_link_to_the_standard_input_is_the_null_device(self):
+        # 値は、同じ所に /dev/null へのリンクを置いた旧版と同じ。HEAD の確認用の値が空なら止まり、ほかの物が空なら 0
+        for name, codes in (('context-0-head', {'take': 20, 'config-check': 33, 'compare': 33}), (self.M.OVER, {'compare': 0}),
+                            ('config-keys.z', dict.fromkeys(self.M.SUBS, 0)), ('module-paths.z', dict.fromkeys(self.M.SUBS, 0))):
+            found = [case for case in self.cases() if case['what'].endswith(f' .work/{name}') and case['what'].split(' ')[0] in self.M.LINKS
+                     and 'also' not in case]
+            self.assertEqual(collections.Counter(case['sub'] for case in found), dict.fromkeys(codes, 1 if name == self.M.OVER else 2))
+            self.assertEqual({case['sub']: case['rust'] for case in found}, codes)
+
+    def test_a_real_change_is_still_found_with_a_link(self):
+        # compare は、変化を見つけて 31 で止まる。HEAD の確認用の値が空の件は、変化が無いときと同じ値で止まる
+        cases, every = self.cases(), tuple(self.M.REAL)
+        self.assertEqual(every, ('config', 'file', 'subconfig', 'subfile'))
+        plain = [case for case in cases if case['what'].split(' ')[0] in self.M.LINKS and 'also' not in case]
+        want = {}
+        for case in plain:
+            head = case['what'].endswith('/context-0-head')
+            for also in every:
+                if head or case['sub'] == 'compare' and also != 'subconfig':
+                    want[case['sub'], case['at'], case['what'], also] = case['rust'] if head else 31
+        found = {(case['sub'], case['at'], case['what'], case['also']): case['rust'] for case in cases if self.M.paired_link(case)}
+        self.assertEqual(found, want)
+        self.assertEqual(collections.Counter(sub for sub, *_ in found), {'take': 8, 'config-check': 8, 'compare': 23})
+        self.assertEqual(collections.Counter(found.values()), {20: 8, 33: 16, 31: 15})
+
+    def test_everything_in_memory_is_replaced_somewhere(self):
+        found = collections.defaultdict(set)
+        for case in self.cases():
+            if self.M.IN_MEMORY.match(case['what']) and 'also' not in case:
+                word, name = case['what'].split(' ')
+                found[re.sub(r'-\d+$', '', name.removeprefix('.work/'))].add((case['sub'], word))
+        every = {(sub, word) for sub in self.M.SUBS for word in ('gone', 'dir', 'empty', 'null')}
+        self.assertLessEqual(every, found['config-before'])
+        self.assertLessEqual({(sub, word) for sub in self.M.SUBS for word in ('closed', 'null')}, found['config-stream'])
+        self.assertLessEqual({(sub, word) for sub in self.M.SUBS for word in ('dir', 'null')}, found['config-stream-rc'])
+        self.assertLessEqual({('config-check', 'dir'), ('compare', 'dir')}, found['config-plan-record'])
+        # 書いた後には替えられないので、先にフォルダを置いた物
+        for name in ('hooks.list', 'untracked.sel.z'):
+            self.assertLessEqual({('take', 'dir'), ('compare', 'dir')}, found[name])
+        for name in ('fsmeta.old2', 'fsmeta.new2'):
+            self.assertEqual(found[name], {('compare', 'dir')})
+        # 次の git の時点では、旧版が読み終えている。config-after だけを替えても、旧版の結果は変わらない。本当の変化と組み合わせた件だけがある
+        self.assertEqual({case['sub'] for case in self.cases() if case['what'] == 'gone .work/config-after-1'}, {'compare'})
+
+    def test_a_real_change_is_still_found_without_the_temporary_file(self):
+        real = [case for case in self.cases() if 'also' in case and not self.M.paired_link(case)]
+        # どの sub でも、設定の変化を見つけて旧版と同じ値で止まる件がある(compare は、追跡中のファイルの変化も)
+        for sub, also, code in (('take', 'config', 20), ('config-check', 'config', 33), ('compare', 'config', 33),
+                                ('compare', 'file', 31)):
+            self.assertIn(code, [case['rust'] for case in real if (case['sub'], case['also']) == (sub, also)], (sub, also))
+        # 照合が済んだ後の変化は、両版とも対象の外
+        self.assertEqual(collections.Counter(case['sub'] for case in real if case['rust'] == 0), {'take': 3, 'config-check': 3})
+        self.assertTrue(all(case['rc'] != 0 for case in real))
+
+    def test_the_promised_failures_are_there(self):
+        # 差 3: git が 4 つの信号で終わる件。行 1672 の git は、罠の無い副シェルなので、HUP でも行番号が付く
+        cases = self.cases()
+        for sub in ('take', 'config-check'):
+            self.assertLessEqual({'KILL', 'SEGV', 'TERM', 'HUP'}, {case['what'] for case in cases if case['sub'] == sub})
+        for word in ('HUP', 'SEGV'):
+            self.assertTrue([case for case in cases if case['what'] == word and 1672 in case['lines']], word)
+        # 差 4: sha256 の対象を開けない件(config-check は implement_guard_measure.py で測った 1 件)
+        self.assertTrue([case for case in cases if case['sub'] == 'take' and 386 in case.get('lines', ())])
+        faults = json.loads((HERE / 'implement_guard_compare_fixtures/expected_old_compare.json').read_text())['faults']
+        self.assertIn('implement-guard.sh: line 386: <base>/repo/.gitmodules: Permission denied\n',
+                      [case['outcome']['stderr'] for case in faults if case['sub'] == 'config-check'])
+
+    def test_rust_gets_the_foreign_thing_too(self):
+        # メモリに持つ物では、Rust がまだ作っていないことを確かめてから、同じ物を置く。在れば失敗にする
+        with tempfile.TemporaryDirectory() as temp:
+            work = Path(temp) / 'dev-workflow/guard-a/.work'
+            work.mkdir(parents=True)
+            world = types.SimpleNamespace(xdg=Path(temp))
+            self.M.act('gone .work/hooks.list', world, 0, 0, True)
+            self.assertEqual(list(work.iterdir()), [])
+            self.M.act('dir .work/hooks.list', world, 0, 0, True)
+            self.assertTrue((work / 'hooks.list').is_dir())
+            with self.assertRaisesRegex(RuntimeError, 'Rust がこのファイルを作った'):
+                self.M.act('dir .work/hooks.list', world, 0, 0, True)
+
+    def test_a_difference_is_a_problem(self):
+        self.assertEqual(self.judge(self.ran()), [])
+        for new in (self.ran(0), self.ran(err=b''), self.ran(out=b'x'), self.ran(places=[(0, b'x')])):
+            self.assertEqual(len(self.judge(new)), 1)
+        for got in ({'git': 'y', 'rc': 20, 'lines': [386]}, {'git': 'x HEAD', 'rc': 0, 'lines': [386]}, {'git': 'x HEAD', 'rc': 20, 'lines': []}):
+            self.assertIn('固定と違う', self.judge(self.ran(), got)[0])
+
+    def test_rust_is_compared_with_the_promised_old_run(self):
+        same = self.ran(0, b'RESULT=normal\n', b'')
+        for case, asked in (({}, []), ({'also': 'config'}, [((True, 3), {'also': 'config'})]),
+                            ({'what': 'fd0 .work/config-keys.z'}, [((True, 3, 'null .work/config-keys.z'), {'also': None})]),
+                            ({'what': 'fd0 .work/config-keys.z', 'also': 'file'}, [((True, 3, 'null .work/config-keys.z'), {'also': 'file'})]),
+                            ({'what': 'fd0 .work/config-stream-over'}, [((True, 3, 'null .work/config-stream-over'), {'also': None})])):
+            with self.subTest(case=case):
+                self.assertEqual(self.judge(same, twin=same, rust=0, **case), [])
+                self.assertEqual(self.asked, asked)
+                for new in (self.ran(), self.ran(0, b'RESULT=takeover\n', b''), self.ran(0, b'RESULT=normal\n', b'x')):
+                    self.assertEqual(len(self.judge(new, twin=same, rust=0, **case)), 1)
+        # 比べる旧版が、固定と違う値で終わる
+        self.assertIn('固定と違う', self.judge(same, twin=same, rust=33)[0])
+
+    def test_a_real_change_is_put_back(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / 'a.txt'
+            path.write_bytes(b'c\n')
+            before = path.stat()
+            lane = types.SimpleNamespace(world=types.SimpleNamespace(repo=Path(temp)), seen=[], real_argv=[])
+
+            def once(_legacy, _at, _what, _absent, _timeout, _argv, real):
+                real()
+                lane.seen.append(path.read_bytes())
+                raise RuntimeError('途中の失敗でも戻す')
+            lane._once = once
+            with self.assertRaises(RuntimeError):
+                self.M.Lane.once(lane, True, 1, also='file')
+            after = path.stat()
+            self.assertEqual((lane.seen, path.read_bytes(), after.st_ino, after.st_mtime_ns),
+                             ([b'c\nz\n'], b'c\n', before.st_ino, before.st_mtime_ns))
+
+    def test_an_action_that_hits_nothing_is_an_error(self):
+        with tempfile.TemporaryDirectory() as temp:
+            world = types.SimpleNamespace(xdg=Path(temp))
+            work = Path(temp) / 'dev-workflow/guard-A/.work-abcdef'
+            work.mkdir(parents=True)
+            (work / 'a').write_text('x')
+            for what, absent in (('gone .work/none', False), ('gone snapshot/a', False), ('gone .work/a', True)):
+                with self.subTest(what=what), self.assertRaises((RuntimeError, FileNotFoundError)):
+                    self.M.act(what, world, 0, 0, absent)
+            self.M.act('gone .work/none', world, 0, 0, True)
+            self.M.act('stdin .work/a', world, 0, 0)
+            self.assertEqual(os.readlink(work / 'a'), '/dev/stdin')
+
+    def test_the_chunks_keep_every_case(self):
+        cases = self.cases()
+        parts = self.M.chunks(cases)
+        self.assertEqual(sum(len(items) for *_, items in parts), len(cases))
+        self.assertTrue(all(0 < len(items) <= self.M.LANE_CASES for *_, items in parts))
+
+
+class PreparationGitTests(unittest.TestCase):
+    def test_the_layouts_never_start_maintenance(self):
+        # 配置の commit の後に裏の手入れが始まると、配置を消すのとぶつかる(#600)。指定の無い commit では始まることも見る
+        with tempfile.TemporaryDirectory() as temp:
+            C.git(temp, 'init', '-q', '.')
+            for quiet, started in ((C.support_git.QUIET, False), (('-c', 'maintenance.autoDetach=false'), True)):
+                trace = Path(temp) / f'trace-{started}'
+                with self.subTest(quiet=quiet), mock.patch.object(C.support_git, 'QUIET', quiet):
+                    C.git(temp, 'commit', '-q', '--allow-empty', '-m', 'x', env={'GIT_TRACE': str(trace), 'GIT_CONFIG_GLOBAL': os.devnull})
+                    text = trace.read_text()
+                    self.assertIn('built-in: git commit', text)
+                    self.assertEqual('maintenance run' in text or 'gc --auto' in text, started)
 
 
 class ObserverTests(unittest.TestCase):

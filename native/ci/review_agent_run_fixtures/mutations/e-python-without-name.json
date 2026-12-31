@@ -1,0 +1,11 @@
+{
+ "name": "e-python-without-name",
+ "group": "jq の道",
+ "case": "そのまま",
+ "required": "python3 が無いのに Python の道へ進む",
+ "about": "PATH に python3 が無くても、Python の道で正規化する",
+ "file": "native/crates/cli/src/commands/review_agent/normalize/mod.rs",
+ "function": "run",
+ "old": "let done = if available(shell, b\"python3\") {",
+ "new": "let done = if available(shell, b\"python3\") || available(shell, b\"jq\") {"
+}

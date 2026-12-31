@@ -1,0 +1,20 @@
+{
+ "name": "i-line-shifted",
+ "function": "site",
+ "covers": [
+  "Site"
+ ],
+ "about": "失敗の場所の行を 1 つ後ろにする",
+ "file": "native/crates/cli/src/commands/implement_agent/common_sites.rs",
+ "old": "        name,\n        line,\n",
+ "new": "        name,\n        line: line + 1,\n",
+ "implement": {
+  "set": "args",
+  "group": "想定外の失敗"
+ },
+ "review": {
+  "set": "args",
+  "group": "--log-file",
+  "case": "-で始まる値[-x]"
+ }
+}

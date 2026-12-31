@@ -88,7 +88,7 @@ def extra_mutate(source,name):
         return replace_once(source,'open_dir(name,&before,crate::fs::SnapshotMatch::DirectoryPath)','open_dir(name,&before,crate::fs::SnapshotMatch::Full)')
     if name=='new-admin-directory-open':
         # 基準は保存状態の str のまま比べる(r5)。比べる前に新しい管理先を開く変異は同じ。
-        return replace_once(source,'if config::path_text(&held) != state::abspath_text(expected) {','let _=state::directory(&held)?;if config::path_text(&held) != state::abspath_text(expected) {')
+        return replace_once(source,'if config::path_text(&held) != fixed {','let _=state::directory(&held)?;if config::path_text(&held) != fixed {')
     if name=='new-common-directory-open':
         # 旧版の str の比較と同じく、バイトで比べる(r7)。比べる前に新しい common を開く変異は同じ。
         return replace_once(source,'if resolved.as_os_str() != state::absolute(common)?.as_os_str() {','let _=state::directory(&resolved)?;if resolved.as_os_str() != state::absolute(common)?.as_os_str() {')

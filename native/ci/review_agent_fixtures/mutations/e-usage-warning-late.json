@@ -1,0 +1,10 @@
+{
+ "name": "e-usage-warning-late",
+ "group": "起動",
+ "required": null,
+ "about": "消えた cwd の使い方の誤りで、job-working-directory の警告を、使い方の文の後に書く(#613)",
+ "file": "native/crates/cli/src/commands/implement_agent/common_args.rs",
+ "function": "usage",
+ "old": "    shell.job_working_directory();\n    let status = write_usage(shell);\n",
+ "new": "    let status = write_usage(shell);\n    shell.job_working_directory();\n"
+}

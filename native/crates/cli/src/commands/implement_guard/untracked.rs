@@ -1,17 +1,20 @@
 //! S3I-B: 未追跡の列挙・上限・退避(Task 2.6)。`enumerate_untracked` :2177-2189・上限の検査 :2617-2632・
-//! `build_row … take` :2193-2228・退避のループ :2645-2656。
+//! `build_row … take|compare` :2193-2228・退避のループ :2645-2656。
 //!
 //! 退避の `cp -a` は、旧版と同じ引数・環境・入出力の向きで起動する(決定 Q1)。ループの中の cp には、
 //! fd 3 に `untracked.z` を、その要素の NUL の直後の位置で `O_RDONLY` で渡す。cp が無い・起動できない・
 //! 失敗したときは、旧版と同じ所・同じ理由で止まる(Rust のコピーへ切り替えない)。
+//! `compare` の `build_row` は退避しない(`current_row`。`cp` もフォルダの作成も無く、実ファイルのハッシュを取る)。
 //! `untracked.sel.z` はメモリに持つ(決定の表)。`untracked.z` はディスクに書く。
 use super::config_origins::assoc::Assoc;
 use super::git::{Form, Launch, Out};
+use super::meta::{Data, read_data};
 use super::paths;
 use super::shell::{Flow, Part};
 use super::sites;
 use super::take::{
-    GIT_PRE, MAX_BYTES, MAX_ENTRIES, Take, argv, degrade, fault, manifest_field, open_high_read,
+    GIT_PRE, How, MAX_BYTES, MAX_ENTRIES, Take, argv, degrade, fault, manifest_field,
+    open_high_read,
 };
 use super::text::path_field;
 use std::ffi::OsStr;
@@ -38,9 +41,59 @@ pub fn nul_entries(data: &[u8]) -> Vec<(Vec<u8>, u64)> {
     out
 }
 
+/// `sort -z >"$out"` の失敗(番号つき)。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SortFail {
+    /// bash が書き込み用に開けない。
+    Open(i32),
+    /// 行を渡している途中の書き出しの失敗。
+    Write(i32),
+    /// 最後の書き出しの失敗。
+    Flush(i32),
+}
+
+/// GNU `sort` と同じ書き方(1 行を 1 回の `fwrite` で渡す。溜める大きさは `st_blksize`)で書く。失敗の文が、
+/// 溜めた物を途中で書き出したか、最後に書き出したかで変わるため。
+pub(super) fn write_sorted(out: &[u8], rows: &[Vec<u8>]) -> Result<(), SortFail> {
+    use dev_workflow_platform::implement_guard as os;
+    use std::io::Write;
+    use std::os::unix::fs::MetadataExt;
+    let number = |error: std::io::Error| error.raw_os_error().unwrap_or(os::errno::EIO);
+    let mut file = os::open_redirect(out, os::Redirect::Write)
+        .map(std::fs::File::from)
+        .map_err(|error| SortFail::Open(number(error)))?;
+    let block = file
+        .metadata()
+        .ok()
+        .and_then(|meta| usize::try_from(meta.blksize()).ok())
+        .filter(|size| *size > 0)
+        .unwrap_or(4096);
+    let mut pending: Vec<u8> = Vec::with_capacity(block);
+    // 最初の `fwrite` まで、溜める所は無い(空きは 0)。
+    let mut allocated = false;
+    for row in rows {
+        let free = if allocated { block - pending.len() } else { 0 };
+        let (head, rest) = row.split_at(row.len().min(free));
+        pending.extend_from_slice(head);
+        allocated = true;
+        if rest.is_empty() {
+            continue;
+        }
+        file.write_all(&pending)
+            .map_err(|error| SortFail::Write(number(error)))?;
+        pending.clear();
+        let (direct, tail) = rest.split_at(rest.len() - rest.len() % block);
+        file.write_all(direct)
+            .map_err(|error| SortFail::Write(number(error)))?;
+        pending.extend_from_slice(tail);
+    }
+    file.write_all(&pending)
+        .map_err(|error| SortFail::Flush(number(error)))
+}
+
 impl Take<'_> {
     /// `in_scope`(タスク本文は除外より優先する)。
-    fn in_scope(&self, rel: &[u8]) -> bool {
+    pub fn in_scope(&self, rel: &[u8]) -> bool {
         if rel == self.g.taskmd_rel.as_slice() || rel == self.g.taskmd_sel_rel.as_slice() {
             return true;
         }
@@ -78,6 +131,7 @@ impl Take<'_> {
         );
         launch.stdout = Out::File(raw.clone());
         launch.stderr = Out::File([work.as_slice(), b"/git.err"].concat());
+        launch.notice = Some(sites::NOTICE_LS_OTHER);
         if self.foreground(launch, "ls-files-other")? != 0 {
             self.g.collect_err = "ls-files -o が失敗した".as_bytes().to_vec();
             let err = self.g.collect_err.clone();
@@ -86,18 +140,20 @@ impl Take<'_> {
         }
         // while … done 3<"$WORK/untracked.raw.z" </dev/null >"$WORK/untracked.sel.z"(選んだ物はメモリ)
         let read = match fault(self.shell, "fail:open:untracked-raw") {
-            Some(errno) => Err(std::io::Error::from_raw_os_error(errno)),
-            None => std::fs::read(path(&raw)),
+            Some(errno) => Data::Open(errno),
+            None => read_data(&raw, None),
         };
+        // 途中で読めないとき、旧版は `read` の文を出して、読めた所までで続ける。
+        if matches!(read, Data::Read(..)) {
+            self.shell
+                .loop_notice(sites::LOOP_UNTRACKED_RAW, &raw, &read);
+        }
         let data = match read {
-            Ok(data) => data,
-            Err(error) => {
+            Data::Read(data, _) => data,
+            Data::Open(errno) => {
                 // `done 3<"$WORK/untracked.raw.z" … >"$WORK/untracked.sel.z"` の 3< を開けない: ループも
                 // >untracked.sel.z も走らない。続く `sort -z <"$WORK/untracked.sel.z"` の < も開けず(無い)、
                 // `一覧を並べ替えられない` で止まる。
-                let errno = error
-                    .raw_os_error()
-                    .unwrap_or(dev_workflow_platform::implement_guard::errno::EIO);
                 self.shell
                     .redirect_error(sites::UNTRACKED_SELECT_LOOP.line, &raw, errno);
                 let sel = [work.as_slice(), b"/untracked.sel.z"].concat();
@@ -126,14 +182,18 @@ impl Take<'_> {
         self.set("f", b"");
         // LC_ALL=C sort -z <sel >"$out"
         selected.sort();
-        let mut sorted = Vec::new();
-        for item in &selected {
-            sorted.extend_from_slice(item);
-            sorted.push(0);
+        for item in &mut selected {
+            item.push(0);
         }
         let written = match fault(self.shell, "fail:sort") {
             Some(_) => false,
-            None => std::fs::write(path(out), &sorted).is_ok(),
+            None => match write_sorted(out, &selected) {
+                Ok(()) => true,
+                Err(fail) => {
+                    self.shell.sort_notice(out, fail);
+                    false
+                }
+            },
         };
         // `LC_ALL=C sort -z`(一時の代入つきの親の命令): 後で関数の始まりの行で作り直す。
         self.vars.remake_at(sites::UNTRACKED_SELECT_LOOP.line);
@@ -196,7 +256,7 @@ impl Take<'_> {
         src: &[u8],
         dst: &[u8],
         stderr: Out,
-        _fd3: Option<(i32, u64)>,
+        notice: sites::Notice,
         label: &str,
     ) -> Flow<i32> {
         let mut launch = Launch::new(
@@ -206,46 +266,83 @@ impl Take<'_> {
             vec![b"-a".to_vec(), b"--".to_vec(), src.to_vec(), dst.to_vec()],
         );
         launch.stderr = stderr;
+        launch.notice = Some(notice);
         self.foreground(launch, &format!("cp-{label}"))
     }
 
-    /// `build_row <f> take`(`ROW_KIND`・`ROW_MODE`・`ROW_VAL`)。
-    fn build_row(&mut self, f: &[u8]) -> Flow<()> {
+    /// `build_row <f> <how>`(`ROW_KIND`・`ROW_MODE`・`ROW_VAL`)。
+    pub fn build_row(&mut self, f: &[u8], how: How) -> Flow<()> {
         // local f="$1" how="$2" p="./$1" dest ddir lnk h
         self.vars.enter();
         self.vars.local_set("f", f);
-        self.vars.local_set("how", "take");
+        self.vars.local_set("how", how.name());
         let p = [b"./".as_slice(), f].concat();
         self.vars.local_set("p", &p);
         self.vars.local(&["dest", "ddir", "lnk", "h"]);
-        let result = self.build_row_body(f, &p);
+        let result = self.build_row_body(f, &p, how);
         self.vars.leave();
         result
     }
 
-    fn set_row(&mut self, kind: &[u8], mode: Option<&[u8]>, val: Option<&[u8]>) {
+    /// `ROW_KIND=l; ROW_VAL="$(path_field "$lnk")"`。
+    fn set_link_row(&mut self, link: &[u8]) {
+        self.set_row(b"l", None);
+        self.parent_fork(2212);
+        self.g.row_val = path_field(link);
+        let val = self.g.row_val.clone();
+        self.set("ROW_VAL", &val);
+    }
+
+    fn set_row(&mut self, kind: &[u8], val: Option<&[u8]>) {
         self.g.row_kind = kind.to_vec();
         self.set("ROW_KIND", kind);
-        if let Some(mode) = mode {
-            self.g.row_mode = mode.to_vec();
-            self.set("ROW_MODE", mode);
-        }
         if let Some(val) = val {
             self.g.row_val = val.to_vec();
             self.set("ROW_VAL", val);
         }
     }
 
-    fn build_row_body(&mut self, f: &[u8], p: &[u8]) -> Flow<()> {
-        self.set_row(b"u", None, Some(b"-"));
+    fn build_row_body(&mut self, f: &[u8], p: &[u8], how: How) -> Flow<()> {
+        self.set_row(b"u", Some(b"-"));
         // ROW_MODE="$(stat_mode …)"(コマンド置換の fork で export の配列を作り直す)。
         self.parent_fork(2197);
         let mode = self.stat_mode(p, "row")?.unwrap_or_else(|| b"-".to_vec());
-        self.set_row(b"u", Some(&mode), None);
+        self.g.row_mode.clone_from(&mode);
+        self.set("ROW_MODE", &mode);
         if f.last() == Some(&b'/') {
-            self.set_row(b"o", None, None);
+            self.set_row(b"o", None);
             return Ok(());
         }
+        match how {
+            How::Take => self.backup_row(f, p),
+            How::Compare => self.current_row(p),
+        }
+    }
+
+    /// `build_row … compare` の残り。退避しないので、`cp` を起動せず、フォルダも作らない。
+    fn current_row(&mut self, p: &[u8]) -> Flow<()> {
+        if paths::is_link(p) {
+            if let Some(link) = self.read_link(p)? {
+                self.set("lnk", &link);
+                self.set_link_row(&link);
+            }
+        } else if !paths::exists(p) {
+            // 列挙の後に消えた(`u` のまま)。
+        } else if !paths::is_file(p) {
+            self.set_row(b"o", None);
+        } else if paths::readable(p) {
+            self.parent_fork(2221);
+            let digest = self.sha256_file(p, "row")?.unwrap_or_default();
+            self.set("h", &digest);
+            if !digest.is_empty() {
+                self.set_row(b"f", Some(&digest));
+            }
+        }
+        Ok(())
+    }
+
+    /// `build_row … take` の残り(`files/` へ退避して、退避した側のハッシュを取る)。
+    fn backup_row(&mut self, f: &[u8], p: &[u8]) -> Flow<()> {
         let dest = [self.shell.take.new_state.as_slice(), b"/files/", f].concat();
         self.set("dest", &dest);
         let ddir = match dest.iter().rposition(|b| *b == b'/') {
@@ -264,27 +361,38 @@ impl Take<'_> {
                 .get_or_insert_with(Assoc::new)
                 .insert(&key, ());
         }
-        let loop_fds = self.loop_fds.clone();
-        let fd3 = loop_fds.first().map(|(_, fd, pos)| (*fd, *pos));
         if paths::is_link(p) {
             let Some(link) = self.read_link(p)? else {
                 return Ok(());
             };
             self.set("lnk", &link);
-            if self.copy_archive(sites::ROW_CP_LINK.line, p, &dest, Out::DevNull, fd3, "link")? != 0
+            if self.copy_archive(
+                sites::ROW_CP_LINK.line,
+                p,
+                &dest,
+                Out::DevNull,
+                sites::NOTICE_CP_ROW,
+                "link",
+            )? != 0
             {
                 return Ok(());
             }
-            let field = path_field(&link);
-            self.set_row(b"l", None, Some(&field));
+            self.set_link_row(&link);
         } else if !paths::exists(p) {
             return Ok(());
         } else if !paths::is_file(p) {
-            self.set_row(b"o", None, None);
+            self.set_row(b"o", None);
         } else if !paths::readable(p) {
             return Ok(());
         } else {
-            if self.copy_archive(sites::ROW_CP_FILE.line, p, &dest, Out::DevNull, fd3, "file")? != 0
+            if self.copy_archive(
+                sites::ROW_CP_FILE.line,
+                p,
+                &dest,
+                Out::DevNull,
+                sites::NOTICE_CP_ROW,
+                "file",
+            )? != 0
             {
                 self.parent_fork(2218);
                 let _ = std::fs::remove_file(path(&dest));
@@ -296,7 +404,7 @@ impl Take<'_> {
             if digest.is_empty() {
                 return Ok(());
             }
-            self.set_row(b"f", None, Some(&digest));
+            self.set_row(b"f", Some(&digest));
         }
         Ok(())
     }
@@ -324,7 +432,7 @@ impl Take<'_> {
             if let Some(reader) = &reader {
                 self.loop_fds = vec![(3, reader.as_raw_fd(), position)];
             }
-            let result = self.build_row(&f);
+            let result = self.build_row(&f, How::Take);
             self.loop_fds = saved;
             result?;
             let pf = manifest_field(&f);

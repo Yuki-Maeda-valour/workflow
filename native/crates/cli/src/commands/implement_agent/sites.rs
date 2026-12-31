@@ -4,28 +4,8 @@
 //! あることを確かめる(`tests.rs`)。
 // 表だけに置く場所(R4X-3 以降で使う行・ERR の働かない所)は、行の検査と固定期待で使う。
 #![allow(dead_code)]
-
-/// 失敗の場所。
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Site {
-    /// 表の名前(固定期待と差し込み点で使う)。
-    pub name: &'static str,
-    /// 旧版の行番号(bash の文の `line <行>` と ERR の罠の行)。
-    pub line: u32,
-    /// `line` の行に含まれる字面の一部。
-    pub text: &'static str,
-    /// 失敗したときに ERR の罠が働くか(`if`・`||` の中では働かない)。
-    pub errexit: bool,
-}
-
-const fn site(name: &'static str, line: u32, text: &'static str, errexit: bool) -> Site {
-    Site {
-        name,
-        line,
-        text,
-        errexit,
-    }
-}
+pub use super::common_sites::{BLOCK_CAT_NOTICE, Notice, RUN, Site};
+use super::common_sites::{notice, site};
 
 // ---- 起動・罠・終わりの部品 ----
 pub const EXEC_SAVE: Site = site("exec-save", 136, "exec 9>&1 8>&2", true);
@@ -210,6 +190,8 @@ pub const CLEANUP_RM: Site = site(
     "if [ -n \"$STATE_DIR\" ]; then rm -rf \"$STATE_DIR\"; fi",
     true,
 );
+/// `CLEANUP_RM` の `rm` の字面(ジョブの知らせの行の最後)。
+pub const CLEANUP_RM_TEXT: &[u8] = b"rm -rf \"$STATE_DIR\"";
 pub const MODEL_PROBE: Site = site(
     "model-probe",
     260,
@@ -421,6 +403,203 @@ pub const ARGV_CHECK: Site = site(
 pub const HELP_CHECK: Site = site("help-check", 937, "if [ \"$DRY_RUN\" -eq 0 ]; then", false);
 pub const DRY_RUN_PRINT: Site = site("dry-run-print", 972, "printf '%s\\n' \"$RESOLVED\"", true);
 
+// ---- ヘルプ照合・プローブ・本実行(R4X-3) ----
+pub const BLOCK_HEAD: Site = site(
+    "block-head",
+    163,
+    "printf '\\n### %s\\n\\n```\\n' \"$1\"",
+    true,
+);
+pub const BLOCK_CAT: Site = site("block-cat", 164, "cat \"$2\" 2>/dev/null || true", false);
+pub const BLOCK_TAIL: Site = site("block-tail", 165, "printf '\\n```\\n'", true);
+pub const BLOCK_FUNCTION: Site = site("block-function", 160, "log_block() {", false);
+pub const ON_ERR_FUNCTION: Site = site("on-err-function", 282, "on_err() {", false);
+pub const ON_ERR_CAT: Site = site(
+    "on-err-cat",
+    299,
+    "cat \"$RAW_OUT\" >&9 2>/dev/null || true",
+    false,
+);
+pub const TABLE_COMMAND: Site = site(
+    "table-command",
+    445,
+    "TMPL=\"$(default_command \"$RUNNER\")\"",
+    true,
+);
+pub const TABLE_WRITE: Site = site(
+    "table-write",
+    446,
+    "WRITE_FLAG=\"$(default_writeflag \"$RUNNER\")\"",
+    true,
+);
+pub const TABLE_PROBE: Site = site(
+    "table-probe",
+    447,
+    "PROBE_FLAG=\"$(default_probe_flag \"$RUNNER\")\"",
+    true,
+);
+pub const RUN_START: Site = site("run-start", 524, "rt_start=\"$(date +%s)\"", true);
+pub const TIMEOUT_CHECK_SECOND: Site = site(
+    "timeout-check-second",
+    475,
+    "elif command -v gtimeout >/dev/null 2>&1 && gtimeout -k 1 1 true",
+    false,
+);
+pub const TIMEOUT_CHECK_END: Site = site("timeout-check-end", 477, "fi", false);
+pub const KILL_TREE: Site = site("kill-tree", 478, "kill_tree() {", false);
+pub const KILL_GRACE_SLEEP: Site = site("kill-grace-sleep", 486, "sleep \"$KILL_GRACE\"", true);
+pub const ON_SIGNAL_FUNCTION: Site = site("on-signal-function", 496, "on_signal() {", false);
+pub const ON_SIGNAL_CAT: Site = site(
+    "on-signal-cat",
+    511,
+    "cat \"$RAW_OUT\" >&9 2>/dev/null || true",
+    false,
+);
+pub const RUN_FUNCTION: Site = site("run-function", 522, "run_timeout() {", false);
+pub const RUN_TOOL: Site = site(
+    "run-tool",
+    532,
+    "\"$TIMEOUT_BIN\" -k \"$KILL_GRACE\" \"$rt_secs\" \"$@\" 7>&- 8>&- 9>&- &",
+    false,
+);
+pub const RUN_TOOL_WAIT: Site = site(
+    "run-tool-wait",
+    534,
+    "wait \"$CHILD_PID\" || rt_rc=$?",
+    false,
+);
+pub const RUN_DIRECT: Site = site("run-direct", 548, "\"$@\" 7>&- 8>&- 9>&- &", false);
+pub const RUN_SLEEP: Site = site("run-sleep", 560, "sleep 1", false);
+pub const RUN_DIRECT_WAIT: Site = site(
+    "run-direct-wait",
+    564,
+    "wait \"$rt_pid\" || rt_rc=$?",
+    false,
+);
+pub const HELP_CREATE: Site = site("help-create", 939, ": >\"$HELP_OUT\"", true);
+pub const HELP_RUN: Site = site(
+    "help-run",
+    941,
+    "run_timeout \"$HELP_TIMEOUT\" \"$BIN\" --help >>\"$HELP_OUT\" 2>&1",
+    false,
+);
+pub const HELP_GREP: Site = site(
+    "help-grep",
+    946,
+    "if grep -qw -- \"$WRITE_NAME\" \"$HELP_OUT\" 2>/dev/null && grep",
+    false,
+);
+pub const HELP_SUB_NAME: Site = site("help-sub-name", 949, "    case \"$SUB\" in", false);
+pub const HELP_CHECK_END: Site = site("help-check-end", 967, "fi", false);
+pub const HELP_SUB_RUN: Site = site(
+    "help-sub-run",
+    953,
+    "run_timeout \"$HELP_TIMEOUT\" \"$BIN\" \"$SUB\" --help >>\"$HELP_OUT\"",
+    false,
+);
+pub const HELP_SUB_GREP: Site = site(
+    "help-sub-grep",
+    957,
+    "if grep -qw -- \"$WRITE_NAME\" \"$HELP_OUT\" 2>/dev/null && grep",
+    false,
+);
+pub const PROBE_CD: Site = site(
+    "probe-cd",
+    995,
+    "cd \"$PROBE_CWD\" || die 20 internal",
+    false,
+);
+pub const PROBE_RUN: Site = site(
+    "probe-run",
+    996,
+    "run_timeout \"$PROBE_TIMEOUT\" \"${CMD[@]}\" </dev/null",
+    false,
+);
+pub const PROBE_CD_BACK: Site = site(
+    "probe-cd-back",
+    997,
+    "cd \"$ORIG_PWD\" || die 20 internal",
+    false,
+);
+pub const PROBE_FAIL_FUNCTION: Site = site("probe-fail-function", 1002, "probe_fail() {", false);
+pub const PROBE_FAIL_CAT: Site = site(
+    "probe-fail-cat",
+    1006,
+    "cat \"$PROBE_OUT\" 2>/dev/null || true",
+    false,
+);
+pub const PROMPT_RAW_BYTES: Site = site(
+    "prompt-raw-bytes",
+    1022,
+    "PROMPT_RAW_BYTES=\"$(wc -c <\"$PROMPT_FILE\" | tr -d ' ')\"",
+    true,
+);
+pub const PROMPT_NONUL_BYTES: Site = site(
+    "prompt-nonul-bytes",
+    1023,
+    "PROMPT_NONUL_BYTES=\"$(tr -d '\\000' <\"$PROMPT_FILE\" | wc -c",
+    true,
+);
+pub const PROMPT_NUL_NOTE: Site = site(
+    "prompt-nul-note",
+    1026,
+    "echo \"NOTE: プロンプトファイルに NUL バイトが含まれる。",
+    true,
+);
+pub const PROMPT_TEXT: Site = site(
+    "prompt-text",
+    1029,
+    "PROMPT_TEXT=\"$(cat \"$PROMPT_FILE\")\"",
+    true,
+);
+pub const RUN_CD: Site = site("run-cd", 1034, "cd \"$CWD\" || die 20 internal", false);
+pub const RUN_RUN: Site = site(
+    "run-run",
+    1035,
+    "run_timeout \"$RUN_TIMEOUT\" \"${CMD[@]}\" </dev/null",
+    false,
+);
+pub const RUN_CD_BACK: Site = site(
+    "run-cd-back",
+    1036,
+    "cd \"$ORIG_PWD\" || die 20 internal",
+    false,
+);
+pub const OUT_CAT_TIMEOUT: Site = site("out-cat-timeout", 1041, "cat \"$RAW_OUT\"", true);
+pub const OUT_CAT_TIMEOUT_END: Site = site("out-cat-timeout-end", 1043, "fi", false);
+pub const OUT_CAT_FAILED: Site = site("out-cat-failed", 1046, "cat \"$RAW_OUT\"", true);
+pub const OUT_CAT_FAILED_END: Site = site("out-cat-failed-end", 1048, "fi", false);
+pub const OUT_CAT_OK: Site = site("out-cat-ok", 1054, "cat \"$RAW_OUT\"", true);
+
+const QUIET_RAW: &[u8] = b"cat \"$RAW_OUT\" 1>&9 2> /dev/null";
+pub const ON_ERR_CAT_NOTICE: Notice = notice(ON_ERR_FUNCTION, QUIET_RAW);
+pub const ON_SIGNAL_CAT_NOTICE: Notice = notice(ON_SIGNAL_FUNCTION, QUIET_RAW);
+/// 途中までの生出力を stdout にも出す `cat`(想定外の失敗・中止)。stdout へ出さないスクリプトでは `None`。
+pub const HALTED_CATS: Option<[(Site, Notice); 2]> = Some([
+    (ON_ERR_CAT, ON_ERR_CAT_NOTICE),
+    (ON_SIGNAL_CAT, ON_SIGNAL_CAT_NOTICE),
+]);
+pub const PROBE_FAIL_CAT_NOTICE: Notice =
+    notice(PROBE_FAIL_FUNCTION, b"cat \"$PROBE_OUT\" 2> /dev/null");
+pub const OUT_CAT_TIMEOUT_NOTICE: Notice = notice(OUT_CAT_TIMEOUT_END, b"cat \"$RAW_OUT\"");
+pub const OUT_CAT_FAILED_NOTICE: Notice = notice(OUT_CAT_FAILED_END, b"cat \"$RAW_OUT\"");
+pub const OUT_CAT_OK_NOTICE: Notice = notice(OUT_CAT_OK, b"cat \"$RAW_OUT\"");
+const HELP_GREP_TEXT: [&[u8]; 2] = [
+    b"grep -qw -- \"$WRITE_NAME\" \"$HELP_OUT\" 2> /dev/null",
+    b"grep -qw -- \"$WRITE_VALUE\" \"$HELP_OUT\" 2> /dev/null",
+];
+
+/// ヘルプ照合の `grep` が信号で死んだときの知らせ。行は、1 回目と 2 回目の照合で違う(基準の容器で測った)。
+// `review_agent` の側とは、旧版が `grep` を起動する行と文が違うので、まとめない。
+pub fn help_grep_notices(line: u32) -> [Notice; 2] {
+    let site = if line == HELP_GREP.line {
+        HELP_CHECK_END
+    } else {
+        HELP_SUB_NAME
+    };
+    HELP_GREP_TEXT.map(|command| notice(site, command))
+}
+
 /// 表の全部(単体テストが旧版の行と照らす)。
 pub const ALL: &[Site] = &[
     EXEC_SAVE,
@@ -445,6 +624,10 @@ pub const ALL: &[Site] = &[
     NOT_IN_TABLE,
     WRITE_FLAG_SHAPE,
     PROBE_FLAG_SHAPE,
+    TABLE_COMMAND,
+    TABLE_WRITE,
+    TABLE_PROBE,
+    RUN_START,
     TIMEOUT_CHECK,
     ON_SIGNAL_ECHO,
     TRAP_TERM,
@@ -500,4 +683,46 @@ pub const ALL: &[Site] = &[
     ARGV_CHECK,
     HELP_CHECK,
     DRY_RUN_PRINT,
+    BLOCK_HEAD,
+    BLOCK_CAT,
+    BLOCK_TAIL,
+    BLOCK_FUNCTION,
+    ON_ERR_FUNCTION,
+    ON_ERR_CAT,
+    TIMEOUT_CHECK_SECOND,
+    TIMEOUT_CHECK_END,
+    KILL_TREE,
+    KILL_GRACE_SLEEP,
+    ON_SIGNAL_FUNCTION,
+    ON_SIGNAL_CAT,
+    RUN_FUNCTION,
+    RUN_TOOL,
+    RUN_TOOL_WAIT,
+    RUN_DIRECT,
+    RUN_SLEEP,
+    RUN_DIRECT_WAIT,
+    HELP_CREATE,
+    HELP_RUN,
+    HELP_GREP,
+    HELP_SUB_NAME,
+    HELP_CHECK_END,
+    HELP_SUB_RUN,
+    HELP_SUB_GREP,
+    PROBE_CD,
+    PROBE_RUN,
+    PROBE_CD_BACK,
+    PROBE_FAIL_FUNCTION,
+    PROBE_FAIL_CAT,
+    PROMPT_RAW_BYTES,
+    PROMPT_NONUL_BYTES,
+    PROMPT_NUL_NOTE,
+    PROMPT_TEXT,
+    RUN_CD,
+    RUN_RUN,
+    RUN_CD_BACK,
+    OUT_CAT_TIMEOUT,
+    OUT_CAT_TIMEOUT_END,
+    OUT_CAT_FAILED,
+    OUT_CAT_FAILED_END,
+    OUT_CAT_OK,
 ];

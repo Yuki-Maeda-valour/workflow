@@ -139,7 +139,12 @@ fn script_variables_follow_bash_scoping() {
     vars.leave();
     assert_eq!(vars.value("rc"), Some(b"outer".to_vec()));
     // 識別子でない名前は追わない(そのまま子へ渡る)。
-    assert!(vars.exported().iter().all(|(n, _)| n != b"A-B"));
+    assert!(
+        vars.child(1, false, false)
+            .1
+            .iter()
+            .all(|(n, _)| n != b"A-B")
+    );
 }
 
 #[test]
@@ -147,12 +152,12 @@ fn lineno_rebuilds_only_after_a_mark() {
     let mut vars = Vars::new(&[(b"LINENO".to_vec(), b"1".to_vec())], true);
     vars.fork_at(404);
     vars.fork_at(500);
-    assert_eq!(vars.lineno.map(|l| l.value), Some(404));
+    assert_eq!(vars.lineno, Some(404));
     vars.mark();
     vars.fork_at(600);
-    assert_eq!(vars.lineno.map(|l| l.value), Some(600));
+    assert_eq!(vars.lineno, Some(600));
     vars.remake_at(2545);
-    assert_eq!(vars.lineno.map(|l| l.value), Some(2545));
+    assert_eq!(vars.lineno, Some(2545));
 }
 
 // ---- 道具のモックか LD_PRELOAD でしか起こせない失敗(Task 3.2) ----
@@ -191,19 +196,68 @@ impl Drop for TakeWorld {
     }
 }
 
-fn git_in(cwd: &std::path::Path, args: &[&str], check: bool) {
-    let done = std::process::Command::new("git")
+/// `scripts/support_git.py` の `QUIET` と同じ。commit の後に裏で始まる手入れが、`.git` の削除と競り合わないようにする(#600)。
+const NO_AUTO_MAINTENANCE: [&str; 6] = [
+    "-c",
+    "maintenance.auto=false",
+    "-c",
+    "gc.auto=0",
+    "-c",
+    "maintenance.autoDetach=false",
+];
+
+fn git_command(cwd: &std::path::Path, options: &[&str], args: &[&str]) -> std::process::Command {
+    let mut command = std::process::Command::new("git");
+    command
+        .args(options)
         .args(args)
         .current_dir(cwd)
         .env("HOME", cwd)
         .env_remove("GIT_DIR")
-        .envs(GIT_ENV)
+        .envs(GIT_ENV);
+    command
+}
+
+pub(super) fn git_in(cwd: &std::path::Path, args: &[&str], check: bool) {
+    git_in_with(cwd, args, check, &[]);
+}
+
+/// `git_in` の本体。環境を足せる(下のテストが、同じ道を通って git の記録を取るため)。
+fn git_in_with(cwd: &std::path::Path, args: &[&str], check: bool, env: &[(&str, &str)]) -> Vec<u8> {
+    let done = git_command(cwd, &NO_AUTO_MAINTENANCE, args)
+        .envs(env.iter().copied())
         .output()
         .unwrap();
     assert!(
         !check || done.status.success(),
         "配置の git {args:?} が失敗した"
     );
+    done.stderr
+}
+
+#[test]
+fn fixture_git_never_starts_background_maintenance() {
+    let world = take_world("clean");
+    let env = [("GIT_CONFIG_GLOBAL", "/dev/null"), ("GIT_TRACE", "2")];
+    let starts_maintenance = |trace: Vec<u8>| {
+        let trace = String::from_utf8_lossy(&trace).into_owned();
+        assert!(trace.contains("built-in: git commit"), "{trace}");
+        trace.contains("maintenance run") || trace.contains("gc --auto")
+    };
+    let commit = ["commit", "-q", "--allow-empty", "-m", "traced"];
+    let quiet = git_in_with(&world.repo, &commit, true, &env);
+    assert!(!starts_maintenance(quiet));
+    // 対照: 指定の無い commit は手入れを起こす(裏で続けずに終わらせてから、配置を消す)。
+    let control = git_command(
+        &world.repo,
+        &["-c", "maintenance.autoDetach=false"],
+        &commit,
+    )
+    .envs(env)
+    .output()
+    .unwrap();
+    assert!(control.status.success());
+    assert!(starts_maintenance(control.stderr));
 }
 
 /// 比較器の `new_world`(と `layout_unmerged`)と同じ配置。
@@ -519,7 +573,15 @@ fn take_child() {
         None => (point.clone(), 1),
     };
     let mut seen = 0;
+    // `hold:<置き場>:<地点>`=その地点の最初の回に、`rm` が消せない物を置く。差し込み点では、番号が 0 でなければ信号。
+    let mut hold = side.strip_prefix("hold:").map(str::to_string);
     let hook: super::shell::Hook = Box::new(move |name: &str| {
+        if let Some((folder, at)) = hold.as_deref().and_then(|h| h.split_once(':'))
+            && at == name
+        {
+            hold_folder(std::path::Path::new(&place), folder);
+            hold = None;
+        }
         if let Some(log) = side.strip_prefix("log:") {
             use std::io::Write;
             let mut file = std::fs::OpenOptions::new()
@@ -541,8 +603,25 @@ fn take_child() {
         if side.is_empty() {
             return Some(errno);
         }
-        if side == "signal" {
-            return Some(-errno);
+        if side == "soon" {
+            // 少し後に、このスレッドへ本物の信号を送る(待っている `waitpid` を起こす)。送り手は、このプロセスの子にしない。
+            let thread = std::fs::read_link("/proc/thread-self").unwrap();
+            let thread = thread.file_name().unwrap().to_string_lossy().into_owned();
+            let script = format!("(sleep 0.3; kill -{errno} {thread}) >/dev/null 2>&1 &");
+            let sent = std::process::Command::new("/bin/sh")
+                .args(["-c", &script])
+                .status()
+                .unwrap();
+            assert!(sent.success());
+            return None;
+        }
+        if side == "pending" {
+            // 次の区切りで罠が動く(差し込み点では、まだ確かめない)。
+            os::simulate_trap(errno);
+            return None;
+        }
+        if side == "signal" || side.starts_with("hold:") {
+            return (errno != 0).then_some(-errno);
         }
         if side == "fifo" {
             // 記録の snapshot に通常でない物(FIFO)を置く(旧版の「終わりの rm -rf "$WORK" の偽」と同じ場面)。
@@ -578,7 +657,190 @@ fn take_child() {
         .map(std::ffi::OsString::from)
         .collect();
     let code = super::main_entry_with(&argv, Some(hook));
+    // 起動した子を残したまま終わらない(旧版は、どの道でも子の終わりを待つ)。
+    let left = children();
+    if !left.is_empty() {
+        eprintln!("残った子: {left:?}");
+        std::process::exit(LEFT_CHILD);
+    }
     std::process::exit(i32::from(code));
+}
+
+/// 子を残して終わったことを表す、テストの子の終了値。
+const LEFT_CHILD: i32 = 98;
+
+/// このプロセスの、まだ回収していない子(調べられる機械だけ)。
+fn children() -> Vec<String> {
+    let mut found = Vec::new();
+    for task in std::fs::read_dir("/proc/self/task")
+        .into_iter()
+        .flatten()
+        .flatten()
+    {
+        let text = std::fs::read_to_string(task.path().join("children")).unwrap_or_default();
+        found.extend(text.split_whitespace().map(str::to_string));
+    }
+    found
+}
+
+/// 上限つきの読み取りの git を起動した直後に信号を受けたとき、git を残さず、作業用のフォルダも残さない(#580)。
+#[test]
+fn a_signal_right_after_the_bounded_git_leaves_no_child() {
+    use dev_workflow_platform::implement_guard as os;
+    let point = "fail:git:bounded-writer";
+    let world = take_world("下のリポジトリと .gitmodules");
+    let log = world.base.join("points");
+    let side = format!("log:{}", log.display());
+    assert_eq!(run_take_child(&world, "none", 0, &side, &[]).0, 0);
+    let count = std::fs::read_to_string(&log)
+        .unwrap()
+        .lines()
+        .filter(|name| *name == point)
+        .count();
+    assert!(count > 1);
+    for number in 1..=count {
+        for signal in [os::SIGTERM, os::SIGINT, os::SIGHUP] {
+            let world = take_world("下のリポジトリと .gitmodules");
+            let at = format!("{point}#{number}");
+            let (code, out, err) = run_take_child(&world, &at, i64::from(signal), "pending", &[]);
+            assert_eq!(
+                (code, out, err),
+                (20, Vec::new(), Vec::new()),
+                "{at} {signal}"
+            );
+            let left =
+                std::fs::read_dir(world.base.join("state/dev-workflow")).map_or(0, Iterator::count);
+            assert_eq!(left, 0, "{at} {signal}");
+        }
+    }
+}
+
+/// 上限つきの読み取りを終え、git の終わりを待っている間に信号を受けたとき、git を残さず、すぐに終わる(#580)。
+/// git は、出力を閉じた後も終わらない物に替える。
+#[test]
+fn a_signal_while_waiting_for_the_bounded_git_leaves_no_child() {
+    use dev_workflow_platform::implement_guard as os;
+    use std::os::unix::fs::PermissionsExt;
+    // 信号を待つスレッドへ送るために、その番号を /proc で調べる。
+    if !std::path::Path::new("/proc/self/task").is_dir() {
+        return;
+    }
+    let path = std::env::var("PATH").unwrap();
+    let real = std::env::split_paths(&path)
+        .map(|folder| folder.join("git"))
+        .find(|git| git.is_file())
+        .unwrap();
+    for signal in [os::SIGTERM, os::SIGINT, os::SIGHUP] {
+        let world = take_world("下のリポジトリと .gitmodules");
+        let bin = world.base.join("slow");
+        std::fs::create_dir(&bin).unwrap();
+        let git = bin.join("git");
+        let text = format!(
+            "#!/bin/sh\ncase \" $* \" in *' --stage '*) '{0}' \"$@\"; exec sleep 60 >&-;; esac\nexec '{0}' \"$@\"\n",
+            real.display()
+        );
+        std::fs::write(&git, text).unwrap();
+        std::fs::set_permissions(&git, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let search = format!("{}:{path}", bin.display());
+        let started = std::time::Instant::now();
+        let (code, out, err) = run_take_child(
+            &world,
+            "fail:bounded-wait",
+            i64::from(signal),
+            "soon",
+            &[("PATH", &search)],
+        );
+        assert_eq!((code, out, err), (20, Vec::new(), Vec::new()), "{signal}");
+        assert!(started.elapsed().as_secs() < 30, "{signal}");
+        let left =
+            std::fs::read_dir(world.base.join("state/dev-workflow")).map_or(0, Iterator::count);
+        assert_eq!(left, 0, "{signal}");
+    }
+}
+
+/// 記録の中の `folder`。
+fn held_folders(place: &std::path::Path, folder: &str) -> Vec<std::path::PathBuf> {
+    std::fs::read_dir(place)
+        .unwrap()
+        .map(|entry| entry.unwrap().path().join(folder))
+        .filter(|path| path.is_dir())
+        .collect()
+}
+
+/// 記録の中の `folder` に、`rm` が消せない物(書けないフォルダの中のファイル)を置く。
+fn hold_folder(place: &std::path::Path, folder: &str) {
+    use std::os::unix::fs::PermissionsExt;
+    let folders = held_folders(place, folder);
+    assert_eq!(folders.len(), 1, "記録が 1 つ在る地点で置く");
+    let held = folders[0].join("held");
+    std::fs::create_dir(&held).unwrap();
+    std::fs::write(held.join("x"), "").unwrap();
+    std::fs::set_permissions(&held, std::fs::Permissions::from_mode(0o500)).unwrap();
+}
+
+/// 後始末の `rm` が失敗するときの、文の並びと終了値(#580。基準の容器の旧版で測った)。
+#[test]
+fn a_folder_that_stays_ends_like_the_old_version() {
+    use dev_workflow_platform::implement_guard as os;
+    use std::os::unix::fs::PermissionsExt;
+    // 旧版を測ったのは Linux の基準の容器だけ。
+    if !cfg!(target_os = "linux") {
+        return;
+    }
+    let (term, int, hup) = (os::SIGTERM, os::SIGINT, 1);
+    let git = "git:ls-files-other";
+    let (end, trap) = ("rm-work-end", "trap-rm-work");
+    let cases: &[(&str, &str, i32, &str)] = &[
+        // 終わりの `rm`(行 2659)だけが失敗する。
+        (".work", end, 0, "rm 2659 rm"),
+        // 終わりの `rm` の最中に信号を受ける。
+        (".work", end, term, "rm rm rm"),
+        (".work", end, hup, "rm rm rm"),
+        (".work", end, int, "rm rm 300 rm"),
+        // EXIT の罠の `rm` の最中に信号を受ける。
+        (".work", trap, term, "rm 2659 rm rm pop"),
+        (".work", trap, hup, "rm 2659 rm rm pop"),
+        (".work", trap, int, "rm 2659 rm rm pop"),
+        // git の間に信号を受ける。
+        (".work", git, term, "rm 300 rm"),
+        (".work", git, hup, "rm 300 rm"),
+        (".work", git, int, "rm 300 rm"),
+        ("snapshot", git, term, "rm 301 rm"),
+        ("snapshot", git, hup, "rm 301 rm"),
+        ("snapshot", git, int, "rm 301 rm"),
+    ];
+    for (folder, point, signal, expected) in cases {
+        let world = take_world("clean");
+        let side = format!("hold:{folder}:{git}");
+        let (code, out, err) = run_take_child(&world, point, i64::from(*signal), &side, &[]);
+        for path in held_folders(&world.base.join("state/dev-workflow"), folder) {
+            let open = std::fs::Permissions::from_mode(0o700);
+            std::fs::set_permissions(path.join("held"), open).unwrap();
+        }
+        let text = String::from_utf8(err).unwrap();
+        let lines: Vec<&str> = text
+            .lines()
+            .map(|line| {
+                if line.starts_with("rm: cannot remove '") && line.ends_with("held/x': Permission denied") {
+                    "rm"
+                } else if line
+                    == "implement-guard.sh: line 1: pop_var_context: head of shell_variables not a function context"
+                {
+                    "pop"
+                } else {
+                    line.strip_prefix("ERROR [internal] 予期しない失敗(終了コード 1・行 ")
+                        .and_then(|rest| rest.strip_suffix(')'))
+                        .unwrap_or(line)
+                }
+            })
+            .collect();
+        assert_eq!(lines.join(" "), *expected, "{folder} {point} {signal}");
+        assert_eq!(
+            (code, out.is_empty()),
+            (1, true),
+            "{folder} {point} {signal}"
+        );
+    }
 }
 
 #[test]
@@ -793,6 +1055,7 @@ fn bounded_child() {
     let runner = super::git::Runner::new(&context.startup, context.path.as_deref());
     let vars = super::vars::Vars::new(&imported, false);
     let mut take = super::take::Take {
+        function_line: 0,
         shell: &mut shell,
         context: &context,
         runner,
@@ -1094,6 +1357,7 @@ fn selector_child() {
     let runner = super::git::Runner::new(&context.startup, context.path.as_deref());
     let vars = super::vars::Vars::new(&imported, false);
     let mut take = super::take::Take {
+        function_line: 0,
         shell: &mut shell,
         context: &context,
         runner,
@@ -1194,6 +1458,9 @@ fn selector_trees_match_the_measured_old_version() {
 
 const EXPECTED_OLD_TAKE_SIGNALS: &str =
     include_str!("../../../../../ci/implement_guard_take_fixtures/expected_old_take_signals.json");
+/// Rust だけにある `mkfifo` の地点の期待。直す前の旧版で測った値。直した旧版には無い地点(#596)。
+pub(super) const RUST_ONLY_MKFIFO: &str =
+    include_str!("../../../../../ci/implement_guard_fixtures/rust_only_mkfifo.json");
 
 /// `implement_guard_measure.py` の `fixed_hooks` と同じ(hooks の見本を決まった 2 つにする)。
 fn fixed_hooks(repo: &std::path::Path) {
@@ -1242,8 +1509,12 @@ fn take_signals_match_the_measured_old_version() {
     }
     let data: serde_json::Value = serde_json::from_str(EXPECTED_OLD_TAKE_SIGNALS).unwrap();
     let records = data["signals"].as_array().unwrap();
-    assert!(records.len() > 200);
-    for record in records {
+    // 旧版と比べる分と、Rust だけの分(合計 234)。
+    assert!(records.len() >= 228);
+    let only: serde_json::Value = serde_json::from_str(RUST_ONLY_MKFIFO).unwrap();
+    let only = only["take_signals"].as_array().unwrap();
+    assert!(only.len() >= 6);
+    for record in records.iter().chain(only) {
         let layout = record["layout"].as_str().unwrap();
         let number = match record["signal"].as_str().unwrap() {
             "TERM" => 15,

@@ -19,6 +19,17 @@ import check_dist_launch as checker
 
 
 LEGACY_FILES = ("loop-state.py", "environment-guard.py", "loop.sh")
+PLUGIN = checker.ROOT / "plugins/dev-workflow"
+# 偽の入口の、#626 の 2 コマンドと #574 の入力の枝。rust では Rust の代わりに本物の旧版を起動する(固定の期待は旧版と同じ)。
+# 未設定・legacy では、本物の入口と同じく、入口の隣の <名前>.sh を物理パスで起動する。
+GUARD_BRANCHES = """case "${{DEV_WORKFLOW_ENGINE-unset}}:${{1-}}" in
+  rust:implement-guard|rust:diff-snapshot) name=$1; shift; exec bash {do}/"$name.sh" "$@" ;;
+  *:implement-guard|*:diff-snapshot)
+    root=$(cd -P "${{0%/*}}/../.." && pwd -P); name=$1; shift
+    exec bash "$root/skills/do-task/scripts/$name.sh" "$@" ;;
+  rust:loop-state) if [ "${{2-}}" = snapshot ]; then shift; exec {python} -B {ship}/loop-state.py "$@"; fi ;;
+esac""".format(do=shlex.quote(str(PLUGIN / checker.DO_SCRIPTS)), ship=shlex.quote(str(PLUGIN / checker.SHIP_SCRIPTS)),
+               python=shlex.quote(sys.executable))
 
 
 class DistLaunchTest(unittest.TestCase):
@@ -58,7 +69,12 @@ class DistLaunchTest(unittest.TestCase):
         scripts = self.root / "plugins/dev-workflow" / checker.SHIP_SCRIPTS
         scripts.mkdir(parents=True)
         for name in LEGACY_FILES:
-            shutil.copyfile(checker.ROOT / "plugins/dev-workflow" / checker.SHIP_SCRIPTS / name, scripts / name)
+            shutil.copyfile(PLUGIN / checker.SHIP_SCRIPTS / name, scripts / name)
+        # D3 の 2 コマンドの使い方の期待も、検査する plugin の中の旧版の字面から作る。
+        scripts = self.root / "plugins/dev-workflow" / checker.DO_SCRIPTS
+        scripts.mkdir(parents=True)
+        for name in checker.GUARD_COMMANDS:
+            shutil.copyfile(PLUGIN / checker.DO_SCRIPTS / f"{name}.sh", scripts / f"{name}.sh")
         self.configure("linux", "x86_64", checker.BINARIES[0])
         self.env = mock.patch.dict(os.environ, {
             "PATH": str(self.tools) + os.pathsep + os.environ.get("PATH", os.defpath),
@@ -75,7 +91,8 @@ class DistLaunchTest(unittest.TestCase):
         self.outputs = {
             ("--version",): f"dev-workflow 0.1.0 (source_input_sha256: {'a' * 64})\n",
             ("--help",): ("Usage:\n  --version\n  --help\n  probe --json\n  probe --self-sha256\n"
-                          "  loop-state COMMAND\n  environment-guard COMMAND\n  environment-guard-held COMMAND\n"),
+                          "  loop-state COMMAND\n  environment-guard COMMAND\n  environment-guard-held COMMAND\n"
+                          "  implement-guard COMMAND [ARGS...]\n  diff-snapshot [ARGS...]\n"),
             ("probe", "--json"): json.dumps(self.info) + "\n",
             ("probe", "--self-sha256"): self.hashes[relative] + "\n",
         }
@@ -97,6 +114,7 @@ class DistLaunchTest(unittest.TestCase):
                  '  shift',
                  '  exec ' + shlex.quote(sys.executable) + ' -B ' + shlex.quote(str(checker.ROOT / "plugins/dev-workflow/skills/create-task/scripts/resolve-task-dir.py")) + ' "$@"',
                  'fi',
+                 GUARD_BRANCHES,
                  'case "${DEV_WORKFLOW_ENGINE-unset}:$*" in']
         for (engine, args), (status, stdout, stderr) in self.responses.items():
             lines.extend([
@@ -151,9 +169,21 @@ class DistLaunchTest(unittest.TestCase):
                 resolver_calls = self.log.read_text().splitlines()[12:27]
                 self.assertEqual(len(resolver_calls), 15)
                 # D2 の 3 コマンド: rust・未設定・legacy の順に 1 回ずつ。旧版の使い方は配布入口を経ずに比べる。
-                self.assertEqual(self.log.read_text().splitlines()[27:], [
+                self.assertEqual(self.log.read_text().splitlines()[27:36], [
                     f"{engine}|{name} --help|/" for name in checker.NATIVE_COMMANDS for engine in ("rust", "unset", "legacy")])
                 self.assertEqual(result["native_cases"], 9)
+                # D3 の 2 コマンドの rust の 9 件と、#574 の 3 件。間に、未設定・legacy の受け渡しの 8 件
+                # (引数に改行が 1 つあるので 2 行ずつ)がある。
+                rest = self.log.read_text().splitlines()[36:]
+                self.assertEqual([line.split("|")[0] for line in rest[9:25:2]], ["unset", "unset", "legacy", "legacy"] * 2)
+                rest = [line for line in rest if line.startswith("rust|")]
+                self.assertEqual([line.split("|")[0] + " " + " ".join(line.split("|")[1].split()[:2]) for line in rest], [
+                    "rust implement-guard --help", "rust diff-snapshot --help", "rust implement-guard take",
+                    "rust implement-guard compare", "rust implement-guard compare", "rust diff-snapshot --cwd",
+                    "rust diff-snapshot --cwd", "rust diff-snapshot --print-exclude-ere", "rust implement-guard cleanup",
+                    *["rust loop-state snapshot"] * 3])
+                self.assertEqual((result["guard_cases"], result["guard_legacy_cases"], result["issue_574_cases"]), (9, 8, 3))
+                self.assertEqual(result["guard_installed_cases"], 0)      # 本物の旧版は、実際の導入先だけで流す
                 self.assertIs(result["native_compared"], sys.version_info[:2] == (3, 10))
                 for engine in ("unset", "legacy", "rust"):
                     self.assertEqual(sum(line.startswith(engine + "|resolve-task-dir ") for line in resolver_calls), 5)
@@ -236,6 +266,111 @@ class DistLaunchTest(unittest.TestCase):
                 self.responses["rust", ("--help",)] = (0, self.outputs["--help",].replace(f"  {name} COMMAND\n", ""), "")
                 self.write_launch()
                 self.assert_rejected("--help")
+
+    def test_help_must_list_the_two_guard_commands(self):
+        for usage in checker.GUARD_USAGE:
+            with self.subTest(usage=usage):
+                self.responses["rust", ("--help",)] = (0, self.outputs["--help",].replace(f"  {usage}\n", ""), "")
+                self.write_launch()
+                self.assert_rejected("--help")
+
+    def altered_run(self, chosen, change):
+        """chosen に当たる起動の結果だけを、change で変える checker.run。"""
+        real_run = checker.run
+
+        def altered(command, *, cwd, env, code=0):
+            if chosen(command[1:]):
+                if change == "status":
+                    failed = subprocess.CompletedProcess(command, code + 1, b"", b"")
+                    with mock.patch.object(checker.subprocess, "run", return_value=failed):
+                        return real_run(command, cwd=cwd, env=env, code=code)
+                result = real_run(command, cwd=cwd, env=env, code=code)
+                if callable(change):
+                    change(command)
+                else:
+                    setattr(result, change, getattr(result, change) + b"x")
+                return result
+            return real_run(command, cwd=cwd, env=env, code=code)
+        return mock.patch.object(checker, "run", side_effect=altered)
+
+    def check_guard(self):
+        return checker.check_guard_commands(self.root / "plugins/dev-workflow", self.launch, env=dict(os.environ))
+
+    def test_guard_commands_reject_each_wrong_status_stdout_and_stderr(self):
+        self.assertEqual(self.check_guard(), 9)
+        calls = (("implement-guard", "--help"), ("diff-snapshot", "--help"), ("implement-guard", "take"),
+                 ("implement-guard", "compare", "0"), ("implement-guard", "compare", "1"), ("diff-snapshot", "--out"),
+                 ("diff-snapshot", "--precheck"), ("diff-snapshot", "--print-exclude-ere"), ("implement-guard", "cleanup"))
+        for call in calls:
+            def chosen(args, call=call):
+                return args[0] == call[0] and call[1] in args and (len(call) == 2 or args[-1] == call[2])
+            for change in ("status", "stdout", "stderr"):
+                with self.subTest(call=call, change=change), self.altered_run(chosen, change), \
+                        self.assertRaisesRegex(ValueError, "終了コード|固定の期待|不正"):
+                    self.check_guard()
+
+    def test_real_install_also_runs_the_real_legacy_scripts(self):
+        called = []
+
+        def guarded(plugin_root, launch, *, env, engine="rust"):
+            called.append(engine)
+            return 9
+        with mock.patch.object(checker, "check_guard_commands", side_effect=guarded), \
+                mock.patch.object(checker.platform, "system", return_value="Linux"), \
+                mock.patch.object(checker.platform, "machine", return_value="x86_64"):
+            self.assertEqual(checker.check_plugin_launch(self.root / "plugins/dev-workflow")["guard_installed_cases"], 18)
+        self.assertEqual(called, ["rust", None, "legacy"])
+
+    def test_guard_commands_reject_changed_files(self):
+        def leak(command):
+            with open(command[command.index("--out") + 1], "ab") as stream:
+                stream.write(b"new-secret\n")
+
+        def remain(command):
+            Path(command[command.index("--state") + 1]).mkdir()
+
+        for option, change, message in (("--out", leak, "差分の写し"), ("cleanup", remain, "記録が残りました")):
+            with self.subTest(option=option), self.altered_run(lambda args: option in args, change), \
+                    self.assertRaisesRegex(ValueError, message):
+                self.check_guard()
+
+    def test_guard_legacy_rejects_each_broken_hand_over(self):
+        self.assertEqual(checker.check_guard_legacy(self.launch, env=dict(os.environ)), 8)
+        text = self.launch.read_text(encoding="utf-8")
+        for old, new in (("name=$1; shift\n", "name=$1\n"),                                      # コマンド名を引数に残す
+                         ("pwd -P); name", "pwd -P)/bin/..; name"),                               # 物理パスにしない
+                         ('$name.sh" "$@" ;;\n  rust:loop', '$name.sh" $@ ;;\n  rust:loop'),      # 引数の境界を失う
+                         ('$name.sh" "$@" ;;\n  rust:loop', '$name.sh" "$@" || exit 1 ;;\n  rust:loop'),
+                         ('exec bash "$root', 'cd / && exec bash "$root')):
+            changed = text.replace(old, new)
+            if "|| exit 1" in new:
+                changed = changed.replace('exec bash "$root', 'bash "$root')                    # 終了値を変える
+            with self.subTest(new=new):
+                self.assertNotEqual(changed, text)
+                self.launch.write_text(changed, encoding="utf-8")
+                with self.assertRaisesRegex(ValueError, "終了コード|固定の期待"):
+                    checker.check_guard_legacy(self.launch, env=dict(os.environ))
+
+    def test_issue_574_rejects_dropped_patterns_and_accepted_bad_profiles(self):
+        self.assertEqual(checker.check_issue_574(self.launch, env=dict(os.environ)), 3)
+
+        def drop(command):
+            path = Path(command[command.index("--out") + 1])
+            if path.exists():
+                data = json.loads(path.read_text(encoding="utf-8"))
+                data["secret_patterns"][0]["patterns"].remove("private/*")
+                path.write_text(json.dumps(data), encoding="utf-8")
+
+        def leave(command):
+            Path(command[command.index("--out") + 1]).write_text("{}", encoding="utf-8")
+
+        for number, change, message in ((1, drop, "機密指定が固定の期待と違います"), (2, leave, "記録が残りました"),
+                                        (3, leave, "記録が残りました"), (1, "status", "終了コード"), (2, "status", "終了コード"),
+                                        (3, "status", "終了コード"), (1, "stderr", "固定の期待"), (2, "stderr", "固定の期待")):
+            with self.subTest(number=number, change=message), \
+                    self.altered_run(lambda args: any(str(arg).endswith(f"/state-{number}.json") for arg in args), change), \
+                    self.assertRaisesRegex(ValueError, message):
+                checker.check_issue_574(self.launch, env=dict(os.environ))
 
     def test_version_must_match_probe(self):
         for output in ("", "dev-workflow 9.0.0\n", self.outputs["--version",].rstrip("\n")):
@@ -388,7 +523,7 @@ class DistLaunchTest(unittest.TestCase):
         if platform.system() == "Darwin":
             self.mac_tools()
         command = [sys.executable, "-B", str(checker.ROOT / "scripts/check_dist_launch.py"), "--root", str(self.root)]
-        result = subprocess.run(command, cwd=self.root.parent, capture_output=True, timeout=20)
+        result = subprocess.run(command, cwd=self.root.parent, capture_output=True, timeout=120)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stderr, b"")
         self.assertIn("配布入口: 合格".encode(), result.stdout)
@@ -444,13 +579,14 @@ class DistWorkflowTest(unittest.TestCase):
             {"platform": "macos-x86_64", "runner": "macos-15-intel"},
             {"platform": "macos-arm64", "runner": "macos-15"},
         ])
-        checkout, policy, launch = job["steps"]
+        checkout, policy, launch, reading = job["steps"]
         native_checkout = native["jobs"]["policy"]["steps"][0]
         self.assertEqual(checkout["uses"], native_checkout["uses"])
         self.assertEqual(checkout["with"], {**native_checkout["with"], "fetch-depth": 1})
         self.assertIs(checkout["with"]["persist-credentials"], False)
         self.assertEqual(policy["run"], "python3 -B native/ci/check_workflow.py")
         self.assertEqual(launch["run"], "python3 -B scripts/check_dist_launch.py --root .")
+        self.assertEqual(reading["run"], "python3 -B scripts/test_loop_permission_shell.py")
         self.assertEqual([step["uses"] for step in job["steps"] if "uses" in step], [checkout["uses"]])
 
 

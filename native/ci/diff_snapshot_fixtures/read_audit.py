@@ -6,7 +6,7 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
-from .compare import AuditEvent, audit_reads, fixed, run, same_result, unchanged
+from .compare import AuditEvent, audit_reads, fixed, run, rust_argv, same_result, unchanged
 
 STRING = r'"(?:[^"\\]|\\.)*"'
 TRACE_CALLS = '%process,open,openat,read,pread64,mmap,close,dup,dup2,dup3,chdir,fchdir,link,linkat,rename,renameat,renameat2'
@@ -33,29 +33,37 @@ class Process:
     cwd: bytes = b''
 
 
+def unread(reason, operation):
+    """読めなかった記録の行そのものを、失敗の文に出す(#614)。本文を記録しない設定の行だけに使う。"""
+    return AssertionError(f'{reason}: {operation[:1000]!r}')
+
+
 def ordered_calls(raw):
-    """子が先に出力しても、clone開始時点のfdを引き継げる順序へ復元する。"""
+    """子が先に出力しても、clone開始時点のfdを引き継げる順序へ復元する。
+
+    ほかのプロセスの行が挟まって2行に分かれた呼出しは、つなぐと閉じ括弧の前に空白が残る(例: `rename("a", "b" ) = 0`)。
+    読む側は、この空白を許す(#614)。"""
     pending, records = {}, []
     for line in raw.decode('ascii').splitlines():
         match = re.match(r'^(\d+)\s+(.*)$', line)
         if not match:
-            raise AssertionError('straceのPID列がありません')
+            raise unread('straceのPID列がありません', line)
         pid, operation = int(match[1]), match[2]
         if operation.endswith('<unfinished ...>'):
             if pid in pending:
-                raise AssertionError('straceの未完了呼出しが重複しています')
+                raise unread('straceの未完了呼出しが重複しています', line)
             pending[pid] = (len(records), operation[:-len('<unfinished ...>')])
             records.append(None)
         elif operation.startswith('<... '):
             resume = re.match(r'<\.\.\. \w+ resumed>(.*)$', operation)
             if resume is None or pid not in pending:
-                raise AssertionError('straceの再開呼出しが不正です')
+                raise unread('straceの再開呼出しが不正です', line)
             index, beginning = pending.pop(pid)
             records[index] = (pid, beginning + resume[1])
         else:
             records.append((pid, operation))
     if pending or any(record is None for record in records):
-        raise AssertionError('straceに回収できていない呼出しがあります')
+        raise unread('straceに回収できていない呼出しがあります', '・'.join(f'{pid} {beginning}' for pid, (_, beginning) in pending.items()))
     return records
 
 
@@ -84,7 +92,7 @@ def parse_trace(raw, *, cwd, secret_identities, git_executables):
         if operation.startswith('execve(') and re.search(r'\)\s+= 0$', operation):
             match = re.match(r'execve\((' + STRING + r'), \[(.*?)\], ', operation)
             if match is None or '...' in match[2]:
-                raise AssertionError('straceの実行引数が欠落しています')
+                raise unread('straceの実行引数が欠落しています', operation)
             executable = cbytes(match[1])
             argv = tuple(cbytes(value) for value in re.findall(STRING, match[2]))
             process.executable = os.path.realpath(executable)
@@ -103,28 +111,28 @@ def parse_trace(raw, *, cwd, secret_identities, git_executables):
                 processes[child] = Process(process.executable, process.argv, dict(process.fds), process.cwd)
             continue
         if operation.startswith('chdir(') and operation.endswith('= 0'):
-            match = re.match(r'chdir\((' + STRING + r')\)', operation)
-            if match:
-                path = cbytes(match[1])
-                process.cwd = os.path.normpath(os.path.join(process.cwd, path))
+            match = re.match(r'chdir\((' + STRING + r')\s*\)', operation)
+            if match is None:
+                raise unread('straceのchdirを解釈できません', operation)
+            process.cwd = os.path.normpath(os.path.join(process.cwd, cbytes(match[1])))
             continue
         if operation.startswith('fchdir(') and operation.endswith('= 0'):
-            match = re.match(r'fchdir\((\d+)(?:<([^>]+)>)?\)', operation)
+            match = re.match(r'fchdir\((\d+)(?:<([^>]+)>)?\s*\)', operation)
             if match is None:
-                raise AssertionError('straceのfchdirを解釈できません')
+                raise unread('straceのfchdirを解釈できません', operation)
             base = cbytes('"' + match[2] + '"') if match[2] else process.fds.get(int(match[1]))
             if base is None:
                 raise AssertionError('fchdirのfdが追跡されていません')
             process.cwd = base
             continue
         if operation.startswith(('link(','linkat(','rename(','renameat(','renameat2(')) and operation.endswith('= 0'):
-            ordinary=re.match(r'(link|rename)\(('+STRING+r'), ('+STRING+r')\)',operation)
+            ordinary=re.match(r'(link|rename)\(('+STRING+r'), ('+STRING+r')\s*\)',operation)
             if ordinary:
                 old=os.path.normpath(os.path.join(process.cwd,cbytes(ordinary[2])))
                 new=os.path.normpath(os.path.join(process.cwd,cbytes(ordinary[3])))
             else:
                 relative=re.match(r'(?:linkat|renameat2?)\(([^,]+), ('+STRING+r'), ([^,]+), ('+STRING+r')',operation)
-                if relative is None:raise AssertionError('hardlink/renameを解釈できません')
+                if relative is None:raise unread('hardlink/renameを解釈できません',operation)
                 old=os.path.normpath(os.path.join(base_for(relative[1],process),cbytes(relative[2])))
                 new=os.path.normpath(os.path.join(base_for(relative[3],process),cbytes(relative[4])))
             if old in secret_identities:secret_identities[new]=secret_identities[old]
@@ -134,18 +142,18 @@ def parse_trace(raw, *, cwd, secret_identities, git_executables):
             if operation.startswith('openat('):
                 match = re.match(r'openat\(([^,]+), (' + STRING + r'),', operation)
                 if match is None:
-                    raise AssertionError('straceのopenatを解釈できません')
+                    raise unread('straceのopenatを解釈できません', operation)
                 descriptor, path = match[1], cbytes(match[2])
                 base = base_for(descriptor,process) if not os.path.isabs(path) else process.cwd
             else:
                 match = re.match(r'open\((' + STRING + r'),', operation)
                 if match is None:
-                    raise AssertionError('straceのopenを解釈できません')
+                    raise unread('straceのopenを解釈できません', operation)
                 path, base = cbytes(match[1]), process.cwd
             path = os.path.normpath(os.path.join(base, path))
             result = re.search(r'\)\s+= (-?\d+)(?:<([^>]+)>)?', operation)
             if result is None:
-                raise AssertionError('straceのopen結果がありません')
+                raise unread('straceのopen結果がありません', operation)
             fd = int(result[1])
             resolved = cbytes(chr(34) + result[2] + chr(34)) if result[2] else path
             if fd >= 0:
@@ -160,7 +168,8 @@ def parse_trace(raw, *, cwd, secret_identities, git_executables):
             match = re.match(r'(?:read|pread64)\((0x[0-9a-f]+|\d+)(?:<([^>]+)>)?,', operation)
             result = re.search(r'\)\s+= (-1|0x[0-9a-f]+|\d+)(?:\s|$)', operation)
             if match is None or result is None:
-                raise AssertionError('straceのraw readを解釈できません')
+                # 引用符のある行は、本文が入っているかもしれないので出さない。
+                raise unread('straceのraw readを解釈できません', '(引用符があるので出さない)' if '"' in operation else operation)
             if '"' in operation[match.end():]:
                 raise AssertionError('本文バッファを記録するstrace設定です')
             fd, amount = number(match[1]), number(result[1])
@@ -236,7 +245,7 @@ def traced_pair(fixture, binary, *, legacy, marker, link_creation_mutant=False):
                 identities[os.fsencode(path)] = identity
     git = os.fsencode(os.path.realpath(shutil.which('git')))
     all_events, results = [], []
-    for name, command in (('legacy', ['bash', str(legacy)]), ('rust', [str(binary)])):
+    for name, command in (('legacy', ['bash', str(legacy)]), ('rust', rust_argv(binary))):
         fixture.clean_outputs()
         before = fixture.input_state()
         trace = fixture.root / (name + '.strace')

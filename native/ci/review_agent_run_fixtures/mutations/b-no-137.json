@@ -1,0 +1,11 @@
+{
+ "name": "b-no-137",
+ "group": "時間切れ",
+ "case": "TERMを無視-道1",
+ "required": "137 の読み替え",
+ "about": "時間切れの後の終了値 137 を時間切れと読まない",
+ "file": "native/crates/cli/src/commands/implement_agent/runner.rs",
+ "function": "normalize",
+ "old": "matches!(status, 137 | 143)",
+ "new": "matches!(status, 143)"
+}

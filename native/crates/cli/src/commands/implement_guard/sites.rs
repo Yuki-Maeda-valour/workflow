@@ -1,4 +1,4 @@
-//! 失敗の場所の表。旧版(sha256 `b958cc12…`)の行番号と、その行の字面の一部と、ERR の罠が働くか。
+//! 失敗の場所の表。旧版(sha256 `42f34a93…`)の行番号と、その行の字面の一部と、ERR の罠が働くか。
 //! bash の文(`implement-guard.sh: line <行>: …`)と ERR の罠の行(`…(終了コード <値>・行 <行>)`)は、
 //! この表の行番号で出す。Rust のソースの行番号へ置き換えない。単体テストが、旧版のその行に字面が
 //! あることを確かめる(`tests.rs`)。
@@ -431,6 +431,12 @@ pub const PROBE_DEPTH_SECOND: Site = site(
     "isolated_config_git config --file \"$CONFIG_PARSE",
     false,
 );
+pub const RESERVE_READ_SIZE: Site = site(
+    "reserve-read-size",
+    718,
+    "size=\"$(config_target_size \"$1\" 2>/dev/null)\"",
+    false,
+);
 pub const PROBE_DEPTH_CAT: Site = site(
     "probe-depth-cat",
     816,
@@ -596,37 +602,37 @@ pub const BOUNDED_TRUNCATE: Site = site(
 pub const BOUNDED_SELECTOR: Site = site(
     "bounded-selector",
     1683,
-    "( selector_git_raw \"$@\" >\"$fifo\" 2>/dev/null ) &",
+    "( selector_git_raw \"$@\" )",
     false,
 );
 pub const BOUNDED_ISOLATED: Site = site(
     "bounded-isolated",
     1685,
-    "( isolated_config_git \"$@\" >\"$fifo\" 2>/dev/null ",
+    "( isolated_config_git \"$@\" )",
     false,
 );
 pub const BOUNDED_EFFECTIVE: Site = site(
     "bounded-effective",
     1687,
-    "( git \"${GIT_PRE[@]}\" -C \"$TOP\" \"$@\" >\"$fifo\" 2>",
+    "( git \"${GIT_PRE[@]}\" -C \"$TOP\" \"$@\" )",
     false,
 );
 pub const BOUNDED_OPEN: Site = site(
     "bounded-open",
     1692,
-    "exec 6<\"$fifo\" || { kill \"$writer\" 2>/dev/null |",
+    "# 上の local の名前と値は git の子の環境に出る",
     false,
 );
 pub const BOUNDED_DD: Site = site(
     "bounded-dd",
     1704,
-    "dd bs=\"$bs\" count=\"$count\" <&6 >>\"$out\" 2>/dev/n",
+    "dd bs=\"$bs\" count=\"$count\" >>\"$out\" 2>/dev/null |",
     false,
 );
 pub const BOUNDED_PROBE: Site = site(
     "bounded-probe",
     1710,
-    "if [ \"$rc\" -eq 0 ]; then dd bs=1 count=1 <&6 >\"$",
+    "if [ \"$rc\" -eq 0 ]; then dd bs=1 count=1 >\"$prob",
     false,
 );
 pub const INCLUDE_KEYS_LOOP: Site = Site {
@@ -672,6 +678,8 @@ pub const ROOTS_NOSYSTEM_BOOL: Site = site(
     "if bool=\"$(env -u GIT_CONFIG -u GIT_CONFIG_GLOBA",
     false,
 );
+/// 上のコマンド置換の最後の行。bash は、子の `LINENO` と NUL の警告に、この行を出す。
+pub const ROOTS_NOSYSTEM_BOOL_END: u32 = 1809;
 pub const ROOTS_VAR_SYSTEM: Site = site(
     "roots-var-system",
     1814,
@@ -1159,6 +1167,12 @@ pub const CLEANUP_TMP_RM: Site = site(
     "if [ -n \"${WORK:-}\" ]; then rm -rf -- \"$WORK\"; fi",
     true,
 );
+pub const CLEANUP_STATE_RM: Site = site(
+    "cleanup-state-rm",
+    301,
+    "if [ -n \"${NEW_STATE:-}\" ] && [ \"${TAKE_DONE:-0}\" -eq 0 ]",
+    true,
+);
 pub const SAT_MUL: Site = site("sat-mul", 741, "else SAT=$((a * b)); fi", false);
 pub const NEW_CONTEXT_DEPTH: Site = site(
     "new-context-depth",
@@ -1307,6 +1321,7 @@ pub const SELECT_HEAD_CAT: Site = site(
 /// S3I-C の表の全部(単体テストが旧版の行と照らす)。
 pub const VERIFY_ALL: &[Site] = &[
     CLEANUP_TMP_RM,
+    CLEANUP_STATE_RM,
     SAT_MUL,
     NEW_CONTEXT_DEPTH,
     CONTEXT_LOAD_FIRST,
@@ -1350,6 +1365,7 @@ pub const TAKE_ALL: &[Site] = &[
     PROBE_DEPTH_TEST,
     PROBE_DEPTH_FIRST,
     PROBE_DEPTH_SECOND,
+    RESERVE_READ_SIZE,
     PROBE_DEPTH_CAT,
     HELD_BRANCH_CAT,
     EDGE_ACTIVE_GIT,
@@ -1473,4 +1489,285 @@ pub const TAKE_ALL: &[Site] = &[
     TAKE_OUT_UNREADABLE,
     TAKE_OUT_TASKMD,
     TAKE_OUT_MARK,
+];
+
+// ---- S3I-C2: compare の取り直しと判定 ----
+pub const SANITIZE: Site = site(
+    "sanitize",
+    465,
+    "sanitize() { printf '%s' \"$1\" | LC_ALL=C tr",
+    false,
+);
+pub const SHA256_FILE: Site = site(
+    "sha256-file",
+    386,
+    "sha256sum) sha256sum <\"$1\" | sha256_hex_field ;;",
+    false,
+);
+pub const CONTEXT_REAL_GIT: Site = site(
+    "context-real-git",
+    1406,
+    "env -u GIT_OBJECT_DIRECTORY -u GIT_ALTERNATE_OBJECT_DIRECTORIES",
+    false,
+);
+pub const RETAKE_MKDIR: Site = site("retake-mkdir", 2745, "mkdir -- \"$WORK/new\"", true);
+/// `if ! CDPATH= cd …`(bash は、一時の代入の後の作り直しを関数の始まりの行で行う)。
+pub const RETAKE_CD: Site = Site {
+    name: "retake-cd",
+    line: 2743,
+    err_line: 2746,
+    text: "retake_elements() {",
+    errexit: false,
+};
+pub const RETAKE_CD_FAILED: Site = site(
+    "retake-cd-failed",
+    2747,
+    "echo \"ERROR [retake-failed] toplevel へ移動できない: ",
+    true,
+);
+pub const RETAKE_FAILED: Site = site(
+    "retake-failed",
+    2753,
+    "echo \"ERROR [retake-failed] 5 要素を取り直せない: $COLLECT_ERR\"",
+    true,
+);
+/// `compare_meta` のループのリダイレクト(文は関数の始まりの行、ERR の行は直前に動いた命令の行)。
+pub const META_NEW: Site = Site {
+    name: "compare-meta-new",
+    line: 2762,
+    err_line: 2766,
+    text: "compare_meta() {",
+    errexit: true,
+};
+pub const META_OLD: Site = Site {
+    name: "compare-meta-old",
+    line: 2762,
+    err_line: 2767,
+    text: "compare_meta() {",
+    errexit: true,
+};
+pub const STASH_NEW: Site = Site {
+    name: "compare-stash-new",
+    line: 2799,
+    err_line: 2803,
+    text: "compare_stash() {",
+    errexit: true,
+};
+pub const STASH_OLD: Site = Site {
+    name: "compare-stash-old",
+    line: 2799,
+    err_line: 2804,
+    text: "compare_stash() {",
+    errexit: true,
+};
+pub const MANIFEST_OLD: Site = Site {
+    name: "compare-manifest-old",
+    line: 2815,
+    err_line: 2818,
+    text: "compare_manifest() {",
+    errexit: true,
+};
+pub const MANIFEST_NEW: Site = Site {
+    name: "compare-manifest-new",
+    line: 2815,
+    err_line: 2819,
+    text: "compare_manifest() {",
+    errexit: true,
+};
+pub const COMPARE_DIFF: Site = site(
+    "compare-diff",
+    2892,
+    "h=\"$(sha256_file \"$WORK/new/1-diff.bin\")\"",
+    true,
+);
+pub const COMPARE_STATUS: Site = site(
+    "compare-status",
+    2896,
+    "h=\"$(sha256_file \"$WORK/new/2-status.z\")\"",
+    true,
+);
+pub const COMPARE_CONTEXTS: Site = site(
+    "compare-contexts",
+    2900,
+    "h=\"$(sha256_file \"$WORK/new/6-contexts.txt\")\"",
+    true,
+);
+pub const JUDGE_RUN_RC: Site = site(
+    "judge-run-rc",
+    2911,
+    "if [ \"$RUN_RC\" -eq 0 ]; then result=normal; code=0",
+    false,
+);
+pub const JUDGE_RESULT: Site = site(
+    "judge-result",
+    2915,
+    "printf 'RESULT=%s\\n' \"$result\"",
+    true,
+);
+pub const JUDGE_WORKTREE: Site = site(
+    "judge-worktree",
+    2916,
+    "then printf 'WORKTREE_CHANGED=yes\\n'; else printf",
+    true,
+);
+pub const JUDGE_GITMETA: Site = site(
+    "judge-gitmeta",
+    2917,
+    "then printf 'GITMETA_CHANGED=yes\\n'; else printf",
+    true,
+);
+pub const JUDGE_CHANGE: Site = site("judge-change", 2918, "do printf '%s\\n' \"$c\"; done", true);
+pub const JUDGE_TAKEOVER: Site = site(
+    "judge-takeover",
+    2920,
+    "takeover) echo \"NOTE: 引き継ぎ(",
+    true,
+);
+pub const JUDGE_FALLBACK: Site = site("judge-fallback", 2921, "fallback) echo \"NOTE: 縮退(", true);
+/// 前景の子が信号で終わったときの bash の知らせ: 行(関数の始まりの行か命令の行)と、命令の字面(bash が
+/// 構文の木から書き直した形)。どちらも、基準の容器で旧版の子を落として測った。
+/// コマンド置換の中・裏のサブシェル・stderr を捨てる関数の呼び出し(`context_real_git … 2>/dev/null` など)
+/// では出ないので、表に無い。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Notice {
+    pub line: u32,
+    pub command: &'static str,
+}
+pub const NOTICE_VALIDATE_FORMATS: Notice = Notice {
+    line: 1367,
+    command: r#"env -u GIT_OBJECT_DIRECTORY -u GIT_ALTERNATE_OBJECT_DIRECTORIES git "${GIT_PRE[@]}" --git-dir="${CTX_GD[$id]}" -C "${CTX_WT[${CTX_PARENT[$id]}]}" rev-parse --is-bare-repository > "$WORK/context-format" 2> /dev/null"#,
+};
+/// パイプの左の副シェルが出す(罠は既定に戻っている)。
+pub const NOTICE_EFFECTIVE: Notice = Notice {
+    line: 1672,
+    command: r#"( git "${GIT_PRE[@]}" -C "$TOP" "$@" ) < /dev/null 2> /dev/null"#,
+};
+pub const NOTICE_ISOLATED: Notice = Notice {
+    line: 781,
+    command: r#"env -i PATH="$PATH" LC_ALL=C ${home_env[@]+"${home_env[@]}"} GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null GIT_CONFIG_COUNT=0 GIT_DIR="$CONFIG_PARSE_CWD/repo.git" GIT_NO_LAZY_FETCH=1 GIT_TERMINAL_PROMPT=0 git "${GIT_PRE[@]}" -C "$CONFIG_PARSE_CWD" "$@" 2> /dev/null"#,
+};
+pub const NOTICE_LS_FILES: Notice = Notice {
+    line: 2070,
+    command: r#"git "${GIT_PRE[@]}" ls-files -s -z > "$WORK/stage.z" 2> "$WORK/git.err""#,
+};
+pub const NOTICE_UPDATE_INDEX: Notice = Notice {
+    line: 2070,
+    command: r#"GIT_INDEX_FILE="$WORK/index.tmp" git "${GIT_PRE[@]}" update-index -z --index-info < "$WORK/stage.z" 2> "$WORK/git.err""#,
+};
+pub const NOTICE_LS_UNMERGED: Notice = Notice {
+    line: 2070,
+    command: r#"git "${GIT_PRE[@]}" ls-files -u -z > "$WORK/unmerged.z" 2> /dev/null"#,
+};
+pub const NOTICE_FOR_EACH_REF: Notice = Notice {
+    line: 2070,
+    command: r#"git "${GIT_PRE[@]}" for-each-ref --format='%(objectname) %(refname)' > "$WORK/refs.txt" 2> "$WORK/git.err""#,
+};
+pub const NOTICE_DIFF: Notice = Notice {
+    line: 2070,
+    command: r#"git "${GIT_PRE[@]}" "${DIFF_CFG[@]}" diff --binary --no-ext-diff --no-textconv --submodule=short --ignore-submodules=dirty "$base" -- . ":(exclude,literal)$EXCL" > "$out/1-diff.bin" 2> "$WORK/git.err""#,
+};
+pub const NOTICE_STATUS: Notice = Notice {
+    line: 2070,
+    command: r#"GIT_OPTIONAL_LOCKS=0 git "${GIT_PRE[@]}" -c core.ignoreStat=false status --porcelain=v1 -z -uall --ignore-submodules=dirty -- . ":(exclude,literal)$EXCL" > "$out/2-status.z" 2> "$WORK/git.err""#,
+};
+pub const NOTICE_STASH_VERIFY: Notice = Notice {
+    line: 2070,
+    command: r#"git "${GIT_PRE[@]}" rev-parse --verify --quiet refs/stash > /dev/null 2>&1"#,
+};
+pub const NOTICE_STASH_REFLOG: Notice = Notice {
+    line: 2163,
+    command: r#"git "${GIT_PRE[@]}" reflog show --format='%H %gd %gs' refs/stash > "$out/5-stash.txt" 2> "$WORK/git.err""#,
+};
+pub const NOTICE_LS_OTHER: Notice = Notice {
+    line: 2177,
+    command: r#"git "${GIT_PRE[@]}" ls-files -o --exclude-standard -z > "$WORK/untracked.raw.z" 2> "$WORK/git.err""#,
+};
+pub const NOTICE_CP_ROW: Notice = Notice {
+    line: 2193,
+    command: r#"cp -a -- "$p" "$dest" 2> /dev/null"#,
+};
+pub const NOTICE_CP_TASKMD: Notice = Notice {
+    line: 2545,
+    command: r#"cp -a -- "$TASKMD_REAL" "$NEW_STATE/taskmd-body" 2> "$WORK/cp.err""#,
+};
+
+/// ループの `read` の行(途中で読めないときの文に出る)。
+pub const META_NEW_READ: u32 = 2767;
+pub const META_OLD_READ: u32 = 2773;
+pub const STASH_NEW_READ: u32 = 2804;
+pub const STASH_OLD_READ: u32 = 2805;
+pub const STASH_ADDED_READ: u32 = 2809;
+pub const FS_META_FILTER_READ: u32 = 2001;
+pub const MANIFEST_OLD_READ: u32 = 2819;
+pub const MANIFEST_NEW_READ: u32 = 2825;
+
+/// 作業ファイルを読むループ: 開けないときの行(関数の始まりの行)と、途中で読めないときの `read` の行。
+/// どちらも、基準の容器で旧版の作業ファイルを壊して測った。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Loop {
+    pub open: u32,
+    pub read: u32,
+}
+pub const LOOP_MODULES_STAGE: Loop = Loop {
+    open: 1157,
+    read: 1161,
+};
+pub const LOOP_MODULES_TREE: Loop = Loop {
+    open: 1157,
+    read: 1174,
+};
+pub const LOOP_MODULES_PATHS: Loop = Loop {
+    open: 1157,
+    read: 1207,
+};
+pub const LOOP_SELECT_STAGE: Loop = Loop {
+    open: 1226,
+    read: 1241,
+};
+pub const LOOP_SELECT_TREE: Loop = Loop {
+    open: 1226,
+    read: 1252,
+};
+pub const LOOP_INCLUDE_KEYS: Loop = Loop {
+    open: 1718,
+    read: 1745,
+};
+pub const LOOP_INCLUDE_VALUES: Loop = Loop {
+    open: 1718,
+    read: 1756,
+};
+pub const LOOP_UNTRACKED_RAW: Loop = Loop {
+    open: 2177,
+    read: 2184,
+};
+pub const LOOP_META_REFS: Loop = Loop {
+    open: 2070,
+    read: 2141,
+};
+
+/// S3I-C2 の表の全部(単体テストが旧版の行と照らす)。
+pub const COMPARE_ALL: &[Site] = &[
+    SANITIZE,
+    SHA256_FILE,
+    CONTEXT_REAL_GIT,
+    RETAKE_MKDIR,
+    RETAKE_CD,
+    RETAKE_CD_FAILED,
+    RETAKE_FAILED,
+    META_NEW,
+    META_OLD,
+    STASH_NEW,
+    STASH_OLD,
+    MANIFEST_OLD,
+    MANIFEST_NEW,
+    COMPARE_DIFF,
+    COMPARE_STATUS,
+    COMPARE_CONTEXTS,
+    JUDGE_RUN_RC,
+    JUDGE_RESULT,
+    JUDGE_WORKTREE,
+    JUDGE_GITMETA,
+    JUDGE_CHANGE,
+    JUDGE_TAKEOVER,
+    JUDGE_FALLBACK,
 ];

@@ -11,6 +11,7 @@ import tempfile
 import time
 
 import mac_tools
+from diff_snapshot_fixtures import parts
 
 # 全体の専用比較1回の時間。2026-11-12の実測は作業機974秒・基準の版の容器1085秒、
 # ほかの担当の検査と並んだ容器で1415秒(いちばん遅い値を使う)。
@@ -22,6 +23,9 @@ MEASURED_SECONDS = 1415
 # 約1.85倍で、2倍には届かない。どちらも内側の上限で止まるようにする。
 COMPARISON_LIMITS = {'Linux': 3600, 'Darwin': 7200}
 COMPARISON_LIMIT_SECONDS = COMPARISON_LIMITS['Linux']
+# 上限に当たったとき、SIGTERMを送ってからSIGKILLまで待つ秒。比較器はこの間に、動いていた組の名前と出力を出し、
+# 自分の子孫を全部止める。どちらで終わっても不合格。
+STOP_GRACE_SECONDS = 30
 
 
 def comparison_limit(system=None):
@@ -64,7 +68,25 @@ def execute(argv, *, env=None):
 
 def run_limited(argv, *, env, timeout):
     print('+ ' + ' '.join(map(str, argv)), file=sys.stderr, flush=True)
-    subprocess.run(list(map(str, argv)), env=env, check=True, stdin=subprocess.DEVNULL, timeout=timeout)
+    argv = list(map(str, argv))
+    process = subprocess.Popen(argv, env=env, stdin=subprocess.DEVNULL)
+    try:
+        returncode = process.wait(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        process.terminate()
+        try:
+            process.wait(timeout=STOP_GRACE_SECONDS)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.wait()
+        # 止める間に終了値0で終わっても、上限に当たった回は不合格にする。
+        raise
+    except BaseException:
+        process.kill()
+        process.wait()
+        raise
+    if returncode:
+        raise subprocess.CalledProcessError(returncode, argv)
 
 
 def prepare_tools(name, work):
@@ -160,16 +182,17 @@ def typed_report(name, work, *, root, build_environment, run):
     return report
 
 
-def probe(binary, report, work, *, root, run=run_limited):
+def probe(binary, report, work, *, root, run=run_limited, product=False):
+    """比較の全件を流す。productなら、配る実行ファイルをDEV_WORKFLOW_TEST_NATIVE_BINARYで渡し、`diff-snapshot`のコマンドを比べる(D3)。"""
     env = environment(work)
-    env['DEV_WORKFLOW_TEST_DIFF_SNAPSHOT_BINARY'] = str(binary)
+    env['DEV_WORKFLOW_TEST_NATIVE_BINARY' if product else 'DEV_WORKFLOW_TEST_DIFF_SNAPSHOT_BINARY'] = str(binary)
     env['DEV_WORKFLOW_S3D_TYPED_REPORT'] = str(report)
     output = Path(work) / ('s3d-' + str(binary.parent.name) + '-comparison.json')
     started = time.monotonic()
     # The full legacy selftest and every fixed group are mandatory here.
     output.unlink(missing_ok=True)
     limit = comparison_limit()
-    run([sys.executable, '-B', Path(root) / 'native/ci/check_diff_snapshot.py', '--report', output], env=env,
+    run([sys.executable, '-B', Path(root) / 'native/ci/check_diff_snapshot.py', '--parallel', *(['--product'] if product else []), '--report', output], env=env,
         timeout=limit)
     elapsed = time.monotonic() - started
     summary = check_report(json.loads(output.read_text()), platform.system())
@@ -184,6 +207,14 @@ def check_report(report, system):
     Linuxは基準の版(Ubuntu 24.04のrunner)で流し、未実施を認めない。Macは基準の版を用意できないので、
     版に依る欄とstraceが要る欄を未実施として記録する(成功に数えない)。
     """
+    parallel = report.get('parallel')
+    listed = parallel.get('parts') if isinstance(parallel, dict) else None
+    if not isinstance(listed, list) or [item.get('name') for item in listed if isinstance(item, dict)] != list(parts.NAMES) \
+            or len(listed) != len(parts.NAMES) or any(item.get('returncode') != 0 for item in listed):
+        raise RuntimeError('S3Dの比較の記録に、同時に流した組がそろっていないか、失敗した組があります')
+    finished = report.get('finished_scopes')
+    if not isinstance(finished, list) or sorted(map(str, finished)) != sorted(parts.SERIAL):
+        raise RuntimeError(f'S3Dの比較で、順番に流す群が過不足なく流れていません: {finished}')
     versions = report.get('tool_versions')
     if not isinstance(versions, dict) or set(versions) != set(VERSION_TOOLS) or 'tool_versions_base' not in report:
         raise RuntimeError('S3Dの比較の記録に、旧版を動かす道具の版がありません')
@@ -220,4 +251,8 @@ def check_report(report, system):
     for item in not_run:
         counts[item['reason']] = counts.get(item['reason'], 0) + 1
     return {'tool_versions': versions, 'tool_versions_base': base,
-            'version_fields': len(report.get('version_dependent', [])), 'not_run': counts}
+            'version_fields': len(report.get('version_dependent', [])), 'not_run': counts,
+            # 測定用(合否には使わない): 同時に流した数・組ごとの秒・群ごとの秒。
+            'parallel_cpus': parallel.get('cpus'), 'parallel_jobs': parallel.get('jobs'), 'parallel_seconds': parallel.get('seconds'),
+            'part_seconds': {item['name']: item.get('seconds') for item in listed},
+            'scope_seconds': report.get('scope_seconds')}

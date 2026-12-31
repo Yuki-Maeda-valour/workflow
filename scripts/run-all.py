@@ -12,7 +12,8 @@
 
 - 流す単位: unittest のファイルとシャード(run-tests.py)・loop-selftest の節と節の外だけ(run-loop-selftest.py。legacy と、
   D2・#542 の rust〈LOOP_SELFTEST_ENGINE=rust。節の扱いは scripts/loop-selftest-rust.tsv〉の 2 通り)・
-  implement-guard-selftest.sh の単位・diff-snapshot-selftest.sh。review-agent-selftest.sh と
+  implement-guard-selftest.sh の単位・diff-snapshot-selftest.sh と、この 2 本を共通の入口(launch.sh)を経て流す単位
+  (#626。未設定と rust の 2 通り。効かない確かめは scripts/selftest-via-launch.tsv)。review-agent-selftest.sh と
   implement-agent-selftest.sh は、待ちが主なので枠の外で、最初に始める。
 - 枠の単位は、重みの大きい順に、1 つの共通の枠で流す。重みは、重みの記録 → 各ランナーの表 → 既定の 200 秒の順に引く。
 - 部ごとに件数を照らし合わせる(部の集計は、2 つのランナーの関数を使う)。
@@ -62,6 +63,13 @@ AGENT = SKILLS / "do-task" / "scripts" / "implement-agent-selftest.sh"
 REVIEW = SKILLS / "do-task" / "scripts" / "review-agent-selftest.sh"
 DIFF_SNAPSHOT = SKILLS / "do-task" / "scripts" / "diff-snapshot-selftest.sh"
 
+# 入口を経て流す単位(#626)。selftest の環境変数に、旧版の代わりに VIA_LAUNCH を渡す。
+VIA_LAUNCH = SCRIPTS / "selftest-via-launch.sh"
+VIA_TABLE = SCRIPTS / "selftest-via-launch.tsv"
+LAUNCH = REPO / "plugins" / "dev-workflow" / "bin" / "dev-workflow" / "launch.sh"
+VIA_ENGINES = ("unset", "rust")
+VIA_COMMANDS = {"implement-guard": "IMPLEMENT_GUARD", "diff-snapshot": "DIFF_SNAPSHOT"}
+
 # 既定の重みの表(秒。2026-11-06 の実測。Ubuntu 22.04 の容器・git 2.56.0・16 CPU)。0 秒は 1。
 # unittest と loop の節は、2 つのランナーの WEIGHTS を使う。
 # implement-guard の群(--list が無い版で使う頭文字の単位)と、--list の単位(M1〜M27・N1〜N14・L-a〜L-z)。
@@ -79,6 +87,8 @@ GUARD_WEIGHTS = {
 }
 WHOLE_WEIGHTS = {"implement-guard": 781, "diff-snapshot": 81}
 LOOP_OUTSIDE_WEIGHT = 14
+# 入口を経た単位のうち、直接の単位と大きく違うもの(2026-12-31 の実測)。P は、起きない故障を待つ時間が入る。
+VIA_WEIGHTS = {"launch-rust:implement-guard:P": 65}
 
 # loop-selftest の各プロセスに、環境に無いときだけ足す上限(秒)。
 LOOP_ENV_DEFAULTS = {"LOOP_SELFTEST_TIMEOUT": "6000", "RUN_TIMEOUT": "600"}
@@ -181,6 +191,143 @@ def guard_units():
     return units, warning
 
 
+# ---- 入口を経て流す selftest(#626)----
+
+# 確かめの行のうち、流すたびに変わる部分(mktemp の名前と、その前の置き場・SHA256)。一覧と照らす前に置き換える。
+VIA_VOLATILE = ((re.compile(r"=[^ )]*/dev-workflow/selftest-guard-[A-Za-z0-9]{6}/"), "=<STATE>/"),
+                (re.compile(r"=[^ )]*/tmp\.[A-Za-z0-9]{10}/"), "=<TMP>/"),
+                (re.compile(r"\b[0-9a-f]{64}\b"), "<SHA256>"))
+
+
+def via_key(line):
+    for pattern, replacement in VIA_VOLATILE:
+        line = pattern.sub(replacement, line)
+    return line
+
+
+def read_via_table(path=None):
+    """selftest-via-launch.tsv を読み、(対象, 設定, 扱い, 名前, 件数) の一覧を返す。形が違えば ValueError。"""
+    path = path or VIA_TABLE
+    rows = []
+    seen = set()
+    for number, line in enumerate(path.read_text(encoding="utf-8").split("\n"), 1):
+        if not line or line.startswith("#"):
+            continue
+        fields = line.split("\t")
+        if (len(fields) != 6 or fields[0] not in VIA_COMMANDS or fields[1] not in ("both", *VIA_ENGINES)
+                or fields[2] not in ("skip", "fail") or not fields[3] or not re.fullmatch(r"[1-9][0-9]*", fields[4])
+                or not fields[5].strip()):
+            raise ValueError(f"{path.name} の {number} 行目の形が違う(対象・設定・扱い・名前・件数・理由のタブ区切り)")
+        command, engine, kind, name = fields[:4]
+        if kind == "skip" and (command != "implement-guard" or engine != "both"):
+            raise ValueError(f"{path.name} の {number} 行目: skip は implement-guard の both だけにする")
+        if kind == "fail" and via_key(name) != name:
+            raise ValueError(f"{path.name} の {number} 行目: 流すたびに変わる部分が、置き換えられていない")
+        for one in VIA_ENGINES if engine == "both" else (engine,):
+            if (command, one, name) in seen:
+                raise ValueError(f"{path.name} の {number} 行目: 同じ対象・設定・名前の行が 2 つある")
+            seen.add((command, one, name))
+        rows.append((command, engine, kind, name, int(fields[4])))
+    return rows
+
+
+def via_failures(rows, command, engine):
+    """表から、その対象と設定で落ちるはずの行(行の文面 → 件数)。"""
+    return {name: count for cmd, one, kind, name, count in rows
+            if kind == "fail" and cmd == command and one in ("both", engine)}
+
+
+def via_problems(result, expected):
+    """入口を経た単位の結果が、落ちるはずの行と完全に一致しなければ、違いの一覧を返す。
+
+    一覧に無い失敗・一覧にあるのに落ちなかった行・件数の違いの、どれも異常にする。
+    """
+    _, code, output, _, counts = result
+    if counts is None:
+        return [f"結果の行が無い(終了コード {code})"]
+    actual = collections.Counter(via_key(line[len("FAIL  "):]) for line in output.split("\n") if line.startswith("FAIL  "))
+    found = []
+    if sum(actual.values()) != counts[1]:
+        found.append(f"FAIL の行 {sum(actual.values())} 件が、結果の行の FAIL {counts[1]} 件と合わない")
+    for name in sorted(set(actual) | set(expected)):
+        have, want = actual[name], expected.get(name, 0)
+        if have != want:
+            kind = "一覧に無い失敗" if want == 0 else "一覧にあるのに落ちなかった" if have == 0 else "落ちた件数が一覧と違う"
+            found.append(f"{kind}(実際 {have} 件・一覧 {want} 件): {name}")
+    if code != (1 if counts[1] else 0):
+        found.append(f"終了コード {code} が、FAIL {counts[1]} 件と合わない")
+    if sum(counts) < 1:
+        found.append("確かめが 1 件も流れていない(単位の名前が合わなかった)")
+    return found
+
+
+def via_env(command, engine):
+    """入口を経た単位の環境変数。未設定の回は、呼び出し元の DEV_WORKFLOW_ENGINE も外す。"""
+    env = {name: value for name, value in os.environ.items()
+           if name != "DEV_WORKFLOW_ENGINE" and name not in VIA_COMMANDS.values()}
+    env.update({"SELFTEST_VIA_COMMAND": command, "SELFTEST_VIA_LAUNCH": str(LAUNCH),
+                VIA_COMMANDS[command]: str(VIA_LAUNCH)})
+    if engine == "rust":
+        env["DEV_WORKFLOW_ENGINE"] = "rust"
+    return env
+
+
+def via_unit(engine, command, script, name, only, expected):
+    key = f"launch-{engine}:{command}" + (f":{name}" if name else "")
+
+    def run(children):
+        # 期待の行に、umask で決まるファイルの権限の値を含むものがある。umask を 022 にそろえる。
+        code, output, elapsed = run_units.run_command(
+            children, ["bash", "-c", 'umask 022 && exec bash "$@"', "_", str(script), *(("--only", only) if only else ())],
+            env=via_env(command, engine))
+        found = run_loop.RESULT.findall(output)
+        return key, code, output, elapsed, (int(found[-1][0]), int(found[-1][1])) if found else None
+
+    def describe(result):
+        found = via_problems(result, expected)
+        text = run_loop.describe(result)[0]
+        return text + (f"(一覧と {len(found)} か所違う)" if found else "(一覧どおり)"), not found
+
+    weight = VIA_WEIGHTS.get(key, GUARD_WEIGHTS.get(name) if name else WHOLE_WEIGHTS[command])
+    label = f"入口経由({'未設定' if engine == 'unset' else engine}) {script.name}" + (f" --only {only}" if only else "")
+    return run_units.Unit(key=key, label=label, run=run, describe=describe, weight=weight, table_weight=weight, ident=key,
+                          entry=relative_entry(script), problems_of=lambda result: via_problems(result, expected))
+
+
+def via_units(guards, rows):
+    """入口を経て流す単位。implement-guard は直接の単位と同じ分け方で、表の skip のケースだけを外す。"""
+    ids = read_all_cases()
+    skipped = {name for command, _, kind, name, _ in rows if kind == "skip"}
+    fails = {engine: via_failures(rows, "implement-guard", engine) for engine in VIA_ENGINES}
+    plan = []
+    if ids is None or any(":" not in unit.key for unit in guards):
+        plan.append(("", "", fails))     # 分けられない版は 1 本で流す(skip も流れるので、あれば異常になる)
+    else:
+        unknown = sorted({name for name in skipped if name not in ids}
+                         | {name.split(" ")[0] for rows_of in fails.values() for name in rows_of
+                            if name.split(" ")[0] not in ids or name.split(" ")[0] in skipped})
+        if unknown:
+            raise ValueError(f"{VIA_TABLE.name} に、流さないか、ALL_CASES に無いケースの行がある: {' '.join(unknown)}")
+        for unit in guards:
+            name = unit.key.partition(":")[2]
+            if name.startswith("L-"):
+                cases = ["L"]
+            else:
+                cases = [case for case in ids if covers([name], [case])]
+            left = [case for case in cases if case not in skipped]
+            if cases and not left:
+                continue
+            only = name if left == cases else ",".join(left)
+            plan.append((name, only, {engine: {line: count for line, count in fails[engine].items()
+                                               if line.split(" ")[0] in left} for engine in VIA_ENGINES}))
+    units = []
+    for engine in VIA_ENGINES:
+        for name, only, expected in plan:
+            units.append(via_unit(engine, "implement-guard", GUARD, name, only, expected[engine]))
+        units.append(via_unit(engine, "diff-snapshot", DIFF_SNAPSHOT, "", "", via_failures(rows, "diff-snapshot", engine)))
+    return units
+
+
 # ---- 単位の組み立て ----
 
 def build_units(workdir):
@@ -201,6 +348,7 @@ def build_units(workdir):
     guards, warning = guard_units()
     units.extend(guards)
     units.append(selftest_unit("diff-snapshot", "diff-snapshot-selftest.sh", DIFF_SNAPSHOT))
+    units.extend(via_units(guards, read_via_table()))
     units.append(selftest_unit("review-agent", "review-agent-selftest.sh", REVIEW, in_slot=False))
     units.append(selftest_unit("implement-agent", "implement-agent-selftest.sh", AGENT, in_slot=False))
     return units, warning
@@ -283,7 +431,7 @@ def counts_line(name, results):
 
 
 def summarize(units, results):
-    """部ごとの結果の行 7 行と、異常の一覧を返す。"""
+    """部ごとの結果の行 9 行と、異常の一覧を返す。"""
     groups = {}
     for unit, result in zip(units, results):
         groups.setdefault(group_of(unit), []).append((unit, result))
@@ -340,6 +488,29 @@ def summarize(units, results):
             elif unit.key.startswith("implement-guard:") and sum(counts) < 1:
                 problems.append(f"{unit.label}: 確かめが 1 件も流れていない(単位の名前が合わなかった)")
         lines.append(counts_line(name, [result for _, result in pairs]))
+
+    # 入口を経た selftest(#626): 落ちた行が表と完全に同じで、確かめの数が「直接流した数 - 流さない数」と同じ。
+    try:
+        rows = read_via_table()
+    except (OSError, ValueError) as exc:
+        rows = []
+        problems.append(f"入口を経た selftest の表を読めない: {exc}")
+    for engine in VIA_ENGINES:
+        pairs = groups.get(f"launch-{engine}", [])
+        for unit, result in pairs:
+            problems.extend(f"{unit.label}: {found}" for found in unit.problems_of(result))
+        for command in VIA_COMMANDS:
+            direct = [result[4] for _, result in groups.get(command, [])]
+            through = [result[4] for unit, result in pairs if unit.key.split(":")[1] == command]
+            if not through:
+                problems.append(f"launch-{engine} の {command} の単位が無い")
+            elif None not in direct and None not in through:
+                skipped = sum(count for cmd, _, kind, _, count in rows if kind == "skip" and cmd == command)
+                want = sum(map(sum, direct)) - skipped
+                if sum(map(sum, through)) != want:
+                    problems.append(f"launch-{engine} の {command} の確かめ {sum(map(sum, through))} 件が、"
+                                    f"直接流した数から流さない {skipped} 件を引いた {want} 件と合わない")
+        lines.append(counts_line(f"入口を経た 2 本の selftest の{'未設定' if engine == 'unset' else ' rust '}の分", [result for _, result in pairs]))
     return lines, problems
 
 
@@ -361,7 +532,8 @@ PARTS = ("runner", "top", "plugins", "all")
 # この表と docs/testing.md の範囲の表を直す。unittest は、リポジトリの全部を読むテストがあるので all。
 BASH_PARTS = ("runner", "top", "plugins")
 SCOPES = {"loop": BASH_PARTS, "loop-rust": BASH_PARTS, "implement-guard": BASH_PARTS, "diff-snapshot": BASH_PARTS,
-          "review-agent": BASH_PARTS, "implement-agent": BASH_PARTS, "unittest": ("all",)}
+          "review-agent": BASH_PARTS, "implement-agent": BASH_PARTS, "launch-unset": BASH_PARTS, "launch-rust": BASH_PARTS,
+          "unittest": ("all",)}
 MODULE_SUFFIXES = tuple(importlib.machinery.all_suffixes())
 RUNNER_TEST = re.compile(r"scripts/test_[^/]*\.py")
 # 新しく流す理由(新しく流す理由の行に出す順)。

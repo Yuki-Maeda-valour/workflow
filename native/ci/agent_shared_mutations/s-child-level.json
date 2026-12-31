@@ -1,0 +1,19 @@
+{
+ "name": "s-child-level",
+ "function": "World::environment",
+ "covers": [],
+ "about": "子に渡す `SHLVL` を 1 増やす",
+ "file": "native/crates/cli/src/commands/implement_agent/common_start.rs",
+ "old": "startup.shell_level = level;\n        if self",
+ "new": "startup.shell_level = level + 1;\n        if self",
+ "implement": {
+  "set": "args",
+  "group": "bash の起動",
+  "case": "SHLVL"
+ },
+ "review": {
+  "set": "args",
+  "group": "起動",
+  "case": "SHLVL"
+ }
+}

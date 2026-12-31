@@ -1,0 +1,19 @@
+{
+ "name": "t-nul-note-lost",
+ "function": "comsub_value",
+ "covers": [],
+ "about": "コマンド置換の NUL の警告を書かない",
+ "file": "native/crates/cli/src/commands/implement_agent/common_state.rs",
+ "old": "        shell.internal_warning(line, b\"command substitution: ignored null byte in input\");\n",
+ "new": "        let _ = (&shell, line);\n",
+ "implement": {
+  "set": "run",
+  "group": "地域設定",
+  "case": "dirnameの出力にNUL"
+ },
+ "review": {
+  "set": "args",
+  "group": "プロンプトの組み立て",
+  "case": "C[NUL"
+ }
+}

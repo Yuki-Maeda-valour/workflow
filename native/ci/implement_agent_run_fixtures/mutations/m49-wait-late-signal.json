@@ -1,0 +1,10 @@
+{
+ "name": "m49-wait-late-signal",
+ "group": "知らせの行",
+ "case": "rmが送る信号-中止",
+ "about": "道具の終了値を受け取った直後に、届いた信号を確かめない",
+ "file": "native/crates/cli/src/commands/implement_agent/launch.rs",
+ "old": "                if let Some(signal) = shell.dies_now_signal(kind.wait()) {\n                    return Err(shell.die_by(signal));\n                }\n                return Ok(Status {",
+ "new": "                return Ok(Status {",
+ "repeat": 3
+}

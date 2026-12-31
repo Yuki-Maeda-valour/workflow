@@ -1,0 +1,19 @@
+{
+ "name": "r-line-cut",
+ "function": "record_line",
+ "covers": [],
+ "about": "記録の頭の 1 行を、値の後ろで切る",
+ "file": "native/crates/cli/src/commands/implement_agent/common_record.rs",
+ "old": "        .iter()\n        .enumerate()\n",
+ "new": "        .iter()\n        .take(2)\n        .enumerate()\n",
+ "implement": {
+  "set": "args",
+  "group": "記録と dry-run",
+  "case": "完了条件"
+ },
+ "review": {
+  "set": "args",
+  "group": "記録と dry-run",
+  "case": "完了条件"
+ }
+}

@@ -1,0 +1,11 @@
+{
+ "name": "d-surrogate",
+ "group": "Python の道",
+ "case": "サロゲート",
+ "required": "サロゲートを置き換える",
+ "about": "組にならないサロゲートを U+FFFD にする",
+ "file": "native/crates/cli/src/commands/review_agent/normalize/mod.rs",
+ "function": "with_python",
+ "old": "    match pystr::encode_fs(&json) {",
+ "new": "    let json: Vec<u32> = json\n        .iter()\n        .map(|c| if (0xd800..=0xdfff).contains(c) { 0xfffd } else { *c })\n        .collect();\n    match pystr::encode_fs(&json) {"
+}

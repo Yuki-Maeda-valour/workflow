@@ -1,0 +1,9 @@
+{
+ "name": "m32-kill-on-pipe",
+ "group": "走行中の信号",
+ "case": "本体-道1-走行中のPIPE",
+ "about": "罠の無い終わりの信号で kill_tree を呼ぶ",
+ "file": "native/crates/cli/src/commands/implement_agent/shell.rs",
+ "old": "        self.by_signal = true;\n        if !self.dying {",
+ "new": "        self.by_signal = true;\n        let _ = super::runner::stop_child(self, false);\n        if !self.dying {"
+}

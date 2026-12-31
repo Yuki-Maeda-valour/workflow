@@ -1,0 +1,9 @@
+{
+ "name": "m35-pass-arrays",
+ "group": "起動",
+ "case": "変数の名前-道",
+ "about": "旧版で配列になった変数を子へ渡す",
+ "file": "native/crates/cli/src/commands/implement_agent/childenv.rs",
+ "old": "                || script.arrays.contains(&text))",
+ "new": "                || false)"
+}

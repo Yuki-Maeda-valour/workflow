@@ -1,0 +1,9 @@
+{
+ "name": "m17-no-nul-note",
+ "group": "本実行",
+ "case": "プロンプト[NUL",
+ "about": "NUL の NOTE を出さない",
+ "file": "native/crates/cli/src/commands/implement_agent/execute.rs",
+ "old": "if raw != nonul {",
+ "new": "if raw < nonul {"
+}

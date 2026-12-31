@@ -1,0 +1,21 @@
+{
+ "name": "i-direct-line-swapped",
+ "function": "RUN",
+ "covers": [
+  "RunLines"
+ ],
+ "about": "直接の起動が自分で死んだときの知らせを、`kill_tree` の行にする",
+ "file": "native/crates/cli/src/commands/implement_agent/common_sites.rs",
+ "old": "direct_notice: notice(RUN_FUNCTION, DIRECT_TEXT)",
+ "new": "direct_notice: notice(KILL_TREE, DIRECT_TEXT)",
+ "implement": {
+  "set": "run",
+  "group": "本実行",
+  "case": "KILLで死ぬ"
+ },
+ "review": {
+  "set": "run",
+  "group": "本実行",
+  "case": "KILLで死ぬ"
+ }
+}

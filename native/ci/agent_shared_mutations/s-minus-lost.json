@@ -1,0 +1,19 @@
+{
+ "name": "s-minus-lost",
+ "function": "strtol_int",
+ "covers": [],
+ "about": "`BASH_XTRACEFD` の値の負の印を捨てる",
+ "file": "native/crates/cli/src/commands/implement_agent/common_start.rs",
+ "old": "        negative = *sign == b'-';\n",
+ "new": "",
+ "implement": {
+  "set": "args",
+  "group": "bash の起動",
+  "case": "BASH_XTRACEFD"
+ },
+ "review": {
+  "set": "args",
+  "group": "起動",
+  "case": "BASH_XTRACEFD"
+ }
+}

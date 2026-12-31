@@ -1,0 +1,11 @@
+{
+ "name": "d-no-raw-verdict",
+ "group": "Python の道",
+ "case": "別の語",
+ "required": "元の verdict の行を落とす",
+ "about": "ログに、元の verdict の行を書かない",
+ "file": "native/crates/cli/src/commands/review_agent/normalize/mod.rs",
+ "function": "original_verdict",
+ "old": "        value.to_ascii_uppercase().as_slice(),\n        b\"APPROVED\" | b\"CHANGES_REQUESTED\"\n",
+ "new": "        value.to_ascii_uppercase().as_slice(),\n        b\"APPROVED\" | b\"CHANGES_REQUESTED\" | _\n"
+}

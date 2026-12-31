@@ -6,6 +6,7 @@ import copy
 import dataclasses
 import errno
 import importlib.util
+import io
 import json
 import os
 from pathlib import Path
@@ -14,6 +15,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import time
 import types
 import unittest
 from unittest import mock
@@ -53,6 +55,38 @@ class Comparator(unittest.TestCase):
         return self.m.RunResult(code, out, err, timeout)
 
     # ---- 実行物の指定 ----
+
+    def test_only_a_late_cleanup_of_the_child_is_run_again(self):
+        def flow(*records):
+            """(片付けの印, 信号から終わるまで) の並びを渡す。戻り値は、流した回数・不合格の文(合格なら None)・標準エラー。"""
+            left, reasons = list(records), []
+
+            def run():
+                cleaned, after = left.pop(0)
+                return {'cleaned': cleaned, 'after_signal': after}
+
+            def fail(text):
+                reasons.append(text)
+                raise AssertionError(text)
+            with contextlib.redirect_stderr(io.StringIO()) as shown:
+                try:
+                    self.m.cleaned_in_time('rust', run, fail)
+                except AssertionError:
+                    pass
+            return len(records) - len(left), reasons[0] if reasons else None, shown.getvalue()
+
+        self.assertEqual(flow((True, 0.01), (True, 0.01)), (1, None, ''))
+        ran, reason, shown = flow((False, 0.26), (True, 0.05), (True, 0.05))
+        self.assertEqual((ran, reason), (2, None))
+        self.assertIn('流し直し: r4c の trap-fast・rust', shown)
+        self.assertIn('(1/3 回目)', shown)
+        # 待たずに終わった回は、1 回で不合格にする。
+        ran, reason, shown = flow((False, 0.01), (True, 0.05))
+        self.assertEqual((ran, shown), (1, ''))
+        self.assertIn('待たずに', reason)
+        ran, reason, _shown = flow(*[(False, 0.26)] * 4)
+        self.assertEqual(ran, 3)
+        self.assertIn('3 回とも', reason)
 
     def test_fixture_path_accepts_only_an_absolute_executable_native_file(self):
         good = write_executable(self.dir / 'native', b'\x7fELF' + b'\0' * 60)
@@ -167,10 +201,49 @@ class Comparator(unittest.TestCase):
 
     # ---- 観点の表 ----
 
+    def test_unreadable_tree_check_rejects_extra_missing_and_unchanged_index(self):
+        source, destination = 'up/repo/tasks/候補_例.md', 'up/repo/tasks/進行中_例.md'
+        before = {source: 1, 'plain': 2, '<git-index>': 'a', '<git-index-lock>': False}
+        adopted = {destination: 1, 'plain': 2, '<git-index>': 'b', '<git-index-lock>': False}
+        check = self.m.check_unreadable_tree
+        check('tracked', before, dict(before), False)
+        check('tracked', before, adopted, True)
+        check('untracked', before, {**adopted, '<git-index>': 'a'}, True)
+        for kind, after, done in (
+                ('tracked', adopted, False), ('tracked', before, True), ('tracked', {**adopted, '<git-index>': 'a'}, True),
+                ('untracked', adopted, True), ('tracked', {**adopted, 'plain/extra': 3}, True), ('tracked', {**adopted, source: 1}, True),
+                ('tracked', {**adopted, destination: 9}, True), ('tracked', {**before, '<git-index-lock>': True}, False)):
+            with self.subTest(kind=kind, after=after, done=done), self.assertRaises(AssertionError):
+                check(kind, before, after, done)
+
+    def test_old_program_stop_accepts_only_the_known_shapes(self):
+        check = self.m.check_old_program_stop
+        head, line, last = 'Traceback (most recent call last):', '    import argparse', 'PermissionError: [Errno 13] Permission denied'
+        frame = '  File "legacy-tree/skills/create-task/scripts/adopt-candidate.py", line 3, in <module>'
+        crash = lambda *lines: ('\n'.join(lines) + '\n').encode()  # noqa: E731
+        good = crash(head, frame, line, last)
+        check('darwin', (1, b'', good))
+        check('darwin', (1, b'', crash(head, frame.replace('line 3', 'line 9'), line, 'PermissionError')))
+        # Mac の実機の形(2 機種とも同じ)。`KeyError` の Traceback の後に、2 つ目の Traceback が続く。
+        check('darwin', (1, b'', crash(
+            head, '  File "<frozen importlib._bootstrap_external>", line 1372, in _path_importer_cache', "KeyError: 'legacy-tree/skills/create-task/scripts'",
+            '', 'During handling of the above exception, another exception occurred:', '',
+            head, frame, line, '  File "<frozen importlib._bootstrap_external>", line 1505, in __init__', last)))
+        opened = (f"{self.m.OLD_PYTHON}: can't open file '<W>/closed/in/legacy-tree/skills/create-task/scripts/adopt-candidate.py': "
+                  '[Errno 13] Permission denied\n').encode()
+        check('linux', (2, b'', opened))
+        for platform, result in (
+                ('darwin', (2, b'', good)), ('darwin', (0, b'', good)), ('darwin', (1, b'x', good)), ('darwin', (1, b'', b'')),
+                ('darwin', (2, b'', opened)), ('darwin', (1, b'', crash(head, frame, '    import json', last))),
+                ('darwin', (1, b'', crash(head, frame, line, 'KeyError: 1'))), ('darwin', (1, b'', crash(frame, line, last))),
+                ('linux', (1, b'', good)), ('linux', (1, b'', opened)), ('linux', (2, b'x', opened)), ('linux', (2, b'', opened + b'x'))):
+            with self.subTest(platform=platform, result=result), self.assertRaises(AssertionError):
+                check(platform, result)
+
     def test_map_covers_every_old_method_exactly_once(self):
         methods = self.m.old_test_methods()
         self.assertEqual(len(methods), 26)
-        self.assertEqual(self.m.verify_map(), (26, 26))
+        self.assertEqual(self.m.verify_map(), (26, 27))
         table = list(self.m.OLD_TEST_MAP)
         broken = {
             'missing': (table[1:], methods),
@@ -687,6 +760,105 @@ class Comparator(unittest.TestCase):
             self.m.FIXTURE, self.m.DS_FIXTURE, tally = saved
             self.m.TALLY.clear()
             self.m.TALLY.update(tally)
+
+    def run_sigint_with_the_reader_gone_first(self, stub, *, ignore):
+        """`run_named_with_sigint` を代役で流し、#538 の順(比較器の open → 包みが SIGINT で終わる → 比較器の書き込み)を必ず作る。
+        SIGINT は、比較器が fifo を開いた直後まで遅らせて送る。書き込みは、読む側が居なくなるまで待たせる(もう 1 つの
+        書く側の open が ENXIO になることで確かめる)。戻り値は (結果, 残した記録)。"""
+        shims, pending, gone = self.dir / 'shims', [], []
+        real_open, real_write, real_signal = os.open, os.write, self.m.signal_group
+
+        def signal_group(pgid, number, **options):
+            if number == signal.SIGINT:
+                pending.append(pgid)
+            else:
+                real_signal(pgid, number, **options)
+
+        def open_then_signal(path, flags, *args, **options):
+            fd = real_open(path, flags, *args, **options)
+            if pending and Path(path) == shims / 'release':
+                real_signal(pending.pop(), signal.SIGINT)
+            return fd
+
+        def write_after_the_reader(fd, data):
+            deadline = time.monotonic() + 20
+            while data == b'x\n' and not gone and time.monotonic() < deadline:
+                try:
+                    os.close(real_open(shims / 'release', os.O_WRONLY | os.O_NONBLOCK))
+                    time.sleep(0.01)
+                except OSError as error:
+                    self.assertEqual(error.errno, errno.ENXIO)
+                    gone.append(True)
+            return real_write(fd, data)
+        with mock.patch.object(self.m, 'BROKEN_RELEASES', []) as broken, mock.patch.object(self.m, 'signal_group', signal_group), \
+                mock.patch.object(self.m.os, 'open', open_then_signal), mock.patch.object(self.m.os, 'write', write_after_the_reader):
+            try:
+                return self.m.run_named_with_sigint(stub, ['--version'], self.dir, shims, ignore=ignore), list(broken)
+            finally:
+                self.assertEqual(gone, [True], '読む側が先に終わる順を作れていない')
+                self.assertEqual(broken, ['stub'])
+
+    def test_a_release_that_finds_the_shim_ended_by_sigint_is_counted_and_the_result_is_still_returned(self):
+        stub = write_executable(self.dir / 'stub', '#!/bin/sh\ngit "$@"\nexit 7\n')
+        # 自己検査が SIGINT を無視して起動された場合(背景の実行など)も同じ結果になることを、無視に変えて確かめる。
+        self.addCleanup(signal.signal, signal.SIGINT, signal.signal(signal.SIGINT, signal.SIG_IGN))
+        result, broken = self.run_sigint_with_the_reader_gone_first(stub, ignore=False)
+        self.assertEqual((result, broken), (self.result(-signal.SIGINT), ['stub']))
+
+    def test_a_shim_that_ends_although_sigint_is_ignored_is_a_mismatch(self):
+        # SIGINT を無視して起動したのに、git の子だけ SIGINT の扱いを既定へ戻す誤り。記録だけで済ませず、不一致にする。
+        stub = write_executable(self.dir / 'stub', f'''#!{sys.executable}
+import signal, subprocess, sys
+subprocess.run(['git', *sys.argv[1:]], preexec_fn=lambda: signal.signal(signal.SIGINT, signal.SIG_DFL))
+''')
+        with self.assertRaisesRegex(AssertionError, 'SIGINT を無視して起動したのに'):
+            self.run_sigint_with_the_reader_gone_first(stub, ignore=True)
+
+    def test_a_shim_that_ends_before_the_open_although_sigint_is_ignored_is_a_mismatch(self):
+        # 包みが、比較器の open より前に終わる順。親は失敗を隠して、終了 0・出力なし(正しい結果と同じ)で終わる。
+        ended = self.dir / 'ended'
+        stub = write_executable(self.dir / 'stub', f'''#!{sys.executable}
+import pathlib, signal, subprocess, sys
+subprocess.run(['git', *sys.argv[1:]], preexec_fn=lambda: signal.signal(signal.SIGINT, signal.SIG_DFL))
+pathlib.Path({str(ended)!r}).touch()
+''')
+        real_signal = self.m.signal_group
+
+        def signal_and_wait(pgid, number, **options):
+            real_signal(pgid, number, **options)
+            deadline = time.monotonic() + 20
+            while number == signal.SIGINT and not ended.exists() and time.monotonic() < deadline:
+                time.sleep(0.01)
+        with mock.patch.object(self.m, 'BROKEN_RELEASES', []), mock.patch.object(self.m, 'signal_group', signal_and_wait), \
+                self.assertRaisesRegex(AssertionError, 'SIGINT を無視して起動したのに.*終了値 0'):
+            self.m.run_named_with_sigint(stub, ['--version'], self.dir, self.dir / 'shims', ignore=True)
+        self.assertTrue(ended.exists())
+
+    def test_a_shim_that_ends_without_reading_a_written_release_is_a_mismatch(self):
+        # 書き込みは成功したが、読む側が読まずに終わる順。親は失敗を隠して、終了 0・出力なしで終わる。
+        stub = write_executable(self.dir / 'stub', '''#!/bin/sh
+: > "$R4C_SHIM_DIR/started"
+exec 3< "$R4C_SHIM_DIR/release"
+while [ ! -e "$R4C_SHIM_DIR/written" ] && [ -e "$R4C_SHIM_DIR/started" ]; do sleep 0.01; done
+exit 0
+''')
+        shims, real_write = self.dir / 'shims', os.write
+
+        def write_and_mark(fd, data):
+            count = real_write(fd, data)
+            (shims / 'written').touch()
+            return count
+        with mock.patch.object(self.m, 'BROKEN_RELEASES', []) as broken, mock.patch.object(self.m.os, 'write', write_and_mark), \
+                self.assertRaisesRegex(AssertionError, 'SIGINT を無視して起動したのに.*終了値 0'):
+            self.m.run_named_with_sigint(stub, ['--version'], self.dir, shims, ignore=True)
+        self.assertTrue((shims / 'written').exists())
+        self.assertEqual(broken, [])
+
+    def test_a_shim_that_survives_an_ignored_sigint_is_released(self):
+        stub = write_executable(self.dir / 'stub', '#!/bin/sh\ngit "$@" >/dev/null || exit 9\nexit 0\n')
+        with mock.patch.object(self.m, 'BROKEN_RELEASES', []) as broken:
+            result = self.m.run_named_with_sigint(stub, ['--version'], self.dir, self.dir / 'shims', ignore=True)
+        self.assertEqual((result, broken), (self.result(0), []))
 
     def test_no_path_scenario_is_not_run_only_on_a_non_linux_machine_whose_default_search_lacks_the_legacy_prerequisites(self):
         scenario = next(item for item in self.m.fault_scenarios() if item['id'] == self.m.NO_PATH_SCENARIO)

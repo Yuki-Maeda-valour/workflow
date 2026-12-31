@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""S3I-A専用比較。旧版 implement-guard.sh(sha256 b958cc12…)を変えず、同じ配置・同じ argv・同じ環境で、
+"""S3I-A専用比較。旧版 implement-guard.sh(sha256 42f34a93…)を変えず、同じ配置・同じ argv・同じ環境で、
 検査専用入口 implement_guard_contract と比べる。
 
 - 起動は比較器の専用の関数(launch。新しいセッションを作らない。環境は並びのまま C の起動器で渡す)。
@@ -7,7 +7,7 @@
   有無・所属の印・タスク本文・cp の観測器が記録した子の環境と argv・偽の git の起動の記録。
 - 置き換えるのは、旧版の実行環境のパスの既知の欄(bash の文の先頭の呼出名)と、`Current thread` の値と、
   R4R と同じ一時フォルダの 16 進 32 桁と cp の argv の fd 番号だけ。`.work-` の後ろは残ったときだけ形を見る。
-- 時間切れ・0 件・境界の印(終了値 99)を比べるケースで受けたことは、成功に数えない。
+- 時間切れ・0 件・消した境界の印の終了値(99)を受けたことは、成功に数えない。
 - 子の環境は、追加の決定 4 の 6 個(CAP・RP・SP_DIR・helper・helper_dir・python_path)だけを両方の集合から外して
   比べ、外した名前ごとの旧版と Rust の有無と値をケースごとに出す。Rust の側は、受け継いだ値と同じか、受け継いで
   いなければ無いことを確かめる。
@@ -47,14 +47,22 @@ HELPER = SCRIPTS / 'restore-taskmd.py'
 SELFTEST = SCRIPTS / 'implement-guard-selftest.sh'
 PENDING = SCRIPTS / 'pending-implementation.py'
 FIXTURES = Path(__file__).with_name('implement_guard_fixtures')
+if str(ROOT / 'scripts') not in sys.path:
+    sys.path.append(str(ROOT / 'scripts'))
+import support_git  # noqa: E402  準備の git の手入れを止める指定(#600)
+import support_proc  # noqa: E402  信号を受け取ったかの見分け(#623)
 USAGE_TXT = ROOT / 'native/crates/cli/src/commands/implement_guard/usage.txt'
 ERRNO_GLIBC = ROOT / 'native/crates/cli/src/commands/restore_taskmd/errno_glibc.rs'
-OLD_SHA256 = 'b958cc12b60c26364d3eff11d9f31a98b532363d9556221f7e58b8d2a50a6981'
+OLD_SHA256 = '42f34a93deebac59b6a6d36fb7a88b5ee408cc24fbf101da93acdd65dcaebf1a'
 HELPER_SHA256 = '0f33bf55b247ec289acb935db0c24061617deebd6b6e6dc70c52738bfdf97a90'
 SYSTEM = 'linux' if sys.platform.startswith('linux') else 'darwin' if sys.platform == 'darwin' else 'other'
 LINUX = SYSTEM == 'linux'
 FIXTURE = None
-BOUNDARY = 99
+# D3(#626): 製品の実行ファイル(`--product`)で比べるときは、Rust の側を `<製品> implement-guard <引数>` にする。
+COMMAND = 'implement-guard'
+PREFIX = ()             # 製品の形なら (COMMAND,)
+PRODUCT_VARIABLE = 'DEV_WORKFLOW_TEST_NATIVE_BINARY'
+RETIRED_CODE = 99       # 消した境界の印の終了値(S3I-C2 #579)。どの件でも不合格
 VERSIONS = {
     'bash': '5.2.21', 'coreutils': '9.4', 'findutils': '4.9.0', 'sed': '4.9', 'grep': '3.11', 'glibc': '2.39',
     'python': '3.10.11',
@@ -81,6 +89,37 @@ def fixture_path(value):
     if path.is_symlink() or not path.is_file() or not os.access(path, os.X_OK):
         raise ValueError('--fixture は実行可能な通常ファイルである必要があります')
     return path
+
+
+def product_path(environ=None):
+    """`--product` の製品の実行ファイル(環境変数 DEV_WORKFLOW_TEST_NATIVE_BINARY)。未設定・空・相対・不在・実行不能は失敗。"""
+    value = (os.environ if environ is None else environ).get(PRODUCT_VARIABLE, '')
+    if not value or not os.path.isabs(value):
+        raise ValueError(f'--product には {PRODUCT_VARIABLE} に製品の実行ファイルの絶対パスが必要です')
+    path = Path(value)
+    if path.is_symlink() or not path.is_file() or not os.access(path, os.X_OK):
+        raise ValueError(f'{PRODUCT_VARIABLE} の製品は実行可能な通常ファイルである必要があります')
+    return path
+
+
+def add_target(parser):
+    """3 本の比較器に共通の引数: 検査専用の実行物(--fixture)か、製品の実行ファイル(--product)のどちらか 1 つ。"""
+    target = parser.add_mutually_exclusive_group(required=True)
+    target.add_argument('--fixture')
+    target.add_argument('--product', action='store_true', help=f'{PRODUCT_VARIABLE} の製品を {COMMAND} で起動する')
+
+
+def use_target(args):
+    """引数で選んだ実行ファイル。起動の先頭(PREFIX)も、その形にそろえる。"""
+    global PREFIX
+    path = product_path() if args.product else fixture_path(args.fixture)
+    PREFIX = (COMMAND,) if args.product else ()
+    return path
+
+
+def entry_note(label, count, unit):
+    """製品の形で流さない、閉じた標準入出力の群の記録。製品を直接起動する形の差は、入口(launch.sh)が起動の前に止めるので起きない。"""
+    print(f'{label}: 入口で比べる(check_d3.py): 標準入出力を閉じた起動 {count} {unit}(製品の形では流さない)', flush=True)
 
 
 def sha256_file(path):
@@ -333,7 +372,7 @@ def old_command():
 
 
 def rust_command():
-    return FIXTURE, str(FIXTURE), []
+    return FIXTURE, str(FIXTURE), list(PREFIX)
 
 
 THREAD = re.compile(rb'Current thread 0x[0-9a-f]{16} \(most recent call first\)')
@@ -449,7 +488,7 @@ class World:
 
 
 def run_git(cwd, *args):
-    done = subprocess.run(['git', *args], cwd=cwd, capture_output=True,
+    done = subprocess.run(['git', *support_git.QUIET, *args], cwd=cwd, capture_output=True,
                           env={**os.environ, 'GIT_CONFIG_GLOBAL': '/dev/null', 'GIT_CONFIG_SYSTEM': '/dev/null'})
     if done.returncode:
         raise AssertionError('git の準備が失敗した: ' + done.stderr.decode(errors='replace'))
@@ -1302,7 +1341,6 @@ class Case:
     observe: object = None          # World → dict(名前 → パス)
     tweak: object = None            # World → None(各側の前に配置へ当てる変更)
     path: object = None             # World → PATH の値(None は既定)
-    compare: bool = True
     cp_stub: bool = False
     git_stub: bool = False
     allow_env: tuple = ()
@@ -1313,7 +1351,7 @@ class Case:
     after: object = None            # (World, Side) → dict(比べる追加の値。cleanup の後の一覧など)
     drop_env: tuple = ()            # 基本の変数から外す名前
     cp_mode: str = 'gnu'            # 偽の cp の動作(check_r4r の観測器の mode)
-    boundary_ok: bool = False       # config-check・compare: 作り直さずに続けて流す。compare は照合を通ったら境界(99)を許す
+    same_world: bool = False        # config-check・compare: 配置を作り直さずに、同じ実体で続けて流す
     mac_skip: str = ''              # 範囲 mac で比べない理由(空なら比べる。テスト計画の「Mac」)
 
 
@@ -1453,8 +1491,8 @@ def place_text(data, base):
 def compare_sides(case, old, new, base):
     if old.result.timed_out or new.result.timed_out:
         raise Mismatch('時間切れ(成功に数えない)')
-    if new.result.code == BOUNDARY or old.result.code == BOUNDARY:
-        raise Mismatch('比べるケースで境界の印(終了値 99)を受けた')
+    if RETIRED_CODE in (new.result.code, old.result.code):
+        raise Mismatch(f'消した境界の印の終了値 {RETIRED_CODE} を受けた')
     pairs = [
         ('終了値', old.result.code, new.result.code),
         ('stdout', old.result.stdout, new.result.stdout),
@@ -1478,36 +1516,6 @@ def difference(a, b, prefix=''):
                 parts.append(difference(a.get(key), b.get(key), f'{prefix}{key}/'))
         return '; '.join(parts)
     return f'{prefix} 旧 {clip(a, 300)} / Rust {clip(b, 300)}'
-
-
-STATE_REASONS = (b'REASON=state-missing', b'REASON=manifest-digest', b'REASON=snapshot-digest', b'REASON=digest')
-# hooks と設定の照合の失敗(S3I-C #476。Rust は 99 を返さず、旧版と同じ結果にする)
-CHECK_REASONS = (b'REASON=hooks-changed', b'REASON=config-changed', b'REASON=config-origin-missing')
-BOUNDARY_LINE = 'ERROR [s3i-c-boundary] compare の取り直しと判定は S3I-C2 で移す\n'.encode()
-BEFORE_BOUNDARY = ('保護領域の記録に必要な項目が無い', '--cwd が take のときと違う', '保護領域に一時ディレクトリを作れない',
-                   '予期しない失敗')
-
-
-def check_boundary(old, new):
-    """compare の Rust が境界(99)で止まったとき、旧版が記録の読み取りと照合を通ったこと(境界より前の失敗が無い)と、
-    境界の行の前の stderr が旧版の stderr の先頭と同じことを確かめる。"""
-    if any(reason in old.result.stdout for reason in STATE_REASONS):
-        raise Mismatch('旧版は保護領域の確かめで止まったのに、Rust が境界の印を返した')
-    text = old.result.stderr.decode(errors='replace')
-    if any(marker in text for marker in BEFORE_BOUNDARY):
-        raise Mismatch('旧版は記録の読み取りで止まったのに、Rust が境界の印を返した')
-    if any(reason in old.result.stdout for reason in CHECK_REASONS):
-        raise Mismatch('旧版は hooks か設定の照合で止まったのに、Rust が境界の印を返した(違いの見落とし)')
-    if b'RESULT=' not in old.result.stdout:
-        raise Mismatch(f'旧版が結果を出さずに終わったのに、Rust が境界の印を返した: {clip(old.result.stderr)}')
-    lines = new.result.stderr.split(b'\n')
-    if len(lines) < 2 or lines[-2] + b'\n' != BOUNDARY_LINE:
-        raise Mismatch(f'境界の印の行が最後に無い: {clip(new.result.stderr)}')
-    before = b'\n'.join(lines[:-2]) + (b'\n' if len(lines) > 2 else b'')
-    if not old.result.stderr.startswith(before):
-        raise Mismatch(f'境界の前の stderr が旧版と違う: 旧 {clip(old.result.stderr)} / Rust {clip(before)}')
-    if new.result.stdout:
-        raise Mismatch('境界で止まった Rust が stdout に書いた')
 
 
 def clip(value, limit=600):
@@ -1610,18 +1618,14 @@ def env_set(hexed, base):
 class Outcome:
     compared: int = 0
     recorded: int = 0
-    boundary: int = 0
     failures: list = dataclasses.field(default_factory=list)
     seconds: dict = dataclasses.field(default_factory=dict)
     not_reproduced: list = dataclasses.field(default_factory=list)   # (ケース, 決定 4 の名前の記録)
 
 
-def case_sub(case, world):
-    return case.argv(world)[0]
-
 
 def run_case(case, root, outcome):
-    base = Path(root) / f'case-{outcome.compared + outcome.recorded + outcome.boundary + len(outcome.failures)}'
+    base = Path(root) / f'case-{outcome.compared + outcome.recorded + len(outcome.failures)}'
     base.mkdir(parents=True, exist_ok=True)
     stub = None
     try:
@@ -1635,21 +1639,12 @@ def run_case(case, root, outcome):
         if world is not None:
             copy_world(world.base, template)
         old = run_side(case, base, world, True, stub)
-        # config-check と compare(boundary_ok)は、配置を作り直さずに同じ実体で続けて流す(S3I-C #476)。作り直すと
+        # config-check と compare(same_world)は、配置を作り直さずに同じ実体で続けて流す(S3I-C #476)。作り直すと
         # フォルダの番号が変わり、Rust だけが config-changed になる。2 つのサブコマンドは記録を書き換えない。
-        if world is not None and not case.boundary_ok:
+        if world is not None and not case.same_world:
             copy_world(template, world.base)
             fix_mark(world)
         new = run_side(case, base, world, False, stub)
-        if not case.compare:
-            if new.result.code != BOUNDARY:
-                raise Mismatch(f'境界で止まるはずの Rust が終了値 {new.result.code} を返した')
-            outcome.boundary += 1
-            return
-        if case.boundary_ok and new.result.code == BOUNDARY and case_sub(case, world) == 'compare':
-            check_boundary(old, new)
-            outcome.boundary += 1
-            return
         records = compare_sides(case, old, new, base)
         if records:
             outcome.not_reproduced.append((f'{case.group}/{case.label}', records))
@@ -1692,7 +1687,7 @@ def full_args(sub, value='v'):
 
 def group_arguments():
     cases = []
-    add = lambda label, argv, compare=True: cases.append(Case('引数と使い方', label, fixed(argv), compare=compare))
+    add = lambda label, argv: cases.append(Case('引数と使い方', label, fixed(argv)))
     add('引数なし', [])
     add('不明なサブコマンド', ['bogus'])
     add('-h', ['-h'])
@@ -1759,7 +1754,7 @@ def group_state():
     def add(label, sub, build=standard, argv=None, env=(), cwd=None, mutates=False, drop=()):
         cases.append(Case('保護領域の確かめ', f'{sub} {label}', argv or state_args(sub), build=build, env=env,
                           cwd=cwd, mutates=mutates, drop_env=drop,
-                          boundary_ok=sub in ('config-check', 'compare')))
+                          same_world=sub in ('config-check', 'compare')))
 
     def rename(world, name):
         target = os.path.join(os.path.dirname(world.state), name)
@@ -1941,12 +1936,11 @@ def group_meta():
     cases = []
     subs = ('taskmd-diff', 'restore-taskmd', 'config-check', 'compare')
 
-    def add(label, build, sub='taskmd-diff', argv=None, cwd_value=None, compare=None):
+    def add(label, build, sub='taskmd-diff', argv=None, cwd_value=None):
         if argv is None:
             argv = state_args(sub) if cwd_value is None else (
                 lambda w, s=sub: state_args(s)(dataclasses.replace(w, repo=cwd_value(w))))
-        boundary = sub in ('config-check', 'compare')
-        cases.append(Case('記録の読み取り', f'{sub} {label}', argv, build=build, boundary_ok=boundary))
+        cases.append(Case('記録の読み取り', f'{sub} {label}', argv, build=build, same_world=sub in ('config-check', 'compare')))
 
     for sub in subs:
         def drop(name):
@@ -1956,11 +1950,11 @@ def group_meta():
                 reseal(world)
                 return world
             return build
-        add('4-meta.txt が無い', drop('4-meta.txt'), sub, compare=True)
-        add('taskmd.txt が無い', drop('taskmd.txt'), sub, compare=True)
-        add('必要な項目の欠落', edit_record('4-meta.txt', drop_line(b'exclude')), sub, compare=True)
-        add('空の値', edit_record('taskmd.txt', replace_line(b'kind', b'')), sub, compare=True)
-        add('--cwd の違い', standard, sub, cwd_value=lambda w: w.base, compare=True)
+        add('4-meta.txt が無い', drop('4-meta.txt'), sub)
+        add('taskmd.txt が無い', drop('taskmd.txt'), sub)
+        add('必要な項目の欠落', edit_record('4-meta.txt', drop_line(b'exclude')), sub)
+        add('空の値', edit_record('taskmd.txt', replace_line(b'kind', b'')), sub)
+        add('--cwd の違い', standard, sub, cwd_value=lambda w: w.base)
         add('--cwd が無い', standard, sub, cwd_value=lambda w: w.base / 'nonexistent')
     for index, value in enumerate(QUOTED_VALUES):
         add(f'引用した cwd {index}', edit_record('4-meta.txt', replace_line(b'cwd', value)),
@@ -2605,10 +2599,16 @@ def judge_selftest(old, rust, allowed, minimum):
     return rust_lines, old_only, problems
 
 
+def wrapped_command(path):
+    """包みの `exec` に埋める起動の先頭(`'<実行ファイル>'` か、製品なら `'<製品>' 'implement-guard'`)。包みの側の引用符の
+    中に入れるので、先頭と末尾の引用符は付けない。"""
+    return "' '".join([str(path), *PREFIX])
+
+
 def selftest_stage(root):
     log = Path(root) / 'wrapper.log'
     wrapper = Path(root) / 'implement-guard-wrapper.sh'
-    wrapper.write_text(WRAPPER.format(old=OLD, log=log, rust=FIXTURE))
+    wrapper.write_text(WRAPPER.format(old=OLD, log=log, rust=wrapped_command(FIXTURE)))
     wrapper.chmod(0o755)
     started = time.monotonic()
     old = run_selftest(None, SELFTEST_IDS, root)
@@ -2927,7 +2927,7 @@ def run_restricted_path(root):
                 else:
                     path = os.environ.get('PATH', '')
                 env = default_env(world, path)
-                result = launch(FIXTURE, str(FIXTURE), encode_all(state_args(sub)(world)), env, cwd=world.repo, base=base)
+                result = launch(FIXTURE, str(FIXTURE), encode_all([*PREFIX, *state_args(sub)(world)]), env, cwd=world.repo, base=base)
                 result = normalize(result, False)
                 results.append(((result.code, result.stdout, result.stderr, result.timed_out),
                                 observe_files(world, Case('', '', None))))
@@ -2983,7 +2983,7 @@ def run_strace(root):
             env = default_env(world)
             command = [strace, '-f', '-qq', '-e', 'trace=execve', '-o', str(trace), str(FIXTURE)]
             subprocess.run([str(TOOLS.launcher), *env, '--', strace, 'strace', *command[1:],
-                            *encode_all(state_args(sub)(world))], cwd=world.repo, capture_output=True,
+                            *encode_all([*PREFIX, *state_args(sub)(world)])], cwd=world.repo, capture_output=True,
                            timeout=120, stdin=subprocess.DEVNULL)
             text = trace.read_text(errors='replace') if trace.exists() else ''
             programs = re.findall(r'execve\("([^"]*)"', text)
@@ -3264,7 +3264,9 @@ def run_fifo_side(world, base, argv, stream, number, legacy, ignored, watch):
             time.sleep(0.01)
         if state['blocked']:
             os.kill(process.pid, number)
-            time.sleep(0.2)
+            # 受け取る前に読み出すと、書き込みが最後まで進む。固定の秒数でなく、受け取ったことを見る(#623)。
+            if not support_proc.wait_taken(process.pid, number):
+                state['blocked'], state['last'] = False, '送った信号を受け取らない'
         # 読み出す(子が終わるまで)。
         os.set_blocking(reader, True)
         while True:
@@ -3521,7 +3523,7 @@ def run_groups(scope, names, root, results, skipped=None):
             run_case(case, root, outcome)
         outcome.seconds[name] = time.monotonic() - started
         results[name] = outcome
-        print(f'S3I-A: 群 {name}: 比べた {outcome.compared} 件・境界 {outcome.boundary} 件・'
+        print(f'S3I-A: 群 {name}: 比べた {outcome.compared} 件・'
               f'不一致 {len(outcome.failures)} 件・{outcome.seconds[name]:.1f} 秒', flush=True)
         for label, records in outcome.not_reproduced:
             print(f'S3I-A: 決定 4 の名前の記録: {label}: {describe_not_reproduced(records)}', flush=True)
@@ -3688,7 +3690,7 @@ def check_errno_table(table=ERRNO_GLIBC):
 def main(argv=None):
     global FIXTURE, TOOLS
     parser = argparse.ArgumentParser()
-    parser.add_argument('--fixture', required=True)
+    add_target(parser)
     parser.add_argument('--scope', choices=('full', 'mac', 'signed'))
     parser.add_argument('--groups', help='開発用: 指定した群だけを流す(合格に数えない。終了値 3)')
     parser.add_argument('--dump-selftest', help='開発用: 許す失敗の一覧の下書きを書く(合格に数えない)')
@@ -3699,7 +3701,7 @@ def main(argv=None):
     if sys.version_info[:2] != (3, 10) or os.geteuid() == 0:
         raise ValueError('S3I-A の比較は Python 3.10 系・root 以外で実行してください')
     global BASH
-    FIXTURE = fixture_path(args.fixture)
+    FIXTURE = use_target(args)
     scope = args.scope or ('full' if LINUX else 'mac')
     started = time.monotonic()
     BASH = find_bash4()
@@ -3734,6 +3736,8 @@ def main(argv=None):
             print(f'S3I-A: ケースの一覧: {sum(len(g) for g in data.values())} 組')
             return 3
         if args.write_closed_fds:
+            if args.product:
+                raise ValueError('--write-closed-fds は検査専用の実行物で書き出してください')
             print(f'S3I-A: fd を閉じた起動の固定期待: {write_closed_fds(root, args.write_closed_fds)} 件')
             return 3
         if BASH is None:
@@ -3772,7 +3776,10 @@ def main(argv=None):
                 unperformed.append(f'/dev/null を開けない起動: {missing_reason}')
             print(f'S3I-A: 時間: /dev/null を開けない起動 {time.monotonic() - stage_started:.1f} 秒', flush=True)
             stage_started = time.monotonic()
-            problems += run_closed_fds(root)
+            if args.product:
+                entry_note('S3I-A', len(CLOSED_FD_CASES) * len(CLOSED_FD_SETS), '件')
+            else:
+                problems += run_closed_fds(root)
             print(f'S3I-A: 時間: fd を閉じた起動 {time.monotonic() - stage_started:.1f} 秒', flush=True)
             stage_started = time.monotonic()
             found, _ = selftest_stage(root)
@@ -3807,7 +3814,6 @@ def report(scope, results, problems, unperformed, skipped, fixed_count, started)
     """不合格・未実施・結果の行を出す。(旧版と比べた件数, 不一致の件数) を返す。"""
     failures = sum(len(o.failures) for o in results.values())
     compared = sum(o.compared for o in results.values())
-    boundary = sum(o.boundary for o in results.values())
     if scope == 'mac':
         outside = [name for name, _ in GROUPS if name not in MAC_GROUPS]
         unperformed.append(f'群 {"・".join(outside)}: 範囲 mac の外(テスト計画の「Mac」)')
@@ -3821,7 +3827,7 @@ def report(scope, results, problems, unperformed, skipped, fixed_count, started)
         print(f'S3I-A: 不合格: {problem}', file=sys.stderr, flush=True)
     for item in unperformed:
         print(f'S3I-A: 未実施: {item}', flush=True)
-    print(f'S3I-A: 結果({SYSTEM}・{scope}): 旧版と比べた {compared} 件・固定期待で確かめた {fixed_count} 件・境界 {boundary} 件・'
+    print(f'S3I-A: 結果({SYSTEM}・{scope}): 旧版と比べた {compared} 件・固定期待で確かめた {fixed_count} 件・'
           f'未実施 {len(unperformed)} 項目・'
           f'不一致 {failures} 件・問題 {len(problems)} 件・{time.monotonic() - started:.1f} 秒', flush=True)
     return compared, failures
@@ -3834,7 +3840,7 @@ def judge_totals(compared, failures, problems):
 
 
 EXPECTED_OLD = FIXTURES / 'expected_old.json'
-EXPECTED_OLD_FIXED = (201, '6b00d1581dbfc8bcdaa9b173583ac95f8de731e4e7cc84efd9403203c6450eb4')   # (信号の地点の記録の数, sha256)
+EXPECTED_OLD_FIXED = (201, 'e7d63b548ee6066be24842be2e13e64f10623a8bb1478192660697979827aa79')   # (信号の地点の記録の数, sha256)
 
 
 # 単体テストと Mac の範囲が読む、測った表と固定期待(件数・sha256)。件数は、JSON は項目の数、表は # で

@@ -32,6 +32,7 @@ from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'scripts'))
+import support_proc  # noqa: E402
 from support_proc import assert_absent_now  # noqa: E402
 
 HELPER = ROOT / 'plugins/dev-workflow/skills/do-task/scripts/restore-taskmd.py'
@@ -1891,9 +1892,10 @@ class Contract(unittest.TestCase):
                             if time.monotonic() >= deadline:
                                 raise AssertionError('復元を待てなかった')
                             time.sleep(.01)
-                    time.sleep(1)
+                    # 固定の秒数を待たずに、書き込みで止まったことと、信号を受け取ったことを見てから進む(#623)。
+                    self.assertTrue(support_proc.wait_writing(process.pid, fds=(1,)), '書き込みで止まらない')
                     process.send_signal(signal.SIGTERM)
-                    time.sleep(.2)
+                    self.assertTrue(support_proc.wait_taken(process.pid, signal.SIGTERM), 'SIGTERM を受け取らない')
                     os.close(read)
                     read = None
                     _, err = process.communicate(timeout=30)

@@ -1,0 +1,17 @@
+{
+ "name": "s-exit-code",
+ "function": "exit_code",
+ "covers": [],
+ "about": "終了値の 1 の位の印を立てる",
+ "file": "native/crates/cli/src/commands/implement_agent/common_start.rs",
+ "old": "        Err(Exit::Code(code)) => code,\n",
+ "new": "        Err(Exit::Code(code)) => code | 1,\n",
+ "implement": {
+  "set": "args",
+  "group": "引数"
+ },
+ "review": {
+  "set": "args",
+  "group": "引数"
+ }
+}

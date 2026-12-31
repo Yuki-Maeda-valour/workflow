@@ -3,12 +3,13 @@
 
 正しい例(今回ビルドした検査専用入口)を先に通し、次に 1 か所ずつ壊した偽の入口(追加の決定 4 の名前を
 受け継いだ値と違う値で渡すものを含む)・時間切れ・実行不能・0 件・
-境界の印の誤用・版の違う道具の文・musl の strerror の文・selftest の許す失敗の一覧の外れと中の成功・
+消した境界の印の終了値・版の違う道具の文・musl の strerror の文・selftest の許す失敗の一覧の外れと中の成功・
 Rust を通った行の不足を与え、すべて失敗になることを確かめる。bash 4.0 以上が無い Mac をまねた範囲 mac・signed
 (偽の bash 3.2 を PATH の先頭に置く)で、Mac の固定期待の全件が比べられて合格することも確かめる。偽の入口は C で組み、本物を起動してから
 (または起動の前に)1 か所だけを変える。詰めた FIFO の段の見分け方(偽の /proc)と、段の始めの試しの各経路・
 待ち切りの上限・main の配線(試しの失敗は問題、write の番号を持たない機械は未実施)も確かめる。
 """
+import argparse
 import contextlib
 import dataclasses
 import importlib.util
@@ -272,8 +273,10 @@ class Broken(unittest.TestCase):
     def test_fake_git_call(self):
         self.expect('git', self.cases('taskmd-diff 偽の git'), '偽の git')
 
-    def test_boundary_misuse(self):
-        self.expect('boundary', self.cases('same'), '境界の印')
+    def test_the_retired_code_is_a_failure(self):
+        # 消した境界の印の終了値(99)は、前の単位で境界を許していた compare の件でも不合格。
+        self.expect('boundary', self.cases('same'), '境界の印の終了値')
+        self.expect('boundary', self.cases('compare 4-meta.txt が無い'), '境界の印の終了値')
 
     def test_timeout(self):
         case = dataclasses.replace(self.cases('引数なし')[0], timeout=2)
@@ -340,6 +343,59 @@ class Broken(unittest.TestCase):
         self.assertEqual(subject.normalize(own, False).stderr, own.stderr)
 
 
+class ProductForm(unittest.TestCase):
+    """D3(#626): 製品の形(--product)。実行ファイルの渡し方・起動の先頭・流さない群の件数。"""
+
+    def setUp(self):
+        get_subject()
+        kept = subject.PREFIX
+        self.addCleanup(lambda: setattr(subject, 'PREFIX', kept))
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.dir = Path(directory.name)
+        self.target = self.dir / 'dev-workflow'
+        self.target.write_text('#!/bin/sh\n')
+        self.target.chmod(0o755)
+
+    def parse(self, *argv):
+        parser = argparse.ArgumentParser()
+        subject.add_target(parser)
+        with contextlib.redirect_stderr(io.StringIO()):
+            return parser.parse_args(argv)
+
+    def test_product_path_rejects_every_unusable_value(self):
+        plain, link = self.dir / 'plain', self.dir / 'link'
+        plain.write_text('x')
+        link.symlink_to(self.target)
+        values = [{}] + [{subject.PRODUCT_VARIABLE: str(value)} for value in
+                         ('', 'dev-workflow', self.dir / 'missing', plain, link, self.dir)]
+        for environ in values:
+            with self.subTest(environ=environ), self.assertRaises(ValueError):
+                subject.product_path(environ)
+        self.assertEqual(subject.product_path({subject.PRODUCT_VARIABLE: str(self.target)}), self.target)
+
+    def test_exactly_one_target_is_required(self):
+        for argv in ((), ('--product', '--fixture', '/x')):
+            with self.subTest(argv=argv), self.assertRaises(SystemExit):
+                self.parse(*argv)
+
+    def test_the_command_name_is_put_only_in_the_product_form(self):
+        with mock.patch.dict(os.environ, {subject.PRODUCT_VARIABLE: str(self.target)}):
+            self.assertEqual(subject.use_target(self.parse('--product')), self.target)
+        with mock.patch.object(subject, 'FIXTURE', self.target):
+            self.assertEqual(subject.rust_command(), (self.target, str(self.target), ['implement-guard']))
+        self.assertEqual(subject.wrapped_command('/p/dev-workflow'), "/p/dev-workflow' 'implement-guard")
+        self.assertEqual(subject.use_target(self.parse('--fixture', str(self.target))), self.target)
+        with mock.patch.object(subject, 'FIXTURE', self.target):
+            self.assertEqual(subject.rust_command(), (self.target, str(self.target), []))
+        self.assertEqual(subject.wrapped_command('/p/fixture'), '/p/fixture')
+
+    def test_the_count_left_to_the_entry_is_fixed(self):
+        # 製品の形で流さない閉じた標準入出力の起動。固定期待(旧版と Rust で 2 つずつ)と同じ数。
+        self.assertEqual(len(subject.CLOSED_FD_CASES) * len(subject.CLOSED_FD_SETS), 16)
+        self.assertEqual(subject.CLOSED_FDS_FIXED[0], 2 * 16)
+
+
 FAKE_BASH32 = '''#!/bin/sh
 # 偽の bash 3.2(GitHub の macOS の実行機の /bin/bash の版)。版の問い合わせには 3 を返し、ほかの起動(旧版の
 # implement-guard.sh の take など)には、旧版が bash 3.2 で出す行と終了値 2 を返す。
@@ -373,8 +429,9 @@ class NoBash4(unittest.TestCase):
             (fake / 'bash').chmod(0o755)
             env = {**os.environ, 'PATH': f'{fake}:{os.environ.get("PATH", "")}', NESTED: '1'}
             for scope in ('mac', 'signed'):
-                done = subprocess.run([sys.executable, '-B', str(Path(subject.__file__).resolve()), '--fixture',
-                                       str(subject.FIXTURE), '--scope', scope], env=env, capture_output=True,
+                target = ['--product'] if subject.PREFIX else ['--fixture', str(subject.FIXTURE)]
+                done = subprocess.run([sys.executable, '-B', str(Path(subject.__file__).resolve()), *target,
+                                       '--scope', scope], env=env, capture_output=True,
                                       stdin=subprocess.DEVNULL, timeout=1200)
                 out = done.stdout.decode(errors='replace')
                 err = done.stderr.decode(errors='replace')
@@ -673,6 +730,15 @@ class Selftest(unittest.TestCase):
         failing_old = [('J', self.lines(('FAIL', 'J1', 'b'), ('PASS', 'J2', 'c')), 0)]
         rust = [('J', self.lines(('PASS', 'J1', 'b'), ('PASS', 'J2', 'c')), 1)]
         self.assertTrue(subject.judge_selftest(failing_old, rust, set(), 0)[2])
+
+
+class PreparationGit(unittest.TestCase):
+    def test_run_git_never_starts_maintenance(self):
+        target = get_subject()
+        with tempfile.TemporaryDirectory(prefix='s3ia-git-') as folder:
+            target.run_git(folder, 'init', '-q', '.')
+            target.support_git.assert_quiet(self, lambda: target.run_git(
+                folder, '-c', 'user.name=n', '-c', 'user.email=a@example.invalid', 'commit', '-q', '--allow-empty', '-m', 'x'))
 
 
 if __name__ == '__main__':

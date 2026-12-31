@@ -23,6 +23,8 @@ pub struct Budget {
     pub graph_cost: Option<u64>,
     /// `GENERATED_COST`。
     pub generated_cost: Option<u64>,
+    /// `CONFIG_READ_BYTES` へ代入した(`sync_budget` が写す)。
+    pub read_set: bool,
     /// `SAT`(最後の飽和の算術の結果)。
     pub sat: Option<u64>,
     /// `SELECT_COPY_BYTES`・`SELECT_OUTPUT_BYTES`・`SELECT_PATH_COUNT`。
@@ -69,6 +71,7 @@ impl Budget {
     /// `reserve_config_bytes`。
     pub fn reserve_bytes(&mut self, n: u64) -> bool {
         self.read_bytes = self.add(self.read_bytes, n);
+        self.read_set = true;
         self.read_bytes <= CONFIG_LIMIT
     }
 
@@ -123,14 +126,20 @@ impl Budget {
 
 /// `config_target_size`(`stat -Lc %s`。リンクを辿る)。
 pub fn target_size(path: &[u8]) -> Option<u64> {
+    target_size_detail(path).ok()
+}
+
+/// `target_size` の、失敗の番号つきの形。
+pub fn target_size_detail(path: &[u8]) -> Result<u64, i32> {
+    use dev_workflow_platform::implement_guard::errno;
     if path.is_empty() {
-        return None;
+        return Err(errno::ENOENT);
     }
     std::fs::metadata(std::path::Path::new(
         <std::ffi::OsStr as std::os::unix::ffi::OsStrExt>::from_bytes(path),
     ))
-    .ok()
     .map(|m| m.len())
+    .map_err(|error| error.raw_os_error().unwrap_or(errno::EIO))
 }
 
 #[cfg(test)]

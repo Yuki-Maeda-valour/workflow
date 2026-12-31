@@ -48,6 +48,36 @@ def compare_surrogate(old, new, *, helper, markers=()):
     same_result(dataclasses.replace(old, stderr=expected), new, markers=markers)
 
 
+ASCII_CALL = 'refs = [commit_ref(str(root), ref, length) for ref in args.ref]'
+ASCII_SOURCES = {63: 'empty_tree = git(cwd, "hash-object", "-t", "tree", "/dev/null").strip().decode("ascii")',
+                 67: 'resolved = git(cwd, "rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}").strip().decode("ascii")'}
+
+
+def ascii_traceback(raw, helper):
+    """ASCIIでない`git`の答えの例外(#628)。4フレーム・行番号・例外を検査して、所在地だけ対応づける。"""
+    helper = os.fsencode(helper)
+    for line, source in ASCII_SOURCES.items():
+        frames = ((287, '<module>', 'sys.exit(main())'), (262, 'main', ASCII_CALL), (262, '<listcomp>', ASCII_CALL),
+                  (line, 'commit_ref', source))
+        expected = b'Traceback (most recent call last):\n'
+        for number, function, text in frames:
+            expected += b'  File "' + helper + f'", line {number}, in {function}\n    {text}\n'.encode()
+        if raw.startswith(expected) and raw.count(helper) == 4:
+            tail = raw[len(expected):]
+            if re.fullmatch(rb"UnicodeDecodeError: 'ascii' codec can't decode byte 0x[89a-f][0-9a-f] in position [0-9]+: "
+                            rb"ordinal not in range\(128\)\n" + re.escape(INTERNAL), tail):
+                return expected.replace(b'  File "' + helper + b'",', b'  File "secret-profiles.py",') + tail
+    raise AssertionError('ASCIIでない答えの、決めた4フレームの例外と一致しません')
+
+
+def compare_ascii_failure(old, new, *, helper):
+    for value in (old, new):
+        fixed(value, 20, stdout=b'')
+        if value.report is not None or value.patch is not None:
+            raise AssertionError('例外後に成果物が公開されました')
+    same_result(dataclasses.replace(old, stderr=ascii_traceback(old.stderr, helper)), new)
+
+
 def thread_field(raw):
     if not raw.startswith(b'Fatal Python error: init_stdio_encoding: failed to get the Python codec name of the stdio encoding\nPython runtime state: core initialized\nLookupError: unknown encoding: '):
         raise AssertionError('未知codecの起動失敗ではありません')

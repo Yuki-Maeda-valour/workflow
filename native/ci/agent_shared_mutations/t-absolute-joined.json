@@ -1,0 +1,18 @@
+{
+ "name": "t-absolute-joined",
+ "function": "log_file",
+ "covers": [],
+ "about": "絶対パスの `--log-file` も、今居るフォルダの下に置く",
+ "file": "native/crates/cli/src/commands/implement_agent/common_state.rs",
+ "old": "let absolute = if dir.first() == Some(&b'/') {",
+ "new": "let absolute = if dir.first() == Some(&b'/') && dir.is_empty() {",
+ "implement": {
+  "set": "args",
+  "group": "--log-file の正規化"
+ },
+ "review": {
+  "set": "args",
+  "group": "--log-file",
+  "case": "外"
+ }
+}

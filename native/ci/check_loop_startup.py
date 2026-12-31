@@ -353,7 +353,7 @@ class Runner:
             raise Mismatch('%s: 時間切れ(%s)' % (case['name'], who))
         if spec['no_randomize'] and NO_RANDOMIZE_FAILED in result.stderr:
             raise Mismatch('%s: %s' % (case['name'], result.stderr.decode('utf-8', 'replace').strip()))
-        lines = record.read_text(encoding='utf-8', errors='replace').splitlines() if record and record.exists() else None
+        lines = trace_lines(record) if record and record.exists() else None
         out, err = result.stdout, result.stderr
         if who == 'old' or self.copy_path:
             err = fix_names(err, str(LEGACY) if who == 'old' else self.copy_path)
@@ -410,6 +410,11 @@ def created_files(before, after):
 def remove_created(before, after):
     for path in sorted((p for p in after if p not in before), reverse=True):
         GEN.remove_path(path)
+
+
+def trace_lines(record):
+    """strace の記録の行。2 行に分かれた系呼出しは、どちらの行も `parse_line` が読まずに抜けるので、読むときに必ず 1 行へ戻す(#614)。"""
+    return trace.join_unfinished(record.read_text(encoding='utf-8', errors='replace').splitlines())
 
 
 def normalize_trace(lines, root, sized=True):
@@ -854,10 +859,16 @@ def compare_case(runner, case, counter, letter, strace_units=False, expect_equal
 
 # ---------------------------------------------------------------- 注入の位置
 
+def succeeded_exec(line):
+    parsed = trace.parse_line(line)
+    return parsed is not None and parsed[0] == 'execve' and parsed[2] == '0'
+
+
 def line_signature(line):
     """注入の位置が狙った行と同じかを見る字面。`read` の引数の入れ物は、成功の行では文字列、失敗の注入の行ではアドレスになり、`ioctl` の引数もアドレスなので、
-    系呼出しの名前・最初の引数(fd とパス)・(`read` は最後の引数の大きさ、`ioctl` は要求の名前)だけを使う。pipe の番号は実行ごとに変わるので伏せる。"""
-    text = re.sub(r'\[\d+\]', '[N]', re.sub(r'^\S+\s+', '', line).split(' = ')[0])
+    系呼出しの名前・最初の引数(fd とパス)・(`read` は最後の引数の大きさ、`ioctl` は要求の名前)だけを使う。pipe の番号は実行ごとに変わるので伏せる。
+    結果の前の空白の数は、2 行に分かれた記録で変わるので落とす(#614)。"""
+    text = re.sub(r'\[\d+\]', '[N]', re.sub(r'^\S+\s+', '', line).split(' = ')[0]).rstrip()
     parsed = trace.parse_line(line)
     if parsed and parsed[0] in ('read', 'ioctl'):
         parts = trace.split_args(re.sub(r'\[\d+\]', '[N]', parsed[1]))
@@ -3122,7 +3133,7 @@ def run_not_read(runner, case, counter):
             opened = [l for l in body if re.search(r'(%s)"' % '|'.join(re.escape(n) for n in FORBIDDEN), l)]
             if result[0] not in (0, 20) or names or opened:
                 problems.append('%s: 終了 %s・inotify %s・開いた %s' % (who, result[0], names, opened[:2]))
-            ok_execs = [l for l in lines if re.search(r'\bexecve\(', l) and re.search(r'\) = 0\s*$', l)]
+            ok_execs = [l for l in lines if succeeded_exec(l)]
             # 数えるのは成功した `execve`: `strace` が起動する対象の 1 行だけ(準備は `strace` の前に済ませる 1 段の入口)。自己検査のコピーは、入口の
             # `fixture`(シェル)が Python を起動するので、もう 1 行。その後の起動(Git など)は 0 回。
             expected = 1 + (1 if who == 'new' and runner.copy_path else 0)

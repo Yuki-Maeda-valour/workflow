@@ -19,7 +19,7 @@ mod tracked;
 mod typed_tests;
 mod untracked;
 use args::Args;
-use bytes::{joined, os, raw, trim_lf};
+use bytes::{joined, os, raw};
 use dev_workflow_core::{CommandOutput, ExitCode};
 use dev_workflow_platform::diff_snapshot::{NativeOperations, NoAudit};
 use dev_workflow_platform::diff_snapshot::{fs as sfs, process, signals::Signals};
@@ -309,6 +309,16 @@ fn external_absolute(path: &Path, missing: bool) -> Result<Option<PathBuf>> {
     };
     Ok(value.or_else(|| path.canonicalize().ok()))
 }
+/// abs_existing_dir (375): one job for `realpath`, one more for `readlink`
+/// when that failed.
+fn existing_directory(path: &Path) -> Result<Option<PathBuf>> {
+    job();
+    let found = external_absolute(path, false)?;
+    if found.is_none() {
+        job();
+    }
+    Ok(found)
+}
 /// `case "$P" in "$TOP"|"$TOP"/*)`: the strings, not path components (with a
 /// TOP of `/`, only `/` itself, since `//*` matches no resolved path).
 fn inside(path: &Path, top: &Path) -> bool {
@@ -454,14 +464,20 @@ pub fn execute(input: Vec<OsString>, signals: Signals) -> CommandOutput {
         },
     }
 }
+/// 検査専用の入口。起動時の引数を、プログラム名を除いて使う。
+#[allow(dead_code)]
 pub fn main_entry() -> ExitCode {
+    main_entry_with(std::env::args_os().skip(1).collect())
+}
+/// `argv` は、旧版の `$1` から後の引数(製品ではコマンド名 `diff-snapshot` も除いた物)。
+pub fn main_entry_with(argv: Vec<OsString>) -> ExitCode {
     // Judge BASH_XTRACEFD before this process opens its own descriptors.
     *TRACE_WARNING.lock().unwrap_or_else(|p| p.into_inner()) = Some(trace_warning_now());
     let signals = match Signals::install() {
         Ok(s) => s,
         Err(_) => return ExitCode::new(20),
     };
-    let output = execute(std::env::args_os().skip(1).collect(), signals.clone());
+    let output = execute(argv, signals.clone());
     if output::stderr(&output.stderr).is_err() {
         ExitCode::new(1)
     } else {
@@ -495,6 +511,52 @@ fn shell_number(value: &[u8]) -> Option<i64> {
         .parse::<i64>()
         .ok()
 }
+/// What Bash knew of its working directory at start-up when neither `PWD` nor
+/// `getcwd` gave it (a removed directory; on macOS also an unreadable parent).
+#[derive(Clone, Copy, PartialEq)]
+enum Lost {
+    No,
+    /// `$PWD` keeps the inherited text, whatever it names.
+    Inherited,
+    /// `$PWD` is unset.
+    Unset,
+}
+thread_local! {
+    static LOST: std::cell::Cell<Lost> = const { std::cell::Cell::new(Lost::No) };
+}
+/// bash 5.2.21 `get_working_directory(WHO)`: its own diagnostic when `getcwd`
+/// fails, in the `LC_ALL=C` English text.
+fn working_directory_line(who: &str) -> Vec<u8> {
+    match std::env::current_dir() {
+        Ok(_) => vec![],
+        Err(e) => joined(&[
+            who.as_bytes(),
+            b": error retrieving current directory: getcwd: cannot access parent directories: ",
+            tools::strerror(&e).as_bytes(),
+            b"\n",
+        ]),
+    }
+}
+/// Bash records the working directory of every job it makes: without `$PWD` it
+/// asks `getcwd` each time. Called where the old script made a job before 601.
+fn job_line() -> Vec<u8> {
+    if LOST.get() == Lost::Unset {
+        working_directory_line("job-working-directory")
+    } else {
+        vec![]
+    }
+}
+/// Bash goes on when it cannot write its own message, so a write error is ignored.
+fn job() {
+    let _ = output::stderr(&job_line());
+}
+/// `cd` asks for the directory it leaves, which the start-up did not find.
+/// Only reached with `$PWD`: without it the old script stopped at line 601.
+fn leave_directory() {
+    if LOST.get() == Lost::Inherited {
+        let _ = output::stderr(&working_directory_line("chdir"));
+    }
+}
 /// The variables Bash itself exports to every child of the old script.
 fn start_shell() -> Option<OsString> {
     use std::os::unix::fs::MetadataExt;
@@ -502,9 +564,21 @@ fn start_shell() -> Option<OsString> {
         (Ok(a), Ok(b)) => a.dev() == b.dev() && a.ino() == b.ino(),
         _ => false,
     };
-    let pwd = std::env::var_os("PWD")
+    let inherited = std::env::var_os("PWD");
+    let pwd = inherited
+        .clone()
         .filter(|p| p.as_encoded_bytes().starts_with(b"/") && same(Path::new(p), Path::new(".")))
         .or_else(|| std::env::current_dir().ok().map(PathBuf::into_os_string));
+    LOST.set(match (&pwd, &inherited) {
+        (Some(_), _) => Lost::No,
+        (None, Some(_)) => Lost::Inherited,
+        (None, None) => Lost::Unset,
+    });
+    if pwd.is_none() {
+        let _ = output::stderr(&working_directory_line("shell-init"));
+    }
+    // Bash leaves an imported `PWD` alone when it cannot find a better value.
+    let pwd = pwd.or(inherited);
     let oldpwd = std::env::var_os("OLDPWD").filter(|p| Path::new(p).is_dir());
     let old = std::env::var_os("SHLVL")
         .and_then(|v| shell_number(raw(&v)))
@@ -693,12 +767,8 @@ fn run(input: Vec<OsString>, signals: Signals) -> Result<u8> {
             &a.cwd,
         ])));
     }
-    // CALLER_PWD="$PWD" (601): Bash's logical directory, as start_shell found it.
-    let caller = caller_pwd
-        .clone()
-        .map(PathBuf::from)
-        .ok_or_else(|| Failure::unexpected(1, 601))?;
-    let mut initial = Git::new(caller.clone());
+    let mut initial = Git::new(None);
+    job();
     let top = initial.at(576).run(
         &[
             words(&["-C"]),
@@ -708,21 +778,22 @@ fn run(input: Vec<OsString>, signals: Signals) -> Result<u8> {
         .concat(),
         b"",
     )?;
-    let topraw = trim_lf(top.stdout);
+    let topraw = git::substituted(top.stdout, 576)?;
     if top.code != 0 || topraw.is_empty() {
         return Err(Failure::usage_bytes(joined(&[
             "--cwd が git リポジトリの中でない: ".as_bytes(),
             &a.cwd,
         ])));
     }
-    let root = external_absolute(Path::new(&os(&topraw)), false)?.ok_or_else(|| {
+    let root = existing_directory(Path::new(&os(&topraw)))?.ok_or_else(|| {
         Failure::usage_bytes(joined(&[
             "toplevel の物理パスを解決できない: ".as_bytes(),
             &topraw,
         ]))
     })?;
-    let cwdphys = external_absolute(&cwd, false)?;
+    let cwdphys = existing_directory(&cwd)?;
     if !cwdphys.as_ref().is_some_and(|p| inside(p, &root)) {
+        job();
         let val = initial.at(587).run(
             &[
                 words(&["-C"]),
@@ -732,24 +803,37 @@ fn run(input: Vec<OsString>, signals: Signals) -> Result<u8> {
             .concat(),
             b"",
         )?;
-        let val = if val.code == 0 {
-            trim_lf(val.stdout)
-        } else {
-            vec![]
-        };
+        let answer = git::substituted(val.stdout, 587)?;
+        let val = if val.code == 0 { answer } else { vec![] };
         // WT_TMP="$(mktemp -d)" (589) and `rm -rf -- "$WT_TMP"` (594). The
         // value written there is hashed in memory (00:35).
+        job();
         let scratch = tools::mktemp_dir(None)
             .map_err(|d| Failure::after(&d, Failure::substitution(1, 589)))?;
+        // sha256_file (593) and `rm` (594).
+        job();
+        job();
         let removed = tools::remove_tree(&scratch);
         if !removed.is_empty() {
             return Err(tool_failure(&removed, 594));
         }
+        // disp_val (595).
+        job();
         return Err(Failure::raw(22,joined(&[b"core.worktree\t","ローカル設定: core.worktree\t".as_bytes(),&sha(&val),b"\t",&bytes::display_value(&val),"\nWARNING: 作業ツリーが差し替えられている疑いがある(--cwd が toplevel の配下にない)\n".as_bytes()])));
     }
-    initial.root = root.clone();
+    // CALLER_PWD="$PWD" (601): Bash's logical directory, as start_shell found it.
+    let caller = caller_pwd.clone().map(PathBuf::from).ok_or_else(|| {
+        Failure::raw(
+            1,
+            b"diff-snapshot.sh: line 601: PWD: unbound variable\n".to_vec(),
+        )
+    })?;
+    // SCRIPT_DIR="$(CDPATH= cd -P -- …)" (604): its `cd` runs in a subshell.
+    leave_directory();
+    initial.root = Some(root.clone());
     // CDPATH= cd -P -- "$TOP" (610): later relative paths (a relative TMPDIR
     // for mktemp, GIT_INDEX_FILE under it) are resolved from TOP.
+    leave_directory();
     if let Err(e) = std::env::set_current_dir(&root) {
         return Err(Failure::after(
             &joined(&[

@@ -1,0 +1,1217 @@
+{
+ "about": "旧版が通った道(終了値・段・道具の起動の数)ごとの件数と件の名前の sha256 と、認めた差の件数",
+ "groups": {
+  "引き継ぎ": {
+   "-25 help-probe": {
+    "count": 1,
+    "sha256": "1ec9ef48c01cc88c343a6a3f337ef1bf4c03ef4394a4ce2b1e93f2fd27c51023"
+   },
+   "0 help-probe-run python32": {
+    "count": 96,
+    "sha256": "5f0544737bd154603a240af0c19f89eafb7670b4795d3da8e72bd0960820c23c"
+   },
+   "0 probe-run python32": {
+    "count": 61,
+    "sha256": "bb7a681fdf21a072d4e03e8bc85cf55f4f3268dc0df00f1e4e4ce186f971969d"
+   },
+   "20 help-probe": {
+    "count": 1,
+    "sha256": "5a6f325a61570af9038fcfb8c8bc2fba9c66250a739c8b6bb0214f8af0f7f0cf"
+   },
+   "20 help-probe-run python32": {
+    "count": 3,
+    "sha256": "7ff12c0831603d14cd31c75620ba4710e0d44be629fed7e289f7039746a5855d"
+   }
+  },
+  "引き継ぎ(道 2)": {
+   "-25 help-probe": {
+    "count": 1,
+    "sha256": "c0e66870655c31a11d43d2a37713404c5eeba2388ca4b85b29a7c54062a3eeb1"
+   },
+   "0 help-probe-run python32": {
+    "count": 96,
+    "sha256": "a94a8fb70ecddbd3b0ff80c5992b7c79e47e929355f434e8237f0f5d23a2ee98"
+   },
+   "0 probe-run python32": {
+    "count": 61,
+    "sha256": "44d3f3f3283aa4232b4524f0b2300149be025ad9f9e1bd5ed75b4390d8c714fa"
+   },
+   "20 help-probe": {
+    "count": 1,
+    "sha256": "ce9d81519c92cea00859eb44cf94e23069e0d107b223f5524d34883e40a95616"
+   },
+   "20 help-probe-run python32": {
+    "count": 3,
+    "sha256": "9abd60bf9fdb02bf66b14d12869e0a5aafd7ce61131c5b640504232dac247ce3"
+   }
+  },
+  "引数": {
+   "0 help-probe-run python32": {
+    "count": 121,
+    "sha256": "11154651c9b13cb4639dac5b92c7cdca03145af47da5d9068cf341d32816c3c1"
+   },
+   "0 probe-run python32": {
+    "count": 89,
+    "sha256": "6759c6057c82f9e3b08ef510aaf12e9c8939698f2070d9cde0b3039d9b58df70"
+   }
+  },
+  "ヘルプ照合": {
+   "0 help-probe-run python32": {
+    "count": 156,
+    "sha256": "0f76e46ed4e11f48a34d8e42a8e98bbaca36d9229840f71776ea13cea2010f66"
+   },
+   "0 help-subhelp-probe-run python32": {
+    "count": 5,
+    "sha256": "6456b976e82db6443a18a6cdce0b1c151e091a18fb3392b2a2c326fd6cc4ccba"
+   },
+   "5 help": {
+    "count": 52,
+    "sha256": "6d869cb86a41d991718eb3d7649306a0242b74dca71b19ca86c188f8de2f4291"
+   },
+   "5 help-subhelp": {
+    "count": 20,
+    "sha256": "047cb15422c5fdc83225d930c84cdca4cb7fb1d28238a2b10a06fcf370679fee"
+   },
+   "7 help": {
+    "count": 7,
+    "sha256": "b6acf38ff257aca91f12fd3936623ba9d615566ed7e4eabf2c7b2575c96a8060"
+   },
+   "7 help-subhelp": {
+    "count": 3,
+    "sha256": "d6738b69ec248090ee74cd65a61b117aefa87ddf73c866478426b714d1559996"
+   }
+  },
+  "プローブ": {
+   "0 help-probe-run python32": {
+    "count": 40,
+    "sha256": "b629849e755abc3924341560d1ccd4dbaf72b138fc5548bf54d0c7bebc31073f"
+   },
+   "0 probe-run python32": {
+    "count": 2,
+    "sha256": "a54f78bcc67c2613433f5582251ec506853a39f66a50631566acf3aac21abc9d"
+   },
+   "6 help-probe": {
+    "count": 19,
+    "sha256": "f01d5b8a99087f1d3c61f52d135b8828ef0f47b6d52d6fb09cc6f568df71a5ff"
+   },
+   "7 help-probe": {
+    "count": 3,
+    "sha256": "a548b49fed3aa564c579730861fdb17d90fab783de1296599a71639b6dfd5e97"
+   }
+  },
+  "本実行": {
+   "0 help-probe-run": {
+    "count": 8,
+    "sha256": "86238013fed954575f2b3d03d9af164dbde8b01d0417e93949de2e407cff0165"
+   },
+   "0 help-probe-run python32": {
+    "count": 20,
+    "sha256": "b28189a2d1a7b09609ee5f362b53e099658cd37a67afb78ae0a22c93fd3feda4"
+   },
+   "10 help-probe-run python31": {
+    "count": 9,
+    "sha256": "9f3c6751fc00fae47387cad8eb67f6363b7723c2cdb96e0fa9974b23fb24390c"
+   },
+   "12 起動なし": {
+    "count": 3,
+    "sha256": "6f37e8cd58c0dd3f987443f9eee56609dbec9e07194411ad73a0429909185646"
+   },
+   "2 起動なし": {
+    "count": 4,
+    "sha256": "013fe50ea97270e0a7e3b2f2fbbd300120a2ef81fc3b2aa06bf30e4093b027b2"
+   },
+   "8 help-probe-run": {
+    "count": 52,
+    "sha256": "f00cf6c97ce979d1f463d51f9120ffaf54462f14290f6a6b07d906bf4e053c7d"
+   },
+   "9 help-probe-run": {
+    "count": 2,
+    "sha256": "3fe60407ea255c9a6f0a45b8b4972aaedde4f3c59297369946d853cba5bec57d"
+   }
+  },
+  "時間切れ": {
+   "0 help-probe-run python32": {
+    "count": 2,
+    "sha256": "ee36d99c11abf44267aa2f0d503d6423df96b23db8538013ede53b201df7ead4"
+   },
+   "10 help-probe-run python31": {
+    "count": 2,
+    "sha256": "b3cc2974c877e8bff991cbd6b84c520c59df8ae8bb676648fa8e22d040d15ac1"
+   },
+   "6 help-probe": {
+    "count": 4,
+    "sha256": "54a1e470db8adb737c4dc3036f4abcef288ec3fb0b6022460b6ac3184a734130"
+   },
+   "7 help-probe": {
+    "count": 29,
+    "sha256": "0113a56d362329c6a8944feee56ece7a2eb74dbffc80a4332fc40cfa84bfee0f"
+   },
+   "8 help-probe-run": {
+    "count": 4,
+    "sha256": "1dd311a78c75fc3e7e3ed50a59fd7333ba4ea2025d0c5cbdeb68a511734cd440"
+   },
+   "9 help-probe-run": {
+    "count": 31,
+    "sha256": "f524b581092022b9425f81646e1af1ae94a39d323e000fb74b3577d0747aab2a"
+   }
+  },
+  "走行中の信号": {
+   "-1 help-probe-run": {
+    "count": 4,
+    "sha256": "c9d5bbfbea2a582db3e1c592edd9d243ffac81781499b364b75105974ab89d0c"
+   },
+   "-10 help-probe-run": {
+    "count": 8,
+    "sha256": "db8f70c7134218142a6c67194c354e3022261def5fc6d1bed08749b82e55ecec"
+   },
+   "-13 help-probe-run": {
+    "count": 9,
+    "sha256": "ffd6736e3b81eaf36c43ebb0938bc6e14dd94e079b7d90e81c6e9662552b9cc5"
+   },
+   "-14 help-probe-run": {
+    "count": 8,
+    "sha256": "03d8938d43d5927e3dcad14675da143d96a4140b92593787e75490fee8a3d9fe"
+   },
+   "-15 help-probe": {
+    "count": 6,
+    "sha256": "f922acc8531fb6716c36c4fa0b72363cd08e3806c52f3b23fed121e102302612"
+   },
+   "-15 help-probe-run": {
+    "count": 14,
+    "sha256": "a7d50707933f05a61cfe452fe8d0515b58573fa8a6cd2f6c5ada1383090243b5"
+   },
+   "-2 help-probe-run": {
+    "count": 4,
+    "sha256": "e9ed3522f8236dc60a114f4030987ab58a9a858527123548838f15ad198dbf94"
+   },
+   "-25 help-probe-run": {
+    "count": 8,
+    "sha256": "b4d86b36c46293e13f598f2c38a870d61495108507eca3d4f88b7c006723f2ab"
+   },
+   "10 help-probe-run python31": {
+    "count": 14,
+    "sha256": "2a02e41721ad1bcdde8dd200a8718696af51a14a8fff4ff2b9223dda8fc6036c"
+   },
+   "129 help": {
+    "count": 8,
+    "sha256": "2a4c92494897185c2d062f96db0f223a5622c00d775b76c9c66834da5d727517"
+   },
+   "129 help-probe": {
+    "count": 10,
+    "sha256": "504f6c714df0b27db144b926e0b168248042d216e1c354e422f2bd32e58fb85f"
+   },
+   "129 help-probe-run": {
+    "count": 12,
+    "sha256": "05b7c2f3e6195449201638fd374006266a09c869cde273950cd43b67c27eb828"
+   },
+   "130 help": {
+    "count": 8,
+    "sha256": "795d49cf8b5246bec5bd9c81686a1207743b36b234a10c8bd1d87b255041972b"
+   },
+   "130 help-probe": {
+    "count": 10,
+    "sha256": "5e6f87b6e5b5139eed50007736525f86fc58da421e77a2f64208fe98953fa7ae"
+   },
+   "130 help-probe-run": {
+    "count": 12,
+    "sha256": "939ac8d38919913131cb9bb48130f7a1d69f769f41a56cacc4390abab78a929e"
+   },
+   "131 help-probe-run": {
+    "count": 2,
+    "sha256": "d249eb03f0502bcf9af1910efb82ce6c202b1e1b3b42343101b11eb5992e49b3"
+   },
+   "143 help": {
+    "count": 8,
+    "sha256": "176e6965de36e2ac4343f5f257cd1abf501ee07fed7c8d100fc492b480f6a0e3"
+   },
+   "143 help-probe": {
+    "count": 12,
+    "sha256": "f7dbeb374d7891ba81037c24434a359b0185c57b358d61a0c1cc3d6eb63e3ebd"
+   },
+   "143 help-probe-run": {
+    "count": 36,
+    "sha256": "0d433ad23ddc4380cbb87d1ecf5c5f7c325a6c79a6dc9e85a269c2e2a3017831"
+   },
+   "143 help-subhelp": {
+    "count": 2,
+    "sha256": "6c8b2891e6e57e4f0371387b43da37f56f07f86a610157c753fbde9ebcac0f03"
+   },
+   "7 help-probe": {
+    "count": 2,
+    "sha256": "6f7aa3927b8167838766c39f4dbb5be45463f65ff48dc69cbc350492e8843aa2"
+   },
+   "8 help-probe-run": {
+    "count": 4,
+    "sha256": "a05c69b16031843995b9b091290182658bd10455bb3ea8efbca5b2189b9189e6"
+   },
+   "9 help-probe-run": {
+    "count": 4,
+    "sha256": "744c5bb364121e5004ec74893f421c9c92745ce4810335a18f8e53f1850abfd4"
+   }
+  },
+  "本体の SIGKILL": {
+   "-9 help-probe": {
+    "count": 5,
+    "sha256": "0f23a5161a070f6e1ffac273fb9d6e7fc8aafe98301a4243d07b576553c7bbb9"
+   },
+   "-9 help-probe-run": {
+    "count": 5,
+    "sha256": "64d818bde04c39cd032e07d367be30a6445ef5242cabce128897031f07de0017"
+   }
+  },
+  "起動": {
+   "0 help-probe-run": {
+    "count": 8,
+    "sha256": "b1d88fcb5414822e7215ffc15835ce096b39335fb7a2031aa2afe6c9f5bd2492"
+   },
+   "0 help-probe-run jq6 awk2": {
+    "count": 8,
+    "sha256": "fb0fa8f015a343e4bb31bdf6f14e27ea52f5aab3529695983c93b7c7b3a3974d"
+   },
+   "0 help-probe-run python32": {
+    "count": 91,
+    "sha256": "42efbf1a7605ef0ad55891f60cb431572e89559b48e9465a8cd54d1697e25ff5"
+   },
+   "0 help-subhelp-probe-run": {
+    "count": 2,
+    "sha256": "d15c2b054192852eb0cc693d13d40eb85bf356a47e27b7b6401d5efabc484e84"
+   },
+   "0 help-subhelp-probe-run jq6 awk2": {
+    "count": 2,
+    "sha256": "ea12dfeceab0eca6126273be776a9ca49915d82b1e5d9d164e64355865f41b69"
+   },
+   "0 help-subhelp-probe-run python32": {
+    "count": 2,
+    "sha256": "6f2678aaf784ebc78e32bf436e47d3ef5e8af412200d5d279c86af15f3063ff0"
+   },
+   "10 help-probe python31": {
+    "count": 27,
+    "sha256": "d2ffe30b1e37ef1cc2c34ac0337e85abfdc4892b56b62283f3b43fc428508a53"
+   },
+   "10 help-probe-run python31": {
+    "count": 2,
+    "sha256": "b06e0f1836dd88c9d24ec2789ec958e0431c3021f33acdd83ba3fa92c336bdfe"
+   },
+   "20 help-probe-run": {
+    "count": 2,
+    "sha256": "1b1c8a2840701d422adb56d1268d5d224f6658d507438d1d2430bf54d28f654e"
+   },
+   "20 起動なし": {
+    "count": 9,
+    "sha256": "ac88d750046d321af2307e6b8df7c98a915a3e92e33f29e9ddf3db66e8a0084b"
+   },
+   "5 起動なし": {
+    "count": 1,
+    "sha256": "46dff5331414fed5728fc4ae1e700b744404b213a7857b8ece4df83a18b1b884"
+   },
+   "6 help": {
+    "count": 1,
+    "sha256": "7ad04b53105d9edda693444469ad123217d3e7194687e390a14e3ff1c0def95b"
+   },
+   "8 help-probe": {
+    "count": 31,
+    "sha256": "3892679c884f5b78d44fe1a5866cc795245eeef447b3e4d334ec2a8a9473ae46"
+   },
+   "8 help-probe-run": {
+    "count": 2,
+    "sha256": "db24498c1ecfbb065f23ce93e029a6ca2a440e65b1d4e4da900f6d3d2975a421"
+   },
+   "9 help-probe-run": {
+    "count": 1,
+    "sha256": "fb303f7dd2b5a9a6657e4dc02eaff3c8578d947d8766cea68f41452df2bd0300"
+   }
+  },
+  "LINENO と変数": {
+   "0 help-probe-run jq6 awk2": {
+    "count": 27,
+    "sha256": "d1b372699a0819573e22b0c1b5a898b7508f70434666df20cd34ae66efe789d0"
+   },
+   "0 help-probe-run python32": {
+    "count": 1,
+    "sha256": "af779a067af4a1b9ef1cf56b083196b8b316a41db5c753dc233a4ff922d79e95"
+   },
+   "143 help-probe-run": {
+    "count": 4,
+    "sha256": "e90dc6b145cd90f05c5471ecb205133127d62a94b3585f665a8967bb2b782cb0"
+   },
+   "8 help-probe-run": {
+    "count": 2,
+    "sha256": "056c8ab9943137ac4d37499921be2e7b5685de06765f516204bcc7c4f626f386"
+   }
+  },
+  "走行中の差し替え": {
+   "0 help-probe-run": {
+    "count": 7,
+    "sha256": "97757ead8ce28a33318767d16d0f8557a8cd100e4bd2902131f71f337e8db346"
+   },
+   "0 help-probe-run jq4": {
+    "count": 1,
+    "sha256": "ec8375c2c3ad7a0ae39535888ae3a22c592ebf3b17dd71ca8a2b69ab75545dee"
+   },
+   "0 help-probe-run jq6 awk2": {
+    "count": 6,
+    "sha256": "731a4040704d58ab99bd2c8933678fd12b28358b4250d7e49e7b87aa7d3571ea"
+   },
+   "0 help-probe-run python32": {
+    "count": 22,
+    "sha256": "41228e6073fff2b6074195feaadc395797554048cd13a08ce55086a797358af0"
+   },
+   "1 help": {
+    "count": 1,
+    "sha256": "0e02b66bcb8107336c771646d7281527dc1ddd999416fd24997741aac4ff2c6e"
+   },
+   "1 help-probe": {
+    "count": 1,
+    "sha256": "c6f519f3ec2c766c2fb27a37173a57b71b217ee72760e4dfc59a06f0b2d3f17a"
+   },
+   "1 help-probe-run": {
+    "count": 1,
+    "sha256": "be93d2f688439dbd6bc16d9e6681fce42ef854b897e3d44f842ec5450bf69ace"
+   },
+   "10 help-probe-run": {
+    "count": 2,
+    "sha256": "b27b9e044b508a5e047169d43800f9c99b83a90ba9c7bd18ea43517ee1c01569"
+   },
+   "10 help-probe-run awk2": {
+    "count": 2,
+    "sha256": "1fc85bfdd0cf4c6b730facd395ce62b40735d66e415f5589685ecb911b2ebe87"
+   },
+   "10 help-probe-run jq2 awk2": {
+    "count": 1,
+    "sha256": "bd66e4311004740fb716adf2af31cf51fc8ebc07cac3269c916b9169b2cf6a9c"
+   },
+   "10 help-probe-run python31": {
+    "count": 12,
+    "sha256": "7a91eae87d8978c329067c84aa58c9cd495338af64e70fac2365ebe8316e7694"
+   },
+   "20 help": {
+    "count": 4,
+    "sha256": "269d3284a3c17cfe5c6a332857c4cc86b253ea5a9d05d3fbd703b90bf7f832b4"
+   },
+   "20 help-probe": {
+    "count": 11,
+    "sha256": "a3d8fe58e4433a37f9b95101f123f043cfa718d13ee5bb6bf5cddbceacf24bf9"
+   },
+   "20 help-probe-run": {
+    "count": 6,
+    "sha256": "63004e76581d96206931f9aa23ff29901eb6b0a31378773fd5a7f27123ef7c9d"
+   },
+   "5 help": {
+    "count": 3,
+    "sha256": "0dedbd9ddbf7ed86c49eff0bbc838a9a915c5a210d2220bc2720098a3d7c0344"
+   },
+   "5 help-subhelp": {
+    "count": 1,
+    "sha256": "777e809413a12aa0facf6d3f88f27938acf587289ff8993daf3cd2c8571f424a"
+   },
+   "6 help": {
+    "count": 2,
+    "sha256": "6841733b9bb8d32ad353875dc930fa4c9224d2cd4cf2b95c8d2f0c42d592c19a"
+   },
+   "6 help-probe": {
+    "count": 3,
+    "sha256": "649a153f9e99c8cfe25756bf5899f8896a2946ad47bb7df1c34598c2c56fda0b"
+   },
+   "8 help-probe": {
+    "count": 2,
+    "sha256": "2dc310dfb32ea070dbae53d95250dd5a24e71e4b3a935593b8e33caca0a1b3c5"
+   },
+   "8 help-probe-run": {
+    "count": 3,
+    "sha256": "3e3a5427d70a0b64a79904e3195aea721149da9783a4902784f906204ecaec9f"
+   }
+  },
+  "同じファイル": {
+   "0 help-probe-run": {
+    "count": 2,
+    "sha256": "8ab4d5b3e4dca82d56e9fc3c7d2d9760bbeb7b63f21b8ea47b6aa9dadc9b6613"
+   },
+   "0 help-probe-run python32": {
+    "count": 8,
+    "sha256": "b90782e5f9dbbc0daaf08bc2471143c9e68e53160fc24818365a19540de4fc74"
+   },
+   "10 help-probe-run python31": {
+    "count": 8,
+    "sha256": "15e5ee92356863cad6eda8c1a1bcfd447f764f0316c7b18ffe725f46613b1ce4"
+   },
+   "143 help-probe-run": {
+    "count": 4,
+    "sha256": "b76e88b99299c35858ab141a2a27c069fdcb171d6a25c1adae1e59cdb7181155"
+   },
+   "20 help-probe-run": {
+    "count": 8,
+    "sha256": "b646c60afa8e2652d53a4c9a8d6bca56d84fe22f064d3567eebee3cb2253163a"
+   },
+   "6 help-probe": {
+    "count": 12,
+    "sha256": "b2a9eb1c0e2ba0cff6b14e6df98f10f9d2acf567c6059a98b1effd5599904fec"
+   },
+   "8 help-probe-run": {
+    "count": 14,
+    "sha256": "29d092fc331e8ed68ee177d6678f4c3e3963dd9b927227b01b1059ae2e3a3f9d"
+   },
+   "9 help-probe-run": {
+    "count": 2,
+    "sha256": "b9da76f3972257c42d2e7f7166e012f3947d848e92ecb87c4731ad54840d306a"
+   }
+  },
+  "大きい入力": {
+   "0 help-probe-run python32": {
+    "count": 7,
+    "sha256": "9bbf701678138733aff2b96158e2c87b7df23252359dd00a85f1c60be8a3dd3a"
+   },
+   "10 help-probe-run python31": {
+    "count": 3,
+    "sha256": "659ccc9cc42007dad9413b13108430f2cc05afd42ac37f054e222eee202fb582"
+   },
+   "10 help-subhelp-probe-run python31": {
+    "count": 2,
+    "sha256": "66d67e5a85c8ef436adfe6c93be7f1ef576ce326f01a09399be857317614cc6d"
+   },
+   "5 help-subhelp": {
+    "count": 3,
+    "sha256": "f8937a546d2aa1e29bb3b1f3b8ac5787f2f0f9dc5124bf71d2cac8ed0f6f08c3"
+   }
+  },
+  "Python の道": {
+   "0 help-probe-run python32": {
+    "count": 636,
+    "sha256": "5a95561de3c9ed09b95697d9ecb5ad3ea2bbf16e9d05ad13a8139fccc5737223"
+   },
+   "10 help-probe-run python31": {
+    "count": 645,
+    "sha256": "7e70546f8ed7f68ea8aa5ddaad933577d305ba95dc9386e6ed6f588da080735b"
+   },
+   "10 help-probe-run python32": {
+    "count": 14,
+    "sha256": "8e1bc55c4b52b3d540372fc8326c84f4beab296cbd90aebe2230c3f2dacfe35d"
+   }
+  },
+  "Python の道(乱数)": {
+   "0 help-probe-run python32": {
+    "count": 1849,
+    "sha256": "0721acde7a50db257ffad51df03bffe80a23b667e154a6b2c2d4ed5622a7d967"
+   },
+   "10 help-probe-run python31": {
+    "count": 1151,
+    "sha256": "620ea2f9d5d8918d0e19fd988b9fd723e3a355e485eab67c73fe99ecef6d9caa"
+   }
+  },
+  "動かない python3": {
+   "0 help-probe-run python32": {
+    "count": 14,
+    "sha256": "f393b4beadcd973222a187c58cf255b309ec3da7103117d77eec0b87ebc662bc"
+   }
+  },
+  "jq の道": {
+   "0 help-probe-run jq4": {
+    "count": 223,
+    "sha256": "1a9cbed812b96b4dd172da7bf81735dd61053f9537711f596f0b8a52c59d3b3b"
+   },
+   "0 help-probe-run jq6 awk2": {
+    "count": 94,
+    "sha256": "cd61e6c78e35c221698556f124517693f54479eeeb3e41c297ca4dd2e09d4b75"
+   },
+   "0 help-probe-run jq6 awk4": {
+    "count": 1,
+    "sha256": "9027e935008a5ad0438cc9459fe05a1102c7993c39bd2520438d21e96846b4ee"
+   },
+   "10 help-probe-run awk2": {
+    "count": 1,
+    "sha256": "5f60b144506e232f9927ed2f907f46ac537a78700da1b923d775356f5cd9dcfd"
+   },
+   "10 help-probe-run jq10 awk4": {
+    "count": 1,
+    "sha256": "eba8d3f32d43bf48c3b0d465850b807f44706abcb34ed89d63eaaaa0f944708f"
+   },
+   "10 help-probe-run jq2 awk2": {
+    "count": 16,
+    "sha256": "6d4eef664daa6f197264ca4813540c80929cf7b1904dbf017777c567d4e56a9b"
+   },
+   "10 help-probe-run jq3 awk2": {
+    "count": 80,
+    "sha256": "ec0b0cfb4af08dfb37c35f3eccb174aa2987285a549365c940028adc8c137b77"
+   },
+   "10 help-probe-run jq3 awk4": {
+    "count": 5,
+    "sha256": "76a4d1d58f7447f1014dc6fdeb23ea9b421b0573cba3a17c08a1e8fd120158f1"
+   },
+   "10 help-probe-run jq4": {
+    "count": 9,
+    "sha256": "6a592c71db4d2af869787b755bf3b68820b8060b3be512826e165f6f78d7fcd9"
+   },
+   "10 help-probe-run jq4 awk4": {
+    "count": 16,
+    "sha256": "b4da9cc860a526c8bbf307ac9eeef1f34ed3af5fc148db7e4faccd5e94ca168c"
+   },
+   "10 help-probe-run jq5 awk2": {
+    "count": 9,
+    "sha256": "59c277cfa404567d28f3e9453dcb7da5e82873aa31ddf501534f7fa14426a4e3"
+   },
+   "10 help-probe-run jq6 awk2": {
+    "count": 18,
+    "sha256": "7abc00c24b12d288951eac23c2b20115a1d90c97fb8054fa23a90282ee7db029"
+   },
+   "10 help-probe-run jq6 awk4": {
+    "count": 9,
+    "sha256": "041b99942b49696b6681c5a2047eb16b69a55ce0da0c53ae5735dcf8c3ed3989"
+   },
+   "10 help-probe-run jq7 awk2": {
+    "count": 11,
+    "sha256": "92f3b1bda44d423305679423a57e667433c9d31d0d8e59c62847f06a1f31c9e1"
+   }
+  },
+  "偽の jq": {
+   "0 help-probe-run jq4": {
+    "count": 4,
+    "sha256": "e457da4848812050595ad2de14caec44996b50b9d6f098f630b852b9c35830ec"
+   },
+   "0 help-probe-run jq6 awk2": {
+    "count": 2,
+    "sha256": "8cdf5869f33e306ecd5c29c244c299ad0f357eff47daa12cb0e83f3bd35379b1"
+   },
+   "0 help-probe-run jq7 awk4": {
+    "count": 1,
+    "sha256": "51699f0b750472ab2996181bfb778c60751c7fd0008c75b5794867d75773a3ea"
+   },
+   "10 help-probe-run jq3 awk2": {
+    "count": 2,
+    "sha256": "f1df3a305b65038c8b2dacaa3ff9b50d4d163ab02d78053664fbffd5f958b167"
+   },
+   "10 help-probe-run jq3 awk4": {
+    "count": 1,
+    "sha256": "54251c23b5b0f322af5eb4fead662e5d0dc13c317f291dee179da98f3a9e5e74"
+   },
+   "10 help-probe-run jq4": {
+    "count": 1,
+    "sha256": "b65bda819996e1c42f93acc1f64e38ee5d3b57b99eacfad31ff718b0b0c60fd6"
+   },
+   "10 help-probe-run jq4 awk4": {
+    "count": 1,
+    "sha256": "660f37086e9dd8727b2587fb48cc63df8a462afb85018711bf749e1b8900c714"
+   },
+   "10 help-probe-run jq5 awk2": {
+    "count": 2,
+    "sha256": "30dbed76b69c49fcfc97a42d1d076ff7a040d2bd4c519a3dae0ebe1c58e31d1d"
+   }
+  },
+  "どちらも無い": {
+   "-13 起動なし": {
+    "count": 2,
+    "sha256": "be1bf0b72fff4cb812436a3bd8bd44ffcb4791b5c3743d14f525e9649d43a52f"
+   },
+   "0 help-probe-run": {
+    "count": 34,
+    "sha256": "7f6ac5a81fe8c47fb7fd2a4f8b2daefde0bec45e81d0dfe5d87e122afb8784a1"
+   },
+   "129 help-probe-run": {
+    "count": 4,
+    "sha256": "243bcfee9093718093609a6e1bb586fc45b6365ef29310d92cd60ffed25afa6a"
+   },
+   "130 help-probe-run": {
+    "count": 4,
+    "sha256": "79bbe1d1ed0579fa4ba11cc137e91482dd8d7fa63038bdc3cb9aa16a0d9c8460"
+   },
+   "143 help-probe-run": {
+    "count": 4,
+    "sha256": "099571dc28741ec96eeca9f1989ed084300e581fabe0524b8def2b98d04269e8"
+   },
+   "20 help-probe-run": {
+    "count": 12,
+    "sha256": "2897428837f0ff654811e4790347f13ecd0956715544878a47f182fe0dde5414"
+   },
+   "20 起動なし": {
+    "count": 2,
+    "sha256": "a240396827de24e12f4e90f177d7e6c15ad0a6689eed33c1799434e278724382"
+   }
+  },
+  "正規化の途中": {
+   "-1 起動なし": {
+    "count": 2,
+    "sha256": "207416cba04733f055ffe31369a5d5ab0993107aad9c198175dbc0c27b7ba141"
+   },
+   "-15 起動なし": {
+    "count": 2,
+    "sha256": "ed80d70303cda2ac43f175672db885d40be90ac9f090ecc7fcbc567724781852"
+   },
+   "-2 起動なし": {
+    "count": 1,
+    "sha256": "9bad3a6e99a4d7ef6ada17c7326b4b9cfb0b8f6c1e092387e562ce5ff63b62a8"
+   },
+   "0 help-probe-run jq4": {
+    "count": 1,
+    "sha256": "9605ccca866e1e54ef3b3cb8b670386b45aa8faf524ef3ffe9e8966a812a10d4"
+   },
+   "0 help-probe-run jq6 awk2": {
+    "count": 6,
+    "sha256": "54b55a39a6ec6a0444ddea653f1f9b7a7e11b9a388c8276d7362718e3ea4fb8d"
+   },
+   "0 help-probe-run python32": {
+    "count": 22,
+    "sha256": "f815e97ba44b1886386c49c0362127effa28e6608b0df6c30167061f0961fb3b"
+   },
+   "10 help-probe-run jq1 awk2": {
+    "count": 1,
+    "sha256": "e7703789b5a12727994239080f27bfe9477e38f3276930be00b117631f32e795"
+   },
+   "10 help-probe-run jq2 awk2": {
+    "count": 1,
+    "sha256": "5882470b53ad15f3155c512c732d5c52ea0f7b067d104f9216b9434fdcc0236b"
+   },
+   "10 help-probe-run python31": {
+    "count": 6,
+    "sha256": "2569b5f4fbf842e25958dd55151021ce2a441de7fe6c31afc85a179216b09de0"
+   },
+   "129 help": {
+    "count": 2,
+    "sha256": "436f628c8be10d2c314d1a9c6321c97f647816d1dfcab0b037750f3b7fd36e02"
+   },
+   "129 help-probe-run": {
+    "count": 2,
+    "sha256": "f1b7350c586275fb53a569dfdb40f78257ac5a860c48949d574de9515f0ee9f0"
+   },
+   "129 help-probe-run jq1": {
+    "count": 8,
+    "sha256": "328d76cbfdf6f7ce305418460d33b48b7cbc28cc3c445911800678ed0853e8d5"
+   },
+   "129 help-probe-run jq2": {
+    "count": 8,
+    "sha256": "736f744a503480fd5ff981ff4e8c704bcea1502d722fc136c7f08aa8ac0950c3"
+   },
+   "129 help-probe-run jq3": {
+    "count": 2,
+    "sha256": "bf738e3d2b24277333f4bbcf8c026c1df7f392bb617b081cd0a5d438c30d4f78"
+   },
+   "129 help-probe-run jq3 awk2": {
+    "count": 6,
+    "sha256": "20b2bf63b22b6d3754d51f7275c420aaeaa845fde6d1be8eb03518a207858d11"
+   },
+   "129 help-probe-run jq4": {
+    "count": 2,
+    "sha256": "3699cfc75db269a14afe0f770bca944097ffd06a0f5370070060c09cd30151e7"
+   },
+   "129 help-probe-run jq4 awk2": {
+    "count": 4,
+    "sha256": "52461704ad0a1ce53335907026488941a10aec63dc87102ee6ee97948e76c2af"
+   },
+   "129 help-probe-run jq5 awk2": {
+    "count": 4,
+    "sha256": "69d550d54b85781872a7ccc09ac6ab11d2d1fad9ae5630f31e39a0b1c15a5642"
+   },
+   "129 help-probe-run jq6 awk2": {
+    "count": 4,
+    "sha256": "21089dcbf29fc2e8fcd3eff542b1223775e37717975680269cd59d425a089ef7"
+   },
+   "129 help-probe-run python31": {
+    "count": 8,
+    "sha256": "a96089b1b8d7a7a674af03f47815757c20c071a09fc7944d2909b50694d795d0"
+   },
+   "129 help-probe-run python32": {
+    "count": 8,
+    "sha256": "830356d218e8a161b6932d25284d6fd7121db9f79aecd6eb25b3fd5727706d7e"
+   },
+   "129 起動なし": {
+    "count": 4,
+    "sha256": "0963f29ecbd11cafbcae2d468b779e843d7837b3901b7253019b3c6fdd907134"
+   },
+   "130 help": {
+    "count": 2,
+    "sha256": "5110635158dd69eb0e3ee6a2c27b8a49904929824430a783bff84b254fec36ba"
+   },
+   "130 help-probe-run": {
+    "count": 2,
+    "sha256": "0910ec29144aadd55f27e4069376396d2b8b4d1d14bc1207adfd1088a82fcfa9"
+   },
+   "130 help-probe-run jq1": {
+    "count": 8,
+    "sha256": "1b25d5bd7791f91723990feb888f11fcb5a46956e9a368ec88a56c05f475322a"
+   },
+   "130 help-probe-run jq2": {
+    "count": 8,
+    "sha256": "54120e25080e11954e28dc4c82317cdbd64b8ba8f727395b656213c46bc151c7"
+   },
+   "130 help-probe-run jq3": {
+    "count": 2,
+    "sha256": "63193b94776d1c8929a1cc1e0a2f746b98f84bf1c879712e8adb5abbe55f7662"
+   },
+   "130 help-probe-run jq3 awk2": {
+    "count": 6,
+    "sha256": "a490c8d95ef4178859009f25e4d19e5fd1ec5fbbbfff1efd5ddcf03ca574ad5b"
+   },
+   "130 help-probe-run jq4": {
+    "count": 2,
+    "sha256": "d83be103573c2b6a2868f2625a758bb68b7df40e7ee1253f6ed00903daea2a95"
+   },
+   "130 help-probe-run jq4 awk2": {
+    "count": 4,
+    "sha256": "e9d117e10499dbaf731a41b217ca0853890959ef7e4bfa78e25ee25d30a1dec6"
+   },
+   "130 help-probe-run jq5 awk2": {
+    "count": 4,
+    "sha256": "0559a78390bc15fa7b6ae6d39600a9613d720456acaa7abe698642d8bbcd29f2"
+   },
+   "130 help-probe-run jq6 awk2": {
+    "count": 4,
+    "sha256": "1bf57cad03ccc2a3a249e102304b5713724f415d5211664bc989f26208a3a577"
+   },
+   "130 help-probe-run python31": {
+    "count": 8,
+    "sha256": "19f144ad3d4c9f1a83dadaa060f4e9729dc133b286f195d46fcdb9569486528f"
+   },
+   "130 help-probe-run python32": {
+    "count": 8,
+    "sha256": "2199e93aa093b3248da6fa00fe0f429adbb1cae6d801307013074f025e7e3c0e"
+   },
+   "130 起動なし": {
+    "count": 4,
+    "sha256": "76980ab0f0865c0d281bb3737a481cb3a43a71f1762ef518eeed8c48a79737ac"
+   },
+   "143 help": {
+    "count": 2,
+    "sha256": "dbdba9b68403b59d651ff8205e2617f8bc1377bce0f8c04c51e4db55a6dadc6c"
+   },
+   "143 help-probe-run": {
+    "count": 2,
+    "sha256": "21970c25c3395fc5ae3e7cfbd213f8737b08ecc8ce39b51ebadd1c0ce9ceb8eb"
+   },
+   "143 help-probe-run jq1": {
+    "count": 8,
+    "sha256": "f4d1b0beb9e5a8a7b8f2da87a8c7cd2d9e7a5ddeb6c1aceffa56a775c1892e6b"
+   },
+   "143 help-probe-run jq2": {
+    "count": 8,
+    "sha256": "5733b84e3b811e1600150d0de6a445a192aabd333e615be681931cb8b058b170"
+   },
+   "143 help-probe-run jq3": {
+    "count": 2,
+    "sha256": "681dc741c34d3f13ab7f1c72eec98242e1cf948d6e6d53fce6399de6aa16f39f"
+   },
+   "143 help-probe-run jq3 awk2": {
+    "count": 6,
+    "sha256": "afb9a1735bd44ebc1ab107e43537e58dfd3578eda99f0c2b02d2bb3b797e815f"
+   },
+   "143 help-probe-run jq4": {
+    "count": 2,
+    "sha256": "bc0f001dc72a4bde680e409e42c1feabc1794962802fad04f7196796b7c51574"
+   },
+   "143 help-probe-run jq4 awk2": {
+    "count": 4,
+    "sha256": "f5015d2d7b953e94c1c71647aa241900e99e86dc6c94de9750dd21757fcb501c"
+   },
+   "143 help-probe-run jq5 awk2": {
+    "count": 4,
+    "sha256": "ba715d93f90f776b3af6a329b9fff1d5ca3a5d7c7c73f3a685bb7b0a4fc4471a"
+   },
+   "143 help-probe-run jq6 awk2": {
+    "count": 4,
+    "sha256": "17855b964f3421893170bf5d1ed08a9734ab1b36337895b55db96eb4dd97c2b6"
+   },
+   "143 help-probe-run python31": {
+    "count": 8,
+    "sha256": "7e7e3b0ffb91492d0ecead38a664a4d0eae1c5a01871485e940bb3628f6170d9"
+   },
+   "143 help-probe-run python32": {
+    "count": 8,
+    "sha256": "a54ea99c4c42bfd882f9ceae17bae9ffda1a009af6f7175b828555fadf8f9ee7"
+   },
+   "143 起動なし": {
+    "count": 4,
+    "sha256": "10fdc6c2fea494ae2998aa3eceb381b67752a4f6f4ea08ccbdde6b041a143b5d"
+   }
+  },
+  "正規化で作るファイル": {
+   "0 help-probe-run jq4": {
+    "count": 2,
+    "sha256": "e92532bca1c87865971677813bc7fd38ae5c08ec83a2d4c4a97333c594d30f8f"
+   },
+   "0 help-probe-run jq6 awk2": {
+    "count": 2,
+    "sha256": "2653a32a0cdb993ebdded427ab9c39fadb1216e16130e77def24c58d705e59e9"
+   },
+   "0 help-probe-run python32": {
+    "count": 2,
+    "sha256": "3828b4dae6b0321e965178fae6d44114730e280b3083df71f8fe0a8bbeca3514"
+   },
+   "10 help-probe-run": {
+    "count": 4,
+    "sha256": "ba0c4d38f3638b2fc31a9c47fcecfae17abf6314b9f50043b9123c6a26d05c04"
+   },
+   "10 help-probe-run awk2": {
+    "count": 1,
+    "sha256": "c678becfa0d240ac1cba8dc3a486daeb3100e92fe83a660b251f778acb65cdd8"
+   },
+   "10 help-probe-run jq2": {
+    "count": 2,
+    "sha256": "273c0893d9f7d98fe41f0360ac40650935fdc49c8ea490b76ada23ea6dca0afb"
+   },
+   "10 help-probe-run jq3": {
+    "count": 2,
+    "sha256": "1b59b50b3d4af4364b124706c86c0b83ef48b6de0354a93cb52b6a0c2403bd36"
+   },
+   "10 help-probe-run python31": {
+    "count": 1,
+    "sha256": "8db8afd5186aa123b8b91f46c62a64a55c6eb9b93603bfdb78072754762baf99"
+   },
+   "10 help-probe-run python32": {
+    "count": 4,
+    "sha256": "ffb7bb5f85988c9d8275be7005cf6a51ed9857b3bce62ffd053a2a4519a2ef01"
+   },
+   "20 help-probe-run jq4": {
+    "count": 12,
+    "sha256": "61884ec4d0e9c34da39dd15f58b766b3ccf9873be415c08c33f7c39503349e75"
+   },
+   "20 help-probe-run python32": {
+    "count": 8,
+    "sha256": "860b12546f70c8e44d5cc16e9135710c9ef55662d6f3468fa47d8ed9310e3fc2"
+   }
+  },
+  "書き込みの故障": {
+   "-13 起動なし": {
+    "count": 4,
+    "sha256": "92a09906bf78b3de72e08f8688c10f34524d2828b1db9aa6ee9c988eaad13eee"
+   },
+   "-25 help-probe": {
+    "count": 1,
+    "sha256": "bad24066f8dab03c61651e7f9b315045e6ff546343e0e25858bc4f19a04ed628"
+   },
+   "-25 help-probe-run": {
+    "count": 15,
+    "sha256": "a30dbe0d510b063f58459dd516dabf3329cd590345a6f06100814edcb8b9aadf"
+   },
+   "-25 起動なし": {
+    "count": 8,
+    "sha256": "8000dd7b5da148ef6d313cda5426be10e79b5ffc42fdff79668b95ebff5074f4"
+   },
+   "0 help-probe-run jq3": {
+    "count": 1,
+    "sha256": "387cb383ca24ce0f37babee05f0504cba599da787624868ba5826b654ac85068"
+   },
+   "0 help-probe-run jq4": {
+    "count": 19,
+    "sha256": "33079a3f4ba0b9390c64ed912c7301df07bb230b70b0b2836c8ccb4714a509f7"
+   },
+   "0 help-probe-run jq5 awk2": {
+    "count": 4,
+    "sha256": "3607081599744ccf1c73c84a503093248c89644edee7932da7b9b5f70e2c6c84"
+   },
+   "0 help-probe-run jq6 awk2": {
+    "count": 26,
+    "sha256": "3a6e54be62fb1c34457063c215f4f14c68e3b3fa26a1ad42181794161d68d6ea"
+   },
+   "0 help-probe-run python32": {
+    "count": 6,
+    "sha256": "308fde65a46ef3c3e47cf10b1a5cff5d4b343b28d1a6e2b53e32d6235b5d7445"
+   },
+   "1 help-probe": {
+    "count": 1,
+    "sha256": "067250ea1e67b6ce22e98e5b9b8f1d88d95463a2c707bda9d31410230777652b"
+   },
+   "1 help-probe-run": {
+    "count": 6,
+    "sha256": "3cd2ef25ce82ccfdc1d1a0201125b24c2082fcf62d0afc68d97916c5dd92fd60"
+   },
+   "1 help-probe-run python31": {
+    "count": 1,
+    "sha256": "45460ca5f08a1783e7bdec60938138a9dea328d5f7ddd5911c423987f34ba62e"
+   },
+   "10 help-probe-run": {
+    "count": 8,
+    "sha256": "10ea8b6620a02ab6478f334c57f51dc7b1745fb3ba3266b33b38a579b264e650"
+   },
+   "10 help-probe-run jq1 awk2": {
+    "count": 12,
+    "sha256": "451979fa5de91d1d7d725704c58af2de377ee5b0056fb7044e74bdd36b4263bf"
+   },
+   "10 help-probe-run jq1 awk4": {
+    "count": 4,
+    "sha256": "67b901ec5a3fccc27b0787ea7103107586f885ff734e0d00f279648dc2142ef9"
+   },
+   "10 help-probe-run jq2 awk1": {
+    "count": 6,
+    "sha256": "4b62d5857dbb0804b6665a22a782fdf0b651c81fbb3e7dd1d168c4bc6e93ab48"
+   },
+   "10 help-probe-run jq2 awk2": {
+    "count": 13,
+    "sha256": "3a5f9ad6b2d2a0916446bd99509c4eb9d97030185a26572ae4d6a70e502742ae"
+   },
+   "10 help-probe-run jq3 awk1": {
+    "count": 2,
+    "sha256": "dcb154b3f2b6dbb9a8a0c9d3dfdf1c64a1508fc444b08f6a286697039e4e811a"
+   },
+   "10 help-probe-run jq3 awk2": {
+    "count": 19,
+    "sha256": "94a6c67671066f930c4994e03baa10562a261082d6639d74eb465f266bde6d63"
+   },
+   "10 help-probe-run jq3 awk3": {
+    "count": 3,
+    "sha256": "ba1e6f555c6ed01a2940196f577a4ffb0dc000e717eb8561a9efdca0b4b9cc81"
+   },
+   "10 help-probe-run jq4 awk2": {
+    "count": 2,
+    "sha256": "761ab42e9b8c3375f0b7d9aded759ac879a6328020f688a3b987bfe150643405"
+   },
+   "10 help-probe-run jq4 awk3": {
+    "count": 1,
+    "sha256": "22826cbdefa4a0b8dac02a5679d89ff82308c0632f6c25c82239161ceba575c6"
+   },
+   "10 help-probe-run jq5 awk2": {
+    "count": 2,
+    "sha256": "48c6dc3a03c6cd755e8e01f19af046d3698e9bc7749bfc9c8781b0ad8b01e615"
+   },
+   "10 help-probe-run jq5 awk4": {
+    "count": 2,
+    "sha256": "570912a50861c5e30ea4b88e4b9d7940d4132fabe89011cbc03370e75b581592"
+   },
+   "10 help-probe-run jq7 awk2": {
+    "count": 4,
+    "sha256": "3ed8127307d715b72a06177968605608279ecb224cb105f4b35f34088adb56b3"
+   },
+   "10 help-probe-run python31": {
+    "count": 25,
+    "sha256": "541ab8402711e77da0fbd1e365c087972a872c21f6492c2d7638c2cdef6ca7cc"
+   },
+   "143 help-probe-run": {
+    "count": 16,
+    "sha256": "1c160bfb13b8a1c8167b86e2be4a2a6b887fb88d71acb89aa7faa7d140b51e22"
+   },
+   "20 help-probe": {
+    "count": 1,
+    "sha256": "7ce2707a7de19b2a2a2bfa3e4da46bf61b1d8beef2e8bf4b7f0bd78a03296411"
+   },
+   "20 help-probe-run": {
+    "count": 35,
+    "sha256": "9cb536bf6c3b56d3adb78dcd7343853fe62cc1d962afd022e779ba9db835b19d"
+   },
+   "20 help-probe-run jq3": {
+    "count": 1,
+    "sha256": "f8ae0c8b62dcaf2796ce8236f0c0eec7dd119182029b0a33f31083b046884085"
+   },
+   "20 help-probe-run jq4": {
+    "count": 4,
+    "sha256": "e2939808a5006c1d03ed0d175c35a976c16a816bd4c74003a6f3d07c974b9793"
+   },
+   "20 help-probe-run jq5 awk2": {
+    "count": 2,
+    "sha256": "e6053520f7095f59066f0642b2778274a4248bd05a572e6b686e1932ab585d38"
+   },
+   "20 help-probe-run python32": {
+    "count": 13,
+    "sha256": "fd4ac6e48d2da85035e433f8a995052844e0501dc63cd4662c2da0442ed77c32"
+   },
+   "20 起動なし": {
+    "count": 16,
+    "sha256": "6387334f7244c36f50b5e6037396b86b24a8d87e7c2f988eeee3c6f923b16651"
+   },
+   "6 help-probe": {
+    "count": 14,
+    "sha256": "bc3d5d3b339a438c61658988adcd10787e1d05e9dd680c941efed5060524d44a"
+   },
+   "7 help-probe": {
+    "count": 12,
+    "sha256": "98078c3b5d3045b47ec642765f222c080cd47b9e00691d13695cd93130e990fa"
+   },
+   "8 help-probe-run": {
+    "count": 14,
+    "sha256": "a371556f3ef222ee368b57be624103caaa546cd979fb21d00030b30af61d535d"
+   },
+   "9 help-probe-run": {
+    "count": 12,
+    "sha256": "3f131c67284d7f1d8b79febcdb117d6108617096365550d179871174235e68a2"
+   }
+  },
+  "地域設定": {
+   "0 help-probe-run": {
+    "count": 42,
+    "sha256": "954f3bd3175df90883ef4a88d69aeb5b93447a6aa17458e2c02bbbe7a8d0ea5d"
+   },
+   "0 help-probe-run jq4": {
+    "count": 18,
+    "sha256": "546e768caf729ea9ac8ea9fc466747d4ec6a4d53b3e9ae6b437517b26f14347d"
+   },
+   "0 help-probe-run jq6 awk2": {
+    "count": 18,
+    "sha256": "99b71743b536be8ad0536fe30f07c17105491ecf71f38ba859234bc9e3cd900a"
+   },
+   "0 help-probe-run python32": {
+    "count": 43,
+    "sha256": "177c3bfa511aadea11df7be2155bd9767f906100ab08b8198fdafb71b764d9f7"
+   },
+   "10 help-probe-run jq2 awk2": {
+    "count": 12,
+    "sha256": "6e6264b7b80304f00eeabcb37baa2f235967ac8b0221d3a097a3323f013186df"
+   },
+   "10 help-probe-run python31": {
+    "count": 12,
+    "sha256": "1f9722f2d24def23951c7914b034fd646d266b5380bac40126e27e577d2d3441"
+   },
+   "143 help-probe-run": {
+    "count": 14,
+    "sha256": "5d185ab27aef0fbbed0d4d93fee72f9ce01fb46f2b5a32b0a77636b7bdde4ef6"
+   },
+   "20 help-probe": {
+    "count": 7,
+    "sha256": "4e50f821bb315bfa50ad307232dc420c2b7d0fcdd1192bf9e1100524f6b6f14d"
+   },
+   "20 help-probe-run": {
+    "count": 6,
+    "sha256": "20a978d270c269b7cc982f37f97b457046b52f6d4e860e83b73554fc1314249d"
+   },
+   "20 help-probe-run python32": {
+    "count": 13,
+    "sha256": "39166572383b4746ff7087c0cb1002e27a795533f609d3d5ba4c206773cfe378"
+   },
+   "8 help-probe": {
+    "count": 21,
+    "sha256": "f58abe9f66b99223228d41a549bc523d664c939289840a1636a022f5df28f2ae"
+   },
+   "8 help-probe-run": {
+    "count": 14,
+    "sha256": "bf8fe6bf0490db578b9610d2cc0722b3b9f6dbade5c3454615bcbe5e911f5b56"
+   }
+  },
+  "知らせの行": {
+   "-1 help-probe-run": {
+    "count": 12,
+    "sha256": "f51961d279c524fbe67956f628fda2511764185cc894848de31333481f34d77d"
+   },
+   "-10 help-probe-run": {
+    "count": 25,
+    "sha256": "b76c28905e84e708c74de1fe361f577e61440527759d327ed3c942c622bdd9c5"
+   },
+   "-10 起動なし": {
+    "count": 1,
+    "sha256": "8fa80cadf4cb59f491edd2ec219793032bb7db067b99c352a1c739dea5d2803e"
+   },
+   "-14 起動なし": {
+    "count": 1,
+    "sha256": "8885c4ac67f5ead2eaab596c140357dbb4051c7637c26cdab21e587a204a3eff"
+   },
+   "-15 help-probe-run": {
+    "count": 12,
+    "sha256": "c9983af3b41978f2adb31842704f350dce321b267ce1a4c9843057310bcfd9d8"
+   },
+   "-25 help-probe-run": {
+    "count": 9,
+    "sha256": "be5b3640593916785b8b3a394bc0f3c792b307ab20f373d0e243c9acc5f09c4f"
+   },
+   "-25 help-probe-run python31": {
+    "count": 3,
+    "sha256": "d1a6f38c44b9f18d172e3ba4b29a55aaf7925e443b15785172b0c5663d8872bf"
+   },
+   "1 help-probe-run": {
+    "count": 16,
+    "sha256": "cdf068da72cb38fb7145eb8f30eceed681cbf56e5cfc70354dffed11a826ade9"
+   },
+   "1 help-probe-run python31": {
+    "count": 3,
+    "sha256": "30fc1fb9d3cc183b0068f954a1e6b0e501d744aa6d8584dd49bdefc3e90e3467"
+   },
+   "129 help": {
+    "count": 2,
+    "sha256": "5165b88e2749a2653d3c99128c17419b075c8a4dd422ef822ab24469caf873b5"
+   },
+   "129 help-probe-run": {
+    "count": 27,
+    "sha256": "c6c17fbf9bed6e6a11fb091f0c2f29d9dc08e298067de07aa404a0709bab1494"
+   },
+   "129 help-probe-run python32": {
+    "count": 4,
+    "sha256": "feb248d3bfc07aad34a0168a13efe0515f0af754ffca42bfe0bdde62e298920f"
+   },
+   "130 help": {
+    "count": 2,
+    "sha256": "b07adf26f38243cef0561d0ca677a4fab4684aadb34ad67bbb15afe656f02b6c"
+   },
+   "130 help-probe-run": {
+    "count": 27,
+    "sha256": "3816c12f777e4448305e49d0fd6e2d7b016d52a2e6d705e0cb5209b13f26d14f"
+   },
+   "130 help-probe-run python32": {
+    "count": 4,
+    "sha256": "b7fd294bd140a8d4ad6b2233c1a0468862055fe950f2e7d4e6903f45cc8b6ff0"
+   },
+   "137 help-probe-run": {
+    "count": 39,
+    "sha256": "d0c97abbc03abea9b7ac43821a12b53b3c51b0ff3f8dc4100fb8596a86908746"
+   },
+   "141 help-probe-run": {
+    "count": 15,
+    "sha256": "2da4e0012c9f8bc351b79dc96249900807121164d62f8ee86a1d2cf28107cb97"
+   },
+   "143 help": {
+    "count": 2,
+    "sha256": "8f593c1ad39138cd43689dda9b47a18be846ceff5f48fc90c9b08a14d03b9ad9"
+   },
+   "143 help-probe-run": {
+    "count": 25,
+    "sha256": "22da92fd41b0f98a66bcf97895cd77f11ecf2b26cb961119cc8afdd0ae58626c"
+   },
+   "143 help-probe-run python32": {
+    "count": 4,
+    "sha256": "6f29ee5eb400cd21fb7d75212c3d0727db4d75810e6d17ff3510ae0968d2c5f6"
+   },
+   "153 help-probe-run": {
+    "count": 23,
+    "sha256": "5c4d2acd8dd0554e5fdf765b435c1d5762b515028452cb2573c850e8fd39a097"
+   },
+   "20 help-probe-run": {
+    "count": 13,
+    "sha256": "c1ad855951f6346438b31bb4a5d7cae77f088885e6b325322e746000ec22eccf"
+   },
+   "20 help-probe-run python32": {
+    "count": 19,
+    "sha256": "c73551f19b01924c79b0d0308d87588586dbd742f3be8c1e910998e40b95c060"
+   },
+   "20 起動なし": {
+    "count": 24,
+    "sha256": "7e2fd84eb0319e00911c7c6eac67a7fde461cc33ac93f58f6dcc0ab6f3c8c272"
+   },
+   "5 help-subhelp": {
+    "count": 12,
+    "sha256": "ae1e65f92045fe927656adf23cdadf36c26c2c5b2e7d0852e0ac898b54a661e1"
+   }
+  },
+  "完了条件": {
+   "0 help-probe-run": {
+    "count": 2,
+    "sha256": "3fc8554a0e36d7105e0f8472ed2804c61c7f74a3e665f53b681e1a48d2113326"
+   },
+   "0 help-probe-run jq6 awk2": {
+    "count": 2,
+    "sha256": "9cbb3a95c6d086d0e06d1739d485211f60e6ca59a16729239f59b41b08840219"
+   },
+   "0 help-probe-run python32": {
+    "count": 2,
+    "sha256": "3d938a3dff4b66a00bb29975a29e9e32533f31cfbf51ca6e0a24abfa0e0f6c0f"
+   },
+   "10 help-probe-run python31": {
+    "count": 6,
+    "sha256": "9de111c4334b13b04168eb9d1d14786ae7f21519250927ced23e43cbbe95b6c0"
+   },
+   "129 help-probe-run": {
+    "count": 2,
+    "sha256": "de177eb02b2119f6eac5201c171c053b300917e5c77cf011d8e6a327e057e20e"
+   },
+   "130 help-probe-run": {
+    "count": 2,
+    "sha256": "9894285331305e04b2c1d21efd2f47e3b641f194d0849b897f7e188b8b445b38"
+   },
+   "143 help-probe-run": {
+    "count": 2,
+    "sha256": "2b54d28f72eccc4be888223d9c18634e736394e83af92e7f9c70cd8aca2563be"
+   },
+   "9 help-probe-run": {
+    "count": 2,
+    "sha256": "25d6ce52e37bf49f24d2b81e80be29a1ec66ec8e71a3a1cc32b45e9be539647c"
+   }
+  }
+ },
+ "admitted": {
+  "273 行か 713 行(ISO-8859 系。C の旧版と比べた)": 3,
+  "python3 の子だけを C.UTF-8 にした旧版と比べた": 108,
+  "そのうち、件の環境のままの旧版が終了値 10 で止まった": 96,
+  "旧版の python3 だけが出す文を外した(中断)": 16,
+  "旧版の python3 だけが出す文を外した(書き込み)": 10,
+  "知らせの行の番号と字面(後始末の rm)": 86
+ }
+}

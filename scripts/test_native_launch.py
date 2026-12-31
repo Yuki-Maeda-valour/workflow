@@ -114,6 +114,19 @@ if sys.argv[1:] not in valid and os.environ.get("MOCK_ECHO_ARGS") != "1":
 print(json.dumps(data))
 '''
 
+# 2 本の bash の旧版(#626)の代わり。起動のされ方を NUL 区切りで記録し、標準入力をそのまま標準出力へ流す。
+GUARD_COMMANDS = ("diff-snapshot", "implement-guard")
+MOCK_GUARD = r'''#!/bin/false
+printf '%s\0' "$0" "$PWD" "$$" "${BASH_VERSION:+bash}" "$@" > "$MOCK_GUARD_LOG"
+[ -z "${MOCK_GUARD_ENV:-}" ] || /usr/bin/env -0 > "$MOCK_GUARD_ENV"
+[ -z "${MOCK_NATIVE_SIGNAL:-}" ] || kill -"$MOCK_NATIVE_SIGNAL" "$$"
+/bin/cat
+[ -z "${MOCK_NATIVE_STATUS:-}" ] || { echo 'legacy stderr' >&2; exit "$MOCK_NATIVE_STATUS"; }
+'''
+# launch.sh の古い変数の名前と、今の名前から dwl_ を取った名前。利用者が export した値を変えてはいけない。
+GUARD_USER_NAMES = ("engine", "parent", "bundle", "root", "legacy", "os", "cpu", "relative", "version", "checksums",
+                    "directory", "binary", "size", "expected", "hash_tool", "hash_status", "actual", "fail", "hash_input")
+
 
 class NativeLaunchMockTest(unittest.TestCase):
     """Task 1.1 のモック検査。Task 2.2 の実際の配布物の検査とは分ける。"""
@@ -370,6 +383,211 @@ class NativeLaunchMockTest(unittest.TestCase):
         (self.bundle / BINARIES[0]).unlink()
         self.assert_rejected(1, "binary", ("resolve-task-dir",))
 
+    # ---- 2 本の bash の旧版(#626) ----
+
+    def prepare_guard(self):
+        """旧版の 2 本を置き、入口をリンク越しに起動する準備をする。旧版の枝で使う道具は bash だけ。"""
+        folder = self.bundle.parent.parent / "skills/do-task/scripts"
+        folder.mkdir(parents=True)
+        for command in GUARD_COMMANDS:
+            (folder / f"{command}.sh").write_text(MOCK_GUARD, encoding="utf-8")
+        (self.tools / "bash").symlink_to(shutil.which("bash"))
+        self.guard_log = self.root / "guard.log"
+        self.env["MOCK_GUARD_LOG"] = str(self.guard_log)
+        self.env["MOCK_ECHO_ARGS"] = "1"
+        return folder
+
+    def set_engine(self, engine):
+        self.env.pop("DEV_WORKFLOW_ENGINE", None)
+        if engine is not None:
+            self.env["DEV_WORKFLOW_ENGINE"] = engine
+
+    def run_guard(self, shell, args, **kwargs):
+        self.guard_log.unlink(missing_ok=True)
+        return self.run_launch(shell, args, **kwargs)
+
+    def test_guard_legacy_gets_physical_path_arguments_stdin_cwd_and_pid(self):
+        folder = self.prepare_guard()
+        args = ("", "日本語", "two words", "-leading", "--help", "a\nb", "*", "$HOME")
+        data = b"stdin\x00\xff\n"
+        for entry in self.bundle.iterdir():
+            if entry != self.launch:
+                shutil.rmtree(entry) if entry.is_dir() else entry.unlink()
+        for entry in self.tools.iterdir():
+            if entry.name != "bash":
+                entry.unlink()
+        installed = self.cwd / "link"
+        installed.symlink_to(self.bundle, target_is_directory=True)
+        self.env["CDPATH"] = str(self.root / "配布 元") + ":/"
+        for engine in (None, "legacy"):
+            self.set_engine(engine)
+            for command in GUARD_COMMANDS:
+                for launch in (self.launch, installed / "launch.sh", "link/launch.sh"):
+                    for name, shell in self.shells:
+                        with self.subTest(engine=engine, command=command, launch=launch, shell=name):
+                            result = self.run_guard(shell, (command, *args), launch=launch, data=data)
+                            self.assertEqual((result.returncode, result.stdout, result.stderr), (0, data, b""))
+                            # 直接の起動と同じ文が出るように、旧版の $0 はリンクを含まない物理パスにする。
+                            self.assertEqual(self.guard_log.read_bytes().split(b"\0")[:-1], [
+                                os.fsencode(value) for value in (str(folder / f"{command}.sh"), str(self.cwd),
+                                                                 str(self.last_pid), "bash", *args)])
+
+    def test_guard_missing_or_unreadable_legacy_and_missing_bash_are_fixed_errors(self):
+        folder = self.prepare_guard()
+        script_error = "ERROR [legacy-script] 旧版のスクリプトが無いか、読み取れません。\n".encode()
+        bash_error = "ERROR [bash] bash がありません。\n".encode()
+
+        def expect(command, message):
+            for engine in (None, "legacy"):
+                self.set_engine(engine)
+                for name, shell in self.shells:
+                    with self.subTest(engine=engine, command=command, shell=name):
+                        result = self.run_guard(shell, (command, "--help"))
+                        self.assertEqual((result.returncode, result.stdout, result.stderr), (1, b"", message))
+                        self.assertFalse(self.guard_log.exists())
+                        self.assertEqual(self.calls(), [])
+
+        for command in GUARD_COMMANDS:
+            script = folder / f"{command}.sh"
+            other = GUARD_COMMANDS[1 - GUARD_COMMANDS.index(command)]
+            script.unlink()
+            expect(command, script_error)
+            self.set_engine("legacy")
+            self.assertEqual(self.run_guard(self.shells[0][1], (other,)).returncode, 0)     # もう 1 本には効かない
+            script.mkdir()
+            expect(command, script_error)
+            script.rmdir()
+            script.symlink_to(self.root / "absent")
+            expect(command, script_error)
+            script.unlink()
+            script.write_text(MOCK_GUARD, encoding="utf-8")
+            if os.geteuid() != 0:
+                script.chmod(0)
+                expect(command, script_error)
+                script.chmod(0o644)
+        (self.tools / "bash").unlink()
+        for command in GUARD_COMMANDS:
+            expect(command, bash_error)
+            (folder / f"{command}.sh").unlink()
+            expect(command, script_error)           # 旧版の確かめが bash の確かめより先
+
+    def test_guard_engine_errors_come_before_every_other_check(self):
+        folder = self.prepare_guard()
+        for command in GUARD_COMMANDS:
+            (folder / f"{command}.sh").unlink()
+        (self.tools / "bash").unlink()
+        self.manifest.unlink()
+        self.env["MOCK_OS"] = "unknown"
+        message = "ERROR [engine] DEV_WORKFLOW_ENGINE は未設定・legacy・rust のいずれかにしてください。\n".encode()
+        for engine in ("", "unknown", "RUST", " legacy", "rust\n"):
+            self.set_engine(engine)
+            for command in GUARD_COMMANDS:
+                for name, shell in self.shells:
+                    with self.subTest(engine=engine, command=command, shell=name):
+                        result = self.run_guard(shell, (command,))
+                        self.assertEqual((result.returncode, result.stdout, result.stderr), (2, b"", message))
+                        self.assertEqual(self.calls(), [])
+        # 似た名前は旧版の 2 本にしない。
+        self.set_engine("legacy")
+        for unknown in ("diff-snapshot.sh", "implement-guard ", "Diff-Snapshot", "../diff-snapshot", "implement-agent"):
+            self.assert_rejected(2, "legacy-unavailable", (unknown,))
+
+    def test_guard_legacy_status_and_signal_are_returned(self):
+        self.prepare_guard()
+        for engine in (None, "legacy"):
+            self.set_engine(engine)
+            for command in GUARD_COMMANDS:
+                for name, shell in self.shells:
+                    with self.subTest(engine=engine, command=command, shell=name):
+                        for status in (1, 2, 20, 33, 127):
+                            self.env["MOCK_NATIVE_STATUS"] = str(status)
+                            result = self.run_guard(shell, (command,), data=b"out\n")
+                            self.assertEqual((result.returncode, result.stdout, result.stderr),
+                                             (status, b"out\n", b"legacy stderr\n"))
+                        del self.env["MOCK_NATIVE_STATUS"]
+                        self.env["MOCK_NATIVE_SIGNAL"] = str(int(signal.SIGTERM))
+                        result = self.run_guard(shell, (command,))
+                        self.assertEqual((result.returncode, result.stdout, result.stderr), (-signal.SIGTERM, b"", b""))
+                        del self.env["MOCK_NATIVE_SIGNAL"]
+
+    def test_guard_rust_gets_the_command_name_and_never_runs_legacy(self):
+        self.prepare_guard()
+        self.set_engine("rust")
+        args = ("", "two words", "日本語", "--help", "a\nb")
+        for command in GUARD_COMMANDS:
+            self.assert_started(args=(command, *args), data=b"stdin\x00\xff\n")
+            for status in (1, 20, 33, 126, 127):
+                self.env["MOCK_NATIVE_STATUS"] = str(status)
+                for name, shell in self.shells:
+                    with self.subTest(command=command, status=status, shell=name):
+                        result = self.run_guard(shell, (command,))
+                        self.assertEqual((result.returncode, result.stdout, result.stderr),
+                                         (status, b"native stdout\n", b"native stderr\n"))
+                        self.assertFalse(self.guard_log.exists())
+                del self.env["MOCK_NATIVE_STATUS"]
+        target = self.bundle / BINARIES[0]
+        target.write_bytes(target.read_bytes() + b"\n# changed\n")
+        for reason in ("hash-mismatch", "binary"):
+            for command in GUARD_COMMANDS:
+                self.assert_rejected(1, reason, (command,))
+                self.assertFalse(self.guard_log.exists())
+            target.unlink(missing_ok=True)
+
+    def test_guard_rust_stops_before_start_when_output_is_closed(self):
+        self.prepare_guard()
+        output = "ERROR [stdio] 標準出力が閉じています。開いた状態で起動してください。\n".encode()
+        cases = ((">&-", 1, b"", output), ("2>&-", 1, b"", b""), (">&- 2>&-", 1, b"", b""))
+
+        def run_closed(shell, command, redirect):
+            self.guard_log.unlink(missing_ok=True)
+            return self.run_launch(["/bin/sh", "-c", f'exec "$@" {redirect}', "closed", *shell], (command,))
+
+        # 標準エラーへ書けなければ 9 で終わる実行ファイル。
+        self.write_executable(self.bundle / BINARIES[0], ': > "$MOCK_NATIVE_LOG"\necho x >&2 || exit 9\nexit 0\n',
+                              interpreter=shutil.which("bash"))
+        self.write_manifest()
+        for name, shell in self.shells:
+            # bash は、閉じた 2 番に入口のファイル自身を(読み取りだけで)開く。入口は、そのときも閉じていたと見なす。
+            for command in GUARD_COMMANDS:
+                self.set_engine("rust")
+                for os_name in ("Linux", "unknown"):        # OS の検査より先に止まる
+                    self.env["MOCK_OS"] = os_name
+                    for redirect, code, stdout, stderr in cases:
+                        with self.subTest(shell=name, command=command, os=os_name, redirect=redirect):
+                            result = run_closed(shell, command, redirect)
+                            self.assertEqual((result.returncode, result.stdout, result.stderr), (code, stdout, stderr))
+                            self.assertFalse(self.native_log.exists())
+                            self.assertEqual(self.calls(), [])
+                self.env["MOCK_OS"] = "Linux"
+                # 旧版の枝では確かめない(旧版が、今までどおりに自分で止まる)。
+                self.set_engine("legacy")
+                for redirect, *_ in cases:
+                    with self.subTest(shell=name, command=command, engine="legacy", redirect=redirect):
+                        run_closed(shell, command, redirect)
+                        self.assertTrue(self.guard_log.exists())
+            # ほかのコマンドの動きは変えない。
+            self.set_engine("rust")
+            self.assertNotIn(b"[stdio]", run_closed(shell, "--version", ">&-").stderr)
+
+    def test_guard_exported_names_are_not_changed_for_the_started_program(self):
+        self.prepare_guard()
+        record = self.root / "started.env"
+        self.env["MOCK_GUARD_ENV"] = str(record)
+        self.env.update({name: f"利用者の {name}" for name in GUARD_USER_NAMES})
+        # 実行ファイルの側も同じ記録を書くようにする。
+        self.write_executable(self.bundle / BINARIES[0], MOCK_GUARD.split("\n", 1)[1], interpreter=shutil.which("bash"))
+        self.write_manifest()
+        for engine in (None, "legacy", "rust"):
+            self.set_engine(engine)
+            for command in GUARD_COMMANDS:
+                for name, shell in self.shells:
+                    with self.subTest(engine=engine, command=command, shell=name):
+                        record.unlink(missing_ok=True)
+                        result = self.run_guard(shell, (command,))
+                        self.assertEqual((result.returncode, result.stderr), (0, b""))
+                        seen = dict(item.split("=", 1) for item in record.read_text(encoding="utf-8").split("\0") if item)
+                        self.assertEqual({key: seen.get(key) for key in self.env}, self.env)
+                        self.assertEqual([key for key in seen if key.startswith("dwl_")], [])
 
     def test_all_supported_os_cpu_pairs_and_commands(self):
         for os_name, cpu, target in (("Linux", "x86_64", "linux-x86_64"),
@@ -773,7 +991,8 @@ class NativeDistributionLaunchTests(unittest.TestCase):
                             f"(source_input_sha256: {info['source_input_sha256']})\n").encode()
         self.assertEqual(outputs[("--version",)], expected_version)
         self.assertTrue(outputs[("--help",)].endswith(b"\n"))
-        for command in (b"--version", b"--help", b"probe --json", b"probe --self-sha256"):
+        for command in (b"--version", b"--help", b"probe --json", b"probe --self-sha256", b"diff-snapshot",
+                        b"implement-guard"):
             self.assertIn(command, outputs[("--help",)])
         self.assertEqual(outputs[("probe", "--self-sha256")], hashes[selected].encode() + b"\n")
 

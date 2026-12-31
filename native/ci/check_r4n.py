@@ -484,7 +484,7 @@ def proc_record(pid, role):
 
 
 def behave(log, pid, reply, then=None, caller=False):
-    """偽の道具の応答: SIGINT を捕まえる・孫を残す・出力を閉じる・待ちに入った印・眠る・出力・終了値。
+    """偽の道具の応答: SIGINT を捕まえる・孫を残す・出力を閉じる・待ちに入った印・信号を送った知らせを待つ・眠る・出力・終了値。
     片付けの記録には自分を残し、caller なら自分を起動した確かめの子も残す(親より長く生きうるため)。"""
     proc_record(pid, "tool")
     if caller:
@@ -507,6 +507,11 @@ def behave(log, pid, reply, then=None, caller=False):
         with open(reply["mark"] + ".part", "w") as handle:
             handle.write(json.dumps({"pid": os.getpid(), "ppid": os.getppid()}))
         os.replace(reply["mark"] + ".part", reply["mark"])
+    if reply.get("until"):
+        # 比較器が信号を送った知らせ(<印>.sent)まで待つ(上限 until 秒)。送るのが遅れても、信号の前に終わらない。
+        deadline = time.monotonic() + reply["until"]
+        while not os.path.exists(reply["mark"] + ".sent") and time.monotonic() < deadline:
+            time.sleep(0.005)
     if reply.get("sleep"):
         time.sleep(float(reply["sleep"]))
     if reply.get("finished"):
@@ -1439,6 +1444,7 @@ def launch_parts(ctx, case, side, env, argv, checked, fault):
     mark = ctx.temp / "marks" / "mark"
     mark.parent.mkdir(exist_ok=True)
     mark.unlink(missing_ok=True)
+    mark.with_name("mark.sent").unlink(missing_ok=True)
     if case.state is not None:
         text = json.dumps(case.state).replace("@MARK@", str(mark)).replace("@SHA_HEX@", ctx.sha.encode().hex())
         ctx.fakes.git_state.write_text(text)
@@ -1518,7 +1524,7 @@ def residue(ctx):
             role = json.loads(path.read_text()).get("role", "tool")
         except (OSError, ValueError):
             role = "tool"
-        if value is not None and not support_proc.wait_absent(value[0], timeout=1.0):
+        if value is not None and not support_proc.wait_gone(value[0]):
             left.append(role)
     remaining = support_proc.cleanup(ctx.temp, records=records)
     if remaining:
@@ -1537,7 +1543,7 @@ RESIDUE_LATER = 20.0 if MAC else 11.0
 
 def residue_counts(ctx, later=RESIDUE_LATER):
     """偽の道具と孫と、それを起動したもののうち、残る物の役の名前の並びを、直後と later 秒後に数える(各回の生死は
-    support_proc の wait_absent の 1 秒で決める)。後の回は、その間に新しく記録された物も数える。数えた後に片付ける。"""
+    support_proc の wait_gone の 1 秒で決める。終わる途中の物は、消えるまで待つ)。後の回は、その間に新しく記録された物も数える。数えた後に片付ける。"""
     def count():
         left = []
         records = sorted(ctx.fakes.procs.glob("*.json"))
@@ -1547,7 +1553,7 @@ def residue_counts(ctx, later=RESIDUE_LATER):
                 role = json.loads(path.read_text()).get("role", "tool")
             except (OSError, ValueError):
                 role = "tool"
-            if value is not None and not support_proc.wait_absent(value[0], timeout=1.0):
+            if value is not None and not support_proc.wait_gone(value[0]):
                 left.append(role)
         return records, tuple(sorted(left))
     _, first = count()
@@ -1707,6 +1713,7 @@ def execute_signal(ctx, case, side, env, argv, checked):
                 os.kill(target, number)
         sent = time.monotonic()
         send()
+        mark.with_name("mark.sent").touch()      # 応答の until が、これを待っている
         if how == "stop":
             os.kill(target, signal.SIGCONT)
         if how in ("pid2", "group2", "child2"):
@@ -1745,6 +1752,72 @@ def waited_class(seconds):
     if seconds < 0.24:
         return "0.24 秒未満"
     return "0.24〜2 秒" if seconds < 2.0 else "2 秒より長い"
+
+
+# 旧版と Rust の 1 組を測ってよい回数(最初の 1 回を含む。#618)。時間の区分の違い(compare_waited)と、道具が先に終わった回
+# (measure_pair)の、測り直しの合計(#623)。
+WAIT_ATTEMPTS = 3
+
+
+def compare_waited(ctx, case, old, rust, again, tries):
+    """待った時間の区分を比べる。違えば、`again()` で旧版と Rust の組を測り直す(片方だけを測り直さない)。
+    `tries` は、測った組の数だけを持つ並び(`again()` が足す)。
+
+    機械の一時的な遅れは、片方の時間だけを隣の区分へ動かす。待たない・待ち過ぎる不具合は、測り直しても続けて違うので、
+    WAIT_ATTEMPTS 回測ってもそろわなければ不合格にする。旧版が待ったのに Rust が待たずに終わった回は、遅れでは起きないので、測り直さずに
+    不合格にする(測り直しの回も同じ)。SIGINT を無視して起動する件だけは、送るのが遅れると時間が短くなるので、測り直す。値・終了値・出力・後始末の不一致は `again()` の中で、その場で不合格になる。
+    """
+    seen = []
+    while waited_class(old.waited) != waited_class(rust.waited):
+        if rust.waited < 0.24 <= old.waited and not (case.launch or {}).get("ignore_sigint"):
+            raise Failure("\n".join([f"{case.name}: SIGINT の後、旧版は待ったのに、Rust は待たずに終わった(旧版 {old.waited:.3f} 秒・"
+                                     f"Rust {rust.waited:.3f} 秒)", *seen]))
+        seen.append(f"{case.name}: 測り直し: SIGINT から親が終わるまでの時間の区分が違った(旧版 {old.waited:.3f} 秒・"
+                    f"Rust {rust.waited:.3f} 秒。{tries[0]}/{WAIT_ATTEMPTS} 回目)")
+        print(seen[-1], file=sys.stderr, flush=True)
+        if tries[0] >= WAIT_ATTEMPTS:
+            raise Failure("\n".join([f"{case.name}: SIGINT から親が終わるまでの時間の区分が、{WAIT_ATTEMPTS} 回測ってもそろわない",
+                                     *seen]))
+        try:
+            old, rust = again()
+        except (Failure, Stopped) as error:
+            # 子の比較器の標準エラーは、不合格のとき親に届かない。測り直したことを、不合格の文に入れる。
+            raise type(error)("\n".join([str(error), *seen])) from error
+        except Exception as error:
+            raise Failure("\n".join([f"{case.name}: {error!r}", *seen])) from error
+    ctx.notes += seen
+
+
+def finished_late(case, pair):
+    """親が終わるのが遅れ、SIGKILL の前に偽の道具が自分で終わった(finished を書いた)側と秒数の並び。
+
+    眠りの 1.5 秒より早く親が終わったのに印がある側は数えない(時間では説明できないので、測り直さずに不合格にする)。"""
+    if case.repeat != 1 or case.signal != ("pid", "SIGINT"):
+        return []
+    return [f"{side} {result.waited:.3f} 秒" for side, result in zip(("旧版", "Rust"), pair)
+            if any(call.get("act") == "finished" for call in result.calls) and result.waited >= 1.4]
+
+
+def measure_pair(ctx, case, env, argv, checked, tries):
+    """信号を 1 回ずつ送る件の、旧版と Rust の 1 組。親だけへの SIGINT で、偽の道具が先に自分で終わった回だけ、組を測り直す(#623)。
+
+    測り直す回も、finished の印のほかの違いは、その場で不合格にする。WAIT_ATTEMPTS 回目の組は、そのまま返す
+    (片側だけに印があれば、呼出しの記録の違いで不合格になる)。`tries` は、測った組の数だけを持つ並び(ここで足す)。"""
+    while True:
+        pair = []
+        tries[0] += 1
+        for side in ("old", "rust"):
+            pair.append(normalized(ctx, case, side, execute_signal(ctx, case, side, env, argv, checked)))
+        for side, result in zip(("old", "rust"), pair):
+            check_side(ctx, case, argv, result, side)
+        late = finished_late(case, pair)
+        if not late or tries[0] >= WAIT_ATTEMPTS:
+            return pair
+        compare(case, *(replace(result, calls=[call for call in result.calls if call.get("act") != "finished"])
+                        for result in pair), ctx.notes)
+        ctx.notes.append(f"{case.name}: 測り直し: 親が終わるのが遅れ、偽の道具が先に自分で終わった({'・'.join(late)}。"
+                         f"{tries[0]}/{WAIT_ATTEMPTS} 回目)")
+        print(ctx.notes[-1], file=sys.stderr, flush=True)
 
 
 def restore_tree(ctx, directory, initial):
@@ -2685,17 +2758,18 @@ def unit2_cases():
     for shape, reply in (("default", waiting), ("catching", dict(waiting, catch_sigint=True))):
         add(f"sigint-git-group-{shape}", "sigint-git", good + stop5, path="fake-git", state={"rev-parse": reply},
             kind="signal", signal=("group", "SIGINT"), repeat=20, last="KeyboardInterrupt", git_calls=rev_parse)
-    # SIGINT を無視した親は、偽の git の眠り(信号の後に 1 秒残る)の後の空の出力を読み、SHA と一致しないで止まる。
+    # SIGINT を無視した親は、偽の git の眠り(信号を送った知らせの後の 1 秒)の後の空の出力を読み、SHA と一致しないで止まる。
     add("sigint-git-ignored", "sigint-git", good + stop5, path="fake-git",
-        state={"rev-parse": dict(waiting, sleep=1 + SIGNAL_DELAY)}, kind="signal", signal=("pid", "SIGINT"),
+        state={"rev-parse": dict(waiting, until=60, sleep=1)}, kind="signal", signal=("pid", "SIGINT"),
         launch={"ignore_sigint": True}, last=mismatch, git_calls=rev_parse)
-    # 0.25 秒の待ち: 偽の git は、信号の後に 1.5 秒残る長さだけ眠り、自分で終われば finished を記録する。旧版は 0.25 秒で
-    # SIGKILL を送るので finished は記録されない(待ちが長い実装は、呼出しの記録の違いで落ちる)。
+    # 0.25 秒の待ち: 偽の git は、信号を送った知らせの後に 1.5 秒眠り、自分で終われば finished を記録する。旧版は 0.25 秒で
+    # SIGKILL を送るので finished は記録されない(待ちが長い実装は、呼出しの記録の違いで落ちる。1 回だけの遅れは
+    # finished_late が測り直す)。
     add("sigint-git-rev-parse-finish", "sigint-git", good + stop5, path="fake-git",
-        state={"rev-parse": {"mark": "@MARK@", "sleep": 1.5 + SIGNAL_DELAY, "finished": True}}, kind="signal",
+        state={"rev-parse": {"mark": "@MARK@", "until": 60, "sleep": 1.5, "finished": True}}, kind="signal",
         signal=("pid", "SIGINT"), last="KeyboardInterrupt", git_calls=rev_parse)
     add("sigint-git-cat-file-finish", "sigint-git", good + stop5, path="fake-git",
-        state={"cat-file": {"mark": "@MARK@", "sleep": 1.5 + SIGNAL_DELAY, "finished": True}}, kind="signal",
+        state={"cat-file": {"mark": "@MARK@", "until": 60, "sleep": 1.5, "finished": True}}, kind="signal",
         signal=("pid", "SIGINT"), last="KeyboardInterrupt", git_calls=both)
     return cases
 
@@ -4031,8 +4105,8 @@ def unit5_cases():
         add(f"sigint-gh-{key}-twice", "sigint-gh", gh=gh, kind="signal", signal=("pid2", "SIGINT"),
             last="KeyboardInterrupt")
         add(f"sigint-gh-{key}-finish", "sigint-gh", kind="signal", signal=("pid", "SIGINT"), last="KeyboardInterrupt",
-            gh=gh_ok(**{f"{key}_reply": {"mark": "@MARK@", "sleep": 1.5 + SIGNAL_DELAY, "finished": True}}))
-        # SIGINT を無視して起動された親は、gh の眠りの後も続けて成功する。信号の後に残る眠りは、create が 0.5 秒、api が 1 秒。
+            gh=gh_ok(**{f"{key}_reply": {"mark": "@MARK@", "until": 60, "sleep": 1.5, "finished": True}}))
+        # SIGINT を無視して起動された親は、gh の眠りの後も続けて成功する。信号を送った知らせの後の眠りは、create が 0.5 秒、api が 1 秒。
         # - create は、gh の後の処理が負荷なしで約 0.15 秒あり、混むと約 1 秒に延びる。残りが 1 秒のときは、信号から親が終わるまでが
         #   負荷なしで 1.15 秒、負荷ありで 1.70〜2.23 秒で、旧版と Rust のどちらも区分の境目の 2 秒(waited_class)をまたいだ
         #   (2026-12-27)。境目から離すために縮めた。
@@ -4040,7 +4114,7 @@ def unit5_cases():
         remaining = 0.5 if key == "create" else 1
         add(f"sigint-gh-{key}-ignored", "sigint-gh", kind="signal", signal=("pid", "SIGINT"),
             launch={"ignore_sigint": True},
-            gh=gh_ok(**{f"{key}_reply": dict(waiting, sleep=remaining + SIGNAL_DELAY)}))
+            gh=gh_ok(**{f"{key}_reply": dict(waiting, until=60, sleep=remaining)}))
     # 本文を書く途中(標準入力を読まない gh)の SIGINT。
     add("sigint-gh-unread-body", "sigint-gh", body=inside, prepare=body_data(full), kind="signal",
         signal=("pid", "SIGINT"), last="KeyboardInterrupt", gh=gh_ok(create_reply=dict(waiting, read_stdin=False)))
@@ -4387,6 +4461,10 @@ def compare_held(ctx, case, runs, held):
 def run_signal_case(ctx, case, env, argv, checked, held=None):
     """信号を送るケース。held(rerun_report が渡す入れ物)があるケースは、標準エラーの形が「ふつう」の回だけを比べ、ほかの形の
     回は上限まで測り直す。"""
+    if held is None and case.repeat == 1:
+        tries = [0]
+        runs = dict(zip(("old", "rust"), ([result] for result in measure_pair(ctx, case, env, argv, checked, tries))))
+        return compare_signal_runs(ctx, case, env, argv, checked, runs, tries)
     if held is None:
         runs = {"old": [], "rust": []}
         for side in ("old", "rust"):
@@ -4403,21 +4481,24 @@ def run_signal_case(ctx, case, env, argv, checked, held=None):
     return first
 
 
-def compare_signal_runs(ctx, case, env, argv, checked, runs):
+def compare_signal_runs(ctx, case, env, argv, checked, runs, tries=None):
     """信号を送るケースの比べ方。群全体へ送る件(順序を決めない)は、各 repeat 回流し、終了値と標準エラーの最初と最後の行と
     標準出力と、競り合いの印を除いた呼出しの記録が全部の回で一致すること・Rust の残り方が旧版の残り方の範囲に
     収まること・印の形が旧版で起こりうる範囲(印あり・印なし)に収まることを比べ、残った回と印のあった回を記録する
     (06:58)。親だけへ送る件と SIGTERM は 1 回流し、呼出しの記録を含めて完全に一致を求める。"""
     first = runs["old"][0]
+    tries = tries or [1]
     verify_unit(ctx, case, env, argv, first, checked)
     if case.repeat == 1:
         compare(case, first, runs["rust"][0], ctx.notes)
         if case.signal == ("pid", "SIGINT"):
             # 親だけへの 1 回の SIGINT: 旧版は子を最大 0.25 秒待ってから SIGKILL を送る。待つ時間のゆるい区分を比べる。
-            old_class, rust_class = waited_class(first.waited), waited_class(runs["rust"][0].waited)
-            if old_class != rust_class:
-                raise Failure(f"{case.name}: SIGINT から親が終わるまでの時間の区分が違う(旧版 {first.waited:.3f} 秒・"
-                              f"Rust {runs['rust'][0].waited:.3f} 秒)")
+            def again():
+                pair = measure_pair(ctx, case, env, argv, checked, tries)
+                compare(case, first, pair[0], ctx.notes)
+                compare(case, *pair, ctx.notes)
+                return pair
+            compare_waited(ctx, case, first, runs["rust"][0], again, tries)
         return first
     if case.signal[0] not in ("group", "group2"):
         raise Failure(f"{case.name}: 何回も流す信号のケースは、群全体へ送る件だけ")
@@ -4681,7 +4762,7 @@ def run_cases(ctx, cases, done):
 
 def finished_reruns(runs):
     """流し終えたケースの、測り直した回数と標準エラーの全文の行(別のケースが不合格になった回でも出すため)。"""
-    return [line for run in runs if run.name in RERUN_LIMITS for line in run.notes
+    return [line for run in runs for line in run.notes
             if line.startswith(f"{run.name}: 測り直し")]
 
 

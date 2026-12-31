@@ -31,7 +31,7 @@
 
 ## 導入方法
 
-Rust 版を試す実行ファイル 3 本と、起動する入口 `bin/dev-workflow/launch.sh` を同梱しています。利用者による Rust・Cargo の導入は不要です。保存先の解決は共通入口を使い、未設定では旧 Python、`DEV_WORKFLOW_ENGINE=rust` のときだけ Rust を使います。ほかの機能は旧版を使います。試し方は下の「Rust 版を試す(段階 1b)」にあります。
+Rust 版を試す実行ファイル 3 本と、起動する入口 `bin/dev-workflow/launch.sh` を同梱しています。利用者による Rust・Cargo の導入は不要です。保存先の解決は共通入口を使い、未設定では旧 Python、`DEV_WORKFLOW_ENGINE=rust` のときだけ Rust を使います。diff スナップショット(基準からの変更をまとめる道具)・実装の前後の保護・無人ループの一部も同じです。ほかの機能は旧版を使います。試し方は下の「Rust 版を試す(段階 1b)」にあります。
 
 do-task の補助スクリプトは Python 3.10 以上・bash 4.0 以上と GNU 系ツール(Linux で標準の版のコマンド)を使います。実行前に [必要環境と確認手順](plugins/dev-workflow/skills/do-task/references/runtime-requirements.md) で PATH(コマンドを探しに行くフォルダの並びを持つ設定)上の実体を確認してください。macOS 26.6.2 / arm64 で実機検証を行いました。必要な GNU 系ツール・物理パス・Git 設定の条件と、停止直後の不在確認の注意は同文書を参照してください。ほかの macOS 版や BSD コマンド全般の互換性は保証しません。無人ループは Linux 専用です。
 
@@ -193,6 +193,13 @@ D2([Issue #542](https://github.com/Yuki-Maeda-valour/workflow/issues/542))では
 - 未設定・`legacy` の `loop.sh` は、今までどおり旧 Python を使います。共通入口で 3 コマンドを呼ぶと、未設定・`legacy` では終了 2 になります。
 - 空文字・ほかの値の `DEV_WORKFLOW_ENGINE` では、`loop.sh` は起動の最初に `ERROR [engine]` と終了 2 で止まります(段階 1b の版では終了 30)。
 - hook・ホスト CLI の検査・SKILL.md の固定の読み込み器は、`rust` でも旧 Python のままです。必要な環境(Linux 5.6 以上・memfd から実行できること・書けるファイルの大きさの上限)は [必要環境と確認手順](plugins/dev-workflow/skills/do-task/references/runtime-requirements.md#無人ループで試す条件d2) にあります。
+
+D3([Issue #626](https://github.com/Yuki-Maeda-valour/workflow/issues/626))では、`diff-snapshot`(基準からの変更を 1 つの Markdown にまとめる道具)と `implement-guard`(外部の AI に実装を任せる前後で、作業フォルダの変化を調べる道具)も、`DEV_WORKFLOW_ENGINE=rust` のときだけ Rust 版を使います。
+
+- do-task と ship-task は、どちらの道具も共通入口 `bin/dev-workflow/launch.sh` から起動します。未設定・`legacy` では、同梱の旧版(`diff-snapshot.sh`・`implement-guard.sh`)が今までどおり動きます。
+- 許可の設定で旧版の `.sh` の起動だけを許している場合は、`bash "<プラグインルート>/bin/dev-workflow/launch.sh" …` を許す設定を足してください。
+- 設定していない人に変わる 6 つと、入口が無い配置の扱いは [必要環境と確認手順](plugins/dev-workflow/skills/do-task/references/runtime-requirements.md#diff-スナップショットと実装の前後の保護の起動) にあります。
+- 戻すには `unset DEV_WORKFLOW_ENGINE` を実行します。途中の記録は、旧版でもそのまま使えます。
 
 段階 1b の確認状況(2026-11-09、実装 commit `b613108953be65dc02de2491a2dbe3f9b3d0df27` 時点)は次のとおりです。
 

@@ -111,6 +111,8 @@ sys.path.insert(0, spec["here"])
 import check_r4q as checker
 if spec["probe"]:
     checker.PROBE_SOURCE = Path(spec["probe"])
+if spec["misses"] is not None:
+    checker.KILLPG_MISSES_NEW_CHILD = spec["misses"]
 if spec["timeouts"]:
     checker.READY_TIMEOUTS[:] = spec["timeouts"]
 original = checker.open_context
@@ -358,13 +360,13 @@ class WrongRustTests(unittest.TestCase):
             self.assert_found(make_fake("keyerror", ls=LS_KEYERROR_PID), ["ls-sigchld-ignored"], "KeyError の pid")
 
 
-def slow_spec(name, *, probe=None, timeouts=None):
+def slow_spec(name, *, probe=None, timeouts=None, misses=None):
     """遅れの差し込みの設定。目印のファイルは、ケースのフォルダと、残り物を調べる一時の場所の外に置く。
     probe は r4q_probe.c の始まりに入れる文(FLAG は目印のパス)。"""
     folder = os.path.join(temp(), "slow-" + name)
     os.makedirs(folder)
     flag = os.path.join(folder, "flag")
-    spec = {"here": str(HERE), "flag": flag, "probe": None, "timeouts": timeouts}
+    spec = {"here": str(HERE), "flag": flag, "probe": None, "timeouts": timeouts, "misses": misses}
     if probe is not None:
         head = "static int state_mode(int argc, char **argv) {\n"
         source = Path(folder, "r4q_probe.c")
@@ -372,6 +374,48 @@ def slow_spec(name, *, probe=None, timeouts=None):
                                [(head, head + probe.replace("FLAG", json.dumps(flag)))]), encoding="utf-8")
         spec["probe"] = str(source)
     return spec
+
+
+def cp_late_child(flag):
+    """macOS の killpg の順(一覧を写し取る → 子が生まれる → 一覧の相手だけに送る)を、目印がある 1 回だけ作る旧版の写し。
+    監督は、写し取りが済むまで品質コマンドを起動しない。"""
+    return [
+        ("def stop_group(process, grace):\n", textwrap.dedent(f"""\
+            FLAG = {flag!r}
+
+
+            def wait_until(done):
+                deadline = time.monotonic() + 60
+                while not done():
+                    if time.monotonic() > deadline:
+                        raise SystemExit("順を作れない")
+                    time.sleep(.005)
+
+
+            def members(pgid):
+                rows = subprocess.run(["ps", "-A", "-o", "pid=,pgid="], stdout=subprocess.PIPE, check=True).stdout
+                return {{int(pid) for pid, group in map(bytes.split, rows.splitlines()) if int(group) == pgid}}
+
+
+            def kill_listed_members(pgid):
+                if not os.path.exists(FLAG):
+                    os.killpg(pgid, signal.SIGKILL)
+                    return
+                listed = members(pgid)
+                Path(FLAG + ".listed").touch()
+                wait_until(lambda: members(pgid) - listed)
+                for pid in listed:
+                    os.kill(pid, signal.SIGKILL)
+                os.unlink(FLAG)
+
+
+            """) + "def stop_group(process, grace):\n"
+         "    if os.path.exists(FLAG):\n        wait_until(lambda: os.path.exists(FLAG + '.reached'))\n"),
+        ("        os.killpg(process.pid, signal.SIGKILL)\n", "        kill_listed_members(process.pid)\n"),
+        ("        process = subprocess.Popen(argv, close_fds=True)\n",
+         "        if os.path.exists(FLAG):\n            Path(FLAG + '.reached').touch()\n"
+         "            wait_until(lambda: os.path.exists(FLAG + '.listed'))\n"
+         "        process = subprocess.Popen(argv, close_fds=True)\n")]
 
 
 def combos(key):
@@ -398,6 +442,9 @@ class ReadyRunTests(unittest.TestCase):
             "    except FileNotFoundError:\n        pass\n"))]), combos("rc-posix-timeout-grace0"), spec)
         jobs["always"] = (same, combos("rc-posix-timeout-grace0"), slow_spec(
             "always", probe="    if (access(FLAG, F_OK) == 0) sleep(30);\n", timeouts=["0.2", "0.4", "0.6"]))
+        for name, misses in (("late-child", True), ("late-child-not-allowed", False)):
+            spec = slow_spec(name, misses=misses)
+            jobs[name] = (make_fake(name, cp=cp_late_child(spec["flag"])), ["rc-posix-timeout-grace0-rust-rust"], spec)
         jobs["no-term"] = (make_fake("no-term", cp=CP_NO_TERM), ["rc-posix-timeout-term-rust-rust"], None)
         jobs["early"] = (make_fake("early-stop", cp=CP_EARLY_STOP), ["rc-posix-timeout-grace0-rust-rust"], None)
         with concurrent.futures.ThreadPoolExecutor(4) as pool:
@@ -426,6 +473,19 @@ class ReadyRunTests(unittest.TestCase):
         # 監督が TERM の処理を置く前に終わる(Mac では、続く KILL の killpg が EPERM になる)。
         self.assert_run_again("monitor")
 
+    def test_child_born_during_the_group_kill_is_run_again_only_where_the_kill_can_miss_it(self):
+        # #610: 監督が品質コマンドを fork している間に群への KILL が送られ、生まれた子に届かない順。
+        self.assert_run_again("late-child")
+        found = r"残ったプロセス: pid \d+・親 \d+・群 \d+・状態 [SRI]"
+        self.assertRegex(self.result("late-child")[1],
+                         r"\n  流し直し\(.*" + re.escape(checker.LATE_CHILD_FORM) + r"\(" + found)
+        code, _, results = self.result("late-child-not-allowed")
+        self.assertEqual(1, code)
+        (status, line), = results.values()
+        self.assertEqual("不合格", status)
+        self.assertRegex(line, r"決まった形のどれでもない.*プロセスグループの不在を確認できない.*" + found)
+        self.assertFalse(os.path.exists(self.jobs["late-child-not-allowed"][2]["flag"]))
+
     def test_command_that_is_always_late_fails_with_the_reason(self):
         code, text, results = self.result("always")
         self.assertEqual(1, code)
@@ -453,11 +513,11 @@ class ReadyRuleTests(unittest.TestCase):
         with mock.patch.object(checker, "LINUX", True), mock.patch.object(checker, "MAC", False):
             self.cases = {case.id: case for case in [*checker.cli_cases(), *checker.rc_cases()]}
 
-    def judge(self, case_id, obs, *, ended=103.1, ready=None, stopped=None, state=False, mac=False):
+    def judge(self, case_id, obs, *, ended=103.1, ready=None, stopped=None, state=False, mac=False, late_child=False):
         """起動の前の時刻が 100 秒・時間切れが 1.5 秒の回を判定する。"""
         case = checker.at_stage(mock.Mock(stages={}), self.cases[case_id], "key")
         marks = dict({"ready": ready}, **({"stopped": stopped} if "stopped" in case.params["ready"] else {}))
-        return checker.judge_ready(case, 100.0, ended, marks, state, obs, "rust×rust", mac)
+        return checker.judge_ready(case, 100.0, ended, marks, state, obs, "rust×rust", mac, late_child)
 
     @staticmethod
     def rc(data):
@@ -542,6 +602,47 @@ class ReadyRuleTests(unittest.TestCase):
             with self.subTest(name=name), self.assertRaisesRegex(checker.Failure, "決まった形のどれでもない"):
                 self.judge(case_id, obs, **options)
 
+    def test_late_child_is_accepted_only_with_the_error_and_one_running_child_of_the_group(self):
+        term, linux = "rc-posix-timeout-term-rust-rust", "rc-linux-timeout-term-rust-rust"
+        error = self.error("プロセスグループの不在を確認できない")
+        for ready in (None, 102.0):  # 残った子は動き続けるので、時間切れの後に用意の印を書くことがある
+            self.assertIn(checker.LATE_CHILD_FORM, self.judge(term, error, late_child=True, ready=ready, state=ready is not None))
+        # 用意が済んだ回は、流し直しにしない(今までどおり比べて、不合格になる)。
+        self.assertIsNone(self.judge(term, error, late_child=True, ready=101.0, state=True))
+        for name, case_id, obs, late in (
+                ("子の確かめが無い", term, error, False), ("Linux の方式", linux, error, True),
+                ("文の続き", term, self.error("プロセスグループの不在を確認できないx"), True),
+                ("型", term, self.error("プロセスグループの不在を確認できない", "Interrupted"), True)):
+            with self.subTest(name=name), self.assertRaisesRegex(checker.Failure, "決まった形のどれでもない"):
+                self.judge(case_id, obs, late_child=late)
+        done = subprocess.Popen(["true"])
+        done.wait()
+        gone, here = done.pid, os.getpid()
+        with mock.patch.object(checker, "KILLPG_MISSES_NEW_CHILD", True):
+            for state in ("S", "R", "I", "Ss+"):
+                self.assertTrue(checker.is_late_child([(gone + 1, 1, gone, state)]), state)
+            for name, found in (("0 件", []), ("2 件", [(gone + 1, 1, gone, "S"), (gone + 2, 1, gone, "S")]),
+                                ("群の長が居る", [(gone + 1, 1, here, "S")]), ("自分が群の長", [(gone, 1, gone, "S")]),
+                                ("割り込めない待ち", [(gone + 1, 1, gone, "U")]), ("Linux の D", [(gone + 1, 1, gone, "D")]),
+                                ("止まっている", [(gone + 1, 1, gone, "T")]), ("終わりかけ", [(gone + 1, 1, gone, "SE")])):
+                self.assertFalse(checker.is_late_child(found), name)
+        with mock.patch.object(checker, "KILLPG_MISSES_NEW_CHILD", False):
+            self.assertFalse(checker.is_late_child([(gone + 1, 1, gone, "S")]))
+
+    def test_other_leftovers_of_a_late_round_fail_with_their_state(self):
+        # 結果が時間切れの辞書なのに子が残った回は、その子が KILL の届かなかった子に見えても不合格にする。
+        case = checker.at_stage(mock.Mock(stages={}), self.cases["rc-posix-timeout-term-rust-rust"], "key")
+        ctx, run = mock.Mock(token="t"), mock.Mock(begun=100.0, ended=103.1)
+        found = [(5, 1, 4, "S")]
+        with mock.patch.object(checker, "survivors", return_value=found), mock.patch.object(checker, "sweep", return_value=1), \
+                mock.patch.object(checker, "is_late_child", return_value=True), \
+                mock.patch.object(checker, "read_state", return_value=None):
+            with self.assertRaisesRegex(checker.Failure, "残ったプロセスが 1 件ある.*pid 5・親 1・群 4・状態 S"):
+                checker.check_ready(ctx, case, run, base_for("late"), self.timed_out(), "rust×rust")
+            with self.assertRaisesRegex(checker.NotReady, "KILL の途中で生まれた子"):
+                checker.check_ready(ctx, case, run, base_for("late"),
+                                    self.error("プロセスグループの不在を確認できない"), "rust×rust")
+
     def test_forms_of_the_monitor_and_of_the_fixed_results(self):
         def cli(code, record, stderr=b""):
             return {"exit": code, "stdout": b"", "stderr": stderr, "record": record}
@@ -575,6 +676,21 @@ class ReadyRuleTests(unittest.TestCase):
             self.assertIsNone(checker.mark_time(folder, "ready"), size)
         path.write_bytes(checker.struct.pack("=qq", 7, 500000000))
         self.assertEqual(7.5, checker.mark_time(folder, "ready"))
+
+    def test_a_late_term_is_rerun_only_when_the_delay_was_measured(self):
+        params = {"stage": "1.5", "grace": {"float": "1.5"}}
+
+        def judge(term, ended):
+            return checker.check_grace(params, 0.75, [100 + term], 100.0, 100 + ended, "x")
+        self.assertIsNone(judge(1.6, 3.1))
+        self.assertIsNone(judge(2.2, 3.1))
+        with self.assertRaisesRegex(checker.NotReady, "受け取りまで 1.00 秒"):
+            judge(2.5, 3.1)
+        # 受け取りが遅れていないのに早く終わった回(監督が待たない誤り)は、流し直さない。
+        with self.assertRaisesRegex(checker.Failure, "下限 0.75 秒より短い"):
+            judge(1.6, 2.0)
+        with self.assertRaisesRegex(checker.Failure, "TERM を受けていない"):
+            checker.check_grace(params, 0.75, [], 100.0, 104.0, "x")
 
     def test_longer_timeout_reruns_the_base_and_is_kept_for_the_next_pair(self):
         folder = base_for("stages")

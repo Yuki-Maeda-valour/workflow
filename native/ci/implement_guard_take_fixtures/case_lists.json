@@ -13,16 +13,16 @@
    "labels_sha256": "7cef0ca36abe9a593b5d38e777de86f8cfa0f94df5d13a214f02f45131d71ce1"
   },
   "失敗": {
-   "count": 35,
-   "labels_sha256": "0ca409e7857b5d960317696c3b7dfeb33a7d364b8d5152ab6f12c049c4ed179b"
+   "count": 54,
+   "labels_sha256": "8316ad0bdf6bbaed891eeb8cc5cbe8f9482d2ed4b9b7f4e81e15a0d4f5dbc190"
   },
   "子の環境": {
-   "count": 16,
-   "labels_sha256": "5cb654c053cb7b1b45ac8be5f062b4fb7f0fa0a4cb2aea0f235187448fd9355f"
+   "count": 36,
+   "labels_sha256": "5ce0b6f7a25a35dc8b99af36791437a7f11a9a54ae5176fe581d23396b64263a"
   },
   "相互読み": {
-   "count": 26,
-   "labels_sha256": "8d43b437fb4a0b9e551bb9b519a4018d8bd9f9c8f7f879f5c9d025a3320cc0ef"
+   "count": 28,
+   "labels_sha256": "fff877e81224287edbfba9417727336de6ef42d67966f3dd28d20475ebcabe83"
   },
   "記録": {
    "count": 26,
@@ -39,16 +39,16 @@
    "labels_sha256": "4008f7c70ff8026bab965d10763773862cb224c2976dff577668b0e2a8a58219"
   },
   "失敗": {
-   "count": 34,
-   "labels_sha256": "63ef43e1a1abaf9ec0623bf34d46ae50e11021d806e6f9554b988b3338dd8f12"
+   "count": 41,
+   "labels_sha256": "d7898a2e13de0248f5e2b5587c83af396f3154fc7b40a87fdfba5763a7ad2d5f"
   },
   "子の環境": {
-   "count": 15,
-   "labels_sha256": "80558838b349da52309b3bfa2408c9ef07560b152a98ad5054ac0c2a70a2c3e1"
+   "count": 35,
+   "labels_sha256": "df65bfc2ecbef1c25e8835e8d82233e987fff0965eb40049dfe1d7591b77966d"
   },
   "相互読み": {
-   "count": 26,
-   "labels_sha256": "8d43b437fb4a0b9e551bb9b519a4018d8bd9f9c8f7f879f5c9d025a3320cc0ef"
+   "count": 28,
+   "labels_sha256": "fff877e81224287edbfba9417727336de6ef42d67966f3dd28d20475ebcabe83"
   },
   "記録": {
    "count": 23,

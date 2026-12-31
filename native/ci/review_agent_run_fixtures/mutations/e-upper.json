@@ -1,0 +1,11 @@
+{
+ "name": "e-upper",
+ "group": "jq の道",
+ "case": "長いs",
+ "required": "元の verdict の行に `upper()` を使う",
+ "about": "jq の道の verdict の比べ方に、Python の大文字の決まりを使う",
+ "file": "native/crates/cli/src/commands/review_agent/normalize/mod.rs",
+ "function": "original_verdict",
+ "old": "        value.to_ascii_uppercase().as_slice(),\n        b\"APPROVED\" | b\"CHANGES_REQUESTED\"\n",
+ "new": "        python::known_verdict(&pystr::decode_fs(&value))\n            .unwrap_or_default()\n            .as_bytes(),\n        b\"APPROVED\" | b\"CHANGES_REQUESTED\"\n"
+}

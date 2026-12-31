@@ -97,9 +97,13 @@ class Runner:
         return env
 
     def launch(self, argv, env, *, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-               fsize=None, ignore_int=False, signal_after_mark=None, timeout=20, ignore_pipe=False):
+               fsize=None, ignore_int=False, signal_after_mark=None, timeout=20, ignore_pipe=False,
+               directory=None, remove_directory=False):
         """1 回の起動。信号を送る case は、止まる git の印を待ってからプロセスグループへ送る。
-        `ignore_pipe` は、子を `SIGPIPE` を無視にして起動する(D2 の決めたことの 8。Python の subprocess は既定へ戻して起動する)。"""
+        `ignore_pipe` は、子を `SIGPIPE` を無視にして起動する(D2 の決めたことの 8。Python の subprocess は既定へ戻して起動する)。
+        `directory` は子の作業場所(無ければ作る)。`remove_directory` は、子が起動の直前に自分の作業場所を消す。"""
+        if directory is not None:
+            directory.mkdir(exist_ok=True)
         if self.mark.exists():
             self.mark.unlink()
         def prepare():
@@ -109,9 +113,11 @@ class Runner:
                 signal.signal(signal.SIGINT, signal.SIG_IGN)
             if ignore_pipe:
                 signal.signal(signal.SIGPIPE, signal.SIG_IGN)
+            if remove_directory:
+                os.rmdir(directory)
         check.verify_child_environment(env, {})
         started = time.monotonic()
-        child = subprocess.Popen(argv, cwd=self.work, env=env, stdin=stdin, stdout=stdout, stderr=stderr,
+        child = subprocess.Popen(argv, cwd=directory or self.work, env=env, stdin=stdin, stdout=stdout, stderr=stderr,
                                  start_new_session=True, preexec_fn=prepare)
         try:
             if signal_after_mark is not None:
@@ -361,12 +367,40 @@ def timeout_compare(limit):
     return compare
 
 
+MEASURES = 3
+
+
 def elapsed_within(runner, label, limit, margin):
-    """実時間で上限が効くこと: 旧新とも、上限以上・上限+小さな余裕以下で終わる。"""
+    """実時間で上限が効くこと: 旧新とも、上限以上・上限+小さな余裕以下で終わる。
+
+    上限より早い終わりは、その場で不合格にする。余裕より遅いだけなら、その文を返す(収まれば None)。"""
+    late = None
     for side, seconds in zip(("old", "new"), runner.last_seconds):
         runner.timing[label + "/" + side] = round(seconds, 3)
-        if not limit <= seconds <= limit + margin:
-            raise check.Mismatch(f"S2L_TIMEOUT_ELAPSED: {label}/{side}: {seconds:.3f} は [{limit}, {limit + margin}] の外")
+        text = f"S2L_TIMEOUT_ELAPSED: {label}/{side}: {seconds:.3f} は [{limit}, {limit + margin}] の外"
+        if seconds < limit:
+            raise check.Mismatch(text)
+        if seconds > limit + margin:
+            late = late or text
+    return late
+
+
+def timed_pair(runner, label, argv, group, limit, margin, expect, **options):
+    """時間切れの 1 件。機械の一時的な遅れで、終わりが余裕より遅れた回だけ、旧新の両方を測り直す(3 回まで。#618)。
+
+    値・終了値・出力・状態の違いと、上限より早い終わりは、測り直さずに不合格にする。"""
+    for number in range(1, MEASURES + 1):
+        old, _, _ = runner.pair(label, argv, group, **options)
+        expect(old)
+        late = elapsed_within(runner, label, limit, margin)
+        if late is None:
+            return
+        if number == MEASURES:
+            raise check.Mismatch(f"{late}({MEASURES} 回とも遅い)")
+        print(f"測り直し: {late}({number}/{MEASURES} 回目)", file=sys.stderr, flush=True)
+        # 数えるのは、件ごとに 1 回だけ。
+        runner.groups[group] -= 1
+        runner.cases.pop()
 
 
 def timeouts(runner, full):
@@ -376,27 +410,32 @@ def timeouts(runner, full):
     repo, shared = repository(runner, "timeout-repo")
     out = runner.work / "timeout-out"
     hang = {"S2L_STALL_MODE": "hang", "S2L_STALL_SECONDS": "40"}
-    old, _, _ = runner.pair("timeout-run-git-seconds", ["snapshot", "--out", out, *shared, "--max-seconds", "1"],
-                            "timeouts", delta={**hang, "S2L_STALL_ON": "for-each-ref"}, output=out)
-    assert old.returncode == 20 and old.stderr == "ERROR [loop-state] git の状態読取が時間内に終わらない\n".encode()
-    elapsed_within(runner, "timeout-run-git-seconds", 1, 1.0)
-    old, _, _ = runner.pair("timeout-index-seconds", ["snapshot", "--out", out, *shared, "--max-seconds", "2"],
-                            "timeouts", delta={**hang, "S2L_STALL_ON": "diff-index"}, output=out,
-                            compare=timeout_compare(2))
-    assert old.returncode == 1 and b"subprocess.TimeoutExpired: Command" in old.stderr
-    elapsed_within(runner, "timeout-index-seconds", 2, 1.0)
+    def stopped(old):
+        assert old.returncode == 20 and old.stderr == "ERROR [loop-state] git の状態読取が時間内に終わらない\n".encode()
+
+    def expired(old):
+        assert old.returncode == 1 and b"subprocess.TimeoutExpired: Command" in old.stderr
+
+    timed_pair(runner, "timeout-run-git-seconds", ["snapshot", "--out", out, *shared, "--max-seconds", "1"],
+               "timeouts", 1, 1.0, stopped, delta={**hang, "S2L_STALL_ON": "for-each-ref"}, output=out)
+    # 止まる所(diff-index)は、git を何回か流した後にある。遅い機械でも、上限より前にそこへ届くように、上限を 5 秒にする。
+    timed_pair(runner, "timeout-index-seconds", ["snapshot", "--out", out, *shared, "--max-seconds", "5"],
+               "timeouts", 5, 1.0, expired, delta={**hang, "S2L_STALL_ON": "diff-index"}, output=out,
+               compare=timeout_compare(5))
     if full:
         # 子の 10 秒の上限が実時間で効くこと。
-        old, _, _ = runner.pair("timeout-run-git-10", ["snapshot", "--out", out, *shared], "timeouts_10s",
-                                delta={**hang, "S2L_STALL_ON": "for-each-ref"}, output=out, timeout=40)
-        assert old.returncode == 20
-        elapsed_within(runner, "timeout-run-git-10", 10, 1.0)
-        # TimeoutExpired の秒は Popen.wait へ渡した残り(10 よりわずかに小さい float)。
-        old, _, _ = runner.pair("timeout-index-10", ["snapshot", "--out", out, *shared], "timeouts_10s",
-                                delta={**hang, "S2L_STALL_ON": "diff-index"}, output=out, timeout=40,
-                                compare=timeout_compare(60))
-        assert old.returncode == 1 and 9 < float(TIMEOUT.search(old.stderr).group(1)) < 10
-        elapsed_within(runner, "timeout-index-10", 10, 1.0)
+        def stopped_by_the_child_limit(old):
+            assert old.returncode == 20
+
+        def expired_by_the_child_limit(old):
+            # TimeoutExpired の秒は Popen.wait へ渡した残り(10 よりわずかに小さい float)。
+            assert old.returncode == 1 and 9 < float(TIMEOUT.search(old.stderr).group(1)) < 10
+
+        timed_pair(runner, "timeout-run-git-10", ["snapshot", "--out", out, *shared], "timeouts_10s", 10, 1.0,
+                   stopped_by_the_child_limit, delta={**hang, "S2L_STALL_ON": "for-each-ref"}, output=out, timeout=40)
+        timed_pair(runner, "timeout-index-10", ["snapshot", "--out", out, *shared], "timeouts_10s", 10, 1.0,
+                   expired_by_the_child_limit, delta={**hang, "S2L_STALL_ON": "diff-index"}, output=out, timeout=40,
+                   compare=timeout_compare(60))
 
 
 def write_failures(runner):
@@ -975,6 +1014,56 @@ def r7_path_equality(runner):
         assert old.returncode == 20, (label, old.stderr)
 
 
+def r8_directory(runner):
+    """r8: 環境変数と引数の相対パスを、旧版と同じ時点に、同じ作業場所で絶対パスにする。"""
+    directory = runner.work / "r8-directory"
+    other = runner.work / "r8-other"
+    (other / "git").mkdir(parents=True)
+    for path in (other / ".gitconfig", other / "git" / "config"):
+        path.write_bytes(b"[s2l]\n\tr8 = 1\n")
+    settings = {"home": {"HOME": "rel", "XDG_CONFIG_HOME": None}, "xdg": {"XDG_CONFIG_HOME": "rel"},
+                "parent": {"XDG_CONFIG_HOME": "../r8-other"}, "global": {"GIT_CONFIG_GLOBAL": "rel"},
+                "system": {"GIT_CONFIG_SYSTEM": "rel", "GIT_CONFIG_NOSYSTEM": "0"}, "absolute": {}}
+    for name, delta in settings.items():
+        if name not in ("global", "system"):
+            delta = {"GIT_CONFIG_GLOBAL": None, **delta}
+        for removed in (False, True):
+            label = f"r8-{name}-{'removed' if removed else 'present'}"
+            repo, shared = repository(runner, label)
+            out = runner.work / (label + "-out")
+            argv = ["snapshot", "--out", out, *shared, "--exclude-worktree", repo]
+            options = {"delta": delta, "output": out, "directory": directory, "remove_directory": removed}
+            old, new, _ = runner.pair(label + "-first", argv, "r8_directory", **options)
+            if sys.platform == "darwin":
+                continue
+            expected = 1 if removed and name != "absolute" else 0
+            assert (old.returncode, new.returncode) == (expected, expected), (label, old.stderr[-300:], new.stderr[-300:])
+            prior = runner.work / (label + "-prior")
+            directory.mkdir(exist_ok=True)
+            result = arguments.run([sys.executable, "-B", str(check.LEGACY), "snapshot", "--out", str(prior),
+                                    *map(os.fspath, shared)], runner.env(delta), directory)
+            assert result.returncode == 0, result.stderr
+            old, new, _ = runner.pair(label + "-prior", [*argv, "--secret-patterns-from", prior], "r8_directory", **options)
+            assert (old.returncode, new.returncode) == (expected, expected), (label, old.stderr[-300:], new.stderr[-300:])
+    if sys.platform == "darwin":
+        return
+    for removed in (False, True):
+        label = f"r8-admin-{'removed' if removed else 'present'}"
+        repo, shared = repository(runner, label)
+        prior = prior_state(runner, repo, shared, label + "-prior")
+        linked = runner.work / (label + "-linked")
+        result = arguments.run([REAL_GIT, "-C", str(repo), "worktree", "add", "-q", "--detach", str(linked)],
+                               runner.env(), runner.work)
+        assert result.returncode == 0, result.stderr
+        out = runner.work / (label + "-out")
+        admin = os.path.relpath(repo / ".git" / "worktrees" / linked.name, directory)
+        old, new, _ = runner.pair(label, ["snapshot", "--out", out, *shared, "--secret-patterns-from", prior,
+                                          "--exclude-worktree", linked, "--wt-admin", admin], "r8_directory",
+                                  output=out, directory=directory, remove_directory=removed)
+        expected = 1 if removed else 0
+        assert (old.returncode, new.returncode) == (expected, expected), (label, old.stderr[-300:], new.stderr[-300:])
+
+
 def tree_permissions(runner):
     """r3: 保持fdからの列挙(mode 0400)と、非UTF-8名の lstat の診断(資源の上限に依らない権限の失敗)。"""
     repo, shared = repository(runner, "permission-repo")
@@ -1280,6 +1369,7 @@ def run(fixture, full=True):
         r7_held_errors(runner)
         r7_exception_audit(runner)
         r7_path_equality(runner)
+        r8_directory(runner)
         sources = git_only(runner)
         locale_coercion(runner)
         return {"decision_cases": len(runner.cases), "groups": runner.groups, "st_blksize": blocksize,

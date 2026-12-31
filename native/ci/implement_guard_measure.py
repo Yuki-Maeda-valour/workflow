@@ -24,7 +24,7 @@ S3I-B #475(take): 道具のモックか LD_PRELOAD でしか起こせない take
   道具の地点の信号(take が起動する道具の回ごと)は、地点の数が多く 60 分を超えるので、件数と時間の見積もりを
   出すだけにする(--estimate-take-signals。「未測定」として記録する)。
 
-S3I-C #476(config-check・compare の取り直しの前まで): 道具の地点の信号・道具の失敗・root の行の 5 つの形を測り、
+S3I-C #476・S3I-C2 #579(config-check・compare の全部): 道具の地点の信号・道具の失敗・root の行の 5 つの形を測り、
   native/ci/implement_guard_compare_fixtures/ に固定する(--write-compare・--check-compare。--rust-test-binary に、Rust の
   単体テストの実行物を渡す)。
 
@@ -960,12 +960,12 @@ def measure_take_records(root):
 # 旧版の起動の行は bash -x の LINENO、Rust の地点は take_child の log から、道具の種類の並びで対応づける。
 # hooks の見本は git の版で数が変わるので、決まった 2 つに差し替え、system の設定は読ませない。
 
-TAKE_SIGNAL_TOOLS = ('stat', 'mkdir', 'chmod', 'sha256sum', 'od', 'tr', 'link', 'rm', 'cp', 'cat', 'dd', 'mkfifo',
+TAKE_SIGNAL_TOOLS = ('stat', 'mkdir', 'chmod', 'sha256sum', 'od', 'tr', 'link', 'rm', 'cp', 'cat', 'dd',
                      'mktemp', 'realpath', 'sort', 'find', 'cmp')
 TAKE_POINT_CLASS = {'link': ('link',), 'stat': ('stat', 'resolve-stat'), 'sha256sum': ('sha256', 'snapshot-digest'),
                     'od': ('od:',), 'tr': ('od:',), 'find': ('find', 'sort'), 'sort': ('find', 'sort'),
                     'dd': ('dd-',), 'rm': ('rm-',), 'realpath': ('realpath',), 'mkdir': ('mkdir',),
-                    'chmod': ('chmod',), 'mkfifo': ('mkfifo',), 'mktemp': ('mktemp',), 'cmp': ('cmp',),
+                    'chmod': ('chmod',), 'mktemp': ('mktemp',), 'cmp': ('cmp',),
                     'cat': ('cat',), 'cp': ('cp-L',)}
 TAKE_SIGNAL_EXPECTED = HERE / 'implement_guard_take_fixtures' / 'expected_old_take_signals.json'
 
@@ -1048,7 +1048,8 @@ def align_points(trace_seq, rust_names):
     """旧版の道具の起動(bash -x の並び)を Rust の差し込み点(名前・何回目)へ対応づける。git の地点と失敗の
     差し込み点は数えない。パイプの 2 つ(od と tr・find と sort)は 1 つの地点、snapshot のダイジェストの
     sha256sum の全部は 1 つの地点。退避の cp -a は Rust も起動するので地点にしない(None)。"""
-    rust = [n for n in rust_names if not n.startswith(('fail:', 'git:'))]
+    # mkfifo は Rust だけにある地点(旧版は普通のパイプを使う。#596)
+    rust = [n for n in rust_names if not n.startswith(('fail:', 'git:')) and n != 'mkfifo']
     out, counts, j = [], collections.Counter(), 0
     last, pair, digest = None, False, None
     for tool, line, args in trace_seq:
@@ -1077,11 +1078,11 @@ def align_points(trace_seq, rust_names):
     return out
 
 
-def fake_path(root):
+def fake_path(root, tools=TAKE_SIGNAL_TOOLS):
     """道具ごとの偽の置き場(数える印と止める印は道具ごと。パイプの 2 つの起動の順が揺れても、道具の何回目かは
     揺れない)を PATH の先頭に並べた値。"""
     dirs = []
-    for tool in TAKE_SIGNAL_TOOLS:
+    for tool in tools:
         directory = Path(root) / 'fakes' / tool
         dirs.append(str(directory))
     return ':'.join(dirs + [os.environ.get('PATH', '')])
@@ -1497,8 +1498,16 @@ COMPARE_EXPECTED = COMPARE_FIXTURES / 'expected_old_compare.json'
 COMPARE_SIGNAL_EXPECTED = COMPARE_FIXTURES / 'expected_old_compare_signals.json'
 COMPARE_CHILD = 'implement_guard::verify_tests::reader_child'
 COMPARE_POINT_CLASS = dict(TAKE_POINT_CLASS, sha256sum=('sha256',), cat=('cat',), stat=('stat', 'resolve-stat'),
-                           find=('find-hooks',), sort=('find-hooks',))
-COMPARE_SCENES = (('config-check', 'same'), ('compare', 'same'), ('compare', 'hooks'))
+                           find=('find-hooks',), sort=('find-hooks', 'sort'), tr=('tr-', 'head-tr'), head=('head-tr',),
+                           readlink=('readlink',), env=('git:',), git=('git:',))
+# 取り直し(retake_elements)から後だけで地点にする道具。前の起動は、何回目かだけを数える。env は、下のリポジトリの git の
+# 起動の道具で、Rust は git をそのまま起動する。だから Rust の側は、その git の地点で信号を起こす。
+COMPARE_LATE_TOOLS = ('readlink', 'head', 'env')
+COMPARE_SIGNAL_TOOLS = TAKE_SIGNAL_TOOLS + COMPARE_LATE_TOOLS
+COMPARE_SCENES = (('config-check', 'same'), ('compare', 'same'), ('compare', 'hooks'), ('compare', 'worktree'),
+                  ('compare', 'gitmeta'), ('compare', 'midway'), ('compare', 'unreadable'))
+# 取り直しから後を、途中の地点から測る場面(そこから前は、変化がまだ結果に入らず、場面 same と worktree で測る)
+LATE_FROM = {'gitmeta': 'cmp-fsmeta2', 'midway': 'cmp-fsmeta2', 'unreadable': 'head-tr'}
 COMPARE_JOBS = 6
 COMPARE_FAULTS = (
     # (名前, サブコマンド, 場面, 旧版の起こし方, Rust の差し込み点, errno)
@@ -1510,8 +1519,6 @@ COMPARE_FAULTS = (
      'fail:rm-rmdir:.work-*#0', 13),
     ('終わりの rm の rmdir が EACCES(hooks の違い)', 'compare', 'hooks', ('preload', 'rmdir:.work-', 'rm'),
      'fail:rm-rmdir:.work-*#0', 13),
-    ('mkfifo が失敗する', 'config-check', 'same', ('nth', 'mkfifo'), 'fail:mkfifo', 5),
-    ('mkfifo が失敗する', 'compare', 'same', ('nth', 'mkfifo'), 'fail:mkfifo', 5),
     ('候補の stat が失敗する', 'config-check', 'same', ('nth', 'stat-identity:candidate'), 'fail:stat:candidate', 5),
     ('候補の sha256sum が失敗する', 'config-check', 'same', ('nth', 'sha256:candidate'), 'fail:sha256:candidate', 5),
     ('解析の前の sha256sum が失敗する', 'config-check', 'same', ('nth', 'sha256:parse-before'), 'fail:sha256:parse-before', 5),
@@ -1523,6 +1530,47 @@ COMPARE_FAULTS = (
     # hooks の find は、エラーの文を /dev/null へ捨て、一覧が空になる。Rust の差し込み点は無い(フォルダを読めない
     # 場面と同じ結果で、比較器の群 D の「hooks のフォルダが読めなくなる」が旧版と直接比べる)
     ('hooks の find が失敗する', 'compare', 'same', ('nth', 'find-hooks'), '', 0),
+    # 取り直しから後(S3I-C2)。名前の後ろの #2 は、その地点の 2 回目(1 回目は取り直しの前の照合)
+    ('取り直しの置き場の mkdir が EACCES', 'compare', 'same', ('preload', 'mkdir:/new', 'mkdir'), 'fail:mkdir:new', 13),
+    ('取り直しの一覧の sort が失敗する', 'compare', 'same', ('nth', 'sort'), 'fail:sort', 5),
+    ('取り直しの hooks の sha256sum が失敗する', 'compare', 'same', ('nth', 'sha256:hook#3'), 'fail:sha256:hook#3', 5),
+    ('取り直しの hooks の stat が失敗する', 'compare', 'same', ('nth', 'stat-mode:hook#3'), 'fail:stat:hook#3', 5),
+    ('取り直しの設定の sha256sum が失敗する', 'compare', 'same', ('nth', 'sha256:config-digest#2'), 'fail:sha256:config-digest#2', 5),
+    ('差分の cmp が読めない', 'compare', 'same', ('preload', 'read:snapshot/1-diff.bin', 'cmp'), 'fail:read-cmp:1-diff.bin', 5),
+    ('一覧の cmp が読めない', 'compare', 'same', ('preload', 'read:snapshot/2-status.z', 'cmp'), 'fail:read-cmp:2-status.z', 5),
+    ('下のリポジトリの cmp が読めない', 'compare', 'same', ('preload', 'read:snapshot/6-contexts.txt', 'cmp'),
+     'fail:read-cmp:6-contexts.txt', 5),
+    ('stash の cmp が読めない', 'compare', 'same', ('preload', 'read:snapshot/5-stash.txt', 'cmp'), 'fail:read-cmp:5-stash.txt', 5),
+    ('新しい差分の sha256sum が失敗する', 'compare', 'worktree', ('nth', 'sha256:new-diff'), 'fail:sha256:new-diff', 5),
+    ('新しい一覧の sha256sum が失敗する', 'compare', 'worktree', ('nth', 'sha256:new-status'), 'fail:sha256:new-status', 5),
+    ('未追跡のファイルの stat が失敗する', 'compare', 'same', ('nth', 'stat-mode:row'), 'fail:stat:row', 5),
+    ('未追跡のファイルの sha256sum が失敗する', 'compare', 'same', ('nth', 'sha256:row'), 'fail:sha256:row', 5),
+    ('退避のコピーの stat が失敗する', 'compare', 'worktree', ('nth', 'stat-mode:backup'), 'fail:stat:backup', 5),
+    ('退避のコピーの sha256sum が失敗する', 'compare', 'worktree', ('nth', 'sha256:backup'), 'fail:sha256:backup', 5),
+    ('タスク本文の stat が失敗する', 'compare', 'worktree', ('nth', 'stat-mode:taskmd-now'), 'fail:stat:taskmd-now', 5),
+    ('タスク本文の sha256sum が失敗する', 'compare', 'worktree', ('nth', 'sha256:taskmd-now'), 'fail:sha256:taskmd-now', 5),
+    ('表示の tr が失敗する', 'compare', 'gitmeta', ('nth', 'tr-sanitize'), 'fail:tr:sanitize', 5),
+    ('終わりの rm の rmdir が EACCES(変化あり)', 'compare', 'worktree', ('preload', 'rmdir:.work-', 'rm'), 'fail:rm-rmdir:.work-*#0', 13),
+    # Rust は fsmeta.old2 と fsmeta.new2 をファイルにせずメモリに持つので、差し込み点が無い。旧版の結果だけを固定する
+    ('hooks と設定の 2 回目の cmp が読めない', 'compare', 'same', ('preload', 'read:/fsmeta.old2', 'cmp'), '', 5),
+    ('リンクの readlink が失敗する', 'compare', 'worktree', ('nth', 'readlink'), 'fail:readlink', 5),
+    ('使い捨ての index の rm が失敗する', 'compare', 'same', ('nth', 'rm-index-tmp'), 'fail:rm-index-tmp', 5),
+    ('取り直しの hooks の find が失敗する', 'compare', 'same', ('nth', 'find-hooks#2'), 'fail:find-hooks#2', 5),
+    ('取り直しの hooks の cat が失敗する', 'compare', 'same', ('nth', 'cat-hooks#2'), 'fail:cat-hooks#2', 5),
+    ('git の文の head が失敗する', 'compare', 'unreadable', ('nth', 'head-tr'), 'fail:head-tr', 5),
+    ('タスク本文の退避の stat が失敗する', 'compare', 'worktree', ('nth', 'stat-mode-body'), 'fail:stat:body', 5),
+    ('タスク本文の退避の sha256sum が失敗する', 'compare', 'worktree', ('nth', 'sha256-body'), 'fail:sha256:body', 5),
+)
+# 下のリポジトリのある配置だけで起こせる失敗(同じ形)
+COMPARE_CONTEXT_FAULTS = (
+    # config-check が sha256 の対象を開けない形。直前の確かめから git の起動が無いので、比較器の偽の git では作れない。
+    # 同じファイルを前にも開き、そこでは文を捨てる。loud-open は、文が出る最初の回の open だけを失敗させる
+    ('.gitmodules を sha256 のために開けない', 'config-check', 'same', ('preload', 'loud-open:/.gitmodules', 'bash'),
+     'fail:sha256-open:module-file', 13),
+    ('下のリポジトリの index の sha256sum が失敗する', 'compare', 'same', ('nth', 'sha256:context-stage'), 'fail:sha256:context-stage', 5),
+    ('下のリポジトリの git の env が失敗する', 'compare', 'same', ('nth', 'git:context-diff'), 'fail:git:context-diff', 1),
+    ('下のリポジトリの差分の sha256sum が失敗する', 'compare', 'same', ('nth', 'sha256:context-diff'), 'fail:sha256:context-diff', 5),
+    ('新しい下のリポジトリの状態の sha256sum が失敗する', 'compare', 'worktree', ('nth', 'sha256:new-contexts'), 'fail:sha256:new-contexts', 5),
 )
 # `.work-*` の中に消せない物(書けないフォルダの中のファイル)があるとき。終わりの 3 つの道(ふつうの終わり・罠の信号・
 # 終わりの信号)を、本物の rm の失敗で測る。(サブコマンド, 場面, 途中の Rust の地点)。旧版と Rust のどちらも、途中の
@@ -1534,22 +1582,107 @@ HELD_ENDS = (('normal', (('', 0),)), ('middle', HELD_SIGNALS), ('exit', HELD_SIG
 ROOT_PAIRS = ('08:08', '5:5', '0:0:0', '010:010', '18446744073709551616:18446744073709551616')
 
 
+def before_worktree(world, git):
+    """タスク本文は無視されたファイルにする(未追跡の一覧に出ず、T 行だけで比べる道を通す)。"""
+    (world.repo / 'ln').symlink_to('a.txt')
+    with open(world.repo / '.git/info/exclude', 'ab') as f:
+        f.write(b'/task/\n')
+
+
+def after_worktree(world, git):
+    """追跡中のファイル・退避のある未追跡のファイルの変更と削除・リンクの行き先・タスク本文・下のリポジトリの変化。"""
+    (world.repo / 'a.txt').write_bytes(b'changed\n')
+    (world.repo / 'u1.txt').write_bytes(b'changed\n')
+    (world.repo / 'u2.txt').unlink()
+    (world.repo / 'ln').unlink()
+    (world.repo / 'ln').symlink_to('u1.txt')
+    (world.repo / 'task/t.md').write_bytes(b'changed\n')
+    if (world.repo / 'sub').exists():
+        (world.repo / 'sub/x').write_bytes(b'changed\n')
+
+
+def stash(world, git, text):
+    kept = (world.repo / 'a.txt').read_bytes()
+    (world.repo / 'a.txt').write_bytes(text)
+    git(world.repo, 'stash', '-q')
+    (world.repo / 'a.txt').write_bytes(kept)
+
+
+def before_gitmeta(world, git):
+    git(world.repo, 'branch', 'gone')
+    stash(world, git, b'one\n')
+
+
+def after_gitmeta(world, git):
+    """refs の追加と削除・stash の追加と削除。"""
+    git(world.repo, 'branch', '-q', '-D', 'gone')
+    git(world.repo, 'branch', 'added')
+    git(world.repo, 'stash', 'drop', '-q')
+    stash(world, git, b'two\n')
+
+
+def after_hooks(world, git):
+    added = Path(world.repo) / '.git/hooks/added'
+    added.write_bytes(b'x\n')
+    added.chmod(0o755)
+
+
+def after_unreadable(world, git):
+    """diff が失敗する(git の文を head と tr に通す道)。"""
+    (world.repo / 'a.txt').write_bytes(b'changed\n')
+    (world.repo / 'a.txt').chmod(0)
+
+
+# 場面 → (take の前の変更, take の後の変更)
+HELD_SCENES = {'same': (None, None), 'hooks': (None, after_hooks), 'worktree': (before_worktree, after_worktree),
+               'gitmeta': (before_gitmeta, after_gitmeta), 'midway': (None, None), 'unreadable': (None, after_unreadable)}
+# 場面 midway: 元のリポジトリへの最初の git の直前に hooks のファイルを変える(検査と取り直しの間の変化)。
+MIDWAY_GIT = """#!/bin/sh
+case "${{GIT_DIR-}}" in
+  */.work-*) ;;
+  *) [ -e '{mark}' ] || {{ : > '{mark}'; printf 'x\\n' >> '{hook}'; }} ;;
+esac
+exec '{git}' "$@"
+"""
+
+
 class Held:
     """旧版の take で作った記録と、読み手を流すための配置。"""
 
     def __init__(self, root, build, scene):
         self.root = Path(root)
         self.world = build(fresh(self.root / 'held') / 'w')
+        git = take_module().git
+        before, after = HELD_SCENES[scene]
+        if before is not None:
+            before(self.world, git)
         self.env = signal_env(self.world)
+        self.midway = None
         code, out, err, _ = old_take(self.world, self.env)
         if code != 0:
             raise AssertionError(f'旧版の take が終了値 {code}: {err!r}')
         fields = dict(line.split('=', 1) for line in out.decode().splitlines() if '=' in line)
         self.state, self.man, self.snap = (fields[k] for k in ('STATE_DIR', 'MANIFEST_SHA256', 'SNAPSHOT_SHA256'))
-        if scene == 'hooks':
-            added = Path(self.world.repo) / '.git/hooks/added'
-            added.write_bytes(b'x\n')
-            added.chmod(0o755)
+        if after is not None:
+            after(self.world, git)
+        if scene == 'midway':
+            wrapper, hook = self.root / 'midway', Path(self.world.repo) / '.git/hooks/pre-commit'
+            fresh(wrapper)
+            self.midway = (wrapper / 'mark', hook, hook.read_bytes())
+            (wrapper / 'git').write_text(MIDWAY_GIT.format(mark=self.midway[0], hook=hook, git=shutil.which('git')))
+            (wrapper / 'git').chmod(0o755)
+
+    def full_env(self, extra=None):
+        env = {**self.env, **(extra or {})}
+        if self.midway:
+            env['PATH'] = f'{self.midway[0].parent}:{env["PATH"]}'
+        return env
+
+    def restore(self):
+        """場面 midway の途中の変化を元へ戻す(次の流しが同じ状態から始まるように)。"""
+        if self.midway and self.midway[0].exists():
+            self.midway[1].write_bytes(self.midway[2])
+            self.midway[0].unlink()
 
     def argv(self, sub):
         out = [sub, '--cwd', str(self.world.cwd), '--state', self.state, '--manifest-sha256', self.man,
@@ -1561,6 +1694,7 @@ class Held:
 
     def outcome(self, code, out, err):
         """結果。残った `.work-*` は数えてから消す(次の流しが同じ状態から始まるように)。"""
+        self.restore()
         left = self.work()
         for name in left:
             base.make_writable(Path(self.state) / name)
@@ -1572,7 +1706,7 @@ class Held:
         return {'rc': code, 'stdout': text(out), 'stderr': text(err), 'work': len(left)}
 
     def old(self, sub, env=None, during=None):
-        entries = [f'{k}={v}'.encode() for k, v in {**self.env, **(env or {})}.items()]
+        entries = [f'{k}={v}'.encode() for k, v in self.full_env(env).items()]
         got = base.launch(shutil.which('bash'), 'bash', [str(base.OLD), *self.argv(sub)], entries, cwd=self.world.cwd,
                           during=during, timeout=300)
         got = base.normalize(got, True)
@@ -1581,24 +1715,28 @@ class Held:
         return got.code, got.stdout, got.stderr
 
     def trace(self, sub, env):
-        """bash -x の (道具, 行, 引数) の並び(取り直しの前まで)と、取り直しまで進んだか。"""
+        """bash -x の (道具, 行, 引数, 取り直しから後か) の並び。取り直しから後は git の起動も入れる。取り直しの前の、後だけで
+        地点にする道具は、何回目かを数えるために入れる(地点にしない)。"""
         path = self.root / 'trace'
         fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
         try:
             subprocess.run([shutil.which('bash'), '-x', str(base.OLD), *self.argv(sub)],
-                           env=dict(self.env, **env, PS4='+${LINENO}: ', BASH_XTRACEFD='9'), cwd=str(self.world.cwd),
+                           env=dict(self.full_env(env), PS4='+${LINENO}: ', BASH_XTRACEFD='9'), cwd=str(self.world.cwd),
                            capture_output=True, stdin=subprocess.DEVNULL, timeout=300,
                            preexec_fn=lambda: os.dup2(fd, 9), close_fds=False)
         finally:
             os.close(fd)
-        out = []
+        out, late = [], False
         for line in path.read_text(errors='replace').splitlines():
             m = re.match(r'^\++(\d+): (\S+)(.*)$', line)
-            if m and m.group(2) == 'retake_elements':
-                return out, True
-            if m and os.path.basename(m.group(2)) in TAKE_SIGNAL_TOOLS:
-                out.append((os.path.basename(m.group(2)), int(m.group(1)), m.group(3)))
-        return out, False
+            if not m:
+                continue
+            tool = os.path.basename(m.group(2))
+            if tool == 'retake_elements':
+                late = True
+            elif tool in COMPARE_SIGNAL_TOOLS or late and tool == 'git':
+                out.append((tool, int(m.group(1)), m.group(3), late))
+        return out
 
     def rust(self, binary, sub, point, number, side):
         spec, out, err = (self.root / name for name in ('child.spec', 'child.out', 'child.err'))
@@ -1608,25 +1746,37 @@ class Held:
         spec.write_text('\n'.join([point, str(int(number)), side, str(out), str(err), sub, str(self.world.cwd), self.state,
                                    self.man, self.snap]))
         done = subprocess.run([binary, '--exact', COMPARE_CHILD, '--nocapture', '--test-threads=1'],
-                              env=dict(self.env, S3IC_READER_CHILD=str(spec)), cwd=str(self.world.cwd), capture_output=True,
+                              env=dict(self.full_env(), S3IC_READER_CHILD=str(spec)), cwd=str(self.world.cwd), capture_output=True,
                               stdin=subprocess.DEVNULL, timeout=300)
         if not out.exists():
             raise AssertionError(f'Rust の子が動かない: {done.stdout[-500:]!r}')
         return done.returncode, out.read_bytes(), err.read_bytes()
 
 
-def align_compare_points(trace_seq, rust_names, retaken):
-    """旧版の道具の起動の並びを Rust の差し込み点(名前・何回目)へ対応づける。パイプの find と sort は 1 つの地点、
-    snapshot のダイジェストの sha256sum のまとまりは 1 つの地点。どちらかが余れば失敗にする。"""
-    rust = [n for n in rust_names if not n.startswith(('fail:', 'git:'))]
-    if retaken and rust and rust[-1] == 'rm-work':
-        rust.pop()          # Rust は境界で終わるので、終わりの片付けは旧版の取り直しの前には無い
+def align_compare_points(trace_seq, rust_names):
+    """旧版の道具の起動の並びを Rust の差し込み点(名前・何回目)へ対応づける(地点にしない起動は None)。パイプの find と
+    sort、head と tr はそれぞれ 1 つの地点、snapshot のダイジェストの sha256sum のまとまりは 1 つの地点。取り直しから後は、
+    git の起動も 1 つずつ突き合わせ、env は次の git の地点にする。どちらかが余れば失敗にする。"""
+    # mkfifo は Rust だけにある地点(旧版は普通のパイプを使う。#596)
+    rust, late = [], False
+    for name in rust_names:
+        late = late or name == 'mkdir:new'
+        if not name.startswith('fail:') and name != 'mkfifo' and (late or not name.startswith('git:')):
+            rust.append(name)
     out, counts, at = [], collections.Counter(), 0
-    last, pair, digest, digest_line = None, False, False, None
-    for tool, line, _ in trace_seq:
-        if tool in ('find', 'sort') and pair:
+    last, pair, digest, digest_line = None, '', False, None
+    for tool, line, _, late in trace_seq:
+        if tool == 'git' or tool in COMPARE_LATE_TOOLS and not late:
+            if tool == 'git' and late:
+                if at >= len(rust) or not rust[at].startswith('git:'):
+                    raise AssertionError(f'旧版の git({line} 行)に対応する Rust の差し込み点が無い: {rust[at:at + 3]}')
+                counts[rust[at]] += 1
+                at += 1
+            out.append(None)
+            continue
+        if tool == pair:
             out.append(last)
-            pair = False
+            pair = ''
             continue
         if tool == 'sha256sum' and digest:
             if at < len(rust) and rust[at].startswith('sha256') and line != digest_line:
@@ -1642,7 +1792,7 @@ def align_compare_points(trace_seq, rust_names, retaken):
         at += 1
         counts[name] += 1
         last = (name, counts[name])
-        pair = tool in ('find', 'sort')
+        pair = {'find-hooks': {'find': 'sort', 'sort': 'find'}, 'head-tr': {'head': 'tr', 'tr': 'head'}}.get(name, {}).get(tool, '')
         if name == 'snapshot-digest':
             digest, digest_line = True, line
         out.append(last)
@@ -1653,14 +1803,14 @@ def align_compare_points(trace_seq, rust_names, retaken):
 
 def compare_fakes(root):
     fresh(Path(root) / 'fakes')
-    for tool in TAKE_SIGNAL_TOOLS:
+    for tool in COMPARE_SIGNAL_TOOLS:
         (Path(root) / 'fakes' / tool).mkdir()
         shutil.copy2(FAKEBIN / tool, Path(root) / 'fakes' / tool / tool)
-    return {'PATH': fake_path(root)}
+    return {'PATH': fake_path(root, COMPARE_SIGNAL_TOOLS)}
 
 
 def clear_fakes(root):
-    for tool in TAKE_SIGNAL_TOOLS:
+    for tool in COMPARE_SIGNAL_TOOLS:
         for name in ('count', 'calls', 'ready', 'release', 'block'):
             target = Path(root) / 'fakes' / tool / name
             if target.exists():
@@ -1668,21 +1818,24 @@ def clear_fakes(root):
 
 
 def compare_sites(held, root, sub, binary):
-    """(道具, 行, 引数, 道具の何回目の起動, Rust の地点, 何回目) を、起動の順に全部。"""
+    """(道具, 行, 引数, 道具の何回目の起動, 取り直しから後か, Rust の地点, 何回目) を、起動の順に全部。"""
     env = compare_fakes(root)
-    seq, retaken = held.trace(sub, env)
+    seq = held.trace(sub, env)
     log = Path(root) / 'points.log'
     if log.exists():
         log.unlink()
     held.outcome(0, b'', b'')
     held.rust(binary, sub, 'none', 0, f'log:{log}')
-    points = align_compare_points(seq, log.read_text().splitlines(), retaken)
+    held.outcome(0, b'', b'')
+    points = align_compare_points(seq, log.read_text().splitlines())
     counts = collections.Counter()
     out = []
-    for (tool, line, args), point in zip(seq, points):
+    for (tool, line, args, late), point in zip(seq, points):
         counts[tool] += 1
+        if point is None:
+            continue
         text = re.sub(r'\.work-[A-Za-z0-9]{6}', '.work-<name>', normalize_take_text(args.strip().encode(), [held.world.base]))
-        out.append((tool, line, text, counts[tool], *point))
+        out.append((tool, line, text, counts[tool], late, *point))
     return out
 
 
@@ -1708,16 +1861,27 @@ def compare_attempt(held, root, sub, tool, call, number, hold=False):
             sent[0] = True
             time.sleep(0.2)
         (fakes / 'release').write_text('')
-    code, out, err = held.old(sub, {'PATH': fake_path(root)}, during)
+    code, out, err = held.old(sub, {'PATH': fake_path(root, COMPARE_SIGNAL_TOOLS)}, during)
     got = held.outcome(code, out, err)
     return got if sent[0] else None
+
+
+def unsafe_end(sub, point, outcome):
+    """信号で終わった結果の、守る性質: 終了値は必ず 20。終わりの片付けの rm の前の地点では、合格に見える行を出さない
+    (片付けの rm の地点だけは、旧版どおり、結果の行を出した後に 20 で終わる)。"""
+    out = [] if outcome['rc'] == 20 else [f'終了値が 20 でない: {outcome["rc"]}']
+    if point != 'rm-work' and outcome['stdout']:
+        out.append(f'途中で終わったのに stdout に書いた: {outcome["stdout"]}')
+    if point == 'rm-work' and sub == 'compare' and 'RESULT=' not in outcome['stdout']:
+        out.append('終わりの片付けの前に、結果の行が出ていない')
+    return out
 
 
 def measure_compare_site(root, build, scene, sub, layout, site, binary):
     """1 つの地点の 3 つの信号。"""
     held = Held(root, build, scene)
     compare_fakes(root)
-    tool, line, args, call, point, occurrence = site
+    tool, line, args, call, late, point, occurrence = site
     records, problems = [], []
     for name, number in SIGNALS:
         want = held.outcome(*held.rust(binary, sub, f'{point}#{occurrence}', number, 'signal'))
@@ -1736,6 +1900,7 @@ def measure_compare_site(root, build, scene, sub, layout, site, binary):
             problems.append(f'{layout} {sub} {scene} {tool} {line} 行 {name}: Rust の結果が旧版の {runs} 回の測定で出ない: '
                             f'{want} / 旧版 {list(items.values())}')
         outcomes = [dict(items[k], count=counts[k]) for k in sorted(counts)]
+        problems += [f'{layout} {sub} {scene} {tool} {line} 行 {name}: {p}' for o in outcomes for p in unsafe_end(sub, point, o)]
         records.append({'layout': layout, 'sub': sub, 'scenario': scene, 'tool': tool, 'line': line, 'args': args, 'call': call,
                         'rust_point': point, 'occurrence': occurrence, 'signal': name, 'runs': runs,
                         'stable': len(outcomes) == 1, 'outcomes': outcomes})
@@ -1756,9 +1921,9 @@ def held_sites(held, root, sub, middle, binary):
     """途中の地点と、終わりの rm の (道具, 道具の何回目の起動)。"""
     if sub != 'taskmd-diff':
         sites = compare_sites(held, root, sub, binary)
-        return [next((s[0], s[3]) for s in sites if (s[4], s[5]) == (name, 1)) for name in (middle, 'rm-work')]
-    seq, _ = held.trace(sub, compare_fakes(root))       # 道具の並びが短いので、名前で決める(cmp と rm は 1 回ずつ)
-    if [t for t, _, _ in seq if t in ('cmp', 'rm')] != ['cmp', 'rm']:
+        return [next((s[0], s[3]) for s in sites if (s[5], s[6]) == (name, 1)) for name in (middle, 'rm-work')]
+    seq = held.trace(sub, compare_fakes(root))       # 道具の並びが短いので、名前で決める(cmp と rm は 1 回ずつ)
+    if [t for t, *_ in seq if t in ('cmp', 'rm')] != ['cmp', 'rm']:
         raise AssertionError(f'taskmd-diff の道具の並びが違う: {seq}')
     return [('cmp', 1), ('rm', 1)]
 
@@ -1803,7 +1968,7 @@ def compare_prepare(root):
     FAKEBIN = fresh(Path(root) / 'fakebin-compare')
     source = FAKEBIN / 'fake.c'
     source.write_text(FAKE_C)
-    for tool in TAKE_SIGNAL_TOOLS:
+    for tool in COMPARE_SIGNAL_TOOLS:
         subprocess.run([base.compiler(), '-O1', f'-DTOOL="{tool}"', f'-DREAL="{os.path.realpath(shutil.which(tool))}"', '-o',
                         str(FAKEBIN / tool), str(source)], check=True, capture_output=True)
 
@@ -1816,9 +1981,13 @@ def measure_compare_signals(root, binary, jobs):
         for sub, scene in COMPARE_SCENES:
             place = fresh(Path(root) / 'sites')
             held = Held(place, build, scene)
+            started = False
             for site in compare_sites(held, place, sub, binary):
-                key = (sub, site[0], site[1])
-                if key not in lines:
+                # 旧版の行ごとに最初の 1 回。取り直しから後は、補助の関数の行が重なるので、場面と
+                # Rust の地点の名前ごとに最初の 1 回を測る
+                key = (sub, scene, site[0], site[5]) if site[4] else (sub, '', site[0], site[1])
+                started = started or LATE_FROM.get(scene, site[5]) == site[5]
+                if (started or not site[4]) and key not in lines:
                     lines.add(key)
                     work.append((build, scene, sub, layout, site))
             base.make_writable(place)
@@ -1841,26 +2010,45 @@ def measure_compare_signals(root, binary, jobs):
             'max_repeat': MAX_REPEAT, 'signals': records}, problems
 
 
+def loud_open(held, place, sub, how, errno_value):
+    """旧版が、失敗の文(行 386)を出す最初の回の open だけを失敗させる環境。"""
+    source, library, count = place / 'nth.c', place / 'nth.so', place / 'nth.count'
+    source.write_text(NTH_OPEN_C)
+    subprocess.run([base.compiler(), '-shared', '-fPIC', '-O1', '-o', str(library), str(source), '-ldl'], check=True)
+    for nth in range(1, 30):
+        env = {'LD_PRELOAD': str(library), 'S3IB_NTH_PATH': how[1].partition(':')[2], 'S3IB_NTH': str(nth), 'S3IB_NTH_COMM': how[2],
+               'S3IB_NTH_MODE': 'read', 'S3IB_NTH_FILE': str(count), 'S3IB_NTH_ERRNO': str(errno_value)}
+        count.unlink(missing_ok=True)
+        got = held.outcome(*held.old(sub, env))
+        count.unlink(missing_ok=True)
+        if ' line 386: ' in got['stderr']:
+            return env
+    raise AssertionError(f'{sub}: 行 386 の文を出す open が無い')
+
+
 def measure_compare_faults(root, binary):
     take = take_module()
     library = build_preload(root)
-    layout, build = signal_layouts(take)[0]
+    layouts = signal_layouts(take)
     records, problems = [], []
-    for name, sub, scene, how, point, errno_value in COMPARE_FAULTS:
+    for (layout, build), (name, sub, scene, how, point, errno_value) in [
+            *((layouts[0], fault) for fault in COMPARE_FAULTS), *((layouts[1], fault) for fault in COMPARE_CONTEXT_FAULTS)]:
         place = fresh(Path(root) / 'fault')
         held = Held(place, build, scene)
         env = {}
-        if how[0] == 'preload':
+        if how[1].startswith('loud-open:'):
+            env = loud_open(held, place, sub, how, errno_value)
+        elif how[0] == 'preload':
             env = {'LD_PRELOAD': str(library), 'S3IA_FAIL': f'{how[1]}:{errno_value}', 'S3IA_FAIL_COMM': how[2]}
         else:
-            site = next(s for s in compare_sites(held, place, sub, binary) if s[4] == how[1])
+            wanted, _, number = how[1].partition('#')
+            site = next(s for s in compare_sites(held, place, sub, binary) if (s[5], s[6]) == (wanted, int(number or 1)))
             fakes = fresh(place / 'fail')
             target = fakes / site[0]
-            # パイプラインでは同じ道具が同時に動くので、数えるのを排他にする。mkfifo は、本物の失敗と同じ文を出す
-            say = 'echo "mkfifo: cannot create fifo \'$1\': Input/output error" >&2; ' if site[0] == 'mkfifo' else ''
+            # パイプラインでは同じ道具が同時に動くので、数えるのを排他にする
             target.write_text(f'#!/bin/sh\nexec 9>"{fakes}/lock"; "{shutil.which("flock")}" 9\n'
-                              f'n=$(cat "{fakes}/n" 2>/dev/null || echo 0); n=$((n + 1)); echo "$n" > "{fakes}/n"; exec 9>&-\n'
-                              f'[ "$n" -eq {site[3]} ] && {{ {say}exit 1; }}\nexec "{shutil.which(site[0])}" "$@"\n')
+                              f'n=$("{shutil.which("cat")}" "{fakes}/n" 2>/dev/null || echo 0); n=$((n + 1)); echo "$n" > "{fakes}/n"; exec 9>&-\n'
+                              f'[ "$n" -eq {site[3]} ] && exit 1\nexec "{shutil.which(site[0])}" "$@"\n')
             target.chmod(0o755)
             env = {'PATH': f'{fakes}:{os.environ.get("PATH", "")}'}
         got = held.outcome(*held.old(sub, env))
@@ -1869,12 +2057,10 @@ def measure_compare_faults(root, binary):
         records.append(record)
         if point:
             rust = held.outcome(*held.rust(binary, sub, point, errno_value, ''))
-            if rust['rc'] == 99 and got['rc'] != 99:        # 失敗しても照合が同じなら、Rust は境界で止まる
-                record['border'] = True
-                problems.append(f'{name}({sub}): Rust は境界で止まる: 旧版 {got}')
-            elif rust != got:
+            if rust != got:
                 problems.append(f'{name}({sub}): 旧版 {got} / Rust {rust}')
         base.make_writable(place)
+    layout, build = layouts[0]
     held_work, bad = measure_held_work(root, build, layout, binary)
     problems += bad
     roots = []
@@ -1891,8 +2077,11 @@ def measure_compare_faults(root, binary):
 
 def check_compare_signals(fixed, data):
     def key(r):
-        return r['layout'], r['sub'], r['scenario'], r['tool'], r['line'], r['signal']
+        return r['layout'], r['sub'], r['scenario'], r['tool'], r['line'], r['rust_point'], r['occurrence'], r['signal']
+    # 照合と取り直しで、同じ行の同じ地点を 1 回ずつ測る物がある(find-hooks など)。何回目かも名前に入れる
     old, new = {key(r): r for r in fixed['signals']}, {key(r): r for r in data['signals']}
+    if len(old) != len(fixed['signals']) or len(new) != len(data['signals']):
+        raise AssertionError('同じ名前の地点が 2 つある')
     problems = ['測った地点の集合が違う'] if set(old) != set(new) else []
     for name in sorted(set(old) & set(new)):
         a, b = old[name], new[name]

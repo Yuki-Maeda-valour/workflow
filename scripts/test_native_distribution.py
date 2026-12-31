@@ -560,6 +560,18 @@ class NativeBuildInfoTest(NativeBundleFixture):
         self.assertEqual(self.check(), [])
 
 
+class LegacyScriptBytesTest(unittest.TestCase):
+    """#626: 配る旧版の 2 本を 1 バイトも変えていないこと。入口の未設定・legacy は、この 2 本をそのまま起動する。"""
+
+    def test_two_legacy_scripts_keep_the_fixed_sha256(self):
+        folder = SOURCE_REPO / "plugins/dev-workflow/skills/do-task/scripts"
+        actual = {name: hashlib.sha256((folder / name).read_bytes()).hexdigest()
+                  for name in ("implement-guard.sh", "diff-snapshot.sh")}
+        self.assertEqual(actual, {
+            "implement-guard.sh": "42f34a93deebac59b6a6d36fb7a88b5ee408cc24fbf101da93acdd65dcaebf1a",
+            "diff-snapshot.sh": "aa6c5b71368ddd7b9a12d4af62d6ead8518a6560fe05b7b23f03a512e84f04fe"})
+
+
 class NativeGitModeTest(unittest.TestCase):
     def setUp(self):
         temporary = tempfile.TemporaryDirectory()

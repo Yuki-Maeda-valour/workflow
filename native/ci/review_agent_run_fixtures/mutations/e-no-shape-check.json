@@ -1,0 +1,11 @@
+{
+ "name": "e-no-shape-check",
+ "group": "jq の道",
+ "case": "形の確かめ",
+ "required": "形の確かめを外す",
+ "about": "4 回目の jq(形の確かめ)の結果を見ない",
+ "file": "native/crates/cli/src/commands/review_agent/normalize/mod.rs",
+ "function": "run",
+ "old": "    if !shape_ok(shell, &mut room)? {",
+ "new": "    if !shape_ok(shell, &mut room)? && false {"
+}

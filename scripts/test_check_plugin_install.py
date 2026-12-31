@@ -34,7 +34,7 @@ class PluginInstallTests(unittest.TestCase):
         self.configs = []
         self.expected_env = {key: os.environ.get(key) for key in ("HOME", "CODEX_HOME")}
         self.info = {"os": "linux", "arch": "x86_64", "resolve_cases": 15, "native_cases": 9, "native_compared": True,
-                     "self_sha256": "a" * 64}
+                     "guard_cases": 9, "guard_installed_cases": 18, "self_sha256": "a" * 64}
 
     def fake_cli(self, cli, args, *, root, env):
         self.assertEqual(root, self.root)
