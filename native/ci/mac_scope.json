@@ -89,6 +89,7 @@
     "native/ci/review_guard_": {"run": ["r4v"], "not_run": ["d3-guard", "implement-guard", "implement-guard-compare", "implement-guard-take", "r4m", "verify"]},
     "native/ci/s2e_": {"run": ["s2e", "d2"], "not_run": ["r4h"]},
     "native/ci/s3d_ci.py": {"run": ["s3d"], "not_run": ["d3-guard", "d3-snapshot", "implement-agent", "r4c", "r4d3b", "r4d4", "r4d5", "r4m", "r4v", "review-agent"]},
+    "native/ci/scripts/test_mac_scope.py": {"run": []},
     "native/ci/scripts/test_mac_tools.py": {"run": []},
     "native/ci/scripts/test_native_ci.py": {"run": []},
     "native/ci/scripts/test_s3d_ci.py": {"run": []},
