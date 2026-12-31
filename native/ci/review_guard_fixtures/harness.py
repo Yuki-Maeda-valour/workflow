@@ -7,6 +7,7 @@
 - 旧版の結果は、場面ごとの固定の期待(`expected/<群のファイル>.json`)とも照らす。両方の版が、狙いと違う理由で同じように失敗しても、
   合格にしない。
 """
+import contextlib
 import dataclasses
 import errno
 import hashlib
@@ -14,6 +15,7 @@ import json
 import os
 from pathlib import Path
 import platform
+import random
 import re
 import shutil
 import signal
@@ -1080,6 +1082,16 @@ def run_races(case, work, fixture):
     RACES[case.name] = counts
 
 
+def cannot_go_on(side, results, error):
+    """次の起動を組めなかったときの文。どちらの版かと、最後に終わった起動の終了値・出力を出す(#629)。"""
+    text = {'old': '旧版', 'new': 'Rust'}.get(side, 'ふつうの配置の旧版') + f': {len(results) + 1} 回目の起動を組めない: {type(error).__name__}: {error}'
+    if results:
+        last = results[-1][1]
+        out, err = (stream.decode('utf-8', 'backslashreplace') for stream in (last.out, last.err))
+        text += f'。{len(results)} 回目の起動の結果: 終了 {last.code}・標準出力 {out!r:.3000}・標準エラー {err!r:.3000}'
+    return text
+
+
 def run_case(case, slot, fixture, expected, record=None, stats=None):
     """1 つの場面を、旧版・Rust の順に流して比べる。`record` があれば、旧版の期待を集める(照らさない)。"""
     work = slot.work
@@ -1108,9 +1120,9 @@ def run_case(case, slot, fixture, expected, record=None, stats=None):
                 result = run_reaching('old' if side == 'new' and (fixture is None or step.new_by == 'old') else side, step, work, fixture, fresh)
             except (OSError, ValueError, KeyError) as error:
                 # 前の起動が記録を作らず、次の起動を組めないとき。前の起動の違いを先に示す(下で、終わった起動だけを比べる)。
-                if side == 'old' or not results:
-                    raise
-                broken = Mismatch(f'{len(results) + 1} 回目の起動を組めない: {type(error).__name__}: {error}')
+                broken = Mismatch(cannot_go_on(side, results, error))
+                if side != 'new' or not results:
+                    raise broken from error
                 break
             if side == 'old' and step.inspect is not None:
                 step.inspect(work, result)
@@ -1190,5 +1202,25 @@ def apply(actions):
         inject_actions.perform(encode(action))
 
 
-def temporary_base():
-    return tempfile.TemporaryDirectory(prefix='r4v-')
+class temporary_base(contextlib.AbstractContextManager):
+    """比較の置き場。名前の乱数は、数字だけの 8 桁にする(#629)。
+
+    旧版は、作業場所の絶対パスも除外の式に当てる。`tempfile` の乱数は英字を含むので、`C-patterns` の `a{2,}` のような式に、まれに当たる。"""
+
+    def __init__(self, parent=None):
+        while True:
+            self.name = os.path.join(parent or tempfile.gettempdir(), f'r4v-{random.SystemRandom().randrange(10 ** 8):08d}')
+            try:
+                os.mkdir(self.name, 0o700)
+                return
+            except FileExistsError:
+                pass
+
+    def cleanup(self):
+        remove(self.name)
+
+    def __enter__(self):
+        return self.name
+
+    def __exit__(self, *unused):
+        self.cleanup()
