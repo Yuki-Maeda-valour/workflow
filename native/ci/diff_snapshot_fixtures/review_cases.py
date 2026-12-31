@@ -13,7 +13,7 @@ import time
 
 from . import closed_env
 from .compare import Result, exact_ids, fixed, report_time, run, rust_argv, same_result, unchanged
-from .diagnostics import bash_locations
+from .diagnostics import bash_locations, compare_ascii_failure
 from . import compare, launch_sites
 
 STUB = r'''import json,os,sys,pathlib
@@ -36,6 +36,7 @@ for rule in json.loads(os.environ['S3D_STUB_RULES']):
         fd=os.open(os.environ['S3D_STUB_RECORD'],os.O_CREAT|os.O_WRONLY|os.O_APPEND,0o600);os.write(fd,(state+'\n').encode());os.close(fd)
         sys.exit(0 if state=='complete' else 1)
     if rule.get('stdout_text'):os.write(1,rule['stdout_text'].encode())
+    if rule.get('stdout_hex'):os.write(1,bytes.fromhex(rule['stdout_hex']))
     sys.exit(rule['code'])
 os.execv(os.environ['S3D_STUB_REAL_'+name.upper()],[name,*args])
 '''
@@ -275,6 +276,8 @@ def run_case(case, fixture, binary, legacy):
         return pair(f, binary, legacy, normal(f), code=case['code'])
     if kind == 'env-probe':
         return env_probe(case, f, binary, legacy)
+    if kind == 'git-answer':
+        return git_answer(case, f, binary, legacy)
     if kind == 'base-blob-head':
         (f.repo / 'seed.txt').write_bytes(b'blob head change\n')
         records = {label: f.root / ('blob-' + label) for label in ('legacy', 'rust')}
@@ -345,10 +348,73 @@ def cases():
             ('attributes-nul', 'attributes', b'pat fil\x00ter=x\n', 22)):
         add('review-info-' + name, 'info-file', item=12, file=file, data_hex=data.hex(), code=code)
     add('review-base-blob-head', 'base-blob-head', item=12)
+    for row in GIT_ANSWERS:
+        add('review-git-answer-' + row[0], 'git-answer', item=13)
     add('review-env-probe-normal', 'env-probe', item=9)
     add('review-env-probe-profile', 'env-probe', item=9, profile=True)
     add('review-env-probe-no-pwd-shlvl', 'env-probe', item=9, env={'SHLVL': 'x', 'PWD': '/nonexistent'})
     return result
+
+
+# 偽の`git`の答え(#628)。(番号, 問いかけの引数, 答えのもと, 答えの前, 答えの後, 終了値, 旧版のbashの行と文)。
+# 答えのもとがNoneなら本物の答え、文字列ならその文。NULは`-z`でない答えの中に入れる(`-z`の一覧は、本物のまま流れる)。
+NUL_WARNING = b'warning: command substitution: ignored null byte in input'
+GIT_ANSWERS = (
+    ('hash-object-not-ascii', ['hash-object', '-t', 'tree', '/dev/null'], None, b'\xff', b'', 20, ()),
+    ('rev-parse-not-ascii', ['rev-parse', '--verify', '--quiet', 'BASE^{commit}'], None, b'ab\xe3', b'', 20, ()),
+    ('object-format-vertical-tab', ['rev-parse', '--show-object-format'], None, b'\x0b', b'\x0b', 0, ()),
+    ('blob-size-space', ['cat-file', '-s'], '1400000', b' ', b'', 0, ()),
+    ('blob-size-not-number', ['cat-file', '-s'], '1400000', b'x', b'', 0, ((1343, b'[: x1400000: integer expression expected'),)),
+    ('version-minor-not-number', ['version'], 'git version 3.x.1', b'', b'', 22, ()),
+    ('version-minor-sign', ['version'], 'git version 2.+50.1', b'', b'', 22, ()),
+    ('version-major-sign', ['version'], 'git version +2.50.1', b'', b'', 22, ()),
+    ('version-nul', ['version'], 'git version 2.\x0050.1', b'', b'', 0, ((625, NUL_WARNING),)),
+    ('toplevel-nul', ['rev-parse', '--show-toplevel'], None, b'', b'\0', 0, ((576, NUL_WARNING),)),
+    ('head-nul', ['rev-parse', '--verify', '--quiet', 'HEAD'], None, b'', b'\0', 0, ((1124, NUL_WARNING),)),
+    ('sparse-nul', ['config', '--get', 'core.sparsecheckout'], 'tr\0ue', b'', b'', 0, ((954, NUL_WARNING),)),
+    ('sparse-control', ['config', '--get', 'core.sparsecheckout'], 'true', b'', b'', 0, ()),
+)
+
+
+def git_answer(case, f, binary, legacy):
+    """偽の`git`が1つの問いかけだけに、決めた答えを返す。ほかの問いかけは本物の`git`が答える。"""
+    _, asked, text, before, after, code, rows = next(row for row in GIT_ANSWERS if 'review-git-answer-' + row[0] == case['id'])
+    name = case['id'].removeprefix('review-git-answer-')
+    asked = [part.replace('BASE', f.base) for part in asked]
+    args = normal(f, '--secret-profile-ref', f.base, '--patch-out', str(f.patch))
+    if name.startswith('version-'):
+        f.git('config', 'remote.origin.promisor', 'true')
+    if name.startswith('sparse-'):
+        # 一覧から外したファイルは、設定が有効と読めたときだけ、注記と一緒に出る。改行と日本語の名前で`-z`の一覧も見る。
+        for path in ('hidden.txt', '日本語\n名.txt'):
+            (f.repo / path).write_bytes(b'x\n')
+        f.git('add', '-A')
+        f.git('commit', '-q', '-m', 'sparse')
+        f.git('update-index', '--skip-worktree', 'hidden.txt')
+        (f.repo / 'hidden.txt').unlink()
+        info = f.repo / '.git/info/sparse-checkout'
+        info.parent.mkdir(exist_ok=True)
+        info.write_bytes(b'/*\n!/hidden.txt\n')
+        f.base = f.git('rev-parse', 'HEAD').strip().decode()
+        args = normal(f, '--patch-out', str(f.patch))
+    if name == 'toplevel-nul' or name == 'head-nul':
+        (f.repo / '日本語\n未追跡.txt').write_bytes(b'x\n')
+    (f.repo / 'seed.txt').write_bytes(b'git answer change\n')
+    body = f.git(*asked).rstrip(b'\n') if text is None else text.encode()
+    rule = dict(tool='git', args=asked, code=0, stdout_hex=(before + body + after + b'\n').hex())
+    if code == 20:
+        old, new = (execute(f, command, label, args, rules=[rule])[0]
+                    for label, command in (('legacy', ['bash', str(legacy)]), ('rust', rust_argv(binary))))
+        compare_ascii_failure(old, new, helper=Path(legacy).with_name('secret-profiles.py'))
+        return old, new
+    old, new = pair(f, binary, legacy, args, code=code, rules=[rule],
+                    rows=[{'position': i, 'line': line, 'detail': detail} for i, (line, detail) in enumerate(rows)])
+    # 場面が、確かめたい答えの読み方まで進んだこと
+    marks = {'blob-size-space': ('1 MiB 超'.encode(), old.report),
+             'sparse-nul': (b'sparse', old.stderr + (old.report or b'')), 'sparse-control': (b'sparse', old.stderr + (old.report or b''))}
+    if name in marks and marks[name][0] not in marks[name][1]:
+        raise AssertionError(f'{case["id"]}: 旧版が、確かめたい所まで進んでいません')
+    return old, new
 
 
 ENV_STUB = r'''import json,os,sys,pathlib

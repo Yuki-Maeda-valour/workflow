@@ -18236,6 +18236,71 @@
       "item": 12
     },
     {
+      "id": "review-git-answer-hash-object-not-ascii",
+      "kind": "git-answer",
+      "item": 13
+    },
+    {
+      "id": "review-git-answer-rev-parse-not-ascii",
+      "kind": "git-answer",
+      "item": 13
+    },
+    {
+      "id": "review-git-answer-object-format-vertical-tab",
+      "kind": "git-answer",
+      "item": 13
+    },
+    {
+      "id": "review-git-answer-blob-size-space",
+      "kind": "git-answer",
+      "item": 13
+    },
+    {
+      "id": "review-git-answer-blob-size-not-number",
+      "kind": "git-answer",
+      "item": 13
+    },
+    {
+      "id": "review-git-answer-version-minor-not-number",
+      "kind": "git-answer",
+      "item": 13
+    },
+    {
+      "id": "review-git-answer-version-minor-sign",
+      "kind": "git-answer",
+      "item": 13
+    },
+    {
+      "id": "review-git-answer-version-major-sign",
+      "kind": "git-answer",
+      "item": 13
+    },
+    {
+      "id": "review-git-answer-version-nul",
+      "kind": "git-answer",
+      "item": 13
+    },
+    {
+      "id": "review-git-answer-toplevel-nul",
+      "kind": "git-answer",
+      "item": 13
+    },
+    {
+      "id": "review-git-answer-head-nul",
+      "kind": "git-answer",
+      "item": 13
+    },
+    {
+      "id": "review-git-answer-sparse-nul",
+      "kind": "git-answer",
+      "item": 13
+    },
+    {
+      "id": "review-git-answer-sparse-control",
+      "kind": "git-answer",
+      "item": 13
+    },
+    {
       "id": "review-env-probe-normal",
       "kind": "env-probe",
       "item": 9
@@ -21532,6 +21597,21 @@
       ],
       "review-fail-tmpdir-missing-ja": [
         "tool-message"
+      ],
+      "review-git-answer-blob-size-not-number": [
+        "bash-message"
+      ],
+      "review-git-answer-head-nul": [
+        "bash-message"
+      ],
+      "review-git-answer-sparse-nul": [
+        "bash-message"
+      ],
+      "review-git-answer-toplevel-nul": [
+        "bash-message"
+      ],
+      "review-git-answer-version-nul": [
+        "bash-message"
       ],
       "review-max-bytes-intmax-plus-one": [
         "bash-message"

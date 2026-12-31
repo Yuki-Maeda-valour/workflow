@@ -1,4 +1,4 @@
-use super::bytes::{joined, os};
+use super::bytes::{joined, os, trim_lf};
 use super::{Failure, Result};
 use dev_workflow_platform::diff_snapshot::process::{self, Output};
 use std::ffi::OsString;
@@ -215,6 +215,57 @@ impl Git {
             Ok(o.stdout)
         }
     }
+}
+/// `"$(git … )"` at LINE: Bash drops the NULs of the answer with one warning,
+/// then the newlines at its end (#628). Lists that use NUL as the separator
+/// (`-z`) went to a file in the old script and never pass here.
+pub fn substituted(value: Vec<u8>, line: u32) -> Result<Vec<u8>> {
+    if !value.contains(&0) {
+        return Ok(trim_lf(value));
+    }
+    super::output::stderr(
+        format!(
+            "diff-snapshot.sh: line {line}: warning: command substitution: ignored null byte in input\n"
+        )
+        .as_bytes(),
+    )?;
+    Ok(without_nul(value))
+}
+/// `"$(git … | tr -d '\000')"`: no NUL reaches Bash, so it has nothing to warn of.
+pub fn without_nul(mut value: Vec<u8>) -> Vec<u8> {
+    value.retain(|b| *b != 0);
+    trim_lf(value)
+}
+/// `[ VALUE -gt … ]` at LINE: the value as Bash reads it, or its message.
+pub fn test_number(value: &[u8], line: u32) -> Result<Option<i64>> {
+    let number = super::shell_number(value);
+    if number.is_none() {
+        super::output::stderr(&joined(&[
+            format!("diff-snapshot.sh: line {line}: [: ").as_bytes(),
+            value,
+            b": integer expression expected\n",
+        ]))?;
+    }
+    Ok(number)
+}
+/// The old `git_ge_245` (623-637) on `git version`'s answer.
+pub fn ge_245(answer: Vec<u8>) -> Result<bool> {
+    let answer = substituted(answer, 625)?;
+    let v = answer.strip_prefix(b"git version ").unwrap_or(&answer);
+    if !v.first().is_some_and(u8::is_ascii_digit) {
+        return Ok(false);
+    }
+    let mut parts = v.split(|b| *b == b'.');
+    let major = parts.next().unwrap_or_default();
+    // Without a dot, `${v#*.}` leaves the whole value.
+    let minor = parts.next().unwrap_or(major);
+    if minor.is_empty() || !minor.iter().all(u8::is_ascii_digit) {
+        return Ok(false);
+    }
+    if test_number(major, 632)?.is_some_and(|n| n > 2) {
+        return Ok(true);
+    }
+    Ok(test_number(major, 633)? == Some(2) && test_number(minor, 633)?.is_some_and(|n| n >= 45))
 }
 fn job_status(o: &process::Output) {
     super::job_status(o.signal);

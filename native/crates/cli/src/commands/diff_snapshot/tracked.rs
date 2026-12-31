@@ -194,8 +194,9 @@ pub fn run(s: &mut Snapshot) -> Result<()> {
             ]
             .concat(),
         )?;
+        let listed = git::without_nul(ltree.stdout);
         let base_mode = if ltree.code == 0 {
-            ltree.stdout.split(|b| *b == b' ').next().unwrap_or(b"")
+            listed.split(|b| *b == b' ').next().unwrap_or(b"")
         } else {
             b""
         };
@@ -206,8 +207,9 @@ pub fn run(s: &mut Snapshot) -> Result<()> {
             ]
             .concat(),
         )?;
+        let staged = git::without_nul(stage.stdout);
         let index_mode = if stage.code == 0 {
-            stage.stdout.split(|b| *b == b' ').next().unwrap_or(b"")
+            staged.split(|b| *b == b' ').next().unwrap_or(b"")
         } else {
             b""
         };
@@ -243,11 +245,10 @@ pub fn run(s: &mut Snapshot) -> Result<()> {
                 .git
                 .at(1342)
                 .run(&[words(&["cat-file", "-s"]), vec![object]].concat(), b"")?;
+            let answer = git::substituted(size.stdout, 1342)?;
             big |= size.code == 0
-                && std::str::from_utf8(&trim_lf(size.stdout))
-                    .ok()
-                    .and_then(|v| v.parse::<u64>().ok())
-                    .is_some_and(|n| n > 1048576);
+                && !answer.is_empty()
+                && git::test_number(&answer, 1343)?.is_some_and(|n| n > 1048576);
         }
         if current == "file" && sfs::readable(&absolute) {
             binary |= super::head_has_nul(&absolute, p, "tracked-binary")?;

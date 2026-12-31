@@ -19,7 +19,7 @@ mod tracked;
 mod typed_tests;
 mod untracked;
 use args::Args;
-use bytes::{joined, os, raw, trim_lf};
+use bytes::{joined, os, raw};
 use dev_workflow_core::{CommandOutput, ExitCode};
 use dev_workflow_platform::diff_snapshot::{NativeOperations, NoAudit};
 use dev_workflow_platform::diff_snapshot::{fs as sfs, process, signals::Signals};
@@ -778,7 +778,7 @@ fn run(input: Vec<OsString>, signals: Signals) -> Result<u8> {
         .concat(),
         b"",
     )?;
-    let topraw = trim_lf(top.stdout);
+    let topraw = git::substituted(top.stdout, 576)?;
     if top.code != 0 || topraw.is_empty() {
         return Err(Failure::usage_bytes(joined(&[
             "--cwd が git リポジトリの中でない: ".as_bytes(),
@@ -803,11 +803,8 @@ fn run(input: Vec<OsString>, signals: Signals) -> Result<u8> {
             .concat(),
             b"",
         )?;
-        let val = if val.code == 0 {
-            trim_lf(val.stdout)
-        } else {
-            vec![]
-        };
+        let answer = git::substituted(val.stdout, 587)?;
+        let val = if val.code == 0 { answer } else { vec![] };
         // WT_TMP="$(mktemp -d)" (589) and `rm -rf -- "$WT_TMP"` (594). The
         // value written there is hashed in memory (00:35).
         job();

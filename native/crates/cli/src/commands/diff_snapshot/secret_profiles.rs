@@ -19,14 +19,22 @@ fn profile_error(message: &str) -> Failure {
 fn git(s: &Snapshot, parts: Vec<Vec<u8>>) -> Result<Vec<u8>> {
     s.git.profile(&parts).map_err(|e| profile_error(&e))
 }
+/// The spaces of Python's `bytes.strip()` and `bytes.split()`: also 0x0b.
+fn space(b: u8) -> bool {
+    b.is_ascii_whitespace() || b == 0x0b
+}
+/// `.decode("ascii")` at LINE of the old `commit_ref`.
+fn ascii(value: Vec<u8>, line: u32, source: &str) -> Result<Vec<u8>> {
+    match value.iter().position(|b| !b.is_ascii()) {
+        None => Ok(value),
+        Some(at) => Err(legacy_text::ascii_failure(line, source, value[at], at)),
+    }
+}
 fn trim(value: Vec<u8>) -> Vec<u8> {
-    let start = value
-        .iter()
-        .position(|c| !c.is_ascii_whitespace())
-        .unwrap_or(value.len());
+    let start = value.iter().position(|c| !space(*c)).unwrap_or(value.len());
     let end = value
         .iter()
-        .rposition(|c| !c.is_ascii_whitespace())
+        .rposition(|c| !space(*c))
         .map_or(start, |i| i + 1);
     value[start..end].to_vec()
 }
@@ -92,7 +100,11 @@ fn helper(s: &Snapshot) -> Result<(Vec<Vec<u8>>, Vec<u8>)> {
                 "--secret-profile-ref は完全な小文字の OID でなければならない",
             ));
         }
-        let empty = trim(git(s, words(&["hash-object", "-t", "tree", "/dev/null"]))?);
+        let empty = ascii(
+            trim(git(s, words(&["hash-object", "-t", "tree", "/dev/null"]))?),
+            63,
+            r#"empty_tree = git(cwd, "hash-object", "-t", "tree", "/dev/null").strip().decode("ascii")"#,
+        )?;
         if value == &empty {
             refs.push(None);
             continue;
@@ -107,7 +119,12 @@ fn helper(s: &Snapshot) -> Result<(Vec<Vec<u8>>, Vec<u8>)> {
                 .concat(),
             )
             .map_err(|_| profile_error("--secret-profile-ref が commit に解決できない"))?;
-        if trim(resolved) != *value {
+        let resolved = ascii(
+            trim(resolved),
+            67,
+            r#"resolved = git(cwd, "rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}").strip().decode("ascii")"#,
+        )?;
+        if resolved != *value {
             return Err(profile_error("--secret-profile-ref の OID が一致しない"));
         }
         refs.push(Some(value.clone()));
@@ -145,7 +162,7 @@ fn helper(s: &Snapshot) -> Result<(Vec<Vec<u8>>, Vec<u8>)> {
             return Err(profile_error("基準 profile が通常ファイルでない"));
         };
         let fields = record[..n]
-            .split(|b| b.is_ascii_whitespace())
+            .split(|b| space(*b))
             .filter(|f| !f.is_empty())
             .collect::<Vec<_>>();
         if record[n + 1..] != *b".claude/project-profile.yml"

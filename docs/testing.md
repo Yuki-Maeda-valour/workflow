@@ -7023,10 +7023,11 @@ python3 -B native/ci/check_d3_mutations.py          # わざと壊した版の�
 | `check_implement_guard.py --product` | 旧版と比べた617件・不一致0件 | 449.6秒 |
 | `check_implement_guard_take.py --product` | 旧版と比べた880件・問題0件 | 1,321.4秒 |
 | `check_implement_guard_compare.py --product` | 旧版と比べた2,898組・問題0件。reftableの3項目は、git 2.56で別に流して12組・失敗0件 | 2,716.5秒 |
-| `check_diff_snapshot.py --parallel --product` | 外部比較225件・追加1,167件・旧assertion 926件など。不一致0件 | 424.6秒 |
+| `check_diff_snapshot.py --parallel --product` | 外部比較225件・追加1,167件・旧assertion 926件・点検(群`review`)68件など。不一致0件 | 450.7秒 |
 | `check_d3.py` | 1回の通しで571項目が合格 | 431.2秒 |
 
 - 上の3つの`check_implement_guard*.py`は並べて流したので、時間は単独で流すより長い。
+- `check_diff_snapshot.py`の行は、#628の直しの後に流し直した結果である(実行ファイルは3,110,056バイト)。ほかの4行は、直す前の実行ファイルの結果である。#628で変えたのは`diff-snapshot`のソースだけである。
 - 負荷の下の確かめ(容器ではなく作業機。bash 5.1.16): `check_d3.py --only e4`を、8本ずつ同時に合わせて104回流し、失敗は0回だった(719秒)。`diff-snapshot`の子の待ちの単体の検査も100回流し、失敗は0回だった。
 - 未実施: Mac・arm64・CIで作った配布物での比較。
 
