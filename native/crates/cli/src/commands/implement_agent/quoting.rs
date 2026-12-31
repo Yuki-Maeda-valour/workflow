@@ -179,8 +179,8 @@ pub fn quoteaf(value: &[u8], codeset: &Codeset) -> Vec<u8> {
     shell_pass(value, codeset, first.pending).out
 }
 
-/// bash の `printable_filename`(要るときだけ `$'…'` にする)。動かさない文字コードは、`cd` の文を出す行より前に
-/// 終了値 20 で止まるので、ここまでは来ない。
+/// bash の `printable_filename`(要るときだけ `$'…'` にする)。動かさない文字コードは、どちらの側も、`cd` の文を出す行より
+/// 前に終了値 20 で止まるので、ここまでは来ない。
 pub fn printable_filename(value: &[u8], text: &Result<BashText, UnsupportedCodeset>) -> Vec<u8> {
     match text {
         Ok(text) => text.printable_filename(value, &printable),

@@ -1,0 +1,17 @@
+{
+ "name": "i-tool-text-cut",
+ "function": "TOOL_TEXT",
+ "covers": [],
+ "about": "`timeout` の起動の知らせから、fd 9 を閉じる字を落とす",
+ "file": "native/crates/cli/src/commands/implement_agent/common_sites.rs",
+ "old": "\\\"$@\\\" 7>&- 8>&- 9>&-\";\nconst DIRECT_TEXT",
+ "new": "\\\"$@\\\" 7>&- 8>&-\";\nconst DIRECT_TEXT",
+ "implement": {
+  "set": "run",
+  "group": "知らせの行"
+ },
+ "review": {
+  "set": "run",
+  "group": "知らせの行"
+ }
+}

@@ -324,6 +324,7 @@ class RunTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.folder = harness.temporary_base()
+        cls.addClassCleanup(cls.folder.cleanup)  # 準備の途中で失敗しても、置き場を残さない
         base = Path(os.path.realpath(cls.folder.name))
         cls.slot = harness.Slot(base, 0, harness.Tools(base), repos.templates())
         cls.base = base
@@ -350,6 +351,38 @@ class RunTest(unittest.TestCase):
         got = self.run_case(Case('x', 'C', [Step(lambda w: w.start()), Step(lambda w: w.take()), Step(lambda w: w.seal())]))
         self.assertEqual([item['exit'] for item in got], [0, 0, 0])
         self.assertEqual(got[0]['made'], ['start', 'start/start.json'])
+
+    def test_a_missing_record_names_the_side_and_its_result(self):
+        """1 回目の起動が記録を作らないとき、どちらの版か・終了値・標準エラーが、不一致の文に出る(#629)。"""
+        steps = [Step(lambda w: w.start(exclude=(harness.EXCLUDE, '(')), raw=True), Step(lambda w: w.take())]
+        with self.assertRaises(Mismatch) as caught:
+            harness.run_case(Case('x', 'C', steps), self.slot, None, {}, {})
+        for text in ('旧版: 2 回目の起動を組めない: FileNotFoundError', '1 回目の起動の結果: 終了 2・', "標準エラー 'ERROR: "):
+            self.assertIn(text, str(caught.exception))
+        done = type('Done', (), {'code': 3, 'out': b'o', 'err': b'e'})
+        self.assertEqual(harness.cannot_go_on('new', [(None, done)], ValueError('x')),
+                         "Rust: 2 回目の起動を組めない: ValueError: x。1 回目の起動の結果: 終了 3・標準出力 'o'・標準エラー 'e'")
+        self.assertEqual(harness.cannot_go_on('new', [], ValueError('x')), 'Rust: 1 回目の起動を組めない: ValueError: x')
+
+    def test_random_names_never_match_an_exclusion(self):
+        """`a{2,}` を渡す `C-patterns` が、置き場の名前では落ちない。`aa` の入る名前では、旧版が止まる(#629)。"""
+        case = next(case for case in r4v1_cases.cases() if case.name == 'C-patterns')
+        with mock.patch.object(harness.tempfile, '_get_candidate_names', lambda: iter(['k14waajf', 'aazju6x0'])):
+            with harness.temporary_base() as folder:
+                self.assertRegex(Path(folder).name, r'\Ar4v-[0-9]{8}\Z')
+                self.assertEqual(os.stat(folder).st_mode & 0o777, 0o700)
+                base = Path(os.path.realpath(folder))
+                harness.run_case(case, harness.Slot(base, 0, harness.Tools(base), repos.templates()), None, {}, {})
+                bad = base / 'r4v-k14waajf'
+                bad.mkdir()
+                with self.assertRaisesRegex(Mismatch, '旧版: 2 回目の起動を組めない.*終了 2・.*機密除外が ignore 規則 を隠す'):
+                    harness.run_case(case, harness.Slot(bad, 0, harness.Tools(bad), repos.templates()), None, {}, {})
+            self.assertFalse(os.path.lexists(folder))
+
+    def test_a_taken_name_is_not_reused(self):
+        with harness.temporary_base() as parent, mock.patch.object(harness.random.SystemRandom, 'randrange', side_effect=[5, 5, 7]):
+            with harness.temporary_base(parent) as one, harness.temporary_base(parent) as two:
+                self.assertEqual([Path(one).name, Path(two).name], ['r4v-00000005', 'r4v-00000007'])
 
     def test_wrapped_and_plain_legacy_agree(self):
         case = Case('x', 'C', [Step(lambda w: w.start(), raw=True), Step(lambda w: w.take()), Step(lambda w: w.seal(), raw=True)], template='full')
@@ -471,18 +504,26 @@ class RunTest(unittest.TestCase):
 
     def test_an_interrupted_run_leaves_no_child(self):
         # 子を残して終わる起動。群ごと止めるので、パイプを持ったままの孫を待たずに戻る。前景は `exec` で sleep そのものにする
-        # (sh の `wait` は、SIGINT のときの終了値が bash の版で違う)。信号は、遅い機械でも孫が動き始めた後に送る。
+        # (sh の `wait` は、SIGINT のときの終了値が bash の版で違う)。信号は、孫が `up` を書き、前景が印を書いた後に送る。
         alive = self.base / 'alive'
         os.mkfifo(alive)
-        reader = os.open(alive, os.O_RDONLY | os.O_NONBLOCK)
+        reader, mark, blocks = os.open(alive, os.O_RDONLY | os.O_NONBLOCK), self.base / 'mark', []
+
+        def started():
+            try:
+                blocks.extend(filter(None, [os.read(reader, 100)]))
+            except BlockingIOError:
+                pass
+            return blocks and mark.exists()
         try:
             begun = time.monotonic()
-            got = harness.run_side('new', Step(['x'], interrupt=2, calls=False), self.load(), self.fake(f'(echo up; exec sleep 30) 3> "{alive}" >&3 &\nsleep 30 &\nexec sleep 30\n'))
+            got = harness.run_side('new', Step(['x'], interrupt=0.1, started=started, calls=False), self.load(),
+                                   self.fake(f'(echo up; exec sleep 30) 3> "{alive}" >&3 &\nsleep 30 &\n: > "{mark}"\nexec sleep 30\n'))
             self.assertEqual(got.code, -2)
             self.assertLess(time.monotonic() - begun, 15)
             # 孫が動いていて、もう終わっていること。生きていれば書く側が開いたままで、読みは BlockingIOError になる。止めた孫が
             # fd を閉じ終わるまでの間だけ待つ(上限の 10 秒は、孫の寿命の 30 秒より短い)。
-            blocks, limit = [], time.monotonic() + 10
+            limit = time.monotonic() + 10
             while b'' not in blocks:
                 try:
                     blocks.append(os.read(reader, 100))
@@ -492,8 +533,35 @@ class RunTest(unittest.TestCase):
             self.assertEqual(blocks, [b'up\n', b''])
         finally:
             os.close(reader)
+        trapped = self.base / 'trapped'
         with self.assertRaisesRegex(Mismatch, '終わらない'):
-            harness.run_side('new', Step(['x'], interrupt=2, timeout=1, calls=False), self.load(), self.fake("trap '' INT\nexec sleep 30\n"))
+            harness.run_side('new', Step(['x'], interrupt=0, started=trapped.exists, timeout=5, calls=False), self.load(),
+                             self.fake(f"trap '' INT\n: > '{trapped}'\nexec sleep 30\n"))
+        with self.assertRaisesRegex(Mismatch, '決めた所まで進まない'):
+            harness.run_side('new', Step(['x'], interrupt=0, started=lambda: False, timeout=5, calls=False), self.load(), self.fake('exit 0\n'))
+
+    def test_a_short_limit_is_stretched_only_when_the_chosen_child_did_not_run(self):
+        """上限に当たるはずの子が動いた回は、結果が違っても流し直さない。動いていない回だけ、3 回まで流し直す(#623)。"""
+        step = Step(['x'], rules=['git\t2\t\tsleep\t20'], contract={'CHILD_TIMEOUT': 1, 'MAX_FILE_BYTES': 9}, reach=True)
+        work = self.load()
+
+        def drive(counts):
+            seen, fresh = [], []
+
+            def side(name, given, _work, _fixture):
+                seen.append(given.contract)
+                fired = work.slot.aux / 'rules.1'
+                fired.parent.mkdir(exist_ok=True)
+                fired.write_bytes(b'.' * counts[len(seen) - 1])
+                return result(code=len(seen), calls=[{'env': [b'A=1', b'R4V_CONTRACT_CHILD_TIMEOUT=%d' % given.contract['CHILD_TIMEOUT']]}])
+            with mock.patch.object(harness, 'run_side', side), contextlib.redirect_stderr(io.StringIO()) as err:
+                got = harness.run_reaching('new', step, work, None, lambda: fresh.append(1))
+            self.assertEqual(err.getvalue().count('測り直し'), len(fresh))
+            self.assertEqual(got.calls, [{'env': [b'A=1', b'R4V_CONTRACT_CHILD_TIMEOUT=1']}])
+            return got.code, [one['CHILD_TIMEOUT'] for one in seen], {one['MAX_FILE_BYTES'] for one in seen}, len(fresh)
+        self.assertEqual(drive([2]), (1, [1], {9}, 0))
+        self.assertEqual(drive([1, 2]), (2, [1, 2], {9}, 1))
+        self.assertEqual(drive([0, 1, 0]), (3, [1, 2, 3], {9}, 2))
 
     def test_a_change_after_one_version_is_refused(self):
         """`after` は、両方の版で、起動の後・木を読む前に 1 回ずつ動く。片方だけが残した物を見つける。"""

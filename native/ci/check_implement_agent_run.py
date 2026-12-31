@@ -1504,6 +1504,15 @@ def plan_when(road, stage):
     return f'{"tick" if road == 2 else "ready"}:{stage}'
 
 
+def expect_left(*names):
+    """本体が信号ですぐに終わり、`names` を残すこと(待ってから終わる誤りを、かかった時間でなく、残った物で見つける)。"""
+    def check(side, root, legacy):
+        run = side.run
+        lost = [name for name in names if name not in run.left] if isinstance(run, Run) else []
+        return [f'本体が終わった後に、{" と ".join(lost)} が残らない: {run.left}'] if lost else []
+    return check
+
+
 def group_signals():
     cases = []
     add = adder(cases, '走行中の信号')
@@ -1517,6 +1526,7 @@ def group_signals():
             # 中止の 5 秒の間の 2 回目の信号。道 1 は、timeout の -k 5 が残りを止める。
             for name in ('TERM', 'HUP', 'INT', 'QUIT'):
                 add(f'{who}-道{road}-2回目{name}', road=road, acts={'run': IGNORE}, settle=GRACE + 2.0 if road == 1 else 1.0,
+                    expect=expect_left('codex:run', f'代わり:{GRACE}') if (who, road, name) == ('本体', 2, 'TERM') else None,
                     plan=((plan_when(road, 'run'), 'TERM', group), ('grace:1', name, group)))
             for first, second in (('INT', 'INT'), ('HUP', 'TERM')):
                 add(f'{who}-道{road}-{first}の後の{second}', road=road, acts={'run': IGNORE},
@@ -1570,6 +1580,9 @@ def group_signals():
         settle=GRACE + 1.0)
     add('timeoutの子がsetsid-無視', acts={'run': text_of('leave', f'ignore {int(signal.SIGTERM)}', PART, 'ready', HOLD)},
         plan=(('ready:run', 'TERM', False),), settle=GRACE + 1.0)
+    # ランナーが自分で終わるので、信号で待ちが戻らない誤りは、時間切れでなく、残ったランナーの違いになる。
+    add('本体-道1-走行中のPIPE-ランナーは8秒で終わる', acts={'run': text_of(PART, 'ready', 'sleep 8000', 'exit 0')}, settle=1.0,
+        plan=((plan_when(1, 'run'), 'PIPE', False),), expect=expect_left('codex:run'))
     return cases
 
 
@@ -2058,6 +2071,9 @@ def group_locale():
             one(f'中止-道{road}', acts={'run': OBEY}, road=road, plan=((plan_when(road, 'run'), 'TERM', False),))
         one('2進のファイル', acts={'probe': swapped_codex(b'a\0b\n')}, road=2)
         one('NULの警告', setup=base.layout(prompt=b'a\0b\n'))
+    # ログの置き場を求める `dirname` が NUL を出す形(Rust も `dirname` を起動する地域設定。本物は NUL を出さないので、偽物に替える)。
+    add('dirnameの出力にNUL[eucJP]', VALID + ['--log-file', '@R/work/l/x.md'], env=settings['eucJP'], eucjp=True,
+        dying=Dying('dirname', None, '[ "$1" = "@R/work/l/x.md" ]', "printf '@R/work/l\\0m\\n'"))
     return cases
 
 
@@ -2835,6 +2851,15 @@ def build_tools(root):
         raise AssertionError(f'runner.c を組めない: {done.stderr.decode(errors="replace")[:400]}')
 
 
+# 旧版と Rust の結果の違いではない問題の頭(時間切れ・間に合わなかった回・時間の上限・比較器の例外)。
+NO_RESULT = (*base.NO_RESULT, '用意が最後まで間に合わない', '流し直しても上限を超えた')
+
+
+def differing(failures):
+    """結果の違いが在るケースの名前。変異の検出は、この件数で決める。"""
+    return base.differing(failures, NO_RESULT)
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser()
     parser.add_argument('--fixture', required=True)
@@ -2998,6 +3023,7 @@ def main(argv=None):
         print(f'{PREFIX}: やり直した理由: {kind}: {count} 回')
     print(f'{PREFIX}: 上限だけを超えて流し直したケース: {again} 件')
     print(f'{PREFIX}: 時間: 全体 {time.monotonic() - started:.1f} 秒')
+    print(f'{PREFIX}: 不一致のうち、結果の違いが在るケース: {len(differing(dict(failures)))} 件')
     if partial:
         print(f'{PREFIX}: 部分実行(合格に数えない): {len(counted)} 件・不一致 {len(failures) + len(problems)} 件')
         return 1 if args.repeat and failures else 3

@@ -1,0 +1,19 @@
+{
+ "name": "t-dangling-link",
+ "function": "log_file",
+ "covers": [],
+ "about": "先の無いリンクを、無い物として扱う",
+ "file": "native/crates/cli/src/commands/implement_agent/common_state.rs",
+ "old": "if paths::exists(&norm) || paths::is_link(&norm) {",
+ "new": "if paths::exists(&norm) {",
+ "implement": {
+  "set": "args",
+  "group": "--log-file の正規化",
+  "case": "先の無いsymlink"
+ },
+ "review": {
+  "set": "args",
+  "group": "--log-file",
+  "case": "先の無いsymlink]-後ろにも誤り"
+ }
+}

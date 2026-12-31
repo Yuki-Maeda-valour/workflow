@@ -1,0 +1,19 @@
+{
+ "name": "s-compat-range",
+ "function": "startup",
+ "covers": [],
+ "about": "`BASH_COMPAT` の 30 を範囲に入れる",
+ "file": "native/crates/cli/src/commands/implement_agent/common_start.rs",
+ "old": "(31..=52)",
+ "new": "(30..=52)",
+ "implement": {
+  "set": "args",
+  "group": "bash の起動",
+  "case": "BASH_COMPAT"
+ },
+ "review": {
+  "set": "args",
+  "group": "起動",
+  "case": "BASH_COMPAT"
+ }
+}

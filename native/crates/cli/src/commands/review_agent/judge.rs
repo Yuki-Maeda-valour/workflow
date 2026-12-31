@@ -1,5 +1,7 @@
-//! 判定 1〜3(866〜884 行)と、ヘルプ照合が未実施の行(917〜919 行)と、dry-run の終わり(921〜926 行)。
-use super::shell::{Exit, Flow, Part, Point, Shell};
+//! 判定 1〜3(866〜884 行)と、ヘルプ照合が未実施の行(917〜919 行)。
+use super::common_record::{WRAPPERS, quote_cmd, words_in_argv};
+use super::common_state::{comsub_value, path_tool};
+use super::shell::{Flow, Point, Shell};
 use super::sites;
 use super::state;
 use super::tools::Tool;
@@ -128,46 +130,13 @@ pub const FUNCTIONS: &[&[u8]] = &[
     b"usage",
 ];
 
-/// 表示・ログ用のコマンドの行(`quote_cmd` 563〜572 行)。空白を含む語は、先頭の 60 バイト(`cut -c1-60` は
-/// 行ごと)に `…` を付けて `"…"` で囲む。
-// 基準は GNU の `cut`(60 バイト)。Mac の本物の `cut` は、UTF-8 では 60 字で切り、正しくないバイトがあると失敗する。その差は
-// 認めた(2026-12-27 の決定。判定にも、渡す引数にも使わない)。
-// `implement_agent/judge.rs` の `quote_cmd` の写しに、地域設定の空白の判定と、値の作り直し(`wide`)を足した(1 か所へまとめるのは #582)。
-pub fn quote_cmd(text: &BashText, cmd: &[Vec<u8>]) -> Vec<u8> {
-    let mut out = Vec::new();
-    for word in cmd {
-        out.push(b' ');
-        if text.has_space(word) {
-            let cut = word
-                .split(|b| *b == b'\n')
-                .map(|line| line.get(..60).unwrap_or(line))
-                .collect::<Vec<_>>()
-                .join(&b'\n');
-            out.push(b'"');
-            out.extend_from_slice(&paths::strip_newlines(cut));
-            out.extend_from_slice("…\"".as_bytes());
-        } else {
-            out.extend_from_slice(word);
-        }
-    }
-    // 571 行の `${qc_out# }`。
-    let whole = wide::whole(Some(text), &out);
-    whole.strip_prefix(b" ").unwrap_or(&whole).to_vec()
-}
-
-/// `readonly_in_argv`(575〜596 行): フラグの語が続けて在るか。2 語のときだけ `a=b` の 1 語も認める。
-pub fn readonly_in_argv(cmd: &[Vec<u8>], tokens: &[Vec<u8>]) -> bool {
-    // 空のフラグは 444 行で止まっている(`windows` は 0 を受けない)。
-    if tokens.is_empty() {
-        return false;
-    }
-    if cmd.windows(tokens.len()).any(|words| words == tokens) {
-        return true;
-    }
-    match tokens {
-        [name, value] => cmd.contains(&[name.as_slice(), b"=", value].concat()),
-        _ => false,
-    }
+/// 表示・ログ用のコマンドの行(563〜572 行)。空白は、その地域設定の空白。先頭の空白は、571 行の `${qc_out# }` と同じく、
+/// 値を作り直してから除く(`wide`)。
+pub fn shown_command(text: &BashText, cmd: &[Vec<u8>]) -> Vec<u8> {
+    quote_cmd(cmd, &|word| text.has_space(word), &|out| {
+        let whole = wide::whole(Some(text), &out);
+        whole.strip_prefix(b" ").unwrap_or(&whole).to_vec()
+    })
 }
 
 /// `readonly_in_argv` が残す変数(576〜595 行)。
@@ -200,16 +169,17 @@ fn leave_search(shell: &mut Shell, cmd: &[Vec<u8>], tokens: &[Vec<u8>]) {
 }
 
 /// `$(basename "<語>")`(612・618・876 行)の終了値と値。文字コードが UTF-8 でも ASCII でもなければ起動する。
-// `implement_agent/judge.rs` の `basename` の写しに、道具の文・起動・終了値を足した(1 か所へまとめるのは #582)。
+// `implement_agent` の側は、既定表の名前だけを受けるので、道具の文・起動・終了値が無い。だから、まとめない。
 fn basename(shell: &mut Shell, line: u32, word: &[u8]) -> Flow<(i32, Vec<u8>)> {
-    let (status, stdout, launched) = state::path_tool(shell, Tool::Basename, line, word)?;
+    let (status, stdout, launched) = path_tool(shell, Tool::Basename, line, word)?;
     shell.stop_only(Point::BinBasename, launched);
     shell.quit()?;
-    Ok((status, state::comsub_value(shell, line, stdout)))
+    Ok((status, comsub_value(shell, line, stdout)))
 }
 
 /// 868 行の `$(effective_bin)`(599〜619 行)の終了値と値。中で変えた変数は、抜けると元へ戻る。
-// `implement_agent/judge.rs` の `effective_bin` の写しに、`basename` の失敗と、`eb_*` の変数の受け渡しを足した(中身は下の `effective_name`)(1 か所へまとめるのは #582)。
+// `implement_agent` の側に、`basename` の失敗と、`eb_*` の変数の受け渡しは無いので、まとめない
+// (中身は下の `effective_name`)。
 fn effective_bin(shell: &mut Shell, cmd: &[Vec<u8>]) -> Flow<(i32, Vec<u8>)> {
     shell.world.rebuild_environment(sites::EFFECTIVE_BIN.line);
     let outer = shell.world.extra.clone();
@@ -219,9 +189,6 @@ fn effective_bin(shell: &mut Shell, cmd: &[Vec<u8>]) -> Flow<(i32, Vec<u8>)> {
 }
 
 fn effective_name(shell: &mut Shell, cmd: &[Vec<u8>]) -> Flow<(i32, Vec<u8>)> {
-    const WRAPPERS: [&[u8]; 9] = [
-        b"env", b"npx", b"bunx", b"pnpx", b"nice", b"stdbuf", b"command", b"time", b"xargs",
-    ];
     let count = cmd.len().to_string();
     shell.world.extra.set("eb_n", count.as_bytes());
     for (index, word) in cmd.iter().enumerate() {
@@ -309,6 +276,7 @@ pub fn same_command(judged: &[Vec<u8>], actual: &[Vec<u8>], prompt: &[u8]) -> bo
 }
 
 /// 866〜884 行。
+// `implement_agent` の側とは、旧版の手順そのものが違うので、まとめない。
 pub fn run(shell: &mut Shell, context: &Context) -> Flow<Judged> {
     let runner = shell.world.args.runner.clone();
     let cmd = state::build_cmd(shell, &context.template, PLACEHOLDER.as_bytes())?;
@@ -319,7 +287,7 @@ pub fn run(shell: &mut Shell, context: &Context) -> Flow<Judged> {
     shell.after(sites::EFFECTIVE_BIN, status == 0, status)?;
     shell.world.rebuild_environment(sites::RESOLVED.line);
     let text = state::bash_text(shell)?;
-    let resolved = paths::strip_newlines(quote_cmd(text, &cmd));
+    let resolved = paths::strip_newlines(shown_command(text, &cmd));
     let cuts = cmd.iter().filter(|word| text.has_space(word)).count();
     // 567 行の `cut` の地点。
     for _ in 0..cuts {
@@ -383,7 +351,7 @@ pub fn run(shell: &mut Shell, context: &Context) -> Flow<Judged> {
     // 判定 3: 読み取り専用フラグ(argv)。
     let flag = &context.readonly_flag;
     leave_search(shell, &cmd, &context.ro_tokens);
-    if !readonly_in_argv(&cmd, &context.ro_tokens) {
+    if !words_in_argv(&cmd, &context.ro_tokens) {
         return Err(shell.die(
             5,
             "no-readonly",
@@ -412,24 +380,4 @@ pub fn not_checked(shell: &mut Shell) -> Flow<()> {
         "- 読み取り専用フラグ(ヘルプ照合): 未実施(既定表に無いランナー、または --dry-run)"
             .as_bytes(),
     )
-}
-
-/// 922〜925 行。終わり方を返す。
-// `implement_agent/judge.rs` の `dry_run` と `report` の写しに、ヘルプ照合が未実施の行を出さない変更をした(その行は `not_checked`)(1 か所へまとめるのは #582)。
-pub fn dry_run(shell: &mut Shell, resolved: &[u8]) -> Exit {
-    match report(shell, resolved) {
-        Ok(()) => shell.exit(0),
-        Err(exit) => exit,
-    }
-}
-
-fn report(shell: &mut Shell, resolved: &[u8]) -> Flow<()> {
-    shell.log_model_info(false)?;
-    shell.log_line("- dry-run: 静的検査のみ(起動しない)".as_bytes())?;
-    shell.printf(
-        sites::DRY_RUN_PRINT,
-        1,
-        &[Part::Arg(resolved), Part::Text(b"\n")],
-    )?;
-    Ok(())
 }

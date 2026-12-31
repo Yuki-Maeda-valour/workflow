@@ -71,7 +71,12 @@ scratch="$(mktemp -d "$RUN_LOOP_SELFTEST_MARKS/scratch-{index}-XXXXXX")"
 echo "loop-selftest: 対象 fake(scratch $scratch)"
 # RUN_LOOP_SELFTEST_HOLD があれば、別のセッションの子プロセスが、その秒数だけ標準出力を開いたまま残る。
 holder=""
-if [ -n "${RUN_LOOP_SELFTEST_HOLD:-}" ]; then setsid sleep "$RUN_LOOP_SELFTEST_HOLD" & holder=$!; fi
+# その子は、別のセッションに移った後に印を書く。印を見てから pid を書く(pid を見て送られる信号が、移る前の子に届かない)。
+if [ -n "${RUN_LOOP_SELFTEST_HOLD:-}" ]; then
+  held="$RUN_LOOP_SELFTEST_MARKS/slow-{index}.held"
+  setsid bash -c ': >"$1"; exec sleep "$2"' _ "$held" "$RUN_LOOP_SELFTEST_HOLD" & holder=$!
+  while [ ! -e "$held" ] && kill -0 "$holder" 2>/dev/null; do sleep 0.05; done
+fi
 sleep 60 &
 child=$!
 printf '%s %s %s\n' "$$" "$child" "$holder" >"$RUN_LOOP_SELFTEST_MARKS/slow-{index}.tmp"

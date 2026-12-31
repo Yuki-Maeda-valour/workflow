@@ -8,8 +8,10 @@
 //!   信号での死に方を、旧版の道具と同じにするため。子だけがパイプの書き口を持つので、終わると読み口がすぐ閉じる。
 //! - `unsafe` と `libc` の呼出しは、このファイルの安全な関数の中だけに置く。各所に安全の理由を書く。
 use crate::implement_agent::{
-    ChildStatus, Cwd, Disposition, blocked_at_start, disposition, inherited_disposition, wait_once,
+    ChildStatus, Cwd, Disposition, blocked_at_start, disposition, inherited_disposition,
+    is_selectable_fifo, wait_once,
 };
+use crate::implement_guard;
 use std::ffi::CString;
 use std::io;
 use std::os::fd::{AsFd, AsRawFd, BorrowedFd, FromRawFd, OwnedFd, RawFd};
@@ -494,14 +496,16 @@ pub enum Source<'a> {
     Open(BorrowedFd<'a>),
     /// 子が開くパス(FIFO。書き手が来るまで開く所で待つ)と、相対のパスの基点。
     Path(Option<BorrowedFd<'a>>, &'a [u8]),
-    /// 親が `open_now` で待たずに開いた FIFO など。子が、書き手か中身が来るまで待ってから読む。
+    /// 親が `open_now` で開いた FIFO など。子が、中身か書き手の終わりが来るまで待ってから読む。
     Late(BorrowedFd<'a>),
 }
 
 /// 入力を開く(`<` と `cat <パス>`)。Linux では FIFO でも待たない(種類を調べた後に FIFO へ替わっても、本体が開く所で
 /// 眠らない)。開いた物が通常ファイルでもフォルダでもなければ、`Source::Late` で読む。
 pub fn open_now(cwd: &Cwd, name: &[u8]) -> io::Result<OwnedFd> {
-    // Mac の poll は、書き手がまだ来ていない FIFO を終わりと区別しない見込みなので、今までどおり開く。
+    // Mac では、書き手が来るまで待つ開き方のままにする。書き手がまだ来ていない FIFO を、`select` でも終わりと区別できない
+    // と推測するため。`poll` も使えない(Mac の FIFO では、データの数だけを見て、書き手が閉じたことを知らせない。#589 の
+    // 実測)。
     #[cfg(not(target_os = "macos"))]
     if let Ok((base, path)) = cwd.at(name) {
         use rustix::fs::{Mode, OFlags};
@@ -547,6 +551,14 @@ pub enum Orphan {
 pub struct Reader<'a> {
     pub fd: BorrowedFd<'a>,
     pub orphan: Orphan,
+}
+
+/// 代わりの子の中で、`fd` が読めるか終わるまで `select` で待つ(確保をしない)。割り込まれたら待ち直す。ほかの失敗なら
+/// 待たずに戻り、続く `read` の失敗として報告させる。
+fn wait_input(fd: RawFd) {
+    while implement_guard::wait_readable(fd)
+        .is_err_and(|error| error.raw_os_error() == Some(libc::EINTR))
+    {}
 }
 
 /// `cat` の代わりの子: `source` を `to` へ全部写す。失敗したら(同じファイルへ写す形も)、報告して 1 で終わる。`to` が親の作ったパイプなら、その
@@ -595,7 +607,11 @@ pub fn start_copy(
                     return failed(0);
                 }
             }
-            if late {
+            // FIFO は、`read` の中で待たない(Mac では、書き手が閉じても戻らないことがある。#589)。
+            let fifo = is_selectable_fifo(BorrowedFd::borrow_raw(from));
+            if late && implement_guard::selectable(from) {
+                wait_input(from);
+            } else if late {
                 let mut wait = libc::pollfd {
                     fd: from,
                     events: libc::POLLIN,
@@ -607,6 +623,9 @@ pub fn start_copy(
                 return failed(3);
             }
             loop {
+                if fifo {
+                    wait_input(from);
+                }
                 let got = libc::read(from, start.cast(), size);
                 if got == 0 {
                     return 0;
@@ -763,12 +782,13 @@ pub fn is_same(kin: &Kin) -> bool {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use std::collections::BTreeSet;
     use std::os::fd::AsFd;
     use std::os::unix::process::{CommandExt, ExitStatusExt};
     use std::process::Command;
+    use std::sync::atomic::{AtomicI32, AtomicU64, Ordering};
     use std::time::Instant;
 
     fn until(what: &str, mut done: impl FnMut() -> bool) {
@@ -1075,6 +1095,288 @@ mod tests {
             assert_eq!(std::fs::read(dir.join("out")).unwrap(), data);
         }
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    // ---- 書き手が閉じる FIFO(#599) ----
+
+    /// 書き手のプロセスに、FIFO のパスと、書くかどうかを渡す環境変数。
+    const FIFO_WRITER: &str = "R4X_FIFO_WRITER";
+    const FIFO_WRITES: &str = "R4X_FIFO_WRITES";
+    /// 読み終えた回の数。
+    pub(crate) static FIFO_TURN: AtomicU64 = AtomicU64::new(0);
+    /// 止まったときに終わらせる相手(代わりの子・書き手)。
+    static FIFO_OTHERS: [AtomicI32; 2] = [AtomicI32::new(0), AtomicI32::new(0)];
+
+    /// 繰り返す回数。環境変数 `R4X_FIFO_ROUNDS` で替える。
+    pub(crate) fn fifo_rounds(default: u64) -> u64 {
+        std::env::var("R4X_FIFO_ROUNDS").map_or(default, |text| text.parse().unwrap())
+    }
+
+    /// `round` 回目に書く中身。500 回に 1 回は、FIFO に入りきらない量にする(書き手が空きを待つ形も通す)。
+    pub(crate) fn fifo_body(round: u64, writes: bool) -> Vec<u8> {
+        let size = match (writes, round % 500) {
+            (false, _) => 0,
+            (true, 499) => 200_000,
+            (true, _) => 13,
+        };
+        (0..size).map(|i| (i % 251) as u8).collect()
+    }
+
+    /// 書き手の 1 回分。閉じる時点を、回ごとにずらす。
+    pub(crate) fn write_fifo(path: &std::path::Path, round: u64, writes: bool) {
+        let mut file = std::fs::OpenOptions::new().write(true).open(path).unwrap();
+        std::io::Write::write_all(&mut file, &fifo_body(round, writes)).unwrap();
+        let start = Instant::now();
+        while start.elapsed() < Duration::from_nanos((round * 7919) % 30_000) {}
+    }
+
+    /// 見張り: 30 秒進まなければ、代わりの子と書き手を終わらせ、何回目かを書いて、このプロセスを不合格で終わらせる。
+    /// 代わりの子は fork しただけなので、残すとテストの出力のパイプを持ち続け、テストを起動した側も止まる。
+    pub(crate) fn watch_fifo() {
+        std::thread::spawn(|| {
+            let mut last = u64::MAX;
+            loop {
+                let turn = FIFO_TURN.load(Ordering::SeqCst);
+                if turn == last {
+                    for other in &FIFO_OTHERS {
+                        send(other.load(Ordering::SeqCst), libc::SIGKILL);
+                    }
+                    // テストの出力の取り込みを通さずに書く。
+                    let text = format!("FIFO を待ったまま止まった({turn} 回目)\n");
+                    let _ = std::io::Write::write_all(&mut std::io::stderr(), text.as_bytes());
+                    std::process::exit(101);
+                }
+                last = turn;
+                std::thread::sleep(Duration::from_secs(30));
+            }
+        });
+    }
+
+    /// 書き手のプロセス(環境変数があるときだけ動く)。標準入力の 1 バイトごとに、FIFO を開いて 1 回分を書く。
+    #[test]
+    fn fifo_writer_process() {
+        let Some(path) = std::env::var_os(FIFO_WRITER) else {
+            return;
+        };
+        let writes = std::env::var_os(FIFO_WRITES).is_some();
+        let mut signal = [0u8; 1];
+        for round in 0.. {
+            if std::io::Read::read(&mut std::io::stdin(), &mut signal).unwrap() == 0 {
+                return;
+            }
+            write_fifo(path.as_ref(), round, writes);
+        }
+    }
+
+    /// 別のプロセスの書き手。代わりの子は fork だけで exec しないので、書き手が同じプロセスに居ると、子が書き口の複製を
+    /// 持ち、終わりが来ない。
+    struct FifoWriter(std::process::Child);
+
+    impl FifoWriter {
+        fn start(path: &std::path::Path, writes: bool) -> Self {
+            let mut command = Command::new(std::env::current_exe().unwrap());
+            command.env(FIFO_WRITER, path);
+            if writes {
+                command.env(FIFO_WRITES, "1");
+            }
+            let child = command
+                .args(["runner_process::tests::fifo_writer_process", "--exact"])
+                .stdin(std::process::Stdio::piped())
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .spawn()
+                .unwrap();
+            FIFO_OTHERS[1].store(child.id() as i32, Ordering::SeqCst);
+            Self(child)
+        }
+
+        /// 次の 1 回分を書かせる。
+        fn go(&mut self) {
+            std::io::Write::write_all(self.0.stdin.as_mut().unwrap(), b"x").unwrap();
+        }
+
+        /// 書き終えて閉じるまで待つ。
+        fn finish(mut self) {
+            drop(self.0.stdin.take());
+            assert!(self.0.wait().unwrap().success());
+        }
+    }
+
+    /// 途中で不合格になっても、書き手を残さない。
+    impl Drop for FifoWriter {
+        fn drop(&mut self) {
+            FIFO_OTHERS[1].store(0, Ordering::SeqCst);
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+
+    /// `source` を写す代わりの子を置き、`started` を呼んでから、写した物を読む。
+    fn copied(source: &Source<'_>, started: impl FnOnce(&Worker)) -> Vec<u8> {
+        let (read, write) = pipe().unwrap();
+        let worker = start_copy(source, write.as_fd(), Some(dies(&read))).unwrap();
+        FIFO_OTHERS[0].store(worker.pid, Ordering::SeqCst);
+        drop(write);
+        started(&worker);
+        let mut out = Vec::new();
+        std::io::Read::read_to_end(&mut std::fs::File::from(read), &mut out).unwrap();
+        FIFO_OTHERS[0].store(0, Ordering::SeqCst);
+        assert_eq!(collect(worker.pid).unwrap(), ChildStatus::Exited(0));
+        out
+    }
+
+    /// 書き手が閉じる時点をずらしながら、代わりの子が終わりまで読めることを繰り返し確かめる。`read` や `poll` だけで
+    /// 待つと、macOS では止まることがある(#589)。
+    fn copy_many_fifos(name: &str, late: bool, writes: bool) {
+        if !alone(name) {
+            return;
+        }
+        let dir = scratch(name);
+        let path = dir.join("fifo");
+        let bytes = path.clone().into_os_string().into_encoded_bytes();
+        crate::implement_guard::make_fifo(&bytes, 0o600).unwrap();
+        let mut writer = FifoWriter::start(&path, writes);
+        watch_fifo();
+        for round in 0..fifo_rounds(4_000) {
+            // Linux の `Source::Late` は、半分の回で、書き手が来る前から待つ。Mac の `open_now` は、書き手が来るまで開く所で待つ。
+            let waits = late && cfg!(not(target_os = "macos")) && round % 2 == 1;
+            if !waits {
+                writer.go();
+            }
+            let opened = late.then(|| open_now(&Cwd::startup(), &bytes).unwrap());
+            let source = match &opened {
+                Some(fd) => Source::Late(fd.as_fd()),
+                None => Source::Path(None, &bytes),
+            };
+            let out = copied(&source, |worker| {
+                if waits {
+                    // 何も書かない形では、待たずに終わっても中身が同じなので、ときどき、待っていることを見る。
+                    if round % 500 == 1 {
+                        std::thread::sleep(Duration::from_millis(20));
+                        assert!(!has_ended(worker.pid), "書き手を待たずに終わった");
+                    }
+                    writer.go();
+                }
+            });
+            assert!(
+                out == fifo_body(round, writes),
+                "{round} 回目: {} バイト",
+                out.len()
+            );
+            drop(opened);
+            FIFO_TURN.store(round + 1, Ordering::SeqCst);
+        }
+        writer.finish();
+        std::fs::remove_dir_all(dir).unwrap();
+        println!("CHILD-OK");
+    }
+
+    #[test]
+    fn copy_by_path_ends_when_the_writer_closes_without_writing() {
+        copy_many_fifos(
+            "copy_by_path_ends_when_the_writer_closes_without_writing",
+            false,
+            false,
+        );
+    }
+
+    #[test]
+    fn copy_by_path_ends_when_the_writer_closes_after_writing() {
+        copy_many_fifos(
+            "copy_by_path_ends_when_the_writer_closes_after_writing",
+            false,
+            true,
+        );
+    }
+
+    #[test]
+    fn late_copy_ends_when_the_writer_closes_without_writing() {
+        copy_many_fifos(
+            "late_copy_ends_when_the_writer_closes_without_writing",
+            true,
+            false,
+        );
+    }
+
+    #[test]
+    fn late_copy_ends_when_the_writer_closes_after_writing() {
+        copy_many_fifos(
+            "late_copy_ends_when_the_writer_closes_after_writing",
+            true,
+            true,
+        );
+    }
+
+    /// 1,024 以上の番号の複製。
+    pub(crate) fn high_copy(fd: BorrowedFd<'_>) -> OwnedFd {
+        // SAFETY: getrlimit・setrlimit には有効な置き場を渡し、fcntl は整数だけを使う。複製の持ち主は、返す値だけ。
+        unsafe {
+            let mut limit: libc::rlimit = std::mem::zeroed();
+            assert_eq!(libc::getrlimit(libc::RLIMIT_NOFILE, &mut limit), 0);
+            if limit.rlim_cur < 2_048 {
+                limit.rlim_cur = 2_048;
+                assert_eq!(
+                    libc::setrlimit(libc::RLIMIT_NOFILE, &limit),
+                    0,
+                    "開けるファイルの数の上限を 2,048 へ上げられない: {}",
+                    io::Error::last_os_error()
+                );
+            }
+            let high = libc::fcntl(fd.as_raw_fd(), libc::F_DUPFD_CLOEXEC, 1_024);
+            assert!(high >= 1_024, "{}", io::Error::last_os_error());
+            OwnedFd::from_raw_fd(high)
+        }
+    }
+
+    /// `select` で扱えない番号の入力も、代わりの子が終わりまで読む。
+    #[test]
+    fn high_numbers_are_copied_to_the_end() {
+        if !alone("high_numbers_are_copied_to_the_end") {
+            return;
+        }
+        let dir = scratch("high");
+        watch_fifo();
+        let want = fifo_body(0, true);
+        let file = dir.join("file");
+        std::fs::write(&file, &want).unwrap();
+        let fifo = dir.join("fifo");
+        let name = fifo.clone().into_os_string().into_encoded_bytes();
+        crate::implement_guard::make_fifo(&name, 0o600).unwrap();
+        for late in [false, true] {
+            let read = |fd: OwnedFd| {
+                let source = if late {
+                    Source::Late(fd.as_fd())
+                } else {
+                    Source::Open(fd.as_fd())
+                };
+                copied(&source, |_| {})
+            };
+            let opened = std::fs::File::open(&file).unwrap();
+            assert_eq!(read(high_copy(opened.as_fd())), want, "{late}");
+            // 書き終えて閉じてから読み始める(Mac では、読む間に閉じると止まりうる)。
+            let mut writer = FifoWriter::start(&fifo, true);
+            writer.go();
+            let opened = std::fs::File::open(&fifo).unwrap();
+            writer.finish();
+            assert_eq!(read(high_copy(opened.as_fd())), want, "{late}");
+        }
+        // Linux の `Source::Late` は、書き手も待つ。
+        #[cfg(not(target_os = "macos"))]
+        for writes in [false, true] {
+            let mut writer = FifoWriter::start(&fifo, writes);
+            let opened = open_now(&Cwd::startup(), &name).unwrap();
+            let high = high_copy(opened.as_fd());
+            drop(opened);
+            let out = copied(&Source::Late(high.as_fd()), |worker| {
+                std::thread::sleep(Duration::from_millis(200));
+                assert!(!has_ended(worker.pid), "書き手を待たずに終わった");
+                writer.go();
+            });
+            assert_eq!(out, fifo_body(0, writes));
+            writer.finish();
+        }
+        std::fs::remove_dir_all(dir).unwrap();
+        println!("CHILD-OK");
     }
 
     /// `peek` は終わり方を読むだけで、回収しない。

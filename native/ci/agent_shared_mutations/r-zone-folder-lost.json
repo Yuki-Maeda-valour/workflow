@@ -1,0 +1,19 @@
+{
+ "name": "r-zone-folder-lost",
+ "function": "head_date",
+ "covers": [],
+ "about": "日時の計算に `TZDIR` を渡さない",
+ "file": "native/crates/cli/src/commands/implement_agent/common_record.rs",
+ "old": "get(b\"TZDIR\").as_deref()",
+ "new": "None",
+ "implement": {
+  "set": "args",
+  "group": "記録と dry-run",
+  "case": "TZDIR"
+ },
+ "review": {
+  "set": "args",
+  "group": "記録と dry-run",
+  "case": "TZDIR"
+ }
+}

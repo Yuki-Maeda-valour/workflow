@@ -1,0 +1,19 @@
+{
+ "name": "a-usage-warning-lost",
+ "function": "usage",
+ "covers": [],
+ "about": "使い方の文の前の job-working-directory の警告を書かない",
+ "file": "native/crates/cli/src/commands/implement_agent/common_args.rs",
+ "old": "    shell.job_working_directory();\n",
+ "new": "",
+ "implement": {
+  "set": "args",
+  "group": "bash の起動",
+  "case": "cwdが消えた"
+ },
+ "review": {
+  "set": "args",
+  "group": "起動",
+  "case": "cwdが消えた"
+ }
+}

@@ -1,0 +1,19 @@
+{
+ "name": "t-real-dir-as-given",
+ "function": "real_dir",
+ "covers": [],
+ "about": "実体のパスでなく、渡した字面を返す",
+ "file": "native/crates/cli/src/commands/implement_agent/common_state.rs",
+ "old": "let value = paths::captured(&moved);",
+ "new": "let value = paths::captured(&moved).map(|_| arg.to_vec());",
+ "implement": {
+  "set": "args",
+  "group": "保護領域",
+  "case": "symlink"
+ },
+ "review": {
+  "set": "args",
+  "group": "--log-file",
+  "case": "symlink"
+ }
+}

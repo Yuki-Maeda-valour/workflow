@@ -1,0 +1,19 @@
+{
+ "name": "s-pipe-ignored",
+ "function": "prepare_signals",
+ "covers": [],
+ "about": "起動の前の SIGPIPE の扱いへ戻さない",
+ "file": "native/crates/cli/src/commands/implement_agent/common_start.rs",
+ "old": "        let _ = os::set_disposition(os::SIGPIPE, disposition);\n",
+ "new": "        let _ = disposition;\n",
+ "implement": {
+  "set": "args",
+  "group": "bash の起動",
+  "case": "stderrclosed"
+ },
+ "review": {
+  "set": "args",
+  "group": "起動",
+  "case": "stderrclosed"
+ }
+}

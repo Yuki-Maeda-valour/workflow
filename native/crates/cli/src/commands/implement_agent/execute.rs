@@ -1,6 +1,7 @@
 //! ヘルプ照合(937〜964 行)・疎通プローブ(975〜1018 行)・本実行と結果(1020〜1054 行)。
 use super::Context;
-use super::common_run::{enter, grep, leave, text};
+use super::common_run::{HELP_TIMEOUT, enter, help_has, leave, text};
+use super::common_state;
 use super::judge;
 use super::locale::{NeedTool, ToolLocale};
 use super::output::{self, Cat, End, Wanted};
@@ -14,10 +15,8 @@ use dev_workflow_platform::implement_agent as os;
 use dev_workflow_platform::runner_process::Orphan;
 use std::os::fd::AsFd;
 
-/// ヘルプ照合の秒数(`HELP_TIMEOUT`)。
-const HELP_TIMEOUT: &[u8] = b"20";
-
 /// 937 行から最後まで。成功なら 0 で終わる。
+// `review_agent` の側とは、旧版の手順そのものが違うので、まとめない。
 pub fn run(shell: &mut Shell, context: &Context, cmd: &[Vec<u8>]) -> Flow<u8> {
     help_check(shell, context, cmd)?;
     probe(shell, context)?;
@@ -26,14 +25,8 @@ pub fn run(shell: &mut Shell, context: &Context, cmd: &[Vec<u8>]) -> Flow<u8> {
 
 // ---- ヘルプ照合 ----
 
-/// 946・957 行: フラグ名と値の両方がヘルプに在るか。
-pub(super) fn help_has(shell: &mut Shell, context: &Context, line: u32, path: &[u8]) -> Flow<bool> {
-    let shape = &context.shape;
-    let [first, second] = sites::help_grep_notices(line);
-    Ok(grep(shell, line, &shape.write_name, path, first)?
-        && grep(shell, line, &shape.write_value, path, second)?)
-}
-
+// `review_agent` の側とは、`help_rc` を代入する条件(ここではいつも)と、終わった後の作り直しが違う。まとめると、違いを引数で
+// 切り替えることになり、間違えても気づきにくいので、まとめない。
 /// `run_timeout "$HELP_TIMEOUT" "$BIN" … --help >>"$HELP_OUT" 2>&1 </dev/null` と、時間切れの判定。
 fn help_run(shell: &mut Shell, site: Site, argv: &[Vec<u8>], path: &[u8]) -> Flow<()> {
     shell.world.extra.set("help_rc", b"0");
@@ -65,6 +58,7 @@ fn help_run(shell: &mut Shell, site: Site, argv: &[Vec<u8>], path: &[u8]) -> Flo
     Ok(())
 }
 
+// `review_agent` の側とは、作ったファイルの fd を閉じる時点(ここでは関数の終わり)と、終了値と、変数が違うので、まとめない。
 fn help_check(shell: &mut Shell, context: &Context, cmd: &[Vec<u8>]) -> Flow<()> {
     let path = text(&[&shell.state_dir, b"/help.txt"]);
     shell.world.extra.set("HELP_OUT", &path);
@@ -86,7 +80,9 @@ fn help_check(shell: &mut Shell, context: &Context, cmd: &[Vec<u8>]) -> Flow<()>
         &path,
     )?;
     shell.world.extra.set("help_found", b"0");
-    let mut found = help_has(shell, context, sites::HELP_GREP.line, &path)?;
+    let shape = &context.shape;
+    let (name, value) = (&shape.write_name, &shape.write_value);
+    let mut found = help_has(shell, sites::HELP_GREP.line, name, value, &path)?;
     if !found && let Some(sub) = cmd.get(1) {
         shell.world.extra.set("SUB", sub);
         if sub.first() != Some(&b'-') {
@@ -96,11 +92,9 @@ fn help_check(shell: &mut Shell, context: &Context, cmd: &[Vec<u8>]) -> Flow<()>
                 &[binary.clone(), sub.clone(), help],
                 &path,
             )?;
-            found = help_has(shell, context, sites::HELP_SUB_GREP.line, &path)?;
+            found = help_has(shell, sites::HELP_SUB_GREP.line, name, value, &path)?;
         }
     }
-    let shape = &context.shape;
-    let (name, value) = (&shape.write_name, &shape.write_value);
     if !found {
         let message = text(&[
             b"'",
@@ -153,6 +147,7 @@ pub fn probe_argv(shape: &state::Shape, cmd: &[Vec<u8>]) -> (Vec<Vec<u8>>, bool)
     (out, done)
 }
 
+// `review_agent` の側とは、旧版の手順そのものが違うので、まとめない。
 fn probe(shell: &mut Shell, context: &Context) -> Flow<()> {
     let file = |name: &[u8]| text(&[&shell.state_dir, name]);
     let files = output::Files {
@@ -187,7 +182,7 @@ fn probe(shell: &mut Shell, context: &Context) -> Flow<()> {
         ]);
         return Err(shell.die(20, "internal", &message));
     }
-    let resolved = judge::quote_cmd(&argv);
+    let resolved = judge::shown_command(&argv);
     shell.world.extra.set("PROBE_RESOLVED", &resolved);
     let args = shell.world.args.clone();
     shell.log_line(&text(&[
@@ -342,7 +337,7 @@ pub(super) fn finish(
             let fd = fd.as_ref().filter(|_| redirected).map(AsFd::as_fd);
             // 起動した道具の終わり方が、置換の終了値になる(信号で死ねば 128 + 番号。測定)。本体の読み取りは失敗して
             // いるので、0 で終わっても成功にはしない(途中までの本文で進まない)。
-            let (status, _) = state::launch_captured(shell, site.line, &argv, fd)?;
+            let (status, _) = common_state::launch_captured(shell, site.line, &argv, fd)?;
             return Ok(if status == 0 { 1 } else { status });
         }
     }
@@ -446,6 +441,7 @@ fn raw_to_stdout(shell: &mut Shell, site: Site, notice: Notice) -> Flow<()> {
     Ok(())
 }
 
+// `review_agent` の側とは、旧版の手順そのものが違うので、まとめない。
 fn real_run(shell: &mut Shell, context: &Context) -> Flow<u8> {
     let prompt = prompt_text(shell)?;
     let argv = judge::compose(shell, context, &prompt);
@@ -509,6 +505,7 @@ fn real_run(shell: &mut Shell, context: &Context) -> Flow<u8> {
     Err(shell.exit(0))
 }
 
+// `review_agent` の側は、環境の作り直しと途中の変数まで再現するので、まとめない。
 /// モデルと版の行に出す値(`log_model_info` 258〜264 行)。
 pub fn model_line(shell: &mut Shell, wanted: Wanted) -> Option<Vec<u8>> {
     let (value, source) = output::probe_read(shell, wanted)?;

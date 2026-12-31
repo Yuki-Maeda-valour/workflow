@@ -144,7 +144,7 @@ flowchart LR
 
 正本は `check_workflow.py` の `MAC_BUNDLES` です。見込みは計算で、準備を含みます。
 
-| ジョブ | 操作 | 見込み(計算) | 上限 |
+| ジョブ | 操作 | 見込み(計算。実測と書いた行は実測) | 上限 |
 |---|---|---|---|
 | `mac-intel-1` | `r4n`・`r4e`・`implement-guard`・`implement-guard-compare-universal` | 40 分 | 225 分 |
 | `mac-intel-2` | `r4n-universal`・`r4q` | 40 分 | 190 分 |
@@ -153,23 +153,23 @@ flowchart LR
 | `mac-intel-5` | `d2-universal`・`r4g-universal`・`implement-guard-compare` | 40 分 | 200 分 |
 | `mac-intel-6` | `s2e-universal`・`r4g`・`implement-agent` | 40 分 | 170 分 |
 | `mac-intel-7` | `r4h`・`r4h-universal`・`r4a-rest-universal`・`r4l-universal`・`implement-guard-take` | 40 分 | 280 分 |
-| `mac-intel-8` | `r4a-rest`・`r4d1`・`r4u`・`r4e-universal`・`r4d2b`・`implement-guard-universal`・`implement-agent-universal`・`implement-guard-take-universal`・`r4k`・`r4k-universal` | 30 分と、`r4k` の 2 つ(単独の時間は未測定) | 285 分 |
-| `mac-intel-9` | `review-agent`・`review-agent-universal` | 23 分(まとめた形では未測定) | 140 分 |
+| `mac-intel-8` | `r4a-rest`・`r4d1`・`r4u`・`r4e-universal`・`r4d2b`・`implement-guard-universal`・`implement-agent-universal`・`implement-guard-take-universal`・`r4k`・`r4k-universal` | 33.0 分(実測。run 52846096397 の job 全体。うち `r4k` の 2 つは 6.5 分) | 285 分 |
+| `mac-intel-9` | `review-agent`・`review-agent-universal` | 23.8 分(実測。run 52846096397 の job 全体) | 140 分 |
 | `mac-intel-tools-1` | `r4c`・`r4d3b`・`r4c-universal` | 32 分 | 145 分 |
-| `mac-intel-tools-2` | `r4m` | 約 32 分(実測。run 52560609630 の job 全体) | 80 分 |
-| `mac-intel-tools-3` | `r4m-universal` | `r4m` と同じくらい(未測定) | 80 分 |
+| `mac-intel-tools-2` | `r4m` | 25.0 分(実測。run 52846096397 の job 全体。前の run 52560609630 では約 32 分) | 80 分 |
+| `mac-intel-tools-3` | `r4m-universal` | 25.7 分(実測。run 52846096397 の job 全体) | 80 分 |
 | `mac-apple-1` | `r4n`・`r4a-rest-universal`・`r4u`・`implement-agent`・`implement-guard-universal`・`implement-guard-compare` | 40 分 | 315 分 |
 | `mac-apple-2` | `r4n-universal`・`r4a-rest`・`r4q`・`implement-guard`・`implement-guard-take` | 40 分 | 355 分 |
 | `mac-apple-3` | `s2e`・`verify-universal`・`s2e-universal`・`implement-agent-universal`・`implement-guard-compare-universal` | 40 分 | 295 分 |
 | `mac-apple-4` | `d2-universal`・`r4g`・`r4g-universal`・`r4h`・`r4h-universal`・`r4d2b`・`implement-guard-take-universal` | 40 分 | 350 分 |
-| `mac-apple-5` | `r4j`・`r4l`・`r4l-universal`・`r4k`・`r4k-universal`・`r4e`・`r4e-universal`・`r4d1`・`r4d3`・`r4d2` | 22 分と `r4k` の 2 つ(単独の時間は未測定) | 345 分 |
-| `mac-apple-6` | `review-agent`・`review-agent-universal` | 21 分(まとめた形では未測定) | 140 分 |
+| `mac-apple-5` | `r4j`・`r4l`・`r4l-universal`・`r4k`・`r4k-universal`・`r4e`・`r4e-universal`・`r4d1`・`r4d3`・`r4d2` | 23.0 分(実測。run 52846096397 の job 全体。うち `r4k` の 2 つは 3.7 分) | 345 分 |
+| `mac-apple-6` | `review-agent`・`review-agent-universal` | 23.0 分(実測。run 52846096397 の job 全体) | 140 分 |
 | `mac-apple-tools-1` | `r4c`・`r4d3b`・`r4c-universal` | 21 分 | 145 分 |
-| `mac-apple-tools-2` | `r4m`・`r4m-universal` | 約 26 分(`r4m` の job 全体 15 分 + 比較 11 分。計算) | 140 分 |
+| `mac-apple-tools-2` | `r4m`・`r4m-universal` | 21.1 分(実測。run 52846096397 の job 全体) | 140 分 |
 
 - 1 つが約 40 分までになるように組みました。
   - R4M(#605・#606)は、Intel の比較 1 回が 24 分です。2 つを同じジョブに入れず、ほかの操作とも混ぜません。
-  - 見込みは、R4X-3(#566)の比較を `implement-agent` に足す前の計算です。足した後の時間は、まとめた形では測っていません。
+  - 見込みは、R4X-3(#566)の比較を `implement-agent` に足す前の計算です。足した後のジョブ全体の時間は、run 52846096397 で `mac-intel-6` が 36.3 分、`mac-apple-1` が 46.2 分でした。
   - `review-agent` の 2 つは、R4X-5(#568)の比較を足して 1 回が約 10 分になりました。ほかのジョブは約 40 分まで埋まっているので、2 つだけのジョブに分けました。
 - 上限は、準備 15 分 + 操作ごとの上限の合計 + 5 分です。360 分以上になると、`check_workflow.py` が止めます。
 - どれも `combine` を待ちます。CPU ごとの tar と署名後の tar を両方受け取ります。
@@ -209,7 +209,7 @@ python3 -B native/ci/mac_coverage.py --before <直す前の commit> --before ori
 
 ### 流し直し
 
-- まとめたジョブが 1 つ落ちると、流し直しはそのジョブの全部の操作になります。見込みは最長で約 40 分です(計算)。
+- まとめたジョブが 1 つ落ちると、流し直しはそのジョブの全部の操作になります。見込みは最長で約 40 分です(計算)。run 52846096397 の実測の最長は、`mac-apple-3` の 49.1 分でした。
 - 引き換えに、Mac の割り当ての回数は、2 機種の合計で 80 回から 31 回に減ります(計算。#603 の時の値で、`r4v` と `r4m` は入れていません。数え方は design.md の見込みの表)。
 
 ## Intel Mac の比較の道具を 1 回だけ用意する(#569)
@@ -913,7 +913,7 @@ python3 -B native/ci/build.py s2e-universal --platform macos-arm64
   - 手元のLinuxからMacの経路を模擬するには`S2E_SIMULATE_MAC=1`を付けます(比較器の検査用。Mac実機の確認ではありません)。
 - 比較器自身の検査(`test_s2e.py`。秒は、各回の全体から比較と9コマンドを引いた「残り」で、[testing.md](../../docs/testing.md)の「時間」の表にある)は、`s2e`の1回目だけ流します。2回目は`s2e_probe(fixture, selftest=False)`が`check_s2e.py --no-selftest`を付けて省き、比較器が「比較器自身の検査は省いた」と出力します(件数の行の自己検査の欄は「省略(--no-selftest)」。最後の行は`S2E: 合格`です)。`s2e-universal`は1回なので必ず流します。
 - 件数(手元のLinux x86_64で`check_s2e.py`を流した値):
-  - 比較: 710件(通常の一致691・認めた差19)。比較器自身の検査: 92件(#540で8件を足しました)。
+  - 比較: 710件(通常の一致691・認めた差19)。比較器自身の検査: 94件(#540で8件、#623で2件を足しました)。
   - `exec`と`verify-pair`の中断の比較は、止まり所を見つけてから0.5秒待って`SIGINT`を送ります(#540)。理由と時間の増え方は[testing.md](../../docs/testing.md#s2eの比較)にあります。
   - 9コマンドの旧新比較: Linux 233項目(全機種で必須197・Linuxだけ36)、Macの経路197項目。D2で項目`x-locale-copy`(全機種で必須。108組の地域設定)を足して、Linux 234項目・Macの経路198項目になりました。比較のケースにも`locale_cases`の48件を足しました。機種ごとの項目数は完全一致で確かめ、どの項目もRustを起動した比較が1件以上なければ不合格です(Rustを起動した比較は計1751件)。
   - 既存テストの対応表: 117件。対応表が指す比較のケースとRustのテストの名前: 256件。
@@ -1038,7 +1038,7 @@ python3 -B native/ci/build.py d2-universal --platform macos-arm64
 - `build`/`reproduce`は、`implement_agent_contract`を`CI_BINARIES`の1つとして各2回作ります(`CI_BINARIES += …` の行)。転送の一覧(`BUILD_FILES`・`UNIVERSAL_FILES`)にも入ります。
 - `implement-agent`: Linuxでは比較の前に、日本語の包み(`locales`・`language-pack-ja`・`language-pack-ja-base`)と`strace`と時刻帯のデータ(`tzdata`・`tzdata-legacy`)とフランス語の包み(`language-pack-fr`・`language-pack-fr-base`。#583)を、足りないときだけ`apt-get`で入れます(S3Dの`s3d_ci.py`と同じ形)。入れた後も`bash`・`coreutils`・`libc`の日本語の翻訳ファイル・`ja_JP.UTF-8`・`strace`・`localedef`・`cc`・`Asia/Tokyo`・`right/Asia/Tokyo`・`fr_FR.UTF-8`・`coreutils`と`libc`のフランス語の翻訳ファイルのどれかが無ければ失敗にします。`build`のtarを受け取り、2本が同じバイト列であることを`cmp`で確かめてから、1本目で比較します(#516)。範囲はLinuxが`full`、Macが`mac`です(比較器が機械で決めます)。Linuxでは、比較器の最後の行が`未実施 0 件`であることも確かめます(`build.py`の`IMPLEMENT_AGENT_FULL_LINE`)。
 - `implement-agent-universal`: 署名と2種類のCPUを確かめてから、範囲`mac`で比較します。Linuxの名前を渡すと失敗します。
-- Macの実行機では、比較器は、Rustの結果をMacの固定期待(`implement_agent_fixtures/mac_fixed.json`。944件)と比べます。機械に bash 4.0 以上が在っても同じです。旧版と比べるのは、手元で `--mac-old-bash` を渡したときだけです(#583。[手順](../../docs/testing.md#mac-の実機で旧版と比べる583))。 Macの実機では、地域設定の11件(`mac_locale_fixed.json`)が加わります(R4X-4)。
+- Macの実行機では、比較器は、Rustの結果をMacの固定期待(`implement_agent_fixtures/mac_fixed.json`。946件)と比べます。機械に bash 4.0 以上が在っても同じです。旧版と比べるのは、手元で `--mac-old-bash` を渡したときだけです(#583。[手順](../../docs/testing.md#mac-の実機で旧版と比べる583))。 Macの実機では、地域設定の11件(`mac_locale_fixed.json`)が加わります(R4X-4)。
 - Linuxの機種の自己検査には、`build.py`が実行物の絶対パス(`R4X1_TEST_FIXTURE`)を渡し、Macの経路の模擬(`R4X1_SIMULATE_MAC=1`)も流します。CIの比較には`R4X1_SIMULATE_MAC`を渡しません。
 - 上限は`implement-agent`が30分、`implement-agent-universal`が15分です(`check_workflow.py`の`R4X1_TIMEOUTS`)。R4X-2 で5分・5分から10分・5分に、R4X-3 で30分・15分に上げました。根拠は [testing.md](../../docs/testing.md#時間と上限r4x-3)にあります。
 - 比較器の内側の上限は、ジョブの上限から準備の2分と余りの1分を引いた値です(`build.py`の`implement_agent_timeout`。今は1620秒と720秒)。
@@ -1058,11 +1058,13 @@ python3 -B native/ci/build.py implement-agent-universal --platform macos-arm64
 python3 -B native/ci/implement_agent_mutations.py --fixture <implement_agent_contract の絶対パス>   # Rust のソースへの変異の確かめ(61件)
 ```
 
+- 一覧を分けて流す `--shard` と、ビルドの置き場を渡す `--target` の使い方は、[testing.md](../../docs/testing.md#変異の流し方582) にあります(R4X-3・R4X-4・R4X-5 の変異も同じです)。
+
 ### R4X-2で足した比較
 
 #565 の区間(保護領域の作成から `--dry-run` の終わりまで)は、新しいジョブを足さず、上の2つのジョブで流します。[契約](../../docs/design.md#implement-agentの保護領域の作成からdry-runまでr4x-2)と [件数](../../docs/testing.md#r4x-2の比較)を参照してください。
 
-- 期待する最後の行は、Linux が `合格: 3428 件(未実施 0 件)`、Mac が `合格: 955 件(未実施 1871 件)` です(#583 の後)。
+- 期待する最後の行は、Linux が `合格: 3430 件(未実施 0 件)`、Mac が `合格: 957 件(未実施 1871 件)` です(#582 で2件足した後。Mac の実機では未確認)。
   - Linux の行は、手元の基準の容器で確かめました(2026-12-27)。CI ではどちらの行も未確認です(PR の CI で確かめます)。
   - #583 より前の Mac の行 `合格: 944 件(未実施 907 件)` は、`implement-agent` の実機2機種で確かめました(run 51849644776・2026-12-26、run 52147286834・52147313044・2026-12-28)。
   - #565 の時点の自己検査47件は、PR #584 の CI の Mac の4ジョブで合格しました(run 51951514854)。R4X-3 を足した後の自己検査は1件が落ち、直しました。直した後は、2機種とも合格しました(run 52147286834・52147313044)。#583 と合わせた後の自己検査(76件と、R4X-3 の52件)は、Mac の CI では未確認です。
@@ -1075,7 +1077,7 @@ python3 -B native/ci/implement_agent_mutations.py --fixture <implement_agent_con
 #566 の区間(ヘルプ照合から後)も、新しいジョブを足さず、同じ2つのジョブで流します。[契約](../../docs/design.md#implement-agentのヘルプ照合から後r4x-3)と [件数](../../docs/testing.md#r4x-3の比較)を参照してください。
 
 - `build.py`の`IMPLEMENT_AGENT_CHECKERS`の順に、`check_implement_agent.py`・`check_implement_agent_run.py`を流します。内側の上限は2つの合計に当てます(2つ目には、1つ目が使った残りを渡します)。
-- `check_implement_agent_run.py`の期待する最後の行は、Linux が `合格: 3451 件(未実施 0 件)`、Mac が `合格: 501 件(未実施 2944 件)` です。Linux は CI では未確認です。Mac は実機2機種で7件が不一致になり、比較器を直しました(2026-12-27)。直した後は、2機種とも合格しました(run 52147286834・52147313044。2026-12-28)。
+- `check_implement_agent_run.py`の期待する最後の行は、Linux が `合格: 3453 件(未実施 0 件)`、Mac が `合格: 501 件(未実施 2946 件)` です。Linux は CI では未確認です。Mac は実機2機種で7件が不一致になり、比較器を直しました(2026-12-27)。直した後は、2機種とも合格しました(run 52147286834・52147313044。2026-12-28)。
 - その前に出る`Mac だけの差として認めた形…`の行(Mac は標準出力の12件とログの6件の2行、Linux は標準出力の12件の1行。どれも不一致0件が合格)は、合格にも未実施にも数えません。不一致が1件でもあれば、全体を不合格にします。
 - 偽のランナー(`implement_agent_run_fixtures/runner.c`)を`cc`で組みます。実際のホストの CLI は呼びません。
 - Mac では、`timeout`の無い形(道 2)だけを固定期待(`implement_agent_run_fixtures/mac_fixed.json`)と比べます。
@@ -1102,7 +1104,7 @@ python3 -B native/ci/implement_agent_mutations.py --fixture <implement_agent_con
   5. `check_review_agent_run.py`(R4X-5。下の節)。Linuxでは、続けて`--awk gawk`の検査も流します。
   6. 自己検査`test_check_bash_text.py`・`test_review_agent.py`・`test_review_agent_run.py`。Linuxでは`R4X4_TEST_FIXTURE`に実行物の絶対パスを渡します。
 - 最後の行が合格の形でなければ、`build.py`が失敗にします。Linuxの比較は`未実施 0 件`、字の扱いは`不一致 0 件`であることも確かめます。
-  - 期待する最後の行は、Linuxが`合格: 6405 件(未実施 0 件)`、Macが`合格: 4511 件(未実施 1870 件)`です(R4X-5 で3件を足しました)。
+  - 期待する最後の行は、Linuxが`合格: 6407 件(未実施 0 件)`、Macが`合格: 4513 件(未実施 1870 件)`です(R4X-5 で3件、#582 で2件を足しました。足した後の Mac の実機は未確認)。
 - `mac_bash_text.json`と`mac_measured.json`には、Macの2機種(arm64・x86_64)の実機で測った値が入っています。空か、無い機種の比較は、必ず不合格になります。
   - `mac_measured.json`には、測った期待(`cases`)と、測ったbashに訳のデータが在ったか(`translations`)と、測ったbashの版とlibintl(`bash`)を、機種ごとに書きます。
   - 期待は、gettextのlibintlとつながったbash 5.2.21だけで測ります。CIのMacはbashを動かさないので、この記録を比べる前に確かめ、無いか違えば止まります。
@@ -1141,9 +1143,11 @@ python3 -B native/ci/review_agent_mutations.py --fixture <review_agent_contract 
 
 - 比較器は `check_review_agent_run.py --fixture <review_agent_contractの絶対パス>` です。自己検査 `test_review_agent_run.py` も同じジョブで流します。
 - Linux では、準備で `jq`・`libjq1`(`1.7.1-3ubuntu0.24.04.4`)・`mawk`(`1.3.4.20240123-1build1`)・`gawk`(`1:5.2.1-2ubuntu0.1`)を入れます。比較の旧版は、`awk` に mawk を使います。CI の Linux の `awk` の先は gawk なので、固定しないと旧版の結果が変わります(run 52324089580)。版が違えば不合格になります。Ubuntu がこの版を配らなくなると、CI は止まります。そのときは、新しい版で旧版の側を測り直して値を替えます。
-- 最後の行が合格の形でなければ、`build.py` が失敗にします。期待する最後の行は、Linux が `合格: 7950 件(未実施 0 件)`、Mac が `合格: 1136 件(未実施 6809 件)` です。
+- 最後の行が合格の形でなければ、`build.py` が失敗にします。期待する最後の行は、Linux が `合格: 7952 件(未実施 0 件)`、Mac が `合格: 1136 件(未実施 6811 件)` です。
 - 上限は `check_workflow.py` の `R4X4_TIMEOUTS` と `native.yml` に書きます。85分と35分です。実測は [docs/testing.md](../../docs/testing.md#時間と上限r4x-5) にあります。
 - 比較の CI には `R4X5_SIMULATE_MAC` を渡しません(模擬は合格に数えないため)。
+- 変異の確かめは CI では流しません。手元で `python3 -B native/ci/review_agent_mutations.py --set run --fixture <絶対パス>` を流します(56件)。
+- 共用の関数の変異を両側の比較器で確かめる `agent_shared_mutations.py` も、CI では流しません([手順](../../docs/testing.md#両側で確かめる変異582)。65件)。
 
 | 引数 | 使い方 |
 |---|---|
@@ -1242,7 +1246,7 @@ python3 -B native/ci/build.py r4q --platform linux-x86_64
 - 自己検査`test_r4q.py`は、わざと誤った Rust の代わり(旧版のコピーを1か所だけ変えたもの)を`--rust`へ渡し、比較器が不合格にすることを確かめます。ケースの欠落・重複・0件・skip・時間切れ・両側の同じ誤り・基準でない Python・外すべき変数の残り・残った一時フォルダとプロセスも、不合格にします。
   - 品質コマンドか監督の始まりを遅らせて、流し直して合格すること、いつも遅ければ不合格になることを確かめます。TERM を送らない誤りと、早く止める誤りが、流し直しで隠れないことも確かめます(#577)。
   - 比較器を KILL した後も、補助が保持した子が30秒以内に回収されることを、Linuxで確かめます。
-- 件数: 必須のケースはLinuxが832件、Macが589件(PR #552の1回目のPR用のCI〈Nativeのrun 45962269782〉で、Mac 2台とも流しました。固定期待のOS依存などで落ちたので直しました。直した後の結果は、Issue #494とPRの本文に書きます)。自己検査は69件です。ケースの一覧は、件数とSHA-256を比較器の`CASE_LIST`に固定し、欠けと重なりは不合格にします。
+- 件数: 必須のケースはLinuxが832件、Macが589件(PR #552の1回目のPR用のCI〈Nativeのrun 45962269782〉で、Mac 2台とも流しました。固定期待のOS依存などで落ちたので直しました。直した後の結果は、Issue #494とPRの本文に書きます)。自己検査は70件です。ケースの一覧は、件数とSHA-256を比較器の`CASE_LIST`に固定し、欠けと重なりは不合格にします。
 
 ## R4Nの必須比較と検査用実行物
 
@@ -1373,7 +1377,7 @@ python3 -B native/ci/build.py r4v-universal --platform macos-arm64 --part univer
 | `wrap.py`・`r4v2_wrap.py`・`r4v3_wrap.py`・`inject_actions.py` | 旧版への差し込みと、地点で起こす動作 |
 | `expected/`・`lines.json`・`fields.json`・`tracebacks.json` | 旧版の固定の期待・止まる行の一覧・比べる欄の一覧・呼出履歴を認める件の一覧 |
 | `receipts/`・`receipts.py` | 受領書の見本3つと、形の確かめ |
-| `selftest.py` | 比較器自身の検査(61件)。比較の前に流れます(`--part`の回は、`thin`の1本目だけが流します) |
+| `selftest.py` | 比較器自身の検査(65件)。比較の前に流れます(`--part`の回は、`thin`の1本目だけが流します) |
 
 - `quality()`は、`cargo test --locked -p dev-workflow-cli --example review_guard_contract`を、取り込んだ部品の単体テストを外して実行します。外す名前は、`build.py`の`R4V_IMPORTED_SKIPS`の7つです。
 - Linux 2種・Mac 2種の`build`/`reproduce`は、`review_guard_contract`を`CI_BINARIES`の1つとして各2回作り、tarに入れます。配布物には入りません。
@@ -1448,5 +1452,6 @@ python3 -B native/ci/build.py r4m-universal --platform macos-arm64
 - Macの分は、[まとめ方の表](#まとめ方の表)の`mac-intel-tools-2`・`mac-intel-tools-3`・`mac-apple-tools-2`で流します。
 - 上限は、ジョブが60分ずつ、比較器の外側(`R4M_TIMEOUT`)が42分、内側(`INNER_TIMEOUT`)が40分、準備(`R4M_PREPARATION_MINUTES`)が15分です。R4Vと同じ値です。目標は1本15分です。Intel Macの比較だけは、1回で20分までです(#606)。
 - `check_workflow.py`は、2つのジョブの機種と`needs`(`R4M_JOBS`)・上限(`R4M_TIMEOUTS`)・道具の受け取りを確かめます。`test_native_ci.py`の`R4MConnectionTests`が、`build.py`の流れ・機種ごとの`--part`・ワークフローの形を確かめます。
-- R4M-2の版のMacの比較は、2機種とも`--part mac`の2,020件のうち2,007件(認めた差の41件を含む)が合格し、不一致は0件です(Intel 1,440秒・Apple 667秒)。残りの13件は、OSがUTF-8でない名前を拒んだので未実施です([実測](../../docs/testing.md#r4m-2の時間とmac))。
-- R4M-1の版では、2機種とも`--part mac`の1,876件のうち1,869件(認めた差の38件を含む)が合格し、不一致は0件です(Intel 970秒・Apple 437秒)。残りの7件は、OSがUTF-8でない名前を拒んだので未実施です。`r4m-universal`(Mac共通の実行ファイル)と、Macでの全件も未実施です([実測と直した所](../../docs/testing.md#r4m-1のmac))。
+- R4M-2の版のMacの比較は、2機種とも`--part mac`の2,020件のうち2,007件(認めた差の41件を含む)が合格し、不一致は0件です(Intel 1,440秒・Apple 667秒)。残りの13件は、OSがUTF-8でない名前を拒んだので未実施です。
+- 5本目の束の版では、CPUごとの実行ファイルで、Macの全件6,237件も2機種で流しました。6,224件(認めた差の75件を含む)が合格し、不一致は0件、未実施は同じ13件です(Intel 3,955秒・Apple 1,522秒)。Mac共通の実行ファイル(`r4m-universal`)は、PR #625のCIで、`--part mac`の2,020件を2機種で流しました。2,007件が合格し、不一致は0件、未実施は同じ13件です。Mac共通の実行ファイルでの全件は未実施です([実測](../../docs/testing.md#r4m-2の時間とmac))。
+- R4M-1の版では、2機種とも`--part mac`の1,876件のうち1,869件(認めた差の38件を含む)が合格し、不一致は0件です(Intel 970秒・Apple 437秒)。残りの7件は、OSがUTF-8でない名前を拒んだので未実施です。その後のMacの全件とMac共通の実行ファイルの結果は、上の行にあります([R4M-1の実測と直した所](../../docs/testing.md#r4m-1のmac))。

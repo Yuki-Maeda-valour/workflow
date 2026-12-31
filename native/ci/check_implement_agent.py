@@ -1245,6 +1245,58 @@ def open_reader(root):
     return os.open(root / FIRST_LOG, os.O_RDONLY | os.O_NONBLOCK)
 
 
+# Rust だけが旧版と違う動きをしたときの文。時間切れとは別の、結果の違いとして数える(`differing`)。
+KEPT_OPENING = '信号の後も、ログの FIFO の open で待ち続けている'
+LEFT_WRITER = '信号の後に、プロンプトの FIFO の書き手を待たずに終わった'
+OPENING_SECONDS = 5
+
+
+def still_opening(process, seconds=OPENING_SECONDS):
+    """信号の後も、FIFO の `open` で眠った状態が、途切れずに seconds の間続いたか。本体が終われば偽。
+
+    Linux だけで見る。Mac には、眠っている所を示す wchan が無い。眠っているだけでは、道具の終わりを待つ形などと見分けられず、
+    混んだ機械で誤るので、Mac では今までどおり時間切れにする。"""
+    if not LINUX:
+        return False
+    deadline = time.monotonic() + TIMEOUT
+    since = None
+    while time.monotonic() < deadline and process.poll() is None:
+        try:
+            channel = Path(f'/proc/{process.pid}/wchan').read_text()
+        except OSError:
+            channel = ''
+        now = time.monotonic()
+        since = (since or now) if 'fifo' in channel or 'wait_for_partner' in channel else None
+        if since is not None and now - since >= seconds:
+            return True
+        time.sleep(0.02)
+    return False
+
+
+def signal_in_open(case, root, process, legacy):
+    """FIFO の `open` で待つ間に、stop の信号を送る(`waits` の 'signal'・'ignored'・'writer')。開いた読み手の fd を返す。"""
+    if case.waits in ('signal', 'ignored'):
+        if not wait_stalled(process):
+            raise AssertionError('FIFO の open で待っていることを確かめられない')
+        os.kill(process.pid, SIGNALS[case.stop[1]])
+        if case.waits == 'ignored':
+            if not wait_stalled(process):
+                raise AssertionError('無視した信号の後に、FIFO の open で待ち続けていない')
+            return open_reader(root)
+        if not legacy and still_opening(process):
+            raise Mismatch(KEPT_OPENING)
+    if case.waits == 'writer':
+        for moment in ('信号の前', '信号の後'):
+            if not wait_stalled(process, reading=True):
+                if moment == '信号の後' and not legacy and process.poll() is not None:
+                    raise Mismatch(LEFT_WRITER)
+                raise AssertionError(f'{moment}に、プロンプトの FIFO の open で待っていない')
+            if moment == '信号の前':
+                os.kill(process.pid, SIGNALS[case.stop[1]])
+        feed_prompt(root)
+    return None
+
+
 FIRST_LOG = 'work/.claude/reviews/implementer-codex-iter1.md'
 
 
@@ -1367,21 +1419,7 @@ def run_side(case, root, legacy, run=None):
                 if case.stop[1] and not case.waits:
                     send(process, SIGNALS[case.stop[1]], case.stop_group)
                 release(root)
-                if case.waits in ('signal', 'ignored'):
-                    if not wait_stalled(process):
-                        raise AssertionError('FIFO の open で待っていることを確かめられない')
-                    os.kill(process.pid, SIGNALS[case.stop[1]])
-                    if case.waits == 'ignored':
-                        if not wait_stalled(process):
-                            raise AssertionError('無視した信号の後に、FIFO の open で待ち続けていない')
-                        reader = open_reader(root)
-                if case.waits == 'writer':
-                    for moment in ('信号の前', '信号の後'):
-                        if not wait_stalled(process, reading=True):
-                            raise AssertionError(f'{moment}に、プロンプトの FIFO の open で待っていない')
-                        if moment == '信号の前':
-                            os.kill(process.pid, SIGNALS[case.stop[1]])
-                    feed_prompt(root)
+                reader = signal_in_open(case, root, process, legacy) or reader
             if run is not None:
                 run.tick(process)
             elif (root / 'stop/stop-boundary').exists():
@@ -2542,6 +2580,8 @@ def group_startup():
             env={'SHLVL': level}, setup=layout(files={'work/-v': b'x\n'}), stdin=b'x\n', needs=('grep',))
     for value in ('x', '99', '-1', '0', '1', '2'):
         add(f'BASH_XTRACEFD[{value}]', ['--runner'], env={'BASH_XTRACEFD': value})
+    # 罠を置く前の警告の書き込みで SIGPIPE を受けると、bash はそこで死ぬ。進んでしまうと、ログのファイルが残る。
+    add('BASH_XTRACEFD[99]-正常-stderrclosed', D, env={'BASH_XTRACEFD': '99'}, stderr='closed')
     for value in ('30', '53', '4.0', 'x', '5.2', '51'):
         add(f'BASH_COMPAT[{value}]', ['--runner'], env={'BASH_COMPAT': value}, allowed_env=('BASH_COMPAT',))
     for name, value in (('LC_ALL', 'xx_YY.UTF-8'), ('LC_ALL', 'C'), ('LANG', 'xx_YY.UTF-8'),
@@ -3050,6 +3090,8 @@ def group_judge():
                          ('相対', 'b:@OBS:/usr/bin:/bin'), ('.', '.:@OBS:/usr/bin:/bin'), ('相対の..', '../work/b:@OBS:/usr/bin:/bin')):
         add(f'PATHの要素が{label}', {'PATH': value}, setup=local, codex=False)
     add('PATHなし', {'PATH': None}, codex=False)
+    # 居るフォルダに codex が在っても、bash の既定の `PATH` では見つからない(空の `PATH` と違う)。
+    add('PATHなし-居るフォルダにcodex', {'PATH': None}, setup=local, codex=False)
     add('PATHが無いフォルダ', {'PATH': '@R/none:/usr/bin:/bin'}, codex=False)
     for names in (('CLAUDECODE',), ('CODEX_SANDBOX',), ('CURSOR_AGENT',), ('CLAUDECODE', 'CURSOR_AGENT'),
                   ('CLAUDECODE', 'CODEX_SANDBOX'), ('CODEX_SANDBOX', 'CURSOR_AGENT'),
@@ -4646,6 +4688,7 @@ def main(argv=None):
         print(f'{PREFIX}: 未実施: {item}')
     total = len(cases) + tool_count + stage_counts.get('起動時に閉じた fd', 0)
     print(f'{PREFIX}: 時間: 全体 {time.monotonic() - started:.1f} 秒')
+    print(f'{PREFIX}: 不一致のうち、結果の違いが在るケース: {len(differing(results))} 件')
     if args.groups or args.case:
         print(f'{PREFIX}: 部分実行(合格に数えない): {total} 件・不一致 {len(failures) + len(problems)} 件')
         return 3
@@ -4657,6 +4700,15 @@ def main(argv=None):
               f'(未実施 {len(unperformed)} 件)')
         return SIMULATION_EXIT
     return code
+
+
+# 旧版と Rust の結果の違いではない問題の頭(時間切れ・比較器の例外)。
+NO_RESULT = ('時間切れ', '比較器の例外: ')
+
+
+def differing(results, no_result=NO_RESULT):
+    """結果の違いが在るケースの名前(時間切れと比較器の例外だけの不一致は数えない)。変異の検出は、この件数で決める。"""
+    return sorted(name for name, found in results.items() if any(not problem.startswith(no_result) for problem in found))
 
 
 def final_line(total, mismatches, unperformed, scope='full'):

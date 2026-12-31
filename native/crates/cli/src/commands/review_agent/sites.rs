@@ -4,28 +4,8 @@
 //! あることを確かめる(`tests.rs`)。
 // 表だけに置く場所(ERR の働かない所など)は、行の検査で使う。
 #![allow(dead_code)]
-
-/// 失敗の場所。
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Site {
-    /// 表の名前(固定期待と差し込み点で使う)。
-    pub name: &'static str,
-    /// 旧版の行番号(bash の文の `line <行>` と ERR の罠の行)。
-    pub line: u32,
-    /// `line` の行に含まれる字面の一部。
-    pub text: &'static str,
-    /// 失敗したときに ERR の罠が働くか(`if`・`||` の中では働かない)。
-    pub errexit: bool,
-}
-
-const fn site(name: &'static str, line: u32, text: &'static str, errexit: bool) -> Site {
-    Site {
-        name,
-        line,
-        text,
-        errexit,
-    }
-}
+pub use super::common_sites::{BLOCK_CAT_NOTICE, Notice, RUN, Site};
+use super::common_sites::{notice, site};
 
 /// 104 行のコマンド置換の終わりの行(bash が、起動した後に環境の表を作り直すときの `LINENO`)。
 pub const SCHEMA_END: u32 = 110;
@@ -553,62 +533,13 @@ pub const RAW_VERDICT: Site = site(
 );
 pub const OUT_CAT: Site = site("out-cat", 1198, "cat \"$NORM_OUT\"", true);
 
-/// bash の知らせの行(ジョブの行番号と、`jobs` の形に直した命令の字面)。
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Notice {
-    pub line: u32,
-    pub command: &'static [u8],
-}
-
-const fn notice(site: Site, command: &'static [u8]) -> Notice {
-    Notice {
-        line: site.line,
-        command,
-    }
-}
-
-/// `run_timeout`・`kill_tree` と、道具の確かめの行(欄の意味は `implement_agent/sites.rs` の同じ名前の型と同じ)。
-pub struct RunLines {
-    pub check: [u32; 2],
-    pub check_notice: [Notice; 2],
-    pub tool: u32,
-    pub tool_notice: Notice,
-    pub direct: u32,
-    pub direct_notice: Notice,
-    pub direct_early_notice: Notice,
-    pub killed_notice: Notice,
-    pub tool_killed_notice: Notice,
-    pub tick_notice: Notice,
-    pub grace_notice: Notice,
-}
-
-const TOOL_TEXT: &[u8] = b"\"$TIMEOUT_BIN\" -k \"$KILL_GRACE\" \"$rt_secs\" \"$@\" 7>&- 8>&- 9>&-";
-const DIRECT_TEXT: &[u8] = b"\"$@\" 7>&- 8>&- 9>&-";
-
-pub const RUN: RunLines = RunLines {
-    check: [TIMEOUT_CHECK.line, TIMEOUT_CHECK_SECOND.line],
-    check_notice: [
-        notice(TIMEOUT_CHECK_END, b"timeout -k 1 1 true > /dev/null 2>&1"),
-        notice(TIMEOUT_CHECK_END, b"gtimeout -k 1 1 true > /dev/null 2>&1"),
-    ],
-    tool: RUN_TOOL.line,
-    tool_notice: notice(RUN_TOOL_WAIT, TOOL_TEXT),
-    direct: RUN_DIRECT.line,
-    direct_notice: notice(RUN_FUNCTION, DIRECT_TEXT),
-    direct_early_notice: notice(RUN_DIRECT_WAIT, DIRECT_TEXT),
-    killed_notice: notice(KILL_TREE, DIRECT_TEXT),
-    tool_killed_notice: notice(KILL_TREE, TOOL_TEXT),
-    tick_notice: notice(RUN_FUNCTION, b"sleep 1"),
-    grace_notice: notice(KILL_TREE, b"sleep \"$KILL_GRACE\""),
-};
-
-pub const BLOCK_CAT_NOTICE: Notice = notice(BLOCK_FUNCTION, b"cat \"$2\" 2> /dev/null");
 /// 想定外の失敗と中止で、途中までの生出力を stdout へ出す `cat` は、旧版に無い。
 pub const HALTED_CATS: Option<[(Site, Notice); 2]> = None;
 pub const OUT_CAT_RAW_NOTICE: Notice = notice(NORMALIZE_END, b"cat \"$RAW_OUT\"");
 pub const OUT_CAT_NOTICE: Notice = notice(OUT_CAT, b"cat \"$NORM_OUT\"");
 
 /// ヘルプ照合の `grep` が信号で死んだときの知らせ。行は、1 回目と 2 回目の照合で違う。
+// `implement_agent` の側とは、旧版が `grep` を起動する行と文が違うので、まとめない。
 pub fn help_grep_notices(line: u32) -> [Notice; 2] {
     let site = if line == HELP_GREP.line {
         HELP_CHECK_END

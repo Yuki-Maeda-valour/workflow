@@ -1,0 +1,19 @@
+{
+ "name": "r-dry-run-code",
+ "function": "dry_run",
+ "covers": [],
+ "about": "dry-run の終わりの終了値を 1 にする",
+ "file": "native/crates/cli/src/commands/implement_agent/common_record.rs",
+ "old": "Ok(()) => shell.exit(0),",
+ "new": "Ok(()) => shell.exit(1),",
+ "implement": {
+  "set": "args",
+  "group": "記録と dry-run",
+  "case": "完了条件"
+ },
+ "review": {
+  "set": "args",
+  "group": "記録と dry-run",
+  "case": "完了条件"
+ }
+}

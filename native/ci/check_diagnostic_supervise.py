@@ -660,7 +660,7 @@ def build_cases(tools):
     timed('child-pipes-closed', 300.0, 'child-time-limit', 'close', 0, 'close', 1, 'close', 2, 'pause',
           timeout=1.0).expect(children=[-15])
     c = timed('budget-pipes-closed', 1.0, 'time-limit', 'close', 0, 'close', 1, 'close', 2, 'pause')
-    c.expect(children=[-15])
+    c.expect(children=[-15]).short_budget = True
     # 子の終わりを待つ間は、予算と子の期限を続けて見る。間で期限を過ぎると、旧版でも理由が分かれる。
     del c.rule['expect']['outcomes']
     c.rule['either'] = [{'outcomes': ['time-limit', 'ok']}, {'outcomes': ['child-time-limit', 'ok']}]

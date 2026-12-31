@@ -122,9 +122,16 @@ fn sample(shell: &Shell, path: &[u8]) -> Option<Vec<u8>> {
     if here.stat(path, true).ok()?.kind != os::EntryKind::File {
         return None;
     }
-    let file = std::fs::File::from(here.open_read(path).ok()?);
+    first_bytes(here.open_read(path).ok()?)
+}
+
+/// 開いたファイルの先頭 128 バイト。
+pub(super) fn first_bytes(fd: OwnedFd) -> Option<Vec<u8>> {
     let mut out = Vec::new();
-    file.take(128).read_to_end(&mut out).ok()?;
+    os::InputReader::new(fd.as_fd())
+        .take(128)
+        .read_to_end(&mut out)
+        .ok()?;
     Some(out)
 }
 
@@ -615,7 +622,7 @@ pub fn run_timeout(
     ];
     shell.world.extra.set("rt_secs", seconds);
     shell.world.fix_environment(super::sites::RUN_START.line);
-    let start = super::record::now();
+    let start = super::common_record::now();
     shell
         .world
         .extra
@@ -687,7 +694,7 @@ fn by_tool(
     let status = normalize(
         status.code().unwrap_or(1),
         begun,
-        super::record::now(),
+        super::common_record::now(),
         seconds,
     );
     shell

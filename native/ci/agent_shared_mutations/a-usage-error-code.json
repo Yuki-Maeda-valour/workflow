@@ -1,0 +1,17 @@
+{
+ "name": "a-usage-error-code",
+ "function": "usage_error",
+ "covers": [],
+ "about": "使い方の誤りの終了値を 3 にする",
+ "file": "native/crates/cli/src/commands/implement_agent/common_args.rs",
+ "old": "    shell.exit(2)\n",
+ "new": "    shell.exit(3)\n",
+ "implement": {
+  "set": "args",
+  "group": "引数"
+ },
+ "review": {
+  "set": "args",
+  "group": "引数"
+ }
+}

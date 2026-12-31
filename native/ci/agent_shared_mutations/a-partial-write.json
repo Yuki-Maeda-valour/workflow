@@ -1,0 +1,19 @@
+{
+ "name": "a-partial-write",
+ "function": "write_retrying",
+ "covers": [],
+ "about": "途中までの書き込みを、書き終えたことにする",
+ "file": "native/crates/cli/src/commands/implement_agent/common_args.rs",
+ "old": "            Ok(n) => done += n,\n",
+ "new": "            Ok(_) => done = data.len(),\n",
+ "implement": {
+  "set": "args",
+  "group": "書き込みの故障",
+  "case": "usage-FSIZE"
+ },
+ "review": {
+  "set": "args",
+  "group": "書き込みの故障",
+  "case": "usage-FSIZE"
+ }
+}

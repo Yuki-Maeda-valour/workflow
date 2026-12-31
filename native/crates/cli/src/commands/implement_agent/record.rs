@@ -1,141 +1,20 @@
 //! 記録の頭とプロンプトの長さ(867〜902 行)。
 use super::Context;
+use super::common_record::{head_date, log_note, record_line};
+use super::common_state;
 use super::locale::ToolLocale;
-use super::paths::{self, CdError};
-use super::shell::{Flow, Part, Point, Shell, ToolWrite};
-use super::sites::{self, Site};
-use super::state;
-use super::stdio::LOG_FD;
-use super::tools::{self, Tool};
+use super::paths;
+use super::shell::{Flow, Point, Shell, ToolWrite};
+use super::sites;
+use super::tools;
 use dev_workflow_platform::implement_agent as os;
 use std::io::Seek;
 use std::os::fd::AsFd;
 
-/// 組み込みの `cd` の失敗の文(bash 5.2.21)。
-pub(super) fn cd_error(shell: &mut Shell, line: u32, error: &CdError) {
-    match error {
-        CdError::Help => {}
-        CdError::Option(letter) => {
-            shell.builtin_error(
-                line,
-                b"cd",
-                &[b"-", &[*letter][..], b": invalid option"].concat(),
-            );
-            shell.raw_stderr_line(b"cd: usage: cd [-L|[-P [-e]] [-@]] [dir]");
-        }
-        CdError::HomeNotSet => shell.builtin_error(line, b"cd", b"HOME not set"),
-        CdError::OldpwdNotSet => shell.builtin_error(line, b"cd", b"OLDPWD not set"),
-        CdError::Os(name, errno) => {
-            let mut text = super::quoting::printable_filename(name, &shell.world.bash_codeset);
-            text.extend_from_slice(b": ");
-            text.extend_from_slice(super::strerror(*errno).as_bytes());
-            shell.builtin_error(line, b"cd", &text);
-        }
-    }
-}
-
-/// 867〜869 行: 相対のプロンプトのパスを絶対にする。`dirname` と `cd` の失敗では止まらず、`basename` の失敗で
-/// 止まる。コマンド置換が 2 つある 1 つの語なので、1 つ目の間に受けた信号は、
-/// 2 つ目を読む時点で効く(`trap_inside_word`)。
-pub fn absolute_prompt(shell: &mut Shell) -> Flow<()> {
-    let file = shell.world.args.prompt_file.clone();
-    if file.first() == Some(&b'/') {
-        return Ok(());
-    }
-    let line = sites::ABSOLUTE_PROMPT.line;
-    let (_, stdout, launched) = state::path_tool(shell, Tool::Dirname, line, &file)?;
-    shell.stop_only(Point::PromptDirname, launched);
-    shell.quit()?;
-    let dir = state::comsub_value(shell, line, stdout);
-    let place = &shell.world.place;
-    let moved = paths::cd(&place.here, &place.logical, &dir);
-    let after = paths::pwd_after_cd(&moved);
-    let pwd_error = after.is_none().then(|| paths::pwd_error(&moved)).flatten();
-    shell.placed()?;
-    let mut value = moved.stdout;
-    if let Some(error) = &moved.error {
-        cd_error(shell, line, error);
-    } else {
-        if let Some(errno) = moved.lost {
-            shell.getcwd_error(b"cd", errno);
-        }
-        if let Some(path) = after {
-            value.extend_from_slice(&path);
-            value.push(b'\n');
-        } else if let Some(errno) = pwd_error {
-            shell.getcwd_error(b"pwd", errno);
-        }
-    }
-    let mut value = state::comsub_value(shell, line, value);
-    value.push(b'/');
-    shell.trap_inside_word()?;
-    let (status, stdout, launched) = state::path_tool(shell, Tool::Basename, line, &file)?;
-    shell.stop_only(Point::PromptBasename, launched);
-    shell.quit()?;
-    value.extend_from_slice(&state::comsub_value(shell, line, stdout));
-    shell.world.args.prompt_file = value;
-    shell.after(sites::ABSOLUTE_PROMPT, status == 0, status)?;
-    Ok(())
-}
-
-/// `date '+%Y-%m-%d %H:%M:%S'` の出力(改行を除く)。型が 0 個の時刻帯のファイルでは空(2026-12-25 の決定)。
-#[cfg(not(target_os = "macos"))]
-pub fn date_text(tz: Option<&[u8]>, tzdir: Option<&[u8]>, now: i64) -> Vec<u8> {
-    let mut glibc = crate::commands::host_check::localtime::Glibc::new(tz, tzdir);
-    let time = glibc.localtime(now);
-    if glibc.has_no_types() {
-        return Vec::new();
-    }
-    let Some(time) = time else {
-        return Vec::new();
-    };
-    format!(
-        "{:04}-{:02}-{:02} {:02}:{:02}:{:02}",
-        time.year + 1900,
-        time.mon + 1,
-        time.mday,
-        time.hour,
-        time.min,
-        time.sec
-    )
-    .into_bytes()
-}
-
-/// Mac の `date` は libSystem の `localtime`・`strftime` を使う(環境の `TZ` は同じ値)。
-#[cfg(target_os = "macos")]
-pub fn date_text(_tz: Option<&[u8]>, _tzdir: Option<&[u8]>, now: i64) -> Vec<u8> {
-    let Ok(text) = dev_workflow_platform::r4h::strftime_probe_date(now) else {
-        return Vec::new();
-    };
-    // `%Y-%m-%dT%H:%M:%S%z` の、時差の前まで。
-    let mut out = text.get(..19).unwrap_or_default().to_vec();
-    if let Some(mark) = out.get_mut(10) {
-        *mark = b' ';
-    }
-    out
-}
-
-pub(super) fn now() -> i64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .ok()
-        .and_then(|elapsed| i64::try_from(elapsed.as_secs()).ok())
-        .unwrap_or_default()
-}
-
 /// 873〜894 行: `NOTE: ログ: …` と、ログの記録の頭(15 個の `printf`)。
+// 行の並びと、環境を作り直す行は、`review_agent` の側と違うので、各側に置く。
 pub fn head(shell: &mut Shell, context: &Context) -> Flow<()> {
-    // LOG_EF_OK(873 行)。Mac の `-ef` はいつも偽。
-    let same =
-        !cfg!(target_os = "macos") && paths::identity_follow(&shell.log.file) == shell.log.identity;
-    shell
-        .world
-        .extra
-        .set("LOG_EF_OK", if same { b"1" } else { b"0" });
-    shell.log.open = true;
-    shell.world.extra.set("LOG_FD_OPEN", b"1");
-    let note = ["NOTE: ログ: ".as_bytes(), &shell.log.file].concat();
-    shell.echo_err(sites::LOG_NOTE, &note)?;
+    log_note(shell)?;
 
     let args = shell.world.args.clone();
     let runner = args.runner.as_slice();
@@ -143,23 +22,7 @@ pub fn head(shell: &mut Shell, context: &Context) -> Flow<()> {
     let write_flag = table.map(|t| t.write_flag).unwrap_or_default();
     let probe_flag = table.map(|t| t.probe_flag).unwrap_or_default();
     let state_dir = shell.state_dir.clone();
-    let line = |shell: &mut Shell, site: Site, parts: &[&[u8]]| -> Flow<()> {
-        // 字面と `%s` の引数が交互に並ぶ。
-        let parts: Vec<Part<'_>> = parts
-            .iter()
-            .enumerate()
-            .map(|(index, part)| {
-                if index % 2 == 0 {
-                    Part::Text(part)
-                } else {
-                    Part::Arg(part)
-                }
-            })
-            .collect();
-        shell.printf(site, LOG_FD, &parts)?;
-        Ok(())
-    };
-    line(
+    record_line(
         shell,
         sites::HEAD_TITLE,
         &[
@@ -168,20 +31,13 @@ pub fn head(shell: &mut Shell, context: &Context) -> Flow<()> {
             b"\n\n",
         ],
     )?;
-    let date = {
-        let world = &shell.world;
-        let env = world.child_environment(sites::HEAD_DATE.line, b"date", &[], (0, 0));
-        let get = |name: &[u8]| super::childenv::first_value(&env, name);
-        date_text(get(b"TZ").as_deref(), get(b"TZDIR").as_deref(), now())
-    };
-    shell.stop_only(Point::Date, false);
-    shell.quit()?;
-    line(
+    let date = head_date(shell)?;
+    record_line(
         shell,
         sites::HEAD_DATE,
         &["- 実行日時: ".as_bytes(), &date, b"\n"],
     )?;
-    line(
+    record_line(
         shell,
         sites::HEAD_RUNNER,
         &[
@@ -190,17 +46,17 @@ pub fn head(shell: &mut Shell, context: &Context) -> Flow<()> {
             "(実装用既定表: あり。既定表外を受け付ける経路は無い)\n".as_bytes(),
         ],
     )?;
-    line(
+    record_line(
         shell,
         sites::HEAD_SOURCE,
         &["- コマンド出所: 実装用既定表(上書き経路なし)\n".as_bytes()],
     )?;
-    line(
+    record_line(
         shell,
         sites::HEAD_WRITE_FLAG,
         &["- 書き込みフラグ(本実行): ".as_bytes(), write_flag, b"\n"],
     )?;
-    line(
+    record_line(
         shell,
         sites::HEAD_PROBE_FLAG,
         &[
@@ -209,7 +65,7 @@ pub fn head(shell: &mut Shell, context: &Context) -> Flow<()> {
             b"\n",
         ],
     )?;
-    line(
+    record_line(
         shell,
         sites::HEAD_CWD,
         &[
@@ -218,7 +74,7 @@ pub fn head(shell: &mut Shell, context: &Context) -> Flow<()> {
             b"\n",
         ],
     )?;
-    line(
+    record_line(
         shell,
         sites::HEAD_PROBE_CWD,
         &[
@@ -228,7 +84,7 @@ pub fn head(shell: &mut Shell, context: &Context) -> Flow<()> {
                 .as_bytes(),
         ],
     )?;
-    line(
+    record_line(
         shell,
         sites::HEAD_STATE_DIR,
         &[
@@ -237,7 +93,7 @@ pub fn head(shell: &mut Shell, context: &Context) -> Flow<()> {
             "(本実行の生出力を受ける。外部の書き込み範囲外。終了時に削除する)\n".as_bytes(),
         ],
     )?;
-    line(
+    record_line(
         shell,
         sites::HEAD_PROMPT,
         &[
@@ -246,7 +102,7 @@ pub fn head(shell: &mut Shell, context: &Context) -> Flow<()> {
             b"\n",
         ],
     )?;
-    line(
+    record_line(
         shell,
         sites::HEAD_TIMEOUT,
         &[
@@ -279,7 +135,7 @@ pub fn head(shell: &mut Shell, context: &Context) -> Flow<()> {
             "- 限界: プローブは読み取り専用モードで実行するため、通っても本実行が書き込みモードで通る保証はない(判定 3′ のヘルプ照合と併せて補完する)\n",
         ),
     ] {
-        line(shell, site, &[text.as_bytes()])?;
+        record_line(shell, site, &[text.as_bytes()])?;
     }
     Ok(())
 }
@@ -289,11 +145,15 @@ const MAX_PROMPT_BYTES: u64 = 100_000;
 
 /// `wc -c < <ファイル>` の数(読めなければ、そこまでの数と errno)。
 /// 割り込まれたら、終わりの信号だけを見て読み続ける(罠は、旧版の子が終わった後の命令の区切りで走る)。
-fn count_bytes(shell: &mut Shell, fd: std::os::fd::BorrowedFd<'_>) -> Flow<(u64, Option<i32>)> {
+pub(super) fn count_bytes(
+    shell: &mut Shell,
+    fd: std::os::fd::BorrowedFd<'_>,
+) -> Flow<(u64, Option<i32>)> {
     let mut total = 0u64;
+    let mut input = os::InputReader::new(fd);
     let mut buffer = vec![0u8; 65536];
     loop {
-        match os::read_once(fd, &mut buffer) {
+        match input.read_once(&mut buffer) {
             Ok(0) => return Ok((total, None)),
             Ok(count) => total += count as u64,
             Err(error) if error.raw_os_error() == Some(os::errno::EINTR) => shell.quit()?,
@@ -316,7 +176,7 @@ pub fn count_with_tool(
         return Ok(None);
     }
     let argv = [b"wc".to_vec(), b"-c".to_vec()];
-    let (status, mut text) = state::launch_captured(shell, line, &argv, Some(file.as_fd()))?;
+    let (status, mut text) = common_state::launch_captured(shell, line, &argv, Some(file.as_fd()))?;
     text.retain(|byte| *byte != b' ');
     Ok(Some((status, paths::strip_newlines(text))))
 }

@@ -13,8 +13,8 @@
    "sha256": "db5bb08c47b6502312d80701670e8826af059f9174be1c29e79c6c3dd09638fa"
   },
   "bash の起動": {
-   "count": 101,
-   "sha256": "30b2dfca498744f45bda7fe1664072e1429f9f78be3226738507c74a0170c438"
+   "count": 102,
+   "sha256": "5b8f46ece6b2ce08026496fe35d5183be063a451a84566be51eb094b97f3c1ed"
   },
   "runner と model": {
    "count": 24,
@@ -41,8 +41,8 @@
    "sha256": "1d092d8a6c37c6048a94eb03e077603960ee3bc5bc41867f97328237950215c7"
   },
   "判定": {
-   "count": 57,
-   "sha256": "cf3b25a8f95f1cd86be95d1193e4b11ceb841892d745810f14defa6690782972"
+   "count": 58,
+   "sha256": "a18d5fbe96d3bc08a73aa84d5877c01578d9b4d342619a4e9d435187a5b06b17"
   },
   "地域設定": {
    "count": 704,
@@ -99,8 +99,8 @@
    "sha256": "db5bb08c47b6502312d80701670e8826af059f9174be1c29e79c6c3dd09638fa"
   },
   "bash の起動": {
-   "count": 62,
-   "sha256": "4d52305455e60501dbd1034104e8c16595eeb94073d74804ea34a545b7bc2ce0"
+   "count": 63,
+   "sha256": "bb21366fa3e29b55460b52b3ef7673a6b6dab75273919a917e1d0c7880ebad0a"
   },
   "runner と model": {
    "count": 24,
@@ -127,8 +127,8 @@
    "sha256": "1d092d8a6c37c6048a94eb03e077603960ee3bc5bc41867f97328237950215c7"
   },
   "判定": {
-   "count": 57,
-   "sha256": "cf3b25a8f95f1cd86be95d1193e4b11ceb841892d745810f14defa6690782972"
+   "count": 58,
+   "sha256": "a18d5fbe96d3bc08a73aa84d5877c01578d9b4d342619a4e9d435187a5b06b17"
   },
   "地域設定": {
    "count": 2,

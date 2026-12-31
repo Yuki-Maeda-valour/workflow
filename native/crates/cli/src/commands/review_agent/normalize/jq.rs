@@ -2,6 +2,7 @@
 //!
 //! `jq` は、旧版と同じ引数・環境・標準の 3 つの fd・順番で、前面の子として起動する。7・8・9 番には、旧版と同じく、ログと元の
 //! 標準エラー・標準出力を置く。起動は `launch` の 1 か所だけ。`awk` の 2 つの処理は、起動せずに Rust の中で行う。
+use super::super::common_sites::notice;
 use super::super::execute;
 use super::super::output::{self, End};
 use super::super::paths;
@@ -78,13 +79,6 @@ struct Call {
     input: Input,
     output: Output,
     errors: Errors,
-}
-
-const fn notice(site: Site, command: &'static [u8]) -> Notice {
-    Notice {
-        line: site.line,
-        command,
-    }
 }
 
 const PICK_NOTICE: Notice = notice(

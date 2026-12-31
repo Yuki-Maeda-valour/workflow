@@ -2,25 +2,25 @@
 //!
 //! 起動と見張りは `runner`、生出力の節は `output`、`cd` と戻りとヘルプの語の照合は `common_run`(どれも `implement-agent.sh` の
 //! Rust 版と共用)。起動する引数の並びは、判定と同じ `state::build_cmd` で作り、起動の直前に判定した並びと照らす。
-use super::common_run::{enter, grep, leave, make_unique, text};
+use super::common_record;
+use super::common_run::{
+    HELP_TIMEOUT, enter, help_has, leave, mktemp_inside, mktemp_needs_tool, text,
+};
+use super::common_state;
 use super::judge;
 use super::locale::Codeset;
 use super::normalize;
 use super::output::{self, Files, Wanted};
 use super::paths;
-use super::record;
 use super::runner::{self, Redirect};
 use super::shell::{Flow, Point, Shell};
 use super::sites::{self, Site};
 use super::state;
-use super::tools;
 use super::{Context, childenv};
 use dev_workflow_platform::implement_agent as os;
 use dev_workflow_platform::runner_process as process;
 use std::time::{Duration, Instant};
 
-/// ヘルプ照合の秒数(`HELP_TIMEOUT`)。
-const HELP_TIMEOUT: &[u8] = b"20";
 /// `timeout` が TERM から KILL まで待つ時間(`KILL_GRACE`)。
 const KILL_GRACE: Duration = Duration::from_secs(5);
 /// 疎通プローブの本文。
@@ -30,6 +30,7 @@ const TEMPLATE: &[u8] = b"tmp.";
 const LETTERS: usize = 10;
 
 /// 928 行から最後まで。
+// `implement_agent` の側とは、旧版の手順そのものが違うので、まとめない。
 pub fn run(shell: &mut Shell, context: &mut Context) -> Flow<u8> {
     ensure_tmp_dir(shell, context)?;
     probe(shell, context)?;
@@ -75,7 +76,7 @@ fn ensure_tmp_dir(shell: &mut Shell, context: &mut Context) -> Flow<()> {
     let moved = paths::cd(&place.here, &place.logical, &made);
     let value = paths::captured(&moved);
     if let Some(error) = &moved.error {
-        record::cd_error(shell, line, error);
+        common_record::cd_error(shell, line, error);
     } else {
         if let Some(errno) = moved.lost {
             shell.getcwd_error(b"cd", errno);
@@ -93,37 +94,31 @@ fn ensure_tmp_dir(shell: &mut Shell, context: &mut Context) -> Flow<()> {
 }
 
 /// 860 行の `mktemp -d`。文を Rust の中で作れない地域設定では、本物を起動する。
-// `implement_agent/state.rs` の `make_state_dir` と同じ形(型・失敗の扱い・握ることが違う)。
+// `implement_agent` の `make_state_dir` とは、型・失敗の扱い・握ること・UTF-8 と ASCII のほかの文字コードでいつも本物を
+// 起動することが違う。
 fn make_tmp_dir(shell: &mut Shell, context: &mut Context) -> Flow<()> {
     let site = sites::MKTEMP;
     let shown_line = shell.world.rebuild_environment(site.line);
     let prefix = temporary_prefix(childenv::lookup(&shell.world.imported, "TMPDIR"));
     let template = [prefix.as_slice(), &[b'X'; LETTERS]].concat();
     let mut locale = shell.tool_locale(shown_line, b"mktemp");
-    let needs_tool = matches!(locale.codeset, Codeset::Other(_))
-        || !locale.strerror_ready()
-        || tools::mktemp_error(&mut locale, &template, os::errno::EACCES).is_err();
+    let needs_tool =
+        matches!(locale.codeset, Codeset::Other(_)) || mktemp_needs_tool(&mut locale, &template);
     let status = if needs_tool {
         let argv = [b"mktemp".to_vec(), b"-d".to_vec()];
-        let (status, stdout) = state::launch_captured(shell, shown_line, &argv, None)?;
-        let value = state::comsub_value(shell, site.line, stdout);
+        let (status, stdout) = common_state::launch_captured(shell, shown_line, &argv, None)?;
+        let value = common_state::comsub_value(shell, site.line, stdout);
         hold(shell, context, &value);
         set_tmp_dir(shell, value);
         status
     } else {
-        shell.stop_before(Point::MktempBefore);
-        match make_unique(shell, &prefix, LETTERS) {
-            Ok(name) => {
+        match mktemp_inside(shell, &mut locale, &prefix, LETTERS, &template) {
+            Some(name) => {
                 hold(shell, context, &name);
                 set_tmp_dir(shell, name);
                 0
             }
-            Err(errno) => {
-                if let Ok(pieces) = tools::mktemp_error(&mut locale, &template, errno) {
-                    shell.tool_write(2, &pieces);
-                }
-                1
-            }
+            None => 1,
         }
     };
     shell.stop_only(Point::Mktemp, needs_tool);
@@ -140,14 +135,9 @@ fn hold(shell: &Shell, context: &mut Context, name: &[u8]) {
 
 // ---- ヘルプ照合 ----
 
-/// 898・909 行: フラグ名と値の両方がヘルプに在るか。
-fn help_has(shell: &mut Shell, line: u32, name: &[u8], value: &[u8], path: &[u8]) -> Flow<bool> {
-    let [first, second] = sites::help_grep_notices(line);
-    Ok(grep(shell, line, name, path, first)? && grep(shell, line, value, path, second)?)
-}
-
 /// `run_timeout "$HELP_TIMEOUT" "$BIN" … --help >>"$HELP_OUT" 2>&1 </dev/null` と、時間切れの判定。
-// `implement-agent.sh` の同じ所とは、`help_rc` に代入する条件(失敗したときだけ)と、`timed` を通すことが違う。
+// `implement_agent` の側とは、`help_rc` に代入する条件(ここでは失敗したときだけ)と、`timed` を通すことが違う。
+// まとめると、違いを引数で切り替えることになり、間違えても気づきにくいので、まとめない。
 fn help_run(shell: &mut Shell, site: Site, argv: &[Vec<u8>], path: &[u8]) -> Flow<()> {
     shell.world.extra.set("help_rc", b"0");
     let status = timed(
@@ -180,6 +170,7 @@ fn help_run(shell: &mut Shell, site: Site, argv: &[Vec<u8>], path: &[u8]) -> Flo
     Ok(())
 }
 
+// `implement_agent` の側とは、作ったファイルの fd を閉じる時点(ここでは起動の前)と、終了値と、変数が違うので、まとめない。
 /// 886〜916 行(既定表のランナーだけ)。
 pub fn help_check(shell: &mut Shell, context: &mut Context) -> Flow<()> {
     let name = context.ro_tokens.first().cloned().unwrap_or_default();
@@ -313,6 +304,7 @@ pub fn block(shell: &mut Shell, title: &str, path: &[u8]) -> Flow<()> {
     output::log_block(shell, title, path, false)
 }
 
+// `implement_agent` の側とは、旧版の手順そのものが違うので、まとめない。
 fn probe(shell: &mut Shell, context: &Context) -> Flow<()> {
     let file = |name: &[u8]| text(&[&shell.state_dir, name]);
     let files = Files {
@@ -370,6 +362,7 @@ fn probe(shell: &mut Shell, context: &Context) -> Flow<()> {
 }
 
 /// 957〜972 行。終了値 0 なら、出力が空でも正規化へ進む。
+// `implement_agent` の側とは、旧版の手順そのものが違うので、まとめない。
 fn real_run(shell: &mut Shell, context: &Context) -> Flow<()> {
     let args = shell.world.args.clone();
     let files = shell.outputs.clone();
@@ -429,6 +422,7 @@ fn read_happens(shell: &Shell) -> bool {
         })
 }
 
+// `implement_agent` の側に、環境の作り直しと途中の変数の再現は無いので、まとめない。
 /// モデルと版の行に出す値(`log_model_info` 240〜253 行)。プローブの出力から読む形を持つのは `codex` だけ(402〜417 行)。
 /// ほかのランナーでは、ファイルを読まない。
 pub fn model_line(shell: &mut Shell, wanted: Wanted) -> Option<Vec<u8>> {

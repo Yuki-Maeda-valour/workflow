@@ -230,10 +230,29 @@ def run_tool(argv, *, env, cwd, timeout=None, stdin=None, fsize=None, close=()):
             raise
 
 
-def run_with_stdin(argv, *, env, cwd, spec, between=None, timeout=None):
+def planned_seconds(spec):
+    """`verified` を見てから、`spec` の最後の文字列を書くまでに、わざと置く秒数。"""
+    return spec.get('delay', 0) + spec.get('gap', 0) * (len(spec.get('chunks', [])) - 1)
+
+
+def go_was_late(args, spec, written):
+    """比較器の書き込みが、わざと置いた間に関わらず `--go-timeout` の秒数より遅れたか。`written` は、起動から最後の文字列を書くまでの秒数。
+    コマンドが待ちの時間を数え始めるのは起動の後なので、偽なら、コマンドの待ちは切れていない(切れていれば不合格のまま。#623)。"""
+    if not spec.get('chunks') or args[0] != 'verify-pair' or '--go-timeout' not in args or written is None:
+        return False
+    limit = args[args.index('--go-timeout') + 1]
+    return limit in SHORT_GO_TIMEOUTS and planned_seconds(spec) < int(limit) <= written
+
+
+SHORT_GO_TIMEOUTS = ('1', '2', '3', '4', '5')  # 書き込みの遅れを測る `--go-timeout`(秒)。ほかの値は、機械の一時的な遅れでは切れない。
+GO_TRIES = 3  # 書き込みが遅れた回を含めて、同じ起動を流す回数の上限
+
+
+def run_with_stdin(argv, *, env, cwd, spec, between=None, timeout=None, moments=None):
     """verify-pair の標準入力の流し方(`spec`)を守って起動する。`verified\\n` が出る(か、終わる)まで待ち、出たら `between()`(入力の変更)を呼び、
     `delay` 秒待ち、`chunks` を `gap` 秒の間をおいて書き、`close` なら閉じる。閉じない流れは、開いたまま終わるのを待つ(待ち時間の件)。
-    終わらなければ時間切れにして、プロセスグループごと止める。"""
+    終わらなければ時間切れにして、プロセスグループごと止める。`moments` を渡すと、起動から最後の文字列を書くまでの秒数を足す。"""
+    launched = time.monotonic()
     timeout = TOOL_TIMEOUT if timeout is None else timeout
     process = subprocess.Popen(argv, cwd=cwd, env=env, start_new_session=True, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                preexec_fn=reset_hangup)
@@ -254,15 +273,19 @@ def run_with_stdin(argv, *, env, cwd, spec, between=None, timeout=None):
             if between is not None:
                 between()
             time.sleep(spec.get('delay', 0))
+            written = None
             try:
                 for chunk in spec.get('chunks', []):
                     process.stdin.write(chunk.encode('latin-1'))
                     process.stdin.flush()
+                    written = time.monotonic() - launched
                     time.sleep(spec.get('gap', 0))
                 if spec.get('close'):
                     process.stdin.close()
             except BrokenPipeError:
-                pass
+                written = time.monotonic() - launched
+            if moments is not None:
+                moments.append(written)
         try:
             process.wait(timeout=max(1.0, deadline - time.monotonic()))
         except subprocess.TimeoutExpired:
@@ -1030,7 +1053,13 @@ class Flow:
         argv = self.copy_argv(tool, args, env)
         spec = run.get('stdin')
         if spec is not None or args[0] == 'verify-pair':
-            result = run_with_stdin(argv, env=env, cwd=self.run_cwd, spec=spec or {}, between=between)
+            for turn in range(1, GO_TRIES + 1):
+                moments = []
+                result = run_with_stdin(argv, env=env, cwd=self.run_cwd, spec=spec or {}, between=between, moments=moments)
+                if turn == GO_TRIES or between is not None or not go_was_late(args, spec or {}, moments[-1] if moments else None):
+                    break
+                print(f'S2E: 測り直し {turn} 回目: 標準入力を書くのが {moments[-1]:.2f} 秒かかり、`--go-timeout` より遅れた', file=sys.stderr, flush=True)
+                self.reset_calls()
         else:
             result = run_tool(argv, env=env, cwd=self.run_cwd)
         probes = {}

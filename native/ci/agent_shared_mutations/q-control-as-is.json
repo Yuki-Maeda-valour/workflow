@@ -1,0 +1,19 @@
+{
+ "name": "q-control-as-is",
+ "function": "printable_filename",
+ "covers": [],
+ "about": "`cd` の失敗の文の、印字できない字をそのまま出す",
+ "file": "native/crates/cli/src/commands/implement_agent/quoting.rs",
+ "old": "Ok(text) => text.printable_filename(value, &printable),",
+ "new": "Ok(_) => value.to_vec(),",
+ "implement": {
+  "set": "args",
+  "group": "文字コード",
+  "case": "cdの失敗"
+ },
+ "review": {
+  "set": "args",
+  "group": "地域設定",
+  "case": "cdの名前"
+ }
+}

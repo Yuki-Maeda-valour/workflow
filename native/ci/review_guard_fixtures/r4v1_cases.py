@@ -576,8 +576,8 @@ def group_d():
     d('git-missing', start(stub=OK_STUB, env=empty_path))
     d('grep-missing', start(stub=OK_STUB, env=lambda w: {'PATH': str(w.slot.aux / 'stub') + ':' + str(w.stage)}),
       setup=lambda w: os.symlink(w.slot.tools.bin / 'git', w.stage / 'git'))
-    d('git-timeout', start(rules=[rule('git', 1, 'rev-parse HEAD', 'sleep', '20')], contract={'CHILD_TIMEOUT': 1}, timeout=40))
-    d('grep-timeout', start(rules=[rule('grep', 2, '', 'sleep', '20')], contract={'CHILD_TIMEOUT': 1}, timeout=40))
+    d('git-timeout', start(rules=[rule('git', 1, 'rev-parse HEAD', 'sleep', '20')], contract={'CHILD_TIMEOUT': 1}, timeout=40, reach=True))
+    d('grep-timeout', start(rules=[rule('grep', 2, '', 'sleep', '20')], contract={'CHILD_TIMEOUT': 1}, timeout=40, reach=True))
     failing = {'toplevel': 'rev-parse --show-toplevel', 'head': 'rev-parse HEAD', 'others': 'ls-files -o --exclude-standard', 'ignored': 'ls-files -o --ignored',
                'stage': 'ls-files --stage', 'tree': 'ls-tree -r', 'object': 'hash-object --stdin', 'exclude-path': 'rev-parse --git-path', 'config': 'config --path'}
     for name, text in failing.items():

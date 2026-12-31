@@ -1,0 +1,19 @@
+{
+ "name": "s-errno-text",
+ "function": "strerror",
+ "covers": [],
+ "about": "失敗の文を、隣の番号の物にする",
+ "file": "native/crates/cli/src/commands/implement_agent/common_start.rs",
+ "old": "errno_text::strerror(number)",
+ "new": "errno_text::strerror(number + 1)",
+ "implement": {
+  "set": "args",
+  "group": "書き込みの故障",
+  "case": "dry-run-stdoutdevfull"
+ },
+ "review": {
+  "set": "args",
+  "group": "書き込みの故障",
+  "case": "dry-run-stdoutdevfull"
+ }
+}

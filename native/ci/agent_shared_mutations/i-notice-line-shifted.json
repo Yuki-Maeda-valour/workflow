@@ -1,0 +1,21 @@
+{
+ "name": "i-notice-line-shifted",
+ "function": "notice",
+ "covers": [
+  "Notice"
+ ],
+ "about": "知らせの行を 1 つ後ろにする",
+ "file": "native/crates/cli/src/commands/implement_agent/common_sites.rs",
+ "old": "        line: site.line,\n        command,",
+ "new": "        line: site.line + 1,\n        command,",
+ "implement": {
+  "set": "run",
+  "group": "知らせの行",
+  "case": "cat["
+ },
+ "review": {
+  "set": "run",
+  "group": "知らせの行",
+  "case": "cat["
+ }
+}

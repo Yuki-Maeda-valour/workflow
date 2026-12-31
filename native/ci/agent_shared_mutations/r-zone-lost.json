@@ -1,0 +1,19 @@
+{
+ "name": "r-zone-lost",
+ "function": "date_text",
+ "covers": [],
+ "about": "`TZ` の値を見ない",
+ "file": "native/crates/cli/src/commands/implement_agent/common_record.rs",
+ "old": "localtime::Glibc::new(tz, tzdir)",
+ "new": "localtime::Glibc::new(tz.filter(|v| v.is_empty()), tzdir)",
+ "implement": {
+  "set": "args",
+  "group": "記録と dry-run",
+  "case": "TZ["
+ },
+ "review": {
+  "set": "args",
+  "group": "記録と dry-run",
+  "case": "TZ["
+ }
+}

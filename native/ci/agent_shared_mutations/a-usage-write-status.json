@@ -1,0 +1,19 @@
+{
+ "name": "a-usage-write-status",
+ "function": "write_usage",
+ "covers": [],
+ "about": "使い方の文の書き出しの失敗を、成功の終了値にする",
+ "file": "native/crates/cli/src/commands/implement_agent/common_args.rs",
+ "old": "    let _ = shell.child_died();\n    4\n",
+ "new": "    let _ = shell.child_died();\n    0\n",
+ "implement": {
+  "set": "args",
+  "group": "書き込みの故障",
+  "case": "usage-FSIZE"
+ },
+ "review": {
+  "set": "args",
+  "group": "書き込みの故障",
+  "case": "usage-FSIZE"
+ }
+}

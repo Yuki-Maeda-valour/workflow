@@ -1,0 +1,19 @@
+{
+ "name": "t-tool-status-lost",
+ "function": "launch_captured",
+ "covers": [],
+ "about": "起動した道具の終了値を、いつも 0 にする",
+ "file": "native/crates/cli/src/commands/implement_agent/common_state.rs",
+ "old": "    Ok((done.code().unwrap_or(1), done.stdout))",
+ "new": "    Ok((0, done.stdout))",
+ "implement": {
+  "set": "args",
+  "group": "地域設定",
+  "case": "eucJP["
+ },
+ "review": {
+  "set": "args",
+  "group": "--log-file",
+  "case": "-で始まる値[-x]"
+ }
+}

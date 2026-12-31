@@ -1,0 +1,19 @@
+{
+ "name": "s-default-path",
+ "function": "World::path_value",
+ "covers": [],
+ "about": "`PATH` を受け継がないとき、bash の既定の値でなく空にする",
+ "file": "native/crates/cli/src/commands/implement_agent/common_start.rs",
+ "old": ".unwrap_or_else(|| paths::DEFAULT_PATH.to_vec())",
+ "new": ".unwrap_or_default()",
+ "implement": {
+  "set": "args",
+  "group": "判定",
+  "case": "PATHなし"
+ },
+ "review": {
+  "set": "args",
+  "group": "判定 1",
+  "case": "PATHなし"
+ }
+}

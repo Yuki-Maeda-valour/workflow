@@ -30,6 +30,7 @@ import random
 import re
 import shutil
 import signal
+import struct
 import subprocess
 import sys
 import sysconfig
@@ -552,7 +553,7 @@ def compare_tools(case, root, old, rust, inherited, problems):
         problems.append('Rust が、文を出す cat を起動しない')
     for tool in ('mktemp', 'rm'):
         ours, theirs = old.records.get(tool, []), rust.records.get(tool, [])
-        if not case.eucjp:
+        if not case.eucjp and tool not in (case.launches or ()):
             problems += [f'Rust が {tool} を起動した'] if theirs else []
         elif len(ours) != len(theirs):
             problems.append(f'{tool} の起動の回数: 旧版 {len(ours)}・Rust {len(theirs)}')
@@ -1046,6 +1047,17 @@ def group_arguments():
 GONE = 'プロンプト|プロンプトのファイル'
 
 
+def catalog(texts):
+    """UTF-8 の翻訳ファイル(.mo)の中身。"""
+    items = sorted((key.encode(), value.encode()) for key, value in {'': 'Content-Type: text/plain; charset=UTF-8\n', **texts}.items())
+    index = body = b''
+    for column in (0, 1):
+        for item in items:
+            index += struct.pack('<2I', len(item[column]), 28 + 16 * len(items) + len(body))
+            body += item[column] + b'\0'
+    return struct.pack('<7I', 0x950412de, 0, len(items), 28, 28 + 8 * len(items), 0, 0) + index + body
+
+
 def group_startup():
     base.SCRIPT_NAMES, run.VARIABLES = (), script_variables()
     cases = adapted(run.group_startup, skip=('^E2BIG',))
@@ -1064,6 +1076,10 @@ def group_startup():
         add(f'TMPDIR[ファイル]-道{road}', road=road, env={'TMPDIR': '@R/p.md', **path}, code=20)
     for name in ('jautf8', 'eucjp'):
         add(f'TMPDIR[無い]-{name}', env={'TMPDIR': '@R/none', **rev.loc(LC_ALL=name)}, code=20)
+    # 文字コードは ASCII で、失敗の文の訳に、Rust の中では ASCII へ変えられない字(é)がある。Rust も `mktemp` を起動する。
+    # glibc は、`.` で始まる LANGUAGE をそのままパスに使うので、根の下に置いた訳を読ませられる。
+    add('TMPDIR[無い]-ASCIIへ変えられない訳', code=20, setup=rev.layout(files={'lang/LC_MESSAGES/libc.mo': catalog({'No such file or directory': 'absent é'})}),
+        env={'TMPDIR': '@R/none', 'LANG': 'C', 'LC_MESSAGES': 'ja_JP.UTF-8', 'LANGUAGE': '../../..@R/lang'}, launches=('mktemp',))
     for runner in KNOWN[1:]:
         for road in (1, 2):
             add(f'{runner}-道{road}', ['--runner', runner, *VALID[2:]], road=road, code=0)
@@ -1181,7 +1197,7 @@ def group_big():
 
 
 def group_locale():
-    cases = adapted(run.group_locale, skip=('^wcの文', '^プロンプトが消えた', '^catの文-消えた'))
+    cases = adapted(run.group_locale, skip=('^wcの文', '^プロンプトが消えた', '^catの文-消えた', '^dirnameの出力にNUL'))
     cases += [dataclasses.replace(case, label=case.label.replace('[eucJP]', '[ISO-8859-1]'), env={**(case.env or {}), **rev.loc(LC_ALL='iso1')})
               for case in cases if case.label.endswith('[eucJP]') or '[eucJP]' in case.label]
     add = adder(cases, '地域設定')

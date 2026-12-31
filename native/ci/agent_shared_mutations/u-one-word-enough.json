@@ -1,0 +1,19 @@
+{
+ "name": "u-one-word-enough",
+ "function": "help_has",
+ "covers": [],
+ "about": "フラグの名前か値の、片方だけで在ることにする",
+ "file": "native/crates/cli/src/commands/implement_agent/common_run.rs",
+ "old": "first)? && grep(",
+ "new": "first)? || grep(",
+ "implement": {
+  "set": "run",
+  "group": "ヘルプ照合",
+  "case": "だけ"
+ },
+ "review": {
+  "set": "run",
+  "group": "ヘルプ照合",
+  "case": "だけ"
+ }
+}

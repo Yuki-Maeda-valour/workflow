@@ -70,6 +70,32 @@ def group_empty(pgid, seconds):
     return False
 
 
+def starting_stubs(listing, pgid, stub, waiting):
+    """`ps` の一覧(pid・pgid・コマンド行)から、群の中で、待っている物のほかに、まだスタブのままの物の番号を取る。
+    スタブは本物の道具へ替わると、コマンド行からスタブのパスが消える。"""
+    found = []
+    for line in listing.splitlines():
+        fields = line.split(None, 2)
+        if len(fields) == 3 and fields[1] == str(pgid) and str(stub) in fields[2] and int(fields[0]) != waiting:
+            found.append(int(fields[0]))
+    return found
+
+
+def wait_for_stubs(pgid, stub, waiting, seconds=30):
+    """パイプのほかの要素(スタブを通る本物の道具)が、本物へ替わるのを待つ(#623)。Pythonの起動中にSIGINTが届くと、
+    本物の道具に無い呼出履歴が出るため。"""
+    end = time.monotonic() + seconds
+    while True:
+        listing = subprocess.run(['ps', '-A', '-ww', '-o', 'pid=,pgid=,command='], stdout=subprocess.PIPE, check=True,
+                                 env={'PATH': os.defpath, 'LC_ALL': 'C'}).stdout.decode('utf-8', 'replace')
+        left = starting_stubs(listing, pgid, stub, waiting)
+        if not left:
+            return
+        if time.monotonic() > end:
+            raise AssertionError(f'パイプのほかの要素が、本物の道具へ替わりません: {left}')
+        time.sleep(0.02)
+
+
 def observe(case, f, command, label):
     sync = f.root / (label + '-group')
     (sync / 'bin').mkdir(parents=True)
@@ -111,9 +137,9 @@ def observe(case, f, command, label):
                 events.append(json.loads(line))
                 if events[-1]['event'] == 'waiting' and not sent:
                     if case['area'] in SITES:
-                        # パイプのほかの要素(スタブを通る本物のgit)が起動を終えるのを待つ。Pythonの起動中に
-                        # SIGINTが届くと、本物のgitに無い呼出履歴が出るため。
+                        # 旧bashがパイプのほかの要素を起こすのを待ってから、その要素が起動を終えるのを確かめる。
                         time.sleep(0.3)
+                        wait_for_stubs(process.pid, stub, events[-1]['pid'])
                     os.killpg(process.pid, getattr(signal, 'SIG' + case['signal']))
                     sent = True
         # 信号の後に放す(旧helperはその間に止まり、旧版の親は待っていた子の終了後にtrapへ進む)。

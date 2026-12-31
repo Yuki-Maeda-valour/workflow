@@ -1,14 +1,15 @@
 //! ヘルプの語の照合・`cd` と戻り・一意な名前のフォルダ作り。`implement-agent.sh` と `review-agent.sh` で動きが同じ部品で、
-//! スクリプトごとに違う値(照合する語・行・知らせ・文)は引数で受ける。
+//! スクリプトごとに違う値(照合する語・行・文)は引数で受け、知らせは各側の `sites` から読む。
+use super::common_record;
 use super::launch;
-use super::locale::Codeset;
+use super::locale::{Codeset, ToolLocale};
 use super::log_place;
 use super::output::{self, End};
 use super::paths;
-use super::record;
 use super::runner;
 use super::shell::{Flow, Part, Point, Shell};
-use super::sites::{Notice, Site};
+use super::sites::{self, Notice, Site};
+use super::tools;
 use dev_workflow_platform::implement_agent as os;
 use dev_workflow_platform::runner_process::Orphan;
 use os::Cwd;
@@ -166,6 +167,21 @@ pub fn grep(shell: &mut Shell, line: u32, word: &[u8], path: &[u8], notice: Noti
     Ok(found)
 }
 
+/// フラグ名と値の両方がヘルプに在るか。
+pub fn help_has(
+    shell: &mut Shell,
+    line: u32,
+    name: &[u8],
+    value: &[u8],
+    path: &[u8],
+) -> Flow<bool> {
+    let [first, second] = sites::help_grep_notices(line);
+    Ok(grep(shell, line, name, path, first)? && grep(shell, line, value, path, second)?)
+}
+
+/// ヘルプ照合の秒数(`HELP_TIMEOUT`)。
+pub const HELP_TIMEOUT: &[u8] = b"20";
+
 // ---- `cd` と戻り ----
 
 /// 本体の `cd "<フォルダ>" || die 20 internal "<文>: <フォルダ>"`。元の居る所を返す。
@@ -180,7 +196,7 @@ pub fn enter(shell: &mut Shell, site: Site, dir: &[u8], label: &str) -> Flow<Cwd
         shell.printf(site, 1, &[Part::Arg(&shown)])?;
     }
     if let Some(error) = &moved.error {
-        record::cd_error(shell, site.line, error);
+        common_record::cd_error(shell, site.line, error);
     } else if let Some(errno) = moved.lost {
         shell.getcwd_error(b"cd", errno);
     }
@@ -213,7 +229,7 @@ pub fn leave(shell: &mut Shell, site: Site, before: Cwd) -> Flow<()> {
         }
         Err(errno) => {
             let error = paths::CdError::Os(origin.clone(), errno);
-            record::cd_error(shell, site.line, &error);
+            common_record::cd_error(shell, site.line, &error);
             shell.checkpoint()?;
             let message = text(&["元の作業ディレクトリへ戻れない: ".as_bytes(), &origin]);
             Err(shell.die(20, "internal", &message))
@@ -228,7 +244,7 @@ const LETTERS: &[u8; 62] = b"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXY
 
 /// `mkdtemp` に当たる: `prefix` の後ろに乱数の字を `letters` 字(型の `X` の数)付けたフォルダを作る。名前が当たったら
 /// 作り直す。
-pub fn make_unique(shell: &Shell, prefix: &[u8], letters: usize) -> Result<Vec<u8>, i32> {
+fn make_unique(shell: &Shell, prefix: &[u8], letters: usize) -> Result<Vec<u8>, i32> {
     let number = |error: std::io::Error| error.raw_os_error().unwrap_or(os::errno::EIO);
     // gnulib の ATTEMPTS_MIN(62 の 3 乗)。
     for _ in 0..62 * 62 * 62 {
@@ -255,4 +271,29 @@ pub fn make_unique(shell: &Shell, prefix: &[u8], letters: usize) -> Result<Vec<u
         }
     }
     Err(os::errno::EEXIST)
+}
+
+/// `mktemp -d` を起動しないと、失敗の文を作れない地域設定か。
+pub fn mktemp_needs_tool(locale: &mut ToolLocale, template: &[u8]) -> bool {
+    !locale.strerror_ready() || tools::mktemp_error(locale, template, os::errno::EACCES).is_err()
+}
+
+/// `mktemp -d` の代わりに、Rust の中でフォルダを作る。失敗なら、道具と同じ文を出して `None`。`template` は文に出す型。
+pub fn mktemp_inside(
+    shell: &mut Shell,
+    locale: &mut ToolLocale,
+    prefix: &[u8],
+    letters: usize,
+    template: &[u8],
+) -> Option<Vec<u8>> {
+    shell.stop_before(Point::MktempBefore);
+    match make_unique(shell, prefix, letters) {
+        Ok(name) => Some(name),
+        Err(errno) => {
+            if let Ok(pieces) = tools::mktemp_error(locale, template, errno) {
+                shell.tool_write(2, &pieces);
+            }
+            None
+        }
+    }
 }

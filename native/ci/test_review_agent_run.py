@@ -23,6 +23,7 @@ from unittest import mock
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import check_review_agent_run as check  # noqa: E402
+import agent_mutations as shared  # noqa: E402
 import review_agent_mutations as mutations  # noqa: E402
 
 base, run, rev = check.base, check.run, check.rev
@@ -956,15 +957,16 @@ class MergeTest(Base):
         shown = io.StringIO()
         with contextlib.redirect_stdout(shown):
             check.finish([c], {c.name: check.record_of(item)}, [], [], 'full', 0.0, partial=True)
-        with mock.patch.object(mutations.subprocess, 'run', lambda args, **_: mock.Mock(stdout=shown.getvalue().encode(), stderr=b'', args=args)):
-            self.assertEqual(mutations.comparator('/x', 'g', 'l', mutations.RUN_CHECKER)[:3], (1, 1, 1))
+        with mock.patch.object(shared.subprocess, 'run', lambda args, **_: mock.Mock(stdout=shown.getvalue().encode(), stderr=b'', args=args)):
+            outcome = shared.comparator(mutations.RUN_CHECKER, '/x', 'g', 'l')
+        self.assertEqual((outcome.count, outcome.mismatches, outcome.real), (1, 1, 1))
 
 
 class MutationTest(unittest.TestCase):
     """review_agent_mutations.py の `--set run` の一覧。"""
 
     def setUp(self):
-        self.items = mutations.load(chosen='run')
+        self.items = shared.load(mutations.SETS['run'])
 
     def test_the_list_covers_every_group_and_every_required_item(self):
         self.assertEqual(set(mutations.RUN_GROUPS), set(check.load_json(check.CASE_LISTS)))
@@ -977,7 +979,7 @@ class MutationTest(unittest.TestCase):
                 self.assertTrue([name for name in names if name.startswith(item['group'] + '/') and (item['case'] or '') in name])
 
     def test_every_old_text_is_in_its_file_exactly_once(self):
-        self.assertEqual(mutations.unwritten(self.items), [])
+        self.assertEqual(shared.unwritten(self.items), [])
         for item in self.items:
             with self.subTest(item['name']):
                 self.assertEqual((mutations.ROOT / item['file']).read_text(encoding='utf-8').count(item['old']), 1)
@@ -988,9 +990,9 @@ class MutationTest(unittest.TestCase):
         def one(args, **_):
             seen.append(args)
             return mock.Mock(stdout='不一致のうち、結果の違いが在るケース: 0 件\n部分実行(合格に数えない): 2 件・不一致 0 件\n'.encode(), stderr=b'')
-        with mock.patch.object(mutations.subprocess, 'run', one):
-            mutations.comparator('/x', 'g', '2回目', mutations.RUN_CHECKER)
-            mutations.comparator('/x', 'g')
+        with mock.patch.object(shared.subprocess, 'run', one):
+            shared.comparator(mutations.RUN_CHECKER, '/x', 'g', '2回目')
+            shared.comparator(mutations.CHECKER, '/x', 'g')
         self.assertEqual([args[2:] for args in seen], [[str(mutations.RUN_CHECKER), '--fixture', '/x', '--groups=g', '--case=2回目'],
                                                        [str(mutations.CHECKER), '--fixture', '/x', '--groups=g']])
 

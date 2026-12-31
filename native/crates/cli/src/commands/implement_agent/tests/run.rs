@@ -9,6 +9,12 @@ use shell::Wait;
 use std::time::{Duration, Instant};
 use stdio::Io;
 
+/// 書き込みフラグの名前と値を、ヘルプの中から探す(`help_check` と同じ渡し方)。
+fn flag_in_help(shell: &mut Shell, context: &Context, line: u32, path: &[u8]) -> shell::Flow<bool> {
+    let shape = &context.shape;
+    common_run::help_has(shell, line, &shape.write_name, &shape.write_value, path)
+}
+
 fn words(list: &[&str]) -> Vec<Vec<u8>> {
     list.iter().map(|word| word.as_bytes().to_vec()).collect()
 }
@@ -184,8 +190,13 @@ fn the_word_search_keeps_little_and_stops_early() {
 /// 当たりのある行を書いた後も FIFO を開いたままの書き手を、待ち続けない(本物の `grep -q` と同じ)。
 #[test]
 fn the_help_search_does_not_wait_for_an_open_writer() {
-    let name = "run::the_help_search_does_not_wait_for_an_open_writer";
-    if !in_child_at(name, "help-fifo", std::path::Path::to_path_buf) {
+    let name = "the_help_search_does_not_wait_for_an_open_writer";
+    if !in_child_at(
+        module_path!(),
+        name,
+        "help-fifo",
+        std::path::Path::to_path_buf,
+    ) {
         return;
     }
     let (mut shell, _out, _guard) = shell_with(None);
@@ -231,7 +242,7 @@ fn the_help_search_does_not_wait_for_an_open_writer() {
     let writer = spawn(
         "while :; do { yes 'usage --sandbox workspace-write' | head -c 5000000 && { : >read-all; echo '--sandbox workspace-write' >plain; mv plain help.txt; exit; }; } >help.txt; done 3>help.txt",
     );
-    let found = execute::help_has(&mut shell, &context, 946, b"help.txt");
+    let found = flag_in_help(&mut shell, &context, 946, b"help.txt");
     stop(writer);
     assert_eq!(found, Ok(true));
     assert!(!std::path::Path::new("read-all").exists(), "最後まで読んだ");
@@ -283,8 +294,13 @@ impl Io for ToFile {
 /// `mac` を直に渡すので、Linux でも Mac の枝を確かめられる。
 #[test]
 fn mac_never_starts_the_real_cat() {
-    let name = "run::mac_never_starts_the_real_cat";
-    if !in_child_at(name, "mac-cat", std::path::Path::to_path_buf) {
+    let name = "mac_never_starts_the_real_cat";
+    if !in_child_at(
+        module_path!(),
+        name,
+        "mac-cat",
+        std::path::Path::to_path_buf,
+    ) {
         return;
     }
     let here = std::env::current_dir().unwrap();
@@ -457,8 +473,13 @@ fn shown_values_are_cleaned_and_cut_at_200_characters() {
 
 #[test]
 fn probe_values_are_read_from_the_first_200_lines_of_stderr_then_stdout() {
-    let name = "run::probe_values_are_read_from_the_first_200_lines_of_stderr_then_stdout";
-    if !in_child_at(name, "probe-read", std::path::Path::to_path_buf) {
+    let name = "probe_values_are_read_from_the_first_200_lines_of_stderr_then_stdout";
+    if !in_child_at(
+        module_path!(),
+        name,
+        "probe-read",
+        std::path::Path::to_path_buf,
+    ) {
         return;
     }
     let read = |err: &[u8], out: &[u8]| {
@@ -496,7 +517,8 @@ fn probe_command_swaps_the_flag_and_value_together() {
     let (mut shell, _, _guard) = shell_with(None);
     let mut context = Context::new(&shell.world);
     shell.world.args.runner = b"codex".to_vec();
-    context.shape = state::check_shape(&mut shell, state::lookup(b"codex").unwrap()).unwrap();
+    context.shape =
+        state::check_shape(&mut shell, common_state::lookup(b"codex").unwrap()).unwrap();
     for (cmd, want, done) in [
         (
             words(&["codex", "exec", "--sandbox", "workspace-write", "p"]),
@@ -616,8 +638,8 @@ fn quotef_matches_the_measured_cat_for_every_ascii_symbol() {
 /// 道 1: `timeout` に渡す引数・fd・終了値(Mac でも流す。小さなスクリプトを `timeout` の代わりに置く)。
 #[test]
 fn road_one_passes_the_exact_arguments_and_status() {
-    let name = "run::road_one_passes_the_exact_arguments_and_status";
-    if !in_child_at(name, "road-1", std::path::Path::to_path_buf) {
+    let name = "road_one_passes_the_exact_arguments_and_status";
+    if !in_child_at(module_path!(), name, "road-1", std::path::Path::to_path_buf) {
         return;
     }
     let here = std::env::current_dir().unwrap();
@@ -646,8 +668,8 @@ fn road_one_passes_the_exact_arguments_and_status() {
 /// 道 2 は、ランナーの終了値をそのまま返す(137・143 も読み替えない)。
 #[test]
 fn road_two_returns_the_status_as_it_is() {
-    let name = "run::road_two_returns_the_status_as_it_is";
-    if !in_child_at(name, "road-2", std::path::Path::to_path_buf) {
+    let name = "road_two_returns_the_status_as_it_is";
+    if !in_child_at(module_path!(), name, "road-2", std::path::Path::to_path_buf) {
         return;
     }
     for code in [0, 5, 124, 137, 143] {
@@ -662,8 +684,13 @@ fn road_two_returns_the_status_as_it_is() {
 /// 開けない出力先なら、起動せずに終了値 1。
 #[test]
 fn unopenable_output_does_not_start_the_runner() {
-    let name = "run::unopenable_output_does_not_start_the_runner";
-    if !in_child_at(name, "no-output", std::path::Path::to_path_buf) {
+    let name = "unopenable_output_does_not_start_the_runner";
+    if !in_child_at(
+        module_path!(),
+        name,
+        "no-output",
+        std::path::Path::to_path_buf,
+    ) {
         return;
     }
     std::fs::create_dir("out").unwrap();
@@ -681,8 +708,13 @@ fn unopenable_output_does_not_start_the_runner() {
 /// 道 2 の期限: 1 秒の待ちを期限の回数だけ行い、TERM → 5 秒 → KILL で止めて 124。
 #[test]
 fn road_two_counts_the_waits_and_stops_the_group() {
-    let name = "run::road_two_counts_the_waits_and_stops_the_group";
-    if !in_child_at(name, "road-2-limit", std::path::Path::to_path_buf) {
+    let name = "road_two_counts_the_waits_and_stops_the_group";
+    if !in_child_at(
+        module_path!(),
+        name,
+        "road-2-limit",
+        std::path::Path::to_path_buf,
+    ) {
         return;
     }
     let (mut shell, _, _guard) = shell_with(None);
@@ -712,8 +744,13 @@ fn road_two_counts_the_waits_and_stops_the_group() {
 /// 何秒延びるか(Mac は 1 割ほど延びうる)には頼らず、子が終わった後の本体の動きだけを見る。
 #[test]
 fn ten_waits_do_not_add_up_delays() {
-    let name = "run::ten_waits_do_not_add_up_delays";
-    if !in_child_at(name, "ten-waits", std::path::Path::to_path_buf) {
+    let name = "ten_waits_do_not_add_up_delays";
+    if !in_child_at(
+        module_path!(),
+        name,
+        "ten-waits",
+        std::path::Path::to_path_buf,
+    ) {
         return;
     }
     let (mut shell, _, _guard) = shell_with(None);
@@ -753,8 +790,8 @@ fn ten_waits_do_not_add_up_delays() {
 /// 子が、待ちに入る直前(印を見た直後)に終わっていても、待ち続けない。
 #[test]
 fn a_child_that_ended_just_before_the_wait_is_noticed() {
-    let name = "run::a_child_that_ended_just_before_the_wait_is_noticed";
-    if !in_child_at(name, "ended", std::path::Path::to_path_buf) {
+    let name = "a_child_that_ended_just_before_the_wait_is_noticed";
+    if !in_child_at(module_path!(), name, "ended", std::path::Path::to_path_buf) {
         return;
     }
     for at in ["worker-before", "worker-after"] {
@@ -784,8 +821,13 @@ fn a_child_that_ended_just_before_the_wait_is_noticed() {
 /// 起動の直後・印を見る直前・直後に届いた信号で、走っている子を止めてから中止の処理をする。
 #[test]
 fn a_signal_near_the_wait_stops_the_runner() {
-    let name = "run::a_signal_near_the_wait_stops_the_runner";
-    if !in_child_at(name, "signal-wait", std::path::Path::to_path_buf) {
+    let name = "a_signal_near_the_wait_stops_the_runner";
+    if !in_child_at(
+        module_path!(),
+        name,
+        "signal-wait",
+        std::path::Path::to_path_buf,
+    ) {
         return;
     }
     let here = std::env::current_dir().unwrap();
@@ -847,8 +889,13 @@ fn a_signal_near_the_wait_stops_the_runner() {
 /// 罠のある信号は、前面の子(1 秒の待ち)が終わるまで効かない。
 #[test]
 fn a_trapped_signal_waits_for_the_foreground_child() {
-    let name = "run::a_trapped_signal_waits_for_the_foreground_child";
-    if !in_child_at(name, "foreground", std::path::Path::to_path_buf) {
+    let name = "a_trapped_signal_waits_for_the_foreground_child";
+    if !in_child_at(
+        module_path!(),
+        name,
+        "foreground",
+        std::path::Path::to_path_buf,
+    ) {
         return;
     }
     let (mut shell, _, _guard) = shell_with(None);
@@ -871,7 +918,7 @@ fn a_trapped_signal_waits_for_the_foreground_child() {
 /// 起動時に止められた(block された)信号は、送られても届かず、待ちは子の終わりまで戻らない(背景の子と、代わりの子)。
 #[test]
 fn a_blocked_signal_does_not_end_the_waits() {
-    let name = "run::a_blocked_signal_does_not_end_the_waits";
+    let name = "a_blocked_signal_does_not_end_the_waits";
     if std::env::var(CHILD).as_deref() != Ok(name) {
         // 止めは起動の前に置く(試験の枠組みのスレッドも受け継ぐ)。
         let dir = tempdir("blocked");
@@ -882,7 +929,7 @@ fn a_blocked_signal_does_not_end_the_waits() {
             ])
             .arg(std::env::current_exe().unwrap())
             .args([
-                &format!("implement_agent::tests::{name}"),
+                &format!("implement_agent::tests::run::{name}"),
                 "--exact",
                 "--nocapture",
                 "--test-threads=1",
@@ -901,7 +948,12 @@ fn a_blocked_signal_does_not_end_the_waits() {
         return;
     }
     // 子の中なので、スレッドの数の用意だけをして真を返す。
-    assert!(in_child_at(name, "blocked", std::path::Path::to_path_buf));
+    assert!(in_child_at(
+        module_path!(),
+        name,
+        "blocked",
+        std::path::Path::to_path_buf
+    ));
     let (mut shell, _, _guard) = shell_with(None);
     os::install_recorder(os::SIGTERM).unwrap();
     shell.set_signal_traps();
@@ -952,8 +1004,8 @@ fn a_blocked_signal_does_not_end_the_waits() {
 /// 想定外の失敗(ERR の罠)でも、走っている子を止める。
 #[test]
 fn an_unexpected_failure_stops_the_runner() {
-    let name = "run::an_unexpected_failure_stops_the_runner";
-    if !in_child_at(name, "on-err", std::path::Path::to_path_buf) {
+    let name = "an_unexpected_failure_stops_the_runner";
+    if !in_child_at(module_path!(), name, "on-err", std::path::Path::to_path_buf) {
         return;
     }
     use std::os::unix::process::CommandExt;
@@ -994,7 +1046,7 @@ fn exported_line_numbers_follow_the_last_rebuild() {
         shell.world.args.runner = b"codex".to_vec();
         let mut context = Context::new(&shell.world);
         shell.world.place.logical.cwd = Some(b"/".to_vec());
-        state::log_file(&mut shell, &mut context).unwrap();
+        common_state::log_file(&mut shell, &mut context).unwrap();
         shell.world.args.dry_run = true;
         state::default_table(&mut shell, &mut context).unwrap();
         // `--dry-run` では道具の確かめを流さないので、確かめの行で作り直したときの値を見る。
@@ -1030,7 +1082,7 @@ fn a_killed_help_grep_is_noticed_on_the_measured_lines() {
             let mut context = Context::new(&shell.world);
             context.shape.write_name = b"--sandbox".to_vec();
             context.shape.write_value = b"workspace-write".to_vec();
-            let found = execute::help_has(&mut shell, &context, line, &bytes(&help));
+            let found = flag_in_help(&mut shell, &context, line, &bytes(&help));
             assert_eq!(found, Ok(false));
             let text = String::from_utf8(written(&out, 2)).unwrap();
             let start = format!("implement-agent.sh: line {shown}: ");
@@ -1109,8 +1161,13 @@ impl Io for Limited {
 /// 出る(どちらも基準の容器で測った)。
 #[test]
 fn an_int_during_cat_silences_the_notices() {
-    let name = "run::an_int_during_cat_silences_the_notices";
-    if !in_child_at(name, "silent-cat", std::path::Path::to_path_buf) {
+    let name = "an_int_during_cat_silences_the_notices";
+    if !in_child_at(
+        module_path!(),
+        name,
+        "silent-cat",
+        std::path::Path::to_path_buf,
+    ) {
         return;
     }
     std::fs::write("raw.txt", "RAWX\n").unwrap();
@@ -1190,8 +1247,13 @@ fn an_int_during_a_foreground_wait_is_remembered() {
 /// ヘルプ照合の `grep` を待つ間に INT が届くと、死んだ `grep` の知らせの行は出ない。TERM では出る(測定)。
 #[test]
 fn an_int_during_the_help_grep_drops_its_notice() {
-    let name = "run::an_int_during_the_help_grep_drops_its_notice";
-    if !in_child_at(name, "grep-int", std::path::Path::to_path_buf) {
+    let name = "an_int_during_the_help_grep_drops_its_notice";
+    if !in_child_at(
+        module_path!(),
+        name,
+        "grep-int",
+        std::path::Path::to_path_buf,
+    ) {
         return;
     }
     std::fs::write("grep", "#!/bin/sh\nkill -KILL $$\n").unwrap();
@@ -1206,7 +1268,7 @@ fn an_int_during_the_help_grep_drops_its_notice() {
         context.shape.write_name = b"--sandbox".to_vec();
         context.shape.write_value = b"x".to_vec();
         os::simulate_signal(signal);
-        let ended = execute::help_has(&mut shell, &context, 946, b"help.txt");
+        let ended = flag_in_help(&mut shell, &context, 946, b"help.txt");
         assert_eq!(ended, Err(Exit::Code(code)));
         os::clear_all_pending();
         let text = String::from_utf8(written(&out, 2)).unwrap();
@@ -1266,8 +1328,13 @@ fn a_stopped_runner_is_noticed_like_bash() {
 /// TERM を無視するランナーは、中止の処理の 5 秒の後の KILL で止まり、知らせの行は「中止」の行より先に出る。
 #[test]
 fn an_abort_kills_a_stubborn_runner_and_notices_it() {
-    let name = "run::an_abort_kills_a_stubborn_runner_and_notices_it";
-    if !in_child_at(name, "stubborn", std::path::Path::to_path_buf) {
+    let name = "an_abort_kills_a_stubborn_runner_and_notices_it";
+    if !in_child_at(
+        module_path!(),
+        name,
+        "stubborn",
+        std::path::Path::to_path_buf,
+    ) {
         return;
     }
     let mut child = group_leader("trap '' TERM; : >ready; while :; do sleep 1; done");
@@ -1296,8 +1363,13 @@ fn an_abort_kills_a_stubborn_runner_and_notices_it() {
 /// ヘルプ照合の手前で信号を受けたら、中止の処理(#565 の境界の印のテストの続き)。
 #[test]
 fn a_signal_before_the_help_check_is_an_abort() {
-    let name = "run::a_signal_before_the_help_check_is_an_abort";
-    if !in_child_at(name, "boundary", std::path::Path::to_path_buf) {
+    let name = "a_signal_before_the_help_check_is_an_abort";
+    if !in_child_at(
+        module_path!(),
+        name,
+        "boundary",
+        std::path::Path::to_path_buf,
+    ) {
         return;
     }
     for (signal, code) in [(os::SIGTERM, 143), (os::SIGHUP, 129), (os::SIGINT, 130)] {

@@ -641,7 +641,7 @@ class CleanupTests(unittest.TestCase):
     def test_time_out_with_a_grandchild_returns(self):
         started = time.monotonic()
         with self.assertRaisesRegex(C.Mismatch, '時間切れ') as caught:
-            self.take(timeout=2)
+            self.take(timeout=2, during=self.wait_grandchild)   # 孫を確かめた後から、上限を数える(#623)
         # どこで止まったかが、不合格の文に残る(#589)。止める前に控えるので、take と孫の両方が見える。
         text = str(caught.exception)
         self.assertIn('sleep 300', text)
@@ -706,14 +706,14 @@ class CleanupTests(unittest.TestCase):
 
     def test_s3ia_launch_without_a_group_returns(self):
         # S3I-A の起動(新しいセッションを作らず、止め方を渡さない)も、孫のパイプを待ち続けない。出た分は受ける。
-        for during, error in ((None, None), (self.fail_after_grandchild, C.Mismatch)):
+        for during, error in ((self.wait_grandchild, None), (self.fail_after_grandchild, C.Mismatch)):
             with self.subTest(during=during), mock.patch.object(C.A, 'STOP_WAIT', 1):
                 if self.pid_file.exists():
                     self.pid_file.unlink()
                 started = time.monotonic()
                 args = (self.fake, str(self.fake), [], [b'PATH=/usr/bin:/bin'])
                 if error is None:
-                    result = C.A.launch(*args, cwd=str(self.base), timeout=2)
+                    result = C.A.launch(*args, cwd=str(self.base), timeout=2, during=during)
                     self.assertTrue(result.timed_out)
                     self.assertEqual(result.stdout, b'started\n')
                 else:

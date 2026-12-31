@@ -1,0 +1,19 @@
+{
+ "name": "a-missing-as-fail-usage",
+ "function": "missing_value",
+ "covers": [],
+ "about": "値の無い引数を、ほかの使い方の誤りと同じ道で終える",
+ "file": "native/crates/cli/src/commands/implement_agent/common_args.rs",
+ "old": "    usage_error(shell, sites::NEED_VAL_ECHO, &text)",
+ "new": "    shell.fail_usage(&text)",
+ "implement": {
+  "set": "args",
+  "group": "引数",
+  "case": "値なし"
+ },
+ "review": {
+  "set": "args",
+  "group": "引数",
+  "case": "値なし"
+ }
+}

@@ -3,7 +3,7 @@
  "group": "置き場の字",
  "case": "ふつう",
  "about": "ログの置き場のパスから \\ を落とす",
- "file": "native/crates/cli/src/commands/implement_agent/state.rs",
+ "file": "native/crates/cli/src/commands/implement_agent/common_state.rs",
  "old": "        lex.extend_from_slice(&segment);",
  "new": "        lex.extend(segment.iter().filter(|b| **b != b'\\\\'));"
 }

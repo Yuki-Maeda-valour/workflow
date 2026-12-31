@@ -1,0 +1,17 @@
+{
+ "name": "a-seconds-empty",
+ "function": "check_seconds",
+ "covers": [],
+ "about": "空の秒数を、数字だけの値として通す",
+ "file": "native/crates/cli/src/commands/implement_agent/common_args.rs",
+ "old": "value.is_empty() || outside(value",
+ "new": "outside(value",
+ "implement": {
+  "set": "args",
+  "group": "時間"
+ },
+ "review": {
+  "set": "args",
+  "group": "時間"
+ }
+}

@@ -50,6 +50,7 @@ FIXTURES = Path(__file__).with_name('implement_guard_fixtures')
 if str(ROOT / 'scripts') not in sys.path:
     sys.path.append(str(ROOT / 'scripts'))
 import support_git  # noqa: E402  準備の git の手入れを止める指定(#600)
+import support_proc  # noqa: E402  信号を受け取ったかの見分け(#623)
 USAGE_TXT = ROOT / 'native/crates/cli/src/commands/implement_guard/usage.txt'
 ERRNO_GLIBC = ROOT / 'native/crates/cli/src/commands/restore_taskmd/errno_glibc.rs'
 OLD_SHA256 = '42f34a93deebac59b6a6d36fb7a88b5ee408cc24fbf101da93acdd65dcaebf1a'
@@ -3222,7 +3223,9 @@ def run_fifo_side(world, base, argv, stream, number, legacy, ignored, watch):
             time.sleep(0.01)
         if state['blocked']:
             os.kill(process.pid, number)
-            time.sleep(0.2)
+            # 受け取る前に読み出すと、書き込みが最後まで進む。固定の秒数でなく、受け取ったことを見る(#623)。
+            if not support_proc.wait_taken(process.pid, number):
+                state['blocked'], state['last'] = False, '送った信号を受け取らない'
         # 読み出す(子が終わるまで)。
         os.set_blocking(reader, True)
         while True:

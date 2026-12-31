@@ -20,6 +20,7 @@ from unittest import mock
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import check_implement_agent_run as check  # noqa: E402
+import agent_mutations as shared  # noqa: E402
 import implement_agent_mutations as mutations  # noqa: E402
 
 base = check.base
@@ -617,7 +618,7 @@ class ListTest(unittest.TestCase):
         parts = [set(data[key]) for key in ('cases', 'itself', 'unperformed')]
         self.assertEqual(set().union(*parts), names)
         self.assertEqual(sum(map(len, parts)), len(names))
-        self.assertEqual([len(part) for part in parts], [501, check.MAC_LOG_COUNT, 2944])
+        self.assertEqual([len(part) for part in parts], [501, check.MAC_LOG_COUNT, 2946])
         self.assertTrue(all(reason for reason in data['unperformed'].values()))
 
     def test_a_changed_fixed_result_is_found(self):
@@ -859,17 +860,15 @@ class MacTest(unittest.TestCase):
 class MutationListTest(unittest.TestCase):
     def test_every_older_mutation_still_applies_to_exactly_one_place(self):
         # R4X-1・R4X-2 の変異も、Rust を直した後に字面が古いまま残っていないこと(変異は手元だけで流すので、ここで早く見つける)。
-        folder, _, expected, groups, _ = mutations.SETS['args']
-        for item in mutations.load(folder, expected, groups):
+        for item in shared.load(mutations.SETS['args']):
             with self.subTest(name=item['name']):
                 self.assertEqual((mutations.ROOT / item['file']).read_text(encoding='utf-8').count(item['old']), 1)
 
     def test_every_mutation_applies_once_and_aims_at_cases(self):
         """変異の数と群、置き換える字面が 1 か所だけに在ること、狙ったケースが在ることを、組み立てずに確かめる。"""
-        folder, _, expected, groups, _ = mutations.SETS['run']
-        items = mutations.load(folder, expected, groups)
+        items = shared.load(mutations.SETS['run'])
         cases = check.all_cases()
-        self.assertEqual({c.group for c in cases}, set(groups))
+        self.assertEqual({c.group for c in cases}, set(mutations.RUN_GROUPS))
         for item in items:
             with self.subTest(name=item['name']):
                 source = (mutations.ROOT / item['file']).read_text(encoding='utf-8')

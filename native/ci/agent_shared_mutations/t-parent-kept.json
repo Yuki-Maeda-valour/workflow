@@ -1,0 +1,19 @@
+{
+ "name": "t-parent-kept",
+ "function": "lex_norm",
+ "covers": [],
+ "about": "`..` で 1 つ前の階層を消さない",
+ "file": "native/crates/cli/src/commands/implement_agent/common_state.rs",
+ "old": "                out.pop();\n",
+ "new": "",
+ "implement": {
+  "set": "args",
+  "group": "--log-file の正規化",
+  "case": ".."
+ },
+ "review": {
+  "set": "args",
+  "group": "--log-file",
+  "case": ".."
+ }
+}
