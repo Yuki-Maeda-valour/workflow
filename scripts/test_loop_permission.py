@@ -1129,6 +1129,495 @@ class LoopPermissionSyntaxTest(unittest.TestCase):
         self.check("allow", "none", ["cp safe copy", "touch 会議\u3000メモ.md", "mkdir sub/x 2>/dev/null", "mv safe moved 2>&1"])
 
 
+class GitPlaceTest(unittest.TestCase):
+    """git が読む場所の検査。拒否する形と、許可のままにするふつうの形を固定する。"""
+
+    tearDown = LoopPermissionSymlinkTest.tearDown
+    PREFIX = ("--no-pager --no-replace-objects -c core.quotePath=false -c core.fsmonitor= "
+              "-c core.hooksPath=/dev/null -c core.ignoreCase=false -c core.splitIndex=false "
+              "-c core.ignoreStat=false -c commit.gpgSign=false -c push.gpgSign=false "
+              "-c filter.lfs.smudge= -c filter.lfs.clean= -c filter.lfs.process= "
+              "-c filter.lfs.required=false")
+    PUSH = (f"git {PREFIX} push --no-follow-tags --recurse-submodules=no origin "
+            "refs/heads/task/normal:refs/heads/task/normal")
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        root = Path(self.tmp.name)
+        self.wt, self.pr = root / "worktree", root / "plugin"
+        self.pr.mkdir()
+        (self.wt / ".claude/reviews").mkdir(parents=True)
+        (self.wt / "sub/deep").mkdir(parents=True)
+        (self.wt / "sub/f").write_text("x")
+        (self.wt / "f").write_text("x")
+        subprocess.run(["git", "init", "-q", str(self.wt)], check=True)
+        (root / "secret").write_text("secret")
+        os.symlink("../../secret", self.wt / "sub/out")
+        self.env = {"worktree": str(self.wt), "plugin_root": str(self.pr), "permlog": str(root / "log"),
+                    "allow": [{"kind": "all", "words": []}],
+                    "DEV_WORKFLOW_LOOP_PUSH_REPO": "github.com/o/r",
+                    "DEV_WORKFLOW_LOOP_PUSH_REF": "refs/heads/task/normal"}
+
+    def shape(self, name, *parts):
+        for part in parts or ("HEAD", "objects", "refs"):
+            at = self.wt / name / part
+            at.parent.mkdir(parents=True, exist_ok=True)
+            if part in ("objects", "refs"):
+                at.mkdir()
+            else:
+                at.write_text("ref: refs/heads/x\n")
+
+    def check(self, behavior, command, cwd="."):
+        with self.subTest(command=command, cwd=cwd):
+            origin = subprocess.CompletedProcess([], 0, json.dumps(
+                {"origin": True, "same": True, "vcs": False, "repo": "github.com/o/r"}))
+            with mock.patch.object(PERMISSION.subprocess, "run", return_value=origin):
+                got = PERMISSION.decide({"tool_name": "Bash", "tool_input": {"command": command},
+                                         "cwd": str(self.wt / cwd)}, self.env)
+            self.assertEqual(behavior, got[0], got)
+            return got
+
+    def test_words_are_read_from_the_final_directory(self):
+        for command, cwd in (
+            ("git -C .. diff --no-index /dev/null ../secret", "sub"),
+            ("git -C .. diff --no-index -- /dev/null ../secret", "sub"),
+            ("git -C .. hash-object ../secret", "sub"),
+            ("git -C sub hash-object out", "."),
+            ("git -C sub/deep -C .. hash-object out", "."),
+            ("CDPATH= cd -P -- sub && git -C .. diff --no-index /dev/null ../secret", "."),
+        ):
+            self.check("deny", command, cwd)
+        for command, cwd in (
+            ("git -C .. diff --no-index /dev/null f", "sub"), ("git -C sub hash-object f", "."),
+            ("git -C sub -C deep status", "."), ("git -C '' status", "."), ("git -C .. status", "sub/deep"),
+        ):
+            self.check("allow", command, cwd)
+
+    def test_words_are_still_read_from_the_first_directory(self):
+        self.check("deny", "git -C sub/deep hash-object ../secret")
+
+    def test_lazy_fetch_value_is_fixed(self):
+        for value in ("0", "", "false", "01", "2", "'1 '", "true"):
+            self.check("deny", f"GIT_NO_LAZY_FETCH={value} git show HEAD")
+            self.check("deny", f"export GIT_NO_LAZY_FETCH={value} && git show HEAD")
+        for value in ("1", "'1'"):
+            self.check("allow", f"GIT_NO_LAZY_FETCH={value} git show HEAD")
+            self.check("allow", f"export GIT_NO_LAZY_FETCH={value} && git show HEAD")
+
+    def test_place_with_its_own_repository_is_denied(self):
+        self.shape("bare")
+        (self.wt / "bare/in").mkdir()
+        self.shape("common", "HEAD", "commondir")
+        self.shape("moved", "HEAD", "gitdir")
+        self.shape(".claude/reviews/r/.git")
+        (self.wt / "module").mkdir()
+        (self.wt / "module/.git").write_text("gitdir: ../bare\n")
+        (self.wt / "linked").mkdir()
+        os.symlink("../bare", self.wt / "linked/.git")
+        os.symlink("bare", self.wt / "alias")
+        for place in ("bare", "bare/in", "common", "moved", ".claude/reviews/r", "module", "linked"):
+            for command in ("status", "diff --no-index HEAD config", "checkout -- f"):
+                self.check("deny", f"git {command}", place)
+                self.check("deny", f"git -C {place} {command}")
+            self.check("deny", self.PUSH, place)
+            self.check("deny", "gh auth status", place)
+        self.check("deny", "git -C alias status")
+        self.check("deny", "git -C sub -C ../bare status")
+
+    def test_ordinary_places_stay_allowed(self):
+        self.shape("half", "HEAD", "objects")
+        self.shape("names", "objects", "refs")
+        (self.wt / "sub/deep/.git").mkdir()
+        for place in (".", "sub", "sub/deep", "half", "names"):
+            self.check("allow", "git status", place)
+            self.check("allow", f"git -C {place} log -1")
+            self.check("allow", self.PUSH, place)
+            self.check("allow", "gh auth status", place)
+
+    @unittest.skipUnless(os.path.isdir("/proc/self/cwd"), "/proc が無い")
+    def test_places_that_differ_by_process_are_denied(self):
+        self.shape("bare")
+        self.shape("sub/b")
+        os.symlink("/proc/self/cwd", self.wt / "plink")
+        os.symlink("plink", self.wt / "chain")
+        cd, script = "CDPATH= cd -P -- ", f"bash {self.pr}/skills/x.sh take --cwd"
+        before = os.getcwd()
+        self.addCleanup(os.chdir, before)
+        for hook in (".", "sub"):
+            os.chdir(self.wt / hook)
+            for command, cwd in (
+                (cd + "bare && git -C /proc/self/cwd/. status", "."),
+                (cd + "bare && git -C /proc/thread-self/cwd/. status", "."),
+                (cd + "bare && git -C ../plink status", "."), (cd + "bare && git -C ../chain status", "."),
+                (cd + "sub && git -C /proc/self/cwd/b status", "."), (cd + "sub && git -C /dev/fd/../cwd/b status", "."),
+                (cd + f"sub && {script} /proc/self/cwd/b", "."), (cd + f"sub && {script}=../plink/b", "."),
+                (cd + ".. && git diff --no-index /dev/null /proc/self/cwd/../secret", "sub"),
+                (cd + ".. && cat /proc/self/cwd/../secret", "sub"), ("cat < /proc/self/cwd/f", "."),
+                ("printf x > /proc/self/cwd/f", "."), ("printf x > plink/f", "."), ("cp f plink/g", "."),
+                (cd + "plink && git status", "."),
+            ):
+                self.check("deny", command, cwd)
+            for command in ("cat f 2>/dev/null", "git diff --no-index /dev/null f", "git -C sub status"):
+                self.check("allow", command)
+            got = PERMISSION.decide({"tool_name": "Write", "tool_input": {"file_path": "/proc/self/cwd/f"},
+                                     "cwd": str(self.wt)}, self.env)
+            self.assertEqual("deny", got[0], got)
+        os.chdir(self.wt)
+        # コピーと移動の先のフォルダの中にあるリンク(引数には現れない)
+        (self.wt / "g").write_text("g", encoding="utf-8")
+        (self.wt / "tree").mkdir()
+        (self.wt / "half").mkdir()
+        self.check("allow", "cp g sub")
+        os.symlink("/proc/self/cwd/zz", self.wt / "sub/g")
+        os.symlink("/proc/self/cwd/sub", self.wt / "half/tree")
+        for command in ("cp g sub", "mv g sub", "cp -r tree half"):
+            self.check("deny", command)
+        os.chdir(before)
+
+    def test_links_that_earlier_git_can_restore(self):
+        """前の Git が戻すリンクを、同じ行の続く操作が通る形を拒否する。"""
+        for name, target in (("l", ".git/hooks"), ("sub/l", "../.claude"), ("k", "../plugin")):
+            os.symlink(target, self.wt / name)
+        for command in ("add -f .", "-c user.name=a -c user.email=a@b commit -qm x"):
+            subprocess.run(f"git {command}", shell=True, cwd=self.wt, check=True)
+        for name in ("l", "sub/l", "k"):
+            (self.wt / name).unlink()
+
+        def verdict(command):
+            return PERMISSION.decide({"tool_name": "Bash", "tool_input": {"command": command},
+                                      "cwd": str(self.wt)}, self.env)
+
+        for before in ("git restore -- l sub/l k && ", "git checkout -- sub/l ; ", "git reset -- f && "):
+            for end in ("l/", "l/.", "l/./", "l//", "./l/.", "sub/l/", "sub/l/.", "k/", "d/../l/."):
+                for move in ("mv", "mv -f"):
+                    command = f"{before}git {move} f {end}"
+                    with self.subTest(command=command):
+                        got = verdict(command)
+                        self.assertEqual("deny", got[0], got)
+        # 戻ったリンクを通すのは移動だけではないので、リンクを戻す git は、行の最後に単独で置いたときだけ許す
+        for command in ("git restore -- l && sort -o l/x f", "git checkout -- l ; sort --output=l/x f",
+                        "sort -o l/x f | git restore -- l", "git restore -- k && cat k/x",
+                        "git restore -- f l && ls", "git restore --source=HEAD -- sub/l || cat f",
+                        "git restore -- l && echo x > new", "git mv l new && sort -o new/x f",
+                        "git reset -- l && git checkout -- l && sort -o l/x f",
+                        "git restore -- l && git mv l new && sort -o new/x f"):
+            with self.subTest(command=command):
+                got = verdict(command)
+                self.assertEqual("deny", got[0], got)
+        for command in ("git restore -- l", "git restore -- l && echo done", "true | git restore -- l",
+                        "git reset -- l && git status", "git checkout -- sub/l", "sort f && git restore -- k",
+                        "CDPATH= cd -P -- sub && git restore -- l", "git restore -- f && sort -o new f",
+                        "git restore -- f && cat f"):
+            with self.subTest(command=command):
+                got = verdict(command)
+                self.assertEqual("allow", got[0], got)
+        # 前の部分が行き先をフォルダにすると、元の名前のままその中に入る
+        (self.wt / ".claude/reviews/.gitmodules").write_text("x")
+        subprocess.run(["git", "add", "-f", ".claude/reviews/.gitmodules"], cwd=self.wt, check=True)
+        for command, want in (("mkdir b && git mv .claude/reviews/.gitmodules b", "deny"),
+                              ("git mv .claude/reviews/.gitmodules b", "allow"), ("mkdir b && git mv f b", "allow")):
+            with self.subTest(command=command):
+                got = verdict(command)
+                self.assertEqual(want, got[0], got)
+        # HEAD ではリンク、作業ツリーと index では通常ファイル
+        (self.wt / "l").write_text("x")
+        subprocess.run(["git", "add", "--", "l"], cwd=self.wt, check=True)
+        got = verdict("git restore --staged --worktree -- l && sort -o l/x f")
+        self.assertEqual("deny", got[0], got)
+        for command in ("git mv f new", "git restore -- sub/f && git mv f new", "git restore -- f && git mv f sub/new"):
+            with self.subTest(command=command):
+                got = verdict(command)
+                self.assertEqual("allow", got[0], got)
+
+    def test_git_paths_that_pass_links(self):
+        """Git は途中のリンクをたどらずに字面で縮めるので、判定と違う場所を書く形を拒否する。"""
+        (self.wt / "q/x/y").mkdir(parents=True)
+        (self.wt / "q/settings.json").write_text("x")
+        (self.wt / "sub/n").write_text("x")
+        os.symlink("../../q/x/y", self.wt / ".claude/reviews/a")
+        os.symlink("q", self.wt / "lq")
+        for command in ("add -f .", "-c user.name=a -c user.email=a@b commit -qm x"):
+            subprocess.run(f"git {command}", shell=True, cwd=self.wt, check=True)
+        (self.wt / "sub/\\z").write_text("x")
+        os.mkdir(self.wt / ":(literal)zz")
+        os.symlink("../../out", self.wt / ":(literal)zz/b")
+        subprocess.run(["git", "add", "-f", "."], cwd=self.wt, check=True)
+        os.unlink(self.wt / ":(literal)zz/b")
+        (self.wt / ":(literal)zz/b").write_text("x")
+        os.symlink("../out", self.wt / "-f")
+        (self.wt / "x").mkdir()
+        for command, want in (
+            ("git restore -- './:(literal)zz/b' && sort -o './:(literal)zz/b' f", "deny"),
+            ("git checkout -- ':(literal):(literal)zz/b' && sort -o './:(literal)zz/b' f", "deny"),
+            ("git restore --source=HEAD -- 'sub/\\z'", "deny"), ("git reset -- 'sub/\\z'", "deny"), ("git add -- 'sub/\\z'", "deny"),
+            ("git add -- ':(literal)sub/\\z'", "allow"),
+            ("git mv -- -f f x && sort -o x/-f f", "deny"), ("git mv f -- -f x", "deny"), ("git add -- -f f", "deny"),
+            ("git rm -- --cached f", "deny"), ("git mv -f -- f new", "allow"), ("git rm --cached -- f", "allow"),
+            ("git mv -f f .claude/reviews/a/../../settings.json", "deny"),
+            ("git mv f .claude/reviews/a/../../new.json", "deny"),
+            ("git rm -f -- .claude/reviews/a/../../settings.json", "deny"),
+            ("git restore -- lq/settings.json", "deny"), ("git checkout -- lq/../f", "deny"),
+            ("git add -- lq/settings.json", "deny"),
+            ("git add -- q/settings.json", "allow"), ("git add -- ':(literal)sub/n'", "allow"),
+            ("git add -- ':(literal)sub/../f'", "allow"), ("git add -- ':(literal)lq/../f'", "deny"),
+            ("git mv f ':(literal)new'", "deny"), ("git mv -f f ':(literal)./../../settings.json'", "deny"),
+            ("git mv ':(literal)sub/n' z", "deny"), ("git --literal-pathspecs restore -- ':(literal)sub/n'", "deny"),
+            ("git --literal-pathspecs rm -f -- ':(literal)sub/n'", "deny"), ("git --literal-pathspecs add -- f", "allow"),
+            ("git diff -- nx/../f", "deny"),
+            ("git restore -- ./sub/../f", "allow"), (f"git restore -- {self.wt.resolve()}/f", "allow"),
+            ("git -C sub restore -- n", "allow"), ("git mv f q/new", "allow"),
+            ("git diff -- lq/settings.json", "allow"),
+        ):
+            with self.subTest(command=command):
+                got = PERMISSION.decide({"tool_name": "Bash", "tool_input": {"command": command},
+                                         "cwd": str(self.wt.resolve())}, self.env)
+                self.assertEqual(want, got[0], got)
+
+    def test_format_patch_does_not_write_through_links(self):
+        (self.wt / "q").mkdir()
+        (self.wt / "clean").mkdir()
+        os.symlink("../.git/hooks/pre-commit", self.wt / "q/0001-x.patch")
+        os.symlink("../q/0001-x.patch", self.wt / "sub/0001-x.patch")
+        os.mkdir(self.wt / "--")
+        os.symlink("../q/0001-x.patch", self.wt / "--/0001-x.patch")
+        config = self.wt.parent / "gitconfig"
+        config.write_text("")
+        for command, cwd, want in (
+            ("git format-patch -1 -o q", ".", "deny"), ("git format-patch -oq -1", ".", "deny"),
+            ("git format-patch -1 -o clean -o q", ".", "deny"), ("git format-patch -1", "sub", "deny"),
+            ("git -C sub format-patch -1", ".", "deny"),
+            ("git format-patch -1 -o clean", ".", "allow"), ("git format-patch -1 -o new", ".", "allow"),
+            ("git format-patch -1 -o --", ".", "deny"), ("git format-patch -o -- -1", ".", "deny"),
+            ("git format-patch -1 -o -- -o clean", ".", "deny"), ("git format-patch -1 -o q --stdout", ".", "deny"),
+            ("git format-patch -1 --stdout", "sub", "allow"), ("git format-patch -1", ".", "allow"),
+            ("git format-patch -1 -- -o q", ".", "allow"),
+            ("git format-patch -1 -v -o HEAD", ".", "deny"), ("git format-patch -1 -nv -o HEAD", ".", "deny"),
+            ("git format-patch -1 -v --stdout", "clean", "deny"), ("git format-patch -1 -v -- -o q", "clean", "deny"),
+            ("git format-patch -1 -v -- -o../ESC", "clean", "deny"), ("git format-patch -1 -v 2 -o q", ".", "deny"),
+            ("git format-patch -1 -v 2 -o clean", ".", "allow"),
+            ("git format-patch -1 -o nx/../q", ".", "deny"), ("git format-patch -1 -oq/nx/..", ".", "deny"),
+            ("git format-patch -1 -o nx/ny/../../q", ".", "deny"), ("git format-patch -1 -o new/../clean", ".", "deny"),
+        ):
+            self.patch(want, command, cwd, config)
+        config.write_text("[format]\n\toutputDirectory = q\n")
+        for command, want in (("git format-patch -1", "deny"), ("git format-patch -1 -o clean", "allow"),
+                              ("git format-patch -1 --stdout", "allow")):
+            self.patch(want, command, ".", config)
+
+    def test_dotdot_after_missing_or_linked_folder_is_denied(self):
+        """今フォルダでない物(前の部分がフォルダにしうる)やリンクを通って戻る書き方は、行き先を先に読まずに拒否する。"""
+        (self.wt / "q").mkdir()
+        os.symlink("../.git/config", self.wt / "q/f")
+        os.symlink("q", self.wt / "lq")
+        (self.wt / "z").write_text("x")
+        (self.wt / "deep/r/d").mkdir(parents=True)
+        (self.wt / "there").mkdir()
+        os.symlink("deep/r", self.wt / "lk")
+        for command in (
+            "rm z && mkdir z && cp f z/../q && git status", "mv z z2 && mkdir z && cp -r f z/../q", "cat z/../f",
+            "mkdir lk/d/../../there && cp f lk/d/../../there/../q", "cat lk/d/../../there/../q",
+            "mkdir nx && cp f nx/../q && git status", "mkdir nx && cp -r f nx/../q", "mkdir nx; mv f nx/../q",
+            "cp f q/nx/..", "cp -r lq/nx/.. new", "echo a > nx/../f", "rm nx/../f", "cat nx/../f", "touch lq/../f",
+            "tar xf f && bash {plugin}/s.sh --other nx/../q", "git -C nx/../sub status", "git add -- nx/../f",
+        ):
+            self.check("deny", command.replace("{plugin}", self.env["plugin_root"]))
+        for command in ("cp f sub/../new", "cat sub/../f", "echo a > sub/../f", "mkdir nx && cp f nx/x"):
+            self.check("allow", command)
+
+    def test_links_named_like_options_are_paths(self):
+        """`-` で始まる名前のリンクは、オプションの値の渡し方のどれでも、パスとして見る。"""
+        for name, target in (("-g", ".git/config"), ("--long", ".git/config"), ("--a=b", "../out"), ("-ok", "f")):
+            os.symlink(target, self.wt / name)
+        for name in ("-g", "--long", "--a=b"):
+            for form in ("sort -o {}", "sort -o{}", "sort -ro{}", "sort --output={}", "sort --output {}", "sort -- {}"):
+                self.check("deny", f"{form.format(name)} f")
+        for command in ("sort -o -ok f", "sort -r f", "sort --reverse f", "sort -o new f", "sort --output=new f"):
+            self.check("allow", command)
+
+    def patch(self, want, command, cwd, config):
+        """git の設定を実際に読ませて判定する(利用者の設定は使わない)。"""
+        with self.subTest(command=command, cwd=cwd), mock.patch.dict(
+                os.environ, {"GIT_CONFIG_GLOBAL": str(config), "GIT_CONFIG_SYSTEM": "/dev/null"}):
+            got = PERMISSION.decide({"tool_name": "Bash", "tool_input": {"command": command},
+                                     "cwd": str(self.wt / cwd)}, self.env)
+            self.assertEqual(want, got[0], got)
+
+    def test_links_placed_by_copy_and_move(self):
+        """置いたリンクは判定のときには無いので、同じ行のほかのコマンドが裸の名前で使う形も拒否する。"""
+        (self.wt / "tree").mkdir()
+        (self.wt / "g").write_text("g")
+        os.symlink(".git/hooks/pre-commit", self.wt / "sub/hk")  # 今の場所では、無い所を指す
+        os.symlink("../f", self.wt / "tree/u")
+        for place, name in (("mv sub/hk new", "new"), ("cp -r tree/u new", "new"), ("cp -r tree/u g", "g"),
+                            ("cp -r tree t2", "t2/u"), ("mv tree t2", "t2/u")):
+            self.check("allow", place)
+            self.check("allow", f"{place} && echo done")
+            for use in (f"sort -o {name} f", f"sort -o{name} f", f"sort --output={name} f", f"sort -o ./{name} f",
+                        f"cat {name}", f"cat < {name}", "git status"):
+                self.check("deny", f"{place} && {use}")
+            self.check("deny", f"{place} ; sort -o {name} f")
+            self.check("deny", f"sort -o {name} f | {place}")
+            self.check("deny", f"sort -o {name} f | true | {place}")
+            self.check("deny", f"{place} && echo a < {name}")
+            self.check("deny", f"{place} && LANG=C true")
+        # 1 つのコマンドの中で、先の元が置いたリンクを、後の元が通して書く
+        for part, text in (("m1/e", None), ("m2/e", "[core]")):
+            (self.wt / part).mkdir(parents=True)
+            if text:
+                (self.wt / part / "s").write_text(text)
+        os.symlink("../../.git/config", self.wt / "m1/e/s")
+        (self.wt / "q").mkdir()
+        for command in ("cp -r m1/e m2/e q", "cp -R m1/e m2/e q/", "cp -rp m1/e m2/e q", "cp -r m1/e/. m2/e/. q",
+                        "mv m1/e m2/e q"):
+            self.check("deny", command)
+        for command in ("cp f g q", "cp -r sub/deep m2 q", "mv f g q", "mv f new && cat new", "cp f new && sort -o new g", "cp -r sub/deep d2 && ls d2"):
+            self.check("allow", command)
+
+    def test_fixed_place_by_name_and_link_limit(self):
+        # /dev/fd がリンクでない機械(Mac)でも、名前で止める
+        with mock.patch.object(PERMISSION.os, "readlink", side_effect=OSError):
+            for path in ("/dev/fd", "/dev/fd/3", "/dev/./fd/../fd/3"):
+                with self.assertRaises(PERMISSION.Denied):
+                    PERMISSION.check_fixed(path)
+            for path in ("/dev/null", "/dev/fdx", str(self.wt / "dev/fd/3")):
+                PERMISSION.check_fixed(path)
+        os.symlink("loop", self.wt / "loop")
+        self.check("deny", "rm loop")
+
+    def test_unreadable_place_is_denied(self):
+        lstat = os.lstat
+
+        def fail(path, *args, **kwargs):
+            if str(path).endswith("/sub/HEAD"):
+                raise PermissionError(13, "denied")
+            return lstat(path, *args, **kwargs)
+
+        with mock.patch.object(PERMISSION.os, "lstat", side_effect=fail):
+            self.check("deny", "git -C sub status")
+
+    def test_place_changed_in_the_same_line_is_denied(self):
+        self.shape("bare")
+        self.shape("half", "HEAD", "objects")
+        for command in (
+            "printf x > sub/HEAD && git -C sub status", "touch sub/HEAD && git -C sub/deep status",
+            "mkdir half/refs && git -C half status", "cp -r bare/refs half && git -C half status",
+            "mv bare/refs half/refs && git -C half status", "cp bare/HEAD sub/head && git -C sub status",
+            "rm -r sub/deep && cp -r bare sub/deep && git -C sub/deep status",
+            "mv sub old && cp -r bare sub && git -C sub status",
+            "git -C sub status | cp bare/HEAD sub/HEAD", "git -C sub status | tee sub/HEAD",
+            "tar xf a.tar && git -C sub status", "git -C sub status | tar xf a.tar",
+            "git -C sub status | cat > sub/HEAD",
+            "sed -i 1p f && git -C sub status",
+            "touch sub/HEAD && " + self.PUSH.replace("git ", "git -C sub ", 1),
+        ):
+            self.check("deny", command)
+
+    def test_place_restored_by_git_is_denied(self):
+        for args in (("add", "sub/f"), ("-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qm", "x")):
+            subprocess.run(["git", *args], cwd=self.wt, check=True)
+        for command, behavior in (("git checkout -- sub/f", "allow"), ("git checkout -- sub/f && git status", "allow"),
+                                  ("git checkout -- sub/f && git -C sub status", "deny")):
+            with self.subTest(command=command):
+                got = PERMISSION.decide({"tool_name": "Bash", "tool_input": {"command": command},
+                                         "cwd": str(self.wt)}, self.env)
+                self.assertEqual(behavior, got[0], got)
+
+    def test_place_changed_through_a_link_is_denied(self):
+        self.shape("half", "objects", "refs")
+        os.symlink("half/HEAD", self.wt / "link")
+        for write in ("printf x > link", "printf x | tee link", "touch link", "cp f link"):
+            self.check("deny", f"{write} && git -C half status")
+            self.check("deny", f"{write} && bash {self.pr}/skills/x.sh take --cwd half")
+        self.check("deny", "printf x > ../link && git status", "half")
+        self.check("deny", "printf x > ../link && gh auth status", "half")
+        self.check("allow", "printf x > link && git status")
+
+    def test_ordinary_lines_stay_allowed(self):
+        for command in (
+            "touch sub/x && git -C sub status", "mkdir sub/new && git -C sub status",
+            "git -C sub status --short | head -3", "git -C sub status > .claude/reviews/x",
+            "cat sub/f 2>/dev/null; git -C sub status", "tar xf a.tar && git status",
+            "touch HEAD && git status",
+        ):
+            self.check("allow", command)
+        name = "create-task/scripts/task-digest.py"
+        script = self.pr / "skills" / name
+        script.parent.mkdir(parents=True)
+        script.write_text("")
+        for option in ("", "-B "):
+            self.check("allow", f"git -C sub show HEAD:./f | python3 {option}{script} -")
+            self.check("allow", f"python3 {option}{script} f && git -C sub status")
+        self.check("deny", "git -C sub show HEAD:./f | python3 sub/f -")
+
+    def test_scripts_are_checked_by_place_and_arguments(self):
+        self.shape("bare")
+        (self.wt / "bare/in").mkdir()
+        self.shape("dotted/.git")
+        self.shape("-bare")
+        self.shape("--b")
+        scripts = self.pr / "skills/do-task/scripts"
+        scripts.mkdir(parents=True)
+        (scripts / "one.sh").write_text("")
+        run = f"bash {scripts}/one.sh"
+        for place in ("bare", "bare/in", "dotted", str(self.wt / "bare"), "sub/../bare"):
+            for option in ("--cwd", "--dir", "--root", "--top", "--project-root", "--cw", "--pro"):
+                self.check("deny", f"{run} take {option} {place}")
+                self.check("deny", f"{run} take {option}={place}")
+            self.check("deny", f"{run} {place}")
+            self.check("deny", f"{run} --other {place}")
+        self.check("deny", f"{run} --cwd {self.wt}", "bare")
+        self.check("deny", f"{run} --cwd missing/deep/../../bare")
+        self.check("deny", f"touch sub/HEAD && {run} --cwd sub")
+        for command in (f"{run} --any-name bare", f"{run} --any-name=bare/HEAD", f"{run} --any-name bare/new/x",
+                        f"cp -r bare made && {run} --any-name made", f"mkdir made made/refs && {run} -Cmade",
+                        f"npm test && {run} --cwd sub", f"npm test && {run} --cwd bare",
+                        f"{run} --cwd sub | cp -r bare sub/x", f"{run} --x=y=bare",
+                        f"ln -s bare new && {run} take --cwd new", f"ln -s bare new && {run} take --cwd=new",
+                        f"{run} take --cwd -bare", f"{run} take --cwd --b --task-md f", f"{run} take --cwd=-bare",
+                        f"tar xf a.tar && {run} take --cwd -new", f"tar xf a.tar && {run} --other sub",
+                        f"{run} --other nn | mkdir nn", f"tar xf a.tar && {run} take --cw new/in", f"tar xf a.tar && {run} take --root f"):
+            self.check("deny", command)
+        for command in (f"npm test && {run} f", f"npm test && {run} --cwd . --out .claude/reviews/x", f"npm test && {run} take --cwd {self.wt} --out .claude/reviews/x",
+                        f"{run} take && {run} verify --mode stage", f"mkdir sub/new && {run} f",
+                        f"{run} --out .claude/reviews/x | tail -3",
+                        f"{run} --out .claude/reviews/x | tee .claude/reviews/log"):
+            self.check("allow", command)
+        os.symlink("../outside", self.wt / "-out")
+        os.symlink("sub", self.wt / "-in")
+        (self.wt.parent / "outside").mkdir()
+        self.check("deny", f"{run} take --cwd -out")
+        self.check("allow", f"{run} take --cwd -in")
+        launch = self.pr / "bin/launch.sh"
+        launch.parent.mkdir()
+        launch.write_text("")
+        self.check("deny", f"sh {launch} snapshot --top bare")
+        self.check("allow", f"sh {launch} snapshot --top .")
+        for place in (".", "sub", "sub/deep", str(self.wt)):
+            self.check("allow", f"{run} --cwd {place}")
+            self.check("allow", f"{run} --cwd={place} --out .claude/reviews/x --exclude '^bare$'")
+            self.check("allow", f"{run} status", place)
+
+    def test_reviews_cannot_hold_a_git_directory(self):
+        self.shape("bare")
+        (self.wt / ".claude/reviews/k").mkdir()
+        for name in (".git", ".GIT", ".git/config", "k/.git", "k/.Git/HEAD"):
+            at = f".claude/reviews/{name}"
+            for command in (f"mkdir {at}", f"cp -r bare {at}", f"mv bare {at}", f"printf x > {at}",
+                            f"printf x >> {at}", f"touch {at}", f"printf x | tee {at}"):
+                self.check("deny", command)
+            for tool, key in (("Write", "file_path"), ("Edit", "file_path"), ("MultiEdit", "file_path"),
+                              ("NotebookEdit", "notebook_path")):
+                with self.subTest(tool=tool, name=name):
+                    got = PERMISSION.decide({"tool_name": tool, "tool_input": {key: str(self.wt / at)},
+                                             "cwd": str(self.wt)}, self.env)
+                    self.assertEqual("deny", got[0], got)
+        for name in (".gitignore", "x.git", "git", "k/x"):
+            self.check("allow", f"printf x > .claude/reviews/{name}")
+            got = PERMISSION.decide({"tool_name": "Write", "tool_input": {
+                "file_path": str(self.wt / ".claude/reviews" / name)}, "cwd": str(self.wt)}, self.env)
+            self.assertEqual("allow", got[0], got)
+
+
 if __name__ == "__main__":
     unittest.main()
 
