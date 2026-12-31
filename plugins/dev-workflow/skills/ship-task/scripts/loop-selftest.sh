@@ -3469,6 +3469,8 @@ PWT=""
 # v16 の §8 の受け方(D22 ④ の書き方)
 pa "事前検査を直接実行(bash <プラグインルート>/…/diff-snapshot.sh --cwd <worktree> --precheck)" Bash \
   "$(bash_in "bash $PP/skills/do-task/scripts/diff-snapshot.sh --cwd $PW --precheck")"
+pa "事前検査を共通の入口から実行(bash \"<プラグインルート>/bin/dev-workflow/launch.sh\" diff-snapshot --cwd <worktree> --precheck)" Bash \
+  "$(bash_in "bash \"$PP/bin/dev-workflow/launch.sh\" diff-snapshot --cwd $PW --precheck")"
 pa "git hash-object .claude/reviews/msg.txt" Bash "$(bash_in 'git hash-object .claude/reviews/msg.txt')"
 pa "cat < .claude/reviews/msg.txt" Bash "$(bash_in 'cat < .claude/reviews/msg.txt')"
 pa "gh pr create --title t --body-file - < .claude/reviews/pr.md" Bash "$(bash_in 'gh pr create --title t --body-file - < .claude/reviews/pr.md')"
@@ -3518,6 +3520,8 @@ pdk "H40: gh の複数 stdin を拒否" other Bash "$(bash_in 'gh pr create --ti
 pdk "H40: gh の pipe stdin を拒否" other Bash "$(bash_in 'cat .claude/reviews/pr.md | gh pr create --title t --body-file -')"
 pa "H40: gh pr view の state query を許す" Bash "$(bash_in 'gh pr view 1 --json state')"
 pdk "旧い受け方(tmp=\"\$(mktemp)\" && …)" other Bash "$(bash_in "tmp=\"\$(mktemp)\" && bash $PP/skills/do-task/scripts/diff-snapshot.sh --cwd $PW --precheck > \"\$tmp\"")"
+pdk "共通の入口でも、旧い受け方(tmp=\"\$(mktemp)\" && …)" other Bash \
+  "$(bash_in "tmp=\"\$(mktemp)\" && bash \"$PP/bin/dev-workflow/launch.sh\" diff-snapshot --cwd $PW --precheck > \"\$tmp\"")"
 pdk "TOP=\$(git rev-parse --show-toplevel)" other Bash "$(bash_in 'TOP=$(git rev-parse --show-toplevel)')"
 pdk "git -C \"\$TOP\" rev-parse HEAD" other Bash "$(bash_in 'git -C "$TOP" rev-parse HEAD')"
 # v18・v19: test の検査・git -c の値・2>/dev/null の後のリダイレクト

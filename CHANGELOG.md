@@ -2,6 +2,39 @@
 
 v4.2.0 以前は commit 履歴を参照。
 
+## v4.57.0
+
+### 追加
+
+- 段階 3 の 2 つの道具を、Rust 実行ファイル `dev-workflow` の `diff-snapshot` と `implement-guard` として配布する。`DEV_WORKFLOW_ENGINE=rust` のときだけ使う。未設定と `legacy` は、今までどおり同梱の旧版(`.sh`)で動く。([Issue #626](https://github.com/Yuki-Maeda-valour/workflow/issues/626))
+
+### 変更
+
+- do-task と ship-task は、この 2 つの道具を共通入口 `bin/dev-workflow/launch.sh` から起動する。`DEV_WORKFLOW_ENGINE` を設定していない人に変わるのは、次の 6 つである。
+  - `DEV_WORKFLOW_ENGINE` が空文字か知らない値のとき、2 つの道具も終了 2 で止まる(今までは旧版で動いた)。
+  - `BASH_ENV` を設定していると、2 回読まれる。
+  - 起動の前に作業場所が消えていると、bash の警告が 2 行になる。終了値は同じ。
+  - bash の起動時の表示を増やす設定をしていると、入口の分も標準エラーに出る。`xtrace` と `BASH_XTRACEFD=1` を重ねると、入口が終了 1 で止まる。
+  - 旧版の `.sh` の起動だけを許す許可の設定では、`bash "<プラグインルート>/bin/dev-workflow/launch.sh" …` を許す設定が要る。
+  - 無人ループの環境の照合で読む量が、実行ファイルが大きくなった分だけ増える。
+- `rust` の 2 つの道具は、標準出力か標準エラーが閉じていれば、何もせずに終了 1 で止まる。旧版が成功で終わる場面でも止まる。
+- 実行ファイルを、大きさを優先する設定で作る。
+
+### 修正
+
+- `DEV_WORKFLOW_ENGINE=rust` の無人ループが、`.claude/project-profile.yml` のまれな書き方で、旧版と違う結果になることがあったのを直した。([Issue #574](https://github.com/Yuki-Maeda-valour/workflow/issues/574))
+- `DEV_WORKFLOW_ENGINE=rust` の無人ループが、まれな条件で、旧版と同じように止まるようにした。
+- 道具の版の確かめ(`tool-versions.sh`)が、起動できない道具を「足りる」と出すことがあったのを直した。([Issue #609](https://github.com/Yuki-Maeda-valour/workflow/issues/609))
+
+## v4.56.2
+
+### 修正
+
+- 無人ループの許可の判定(`loop-permission.py`)の、`git` と `gh` と同梱スクリプトの扱いを厳しくした。判定が今までより厳しくなり、拒否が増える形がある。無人ループを使っている場合は、この版への更新を勧める。
+  - フォルダを移る操作の後の `git` と同梱スクリプトは、ほかのコマンドと同じ行に並べず、別々の呼び出しに分ける。
+  - パスは、できるだけ途中に `..` を含まない形で書く。
+- 無人ループの文書(`loop.md` の「受け入れる限界」)に、許可の判定は隔離の代わりにはならないことを書いた。
+
 ## v4.56.1
 
 ### 修正

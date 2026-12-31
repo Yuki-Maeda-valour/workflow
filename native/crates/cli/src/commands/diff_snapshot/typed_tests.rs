@@ -537,7 +537,11 @@ fn legacy_mutants(passed: &mut Vec<String>) {
     );
     passed.extend(["legacy-typed-0458".into(), "legacy-typed-0459".into()]);
     let root = repository();
-    let oid = String::from_utf8(trim_lf(fixture_git(&root.0, &["rev-parse", "HEAD"]))).unwrap();
+    let oid = String::from_utf8(super::bytes::trim_lf(fixture_git(
+        &root.0,
+        &["rev-parse", "HEAD"],
+    )))
+    .unwrap();
     fixture_git(
         &root.0,
         &[

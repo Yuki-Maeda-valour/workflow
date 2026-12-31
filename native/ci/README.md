@@ -64,6 +64,7 @@ python3 -B native/ci/build.py r4d5 --platform linux-x86_64
 - `r4m-universal`: `combine`の後に、署名後のMac共通の`integrate_guard_contract`を、Intel/Apple Siliconの両CPUで専用比較します(署名し直しません)。`r4m`のMacと同じ一覧を流します。
 - `package`: Linux 2 本と最終 Mac 1 本を集め、`make_dist.py` の検査を通して tar に包みます。
 - `d2`・`d2-universal`: D2(#542)の製品の実行ファイルでの比較の必須ジョブです([D2の節](#d2の必須比較製品の実行ファイル))。
+- `d3-guard`・`d3-guard-universal`・`d3-snapshot`・`d3-snapshot-universal`: D3(#626)の、配る実行ファイルでの2つの道具の比較の必須ジョブです([D3の節](#d3の必須比較配る実行ファイル))。
 - `r4d1`: `build` の後の必須ジョブです。上限は 30 分です。次の比較のコマンドを `quality()` と同じ環境で流し、比較のテストがちょうど 1 件合格したことを確かめます。比較のテストには `#[ignore]` の印があり、通常の `cargo test` では流れません(結果は `ignored`)。
   - `cargo test --locked -p dev-workflow-cli --test diagnostic_reftable -- --ignored --exact rust_matches_the_legacy_reftable_reader_on_every_input`
 - `r4d3`: `build` の後の必須ジョブです(R4D-3 #485)。上限は 30 分です。`r4d1` と同じく、次の比較のコマンドを `quality()` と同じ環境で流し、比較のテストがちょうど 1 件合格したことを確かめます。比較のテストには `#[ignore]` の印があり、通常の `cargo test` では流れません(結果は `ignored`)。
@@ -100,7 +101,7 @@ Rust 側の修正を含む実体を識別できるように、付属する各フ
 ## CIのジョブの分け方とまとめ方(#603)
 
 Mac の CI は、同時に 5 台までしか動きません。小さいジョブが多いと、割り当ての待ちと準備の回数が増えます。
-そこで `build` を 3 つに分け、Mac の検査を 20 のジョブにまとめました(R4M の 3 つは #605 で足しました)。検査は減らしていません。
+そこで `build` を 3 つに分け、Mac の検査を 21 のジョブにまとめました(R4M の 3 つは #605、`mac-intel-tools-4` は #626 で足しました)。検査は減らしていません。
 決めた理由・見込み・実測は [design.md](../../docs/design.md#ciのジョブの分け方とまとめ方603) と [testing.md](../../docs/testing.md#ciの時間の記録603) にあります。
 
 ```mermaid
@@ -114,7 +115,7 @@ flowchart LR
   build --> cpu["s3d・r4d4・r4d5・r4v"]
   tools --> cpu
   combine --> bundles["Mac のまとめたジョブ<br>mac-intel-*・mac-apple-*"]
-  combine --> uni["s3d-universal・r4v-universal"]
+  combine --> uni["s3d-universal・r4v-universal<br>d3-snapshot-universal"]
   tools --> uni
   tools -- "tools のある物だけ" --> bundles
   quality & probe & linux & cpu & combine & bundles & uni --> distribution
@@ -138,13 +139,13 @@ flowchart LR
   - Mac だけの `verify-universal` や `r4n-universal` なども同じです。ジョブの名前としては残りません。
   - ほかの節にある、まとめた操作のジョブの上限は、まとめたジョブの上限を計算する元の値です。
 - ほかの節に、`build` が単体検査や R4B・R4R・S2L の比較を流すとあるとき、CI では、単体検査は `quality`、比較は `build-probe` が流します。
-- まとめないジョブは、`build`・`quality`・`build-probe`・`s3d`・`s3d-universal`・`r4d4`・`r4d5`・`r4v`・`r4v-universal`・`combine`・`mac-tools` です。
+- まとめないジョブは、`build`・`quality`・`build-probe`・`s3d`・`s3d-universal`・`d3-snapshot-universal`・`r4d4`・`r4d5`・`r4v`・`r4v-universal`・`combine`・`mac-tools` です。
 
 ### まとめ方の表
 
 正本は `check_workflow.py` の `MAC_BUNDLES` です。見込みは計算で、準備を含みます。
 
-| ジョブ | 操作 | 見込み(計算) | 上限 |
+| ジョブ | 操作 | 見込み(計算。実測と書いた行は実測) | 上限 |
 |---|---|---|---|
 | `mac-intel-1` | `r4n`・`r4e`・`implement-guard`・`implement-guard-compare-universal` | 40 分 | 225 分 |
 | `mac-intel-2` | `r4n-universal`・`r4q` | 40 分 | 190 分 |
@@ -153,23 +154,24 @@ flowchart LR
 | `mac-intel-5` | `d2-universal`・`r4g-universal`・`implement-guard-compare` | 40 分 | 200 分 |
 | `mac-intel-6` | `s2e-universal`・`r4g`・`implement-agent` | 40 分 | 170 分 |
 | `mac-intel-7` | `r4h`・`r4h-universal`・`r4a-rest-universal`・`r4l-universal`・`implement-guard-take` | 40 分 | 280 分 |
-| `mac-intel-8` | `r4a-rest`・`r4d1`・`r4u`・`r4e-universal`・`r4d2b`・`implement-guard-universal`・`implement-agent-universal`・`implement-guard-take-universal`・`r4k`・`r4k-universal` | 30 分と、`r4k` の 2 つ(単独の時間は未測定) | 285 分 |
-| `mac-intel-9` | `review-agent`・`review-agent-universal` | 23 分(まとめた形では未測定) | 140 分 |
+| `mac-intel-8` | `r4a-rest`・`r4d1`・`r4u`・`r4e-universal`・`r4d2b`・`implement-guard-universal`・`implement-agent-universal`・`implement-guard-take-universal`・`r4k`・`r4k-universal` | 33.0 分(実測。run 52846096397 の job 全体。うち `r4k` の 2 つは 6.5 分) | 285 分 |
+| `mac-intel-9` | `review-agent`・`review-agent-universal` | 23.8 分(実測。run 52846096397 の job 全体) | 140 分 |
 | `mac-intel-tools-1` | `r4c`・`r4d3b`・`r4c-universal` | 32 分 | 145 分 |
-| `mac-intel-tools-2` | `r4m` | 約 32 分(実測。run 52560609630 の job 全体) | 80 分 |
-| `mac-intel-tools-3` | `r4m-universal` | `r4m` と同じくらい(未測定) | 80 分 |
+| `mac-intel-tools-2` | `r4m` | 25.0 分(実測。run 52846096397 の job 全体。前の run 52560609630 では約 32 分) | 80 分 |
+| `mac-intel-tools-3` | `r4m-universal` | 25.7 分(実測。run 52846096397 の job 全体) | 80 分 |
+| `mac-intel-tools-4` | `d3-guard-universal` | 未測定 | 110 分 |
 | `mac-apple-1` | `r4n`・`r4a-rest-universal`・`r4u`・`implement-agent`・`implement-guard-universal`・`implement-guard-compare` | 40 分 | 315 分 |
 | `mac-apple-2` | `r4n-universal`・`r4a-rest`・`r4q`・`implement-guard`・`implement-guard-take` | 40 分 | 355 分 |
 | `mac-apple-3` | `s2e`・`verify-universal`・`s2e-universal`・`implement-agent-universal`・`implement-guard-compare-universal` | 40 分 | 295 分 |
 | `mac-apple-4` | `d2-universal`・`r4g`・`r4g-universal`・`r4h`・`r4h-universal`・`r4d2b`・`implement-guard-take-universal` | 40 分 | 350 分 |
-| `mac-apple-5` | `r4j`・`r4l`・`r4l-universal`・`r4k`・`r4k-universal`・`r4e`・`r4e-universal`・`r4d1`・`r4d3`・`r4d2` | 22 分と `r4k` の 2 つ(単独の時間は未測定) | 345 分 |
-| `mac-apple-6` | `review-agent`・`review-agent-universal` | 21 分(まとめた形では未測定) | 140 分 |
-| `mac-apple-tools-1` | `r4c`・`r4d3b`・`r4c-universal` | 21 分 | 145 分 |
-| `mac-apple-tools-2` | `r4m`・`r4m-universal` | 約 26 分(`r4m` の job 全体 15 分 + 比較 11 分。計算) | 140 分 |
+| `mac-apple-5` | `r4j`・`r4l`・`r4l-universal`・`r4k`・`r4k-universal`・`r4e`・`r4e-universal`・`r4d1`・`r4d3`・`r4d2` | 23.0 分(実測。run 52846096397 の job 全体。うち `r4k` の 2 つは 3.7 分) | 345 分 |
+| `mac-apple-6` | `review-agent`・`review-agent-universal` | 23.0 分(実測。run 52846096397 の job 全体) | 140 分 |
+| `mac-apple-tools-1` | `r4c`・`r4d3b`・`r4c-universal`・`d3-guard-universal` | 21 分と `d3-guard-universal`(未測定) | 235 分 |
+| `mac-apple-tools-2` | `r4m`・`r4m-universal` | 21.1 分(実測。run 52846096397 の job 全体) | 140 分 |
 
 - 1 つが約 40 分までになるように組みました。
   - R4M(#605・#606)は、Intel の比較 1 回が 24 分です。2 つを同じジョブに入れず、ほかの操作とも混ぜません。
-  - 見込みは、R4X-3(#566)の比較を `implement-agent` に足す前の計算です。足した後の時間は、まとめた形では測っていません。
+  - 見込みは、R4X-3(#566)の比較を `implement-agent` に足す前の計算です。足した後のジョブ全体の時間は、run 52846096397 で `mac-intel-6` が 36.3 分、`mac-apple-1` が 46.2 分でした。
   - `review-agent` の 2 つは、R4X-5(#568)の比較を足して 1 回が約 10 分になりました。ほかのジョブは約 40 分まで埋まっているので、2 つだけのジョブに分けました。
 - 上限は、準備 15 分 + 操作ごとの上限の合計 + 5 分です。360 分以上になると、`check_workflow.py` が止めます。
 - どれも `combine` を待ちます。CPU ごとの tar と署名後の tar を両方受け取ります。
@@ -209,18 +211,18 @@ python3 -B native/ci/mac_coverage.py --before <直す前の commit> --before ori
 
 ### 流し直し
 
-- まとめたジョブが 1 つ落ちると、流し直しはそのジョブの全部の操作になります。見込みは最長で約 40 分です(計算)。
+- まとめたジョブが 1 つ落ちると、流し直しはそのジョブの全部の操作になります。見込みは最長で約 40 分です(計算)。run 52846096397 の実測の最長は、`mac-apple-3` の 49.1 分でした。
 - 引き換えに、Mac の割り当ての回数は、2 機種の合計で 80 回から 31 回に減ります(計算。#603 の時の値で、`r4v` と `r4m` は入れていません。数え方は design.md の見込みの表)。
 
 ## Intel Mac の比較の道具を 1 回だけ用意する(#569)
 
-Intel Mac の比較で使う bash と GNU の道具は、ジョブ `mac-tools` が 1 回だけ用意します。道具を使う 11 の操作は、同じ run の成果物から受け取ります。
+Intel Mac の比較で使う bash と GNU の道具は、ジョブ `mac-tools` が 1 回だけ用意します。道具を使う 13 の操作は、同じ run の成果物から受け取ります。
 Homebrew に、Intel Mac 向けの出来上がった部品が一部しか無く、残りをソースから組むと 1 回に 21〜28 分かかるためです。
 
 ```mermaid
 flowchart LR
   policy --> tools["mac-tools<br>brew install を 1 回"]
-  tools -- "成果物 mac-tools-macos-x86_64" --> jobs["s3d・r4v・r4d4・r4d5・s3d-universal・r4v-universal<br>mac-intel-tools-1(r4c・r4d3b・r4c-universal)<br>r4m(Linux)・mac-intel-tools-2・mac-intel-tools-3(r4m・r4m-universal)"]
+  tools -- "成果物 mac-tools-macos-x86_64" --> jobs["s3d・r4v・r4d4・r4d5・s3d-universal・r4v-universal・d3-snapshot-universal<br>mac-intel-tools-4(d3-guard-universal)<br>mac-intel-tools-1(r4c・r4d3b・r4c-universal)<br>r4m(Linux)・mac-intel-tools-2・mac-intel-tools-3(r4m・r4m-universal)"]
   policy --> build --> jobs
   build --> combine --> jobs
   combine --> distribution["distribution(道具を受け取らない)"]
@@ -1027,6 +1029,31 @@ python3 -B native/ci/build.py d2-universal --platform macos-arm64
   - `--only <群>`で一部だけを流すと、最後の行は合格ではなく、終了コードは3です。
   - `--standalone-python <Python>`を渡すと、memfdの名前を持たないそのPythonで読み込み器を動かす群(3件)を足します(CIでは渡さない。CIでは、名前を消した前置きで同じ形を`loader`の群が再現します)。
 
+## D3の必須比較(配る実行ファイル)
+
+#626(D3)で製品の登録表に足した`implement-guard`と`diff-snapshot`を、配る実行ファイルそのもので旧版と比べます。検査専用の実行ファイルのジョブ(`implement-guard*`・`s3d*`)も残します。
+
+```bash
+python3 -B native/ci/build.py d3-guard --platform linux-x86_64
+python3 -B native/ci/build.py d3-guard-universal --platform macos-arm64
+python3 -B native/ci/build.py d3-snapshot --platform linux-x86_64
+python3 -B native/ci/build.py d3-snapshot-universal --platform macos-arm64
+```
+
+| 操作 | 機種 | 使う実行ファイル | 流す比較 |
+|---|---|---|---|
+| `d3-guard` | Linux 2 種 | `build`の1回目の`dev-workflow`(2回が同じことを`cmp`で確かめる) | `check_implement_guard.py`・`check_implement_guard_take.py`・`check_implement_guard_compare.py`の`--product`、`check_d3.py` |
+| `d3-guard-universal` | Mac 2 種 | 署名後のMac共通の`dev-workflow`(署名と2種類のCPUを確かめる) | 同じ。比較の範囲は`signed` |
+| `d3-snapshot` | Linux 2 種 | `d3-guard`と同じ | `check_diff_snapshot.py --product`の全件 |
+| `d3-snapshot-universal` | Mac 2 種 | `d3-guard-universal`と同じ | 同じ |
+
+- 製品は環境変数`DEV_WORKFLOW_TEST_NATIVE_BINARY`で渡します。配らないMacのCPUごとの実行ファイルでは流しません。機種が違えば、比べる前に失敗します。
+- `check_d3.py`は、共通入口`launch.sh`を経た形を、旧版の直接の起動と比べます。Macでは、`implement-guard`の3本を流し終えてから、bash 4以上とGNUの道具を用意して流します。3本は、今までのジョブと同じ道具で流すためです。
+- 上限: `d3-guard`は50分 × 3 + 20分 + 5分 = 175分 < 180分です。`d3-guard-universal`は15分 × 3 + 20分 + 15分(道具の用意)= 80分 < 90分です。`d3-snapshot`の2つは、S3Dの1回分と同じ形の150分です。
+- `d3-snapshot-universal`は、重いので、まとめずに別のジョブにします。
+- `check_workflow.py`は、工程・機種・`needs`(`D3_JOBS`)と上限(`D3_TIMEOUTS`)を確かめます。`test_native_ci.py`の`D3ConnectionTests`が、`build.py`の流れとワークフローの形を確かめます。
+- 手元とCIの時間の記録は[testing.md](../../docs/testing.md#d3の検査)にあります。
+
 ## R4X-1の必須比較と検査専用入口
 
 - 比較器`check_implement_agent.py`(R4X-1 と [R4X-2](#r4x-2で足した比較))と`check_implement_agent_run.py`([R4X-3](#r4x-3で足した比較))を、2つのジョブ`implement-agent`(`build`の後・4機種)と`implement-agent-universal`(`combine`の後・Mac2機種)で流します。`build`と`verify-universal`では流しません(2026-11-12 12:59の決定)。比較の後に、比較器の自己検査(`test_implement_agent*.py`)も流します。
@@ -1377,7 +1404,7 @@ python3 -B native/ci/build.py r4v-universal --platform macos-arm64 --part univer
 | `wrap.py`・`r4v2_wrap.py`・`r4v3_wrap.py`・`inject_actions.py` | 旧版への差し込みと、地点で起こす動作 |
 | `expected/`・`lines.json`・`fields.json`・`tracebacks.json` | 旧版の固定の期待・止まる行の一覧・比べる欄の一覧・呼出履歴を認める件の一覧 |
 | `receipts/`・`receipts.py` | 受領書の見本3つと、形の確かめ |
-| `selftest.py` | 比較器自身の検査(62件)。比較の前に流れます(`--part`の回は、`thin`の1本目だけが流します) |
+| `selftest.py` | 比較器自身の検査(65件)。比較の前に流れます(`--part`の回は、`thin`の1本目だけが流します) |
 
 - `quality()`は、`cargo test --locked -p dev-workflow-cli --example review_guard_contract`を、取り込んだ部品の単体テストを外して実行します。外す名前は、`build.py`の`R4V_IMPORTED_SKIPS`の7つです。
 - Linux 2種・Mac 2種の`build`/`reproduce`は、`review_guard_contract`を`CI_BINARIES`の1つとして各2回作り、tarに入れます。配布物には入りません。

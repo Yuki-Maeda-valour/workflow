@@ -752,6 +752,37 @@ class MainTests(unittest.TestCase):
         self.assertEqual(self.main('--group', '無い群'), 1)        # 比べた件数が 0
 
 
+class ProductForm(unittest.TestCase):
+    """D3(#626): 製品の形(--product)で流さない群の件数と、書き出しの拒否。"""
+
+    def test_the_count_left_to_the_entry_is_fixed(self):
+        self.assertEqual(len(C.CLOSED_SETS) * len(C.CLOSED_SCENARIOS), 24)
+        self.assertEqual(len(C.fixed_json('closed_fds.json')['cases']), 24)
+
+    def test_the_fixed_values_are_not_written_from_the_product(self):
+        with tempfile.TemporaryDirectory() as temp:
+            target = Path(temp) / 'dev-workflow'
+            target.write_text('#!/bin/sh\n')
+            target.chmod(0o755)
+            with mock.patch.dict(os.environ, {C.A.PRODUCT_VARIABLE: str(target)}), mock.patch.object(C.T, 'check_sources'), \
+                    mock.patch.object(C.T, 'FIXTURE', None), mock.patch.object(C.A, 'FIXTURE', None), mock.patch.object(C.A, 'PREFIX', ()), \
+                    mock.patch.object(C, 'REQUIRE_STRACE', False), mock.patch.object(C.T, 'REQUIRE_STRACE', False), \
+                    mock.patch.object(C, 'OLD_READER', False), mock.patch.object(C.sys, 'version_info', (3, 10, 11)), \
+                    self.assertRaisesRegex(SystemExit, '--write-fixed'):
+                C.main(['--product', '--write-fixed', temp])
+
+    def test_the_wrapper_starts_the_product_with_its_command_name(self):
+        with tempfile.TemporaryDirectory() as temp:
+            target = Path(temp) / 'dev-workflow'
+            target.write_text('#!/bin/sh\nprintf "<%s>" "$@"\n')
+            target.chmod(0o755)
+            for prefix, want in (((), b'<compare><a b>'), (('implement-guard',), b'<implement-guard><compare><a b>')):
+                with self.subTest(prefix=prefix), mock.patch.object(C.A, 'PREFIX', prefix):
+                    path, _ = C.write_wrapper(Path(temp) / f'w{len(prefix)}', target)
+                    done = subprocess.run(['bash', str(path), 'compare', 'a b'], capture_output=True)
+                self.assertEqual((done.returncode, done.stdout), (0, want))
+
+
 class RetiredMarkTests(unittest.TestCase):
     """消した境界の印の文字が、実行物とソースに残っていれば不合格。"""
 

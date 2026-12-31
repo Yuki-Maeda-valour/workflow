@@ -10,7 +10,7 @@ import sys
 import tempfile
 import time
 from . import closed_env
-from .compare import Result,exact_ids,fixed,same_result,unchanged
+from .compare import Result,exact_ids,fixed,rust_argv,same_result,unchanged
 
 # 待機させる2道具に加え、旧版とRustの両方が外部実行する一時領域・path解決の道具も記録する。
 # 信号の後にこれらが1回でも起動すれば、後続のGit・ファイル操作へ進んだとみなす。
@@ -198,7 +198,7 @@ def run_cases(binary,*,fixture_type,legacy):
                 profile=fixture.repo/'.claude/project-profile.yml';profile.parent.mkdir();profile.write_bytes(b'secret_paths: []\n')
             try:
                 old,old_observed,_=observe(case,fixture,['bash',str(legacy)],'legacy')
-                new,new_observed,new_calls=observe(case,fixture,[str(binary)],'rust')
+                new,new_observed,new_calls=observe(case,fixture,rust_argv(binary),'rust')
                 same_result(old,new)
                 if old_observed!=new_observed:raise AssertionError('入口の子実行列または完了が旧版と違います')
             except Exception as error:raise AssertionError(f'{case["id"]}: {error}') from error

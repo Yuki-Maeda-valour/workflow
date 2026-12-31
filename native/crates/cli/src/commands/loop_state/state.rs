@@ -103,22 +103,27 @@ pub fn raw_parent(path: &Path) -> Result<(HeldDir, OsString)> {
         OsString::from_vec(tail.to_vec()),
     ))
 }
+/// 旧 os.path.abspath が、現在のディレクトリを読めないときに出す例外。
+pub fn getcwd_failed(error: std::io::Error) -> LegacyException {
+    LegacyException::from(error).external("posixpath.py", "abspath", 384, "cwd = os.getcwd()")
+}
 /// 保存状態の str のパスの文字番号(旧 os.path.abspath と同じく、相対なら現在のディレクトリへつなぐ)。
-pub fn abspath_text(value: &super::json::Text) -> super::json::Text {
+/// 現在のディレクトリを読めなければ、旧版と同じ例外にする。絶対パスでは読まない。
+pub fn abspath_text(value: &super::json::Text) -> Result<super::json::Text> {
     let codes = value.as_codepoints();
     let mut joined = if codes.starts_with(&[47]) {
         Vec::new()
     } else {
         let mut cwd = std::env::current_dir()
             .map(|p| runtime::os_text(p.as_os_str()).as_codepoints().to_vec())
-            .unwrap_or_else(|_| vec![46]);
+            .map_err(getcwd_failed)?;
         if !cwd.ends_with(&[47]) {
             cwd.push(47);
         }
         cwd
     };
     joined.extend_from_slice(codes);
-    super::json::text(normpath_codes(&joined))
+    Ok(super::json::text(normpath_codes(&joined)))
 }
 /// posixpath.dirname(str) を文字番号の上で行う(末尾の "." の部分を落とさない)。
 pub fn dirname_codes(path: &[u32]) -> Vec<u32> {

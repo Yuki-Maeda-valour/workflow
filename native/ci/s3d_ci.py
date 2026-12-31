@@ -182,16 +182,17 @@ def typed_report(name, work, *, root, build_environment, run):
     return report
 
 
-def probe(binary, report, work, *, root, run=run_limited):
+def probe(binary, report, work, *, root, run=run_limited, product=False):
+    """比較の全件を流す。productなら、配る実行ファイルをDEV_WORKFLOW_TEST_NATIVE_BINARYで渡し、`diff-snapshot`のコマンドを比べる(D3)。"""
     env = environment(work)
-    env['DEV_WORKFLOW_TEST_DIFF_SNAPSHOT_BINARY'] = str(binary)
+    env['DEV_WORKFLOW_TEST_NATIVE_BINARY' if product else 'DEV_WORKFLOW_TEST_DIFF_SNAPSHOT_BINARY'] = str(binary)
     env['DEV_WORKFLOW_S3D_TYPED_REPORT'] = str(report)
     output = Path(work) / ('s3d-' + str(binary.parent.name) + '-comparison.json')
     started = time.monotonic()
     # The full legacy selftest and every fixed group are mandatory here.
     output.unlink(missing_ok=True)
     limit = comparison_limit()
-    run([sys.executable, '-B', Path(root) / 'native/ci/check_diff_snapshot.py', '--parallel', '--report', output], env=env,
+    run([sys.executable, '-B', Path(root) / 'native/ci/check_diff_snapshot.py', '--parallel', *(['--product'] if product else []), '--report', output], env=env,
         timeout=limit)
     elapsed = time.monotonic() - started
     summary = check_report(json.loads(output.read_text()), platform.system())

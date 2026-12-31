@@ -8,7 +8,7 @@ import socket
 import tempfile
 
 from . import closed_env
-from .compare import exact_ids, fixed, run, same_result, unchanged
+from .compare import exact_ids, fixed, run, rust_argv, same_result, unchanged
 from .diagnostics import compare_surrogate, compare_unknown_codec, INTERNAL
 from . import recursion_inputs
 from . import utf8_fixed
@@ -122,7 +122,7 @@ def cases():
 
 def paired(fixture, binary, args, *, legacy, expected, env=None, compare=None):
     values=[]
-    for command in (['bash', str(legacy)], [str(binary)]):
+    for command in (['bash', str(legacy)], rust_argv(binary)):
         fixture.clean_outputs()
         before=fixture.input_state()
         result=run([*command,*args],cwd=fixture.root,env=env or fixture.env,report=fixture.out,patch=fixture.patch)
@@ -139,7 +139,7 @@ def utf8_pair(case, fixture, binary, args, *, legacy, expected, env):
     utf8_fixed.check_difference(env,reference)
     utf8_fixed.check_effective(reference)
     results=[]
-    for command,environment in ((['bash',str(legacy)],env),(['bash',str(legacy)],reference),([str(binary)],env)):
+    for command,environment in ((['bash',str(legacy)],env),(['bash',str(legacy)],reference),(rust_argv(binary),env)):
         fixture.clean_outputs();before=fixture.input_state()
         results.append(run([*command,*args],cwd=fixture.root,env=environment,report=fixture.out,patch=fixture.patch))
         unchanged(before,fixture.input_state())

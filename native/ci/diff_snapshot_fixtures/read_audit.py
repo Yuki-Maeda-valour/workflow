@@ -6,7 +6,7 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
-from .compare import AuditEvent, audit_reads, fixed, run, same_result, unchanged
+from .compare import AuditEvent, audit_reads, fixed, run, rust_argv, same_result, unchanged
 
 STRING = r'"(?:[^"\\]|\\.)*"'
 TRACE_CALLS = '%process,open,openat,read,pread64,mmap,close,dup,dup2,dup3,chdir,fchdir,link,linkat,rename,renameat,renameat2'
@@ -245,7 +245,7 @@ def traced_pair(fixture, binary, *, legacy, marker, link_creation_mutant=False):
                 identities[os.fsencode(path)] = identity
     git = os.fsencode(os.path.realpath(shutil.which('git')))
     all_events, results = [], []
-    for name, command in (('legacy', ['bash', str(legacy)]), ('rust', [str(binary)])):
+    for name, command in (('legacy', ['bash', str(legacy)]), ('rust', rust_argv(binary))):
         fixture.clean_outputs()
         before = fixture.input_state()
         trace = fixture.root / (name + '.strace')

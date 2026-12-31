@@ -492,7 +492,7 @@ design §5-14 の記録(`{role}-{タスク名}-iter{N}.md`。タスク文脈を�
    else
      PROFILE_GLOB_ARGS=(--exclude-glob <従来の caller が得た各要素>)
    fi
-   EXCLUDE="$(bash {do-task の}scripts/diff-snapshot.sh --print-exclude-ere "${PROFILE_GLOB_ARGS[@]}")" || { echo "除外 ERE を生成できない"; exit 1; }
+   EXCLUDE="$(bash "<プラグインルート>/bin/dev-workflow/launch.sh" diff-snapshot --print-exclude-ere "${PROFILE_GLOB_ARGS[@]}")" || { echo "除外 ERE を生成できない"; exit 1; }
    [ -n "$EXCLUDE" ] || { echo "除外 ERE が空"; exit 1; }
    printf '' | LC_ALL=C grep -Eqz -- "$EXCLUDE"; [ $? -le 1 ] || { echo "除外 ERE が不正"; exit 1; }
    DEFAULT_EXCLUDE='(^|/)\.claude/(reviews/|grasp\.md$|settings\.local\.json$|\.understand-project-done$)'
@@ -527,7 +527,7 @@ design §5-14 の記録(`{role}-{タスク名}-iter{N}.md`。タスク文脈を�
    #    うち --out だけを差し替え、--patch-out / --patch-base を足した 1 回の呼び出しにする
    #    (引数・終了コードの契約は scripts/diff-snapshot.sh の usage と同じ集合。変えるときは両方を直す)
    rc=0
-   bash {do-task の}scripts/diff-snapshot.sh --cwd "$CWD" --base <基準コミット または HEAD> "${SNAPSHOT_PROFILE_REFS[@]}" "${SNAPSHOT_PROFILE_UNION_ARG[@]}" \
+   bash "<プラグインルート>/bin/dev-workflow/launch.sh" diff-snapshot --cwd "$CWD" --base <基準コミット または HEAD> "${SNAPSHOT_PROFILE_REFS[@]}" "${SNAPSHOT_PROFILE_UNION_ARG[@]}" \
         --out "$TREE/.review-snapshot.md" --patch-out "$TREE/.review-diff.patch" --patch-base HEAD \
         "${PROFILE_GLOB_ARGS[@]}" [--pre-untracked <一覧>] [--pre-untracked-sha256 <sha256>] \
         [--include-untracked <パス>] [--accept <承認ダイジェスト>] || rc=$?
@@ -619,7 +619,7 @@ design §5-14 の記録(`{role}-{タスク名}-iter{N}.md`。タスク文脈を�
    ```
 
    `.review-diff.patch` は HEAD からの追跡差分なので未追跡の新規ファイルと途中 commit を含まない。
-   - **レビュー対象を内蔵 reviewer と揃えるため、do-task Phase 4 の手順 1 と同じ引数で `scripts/diff-snapshot.sh` を実行して一時ツリーの `.review-snapshot.md` に生成し、`--target .review-diff.patch --target .review-snapshot.md` で両方渡す**(パッチは一時ツリーへの適用用、snapshot がレビュー用。この生成物の回帰テストは diff-snapshot-selftest.sh が持つ)
+   - **レビュー対象を内蔵 reviewer と揃えるため、do-task Phase 4 の手順 1 と同じ引数で `bash "<プラグインルート>/bin/dev-workflow/launch.sh" diff-snapshot` を実行して一時ツリーの `.review-snapshot.md` に生成し、`--target .review-diff.patch --target .review-snapshot.md` で両方渡す**(パッチは一時ツリーへの適用用、snapshot がレビュー用。この生成物の回帰テストは diff-snapshot-selftest.sh が持つ)
 
    **無人の do-task と update-doc は、基準 B が確定した後に開始時 S と B を、上の `PROFILE_GLOB_ARGS` と `SNAPSHOT_PROFILE_REFS` の両方へ渡す。**
    - helper の NUL 出力を消す前に SHA-256 を取り、`SNAPSHOT_PROFILE_UNION_ARG` も snapshot に渡す。
@@ -629,7 +629,7 @@ design §5-14 の記録(`{role}-{タスク名}-iter{N}.md`。タスク文脈を�
    **手順 1 は、do-task Phase 4 の手順 1 と同一の引数一式を使う。**
    - `--out` だけを `--out "$TREE/.review-snapshot.md"` に替える。`--patch-out "$TREE/.review-diff.patch" --patch-base HEAD` を足し、1 回だけ呼ぶ。
    - **do-task Phase 4 の手順 1 が生成した `.claude/reviews/diff-{TASK_NAME}-iter{ITER}.md` と同じパスを `--out` に渡さない**。固定文字列で上書きされると、内蔵に切り替えたときの reviewer が中身の無い diff を受け取る。
-   - 終了コードは `rc=0; bash {do-task の}scripts/diff-snapshot.sh … || rc=$?` で受ける。0 か 21 のときだけ続行し、2 / 4 / 20 / 22 と表に無いコードは起動前に停止して報告する。
+   - 終了コードは `rc=0; bash "<プラグインルート>/bin/dev-workflow/launch.sh" diff-snapshot … || rc=$?` で受ける。0 か 21 のときだけ続行し、2 / 4 / 20 / 22 と表に無いコードは起動前に停止して報告する。
    - `[ -s ]` は rc 確認後の正当な空パッチの判定にだけ使う。`## 含められなかった未追跡` の全行は、rc を問わず依頼文に転記する。
 
    **`EXCLUDE` は上のスクリプト呼び出しで生成し、終了コードが 0 でないか空文字なら起動しない。** 空の正規表現は `grep -Eqz -- ''` が常に一致して全部を除外の側に入れるため、`${EXCLUDE:-^$}` のような既定値へ落とさない。
@@ -943,7 +943,7 @@ do-task の **implementer** を外部 CLI に委託するための追加契約�
   - **git でない**(#81 決定 3): 対象が git リポジトリでない(Phase 0 と同じ判定。base-commit.md)。**事前検査(`--precheck`)を実行せずに**内蔵に切り替える(`take` の `not-git` と同じ結末を、承認より前に決める。`--precheck` は git でない対象では rc 2 で止まる)
   - **条件 B: そのセッションで最後に承認した一覧に filter がある**(#81 決定 3)。内蔵への切り替え後は、Git 対象なら [implementation-git.md](implementation-git.md) の必要環境確認と新しい `prepare` を委託直前に通し、入口・cwd・承認値・照合値を渡す。失敗時は内蔵を起動しない。
     - **最後に承認した一覧(値)**: そのセッションで最後にユーザーが承認したもの。**承認の場所は問わない**(do-task の Phase 0 の事前検査・Phase 3 の外部の手順の手順 1 と手順 5 の ②・Phase 4 の diff スナップショット)。承認のたびに、その値を最後に承認した値として持つ
-    - 材料は、`diff-snapshot.sh --cwd <管理ルート> --precheck [--accept <最後に承認した値>]` をもう一度実行した結果にする。
+    - 材料は、`bash "<プラグインルート>/bin/dev-workflow/launch.sh" diff-snapshot --cwd <管理ルート> --precheck [--accept <最後に承認した値>]` をもう一度実行した結果にする。
       - `--precheck` は内容を変換するプログラムを起動しない(実測)。
       - stdout の受け方は base-commit.md の事前検査と同じ(`--accept` を付けないときは直接実行して終了コードだけを見る。付けるときはリポジトリの外の一時ファイル・rc を先に見る・読んだら消す)
 
@@ -978,19 +978,19 @@ do-task の **implementer** を外部 CLI に委託するための追加契約�
 
 ### 12-2. 作業ツリーとメタ状態の保護
 
-**この節の手順は `{do-task の}scripts/implement-guard.sh` が実行する。呼び出し側(skill)は起動と、終了値・合法な応答の照合による分岐を行う**(決定的な処理を散文から毎回組み立てると守られない — design §7-2。この節は削除を伴う復元経路を含むので、即興の誤りがユーザーの未コミット作業を壊しうる)。
+**この節の手順は `implement-guard`(未設定では旧版の `{do-task の}scripts/implement-guard.sh`)が実行する([起動の形](runtime-requirements.md#diff-スナップショットと実装の前後の保護の起動))。呼び出し側(skill)は起動と、終了値・合法な応答の照合による分岐を行う**(決定的な処理を散文から毎回組み立てると守られない — design §7-2。この節は削除を伴う復元経路を含むので、即興の誤りがユーザーの未コミット作業を壊しうる)。
 - 以下の規定と理由はこのスクリプトの仕様であり、**どちらかを変えたら必ず両方を直し**、`implement-guard-selftest.sh` を実行する(§11)。
 - **スクリプトは git の状態を変えない**(index・HEAD・refs・stash・config に書かない)。
 - 実ツリーに書くのは `restore-taskmd` だけ。
 - 名前は `implement-agent.sh`(外部 implementer の起動)と対で、**起動の前後の保護**を担う(`diff-snapshot.sh` の「diff スナップショット」とは別物)。
 
 ```
-bash {do-task の}scripts/implement-guard.sh take           --cwd <管理ルート> --task-md <パス>
-bash {do-task の}scripts/implement-guard.sh config-check   --cwd <管理ルート> --state <保護領域> --manifest-sha256 <hex> --snapshot-sha256 <hex>
-bash {do-task の}scripts/implement-guard.sh compare        --cwd <管理ルート> --state <保護領域> --manifest-sha256 <hex> --snapshot-sha256 <hex> --run-rc <n>
-bash {do-task の}scripts/implement-guard.sh taskmd-diff    --cwd <管理ルート> --state <保護領域> --manifest-sha256 <hex> --snapshot-sha256 <hex>
-restore_taskmd_supervised {do-task の}scripts/implement-guard.sh --cwd <管理ルート> --state <保護領域> --manifest-sha256 <hex> --snapshot-sha256 <hex>
-bash {do-task の}scripts/implement-guard.sh cleanup        --state <保護領域>
+bash "<プラグインルート>/bin/dev-workflow/launch.sh" implement-guard take           --cwd <管理ルート> --task-md <パス>
+bash "<プラグインルート>/bin/dev-workflow/launch.sh" implement-guard config-check   --cwd <管理ルート> --state <保護領域> --manifest-sha256 <hex> --snapshot-sha256 <hex>
+bash "<プラグインルート>/bin/dev-workflow/launch.sh" implement-guard compare        --cwd <管理ルート> --state <保護領域> --manifest-sha256 <hex> --snapshot-sha256 <hex> --run-rc <n>
+bash "<プラグインルート>/bin/dev-workflow/launch.sh" implement-guard taskmd-diff    --cwd <管理ルート> --state <保護領域> --manifest-sha256 <hex> --snapshot-sha256 <hex>
+restore_taskmd_supervised "<プラグインルート>/bin/dev-workflow/launch.sh" --cwd <管理ルート> --state <保護領域> --manifest-sha256 <hex> --snapshot-sha256 <hex>
+bash "<プラグインルート>/bin/dev-workflow/launch.sh" implement-guard cleanup        --state <保護領域>
 ```
 
 | サブコマンド | 行うこと | 終了コード(分岐に使うもの) | stdout のキー |
@@ -1185,7 +1185,7 @@ bash {do-task の}scripts/implement-guard.sh cleanup        --state <保護領�
 
 **復元**: `restore-taskmd` が、記録したタスク MD の物理実体だけを戻す。準備後の原子的置換(名前を一度に切り替える操作)は [Issue #259](https://github.com/Yuki-Maeda-valour/workflow/issues/259) で導入した。
 
-1. 呼出側は [runtime-requirements.md の復元監督](runtime-requirements.md#タスク本文の復元)を定義し、`restore_taskmd_supervised` で公開入口を起動する。GNU `timeout`、無ければ `gtimeout` を解決し、GNU 版・必要オプションを確認する。不足時は起動しない。固定 argv は `--signal=TERM --kill-after=5s 330s bash <implement-guard.sh> restore-taskmd <個別argv>`。`--foreground` や shell 文字列を使わない。shell が既存 state・manifest・snapshot の保持値を検査する。検証済み `T` 行の種類・mode・hash・実体パスを内部 helper `restore-taskmd.py` へ個別の引数で渡す。今のコピーから期待値を作り直さない。
+1. 呼出側は [runtime-requirements.md の復元監督](runtime-requirements.md#タスク本文の復元)を定義し、`restore_taskmd_supervised` で公開入口を起動する。GNU `timeout`、無ければ `gtimeout` を解決し、GNU 版・必要オプションを確認する。不足時は起動しない。固定 argv は `--signal=TERM --kill-after=5s 330s bash <launch.sh> implement-guard restore-taskmd <個別argv>`(入口の無い配置では `bash <implement-guard.sh> restore-taskmd <個別argv>`)。`--foreground` や shell 文字列を使わない。shell が既存 state・manifest・snapshot の保持値を検査する。検証済み `T` 行の種類・mode・hash・実体パスを内部 helper `restore-taskmd.py` へ個別の引数で渡す。今のコピーから期待値を作り直さない。
 2. Python 3.10 以上・同梱 helper・GNU `cp` を確認する。shell が所有する一時ファイルやフォルダがあれば、同一性を確かめて回収する。失敗時は helper を起動しない。shell は `exec` で helper に置き換わり、以後の結果は helper だけが1回出す。
 3. helper は親の各階層をリンクを辿らず開く。fd(開いたファイルやディレクトリを指す番号)を保持し、退避元を同じ fd で種類・mode・hash と比べる。FIFO・directory・symlink・不一致は公開前に止める。復元先は通常ファイルか不存在だけを許す。
 4. 対象と同じ親の中に mode 0700 の専用領域を排他的に作る。必要機能を非機密の短い試しのファイルで確かめる。固定した GNU `cp -aL --reflink=never` へ、通常ファイルと検査した入出力の fd 別名だけを渡す。`--reflink=never`(複製の共有をしない指定)は、GNU `cp` 9 系が書き込みの上限の位置で止まらないために渡す(必要な版は [runtime-requirements.md の「タスク本文の復元」](runtime-requirements.md#タスク本文の復元))。選択パスや状態パスを `-L` で辿らない。
@@ -1230,7 +1230,7 @@ TEMP_PATH=<C風引用のパス>
 
 **保持と削除(2026-09-17 決定 37)**: 正常終了時は完了後に保護領域(退避先とスナップショット本体)を削除する。
 - 引き継ぎ時は報告後まで残し、パスを提示する。
-- **削除は、do-task の Phase 7 の完了処理の後に `implement-guard.sh cleanup --state <保護領域>` で行う**。正常終了・引き継ぎ・縮退・`take` の後の起動前失敗に適用するが、診断計画の作成失敗を除く。
+- **削除は、do-task の Phase 7 の完了処理の後に `implement-guard cleanup --state <保護領域>` で行う**。正常終了・引き継ぎ・縮退・`take` の後の起動前失敗に適用するが、診断計画の作成失敗を除く。
   - `cleanup` は、保護領域を消した後に所属の印を消す。印が無いときは何もしない。消せなければ、保護領域を消したことと印が残ったことを報告し、終了値 20 にする。印が残ったか確かめられない(属性を取れないのに一覧に名前が在る・一覧を読めない)ときも終了値 20。
   - 古い版の `cleanup`・人が手で記録を消した・強制終了で残った印は、対応する記録が無いので開始前の確認の候補に数えない。開始前の確認は片付けない。人が消してよい(機密を含まない)。
   - 「完了後」を Phase 3 の終わりにしないのは、Phase 4 以降が完了条件の基準として読む起動前のタスク MD のコピー〈`DOD=`〉が保護領域に在るため。

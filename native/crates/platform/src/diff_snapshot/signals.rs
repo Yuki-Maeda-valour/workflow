@@ -1,10 +1,10 @@
 //! Signal handlers only store an integer; cleanup remains in ordinary Rust code.
 use std::io;
 use std::sync::atomic::{AtomicI32, AtomicU8, AtomicUsize, Ordering};
-// The Rust runtime changes SIGPIPE before main. Only the development S3D
-// executable registers `remember_startup_state` as a loader initializer, so the
-// product executable has no code before main. No allocation or process-wide
-// change happens here.
+// The Rust runtime changes SIGPIPE before main. The development S3D executables
+// register `remember_startup_state` as a loader initializer. The product does
+// not: its entry passes the value it already records (`adopt_inherited_pipe`).
+// No allocation or process-wide change happens here.
 static CLOSED_STANDARD: AtomicU8 = AtomicU8::new(0);
 static INHERITED_PIPE: AtomicUsize = AtomicUsize::new(libc::SIG_DFL);
 /// Record the closed standard descriptors and the inherited SIGPIPE
@@ -22,6 +22,18 @@ pub extern "C" fn remember_startup_state() {
     if unsafe { libc::sigaction(libc::SIGPIPE, std::ptr::null(), &mut old) } == 0 {
         INHERITED_PIPE.store(old.sa_sigaction, Ordering::Relaxed);
     }
+}
+/// Take the disposition the product entry recorded before main (D3). The
+/// product calls it once, before `diff-snapshot` starts. `None` keeps the
+/// default. A fresh process can only inherit "default" or "ignore".
+pub fn adopt_inherited_pipe(value: Option<crate::environment_guard::Disposition>) {
+    use crate::environment_guard::Disposition as Recorded;
+    let raw = match value {
+        None => return,
+        Some(Recorded::Ignore) => libc::SIG_IGN,
+        Some(Recorded::Default | Recorded::Handler) => libc::SIG_DFL,
+    };
+    INHERITED_PIPE.store(raw, Ordering::Relaxed);
 }
 pub(crate) fn preserve_child_pipe(command: &mut std::process::Command) {
     use std::os::unix::process::CommandExt;

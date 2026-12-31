@@ -313,6 +313,9 @@
         "r4d5",
         "r4h",
         "d2",
+        "d3-guard",
+        "d3-snapshot",
+        "d3-snapshot-universal",
         "implement-agent",
         "review-agent",
         "r4j",
@@ -332,6 +335,7 @@
         "mac-intel-7",
         "mac-intel-8",
         "mac-intel-tools-1",
+        "mac-intel-tools-4",
         "mac-apple-1",
         "mac-apple-2",
         "mac-apple-3",
@@ -1606,6 +1610,195 @@
         {
           "name": "製品の実行ファイルで S2E(2 つの形)・S2L・新しい読み込み器の比較",
           "run": "python3 -B native/ci/build.py d2 --platform '${{ matrix.platform }}'"
+        }
+      ]
+    },
+    "d3-guard": {
+      "needs": "build",
+      "strategy": {
+        "fail-fast": false,
+        "matrix": {
+          "include": [
+            {
+              "platform": "linux-x86_64",
+              "runner": "ubuntu-24.04"
+            },
+            {
+              "platform": "linux-arm64",
+              "runner": "ubuntu-24.04-arm"
+            }
+          ]
+        }
+      },
+      "runs-on": "${{ matrix.runner }}",
+      "timeout-minutes": 180,
+      "steps": [
+        {
+          "name": "ソース SHA を取得",
+          "uses": "actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+          "with": {
+            "repository": "${{ github.event.pull_request.head.repo.full_name || github.repository }}",
+            "ref": "${{ github.event.pull_request.head.sha || github.sha }}",
+            "persist-credentials": false
+          }
+        },
+        {
+          "name": "ワークフローを検査",
+          "run": "python3 -B native/ci/check_workflow.py"
+        },
+        {
+          "name": "比較用の Python 3.10.11 を用意",
+          "uses": "actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0",
+          "with": {
+            "python-version": "3.10.11"
+          }
+        },
+        {
+          "name": "Rust と比較用の依存を用意",
+          "run": "python3 -B native/ci/build.py prepare --platform '${{ matrix.platform }}'"
+        },
+        {
+          "name": "tar を取得",
+          "uses": "actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093",
+          "with": {
+            "name": "native-build-${{ matrix.platform }}",
+            "path": "${{ runner.temp }}/native-ci/downloads",
+            "merge-multiple": true
+          }
+        },
+        {
+          "name": "配る実行ファイルで implement-guard の比較 3 本と、共通入口を経た形の比較",
+          "run": "python3 -B native/ci/build.py d3-guard --platform '${{ matrix.platform }}'"
+        }
+      ]
+    },
+    "d3-snapshot": {
+      "needs": "build",
+      "strategy": {
+        "fail-fast": false,
+        "matrix": {
+          "include": [
+            {
+              "platform": "linux-x86_64",
+              "runner": "ubuntu-24.04"
+            },
+            {
+              "platform": "linux-arm64",
+              "runner": "ubuntu-24.04-arm"
+            }
+          ]
+        }
+      },
+      "runs-on": "${{ matrix.runner }}",
+      "timeout-minutes": 150,
+      "steps": [
+        {
+          "name": "ソース SHA を取得",
+          "uses": "actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+          "with": {
+            "repository": "${{ github.event.pull_request.head.repo.full_name || github.repository }}",
+            "ref": "${{ github.event.pull_request.head.sha || github.sha }}",
+            "persist-credentials": false
+          }
+        },
+        {
+          "name": "ワークフローを検査",
+          "run": "python3 -B native/ci/check_workflow.py"
+        },
+        {
+          "name": "比較用の Python 3.10.11 を用意",
+          "uses": "actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0",
+          "with": {
+            "python-version": "3.10.11"
+          }
+        },
+        {
+          "name": "Rust と比較用の依存を用意",
+          "run": "python3 -B native/ci/build.py prepare --platform '${{ matrix.platform }}'"
+        },
+        {
+          "name": "tar を取得",
+          "uses": "actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093",
+          "with": {
+            "name": "native-build-${{ matrix.platform }}",
+            "path": "${{ runner.temp }}/native-ci/downloads",
+            "merge-multiple": true
+          }
+        },
+        {
+          "name": "配る実行ファイルで diff-snapshot の全体の比較",
+          "run": "python3 -B native/ci/build.py d3-snapshot --platform '${{ matrix.platform }}'"
+        }
+      ]
+    },
+    "d3-snapshot-universal": {
+      "needs": [
+        "combine",
+        "mac-tools"
+      ],
+      "strategy": {
+        "fail-fast": false,
+        "matrix": {
+          "include": [
+            {
+              "platform": "macos-x86_64",
+              "runner": "macos-15-intel"
+            },
+            {
+              "platform": "macos-arm64",
+              "runner": "macos-15"
+            }
+          ]
+        }
+      },
+      "runs-on": "${{ matrix.runner }}",
+      "timeout-minutes": 150,
+      "steps": [
+        {
+          "name": "ソース SHA を取得",
+          "uses": "actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+          "with": {
+            "repository": "${{ github.event.pull_request.head.repo.full_name || github.repository }}",
+            "ref": "${{ github.event.pull_request.head.sha || github.sha }}",
+            "persist-credentials": false
+          }
+        },
+        {
+          "name": "ワークフローを検査",
+          "run": "python3 -B native/ci/check_workflow.py"
+        },
+        {
+          "name": "比較用の Python 3.10.11 を用意",
+          "uses": "actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0",
+          "with": {
+            "python-version": "3.10.11"
+          }
+        },
+        {
+          "name": "Rust と比較用の依存を用意",
+          "run": "python3 -B native/ci/build.py prepare --platform '${{ matrix.platform }}'"
+        },
+        {
+          "name": "tar を取得",
+          "uses": "actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093",
+          "with": {
+            "name": "native-universal",
+            "path": "${{ runner.temp }}/native-ci/downloads",
+            "merge-multiple": true
+          }
+        },
+        {
+          "name": "Intel Mac の道具を取得",
+          "uses": "actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093",
+          "with": {
+            "pattern": "mac-tools-${{ matrix.platform }}",
+            "path": "${{ runner.temp }}/native-ci/mac-tools",
+            "merge-multiple": true
+          }
+        },
+        {
+          "name": "署名後の配る実行ファイルで diff-snapshot の全体の比較",
+          "run": "python3 -B native/ci/build.py d3-snapshot-universal --platform '${{ matrix.platform }}'"
         }
       ]
     },
@@ -2954,6 +3147,73 @@
         }
       ]
     },
+    "mac-intel-tools-4": {
+      "needs": [
+        "combine",
+        "mac-tools"
+      ],
+      "runs-on": "macos-15-intel",
+      "timeout-minutes": 110,
+      "steps": [
+        {
+          "name": "ソース SHA を取得",
+          "uses": "actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+          "with": {
+            "repository": "${{ github.event.pull_request.head.repo.full_name || github.repository }}",
+            "ref": "${{ github.event.pull_request.head.sha || github.sha }}",
+            "persist-credentials": false
+          }
+        },
+        {
+          "name": "ワークフローを検査",
+          "run": "python3 -B native/ci/check_workflow.py"
+        },
+        {
+          "name": "比較用の Python 3.10.11 を用意",
+          "uses": "actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0",
+          "with": {
+            "python-version": "3.10.11"
+          }
+        },
+        {
+          "name": "Rust と比較用の依存を用意",
+          "run": "python3 -B native/ci/build.py prepare --platform macos-x86_64"
+        },
+        {
+          "name": "tar を取得",
+          "uses": "actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093",
+          "with": {
+            "name": "native-build-macos-x86_64",
+            "path": "${{ runner.temp }}/native-ci/downloads",
+            "merge-multiple": true
+          }
+        },
+        {
+          "name": "tar を取得",
+          "uses": "actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093",
+          "with": {
+            "name": "native-universal",
+            "path": "${{ runner.temp }}/native-ci/downloads",
+            "merge-multiple": true
+          }
+        },
+        {
+          "name": "Intel Mac の道具を取得",
+          "uses": "actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093",
+          "with": {
+            "pattern": "mac-tools-macos-x86_64",
+            "path": "${{ runner.temp }}/native-ci/mac-tools",
+            "merge-multiple": true
+          }
+        },
+        {
+          "name": "d3-guard-universal の検査",
+          "if": "${{ !cancelled() }}",
+          "timeout-minutes": 90,
+          "run": "python3 -B native/ci/build.py d3-guard-universal --platform macos-x86_64"
+        }
+      ]
+    },
     "mac-apple-1": {
       "needs": "combine",
       "runs-on": "macos-15",
@@ -3403,7 +3663,7 @@
         "mac-tools"
       ],
       "runs-on": "macos-15",
-      "timeout-minutes": 145,
+      "timeout-minutes": 235,
       "steps": [
         {
           "name": "ソース SHA を取得",
@@ -3473,6 +3733,12 @@
           "if": "${{ !cancelled() }}",
           "timeout-minutes": 60,
           "run": "python3 -B native/ci/build.py r4c-universal --platform macos-arm64"
+        },
+        {
+          "name": "d3-guard-universal の検査",
+          "if": "${{ !cancelled() }}",
+          "timeout-minutes": 90,
+          "run": "python3 -B native/ci/build.py d3-guard-universal --platform macos-arm64"
         }
       ]
     },

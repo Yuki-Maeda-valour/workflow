@@ -10,6 +10,7 @@ import subprocess
 import tempfile
 import unittest
 
+import check_dist_launch
 from support_cli import run
 
 SCRIPT = Path(__file__).resolve().parents[1] / 'setup.sh'
@@ -113,7 +114,9 @@ class SetupTests(unittest.TestCase):
                 shutil.rmtree(case.bundle)
                 real = SCRIPT.parent / 'plugins/dev-workflow'
                 shutil.copytree(real / 'bin/dev-workflow', case.bundle)
-                shutil.copytree(real / 'skills/create-task', case.source / 'create-task')
+                for name in ('create-task', 'do-task'):
+                    shutil.copytree(real / 'skills' / name, case.source / name,
+                                    ignore=shutil.ignore_patterns('__pycache__'))
                 installed = case.destination(mode).parent / 'bin/dev-workflow'
                 result = case.run_setup(mode=mode)
                 self.assertEqual(result.returncode, 0, result.stderr)
@@ -147,6 +150,9 @@ class SetupTests(unittest.TestCase):
                         else:
                             self.assertEqual((result.returncode, result.stdout), (2, b''), command)
                             self.assertIn(b'ERROR [legacy-unavailable]', result.stderr)
+                    # #626 の 2 コマンド: 使い方と小さなリポジトリの結果が、どの設定でも同じ固定の期待と一致する。
+                    self.assertEqual(check_dist_launch.check_guard_commands(
+                        installed.parents[1], installed / 'launch.sh', env=env, engine=engine), 9)
 
     @unittest.skipUnless(os.uname().sysname == 'Linux', 'loop.sh と新しい読み込み器は Linux だけで動く')
     def test_rust_loop_path_runs_from_the_held_copy_after_copy_and_link_installs(self):

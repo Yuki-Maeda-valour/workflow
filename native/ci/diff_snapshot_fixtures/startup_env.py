@@ -17,7 +17,7 @@ from pathlib import Path
 import re
 
 from . import closed_env, review_cases
-from .compare import VERSION_MASKED, note_field, run, same_result, unchanged, version_tolerates
+from .compare import VERSION_MASKED, note_field, run, rust_argv, same_result, unchanged, version_tolerates
 
 GROUP = 'startup-env'
 DYNAMIC = ('SECONDS', 'RANDOM', 'SRANDOM', 'BASHPID', 'EPOCHSECONDS', 'EPOCHREALTIME', 'BASH_COMMAND',
@@ -211,7 +211,7 @@ def _readonly(case, f, binary, legacy):
     try:
         env = dict(f.env, BASH_XTRACEFD=str(descriptor))
         results = []
-        for command in (['bash', str(legacy)], [str(binary)]):
+        for command in (['bash', str(legacy)], rust_argv(binary)):
             f.clean_outputs()
             before = f.input_state()
             results.append(run([*command, *args], cwd=f.root, env=env, report=f.out, patch=f.patch,

@@ -561,7 +561,7 @@ def decision_groups():
     groups={"startup_directory":49,"hashseed":17,"variables_baseline":5,"pythonhashseed":45,"pythonoptimize":25,
             "sigint":5,"sigterm":5,"sigint_ignored":1,"timeouts":2,"timeouts_10s":2,"write_failure":10,"onbranch":4,
             "r3_tree":4,"r3_realpath":17,"r4_config_snapshot":9,"r4_config_prior":10,"r4_preflight_json":5,
-            "r4_realpath":4,"r5_saved_paths":9,"r5_same_bytes":14,"r6_os_path":27,"r6_strings":15,"r7_held_errors":14,"r7_exception_audit":6,"r7_path_equality":25,"git_only":2,
+            "r4_realpath":4,"r5_saved_paths":9,"r5_same_bytes":14,"r6_os_path":27,"r6_strings":15,"r7_held_errors":14,"r7_exception_audit":6,"r7_path_equality":25,"r8_directory":26,"git_only":2,
             # D2(#542)の決めたことの 8・Q6 の A(地域設定 108 組・警告と SIGPIPE の 24 組・設定の段階の失敗と SIGPIPE の 4 組)。
             "locale_coercion":108,"locale_sigpipe":24,"startup_sigpipe":4,
             # 設定の段階の失敗を書く間の SIGXFSZ(上限 0 の通常ファイルの標準エラー。4 組)。
@@ -576,7 +576,7 @@ def decision_groups():
                     "r5_saved_paths","r5_same_bytes","r7_held_errors","r7_exception_audit"):groups.pop(key)
         # Mac は前の状態を取れないので、gitdir の preflight・保存パス・HEAD・buffering の case を数えない。
         # r7 の比較(前の状態・権限)は前の状態を取れないので、初回の snapshot の 5 件だけを数える。
-        groups.update(git_only=1,r6_os_path=8,r6_strings=6,r7_path_equality=5)
+        groups.update(git_only=1,r6_os_path=8,r6_strings=6,r7_path_equality=5,r8_directory=12)
         # Mac の APFS は UTF-8 でない名前を作れない。ASCII の対照の 2 件だけを数える(MAC_OS_BOUNDARIES)。
         groups.update(r3_tree=2)
     return groups

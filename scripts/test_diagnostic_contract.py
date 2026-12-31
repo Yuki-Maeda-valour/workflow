@@ -1,6 +1,7 @@
 """診断の親保持・開始順序・停止条件を、公開する呼出文書で検査する。"""
 from pathlib import Path
 import ast
+import re
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -112,7 +113,7 @@ class DiagnosticCallerContractTests(unittest.TestCase):
         for text in (task_cleanup, ext_cleanup):
             self.assertIn('診断計画の作成失敗を除く', text)
             self.assertIn('Phase 7', text)
-            self.assertIn('implement-guard.sh cleanup --state', text)
+            self.assertIn('implement-guard cleanup --state', text)
             self.assertIn('正常終了・引き継ぎ・縮退', text)
             self.assertNotIn('消さないのは比較不能とタスク MD の判断待ちだけ', text)
         for word in ('失敗・途絶・不正応答', 'PyYAML', '不正なprofile', '出力先の競合'):
@@ -189,6 +190,28 @@ class DiagnosticCallerContractTests(unittest.TestCase):
             self.assertIn(text, self.ref)
         # 診断追加で復元側の既存監督関数を消さない。
         self.assertIn('restore_taskmd_supervised()', (REFS / 'runtime-requirements.md').read_text())
+
+
+    def test_the_two_tools_are_started_through_the_common_entry(self):
+        """#626 の L7: 手順は `bash launch.sh` の形で起動し、入口が無い配置の分け方を 1 か所に書く。"""
+        runtime = (REFS / 'runtime-requirements.md').read_text()
+        rule = section(runtime, '### diff スナップショットと、実装の前後の保護の起動', '### 失敗したときに戻す手順')
+        launch = 'bash "<プラグインルート>/bin/dev-workflow/launch.sh" '
+        for word in (launch + 'diff-snapshot', launch + 'implement-guard', '`printenv DEV_WORKFLOW_ENGINE`',
+                     '| 終了値 1(未設定)か、出力が `legacy` | 旧版を直接起動する',
+                     '| `rust`・空文字・ほかの値 | 起動せずに止め、', '旧版へ切り替えない'):
+            self.assertIn(word, rule)
+        # 旧版を直接起動する行は、入口が無い配置の説明の外に残さない。旧版の自己テストの起動は別の名前なので当たらない。
+        direct = re.compile(r'bash [^`\n]*scripts/(?:implement-guard|diff-snapshot)\.sh')
+        for path in sorted(SKILLS.rglob('*.md')):
+            text = path.read_text()
+            if path.name == 'runtime-requirements.md':
+                self.assertEqual(len(direct.findall(rule)), 2); text = text.replace(rule, '')
+            self.assertEqual(direct.findall(text), [], path)
+        counts = {'do-task/SKILL.md': 6, 'do-task/references/diff-snapshot-call.md': 3,
+                  'do-task/references/base-commit.md': 1, 'do-task/references/external-runners.md': 10}
+        for name, count in counts.items():
+            self.assertEqual((SKILLS / name).read_text().count(launch), count, name)
 
 
 if __name__ == '__main__':

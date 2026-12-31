@@ -19,7 +19,7 @@ mod tracked;
 mod typed_tests;
 mod untracked;
 use args::Args;
-use bytes::{joined, os, raw, trim_lf};
+use bytes::{joined, os, raw};
 use dev_workflow_core::{CommandOutput, ExitCode};
 use dev_workflow_platform::diff_snapshot::{NativeOperations, NoAudit};
 use dev_workflow_platform::diff_snapshot::{fs as sfs, process, signals::Signals};
@@ -464,14 +464,20 @@ pub fn execute(input: Vec<OsString>, signals: Signals) -> CommandOutput {
         },
     }
 }
+/// 検査専用の入口。起動時の引数を、プログラム名を除いて使う。
+#[allow(dead_code)]
 pub fn main_entry() -> ExitCode {
+    main_entry_with(std::env::args_os().skip(1).collect())
+}
+/// `argv` は、旧版の `$1` から後の引数(製品ではコマンド名 `diff-snapshot` も除いた物)。
+pub fn main_entry_with(argv: Vec<OsString>) -> ExitCode {
     // Judge BASH_XTRACEFD before this process opens its own descriptors.
     *TRACE_WARNING.lock().unwrap_or_else(|p| p.into_inner()) = Some(trace_warning_now());
     let signals = match Signals::install() {
         Ok(s) => s,
         Err(_) => return ExitCode::new(20),
     };
-    let output = execute(std::env::args_os().skip(1).collect(), signals.clone());
+    let output = execute(argv, signals.clone());
     if output::stderr(&output.stderr).is_err() {
         ExitCode::new(1)
     } else {
@@ -772,7 +778,7 @@ fn run(input: Vec<OsString>, signals: Signals) -> Result<u8> {
         .concat(),
         b"",
     )?;
-    let topraw = trim_lf(top.stdout);
+    let topraw = git::substituted(top.stdout, 576)?;
     if top.code != 0 || topraw.is_empty() {
         return Err(Failure::usage_bytes(joined(&[
             "--cwd が git リポジトリの中でない: ".as_bytes(),
@@ -797,11 +803,8 @@ fn run(input: Vec<OsString>, signals: Signals) -> Result<u8> {
             .concat(),
             b"",
         )?;
-        let val = if val.code == 0 {
-            trim_lf(val.stdout)
-        } else {
-            vec![]
-        };
+        let answer = git::substituted(val.stdout, 587)?;
+        let val = if val.code == 0 { answer } else { vec![] };
         // WT_TMP="$(mktemp -d)" (589) and `rm -rf -- "$WT_TMP"` (594). The
         // value written there is hashed in memory (00:35).
         job();

@@ -9,7 +9,7 @@ import subprocess
 import time
 
 from . import closed_env
-from .compare import note_versions, Result, same_result, tail, unchanged
+from .compare import note_versions, Result, rust_argv, same_result, tail, unchanged
 from .diagnostics import bash_locations
 
 SOURCE_SHA256='aa6c5b71368ddd7b9a12d4af62d6ead8518a6560fe05b7b23f03a512e84f04fe'
@@ -107,7 +107,7 @@ def compare_case(case,fixture,binary,legacy):
     try:
         if shut is not None:shut.chmod(0)
         values=[]
-        for side,command in (('旧版',['bash',invocation]),('Rust',[str(binary)])):
+        for side,command in (('旧版',['bash',invocation]),('Rust',rust_argv(binary))):
             before=fixture.input_state()
             if cwd!=fixture.root:cwd.mkdir()
             value=execute(command,args,cwd=cwd,env=env,failure=case['failure'],mode=case['mode'],signal_state=case['signal_state'],case=case['id'])
@@ -127,12 +127,18 @@ def compare_case(case,fixture,binary,legacy):
     return {'id':case['id'],'status':'compared','code':new.returncode}
 
 
-def run_cases(binary,*,fixture_type,legacy,system=None):
+def entry_ids():
+    """製品の形で流さない、標準出力か標準エラーを閉じた起動(check_d3.pyが入口を経て比べる)。"""
+    return [case['id'] for case in cases() if case['failure']=='closed']
+
+
+def run_cases(binary,*,fixture_type,legacy,system=None,skip=()):
     import tempfile
     done=[]
     system=system or platform.system()
     with tempfile.TemporaryDirectory(prefix='s3d-output-faults-') as temporary:
         for case in cases():
+            if case['id'] in skip:continue
             if case['failure']=='full' and not Path('/dev/full').is_char_device():
                 done.append({'id':case['id'],'status':'input-unavailable','reason':'no-dev-full'});continue
             if system=='Darwin' and case['id'] in UNMEASURED_ON_MAC:

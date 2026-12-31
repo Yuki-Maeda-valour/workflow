@@ -12,7 +12,7 @@ import shutil
 import subprocess
 import sys
 
-from .compare import fixed, run, same_result, unchanged
+from .compare import fixed, run, rust_argv, same_result, unchanged
 from .diagnostics import bash_locations
 from . import review_cases
 
@@ -66,7 +66,7 @@ def _pair(f, binary, legacy, args, *, cwd, code, env_update=None, report=None, a
     rowsは、旧版のbashの所在地の欄(呼出名: line N: …)の位置と行と内容の固定値。"""
     report = Path(report) if report is not None else f.out
     values = []
-    for command in (['bash', str(legacy)], [str(binary)]):
+    for command in (['bash', str(legacy)], rust_argv(binary)):
         env = dict(f.env)
         env.update(env_update or {})
         f.clean_outputs()
@@ -341,7 +341,7 @@ def _profile_underscore(case, f, binary, legacy):
         if python:
             (folder / 'python3').symlink_to(os.path.realpath(sys.executable))
         f.clean_outputs()
-        result = run([str(binary), *_args(f, '--secret-profile-ref', f.base)], cwd=f.root,
+        result = run([*rust_argv(binary), *_args(f, '--secret-profile-ref', f.base)], cwd=f.root,
                      env=dict(f.env, PATH=str(folder)), report=f.out, patch=f.patch)
         fixed(result, 0)
         calls = [json.loads(line) for line in log.read_text().splitlines()]
