@@ -7567,7 +7567,7 @@ class R4VConnectionTests(TempCase):
         # `::` の無い名前と R4V 自身のモジュールの名前は、外す一覧に入れない(R4V 自身の検査まで外れるため)。
         for module in build.R4V_IMPORTED_SKIPS:
             self.assertTrue(module.endswith("::"), module)
-            for own in ("review_guard::", "subcommand_args::", "tests::"):
+            for own in ("review_guard::", "tests::"):
                 self.assertNotIn(module, own)
 
         def failing(args, *, env=None, capture=False):
@@ -7920,7 +7920,7 @@ class R4MConnectionTests(TempCase):
     build に足したのは、example のビルドと単体検査だけ。比較は #516 の形で 1 回目のビルドだけ。"""
 
     UNIT = ["cargo", "test", "--locked", "-p", "dev-workflow-cli", "--example", "integrate_guard_contract", "--",
-            "--skip", "environment_guard::", "--skip", "diff_snapshot::", "--skip", "host_check::", "--skip", "subcommand_args::", "--skip", "publish_guard::"]
+            "--skip", "environment_guard::", "--skip", "diff_snapshot::", "--skip", "host_check::", "--skip", "publish_guard::"]
     ENV = {"PATH": "/gnu"}
 
     def setUp(self):

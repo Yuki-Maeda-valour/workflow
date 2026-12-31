@@ -324,7 +324,7 @@ pub fn run_process(arguments: &[OsString], hooks: Hooks) -> u8 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::commands::subcommand_args::ArgEnv;
+    use crate::commands::environment_guard::subcommand_args::ArgEnv;
     use std::process::Command;
     use std::sync::atomic::{AtomicU32, Ordering};
 

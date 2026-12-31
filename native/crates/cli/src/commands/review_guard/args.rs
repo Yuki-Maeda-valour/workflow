@@ -1,13 +1,13 @@
-//! 旧版の引数の表(1379〜1428 行)と、旧版が引数の値を使うときの読み方。解析の本体は `commands/subcommand_args.rs`。
+//! 旧版の引数の表(1379〜1428 行)と、旧版が引数の値を使うときの読み方。解析の本体は `commands/environment_guard/subcommand_args.rs`。
 use super::Cps;
 use super::paths::path_of;
 use crate::commands::environment_guard::error::PyException;
-use crate::commands::environment_guard::pyops::text;
 use crate::commands::environment_guard::pypath::PyPath;
 use crate::commands::environment_guard::pyvalue::{PyDict, PyValue};
-use crate::commands::subcommand_args::{
+use crate::commands::environment_guard::subcommand_args::{
     ArgEnv, ArgValue, Command, Default, Exit, NsValue, Opt, Parsed, Table, parse_args,
 };
+use dev_workflow_core::loop_state::CodepointString;
 
 /// 旧版の docstring(`description=__doc__`)。
 const DESCRIPTION: &str = "レビュー・検証結果・最終 task・commit の集合を照合する保護器。
@@ -122,6 +122,7 @@ pub(crate) fn table(docstrings: bool) -> Table {
             .map(|name| Command {
                 name,
                 options: options(name),
+                remainder: None,
             })
             .collect(),
     }
@@ -133,7 +134,7 @@ pub struct Args(Parsed);
 
 fn value_of(value: &ArgValue) -> PyValue {
     match value {
-        ArgValue::Str(value) => text(value.clone()),
+        ArgValue::Str(value) => PyValue::Str(value.clone()),
         ArgValue::Int(value) => PyValue::Int(value.clone()),
         ArgValue::EmptyList => PyValue::List(Vec::new()),
     }
@@ -182,7 +183,7 @@ impl Args {
     /// `main` の `args.reviewer = ["reviewer"]`(1441〜1442 行)。
     pub(super) fn default_reviewer(&mut self) {
         if self.command() == "take" && self.values("reviewer").is_empty() {
-            let value = ArgValue::Str("reviewer".chars().map(u32::from).collect());
+            let value = ArgValue::Str(CodepointString::from("reviewer"));
             self.0.set("reviewer", NsValue::Many(vec![value]));
         }
     }

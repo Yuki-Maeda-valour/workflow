@@ -33,16 +33,12 @@ mod integrate_guard;
 mod publish_guard;
 #[path = "../src/commands/secret_profiles/mod.rs"]
 mod secret_profiles;
-#[allow(dead_code)]
-#[path = "../src/commands/subcommand_args.rs"]
-mod subcommand_args;
 
 // 製品の `commands` の形を、この入口の中に作る(登録表には載せない)。
 mod commands {
     pub(crate) use super::environment_guard;
     pub(crate) use super::host_check;
     pub(crate) use super::secret_profiles;
-    pub(crate) use super::subcommand_args;
 }
 
 use environment_guard::pyjson::{DumpOptions, Hooks as JsonHooks, PyCtx, dumps, loads_bytes};

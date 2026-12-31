@@ -22,6 +22,10 @@ import shared_mutations as tool  # noqa: E402
 ROOT = Path(__file__).resolve().parents[3]
 CRATES = ROOT / 'native/crates'
 PLATFORM = 'platform/src/'
+# 引数の解析の本体(サブコマンドを持つ旧 `argparse` の再現)。
+SUBCOMMAND_ARGS = 'cli/src/commands/environment_guard/subcommand_args.rs'
+# 種類ごとの、写しを探すフォルダ。書かない種類は platform/src だけ。
+FOLDERS = {'args': ('cli/src',)}
 
 # (種類, 何か, 定義の字面の正規表現, 在ってよいファイル〈1 つにつき 1 か所〉)。コメントの行は見ない。
 DEFINITIONS = (
@@ -31,6 +35,13 @@ DEFINITIONS = (
     ('listing', '一覧の失敗の種類', r'\benum ScanError<', (PLATFORM + 'listing.rs', PLATFORM + 'r4g/fs.rs')),
     ('listing', 'fd から一覧を開く所', r'(?<!Raw)\bDir::new\((?!")', tuple(PLATFORM + name for name in (
         'listing.rs', 'diagnostic.rs', 'implement_agent.rs', 'implement_guard.rs', 'loop_state.rs', 'r4e.rs', 'r4g/fs.rs'))),
+    # secret_profiles・implement_agent などの解析は、サブコマンドの無い形や旧 bash の再現という別の処理なので、対象にしない。
+    ('args', '名前と値の振り分け', r"if pattern\.contains\(&'-'\)", (SUBCOMMAND_ARGS,)),
+    ('args', 'サブコマンドを取った結果の型', r'\bstruct Chosen\b', (SUBCOMMAND_ARGS,)),
+    # r4q_python は、まとめずに残した別の再現(#615 の表に無い)。
+    ('args', '使い方の行の折り返し', r'line_len \+ 1 \+ length\(part\) > text_width', (SUBCOMMAND_ARGS, 'cli/src/commands/r4q_python/argparse.rs')),
+    # S2E と R4H が持っていた形の本体。どこにも戻さない。
+    ('args', '各側が持っていた省略の候補', r'\bfn get_option_tuples\b', ()),
 )
 
 
@@ -48,7 +59,7 @@ class DefinitionTests(unittest.TestCase):
         for kind, what, pattern, files in DEFINITIONS:
             with self.subTest(kind=kind, what=what):
                 self.assertIn(kind, tool.KINDS)
-                self.assertEqual(sorted(files), places(pattern))
+                self.assertEqual(sorted(files), sorted(place for folder in FOLDERS.get(kind, ('platform/src',)) for place in places(pattern, folder=folder)))
 
     def test_a_returned_copy_is_found_and_comments_are_not(self):
         pattern = DEFINITIONS[0][2]

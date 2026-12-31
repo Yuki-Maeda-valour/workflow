@@ -4,7 +4,7 @@ use crate::commands::environment_guard::pyops::{lit, text};
 use crate::commands::environment_guard::pystr::{cps, decimal, parse_int, repr};
 use crate::commands::environment_guard::pyvalue::{PyDict, PyValue};
 use crate::commands::environment_guard::runtime::StreamKind;
-use crate::commands::subcommand_args::{ArgEnv, Exit};
+use crate::commands::environment_guard::subcommand_args::{ArgEnv, Exit};
 
 const PROG: &str = "secret-profiles.py";
 const HELP_TEXT: &str = "show this help message and exit";
