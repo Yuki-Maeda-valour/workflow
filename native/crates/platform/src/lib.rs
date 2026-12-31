@@ -7,6 +7,8 @@ pub mod fs;
 #[cfg(test)]
 mod test_timing;
 
+/// 開いたフォルダの名前の一覧。S2E・R4K・R4Vが使う。
+pub mod listing;
 pub mod process;
 
 pub mod check_links;
