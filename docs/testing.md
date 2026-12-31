@@ -7023,9 +7023,10 @@ python3 -B native/ci/check_d3_mutations.py          # わざと壊した版の�
 | `check_implement_guard_take.py --product` | 旧版と比べた880件・問題0件 | 1,321.4秒 |
 | `check_implement_guard_compare.py --product` | 旧版と比べた2,898組・問題0件。reftableの3項目は、git 2.56で別に流して12組・失敗0件 | 2,716.5秒 |
 | `check_diff_snapshot.py --parallel --product` | 外部比較225件・追加1,167件・旧assertion 926件など。不一致0件 | 424.6秒 |
-| `check_d3.py` | 全部の群が合格。群を分けて並べて流した | いちばん長い`e3`で171秒 |
+| `check_d3.py` | 1回の通しで571項目が合格 | 431.2秒 |
 
 - 上の3つの`check_implement_guard*.py`は並べて流したので、時間は単独で流すより長い。
+- 負荷の下の確かめ: `check_d3.py --only e4`を、8本ずつ同時に合わせて104回流し、失敗は0回だった(719秒)。`diff-snapshot`の子の待ちの単体の検査も100回流し、失敗は0回だった。
 - 未実施: Mac・arm64・CIで作った配布物での比較。
 
 #### 旧版との時間の比べ(2026-12-31)
@@ -7041,7 +7042,8 @@ python3 -B native/ci/check_d3_mutations.py          # わざと壊した版の�
 | `diff-snapshot --precheck` | 418ミリ秒 | 37ミリ秒 |
 | `diff-snapshot --print-exclude-ere` | 8.3ミリ秒 | 9.8ミリ秒 |
 
-- 大きさ優先(`opt-level = "s"`)のx86_64は3,110,056バイト、前の設定(`3`)では3,814,568バイトだった。大きさ優先で、時間が1割を超えて延びた操作は無かった。
+- 大きさ優先(`opt-level = "s"`)のx86_64は3,110,056バイト、前の設定(`3`)では3,814,568バイトだった。ほかの操作も含めて、大きさ優先で1割を超えて延びたのは、11回ずつの測定の`loop-state state-digest`(2.0→2.2ミリ秒・1.14倍)だけである。300回ずつ2度流し直すと、1.02倍と1.00倍だった。
+
 ### Git 設定の観測を移行へ引き継ぐテスト(#283)
 
 [Issue #283](https://github.com/Yuki-Maeda-valour/workflow/issues/283)は、[Rust 移行計画 #400](https://github.com/Yuki-Maeda-valour/workflow/issues/400)の段階 2 に渡す入力と性質を固定する。
