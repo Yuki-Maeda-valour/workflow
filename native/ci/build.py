@@ -64,6 +64,9 @@ EXAMPLES += ("implement_agent_contract",)
 # R4N(#546)の検査専用入口。比較は build の外の別ジョブ(r4n・r4n-universal)で流す。
 CI_BINARIES += ("publish_guard_contract",)
 EXAMPLES += ("publish_guard_contract",)
+# R4P-1(#601)の検査専用入口。比較は build の外の別ジョブ(r4p・r4p-universal)で流す。
+CI_BINARIES += ("loop_permission_contract",)
+EXAMPLES += ("loop_permission_contract",)
 # R4L(#547)の検査専用入口。比較は build の外の別ジョブ(r4l・r4l-universal)で流す。
 # R4L の example が取り込んだ R4G・S2E の部品のモジュールの名前(単体検査を R4L の example の検査から外す `--skip` の値)。
 # 取り込んだ部品の単体検査は、R4G(r4g_contract)と S2E(s2e_contract)の検査に残す(2 回流して build の時間を増やさない)。
@@ -603,6 +606,12 @@ def quality(name, work):
              "--skip", "environment_guard::", "--skip", "host_check::"], env=env)
         # R4N(#546)の example の単体検査(比較は、必須ジョブ r4n・r4n-universal で流す)。
         run(["cargo", "test", "--locked", "-p", "dev-workflow-cli", "--example", "publish_guard_contract"], env=env)
+        # R4P(#601・#602)の example の単体検査(比較は、必須ジョブ r4p・r4p-universal で流す)と、文字の表の照らし合わせ。
+        # 取り込んだ S2E・R4H・R4N のモジュールの検査(environment_guard::・host_check::・publish_guard::)は、それぞれの example の
+        # 検査に残して外す。
+        run(["cargo", "test", "--locked", "-p", "dev-workflow-cli", "--example", "loop_permission_contract", "--",
+             "--skip", "environment_guard::", "--skip", "host_check::", "--skip", "publish_guard::"], env=env)
+        run([sys.executable, "-B", ROOT / "native/ci/loop_permission_fixtures/gen_char_tables.py", "--check"], env=env)
         # R4L の example の単体検査(比較は、新しい必須ジョブ r4l・r4l-universal で流す)。取り込んだ R4G・S2E の部品の単体検査
         # (`R4L_IMPORTED_SKIPS`)は、R4G・S2E の example の検査に残し、ここからは外す。
         run(["cargo", "test", "--locked", "-p", "dev-workflow-cli", "--example", "loop_startup_contract", "--",
@@ -1280,6 +1289,44 @@ def r4g_universal(name, downloads, work):
     if sorted(run(["lipo", "-archs", fixture], capture=True).split()) != ["arm64", "x86_64"]:
         raise ValueError("Mac の最終ファイルの CPU が違います")
     r4g_probe(fixture)
+
+
+# R4P(#601・#602)の比較は、build と verify-universal の時間の枠に入れず、別のジョブ(r4p・r4p-universal)で流す
+# (2026-11-12 12:59 の決定)。どちらも、2 本の比較器(比較器自身の検査を含む)を 1 回ずつ、続けて流す。追加の道具は要らない。
+# R4P_TIMEOUT は、build.py が 2 本の起動の合計に掛ける上限(比較器の内側の期限は、これより短い 690 秒と 420 秒)。
+# ジョブの上限(分)は check_workflow.py の `R4P_TIMEOUTS` にあり、この上限と準備の時間を足した値より大きくする。
+R4P_TIMEOUT = 720
+R4P_UNIVERSAL_PLATFORMS = ("macos-x86_64", "macos-arm64")
+
+
+def r4p_probe(fixture):
+    """R4P-1(check_loop_permission.py)と R4P-2(check_loop_permission_git.py)の専用比較。比較器自身の検査を含む。Mac の場面と
+    件数は、比較器が OS を見て選ぶ。どちらも終了 0(最後の行が `R4P: 合格`・`R4P-2: 合格`)のときだけ合格。"""
+    deadline = time.monotonic() + R4P_TIMEOUT
+    for checker in ("check_loop_permission.py", "check_loop_permission_git.py"):
+        left = max(1, deadline - time.monotonic())
+        run([sys.executable, "-B", ROOT / "native/ci" / checker, "--fixture", fixture], timeout=left)
+
+
+def r4p(name, downloads, work):
+    """build の tar を受け取り、2 本が同じことを確かめてから、1 回目の loop_permission_contract で比較する(#516 の形)。"""
+    target_config(name)  # 同じ OS・CPU の機械でだけ流す
+    folder, _ = extract_build(name, downloads, work)
+    same_builds(folder, "loop_permission_contract")
+    r4p_probe(folder / "1" / "loop_permission_contract")
+
+
+def r4p_universal(name, downloads, work):
+    """署名後の Mac の tar を受け取り、署名と CPU を確かめてから、loop_permission_contract で比較する。"""
+    if name not in R4P_UNIVERSAL_PLATFORMS:
+        raise ValueError("r4p-universal は Mac の 2 機種で実行してください")
+    target_config(name)
+    folder, _ = extract_universal(downloads, work)
+    fixture = folder / "loop_permission_contract"
+    run(["codesign", "--verify", "--strict", "--verbose=2", fixture])
+    if sorted(run(["lipo", "-archs", fixture], capture=True).split()) != ["arm64", "x86_64"]:
+        raise ValueError("Mac の最終ファイルの CPU が違います")
+    r4p_probe(fixture)
 
 
 # R4L(#547)の比較は、build と verify-universal の時間の枠に入らないので、別のジョブ(r4l・r4l-universal)で流す。
@@ -2140,7 +2187,7 @@ def mac_tools_pack(name, work):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=("prepare", "build", "reproduce", "combine", "verify-universal", "package", "test", "r4u", "r4d1", "r4e", "r4e-universal", "implement-guard", "implement-guard-universal", "r4g", "r4g-universal", "s3d", "s3d-universal", "r4a-rest", "r4a-rest-universal", "r4c", "r4c-universal", "s2e", "s2e-universal", "r4d3", "r4d2", "r4d2b", "r4d3b", "r4d4", "r4d5", "r4h", "r4h-universal", "d2", "d2-universal", "d3-guard", "d3-guard-universal", "d3-snapshot", "d3-snapshot-universal", "implement-agent", "implement-agent-universal", "r4j", "r4k", "r4k-universal", "implement-guard-take", "implement-guard-take-universal", "r4q", "r4n", "r4n-universal", "r4l", "r4l-universal", "implement-guard-compare", "implement-guard-compare-universal", "review-agent", "review-agent-universal", "r4v", "r4v-universal", "r4m", "r4m-universal", "mac-tools", "build-only", "quality", "build-probe"))
+    parser.add_argument("command", choices=("prepare", "build", "reproduce", "combine", "verify-universal", "package", "test", "r4u", "r4d1", "r4e", "r4e-universal", "implement-guard", "implement-guard-universal", "r4g", "r4g-universal", "r4p", "r4p-universal", "s3d", "s3d-universal", "r4a-rest", "r4a-rest-universal", "r4c", "r4c-universal", "s2e", "s2e-universal", "r4d3", "r4d2", "r4d2b", "r4d3b", "r4d4", "r4d5", "r4h", "r4h-universal", "d2", "d2-universal", "d3-guard", "d3-guard-universal", "d3-snapshot", "d3-snapshot-universal", "implement-agent", "implement-agent-universal", "r4j", "r4k", "r4k-universal", "implement-guard-take", "implement-guard-take-universal", "r4q", "r4n", "r4n-universal", "r4l", "r4l-universal", "implement-guard-compare", "implement-guard-compare-universal", "review-agent", "review-agent-universal", "r4v", "r4v-universal", "r4m", "r4m-universal", "mac-tools", "build-only", "quality", "build-probe"))
     parser.add_argument("--platform", choices=TARGETS)
     parser.add_argument("--downloads", type=Path)
     parser.add_argument("--part")  # R4V の本の名前。Linux の行では空の文字で届く
@@ -2154,6 +2201,8 @@ def main():
         if args.command in ("prepare", "build", "reproduce", "r4u", "r4d1", "r4e", "r4e-universal", "implement-guard", "implement-guard-universal", "r4g", "r4g-universal", "r4a-rest", "r4a-rest-universal", "r4c", "r4c-universal", "s2e", "s2e-universal", "r4d3", "r4d2", "r4d2b", "r4d3b", "r4d4", "r4d5", "implement-agent", "implement-agent-universal", "r4j", "implement-guard-take", "implement-guard-take-universal", "r4q", "r4l", "r4l-universal") and not args.platform:
             parser.error("--platform が必要です")
         if args.command in ("d2", "d2-universal", "d3-guard", "d3-guard-universal", "d3-snapshot", "d3-snapshot-universal") and not args.platform:
+            parser.error("--platform が必要です")
+        if args.command in ("r4p", "r4p-universal") and not args.platform:
             parser.error("--platform が必要です")
         if args.command in ("s3d", "s3d-universal") and not args.platform:
             parser.error("--platform が必要です")
@@ -2285,6 +2334,10 @@ def main():
             r4n(args.platform, downloads, work)
         elif args.command == "r4n-universal":
             r4n_universal(args.platform, downloads, work)
+        elif args.command == "r4p":
+            r4p(args.platform, downloads, work)
+        elif args.command == "r4p-universal":
+            r4p_universal(args.platform, downloads, work)
         elif args.command == "r4l":
             r4l(args.platform, downloads, work)
         elif args.command == "r4l-universal":

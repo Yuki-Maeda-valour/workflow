@@ -100,6 +100,8 @@ def native_build_command(command):
     match = match or re.match(r"python3 -B native/ci/build\.py" r" (r4h-universal|r4h)(?: |$)", command)
     # D2(#542)の製品の実行ファイルでの比較も、別のジョブ(d2・d2-universal)で流す。
     match = match or re.match(r"python3 -B native/ci/build\.py" r" (d2-universal|d2)(?: |$)", command)
+    # R4P(#601・#602)の比較も、別のジョブ(r4p・r4p-universal)で流す。
+    match = match or re.match(r"python3 -B native/ci/build\.py" r" (r4p-universal|r4p)(?: |$)", command)
     # D3(#626)の製品の implement-guard と diff-snapshot の比較も、別のジョブで流す。
     match = match or re.match(r"python3 -B native/ci/build\.py" r" (d3-guard-universal|d3-guard|d3-snapshot-universal|d3-snapshot)(?: |$)", command)
     # R4X-1(#545)の比較も、別のジョブ(implement-agent・implement-agent-universal)で流す。
@@ -157,6 +159,8 @@ REQUIRED_NATIVE_JOBS = (
     "r4c-universal",
     "s2e",
     "s2e-universal",
+    "r4p",
+    "r4p-universal",
     "implement-guard-take",
     "implement-guard-take-universal",
     "implement-guard-compare",
@@ -212,6 +216,9 @@ COMPARISON_JOBS = (
     # R4A 残り 5 本(#471)
     ("r4a-rest", "r4a-rest", set(RUNNERS), "build"),
     ("r4a-rest-universal", "r4a-rest-universal", {"macos-x86_64", "macos-arm64"}, "combine"),
+    # R4P(#601・#602)
+    ("r4p", "r4p", set(RUNNERS), "build"),
+    ("r4p-universal", "r4p-universal", {"macos-x86_64", "macos-arm64"}, "combine"),
     # R4H-1(#550)
     ("r4h", "r4h", set(RUNNERS), "build"),
     ("r4h-universal", "r4h-universal", {"macos-x86_64", "macos-arm64"}, "combine"),
@@ -362,6 +369,10 @@ def check_r4v_parts(jobs):
 # 98 秒に対し 3.2 倍)、R4A の残りは Mac x86_64 298.8 秒 / Linux x86_64 117.1 秒 = 2.55 倍。手元の Mac の経路の模擬 326 秒に
 # 5.3〜7.9 倍を当てると 1 回約 29〜43 分(推測)。倍率の出典と見積りは native/ci/README.md の S2E の節。CI の実測で見直す。
 S2E_TIMEOUTS = {"s2e": 120, "s2e-universal": 60}
+# R4P(#601・#602)の比較のジョブの上限(分): 内側の上限(build.py の R4P_TIMEOUT = 720 秒 = 12 分。2 本の比較器の合計)+ 準備
+# < 20 分。どちらのジョブも、2 本の比較器(自己検査を含む)を 1 回ずつ流す。準備の 5 分は推測で、CI の実測で見直す。
+R4P_PREPARATION_MINUTES = 5
+R4P_TIMEOUTS = {"r4p": 20, "r4p-universal": 20}
 # S3I-B(#475)の take の比較のジョブ。
 IMPLEMENT_GUARD_TAKE_JOBS = (
     ("implement-guard-take", "implement-guard-take", set(RUNNERS), "build"),
@@ -565,6 +576,8 @@ NATIVE_OPERATIONS = {
     "r4c-universal": (MAC_PLATFORMS, "combine", "universal", True),
     "s2e": (set(RUNNERS), "build", "cpu", False),
     "s2e-universal": (MAC_PLATFORMS, "combine", "universal", False),
+    "r4p": (set(RUNNERS), "build", "cpu", False),
+    "r4p-universal": (MAC_PLATFORMS, "combine", "universal", False),
     "r4h": (set(RUNNERS), "build", "cpu", False),
     "r4h-universal": (MAC_PLATFORMS, "combine", "universal", False),
     "d2": ({"linux-x86_64", "linux-arm64"}, "build", "cpu", False),
@@ -599,7 +612,7 @@ MAC_BUNDLES = {
     "mac-intel-7": ("macos-x86_64", ("r4h", "r4h-universal", "r4a-rest-universal", "r4l-universal", "implement-guard-take")),
     "mac-intel-8": ("macos-x86_64", ("r4a-rest", "r4d1", "r4u", "r4e-universal", "r4d2b", "implement-guard-universal",
                                      "implement-agent-universal", "implement-guard-take-universal", "r4k", "r4k-universal")),
-    "mac-intel-9": ("macos-x86_64", ("review-agent", "review-agent-universal")),
+    "mac-intel-9": ("macos-x86_64", ("review-agent", "review-agent-universal", "r4p", "r4p-universal")),
     "mac-intel-tools-1": ("macos-x86_64", ("r4c", "r4d3b", "r4c-universal")),
     # R4M は Intel の比較 1 回が 24 分(1,440 秒)なので、2 つを同じジョブに入れず、ほかの操作とも混ぜない。
     "mac-intel-tools-2": ("macos-x86_64", ("r4m",)),
@@ -614,7 +627,7 @@ MAC_BUNDLES = {
                                     "implement-guard-take-universal")),
     "mac-apple-5": ("macos-arm64", ("r4j", "r4l", "r4l-universal", "r4k", "r4k-universal", "r4e", "r4e-universal",
                                     "r4d1", "r4d3", "r4d2")),
-    "mac-apple-6": ("macos-arm64", ("review-agent", "review-agent-universal")),
+    "mac-apple-6": ("macos-arm64", ("review-agent", "review-agent-universal", "r4p", "r4p-universal")),
     "mac-apple-tools-1": ("macos-arm64", ("r4c", "r4d3b", "r4c-universal", "d3-guard-universal")),
     "mac-apple-tools-2": ("macos-arm64", ("r4m", "r4m-universal")),
 }
@@ -984,6 +997,8 @@ def operation_timeouts():
     native_timeouts.update({"r4c": 35, "r4c-universal": 60})
     # S2E(#470)の比較も別のジョブ(s2e・s2e-universal)で流す。
     native_timeouts.update(S2E_TIMEOUTS)
+    # R4P(#601・#602)の比較も別のジョブ(r4p・r4p-universal)で流す。
+    native_timeouts.update(R4P_TIMEOUTS)
     # S3I-B(#475)の take の比較も別のジョブ(implement-guard-take・implement-guard-take-universal)で流す。
     native_timeouts.update(IMPLEMENT_GUARD_TAKE_TIMEOUTS)
     # S3I-C(#476)の比較も別のジョブ(implement-guard-compare・implement-guard-compare-universal)で流す。
@@ -1130,6 +1145,8 @@ def check_document(document):
                                and native_build_command(step.get("run")) in R4A_REST_OPERATIONS]
         comparison_indices += [index for index, step in enumerate(steps) if isinstance(step, dict)
                                and native_build_command(step.get("run")) in S2E_TIMEOUTS]
+        comparison_indices += [index for index, step in enumerate(steps) if isinstance(step, dict)
+                               and native_build_command(step.get("run")) in R4P_TIMEOUTS]
         comparison_indices += [index for index, step in enumerate(steps) if isinstance(step, dict)
                                and native_build_command(step.get("run")) in IMPLEMENT_GUARD_TAKE_TIMEOUTS]
         comparison_indices += [index for index, step in enumerate(steps) if isinstance(step, dict)

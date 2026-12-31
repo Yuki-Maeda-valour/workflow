@@ -51,6 +51,7 @@ pub mod diagnostic;
 pub mod diagnostic_process;
 
 pub mod issue_body;
+pub mod loop_permission;
 pub mod r4h;
 
 /// R4X-1専用のimplement-agentの検査専用入口のOSの操作。

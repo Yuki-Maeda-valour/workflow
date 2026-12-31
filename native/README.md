@@ -1648,6 +1648,52 @@ Linuxでの比較には、bash 5.2.21(Ubuntu 24.04の版)が必要です。違�
 契約は [設計のR4L節](../docs/design.md#loop-startupの起動先の解決r4l)にあります。
 [比較の手順と件数](../docs/testing.md#r4lの比較)に従ってください。通常の`cargo test --locked`だけでは、旧版との比較は完了しません。
 
+## 許可の仲介の判定(R4P-1)
+
+#601で、旧`loop-permission.py`(無人ループの許可の仲介)の判定のうち、`git`・`gh`・環境の照合の例外を除く部分の部品を実装しました。残りはR4P-2(#602)で移しました([次の節](#許可の仲介の判定の残りr4p-2))。
+製品CLIの登録表・help・配布・既存呼出元は変えていません。未登録・未配布です。版と`CHANGELOG.md`も変えていません。
+
+- 本体は`crates/cli/src/commands/loop_permission/`にあります。役割は次のとおりです。
+  - `mod`: 判定1回(`judge`)・プロセスの入口(`run_process`)・差し込みの受け口(`Probe`。既定の`Plain`は何もしません)。
+  - `input`: 環境変数の値の構造体(`Environ`。`from_process`と`new`で作ります)・許可リストを含む設定(`Settings`・`load_env`)・標準入力のJSON(`load_input`・`read_stdin`)。
+  - `paths`: 判定の失敗の型(`Stop`・`Denied`・`Kind`)・パスの判定と溜めた拒否を持つ`Ctx`・保護パス(`is_protected`)。
+  - `lex`: 字句の読み取り(`tokenize`)と、コマンドへの組み立て(`parse`)。文字ごとの引用の印を`Word`が持ちます。
+  - `words`・`transfer`・`effect`・`scripts`: パスとして読む単語・代入・ファイル操作と、`sed`・`find`・`awk`。
+  - `bash`: 許可リスト・先頭に付ける`cd`・コマンドごとの判定(`decide_bash`)。
+  - `output`: 判定の結果(`Verdict`)・応答(`response`・`unfinished_response`)・記録(`record_line`・`append_record`)。
+  - `chars`・`char_tables`: 文字の種類の判定と、`sed`の区切りの文字の判定に使う表。`char_tables.rs`は`native/ci/loop_permission_fixtures/gen_char_tables.py`が作るので、手で直しません。
+  - `fold`: 比べに使う、文字の形のそろえ方です。
+- 入口は2つです。
+  - `judge(raw, environ, probe)`: 標準入力のバイト列と環境変数の値を受け取り、`Judged`(終了値・標準出力・標準エラー・書いた記録の行など)を返します。記録のファイルへは、この中で書きます。
+  - `run_process(args, probe)`: 引数なしの判定と`--is-protected <パス>`を、プロセスの標準入出力で動かし、終了値を返します。
+- Pythonの値・JSON・例外・出力の部品はS2E(`commands/environment_guard/`)、パスの解決と時刻の部品はR4H(`commands/host_check/`)のものを、変えずに使います。
+- `crates/platform/src/loop_permission.rs`は、R4Pだけが使うOS操作です。公開するのは`open_append_at`の1つです。開いた親フォルダから、追記・新規作成・リンク拒否・待たない開き方・権限0600で、記録のファイルを開きます。`unsafe`は使いません。
+- `crates/cli/examples/loop_permission_contract.rs`は検査専用の入口です。`#![forbid(unsafe_code)]`です。検査専用の差し込みは、この入口だけが環境変数から読みます。値を読めないときは終了97です。
+  - `LOOP_PERMISSION_CONTRACT_NOW`: 記録の時刻(UNIX時刻の秒)。
+  - `LOOP_PERMISSION_CONTRACT_PANIC`: わざと異常終了を起こす地点(`decide`・`record`・`is-protected`)。
+  - `LOOP_PERMISSION_CONTRACT_BATCH=1`: 標準入力の1行1件のJSONを読み、1件ごとに1行のJSONを返します。形はファイルの冒頭にあります。
+- 製品の`commands/mod.rs`には、登録していません。
+- Rustの単体テストは、`cargo test --locked -p dev-workflow-cli --example loop_permission_contract -- --skip environment_guard:: --skip host_check:: --skip publish_guard::`です(R4P-2の分と合わせて39件)。取り込んだ部品の単体テストは、S2E・R4H・R4Nのexampleの検査に残します。platformの`loop_permission`は1件です。
+
+契約と認めた差は [設計のR4P-1の節](../docs/design.md#許可の仲介の判定r4p-1)にあります。
+[比較の手順と件数](../docs/testing.md#r4p-1の比較)に従ってください。通常の`cargo test --locked`だけでは、旧版との比較は完了しません。
+
+## 許可の仲介の判定の残り(R4P-2)
+
+#602で、旧`loop-permission.py`の`git`・`gh`・環境の照合の例外の判定を実装しました。未登録・未配布です。版と`CHANGELOG.md`も変えていません。
+
+- 本体は`crates/cli/src/commands/loop_permission/`にあります。
+  - `git`: `git`の判定(`check_git`)と、`git`の単語をパスとして読む検査(`check_git_words_as_paths`)。
+  - `git_child`: 書き込みの対象の問い合わせ(`is_single_source`)・設定の問い合わせ(`configures_patch_folder`)・originの確かめ(`origin_is`)。
+  - `gh`: `gh`の判定(`check_gh`)と、レビュー入力の確かめ(`review_input`)。
+  - `environment`: 環境の照合の例外(`environment_command`)と、固定の本文(`LOADER`)。
+  - `place`: `git`とスクリプトが動く場所の確かめ。
+- `git`の子の起動・時間の上限・回収は、S2Eの`dev_workflow_platform::environment_guard`を使います。originの確かめの子は、R4Nの`dev_workflow_platform::publish_guard::run`と`commands/publish_guard/helper.rs`を使います。どちらも変えていません。
+- originの確かめでは、自分の実行ファイルを`argv[0]` = `origin-repo.py`で起動します。そのため、入口の`main`は、最初に`argv[0]`を見て`publish_guard::helper::run`へ入る必要があります。exampleは、そうしています。
+- `Probe::environ`は、判定に使う環境変数を差し替える受け口です。exampleは、検査専用の差し込みの変数を、子へ渡す環境から外すために使います。
+
+契約は [設計のR4P-2の節](../docs/design.md#許可の仲介の判定の残りr4p-2)、比較は [比較の手順と件数](../docs/testing.md#r4p-2の比較)にあります。
+
 ## review-guardの土台とstart・take・seal(R4V-1)
 
 #590で、旧`review-guard.py`(レビューした物・検査した物・commitする物が同じかを確かめるスクリプト)の土台と、`start`・`take`・`seal`と、8コマンド全部の引数の解析を実装しました。
