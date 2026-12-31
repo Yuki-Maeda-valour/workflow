@@ -458,6 +458,8 @@ class ContentTests(PlanCase):
             "型を書いた属性への代入": "sys.path: list = []\n",
             "右辺の呼び出し": 'MARK = os.environ.update(R4E_SKIP="1")\n',
             "既定値の呼び出し": 'def mark(x=os.environ.update(A="1")):\n    pass\n',
+            "式の中の代入": "MARK = (main := None)\n",
+            "既定値の中の代入": "def mark(x=(main := None)):\n    pass\n",
             "飾り": "@print\ndef mark():\n    pass\n",
             "クラスの本体": 'class Mark:\n    os.environ["A"] = "1"\n',
         }

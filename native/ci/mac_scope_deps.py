@@ -223,7 +223,7 @@ def defined_names(node):
 
 
 def inert(node):
-    """トップの定義が、読み込んだ時に名前を 1 つ決めるだけか。ほかの物を変えうる文(属性や添字への代入・知らない呼び出し・飾り)なら偽。"""
+    """トップの定義が、読み込んだ時に名前を 1 つ決めるだけか。ほかの物を変えうる文(属性や添字への代入・式の中の代入・知らない呼び出し・飾り)なら偽。"""
     if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
         # 本体は、読み込んだ時には動かない。
         parts = [node.args, *([node.returns] if node.returns else [])]
@@ -234,7 +234,8 @@ def inert(node):
         plain = all(isinstance(item, (ast.Name, ast.Tuple, ast.List, ast.expr_context)) for target in targets for item in ast.walk(target))
     else:
         return False
-    return plain and all(ast.unparse(item.func) in HARMLESS_CALLS for part in parts for item in ast.walk(part) if isinstance(item, ast.Call))
+    return plain and not any(isinstance(item, ast.NamedExpr) or isinstance(item, ast.Call) and ast.unparse(item.func) not in HARMLESS_CALLS
+                             for part in parts for item in ast.walk(part))
 
 
 def global_names(node):
