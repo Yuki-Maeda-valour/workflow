@@ -660,6 +660,14 @@ class CheckTests(unittest.TestCase):
         views = "native/ci/check_diagnostic_views.py"
         self.assert_problem("no_such_*.py: 当たるファイルがありません", files={views: REPO.files[views] + b"\nMORE = 'no_such_*.py'\n"})
 
+    def test_a_pattern_of_build_must_match_in_its_own_folder(self):
+        """build.py の discover は native/ci/ を探す。scripts/ だけに当たる形は、読めない使い方とする。"""
+        text = REPO.text(mac_scope.BUILD)
+        old = "test_implement_agent*.py"
+        self.assertIn(old, text)
+        self.assert_problem("test_diagnostic_matri*.py: 当たるファイルがありません",
+                            files={mac_scope.BUILD: text.replace(old, "test_diagnostic_matri*.py").encode()})
+
     def test_files_found_by_a_pattern_are_uses(self):
         """旧版のテストを `scripts` の `test_diagnostic_*.py` の形で集めて流す比較は、足したファイルも使う。"""
         legacy = {name for name in self.tree.files if re.fullmatch(r"scripts/test_diagnostic_\w+\.py", name)}

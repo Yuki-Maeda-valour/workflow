@@ -341,18 +341,19 @@ PR を開く前に、merge する状態(main を取り込み、要るときは�
      - `native.yml` の `native-result` の結果が、ちょうど `success` である。`skipped`・`neutral`・`cancelled` や、ジョブが見つからないときは merge しない。
      - `dist-check.yml` の全部のジョブが成功している。
      - `policy` の要約の「比べた main の SHA」が、今の `origin/main` と同じである。または、要約が「全部」である。違えば、run の全部のジョブを流し直す(失敗したジョブだけの流し直しでは、計画は変わらない)。
-   - `native/ci/mac_scope*` を変えた PR は、要約が「全部」であることも確かめる。
+   - 選ぶ仕組み(`native/ci/mac_scope*`。表 `mac_scope.json` の行だけの変更を除く)を変えた PR は、要約が「全部」であることも確かめる。
    - 上の確かめが全部成り立てば、merge は `gh pr merge <番号> -R <リポジトリ> --merge --match-head-commit <全回帰テストを流した commit の SHA>` で行う。
-6. 5 のどれかが成り立たなければ、merge しない。外れた物で、戻る所を分ける。
-   - PR の元の SHA が違うか、main が進んでいれば、2 と 3 をやり直し、送り(push)、PR の本文を直してから、5 に戻る。下の行は、このときの決まり。
+6. 5 のどれかが成り立たなければ、merge しない。外れた物で、戻る所を分ける。両方が外れたときは、1 つ目に従う。
+   - PR の元の SHA が違うか、main が進んでいれば、2 と 3 をやり直し、送り(push)、PR の本文を直してから、5 に戻る。
+     - 送る前に、「PR の前の手順」の 5 の記録の確かめ ④ を流し直し、4 と同じ確かめをする: Issue 方式の契約 §6 の確かめ(Issue 本文を取り直して R と比べる・`origin-repo.py` の `repo` と Issue の `repo` が同じか)と、最後の commit の照合(この回に PR の前の commit を作ったら、その状態の記録で `verify --mode commit` と `pr-evidence` をやり直す。作らなかったら、4 の分かれ道のとおりに代える)。
+     - 送るのは `python3 -B plugins/dev-workflow/skills/ship-task/scripts/publish-guard.py --dir <ルート> --sha <全回帰テストを流した commit の SHA> --branch <ブランチ> --config-digest <控える値> --push-only --push-url-digest <origin-repo.py の push_url_sha256>`。`<控える値>` は、`git-config-digest.py --dir <ルート>` の出力。
+     - 出力が `PUSH_ONLY` で終了コード 0 なら、送った SHA と、送った先のブランチの SHA が一致している(`publish-guard.py` が、SHA を指定して送り、送った後に確かめる)。
+     - 書き直すのは「全回帰テスト(merge する状態)」と「レビュー差分の外で PR に入る commit」の 2 つの欄。「review/commit 照合(PR の前の変更)」の欄は、回ごとに足す。ほかの欄は変えない。
+     - 直した本文は、`gh pr edit <番号> -R <リポジトリ> --body-file -` に標準入力で渡す。
    - CI の確かめだけが外れたときは、2 と 3 をやり直さない。
-     - 「比べた main の SHA」だけが古いか、`native/ci/mac_scope*` を変えたのに要約が「全部」でなければ、run の全部のジョブを流し直し、5 に戻る。
-     - ジョブが落ちていれば、理由を調べる。機械の都合なら流し直し、5 に戻る。変更が理由なら、直して 1 からやり直す。
-   - 送る前に、「PR の前の手順」の 5 の記録の確かめ ④ を流し直し、4 と同じ確かめをする: Issue 方式の契約 §6 の確かめ(Issue 本文を取り直して R と比べる・`origin-repo.py` の `repo` と Issue の `repo` が同じか)と、最後の commit の照合(この回に PR の前の commit を作ったら、その状態の記録で `verify --mode commit` と `pr-evidence` をやり直す。作らなかったら、4 の分かれ道のとおりに代える)。
-   - 送るのは `python3 -B plugins/dev-workflow/skills/ship-task/scripts/publish-guard.py --dir <ルート> --sha <全回帰テストを流した commit の SHA> --branch <ブランチ> --config-digest <控える値> --push-only --push-url-digest <origin-repo.py の push_url_sha256>`。`<控える値>` は、`git-config-digest.py --dir <ルート>` の出力。
-   - 出力が `PUSH_ONLY` で終了コード 0 なら、送った SHA と、送った先のブランチの SHA が一致している(`publish-guard.py` が、SHA を指定して送り、送った後に確かめる)。
-   - 書き直すのは「全回帰テスト(merge する状態)」と「レビュー差分の外で PR に入る commit」の 2 つの欄。「review/commit 照合(PR の前の変更)」の欄は、回ごとに足す。ほかの欄は変えない。
-   - 直した本文は、`gh pr edit <番号> -R <リポジトリ> --body-file -` に標準入力で渡す。
+     - 「比べた main の SHA」だけが古ければ、run の全部のジョブを流し直し、5 に戻る。
+     - `native-result` か `dist-check.yml` のジョブが `success` でなければ(止められた・見つからないときも)、理由を調べる。機械の都合なら流し直し、5 に戻る。変更が理由なら、直して 1 からやり直す。
+     - 選ぶ仕組みを変えたのに要約が「全部」でなければ、仕組みが壊れている。流し直しでは直らない。理由を調べて直し、1 からやり直す。
 
 - 2 つの PR を並べて進めるときは、版を上げる PR どうしは、どちらも main の版の次の版を付けて PR を開く。先に merge した PR が、その版を使う。後の PR は、5 で main が進んだと分かるので、6 で版を付け直す(例: #360 が 4.43.4 を使い、#361 は 4.43.5 になった)。
 - ship-task で進めるときは、その版の ship-task が、PR の前に main を取り込む工程(Phase 4.5)を持つかで分ける。

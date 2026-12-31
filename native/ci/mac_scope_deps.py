@@ -513,11 +513,11 @@ class Dependencies:
                                     found.add(path)
         return found
 
-    def _pattern(self, pattern, *folders):
+    def _pattern(self, pattern, *folders, elsewhere=False):
         names = {name for folder in folders for name in self.tree.files if name.startswith(folder) and "/" not in name[len(folder):]
                  and fnmatch.fnmatchcase(name[len(folder):], pattern)}
-        # ほかのフォルダ(plugins/ など)のファイルだけに当たるなら、数えない。どこにも当たらなければ、読めない使い方とする。
-        if not names and not any(fnmatch.fnmatchcase(name.rsplit("/", 1)[-1], pattern) for name in self.tree.files):
+        # elsewhere: ほかのフォルダ(plugins/ など)のファイルだけに当たるなら、数えない。どこにも当たらなければ、読めない使い方とする。
+        if not names and not (elsewhere and any(fnmatch.fnmatchcase(name.rsplit("/", 1)[-1], pattern) for name in self.tree.files)):
             self.problem(f"{pattern}: 当たるファイルがありません")
         return names
 
@@ -678,7 +678,7 @@ class Dependencies:
         base = token.rsplit("/", 1)[-1]
         if "*" in token:
             # 「*.py」だけの字面は、並べて書いたフォルダのほうで数える。
-            return self._pattern(base, "native/ci/", "scripts/") if base.endswith(".py") and base != "*.py" else set()
+            return self._pattern(base, "native/ci/", "scripts/", elsewhere=True) if base.endswith(".py") and base != "*.py" else set()
         # Rust のファイルは同じ名前が多いので、フォルダと並べて書いてあるときだけ数える。
         if "/" not in token and (base in COMMON_NAMES or base.endswith(".rs")):
             return set()
