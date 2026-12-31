@@ -192,6 +192,10 @@
    ["run_loop h46-own-hook-dry -- --repo \"$R\" --dry-run \"${COMMON_ARGS[@]}\"",["h46/自身の決まった hook"]],
    ["for root in \"$H46OMARKET/own\" \"$H46OINSTALL\"; do","繰り返しの行。次の行の場面が、両方のフォルダを作る"],
    ["run_loop h46-own-market \"${H46OENV[@]}\" -- --repo \"$R\" --prove-host \"${COMMON_ARGS[@]}\"",["h46/導入元から入れた自身の hook"]],
+   ["for name,items in (('both',[one,two,builtin]),('unknown',[one,{**two,'scope':'managed'},builtin])):","一覧のファイルを 2 つ作る繰り返しの行。後の行の場面が使う"],
+   ["for mode in --prove-host --dry-run; do","繰り返しの行。次の行の場面に入っている"],
+   ["run_loop \"h46-own-scopes$mode\" \"CLAUDE_CONFIG_DIR=$H46OCFG\" \"SELFTEST_PLUGINS_FILE=$W/h46-own-scopes-both.json\" -- --repo \"$R\" \"$mode\" \"${COMMON_ARGS[@]}\"",["h46/2 つの範囲に導入した自身の plugin"]],
+   ["run_loop h46-own-scopes-unknown \"CLAUDE_CONFIG_DIR=$H46OCFG\" \"SELFTEST_PLUGINS_FILE=$W/h46-own-scopes-unknown.json\" -- --repo \"$R\" --prove-host \"${COMMON_ARGS[@]}\"",["h46/知らない範囲の重なり"]],
    ["run_loop h46-own-market-extra \"${H46OENV[@]}\" -- --repo \"$R\" --prove-host \"${COMMON_ARGS[@]}\"",["h46/導入元から入れた自身の hook に余分なファイル"]],
    ["run_loop h46-own-hook-copy \"SELFTEST_PLUGINS_FILE=$W/h46-active.json\" -- --repo \"$R\" --prove-host \"${COMMON_ARGS[@]}\"",["h46/自身の hook の写し"]],
    ["run_loop h46-own-hook-changed -- --repo \"$R\" --prove-host \"${COMMON_ARGS[@]}\"",["h46/自身の hook の字面が違う"]]

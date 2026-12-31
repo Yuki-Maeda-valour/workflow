@@ -5667,6 +5667,25 @@ H46OENV=("CLAUDE_CONFIG_DIR=$H46OCFG" "SELFTEST_PLUGINS_FILE=$W/h46-own-active.j
 newrec h46-own-market
 run_loop h46-own-market "${H46OENV[@]}" -- --repo "$R" --prove-host "${COMMON_ARGS[@]}"
 check "H46 導入元から入れた自身の hook: prove" 0 "$RC"
+# #634: 同じ版と場所のまま、利用者の範囲とプロジェクトの範囲の両方に導入した形。内蔵の plugin も一覧にある。
+python3 - "$W/h46-own-active.json" "$H46OCFG/plugins/installed_plugins.json" "$W/h46-own-scopes" <<'PY_SCOPES'
+import json,sys
+one=json.load(open(sys.argv[1]))[0]
+two={**one,'scope':'project'}
+builtin={'id':'cc-plugin-one@builtin','version':'unknown','scope':'user','enabled':True}
+json.dump({'plugins':{one['id']:[{'scope':scope,'installPath':one['installPath']} for scope in ('user','project')]}},open(sys.argv[2],'w'))
+for name,items in (('both',[one,two,builtin]),('unknown',[one,{**two,'scope':'managed'},builtin])):
+    json.dump(items,open(sys.argv[3]+'-'+name+'.json','w'))
+PY_SCOPES
+for mode in --prove-host --dry-run; do
+  newrec "h46-own-scopes$mode"
+  run_loop "h46-own-scopes$mode" "CLAUDE_CONFIG_DIR=$H46OCFG" "SELFTEST_PLUGINS_FILE=$W/h46-own-scopes-both.json" -- --repo "$R" "$mode" "${COMMON_ARGS[@]}"
+  check "H46 2 つの範囲に導入した自身の plugin: $mode" 0 "$RC"
+done
+newrec h46-own-scopes-unknown
+run_loop h46-own-scopes-unknown "CLAUDE_CONFIG_DIR=$H46OCFG" "SELFTEST_PLUGINS_FILE=$W/h46-own-scopes-unknown.json" -- --repo "$R" --prove-host "${COMMON_ARGS[@]}"
+check "H46 知らない範囲の重なり: 拒否" 20 "$RC"
+check "H46 知らない範囲の重なり: session 0件" "" "$(cat "$REC/child-starts.log" 2>/dev/null)"
 printf 'echo extra\n' >"$H46OINSTALL/hooks/extra.sh"
 newrec h46-own-market-extra
 run_loop h46-own-market-extra "${H46OENV[@]}" -- --repo "$R" --prove-host "${COMMON_ARGS[@]}"

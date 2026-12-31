@@ -999,6 +999,35 @@ fn is_builtin_plugin_id(id: &PyValue) -> bool {
         && id.iter().filter(|&&c| c == u32::from('@')).count() == 1
 }
 
+/// 有効な plugin の、同じ id の 1 件目の値と、見た範囲(文字列でない値は `None`)。
+struct SeenPlugin {
+    id: CodepointString,
+    install: Option<CodepointString>,
+    version: Option<CodepointString>,
+    scopes: Vec<Option<CodepointString>>,
+}
+
+impl SeenPlugin {
+    /// 同じ plugin を別の範囲にも導入した形か(#634)。版と installPath が同じで、範囲だけが違う項目を通す。
+    fn accepts(&self, next: &Self) -> bool {
+        let known = |scope: &Option<CodepointString>| {
+            scope.as_ref().is_some_and(|scope| {
+                ["user", "project", "local"]
+                    .iter()
+                    .any(|name| scope.as_codepoints() == cps(name))
+            })
+        };
+        !self.id.as_codepoints().ends_with(&cps("@builtin"))
+            && next.version.is_some()
+            && next.version == self.version
+            && next.install.is_some()
+            && next.install == self.install
+            && known(&next.scopes[0])
+            && known(&self.scopes[0])
+            && !self.scopes.contains(&next.scopes[0])
+    }
+}
+
 /// `plugin_inventory(raw)`。`ctx.depth` は `plugin_inventory` を呼ぶフレームの深さ。
 pub fn plugin_inventory(raw: &[u8], ctx: PyCtx) -> Result<Vec<PyValue>, PyException> {
     enter_call(ctx.depth + 1, Call::Frame)?;
@@ -1020,7 +1049,7 @@ pub fn plugin_inventory(raw: &[u8], ctx: PyCtx) -> Result<Vec<PyValue>, PyExcept
         return Err(PyException::stop("有効 plugin 一覧が配列でない"));
     };
     let mut active: Vec<PyValue> = Vec::new();
-    let mut ids: Vec<CodepointString> = Vec::new();
+    let mut ids: Vec<SeenPlugin> = Vec::new();
     for item in items {
         let PyValue::Dict(dict) = &item else {
             return Err(PyException::stop("plugin 一覧の項目が不正"));
@@ -1045,13 +1074,26 @@ pub fn plugin_inventory(raw: &[u8], ctx: PyCtx) -> Result<Vec<PyValue>, PyExcept
                 ));
             }
         }
+        let not_unique = || PyException::stop("有効 plugin の ID が一意でない");
         let id = match dict.get_str("id") {
-            Some(PyValue::Str(id)) if !id.as_codepoints().is_empty() && !ids.contains(id) => {
-                id.clone()
-            }
-            _ => return Err(PyException::stop("有効 plugin の ID が一意でない")),
+            Some(PyValue::Str(id)) if !id.as_codepoints().is_empty() => id.clone(),
+            _ => return Err(not_unique()),
         };
-        ids.push(id);
+        let text = |key| match dict.get_str(key) {
+            Some(PyValue::Str(value)) => Some(value.clone()),
+            _ => None,
+        };
+        let next = SeenPlugin {
+            id,
+            install: text("installPath"),
+            version: text("version"),
+            scopes: vec![text("scope")],
+        };
+        match ids.iter_mut().find(|seen| seen.id == next.id) {
+            None => ids.push(next),
+            Some(seen) if seen.accepts(&next) => seen.scopes.extend(next.scopes),
+            Some(_) => return Err(not_unique()),
+        }
         active.push(item);
     }
     // sorted(key=lambda x: json.dumps(x, sort_keys=True)): `sorted`(P+1)→`list.sort`(P+2)→lambda(P+3)

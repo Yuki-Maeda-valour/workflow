@@ -311,6 +311,20 @@ class EnvironmentGuardMoreTests(unittest.TestCase):
             read({'id':'a@builtin'},{'id':'a@builtin'})
         # 絶対パスがあれば、名前が builtin でも、今までどおりほかの plugin と同じに扱う
         self.assertEqual(read({'id':'a@builtin','installPath':'/x'}),[{'id':'a@builtin','installPath':'/x'}])
+    def test_same_plugin_in_other_scopes_is_accepted_only_when_identical(self):
+        # #634: 同じ plugin を別の範囲にも導入した形。版と installPath が同じで、範囲だけが違う項目を通す
+        module=EnvironmentGuardMoreTests.module(self)
+        read=lambda *items: module.plugin_inventory(json.dumps(items).encode())
+        user={'id':'p@m','version':'1','scope':'user','installPath':'/x'}
+        project,local={**user,'scope':'project'},{**user,'scope':'local'}
+        by_text=lambda items: sorted(items,key=lambda item: json.dumps(item,sort_keys=True))
+        for items in ([user,project],[project,user],[local,user,project]):
+            with self.subTest(items=items): self.assertEqual(read(*items),by_text(items))
+        for items in ([user,user],[user,project,project],[user,{**project,'version':'2'}],[user,{**project,'installPath':'/y'}],
+                      [user,{**project,'scope':'managed'}],[user,{**project,'scope':'synced'}],[{**user,'scope':'managed'},project],
+                      [user,{key:value for key,value in user.items() if key!='scope'}],[{**user,'version':None},{**project,'version':None}],
+                      [{**user,'id':'a@builtin'},{**project,'id':'a@builtin'}]):
+            with self.subTest(items=items), self.assertRaisesRegex(module.Stop,'ID が一意でない'): read(*items)
     def test_direct_read_exec_no_original_import(self):
         (self.root/'skills/x/scripts/sibling.py').write_text('VALUE="copied"\n')
         self.file.write_text('from sibling import VALUE\nprint(VALUE)\n')

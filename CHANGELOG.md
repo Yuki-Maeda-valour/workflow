@@ -34,6 +34,7 @@ v4.2.0 以前は commit 履歴を参照。
 - `DEV_WORKFLOW_ENGINE=rust` の無人ループが、`.claude/project-profile.yml` のまれな書き方で、旧版と違う結果になることがあったのを直した。([Issue #574](https://github.com/Yuki-Maeda-valour/workflow/issues/574))
 - `DEV_WORKFLOW_ENGINE=rust` の無人ループが、まれな条件で、旧版と同じように止まるようにした。
 - 新しい Claude Code で、無人ループが始めで必ず止まっていたのを直した。Claude Code の本体に入っているプラグインが一覧に載り、導入先のパスを持たないためだった。([Issue #634](https://github.com/Yuki-Maeda-valour/workflow/issues/634))
+- 同じプラグインを、同じ版と場所のまま複数の範囲(`user`・`project`・`local`)に導入していると、無人ループが始めで止まっていたのを直した。([Issue #634](https://github.com/Yuki-Maeda-valour/workflow/issues/634))
 - この dev-workflow をプラグインとして導入していると、4.48.0 で足した知らせの hook のために、無人ループが始めで止まることがあったのを直した。([Issue #431](https://github.com/Yuki-Maeda-valour/workflow/issues/431))
 - 道具の版の確かめ(`tool-versions.sh`)が、起動できない道具を「足りる」と出すことがあったのを直した。([Issue #609](https://github.com/Yuki-Maeda-valour/workflow/issues/609))
 

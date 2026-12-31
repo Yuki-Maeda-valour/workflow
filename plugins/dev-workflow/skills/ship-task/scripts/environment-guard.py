@@ -906,7 +906,7 @@ def plugin_inventory(raw):
                        parse_constant=lambda unused: (_ for _ in ()).throw(Stop('plugin 一覧の形式が不正')))
     if not isinstance(value, list):
         raise Stop('有効 plugin 一覧が配列でない')
-    active, ids = [], set()
+    active, ids, scopes = [], {}, ('user', 'project', 'local')
     for item in value:
         if not isinstance(item, dict) or not isinstance(item.get('enabled', True), bool):
             raise Stop('plugin 一覧の項目が不正')
@@ -918,9 +918,18 @@ def plugin_inventory(raw):
                    and plugin_id.endswith('@builtin') and plugin_id != '@builtin')
         if not builtin and (not isinstance(install, str) or not Path(install).is_absolute()):
             raise Stop('有効 plugin の installPath を解決できない')
-        if not isinstance(plugin_id, str) or not plugin_id or plugin_id in ids:
+        if not isinstance(plugin_id, str) or not plugin_id:
             raise Stop('有効 plugin の ID が一意でない')
-        ids.add(plugin_id)
+        # 同じ plugin を別の範囲にも導入した形(#634)。版と installPath が同じで、範囲だけが違う項目を通す。どの項目も一覧の控えに残す。
+        version, scope = item.get('version'), item.get('scope')
+        if plugin_id in ids:
+            first_install, first_version, seen = ids[plugin_id]
+            if plugin_id.endswith('@builtin') or not isinstance(version, str) or version != first_version or install != first_install \
+                    or scope not in scopes or seen[0] not in scopes or scope in seen:
+                raise Stop('有効 plugin の ID が一意でない')
+            seen.append(scope)
+        else:
+            ids[plugin_id] = (install, version, [scope])
         active.append(item)
     return sorted(active, key=lambda x: json.dumps(x, sort_keys=True))
 

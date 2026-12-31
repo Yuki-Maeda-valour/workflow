@@ -3121,7 +3121,7 @@ APIは [native/README.md](../native/README.md#候補の採用と改名r4c)、比
 |---|---|
 | 9コマンド | 引数・短縮・重複・`=`・`--help`・未知引数・`type=int`の解析順・`COLUMNS`・usageの折返しは、旧`argparse`(Python 3.10)に合わせる。プログラム名は`environment-guard.py`に固定する。検査の失敗は`ERROR [environment-guard] <理由>`と終了コード20。`host-*`の3つは`ERROR [<固定コード>] ホスト設定を安全に検査できない`と20 |
 | 控え | `version 3`のまま。旧版の控えをRustが照合し、Rustの控えを旧版と`host-check.py`の読み方が照合できる。新しい版・欄は作らない。`components`の無い旧形式も、旧版と同じ経路で照合する |
-| 観測の順序 | 設定ファイル→設定フォルダ→利用者フォルダ→部品→一覧から足す部品→別名の付与→Git設定(後入れ先出し)。ホスト CLI の本体に入っているpluginの項目(idが`<名>@builtin`で`installPath`の鍵が無い。#634)は、観測するフォルダが無いので部品を足さず、一覧の記録にだけ残す。予算(項目10,000・1ファイル16MiB・総量128MiB・15秒)は観測1回ごとに新しく取り、旧版の`tick`と`reserve`の順に数える。親は1段ずつリンクを辿らずに開き、使った後に全段を照らし直す。照合のたびに控えを読み直す |
+| 観測の順序 | 設定ファイル→設定フォルダ→利用者フォルダ→部品→一覧から足す部品→別名の付与→Git設定(後入れ先出し)。ホスト CLI の本体に入っているpluginの項目(idが`<名>@builtin`で`installPath`の鍵が無い。#634)は、観測するフォルダが無いので部品を足さず、一覧の記録にだけ残す。同じidの2件目以降は、版と`installPath`が同じで、`scope`が`user`・`project`・`local`の互いに違う値のときだけ通し(#634)、部品は1つにまとめ、一覧の記録には全部の件を残す。予算(項目10,000・1ファイル16MiB・総量128MiB・15秒)は観測1回ごとに新しく取り、旧版の`tick`と`reserve`の順に数える。親は1段ずつリンクを辿らずに開き、使った後に全段を照らし直す。照合のたびに控えを読み直す |
 | Git設定の解析 | `include`の字面がある本文だけを、保持本文と一致してからGitで解析する(起動時の控えは必ず解析する)。標準エラーは捨て、作業場所は`/`。3秒・出力8MiB・項目10,000で打ち切る |
 | 子の起動 | 旧Python 3.10の`subprocess`に合わせ、`fork`と`execve`で起動する(`Command`は使わない)。PATHの探し方・受け継ぐfd(0〜2だけ)・子で`SIGPIPE`と`SIGXFSZ`を既定へ戻す・信号のmaskの受け継ぎ・`SIGCHLD`無視時の戻り値を旧版に合わせる。fork後の子では確保・ロック・Rustの入出力を使わない |
 | 親の信号 | `SIGPIPE`・`SIGXFSZ`は旧版と同じく無視する |
@@ -3220,11 +3220,11 @@ S2E(#470)の時点の引き渡しである。R4Hの本体はR4H-1(#550)・R4H-2(
 #### Linuxだけにした比較の項目
 
 比較器は、各項目に「全機種で必須」か「Linuxだけ」の印と理由を付ける。既定は全機種で必須である。
-Linuxだけにした項目(`check_s2e.py`の`EXPECTED_LINUX_ONLY`)は36件で、機種ごとの項目数(Linux 233・Macの経路197)とともに完全一致で確かめる。Macでは流さず、未確認と記録する。
+Linuxだけにした項目(`check_s2e.py`の`EXPECTED_LINUX_ONLY`)は37件で、機種ごとの項目数(Linux 238・Macの経路201)とともに完全一致で確かめる。Macでは流さず、未確認と記録する。
 
 | 理由 | 件数 | 項目 |
 |---|---|---|
-| Rustの`bootstrap`が要る。Macの既定の監視先`/etc`は`/private/etc`へのリンクで、Rustの`bootstrap`は失敗する見込みである。旧版を既定の監視先だけ実パスへ置き換える経路では、Rustの`bootstrap`を1回も起動しない | 24 | 特殊なファイルや設定の拒否11件(`bootstrap-refusals`・`x-special-*`・`x-settings-size-over`・`x-reused-output`・`x-dropin-tree-link`・`x-dotfile-cycle`・`x-git-include-dotdot-symlink`・`x-install-link-agent-kind`)・`bootstrap`の途中の競合6件(`x-race-bootstrap-*`)・上限の端4件(`x-limit-*`)・`x-sigint-bootstrap`・`x-fsize-bootstrap`・`u2-guard-origin` |
+| Rustの`bootstrap`が要る。Macの既定の監視先`/etc`は`/private/etc`へのリンクで、Rustの`bootstrap`は失敗する見込みである。旧版を既定の監視先だけ実パスへ置き換える経路では、Rustの`bootstrap`を1回も起動しない | 25 | 特殊なファイルや設定の拒否11件(`bootstrap-refusals`・`x-special-*`・`x-settings-size-over`・`x-reused-output`・`x-dropin-tree-link`・`x-dotfile-cycle`・`x-git-include-dotdot-symlink`・`x-install-link-agent-kind`)・`bootstrap`の途中の競合6件(`x-race-bootstrap-*`)・上限の端4件(`x-limit-*`)・`x-git-output-over`・`x-sigint-bootstrap`・`x-fsize-bootstrap`・`u2-guard-origin` |
 | Macの`PATH_MAX`(1024)では約990段の絶対パスを作れない(推測。Macでは未確認) | 9 | 深さ990前後の流れ。`depth-*`6件・`x-deep-*`3件 |
 | `~user`の形(U6)は、Linuxの`/etc/passwd`で測った値。Macの利用者の検索は未確認 | 2 | `x-tilde-forms`・`x-tilde-home-unset` |
 | localeの名前が機種で違う。Macの旧版の標準出力のerrorsは`C.UTF-8`の有無で決まる | 1 | `u1-locale` |
@@ -3233,10 +3233,10 @@ Linuxだけにした項目(`check_s2e.py`の`EXPECTED_LINUX_ONLY`)は36件で、
   - Macで確かめるRustの`bootstrap`の振る舞いは、既定の監視先での失敗の一致(`run_mac_default`)だけになる。
   - `verify`以降は、置き換えた旧版が作った出力一式を、旧版とRustで比べる(`run_patched_sample`と、全機種の流れ)。
 - `/dev/full`への出力の故障は、前提の外ではなく、旧版に合わせて比べる。Linuxだけで流すのは、Macに`/dev/full`が無いから(比較器の`has_dev_full`)である。Macの経路では、読む側の閉じたパイプ(`pipe-closed`)だけで比べる。
-  - この分は、36項目の印とは別で、比較の件数の差(Linux 710・Macの経路660)に入る。
+  - この分は、37項目の印とは別で、比較の件数の差(Linux 710・Macの経路660)に入る。
   - 差の内訳(2026-11-26に、`all_cases()`を模擬の有無で数えて確かめた): 差の50件は、すべて`/dev/full`を出力先にしたケースである。`PYTHONUNBUFFERED`の10値ごとに5つの形(`host-paths`の標準出力・`host-paths-error`の標準エラーと両方・`help`の標準出力・`usage-error`の標準エラー)で、10×5=50件である。ほかの差は無い。
-  - 9コマンドの項目数の差(Linux 233・Macの経路197)の36件は、この50件とは別の数え方で、`EXPECTED_LINUX_ONLY`の36項目だけである。
-  - 9コマンドの項目`u45-copy-output-env`(全機種で流す項目)も、`/dev/full`の切り替え(`s2e_commands.py`の`targets`)を持つ。項目数(36)にも、比較の件数の差(50)にも入らず、Rustを起動した比較の件数(1751・1357)の差に入る。この項目の`/dev/full`の比較は、`PYTHONUNBUFFERED`の4値×`read`と`verify-pair`の2つで8件である(コードの数え方。差の394件のうちの8件。実行して数えてはいない)。
+  - 9コマンドの項目数の差(Linux 238・Macの経路201)の37件は、この50件とは別の数え方で、`EXPECTED_LINUX_ONLY`の37項目だけである。
+  - 9コマンドの項目`u45-copy-output-env`(全機種で流す項目)も、`/dev/full`の切り替え(`s2e_commands.py`の`targets`)を持つ。項目数(37)にも、比較の件数の差(50)にも入らず、Rustを起動した比較の件数(1751・1357)の差に入る。この項目の`/dev/full`の比較は、`PYTHONUNBUFFERED`の4値×`read`と`verify-pair`の2つで8件である(コードの数え方。差の394件のうちの8件。実行して数えてはいない)。
 - `/proc/self/fd`は、比較器は使わない。Rustの子の起動が、Linuxでは`/proc/self/fd`、Macでは`/dev/fd`から、開いているfdを列挙する(platformの`enumerate_open_fds`)。
 - 旧版の記録(`copy_cases.json`)と、旧版が狙った経路へ届いた固定期待(`check_recorded_old`・`check_old`)との照らし合わせは、Linuxだけで行う。Macの旧版の値は未測定なので、Macの経路では行わず、旧新の一致と、旧新それぞれの個別期待だけで確かめる(Macでは未確認)。
 - Linuxの手元で、Macの経路を環境変数`S2E_SIMULATE_MAC=1`で模擬できる。これは比較器の検査用で、Mac実機の確認ではない(終了コード3)。

@@ -328,6 +328,9 @@ Permission hook の `permlog` は報告用で、制御判断の根拠にしな�
   - `installPath` の鍵があれば(値が `null` でも)、ほかの plugin と同じ検査をする。ほかの出所の項目に `installPath` が無ければ、今までどおり止める
   - 調べる定義のファイルは無いが、項目の内容(id・版・範囲・有効か)は一覧の記録と証明に入る。途中の増減や版の変化は止まり、始めの一覧が前と違えば `--prove-host` の取り直しになる
   - ホスト CLI の側の都合でこの一覧が変わると、取り直しが要ることがある。要らない plugin は、ループ用の設定で無効にできる
+- 有効な項目の id は一意であることを求める。例外は、同じ plugin を別の範囲にも導入した形だけ(#634)
+  - 通すのは、版と `installPath` が完全に同じで、範囲(`scope`)が `user`・`project`・`local` のどれかで、互いに違う項目だけ。ホスト CLI の本体に入っている plugin の重なりは止める
+  - どの項目も一覧の記録と証明に残し、導入の記録(`installed_plugins.json`)とは範囲ごとに照らす。片方が消える・版が変わるなどの変化は止まる
 - skill・command・利用者と管理側の agent の非空の hook、plugin の非空の hook と `modules` は拒否する。空の容器は許すが、型や参照を確定できなければ止める。plugin hook の参照先も同じ保持 root 内に限る
   - 例外は 1 つだけ: dev-workflow 自身の `SessionStart` の hook(使う道具の版を確かめて知らせる。#431)。plugin の root の `hooks/hooks.json` が、次のすべてを満たすときだけ通す(`host-check.py` の `workflow_hook_exemptions`)。
     - 中身が、`host-check.py` の `WORKFLOW_HOOKS_JSON` とバイトで同じ(`sh "${CLAUDE_PLUGIN_ROOT}/hooks/tool-versions.sh" --session-start` を呼ぶだけ)。

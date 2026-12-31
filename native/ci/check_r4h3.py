@@ -82,7 +82,7 @@ LEGACY = SCRIPTS / 'host-check.py'
 GUARD = SCRIPTS / 'environment-guard.py'
 LEGACY_SHA256 = {
     LEGACY: '167012bcc5758c157af22b26d10b1142fe9149c2c0b0845cec1a4d09229c5923',
-    GUARD: '61ce867748bdd5115544d2e37db67f9d316edfff9c417d9c9754b0f0241dab1d',
+    GUARD: '69be485e8cad2433503123d3027154ad0aba4e87c4ad3f68203ab9ae4d7486b9',
 }
 CASES_JSON = HERE / 'r4h_fixtures/r4h3_cases.json'
 OLD_TESTS = ROOT / 'scripts/test_host_check.py'
@@ -2452,6 +2452,9 @@ def loop_scenes():
               'config/plugins/installed_plugins.json': '{"plugins": {"dev-workflow@m": [{"scope": "user", "installPath": "{base}/installed"}]}}'}
     listed = [{'id': 'dev-workflow@m', 'version': '1', 'installPath': 'installed'}]
     add('h46/導入元から入れた自身の hook', files(market, listed))
+    recorded = {**market, 'config/plugins/installed_plugins.json': '{"plugins": {"dev-workflow@m": [{"scope": "user", "installPath": "{base}/installed"}, {"scope": "project", "installPath": "{base}/installed"}]}}'}
+    add('h46/2 つの範囲に導入した自身の plugin', files(recorded, [*listed, {**listed[0], 'scope': 'project'}, one]))
+    add('h46/知らない範囲の重なり', files(recorded, [*listed, {**listed[0], 'scope': 'managed'}, one]), '控え')
     add('h46/導入元から入れた自身の hook に余分なファイル', files({**market, 'installed/hooks/extra.sh': 'echo extra\n'}, listed), 'component-policy')
     add('h46/自身の hook の写し', files({**own('plugin'), **own('active'), f'active/{PLUGIN_JSON}': local()}, active), 'component-policy')
     add('h46/自身の hook の字面が違う', files(own('plugin', fixed + '\n')), 'component-policy')
@@ -3191,7 +3194,7 @@ def main_mutants(checker, source, bed):
 # 組ごとの件数(組 C は `--scale` に比べて増える)。組 D と「深さ」は、旧版で測った境目で決まる。
 EXPECTED_COUNTS = {
     'A': 224, 'B': 30104, 'D': 3336, 'E': 1571, 'F(対応表)': 156, 'F(戻りの形)': 238,
-    'G(旧テスト)': 509, 'G(loop)': 408, 'G(控えで止まる)': 10, 'G(変化)': 150, 'G(差し込み)': 133, 'G(コピー)': 39,
+    'G(旧テスト)': 509, 'G(loop)': 411, 'G(控えで止まる)': 11, 'G(変化)': 150, 'G(差し込み)': 133, 'G(コピー)': 39,
     'G(標準入力)': 42, 'G(git)': 51, 'G(PyYAML)': 27, 'G(PyYAML なし)': 27, 'G(秘匿)': 42, 'G(名前)': 6, 'G(深さ)': 50,
 }
 # Mac で違う件数。UTF-8 でない名前を作れないので、その場面を流せない(実機と模擬で同じ)。
