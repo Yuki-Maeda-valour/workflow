@@ -102,6 +102,10 @@ class LoopPermissionSymlinkTest(unittest.TestCase):
     def test_guard_scripts_get_the_same_decision_through_the_common_launcher(self):
         """#626: 旧版を直接起動する形と、共通の入口から起動する形で、許可の判定が同じ(許す設定は bash だけ・全部・無し)。"""
         os.symlink(".claude/settings.json", self.wt / "one")
+        (self.wt / "plain").mkdir()
+        for part in ("objects", "refs"):
+            (self.wt / "nested" / part).mkdir(parents=True)
+        (self.wt / "nested/HEAD").write_text("ref: refs/heads/main\n")
         launch = f"{self.pr}/bin/dev-workflow/launch.sh"
         arguments = (("diff-snapshot", "--cwd . --precheck"),
                      ("diff-snapshot", "--cwd . --base HEAD --out .claude/reviews/x.md --exclude-glob '.env'"),
@@ -111,12 +115,16 @@ class LoopPermissionSymlinkTest(unittest.TestCase):
                      ("implement-guard", "take --cwd . --task-md ordinary/deep/file.txt"),
                      ("implement-guard", "take --cwd . --task-md /outside/t.md"),
                      ("implement-guard", "compare --cwd . --state .claude/reviews/s --run-rc 0 | cat"),
-                     ("implement-guard", "cleanup --state $(cat .claude/settings.json)"))
+                     ("implement-guard", "cleanup --state $(cat .claude/settings.json)"),
+                     ("diff-snapshot", "--cwd plain --precheck"),
+                     ("diff-snapshot", "--cwd nested --precheck"),
+                     ("implement-guard", "config-check --cwd=nested --state .claude/reviews/s"))
         settings = {"bash だけ": [{"kind": "prefix", "words": ["bash"]}], "全部": [{"kind": "all", "words": []}], "無し": []}
         seen = {}
         for setting, allow in settings.items():
             self.env["allow"] = allow
-            for prefix in ("", "DEV_WORKFLOW_ENGINE=rust ", f"cd {self.wt} && "):
+            for prefix in ("", "DEV_WORKFLOW_ENGINE=rust ", f"cd {self.wt} && ", "cd plain && ", "cd nested && ",
+                           "touch plain/HEAD && ", "mkdir made && ", "git add safe.txt && "):
                 for name, rest in arguments:
                     old = f"{prefix}bash {self.pr}/skills/do-task/scripts/{name}.sh {rest}"
                     new = f"{prefix}bash {launch} {name} {rest}"
