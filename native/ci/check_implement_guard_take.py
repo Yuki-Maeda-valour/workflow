@@ -49,7 +49,7 @@ import support_git  # noqa: E402  準備の git の手入れを止める指定(#
 import support_proc  # noqa: E402  共通の補助(止め方・生死の確かめ。#532 と同じ名前と形)
 OLD_SHA256 = '42f34a93deebac59b6a6d36fb7a88b5ee408cc24fbf101da93acdd65dcaebf1a'
 HELPER_SHA256 = '0f33bf55b247ec289acb935db0c24061617deebd6b6e6dc70c52738bfdf97a90'
-SELFTEST_SHA256 = '5205d07f344cb7512d67078d83f8a97fadf7d8f66b5bbd09bc81420520dcb586'
+SELFTEST_SHA256 = '448626d288e5faf2e3dbd58557c4f573bedb128a33740dd3091edce9f63ea735'
 SYSTEM = 'linux' if sys.platform.startswith('linux') else 'darwin' if sys.platform == 'darwin' else 'other'
 LINUX = SYSTEM == 'linux'
 FIXTURE = None
@@ -662,7 +662,7 @@ def run_take(world, legacy, observer, *, env_entries, argv=None, stdout='pipe', 
     if legacy:
         program, argv0, prefix = A.old_command()
     else:
-        program, argv0, prefix = FIXTURE, str(FIXTURE), []
+        program, argv0, prefix = FIXTURE, str(FIXTURE), list(A.PREFIX)
     args = prefix + (argv if argv is not None else ['take', '--cwd', str(world.cwd), '--task-md', world.task])
     args = [os.fsencode(a) if isinstance(a, str) else a for a in args]
     pid_box = {}
@@ -1585,7 +1585,7 @@ def check_noshebang_git(case, world, old, new, problems):
         return
     log = Path(world.base) / 'noshebang.strace'
     env = dict(entry.split(b'=', 1) for entry in side_env(world))
-    subprocess.run([strace, '-f', '-qq', '-s', '400', '-e', 'trace=write,exit_group', '-o', str(log), str(FIXTURE), 'take',
+    subprocess.run([strace, '-f', '-qq', '-s', '400', '-e', 'trace=write,exit_group', '-o', str(log), str(FIXTURE), *A.PREFIX, 'take',
                     '--cwd', str(world.cwd), '--task-md', world.task], env=env, cwd=str(world.cwd),
                    capture_output=True, timeout=120)
     text = log.read_text(errors='replace').replace(str(world.base), '<base>')
@@ -1709,7 +1709,7 @@ def reader_argv(sub, world, fields, extra):
 
 
 def run_reader(world, legacy, argv, env):
-    program, argv0, prefix = A.old_command() if legacy else (FIXTURE, str(FIXTURE), [])
+    program, argv0, prefix = A.old_command() if legacy else (FIXTURE, str(FIXTURE), list(A.PREFIX))
     result = A.launch(program, argv0, [os.fsencode(a) for a in prefix + argv], env, cwd=str(world.cwd),
                       base=str(world.base), timeout=120, label='reader')
     if result.timed_out:
@@ -2123,7 +2123,8 @@ def run_launch_set(root, outcome):
         strace = shutil.which('strace')
         trace = base / 'trace'
         result = A.launch(strace, 'strace', [b'-f', b'-qq', b'-e', TRACE_CHILDREN, b'-o', os.fsencode(trace),
-                                             os.fsencode(str(FIXTURE)), b'take', b'--cwd', os.fsencode(str(world.cwd)),
+                                             os.fsencode(str(FIXTURE)), *A.encode_all(A.PREFIX), b'take',
+                                             b'--cwd', os.fsencode(str(world.cwd)),
                                              b'--task-md', os.fsencode(world.task)],
                           side_env(world), cwd=str(world.cwd), base=str(world.base), timeout=300, label='strace')
         if result.code != 0:
@@ -2207,7 +2208,7 @@ esac
 def write_wrapper(path, rust, log):
     """包みの末尾に旧版の本文をそのまま置く(実行されない。旧版から関数を取り出して直接呼ぶ selftest の
     ケース〈N4・N8 の一部・N13・N14〉のため)。"""
-    head = WRAPPER.format(old=OLD, rust=rust, log=log).encode()
+    head = WRAPPER.format(old=OLD, rust=A.wrapped_command(rust), log=log).encode()
     path.write_bytes(head + 'exit 99\n# ---- 以下は旧版の本文(実行されない) ----\n'.encode() + OLD.read_bytes())
     path.chmod(0o755)
 
@@ -2262,17 +2263,17 @@ def run_signed(root, outcome):
     try:
         world = layout_clean(base / 'w')
         env = side_env(world)
-        bad = A.launch(FIXTURE, str(FIXTURE), [b'take', b'--bogus'], env, cwd=str(world.cwd), base=str(base), timeout=60)
+        bad = A.launch(FIXTURE, str(FIXTURE), [*A.encode_all(A.PREFIX), b'take', b'--bogus'], env, cwd=str(world.cwd), base=str(base), timeout=60)
         if bad.code != 2 or b'ERROR [usage]' not in bad.stderr:
             raise Mismatch(f'引数の誤りの結果が違う: {bad.code} {bad.stderr!r}')
-        taken = A.launch(FIXTURE, str(FIXTURE), [b'take', b'--cwd', os.fsencode(str(world.cwd)), b'--task-md',
+        taken = A.launch(FIXTURE, str(FIXTURE), [*A.encode_all(A.PREFIX), b'take', b'--cwd', os.fsencode(str(world.cwd)), b'--task-md',
                                                  os.fsencode(world.task)], env, cwd=str(world.cwd), base=str(base),
                          timeout=120)
         if taken.code != 0:
             raise Mismatch(f'take が終了値 {taken.code}: {taken.stderr!r}')
         check_self_consistent(taken, world)
         fields = stdout_fields(taken)
-        diff = A.launch(FIXTURE, str(FIXTURE), [os.fsencode(a) for a in reader_argv('taskmd-diff', world, fields, None)],
+        diff = A.launch(FIXTURE, str(FIXTURE), [os.fsencode(a) for a in [*A.PREFIX, *reader_argv('taskmd-diff', world, fields, None)]],
                         env, cwd=str(world.cwd), base=str(base), timeout=60)
         if diff.code != 0 or b'TASKMD=same' not in diff.stdout:
             raise Mismatch(f'taskmd-diff が same でない: {diff.code} {diff.stdout!r}')
@@ -2316,7 +2317,7 @@ def run_self_layouts(root, outcome):
         try:
             world = RECORD_LAYOUTS[label](base / 'w')
             env = side_env(world)
-            taken = A.launch(FIXTURE, str(FIXTURE), [b'take', b'--cwd', os.fsencode(str(world.cwd)), b'--task-md',
+            taken = A.launch(FIXTURE, str(FIXTURE), [*A.encode_all(A.PREFIX), b'take', b'--cwd', os.fsencode(str(world.cwd)), b'--task-md',
                                                      os.fsencode(world.task)], env, cwd=str(world.cwd), base=str(base),
                              timeout=120)
             if taken.code != 0:
@@ -2443,7 +2444,7 @@ def run_self_tests(problems, not_run, path=SELF_TESTS):
         raise AssertionError('比較器の自己検査の中から、同じ自己検査を流そうとした')
     before = sys.modules.get(SUBJECT)
     kept = {name: getattr(this, name) for name in ('FIXTURE', 'BASH', 'REQUIRE_STRACE')}
-    kept_a = {name: getattr(A, name) for name in ('FIXTURE', 'BASH', 'TOOLS')}
+    kept_a = {name: getattr(A, name) for name in ('FIXTURE', 'BASH', 'TOOLS', 'PREFIX')}
     holders = [(holder, holder.copy()) for holder in (SITE_HITS, _STRACE, _PROBES, _BUDGET)]
     sys.modules[SUBJECT] = this
     try:
@@ -2473,7 +2474,7 @@ def run_self_tests(problems, not_run, path=SELF_TESTS):
 def main(argv=None):
     global FIXTURE, BASH, REQUIRE_STRACE
     parser = argparse.ArgumentParser(description='S3I-B: take の旧版と Rust の比較')
-    parser.add_argument('--fixture', required=True)
+    A.add_target(parser)
     parser.add_argument('--scope', choices=('full', 'mac', 'signed'))
     parser.add_argument('--require-strace', action='store_true')
     parser.add_argument('--group', action='append', default=[], help='開発用: 指定した群だけ(終了値 3)')
@@ -2484,7 +2485,7 @@ def main(argv=None):
     if args.print_case_lists:
         print(json.dumps({s: case_lists(s) for s in ('full', 'mac')}, ensure_ascii=False, indent=1, sort_keys=True))
         return 0
-    FIXTURE = A.fixture_path(args.fixture)
+    FIXTURE = A.use_target(args)
     A.FIXTURE = FIXTURE
     REQUIRE_STRACE = args.require_strace
     scope = args.scope or ('full' if LINUX else 'mac')

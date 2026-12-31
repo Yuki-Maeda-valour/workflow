@@ -58,6 +58,10 @@ HELPER_SHA256 = '0f33bf55b247ec289acb935db0c24061617deebd6b6e6dc70c52738bfdf97a9
 SYSTEM = 'linux' if sys.platform.startswith('linux') else 'darwin' if sys.platform == 'darwin' else 'other'
 LINUX = SYSTEM == 'linux'
 FIXTURE = None
+# D3(#626): 製品の実行ファイル(`--product`)で比べるときは、Rust の側を `<製品> implement-guard <引数>` にする。
+COMMAND = 'implement-guard'
+PREFIX = ()             # 製品の形なら (COMMAND,)
+PRODUCT_VARIABLE = 'DEV_WORKFLOW_TEST_NATIVE_BINARY'
 RETIRED_CODE = 99       # 消した境界の印の終了値(S3I-C2 #579)。どの件でも不合格
 VERSIONS = {
     'bash': '5.2.21', 'coreutils': '9.4', 'findutils': '4.9.0', 'sed': '4.9', 'grep': '3.11', 'glibc': '2.39',
@@ -85,6 +89,37 @@ def fixture_path(value):
     if path.is_symlink() or not path.is_file() or not os.access(path, os.X_OK):
         raise ValueError('--fixture は実行可能な通常ファイルである必要があります')
     return path
+
+
+def product_path(environ=None):
+    """`--product` の製品の実行ファイル(環境変数 DEV_WORKFLOW_TEST_NATIVE_BINARY)。未設定・空・相対・不在・実行不能は失敗。"""
+    value = (os.environ if environ is None else environ).get(PRODUCT_VARIABLE, '')
+    if not value or not os.path.isabs(value):
+        raise ValueError(f'--product には {PRODUCT_VARIABLE} に製品の実行ファイルの絶対パスが必要です')
+    path = Path(value)
+    if path.is_symlink() or not path.is_file() or not os.access(path, os.X_OK):
+        raise ValueError(f'{PRODUCT_VARIABLE} の製品は実行可能な通常ファイルである必要があります')
+    return path
+
+
+def add_target(parser):
+    """3 本の比較器に共通の引数: 検査専用の実行物(--fixture)か、製品の実行ファイル(--product)のどちらか 1 つ。"""
+    target = parser.add_mutually_exclusive_group(required=True)
+    target.add_argument('--fixture')
+    target.add_argument('--product', action='store_true', help=f'{PRODUCT_VARIABLE} の製品を {COMMAND} で起動する')
+
+
+def use_target(args):
+    """引数で選んだ実行ファイル。起動の先頭(PREFIX)も、その形にそろえる。"""
+    global PREFIX
+    path = product_path() if args.product else fixture_path(args.fixture)
+    PREFIX = (COMMAND,) if args.product else ()
+    return path
+
+
+def entry_note(label, count, unit):
+    """製品の形で流さない、閉じた標準入出力の群の記録。製品を直接起動する形の差は、入口(launch.sh)が起動の前に止めるので起きない。"""
+    print(f'{label}: 入口で比べる(check_d3.py): 標準入出力を閉じた起動 {count} {unit}(製品の形では流さない)', flush=True)
 
 
 def sha256_file(path):
@@ -337,7 +372,7 @@ def old_command():
 
 
 def rust_command():
-    return FIXTURE, str(FIXTURE), []
+    return FIXTURE, str(FIXTURE), list(PREFIX)
 
 
 THREAD = re.compile(rb'Current thread 0x[0-9a-f]{16} \(most recent call first\)')
@@ -2564,10 +2599,16 @@ def judge_selftest(old, rust, allowed, minimum):
     return rust_lines, old_only, problems
 
 
+def wrapped_command(path):
+    """包みの `exec` に埋める起動の先頭(`'<実行ファイル>'` か、製品なら `'<製品>' 'implement-guard'`)。包みの側の引用符の
+    中に入れるので、先頭と末尾の引用符は付けない。"""
+    return "' '".join([str(path), *PREFIX])
+
+
 def selftest_stage(root):
     log = Path(root) / 'wrapper.log'
     wrapper = Path(root) / 'implement-guard-wrapper.sh'
-    wrapper.write_text(WRAPPER.format(old=OLD, log=log, rust=FIXTURE))
+    wrapper.write_text(WRAPPER.format(old=OLD, log=log, rust=wrapped_command(FIXTURE)))
     wrapper.chmod(0o755)
     started = time.monotonic()
     old = run_selftest(None, SELFTEST_IDS, root)
@@ -2886,7 +2927,7 @@ def run_restricted_path(root):
                 else:
                     path = os.environ.get('PATH', '')
                 env = default_env(world, path)
-                result = launch(FIXTURE, str(FIXTURE), encode_all(state_args(sub)(world)), env, cwd=world.repo, base=base)
+                result = launch(FIXTURE, str(FIXTURE), encode_all([*PREFIX, *state_args(sub)(world)]), env, cwd=world.repo, base=base)
                 result = normalize(result, False)
                 results.append(((result.code, result.stdout, result.stderr, result.timed_out),
                                 observe_files(world, Case('', '', None))))
@@ -2942,7 +2983,7 @@ def run_strace(root):
             env = default_env(world)
             command = [strace, '-f', '-qq', '-e', 'trace=execve', '-o', str(trace), str(FIXTURE)]
             subprocess.run([str(TOOLS.launcher), *env, '--', strace, 'strace', *command[1:],
-                            *encode_all(state_args(sub)(world))], cwd=world.repo, capture_output=True,
+                            *encode_all([*PREFIX, *state_args(sub)(world)])], cwd=world.repo, capture_output=True,
                            timeout=120, stdin=subprocess.DEVNULL)
             text = trace.read_text(errors='replace') if trace.exists() else ''
             programs = re.findall(r'execve\("([^"]*)"', text)
@@ -3649,7 +3690,7 @@ def check_errno_table(table=ERRNO_GLIBC):
 def main(argv=None):
     global FIXTURE, TOOLS
     parser = argparse.ArgumentParser()
-    parser.add_argument('--fixture', required=True)
+    add_target(parser)
     parser.add_argument('--scope', choices=('full', 'mac', 'signed'))
     parser.add_argument('--groups', help='開発用: 指定した群だけを流す(合格に数えない。終了値 3)')
     parser.add_argument('--dump-selftest', help='開発用: 許す失敗の一覧の下書きを書く(合格に数えない)')
@@ -3660,7 +3701,7 @@ def main(argv=None):
     if sys.version_info[:2] != (3, 10) or os.geteuid() == 0:
         raise ValueError('S3I-A の比較は Python 3.10 系・root 以外で実行してください')
     global BASH
-    FIXTURE = fixture_path(args.fixture)
+    FIXTURE = use_target(args)
     scope = args.scope or ('full' if LINUX else 'mac')
     started = time.monotonic()
     BASH = find_bash4()
@@ -3695,6 +3736,8 @@ def main(argv=None):
             print(f'S3I-A: ケースの一覧: {sum(len(g) for g in data.values())} 組')
             return 3
         if args.write_closed_fds:
+            if args.product:
+                raise ValueError('--write-closed-fds は検査専用の実行物で書き出してください')
             print(f'S3I-A: fd を閉じた起動の固定期待: {write_closed_fds(root, args.write_closed_fds)} 件')
             return 3
         if BASH is None:
@@ -3733,7 +3776,10 @@ def main(argv=None):
                 unperformed.append(f'/dev/null を開けない起動: {missing_reason}')
             print(f'S3I-A: 時間: /dev/null を開けない起動 {time.monotonic() - stage_started:.1f} 秒', flush=True)
             stage_started = time.monotonic()
-            problems += run_closed_fds(root)
+            if args.product:
+                entry_note('S3I-A', len(CLOSED_FD_CASES) * len(CLOSED_FD_SETS), '件')
+            else:
+                problems += run_closed_fds(root)
             print(f'S3I-A: 時間: fd を閉じた起動 {time.monotonic() - stage_started:.1f} 秒', flush=True)
             stage_started = time.monotonic()
             found, _ = selftest_stage(root)

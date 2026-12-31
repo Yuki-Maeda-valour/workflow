@@ -23,7 +23,7 @@ import sys
 import time
 
 from . import closed_env
-from .compare import Result, fixed, same_result, unchanged
+from .compare import Result, fixed, rust_argv, same_result, unchanged
 
 STUB = r'''import json,os,pathlib,re,signal,subprocess,sys
 # 本物のgitとgrepと同じく、受け継いだSIGINTの扱いのまま止まる(Pythonの呼出履歴を出さない)。
@@ -179,7 +179,7 @@ def run_case(case, f, binary, legacy):
         f.git('commit', '-q', '-m', 'profile')
         f.base = f.git('rev-parse', 'HEAD').strip().decode()
     old = observe(case, f, ['bash', str(legacy)], 'legacy')
-    new = observe(case, f, [str(binary)], 'rust')
+    new = observe(case, f, rust_argv(binary), 'rust')
     fixed(old, 20, stdout=b'')
     if case['area'] in SITES:
         # 旧bashの知らせの行の有無を、起動の形の観測(基準のbash)で固定する。

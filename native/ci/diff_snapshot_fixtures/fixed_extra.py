@@ -7,13 +7,14 @@ import dataclasses
 import os
 from pathlib import Path
 import re
+import shlex
 import shutil
 import subprocess
 import sys
 import tempfile
 import time
 
-from .compare import exact_ids, fixed, run, same_result, unchanged
+from .compare import exact_ids, fixed, run, rust_argv, same_result, unchanged
 from . import group_signals, launch_sites, prereview2, review_cases, startup_env, write_cuts
 
 # scripts/support_git.py の QUIET と同じ(準備の git の手入れを止める。#600)。check_diff_snapshot.py もこの並びを使う。
@@ -204,7 +205,7 @@ def d5_case(case, f, binary, legacy):
         return result, log.read_bytes().count(b'python3\n')
     normal_old, legacy_launches = once(['bash', str(legacy)], 'yaml')
     fixed(normal_old, 0)
-    rust = {python: once([str(binary)], python) for python in ('yaml', 'plain', None)}
+    rust = {python: once(rust_argv(binary), python) for python in ('yaml', 'plain', None)}
     if condition == 'helper-missing':
         copy = f.root / 'legacy-without-helper'
         copy.mkdir()
@@ -217,7 +218,7 @@ def d5_case(case, f, binary, legacy):
     d5_judge(case, observed, markers=markers)
     # 比較器の変異4つ(設計のD5)を、同じ観測で拒否できることを確かめる。
     mutant = f.root / 'rust-runs-python3'
-    mutant.write_text("#!/bin/sh\npython3 -c '' || exit 99\nexec '" + str(binary) + "' \"$@\"\n")
+    mutant.write_text("#!/bin/sh\npython3 -c '' || exit 99\nexec " + shlex.join(rust_argv(binary)) + " \"$@\"\n")
     mutant.chmod(0o700)
     variants = {'rust-runs-python3': (case, dict(observed, rust=dict(rust, yaml=once([str(mutant)], 'yaml')))),
                 'rust-normal-only': (case, dict(observed, rust={'yaml': rust['yaml']})),
@@ -282,7 +283,7 @@ def git_values(f, name):
 
 def same_pair(f, binary, legacy, args, env):
     old = review_cases.execute(f, ['bash', str(legacy)], 'legacy', args, env_update=env)[0]
-    new = review_cases.execute(f, [str(binary)], 'rust', args, env_update=env)[0]
+    new = review_cases.execute(f, rust_argv(binary), 'rust', args, env_update=env)[0]
     same_result(old, new)
     return old, new
 
@@ -406,7 +407,7 @@ def file_write_case(case, f, binary, legacy):
     scratch.mkdir()
     env['TMPDIR'] = str(scratch)
     values = []
-    for command in (['bash', str(legacy)], [str(binary)]):
+    for command in (['bash', str(legacy)], rust_argv(binary)):
         f.clean_outputs()
         before = f.input_state()
         result, cuts = write_cuts.run([*command, *review_cases.normal(f)], cwd=f.root, env=env, size=size)
@@ -441,7 +442,7 @@ def run_case(case, fixture, binary, legacy):
                     + "/tmp.XXXXXXXXXX': No such file or directory\n").encode() \
             + review_cases.internal(1, 589) + review_cases.internal(20, 589)
         values = []
-        for command in (['bash', str(legacy)], [str(binary)]):
+        for command in (['bash', str(legacy)], rust_argv(binary)):
             f.clean_outputs()
             before = f.input_state()
             values.append(run([*command, *normal(f)], cwd=f.root, env=dict(f.env, TMPDIR=missing),
@@ -488,7 +489,7 @@ def run_case(case, fixture, binary, legacy):
         (f.repo / 'seed.txt').write_bytes(b'helper environment change\n')
         old = review_cases.execute(f, ['bash', str(legacy)], 'legacy', normal(f, '--secret-profile-ref', f.base),
                                    env_update=case['env'])[0]
-        new = review_cases.execute(f, [str(binary)], 'rust', normal(f, '--secret-profile-ref', f.base),
+        new = review_cases.execute(f, rust_argv(binary), 'rust', normal(f, '--secret-profile-ref', f.base),
                                    env_update=case['env'])[0]
         same_result(old, new)
         return old, new
@@ -540,7 +541,7 @@ def profile_timeout_case(f, binary, legacy):
     (f.repo / 'seed.txt').write_bytes(b'profile timeout change\n')
     rules = [dict(tool='git', args=['--show-object-format'], code=0, sleep=PROFILE_SLEEP)]
     values = []
-    for label, command in (('legacy', ['bash', str(legacy)]), ('rust', [str(binary)])):
+    for label, command in (('legacy', ['bash', str(legacy)]), ('rust', rust_argv(binary))):
         began = time.monotonic()
         result = review_cases.execute(f, command, label, review_cases.normal(f, '--secret-profile-ref', f.base),
                                       rules=rules, timeout=PROFILE_SLEEP + 30)[0]

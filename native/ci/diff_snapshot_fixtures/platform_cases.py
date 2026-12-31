@@ -5,14 +5,14 @@ import platform
 import subprocess
 import tempfile
 
-from .compare import run, same_result, unchanged
+from .compare import run, rust_argv, same_result, unchanged
 
 IDS = ('non-utf8-name','case-distinct','hardlink','inode-replacement','nanosecond-time','apple-system')
 
 
 def compare_fixture(fixture, binary, legacy, *, codes=(0,)):
     values=[]
-    for command in (['bash',str(legacy)],[str(binary)]):
+    for command in (['bash',str(legacy)],rust_argv(binary)):
         fixture.clean_outputs();before=fixture.input_state()
         result=run([*command,*fixture.normal(),'--patch-out',str(fixture.patch)],cwd=fixture.root,
                    env=fixture.env,report=fixture.out,patch=fixture.patch)

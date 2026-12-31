@@ -465,7 +465,8 @@ def judge_records(reads, sub, problems):
 def trace_reader(world, record, sub, env, expected, trace):
     """strace で Rust の execve を数える。最初の 1 回(Rust の入口)だけで、結果が strace の無いときと同じこと。"""
     strace = shutil.which('strace')
-    args = [b'-f', b'-qq', b'-e', b'trace=execve,execveat', b'-o', os.fsencode(trace), os.fsencode(str(T.FIXTURE))]
+    args = [b'-f', b'-qq', b'-e', b'trace=execve,execveat', b'-o', os.fsencode(trace),
+            os.fsencode(str(T.FIXTURE)), *A.encode_all(A.PREFIX)]
     args += [os.fsencode(a) for a in reader_argv(sub, world, record)]
     result = A.launch(strace, 'strace', args, env, cwd=str(world.cwd), base=str(world.base), timeout=120, label='strace')
     text = trace.read_bytes()
@@ -2330,7 +2331,8 @@ def run_child(case, base, watch, outcome):
         return
     world, records, env = prepare(case, base, watch)
     trace = base / 'trace'
-    args = [b'-f', b'-qq', b'-e', T.TRACE_CHILDREN, b'-o', os.fsencode(trace), os.fsencode(str(T.FIXTURE))]
+    args = [b'-f', b'-qq', b'-e', T.TRACE_CHILDREN, b'-o', os.fsencode(trace),
+            os.fsencode(str(T.FIXTURE)), *A.encode_all(A.PREFIX)]
     args += [os.fsencode(a) for a in reader_argv('compare', world, records[1])]
     result = A.launch(shutil.which('strace'), 'strace', args, env, cwd=str(world.cwd), base=str(world.base), timeout=300,
                       label='strace')
@@ -3102,7 +3104,7 @@ def write_wrapper(directory, rust, subs=SUBS):
     """Rust へ渡すサブコマンドが subs の包み。(包み, Rust への起動の記録)。"""
     directory.mkdir(parents=True, exist_ok=True)
     log = directory / 'rust.log'
-    head = WRAPPER.format(old=OLD, rust=rust, log=log, subs='|'.join(subs)).encode()
+    head = WRAPPER.format(old=OLD, rust=A.wrapped_command(rust), log=log, subs='|'.join(subs)).encode()
     path = directory / 'wrapper.sh'
     path.write_bytes(head + 'exit 98\n# ---- 以下は旧版の本文(実行されない) ----\n'.encode() + OLD.read_bytes())
     path.chmod(0o755)
@@ -3236,7 +3238,7 @@ def run_self_tests(problems, not_run, path=SELF_TESTS):
     if SUBJECT in sys.modules:
         raise AssertionError('比較器の自己検査の中から、同じ自己検査を流そうとした')
     kept = [(m, n, getattr(m, n)) for m, names in ((this, ('REQUIRE_STRACE', 'OLD_READER')), (T, ('FIXTURE', 'BASH')),
-                                                   (A, ('FIXTURE', 'BASH', 'TOOLS'))) for n in names]
+                                                   (A, ('FIXTURE', 'BASH', 'TOOLS', 'PREFIX'))) for n in names]
     sys.modules[SUBJECT] = this
     try:
         module = load(path, 'implement_guard_compare_self_tests')
@@ -3267,7 +3269,7 @@ def write_json(path, data):
 def main(argv=None):
     global REQUIRE_STRACE, OLD_READER
     parser = argparse.ArgumentParser(description='S3I-C・S3I-C2: config-check と compare の旧版と Rust の比較')
-    parser.add_argument('--fixture', required=True)
+    A.add_target(parser)
     parser.add_argument('--scope', choices=('full', 'mac', 'signed'))
     parser.add_argument('--require-strace', action='store_true')
     parser.add_argument('--jobs', type=int, default=JOBS)
@@ -3281,13 +3283,15 @@ def main(argv=None):
     OLD_READER = args.old_reader
     REQUIRE_STRACE = args.require_strace
     T.REQUIRE_STRACE = REQUIRE_STRACE
-    T.FIXTURE = A.FIXTURE = A.fixture_path(args.fixture)
+    T.FIXTURE = A.FIXTURE = A.use_target(args)
     scope = args.scope or ('full' if LINUX else 'mac')
     if sys.version_info[:2] != (3, 10):
         raise SystemExit('S3I-C: Python 3.10 系で流す')
     if os.geteuid() == 0:
         raise SystemExit('S3I-C: root 以外の利用者で流す')
     T.check_sources()
+    if args.product and args.write_fixed:
+        raise SystemExit('S3I-C: --write-fixed は検査専用の実行物(--fixture)で書き出す')
     narrowed = bool(args.group or args.case or args.skip_self_tests or args.old_reader or args.dump_selftest or args.write_fixed)
     started = time.monotonic()
     problems, not_run, results = [], [], {}
@@ -3358,7 +3362,10 @@ def main(argv=None):
             else:
                 if not narrowed or args.skip_self_tests and not (args.group or args.case or args.old_reader):
                     check_fixed_counts(outcomes, fixed_json('case_lists.json'), fixed_json('verdicts.json'), problems)
-                stage('H 閉じた fd', 'self', 2 * len(CLOSED_SETS) * len(CLOSED_SCENARIOS), run_closed_fds)
+                if args.product:
+                    A.entry_note('S3I-C', len(CLOSED_SETS) * len(CLOSED_SCENARIOS), '件')
+                else:
+                    stage('H 閉じた fd', 'self', 2 * len(CLOSED_SETS) * len(CLOSED_SCENARIOS), run_closed_fds)
                 stage('J Mac(旧版の固定期待)', 'self', FIXED_COUNT, run_mac_fixed, True)
                 stage('J Mac(固定期待)', 'self', FIXED_COUNT, run_mac_fixed, False)
                 stage('J Mac', 'self', SELF_COUNT, run_mac)

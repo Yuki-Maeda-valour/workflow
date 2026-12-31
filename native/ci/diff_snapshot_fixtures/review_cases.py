@@ -12,7 +12,7 @@ import tempfile
 import time
 
 from . import closed_env
-from .compare import Result, exact_ids, fixed, report_time, run, same_result, unchanged
+from .compare import Result, exact_ids, fixed, report_time, run, rust_argv, same_result, unchanged
 from .diagnostics import bash_locations
 from . import compare, launch_sites
 
@@ -125,7 +125,7 @@ def execute(fixture, command, label, args, *, env_update=None, rules=(), env_rem
 
 def pair(fixture, binary, legacy, args, *, code, rows=None, collect=False, **kwargs):
     values = []
-    for label, command in (('legacy', ['bash', str(legacy)]), ('rust', [str(binary)])):
+    for label, command in (('legacy', ['bash', str(legacy)]), ('rust', rust_argv(binary))):
         values.append(execute(fixture, command, label, args, collect=collect, **kwargs))
     (old, old_files), (new, new_files) = values
     fixed(old, code)
@@ -210,7 +210,7 @@ def run_case(case, fixture, binary, legacy):
         missing = str(f.root / 'missing-tmp')
         old, new = None, None
         values = []
-        for label, command in (('legacy', ['bash', str(legacy)]), ('rust', [str(binary)])):
+        for label, command in (('legacy', ['bash', str(legacy)]), ('rust', rust_argv(binary))):
             env = dict(f.env, TMPDIR=missing, **(ja or {}))
             for key in remove:
                 env.pop(key, None)
@@ -279,7 +279,7 @@ def run_case(case, fixture, binary, legacy):
         (f.repo / 'seed.txt').write_bytes(b'blob head change\n')
         records = {label: f.root / ('blob-' + label) for label in ('legacy', 'rust')}
         values = []
-        for label, command in (('legacy', ['bash', str(legacy)]), ('rust', [str(binary)])):
+        for label, command in (('legacy', ['bash', str(legacy)]), ('rust', rust_argv(binary))):
             values.append(execute(f, command, label, normal(f), timeout=60, env_update={'S3D_STUB_RECORD': str(records[label])},
                                   rules=[dict(tool='git', args=['cat-file', 'blob'], code=0, stdout='large')])[0])
         fixed(values[0], 0)
@@ -490,7 +490,7 @@ def env_probe(case, fixture, binary, legacy, *, varying=None, setup=None):
     began = time.time()
     old, legacy_calls = env_calls(fixture, ['bash', str(legacy)], 'legacy', args, case.get('env', {}))
     middle = time.time()
-    new, rust_calls = env_calls(fixture, [str(binary)], 'rust', args, case.get('env', {}))
+    new, rust_calls = env_calls(fixture, rust_argv(binary), 'rust', args, case.get('env', {}))
     ended = time.time()
     same_result(old, new)
     if varying is not None:

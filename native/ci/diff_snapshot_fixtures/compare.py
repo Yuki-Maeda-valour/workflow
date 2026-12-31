@@ -45,6 +45,30 @@ def binary_path(value):
     return path
 
 
+PRODUCT_VARIABLE = 'DEV_WORKFLOW_TEST_NATIVE_BINARY'
+
+
+class Product(type(Path())):
+    """D3(#626): `--product`で渡された製品の実行ファイル。起動の先頭にコマンドの名前が付く。"""
+    arguments = ('diff-snapshot',)
+
+
+def product_path(environ=None):
+    """`--product`の製品(環境変数 DEV_WORKFLOW_TEST_NATIVE_BINARY)。未設定・空・相対・不在・実行不能は止める。"""
+    value = (os.environ if environ is None else environ).get(PRODUCT_VARIABLE, '')
+    if not value or not Path(value).is_absolute():
+        raise ValueError(f'--productには{PRODUCT_VARIABLE}に製品の実行ファイルの絶対パスが必要です')
+    path = Product(value)
+    if not path.is_file() or not os.access(path, os.X_OK):
+        raise ValueError(f'{PRODUCT_VARIABLE}の製品が存在しないか、実行できません')
+    return path
+
+
+def rust_argv(binary):
+    """Rustの側の起動の先頭(`[検査専用の実行物]`か、製品なら`[製品, 'diff-snapshot']`)。"""
+    return [str(binary), *getattr(binary, 'arguments', ())]
+
+
 def exact_ids(expected, actual):
     expected, actual = list(expected), list(actual)
     if len(set(expected)) != len(expected):

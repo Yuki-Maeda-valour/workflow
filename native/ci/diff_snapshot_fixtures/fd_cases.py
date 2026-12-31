@@ -12,7 +12,7 @@ import time
 
 from . import closed_env
 from . import compare as compare_module
-from .compare import note_versions, Result, same_result, tail, unchanged, exact_ids
+from .compare import note_versions, Result, rust_argv, same_result, tail, unchanged, exact_ids
 from .diagnostics import bash_locations
 from .output_faults import SOURCE_SHA256
 from . import utf8_fixed
@@ -114,14 +114,20 @@ def cases():
     return rows
 
 
-def run_cases(binary,*,fixture_type,legacy):
+def entry_ids():
+    """製品の形で流さない、標準入出力を閉じた起動(入口が起動の前に止めるので、check_d3.pyが入口を経て比べる)。"""
+    return [case['id'] for case in cases() if case['kind']=='closed']
+
+
+def run_cases(binary,*,fixture_type,legacy,skip=()):
     if hashlib.sha256(legacy.read_bytes()).hexdigest()!=SOURCE_SHA256:raise AssertionError('起動時fdの旧実行ソースが違います')
     done=[]
     with tempfile.TemporaryDirectory(prefix='s3d-fd-') as temporary:
         for case in cases():
+            if case['id'] in skip:continue
             root=Path(temporary)/case['id'];root.mkdir();fixture=fixture_type(root)
             try:
-                old=execute(case,fixture,['bash',str(legacy)]);new=execute(case,fixture,[str(binary)])
+                old=execute(case,fixture,['bash',str(legacy)]);new=execute(case,fixture,rust_argv(binary))
                 if case['mode']=='profile-fatal':
                     original=dict(fixture.env);reference=utf8_fixed.reference_env(original)
                     utf8_fixed.check_difference(original,reference);utf8_fixed.check_effective(reference)
