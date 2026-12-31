@@ -525,7 +525,7 @@ fn original_verdict(shell: &mut Shell, room: &Room<'_>) -> Flow<()> {
     shell.log_line(&text(&[
         "- 元の verdict: '".as_bytes(),
         &value,
-        "'(列挙値ではないため issues の有無から導出した)".as_bytes(),
+        "'(列挙値の書き方へ読み替えた)".as_bytes(),
     ]))
 }
 

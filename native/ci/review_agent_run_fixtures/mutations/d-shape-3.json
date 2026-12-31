@@ -1,0 +1,11 @@
+{
+ "name": "d-shape-3",
+ "group": "Python の道",
+ "case": "issues[",
+ "required": "返答の形の確かめ 3 を外す",
+ "about": "返答の形の確かめを 1 つ外す(その 3)",
+ "file": "native/crates/cli/src/commands/review_agent/normalize/python.rs",
+ "function": "Search::compose",
+ "old": "Some(_) => return Ok(None),",
+ "new": "Some(_) => &[],"
+}

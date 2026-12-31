@@ -1,0 +1,11 @@
+{
+ "name": "d-shape-9",
+ "group": "Python の道",
+ "case": "返答の形[",
+ "required": "返答の形の確かめ 9 を外す",
+ "about": "返答の形の確かめを 1 つ外す(その 9)",
+ "file": "native/crates/cli/src/commands/review_agent/normalize/python.rs",
+ "function": "size",
+ "old": "names(text) + escapes.count()",
+ "new": "names(text) + escapes.count() * 0"
+}

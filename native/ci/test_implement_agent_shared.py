@@ -37,7 +37,7 @@ import check_review_agent_run as check_review_run  # noqa: E402
 import implement_agent_mutations as implement  # noqa: E402
 import review_agent_mutations as review  # noqa: E402
 
-LISTS = {('implement', 'args'): 61, ('implement', 'run'): 59, ('review', 'args'): 42, ('review', 'run'): 56}
+LISTS = {('implement', 'args'): 61, ('implement', 'run'): 59, ('review', 'args'): 42, ('review', 'run'): 68}
 TOOLS = {'implement': implement, 'review': review}
 
 

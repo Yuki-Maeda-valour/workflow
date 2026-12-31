@@ -6,6 +6,6 @@
  "about": "文字列の欄に包まれた JSON を取り出さない",
  "file": "native/crates/cli/src/commands/review_agent/normalize/python.rs",
  "function": "Search::find",
- "old": "let envelope = ENVELOPE_KEYS.iter().filter_map",
- "new": "let envelope = ENVELOPE_KEYS.iter().take(0).filter_map"
+ "old": "            PyValue::Str(text) => self\n                .search(text.as_codepoints(), depth + 1, frame + 1)\n                .map_err(|halt| within(halt, trace::FIND_SEARCH)),",
+ "new": "            PyValue::Str(_) => Ok(()),"
 }

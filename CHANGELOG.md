@@ -37,6 +37,7 @@ v4.2.0 以前は commit 履歴を参照。
 - 同じプラグインを、同じ版と場所のまま複数の範囲(`user`・`project`・`local`)に導入していると、無人ループが始めで止まっていたのを直した。([Issue #634](https://github.com/Yuki-Maeda-valour/workflow/issues/634))
 - この dev-workflow をプラグインとして導入していると、4.48.0 で足した知らせの hook のために、無人ループが始めで止まることがあったのを直した。([Issue #431](https://github.com/Yuki-Maeda-valour/workflow/issues/431))
 - 道具の版の確かめ(`tool-versions.sh`)が、起動できない道具を「足りる」と出すことがあったのを直した。([Issue #609](https://github.com/Yuki-Maeda-valour/workflow/issues/609))
+- 外部のレビュアーの返答の読み取りを厳しくした。決まった形に合わない返答は `parse-failed`(終了 10)で止まり、今までより止まる形が増える。外部のレビュアーを使っている場合は更新を勧める。`python3` が無く `jq` だけの環境では `jq` 1.6 以上が要る。
 
 ## v4.56.2
 

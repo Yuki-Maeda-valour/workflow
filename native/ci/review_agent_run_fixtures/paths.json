@@ -475,26 +475,26 @@
   },
   "Python の道": {
    "0 help-probe-run python32": {
-    "count": 636,
-    "sha256": "5a95561de3c9ed09b95697d9ecb5ad3ea2bbf16e9d05ad13a8139fccc5737223"
+    "count": 408,
+    "sha256": "341ce89aa04a892a086f6da52a94e726eb2bdcdef298e5c5bbba393e36aa7a72"
    },
    "10 help-probe-run python31": {
-    "count": 645,
-    "sha256": "7e70546f8ed7f68ea8aa5ddaad933577d305ba95dc9386e6ed6f588da080735b"
+    "count": 987,
+    "sha256": "d6acdd932f1d1417fa77c2a83cb63f8c1fcffff243d242cc8397312f2fa8b32c"
    },
    "10 help-probe-run python32": {
-    "count": 14,
-    "sha256": "8e1bc55c4b52b3d540372fc8326c84f4beab296cbd90aebe2230c3f2dacfe35d"
+    "count": 12,
+    "sha256": "9197ee05c37da27cd4071d87e92a21b7edc148a6df5d88fc45a98f7117843d54"
    }
   },
   "Python の道(乱数)": {
    "0 help-probe-run python32": {
-    "count": 1849,
-    "sha256": "0721acde7a50db257ffad51df03bffe80a23b667e154a6b2c2d4ed5622a7d967"
+    "count": 720,
+    "sha256": "63bbcb06f9522db144b7498ae31acc09176fd0c7f03a27376b55d8afe78dc942"
    },
    "10 help-probe-run python31": {
-    "count": 1151,
-    "sha256": "620ea2f9d5d8918d0e19fd988b9fd723e3a355e485eab67c73fe99ecef6d9caa"
+    "count": 2280,
+    "sha256": "0f8a2a5eedf2fab2eb48324aad21746c9dee31c916d3f8204b0d4c1fe79cea59"
    }
   },
   "動かない python3": {
@@ -505,12 +505,12 @@
   },
   "jq の道": {
    "0 help-probe-run jq4": {
-    "count": 223,
-    "sha256": "1a9cbed812b96b4dd172da7bf81735dd61053f9537711f596f0b8a52c59d3b3b"
+    "count": 113,
+    "sha256": "6fe7e4cf94d29227667bbb363bf05ebf4f39fb24954204b25bafe86bac32772a"
    },
    "0 help-probe-run jq6 awk2": {
     "count": 94,
-    "sha256": "cd61e6c78e35c221698556f124517693f54479eeeb3e41c297ca4dd2e09d4b75"
+    "sha256": "cfde46ae8557c78225cd0da358c53cc967fa888ff3a4b632d5b41c9f8439a782"
    },
    "0 help-probe-run jq6 awk4": {
     "count": 1,
@@ -521,16 +521,16 @@
     "sha256": "5f60b144506e232f9927ed2f907f46ac537a78700da1b923d775356f5cd9dcfd"
    },
    "10 help-probe-run jq10 awk4": {
-    "count": 1,
-    "sha256": "eba8d3f32d43bf48c3b0d465850b807f44706abcb34ed89d63eaaaa0f944708f"
+    "count": 2,
+    "sha256": "eefc6e4898040db380529ca4eacdbb68e520348135b45bb48d61ef8de95c555b"
    },
    "10 help-probe-run jq2 awk2": {
     "count": 16,
     "sha256": "6d4eef664daa6f197264ca4813540c80929cf7b1904dbf017777c567d4e56a9b"
    },
    "10 help-probe-run jq3 awk2": {
-    "count": 80,
-    "sha256": "ec0b0cfb4af08dfb37c35f3eccb174aa2987285a549365c940028adc8c137b77"
+    "count": 89,
+    "sha256": "d62b5012b4e3aef3d984a5c542e98f716bfb6d9611700a962f2f5992bdf6fc49"
    },
    "10 help-probe-run jq3 awk4": {
     "count": 5,
@@ -541,24 +541,28 @@
     "sha256": "6a592c71db4d2af869787b755bf3b68820b8060b3be512826e165f6f78d7fcd9"
    },
    "10 help-probe-run jq4 awk4": {
-    "count": 16,
-    "sha256": "b4da9cc860a526c8bbf307ac9eeef1f34ed3af5fc148db7e4faccd5e94ca168c"
+    "count": 17,
+    "sha256": "00dad88c69e54743d9ae126cfdb55e9d78c9e2c81e4e9aeef073a1aa90eb6f61"
    },
    "10 help-probe-run jq5 awk2": {
-    "count": 9,
-    "sha256": "59c277cfa404567d28f3e9453dcb7da5e82873aa31ddf501534f7fa14426a4e3"
+    "count": 22,
+    "sha256": "c218700374d0d96e31ac574697b5df0a67b66c1826b5d541933761f5752fe31c"
    },
    "10 help-probe-run jq6 awk2": {
     "count": 18,
     "sha256": "7abc00c24b12d288951eac23c2b20115a1d90c97fb8054fa23a90282ee7db029"
    },
    "10 help-probe-run jq6 awk4": {
-    "count": 9,
-    "sha256": "041b99942b49696b6681c5a2047eb16b69a55ce0da0c53ae5735dcf8c3ed3989"
+    "count": 19,
+    "sha256": "7fe47450163487af4d2320d01c73e5d1a06ccc37f052e40c799616d14296795c"
    },
    "10 help-probe-run jq7 awk2": {
-    "count": 11,
-    "sha256": "92f3b1bda44d423305679423a57e667433c9d31d0d8e59c62847f06a1f31c9e1"
+    "count": 141,
+    "sha256": "f91f2eacb18024d3275fd167a876fe9f418977523c651349851fc38f7c22a4fc"
+   },
+   "10 help-probe-run jq8 awk4": {
+    "count": 2,
+    "sha256": "3c540190d8d5b822bb9c40b6187fb949cfb123896ef94ecaa36194be1332a227"
    }
   },
   "偽の jq": {
@@ -821,8 +825,8 @@
   },
   "正規化で作るファイル": {
    "0 help-probe-run jq4": {
-    "count": 2,
-    "sha256": "e92532bca1c87865971677813bc7fd38ae5c08ec83a2d4c4a97333c594d30f8f"
+    "count": 1,
+    "sha256": "50c95c4024f49be5bd6adc00f9c0393c02feacb928051ed157c71d94a446b4de"
    },
    "0 help-probe-run jq6 awk2": {
     "count": 2,
@@ -857,8 +861,8 @@
     "sha256": "ffb7bb5f85988c9d8275be7005cf6a51ed9857b3bce62ffd053a2a4519a2ef01"
    },
    "20 help-probe-run jq4": {
-    "count": 12,
-    "sha256": "61884ec4d0e9c34da39dd15f58b766b3ccf9873be415c08c33f7c39503349e75"
+    "count": 9,
+    "sha256": "e2debb4a66d3500b5ba61c46841ec79cdf67a46e34bf5e501794fd41a9646b60"
    },
    "20 help-probe-run python32": {
     "count": 8,
@@ -887,16 +891,16 @@
     "sha256": "387cb383ca24ce0f37babee05f0504cba599da787624868ba5826b654ac85068"
    },
    "0 help-probe-run jq4": {
-    "count": 19,
-    "sha256": "33079a3f4ba0b9390c64ed912c7301df07bb230b70b0b2836c8ccb4714a509f7"
+    "count": 20,
+    "sha256": "5a8cea9bd1b3f5a7d36548ac0c96185f52847d23017cd761f02844ef01477551"
    },
    "0 help-probe-run jq5 awk2": {
     "count": 4,
     "sha256": "3607081599744ccf1c73c84a503093248c89644edee7932da7b9b5f70e2c6c84"
    },
    "0 help-probe-run jq6 awk2": {
-    "count": 26,
-    "sha256": "3a6e54be62fb1c34457063c215f4f14c68e3b3fa26a1ad42181794161d68d6ea"
+    "count": 28,
+    "sha256": "b0bb3921e4a0e962ed06ad9c4e86a06fdaca44930077a7de32263c58233c21d8"
    },
    "0 help-probe-run python32": {
     "count": 6,
@@ -931,36 +935,36 @@
     "sha256": "4b62d5857dbb0804b6665a22a782fdf0b651c81fbb3e7dd1d168c4bc6e93ab48"
    },
    "10 help-probe-run jq2 awk2": {
-    "count": 13,
-    "sha256": "3a5f9ad6b2d2a0916446bd99509c4eb9d97030185a26572ae4d6a70e502742ae"
+    "count": 14,
+    "sha256": "5c851623b0fe3f98b2fea73d2c455e5a9bff47e34f9178c984522b5803cdab06"
    },
    "10 help-probe-run jq3 awk1": {
     "count": 2,
     "sha256": "dcb154b3f2b6dbb9a8a0c9d3dfdf1c64a1508fc444b08f6a286697039e4e811a"
    },
    "10 help-probe-run jq3 awk2": {
-    "count": 19,
-    "sha256": "94a6c67671066f930c4994e03baa10562a261082d6639d74eb465f266bde6d63"
+    "count": 22,
+    "sha256": "513481183a268164d2ed058dd93427a95157ba83a88385338f29b8572c842a68"
    },
    "10 help-probe-run jq3 awk3": {
     "count": 3,
     "sha256": "ba1e6f555c6ed01a2940196f577a4ffb0dc000e717eb8561a9efdca0b4b9cc81"
    },
    "10 help-probe-run jq4 awk2": {
-    "count": 2,
-    "sha256": "761ab42e9b8c3375f0b7d9aded759ac879a6328020f688a3b987bfe150643405"
+    "count": 4,
+    "sha256": "fffd751aeea07db8623398b27d5b54c58a0a245b92e887e08a7c5c3f0119ec8a"
    },
    "10 help-probe-run jq4 awk3": {
     "count": 1,
     "sha256": "22826cbdefa4a0b8dac02a5679d89ff82308c0632f6c25c82239161ceba575c6"
    },
    "10 help-probe-run jq5 awk2": {
-    "count": 2,
-    "sha256": "48c6dc3a03c6cd755e8e01f19af046d3698e9bc7749bfc9c8781b0ad8b01e615"
+    "count": 4,
+    "sha256": "1d43644b0032e128d4403028201a4dd47fa29f56ea9aecfd4c80e4bf9ac86e66"
    },
    "10 help-probe-run jq5 awk4": {
-    "count": 2,
-    "sha256": "570912a50861c5e30ea4b88e4b9d7940d4132fabe89011cbc03370e75b581592"
+    "count": 4,
+    "sha256": "c9c403d3fa262bacb3e4243048208fec5c040b87c7fd622bca1df7ef3012e285"
    },
    "10 help-probe-run jq7 awk2": {
     "count": 4,
@@ -1025,24 +1029,32 @@
     "sha256": "954f3bd3175df90883ef4a88d69aeb5b93447a6aa17458e2c02bbbe7a8d0ea5d"
    },
    "0 help-probe-run jq4": {
-    "count": 18,
-    "sha256": "546e768caf729ea9ac8ea9fc466747d4ec6a4d53b3e9ae6b437517b26f14347d"
+    "count": 12,
+    "sha256": "1b5c273a50c96ea464c1cd657470581cfe0e18d6c7f5bd30dc4251ac346df6fd"
    },
    "0 help-probe-run jq6 awk2": {
-    "count": 18,
-    "sha256": "99b71743b536be8ad0536fe30f07c17105491ecf71f38ba859234bc9e3cd900a"
+    "count": 14,
+    "sha256": "b36a573fc5c80ffb3c359e77798ff4a392e79f11eea989a6bc526f3039b02772"
    },
    "0 help-probe-run python32": {
-    "count": 43,
-    "sha256": "177c3bfa511aadea11df7be2155bd9767f906100ab08b8198fdafb71b764d9f7"
+    "count": 33,
+    "sha256": "451313abbd780b7949393fed9a5bf10f4eb3a03611b8f77a676960e8107664c5"
    },
    "10 help-probe-run jq2 awk2": {
     "count": 12,
     "sha256": "6e6264b7b80304f00eeabcb37baa2f235967ac8b0221d3a097a3323f013186df"
    },
+   "10 help-probe-run jq5 awk2": {
+    "count": 4,
+    "sha256": "d7e827dd633c04f2023e3ecd1f2e532dd08ae0a3ff0c6ebe6d859cbe78df51de"
+   },
+   "10 help-probe-run jq7 awk2": {
+    "count": 6,
+    "sha256": "b403b4ab27aa06acf47173253be7c39557cd543858ceec5326bf3d1a63f24465"
+   },
    "10 help-probe-run python31": {
-    "count": 12,
-    "sha256": "1f9722f2d24def23951c7914b034fd646d266b5380bac40126e27e577d2d3441"
+    "count": 22,
+    "sha256": "2fbb4ee90a5415f90c4d78a106cb003632cc1a68fd757120ede1d89cde0db4a2"
    },
    "143 help-probe-run": {
     "count": 14,
@@ -1209,7 +1221,7 @@
  "admitted": {
   "273 行か 713 行(ISO-8859 系。C の旧版と比べた)": 3,
   "python3 の子だけを C.UTF-8 にした旧版と比べた": 108,
-  "そのうち、件の環境のままの旧版が終了値 10 で止まった": 96,
+  "そのうち、件の環境のままの旧版が終了値 10 で止まった": 94,
   "旧版の python3 だけが出す文を外した(中断)": 16,
   "旧版の python3 だけが出す文を外した(書き込み)": 10,
   "知らせの行の番号と字面(後始末の rm)": 86

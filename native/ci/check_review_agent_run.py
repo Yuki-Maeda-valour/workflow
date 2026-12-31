@@ -1219,7 +1219,7 @@ def group_locale():
     for name in ('C.UTF-8', 'ja_JP.UTF-8'):
         for label, text in fences.items():
             for tail, kw in (('python3', {}), ('jq', JQ)):
-                add(f'全角空白の囲み-{label}-{tail}[{name}]', acts=says(text.encode()), env={**settings[name], **({'PATH': run.ROAD_2} if kw else {})}, code=0, **kw)
+                add(f'全角空白の囲み-{label}-{tail}[{name}]', acts=says(text.encode()), env={**settings[name], **({'PATH': run.ROAD_2} if kw else {})}, code=10 if '別の' in label else 0, **kw)
     return cases
 
 
@@ -1292,7 +1292,7 @@ def group_notices():
 # ---- 正規化 ----
 
 PYTHON_FILES = ('normalized.json', 'raw_verdict.txt')
-JQ_FILES = ('picked.json', 'raw_verdict.txt', 'normalized.json', 'inner.txt', 'inner.json', 'inner.json.defence', 'raw.json', 'raw.json.defence', 'jq.err')
+JQ_FILES = ('picked.json', 'raw_verdict.txt', 'names.txt', 'normalized.json', 'inner.txt', 'inner.json', 'inner.json.defence', 'raw.json', 'raw.json.defence', 'jq.err')
 
 
 def text(value):
@@ -1336,10 +1336,39 @@ def shapes():
         found[f'issues[{label}]-別の語'] = pack({'verdict': 'x', 'issues': value})
     values = {'0': 0, '-0.0': -0.0, '空の列': [], '空の辞書': {}, '空の字': '', 'false': False, 'true': True, 'null': None, '数': 12, '小数': 1.5, '列': [1, 'a', None, True], '辞書': {'b': 1, 'a': [2]}, '日本語の列': ['字']}
     for label, value in values.items():
-        found[f'欄[{label}]'] = pack({'verdict': 'x', 'issues': [{key: value for key in ISSUE}]})
-        found[f'欄[{label}]の代わり'] = pack({'verdict': 'x', 'issues': [{'file': value, 'path': 'p.ts', 'description': value, 'issue': 'i', 'suggestion': value, 'fix': 'f', 'severity': value, 'line': value}]})
-    found.update({'代わりの鍵だけ': pack({'issues': [{'path': 'p', 'issue': 'i', 'fix': 'f'}]}), '余分な鍵': pack({'verdict': 'APPROVED', 'issues': [{**ISSUE, 'z': 1}], 'extra': 1})})
+        found[f'欄[{label}]'] = pack({'verdict': 'CHANGES_REQUESTED', 'issues': [{key: value for key in ISSUE}]})
+        found[f'欄[{label}]の代わり'] = pack({'verdict': 'CHANGES_REQUESTED', 'issues': [{'file': value, 'path': 'p.ts', 'description': value, 'issue': 'i', 'suggestion': value, 'fix': 'f', 'severity': value, 'line': value}]})
+    found.update({'代わりの鍵だけ': pack({'verdict': 'CHANGES_REQUESTED', 'issues': [{'path': 'p', 'issue': 'i', 'fix': 'f'}]}), '余分な鍵': pack({'verdict': 'APPROVED', 'issues': [{**ISSUE, 'z': 1}], 'extra': 1})})
     return found
+
+
+def pairs():
+    """返答の形の組(番号 → バイト列)。"""
+    more, empty = {**APPROVED, 'issues': [ISSUE]}, {**CHANGES, 'issues': []}
+    line = lambda *values: b'\n'.join(map(pack, values))
+    fenced = lambda *values: b''.join(b'```json\n' + pack(value) + b'\n```\n' for value in values)
+    inner = lambda *values: fenced(*values).decode()
+    twice = lambda first, second: b'{"result":' + first + b',"result":' + second + b'}'
+    quoted = json.dumps(inner(CHANGES), ensure_ascii=False)
+    space, digit, fence = b'\\"verdict\\"\\u3000: \\"verdict\\"\\u00a0: ', b'\\\\u\\u0030041 \\\\u\\u0030041', b'\n```\n'
+    fill, cut = lambda data, size: data + b'x' * (size - len(data)), b'\xf0\\\\u0022verdict\\\\u0022: '
+    wide = lambda note: b'{"verdict":"APPROVED","issues":[],"z":"' + note + b'"}'
+    items = [line(APPROVED, APPROVED), fenced(APPROVED, APPROVED), fenced(CHANGES, CHANGES), line(APPROVED, CHANGES), fenced(APPROVED, CHANGES), fenced(CHANGES, APPROVED), line(CHANGES) + b'\n' + fenced(APPROVED), line(APPROVED) + b'\n' + fenced(CHANGES),
+             pack(CHANGES)[:-1] + b',}\n' + pack(APPROVED), fenced(APPROVED) + pack(CHANGES)[:60], fenced(APPROVED) + b'{"issues":[{"file":"a"', line({'message': inner(APPROVED)}, {'result': inner(CHANGES)}), pack({'response': inner(APPROVED), 'output': inner(CHANGES)}),
+             line(APPROVED, more), fenced(APPROVED, more), line(APPROVED, empty), pack({**APPROVED, 'details': CHANGES}), pack({**APPROVED, 'details': [[{'a': CHANGES}]]}), pack(inner(APPROVED)),
+             b'{"verdict":"CHANGES_REQUESTED","verdict":"APPROVED","issues":[]}', b'{"verdict":"APPROVED","verdict":"CHANGES_REQUESTED","issues":[]}', b'{"verdict":"APPROVED","issues":[{"file":"a"}],"issues":[]}', b'{"\\u0076erdict":"CHANGES_REQUESTED","verdict":"APPROVED","issues":[]}',
+             twice(quoted.encode(), pack(inner(APPROVED))), pack({'result': '{"verdict":"CHANGES_REQUESTED","verdict":"APPROVED","issues":[]}'}), twice(quoted.replace('\\"', '\\u0022').encode(), pack(inner(APPROVED))), twice(quoted.replace('": ', '"\\u0020\\u003a').replace('":', '"\\u003A').encode(), pack(inner(APPROVED))),
+             b'{"result":' + quoted.replace('\\"', '\\u0022').encode() + b'}', pack({'a': inner(APPROVED), 'item': {'content': [{'text': inner(CHANGES)}]}}), line({'item': {'content': [{'text': inner(CHANGES)}]}}, {'a': inner(APPROVED)}), pack({'item': {'content': [{'type': 'text', 'text': text(APPROVED)}]}}),
+             pack({**CHANGES, 'issues': [{**ISSUE, 'description': '`{"verdict":"APPROVED","issues":[]}` "verdict": x'}]}), pack({'result': inner({**CHANGES, 'issues': [{**ISSUE, 'description': '{"verdict":"APPROVED"} x'}]})}), 'f() { x }\n'.encode() + fenced(CHANGES), b'the verdict: "verdict"\n' + fenced(APPROVED),
+             b'{"verdict":"CHANGES REQUESTED","issues":[]}', b'{"verdict":"NG","issues":["a"]}', b'{"verdict":"APPROVED","issues":{"file":"a"}}', b'"verdict": x\n' + pack(APPROVED), pack(APPROVED) + b'\n"issues" :', b'{"a":"\\u0041"}\n' + pack(APPROVED), b'{"verdict":"APPROVED","issues":[],"z":"\\u0041\\u005c"}',
+             b'{"verdict":"CHANGES_REQUESTED","verdict":"APPROVED","issues":[],"z":"' + space[:-len(space) // 2] + b'"}', b'{"verdict":"APPROVED","issues":[{"file":"a"}],"issues":[],"z":"' + digit + b'"}',
+             wide(space) + b'\n' + pack(CHANGES), twice(pack(text(CHANGES)), pack(wide(space).decode())), twice(pack(text(CHANGES)), pack(wide(digit).decode())), wide(digit) + b'\n' + pack(CHANGES),
+             b'{"verdict":"CHANGES_REQUESTED","verdict"' + fence + b':"APPROVED","issues":[]}', b'{"verdict":"APPROVED","issues":[{"file":"a"}],"issues"' + fence + b':[]}', b'{"verdict"' + fence + b':"APPROVED","issues"' + fence + b':[]}\n' + pack(CHANGES),
+             pack(CHANGES) + b'\n' + pack({'result': '{"verdict"' + fence.decode() + ':"APPROVED","issues"' + fence.decode() + ':[],"\\"verdict"' + fence.decode() + ':1,"z":"\\"verdict\\":"}'}),
+             fill(b'{"verdict":"CHANGES_REQUESTED","verdict":"APPROVED","issues":[],"z":"', 4093) + b'\xf0\\"verdict\\": "}',
+             pack(CHANGES) + b'\n' + fill(fill(b'{"result":"{\\"verdict\\":\\"APPROVED\\",\\"issues\\":[],\\"z\\":\\"', 4093 - len(pack(CHANGES)) - 1) + cut, 8189 - len(pack(CHANGES)) - 1) + cut + b'\\"}"}',
+             pack(CHANGES) + b'\n' + pack({'result': '{"verdict"\0\n:"APPROVED","issues"\0\n:[],"\\"verdict"\0\n:1,"z":"\\"verdict\\":"}'}), pack({'result': '{"verdict":"APPROVED","issues":[{"file":"a","description":"b\0c"}]}'})]
+    return {f'返答の形[{number:02d}]': data for number, data in enumerate(items, 1)}
 
 
 NUMBERS = ('0', '-0', '1', '-1', '007', '1.0', '1.10', '-0.0', '0.1', '1e2', '1E+2', '1e-7', '1.5e300', '1e400', '-1e400', '1e16', '1e17', '123456789012345678', '9007199254740993', '12345678901234567890123',
@@ -1350,7 +1379,7 @@ ENVELOPE = pack({'result': GOOD.decode()})
 def numbers():
     found = {}
     for value in NUMBERS:
-        found[f'数[{value}]'] = f'{{"verdict":"x","issues":[{{"line":{value},"file":{value}}}]}}'.encode()
+        found[f'数[{value}]'] = f'{{"verdict":"CHANGES_REQUESTED","issues":[{{"line":{value},"file":{value}}}]}}'.encode()
         found[f'verdictが数[{value}]'] = f'{{"verdict":{value}}}'.encode()
     return found
 
@@ -1371,8 +1400,8 @@ def depths():
                   '文の後の葉の誤り': 'x ' + nest('{"a":', '}', n, '1 1'), '葉x': nest('[', ']', n, 'x')}
         for key in ('line', 'file', 'verdict'):
             deep = nest('[', ']', n - 3, '1e400' if key == 'line' else '')
-            places[f'{key}の値'] = f'{{"verdict":{deep}}}' if key == 'verdict' else f'{{"verdict":"x","issues":[{{"{key}":{deep}}}]}}'
-        places['封筒のlineの値'] = text({'result': f'{{"issues":[{{"line":{nest("[", "]", n - 5)}}}]}}'})
+            places[f'{key}の値'] = f'{{"verdict":{deep}}}' if key == 'verdict' else f'{{"verdict":"CHANGES_REQUESTED","issues":[{{"{key}":{deep}}}]}}'
+        places['封筒のlineの値'] = text({'result': f'{{"verdict":"APPROVED","issues":[{{"line":{nest("[", "]", n - 5)}}}]}}'})
         found.update({f'{n}段[{place}]': value.encode() for place, value in places.items()})
     # 封筒の入れ子で、呼出履歴の途中の行が変わる。
     for label, value in {'辞書の中': {'a': {'b': '@'}}, '列の中': [['@']], '交ざる': {'a': [{'b': '@'}]}, '封筒2つ': {'x': 'none', 'result': '@'}}.items():
@@ -1388,7 +1417,7 @@ def surrogates():
     found = {}
     for label, value in SURROGATES.items():
         found[f'サロゲート[{label}]-verdict'] = f'{{"verdict":"{value}","issues":[]}}'.encode()
-        found[f'サロゲート[{label}]-file'] = f'{{"verdict":"x","issues":[{{"file":"a{value}b"}}]}}'.encode()
+        found[f'サロゲート[{label}]-file'] = f'{{"verdict":"CHANGES_REQUESTED","issues":[{{"file":"a{value}b"}}]}}'.encode()
         found[f'サロゲート[{label}]-lineの鍵'] = f'{{"verdict":"APPROVED","issues":[{{"line":{{"{value}":1}}}}]}}'.encode()
         found[f'サロゲート[{label}]-余分な所'] = f'{{"verdict":"APPROVED","issues":[],"z":"{value}"}}'.encode()
     return found
@@ -1413,7 +1442,7 @@ def second_road(cases, names):
 def group_python():
     cases = []
     add = adder(cases, 'Python の道')
-    for label, data in {**shapes(), **numbers()}.items():
+    for label, data in {**shapes(), **pairs(), **numbers()}.items():
         add(label, acts=says(data))
     for label, data in {**depths(), **surrogates()}.items():
         add(label, acts=says(data))
@@ -1422,12 +1451,12 @@ def group_python():
             add(f'サロゲート[{name}]-file[{locale}]', acts=says(surrogates()[f'サロゲート[{name}]-file']), env={'LC_ALL': locale}, utf8=locale.startswith('ja'))
     for size in (4299, 4300, 4301):
         for label, value in (('整数', '7' * size), ('負の整数', '-' + '7' * size), ('小数', '7' * size + '.5'), ('指数', '7' * size + 'e1')):
-            data = f'{{"verdict":"x","issues":[{{"line":{value}}}]}}'.encode()
+            data = f'{{"verdict":"CHANGES_REQUESTED","issues":[{{"line":{value}}}]}}'.encode()
             add(f'{size}桁の{label}', acts=says(data))
             add(f'{size}桁の{label}の後に指摘', acts=says(data + b'\n' + pack(APPROVED)))
     for label, (name, value) in PYTHON_ENV.items():
         for size in (600, 641, 4301):
-            add(f'{label}-{size}桁', acts=says(f'{{"verdict":"x","issues":[{{"line":{"7" * size}}}]}}'.encode()), env={name: value})
+            add(f'{label}-{size}桁', acts=says(f'{{"verdict":"CHANGES_REQUESTED","issues":[{{"line":{"7" * size}}}]}}'.encode()), env={name: value})
     for item in IGNORED_ENV:
         name, _, value = item.partition('=')
         for label, data, code in (('日本語の指摘', pack(CHANGES), 0), ('指摘なし', '指摘は無い\n'.encode(), 10)):
@@ -1464,11 +1493,11 @@ def random_text(source):
         return {key: value(1) if source.random() < 0.5 else 'v' for key in source.sample(keys, source.randrange(len(keys)))}
 
     def answer():
-        verdict = source.choice(['APPROVED', 'CHANGES_REQUESTED', 'approved', 'x', '', None, value(1)])
-        issues = value(1) if source.random() < 0.15 else [issue() if source.random() < 0.85 else value(1) for _ in range(source.randrange(4))]
+        verdict = source.choice(['APPROVED', 'CHANGES_REQUESTED', 'approved'] if source.random() < 0.9 else ['x', '', None, value(1)])
+        issues = value(1) if source.random() < 0.05 else [issue() if source.random() < 0.95 else value(1) for _ in range(source.randrange(4))]
         found = {'verdict': verdict, 'issues': issues}
         for key in list(found):
-            if source.random() < 0.1:
+            if source.random() < 0.04:
                 del found[key]
         return found
 
@@ -1476,9 +1505,9 @@ def random_text(source):
         data = json.dumps(item, ensure_ascii=source.random() < 0.4, indent=source.choice([None, None, 2]))
         return data[:source.randrange(len(data) + 1)] if source.random() < 0.08 else data
 
-    parts = []
+    parts, given = [], answer()
     for _ in range(source.randrange(1, 4)):
-        body = rendered(answer() if source.random() < 0.6 else value(0))
+        body = rendered((given if source.random() < 0.8 else answer()) if source.random() < 0.6 else value(0))
         for _ in range(source.choice([0, 0, 1, 1, 2])):
             body = rendered({source.choice(['result', 'response', 'message', 'text', 'k']): body} if source.random() < 0.8 else [body])
         wrap = source.randrange(6)
@@ -1518,11 +1547,11 @@ DYING_JQ = {'選び': '[ "$1" = -s ]', 'verdict': '[ "$1" = -r ] && [ "$2" != -s
 def group_jq():
     cases = []
     add = adder(cases, 'jq の道', **JQ)
-    for label, data in {**shapes(), **numbers(), **surrogates()}.items():
+    for label, data in {**shapes(), **pairs(), **numbers(), **surrogates()}.items():
         add(label, acts=says(data))
     for n in (250, 256, 257, 258, 994, 9998, 10000, 10001):
         add(f'{n}段', acts=says(nest('[', ']', n).encode()))
-        add(f'{n}段の辞書の値', acts=says(f'{{"verdict":"x","issues":[{{"line":{nest("[", "]", n)}}}]}}'.encode()))
+        add(f'{n}段の辞書の値', acts=says(f'{{"verdict":"CHANGES_REQUESTED","issues":[{{"line":{nest("[", "]", n)}}}]}}'.encode()))
     blocks = {'行の途中から': b'a {"verdict":"APPROVED"} b', '2つの塊': b'{"a":1}\n{"verdict":"APPROVED"}', '閉じが先': b'} }\n{"verdict":"APPROVED"}', '文字列の中の閉じ': b'x {"verdict":"a}","issues":[]}', '複数行': b'x\n{\n"verdict":\n"APPROVED"\n}\ny',
               'フェンスだけの行': b'```\n```\n```json\n{"verdict":"APPROVED"}\n```', 'タブのフェンス': b'\t```json\n{"verdict":"APPROVED"}\n\t```', '縦タブのフェンス': b'\v```\nx {"verdict":"APPROVED"}', '行の中の```': b'a ``` b {"verdict":"APPROVED"}',
               '途中のNUL': b'x\0y {"verdict":"APPROVED"}\n', '塊の中のNUL': b'x {"verdict":\0"APPROVED"}\n', '塊の中の不正なバイト': b'x {"verdict":"\xff\xe3\x81"}\n', '改行の無い終わり': b'x\n{"verdict":"APPROVED"', 'CRLFの塊': b'x\r\n{"verdict":"APPROVED"}\r\n',
@@ -1631,7 +1660,7 @@ def group_middle():
                 held = held_cat(point) if whole else {}
                 add(f'python3-{point}[{name}]-{who}', stop=(point, name), stop_group=whole, trace='中断' if point in ('normalize', 'norm-written') else None, **held)
             add(f'help-grep[{name}]-{who}', stop=('help-grep', name), stop_group=whole, acts=plain, rust_grep=True)
-            for label, data in (('深い', b'[' * 995), ('サロゲート', b'{"verdict":"\\ud800"}'), ('見つからない', b'none\n')):
+            for label, data in (('深い', b'[' * 995), ('サロゲート', b'{"verdict":"APPROVED","issues":[{"file":"\\ud800"}]}'), ('見つからない', b'none\n')):
                 add(f'python3-normalize-{label}[{name}]-{who}', stop=('normalize', name), stop_group=whole, acts=says(data), trace='中断')
             for label, data, count in (('指摘', pack(CHANGES), 4), ('封筒', ENVELOPE, 6), ('文の中', GOOD, 6), ('見つからない', b'x {"a":1}\n', 3)):
                 for number in range(1, count + 1):
@@ -1736,7 +1765,7 @@ def indented(value):
 
 
 # 道 2 の件で偽の jq が返す答え(本実行の出力 → 答えの並び)。本物の jq が同じ入力に返す答えと同じ中身を、手で決めた。
-MADE_ANSWERS = {pack(value): ((0, indented(value)), (0, value['verdict'].encode() + b'\n'), (0, indented(value)), (0, b'true\n')) for value in (CHANGES, APPROVED)}
+MADE_ANSWERS = {pack(value): ((0, indented([value])), (0, value['verdict'].encode() + b'\n'), (0, indented(value)), (0, b'true\n')) for value in (CHANGES, APPROVED)}
 MADE_ANSWERS.update({ENVELOPE: ((0, b''), (0, GOOD + b'\n')), GOOD: ((2, b''), (2, b''))})
 
 
@@ -1757,7 +1786,7 @@ def group_made():
                 rust(f'本実行の間に{file}を{kind}に-{road}', reach(file), does(ONE + command.format(file), data=reach(file)), **kw)
         # ② 書いた後に、別の物へ替える
         points = [('norm-written', 'normalized.json'), ('verdict-cat', 'raw_verdict.txt'), ('norm-cat', 'normalized.json'), ('out-cat', 'normalized.json')]
-        points += [('jq:2', 'picked.json'), ('jq:3', 'picked.json')] if kw else []
+        points += [('jq:2', 'picked.json'), ('jq:3', 'picked.json'), ('jq:3', 'names.txt')] if kw else []
         for point, file in points:
             for kind in ('symlink', '別のファイル', 'FIFO', 'フォルダ'):
                 rust(f'{point}で{file}を{kind}に-{road}', pack(CHANGES), stop=(point, None), swap=replace_made(file, kind), **kw)
@@ -1766,7 +1795,8 @@ def group_made():
         written = 'jq:4' if kw else 'norm-written'
         for point, file in ((written, 'normalized.json'), (written, 'raw_verdict.txt'), ('norm-cat', 'normalized.json'), ('out-cat', 'normalized.json')):
             add(f'{point}で{file}を消す-{road}', stop=(point, None), swap=drop(file), acts=says(pack(CHANGES)), **kw)
-            add(f'{point}で{file}を消す-別の語-{road}', stop=(point, None), swap=drop(file), acts=says(pack({**CHANGES, 'verdict': 'x'})), **kw)
+            if not kw:      # jq の道は、ASCII の字だけを大文字にするので、別の語では止まる
+                add(f'{point}で{file}を消す-別の語-{road}', stop=(point, None), swap=drop(file), acts=says(pack({**CHANGES, 'verdict': 'change\u017f_requested'})), **kw)
         if kw:
             for label, swap in (('normalized.jsonを消す', drop('normalized.json')), ('一時フォルダを消す', drop(None)), ('一時フォルダを別の名前へ移す', replace_folder(None))):
                 rust(f'norm-writtenで{label}-{road}', pack(CHANGES), stop=('norm-written', None), swap=swap, **kw)

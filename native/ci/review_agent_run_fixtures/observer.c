@@ -15,7 +15,8 @@
  *     ほかの形(`-B` か `-I` の付け忘れを含む)は unknown になり、不合格になる。
  *   - jq: いつも jq(起動した順に数える)。`-e` の起動(1180 行)は、止める地点が norm-written でも止まる。
  *   - grep -qw は help-grep。timeout・gtimeout は、確かめの形なら timeout-check。cut は bin-basename に数える。
- *   - date は date(記録の日時)か date-seconds。tr は、853 行の形なら count-tr、1189 行の形なら verdict-tr。
+ *   - date は date(記録の日時)か date-seconds。tr は、853 行の形なら count-tr、1189 行の形なら verdict-tr、
+ *     1095 行の形なら block-tr、1125 行の形なら names-tr。
  *   - mkdir・dirname・basename は、R4X-4 の包みと同じ。
  * - python3: 本物は、実体のパスを argv[0] にして起動する(本家の Python は、argv[0] から標準ライブラリを探すため)。
  *   conf に本物が無ければ、印 `stop/python3-launched` を残して、終了値 97 で終わる(Rust の側)。
@@ -52,6 +53,8 @@ static const char *review_point(const char *tool, int count, int argc, char **ar
     }
     if (is(tool, "tr")) {
         if (argc == 3 && is(argv[1], "-d")) return "count-tr";
+        if (argc == 3 && is(argv[1], "\\000") && is(argv[2], "\\001")) return "block-tr";
+        if (argc == 3 && is(argv[1], "\\000\\200-\\377") && is(argv[2], "?")) return "names-tr";
         return argc == 3 && is(argv[1], "[:lower:]") && is(argv[2], "[:upper:]") ? "verdict-tr" : "unknown";
     }
     if (is(tool, "cut")) return argc == 2 && is(argv[1], "-c1-60") ? "bin-basename" : "unknown";

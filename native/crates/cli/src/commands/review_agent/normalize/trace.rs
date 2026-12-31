@@ -41,49 +41,59 @@ const fn library(
 /// 本文のフレームの名前。
 pub const STDIN: &str = "<stdin>";
 
-pub const CANDIDATES_DECODE: Frame = body(14, "candidates", "obj, _ = dec.raw_decode(text[i:])");
-pub const CANDIDATES_DUMPS: Frame = body(
-    17,
-    "candidates",
-    "yield json.dumps(obj, ensure_ascii=False)",
+pub const FIND_SEARCH: Frame = body(25, "find", "search(v, depth + 1)");
+pub const FIND_FIND: Frame = body(27, "find", "find(v, depth + 1)");
+pub const HELD_FIND: Frame = body(31, "held", "find(obj, depth)");
+pub const HELD_DUMPS: Frame = body(
+    32,
+    "held",
+    "written = [json.dumps(kept, ensure_ascii=False) for kept in found[before:]]",
 );
-pub const FIND_IN_DICT: Frame = body(
-    29,
-    "find",
-    "got = find_in_text(v, depth + 1) if isinstance(v, str) else find(v, depth + 1)",
+pub const HELD_EACH: Frame = body(
+    32,
+    "<listcomp>",
+    "written = [json.dumps(kept, ensure_ascii=False) for kept in found[before:]]",
 );
-pub const FIND_IN_LIST: Frame = body(
-    34,
-    "find",
-    "got = find_in_text(v, depth + 1) if isinstance(v, str) else find(v, depth + 1)",
+pub const SEARCH_WHOLE: Frame = body(
+    41,
+    "search",
+    "if held(json.loads(text.strip()), text, depth + 1):",
 );
-pub const TEXT_CANDIDATES: Frame = body(43, "find_in_text", "for cand in candidates(text):");
-pub const TEXT_LOADS: Frame = body(48, "find_in_text", "obj = json.loads(cand)");
-pub const TEXT_FIND: Frame = body(51, "find_in_text", "got = find(obj, depth + 1)");
+pub const SEARCH_DECODE: Frame = body(
+    50,
+    "search",
+    "obj, end = DECODER.raw_decode(text[m.start():])",
+);
+pub const SEARCH_HELD: Frame = body(
+    53,
+    "search",
+    "if held(obj, text[m.start():][:end], depth + 1):",
+);
 pub const MODULE_OPEN: Frame = body(
-    68,
+    70,
     "<module>",
     "raw = open(sys.argv[1], encoding=\"utf-8\", errors=\"replace\").read()",
 );
-pub const MODULE_FIND: Frame = body(69, "<module>", "found = find_in_text(raw)");
-pub const MODULE_VERDICT: Frame = body(93, "<module>", "f.write(raw_verdict)");
-pub const MODULE_PRINT: Frame = body(
-    94,
+pub const MODULE_SEARCH: Frame = body(71, "<module>", "search(raw, 0)");
+pub const MODULE_VERDICT: Frame = body(
+    90,
     "<module>",
-    "print(json.dumps({\"verdict\": verdict, \"issues\": norm}, ensure_ascii=False, indent=2))",
+    "f.write(as_text(found[0].get(\"verdict\")))",
 );
+pub const MODULE_PRINT: Frame = body(91, "<module>", "print(results[0])");
 /// 本文のフレームの全部(単体テストが旧版の行と照らす)。
 #[cfg(test)]
-pub const BODY: [Frame; 11] = [
-    CANDIDATES_DECODE,
-    CANDIDATES_DUMPS,
-    FIND_IN_DICT,
-    FIND_IN_LIST,
-    TEXT_CANDIDATES,
-    TEXT_LOADS,
-    TEXT_FIND,
+pub const BODY: [Frame; 12] = [
+    FIND_SEARCH,
+    FIND_FIND,
+    HELD_FIND,
+    HELD_DUMPS,
+    HELD_EACH,
+    SEARCH_WHOLE,
+    SEARCH_DECODE,
+    SEARCH_HELD,
     MODULE_OPEN,
-    MODULE_FIND,
+    MODULE_SEARCH,
     MODULE_VERDICT,
     MODULE_PRINT,
 ];

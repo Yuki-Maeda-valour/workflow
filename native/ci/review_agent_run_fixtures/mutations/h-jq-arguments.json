@@ -6,6 +6,6 @@
  "about": "写像の jq の引数の並びを変える",
  "file": "native/crates/cli/src/commands/review_agent/normalize/jq.rs",
  "function": "pick",
- "old": "arguments: &[MAP],",
- "new": "arguments: &[\"-S\", MAP],"
+ "old": "arguments: &[MAP, \"--rawfile\", \"raw\"],",
+ "new": "arguments: &[\"-S\", MAP, \"--rawfile\", \"raw\"],"
 }

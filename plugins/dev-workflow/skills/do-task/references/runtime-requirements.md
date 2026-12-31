@@ -16,7 +16,7 @@ hook は配置しないので、一覧と確かめのスクリプトは、この
 | bash | 4.4 | 条件つき | 無人ループ(loop.sh) |
 | python3 | 3.10 | 必須 | 補助スクリプト全般と診断 |
 | PyYAML | - | 条件つき | profile(.claude/project-profile.yml)があるとき |
-| jq | 1.5 | 任意 | python3 が無いときだけ、外部のレビュアーの出力を読む |
+| jq | 1.6 | 任意 | python3 が無いときだけ、外部のレビュアーの出力を読む |
 | GNU coreutils | - | 必須 | 補助スクリプト全般 |
 | GNU coreutils | 8.30 | 条件つき | タスク本文の復元(restore-taskmd) |
 | GNU findutils | - | 必須 | 補助スクリプト全般 |

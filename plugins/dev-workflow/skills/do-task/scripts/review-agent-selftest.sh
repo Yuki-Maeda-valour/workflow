@@ -95,10 +95,15 @@ cat >"$WORK/bin/stub-jsonl.sh" <<'EOF'
 #!/usr/bin/env bash
 printf '%s\n%s\n' '{"type":"item"}' '{"verdict":"CHANGES_REQUESTED","issues":[{"file":"a.ts","line":1,"category":"規約","severity":"minor","description":"d","suggestion":"s"}]}'
 EOF
-# verdict が列挙値でない(issues の有無から導出させる)
+# verdict が列挙値でない
 cat >"$WORK/bin/stub-oddverdict.sh" <<'EOF'
 #!/usr/bin/env bash
 echo '{"verdict":"looks fine to me","issues":[]}'
+EOF
+# 渡したファイルの中身を、そのまま返す
+cat >"$WORK/bin/stub-reply.sh" <<'EOF'
+#!/usr/bin/env bash
+cat "$1"
 EOF
 # 実行されたら痕跡を残しつつ cwd と最後の引数(プロンプト)も記録する
 cat >"$WORK/bin/stub-record.sh" <<'EOF'
@@ -578,17 +583,16 @@ if check "jq 経路: 封筒+フェンス" 0 "$rc"; then
     ng "jq 経路と python3 経路の出力が一致(封筒+フェンス)"; fi
 fi
 
-# issues が配列でない: jq の Cannot iterate over string を踏まず、空配列に落ちること
+# issues が配列でない: 両経路とも parse-failed で終わること
 run_agent --runner stubrunner --command "bash $WORK/bin/stub-issues-notarray.sh --readonly-x" --readonly-flag "--readonly-x" \
   --prompt-file "$WORK/prompt.md" --probe-timeout 10 --log-file "$WORK/log25py.md"; rc_py=$?
 py_out="$(cat "$CASE_OUT")"
 jq_run --runner stubrunner --command "bash $WORK/bin/stub-issues-notarray.sh --readonly-x" --readonly-flag "--readonly-x" \
   --prompt-file "$WORK/prompt.md" --probe-timeout 10 --log-file "$WORK/log25jq.md"; rc_jq=$?
-if [ "$rc_py" -eq 0 ] && [ "$rc_jq" -eq 0 ] && [ "$py_out" = "$EXPECT_APPROVED_JSON" ] && [ "$(cat "$CASE_OUT")" = "$EXPECT_APPROVED_JSON" ]; then
-  ok "issues が配列でない出力を両経路とも空配列へ正規化"
+if [ "$rc_py" -eq 10 ] && [ "$rc_jq" -eq 10 ] && [ -z "$py_out" ] && [ ! -s "$CASE_OUT" ]; then
+  ok "issues が配列でない出力は両経路とも parse-failed"
 else
-  ng "issues が配列でない出力を両経路とも空配列へ正規化 (python3 exit=$rc_py / jq exit=$rc_jq)"
-  echo "--- python3 ---" >&2; printf '%s\n' "$py_out" >&2; echo "--- jq ---" >&2; cat "$CASE_OUT" >&2
+  ng "issues が配列でない出力は両経路とも parse-failed (python3 exit=$rc_py / jq exit=$rc_jq)"
 fi
 
 # JSONL: 指摘 JSON らしい 1 個だけを拾い、verdict が 1 個であること
@@ -617,18 +621,59 @@ else
   echo "--- python3 ---" >&2; printf '%s\n' "$py_out" >&2; echo "--- jq ---" >&2; cat "$CASE_OUT" >&2
 fi
 
-# verdict が列挙値でない: 両経路とも issues の有無から導出し、元の値をログに残す
+# verdict が列挙値でない: 両経路とも parse-failed で終わること
 run_agent --runner stubrunner --command "bash $WORK/bin/stub-oddverdict.sh --readonly-x" --readonly-flag "--readonly-x" \
   --prompt-file "$WORK/prompt.md" --probe-timeout 10 --log-file "$WORK/log27py.md"; rc_py=$?
 py_out="$(cat "$CASE_OUT")"
 jq_run --runner stubrunner --command "bash $WORK/bin/stub-oddverdict.sh --readonly-x" --readonly-flag "--readonly-x" \
   --prompt-file "$WORK/prompt.md" --probe-timeout 10 --log-file "$WORK/log27jq.md"; rc_jq=$?
-if [ "$rc_py" -eq 0 ] && [ "$rc_jq" -eq 0 ] && [ "$py_out" = "$EXPECT_APPROVED_JSON" ] && [ "$(cat "$CASE_OUT")" = "$EXPECT_APPROVED_JSON" ] \
-   && grep -q '元の verdict' "$WORK/log27py.md" && grep -q '元の verdict' "$WORK/log27jq.md"; then
-  ok "列挙値でない verdict を両経路とも導出し、元の値をログに残す"
+if [ "$rc_py" -eq 10 ] && [ "$rc_jq" -eq 10 ] && [ -z "$py_out" ] && [ ! -s "$CASE_OUT" ]; then
+  ok "列挙値でない verdict は両経路とも parse-failed"
 else
-  ng "列挙値でない verdict を両経路とも導出し、元の値をログに残す (python3 exit=$rc_py / jq exit=$rc_jq)"
+  ng "列挙値でない verdict は両経路とも parse-failed (python3 exit=$rc_py / jq exit=$rc_jq)"
 fi
+
+# 返答の形: 1 行が 1 件(<python3 の終了値> <jq の終了値> <本文。printf の書式>)。成功する件は、両経路の出力も比べる
+REPLY_NO='{"verdict":"CHANGES_REQUESTED","issues":[{"file":"a.ts","description":"d"}]}'
+REPLY_OK='{"verdict":"APPROVED","issues":[]}'
+number=0
+while read -r want_py want_jq body; do
+  number=$((number + 1))
+  # shellcheck disable=SC2059
+  printf "$body" >"$WORK/reply.txt"
+  set -- --runner stubrunner --command "bash $WORK/bin/stub-reply.sh $WORK/reply.txt --readonly-x" --readonly-flag "--readonly-x" \
+    --prompt-file "$WORK/prompt.md" --probe-timeout 10
+  run_agent "$@" --log-file "$WORK/log-reply-py.md"; rc_py=$?; py_out="$(cat "$CASE_OUT")"
+  jq_run "$@" --log-file "$WORK/log-reply-jq.md"; rc_jq=$?; jq_out="$(cat "$CASE_OUT")"
+  rm -f "$WORK/log-reply-py.md" "$WORK/log-reply-jq.md"
+  if [ "$rc_py $rc_jq" = "$want_py $want_jq" ] && { [ "$rc_py $rc_jq" != "0 0" ] || [ "$py_out" = "$jq_out" ]; } \
+     && { [ "$rc_py" -eq 0 ] || [ -z "$py_out" ]; } && { [ "$rc_jq" -eq 0 ] || [ -z "$jq_out" ]; }; then
+    ok "返答の形 $number"
+  else
+    ng "返答の形 $number (python3 exit=$rc_py / jq exit=$rc_jq)"
+  fi
+done <<EOF
+0 0 $REPLY_NO
+0 0 $REPLY_OK\n$REPLY_OK
+0 10 f() { x }\n\`\`\`json\n$REPLY_NO\n\`\`\`
+0 0 {"verdict":"approved"}
+0 0 {"verdict":"CHANGES_REQUESTED","issues":[{"file":"a","description":"\`{\\\\"verdict\\\\":\\\\"APPROVED\\\\"}\`"}]}
+10 10 $REPLY_OK\n$REPLY_NO
+10 10 \`\`\`json\n$REPLY_NO\n\`\`\`\n\`\`\`json\n$REPLY_OK\n\`\`\`
+10 10 $REPLY_OK\n{"verdict":"CHANGES_REQUESTED","issues":[{"file"
+10 10 {"verdict":"CHANGES_REQUESTED","verdict":"APPROVED","issues":[]}
+10 10 {"\\\\u0076erdict":"CHANGES_REQUESTED","verdict":"APPROVED","issues":[]}
+10 10 {"verdict":"APPROVED","issues":[],"more":$REPLY_NO}
+10 10 {"verdict":"APPROVED","issues":["a"]}
+10 10 {"issues":[]}
+10 10 \`\`\`json\n{"verdict":"APPROVED","issues":[],"z":"a\\000b"}\n\`\`\`
+10 10 {"verdict":"CHANGES_REQUESTED","verdict":"APPROVED","issues":[],"z":"\\\\"verdict\\\\"\\\\u3000: "}
+10 10 {"verdict":"CHANGES_REQUESTED","verdict":"APPROVED","issues":[],"z":"\\\\\\\\u\\\\u0030041"}
+10 10 {"verdict":"APPROVED","issues":[],"z":"\\\\"verdict\\\\"\\\\u00a0: \\\\"verdict\\\\"\\\\u00a0: "}\n$REPLY_NO
+10 10 {"verdict":"CHANGES_REQUESTED","verdict"\n\`\`\`\n:"APPROVED","issues":[]}
+10 10 {"verdict":"CHANGES_REQUESTED","verdict":"APPROVED","issues":[],"z":"%4024s\\360\\\\"verdict\\\\": "}
+0 10 {"verdict"\n\`\`\`\n:"APPROVED","issues"\n\`\`\`\n:[]}\n$REPLY_NO
+EOF
 
 # 27. フォールバック経路(timeout / gtimeout が無い)でもタイムアウトが成立し、プロセスを残さない
 leak_cleanup; wait_gone leak_count 10
@@ -829,7 +874,7 @@ fi
 
 # 38. 正規化結果の形が壊れていたら parse-failed で止まる(norm_shape_ok の実効性)
 BROKEN="$WORK/broken-jqmap.sh"
-sed 's/^    issues: \$norm }$/    issues: "not-an-array" }/' "$TARGET" >"$BROKEN"
+sed 's/then \.\[0\] else error("differ")/then (.[0] | .issues = "not-an-array") else error("differ")/' "$TARGET" >"$BROKEN"
 if ! grep -q '"not-an-array"' "$BROKEN"; then
   ng "norm_shape_ok の検証: 壊した実装を作れない(JQ_MAP の形が変わった)"
 else

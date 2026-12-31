@@ -152,17 +152,17 @@ class ToolVersionsTests(unittest.TestCase):
         result = self.run_script(path=self.tools(git=None, jq=None, setsid=None))
         self.assertEqual(0, result.returncode, result.stderr)
         self.row(result.stdout, 'git', '-', '2.42 以上', '無い')
-        self.row(result.stdout, 'jq', '-', '1.5 以上', '無い(任意)')
+        self.row(result.stdout, 'jq', '-', '1.6 以上', '無い(任意)')
         self.row(result.stdout, 'flock・setsid', '-', '-', '無い(setsid)(条件つき)')
         self.assertIn('足りない道具が 2 件あります(うち 1 件は条件つき。使う所に当たるときだけ要ります)。', result.stdout)
         self.assertNotIn('- jq(', result.stdout)
 
     def test_optional_tool_is_never_counted(self):
         result = self.run_script(path=self.tools(jq=stub('jq-1.4')))
-        self.row(result.stdout, 'jq', '1.4', '1.5 以上', '足りない(任意)')
+        self.row(result.stdout, 'jq', '1.4', '1.6 以上', '足りない(任意)')
         self.assertIn('足りない道具はありません。', result.stdout)
         result = self.run_script(path=self.tools(jq=stub('jq version unknown')))
-        self.row(result.stdout, 'jq', '-', '1.5 以上', '版を読めない(任意)')
+        self.row(result.stdout, 'jq', '-', '1.6 以上', '版を読めない(任意)')
         self.assertIn('足りない道具はありません。', result.stdout)
 
     def test_unreadable_and_not_gnu(self):
