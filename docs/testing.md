@@ -2918,7 +2918,7 @@ CIでの扱い(出典は2026-11-12 12:59の決定。ジョブの形と実行物�
 - `requirements-dev.txt`の依存は、比較には要らない。比較器(`check_s2e.py`・`s2e_commands.py`・`test_s2e.py`・`scripts/support_native.py`)と旧guard・`gen_cases.py`の`import`は、標準ライブラリだけである(2026-11-25に`import`の行を読んで確かめた)。`scripts/support_proc.py`は#540から読み込む。この`import`も標準ライブラリだけである(2026-12-27に`import`の行を確かめた)。`host-check.py`は任意の`import yaml`(`yaml_loader()`。無ければ`None`)を持つが、比較が通る`verified_*`の経路では呼ばない(2026-11-26に確かめた)。CIの`build.py prepare`が依存も入れるのは、`prepare`の共通の手順だからで、S2Eの比較のためではない。`prepare`が要る理由は、受け取ったtarの記録を照らす`read_record`→`identity()`が`rustc 1.99.1`を使うことである。
 - `git`・`python3`・`bash`がPATHにあること。`exec`の子と、Git設定の解析の比較が使う。
 - `cc`(Cコンパイラ)は、比較の手順(`cargo test -p dev-workflow-cli --example s2e_contract`と`check_s2e.py`)には要らない。使うのは、`platform`crateの単体検査`signal_cases_match_python_3_10`(ワークスペースの`cargo test --locked`)だけで、信号の状態を読む小さなCのプログラムを組む。Macでは必須で、`xcode-select --install`で入れる。Linuxは、無ければ`/proc/self/status`だけで流す。
-- 旧guardは変えない。比較器は、旧guardのバイト列のSHA-256(`5770210377a1c5ef79effbcbf8f5f0678946f14ad9f75143fd1c219daf64d796`)を確かめる。
+- 旧guardは変えない。比較器は、旧guardのバイト列のSHA-256(`12ae98e98e21d2212058051067cc289e28c197c718f05f8da0ea90516544ccfb`)を確かめる。
 
 ```bash
 export CARGO_TARGET_DIR="$(mktemp -d)"

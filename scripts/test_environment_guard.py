@@ -276,6 +276,41 @@ class EnvironmentGuardMoreTests(unittest.TestCase):
         self.boot('--inventory',inventory); self.assertEqual(self.verify('--current-inventory',inventory).returncode,0)
         inventory.write_text('[]'); self.assertEqual(self.verify('--current-inventory',inventory).returncode,20)
         (other/'SKILL.md').write_text('changed'); self.assertEqual(self.verify().returncode,20)
+    def test_builtin_plugins_without_install_path(self):
+        # #634: ホスト CLI の本体に入っている plugin は、一覧の項目だけを控える
+        other=self.base/'other'; other.mkdir(); (other/'SKILL.md').write_text('normal')
+        inventory=self.base/'plugins.json'
+        local={'id':'other','enabled':True,'installPath':str(other)}
+        one={'id':'cc-plugin-one@builtin','version':'unknown','scope':'user','enabled':True,'displayName':'One'}
+        two={**one,'id':'cc-plugin-two@builtin'}
+        write=lambda *items: inventory.write_text(json.dumps(items))
+        write(local,one,two); self.boot('--inventory',inventory)
+        state=json.loads((self.bundle/'environment.json').read_text())
+        self.assertEqual(state['inventory'],[two,one,local] if json.dumps(two,sort_keys=True)<json.dumps(one,sort_keys=True) else [one,two,local])
+        self.assertFalse([item for item in state['specs']['components'] if '@builtin' in str(item.get('plugin'))])
+        self.assertEqual(self.verify('--current-inventory',inventory).returncode,0)
+        write(two,local,one); self.assertEqual(self.verify('--current-inventory',inventory).returncode,0)
+        for changed in ([local,one],[local,one,two,{**one,'id':'cc-plugin-three@builtin'}],[local,one,{**two,'version':'2'}],
+                        [local,one,{**two,'scope':'managed'}],[local,one,{**two,'enabled':False}],[local,one,{**two,'displayName':'x'}],
+                        [local,one,{**two,'installPath':str(other)}]):
+            with self.subTest(changed=changed):
+                write(*changed); rejected=self.verify('--current-inventory',inventory)
+                self.assertEqual(rejected.returncode,20); self.assertIn('有効 plugin の一覧が変わった',rejected.stderr)
+        (other/'SKILL.md').write_text('changed'); self.assertEqual(self.verify().returncode,20)
+    def test_only_exact_builtin_id_may_omit_install_path(self):
+        module=EnvironmentGuardMoreTests.module(self)
+        read=lambda *items: module.plugin_inventory(json.dumps(items).encode())
+        self.assertEqual(read({'id':'a@builtin'}),[{'id':'a@builtin'}])
+        self.assertEqual(read({'id':'a@builtin','enabled':False}),[])
+        for item in ({'id':'@builtin'},{'id':'builtin'},{'id':'a@b@builtin'},{'id':'a@@builtin'},{'id':'a@builtin2'},{'id':'a@Builtin'},
+                     {'id':'a@builtin '},{'id':'a@builtin\n'},{'id':'a@market'},{'id':1},{},{'id':None},{'id':['a@builtin']},
+                     {'id':'a@builtin','installPath':None},{'id':'a@builtin','installPath':''},{'id':'a@builtin','installPath':'rel'}):
+            with self.subTest(item=item), self.assertRaisesRegex(module.Stop,'installPath を解決できない'):
+                read(item)
+        with self.assertRaisesRegex(module.Stop,'ID が一意でない'):
+            read({'id':'a@builtin'},{'id':'a@builtin'})
+        # 絶対パスがあれば、名前が builtin でも、今までどおりほかの plugin と同じに扱う
+        self.assertEqual(read({'id':'a@builtin','installPath':'/x'}),[{'id':'a@builtin','installPath':'/x'}])
     def test_direct_read_exec_no_original_import(self):
         (self.root/'skills/x/scripts/sibling.py').write_text('VALUE="copied"\n')
         self.file.write_text('from sibling import VALUE\nprint(VALUE)\n')

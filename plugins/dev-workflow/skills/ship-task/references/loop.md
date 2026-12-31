@@ -324,6 +324,10 @@ Permission hook の `permlog` は報告用で、制御判断の根拠にしな�
 - 照合済みの記述子から得た同じ本文だけを使う。H46 の検査に必要な記述子のない旧 state は拒否する。通常の環境照合の旧 state 互換とは分ける
 - Linux 管理側の command root は v4.24.7 で保持対象へ追加した。固定の置き場は design §7-3 に記す。追加 managed root の `commands/` も同じ検査・名前解決・証明へ含める。正常な command は受け入れ、非空の hook や危険な許可規則は他の追加定義と同じく拒否する。従来の command は呼出名に残し、初期応答の公開 skill 集合には含めない。
 - marketplace の registry と有効一覧から、選択された項目・source・導入先を一意に結ぶ。欠落・複数候補・不一致は推測せず止める。同期由来の `scope=synced` と marketplace のないローカル plugin は、それぞれ明示された条件で扱う。`@skills-dir` は保持済みの利用者・管理側 skills の直下の配置と manifest 名が一致するときだけ同じ定義へ統合する。未知の `@` 出所をこの例外で通さない
+- ホスト CLI の本体に入っている plugin は、導入先のフォルダを持たない。id の `@` がちょうど 1 つで、その後が `builtin` で、`installPath` の鍵が無い有効な項目だけを、この plugin とみなして通す(#634)
+  - `installPath` の鍵があれば(値が `null` でも)、ほかの plugin と同じ検査をする。ほかの出所の項目に `installPath` が無ければ、今までどおり止める
+  - 調べる定義のファイルは無いが、項目の内容(id・版・範囲・有効か)は一覧の記録と証明に入る。途中の増減や版の変化は止まり、始めの一覧が前と違えば `--prove-host` の取り直しになる
+  - ホスト CLI の側の都合でこの一覧が変わると、取り直しが要ることがある。要らない plugin は、ループ用の設定で無効にできる
 - skill・command・利用者と管理側の agent の非空の hook、plugin の非空の hook と `modules` は拒否する。空の容器は許すが、型や参照を確定できなければ止める。plugin hook の参照先も同じ保持 root 内に限る
   - 例外は 1 つだけ: dev-workflow 自身の `SessionStart` の hook(使う道具の版を確かめて知らせる。#431)。plugin の root の `hooks/hooks.json` が、次のすべてを満たすときだけ通す(`host-check.py` の `workflow_hook_exemptions`)。
     - 中身が、`host-check.py` の `WORKFLOW_HOOKS_JSON` とバイトで同じ(`sh "${CLAUDE_PLUGIN_ROOT}/hooks/tool-versions.sh" --session-start` を呼ぶだけ)。

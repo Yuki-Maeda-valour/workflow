@@ -911,10 +911,12 @@ def plugin_inventory(raw):
             raise Stop('plugin 一覧の項目が不正')
         if not item.get('enabled', True):
             continue
-        install = item.get('installPath')
-        if not isinstance(install, str) or not Path(install).is_absolute():
+        install, plugin_id = item.get('installPath'), item.get('id')
+        # ホスト CLI の本体に入っている plugin だけは installPath のキーが無い(id は `<名>@builtin`。#634)。
+        builtin = ('installPath' not in item and isinstance(plugin_id, str) and plugin_id.count('@') == 1
+                   and plugin_id.endswith('@builtin') and plugin_id != '@builtin')
+        if not builtin and (not isinstance(install, str) or not Path(install).is_absolute()):
             raise Stop('有効 plugin の installPath を解決できない')
-        plugin_id = item.get('id')
         if not isinstance(plugin_id, str) or not plugin_id or plugin_id in ids:
             raise Stop('有効 plugin の ID が一意でない')
         ids.add(plugin_id)
@@ -935,6 +937,9 @@ def _component_inventory(specs, inventory, budget, entries, blobs):
 
     config = specs.get('host_paths', {}).get('config')
     for item in inventory or []:
+        # 内蔵の plugin には控えるフォルダが無い。一覧の項目だけを控え、本体はホスト CLI の実体の照合に任せる。
+        if isinstance(item, dict) and 'installPath' not in item and str(item.get('id')).endswith('@builtin'):
+            continue
         path = str(absolute(item['installPath']))
         plugin = item.get('id')
         if not isinstance(plugin, str) or not plugin:

@@ -5610,6 +5610,29 @@ check "H46 安全なactive定義: prove" 0 "$RC"
 newrec h46-active-dry
 run_loop h46-active-dry "SELFTEST_PLUGINS_FILE=$W/h46-active.json" -- --repo "$R" --dry-run "${COMMON_ARGS[@]}"
 check "H46 安全なactive定義: 別runの証明一致" 0 "$RC"
+# #634: ホスト CLI の本体に入っている plugin(id が `<名>@builtin` で installPath のキーが無い)は通し、証明に結び付ける。
+h46_builtin() { # $1=出力 $2=版 $3=足す項目
+  printf '[{"id":"cc-plugin-one@builtin","version":"%s","scope":"user","enabled":true,"defaultEnabled":true},{"id":"h46-local","scope":"user","enabled":true,"installPath":"%s"}%s]' "$2" "$H46PLUGIN" "$3" >"$1"
+}
+h46_builtin "$W/h46-builtin.json" unknown ''
+newrec h46-builtin-prove
+run_loop h46-builtin-prove "SELFTEST_PLUGINS_FILE=$W/h46-builtin.json" -- --repo "$R" --prove-host "${COMMON_ARGS[@]}"
+check "H46 内蔵の plugin がある一覧: prove" 0 "$RC"
+newrec h46-builtin-dry
+run_loop h46-builtin-dry "SELFTEST_PLUGINS_FILE=$W/h46-builtin.json" -- --repo "$R" --dry-run "${COMMON_ARGS[@]}"
+check "H46 内蔵の plugin がある一覧: 別runの証明一致" 0 "$RC"
+h46_builtin "$W/h46-builtin-version.json" 2 ''
+h46_builtin "$W/h46-builtin-added.json" unknown ',{"id":"cc-plugin-two@builtin","version":"unknown","scope":"user","enabled":true}'
+h46_builtin "$W/h46-builtin-null.json" unknown ',{"id":"cc-plugin-two@builtin","enabled":true,"installPath":null}'
+h46_builtin "$W/h46-builtin-other.json" unknown ',{"id":"cc-plugin-two@builtin2","enabled":true}'
+for kind in version added null other; do
+  newrec "h46-builtin-$kind"
+  run_loop "h46-builtin-$kind" "SELFTEST_PLUGINS_FILE=$W/h46-builtin-$kind.json" -- --repo "$R" --dry-run "${COMMON_ARGS[@]}"
+  check "H46 内蔵の plugin の一覧の違い($kind): 拒否" 20 "$RC"
+  case "$kind" in version|added) want_reason=host-proof ;; *) want_reason=environment ;; esac
+  has "H46 内蔵の plugin の一覧の違い($kind): 理由" "$OUT" "ERROR [$want_reason]"
+  check "H46 内蔵の plugin の一覧の違い($kind): session 0件" "" "$(cat "$REC/child-starts.log" 2>/dev/null)"
+done
 printf '\nchanged\n' >>"$H46PLUGIN/skills/safe/SKILL.md"
 newrec h46-active-changed
 run_loop h46-active-changed "SELFTEST_PLUGINS_FILE=$W/h46-active.json" -- --repo "$R" --dry-run "${COMMON_ARGS[@]}"

@@ -166,7 +166,7 @@ def make_path():
 
 # ---------------------------------------------------------------- json
 
-OLD_GUARD_SHA256 = "5770210377a1c5ef79effbcbf8f5f0678946f14ad9f75143fd1c219daf64d796"
+OLD_GUARD_SHA256 = "12ae98e98e21d2212058051067cc289e28c197c718f05f8da0ea90516544ccfb"
 GUARD_PATH = HERE.parents[2] / "plugins/dev-workflow/skills/ship-task/scripts/environment-guard.py"
 
 
@@ -293,7 +293,19 @@ def json_text_cases():
             elif text:
                 text[min(at, len(text) - 1)] = r.choice(pool)
         texts.append("".join(text))
+    # #634: installPath のキーが無い内蔵の plugin。乱数の列を変えないよう、最後に足す
+    texts += [json.dumps(items) for items in BUILTIN_INVENTORIES]
     return texts
+
+
+BUILTIN_INVENTORIES = [
+    [{"id": "a@builtin"}], [{"id": "b@builtin", "scope": "user", "version": "unknown", "enabled": True}, {"id": "a@builtin"}],
+    [{"id": "a@builtin", "enabled": False}], [{"id": "a@builtin"}, {"id": "a@builtin"}], [{"id": "a@builtin"}, {"id": "p@m", "installPath": "/x"}],
+    [{"id": "@builtin"}], [{"id": "builtin"}], [{"id": "a@b@builtin"}], [{"id": "a@@builtin"}], [{"id": "a@builtin2"}], [{"id": "a@Builtin"}],
+    [{"id": "a@builtin\n"}], [{"id": "\ud800@builtin"}], [{"id": "a@market"}], [{"id": 1}], [{"id": None}], [{"id": ["a@builtin"]}], [{}],
+    [{"id": "a@builtin", "installPath": None}], [{"id": "a@builtin", "installPath": ""}], [{"id": "a@builtin", "installPath": "rel"}],
+    [{"id": "a@builtin", "installPath": "/x"}], [{"id": "a@builtin", "installPath": 1}],
+]
 
 
 def reader_results(guard, raw, depth, limit, summary=False):
@@ -1723,6 +1735,10 @@ def inventory_cases():
     for name, value in [("not-dict", []), ("no-plugin", {"plugins": {}}), ("plugins-list", {"plugins": []}), ("two", {"plugins": {"p@m": [{"installPath": "/ins/p", "scope": "user"}, {"installPath": "/ins/p", "scope": "user"}]}}),
                         ("not-list", {"plugins": {"p@m": {}}}), ("non-dict-candidate", {"plugins": {"p@m": [1]}}), ("wrong-path", {"plugins": {"p@m": [{"installPath": "/x", "scope": "user"}]}})]:
         make([item], skills, {**full_blobs, "external:" + config + "/plugins/installed_plugins.json": blob(value)}, trees, label="installed-" + name)
+    builtin = {"id": "a@builtin", "scope": "user", "version": "unknown"}
+    make([builtin], skills, {}, {}, label="builtin")
+    make([builtin, item, {"id": "b@builtin"}], skills, full_blobs, trees, label="builtin-with-others")
+    make([{**builtin, "installPath": "/ins/p"}], skills, full_blobs, trees, label="builtin-with-path")
     # skills-dir
     skills_manifest = "component:personal-skill:/h/.claude/skills/foo/.claude-plugin/plugin.json"
     sd = {"id": "foo@skills-dir", "installPath": "/h/.claude/skills/foo"}
@@ -3465,6 +3481,20 @@ def cmd_cases():
         ["bootstrap", "--root", "{r}/plugin/README.md", "--output", "{r}/out/o"],
         ["bootstrap", "--root", "{r}/plugin", "--output", "{r}/missing-parent/p"],
         BS("a"), BS("a"),
+    ], git_recorder=True)
+    # ---- installPath の無い内蔵の plugin(#634)
+    one = '{"id":"one@builtin","version":"unknown","scope":"user","enabled":true,"displayName":"One"}'
+    two, local = one.replace("one@", "two@"), '{"id":"loc","installPath":"{r}/inst/loc"}'
+    lists = {"same": (local, one, two), "order": (two, local, one), "added": (local, one, two, one.replace("one@", "three@")), "removed": (local, one),
+             "version": (local, one, two.replace("unknown", "2")), "scope": (local, one, two.replace('"user"', '"managed"')),
+             "disabled": (local, one, two.replace("true", "false")), "path": (local, one, two.replace('"version"', '"installPath":"{r}/inst/loc","version"')),
+             "null": (local, one, two.replace('"version"', '"installPath":null,"version"')), "other": (local, one, two.replace("@builtin", "@builtin2")),
+             "empty-name": (local, one.replace("one@", "@"))}
+    add("builtin-inventory", cmd_base_layout() + [L("inst/loc/SKILL.md", body="s")] + [L(f"i-{k}.json", body="[" + ",".join(v) + "]") for k, v in lists.items()], [
+        BS("a", "--inventory", "{r}/i-same.json"), CMD("verify"), *[CMD("verify", "a", "--current-inventory", "{r}/i-" + k + ".json") for k in lists],
+        CMD("host-settings"), CMD("host-allowlist"),
+        *[BS(f"b{n}", "--inventory", "{r}/i-" + k + ".json") for n, k in enumerate(("null", "other", "empty-name"))],
+        op({"op": "write", "path": "inst/loc/SKILL.md", "body": "changed"}, args=CMD("verify")),
     ], git_recorder=True)
     # ---- 照合の拒否
     refusals = [

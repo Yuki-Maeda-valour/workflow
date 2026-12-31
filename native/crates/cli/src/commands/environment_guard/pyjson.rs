@@ -987,6 +987,18 @@ fn walk_settings(item: &PyValue, level: usize, frame_depth: usize) -> Result<(),
     Ok(())
 }
 
+/// ホスト CLI の本体に入っている plugin の id(`<名>@builtin`)か。`@` は 1 つだけ。
+fn is_builtin_plugin_id(id: &PyValue) -> bool {
+    let PyValue::Str(id) = id else {
+        return false;
+    };
+    let id = id.as_codepoints();
+    let suffix: Vec<u32> = "@builtin".chars().map(u32::from).collect();
+    id.len() > suffix.len()
+        && id.ends_with(&suffix)
+        && id.iter().filter(|&&c| c == u32::from('@')).count() == 1
+}
+
 /// `plugin_inventory(raw)`。`ctx.depth` は `plugin_inventory` を呼ぶフレームの深さ。
 pub fn plugin_inventory(raw: &[u8], ctx: PyCtx) -> Result<Vec<PyValue>, PyException> {
     enter_call(ctx.depth + 1, Call::Frame)?;
@@ -1025,6 +1037,8 @@ pub fn plugin_inventory(raw: &[u8], ctx: PyCtx) -> Result<Vec<PyValue>, PyExcept
         }
         match dict.get_str("installPath") {
             Some(PyValue::Str(path)) if PyPath::new(path.as_codepoints()).is_absolute() => {}
+            // ホスト CLI の本体に入っている plugin だけは installPath のキーが無い(#634)。
+            None if dict.get_str("id").is_some_and(is_builtin_plugin_id) => {}
             _ => {
                 return Err(PyException::stop(
                     "有効 plugin の installPath を解決できない",

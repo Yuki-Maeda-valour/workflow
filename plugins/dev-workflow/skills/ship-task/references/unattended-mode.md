@@ -17,7 +17,7 @@ loop の有無にかかわらず、無人の入口はこの手順から始める
   コピーの plugin ルートは `DEV_WORKFLOW_LOOP_PLUGIN_ROOT`。これは同じ UID に対する秘密や隔離ではない。
 - loop なし: 配布元の `skills/ship-task/scripts/environment-guard.py` を起動時に一度だけ使う。
   ホストの正式な一覧取得手段で有効 plugin の配列を取り、通常ファイルの JSON に保存する。
-  各有効項目に絶対 `installPath` が必要。配列が空であることも確認する。一覧を確定できなければ失敗扱い。
+  各有効項目に絶対 `installPath` が必要(ホスト CLI の本体に入っている plugin の例外は `loop.md` §4)。配列が空であることも確認する。一覧を確定できなければ失敗扱い。
   同じホストの CLI をセッション内から起動する制限は緩めない。利用可能な一覧取得手段がなければ止まる。
   `python3 -B <配布元helper> bootstrap --root <配布元plugin> --output <外部の新規ディレクトリ> --inventory <一覧JSON>` を実行する。
   呼出側は使用ホストの利用者設定・skill/command の保存先を動的に解決し、設定ファイルは `--setting`、
