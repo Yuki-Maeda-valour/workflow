@@ -42,8 +42,8 @@ FIXTURE = None
 SYSTEM = 'linux' if sys.platform.startswith('linux') else 'darwin' if sys.platform == 'darwin' else 'other'
 LINUX = SYSTEM == 'linux'
 
-# scripts/test_restore_taskmd.py の RestoreTests の全 63 件の名前(改行で結んだ sha256)。
-EXISTING_MANIFEST = (63, 'ab50c74e40a926393e9818e133f6e9e35b9cf64a8410642eda43db3f3248b9a9')
+# scripts/test_restore_taskmd.py の RestoreTests の全 64 件の名前(改行で結んだ sha256)。
+EXISTING_MANIFEST = (64, 'be4989730b02fb94741f55adba5a994497e7b68cb423d31aba91c15507b68ea8')
 # 旧 helper を起動し、内部を差し替えない 16 件。
 SIXTEEN = (
     'test_normal_existing_and_absent_binary_empty_modes_and_names',
@@ -63,8 +63,9 @@ SIXTEEN = (
     'test_public_helper_term_int_hup_stop_copy_and_reap',
     'test_public_helper_kill_has_no_claim_of_unchanged_or_success',
 )
-# 監督の関数だけを確かめる 1 件(helper を起動しない)。Linux で元のまま流し、比較の件数に数えない。
-SUPERVISION = ('test_caller_requires_gnu_timeout_and_fixed_argv',)
+# 呼び出し側を確かめる 2 件。監督の関数だけの 1 件(helper を起動しない)と、共通入口か旧版の `.sh` を経て本文を戻す 1 件(#626。旧版の
+# helper を、差し替えられない置き場から起動する)。Linux で元のまま流し、比較の件数に数えない。
+SUPERVISION = ('test_caller_requires_gnu_timeout_and_fixed_argv', 'test_real_restore_through_the_entry_and_without_it')
 # 直接 helper を起動する件。L と R は回の中の関係を突き合わせる。
 DIRECT = (
     'test_strict_arguments_reject_before_file_access',
@@ -1272,7 +1273,7 @@ class Existing:
 
 
 def existing_suite(target='rust', records=None, system=None):
-    """既存の 63 件の名前を固定の一覧で照らし、16 件を L と R に分けて集める。system は OS の分岐
+    """既存の 64 件の名前を固定の一覧で照らし、16 件を L と R に分けて集める。system は OS の分岐
     ('linux' か 'darwin')。比較器の自己検査は Linux で 'darwin' を模擬する(Mac の成功には数えない)。"""
     system = system or SYSTEM
     linux = system == 'linux'
@@ -1284,7 +1285,7 @@ def existing_suite(target='rust', records=None, system=None):
         raise AssertionError('既存ケースの固定一覧と一致しない')
     internal = sorted(set(names) - set(SIXTEEN) - set(SUPERVISION))
     if len(internal) != 46 or not set(SIXTEEN) <= set(names) or not set(SUPERVISION) <= set(names):
-        raise AssertionError('既存ケースの区分が 16・1・46 にならない')
+        raise AssertionError('既存ケースの区分が 16・2・46 にならない')
     records = records if records is not None else {}
     work = Path(tempfile.mkdtemp(prefix='r4r-existing-'))
     shim, launches = write_shim(work, 'legacy' if target == 'legacy' else str(FIXTURE), target)
@@ -1373,7 +1374,7 @@ def existing_suite(target='rust', records=None, system=None):
     suite.addTests(Legacy(name) for name in legacy_names)
     suite.addTests(Rust(name) for name in rust_names)
     if linux:
-        suite.addTest(module.RestoreTests(SUPERVISION[0]))
+        suite.addTests(module.RestoreTests(name) for name in SUPERVISION)
     return Existing(suite, launches, records, rust_names, channels, system)
 
 
