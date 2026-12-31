@@ -324,6 +324,7 @@ class RunTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.folder = harness.temporary_base()
+        cls.addClassCleanup(cls.folder.cleanup)  # 準備の途中で失敗しても、置き場を残さない
         base = Path(os.path.realpath(cls.folder.name))
         cls.slot = harness.Slot(base, 0, harness.Tools(base), repos.templates())
         cls.base = base
