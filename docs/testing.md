@@ -2899,7 +2899,8 @@ CIでの扱い(出典は2026-11-12 12:59の決定。ジョブの形と実行物�
   - Macの2機種(macOS 15.8.3。Apple SiliconとIntel)で、28場面と、承認済みの差の2ケースが、旧版・Rustとも合格した(2026-12-30。[run 52719187181](https://github.com/Yuki-Maeda-valour/workflow/actions/runs/52719187181))。
     - 旧版の最後の行は、2機種とも`PermissionError: [Errno 13] Permission denied`だった。
     - rootかその親に読む権限が無い、相対パスの引数の2場面(`cwd-root-parent-111-relative`・`cwd-root-111-relative`)の文も、Linuxと同じだった。
-    - R4Cの比較のMacでの全件は未実施である。
+    - R4Cの比較の全件も、5本目の束の版で、Mac 2機種で流した(2026-12-31)。不一致は0件だった(Intel 471秒・Apple 305秒)。承認済みの差46件・仮の期待29件・未実施38件が残るので、比較器は「合格」と出さずに、終了0で終わる。CPUごとの実行ファイルで流した。Mac共通の実行ファイル(`r4c-universal`)も、PR #625のCI([run 52846096397](https://github.com/Yuki-Maeda-valour/workflow/actions/runs/52846096397))で、2機種とも同じ結果だった。
+      - Intelは[run 52806619424](https://github.com/Yuki-Maeda-valour/workflow/actions/runs/52806619424)の試行2、Apple Siliconは[run 52836192267](https://github.com/Yuki-Maeda-valour/workflow/actions/runs/52836192267)の試行2である。
   - 変異は6件を手元で流し、全部をE25が落とした(2026-12-30)。フォルダを`O_PATH`で開く・作業場所を先に開く・作業場所のパスを先に求める・停止の文から名前を落とす・errnoを変える・`PATH`の探索を権限の失敗で打ち切る、の6件である。
   - 場面を選ぶ前に、基準の版の容器(Ubuntu 24.04)で408件を測った(2026-12-30)。親・root・途中のフォルダの権限7種(0・0111・0311・0444・0555・0644・0711)の組と、候補・`.git`・作業場所の組を合わせた378件に、違いは無かった。このうち108件は、`..`を含む相対パスのために、権限に届く前に両方とも止まる(66件は`親への参照を含むパスは使えない`、42件は`is not in the subpath`)。`..`の無い相対パスは、作業場所をrootに置いた形で測った。残りの30件は、`PATH`の15件が一致し、本体の相対の起動の15件のうち6件だけが違った。違った6件の形が、上の2ケースである。
 
@@ -6366,7 +6367,7 @@ export CARGO_TARGET_DIR="$(mktemp -d)"
 
 Intel・Appleの2機種とも、`--part mac`の1,876件のうち1,869件が合格した(2026-12-29・run 52449033355・commit `d074f99d`)。1,869件は、[認めた差](design.md#認めた差r4m-1)の38件を含む。内訳は、旧版が拒否してRustが成功した10件と、旧版が成功してRustが拒否した28件である。不一致は0件である。残りの7件は、OSがファイルの名前を拒んだので未実施である。どちらの種類の差も、この38件のほかに0件である。CPUごとの実行ファイルで流した。
 
-次の3つは、Macで未実施である。
+R4M-1の版では、次の3つがMacで未実施だった。後の2つのその後の結果は、[R4M-2の時間とMac](#r4m-2の時間とmac)にある。
 
 - UTF-8でない名前の7件。`E-names-not-utf8`・`E-names-not-utf8-changed`・`E-names-not-utf8-secret`・`E-names-not-utf8-untracked`と、`J-worktree-{new-to-new,new-to-old,old-to-new}-odd-names`である。2機種とも、ファイルを作る所でerrno 92になった。Linuxでは比べている。
 - Mac共通の実行ファイルでの比較(`r4m-universal`)。
@@ -6483,7 +6484,13 @@ Macだけの期待を持つ件は19件である。
 - 残りの13件は、OSがUTF-8でない名前を拒んだ(errno 92)ので未実施である。
   - [R4M-1の7件](#r4m-1のmac)に、`L-base-not-utf8-exists`・`M-collision-not-utf8`・`M-conflict-not-utf8`・`M-shape-not-utf8`・`O-solve-not-utf8`・`P-solve-not-utf8`の6件を足した物である。
   - 比較器は、この13件の外の未実施を不合格にする。Linuxでは未実施を1件も認めない。Linuxの全件の合格は、この13件を含む。
-- Mac共通の実行ファイル(`r4m-universal`)と、Macでの全件は未実施である。
+- 5本目の束の版では、Macの全件も2機種で流した(2026-12-31。CPUごとの実行ファイル)。
+  - 6,237件のうち6,224件が合格し、不一致は0件である。6,237件は、Linuxの全件6,289件から、Linuxだけで流す52件を除いた数である。
+  - 認めた差の75件を含む。内訳は、旧版が拒否してRustが成功した19件と、旧版が成功してRustが拒否した56件である。
+  - 未実施は、上と同じ13件である。
+  - Intelは3,955秒([run 52806619424](https://github.com/Yuki-Maeda-valour/workflow/actions/runs/52806619424)の試行2・ソースは`01b02305`)、Appleは1,522秒([run 52836192267](https://github.com/Yuki-Maeda-valour/workflow/actions/runs/52836192267)の試行2・ソースは`13cf56d6`)だった。2つのソースのtreeは同じである。
+  - #593で直って、ふつうの比べへ戻した12件も、この全件に入る。
+- Mac共通の実行ファイル(`r4m-universal`)は、PR #625のCIで、`--part mac`の2,020件を2機種で流した。2,007件が合格し、不一致は0件、未実施は同じ13件である。Mac共通の実行ファイルでの全件は未実施である。時間は、Intelが1,449秒、Appleが658秒だった([run 52846096397](https://github.com/Yuki-Maeda-valour/workflow/actions/runs/52846096397))。
 - 1回目のIntelの回(run 52510008807)は、比較の前に止まった。自己検査の1件が、Macで飛ばされたためである。その検査を、Macでは断ることを確かめる形に直した。
 - 上限は、R4M-1と同じ値のままである。
 - Macだけの期待を持つ件を18件足した。流す前に旧版の結果を見込みで固定した。2機種とも、18件すべてが見込みと一致した。

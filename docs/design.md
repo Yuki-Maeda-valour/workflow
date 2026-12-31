@@ -6398,7 +6398,7 @@ flowchart TD
 - この単位で移していない物: `merge`・`stage-resolved`・`commit`の本体と、originの確かめ。[R4M-2](#integrate-guardのmergestage-resolvedcommitr4m-2)(#606)で移した。
 - 旧版は993行で、SHA-256は`541d66aff51c177ba1e18a0339325ec7287736bdf0b93e0cbe822dcb1103953f`である。旧`secret-profiles.py`のSHA-256は`974fa799a14250966f64591f100c971b1cc43288b822be948b58c849944fee7a`である。比較器は、どちらかが違えば比較の前に止まる。
 - 契約の正本は、[integration.md](../plugins/dev-workflow/skills/ship-task/references/integration.md)の§4と、Issue #605の本文である。
-- Macの比較は、IntelとAppleの2機種とも、`--part mac`の1,876件のうち1,869件(認めた差の38件を含む)が合格し、不一致は0件である。残りの7件は、OSがUTF-8でない名前を拒んだので未実施である。Mac共通の実行ファイルと、Macでの全件も未実施である([実測](testing.md#r4m-1のmac))。
+- Macの比較は、IntelとAppleの2機種とも、`--part mac`の1,876件のうち1,869件(認めた差の38件を含む)が合格し、不一致は0件である。残りの7件は、OSがUTF-8でない名前を拒んだので未実施である。その後のMacの全件とMac共通の実行ファイルの結果は、[R4M-2の節](#integrate-guardのmergestage-resolvedcommitr4m-2)にある([R4M-1の実測](testing.md#r4m-1のmac))。
 
 ```mermaid
 flowchart TD
@@ -6512,7 +6512,7 @@ flowchart TD
 | 実行中に実行物が消えた・変わったとき、旧版は成功し、Rustは止まる | 28件(`B-exe-*`) | R4Vの決定(2026-12-27)と同じ。Rustが厳しい側 |
 | `SIGCHLD`を無視した起動で子が失敗したとき、旧版は進み、Rustは止まる | 7件(`B-sigchld-*`) | R4Vの決定(2026-12-27)と同じ。旧版は失敗を見落とす |
 
-- 権限0の作業場所か、権限0の親の下からの起動の差(`I-cwd-unreadable-*`・`I-cwd-parent-unreadable-*`)は、S3Dの部品が原因だった。[Issue #593](https://github.com/Yuki-Maeda-valour/workflow/issues/593)で直り、R4M-2の分も合わせた12件を、ふつうの比べへ戻した(2026-12-30。Macは未測定)。
+- 権限0の作業場所か、権限0の親の下からの起動の差(`I-cwd-unreadable-*`・`I-cwd-parent-unreadable-*`)は、S3Dの部品が原因だった。[Issue #593](https://github.com/Yuki-Maeda-valour/workflow/issues/593)で直り、R4M-2の分も合わせた12件を、ふつうの比べへ戻した(2026-12-30。Macも、2機種の全件で合格した〈2026-12-31〉)。
 - 上の表の件数は、R4M-1の分である。R4M-2で足した件は [R4M-2の表](#認めた差r4m-2) にある。
 - 旧版が拒否してRustが成功する件は、2つの表の件のほかに0件であることを、比較器が確かめる。
 - Linuxで`SIGCHLD`を無視して起動した`worktree`は、両版とも`途中の merge が残っている`で必ず止まる。差は無い。
@@ -6552,7 +6552,7 @@ R4M-2(#606)は次の関数を使った。引数の型を広げたのは`rev_pars
 - 土台・守り・決定の当て方は、[R4M-1の節](#integrate-guardの土台とcheckexcludeworktreer4m-1)のとおりである。この節には、足した物だけを書く。
 - 旧版の動きを変えずに移した。旧版の不具合の修正は、この移植の範囲ではない。
 - 契約の正本は、[integration.md](../plugins/dev-workflow/skills/ship-task/references/integration.md)の§4と、Issue #606の本文である。
-- Macの比較は、2機種とも`--part mac`の2,020件のうち2,007件(認めた差の41件を含む)が合格し、不一致は0件である。残りの13件は、OSがUTF-8でない名前を拒んだので未実施である。Mac共通の実行ファイルと、Macでの全件も未実施である([実測](testing.md#r4m-2の時間とmac))。
+- Macの比較は、2機種とも`--part mac`の2,020件のうち2,007件(認めた差の41件を含む)が合格し、不一致は0件である。残りの13件は、OSがUTF-8でない名前を拒んだので未実施である。5本目の束の版では、CPUごとの実行ファイルで、Macの全件6,237件も2機種で流した。6,224件(認めた差の75件を含む)が合格し、不一致は0件、未実施は同じ13件である。Mac共通の実行ファイル(`r4m-universal`)は、PR #625のCIで、`--part mac`の2,020件を2機種で流した。2,007件が合格し、不一致は0件、未実施は同じ13件である。Mac共通の実行ファイルでの全件は未実施である([実測](testing.md#r4m-2の時間とmac))。
 
 ```mermaid
 flowchart TD

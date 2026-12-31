@@ -1452,5 +1452,6 @@ python3 -B native/ci/build.py r4m-universal --platform macos-arm64
 - Macの分は、[まとめ方の表](#まとめ方の表)の`mac-intel-tools-2`・`mac-intel-tools-3`・`mac-apple-tools-2`で流します。
 - 上限は、ジョブが60分ずつ、比較器の外側(`R4M_TIMEOUT`)が42分、内側(`INNER_TIMEOUT`)が40分、準備(`R4M_PREPARATION_MINUTES`)が15分です。R4Vと同じ値です。目標は1本15分です。Intel Macの比較だけは、1回で20分までです(#606)。
 - `check_workflow.py`は、2つのジョブの機種と`needs`(`R4M_JOBS`)・上限(`R4M_TIMEOUTS`)・道具の受け取りを確かめます。`test_native_ci.py`の`R4MConnectionTests`が、`build.py`の流れ・機種ごとの`--part`・ワークフローの形を確かめます。
-- R4M-2の版のMacの比較は、2機種とも`--part mac`の2,020件のうち2,007件(認めた差の41件を含む)が合格し、不一致は0件です(Intel 1,440秒・Apple 667秒)。残りの13件は、OSがUTF-8でない名前を拒んだので未実施です([実測](../../docs/testing.md#r4m-2の時間とmac))。
-- R4M-1の版では、2機種とも`--part mac`の1,876件のうち1,869件(認めた差の38件を含む)が合格し、不一致は0件です(Intel 970秒・Apple 437秒)。残りの7件は、OSがUTF-8でない名前を拒んだので未実施です。`r4m-universal`(Mac共通の実行ファイル)と、Macでの全件も未実施です([実測と直した所](../../docs/testing.md#r4m-1のmac))。
+- R4M-2の版のMacの比較は、2機種とも`--part mac`の2,020件のうち2,007件(認めた差の41件を含む)が合格し、不一致は0件です(Intel 1,440秒・Apple 667秒)。残りの13件は、OSがUTF-8でない名前を拒んだので未実施です。
+- 5本目の束の版では、CPUごとの実行ファイルで、Macの全件6,237件も2機種で流しました。6,224件(認めた差の75件を含む)が合格し、不一致は0件、未実施は同じ13件です(Intel 3,955秒・Apple 1,522秒)。Mac共通の実行ファイル(`r4m-universal`)は、PR #625のCIで、`--part mac`の2,020件を2機種で流しました。2,007件が合格し、不一致は0件、未実施は同じ13件です。Mac共通の実行ファイルでの全件は未実施です([実測](../../docs/testing.md#r4m-2の時間とmac))。
+- R4M-1の版では、2機種とも`--part mac`の1,876件のうち1,869件(認めた差の38件を含む)が合格し、不一致は0件です(Intel 970秒・Apple 437秒)。残りの7件は、OSがUTF-8でない名前を拒んだので未実施です。その後のMacの全件とMac共通の実行ファイルの結果は、上の行にあります([R4M-1の実測と直した所](../../docs/testing.md#r4m-1のmac))。
