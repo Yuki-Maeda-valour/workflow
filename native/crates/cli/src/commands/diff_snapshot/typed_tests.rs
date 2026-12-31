@@ -15,7 +15,7 @@ fn snapshot(root: &Path) -> Snapshot {
     process::export("GIT_INDEX_FILE", None);
     Snapshot {
         args: Args::default(),
-        git: Git::new(root.into()),
+        git: Git::new(Some(root.into())),
         root: root.into(),
         temp: temp(None, 613).unwrap(),
         out: root.join("out.md"),
@@ -801,7 +801,7 @@ fn audit_events(passed: &mut Vec<String>) -> Vec<Value> {
                         .unwrap();
             }
             "extra-git" => {
-                let output = Git::new(root.0.clone())
+                let output = Git::new(Some(root.0.clone()))
                     .words(&["diff", "--name-only", "HEAD"])
                     .unwrap();
                 assert_eq!(output.code, 0);

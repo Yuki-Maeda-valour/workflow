@@ -75,11 +75,18 @@ CI_BINARIES += ("review_agent_contract",)
 EXAMPLES += ("review_agent_contract",)
 # R4V(#590)の検査専用入口。比較は build の外の別ジョブ(r4v・r4v-universal)で流す。
 # R4V の example が取り込んだ部品のモジュールの名前(単体検査を R4V の example の検査から外す `--skip` の値)。S2E・S3D・本文ダイジェストと、
-# パスの解決の部品(`review_guard/paths.rs` の中の 3 つ)。`--skip` は部分一致なので、R4V 自身の検査に当たらない `::` つきの名前だけを書く。
+# パスの解決の部品(`review_guard/paths.rs` の中の 3 つ)と、時刻帯の部品を持つ R4H(検査は `r4h_contract` で全部流れる)。
+# `--skip` は部分一致なので、R4V 自身の検査に当たらない `::` つきの名前だけを書く。
 R4V_IMPORTED_SKIPS = ("environment_guard::", "diff_snapshot::", "task_digest_definition::",
-                      "paths::bytes::", "paths::resolver::", "paths::unicode::")
+                      "paths::bytes::", "paths::resolver::", "paths::unicode::", "host_check::")
 CI_BINARIES += ("review_guard_contract",)
 EXAMPLES += ("review_guard_contract",)
+# R4M(#605)の検査専用入口。比較は build の外の別ジョブ(r4m・r4m-universal)で流す。
+# R4M の example が取り込んだ部品のモジュールの名前(単体検査を R4M の example の検査から外す `--skip` の値)。S2E・S3D と、時刻帯の
+# 部品を持つ R4H と、引数の解析の本体(`subcommand_args`。検査は R4V の example で流れる)と、origin の判定を持つ R4N。
+R4M_IMPORTED_SKIPS = ("environment_guard::", "diff_snapshot::", "host_check::", "subcommand_args::", "publish_guard::")
+CI_BINARIES += ("integrate_guard_contract",)
+EXAMPLES += ("integrate_guard_contract",)
 BUILD_FILES = tuple(f"{number}/{name}" for number in (1, 2) for name in CI_BINARIES)
 UNIVERSAL_FILES = CI_BINARIES
 # Rust 1.99.1 の src/ci/docker/scripts/musl-toolchain.sh / musl.sh で確認。
@@ -608,6 +615,10 @@ def quality(name, work):
         # それぞれの検査に残し、ここからは外す。
         run(["cargo", "test", "--locked", "-p", "dev-workflow-cli", "--example", "review_guard_contract", "--",
              *[argument for module in R4V_IMPORTED_SKIPS for argument in ("--skip", module)]], env=env)
+        # R4M の example の単体検査(比較は、必須ジョブ r4m・r4m-universal で流す)。取り込んだ部品の単体検査(`R4M_IMPORTED_SKIPS`)は、
+        # それぞれの検査に残し、ここからは外す。
+        run(["cargo", "test", "--locked", "-p", "dev-workflow-cli", "--example", "integrate_guard_contract", "--",
+             *[argument for module in R4M_IMPORTED_SKIPS for argument in ("--skip", module)]], env=env)
 
 
 def r4r_map(env, folder):
@@ -951,7 +962,7 @@ def s2e_universal(name, downloads, work):
 # - R4H_TIMEOUT: R4H-1 の 25 分。比較器は、通常の場面を流す間だけ、起動から 25 分の期限(check_r4h.py の INNER_TIMEOUT)を見て
 #   止まる。CI の 6 機種のジョブ全体の実測が最長 5 分 50 秒だったので、R4H-3 を足すときに 35 分から下げた(35 分は、CI の実測が
 #   無いときに、手元の最長 238 秒の 8 倍で見積もった値)。
-# 4 + 10 + 25 + 準備(約 5 分)= 44 分 < ジョブの上限 45 分(check_workflow.py の R4H_TIMEOUTS)。
+# 4 + 10 + 25 + 準備(約 5 分)= 44 分 < ジョブの上限 50 分(check_workflow.py の R4H_TIMEOUTS)。
 R4H2_TIMEOUT = 4 * 60
 R4H3_TIMEOUT = 10 * 60
 R4H_TIMEOUT = 25 * 60
@@ -1248,15 +1259,25 @@ def r4l_universal(name, downloads, work):
 
 # R4V(#590・#591・#592)の比較は、build と verify-universal に入れず、別のジョブ(r4v・r4v-universal)で流す。どちらのジョブも、
 # 比較器を 1 回だけ流す(#516 の形)。
-# Mac は 1 つのジョブに収まらないので、比較を 2 つに分ける(`--part`)。r4v の Mac は thin、r4v-universal は universal で、2 つを合わせると
-# 全件になる(割り当ての表と、過不足の確かめは比較器にある)。Linux の r4v は分けずに全件を流す。
-# 比較器自身の検査は、Mac では thin だけが流す。universal は、同じ機種の thin に任せる(どちらも必須のジョブなので、検査は減らない)。
+# Mac は 1 つのジョブに収まらないので、比較を分ける(`--part`)。r4v の Mac は thin、r4v-universal は universal で、Intel Mac はそれぞれを
+# さらに分ける(数は比較器の PART_SPLITS)。1 つの機種の全部の本を合わせると全件になる(割り当ての表と、件の過不足の確かめは比較器に、
+# native.yml の行の過不足の確かめは check_workflow.py にある)。Linux の r4v は分けずに全件を流す。
+# 比較器自身の検査は、Mac では thin の 1 本目だけが流す。ほかの本は、同じ機種のその本に任せる(どれも必須のジョブなので、検査は減らない)。
 # 内側の上限(比較器の INNER_TIMEOUT)の 40 分は、遅い方(Intel の thin)の約 1,520 秒の 1.5 倍の 38 分より長くした。1,520 秒は、全件の
 # 実測(2026-12-28 の run 52163656135)を群ごとに足した計算値。外側は、内側が先に効くように 2 分長い 42 分にする。
 # 42 + 準備(check_workflow.py の R4V_PREPARATION_MINUTES の 15 分)= 57 分 < ジョブの上限 60 分(同じファイルの R4V_TIMEOUTS)。
 R4V_TIMEOUT = 42 * 60
 R4V_UNIVERSAL_PLATFORMS = ("macos-x86_64", "macos-arm64")
-R4V_MAC_PARTS = {"r4v": "thin", "r4v-universal": "universal"}
+
+
+def r4v_part(command, name, part):
+    """native.yml の行の本の名前を、この機種で許された名前だけ通す。Linux の行には無い(空の文字で届く)ので、None(全件)にする。"""
+    part = part or None
+    allowed = check_workflow.r4v_parts(command, name)
+    if part not in allowed:
+        shown = "・".join(item or "なし(全件)" for item in allowed)
+        raise ValueError(f"{command} の {name} で流せる本は {shown} です: {part or 'なし'}")
+    return part
 
 
 def r4v_prepare(name, work):
@@ -1268,31 +1289,79 @@ def r4v_prepare(name, work):
 
 
 def r4v_probe(fixture, env, part):
-    """R4V の専用比較(check_review_guard.py)。part は Mac の分け方(thin・universal)で、None なら全件。
-    ほかの絞り込みの引数は渡さない(固定の件数の照らしを含む。比較器自身の検査は、universal のときだけ流れない)。"""
+    """R4V の専用比較(check_review_guard.py)。part は Mac の本の名前(thin・universal-1 など)で、None なら全件。
+    ほかの絞り込みの引数は渡さない(固定の件数の照らしを含む。比較器自身の検査は、part が無いときと thin の 1 本目だけ流れる)。"""
     run([sys.executable, "-B", ROOT / "native/ci/check_review_guard.py", "--fixture", fixture, *(["--part", part] if part else [])],
         env=env, timeout=R4V_TIMEOUT)
 
 
-def r4v(name, downloads, work):
+def r4v(name, downloads, work, part=None):
     """build の tar を受け取り、2 本が同じことを確かめてから、1 回目の review_guard_contract で比較する(#516 の形)。"""
+    part = r4v_part("r4v", name, part)
     env = r4v_prepare(name, work)
     folder, _ = extract_build(name, downloads, work)
     same_builds(folder, "review_guard_contract")
-    r4v_probe(folder / "1" / "review_guard_contract", env, R4V_MAC_PARTS["r4v"] if name in R4V_UNIVERSAL_PLATFORMS else None)
+    r4v_probe(folder / "1" / "review_guard_contract", env, part)
 
 
-def r4v_universal(name, downloads, work):
+def r4v_universal(name, downloads, work, part=None):
     """署名後の Mac の tar を受け取り、署名と CPU を確かめてから、review_guard_contract で比較する。"""
     if name not in R4V_UNIVERSAL_PLATFORMS:
         raise ValueError("r4v-universal は Mac の 2 機種で実行してください")
+    part = r4v_part("r4v-universal", name, part)
     env = r4v_prepare(name, work)
     folder, _ = extract_universal(downloads, work)
     fixture = folder / "review_guard_contract"
     run(["codesign", "--verify", "--strict", "--verbose=2", fixture])
     if sorted(run(["lipo", "-archs", fixture], capture=True).split()) != ["arm64", "x86_64"]:
         raise ValueError("Mac の最終ファイルの CPU が違います")
-    r4v_probe(fixture, env, R4V_MAC_PARTS["r4v-universal"])
+    r4v_probe(fixture, env, part)
+
+
+# R4M(#605)の比較は、build と verify-universal に入れず、別のジョブ(r4m・r4m-universal)で流す。どちらのジョブも、比較器を 1 回だけ
+# 流す(#516 の形)。Linux は全件、Mac は 2 つのジョブとも同じ一覧の件(`--part mac`。OS で変わりうる件と各群の代表)を流す。
+# 違うのは実行ファイルで、r4m は CPU ごとの物、r4m-universal は署名後の Mac 共通の物を使う。
+# 上限は R4V と同じ値にした。内側の上限(比較器の INNER_TIMEOUT)の 40 分が先に効くように、外側は 42 分にする。
+# 42 + 準備(check_workflow.py の R4M_PREPARATION_MINUTES の 15 分)= 57 分 < ジョブの上限 60 分(同じファイルの R4M_TIMEOUTS)。
+# 目標は 1 本 15 分。Mac の比較の実測は、最長 1,440 秒(Intel・R4M-2 #606 の版)で、内側の上限は約 1.7 倍。r4m-universal は未実施。
+R4M_TIMEOUT = 42 * 60
+R4M_UNIVERSAL_PLATFORMS = ("macos-x86_64", "macos-arm64")
+
+
+def r4m_prepare(name, work):
+    """機械を確かめ、S3D・R4C・R4V と同じ道具を用意する(旧版が GNU の grep と bash を使う。Intel Mac は mac-tools の成果物〈#569〉)。
+    返す環境は比較器へ渡す(Mac の比較器は、この PATH から道具を探す)。"""
+    target_config(name)
+    s3d_ci.prepare_tools(name, work)
+    return s3d_ci.environment(work)
+
+
+def r4m_probe(fixture, env, part):
+    """R4M の専用比較(check_integrate_guard.py)。part は Mac の一覧(mac)で、None なら全件。
+    ほかの絞り込みの引数は渡さない(固定の件数の照らしと、比較器自身の検査を含む)。"""
+    run([sys.executable, "-B", ROOT / "native/ci/check_integrate_guard.py", "--fixture", fixture, *(["--part", part] if part else [])],
+        env=env, timeout=R4M_TIMEOUT)
+
+
+def r4m(name, downloads, work):
+    """build の tar を受け取り、2 本が同じことを確かめてから、1 回目の integrate_guard_contract で比較する(#516 の形)。"""
+    env = r4m_prepare(name, work)
+    folder, _ = extract_build(name, downloads, work)
+    same_builds(folder, "integrate_guard_contract")
+    r4m_probe(folder / "1" / "integrate_guard_contract", env, "mac" if name in R4M_UNIVERSAL_PLATFORMS else None)
+
+
+def r4m_universal(name, downloads, work):
+    """署名後の Mac の tar を受け取り、署名と CPU を確かめてから、integrate_guard_contract で比較する。"""
+    if name not in R4M_UNIVERSAL_PLATFORMS:
+        raise ValueError("r4m-universal は Mac の 2 機種で実行してください")
+    env = r4m_prepare(name, work)
+    folder, _ = extract_universal(downloads, work)
+    fixture = folder / "integrate_guard_contract"
+    run(["codesign", "--verify", "--strict", "--verbose=2", fixture])
+    if sorted(run(["lipo", "-archs", fixture], capture=True).split()) != ["arm64", "x86_64"]:
+        raise ValueError("Mac の最終ファイルの CPU が違います")
+    r4m_probe(fixture, env, "mac")
 
 
 # R4E(#482)の比較は、build と verify-universal の時間の枠に入らないので、別のジョブで流す。
@@ -1878,23 +1947,54 @@ REVIEW_AGENT_MAC_TEXT = ROOT / "native/ci/review_agent_fixtures/mac_bash_text.js
 REVIEW_AGENT_FULL_LINE = re.compile(r"^合格: [1-9][0-9]* 件\(未実施 0 件\)$")
 REVIEW_AGENT_MAC_LINE = re.compile(r"^合格: [1-9][0-9]* 件\(未実施 [0-9]+ 件\)$")
 REVIEW_AGENT_TEXT_LINE = re.compile(r"^合格: [1-9][0-9]* 件\(不一致 0 件\)$")
+REVIEW_AGENT_GAWK_LINE = re.compile(r"^合格\(gawk\): 2 件\(不一致 0 件\)$")
+# 旧版との比較器(単位の名前, ファイル)。
+REVIEW_AGENT_CHECKERS = (("R4X-4", "check_review_agent.py"), ("R4X-5", "check_review_agent_run.py"))
+
+
+# R4X-5(#568)の比較が旧版に渡す、本物の jq と awk の基準の版(比較器 check_review_agent_run.py の JQ_VERSION・MAWK_VERSION・GAWK_VERSION と同じ値)。
+# jq の数の書き方と誤りの文は版で決まる。awk は mawk に固定する(CI の Linux の `awk` の先は gawk 5.2.1〈run 52324089580 で確認〉で、EUC-JP の設定では旧版の側の字を壊す)。
+# gawk は、その 2 件の壊れ方を確かめる検査(--awk gawk)だけが使う。
+REVIEW_AGENT_TOOL_VERSIONS = {"jq": "1.7.1-3ubuntu0.24.04.4", "libjq1": "1.7.1-3ubuntu0.24.04.4", "mawk": "1.3.4.20240123-1build1",
+                              "gawk": "1:5.2.1-2ubuntu0.1"}
+
+
+def review_agent_tools():
+    """入っている jq・mawk・gawk の包みの版(名前 → 版。無ければ入れない)。"""
+    listed = subprocess.run(["dpkg-query", "-W", "-f", "${Package} ${Version}\n", *REVIEW_AGENT_TOOL_VERSIONS],
+                            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, check=False).stdout.decode()
+    return dict(line.split(" ", 1) for line in listed.splitlines() if not line.endswith(" "))
+
+
+def review_agent_prepare_tools():
+    """Linux の比較の前に jq・mawk・gawk を入れ、基準の版であることを確かめる(CI の機械に初めから在る物は、版が古いか、無いことがある)。"""
+    want = REVIEW_AGENT_TOOL_VERSIONS
+    if review_agent_tools() != want:
+        run(["sudo", "apt-get", "update"])
+        run(["sudo", "apt-get", "install", "-y", *want])
+    found = review_agent_tools()
+    if found != want:
+        raise ValueError(f"R4X-5 の比較に使う jq・mawk・gawk の版が基準と違います: {found}(基準 {want})")
 
 
 def review_agent_prepare(name):
-    """R4X-1 と同じ準備(フランス語の包みは入れない)。Linux は、突き合わせが標準の置き場を空にする名前空間(`unshare -rm`)のため、GitHub の Ubuntu 24.04 が
-    AppArmor で止めている利用者の名前空間も許す(R4G と同じ)。"""
+    """R4X-1 と同じ準備(フランス語の包みは入れない)と、Linux の jq・mawk・gawk。Linux は、突き合わせが標準の置き場を空にする名前空間(`unshare -rm`)の
+    ため、GitHub の Ubuntu 24.04 が AppArmor で止めている利用者の名前空間も許す(R4G と同じ)。"""
     implement_agent_prepare(name, french=False)
     if name.startswith("linux-") and R4G_USERNS_RESTRICT.exists() \
             and R4G_USERNS_RESTRICT.read_text(encoding="ascii").strip() != "0":
         run(["sudo", "sysctl", "-w", "kernel.apparmor_restrict_unprivileged_userns=0"])
+    if name.startswith("linux-"):
+        review_agent_prepare_tools()
 
 
-# 比較の後の自己検査 2 つ(実測は、Mac x86_64 の CI で 176 秒、基準の容器で 219 秒)と、ジョブの後始末に充てる分。
-REVIEW_AGENT_SPARE_MINUTES = 6
+# 比較の後の 3 つの自己検査(実測は、CI の Linux arm64 で 410 秒、Mac x86_64 で 157 秒・arm64 で 39 秒。Linux x86_64 は未測定)と、
+# ジョブの後始末に充てる分。
+REVIEW_AGENT_SPARE_MINUTES = 10
 
 
 def review_agent_timeout(job):
-    """ジョブ job の 2 つの比較器を合わせた内側の上限(秒)。ジョブの上限(check_workflow.py の R4X4_TIMEOUTS)から、準備と余りを引く。"""
+    """ジョブ job の 3 つの比較器(Linux は gawk の検査も)を合わせた内側の上限(秒)。ジョブの上限(check_workflow.py の R4X4_TIMEOUTS)から、準備と余りを引く。"""
     minutes = check_workflow.R4X4_TIMEOUTS[job] - IMPLEMENT_AGENT_PREPARE_MINUTES - REVIEW_AGENT_SPARE_MINUTES
     if minutes <= 0:
         raise ValueError(f"{job} のジョブの上限が、準備と余りの分より短い")
@@ -1913,21 +2013,26 @@ def review_agent_compare(label, args, line, env, deadline):
 
 
 def review_agent_probe(fixture, scope=None, *, linux=False, job="review-agent"):
-    """字の扱いの突き合わせ(check_bash_text.py)・旧版との比較(check_review_agent.py)・2 つの自己検査を、この順に必須で流す。"""
+    """字の扱いの突き合わせ(check_bash_text.py)・旧版との比較(check_review_agent.py と、R4X-5 の check_review_agent_run.py)・
+    gawk の旧版の検査(Linux だけ)・3 つの自己検査を、この順に必須で流す。R4X-5(#568)は、新しいジョブを足さずに、同じジョブの中で後に流す。"""
     deadline = time.monotonic() + review_agent_timeout(job)
-    # Mac の経路の模擬(R4X4_SIMULATE_MAC=1)は手元の確かめだけに使う。CI の比較には渡さない(合格に数えないため)。
-    env = {key: value for key, value in os.environ.items() if key != "R4X4_SIMULATE_MAC"}
+    # Mac の経路の模擬(R4X4_SIMULATE_MAC・R4X5_SIMULATE_MAC が 1)は手元の確かめだけに使う。CI の比較には渡さない(合格に数えないため)。
+    env = {key: value for key, value in os.environ.items() if key not in ("R4X4_SIMULATE_MAC", "R4X5_SIMULATE_MAC")}
     side = ["--bash", REVIEW_AGENT_BASH] if linux else ["--expected", REVIEW_AGENT_MAC_TEXT]
     review_agent_compare("R4X-4 の字の扱いの突き合わせ", [ROOT / "native/ci/check_bash_text.py", "--fixture", fixture, *side],
                          REVIEW_AGENT_TEXT_LINE, env, deadline)
-    review_agent_compare("R4X-4 の比較", [ROOT / "native/ci/check_review_agent.py", "--fixture", fixture,
-                                     *(["--scope", scope] if scope is not None else [])],
-                         REVIEW_AGENT_FULL_LINE if linux else REVIEW_AGENT_MAC_LINE, env, deadline)
+    for unit, checker in REVIEW_AGENT_CHECKERS:
+        review_agent_compare(f"{unit} の比較", [ROOT / "native/ci" / checker, "--fixture", fixture,
+                                            *(["--scope", scope] if scope is not None else [])],
+                             REVIEW_AGENT_FULL_LINE if linux else REVIEW_AGENT_MAC_LINE, env, deadline)
+    if linux:
+        review_agent_compare("R4X-5 の gawk の旧版の検査", [ROOT / "native/ci/check_review_agent_run.py", "--fixture", fixture, "--awk", "gawk"],
+                             REVIEW_AGENT_GAWK_LINE, env, deadline)
     test_env = dict(env)
     if linux:
         # Linux の機種では、自己検査が、この実行物で Mac の経路の模擬も流す(test_review_agent.py)。
         test_env["R4X4_TEST_FIXTURE"] = str(fixture)
-    for pattern in ("test_check_bash_text.py", "test_review_agent.py"):
+    for pattern in ("test_check_bash_text.py", "test_review_agent.py", "test_review_agent_run.py"):
         run([sys.executable, "-B", "-m", "unittest", "discover", "-s", ROOT / "native/ci", "-p", pattern], env=test_env)
 
 
@@ -1962,10 +2067,13 @@ def mac_tools_pack(name, work):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=("prepare", "build", "reproduce", "combine", "verify-universal", "package", "test", "r4u", "r4d1", "r4e", "r4e-universal", "implement-guard", "implement-guard-universal", "r4g", "r4g-universal", "s3d", "s3d-universal", "r4a-rest", "r4a-rest-universal", "r4c", "r4c-universal", "s2e", "s2e-universal", "r4d3", "r4d2", "r4d2b", "r4d3b", "r4d4", "r4d5", "r4h", "r4h-universal", "d2", "d2-universal", "implement-agent", "implement-agent-universal", "r4j", "r4k", "r4k-universal", "implement-guard-take", "implement-guard-take-universal", "r4q", "r4n", "r4n-universal", "r4l", "r4l-universal", "implement-guard-compare", "implement-guard-compare-universal", "review-agent", "review-agent-universal", "r4v", "r4v-universal", "mac-tools", "build-only", "quality", "build-probe"))
+    parser.add_argument("command", choices=("prepare", "build", "reproduce", "combine", "verify-universal", "package", "test", "r4u", "r4d1", "r4e", "r4e-universal", "implement-guard", "implement-guard-universal", "r4g", "r4g-universal", "s3d", "s3d-universal", "r4a-rest", "r4a-rest-universal", "r4c", "r4c-universal", "s2e", "s2e-universal", "r4d3", "r4d2", "r4d2b", "r4d3b", "r4d4", "r4d5", "r4h", "r4h-universal", "d2", "d2-universal", "implement-agent", "implement-agent-universal", "r4j", "r4k", "r4k-universal", "implement-guard-take", "implement-guard-take-universal", "r4q", "r4n", "r4n-universal", "r4l", "r4l-universal", "implement-guard-compare", "implement-guard-compare-universal", "review-agent", "review-agent-universal", "r4v", "r4v-universal", "r4m", "r4m-universal", "mac-tools", "build-only", "quality", "build-probe"))
     parser.add_argument("--platform", choices=TARGETS)
     parser.add_argument("--downloads", type=Path)
+    parser.add_argument("--part")  # R4V の本の名前。Linux の行では空の文字で届く
     args = parser.parse_args()
+    if args.part is not None and args.command not in ("r4v", "r4v-universal"):
+        parser.error("--part は r4v・r4v-universal だけに指定できます")
     try:
         if args.command == "test":
             suite = unittest.defaultTestLoader.discover(str(ROOT / "native/ci/scripts"), pattern="test_*.py")
@@ -1987,6 +2095,8 @@ def main():
         if args.command in ("implement-guard-compare", "implement-guard-compare-universal") and not args.platform:
             parser.error("--platform が必要です")
         if args.command in ("r4v", "r4v-universal") and not args.platform:
+            parser.error("--platform が必要です")
+        if args.command in ("r4m", "r4m-universal") and not args.platform:
             parser.error("--platform が必要です")
         if args.command in ("build-only", "quality", "build-probe") and not args.platform:
             parser.error("--platform が必要です")
@@ -2103,9 +2213,13 @@ def main():
         elif args.command == "review-agent-universal":
             review_agent_universal(args.platform, downloads, work)
         elif args.command == "r4v":
-            r4v(args.platform, downloads, work)
+            r4v(args.platform, downloads, work, args.part)
         elif args.command == "r4v-universal":
-            r4v_universal(args.platform, downloads, work)
+            r4v_universal(args.platform, downloads, work, args.part)
+        elif args.command == "r4m":
+            r4m(args.platform, downloads, work)
+        elif args.command == "r4m-universal":
+            r4m_universal(args.platform, downloads, work)
         elif args.command == "mac-tools":
             mac_tools_pack(args.platform, work)
     except (OSError, ValueError, KeyError, subprocess.SubprocessError) as error:

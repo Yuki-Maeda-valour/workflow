@@ -47,6 +47,9 @@ HELPER = SCRIPTS / 'restore-taskmd.py'
 SELFTEST = SCRIPTS / 'implement-guard-selftest.sh'
 PENDING = SCRIPTS / 'pending-implementation.py'
 FIXTURES = Path(__file__).with_name('implement_guard_fixtures')
+if str(ROOT / 'scripts') not in sys.path:
+    sys.path.append(str(ROOT / 'scripts'))
+import support_git  # noqa: E402  準備の git の手入れを止める指定(#600)
 USAGE_TXT = ROOT / 'native/crates/cli/src/commands/implement_guard/usage.txt'
 ERRNO_GLIBC = ROOT / 'native/crates/cli/src/commands/restore_taskmd/errno_glibc.rs'
 OLD_SHA256 = '42f34a93deebac59b6a6d36fb7a88b5ee408cc24fbf101da93acdd65dcaebf1a'
@@ -449,7 +452,7 @@ class World:
 
 
 def run_git(cwd, *args):
-    done = subprocess.run(['git', *args], cwd=cwd, capture_output=True,
+    done = subprocess.run(['git', *support_git.QUIET, *args], cwd=cwd, capture_output=True,
                           env={**os.environ, 'GIT_CONFIG_GLOBAL': '/dev/null', 'GIT_CONFIG_SYSTEM': '/dev/null'})
     if done.returncode:
         raise AssertionError('git の準備が失敗した: ' + done.stderr.decode(errors='replace'))

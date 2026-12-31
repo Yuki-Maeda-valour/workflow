@@ -1,0 +1,11 @@
+{
+ "name": "b-no-second-help",
+ "group": "ヘルプ照合",
+ "case": "2回目で見つかる",
+ "required": "ヘルプの 2 回目を見ない",
+ "about": "1 回目に無ければ、2 回目のヘルプを見ずに止まる",
+ "file": "native/crates/cli/src/commands/review_agent/execute.rs",
+ "function": "help_check",
+ "old": "if sub.first() != Some(&b'-') {",
+ "new": "if sub.is_empty() {"
+}

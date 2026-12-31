@@ -3,7 +3,7 @@
  "group": "ヘルプ照合",
  "case": "は--sandbox",
  "about": "日本語の隣で grep を起動しない",
- "file": "native/crates/cli/src/commands/implement_agent/execute.rs",
+ "file": "native/crates/cli/src/commands/implement_agent/common_run.rs",
  "old": "                self.answer = Word::Unsure;",
  "new": "                self.answer = Word::Found;"
 }

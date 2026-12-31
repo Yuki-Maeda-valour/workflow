@@ -6,6 +6,7 @@ import copy
 import dataclasses
 import errno
 import importlib.util
+import io
 import json
 import os
 from pathlib import Path
@@ -54,6 +55,38 @@ class Comparator(unittest.TestCase):
         return self.m.RunResult(code, out, err, timeout)
 
     # ---- 実行物の指定 ----
+
+    def test_only_a_late_cleanup_of_the_child_is_run_again(self):
+        def flow(*records):
+            """(片付けの印, 信号から終わるまで) の並びを渡す。戻り値は、流した回数・不合格の文(合格なら None)・標準エラー。"""
+            left, reasons = list(records), []
+
+            def run():
+                cleaned, after = left.pop(0)
+                return {'cleaned': cleaned, 'after_signal': after}
+
+            def fail(text):
+                reasons.append(text)
+                raise AssertionError(text)
+            with contextlib.redirect_stderr(io.StringIO()) as shown:
+                try:
+                    self.m.cleaned_in_time('rust', run, fail)
+                except AssertionError:
+                    pass
+            return len(records) - len(left), reasons[0] if reasons else None, shown.getvalue()
+
+        self.assertEqual(flow((True, 0.01), (True, 0.01)), (1, None, ''))
+        ran, reason, shown = flow((False, 0.26), (True, 0.05), (True, 0.05))
+        self.assertEqual((ran, reason), (2, None))
+        self.assertIn('流し直し: r4c の trap-fast・rust', shown)
+        self.assertIn('(1/3 回目)', shown)
+        # 待たずに終わった回は、1 回で不合格にする。
+        ran, reason, shown = flow((False, 0.01), (True, 0.05))
+        self.assertEqual((ran, shown), (1, ''))
+        self.assertIn('待たずに', reason)
+        ran, reason, _shown = flow(*[(False, 0.26)] * 4)
+        self.assertEqual(ran, 3)
+        self.assertIn('3 回とも', reason)
 
     def test_fixture_path_accepts_only_an_absolute_executable_native_file(self):
         good = write_executable(self.dir / 'native', b'\x7fELF' + b'\0' * 60)
@@ -168,10 +201,49 @@ class Comparator(unittest.TestCase):
 
     # ---- 観点の表 ----
 
+    def test_unreadable_tree_check_rejects_extra_missing_and_unchanged_index(self):
+        source, destination = 'up/repo/tasks/候補_例.md', 'up/repo/tasks/進行中_例.md'
+        before = {source: 1, 'plain': 2, '<git-index>': 'a', '<git-index-lock>': False}
+        adopted = {destination: 1, 'plain': 2, '<git-index>': 'b', '<git-index-lock>': False}
+        check = self.m.check_unreadable_tree
+        check('tracked', before, dict(before), False)
+        check('tracked', before, adopted, True)
+        check('untracked', before, {**adopted, '<git-index>': 'a'}, True)
+        for kind, after, done in (
+                ('tracked', adopted, False), ('tracked', before, True), ('tracked', {**adopted, '<git-index>': 'a'}, True),
+                ('untracked', adopted, True), ('tracked', {**adopted, 'plain/extra': 3}, True), ('tracked', {**adopted, source: 1}, True),
+                ('tracked', {**adopted, destination: 9}, True), ('tracked', {**before, '<git-index-lock>': True}, False)):
+            with self.subTest(kind=kind, after=after, done=done), self.assertRaises(AssertionError):
+                check(kind, before, after, done)
+
+    def test_old_program_stop_accepts_only_the_known_shapes(self):
+        check = self.m.check_old_program_stop
+        head, line, last = 'Traceback (most recent call last):', '    import argparse', 'PermissionError: [Errno 13] Permission denied'
+        frame = '  File "legacy-tree/skills/create-task/scripts/adopt-candidate.py", line 3, in <module>'
+        crash = lambda *lines: ('\n'.join(lines) + '\n').encode()  # noqa: E731
+        good = crash(head, frame, line, last)
+        check('darwin', (1, b'', good))
+        check('darwin', (1, b'', crash(head, frame.replace('line 3', 'line 9'), line, 'PermissionError')))
+        # Mac の実機の形(2 機種とも同じ)。`KeyError` の Traceback の後に、2 つ目の Traceback が続く。
+        check('darwin', (1, b'', crash(
+            head, '  File "<frozen importlib._bootstrap_external>", line 1372, in _path_importer_cache', "KeyError: 'legacy-tree/skills/create-task/scripts'",
+            '', 'During handling of the above exception, another exception occurred:', '',
+            head, frame, line, '  File "<frozen importlib._bootstrap_external>", line 1505, in __init__', last)))
+        opened = (f"{self.m.OLD_PYTHON}: can't open file '<W>/closed/in/legacy-tree/skills/create-task/scripts/adopt-candidate.py': "
+                  '[Errno 13] Permission denied\n').encode()
+        check('linux', (2, b'', opened))
+        for platform, result in (
+                ('darwin', (2, b'', good)), ('darwin', (0, b'', good)), ('darwin', (1, b'x', good)), ('darwin', (1, b'', b'')),
+                ('darwin', (2, b'', opened)), ('darwin', (1, b'', crash(head, frame, '    import json', last))),
+                ('darwin', (1, b'', crash(head, frame, line, 'KeyError: 1'))), ('darwin', (1, b'', crash(frame, line, last))),
+                ('linux', (1, b'', good)), ('linux', (1, b'', opened)), ('linux', (2, b'x', opened)), ('linux', (2, b'', opened + b'x'))):
+            with self.subTest(platform=platform, result=result), self.assertRaises(AssertionError):
+                check(platform, result)
+
     def test_map_covers_every_old_method_exactly_once(self):
         methods = self.m.old_test_methods()
         self.assertEqual(len(methods), 26)
-        self.assertEqual(self.m.verify_map(), (26, 26))
+        self.assertEqual(self.m.verify_map(), (26, 27))
         table = list(self.m.OLD_TEST_MAP)
         broken = {
             'missing': (table[1:], methods),

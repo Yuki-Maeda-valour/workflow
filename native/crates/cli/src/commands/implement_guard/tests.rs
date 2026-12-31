@@ -347,9 +347,9 @@ pub(super) fn fake_shell(sub: Sub) -> (Shell, Rc<RefCell<Fake>>) {
     (shell, fake)
 }
 
-/// stderr を捨てない `rm`・`stat`・`sort` の失敗の文は、`compare` だけが出す。
+/// stderr を捨てない `rm`・`stat`・`sort` の失敗の文は、状態を取る 3 つのサブコマンドがどれも出す。
 #[test]
-fn tool_notices_belong_to_compare() {
+fn tool_notices_are_the_same_in_every_subcommand() {
     use super::untracked::SortFail;
     use os::errno;
     let _guard = serial();
@@ -364,21 +364,21 @@ fn tool_notices_belong_to_compare() {
         shell.sort_notice(b"/none/out", SortFail::Flush(28));
         String::from_utf8(fake.borrow().written[2].clone()).unwrap()
     };
-    assert_eq!(
-        texts(Sub::Compare),
-        "rm: cannot remove '/none/a b': Permission denied\n\
-         stat: cannot statx '/none/x': No such file or directory\n\
-         implement-guard.sh: line 2187: /none/out: Permission denied\n\
-         sort: write failed: 'standard output': No space left on device\nsort: write error\n\
-         sort: fflush failed: 'standard output': No space left on device\nsort: write error\n"
-    );
-    assert_eq!(texts(Sub::Take), "");
-    assert_eq!(texts(Sub::ConfigCheck), "");
+    for sub in [Sub::Compare, Sub::Take, Sub::ConfigCheck] {
+        assert_eq!(
+            texts(sub),
+            "rm: cannot remove '/none/a b': Permission denied\n\
+             stat: cannot statx '/none/x': No such file or directory\n\
+             implement-guard.sh: line 2187: /none/out: Permission denied\n\
+             sort: write failed: 'standard output': No space left on device\nsort: write error\n\
+             sort: fflush failed: 'standard output': No space left on device\nsort: write error\n"
+        );
+    }
 }
 
-/// bash の知らせの行の形(基準の容器の旧版で測った物)と、`compare` だけで出すこと。
+/// bash の知らせの行の形(基準の容器の旧版で測った物)と、どのサブコマンドでも同じこと。
 #[test]
-fn killed_children_are_announced_like_bash_only_in_compare() {
+fn killed_children_are_announced_like_bash() {
     use super::git::Killed;
     let _guard = serial();
     let announce = |sub: Sub, trapped: bool, signal: i32, core: bool| {
@@ -424,8 +424,10 @@ fn killed_children_are_announced_like_bash_only_in_compare() {
     }
     for sub in [Sub::Take, Sub::ConfigCheck] {
         for signal in [1, 9, 15] {
-            assert_eq!(announce(sub, true, signal, false), "");
+            assert_eq!(announce(sub, true, signal, false), compare(signal, false));
         }
+    }
+    let unreadable = |sub: Sub| {
         let (mut shell, fake) = fake_shell(sub);
         shell.sha256_notice(b"/f", super::state::ShaFail::Open(13));
         shell.sha256_notice(b"/f", super::state::ShaFail::Read(21));
@@ -437,7 +439,16 @@ fn killed_children_are_announced_like_bash_only_in_compare() {
             shell.loop_notice(sites::LOOP_SELECT_STAGE, b"/f", &data);
         }
         shell.flush_all();
-        assert!(fake.borrow().written[2].is_empty());
+        let err = fake.borrow().written[2].clone();
+        String::from_utf8(err).unwrap()
+    };
+    let expected = "implement-guard.sh: line 386: /f: Permission denied\n\
+         sha256sum: -: Is a directory\n\
+         cat: /f: Permission denied\n\
+         implement-guard.sh: line 1226: /f: Permission denied\n\
+         implement-guard.sh: line 1241: read: read error: 0: Is a directory\n";
+    for sub in [Sub::Compare, Sub::Take, Sub::ConfigCheck] {
+        assert_eq!(unreadable(sub), expected);
     }
 }
 

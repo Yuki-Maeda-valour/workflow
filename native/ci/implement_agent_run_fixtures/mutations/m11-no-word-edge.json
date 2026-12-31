@@ -3,7 +3,7 @@
  "group": "ヘルプ照合",
  "case": "に字",
  "about": "語の境目を見ない",
- "file": "native/crates/cli/src/commands/implement_agent/execute.rs",
+ "file": "native/crates/cli/src/commands/implement_agent/common_run.rs",
  "old": ".any(|byte| byte.is_ascii_alphanumeric() || **byte == b'_')",
  "new": ".any(|_| false)"
 }

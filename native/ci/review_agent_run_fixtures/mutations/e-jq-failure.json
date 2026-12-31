@@ -1,0 +1,11 @@
+{
+ "name": "e-jq-failure",
+ "group": "jq の道",
+ "case": "jqが失敗-写像",
+ "required": "jq の失敗を無視する",
+ "about": "写像の jq が失敗しても、出た物を結果にする",
+ "file": "native/crates/cli/src/commands/review_agent/normalize/jq.rs",
+ "function": "pick",
+ "old": "    Ok(mapped && room.has_content(shell, NORMALIZED)?)",
+ "new": "    let _ = mapped;\n    room.has_content(shell, NORMALIZED)"
+}

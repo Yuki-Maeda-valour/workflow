@@ -59,7 +59,9 @@ impl Args {
         while i < input.len() {
             let key = &input[i];
             match key.as_slice() {
-                b"-h" | b"--help" => return Err(Failure::raw(0, USAGE.to_vec())),
+                b"-h" | b"--help" => {
+                    return Err(Failure::raw(0, joined(&[&super::job_line(), USAGE])));
+                }
                 b"--print-exclude-ere" => {
                     a.print = true;
                     i += 1;
@@ -92,6 +94,7 @@ impl Args {
                             "不明な引数: ".as_bytes(),
                             key,
                             b"\n",
+                            &super::job_line(),
                             USAGE,
                         ]),
                     ));
@@ -104,6 +107,7 @@ impl Args {
                         b"ERROR [usage] ",
                         key,
                         " に値が必要です\n".as_bytes(),
+                        &super::job_line(),
                         USAGE,
                     ]),
                 ));

@@ -9,7 +9,7 @@ import して使う。この比較器が足すのは、次のとおり。
 - 道 1 は PATH に `timeout` がある形、道 2 は `timeout` も `gtimeout` も無い形。
 - 時間に頼るケースは、印のファイルで合図する。ランナーの用意の印(`ready-<段>`)か、待ちに入った印(`waits` の行。旧版は
   sleep の包み、Rust は止め所の呼び返しが書く)を見てから信号を送る。用意が間に合わない回は、合格にも不合格にも数えず、
-  両方を長い期限でやり直す。回数を出す。最後まで間に合わなければ失敗にする。
+  両方を長い期限でやり直す(固定期待とは、at_first で最初の期限の秒数へ読み替えて比べる)。回数を出す。最後まで間に合わなければ失敗にする。
 - 期限の下限は両方で、上限は Rust だけで確かめる。上限だけを超えた回は、ほかのケースが終わった後に 1 回だけ流し直し、
   もう一度超えたら不合格にする。
 - 終わった後に残るランナーと孫は、Rust の方が多ければ不合格にする。残った物は、記録した番号だけを止める。
@@ -54,6 +54,7 @@ ROAD_2 = '@OBS:@R/obs/nt'
 GRACE = 5            # TERM から KILL までの秒数(旧版の KILL_GRACE)
 CLEAN_LIMIT = 0.015   # TERM の罠の中の後始末の子が、これより短く生きて止められたら、旧版より早く TERM を送っている
 FRESH = 0.6          # 1 秒の待ちの印を見てから、この秒数より前なら、まだ待ちの中とみなして信号を送る
+NAP_SLACK = 0.3      # 待ちが、決まった秒数より長くかかってよい秒数(本体が、最後の待ちの後まで居たかを見る)
 P, W, VALID = base.P, base.W, base.VALID
 SIGNALS = {name: getattr(signal, 'SIG' + name)
            for name in ('TERM', 'HUP', 'INT', 'QUIT', 'PIPE', 'ALRM', 'USR1', 'XFSZ', 'KILL')}
@@ -186,6 +187,8 @@ class Run:
         self.legacy = None
         self.step = 0
         self.sent = []
+        self.looks = []      # 次の信号を送ってよいかを見た時刻(見回りが止まった時間を測る)
+        self.lived = None    # 待ちの印から、本体がまだ居たと言える最後の時刻(印が無ければ None)
         self.late = None
         self.known = {}      # pid → (役の名前, pidfd か None)
         self.read = set()
@@ -445,6 +448,7 @@ class Run:
             self.let_go()
         while self.step < len(case.plan):
             when, name, group = case.plan[self.step]
+            self.looks.append(now())
             if not self.reached(when, process):
                 return
             try:
@@ -475,6 +479,9 @@ class Run:
     def finish(self, process, records):
         """本体が終わった後: ほかの道具が終わるのを待ち、残ったランナーと孫を数え、記録した番号だけを止める。"""
         self.exited, self.main = now(), process.pid
+        waits, age = self.waits()
+        if waits:       # 印は、待ちに入る前に書く。秒数 0 の印は、書いた時に居たことだけを示す
+            self.lived = now() - age + (waits[-1][0] + NAP_SLACK if waits[-1][0] else 0)
         self.let_go()
         if self.input is not None:
             self.input_free = self.input_released()
@@ -777,6 +784,33 @@ def runner_pid(run, stage):
     return next((int(r['pid']) for r in run.runners.values() if r['point'].decode() == stage), None)
 
 
+def missed(case, side):
+    """信号を送る側の見回りが止まった最も長い秒数と、それで送れる窓を逃したか。本体がランナーを待ち続け、ランナーが自分で
+    終わった回だけを測る(ほかは None。#622)。
+
+    - 本体が先に終わったかは、道 2 では、最後の待ちの印で見る(本体の終わりに気づいた時刻は、見回りが止まると遅れるため)。
+      道 1 は待ちの印が無いので、気づいた時刻だけで見る。どちらも見積もりで、見逃す形は docs/testing.md に書いた。
+    - 送れる窓: `ready` は、用意の印からランナーの終わりまで。`tick` は、用意の印の後に始まった 1 秒の待ちの、始めの FRESH 秒。
+      1 秒の待ちは、用意の印から 1 秒の間に始まるので、窓は「ランナーの残り - 1 秒」か FRESH 秒の短い方より短くならない。
+    - `tick` の窓は 1 秒ごとに来る。止まらない見回りが「1 秒 + 窓」続いた回は、その間に送れたはずなので、逃した回に数えない。"""
+    run = side.run
+    kind, _, stage = case.plan[run.step][0].partition(':')
+    ready, term, bye = (run.marks.get((name, stage)) for name in ('ready', 'term', 'bye'))
+    if kind not in ('ready', 'tick') or ready is None or term is not None or bye is None or run.exited < bye:
+        return None
+    if case.road == 2 and (run.lived is None or run.lived < bye):
+        return None
+    window = bye - ready if kind == 'ready' else min(FRESH, bye - ready - 1)
+    points = [ready, *(look for look in run.looks if ready < look < bye), bye]
+    gap, since, steady = 0, ready, 0      # since: 止まらない見回りが始まった時刻
+    for earlier, later in zip(points, points[1:]):
+        gap = max(gap, later - earlier)
+        if later - earlier >= window:
+            since = later
+        steady = max(steady, later - since)
+    return gap, 0 < window <= gap and not (kind == 'tick' and steady >= 1 + window)
+
+
 def lateness(case, side):
     """用意が間に合わなかった理由(間に合っていれば None)。この回は、合格にも不合格にも数えない。"""
     run = side.run
@@ -785,7 +819,9 @@ def lateness(case, side):
     if run.late:
         return run.late
     if run.step < len(case.plan):
-        return f'{case.plan[run.step]} の前に終わった(終了値 {side.returncode})'
+        gap, over = missed(case, side) or (0, False)
+        stalled = f'。信号を送る側の見回りが {gap:.2f} 秒止まり、送れる窓を逃した' if over else ''
+        return f'{case.plan[run.step]} の前に終わった(終了値 {side.returncode}){stalled}'
     for name in STAGES:
         lived = run.marks[('killed', name)]
         # 後始末の子が、旧版の `pkill` の起動より長く生きていた回は、順が決まらない(競り合い)。旧版で止められた回も同じ。
@@ -820,7 +856,7 @@ def limit_of(case, stage):
 def hasty(case, side):
     """用意が間に合わなかった回のうち、遅れが測れないもの(=早く終わったもの)の理由。Rust の側だけに起きたときは不合格にする。
 
-    遅れが測れるのは、信号を送る側が遅れたとき・段の期限が本当に過ぎたとき・競り合いのときだけ。"""
+    遅れが測れるのは、信号を送る側が遅れたとき(見回りが止まった時間を測る)・段の期限が本当に過ぎたとき・競り合いのときだけ。"""
     run = side.run
     if side.timed_out or run.late:
         return None
@@ -841,7 +877,9 @@ def hasty(case, side):
             fine = run.exited - start >= GRACE - 0.1      # 5 秒を待ち切っていれば、信号を送る側が見逃した
         else:
             fine = kind in ('ready', 'tick') and spent(stage)
-        return None if fine else f'{when} の信号を送る前に、待たずに終わった(終了値 {side.returncode})'
+        gap, over = missed(case, side) or (None, False)
+        measured = '' if gap is None else f'。信号を送る側の見回りが止まったのは、最も長くて {gap:.2f} 秒'
+        return None if fine or over else f'{when} の信号を送る前に、待たずに終わった(終了値 {side.returncode}{measured})'
     if side.returncode in (7, 9) and not case.deadline and not case.code124:
         stage = run.runners[max(run.runners)]['point'].decode() if run.runners else 'help'
         marks = [value for value in (run.marks[('ready', stage)], run.marks[('bye', stage)]) if value is not None]
@@ -1084,6 +1122,35 @@ def sort_fixed_removals(side):
         side.masked.tree[name] = (kind, mode, value)
 
 
+# 期限の秒数が出る所: 時間切れの文と、ログの「タイムアウト」の行。
+STATED = re.compile('(プローブに |本実行で |タイムアウト: プローブ | / プローブ | / 本実行 )([0-9]+)(?= 秒)'.encode())
+
+
+def at_first(case, limit, side):
+    """やり直しの長い期限で流した結果の秒数を、最初の期限へ読み替える(#620)。Mac の固定期待は、最初の期限で作ったためである。
+
+    読み替えるのは、その回に渡した期限と同じ秒数だけ。始めから最初の期限の秒数が出ていれば、渡していない秒数なので、一致しない字にする。"""
+    first = case.ladder[0] if case.ladder else limit
+    if limit == first:
+        return side
+
+    def number(found):
+        lead, value = found.group(1), found.group(2)
+        if value == b'%d' % limit:
+            return lead + b'%d' % first
+        return lead + (value + '(渡した期限でない)'.encode() if value == b'%d' % first else value)
+    masked = side.masked
+    texts = {name: STATED.sub(number, text) for name, text in (masked.texts or {}).items()}
+    tree, removals = dict(masked.tree), dict(masked.removals or {})
+    for name, text in texts.items():
+        kind, mode, _ = tree[name]
+        tree[name] = (kind, mode, base.sha256_bytes(text))
+        if name in removals:
+            removals[name] = base.sha256_bytes(base.sorted_removals(text))
+    return dataclasses.replace(side, masked=dataclasses.replace(
+        masked, stdout=STATED.sub(number, masked.stdout), stderr=STATED.sub(number, masked.stderr), tree=tree, texts=texts, removals=removals))
+
+
 def run_case(case, root, expected=None):
     """旧版と Rust を流して比べる。expected は、Mac の固定期待の 1 件(旧版を流さない)。"""
     result = Result([])
@@ -1123,6 +1190,7 @@ def run_case(case, root, expected=None):
                 result.kinds = [*result.kinds, late_kind(label, reason)]
                 continue
             if old is None:
+                rust = at_first(case, limit, rust)
                 old = fixed_side(expected, root, rust)
                 sort_fixed_removals(rust)
             if now_case.dying:
@@ -1149,7 +1217,7 @@ def run_case(case, root, expected=None):
                 result.problems.append(f'本体が死んだ後、標準入力の読み口がすぐに無くなったか: 旧版 {old.run.input_free}・Rust {rust.run.input_free}')
             result.slower = slowness(now_case, old, rust)
             if expected is None:
-                result.entry = fixed_entry(case, root, old)
+                result.entry = fixed_entry(case, root, at_first(case, limit, old))
             return result
         result.problems = [f'用意が最後まで間に合わない: {reasons}']
     except base.Mismatch as error:
@@ -2716,6 +2784,7 @@ def old_once(case, root):
             late += 1
         else:
             return None, late
+        side = at_first(case, limit, side)     # 回ごとにやり直しの回数が違っても、同じ秒数で比べる
         codeset = base.locale_codeset(base.case_entries(case, root, True))
         text = base.mask_pids(base.normalize_old(side.masked.stderr, codeset))[0].replace(str(root).encode(), b'@R')
         text = re.sub(r'(本実行で|プローブに) [0-9]+ 秒', '<期限>', text.decode(errors='surrogateescape'))

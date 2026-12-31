@@ -6,12 +6,15 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 #[derive(Clone)]
 pub struct Git {
-    pub root: PathBuf,
+    /// The directory the child moves to. `None` until TOP is known: the old
+    /// script only let Git inherit its working directory, which works even
+    /// where that directory could not be entered again by name (#593).
+    pub root: Option<PathBuf>,
     pub env: Vec<(OsString, OsString)>,
     pub index: Option<PathBuf>,
 }
 impl Git {
-    pub fn new(root: PathBuf) -> Self {
+    pub fn new(root: Option<PathBuf>) -> Self {
         Self {
             root,
             env: Vec::new(),
@@ -35,9 +38,10 @@ impl Git {
     }
     pub fn command(&self, extra: &[Vec<u8>]) -> Command {
         let mut c = Command::new("git");
-        c.current_dir(&self.root)
-            .env("LC_ALL", "C")
-            .env("GIT_NO_LAZY_FETCH", "1");
+        if let Some(root) = &self.root {
+            c.current_dir(root);
+        }
+        c.env("LC_ALL", "C").env("GIT_NO_LAZY_FETCH", "1");
         c.args([
             "--no-pager",
             "--no-replace-objects",
@@ -161,9 +165,14 @@ impl Git {
         check(self.to_file(args, temp, out, Errors::File(err), None)?)
     }
     pub fn profile(&self, args: &[Vec<u8>]) -> std::result::Result<Vec<u8>, String> {
+        // The helper is only reached after TOP is known. Without it, stop
+        // rather than read whatever repository the working directory names.
+        let Some(root) = &self.root else {
+            return Err("profile の git 読取に失敗した".into());
+        };
         let mut cmd = Command::new("git");
         cmd.arg("-C")
-            .arg(&self.root)
+            .arg(root)
             .args([
                 "--no-pager",
                 "--no-replace-objects",

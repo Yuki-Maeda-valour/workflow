@@ -170,6 +170,35 @@ pub fn readonly_in_argv(cmd: &[Vec<u8>], tokens: &[Vec<u8>]) -> bool {
     }
 }
 
+/// `readonly_in_argv` が残す変数(576〜595 行)。
+fn leave_search(shell: &mut Shell, cmd: &[Vec<u8>], tokens: &[Vec<u8>]) {
+    let (count, width) = (cmd.len(), tokens.len());
+    let extra = &mut shell.world.extra;
+    let mut set = |name, value: usize| extra.set(name, value.to_string().as_bytes());
+    set("ri_n", count);
+    set("ri_m", width);
+    set("ri_i", 0);
+    let mut found = false;
+    for (at, words) in cmd.windows(width.max(1)).enumerate() {
+        let same = words.iter().zip(tokens).take_while(|(a, b)| a == b).count();
+        found = same == width;
+        set("ri_j", same);
+        set("ri_hit", usize::from(found));
+        set("ri_i", if found { at } else { at + 1 });
+        if found {
+            break;
+        }
+    }
+    if let ([name, value], false) = (tokens, found) {
+        let joined = [name.as_slice(), b"=", value].concat();
+        extra.set("ri_joined", &joined);
+        let at = cmd.iter().position(|word| *word == joined);
+        if let Some(word) = at.map_or(cmd.last(), |at| cmd.get(at)) {
+            extra.set("a", word);
+        }
+    }
+}
+
 /// `$(basename "<語>")`(612・618・876 行)の終了値と値。文字コードが UTF-8 でも ASCII でもなければ起動する。
 // `implement_agent/judge.rs` の `basename` の写しに、道具の文・起動・終了値を足した(1 か所へまとめるのは #582)。
 fn basename(shell: &mut Shell, line: u32, word: &[u8]) -> Flow<(i32, Vec<u8>)> {
@@ -182,6 +211,7 @@ fn basename(shell: &mut Shell, line: u32, word: &[u8]) -> Flow<(i32, Vec<u8>)> {
 /// 868 行の `$(effective_bin)`(599〜619 行)の終了値と値。中で変えた変数は、抜けると元へ戻る。
 // `implement_agent/judge.rs` の `effective_bin` の写しに、`basename` の失敗と、`eb_*` の変数の受け渡しを足した(中身は下の `effective_name`)(1 か所へまとめるのは #582)。
 fn effective_bin(shell: &mut Shell, cmd: &[Vec<u8>]) -> Flow<(i32, Vec<u8>)> {
+    shell.world.rebuild_environment(sites::EFFECTIVE_BIN.line);
     let outer = shell.world.extra.clone();
     let result = effective_name(shell, cmd);
     shell.world.extra = outer;
@@ -237,15 +267,57 @@ fn command_found(shell: &Shell, name: &[u8]) -> bool {
     paths::command_v(&world.place.here, name, &world.path_value(), world.home())
 }
 
-/// 866〜884 行。解決後のコマンドの行(`RESOLVED`)を返す。
-pub fn run(shell: &mut Shell, context: &Context) -> Flow<Vec<u8>> {
+/// 判定を通った起動コマンド。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Judged {
+    /// 解決後のコマンドの行(`RESOLVED`)。
+    pub resolved: Vec<u8>,
+    /// 引数の並び(本文の所は `<プロンプト>`)。
+    pub cmd: Vec<Vec<u8>>,
+}
+
+/// 判定に使った、本文の代わりの字。
+pub const PLACEHOLDER: &str = "<プロンプト>";
+
+/// 起動する並び `actual` が、判定した並び `judged` と、本文の所のほかで同じか(安全の性質 1)。本文の所に在ってよいのは、
+/// `prompt` そのものと、その前に付く `--prompt=`・`-p=` だけ。語が増えてよいのは、末尾の本文が `-` で始まるときに直前へ入る
+/// `--` の 1 つだけ。
+pub fn same_command(judged: &[Vec<u8>], actual: &[Vec<u8>], prompt: &[u8]) -> bool {
+    let mark = PLACEHOLDER.as_bytes();
+    let mut actual = actual.to_vec();
+    if actual.len() == judged.len() + 1 {
+        let at = judged.len().saturating_sub(1);
+        if prompt.first() != Some(&b'-')
+            || judged.last().map(Vec::as_slice) != Some(mark)
+            || actual.get(at).map(Vec::as_slice) != Some(b"--")
+        {
+            return false;
+        }
+        actual.remove(at);
+    }
+    judged.len() == actual.len()
+        && judged.iter().zip(&actual).all(|(judged, actual)| {
+            let option = [b"--prompt=".as_slice(), b"-p=", b""]
+                .into_iter()
+                .find(|option| judged.strip_prefix(*option) == Some(mark));
+            match option {
+                // 起動コマンドに同じ字面を書いた語は、置き換わらずにそのまま残る。
+                Some(option) => judged == actual || actual.strip_prefix(option) == Some(prompt),
+                None => judged == actual,
+            }
+        })
+}
+
+/// 866〜884 行。
+pub fn run(shell: &mut Shell, context: &Context) -> Flow<Judged> {
     let runner = shell.world.args.runner.clone();
-    let cmd = state::build_cmd(shell, &context.template, "<プロンプト>".as_bytes())?;
+    let cmd = state::build_cmd(shell, &context.template, PLACEHOLDER.as_bytes())?;
     let binary = cmd.first().cloned().unwrap_or_default();
     shell.world.extra.set("BIN", &binary);
     let (status, effective) = effective_bin(shell, &cmd)?;
     shell.world.extra.set("EFF_BIN", &effective);
     shell.after(sites::EFFECTIVE_BIN, status == 0, status)?;
+    shell.world.rebuild_environment(sites::RESOLVED.line);
     let text = state::bash_text(shell)?;
     let resolved = paths::strip_newlines(quote_cmd(text, &cmd));
     let cuts = cmd.iter().filter(|word| text.has_space(word)).count();
@@ -277,6 +349,7 @@ pub fn run(shell: &mut Shell, context: &Context) -> Flow<Vec<u8>> {
     }
 
     // 判定 2: 自ホストと別の CLI か。
+    shell.world.rebuild_environment(sites::HOST_CLI_LINE);
     let host = paths::strip_newlines(host_cli(&shell.world.imported));
     shell.world.extra.set("HOST_CLI", &host);
     if !host.is_empty() {
@@ -309,6 +382,7 @@ pub fn run(shell: &mut Shell, context: &Context) -> Flow<Vec<u8>> {
 
     // 判定 3: 読み取り専用フラグ(argv)。
     let flag = &context.readonly_flag;
+    leave_search(shell, &cmd, &context.ro_tokens);
     if !readonly_in_argv(&cmd, &context.ro_tokens) {
         return Err(shell.die(
             5,
@@ -329,7 +403,7 @@ pub fn run(shell: &mut Shell, context: &Context) -> Flow<Vec<u8>> {
         ]
         .concat(),
     )?;
-    Ok(resolved)
+    Ok(Judged { resolved, cmd })
 }
 
 /// 918 行。

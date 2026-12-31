@@ -172,6 +172,7 @@ impl Take<'_> {
         file: &[u8],
         label: &str,
     ) -> Flow<Option<Vec<u8>>> {
+        self.parent_fork(line);
         let data = match fault(self.shell, &format!("fail:cat:{label}")) {
             Some(_) => None,
             None => match std::fs::read(path(file)) {
@@ -189,11 +190,7 @@ impl Take<'_> {
         };
         let (value, had_nul) = super::super::git::substitution(&data);
         if had_nul {
-            self.shell.redirect_error_text(
-                line,
-                b"",
-                b"warning: command substitution: ignored null byte in input",
-            );
+            self.nul_warning(line);
         }
         Ok(Some(value))
     }
@@ -320,6 +317,16 @@ impl Take<'_> {
         Ok(true)
     }
 
+    /// `reserve_config_read` :716-721(本文を読む前の予約。大きさはコマンド置換で取るので、`LINENO` の作り直しの地点)。
+    pub fn reserve_config_read(&mut self, file: &[u8]) -> Flow<bool> {
+        self.parent_fork(sites::RESERVE_READ_SIZE.line);
+        let reserved = self.config.budget.reserve_read(file);
+        self.sync_budget();
+        self.vars.touch(&["size"]);
+        self.shell.tool_point("stat-target-size")?;
+        Ok(reserved)
+    }
+
     /// `held_config_branch` :820-852(真は `return 0`)。
     pub fn held_config_branch(&mut self) -> Flow<bool> {
         // local p="$CONFIG_GITDIR/HEAD" raw ref n part rest current; local -A seen=()
@@ -350,10 +357,7 @@ impl Take<'_> {
             if !(paths::is_file(p) && !paths::is_link(p) && paths::readable(p)) {
                 return Ok(false);
             }
-            let reserved = self.config.budget.reserve_read(p);
-            self.sync_budget();
-            self.shell.tool_point("stat-target-size")?;
-            if !reserved {
+            if !self.reserve_config_read(p)? {
                 return Ok(false);
             }
             let Some(raw) = self.cat_substitution(sites::HELD_BRANCH_CAT.line, p, "held-head")?
@@ -685,10 +689,7 @@ impl Take<'_> {
             return Ok(false);
         };
         self.config.size.insert(parse_key.clone(), size);
-        let reserved = self.config.budget.reserve_read(f);
-        self.sync_budget();
-        self.shell.tool_point("stat-target-size")?;
-        if !reserved {
+        if !self.reserve_config_read(f)? {
             return Ok(false);
         }
         let Some(before) = self.sha256_file(f, "parse-before")? else {
@@ -712,10 +713,7 @@ impl Take<'_> {
         if !ok {
             return Ok(false);
         }
-        let reserved = self.config.budget.reserve_read(f);
-        self.sync_budget();
-        self.shell.tool_point("stat-target-size")?;
-        if !reserved {
+        if !self.reserve_config_read(f)? {
             return Ok(false);
         }
         let keys = [work.as_slice(), b"/config-keys.z"].concat();
@@ -739,10 +737,7 @@ impl Take<'_> {
         } else if !self.include_keys(f, &keys, &parent, &parse_key)? {
             return Ok(false);
         }
-        let reserved = self.config.budget.reserve_read(f);
-        self.sync_budget();
-        self.shell.tool_point("stat-target-size")?;
-        if !reserved {
+        if !self.reserve_config_read(f)? {
             return Ok(false);
         }
         let Some(after) = self.sha256_file(f, "parse-after")? else {
@@ -776,8 +771,7 @@ impl Take<'_> {
         };
         let data = match read {
             // 途中で読めないとき、旧版は `read` の文を出して、読めた所までで続ける。
-            Data::Read(data, failure) if failure.is_none() || self.shell.matches_old() => {
-                let read = Data::Read(data, failure);
+            Data::Read(..) => {
                 self.shell
                     .loop_notice(sites::LOOP_INCLUDE_KEYS, keys_path, &read);
                 match read {
@@ -785,14 +779,13 @@ impl Take<'_> {
                     Data::Open(_) => Vec::new(),
                 }
             }
-            Data::Open(errno) | Data::Read(_, Some(errno)) => {
+            Data::Open(errno) => {
                 // `done 3<"$WORK/config-keys.z"` を開けない: bash の文(実際の errno)を出し、ループは走らない。
                 // parse_candidate_includes は `||` の左辺で呼ばれるので、ループの失敗は無視して後へ進む。
                 self.shell
                     .redirect_error(sites::INCLUDE_KEYS_LOOP.line, keys_path, errno);
                 return Ok(true);
             }
-            Data::Read(data, None) => data,
         };
         // 子へ渡す fd 3(`3<"$WORK/config-keys.z"`。位置は読んだ要素の NUL の直後)。
         let reader = super::super::take::open_high_read(keys_path);
@@ -835,10 +828,7 @@ impl Take<'_> {
             }
             queried.insert(key.clone());
             self.set("rc", "0");
-            let reserved = self.config.budget.reserve_read(f);
-            self.sync_budget();
-            self.shell.tool_point("stat-target-size")?;
-            if !reserved {
+            if !self.reserve_config_read(f)? {
                 return Ok(false);
             }
             let rest: Vec<Vec<u8>> = vec![
@@ -905,7 +895,7 @@ impl Take<'_> {
                     [parent, b"/", value.as_slice()].concat()
                 };
                 self.set("value", &value);
-                if !self.config.enqueue_candidate(&value) {
+                if !self.enqueue_candidate(&value) {
                     return Ok(false);
                 }
                 self.config.edge_from.push(parse_key.to_vec());

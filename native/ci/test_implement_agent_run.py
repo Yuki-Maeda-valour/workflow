@@ -352,6 +352,88 @@ class RunCaseTest(RunCaseBase):
         self.assertEqual(result.kinds, ['Rust: N 回目の N 秒の待ちの間に、信号を送れなかった'] * 3)
         self.assertNotIn('Rust だけが早く終わった', result.problems[0])
 
+    def sender(self, rounds, when='tick:run', bye=11.0, exited=11.1, lived=11.8, term=None, road=2):
+        """信号を送る前に Rust が終わった回を流す。rounds は、回ごとの見回りの時刻の並び(None の回は、信号が届く)。用意の印は 9.5 秒。"""
+        c, turn = case(road=road, plan=((when, 'TERM', False),)), iter(rounds)
+
+        def make(now_case, legacy):
+            looks = None if legacy else next(turn)
+            value = side(now_case, legacy, code=143 if looks is None else 0, sent=[10.0] if looks is None else [],
+                         marks={('ready', 'run'): 9.5, ('bye', 'run'): None if looks is None else bye})
+            if looks is not None:
+                value.run.step, value.run.looks, value.run.exited, value.run.lived = 0, looks, exited, lived
+                value.run.marks[('term', 'run')] = term
+            return value
+        result, _ = self.run_case(c, make)
+        return result.late, result.problems
+
+    STEADY = [9.0 + 0.04 * count for count in range(60)]      # 見回りが止まらなかった回
+    STALLED = [9.4, 9.52, 11.1]                               # 用意の印を見た後、1.5 秒止まった回
+
+    def test_only_a_stalled_sender_is_tried_again(self):
+        self.assertEqual(self.sender([self.STALLED, None]), (1, []))
+        self.assertEqual(self.sender([[9.4, 9.52, 10.0, 10.45, 11.1], None]), (1, []), '最後の窓(0.5 秒)を逃した')
+        late, problems = self.sender([self.STALLED] * 3)
+        self.assertEqual((late, len(problems)), (3, 1))
+        self.assertIn('最後まで間に合わない', problems[0])
+        self.assertIn('見回りが 1.48 秒止まり、送れる窓を逃した', problems[0])
+
+    def test_rust_ending_early_is_still_a_failure(self):
+        # 短い遅れが何度もあって合計が長い回も、やり直さない。ランナーが自分で終わっていない回は、止まっていてもやり直さない。
+        short = [9.5 + 0.3 * count for count in range(6)]
+        for label, looks, bye in (('見回りは止まっていない', self.STEADY, 11.0), ('窓より短い遅れだけ', short, 11.0),
+                                  ('ランナーが残っている', self.STALLED, None), ('窓が無い', self.STALLED, 10.4)):
+            late, problems = self.sender([looks], bye=bye)
+            self.assertEqual((late, len(problems)), (0, 1), label)
+            self.assertIn('Rust だけが早く終わった', problems[0], label)
+
+    def test_a_stall_is_no_excuse_when_rust_did_not_wait(self):
+        # 見回りが止まると、本体の終わりに気づくのも遅れる。本体が待っていた証拠は、最後の待ちの印である。
+        for label, more in (('最後の待ちが、ランナーの終わりより前に終わった', {'lived': 10.9}), ('待ちの印が無い', {'lived': None}),
+                            ('本体が、ランナーを TERM で止めた', {'term': 10.9}),
+                            ('道 1 でも、TERM で止めた', {'term': 10.9, 'when': 'ready:run', 'road': 1})):
+            late, problems = self.sender([self.STALLED], **more)
+            self.assertEqual((late, len(problems)), (0, 1), label)
+            self.assertIn('Rust だけが早く終わった', problems[0], label)
+
+    def test_a_missed_window_counts_only_when_no_other_was_seen(self):
+        # 3 秒走るランナー(用意 9.5 秒・終わり 12.5 秒)では、窓が 1 秒ごとに来る。
+        late = {'bye': 12.5, 'exited': 12.6, 'lived': 13.2}
+        first = [9.52] + [10.22 + 0.04 * count for count in range(60)]
+        self.assertEqual(self.sender([first], **late)[0], 0, '最初の窓だけを逃し、後の窓を見ていた')
+        self.assertEqual(self.sender([[9.5 + 0.04 * count for count in range(45)]], **late)[0], 0, '後の窓だけを逃し、前の窓を見ていた')
+        every = [9.52, 10.15, 10.8, 11.45, 12.1]
+        self.assertEqual(self.sender([every, None], **late), (1, []), '窓より長い止まりが続いた')
+        self.assertEqual(self.sender([[9.52, 10.1, 10.65, 11.2, 11.75, 12.3]], **late)[0], 0, '止まりは、どれも窓より短い')
+
+    def test_a_stall_does_not_hide_rust_ending_early(self):
+        late, problems = self.sender([self.STALLED, self.STEADY])
+        self.assertEqual((late, len(problems)), (1, 1))
+        self.assertIn('Rust だけが早く終わった', problems[0])
+
+    def test_a_ready_signal_can_be_sent_until_the_runner_ends(self):
+        self.assertEqual(self.sender([[9.4, 11.1], None], 'ready:run', road=1, lived=None), (1, []))
+        self.assertEqual(self.sender([[9.4, 9.8]], 'tick:run', exited=9.8)[0], 0, '本体が、ランナーより先に終わった')
+        self.assertEqual(self.sender([[9.4, 10.9, 11.1]], 'ready:run', road=1, lived=None)[0], 0, '1 度でも見ていれば、送れたはずである')
+
+    def test_the_sender_records_every_look(self):
+        run = check.Run(case(road=2, plan=(('tick:run', 'TERM', False),)), [])
+        process = mock.Mock(pid=MAIN)
+        with mock.patch.object(run, 'scan'), mock.patch.object(run, 'reached', return_value=False), \
+                mock.patch.object(check, 'now', side_effect=[1.0, 2.5]):
+            run.tick(process)
+            run.tick(process)
+        self.assertEqual(run.looks, [1.0, 2.5])
+
+    def test_the_last_mark_tells_how_long_rust_lived(self):
+        process = mock.Mock(pid=MAIN)
+        for waits, found in ((([(0, 7), (1, 8)], 0.4), 10.6 + check.NAP_SLACK), (([(1, 7), (0, 8)], 0.4), 9.6), (([], 0.0), None)):
+            run = check.Run(case(road=2), [])
+            with mock.patch.object(check, 'now', return_value=10.0), mock.patch.object(run, 'waits', return_value=waits), \
+                    mock.patch.object(run, 'let_go', side_effect=StopIteration), self.assertRaises(StopIteration):
+                run.finish(process, {})
+            self.assertEqual(run.lived and round(run.lived, 6), found)
+
     def test_only_rust_stopped_by_an_unexpected_limit_is_a_failure(self):
         def make(now_case, legacy):
             return side(now_case, legacy, code=0 if legacy else 9, marks={('ready', 'run'): 9.5})
@@ -573,6 +655,69 @@ class ListTest(unittest.TestCase):
         self.assertTrue(compare(side(c, False, records=copy.deepcopy(records), left=['codex:run'])))
         records['codex'][0]['fds'].append(b'7 file w /x')
         self.assertTrue(compare(side(c, False, records=records)))
+
+
+class RetryTest(unittest.TestCase):
+    """やり直しで期限が延びた回と、最初の期限で作った固定期待の比べ方(#620)。"""
+
+    def setUp(self):
+        base.BACK = base.Back(bash={}, libc={})
+        self.addCleanup(setattr, base, 'BACK', None)
+        self.root = Path(tempfile.mkdtemp()) / 'case'
+        self.addCleanup(shutil.rmtree, self.root.parent, True)
+
+    def flow(self, late=0, expected=None, shown=lambda limit: limit, logged=lambda limit: limit, late_side=False, stage='run', old_only=False):
+        """始めの late 回だけ、late_side の側(既定は Rust)の後始末の子が 20 ミリ秒生きて止められた形で流す。"""
+        def one(now_case, root, legacy, left=None):
+            limit, start = now_case.limit, 9.0
+            slow = legacy is late_side and limit in (3, 6, 12)[:late]
+            say, log = (shown(limit), logged(limit)) if not legacy else (limit, limit)
+            what = 'が本実行で' if stage == 'run' else 'がプローブに'
+            times = f'プローブ 60 秒 / 本実行 {log}' if stage == 'run' else f'プローブ {log} 秒 / 本実行 1800'
+            value = side(now_case, legacy, code=9, stdout=b'', waits=[*[(1, 1)] * limit, (check.GRACE, 1)],
+                         stderr=f"ERROR [{stage}-timeout] ランナー 'codex' {what} {say} 秒以内に終わらない\n".encode(),
+                         log=base.LOG_LEAD + f'\n- タイムアウト: ヘルプ照合 20 秒 / {times} 秒(TERM → 5 秒 → KILL)\n'.encode(),
+                         records={'codex': [record(stage, ppid=MAIN, pgid=b'%d' % RUNNER_PID)]},
+                         marks={('ready', stage): 9.5, ('term', stage): start + limit + 0.1, ('killed', stage): 0.02 if slow else None},
+                         ended={RUNNER_PID: start + limit + 5.1}, exited=start + limit + 5.2)
+            value.initial = {'work': value.tree['work']}
+            value.masked = base.mask_side(now_case, root, value)
+            return value
+        with mock.patch.object(check, 'one_side', one):
+            if old_only:
+                return check.old_once(case(road=2, deadline=stage, ladder=(3, 6, 12)), self.root)
+            return check.run_case(case(road=2, deadline=stage, ladder=(3, 6, 12)), self.root, expected)
+
+    def test_the_old_side_alone_does_not_waver_with_the_retries(self):
+        for stage in ('probe', 'run'):
+            with self.subTest(stage=stage):
+                value, _ = self.flow(late_side=True, stage=stage, old_only=True)
+                self.assertIsNotNone(value)
+                for late in (1, 2):
+                    self.assertEqual(self.flow(late, late_side=True, stage=stage, old_only=True), (value, late))
+
+    def test_the_fixed_result_does_not_depend_on_the_retries(self):
+        for stage in ('probe', 'run'):
+            with self.subTest(stage=stage):
+                first = self.flow(stage=stage)
+                self.assertEqual(first.problems, [])
+                self.assertIsInstance(first.entry, dict, first.entry)
+                for late in (1, 2):
+                    for late_side in (False, True):      # 旧版の側がやり直しの理由になる回もある
+                        again = self.flow(late, late_side=late_side, stage=stage)
+                        self.assertEqual((again.problems, again.late, again.entry), ([], late, first.entry))
+
+    def test_rust_passes_after_a_retry_and_a_wrong_number_is_found(self):
+        for stage in ('probe', 'run'):
+            with self.subTest(stage=stage):
+                fixed = json.loads(json.dumps(self.flow(stage=stage).entry))
+                for late in (0, 1, 2):
+                    result = self.flow(late, fixed, stage=stage)
+                    self.assertEqual((result.problems, result.late), ([], late))
+                    for wrong in (lambda limit: 3 if limit > 3 else 6, lambda limit: limit + 1, lambda limit: 60):
+                        for place in ('shown', 'logged'):
+                            self.assertTrue(self.flow(late, fixed, stage=stage, **{place: wrong}).problems, (late, place))
+                self.assertIn('用意が最後まで間に合わない', self.flow(3, fixed, stage=stage).problems[0])
 
 
 class MacTest(unittest.TestCase):

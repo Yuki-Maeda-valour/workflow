@@ -1,0 +1,11 @@
+{
+ "name": "g-truncate-first",
+ "group": "正規化で作るファイル",
+ "case": "ハードリンクに",
+ "required": "開くと同時に空にする",
+ "about": "確かめる前に、開くと同時に中身を空にする",
+ "file": "native/crates/platform/src/review_agent.rs",
+ "function": "open_to_write",
+ "old": "let mut flags = OFlags::WRONLY | OFlags::CREATE;",
+ "new": "let mut flags = OFlags::WRONLY | OFlags::CREATE | if append { OFlags::empty() } else { OFlags::TRUNC };"
+}

@@ -75,18 +75,15 @@ def group_a():
     add('A-timeout-parsed', 'A', Step(['run-checks'] + required('run-checks') + ['--timeout', '9' * 60], contract={'ARGS': '1'}))
 
 
-# S3D の部品の不具合が原因の差(2026-12-27 の管理担当の決定)。旧版は終了 0 で記録を作り、Rust は終了 2 で止まる。
-# 部品が直ると、比較器が「印を外す」と言って不合格になる。戻し方: この一覧から名前を消し、場面の `**waiting` を `raw=True` に替えて流す。
-# Mac では両版とも止まるので、この印は Linux だけ(Mac の比べ方は MAC_ONLY)。
-AWAITING_S3D_FIX = {'B-launch-unreadable-cwd': '#593', 'B-launch-unreadable-parent': '#593'}
+# S3D の部品の不具合が直るのを待つ件(名前と Issue)。今は無い(#593 は直した)。待つ件は `check='awaiting'` の場面で、
+# 名前がこの表と違えば不合格(印の付け忘れと外し忘れを止める)。
+AWAITING_S3D_FIX = {}
 
 # Mac だけの期待を持つ件(名前と理由)。旧版か Rust が Mac の OS で Linux と違う動きをする。場面の `mac` と同じ名前でなければ不合格。
 # 終了値は Mac の旧版の実測(2026-12-27 の Intel Mac。run 52145169357)。`B-sigchld-*` の文と行は、その終了値と旧版の本文から決めた。
 MAC_ONLY = {
-    'B-launch-unreadable-cwd': '旧版も終了 2 で止まる。文だけが違う',
-    'B-launch-unreadable-parent': '旧版も終了 2 で止まる。文だけが違う',
-    'B-launch-unreadable-parent-dot': 'Rust の文が Linux と違う。文だけが違う',
-    'B-launch-unreadable-parent-relative': '旧版の文に bash 自身の行が付く。文だけが違う',
+    'B-launch-unreadable-cwd': 'Mac の旧版は終了 2 で止まる(Linux と違う)。ふつうの比べ',
+    'B-launch-unreadable-parent': 'Mac の旧版は終了 2 で止まる(Linux と違う)。ふつうの比べ',
     'B-sigchld-git-fails': 'SIGCHLD を無視していても、旧版が子の失敗を見落とさない。ふつうの比べ',
     'B-sigchld-precheck-killed': 'SIGCHLD を無視していても、旧版が子の失敗を見落とさない。ふつうの比べ',
     'B-sigchld-precheck-refused': 'SIGCHLD を無視していても、旧版が子の失敗を見落とさない。ふつうの比べ',
@@ -169,28 +166,22 @@ def group_b():
     add('B-launch-closed-all', 'B', start(raw=True, launch={'stdin': 'close', 'stdout': 'close', 'stderr': 'close'}))
     add('B-launch-closed-stdin-stub', 'B', start(raw=True, launch={'stdin': 'close'}, stub="if read x 2>/dev/null; then echo read; else echo none; fi >&2\nexit 1\n"))
     add('B-launch-pipe-stdin', 'B', start(stdin=b'kept in the pipe\n'))
-    waiting = dict(raw=True, check='awaiting', rust={'exit': 2, 'out': b'', 'made': ['closed'],  # 権限を 0 にした場面の準備だけ
-                                                     'err': re.escape('ERROR: precheck が拒否した: ERROR [internal] git の呼び出しに失敗した(終了コード 127)\n'.encode())})
-    text = lambda message: {'err': re.escape(f'ERROR: precheck が拒否した: ERROR {message}\n'.encode())}
-    # 今のフォルダを取れないとき、Rust は Mac でこの文になる(消えた今のフォルダの、Linux の文と同じ)。
-    lost = text('[internal] 予期しない失敗(終了コード 1・行 601)')
-    stopped = {'step': {'check': 'texts', 'rust': lost}, 'wanted': {'exit': 2, 'out': [], 'type': None, 'line': None, 'fields': [], 'made': ['closed']}}
-    add('B-launch-unreadable-parent', 'B', start(launch=lambda w: {'cwd': str(w.root / 'closed/inner'), 'chmod': [[str(w.root / 'closed'), 0]]}, **waiting),
+    # 今のフォルダを取れないとき、Mac の旧版は事前検査で止まる(2026-12-29 の Intel Mac の実測。文は両版で同じ)。
+    stopped = {'wanted': {'exit': 2, 'out': [], 'type': None, 'line': None, 'fields': [], 'made': ['closed']}}
+    add('B-launch-unreadable-parent', 'B', start(raw=True, launch=lambda w: {'cwd': str(w.root / 'closed/inner'), 'chmod': [[str(w.root / 'closed'), 0]]}),
         setup=lambda w: (w.root / 'closed/inner').mkdir(parents=True), mac=stopped)
-    add('B-launch-unreadable-cwd', 'B', start(launch=lambda w: {'cwd': str(w.root / 'closed'), 'chmod': [[str(w.root / 'closed'), 0]]}, **waiting),
+    add('B-launch-unreadable-cwd', 'B', start(raw=True, launch=lambda w: {'cwd': str(w.root / 'closed'), 'chmod': [[str(w.root / 'closed'), 0]]}),
         setup=lambda w: (w.root / 'closed').mkdir(), mac=stopped)
-    # 相対の `--cwd`。道の途中に入れないときは、両版が同じ文で止まる。作業場所は使えて、親の権限が 0 のときは、止まり方は同じで
-    # 文だけが違う(原因は上と同じ。2026-12-27 の管理担当の決定)。
+    # 相対の `--cwd`。道の途中に入れないときも、作業場所は使えて親の権限が 0 のときも、両版が同じ文で止まる(Linux)。
     relative = lambda w, cwd: ['start', '--cwd', cwd, '--state', str(w.start_state), '--exclude-ere', 'x', '--task-md', str(w.task)]
     add('B-launch-unreadable-parent-relative', 'B', Step(lambda w: relative(w, '../../repo'), raw=True,
                                                          launch=lambda w: {'cwd': str(w.root / 'closed/inner'), 'chmod': [[str(w.root / 'closed'), 0]]}),
-        setup=lambda w: (w.root / 'closed/inner').mkdir(parents=True), mac={'step': {'check': 'texts', 'rust': text('[usage] --cwd が存在しない: ../../repo')}})
-    add('B-launch-unreadable-parent-dot', 'B', Step(lambda w: relative(w, '.'), raw=True, launch=lambda w: {'cwd': str(w.repo), 'chmod': [[str(w.root), 0]]},
-                                                    check='texts', rust=text('[internal] git の呼び出しに失敗した(終了コード 127)')), mac={'step': {'rust': lost}})
-    # 消えた今のフォルダ。旧版の文は bash 自身の行で、Rust は bash を起動しない(2026-12-27 の管理担当の決定: 文だけの差)。
+        setup=lambda w: (w.root / 'closed/inner').mkdir(parents=True))
+    add('B-launch-unreadable-parent-dot', 'B', Step(lambda w: relative(w, '.'), raw=True, launch=lambda w: {'cwd': str(w.repo), 'chmod': [[str(w.root), 0]]}))
+    # 消えた今のフォルダ。旧版の bash 自身の行も、Rust が同じ文を出す。
     removed = {'raw': True, 'launch': lambda w: {'cwd': str(w.root / 'gone'), 'remove_cwd': True}}
     reason = '削除した今のフォルダの扱いが、Mac の OS で違う'
-    add('B-launch-removed-cwd', 'B', start(check='texts', rust=lost, **removed), setup=lambda w: (w.root / 'gone').mkdir(), linux_only=reason)
+    add('B-launch-removed-cwd', 'B', start(**removed), setup=lambda w: (w.root / 'gone').mkdir(), linux_only=reason)
     add('B-launch-removed-cwd-relative', 'B', Step(lambda w: ['start', '--cwd', '.', '--state', str(w.start_state), '--exclude-ere', 'x', '--task-md', 'a.md'], stub=OK_STUB, **removed),
         setup=lambda w: (w.root / 'gone').mkdir(), linux_only=reason)
     # SIGCHLD を無視した起動。成功する流れは一致。子が失敗する 3 つは、旧版が見落とし、Rust は止まる(2026-12-27 に認めた)。

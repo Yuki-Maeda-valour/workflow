@@ -18,6 +18,13 @@ import time
 import unittest
 from unittest import mock
 
+try:
+    import support_git
+except ModuleNotFoundError as error:
+    if error.name != 'support_git':
+        raise
+    from scripts import support_git
+
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / 'plugins/dev-workflow/skills/ship-task/scripts/loop-startup.py'
 spec = importlib.util.spec_from_file_location('loop_startup_tested', SOURCE)
@@ -102,7 +109,7 @@ class StartupTests(unittest.TestCase):
         self.git('-C', str(self.repo), '-c', 'user.name=test', '-c', 'user.email=test@example.invalid',
                  'commit', '--allow-empty', '-qm', 'initial')
     def git(self, *args):
-        return subprocess.check_output(['git', *args], env=self.env, stderr=subprocess.PIPE).decode().strip()
+        return support_git.git(*args, env=self.env, text=False, stdin=None).stdout.decode().strip()
     def bind(self, repo=None):
         repo = repo or self.repo
         current = startup.resolve(str(repo), str(self.base))

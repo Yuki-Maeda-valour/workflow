@@ -111,17 +111,51 @@ pub mod sites {
         EXE_FIRST,
     ];
 
+    // 監督の子(R4V-3)の、起動の前と、返った後。
+    pub const EXE_BEFORE_MONITOR: &str = "exe:before-monitor";
+    pub const EXE_AFTER_MONITOR: &str = "exe:after-monitor";
+
     /// 実行ファイルの控えの、起動の前と後の地点。
-    pub const EXE: [&str; 2] = [EXE_BEFORE_SPAWN, EXE_AFTER_WAIT];
+    pub const EXE: [&str; 4] = [
+        EXE_BEFORE_SPAWN,
+        EXE_AFTER_WAIT,
+        EXE_BEFORE_MONITOR,
+        EXE_AFTER_MONITOR,
+    ];
 
     /// R4V-2(#591)の地点。
     pub mod r4v2 {
-        pub const ALL: [&str; 0] = [];
+        pub const EVIDENCE: &str = "evidence"; // 929(対象は根拠のファイル)
+        pub const FINAL_BYTES: &str = "final_bytes"; // 942
+        pub const COMPARE: &str = "compare"; // 999
+        pub const ATTEST_TODAY: &str = "attest:today"; // 1337
+
+        pub const ALL: [&str; 4] = [EVIDENCE, FINAL_BYTES, COMPARE, ATTEST_TODAY];
     }
 
     /// R4V-3(#592)の地点。
     pub mod r4v3 {
-        pub const ALL: [&str; 0] = [];
+        pub const MKDTEMP: &str = "run_checks:mkdtemp"; // 1209・1210
+        pub const COPY: &str = "run_checks:copy"; // 1220〜1233(1 件ごと。対象は写す元のファイル)
+        pub const GIT: &str = "run_checks:git"; // 1239・1241・1244・1248
+        pub const COMMAND: &str = "run_checks:command"; // 1257
+        pub const SIGNALS: &str = "run_checks:signals"; // 1214 の `with` の終わり
+        pub const RMTREE: &str = "run_checks:rmtree"; // 1280・1281
+        pub const CHECK_CURRENT: &str = "check_current"; // 1191・1282
+        pub const KEPT_PART: &str = "kept_part"; // 1287
+        pub const OUTPUT_JSON: &str = "output_json"; // 1298
+
+        pub const ALL: [&str; 9] = [
+            MKDTEMP,
+            COPY,
+            GIT,
+            COMMAND,
+            SIGNALS,
+            RMTREE,
+            CHECK_CURRENT,
+            KEPT_PART,
+            OUTPUT_JSON,
+        ];
     }
 
     /// 知っている地点か(検査専用の入口が、名前の書き間違いを見つける)。
@@ -154,6 +188,11 @@ pub trait Inject {
     fn no_passwd(&self) -> bool {
         false
     }
+
+    /// 次の一時フォルダの名前の 8 文字。`None` なら乱数で作る。
+    fn temp_name(&mut self) -> Option<String> {
+        None
+    }
 }
 
 /// 差し込みなし。
@@ -166,14 +205,15 @@ mod tests {
     use super::*;
 
     #[test]
-    fn site_names_are_unique_and_the_later_units_have_empty_lists() {
-        let mut names: Vec<&str> = sites::ALL.iter().chain(&sites::EXE).copied().collect();
+    fn site_names_are_unique_and_known() {
+        let own = sites::ALL.iter().chain(&sites::EXE);
+        let later = sites::r4v2::ALL.iter().chain(&sites::r4v3::ALL);
+        let mut names: Vec<&str> = own.chain(later).copied().collect();
         let count = names.len();
         names.sort_unstable();
         names.dedup();
         assert_eq!(names.len(), count);
         assert!(names.iter().all(|name| sites::known(name)));
         assert!(!sites::known("open"));
-        assert!(sites::r4v2::ALL.is_empty() && sites::r4v3::ALL.is_empty());
     }
 }

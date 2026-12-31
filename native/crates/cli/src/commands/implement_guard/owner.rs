@@ -102,16 +102,30 @@ fn remove_mark(shell: &mut Shell) -> Flow<()> {
     shell.tool_point("rm-mark")
 }
 
+/// 後始末が途中で止まった理由。
+pub enum Stopped {
+    /// 後始末の途中で受けた信号などで、もう終わり方が決まった。
+    Exit(Exit),
+    /// その行の命令が失敗した(終了値 1)。
+    Failed(u32),
+}
+
+impl From<Exit> for Stopped {
+    fn from(exit: Exit) -> Self {
+        Self::Exit(exit)
+    }
+}
+
 /// `cleanup_tmp` の take の段(EXIT の罠・`on_signal`・終わりの信号の 3 つの道で同じ)。
-/// 罠の中の `rm` の失敗は、罠の中の errexit で終了値 1(後の段を消さない)。
-pub fn cleanup_tmp(shell: &mut Shell) -> Result<(), Exit> {
+/// `rm` か NOTE の失敗は、その行を返す(後の段を消さない)。どう終わるかは、呼んだ道で違う。
+pub fn cleanup_tmp(shell: &mut Shell) -> Result<(), Stopped> {
     if let Some(work) = shell.work.clone()
         && !work.is_empty()
     {
         let ok = remove_tree(shell, &work);
         shell.tool_point("trap-rm-work")?;
         if !ok {
-            return Err(Exit::Code(1));
+            return Err(Stopped::Failed(sites::CLEANUP_TMP_RM.err_line));
         }
     }
     let new_state = shell.take.new_state.clone();
@@ -119,7 +133,7 @@ pub fn cleanup_tmp(shell: &mut Shell) -> Result<(), Exit> {
         let ok = remove_tree(shell, &new_state);
         shell.tool_point("trap-rm-state")?;
         if !ok {
-            return Err(Exit::Code(1));
+            return Err(Stopped::Failed(sites::CLEANUP_STATE_RM.err_line));
         }
     }
     if !shell.take.done && !shell.take.new_mark.is_empty() {
@@ -144,7 +158,7 @@ pub fn cleanup_tmp(shell: &mut Shell) -> Result<(), Exit> {
             let mut line = head.as_bytes().to_vec();
             line.extend_from_slice(&mark);
             if !shell.echo_err_raw(site, &line)? {
-                return Err(Exit::Code(1));
+                return Err(Stopped::Failed(site.err_line));
             }
             shell.checkpoint()?;
         }
