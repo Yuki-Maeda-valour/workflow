@@ -591,6 +591,13 @@ def e3(d):
             failed += old.code != 0
             stops_like_old(f'e3 {where}', scene, close, old, new, d)
             d.add('e3')
+    # 標準入力だけを閉じた形は、入口が止めない。残りの場面も全部、製品の形で旧版と比べる
+    names = {scene.name for scene in chosen}
+    for scene in scenes():
+        if not scene.entry_only and scene.name not in names:
+            old, new = (d.run(scene, side, close=(0,)) for side in ('old=rust', 'rust'))
+            stops_like_old(f'e3 {scene.name} 閉じた (0,)', scene, (0,), old, new, d)
+            d.add('e3')
     # `sh` で起動しても同じ形で止まる(bash は、閉じた 2 に入口のファイル自身を開くので、見つけ方が違う)
     for name in ('take', 'ere'):
         for close in CLOSED[1:]:
@@ -821,7 +828,7 @@ def selftest(d):
 
 GROUPS = {'e1': e1, 'e2': e2, 'e3': e3, 'e4': e4, 'e5': e5, 'broken': broken, 'yaml': profiles, 'selftest': selftest}
 # 群ごとの項目の数。Linux と Mac で同じ(Mac で流さない場面は無い)。
-EXPECTED = {'e1': 90, 'e2': 64, 'e3': 223, 'e4': 60, 'e5': 74, 'broken': 12, 'yaml': 3, 'selftest': 10}
+EXPECTED = {'e1': 90, 'e2': 64, 'e3': 258, 'e4': 60, 'e5': 74, 'broken': 12, 'yaml': 3, 'selftest': 10}
 
 
 def main(argv=None):

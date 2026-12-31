@@ -52,7 +52,7 @@ Python 3.10 以上・PyYAML・bash など、上の条件は引き続き適用す
 | 設定・状況 | 入口の動き |
 |---|---|
 | 未設定・`legacy` | `resolve-task-dir` は同梱の旧 Python を、`diff-snapshot` と `implement-guard` は同梱の旧版(`.sh`)を起動する。未登録コマンドは `ERROR [legacy-unavailable]` と Rust 指定の案内を標準エラーへ出して終了 2 |
-| `rust` | OS・CPU・配布物を検査し、選んだ 1 本を起動する。`diff-snapshot` と `implement-guard` は、標準出力か標準エラーが閉じていれば、先に `ERROR [stdio]` を出して終了 1 |
+| `rust` | OS・CPU・配布物を検査し、選んだ 1 本を起動する。`diff-snapshot` と `implement-guard` は、標準出力か標準エラーが閉じていれば、先に `ERROR [stdio]` を出して終了 1(標準エラーが閉じていれば、文は出ない) |
 | 空文字・ほかの値 | `ERROR [engine]` を標準エラーへ出して終了 2。未設定とは区別する |
 | 対応外・OS の版が下限未満・検査不能・配布物の欠落や不正・ハッシュ不一致 | 理由を標準エラーへ出して終了 1。実行ファイルを起動しない |
 | Rust 起動後 | Rust の出力と終了コードをそのまま返す。不明なコマンド・不正な引数は終了 2 |
@@ -157,7 +157,7 @@ bash "<プラグインルート>/bin/dev-workflow/launch.sh" implement-guard <�
 ```
 
 - `<プラグインルート>` は、do-task のフォルダ(`SKILL.md` があるフォルダ)の 2 つ上の絶対パスである。`setup.sh` で入れたときも同じ形になる。
-- 引数・標準出力・終了値は、旧版の `diff-snapshot.sh`・`implement-guard.sh` の直接の起動と同じである。文書の中の `diff-snapshot.sh`・`implement-guard.sh` という名前は、道具の名前として読み、起動はこの形で行う。
+- 引数・標準出力・終了値は、旧版の `diff-snapshot.sh`・`implement-guard.sh` の直接の起動と同じである。文書の中の `diff-snapshot.sh`・`implement-guard.sh`・`diff-snapshot`・`implement-guard`(`implement-guard cleanup` のように後ろに引数が付く書き方も)は、道具の名前として読み、起動はこの形で行う。
 - `sh` ではなく `bash` で起動する。`sh` の実体によっては、名前に `.` を含む環境変数と、export した bash の関数が、旧版へ渡らない。無人ループの許可の判定も、`bash` の形なら旧版の直接の起動と同じになる。
 - 入口が止めたときの終了値は 1 か 2 で、標準エラーが `ERROR [<理由>]` で始まる。各手順の表に無い終了値として、止めて報告する。旧版へ切り替えない。
 - 途中で `DEV_WORKFLOW_ENGINE` が変わってもよい。記録の形・承認の値・機密指定の確認の値は、両方の版で同じである。

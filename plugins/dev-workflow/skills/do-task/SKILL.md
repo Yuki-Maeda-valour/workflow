@@ -372,7 +372,7 @@ implementer の報告後、以下を検証する。Issue 方式は先に [Issue 
 - 控えた値が無い Phase 4(再開モードの最初の機械検証・検証のみモード・外部 implementer の後の Phase 4)では照らさない。
 
 1. **diff スナップショット**: `bash "<プラグインルート>/bin/dev-workflow/launch.sh" diff-snapshot` で `.claude/reviews/diff-{TASK_NAME}-iter{ITER}.md` を生成する
-   - (基準コミットからの追跡差分 + インデックス(ステージした内容を置く所)+ 途中 commit + 未追跡。secret_paths・`.claude/` の状態ファイル・基準時点から在った未追跡は除外)。
+   - (基準コミットからの追跡差分 + インデックス(ステージした内容を置く所)+ 途中 commit + 未追跡。secret_paths・`.claude/` の状態ファイル・基準時点から在った未追跡は除外)。[起動の形](references/runtime-requirements.md#diff-スナップショットと実装の前後の保護の起動)に従う。
    - 無人では基準・開始時・現在の profile 集合を `--secret-profile-ref` で固定し、同じ集合を内蔵レビュー・外部のパッチ・commit 除外にも渡す。
    - **終了コード 0 か 21 のときだけ Phase 4 の突合へ進む** — それ以外(2 / 4 / 20 / 22 と契約表に無いコード)は終了コードと stderr をそのまま報告して停止する(無人では失敗扱い — D10・D19)。
    - 対象が git リポジトリでないときは生成できないので、その旨を報告し、対象ファイルを直接読んで突合し、Phase 6 の独立レビューへは diff の代わりに『基準なし・非 git』の旨と対象ファイル表のパスを渡す(タスク MD に基準行があるのに git リポジトリでないと判定されたら、続行せず停止して報告する)。
