@@ -82,7 +82,7 @@ LEGACY = SCRIPTS / 'host-check.py'
 GUARD = SCRIPTS / 'environment-guard.py'
 LEGACY_SHA256 = {
     LEGACY: '167012bcc5758c157af22b26d10b1142fe9149c2c0b0845cec1a4d09229c5923',
-    GUARD: '12ae98e98e21d2212058051067cc289e28c197c718f05f8da0ea90516544ccfb',
+    GUARD: '61ce867748bdd5115544d2e37db67f9d316edfff9c417d9c9754b0f0241dab1d',
 }
 CASES_JSON = HERE / 'r4h_fixtures/r4h3_cases.json'
 OLD_TESTS = ROOT / 'scripts/test_host_check.py'

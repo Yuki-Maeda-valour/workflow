@@ -22,7 +22,7 @@ use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-const MAX_FILE: u64 = 8 * 1024 * 1024;
+const MAX_FILE: u64 = 16 * 1024 * 1024;
 
 /// テストの一時フォルダ。作った正確なパスだけを、終わりに消す。
 pub struct Dir(pub PathBuf);

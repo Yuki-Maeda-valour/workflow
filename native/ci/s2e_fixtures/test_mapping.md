@@ -3,10 +3,10 @@
 `native/ci/check_s2e.py` の `TEST_MAPPING` から作る。直すときは `TEST_MAPPING` を直し、
 `python3 -B native/ci/check_s2e.py --write-mapping` で作り直す。
 
-- 全 117 テスト: 旧新の両方で比較 54・Rust の検査へ置換 51・対象外 12
-- うち比較済み・実装済みの Rust のテスト・対象外: 117 件・「予定」(まだ作っていない比較。0 件でなければ不合格): 0 件
-- 「実装済み」を含む行: 53 件
-- U2 の差(テストの配布物に guard が無い): 「旧新の両方で比較」の行のうち、既存テストの本文が bootstrap を使い、旧 guard を足した配布物で固定入力を作り直すテスト: 53 件(「Rust の検査へ置換」・対象外の行は数えない)
+- 全 119 テスト: 旧新の両方で比較 56・Rust の検査へ置換 51・対象外 12
+- うち比較済み・実装済みの Rust のテスト・対象外: 119 件・「予定」(まだ作っていない比較。0 件でなければ不合格): 0 件
+- 「実装済み」を含む行: 54 件
+- U2 の差(テストの配布物に guard が無い): 「旧新の両方で比較」の行のうち、既存テストの本文が bootstrap を使い、旧 guard を足した配布物で固定入力を作り直すテスト: 54 件(「Rust の検査へ置換」・対象外の行は数えない)
 - 読み込み器を通すテストと、Python の内部だけを観察するテストは、理由を書いて対象外にした。
 
 - 最後の欄は、指す比較のうち「Linux だけ」の印の項目(Mac の経路では流さない)。印は `s2e_commands.py` の項目の一覧から作る。
@@ -18,6 +18,8 @@
 | `EnvironmentGuardTests.test_source_fixed_output_and_skill_change` | 旧新の両方で比較 | 比較[verify-edit-plugin-file, verify-edit-plugin-file-same-size, verify-skill-edit, x-source-guard-changed] | - |
 | `EnvironmentGuardTests.test_copy_modified` | 旧新の両方で比較 | 比較[verify-copy-edit, verify-copy-remove, verify-copy-add, verify-copy-chmod, verify-copy-dir-chmod] | - |
 | `EnvironmentGuardTests.test_manifest_and_hash_forgery` | 旧新の両方で比較 | 比較[x-forged-state, verify-state-edit, verify-state-remove] | - |
+| `EnvironmentGuardMoreTests.test_builtin_plugins_without_install_path` | 旧新の両方で比較 | 比較[builtin-inventory](内蔵の項目の控え・増減・版や範囲の変化・installPath のある重なり) | - |
+| `EnvironmentGuardMoreTests.test_only_exact_builtin_id_may_omit_install_path` | 旧新の両方で比較 | 比較[builtin-inventory] と 実装済み: pyjson.rs の一覧の固定期待(json_text_cases.json の id の形) | - |
 | `EnvironmentGuardTests.test_new_and_removed_empty_directories` | 旧新の両方で比較 | 比較[x-empty-dir-plugin-add, x-empty-dir-plugin-remove, x-empty-dir-copy-add, x-empty-dir-copy-remove, x-empty-dir-skills-add, x-empty-dir-skills-remove] | - |
 | `EnvironmentGuardTests.test_missing_then_added_user_setting` | 旧新の両方で比較 | 比較[verify-cache-created, verify-shell-created, verify-xdg-config-created] | - |
 | `EnvironmentGuardTests.test_quoted_continued_include_normal_and_change` | 旧新の両方で比較 | 比較[include-quoted, include-plain, include-chain, git-duplicate-include] | - |

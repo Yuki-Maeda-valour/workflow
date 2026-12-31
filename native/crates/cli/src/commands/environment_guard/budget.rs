@@ -1,4 +1,4 @@
-//! 観測 1 回ごとの予算(旧版の `Budget`)。項目 10,000・1 ファイル 8 MiB・総量 64 MiB・15 秒。
+//! 観測 1 回ごとの予算(旧版の `Budget`)。項目 10,000・1 ファイル 16 MiB・総量 128 MiB・15 秒。
 //!
 //! C0b の `dev_workflow_core::budget::Budget` が旧版と同じ順序を守れるので、それを使う。
 //! - `tick`: 項目の加算 → 項目上限 → 期限(旧版は `entries > MAX or now > deadline` の 1 文)。
@@ -14,8 +14,10 @@ use dev_workflow_platform::environment_guard as os;
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
-pub const MAX_FILE: u64 = 8 * 1024 * 1024;
-pub const MAX_TOTAL: u64 = 64 * 1024 * 1024;
+pub const MAX_FILE: u64 = 16 * 1024 * 1024;
+pub const MAX_TOTAL: u64 = 128 * 1024 * 1024;
+/// Git 設定の解析で受け取る出力の上限(旧版の `MAX_GIT_OUTPUT`)。
+pub const MAX_GIT_OUTPUT: u64 = 8 * 1024 * 1024;
 pub const MAX_ENTRIES: u64 = 10_000;
 pub const MAX_SECONDS: u64 = 15;
 
@@ -186,7 +188,7 @@ mod tests {
         assert_eq!(budget.bytes(), MAX_TOTAL);
         budget.reserve(0).unwrap();
         assert_eq!(message(budget.reserve(1)), RESERVE_STOP);
-        // 総量の直前: 64 MiB から 1 バイト足りない所に 1 バイトは入り、次の 1 バイトで止まる。
+        // 総量の直前: 128 MiB から 1 バイト足りない所に 1 バイトは入り、次の 1 バイトで止まる。
         let mut near = EnvBudget::new();
         for _ in 0..7 {
             near.reserve(MAX_FILE).unwrap();

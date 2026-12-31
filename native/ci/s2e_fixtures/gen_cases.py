@@ -166,7 +166,7 @@ def make_path():
 
 # ---------------------------------------------------------------- json
 
-OLD_GUARD_SHA256 = "12ae98e98e21d2212058051067cc289e28c197c718f05f8da0ea90516544ccfb"
+OLD_GUARD_SHA256 = "61ce867748bdd5115544d2e37db67f9d316edfff9c417d9c9754b0f0241dab1d"
 GUARD_PATH = HERE.parents[2] / "plugins/dev-workflow/skills/ship-task/scripts/environment-guard.py"
 
 
@@ -2320,8 +2320,8 @@ def make_child():
 # そのまま残す。一時フォルダの絶対パスは `{r}` に置き換える。
 
 OBSERVE_HOME = "/fixture-home"
-MAX_FILE = 8 * 1024 * 1024
-MAX_TOTAL = 64 * 1024 * 1024
+MAX_FILE = 16 * 1024 * 1024
+MAX_TOTAL = 128 * 1024 * 1024
 MASKED = "*"
 # 種類ごとに、その実行ごとに変わる位置(0 始まり。0 番は種類の名前)。
 MASK_POSITIONS = {

@@ -17,8 +17,9 @@ import sys
 import time
 import unicodedata
 
-MAX_FILE = 8 * 1024 * 1024
-MAX_TOTAL = 64 * 1024 * 1024
+MAX_FILE = 16 * 1024 * 1024
+MAX_TOTAL = 128 * 1024 * 1024
+MAX_GIT_OUTPUT = 8 * 1024 * 1024
 MAX_ENTRIES = 10000
 MAX_SECONDS = 15.0
 
@@ -599,12 +600,12 @@ def git_config_output(argv, raw, env, budget):
                     if not pending:
                         poll.unregister(stream); stream.close()
                 else:
-                    chunk = os.read(stream.fileno(), min(65536, MAX_FILE - len(output) + 1))
+                    chunk = os.read(stream.fileno(), min(65536, MAX_GIT_OUTPUT - len(output) + 1))
                     if not chunk:
                         poll.unregister(stream); stream.close()
                     else:
                         output.extend(chunk)
-                        if len(output) > MAX_FILE:
+                        if len(output) > MAX_GIT_OUTPUT:
                             raise Stop('Git 設定の解析出力がバイト上限を超える')
         try:
             code = proc.wait(timeout=max(.01, deadline - time.monotonic()))

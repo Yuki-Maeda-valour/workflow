@@ -54,8 +54,9 @@ CF_VARIABLE = '__CF_USER_TEXT_ENCODING'
 U3_NEW_STDERR = 'ERROR [environment-guard] hook は R4P まで旧版の判定器で実行する\n'.encode()
 GEN_PATH = HERE / 's2e_fixtures/gen_cases.py'
 GUARD_REL = 'plugin/skills/ship-task/scripts/environment-guard.py'
-MAX_FILE = 8 * 1024 * 1024
-MAX_TOTAL = 64 * 1024 * 1024
+MAX_FILE = 16 * 1024 * 1024
+MAX_TOTAL = 128 * 1024 * 1024
+MAX_GIT_OUTPUT = 8 * 1024 * 1024
 MAX_ENTRIES = 10000
 
 _GEN = None
@@ -1492,6 +1493,12 @@ def extra_cases():
     add('special-settings-mode-0200', _layout_without(base(), 'home/.claude/settings.json') + [L('home/.claude/settings.json', body='{}', mode=0o200)], [BS('a')])
     add('settings-size-limit', _layout_without(base(), 'home/.claude/settings.json') + [L('home/.claude/settings.json', size=MAX_FILE)], [BS('a'), CMD('verify')])
     add('settings-size-over', _layout_without(base(), 'home/.claude/settings.json') + [L('home/.claude/settings.json', size=MAX_FILE + 1)], [BS('a')])
+    # Git 設定の解析で受け取る出力の上限(8 MiB)の端。ファイルの上限(16 MiB)とは別の定数で、本物の git が出力する。
+    # `--list --null` の出力は「include.path\n/s2e-none\0」と「s2e.v\n<値>\0」なので、値の長さで合計を決める。
+    around = len(b'include.path\n/s2e-none\0' + b's2e.v\n' + b'\0')
+    for name, length, runs in (('limit', MAX_GIT_OUTPUT, [BS('a'), CMD('verify')]), ('over', MAX_GIT_OUTPUT + 1, [BS('a')])):
+        body = '[include]\n\tpath = /s2e-none\n[s2e]\n\tv = ' + 'x' * (length - around) + '\n'
+        add('git-output-' + name, _layout_without(base(), 'home/.gitconfig') + [L('home/.gitconfig', body=body)], runs)
     add('state-fifo', base(), [BS('a'), op({'op': 'rm', 'path': 'out/a/environment.json'}, {'op': 'fifo', 'path': 'out/a/environment.json'}, args=CMD('verify')),
                                 CMD('host-settings'), CMD('host-allowlist')])
     add('reused-output', base(), [op({'op': 'mkdir', 'path': 'out/a'}, {'op': 'write', 'path': 'out/a/environment-guard.py', 'body': 'raise SystemExit(0)'}, args=BS('a')),
@@ -1655,7 +1662,7 @@ def _filler_entries(count):
 
 
 def _filler_bytes(size):
-    """合計の読取バイト数を `size` 増やす(1 ファイル 8 MiB 以下に分ける)。"""
+    """合計の読取バイト数を `size` 増やす(1 ファイル 16 MiB 以下に分ける)。"""
     g = gen()
     items, number = [], 0
     while size > 0:

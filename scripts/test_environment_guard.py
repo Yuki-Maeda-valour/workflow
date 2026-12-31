@@ -54,14 +54,14 @@ class NativeDistributionEnvironmentTests(unittest.TestCase):
             spec = importlib.util.spec_from_file_location('native_environment_guard', SCRIPT)
             guard = importlib.util.module_from_spec(spec)
             spec.loader.exec_module(guard)
-            self.assertEqual((guard.MAX_FILE, guard.MAX_TOTAL, guard.MAX_ENTRIES, guard.MAX_SECONDS),
-                             (8 * 1024 * 1024, 64 * 1024 * 1024, 10_000, 15.0))
+            self.assertEqual((guard.MAX_FILE, guard.MAX_TOTAL, guard.MAX_GIT_OUTPUT, guard.MAX_ENTRIES, guard.MAX_SECONDS),
+                             (16 * 1024 * 1024, 128 * 1024 * 1024, 8 * 1024 * 1024, 10_000, 15.0))
             paths = list(root.rglob('*'))
             file_bytes = {path.relative_to(root).as_posix(): path.stat().st_size
                           for path in paths if path.is_file()}
             self.assertLessEqual(max(file_bytes.values()), 8 * 1024 * 1024)
             plugin_bytes = sum(file_bytes.values())
-            self.assertLessEqual(plugin_bytes, 64 * 1024 * 1024)
+            self.assertLessEqual(plugin_bytes, 128 * 1024 * 1024)
             self.assertLessEqual(len(paths), 10_000)
             bundle = base / 'retained'
             boot, bootstrap_seconds = run('bootstrap', '--root', root, '--output', bundle)
@@ -92,7 +92,7 @@ class NativeDistributionEnvironmentTests(unittest.TestCase):
                 current = guard.snapshot(root, held['specs'], held['inventory'], expected=held['entries'])
             self.assertEqual(current, held['entries'])
             self.assertGreaterEqual(budget.bytes, plugin_bytes + settings.stat().st_size + config.stat().st_size)
-            self.assertLessEqual(budget.bytes, 64 * 1024 * 1024)
+            self.assertLessEqual(budget.bytes, 128 * 1024 * 1024)
             self.assertLessEqual(budget.entries, 10_000)
 
             # 実行前に一致した保持コピーの共通入口を、両版で実行する。
@@ -623,7 +623,7 @@ class HostSettingsTests(unittest.TestCase):
         self.assertEqual(p.returncode, 20, p.stderr)
 
         large_cfg = self.home / 'large-config'; large_cfg.mkdir()
-        (large_cfg / 'settings.json').write_bytes(b'x' * (8 * 1024 * 1024 + 1))
+        (large_cfg / 'settings.json').write_bytes(b'x' * (16 * 1024 * 1024 + 1))
         self.bundle = self.base / 'large-bundle'
         self.env['CLAUDE_CONFIG_DIR'] = str(large_cfg)
         p = self.run_guard('bootstrap', '--root', self.root, '--output', self.bundle)
@@ -972,7 +972,7 @@ class GitConfigOutputTests(unittest.TestCase):
             raw = real_read(fd, size); lengths.append(len(raw)); return raw
         def start(*args, **kwargs):
             p = real_popen(*args, **kwargs); processes.append(p); return p
-        with mock.patch.dict(os.environ, {'HOME':'/'+'x'*2000}), mock.patch.object(mod,'MAX_FILE',1024), mock.patch.object(mod.os,'read',side_effect=read), mock.patch.object(mod.subprocess,'Popen',side_effect=start):
+        with mock.patch.dict(os.environ, {'HOME':'/'+'x'*2000}), mock.patch.object(mod,'MAX_GIT_OUTPUT',1024), mock.patch.object(mod.os,'read',side_effect=read), mock.patch.object(mod.subprocess,'Popen',side_effect=start):
             with self.assertRaises(mod.Stop):
                 mod.includes(self.home/'config', b'[include]\n'+b'path=~\n'*10)
         self.assertLessEqual(sum(lengths), 1025 + 150)
