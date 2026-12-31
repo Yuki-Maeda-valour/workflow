@@ -207,3 +207,97 @@ fn standalone_helper_recursion_boundaries_include_scanner_lookahead_and_construc
         assert_eq!(result, expected, "{id}");
     }
 }
+fn dashes(n: usize, leaf: &str) -> String {
+    format!("a:\n {}{leaf}", "- ".repeat(n))
+}
+fn keys(n: usize, leaf: &str) -> String {
+    let lines: String = (1..=n).map(|i| format!("{}b:\n", " ".repeat(i))).collect();
+    format!("a:\n{lines}{}{leaf}", " ".repeat(n + 1))
+}
+/// A sequence at the same column as the innermost key.
+fn indentless(n: usize, leaf: &str) -> String {
+    keys(n - 1, &format!("b:\n{}- {leaf}", " ".repeat(n)))
+}
+type Shape<'a> = (&'a str, usize, &'a dyn Fn(usize) -> String);
+/// Each shape is accepted at its deepest count and refused one level further. The counts were
+/// measured with the standalone helper (CPython 3.10.11, PyYAML 6.0.3).
+fn assert_boundaries(shapes: &[Shape<'_>]) {
+    let accepted = |input: &str| {
+        let input = format!("{input}secret_paths: [x]\n");
+        let policy =
+            SnapshotYamlPolicy::python_3_10(LegacyIntLimit::from_python_value(4300).unwrap());
+        match snapshot_patterns(input.as_bytes(), policy) {
+            Ok(values) => {
+                assert_eq!(values, ["x".into()]);
+                true
+            }
+            Err(error) => {
+                assert_eq!(error, SnapshotProfileError::UnreadableYaml);
+                false
+            }
+        }
+    };
+    for (name, deepest, build) in shapes {
+        assert!(accepted(&build(*deepest)), "{name} {deepest}");
+        assert!(!accepted(&build(deepest + 1)), "{name} {}", deepest + 1);
+    }
+}
+/// The line break after a plain scalar is one call deeper than the scalar itself.
+#[test]
+fn a_line_break_after_a_plain_scalar_uses_the_legacy_depth() {
+    assert_boundaries(&[
+        ("dashes", 489, &|n| dashes(n, "x\n")),
+        ("dashes, CRLF", 489, &|n| dashes(n, "x\r\n")),
+        ("dashes, U+2028", 489, &|n| dashes(n, "x\u{2028}")),
+        ("dashes, mapping", 488, &|n| dashes(n, "b: x\n")),
+        ("keys", 489, &|n| keys(n, "x\n")),
+        ("keys, mapping", 488, &|n| keys(n, "c: x\n")),
+        ("indentless", 489, &|n| indentless(n, "x\n")),
+        ("flow mapping", 489, &|n| {
+            format!("a: {}x\n{}\n", "{a: ".repeat(n), " }".repeat(n))
+        }),
+        // These do not read a line break inside the plain scalar.
+        ("comment after the scalar", 490, &|n| dashes(n, "x # c\n")),
+        ("no scalar", 490, &|n| dashes(n, "\n")),
+        ("quoted scalar", 489, &|n| dashes(n, "\"x\"\n")),
+    ]);
+}
+/// The first break in a quoted scalar is one call above every later one.
+#[test]
+fn a_blank_line_in_a_quoted_scalar_uses_the_legacy_depth() {
+    let double = |n: usize| format!("\"x\n\n{}y\"\n", " ".repeat(2 * n + 2));
+    let single = |n: usize| format!("'x\n\n{}y'\n", " ".repeat(n + 2));
+    assert_boundaries(&[
+        ("dashes, double", 488, &|n| dashes(n, &double(n))),
+        ("indentless, single", 488, &|n| indentless(n, &single(n))),
+        ("one break", 489, &|n| {
+            dashes(n, &format!("'x\n{}y'\n", " ".repeat(2 * n + 2)))
+        }),
+    ]);
+}
+#[test]
+fn a_block_scalar_uses_the_legacy_depth() {
+    let leaf = |indent: usize| format!("|\n{}x\n", " ".repeat(indent));
+    assert_boundaries(&[
+        ("indentless, literal", 488, &|n| indentless(n, &leaf(n + 3))),
+        ("dashes, literal", 489, &|n| dashes(n, &leaf(2 * n + 3))),
+    ]);
+}
+/// An escape in a tag is marked two calls deeper than the tag.
+#[test]
+fn an_escaped_tag_uses_the_legacy_depth() {
+    assert_boundaries(&[
+        ("indentless", 488, &|n| indentless(n, "!!s%74r x\n")),
+        ("dashes", 489, &|n| dashes(n, "!!s%74r x\n")),
+        ("dashes, no escape", 489, &|n| dashes(n, "!!str x\n")),
+    ]);
+}
+/// An item that may still become a key makes the scanner compare token numbers.
+#[test]
+fn a_pending_simple_key_uses_the_legacy_depth() {
+    assert_boundaries(&[
+        ("dashes, pair", 488, &|n| dashes(n, "[a: b]\n")),
+        ("indentless, flow", 488, &|n| indentless(n, "[x]\n")),
+        ("dashes, flow", 489, &|n| dashes(n, "[x]\n")),
+    ]);
+}
