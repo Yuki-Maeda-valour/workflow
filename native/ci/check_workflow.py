@@ -9,6 +9,7 @@ from pathlib import Path
 import re
 import sys
 
+import mac_scope_form
 from make_dist import read_json, write_json
 from source_input_hash import ROOT
 
@@ -882,7 +883,7 @@ def write_bundles(root=ROOT):
     if problems:
         raise ValueError("MAC_BUNDLES を直してください: " + " / ".join(problems))
     path = Path(root) / ".github/workflows/native.yml"
-    document = read_json(path)
+    document = mac_scope_form.remove_scope(read_json(path))
     jobs = document.get("jobs") if isinstance(document, dict) else None
     if not isinstance(jobs, dict) or not isinstance(jobs.get("distribution"), dict):
         raise ValueError("native.yml に jobs と distribution が必要です")
@@ -890,8 +891,22 @@ def write_bundles(root=ROOT):
     jobs = {name: bundle_job(name) if name in MAC_BUNDLES else job for name, job in jobs.items()
             if name in MAC_BUNDLES or BUNDLE_NAME.fullmatch(name) is None}
     jobs.update({name: bundle_job(name) for name in MAC_BUNDLES if name not in jobs})
+    # 判定のジョブは add_scope が作り直すので、形が崩れた物も捨てる。
+    jobs.pop(mac_scope_form.RESULT, None)
     jobs["distribution"] = {**jobs["distribution"], "needs": distribution_needs(jobs)}
-    write_json(path, {**document, "jobs": jobs})
+    write_json(path, mac_scope_form.add_scope({**document, "jobs": jobs}))
+
+
+def full_form(document):
+    """native.yml(選ぶ形)を、決まりを当てる「全部の形」へ戻した控えと、選ぶ形の問題を返す(#630)。"""
+    try:
+        full = mac_scope_form.remove_scope(document)
+        if mac_scope_form.exact(document, full):
+            return full, []
+        problem = "Mac の比較を選ぶ形が、mac_scope_form.py が作る形と違います"
+    except (AttributeError, KeyError, TypeError, ValueError) as error:
+        full, problem = document, f"Mac の比較を選ぶ形を読めません: {error}"
+    return full, [f"{problem}({WRITE_BUNDLES_COMMAND} で書き直せます)"]
 
 
 def check_native_required(document):
@@ -1271,18 +1286,19 @@ def check_workflows(root=ROOT):
         if path.is_symlink() or not path.is_file():
             problems.append(f"{path.name}: 通常ファイルが必要です")
             continue
+        errors = []
         try:
             document = read_json(path)
-            errors = check_document(document)
+            if path.name == "native.yml":
+                # 今までの決まりは、流す物を選ばない「全部の形」に、1 つも緩めずに当てる。
+                document, errors = full_form(document)
+            errors = [*errors, *check_document(document)]
         except (OSError, ValueError) as error:
             document = None
             errors = [f"JSON 形式の YAML が必要です(重複キーも拒否します): {error}"]
         if path.name == "native.yml":
-            try:
-                native = read_json(path)
-                errors = [*errors, *check_native_bundles(native), *check_native_required(native)]
-            except (OSError, ValueError):
-                pass
+            if document is not None:
+                errors = [*errors, *check_native_bundles(document), *check_native_required(document)]
         elif isinstance(document, dict) and isinstance(document.get("jobs"), dict):
             errors = [*errors, *(f"{name}: まとめたジョブを置けるのは native.yml だけです"
                                  for name in document["jobs"] if name in MAC_BUNDLES)]

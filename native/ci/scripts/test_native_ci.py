@@ -31,6 +31,7 @@ import check_probe
 import check_resolve_task_dir
 import check_workflow
 import mac_coverage
+import mac_scope_form
 import make_dist
 import source_input_hash as source_hash
 
@@ -53,8 +54,14 @@ DISTRIBUTION_NEEDS_BEFORE_603 = {
 }
 
 
-def actual_workflow():
+def scoped_workflow():
+    """今の native.yml そのもの(流す Mac の比較を選ぶ形。#630)。ファイルに書く物には、こちらを使う。"""
     return make_dist.read_json(source_hash.ROOT / ".github/workflows/native.yml")
+
+
+def actual_workflow():
+    """選ぶ仕組みを外した native.yml(全部の形)。形の確かめには、check_workflow.py と同じく、こちらを使う。"""
+    return mac_scope_form.remove_scope(scoped_workflow())
 
 
 def opened_workflow():
@@ -514,7 +521,7 @@ class WorkflowTests(TempCase):
         document["name"] = "Distribution check"
         folder = self.root / ".github/workflows"
         folder.mkdir(parents=True)
-        make_dist.write_json(folder / "native.yml", actual_workflow())
+        make_dist.write_json(folder / "native.yml", scoped_workflow())
         make_dist.write_json(folder / "dist-check.yml", document)
         self.assertEqual(check_workflow.check_workflows(self.root), [])
         document.pop("concurrency")
@@ -558,7 +565,7 @@ class WorkflowTests(TempCase):
         job["steps"][2]["run"] = "python3 -B native/ci/check_distribution.py"
         folder = self.root / ".github/workflows"
         folder.mkdir(parents=True)
-        make_dist.write_json(folder / "native.yml", actual_workflow())
+        make_dist.write_json(folder / "native.yml", scoped_workflow())
         make_dist.write_json(folder / "dist-check.yml", document)
         self.assertEqual(check_workflow.check_workflows(self.root), [])
         for mutate in (
@@ -606,7 +613,8 @@ class WorkflowTests(TempCase):
                 changed = copy.deepcopy(self.document)
                 changed["jobs"][name]["strategy"]["matrix"]["include"].pop()
                 self.assertTrue(check_workflow.check_native_required(changed))
-        self.write(".github/workflows/native.yml", json.dumps({**self.document, "jobs": {k: v for k, v in self.document["jobs"].items() if k != "r4e"}}).encode())
+        self.write(".github/workflows/native.yml", json.dumps(mac_scope_form.add_scope(
+            {**self.document, "jobs": {k: v for k, v in self.document["jobs"].items() if k != "r4e"}})).encode())
         self.assertTrue(any("r4e" in p for p in check_workflow.check_workflows(self.root)))
 
     def test_native_required_jobs_and_r4g_shape_are_checked(self):
@@ -632,7 +640,8 @@ class WorkflowTests(TempCase):
                 self.assertTrue(check_workflow.check_native_required(changed))
         self.assertEqual({(name, needs) for name, _, _, needs in check_workflow.R4G_JOBS},
                          {("r4g", "build"), ("r4g-universal", "combine")})
-        self.write(".github/workflows/native.yml", json.dumps({**self.document, "jobs": {k: v for k, v in self.document["jobs"].items() if k != "r4g"}}).encode())
+        self.write(".github/workflows/native.yml", json.dumps(mac_scope_form.add_scope(
+            {**self.document, "jobs": {k: v for k, v in self.document["jobs"].items() if k != "r4g"}})).encode())
         self.assertTrue(any("r4g" in p for p in check_workflow.check_workflows(self.root)))
 
 
@@ -4022,8 +4031,8 @@ class ImplementGuardConnectionTests(TempCase):
                     changed = copy.deepcopy(self.document)
                     changed["jobs"][name]["needs"] = other
                     self.assertTrue(check_workflow.check_native_required(changed))
-        self.write(".github/workflows/native.yml", json.dumps(
-            {**self.document, "jobs": {k: v for k, v in self.document["jobs"].items() if k != "implement-guard"}}).encode())
+        self.write(".github/workflows/native.yml", json.dumps(mac_scope_form.add_scope(
+            {**self.document, "jobs": {k: v for k, v in self.document["jobs"].items() if k != "implement-guard"}})).encode())
         self.assertTrue(any("implement-guard" in p for p in check_workflow.check_workflows(self.root)))
 
     def test_policy_fixes_the_timeouts_python_and_command_form_of_the_two_jobs(self):
@@ -8384,7 +8393,7 @@ class MacToolsConnectionTests(TempCase):
         # native.yml の検査の全体(check_workflows)でも拒む。
         document = copy.deepcopy(self.document)
         del document["jobs"]["mac-tools"]
-        self.write(".github/workflows/native.yml", json.dumps(document).encode())
+        self.write(".github/workflows/native.yml", json.dumps(mac_scope_form.add_scope(document)).encode())
         self.assertTrue(any("mac-tools: " in problem for problem in check_workflow.check_workflows(self.root)))
 
     def test_the_mac_tools_timeout_is_checked_for_the_operation(self):
@@ -8687,13 +8696,15 @@ class BundleTests(TempCase):
         return self.problems(document)
 
     def write_native(self, document):
+        """全部の形の文書を、native.yml に置く選ぶ形で書く。"""
+        document = mac_scope_form.add_scope(document)
         self.write(".github/workflows/native.yml", (json.dumps(document, ensure_ascii=False, indent=2) + "\n").encode())
 
     def rebuilt(self, document=None):
-        """今の表で --write-bundles を流した後の native.yml。"""
+        """今の表で --write-bundles を流した後の native.yml(全部の形に戻した物)。"""
         self.write_native(self.document if document is None else document)
         check_workflow.write_bundles(self.root)
-        return make_dist.read_json(self.root / ".github/workflows/native.yml")
+        return mac_scope_form.remove_scope(make_dist.read_json(self.root / ".github/workflows/native.yml"))
 
     # (a) 表と実際の native.yml
     def test_the_actual_workflow_matches_the_tables(self):
@@ -9084,7 +9095,7 @@ class BundleTests(TempCase):
             with mock.patch.object(sys, "argv", ["check_workflow.py", "--root", str(self.root), *arguments]), \
                     contextlib.redirect_stderr(io.StringIO()), contextlib.redirect_stdout(io.StringIO()):
                 self.assertEqual(check_workflow.main(), code)
-        repaired = make_dist.read_json(self.root / ".github/workflows/native.yml")
+        repaired = mac_scope_form.remove_scope(make_dist.read_json(self.root / ".github/workflows/native.yml"))
         self.assertEqual(set(repaired["jobs"]), set(self.document["jobs"]))
         self.assertEqual({name: job for name, job in repaired["jobs"].items() if name != "distribution"},
                          {name: job for name, job in self.document["jobs"].items() if name != "distribution"})

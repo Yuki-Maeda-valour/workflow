@@ -20,6 +20,11 @@
     "policy": {
       "runs-on": "ubuntu-24.04",
       "timeout-minutes": 10,
+      "outputs": {
+        "operations": "${{ steps.scope.outputs.operations }}",
+        "jobs": "${{ steps.scope.outputs.jobs }}",
+        "base": "${{ steps.scope.outputs.base }}"
+      },
       "steps": [
         {
           "name": "ソース SHA を取得",
@@ -37,6 +42,11 @@
         {
           "name": "CI のスクリプトをテスト",
           "run": "python3 -B native/ci/build.py test"
+        },
+        {
+          "name": "Mac で流す比較を決める",
+          "id": "scope",
+          "run": "python3 -B native/ci/mac_scope.py plan"
         }
       ]
     },
@@ -289,6 +299,7 @@
     },
     "distribution": {
       "needs": [
+        "policy",
         "build",
         "quality",
         "build-probe",
@@ -300,6 +311,7 @@
         "implement-guard",
         "r4g",
         "s3d",
+        "s3d-mac",
         "s3d-universal",
         "r4a-rest",
         "r4c",
@@ -310,7 +322,9 @@
         "r4d2b",
         "r4d3b",
         "r4d4",
+        "r4d4-mac",
         "r4d5",
+        "r4d5-mac",
         "r4h",
         "d2",
         "d3-guard",
@@ -324,6 +338,7 @@
         "r4n",
         "r4l",
         "r4v",
+        "r4v-mac",
         "r4v-universal",
         "r4m",
         "mac-intel-1",
@@ -348,6 +363,7 @@
         "mac-intel-tools-3",
         "mac-apple-tools-2"
       ],
+      "if": "${{ contains(fromJSON(needs.policy.outputs.jobs), 'distribution') }}",
       "runs-on": "ubuntu-24.04",
       "timeout-minutes": 15,
       "steps": [
@@ -737,10 +753,7 @@
       ]
     },
     "s3d": {
-      "needs": [
-        "build",
-        "mac-tools"
-      ],
+      "needs": "build",
       "strategy": {
         "fail-fast": false,
         "matrix": {
@@ -752,7 +765,72 @@
             {
               "platform": "linux-arm64",
               "runner": "ubuntu-24.04-arm"
-            },
+            }
+          ]
+        }
+      },
+      "runs-on": "${{ matrix.runner }}",
+      "timeout-minutes": 270,
+      "steps": [
+        {
+          "name": "ソース SHA を取得",
+          "uses": "actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+          "with": {
+            "repository": "${{ github.event.pull_request.head.repo.full_name || github.repository }}",
+            "ref": "${{ github.event.pull_request.head.sha || github.sha }}",
+            "persist-credentials": false
+          }
+        },
+        {
+          "name": "ワークフローを検査",
+          "run": "python3 -B native/ci/check_workflow.py"
+        },
+        {
+          "name": "比較用の Python 3.10.11 を用意",
+          "uses": "actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0",
+          "with": {
+            "python-version": "3.10.11"
+          }
+        },
+        {
+          "name": "Rust と比較用の依存を用意",
+          "run": "python3 -B native/ci/build.py prepare --platform '${{ matrix.platform }}'"
+        },
+        {
+          "name": "tar を取得",
+          "uses": "actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093",
+          "with": {
+            "name": "native-build-${{ matrix.platform }}",
+            "path": "${{ runner.temp }}/native-ci/downloads",
+            "merge-multiple": true
+          }
+        },
+        {
+          "name": "Intel Mac の道具を取得",
+          "uses": "actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093",
+          "with": {
+            "pattern": "mac-tools-${{ matrix.platform }}",
+            "path": "${{ runner.temp }}/native-ci/mac-tools",
+            "merge-multiple": true
+          }
+        },
+        {
+          "name": "2 回のビルドの一致を確かめ、1 回目の diff_snapshot_contract で S3D の全体の比較",
+          "run": "python3 -B native/ci/build.py s3d --platform '${{ matrix.platform }}'"
+        }
+      ]
+    },
+    "s3d-mac": {
+      "needs": [
+        "policy",
+        "build",
+        "mac-tools"
+      ],
+      "if": "${{ contains(fromJSON(needs.policy.outputs.jobs), 's3d-mac') }}",
+      "strategy": {
+        "fail-fast": false,
+        "matrix": {
+          "include": [
             {
               "platform": "macos-x86_64",
               "runner": "macos-15-intel"
@@ -817,9 +895,11 @@
     },
     "s3d-universal": {
       "needs": [
+        "policy",
         "combine",
         "mac-tools"
       ],
+      "if": "${{ contains(fromJSON(needs.policy.outputs.jobs), 's3d-universal') }}",
       "strategy": {
         "fail-fast": false,
         "matrix": {
@@ -946,10 +1026,7 @@
       ]
     },
     "r4c": {
-      "needs": [
-        "build",
-        "mac-tools"
-      ],
+      "needs": "build",
       "strategy": {
         "fail-fast": false,
         "matrix": {
@@ -1294,10 +1371,7 @@
       ]
     },
     "r4d3b": {
-      "needs": [
-        "build",
-        "mac-tools"
-      ],
+      "needs": "build",
       "strategy": {
         "fail-fast": false,
         "matrix": {
@@ -1356,10 +1430,7 @@
       ]
     },
     "r4d4": {
-      "needs": [
-        "build",
-        "mac-tools"
-      ],
+      "needs": "build",
       "strategy": {
         "fail-fast": false,
         "matrix": {
@@ -1371,7 +1442,63 @@
             {
               "platform": "linux-arm64",
               "runner": "ubuntu-24.04-arm"
-            },
+            }
+          ]
+        }
+      },
+      "runs-on": "${{ matrix.runner }}",
+      "timeout-minutes": 90,
+      "steps": [
+        {
+          "name": "ソース SHA を取得",
+          "uses": "actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+          "with": {
+            "repository": "${{ github.event.pull_request.head.repo.full_name || github.repository }}",
+            "ref": "${{ github.event.pull_request.head.sha || github.sha }}",
+            "persist-credentials": false
+          }
+        },
+        {
+          "name": "ワークフローを検査",
+          "run": "python3 -B native/ci/check_workflow.py"
+        },
+        {
+          "name": "比較用の Python 3.10.11 を用意",
+          "uses": "actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0",
+          "with": {
+            "python-version": "3.10.11"
+          }
+        },
+        {
+          "name": "Rust と比較用の依存を用意",
+          "run": "python3 -B native/ci/build.py prepare --platform '${{ matrix.platform }}'"
+        },
+        {
+          "name": "Intel Mac の道具を取得",
+          "uses": "actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093",
+          "with": {
+            "pattern": "mac-tools-${{ matrix.platform }}",
+            "path": "${{ runner.temp }}/native-ci/mac-tools",
+            "merge-multiple": true
+          }
+        },
+        {
+          "name": "R4D-4 の旧版との比較",
+          "run": "python3 -B native/ci/build.py r4d4 --platform '${{ matrix.platform }}'"
+        }
+      ]
+    },
+    "r4d4-mac": {
+      "needs": [
+        "policy",
+        "build",
+        "mac-tools"
+      ],
+      "if": "${{ contains(fromJSON(needs.policy.outputs.jobs), 'r4d4-mac') }}",
+      "strategy": {
+        "fail-fast": false,
+        "matrix": {
+          "include": [
             {
               "platform": "macos-x86_64",
               "runner": "macos-15-intel"
@@ -1426,10 +1553,7 @@
       ]
     },
     "r4d5": {
-      "needs": [
-        "build",
-        "mac-tools"
-      ],
+      "needs": "build",
       "strategy": {
         "fail-fast": false,
         "matrix": {
@@ -1441,7 +1565,63 @@
             {
               "platform": "linux-arm64",
               "runner": "ubuntu-24.04-arm"
-            },
+            }
+          ]
+        }
+      },
+      "runs-on": "${{ matrix.runner }}",
+      "timeout-minutes": 90,
+      "steps": [
+        {
+          "name": "ソース SHA を取得",
+          "uses": "actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+          "with": {
+            "repository": "${{ github.event.pull_request.head.repo.full_name || github.repository }}",
+            "ref": "${{ github.event.pull_request.head.sha || github.sha }}",
+            "persist-credentials": false
+          }
+        },
+        {
+          "name": "ワークフローを検査",
+          "run": "python3 -B native/ci/check_workflow.py"
+        },
+        {
+          "name": "比較用の Python 3.10.11 を用意",
+          "uses": "actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0",
+          "with": {
+            "python-version": "3.10.11"
+          }
+        },
+        {
+          "name": "Rust と比較用の依存を用意",
+          "run": "python3 -B native/ci/build.py prepare --platform '${{ matrix.platform }}'"
+        },
+        {
+          "name": "Intel Mac の道具を取得",
+          "uses": "actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093",
+          "with": {
+            "pattern": "mac-tools-${{ matrix.platform }}",
+            "path": "${{ runner.temp }}/native-ci/mac-tools",
+            "merge-multiple": true
+          }
+        },
+        {
+          "name": "R4D-5 の旧版との比較",
+          "run": "python3 -B native/ci/build.py r4d5 --platform '${{ matrix.platform }}'"
+        }
+      ]
+    },
+    "r4d5-mac": {
+      "needs": [
+        "policy",
+        "build",
+        "mac-tools"
+      ],
+      "if": "${{ contains(fromJSON(needs.policy.outputs.jobs), 'r4d5-mac') }}",
+      "strategy": {
+        "fail-fast": false,
+        "matrix": {
+          "include": [
             {
               "platform": "macos-x86_64",
               "runner": "macos-15-intel"
@@ -1733,9 +1913,11 @@
     },
     "d3-snapshot-universal": {
       "needs": [
+        "policy",
         "combine",
         "mac-tools"
       ],
+      "if": "${{ contains(fromJSON(needs.policy.outputs.jobs), 'd3-snapshot-universal') }}",
       "strategy": {
         "fail-fast": false,
         "matrix": {
@@ -2198,10 +2380,7 @@
       ]
     },
     "r4v": {
-      "needs": [
-        "build",
-        "mac-tools"
-      ],
+      "needs": "build",
       "strategy": {
         "fail-fast": false,
         "matrix": {
@@ -2213,7 +2392,72 @@
             {
               "platform": "linux-arm64",
               "runner": "ubuntu-24.04-arm"
-            },
+            }
+          ]
+        }
+      },
+      "runs-on": "${{ matrix.runner }}",
+      "timeout-minutes": 60,
+      "steps": [
+        {
+          "name": "ソース SHA を取得",
+          "uses": "actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+          "with": {
+            "repository": "${{ github.event.pull_request.head.repo.full_name || github.repository }}",
+            "ref": "${{ github.event.pull_request.head.sha || github.sha }}",
+            "persist-credentials": false
+          }
+        },
+        {
+          "name": "ワークフローを検査",
+          "run": "python3 -B native/ci/check_workflow.py"
+        },
+        {
+          "name": "比較用の Python 3.10.11 を用意",
+          "uses": "actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0",
+          "with": {
+            "python-version": "3.10.11"
+          }
+        },
+        {
+          "name": "Rust と比較用の依存を用意",
+          "run": "python3 -B native/ci/build.py prepare --platform '${{ matrix.platform }}'"
+        },
+        {
+          "name": "tar を取得",
+          "uses": "actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093",
+          "with": {
+            "name": "native-build-${{ matrix.platform }}",
+            "path": "${{ runner.temp }}/native-ci/downloads",
+            "merge-multiple": true
+          }
+        },
+        {
+          "name": "Intel Mac の道具を取得",
+          "uses": "actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093",
+          "with": {
+            "pattern": "mac-tools-${{ matrix.platform }}",
+            "path": "${{ runner.temp }}/native-ci/mac-tools",
+            "merge-multiple": true
+          }
+        },
+        {
+          "name": "2 回のビルドが同じことを確かめ、1 回目の review_guard_contract で R4V の比較",
+          "run": "python3 -B native/ci/build.py r4v --platform '${{ matrix.platform }}' --part '${{ matrix.part }}'"
+        }
+      ]
+    },
+    "r4v-mac": {
+      "needs": [
+        "policy",
+        "build",
+        "mac-tools"
+      ],
+      "if": "${{ contains(fromJSON(needs.policy.outputs.jobs), 'r4v-mac') }}",
+      "strategy": {
+        "fail-fast": false,
+        "matrix": {
+          "include": [
             {
               "platform": "macos-x86_64",
               "runner": "macos-15-intel",
@@ -2285,9 +2529,11 @@
     },
     "r4v-universal": {
       "needs": [
+        "policy",
         "combine",
         "mac-tools"
       ],
+      "if": "${{ contains(fromJSON(needs.policy.outputs.jobs), 'r4v-universal') }}",
       "strategy": {
         "fail-fast": false,
         "matrix": {
@@ -2367,10 +2613,7 @@
       ]
     },
     "r4m": {
-      "needs": [
-        "build",
-        "mac-tools"
-      ],
+      "needs": "build",
       "strategy": {
         "fail-fast": false,
         "matrix": {
@@ -2439,6 +2682,7 @@
     },
     "mac-tools": {
       "needs": "policy",
+      "if": "${{ contains(fromJSON(needs.policy.outputs.jobs), 'mac-tools') }}",
       "runs-on": "macos-15-intel",
       "timeout-minutes": 60,
       "steps": [
@@ -2479,7 +2723,11 @@
       ]
     },
     "mac-intel-1": {
-      "needs": "combine",
+      "needs": [
+        "policy",
+        "combine"
+      ],
+      "if": "${{ contains(fromJSON(needs.policy.outputs.jobs), 'mac-intel-1') }}",
       "runs-on": "macos-15-intel",
       "timeout-minutes": 225,
       "steps": [
@@ -2527,32 +2775,46 @@
         },
         {
           "name": "r4n の検査",
-          "if": "${{ !cancelled() }}",
+          "id": "r4n",
+          "if": "${{ !cancelled() && contains(fromJSON(needs.policy.outputs.operations), 'r4n') }}",
           "timeout-minutes": 110,
           "run": "python3 -B native/ci/build.py r4n --platform macos-x86_64"
         },
         {
           "name": "r4e の検査",
-          "if": "${{ !cancelled() }}",
+          "id": "r4e",
+          "if": "${{ !cancelled() && contains(fromJSON(needs.policy.outputs.operations), 'r4e') }}",
           "timeout-minutes": 30,
           "run": "python3 -B native/ci/build.py r4e --platform macos-x86_64"
         },
         {
           "name": "implement-guard の検査",
-          "if": "${{ !cancelled() }}",
+          "id": "implement-guard",
+          "if": "${{ !cancelled() && contains(fromJSON(needs.policy.outputs.operations), 'implement-guard') }}",
           "timeout-minutes": 45,
           "run": "python3 -B native/ci/build.py implement-guard --platform macos-x86_64"
         },
         {
           "name": "implement-guard-compare-universal の検査",
-          "if": "${{ !cancelled() }}",
+          "id": "implement-guard-compare-universal",
+          "if": "${{ !cancelled() && contains(fromJSON(needs.policy.outputs.operations), 'implement-guard-compare-universal') }}",
           "timeout-minutes": 20,
           "run": "python3 -B native/ci/build.py implement-guard-compare-universal --platform macos-x86_64"
         }
-      ]
+      ],
+      "outputs": {
+        "r4n": "${{ steps.r4n.outcome }}",
+        "r4e": "${{ steps.r4e.outcome }}",
+        "implement-guard": "${{ steps.implement-guard.outcome }}",
+        "implement-guard-compare-universal": "${{ steps.implement-guard-compare-universal.outcome }}"
+      }
     },
     "mac-intel-2": {
-      "needs": "combine",
+      "needs": [
+        "policy",
+        "combine"
+      ],
+      "if": "${{ contains(fromJSON(needs.policy.outputs.jobs), 'mac-intel-2') }}",
       "runs-on": "macos-15-intel",
       "timeout-minutes": 190,
       "steps": [
@@ -2600,20 +2862,30 @@
         },
         {
           "name": "r4n-universal の検査",
-          "if": "${{ !cancelled() }}",
+          "id": "r4n-universal",
+          "if": "${{ !cancelled() && contains(fromJSON(needs.policy.outputs.operations), 'r4n-universal') }}",
           "timeout-minutes": 110,
           "run": "python3 -B native/ci/build.py r4n-universal --platform macos-x86_64"
         },
         {
           "name": "r4q の検査",
-          "if": "${{ !cancelled() }}",
+          "id": "r4q",
+          "if": "${{ !cancelled() && contains(fromJSON(needs.policy.outputs.operations), 'r4q') }}",
           "timeout-minutes": 60,
           "run": "python3 -B native/ci/build.py r4q --platform macos-x86_64"
         }
-      ]
+      ],
+      "outputs": {
+        "r4n-universal": "${{ steps.r4n-universal.outcome }}",
+        "r4q": "${{ steps.r4q.outcome }}"
+      }
     },
     "mac-intel-3": {
-      "needs": "combine",
+      "needs": [
+        "policy",
+        "combine"
+      ],
+      "if": "${{ contains(fromJSON(needs.policy.outputs.jobs), 'mac-intel-3') }}",
       "runs-on": "macos-15-intel",
       "timeout-minutes": 200,
       "steps": [
@@ -2661,20 +2933,30 @@
         },
         {
           "name": "s2e の検査",
-          "if": "${{ !cancelled() }}",
+          "id": "s2e",
+          "if": "${{ !cancelled() && contains(fromJSON(needs.policy.outputs.operations), 's2e') }}",
           "timeout-minutes": 120,
           "run": "python3 -B native/ci/build.py s2e --platform macos-x86_64"
         },
         {
           "name": "r4l の検査",
-          "if": "${{ !cancelled() }}",
+          "id": "r4l",
+          "if": "${{ !cancelled() && contains(fromJSON(needs.policy.outputs.operations), 'r4l') }}",
           "timeout-minutes": 60,
           "run": "python3 -B native/ci/build.py r4l --platform macos-x86_64"
         }
-      ]
+      ],
+      "outputs": {
+        "s2e": "${{ steps.s2e.outcome }}",
+        "r4l": "${{ steps.r4l.outcome }}"
+      }
     },
     "mac-intel-4": {
-      "needs": "combine",
+      "needs": [
+        "policy",
+        "combine"
+      ],
+      "if": "${{ contains(fromJSON(needs.policy.outputs.jobs), 'mac-intel-4') }}",
       "runs-on": "macos-15-intel",
       "timeout-minutes": 170,
       "steps": [
@@ -2722,32 +3004,46 @@
         },
         {
           "name": "verify-universal の検査",
-          "if": "${{ !cancelled() }}",
+          "id": "verify-universal",
+          "if": "${{ !cancelled() && contains(fromJSON(needs.policy.outputs.operations), 'verify-universal') }}",
           "timeout-minutes": 60,
           "run": "python3 -B native/ci/build.py verify-universal"
         },
         {
           "name": "r4j の検査",
-          "if": "${{ !cancelled() }}",
+          "id": "r4j",
+          "if": "${{ !cancelled() && contains(fromJSON(needs.policy.outputs.operations), 'r4j') }}",
           "timeout-minutes": 30,
           "run": "python3 -B native/ci/build.py r4j --platform macos-x86_64"
         },
         {
           "name": "r4d2 の検査",
-          "if": "${{ !cancelled() }}",
+          "id": "r4d2",
+          "if": "${{ !cancelled() && contains(fromJSON(needs.policy.outputs.operations), 'r4d2') }}",
           "timeout-minutes": 30,
           "run": "python3 -B native/ci/build.py r4d2 --platform macos-x86_64"
         },
         {
           "name": "r4d3 の検査",
-          "if": "${{ !cancelled() }}",
+          "id": "r4d3",
+          "if": "${{ !cancelled() && contains(fromJSON(needs.policy.outputs.operations), 'r4d3') }}",
           "timeout-minutes": 30,
           "run": "python3 -B native/ci/build.py r4d3 --platform macos-x86_64"
         }
-      ]
+      ],
+      "outputs": {
+        "verify-universal": "${{ steps.verify-universal.outcome }}",
+        "r4j": "${{ steps.r4j.outcome }}",
+        "r4d2": "${{ steps.r4d2.outcome }}",
+        "r4d3": "${{ steps.r4d3.outcome }}"
+      }
     },
     "mac-intel-5": {
-      "needs": "combine",
+      "needs": [
+        "policy",
+        "combine"
+      ],
+      "if": "${{ contains(fromJSON(needs.policy.outputs.jobs), 'mac-intel-5') }}",
       "runs-on": "macos-15-intel",
       "timeout-minutes": 200,
       "steps": [
@@ -2795,26 +3091,38 @@
         },
         {
           "name": "d2-universal の検査",
-          "if": "${{ !cancelled() }}",
+          "id": "d2-universal",
+          "if": "${{ !cancelled() && contains(fromJSON(needs.policy.outputs.operations), 'd2-universal') }}",
           "timeout-minutes": 90,
           "run": "python3 -B native/ci/build.py d2-universal --platform macos-x86_64"
         },
         {
           "name": "r4g-universal の検査",
-          "if": "${{ !cancelled() }}",
+          "id": "r4g-universal",
+          "if": "${{ !cancelled() && contains(fromJSON(needs.policy.outputs.operations), 'r4g-universal') }}",
           "timeout-minutes": 30,
           "run": "python3 -B native/ci/build.py r4g-universal --platform macos-x86_64"
         },
         {
           "name": "implement-guard-compare の検査",
-          "if": "${{ !cancelled() }}",
+          "id": "implement-guard-compare",
+          "if": "${{ !cancelled() && contains(fromJSON(needs.policy.outputs.operations), 'implement-guard-compare') }}",
           "timeout-minutes": 60,
           "run": "python3 -B native/ci/build.py implement-guard-compare --platform macos-x86_64"
         }
-      ]
+      ],
+      "outputs": {
+        "d2-universal": "${{ steps.d2-universal.outcome }}",
+        "r4g-universal": "${{ steps.r4g-universal.outcome }}",
+        "implement-guard-compare": "${{ steps.implement-guard-compare.outcome }}"
+      }
     },
     "mac-intel-6": {
-      "needs": "combine",
+      "needs": [
+        "policy",
+        "combine"
+      ],
+      "if": "${{ contains(fromJSON(needs.policy.outputs.jobs), 'mac-intel-6') }}",
       "runs-on": "macos-15-intel",
       "timeout-minutes": 170,
       "steps": [
@@ -2862,26 +3170,38 @@
         },
         {
           "name": "s2e-universal の検査",
-          "if": "${{ !cancelled() }}",
+          "id": "s2e-universal",
+          "if": "${{ !cancelled() && contains(fromJSON(needs.policy.outputs.operations), 's2e-universal') }}",
           "timeout-minutes": 60,
           "run": "python3 -B native/ci/build.py s2e-universal --platform macos-x86_64"
         },
         {
           "name": "r4g の検査",
-          "if": "${{ !cancelled() }}",
+          "id": "r4g",
+          "if": "${{ !cancelled() && contains(fromJSON(needs.policy.outputs.operations), 'r4g') }}",
           "timeout-minutes": 60,
           "run": "python3 -B native/ci/build.py r4g --platform macos-x86_64"
         },
         {
           "name": "implement-agent の検査",
-          "if": "${{ !cancelled() }}",
+          "id": "implement-agent",
+          "if": "${{ !cancelled() && contains(fromJSON(needs.policy.outputs.operations), 'implement-agent') }}",
           "timeout-minutes": 30,
           "run": "python3 -B native/ci/build.py implement-agent --platform macos-x86_64"
         }
-      ]
+      ],
+      "outputs": {
+        "s2e-universal": "${{ steps.s2e-universal.outcome }}",
+        "r4g": "${{ steps.r4g.outcome }}",
+        "implement-agent": "${{ steps.implement-agent.outcome }}"
+      }
     },
     "mac-intel-7": {
-      "needs": "combine",
+      "needs": [
+        "policy",
+        "combine"
+      ],
+      "if": "${{ contains(fromJSON(needs.policy.outputs.jobs), 'mac-intel-7') }}",
       "runs-on": "macos-15-intel",
       "timeout-minutes": 280,
       "steps": [
@@ -2929,38 +3249,54 @@
         },
         {
           "name": "r4h の検査",
-          "if": "${{ !cancelled() }}",
+          "id": "r4h",
+          "if": "${{ !cancelled() && contains(fromJSON(needs.policy.outputs.operations), 'r4h') }}",
           "timeout-minutes": 50,
           "run": "python3 -B native/ci/build.py r4h --platform macos-x86_64"
         },
         {
           "name": "r4h-universal の検査",
-          "if": "${{ !cancelled() }}",
+          "id": "r4h-universal",
+          "if": "${{ !cancelled() && contains(fromJSON(needs.policy.outputs.operations), 'r4h-universal') }}",
           "timeout-minutes": 50,
           "run": "python3 -B native/ci/build.py r4h-universal --platform macos-x86_64"
         },
         {
           "name": "r4a-rest-universal の検査",
-          "if": "${{ !cancelled() }}",
+          "id": "r4a-rest-universal",
+          "if": "${{ !cancelled() && contains(fromJSON(needs.policy.outputs.operations), 'r4a-rest-universal') }}",
           "timeout-minutes": 45,
           "run": "python3 -B native/ci/build.py r4a-rest-universal --platform macos-x86_64"
         },
         {
           "name": "r4l-universal の検査",
-          "if": "${{ !cancelled() }}",
+          "id": "r4l-universal",
+          "if": "${{ !cancelled() && contains(fromJSON(needs.policy.outputs.operations), 'r4l-universal') }}",
           "timeout-minutes": 55,
           "run": "python3 -B native/ci/build.py r4l-universal --platform macos-x86_64"
         },
         {
           "name": "implement-guard-take の検査",
-          "if": "${{ !cancelled() }}",
+          "id": "implement-guard-take",
+          "if": "${{ !cancelled() && contains(fromJSON(needs.policy.outputs.operations), 'implement-guard-take') }}",
           "timeout-minutes": 60,
           "run": "python3 -B native/ci/build.py implement-guard-take --platform macos-x86_64"
         }
-      ]
+      ],
+      "outputs": {
+        "r4h": "${{ steps.r4h.outcome }}",
+        "r4h-universal": "${{ steps.r4h-universal.outcome }}",
+        "r4a-rest-universal": "${{ steps.r4a-rest-universal.outcome }}",
+        "r4l-universal": "${{ steps.r4l-universal.outcome }}",
+        "implement-guard-take": "${{ steps.implement-guard-take.outcome }}"
+      }
     },
     "mac-intel-8": {
-      "needs": "combine",
+      "needs": [
+        "policy",
+        "combine"
+      ],
+      "if": "${{ contains(fromJSON(needs.policy.outputs.jobs), 'mac-intel-8') }}",
       "runs-on": "macos-15-intel",
       "timeout-minutes": 285,
       "steps": [
@@ -3008,71 +3344,95 @@
         },
         {
           "name": "r4a-rest の検査",
-          "if": "${{ !cancelled() }}",
+          "id": "r4a-rest",
+          "if": "${{ !cancelled() && contains(fromJSON(needs.policy.outputs.operations), 'r4a-rest') }}",
           "timeout-minutes": 60,
           "run": "python3 -B native/ci/build.py r4a-rest --platform macos-x86_64"
         },
         {
           "name": "r4d1 の検査",
-          "if": "${{ !cancelled() }}",
+          "id": "r4d1",
+          "if": "${{ !cancelled() && contains(fromJSON(needs.policy.outputs.operations), 'r4d1') }}",
           "timeout-minutes": 30,
           "run": "python3 -B native/ci/build.py r4d1 --platform macos-x86_64"
         },
         {
           "name": "r4u の検査",
-          "if": "${{ !cancelled() }}",
+          "id": "r4u",
+          "if": "${{ !cancelled() && contains(fromJSON(needs.policy.outputs.operations), 'r4u') }}",
           "timeout-minutes": 30,
           "run": "python3 -B native/ci/build.py r4u --platform macos-x86_64"
         },
         {
           "name": "r4e-universal の検査",
-          "if": "${{ !cancelled() }}",
+          "id": "r4e-universal",
+          "if": "${{ !cancelled() && contains(fromJSON(needs.policy.outputs.operations), 'r4e-universal') }}",
           "timeout-minutes": 30,
           "run": "python3 -B native/ci/build.py r4e-universal --platform macos-x86_64"
         },
         {
           "name": "r4d2b の検査",
-          "if": "${{ !cancelled() }}",
+          "id": "r4d2b",
+          "if": "${{ !cancelled() && contains(fromJSON(needs.policy.outputs.operations), 'r4d2b') }}",
           "timeout-minutes": 30,
           "run": "python3 -B native/ci/build.py r4d2b --platform macos-x86_64"
         },
         {
           "name": "implement-guard-universal の検査",
-          "if": "${{ !cancelled() }}",
+          "id": "implement-guard-universal",
+          "if": "${{ !cancelled() && contains(fromJSON(needs.policy.outputs.operations), 'implement-guard-universal') }}",
           "timeout-minutes": 20,
           "run": "python3 -B native/ci/build.py implement-guard-universal --platform macos-x86_64"
         },
         {
           "name": "implement-agent-universal の検査",
-          "if": "${{ !cancelled() }}",
+          "id": "implement-agent-universal",
+          "if": "${{ !cancelled() && contains(fromJSON(needs.policy.outputs.operations), 'implement-agent-universal') }}",
           "timeout-minutes": 15,
           "run": "python3 -B native/ci/build.py implement-agent-universal --platform macos-x86_64"
         },
         {
           "name": "implement-guard-take-universal の検査",
-          "if": "${{ !cancelled() }}",
+          "id": "implement-guard-take-universal",
+          "if": "${{ !cancelled() && contains(fromJSON(needs.policy.outputs.operations), 'implement-guard-take-universal') }}",
           "timeout-minutes": 20,
           "run": "python3 -B native/ci/build.py implement-guard-take-universal --platform macos-x86_64"
         },
         {
           "name": "r4k の検査",
-          "if": "${{ !cancelled() }}",
+          "id": "r4k",
+          "if": "${{ !cancelled() && contains(fromJSON(needs.policy.outputs.operations), 'r4k') }}",
           "timeout-minutes": 15,
           "run": "python3 -B native/ci/build.py r4k --platform macos-x86_64"
         },
         {
           "name": "r4k-universal の検査",
-          "if": "${{ !cancelled() }}",
+          "id": "r4k-universal",
+          "if": "${{ !cancelled() && contains(fromJSON(needs.policy.outputs.operations), 'r4k-universal') }}",
           "timeout-minutes": 15,
           "run": "python3 -B native/ci/build.py r4k-universal --platform macos-x86_64"
         }
-      ]
+      ],
+      "outputs": {
+        "r4a-rest": "${{ steps.r4a-rest.outcome }}",
+        "r4d1": "${{ steps.r4d1.outcome }}",
+        "r4u": "${{ steps.r4u.outcome }}",
+        "r4e-universal": "${{ steps.r4e-universal.outcome }}",
+        "r4d2b": "${{ steps.r4d2b.outcome }}",
+        "implement-guard-universal": "${{ steps.implement-guard-universal.outcome }}",
+        "implement-agent-universal": "${{ steps.implement-agent-universal.outcome }}",
+        "implement-guard-take-universal": "${{ steps.implement-guard-take-universal.outcome }}",
+        "r4k": "${{ steps.r4k.outcome }}",
+        "r4k-universal": "${{ steps.r4k-universal.outcome }}"
+      }
     },
     "mac-intel-tools-1": {
       "needs": [
+        "policy",
         "combine",
         "mac-tools"
       ],
+      "if": "${{ contains(fromJSON(needs.policy.outputs.jobs), 'mac-intel-tools-1') }}",
       "runs-on": "macos-15-intel",
       "timeout-minutes": 145,
       "steps": [
@@ -3129,29 +3489,39 @@
         },
         {
           "name": "r4c の検査",
-          "if": "${{ !cancelled() }}",
+          "id": "r4c",
+          "if": "${{ !cancelled() && contains(fromJSON(needs.policy.outputs.operations), 'r4c') }}",
           "timeout-minutes": 35,
           "run": "python3 -B native/ci/build.py r4c --platform macos-x86_64"
         },
         {
           "name": "r4d3b の検査",
-          "if": "${{ !cancelled() }}",
+          "id": "r4d3b",
+          "if": "${{ !cancelled() && contains(fromJSON(needs.policy.outputs.operations), 'r4d3b') }}",
           "timeout-minutes": 30,
           "run": "python3 -B native/ci/build.py r4d3b --platform macos-x86_64"
         },
         {
           "name": "r4c-universal の検査",
-          "if": "${{ !cancelled() }}",
+          "id": "r4c-universal",
+          "if": "${{ !cancelled() && contains(fromJSON(needs.policy.outputs.operations), 'r4c-universal') }}",
           "timeout-minutes": 60,
           "run": "python3 -B native/ci/build.py r4c-universal --platform macos-x86_64"
         }
-      ]
+      ],
+      "outputs": {
+        "r4c": "${{ steps.r4c.outcome }}",
+        "r4d3b": "${{ steps.r4d3b.outcome }}",
+        "r4c-universal": "${{ steps.r4c-universal.outcome }}"
+      }
     },
     "mac-intel-tools-4": {
       "needs": [
+        "policy",
         "combine",
         "mac-tools"
       ],
+      "if": "${{ contains(fromJSON(needs.policy.outputs.jobs), 'mac-intel-tools-4') }}",
       "runs-on": "macos-15-intel",
       "timeout-minutes": 110,
       "steps": [
@@ -3208,14 +3578,22 @@
         },
         {
           "name": "d3-guard-universal の検査",
-          "if": "${{ !cancelled() }}",
+          "id": "d3-guard-universal",
+          "if": "${{ !cancelled() && contains(fromJSON(needs.policy.outputs.operations), 'd3-guard-universal') }}",
           "timeout-minutes": 90,
           "run": "python3 -B native/ci/build.py d3-guard-universal --platform macos-x86_64"
         }
-      ]
+      ],
+      "outputs": {
+        "d3-guard-universal": "${{ steps.d3-guard-universal.outcome }}"
+      }
     },
     "mac-apple-1": {
-      "needs": "combine",
+      "needs": [
+        "policy",
+        "combine"
+      ],
+      "if": "${{ contains(fromJSON(needs.policy.outputs.jobs), 'mac-apple-1') }}",
       "runs-on": "macos-15",
       "timeout-minutes": 315,
       "steps": [
@@ -3263,44 +3641,62 @@
         },
         {
           "name": "r4n の検査",
-          "if": "${{ !cancelled() }}",
+          "id": "r4n",
+          "if": "${{ !cancelled() && contains(fromJSON(needs.policy.outputs.operations), 'r4n') }}",
           "timeout-minutes": 110,
           "run": "python3 -B native/ci/build.py r4n --platform macos-arm64"
         },
         {
           "name": "r4a-rest-universal の検査",
-          "if": "${{ !cancelled() }}",
+          "id": "r4a-rest-universal",
+          "if": "${{ !cancelled() && contains(fromJSON(needs.policy.outputs.operations), 'r4a-rest-universal') }}",
           "timeout-minutes": 45,
           "run": "python3 -B native/ci/build.py r4a-rest-universal --platform macos-arm64"
         },
         {
           "name": "r4u の検査",
-          "if": "${{ !cancelled() }}",
+          "id": "r4u",
+          "if": "${{ !cancelled() && contains(fromJSON(needs.policy.outputs.operations), 'r4u') }}",
           "timeout-minutes": 30,
           "run": "python3 -B native/ci/build.py r4u --platform macos-arm64"
         },
         {
           "name": "implement-agent の検査",
-          "if": "${{ !cancelled() }}",
+          "id": "implement-agent",
+          "if": "${{ !cancelled() && contains(fromJSON(needs.policy.outputs.operations), 'implement-agent') }}",
           "timeout-minutes": 30,
           "run": "python3 -B native/ci/build.py implement-agent --platform macos-arm64"
         },
         {
           "name": "implement-guard-universal の検査",
-          "if": "${{ !cancelled() }}",
+          "id": "implement-guard-universal",
+          "if": "${{ !cancelled() && contains(fromJSON(needs.policy.outputs.operations), 'implement-guard-universal') }}",
           "timeout-minutes": 20,
           "run": "python3 -B native/ci/build.py implement-guard-universal --platform macos-arm64"
         },
         {
           "name": "implement-guard-compare の検査",
-          "if": "${{ !cancelled() }}",
+          "id": "implement-guard-compare",
+          "if": "${{ !cancelled() && contains(fromJSON(needs.policy.outputs.operations), 'implement-guard-compare') }}",
           "timeout-minutes": 60,
           "run": "python3 -B native/ci/build.py implement-guard-compare --platform macos-arm64"
         }
-      ]
+      ],
+      "outputs": {
+        "r4n": "${{ steps.r4n.outcome }}",
+        "r4a-rest-universal": "${{ steps.r4a-rest-universal.outcome }}",
+        "r4u": "${{ steps.r4u.outcome }}",
+        "implement-agent": "${{ steps.implement-agent.outcome }}",
+        "implement-guard-universal": "${{ steps.implement-guard-universal.outcome }}",
+        "implement-guard-compare": "${{ steps.implement-guard-compare.outcome }}"
+      }
     },
     "mac-apple-2": {
-      "needs": "combine",
+      "needs": [
+        "policy",
+        "combine"
+      ],
+      "if": "${{ contains(fromJSON(needs.policy.outputs.jobs), 'mac-apple-2') }}",
       "runs-on": "macos-15",
       "timeout-minutes": 355,
       "steps": [
@@ -3348,38 +3744,54 @@
         },
         {
           "name": "r4n-universal の検査",
-          "if": "${{ !cancelled() }}",
+          "id": "r4n-universal",
+          "if": "${{ !cancelled() && contains(fromJSON(needs.policy.outputs.operations), 'r4n-universal') }}",
           "timeout-minutes": 110,
           "run": "python3 -B native/ci/build.py r4n-universal --platform macos-arm64"
         },
         {
           "name": "r4a-rest の検査",
-          "if": "${{ !cancelled() }}",
+          "id": "r4a-rest",
+          "if": "${{ !cancelled() && contains(fromJSON(needs.policy.outputs.operations), 'r4a-rest') }}",
           "timeout-minutes": 60,
           "run": "python3 -B native/ci/build.py r4a-rest --platform macos-arm64"
         },
         {
           "name": "r4q の検査",
-          "if": "${{ !cancelled() }}",
+          "id": "r4q",
+          "if": "${{ !cancelled() && contains(fromJSON(needs.policy.outputs.operations), 'r4q') }}",
           "timeout-minutes": 60,
           "run": "python3 -B native/ci/build.py r4q --platform macos-arm64"
         },
         {
           "name": "implement-guard の検査",
-          "if": "${{ !cancelled() }}",
+          "id": "implement-guard",
+          "if": "${{ !cancelled() && contains(fromJSON(needs.policy.outputs.operations), 'implement-guard') }}",
           "timeout-minutes": 45,
           "run": "python3 -B native/ci/build.py implement-guard --platform macos-arm64"
         },
         {
           "name": "implement-guard-take の検査",
-          "if": "${{ !cancelled() }}",
+          "id": "implement-guard-take",
+          "if": "${{ !cancelled() && contains(fromJSON(needs.policy.outputs.operations), 'implement-guard-take') }}",
           "timeout-minutes": 60,
           "run": "python3 -B native/ci/build.py implement-guard-take --platform macos-arm64"
         }
-      ]
+      ],
+      "outputs": {
+        "r4n-universal": "${{ steps.r4n-universal.outcome }}",
+        "r4a-rest": "${{ steps.r4a-rest.outcome }}",
+        "r4q": "${{ steps.r4q.outcome }}",
+        "implement-guard": "${{ steps.implement-guard.outcome }}",
+        "implement-guard-take": "${{ steps.implement-guard-take.outcome }}"
+      }
     },
     "mac-apple-3": {
-      "needs": "combine",
+      "needs": [
+        "policy",
+        "combine"
+      ],
+      "if": "${{ contains(fromJSON(needs.policy.outputs.jobs), 'mac-apple-3') }}",
       "runs-on": "macos-15",
       "timeout-minutes": 295,
       "steps": [
@@ -3427,38 +3839,54 @@
         },
         {
           "name": "s2e の検査",
-          "if": "${{ !cancelled() }}",
+          "id": "s2e",
+          "if": "${{ !cancelled() && contains(fromJSON(needs.policy.outputs.operations), 's2e') }}",
           "timeout-minutes": 120,
           "run": "python3 -B native/ci/build.py s2e --platform macos-arm64"
         },
         {
           "name": "verify-universal の検査",
-          "if": "${{ !cancelled() }}",
+          "id": "verify-universal",
+          "if": "${{ !cancelled() && contains(fromJSON(needs.policy.outputs.operations), 'verify-universal') }}",
           "timeout-minutes": 60,
           "run": "python3 -B native/ci/build.py verify-universal"
         },
         {
           "name": "s2e-universal の検査",
-          "if": "${{ !cancelled() }}",
+          "id": "s2e-universal",
+          "if": "${{ !cancelled() && contains(fromJSON(needs.policy.outputs.operations), 's2e-universal') }}",
           "timeout-minutes": 60,
           "run": "python3 -B native/ci/build.py s2e-universal --platform macos-arm64"
         },
         {
           "name": "implement-agent-universal の検査",
-          "if": "${{ !cancelled() }}",
+          "id": "implement-agent-universal",
+          "if": "${{ !cancelled() && contains(fromJSON(needs.policy.outputs.operations), 'implement-agent-universal') }}",
           "timeout-minutes": 15,
           "run": "python3 -B native/ci/build.py implement-agent-universal --platform macos-arm64"
         },
         {
           "name": "implement-guard-compare-universal の検査",
-          "if": "${{ !cancelled() }}",
+          "id": "implement-guard-compare-universal",
+          "if": "${{ !cancelled() && contains(fromJSON(needs.policy.outputs.operations), 'implement-guard-compare-universal') }}",
           "timeout-minutes": 20,
           "run": "python3 -B native/ci/build.py implement-guard-compare-universal --platform macos-arm64"
         }
-      ]
+      ],
+      "outputs": {
+        "s2e": "${{ steps.s2e.outcome }}",
+        "verify-universal": "${{ steps.verify-universal.outcome }}",
+        "s2e-universal": "${{ steps.s2e-universal.outcome }}",
+        "implement-agent-universal": "${{ steps.implement-agent-universal.outcome }}",
+        "implement-guard-compare-universal": "${{ steps.implement-guard-compare-universal.outcome }}"
+      }
     },
     "mac-apple-4": {
-      "needs": "combine",
+      "needs": [
+        "policy",
+        "combine"
+      ],
+      "if": "${{ contains(fromJSON(needs.policy.outputs.jobs), 'mac-apple-4') }}",
       "runs-on": "macos-15",
       "timeout-minutes": 350,
       "steps": [
@@ -3506,50 +3934,70 @@
         },
         {
           "name": "d2-universal の検査",
-          "if": "${{ !cancelled() }}",
+          "id": "d2-universal",
+          "if": "${{ !cancelled() && contains(fromJSON(needs.policy.outputs.operations), 'd2-universal') }}",
           "timeout-minutes": 90,
           "run": "python3 -B native/ci/build.py d2-universal --platform macos-arm64"
         },
         {
           "name": "r4g の検査",
-          "if": "${{ !cancelled() }}",
+          "id": "r4g",
+          "if": "${{ !cancelled() && contains(fromJSON(needs.policy.outputs.operations), 'r4g') }}",
           "timeout-minutes": 60,
           "run": "python3 -B native/ci/build.py r4g --platform macos-arm64"
         },
         {
           "name": "r4g-universal の検査",
-          "if": "${{ !cancelled() }}",
+          "id": "r4g-universal",
+          "if": "${{ !cancelled() && contains(fromJSON(needs.policy.outputs.operations), 'r4g-universal') }}",
           "timeout-minutes": 30,
           "run": "python3 -B native/ci/build.py r4g-universal --platform macos-arm64"
         },
         {
           "name": "r4h の検査",
-          "if": "${{ !cancelled() }}",
+          "id": "r4h",
+          "if": "${{ !cancelled() && contains(fromJSON(needs.policy.outputs.operations), 'r4h') }}",
           "timeout-minutes": 50,
           "run": "python3 -B native/ci/build.py r4h --platform macos-arm64"
         },
         {
           "name": "r4h-universal の検査",
-          "if": "${{ !cancelled() }}",
+          "id": "r4h-universal",
+          "if": "${{ !cancelled() && contains(fromJSON(needs.policy.outputs.operations), 'r4h-universal') }}",
           "timeout-minutes": 50,
           "run": "python3 -B native/ci/build.py r4h-universal --platform macos-arm64"
         },
         {
           "name": "r4d2b の検査",
-          "if": "${{ !cancelled() }}",
+          "id": "r4d2b",
+          "if": "${{ !cancelled() && contains(fromJSON(needs.policy.outputs.operations), 'r4d2b') }}",
           "timeout-minutes": 30,
           "run": "python3 -B native/ci/build.py r4d2b --platform macos-arm64"
         },
         {
           "name": "implement-guard-take-universal の検査",
-          "if": "${{ !cancelled() }}",
+          "id": "implement-guard-take-universal",
+          "if": "${{ !cancelled() && contains(fromJSON(needs.policy.outputs.operations), 'implement-guard-take-universal') }}",
           "timeout-minutes": 20,
           "run": "python3 -B native/ci/build.py implement-guard-take-universal --platform macos-arm64"
         }
-      ]
+      ],
+      "outputs": {
+        "d2-universal": "${{ steps.d2-universal.outcome }}",
+        "r4g": "${{ steps.r4g.outcome }}",
+        "r4g-universal": "${{ steps.r4g-universal.outcome }}",
+        "r4h": "${{ steps.r4h.outcome }}",
+        "r4h-universal": "${{ steps.r4h-universal.outcome }}",
+        "r4d2b": "${{ steps.r4d2b.outcome }}",
+        "implement-guard-take-universal": "${{ steps.implement-guard-take-universal.outcome }}"
+      }
     },
     "mac-apple-5": {
-      "needs": "combine",
+      "needs": [
+        "policy",
+        "combine"
+      ],
+      "if": "${{ contains(fromJSON(needs.policy.outputs.jobs), 'mac-apple-5') }}",
       "runs-on": "macos-15",
       "timeout-minutes": 345,
       "steps": [
@@ -3597,71 +4045,95 @@
         },
         {
           "name": "r4j の検査",
-          "if": "${{ !cancelled() }}",
+          "id": "r4j",
+          "if": "${{ !cancelled() && contains(fromJSON(needs.policy.outputs.operations), 'r4j') }}",
           "timeout-minutes": 30,
           "run": "python3 -B native/ci/build.py r4j --platform macos-arm64"
         },
         {
           "name": "r4l の検査",
-          "if": "${{ !cancelled() }}",
+          "id": "r4l",
+          "if": "${{ !cancelled() && contains(fromJSON(needs.policy.outputs.operations), 'r4l') }}",
           "timeout-minutes": 60,
           "run": "python3 -B native/ci/build.py r4l --platform macos-arm64"
         },
         {
           "name": "r4l-universal の検査",
-          "if": "${{ !cancelled() }}",
+          "id": "r4l-universal",
+          "if": "${{ !cancelled() && contains(fromJSON(needs.policy.outputs.operations), 'r4l-universal') }}",
           "timeout-minutes": 55,
           "run": "python3 -B native/ci/build.py r4l-universal --platform macos-arm64"
         },
         {
           "name": "r4k の検査",
-          "if": "${{ !cancelled() }}",
+          "id": "r4k",
+          "if": "${{ !cancelled() && contains(fromJSON(needs.policy.outputs.operations), 'r4k') }}",
           "timeout-minutes": 15,
           "run": "python3 -B native/ci/build.py r4k --platform macos-arm64"
         },
         {
           "name": "r4k-universal の検査",
-          "if": "${{ !cancelled() }}",
+          "id": "r4k-universal",
+          "if": "${{ !cancelled() && contains(fromJSON(needs.policy.outputs.operations), 'r4k-universal') }}",
           "timeout-minutes": 15,
           "run": "python3 -B native/ci/build.py r4k-universal --platform macos-arm64"
         },
         {
           "name": "r4e の検査",
-          "if": "${{ !cancelled() }}",
+          "id": "r4e",
+          "if": "${{ !cancelled() && contains(fromJSON(needs.policy.outputs.operations), 'r4e') }}",
           "timeout-minutes": 30,
           "run": "python3 -B native/ci/build.py r4e --platform macos-arm64"
         },
         {
           "name": "r4e-universal の検査",
-          "if": "${{ !cancelled() }}",
+          "id": "r4e-universal",
+          "if": "${{ !cancelled() && contains(fromJSON(needs.policy.outputs.operations), 'r4e-universal') }}",
           "timeout-minutes": 30,
           "run": "python3 -B native/ci/build.py r4e-universal --platform macos-arm64"
         },
         {
           "name": "r4d1 の検査",
-          "if": "${{ !cancelled() }}",
+          "id": "r4d1",
+          "if": "${{ !cancelled() && contains(fromJSON(needs.policy.outputs.operations), 'r4d1') }}",
           "timeout-minutes": 30,
           "run": "python3 -B native/ci/build.py r4d1 --platform macos-arm64"
         },
         {
           "name": "r4d3 の検査",
-          "if": "${{ !cancelled() }}",
+          "id": "r4d3",
+          "if": "${{ !cancelled() && contains(fromJSON(needs.policy.outputs.operations), 'r4d3') }}",
           "timeout-minutes": 30,
           "run": "python3 -B native/ci/build.py r4d3 --platform macos-arm64"
         },
         {
           "name": "r4d2 の検査",
-          "if": "${{ !cancelled() }}",
+          "id": "r4d2",
+          "if": "${{ !cancelled() && contains(fromJSON(needs.policy.outputs.operations), 'r4d2') }}",
           "timeout-minutes": 30,
           "run": "python3 -B native/ci/build.py r4d2 --platform macos-arm64"
         }
-      ]
+      ],
+      "outputs": {
+        "r4j": "${{ steps.r4j.outcome }}",
+        "r4l": "${{ steps.r4l.outcome }}",
+        "r4l-universal": "${{ steps.r4l-universal.outcome }}",
+        "r4k": "${{ steps.r4k.outcome }}",
+        "r4k-universal": "${{ steps.r4k-universal.outcome }}",
+        "r4e": "${{ steps.r4e.outcome }}",
+        "r4e-universal": "${{ steps.r4e-universal.outcome }}",
+        "r4d1": "${{ steps.r4d1.outcome }}",
+        "r4d3": "${{ steps.r4d3.outcome }}",
+        "r4d2": "${{ steps.r4d2.outcome }}"
+      }
     },
     "mac-apple-tools-1": {
       "needs": [
+        "policy",
         "combine",
         "mac-tools"
       ],
+      "if": "${{ contains(fromJSON(needs.policy.outputs.jobs), 'mac-apple-tools-1') }}",
       "runs-on": "macos-15",
       "timeout-minutes": 235,
       "steps": [
@@ -3718,32 +4190,46 @@
         },
         {
           "name": "r4c の検査",
-          "if": "${{ !cancelled() }}",
+          "id": "r4c",
+          "if": "${{ !cancelled() && contains(fromJSON(needs.policy.outputs.operations), 'r4c') }}",
           "timeout-minutes": 35,
           "run": "python3 -B native/ci/build.py r4c --platform macos-arm64"
         },
         {
           "name": "r4d3b の検査",
-          "if": "${{ !cancelled() }}",
+          "id": "r4d3b",
+          "if": "${{ !cancelled() && contains(fromJSON(needs.policy.outputs.operations), 'r4d3b') }}",
           "timeout-minutes": 30,
           "run": "python3 -B native/ci/build.py r4d3b --platform macos-arm64"
         },
         {
           "name": "r4c-universal の検査",
-          "if": "${{ !cancelled() }}",
+          "id": "r4c-universal",
+          "if": "${{ !cancelled() && contains(fromJSON(needs.policy.outputs.operations), 'r4c-universal') }}",
           "timeout-minutes": 60,
           "run": "python3 -B native/ci/build.py r4c-universal --platform macos-arm64"
         },
         {
           "name": "d3-guard-universal の検査",
-          "if": "${{ !cancelled() }}",
+          "id": "d3-guard-universal",
+          "if": "${{ !cancelled() && contains(fromJSON(needs.policy.outputs.operations), 'd3-guard-universal') }}",
           "timeout-minutes": 90,
           "run": "python3 -B native/ci/build.py d3-guard-universal --platform macos-arm64"
         }
-      ]
+      ],
+      "outputs": {
+        "r4c": "${{ steps.r4c.outcome }}",
+        "r4d3b": "${{ steps.r4d3b.outcome }}",
+        "r4c-universal": "${{ steps.r4c-universal.outcome }}",
+        "d3-guard-universal": "${{ steps.d3-guard-universal.outcome }}"
+      }
     },
     "mac-intel-9": {
-      "needs": "combine",
+      "needs": [
+        "policy",
+        "combine"
+      ],
+      "if": "${{ contains(fromJSON(needs.policy.outputs.jobs), 'mac-intel-9') }}",
       "runs-on": "macos-15-intel",
       "timeout-minutes": 140,
       "steps": [
@@ -3791,20 +4277,30 @@
         },
         {
           "name": "review-agent の検査",
-          "if": "${{ !cancelled() }}",
+          "id": "review-agent",
+          "if": "${{ !cancelled() && contains(fromJSON(needs.policy.outputs.operations), 'review-agent') }}",
           "timeout-minutes": 85,
           "run": "python3 -B native/ci/build.py review-agent --platform macos-x86_64"
         },
         {
           "name": "review-agent-universal の検査",
-          "if": "${{ !cancelled() }}",
+          "id": "review-agent-universal",
+          "if": "${{ !cancelled() && contains(fromJSON(needs.policy.outputs.operations), 'review-agent-universal') }}",
           "timeout-minutes": 35,
           "run": "python3 -B native/ci/build.py review-agent-universal --platform macos-x86_64"
         }
-      ]
+      ],
+      "outputs": {
+        "review-agent": "${{ steps.review-agent.outcome }}",
+        "review-agent-universal": "${{ steps.review-agent-universal.outcome }}"
+      }
     },
     "mac-apple-6": {
-      "needs": "combine",
+      "needs": [
+        "policy",
+        "combine"
+      ],
+      "if": "${{ contains(fromJSON(needs.policy.outputs.jobs), 'mac-apple-6') }}",
       "runs-on": "macos-15",
       "timeout-minutes": 140,
       "steps": [
@@ -3852,23 +4348,31 @@
         },
         {
           "name": "review-agent の検査",
-          "if": "${{ !cancelled() }}",
+          "id": "review-agent",
+          "if": "${{ !cancelled() && contains(fromJSON(needs.policy.outputs.operations), 'review-agent') }}",
           "timeout-minutes": 85,
           "run": "python3 -B native/ci/build.py review-agent --platform macos-arm64"
         },
         {
           "name": "review-agent-universal の検査",
-          "if": "${{ !cancelled() }}",
+          "id": "review-agent-universal",
+          "if": "${{ !cancelled() && contains(fromJSON(needs.policy.outputs.operations), 'review-agent-universal') }}",
           "timeout-minutes": 35,
           "run": "python3 -B native/ci/build.py review-agent-universal --platform macos-arm64"
         }
-      ]
+      ],
+      "outputs": {
+        "review-agent": "${{ steps.review-agent.outcome }}",
+        "review-agent-universal": "${{ steps.review-agent-universal.outcome }}"
+      }
     },
     "mac-intel-tools-2": {
       "needs": [
+        "policy",
         "combine",
         "mac-tools"
       ],
+      "if": "${{ contains(fromJSON(needs.policy.outputs.jobs), 'mac-intel-tools-2') }}",
       "runs-on": "macos-15-intel",
       "timeout-minutes": 80,
       "steps": [
@@ -3925,17 +4429,23 @@
         },
         {
           "name": "r4m の検査",
-          "if": "${{ !cancelled() }}",
+          "id": "r4m",
+          "if": "${{ !cancelled() && contains(fromJSON(needs.policy.outputs.operations), 'r4m') }}",
           "timeout-minutes": 60,
           "run": "python3 -B native/ci/build.py r4m --platform macos-x86_64"
         }
-      ]
+      ],
+      "outputs": {
+        "r4m": "${{ steps.r4m.outcome }}"
+      }
     },
     "mac-intel-tools-3": {
       "needs": [
+        "policy",
         "combine",
         "mac-tools"
       ],
+      "if": "${{ contains(fromJSON(needs.policy.outputs.jobs), 'mac-intel-tools-3') }}",
       "runs-on": "macos-15-intel",
       "timeout-minutes": 80,
       "steps": [
@@ -3992,17 +4502,23 @@
         },
         {
           "name": "r4m-universal の検査",
-          "if": "${{ !cancelled() }}",
+          "id": "r4m-universal",
+          "if": "${{ !cancelled() && contains(fromJSON(needs.policy.outputs.operations), 'r4m-universal') }}",
           "timeout-minutes": 60,
           "run": "python3 -B native/ci/build.py r4m-universal --platform macos-x86_64"
         }
-      ]
+      ],
+      "outputs": {
+        "r4m-universal": "${{ steps.r4m-universal.outcome }}"
+      }
     },
     "mac-apple-tools-2": {
       "needs": [
+        "policy",
         "combine",
         "mac-tools"
       ],
+      "if": "${{ contains(fromJSON(needs.policy.outputs.jobs), 'mac-apple-tools-2') }}",
       "runs-on": "macos-15",
       "timeout-minutes": 140,
       "steps": [
@@ -4059,15 +4575,115 @@
         },
         {
           "name": "r4m の検査",
-          "if": "${{ !cancelled() }}",
+          "id": "r4m",
+          "if": "${{ !cancelled() && contains(fromJSON(needs.policy.outputs.operations), 'r4m') }}",
           "timeout-minutes": 60,
           "run": "python3 -B native/ci/build.py r4m --platform macos-arm64"
         },
         {
           "name": "r4m-universal の検査",
-          "if": "${{ !cancelled() }}",
+          "id": "r4m-universal",
+          "if": "${{ !cancelled() && contains(fromJSON(needs.policy.outputs.operations), 'r4m-universal') }}",
           "timeout-minutes": 60,
           "run": "python3 -B native/ci/build.py r4m-universal --platform macos-arm64"
+        }
+      ],
+      "outputs": {
+        "r4m": "${{ steps.r4m.outcome }}",
+        "r4m-universal": "${{ steps.r4m-universal.outcome }}"
+      }
+    },
+    "native-result": {
+      "needs": [
+        "policy",
+        "build",
+        "quality",
+        "build-probe",
+        "combine",
+        "distribution",
+        "r4d1",
+        "r4d3",
+        "r4u",
+        "r4e",
+        "implement-guard",
+        "r4g",
+        "s3d",
+        "s3d-mac",
+        "s3d-universal",
+        "r4a-rest",
+        "r4c",
+        "s2e",
+        "implement-guard-take",
+        "implement-guard-compare",
+        "r4d2",
+        "r4d2b",
+        "r4d3b",
+        "r4d4",
+        "r4d4-mac",
+        "r4d5",
+        "r4d5-mac",
+        "r4h",
+        "d2",
+        "d3-guard",
+        "d3-snapshot",
+        "d3-snapshot-universal",
+        "implement-agent",
+        "review-agent",
+        "r4j",
+        "r4k",
+        "r4q",
+        "r4n",
+        "r4l",
+        "r4v",
+        "r4v-mac",
+        "r4v-universal",
+        "r4m",
+        "mac-tools",
+        "mac-intel-1",
+        "mac-intel-2",
+        "mac-intel-3",
+        "mac-intel-4",
+        "mac-intel-5",
+        "mac-intel-6",
+        "mac-intel-7",
+        "mac-intel-8",
+        "mac-intel-tools-1",
+        "mac-intel-tools-4",
+        "mac-apple-1",
+        "mac-apple-2",
+        "mac-apple-3",
+        "mac-apple-4",
+        "mac-apple-5",
+        "mac-apple-tools-1",
+        "mac-intel-9",
+        "mac-apple-6",
+        "mac-intel-tools-2",
+        "mac-intel-tools-3",
+        "mac-apple-tools-2"
+      ],
+      "if": "${{ always() }}",
+      "runs-on": "ubuntu-24.04",
+      "timeout-minutes": 10,
+      "steps": [
+        {
+          "name": "ソース SHA を取得",
+          "uses": "actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+          "with": {
+            "repository": "${{ github.event.pull_request.head.repo.full_name || github.repository }}",
+            "ref": "${{ github.event.pull_request.head.sha || github.sha }}",
+            "persist-credentials": false
+          }
+        },
+        {
+          "name": "ワークフローを検査",
+          "run": "python3 -B native/ci/check_workflow.py"
+        },
+        {
+          "name": "計画と、全部のジョブの結果を照らす",
+          "env": {
+            "RESULTS": "${{ toJSON(needs) }}"
+          },
+          "run": "python3 -B native/ci/mac_scope.py judge"
         }
       ]
     }

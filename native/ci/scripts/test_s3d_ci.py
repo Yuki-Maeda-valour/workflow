@@ -15,6 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import build
 import check_workflow
 import s3d_ci
+import mac_scope_form
 import make_dist
 from diff_snapshot_fixtures import parts
 import source_input_hash as source_hash
@@ -454,7 +455,9 @@ class S3DCiTests(unittest.TestCase):
 class S3DWorkflowTests(unittest.TestCase):
     def setUp(self):
         # まとめたジョブを、今の書き方(1つの操作に1つのジョブ)に開いてから確かめる(#603)。
-        self.document, problems = check_workflow.open_bundles(make_dist.read_json(source_hash.ROOT / '.github/workflows/native.yml'))
+        # 流す比較を選ぶ仕組みも、先に外す(#630)。
+        self.document, problems = check_workflow.open_bundles(mac_scope_form.remove_scope(
+            make_dist.read_json(source_hash.ROOT / '.github/workflows/native.yml')))
         self.assertEqual(problems, [])
 
     def jobs_running(self, document, operation):
