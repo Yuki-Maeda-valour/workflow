@@ -144,7 +144,7 @@ flowchart LR
 
 正本は `check_workflow.py` の `MAC_BUNDLES` です。見込みは計算で、準備を含みます。
 
-| ジョブ | 操作 | 見込み(計算) | 上限 |
+| ジョブ | 操作 | 見込み(計算。実測と書いた行は実測) | 上限 |
 |---|---|---|---|
 | `mac-intel-1` | `r4n`・`r4e`・`implement-guard`・`implement-guard-compare-universal` | 40 分 | 225 分 |
 | `mac-intel-2` | `r4n-universal`・`r4q` | 40 分 | 190 分 |
@@ -153,23 +153,23 @@ flowchart LR
 | `mac-intel-5` | `d2-universal`・`r4g-universal`・`implement-guard-compare` | 40 分 | 200 分 |
 | `mac-intel-6` | `s2e-universal`・`r4g`・`implement-agent` | 40 分 | 170 分 |
 | `mac-intel-7` | `r4h`・`r4h-universal`・`r4a-rest-universal`・`r4l-universal`・`implement-guard-take` | 40 分 | 280 分 |
-| `mac-intel-8` | `r4a-rest`・`r4d1`・`r4u`・`r4e-universal`・`r4d2b`・`implement-guard-universal`・`implement-agent-universal`・`implement-guard-take-universal`・`r4k`・`r4k-universal` | 30 分と、`r4k` の 2 つ(単独の時間は未測定) | 285 分 |
-| `mac-intel-9` | `review-agent`・`review-agent-universal` | 23 分(まとめた形では未測定) | 140 分 |
+| `mac-intel-8` | `r4a-rest`・`r4d1`・`r4u`・`r4e-universal`・`r4d2b`・`implement-guard-universal`・`implement-agent-universal`・`implement-guard-take-universal`・`r4k`・`r4k-universal` | 33.0 分(実測。run 52846096397 の job 全体。うち `r4k` の 2 つは 6.6 分) | 285 分 |
+| `mac-intel-9` | `review-agent`・`review-agent-universal` | 23.8 分(実測。run 52846096397 の job 全体) | 140 分 |
 | `mac-intel-tools-1` | `r4c`・`r4d3b`・`r4c-universal` | 32 分 | 145 分 |
-| `mac-intel-tools-2` | `r4m` | 約 32 分(実測。run 52560609630 の job 全体) | 80 分 |
-| `mac-intel-tools-3` | `r4m-universal` | `r4m` と同じくらい(未測定) | 80 分 |
+| `mac-intel-tools-2` | `r4m` | 25.0 分(実測。run 52846096397 の job 全体。前の run 52560609630 では約 32 分) | 80 分 |
+| `mac-intel-tools-3` | `r4m-universal` | 25.7 分(実測。run 52846096397 の job 全体) | 80 分 |
 | `mac-apple-1` | `r4n`・`r4a-rest-universal`・`r4u`・`implement-agent`・`implement-guard-universal`・`implement-guard-compare` | 40 分 | 315 分 |
 | `mac-apple-2` | `r4n-universal`・`r4a-rest`・`r4q`・`implement-guard`・`implement-guard-take` | 40 分 | 355 分 |
 | `mac-apple-3` | `s2e`・`verify-universal`・`s2e-universal`・`implement-agent-universal`・`implement-guard-compare-universal` | 40 分 | 295 分 |
 | `mac-apple-4` | `d2-universal`・`r4g`・`r4g-universal`・`r4h`・`r4h-universal`・`r4d2b`・`implement-guard-take-universal` | 40 分 | 350 分 |
-| `mac-apple-5` | `r4j`・`r4l`・`r4l-universal`・`r4k`・`r4k-universal`・`r4e`・`r4e-universal`・`r4d1`・`r4d3`・`r4d2` | 22 分と `r4k` の 2 つ(単独の時間は未測定) | 345 分 |
-| `mac-apple-6` | `review-agent`・`review-agent-universal` | 21 分(まとめた形では未測定) | 140 分 |
+| `mac-apple-5` | `r4j`・`r4l`・`r4l-universal`・`r4k`・`r4k-universal`・`r4e`・`r4e-universal`・`r4d1`・`r4d3`・`r4d2` | 23.0 分(実測。run 52846096397 の job 全体。うち `r4k` の 2 つは 3.8 分) | 345 分 |
+| `mac-apple-6` | `review-agent`・`review-agent-universal` | 23.0 分(実測。run 52846096397 の job 全体) | 140 分 |
 | `mac-apple-tools-1` | `r4c`・`r4d3b`・`r4c-universal` | 21 分 | 145 分 |
-| `mac-apple-tools-2` | `r4m`・`r4m-universal` | 約 26 分(`r4m` の job 全体 15 分 + 比較 11 分。計算) | 140 分 |
+| `mac-apple-tools-2` | `r4m`・`r4m-universal` | 21.1 分(実測。run 52846096397 の job 全体) | 140 分 |
 
 - 1 つが約 40 分までになるように組みました。
   - R4M(#605・#606)は、Intel の比較 1 回が 24 分です。2 つを同じジョブに入れず、ほかの操作とも混ぜません。
-  - 見込みは、R4X-3(#566)の比較を `implement-agent` に足す前の計算です。足した後の時間は、まとめた形では測っていません。
+  - 見込みは、R4X-3(#566)の比較を `implement-agent` に足す前の計算です。足した後のジョブ全体の時間は、run 52846096397 で `mac-intel-6` が 36.3 分、`mac-apple-1` が 46.2 分でした。
   - `review-agent` の 2 つは、R4X-5(#568)の比較を足して 1 回が約 10 分になりました。ほかのジョブは約 40 分まで埋まっているので、2 つだけのジョブに分けました。
 - 上限は、準備 15 分 + 操作ごとの上限の合計 + 5 分です。360 分以上になると、`check_workflow.py` が止めます。
 - どれも `combine` を待ちます。CPU ごとの tar と署名後の tar を両方受け取ります。
