@@ -1,8 +1,9 @@
 //! 機密のパスの和集合を作る処理のうち、入出力を持たず、どのコマンドでも同じ所(#615)。
 //! 旧 `secret-profiles.py` の 20・51〜62・162〜185・264〜279 行に当たる。
 //!
-//! 使うのは、実装の担当の選択の保存(`implementer_choice/helper.rs`)・取り込みの確かめが使う旧補助の移植
-//! (`secret_profiles/`)・除外の計画(`diagnostic_git/`)の 3 つ。次の違いは、使う側に残す。
+//! 使うのは、差分のスナップショット(`diff_snapshot/secret_profiles.rs`)・実装の担当の選択の保存
+//! (`implementer_choice/helper.rs`)・取り込みの確かめが使う旧補助の移植(`secret_profiles/`)・除外の計画
+//! (`diagnostic_git/`)の 4 つ。次の違いは、使う側に残す。
 //! - git の起動・環境・時間と量の上限(問い合わせる関数として渡す)と、失敗の文と終了値([`RefError`] を写す)。
 //! - 空の tree かの確かめ。答えの読み方が、使う側ごとに違う。
 //! - object format の答えの前後の空白を取る処理。`implementer_choice` は 0x0b を空白に数えない([`oid_width`] へは取ってから渡す)。

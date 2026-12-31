@@ -27,8 +27,6 @@ SUBCOMMAND_ARGS = 'cli/src/commands/environment_guard/subcommand_args.rs'
 # 旧 Python の `subprocess.run` の再現の本体(子の起動・待ち・止め方)。
 PROCESS = PLATFORM + 'r4g/process.rs'
 UNION = 'core/src/s3d_profile/union.rs'
-# 機密指定の写しのうち、S3D に今は残す物(寄せるのは設計の Phase 5。`ls-tree` の読み取りは、そのときに決める)。
-S3D_SECRET = 'cli/src/commands/diff_snapshot/secret_profiles.rs'
 # 種類ごとの、写しを探すフォルダ。書かない種類は platform/src だけ。
 FOLDERS = {'args': ('cli/src',), 'secret': ('core/src', 'cli/src'), 'spawn': ('platform/src', 'cli/src')}
 
@@ -55,12 +53,12 @@ DEFINITIONS = (
     # S2E と R4H が持っていた形の本体。どこにも戻さない。
     ('args', '各側が持っていた省略の候補', r'\bfn get_option_tuples\b', ()),
     # core の loop_state/mod.rs は、旧 loop-state.py の別の処理(まとめない)。S3D の tracked.rs は、差分の元のファイルの読み取り。
-    ('secret', '既定の 3 つ', r'\[\s*"\.env",\s+"\.env\.\*",\s+"\.dev\.vars",?\s*\]', (UNION, S3D_SECRET, 'core/src/loop_state/mod.rs')),
+    ('secret', '既定の 3 つ', r'\[\s*"\.env",\s+"\.env\.\*",\s+"\.dev\.vars",?\s*\]', (UNION, 'core/src/loop_state/mod.rs')),
     # 診断の観測と、取り込みの確かめの `is_oid` は、和集合の ref ではない別の値の検査。
     ('secret', 'ref の OID の形', r'\bfn is_oid\b', (UNION, 'cli/src/commands/diagnostic_git/views.rs', 'cli/src/commands/integrate_guard/mod.rs')),
-    ('secret', 'object format の長さ', r'b"sha256" => (?:Some\()?64\b', (UNION, S3D_SECRET)),
-    ('secret', 'commit の中の profile の問い合わせ', r'b?"ls-tree", b?"-z"', (UNION, S3D_SECRET, 'cli/src/commands/diff_snapshot/tracked.rs')),
-    ('secret', '重なりを除いて足す処理', r'\bseen\s*\.insert\(value\.clone\(\)\)', (UNION, S3D_SECRET)),
+    ('secret', 'object format の長さ', r'b"sha256" => (?:Some\()?64\b', (UNION,)),
+    ('secret', 'commit の中の profile の問い合わせ', r'b?"ls-tree", b?"-z"', (UNION, 'cli/src/commands/diff_snapshot/tracked.rs')),
+    ('secret', '重なりを除いて足す処理', r'\bseen\s*\.insert\(value\.clone\(\)\)', (UNION,)),
 )
 
 
