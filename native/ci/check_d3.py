@@ -562,8 +562,10 @@ def gone_scenes():
     """起動の直前に作業場所を消した場面。`PWD` にその場所を入れて渡す形(シェルからの起動)と、`PWD` を渡さない形の 2 通り。"""
     pick = {s.name: s for s in scenes()}
     ways = (('', lambda w: {'PWD': str(w.gone)}), ('・PWD なし', None))
-    return [dataclasses.replace(pick[name], name=f'{name}(消えた作業場所{label})', code=code, children=0, cwd=lambda w: w.gone,
-                                env=env, options={'remove_cwd': True}) for name, code in GONE.items() for label, env in ways]
+    # `PWD` も無いと、旧版の diff-snapshot.sh は `PWD: unbound variable` で止まる
+    stops = {('snapshot', '・PWD なし'): 1, ('precheck', '・PWD なし'): 1}
+    return [dataclasses.replace(pick[name], name=f'{name}(消えた作業場所{label})', code=stops.get((name, label), code), children=0,
+                                cwd=lambda w: w.gone, env=env, options={'remove_cwd': True}) for name, code in GONE.items() for label, env in ways]
 
 
 def own_lines(err):
@@ -706,8 +708,8 @@ def e5(d):
                 if not added or added.count(b'\n') > 2 or not old.err.startswith(added):
                     raise Mismatch(f'e5 {scene.name} {label} {side}: 足された表示が、旧版の表示と違う: {clip(added)}')
     text = (d.plugin / 'bin/dev-workflow/launch.sh').read_bytes()
-    # パイプの無い場面だけを使う(パイプの両端の表示は、流すたびに順が変わる)
-    for scene in (pick['snapshot-empty'], pick['guard-empty']):
+    # パイプの無い場面だけを使う(パイプの両端の表示は、流すたびに順が変わる。使い方の表示にもパイプがある)
+    for scene in (pick['snapshot-empty'], pick['take-not-git']):
         for option in ('xtrace', 'verbose'):
             changed = dataclasses.replace(scene, env=lambda w, option=option: {'SHELLOPTS': option})
             for side in ('unset', 'legacy'):

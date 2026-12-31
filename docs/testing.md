@@ -6967,6 +6967,81 @@ D2で足したか直した「プロセスと時間を扱う自己検査」を、
   - 比較器(`check_d2.py`・`check_s2e.py`・`check_loop_state.py`)はCIの比較で流れる物で、自己検査ではない。
 - どれも新しく足したか、D2で期待を直したテストなので、#532のような「移す前のコード」と同じ混みで比べることはしていない。
 
+### D3の検査
+
+#626(D3)で配る`implement-guard`と`diff-snapshot`を検査する。設計は [docs/design.md](design.md#diff-snapshotとimplement-guardの配布d3)、CIの必須ジョブは [native/ci/README.md](../native/ci/README.md#d3の必須比較配る実行ファイル) にある。
+
+| 検査 | 置き場 | 確かめること |
+|---|---|---|
+| 入口を経た形の比較 | `native/ci/check_d3.py` | 旧版の直接の起動と、`launch.sh`(未設定・`legacy`・`rust`)を、一時コピーで比べる。終了値・標準出力・標準エラー・作った物・子の環境変数・プロセス番号を見る。群ごとの件数は下の表 |
+| `implement-guard`の比較 | `check_implement_guard.py`・`check_implement_guard_take.py`・`check_implement_guard_compare.py`の`--product` | 今までの比較を、配る実行ファイルの`dev-workflow implement-guard`で流す |
+| `diff-snapshot`の比較 | `check_diff_snapshot.py --product` | 今までの全件を、配る実行ファイルの`dev-workflow diff-snapshot`で流す |
+| 起動の検査 | `scripts/test_native_launch.py` | 入口の誤りの場面・閉じた標準出力と標準エラー・利用者がexportした名前 |
+| 配布と導入 | `scripts/check_dist_launch.py`・`check_plugin_install.py`・`test_setup.py`・`test_native_distribution.py` | 配った物と導入した先で、2つのコマンドが動く。旧版の2本のSHA256が変わっていない。#574の3つの入力が直っている |
+| 混在 | `scripts/test_native_mixed_state.py` | 旧版の`take`の記録をRustが使え、逆も使える。`--precheck`の承認の値が両方の版で同じ |
+| 許可 | `scripts/test_loop_permission.py`・loop-selftestの`perm` | 無人ループの許可の判定が、旧版の起動の形と新しい形で同じ |
+| 入口を経たselftest | `scripts/selftest-via-launch.sh`・`.tsv`と`run-all.py`の`launch-unset:`・`launch-rust:`の単位 | 2本のselftestを、入口を経て未設定と`rust`で流す。落ちる確かめは、理由と一緒に`.tsv`に固定し、過不足があれば不合格にする |
+
+```bash
+export DEV_WORKFLOW_TEST_NATIVE_BINARY=<配る実行ファイルの絶対パス>
+python3 -B native/ci/check_d3.py                    # 全部の群。--only <群> は終了コード 3 で、合格に数えない
+python3 -B native/ci/check_implement_guard.py --product --scope full
+python3 -B native/ci/check_implement_guard_take.py --product --scope full --require-strace
+python3 -B native/ci/check_implement_guard_compare.py --product --scope full --require-strace
+python3 -B native/ci/check_diff_snapshot.py --parallel --product --report <記録の絶対パス>
+python3 -B native/ci/check_d3_mutations.py          # わざと壊した版の確かめ(手元だけ)
+```
+
+- Pythonは3.10.11(PyYAML 6.0.3)で、`PATH`の`python3`も同じ物にする。旧版が`PATH`の`python3`を起動するためである。`umask 022`・root以外で流す。
+- 範囲`full`は、基準の版(Ubuntu 24.04)で流す。`diff-snapshot`の比較は、git 2.45以上・`git-lfs`・型検査の記録も要る([S3Dの比較](#s3dの比較))。
+
+#### `check_d3.py`の群と件数
+
+| 群 | 件数 | 確かめること |
+|---|---|---|
+| `e1` | 90 | 未設定と`legacy`が、旧版の直接の起動と同じ |
+| `e2` | 64 | `rust`が、認めた差のほかは旧版と同じ。消えた作業場所の20件(`PWD`の有無)を含む |
+| `e3` | 258 | 標準入出力を閉じた7通り。標準入力だけを閉じた形は、全部の場面で比べる。`rust`は、標準出力か標準エラーが閉じていれば終了1で、道具を起動せず、何も作らない |
+| `e4` | 60 | `SIGPIPE`の受け継ぎと、読み手が閉じたときの終わり方 |
+| `e5` | 74 | 設定しない人に変わる6つのうちの4つ(変数・`BASH_ENV`・消えた作業場所・起動時の表示) |
+| `broken` | 12 | 壊れた配布物で、旧版へ切り替えずに止まる |
+| `yaml` | 3 | #574の3つの入力 |
+| `selftest` | 10 | 比べる仕組み自身の確かめ |
+
+#### 製品の形で流さない件数
+
+- 標準入出力を閉じて直接起動する比較は、製品の形では流さない。製品は入口が先に止める前提で、`check_d3.py`の`e3`が入口を経た形で比べる。検査専用の実行ファイルでは、今までどおり流す。
+- 件数は固定し、変われば失敗にする: `check_implement_guard.py` 16件・`check_implement_guard_compare.py` 24件(`check_implement_guard_take.py`には閉じた起動の比較が無い)・`check_diff_snapshot.py` 45件(`fd` 36・`output-faults` 9)。
+#### 流した記録(2026-12-31)
+
+- 環境: 作業機(Linux x86_64・16 CPU)の容器(Ubuntu 24.04・bash 5.2.21・git 2.43.0。`diff-snapshot`とreftableの3項目はgit 2.56)・Python 3.10.11。
+- 対象: 作業機で作ったx86_64の実行ファイル(3,110,056バイト)。CIで作った配布物ではない。
+
+| 検査 | 結果 | 時間 |
+|---|---|---|
+| `check_implement_guard.py --product` | 旧版と比べた617件・不一致0件 | 449.6秒 |
+| `check_implement_guard_take.py --product` | 旧版と比べた880件・問題0件 | 1,321.4秒 |
+| `check_implement_guard_compare.py --product` | 旧版と比べた2,898組・問題0件。reftableの3項目は、git 2.56で別に流して12組・失敗0件 | 2,716.5秒 |
+| `check_diff_snapshot.py --parallel --product` | 外部比較225件・追加1,167件・旧assertion 926件など。不一致0件 | 424.6秒 |
+| `check_d3.py` | 全部の群が合格。群を分けて並べて流した | いちばん長い`e3`で171秒 |
+
+- 上の3つの`check_implement_guard*.py`は並べて流したので、時間は単独で流すより長い。
+- 未実施: Mac・arm64・CIで作った配布物での比較。
+
+#### 旧版との時間の比べ(2026-12-31)
+
+11回ずつ流した中央値である(`--print-exclude-ere`などの速い3つは300回ずつも流した)。測定は1回で、機械が違えば値も変わる。
+
+| 操作 | 旧版 | Rust |
+|---|---|---|
+| `implement-guard take` | 3,047ミリ秒 | 391ミリ秒 |
+| `implement-guard compare` | 2,319ミリ秒 | 112ミリ秒 |
+| `implement-guard config-check` | 1,116ミリ秒 | 36ミリ秒 |
+| `diff-snapshot`の生成 | 3,657ミリ秒 | 1,094ミリ秒 |
+| `diff-snapshot --precheck` | 418ミリ秒 | 37ミリ秒 |
+| `diff-snapshot --print-exclude-ere` | 8.3ミリ秒 | 9.8ミリ秒 |
+
+- 大きさ優先(`opt-level = "s"`)のx86_64は3,110,056バイト、前の設定(`3`)では3,814,568バイトだった。大きさ優先で、時間が1割を超えて延びた操作は無かった。
 ### Git 設定の観測を移行へ引き継ぐテスト(#283)
 
 [Issue #283](https://github.com/Yuki-Maeda-valour/workflow/issues/283)は、[Rust 移行計画 #400](https://github.com/Yuki-Maeda-valour/workflow/issues/400)の段階 2 に渡す入力と性質を固定する。
