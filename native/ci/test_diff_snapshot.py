@@ -2488,6 +2488,29 @@ class PartProcesses(unittest.TestCase):
         merged = self.parts.merge(list(outcomes.values()), system='Linux', identity={}, profile_order=[])
         self.assertEqual(set(self.parts.CONCURRENT), merged['failed_scopes'])
 
+    def left(self, pids):
+        """片付けの後も残っているプロセス。SIGKILLが届いても、混んだ機械ではすぐには消えない。
+
+        消えるのを10秒まで待つ。まねの子は300秒眠るので、止め忘れた物は待っても残り、不合格になる。
+        """
+        deadline = time.monotonic() + 10
+        while (found := self.alive(pids)) and time.monotonic() < deadline:
+            time.sleep(0.05)
+        return found
+
+    def test_left_waits_for_a_dying_process_but_reports_a_living_one(self):
+        with mock.patch.object(self, 'alive', side_effect=[{1, 2}, {2}, set()]) as alive:
+            self.assertEqual(set(), self.left({1, 2}))
+            self.assertEqual(3, alive.call_count)
+        # 動いている物と、一時停止したまま止め忘れた物。
+        running, paused = (subprocess.Popen(['sleep', '300']) for _ in range(2))
+        for process in (running, paused):
+            self.addCleanup(lambda process=process: (process.kill(), process.wait()))
+        paused.send_signal(signal.SIGSTOP)
+        pids = {running.pid, paused.pid}
+        with mock.patch.object(time, 'monotonic', side_effect=[0, 9, 10]), mock.patch.object(time, 'sleep'):
+            self.assertEqual(pids, self.left(pids))
+
     def alive(self, pids):
         rows, _ = self.parts.process_table()
         return {pid for pid, _, state in rows if pid in pids and not state.startswith('Z')}
@@ -2512,7 +2535,7 @@ class PartProcesses(unittest.TestCase):
                         for pid in (self.work / (name + suffix)).read_text().split()}
                 self.assertEqual({'parts': 15, 'serial': 2}[mode], len(pids))
                 self.addCleanup(self.kill_recorded, pids)
-                self.assertEqual(set(), self.alive(pids))
+                self.assertEqual(set(), self.left(pids))
                 self.assertEqual({other.pid}, self.alive({other.pid}))
                 self.assertEqual([], list(self.work.glob('s3d-p-*')))
                 log = (self.work / 'log').read_text()
@@ -2546,10 +2569,10 @@ class PartProcesses(unittest.TestCase):
                     self.assertEqual(self.parts.STOPPED, parent.wait(timeout=30))
                     if mode == 'no-ps':
                         # 一覧を取れないので組の子は追えない。動いていた組だけは、番号で止める。
-                        self.assertEqual(set(), self.alive(owned))
+                        self.assertEqual(set(), self.left(owned))
                         self.assertIn('動いている組だけを止めました', (self.work / 'log').read_text())
                     else:
-                        self.assertEqual(set(), self.alive(pids))
+                        self.assertEqual(set(), self.left(pids))
             finally:
                 parent.kill()
                 parent.wait()
