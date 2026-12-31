@@ -7012,6 +7012,7 @@ python3 -B native/ci/check_d3_mutations.py          # わざと壊した版の�
 
 - 標準入出力を閉じて直接起動する比較は、製品の形では流さない。製品は入口が先に止める前提で、`check_d3.py`の`e3`が入口を経た形で比べる。検査専用の実行ファイルでは、今までどおり流す。
 - 件数は固定し、変われば失敗にする: `check_implement_guard.py` 16件・`check_implement_guard_compare.py` 24件(`check_implement_guard_take.py`には閉じた起動の比較が無い)・`check_diff_snapshot.py` 45件(`fd` 36・`output-faults` 9)。
+
 #### 流した記録(2026-12-31)
 
 - 環境: 作業機(Linux x86_64・16 CPU)の容器(Ubuntu 24.04・bash 5.2.21・git 2.43.0。`diff-snapshot`とreftableの3項目はgit 2.56)・Python 3.10.11。
@@ -7026,7 +7027,7 @@ python3 -B native/ci/check_d3_mutations.py          # わざと壊した版の�
 | `check_d3.py` | 1回の通しで571項目が合格 | 431.2秒 |
 
 - 上の3つの`check_implement_guard*.py`は並べて流したので、時間は単独で流すより長い。
-- 負荷の下の確かめ: `check_d3.py --only e4`を、8本ずつ同時に合わせて104回流し、失敗は0回だった(719秒)。`diff-snapshot`の子の待ちの単体の検査も100回流し、失敗は0回だった。
+- 負荷の下の確かめ(容器ではなく作業機。bash 5.1.16): `check_d3.py --only e4`を、8本ずつ同時に合わせて104回流し、失敗は0回だった(719秒)。`diff-snapshot`の子の待ちの単体の検査も100回流し、失敗は0回だった。
 - 未実施: Mac・arm64・CIで作った配布物での比較。
 
 #### 旧版との時間の比べ(2026-12-31)
