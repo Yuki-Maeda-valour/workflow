@@ -1,22 +1,9 @@
 //! `git` の起動と、`--ref` の確かめと、commit の中の profile の読み取り(旧版 32〜72・156〜185 行)。
 use super::process::{Launch, is_child_failure, launch, through};
-use super::{Component, MAX_PROFILE_BYTES, PROFILE_PATH, caused, profile_error, sites};
+use super::{Component, PROFILE_PATH, caused, profile_error, sites};
 use crate::commands::environment_guard::error::PyException;
 use crate::commands::environment_guard::pystr::{cps, encode_error, encode_fs};
-
-/// `bytes.strip()`・`bytes.split()` の空白(C の `isspace`)。
-fn blank(byte: u8) -> bool {
-    matches!(byte, b' ' | b'\t' | b'\n' | b'\r' | 0x0b | 0x0c)
-}
-
-fn strip(raw: &[u8]) -> &[u8] {
-    let start = raw.iter().position(|&b| !blank(b)).unwrap_or(raw.len());
-    let end = raw
-        .iter()
-        .rposition(|&b| !blank(b))
-        .map_or(start, |i| i + 1);
-    &raw[start..end]
-}
+use dev_workflow_core::s3d_profile::union::{RefError, is_oid, oid_width, read_ref, strip};
 
 /// `raw.decode("ascii")`。
 fn ascii(raw: &[u8]) -> Result<&str, PyException> {
@@ -30,10 +17,6 @@ fn ascii(raw: &[u8]) -> Result<&str, PyException> {
             ),
         )),
     }
-}
-
-pub(super) fn is_oid(text: &[u8], length: usize) -> bool {
-    text.len() == length && text.iter().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
 }
 
 /// 旧版 `git`(32 行)。
@@ -77,11 +60,8 @@ fn git(run: &mut Component<'_>, args: &[&str]) -> Result<Vec<u8>, PyException> {
 
 /// 旧版 `hash_length`(51 行)。
 pub(super) fn hash_length(run: &mut Component<'_>) -> Result<usize, PyException> {
-    match strip(&git(run, &["rev-parse", "--show-object-format"])?) {
-        b"sha1" => Ok(40),
-        b"sha256" => Ok(64),
-        _ => Err(profile_error("object format を確認できない")),
-    }
+    oid_width(strip(&git(run, &["rev-parse", "--show-object-format"])?))
+        .ok_or_else(|| profile_error("object format を確認できない"))
 }
 
 /// 旧版 `commit_ref`(60 行)。空の tree は `None`。
@@ -119,51 +99,49 @@ pub(super) fn ref_profile(
     run: &mut Component<'_>,
     name: &str,
 ) -> Result<Option<Vec<u8>>, PyException> {
-    let listed = git(run, &["ls-tree", "-z", name, "--", PROFILE_PATH])?;
-    if listed.is_empty() {
-        return Ok(None);
-    }
-    let Some(record) = listed.strip_suffix(b"\0").filter(|r| !r.contains(&0)) else {
-        return Err(profile_error("基準 profile の形式を確認できない"));
+    let mut ask = |args: &[&[u8]]| {
+        let args: Vec<&str> = args
+            .iter()
+            .map(|arg| std::str::from_utf8(arg).expect("ASCII の引数"))
+            .collect();
+        git(run, &args)
     };
-    let Some(oid) = regular_blob(record) else {
-        return Err(profile_error("基準 profile が通常ファイルでない"));
-    };
-    let size = git(run, &["cat-file", "-s", &oid])?;
-    let size = strip(&size);
-    let size = (size.len() <= 10 && !size.is_empty() && size.iter().all(u8::is_ascii_digit))
-        .then(|| ascii(size).ok()?.parse::<usize>().ok())
-        .flatten()
-        .filter(|&size| size <= MAX_PROFILE_BYTES);
-    let Some(size) = size else {
-        return Err(profile_error("基準 profile の大きさを確認できない"));
-    };
-    let raw = git(run, &["cat-file", "blob", &oid])?;
-    if raw.len() != size {
-        return Err(profile_error("基準 profile の大きさが一致しない"));
-    }
-    Ok(Some(raw))
-}
-
-/// `ls-tree` の 1 項目が、profile の通常ファイルなら、その番号。
-fn regular_blob(record: &[u8]) -> Option<String> {
-    let at = record.iter().position(|&byte| byte == b'\t')?;
-    let fields: Vec<&[u8]> = record[..at]
-        .split(|&byte| blank(byte))
-        .filter(|field| !field.is_empty())
-        .collect();
-    let [mode, b"blob", oid] = fields[..] else {
-        return None;
-    };
-    let regular = matches!(mode, b"100644" | b"100755")
-        && record[at + 1..] == *PROFILE_PATH.as_bytes()
-        && (is_oid(oid, 40) || is_oid(oid, 64));
-    regular.then(|| String::from_utf8(oid.to_vec()).ok())?
+    let found = read_ref(&mut ask, name.as_bytes(), PROFILE_PATH.as_bytes());
+    found
+        .map(|found| found.map(|(_, raw)| raw))
+        .map_err(|error| match error {
+            RefError::Backend(error) => error,
+            RefError::Listing => profile_error("基準 profile の形式を確認できない"),
+            RefError::NotRegular => profile_error("基準 profile が通常ファイルでない"),
+            RefError::Size => profile_error("基準 profile の大きさを確認できない"),
+            RefError::Body => profile_error("基準 profile の大きさが一致しない"),
+        })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 1 項目だけの答えから、部品が中身を問い合わせる object の名前。
+    fn regular_blob(record: &[u8]) -> Option<String> {
+        let mut asked = None;
+        let mut git = |args: &[&[u8]]| match args {
+            [b"ls-tree", ..] => Ok([record, b"\0"].concat()),
+            [b"cat-file", b"-s", oid] => {
+                asked = Some(String::from_utf8(oid.to_vec()).unwrap());
+                Err(())
+            }
+            _ => panic!("{args:?}"),
+        };
+        let found = read_ref(&mut git, b"c", PROFILE_PATH.as_bytes());
+        let error = if asked.is_some() {
+            RefError::Backend(())
+        } else {
+            RefError::NotRegular
+        };
+        assert_eq!(found, Err(error));
+        asked
+    }
 
     #[test]
     fn only_a_regular_blob_of_the_fixed_path_is_read() {

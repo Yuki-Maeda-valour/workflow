@@ -24,8 +24,11 @@ CRATES = ROOT / 'native/crates'
 PLATFORM = 'platform/src/'
 # 引数の解析の本体(サブコマンドを持つ旧 `argparse` の再現)。
 SUBCOMMAND_ARGS = 'cli/src/commands/environment_guard/subcommand_args.rs'
+UNION = 'core/src/s3d_profile/union.rs'
+# 機密指定の写しのうち、S3D に今は残す物(寄せるのは設計の Phase 5。`ls-tree` の読み取りは、そのときに決める)。
+S3D_SECRET = 'cli/src/commands/diff_snapshot/secret_profiles.rs'
 # 種類ごとの、写しを探すフォルダ。書かない種類は platform/src だけ。
-FOLDERS = {'args': ('cli/src',)}
+FOLDERS = {'args': ('cli/src',), 'secret': ('core/src', 'cli/src')}
 
 # (種類, 何か, 定義の字面の正規表現, 在ってよいファイル〈1 つにつき 1 か所〉)。コメントの行は見ない。
 DEFINITIONS = (
@@ -42,6 +45,13 @@ DEFINITIONS = (
     ('args', '使い方の行の折り返し', r'line_len \+ 1 \+ length\(part\) > text_width', (SUBCOMMAND_ARGS, 'cli/src/commands/r4q_python/argparse.rs')),
     # S2E と R4H が持っていた形の本体。どこにも戻さない。
     ('args', '各側が持っていた省略の候補', r'\bfn get_option_tuples\b', ()),
+    # core の loop_state/mod.rs は、旧 loop-state.py の別の処理(まとめない)。S3D の tracked.rs は、差分の元のファイルの読み取り。
+    ('secret', '既定の 3 つ', r'\[\s*"\.env",\s+"\.env\.\*",\s+"\.dev\.vars",?\s*\]', (UNION, S3D_SECRET, 'core/src/loop_state/mod.rs')),
+    # 診断の観測と、取り込みの確かめの `is_oid` は、和集合の ref ではない別の値の検査。
+    ('secret', 'ref の OID の形', r'\bfn is_oid\b', (UNION, 'cli/src/commands/diagnostic_git/views.rs', 'cli/src/commands/integrate_guard/mod.rs')),
+    ('secret', 'object format の長さ', r'b"sha256" => (?:Some\()?64\b', (UNION, S3D_SECRET)),
+    ('secret', 'commit の中の profile の問い合わせ', r'b?"ls-tree", b?"-z"', (UNION, S3D_SECRET, 'cli/src/commands/diff_snapshot/tracked.rs')),
+    ('secret', '重なりを除いて足す処理', r'\bseen\s*\.insert\(value\.clone\(\)\)', (UNION, S3D_SECRET)),
 )
 
 

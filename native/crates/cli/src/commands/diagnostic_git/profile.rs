@@ -7,9 +7,10 @@ use super::json::{MAX_STR_DIGITS, fingerprint};
 use super::private::Private;
 use super::reader::ReaderError;
 use super::runtime::Runtime;
-use super::state::{Error, is_lower_hex};
+use super::state::Error;
 use dev_workflow_core::loop_state::{CodepointString, LegacyIntLimit};
 use dev_workflow_core::s3d_profile::recursion::RecursionPolicy;
+use dev_workflow_core::s3d_profile::union::{self, Ask, RefError};
 use dev_workflow_core::s3d_profile::{SnapshotYamlPolicy, snapshot_patterns};
 use dev_workflow_platform::diagnostic::{self as os, DiagError, Stat};
 use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
@@ -159,15 +160,9 @@ pub fn from_ref(
     )
 }
 
-fn is_space(byte: u8) -> bool {
-    matches!(byte, b' ' | 0x09..=0x0d)
-}
-
-/// Git に問い合わせる関数。
-type Backend<'a> = &'a mut dyn FnMut(&[&[u8]]) -> Result<Vec<u8>, Error>;
-
+/// パスの形を確かめてから、共通の部品で読む(旧版の `ref_profile_backend`)。
 fn read_ref(
-    git: Backend<'_>,
+    git: Ask<'_, Error>,
     oid: &str,
     path: &[u8],
 ) -> Result<Option<(String, Vec<u8>)>, ProfileError> {
@@ -179,52 +174,12 @@ fn read_ref(
     {
         return Err(ProfileError::Invalid);
     }
-    let listed = git(&[b"ls-tree", b"-z", oid.as_bytes(), b"--", path])?;
-    if listed.is_empty() {
-        return Ok(None);
-    }
-    let blob = blob_name(&listed, path).ok_or(ProfileError::Invalid)?;
-    let size = git(&[b"cat-file", b"-s", blob.as_bytes()])?;
-    let size = blob_size(&size).ok_or(ProfileError::Invalid)?;
-    let raw = git(&[b"cat-file", b"blob", blob.as_bytes()])?;
-    if raw.len() != size {
-        return Err(ProfileError::Invalid);
-    }
-    Ok(Some((blob, raw)))
-}
-
-/// `ls-tree -z` の答えが、通常のファイル 1 つだけなら、その object の名前。
-fn blob_name(listed: &[u8], path: &[u8]) -> Option<String> {
-    let row = listed.strip_suffix(b"\0").filter(|row| !row.contains(&0))?;
-    let tab = row.iter().position(|&byte| byte == b'\t')?;
-    let fields: Vec<&[u8]> = row[..tab]
-        .split(|&byte| is_space(byte))
-        .filter(|field| !field.is_empty())
-        .collect();
-    let &[mode, kind, name] = fields.as_slice() else {
-        return None;
-    };
-    let good = &row[tab + 1..] == path
-        && (mode == b"100644" || mode == b"100755")
-        && kind == b"blob"
-        && (is_lower_hex(name, 40) || is_lower_hex(name, 64));
-    good.then(|| name.iter().copied().map(char::from).collect())
-}
-
-/// `cat-file -s` の答えが、10 桁以内で上限を超えない大きさなら、その値。
-fn blob_size(raw: &[u8]) -> Option<usize> {
-    let start = raw.iter().position(|&byte| !is_space(byte))?;
-    let end = raw.iter().rposition(|&byte| !is_space(byte))? + 1;
-    let digits = &raw[start..end];
-    if digits.len() > 10 || !digits.iter().all(u8::is_ascii_digit) {
-        return None;
-    }
-    let size = digits
-        .iter()
-        .fold(0_u64, |sum, digit| sum * 10 + u64::from(digit - b'0'));
-    usize::try_from(size)
-        .ok()
-        .filter(|&size| size <= MAX_PROFILE_BYTES)
+    union::read_ref(git, oid.as_bytes(), path).map_err(|error| match error {
+        RefError::Backend(error) => ProfileError::Other(error),
+        RefError::Listing | RefError::NotRegular | RefError::Size | RefError::Body => {
+            ProfileError::Invalid
+        }
+    })
 }
 
 /// 機密指定の中の `secret_paths`(旧版の `paths_from_yaml`)。既定の追加も、重なりの除去もしない。
@@ -250,6 +205,37 @@ mod tests {
     use std::path::PathBuf;
 
     const OID: &str = "0123456789012345678901234567890123456789";
+
+    /// 一覧の答えから、部品が大きさを問い合わせる object の名前。
+    fn blob_name(listed: &[u8], path: &[u8]) -> Option<String> {
+        let mut asked = None;
+        let mut git = |args: &[&[u8]]| {
+            if args[0] == b"ls-tree" {
+                return Ok(listed.to_vec());
+            }
+            asked = Some(String::from_utf8(args[2].to_vec()).unwrap());
+            Err(Error::Os(5))
+        };
+        let found = read_ref(&mut git, OID, path);
+        let error = match asked {
+            Some(_) => ProfileError::Other(Error::Os(5)),
+            None => ProfileError::Invalid,
+        };
+        assert_eq!(found, Err(error));
+        asked
+    }
+
+    /// 大きさの答えが受け取られたら、その値。中身の長さを `body` にして、同じ値と読んだことを確かめる。
+    fn blob_size(raw: &[u8], body: Option<usize>) -> Option<usize> {
+        let row = format!("100644 blob {OID}\ta\0");
+        let body = vec![b'#'; body.unwrap_or(0)];
+        let (result, words) = ask(&[row.as_bytes(), raw, &body]);
+        if words.len() == 2 {
+            assert_eq!(result, Err(ProfileError::Invalid));
+            return None;
+        }
+        result.unwrap().map(|(_, raw)| raw.len())
+    }
 
     #[test]
     fn only_one_regular_file_is_taken_from_the_listing() {
@@ -287,7 +273,7 @@ mod tests {
             (b"+1", None),
             (b"1 2", None),
         ] {
-            assert_eq!(blob_size(raw), expected, "{raw:?}");
+            assert_eq!(blob_size(raw, expected), expected, "{raw:?}");
         }
     }
 

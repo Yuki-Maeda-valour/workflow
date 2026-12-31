@@ -11,8 +11,9 @@ use super::part::{self, OnTimeout, Outcome, Plan, Trouble};
 use super::pyjson::chars::PyStr;
 use super::text::{decode_os, lit};
 use dev_workflow_core::ExitCode;
-use dev_workflow_core::loop_state::{CodepointString, LegacyIntLimit};
+use dev_workflow_core::loop_state::LegacyIntLimit;
 use dev_workflow_core::s3d_profile::codec::strict_utf8;
+use dev_workflow_core::s3d_profile::union::{PathUnion, oid_width};
 use dev_workflow_core::s3d_profile::{SnapshotYamlPolicy, snapshot_patterns};
 use dev_workflow_platform::check_links as signals;
 use dev_workflow_platform::diff_snapshot::{NativeOperations, fs::current_profile};
@@ -24,8 +25,6 @@ use std::time::Duration;
 
 /// 子の `argv[0]`。
 pub const SECRET_PROFILES: &str = "secret-profiles.py";
-/// 既定の型(`DEFAULT_PATHS`)。
-const DEFAULT_PATHS: [&str; 3] = [".env", ".env.*", ".dev.vars"];
 /// git の打ち切り(`GIT_TIMEOUT`)。
 const GIT_TIMEOUT: Duration = Duration::from_secs(10);
 /// 知っている名前(省略形の判定に使う)。
@@ -100,24 +99,15 @@ fn profiles(args: &[Vec<u8>], env: &PythonEnviron) -> Result<Vec<u8>, Exit> {
         Err(_) => return Err(Exit::Code(UNCAUGHT)),
     }
     check_object_format(&root, env)?;
-    let mut values: Vec<CodepointString> = DEFAULT_PATHS
-        .into_iter()
-        .map(CodepointString::from)
-        .collect();
+    let mut union = PathUnion::with_defaults();
     let profile =
         current_profile(path, &mut NativeOperations).map_err(|_| Exit::Code(PROFILE_ERROR))?;
     if let Some(raw) = profile {
         let policy = SnapshotYamlPolicy::python_3_10(integer_limit(env));
-        values.extend(snapshot_patterns(&raw, policy).map_err(|_| Exit::Code(PROFILE_ERROR))?);
-    }
-    let mut unique: Vec<CodepointString> = Vec::new();
-    for value in values {
-        if !unique.contains(&value) {
-            unique.push(value);
-        }
+        union.add(snapshot_patterns(&raw, policy).map_err(|_| Exit::Code(PROFILE_ERROR))?);
     }
     let mut out = Vec::new();
-    for value in &unique {
+    for value in union.values() {
         // 対のないサロゲートは UTF-8 にできない(旧版は捕まえない例外で終了 1)。
         out.extend(strict_utf8(value).map_err(|_| Exit::Code(UNCAUGHT))?);
         out.push(0);
@@ -137,6 +127,8 @@ fn integer_limit(env: &PythonEnviron) -> LegacyIntLimit {
 }
 
 /// `hash_length`(`git rev-parse --show-object-format` が `sha1` か `sha256`)。
+///
+/// `trim_ascii` は、旧版と違って 0x0b を空白に数えない。0x0b を含む答えでは、旧版が進む所で止まる。
 fn check_object_format(root: &[u8], env: &PythonEnviron) -> Result<(), Exit> {
     const ARGS: [&str; 8] = [
         "--no-pager",
@@ -161,7 +153,7 @@ fn check_object_format(root: &[u8], env: &PythonEnviron) -> Result<(), Exit> {
         on_timeout: OnTimeout::DirectOnly,
     });
     match outcome {
-        Ok(Outcome::Done(0, out)) if matches!(out.trim_ascii(), b"sha1" | b"sha256") => Ok(()),
+        Ok(Outcome::Done(0, out)) if oid_width(out.trim_ascii()).is_some() => Ok(()),
         Ok(_) | Err(Trouble::Launch(_) | Trouble::Os(_)) => Err(Exit::Code(PROFILE_ERROR)),
         Err(Trouble::Interrupt) => Err(Exit::Interrupted),
     }
