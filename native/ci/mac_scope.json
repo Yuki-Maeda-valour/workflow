@@ -260,7 +260,7 @@
     "native/crates/platform/src/implement_guard.rs": {"run": ["implement-guard", "implement-guard-compare", "implement-guard-take", "d3-guard"], "not_run": ["d2", "d3-snapshot", "implement-agent", "r4k", "r4m", "r4v", "review-agent", "verify"]},
     "native/crates/platform/src/integrate_guard.rs": {"run": ["r4m"]},
     "native/crates/platform/src/issue_body.rs": {"run": ["r4j"]},
-    "native/crates/platform/src/listing.rs": {"run": ["s2e", "r4k", "r4v"], "not_run": ["d2", "d3-guard", "d3-snapshot", "implement-agent", "implement-guard", "implement-guard-compare", "implement-guard-take", "r4c", "r4d1", "r4d2", "r4d2b", "r4d3", "r4d3b", "r4d4", "r4d5", "r4h", "r4l", "r4m", "r4p", "review-agent", "s3d", "verify"]},
+    "native/crates/platform/src/listing.rs": {"run": ["s2e", "d2", "r4k", "r4v"], "not_run": ["d3-guard", "d3-snapshot", "implement-agent", "implement-guard", "implement-guard-compare", "implement-guard-take", "r4c", "r4d1", "r4d2", "r4d2b", "r4d3", "r4d3b", "r4d4", "r4d5", "r4h", "r4l", "r4m", "r4p", "review-agent", "s3d", "verify"]},
     "native/crates/platform/src/loop_permission.rs": {"run": ["r4p"]},
     "native/crates/platform/src/loop_startup.rs": {"run": ["r4l"], "not_run": ["r4m", "r4v"]},
     "native/crates/platform/src/loop_state": {"run": ["d2", "verify"], "not_run": ["d3-guard", "d3-snapshot", "r4h", "r4l", "r4v"]},

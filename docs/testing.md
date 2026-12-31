@@ -6686,6 +6686,7 @@ python3 -B native/ci/secret_union_cases.py --helper plugins/dev-workflow/skills/
 | `secret`(機密指定の和集合) | 16 | 部品の単体テスト・S3D・R4K・R4M・R4D-4 |
 | `spawn`(子の起動) | 18 | R4G・R4J・R4N・R4M・R4V |
 
+- R4Pも、R4Nの包みを通して子を起動するが、変異の側には入れていない。`r4g/process.rs`か`publish_guard.rs`の子の起動を変えたら、[R4P-2の比較](#r4p-2の比較)も流す。
 - 側ごとに、旧版との比較か、名前を選んだ単体テストで見つける。比較で起こせない側は、一覧の`exceptions`に理由と代わりの単体テストを書く。変えた所を通らない側は、`not_used`に理由を書く。
 - 時間切れ・比較器の例外・Rustの異常終了・組めないこと・流れたテストが0件のことは、検出に数えない。
 - `--check`は、一覧の形と字面だけを確かめる。問題が無くても終了値3で、合格に数えない。
