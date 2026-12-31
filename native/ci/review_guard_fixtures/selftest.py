@@ -351,6 +351,38 @@ class RunTest(unittest.TestCase):
         self.assertEqual([item['exit'] for item in got], [0, 0, 0])
         self.assertEqual(got[0]['made'], ['start', 'start/start.json'])
 
+    def test_a_missing_record_names_the_side_and_its_result(self):
+        """1 回目の起動が記録を作らないとき、どちらの版か・終了値・標準エラーが、不一致の文に出る(#629)。"""
+        steps = [Step(lambda w: w.start(exclude=(harness.EXCLUDE, '(')), raw=True), Step(lambda w: w.take())]
+        with self.assertRaises(Mismatch) as caught:
+            harness.run_case(Case('x', 'C', steps), self.slot, None, {}, {})
+        for text in ('旧版: 2 回目の起動を組めない: FileNotFoundError', '1 回目の起動の結果: 終了 2・', "標準エラー 'ERROR: "):
+            self.assertIn(text, str(caught.exception))
+        done = type('Done', (), {'code': 3, 'out': b'o', 'err': b'e'})
+        self.assertEqual(harness.cannot_go_on('new', [(None, done)], ValueError('x')),
+                         "Rust: 2 回目の起動を組めない: ValueError: x。1 回目の起動の結果: 終了 3・標準出力 'o'・標準エラー 'e'")
+        self.assertEqual(harness.cannot_go_on('new', [], ValueError('x')), 'Rust: 1 回目の起動を組めない: ValueError: x')
+
+    def test_random_names_never_match_an_exclusion(self):
+        """`a{2,}` を渡す `C-patterns` が、置き場の名前では落ちない。`aa` の入る名前では、旧版が止まる(#629)。"""
+        case = next(case for case in r4v1_cases.cases() if case.name == 'C-patterns')
+        with mock.patch.object(harness.tempfile, '_get_candidate_names', lambda: iter(['k14waajf', 'aazju6x0'])):
+            with harness.temporary_base() as folder:
+                self.assertRegex(Path(folder).name, r'\Ar4v-[0-9]{8}\Z')
+                self.assertEqual(os.stat(folder).st_mode & 0o777, 0o700)
+                base = Path(os.path.realpath(folder))
+                harness.run_case(case, harness.Slot(base, 0, harness.Tools(base), repos.templates()), None, {}, {})
+                bad = base / 'r4v-k14waajf'
+                bad.mkdir()
+                with self.assertRaisesRegex(Mismatch, '旧版: 2 回目の起動を組めない.*終了 2・.*機密除外が ignore 規則 を隠す'):
+                    harness.run_case(case, harness.Slot(bad, 0, harness.Tools(bad), repos.templates()), None, {}, {})
+            self.assertFalse(os.path.lexists(folder))
+
+    def test_a_taken_name_is_not_reused(self):
+        with harness.temporary_base() as parent, mock.patch.object(harness.random.SystemRandom, 'randrange', side_effect=[5, 5, 7]):
+            with harness.temporary_base(parent) as one, harness.temporary_base(parent) as two:
+                self.assertEqual([Path(one).name, Path(two).name], ['r4v-00000005', 'r4v-00000007'])
+
     def test_wrapped_and_plain_legacy_agree(self):
         case = Case('x', 'C', [Step(lambda w: w.start(), raw=True), Step(lambda w: w.take()), Step(lambda w: w.seal(), raw=True)], template='full')
         plain = Case('y', 'C', [dataclasses.replace(step, raw=not step.raw) for step in case.steps], template='full')
