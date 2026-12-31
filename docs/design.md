@@ -3633,7 +3633,7 @@ Rustは、コピーの読み取りとSHA-256の照合を、旧版と同じ順・
 [#626](https://github.com/Yuki-Maeda-valour/workflow/issues/626)(D3。段階3)で、S3D(`diff-snapshot`の全モード)とS3I(`implement-guard`の6サブコマンド)を製品の実行ファイル`dev-workflow`に登録し、do-taskとship-taskの手順から共通入口`launch.sh`で起動する。
 - `DEV_WORKFLOW_ENGINE=rust`のときだけRustを使う。未設定と`legacy`は、同梱の旧版(`implement-guard.sh`・`diff-snapshot.sh`)を起動する。旧版の2本は1バイトも変えない(SHA256は`scripts/test_native_distribution.py`が固定する)。
 - 段階4の旧Pythonの5本(`review-guard.py`・`integrate-guard.py`・`implementer-choice.py`・`adopt-candidate.py`・`implementation-git.py`)が中で起動する`diff-snapshot.sh`は、`rust`でも旧版である。
-- 出典は#626の本文(設計)である。起動の形・入口が無い配置の扱い・設定しない人に変わる6つは、[runtime-requirements.md](../plugins/dev-workflow/skills/do-task/references/runtime-requirements.md#diff-スナップショットと実装の前後の保護の起動)を正本とする。検査は[docs/testing.md](testing.md#d3の検査)にある。
+- 出典は#626の本文(設計)である。起動の形・入口が無い配置の扱い・設定しない人に変わる7つは、[runtime-requirements.md](../plugins/dev-workflow/skills/do-task/references/runtime-requirements.md#diff-スナップショットと実装の前後の保護の起動)を正本とする。検査は[docs/testing.md](testing.md#d3の検査)にある。
 
 ```mermaid
 flowchart LR

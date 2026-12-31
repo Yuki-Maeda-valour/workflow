@@ -197,8 +197,9 @@ D2([Issue #542](https://github.com/Yuki-Maeda-valour/workflow/issues/542))では
 D3([Issue #626](https://github.com/Yuki-Maeda-valour/workflow/issues/626))では、`diff-snapshot`(基準からの変更を 1 つの Markdown にまとめる道具)と `implement-guard`(外部の AI に実装を任せる前後で、作業フォルダの変化を調べる道具)も、`DEV_WORKFLOW_ENGINE=rust` のときだけ Rust 版を使います。
 
 - do-task と ship-task は、どちらの道具も共通入口 `bin/dev-workflow/launch.sh` から起動します。未設定・`legacy` では、同梱の旧版(`diff-snapshot.sh`・`implement-guard.sh`)が今までどおり動きます。
-- 許可の設定で旧版の `.sh` の起動だけを許している場合は、`bash "<プラグインルート>/bin/dev-workflow/launch.sh" …` を許す設定を足してください。
-- 設定していない人に変わる 6 つと、入口が無い配置の扱いは [必要環境と確認手順](plugins/dev-workflow/skills/do-task/references/runtime-requirements.md#diff-スナップショットと実装の前後の保護の起動) にあります。
+- 許可の設定で旧版の `.sh` の起動だけを許している場合は、道具の名前まで書いて許してください(`bash "<プラグインルート>/bin/dev-workflow/launch.sh" diff-snapshot …` と `bash "<プラグインルート>/bin/dev-workflow/launch.sh" implement-guard …`。使う道具の分だけ)。共通入口はほかの道具も起動するので、名前を省いた許し方はしないでください。
+- 許可の設定で旧版の名前(`diff-snapshot.sh`・`implement-guard.sh`)を書いて止めている場合は、新しい起動に当たらなくなる見込みです(実際のホストでは未確認)。止め続けるには、同じ 2 つの形を止める規則を足してください。
+- 設定していない人に変わる 7 つと、入口が無い配置の扱いは [必要環境と確認手順](plugins/dev-workflow/skills/do-task/references/runtime-requirements.md#diff-スナップショットと実装の前後の保護の起動) にあります。
 - 戻すには `unset DEV_WORKFLOW_ENGINE` を実行します。途中の記録は、旧版でもそのまま使えます。
 
 段階 1b の確認状況(2026-11-09、実装 commit `b613108953be65dc02de2491a2dbe3f9b3d0df27` 時点)は次のとおりです。

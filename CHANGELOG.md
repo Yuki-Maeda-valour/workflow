@@ -4,18 +4,26 @@ v4.2.0 以前は commit 履歴を参照。
 
 ## v4.57.0
 
+### 先に確かめること
+
+- 許可の設定か hook に、旧版の名前(`diff-snapshot.sh`・`implement-guard.sh`)を書いて止めている人は、更新の前に規則を足す。この版から起動の字面が変わり、今の規則は当たらなくなる見込みである(実際のホストでは未確認)。
+  - 足すのは、次の 2 つの形を止める規則である。hook で字面を見ているなら、`launch.sh` と道具の名前の組を見る。
+    - `bash "<プラグインルート>/bin/dev-workflow/launch.sh" diff-snapshot …`
+    - `bash "<プラグインルート>/bin/dev-workflow/launch.sh" implement-guard …`
+  - 旧版の名前の規則も残す。
+
 ### 追加
 
 - 段階 3 の 2 つの道具を、Rust 実行ファイル `dev-workflow` の `diff-snapshot` と `implement-guard` として配布する。`DEV_WORKFLOW_ENGINE=rust` のときだけ使う。未設定と `legacy` は、今までどおり同梱の旧版(`.sh`)で動く。([Issue #626](https://github.com/Yuki-Maeda-valour/workflow/issues/626))
 
 ### 変更
 
-- do-task と ship-task は、この 2 つの道具を共通入口 `bin/dev-workflow/launch.sh` から起動する。`DEV_WORKFLOW_ENGINE` を設定していない人に変わるのは、次の 6 つである。
+- do-task と ship-task は、この 2 つの道具を共通入口 `bin/dev-workflow/launch.sh` から起動する。`DEV_WORKFLOW_ENGINE` を設定していない人に変わるのは、上の「先に確かめること」と、次の 6 つである。
   - `DEV_WORKFLOW_ENGINE` が空文字か知らない値のとき、2 つの道具も終了 2 で止まる(今までは旧版で動いた)。
   - `BASH_ENV` を設定していると、2 回読まれる。
   - 起動の前に作業場所が消えていると、bash の警告が 2 行になる。終了値は同じ。
   - bash の起動時の表示を増やす設定をしていると、入口の分も標準エラーに出る。`xtrace` と `BASH_XTRACEFD=1` を重ねると、入口が終了 1 で止まる。
-  - 旧版の `.sh` の起動だけを許す許可の設定では、`bash "<プラグインルート>/bin/dev-workflow/launch.sh" …` を許す設定が要る。
+  - 旧版の `.sh` の起動だけを許す許可の設定では、道具の名前まで書いて許す設定が要る(上の「先に確かめること」の 2 つの形のうち、使う道具の分だけ)。入口はほかの道具も起動するので、名前を省いて許さない。
   - 無人ループの環境の照合で読む量が、実行ファイルが大きくなった分だけ増える。
 - 無人ループの環境の照合で読む量の上限を、1 ファイル 8 MiB から 16 MiB へ、合計 64 MiB から 128 MiB へ上げる。設定ファイルの 1 ファイルの上限も 16 MiB になる。照合の中身と、時間と項目数の上限は変えない。
 - `rust` の 2 つの道具は、標準出力か標準エラーが閉じていれば、何もせずに終了 1 で止まる。旧版が成功で終わる場面でも止まる。
