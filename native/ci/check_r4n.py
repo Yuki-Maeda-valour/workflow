@@ -4857,10 +4857,11 @@ class CaseRun:
 FAILURES_KEPT = 20
 
 
-def run_cases(ctx, cases, done):
+def run_cases(ctx, cases, done, failures=None):
     """ケースを順に流し、終わったものを done へ足す(途中で落ちても、そこまでの結果が残る)。落ちたケースは控えて残りを流し、最後に
-    まとめて不合格にする。落ちたケースは done へ足さないので、件数の照らしでも不合格になる。"""
-    failures = []
+    まとめて不合格にする。落ちたケースは done へ足さないので、件数の照らしでも不合格になる。failures を渡すと、そこへ控える
+    (途中で止められても、呼ぶ側に理由が残る)。"""
+    failures = [] if failures is None else failures
     for case in cases:
         begin, noted = time.monotonic(), len(ctx.notes)
         try:
@@ -5104,7 +5105,7 @@ def run_worker(spec_path, binary, old_python):
     """子の比較器: 指定のファイルのケースを、自分の一時フォルダ・代役・bare で流し、結果をファイルに書く。"""
     spec = json.loads(Path(spec_path).read_text())
     root, temp = Path(spec["root"]), Path(spec["temp"])
-    runs, failure, finished = [], None, threading.Event()
+    runs, kept, failure, finished = [], [], None, threading.Event()
     with StopGuard() as guard:
         watcher = threading.Thread(target=watch_parent, args=(spec, guard, finished), daemon=True)
         try:
@@ -5114,14 +5115,14 @@ def run_worker(spec_path, binary, old_python):
             unknown = sorted(set(spec["cases"]) - set(known))
             if unknown:
                 raise Failure(f"知らないケース: {unknown}")
-            run_cases(build_context(temp, binary, old_python), [known[name] for name in spec["cases"]], runs)
+            run_cases(build_context(temp, binary, old_python), [known[name] for name in spec["cases"]], runs, kept)
         except Failure as error:
             failure = str(error)
         except Stopped as error:
-            failure = f"止められた: {error}"
+            failure = "\n".join([*kept, f"止められた: {error}"])
         except Exception:
             # 決めた形でない例外でも、流し終えたケースの記録を親へ渡す(不合格には変わらない)。
-            failure = f"例外で止まった: {traceback.format_exc()}"
+            failure = "\n".join([*kept, f"例外で止まった: {traceback.format_exc()}"])
         finally:
             guard.close()
             finished.set()

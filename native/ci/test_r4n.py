@@ -741,6 +741,13 @@ KeyboardInterrupt:\x20
                 for name in ran:
                     self.assertEqual(f"{name}: 違う" in str(caught.exception), name.startswith("bad"))
                 self.assertEqual("残りを流さない" in str(caught.exception), kept < len(names))
+        # 途中で止められても、先に落ちたケースの理由が呼ぶ側に残る。
+        for stop in (m.Stopped("上限"), ValueError("x")):
+            reasons = []
+            with self.subTest(stop=stop), mock.patch.object(m, "run_case", side_effect=[m.Failure("bad1: 違う"), stop]):
+                with self.assertRaises(type(stop)):
+                    m.run_cases(types.SimpleNamespace(notes=[]), [m.Case(name, "args", 1, []) for name in ("bad1", "b")], [], reasons)
+                self.assertEqual(reasons, ["bad1: 違う"])
 
 
 class FixedTests(unittest.TestCase):
