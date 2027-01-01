@@ -3,7 +3,8 @@
 git の k 回目の起動の直前に、作業用のフォルダ(.work・.work-*)の権限を 0500 にして、旧版と Rust を 1 地点ずつ
 並べる。k は 1 から、起動の数まで全部。書けないので片付けの削除もできず、作業用の物が残る。
 
-そろえるのは、残った `config-stream-<番号>-<pid>` の種類だけ(旧版は普通のファイル、Rust は FIFO)。
+そろえるのは、残った `config-stream-<番号>-<pid>` の種類(旧版は普通のファイル、Rust は FIFO)と、git に渡す環境を作る補助の
+一時のフォルダの名前(Rust の `git-env.d` にそろえる)だけ。
 そろえた地点の数は固定し、旧版のファイルの中身が空か数字だけであることも確かめる。ほかの残り方の違いは、#596 より前の
 旧版との間にもあった物で、地点ごとに固定する(unwritable.json)。終了値と標準出力は、全部の地点で同じでなければならない。
 """
@@ -19,6 +20,7 @@ import time
 SUBS = ('take', 'config-check', 'compare')
 STREAM_POINTS = {'take': 7, 'config-check': 4, 'compare': 4}     # config-stream の種類をそろえる地点の数
 STREAM = re.compile(r'(?:^|/)config-stream-\d+-<pid>$')
+HELPER = re.compile(rb'(/\.work(?:-<n>)?/)tmp\.[A-Za-z0-9]{10}(?=/|$)')     # 旧版の補助の一時のフォルダ。Rust は名前を固定する
 SIZE_ONLY = re.compile(rb'(?:\d+\n)?')
 KINDS = {stat.S_IFIFO: 'fifo', stat.S_IFREG: 'file', stat.S_IFDIR: 'dir', stat.S_IFLNK: 'link'}
 FAKE_GIT = '''#!/bin/sh
@@ -51,6 +53,7 @@ def listing(place):
             data = data.replace(old, new)
         data = re.sub(rb'(guard|owner)-[A-Za-z0-9]{6}', rb'\1-<n>', data)
         data = re.sub(rb'\.work-[A-Za-z0-9]{6}', b'.work-<n>', data)
+        data = HELPER.sub(rb'\1git-env.d', data)
         return re.sub(rb'(config-stream-\d+-)\d+', rb'\1<pid>', data)
     out = {}
     for path in sorted(place.rglob('*')):

@@ -421,10 +421,12 @@ fn print_arguments(guard: &mut Guard<'_>, args: &Args) -> Result<i64, PyExceptio
     Ok(0)
 }
 
-/// 事前検査の子。`R4V_CONTRACT_PRECHECK_STUB` があれば、S3D の代わりにそれを実行する。
+/// 事前検査の子。`R4V_CONTRACT_PRECHECK_STUB` があれば、S3D の代わりにそれを実行する。git に渡す組を作る子
+/// (`--git-env`)には当てない。
 fn precheck_child(arguments: Vec<OsString>) -> std::process::ExitCode {
     use std::os::unix::process::CommandExt;
-    let Some(stub) = variable("PRECHECK_STUB") else {
+    let environment = arguments.iter().any(|argument| argument == "--git-env");
+    let Some(stub) = variable("PRECHECK_STUB").filter(|_| !environment) else {
         return diff_snapshot::main_entry().into();
     };
     let error = std::process::Command::new(&stub).args(arguments).exec();

@@ -1,4 +1,4 @@
-//! 引数の検査(:3055-3094)と使い方の表示(`usage` :327・`arg_error` :350・`need_val` :356-366)。
+//! 引数の検査(:3122-3161)と使い方の表示(`usage` :327・`arg_error` :350・`need_val` :356-366)。
 use super::shell::{Exit, Flow, Shell, Sub, write_piece};
 use super::sites::{self, Site};
 use super::stdio::Writer;
@@ -116,7 +116,7 @@ pub fn allowed_text(sub: Sub) -> Vec<u8> {
     out
 }
 
-/// 引数の解析(:3055-3094)。argv はプログラム名を除いたもの。
+/// 引数の解析(:3122-3161)。argv はプログラム名を除いたもの。
 pub fn parse(shell: &mut Shell, argv: &[OsString]) -> Flow<(Sub, Args)> {
     let mut rest = argv.iter().map(|a| a.as_bytes());
     let Some(first) = rest.next() else {

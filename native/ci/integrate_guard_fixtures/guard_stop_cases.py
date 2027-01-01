@@ -16,7 +16,7 @@ from guard_resolve_cases import FIXED, commit, files, stage, stopped
 MAKERS = {'merge': (merge, 'merge', None), 'stage-resolved': (stage, 'stopped', FIXED), 'commit': (commit, 'solved', None)}
 PROOF = lambda w: act('utime', w.repo / '.git/MERGE_HEAD', mtime_ns=5)  # その時点に MERGE_HEAD があることの証明(無ければ、差し込みが失敗する)
 # 取り込みを中断した後に残る変化。2 回目の事前検査が拒んだときの旧版(`N-precheck-again-refused`)と同じ。
-ABORTED = ['repo/.git/logs/HEAD', 'repo/.git/logs/refs/remotes/origin/main', 'repo/.git/objects/<object>', 'repo/.git/refs/remotes/origin/main']
+MERGING = sorted(['repo/.git/AUTO_MERGE', 'repo/.git/MERGE_HEAD', 'repo/.git/MERGE_MODE', 'repo/.git/MERGE_MSG', 'repo/.git/index', 'repo/.git/logs/refs/remotes/origin/main', 'repo/.git/objects/<object>', 'repo/.git/refs/remotes/origin/main', 'repo/f.txt', 'repo/their.txt', 'repo/version.txt'])
 ERRNO = lambda name: act('errno', name=name)
 HIDDEN = lambda w: [SECRET_TEXT.strip().encode()]
 
@@ -86,7 +86,7 @@ def group_b_ignored(b):
                  'repo/.git/refs/heads/task/x']
     # `merge` は、`MERGE_HEAD` が無いという答えも 0 と読み、必ず止まる。
     b('sigchld-merge', 'merge', merge(launch=ignoring, sigchld=passed('git')),
-      # `MERGE_HEAD` が無いという答え(終了 1)が届くので、680 行を通って merge まで進む(`B-exe-unchanged-merge` と同じ)。
+      # `MERGE_HEAD` が無いという答え(終了 1)が届くので、761 行を通って merge まで進む(`B-exe-unchanged-merge` と同じ)。
       mac=told('merge', made=merged, result='merged', base_sha='<oid1>', reviewed_sha='<oid2>', merge_base='<oid3>', head='<oid4>', overlap=['f.txt'], exclude_globs=DEFAULT_GLOBS))
     # 失敗する子が無いので、Linux の結果とも同じ(`B-exe-unchanged-stage-resolved`・`B-exe-unchanged-commit`)。
     b('sigchld-stage-resolved', 'stage-resolved', stage(launch=ignoring, sigchld=passed('git', 'grep')),
@@ -104,18 +104,18 @@ def group_b_ignored(b):
             ('add-second-fails', add_fails(2), 'git add が失敗した', rows({'a.txt': [0], 'n': []}, {'a.txt': [0]}), True),
             ('remove-fails', [rule('git', 1, ' update-index ', 'exit', '128')], 'git update-index が失敗した', rows({'a.txt': [0], 'f.txt': [0]}, {'a.txt': [0], 'f.txt': [0]}), True)):
         b(f'sigchld-stage-{label}', 'stage-resolved', stage(launch=ignoring, rules=rules, check='differ', calls=False, sigchld=passed('git', 'grep'), rows=kept, rust={**refusal(message), 'made': index(made)}), three,
-          mac=told('stage-resolved', message, 110, index(made)))  # 110 行の `git()` で止まる(`O-add-first-fails`・`O-add-second-fails`・`O-remove-fails` と同じ)
-    # 事前検査の終了 7 が届くので、どのコマンドも 126 行で、git を起動する前に止まる(`B-precheck-refused-*` と同じ)。
-    stops = lambda command: told(command, PRECHECK_TEXT, 126, tools=())
+          mac=told('stage-resolved', message, 173, index(made)))  # 173 行の `git()` で止まる(`O-add-first-fails`・`O-add-second-fails`・`O-remove-fails` と同じ)
+    # 事前検査の終了 7 が届くので、どのコマンドも 189 行で、git を起動する前に止まる(`B-precheck-refused-*` と同じ)。
+    stops = lambda command: told(command, PRECHECK_TEXT, 189, tools=())
     left = lambda message, **kw: dict(launch=ignoring, check='differ', calls=False, rust=refusal(message), rows=rows({}, {}), **kw)
     ways = lambda old, new: {'old': passed(*old)['old'], 'new': passed(*new)['new']}
     b('sigchld-stage-precheck-refused', 'stage-resolved', stage(stub='exit 7\n', sigchld=ways(('git', 'grep'), ()), **{**left(PRECHECK_TEXT), 'rows': rows({'f.txt': [0]}, {})}), mac=stops('stage-resolved'))
     b('sigchld-commit-precheck-refused', 'commit', commit(stub='exit 7\n', sigchld=ways(('git', 'grep'), ()), **left(PRECHECK_TEXT)), mac=stops('commit'))
-    # commit の 3 件は、失敗した git の 110 行で止まる(`P-fails-write-tree-1`・`P-commit-fails-before`・`P-fails-ls-files-1` と同じ)。
+    # commit の 3 件は、失敗した git の 173 行で止まる(`P-fails-write-tree-1`・`P-commit-fails-before`・`P-fails-ls-files-1` と同じ)。
     for label, words, message, new, made in (('write-tree-fails', ' write-tree', 'git write-tree が失敗した', ('git', 'grep'), []), ('commit-fails', COMMIT, 'git commit が失敗した', ('git', 'grep'), ['repo/.git/objects/<object>']),
                                              ('listing-fails', ' ls-files ', 'git ls-files が失敗した', ('git',), [])):
         b(f'sigchld-commit-{label}', 'commit', commit(rules=[rule('git', 1, words, 'exit', '1')], sigchld=ways(('git', 'grep'), new), **{**left(message), 'rust': {**refusal(message), 'made': made}}),
-          mac=told('commit', message, 110, made, new, merge_base='<oid3>'))
+          mac=told('commit', message, 173, made, new, merge_base='<oid3>'))
     b('sigchld-merge-precheck-refused', 'merge', merge(stub='exit 7\n', sigchld=ways(('git',), ()), **left(PRECHECK_TEXT)), mac=stops('merge'))
 
 
@@ -149,8 +149,9 @@ def group_b_exe(b):
             b(f'exe-{name}-{when}-origin', 'merge', merge(full=True, rust=refusal(message(name)), rust_at=lambda w, a=actions, s=when: [point('exe:' + s, 'before', 1, *a(w), subject=ORIGIN)], **fields))
             for command in ('stage-resolved', 'commit'):
                 b(f'exe-{name}-{when}-{command}', command, MAKERS[command][0](full=True, rust=refusal(message(name)), rust_at=lambda w, a=actions, s=when: [point('exe:' + s, 'before', 1, *a(w), subject=DIFF_SNAPSHOT.name)], **fields))
-        # `git merge` の後に変わると、2 回目の事前検査の起動の前で止まり、取り込みを中断する。
-        b(f'exe-{name}-after-merge', 'merge', merge(full=True, rust={**refusal(message(name)), 'made': ABORTED}, rust_at=lambda w, a=actions: [point('run', 'after', 1, PROOF(w), *a(w), subject='merge')], **fields))
+        # `git merge` の後に変わると、2 回目の事前検査の起動の前で止まる。取り消しに使う環境も作れないので、
+        # 取り消しの git を動かさずに、途中のまま残す。
+        b(f'exe-{name}-after-merge', 'merge', merge(full=True, rust={**refusal('取り込みの途中の状態が残った'), 'made': MERGING}, rust_at=lambda w, a=actions: [point('run', 'after', 1, PROOF(w), *a(w), subject='merge')], **fields))
     for name, (make, _, _) in MAKERS.items():
         b(f'exe-unchanged-{name}', name, make(copy_exe=True, full=True))
 
@@ -261,10 +262,14 @@ def group_h(add):
         h(f'listing-{label}-commit', 'commit', commit(rules=out(1, ' ls-files ', data)))
         h(f'listing-second-{label}-commit', 'commit', commit(rules=out(2, ' ls-files ', data)))
         h(f'listing-{label}-merge', 'merge', merge(rules=out(1, ' ls-files ', data)))
-    settings = {'no-newline': b'merge.x.driver true', 'only-newline': b'\n', 'no-value': b'merge.x.driver\n', 'not-utf8': b'merge.\xff.driver x\n', 'other-key': b'merge.x.drive x\n', 'long-s': 'merge.x.\u017fdriver x\n'.encode(),
-                'kelvin': 'MERGE.\u212a.DRIVER x\n'.encode(), 'dotted-i': 'merge.\u0130.driver x\n'.encode(), 'just-driver': b'merge.driver x\n', 'space-first': b' merge.x.driver y\n', 'tab': b'merge.x.driver\ty\n', 'nul': b'merge.x\0.driver y\n'}
+    settings = {'no-final-nul': b'merge.x.driver', 'only-nul': b'\0', 'driver': b'merge.x.driver\0', 'not-utf8': b'merge.\xff.driver\0', 'other-key': b'merge.x.drive\0', 'long-s': 'merge.x.\u017fdriver\0'.encode(), 'kelvin': 'MERGE.\u212a.DRIVER\0'.encode(),
+                'dotted-i': 'merge.\u0130.driver\0'.encode(), 'just-driver': b'merge.driver\0', 'space-first': b' merge.x.driver\0', 'newline': b'merge.x\n.driver\0', 'next-line': 'merge.x\u0085.driver\0'.encode(), 'second': b'merge.x.name\0MERGE.default\0'}
     for label, data in settings.items():
         h(f'config-{label}', 'merge', merge(rules=out(1, ' config ', data)))
+    fetches = {'odd': b'local\0', 'no-final-nul': b'local\0core.askpass\nx', 'empty': b'', 'not-utf8': b'local\0credential.\xff.helper\nx\0', 'no-value': b'local\0core.askpass\0', 'global': b'global\0core.askpass\nx\0', 'command': b'command\0core.askpass\nx\0',
+               'worktree': b'worktree\0Core.GitProxy\nx\0', 'kelvin': 'local\0\u212aore.askpass\nx\0'.encode(), 'like': b'local\0credential.helpers\nx\0', 'second': b'local\0a.b\nx\0local\0credential.helper\n\0', 'system': b'system\0credential.helper\nx\0'}
+    for label, data in fetches.items():
+        h(f'fetch-setting-{label}', 'merge', merge(rules=out(1, ' --show-scope ', data)))
     for label, data in {'empty': b'', 'spaces': '\u3000refs/heads/task/x\u2028\n'.encode(), 'other': b'refs/heads/task/y\n', 'not-utf8': b'\xff\n'}.items():
         for command, (make, _, _) in MAKERS.items():
             h(f'symbolic-ref-{label}-{command}', command, make(rules=out(1, ' symbolic-ref ', data)))

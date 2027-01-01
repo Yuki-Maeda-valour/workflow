@@ -39,7 +39,7 @@
    "errno": 13,
    "fault": "終わりの rm の rmdir が EACCES(同じ)",
    "layout": "include も下のリポジトリも無い",
-   "old": "preload:rmdir:.work-:rm",
+   "old": "preload:rmdir:.work-$:rm",
    "outcome": {
     "rc": 1,
     "stderr": "rm: cannot remove '<base>/state/dev-workflow/guard-<id>/.work-<name>': Permission denied\n",
@@ -54,7 +54,7 @@
    "errno": 13,
    "fault": "終わりの rm の rmdir が EACCES(hooks の違い)",
    "layout": "include も下のリポジトリも無い",
-   "old": "preload:rmdir:.work-:rm",
+   "old": "preload:rmdir:.work-$:rm",
    "outcome": {
     "rc": 1,
     "stderr": "ERROR [hooks-changed] hooks が起動前から変わっている(以後の git を実行しない)\nrm: cannot remove '<base>/state/dev-workflow/guard-<id>/.work-<name>': Permission denied\n",
@@ -192,7 +192,7 @@
    "old": "nth:find-hooks",
    "outcome": {
     "rc": 33,
-    "stderr": "ERROR [internal] 予期しない失敗(終了コード 1・行 1945)\nERROR [hooks-changed] hooks が起動前から変わっている(以後の git を実行しない)\n",
+    "stderr": "ERROR [internal] 予期しない失敗(終了コード 1・行 2001)\nERROR [hooks-changed] hooks が起動前から変わっている(以後の git を実行しない)\n",
     "stdout": "RESULT=incomparable\nWORKTREE_CHANGED=unknown\nGITMETA_CHANGED=yes\nREASON=hooks-changed\nGIT_SKIPPED=yes\nCHANGE=hooks\t<base>/repo/.git/hooks/post-update.sample\nCHANGE=hooks\t<base>/repo/.git/hooks/pre-commit\n",
     "work": 0
    },
@@ -207,7 +207,7 @@
    "old": "preload:mkdir:/new:mkdir",
    "outcome": {
     "rc": 20,
-    "stderr": "mkdir: cannot create directory '<base>/state/dev-workflow/guard-<id>/.work-<name>/new': Permission denied\nERROR [internal] 予期しない失敗(終了コード 1・行 2745)\n",
+    "stderr": "mkdir: cannot create directory '<base>/state/dev-workflow/guard-<id>/.work-<name>/new': Permission denied\nERROR [internal] 予期しない失敗(終了コード 1・行 2811)\n",
     "stdout": "",
     "work": 0
    },
@@ -342,7 +342,7 @@
    "old": "nth:sha256:new-diff",
    "outcome": {
     "rc": 20,
-    "stderr": "ERROR [internal] 予期しない失敗(終了コード 1・行 386)\nERROR [internal] 予期しない失敗(終了コード 20・行 2892)\n",
+    "stderr": "ERROR [internal] 予期しない失敗(終了コード 1・行 386)\nERROR [internal] 予期しない失敗(終了コード 20・行 2959)\n",
     "stdout": "",
     "work": 0
    },
@@ -357,7 +357,7 @@
    "old": "nth:sha256:new-status",
    "outcome": {
     "rc": 20,
-    "stderr": "ERROR [internal] 予期しない失敗(終了コード 1・行 386)\nERROR [internal] 予期しない失敗(終了コード 20・行 2896)\n",
+    "stderr": "ERROR [internal] 予期しない失敗(終了コード 1・行 386)\nERROR [internal] 予期しない失敗(終了コード 20・行 2963)\n",
     "stdout": "",
     "work": 0
    },
@@ -474,7 +474,7 @@
    "errno": 13,
    "fault": "終わりの rm の rmdir が EACCES(変化あり)",
    "layout": "include も下のリポジトリも無い",
-   "old": "preload:rmdir:.work-:rm",
+   "old": "preload:rmdir:.work-$:rm",
    "outcome": {
     "rc": 1,
     "stderr": "rm: cannot remove '<base>/state/dev-workflow/guard-<id>/.work-<name>': Permission denied\n",
@@ -537,7 +537,7 @@
    "old": "nth:find-hooks#2",
    "outcome": {
     "rc": 0,
-    "stderr": "ERROR [internal] 予期しない失敗(終了コード 1・行 1945)\n",
+    "stderr": "ERROR [internal] 予期しない失敗(終了コード 1・行 2001)\n",
     "stdout": "RESULT=normal\nWORKTREE_CHANGED=no\nGITMETA_CHANGED=yes\nCHANGE=hooks\t<base>/repo/.git/hooks/post-update.sample\nCHANGE=hooks\t<base>/repo/.git/hooks/pre-commit\n",
     "work": 0
    },
@@ -672,7 +672,7 @@
    "old": "nth:sha256:new-contexts",
    "outcome": {
     "rc": 20,
-    "stderr": "ERROR [internal] 予期しない失敗(終了コード 1・行 386)\nERROR [internal] 予期しない失敗(終了コード 20・行 2900)\n",
+    "stderr": "ERROR [internal] 予期しない失敗(終了コード 1・行 386)\nERROR [internal] 予期しない失敗(終了コード 20・行 2967)\n",
     "stdout": "",
     "work": 0
    },

@@ -71,7 +71,7 @@ def _run(command, case, f, env, *, stdout_limited, stderr_limited, size):
 def _mapping(case, legacy, bash):
     """旧版の結果の、固定名へ置き換える欄だけを置き換える関数。"""
     if case['mode'] == 'print':
-        rows = [{'position': 0, 'line': 567, 'detail': PRINT_ERROR}]
+        rows = [{'position': 0, 'line': 800, 'detail': PRINT_ERROR}]
         return lambda raw: bash_locations(raw, invocation=str(legacy), rows=rows, case=case['id']) if raw.strip() else raw
     if case['mode'] == 'warning':
         prefix = os.fsencode(bash) + b': warning: '
@@ -203,7 +203,7 @@ def compare_file_case(case, f, binary, legacy):
                     generated_report=False)
         fixed(old, 20, stdout=b'')
         return {'id': case['id'], 'case': 'same-point', 'first': first, 'code': new.returncode}
-    # 旧版は認められた中間の書込み(out.raw)で先に止まる。Rustは自分の書くout.tmpで失敗し、表の文(1187行のcp)で止まる。
+    # 旧版は認められた中間の書込み(out.raw)で先に止まる。Rustは自分の書くout.tmpで失敗し、表の文(1426行のcp)で止まる。
     if first != ['out.raw', 'out.tmp']:
         raise AssertionError(f'最初に切れた書込みが予定と違います: {first}')
     fixed(old, 20, stdout=b'')
@@ -213,10 +213,10 @@ def compare_file_case(case, f, binary, legacy):
                     if d['name'] == 'write')
     shown = PUB_NAME.sub(b'/.diff-snapshot.X/', TMPD_NAME.sub(b'/tmp.X/', new.stderr))
     source = "'" + str(f.root / 'tmp-shared') + "/tmp.X/out.raw'"
-    # 公開先は realpath で実体にした出力先(1185 行の dirname)なので、TMPDIR がシンボリックリンクを通っても合うよう実体で書く。
+    # 公開先は realpath で実体にした出力先(1424 行の dirname)なので、TMPDIR がシンボリックリンクを通っても合うよう実体で書く。
     dest = "'" + str(f.root.resolve()) + "/.diff-snapshot.X/out.tmp'"
     expected = (template.replace('{source}', source).replace('{dest}', dest).encode()
-                + 'ERROR [internal] 予期しない失敗(終了コード 1・行 1187)\n'.encode())
+                + 'ERROR [internal] 予期しない失敗(終了コード 1・行 1426)\n'.encode())
     if shown != expected:
         raise AssertionError('Rustの診断が起動場所の表の形ではありません')
     return {'id': case['id'], 'case': 'intermediate', 'first': first, 'code': new.returncode}

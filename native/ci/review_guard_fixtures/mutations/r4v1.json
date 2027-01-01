@@ -1,7 +1,7 @@
 {
  "mutations": [
   {
-   "name": "line-62",
+   "name": "line-65",
    "file": "native/crates/cli/src/commands/review_guard/files.rs",
    "edits": [
     {
@@ -13,10 +13,10 @@
     "D-review-dotdot"
    ],
    "about": "親移動を含むパスを通す",
-   "line": 62
+   "line": 65
   },
   {
-   "name": "line-81",
+   "name": "line-84",
    "file": "native/crates/cli/src/commands/review_guard/files.rs",
    "edits": [
     {
@@ -30,10 +30,10 @@
     "G-start-folder-swapped"
    ],
    "about": "親フォルダの差し替わりを見ない",
-   "line": 81
+   "line": 84
   },
   {
-   "name": "line-106",
+   "name": "line-109",
    "file": "native/crates/cli/src/commands/review_guard/files.rs",
    "edits": [
     {
@@ -47,10 +47,10 @@
     "F-state-value-task_path-0"
    ],
    "about": "検査の失敗を GuardError にしない",
-   "line": 106
+   "line": 109
   },
   {
-   "name": "line-108",
+   "name": "line-111",
    "file": "native/crates/cli/src/commands/review_guard/files.rs",
    "edits": [
     {
@@ -63,10 +63,10 @@
     "D-task-is-link"
    ],
    "about": "通常ファイルでない物を通す(regular)",
-   "line": 108
+   "line": 111
   },
   {
-   "name": "line-118",
+   "name": "line-121",
    "file": "native/crates/cli/src/commands/review_guard/files.rs",
    "edits": [
     {
@@ -80,10 +80,10 @@
     "F-state-fifo"
    ],
    "about": "通常ファイルでない物を通す(read_regular)",
-   "line": 118
+   "line": 121
   },
   {
-   "name": "line-123",
+   "name": "line-126",
    "file": "native/crates/cli/src/commands/review_guard/files.rs",
    "edits": [
     {
@@ -97,10 +97,10 @@
     "E-reading-mtime-before-open"
    ],
    "about": "開くまでの変化を見ない",
-   "line": 123
+   "line": 126
   },
   {
-   "name": "line-125",
+   "name": "line-128",
    "file": "native/crates/cli/src/commands/review_guard/files.rs",
    "edits": [
     {
@@ -112,10 +112,10 @@
     "D-file-over-limit"
    ],
    "about": "読み取りの上限を外す",
-   "line": 125
+   "line": 128
   },
   {
-   "name": "line-130",
+   "name": "line-133",
    "file": "native/crates/cli/src/commands/review_guard/files.rs",
    "edits": [
     {
@@ -128,10 +128,10 @@
     "E-reading-time-limit"
    ],
    "about": "読み取りの時間の上限を外す",
-   "line": 130
+   "line": 133
   },
   {
-   "name": "line-137",
+   "name": "line-140",
    "file": "native/crates/cli/src/commands/review_guard/files.rs",
    "edits": [
     {
@@ -145,10 +145,10 @@
     "E-reading-start"
    ],
    "about": "読む間の増大を別の検査に任せる",
-   "line": 137
+   "line": 140
   },
   {
-   "name": "line-142",
+   "name": "line-145",
    "file": "native/crates/cli/src/commands/review_guard/files.rs",
    "edits": [
     {
@@ -162,10 +162,10 @@
     "E-reading-mode-while-reading"
    ],
    "about": "読む間の差し替わりを見ない",
-   "line": 142
+   "line": 145
   },
   {
-   "name": "line-146",
+   "name": "line-149",
    "file": "native/crates/cli/src/commands/review_guard/files.rs",
    "edits": [
     {
@@ -179,10 +179,10 @@
     "F-state-gone"
    ],
    "about": "読み取りの失敗を GuardError にしない",
-   "line": 146
+   "line": 149
   },
   {
-   "name": "line-156",
+   "name": "line-159",
    "file": "native/crates/cli/src/commands/review_guard/files.rs",
    "edits": [
     {
@@ -194,10 +194,10 @@
     "D-start-over-limit"
    ],
    "about": "出力の上限を外す",
-   "line": 156
+   "line": 159
   },
   {
-   "name": "line-183",
+   "name": "line-234",
    "file": "native/crates/cli/src/commands/review_guard/child.rs",
    "edits": [
     {
@@ -210,10 +210,10 @@
     "D-git-timeout"
    ],
    "about": "git の起動の失敗を GuardError にしない",
-   "line": 183
+   "line": 234
   },
   {
-   "name": "line-187",
+   "name": "line-238",
    "file": "native/crates/cli/src/commands/review_guard/child.rs",
    "edits": [
     {
@@ -227,10 +227,10 @@
     "D-root-parent"
    ],
    "about": "git の失敗を見ない",
-   "line": 187
+   "line": 238
   },
   {
-   "name": "line-194",
+   "name": "line-245",
    "file": "native/crates/cli/src/commands/review_guard/paths.rs",
    "edits": [
     {
@@ -242,10 +242,10 @@
     "D-root-elsewhere"
    ],
    "about": "作業場所がルートの外でも通す",
-   "line": 194
+   "line": 245
   },
   {
-   "name": "line-202",
+   "name": "line-253",
    "file": "native/crates/cli/src/commands/review_guard/paths.rs",
    "edits": [
     {
@@ -259,10 +259,10 @@
     "D-external-empty-dir"
    ],
    "about": "管理ルートの外のパスを通す",
-   "line": 202
+   "line": 253
   },
   {
-   "name": "line-204",
+   "name": "line-255",
    "file": "native/crates/cli/src/commands/review_guard/paths.rs",
    "edits": [
     {
@@ -275,10 +275,10 @@
     "D-quality-dotdot"
    ],
    "about": "相対の名前の親移動を通す",
-   "line": 204
+   "line": 255
   },
   {
-   "name": "line-213",
+   "name": "line-264",
    "file": "native/crates/cli/src/commands/review_guard/paths.rs",
    "edits": [
     {
@@ -292,10 +292,10 @@
     "D-task-parent-missing"
    ],
    "about": "親の解決の失敗を GuardError にしない",
-   "line": 213
+   "line": 264
   },
   {
-   "name": "line-215",
+   "name": "line-266",
    "file": "native/crates/cli/src/commands/review_guard/paths.rs",
    "edits": [
     {
@@ -309,10 +309,10 @@
     "D-task-parent-link"
    ],
    "about": "親が管理ルートの外でも通す",
-   "line": 215
+   "line": 266
   },
   {
-   "name": "line-221",
+   "name": "line-272",
    "file": "native/crates/cli/src/commands/review_guard/child.rs",
    "edits": [
     {
@@ -324,10 +324,10 @@
     "D-others-no-nul"
    ],
    "about": "NUL で終わらない出力を通す",
-   "line": 221
+   "line": 272
   },
   {
-   "name": "line-237",
+   "name": "line-288",
    "file": "native/crates/cli/src/commands/review_guard/child.rs",
    "edits": [
     {
@@ -341,10 +341,10 @@
     "D-others-empty-name"
    ],
    "about": "git の不正なパスを通す",
-   "line": 237
+   "line": 288
   },
   {
-   "name": "line-244",
+   "name": "line-295",
    "file": "native/crates/cli/src/commands/review_guard/child.rs",
    "edits": [
     {
@@ -358,10 +358,10 @@
     "E-after-seal-index-conflict"
    ],
    "about": "重なったパスを通す",
-   "line": 244
+   "line": 295
   },
   {
-   "name": "line-246",
+   "name": "line-297",
    "file": "native/crates/cli/src/commands/review_guard/child.rs",
    "edits": [
     {
@@ -373,10 +373,10 @@
     "F-start-value-quality-1"
    ],
    "about": "NUL のあるパスを通す",
-   "line": 246
+   "line": 297
   },
   {
-   "name": "line-253",
+   "name": "line-304",
    "file": "native/crates/cli/src/commands/review_guard/child.rs",
    "edits": [
     {
@@ -389,10 +389,10 @@
     "D-grep-timeout"
    ],
    "about": "grep の起動の失敗を GuardError にしない",
-   "line": 253
+   "line": 304
   },
   {
-   "name": "line-255",
+   "name": "line-306",
    "file": "native/crates/cli/src/commands/review_guard/child.rs",
    "edits": [
     {
@@ -406,10 +406,10 @@
     "D-pattern-newline"
    ],
    "about": "grep の失敗を見ない",
-   "line": 255
+   "line": 306
   },
   {
-   "name": "line-258",
+   "name": "line-309",
    "file": "native/crates/cli/src/commands/review_guard/child.rs",
    "edits": [
     {
@@ -421,10 +421,10 @@
     "D-grep-no-nul"
    ],
    "about": "NUL で終わらない grep の出力を通す",
-   "line": 258
+   "line": 309
   },
   {
-   "name": "line-261",
+   "name": "line-312",
    "file": "native/crates/cli/src/commands/review_guard/child.rs",
    "edits": [
     {
@@ -436,10 +436,10 @@
     "D-grep-unknown"
    ],
    "about": "grep が返した知らないパスを通す",
-   "line": 261
+   "line": 312
   },
   {
-   "name": "line-269",
+   "name": "line-320",
    "file": "native/crates/cli/src/commands/review_guard/collect.rs",
    "edits": [
     {
@@ -451,10 +451,10 @@
     "E-walk-vanish-entry"
    ],
    "about": "検査の失敗を GuardError にしない",
-   "line": 269
+   "line": 320
   },
   {
-   "name": "line-285",
+   "name": "line-336",
    "file": "native/crates/cli/src/commands/review_guard/collect.rs",
    "edits": [
     {
@@ -466,10 +466,10 @@
     "E-walk-link-vanish"
    ],
    "about": "リンクの読み取りの失敗を GuardError にしない",
-   "line": 285
+   "line": 336
   },
   {
-   "name": "line-289",
+   "name": "line-340",
    "file": "native/crates/cli/src/commands/review_guard/collect.rs",
    "edits": [
     {
@@ -483,10 +483,10 @@
     "E-walk-fifo-entry"
    ],
    "about": "FIFO などを集合に入れる",
-   "line": 289
+   "line": 340
   },
   {
-   "name": "line-314",
+   "name": "line-365",
    "file": "native/crates/cli/src/commands/review_guard/collect.rs",
    "edits": [
     {
@@ -500,10 +500,10 @@
     "E-walk-folder-link"
    ],
    "about": "走査の失敗を GuardError にしない",
-   "line": 314
+   "line": 365
   },
   {
-   "name": "line-341",
+   "name": "line-392",
    "file": "native/crates/cli/src/commands/review_guard/collect.rs",
    "edits": [
     {
@@ -515,10 +515,10 @@
     "D-gitlink-is-file"
    ],
    "about": "gitlink の場所がフォルダでなくても通す",
-   "line": 341
+   "line": 392
   },
   {
-   "name": "line-374",
+   "name": "line-425",
    "file": "native/crates/cli/src/commands/review_guard/collect.rs",
    "edits": [
     {
@@ -530,10 +530,10 @@
     "D-index-output-0"
    ],
    "about": "index の読めない行を飛ばす",
-   "line": 374
+   "line": 425
   },
   {
-   "name": "line-400",
+   "name": "line-451",
    "file": "native/crates/cli/src/commands/review_guard/collect.rs",
    "edits": [
     {
@@ -545,10 +545,10 @@
     "D-tree-output-0"
    ],
    "about": "tree の読めない行を飛ばす",
-   "line": 400
+   "line": 451
   },
   {
-   "name": "line-446",
+   "name": "line-497",
    "file": "native/crates/cli/src/commands/review_guard/collect.rs",
    "edits": [
     {
@@ -560,10 +560,10 @@
     "D-gitignore-hidden"
    ],
    "about": "隠れた .gitignore を通す",
-   "line": 446
+   "line": 497
   },
   {
-   "name": "line-466",
+   "name": "line-517",
    "file": "native/crates/cli/src/commands/review_guard/collect.rs",
    "edits": [
     {
@@ -575,10 +575,10 @@
     "D-task-folder-error"
    ],
    "about": "task_dir の失敗を GuardError にしない",
-   "line": 466
+   "line": 517
   },
   {
-   "name": "line-473",
+   "name": "line-524",
    "file": "native/crates/cli/src/commands/review_guard/collect.rs",
    "edits": [
     {
@@ -590,10 +590,10 @@
     "D-other-task-hidden"
    ],
    "about": "隠れた状態名 MD を通す",
-   "line": 473
+   "line": 524
   },
   {
-   "name": "line-490",
+   "name": "line-541",
    "file": "native/crates/cli/src/commands/review_guard/state.rs",
    "edits": [
     {
@@ -607,10 +607,10 @@
     "E-during-take-external-body"
    ],
    "about": "外部の本文の値を照らさない",
-   "line": 490
+   "line": 541
   },
   {
-   "name": "line-528",
+   "name": "line-579",
    "file": "native/crates/cli/src/commands/review_guard/state.rs",
    "edits": [
     {
@@ -622,10 +622,10 @@
     "D-review-hidden"
    ],
    "about": "機密の指定に当たるレビュー入力を通す",
-   "line": 528
+   "line": 579
   },
   {
-   "name": "line-531",
+   "name": "line-582",
    "file": "native/crates/cli/src/commands/review_guard/state.rs",
    "edits": [
     {
@@ -637,10 +637,10 @@
     "D-body-changes-between-reads"
    ],
    "about": "外部の本文の、収集の間の変化を見ない",
-   "line": 531
+   "line": 582
   },
   {
-   "name": "line-554",
+   "name": "line-605",
    "file": "native/crates/cli/src/commands/review_guard/store.rs",
    "edits": [
     {
@@ -652,10 +652,10 @@
     "D-state-over-limit"
    ],
    "about": "記録の上限を外す",
-   "line": 554
+   "line": 605
   },
   {
-   "name": "line-564",
+   "name": "line-615",
    "file": "native/crates/cli/src/commands/review_guard/store.rs",
    "edits": [
     {
@@ -669,10 +669,10 @@
     "G-umask-take-777"
    ],
    "about": "書き込みの失敗を GuardError にしない",
-   "line": 564
+   "line": 615
   },
   {
-   "name": "line-592",
+   "name": "line-643",
    "file": "native/crates/cli/src/commands/review_guard/precheck.rs",
    "edits": [
     {
@@ -686,10 +686,10 @@
     "B-stub-signals"
    ],
    "about": "事前検査の拒否を見ない",
-   "line": 592
+   "line": 643
   },
   {
-   "name": "line-596",
+   "name": "line-647",
    "file": "native/crates/cli/src/commands/review_guard/precheck.rs",
    "edits": [
     {
@@ -701,10 +701,10 @@
     "B-stub-no-final-nul"
    ],
    "about": "NUL で終わらない事前検査の出力を通す",
-   "line": 596
+   "line": 647
   },
   {
-   "name": "line-600",
+   "name": "line-651",
    "file": "native/crates/cli/src/commands/review_guard/precheck.rs",
    "edits": [
     {
@@ -716,10 +716,10 @@
     "B-stub-environment-other"
    ],
    "about": "決めた名前の外の環境変数を通す",
-   "line": 600
+   "line": 651
   },
   {
-   "name": "line-612",
+   "name": "line-663",
    "file": "native/crates/cli/src/commands/review_guard/paths.rs",
    "edits": [
     {
@@ -733,10 +733,10 @@
     "D-task-hidden"
    ],
    "about": "機密の指定に当たるパスを通す",
-   "line": 612
+   "line": 663
   },
   {
-   "name": "line-634",
+   "name": "line-685",
    "file": "native/crates/cli/src/commands/review_guard/store.rs",
    "edits": [
     {
@@ -750,10 +750,10 @@
     "F-state-sha-text"
    ],
    "about": "外部保持 sha256 の形を見ない",
-   "line": 634
+   "line": 685
   },
   {
-   "name": "line-637",
+   "name": "line-688",
    "file": "native/crates/cli/src/commands/review_guard/store.rs",
    "edits": [
     {
@@ -767,10 +767,10 @@
     "F-state-byte"
    ],
    "about": "外部保持 sha256 を照らさない",
-   "line": 637
+   "line": 688
   },
   {
-   "name": "line-641",
+   "name": "line-692",
    "file": "native/crates/cli/src/commands/review_guard/store.rs",
    "edits": [
     {
@@ -783,10 +783,10 @@
     "F-state-json-comma"
    ],
    "about": "JSON の誤りを GuardError にしない",
-   "line": 641
+   "line": 692
   },
   {
-   "name": "line-643",
+   "name": "line-694",
    "file": "native/crates/cli/src/commands/review_guard/store.rs",
    "edits": [
     {
@@ -799,10 +799,10 @@
     "F-state-json-list"
    ],
    "about": "辞書でない記録を空とみなす",
-   "line": 643
+   "line": 694
   },
   {
-   "name": "line-654",
+   "name": "line-705",
    "file": "native/crates/cli/src/commands/review_guard/store.rs",
    "edits": [
     {
@@ -814,10 +814,10 @@
     "F-state-folder-file"
    ],
    "about": "フォルダでない記録を通す",
-   "line": 654
+   "line": 705
   },
   {
-   "name": "line-658",
+   "name": "line-709",
    "file": "native/crates/cli/src/commands/review_guard/store.rs",
    "edits": [
     {
@@ -831,10 +831,10 @@
     "F-state-own-null"
    ],
    "about": "自己の sha256 を照らさない",
-   "line": 658
+   "line": 709
   },
   {
-   "name": "line-664",
+   "name": "line-715",
    "file": "native/crates/cli/src/commands/review_guard/store.rs",
    "edits": [
     {
@@ -848,10 +848,10 @@
     "G-take-exists-fifo"
    ],
    "about": "在る出力先を通す",
-   "line": 664
+   "line": 715
   },
   {
-   "name": "line-664-link",
+   "name": "line-715-link",
    "file": "native/crates/cli/src/commands/review_guard/store.rs",
    "edits": [
     {
@@ -864,10 +864,10 @@
     "G-take-exists-dangling"
    ],
    "about": "行き先の無いリンクの出力先を通す",
-   "line": 664
+   "line": 715
   },
   {
-   "name": "line-666",
+   "name": "line-717",
    "file": "native/crates/cli/src/commands/review_guard/store.rs",
    "edits": [
     {
@@ -881,10 +881,10 @@
     "G-take-parent-file"
    ],
    "about": "リンクを通る出力先の親を通す",
-   "line": 666
+   "line": 717
   },
   {
-   "name": "line-668",
+   "name": "line-719",
    "file": "native/crates/cli/src/commands/review_guard/store.rs",
    "edits": [
     {
@@ -897,10 +897,10 @@
     "G-take-in-git"
    ],
    "about": "管理ルートの中の出力を通す",
-   "line": 668
+   "line": 719
   },
   {
-   "name": "line-687",
+   "name": "line-738",
    "file": "native/crates/cli/src/commands/review_guard/source.rs",
    "edits": [
     {
@@ -912,10 +912,10 @@
     "D-body-digest-not-utf8"
    ],
    "about": "本文の復号の失敗を GuardError にしない",
-   "line": 687
+   "line": 738
   },
   {
-   "name": "line-718",
+   "name": "line-769",
    "file": "native/crates/cli/src/commands/review_guard/source.rs",
    "edits": [
     {
@@ -927,10 +927,10 @@
     "D-task-changes-before-digest"
    ],
    "about": "本文の、収集の間の変化を見ない",
-   "line": 718
+   "line": 769
   },
   {
-   "name": "line-727",
+   "name": "line-778",
    "file": "native/crates/cli/src/commands/review_guard/source.rs",
    "edits": [
     {
@@ -944,10 +944,10 @@
     "F-state-type-task_root-string"
    ],
    "about": "task-root の形を見ない",
-   "line": 727
+   "line": 778
   },
   {
-   "name": "line-729",
+   "name": "line-780",
    "file": "native/crates/cli/src/commands/review_guard/source.rs",
    "edits": [
     {
@@ -959,10 +959,10 @@
     "D-task-root-changed"
    ],
    "about": "task-root の変化を見ない",
-   "line": 729
+   "line": 780
   },
   {
-   "name": "line-732",
+   "name": "line-783",
    "file": "native/crates/cli/src/commands/review_guard/source.rs",
    "edits": [
     {
@@ -975,10 +975,10 @@
     "D-external-take-with-md"
    ],
    "about": "本文の 2 つの指定を通す",
-   "line": 732
+   "line": 783
   },
   {
-   "name": "line-735",
+   "name": "line-786",
    "file": "native/crates/cli/src/commands/review_guard/source.rs",
    "edits": [
     {
@@ -992,10 +992,10 @@
     "D-external-seal-no-sha"
    ],
    "about": "外部の本文の控えの指定を見ない",
-   "line": 735
+   "line": 786
   },
   {
-   "name": "line-739",
+   "name": "line-790",
    "file": "native/crates/cli/src/commands/review_guard/source.rs",
    "edits": [
     {
@@ -1008,10 +1008,10 @@
     "D-external-take-empty-id"
    ],
    "about": "task-id の変化を見ない",
-   "line": 739
+   "line": 790
   },
   {
-   "name": "line-741",
+   "name": "line-792",
    "file": "native/crates/cli/src/commands/review_guard/source.rs",
    "edits": [
     {
@@ -1024,10 +1024,10 @@
     "D-external-take-other-dir"
    ],
    "about": "task-dir の変化を見ない",
-   "line": 741
+   "line": 792
   },
   {
-   "name": "line-744",
+   "name": "line-795",
    "file": "native/crates/cli/src/commands/review_guard/source.rs",
    "edits": [
     {
@@ -1041,10 +1041,10 @@
     "D-external-no-id"
    ],
    "about": "task-id の形を見ない",
-   "line": 744
+   "line": 795
   },
   {
-   "name": "line-750",
+   "name": "line-801",
    "file": "native/crates/cli/src/commands/review_guard/source.rs",
    "edits": [
     {
@@ -1056,10 +1056,10 @@
     "D-external-parent-link"
    ],
    "about": "本文の親のリンクを通す",
-   "line": 750
+   "line": 801
   },
   {
-   "name": "line-754",
+   "name": "line-805",
    "file": "native/crates/cli/src/commands/review_guard/source.rs",
    "edits": [
     {
@@ -1071,10 +1071,10 @@
     "D-external-dir-file"
    ],
    "about": "task_dir の形を見ない",
-   "line": 754
+   "line": 805
   },
   {
-   "name": "line-760",
+   "name": "line-811",
    "file": "native/crates/cli/src/commands/review_guard/source.rs",
    "edits": [
     {
@@ -1088,10 +1088,10 @@
     "F-start-value-task_path-0"
    ],
    "about": "task MD の変化を見ない",
-   "line": 760
+   "line": 811
   },
   {
-   "name": "line-763",
+   "name": "line-814",
    "file": "native/crates/cli/src/commands/review_guard/source.rs",
    "edits": [
     {
@@ -1104,10 +1104,10 @@
     "D-no-task"
    ],
    "about": "本文の指定が無くても進む",
-   "line": 763
+   "line": 814
   },
   {
-   "name": "line-823-root",
+   "name": "line-874-root",
    "file": "native/crates/cli/src/commands/review_guard/take.rs",
    "edits": [
     {
@@ -1120,10 +1120,10 @@
     "D-take-other-repository"
    ],
    "about": "開始の記録の root を照らさない",
-   "line": 823
+   "line": 874
   },
   {
-   "name": "line-823-task",
+   "name": "line-874-task",
    "file": "native/crates/cli/src/commands/review_guard/take.rs",
    "edits": [
     {
@@ -1135,10 +1135,10 @@
     "D-external-body-after-md"
    ],
    "about": "開始の記録の本文の名前を照らさない",
-   "line": 823
+   "line": 874
   },
   {
-   "name": "line-825",
+   "name": "line-876",
    "file": "native/crates/cli/src/commands/review_guard/take.rs",
    "edits": [
     {
@@ -1152,10 +1152,10 @@
     "F-start-value-exclude_patterns-0"
    ],
    "about": "機密の指定が減っても通す",
-   "line": 825
+   "line": 876
   },
   {
-   "name": "line-833",
+   "name": "line-884",
    "file": "native/crates/cli/src/commands/review_guard/take.rs",
    "edits": [
     {
@@ -1169,10 +1169,10 @@
     "F-start-value-task_body_digest-0"
    ],
    "about": "本文ダイジェストの変化を見ない",
-   "line": 833
+   "line": 884
   },
   {
-   "name": "line-836",
+   "name": "line-887",
    "file": "native/crates/cli/src/commands/review_guard/take.rs",
    "edits": [
     {
@@ -1185,10 +1185,10 @@
     "F-start-value-task_files-0"
    ],
    "about": "ほかの状態名 MD の変化を見ない",
-   "line": 836
+   "line": 887
   },
   {
-   "name": "line-838",
+   "name": "line-889",
    "file": "native/crates/cli/src/commands/review_guard/take.rs",
    "edits": [
     {
@@ -1200,10 +1200,10 @@
     "D-doc-needs-completed"
    ],
    "about": "完了していない本文の doc を通す",
-   "line": 838
+   "line": 889
   },
   {
-   "name": "line-862",
+   "name": "line-913",
    "file": "native/crates/cli/src/commands/review_guard/take.rs",
    "edits": [
     {
@@ -1215,10 +1215,10 @@
     "E-during-take-add"
    ],
    "about": "take の間の変化を見ない",
-   "line": 862
+   "line": 913
   },
   {
-   "name": "line-877-root",
+   "name": "line-928-root",
    "file": "native/crates/cli/src/commands/review_guard/seal.rs",
    "edits": [
     {
@@ -1231,10 +1231,10 @@
     "D-seal-other-repository"
    ],
    "about": "記録の root を照らさない",
-   "line": 877
+   "line": 928
   },
   {
-   "name": "line-877-patterns",
+   "name": "line-928-patterns",
    "file": "native/crates/cli/src/commands/review_guard/seal.rs",
    "edits": [
     {
@@ -1247,10 +1247,10 @@
     "D-seal-pattern-added"
    ],
    "about": "記録の機密の指定を照らさない",
-   "line": 877
+   "line": 928
   },
   {
-   "name": "line-885",
+   "name": "line-936",
    "file": "native/crates/cli/src/commands/review_guard/seal.rs",
    "edits": [
     {
@@ -1263,10 +1263,10 @@
     "F-state-value-phase-0"
    ],
    "about": "hold の記録を seal する",
-   "line": 885
+   "line": 936
   },
   {
-   "name": "line-889",
+   "name": "line-940",
    "file": "native/crates/cli/src/commands/review_guard/seal.rs",
    "edits": [
     {
@@ -1280,10 +1280,10 @@
     "F-state-value-head-0"
    ],
    "about": "seal の前の変化を見ない",
-   "line": 889
+   "line": 940
   },
   {
-   "name": "line-893",
+   "name": "line-944",
    "file": "native/crates/cli/src/commands/review_guard/seal.rs",
    "edits": [
     {
@@ -1295,7 +1295,7 @@
     "E-during-seal-add"
    ],
    "about": "seal の間の変化を見ない",
-   "line": 893
+   "line": 944
   },
   {
    "name": "open-read-nofollow",
@@ -1544,8 +1544,8 @@
     }
    ],
    "cases": [
-    "B-exe-touched-after-wait",
-    "B-exe-removed-after-wait"
+    "B-exe-touched-after-wait-refused",
+    "B-exe-removed-after-wait-refused"
    ],
    "about": "子が終わった後の、実行物の取り直しをしない"
   },
@@ -2522,11 +2522,29 @@
     "F-check-type-review_binding_sha256-number"
    ],
    "about": "結び付ける値が文字列でなくても、終了 0 で進む"
+  },
+  {
+   "name": "line-214",
+   "file": "native/crates/cli/src/commands/review_guard/child.rs",
+   "edits": [
+    {
+     "old": "let pairs = made.map_err(|refusal| match refusal {",
+     "new": "let made = match made {\n        Err(Refusal::Refused) => Ok(Vec::new()),\n        other => other,\n    };\n    let pairs = made.map_err(|refusal| match refusal {"
+    }
+   ],
+   "cases": [
+    "D-git-missing",
+    "D-root-parent",
+    "D-root-empty",
+    "D-gitlink-broken-repository"
+   ],
+   "about": "git に渡す組を作れなくても進む",
+   "line": 214
   }
  ],
  "no_line": {
-  "226": "nul_fields は、旧版のどの呼び出しも count を渡さない(既定の None のまま)ので、この行へ来ない",
-  "234": "surrogateescape での UTF-8 の復号は、どのバイト列でも失敗しない"
+  "277": "nul_fields は、旧版のどの呼び出しも count を渡さない(既定の None のまま)ので、この行へ来ない",
+  "285": "surrogateescape での UTF-8 の復号は、どのバイト列でも失敗しない"
  },
  "no_compare": {
   "root": "read_context が、作業場所と記録の root の違いを、観測を比べる前に止める(877 行)。take の中の 2 回は同じ root から作る",

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""S2LのRust58件(D2で1件を足した)を実行し、必須名・件数・未実行0を照合する。"""
+"""S2LのRust61件(D2で1件、環境の組の扱いで3件を足した)を実行し、必須名・件数・未実行0を照合する。"""
 import hashlib,json,os,re,subprocess,sys,time
 from pathlib import Path
 import check_loop_state as check
@@ -22,6 +22,10 @@ REQUIRED.update({'loop_state::decision_tests::r3_enumeration_failure_keeps_surro
                  'loop_state::decision_tests::entry_readlink_failure_is_stop_with_codepoints'})
 # D2(#542)の決めたことの8・10: 製品へ登録した後の起動の地域設定の警告。
 REQUIRED.add('loop_state::output::tests::a_legacy_locale_warning_left_in_the_stderr_buffer_ends_with_120')
+# 子の git に渡す環境の組。
+REQUIRED.update({'loop_state::observation_env_tests::unreadable_settings_stop_before_the_index_check',
+                 'loop_state::observation_env_tests::filters_of_the_worktree_itself_stay',
+                 'loop_state::observation_env_tests::the_index_check_never_runs_programs_of_inner_repositories'})
 COUNT=len(REQUIRED)
 
 def assert_listing(raw):
@@ -77,5 +81,5 @@ def main():
     # RLIMIT_NOFILE を下げた旧新の比較(低いfdの上限)は、恒久の比較に入れない(00:42 の決定)。
     if hashlib.sha256(binary.read_bytes()).hexdigest()!=before:raise AssertionError('S2L_UNIT_BINARY_CHANGED')
     refusals=fs_refusals(result.stdout);assert_fs_refusals(refusals)
-    print(json.dumps({'rust_tests':COUNT,'common_graph':8,'linux_real_connections':0 if sys.platform=='darwin' else 8,'mac_actual_refusals':8 if sys.platform=='darwin' else 0,'safety_observations':25,'yaml_context':1,'fixture_checks':1,'other_pure':3,'r3_and_decisions':11,'refs_component_boundaries':3-result.stdout.count(b'M02_OS_REFUSAL_BOUNDARY_NOT_REACHED:'),'refs_component_os_refusals':result.stdout.count(b'M02_OS_REFUSAL_BOUNDARY_NOT_REACHED:'),'low_fd_comparisons':0,'fs_input_refusals':refusals,'skipped':0,'binary_sha256':before,'seconds':round(time.monotonic()-started,3)}));return 0
+    print(json.dumps({'rust_tests':COUNT,'common_graph':8,'linux_real_connections':0 if sys.platform=='darwin' else 8,'mac_actual_refusals':8 if sys.platform=='darwin' else 0,'safety_observations':25,'yaml_context':1,'fixture_checks':1,'other_pure':3,'r3_and_decisions':11,'git_environment':3,'refs_component_boundaries':3-result.stdout.count(b'M02_OS_REFUSAL_BOUNDARY_NOT_REACHED:'),'refs_component_os_refusals':result.stdout.count(b'M02_OS_REFUSAL_BOUNDARY_NOT_REACHED:'),'low_fd_comparisons':0,'fs_input_refusals':refusals,'skipped':0,'binary_sha256':before,'seconds':round(time.monotonic()-started,3)}));return 0
 if __name__=='__main__':raise SystemExit(main())

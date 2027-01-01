@@ -1,4 +1,4 @@
-//! `read_context` と `seal`(旧版 871〜899 行)。レビューへ渡す入力を、記録に結び付ける。
+//! `read_context` と `seal`(旧版 922〜950 行)。レビューへ渡す入力を、記録に結び付ける。
 use super::args::Args;
 use super::child::compile_excludes;
 use super::paths::{absolute, path_of, public_path, repo_root};
@@ -20,7 +20,7 @@ pub struct Context {
     pub patterns: Vec<Cps>,
 }
 
-/// 旧版 `read_context`(871 行)。
+/// 旧版 `read_context`(922 行)。
 pub fn read_context(guard: &mut Guard<'_>, args: &Args) -> Result<Context, PyException> {
     let _frame = frame();
     let root = repo_root(guard, &args.path("cwd")?)?;
@@ -52,7 +52,7 @@ pub fn saved_task(saved: &PyDict) -> Result<PyPath, PyException> {
     )
 }
 
-/// 旧版 `seal`(882 行)。
+/// 旧版 `seal`(933 行)。
 pub fn seal(guard: &mut Guard<'_>, args: &Args) -> Result<i64, PyException> {
     let _frame = frame();
     let Context {

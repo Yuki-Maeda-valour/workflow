@@ -1544,7 +1544,7 @@
   "normal 作業ツリー=no git メタ=no 変化=[]"
  ],
  "I 予算/1 ファイル 16 MiB: compare": [
-  "normal 作業ツリー=no git メタ=no 変化=[]・git 13",
+  "normal 作業ツリー=no git メタ=no 変化=[]・git 19",
   "config-changed/yes・git 0"
  ],
  "I 予算/1 ファイル 16 MiB: config-check": [
@@ -1552,7 +1552,7 @@
   "config-changed/yes・git 0"
  ],
  "I 予算/plan-root の数 2,000: compare": [
-  "normal 作業ツリー=no git メタ=no 変化=[]・git 13",
+  "normal 作業ツリー=no git メタ=no 変化=[]・git 19",
   "config-changed/yes・git 0"
  ],
  "I 予算/plan-root の数 2,000: config-check": [
@@ -1560,7 +1560,7 @@
   "config-changed/yes・git 0"
  ],
  "I 予算/使用先の root の候補の数 2,000: compare": [
-  "normal 作業ツリー=no git メタ=no 変化=[]・git 13",
+  "normal 作業ツリー=no git メタ=no 変化=[]・git 19",
   "config-changed/no・git 0"
  ],
  "I 予算/使用先の root の候補の数 2,000: config-check": [
@@ -1568,7 +1568,7 @@
   "config-changed/no・git 0"
  ],
  "I 予算/使用先の行の数 2,000: compare": [
-  "normal 作業ツリー=no git メタ=no 変化=[]・git 13",
+  "normal 作業ツリー=no git メタ=no 変化=[]・git 19",
   "config-changed/yes・git 0"
  ],
  "I 予算/使用先の行の数 2,000: config-check": [
@@ -1581,28 +1581,30 @@
   "config-changed/yes・git 0"
  ],
  "I 予算/読む量 200 MiB: compare 1/4: compare": [
-  "normal 作業ツリー=no git メタ=no 変化=[]・git 13",
+  "normal 作業ツリー=no git メタ=no 変化=[]・git 19",
+  "retake-failed/no: 設定本文の読取予算を超える・git 16",
+  "retake-failed/no: 設定本文の読取予算を超える・git 15",
+  "retake-failed/no: 設定本文の読取予算を超える・git 14",
+  "retake-failed/no: 設定本文の読取予算を超える・git 13",
   "retake-failed/no: 設定本文の読取予算を超える・git 12",
-  "retake-failed/no: 設定本文の読取予算を超える・git 11",
-  "retake-failed/no: 設定本文の読取予算を超える・git 10"
+  "retake-failed/no: config.worktree のパスを解決できない・git 11",
+  "retake-failed/no: config のパスを解決できない・git 10",
+  "retake-failed/no: hooks ディレクトリを解決できない・git 9"
  ],
  "I 予算/読む量 200 MiB: compare 2/4: compare": [
-  "retake-failed/no: 設定本文の読取予算を超える・git 10",
-  "retake-failed/no: 設定本文の読取予算を超える・git 9",
-  "retake-failed/no: config.worktree のパスを解決できない・git 8",
-  "retake-failed/no: config のパスを解決できない・git 7",
-  "retake-failed/no: hooks ディレクトリを解決できない・git 6"
+  "retake-failed/no: hooks ディレクトリを解決できない・git 9",
+  "retake-failed/no: 設定本文の読取予算を超える・git 8",
+  "retake-failed/no: 設定本文の読取予算を超える・git 7",
+  "retake-failed/no: 設定本文の読取予算を超える・git 6",
+  "retake-failed/no: 設定本文の読取予算を超える・git 5"
  ],
  "I 予算/読む量 200 MiB: compare 3/4: compare": [
-  "retake-failed/no: hooks ディレクトリを解決できない・git 6",
   "retake-failed/no: 設定本文の読取予算を超える・git 5",
   "retake-failed/no: 設定本文の読取予算を超える・git 4",
   "retake-failed/no: 設定本文の読取予算を超える・git 3",
-  "retake-failed/no: 設定本文の読取予算を超える・git 2"
+  "retake-failed/no: 設定本文の読取予算を超える・git 0"
  ],
  "I 予算/読む量 200 MiB: compare 4/4: compare": [
-  "retake-failed/no: 設定本文の読取予算を超える・git 2",
-  "retake-failed/no: 設定本文の読取予算を超える・git 1",
   "retake-failed/no: 設定本文の読取予算を超える・git 0",
   "config-changed/no・git 0",
   "config-changed/yes・git 0"
@@ -1623,11 +1625,11 @@
   "same",
   "normal 作業ツリー=no git メタ=yes 変化=[branch refs]"
  ],
- "K 計画だけが変わる/onbranch の枝へ移る(1 MiB の include 先。元のリポジトリへの git の途中で予算が尽きる)": [
+ "K 計画だけが変わる/onbranch の枝へ移る(13 MiB の include 先。最初の git の前に予算が尽きる)": [
   "same",
   "retake-failed/no: 設定本文の読取予算を超える"
  ],
- "K 計画だけが変わる/onbranch の枝へ移る(13 MiB の include 先。最初の git の前に予算が尽きる)": [
+ "K 計画だけが変わる/onbranch の枝へ移る(800 KiB の include 先。元のリポジトリへの git の途中で予算が尽きる)": [
   "same",
   "retake-failed/no: 設定本文の読取予算を超える"
  ],
@@ -2576,29 +2578,31 @@
   "takeover 作業ツリー=yes git メタ=no 変化=[untracked-changed] 退避=[unverified]"
  ],
  "O 予算/読む量の予算の境目(HEAD が無い。空ツリーの計算の前で切れると理由が空): compare 1/4: compare": [
-  "normal 作業ツリー=no git メタ=no 変化=[]・git 14",
+  "normal 作業ツリー=no git メタ=no 変化=[]・git 20",
+  "retake-failed/no: 設定本文の読取予算を超える・git 17",
+  "retake-failed/no: 設定本文の読取予算を超える・git 16",
+  "retake-failed/no: 設定本文の読取予算を超える・git 15",
+  "retake-failed/no: 設定本文の読取予算を超える・git 14",
   "retake-failed/no: 設定本文の読取予算を超える・git 13",
-  "retake-failed/no: 設定本文の読取予算を超える・git 12",
-  "retake-failed/no: 設定本文の読取予算を超える・git 11",
-  "retake-failed/no: 設定本文の読取予算を超える・git 10"
+  "retake-failed/no: (理由なし)・git 12",
+  "retake-failed/no: config.worktree のパスを解決できない・git 11",
+  "retake-failed/no: config のパスを解決できない・git 10",
+  "retake-failed/no: hooks ディレクトリを解決できない・git 9"
  ],
  "O 予算/読む量の予算の境目(HEAD が無い。空ツリーの計算の前で切れると理由が空): compare 2/4: compare": [
-  "retake-failed/no: 設定本文の読取予算を超える・git 10",
-  "retake-failed/no: (理由なし)・git 9",
-  "retake-failed/no: config.worktree のパスを解決できない・git 8",
-  "retake-failed/no: config のパスを解決できない・git 7",
-  "retake-failed/no: hooks ディレクトリを解決できない・git 6"
+  "retake-failed/no: hooks ディレクトリを解決できない・git 9",
+  "retake-failed/no: 設定本文の読取予算を超える・git 8",
+  "retake-failed/no: 設定本文の読取予算を超える・git 7",
+  "retake-failed/no: 設定本文の読取予算を超える・git 6",
+  "retake-failed/no: 設定本文の読取予算を超える・git 5"
  ],
  "O 予算/読む量の予算の境目(HEAD が無い。空ツリーの計算の前で切れると理由が空): compare 3/4: compare": [
-  "retake-failed/no: hooks ディレクトリを解決できない・git 6",
   "retake-failed/no: 設定本文の読取予算を超える・git 5",
   "retake-failed/no: 設定本文の読取予算を超える・git 4",
   "retake-failed/no: 設定本文の読取予算を超える・git 3",
-  "retake-failed/no: 設定本文の読取予算を超える・git 2"
+  "retake-failed/no: 設定本文の読取予算を超える・git 0"
  ],
  "O 予算/読む量の予算の境目(HEAD が無い。空ツリーの計算の前で切れると理由が空): compare 4/4: compare": [
-  "retake-failed/no: 設定本文の読取予算を超える・git 2",
-  "retake-failed/no: 設定本文の読取予算を超える・git 1",
   "retake-failed/no: 設定本文の読取予算を超える・git 0",
   "config-changed/no・git 0",
   "config-changed/yes・git 0"
@@ -2966,8 +2970,8 @@
  ],
  "O 取り直しの失敗/検査と取り直しの間にHEAD を壊す": [
   null,
-  "retake-failed/no: rev-parse --verify HEAD が失敗した(rc=128)",
-  "retake-failed/no: rev-parse --verify HEAD が失敗した(rc=128)"
+  "retake-failed/no: git に渡す環境を作れない",
+  "retake-failed/no: git に渡す環境を作れない"
  ],
  "O 取り直しの失敗/検査と取り直しの間にindex を壊す": [
   null,
@@ -3033,22 +3037,22 @@
   "normal 作業ツリー=no git メタ=yes 変化=[config]",
   "takeover 作業ツリー=no git メタ=yes 変化=[config]"
  ],
- "O 特別なファイル(比較の前提の外)/12 回目の git(rev-parse HEAD)の途中で、まだ書いていない作業ファイルの context-diff.bin が /proc/self/mem へのリンクに変わる": [
+ "O 特別なファイル(比較の前提の外)/15 回目の git(rev-parse HEAD)の途中で、まだ書いていない作業ファイルの context-diff.bin が /proc/self/mem へのリンクに変わる": [
   null,
   "normal 作業ツリー=no git メタ=no 変化=[]",
   "fallback 作業ツリー=no git メタ=no 変化=[]"
  ],
- "O 特別なファイル(比較の前提の外)/12 回目の git(rev-parse HEAD)の途中で、まだ書いていない作業ファイルの context-status.z が /proc/self/mem へのリンクに変わる": [
+ "O 特別なファイル(比較の前提の外)/15 回目の git(rev-parse HEAD)の途中で、まだ書いていない作業ファイルの context-status.z が /proc/self/mem へのリンクに変わる": [
   null,
   "normal 作業ツリー=no git メタ=no 変化=[]",
   "fallback 作業ツリー=no git メタ=no 変化=[]"
  ],
- "O 特別なファイル(比較の前提の外)/16 回目の git(rev-parse HEAD)の途中で、作業ファイルの context-1-stage.z が /proc/self/mem へのリンクに変わる": [
+ "O 特別なファイル(比較の前提の外)/19 回目の git(rev-parse HEAD)の途中で、作業ファイルの context-1-stage.z が /proc/self/mem へのリンクに変わる": [
   null,
   "normal 作業ツリー=yes git メタ=no 変化=[submodule]",
   "takeover 作業ツリー=yes git メタ=no 変化=[submodule]"
  ],
- "O 特別なファイル(比較の前提の外)/16 回目の git(rev-parse HEAD)の途中で、作業ファイルの context-2-stage.z が /proc/self/mem へのリンクに変わる": [
+ "O 特別なファイル(比較の前提の外)/19 回目の git(rev-parse HEAD)の途中で、作業ファイルの context-2-stage.z が /proc/self/mem へのリンクに変わる": [
   null,
   "normal 作業ツリー=yes git メタ=no 変化=[submodule]",
   "takeover 作業ツリー=yes git メタ=no 変化=[submodule]"
@@ -3073,16 +3077,6 @@
   "normal 作業ツリー=no git メタ=yes 変化=[config]",
   "takeover 作業ツリー=no git メタ=yes 変化=[config]"
  ],
- "O 特別なファイル(比較の前提の外)/30 回目の git(下の diff)の途中で、作業ファイルの context-diff.bin が /proc/self/mem へのリンクに変わる": [
-  null,
-  "normal 作業ツリー=yes git メタ=no 変化=[submodule]",
-  "takeover 作業ツリー=yes git メタ=no 変化=[submodule]"
- ],
- "O 特別なファイル(比較の前提の外)/31 回目の git(下の status)の途中で、作業ファイルの context-status.z が /proc/self/mem へのリンクに変わる": [
-  null,
-  "normal 作業ツリー=yes git メタ=no 変化=[submodule]",
-  "takeover 作業ツリー=yes git メタ=no 変化=[submodule]"
- ],
  "O 特別なファイル(比較の前提の外)/4 回目の git(config)の途中で、config が /proc/self/mem へのリンクに変わる": [
   null,
   "config-changed/no",
@@ -3092,6 +3086,16 @@
   null,
   "normal 作業ツリー=no git メタ=yes 変化=[config]",
   "takeover 作業ツリー=no git メタ=yes 変化=[config]"
+ ],
+ "O 特別なファイル(比較の前提の外)/42 回目の git(下の diff)の途中で、作業ファイルの context-diff.bin が /proc/self/mem へのリンクに変わる": [
+  null,
+  "normal 作業ツリー=yes git メタ=no 変化=[submodule]",
+  "takeover 作業ツリー=yes git メタ=no 変化=[submodule]"
+ ],
+ "O 特別なファイル(比較の前提の外)/43 回目の git(下の status)の途中で、作業ファイルの context-status.z が /proc/self/mem へのリンクに変わる": [
+  null,
+  "normal 作業ツリー=yes git メタ=no 変化=[submodule]",
+  "takeover 作業ツリー=yes git メタ=no 変化=[submodule]"
  ],
  "O 読めない作業ファイル/config が /proc/self/mem へのリンクに変わり、CHANGE の行に git の番号が出る": [
   null,

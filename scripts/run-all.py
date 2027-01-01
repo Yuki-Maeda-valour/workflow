@@ -72,9 +72,9 @@ VIA_COMMANDS = {"implement-guard": "IMPLEMENT_GUARD", "diff-snapshot": "DIFF_SNA
 
 # 既定の重みの表(秒。2026-11-06 の実測。Ubuntu 22.04 の容器・git 2.56.0・16 CPU)。0 秒は 1。
 # unittest と loop の節は、2 つのランナーの WEIGHTS を使う。
-# implement-guard の群(--list が無い版で使う頭文字の単位)と、--list の単位(M1〜M27・N1〜N14・L-a〜L-z)。
+# implement-guard の群(--list が無い版で使う頭文字の単位)と、--list の単位(M1〜M27・N1〜N14・L-a〜L-z・L-aa〜L-ag)。
 GUARD_WEIGHTS = {
-    "A": 1, "B": 58, "C": 26, "D": 21, "E": 43, "F": 31, "G": 23, "H": 6, "I": 9, "J": 16, "K": 2,
+    "A": 1, "B": 85, "C": 26, "D": 21, "E": 43, "F": 31, "G": 23, "H": 6, "I": 9, "J": 16, "K": 2,
     "L": 244, "M": 189, "N": 101, "P": 14,
     "M1": 2, "M2": 3, "M3": 16, "M4": 11, "M5": 13, "M6": 2, "M7": 7, "M8": 1, "M9": 2, "M10": 3, "M11": 5,
     "M12": 6, "M13": 1, "M14": 4, "M15": 3, "M16": 1, "M17": 2, "M18": 2, "M19": 3, "M20": 2, "M21": 3,
@@ -84,6 +84,7 @@ GUARD_WEIGHTS = {
     "L-a": 12, "L-b": 7, "L-c": 5, "L-d": 4, "L-e": 6, "L-f": 3, "L-g": 6, "L-h": 3, "L-i": 4, "L-j": 7,
     "L-k": 4, "L-l": 4, "L-m": 5, "L-n": 5, "L-o": 6, "L-p": 17, "L-q": 7, "L-r": 43, "L-s": 4, "L-t": 6,
     "L-u": 5, "L-v": 5, "L-w": 11, "L-x": 22, "L-y": 21, "L-z": 19,
+    "L-aa": 12, "L-ab": 14, "L-ac": 9, "L-ad": 8, "L-ae": 8, "L-af": 9, "L-ag": 6,
 }
 WHOLE_WEIGHTS = {"implement-guard": 781, "diff-snapshot": 81}
 LOOP_OUTSIDE_WEIGHT = 14

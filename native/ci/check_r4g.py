@@ -34,6 +34,8 @@ from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'scripts'))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import stages  # noqa: E402
 from support_native import RunResult, run_command, snapshot_tree  # noqa: E402
 import support_proc  # noqa: E402
 from support_proc import DEAD_STATES, process_state, signal_group  # noqa: E402
@@ -503,6 +505,10 @@ def pair(command, args, env, roots=(), *, cwd=ROOT, entry=(), decisions=(), time
     unchanged(before, [observation(root) for root in roots])
     compare(command, old, new, decisions=decisions, **params)
     return old, new
+
+
+def flat_tests(suite):
+    return [suite] if isinstance(suite, unittest.TestCase) else [test for item in suite for test in flat_tests(item)]
 
 
 def run_suite(suite):
@@ -3170,7 +3176,8 @@ class ReviewsContract(unittest.TestCase):
     def test_environment_passed_to_children(self):
         w = self.world
         for label, changes in (('plain', {}), ('cdpath', {'CDPATH': str(w.outside)}),
-                               ('lazy', {'GIT_NO_LAZY_FETCH': '0'}), ('shlvl', {'SHLVL': '7'}),
+                               ('lazy', {'GIT_NO_LAZY_FETCH': '0'}), ('protocol', {'GIT_ALLOW_PROTOCOL': 'file:https'}),
+                               ('shlvl', {'SHLVL': '7'}),
                                ('shlvl-bad', {'SHLVL': 'abc'}), ('shlvl-999', {'SHLVL': '999'}),
                                ('shlvl-neg', {'SHLVL': '-3'}), ('ifs', {'IFS': 'x'}),
                                ('oldpwd', {'OLDPWD': '/'}), ('oldpwd-bad', {'OLDPWD': '/nonexistent'}),
@@ -3621,6 +3628,7 @@ class ReviewsFilterEnv(unittest.TestCase):
             env_names = {bytes.fromhex(item).split(b'=', 1)[0] for item in git_calls[0][2]}
             self.assertTrue({b'GIT_CONFIG_COUNT', b'GIT_CONFIG_KEY_0', b'GIT_CONFIG_VALUE_0'} <= env_names, side)
             self.assertIn(b'GIT_NO_LAZY_FETCH=1'.hex(), git_calls[0][2], side)
+            self.assertIn(b'GIT_ALLOW_PROTOCOL=none'.hex(), git_calls[0][2], side)
             OBSERVATIONS.append(f'reviews-dir-filter-env {side}: 一覧に excluded.txt なし・fsmonitor の起動なし')
 
 
@@ -4954,7 +4962,8 @@ class IgWorld:
             self.log.unlink()
         result = run_command(launched(argv, launch), cwd=str(self.base), env=self.env() if env is None else env,
                              timeout=timeout)
-        return result, read_calls(self.log)
+        calls, self.helper_calls = ig_split_calls(read_calls(self.log))
+        return result, calls
 
     def approval(self):
         """実の事前検査が出す承認ダイジェスト(prepare は承認を求めて22で止まる)。"""
@@ -4984,16 +4993,19 @@ class IgWorld:
         `old_launch` を渡せば、旧版だけをその起動の指定で流す(閉じた標準の fd の期待など)。"""
         env = self.env() if env is None else env
         before = ig_state(self.repo) if watch and self.repo.exists() else None
-        results = []
+        results, helpers = [], []
         for argv, side_launch in (([sys.executable, str(self.script), *args], old_launch or launch),
                                   (ig_native(args, self.script, entry), launch)):
             results.append(self.run(argv, env, side_launch, timeout))
+            helpers.append(self.helper_calls)
             if before is not None:
                 unchanged(before, ig_state(self.repo))
         (old, old_calls), (new, new_calls) = results
         ig_compare(old, new, case=case, script=self.script, decisions=decisions, **params)
         if calls:
             same_calls(IG, old_calls, new_calls, case='implementation-git/calls')
+            if helpers[0] != helpers[1]:
+                raise Difference(f'git に渡す環境を作る補助の git が違う: {helpers[0]!r:.1500} / {helpers[1]!r:.1500}')
         return old, new, old_calls
 
 
@@ -5006,9 +5018,67 @@ def ig_held_call(calls):
             *(os.fsdecode(bytes.fromhex(item)) for item in args))
 
 
+def ig_git_env_stub():
+    """代用品の、git に渡す環境を答える所(`--git-env`)。本物と同じ git を同じ順で起動し、設定に hook の無いリポジトリで
+    本物が出す組をそのまま出す。本物は bash 4.0 以上を要るので、bash 3.2 でも動く形で書く。組が本物と同じことは、実の
+    事前検査の組('real')が、Rust の子の環境との比べで確かめる。"""
+    source = IG_PRECHECK.read_text(encoding='utf-8')
+    events = re.search(r"^GE_EVENTS='([^']+)'$", source, re.MULTILINE)
+    pairs = ' '.join([f'hook.{event}.enabled=false' for event in events[1].split()] + ['core.alternateRefsCommand=', 'log.showSignature=false'])
+    return f"""for word; do if [ "$word" = --git-env ]; then
+  while [ $# -gt 0 ]; do [ "$1" != --cwd ] || dir="$2"; shift; done
+  ask() {{ git --no-pager --no-replace-objects -c core.quotePath=false -c core.fsmonitor= -c core.hooksPath=/dev/null -c core.ignoreCase=false -c core.splitIndex=false -C "$dir" "$@" >/dev/null 2>/dev/null </dev/null || exit 20; }}
+  first="${{GIT_CONFIG_COUNT:-0}}"; count="$first"; made=''
+  ask rev-parse --show-toplevel
+  ask config --null --show-scope --includes --list
+  for pair in {pairs}; do count=$((count + 1)); done
+  (
+    export "GIT_CONFIG_COUNT=$count"; at="$first"
+    for pair in {pairs}; do export "GIT_CONFIG_KEY_$at=${{pair%%=*}}" "GIT_CONFIG_VALUE_$at=${{pair#*=}}"; at=$((at + 1)); done
+    ask config --null --show-scope --includes --list
+  ) || exit 20
+  printf '%s\\0' "GIT_CONFIG_COUNT=$count"; at="$first"
+  for pair in {pairs}; do printf '%s\\0' "GIT_CONFIG_KEY_$at=${{pair%%=*}}" "GIT_CONFIG_VALUE_$at=${{pair#*=}}"; at=$((at + 1)); done
+  printf '%s\\0' GIT_ALLOW_PROTOCOL=none
+  exit 0
+fi; done"""
+
+
+# git に渡す環境を作る補助の git を起動した物(旧版は bash の中の `timeout`・Rust は直の起動)が既定へ戻す信号。
+IG_HELPER_SIGNALS = (signal.SIGALRM, signal.SIGCHLD, signal.SIGHUP, signal.SIGINT, signal.SIGQUIT, signal.SIGTERM)
+
+
+def ig_split_calls(calls):
+    """(補助を除いた子の起動の列, 補助の git の列)。補助(`diff-snapshot.sh --git-env`)は、旧版では bash と mktemp を
+    起動し、Rust は git だけを起動する。補助の git からは、起動した物で決まる 3 つ(変数 `_` の値・標準の 3 つの fd の種類・
+    IG_HELPER_SIGNALS の無視)を外す。先頭の数は、補助より前に起動した子の数(順番の確かめ)。"""
+    kept, helper, after = [], [], False
+    for call in calls:
+        name, args = os.path.basename(os.fsdecode(bytes.fromhex(call[0]))), [bytes.fromhex(item) for item in call[1]]
+        if name == 'bash' and b'--git-env' in args:
+            after = True
+            continue
+        if name == 'mktemp' and after:
+            after = False
+            continue
+        after = False
+        if name != 'git' or b'core.quotePath=false' not in args or b'commit.gpgSign=false' in args:
+            kept.append(call)
+            continue
+        state = dict(call[4])
+        if state.get('SigIgn'):
+            state['SigIgn'] = '%016x' % (int(state['SigIgn'], 16) & ~sum(1 << (number - 1) for number in IG_HELPER_SIGNALS))
+        if state.get('fds'):
+            state['fds'] = [fd[:1] if fd[0] < 3 else fd for fd in state['fds']]
+        env = sorted(b'_'.hex() if bytes.fromhex(item).startswith(b'_=') else item for item in call[2]
+                     if bytes.fromhex(item).split(b'=', 1)[0] not in RUNTIME_ADDED_ENV)
+        helper.append([len(kept), call[0], call[1], env, call[3], state])
+    return kept, helper
+
+
 def ig_precheck_stub(raw=b'', code=0, stderr=b'', block=None, close_outputs=False, sleep=0):
     """事前検査の代用品(bash で動く)。決めた出力と終了値を返す。`block` は放されるまで待つ FIFO。"""
-    lines = ['#!/bin/bash', 'printf %s "$*" >"${R4G_PRECHECK_ARGS:-/dev/null}"']
+    lines = ['#!/bin/bash', ig_git_env_stub(), 'printf %s "$*" >"${R4G_PRECHECK_ARGS:-/dev/null}"']
     if close_outputs:
         lines.append('exec >&- 2>&-')
     if block:
@@ -6023,7 +6093,13 @@ def main(argv=None):
     verify_fixture_identity(FIXTURE)
     module = load(Path(__file__).with_name('test_r4g.py'), 'r4g_comparator_tests')
     module.subject = sys.modules[__name__]
-    count = run_suite(unittest.defaultTestLoader.loadTestsFromTestCase(module.Comparator))
+    steps = stages.Stages('R4G')
+
+    def staged(suite):
+        """組を流して件数を返す。1 つが落ちても、残りの組を流す。"""
+        names = sorted({type(test).__name__ for test in flat_tests(suite)})
+        return steps.run('・'.join(names) or '(空)', lambda: run_suite(suite), 0)
+    count = staged(unittest.defaultTestLoader.loadTestsFromTestCase(module.Comparator))
     uname = os.uname()
     print(f'R4G: 機械: {sys.platform} {uname.release} {uname.machine}(待つ所の名前は WCHAN_NAMES で受け付ける)')
     # 旧版の前提(bash 4.0 以上・大文字と小文字の区別)。PATH の外の bash 4.0 以上は、PATH の先頭へ足して旧版にも
@@ -6044,10 +6120,10 @@ def main(argv=None):
     if args.require_strace and not usable:
         raise ValueError('--require-strace を指定したが、strace を使えない')
     if usable:
-        count += run_suite(unittest.defaultTestLoader.loadTestsFromTestCase(module.StraceControl))
+        count += staged(unittest.defaultTestLoader.loadTestsFromTestCase(module.StraceControl))
         control = 'strace の対照: 実施'
-    count += run_suite(pending_existing_suite())
-    count += run_suite(ig_existing_suite())
+    count += staged(pending_existing_suite())
+    count += staged(ig_existing_suite())
     for name, case in SECTIONS:
         if name == 'pending-io-linux':
             if not sys.platform.startswith('linux'):
@@ -6056,14 +6132,14 @@ def main(argv=None):
                         NOT_RUN.append((f'{name}.{method}', None, '/dev/full と pipe の大きさの指定は Linux だけ', False))
                 continue
             own = [method for method in unittest.TestLoader().getTestCaseNames(case) if method in vars(case)]
-            count += run_suite(unittest.TestSuite(case(method) for method in own))
+            count += staged(unittest.TestSuite(case(method) for method in own))
             continue
         if name == 'pending-observation' and not usable:
             # strace の観測は、使える機械だけで数える(--require-strace の機械では上で止まる)。
             suite = unittest.TestSuite(case(method) for method in
                                        ('test_sources_do_not_reference_child_processes_or_writers',
                                         'test_git_is_never_started'))
-            count += run_suite(suite)
+            count += staged(suite)
             continue
         if name in REVIEWS_SECTIONS and sys.platform == 'darwin' and not tool_baseline_matches(tool_versions()):
             # 2026-11-12 00:35 の決定: Mac で基準の版の道具(bash 5.2.21 など)を用意できなければ未実施と記録する。
@@ -6071,11 +6147,12 @@ def main(argv=None):
             not_run_section(name, case, 'Mac に基準の版の道具が無い(' + ', '.join(
                 f'{tool} {version}' for tool, version in sorted(tool_versions().items())) + ')')
             continue
-        count += run_suite(unittest.defaultTestLoader.loadTestsFromTestCase(case))
+        count += staged(unittest.defaultTestLoader.loadTestsFromTestCase(case))
     for name, case in UNDECIDED_SECTIONS:
-        run_suite(unittest.defaultTestLoader.loadTestsFromTestCase(case))
+        staged(unittest.defaultTestLoader.loadTestsFromTestCase(case))
     for line in OBSERVATIONS:
         print('R4G: 観測: ' + line)
+    steps.finish()
     lines, failed = undecided_verdict(UNDECIDED, args.allow_undecided)
     for line in lines:
         print(line)

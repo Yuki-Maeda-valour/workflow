@@ -62,12 +62,29 @@
 #   --patch-base <tree-ish>      任意。パッチの基点(既定 HEAD)。--patch-out と対でのみ指定できる
 #   --print-exclude-ere          任意。結合した除外 ERE を 1 行出して終わる(リポジトリ不要)
 #   --precheck                   任意。改竄の事前検査だけを行う(--cwd だけ必須)
+#   --git-env                    任意。ほかの補助が起動する git に渡す環境(NAME=VALUE の NUL 区切り)だけを出す
+#                                (--cwd だけ必須。--with-filters・--with-submodules・--merge-branch・--net・
+#                                --shell-names と組み合わせる)
+#   --with-filters               任意。--git-env の組に、--cwd のリポジトリの filter の無効化を足す
+#   --with-submodules            任意。--git-env の組に、中のリポジトリ(入れ子を含む)の hook と filter の
+#                                無効化を足す
+#   --merge-branch <名>          任意。--git-env の組に、`branch.<名>.mergeOptions` の無効化を足す
+#   --net                        任意。--git-env の組の接続の種類を、https と ssh のうち使えるものにする
 #   --accept <承認ダイジェスト>  任意・1 回だけ。ユーザーが承認した疑いの一覧を疑いから外す
 #   -h / --help                  この使い方を出す
 #
+# `--git-env` の出力:
+#   `GIT_CONFIG_COUNT=<数>`・`GIT_CONFIG_KEY_<n>=<キー>`・`GIT_CONFIG_VALUE_<n>=<値>`・`GIT_ALLOW_PROTOCOL=<種類>`。
+#   種類は `none`(--net のときは、`https`・`ssh` のうち、起動時の環境と git の設定が断っていないもの。無ければ `none`)。
+#   番号は、起動時の環境の GIT_CONFIG_COUNT の続きから付ける。git の設定にある hook は、範囲を問わず名前ごとに無効にする。
+#   filter は、リポジトリの範囲にある物を無効にし、利用者全体・機械全体だけにある物は残す。Git LFS は、範囲を問わず、標準の構成なら残す。
+#   hook・filter を無効にした名前は、標準エラーに NOTE で出す。--shell-names のときは、組の代わりに hook の名前だけを 1 行に 1 つ出す(英数字と . _ - のほかを含む名前があれば exit 20)。
+#   全体の上限は 10 秒(`timeout` か `gtimeout` を使う)。設定を読めないときは exit 20 で、何も出さない。
+#
 # 前提:
 #   bash 4.0 以上(連想配列を使う)。満たさないときは起動直後に exit 2。
-#   promisor remote の遅延取得は `GIT_NO_LAZY_FETCH=1` で止める(git 2.45 以上)。
+#   promisor remote の遅延取得は、`GIT_NO_LAZY_FETCH=1`(git 2.45 から)と、接続の種類をすべて断る
+#   `GIT_ALLOW_PROTOCOL=none` の 2 つを併用して止める。
 #   2.45 未満で promisor 構成のリポジトリは、起動時のローカル設定検査で見つけた時点で
 #   stderr へ `## 改竄の疑い` と同じ書式の行を出して exit 22(承認の対象外。`--out` は作らない。
 #   属性検査・index フラグ検査・置換参照・`--base` の解決より前に止める)。

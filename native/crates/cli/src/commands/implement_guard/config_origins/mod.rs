@@ -1,4 +1,4 @@
-//! S3I-B: 設定の出典の収集(`collect_config_origins` :1877 から下。Task 2.4a・2.4b・2.4c)。
+//! S3I-B: 設定の出典の収集(`collect_config_origins` :1933 から下。Task 2.4a・2.4b・2.4c)。
 //!
 //! 旧版は設定の本文を解釈しない。読むのは sha256 のためだけで、鍵・値・形式・include の深さ・onbranch の
 //! 判定・実効の出典は、すべて git の出力。Rust も同じ git を同じ引数・環境・入出力の向きで起動する。
@@ -21,18 +21,18 @@
 //! | `config_edge_active` :853-874 | `parser::config_edge_active` |
 //! | `plan_config_git` :875-920・`reserve_config_git` :921-925 | `parser::plan_config_git`・`budget::Budget::reserve_git` |
 //! | `context_reset`・`selector_charge_*`・`selector_copy_*`・`selector_git_raw`・`selector_git`・`selector_prepare` :969-1062 | `selector` |
-//! | `context_config_value`・`context_root`・`context_env_root`・`context_roots`・`drain_context_candidates`・`context_format`・`context_admin_read`・`context_resolve_child`・`context_modules`・`context_new`・`context_select`・`context_save`・`context_plan_costs`・`context_reserve_command`・`context_validate_formats`・`collect_context_plan`・`context_real_git`・`collect_context_snapshots` :1021-1433 | `context` |
-//! | `config_env_row` :1494-1498 | `roots::config_env_row` |
-//! | `missing_leaf_still_missing`・`candidate_row`・`candidate_walk`・`candidate_probe` :1499-1613 | `walk` |
-//! | `enqueue_candidate`・`enqueue_admin_candidate`・`enqueue_admin_entry`・`enqueue_config_path` :1614-1648 | `State::enqueue*`・`Take::enqueue_config_path` |
-//! | `bounded_config_parse`・`bounded_effective_origins`・`bounded_config_stdout` :1649-1717 | `bounded` |
-//! | `parse_candidate_includes` :1718-1773 | `parser::parse_candidate_includes` |
-//! | `add_config_roots` :1774-1841 | `roots::add_config_roots` |
-//! | `verify_effective_origins` :1842-1876 | `effective::verify_effective_origins` |
-//! | `load_config_plan_roots`・`rebuild_config_plan` :926-966・`context_load` :1303-1331・`check_context_plan` :1392-1404・`verify_config_origins`・`check_config_origins` :1908-1942 | `verify` |
-//! | `collect_config_origins` :1877-1907 | `Take::collect_config_origins` |
+//! | `context_config_value`・`context_root`・`context_env_root`・`context_roots`・`drain_context_candidates`・`context_format`・`context_admin_read`・`context_resolve_child`・`context_modules`・`context_new`・`context_select`・`context_save`・`context_plan_costs`・`context_reserve_command`・`context_validate_formats`・`collect_context_plan`・`context_real_git`・`collect_context_snapshots` :1021-1489 | `context` |
+//! | `config_env_row` :1550-1554 | `roots::config_env_row` |
+//! | `missing_leaf_still_missing`・`candidate_row`・`candidate_walk`・`candidate_probe` :1555-1669 | `walk` |
+//! | `enqueue_candidate`・`enqueue_admin_candidate`・`enqueue_admin_entry`・`enqueue_config_path` :1670-1704 | `State::enqueue*`・`Take::enqueue_config_path` |
+//! | `bounded_config_parse`・`bounded_effective_origins`・`bounded_config_stdout` :1705-1773 | `bounded` |
+//! | `parse_candidate_includes` :1774-1829 | `parser::parse_candidate_includes` |
+//! | `add_config_roots` :1830-1897 | `roots::add_config_roots` |
+//! | `verify_effective_origins` :1898-1932 | `effective::verify_effective_origins` |
+//! | `load_config_plan_roots`・`rebuild_config_plan` :926-966・`context_load` :1303-1331・`check_context_plan` :1392-1403・`verify_config_origins`・`check_config_origins` :1964-1998 | `verify` |
+//! | `collect_config_origins` :1933-1963 | `Take::collect_config_origins` |
 //!
-//! `origin_walk`・`origin_row`(:1435-1493)は、どこからも呼ばれていないので移さない。
+//! `origin_walk`・`origin_row`(:1491-1549)は、どこからも呼ばれていないので移さない。
 pub mod assoc;
 pub mod bounded;
 pub mod budget;
@@ -254,7 +254,7 @@ impl Take<'_> {
         self.config.enqueue_admin_entry(path)
     }
 
-    /// `enqueue_config_path` :1642-1648。
+    /// `enqueue_config_path` :1698-1704。
     pub fn enqueue_config_path(&mut self, value: &[u8]) -> bool {
         if value.first() == Some(&b'/') {
             return self.enqueue_candidate(value);
@@ -270,7 +270,7 @@ impl Take<'_> {
         true
     }
 
-    /// `collect_config_origins` :1877-1907(成否)。
+    /// `collect_config_origins` :1933-1963(成否)。
     pub fn collect_config_origins(&mut self, record: &[u8]) -> Flow<bool> {
         // local n=0 p kind
         self.vars.enter();

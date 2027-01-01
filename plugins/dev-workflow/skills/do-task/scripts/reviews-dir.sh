@@ -22,13 +22,13 @@
 #             (tool-missing)。止まるときは stderr に "ERROR [理由コード] 説明"。
 #             止まったときは何も公開しない(一時ファイルは消す)
 #
-# git は base-commit.md と同じ前置きで実行し、GIT_NO_LAZY_FETCH=1 を自分で付ける。呼び出し側が渡した
+# git は base-commit.md と同じ前置きで実行し、GIT_NO_LAZY_FETCH=1 と GIT_ALLOW_PROTOCOL=none を自分で付ける。呼び出し側が渡した
 # 承認済みのフィルタを無効にする GIT_CONFIG_COUNT・GIT_CONFIG_KEY_<n>・GIT_CONFIG_VALUE_<n> は外さない。
 # --- end usage ---
 set -eEuo pipefail
 unset CDPATH
 
-export GIT_NO_LAZY_FETCH=1
+export GIT_NO_LAZY_FETCH=1 GIT_ALLOW_PROTOCOL=none
 GIT_PRE=(--no-pager --no-replace-objects -c core.quotePath=false -c core.fsmonitor= -c core.hooksPath=/dev/null -c core.ignoreCase=false)
 
 TMP=""

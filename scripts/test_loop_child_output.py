@@ -336,6 +336,9 @@ class HeldChildOutputTests(unittest.TestCase):
         resolver = self.root / 'skills/create-task/scripts/resolve-task-dir.py'
         resolver.parent.mkdir(parents=True)
         resolver.write_text('# fixture\n')
+        helper = self.root / 'skills/do-task/scripts/diff-snapshot.sh'
+        helper.parent.mkdir(parents=True)
+        helper.write_text('# fixture\n')
         launch = self.root / 'bin/dev-workflow/launch.sh'
         launch.parent.mkdir(parents=True)
         launch.write_text('#!/bin/sh\nexit 0\n')

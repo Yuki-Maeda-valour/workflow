@@ -209,7 +209,7 @@ class DiagnosticCallerContractTests(unittest.TestCase):
                 self.assertEqual(len(direct.findall(rule)), 2); text = text.replace(rule, '')
             self.assertEqual(direct.findall(text), [], path)
         counts = {'do-task/SKILL.md': 6, 'do-task/references/diff-snapshot-call.md': 3,
-                  'do-task/references/base-commit.md': 1, 'do-task/references/external-runners.md': 10}
+                  'do-task/references/base-commit.md': 2, 'do-task/references/external-runners.md': 10}
         for name, count in counts.items():
             self.assertEqual((SKILLS / name).read_text().count(launch), count, name)
 

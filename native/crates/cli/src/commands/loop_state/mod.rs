@@ -15,6 +15,9 @@ mod interrupt;
 mod json;
 mod legacy_file;
 mod legacy_tempfile;
+mod observation_env;
+#[cfg(test)]
+mod observation_env_tests;
 mod observe;
 #[cfg(all(test, target_os = "linux"))]
 mod os_watch_tests;
@@ -59,7 +62,7 @@ pub fn main(args: &[OsString]) -> u8 {
     let mut stdout = Vec::new();
     let mut active = None;
     // 待ちの点の外で受けた SIGINT も、普通の完了へ進めない(次の区切りで止める)。
-    let result = run(&args, &runtime, &mut stdout,&mut active).and_then(|code| interrupt::check().map(|()| code)).map_err(|e|{let(line,source)=match args.command.as_str(){"snapshot"=>(2147,"snapshot(args)"),"stop-control" if e.location()=="output"=>(2155,"sys.stdout.buffer.write(value.encode(\"utf-8\", \"surrogateescape\") + b\"\\0\")"),"stop-control"=>(2152,"control = held_stop_control(args.state, args.max_items, args.max_bytes, args.max_file_bytes, args.max_seconds)"),"preflight"=>(2160,"preflight(args)"),"derive-removed-worktree"=>(2165,"derive_removed_worktree(args)"),"state-digest"=>(2170,"print(state_digest(args.state, args.max_items, args.max_bytes, args.max_file_bytes, args.max_seconds))"),"state-digests"=>(2180,"lines.append(state_digest(path, args.max_items, args.max_bytes, args.max_file_bytes, args.max_seconds))"),_=>(2194,"return compare(args)")};e.at("main",line,source).at("<module>",2201,"raise SystemExit(main())")});
+    let result = run(&args, &runtime, &mut stdout,&mut active).and_then(|code| interrupt::check().map(|()| code)).map_err(|e|{let(line,source)=match args.command.as_str(){"snapshot"=>(2186,"snapshot(args)"),"stop-control" if e.location()=="output"=>(2194,"sys.stdout.buffer.write(value.encode(\"utf-8\", \"surrogateescape\") + b\"\\0\")"),"stop-control"=>(2191,"control = held_stop_control(args.state, args.max_items, args.max_bytes, args.max_file_bytes, args.max_seconds)"),"preflight"=>(2199,"preflight(args)"),"derive-removed-worktree"=>(2204,"derive_removed_worktree(args)"),"state-digest"=>(2209,"print(state_digest(args.state, args.max_items, args.max_bytes, args.max_file_bytes, args.max_seconds))"),"state-digests"=>(2219,"lines.append(state_digest(path, args.max_items, args.max_bytes, args.max_file_bytes, args.max_seconds))"),_=>(2233,"return compare(args)")};e.at("main",line,source).at("<module>",2240,"raise SystemExit(main())")});
     match result {
         Ok(code) => output::emit(Some(&args), &runtime, &stdout, &[], code, active.as_ref()),
         Err(e) if e.stop_reason().is_some() => output::emit(

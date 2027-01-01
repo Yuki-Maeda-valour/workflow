@@ -514,13 +514,14 @@ class Comparator(unittest.TestCase):
                     names.update(re.findall(r'(?:^|\s)([A-Za-z_][A-Za-z0-9_]*)(?==|\s|$)', declared))
                 names.update(re.findall(r'\bfor\s+([A-Za-z_][A-Za-z0-9_]*)\s+in\b', line))
                 unset.update(re.findall(r'\bunset\s+([A-Za-z_][A-Za-z0-9_]*)', line))
-                exported.update(re.findall(r'\bexport\s+([A-Za-z_][A-Za-z0-9_]*)', line))
+                for declared in re.findall(r'\bexport\s+([^;]+)', line):
+                    exported.update(re.findall(r'(?:^|\s)([A-Za-z_][A-Za-z0-9_]*)(?==|\s|$)', declared))
                 builtins += [name for name in ('read', 'declare', 'typeset', 'getopts', 'mapfile', 'readarray',
                                                'printf -v') if re.search(r'(?:^|[;&|\s])' + re.escape(name) + r'\s', line)]
             return names - exported, unset, exported, builtins
         text = self.m.REVIEWS_SCRIPT.read_text(encoding='utf-8')
         names, unset, exported, builtins = collect(text)
-        self.assertEqual((exported, unset, builtins), ({'GIT_NO_LAZY_FETCH'}, {'CDPATH'}, []))
+        self.assertEqual((exported, unset, builtins), ({'GIT_NO_LAZY_FETCH', 'GIT_ALLOW_PROTOCOL'}, {'CDPATH'}, []))
         self.assertEqual(names, set(self.m.REVIEWS_SCRIPT_NAMES))
         # 変異の対照: 関数の local・罠の文字列・for に名前を1つ足すと、一覧と合わなくなる。
         for old, new in (('  local d\n', '  local d extra_name\n'), ("'ec=$?;", "'ec=$? extra_name=1;"),

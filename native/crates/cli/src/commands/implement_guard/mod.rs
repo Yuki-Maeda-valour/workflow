@@ -1,4 +1,4 @@
-//! S3I-A: `implement-guard.sh`(以下「旧版」。sha256 `42f34a93…`)のうち、Git を呼ばない部分の内部部品。
+//! S3I-A: `implement-guard.sh`(以下「旧版」。sha256 `3f31dad7…`)のうち、Git を呼ばない部分の内部部品。
 //! 製品のコマンド登録には接続しない(検査専用入口 `implement_guard_contract` だけが呼ぶ)。
 //! `take` の本体は S3I-B #475 で移した(`take` とその下のモジュール)。`config-check` の全部と、`compare` の
 //! Git を呼ぶ前の照合は S3I-C #476 で移した(`config_check`・`hooks_config`・`config_origins::verify`)。
@@ -24,23 +24,23 @@
 //! | `norm_rest`・`resolve_future_path` :571-614 | `paths::norm_rest`・`paths::resolve_future_path` |
 //! | `check_state_dir` :644-671 | `state::check_state_dir` |
 //! | `snapshot_digest` :673-684 | `state::snapshot_digest` |
-//! | `state_fail`・`verify_digests`・`open_state` :2253-2280 | `state::state_fail`・`state::open_state` |
-//! | `load_meta`・`set_taskmd_rel` :2281-2329 | `meta::load_meta`・`meta::Meta::rel` |
-//! | `verify_taskmd_body` :2330-2346 | `meta::verify_taskmd_body` |
-//! | `name_absent` :2362-2372・`owner_mark_of` | `cleanup::name_absent`・`cleanup::owner_mark_of` |
-//! | `remove_owner_mark` :2521-2543 | `cleanup::remove_owner_mark` |
-//! | `emit_incomparable` :2677-2686 | `state::emit_incomparable` |
-//! | `check_hooks_config` :2687-2713・`fs_meta_filter`・`diff_fs_meta` :1999-2046 | `hooks_config`(行を作る `fs_meta_lines` は `snapshot`) |
-//! | `load_config_plan_roots`・`rebuild_config_plan` :926-966・`context_load` :1303-1331・`check_context_plan` :1392-1404・`verify_config_origins`・`check_config_origins` :1908-1942 | `config_origins::verify`(記録の行との比べは `config_origins::walk`) |
-//! | `cmd_config_check` :2714-2742 | `config_check::config_check` |
-//! | `cmd_compare` :2877-2886(`check_hooks_config` が戻るまで) | `config_check::compare` |
+//! | `state_fail`・`verify_digests`・`open_state` :2318-2345 | `state::state_fail`・`state::open_state` |
+//! | `load_meta`・`set_taskmd_rel` :2346-2394 | `meta::load_meta`・`meta::Meta::rel` |
+//! | `verify_taskmd_body` :2395-2411 | `meta::verify_taskmd_body` |
+//! | `name_absent` :2427-2437・`owner_mark_of` | `cleanup::name_absent`・`cleanup::owner_mark_of` |
+//! | `remove_owner_mark` :2586-2608 | `cleanup::remove_owner_mark` |
+//! | `emit_incomparable` :2743-2752 | `state::emit_incomparable` |
+//! | `check_hooks_config` :2753-2779・`fs_meta_filter`・`diff_fs_meta` :2055-2102 | `hooks_config`(行を作る `fs_meta_lines` は `snapshot`) |
+//! | `load_config_plan_roots`・`rebuild_config_plan` :926-966・`context_load` :1303-1331・`check_context_plan` :1392-1403・`verify_config_origins`・`check_config_origins` :1964-1998 | `config_origins::verify`(記録の行との比べは `config_origins::walk`) |
+//! | `cmd_config_check` :2780-2808 | `config_check::config_check` |
+//! | `cmd_compare` :2943-2953(`check_hooks_config` が戻るまで) | `config_check::compare` |
 //! | `sanitize` :465 | `text::sanitize` |
-//! | `verify_backup`・`add_base` :2229-2250・`retake_elements` :2743-2756・`compare_scalar`・`compare_meta` :2757-2798・`compare_stash` :2799-2814・`compare_manifest` :2815-2850・`compare_taskmd_row` :2851-2876・`cmd_compare` の残り :2888-2925 | `compare`(5 要素を取る `collect_git`・`enumerate_untracked`・`build_row` は `snapshot`・`untracked`) |
-//! | `cmd_taskmd_diff` :2928-2975 | `taskmd_diff::run` |
-//! | `restore_fail`・`cmd_restore_taskmd` :2977-3038 | `restore::run`(exec の先は R4R の部品) |
-//! | `cmd_cleanup` :3041-3053 | `cleanup::run`(`rm -rf` は `cleanup::remove_tree`) |
-//! | 引数の解析 :3055-3105 | `args::parse`・`main_entry` |
-//! | `cmd_take` :2545-2674(S3I-B) | `take::run`(置き場 `base`・印 `owner`・設定の出典 `config_origins`・5 要素 `snapshot`・列挙と退避 `untracked`・起動 `git`・子の環境の変数 `vars`・`take_vars`) |
+//! | `verify_backup`・`add_base` :2294-2315・`retake_elements` :2809-2822・`compare_scalar`・`compare_meta` :2823-2864・`compare_stash` :2865-2880・`compare_manifest` :2881-2916・`compare_taskmd_row` :2917-2942・`cmd_compare` の残り :2955-2992 | `compare`(5 要素を取る `collect_git`・`enumerate_untracked`・`build_row` は `snapshot`・`untracked`) |
+//! | `cmd_taskmd_diff` :2995-3042 | `taskmd_diff::run` |
+//! | `restore_fail`・`cmd_restore_taskmd` :3044-3105 | `restore::run`(exec の先は R4R の部品) |
+//! | `cmd_cleanup` :3108-3120 | `cleanup::run`(`rm -rf` は `cleanup::remove_tree`) |
+//! | 引数の解析 :3122-3172 | `args::parse`・`main_entry` |
+//! | `cmd_take` :2610-2740(S3I-B) | `take::run`(置き場 `base`・印 `owner`・設定の出典 `config_origins`・5 要素 `snapshot`・列挙と退避 `untracked`・起動 `git`・子の環境の変数 `vars`・`take_vars`) |
 pub mod args;
 pub mod base;
 pub mod childenv;
@@ -51,6 +51,7 @@ mod compare_tests;
 pub mod config_check;
 pub mod config_origins;
 pub mod git;
+pub mod guard_env;
 pub mod hooks_config;
 pub mod meta;
 pub mod owner;
@@ -157,6 +158,49 @@ pub fn prelude_tools(shell: &mut Shell) -> Flow<()> {
     shell.tool_point("resolve-stat")
 }
 
+/// 受け継いだ `BASH_XTRACEFD`・`BASH_COMPAT` の値が使えないときの文(この順)。
+fn value_warnings(imported: &[(Vec<u8>, Vec<u8>)]) -> Vec<Vec<u8>> {
+    let get = |name: &str| childenv::lookup(imported, name);
+    let mut out = Vec::new();
+    // BASH_XTRACEFD(数でないか、開いている fd でないか、書き込みで開けない)。
+    if let Some(value) = get("BASH_XTRACEFD").filter(|v| !v.is_empty()) {
+        let message = match strtol_int(value) {
+            Some(fd) => match os::xtrace_fd(fd) {
+                Some(true) => None,
+                Some(false) => Some("cannot open as FILE"),
+                None => Some("invalid value for trace file descriptor"),
+            },
+            None => Some("invalid value for trace file descriptor"),
+        };
+        if let Some(message) = message {
+            let mut text = b"BASH_XTRACEFD: ".to_vec();
+            text.extend_from_slice(value);
+            text.extend_from_slice(b": ");
+            text.extend_from_slice(message.as_bytes());
+            out.push(text);
+        }
+    }
+    // BASH_COMPAT(`D.D` か `DD` で 31〜52 のほかは範囲の外)。
+    if let Some(value) = get("BASH_COMPAT").filter(|v| !v.is_empty()) {
+        let level = match value {
+            [a, b'.', b] if a.is_ascii_digit() && b.is_ascii_digit() => {
+                Some((a - b'0') * 10 + (b - b'0'))
+            }
+            [a, b] if a.is_ascii_digit() && b.is_ascii_digit() => {
+                Some((a - b'0') * 10 + (b - b'0'))
+            }
+            _ => None,
+        };
+        if !level.is_some_and(|l| (31..=52).contains(&l)) {
+            let mut text = b"BASH_COMPAT: ".to_vec();
+            text.extend_from_slice(value);
+            text.extend_from_slice(b": compatibility value out of range");
+            out.push(text);
+        }
+    }
+    out
+}
+
 /// bash の起動時の警告(この順。基準の容器の bash 5.2.21 で測った)。
 fn startup_messages(shell: &mut Shell, imported: &[(Vec<u8>, Vec<u8>)], startup: &mut Startup) {
     let get = |name: &str| childenv::lookup(imported, name);
@@ -176,41 +220,10 @@ fn startup_messages(shell: &mut Shell, imported: &[(Vec<u8>, Vec<u8>)], startup:
             format!("warning: shell level ({value}) too high, resetting to 1").as_bytes(),
         );
     }
-    // BASH_XTRACEFD(数でないか、開いている fd でないか、書き込みで開けない)。
-    if let Some(value) = get("BASH_XTRACEFD").filter(|v| !v.is_empty()) {
-        let message = match strtol_int(value) {
-            Some(fd) => match os::xtrace_fd(fd) {
-                Some(true) => None,
-                Some(false) => Some("cannot open as FILE"),
-                None => Some("invalid value for trace file descriptor"),
-            },
-            None => Some("invalid value for trace file descriptor"),
-        };
-        if let Some(message) = message {
-            let mut text = b"BASH_XTRACEFD: ".to_vec();
-            text.extend_from_slice(value);
-            text.extend_from_slice(b": ");
-            text.extend_from_slice(message.as_bytes());
-            shell.startup_message(&text);
-        }
-    }
-    // BASH_COMPAT(`D.D` か `DD` で 31〜52 のほかは範囲の外)。
-    if let Some(value) = get("BASH_COMPAT").filter(|v| !v.is_empty()) {
-        let level = match value {
-            [a, b'.', b] if a.is_ascii_digit() && b.is_ascii_digit() => {
-                Some((a - b'0') * 10 + (b - b'0'))
-            }
-            [a, b] if a.is_ascii_digit() && b.is_ascii_digit() => {
-                Some((a - b'0') * 10 + (b - b'0'))
-            }
-            _ => None,
-        };
-        if !level.is_some_and(|l| (31..=52).contains(&l)) {
-            let mut text = b"BASH_COMPAT: ".to_vec();
-            text.extend_from_slice(value);
-            text.extend_from_slice(b": compatibility value out of range");
-            shell.startup_message(&text);
-        }
+    // BASH_XTRACEFD と BASH_COMPAT。旧版が後で起動する補助の bash も、同じ値を受け継いで同じ文を出す。
+    startup.value_warnings = value_warnings(imported);
+    for text in &startup.value_warnings {
+        shell.startup_message(text);
     }
     // setlocale(LC_ALL)。
     if let Some(value) = get("LC_ALL").filter(|v| !v.is_empty()) {

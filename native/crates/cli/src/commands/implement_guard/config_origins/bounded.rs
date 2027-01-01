@@ -1,5 +1,5 @@
-//! 上限つきの読み取り(`bounded_config_stdout` :1672-1717・`bounded_config_parse` :1649-1660・
-//! `bounded_effective_origins` :1661-1671)。旧版の手順を同じ順で行う。
+//! 上限つきの読み取り(`bounded_config_stdout` :1728-1773・`bounded_config_parse` :1705-1716・
+//! `bounded_effective_origins` :1717-1727)。旧版の手順を同じ順で行う。
 //!
 //! - FIFO は `mkfifo`(2) で同じ名前の形(`.work/config-stream-<CONFIG_PARSE_SEQ>-<pid>`)に作る。書き手は
 //!   裏のサブシェルと同じ形で起動し、子が書き口を `O_WRONLY|O_CREAT|O_TRUNC` で開く。親は読み口を開いて
@@ -372,7 +372,7 @@ impl Take<'_> {
             rc = 125;
             self.set("rc", "125");
         }
-        self.parent_fork(1715);
+        self.parent_fork(1771);
         self.rm_f(&[&fifo, &probe], "rm-fifo")?;
         Ok(rc)
     }

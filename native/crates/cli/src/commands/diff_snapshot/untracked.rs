@@ -26,7 +26,7 @@ fn outside(s: &mut Snapshot, p: &[u8]) -> Result<()> {
     } else if !sfs::readable(&absolute) {
         ("読めない", b"-".to_vec(), b"-".to_vec())
     } else {
-        let size = open_size(&absolute, p, "outside-size", 1416)?;
+        let size = open_size(&absolute, p, "outside-size", 1655)?;
         if size > 1048576 {
             (
                 "通常ファイル(1 MiB 超)",
@@ -36,9 +36,9 @@ fn outside(s: &mut Snapshot, p: &[u8]) -> Result<()> {
         } else {
             (
                 "通常ファイル",
-                // sha="$(sha256_file "$f")" (1418).
+                // sha="$(sha256_file "$f")" (1657).
                 sfs::read_and_hash(&absolute, "outside-hash", &mut NoAudit, sha)
-                    .map_err(|failure| sha_failure(p, failure, 1418))?,
+                    .map_err(|failure| sha_failure(p, failure, 1657))?,
                 size.to_string().into_bytes(),
             )
         }
@@ -69,7 +69,7 @@ fn above(value: u64, limit: &[u8]) -> bool {
         Some(n) => value > n,
         None => {
             let _ = output::stderr(&joined(&[
-                b"diff-snapshot.sh: line 1477: [: ",
+                b"diff-snapshot.sh: line 1716: [: ",
                 limit,
                 b": integer expression expected\n",
             ]));
@@ -78,10 +78,10 @@ fn above(value: u64, limit: &[u8]) -> bool {
     }
 }
 pub fn run(s: &mut Snapshot) -> Result<()> {
-    // `LC_ALL=C tr … <tracked.z >tracked_lower.z` (1395): Bash rebuilds after
-    // the command; then `while IFS= read` over tracked.z (1399) and
-    // untracked.z (1427) mark.
-    process::remake(1395);
+    // `LC_ALL=C tr … <tracked.z >tracked_lower.z` (1634): Bash rebuilds after
+    // the command; then `while IFS= read` over tracked.z (1638) and
+    // untracked.z (1666) mark.
+    process::remake(1634);
     process::mark();
     let mut tracked_lower = HashMap::new();
     for p in &s.tracked {
@@ -90,7 +90,7 @@ pub fn run(s: &mut Snapshot) -> Result<()> {
     let mut total = 0u64;
     let mut cap = false;
     let mut aliases = 0;
-    // `while IFS= read … f <&3; do classify …; done` (1439): each read marks.
+    // `while IFS= read … f <&3; do classify …; done` (1678): each read marks.
     for p in s.untracked.clone() {
         process::mark();
         match s.classify(&p, true)? {
@@ -142,7 +142,7 @@ pub fn run(s: &mut Snapshot) -> Result<()> {
             continue;
         }
         let size = if symlink {
-            // u_link="$(readlink -- "$f" 2>/dev/null; printf x)" (1462): empty on failure.
+            // u_link="$(readlink -- "$f" 2>/dev/null; printf x)" (1701): empty on failure.
             sfs::read_link(&absolute, "untracked-readlink")
                 .unwrap_or_default()
                 .as_os_str()
@@ -160,7 +160,7 @@ pub fn run(s: &mut Snapshot) -> Result<()> {
                     continue;
                 }
             }
-            let size = open_size(&absolute, &p, "untracked-size", 1472)?;
+            let size = open_size(&absolute, &p, "untracked-size", 1711)?;
             if size > 1048576 {
                 omit(s, &p, "1 MiB 超");
                 continue;
@@ -208,10 +208,10 @@ pub fn run(s: &mut Snapshot) -> Result<()> {
             vec![p.clone()],
         ]
         .concat();
-        // 1490: >"$TMPD/ud" 2>"$TMPD/uderr"
+        // 1729: >"$TMPD/ud" 2>"$TMPD/uderr"
         let result =
             s.git
-                .at(1490)
+                .at(1729)
                 .to_file(&args, &s.temp.0, "ud", git::Errors::File("uderr"), None)?;
         if result.code == 0 || (result.code == 1 && !result.stdout.is_empty()) {
             s.sections[2].extend(result.stdout);
@@ -222,7 +222,7 @@ pub fn run(s: &mut Snapshot) -> Result<()> {
         }
         s.checkpoint()?;
     }
-    // The last read of 1439, and `while IFS= read … rec; done <stage.z` (1505).
+    // The last read of 1678, and `while IFS= read … rec; done <stage.z` (1744).
     process::mark();
     if cap {
         s.note("未追跡の総量上限に達した");
@@ -261,8 +261,8 @@ fn walk(s: &mut Snapshot) -> Result<()> {
     if !scan_ok {
         s.note("`.git` 名エントリ・ディレクトリの走査に失敗した経路あり");
     }
-    // The subshell `( … find … )` (1526) rebuilds only in its child; then
-    // `while IFS= read … e; done <find.z` (1530) marks.
+    // The subshell `( … find … )` (1765) rebuilds only in its child; then
+    // `while IFS= read … e; done <find.z` (1769) marks.
     process::mark();
     let mut subgit = vec![];
     let mut names = 0;
@@ -299,8 +299,8 @@ fn walk(s: &mut Snapshot) -> Result<()> {
         s.note(format!("`.git` という名前のエントリ: {names} 件"));
     }
     if !subgit.is_empty() {
-        // sg_list="$sg_list $(path_field "$p")" (1551).
-        process::fork(1551);
+        // sg_list="$sg_list $(path_field "$p")" (1790).
+        process::fork(1790);
         let list = subgit
             .iter()
             .map(|p| path_field(p))

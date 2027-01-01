@@ -1,7 +1,7 @@
 {
  "mutations": [
   {
-   "name": "line-96",
+   "name": "line-155",
    "file": "native/crates/cli/src/commands/integrate_guard/child.rs",
    "edits": [
     {
@@ -13,10 +13,10 @@
     "B-precheck-timeout-check"
    ],
    "about": "時間切れを、起動の失敗と言う",
-   "line": 96
+   "line": 155
   },
   {
-   "name": "line-98",
+   "name": "line-157",
    "file": "native/crates/cli/src/commands/integrate_guard/child.rs",
    "edits": [
     {
@@ -28,10 +28,10 @@
     "B-precheck-cannot-start-check"
    ],
    "about": "起動の失敗を、決まった文にしない",
-   "line": 98
+   "line": 157
   },
   {
-   "name": "line-110",
+   "name": "line-173",
    "file": "native/crates/cli/src/commands/integrate_guard/child.rs",
    "edits": [
     {
@@ -44,10 +44,10 @@
     "H-git-fails-diff-index"
    ],
    "about": "git の失敗を見ない",
-   "line": 110
+   "line": 173
   },
   {
-   "name": "line-126",
+   "name": "line-189",
    "file": "native/crates/cli/src/commands/integrate_guard/child.rs",
    "edits": [
     {
@@ -60,10 +60,10 @@
     "B-stub-signal-kill"
    ],
    "about": "事前検査の終了値を見ない",
-   "line": 126
+   "line": 189
   },
   {
-   "name": "line-126-output",
+   "name": "line-189-output",
    "file": "native/crates/cli/src/commands/integrate_guard/child.rs",
    "edits": [
     {
@@ -76,10 +76,10 @@
     "B-stub-one-nul"
    ],
    "about": "事前検査の出力(承認の要る物)を見ない",
-   "line": 126
+   "line": 189
   },
   {
-   "name": "line-132",
+   "name": "line-195",
    "file": "native/crates/cli/src/commands/integrate_guard/readers.rs",
    "edits": [
     {
@@ -91,10 +91,10 @@
     "H-ls-files-no-final-nul"
    ],
    "about": "途中で切れた一覧を通す",
-   "line": 132
+   "line": 195
   },
   {
-   "name": "line-147",
+   "name": "line-210",
    "file": "native/crates/cli/src/commands/integrate_guard/mod.rs",
    "edits": [
     {
@@ -107,10 +107,10 @@
     "C-oid-sha-ref"
    ],
    "about": "object ID の形を見ない",
-   "line": 147
+   "line": 210
   },
   {
-   "name": "line-152",
+   "name": "line-215",
    "file": "native/crates/cli/src/commands/integrate_guard/mod.rs",
    "edits": [
     {
@@ -123,10 +123,10 @@
     "E-branch-name-dots"
    ],
    "about": "ブランチの名前の形を見ない",
-   "line": 152
+   "line": 215
   },
   {
-   "name": "line-159",
+   "name": "line-222",
    "file": "native/crates/cli/src/commands/integrate_guard/mod.rs",
    "edits": [
     {
@@ -138,10 +138,10 @@
     "C-ere-newline"
    ],
    "about": "改行の入った ERE を通す",
-   "line": 159
+   "line": 222
   },
   {
-   "name": "line-159-empty",
+   "name": "line-222-empty",
    "file": "native/crates/cli/src/commands/integrate_guard/mod.rs",
    "edits": [
     {
@@ -154,10 +154,10 @@
     "C-ere-second-empty"
    ],
    "about": "空の ERE を通す",
-   "line": 159
+   "line": 222
   },
   {
-   "name": "line-169",
+   "name": "line-232",
    "file": "native/crates/cli/src/commands/integrate_guard/readers.rs",
    "edits": [
     {
@@ -170,10 +170,10 @@
     "C-oid-base-missing"
    ],
    "about": "commit の有無を見ない",
-   "line": 169
+   "line": 232
   },
   {
-   "name": "line-188",
+   "name": "line-251",
    "file": "native/crates/cli/src/commands/integrate_guard/child.rs",
    "edits": [
     {
@@ -186,10 +186,10 @@
     "H-timeout-grep"
    ],
    "about": "grep の起動の失敗を、決まった文にしない",
-   "line": 188
+   "line": 251
   },
   {
-   "name": "line-190",
+   "name": "line-253",
    "file": "native/crates/cli/src/commands/integrate_guard/secrets.rs",
    "edits": [
     {
@@ -201,10 +201,10 @@
     "C-ere-bad"
    ],
    "about": "grep の失敗を、当たり無しと読む",
-   "line": 190
+   "line": 253
   },
   {
-   "name": "line-193",
+   "name": "line-256",
    "file": "native/crates/cli/src/commands/integrate_guard/secrets.rs",
    "edits": [
     {
@@ -216,10 +216,10 @@
     "H-grep-output-no-final-nul"
    ],
    "about": "grep の途中で切れた出力を通す",
-   "line": 193
+   "line": 256
   },
   {
-   "name": "line-196",
+   "name": "line-259",
    "file": "native/crates/cli/src/commands/integrate_guard/secrets.rs",
    "edits": [
     {
@@ -232,10 +232,10 @@
     "H-grep-output-empty-name"
    ],
    "about": "渡していないパスの答えを通す",
-   "line": 196
+   "line": 259
   },
   {
-   "name": "line-206",
+   "name": "line-269",
    "file": "native/crates/cli/src/commands/integrate_guard/secrets.rs",
    "edits": [
     {
@@ -248,10 +248,10 @@
     "D-profile-not-yaml"
    ],
    "about": "機密指定の失敗を見ない",
-   "line": 206
+   "line": 269
   },
   {
-   "name": "line-215",
+   "name": "line-278",
    "file": "native/crates/cli/src/commands/integrate_guard/secrets.rs",
    "edits": [
     {
@@ -263,10 +263,10 @@
     "D-stub-ere-fails"
    ],
    "about": "ERE への変換の失敗を見ない",
-   "line": 215
+   "line": 278
   },
   {
-   "name": "line-215-lines",
+   "name": "line-278-lines",
    "file": "native/crates/cli/src/commands/integrate_guard/secrets.rs",
    "edits": [
     {
@@ -278,10 +278,10 @@
     "D-stub-ere-two-lines"
    ],
    "about": "ERE への変換の 2 行目を捨てて通す",
-   "line": 215
+   "line": 278
   },
   {
-   "name": "line-215-blank",
+   "name": "line-278-blank",
    "file": "native/crates/cli/src/commands/integrate_guard/secrets.rs",
    "edits": [
     {
@@ -293,10 +293,10 @@
     "D-stub-ere-blank"
    ],
    "about": "空の ERE を通す",
-   "line": 215
+   "line": 278
   },
   {
-   "name": "line-274",
+   "name": "line-337",
    "file": "native/crates/cli/src/commands/integrate_guard/readers.rs",
    "edits": [
     {
@@ -309,10 +309,10 @@
     "H-status-empty-path"
    ],
    "about": "status の、パスの無い項目を通す",
-   "line": 274
+   "line": 337
   },
   {
-   "name": "line-274-space",
+   "name": "line-337-space",
    "file": "native/crates/cli/src/commands/integrate_guard/readers.rs",
    "edits": [
     {
@@ -324,10 +324,10 @@
     "H-status-no-space"
    ],
    "about": "status の区切りを見ない",
-   "line": 274
+   "line": 337
   },
   {
-   "name": "line-282",
+   "name": "line-345",
    "file": "native/crates/cli/src/commands/integrate_guard/readers.rs",
    "edits": [
     {
@@ -340,10 +340,10 @@
     "H-merge-base-128"
    ],
    "about": "merge-base の失敗を、共通の祖先なしと読む",
-   "line": 282
+   "line": 345
   },
   {
-   "name": "line-289",
+   "name": "line-352",
    "file": "native/crates/cli/src/commands/integrate_guard/readers.rs",
    "edits": [
     {
@@ -356,10 +356,10 @@
     "H-diff-tree-third-odd"
    ],
    "about": "diff-tree の途中で切れた出力を通す",
-   "line": 289
+   "line": 352
   },
   {
-   "name": "line-356",
+   "name": "line-419",
    "file": "native/crates/cli/src/commands/integrate_guard/files.rs",
    "edits": [
     {
@@ -372,10 +372,10 @@
     "E-change-parent-is-link"
    ],
    "about": "親を開けない失敗を、違う中身と読まない",
-   "line": 356
+   "line": 419
   },
   {
-   "name": "line-411",
+   "name": "line-474",
    "file": "native/crates/cli/src/commands/integrate_guard/files.rs",
    "edits": [
     {
@@ -388,10 +388,10 @@
     "D-previous-sha-short"
    ],
    "about": "SHA-256 の形を見ない",
-   "line": 411
+   "line": 474
   },
   {
-   "name": "line-416",
+   "name": "line-479",
    "file": "native/crates/cli/src/commands/integrate_guard/files.rs",
    "edits": [
     {
@@ -404,10 +404,10 @@
     "D-previous-parent-file"
    ],
    "about": "JSON の親を開けない失敗を、決まった文にしない",
-   "line": 416
+   "line": 479
   },
   {
-   "name": "line-438",
+   "name": "line-501",
    "file": "native/crates/cli/src/commands/integrate_guard/files.rs",
    "edits": [
     {
@@ -419,10 +419,10 @@
     "D-previous-missing"
    ],
    "about": "JSON の無い失敗を、決まった文にしない",
-   "line": 438
+   "line": 501
   },
   {
-   "name": "line-421",
+   "name": "line-484",
    "file": "native/crates/cli/src/commands/integrate_guard/files.rs",
    "edits": [
     {
@@ -436,7 +436,7 @@
     "D-previous-fifo"
    ],
    "about": "JSON の種類を見ない",
-   "line": 421
+   "line": 484
   },
   {
    "name": "size-json",
@@ -452,10 +452,10 @@
     "D-previous-over-limit"
    ],
    "about": "JSON の大きさの上限を見ない",
-   "line": 421
+   "line": 484
   },
   {
-   "name": "line-426",
+   "name": "line-489",
    "file": "native/crates/cli/src/commands/integrate_guard/files.rs",
    "edits": [
     {
@@ -468,10 +468,10 @@
     "G-previous-stat-after-1-replaced"
    ],
    "about": "JSON を開いた後の照合をしない",
-   "line": 426
+   "line": 489
   },
   {
-   "name": "line-434",
+   "name": "line-497",
    "file": "native/crates/cli/src/commands/integrate_guard/files.rs",
    "edits": [
     {
@@ -484,10 +484,10 @@
     "G-previous-fstat-before-2-touched"
    ],
    "about": "JSON を読んだ後の照合をしない",
-   "line": 434
+   "line": 497
   },
   {
-   "name": "line-442",
+   "name": "line-505",
    "file": "native/crates/cli/src/commands/integrate_guard/files.rs",
    "edits": [
     {
@@ -500,10 +500,10 @@
     "E-baseline-sha-other"
    ],
    "about": "JSON の SHA-256 を照らさない",
-   "line": 442
+   "line": 505
   },
   {
-   "name": "line-446",
+   "name": "line-509",
    "file": "native/crates/cli/src/commands/integrate_guard/files.rs",
    "edits": [
     {
@@ -515,10 +515,10 @@
     "D-json-not-json"
    ],
    "about": "JSON の構文の失敗を、決まった文にしない",
-   "line": 446
+   "line": 509
   },
   {
-   "name": "line-446-utf8",
+   "name": "line-509-utf8",
    "file": "native/crates/cli/src/commands/integrate_guard/files.rs",
    "edits": [
     {
@@ -530,10 +530,10 @@
     "D-json-not-utf8"
    ],
    "about": "JSON の文字の失敗を、決まった文にしない",
-   "line": 446
+   "line": 509
   },
   {
-   "name": "line-448",
+   "name": "line-511",
    "file": "native/crates/cli/src/commands/integrate_guard/files.rs",
    "edits": [
     {
@@ -546,10 +546,10 @@
     "D-json-null"
    ],
    "about": "表でない JSON を通す",
-   "line": 448
+   "line": 511
   },
   {
-   "name": "line-455",
+   "name": "line-518",
    "file": "native/crates/cli/src/commands/integrate_guard/files.rs",
    "edits": [
     {
@@ -562,10 +562,10 @@
     "D-field-exclude_ere-mixed"
    ],
    "about": "一覧の中の、文字列でない値を捨てて通す",
-   "line": 455
+   "line": 518
   },
   {
-   "name": "line-464",
+   "name": "line-527",
    "file": "native/crates/cli/src/commands/integrate_guard/files.rs",
    "edits": [
     {
@@ -577,10 +577,10 @@
     "H-object-format-other"
    ],
    "about": "object ID の計算の種類を見ない",
-   "line": 464
+   "line": 527
   },
   {
-   "name": "line-839",
+   "name": "line-923",
    "file": "native/crates/cli/src/commands/integrate_guard/check.rs",
    "edits": [
     {
@@ -594,10 +594,10 @@
     "C-parents-one"
    ],
    "about": "取り込みの照合の結果を捨てる",
-   "line": 839
+   "line": 923
   },
   {
-   "name": "line-850",
+   "name": "line-934",
    "file": "native/crates/cli/src/commands/integrate_guard/exclude.rs",
    "edits": [
     {
@@ -609,10 +609,10 @@
     "D-field-reviewed_sha-other"
    ],
    "about": "前の除外の列の、レビュー済みの commit を照らさない",
-   "line": 850
+   "line": 934
   },
   {
-   "name": "line-850-base",
+   "name": "line-934-base",
    "file": "native/crates/cli/src/commands/integrate_guard/exclude.rs",
    "edits": [
     {
@@ -624,10 +624,10 @@
     "D-field-base_sha-other"
    ],
    "about": "前の除外の列の、取り込み先の commit を照らさない",
-   "line": 850
+   "line": 934
   },
   {
-   "name": "line-864",
+   "name": "line-948",
    "file": "native/crates/cli/src/commands/integrate_guard/exclude.rs",
    "edits": [
     {
@@ -640,10 +640,10 @@
     "D-overlap-added-here"
    ],
    "about": "後から機密に当たったパスを通す",
-   "line": 864
+   "line": 948
   },
   {
-   "name": "line-864-theirs",
+   "name": "line-948-theirs",
    "file": "native/crates/cli/src/commands/integrate_guard/exclude.rs",
    "edits": [
     {
@@ -656,10 +656,10 @@
     "D-overlap-kept-theirs"
    ],
    "about": "取り込み先と同じ中身を、照合できないと言う",
-   "line": 864
+   "line": 948
   },
   {
-   "name": "line-878",
+   "name": "line-962",
    "file": "native/crates/cli/src/commands/integrate_guard/worktree.rs",
    "edits": [
     {
@@ -672,10 +672,10 @@
     "E-branch-prefix"
    ],
    "about": "今のブランチを照らさない",
-   "line": 878
+   "line": 962
   },
   {
-   "name": "line-880",
+   "name": "line-964",
    "file": "native/crates/cli/src/commands/integrate_guard/worktree.rs",
    "edits": [
     {
@@ -687,10 +687,10 @@
     "E-head-other"
    ],
    "about": "HEAD を照らさない",
-   "line": 880
+   "line": 964
   },
   {
-   "name": "line-882",
+   "name": "line-966",
    "file": "native/crates/cli/src/commands/integrate_guard/worktree.rs",
    "edits": [
     {
@@ -702,10 +702,10 @@
     "E-merge-in-progress"
    ],
    "about": "途中の merge を見ない",
-   "line": 882
+   "line": 966
   },
   {
-   "name": "line-884",
+   "name": "line-968",
    "file": "native/crates/cli/src/commands/integrate_guard/worktree.rs",
    "edits": [
     {
@@ -718,10 +718,10 @@
     "E-change-staged-then-restored"
    ],
    "about": "ステージした変更を見ない",
-   "line": 884
+   "line": 968
   },
   {
-   "name": "line-893",
+   "name": "line-977",
    "file": "native/crates/cli/src/commands/integrate_guard/worktree.rs",
    "edits": [
     {
@@ -733,10 +733,10 @@
     "E-baseline-head-other"
    ],
    "about": "基準の HEAD を照らさない",
-   "line": 893
+   "line": 977
   },
   {
-   "name": "line-895",
+   "name": "line-979",
    "file": "native/crates/cli/src/commands/integrate_guard/worktree.rs",
    "edits": [
     {
@@ -748,10 +748,10 @@
     "E-baseline-ere-more"
    ],
    "about": "基準の機密の指定が落ちたのを見ない",
-   "line": 895
+   "line": 979
   },
   {
-   "name": "line-899",
+   "name": "line-983",
    "file": "native/crates/cli/src/commands/integrate_guard/worktree.rs",
    "edits": [
     {
@@ -763,10 +763,10 @@
     "E-change-content"
    ],
    "about": "作業ツリーの中身の違いを通す",
-   "line": 899
+   "line": 983
   },
   {
-   "name": "line-902",
+   "name": "line-986",
    "file": "native/crates/cli/src/commands/integrate_guard/worktree.rs",
    "edits": [
     {
@@ -778,10 +778,10 @@
     "E-change-secret-content"
    ],
    "about": "中身を読まないパスの変更を通す",
-   "line": 902
+   "line": 986
   },
   {
-   "name": "line-908",
+   "name": "line-992",
    "file": "native/crates/cli/src/commands/integrate_guard/worktree.rs",
    "edits": [
     {
@@ -794,10 +794,10 @@
     "E-change-secret-content-baseline"
    ],
    "about": "許していないパスの変更を通す",
-   "line": 908
+   "line": 992
   },
   {
-   "name": "line-911",
+   "name": "line-995",
    "file": "native/crates/cli/src/commands/integrate_guard/worktree.rs",
    "edits": [
     {
@@ -810,10 +810,10 @@
     "E-tracked-secret-allowed"
    ],
    "about": "許したパスの中の、機密のパスを通す",
-   "line": 911
+   "line": 995
   },
   {
-   "name": "line-914",
+   "name": "line-998",
    "file": "native/crates/cli/src/commands/integrate_guard/worktree.rs",
    "edits": [
     {
@@ -825,10 +825,10 @@
     "E-untracked-gone"
    ],
    "about": "消えた未追跡のパスを通す",
-   "line": 914
+   "line": 998
   },
   {
-   "name": "line-968",
+   "name": "line-1052",
    "file": "native/crates/cli/src/commands/integrate_guard/args.rs",
    "edits": [
     {
@@ -841,7 +841,7 @@
     "A-pair-sha-80"
    ],
    "about": "基準の引数の片方だけを通す",
-   "line": 968
+   "line": 1052
   },
   {
    "name": "nofollow-file",
@@ -1416,22 +1416,22 @@
    "about": "予期しない失敗の型を 1 つ落とす"
   },
   {
-   "name": "line-117",
+   "name": "line-180",
    "file": "native/crates/cli/src/commands/integrate_guard/child.rs",
    "edits": [
     {
-     "old": "if done.returncode != 0 {\n        return Err(fail(\"ローカル照合が失敗した\"));",
-     "new": "if done.returncode != 0 && false {\n        return Err(fail(\"ローカル照合が失敗した\"));"
+     "old": "let done = own(guard, ORIGIN_REPO, &args, guard.limits.tool)?;\n    if done.returncode != 0 {",
+     "new": "let done = own(guard, ORIGIN_REPO, &args, guard.limits.tool)?;\n    if done.returncode != 0 && false {"
     }
    ],
    "cases": [
     "L-origin-stub-fails-with-answer"
    ],
    "about": "origin の確かめの子の失敗を見ない",
-   "line": 117
+   "line": 180
   },
   {
-   "name": "line-154",
+   "name": "line-217",
    "file": "native/crates/cli/src/commands/integrate_guard/merge.rs",
    "edits": [
     {
@@ -1444,10 +1444,10 @@
     "L-base-space"
    ],
    "about": "取り込み先の名前の形を見ない",
-   "line": 154
+   "line": 217
   },
   {
-   "name": "line-180",
+   "name": "line-243",
    "file": "native/crates/cli/src/commands/integrate_guard/secrets.rs",
    "edits": [
     {
@@ -1460,10 +1460,10 @@
     "P-problem-nul"
    ],
    "about": "除外判定の名前の NUL を見ない",
-   "line": 180
+   "line": 243
   },
   {
-   "name": "line-483",
+   "name": "line-546",
    "file": "native/crates/cli/src/commands/integrate_guard/state.rs",
    "edits": [
     {
@@ -1476,10 +1476,10 @@
     "L-content-ident"
    ],
    "about": "作業ツリーの中身の違いを通す",
-   "line": 483
+   "line": 546
   },
   {
-   "name": "line-491",
+   "name": "line-554",
    "file": "native/crates/cli/src/commands/integrate_guard/state.rs",
    "edits": [
     {
@@ -1491,10 +1491,10 @@
     "L-head-other-branch"
    ],
    "about": "今のブランチを照らさない",
-   "line": 491
+   "line": 554
   },
   {
-   "name": "line-493",
+   "name": "line-556",
    "file": "native/crates/cli/src/commands/integrate_guard/state.rs",
    "edits": [
     {
@@ -1507,10 +1507,10 @@
     "L-reviewed-is-older"
    ],
    "about": "ブランチの番号を照らさない",
-   "line": 493
+   "line": 556
   },
   {
-   "name": "line-508",
+   "name": "line-571",
    "file": "native/crates/cli/src/commands/integrate_guard/origin.rs",
    "edits": [
     {
@@ -1523,10 +1523,10 @@
     "L-origin-stub-not-json"
    ],
    "about": "origin の判定を読めない失敗を、決まった文にしない",
-   "line": 508
+   "line": 571
   },
   {
-   "name": "line-511",
+   "name": "line-574",
    "file": "native/crates/cli/src/commands/integrate_guard/origin.rs",
    "edits": [
     {
@@ -1539,7 +1539,7 @@
     "L-origin-stub-list"
    ],
    "about": "origin の判定の答えを見ない",
-   "line": 511
+   "line": 574
   },
   {
    "name": "origin-origin",
@@ -1614,7 +1614,7 @@
    "about": "真偽でない答えを通す"
   },
   {
-   "name": "line-547",
+   "name": "line-610",
    "file": "native/crates/cli/src/commands/integrate_guard/resolve.rs",
    "edits": [
     {
@@ -1627,7 +1627,7 @@
     "P-result-result-merged"
    ],
    "about": "merge の結果のファイルを照らさない",
-   "line": 547
+   "line": 610
   },
   {
    "name": "result-base",
@@ -1672,7 +1672,7 @@
    "about": "結果のファイルの種類を照らさない"
   },
   {
-   "name": "line-551",
+   "name": "line-614",
    "file": "native/crates/cli/src/commands/integrate_guard/resolve.rs",
    "edits": [
     {
@@ -1684,10 +1684,10 @@
     "O-result-index-missing"
    ],
    "about": "index_sha256 が無い結果を通す",
-   "line": 551
+   "line": 614
   },
   {
-   "name": "line-554",
+   "name": "line-617",
    "file": "native/crates/cli/src/commands/integrate_guard/resolve.rs",
    "edits": [
     {
@@ -1700,10 +1700,10 @@
     "P-ere-other"
    ],
    "about": "機密の指定を落とした起動を通す",
-   "line": 554
+   "line": 617
   },
   {
-   "name": "line-568",
+   "name": "line-631",
    "file": "native/crates/cli/src/commands/integrate_guard/resolve.rs",
    "edits": [
     {
@@ -1716,10 +1716,10 @@
     "P-merge-head-other"
    ],
    "about": "取り込み中の commit を照らさない",
-   "line": 568
+   "line": 631
   },
   {
-   "name": "line-574",
+   "name": "line-637",
    "file": "native/crates/cli/src/commands/integrate_guard/resolve.rs",
    "edits": [
     {
@@ -1731,10 +1731,10 @@
     "P-result-binary"
    ],
    "about": "commit で、印の無い衝突を通す",
-   "line": 574
+   "line": 637
   },
   {
-   "name": "line-577",
+   "name": "line-640",
    "file": "native/crates/cli/src/commands/integrate_guard/resolve.rs",
    "edits": [
     {
@@ -1747,10 +1747,10 @@
     "P-kind-folder"
    ],
    "about": "commit で、通常ファイルでない物を通す",
-   "line": 577
+   "line": 640
   },
   {
-   "name": "line-590",
+   "name": "line-653",
    "file": "native/crates/cli/src/commands/integrate_guard/merge.rs",
    "edits": [
     {
@@ -1763,10 +1763,10 @@
     "N-abort-timeout-before"
    ],
    "about": "中断の失敗を見ない",
-   "line": 590
+   "line": 653
   },
   {
-   "name": "line-628",
+   "name": "line-691",
    "file": "native/crates/cli/src/commands/integrate_guard/resolve.rs",
    "edits": [
     {
@@ -1778,10 +1778,10 @@
     "N-secret-at-commit"
    ],
    "about": "commit の前の機密の照合を飛ばす",
-   "line": 628
+   "line": 691
   },
   {
-   "name": "line-632",
+   "name": "line-695",
    "file": "native/crates/cli/src/commands/integrate_guard/resolve.rs",
    "edits": [
     {
@@ -1793,10 +1793,10 @@
     "P-problem-secret"
    ],
    "about": "commit で、機密のパスの衝突を通す",
-   "line": 632
+   "line": 695
   },
   {
-   "name": "line-634",
+   "name": "line-697",
    "file": "native/crates/cli/src/commands/integrate_guard/resolve.rs",
    "edits": [
     {
@@ -1808,10 +1808,10 @@
     "P-unsolved"
    ],
    "about": "commit で、衝突の項目の残りを見ない",
-   "line": 634
+   "line": 697
   },
   {
-   "name": "line-636",
+   "name": "line-699",
    "file": "native/crates/cli/src/commands/integrate_guard/resolve.rs",
    "edits": [
     {
@@ -1823,10 +1823,10 @@
     "P-unstaged"
    ],
    "about": "ステージしていない変更を見ない",
-   "line": 636
+   "line": 699
   },
   {
-   "name": "line-638",
+   "name": "line-701",
    "file": "native/crates/cli/src/commands/integrate_guard/resolve.rs",
    "edits": [
     {
@@ -1839,10 +1839,10 @@
     "P-result-index-other"
    ],
    "about": "commit で、衝突の外の index を照らさない",
-   "line": 638
+   "line": 701
   },
   {
-   "name": "line-641",
+   "name": "line-704",
    "file": "native/crates/cli/src/commands/integrate_guard/resolve.rs",
    "edits": [
     {
@@ -1855,10 +1855,10 @@
     "P-marker-end"
    ],
    "about": "commit で、衝突の印を見ない",
-   "line": 641
+   "line": 704
   },
   {
-   "name": "line-651",
+   "name": "line-714",
    "file": "native/crates/cli/src/commands/integrate_guard/resolve.rs",
    "edits": [
     {
@@ -1871,7 +1871,7 @@
     "P-verify-other-tree"
    ],
    "about": "commit の後の確かめの失敗を通す",
-   "line": 651
+   "line": 714
   },
   {
    "name": "verify-head",
@@ -1959,7 +1959,7 @@
    "about": "commit の後の tree を照らさない"
   },
   {
-   "name": "line-659",
+   "name": "line-723",
    "file": "native/crates/cli/src/commands/integrate_guard/merge.rs",
    "edits": [
     {
@@ -1971,15 +1971,15 @@
     "L-config-fails-128"
    ],
    "about": "設定を読めない失敗を見ない",
-   "line": 659
+   "line": 723
   },
   {
-   "name": "line-663",
+   "name": "line-727",
    "file": "native/crates/cli/src/commands/integrate_guard/merge.rs",
    "edits": [
     {
-     "old": "if names_a_driver(&out) {",
-     "new": "if names_a_driver(&out) && false {"
+     "old": "if names_a_driver(&nul_list(&out)?) {",
+     "new": "if names_a_driver(&nul_list(&out)?) && false {"
     }
    ],
    "cases": [
@@ -1987,7 +1987,7 @@
     "L-config-driver"
    ],
    "about": "merge driver の設定を見ない",
-   "line": 663
+   "line": 727
   },
   {
    "name": "driver-default",
@@ -2004,21 +2004,7 @@
    "about": "merge.default を見ない"
   },
   {
-   "name": "driver-key",
-   "file": "native/crates/cli/src/commands/integrate_guard/merge.rs",
-   "edits": [
-    {
-     "old": "let key = line.split(|&code| code == 0x20).next().unwrap_or_default();",
-     "new": "let key = &line[..];"
-    }
-   ],
-   "cases": [
-    "L-config-driver"
-   ],
-   "about": "設定の値も名前として読む"
-  },
-  {
-   "name": "line-674",
+   "name": "line-753",
    "file": "native/crates/cli/src/commands/integrate_guard/merge.rs",
    "edits": [
     {
@@ -2031,10 +2017,10 @@
     "L-repo-end-slash"
    ],
    "about": "--repo の形を見ない",
-   "line": 674
+   "line": 753
   },
   {
-   "name": "line-680",
+   "name": "line-761",
    "file": "native/crates/cli/src/commands/integrate_guard/merge.rs",
    "edits": [
     {
@@ -2046,10 +2032,10 @@
     "L-merge-in-progress"
    ],
    "about": "途中の merge を見ない",
-   "line": 680
+   "line": 761
   },
   {
-   "name": "line-682",
+   "name": "line-763",
    "file": "native/crates/cli/src/commands/integrate_guard/merge.rs",
    "edits": [
     {
@@ -2061,7 +2047,7 @@
     "L-tracked-modified"
    ],
    "about": "未 commit の変更を見ない",
-   "line": 682
+   "line": 763
   },
   {
    "name": "tracked-staged",
@@ -2078,7 +2064,7 @@
    "about": "ステージした変更を見ない"
   },
   {
-   "name": "line-690",
+   "name": "line-772",
    "file": "native/crates/cli/src/commands/integrate_guard/merge.rs",
    "edits": [
     {
@@ -2090,10 +2076,10 @@
     "L-fetch-result-missing"
    ],
    "about": "取り込み先の最新が無くても進む",
-   "line": 690
+   "line": 772
   },
   {
-   "name": "line-699",
+   "name": "line-781",
    "file": "native/crates/cli/src/commands/integrate_guard/merge.rs",
    "edits": [
     {
@@ -2106,10 +2092,10 @@
     "M-merge-base-first-128"
    ],
    "about": "1 回目の merge-base の失敗を見ない",
-   "line": 699
+   "line": 781
   },
   {
-   "name": "line-702",
+   "name": "line-784",
    "file": "native/crates/cli/src/commands/integrate_guard/merge.rs",
    "edits": [
     {
@@ -2121,10 +2107,10 @@
     "M-contained"
    ],
    "about": "作業が取り込み先に含まれていても進む",
-   "line": 702
+   "line": 784
   },
   {
-   "name": "line-704",
+   "name": "line-786",
    "file": "native/crates/cli/src/commands/integrate_guard/merge.rs",
    "edits": [
     {
@@ -2137,10 +2123,10 @@
     "M-merge-base-second-128"
    ],
    "about": "2 回目の merge-base の失敗を見ない",
-   "line": 704
+   "line": 786
   },
   {
-   "name": "line-708",
+   "name": "line-790",
    "file": "native/crates/cli/src/commands/integrate_guard/merge.rs",
    "edits": [
     {
@@ -2152,10 +2138,10 @@
     "M-no-common-ancestor"
    ],
    "about": "共通の祖先が無くても進む",
-   "line": 708
+   "line": 790
   },
   {
-   "name": "line-717",
+   "name": "line-799",
    "file": "native/crates/cli/src/commands/integrate_guard/merge.rs",
    "edits": [
     {
@@ -2168,10 +2154,10 @@
     "M-secret-both-remove"
    ],
    "about": "両方が変えた機密のパスを通す",
-   "line": 717
+   "line": 799
   },
   {
-   "name": "line-721",
+   "name": "line-803",
    "file": "native/crates/cli/src/commands/integrate_guard/merge.rs",
    "edits": [
     {
@@ -2184,10 +2170,10 @@
     "G-collision-before-file"
    ],
    "about": "名前のぶつかりを見ない",
-   "line": 721
+   "line": 803
   },
   {
-   "name": "line-732",
+   "name": "line-815",
    "file": "native/crates/cli/src/commands/integrate_guard/merge.rs",
    "edits": [
     {
@@ -2199,10 +2185,10 @@
     "N-merge-fails-before-1"
    ],
    "about": "取り込みが始まっていない失敗を、途中が残ったと言う",
-   "line": 732
+   "line": 815
   },
   {
-   "name": "line-733",
+   "name": "line-816",
    "file": "native/crates/cli/src/commands/integrate_guard/merge.rs",
    "edits": [
     {
@@ -2215,7 +2201,7 @@
     "N-merge-timeout-before"
    ],
    "about": "途中が残ったことを確かめない",
-   "line": 733
+   "line": 816
   },
   {
    "name": "untouched-timeout",
@@ -2275,7 +2261,7 @@
    "about": "取り込みの失敗の後に、追跡の変更を見ない"
   },
   {
-   "name": "line-736",
+   "name": "line-819",
    "file": "native/crates/cli/src/commands/integrate_guard/merge.rs",
    "edits": [
     {
@@ -2287,10 +2273,10 @@
     "N-merge-timeout-after"
    ],
    "about": "取り込みの時間切れの後に進む",
-   "line": 736
+   "line": 819
   },
   {
-   "name": "line-738",
+   "name": "line-822",
    "file": "native/crates/cli/src/commands/integrate_guard/merge.rs",
    "edits": [
     {
@@ -2303,7 +2289,7 @@
     "N-merge-code-without-conflict"
    ],
    "about": "取り込みの後の状態を照らさない",
-   "line": 738
+   "line": 822
   },
   {
    "name": "merge-code",
@@ -2320,7 +2306,7 @@
    "about": "衝突の無い失敗を通す"
   },
   {
-   "name": "line-743",
+   "name": "line-827",
    "file": "native/crates/cli/src/commands/integrate_guard/merge.rs",
    "edits": [
     {
@@ -2333,10 +2319,10 @@
     "N-secret-then-abort"
    ],
    "about": "取り込みの後の機密の照合を飛ばす",
-   "line": 743
+   "line": 827
   },
   {
-   "name": "line-763",
+   "name": "line-847",
    "file": "native/crates/cli/src/commands/integrate_guard/merge.rs",
    "edits": [
     {
@@ -2348,7 +2334,7 @@
     "M-conflict"
    ],
    "about": "衝突のレビューを求めない",
-   "line": 763
+   "line": 847
   },
   {
    "name": "review-ancestors",
@@ -2379,7 +2365,7 @@
    "about": "差分が変わった取り込みのレビューを求めない"
   },
   {
-   "name": "line-769",
+   "name": "line-853",
    "file": "native/crates/cli/src/commands/integrate_guard/merge.rs",
    "edits": [
     {
@@ -2392,10 +2378,10 @@
     "M-diff-changed"
    ],
    "about": "レビューが要る終わり方でも中断する",
-   "line": 769
+   "line": 853
   },
   {
-   "name": "line-771",
+   "name": "line-855",
    "file": "native/crates/cli/src/commands/integrate_guard/merge.rs",
    "edits": [
     {
@@ -2408,10 +2394,10 @@
     "N-merge-code-without-conflict"
    ],
    "about": "中断の後に、元の終わり方を保たない",
-   "line": 771
+   "line": 855
   },
   {
-   "name": "line-774",
+   "name": "line-858",
    "file": "native/crates/cli/src/commands/integrate_guard/merge.rs",
    "edits": [
     {
@@ -2423,10 +2409,10 @@
     "N-after-ls-files-not-utf8"
    ],
    "about": "取り込みの後の予期しない失敗を、決まった文にしない",
-   "line": 774
+   "line": 858
   },
   {
-   "name": "line-785",
+   "name": "line-869",
    "file": "native/crates/cli/src/commands/integrate_guard/resolve.rs",
    "edits": [
     {
@@ -2438,10 +2424,10 @@
     "O-result-binary"
    ],
    "about": "stage-resolved で、印の無い衝突を通す",
-   "line": 785
+   "line": 869
   },
   {
-   "name": "line-788",
+   "name": "line-872",
    "file": "native/crates/cli/src/commands/integrate_guard/resolve.rs",
    "edits": [
     {
@@ -2454,10 +2440,10 @@
     "O-problem-secret"
    ],
    "about": "stage-resolved で、機密のパスの衝突を通す",
-   "line": 788
+   "line": 872
   },
   {
-   "name": "line-800",
+   "name": "line-884",
    "file": "native/crates/cli/src/commands/integrate_guard/resolve.rs",
    "edits": [
     {
@@ -2470,10 +2456,10 @@
     "O-kind-fifo"
    ],
    "about": "stage-resolved で、通常ファイルでない物を通す",
-   "line": 800
+   "line": 884
   },
   {
-   "name": "line-802",
+   "name": "line-886",
    "file": "native/crates/cli/src/commands/integrate_guard/resolve.rs",
    "edits": [
     {
@@ -2486,10 +2472,10 @@
     "O-marker-end"
    ],
    "about": "stage-resolved で、衝突の印を見ない",
-   "line": 802
+   "line": 886
   },
   {
-   "name": "line-804",
+   "name": "line-888",
    "file": "native/crates/cli/src/commands/integrate_guard/resolve.rs",
    "edits": [
     {
@@ -2502,10 +2488,10 @@
     "O-result-index-other"
    ],
    "about": "stage-resolved で、衝突の外の index を照らさない",
-   "line": 804
+   "line": 888
   },
   {
-   "name": "line-807",
+   "name": "line-891",
    "file": "native/crates/cli/src/commands/integrate_guard/resolve.rs",
    "edits": [
     {
@@ -2518,10 +2504,10 @@
     "O-outside-removed"
    ],
    "about": "衝突の外の、ステージしていない変更を見ない",
-   "line": 807
+   "line": 891
   },
   {
-   "name": "line-814",
+   "name": "line-898",
    "file": "native/crates/cli/src/commands/integrate_guard/resolve.rs",
    "edits": [
     {
@@ -2535,7 +2521,7 @@
     "O-problem-list-is-short"
    ],
    "about": "ステージの後に、衝突の項目の残りを見ない",
-   "line": 814
+   "line": 898
   },
   {
    "name": "scope-first-look",
@@ -3380,8 +3366,8 @@
    "file": "native/crates/cli/src/commands/integrate_guard/child.rs",
    "edits": [
     {
-     "old": "let done = git_rc(guard, &MERGE_FLAGS, args, guard.limits.net)?;",
-     "new": "let done = git_rc(guard, &MERGE_FLAGS, args, guard.limits.git)?;"
+     "old": "let done = git_rc_with(guard, &MERGE_FLAGS, args, guard.limits.net, flags)?;",
+     "new": "let done = git_rc_with(guard, &MERGE_FLAGS, args, guard.limits.git, flags)?;"
     }
    ],
    "cases": [
@@ -3395,8 +3381,8 @@
    "file": "native/crates/cli/src/commands/integrate_guard/child.rs",
    "edits": [
     {
-     "old": "let (code, _) = git_rc(guard, &MERGE_FLAGS, args, guard.limits.net)?;",
-     "new": "let (code, _) = git_rc(guard, &MERGE_FLAGS, args, guard.limits.git)?;"
+     "old": "let (code, _) = git_rc_with(guard, &MERGE_FLAGS, args, guard.limits.net, flags)?;",
+     "new": "let (code, _) = git_rc_with(guard, &MERGE_FLAGS, args, guard.limits.git, flags)?;"
     }
    ],
    "cases": [
@@ -3418,7 +3404,168 @@
     "L-origin-timeout"
    ],
    "about": "origin の確かめに、道具の上限を使わない"
+  },
+  {
+   "name": "line-133",
+   "file": "native/crates/cli/src/commands/integrate_guard/child.rs",
+   "edits": [
+    {
+     "old": "?\n        .ok_or_else(|| fail(GIT_ENV_FAILED))?;",
+     "new": "?\n        .unwrap_or_default();"
+    }
+   ],
+   "cases": [
+    "L-git-env-word",
+    "L-git-env-no-key",
+    "L-git-env-no-tmpdir"
+   ],
+   "about": "git に渡す組を作れなくても進む",
+   "line": 133
+  },
+  {
+   "name": "line-145",
+   "file": "native/crates/cli/src/commands/integrate_guard/child.rs",
+   "edits": [
+    {
+     "old": "Err(fail(\"git の設定が取り込みの間に変わった\"))",
+     "new": "Ok(())"
+    }
+   ],
+   "cases": [
+    "L-late-setting-fetch",
+    "L-late-setting-merge",
+    "L-late-setting-commit"
+   ],
+   "about": "取り込みの間に設定が変わっても進む",
+   "line": 145
+  },
+  {
+   "name": "abort-held-environment",
+   "file": "native/crates/cli/src/commands/integrate_guard/merge.rs",
+   "edits": [
+    {
+     "old": "    guard.git_envs.forget();\n",
+     "new": ""
+    }
+   ],
+   "cases": [
+    "L-late-setting-merge-calls"
+   ],
+   "about": "変わる前の組のまま取り消す"
+  },
+  {
+   "name": "merge-environment-late",
+   "file": "native/crates/cli/src/commands/integrate_guard/merge.rs",
+   "edits": [
+    {
+     "old": "    prepare_git_env(guard, &[b\"--merge-branch\", &branch])?;\n",
+     "new": ""
+    }
+   ],
+   "cases": [
+    "L-git-env-fails-before-merge"
+   ],
+   "about": "組を作れない失敗を、始めた取り込みの失敗と分けない"
+  },
+  {
+   "name": "line-737",
+   "file": "native/crates/cli/src/commands/integrate_guard/merge.rs",
+   "edits": [
+    {
+     "old": "if !items.len().is_multiple_of(2) {",
+     "new": "if !items.len().is_multiple_of(2) && false {"
+    },
+    {
+     "old": ".chunks(2)\n        .any(|pair| is_local_helper",
+     "new": ".chunks_exact(2)\n        .any(|pair| is_local_helper"
+    }
+   ],
+   "cases": [
+    "H-fetch-setting-odd"
+   ],
+   "about": "設定の一覧の欠けを見ない",
+   "line": 737
+  },
+  {
+   "name": "line-742",
+   "file": "native/crates/cli/src/commands/integrate_guard/merge.rs",
+   "edits": [
+    {
+     "old": ".any(|pair| is_local_helper(&pair[0], &pair[1]))",
+     "new": ".any(|pair| is_local_helper(&pair[0], &pair[1]) && false)"
+    }
+   ],
+   "cases": [
+    "L-fetch-setting-credential",
+    "L-fetch-setting-askpass",
+    "L-fetch-setting-gitproxy"
+   ],
+   "about": "リポジトリの中の接続の補助を見ない",
+   "line": 742
+  },
+  {
+   "name": "line-755",
+   "file": "native/crates/cli/src/commands/integrate_guard/merge.rs",
+   "edits": [
+    {
+     "old": ".is_some_and(|digest| !is_digest(digest))",
+     "new": ".is_some_and(|digest| !is_digest(digest) && false)"
+    }
+   ],
+   "cases": [
+    "L-digest-bad-form",
+    "L-digest-upper",
+    "L-digest-short"
+   ],
+   "about": "確認値の形を見ない",
+   "line": 755
+  },
+  {
+   "name": "config-digest",
+   "file": "native/crates/cli/src/commands/integrate_guard/child.rs",
+   "edits": [
+    {
+     "old": "let done = own(guard, CONFIG_DIGEST, &args, guard.limits.tool)?;\n    if done.returncode != 0 {",
+     "new": "let done = own(guard, CONFIG_DIGEST, &args, guard.limits.tool)?;\n    if done.returncode != 0 && false {"
+    }
+   ],
+   "cases": [
+    "L-digest-other",
+    "L-digest-other-with-helper"
+   ],
+   "about": "控えた設定との違いを見ない"
+  },
+  {
+   "name": "setting-worktree",
+   "file": "native/crates/cli/src/commands/integrate_guard/merge.rs",
+   "edits": [
+    {
+     "old": "\"local\" | \"worktree\"",
+     "new": "\"local\""
+    }
+   ],
+   "cases": [
+    "L-fetch-setting-worktree"
+   ],
+   "about": "作業ツリーだけの設定を見ない"
+  },
+  {
+   "name": "net-flag",
+   "file": "native/crates/cli/src/commands/integrate_guard/merge.rs",
+   "edits": [
+    {
+     "old": "net(guard, &fetch, &[b\"--net\"])?;",
+     "new": "net(guard, &fetch, &[])?;"
+    }
+   ],
+   "cases": [
+    "L-digest-same"
+   ],
+   "about": "取りに行く git にも、接続の種類を全部断る"
   }
  ],
- "no_line": {}
+ "no_line": {
+  "107": "Rust は、組を作れない理由を分けずに 133 行に当たる 1 か所で止める",
+  "119": "107 行と同じ"
+ }
 }

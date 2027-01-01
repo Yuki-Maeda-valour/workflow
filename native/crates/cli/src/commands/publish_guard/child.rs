@@ -1,4 +1,4 @@
-//! 旧版の `run`・`git`(publish-guard.py:54-72)。
+//! 旧版の `run`・`git`(publish-guard.py:115-138)。
 //!
 //! - 子は platform の `publish_guard::run`(旧 `subprocess.run` の写し)で起動する。環境は `os.environ` の写しに
 //!   `GIT_NO_LAZY_FETCH=1`・`GIT_TERMINAL_PROMPT=0` を足したもの(既にあれば値だけ替える)。
@@ -13,13 +13,17 @@ use super::legacy::Context;
 use super::pyjson::chars::PyStr;
 use super::pyjson::text as pytext;
 use super::traceback::{CallSite, Exception, Raised, Site, Stream};
+use dev_workflow_core::git_env::{self, Pair, Refusal};
 use dev_workflow_platform::check_links as signals;
 use dev_workflow_platform::publish_guard as os;
+use dev_workflow_platform::r4g::process::PythonEnviron;
 use std::time::Duration;
 
 pub const GIT_FAILED: &str = "Git の公開前後の照合または送信が失敗した";
 pub const TIMEOUT: &str = "外部コマンドが時間切れ";
 pub const LAUNCH_FAILED: &str = "外部コマンドを起動できない";
+const GIT_ENV_FAILED: &str = "git に渡す環境を作れない";
+const GIT_ENV_CHANGED: &str = "Git の設定が公開の間に変わった(送信は済んでいる)";
 
 /// 旧版の `SAFE_GIT_PREFIX`(publish-guard.py:33-47。`core.quotePath=false` を含む 26 語)。
 pub const SAFE_GIT_PREFIX: [&str; 26] = [
@@ -104,7 +108,67 @@ fn translate(data: &[u8], call: CallSite, stream: Stream) -> Result<PyStr, Stop>
     Ok(out)
 }
 
-/// 旧版の `run(argv, timeout=…, input_data=…)`(:54-64)。`executable` は確かめの子(`tool`)だけが渡す。
+/// 旧版の `base_env()`。
+fn base_env(context: &Context) -> PythonEnviron {
+    let mut env = context.environ.clone();
+    env.insert(b"GIT_NO_LAZY_FETCH", b"1");
+    env.insert(b"GIT_TERMINAL_PROMPT", b"0");
+    env
+}
+
+/// 旧版の `git_env(…)`。作れなければ `None`。
+fn make_git_env(
+    context: &Context,
+    directory: &[u8],
+    flags: &[&[u8]],
+    call: CallSite,
+) -> Result<Option<Vec<Pair>>, Stop> {
+    let Some(executable) = context.executable.as_deref() else {
+        return Ok(None);
+    };
+    let env = base_env(context);
+    match git_env::from_child(
+        executable,
+        directory,
+        &env,
+        flags,
+        &mut signals::take_interrupt,
+    ) {
+        Ok(pairs) => Ok(Some(pairs)),
+        Err(Refusal::Refused) => Ok(None),
+        Err(Refusal::Interrupted) => Err(interrupt(call)),
+    }
+}
+
+/// 旧版の `git_env_for(directory, *flags)`。`base_env` に足す組。
+fn git_env_for(
+    context: &Context,
+    directory: &[u8],
+    flags: &[&[u8]],
+    call: CallSite,
+) -> Result<Vec<Pair>, Stop> {
+    let env = base_env(context);
+    if let Some(held) = context.git_envs.borrow().get(directory, &env, flags) {
+        return Ok(held.to_vec());
+    }
+    let pairs =
+        make_git_env(context, directory, flags, call)?.ok_or(Stop::Failed(GIT_ENV_FAILED))?;
+    let mut held = context.git_envs.borrow_mut();
+    held.keep(directory, &env, flags, pairs.clone());
+    Ok(pairs)
+}
+
+/// 旧版の `git_env_unchanged()`。組は git を動かす前の設定の名前なので、後で変わっていれば止まる。
+pub fn git_env_unchanged(context: &Context, call: CallSite) -> Result<(), Stop> {
+    let held = context.git_envs.borrow();
+    if held.unchanged(|directory, flags| make_git_env(context, directory, flags, call))? {
+        Ok(())
+    } else {
+        Err(Stop::Failed(GIT_ENV_CHANGED))
+    }
+}
+
+/// 旧版の `run(argv, timeout=…, input_data=…)`(:58-128)。`executable` は確かめの子(`tool`)だけが渡す。
 pub fn run(
     context: &Context,
     args: &[Vec<u8>],
@@ -113,13 +177,27 @@ pub fn run(
     executable: Option<&[u8]>,
     call: CallSite,
 ) -> Result<Done, Stop> {
+    run_with(context, args, timeout, input, executable, &[], call)
+}
+
+/// `run` の、環境に `extra` を足す形(旧版の `env=`)。
+fn run_with(
+    context: &Context,
+    args: &[Vec<u8>],
+    timeout: Duration,
+    input: Option<&[u8]>,
+    executable: Option<&[u8]>,
+    extra: &[Pair],
+    call: CallSite,
+) -> Result<Done, Stop> {
     // 前の処理の間に届いた SIGINT(旧 Python は、子を起動する前の命令の境目で KeyboardInterrupt になる)。
     if signals::take_interrupt() {
         return Err(interrupt(call));
     }
-    let mut env = context.environ.clone();
-    env.insert(b"GIT_NO_LAZY_FETCH", b"1");
-    env.insert(b"GIT_TERMINAL_PROMPT", b"0");
+    let mut env = base_env(context);
+    for (name, value) in extra {
+        env.insert(name, value);
+    }
     // 確かめの子(自分の実行物)へだけ、検査の上限の後の 2 つの秒を渡す(検査入口が R4N_TEST_LIMITS を受けたときだけ)。
     if let (Some(_), Some(limits)) = (executable, context.child_limits) {
         env.insert(
@@ -150,7 +228,7 @@ pub fn run(
     }
 }
 
-/// 旧版の `git(directory, *args)`(:67-72)。標準出力(改行を変えた後)を返す。
+/// 旧版の `git(directory, *args)`(:131-138)。標準出力(改行を変えた後)を返す。
 pub fn git(
     context: &Context,
     directory: &[u8],
@@ -160,7 +238,13 @@ pub fn git(
     let mut argv = vec![b"git".to_vec(), b"-C".to_vec(), directory.to_vec()];
     argv.extend(SAFE_GIT_PREFIX.iter().map(|word| word.as_bytes().to_vec()));
     argv.extend(args.iter().cloned());
-    let done = run(context, &argv, context.limits.git, None, None, call)?;
+    // 通信してよいのは push だけ。`config` は、組の無い元の設定を読み書きする。
+    let extra = match args.first().map(Vec::as_slice) {
+        Some(b"config") => Vec::new(),
+        Some(b"push") => git_env_for(context, directory, &[b"--net"], call)?,
+        _ => git_env_for(context, directory, &[], call)?,
+    };
+    let done = run_with(context, &argv, context.limits.git, None, None, &extra, call)?;
     if done.returncode != 0 {
         // 標準エラーには認証つきの URL が入りうるので、出さない。
         return Err(Stop::Failed(GIT_FAILED));

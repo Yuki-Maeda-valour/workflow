@@ -51,9 +51,9 @@ pub fn union(s: &mut Snapshot) -> Result<()> {
         return Ok(());
     }
     signal_checkpoint()?;
-    // `python3 "$PROFILE_HELPER" …` (1226): its Git children see the shell's
+    // `python3 "$PROFILE_HELPER" …` (1465): its Git children see the shell's
     // export environment as it was when python3 was forked.
-    process::fork(1226);
+    process::fork(1465);
     let result = helper(s);
     // The old Bash parent waits for the whole Python helper, including all of
     // its Git children. A signal to that parent does not interrupt the helper,
@@ -68,7 +68,7 @@ pub fn union(s: &mut Snapshot) -> Result<()> {
         ));
     }
     s.args.globs.extend(globs);
-    // `while IFS= read … profile_glob; …; done <secret-profile-globs.z` (1237).
+    // `while IFS= read … profile_glob; …; done <secret-profile-globs.z` (1476).
     process::mark();
     s.ere = ere::build(&s.args.globs, &s.args.eres)?;
     Ok(())

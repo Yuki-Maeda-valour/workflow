@@ -148,6 +148,8 @@ fn child_result(
 pub(crate) const PRECHECK_NAME: &[u8] = b"diff-snapshot.sh";
 /// 事前検査の全体の期限(旧 `root_run(root_fd, precheck, env, 60)`)。
 pub(crate) const PRECHECK_TIMEOUT: u32 = 60;
+/// 組を作る子の期限(旧 `git_env` の 15 秒)。
+const GIT_ENV_TIMEOUT: Duration = Duration::from_secs(15);
 
 /// 事前検査の子の引数(`argv[0]` から)。旧版は `bash <補助スクリプト> --cwd <root> --precheck [--accept <a>]`で、
 /// Rust は自分自身を `argv[0]` だけ `diff-snapshot.sh` にして起動する(`bash` と補助スクリプトの分は無い)。
@@ -207,6 +209,21 @@ impl SelfPrecheck {
 }
 
 impl Precheck<os::Dir> for SelfPrecheck {
+    fn git_env(
+        &self,
+        dir: &os::Dir,
+        root: &[u8],
+        env: &[(Vec<u8>, Vec<u8>)],
+    ) -> Result<Vec<dev_workflow_core::git_env::Pair>, Vec<u8>> {
+        let argv = [PRECHECK_NAME, b"--git-env", b"--cwd", root].map(<[u8]>::to_vec);
+        let done = self.executable.as_ref().ok().and_then(|executable| {
+            os::run_in_dir_with_executable(dir, executable, &argv, env, GIT_ENV_TIMEOUT).ok()
+        });
+        done.filter(|child| child.code == 0)
+            .and_then(|child| dev_workflow_core::git_env::parse(&child.stdout, 0, false))
+            .ok_or_else(|| text::GIT_ENV_REFUSED.as_bytes().to_vec())
+    }
+
     fn run(
         &self,
         dir: &os::Dir,

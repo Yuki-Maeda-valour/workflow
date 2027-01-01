@@ -1,5 +1,5 @@
-//! S3I-B: 所属の印(Task 2.3)。`prepare_owner_mark` :2373-2405・`mark_state` :2406-2422・
-//! `drop_owner_mark` :2424-2450・`write_owner_mark` :2451-2520、`cleanup_tmp` :299-313 の take の段。
+//! S3I-B: 所属の印(Task 2.3)。`prepare_owner_mark` :2438-2470・`mark_state` :2471-2487・
+//! `drop_owner_mark` :2489-2515・`write_owner_mark` :2516-2585、`cleanup_tmp` :299-313 の take の段。
 //!
 //! - `type -P link`・`type -P od` は探さない(決定の表の差)。16 進は Rust が作り、`link` は `linkat`
 //!   (フラグなし)の 1 回。印は一度書いたら変えない。
@@ -175,7 +175,7 @@ impl Take<'_> {
         }
     }
 
-    /// `prepare_owner_mark` :2373-2405。
+    /// `prepare_owner_mark` :2438-2470。
     pub fn prepare_owner_mark(&mut self) -> Flow<()> {
         // local rc=0 p id_re='^[0-9]+:[0-9]+$'
         self.vars.enter();
@@ -280,12 +280,12 @@ impl Take<'_> {
         self.set("OWNER_MARK", if yes { "yes" } else { "no" });
     }
 
-    /// `drop_owner_mark` :2424-2450。
+    /// `drop_owner_mark` :2489-2515。
     pub fn drop_owner_mark(&mut self, reason: &[u8]) -> Flow<()> {
         let mut state = mark_state(self.shell)?;
         self.set("OWN_MARK_STATE", state.text());
         if state == MarkState::Own {
-            self.parent_fork(2434);
+            self.parent_fork(2499);
             remove_mark(self.shell)?;
             state = mark_state(self.shell)?;
             self.set("OWN_MARK_STATE", state.text());
@@ -336,8 +336,8 @@ impl Take<'_> {
 
     /// `rm -f -- "$tmp" 2>/dev/null`(成否を返す)。
     fn remove_temp(&mut self, tmp: &[u8]) -> Flow<bool> {
-        // 旧版の rm -f の行はどれも 2474〜2518。作り直しの行は、その中で最初に当たる行を当てる。
-        self.parent_fork(2518);
+        // 旧版の rm -f の行はどれも 2539〜2583。作り直しの行は、その中で最初に当たる行を当てる。
+        self.parent_fork(2583);
         let ok = match fault(self.shell, "fail:rm-mark-temp") {
             Some(_) => false,
             None => match std::fs::remove_file(path(tmp)) {
@@ -349,7 +349,7 @@ impl Take<'_> {
         Ok(ok)
     }
 
-    /// `write_owner_mark` :2451-2520。
+    /// `write_owner_mark` :2516-2585。
     pub fn write_owner_mark(&mut self) -> Flow<()> {
         // local mark tmp gid sz id_re=… hex_top="" hex_common="" hex_taskdir="" hex_tmpdir=""
         self.vars.enter();
@@ -470,7 +470,7 @@ impl Take<'_> {
             ],
         )?;
         let chmod_ok = written && {
-            self.parent_fork(2473);
+            self.parent_fork(2538);
             let ok = match fault(self.shell, "fail:chmod-mark") {
                 Some(_) => false,
                 None => std::fs::set_permissions(
@@ -514,7 +514,7 @@ impl Take<'_> {
         }
         self.shell.take.new_mark.clone_from(&mark);
         self.set("NEW_MARK", &mark);
-        self.parent_fork(2504);
+        self.parent_fork(2569);
         let linked = match fault(self.shell, "fail:link") {
             Some(_) => false,
             None => os::hard_link(&tmp, &mark).is_ok(),

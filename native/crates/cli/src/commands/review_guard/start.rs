@@ -1,4 +1,4 @@
-//! `start`(旧版 771〜796 行)。作業を始める前の集合を `start.json` に記録する。
+//! `start`(旧版 822〜847 行)。作業を始める前の集合を `start.json` に記録する。
 use super::args::Args;
 use super::child::compile_excludes;
 use super::collect::{quality_inventory, untracked};

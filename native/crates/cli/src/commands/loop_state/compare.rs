@@ -62,7 +62,7 @@ pub fn diagnostics(before: &V, after: &V) -> Result<Vec<Text>> {
         .flatten()
     {
         if !value.is_dict() {
-            return Err(LegacyException::Python{kind:"AttributeError",reason:format!("'{}' object has no attribute 'get'",value.python_type()),location:"diagnostic_diffs"}.trace("diagnostic_diffs",2076,r#"("repo:config.worktree", before.get("repo_admin", {}).get("config_worktree"), after.get("repo_admin", {}).get("config_worktree")))"#));
+            return Err(LegacyException::Python{kind:"AttributeError",reason:format!("'{}' object has no attribute 'get'",value.python_type()),location:"diagnostic_diffs"}.trace("diagnostic_diffs",2115,r#"("repo:config.worktree", before.get("repo_admin", {}).get("config_worktree"), after.get("repo_admin", {}).get("config_worktree")))"#));
         }
     }
     let mut out = Vec::new();
@@ -278,12 +278,12 @@ fn failure(
     message: &str,
     partial: &mut Vec<u8>,
 ) -> Result<(u8, Vec<u8>)> {
-    let mut out = diagnostic_lines(args, before, after, partial, 1991)?;
+    let mut out = diagnostic_lines(args, before, after, partial, 2030)?;
     out.extend(lines(vec![message.into()]));
     Ok(site(
         args,
         (1, out),
-        1992,
+        2031,
         r#"print("差分: 自分の worktree/ref の期待状態に一致しない"); return 1"#,
     ))
 }
@@ -299,7 +299,7 @@ fn clean_index(content: &V) -> Result<bool> {
         }
         .trace(
             "compare",
-            1990,
+            2029,
             r#"or not ac.get("index", {}).get("head_clean")):"#,
         ));
     }
@@ -313,8 +313,8 @@ pub fn compare(
 ) -> Result<(u8, Vec<u8>)> {
     let read = || -> Result<(V, V)> {
         Ok((
-            state::read(Path::new(args.raw("before")), &args.limits, int_limit).map_err(|e|e.at("compare",1961,"before = read_state(args.before, args.max_items, args.max_bytes, args.max_file_bytes, args.max_seconds)"))?,
-            state::read(Path::new(args.raw("after")), &args.limits, int_limit).map_err(|e|e.at("compare",1962,"after = read_state(args.after, args.max_items, args.max_bytes, args.max_file_bytes, args.max_seconds)"))?,
+            state::read(Path::new(args.raw("before")), &args.limits, int_limit).map_err(|e|e.at("compare",2000,"before = read_state(args.before, args.max_items, args.max_bytes, args.max_file_bytes, args.max_seconds)"))?,
+            state::read(Path::new(args.raw("after")), &args.limits, int_limit).map_err(|e|e.at("compare",2001,"after = read_state(args.after, args.max_items, args.max_bytes, args.max_file_bytes, args.max_seconds)"))?,
         ))
     };
     let (before, mut after) = match read() {
@@ -324,7 +324,7 @@ pub fn compare(
             return Ok(site(
                 args,
                 (1, "差分: 状態を読めない\n".as_bytes().to_vec()),
-                1964,
+                2003,
                 r#"print("差分: 状態を読めない", file=sys.stdout); return 1"#,
             ));
         }
@@ -334,13 +334,13 @@ pub fn compare(
         let mut out = Vec::new();
         if before.get_opt("repo_admin").is_none() {
             out.push("repo:git-dir: 保存済み状態に人の管理パスが無い(前の起動元の設定を確認する。現在の設定で中断前の基準を補完しない)".into());
-            args.print_sites.borrow_mut().push((lines(out.clone()).len(),1968,r#"print("差分: repo:git-dir: 保存済み状態に人の管理パスが無い(前の起動元の設定を確認する。現在の設定で中断前の基準を補完しない)")"#));
+            args.print_sites.borrow_mut().push((lines(out.clone()).len(),2007,r#"print("差分: repo:git-dir: 保存済み状態に人の管理パスが無い(前の起動元の設定を確認する。現在の設定で中断前の基準を補完しない)")"#));
         }
         out.push("保存済み状態が新しい必須欄を持たない(補完せず停止)".into());
         return Ok(site(
             args,
             (1, lines(out)),
-            1969,
+            2008,
             r#"print("差分: 保存済み状態が新しい必須欄を持たない(補完せず停止)"); return 1"#,
         ));
     }
@@ -355,16 +355,16 @@ pub fn compare(
             "worktrees",
             "worktree",
             &path,
-            1979,
+            2018,
             "bw = next((w for w in before[\"worktrees\"] if w[\"worktree\"] == args.self_worktree), None)",
         )?;
-        let aw = strict_find(&after, "worktrees", "worktree", &path,1980,"aw = next((w for w in after[\"worktrees\"] if w[\"worktree\"] == args.self_worktree), None)")?.cloned();
+        let aw = strict_find(&after, "worktrees", "worktree", &path,2019,"aw = next((w for w in after[\"worktrees\"] if w[\"worktree\"] == args.self_worktree), None)")?.cloned();
         let ar = strict_find(
             &after,
             "refs",
             "name",
             &reference,
-            1981,
+            2020,
             "ar = next((r for r in after[\"refs\"] if r[\"name\"] == args.self_ref), None)",
         )?
         .cloned();
@@ -373,10 +373,10 @@ pub fn compare(
             "worktree_contents",
             "path",
             &path,
-            1982,
+            2021,
             "bc = next((c for c in before[\"worktree_contents\"] if c[\"path\"] == args.self_worktree), None)",
         )?;
-        let ac = strict_find(&after, "worktree_contents", "path", &path,1983,"ac = next((c for c in after[\"worktree_contents\"] if c[\"path\"] == args.self_worktree), None)")?.cloned();
+        let ac = strict_find(&after, "worktree_contents", "path", &path,2022,"ac = next((c for c in after[\"worktree_contents\"] if c[\"path\"] == args.self_worktree), None)")?.cloned();
         let detached = bw.is_some_and(|bw| {
             aw.as_ref().is_some_and(|aw| {
                 bw.get("branch").is("")
@@ -410,7 +410,7 @@ pub fn compare(
         let expected = required(
             aw.as_ref().unwrap(),
             "HEAD",
-            1995,
+            2034,
             r#"expected_oid = aw["HEAD"]"#,
         )?
         .clone();
@@ -418,11 +418,11 @@ pub fn compare(
         let target = row_mut(&mut after, "worktrees", ai);
         target.set(
             "HEAD",
-            required(bw, "HEAD", 1996, r#"aw["HEAD"] = bw["HEAD"]"#)?.clone(),
+            required(bw, "HEAD", 2035, r#"aw["HEAD"] = bw["HEAD"]"#)?.clone(),
         );
         target.set(
             "branch",
-            required(bw, "branch", 1997, r#"aw["branch"] = bw["branch"]"#)?.clone(),
+            required(bw, "branch", 2036, r#"aw["branch"] = bw["branch"]"#)?.clone(),
         );
         if let Some(detached) = bw.get_opt("detached") {
             target.set("detached", detached.clone())
@@ -432,14 +432,14 @@ pub fn compare(
         let ci = at(&after, "worktree_contents", "path", &path).unwrap();
         row_mut(&mut after, "worktree_contents", ci).set(
             "index",
-            required(bc.unwrap(), "index", 2002, r#"ac["index"] = bc["index"]"#)?.clone(),
+            required(bc.unwrap(), "index", 2041, r#"ac["index"] = bc["index"]"#)?.clone(),
         );
         let bcfg = strict_find(
             &before,
             "worktree_configs",
             "path",
             &path,
-            2006,
+            2045,
             "bcfg = next((c for c in before[\"worktree_configs\"] if c[\"path\"] == args.self_worktree), None)",
         )?;
         let acfg = strict_find(
@@ -447,7 +447,7 @@ pub fn compare(
             "worktree_configs",
             "path",
             &path,
-            2007,
+            2046,
             "acfg = next((c for c in after[\"worktree_configs\"] if c[\"path\"] == args.self_worktree), None)",
         )?;
         let acfg = acfg.and_then(|_| at(&after, "worktree_configs", "path", &path));
@@ -464,7 +464,7 @@ pub fn compare(
                     1,
                     lines(vec!["自分の private HEAD の期待状態に一致しない".into()]),
                 ),
-                2009,
+                2048,
                 r#"print("差分: 自分の private HEAD の期待状態に一致しない"); return 1"#,
             ));
         }
@@ -479,7 +479,7 @@ pub fn compare(
             return Ok(if before == after {
                 (0, Vec::new())
             } else {
-                (1, diagnostic_lines(args, &before, &after, partial, 2013)?)
+                (1, diagnostic_lines(args, &before, &after, partial, 2052)?)
             });
         }
         let br = strict_find(
@@ -487,7 +487,7 @@ pub fn compare(
             "refs",
             "name",
             &reference,
-            2015,
+            2054,
             "br = next((r for r in before[\"refs\"] if r[\"name\"] == args.self_ref), None)",
         )?;
         let ri = at(&after, "refs", "name", &reference).unwrap();
@@ -498,14 +498,14 @@ pub fn compare(
                     1,
                     lines(vec!["自分の branch が新しい commit へ進んでいない".into()]),
                 ),
-                2023,
+                2062,
                 r#"print("差分: 自分の branch が新しい commit へ進んでいない"); return 1"#,
             ));
         }
         if let Some(br) = br {
             row_mut(&mut after, "refs", ri).set(
                 "oid",
-                required(br, "oid", 2025, r#"ar["oid"] = br["oid"]"#)?.clone(),
+                required(br, "oid", 2064, r#"ar["oid"] = br["oid"]"#)?.clone(),
             )
         } else {
             after
@@ -528,7 +528,7 @@ pub fn compare(
             "refs",
             "name",
             &remote,
-            2032,
+            2071,
             "br = next((r for r in before[\"refs\"] if r[\"name\"] == remote), None)",
         )?;
         let ar = strict_find(
@@ -536,7 +536,7 @@ pub fn compare(
             "refs",
             "name",
             &remote,
-            2033,
+            2072,
             r#"ar = next((r for r in after["refs"] if r["name"] == remote), None)"#,
         )?;
         let ri = ar.and_then(|_| at(&after, "refs", "name", &remote));
@@ -552,14 +552,14 @@ pub fn compare(
                                 "自分の remote-tracking ref の期待状態に一致しない".into(),
                             ]),
                         ),
-                        2036,
+                        2075,
                         r#"print("差分: 自分の remote-tracking ref の期待状態に一致しない"); return 1"#,
                     ));
                 }
                 if let Some(br) = br {
                     row_mut(&mut after, "refs", ri).set(
                         "oid",
-                        required(br, "oid", 2037, r#"if br: ar["oid"] = br["oid"]"#)?.clone(),
+                        required(br, "oid", 2076, r#"if br: ar["oid"] = br["oid"]"#)?.clone(),
                     )
                 } else {
                     after
@@ -575,6 +575,6 @@ pub fn compare(
     Ok(if before == after {
         (0, Vec::new())
     } else {
-        (1, diagnostic_lines(args, &before, &after, partial, 2040)?)
+        (1, diagnostic_lines(args, &before, &after, partial, 2079)?)
     })
 }

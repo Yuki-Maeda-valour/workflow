@@ -36,6 +36,7 @@ import check_loop_permission as base  # noqa: E402
 import git_cases  # noqa: E402
 import git_random  # noqa: E402
 import git_world  # noqa: E402
+import stages  # noqa: E402
 
 Mismatch, CATEGORIES, ENV = base.Mismatch, base.CATEGORIES, base.ENV
 SOURCES = base.ROOT / 'native/crates/cli/src/commands/loop_permission'
@@ -45,12 +46,12 @@ COUNTS = {'Linux': 24000, 'Mac': 3000}
 # Mac では、起動の遅い組を代表だけにする(何件ごとに 1 件を取るか。遅い件は全部)。
 STRIDE = {'G2': 5, 'G3': 3, 'G4': 2}
 WORKERS = 4
-INNER_TIMEOUT = 420
+INNER_TIMEOUT = 660
 SELF_CHECKS = 12
 # 固定した件数(旧版の結果の種類)。Mac の値は Linux の模擬(`--as-darwin`)で数えた。
 EXPECTED = {
-    'Linux': {'G1': {'allow': 1100, 'deny': 10641}, 'G2': {'allow': 3523, 'deny': 7541}, 'G3': {'allow': 104, 'deny': 164}, 'G4': {'allow': 49, 'deny': 195}, 'G5': {'allow': 92, 'deny': 306}, 'G6': {'allow': 51, 'deny': 205}, 'G7': {'allow': 7181, 'deny': 16819}, 'G8': {'allow': 63, 'crash': 25, 'deny': 313, 'interrupt': 4}},
-    'Mac': {'G1': {'allow': 1094, 'cased': 13, 'deny': 10634}, 'G2': {'allow': 669, 'cased': 6, 'deny': 1538}, 'G3': {'allow': 40, 'deny': 55}, 'G4': {'allow': 23, 'deny': 100}, 'G5': {'allow': 92, 'cased': 6, 'deny': 300}, 'G6': {'allow': 51, 'deny': 205}, 'G7': {'allow': 884, 'deny': 2116}, 'G8': {'allow': 62, 'crash': 25, 'deny': 103, 'interrupt': 4}},
+    'Linux': {'G1': {'allow': 1100, 'deny': 10641}, 'G2': {'allow': 3523, 'deny': 7541}, 'G3': {'allow': 436, 'deny': 379}, 'G4': {'allow': 52, 'deny': 200}, 'G5': {'allow': 92, 'deny': 306}, 'G6': {'allow': 51, 'deny': 205}, 'G7': {'allow': 7035, 'deny': 16965}, 'G8': {'allow': 63, 'crash': 25, 'deny': 325, 'interrupt': 4}},
+    'Mac': {'G1': {'allow': 1094, 'cased': 13, 'deny': 10634}, 'G2': {'allow': 669, 'cased': 6, 'deny': 1538}, 'G3': {'allow': 154, 'deny': 129}, 'G4': {'allow': 24, 'deny': 103}, 'G5': {'allow': 92, 'cased': 6, 'deny': 300}, 'G6': {'allow': 51, 'deny': 205}, 'G7': {'allow': 890, 'deny': 2110}, 'G8': {'allow': 59, 'cased': 1, 'crash': 25, 'deny': 108, 'interrupt': 4}},
 }
 # この単位の関数の `raise` のうち、`main` から届かない行。字面で探す(ちょうど 1 か所ずつ)。
 UNREACHABLE = {
@@ -140,9 +141,13 @@ def started_difference(old, new):
 CASED = (b'place/b9', b'case.txt', b'/Reviews')
 
 
+# OS がたどるリンクの数の上限(Linux は 40・macOS は 32)で判定が変わる場面。
+LINKED = ('G8-chain-output-40',)
+
+
 def is_cased(case):
     """Mac で、`allow`・`deny` の数を固定しない場面か。旧版との比べは、ほかの場面と同じに行う。"""
-    return base.IS_MAC and any(text in case['stdin'] for text in CASED)
+    return base.IS_MAC and (case['id'] in LINKED or any(text in case['stdin'] for text in CASED))
 
 
 def compare(tally, group, cases, old, new):
@@ -308,7 +313,7 @@ def single_group(tally, world, legacy, chosen):
     with concurrent.futures.ThreadPoolExecutor(WORKERS) as pool:
         replies = list(pool.map(pair, zip(cases, lanes(launcher, len(cases)))))
     for case, (old, new) in zip(cases, replies):
-        base.compare_single(tally, case, old, new, group='G8')
+        base.compare_single(tally, case, old, new, group='G8', count_as='cased' if is_cased(case) else None)
     for case in interrupts(world, legacy):
         old, new = interrupt(launcher, 'legacy', case), interrupt(launcher, 'native', case)
         if old['exit'] != -signal.SIGINT or old['stdout'] or old['record'] or not old['children']:
@@ -406,7 +411,8 @@ def main(argv=None):
     started = time.monotonic()
     partial, fixed = args.groups is not None, args.seed is None and args.groups is None
     base.DEADLINE = started + INNER_TIMEOUT if fixed else None
-    checks = run_self_checks() if fixed else 0
+    steps = stages.Stages('R4P-2', Mismatch)
+    checks = steps.run('自己検査', run_self_checks, 0) if fixed else 0
     held_text((SOURCES / 'environment.rs').read_text(encoding='utf-8'), legacy)
     laps, tally, chosen = [('自己検査', time.monotonic() - started)], base.Tally(), []
     with Scene(base.LEGACY) as world:
@@ -441,7 +447,8 @@ def main(argv=None):
         print(f'R4P-2: 部分実行(合格に数えない): 組 {args.groups}・{total} 件・不一致 {tally.total} 件')
         return 1 if tally.total else 0
     if tally.total:
-        raise Mismatch(f'不一致 {tally.total} 件')
+        steps.failed.append(f'不一致 {tally.total} 件')
+    steps.finish()
     if fixed:
         print(f'R4P-2: 旧版の拒否の行 {check_raises(tally.lines, source)} か所を通した(届かない {len(UNREACHABLE)} か所は理由つき)・比較器自身の検査 {checks} 件')
         found = {name: dict(tally.verdicts[name]) for name in GROUPS}

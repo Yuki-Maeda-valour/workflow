@@ -1,6 +1,6 @@
-//! 衝突を解いた後の `stage-resolved` と `commit`、`merge` も使う commit の作成(旧版 543〜577・624〜652・780〜823 行)。
+//! 衝突を解いた後の `stage-resolved` と `commit`、`merge` も使う commit の作成(旧版 606〜640・687〜716・864〜907 行)。
 use super::args::Args;
-use super::child::{FS_FLAGS, git, git_rc, net, precheck};
+use super::child::{FS_FLAGS, git, git_env_unchanged, git_rc, net, precheck};
 use super::files::{Entry, branch_ref, read_entry, read_json_file, str_list};
 use super::index::{index_digest, unmerged_paths};
 use super::readers::{fs_bytes, merge_head, rev_parse, status_entries, stripped, words};
@@ -36,7 +36,7 @@ struct Resolution {
     prepared: Prepared,
 }
 
-/// 旧版 `merge_result_loaded`(543 行)。
+/// 旧版 `merge_result_loaded`(606 行)。
 fn merge_result_loaded(
     guard: &mut Guard<'_>,
     args: &Args,
@@ -84,7 +84,7 @@ fn list_or_empty(data: &PyDict, key: &str) -> PyValue {
     }
 }
 
-/// 旧版 `resolution_preconditions`(559 行)。
+/// 旧版 `resolution_preconditions`(622 行)。
 fn resolution_preconditions(guard: &mut Guard<'_>, args: &Args) -> Result<Resolution> {
     let [reviewed, base] = check_oids(args, ["reviewed_sha", "base_sha"])?;
     let branch = check_name(args, "branch")?;
@@ -124,7 +124,7 @@ fn refuse_binary(prepared: &Prepared) -> Result<()> {
     Ok(())
 }
 
-/// 旧版 `kind_problems`(572 行)。
+/// 旧版 `kind_problems`(635 行)。
 fn kind_problems(guard: &mut Guard<'_>, prepared: &Prepared) -> Result<()> {
     refuse_binary(prepared)?;
     let mut bad = Vec::new();
@@ -157,7 +157,7 @@ fn refuse_changed_index(guard: &mut Guard<'_>, prepared: &Prepared) -> Result<()
     Ok(())
 }
 
-/// 旧版 `commit_merge`(624 行)。用意の済んだ取り込みを commit にし、その番号を返す。
+/// 旧版 `commit_merge`(687 行)。用意の済んだ取り込みを commit にし、その番号を返す。
 ///
 /// commit の後の確かめで止まっても、作った commit は残る。
 pub fn commit_merge(
@@ -191,7 +191,7 @@ pub fn commit_merge(
         kind_problems(guard, prepared)?;
     }
     let tree = stripped(&git(guard, &[], &["write-tree"])?)?;
-    net(guard, &["commit", "--no-edit", "--cleanup=strip"])?;
+    net(guard, &["commit", "--no-edit", "--cleanup=strip"], &[])?;
     let head = rev_parse(guard, "HEAD")?;
     let symbolic = ["symbolic-ref", "--quiet", "HEAD"];
     let (code, current) = git_rc(guard, &[], &symbolic, guard.limits.git)?;
@@ -203,6 +203,7 @@ pub fn commit_merge(
         && parents.get(1..).unwrap_or_default() == [work, base]
         && is_at(guard, b"HEAD^{tree}", &tree)?
     {
+        git_env_unchanged(guard)?;
         return Ok(head);
     }
     Err(fail("取り込みの commit の親か tree が想定と違う"))
@@ -214,7 +215,7 @@ pub fn unknown_secret(paths: Vec<Cps>) -> Stop {
     Stop::new(4, message, "secret-overlap").paths(paths)
 }
 
-/// 旧版 `cmd_stage_resolved`(780 行)。
+/// 旧版 `cmd_stage_resolved`(864 行)。
 pub fn stage_resolved(guard: &mut Guard<'_>, args: &Args) -> Result<i64> {
     let found = resolution_preconditions(guard, args)?;
     let problem = &found.prepared.problem_paths;
@@ -270,7 +271,7 @@ pub fn stage_resolved(guard: &mut Guard<'_>, args: &Args) -> Result<i64> {
     guard.finish(0, "resolved", &fields)
 }
 
-/// 旧版 `cmd_commit`(817 行)。
+/// 旧版 `cmd_commit`(901 行)。
 pub fn commit(guard: &mut Guard<'_>, args: &Args) -> Result<i64> {
     let found = resolution_preconditions(guard, args)?;
     let fork = found.result.get_str("merge_base").cloned();

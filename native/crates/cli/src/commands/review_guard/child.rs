@@ -1,4 +1,4 @@
-//! `git` と `grep` の起動(旧版 169〜188・218〜262・1431〜1434 行)。
+//! `git` と `grep` の起動(旧版 218〜239・269〜313・1482〜1485 行)。
 use super::inject::sites;
 use super::paths::fs_bytes;
 use super::{Cps, DEFAULT_EXCLUDE, Guard, Limit, SAFE_GIT, caused, guard_error, interrupt};
@@ -7,6 +7,7 @@ use crate::commands::environment_guard::pyops::{as_text, lit};
 use crate::commands::environment_guard::pypath::PyPath;
 use crate::commands::environment_guard::pystr::{cps, decode_fs, repr};
 use crate::commands::environment_guard::pyvalue::PyValue;
+use dev_workflow_core::git_env::{self, Pair, Refusal};
 use dev_workflow_platform::environment_guard::take_sigint;
 use dev_workflow_platform::publish_guard::{
     ChildCommand, Completed, ExecStage, PythonEnviron, RunError, SpawnError, run,
@@ -75,7 +76,32 @@ fn unavailable(message: &'static str) -> impl Fn(PyException) -> PyException {
     }
 }
 
-/// 旧版 169 行。`args` は `git -C <cwd> <安全用のオプション>` の後ろ。
+/// 旧版 `git_env_for`。`env` に足す組。事前検査が足した組の続きの番号で作る。
+fn git_env_for(
+    guard: &mut Guard<'_>,
+    cwd: &[u8],
+    env: &PythonEnviron,
+) -> Result<Vec<Pair>, PyException> {
+    #[cfg(test)]
+    if guard.without_git_env {
+        return Ok(Vec::new());
+    }
+    if let Some(held) = guard.git_envs.get(cwd, env, &[]) {
+        return Ok(held.to_vec());
+    }
+    let path = guard.executable.verified()?;
+    let made = git_env::from_child(path, cwd, env, &[], &mut take_sigint);
+    guard.check()?;
+    let pairs = made.map_err(|refusal| match refusal {
+        Refusal::Interrupted => interrupt(),
+        Refusal::Refused => guard_error("git に渡す環境を作れない"),
+    })?;
+    guard.executable.verified()?;
+    guard.git_envs.keep(cwd, env, &[], pairs.clone());
+    Ok(pairs)
+}
+
+/// 旧版 218 行。`args` は `git -C <cwd> <安全用のオプション>` の後ろ。
 pub fn git(
     guard: &mut Guard<'_>,
     cwd: &PyPath,
@@ -85,7 +111,14 @@ pub fn git(
 ) -> Result<Vec<u8>, PyException> {
     let mut env = guard.environ.clone();
     env.insert(b"GIT_NO_LAZY_FETCH", b"1");
-    let mut argv = vec![b"git".to_vec(), b"-C".to_vec(), fs_bytes(&cwd.to_cps())?];
+    let place = fs_bytes(&cwd.to_cps())?;
+    // `config` は組の無い元の設定を読む。`hash-object --stdin` は渡した中身だけを読み、リポジトリの外でも動く。
+    if args.first() != Some(&"config") && args.get(..2) != Some(&["hash-object", "--stdin"]) {
+        for (name, value) in git_env_for(guard, &place, &env)? {
+            env.insert(&name, &value);
+        }
+    }
+    let mut argv = vec![b"git".to_vec(), b"-C".to_vec(), place];
     argv.extend(
         SAFE_GIT
             .iter()
@@ -105,7 +138,7 @@ pub fn git(
     Ok(done.stdout)
 }
 
-/// 旧版 218 行(`count` の無い形)。
+/// 旧版 269 行(`count` の無い形)。
 pub fn nul_fields(data: &[u8]) -> Result<Vec<&[u8]>, PyException> {
     let mut values: Vec<&[u8]> = data.split(|&byte| byte == 0).collect();
     if values.pop() != Some(b"") {
@@ -114,7 +147,7 @@ pub fn nul_fields(data: &[u8]) -> Result<Vec<&[u8]>, PyException> {
     Ok(values)
 }
 
-/// 旧版 230 行。
+/// 旧版 281 行。
 pub fn decode_path(raw: &[u8]) -> Result<Cps, PyException> {
     let value = decode_fs(raw);
     let pure = PyPath::new(&value);
@@ -188,7 +221,7 @@ pub fn state_paths(guard: &mut Guard<'_>, paths: &[Cps]) -> Result<HashSet<Cps>,
     excluded_paths(guard, paths, &[cps(DEFAULT_EXCLUDE)])
 }
 
-/// 旧版 1431 行。空の一覧で 1 回流して、式の誤りを見つける。
+/// 旧版 1482 行。空の一覧で 1 回流して、式の誤りを見つける。
 pub fn compile_excludes(
     guard: &mut Guard<'_>,
     values: &[PyValue],

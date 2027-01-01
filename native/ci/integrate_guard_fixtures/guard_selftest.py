@@ -322,7 +322,7 @@ class RunTest(unittest.TestCase):
                 run(more)
 
     def test_a_stop_that_misses_its_moment_is_refused(self):
-        stop = harness.Stop(' merge --no-ff ', 'after', 'exit', 1, True, status=1)
+        stop = harness.Stop(' merge -s ort --no-ff ', 'after', 'exit', 1, True, status=1)
         step = lambda **changes: Step(lambda w: w.merge(), command='merge', stops=(dataclasses.replace(stop, **changes),))
         self.assertEqual(self.run_writer(step(), 'conflict')['exit'], 3)
         for changes in (dict(words=' no-such-word '), dict(n=2), dict(merging=False), dict(tip='base'), dict(status=0), dict(when='before'), dict(status=None)):
@@ -357,7 +357,7 @@ class RunTest(unittest.TestCase):
         rule = subject.guard_cases.rule
         step = lambda *rules: Step(lambda w: w.merge(), command='merge', rules=list(rules))
         self.assertEqual(self.run_writer(step(rule('git', 1, ' config ', 'exit', '128')), 'merge')['exit'], 1)
-        for missed in (rule('git', 1, ' no-such-word ', 'exit', '1'), rule('git', 2, ' config ', 'exit', '1'), rule('grep', 99, '', 'exit', '1')):
+        for missed in (rule('git', 1, ' no-such-word ', 'exit', '1'), rule('git', 99, ' config ', 'exit', '1'), rule('grep', 99, '', 'exit', '1')):
             with self.assertRaisesRegex(Mismatch, 'old: 包みの規則が、狙いの回数に届いていない', msg=missed):
                 self.run_writer(step(missed), 'merge')
         self.slot.load('merge')
@@ -394,7 +394,7 @@ class RunTest(unittest.TestCase):
     def test_an_unexpected_legacy_result_is_refused(self):
         case, record = Case('x', 'C', [Step(lambda w: w.check(dir=w.home), command='check')], 'merged'), {}
         harness.run_case(case, self.slot, None, {}, record)
-        self.assertEqual((record['x'][0]['type'], record['x'][0]['line']), ('Stop', 126))
+        self.assertEqual((record['x'][0]['type'], record['x'][0]['line']), ('Stop', 189))
         changes = {'line': 1, 'exit': 0, 'type': None, 'err': 'x', 'out': [], 'made': ['x']}
         self.assertEqual((set(record['x'][0]), set(harness.base.PORTABLE)), (set(changes), {'exit', 'type', 'line'}))
         # Mac で照らさない残りの欄(出力と変わった物)は、旧版と Rust の全バイトの比べ(`compare`)が補う(結果の差を認めた `differ` の件を除く)。
@@ -490,13 +490,13 @@ class TableTest(unittest.TestCase):
 
     def test_lines_refuse_a_wrong_line_and_a_reached_line(self):
         subject.check_lines(self.cases, self.expected)
-        broken = {name: [dict(item, line=1) if item['line'] == 839 else item for item in steps] for name, steps in self.expected.items()}
-        self.refuse(subject.check_lines, self.cases, broken, text='839 行')
+        broken = {name: [dict(item, line=1) if item['line'] == 923 else item for item in steps] for name, steps in self.expected.items()}
+        self.refuse(subject.check_lines, self.cases, broken, text='923 行')
         # 到達できないと書いた行に、場面が届いた。
         name = next(case.name for case in self.cases if case.steps[0].program and len(self.expected[case.name]) == 1)
         self.refuse(subject.check_lines, self.cases, {**self.expected, name: [dict(self.expected[name][0], line=78)]}, text='78 行')
         table = subject.load(subject.LINES)
-        for change in (lambda t: t[harness.LEGACY.name].pop('839'), lambda t: t[PROGRAM].update({'1': {'cases': []}}), lambda t: t[PROGRAM].update({'78': {'unreachable': ''}}), lambda t: t[PROGRAM].update({'216': {'indirect': 'x', 'cases': []}}),
+        for change in (lambda t: t[harness.LEGACY.name].pop('923'), lambda t: t[PROGRAM].update({'1': {'cases': []}}), lambda t: t[PROGRAM].update({'78': {'unreachable': ''}}), lambda t: t[PROGRAM].update({'216': {'indirect': 'x', 'cases': []}}),
                        lambda t: t[harness.LEGACY.name].update({'110': {'cases': []}}), lambda t: t[harness.LEGACY.name].update({'110': {'unreachable': 'x'}}), lambda t: t['other'][PROGRAM].update({'NoSuchError': ['F-profile']})):
             other = copy.deepcopy(table)
             change(other)

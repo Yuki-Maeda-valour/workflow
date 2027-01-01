@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""S3I-B専用比較。旧版 implement-guard.sh(sha256 42f34a93…)の take を変えず、同じ配置・同じ argv・同じ環境で、
+"""S3I-B専用比較。旧版 implement-guard.sh(sha256 3f31dad7…)の take を変えず、同じ配置・同じ argv・同じ環境で、
 検査専用入口 implement_guard_contract の take と比べる。
 
 - 起動は S3I-A の比較器の launch(C の起動器。環境は並びのまま渡す)。git と cp は観測器
@@ -47,9 +47,9 @@ FIXTURES = HERE / 'implement_guard_take_fixtures'
 sys.path.insert(0, str(ROOT / 'scripts'))
 import support_git  # noqa: E402  準備の git の手入れを止める指定(#600)
 import support_proc  # noqa: E402  共通の補助(止め方・生死の確かめ。#532 と同じ名前と形)
-OLD_SHA256 = '42f34a93deebac59b6a6d36fb7a88b5ee408cc24fbf101da93acdd65dcaebf1a'
+OLD_SHA256 = '3f31dad7cf30390ade65d3490476dfe65b0568cb9b891b50508483756911b4e9'
 HELPER_SHA256 = '0f33bf55b247ec289acb935db0c24061617deebd6b6e6dc70c52738bfdf97a90'
-SELFTEST_SHA256 = '448626d288e5faf2e3dbd58557c4f573bedb128a33740dd3091edce9f63ea735'
+SELFTEST_SHA256 = 'ccb18aeaa500ab1848f50492e26db84d26f39c4b41324c7c40769149cd21b704'
 SYSTEM = 'linux' if sys.platform.startswith('linux') else 'darwin' if sys.platform == 'darwin' else 'other'
 LINUX = SYSTEM == 'linux'
 FIXTURE = None
@@ -416,7 +416,7 @@ def layout_hooks_unreadable(kind):
     return build
 
 
-HOOKS_FIND_ERR = 'ERROR [internal] 予期しない失敗(終了コード 1・行 1945)'.encode()
+HOOKS_FIND_ERR = 'ERROR [internal] 予期しない失敗(終了コード 1・行 2001)'.encode()
 RECORD_LAYOUTS = {
     '清潔': layout_clean, '汚れた作業ツリー': layout_dirty, 'ステージした変更': layout_staged,
     'HEAD 無し': layout_no_head, 'stash 有り': layout_stash, 'linked worktree': layout_worktree,
@@ -548,7 +548,7 @@ EPOCH = re.compile(rb'^(EPOCHSECONDS|EPOCHREALTIME)=(.*)$')
 # ---- 起動の場所の表(launch_sites.json。S3D の diff_snapshot_fixtures/launch_sites.json の形) ----
 
 LAUNCH_SITES = FIXTURES / 'launch_sites.json'
-LAUNCH_SITES_PIN = (32, '928141e0d35bbb0d3c9ddd2e40b461a2bc64def1db02228b3ab1d05e885c3e84')  # (件数, sites の sha256)
+LAUNCH_SITES_PIN = (33, '91176e02a19d922dfb31b47feafa2b2e2d9899e81617b91814b7432406112a42')  # (件数, sites の sha256)
 _SITES = []
 SITE_HITS = set()
 
@@ -562,7 +562,7 @@ def load_launch_sites(old_text=None):
     lines = (old_text if old_text is not None else OLD.read_text(encoding='utf-8')).split('\n')
     out = []
     for site in data['sites']:
-        word = re.compile(r'(^|[^\w.-])(' + re.escape(site['tool']) + r'|env)( |$)')
+        word = re.compile(r'(^|[^\w.-])(' + re.escape(site['tool']) + r'|env' + (r'|guard_git|\$tree_git"' if site['tool'] == 'git' else '') + r')( |$)')
         for number in site['lines']:
             text = lines[number - 1] if 0 < number <= len(lines) else ''
             if text.lstrip().startswith('#') or not word.search(text):
@@ -584,6 +584,46 @@ def check_site(tool, argv):
     if not hits:
         raise Mismatch(f'起動の場所の表に無い起動: {tool} {argv[1:]!r}')
     SITE_HITS.update(hits)
+
+
+HELPER_FILE = re.compile(rb'/\.work(?:-\w{6})?/tmp\.[A-Za-z0-9]{10}/(?:config|after)\.z$')
+
+
+HELPER_KEEP = re.compile(r'(?:GIT_|XDG_|LC_)|(?:HOME|LANG|PATH|PWD|OLDPWD|TMPDIR)$')
+_HELPER_NAMES = set()
+# timeout は、自分が受け取る信号と SIGCHLD に処理を付けるので、起動した物では既定に戻る
+HELPER_SIGNALS = {signal.SIGALRM, signal.SIGCHLD, signal.SIGHUP, signal.SIGINT, signal.SIGQUIT, signal.SIGTERM}
+
+
+def helper_names():
+    if not _HELPER_NAMES:
+        text = OLD.with_name('diff-snapshot.sh').read_text(encoding='utf-8')
+        found = set(re.findall(r'(?m)(?:^|[\s;({])([A-Za-z_]\w*)(?:\[[^\]\n]*\])?\+?=', text)) | set(script_names())
+        for words in re.findall(r'\blocal\s+(?:-\w+\s+)*([^;#\n]*)', text):
+            found |= set(re.findall(r'(?:^|\s)([A-Za-z_]\w*)(?=[\s=]|$)', words))
+        _HELPER_NAMES.update(os.fsencode(n) for n in {*found, 'SHLVL', '_', 'LINENO'} if not HELPER_KEEP.match(n))
+    return _HELPER_NAMES
+
+
+def of_helper(env):
+    """git に渡す環境を作るための起動か(TMPDIR が作業フォルダになっている)。"""
+    return any(e.startswith(b'TMPDIR=') and re.search(rb'/\.work(?:-\w{6})?$', e) for e in env)
+
+
+def same_helper(env, fds):
+    """git に渡す環境を作る git(TMPDIR が .work)の、旧版と Rust の作りの違いだけをそろえる。
+    旧版は隣の diff-snapshot.sh を子の bash で流し、timeout から git を起動して、設定の一覧をファイルで受ける。Rust は
+    同じプロセスの中で作り、パイプで受ける。比べない物は、bash が決める変数(SHLVL・_・LINENO)と、2 つのスクリプトが
+    代入する変数と同じ名前、timeout が既定へ戻す信号の無視(HELPER_SIGNALS)だけ。ほかの項目(GIT_ で始まる変数など)は比べる。"""
+    if not of_helper(env):
+        return env, fds, False
+    names = helper_names()
+    env = [e for e in env if e.split(b'=', 1)[0] not in names]
+    kind, flags, _, target = fds.get(1, ('', 0, None, b''))
+    if (kind == 'file' and flags & ~LARGEFILE == os.O_WRONLY and HELPER_FILE.search(target)) \
+            or (kind == 'fifo' and flags == os.O_WRONLY and target == b'pipe'):
+        fds = {**fds, 1: ('helper', 0, None, b'')}
+    return env, fds, True
 
 
 def normalize_launches(records, run, world):
@@ -636,8 +676,10 @@ def normalize_launches(records, run, world):
         # 付く O_LARGEFILE だけをそろえる。種類・ほかの開き方・位置は比べる。
         if 1 in fds and fds[1][0] == 'fifo' and STREAM_PIPE.search(fds[1][3]):
             fds[1] = ('fifo', fds[1][1] & ~LARGEFILE, fds[1][2], b'pipe')
+        env, fds, helper = same_helper(env, fds)
         out.append({'tool': r['tool'], 'argv': argv, 'env': sorted(env), 'cwd': norm(r.get('cwd') or b''),
-                    'fds': fds, 'sigblk': r['sigblk'], 'sigign': r['sigign'], 'umask': r['umask'],
+                    'fds': fds, 'sigblk': r['sigblk'],
+                    'sigign': tuple(s for s in r['sigign'] if not (helper and s in HELPER_SIGNALS)), 'umask': r['umask'],
                     'exe': norm(r.get('exe') or b'')})
     return out, skipped
 
@@ -784,11 +826,26 @@ def text_of(result, run):
     return out, err
 
 
+LEVEL_WARNING = re.compile(rb'(?m)^\S*bash: warning: shell level \(1000\) too high, resetting to 1\n')
+
+
+def without_level_warning(text, records, problems):
+    """SHLVL=998 の起動だけ、旧版の stderr から、git に渡す環境を作る子の bash が自分で出す警告の行を外す
+    (bash 自身の行は再現しない。2026-11-11 22:31 の決定)。"""
+    if not any(b'SHLVL=999' in r['env'] for r in records):
+        return text
+    out, count = LEVEL_WARNING.subn(b'', text)
+    if not count:
+        problems.append('SHLVL=998 なのに、旧版の子の bash の警告が無い')
+    return out
+
+
 def compare_runs(old, new, world, problems, *, launches=True):
     if old.result.code != new.result.code:
         problems.append(f'終了値: 旧版 {old.result.code} / Rust {new.result.code}')
     old_out, old_err = text_of(old.result, old)
     new_out, new_err = text_of(new.result, new)
+    old_err = without_level_warning(old_err, new.records, problems)
     if old_out != new_out:
         problems.append(f'stdout: 旧版 {old_out!r} / Rust {new_out!r}')
     if old_err != new_err:
@@ -1141,7 +1198,7 @@ def group_failure():
     add('タスク MD: 読めない', with_change(layout_clean, lambda w: (w.repo / 'task/t.md').chmod(0)))
     add('タスク MD: 退避の cp が失敗する', fake_cp='fail')
     for name in ('KILL', 'SEGV', 'TERM', 'HUP', 'INT', 'PIPE'):
-        for what, line in (('*/taskmd-body', 2545), ('*/files/*', 2193)):
+        for what, line in (('*/taskmd-body', 2610), ('*/files/*', 2258)):
             add(f'退避の cp({what})が SIG{name} で終わる', MIDWAY.layout_every_git(sys.modules[__name__]), fake_cp=f'{what}:{name}',
                 preexec=MIDWAY.core_limit(1), check=check_killed_copy(name, line), mac_skip='信号の知らせの文')
     add('unmerged', layout_unmerged)
@@ -1162,7 +1219,7 @@ def group_failure():
                               ('nul-size', MIDWAY.layout_module_in_index(sys.modules[__name__]), 1188),
                               ('nul-head', layout_clean, 1235), ('nul-format', layout_submodule, 1377)):
         add(f'git の出力の NUL: {mode}', build, fake_git=mode, check=check_nul_warning(line))
-    add('git の出力の NUL: nul-nosystem', fake_git='nul-nosystem', env={'GIT_CONFIG_NOSYSTEM': '1'}, check=check_nul_warning(1809))
+    add('git の出力の NUL: nul-nosystem', fake_git='nul-nosystem', env={'GIT_CONFIG_NOSYSTEM': '1'}, check=check_nul_warning(1865))
     add('gitfail: diff', fake_git='gitfail-diff')
     add('gitfail: status', fake_git='gitfail-status')
     add('gitfail: ls-files -o', fake_git='gitfail-ls-other')
@@ -1172,7 +1229,7 @@ def group_failure():
     add('GIT_CONFIG_NOSYSTEM=false', env={'GIT_CONFIG_NOSYSTEM': 'false'})
     add('GIT_CONFIG_GLOBAL=/dev/null', env={'GIT_CONFIG_GLOBAL': '/dev/null'})
     add('GIT_CONFIG_SYSTEM=/dev/null', env={'GIT_CONFIG_SYSTEM': '/dev/null'})
-    # 書いた印の確かめ(:2513): link のシステムコールを、何もせずに成功を返す形に差し替える(印の名前に物が無い)
+    # 書いた印の確かめ(:2578): link のシステムコールを、何もせずに成功を返す形に差し替える(印の名前に物が無い)
     add('書いた印を確かめられない(link が何も作らずに成功する)', wrapper=LINK_DOES_NOTHING, strace=True,
         check=check_mark_dropped, mac_skip='strace が無い')
     return cases
@@ -1252,7 +1309,7 @@ def layout_big_config(size):
 
 
 def layout_sub_no_head(base):
-    """gitlink の先が、コミットの無い下のリポジトリ(:1421 の hash-object の予約に当たる)。"""
+    """gitlink の先が、コミットの無い下のリポジトリ(:1475 の hash-object の予約に当たる)。"""
     w = new_world(base)
     git(w.repo, 'init', '-q', '-b', 'main', 'sub')
     (w.repo / 'sub/x').write_bytes(b'x\n')
@@ -1263,21 +1320,25 @@ def layout_sub_no_head(base):
 
 # 予算の境目。collect_git の途中(予約の表の各地点)と enumerate_untracked の予約を、旧版の呼ぶ順に並べた行。
 # 配置 → (作り方, collect_git の始まりからの予約の行の列, 境目を見る行〈列の中の番号〉, 最後まで通ったときの終了値)
-_HEAD = (2078, 2088, 2093, 2098)
-_META = (2113, 2120, 2052, 2052, 2052, 1964)
-_CLEAN = (*_HEAD, *_META, 2148, 2154, 2161, 2179)
-_NO_HEAD = (*_HEAD, *_META, 2146, 2148, 2154, 2161, 2179)
-_STASH = (*_HEAD, *_META, 2148, 2154, 2161, 2165, 2179)
-_SUB = (*_HEAD, *_META, 2148, 2154, 2161, 1424, 1428, 2179)
-_SUB_NO_HEAD = (*_HEAD, *_META, 2148, 2154, 2161, 1421, 1424, 1428, 2179)
+# 2132 と 2251 は git に渡す環境の作成と作り直し(1 つの予約に 4 回分)、1470 と 1486 は下のリポジトリの分(1 回ずつ 4 つの予約)。
+_HEAD = (2132, 2139, 2149, 2154, 2159)
+_META = (2175, 2182, 2108, 2108, 2108, 2020)
+_SUB_BEFORE = (1470,) * 4
+_SUB_AFTER = (1486,) * 4
+_CLEAN = (*_HEAD, *_META, 2210, 2216, 2223, 2241, 2251)
+_NO_HEAD = (*_HEAD, *_META, 2208, 2210, 2216, 2223, 2241, 2251)
+_STASH = (*_HEAD, *_META, 2210, 2216, 2223, 2227, 2241, 2251)
+_SUB = (*_HEAD, *_META, 2210, 2216, 2223, *_SUB_BEFORE, 1478, 1482, *_SUB_AFTER, 2241, 2251)
+_SUB_NO_HEAD = (*_HEAD, *_META, 2210, 2216, 2223, *_SUB_BEFORE, 1475, 1478, 1482, *_SUB_AFTER, 2241, 2251)
 BUDGET_LAYOUTS = {
     '清潔': (layout_clean, _CLEAN, tuple(range(len(_CLEAN))), 0),
-    'HEAD 無し': (layout_no_head, _NO_HEAD, (_NO_HEAD.index(2146),), 0),
-    'stash 有り': (layout_stash, _STASH, (_STASH.index(2165),), 0),
-    # write-tree が失敗する(:2101 の ls-files -u の予約が最後。通れば unmerged の 30)
-    'unmerged': (layout_unmerged, (*_HEAD, 2101), (len(_HEAD),), 30),
-    '下のリポジトリ': (layout_submodule, _SUB, (_SUB.index(1424), _SUB.index(1428)), 0),
-    'HEAD の無い下のリポジトリ': (layout_sub_no_head, _SUB_NO_HEAD, (_SUB_NO_HEAD.index(1421),), 0),
+    'HEAD 無し': (layout_no_head, _NO_HEAD, (_NO_HEAD.index(2208),), 0),
+    'stash 有り': (layout_stash, _STASH, (_STASH.index(2227),), 0),
+    # write-tree が失敗する(:2163 の ls-files -u の予約が最後。通れば unmerged の 30)
+    'unmerged': (layout_unmerged, (*_HEAD, 2163), (len(_HEAD),), 30),
+    '下のリポジトリ': (layout_submodule, _SUB, (_SUB.index(1470), _SUB.index(1478) - 1, _SUB.index(1478), _SUB.index(1482),
+                                               _SUB.index(1486), _SUB.index(2241) - 1), 0),
+    'HEAD の無い下のリポジトリ': (layout_sub_no_head, _SUB_NO_HEAD, (_SUB_NO_HEAD.index(1475),), 0),
 }
 BUDGET_LIMIT = 200 * 1024 * 1024
 _BUDGET = {}
@@ -1289,7 +1350,8 @@ def layout_budget(base, pad, build=layout_clean):
     inc = w.base / 'pad.cfg'
     inc.write_bytes(b'[core]\n\tabbrev = 12\n#' + b'x' * pad + b'\n')
     with open(w.repo / '.git/config', 'ab') as f:
-        f.write(b'[include]\n\tpath = ' + os.fsencode(inc) + b'\n')
+        # 2020 行の予約(設定ファイル 1 つの大きさ)が、pad の 1 バイトごとの増え方より大きくなるようにする
+        f.write(b'[include]\n\tpath = ' + os.fsencode(inc) + b'\n#' + b'x' * 2000 + b'\n')
     return w
 
 
@@ -1465,7 +1527,7 @@ def script_names():
     return data['names']
 
 
-SCRIPT_NAMES_FIXED = (338, '40acb1096817ca1267ba53a43fc1bb83a5e3b279f84281a52cbfd0538e88e828')  # (件数, sha256)
+SCRIPT_NAMES_FIXED = (345, 'd850c406719b1419eda1b14e5d59a9e243480528677f0d99b8d6d0d56493874d')  # (件数, sha256)
 
 
 def group_child_env():
@@ -1517,10 +1579,11 @@ LINENO_NAMES = (*((name, (name,)) for name in ('rc', 'out', 'a', 'id', 'CAP', 'S
 
 
 def check_ignored_child_signal(case, world, old, new, problems):
-    """旧版の take が最後まで進み、git の全部の起動に、SIGCHLD の無視が渡っていること(扱いの一致は、起動の列の比べで見る)。"""
+    """旧版の take が最後まで進み、git の全部の起動に、SIGCHLD の無視が渡っていること(timeout から起動する物は、timeout が既定へ戻す。扱いの一致は、起動の列の比べで見る)。"""
     check_old_succeeds(case, world, old, new, problems)
     for label, run in (('旧版', old), ('Rust', new)):
-        lost = [i for i, record in enumerate(run.records) if signal.SIGCHLD not in record['sigign']]
+        lost = [i for i, record in enumerate(run.records)
+                if signal.SIGCHLD not in record['sigign'] and not (label == '旧版' and of_helper(record['env']))]
         if lost or not run.records:
             problems.append(f'{label}の git に、SIGCHLD の無視が渡っていない: 起動 {lost[:8]}')
 
@@ -1549,15 +1612,15 @@ def layout_bash_env(base):
 
 
 def check_bash_env(case, world, old, new, problems):
-    """旧版の bash は起動時に BASH_ENV のファイルを 1 回読む(印に 1 行足す)。Rust は読まないので、両方を流した
-    後の印は 1 行のまま。Rust の take は渡さない起動と同じに成功する。"""
+    """旧版は、自分と、git に渡す環境を作る子(初めと終わりの 2 回)の bash が起動時に BASH_ENV のファイルを 1 回ずつ読む
+    (印に 1 行足す)。Rust は読まないので、両方を流した後の印は 3 行のまま。Rust の take は渡さない起動と同じに成功する。"""
     _ = case
     if new.result.code != 0 or b'STATE_DIR=' not in new.result.stdout:
         problems.append(f'Rust の take が BASH_ENV で失敗した: {new.result.code} {new.result.stderr[:200]!r}')
     marker = Path(world.base) / 'bash-env-was-read'
     lines = marker.read_text().splitlines() if marker.exists() else []
-    if old.result.code == 0 and lines != ['read']:
-        problems.append(f'BASH_ENV のファイルを読んだ回数が旧版の 1 回と違う: {lines}')
+    if old.result.code == 0 and lines != ['read'] * 3:
+        problems.append(f'BASH_ENV のファイルを読んだ回数が旧版の 3 回と違う: {lines}')
 
 
 def layout_noshebang_git(base):
@@ -1865,7 +1928,7 @@ def layout_signal_rich(base):
 # take-27(stash だけ)・take-32(HEAD の無い下のリポジトリだけ)は代表の 2 配置で起動しない。take-11・take-13・take-14 は清潔な配置で起動しない
 # (2 つ目の配置で流す)。take-29(selector の cp -L)は Rust が起動しない(決定済みの差)。
 # probe_launches が、実際に起動した場所とこの表が同じことを毎回確かめる。
-_SIGNAL_COMMON = (1, 2, 3, 4, 5, 6, 7, 9, 10, 12, 15, 16, 17, 18, 19, 21, 22, 24, 25, 26, 28, 30, 31)
+_SIGNAL_COMMON = (1, 2, 3, 4, 5, 6, 7, 9, 10, 12, 15, 16, 17, 18, 19, 21, 22, 24, 25, 26, 28, 30, 31, 33)
 SIGNAL_LAYOUTS = {
     '清潔': (layout_clean, _SIGNAL_COMMON),
     '下のリポジトリと include': (layout_signal_rich, tuple(sorted((*_SIGNAL_COMMON, 11, 13, 14)))),
@@ -2215,7 +2278,7 @@ def write_wrapper(path, rust, log):
 
 # 比較器の中の固定(件数, items の sha256)。ファイルだけを書き換えても通らないようにする。
 FIXED_PINS = {
-    'selftest_ids.json': (78, 'f803a38f7f41719953538768827b048950730f323d517ea9a7363d1462384a67'),
+    'selftest_ids.json': (84, '52c43cfb611ee77c2806e288652a6ef75106fe8c2d7b2df07641a52d1891f088'),
     'selftest_allowed.json': (10, '52081ee10e860693e2642f4ea12da3d0227999a3a3eda86f90d860efdea16581'),
 }
 

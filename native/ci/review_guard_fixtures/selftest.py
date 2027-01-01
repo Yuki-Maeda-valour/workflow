@@ -426,7 +426,7 @@ class RunTest(unittest.TestCase):
         case = Case('x', 'D', [Step(lambda w: w.start(task=False))])
         record = {}
         harness.run_case(case, self.slot, None, {}, record)
-        self.assertEqual((record['x'][0]['type'], record['x'][0]['line']), ('GuardError', 763))
+        self.assertEqual((record['x'][0]['type'], record['x'][0]['line']), ('GuardError', 814))
         wrong = copy.deepcopy(record)
         wrong['x'][0]['line'] = 1
         with self.assertRaisesRegex(Mismatch, '固定の期待と違う'):
@@ -447,7 +447,7 @@ class RunTest(unittest.TestCase):
     def test_a_wrong_expectation_shows_both_outputs(self):
         case = Case('x', 'D', [Step(lambda w: w.start(task=False))])
         wrong = [{'exit': 0, 'out': [], 'err': '', 'type': None, 'line': None, 'fields': [], 'made': []}]
-        with self.assertRaisesRegex(Mismatch, r"実際 2・期待 0。例外 GuardError・763 行・変わった物 \[\]。旧版: 終了 2・標準出力 b''・標準エラー b'ERROR: .* / Rust: 終了 7・標準出力 b'out\\n'・標準エラー b'err\\n'"):
+        with self.assertRaisesRegex(Mismatch, r"実際 2・期待 0。例外 GuardError・814 行・変わった物 \[\]。旧版: 終了 2・標準出力 b''・標準エラー b'ERROR: .* / Rust: 終了 7・標準出力 b'out\\n'・標準エラー b'err\\n'"):
             harness.run_case(case, self.slot, self.fake('echo out; echo err >&2; exit 7\n'), {'x': wrong})
 
     def test_a_changed_record_shows_the_fields(self):

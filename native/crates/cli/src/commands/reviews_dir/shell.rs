@@ -454,12 +454,14 @@ impl Shell {
         if let Some(line) = super::locale::lc_all_warning(&first, &lc_all) {
             warnings.push(line);
         }
-        match vars
-            .iter_mut()
-            .find(|(name, _)| name == b"GIT_NO_LAZY_FETCH")
-        {
-            Some(slot) => slot.1 = b"1".to_vec(),
-            None => vars.push((b"GIT_NO_LAZY_FETCH".to_vec(), b"1".to_vec())),
+        for (key, value) in [
+            (&b"GIT_NO_LAZY_FETCH"[..], &b"1"[..]),
+            (b"GIT_ALLOW_PROTOCOL", b"none"),
+        ] {
+            match vars.iter_mut().find(|(name, _)| name == key) {
+                Some(slot) => slot.1 = value.to_vec(),
+                None => vars.push((key.to_vec(), value.to_vec())),
+            }
         }
         for warning in warnings {
             raw_write(2, &warning);

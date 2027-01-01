@@ -1,6 +1,6 @@
 //! 隔離 parser と include の展開の予約(`init_config_parser` :775-780・`isolated_config_git` :781-789・
 //! `probe_config_depth` :790-818・`held_config_branch` :820-852・`config_edge_active` :853-874・
-//! `plan_config_git` :875-920・`write_generated_config` :760-764・`parse_candidate_includes` :1718-1773)。
+//! `plan_config_git` :875-920・`write_generated_config` :760-764・`parse_candidate_includes` :1774-1829)。
 use super::super::git::{Form, Launch, Out};
 use super::super::meta::{Data, read_data};
 use super::super::paths;
@@ -632,7 +632,7 @@ impl Take<'_> {
         Ok(true)
     }
 
-    /// `parse_candidate_includes` :1718-1773(真は `return 0`)。
+    /// `parse_candidate_includes` :1774-1829(真は `return 0`)。
     pub fn parse_candidate_includes(&mut self, f: &[u8], linked: u64) -> Flow<bool> {
         // local f="$1" linked="${2:-0}" key value parent rc=0 before after bytes=0 before_walk after_walk seq parse_key file_ident parent_ident
         self.vars.enter();
@@ -752,12 +752,12 @@ impl Take<'_> {
             return Ok(false);
         }
         // cmp -s "$before_walk" "$after_walk"(道具の地点)
-        self.parent_fork(1772);
+        self.parent_fork(1828);
         self.shell.tool_point("cmp")?;
         Ok(before_walk == after_walk)
     }
 
-    /// 鍵のループ :1742-1766(`done 3<"$WORK/config-keys.z"`)。
+    /// 鍵のループ :1798-1822(`done 3<"$WORK/config-keys.z"`)。
     fn include_keys(
         &mut self,
         f: &[u8],

@@ -11,12 +11,14 @@ from harness import Case, DIFF_SNAPSHOT, EXCLUDE, PROBE_STUB, Step, act, apply, 
 from repos import (CHANGES, TASK, commit, extra, external_args, init, json_bytes, seal_args, secret_values, start_args,
                    take_args)
 
-EXPECTED_COUNTS = {'linux': {'A': 3388, 'B': 88, 'C': 67, 'D': 168, 'E': 327, 'F': 480, 'G': 81, 'H': 23, 'I': 143}, 'mac': {'A': 3388, 'B': 86, 'C': 67, 'D': 168, 'E': 327, 'F': 480, 'G': 81, 'H': 23, 'I': 137}}
+EXPECTED_COUNTS = {'linux': {'A': 3388, 'B': 90, 'C': 67, 'D': 178, 'E': 327, 'F': 480, 'G': 81, 'H': 23, 'I': 143}, 'mac': {'A': 3388, 'B': 88, 'C': 67, 'D': 178, 'E': 327, 'F': 480, 'G': 81, 'H': 23, 'I': 137}}
 # Mac の CI は 2 つのジョブで流す(2026-12-28 の管理担当の決定 A)。群 → thin・universal・both。`PART_OVERRIDES` は件の名前 → 同じ値。
 PARTS = {'A': 'both', 'B': 'both', 'C': 'thin', 'D': 'universal', 'E': 'thin', 'F': 'universal', 'G': 'universal', 'H': 'universal', 'I': 'universal'}
 PART_OVERRIDES = {}
-EXPECTED_PART_COUNTS = {'linux': {'thin': 3870, 'universal': 4371}, 'mac': {'thin': 3868, 'universal': 4363}}
+EXPECTED_PART_COUNTS = {'linux': {'thin': 3872, 'universal': 4383}, 'mac': {'thin': 3870, 'universal': 4375}}
 OK_STUB = 'exit 0\n'
+# 旧版の `diff-snapshot.sh --git-env` が、git のほかに起動する道具。
+GIT_ENV_TOOLS = ('mktemp', 'timeout', 'gtimeout', 'rm')
 CASES = []
 
 
@@ -199,12 +201,12 @@ def group_b():
         'step': {'check': 'same', 'rust': None, 'sigchld': {'old': dict.fromkeys(ways, 'ignore'), 'new': ways}},
         'wanted': {'exit': 2, 'out': [], 'err': f'ERROR: {message}\n', 'type': 'GuardError', 'line': line, 'fields': [], 'made': []}}
     add('B-sigchld-precheck-refused', 'B', start(launch=ignoring, stub='echo no >&2\nexit 7\n', check='differ', sigchld=passed('git', 'grep') | {'new': {}},
-                                                rust={'exit': 2, 'out': b'', 'err': 'ERROR: precheck が拒否した: no\n'.encode(), 'made': []}), mac=noticed(592, 'precheck が拒否した: no'))
+                                                rust={'exit': 2, 'out': b'', 'err': 'ERROR: precheck が拒否した: no\n'.encode(), 'made': []}), mac=noticed(643, 'precheck が拒否した: no'))
     add('B-sigchld-precheck-killed', 'B', start(launch=ignoring, stub='kill -KILL $$\n', check='differ', sigchld=passed('git', 'grep') | {'new': {}},
-                                               rust={'exit': 2, 'out': b'', 'err': 'ERROR: precheck が拒否した: \n'.encode(), 'made': []}), mac=noticed(592, 'precheck が拒否した: '))
+                                               rust={'exit': 2, 'out': b'', 'err': 'ERROR: precheck が拒否した: \n'.encode(), 'made': []}), mac=noticed(643, 'precheck が拒否した: '))
     add('B-sigchld-git-fails', 'B', start(launch=ignoring, rules=[rule('git', 1, 'rev-parse --show-toplevel', 'exec-exit', '3')], check='differ', sigchld=passed('git', 'grep') | {'new': {'git': 'default'}},
                                          rust={'exit': 2, 'out': b'', 'err': 'ERROR: git rev-parse --show-toplevel が失敗\n'.encode(), 'made': []}),
-        mac=noticed(187, 'git rev-parse --show-toplevel が失敗', git='default'))
+        mac=noticed(238, 'git rev-parse --show-toplevel が失敗', git='default'))
     # `bash` か、隣の `do-task/scripts/diff-snapshot.sh` が無い配置。旧版は事前検査を動かせずに止まり、Rust は動く。Rust の結果は、
     # ふつうの配置の旧版と同じことまで確かめる(事前検査が通る物は同じ記録、拒む物は同じ文で止まって記録なし)。
     for layout in ('no-bash', 'no-script'):
@@ -229,6 +231,11 @@ def group_b():
             add(f'B-exe-{name}-{when}', 'B', start(copy_exe=True, stub=slow, check='differ', calls=False,
                                                   rust_at=lambda w, a=actions, s=site: [point(s, 'before', 1, *a(w))],
                                                   rust={'exit': 2, 'out': b'', 'err': re.escape(texts.get(name, changed_text).encode()), 'made': []}))
+    # 事前検査が拒んだ回でも、先に実行物の変化で止まる(後で動く子の確かめでは代わりにならない所)。
+    for name in ('touched', 'removed'):
+        add(f'B-exe-{name}-after-wait-refused', 'B', start(copy_exe=True, stub='echo no >&2\nexit 7\n', check='differ', calls=False,
+                                                          rust_at=lambda w, a=swaps[name]: [point('exe:after-wait', 'before', 1, *a(w))],
+                                                          rust={'exit': 2, 'out': b'', 'err': re.escape(texts.get(name, changed_text).encode()), 'made': []}))
     add('B-exe-unchanged', 'B', start(copy_exe=True))
 
 
@@ -571,11 +578,22 @@ def group_d():
     d('read-time-limit', start(contract={'MAX_READ_SECONDS': -1}))
     d('start-over-limit', start(contract={'MAX_FILE_BYTES': 1500}))
     d('state-over-limit', take(contract={'MAX_FILE_BYTES': lambda w: (w.start_state / 'start.json').stat().st_size + 50}), template='mini-started')
+    # 200〜214: git に渡す組が作れない環境と、渡された組の続きの番号。
+    given = {'word': {'GIT_CONFIG_COUNT': 'x'}, 'minus': {'GIT_CONFIG_COUNT': '-1'}, 'empty': {'GIT_CONFIG_COUNT': ''}, 'zero': {'GIT_CONFIG_COUNT': '0'}, 'no-key': {'GIT_CONFIG_COUNT': '1'},
+             'one': {'GIT_CONFIG_COUNT': '1', 'GIT_CONFIG_KEY_0': 'r4v.x', 'GIT_CONFIG_VALUE_0': 'y'}, 'hook': {'GIT_CONFIG_COUNT': '1', 'GIT_CONFIG_KEY_0': 'hook.r4v.command', 'GIT_CONFIG_VALUE_0': 'true'}}
+    for name, values in given.items():
+        d(f'git-env-{name}', start(env=values))
+    d('git-env-no-tmpdir', start(env=lambda w: {'TMPDIR': str(w.root / 'missing')}))
+    d('git-env-hook-configured', start(), setup=lambda w: w.git('config', 'hook.r4v.command', 'true') and None)
     # 169〜262: git と grep
     empty_path = lambda w: {'PATH': str(w.slot.aux / 'stub')}
     d('git-missing', start(stub=OK_STUB, env=empty_path))
-    d('grep-missing', start(stub=OK_STUB, env=lambda w: {'PATH': str(w.slot.aux / 'stub') + ':' + str(w.stage)}),
-      setup=lambda w: os.symlink(w.slot.tools.bin / 'git', w.stage / 'git'))
+    # 旧版の補助が起動する道具(`GIT_ENV_TOOLS`)まで無いときは、旧版だけが先に止まる(2026-11-11 23:19 の決定)。
+    only_git = lambda w: os.symlink(w.slot.tools.bin / 'git', w.stage / 'git')
+    stage_path = lambda w: {'PATH': str(w.slot.aux / 'stub') + ':' + str(w.stage)}
+    d('grep-missing', start(stub=OK_STUB, env=stage_path),
+      setup=lambda w: (only_git(w), [os.symlink(shutil.which(name), w.stage / name) for name in GIT_ENV_TOOLS if shutil.which(name)])[0])
+    d('helper-tools-missing', start(stub=OK_STUB, env=stage_path, check='differ', calls=False, rust={'exit': 2, 'out': b'', 'err': 'ERROR: 機密除外 ERE を実行できない\n'.encode(), 'made': []}), setup=only_git)
     d('git-timeout', start(rules=[rule('git', 1, 'rev-parse HEAD', 'sleep', '20')], contract={'CHILD_TIMEOUT': 1}, timeout=40, reach=True))
     d('grep-timeout', start(rules=[rule('grep', 2, '', 'sleep', '20')], contract={'CHILD_TIMEOUT': 1}, timeout=40, reach=True))
     failing = {'toplevel': 'rev-parse --show-toplevel', 'head': 'rev-parse HEAD', 'others': 'ls-files -o --exclude-standard', 'ignored': 'ls-files -o --ignored',
@@ -1093,8 +1111,12 @@ def group_i():
         i(f'stdout-closed-{command}', step(raw=True, launch={'stdout': 'close'}), template=template)
         i(f'stdout-full-{command}', step(raw=True, launch={'stdout': 'full'}), template=template, linux_only='/dev/full が無い')
         i(f'stdout-directory-{command}', step(raw=True, check='fatal', launch={'stdout': 'dir'}), template=template)
-        i(f'fsize-{command}', step(raw=True, calls=False, env={'R4V_PROBE_LOG': None}, launch={'fsize': 1000}), template=template)
-        i(f'fsize-zero-{command}', step(raw=True, calls=False, env={'R4V_PROBE_LOG': None}, launch={'fsize': 0}, stub='exit 0\n'), template=template)
+        # 上限は、補助が書く設定の一覧(Linux 1,381 バイト・Mac は `git init` の設定が 2 つ多く 1,442 バイト)より大きく、記録より小さい値。
+        i(f'fsize-{command}', step(raw=True, calls=False, env={'R4V_PROBE_LOG': None}, launch={'fsize': 1550}), template=template)
+        # 1 バイトも書けないときは、一時ファイルを使う旧版の補助が先に止まる。Rust は補助を起動しないので、記録を書く所で止まる。
+        written, said = {'start': (['start', 'start/start.json'], ''), 'take': (['state'], 'state を安全に書けない: '), 'seal': ([], 'state を安全に書けない: ')}[command]
+        i(f'fsize-zero-{command}', step(raw=True, calls=False, env={'R4V_PROBE_LOG': None}, launch={'fsize': 0}, stub='exit 0\n', check='differ',
+                                        rust={'exit': 2, 'out': b'', 'err': re.escape(f'ERROR: {said}[Errno 27] File too large\n'.encode()), 'made': written}), template=template)
         i(f'unbuffered-{command}', step(raw=True, env={'PYTHONUNBUFFERED': '1'}), template=template)
         i(f'unbuffered-closed-pipe-{command}', step(raw=True, env={'PYTHONUNBUFFERED': '1'}, launch={'stdout': 'pipe-closed'}), template=template)
         i(f'optimize-{command}', step(raw=True, env={'PYTHONOPTIMIZE': '1'}), template=template)

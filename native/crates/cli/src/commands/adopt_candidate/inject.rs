@@ -495,6 +495,15 @@ pub(crate) struct InjectedPrecheck<'a, O: Ops, P> {
 }
 
 impl<O: Ops, P: Precheck<O::Dir>> Precheck<O::Dir> for InjectedPrecheck<'_, O, P> {
+    fn git_env(
+        &self,
+        dir: &O::Dir,
+        root: &[u8],
+        env: &[(Vec<u8>, Vec<u8>)],
+    ) -> Result<Vec<dev_workflow_core::git_env::Pair>, Vec<u8>> {
+        self.inner.git_env(dir, root, env)
+    }
+
     fn run(
         &self,
         dir: &O::Dir,

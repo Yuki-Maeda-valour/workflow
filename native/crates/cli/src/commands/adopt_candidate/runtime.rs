@@ -211,10 +211,10 @@ fn os_exception(errno: i32) -> Vec<u8> {
 /// `print_help` の書込みで起きた `OSError` の traceback(固定名と本家 3.10.11 の行番号)。
 fn help_write_traceback(errno: i32) -> Vec<u8> {
     const FRAMES: [(&str, u32, &str, &str); 10] = [
-        ("adopt-candidate.py", 273, "<module>", "sys.exit(main())"),
+        ("adopt-candidate.py", 308, "<module>", "sys.exit(main())"),
         (
             "adopt-candidate.py",
-            260,
+            295,
             "main",
             "args = parser.parse_args()",
         ),
@@ -273,10 +273,10 @@ fn traceback(frames: &[(&str, u32, &str, &str)], class: &str, message: &[u8]) ->
 /// 捕捉されない例外の traceback。
 fn uncaught_traceback(kind: Uncaught) -> Vec<u8> {
     const MAIN: [(&str, u32, &str, &str); 2] = [
-        ("adopt-candidate.py", 273, "<module>", "sys.exit(main())"),
+        ("adopt-candidate.py", 308, "<module>", "sys.exit(main())"),
         (
             "adopt-candidate.py",
-            265,
+            300,
             "main",
             "print(json.dumps(adopt(args.root, args.candidate, args.name, args.expect_sha256, args.accept), ensure_ascii=False))",
         ),
@@ -287,7 +287,7 @@ fn uncaught_traceback(kind: Uncaught) -> Vec<u8> {
             frames.extend([
                 (
                     "adopt-candidate.py",
-                    190,
+                    224,
                     "adopt",
                     "root, source = Path(root).absolute(), Path(source).absolute()",
                 ),
@@ -309,7 +309,7 @@ fn uncaught_traceback(kind: Uncaught) -> Vec<u8> {
         Uncaught::DigestNotString => {
             let mut frames = MAIN.to_vec();
             frames.extend([
-                ("adopt-candidate.py", 200, "adopt", "warnings = validate_candidate(data, digest)"),
+                ("adopt-candidate.py", 234, "adopt", "warnings = validate_candidate(data, digest)"),
                 (
                     "adopt-candidate.py",
                     74,
@@ -866,7 +866,7 @@ mod tests {
             if room == 0 {
                 assert_eq!(code, 1);
                 let text = String::from_utf8(err.bytes).unwrap();
-                assert!(text.starts_with("Traceback (most recent call last):\n  File \"adopt-candidate.py\", line 273, in <module>\n"));
+                assert!(text.starts_with("Traceback (most recent call last):\n  File \"adopt-candidate.py\", line 308, in <module>\n"));
                 assert!(text.ends_with(
                     "    file.write(message)\nOSError: [Errno 28] No space left on device\n"
                 ));

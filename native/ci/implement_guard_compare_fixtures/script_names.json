@@ -94,6 +94,9 @@
   "GIT_PRE_HOOKS",
   "GIT_USED",
   "GIVEN",
+  "GUARD_ENV",
+  "GUARD_ENV_READS",
+  "GUARD_SELF_DIR",
   "MADE_DIR",
   "MAN_SHA",
   "MAX_BYTES",
@@ -156,6 +159,7 @@
   "TASK_MD",
   "TM",
   "TOP",
+  "TOP_ENV",
   "TOUCHED",
   "TOUCHED_STATE",
   "T_MODE",
@@ -280,6 +284,7 @@
   "listing",
   "lnk",
   "m",
+  "made",
   "main_roots",
   "man",
   "man_re",
@@ -330,6 +335,7 @@
   "rc",
   "real_now",
   "reason",
+  "rec",
   "record",
   "ref",
   "refs",
@@ -376,6 +382,7 @@
   "total",
   "tree",
   "tree_file",
+  "tree_git",
   "txt",
   "unmerged",
   "unreadable",
@@ -387,5 +394,5 @@
   "writer_rc",
   "wt"
  ],
- "sha256": "f78d9e7cd6cbacafcc71d2042e7a444c742a381ea4ce60ed2d9f1323cedcb476"
+ "sha256": "57c189a3cb9b710df817aa2e8e19df37602ca9d59339f190bf9906f8407c0e30"
 }

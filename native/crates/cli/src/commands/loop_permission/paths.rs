@@ -10,7 +10,8 @@ use crate::commands::environment_guard::pystr::{decode_fs, rstrip_char, truncate
 use crate::commands::host_check::realpath::realpath;
 use crate::commands::host_check::runtime::Cx;
 use dev_workflow_platform::environment_guard as os;
-use std::collections::HashSet;
+use std::cell::RefCell;
+use std::collections::{HashMap, HashSet};
 use std::ffi::{OsStr, OsString};
 use std::fs::Metadata;
 use std::os::unix::ffi::OsStrExt;
@@ -555,6 +556,16 @@ pub struct Ctx<'a> {
     nonwrite_hits: Vec<(Cps, Cps)>,
     write_rels: HashSet<Cps>,
     pub track: Track,
+    /// Git が動く場所ごとの、設定の hook の名前と設定の出どころ。
+    pub git_settings: RefCell<HashMap<Cps, GitSettings>>,
+}
+
+/// Git の設定から読んだ物。
+pub struct GitSettings {
+    /// 設定にある hook の名前。
+    pub hooks: HashSet<Cps>,
+    /// 設定を読んだ場所(まだ無い include 先を含む)。
+    pub sources: HashSet<Cps>,
 }
 
 impl<'a> Ctx<'a> {
@@ -574,6 +585,7 @@ impl<'a> Ctx<'a> {
             nonwrite_hits: Vec::new(),
             write_rels: HashSet::new(),
             track: Track::default(),
+            git_settings: RefCell::default(),
         })
     }
 

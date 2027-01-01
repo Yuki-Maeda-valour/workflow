@@ -1,4 +1,4 @@
-//! 記録と今の集合の比べ(旧版 902〜926・983〜1053 行)。
+//! 記録と今の集合の比べ(旧版 953〜977・1034〜1104 行)。
 use super::args::Args;
 use super::child::git;
 use super::evidence::evidence;
@@ -73,7 +73,7 @@ fn octal_bits(text: &[u32]) -> Option<u32> {
     Some(if negative { bits.wrapping_neg() } else { bits })
 }
 
-/// 旧版 `git_mode`(902 行)。
+/// 旧版 `git_mode`(953 行)。
 fn git_mode(entry: &PyValue) -> Result<&'static str, PyException> {
     let kind = item(entry, "kind")?;
     Ok(if is(kind, "gitlink") {
@@ -92,7 +92,7 @@ fn is_external(saved: &PyDict) -> bool {
     saved.get_str("task_source").is_some_and(PyValue::truthy)
 }
 
-/// 旧版 `new_task_path`(908 行)。`mode` は遷移の指定で、偽の値(指定なし)なら元の名前のまま。
+/// 旧版 `new_task_path`(959 行)。`mode` は遷移の指定で、偽の値(指定なし)なら元の名前のまま。
 pub fn new_task_path(saved: &PyDict, mode: &PyValue) -> Result<PyValue, PyException> {
     if !mode.truthy() || is_external(saved) {
         return get(saved, "task_path").cloned();
@@ -117,7 +117,7 @@ fn task_in_root(saved: &PyDict) -> Result<bool, PyException> {
     Ok(get(saved, "task_root")?.py_eq(get(saved, "root")?))
 }
 
-/// 旧版 `expected_index`(917 行)。レビューした集合だけをステージしたときの index。
+/// 旧版 `expected_index`(968 行)。レビューした集合だけをステージしたときの index。
 fn expected_index(saved: &PyDict, actual: &PyDict, mode: &PyValue) -> Result<PyDict, PyException> {
     let staged = |path: &PyValue, entry: &PyValue| {
         let mut found = PyDict::new();
@@ -182,7 +182,7 @@ fn guarded(items: &PyValue) -> Result<PyValue, PyException> {
     Ok(PyValue::Dict(found))
 }
 
-/// 旧版 `finalized_bytes`(983 行)。遷移の後の、対象の MD の中身。
+/// 旧版 `finalized_bytes`(1034 行)。遷移の後の、対象の MD の中身。
 fn finalized_bytes(
     guard: &mut Guard<'_>,
     args: &Args,
@@ -213,7 +213,7 @@ fn finalized_bytes(
     Ok(Some(expected))
 }
 
-/// 旧版 `check_current`(1045 行)。今の集合が記録と一致したか。
+/// 旧版 `check_current`(1096 行)。今の集合が記録と一致したか。
 pub fn check_current(
     guard: &mut Guard<'_>,
     args: &Args,
@@ -282,7 +282,7 @@ fn replaced(
     Ok(Some((now, before)))
 }
 
-/// 旧版 `compare`(999 行)。
+/// 旧版 `compare`(1050 行)。
 fn compare(
     guard: &mut Guard<'_>,
     actual: &PyDict,
@@ -676,7 +676,7 @@ pub(super) mod tests {
         assert!(at(&dir, "stage", &held).unwrap());
         dir.git(&["commit", "-q", "-m", "done"]);
         assert!(at(&dir, "commit", &held).unwrap());
-        // 元の本文のままなら、不一致になる(1004 行)。
+        // 元の本文のままなら、不一致になる(1055 行)。
         let length = held.len();
         held[length - 3] = "@/body".to_owned();
         held[length - 1] = body.clone();
@@ -689,15 +689,15 @@ pub(super) mod tests {
         let held = moved(&dir, "complete", &[]);
         let task = dir.0.join("repo/tasks/完了_t.md");
         let good = std::fs::read(&task).unwrap();
-        // 1004 行: 中身の違い。
+        // 1055 行: 中身の違い。
         std::fs::write(&task, [&good[..], b"x"].concat()).unwrap();
         assert!(!at(&dir, "pre-stage", &held).unwrap());
         std::fs::write(&task, &good).unwrap();
-        // 1010 行: 元の名前の残り。
+        // 1061 行: 元の名前の残り。
         let old = dir.write("repo/tasks/進行中_t.md", TASK.as_bytes());
         assert!(!at(&dir, "pre-stage", &held).unwrap());
         std::fs::remove_file(old).unwrap();
-        // 1012 行: 権限の違い。
+        // 1063 行: 権限の違い。
         let mode = |bits| {
             use std::os::unix::fs::PermissionsExt;
             std::fs::set_permissions(&task, std::fs::Permissions::from_mode(bits)).unwrap();
@@ -708,7 +708,7 @@ pub(super) mod tests {
         mode(std::os::unix::fs::PermissionsExt::mode(
             &before.permissions(),
         ));
-        // 1023 行: ほかのファイル。
+        // 1074 行: ほかのファイル。
         dir.write("repo/new.txt", b"x");
         assert!(!at(&dir, "pre-stage", &held).unwrap());
         std::fs::remove_file(dir.0.join("repo/new.txt")).unwrap();
@@ -728,14 +728,14 @@ pub(super) mod tests {
             &proof,
         ]
         .map(str::to_owned);
-        // 1034 行: index だけの中身の差し替え。
+        // 1085 行: index だけの中身の差し替え。
         dir.write("repo/source.txt", b"three\n");
         dir.git(&["add", "-A"]);
         dir.write("repo/source.txt", b"two\n");
         assert!(!at(&dir, "stage", &held).unwrap());
         dir.git(&["add", "-A"]);
         assert!(at(&dir, "stage", &held).unwrap());
-        // 1036 行: 同じ tree の空の commit で、HEAD だけが動く。
+        // 1087 行: 同じ tree の空の commit で、HEAD だけが動く。
         let tree = ["commit-tree", "HEAD^{tree}", "-p", "HEAD", "-m", "empty"];
         let output = std::process::Command::new("git")
             .arg("-C")
@@ -747,9 +747,9 @@ pub(super) mod tests {
         let empty = String::from_utf8(output.stdout).unwrap();
         dir.git(&["update-ref", "HEAD", empty.trim()]);
         assert!(!at(&dir, "stage", &held).unwrap());
-        // 1039 行: HEAD の tree が候補と違う。
+        // 1090 行: HEAD の tree が候補と違う。
         assert!(!at(&dir, "commit", &held).unwrap());
-        // 1042 行: 途中の commit を挟むと、tree が同じでも不一致。
+        // 1093 行: 途中の commit を挟むと、tree が同じでも不一致。
         dir.git(&["commit", "-q", "-m", "done"]);
         assert!(!at(&dir, "commit", &held).unwrap());
         dir.git(&["reset", "-q", "--soft", "HEAD~2"]);
@@ -759,7 +759,7 @@ pub(super) mod tests {
 
     #[test]
     fn a_staged_secret_is_a_mismatch_only_after_the_first_stage() {
-        // 1030 行: `start` の前にステージした機密のパスは、`stage` だけが見つける。
+        // 1081 行: `start` の前にステージした機密のパスは、`stage` だけが見つける。
         let dir = Scratch::with_repository();
         dir.write("repo/none.txt", b"secret");
         dir.git(&["add", "none.txt"]);

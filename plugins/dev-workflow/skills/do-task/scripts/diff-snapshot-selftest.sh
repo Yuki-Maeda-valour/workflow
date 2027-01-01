@@ -3979,6 +3979,298 @@ for h2mode in precheck normal; do
   ckf "H2 旧Gitのpromisor($h2mode)でsnapshotを作らない" test -e "$OUT"
 done
 
+# ── --git-env(ほかの補助が起動する git に渡す環境)──
+GE_OUT="$WORK/ge.out"
+ge() { RC=0; guard bash "$TARGET" --git-env "$@" </dev/null >"$GE_OUT" 2>"$CASE_ERR" || RC=$?; }
+ge_has() { tr '\0' '\n' <"$GE_OUT" | LC_ALL=C awk -v k="$1" -v v="$2" '
+  /^GIT_CONFIG_KEY_[0-9]+=/ { i = index($0, "="); key = substr($0, i + 1); n = substr($0, 16, i - 16); next }
+  /^GIT_CONFIG_VALUE_[0-9]+=/ { i = index($0, "="); if (substr($0, 18, i - 18) == n && key == k && substr($0, i + 1) == v) f = 1 }
+  END { exit !f }'; }
+ge_key() { tr '\0' '\n' <"$GE_OUT" | grep -qE "^GIT_CONFIG_KEY_[0-9]+=$1\$"; }
+ge_count() { tr '\0' '\n' <"$GE_OUT" | sed -n 's/^GIT_CONFIG_COUNT=//p'; }
+base_repo cge
+printf 'x\n' >"$R/f.txt"; GIT "$R" add f.txt; GIT "$R" commit -q -m f
+ge --cwd "$R"
+ckeq "--git-env: 設定に何も無ければ 26 組で exit 0" "$RC/$(ge_count)" 0/26
+ckeq "--git-env: 末尾は接続の種類を断る 1 つ" "$(tr '\0' '\n' <"$GE_OUT" | tail -n 1)" 'GIT_ALLOW_PROTOCOL=none'
+ckt "--git-env: 署名の表示を切る" ge_has log.showSignature false
+ckt "--git-env: ほかのリポジトリの参照を読むコマンドを空にする" ge_has core.alternateRefsCommand ''
+for ev in applypatch-msg pre-applypatch post-applypatch pre-commit pre-merge-commit prepare-commit-msg commit-msg \
+  post-commit pre-rebase post-checkout post-merge pre-push pre-receive update proc-receive post-receive post-update \
+  reference-transaction push-to-checkout pre-auto-gc post-rewrite sendemail-validate fsmonitor-watchman post-index-change; do
+  ckt "--git-env: イベント $ev を無効にする" ge_has "hook.$ev.enabled" false
+done
+GE_BAD="$(printf 'q\351z')"   # UTF-8 として読めない名前
+GE_NEL="$(printf 'a\302\205b')"   # U+0085
+for name in 'a=b' 'a.b' '日 本' 'q"q' '$(id)' "$GE_BAD" "$GE_NEL" pre-commit; do
+  GIT "$R" config "hook.$name.command" "echo x"
+  GIT "$R" config "filter.$name.clean" "echo x"
+done
+printf '[hook ""]\n\tcommand = echo x\n[hook "novalue"]\n\tcommand\n' >>"$R/.git/config"
+ge --cwd "$R" --with-filters
+ckeq "--git-env: 名前のある設定で exit 0" "$RC" 0
+for name in 'a=b' 'a.b' '日 本' 'q"q' '$(id)' "$GE_BAD" "$GE_NEL" pre-commit; do
+  ckt "--git-env: hook の名前 $(printf '%q' "$name") を無効にする" ge_has "hook.$name.enabled" false
+  for v in clean smudge process; do ckt "--git-env: filter の名前 $(printf '%q' "$name") の $v を空にする" ge_has "filter.$name.$v" ''; done
+  ckt "--git-env: filter の名前 $(printf '%q' "$name") の required を切る" ge_has "filter.$name.required" false
+done
+ckt "--git-env: 空の名前の hook を無効にする" ge_has hook..enabled false
+ckt "--git-env: 値の無い設定の hook も無効にする" ge_has hook.novalue.enabled false
+ckeq "--git-env: イベントと同じ名前は 1 回だけ" "$(tr '\0' '\n' <"$GE_OUT" | grep -c '=hook\.pre-commit\.enabled$')" 1
+ckt "--git-env: 無効にした名前を NOTE で知らせる" inf "$CASE_ERR" 'NOTE: git の設定にある hook を無効にして実行: a=b'
+ge --cwd "$R"
+ckf "--git-env: --with-filters が無ければ filter に触れない" ge_key 'filter\..*'
+RC=0; GIT_CONFIG_COUNT=2 GIT_CONFIG_KEY_0=filter.k.clean GIT_CONFIG_VALUE_0='' GIT_CONFIG_KEY_1=user.name GIT_CONFIG_VALUE_1=z \
+  bash "$TARGET" --git-env --cwd "$R" >"$GE_OUT" 2>"$CASE_ERR" || RC=$?
+ckeq "--git-env: 元の組の続きの番号から始める" "$RC/$(tr '\0' '\n' <"$GE_OUT" | sed -n 's/^GIT_CONFIG_KEY_\([0-9]*\)=.*/\1/p' | head -n 1)/$(ge_count)" \
+  "0/2/$((2 + $(tr '\0' '\n' <"$GE_OUT" | grep -c '^GIT_CONFIG_KEY_')))"
+for bad in x -1 1.5 99999999; do
+  RC=0; GIT_CONFIG_COUNT="$bad" bash "$TARGET" --git-env --cwd "$R" >"$GE_OUT" 2>"$CASE_ERR" || RC=$?
+  ckeq "--git-env: 元の組の数が不正($bad)なら exit 20 で何も出さない" "$RC/$(wc -c <"$GE_OUT" | tr -d ' ')" 20/0
+done
+RC=0; GIT_CONFIG_PARAMETERS="'hook.a=b.enabled'='true' 'hook.a.b.enabled'='true'" bash "$TARGET" --git-env --cwd "$R" >"$GE_OUT" 2>"$CASE_ERR" || RC=$?
+ckeq "--git-env: 無効化が後から上書きされる環境なら exit 20 で何も出さない" "$RC/$(wc -c <"$GE_OUT" | tr -d ' ')" 20/0
+# 利用者全体の範囲だけにある filter は残し、hook は範囲を問わない
+base_repo cge2
+printf '[filter "g"]\n\tclean = cat\n[hook "g"]\n\tcommand = cat\n' >"$WORK/ge-global"
+RC=0; GIT_CONFIG_GLOBAL="$WORK/ge-global" bash "$TARGET" --git-env --cwd "$R" --with-filters >"$GE_OUT" 2>"$CASE_ERR" || RC=$?
+ckf "--git-env: 利用者全体だけにある filter は残す" ge_key 'filter\.g\..*'
+ckt "--git-env: 利用者全体にある hook は無効にする" ge_has hook.g.enabled false
+# Git LFS
+GIT "$R" config filter.lfs.clean 'git-lfs clean -- %f'
+GIT "$R" config filter.lfs.smudge 'git-lfs smudge -- %f'
+GIT "$R" config filter.lfs.process 'git-lfs filter-process'
+GIT "$R" config filter.lfs.required true
+ge --cwd "$R" --with-filters
+ckf "--git-env: Git LFS の標準の構成は残す" ge_key 'filter\.lfs\..*'
+GIT "$R" config --unset filter.lfs.process
+ge --cwd "$R" --with-filters
+ckf "--git-env: Git LFS の process が無い標準の構成も残す" ge_key 'filter\.lfs\..*'
+GIT "$R" config lfs.extension.e.clean cat
+ge --cwd "$R" --with-filters
+ckt "--git-env: Git LFS に拡張があれば無効にする" ge_has filter.lfs.clean ''
+GIT "$R" config --unset lfs.extension.e.clean
+GIT "$R" config filter.lfs.smudge 'git-lfs smudge --skip -- %f'; GIT "$R" config filter.lfs.process 'git-lfs filter-process --skip'
+ge --cwd "$R" --with-filters
+ckf "--git-env: Git LFS の取り出しを省く標準の構成も残す" ge_key 'filter\.lfs\..*'
+GIT "$R" config --unset filter.lfs.smudge; GIT "$R" config --unset filter.lfs.process
+ge --cwd "$R" --with-filters
+ckf "--git-env: Git LFS の smudge と process が無くても残す" ge_key 'filter\.lfs\..*'
+GIT "$R" config filter.lfs.smudge 'git-lfs smudge -- %f'; GIT "$R" config --unset filter.lfs.clean
+ge --cwd "$R" --with-filters
+ckf "--git-env: Git LFS の clean が無くても残す" ge_key 'filter\.lfs\..*'
+GIT "$R" config filter.lfs.clean 'git-lfs clean -- %f'
+for v in GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE; do
+  RC=0; env "$v=$R/.git" bash "$TARGET" --git-env --cwd "$R" >"$GE_OUT" 2>"$CASE_ERR" || RC=$?
+  ckeq "--git-env: $v があれば止める" "$RC/$(wc -c <"$GE_OUT" | tr -d ' ')" 20/0
+done
+for v in clean smudge process; do
+  GIT "$R" config "filter.lfs.$v" "git-lfs $v; x"
+  ge --cwd "$R" --with-filters
+  ckt "--git-env: Git LFS の $v の字面が違えば無効にする" ge_has "filter.lfs.$v" ''
+  case "$v" in process) GIT "$R" config --unset filter.lfs.process ;; *) GIT "$R" config "filter.lfs.$v" "git-lfs $v -- %f" ;; esac
+done
+# 中のリポジトリ
+base_repo cge3; GE3="$R"
+base_repo cge3deep; GED="$R"
+base_repo cge3lib; GEL="$R"
+GIT "$GEL" -c protocol.file.allow=always submodule --quiet add "$GED" 'd 日'; GIT "$GEL" commit -q -m d
+GIT "$GE3" -c protocol.file.allow=always submodule --quiet add "$GEL" 's b' 2>/dev/null
+GIT "$GE3" -c protocol.file.allow=always submodule --quiet update --init --recursive
+GIT "$GE3" commit -q -m s
+GIT "$GE3/s b" config filter.mid.smudge cat
+GIT "$GE3/s b" config hook.mid.command cat
+GIT "$GE3/s b/d 日" config hook.deep.command cat
+GIT "$GE3/s b/d 日" config filter.deep.clean cat
+mkdir -p "$GE3/sub dir"
+ge --cwd "$GE3" --with-filters
+ckf "--git-env: --with-submodules が無ければ中の設定を読まない" ge_key '(hook|filter)\.(mid|deep)\..*'
+ge --cwd "$GE3/sub dir" --with-submodules
+ckeq "--git-env: 中のリポジトリがある形で exit 0" "$RC" 0
+for name in mid deep; do
+  ckt "--git-env: 中のリポジトリ($name)の hook を無効にする" ge_has "hook.$name.enabled" false
+  ckt "--git-env: 中のリポジトリ($name)の filter を無効にする" ge_has "filter.$name.clean" ''
+done
+# 入れ子は、git と同じ起点から下る: 作業ツリーの場所が設定で違う形と、2 か所が同じ git-dir を指す形
+base_repo cge5; GE5="$R"
+base_repo cge5w; GE5W="$R"
+mkdir -p "$GE5W/d 日"
+GIT "$GE5" -c protocol.file.allow=always submodule --quiet add "$GEL" m 2>/dev/null
+GIT "$GE5" commit -q -m m
+cp -R "$GED/." "$GE5W/d 日/"
+GIT "$GE5W/d 日" config hook.far.command cat
+GIT "$GE5/m" config core.worktree "$GE5W"
+ge --cwd "$GE5" --with-submodules
+ckeq "--git-env: 作業ツリーの場所が違う中のリポジトリでも exit 0" "$RC" 0
+ckt "--git-env: 作業ツリーの場所が違うとき、その場所の入れ子を読む" ge_has hook.far.enabled false
+GIT "$GE5W" config hook.where.command cat
+ge --cwd "$GE5" --with-submodules
+ckf "--git-env: 作業ツリーのある別のリポジトリの設定は読まない" ge_key 'hook\.where\..*'
+GIT "$GE5/m" config hook.here.command cat
+ge --cwd "$GE5/m"
+ckt "--git-env: 作業ツリーの場所が違うリポジトリを --cwd に渡しても、その場所の設定を読む" ge_has hook.here.enabled false
+ckf "--git-env: --cwd の作業ツリーにある別のリポジトリの設定は読まない" ge_key 'hook\.where\..*'
+GIT "$GE5/m" config --remove-section hook.here
+GIT "$GE5W" config --remove-section hook.where
+rm -rf -- "$GE5W/d 日/.git"
+GIT "$GE5" update-index --add --cacheinfo "160000,$(GIT "$GEL" rev-parse HEAD),n"
+mkdir -p "$GE5/n/d 日"
+printf 'gitdir: %s\n' "$(cd -P -- "$GE5/.git/modules/m" && pwd -P)" >"$GE5/n/.git"
+GIT "$GE5/m" config --unset core.worktree
+cp -R "$GED/." "$GE5/n/d 日/"
+GIT "$GE5/n/d 日" config hook.second.command cat
+ge --cwd "$GE5" --with-submodules
+ckeq "--git-env: 2 か所が同じリポジトリを指す形でも exit 0" "$RC" 0
+ckt "--git-env: 2 か所目の下の入れ子も読む" ge_has hook.second.enabled false
+mv "$GE3/s b/.git" "$GE3/s b/.git.keep"; printf 'gitdir: /nonexistent/ge\n' >"$GE3/s b/.git"
+ge --cwd "$GE3" --with-submodules
+ckeq "--git-env: git が中へ入れない場所は読まない" "$RC" 0
+rm -f -- "$GE3/s b/.git"; mv "$GE3/s b/.git.keep" "$GE3/s b/.git"
+printf '[broken\n' >>"$(GIT "$GE3/s b" rev-parse --absolute-git-dir)/config"
+ge --cwd "$GE3" --with-submodules
+ckeq "--git-env: 中のリポジトリの設定を読めなければ exit 20 で何も出さない" "$RC/$(wc -c <"$GE_OUT" | tr -d ' ')" 20/0
+# 読めない設定・途中で切れた一覧・終わらない読み取り
+base_repo cge4
+mkdir -p "$STUBS/gecut"
+cat >"$STUBS/gecut/git" <<EOF
+#!/usr/bin/env bash
+for a in "\$@"; do [ "\$a" != --show-scope ] || { "$REAL_GIT" "\$@" | head -c \${GE_CUT}; exit 0; }; done
+exec "$REAL_GIT" "\$@"
+EOF
+chmod +x "$STUBS/gecut/git"
+for cut in 3 6 20; do
+  RC=0; GE_CUT="$cut" PATH="$STUBS/gecut:$PATH" bash "$TARGET" --git-env --cwd "$R" >"$GE_OUT" 2>"$CASE_ERR" || RC=$?
+  ckeq "--git-env: 設定の一覧が $cut バイトで切れたら exit 20 で何も出さない" "$RC/$(wc -c <"$GE_OUT" | tr -d ' ')" 20/0
+done
+# 1 回目の読み取りだけが違う: 失敗したら続けない。名前が後から増えたら使わない
+mkdir -p "$STUBS/gefirst"
+cat >"$STUBS/gefirst/git" <<EOF
+#!/usr/bin/env bash
+for a in "\$@"; do
+  if [ "\$a" = --show-scope ] && [ ! -e "$WORK/gefirst.mark" ]; then
+    : >"$WORK/gefirst.mark"
+    "$REAL_GIT" "\$@"; exit "\${GE_FIRST}"
+  fi
+done
+if [ -n "\${GE_ADD:-}" ] && [ -e "$WORK/gefirst.mark" ]; then "$REAL_GIT" config --file "$R/.git/config" "\${GE_ADD}" cat; fi
+exec "$REAL_GIT" "\$@"
+EOF
+chmod +x "$STUBS/gefirst/git"
+for spec in 1: 0:filter.late.clean 0:hook.late.command 0:; do
+  rm -f -- "$WORK/gefirst.mark"
+  RC=0; GE_FIRST="${spec%%:*}" GE_ADD="${spec#*:}" PATH="$STUBS/gefirst:$PATH" bash "$TARGET" --git-env --cwd "$R" --with-filters >"$GE_OUT" 2>"$CASE_ERR" || RC=$?
+  [ -z "${spec#*:}" ] || GIT "$R" config --remove-section "$(printf '%s' "${spec#*:}" | sed 's/\.[a-z]*$//')"
+  if [ "$spec" = 0: ]; then ckeq "--git-env(対照): 1 回目の読み取りが通り名前も増えなければ exit 0" "$RC" 0
+  else ckeq "--git-env: 1 回目の読み取りが失敗するか、後で名前が増えたら($spec)exit 20 で何も出さない" "$RC/$(wc -c <"$GE_OUT" | tr -d ' ')" 20/0; fi
+done
+if [ -n "$GUARD_BIN" ]; then
+  mkfifo "$WORK/ge-fifo"
+  printf '[include]\n\tpath = %s\n' "$WORK/ge-fifo" >>"$R/.git/config"
+  ge --cwd "$R"
+  ckeq "--git-env: 読み取りが終わらない設定は時間の上限で exit 20" "$RC/$(wc -c <"$GE_OUT" | tr -d ' ')" 20/0
+fi
+ge --cwd "$WORK/home"; ckeq "--git-env: リポジトリの外は exit 20" "$RC" 20
+ge; ckeq "--git-env: --cwd が無ければ usage" "$RC" 2
+for extra in --precheck "--base HEAD" "--exclude x" "--print-exclude-ere" "--max-bytes 5"; do
+  # shellcheck disable=SC2086
+  ge --cwd "$GED" $extra; ckeq "--git-env: $extra とは併用できない" "$RC" 2
+done
+for extra in --with-filters --with-submodules --net --shell-names "--merge-branch x"; do
+  # shellcheck disable=SC2086
+  run --cwd "$GED" $extra --precheck; ckeq "$extra: --git-env が無ければ usage" "$RC" 2
+done
+ge --cwd "$GED" --merge-branch ''; ckeq "--git-env: --merge-branch の空の値は usage" "$RC" 2
+# 名前だけを出す形: シェルの文へそのまま書ける名前だけのときに出す
+base_repo cge7
+ge --cwd "$R" --shell-names
+ckeq "--git-env --shell-names: hook が無ければ何も出さない" "$RC/$(wc -c <"$GE_OUT" | tr -d ' ')" 0/0
+for name in 'A.b_c-1' pre-commit; do GIT "$R" config "hook.$name.command" cat; done
+ge --cwd "$R" --shell-names
+ckeq "--git-env --shell-names: 名前だけを 1 行に 1 つ出す" "$RC/$(tr '\n' '|' <"$GE_OUT")" '0/A.b_c-1|pre-commit|'
+GIT "$GED" config hook.inner.command cat
+ge --cwd "$GED" --with-submodules --shell-names
+ckt "--git-env --shell-names: 中のリポジトリを含む指定と組み合わせられる" grep -qx inner "$GE_OUT"
+i=0
+for name in '$(id)' 'a b' 'a=b' '日' "$GE_BAD" 'a;b' ''; do
+  i=$((i + 1)); base_repo "cge8-$i"; GIT "$R" config hook.ok.command cat
+  printf '[hook "%s"]\n\tcommand = cat\n' "$name" >>"$R/.git/config"
+  ge --cwd "$R" --shell-names
+  ckeq "--git-env --shell-names: そのまま書けない名前 $(printf '%q' "$name") があれば exit 20 で何も出さない" "$RC/$(wc -c <"$GE_OUT" | tr -d ' ')" 20/0
+done
+# 接続の種類: 起動時の環境と設定が断っているものは、--net でも使わない
+base_repo cge6
+gen() { RC=0; env "$@" bash "$TARGET" --git-env --cwd "$R" --net >"$GE_OUT" 2>"$CASE_ERR" || RC=$?; printf '%s/%s' "$RC" "$(tr '\0' '\n' <"$GE_OUT" | sed -n '$s/^GIT_ALLOW_PROTOCOL=//p')"; }
+ckeq "--git-env --net: 制限が無ければ https と ssh" "$(gen)" 0/https:ssh
+ckeq "--git-env --net: 元の環境が https だけなら https だけ" "$(gen GIT_ALLOW_PROTOCOL=file:https)" 0/https
+ckeq "--git-env --net: 元の環境が ssh だけなら ssh だけ" "$(gen GIT_ALLOW_PROTOCOL=ssh)" 0/ssh
+ckeq "--git-env --net: 元の環境にどちらも無ければ none" "$(gen GIT_ALLOW_PROTOCOL=file:httpsx)" 0/none
+ckeq "--git-env --net: 元の環境が空なら none" "$(gen GIT_ALLOW_PROTOCOL=)" 0/none
+RC=0; GIT_ALLOW_PROTOCOL=https bash "$TARGET" --git-env --cwd "$R" >"$GE_OUT" 2>"$CASE_ERR" || RC=$?
+ckeq "--git-env: --net が無ければ元の環境に依らず none" "$RC/$(tr '\0' '\n' <"$GE_OUT" | tail -n 1)" 0/GIT_ALLOW_PROTOCOL=none
+GIT "$R" config protocol.ssh.allow never
+ckeq "--git-env --net: 設定が ssh を断れば https だけ" "$(gen)" 0/https
+GIT "$R" config protocol.allow Never
+ckeq "--git-env --net: 設定が全部を断れば none" "$(gen)" 0/none
+GIT "$R" config protocol.https.allow user
+ckeq "--git-env --net: 利用者の操作だけを許す種類は、利用者の操作なら使う" "$(gen)" 0/https
+ckeq "--git-env --net: 利用者の操作だけを許す種類は、利用者の操作でなければ使わない" "$(gen GIT_PROTOCOL_FROM_USER=0)" 0/none
+GIT "$R" config protocol.https.allow maybe
+ckeq "--git-env --net: 読めない値なら exit 20 で何も出さない" "$(gen)" 20/
+GIT "$R" config --remove-section protocol.https; GIT "$R" config --remove-section protocol.ssh; GIT "$R" config --remove-section protocol
+for name in 'task/a.b' 'task/日=x'; do
+  ge --cwd "$R" --merge-branch "$name"
+  ckeq "--git-env --merge-branch: 1 組だけ増える($name)" "$RC/$(ge_count)" 0/27
+  ckt "--git-env --merge-branch: $name の方式の指定を空にする" ge_has "branch.$name.mergeOptions" ''
+done
+# 自分が起動する git は、どれも接続の種類をすべて断る
+mkdir -p "$STUBS/geenv"
+cat >"$STUBS/geenv/git" <<EOF
+#!/usr/bin/env bash
+printf '%s\n' "\${GIT_ALLOW_PROTOCOL-unset}" >>"$WORK/geenv.log"
+exec "$REAL_GIT" "\$@"
+EOF
+chmod +x "$STUBS/geenv/git"
+: >"$WORK/geenv.log"
+reset_out
+RC=0; GIT_ALLOW_PROTOCOL=https PATH="$STUBS/geenv:$PATH" bash "$TARGET" --cwd "$GED" --base HEAD --out "$OUT" --exclude-glob .env >"$CASE_OUT" 2>"$CASE_ERR" || RC=$?
+ckeq "スナップショット: exit 0" "$RC" 0
+ckeq "スナップショット: 起動する git はどれも接続の種類をすべて断る" "$(LC_ALL=C sort -u "$WORK/geenv.log")" none
+# 本体の git には、設定を調べる git を除いて、名前ごとの無効化を渡す
+base_repo cge7
+printf 'x\n' >"$R/f.txt"; GIT "$R" add f.txt; GIT "$R" commit -q -m f; printf 'y\n' >"$R/f.txt"
+GIT "$R" config 'hook.a=b.command' 'echo x'
+mkdir -p "$STUBS/gepair"
+cat >"$STUBS/gepair/git" <<EOF
+#!/usr/bin/env bash
+for a in "\$@"; do
+  case "\$a" in
+    diff|update-index|diff-index|write-tree)
+      if env | grep -qx 'GIT_CONFIG_KEY_[0-9]*=hook.a=b.enabled'; then echo "\$a yes" >>"$WORK/gepair.log"; else echo "\$a no" >>"$WORK/gepair.log"; fi ;;
+  esac
+done
+exec "$REAL_GIT" "\$@"
+EOF
+chmod +x "$STUBS/gepair/git"
+: >"$WORK/gepair.log"
+reset_out
+RC=0; PATH="$STUBS/gepair:$PATH" bash "$TARGET" --cwd "$R" --base HEAD --out "$OUT" --exclude-glob .env >"$CASE_OUT" 2>"$CASE_ERR" || RC=$?
+ckeq "スナップショット: 設定に hook があっても exit 0" "$RC" 0
+ckt "スナップショット: 使い捨ての index を書く git に無効化を渡す" inf "$WORK/gepair.log" 'update-index yes'
+ckt "スナップショット: 差分を読む git に無効化を渡す" inf "$WORK/gepair.log" 'diff yes'
+ckt "スナップショット: 無効にした hook を NOTE に書く" inf "$OUT" 'git の設定にある hook を無効にして実行: a=b'
+# Git LFS の拡張は、git-lfs が動かすプログラムなので承認を求め、承認しても Git LFS ごと動かさない
+GIT "$R" config --remove-section 'hook.a=b'
+GIT "$R" config lfs.extension.e.clean 'echo x'
+run --cwd "$R" --precheck
+ckeq "Git LFS の拡張の設定は事前検査が exit 22" "$RC" 22
+ckt "Git LFS の拡張の設定のキーを示す" inf "$CASE_ERR" 'ローカル設定: lfs.extension.e.clean'
+GE_DIG="$(sed -n 's/^承認ダイジェスト: *//p' "$CASE_ERR" | head -n 1)"
+run --cwd "$R" --precheck --accept "$GE_DIG"
+ckeq "Git LFS の拡張を承認すると exit 0" "$RC" 0
+for v in clean smudge process; do
+  ckt "Git LFS の拡張を承認しても、Git LFS の $v を動かさない" bash -c 'tr "\0" "\n" <"$1" | grep -qx "GIT_CONFIG_KEY_[0-9]*=filter\.lfs\.$2"' _ "$CASE_OUT" "$v"
+done
+
 # ── 許可リストの例外は設けない(diff-snapshot-call.md の決定を固定する)──
 # `.env.example` のような公開テンプレートも `.env.*` に当たれば機密として除外する。
 # 除外を外す経路は改竄の余地になるので、スクリプトにもその口を設けない

@@ -1,4 +1,4 @@
-//! `attest`(旧版 1302〜1339 行)。レビューの返答と検査の受領書を確かめて、根拠のファイルを作る。
+//! `attest`(旧版 1353〜1390 行)。レビューの返答と検査の受領書を確かめて、根拠のファイルを作る。
 use super::args::Args;
 use super::check::check_current;
 use super::evidence::{differs, is_hold, str_of, verdict};
@@ -90,7 +90,7 @@ fn is_result(value: &PyValue) -> bool {
     })
 }
 
-/// 検査の受領書(1316〜1324 行)。`--checks` が無ければ `None`。
+/// 検査の受領書(1367〜1375 行)。`--checks` が無ければ `None`。
 fn receipt(
     guard: &mut Guard<'_>,
     args: &Args,
@@ -123,7 +123,7 @@ fn receipt(
     Ok(Some(checks))
 }
 
-/// 必要な顔ぶれの返答と、全部成功した受領書がそろっているか(1325〜1329 行)。
+/// 必要な顔ぶれの返答と、全部成功した受領書がそろっているか(1376〜1380 行)。
 fn require_approval(
     saved: &PyDict,
     reviews: &[PyValue],

@@ -161,7 +161,7 @@ bash "<プラグインルート>/bin/dev-workflow/launch.sh" implement-guard <�
 - `sh` ではなく `bash` で起動する。`sh` の実体によっては、名前に `.` を含む環境変数と、export した bash の関数が、旧版へ渡らない。無人ループの許可の判定も、`bash` の形なら旧版の直接の起動と同じになる。
 - 入口が止めたときの終了値は 1 か 2 で、標準エラーが `ERROR [<理由>]` で始まる。各手順の表に無い終了値として、止めて報告する。旧版へ切り替えない。
 - 途中で `DEV_WORKFLOW_ENGINE` が変わってもよい。記録の形・承認の値・機密指定の確認の値は、両方の版で同じである。
-- `review-guard.py`・`integrate-guard.py`・`implementer-choice.py`・`adopt-candidate.py`・`implementation-git.py` が中で使う `diff-snapshot.sh` は、`rust` を設定しても旧版である。
+- `review-guard.py`・`integrate-guard.py`・`publish-guard.py`・`implementer-choice.py`・`adopt-candidate.py`・`implementation-git.py` が中で使う `diff-snapshot.sh` は、`rust` を設定しても旧版である。そのため、これらには bash 4.0 以上と `mktemp`・`rm` などの基本の道具が要る。
 
 手で一部だけをコピーしたなどで `<プラグインルート>/bin/dev-workflow/launch.sh` が無いときは、`printenv DEV_WORKFLOW_ENGINE` の終了値と出力で分ける。
 
@@ -175,7 +175,7 @@ bash "<プラグインルート>/bin/dev-workflow/launch.sh" implement-guard <�
 | 変わる所 | 前(旧版の直接の起動) | 今(共通入口) |
 |---|---|---|
 | `DEV_WORKFLOW_ENGINE` が空文字か知らない値 | 旧版で動く | 終了 2 で止まる |
-| `BASH_ENV`(bash が起動時に読むファイル)を設定している | 1 回読まれる | 入口と旧版で 2 回読まれる |
+| `BASH_ENV`(bash が起動時に読むファイル)を設定している | 1 回読まれる | 入口の分が 1 回増える。旧版の `implement-guard take` では、git に渡す環境を作る補助も読むので、合わせて 4 回になり、中のリポジトリ(サブモジュール)1 個ごとに 2 回増える |
 | 起動の前に作業場所が消えた | bash の警告が 1 行 | 2 行。終了値は同じ |
 | bash の起動時の表示を増やす設定をしている(入っていない地域設定・範囲外の `BASH_COMPAT`・無効な `BASH_XTRACEFD`・`xtrace` か `verbose` を入れて export した `SHELLOPTS`) | 旧版の分だけが標準エラーに出る | 入口の分も出る。終了値は同じ。`xtrace` と `BASH_XTRACEFD=1` を重ねると、入口が終了 1 で止まる |
 | 旧版の `.sh` の字面だけを許す許可の設定をしている | 許される | 道具の名前まで書いて許す設定が要る(`bash "<プラグインルート>/bin/dev-workflow/launch.sh" diff-snapshot …` と `bash "<プラグインルート>/bin/dev-workflow/launch.sh" implement-guard …`。使う道具の分だけ)。入口はほかの道具も起動するので、名前を省いて許さない |

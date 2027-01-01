@@ -66,11 +66,17 @@ a = sys.argv[1:]
 pre = a and a[0] == "precheck"
 parent_cmd = pathlib.Path("/proc/%d/cmdline" % os.getppid())
 parent = parent_cmd.read_bytes() if parent_cmd.exists() else b""
-kind = "precheck" if pre else ("precheck-git" if b"diff-snapshot.sh" in parent else "git")
+kind = "git-env" if pre and "--git-env" in a else "precheck" if pre else ("precheck-git" if b"diff-snapshot.sh" in parent else "git")
 record = {"kind": kind, "args": a,
           "env": {k:v for k,v in os.environ.items() if k.startswith("GIT_")}}
 with open(os.environ["IG_TRACE"], "a") as f:
     f.write(json.dumps(record, ensure_ascii=True) + "\n")
+if pre and "--git-env" in a:
+    # 組の中身は diff-snapshot-selftest.sh が確かめる。ここでは、最後の操作だけに続きの番号で渡ることを見る
+    n = int(os.environ.get("GIT_CONFIG_COUNT", "0"))
+    sys.stdout.write("GIT_CONFIG_COUNT=%d\0GIT_CONFIG_KEY_%d=log.showSignature\0GIT_CONFIG_VALUE_%d=false\0"
+                     "GIT_ALLOW_PROTOCOL=none\0" % (n + 1, n, n))
+    sys.exit(state.get("env_rc", 0))
 if pre:
     time.sleep(state.get("pre_sleep", 0))
     sys.stdout.buffer.write(bytes.fromhex(state["raw"]))
@@ -232,8 +238,10 @@ class StubContractTests(Harness):
                 events = self.events()
                 self.assertEqual(events[0]["kind"], "precheck")
                 self.assertNotIn("GIT_CONFIG_COUNT", events[0]["env"])
-                expected = None
+                expected, additions = None, {}
                 for e in events:
+                    if e["kind"] == "git-env":
+                        expected, additions = None, {"log.showSignature": "false"}
                     for key, value in (("GIT_NO_LAZY_FETCH", "1"), ("GIT_OPTIONAL_LOCKS", "0"), ("GIT_TERMINAL_PROMPT", "0")):
                         self.assertEqual(e["env"][key], value)
                     for key in PATH_ENV + ("GIT_CONFIG_PARAMETERS",):
@@ -242,13 +250,13 @@ class StubContractTests(Harness):
                         active = e["env"]
                         actual = {active["GIT_CONFIG_KEY_%d" % i]: active["GIT_CONFIG_VALUE_%d" % i]
                                   for i in range(int(active["GIT_CONFIG_COUNT"]))}
-                        self.assertEqual(actual, mapping)
+                        self.assertEqual(actual, {**mapping, **additions})
                         expected = active if expected is None else expected
                         self.assertEqual(active, expected)
                         self.assertEqual(e["args"][2:2+len(SAFE)], SAFE)
                 ops = [next(x for x in e["args"] if x in ("config", "rev-parse", "show"))
-                       for e in events[1:]]
-                self.assertEqual(ops, ["config"] * 4 + ["rev-parse", "rev-parse", "show"])
+                       if e["kind"] == "git" else e["kind"] for e in events[1:]]
+                self.assertEqual(ops, ["config"] * 4 + ["rev-parse", "git-env", "rev-parse", "show"])
                 self.assertNotIn("GIT_CONFIG_COUNT", self.env)
 
     def test_broken_machine_outputs_stop_before_git(self):
@@ -501,9 +509,12 @@ class RealRepositoryTests(Harness):
                 self.assertIn("-first\n+second\n", r.stdout)
             active = self.normal()[-1]["env"]
             self.assertIn("GIT_CONFIG_COUNT", active)
-            self.assertEqual(int(active["GIT_CONFIG_COUNT"]), 4)
-            got = {active["GIT_CONFIG_KEY_%d" % i]: active["GIT_CONFIG_VALUE_%d" % i] for i in range(4)}
-            self.assertEqual(got, filters("通常 名"))
+            pairs = [(active["GIT_CONFIG_KEY_%d" % i], active["GIT_CONFIG_VALUE_%d" % i])
+                     for i in range(int(active["GIT_CONFIG_COUNT"]))]
+            self.assertEqual(dict(pairs[:4]), filters("通常 名"))
+            # 続きの番号で、git に渡す環境の組が足される
+            self.assertIn(("log.showSignature", "false"), pairs[4:])
+            self.assertTrue(all(key.startswith(("hook.", "core.", "log.")) for key, _ in pairs[4:]), pairs[4:])
         return p
 
     def test_normal_filter_separate_processes_all_five(self):
@@ -596,6 +607,33 @@ class RealRepositoryTests(Harness):
         self.assertEqual(p["accept"], None)
         self.assertEqual(p["context_sha256"], digest(self.repo))
         self.assertEqual(self.read_op(p, "status").returncode, 0)
+
+
+class ConfiguredProgramTests(Harness):
+    def git(self, *args):
+        return support_git.git(*args, cwd=self.repo, env=self.env, binary=self.real_git)
+
+    def test_programs_set_in_the_configuration_do_not_run(self):
+        program = support_git.ConfiguredProgram(self.root)
+        self.save(real_git=self.real_git)
+        if not program.armed(self.root, self.env):
+            self.skipTest("この git は、設定の hook を動かさない")
+        self.git("init", "-q")
+        (self.repo / "f").write_text("first\n")
+        self.git("add", "f")
+        self.git("-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qm", "f")
+        program.configure(self.repo, self.env)
+        prepared = self.prepare()
+        for op in ("status", "diff", "log", "show", "ls-files"):
+            with self.subTest(op=op):
+                os.utime(self.repo / "f", (946684800, 946684800))   # git が index を書き直す形
+                program.reset()
+                result = self.read_op(prepared, op)
+                self.assertEqual(0, result.returncode, result.stderr)
+                self.assertFalse(program.ran())
+        os.utime(self.repo / "f", (946684860, 946684860))
+        self.git("diff")
+        self.assertTrue(program.ran(), "対照が動かない")
 
 
 class RuntimeAndDocumentTests(Harness):

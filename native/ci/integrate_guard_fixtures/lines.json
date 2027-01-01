@@ -1,133 +1,174 @@
 {
  "integrate-guard.py": {
-  "110": {
+  "107": {
+   "cases": [
+    "L-git-env-word"
+   ],
+   "indirect": "git_env_for が捕まえて言い直す行"
+  },
+  "119": {
+   "cases": [
+    "L-git-env-no-key",
+    "L-git-env-no-tmpdir"
+   ],
+   "indirect": "git_env_for が捕まえて言い直す行"
+  },
+  "133": {
+   "cases": [
+    "L-git-env-word",
+    "L-git-env-no-key",
+    "L-git-env-no-tmpdir"
+   ]
+  },
+  "145": {
+   "cases": [
+    "L-late-setting-fetch",
+    "L-late-setting-merge",
+    "L-late-setting-commit"
+   ]
+  },
+  "155": {
+   "cases": [
+    "B-precheck-timeout-check",
+    "B-precheck-timeout-exclude",
+    "B-precheck-timeout-worktree"
+   ]
+  },
+  "157": {
+   "cases": [
+    "B-precheck-cannot-start-check",
+    "B-precheck-cannot-start-exclude",
+    "B-precheck-cannot-start-worktree"
+   ]
+  },
+  "173": {
    "cases": [
     "D-reviewed-missing-added",
     "D-head-unborn-added",
     "H-git-fails-rev-list"
    ]
   },
-  "117": {
+  "180": {
    "cases": [
     "B-layout-no-origin-script-merge",
     "L-origin-stub-fails",
     "L-origin-stub-fails-with-answer"
    ]
   },
-  "126": {
+  "189": {
    "cases": [
     "B-precheck-refused-check",
     "B-precheck-needs-accept-check",
     "B-precheck-refused-merge"
    ]
   },
-  "132": {
+  "195": {
    "cases": [
     "D-stub-secret-no-final-nul",
     "H-ls-files-no-final-nul"
    ]
   },
-  "147": {
+  "210": {
    "cases": [
     "L-oid-short",
     "L-oid-upper",
     "L-oid-empty"
    ]
   },
-  "152": {
+  "215": {
    "cases": [
     "E-branch-name-slash-start",
     "E-branch-name-slash-end",
     "E-branch-name-dot-end"
    ]
   },
-  "154": {
+  "217": {
    "cases": [
     "L-base-empty",
     "L-base-dots",
     "L-base-space"
    ]
   },
-  "159": {
+  "222": {
    "cases": [
     "C-ere-empty",
     "C-ere-empty-equals",
     "C-ere-newline"
    ]
   },
-  "169": {
+  "232": {
    "cases": [
     "B-sigchld-commit-missing",
     "C-oid-sha-missing",
     "C-oid-sha-missing-64"
    ]
   },
-  "180": {
+  "243": {
    "cases": [
     "O-problem-nul",
     "P-problem-nul"
    ]
   },
-  "188": {
+  "251": {
    "cases": [
     "G-grep-cannot-start",
     "H-timeout-grep"
    ]
   },
-  "190": {
+  "253": {
    "cases": [
     "C-ere-bad",
     "C-ere-bad-equals",
     "C-ere-bad-second"
    ]
   },
-  "193": {
+  "256": {
    "cases": [
     "H-grep-output-no-final-nul"
    ]
   },
-  "196": {
+  "259": {
    "cases": [
     "H-grep-output-unknown",
     "H-grep-output-empty-name",
     "H-grep-output-not-utf8"
    ]
   },
-  "206": {
+  "269": {
    "cases": [
     "B-layout-no-secret-script-exclude",
     "B-layout-no-yaml-exclude",
     "B-layout-no-yaml-exclude-bad"
    ]
   },
-  "215": {
+  "278": {
    "cases": [
     "D-glob-line-separator",
     "D-glob-next-line",
     "D-stub-secret-one-nul"
    ]
   },
-  "274": {
+  "337": {
    "cases": [
     "H-status-short",
     "H-status-no-space",
     "H-status-empty-record"
    ]
   },
-  "282": {
+  "345": {
    "cases": [
     "H-merge-base-2",
     "H-merge-base-128"
    ]
   },
-  "289": {
+  "352": {
    "cases": [
     "H-diff-tree-odd-count",
     "H-diff-tree-no-final-nul",
     "H-diff-tree-third-odd"
    ]
   },
-  "356": {
+  "419": {
    "cases": [
     "G-parent-fails-ENOENT",
     "G-parent-before-link",
@@ -135,334 +176,353 @@
    ],
    "indirect": "open_parent が捕まえて投げ直す行。呼び出した read_entry が other に替える"
   },
-  "411": {
+  "474": {
    "cases": [
     "D-previous-sha-upper",
     "D-previous-sha-short",
     "D-previous-sha-long"
    ]
   },
-  "416": {
+  "479": {
    "cases": [
     "D-previous-parent-missing",
     "D-previous-parent-file",
     "D-previous-parent-loop"
    ]
   },
-  "421": {
+  "484": {
    "cases": [
     "D-previous-folder",
     "D-previous-link",
     "D-previous-path-empty"
    ]
   },
-  "426": {
+  "489": {
    "cases": [
     "G-previous-stat-after-1-replaced",
     "G-previous-stat-after-1-grown",
     "G-previous-stat-after-1-cut"
    ]
   },
-  "434": {
+  "497": {
    "cases": [
     "G-previous-read-twice-restored",
     "G-previous-read-twice-other",
     "G-previous-read-twice-longer"
    ]
   },
-  "438": {
+  "501": {
    "cases": [
     "O-file-missing",
     "O-file-not-utf8",
     "P-file-missing"
    ]
   },
-  "442": {
+  "505": {
    "cases": [
     "D-previous-sha-zero",
     "E-baseline-sha-other"
    ]
   },
-  "446": {
+  "509": {
    "cases": [
     "D-json-empty",
     "D-json-not-utf8",
     "D-json-not-json"
    ]
   },
-  "448": {
+  "511": {
    "cases": [
     "D-json-list",
     "D-json-null",
     "D-json-number"
    ]
   },
-  "455": {
+  "518": {
    "cases": [
     "D-field-exclude_globs-null",
     "D-field-exclude_globs-string",
     "D-field-exclude_globs-number"
    ]
   },
-  "464": {
+  "527": {
    "cases": [
     "H-object-format-other",
     "H-object-format-empty"
    ]
   },
-  "483": {
+  "546": {
    "cases": [
     "B-precheck-subdirectory-merge",
     "L-content-crlf-attribute",
     "L-content-ident"
    ]
   },
-  "491": {
+  "554": {
    "cases": [
     "H-symbolic-ref-empty-merge",
     "H-symbolic-ref-empty-stage-resolved",
     "H-symbolic-ref-empty-commit"
    ]
   },
-  "493": {
+  "556": {
    "cases": [
     "L-oid-missing",
     "L-oid-sha256-form",
     "L-head-moved"
    ]
   },
-  "508": {
+  "571": {
    "cases": [
     "L-origin-stub-nothing",
     "L-origin-stub-not-json",
     "L-origin-stub-cut"
    ]
   },
-  "511": {
+  "574": {
    "cases": [
     "L-repo-upper-host",
     "L-repo-upper-owner",
     "L-repo-git-suffix"
    ]
   },
-  "547": {
+  "610": {
    "cases": [
     "O-oid-d-other",
     "O-oid-b-other",
     "O-file-nothing-body"
    ]
   },
-  "551": {
+  "614": {
    "cases": [
     "O-result-index-missing",
     "O-result-index-number",
     "O-order-07-now-index"
    ]
   },
-  "554": {
+  "617": {
    "cases": [
     "O-ere-other",
     "O-result-ere-more",
     "O-order-08-now-ere"
    ]
   },
-  "568": {
+  "631": {
    "cases": [
     "H-merge-head-empty-stage-resolved",
     "O-order-10-now-merge-head",
     "O-merge-head-empty"
    ]
   },
-  "574": {
+  "637": {
    "cases": [
     "P-result-binary",
     "P-result-binary-surrogate",
     "P-kind-binary"
    ]
   },
-  "577": {
+  "640": {
    "cases": [
     "P-kind-link",
     "G-commit-stat-before-1-link",
     "G-commit-stat-after-1-link"
    ]
   },
-  "590": {
+  "653": {
    "cases": [
     "N-late-change-before-commit",
     "M-secret-index-changed",
     "M-secret-index-mode"
    ]
   },
-  "628": {
+  "691": {
    "cases": [
     "B-precheck-subdirectory-commit",
     "N-secret-at-commit",
     "P-subdirectory"
    ]
   },
-  "632": {
+  "695": {
    "cases": [
     "P-problem-secret"
    ]
   },
-  "634": {
+  "697": {
    "cases": [
     "H-listing-second-stage-wide-commit",
     "N-unmerged-at-commit",
     "N-unmerged-new-at-commit"
    ]
   },
-  "636": {
+  "699": {
    "cases": [
     "G-merge-other-file-changes-before-merge",
     "H-status-untracked-only-commit",
     "P-config-filemode-off"
    ]
   },
-  "638": {
+  "701": {
    "cases": [
     "N-index-changes-before-the-digest",
     "P-result-index-other",
     "P-result-index-surrogate"
    ]
   },
-  "641": {
+  "704": {
    "cases": [
     "P-marker-start",
     "P-marker-middle",
     "P-marker-end"
    ]
   },
-  "651": {
+  "714": {
    "cases": [
     "G-commit-merge-head-goes-before-commit",
     "N-index-changes-before-commit",
     "N-verify-branch-other"
    ]
   },
-  "659": {
+  "723": {
    "cases": [
     "L-config-fails-2",
     "L-config-fails-128",
     "L-config-answers-with-3"
    ]
   },
-  "663": {
+  "727": {
    "cases": [
     "L-order-07-now-driver",
     "L-config-default",
     "L-config-default-empty"
    ]
   },
-  "674": {
+  "737": {
+   "cases": [
+    "H-fetch-setting-odd"
+   ]
+  },
+  "742": {
+   "cases": [
+    "L-fetch-setting-credential",
+    "L-fetch-setting-askpass",
+    "L-fetch-setting-gitproxy"
+   ]
+  },
+  "753": {
    "cases": [
     "L-repo-two-parts",
     "L-repo-end-slash",
     "L-repo-newline"
    ]
   },
-  "680": {
+  "755": {
+   "cases": [
+    "L-digest-bad-form",
+    "L-digest-upper",
+    "L-digest-short"
+   ]
+  },
+  "761": {
    "cases": [
     "B-sigchld-merge",
     "L-order-08-now-merge-head",
     "L-merge-in-progress"
    ]
   },
-  "682": {
+  "763": {
    "cases": [
     "H-status-untracked-only-merge",
     "L-order-09-now-tracked",
     "L-order-10-now-content"
    ]
   },
-  "690": {
+  "772": {
    "cases": [
     "L-fetch-result-missing",
     "L-state-2-before"
    ]
   },
-  "699": {
+  "781": {
    "cases": [
     "H-base-empty-merge",
     "L-state-3-after",
     "M-merge-base-first-2"
    ]
   },
-  "702": {
+  "784": {
    "cases": [
     "M-contained"
    ]
   },
-  "704": {
+  "786": {
    "cases": [
     "M-merge-base-second-2",
     "M-merge-base-second-128"
    ]
   },
-  "708": {
+  "790": {
    "cases": [
     "H-merge-bases-empty-merge",
     "M-no-common-ancestor",
     "M-merge-base-third-1"
    ]
   },
-  "717": {
+  "799": {
    "cases": [
     "L-ere-everything",
     "M-secret-both-changed",
     "M-secret-both-same-change"
    ]
   },
-  "721": {
+  "803": {
    "cases": [
     "M-secret-untracked-in-the-way",
     "M-collision-file",
     "M-collision-file-ignored"
    ]
   },
-  "732": {
+  "815": {
    "cases": [
     "L-merge-head-garbage",
     "L-merge-head-empty",
     "M-identity-missing"
    ]
   },
-  "733": {
+  "816": {
    "cases": [
     "G-merge-head-moves-before-merge",
     "N-merge-cannot-start",
     "N-merge-timeout-before"
    ]
   },
-  "736": {
+  "819": {
    "cases": [
     "N-merge-timeout-after",
     "N-merge-timeout-after-conflict"
    ]
   },
-  "738": {
+  "822": {
    "cases": [
     "N-merge-fails-after-1",
     "N-merge-fails-after-2",
     "N-merge-fails-after-128"
    ]
   },
-  "743": {
+  "827": {
    "cases": [
     "H-listing-no-final-nul-merge",
     "M-secret-renamed-to-secret",
     "M-secret-theirs-renames-to-secret"
    ]
   },
-  "763": {
+  "847": {
    "cases": [
     "H-merge-bases-twice-merge",
     "M-conflict",
     "M-diff-changed"
    ]
   },
-  "769": {
+  "853": {
    "indirect": "終了 3 の停止を、途中のまま投げ直す行。行の番号は、元の所のまま残る",
    "cases": [
     "M-conflict",
@@ -470,7 +530,7 @@
     "M-multiple-merge-bases"
    ]
   },
-  "771": {
+  "855": {
    "indirect": "中断した後に、元の停止を投げ直す行。行の番号は、元の所のまま残る",
    "cases": [
     "M-secret-index-changed",
@@ -478,175 +538,161 @@
     "N-precheck-again-refused"
    ]
   },
-  "774": {
+  "858": {
    "cases": [
     "H-listing-few-fields-merge",
     "N-after-ls-files-not-utf8",
     "N-verify-parents-not-utf8"
    ]
   },
-  "785": {
+  "869": {
    "cases": [
     "O-result-binary",
     "O-result-binary-surrogate",
     "O-kind-gitlink"
    ]
   },
-  "788": {
+  "872": {
    "cases": [
     "O-ere-f-is-secret",
     "O-problem-secret"
    ]
   },
-  "800": {
+  "884": {
    "cases": [
     "O-problem-dotdot",
     "O-problem-slash-end",
     "O-problem-folder"
    ]
   },
-  "802": {
+  "886": {
    "cases": [
     "O-unsolved-101",
     "O-marker-untouched",
     "O-marker-start"
    ]
   },
-  "804": {
+  "888": {
    "cases": [
     "B-precheck-subdirectory-stage-resolved",
     "O-subdirectory",
     "O-result-index-other"
    ]
   },
-  "807": {
+  "891": {
    "cases": [
     "H-status-untracked-only-stage-resolved",
     "O-problem-empty-name",
     "O-problem-outside"
    ]
   },
-  "814": {
+  "898": {
    "cases": [
     "H-listing-last-stage-wide-stage-resolved",
     "O-add-does-nothing",
     "B-sigchld-stage-add-first-fails"
    ]
   },
-  "839": {
+  "923": {
    "cases": [
     "B-precheck-grafts",
     "C-shape-work-lost",
     "C-shape-work-changed"
    ]
   },
-  "850": {
+  "934": {
    "cases": [
     "D-previous-dotdot-other",
     "D-json-spaces",
     "D-json-big-integer-at"
    ]
   },
-  "864": {
+  "948": {
    "cases": [
     "B-sigchld-ere-fails-after-output",
     "D-overlap-joined",
     "D-overlap-removed-here"
    ]
   },
-  "878": {
+  "962": {
    "cases": [
     "E-branch-other",
     "E-branch-current-other",
     "E-branch-prefix"
    ]
   },
-  "880": {
+  "964": {
    "cases": [
     "E-unborn",
     "E-head-other",
     "H-git-fails-head"
    ]
   },
-  "882": {
+  "966": {
    "cases": [
     "B-sigchld-worktree",
     "B-sigchld-measure-worktree",
     "E-merge-in-progress"
    ]
   },
-  "884": {
+  "968": {
    "cases": [
     "E-change-staged-content",
     "E-change-staged-content-baseline",
     "E-change-staged-content-allowed"
    ]
   },
-  "893": {
+  "977": {
    "cases": [
     "E-baseline-head-other",
     "E-baseline-head-missing",
     "E-baseline-head-number"
    ]
   },
-  "895": {
+  "979": {
    "cases": [
     "E-baseline-ere-more",
     "E-baseline-ere-odd",
     "E-order-ere-before-content"
    ]
   },
-  "899": {
+  "983": {
    "cases": [
     "B-precheck-subdirectory-worktree",
     "E-change-content",
     "E-change-content-baseline"
    ]
   },
-  "902": {
+  "986": {
    "cases": [
     "E-change-secret-content",
     "E-change-secret-removed",
     "E-change-secret-is-fifo"
    ]
   },
-  "908": {
+  "992": {
    "cases": [
     "E-change-secret-content-baseline",
     "E-change-secret-content-allowed",
     "E-change-secret-removed-baseline"
    ]
   },
-  "911": {
+  "995": {
    "cases": [
     "E-untracked-secret-allowed",
     "E-tracked-secret-allowed"
    ]
   },
-  "914": {
+  "998": {
    "cases": [
     "E-untracked-gone",
     "E-untracked-gone-allowed",
     "E-baseline-untracked-odd"
    ]
   },
-  "96": {
-   "cases": [
-    "B-precheck-timeout-check",
-    "B-precheck-timeout-exclude",
-    "B-precheck-timeout-worktree"
-   ]
-  },
-  "968": {
+  "1052": {
    "cases": [
     "A-pair-before-dir"
-   ]
-  },
-  "98": {
-   "cases": [
-    "B-precheck-cannot-start-check",
-    "B-precheck-cannot-start-exclude",
-    "B-precheck-cannot-start-worktree"
    ]
   }
  },

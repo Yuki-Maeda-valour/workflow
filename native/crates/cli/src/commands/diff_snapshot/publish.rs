@@ -71,7 +71,7 @@ pub fn check_path(root: &Path, path: &[u8], patch: bool) -> Result<PathBuf> {
             path,
         ])));
     }
-    tools::mkdir_parents(&parent).map_err(|d| tool_failure(&d, 668))?;
+    tools::mkdir_parents(&parent).map_err(|d| tool_failure(&d, 901))?;
     let parent_path = PathBuf::from(os(&parent));
     let normalized = external_absolute(&parent_path, true)?
         .filter(|p| !p.as_os_str().is_empty())
@@ -94,13 +94,13 @@ struct Publication<'a> {
 }
 impl Drop for Publication<'_> {
     fn drop(&mut self) {
-        // cleanup_publish (242): `rm -f -- "$PATCH_ABS"` when only the patch was moved.
+        // cleanup_publish (274): `rm -f -- "$PATCH_ABS"` when only the patch was moved.
         if let (Some(patch), Some(report), Some(destination)) =
             (&self.patch, &self.report, self.patch_destination)
             && !patch.0.join("patch.tmp").exists()
             && report.0.join("out.tmp").exists()
         {
-            cleanup_step(242, (destination, false), || {
+            cleanup_step(274, (destination, false), || {
                 tools::remove_file(destination).err().unwrap_or_default()
             });
         }
@@ -134,10 +134,10 @@ pub fn publish(s: &Snapshot, body: &[u8], ops: &mut impl Operations) -> Result<(
             &outdir,
             b"/.diff-snapshot.XXXXXX",
         ])))),
-        1186,
+        1425,
     )?);
     let report_tmp = publication.report.as_ref().unwrap().0.join("out.tmp");
-    copy(ops, &raw_report, body, &report_tmp, 1187)?;
+    copy(ops, &raw_report, body, &report_tmp, 1426)?;
     if let Some(destination) = wanted {
         let patchdir = bytes::dirname(raw(destination.as_os_str()));
         publication.patch = Some(temp(
@@ -145,10 +145,10 @@ pub fn publish(s: &Snapshot, body: &[u8], ops: &mut impl Operations) -> Result<(
                 &patchdir,
                 b"/.diff-snapshot.XXXXXX",
             ])))),
-            1190,
+            1429,
         )?);
         let patch_tmp = publication.patch.as_ref().unwrap().0.join("patch.tmp");
-        copy(ops, &raw_patch, &s.patch_bytes, &patch_tmp, 1191)?;
+        copy(ops, &raw_patch, &s.patch_bytes, &patch_tmp, 1430)?;
         ops.sync(SyncPoint::BeforePatch)
             .map_err(|_| Failure::silent(20))?;
         s.checkpoint()?;

@@ -596,8 +596,8 @@ class FixedTests(unittest.TestCase):
             return json.loads((C.FIXTURES / name).read_text(encoding='utf-8'))
         rows = read('expected_old_compare_signals.json')['signals']
         points = [tuple(r[k] for k in ('layout', 'sub', 'scenario', 'tool', 'line', 'rust_point', 'occurrence')) for r in rows]
-        self.assertEqual((len(rows), len(set(points))), (699, 233))
-        self.assertEqual([r['signal'] for r in rows], ['TERM', 'INT', 'HUP'] * 233)
+        self.assertEqual((len(rows), len(set(points))), (843, 281))
+        self.assertEqual([r['signal'] for r in rows], ['TERM', 'INT', 'HUP'] * 281)
         self.assertTrue(all(r['stable'] for r in rows))
         faults = read('expected_old_compare.json')
         self.assertEqual([len(faults[k]) for k in ('faults', 'held_work', 'roots')], [45, 33, 10])
@@ -1021,7 +1021,7 @@ class SpecialFileTests(unittest.TestCase):
     def rust(self, code=33, stdout=STOP, stderr=b'', records=(raw(False),) * 4, **kw):
         return read(code, stdout, stderr, [self.wrote()], [dict(r, ppid=41) for r in records], **kw)
 
-    def work(self, code=33, stdout=WORK_STOP, stderr=C.SPECIAL_WORK_STDERR, records=(raw(True),) * 31, **kw):
+    def work(self, code=33, stdout=WORK_STOP, stderr=C.SPECIAL_WORK_STDERR, records=(raw(True),) * 43, **kw):
         return self.rust(code, stdout, stderr, records, **kw)
 
     def failures(self, new, case=None, stops=False, old=None, number=None, second=None, added=(set(), set())):
@@ -1094,7 +1094,7 @@ class SpecialFileTests(unittest.TestCase):
                 for code, text in ((0, self.WORK_OLD), (31, self.WORK_OLD.replace(b'normal', b'takeover')), (32, self.PASS_32), (0, NORMAL)):
                     self.assertIn('止まらずに通った', self.failures(self.work(code, text, b''), case)[0])
                 self.assertIn('逆の形', self.failures(self.work(0, self.WORK_OLD, b''), case, old=self.work())[0])
-                for new in (self.rust(records=(raw(True),) * 31), self.work(stderr=RETAKE), self.work(stderr=b''), self.work(20),
+                for new in (self.rust(records=(raw(True),) * 43), self.work(stderr=RETAKE), self.work(stderr=b''), self.work(20),
                             self.work(stderr=C.SPECIAL_WORK_STDERR.replace(b'sha256sum: -: Input/output error\n', b'')),
                             self.work(copies=1), self.work(records=(raw(True),) * (case.number - 1))):
                     self.assertIsNotNone(self.failures(new, case)[0])
@@ -1105,7 +1105,7 @@ class SpecialFileTests(unittest.TestCase):
 
     def test_only_the_observed_opener_is_hidden_and_only_in_two_cases(self):
         opened = [c for c, _ in C.full_cases() if getattr(c, 'opened', False)]
-        self.assertEqual([c.label for c in opened], [f'12 回目の git(rev-parse HEAD)の途中で、まだ書いていない作業ファイルの {work} が '
+        self.assertEqual([c.label for c in opened], [f'15 回目の git(rev-parse HEAD)の途中で、まだ書いていない作業ファイルの {work} が '
                                                      '/proc/self/mem へのリンクに変わる' for work in ('context-status.z', 'context-diff.bin')])
 
         def masked(*targets, fd=1):
@@ -1135,7 +1135,7 @@ class SpecialFileTests(unittest.TestCase):
         """前提の外に置くのは 14 件だけ(設定ファイル 8・下のリポジトリの作業ファイル 6)。同じ形の違いが別の件に出たら、run_quad が不合格にする。"""
         special = [c for c, runner in C.full_cases() if runner is C.run_special or c.group == C.SPECIAL or isinstance(c, C.Special)]
         self.assertEqual([c.label for c in special], [c.label for c in C.group_special()])
-        self.assertEqual([c.number for c in special], [1, 2, 3, 4] * 2 + [31, 30, 16, 16, 12, 12])
+        self.assertEqual([c.number for c in special], [1, 2, 3, 4] * 2 + [43, 42, 19, 19, 15, 15])
         self.assertEqual([c.retakes for c in special], [False] * 8 + [True] * 6)
         self.assertEqual({c.rust[0] for c in special if c.retakes}, {C.KILLED_CONTEXTS})
         for key in ((C.SELF_MEM[0], 'ほかの件'), C.SELF_MEM, C.SELF_PID, (C.SPECIAL, special[0].label), (C.SPECIAL, special[-1].label)):
@@ -1297,6 +1297,12 @@ class MutationTests(unittest.TestCase):
                 'Rustの compare(記録 O)が元のリポジトリを変えた: x')
         self.assertEqual(M.retake_failures('M ', text(*good), ''), 3)
         self.assertEqual(M.retake_failures('M ', text(), ''), 0)
+        # 群を絞っても流れる reftable の件: 数えるのは狙った群だけで、行は全部の群の失敗と合うこと
+        extra = '\nS3I-C: 群 E 使用先の違い(reftable): 2 件・組 12・失敗 1 件・いちばん長い件 5.1 秒\n'
+        row = '  異常: E 使用先の違い(reftable)/x: Mismatch: compare(記録 O): stdout: 違う\n'
+        self.assertEqual(M.retake_failures('M ', text(*good) + extra + row, ''), 3)
+        with self.assertRaises(AssertionError):
+            M.retake_failures('M ', text(*good) + extra, '')
         for bad in ('旧版の take と Rust の take の記録が違う(S3I-B の比較器で調べる)', 'Rustの take が失敗した(1)',
                     'config-check(記録 O): 終了値', 'compare: 旧版の結果が狙いと違う(狙い x / 今 y)', 'TimeoutExpired'):
             for rows in ((bad,), (*good, bad)):

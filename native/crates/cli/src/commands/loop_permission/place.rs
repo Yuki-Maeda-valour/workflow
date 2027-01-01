@@ -78,7 +78,9 @@ pub enum Piped {
 /// パイプラインの後ろの部分 1 つの度合い。
 pub fn piped_change(ctx: &Ctx<'_>, d: usize, command: &Command) -> Outcome<Piped> {
     let makes_folder = ["mkdir", "cp", "mv"];
-    if changes_tree_by_git(command) || makes_folder.iter().any(|name| command.starts_with(name)) {
+    if changes_tree_by_git(ctx, d + 1, command)?
+        || makes_folder.iter().any(|name| command.starts_with(name))
+    {
         return Ok(Piped::Folders);
     }
     let writes = |(redirect, target): &(Redirect, Option<Word>)| {
@@ -86,7 +88,8 @@ pub fn piped_change(ctx: &Ctx<'_>, d: usize, command: &Command) -> Outcome<Piped
         *redirect != Redirect::Read && target.is_some_and(|word| !eq(&word.text, "/dev/null"))
     };
     let writes = command.redirects.iter().any(writes)
-        || (words_may_write(&command.words) && !is_quiet_script(ctx, d + 1, &command.words)?);
+        || (words_may_write(ctx, d + 1, &command.words)?
+            && !is_quiet_script(ctx, d + 1, &command.words)?);
     Ok(if writes {
         Piped::Contents
     } else {

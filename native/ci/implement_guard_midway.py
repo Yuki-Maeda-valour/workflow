@@ -5,7 +5,7 @@
 - 作業用のフォルダ(`.work`・`.work-*`)の中のファイルを、開けない・フォルダ・別の物へのリンクなどに替える。
 - 記録か作業用のフォルダに `rm` が消せない物を置いて、本体へ罠の信号を送る(後始末の失敗)。
 
-`compare` は、ほかの比較器が比べない 3 つの形だけを流す(Rust がメモリに持つ物・標準入力へのリンク・取り直した 5 つのファイル)。
+`compare` は、ほかの比較器が比べない 4 つの形だけを流す(Rust がメモリに持つ物・標準入力へのリンク・取り直した 5 つのファイル・git に渡す環境の組)。
 
 途中のファイルを外から替える形は、比較の前提の外(2026-12-30 の決定。`compare` の一部の形は 2026-12-28 の決定)。
 - Rust がメモリに持つ物では、Rust の結果を「何も替えない旧版」と同じに固定する。`also` のある件は、同じ時点で設定か
@@ -13,7 +13,8 @@
 - 標準入力へのリンクでは、旧版は上限を超えて止まるか、終わらない。Rust の結果は、同じ所に `/dev/null` へのリンクを
   置いた旧版と比べる(Rust では、リンクの先が `/dev/null` になる)。`also` のある件は、本当の変化も同じ時点で起こす。
 比べるのは、終了値・標準出力・標準エラー・git の起動の列・置き場に残った物。
-伏せるのは、信号を送った git の番号・作業用のフォルダの名前・残った config-stream-* の名前の中のプロセス番号だけ。
+伏せるのは、信号を送った git の番号・作業用のフォルダの名前・残った config-stream-* の名前の中のプロセス番号・
+git に渡す環境を作る補助の一時のフォルダの名前(Rust の `git-env.d` にそろえる)だけ。
 止めた git・旧版の終了値・標準エラーに出た行番号は、midway.json に固定する(狙いが外れたまま「同じ」にならないようにする)。
 文の数がフォルダの深さで変わる件(STEPPED)は、数を除いて固定する。
 
@@ -34,6 +35,7 @@ SUBS = ('take', 'config-check', 'compare')
 SIGNALS = ('TERM', 'HUP', 'SEGV', 'INT', 'PIPE')
 WORK = re.compile(rb'\.work-[A-Za-z0-9]{6}')
 STREAM = re.compile(rb'(config-stream-\d+-)\d+')
+HELPER = re.compile(rb'(?<=/\.work/)tmp\.[A-Za-z0-9]{10}(?=/|$)')     # git に渡す環境を作る、旧版の補助の一時のフォルダ
 LINES = re.compile(rb'(?:line |\xe8\xa1\x8c )(\d+)')       # bash の文と ERR の罠の文(「行 <番号>」)の行番号
 HANG = 8            # 旧版が終わらない件の、時間の上限(秒)
 LANES = 4           # 同時に流す数
@@ -60,8 +62,8 @@ def during(observer, number, change, error):
 
 def mask_notice(stderr, pid):
     """bash が信号で終わった子を知らせる行の番号のうち、信号を送った git の pid と等しい物だけを伏せる(幅は 5 桁にそろえて
-    出る)。ほかの番号はそのまま残るので、比べる所で不一致になる。"""
-    return re.sub(rb'^(\S+: line \d+: )%5d (?=\S)' % pid, rb'\1<pid> ', stderr, flags=re.M)
+    出る。git の標準エラーを引用した文では、行の途中に出る)。ほかの番号はそのまま残るので、比べる所で不一致になる。"""
+    return re.sub(rb'(?m)((?:^|: )\S+: line \d+: )%5d (?=\S)' % pid, rb'\1<pid> ', stderr)
 
 
 def core_limit(value):
@@ -148,6 +150,7 @@ OVER = f'{STREAMS}-over'
 # 書いてから読むまでに git の起動が無い、メモリに持つ物。書いた後には替えられないので、
 # 旧版が書くより前の git の所で、フォルダを先に置く
 AHEAD = ('.work/untracked.sel.z', '.work/hooks.list', '.work/fsmeta.old2', '.work/fsmeta.new2')
+GUARD_ENV = '.work/git-env.z'     # git に渡す環境の組。補助の中の git の所で替えると、読み直す所で止まる
 ENDLESS = ('.work/config-keys.z', f'.work/{OVER}')     # git が何も書かないとき、旧版が終わらない物
 # 同じ時点で起こす、本当の変化 {名前: (変えるファイル, 足す中身)}。sub の付く 2 つは、下のリポジトリの物(リンクの件だけで使う)
 REAL = {'config': ('.git/config', b'[z]\n\tz = 1\n'), 'file': ('a.txt', b'z\n'),
@@ -268,7 +271,7 @@ class Lane:
         for pid in killed if what in SIGNALS or what == 'KILL' else ():
             err = mask_notice(err, pid)
         run.result = dataclasses.replace(run.result, stdout=out, stderr=err)
-        run.places = [(i, STREAM.sub(rb'\1<pid>', WORK.sub(b'.work', name)), *rest) for i, name, *rest in T.place_entries(self.world)]
+        run.places = [(i, STREAM.sub(rb'\1<pid>', HELPER.sub(b'git-env.d', WORK.sub(b'.work', name))), *rest) for i, name, *rest in T.place_entries(self.world)]
         run.ids = T.run_ids(run)
         self.clear()
         return run
@@ -384,7 +387,9 @@ def in_work(world, names):
     for name in names:
         for folder in folders(world.xdg / 'dev-workflow', name):
             for path in folder.rglob('*'):
-                if path.is_file() and not path.is_symlink() and 'config-stream' not in path.name:
+                # 補助の一時のフォルダの中の物は、Rust がメモリに持つ(途中で替える形は、比較の前提の外)
+                if path.is_file() and not path.is_symlink() and 'config-stream' not in path.name \
+                        and not HELPER.search(b'/.work/' + os.fsencode(path.parent.name)):
                     out[f'{name}/{path.relative_to(folder)}'] = path.stat().st_size
     return out
 
@@ -452,6 +457,8 @@ def events(lane, layout):
             # 取り直した 5 つのファイル。git が標準出力へ書いている途中の物も替える
             out += [(at, f'{word} {name}') for name in sorted(now) for word in ('gone', 'dir', 'closed')
                     if name.startswith('.work/new/') and seen.get(name) != now[name]]
+            out += [(at, f'{word} {GUARD_ENV}') for word in ('gone', 'dir', 'closed')
+                    if GUARD_ENV in now and seen.get(GUARD_ENV) != now[GUARD_ENV]]
             seen = now
             out += remade(at, now)
         return out
@@ -466,7 +473,7 @@ def events(lane, layout):
             out += [(at, f'{word} {name}') for at, name in found for word in ('gone', 'dir', 'closed')]
         return out
     out = [(at, 'KILL') for at in count] + [(at, SIGNALS[at % len(SIGNALS)]) for at in count]
-    # 罠が既定へ戻った副シェルの中の git(行 1672)では、知らせの行の形がほかと違う
+    # 罠が既定へ戻った副シェルの中の git(行 1728)では、知らせの行の形がほかと違う
     out += [(at, word) for at in count if b'--show-origin' in records[at - 1]['argv'] for word in ('TERM', 'HUP', 'SEGV')
             if (at, word) not in out]
     if lane.sub != 'take':
@@ -479,9 +486,9 @@ def events(lane, layout):
     out += links(lane, records, watched) + streams(records) + (ahead(records, watched) if lane.sub == 'take' else [])
     for at, now in zip(count, watched):       # 前の git から変わった物だけを、1 回ずつ変える
         # git の出力がパイプのときの空のファイルは、パイプの右側がこれから書く保存先。変えるのと書くのの、どちらが
-        # 先になるかで、旧版の文が毎回変わる
+        # 先になるかで、旧版の文が毎回変わる。git に渡す環境の組は、補助が始まる前に開いてあるので、空でも変わらない
         piped = records[at - 1]['fds'][1]['kind'] != 'file'
-        changed = [name for name in sorted(now) if seen.get(name) != now[name] and (now[name] or not piped)]
+        changed = [name for name in sorted(now) if seen.get(name) != now[name] and (now[name] or not piped or name == GUARD_ENV)]
         out += [(at, f'{word} {name}') for name in changed for word in ('gone', 'dir', 'closed')] + remade(at, now)
         seen = now
     return out

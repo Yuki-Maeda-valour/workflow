@@ -1,5 +1,5 @@
-//! 候補の経路の歩き(`candidate_row` :1513-1543・`candidate_walk` :1544-1605・`candidate_probe`
-//! :1606-1613)。綴りは正規化しない(`.git/..` も `node` の行になる。相対のリンクは、リンクの親から
+//! 候補の経路の歩き(`candidate_row` :1569-1599・`candidate_walk` :1600-1661・`candidate_probe`
+//! :1662-1669)。綴りは正規化しない(`.git/..` も `node` の行になる。相対のリンクは、リンクの親から
 //! 歩き直す)。重複した `/` は、同じ所の `node` の行をもう一度書く(旧版の `continue`)。
 //! `ORIGIN_MODE=compare`(S3I-C)では、記録へ書く代わりに、記録の次の行(`State::expected`)と比べる。
 //! 前後の歩きの記録(`config-before-<n>`・`config-after-<n>`)はメモリに持つ(決定の表)。
@@ -39,7 +39,7 @@ fn real_directory(path: &[u8]) -> bool {
     paths::is_dir(path) && !paths::is_link(path)
 }
 
-/// `missing_leaf_still_missing` :1499-1512。`first` は開始時に無かった最初のパス、`current` は今の無い所。
+/// `missing_leaf_still_missing` :1555-1568。`first` は開始時に無かった最初のパス、`current` は今の無い所。
 /// 間にあってよいのは通常のフォルダだけ。
 fn missing_leaf_still_missing(current: &[u8], first: &[u8]) -> bool {
     if !at_or_below(current, first) || paths::exists(current) || paths::is_link(current) {
@@ -69,7 +69,7 @@ fn missing_leaf_still_missing(current: &[u8], first: &[u8]) -> bool {
 }
 
 impl Take<'_> {
-    /// `candidate_row`。compare なら記録の行と比べる。take なら記録へ 1 行足す。旧版 :1515 は
+    /// `candidate_row`。compare なら記録の行と比べる。take なら記録へ 1 行足す。旧版 :1571 は
     /// `printf '%s\n' "$actual" >>"$CONFIG_RECORD"; return 0` なので、追記の失敗(bash の文は出る)を歩きの
     /// 成否に使わず、真で続ける。
     fn candidate_row(&mut self, parts: &[Part<'_>]) -> Flow<bool> {
@@ -90,7 +90,7 @@ impl Take<'_> {
         Ok(true)
     }
 
-    /// `candidate_row` の compare の枝 :1516-1542。
+    /// `candidate_row` の compare の枝 :1572-1598。
     fn compare_row(&mut self, actual: &[u8]) -> bool {
         let Some(expected) = self.config.expected.pop_front() else {
             return false;

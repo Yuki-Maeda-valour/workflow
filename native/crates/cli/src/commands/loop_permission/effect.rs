@@ -1,7 +1,9 @@
 //! コマンドが変えうる物の、字面だけでの見分け。形の検査は、そのコマンドの番に行う。
+use super::git_child::{hook_turned_off, read_git_settings};
 use super::lex::{Command, Redirect, Word};
-use super::paths::{eq, one_of};
-use crate::commands::environment_guard::pyops::starts_with;
+use super::paths::{Ctx, Outcome, eq, inside, isdir, join, one_of};
+use crate::commands::environment_guard::pyops::{Cps, concat, starts_with};
+use std::collections::HashSet;
 
 /// ファイルを作らず・消さず・動かさないコマンド。
 const QUIET_COMMANDS: [&str; 15] = [
@@ -69,9 +71,25 @@ pub fn is_quiet(name: &[u32]) -> bool {
     one_of(name, &QUIET_COMMANDS)
 }
 
-/// `args` は、`git` の後ろの単語。
-fn git_effect(args: &[Word]) -> GitEffect {
+/// `place` で動く Git に、打ち消していない設定の hook がありうるか。前の部分が設定を変えうるなら、あるものとして扱う。
+fn git_hooks_left(ctx: &Ctx<'_>, d: usize, place: Cps, off: &HashSet<Cps>) -> Outcome<bool> {
+    let mut held = ctx.git_settings.borrow_mut();
+    if !held.contains_key(&place) {
+        let settings = read_git_settings(ctx, d + 1, &place)?;
+        held.insert(place.clone(), settings);
+    }
+    let settings = &held[&place];
+    Ok(!settings.hooks.is_subset(off)
+        || settings
+            .sources
+            .iter()
+            .any(|source| ctx.may_change(source, false)))
+}
+
+/// `args` は、`git` の後ろの単語。設定の hook は、どの副コマンドでも動きうる。
+fn git_effect(ctx: &Ctx<'_>, d: usize, args: &[Word]) -> Outcome<GitEffect> {
     let (mut rest, mut hooks_off) = (args, false);
+    let (mut place, mut off) = (ctx.cwd.clone(), HashSet::new());
     let subcommand = loop {
         let Some((word, after)) = rest.split_first() else {
             break &[][..];
@@ -81,42 +99,61 @@ fn git_effect(args: &[Word]) -> GitEffect {
             let value = after.first();
             hooks_off |= eq(word, "-c")
                 && value.is_some_and(|value| eq(&value.text, "core.hooksPath=/dev/null"));
+            let empty = Word::default();
+            let value = value.unwrap_or(&empty);
+            if eq(word, "-c") {
+                off.extend(hook_turned_off(&value.text).map(<[u32]>::to_vec));
+            } else {
+                let target = if value.tilde() {
+                    concat(&[&ctx.settings.home, &value.text[1..]])
+                } else {
+                    value.text.clone()
+                };
+                place = ctx.realpath(d, &join(&place, &target))?;
+            }
             rest = after.get(1..).unwrap_or_default();
         } else if one_of(word, &SAFE_GIT_GLOBALS) || starts_with(word, "-c") {
             hooks_off |= eq(word, "-ccore.hooksPath=/dev/null");
+            if starts_with(word, "-c") {
+                off.extend(hook_turned_off(&word[2..]).map(<[u32]>::to_vec));
+            }
             rest = after;
         } else {
             break word;
         }
     };
-    if one_of(subcommand, &GIT_QUIET_COMMANDS) {
+    let effect = if one_of(subcommand, &GIT_QUIET_COMMANDS) {
         GitEffect::Nothing
     } else if one_of(subcommand, &GIT_NO_TREE_COMMANDS)
         || (hooks_off && one_of(subcommand, &GIT_HOOK_COMMANDS))
     {
         GitEffect::State
     } else {
-        GitEffect::Tree
+        return Ok(GitEffect::Tree);
+    };
+    if !inside(&place, &ctx.wt) || !isdir(&place)? || git_hooks_left(ctx, d + 1, place, &off)? {
+        return Ok(GitEffect::Tree);
     }
+    Ok(effect)
 }
 
 /// 何かを変えうるコマンドか。変えないと分かっている物だけを外す。
-pub fn may_write(command: &Command) -> bool {
+pub fn may_write(ctx: &Ctx<'_>, d: usize, command: &Command) -> Outcome<bool> {
     let writes = |(redirect, target): &(Redirect, Option<Word>)| {
         *redirect != Redirect::Read && target.is_some()
     };
-    command.redirects.iter().any(writes) || words_may_write(&command.words)
+    Ok(command.redirects.iter().any(writes) || words_may_write(ctx, d, &command.words)?)
 }
 
 /// 向け先を除いて、何かを変えうるコマンドか。
-pub fn words_may_write(words: &[Word]) -> bool {
-    words.split_first().is_some_and(|(name, args)| {
-        if eq(&name.text, "git") {
-            git_effect(args) != GitEffect::Nothing
-        } else {
-            !is_quiet(&name.text)
-        }
-    })
+pub fn words_may_write(ctx: &Ctx<'_>, d: usize, words: &[Word]) -> Outcome<bool> {
+    let Some((name, args)) = words.split_first() else {
+        return Ok(false);
+    };
+    if eq(&name.text, "git") {
+        return Ok(git_effect(ctx, d + 1, args)? != GitEffect::Nothing);
+    }
+    Ok(!is_quiet(&name.text))
 }
 
 /// ファイルを読み書きしないと分かっている物か。
@@ -131,14 +168,18 @@ pub fn touches_no_file(command: &Command) -> bool {
 }
 
 /// 作業ツリーとリンクを変えうる Git か。
-pub fn changes_tree_by_git(command: &Command) -> bool {
-    command
-        .words
-        .split_first()
-        .is_some_and(|(name, args)| eq(&name.text, "git") && git_effect(args) == GitEffect::Tree)
+pub fn changes_tree_by_git(ctx: &Ctx<'_>, d: usize, command: &Command) -> Outcome<bool> {
+    match command.words.split_first() {
+        Some((name, args)) if eq(&name.text, "git") => {
+            Ok(git_effect(ctx, d + 1, args)? == GitEffect::Tree)
+        }
+        _ => Ok(false),
+    }
 }
 
 /// リンクを戻すか置くと分かっている物か。
-pub fn may_place_links(command: &Command) -> bool {
-    changes_tree_by_git(command) || command.starts_with("cp") || command.starts_with("mv")
+pub fn may_place_links(ctx: &Ctx<'_>, d: usize, command: &Command) -> Outcome<bool> {
+    Ok(changes_tree_by_git(ctx, d + 1, command)?
+        || command.starts_with("cp")
+        || command.starts_with("mv"))
 }

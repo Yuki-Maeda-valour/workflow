@@ -41,9 +41,34 @@ ship-task の Phase 4.5(PR を開く前に、取り込み先の最新を作業�
 
 ## 3. 手順
 
+**git 設定の照合**(対話だけ。無人は unattended-mode.md の控え方のまま)。作業の途中で git の設定が変わると止まる。別のブランチの追跡の設定の変化では止まらない。
+
+- 初めの値: 作業ブランチへ切り替えた直後、実装を始める前に、次の出力を「初めの値」として控える。切り替える前には控えない(取り込み先のブランチでは、終了コード 2 で止まる)。
+
+  ```
+  python3 -B {ship-task の}scripts/git-config-tracking.py --dir=<公開するルート> --base=<デフォルトブランチ>
+  ```
+
+- 照らす: 取り込み(手順 2)と公開(Phase 5)のそれぞれの直前に、次を流す。終了コード 0 のときだけ、標準出力の値を `--config-digest=<控える値>` の `<控える値>` に入れる。前に出た値を使い回さない。
+
+  ```
+  python3 -B {ship-task の}scripts/git-config-tracking.py --dir=<公開するルート> --base=<デフォルトブランチ> --expect=<初めの値>
+  ```
+
+- 終了コード 1 は、設定が変わったので止める(手順 2 の「git 設定のダイジェストが控える値と違うとき」と同じ)。2 は、設定を読めない・作業ブランチにいない(取り込み先のブランチか detached HEAD)・取り込み先のブランチが手元に無いなどで、確かめられないので止める。
+- 比べないのは、次の 2 つだけ。
+  - 作業ブランチと取り込み先のほかのブランチの、`remote`・`merge`・`base`・`gh-merge-base` の 4 つのキー。
+  - どのブランチでも、`vscode-merge-base` のキー(VS Code が、開いているブランチに書く。`git` もこの手順も読まない)。
+- 上の 2 つに当たる行でも、次のときは比べる。
+  - `remote` の値が URL・パス・`.`・登録の無い名前の行と、`merge`・`base` の値が `refs/heads/`・`refs/remotes/` で始まらない行と、`gh-merge-base`・`vscode-merge-base` の値が空か、空白か制御文字を含む行。
+  - 設定に読み込み(`include`)があるとき(全部の行を比べる)。
+- 初めの値を失ったときは、今の設定から取り直した値で代えない。止めて人に知らせる(実装の間に足された設定を、正しい値として扱ってしまうため)。
+- このスクリプトは旧版だけである(Rust 版は無い)。無人の実行では、終了コード 2 で止まる。
+
 0. 公開するルートで `origin-repo.py` を実行し、判定を保持する(Phase 5 の 1 でも使う)。
    - `repo` が null なら、Phase 4.5 を行わない。
    - Issue 方式は、保持した Issue の `repo` と同じことも確かめる([github-issue.md](../../do-task/references/github-issue.md) §6)。
+   - 手順 2 と公開のそれぞれの直前に、上の「git 設定の照合」を行う。
 1. 取り込みの前の根拠: 最後の commit の状態の記録で `verify --mode commit` と `pr-evidence` を行い、出力と D を保持する。
    - この状態の記録の入口には、元の ERE の列(その記録を作ったときの列。E0)を渡す。
    - Issue 方式は先に本文を取り直し、R(本文ダイジェスト〈本文から計算した短い値。本文が変わると値も変わる〉)と生の本文を確かめる。
@@ -53,7 +78,7 @@ ship-task の Phase 4.5(PR を開く前に、取り込み先の最新を作業�
    - 起動の字面(引数はすべて書く。`<ERE>` には E0 を渡す):
 
      ```
-     python3 {ship-task の}scripts/integrate-guard.py merge --dir=<管理ルート> --branch=<作業ブランチ> --reviewed-sha=<D> --base=<デフォルトブランチ> --repo=<repo> --exclude-ere=<ERE>
+     python3 {ship-task の}scripts/integrate-guard.py merge --dir=<管理ルート> --branch=<作業ブランチ> --reviewed-sha=<D> --base=<デフォルトブランチ> --repo=<repo> --config-digest=<控える値> --exclude-ere=<ERE>
      ```
 
    - `up-to-date`・`merged` は手順 4 へ、`needs-review` は手順 3 へ進む。
@@ -61,6 +86,9 @@ ship-task の Phase 4.5(PR を開く前に、取り込み先の最新を作業�
      - 事前検査で承認が要るもの(filter・include・textconv・インデックスの印など)が見つかったとき。
      - 取り込み先がそれを足したとき。
      - merge driver の設定があるとき。
+     - git 設定のダイジェストが控える値と違うとき(取りに行く前に止まる)。控える値はハッシュ値なので、どの項目が変わったかは分からない。
+       - 今の設定の項目の名前(`git config --show-scope --includes --name-only --list`)のうち、範囲が `local` と `worktree` の物だけを示し、値は書かない。
+       - 人が中身を確かめて、続けてよいと答えたら、`--expect` を付けずに取り直した値を、新しい初めの値にする。続けて照らし直す。
      - 作業ツリーの名前のぶつかり・作業が取り込み先に含まれるとき。
      - 取り込みの途中の状態が残ったとき(時間切れを含む。§9)。
    - 終了コード 4(`secret-overlap`)は、機密のファイルの取り込みをレビューできないので止める。そのパスの名前(中身は書かない)を示して、人が取り込むよう知らせる。
@@ -140,7 +168,7 @@ ship-task の Phase 4.5(PR を開く前に、取り込み先の最新を作業�
 
 | サブコマンド | 引数 |
 |---|---|
-| `merge` | `--dir`・`--branch`・`--reviewed-sha`・`--base`・`--repo`(host/owner/name の形)・`--exclude-ere` |
+| `merge` | `--dir`・`--branch`・`--reviewed-sha`・`--base`・`--repo`(host/owner/name の形)・`--exclude-ere`。任意で `--config-digest`(手順では必ず渡す。渡さないと、接続の補助の設定がリポジトリの中にあるとき止まる) |
 | `stage-resolved`・`commit` | `--dir`・`--branch`・`--reviewed-sha`・`--base-sha`・`--exclude-ere`・`--merge-result`・`--expect-merge-result-sha256` |
 | `check` | `--dir`・`--sha`・`--reviewed-sha`・`--base-sha`・`--exclude-ere` |
 | `worktree` | `--dir`・`--branch`・`--head`・`--exclude-ere`。任意で `--baseline` と `--expect-baseline-sha256`(2 つは一緒に渡す)・`--allow-path`(繰り返せる) |
@@ -177,7 +205,8 @@ ship-task の Phase 4.5(PR を開く前に、取り込み先の最新を作業�
 **事前検査**: `diff-snapshot --precheck` を `--accept` なしで通す([起動の形](../../do-task/references/runtime-requirements.md#diff-スナップショットと実装の前後の保護の起動))。
 
 - どのサブコマンドも、作業ツリーや保存済みの中身を読む前に行う。`merge` は merge の後にも行い、通らなければ merge を中断する。
-- 止めるときの文: `事前検査が止めた`・`取り込みを始められない`(作業ツリーは変わっていない)・`取り込みの途中の状態が残った`・`取り込み先が足すファイルと同じ名前のものが作業ツリーにある`・`印の無い衝突`・`作業ツリーの中身が HEAD と違う`。
+- 止めるときの文: `事前検査が止めた`・`取り込みを始められない`(作業ツリーは変わっていない)・`取り込みの途中の状態が残った`・`取り込み先が足すファイルと同じ名前のものが作業ツリーにある`・`印の無い衝突`・`作業ツリーの中身が HEAD と違う`・`git の設定が取り込みの間に変わった`。
+  - `git の設定が取り込みの間に変わった` は、取り込みの commit を作った後にも出る。そのときは commit がブランチに残っている。公開に使わず、人が設定と commit を確かめる。
 
 **merge の起動と時間切れ**:
 

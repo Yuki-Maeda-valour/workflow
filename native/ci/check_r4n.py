@@ -32,8 +32,9 @@
   bare の ref と、偽の `git-remote-https` と偽の `ssh` の記録で、旧版と Rust の両方を期待(`sent`)と照らしてから比べる。
 - 旧版の呼出履歴の File 欄は、旧スクリプトと本家の標準ライブラリのパスだけを固定名(publish-guard.py・argparse.py
   など。2026-11-11 17:58・21:35 の決定)にしてから比べる。起動の失敗の `Current thread` の値は形だけを比べる(17:45)。
-- 群 existing は、既存のテスト scripts/test_publish_guard.py の 19 件を、検査入口へ向けて流す 1 件のケース。
-  `GUARD` を起動したテストがちょうど 19 件で、全件が通ったときだけ合格にする(skip も不合格)。
+- 群 existing は、既存のテスト scripts/test_publish_guard.py の 22 件を、検査入口へ向けて流す 1 件のケース。
+  `GUARD` を起動したテストがちょうど 22 件で、全件が通ったときだけ合格にする(skip も不合格。
+  設定の hook を動かさない 2.54 より古い git での、その hook のテスト 1 件だけを除く)。
 - 故障の注入: 旧版には native/ci/r4n_fault_shim.c を共有ライブラリにして差し込み、Rust には R4N_FAULT で同じ規則を渡す。
 - 呼出履歴が途中で切れるケース(write2:budget:N)は、2026-11-11 22:26・22:38 の決定のとおり、切る規則を外した旧版の
   標準エラーを固定名にしてから N バイトで切ったものを期待にする。固定名の出力が N バイトに収まる(旧版だけが切れる)ときは、
@@ -77,6 +78,8 @@ sys.path.insert(0, str(HERE))
 from support_native import run_command  # noqa: E402
 import support_proc  # noqa: E402
 from check_r4u import direct_executable, read_pty  # noqa: E402
+import git_env_standin  # noqa: E402
+import stages  # noqa: E402
 
 SCRIPTS = ROOT / "plugins/dev-workflow/skills/ship-task/scripts"
 LEGACY_NAMES = ("publish-guard.py", "origin-repo.py", "git-config-digest.py")
@@ -174,6 +177,8 @@ MESSAGE_UNITS = {
     ("Git の公開前後の照合または送信が失敗した",): {2, 3, 4},
     ("外部コマンドが時間切れ",): {2, 3, 4, 5},
     ("外部コマンドを起動できない",): {2, 3, 4, 5},
+    ("git に渡す環境を作れない",): {2, 4},
+    ("Git の設定が公開の間に変わった(送信は済んでいる)",): {4},
     ("公開前のローカル照合が失敗した",): {3},
     ("origin の判定を読めない",): {3},
     ("origin の送信先が固定リポジトリと一致しない",): {3},
@@ -196,11 +201,11 @@ MESSAGE_UNITS = {
     ("作成済み PR ", " の照合結果を読めない"): {5},
     ("作成済み PR ", " が固定した repository/head/base/SHA と一致しない"): {5},
 }
-MESSAGE_COUNT = 33
+MESSAGE_COUNT = 35
 
 FILE_LINE = re.compile(rb'^  File "([^"\n]*)", line (\d+), in ([^\n]*)$', re.M)
 THREAD_RE = re.compile(rb"Current thread 0x([0-9a-f]+) \(most recent call first\):")
-UNIT1_LEGACY_LINES = {315, 318, 319, 329}
+UNIT1_LEGACY_LINES = {383, 386, 387, 397}
 
 
 class Failure(Exception):
@@ -396,10 +401,13 @@ def main():
                 continue
             if line == b"connect git-receive-pack\n":
                 # 状態の JSON の "1"・"2" が、1 回目(送信)と 2 回目(dry-run)のつなぎの応答を決める
-                # (stderr を標準エラーへ直接書く。code があれば、つながずに終わる)。無ければ、そのままつなぐ。
+                # (stderr を標準エラーへ直接書く。config は作業のリポジトリの設定に書く。code があれば、つながずに終わる)。無ければ、そのままつなぐ。
                 reply = remote_reply(log, state_path)
                 sys.stderr.buffer.write(bytes.fromhex(reply.get("stderr", "")))
                 sys.stderr.buffer.flush()
+                if "config" in reply:
+                    # 送っている間に、作業のリポジトリの設定が変わった形(git は作業ツリーの中で動いている)。
+                    os.spawnv(os.P_WAIT, git, ["git", "config", *reply["config"]])
                 if "code" in reply:
                     return int(reply["code"])
                 sys.stdout.buffer.write(b"\n")
@@ -464,6 +472,9 @@ def lookup(state, args):
     """応答の選び方: 大域の指定の後の語の並びの、長い前方一致から順に探す。同じ長さでは、呼んだ側の印の付いた鍵
     (`parent:`〈publish-guard。core.quotePath=false の 26 語〉か `child:`〈確かめの子。24 語〉)を先に見る。
     末尾が `$` の鍵は、語の並びの全体と一致するときだけ選ぶ(`child:remote$` は `remote get-url …` に当てない)。"""
+    if "core.quotePath=false" in args and "commit.gpgSign=false" not in args:
+        # git に渡す組を作る補助の git は、いつも本物へ替わる
+        return None
     who = "parent" if "core.quotePath=false" in args else "child"
     found = words(args)
     for length in range(len(found), 0, -1):
@@ -613,6 +624,16 @@ def build_recorder(directory):
     return target
 
 
+def git_env_tools(directory):
+    """git に渡す組を作る補助(`diff-snapshot.sh --git-env`)が使う道具だけを、専用の PATH に足す。"""
+    # 代用品(Mac)は、bash のほかを使わない。
+    for name in ("bash",) if git_env_standin.needed() else ("bash", "mktemp", "rm", "timeout", "true"):
+        found = shutil.which(name)
+        if found is None:
+            raise Failure(f"{name} が無い")
+        (directory / name).symlink_to(os.path.realpath(found))
+
+
 def build_fakes(temp, real_git, bare):
     fakes = temp / "fakes"
     fakes.mkdir()
@@ -625,6 +646,7 @@ def build_fakes(temp, real_git, bare):
     bin_dir.mkdir()
     # 専用の PATH: 本物の git への symlink・偽の ssh・呼ばれたら失敗して記録する偽の gh だけ。
     (bin_dir / "git").symlink_to(real_git)
+    git_env_tools(bin_dir)
     ssh_state = fakes / "ssh-state.json"
     ssh = write_fake(bin_dir / "ssh", helper, logs / "ssh.jsonl", "ssh", "ssh", (bare, real_git, ssh_state))
     path_gh = write_fake(bin_dir / "gh", helper, logs / "path-gh.jsonl", "path-gh", "gh-fail")
@@ -661,6 +683,7 @@ def build_fakes(temp, real_git, bare):
         directory.mkdir(parents=True)
         (directory / "ssh").symlink_to(ssh)
         (directory / "gh").symlink_to(path_gh)
+        git_env_tools(directory)
         if git is not None:
             git(directory / "git")
         paths[name] = ":".join([*(str(item) for item in extra), str(directory)])
@@ -705,6 +728,16 @@ def build_fakes(temp, real_git, bare):
 
 # ---------------------------------------------------------------- 旧版の写し
 
+def git_env_script(scripts):
+    """git に渡す組を作る補助を、旧版が探す場所(`../../do-task/scripts/`)に置く。"""
+    target = scripts.parents[1] / "do-task" / "scripts"
+    target.mkdir(parents=True)
+    if git_env_standin.needed():
+        git_env_standin.write_script(target / "diff-snapshot.sh")
+    else:
+        shutil.copyfile(SCRIPTS.parents[1] / "do-task/scripts/diff-snapshot.sh", target / "diff-snapshot.sh")
+
+
 def legacy_tree(temp, limits=None):
     """旧版の 3 本の写し(`skills/ship-task/scripts/`)。limits(git, gh, ssh, digest の字面)なら 4 行を置き換える。"""
     label = "product" if limits is None else "limits-" + "-".join(limits).replace(".", "_")
@@ -712,6 +745,7 @@ def legacy_tree(temp, limits=None):
     if scripts.is_dir():
         return scripts
     scripts.mkdir(parents=True)
+    git_env_script(scripts)
     values = None if limits is None else dict(zip(("git", "gh", "ssh", "digest"), limits))
     for name in LEGACY_NAMES:
         lines = (SCRIPTS / name).read_text().splitlines(keepends=True)
@@ -743,6 +777,7 @@ def layout_tree(temp, variant, base):
     if scripts.is_dir():
         return scripts
     scripts.mkdir(parents=True)
+    git_env_script(scripts)
     if variant == "symlink":
         # 兄弟の無いフォルダに、旧版への symlink だけを置く(`Path(__file__).with_name` は symlink の隣を見る)。
         (scripts / "publish-guard.py").symlink_to(base / "publish-guard.py")
@@ -1032,7 +1067,7 @@ def config_digest(ctx, directory):
 
 
 def push_url_digest(ctx, directory):
-    """作業ツリーの本当の push URL の確認値(旧版の :141-144 と同じ作り方)。"""
+    """作業ツリーの本当の push URL の確認値(旧版の :207-210 と同じ作り方)。"""
     urls = read_urls(ctx, str(directory), ctx.base_env, True)
     if urls is None or len(urls) != 1:
         raise Failure(f"push URL の確認値を作れない: {directory}: {urls}")
@@ -1085,7 +1120,7 @@ def check_reserved(case, env, side):
 
 
 class SafetyParser(argparse.ArgumentParser):
-    """旧版(publish-guard.py:301-313)と同じ 13 個の引数の parser。安全の確かめで実効値を読むだけに使う
+    """旧版(publish-guard.py:369-381)と同じ 13 個の引数の parser。安全の確かめで実効値を読むだけに使う
     (何も書かず、誤りと help では例外にして止める)。"""
 
     class Stop(Exception):
@@ -1692,7 +1727,7 @@ def execute_signal(ctx, case, side, env, argv, checked):
             time.sleep(0.005)
         while how != "stop" and not mark.exists():
             if process.poll() is not None or time.monotonic() > deadline:
-                raise Failure(f"{case.name}/{side}: 偽の git が待ちに入らない")
+                raise Failure(f"{case.name}/{side}: 偽の git が待ちに入らない({early_end(process)})")
             time.sleep(0.005)
         number = SIGNALS[name]
         if how != "stop" and number == signal.SIGINT:
@@ -1734,6 +1769,15 @@ def execute_signal(ctx, case, side, env, argv, checked):
     calls = ctx.fakes.read()
     return Result(process.returncode, stdout, stderr, calls, world_state(ctx), residue=residue(ctx), waited=waited,
                   start_refs=start_refs)
+
+
+def early_end(process):
+    """信号を送る前に止めた理由に足す、試す処理の終わり方。"""
+    if process.returncode is None:
+        return f"{RUN_TIMEOUT} 秒待っても、終わりもしない"
+    os.set_blocking(process.stderr.fileno(), False)      # 残った孫がパイプを持っていても、待たない
+    stderr = process.stderr.read1(65536) or b""
+    return f"終了 {process.returncode}・標準エラー {stderr[-600:]!r}"
 
 
 def stopped(process):
@@ -1955,6 +1999,23 @@ def first_call_difference(old, rust):
 CF_ENCODING = b"__CF_USER_TEXT_ENCODING"
 
 
+HELPER_SIGNALS = {signal.SIGALRM, signal.SIGCHLD, signal.SIGHUP, signal.SIGINT, signal.SIGQUIT, signal.SIGTERM}
+
+
+def without_launcher(call):
+    """組を作る補助の git の記録から、起動した物(旧版は bash の中の `timeout`・Rust は直の起動)で決まる 3 つを外したもの:
+    bash が付ける変数 `_` の値と、標準の 3 つの fd の種類(旧版は /dev/null と一時ファイル、Rust はパイプ)と、`timeout` が
+    既定へ戻す信号(HELPER_SIGNALS)の無視。"""
+    item = dict(call)
+    if "env" in item:
+        item["env"] = ["5f3d" if entry.startswith("5f3d") else entry for entry in item["env"]]
+    if item.get("state"):
+        item["state"] = {**item["state"], "fds": [fd[:2] if fd[0] < 3 else fd for fd in item["state"]["fds"]],
+                         "signals": ["" if number in HELPER_SIGNALS else how
+                                     for number, how in enumerate(item["state"]["signals"], 1)]}
+    return item
+
+
 def strip_calls(calls, notes=None, side=""):
     """偽の道具の記録のうち、実行ごとに変わる pid を外し、子の環境を並びによらない集合にしたもの
     (2026-11-11 22:31 の決定)。Mac の旧版の処理系が足す `__CF_USER_TEXT_ENCODING` だけは外して記録する(02:41)。"""
@@ -1971,6 +2032,8 @@ def strip_calls(calls, notes=None, side=""):
                     continue
                 kept.append(entry)
             item["env"] = sorted(kept)
+        if call.get("name") == "git" and "args" in call and for_git_env(call["args"]):
+            item = without_launcher(item)
         out.append(item)
     return out
 
@@ -2039,9 +2102,9 @@ def classify(result):
 
 
 # 旧版の関数の行の範囲と、そこで止まる段の単位(呼出履歴のいちばん内側の、補助でない旧版の行で決める)。
-LEGACY_RANGES = ((54, 80, None), (83, 103, 2), (106, 147, 3), (149, 171, 4), (174, 265, 5), (269, 274, 2),
-                 (275, 276, 3), (277, 281, 4), (282, 286, 2), (288, 289, 3), (290, 294, 4), (295, 297, 5),
-                 (300, 320, 1))
+LEGACY_RANGES = ((58, 146, None), (149, 169, 2), (172, 213, 3), (215, 237, 4), (240, 331, 5), (335, 340, 2),
+                 (341, 342, 3), (343, 348, 4), (349, 353, 2), (355, 356, 3), (357, 362, 4), (363, 365, 5),
+                 (368, 388, 1))
 
 
 def legacy_line_unit(line):
@@ -2072,9 +2135,20 @@ def git_words(args):
     return (words[index], words[index + 1:]) if index < len(words) else ("", [])
 
 
+def for_git_env(args):
+    """git に渡す組を作る補助の git か(公開の前後の git と確かめの子の、どちらの安全用の並びとも違う)。"""
+    given = {bytes.fromhex(arg) for arg in args}
+    return b"core.quotePath=false" in given and b"commit.gpgSign=false" not in given
+
+
+def own_git(calls):
+    """偽の git の記録のうち、組を作る補助の git を除いた物。"""
+    return [call for call in calls if call.get("name") == "git" and "args" in call and not for_git_env(call["args"])]
+
+
 def git_subcommands(calls):
     """偽の git の呼出しの記録(記録係が書いた行)の命令の並び。"""
-    return [git_words(call["args"])[0] for call in calls if call.get("name") == "git" and "args" in call]
+    return [git_words(call["args"])[0] for call in own_git(calls)]
 
 
 def git_call_unit(args):
@@ -2089,7 +2163,7 @@ def git_call_unit(args):
 
 def calls_unit(calls):
     """偽の git の呼出しの記録から、最後に起動した git の単位(記録が無ければ None)。"""
-    units = [git_call_unit(call["args"]) for call in calls if call.get("name") == "git" and "args" in call]
+    units = [git_call_unit(call["args"]) for call in own_git(calls)]
     return units[-1] if units else None
 
 
@@ -2175,10 +2249,15 @@ def legacy_messages(source):
             argument = node.args[0]
             if isinstance(argument, ast.Constant):
                 parts = (argument.value,)
+            elif isinstance(argument, ast.Call):
+                continue   # 組を作る部品の ValueError の文を、そのまま渡す(下で数える)
             else:
                 parts = tuple(value.value for value in argument.values if isinstance(value, ast.Constant))
             if parts not in found:
                 found.append(parts)
+        if (isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "ValueError"
+                and (node.args[0].value,) not in found):
+            found.append((node.args[0].value,))
         if (isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "print"
                 and node.args and isinstance(node.args[0], ast.Constant)
                 and any(keyword.arg == "file" for keyword in node.keywords)):
@@ -2627,7 +2706,7 @@ def unit2_cases():
     git_failed = "Git の公開前後の照合または送信が失敗した"
     pr_missing = "PR 公開に必要な固定値が無い"
     no_digest = "push-only に固定 push URL ダイジェストが無い"
-    no_launch = "外部コマンドを起動できない"
+    no_git_env = "git に渡す環境を作れない"
     timed_out = "外部コマンドが時間切れ"
     # 偽の git の呼出しの並び(local_checked_sha の rev-parse と cat-file)。
     rev_parse, both = ("rev-parse",), ("rev-parse", "cat-file")
@@ -2686,7 +2765,7 @@ def unit2_cases():
     add("local-pass-push-only", "local", good + ["--push-only", "--push-url-digest", "x"], unit=3,
         last="固定設定ダイジェストの形でない")
 
-    # decode: 各呼出元(:100・:103)の標準出力と標準エラーの非 UTF-8・`\r` の変換。
+    # decode: 各呼出元(:166・:169)の標準出力と標準エラーの非 UTF-8・`\r` の変換。
     for sub in ("rev-parse", "cat-file"):
         for stream in ("stdout", "stderr"):
             for label, data in (("ff", b"\xff"), ("truncated", b"ok\xe3\x81"), ("continuation", b"\xe3\x41"),
@@ -2728,8 +2807,8 @@ def unit2_cases():
                                    "--config-digest", "c", "--gh", "@GH@"] + stop5, path="none",
         send_guard={"path_free": True}, last=pr_missing)
     for name in ("no-git", "no-exec", "no-shebang", "enoexec"):
-        add(f"child-{name}", "child", good + stop5, path=name, last=no_launch)
-    add("child-e2big", "child", good + stop5, kind="e2big", last=no_launch)
+        add(f"child-{name}", "child", good + stop5, path=name, last=no_git_env)
+    add("child-e2big", "child", good + stop5, kind="e2big", last=no_git_env)
 
     # timeout-git: 直接の git の時間切れ(短い上限。旧版の写しの GIT_TIMEOUT と同じ値を Rust に渡す)。
     limits = ("2", "2", "2", "2")
@@ -2849,7 +2928,7 @@ def dash_dir(ctx, path):
 
 def unit3_cases():
     """単位 3 の群(origin・digest・pushurl・layout・timeout-child・timeout-real-child・sigint-child・sigterm-child)と、
-    群 decode の push-only の順 9 の呼出元(:141)。"""
+    群 decode の push-only の順 9 の呼出元(:207)。"""
     cases = []
 
     def add(name, group, argv, unit=3, **options):
@@ -3041,7 +3120,7 @@ def unit3_cases():
             last=push_changed, git_calls=full)
     add("pushurl-git-failed", "pushurl", push(), path=path, state={reply_key: {"code": 1}},
         last="Git の公開前後の照合または送信が失敗した", git_calls=full)
-    # decode: push-only の順 9 の呼出元(:141)の標準出力と標準エラーの非 UTF-8。
+    # decode: push-only の順 9 の呼出元(:207)の標準出力と標準エラーの非 UTF-8。
     for stream in ("stdout", "stderr"):
         for label, data in (("ff", b"\xff"), ("middle", b"ab\xffcd\xfe"), ("truncated", b"ok\xe3\x81")):
             add(f"decode-push-url-{stream}-{label}", "decode", push(), path=path,
@@ -3189,7 +3268,7 @@ def config_lock(ctx, path):
 
 
 def unit4_cases():
-    """単位 4 の群(push・remote・tracking・pushonly)と、群 decode の送る段の呼出元(:278・:291・:157・:170・:171)。
+    """単位 4 の群(push・remote・tracking・pushonly)と、群 decode の送る段の呼出元(:344・:358・:223・:236・:237)。
 
     PR の経路で追跡設定まで通るケースは、次の段(本文の読み込み)の形の誤りで止める(単位 5 の段なので unit は 5)。"""
     cases = []
@@ -3252,8 +3331,9 @@ def unit4_cases():
     # ほかの枝がある送り先では、送る枝だけが変わる。
     add("push-other-branch", "push", push(), prepare=seed_bare(branch="main", ahead=True), last=done,
         git_calls=push_before + two, sent=sent)
-    add("push-local-path", "push", push(), world=origin_urls(lambda ctx: str(ctx.bare)), last=done,
-        git_calls=push_before[:-2] + push_before[-1:] + two, sent=(True, 0))
+    # 手元のフォルダへは送らない(接続の種類を https と ssh に絞るので、git が拒む)。
+    add("push-local-path", "push", push(), world=origin_urls(lambda ctx: str(ctx.bare)), last=git_failed,
+        git_calls=push_before[:-2] + push_before[-1:] + one, sent=(False, 0))
     add("push-follow-tags", "push", push(), world=follow_tags, last=done, git_calls=push_before + two, sent=sent)
     add("push-hook", "push", push(), world=pre_push_hook, last=done, git_calls=push_before + two, sent=sent)
     for label, data in (("ff", b"\xff\n"), ("middle", b"ab\xffcd\xfe\n"), ("truncated", b"ok\xe3\x81")):
@@ -3269,6 +3349,16 @@ def unit4_cases():
     add("push-remote-stderr-utf8", "push", push(),
         remote_state={"1": {"stderr": hexed("受け側\r\n")}, "2": {"stderr": hexed("受け側\u2028\n")}}, last=done,
         git_calls=push_before + two, sent=sent)
+    # 流している間に、無効にする名前が設定に増えたら、送った後に止まる。関わらない設定では止まらない。
+    late = {"config": ["hook.r4n.command", "true"]}
+    changed = "Git の設定が公開の間に変わった(送信は済んでいる)"
+    for label, number in (("push", "1"), ("dry-run", "2")):
+        add(f"push-late-setting-{label}", "push", push(), world=world_steps(), remote_state={number: late},
+            last=changed, git_calls=push_before + two, sent=sent)
+        add(f"push-late-setting-pr-{label}", "push", pr(), world=world_steps(), remote_state={number: late},
+            last=changed, git_calls=pr_before + two, sent=sent)
+    add("push-late-setting-other", "push", push(), world=world_steps(),
+        remote_state={"1": {"config": ["r4n.x", "y"]}}, last=done, git_calls=push_before + two, sent=sent)
     add("push-remote-dies", "push", push(), remote_state={"1": {"code": 1}}, last=git_failed,
         git_calls=push_before + one, sent=refused)
     add("push-remote-dies-dry-run", "push", push(), remote_state={"2": {"code": 1}}, last=git_failed,
@@ -3778,7 +3868,7 @@ def check_body(source):
 
 def unit5_cases():
     """単位 5 の群(body・pr・url・json・timeout-gh・timeout-real-gh・sigint-gh・sigterm-gh・sigterm-body)と、
-    群 decode の gh の 2 つの呼出元(:236・:242)。どのケースも、手元の bare へ送った後の段で終わる。"""
+    群 decode の gh の 2 つの呼出元(:302・:308)。どのケースも、手元の bare へ送った後の段で終わる。"""
     cases = []
 
     def add(name, group, argv=(), last="", gh=None, body=None, base=None, **options):
@@ -4072,7 +4162,7 @@ def unit5_cases():
     json_case("digits-640", numbered("1" * 641), over.format(640, 641), env={"PYTHONINTMAXSTRDIGITS": "640"})
     json_case("digits-float", good[:-1] + ', "x": ' + "1" * 4301 + ".0}")
 
-    # decode: gh の 2 つの呼出元(:236・:242)の標準出力と標準エラーの非 UTF-8(終了値の確かめより先)。
+    # decode: gh の 2 つの呼出元(:302・:308)の標準出力と標準エラーの非 UTF-8(終了値の確かめより先)。
     for key in ("create", "api"):
         for stream in ("stdout", "stderr"):
             for label, data in (("ff", b"\xff"), ("middle", b"ab\xffcd\xfe"), ("truncated", b"ok\xe3\x81")):
@@ -4132,7 +4222,9 @@ def unit5_cases():
 # ---------------------------------------------------------------- 単位 6 のケース(既存のテストを Rust へ向ける)
 
 EXISTING_TESTS = ROOT / "scripts" / "test_publish_guard.py"
-EXISTING_COUNT = 19
+EXISTING_COUNT = 22
+# 設定の hook を動かさない git(2.54 より古い)では、この 1 件だけが飛ぶ。
+EXISTING_NEEDS_HOOKS = "test_programs_set_in_the_configuration_do_not_run"
 # 手元の 1 回は約 12 秒。CI の Mac の遅さの見込み(最大 7.9 倍)でも約 97 秒。
 EXISTING_TIMEOUT = 900
 # 差し替えた GUARD: 起動の印を 1 バイト足してから、受け取った引数のまま検査入口へ替わる(信号を仲介しない)。
@@ -4170,14 +4262,15 @@ suite = unittest.defaultTestLoader.loadTestsFromModule(tests)
 result = unittest.TextTestRunner(stream=sys.stderr, verbosity=1, resultclass=Result).run(suite)
 report.write_text(json.dumps({
     "ran": result.testsRun, "failed": [str(test) for test, _ in result.failures + result.errors],
-    "skipped": len(result.skipped), "expected_failures": len(result.expectedFailures),
+    "skipped": len([1 for test, _ in result.skipped if test.id().split(".")[-1] != sys.argv[5]]),
+    "without_hooks": len([1 for test, _ in result.skipped if test.id().split(".")[-1] == sys.argv[5]]), "expected_failures": len(result.expectedFailures),
     "unexpected_successes": len(result.unexpectedSuccesses), "used": Result.used,
     "outside": launches() - Result.inside}))
 """
 
 
 def check_existing_report(report):
-    """既存のテストの結果が合格か(ちょうど 19 件が検査入口を起動して通り、skip も余りも無い)。違えば Failure。"""
+    """既存のテストの結果が合格か(ちょうど EXISTING_COUNT 件が検査入口を起動して通り、skip も余りも無い)。違えば Failure。"""
     problems = []
     if report["failed"]:
         problems.append(f"落ちたテスト {report['failed']}")
@@ -4187,8 +4280,9 @@ def check_existing_report(report):
             problems.append(f"{label} {report[key]} 件")
     if report["ran"] != EXISTING_COUNT:
         problems.append(f"流したテストが {report['ran']} 件(ちょうど {EXISTING_COUNT} 件が必要)")
-    if len(set(report["used"])) != EXISTING_COUNT or len(report["used"]) != EXISTING_COUNT:
-        problems.append(f"差し替えた GUARD を起動したテストが {len(report['used'])} 件(ちょうど {EXISTING_COUNT} 件が必要)")
+    count = EXISTING_COUNT - report.get("without_hooks", 0)
+    if len(set(report["used"])) != count or len(report["used"]) != count:
+        problems.append(f"差し替えた GUARD を起動したテストが {len(report['used'])} 件(ちょうど {count} 件が必要)")
     if problems:
         raise Failure("既存のテスト: " + "・".join(problems))
 
@@ -4205,7 +4299,7 @@ def run_existing(ctx, tests=EXISTING_TESTS):
     scratch.mkdir()
     (tools / "python3").write_text(f'#!/bin/sh\nexec {shlex.quote(sys.executable)} "$@"\n')
     (tools / "python3").chmod(0o755)
-    for name in ("cat", "touch"):
+    for name in ("cat", "touch", "env", "grep"):
         found = shutil.which(name)
         if found is None:
             raise Failure(f"既存のテストに要る {name} が無い")
@@ -4214,7 +4308,8 @@ def run_existing(ctx, tests=EXISTING_TESTS):
     guard.write_text(EXISTING_GUARD.replace("@MARK@", repr(str(mark))).replace("@RUST@", repr(ctx.binary)))
     ctx.fakes.clear()
     env = dict(ctx.base_env, PATH=f"{ctx.base_env['PATH']}:{tools}", TMPDIR=str(scratch), PYTHONDONTWRITEBYTECODE="1")
-    done = run_command([sys.executable, "-B", "-c", EXISTING_DRIVER, str(tests), str(guard), str(mark), str(report)],
+    done = run_command([sys.executable, "-B", "-c", EXISTING_DRIVER, str(tests), str(guard), str(mark), str(report),
+                        EXISTING_NEEDS_HOOKS],
                        cwd=str(folder), env=env, timeout=EXISTING_TIMEOUT)
     ending = f"終了 {done.returncode}・標準エラーの終わり {done.stderr[-2000:].decode(errors='replace')!r}"
     if done.timed_out:
@@ -4222,7 +4317,11 @@ def run_existing(ctx, tests=EXISTING_TESTS):
     if done.returncode != 0 or not report.exists():
         raise Failure(f"既存のテストを流し終えられない({ending})")
     try:
-        check_existing_report(json.loads(report.read_text()))
+        found = json.loads(report.read_text())
+        version = git(ctx, "version").decode().split()[2].split(".")
+        if found["without_hooks"] and (int(version[0]), int(version[1])) >= (2, 54):
+            raise Failure("既存のテスト: 設定の hook を動かす git なのに、その hook のテストが飛んだ")
+        check_existing_report(found)
     except Failure as error:
         raise Failure(f"{error}({ending})") from None
     if ctx.fakes.read():
@@ -4231,7 +4330,7 @@ def run_existing(ctx, tests=EXISTING_TESTS):
 
 
 def unit6_cases():
-    """単位 6 の群(existing)。19 件のテストを 1 件のケースで流す(--jobs で分けても、1 つの子がまとめて流す)。"""
+    """単位 6 の群(existing)。22 件のテストを 1 件のケースで流す(--jobs で分けても、1 つの子がまとめて流す)。"""
     return [Case("existing-test-publish-guard", "existing", 6, [], kind="existing")]
 
 
@@ -4630,6 +4729,8 @@ E2BIG_LIMIT = 8 << 20
 # git だけが起動できない範囲の幅の下限(バイト)。真ん中から端まで(幅の半分の 75)が、__CF_USER_TEXT_ENCODING の分
 # (値を入れて約 50)より大きくなるように決めた。
 E2BIG_WIDTH = 150
+# 境目の大きさでは、同じ大きさでも結果がたまに変わる(Linux で 30 回に 1 回)。境目をもう一度試さず、この分だけ内側を使う。
+E2BIG_EDGE = 16
 
 
 def e2big_padding(ctx, case, env, argv, checked):
@@ -4648,7 +4749,7 @@ def e2big_padding(ctx, case, env, argv, checked):
         except OSError:
             return "start"
         lines = result.stderr.decode("utf-8", "replace").rstrip("\n").split("\n")
-        return "child" if lines[-1] == "外部コマンドを起動できない" else "ok"
+        return "child" if lines[-1] == case.last else "ok"
 
     low, high = 0, E2BIG_LIMIT
     if outcome(high) != "start":
@@ -4659,9 +4760,10 @@ def e2big_padding(ctx, case, env, argv, checked):
             low = middle
         else:
             high = middle
-    if outcome(high) != "child":
+    first = high + E2BIG_EDGE
+    if outcome(first) != "child":
         raise Failure(f"{case.name}: 旧版が起動でき、git だけが E2BIG になる大きさが無い")
-    first, low, high = high, high, E2BIG_LIMIT
+    low, high = first, E2BIG_LIMIT
     while high - low > 1:
         middle = (low + high) // 2
         low, high = (low, middle) if outcome(middle) == "start" else (middle, high)
@@ -4751,13 +4853,28 @@ class CaseRun:
     notes: list
 
 
+# 1 つの比較器が控える失敗の数。これより多ければ、共通の原因と見て残りを流さない(時間切れが続くと、ジョブの上限に当たるため)。
+FAILURES_KEPT = 20
+
+
 def run_cases(ctx, cases, done):
-    """ケースを順に流し、終わったものを done へ足す(途中で落ちても、そこまでの結果が残る)。"""
+    """ケースを順に流し、終わったものを done へ足す(途中で落ちても、そこまでの結果が残る)。落ちたケースは控えて残りを流し、最後に
+    まとめて不合格にする。落ちたケースは done へ足さないので、件数の照らしでも不合格になる。"""
+    failures = []
     for case in cases:
         begin, noted = time.monotonic(), len(ctx.notes)
-        old = run_case(ctx, case)
+        try:
+            old = run_case(ctx, case)
+        except Failure as error:
+            failures.append(str(error))
+            if len(failures) == FAILURES_KEPT:
+                failures.append(f"失敗が {FAILURES_KEPT} 件になったので、残りを流さない")
+                break
+            continue
         done.append(CaseRun(case.name, time.monotonic() - begin, None if old is None else old.stderr,
                             ctx.notes[noted:]))
+    if failures:
+        raise Failure("\n".join(failures))
 
 
 def finished_reruns(runs):
@@ -5045,18 +5162,22 @@ def main(argv=None):
     if args.worker is not None:
         return run_worker(args.worker, binary, args.old_python)
     print(f"R4N: {netns}")
+    if git_env_standin.needed():
+        git_env_standin.report("R4N")
     started = time.monotonic()
-    run_self_tests()
-    check_messages()
+    steps = stages.Stages("R4N", Failure)
+    steps.run("自己検査", run_self_tests)
+    steps.run("旧版の文の一覧", check_messages)
     if args.jobs == 1:
         total, skipped = compare_all(args, binary)
     else:
         with StopGuard() as guard:
             total, skipped = compare_all(args, binary, guard)
+    steps.finish()
     scope = f"--only {args.only}" if args.only else f"単位 {args.through_unit} まで"
     unavailable = f"・未実施 {skipped} 件(成功に数えない)" if skipped else ""
     print(f"R4N: 合格({scope}・{total} 件{unavailable}・{time.monotonic() - started:.1f} 秒)")
-    return 0
+    return git_env_standin.exit_code(0)
 
 
 def compare_all(args, binary, guard=None):

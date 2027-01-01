@@ -28,9 +28,9 @@ from harness import (Case, Mismatch, NotRun, PROBE_STUB, Slot, Tools, act, chang
                      tool_path, tool_requirements, tree)
 
 LEGACY = base.SCRIPTS / 'integrate-guard.py'
-LEGACY_SHA256 = '541d66aff51c177ba1e18a0339325ec7287736bdf0b93e0cbe822dcb1103953f'
+LEGACY_SHA256 = 'ce5c14a601adf87f455edee6cd9f6766715efde12aa7225ae6131cfd7247becd'
 SECRET = base.ROOT / 'plugins/dev-workflow/skills/do-task/scripts/secret-profiles.py'
-SECRET_SHA256 = '974fa799a14250966f64591f100c971b1cc43288b822be948b58c849944fee7a'
+SECRET_SHA256 = '5f0b2dbb4ebbe48bbbab45745b666b29f3e76700c914efbbf598baf453b45794'
 DIFF_SNAPSHOT = base.DIFF_SNAPSHOT
 IS_LINUX, MACHINE, PY = base.IS_LINUX, base.MACHINE, base.PY
 EXCLUDE = base.EXCLUDE
@@ -55,8 +55,8 @@ class Stop:
     """中継が、本体の `n` 回目の `words` を含む git で行う動作。`merging`・`tip`・`status` は、その時点の固定の期待。"""
     words: str
     when: str                        # after(本物の git を流し終えてから)か before(流さずに)
-    what: str                        # exit・sleep・signal・index(index を `value` のファイルのとおりに変えてから、流していなければ本物の git へ進む)
-    value: object                    # 数。index では、作業場所の中の `git update-index --index-info` の入力
+    what: str                        # exit・sleep・signal・config(設定を書いてから進む)・index(index を `value` のファイルのとおりに変えてから、流していなければ本物の git へ進む)
+    value: object                    # 数。config では `<名前>=<値>`。index では、作業場所の中の `git update-index --index-info` の入力
     merging: bool                    # MERGE_HEAD があるか
     tip: str = 'work'                # 今のブランチの先頭の、原本での名前。原本に無い commit なら `new`
     status: object = 0               # 本物の git の終了値。流さない件は None
@@ -168,7 +168,7 @@ class Tools(base.Tools):
         shutil.copy2(self.relay, self.bin / 'ssh')
 
     def compile(self, source, target, git, grep, *flags):
-        subprocess.run(['cc', '-O1', *flags, f'-DREAL_GIT="{git}"', f'-DREAL_GREP="{grep}"', '-o', str(target), str(source)], check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        subprocess.run(['cc', '-O1', *flags, f'-DREAL_GIT="{git}"', f'-DREAL_GREP="{grep}"', f'-DREAL_BASH="{tool_requirements()["bash"]}"', '-o', str(target), str(source)], check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
 
 
 # ---------------------------------------------------------------- 起動
@@ -182,7 +182,7 @@ def relay_lines(step, work=None):
             raise Mismatch('事前検査の子だけへ送る信号は、送り先を /proc で選ぶので、Linux だけで使う')
         words, n, number = step.child_signal
         lines.append(f'child\t{n}\t{words}\t{int(number)}')
-    lines += [f'rule\t{stop.n}\t{stop.words}\t{stop.when}\t{stop.what}\t{work.root / stop.value if stop.what == "index" else int(stop.value)}' for stop in step.stops]
+    lines += [f'rule\t{stop.n}\t{stop.words}\t{stop.when}\t{stop.what}\t{work.root / stop.value if stop.what == "index" else stop.value if stop.what == "config" else int(stop.value)}' for stop in step.stops]
     return ''.join(line + '\n' for line in lines)
 
 
@@ -603,7 +603,7 @@ def check_expectation(actual, wanted, index, own=False):
 
 # ---------------------------------------------------------------- 時点を決めない SIGINT
 
-# 旧版の `open_parent` は、`os.close(fd)`(351 行)の直後・`fd = child`(352 行)の前に信号が届くと、後始末(355 行)が同じ番号を
+# 旧版の `open_parent` は、`os.close(fd)`(414 行)の直後・`fd = child`(415 行)の前に信号が届くと、後始末(418 行)が同じ番号を
 # もう一度閉じる。その EBADF が信号を隠し、`read_entry` は「other」を返して、終了 1 の「中身が HEAD と違う」になる。
 HIDDEN = '二重に閉じて、信号が隠れた'
 RACES = base.RACES

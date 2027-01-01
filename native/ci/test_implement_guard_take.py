@@ -542,7 +542,7 @@ class LaunchSiteTests(unittest.TestCase):
 
     def test_a_line_without_the_tool_is_rejected(self):
         lines = C.OLD.read_text(encoding='utf-8').split('\n')
-        lines[2099 - 1] = '  : 書き換えた行'
+        lines[2155 - 1] = '  : 書き換えた行'
         with self.assertRaises(AssertionError):
             C.load_launch_sites('\n'.join(lines))
 
@@ -970,7 +970,7 @@ class UnwritableTests(unittest.TestCase):
         self.assertEqual({s: sum(p['stream'] > 0 for p in v['points']) for s, v in want.items()},
                          {'take': 7, 'config-check': 4, 'compare': 4})
         self.assertEqual({s: (v['gits'], len(v['points'])) for s, v in want.items()},
-                         {'take': ([30, 30], 30), 'config-check': ([6, 6], 6), 'compare': ([19, 19], 19)})
+                         {'take': ([36, 36], 36), 'config-check': ([6, 6], 6), 'compare': ([25, 25], 25)})
         for sub, table in want.items():
             self.assertEqual(C.UNWRITABLE.judge_fixed(sub, table, table), [])
             less = copy.deepcopy(table)
@@ -1010,15 +1010,20 @@ class MidwayTests(unittest.TestCase):
     def test_the_fixed_table_covers_every_promised_kind(self):
         cases = self.cases()
         count = collections.Counter((c['sub'], c['layout'], c['what'].split(' ')[0]) for c in cases)
-        self.assertEqual(len(cases), 450)
+        self.assertEqual(len(cases), 506)
         self.assertEqual({sub: sum(n for (s, *_), n in count.items() if s == sub) for sub in self.M.SUBS},
-                         {'take': 236, 'config-check': 128, 'compare': 86})
+                         {'take': 276, 'config-check': 128, 'compare': 102})
         # KILL は、起動の全部の回で流す
-        for sub, gits in (('take', 41), ('config-check', 11)):
+        for sub, gits in (('take', 53), ('config-check', 11)):
             self.assertEqual([c['at'] for c in cases if (c['sub'], c['layout'], c['what']) == (sub, 'every', 'KILL')], [*range(1, gits + 1)])
             for word in self.M.SIGNALS:
                 self.assertGreaterEqual(count[sub, 'every', word], 4, (sub, word))
             self.assertEqual(count[sub, 'every', 'hold'], {'take': 12, 'config-check': 6}[sub])
+        # git に渡す環境の組を読み直して止まる道: 文を出す所(行 1414・1423)と、捨てる所の両方
+        for sub in ('take', 'compare'):
+            stops = {(c['what'].split(' ')[0], tuple(c['lines'])) for c in cases
+                     if c['sub'] == sub and c['what'].endswith(f' {self.M.GUARD_ENV}') and c['rc'] == 1}
+            self.assertEqual(stops, {('gone', (1414, 1425)), ('dir', (1423, 1425)), ('gone', ()), ('dir', ())}, sub)
         keys = [(c['sub'], c['layout'], c['at'], c['what'], c.get('also')) for c in cases]
         self.assertEqual(len(set(keys)), len(keys))
 
@@ -1042,13 +1047,13 @@ class MidwayTests(unittest.TestCase):
             self.assertIsNone(self.M.IN_MEMORY.match(f'gone {name}'))
 
     def test_the_number_of_the_same_line_is_not_fixed_only_where_it_follows_the_depth(self):
-        # 固定した一覧で、数を固定しないのは 5 件だけ。旧版は 0 で終わり、出るのは行 1515 だけ
+        # 固定した一覧で、数を固定しないのは 5 件だけ。旧版は 0 で終わり、出るのは行 1571 だけ
         found = [case for case in self.cases() if self.M.STEPPED.match(case['what'])]
         self.assertEqual([(c['sub'], c['at'], c['what'].split(' ')[0]) for c in found],
                          [('config-check', 8, 'dir'), ('config-check', 9, 'dir'), ('config-check', 9, 'closed'), ('compare', 8, 'dir'), ('compare', 9, 'dir')])
         for case in found:
-            self.assertEqual((case['rc'], case['lines'], case['rust']), (0, [1515], 0))
-        line, other = b'x: line 1515: y\n', b'x: line 386: y\n'
+            self.assertEqual((case['rc'], case['lines'], case['rust']), (0, [1571], 0))
+        line, other = b'x: line 1571: y\n', b'x: line 386: y\n'
 
         def problems(err, what='dir .work/config-plan-record'):
             old, plain = self.ran(0, err=err), self.ran(0, err=b'')
@@ -1056,7 +1061,7 @@ class MidwayTests(unittest.TestCase):
             old.records = [{'argv': [b'git', b'x', b'HEAD']}]
             old, got = self.M.Lane.outcome(lane, 1, what)
             T = types.SimpleNamespace(compare_runs=lambda *_: None)
-            return self.M.judge(T, lane, {'at': 1, 'what': what, 'git': 'x HEAD', 'rc': 0, 'lines': [1515], 'rust': 0}, old, got, plain)
+            return self.M.judge(T, lane, {'at': 1, 'what': what, 'git': 'x HEAD', 'rc': 0, 'lines': [1571], 'rust': 0}, old, got, plain)
         for count in (1, 12, 17, 96):
             self.assertEqual(problems(line * count), [])
         for err in (b'', other, line * 17 + other, other + line):        # 1 回も出ない・ほかの行が混ざる
@@ -1120,12 +1125,12 @@ class MidwayTests(unittest.TestCase):
         self.assertTrue(all(case['rc'] != 0 for case in real))
 
     def test_the_promised_failures_are_there(self):
-        # 差 3: git が 4 つの信号で終わる件。行 1672 の git は、罠の無い副シェルなので、HUP でも行番号が付く
+        # 差 3: git が 4 つの信号で終わる件。行 1728 の git は、罠の無い副シェルなので、HUP でも行番号が付く
         cases = self.cases()
         for sub in ('take', 'config-check'):
             self.assertLessEqual({'KILL', 'SEGV', 'TERM', 'HUP'}, {case['what'] for case in cases if case['sub'] == sub})
         for word in ('HUP', 'SEGV'):
-            self.assertTrue([case for case in cases if case['what'] == word and 1672 in case['lines']], word)
+            self.assertTrue([case for case in cases if case['what'] == word and 1728 in case['lines']], word)
         # 差 4: sha256 の対象を開けない件(config-check は implement_guard_measure.py で測った 1 件)
         self.assertTrue([case for case in cases if case['sub'] == 'take' and 386 in case.get('lines', ())])
         faults = json.loads((HERE / 'implement_guard_compare_fixtures/expected_old_compare.json').read_text())['faults']

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""S3I-A専用比較。旧版 implement-guard.sh(sha256 42f34a93…)を変えず、同じ配置・同じ argv・同じ環境で、
+"""S3I-A専用比較。旧版 implement-guard.sh(sha256 3f31dad7…)を変えず、同じ配置・同じ argv・同じ環境で、
 検査専用入口 implement_guard_contract と比べる。
 
 - 起動は比較器の専用の関数(launch。新しいセッションを作らない。環境は並びのまま C の起動器で渡す)。
@@ -53,7 +53,7 @@ import support_git  # noqa: E402  準備の git の手入れを止める指定(#
 import support_proc  # noqa: E402  信号を受け取ったかの見分け(#623)
 USAGE_TXT = ROOT / 'native/crates/cli/src/commands/implement_guard/usage.txt'
 ERRNO_GLIBC = ROOT / 'native/crates/cli/src/commands/restore_taskmd/errno_glibc.rs'
-OLD_SHA256 = '42f34a93deebac59b6a6d36fb7a88b5ee408cc24fbf101da93acdd65dcaebf1a'
+OLD_SHA256 = '3f31dad7cf30390ade65d3490476dfe65b0568cb9b891b50508483756911b4e9'
 HELPER_SHA256 = '0f33bf55b247ec289acb935db0c24061617deebd6b6e6dc70c52738bfdf97a90'
 SYSTEM = 'linux' if sys.platform.startswith('linux') else 'darwin' if sys.platform == 'darwin' else 'other'
 LINUX = SYSTEM == 'linux'
@@ -2805,7 +2805,7 @@ def run_devnull(root):
 # ---- fd 0・1・2 を閉じた起動(08:55 の決定。旧版と Rust の固定期待をそれぞれ確かめ、互いには比べない) ----
 
 CLOSED_FDS = FIXTURES / 'closed_fds.json'
-CLOSED_FDS_FIXED = (32, 'd250be4ea93bea1c84243304d00ed4b38ce27f128eca48f204c932a5e0a3864f')   # (旧版と Rust の記録の数, sha256)
+CLOSED_FDS_FIXED = (32, '5ba65d7ff05f0150b1a5cadbe3a2be5be86473af2593f7fe230a6ac0f9e5bba8')   # (旧版と Rust の記録の数, sha256)
 CLOSED_FD_CASES = (
     ('-h', None, None, fixed(['-h'])),
     ('taskmd-diff same', standard, None, state_args('taskmd-diff')),
@@ -3840,7 +3840,7 @@ def judge_totals(compared, failures, problems):
 
 
 EXPECTED_OLD = FIXTURES / 'expected_old.json'
-EXPECTED_OLD_FIXED = (201, 'e7d63b548ee6066be24842be2e13e64f10623a8bb1478192660697979827aa79')   # (信号の地点の記録の数, sha256)
+EXPECTED_OLD_FIXED = (201, '30b1eb2a0e57ad0c2ade692d2b150c199aeaa2768dca4c83f82e21a417a651c0')   # (信号の地点の記録の数, sha256)
 
 
 # 単体テストと Mac の範囲が読む、測った表と固定期待(件数・sha256)。件数は、JSON は項目の数、表は # で

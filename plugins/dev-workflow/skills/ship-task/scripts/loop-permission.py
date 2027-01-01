@@ -64,6 +64,8 @@ SAFE_GIT_CONFIGS = {
     "core.sparseCheckout=false", "core.sparseCheckoutCone=false", "filter.lfs.smudge=", "filter.lfs.clean=",
     "filter.lfs.process=", "filter.lfs.required=false", "commit.gpgSign=false", "push.gpgSign=false",
 }
+# git の設定にある hook を、名前ごとに無効にする `-c` の値(名前は `diff-snapshot.sh --git-env --shell-names` が出す形だけ)
+HOOK_OFF = re.compile(r"hook\.([A-Za-z0-9._-]+)\.enabled=false")
 SAFE_GIT_GLOBALS = {"--no-pager", "--no-replace-objects", "--literal-pathspecs", "--no-literal-pathspecs"}
 SAFE_GIT_PREFIX = (
     "--no-pager", "--no-replace-objects",
@@ -233,6 +235,7 @@ class Ctx:
         self.links_moved = False  # 前の部分が symlink を動かすか消す
         self.may_place = False  # いま見ている部分がリンクを置いてよいか(後ろとパイプの相手が、ファイルに触らない物だけ)
         self.new_links: set[str] = set()  # 前の部分が symlink を置く場所(casefold した形)
+        self.git_settings: dict[str, tuple[set[str], set[str]]] = {}  # git が動く場所ごとの、設定の hook の名前と設定の出どころ
         self.tree_items = 0
         self.tree_start: float | None = None
 
@@ -1024,6 +1027,7 @@ def check_sed(ctx: Ctx, args: list[Word]) -> bool:
         target = ctx.resolve(path.text, path.tilde)
         if in_place:
             ctx.check_write(target, "sed -i の対象")
+            ctx.mark_changed([target], False)
         else:
             ctx.check_path_word(target)
     return in_place
@@ -1102,7 +1106,7 @@ def git_source_pathspec_safe(ctx: Ctx, loc: str, places: bool = False) -> bool:
         return True
     try:
         git_env = dict(os.environ)
-        git_env["GIT_NO_LAZY_FETCH"] = "1"
+        git_env.update(GIT_NO_LAZY_FETCH="1", GIT_ALLOW_PROTOCOL="none")
         git_prefix = ["git", "-C", ctx.wt, *SAFE_GIT_PREFIX]
         index = subprocess.run(
             [*git_prefix, "ls-files", "--stage", "-z", "--", rel],
@@ -1162,7 +1166,7 @@ def check_patch_links(ctx: Ctx, rest: list[Word]) -> None:
             configured = subprocess.run(
                 ["git", "-C", ctx.cwd, *SAFE_GIT_PREFIX, "config", "--get", "format.outputDirectory"],
                 stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                timeout=3, check=False, env={**os.environ, "GIT_NO_LAZY_FETCH": "1"},
+                timeout=3, check=False, env={**os.environ, "GIT_NO_LAZY_FETCH": "1", "GIT_ALLOW_PROTOCOL": "none"},
             ).returncode != 1
         except (OSError, subprocess.SubprocessError):
             configured = True
@@ -1247,6 +1251,21 @@ def check_git_read_options(subcommand: str, rest: list[Word]) -> None:
         raise other(f"Git {subcommand} の option を受け付けない: {text[:100]}")
 
 
+def safe_git_config(text: str) -> bool:
+    return text in SAFE_GIT_CONFIGS or HOOK_OFF.fullmatch(text) is not None
+
+
+def without_hook_off(options: list[str]) -> tuple[str, ...]:
+    """設定の hook を無効にする `-c` を除いた、共通オプションの並び。"""
+    kept: list[str] = []
+    for text in options:
+        if kept[-1:] == ["-c"] and HOOK_OFF.fullmatch(text):
+            kept.pop()
+        elif not (text.startswith("-c") and HOOK_OFF.fullmatch(text[2:])):
+            kept.append(text)
+    return tuple(kept)
+
+
 def _check_git_global_options(ctx: Ctx, args: list[Word]) -> int:
     """共通オプションを順に読み、変更先の cwd と元の引数上の位置を残す。"""
     i = 0
@@ -1255,11 +1274,11 @@ def _check_git_global_options(ctx: Ctx, args: list[Word]) -> int:
         if text in SAFE_GIT_GLOBALS:
             i += 1
         elif text == "-c":
-            if i + 1 >= len(args) or args[i + 1].text not in SAFE_GIT_CONFIGS:
+            if i + 1 >= len(args) or not safe_git_config(args[i + 1].text):
                 raise other("Git -c の key=value を受け付けない")
             i += 2
         elif text.startswith("-c") and text != "-c":
-            if text[2:] not in SAFE_GIT_CONFIGS:
+            if not safe_git_config(text[2:]):
                 raise other("Git -c の key=value を受け付けない")
             i += 1
         elif text == "-C":
@@ -1310,11 +1329,11 @@ def quiet_script(ctx: Ctx, words: list[Word]) -> bool:
 def git_place_piped(ctx: Ctx, command: dict) -> int:
     """同じパイプラインの後ろの部分が、作業フォルダの中身を変えうるか。0 = 変えない / 1 = 変えうる / 2 = フォルダも作る。"""
     words = command["words"]
-    if changes_tree_by_git(command) or (words and words[0].text in ("mkdir", "cp", "mv")):
+    if changes_tree_by_git(ctx, command) or (words and words[0].text in ("mkdir", "cp", "mv")):
         return 2
     if any(target is not None and op != "<" and target.text != "/dev/null" for op, _, target in command["redirs"]):
         return 1
-    return int(may_write({"words": words, "redirs": []}) and not quiet_script(ctx, words))
+    return int(may_write(ctx, {"words": words, "redirs": []}) and not quiet_script(ctx, words))
 
 
 def git_shape(at: str) -> bool:
@@ -1571,7 +1590,7 @@ def check_git(ctx: Ctx, args: list[Word]) -> None:
             # 任意の設定注入を避けるため global options もこの safe prefix に一致する。
             repo = ctx.env.get("DEV_WORKFLOW_LOOP_PUSH_REPO", "")
             ref = ctx.env.get("DEV_WORKFLOW_LOOP_PUSH_REF", "")
-            prefix = tuple(word.text for word in args[:i])
+            prefix = without_hook_off([word.text for word in args[:i]])
             if not repo or not ref.startswith("refs/heads/") or not task_branch_safe(ref.removeprefix("refs/heads/")):
                 raise other("Git push の親が固定した送信先が無い")
             origin_script = os.path.join(ctx.pr, "skills", "ship-task", "scripts", "origin-repo.py")
@@ -1939,30 +1958,87 @@ def environment_command(ctx: Ctx, command: dict) -> bool:
     return True
 
 
-def git_effect(words: list[Word]) -> str:
+def read_git_settings(ctx: Ctx, place: str) -> tuple[set[str], set[str]]:
+    """place で動く git の設定にある hook の名前と、設定を読んだ場所(まだ無い include 先を含む)。読めなければ拒否する。"""
+    try:
+        done = subprocess.run(
+            ["git", "-C", place, *SAFE_GIT_PREFIX, "config", "--null", "--show-origin", "--includes", "--list"],
+            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+            timeout=3, check=False, env={**os.environ, "GIT_NO_LAZY_FETCH": "1", "GIT_ALLOW_PROTOCOL": "none"},
+        )
+        # 値の文字コードは問わない。読めないバイトは、そのまま持つ
+        fields = done.stdout.decode("utf-8", "surrogateescape").split("\0")
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise other("Git の設定を読めない") from exc
+    if done.returncode != 0 or fields.pop() != "" or len(fields) % 2:
+        raise other("Git の設定を読めない")
+    names, sources = set(), set()
+    for origin, entry in zip(fields[::2], fields[1::2]):
+        key, _, value = entry.partition("\n")
+        section, _, rest = key.partition(".")
+        name, _, variable = rest.rpartition(".")
+        # 相対の場所は、git が作業ツリーの直下から読んだ形で出る
+        source = os.path.join(ctx.wt, origin[len("file:"):]) if origin.startswith("file:") else ""
+        if source:
+            sources.update(locate(source)[:2])
+        if section == "hook" and name:
+            if any("\udc80" <= ch <= "\udcff" for ch in name):
+                raise other("Git の設定の hook の名前を読めない")
+            names.add(name)
+        elif (key == "include.path" or (section == "includeif" and variable == "path")) and value:
+            if value.startswith("~/"):
+                value = ctx.home + value[1:]
+            elif value.startswith("~"):
+                names.add(value)  # ほかの利用者のフォルダは解かない。打ち消せない名前を入れて、hook があるものとして扱う
+            if source or os.path.isabs(value):
+                sources.update(locate(os.path.join(os.path.dirname(source), value))[:2])
+    return names, sources
+
+
+def git_hooks_left(ctx: Ctx, place: str, off: set[str]) -> bool:
+    """place で動く git に、打ち消していない設定の hook がありうるか。前の部分が設定を変えうるなら、あるものとして扱う。"""
+    if place not in ctx.git_settings:
+        ctx.git_settings[place] = read_git_settings(ctx, place)
+    names, sources = ctx.git_settings[place]
+    return bool(names - off) or any(ctx.may_change(source) for source in sources)
+
+
+def git_effect(ctx: Ctx, words: list[Word]) -> str:
     """Git の呼び出しが変えうる物。"none" = 何も変えない / "state" = 作業ツリーを変えない / "tree" = 作業ツリーとリンクを
-    変えうる。形の検査は check_git が行うので、ここで読めない形は "tree" にする。"""
+    変えうる。形の検査は check_git が行うので、ここで読めない形は "tree" にする。設定の hook は、どの副コマンドでも
+    動きうるので、打ち消していない物があれば "tree" にする。"""
     texts = [word.text for word in words[1:]]
     i, hooks_off = 0, False
+    place, off = ctx.cwd, set()
     while i < len(texts):
         text = texts[i]
         if text in ("-c", "-C"):
-            hooks_off = hooks_off or texts[i:i + 2] == ["-c", "core.hooksPath=/dev/null"]
+            value = texts[i + 1] if i + 1 < len(texts) else ""
+            hooks_off = hooks_off or (text == "-c" and value == "core.hooksPath=/dev/null")
+            if text == "-c":
+                off.update(match[1] for match in [HOOK_OFF.fullmatch(value)] if match)
+            else:
+                place = os.path.realpath(os.path.join(place, ctx.home + value[1:] if words[i + 2:] and words[i + 2].tilde else value))
             i += 2
         elif text in SAFE_GIT_GLOBALS or text.startswith("-c"):
             hooks_off = hooks_off or text == "-ccore.hooksPath=/dev/null"
+            off.update(match[1] for match in [HOOK_OFF.fullmatch(text[2:])] if match)
             i += 1
         else:
             break
     subcommand = texts[i] if i < len(texts) else ""
     if subcommand in GIT_QUIET_COMMANDS:
-        return "none"
-    if subcommand in GIT_NO_TREE_COMMANDS or (hooks_off and subcommand in GIT_HOOK_COMMANDS):
-        return "state"
-    return "tree"
+        effect = "none"
+    elif subcommand in GIT_NO_TREE_COMMANDS or (hooks_off and subcommand in GIT_HOOK_COMMANDS):
+        effect = "state"
+    else:
+        return "tree"
+    if not (inside(place, ctx.wt) and os.path.isdir(place)):
+        return "tree"
+    return "tree" if git_hooks_left(ctx, place, off) else effect
 
 
-def may_write(command: dict) -> bool:
+def may_write(ctx: Ctx, command: dict) -> bool:
     """何かを変えうるコマンドか。変えないと分かっている物(QUIET_COMMANDS と、何も変えない Git)だけを外す。"""
     if any(target is not None and op != "<" for op, _, target in command["redirs"]):
         return True
@@ -1970,7 +2046,7 @@ def may_write(command: dict) -> bool:
     if not words:
         return False
     if words[0].text == "git":
-        return git_effect(words) != "none"
+        return git_effect(ctx, words) != "none"
     return words[0].text not in QUIET_COMMANDS
 
 
@@ -1980,14 +2056,14 @@ def touches_no_file(command: dict) -> bool:
             and command["words"][0].text in ("echo", "printf", "true", "false", "pwd"))
 
 
-def changes_tree_by_git(command: dict) -> bool:
+def changes_tree_by_git(ctx: Ctx, command: dict) -> bool:
     words = command["words"]
-    return bool(words) and words[0].text == "git" and git_effect(words) == "tree"
+    return bool(words) and words[0].text == "git" and git_effect(ctx, words) == "tree"
 
 
-def may_place_links(command: dict) -> bool:
+def may_place_links(ctx: Ctx, command: dict) -> bool:
     """symlink を戻すか置くと分かっている物か(許可リストの一般のコマンドは含めない)。"""
-    return changes_tree_by_git(command) or (bool(command["words"]) and command["words"][0].text in ("cp", "mv"))
+    return changes_tree_by_git(ctx, command) or (bool(command["words"]) and command["words"][0].text in ("cp", "mv"))
 
 
 def check_cmds(ctx: Ctx, cmds: list[dict], ops: list[str]) -> None:
@@ -2004,9 +2080,9 @@ def check_cmds(ctx: Ctx, cmds: list[dict], ops: list[str]) -> None:
         ctx.place_piped = 0
         while later < len(ops) and ops[later] == "|":
             later += 1
-            ctx.piped_change = ctx.piped_change or may_write(cmds[later])
+            ctx.piped_change = ctx.piped_change or may_write(ctx, cmds[later])
             ctx.place_piped = max(ctx.place_piped, git_place_piped(ctx, cmds[later]))
-            ctx.piped_links = ctx.piped_links or may_place_links(cmds[later])
+            ctx.piped_links = ctx.piped_links or may_place_links(ctx, cmds[later])
         # 読む場所を削除・書き込み先として扱う例外は、同じコマンド内だけに限る。
         # 書き込みの拒否は後続の other を優先できるよう残し、読み取りの拒否はここで確定する。
         previous = pending_denial(ctx)
@@ -2060,7 +2136,7 @@ def check_cmds(ctx: Ctx, cmds: list[dict], ops: list[str]) -> None:
                     raise pending
             check_git(ctx, words[1:])
             require_allow(ctx, words)
-            if changes_tree_by_git(c):
+            if changes_tree_by_git(ctx, c):
                 ctx.unknown = ctx.git_tree = True
             continue
         if name == "gh":

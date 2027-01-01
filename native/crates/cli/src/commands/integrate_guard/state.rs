@@ -1,4 +1,4 @@
-//! 作業ツリー・ブランチ・index の共通の確かめ(旧版 480〜493・500〜501・514〜540 行)。
+//! 作業ツリー・ブランチ・index の共通の確かめ(旧版 543〜556・563〜564・577〜603 行)。
 use super::child::git_rc;
 use super::files::{Entry, branch_ref, content_mismatches, read_entry};
 use super::index::index_entries;
@@ -28,7 +28,7 @@ pub fn has_opening_marker(data: &[u8]) -> bool {
     has_line(data, &[OPENING])
 }
 
-/// 旧版 `require_clean_content`(480 行)。
+/// 旧版 `require_clean_content`(543 行)。
 pub fn require_clean_content(guard: &mut Guard<'_>, head: &str, patterns: &[Cps]) -> Result<()> {
     let bad = content_mismatches(guard, head, patterns, &HashSet::new())?;
     if !bad.is_empty() {
@@ -38,7 +38,7 @@ pub fn require_clean_content(guard: &mut Guard<'_>, head: &str, patterns: &[Cps]
     Ok(())
 }
 
-/// 旧版 `head_checked`(488 行)。
+/// 旧版 `head_checked`(551 行)。
 pub fn head_checked(guard: &mut Guard<'_>, branch: &[u32], reviewed: &str) -> Result<()> {
     let args = ["symbolic-ref", "--quiet", "HEAD"];
     let (code, out) = git_rc(guard, &[], &args, guard.limits.git)?;
@@ -58,14 +58,14 @@ pub fn is_at(guard: &mut Guard<'_>, rev: &[u8], oid: &str) -> Result<bool> {
     Ok(rev_parse(guard, rev)?.as_deref() == Some(oid))
 }
 
-/// 旧版 `tracked_clean`(500 行)。`unstaged_only` は、ステージしていない変更だけを数えるか。
+/// 旧版 `tracked_clean`(563 行)。`unstaged_only` は、ステージしていない変更だけを数えるか。
 pub fn tracked_clean(guard: &mut Guard<'_>, unstaged_only: bool) -> Result<bool> {
     let entries = status_entries(guard)?;
     let counted = |worktree: u32| !unstaged_only || worktree != u32::from(' ');
     Ok(!entries.iter().any(|entry| counted(entry.worktree)))
 }
 
-/// 旧版 `secret_index_check`(514 行)。機密のパスの index の項目が、作業 `work` か取り込み先 `base` の項目と同じでない物。
+/// 旧版 `secret_index_check`(577 行)。機密のパスの index の項目が、作業 `work` か取り込み先 `base` の項目と同じでない物。
 pub fn secret_index_check(
     guard: &mut Guard<'_>,
     work: &str,
@@ -92,7 +92,7 @@ pub fn secret_index_check(
     Ok(secret.into_iter().filter(unknown).collect())
 }
 
-/// 旧版 `marker_paths`(533 行)。通常ファイルのうち、衝突の印が残る物。
+/// 旧版 `marker_paths`(596 行)。通常ファイルのうち、衝突の印が残る物。
 pub fn marker_paths(guard: &mut Guard<'_>, paths: &[Cps]) -> Result<Vec<Cps>> {
     let mut found = Vec::new();
     for path in paths {

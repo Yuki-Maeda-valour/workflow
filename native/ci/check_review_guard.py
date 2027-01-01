@@ -38,6 +38,8 @@ import unittest
 HERE = Path(__file__).resolve().parent
 FIXTURES = HERE / 'review_guard_fixtures'
 sys.path.insert(0, str(FIXTURES))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import stages  # noqa: E402
 
 import args_cases  # noqa: E402
 import harness  # noqa: E402
@@ -150,17 +152,17 @@ def check_mac_only(units):
 
 
 def guard_lines():
-    """旧版の 1〜899 行の `raise GuardError` の行。"""
-    lines = harness.LEGACY.read_text(encoding='utf-8').split('\n')[:899]
+    """旧版の 1〜950 行の `raise GuardError` の行。"""
+    lines = harness.LEGACY.read_text(encoding='utf-8').split('\n')[:950]
     return [index + 1 for index, line in enumerate(lines) if re.search(r'\braise GuardError\(', line)]
 
 
 def check_lines(expected):
-    """群 D の行の一覧: 1〜899 行の 80 個の全部に、止まった場面か、到達できない理由がある。"""
+    """群 D の行の一覧: 1〜950 行の 81 個の全部に、止まった場面か、到達できない理由がある。"""
     table = json.loads(LINES.read_text(encoding='utf-8'))
     lines = guard_lines()
-    if len(lines) != 80 or sorted(int(key) for key in table['guard']) != lines:
-        raise AssertionError('止まる行の一覧が、旧版の 80 行と違う')
+    if len(lines) != 81 or sorted(int(key) for key in table['guard']) != lines:
+        raise AssertionError('止まる行の一覧が、旧版の 81 行と違う')
     unreachable = 0
     for key, value in table['guard'].items():
         if 'unreachable' in value:
@@ -173,7 +175,7 @@ def check_lines(expected):
                 raise AssertionError(f'{key} 行: 場面 {name} が、この行で止まっていない')
         if not value['cases']:
             raise AssertionError(f'{key} 行: 場面が無い')
-    hit = {str(item['line']) for steps in expected.values() for item in steps if item['type'] == 'GuardError' and item['line'] and item['line'] <= 899}
+    hit = {str(item['line']) for steps in expected.values() for item in steps if item['type'] == 'GuardError' and item['line'] and item['line'] <= 950}
     missing = {key for key, value in table['guard'].items() if 'unreachable' in value} & hit
     if missing:
         raise AssertionError(f'到達できないと書いた行に、場面が届いた: {sorted(missing)}')
@@ -619,8 +621,9 @@ def main(argv=None):
         total = len(selected) + argument_count
         print(f'R4V: 部分実行(合格に数えない): {total} 件・不一致 {len(failures)} 件・未実施 {len(not_run)} 件・{time.monotonic() - started:.1f} 秒')
         return 1 if failures or not total else 2
+    steps = stages.Stages('R4V')
     if args.part in (None, self_check_part()):
-        checks = self_checks()
+        checks = steps.run('自己検査', self_checks, 0)
         print(f'R4V: 自己検査 {checks} 件・{time.monotonic() - started:.1f} 秒・内側の上限 {limit:.0f} 秒')
         checked = f'自己検査 {checks}'
     else:
@@ -646,7 +649,8 @@ def main(argv=None):
     print(f'R4V: 群ごとの時間(各件の秒の和。並び {args.jobs}。A は、まとめて流す引数を除く): {progress.groups()}')
     if failures:
         print_mac_only(units, stats)
-        raise AssertionError(f'不一致が {len(failures)} 件ある')
+        steps.failed.append(f'不一致 {len(failures)} 件')
+    steps.finish()
     check_not_run(not_run, units)
     if argument_count != len(arguments) or len(done) + len(not_run) != len(selected):
         raise AssertionError('流した件数が、選んだ件数と違う')

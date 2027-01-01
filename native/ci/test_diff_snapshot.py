@@ -34,7 +34,7 @@ import support_git  # noqa: E402
 class Manifest(unittest.TestCase):
     def test_all_inputs_and_individual_moved_assertions_are_fixed(self):
         data = subject.manifest()
-        self.assertEqual(71, len(data['groups']))
+        self.assertEqual(72, len(data['groups']))
         self.assertEqual(342, len(data['vectors']))
         self.assertEqual(225, sum(item['executor'] == 'external' for item in data['vectors']))
         self.assertEqual(117, sum(item['executor'] == 'typed' for item in data['vectors']))
@@ -223,11 +223,11 @@ class DiagnosticBoundaries(unittest.TestCase):
     def test_bash_location_only_fixed_header_and_all_other_paths_preserved(self):
         invocation=b'/fixture/diff-snapshot.sh'
         detail=b'printf: write error: Broken pipe'
-        rows=[{'position':0,'line':567,'detail':detail}]
-        old=invocation+b': line 567: '+detail+b'\nERROR [internal] line 567\n'
-        expected=b'diff-snapshot.sh: line 567: '+detail+b'\nERROR [internal] line 567\n'
+        rows=[{'position':0,'line':800,'detail':detail}]
+        old=invocation+b': line 800: '+detail+b'\nERROR [internal] line 800\n'
+        expected=b'diff-snapshot.sh: line 800: '+detail+b'\nERROR [internal] line 800\n'
         self.assertEqual(expected,bash_locations(old,invocation=invocation,rows=rows))
-        for bad in (old.replace(b'line 567',b'line 568',1),old.replace(b'printf',b'echo',1),
+        for bad in (old.replace(b'line 800',b'line 801',1),old.replace(b'printf',b'echo',1),
                     old+old.splitlines(keepends=True)[0],old.splitlines(keepends=True)[1],
                     b'prefix\n'+old,old.replace(b'Broken pipe',b'Bad file descriptor')):
             with self.assertRaises(AssertionError):
@@ -241,21 +241,21 @@ class DiagnosticBoundaries(unittest.TestCase):
     def test_bash_location_reason_is_version_dependent_only_for_manifest_cases_off_base(self):
         from diff_snapshot_fixtures import compare
         invocation=b'/fixture/diff-snapshot.sh'
-        rows=[{'position':0,'line':1477,'detail':b'[: 99: integer expression expected'}]
-        base=invocation+b': line 1477: [: 99: integer expression expected\n'
-        new53=invocation+b': line 1477: [: 99: integer expected\n'
+        rows=[{'position':0,'line':1716,'detail':b'[: 99: integer expression expected'}]
+        base=invocation+b': line 1716: [: 99: integer expression expected\n'
+        new53=invocation+b': line 1716: [: 99: integer expected\n'
         saved=dict(compare.VERSION_TOLERANT); masked=set(compare.VERSION_MASKED)
         try:
             # 基準の機械(名前の集合が未設定)では、文の違いで落ちる。ケースを渡しても同じ。
             compare.VERSION_TOLERANT.update(names=None,kinds=None)
             with self.assertRaisesRegex(AssertionError,'期待=.*実際='):
                 bash_locations(new53,invocation=invocation,rows=rows,case='case-a')
-            self.assertEqual(b'diff-snapshot.sh: line 1477: [: 99: integer expression expected\n',
+            self.assertEqual(b'diff-snapshot.sh: line 1716: [: 99: integer expression expected\n',
                              bash_locations(base,invocation=invocation,rows=rows,case='case-a'))
             # 基準でない機械: manifestがbash-messageを載せるケースだけ、記録して通る。
             compare.VERSION_TOLERANT.update(names={'case-a','case-t'},kinds={'case-a':{'bash-message'},'case-t':{'tool-message'}})
             compare.VERSION_MASKED.clear()
-            self.assertEqual(b'diff-snapshot.sh: line 1477: [: 99: integer expected\n',
+            self.assertEqual(b'diff-snapshot.sh: line 1716: [: 99: integer expected\n',
                              bash_locations(new53,invocation=invocation,rows=rows,case='case-a'))
             self.assertEqual({'case-a'},compare.VERSION_MASKED)
             # kindsが未設定なら、名前があっても厳しい側(偽)にする。
@@ -269,10 +269,10 @@ class DiagnosticBoundaries(unittest.TestCase):
                 with self.assertRaises(AssertionError):
                     bash_locations(new53,invocation=invocation,rows=rows,case=case)
             # 位置・行番号・呼出名の形・操作名と値(最後の`: `より前)は、版に依る欄でも比べる。
-            for bad in (new53.replace(b'line 1477',b'line 1478'),b'prefix\n'+new53,new53+new53,
-                        invocation+b': line 1477: \n',invocation+b': line 1477: [: 98: integer expected\n',
-                        invocation+b': line 1477: printf: write error: Broken pipe\n',
-                        invocation+b': line 1477: integer expected\n'):
+            for bad in (new53.replace(b'line 1716',b'line 1717'),b'prefix\n'+new53,new53+new53,
+                        invocation+b': line 1716: \n',invocation+b': line 1716: [: 98: integer expected\n',
+                        invocation+b': line 1716: printf: write error: Broken pipe\n',
+                        invocation+b': line 1716: integer expected\n'):
                 with self.assertRaises(AssertionError):
                     bash_locations(bad,invocation=invocation,rows=rows,case='case-a')
         finally:
@@ -641,7 +641,7 @@ class LegacyAdapter(unittest.TestCase):
     def test_copy_preserves_line_count_and_unmoved_assertions(self):
         with tempfile.TemporaryDirectory() as temporary:
             output = legacy_adapter.adapt(self.source, result_log=Path(temporary) / 'results')
-            self.assertEqual(4022, len(output.splitlines()))
+            self.assertEqual(4314, len(output.splitlines()))
             removed = {line for _, start, end in legacy_adapter.block_ranges(self.source) for line in range(start, end)}
             for number, (old, new) in enumerate(zip(self.source.splitlines(), output.splitlines())):
                 if number not in removed and old.startswith(('ckt ', 'ckf ', 'ckeq ', 'ckne ')):
@@ -817,19 +817,19 @@ class PartialOutput(unittest.TestCase):
     """所在地欄を固定名へ置き換えてから同じbyte数で切る。他の欄や順序は変えない。"""
     def test_location_is_mapped_before_cutting(self):
         from diff_snapshot_fixtures.review_cases import cut_location
-        rows=[{'position':0,'line':567,'detail':b'printf: write error: File too large'}]
-        clean=b'/long/path/diff-snapshot.sh: line 567: printf: write error: File too large\nERROR [internal] x\n'
+        rows=[{'position':0,'line':800,'detail':b'printf: write error: File too large'}]
+        clean=b'/long/path/diff-snapshot.sh: line 800: printf: write error: File too large\nERROR [internal] x\n'
         self.assertEqual(b'diff-snapshot.sh: li',cut_location(clean,invocation='/long/path/diff-snapshot.sh',rows=rows,size=20))
-        self.assertEqual(b'diff-snapshot.sh: line 567: printf: write error: File too large\nERROR [internal] x\n',
+        self.assertEqual(b'diff-snapshot.sh: line 800: printf: write error: File too large\nERROR [internal] x\n',
                          cut_location(clean,invocation='/long/path/diff-snapshot.sh',rows=rows,size=500))
-        for bad in (clean.replace(b'567',b'568',1),clean.replace(b'File too large',b'Broken pipe'),b'x\n'+clean,clean+clean):
+        for bad in (clean.replace(b'800',b'801',1),clean.replace(b'File too large',b'Broken pipe'),b'x\n'+clean,clean+clean):
             with self.subTest(bad=bad),self.assertRaises(AssertionError):
                 cut_location(bad,invocation='/long/path/diff-snapshot.sh',rows=rows,size=20)
 
     def test_mapping_is_not_a_prefix_strip(self):
         from diff_snapshot_fixtures.review_cases import cut_location
-        rows=[{'position':0,'line':567,'detail':b'printf: write error: File too large'}]
-        clean=b'/p/diff-snapshot.sh: line 567: printf: write error: File too large\n'
+        rows=[{'position':0,'line':800,'detail':b'printf: write error: File too large'}]
+        clean=b'/p/diff-snapshot.sh: line 800: printf: write error: File too large\n'
         with self.assertRaises(AssertionError):
             cut_location(clean,invocation='/other/diff-snapshot.sh',rows=rows,size=10)
 
@@ -994,7 +994,7 @@ class LaunchSites(unittest.TestCase):
         import json
         mutant = json.loads(json.dumps(self.table))
         site = next(s for s in mutant['sites'] if s['id'] == 'site-58-printf')
-        site['lines'] = [977, 1248]
+        site['lines'] = [1207, 1487]
         with self.assertRaises(AssertionError):
             self.sites.check_static(mutant, subject.LEGACY.read_text())
 
@@ -1070,7 +1070,7 @@ class StageC4(unittest.TestCase):
         self.assertEqual(len(cases), 17)
         self.assertEqual({c['plan'] for c in cases if c['mode'] in ('value', 'warning')}, {1, 2, 3})
         self.assertEqual(json.loads((subject.FIXTURES / 'cases.json').read_text())['partial_outputs'], cases)
-        line = b'/long/path/diff-snapshot.sh: line 567: printf: write error: File too large\n'
+        line = b'/long/path/diff-snapshot.sh: line 800: printf: write error: File too large\n'
         clean = Result(20, b'', line + b'tail\n')
         old = Result(1, b'', clean.stderr[:40])
         mapping = lambda raw: raw.replace(b'/long/path/', b'')
@@ -2739,10 +2739,10 @@ class LaunchCwd(unittest.TestCase):
 
     def test_only_the_last_line_601_head_is_replaced(self):
         legacy = '/x/diff-snapshot.sh'
-        line = b'/x/diff-snapshot.sh: line 601: PWD: unbound variable\n'
+        line = b'/x/diff-snapshot.sh: line 834: PWD: unbound variable\n'
         replaced = self.group.old_location(Result(1, b'', b'first\n' + line), legacy)
-        self.assertEqual(b'first\ndiff-snapshot.sh: line 601: PWD: unbound variable\n', replaced.stderr)
-        for stderr in (b'first\n', line + b'after\n', line + line, line.replace(b'601', b'602'),
+        self.assertEqual(b'first\ndiff-snapshot.sh: line 834: PWD: unbound variable\n', replaced.stderr)
+        for stderr in (b'first\n', line + b'after\n', line + line, line.replace(b'834', b'835'),
                        line.replace(b'PWD', b'OLD')):
             with self.subTest(stderr=stderr), self.assertRaises(AssertionError):
                 self.group.old_location(Result(1, b'', stderr), legacy)

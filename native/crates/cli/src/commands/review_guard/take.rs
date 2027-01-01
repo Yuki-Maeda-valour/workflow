@@ -1,4 +1,4 @@
-//! `take`(旧版 816〜868 行)。開始の記録と照らし、レビューに渡す集合を `manifest.json` に記録する。
+//! `take`(旧版 867〜919 行)。開始の記録と照らし、レビューに渡す集合を `manifest.json` に記録する。
 use super::args::Args;
 use super::child::{compile_excludes, excluded_paths};
 use super::collect::{changes, quality_inventory};

@@ -2,7 +2,7 @@
 
 環境変数(この 2 つは記録から除く):
 - `FAKE_GIT_LOG`: 記録を足すファイル。
-- `FAKE_GIT_PLAN`: `{"index": {...}, "tree": {...}, "config": {...}, "other": {...}}`。中身は `out`(16 進)・`big`(足す大きさ)・`exit`・
+- `FAKE_GIT_PLAN`: `{"index": {...}, "tree": {...}, "config": {...}, "settings": {...}, "other": {...}}`。中身は `out`(16 進)・`big`(足す大きさ)・`exit`・
   `kill`(信号の番号)・`sleep`(秒)・`hold`(標準出力を持ったまま残る子の秒数)・`real`(待った後に代わりに動かす、本物の `git` のパス)。
 """
 import json
@@ -28,7 +28,7 @@ row = {'argv': [os.fsencode(word).hex() for word in sys.orig_argv[-len(sys.argv)
        'cwd': os.getcwd(), 'stdin': stream(0), 'stdout': stream(1)[1], 'stderr': stream(2), 'extra': [fd for fd in range(3, 64) if opened(fd)]}
 with open(os.environ['FAKE_GIT_LOG'], 'a', encoding='ascii') as log:
     log.write(json.dumps(row) + '\n')
-answer = plan.get('index' if 'ls-files' in sys.argv else 'tree' if 'ls-tree' in sys.argv else 'config' if 'config' in sys.argv else 'other', {})
+answer = plan.get('index' if 'ls-files' in sys.argv else 'tree' if 'ls-tree' in sys.argv else 'settings' if '--list' in sys.argv else 'config' if 'config' in sys.argv else 'other', {})
 if answer.get('hold') and os.fork() == 0:
     time.sleep(answer['hold'])
     os._exit(0)

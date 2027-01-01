@@ -1,9 +1,9 @@
-//! 旧版の `publish`(publish-guard.py:268-297)と、その前の確かめ。
+//! 旧版の `publish`(publish-guard.py:334-365)と、その前の確かめ。
 //!
-//! `local_checked_sha`(:95-103)と、2 つの経路の分かれ道と、送る前の確かめ(push-only の :271-276、PR の :282-289。
-//! 確かめの子による origin の判定と設定の確認値・push URL の確認値)と、送信(:278・:291)・送り先の確かめ
-//! (`remote_checked` :149-161)・追跡設定(`set_tracking` :164-171)を作る。PR の経路の終わり(`created_pr_checked` と
-//! URL の出力。:295-296)は `created.rs` にある。
+//! `local_checked_sha`(:161-169)と、2 つの経路の分かれ道と、送る前の確かめ(push-only の :337-342、PR の :349-356。
+//! 確かめの子による origin の判定と設定の確認値・push URL の確認値)と、送信(:344・:358)・送り先の確かめ
+//! (`remote_checked` :215-227)・追跡設定(`set_tracking` :230-237)を作る。PR の経路の終わり(`created_pr_checked` と
+//! URL の出力。:363-364)は `created.rs` にある。
 use super::args::{Namespace, Value};
 use super::child::{self, Stop};
 use super::display;
@@ -17,9 +17,9 @@ use super::text;
 use super::traceback::{CallSite, ConfigCall, Exception, Raised, Site, ToolCall};
 use sha2::{Digest, Sha256};
 
-/// 確かめの子の文(:79)。
+/// 確かめの子の文(:145)。
 const TOOL_FAILED: &str = "公開前のローカル照合が失敗した";
-/// origin の判定の出力が JSON の dict でない(:110・:112)。
+/// origin の判定の出力が JSON の dict でない(:176・:178)。
 const DECISION_UNREADABLE: &str = "origin の判定を読めない";
 
 /// 旧版の `OID`(`(?:[0-9a-f]{40}|[0-9a-f]{64})\Z` を `fullmatch`)。
@@ -46,7 +46,7 @@ fn repo_form(text: &[u32]) -> bool {
             .all(|part| !part.is_empty() && part.iter().all(|&code| ascii(code, b"._-")))
 }
 
-/// 旧版の `valid_ref_name`(:83-86)。符号位置で判定する(surrogateescape の符号位置は通る)。
+/// 旧版の `valid_ref_name`(:149-152)。符号位置で判定する(surrogateescape の符号位置は通る)。
 fn valid_ref_name(value: &Value) -> bool {
     let Value::Str(name) = value else {
         // `bool([])` が偽(短絡して、残りを見ない)。
@@ -92,7 +92,7 @@ pub(super) fn os_bytes(text: &[u32]) -> Vec<u8> {
     chars::to_os_bytes(text).expect("引数は surrogateescape で戻せる")
 }
 
-/// 旧版の `local_checked_sha(directory, branch, held_sha)`(:95-103)。
+/// 旧版の `local_checked_sha(directory, branch, held_sha)`(:161-169)。
 fn local_checked_sha(
     context: &Context,
     directory: &[u8],
@@ -135,7 +135,7 @@ fn local_checked_sha(
     Ok(())
 }
 
-/// 旧版の `tool(directory, script, *args)`(:75-80)。確かめの子として自分の実行物を、`argv[0]` を兄弟の
+/// 旧版の `tool(directory, script, *args)`(:141-146)。確かめの子として自分の実行物を、`argv[0]` を兄弟の
 /// スクリプトの名前にして直接の子として起動する(PATH を探さない。上限は git と同じ)。標準出力(改行を変えた後)を返す。
 fn tool(
     context: &Context,
@@ -178,7 +178,7 @@ pub(super) fn get<'a>(object: &'a [(Vec<u32>, PyJson)], key: &str) -> Option<&'a
         .map(|(_, value)| value)
 }
 
-/// 旧版の `origin_decision(directory)`(:106-113)。JSON の dict の項目を返す。
+/// 旧版の `origin_decision(directory)`(:172-179)。JSON の dict の項目を返す。
 fn origin_decision(
     context: &Context,
     directory: &[u8],
@@ -191,7 +191,7 @@ fn origin_decision(
     };
     match pyjson::loads_text(&output, policy) {
         Ok(PyJson::Object(items)) => Ok(items),
-        // dict でない値(:111-112)と JSONDecodeError(:109-110)。確かめの子はいつも 7 欄の dict を出すので、
+        // dict でない値(:177-178)と JSONDecodeError(:175-176)。確かめの子はいつも 7 欄の dict を出すので、
         // 入れ子の深さと int の桁の上限(旧版では捕まえない例外)にも届かない。届いたときも同じ文にする。
         Ok(_)
         | Err(
@@ -209,7 +209,7 @@ fn unique_origin(data: &[(Vec<u32>, PyJson)]) -> bool {
         && matches!(get(data, "vcs"), Some(PyJson::Bool(false)))
 }
 
-/// 旧版の `origin_checked(directory, repo)`(:116-120)。
+/// 旧版の `origin_checked(directory, repo)`(:182-186)。
 fn origin_checked(context: &Context, directory: &[u8], repo: &[u32]) -> Result<(), Stop> {
     let data = origin_decision(context, directory, ToolCall::PrOrigin)?;
     let same_repo =
@@ -220,7 +220,7 @@ fn origin_checked(context: &Context, directory: &[u8], repo: &[u32]) -> Result<(
     Ok(())
 }
 
-/// `re.fullmatch(r"sha256:[0-9a-f]{64}", value)`(:124・:136)。
+/// `re.fullmatch(r"sha256:[0-9a-f]{64}", value)`(:190・:202)。
 fn digest_form(value: &[u32]) -> bool {
     let prefix = text::lit("sha256:");
     value.len() == 71
@@ -230,7 +230,7 @@ fn digest_form(value: &[u32]) -> bool {
             .all(|&code| matches!(code, 0x30..=0x39 | 0x61..=0x66))
 }
 
-/// 旧版の `config_checked(directory, expected)`(:123-126)。
+/// 旧版の `config_checked(directory, expected)`(:189-192)。
 fn config_checked(
     context: &Context,
     directory: &[u8],
@@ -272,7 +272,7 @@ pub(super) fn is_line_boundary(code: u32) -> bool {
     )
 }
 
-/// 旧版の `effective_push_url_checked(directory, expected)`(:129-146)。
+/// 旧版の `effective_push_url_checked(directory, expected)`(:195-212)。
 fn effective_push_url_checked(
     context: &Context,
     directory: &[u8],
@@ -325,7 +325,7 @@ fn refspec(sha: &[u32], branch: &[u32]) -> PyStr {
     spec
 }
 
-/// 両方の経路の `git push`(:278・:291)。完全な SHA を 1 つのブランチへ 1 回だけ送る(再試行しない)。
+/// 両方の経路の `git push`(:344・:358)。完全な SHA を 1 つのブランチへ 1 回だけ送る(再試行しない)。
 fn push(context: &Context, directory: &[u8], spec: &[u32], call: CallSite) -> Result<(), Stop> {
     let args = [
         b"push".to_vec(),
@@ -338,7 +338,7 @@ fn push(context: &Context, directory: &[u8], spec: &[u32], call: CallSite) -> Re
     Ok(())
 }
 
-/// `git push --dry-run --porcelain` の出力の、タブを含む行(:159-160)がちょうど 1 行・3 列・1 列目が `=`・2 列目が
+/// `git push --dry-run --porcelain` の出力の、タブを含む行(:225-226)がちょうど 1 行・3 列・1 列目が `=`・2 列目が
 /// `spec` か。ブランチの名前に U+2028 などの区切りがあれば、行が分かれて偽になる(旧版どおり)。
 fn already_up_to_date(output: &[u32], spec: &[u32]) -> bool {
     const TAB: u32 = 0x09;
@@ -352,7 +352,7 @@ fn already_up_to_date(output: &[u32], spec: &[u32]) -> bool {
     matches!(record.as_slice(), [flag, sent, _] if *flag == [u32::from(b'=')] && *sent == spec)
 }
 
-/// 旧版の `remote_checked(directory, branch, held_sha)`(:149-161)。送った先と同じ解決で、もう一度 dry-run で照らす。
+/// 旧版の `remote_checked(directory, branch, held_sha)`(:215-227)。送った先と同じ解決で、もう一度 dry-run で照らす。
 fn remote_checked(
     context: &Context,
     directory: &[u8],
@@ -377,7 +377,7 @@ fn remote_checked(
     Ok(())
 }
 
-/// 旧版の `set_tracking(directory, branch)`(:164-171)。`DEV_WORKFLOW_LOOP_ITER` は `os.environ` の写しの値
+/// 旧版の `set_tracking(directory, branch)`(:230-237)。`DEV_WORKFLOW_LOOP_ITER` は `os.environ` の写しの値
 /// (同じ名前の重複は最初の値)で、空でなければ拒否する。
 fn set_tracking(context: &Context, directory: &[u8], branch: &[u32]) -> Result<(), Stop> {
     if context
@@ -437,6 +437,7 @@ fn publish_inner(py: &mut Py, context: &Context, namespace: &Namespace) -> Resul
         effective_push_url_checked(context, &directory, push_url_digest)?;
         push(context, &directory, &spec, CallSite::PushOnlyPush)?;
         remote_checked(context, &directory, &spec, CallSite::PushOnlyDryRun)?;
+        child::git_env_unchanged(context, CallSite::PushOnlyDryRun)?;
         py.print(b"PUSH_ONLY").map_err(|error| {
             Stop::Raised(Raised::single(
                 Site::PushOnlyPrint,
@@ -461,7 +462,7 @@ fn publish_inner(py: &mut Py, context: &Context, namespace: &Namespace) -> Resul
     if !repo_form(repo) {
         return Err(Stop::Failed("固定リポジトリ名の形でない"));
     }
-    // These are deliberately the final operations before the exact-SHA push.(:287)
+    // These are deliberately the final operations before the exact-SHA push.(:354)
     origin_checked(context, &directory, repo)?;
     let config_digest = namespace
         .config_digest
@@ -470,13 +471,14 @@ fn publish_inner(py: &mut Py, context: &Context, namespace: &Namespace) -> Resul
     config_checked(context, &directory, config_digest, ConfigCall::Pr)?;
     push(context, &directory, &spec, CallSite::PrPush)?;
     remote_checked(context, &directory, &spec, CallSite::PrDryRun)?;
+    child::git_env_unchanged(context, CallSite::PrDryRun)?;
     if namespace.set_upstream {
         set_tracking(context, &directory, branch)?;
     }
     super::created::publish_created(py, context, &directory, namespace)
 }
 
-/// main の `try: return publish(args) except Failed as exc: print(str(exc), file=sys.stderr); return 1`(:321-325)。
+/// main の `try: return publish(args) except Failed as exc: print(str(exc), file=sys.stderr); return 1`(:389-393)。
 pub fn publish(py: &mut Py, context: &Context, namespace: &Namespace) -> Result<u8, Raised> {
     match publish_inner(py, context, namespace) {
         Ok(code) => Ok(code),
@@ -508,6 +510,7 @@ mod tests {
             limits: super::super::Limits::PRODUCT,
             child_limits: None,
             executable,
+            git_envs: Default::default(),
         }
     }
 
@@ -601,7 +604,7 @@ mod tests {
 
     #[test]
     fn an_unknown_or_missing_executable_is_a_launch_failure() {
-        // 自分の実行物のパスを決められないときと、起動が失敗したときは、旧版の起動の失敗と同じ文(:64)。
+        // 自分の実行物のパスを決められないときと、起動が失敗したときは、旧版の起動の失敗と同じ文(:128)。
         for executable in [None, Some(b"/nonexistent/r4n".to_vec())] {
             let context = context(executable);
             for helper in [Helper::Origin, Helper::Digest] {

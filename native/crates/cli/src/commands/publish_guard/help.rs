@@ -1,6 +1,6 @@
 //! 旧版の parser の usage と help の文(本家 3.10.11 の `argparse.HelpFormatter` と `textwrap`)。
 //!
-//! parser の形は固定(publish-guard.py:301-313)なので、usage の部品と各引数の名前は定数で持つ。幅の扱い(usage の
+//! parser の形は固定(publish-guard.py:369-381)なので、usage の部品と各引数の名前は定数で持つ。幅の扱い(usage の
 //! 折り返し・説明文と help の折り返し・help の位置)は `HelpFormatter` の計算をそのまま写した。
 //! - 幅は `shutil.get_terminal_size().columns - 2`(`width` を受け取る。負の値もありうる)。
 //! - 説明文と help の文は、空白を 1 つに詰めてから `textwrap` で折る。`break_on_hyphens` が真なので、

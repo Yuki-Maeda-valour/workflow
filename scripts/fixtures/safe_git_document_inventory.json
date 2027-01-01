@@ -189,7 +189,67 @@
       "basis": "読取または手順の説明例。実行可能な Git 呼出は do-task / ship-task の共通 safe Git 前置きを適用する。"
     },
     {
+      "code": "git add -- <ファイル>",
+      "count": 1,
+      "classification": "index/worktree",
+      "basis": "実行時は do-task / ship-task の共通 safe Git 前置きと filter 事前検査を適用する。"
+    },
+    {
+      "code": "git add -- <中のリポジトリ>",
+      "count": 1,
+      "classification": "index/worktree",
+      "basis": "実行時は do-task / ship-task の共通 safe Git 前置きと filter 事前検査を適用する。"
+    },
+    {
+      "code": "git add -A",
+      "count": 1,
+      "classification": "index/worktree",
+      "basis": "実行時は do-task / ship-task の共通 safe Git 前置きと filter 事前検査を適用する。"
+    },
+    {
+      "code": "git add -u",
+      "count": 1,
+      "classification": "index/worktree",
+      "basis": "実行時は do-task / ship-task の共通 safe Git 前置きと filter 事前検査を適用する。"
+    },
+    {
+      "code": "git add .",
+      "count": 1,
+      "classification": "index/worktree",
+      "basis": "実行時は do-task / ship-task の共通 safe Git 前置きと filter 事前検査を適用する。"
+    },
+    {
+      "code": "git checkout -- <パス>",
+      "count": 1,
+      "classification": "index/worktree",
+      "basis": "実行時は do-task / ship-task の共通 safe Git 前置きと filter 事前検査を適用する。"
+    },
+    {
+      "code": "git checkout -q <ブランチ>",
+      "count": 1,
+      "classification": "index/worktree",
+      "basis": "実行時は do-task / ship-task の共通 safe Git 前置きと filter 事前検査を適用する。"
+    },
+    {
+      "code": "git commit",
+      "count": 1,
+      "classification": "index/worktree",
+      "basis": "実行時は do-task / ship-task の共通 safe Git 前置きと filter 事前検査を適用する。"
+    },
+    {
+      "code": "git commit -a",
+      "count": 1,
+      "classification": "index/worktree",
+      "basis": "実行時は do-task / ship-task の共通 safe Git 前置きと filter 事前検査を適用する。"
+    },
+    {
       "code": "git diff",
+      "count": 2,
+      "classification": "read",
+      "basis": "読取または手順の説明例。実行可能な Git 呼出は do-task / ship-task の共通 safe Git 前置きを適用する。"
+    },
+    {
+      "code": "git diff --cached --name-only",
       "count": 1,
       "classification": "read",
       "basis": "読取または手順の説明例。実行可能な Git 呼出は do-task / ship-task の共通 safe Git 前置きを適用する。"
@@ -223,6 +283,18 @@
       "count": 1,
       "classification": "setting-or-example",
       "basis": "設定照合または手順の説明例。実行可能な Git 呼出は共通 safe Git 前置きを適用し、危険な設定値は許可しない。"
+    },
+    {
+      "code": "git reset",
+      "count": 1,
+      "classification": "read",
+      "basis": "読取または手順の説明例。実行可能な Git 呼出は do-task / ship-task の共通 safe Git 前置きを適用する。"
+    },
+    {
+      "code": "git restore --staged -- <ファイル>",
+      "count": 1,
+      "classification": "read",
+      "basis": "読取または手順の説明例。実行可能な Git 呼出は do-task / ship-task の共通 safe Git 前置きを適用する。"
     },
     {
       "code": "git rev-list --count \"$DEF_REF\"..HEAD",
@@ -261,16 +333,52 @@
       "basis": "読取または手順の説明例。実行可能な Git 呼出は do-task / ship-task の共通 safe Git 前置きを適用する。"
     },
     {
+      "code": "git rm --cached --ignore-unmatch -- <ファイル>",
+      "count": 1,
+      "classification": "read",
+      "basis": "読取または手順の説明例。実行可能な Git 呼出は do-task / ship-task の共通 safe Git 前置きを適用する。"
+    },
+    {
       "code": "git show",
       "count": 1,
       "classification": "read",
       "basis": "読取または手順の説明例。実行可能な Git 呼出は do-task / ship-task の共通 safe Git 前置きを適用する。"
     },
     {
+      "code": "git stash",
+      "count": 1,
+      "classification": "index/worktree",
+      "basis": "実行時は do-task / ship-task の共通 safe Git 前置きと filter 事前検査を適用する。"
+    },
+    {
       "code": "git status",
-      "count": 6,
+      "count": 7,
       "classification": "read",
       "basis": "読取または手順の説明例。実行可能な Git 呼出は do-task / ship-task の共通 safe Git 前置きを適用する。"
+    },
+    {
+      "code": "git switch --no-track -c <名前>",
+      "count": 1,
+      "classification": "index/worktree",
+      "basis": "実行時は do-task / ship-task の共通 safe Git 前置きと filter 事前検査を適用する。"
+    },
+    {
+      "code": "git switch -c <名前>",
+      "count": 1,
+      "classification": "index/worktree",
+      "basis": "実行時は do-task / ship-task の共通 safe Git 前置きと filter 事前検査を適用する。"
+    },
+    {
+      "code": "git switch -q -c <名前> <起点>",
+      "count": 1,
+      "classification": "index/worktree",
+      "basis": "実行時は do-task / ship-task の共通 safe Git 前置きと filter 事前検査を適用する。"
+    },
+    {
+      "code": "git switch -q <ブランチ>",
+      "count": 1,
+      "classification": "index/worktree",
+      "basis": "実行時は do-task / ship-task の共通 safe Git 前置きと filter 事前検査を適用する。"
     }
   ],
   "plugins/dev-workflow/skills/do-task/references/diff-snapshot-call.md": [
@@ -639,7 +747,7 @@
       "basis": "読取または手順の説明例。実行可能な Git 呼出は do-task / ship-task の共通 safe Git 前置きを適用する。"
     },
     {
-      "code": "git status --porcelain",
+      "code": "git status --porcelain=v1 --ignore-submodules=dirty",
       "count": 1,
       "classification": "read",
       "basis": "読取または手順の説明例。実行可能な Git 呼出は do-task / ship-task の共通 safe Git 前置きを適用する。"
@@ -797,7 +905,7 @@
       "basis": "読取または手順の説明例。実行可能な Git 呼出は do-task / ship-task の共通 safe Git 前置きを適用する。"
     },
     {
-      "code": "git status --porcelain=v1 -z --untracked-files=all",
+      "code": "git status --porcelain=v1 -z --untracked-files=all --ignore-submodules=dirty",
       "count": 4,
       "classification": "read",
       "basis": "読取または手順の説明例。実行可能な Git 呼出は do-task / ship-task の共通 safe Git 前置きを適用する。"
@@ -827,5 +935,12 @@
       "basis": "読取または手順の説明例。実行可能な Git 呼出は do-task / ship-task の共通 safe Git 前置きを適用する。"
     }
   ],
-  "plugins/dev-workflow/skills/ship-task/references/integration.md": []
+  "plugins/dev-workflow/skills/ship-task/references/integration.md": [
+    {
+      "code": "git config --show-scope --includes --name-only --list",
+      "count": 1,
+      "classification": "read",
+      "basis": "読取または手順の説明例。実行可能な Git 呼出は do-task / ship-task の共通 safe Git 前置きを適用する。"
+    }
+  ]
 }

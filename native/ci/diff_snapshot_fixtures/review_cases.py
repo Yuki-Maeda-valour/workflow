@@ -220,7 +220,7 @@ def run_case(case, fixture, binary, legacy):
         old, new = values
         fixed(old, 20, stdout=b'', stderr=("mktemp: failed to create directory via template '" + missing
                                            + "/tmp.XXXXXXXXXX': No such file or directory\n").encode()
-              + internal(1, 613) + internal(20, 613),
+              + internal(1, 846) + internal(20, 846),
               version_kind='tool-message')
         same_result(old, new)
         return old, new
@@ -245,10 +245,10 @@ def run_case(case, fixture, binary, legacy):
         path.write_bytes(b'* text\n')
         path.chmod(0)
         try:
-            # 旧 801 行は git の実体のパスを使うので、TMPDIR がシンボリックリンクを通っても合うよう実体で書く。
+            # 旧 1031 行は git の実体のパスを使うので、TMPDIR がシンボリックリンクを通っても合うよう実体で書く。
             detail = str(path.resolve()).encode() + b': Permission denied'
             return pair(f, binary, legacy, normal(f), code=20,
-                        rows=[{'position': 0, 'line': 279, 'detail': detail}])
+                        rows=[{'position': 0, 'line': 311, 'detail': detail}])
         finally:
             path.chmod(0o644)
     if kind == 'stub-failure':
@@ -266,7 +266,7 @@ def run_case(case, fixture, binary, legacy):
         rows = None
         if case['diagnostic']:
             detail = b'[: ' + case['value'].encode() + b': integer expression expected'
-            rows = [{'position': i, 'line': 1477, 'detail': detail} for i in range(3)]
+            rows = [{'position': i, 'line': 1716, 'detail': detail} for i in range(3)]
         return pair(f, binary, legacy, normal(f, '--max-untracked-bytes', case['value']), code=0, rows=rows)
     if kind == 'info-file':
         path = f.repo / '.git/info' / case['file']
@@ -364,14 +364,14 @@ GIT_ANSWERS = (
     ('rev-parse-not-ascii', ['rev-parse', '--verify', '--quiet', 'BASE^{commit}'], None, b'ab\xe3', b'', 20, ()),
     ('object-format-vertical-tab', ['rev-parse', '--show-object-format'], None, b'\x0b', b'\x0b', 0, ()),
     ('blob-size-space', ['cat-file', '-s'], '1400000', b' ', b'', 0, ()),
-    ('blob-size-not-number', ['cat-file', '-s'], '1400000', b'x', b'', 0, ((1343, b'[: x1400000: integer expression expected'),)),
+    ('blob-size-not-number', ['cat-file', '-s'], '1400000', b'x', b'', 0, ((1582, b'[: x1400000: integer expression expected'),)),
     ('version-minor-not-number', ['version'], 'git version 3.x.1', b'', b'', 22, ()),
     ('version-minor-sign', ['version'], 'git version 2.+50.1', b'', b'', 22, ()),
     ('version-major-sign', ['version'], 'git version +2.50.1', b'', b'', 22, ()),
-    ('version-nul', ['version'], 'git version 2.\x0050.1', b'', b'', 0, ((625, NUL_WARNING),)),
-    ('toplevel-nul', ['rev-parse', '--show-toplevel'], None, b'', b'\0', 0, ((576, NUL_WARNING),)),
-    ('head-nul', ['rev-parse', '--verify', '--quiet', 'HEAD'], None, b'', b'\0', 0, ((1124, NUL_WARNING),)),
-    ('sparse-nul', ['config', '--get', 'core.sparsecheckout'], 'tr\0ue', b'', b'', 0, ((954, NUL_WARNING),)),
+    ('version-nul', ['version'], 'git version 2.\x0050.1', b'', b'', 0, ((858, NUL_WARNING),)),
+    ('toplevel-nul', ['rev-parse', '--show-toplevel'], None, b'', b'\0', 0, ((809, NUL_WARNING), (477, NUL_WARNING))),
+    ('head-nul', ['rev-parse', '--verify', '--quiet', 'HEAD'], None, b'', b'\0', 0, ((1363, NUL_WARNING),)),
+    ('sparse-nul', ['config', '--get', 'core.sparsecheckout'], 'tr\0ue', b'', b'', 0, ((1184, NUL_WARNING),)),
     ('sparse-control', ['config', '--get', 'core.sparsecheckout'], 'true', b'', b'', 0, ()),
 )
 

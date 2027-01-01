@@ -256,6 +256,35 @@ def fakes(world, legacy):
     # 出力先の設定の問い合わせ。
     for name, change in {'unset': {'exit': 1}, 'unset-text': {'exit': 1, 'out': b'x'.hex()}, 'set': {'out': b'sub\n'.hex()}, 'two': {'exit': 2}, 'five': {'exit': 5}, 'fatal': {'exit': 128}, 'kill': {'kill': 'SIGTERM'}, 'big': {'exit': 1, 'big': 40}, 'late': {'exit': 1, 'sleep': 1}, 'time': {'exit': 1, 'sleep': 5}}.items():
         add(f'config-{name}', 'git -C sub format-patch -1', {'config': change}, slow=name == 'time')
+    # 設定の hook の問い合わせ。答えは `<出どころ> NUL <鍵>改行<値> NUL` の並び。
+    entry = lambda key, value='x', origin='file:.git/config': f'{origin}\0{key}\n{value}\0'
+    text = lambda *rows: ''.join(rows).encode()
+    hook, two = entry('hook.a.b.command'), entry('hook.a.b.command') + entry('hook.Z-1_x.event', 'pre-commit')
+    wt = str(world.wt)
+    shapes = {
+        'none': b'', 'hook': text(hook), 'two': text(two), 'hook-repeat': text(hook, hook), 'hook-off': text(entry('hook.a.b.enabled', 'false')), 'hook-command-line': text(entry('hook.a.b.command', origin='command line:')),
+        'hook-short': text(entry('hook.x')), 'hook-empty-name': text(entry('hook..command')), 'hook-odd-name': text(entry('hook.a=b.command')), 'hook-long': text(entry(f'hook.{"n" * 3000}.command')), 'hook-japanese': text(entry('hook.日本.command')),
+        'hook-newline': text(entry('hook.a\nb.command')), 'section-only': text(entry('hook')), 'section-near': text(entry('hooks.a.command'), entry('xhook.a.command')), 'valueless': b'file:.git/config\0hook.a.b.command\0', 'valueless-other': b'file:.git/config\0core.x\0',
+        'no-end': text(hook)[:-1], 'odd': text(hook) + b'file:x\0', 'only-end': b'\0', 'two-ends': b'\0\0', 'bytes': b'file:.git/config\0hook.\xff.command\nx\0', 'bytes-other': b'file:.git/config\0core.x\n\xff\0', 'surrogate': b'file:.git/config\0core.x\n\xed\xb0\x80\0', 'surrogate-name': b'file:.git/config\0hook.\xed\xb0\x80.command\nx\0', 'include-bytes': b'file:.git/config\0include.path\n../\xff.cfg\0', 'source-bytes': b'file:\xff/x\0core.x\ny\0',
+        'include': text(entry('include.path', '../inc.cfg')), 'include-absolute': text(entry('include.path', f'{wt}/inc.cfg')), 'include-home': text(entry('include.path', '~/inc.cfg')), 'include-user': text(entry('include.path', '~x/inc.cfg')), 'include-empty': text(entry('include.path', '')),
+        'include-if': text(entry('includeif.onbranch:a.b.path', '../inc.cfg')), 'include-if-other': text(entry('includeif.onbranch:a.b.paths', '../inc.cfg')), 'include-if-short': text(entry('includeif.path', '../inc.cfg')), 'include-near': text(entry('include.paths', '../inc.cfg')),
+        'include-reviews': text(entry('include.path', '../.claude/reviews/inc.cfg')), 'include-link': text(entry('include.path', '../link')), 'include-folder': text(entry('include.path', '../sub')), 'include-missing': text(entry('include.path', '../none/up/inc.cfg')), 'include-fd': text(entry('include.path', '/dev/fd/3')), 'include-loop': text(entry('include.path', '../loop')),
+        'include-command-line': text(entry('include.path', f'{wt}/inc.cfg', 'command line:')), 'include-command-line-relative': text(entry('include.path', 'inc.cfg', 'command line:')), 'source': text(entry('core.x', origin='file:inc.cfg')), 'source-absolute': text(entry('core.x', origin=f'file:{wt}/inc.cfg')), 'source-dots': text(entry('core.x', origin='file:.git/../inc.cfg')),
+        'source-case': text(entry('core.x', origin='file:INC.cfg')), 'source-empty': text(entry('core.x', origin='file:')), 'source-blob': text(entry('core.x', origin='blob:inc.cfg')), 'source-fd': text(entry('core.x', origin='file:/proc/self/fd/3')),
+    }
+    lines = ('git status', 'git status && touch fresh.txt', 'git -c hook.a.b.enabled=false status && touch fresh.txt', 'git -chook.a.b.enabled=false -c hook.Z-1_x.enabled=false -C sub diff && touch fresh.txt', 'touch inc.cfg && git status && touch fresh.txt',
+             'touch .claude/reviews/inc.cfg && git log && touch fresh.txt', 'sed -i s/a/b/ inc.cfg && git status && touch fresh.txt', 'npm test && git status && touch fresh.txt', 'cat safe.txt | git hash-object safe.txt | tee fresh.txt', 'rm -rf sub && git -C ordinary rev-parse HEAD && touch fresh.txt')
+    for name, shape in shapes.items():
+        for number, line in enumerate(lines):
+            add(f'settings-{name}-{number}', line, {'settings': {'out': shape.hex()}})
+    for name, change in {'exit-1': {'exit': 1}, 'exit-128': {'exit': 128}, 'exit-hook': {'exit': 1, 'out': text(hook).hex()}, 'kill': {'kill': 'SIGKILL'}, 'big': {'big': 40}, 'late': {'sleep': 1}, 'time': {'sleep': 5}, 'hold': {'hold': 5}}.items():
+        for number, line in enumerate(('git status', 'git status && git -C sub status', 'git add -- safe.txt', 'git -C . -C sub -C .. status | tee fresh.txt')):
+            add(f'settings-{name}-{number}', line, {**good, 'settings': change}, slow=name in ('time', 'hold'))
+    for number, line in enumerate(('git -C missing status', 'git status | git -C missing status', 'git status | git -C ../outside status', 'git status | git -C ~ status', 'git status | git -C ~x status', 'git status | git -C', 'git status | git -c', 'git status | git -C sub -C deep log',
+                                   'git status | git -C {wt}/sub log', 'git -C sub status && git -C sub log && git log', 'CDPATH= cd -P -- sub && git status && git -C .. status', 'git -c core.hooksPath=/dev/null add -- safe.txt && touch fresh.txt', 'git -c hook.a.b.enabled=false -c core.hooksPath=/dev/null add -- safe.txt && touch fresh.txt')):
+        add(f'settings-place-{number}', line, {**good, 'settings': {'out': text(hook).hex()}})
+    add('settings-home', 'touch inc.cfg && git status && touch fresh.txt', {'settings': {'out': text(entry('include.path', '~/inc.cfg')).hex()}}, HOME=wt)
+    add('settings-no-home', 'git status', {'settings': {'out': text(entry('include.path', '~/inc.cfg')).hex()}}, HOME=None)
     add('config-top', 'git format-patch -1', {'config': {'exit': 1}})
     add('config-output', 'git format-patch -1 -o sub', {'config': {}})
     add('config-stdout', 'git format-patch -1 --stdout', {'config': {}})
@@ -294,7 +323,7 @@ def pushes(world, legacy):
              'mirror': ('--mirror', 'origin'), 'all': ('--all', 'origin'), 'follow': ('--follow-tags', *good[1:]), 'submodules': (good[0], '--recurse-submodules=on-demand', *good[2:]), 'receive': (*good[:2], '--receive-pack=x', *good[2:]), 'end': (*good[:2], '--', *good[2:]), 'exec': ('--exec=x', *good)}
     for name, rest in rests.items():
         out.add(f'rest-{name}', push_words(prefix, *rest))
-    fronts = {'none': [], 'first': prefix[1:], 'last': prefix[:-2], 'extra': [*prefix, '--literal-pathspecs'], 'again': [*prefix, '--no-pager'], 'swap': [prefix[1], prefix[0], *prefix[2:]], 'joined': [*prefix[:2], '-c' + prefix[3], *prefix[4:]], 'folder': [*prefix, '-C', '.'], 'folder-first': ['-C', '.', *prefix], 'other-value': [*prefix[:-1], 'core.eol=lf'], 'hooks': [word for word in prefix if word != 'core.hooksPath=/dev/null']}
+    fronts = {'none': [], 'first': prefix[1:], 'last': prefix[:-2], 'extra': [*prefix, '--literal-pathspecs'], 'again': [*prefix, '--no-pager'], 'swap': [prefix[1], prefix[0], *prefix[2:]], 'joined': [*prefix[:2], '-c' + prefix[3], *prefix[4:]], 'hook-off': [*prefix, '-c', 'hook.a.b.enabled=false', '-chook.c.enabled=false'], 'hook-off-first': ['-c', 'hook.a.enabled=false', *prefix], 'hook-off-middle': [*prefix[:4], '-chook.a.enabled=false', *prefix[4:]], 'hook-off-split': [*prefix[:3], '-c', 'hook.a.enabled=false', *prefix[3:]], 'hook-off-only': ['-c', 'hook.a.enabled=false'], 'hook-on': [*prefix, '-c', 'hook.a.enabled=true'], 'hook-off-odd': [*prefix, '-c', 'hook.a=b.enabled=false'], 'hook-off-less': [*prefix[:-2], '-c', 'hook.a.enabled=false'], 'folder': [*prefix, '-C', '.'], 'folder-first': ['-C', '.', *prefix], 'other-value': [*prefix[:-1], 'core.eol=lf'], 'hooks': [word for word in prefix if word != 'core.hooksPath=/dev/null']}
     for name, front in fronts.items():
         out.add(f'prefix-{name}', push_words(front, *good))
     targets = {'none': None, 'empty': '', 'main': 'refs/heads/main', 'short': 'task/x', 'tags': 'refs/tags/task/x', 'bare': 'refs/heads/task/', 'dot': 'refs/heads/task/x.', 'slash': 'refs/heads/task/x/', 'dots': 'refs/heads/task/a..b', 'at': 'refs/heads/task/a@{b', 'space': 'refs/heads/task/a b', 'tilde': 'refs/heads/task/a~b', 'caret': 'refs/heads/task/a^b', 'colon': 'refs/heads/task/a:b', 'question': 'refs/heads/task/a?b',

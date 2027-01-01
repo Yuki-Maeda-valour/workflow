@@ -1,4 +1,4 @@
-//! 対象の集合: 作業ツリー・index・tree・無視の規則・品質入口(旧版 265〜477・615〜622・687〜720 行)。
+//! 対象の集合: 作業ツリー・index・tree・無視の規則・品質入口(旧版 316〜528・666〜673・738〜771 行)。
 //!
 //! `git` と `grep` を起動する順は、旧版と同じにする(比較器が、順と引数と本文を比べる)。
 use super::child::{decode_path, excluded_paths, git, nul_fields, state_paths};
@@ -76,7 +76,7 @@ fn blob_oid(guard: &mut Guard<'_>, root: &PyPath, body: &[u8]) -> Result<Cps, Py
     )?)
 }
 
-/// 旧版 `entry`(265 行)。`secret` なら、中身を読まない。
+/// 旧版 `entry`(316 行)。`secret` なら、中身を読まない。
 fn entry(
     guard: &mut Guard<'_>,
     path: &PyPath,
@@ -148,7 +148,7 @@ fn missing_oid() -> PyException {
     PyException::new("KeyError", "'oid'")
 }
 
-/// 旧版 `walk`(293 行)。
+/// 旧版 `walk`(344 行)。
 pub fn walk(guard: &mut Guard<'_>, root: &PyPath, patterns: &[Cps]) -> Result<Split, PyException> {
     guard.through(sites::WALK, None, |guard| {
         let listed_ignored = untracked(guard, root, true)?;
@@ -319,7 +319,7 @@ fn listed(
     Ok((entries, excluded))
 }
 
-/// 旧版 `git_index`(362 行)。
+/// 旧版 `git_index`(413 行)。
 pub fn git_index(
     guard: &mut Guard<'_>,
     cwd: &PyPath,
@@ -342,7 +342,7 @@ pub fn git_index(
     })
 }
 
-/// 旧版 `tree`(388 行)。
+/// 旧版 `tree`(439 行)。
 pub fn tree(
     guard: &mut Guard<'_>,
     cwd: &PyPath,
@@ -359,7 +359,7 @@ pub fn tree(
     })
 }
 
-/// 旧版 `untracked`(414 行)。中に `.git` を持つ追跡していないフォルダは、末尾が `/` の 1 行で出る。
+/// 旧版 `untracked`(465 行)。中に `.git` を持つ追跡していないフォルダは、末尾が `/` の 1 行で出る。
 pub fn untracked(
     guard: &mut Guard<'_>,
     cwd: &PyPath,
@@ -374,7 +374,7 @@ pub fn untracked(
     nul_fields(&output)?.into_iter().map(decode_path).collect()
 }
 
-/// 旧版 `ignored_from`(424 行)。
+/// 旧版 `ignored_from`(475 行)。
 fn ignored_from(guard: &mut Guard<'_>, listed: &[Cps]) -> Result<Vec<Cps>, PyException> {
     // 末尾が `/` の行は入れ子のリポジトリなので、無視されたファイルに数えない。
     let paths: Vec<Cps> = listed
@@ -391,13 +391,13 @@ fn ignored_from(guard: &mut Guard<'_>, listed: &[Cps]) -> Result<Vec<Cps>, PyExc
     Ok(kept)
 }
 
-/// 旧版 `ignored`(432 行)。
+/// 旧版 `ignored`(483 行)。
 pub fn ignored(guard: &mut Guard<'_>, cwd: &PyPath) -> Result<Vec<Cps>, PyException> {
     let listed = untracked(guard, cwd, true)?;
     ignored_from(guard, &listed)
 }
 
-/// 旧版 `nested_repositories`(436 行)。
+/// 旧版 `nested_repositories`(487 行)。
 fn nested_repositories(
     guard: &mut Guard<'_>,
     listings: &[&[Cps]],
@@ -421,7 +421,7 @@ fn named(path: &[u32], name: &str) -> bool {
     path == lit(name) || ends_with(path, &format!("/{name}"))
 }
 
-/// 旧版 `control_files`(443 行)。
+/// 旧版 `control_files`(494 行)。
 pub fn control_files(worktree: &[Entry], excluded: &[Entry]) -> Result<Vec<Entry>, PyException> {
     if excluded.iter().any(|item| named(&item.path, ".gitignore")) {
         return Err(guard_error(
@@ -435,7 +435,7 @@ pub fn control_files(worktree: &[Entry], excluded: &[Entry]) -> Result<Vec<Entry
         .collect())
 }
 
-/// 旧版 `task_files`(453 行)。
+/// 旧版 `task_files`(504 行)。
 pub fn task_files(
     guard: &mut Guard<'_>,
     task: &PyPath,
@@ -494,7 +494,7 @@ fn home(guard: &Guard<'_>) -> Result<PyPath, PyException> {
     Ok(PyPath::new(&found))
 }
 
-/// 旧版 `external_ignore`(615 行)。
+/// 旧版 `external_ignore`(666 行)。
 pub fn external_ignore(
     guard: &mut Guard<'_>,
     root: &PyPath,
@@ -544,7 +544,7 @@ fn path_text(value: &[u32]) -> Cps {
     PyPath::new(value).to_cps()
 }
 
-/// 品質入口とみなすファイルの名前(旧版 689 行)。
+/// 品質入口とみなすファイルの名前(旧版 740 行)。
 const QUALITY_NAMES: [&str; 14] = [
     "package.json",
     "pyproject.toml",
@@ -587,7 +587,7 @@ fn is_quality_path(path: &[u32]) -> bool {
         || QUALITY_WORDS.iter().any(|word| shown.contains(word))
 }
 
-/// 旧版 `quality_inventory`(687 行)。静的な入口の一覧。動的な読み込みの網羅は主張しない。
+/// 旧版 `quality_inventory`(738 行)。静的な入口の一覧。動的な読み込みの網羅は主張しない。
 pub fn quality_inventory(
     guard: &mut Guard<'_>,
     root: &PyPath,
@@ -622,7 +622,7 @@ pub fn quality_inventory(
     Ok(result)
 }
 
-/// 旧版 `changes`(707 行)。
+/// 旧版 `changes`(758 行)。
 pub fn changes(before: &PyDict, after: &PyDict) -> Result<PyValue, PyException> {
     let mut names = Vec::with_capacity(before.len() + after.len());
     for key in before.keys().chain(after.keys()) {

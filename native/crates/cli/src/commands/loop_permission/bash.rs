@@ -328,8 +328,8 @@ fn check_cmds(ctx: &mut Ctx<'_>, d: usize, commands: &[Command], ops: &[Op]) -> 
         // パイプの後ろの部分は同時に動くので、前の部分と同じに扱う。
         let piped = ops[index..].iter().take_while(|op| **op == Op::Pipe);
         let piped = &commands[index + 1..][..piped.count()];
-        ctx.track.piped_change = piped.iter().any(may_write);
-        ctx.track.piped_links = piped.iter().any(may_place_links);
+        ctx.track.piped_change = false;
+        ctx.track.piped_links = false;
         let before = ops[..index].iter().rev().take_while(|op| **op == Op::Pipe);
         let before = &commands[index - before.count()..index];
         ctx.track.may_place = before
@@ -338,8 +338,10 @@ fn check_cmds(ctx: &mut Ctx<'_>, d: usize, commands: &[Command], ops: &[Op]) -> 
             .all(touches_no_file);
         ctx.track.place_piped = Piped::Nothing;
         for later in piped {
+            ctx.track.piped_change = ctx.track.piped_change || may_write(ctx, d + 1, later)?;
             let change = place::piped_change(ctx, d + 1, later)?;
             ctx.track.place_piped = ctx.track.place_piped.max(change);
+            ctx.track.piped_links = ctx.track.piped_links || may_place_links(ctx, d + 1, later)?;
         }
         // 書き込みの拒否は、後ろの `other` を優先できるように残す。読み取りの拒否は、ここで決める。
         if let Some(denied) = ctx
@@ -404,7 +406,7 @@ fn check_command(ctx: &mut Ctx<'_>, d: usize, command: &Command) -> Outcome<()> 
         }
         check_git(ctx, d + 1, args)?;
         require_allow(ctx, words)?;
-        if changes_tree_by_git(command) {
+        if changes_tree_by_git(ctx, d + 1, command)? {
             ctx.track.unknown = true;
             ctx.track.git_tree = true;
         }

@@ -149,15 +149,16 @@ class Runner:
             time.sleep(0.01)
         return subprocess.CompletedProcess(argv, child.returncode, out or b"", err or b""), seconds
 
-    def pair(self, label, argv, group, delta=None, output=None, compare=None, **options):
+    def pair(self, label, argv, group, delta=None, output=None, compare=None, old_delta=None, **options):
         env = self.env(delta)
+        old_env = self.env({**(delta or {}), **old_delta}) if old_delta else env
         results = []
         states = []
         seconds_pair = []
         check.start_case(label)
         for side, engine in (("old", [sys.executable, "-B", str(check.LEGACY)]), ("new", check.new_command(self.fixture))):
             check.restore_output(output, None)
-            result, seconds = self.launch([*engine, *map(os.fspath, argv)], env, **options)
+            result, seconds = self.launch([*engine, *map(os.fspath, argv)], old_env if side == "old" else env, **options)
             check.record(side, result)
             results.append(result)
             seconds_pair.append(seconds)
@@ -584,7 +585,7 @@ def r4_configs(runner):
 
 
 def preflight_json_depth(runner):
-    """r4: preflight の read_state の未捕捉の例外にも 1928 行のフレーム(json19 と同じ深さの境界)。"""
+    """r4: preflight の read_state の未捕捉の例外にも 1967 行のフレーム(json19 と同じ深さの境界)。"""
     folder = runner.work / "r4-preflight-json"
     folder.mkdir()
     for label, n, leaf in [("null", 991, "null"), ("null", 992, "null"), ("nan", 990, "NaN"), ("nan", 991, "NaN"),
@@ -598,7 +599,7 @@ def preflight_json_depth(runner):
 
 
 def realpath_surrogate(runner):
-    """r4: 循環するリンクの残りに孤立 surrogate があると、旧版は realpath を通し、出力の符号化(2155 行)で止まる。"""
+    """r4: 循環するリンクの残りに孤立 surrogate があると、旧版は realpath を通し、出力の符号化(2194 行)で止まる。"""
     folder = runner.work / "r4-realpath"
     folder.mkdir()
     (folder / "cycle").symlink_to("cycle")
@@ -691,7 +692,7 @@ def r5_same_bytes_origins(runner):
     include の相対パスの起点の両方に現れる場合。旧版は文字列の origin の dirname へ join し、
     str の鍵で引く。
 
-    届く経路は preflight_trusted_configs(snapshot の前の状態つきの 1836 行と preflight)の
+    届く経路は preflight_trusted_configs(snapshot の前の状態つきの 1875 行と preflight)の
     include.path・gitdir の条件(None)・onbranch の条件の 3 つ。config_snapshot のグラフの
     origin は Git の出力から読むので、いつも正規の形になり、この形は届かない。
     probe_condition の origin(gitdir の相対の書換え)は、preflight では gitdir を Git に
@@ -925,12 +926,12 @@ def r7_held_errors(runner):
         else:
             name = b"'.claude'" if label.startswith("claude") else b"'project-profile.yml'"
             assert old.returncode == 1 and old.stderr.endswith(b"PermissionError: [Errno 13] Permission denied: " + name + b"\n")
-            assert b"line 1887, in snapshot" in old.stderr, old.stderr
+            assert b"line 1926, in snapshot" in old.stderr, old.stderr
 
 
 def r7_exception_audit(runner):
     """r7 の try/except の点検で見つけた差: 停止ファイルの親の stat・open の OSError(379・387 行は捕まえない)と、
-    entry の呼出元のフレーム(entry 302・optional_entry 1786・index_snapshot 1698・<dictcomp> 1799 など)。"""
+    entry の呼出元のフレーム(entry 302・optional_entry 1825・index_snapshot 1736・<dictcomp> 1838 など)。"""
     if sys.platform == "darwin":
         return
     repo, shared = repository(runner, "r7-audit")
@@ -954,10 +955,10 @@ def r7_exception_audit(runner):
     if hooks.is_dir():
         shutil.rmtree(hooks)
     hooks.write_bytes(b"not a directory\n")
-    for label, path, frame in [("config-worktree", git / "config.worktree", b"line 1891, in snapshot"),
-                               ("hooks-file", hooks, b"line 1786, in optional_entry"),
+    for label, path, frame in [("config-worktree", git / "config.worktree", b"line 1930, in snapshot"),
+                               ("hooks-file", hooks, b"line 1825, in optional_entry"),
                                ("info-sparse-checkout", git / "info" / "sparse-checkout", b"in <dictcomp>"),
-                               ("index", git / "index", b"line 1698, in index_snapshot")]:
+                               ("index", git / "index", b"line 1736, in index_snapshot")]:
         with held_mode(path, 0):
             old, _, _ = runner.pair(f"r7-entry-{label}-mode000", ["snapshot", "--out", out, *shared],
                                     "r7_exception_audit", output=out)
@@ -1172,16 +1173,19 @@ def inventory(root):
 
 
 def git_only(runner):
-    """外部の道具は Git だけ(23:19)。PATH を検査用の git だけにして、起動した道具を記録する。"""
+    """外部の道具は Git だけ(23:19)。Rust の PATH を検査用の git だけにして、起動した道具を記録する。
+
+    旧版は、git に渡す環境を隣の `diff-snapshot.sh`(bash と基本の道具)で作るので、検査用の git の後ろに元の PATH を足す。"""
     repo, shared = repository(runner, "git-only-repo", onbranch=True)
     prior = prior_state(runner, repo, shared, "git-only-prior")
     out = runner.work / "git-only-out"
     only = {"PATH": str(runner.bindir)}
+    tools = {"PATH": os.pathsep.join([str(runner.bindir), os.environ["PATH"]])}
     runner.exec_log.write_bytes(b"")
-    runner.pair("git-only-snapshot", ["snapshot", "--out", out, *shared], "git_only", delta=only, output=out)
+    runner.pair("git-only-snapshot", ["snapshot", "--out", out, *shared], "git_only", delta=only, old_delta=tools, output=out)
     if prior is not None:
         runner.pair("git-only-preflight", ["preflight", "--state", prior, *shared], "git_only",
-                    delta={**only, "TMPDIR": str(runner.work)})
+                    delta={**only, "TMPDIR": str(runner.work)}, old_delta=tools)
     launched = set(runner.exec_log.read_bytes().splitlines())
     assert launched == {os.fsencode(runner.bindir / "git")}, launched
     return static_git_only()

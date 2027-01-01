@@ -1,4 +1,4 @@
-//! `cleanup` :3041-3053、所属の印の削除(`remove_owner_mark` :2521-2543・`name_absent` :2362-2372)と、
+//! `cleanup` :3108-3120、所属の印の削除(`remove_owner_mark` :2586-2608・`name_absent` :2427-2437)と、
 //! `rm -rf` の再現(GNU rm 9.4 の fts の物理の走査: リンクを辿らない・フォルダごとに中身を先に
 //! 全部読み、readdir の順に消す・子を消してから親・消せなかった物の先祖は黙って飛ばす)。
 use super::paths;

@@ -88,6 +88,7 @@ WEIGHTS = {
     "test_diagnostic_state.py": 10,
     "test_diagnostic_runtime.py": 9,
     "test_loop_child_output.py": 9,
+    "test_git_config_tracking.py": 8,
     "test_candidate_keys.py": 7,
     "test_origin_repo.py": 7,
     "test_implementation_git_input.py": 6,

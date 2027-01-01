@@ -1,479 +1,486 @@
 {
  "guard": {
-  "62": {
+  "65": {
    "cases": [
     "D-review-dotdot"
    ]
   },
-  "81": {
+  "84": {
    "cases": [
     "E-parent-replaced-named",
     "G-folder-swapped-seal",
     "G-start-folder-swapped"
    ]
   },
-  "106": {
+  "109": {
    "cases": [
     "D-task-folder-no-search",
     "D-task-missing",
     "F-state-value-task_path-0"
    ]
   },
-  "108": {
+  "111": {
    "cases": [
     "D-other-task-is-link",
     "D-task-is-link"
    ]
   },
-  "118": {
+  "121": {
    "cases": [
     "F-start-fifo",
     "F-start-link",
     "F-state-fifo"
    ]
   },
-  "123": {
+  "126": {
    "cases": [
     "E-reading-fifo-before-open",
     "E-reading-mode-before-open",
     "E-reading-mtime-before-open"
    ]
   },
-  "125": {
+  "128": {
    "cases": [
     "D-file-over-limit"
    ]
   },
-  "130": {
+  "133": {
    "cases": [
     "D-read-time-limit",
     "E-reading-time-limit"
    ]
   },
-  "137": {
+  "140": {
    "cases": [
     "E-reading-manifest",
     "E-reading-review",
     "E-reading-start"
    ]
   },
-  "142": {
+  "145": {
    "cases": [
     "E-reading-content-after-check",
     "E-reading-link-after-read",
     "E-reading-mode-while-reading"
    ]
   },
-  "146": {
+  "149": {
    "cases": [
     "D-review-missing",
     "F-start-gone",
     "F-state-gone"
    ]
   },
-  "156": {
+  "159": {
    "cases": [
     "D-start-over-limit"
    ]
   },
-  "183": {
+  "214": {
    "cases": [
     "D-git-missing",
+    "D-helper-tools-missing",
+    "D-root-parent",
+    "D-root-empty",
+    "D-gitlink-broken-repository",
+    "G-umask-777",
+    "G-umask-take-777"
+   ]
+  },
+  "234": {
+   "cases": [
     "D-git-timeout"
    ]
   },
-  "187": {
+  "238": {
    "cases": [
-    "D-git-killed",
-    "D-root-empty",
-    "D-root-parent"
+    "D-git-killed"
    ]
   },
-  "194": {
+  "245": {
    "cases": [
     "D-root-elsewhere"
    ]
   },
-  "202": {
+  "253": {
    "cases": [
     "D-external-dir-outside",
     "D-external-empty-dir",
     "D-quality-outside"
    ]
   },
-  "204": {
+  "255": {
    "cases": [
     "D-external-dir-dotdot",
     "D-quality-dotdot"
    ]
   },
-  "213": {
+  "264": {
    "cases": [
     "C-no-ignore-files",
     "D-quality-parent-missing",
     "D-task-parent-missing"
    ]
   },
-  "215": {
+  "266": {
    "cases": [
     "D-quality-parent-link",
     "D-task-outside",
     "D-task-parent-link"
    ]
   },
-  "221": {
+  "272": {
    "cases": [
     "D-others-no-nul"
    ]
   },
-  "226": {
+  "277": {
    "unreachable": "nul_fields は、旧版のどの呼び出しも count を渡さない(既定の None のまま)ので、この行へ来ない"
   },
-  "234": {
+  "285": {
    "unreachable": "surrogateescape での UTF-8 の復号は、どのバイト列でも失敗しない"
   },
-  "237": {
+  "288": {
    "cases": [
     "D-grep-bad-path",
     "D-others-bad-0",
     "D-others-empty-name"
    ]
   },
-  "244": {
+  "295": {
    "cases": [
     "D-index-conflict",
     "D-others-duplicate",
     "E-after-seal-index-conflict"
    ]
   },
-  "246": {
+  "297": {
    "cases": [
     "F-start-value-quality-1"
    ]
   },
-  "253": {
+  "304": {
    "cases": [
     "D-grep-missing",
     "D-grep-timeout"
    ]
   },
-  "255": {
+  "306": {
    "cases": [
     "D-grep-exit-2",
     "D-pattern-broken",
     "D-pattern-newline"
    ]
   },
-  "258": {
+  "309": {
    "cases": [
     "D-grep-no-nul"
    ]
   },
-  "261": {
+  "312": {
    "cases": [
     "D-grep-unknown"
    ]
   },
-  "269": {
+  "320": {
    "cases": [
     "E-walk-vanish-entry"
    ]
   },
-  "285": {
+  "336": {
    "cases": [
     "E-walk-link-vanish"
    ]
   },
-  "289": {
+  "340": {
    "cases": [
     "D-fifo-ignored",
     "D-fifo-secret",
     "E-walk-fifo-entry"
    ]
   },
-  "314": {
+  "365": {
    "cases": [
     "D-folder-no-list",
     "D-scandir-error",
     "E-walk-folder-link"
    ]
   },
-  "341": {
+  "392": {
    "cases": [
     "D-gitlink-is-file"
    ]
   },
-  "374": {
+  "425": {
    "cases": [
     "D-index-output-0"
    ]
   },
-  "400": {
+  "451": {
    "cases": [
     "D-tree-output-0"
    ]
   },
-  "446": {
+  "497": {
    "cases": [
     "D-gitignore-hidden"
    ]
   },
-  "466": {
+  "517": {
    "cases": [
     "D-task-folder-error"
    ]
   },
-  "473": {
+  "524": {
    "cases": [
     "D-other-task-hidden"
    ]
   },
-  "490": {
+  "541": {
    "cases": [
     "D-body-wrong-sha",
     "E-during-seal-external-body",
     "E-during-take-external-body"
    ]
   },
-  "528": {
+  "579": {
    "cases": [
     "D-review-hidden"
    ]
   },
-  "531": {
+  "582": {
    "cases": [
     "D-body-changes-between-reads"
    ]
   },
-  "554": {
+  "605": {
    "cases": [
     "D-state-over-limit"
    ]
   },
-  "564": {
+  "615": {
    "cases": [
     "D-state-appears",
-    "G-fails-seal-fsync",
-    "G-umask-take-777"
+    "G-fails-seal-fsync"
    ]
   },
-  "592": {
+  "643": {
    "cases": [
     "B-stub-directory",
     "B-stub-refuse",
     "B-stub-signals"
    ]
   },
-  "596": {
+  "647": {
    "cases": [
     "B-stub-no-final-nul"
    ]
   },
-  "600": {
+  "651": {
    "cases": [
     "B-stub-environment-other"
    ]
   },
-  "612": {
+  "663": {
    "cases": [
     "D-pattern-empty",
     "D-pattern-joined",
     "D-task-hidden"
    ]
   },
-  "634": {
+  "685": {
    "cases": [
     "F-plan-sha-empty",
     "F-start-sha-text",
     "F-state-sha-text"
    ]
   },
-  "637": {
+  "688": {
    "cases": [
     "F-start-byte",
     "F-start-space",
     "F-state-byte"
    ]
   },
-  "641": {
+  "692": {
    "cases": [
     "F-start-json-comma",
     "F-state-json-comma"
    ]
   },
-  "643": {
+  "694": {
    "cases": [
     "F-start-json-list",
     "F-state-json-list"
    ]
   },
-  "654": {
+  "705": {
    "cases": [
     "F-state-folder-file"
    ]
   },
-  "658": {
+  "709": {
    "cases": [
     "F-start-given-as-state",
     "F-state-json-bom",
     "F-state-own-null"
    ]
   },
-  "664": {
+  "715": {
    "cases": [
     "G-start-empty",
     "G-take-empty",
     "G-take-exists-fifo"
    ]
   },
-  "666": {
+  "717": {
    "cases": [
     "G-start-parent-file",
     "G-take-in-reviews-link",
     "G-take-parent-file"
    ]
   },
-  "668": {
+  "719": {
    "cases": [
     "G-start-in-git",
     "G-take-in-git"
    ]
   },
-  "687": {
+  "738": {
    "cases": [
     "D-body-digest-not-utf8"
    ]
   },
-  "718": {
+  "769": {
    "cases": [
     "D-task-changes-before-digest"
    ]
   },
-  "727": {
+  "778": {
    "cases": [
     "D-task-root-is-file",
     "F-start-type-task_root-string",
     "F-state-type-task_root-string"
    ]
   },
-  "729": {
+  "780": {
    "cases": [
     "D-task-root-changed"
    ]
   },
-  "732": {
+  "783": {
    "cases": [
     "D-both-sources",
     "D-external-take-with-md"
    ]
   },
-  "735": {
+  "786": {
    "cases": [
     "D-external-bad-sha",
     "D-external-no-sha",
     "D-external-seal-no-sha"
    ]
   },
-  "739": {
+  "790": {
    "cases": [
     "D-external-seal-empty-id",
     "D-external-take-empty-id"
    ]
   },
-  "741": {
+  "792": {
    "cases": [
     "D-external-seal-other-dir",
     "D-external-take-other-dir"
    ]
   },
-  "744": {
+  "795": {
    "cases": [
     "D-external-bad-id",
     "D-external-empty-id",
     "D-external-no-id"
    ]
   },
-  "750": {
+  "801": {
    "cases": [
     "D-external-parent-link"
    ]
   },
-  "754": {
+  "805": {
    "cases": [
     "D-external-dir-file"
    ]
   },
-  "760": {
+  "811": {
    "cases": [
     "D-other-task-md",
     "F-start-type-task_path-string",
     "F-start-value-task_path-0"
    ]
   },
-  "763": {
+  "814": {
    "cases": [
     "D-empty-task",
     "D-no-task"
    ]
   },
-  "823": {
+  "874": {
    "cases": [
     "D-take-other-repository",
     "F-start-type-root-list",
     "F-start-value-root-0"
    ]
   },
-  "825": {
+  "876": {
    "cases": [
     "D-take-pattern-removed",
     "F-start-type-exclude_patterns-list",
     "F-start-value-exclude_patterns-0"
    ]
   },
-  "833": {
+  "884": {
    "cases": [
     "E-before-take-task-body",
     "F-start-type-task_body_digest-list",
     "F-start-value-task_body_digest-0"
    ]
   },
-  "836": {
+  "887": {
    "cases": [
     "E-before-take-other-task",
     "F-start-value-task_files-0"
    ]
   },
-  "838": {
+  "889": {
    "cases": [
     "D-doc-needs-completed"
    ]
   },
-  "862": {
+  "913": {
    "cases": [
     "E-during-take-add"
    ]
   },
-  "877": {
+  "928": {
    "cases": [
     "D-seal-pattern-added",
     "F-state-type-root-list",
     "F-state-value-root-0"
    ]
   },
-  "885": {
+  "936": {
    "cases": [
     "D-seal-hold",
     "F-state-value-phase-0"
    ]
   },
-  "889": {
+  "940": {
    "cases": [
     "E-before-seal-add",
     "F-state-of-other-run",
     "F-state-value-head-0"
    ]
   },
-  "893": {
+  "944": {
    "cases": [
     "E-during-seal-add"
    ]
@@ -513,8 +520,7 @@
   ],
   "PermissionError": [
    "D-folder-no-search",
-   "D-start-parent-unwritable",
-   "G-umask-777"
+   "D-start-parent-unwritable"
   ],
   "RuntimeError": [
    "C-home-tilde",

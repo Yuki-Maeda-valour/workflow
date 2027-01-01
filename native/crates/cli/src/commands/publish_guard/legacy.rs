@@ -1,6 +1,6 @@
-//! 旧版の `main`(publish-guard.py:300-325)を同じ順で行う。
+//! 旧版の `main`(publish-guard.py:368-393)を同じ順で行う。
 //!
-//! argparse(`args`・`help`)と `--dir` の確かめ(:318-320)の後、`publish`(`publish.rs`)へ進む。
+//! argparse(`args`・`help`)と `--dir` の確かめ(:386-388)の後、`publish`(`publish.rs`)へ進む。
 use super::Limits;
 use super::args::{self, Exit, Value};
 use super::display;
@@ -28,6 +28,8 @@ pub struct Context {
     pub child_limits: Option<super::helper::ChildLimits>,
     /// 確かめの子として起動する、自分の実行物のパス(起動した直後に決めた値。決められなければ None)。
     pub executable: Option<Vec<u8>>,
+    /// git に渡す組の控え(旧 `GIT_ENVS`)。
+    pub git_envs: std::cell::RefCell<dev_workflow_core::git_env::Held>,
 }
 
 /// 旧版の `main()`。戻り値は `raise SystemExit(main())` に渡す値。

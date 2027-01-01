@@ -4,8 +4,10 @@
 """
 import json
 import os
+import subprocess
+import sys
 
-from guard_harness import EXCLUDE, PERSON, URL, Stop, Step, act, point
+from guard_harness import EXCLUDE, LEGACY, PERSON, URL, Stop, Step, act, point, tool_path
 from guard_repos import BASE, CONFLICT, NEAR, SECRET_TEXT, THEIRS, WORK, crossed, edited, forked, merging, text
 
 # origin の確かめと関係の無い件では、自分の子を、同じ答えの代わりに替えて速くする。`full=True` と、包みを通さない起動(`raw=True`)は、本物の子を通す。
@@ -22,7 +24,7 @@ def runner(name, quick):
 
 
 merge = runner('merge', QUICK)
-MERGE, ABORT, COMMIT = ' merge --no-ff ', ' merge --abort', ' commit --no-edit '
+MERGE, ABORT, COMMIT = ' merge -s ort --no-ff ', ' merge --abort', ' commit --no-edit '
 SLOW = {'NET_TIMEOUT': 5}
 
 
@@ -60,6 +62,11 @@ def together(*functions):
         for function in functions:
             function(w)
     return setup
+
+
+def digest(w):
+    """作業のリポジトリの、固定設定ダイジェスト(旧版の部品に聞く)。"""
+    return subprocess.run([sys.executable, '-B', str(LEGACY.with_name('git-config-digest.py')), '--dir', str(w.repo)], env={'PATH': tool_path(), 'HOME': str(w.home), 'GIT_CONFIG_NOSYSTEM': '1'}, check=True, stdout=subprocess.PIPE, text=True).stdout.strip()
 
 
 def swap_head(w):
@@ -136,6 +143,38 @@ def group_l(add):
     for code in (1, 2, 128):
         e(f'config-fails-{code}', merge(stops=(Stop(' config ', 'before', 'exit', code, False, status=None),)))
     e('config-answers-with-3', merge(stops=(Stop(' config ', 'after', 'exit', 3, False),)), config('merge.x.name', 'x'))
+    # fetch の前に見る設定: 接続の補助がリポジトリの中にあれば、確認値(--config-digest)が要る。
+    helpers = {'credential': ['credential.helper', 'x'], 'credential-url': ['credential.https://github.com.helper', 'x'], 'credential-empty': ['credential.helper', ''], 'credential-upper': ['Credential.HELPER', 'x'], 'credential-other': ['credential.username', 'x'],
+               'askpass': ['core.askPass', 'x'], 'gitproxy': ['core.gitProxy', 'x'], 'like-askpass': ['core.askPasses', 'x'], 'value-looks': ['x.y', 'a\ncore.askpass=x']}
+    for name, values in helpers.items():
+        e(f'fetch-setting-{name}', setup=config(*values))
+    e('fetch-setting-global', setup=config('--global', 'credential.helper', 'x'))
+    e('fetch-setting-worktree', setup=together(config('extensions.worktreeConfig', 'true'), config('--worktree', 'credential.helper', 'x')))
+    e('fetch-setting-included', setup=together(wrote('more', '[credential]\n\thelper = x\n'), lambda w: w.git('config', 'include.path', str(w.root / 'more')) and None))
+    digests = {'bad-form': 'c', 'empty': '', 'upper': 'sha256:' + 'A' * 64, 'short': 'sha256:' + 'a' * 63, 'newline': 'sha256:' + 'a' * 64 + '\n', 'other': 'sha256:' + 'a' * 64}
+    for name, value in digests.items():
+        e(f'digest-{name}', merge('--config-digest', value))
+    e('digest-same', merge('--config-digest', digest))
+    e('digest-same-with-helper', merge('--config-digest', digest), config('credential.helper', 'x'))
+    e('digest-other-with-helper', merge('--config-digest', digests['other']), config('credential.helper', 'x'))
+    # git に渡す組が作れない環境と、渡された組の続きの番号。
+    given = {'word': {'GIT_CONFIG_COUNT': 'x'}, 'minus': {'GIT_CONFIG_COUNT': '-1'}, 'empty': {'GIT_CONFIG_COUNT': ''}, 'zero': {'GIT_CONFIG_COUNT': '0'}, 'no-key': {'GIT_CONFIG_COUNT': '1'},
+             'one': {'GIT_CONFIG_COUNT': '1', 'GIT_CONFIG_KEY_0': 'r4m.x', 'GIT_CONFIG_VALUE_0': 'y'}, 'hook': {'GIT_CONFIG_COUNT': '1', 'GIT_CONFIG_KEY_0': 'hook.r4m.command', 'GIT_CONFIG_VALUE_0': 'true'}}
+    for name, values in given.items():
+        e(f'git-env-{name}', merge(env=values))
+    e('git-env-no-tmpdir', merge(env=lambda w: {'TMPDIR': str(w.root / 'missing')}))
+    # 流している間に設定が変わる(無効にする名前が増える)。
+    late = 'hook.r4m.command=true'
+    e('late-setting-fetch', merge(stops=(Stop(' fetch ', 'after', 'config', late, False),)))
+    e('late-setting-merge', merge(stops=(Stop(MERGE, 'after', 'config', late, True),)))
+    e('late-setting-merge-calls', merge(full=True, stops=(Stop(MERGE, 'after', 'config', late, True),)))
+    # 設定が読めなくなるのは、merge の前の最後の git(4 回目の ls-tree)の後。
+    e('git-env-fails-before-merge', merge(at=lambda w: [point('run', 'after', 4, act('write', w.repo / '.git/config', data='[\n'), subject='ls-tree')]))
+    # 取り消しの組を作れなければ、取り消しを打たずに途中のまま止まる。
+    # 7 回目の rev-parse は、取り消しの前に途中かどうかを見る git。
+    e('git-env-fails-before-abort', merge(full=True, stops=(Stop(MERGE, 'after', 'config', late, True),), at=lambda w: [point('run', 'after', 7, act('write', w.repo / '.git/config', data='[\n'), subject='rev-parse')]))
+    e('late-setting-commit', merge(stops=(Stop(COMMIT, 'after', 'config', late, False, 'new'),)))
+    e('late-setting-other', merge(stops=(Stop(' fetch ', 'after', 'config', 'r4m.x=y', False),)))
     # 途中の merge と、追跡の変更。
     e('merge-in-progress', merge(), lambda w: (w.git('remote', 'set-url', 'origin', str(w.root / 'origin.git')), w.write('repo/.git/MERGE_HEAD', w.oid('base') + '\n')) and None)
     e('merge-head-garbage', merge(), wrote('repo/.git/MERGE_HEAD', 'garbage\n'))

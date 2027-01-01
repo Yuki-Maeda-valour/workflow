@@ -156,8 +156,8 @@ fn lineno_rebuilds_only_after_a_mark() {
     vars.mark();
     vars.fork_at(600);
     assert_eq!(vars.lineno, Some(600));
-    vars.remake_at(2545);
-    assert_eq!(vars.lineno, Some(2545));
+    vars.remake_at(2610);
+    assert_eq!(vars.lineno, Some(2610));
 }
 
 // ---- 道具のモックか LD_PRELOAD でしか起こせない失敗(Task 3.2) ----
@@ -791,16 +791,16 @@ fn a_folder_that_stays_ends_like_the_old_version() {
     let git = "git:ls-files-other";
     let (end, trap) = ("rm-work-end", "trap-rm-work");
     let cases: &[(&str, &str, i32, &str)] = &[
-        // 終わりの `rm`(行 2659)だけが失敗する。
-        (".work", end, 0, "rm 2659 rm"),
+        // 終わりの `rm`(行 2725)だけが失敗する。
+        (".work", end, 0, "rm 2725 rm"),
         // 終わりの `rm` の最中に信号を受ける。
         (".work", end, term, "rm rm rm"),
         (".work", end, hup, "rm rm rm"),
         (".work", end, int, "rm rm 300 rm"),
         // EXIT の罠の `rm` の最中に信号を受ける。
-        (".work", trap, term, "rm 2659 rm rm pop"),
-        (".work", trap, hup, "rm 2659 rm rm pop"),
-        (".work", trap, int, "rm 2659 rm rm pop"),
+        (".work", trap, term, "rm 2725 rm rm pop"),
+        (".work", trap, hup, "rm 2725 rm rm pop"),
+        (".work", trap, int, "rm 2725 rm rm pop"),
         // git の間に信号を受ける。
         (".work", git, term, "rm 300 rm"),
         (".work", git, hup, "rm 300 rm"),
@@ -1163,7 +1163,7 @@ fn bounded_reads_match_the_measured_old_version() {
         );
         if !stripped.is_empty() {
             assert!(
-                err.starts_with("implement-guard.sh: line 1687: "),
+                err.starts_with("implement-guard.sh: line 1743: "),
                 "書き手の行が違う: {err}"
             );
         }

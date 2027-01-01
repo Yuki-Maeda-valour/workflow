@@ -3,8 +3,8 @@
   "status": "\u6b63\u5f0f\u8a2d\u8a08\u524d\u306e\u7814\u7a76\u6700\u7d42\u5019\u88dc\u3002\u6709\u9650\u518d\u5e30\u62d2\u5426\u306e\u5dee\u306f\u672a\u627f\u8a8d",
   "source_issue": 454,
   "legacy_sources": {
-    "plugins/dev-workflow/skills/ship-task/scripts/loop-state.py": "bc85c2f6b0060371d204f057c7183bd13fbdc04e8523de949d1ccbbfe9a9ea10",
-    "plugins/dev-workflow/skills/do-task/scripts/secret-profiles.py": "974fa799a14250966f64591f100c971b1cc43288b822be948b58c849944fee7a",
+    "plugins/dev-workflow/skills/ship-task/scripts/loop-state.py": "ceab296d55be3322fd9fe24df2e82c5ab23c33987232ad2d2ef16d7da6eaed1a",
+    "plugins/dev-workflow/skills/do-task/scripts/secret-profiles.py": "5f0b2dbb4ebbe48bbbab45745b666b29f3e76700c914efbbf598baf453b45794",
     "plugins/dev-workflow/skills/ship-task/scripts/host-check.py": "62f3bed9364717214563661298d1d148209d9d75f125cd149e9ae515b923a68d"
   },
   "fixed_case_count": 634,

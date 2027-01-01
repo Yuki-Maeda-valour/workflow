@@ -282,7 +282,7 @@
     "code": 20,
     "mark_exists": true,
     "state_exists": true,
-    "stderr": "implement-guard.sh: line 2955: printf: write error: Bad file descriptor\nERROR [internal] 予期しない失敗(終了コード 1・行 2955)\n",
+    "stderr": "implement-guard.sh: line 3022: printf: write error: Bad file descriptor\nERROR [internal] 予期しない失敗(終了コード 1・行 3022)\n",
     "stdout": "",
     "task_sha256": "1494cb30d26d8d9bccbb3e1852f8026479f91e6f5e8fa4a97df244872e442809",
     "timed_out": false,

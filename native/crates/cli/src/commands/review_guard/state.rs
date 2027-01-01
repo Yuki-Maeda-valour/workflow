@@ -1,4 +1,4 @@
-//! 今の対象の集合と、その比べ方(旧版 480〜533・799〜814 行)。
+//! 今の対象の集合と、その比べ方(旧版 531〜584・850〜865 行)。
 use super::collect::{
     control_files, entries_value, external_ignore, git_index, ignored, line, task_files, tree, walk,
 };
@@ -71,7 +71,7 @@ pub fn not_concatenated(left: &str, value: &PyValue) -> PyException {
     ))
 }
 
-/// 旧版 `digest_json`(480 行)。
+/// 旧版 `digest_json`(531 行)。
 pub fn digest_json(value: &PyValue) -> Result<String, PyException> {
     let _frame = frame();
     let shown = dumps(value, DumpOptions::STATE, json_context())?;
@@ -79,7 +79,7 @@ pub fn digest_json(value: &PyValue) -> Result<String, PyException> {
     Ok(sha_hex(&raw))
 }
 
-/// 旧版 `current`(484 行)。
+/// 旧版 `current`(535 行)。
 pub fn current(
     guard: &mut Guard<'_>,
     root: &PyPath,
@@ -205,7 +205,7 @@ fn binding_sha256(target: PyValue, inputs: PyValue) -> Result<PyValue, PyExcepti
     Ok(text_of(&digest_json(&PyValue::Dict(pair))?))
 }
 
-/// 旧版 `observation`(799 行)が選ぶ欄。`target_sha256` は、この観測から作るので入れない。
+/// 旧版 `observation`(850 行)が選ぶ欄。`target_sha256` は、この観測から作るので入れない。
 const OBSERVED: [&str; 17] = [
     "root",
     "task_root",
@@ -226,7 +226,7 @@ const OBSERVED: [&str; 17] = [
     "exclude_patterns",
 ];
 
-/// 旧版 `observation`(799 行)。欄が無ければ `KeyError`。
+/// 旧版 `observation`(850 行)。欄が無ければ `KeyError`。
 pub fn observation(data: &PyDict) -> Result<PyDict, PyException> {
     let mut found = PyDict::new();
     for key in OBSERVED {
@@ -241,7 +241,7 @@ pub fn same_observation(a: &PyDict, b: &PyDict) -> Result<bool, PyException> {
     Ok(PyValue::Dict(a).py_eq(&PyValue::Dict(b)))
 }
 
-/// 旧版 `binding`(806 行)。
+/// 旧版 `binding`(857 行)。
 pub fn binding(data: &mut PyDict) -> Result<(), PyException> {
     let _frame = frame();
     let mut target = PyDict::new();
@@ -256,7 +256,7 @@ pub fn binding(data: &mut PyDict) -> Result<(), PyException> {
     Ok(())
 }
 
-/// 旧版 `print_state`(812 行)。
+/// 旧版 `print_state`(863 行)。
 pub fn print_state(
     guard: &mut Guard<'_>,
     state: &PyPath,

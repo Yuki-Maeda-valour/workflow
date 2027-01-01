@@ -1,4 +1,4 @@
-//! 下のリポジトリの文脈(`context_*` :1021-1433)。文脈の id・`root` の行の並び・onbranch の判定の
+//! 下のリポジトリの文脈(`context_*` :1021-1489)。文脈の id・`root` の行の並び・onbranch の判定の
 //! git の順は、bash の連想配列の並びで決まる(`assoc`)。
 use super::super::git::{Form, Launch, Out};
 use super::super::paths;
@@ -1336,6 +1336,7 @@ impl Take<'_> {
                     unset: vec!["GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES"],
                     set: Vec::new(),
                     in_subshell: false,
+                    pairs: None,
                 },
                 b"git",
                 args,
@@ -1426,14 +1427,6 @@ impl Take<'_> {
         args
     }
 
-    fn context_real_form(in_subshell: bool) -> Form {
-        Form::EnvUnset {
-            unset: vec!["GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES"],
-            set: Vec::new(),
-            in_subshell,
-        }
-    }
-
     /// `context_real_git` の前景の起動。関数の `local id="$1"` は、`id` が export されていれば環境を作り直させる。
     fn context_real_git(&mut self, id: usize, launch: Launch, label: &str) -> Flow<i32> {
         self.vars.enter();
@@ -1462,12 +1455,13 @@ impl Take<'_> {
         Ok(wrote == Some(true))
     }
 
-    /// `collect_context_snapshots` :1409-1433。
+    /// `collect_context_snapshots` :1459-1489。
     pub fn collect_context_snapshots(&mut self, out: &[u8]) -> Flow<bool> {
         self.vars.enter();
         self.vars.local_set("out", out);
         self.vars
-            .local(&["id", "base", "rc", "file", "hash", "part"]);
+            .local(&["id", "base", "rc", "file", "hash", "part", "i"]);
+        self.vars.local_array(&["made"]);
         // `context_real_git` の中の起動の行(子の環境の `LINENO`)。
         self.function_line = sites::CONTEXT_REAL_GIT.line;
         let result = self.collect_context_snapshots_body(out);
@@ -1482,13 +1476,10 @@ impl Take<'_> {
             return Ok(false);
         }
         let work = self.shell.work.clone().unwrap_or_default();
-        // 関数の終了値は、ループの最後の命令の終了値(書けない行は、最後の行だけが失敗になる)。
-        let mut last = true;
         for id in 1..self.config.ctx.list.len() {
             self.set_num("id", id as u64);
             let ctx = self.ctx(id);
             if !ctx.active {
-                last = true;
                 continue;
             }
             self.parent_fork(sites::CONTEXTS_CONTEXT.line);
@@ -1505,6 +1496,12 @@ impl Take<'_> {
             };
             self.set("hash", &hash);
             self.contexts_row(&contexts, sites::CONTEXTS_INDEX, b"index\t", &hash)?;
+            let reserved = self.reserve_context_env(id);
+            self.set_num("i", super::super::guard_env::READS);
+            if !reserved || !self.new_guard_env(&ctx.wt)? {
+                return Ok(false);
+            }
+            let made = self.g.guard_env.clone();
             let mut base = ctx.head.clone();
             self.set("base", &base);
             if base == b"-" {
@@ -1513,12 +1510,12 @@ impl Take<'_> {
                 }
                 let args =
                     self.context_real_args(id, &[b"hash-object", b"-t", b"tree", b"/dev/null"]);
-                // 親は :1422 で fork する。子の中の `local id="$1"` は、`id` が export されていれば作り直させる。
+                // 親は :1476 で fork する。子の中の `local id="$1"` は、`id` が export されていれば作り直させる。
                 self.parent_fork(sites::CONTEXTS_HASH_OBJECT.line);
                 self.vars.touch(&["id"]);
                 let (rc, value) = self.substitution(
                     sites::CONTEXTS_HASH_OBJECT.line,
-                    Self::context_real_form(true),
+                    self.context_form(true),
                     args,
                     Out::DevNull,
                     Vec::new(),
@@ -1549,7 +1546,7 @@ impl Take<'_> {
             let args = self.context_real_args(id, &rest);
             let mut launch = Launch::new(
                 sites::CONTEXTS_DIFF.line,
-                Self::context_real_form(false),
+                self.context_form(false),
                 b"git",
                 args,
             );
@@ -1584,7 +1581,7 @@ impl Take<'_> {
             );
             let mut launch = Launch::new(
                 sites::CONTEXTS_STATUS.line,
-                Self::context_real_form(false),
+                self.context_form(false),
                 b"git",
                 args,
             );
@@ -1597,8 +1594,16 @@ impl Take<'_> {
                 return Ok(false);
             };
             self.set("hash", &hash);
-            last = self.contexts_row(&contexts, sites::CONTEXTS_STATUS_ROW, b"status\t", &hash)?;
+            self.contexts_row(&contexts, sites::CONTEXTS_STATUS_ROW, b"status\t", &hash)?;
+            if !self.reserve_context_env(id) || !self.same_guard_env(&ctx.wt, &made)? {
+                return Ok(false);
+            }
         }
-        Ok(last)
+        Ok(true)
+    }
+
+    /// 組を 1 回作る分の予約(下のリポジトリの読み取り 4 回)。
+    fn reserve_context_env(&mut self, id: usize) -> bool {
+        (0..super::super::guard_env::READS).all(|_| self.context_reserve_command(id))
     }
 }

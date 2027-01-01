@@ -124,6 +124,8 @@ impl Scratch {
             max_str_digits: 4300,
             depth: 3,
             root: self.repo().into_os_string().into_encoded_bytes(),
+            git_envs: Default::default(),
+            without_git_env: true,
         }
     }
 }

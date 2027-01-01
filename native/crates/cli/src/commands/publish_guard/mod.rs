@@ -264,6 +264,7 @@ fn run_inner(
         limits,
         child_limits,
         executable,
+        git_envs: Default::default(),
     };
     let argv: Vec<Vec<u8>> = args.iter().cloned().map(OsString::into_vec).collect();
     let outcome = legacy::main(&mut py, &context, &argv);

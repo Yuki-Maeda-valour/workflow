@@ -13,7 +13,7 @@ fn unhex(value: &Value) -> Vec<u8> {
 
 /// The result as (exit, stdout, stderr) of the old helper, and the Git calls.
 fn observe(row: &Value) -> ((i64, Vec<u8>, String), Vec<String>) {
-    let root = temp(None, 613).unwrap();
+    let root = temp(None, 846).unwrap();
     let (repo, answers) = (root.0.join("repo"), root.0.join("answers"));
     std::fs::create_dir(&repo).unwrap();
     std::fs::create_dir(&answers).unwrap();

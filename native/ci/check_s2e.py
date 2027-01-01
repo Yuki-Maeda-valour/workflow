@@ -32,6 +32,8 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'scripts'))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import stages  # noqa: E402
 from support_native import RunResult  # noqa: E402
 import support_proc  # noqa: E402
 
@@ -1039,7 +1041,8 @@ def main(argv=None):
     if simulated:
         print(SIMULATION_NOTICE)
     started = time.monotonic()
-    self_checks = run_self_checks(args.no_selftest)
+    steps = stages.Stages('S2E')
+    self_checks = steps.run('自己検査', lambda: run_self_checks(args.no_selftest), 0)
     summary = check_mapping()
     if MAPPING_MD.read_text(encoding='utf-8') != mapping_markdown():
         raise AssertionError('test_mapping.md が TEST_MAPPING と違う(--write-mapping で作り直す)')
@@ -1049,14 +1052,16 @@ def main(argv=None):
         work = base / 'work'
         work.mkdir()
         cases = output_failure_cases() if args.form == 'held' else all_cases()
-        tally = run_contract(FIXTURE, cases, old_script=script, cwd=work)
-        if args.form == 'held' and tally['matched'] + tally['approved'] != EXPECTED_HELD_CASES:
+        tally = steps.run('出力の故障など', lambda: run_contract(FIXTURE, cases, old_script=script, cwd=work))
+        if tally is not None and args.form == 'held' and tally['matched'] + tally['approved'] != EXPECTED_HELD_CASES:
             raise AssertionError(f'読み込み器を経た形の出力の故障の比較が {EXPECTED_HELD_CASES} 件でない: {tally["matched"] + tally["approved"]} 件')
         # 9 コマンド(bootstrap・verify・host-settings・host-allowlist と内部 reader)の旧新比較。
         commands = commands_module()
         print('S2E: 9 コマンドの旧新比較を流す')
         started_commands = time.monotonic()
-        cmd_tally, per_group, skipped, _ = commands.run_items(FIXTURE, os.path.realpath(folder))
+        ran = steps.run('9 コマンド', lambda: commands.run_items(FIXTURE, os.path.realpath(folder)))
+        steps.finish()
+        cmd_tally, per_group, skipped, _ = ran
         cmd_elapsed = time.monotonic() - started_commands
         executed = check_command_totals(cmd_tally, per_group)
         check_command_items(per_group, skipped)

@@ -1,4 +1,4 @@
-//! 品質コマンドの出力の、残す範囲と伏せ字(旧版 1080〜1176 行)。
+//! 品質コマンドの出力の、残す範囲と伏せ字(旧版 1131〜1227 行)。
 //!
 //! 一致は、値ごとに入力の長さに比例した時間で集める(旧版の `bytes.find` の繰り返しは、同じ文字の続く出力で遅い)。
 //! 結果は旧版と全バイトで同じ。`native/ci/review_guard_fixtures/r4v3_mask.py` が作る固定の期待と照らす。
@@ -6,9 +6,9 @@ use crate::commands::environment_guard::pystr::decode_fs;
 use dev_workflow_platform::publish_guard::PythonEnviron;
 use std::collections::HashSet;
 
-/// 旧版 1080 行。
+/// 旧版 1131 行。
 pub const KEEP_OUTPUT_BYTES: usize = 1024 * 1024;
-/// 旧版 1081 行。
+/// 旧版 1132 行。
 const MASK_MIN_BYTES: usize = 8;
 
 /// 置き換える値と、置き換えた後の字。入れた順に並び、同じ値は先の物が残る(旧 `dict.setdefault`)。
@@ -37,7 +37,7 @@ fn trimmed(mut value: &[u8]) -> &[u8] {
     value
 }
 
-/// 旧版 `mask_table`(1084 行)。`environ` は、`GIT_` の変数を除く前の環境。
+/// 旧版 `mask_table`(1135 行)。`environ` は、`GIT_` の変数を除く前の環境。
 pub fn mask_table(environ: &PythonEnviron, copies: &[Vec<u8>]) -> Table {
     let mut table = Table::default();
     for path in copies {
@@ -119,7 +119,7 @@ impl<'a> Search<'a> {
 /// 控え。(置き換えた後の始まり, 元の始まり)。
 type Span = (usize, usize);
 
-/// 旧版 `mask_parts`(1100 行)。値の出る所を重なりも含めて集め、1 回で置き換える。
+/// 旧版 `mask_parts`(1151 行)。値の出る所を重なりも含めて集め、1 回で置き換える。
 fn mask_parts(data: &[u8], table: &Table) -> (Vec<u8>, Vec<Span>) {
     if table.entries.is_empty() {
         return (data.to_vec(), vec![(0, 0)]);
@@ -184,7 +184,7 @@ fn mask_parts(data: &[u8], table: &Table) -> (Vec<u8>, Vec<Span>) {
     (masked, spans)
 }
 
-/// 旧版 `kept_part`(1161 行)。戻り値は、残す中身と、その始まりの元の位置。`total` は出力の全体の長さ。
+/// 旧版 `kept_part`(1212 行)。戻り値は、残す中身と、その始まりの元の位置。`total` は出力の全体の長さ。
 pub fn kept_part(tail: &[u8], total: usize, table: &Table) -> (Vec<u8>, usize) {
     kept_within(KEEP_OUTPUT_BYTES, tail, total, table)
 }

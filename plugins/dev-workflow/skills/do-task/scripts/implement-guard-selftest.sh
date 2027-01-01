@@ -10,7 +10,7 @@
 #                                                 # L を含めない限り変異テストは回さない
 #   bash implement-guard-selftest.sh --only L-a   # 変異 1 つだけ(L-<記号>。記号は --list に出る)
 #   bash implement-guard-selftest.sh --list       # 単位(--only に渡せる値)を 1 行に 1 つ出す。何も作らない。
-#                                                 # M・N はケースごと、L は変異ごと、ほかは群ごと(79 行)
+#                                                 # M・N はケースごと、L は変異ごと、ほかは群ごと(86 行)
 #   bash implement-guard-selftest.sh --check-units A,B1,...   # 渡した単位が全ケースをちょうど 1 回ずつ覆うかを見る
 #                                                 # (0=覆う / 1=覆わない。何も作らない)
 #   IMPLEMENT_GUARD=<パス> bash implement-guard-selftest.sh   # 別の実装を対象にする(変異テスト用)
@@ -80,8 +80,8 @@ done
 
 # ── 単位(--only に渡せる値)。--list・--check-units は、ここで何も作らずに答える ──
 # 変異の記号。case_L が mutant を呼ぶ順のまま(--only L で流す順を変えない。--list の L の行もこの順)
-MUT_IDS="a b c d e f g h i j k l m n o p r w s u v t q x y z"
-ALL_CASES="A1 A2 A3 A4 A5 B1 B2 B3 B4 B5 B6 B7 B8 B9 B10 B11 B12 C1 C2 C3 C4 C5 C6 C7 C8 C9 C10 D1 D2 D3 D4 D5 D6
+MUT_IDS="a b c d e f g h i j k l m n o p r w s u v t q x y z aa ab ac ad ae af ag"
+ALL_CASES="A1 A2 A3 A4 A5 B1 B2 B3 B4 B5 B6 B7 B8 B9 B10 B11 B12 B13 B14 B15 B16 B17 B18 B19 C1 C2 C3 C4 C5 C6 C7 C8 C9 C10 D1 D2 D3 D4 D5 D6
 E1 E2 E3 E4 E5 E6 E7 E8 E9 E10 F1 F2 F3 F4 F5 F6 G1 G2 G3 G4 G5 G6 G7 G8 H1 H2 I1 I2 I3 I4 I5
 	J1 J2 J3 J4 J5 J6 J7 J8 J9 J10 K1 K2 M1 M2 M3 M4 M5 M6 M7 M8 M9 M10 M11 M12 M13 M14 M15 M16 M17 M18 M19 M20 M21 M22 M23 M24 M25 M26 M27 N1 N2 N3 N4 N5 N6 N7 N8 N9 N10 N11 N12 N13 N14 P1 P2 P3 P4 P5 P6 P7 P8 P9 L"
 id_matches() { # $1=--only の値 1 つ $2=ケース ID → 0 なら、その値でそのケースが流れる(1 文字は群の全体、それ以外は完全一致)
@@ -579,6 +579,28 @@ for a in "\$@"; do [ "\$a" = --show-origin ] && { head -c 209715201 /dev/zero; e
 exec "$REAL_GIT" "\$@"
 EOF
 chmod +x "$STUBS/gitlarge-parser/git" "$STUBS/gitlarge-effective/git"
+# git の呼び出しを、渡された環境(組の数と接続の種類)と一緒に記録してから本物へ渡すラッパ
+ENVLOG="$WORK/gitenv.log"
+mkdir -p "$STUBS/gitenv"
+cat >"$STUBS/gitenv/git" <<EOF
+#!/usr/bin/env bash
+printf '%s|%s|%s\n' "\${GIT_CONFIG_COUNT-none}" "\${GIT_ALLOW_PROTOCOL-none-set}" "\$*" >>"$ENVLOG"
+exec "$REAL_GIT" "\$@"
+EOF
+chmod +x "$STUBS/gitenv/git"
+# status を流した直後に、対象のリポジトリの設定へ名前を 1 つ足す git(集めている間の変化を作る)。
+# RACE_AT=sub なら、中のリポジトリの status(-C が付く)の後だけ
+mkdir -p "$STUBS/gitrace"
+cat >"$STUBS/gitrace/git" <<EOF
+#!/usr/bin/env bash
+"$REAL_GIT" "\$@"; rc=\$?
+at=top; case " \$* " in *" -C "*) at=sub ;; esac
+for a in "\$@"; do
+  if [ "\$a" = status ] && [ "\$at" = "\${RACE_AT:-}" ] && [ -n "\${RACE_CONFIG:-}" ]; then "$REAL_GIT" config --file "\$RACE_CONFIG" filter.late.clean cat; fi
+done
+exit "\$rc"
+EOF
+chmod +x "$STUBS/gitrace/git"
 trace_n() { wc -l <"$TRACE" | tr -d ' '; }
 gitlog_n() { wc -l <"$GITLOG" | tr -d ' '; }
 hashlog_size_n() { grep -cx -- "$1" "$HASHLOG" || true; }
@@ -1101,6 +1123,236 @@ no_state_left() { # $1=説明 $2=起動前の保護領域の数
   ckeq "$1: 縮退後に保護領域が残らない" "$(nstates)" "$2"
   ckeq "$1: stdout に STATE_DIR を出さない" "$(out_count '^STATE_DIR=')" 0
 }
+# ── git に渡す環境(B13〜B19)──
+env_calls() { # $1=副コマンドの字面(固定文字列)→ 組のある呼び出しの数 / 組の無い呼び出しの数。隔離した読み取り(組の数 0)は数えない
+  local line have=0 lack=0
+  while IFS= read -r line; do
+    case "$line" in *" $1"*) : ;; *) continue ;; esac
+    case "$line" in
+      0\|*) : ;;
+      none\|*|*\|none-set\|*) lack=$((lack + 1)) ;;
+      *\|none\|*) have=$((have + 1)) ;;
+      *) lack=$((lack + 1)) ;;
+    esac
+  done <"$ENVLOG"
+  printf '%s/%s' "$have" "$lack"
+}
+add_sub() { # $1=形(dir|file|nested) → SUBWT に中のリポジトリの作業ツリー、SUBGD にその git-dir
+  local lib="$WORK/$CID-lib-$1" deep="$WORK/$CID-deep-$1" d
+  for d in "$lib" "$deep"; do
+    mkdir -p "$d"; GIT "$d" init -q; printf 'aaa\n' >"$d/s"; GIT "$d" add s; GIT "$d" commit -qm s
+  done
+  case "$1" in
+    dir) cp -R "$lib" "$R/sub"; GIT "$R" add sub 2>/dev/null; SUBWT="$R/sub" ;;
+    *)
+      if [ "$1" = nested ]; then GIT "$lib" -c protocol.file.allow=always submodule --quiet add "$deep" d; GIT "$lib" commit -qm d; fi
+      GIT "$R" -c protocol.file.allow=always submodule --quiet add "$lib" sub
+      GIT "$R" -c protocol.file.allow=always submodule --quiet update --init --recursive
+      SUBWT="$R/sub"; [ "$1" != nested ] || SUBWT="$R/sub/d" ;;
+  esac
+  GIT "$R" commit -qm sub
+  SUBGD="$(GIT "$SUBWT" rev-parse --absolute-git-dir)"
+}
+STALE_N=0
+stale() { # 日時だけを変えて、git に中身を読み直させる。前と同じ日時だと読み直さないので、毎回 1 分ずらす
+  STALE_N=$((STALE_N + 1))
+  touch -t "20000101$(printf '%02d%02d' "$((STALE_N / 60))" "$((STALE_N % 60))")" "$1"
+}
+case_B13() { # 状態を集める git の全部に組が渡り、設定を調べる git には渡らない
+  CID=B13; TAG=""
+  local c SUBWT SUBGD
+  base_repo b13
+  add_sub dir
+  printf 'wip\n' >>"$R/seed.txt"; GIT "$R" stash push -q
+  : >"$ENVLOG"
+  runp "$STUBS/gitenv" take --cwd "$R" --task-md task/t.md
+  rc_is "git に渡す環境: take が exit 0" 0
+  STATE_DIR="$(sed -n 's/^STATE_DIR=//p' "$CASE_OUT")"
+  for c in 'rev-parse --verify --quiet HEAD' 'update-index -z' 'write-tree' 'symbolic-ref -q' 'for-each-ref' \
+    'rev-parse --verify --quiet refs/stash' 'reflog show' 'ls-files -o'; do
+    ckeq "git に渡す環境: $c の全部に組がある(ある/無い)" "$(env_calls "$c")" 1/0
+  done
+  ckeq "git に渡す環境: diff は親と中の 2 回とも組がある" "$(env_calls 'diff --binary')" 2/0
+  ckeq "git に渡す環境: status は親と中の 2 回とも組がある" "$(env_calls 'status --porcelain')" 2/0
+  ckeq "git に渡す環境: 出典を調べる git には組を渡さない" "$(env_calls 'config --null --show-origin' | cut -d/ -f1)" 0
+  run cleanup --state "$STATE_DIR"
+  # 相対パスで起動しても、補助は自分の隣の物を使う(対象のリポジトリにある同じ名前の物を使わない)
+  printf '#!/usr/bin/env bash\necho x >>"%s"\nexit 20\n' "$TRACE" >"$R/diff-snapshot.sh"
+  : >"$TRACE"
+  RC=0
+  ( cd "$(dirname -- "$TARGET")" && guard bash "./$(basename -- "$TARGET")" take --cwd "$R" --task-md task/t.md ) </dev/null >"$CASE_OUT" 2>"$CASE_ERR" || RC=$?
+  mark_timeout
+  rc_is "相対パスの起動: take が exit 0" 0
+  ckeq "相対パスの起動: 対象のリポジトリの同じ名前の物を実行しない" "$(trace_n)" 0
+  run cleanup --state "$(sed -n 's/^STATE_DIR=//p' "$CASE_OUT")"
+}
+case_B14() { # 中のリポジトリの設定が変わった後の流れ
+  CID=B14; TAG=""
+  local form SUBWT SUBGD SUBF
+  for form in dir file nested place; do
+    base_repo "b14-$form"
+    if [ "$form" = place ]; then
+      # 中のリポジトリの作業ツリーが、設定で別のリポジトリの場所になっている形
+      add_sub dir; SUBF="$WORK/B14-lib-dir"
+      GIT "$SUBWT" config core.worktree "$SUBF"
+    else add_sub "$form"; SUBF="$SUBWT"; fi
+    : >"$TRACE"
+    stale "$SUBF/s"
+    take "$R" task/t.md
+    rc_is "中のリポジトリ($form): 初めの take が exit 0" 0
+    GIT "$SUBWT" config 'filter.a=b.c.clean' "$STUBS/trace.sh"
+    printf '* filter=a=b.c\n' >"$SUBGD/info/attributes"
+    run compare "${ARGS[@]}" --run-rc 0
+    rc_is "中のリポジトリ($form): 設定が変わった後の compare は 33" 33
+    stale "$SUBF/s"
+    take "$R" task/t.md
+    rc_is "中のリポジトリ($form): やり直しの take が exit 0" 0
+    err_has "中のリポジトリ($form): 無効にした名前を知らせる" 'NOTE: git の設定にある filter を無効にして実行: a=b.c'
+    printf 'bbb\n' >"$SUBF/s"
+    run compare "${ARGS[@]}" --run-rc 0
+    rc_is "中のリポジトリ($form): 中のファイルを変えた後の compare が exit 0" 0
+    out_re "中のリポジトリ($form): 中の変更を検出する" "^CHANGE=submodule${TAB}"
+    ckeq "中のリポジトリ($form): 設定されたプログラムを 1 回も実行しない" "$(trace_n)" 0
+    GIT "$SUBWT" diff >/dev/null 2>&1 || :
+    ckne "中のリポジトリ($form)(対照): 組を渡さない git との差がある" "$(trace_n)" 0
+  done
+}
+case_B15() { # 設定にある hook と、署名の表示
+  CID=B15; TAG=""
+  local n SUBWT SUBGD tree sig
+  base_repo b15
+  add_sub dir
+  for n in 'a=b.c' '日 本' post-index-change; do
+    GIT "$R" config "hook.$n.command" "$STUBS/trace.sh"; GIT "$R" config "hook.$n.event" post-index-change
+    GIT "$SUBWT" config "hook.$n.command" "$STUBS/trace.sh"; GIT "$SUBWT" config "hook.$n.event" post-index-change
+    # 名前とイベントが同じ形は、新しい git が設定の誤りとして止めることがある。止めない git だけで使う。
+    # hook を探すのは index を書くときだけなので、日時を変えて必ず書かせる
+    stale "$R/seed.txt"
+    if ! GIT "$R" -c "hook.$n.enabled=false" update-index -q --refresh >/dev/null 2>&1; then
+      GIT "$R" config --remove-section "hook.$n"; GIT "$SUBWT" config --remove-section "hook.$n"
+    fi
+  done
+  # 署名つきの commit を stash の先頭に置く(署名の中身は本物でなくてよい)
+  tree="$(GIT "$R" rev-parse 'HEAD^{tree}')"
+  sig="$(printf 'tree %s\nparent %s\nauthor t <t@t> 1700000000 +0000\ncommitter t <t@t> 1700000000 +0000\ngpgsig -----BEGIN PGP SIGNATURE-----\n \n eA==\n -----END PGP SIGNATURE-----\n\nwip\n' \
+    "$tree" "$(GIT "$R" rev-parse HEAD)" | GIT "$R" hash-object -t commit -w --stdin)"
+  GIT "$R" update-ref --create-reflog -m wip refs/stash "$sig"
+  GIT "$R" config log.showSignature true
+  GIT "$R" config gpg.program "$STUBS/trace.sh"
+  : >"$TRACE"
+  stale "$R/seed.txt"; stale "$SUBWT/s"
+  take "$R" task/t.md
+  rc_is "設定の hook と署名: take が exit 0" 0
+  run compare "${ARGS[@]}" --run-rc 1
+  rc_is "設定の hook と署名: 変化なし → 32" 32
+  ckeq "設定の hook と署名: 設定されたプログラムを 1 回も実行しない" "$(trace_n)" 0
+  GIT "$R" reflog show --format=%H refs/stash >/dev/null 2>&1 || :
+  ckne "設定の hook と署名(対照): 組を渡さない git との差がある" "$(trace_n)" 0
+  : >"$TRACE"
+  stale "$R/seed.txt"; GIT "$R" update-index -q --refresh >/dev/null 2>&1 || :
+  if [ "$(trace_n)" -eq 0 ]; then echo "NOTE: この git($("$REAL_GIT" version))には設定の hook が無いので、B15 の hook の確かめは対照が無い"; fi
+}
+case_B16() { # 集めている間に設定の名前が増えたら、結果を使わない
+  CID=B16; TAG=""
+  local SUBWT SUBGD where cfg at
+  for where in 親 中; do
+    base_repo b16
+    rm -rf -- "$WORK/B16-lib-dir" "$WORK/B16-deep-dir"
+    add_sub dir
+    take "$R" task/t.md
+    rc_is "集めている間の変化($where): 前提の take が exit 0" 0
+    if [ "$where" = 親 ]; then cfg="$R/.git/config"; at=top; else cfg="$SUBGD/config"; at=sub; fi
+    export RACE_CONFIG="$cfg" RACE_AT="$at"
+    runp "$STUBS/gitrace" compare "${ARGS[@]}" --run-rc 0
+    unset RACE_CONFIG RACE_AT
+    rc_is "集めている間の変化($where): compare は 33" 33
+    out_line "集めている間の変化($where): 理由は取り直しの失敗" 'REASON=retake-failed'
+    GIT "$R" config --file "$cfg" --remove-section filter.late
+    export RACE_CONFIG="$cfg" RACE_AT="$at"
+    runp "$STUBS/gitrace" take --cwd "$R" --task-md task/t.md
+    unset RACE_CONFIG RACE_AT
+    rc_is "集めている間の変化($where): take は 20" 20
+  done
+}
+case_B17() { # 組を作る補助が無い・形の違う出力を返すときは、組の無いまま続けない
+  CID=B17; TAG=""
+  local d="$WORK/b17-helper" old_target="$TARGET" name body
+  base_repo b17
+  rm -rf -- "$d"; mkdir "$d"
+  cp -- "$TARGET" "$d/implement-guard.sh"
+  TARGET="$d/implement-guard.sh"
+  run take --cwd "$R" --task-md task/t.md
+  rc_is "組を作る補助: 無ければ 20" 20
+  for name in 空 途中で切れた 数が違う 番号が違う 知らないキー 値が違う 接続の種類が違う 失敗; do
+    case "$name" in
+      空) body=: ;;
+      途中で切れた) body="printf 'GIT_CONFIG_COUNT=1\\0GIT_CONFIG_KEY_0=log.showSignature\\0GIT_CONFIG_VALUE_0=false\\0GIT_ALLOW_PROTOCOL=none'" ;;
+      数が違う) body="printf '%s\\0' GIT_CONFIG_COUNT=2 GIT_CONFIG_KEY_0=log.showSignature GIT_CONFIG_VALUE_0=false GIT_ALLOW_PROTOCOL=none" ;;
+      番号が違う) body="printf '%s\\0' GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_1=log.showSignature GIT_CONFIG_VALUE_1=false GIT_ALLOW_PROTOCOL=none" ;;
+      知らないキー) body="printf '%s\\0' GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.pager GIT_CONFIG_VALUE_0=x GIT_ALLOW_PROTOCOL=none" ;;
+      値が違う) body="printf '%s\\0' GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=hook.a.enabled GIT_CONFIG_VALUE_0=true GIT_ALLOW_PROTOCOL=none" ;;
+      接続の種類が違う) body="printf '%s\\0' GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=log.showSignature GIT_CONFIG_VALUE_0=false GIT_ALLOW_PROTOCOL=ssh" ;;
+      失敗) body="printf '%s\\0' GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=log.showSignature GIT_CONFIG_VALUE_0=false GIT_ALLOW_PROTOCOL=none; exit 20" ;;
+    esac
+    printf '%s\n' "$body" >"$d/diff-snapshot.sh"
+    run take --cwd "$R" --task-md task/t.md
+    rc_is "組を作る補助: 出力が${name}なら 20" 20
+  done
+  printf '%s\n' "printf '%s\\0' GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=log.showSignature GIT_CONFIG_VALUE_0=false GIT_ALLOW_PROTOCOL=none" >"$d/diff-snapshot.sh"
+  run take --cwd "$R" --task-md task/t.md
+  rc_is "組を作る補助(対照): 形の合う出力なら 0" 0
+  run cleanup --state "$(sed -n 's/^STATE_DIR=//p' "$CASE_OUT")"
+  TARGET="$old_target"
+}
+case_B18() { # Git LFS の標準の構成は残し、それ以外は無効にする
+  CID=B18; TAG=""
+  local SUBWT SUBGD
+  base_repo b18
+  add_sub dir
+  mkdir -p "$STUBS/lfs"
+  # process を断って clean に任せる git-lfs。clean は中身をそのまま返す
+  printf '#!/usr/bin/env bash\nprintf "%%s\\n" "lfs $*" >>"%s"\n[ "$1" = clean ] || exit 1\ncat\n' "$TRACE" >"$STUBS/lfs/git-lfs"
+  chmod +x "$STUBS/lfs/git-lfs"
+  GIT "$SUBWT" config filter.lfs.clean 'git-lfs clean -- %f'
+  GIT "$SUBWT" config filter.lfs.smudge 'git-lfs smudge -- %f'
+  printf 's filter=lfs\n' >"$SUBGD/info/attributes"
+  : >"$TRACE"; stale "$SUBWT/s"
+  runp "$STUBS/lfs" take --cwd "$R" --task-md task/t.md
+  rc_is "Git LFS の標準の構成: take が exit 0" 0
+  ckt "Git LFS の標準の構成: 残す(中のファイルを読むのに使う)" inf "$TRACE" 'lfs clean -- s'
+  GIT "$SUBWT" config lfs.extension.x.clean "$STUBS/trace.sh"
+  : >"$TRACE"; stale "$SUBWT/s"
+  runp "$STUBS/lfs" take --cwd "$R" --task-md task/t.md
+  rc_is "Git LFS に拡張がある: take が exit 0" 0
+  ckeq "Git LFS に拡張がある: 1 回も実行しない" "$(trace_n)" 0
+  GIT "$SUBWT" config --unset lfs.extension.x.clean
+  GIT "$SUBWT" config filter.lfs.clean "$STUBS/trace.sh"
+  : >"$TRACE"; stale "$SUBWT/s"
+  runp "$STUBS/lfs" take --cwd "$R" --task-md task/t.md
+  rc_is "Git LFS の字面が標準でない: take が exit 0" 0
+  ckeq "Git LFS の字面が標準でない: 1 回も実行しない" "$(trace_n)" 0
+}
+case_B19() { # 欠けた物を自動で取りに行く構成でも、取りに行かない
+  CID=B19; TAG=""
+  local SUBWT SUBGD b rcs
+  base_repo b19
+  add_sub dir
+  b="$(GIT "$SUBWT" rev-parse HEAD:s)"
+  rm -f -- "$SUBGD/objects/${b:0:2}/${b:2}"
+  GIT "$SUBWT" config core.repositoryformatversion 1
+  GIT "$SUBWT" config extensions.partialclone origin
+  GIT "$SUBWT" config remote.origin.promisor true
+  GIT "$SUBWT" config remote.origin.url "$WORK/none"
+  GIT "$SUBWT" config remote.origin.uploadpack "$STUBS/trace.sh"
+  printf 'bbbb\n' >"$SUBWT/s"
+  : >"$TRACE"
+  run take --cwd "$R" --task-md task/t.md
+  rc_is "欠けた物がある中のリポジトリ: 中身を読めないので 20" 20
+  ckeq "欠けた物がある中のリポジトリ: 取りに行かない" "$(trace_n)" 0
+  GIT "$SUBWT" diff >/dev/null 2>&1 || :
+  ckne "欠けた物がある中のリポジトリ(対照): 組を渡さない git との差がある" "$(trace_n)" 0
+}
+
 case_C1() { # 変異 (k) の検出先
   CID=C1; TAG=""
   local n0
@@ -2932,7 +3184,7 @@ mkvariant() { # $1=出力パス 残り=sed 式(対象の写しに 1 回の sed �
   shift
   for e in "$@"; do args[${#args[@]}]="-e"; args[${#args[@]}]="$e"; done
   sed "${args[@]}" "$TARGET" >"$o" || return 1
-  cp -- "$SCRIPT_DIR/restore-taskmd.py" "$(dirname -- "$o")/restore-taskmd.py" || return 1
+  cp -- "$SCRIPT_DIR/restore-taskmd.py" "$SCRIPT_DIR/diff-snapshot.sh" "$(dirname -- "$o")/" || return 1
 }
 # 変異を選んだか(--only が無い・L がある・L-<記号> がある、のときだけ真)
 sel_mut() { # $1=記号
@@ -2958,7 +3210,7 @@ mutant() { # $1=記号 $2=説明 $3=FAIL を期待するケース ID(空白区�
   out="$WORK/mut/$id.out"
   if [ "$id" = e ]; then
     # 復元先の検査は helper へ移った。元の J4 が、階層検査を除いた写しを検出する。
-    cp -- "$TARGET" "$v" || { ng "変異(e) cp が失敗しない"; return 0; }
+    cp -- "$TARGET" "$v" && cp -- "$SCRIPT_DIR/diff-snapshot.sh" "$WORK/mut/$id/" || { ng "変異(e) cp が失敗しない"; return 0; }
     sed -e 's/os\.O_NOFOLLOW/0/g' -e 's/self\.check_chains()/pass/g' \
       "$SCRIPT_DIR/restore-taskmd.py" >"$WORK/mut/$id/restore-taskmd.py" || { ng "変異(e) sed が失敗しない"; return 0; }
     ckf "変異(e) helper の階層検査の無効化が空振りしない" cmp -s "$SCRIPT_DIR/restore-taskmd.py" "$WORK/mut/$id/restore-taskmd.py"
@@ -3086,6 +3338,13 @@ case_L() {
   mutant y "下のリポジトリの文脈の Apple Git の追加の system 設定の候補化を外す" "M26" '/# MUT:y$/s/.*/  : # MUT:y/'
   if sel_mut y; then ckeq "変異(y) 写しの目印の行が : だけになった" "$(grep -cE -- '^[[:space:]]*: # MUT:y$' "$WORK/mut/y/guard.sh" || true)" 1; fi
   mutant z "Apple Git の判定(git version の形の検査)を外す" "M26" '/# MUT:z$/s/.*/        if true; then # MUT:z/'
+  mutant aa "親のリポジトリの状態を集める git に組を渡さない" "B13 B15" '/# MUT:aa$/s/env "\${TOP_ENV\[@\]}" //'
+  mutant ab "下のリポジトリの git に、その場所の組でなく親の組を渡す" "B14 B18" '/# MUT:ab$/s/GUARD_ENV\[@\]/TOP_ENV[@]/'
+  mutant ac "集め終えた後の作り直しの照合を外す" "B16" '/# MUT:ac$/s/.*/  return 0/'
+  mutant ad "使い捨ての index を作る git だけ組を外す" "B13" '/# MUT:ad$/s/guard_git/git/'
+  mutant ae "write-tree だけ組を外す" "B13" '/# MUT:ae$/s/guard_git/git/'
+  mutant af "stash の一覧だけ組を外す" "B13 B15" '/# MUT:af$/s/guard_git/git/'
+  mutant ag "組のキーと値の検査を外す" "B17" '/# MUT:ag$/s/return 1/:/'
   MUT_EXTRA_ENV=()
   if sel_mut z; then ckeq "変異(z) 写しの目印の行が if true; then だけになった" "$(grep -cE -- '^[[:space:]]*if true; then # MUT:z$' "$WORK/mut/z/guard.sh" || true)" 1; fi
   # 選んだ変異のうち、mutant が流れなかったもの(MUT_IDS にあるのに、上で呼んでいない記号)は FAIL にする
@@ -3701,6 +3960,7 @@ case_M23() { # 全文を読むたびに上限を数え、同 inode の別候補�
   # 読む前に止めることを確認する。このスイートが変異 p を対象に動くと、ここで現行 TARGET
   # も上限なしになるため、33 を返せず変異が検出される。
   unsafe="$WORK/m23-no-budget.sh"
+  cp -- "$SCRIPT_DIR/diff-snapshot.sh" "$WORK/diff-snapshot.sh"
   sed '/# MUT:p$/d' "$TARGET" >"$unsafe"
   bash -n "$unsafe" || { ng "設定本文予算: 比較側 fixture の構文"; return; }
   RC=0
@@ -3744,6 +4004,7 @@ case_M24() { # 実効Gitの内部include再読取と、その後の複数Git呼�
   # Git予約だけを外した対照からstateを作る。比較側は一度だけ予算を初期化し、
   # Git無しの照合・隔離parser・実Gitの予定読取を同じ累積値へ足さなければならない。
   unsafe="$WORK/m24-no-git-budget.sh"
+  cp -- "$SCRIPT_DIR/diff-snapshot.sh" "$WORK/diff-snapshot.sh"
   sed '/# MUT:r$/d' "$TARGET" >"$unsafe"
   RC=0
   guard_t "$T_SLOW" bash "$unsafe" take --cwd "$R" --task-md task/t.md </dev/null >"$CASE_OUT" 2>"$CASE_ERR" || RC=$?
@@ -4283,7 +4544,7 @@ case_N4() { # 有限Fの算術を残額exact/+1で実行し、metadataの二重�
 }
 case_N5() { # 各下のリポジトリのconfigの16G/3G予約を実Git開始前へ置く
   CID=N5; TAG=""
-  local bytes=$((512 * 1024)) i
+  local bytes=$((240 * 1024)) i   # 親の予約に中の分を足したときだけ、総額を超える大きさ
   base_repo n5
   for ((i=0; i<4; i++)); do subrepo_fixture "$R" "child$i"; done
   GIT "$R" commit -qm children

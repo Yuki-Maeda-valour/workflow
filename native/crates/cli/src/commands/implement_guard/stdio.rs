@@ -30,6 +30,26 @@ impl Io for RealIo {
     }
 }
 
+/// 標準エラーだけを別の所へ書く(`None` は捨てる)。
+pub struct Diverted {
+    pub inner: Box<dyn Io>,
+    pub to: Option<std::os::fd::OwnedFd>,
+}
+
+impl Io for Diverted {
+    fn write(&mut self, fd: i32, data: &[u8]) -> io::Result<usize> {
+        match (fd, &self.to) {
+            (2, Some(file)) => os::write_once(std::os::fd::AsFd::as_fd(file), data),
+            (2, None) => Ok(data.len()),
+            _ => self.inner.write(fd, data),
+        }
+    }
+
+    fn blksize(&mut self, fd: i32) -> Option<i64> {
+        self.inner.blksize(fd)
+    }
+}
+
 /// glibc の `BUFSIZ`。
 const BUFSIZ: usize = 8192;
 /// glibc 2.39 の `PRINTF_BUFFER_SIZE_TO_FILE_STAGE`。

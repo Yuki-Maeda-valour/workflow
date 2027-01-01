@@ -1,4 +1,4 @@
-//! 記録の書き出しと読み込み(旧版 536〜581・625〜677 行)と、字下げの JSON・base64。
+//! 記録の書き出しと読み込み(旧版 587〜632・676〜728 行)と、字下げの JSON・base64。
 use super::files::{
     WriteSites, create_bytes, open_directory, os_failure, read_regular, same_directory, write_new,
 };
@@ -20,17 +20,17 @@ use std::os::fd::{AsFd, OwnedFd};
 
 const MANIFEST: &str = "manifest.json";
 
-/// 旧版 `state_file`(536 行)。
+/// 旧版 `state_file`(587 行)。
 pub fn state_file(state: &PyPath) -> PyPath {
     state.join(&lit(MANIFEST))
 }
 
-/// 旧版 `start_manifest`(580 行)。
+/// 旧版 `start_manifest`(631 行)。
 pub fn start_manifest(state: &PyPath) -> PyPath {
     state.join(&lit("start.json"))
 }
 
-/// 旧版 `write_manifest`(541 行)。`create` なら記録のフォルダを新しく作る。戻り値は、書いた生バイトの sha256。
+/// 旧版 `write_manifest`(592 行)。`create` なら記録のフォルダを新しく作る。戻り値は、書いた生バイトの sha256。
 pub fn write_manifest(
     guard: &mut Guard<'_>,
     state: &PyPath,
@@ -140,7 +140,7 @@ fn replace_manifest(
     Ok(sha_hex(&raw))
 }
 
-/// 旧版 `write_state`(576 行)。
+/// 旧版 `write_state`(627 行)。
 pub fn write_state(
     guard: &mut Guard<'_>,
     state: &PyPath,
@@ -160,7 +160,7 @@ pub fn is_sha256(value: &PyValue) -> bool {
     })
 }
 
-/// 旧版 `load_json`(628 行)。`expected` は、呼び出し側が持つ sha256。
+/// 旧版 `load_json`(679 行)。`expected` は、呼び出し側が持つ sha256。
 pub fn load_json(
     guard: &mut Guard<'_>,
     path: &PyPath,
@@ -187,7 +187,7 @@ pub fn load_json(
     }
 }
 
-/// 旧版 `load_start`(643 行)。
+/// 旧版 `load_start`(694 行)。
 pub fn load_start(
     guard: &mut Guard<'_>,
     state: &PyPath,
@@ -197,7 +197,7 @@ pub fn load_start(
     load_json(guard, &start_manifest(state), expected, "開始時 state")
 }
 
-/// 旧版 `load_state`(648 行)。
+/// 旧版 `load_state`(699 行)。
 pub fn load_state(
     guard: &mut Guard<'_>,
     state: &PyPath,
@@ -227,7 +227,7 @@ pub fn load_state(
     }
 }
 
-/// 旧版 `safe_output`(662 行)。
+/// 旧版 `safe_output`(713 行)。
 pub fn safe_output(guard: &mut Guard<'_>, path: &PyPath, root: &PyPath) -> Result<(), PyException> {
     guard.through(sites::SAFE_OUTPUT, Some(path), |guard| {
         if exists(guard, path)? || is_symlink(guard, path)? {
@@ -247,7 +247,7 @@ pub fn safe_output(guard: &mut Guard<'_>, path: &PyPath, root: &PyPath) -> Resul
     })
 }
 
-/// 旧版 `output_json`(671 行)。戻り値は、書いた生バイトの sha256。
+/// 旧版 `output_json`(722 行)。戻り値は、書いた生バイトの sha256。
 pub fn output_json(
     guard: &mut Guard<'_>,
     path: &PyPath,

@@ -80,37 +80,37 @@ impl StdoutBuffer<'_> {
 fn output_frame(error: E, args: Option<&Arguments>, stderr: bool, offset: usize) -> E {
     let (line, source) = if stderr {
         (
-            2196,
+            2235,
             "print(f\"ERROR [loop-state] {exc}\", file=sys.stderr)",
         )
     } else {
         match args.map(|a| a.command.as_str()) {
             Some("state-digest") => (
-                2170,
+                2209,
                 "print(state_digest(args.state, args.max_items, args.max_bytes, args.max_file_bytes, args.max_seconds))",
             ),
             Some("state-digests") => (
-                2188,
+                2227,
                 "sys.stdout.write(\"\".join(line + \"\\n\" for line in lines))",
             ),
             Some("stop-control") => (
-                2155,
+                2194,
                 "sys.stdout.buffer.write(value.encode(\"utf-8\", \"surrogateescape\") + b\"\\0\")",
             ),
             Some("compare") => {
                 let site = args.unwrap().print_sites.borrow();
-                let (_,line,source)=site.iter().find(|(end,_,_)|*end>offset).copied().unwrap_or((0,2040,r#"for line in diagnostic_diffs(before, after, required): print("差分: " + line)"#));
+                let (_,line,source)=site.iter().find(|(end,_,_)|*end>offset).copied().unwrap_or((0,2079,r#"for line in diagnostic_diffs(before, after, required): print("差分: " + line)"#));
                 return error
                     .trace("compare", line, source)
-                    .trace("main", 2194, "return compare(args)")
-                    .trace("<module>", 2201, "raise SystemExit(main())");
+                    .trace("main", 2233, "return compare(args)")
+                    .trace("<module>", 2240, "raise SystemExit(main())");
             }
-            _ => (2194, "return compare(args)"),
+            _ => (2233, "return compare(args)"),
         }
     };
     error
         .at("main", line, source)
-        .at("<module>", 2201, "raise SystemExit(main())")
+        .at("<module>", 2240, "raise SystemExit(main())")
 }
 pub fn emit(
     args: Option<&Arguments>,

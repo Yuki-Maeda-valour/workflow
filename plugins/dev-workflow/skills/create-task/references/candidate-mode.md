@@ -75,7 +75,7 @@
 1. task_dir を共通入口で解く(`sh <プラグインルート>/bin/dev-workflow/launch.sh resolve-task-dir`。[task-directory.md](task-directory.md))。終了コード 1・2 は停止(無人では失敗扱い)。ship-task から呼ばれたときも、同じ共通入口で解く
 2. `python3 {create-task の}scripts/candidate-keys.py --task-dir=<task_dir>` で、既知の指摘キーと名を集める。終了コード 0 以外は停止(無人では失敗扱い)
 3. 指摘ごとにキーを正規化(§2)して、既知の集合と比べる。在れば書かず、報告にキー・既存のファイル・状態・見送りかを載せる(`完了_` なら回帰の疑い — §2)。同じ実行の中で重なったキーは、1 つにまとめる
-4. `git status --porcelain=v1 --untracked-files=all` を控える(git の作業ツリーでなければ task_dir の直下の一覧)。名の衝突を解いてから(task-template.md の「候補の書式」の名)、選定の順で上限まで `Write` する。書くのは新しい `候補_*.md` だけで、既存の状態名 MD は書き換えない
+4. `git status --porcelain=v1 --untracked-files=all --ignore-submodules=dirty` を控える(git の作業ツリーでなければ task_dir の直下の一覧)。名の衝突を解いてから(task-template.md の「候補の書式」の名)、選定の順で上限まで `Write` する。書くのは新しい `候補_*.md` だけで、既存の状態名 MD は書き換えない
 5. 増えたのが task_dir の新しい `候補_*.md` だけかを、4 で控えたものと比べて確かめる。書いた各ファイルを `python3 {create-task の}scripts/candidate-keys.py --check --source=<発見元> <パス>` で確かめる。どちらかが通らなければ失敗扱い(書いたファイルは消さずに報告する)
 6. 報告を `.claude/reviews/candidates-<発見元>.md` に保存する(書く直前に `bash {do-task の}scripts/reviews-dir.sh ensure --root <管理ルート>` を実行し、終了コード 0 以外なら保存せずに停止して報告する(無人では失敗扱い)。do-task の scripts に届かない構成〈skill の単体コピー〉では、検査を省いたことを報告に書く): 書いた候補(見つけた改善案のうち、まだ採用していないもの)・既知として除いたキーと既存のファイル・上限超え・回帰の疑い・除外(誤検知の除去・セキュリティ由来の除外)と理由・走査の範囲・未監査と理由。書式は次のとおり(見出しの字面を変えない。loop.sh が状態ディレクトリにコピーし、人と実走の確かめが読む)
    - `## 書いた候補`: `` - `<キー>` — <パス> `` を 1 行に 1 つ

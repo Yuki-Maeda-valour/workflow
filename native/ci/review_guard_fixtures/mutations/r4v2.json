@@ -1,7 +1,7 @@
 {
  "mutations": [
   {
-   "name": "cond-913-name",
+   "name": "cond-964-name",
    "file": "native/crates/cli/src/commands/review_guard/check.rs",
    "edits": [
     {
@@ -15,7 +15,7 @@
    "about": "完了の名前からも遷移する"
   },
   {
-   "name": "cond-931-path",
+   "name": "cond-982-path",
    "file": "native/crates/cli/src/commands/review_guard/evidence.rs",
    "edits": [
     {
@@ -31,7 +31,7 @@
    "about": "根拠を渡さなくても進む"
   },
   {
-   "name": "cond-931-sha",
+   "name": "cond-982-sha",
    "file": "native/crates/cli/src/commands/review_guard/evidence.rs",
    "edits": [
     {
@@ -45,7 +45,7 @@
    "about": "sha256 の無い根拠を読みに行く"
   },
   {
-   "name": "cond-935-binding",
+   "name": "cond-986-binding",
    "file": "native/crates/cli/src/commands/review_guard/evidence.rs",
    "edits": [
     {
@@ -59,7 +59,7 @@
    "about": "ほかの集合の根拠を受け取る"
   },
   {
-   "name": "cond-935-phase",
+   "name": "cond-986-phase",
    "file": "native/crates/cli/src/commands/review_guard/evidence.rs",
    "edits": [
     {
@@ -73,7 +73,7 @@
    "about": "ほかの段階の根拠を受け取る"
   },
   {
-   "name": "cond-938-verdict",
+   "name": "cond-989-verdict",
    "file": "native/crates/cli/src/commands/review_guard/evidence.rs",
    "edits": [
     {
@@ -88,7 +88,7 @@
    "about": "区分の違う根拠を受け取る"
   },
   {
-   "name": "cond-944-complete",
+   "name": "cond-995-complete",
    "file": "native/crates/cli/src/commands/review_guard/finalize.rs",
    "edits": [
     {
@@ -102,7 +102,7 @@
    "about": "未承認の保留を完了にする"
   },
   {
-   "name": "cond-944-pending",
+   "name": "cond-995-pending",
    "file": "native/crates/cli/src/commands/review_guard/finalize.rs",
    "edits": [
     {
@@ -116,7 +116,7 @@
    "about": "承認の記録を保留にする"
   },
   {
-   "name": "cond-953-status",
+   "name": "cond-1004-status",
    "file": "native/crates/cli/src/commands/review_guard/finalize.rs",
    "edits": [
     {
@@ -130,7 +130,7 @@
    "about": "ステータスの行が 2 つでも進む"
   },
   {
-   "name": "cond-971-none",
+   "name": "cond-1022-none",
    "file": "native/crates/cli/src/commands/review_guard/finalize.rs",
    "edits": [
     {
@@ -144,7 +144,7 @@
    "about": "追加修正記録の節が無くても最後へ足す"
   },
   {
-   "name": "cond-971-twice",
+   "name": "cond-1022-twice",
    "file": "native/crates/cli/src/commands/review_guard/finalize.rs",
    "edits": [
     {
@@ -158,7 +158,7 @@
    "about": "追加修正記録の節が 2 つでも最初へ足す"
   },
   {
-   "name": "cond-979-digest",
+   "name": "cond-1030-digest",
    "file": "native/crates/cli/src/commands/review_guard/finalize.rs",
    "edits": [
     {
@@ -173,7 +173,7 @@
    "about": "変換で本文が変わっても進む"
   },
   {
-   "name": "cond-986-path",
+   "name": "cond-1037-path",
    "file": "native/crates/cli/src/commands/review_guard/check.rs",
    "edits": [
     {
@@ -187,7 +187,7 @@
    "about": "遷移の無い期待の本文を見逃す"
   },
   {
-   "name": "cond-986-sha",
+   "name": "cond-1037-sha",
    "file": "native/crates/cli/src/commands/review_guard/check.rs",
    "edits": [
     {
@@ -202,7 +202,7 @@
    "about": "遷移の無い期待の sha256 を見逃す"
   },
   {
-   "name": "cond-991-path",
+   "name": "cond-1042-path",
    "file": "native/crates/cli/src/commands/review_guard/check.rs",
    "edits": [
     {
@@ -216,7 +216,7 @@
    "about": "期待の本文が無くても進む"
   },
   {
-   "name": "cond-991-sha",
+   "name": "cond-1042-sha",
    "file": "native/crates/cli/src/commands/review_guard/check.rs",
    "edits": [
     {
@@ -230,7 +230,7 @@
    "about": "期待の sha256 が無くても進む"
   },
   {
-   "name": "cond-995-sha",
+   "name": "cond-1046-sha",
    "file": "native/crates/cli/src/commands/review_guard/check.rs",
    "edits": [
     {
@@ -244,7 +244,7 @@
    "about": "期待の sha256 の違いを見逃す"
   },
   {
-   "name": "cond-995-bytes",
+   "name": "cond-1046-bytes",
    "file": "native/crates/cli/src/commands/review_guard/check.rs",
    "edits": [
     {
@@ -258,7 +258,7 @@
    "about": "正規の変換と違う本文を受け取る"
   },
   {
-   "name": "cond-1047-sealed",
+   "name": "cond-1098-sealed",
    "file": "native/crates/cli/src/commands/review_guard/check.rs",
    "edits": [
     {
@@ -272,7 +272,7 @@
    "about": "seal の前の記録で進む"
   },
   {
-   "name": "cond-1305-changed",
+   "name": "cond-1356-changed",
    "file": "native/crates/cli/src/commands/review_guard/attest.rs",
    "edits": [
     {
@@ -286,7 +286,7 @@
    "about": "集合が変わっても根拠を作る"
   },
   {
-   "name": "cond-1308-fewer",
+   "name": "cond-1359-fewer",
    "file": "native/crates/cli/src/commands/review_guard/attest.rs",
    "edits": [
     {
@@ -300,7 +300,7 @@
    "about": "sha256 の無い返答を捨てて進む"
   },
   {
-   "name": "cond-1308-more",
+   "name": "cond-1359-more",
    "file": "native/crates/cli/src/commands/review_guard/attest.rs",
    "edits": [
     {
@@ -314,7 +314,7 @@
    "about": "返答の無い sha256 を捨てて進む"
   },
   {
-   "name": "cond-1313-binding",
+   "name": "cond-1364-binding",
    "file": "native/crates/cli/src/commands/review_guard/attest.rs",
    "edits": [
     {
@@ -328,7 +328,7 @@
    "about": "ほかの集合への返答を受け取る"
   },
   {
-   "name": "cond-1313-verdict",
+   "name": "cond-1364-verdict",
    "file": "native/crates/cli/src/commands/review_guard/attest.rs",
    "edits": [
     {
@@ -342,7 +342,7 @@
    "about": "承認でない返答を受け取る"
   },
   {
-   "name": "cond-1313-issues",
+   "name": "cond-1364-issues",
    "file": "native/crates/cli/src/commands/review_guard/attest.rs",
    "edits": [
     {
@@ -356,7 +356,7 @@
    "about": "`issues` の付いた承認を通す"
   },
   {
-   "name": "cond-1320-kind",
+   "name": "cond-1371-kind",
    "file": "native/crates/cli/src/commands/review_guard/attest.rs",
    "edits": [
     {
@@ -370,7 +370,7 @@
    "about": "検査の受領書でないファイルを受け取る"
   },
   {
-   "name": "cond-1320-binding",
+   "name": "cond-1371-binding",
    "file": "native/crates/cli/src/commands/review_guard/attest.rs",
    "edits": [
     {
@@ -384,7 +384,7 @@
    "about": "ほかの集合の受領書を受け取る"
   },
   {
-   "name": "cond-1320-clean",
+   "name": "cond-1371-clean",
    "file": "native/crates/cli/src/commands/review_guard/attest.rs",
    "edits": [
     {
@@ -399,7 +399,7 @@
    "about": "作業ツリーで流した受領書を受け取る"
   },
   {
-   "name": "cond-1320-empty",
+   "name": "cond-1371-empty",
    "file": "native/crates/cli/src/commands/review_guard/attest.rs",
    "edits": [
     {
@@ -413,7 +413,7 @@
    "about": "検査が 1 件も無い受領書を受け取る"
   },
   {
-   "name": "cond-1324-list",
+   "name": "cond-1375-list",
    "file": "native/crates/cli/src/commands/review_guard/attest.rs",
    "edits": [
     {
@@ -427,7 +427,7 @@
    "about": "配列でない `results` を受け取る"
   },
   {
-   "name": "cond-1324-item",
+   "name": "cond-1375-item",
    "file": "native/crates/cli/src/commands/review_guard/attest.rs",
    "edits": [
     {
@@ -441,7 +441,7 @@
    "about": "辞書でない要素を受け取る"
   },
   {
-   "name": "cond-1324-name",
+   "name": "cond-1375-name",
    "file": "native/crates/cli/src/commands/review_guard/attest.rs",
    "edits": [
     {
@@ -455,7 +455,7 @@
    "about": "名前が文字列でない検査を受け取る"
   },
   {
-   "name": "cond-1324-argv",
+   "name": "cond-1375-argv",
    "file": "native/crates/cli/src/commands/review_guard/attest.rs",
    "edits": [
     {
@@ -469,7 +469,7 @@
    "about": "引数が配列でない検査を受け取る"
   },
   {
-   "name": "cond-1324-exit",
+   "name": "cond-1375-exit",
    "file": "native/crates/cli/src/commands/review_guard/attest.rs",
    "edits": [
     {
@@ -499,7 +499,7 @@
    "about": "受領書の `exit_code` の真偽値を通す"
   },
   {
-   "name": "cond-1327-names",
+   "name": "cond-1378-names",
    "file": "native/crates/cli/src/commands/review_guard/attest.rs",
    "edits": [
     {
@@ -513,7 +513,7 @@
    "about": "必要な顔ぶれでない返答で進む"
   },
   {
-   "name": "cond-1327-none",
+   "name": "cond-1378-none",
    "file": "native/crates/cli/src/commands/review_guard/attest.rs",
    "edits": [
     {
@@ -527,7 +527,7 @@
    "about": "返答が 1 つも無くても進む"
   },
   {
-   "name": "cond-1329-missing",
+   "name": "cond-1380-missing",
    "file": "native/crates/cli/src/commands/review_guard/attest.rs",
    "edits": [
     {
@@ -541,7 +541,7 @@
    "about": "受領書が無くても承認にする"
   },
   {
-   "name": "cond-1329-failed",
+   "name": "cond-1380-failed",
    "file": "native/crates/cli/src/commands/review_guard/attest.rs",
    "edits": [
     {
@@ -555,7 +555,7 @@
    "about": "失敗した検査で承認にする"
   },
   {
-   "name": "cond-1329-timeout",
+   "name": "cond-1380-timeout",
    "file": "native/crates/cli/src/commands/review_guard/attest.rs",
    "edits": [
     {
@@ -569,7 +569,7 @@
    "about": "時間切れの検査で承認にする"
   },
   {
-   "name": "cond-1332-reply",
+   "name": "cond-1383-reply",
    "file": "native/crates/cli/src/commands/review_guard/attest.rs",
    "edits": [
     {
@@ -583,7 +583,7 @@
    "about": "承認の返答を付けた保留を通す"
   },
   {
-   "name": "cond-1332-no-reason",
+   "name": "cond-1383-no-reason",
    "file": "native/crates/cli/src/commands/review_guard/attest.rs",
    "edits": [
     {
@@ -597,7 +597,7 @@
    "about": "理由の無い保留を通す"
   },
   {
-   "name": "cond-1332-reason",
+   "name": "cond-1383-reason",
    "file": "native/crates/cli/src/commands/review_guard/attest.rs",
    "edits": [
     {
@@ -617,7 +617,7 @@
    "about": "番号で始まらない理由を通す"
   },
   {
-   "name": "cond-1332-no-next",
+   "name": "cond-1383-no-next",
    "file": "native/crates/cli/src/commands/review_guard/attest.rs",
    "edits": [
     {
@@ -631,7 +631,7 @@
    "about": "次の操作の無い保留を通す"
   },
   {
-   "name": "cond-1332-next-line",
+   "name": "cond-1383-next-line",
    "file": "native/crates/cli/src/commands/review_guard/attest.rs",
    "edits": [
     {
@@ -646,7 +646,7 @@
    "about": "次の操作の改行を通す"
   },
   {
-   "name": "cond-1345-changed",
+   "name": "cond-1396-changed",
    "file": "native/crates/cli/src/commands/review_guard/finalize.rs",
    "edits": [
     {
@@ -660,7 +660,7 @@
    "about": "集合が変わっても最終の本文を作る"
   },
   {
-   "name": "cond-1359-changed",
+   "name": "cond-1410-changed",
    "file": "native/crates/cli/src/commands/review_guard/evidence.rs",
    "edits": [
     {
@@ -674,7 +674,7 @@
    "about": "集合が変わっても PR の根拠を出す"
   },
   {
-   "name": "cond-1361-mode",
+   "name": "cond-1412-mode",
    "file": "native/crates/cli/src/commands/review_guard/evidence.rs",
    "edits": [
     {

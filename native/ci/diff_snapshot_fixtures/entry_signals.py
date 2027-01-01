@@ -49,7 +49,7 @@ def cases():
     result=[dict(id=f'entry-signal-{tool}-{name}',tool=tool,signal=name)
             for tool in ('git','grep') for name in ('none','TERM','INT','HUP')]
     # Rustが待つ子はgitとgrepだけ(23:19の決定)。mktempなどはRustの中で行う。
-    # 一時領域(613行)を作った後のgit・名前の列挙・patchの差分の待機中に信号を送り、
+    # 一時領域(846行)を作った後のgit・名前の列挙・patchの差分の待機中に信号を送り、
     # 一時領域と出力の親に何も残さないことを確かめる(mktempの入口の9件の置き換え)。
     for label,match in (('tmpd','--show-scope'),('listing','--exclude-standard'),('patch','--binary')):
         result+=[dict(id=f'entry-signal-{label}-{name}',tool='git',signal=name,match=match)
@@ -80,11 +80,11 @@ def verify(case,result,calls,notifications,*,leftovers,root_before,root_after):
     target=targets[case.get('nth',1)-1]
     if leftovers:raise AssertionError('一時領域が片付けられていません')
     # 旧版はほかの道具も起動する。比べるのはRustも起動するgitとgrepの列。
-    # ERE照合でないgrep(705・1576・1652行)はRustの中で行うので、列から除く。
+    # ERE照合でないgrep(938・1815・1891行)はRustの中で行うので、列から除く。
     def launched(item):
         return item['tool']=='git' or (item['tool']=='grep' and item['args_hex'][:1] and bytes.fromhex(item['args_hex'][0]).startswith(b'-E'))
     prefix=[item for item in calls[:target+1] if launched(item)]
-    # 1245行のパイプの2つの子は同時に起動するので、記録の順は競合で入れ替わる。
+    # 1484行のパイプの2つの子は同時に起動するので、記録の順は競合で入れ替わる。
     index_info=b'--index-info'.hex()
     for i in range(len(prefix)-1):
         pair=prefix[i:i+2]

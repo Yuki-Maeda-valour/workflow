@@ -1047,8 +1047,8 @@ fn signals_match_the_measured_old_version() {
     }
     let data: serde_json::Value = serde_json::from_str(EXPECTED_OLD_COMPARE_SIGNALS).unwrap();
     let records = data["signals"].as_array().unwrap();
-    // 旧版と比べる分と、Rust だけの分(合計 711)。
-    assert!(records.len() >= 699);
+    // 旧版と比べる分と、Rust だけの分(合計 855)。
+    assert!(records.len() >= 843);
     let only: serde_json::Value = serde_json::from_str(RUST_ONLY_MKFIFO).unwrap();
     let only = only["compare_signals"].as_array().unwrap();
     assert!(only.len() >= 12);

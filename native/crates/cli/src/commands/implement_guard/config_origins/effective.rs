@@ -1,4 +1,4 @@
-//! 実効の出典の照合(`verify_effective_origins` :1842-1876)。全候補を控えた後に、実効の出典と
+//! 実効の出典の照合(`verify_effective_origins` :1898-1932)。全候補を控えた後に、実効の出典と
 //! 安全用のオプションの `-c` の鍵を照らす。
 use super::super::shell::Flow;
 use super::super::take::{GIT_PRE, Take};

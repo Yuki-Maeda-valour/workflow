@@ -1,16 +1,18 @@
-//! `merge`(旧版 582〜621・655〜775 行)。取り込み先の最新を、レビュー済みの作業ブランチへ取り込む。
+//! `merge`(旧版 645〜684・719〜859 行)。取り込み先の最新を、レビュー済みの作業ブランチへ取り込む。
 use super::args::Args;
-use super::child::{git, git_rc, net, net_rc, precheck};
+use super::child::{
+    config_digest, git, git_env_unchanged, git_rc, net, net_rc, precheck, prepare_git_env,
+};
 use super::files::{Entry, branch_ref, read_entry};
 use super::index::{index_digest, unmerged_paths};
 use super::inject::sites;
 use super::origin::origin_checked;
 use super::readers::{
-    fs_bytes, merge_bases, merge_head, raw_diff, rev_parse, stripped, tree_entries,
+    fs_bytes, merge_bases, merge_head, nul_list, raw_diff, rev_parse, stripped, tree_entries,
     verify_integration,
 };
 use super::resolve::{Prepared, commit_merge, unknown_secret};
-use super::secrets::{excluded_paths, extend_columns, lines, secret_globs};
+use super::secrets::{excluded_paths, extend_columns, secret_globs};
 use super::state::{
     has_opening_marker, head_checked, is_at, require_clean_content, secret_index_check,
     tracked_clean,
@@ -42,34 +44,80 @@ fn is_repo(value: &[u32]) -> bool {
     matches!(parts[..], [host, owner, name] if good(host, ".-") && good(owner, "._-") && good(name, "._-"))
 }
 
-/// 旧版 `merge_driver_refused`(655 行)。設定された merge driver があれば止まる。
+/// 旧版 `merge_driver_refused`(719 行)。設定された merge driver があれば止まる。
 fn merge_driver_refused(guard: &mut Guard<'_>) -> Result<()> {
-    let args = ["config", "--get-regexp", r"^merge\."];
+    let args = [
+        "config",
+        "--null",
+        "--name-only",
+        "--get-regexp",
+        r"^merge\.",
+    ];
     let (code, out) = git_rc(guard, &[], &args, guard.limits.git)?;
     if !matches!(code, 0 | 1) {
         return Err(fail("git config を読めない"));
     }
-    if names_a_driver(&out) {
+    if names_a_driver(&nul_list(&out)?) {
         return Err(fail("merge driver の設定がある(人が取り込む)"));
     }
     Ok(())
 }
 
-fn names_a_driver(out: &[u8]) -> bool {
-    lines(out).iter().any(|line| {
-        let key = line.split(|&code| code == 0x20).next().unwrap_or_default();
+fn names_a_driver(names: &[Cps]) -> bool {
+    names.iter().any(|key| {
         // 比べる相手は ASCII だけなので、ASCII の小文字化で足りる。
         let key = to_string(key).to_ascii_lowercase();
         key == "merge.default" || (key.starts_with("merge.") && key.ends_with(".driver"))
     })
 }
 
-/// 旧版 `abort_if_merging`(582 行)。途中の取り込みがあれば取り消す。
+/// 旧版 `fetch_settings_checked`。`fetch` が見る設定は、作業を始める前に控えた物のままであること。
+fn fetch_settings_checked(guard: &mut Guard<'_>, expected: Option<Cps>) -> Result<()> {
+    if let Some(expected) = expected {
+        return config_digest(guard, &fs_bytes(&expected)?);
+    }
+    let args = ["config", "--null", "--show-scope", "--includes", "--list"];
+    let items = nul_list(&git(guard, &[], &args)?)?;
+    if !items.len().is_multiple_of(2) {
+        return Err(fail("git config を読めない"));
+    }
+    if items
+        .chunks(2)
+        .any(|pair| is_local_helper(&pair[0], &pair[1]))
+    {
+        return Err(fail(
+            "接続の補助の設定がリポジトリの中にある(--config-digest を渡すか、人が取り込む)",
+        ));
+    }
+    Ok(())
+}
+
+/// リポジトリの中(`local`・`worktree`)にある、接続の補助のプログラムの設定か。`item` は `<名前>\n<値>`。
+fn is_local_helper(scope: &[u32], item: &[u32]) -> bool {
+    let key = item.split(|&code| code == 0x0a).next().unwrap_or_default();
+    let key = to_string(key).to_ascii_lowercase();
+    matches!(to_string(scope).as_str(), "local" | "worktree")
+        && (matches!(key.as_str(), "core.askpass" | "core.gitproxy")
+            || (key.starts_with("credential.") && key.ends_with(".helper")))
+}
+
+/// 旧版の `sha256:[0-9a-f]{64}` の `fullmatch`。
+fn is_digest(value: &[u32]) -> bool {
+    value.len() == 71
+        && value.starts_with(&lit("sha256:"))
+        && value[7..]
+            .iter()
+            .all(|code| matches!(code, 0x30..=0x39 | 0x61..=0x66))
+}
+
+/// 旧版 `abort_if_merging`(645 行)。途中の取り込みがあれば取り消す。
 fn abort_if_merging(guard: &mut Guard<'_>) -> Result<()> {
     if merge_head(guard)?.is_none() {
         return Ok(());
     }
-    let code = match net_rc(guard, &["merge", "--abort"]) {
+    // 設定が変わった後かもしれないので、控えた組を使わずに作り直す。
+    guard.git_envs.forget();
+    let code = match net_rc(guard, &["merge", "--abort"], &[]) {
         Err(Failure::Stop(_)) => -1,
         other => other?,
     };
@@ -79,7 +127,7 @@ fn abort_if_merging(guard: &mut Guard<'_>) -> Result<()> {
     Ok(())
 }
 
-/// 取り込みの途中の失敗の後始末(旧版 767〜774 行)。レビューが要る終わり方だけは、途中のまま残す。
+/// 取り込みの途中の失敗の後始末(旧版 851〜858 行)。レビューが要る終わり方だけは、途中のまま残す。
 pub fn given_up(guard: &mut Guard<'_>, failure: Failure) -> Failure {
     if matches!(&failure, Failure::Stop(stop) if stop.code == 3) {
         return failure;
@@ -93,7 +141,7 @@ pub fn given_up(guard: &mut Guard<'_>, failure: Failure) -> Failure {
     }
 }
 
-/// 旧版 `name_collisions`(594 行)。取り込み先が足すパスのうち、作業ツリーに同じ名前の物があるパス。
+/// 旧版 `name_collisions`(657 行)。取り込み先が足すパスのうち、作業ツリーに同じ名前の物があるパス。
 fn name_collisions(
     guard: &mut Guard<'_>,
     work: &str,
@@ -167,7 +215,7 @@ impl Merging {
         }
     }
 
-    /// 旧版 `needs_review`(617 行)。
+    /// 旧版 `needs_review`(680 行)。
     fn needs_review(
         &self,
         guard: &mut Guard<'_>,
@@ -188,11 +236,12 @@ impl Merging {
         Ok(stop.into())
     }
 
-    /// `git merge` の後の、中断の範囲の全部(旧版 725〜766 行)。戻り値は作った commit の番号。
+    /// `git merge` の後の、中断の範囲の全部(旧版 807〜850 行)。戻り値は作った commit の番号。
     fn completed(&self, guard: &mut Guard<'_>, code: i32, timed_out: bool) -> Result<String> {
         if timed_out {
             return Err(fail(FAILED_MIDWAY));
         }
+        git_env_unchanged(guard)?;
         if merge_head(guard)?.as_ref() != Some(&self.base)
             || (code != 0 && unmerged_paths(guard)?.is_empty())
         {
@@ -248,7 +297,7 @@ fn is_ancestor(guard: &mut Guard<'_>, old: &str, new: &str) -> Result<bool> {
     }
 }
 
-/// 旧版 `cmd_merge`(667 行)。
+/// 旧版 `cmd_merge`(746 行)。
 pub fn run(guard: &mut Guard<'_>, args: &Args) -> Result<i64> {
     let [work] = check_oids(args, ["reviewed_sha"])?;
     let branch = check_name(args, "branch")?;
@@ -257,6 +306,13 @@ pub fn run(guard: &mut Guard<'_>, args: &Args) -> Result<i64> {
     let repo = args.pattern_text("repo")?;
     if !is_repo(&repo) {
         return Err(fail("--repo が host/owner/name の形でない"));
+    }
+    let digest = args
+        .given("config_digest")
+        .then(|| args.pattern_text("config_digest"))
+        .transpose()?;
+    if digest.as_ref().is_some_and(|digest| !is_digest(digest)) {
+        return Err(fail("--config-digest が固定設定ダイジェストの形でない"));
     }
     guard.set("base", text(base_name.clone()));
     guard.set("reviewed_sha", text_of(&work));
@@ -272,6 +328,7 @@ pub fn run(guard: &mut Guard<'_>, args: &Args) -> Result<i64> {
     }
     require_clean_content(guard, &work, &patterns)?;
     origin_checked(guard, &to_string(&repo))?;
+    fetch_settings_checked(guard, digest)?;
     // ここから、取り込み先の参照が動く。
     let name = fs_bytes(&base_name)?;
     let refspec = [b"+refs/heads/", &name[..], b":refs/remotes/origin/", &name].concat();
@@ -283,7 +340,7 @@ pub fn run(guard: &mut Guard<'_>, args: &Args) -> Result<i64> {
         b"origin",
         &refspec,
     ];
-    net(guard, &fetch)?;
+    net(guard, &fetch, &[b"--net"])?;
     let latest = [b"refs/remotes/origin/", &name[..], b"^{commit}"].concat();
     let Some(base) = rev_parse(guard, latest)? else {
         return Err(fail("取り込み先の最新を取れない"));
@@ -335,7 +392,7 @@ pub fn run(guard: &mut Guard<'_>, args: &Args) -> Result<i64> {
     integrate(guard, &merging, &base_name)
 }
 
-/// `git merge` から後(旧版 712〜775 行)。
+/// `git merge` から後(旧版 794〜859 行)。
 fn integrate(guard: &mut Guard<'_>, merging: &Merging, base_name: &[u32]) -> Result<i64> {
     let message = concat(&[
         &lit("Merge remote-tracking branch 'origin/"),
@@ -344,8 +401,10 @@ fn integrate(guard: &mut Guard<'_>, merging: &Merging, base_name: &[u32]) -> Res
         &merging.branch,
     ]);
     let message = fs_bytes(&message)?;
-    let line: [&[u8]; 9] = [
+    let line: [&[u8]; 11] = [
         b"merge",
+        b"-s",
+        b"ort",
         b"--no-ff",
         b"--no-commit",
         b"--no-squash",
@@ -355,8 +414,11 @@ fn integrate(guard: &mut Guard<'_>, merging: &Merging, base_name: &[u32]) -> Res
         &message,
         merging.base.as_bytes(),
     ];
+    let branch = fs_bytes(&merging.branch)?;
+    // 組を作れない失敗を、始めた取り込みの失敗と分ける。
+    prepare_git_env(guard, &[b"--merge-branch", &branch])?;
     // 時間切れと起動の失敗だけは、残った物を見てから決める。`SIGINT` は受け止めない。
-    let (code, timed_out) = match net_rc(guard, &line) {
+    let (code, timed_out) = match net_rc(guard, &line, &[b"--merge-branch", &branch]) {
         Err(Failure::Stop(_)) => (-1, true),
         other => (other?, false),
     };
@@ -408,25 +470,61 @@ mod tests {
     #[test]
     fn a_driver_is_found_by_its_key_without_case() {
         for refused in [
-            "merge.default ours",
-            "merge.x.driver true",
-            "merge.a\nmerge.DEFAULT",
-            "merge.X.y.Driver x",
+            "merge.default",
+            "merge.x.driver",
+            "merge.x y.driver",
+            "merge.a\nb.DRIVER",
+            "merge.DEFAULT",
+            "merge.X.y.Driver",
             "merge..driver",
         ] {
-            assert!(names_a_driver(refused.as_bytes()), "{refused:?}");
+            assert!(
+                names_a_driver(&[cps("merge.ff"), cps(refused)]),
+                "{refused:?}"
+            );
         }
         for ignored in [
             "",
-            "merge.ff true",
-            "merge.x.name merge.default",
-            "merge.x.driver2 x",
-            "merge.default2 x",
-            "merge.x.recursive a.driver",
+            "merge.ff",
+            "merge.x.name",
+            "merge.x.driver2",
+            "merge.default2",
+            "merge.x.recursive",
         ] {
-            assert!(!names_a_driver(ignored.as_bytes()), "{ignored:?}");
+            assert!(!names_a_driver(&[cps(ignored)]), "{ignored:?}");
         }
-        assert!(names_a_driver(b"merge.\xff.driver x"));
+        assert!(names_a_driver(&[decode_fs(b"merge.\xff.driver")]));
+    }
+
+    #[test]
+    fn a_connection_helper_inside_the_repository_is_found() {
+        for (scope, item, found) in [
+            ("local", "core.askpass\n/x", true),
+            ("worktree", "core.gitproxy\nx", true),
+            ("local", "credential.helper\nx", true),
+            ("local", "credential.https://h.Helper\nx", true),
+            ("local", "credential.helper", true),
+            ("local", "credential.https://a\nb", false),
+            ("local", "credential.usehttppath\ntrue", false),
+            ("local", "core.sshcommand\nx", false),
+            ("global", "credential.helper\nx", false),
+            ("system", "core.askpass\nx", false),
+        ] {
+            assert_eq!(
+                is_local_helper(&cps(scope), &cps(item)),
+                found,
+                "{scope} {item:?}"
+            );
+        }
+        assert!(is_digest(&cps(&format!("sha256:{}", "0a".repeat(32)))));
+        for bad in [
+            "",
+            "sha256:",
+            &"a".repeat(71),
+            &format!("sha256:{}", "A".repeat(64)),
+        ] {
+            assert!(!is_digest(&cps(bad)), "{bad}");
+        }
     }
 
     #[test]

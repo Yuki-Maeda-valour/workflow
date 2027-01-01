@@ -5,7 +5,8 @@
 # 列(タブ区切り): 対象 / 設定(both = 2 通りとも・unset・rust) / 扱い / 名前 / 件数 / 理由
 # 扱い: skip = 流さない(名前はケースの ID。件数は、直接流したときの確かめの数) / fail = 落ちる(名前は「FAIL  」の後の文面。件数は落ちる数)
 # 文面の中の、流すたびに変わる所は <STATE>・<TMP>・<SHA256> に置き換えて書く(run-all.py の VIA_VOLATILE)。
-implement-guard	both	skip	L	168	旧版の本文を 1 か所ずつ壊した写しを流すケース。対象が受け渡しの 1 枚なので、壊す行が無い
+implement-guard	both	skip	B17	10	旧版の本文を写して、隣の補助を差し替えて試すケース。対象が受け渡しの 1 枚なので、写しにならない
+implement-guard	both	skip	L	213	旧版の本文を 1 か所ずつ壊した写しを流すケース。対象が受け渡しの 1 枚なので、壊す行が無い
 implement-guard	both	skip	N13	12	旧版の本文から関数を取り出して試すケース。対象が受け渡しの 1 枚なので、取り出せない
 implement-guard	both	skip	N14	33	旧版の本文から関数を取り出して試すケース。対象が受け渡しの 1 枚なので、取り出せない
 implement-guard	both	fail	J9 同梱helper不在 → 33(実際: 0 / 期待: 33)	1	旧版の本文か関数を写して(書き換えて)試すケース。対象が受け渡しの 1 枚なので、写しにならない

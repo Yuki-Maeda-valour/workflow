@@ -1,4 +1,4 @@
-//! 旧版の引数の表(933〜958 行)と、旧版が引数の値を使うときの読み方。解析の本体は `commands/environment_guard/subcommand_args.rs`。
+//! 旧版の引数の表(1017〜1042 行)と、旧版が引数の値を使うときの読み方。解析の本体は `commands/environment_guard/subcommand_args.rs`。
 use super::Cps;
 use crate::commands::environment_guard::error::PyException;
 use crate::commands::environment_guard::pyops::as_text;
@@ -58,6 +58,9 @@ fn options(name: &str) -> Vec<Opt> {
         .iter()
         .map(|flag| Opt::store(flag).required())
         .collect();
+    if name == "merge" {
+        list.push(Opt::store("--config-digest"));
+    }
     if name == "worktree" {
         list.push(Opt::store("--baseline"));
         list.push(Opt::store("--expect-baseline-sha256"));
@@ -104,7 +107,7 @@ impl Args {
         parse_args(&table(docstrings), args, env).map(Self)
     }
 
-    /// `parser.error("--baseline と …")`(968 行)。片方だけでなければ `None`。
+    /// `parser.error("--baseline と …")`(1052 行)。片方だけでなければ `None`。
     pub(crate) fn half_baseline(&self, env: &ArgEnv) -> Option<Exit> {
         let given = self.given("baseline") == self.given("expect_baseline_sha256");
         if self.command() != "worktree" || given {

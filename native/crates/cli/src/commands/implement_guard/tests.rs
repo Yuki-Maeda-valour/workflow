@@ -49,7 +49,7 @@ fn sites_match_the_old_script() {
         .collect();
     assert_eq!(
         digest,
-        "42f34a93deebac59b6a6d36fb7a88b5ee408cc24fbf101da93acdd65dcaebf1a"
+        "3f31dad7cf30390ade65d3490476dfe65b0568cb9b891b50508483756911b4e9"
     );
     let lines: Vec<&[u8]> = OLD.split(|b| *b == b'\n').collect();
     for site in sites::ALL {
@@ -245,6 +245,7 @@ fn checks_normalization_matches_norm_sed() {
 #[test]
 fn child_environment_follows_bash_import_rules() {
     let startup = Startup {
+        value_warnings: Vec::new(),
         raw: [
             &b"a-b=1"[..],
             b"a-b=2",
@@ -369,7 +370,7 @@ fn tool_notices_are_the_same_in_every_subcommand() {
             texts(sub),
             "rm: cannot remove '/none/a b': Permission denied\n\
              stat: cannot statx '/none/x': No such file or directory\n\
-             implement-guard.sh: line 2187: /none/out: Permission denied\n\
+             implement-guard.sh: line 2249: /none/out: Permission denied\n\
              sort: write failed: 'standard output': No space left on device\nsort: write error\n\
              sort: fflush failed: 'standard output': No space left on device\nsort: write error\n"
         );
@@ -389,13 +390,13 @@ fn killed_children_are_announced_like_bash() {
             signal,
             core,
         };
-        shell.job_notice(sites::NOTICE_LS_FILES, killed);
+        shell.job_notice(sites::NOTICE_VALIDATE_FORMATS, killed);
         shell.flush_all();
         let err = fake.borrow().written[2].clone();
         String::from_utf8(err).unwrap()
     };
-    let git = "git \"${GIT_PRE[@]}\" ls-files -s -z > \"$WORK/stage.z\" 2> \"$WORK/git.err\"\n";
-    let head = "implement-guard.sh: line 2070:   123 ";
+    let git = format!("{}\n", sites::NOTICE_VALIDATE_FORMATS.command);
+    let head = "implement-guard.sh: line 1367:   123 ";
     let compare = |signal, core| announce(Sub::Compare, true, signal, core);
     assert_eq!(compare(os::SIGINT, false), "");
     assert_eq!(compare(os::SIGPIPE, false), "");
@@ -528,7 +529,7 @@ fn eintr_drops_the_line_and_the_arg_clears_the_error() {
 #[test]
 fn eintr_in_a_plain_printf_reports_then_on_signal_prints() {
     // 設計の実測: restore の digest の失敗の printf は RESTORED=no の行が消え、
-    // `line 2259: printf: write error: Interrupted system call` の後に on_signal の 4 行。
+    // `line 2324: printf: write error: Interrupted system call` の後に on_signal の 4 行。
     let _guard = serial();
     let (mut shell, fake) = fake_shell(Sub::RestoreTaskmd);
     fake.borrow_mut()
@@ -549,7 +550,7 @@ fn eintr_in_a_plain_printf_reports_then_on_signal_prints() {
     );
     assert_eq!(
         fake.written[2],
-        b"implement-guard.sh: line 2259: printf: write error: Interrupted system call\n"
+        b"implement-guard.sh: line 2324: printf: write error: Interrupted system call\n"
     );
     os::clear_traps();
 }
@@ -565,8 +566,8 @@ fn stdout_failure_reports_and_runs_the_err_trap() {
     assert_eq!(result, Err(Exit::Code(20)));
     assert_eq!(
         String::from_utf8_lossy(&fake.borrow().written[2]),
-        "implement-guard.sh: line 2258: printf: write error: No space left on device\n\
-         ERROR [internal] 予期しない失敗(終了コード 1・行 2258)\n"
+        "implement-guard.sh: line 2323: printf: write error: No space left on device\n\
+         ERROR [internal] 予期しない失敗(終了コード 1・行 2323)\n"
     );
 }
 
@@ -658,7 +659,7 @@ fn no_unfinished_part_is_left() {
     );
     assert_eq!(
         sha_hex(OLD),
-        "42f34a93deebac59b6a6d36fb7a88b5ee408cc24fbf101da93acdd65dcaebf1a"
+        "3f31dad7cf30390ade65d3490476dfe65b0568cb9b891b50508483756911b4e9"
     );
     for needle in [&b"exit 99"[..], b"return 99", b"code=99", b"rc=99"] {
         assert!(

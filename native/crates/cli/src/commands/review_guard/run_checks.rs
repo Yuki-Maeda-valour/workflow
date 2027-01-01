@@ -1,4 +1,4 @@
-//! `run-checks`(旧版 1179〜1299 行)。レビューした集合だけを写したコピーで品質コマンドを流し、受領書を書く。
+//! `run-checks`(旧版 1230〜1350 行)。レビューした集合だけを写したコピーで品質コマンドを流し、受領書を書く。
 //!
 //! 順序は旧版のまま: 集合を確かめる → 写す → 流す → コピーを消す → もう一度確かめる → 失敗の出力を残す → 受領書。
 //! 旧版に無い動きは、監督の起動の前と、返った後に、自分の実行ファイルの控えを照らすことだけ(違えば止まる)。
@@ -298,7 +298,7 @@ fn with_name(error: PyException, name: &[u32]) -> PyException {
     exception(&error.type_name, text)
 }
 
-// ---------------------------------------------------------------- 検証用のコピー(1212〜1233 行)
+// ---------------------------------------------------------------- 検証用のコピー(1263〜1284 行)
 
 /// 旧版は、この段の `Path.mkdir` の途中で、再帰の上限に当たる(1 回目が 1。旧 3.10.11 で実測)。
 const MKDIR_DEPTH: usize = 991;
@@ -415,7 +415,7 @@ fn copy_entry(
     })
 }
 
-// ---------------------------------------------------------------- `git`(1234〜1251 行)
+// ---------------------------------------------------------------- `git`(1285〜1302 行)
 
 /// `git` と品質コマンドの環境。
 fn clean_environment(environ: &PythonEnviron) -> PythonEnviron {
@@ -574,7 +574,7 @@ fn build_repository(
     call(&commit)
 }
 
-// ---------------------------------------------------------------- 品質コマンド(1252〜1272 行)
+// ---------------------------------------------------------------- 品質コマンド(1303〜1323 行)
 
 /// 監督が返した値(`outcome`)のうち、受領書と残す出力に使う物。
 struct Outcome {
@@ -625,7 +625,7 @@ impl Outcome {
         }
     }
 
-    /// 受領書の `results` の 1 件(1259〜1264 行)。
+    /// 受領書の `results` の 1 件(1310〜1315 行)。
     fn result(&self, name: &PyValue, argv: &PyValue) -> PyDict {
         let mut result = PyDict::new();
         result.insert_str("name", name.clone());
@@ -648,7 +648,7 @@ impl Outcome {
     }
 }
 
-/// 計画の 1 件の `name` と `argv`。形は、流す直前に見る(1254 行)。
+/// 計画の 1 件の `name` と `argv`。形は、流す直前に見る(1305 行)。
 fn command_parts(command: &PyValue) -> Result<(&PyValue, &PyValue, Vec<&[u32]>), PyException> {
     let parts = || {
         let command = command.as_dict()?;
@@ -784,7 +784,7 @@ struct Job<'a> {
     place: Workspace,
 }
 
-/// 停止の信号を記録している間の処理(1213〜1272 行)。
+/// 停止の信号を記録している間の処理(1264〜1323 行)。
 fn run_all(
     guard: &mut Guard<'_>,
     job: &Job<'_>,
@@ -834,7 +834,7 @@ fn run_all(
     stop.check().map_err(run_error)
 }
 
-/// `except` の 2 つ(1273〜1278 行)。コピーを残すときは、場所を文に足す。
+/// `except` の 2 つ(1324〜1329 行)。コピーを残すときは、場所を文に足す。
 fn explained(error: PyException, confirmed: bool, signal: i32, place: &Workspace) -> PyException {
     let common = ["OSError", "ValueError", "SubprocessError"];
     let unsure = !confirmed || signal != 0;
@@ -855,7 +855,7 @@ fn explained(error: PyException, confirmed: bool, signal: i32, place: &Workspace
     kept
 }
 
-/// 停止の信号を記録しながら流し、後始末までする(1211〜1281 行)。
+/// 停止の信号を記録しながら流し、後始末までする(1262〜1332 行)。
 fn run_in_copy(guard: &mut Guard<'_>, job: &Job<'_>) -> Result<Progress, PyException> {
     let mut progress = Progress {
         confirmed: true,
@@ -891,7 +891,7 @@ fn run_in_copy(guard: &mut Guard<'_>, job: &Job<'_>) -> Result<Progress, PyExcep
 
 // ---------------------------------------------------------------- 入口
 
-/// 旧版の `timeout` の確かめ(1184〜1189 行)。
+/// 旧版の `timeout` の確かめ(1235〜1240 行)。
 fn valid_timeout(value: &PyValue) -> Option<PyNumber> {
     let PyValue::Int(value) = value else {
         return None;
@@ -902,13 +902,13 @@ fn valid_timeout(value: &PyValue) -> Option<PyNumber> {
     positive.then_some(PyNumber::Int(digits))
 }
 
-/// 旧版 `kept_path`(1179 行)。`out` には名前がある(無ければ `safe_output` が先に止める)。
+/// 旧版 `kept_path`(1230 行)。`out` には名前がある(無ければ `safe_output` が先に止める)。
 fn kept_path(out: &PyPath, index: usize, stream: &str) -> PyPath {
     let name = concat(&[&out.name(), &lit(&format!(".{index}.{stream}"))]);
     out.parent().join(&name)
 }
 
-/// 失敗した 1 件の出力を、伏せ字にして残す(1284〜1295 行)。
+/// 失敗した 1 件の出力を、伏せ字にして残す(1335〜1346 行)。
 fn keep_output(
     guard: &mut Guard<'_>,
     root: &PyPath,
@@ -945,7 +945,7 @@ fn keep_output(
     Ok(())
 }
 
-/// 旧版 `run_checks`(1183 行)。
+/// 旧版 `run_checks`(1234 行)。
 pub fn run_checks(
     guard: &mut Guard<'_>,
     executable: &Executable,

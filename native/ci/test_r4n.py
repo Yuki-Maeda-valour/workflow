@@ -426,7 +426,7 @@ KeyboardInterrupt
 KeyboardInterrupt
 """.encode()
     TWO = FIRST + b"\nDuring handling of the above exception, another exception occurred:\n\n" + OLD
-    RUST = START + b'  File "publish-guard.py", line 329, in <module>\nKeyboardInterrupt\n'
+    RUST = START + b'  File "publish-guard.py", line 397, in <module>\nKeyboardInterrupt\n'
     SHUTDOWN = f"""Exception ignored in: <module 'threading' from '{LIB}/threading.py'>
 Traceback (most recent call last):
   File "{LIB}/threading.py", line 1547, in _shutdown
@@ -436,7 +436,7 @@ KeyboardInterrupt:\x20
     # 実物の「途中で切れた」形: 先頭からの一部分の後に、改行が 1 つ付く(1 文字も書けなかった回は改行だけ)。
     CUT, RUST_CUT = OLD[:40] + b"\n", RUST[:40] + b"\n"
     # 途中の文字が抜けた形(「ふつう」の条件は満たす)。
-    LOST, RUST_LOST = OLD.replace(b"in run\n", b"in run"), RUST.replace(b", line 329", b"")
+    LOST, RUST_LOST = OLD.replace(b"in run\n", b"in run"), RUST.replace(b", line 397", b"")
     GROUP, ONCE = "sigint-child-group2", "sigint-git-rev-parse-twice"
     STATE = {"signals": ["dfl"], "mask": [], "fds": [[0, 0, "chr"]]}
 
@@ -722,6 +722,27 @@ KeyboardInterrupt:\x20
         self.assertIn(self.counted(self.case(), 0, 0), notes)
 
 
+    def test_a_broken_case_does_not_stop_the_rest(self):
+        """落ちたケースを控えて残りを流し、最後に全部の理由で不合格にする。多すぎるときだけ、途中で止める。"""
+        m = module()
+
+        def run_case(ctx, case):
+            ran.append(case.name)
+            if case.name.startswith("bad"):
+                raise m.Failure(f"{case.name}: 違う")
+
+        for names, kept in ((["bad1", "a", "bad2", "b"], 4), ([f"bad{number}" for number in range(m.FAILURES_KEPT + 3)], m.FAILURES_KEPT)):
+            ran, done = [], []
+            with self.subTest(names=len(names)), mock.patch.object(m, "run_case", run_case):
+                with self.assertRaises(m.Failure) as caught:
+                    m.run_cases(types.SimpleNamespace(notes=[]), [m.Case(name, "args", 1, []) for name in names], done)
+                self.assertEqual(ran, names[:kept])
+                self.assertEqual([run.name for run in done], [name for name in ran if not name.startswith("bad")])
+                for name in ran:
+                    self.assertEqual(f"{name}: 違う" in str(caught.exception), name.startswith("bad"))
+                self.assertEqual("残りを流さない" in str(caught.exception), kept < len(names))
+
+
 class FixedTests(unittest.TestCase):
     """群 timeout-limits の固定期待と違う検査入口を、比較器が不合格にする。"""
 
@@ -762,10 +783,10 @@ class UnitAndGroupTests(unittest.TestCase):
         self.assertEqual(m.classify(result(code=1, stderr="外部コマンドが時間切れ\n".encode())), {2, 3, 4, 5})
         self.assertEqual(m.classify(result(code=0, stdout=b"PUSH_ONLY\n", stderr=b"")), {4})
         self.assertEqual(m.classify(result(code=1, stderr=b"???\n")), set())
-        trace = (b'Traceback (most recent call last):\n  File "publish-guard.py", line 329, in <module>\n'
-                 b'    raise SystemExit(main())\n  File "publish-guard.py", line 100, in local_checked_sha\n'
-                 b'    x\n  File "publish-guard.py", line 68, in git\n    y\nValueError: v\n')
-        # いちばん内側の、補助(git)でない旧版の行(:100 は local_checked_sha)の単位。
+        trace = (b'Traceback (most recent call last):\n  File "publish-guard.py", line 397, in <module>\n'
+                 b'    raise SystemExit(main())\n  File "publish-guard.py", line 166, in local_checked_sha\n'
+                 b'    x\n  File "publish-guard.py", line 134, in git\n    y\nValueError: v\n')
+        # いちばん内側の、補助(git)でない旧版の行(:166 は local_checked_sha)の単位。
         self.assertEqual(m.classify(result(code=1, stderr=trace)), {2})
         elsewhere = b'Traceback (most recent call last):\n  File "x.py", line 3, in f\n    y\nValueError: v\n'
         self.assertEqual(m.classify(result(code=1, stderr=elsewhere)), set())
@@ -800,18 +821,18 @@ class UnitAndGroupTests(unittest.TestCase):
         return stack
 
     def test_only_dev_full_cases_are_unavailable_and_only_on_the_mac(self):
-        """未実施の件数を固定する: Linux は 1,400 件のすべてを流し、Mac は 1,378 件を流して 21 件を未実施にする。"""
+        """未実施の件数を固定する: Linux は 1,405 件のすべてを流し、Mac は 1,383 件を流して 21 件を未実施にする。"""
         m = module()
         with self.on(mac=False), mock.patch.object(os.path, "exists", return_value=True):
             linux = m.all_cases()
             self.assertEqual(m.split_unavailable(linux), (linux, []))
-        self.assertEqual(len(linux), 1400)
+        self.assertEqual(len(linux), 1405)
         with self.on(mac=True):
             mac = m.all_cases()
             cases, skipped = m.split_unavailable(mac)
         # Mac には 1 つの引数の長さの上限が無いので、そのケースは始めから作らない。
         self.assertEqual({case.name for case in linux} ^ {case.name for case in mac}, {"url-int-e2big"})
-        self.assertEqual((len(cases), len(skipped)), (1378, 21))
+        self.assertEqual((len(cases), len(skipped)), (1383, 21))
         self.assertTrue(all("devfull" in (case.stdout, case.stderr) for case in skipped))
         self.assertFalse(any("devfull" in (case.stdin, case.stdout, case.stderr) for case in cases))
         self.assertEqual(Counter(case.group for case in skipped), {"help": 2, "output": 6, "pushonly": 10, "pr": 3})
@@ -836,6 +857,7 @@ class UnitAndGroupTests(unittest.TestCase):
         args = ["--binary", "/bin/sh", "--old-python", "x", "--jobs", "1"]
         with contextlib.redirect_stdout(out), mock.patch.object(m, "run_self_tests"), \
                 mock.patch.object(m, "enter_netns", return_value="x"), \
+                mock.patch.object(m.git_env_standin, "simulated", return_value=False), \
                 mock.patch.object(m, "compare_all", return_value=(5, 1)):
             m.report_unavailable([case])
             self.assertEqual(m.main(args), 0)
@@ -873,10 +895,10 @@ class UnitAndGroupTests(unittest.TestCase):
         self.assertTrue(m.message_covered(("作成済み PR ", " を照合できない"), "作成済み PR https://x を照合できない\n".encode()))
         self.assertFalse(m.message_covered(("作成済み PR ", " を照合できない"), "作成済み PR  を照合できない\n".encode()))
 
-    def test_message_list_is_fixed_at_33(self):
+    def test_message_list_is_fixed_at_35(self):
         m = module()
         source = (m.SCRIPTS / "publish-guard.py").read_text()
-        self.assertEqual(len(m.legacy_messages(source)), 33)
+        self.assertEqual(len(m.legacy_messages(source)), 35)
         m.check_messages(source)
         with self.assertRaises(m.Failure):
             m.check_messages(source + '\n\ndef extra():\n    raise Failed("新しい文")\n')
@@ -1012,11 +1034,11 @@ class NormalizeTests(unittest.TestCase):
             tree = m.legacy_tree(temp)
             ctx = self.Ctx(temp)
             case = m.Case("t", "args", 1, [])
-            data = (f'Traceback (most recent call last):\n  File "{tree}/publish-guard.py", line 329, in <module>\n'
+            data = (f'Traceback (most recent call last):\n  File "{tree}/publish-guard.py", line 397, in <module>\n'
                     '    raise SystemExit(main())\n  File "/stdlib/argparse.py", line 2573, in _print_message\n'
                     '    file.write(message)\nOSError: x\n').encode()
             self.assertEqual(m.normalize_old(ctx, case, data),
-                             b'Traceback (most recent call last):\n  File "publish-guard.py", line 329, in <module>\n'
+                             b'Traceback (most recent call last):\n  File "publish-guard.py", line 397, in <module>\n'
                              b'    raise SystemExit(main())\n  File "argparse.py", line 2573, in _print_message\n'
                              b'    file.write(message)\nOSError: x\n')
             with self.assertRaises(m.Failure):
@@ -1115,6 +1137,33 @@ class SafetyTests(unittest.TestCase):
         for start in (self.saved, m.execute_signal):
             with self.assertRaisesRegex(m.Failure, "安全の確かめ"):
                 start(self.ctx, m.replace(case, signal=("pid", "SIGINT")), "old", {}, case.argv, None)
+
+    def test_the_e2big_search_does_not_try_the_edge_twice(self):
+        """境目の大きさは 2 回目に別の結果になるとして、選ぶ大きさが git だけの落ちる範囲の真ん中のあたりになること。"""
+        m = module()
+        edge = 2_000_000
+        case = next(case for case in m.all_cases() if case.name == "child-e2big")
+
+        def search(width):
+            tried = []
+
+            def execute(_ctx, _case, _side, env, _argv, _checked):
+                total = sum(len(value) for name, value in env.items() if name.startswith("BIG_ENV_"))
+                tried.append(total)
+                if total >= edge + width:
+                    raise OSError(7, "E2BIG")
+                child = total > edge or (total == edge and tried.count(edge) == 1)
+                return mock.Mock(stderr=((case.last if child else "別の行") + "\n").encode())
+
+            with mock.patch.object(m, "execute", execute):
+                env = m.e2big_padding(None, case, {}, [], None)
+            return sum(len(value) for value in env.values())
+
+        chosen = search(1000)
+        self.assertTrue(edge + 400 < chosen < edge + 600, chosen)
+        for width in (0, m.E2BIG_EDGE, m.E2BIG_WIDTH):      # 範囲が無いときと狭いときは、今までどおり不合格
+            with self.subTest(width=width), self.assertRaises(m.Failure):
+                search(width)
 
     def test_e2big_runs_use_the_checked_state_and_check_the_final_environment(self):
         """探す実行へ確かめた状態を渡し、探した後に、足した環境でもう一度確かめる。"""
@@ -1370,7 +1419,7 @@ class SafetyTests(unittest.TestCase):
         state = {"child:remote$": {"stdout": b"A\n".hex()}, "child:remote": {"stdout": b"B\n".hex()},
                  "parent:remote get-url": {"stdout": b"C\n".hex()}, "remote get-url": {"stdout": b"D\n".hex()}}
         child = ["-C", str(self.temp), "-c", "core.fsmonitor="]
-        parent = ["-C", str(self.temp), "-c", "core.quotePath=false"]
+        parent = ["-C", str(self.temp), "-c", "core.quotePath=false", "-c", "commit.gpgSign=false"]
         for args, expected in ((child + ["remote"], b"A\n"), (child + ["remote", "show"], b"B\n"),
                                (child + ["remote", "get-url", "--all", "origin"], b"D\n"),
                                (parent + ["remote", "get-url", "--push"], b"C\n"), (parent + ["remote"], None)):
@@ -1683,30 +1732,30 @@ class PipelineTests(unittest.TestCase):
                         + "".join(f"    def test_{index}(self):\n{body}" for index in range(count)) + extra)
         return path
 
-    def test_existing_needs_exactly_19_tests_that_launch_the_entry(self):
+    def test_existing_needs_exactly_21_tests_that_launch_the_entry(self):
         m = module()
         entry = self.temp / "wrapper-true"
         entry.write_text("#!/bin/sh\nexit 0\n")
         entry.chmod(0o755)
         self.ctx.binary = str(entry)
-        m.run_existing(self.ctx, self.existing_module(19))
+        m.run_existing(self.ctx, self.existing_module(22))
         launch = "        subprocess.run(['python3', str(GUARD)], check=True)\n"
         outside = "    @classmethod\n    def setUpClass(cls):\n" + launch
         broken = {
-            "1 件少ない": ((18,), "流したテストが 18 件"),
-            "1 件多い": ((20,), "流したテストが 20 件"),
+            "1 件少ない": ((21,), "流したテストが 21 件"),
+            "1 件多い": ((23,), "流したテストが 23 件"),
             "0 件": ((0,), "流したテストが 0 件"),
-            "起動しないテスト": ((18, "    def test_idle(self):\n        pass\n"), "起動したテストが 18 件"),
-            "起動しないテストの余り": ((19, "    def test_idle(self):\n        pass\n"), "流したテストが 20 件"),
-            "skip": ((18, "    def test_skip(self):\n" + launch + "        self.skipTest('x')\n"), "飛ばしたテスト 1 件"),
-            "失敗の予期": ((18, "    @unittest.expectedFailure\n    def test_bad(self):\n" + launch
+            "起動しないテスト": ((21, "    def test_idle(self):\n        pass\n"), "起動したテストが 21 件"),
+            "起動しないテストの余り": ((22, "    def test_idle(self):\n        pass\n"), "流したテストが 23 件"),
+            "skip": ((21, "    def test_skip(self):\n" + launch + "        self.skipTest('x')\n"), "飛ばしたテスト 1 件"),
+            "失敗の予期": ((21, "    @unittest.expectedFailure\n    def test_bad(self):\n" + launch
                        + "        self.fail()\n"), "失敗を予期したテスト 1 件"),
-            "予期しない成功": ((18, "    @unittest.expectedFailure\n    def test_good(self):\n" + launch), "予期しない成功 1 件"),
-            "テストの外の起動": ((19, outside), "テストの外での GUARD の起動 1 件"),
-            "落ちるテスト": ((18, "    def test_bad(self):\n" + launch + "        self.fail()\n"), "落ちたテスト"),
-            "読み込めないモジュール": ((19, "raise RuntimeError\n"), "流し終えられない"),
-            "途中で終わる": ((19, "    def test_z(self):\n        os._exit(0)\n"), "流し終えられない"),
-            "本物の外への道具": ((19, "", launch + "        subprocess.run(['ssh', '-G', 'x'], check=False)\n"), "偽の ssh"),
+            "予期しない成功": ((21, "    @unittest.expectedFailure\n    def test_good(self):\n" + launch), "予期しない成功 1 件"),
+            "テストの外の起動": ((22, outside), "テストの外での GUARD の起動 1 件"),
+            "落ちるテスト": ((21, "    def test_bad(self):\n" + launch + "        self.fail()\n"), "落ちたテスト"),
+            "読み込めないモジュール": ((22, "raise RuntimeError\n"), "流し終えられない"),
+            "途中で終わる": ((22, "    def test_z(self):\n        os._exit(0)\n"), "流し終えられない"),
+            "本物の外への道具": ((22, "", launch + "        subprocess.run(['ssh', '-G', 'x'], check=False)\n"), "偽の ssh"),
         }
         for what, (given, message) in broken.items():
             with self.subTest(what):
@@ -1896,7 +1945,7 @@ class JobsTests(unittest.TestCase):
         cases = m.all_cases()
         found = [case.name for case in cases if case.group == "existing"]
         self.assertEqual(found, ["existing-test-publish-guard"])
-        self.assertEqual((m.EXISTING_COUNT, m.EXISTING_TESTS), (19, m.ROOT / "scripts" / "test_publish_guard.py"))
+        self.assertEqual((m.EXISTING_COUNT, m.EXISTING_TESTS), (22, m.ROOT / "scripts" / "test_publish_guard.py"))
         for jobs in (1, 2, 3, 4, 6):
             self.assertEqual([case.name for part in m.assign(cases, jobs) for case in part if case.group == "existing"],
                              found)

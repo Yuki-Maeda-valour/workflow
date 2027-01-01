@@ -19,6 +19,7 @@ import json
 import os
 import re
 import resource
+import shlex
 import signal
 from pathlib import Path
 import stat
@@ -31,6 +32,8 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'scripts'))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import stages  # noqa: E402
 from support_native import RunResult, run_command, snapshot_tree  # noqa: E402
 from support_proc import signal_group  # noqa: E402
 
@@ -46,7 +49,7 @@ UPSTREAM_STDLIB_SHA256 = {
     're.py': '018b1a2c70e8ef537cc328d1026afdeca5839392ce47235a7b8d22e1b788cdc7',
 }
 
-# 旧 26 メソッドの観点。ID・旧テスト名・観測・この比較器の検査名(Contract のメソッド名。未実装は None)。
+# 旧 27 メソッドの観点。ID・旧テスト名・観測・この比較器の検査名(Contract のメソッド名。未実装は None)。
 OLD_TEST_MAP = (
     ('A01', 'human_untracked_normal', '終了0、元なし、先通常ファイル', 'test_a01_untracked_normal'),
     ('A02', 'loop_marker_without_unattended_stops_unchanged', '終了2、stderr印名、元通常、先なし', 'test_a02_loop_marker'),
@@ -74,6 +77,7 @@ OLD_TEST_MAP = (
     ('A24', 'posix_fallback_does_not_remove_replaced_destination', '差替え先の保全', 'test_e05_e12_injected_failures'),
     ('A25', 'posix_fallback_kill_between_link_and_unlink_leaves_both_names', '両名残存、inode同一', ('test_e05_e12_injected_failures', 'test_sigint_with_a_running_git_child')),
     ('A26', 'same_uid_can_remove_marker_documented_limit', '子が印を消すと終了0', 'test_e05_e12_injected_failures'),
+    ('A27', 'programs_set_in_the_configuration_do_not_run', '終了0、index先あり、設定の hook は動かない', 'test_a27_configured_program'),
 )
 # 追加群(旧テストに無い境界)。検査名が None のものは、Rust 実行物の完成後に CI の証拠から足す。
 EXTRA_GROUPS = (
@@ -767,6 +771,33 @@ def _contract_a17(self):
     self.assertIn('候補_例.md', old_after)
 
 
+def _contract_a27(self):
+    """設定に hook があっても、どちらの版の git も動かさない。hook を動かす版の git(2.54 以上)では、対照で動くことを先に確かめる。"""
+    with tempfile.TemporaryDirectory(prefix='r4c-program-') as directory:
+        def configure(root, run):
+            mark, program = Path(directory, root.name + '.ran'), Path(directory, root.name + '.program')
+            program.write_text(f'#!/bin/sh\necho x >>{shlex.quote(str(mark))}\n')
+            program.chmod(0o755)
+            for key, value in (('command', str(program)), ('event', 'post-index-change'), ('event', 'reference-transaction')):
+                run('config', '--add', f'hook.a=b.c.{key}', value)
+            return mark
+        control = Path(directory, 'repository')
+        control.mkdir()
+        git_in(control, 'init', '-q')
+        mark = configure(control, lambda *args: git_in(control, *args))
+        git_in(control, 'commit', '-q', '--allow-empty', '-m', 'c')
+        version = tuple(map(int, re.search(rb'(\d+)\.(\d+)', git_in(control, 'version')).groups()))
+        self.assertEqual(mark.exists(), version >= (2, 54))
+        marks = []
+
+        def prepare(side):
+            side.commit_candidate()
+            marks.append(configure(side.root, side.git))
+        outcome = pair(prepare=prepare)
+        self.expect(outcome, 0, stdout=_stdout_for(hashlib.sha256(CANDIDATE.encode()).hexdigest(), tracked=True))
+        self.assertEqual([item.exists() for item in marks], [False, False])
+
+
 def _contract_a18(self):
     def symlink(side):
         side.source.unlink()
@@ -1198,6 +1229,7 @@ def _contract_closed_fds(self):
 Contract.test_a06_warnings_from_candidate_check = _contract_a06
 Contract.test_a12_a14_tracked_adoption = _contract_tracked
 Contract.test_a17_precheck_refusal = _contract_a17
+Contract.test_a27_configured_program = _contract_a27
 Contract.test_a18_symlink_and_fifo = _contract_a18
 Contract.test_e02_parent_and_root = _contract_e02
 Contract.test_e03_candidate_size = _contract_e03
@@ -1339,8 +1371,8 @@ def stdlib_directory(python):
 UNRAISABLE = ("Exception ignored in: <_io.TextIOWrapper name='<stdout>' mode='w' encoding='utf-8'>\n"
               "%s\n").encode()
 HELP_FRAMES = (
-    ('adopt-candidate.py', 273, '<module>', 'sys.exit(main())'),
-    ('adopt-candidate.py', 260, 'main', 'args = parser.parse_args()'),
+    ('adopt-candidate.py', 308, '<module>', 'sys.exit(main())'),
+    ('adopt-candidate.py', 295, 'main', 'args = parser.parse_args()'),
     ('argparse.py', 1833, 'parse_args', 'args, argv = self.parse_known_args(args, namespace)'),
     ('argparse.py', 1866, 'parse_known_args', 'namespace, args = self._parse_known_args(args, namespace)'),
     ('argparse.py', 2079, '_parse_known_args', 'start_index = consume_optional(start_index)'),
@@ -1472,6 +1504,10 @@ def _scenario_record(scenario, which, capture_log, extra_env, stdin_data):
             (root / name).chmod(mode)
         if prep.get('git'):
             side.commit_candidate()
+        if prep.get('index_names'):
+            # index だけを大きくする(作業ツリーには置かない)。
+            blob = 'e69de29bb2d1d6434b8b29ae775ad8c2e48c5391'
+            side.git('update-index', '--add', *[word for number in range(prep['index_names']) for word in ('--cacheinfo', f'100644,{blob},many/{number:06d}')])
         for name, text in prep.get('files', {}).items():
             (root / name).write_text(text, encoding='utf-8')
         for name in prep.get('dirs', []):
@@ -1655,6 +1691,15 @@ def _contract_injection(self):
     self.assertGreater(attempted, 40)
 
 
+def check_added_pairs(self, env):
+    """旧 `git_env` が足す組: 番号は 0 からの続きで、`GIT_CONFIG_COUNT` と同じ数。戻り値は (キー, 値) の列。"""
+    count = int(env['GIT_CONFIG_COUNT'])
+    self.assertGreater(count, 0)
+    self.assertEqual({name for name in env if name.startswith('GIT_CONFIG_')},
+                     {'GIT_CONFIG_COUNT', *(f'GIT_CONFIG_{kind}_{number}' for kind in ('KEY', 'VALUE') for number in range(count))})
+    return [[env[f'GIT_CONFIG_{kind}_{number}'] for number in range(count)] for kind in ('KEY', 'VALUE')]
+
+
 def _contract_git_calls(self):
     """E06: Git の全 argv・順序・GIT_ の環境が旧版と同じ(bash の事前検査の呼び出しは比べない)。"""
     scenario = {'id': 'e06-log', 'prep': {'git': True}, 'rules': []}
@@ -1665,9 +1710,12 @@ def _contract_git_calls(self):
     # Rust の記録が空(Git に届かなかった)なら、ふつうの不一致として数える。
     judge_run('native', 'e06:git-calls', lambda: self.assertEqual(logs['old'], logs['native'], 'Rust の git の記録が旧版と違う(空を含む)'))
     expected_env = {'GIT_NO_REPLACE_OBJECTS': '1', 'GIT_NO_LAZY_FETCH': '1', 'GIT_OPTIONAL_LOCKS': '0',
-                    'GIT_TERMINAL_PROMPT': '0'}
+                    'GIT_TERMINAL_PROMPT': '0', 'GIT_ALLOW_PROTOCOL': 'none'}
     for entry in logs['old']:
-        self.assertEqual(entry['git_env'], expected_env)
+        names, values = check_added_pairs(self, entry['git_env'])
+        self.assertEqual({name: value for name, value in entry['git_env'].items() if not name.startswith('GIT_CONFIG_')}, expected_env)
+        self.assertIn(('core.alternateRefsCommand', ''), zip(names, values))
+        self.assertIn(('log.showSignature', 'false'), zip(names, values))
         self.assertEqual(bytes.fromhex(entry['argv'][0]), b'git')
 
 
@@ -1857,7 +1905,7 @@ def parse_shim_log(text):
 
 
 def _contract_child_environment(self):
-    """E06: 子の cwd は保持した root・stdin は継承・環境は全 GIT_ を除いた値の集合に旧版の 4 変数を足したもの(PATH を含む)。"""
+    """E06: 子の cwd は保持した root・stdin は継承・環境は全 GIT_ を除いた値の集合に旧版の 4 変数と `git_env` の組を足したもの(PATH を含む)。"""
     extra = {'GIT_DIR': '/nonexistent-r4c', 'GIT_WORK_TREE': '/nonexistent-r4c', 'GIT_INDEX_FILE': '/nonexistent-r4c/index',
              'GIT_CONFIG_COUNT': '1', 'GIT_CONFIG_KEY_0': 'core.bare', 'GIT_CONFIG_VALUE_0': 'true', 'FOO': 'bar'}
     logs = {}
@@ -1873,8 +1921,11 @@ def _contract_child_environment(self):
     names = [line.split('=', 1)[0] for line in old['env']]
     for wanted in ('GIT_NO_REPLACE_OBJECTS', 'GIT_NO_LAZY_FETCH', 'GIT_OPTIONAL_LOCKS', 'GIT_TERMINAL_PROMPT', 'FOO', 'PATH'):
         self.assertIn(wanted, names)
-    for removed in ('GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_CONFIG_COUNT', 'GIT_CONFIG_KEY_0', 'GIT_CONFIG_VALUE_0'):
+    for removed in ('GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE'):
         self.assertNotIn(removed, names)
+    # 親の環境の組(`core.bare`)は消え、旧 `git_env` の組が 0 番から入る。
+    keys, _ = check_added_pairs(self, dict(line.split('=', 1) for line in old['env']))
+    self.assertNotIn('core.bare', keys)
     self.assertEqual(logs['native'], old)
 
 
@@ -2049,20 +2100,20 @@ def _contract_approved_differences(self):
 
 def _contract_uncaught_tracebacks(self):
     """`--root=--`・`--expect-sha256=--` の TypeError の呼出履歴を、旧 Python 3.10.11 と全文で比べる(実行環境のパスだけ固定名)。"""
-    main = (('adopt-candidate.py', 273, '<module>', 'sys.exit(main())'),
-            ('adopt-candidate.py', 265, 'main', 'print(json.dumps(adopt(args.root, args.candidate, args.name, args.expect_sha256, args.accept), ensure_ascii=False))'))
+    main = (('adopt-candidate.py', 308, '<module>', 'sys.exit(main())'),
+            ('adopt-candidate.py', 300, 'main', 'print(json.dumps(adopt(args.root, args.candidate, args.name, args.expect_sha256, args.accept), ensure_ascii=False))'))
 
     def text(frames, last):
         lines = ['Traceback (most recent call last):']
         for name, number, function, source in frames:
             lines += [f'  File "{name}", line {number}, in {function}', f'    {source}']
         return ('\n'.join(lines) + '\n' + last + '\n').encode()
-    root_list = text(main + (('adopt-candidate.py', 190, 'adopt', 'root, source = Path(root).absolute(), Path(source).absolute()'),
+    root_list = text(main + (('adopt-candidate.py', 224, 'adopt', 'root, source = Path(root).absolute(), Path(source).absolute()'),
                              ('pathlib.py', 960, '__new__', 'self = cls._from_parts(args)'),
                              ('pathlib.py', 594, '_from_parts', 'drv, root, parts = self._parse_args(args)'),
                              ('pathlib.py', 578, '_parse_args', 'a = os.fspath(a)')),
                      'TypeError: expected str, bytes or os.PathLike object, not list')
-    digest_list = text(main + (('adopt-candidate.py', 200, 'adopt', 'warnings = validate_candidate(data, digest)'),
+    digest_list = text(main + (('adopt-candidate.py', 234, 'adopt', 'warnings = validate_candidate(data, digest)'),
                                ('adopt-candidate.py', 74, 'validate_candidate',
                                 "if not re.fullmatch('[0-9a-f]{64}', digest) or hashlib.sha256(data).hexdigest() != digest:"),
                                ('re.py', 195, 'fullmatch', 'return _compile(pattern, flags).fullmatch(string)')),
@@ -2233,7 +2284,7 @@ def _contract_terminal_stdout(self):
         if script is not None:
             # 起動器(old_harness.py)が `main()` を呼ぶ最上位の 1 フレームだけを、旧版を直接起動したときの最上位へ対応づける。
             frame = re.compile(rb'  File "' + re.escape(os.fsencode(HARNESS_SCRIPT)) + rb'", line \d+, in <module>\n    sys\.exit\(module\.main\(\)\)\n')
-            stderr, count = frame.subn(b'  File "adopt-candidate.py", line 273, in <module>\n    sys.exit(main())\n', stderr)
+            stderr, count = frame.subn(b'  File "adopt-candidate.py", line 308, in <module>\n    sys.exit(main())\n', stderr)
             if count != 1:
                 raise AssertionError('起動器の最上位のフレームが 1 つでない')
         return result[0], normalize_diagnostic(stderr, script=script, stdlib=stdlib)
@@ -2719,7 +2770,8 @@ def _contract_child_mode_sigint(self):
 # 旧版の事前検査の子(`bash <補助スクリプト>`)の観測用の包み。`bash` の名前で PATH の先頭に置き、起動の引数・cwd・環境・stdin を記録して本物の bash に置き換わる。
 # 本物へ置き換わるとき、argv[0] を `bash` のまま保つ(絶対パスにすると、bash 自身の文の接頭辞が `bash:` から `/usr/bin/bash:` に変わる)。
 BASH_SHIM = r"""#!/bin/bash
-{ pwd -P; env | sort; echo "ARGV:$*"; echo "STDIN:$(cat)"; } > "$R4C_SHIM_DIR/bash.log"
+log=bash.log; case " $* " in *" --git-env "*) log=bash-env.log;; esac
+{ pwd -P; env | sort; echo "ARGV:$*"; echo "STDIN:$(cat)"; } > "$R4C_SHIM_DIR/$log"
 exec -a bash "$R4C_REAL_BASH" "$@"
 """
 
@@ -2825,7 +2877,7 @@ def run_precheck(which, *, accept=None, tamper=False, env_extra=None, stdin_data
         normalized = lambda data: data.replace(os.fsencode(root), b'<ROOT>').replace(os.fsencode(base), b'<BASE>')  # noqa: E731
         return {'code': process.returncode, 'stdout': normalized(out).decode('utf-8', 'replace'),
                 'stderr': normalized(err).decode('utf-8', 'replace'), 'elapsed': elapsed,
-                'bash_log': log('bash.log'), 'git_log': log('git.log'),
+                'bash_log': log('bash.log'), 'bash_env_log': log('bash-env.log'), 'git_log': log('git.log'),
                 'tree_before': before, 'tree_after': _snapshot(root, os.lstat(candidate).st_ino if candidate.exists() else None),
                 'root': str(root), 'base': str(base), 'source': str(source)}
 
@@ -2879,6 +2931,9 @@ def _contract_precheck_observation(self):
                     self.assertTrue(guard.endswith('/do-task/scripts/diff-snapshot.sh'), guard)
                     self.assertEqual(bash_log['argv'], f'{guard} --cwd <ROOT> {expected_tail}')
                     _check_precheck_environment(self, [line.split('=', 1)[0] for line in bash_log['env']], 'bash')
+                    # git に渡す環境を作る子は、事前検査の子と同じ環境で、標準入力は空。
+                    made = parse_precheck_log(record['bash_env_log'])
+                    self.assertEqual((made['stdin'], made['argv'], made['env']), ('', f'{guard} --git-env --cwd <ROOT>', bash_log['env']))
                 else:
                     # 子が起動する git の cwd・環境・引数が旧版と同じ(旧版の `bash <補助スクリプト>` と Rust の自分の実行物の違いだけを対応づける)。
                     self.assertEqual(git_log, logs['old'])
@@ -3380,16 +3435,18 @@ def main(argv=None):
     module = importlib.util.module_from_spec(spec)
     sys.modules[spec.name] = module
     spec.loader.exec_module(module)
-    run_suite(unittest.defaultTestLoader.loadTestsFromModule(module))
+    steps = stages.Stages('ADOPT')
+    steps.run('自己検査', lambda: run_suite(unittest.defaultTestLoader.loadTestsFromModule(module)))
     version = verify_old_python(OLD_PYTHON)
     errnos = verify_errno_baseline(OLD_PYTHON)
     if args.evidence:
         print('ADOPT-EVIDENCE ' + json.dumps(collect_evidence(OLD_PYTHON, FIXTURE), sort_keys=True), flush=True)
     rows, groups = verify_map()
     try:
-        count = run_suite(unittest.defaultTestLoader.loadTestsFromTestCase(Contract), breakdown=True)
+        count = steps.run('比較', lambda: run_suite(unittest.defaultTestLoader.loadTestsFromTestCase(Contract), breakdown=True))
     finally:
         print_tally()
+    steps.finish()
     notes = [f'未実施(成功に数えない): {name}' for name in NOT_RUN] + [f'未実施(成功に数えない): {name}: {reason}' for name, reason in UNIMPLEMENTED.items()]
     head = f'旧Python {version}・errno {errnos} 件の基準・観点 {rows}+{groups}・検査 {count} 件'
     detail = f'承認済みの差 {len(APPROVED_DIFFERENCE_RUN)} 件(通常の一致件数とは別)・仮の期待 {len(PROVISIONAL_RUN)} 件・未実施 {len(notes)} 件'

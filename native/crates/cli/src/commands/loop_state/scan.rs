@@ -198,7 +198,7 @@ pub fn entry(path: &Path, rel: &str, budget: &mut Budget) -> Result<V> {
         )
     })
 }
-/// 旧 lexists が偽なら absent、真なら entry。旧 optional_entry(1786 行)と、lexists の後に entry を
+/// 旧 lexists が偽なら absent、真なら entry。旧 optional_entry(1825 行)と、lexists の後に entry を
 /// 直接呼ぶ所(index_snapshot・snapshot の config_worktree)のフレームは、呼出元が渡す。
 pub fn optional_at(
     path: &Path,
@@ -217,7 +217,7 @@ pub fn optional_at(
 }
 const OPTIONAL_ENTRY: (&str, u32, &str) = (
     "optional_entry",
-    1786,
+    1825,
     "return entry(path, rel, [], budget)",
 );
 /// 旧 optional_entry。

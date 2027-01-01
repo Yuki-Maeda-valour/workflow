@@ -1,4 +1,4 @@
-//! S3I-B: `cmd_take` :2545-2674(Task 2.2・2.6・2.7)。
+//! S3I-B: `cmd_take` :2610-2740(Task 2.2・2.6・2.7)。
 //!
 //! 旧版の順のまま書く。git と退避の cp だけを起動し(決定 Q1)、ほかの道具(`mktemp`・`chmod`・`mkdir`・
 //! `stat`・sha256 の道具・`realpath`・`readlink`・`rm` など)は Rust の中で行う。旧版の地点で見える文
@@ -116,6 +116,9 @@ pub struct Globals {
     pub owner_top_id: Vec<u8>,
     pub owner_common_id: Vec<u8>,
     pub owner_taskdir_id: Vec<u8>,
+    /// `TOP_ENV`(親のリポジトリの組)と `GUARD_ENV`(直近に作った組)。
+    pub top_env: Vec<dev_workflow_core::git_env::Pair>,
+    pub guard_env: Vec<dev_workflow_core::git_env::Pair>,
     pub collect_err: Vec<u8>,
     pub collect_unmerged: bool,
     pub config_origin_err: Vec<u8>,
@@ -205,6 +208,7 @@ impl<'a> Take<'a> {
             stderr: launch.stderr.clone(),
             extra: launch.extra.clone(),
             notice: launch.notice,
+            deadline: launch.deadline,
             restore_line: launch.restore_line,
             fork_line: if launch.fork_line == 0 {
                 self.function_line
@@ -221,6 +225,22 @@ impl<'a> Take<'a> {
                 ..Done::default()
             });
         }
+        if matches!(&launch.form, git::Form::EnvUnset { pairs: Some(pairs), .. } if pairs.is_empty())
+            && launch.deadline.is_none()
+        {
+            // 組が無いまま、状態を集める git を起動しない(`guard_git`・`context_real_git` の `return 125`)。
+            return Ok(Done {
+                status: 125,
+                ..Done::default()
+            });
+        }
+        let in_subshell = matches!(
+            launch.form,
+            git::Form::EnvUnset {
+                in_subshell: true,
+                ..
+            }
+        );
         let last = self.runner.last_pid;
         let done = git::run(
             self.shell,
@@ -241,9 +261,31 @@ impl<'a> Take<'a> {
             }
             return Err(self.shell.exit(254));
         }
-        if let (Some(notice), Some(killed)) = (launch.notice, done.killed) {
+        if let (true, Out::File(path), Some(killed)) = (
+            launch.guarded() && !in_subshell,
+            &launch.stderr,
+            done.killed,
+        ) {
+            // 関数の中の前景の子なので、bash の知らせは関数のリダイレクトの先へ入る。
+            if let Some(text) = self.shell.job_text(sites::NOTICE_GUARD_GIT, killed)
+                && let Ok(file) = dev_workflow_platform::implement_guard::open_redirect(
+                    path,
+                    os::Redirect::Append,
+                )
+            {
+                use std::os::fd::AsFd;
+                let _ = dev_workflow_platform::implement_guard::write_once(file.as_fd(), &text);
+            }
+        } else if let (Some(notice), Some(killed)) = (launch.notice, done.killed) {
             // bash は、待ち終わってすぐ(次の命令と罠より前に)出す。
             self.shell.job_notice(notice, killed);
+        }
+        if launch.guarded() && !in_subshell {
+            match &launch.stderr {
+                Out::File(path) => self.shell.divert_errors(Some(path)),
+                Out::DevNull => self.shell.divert_errors(None),
+                _ => {}
+            }
         }
         Ok(done)
     }
@@ -260,7 +302,18 @@ impl<'a> Take<'a> {
     /// `capture_path git …`(`out="$("$@" 2>/dev/null; printf 'r%s' "$?")"`)。`CAP` に stdout の末尾の改行
     /// 1 個を落とした物を入れ、終了値を返す。
     pub fn capture_path(&mut self, line: u32, args: Vec<Vec<u8>>, label: &str) -> Flow<i32> {
-        let mut launch = Launch::new(line, Form::Substitution, b"git", args);
+        self.capture_form(line, Form::Substitution, args, label)
+    }
+
+    /// `capture_path` の、起動の形を渡す版(`capture_path guard_git …`)。
+    pub fn capture_form(
+        &mut self,
+        line: u32,
+        form: Form,
+        args: Vec<Vec<u8>>,
+        label: &str,
+    ) -> Flow<i32> {
+        let mut launch = Launch::new(line, form, b"git", args);
         launch.stdout = Out::Capture;
         launch.stderr = Out::DevNull;
         // local out rc
@@ -268,6 +321,10 @@ impl<'a> Take<'a> {
         self.vars.local(&["out", "rc"]);
         // `"$@" 2>/dev/null` は capture_path の :503 で動く。
         launch.fork_line = 503;
+        if launch.guarded() {
+            self.parent_fork(503);
+            launch.fork_line = sites::GUARD_GIT.line;
+        }
         let done = self.launch(&launch, label)?;
         let (output, had_nul) = git::drop_nul(&done.stdout);
         if had_nul {
@@ -296,6 +353,11 @@ impl<'a> Take<'a> {
         launch.stdout = Out::Capture;
         launch.stderr = stderr;
         launch.temp = temp;
+        if launch.guarded() && self.function_line == 0 {
+            // 親はこの行で fork し、子の中の関数が git を起動する。
+            self.parent_fork(line);
+            launch.fork_line = sites::GUARD_GIT.line;
+        }
         let done = self.launch(&launch, label)?;
         let (value, had_nul) = git::substitution(&done.stdout);
         if had_nul {
@@ -662,6 +724,7 @@ impl Take<'_> {
     pub fn resolve_tools_and_excl(&mut self) -> Flow<()> {
         self.assume_tools();
         super::prelude_tools(self.shell)?;
+        self.resolve_self_dir();
         let excluded = state::init_excl(&self.context.places);
         self.g.excl_tmp = excluded.tmp.clone();
         self.g.excl_tmpdir = excluded.tmpdir.clone();
@@ -820,7 +883,7 @@ impl Take<'_> {
         self.finish_take(entries, total, unreadable)
     }
 
-    /// `CDPATH= cd -P -- "$TOP"` :2603(Rust のプロセスの作業フォルダも移す)。
+    /// `CDPATH= cd -P -- "$TOP"` :2669(Rust のプロセスの作業フォルダも移す)。
     fn cd_top(&mut self) -> Flow<()> {
         let top = self.g.top.clone();
         let result = match fault(self.shell, "fail:cd") {
@@ -849,7 +912,7 @@ impl Take<'_> {
         }
     }
 
-    /// タスク MD :2578-2596。
+    /// タスク MD :2644-2662。
     fn taskmd(&mut self) -> Flow<()> {
         // local sel="$TASK_MD" parent base
         let task_md = self.context.args.task_md.clone();
@@ -926,7 +989,7 @@ impl Take<'_> {
         Ok(())
     }
 
-    /// `set_taskmd_rel` :2321-2329。
+    /// `set_taskmd_rel` :2386-2394。
     fn set_taskmd_rel(&mut self) {
         let top = self.g.top.clone();
         let rel = |value: &[u8]| -> Vec<u8> {
@@ -950,7 +1013,7 @@ impl Take<'_> {
         self.set("TASKMD_SEL_REL", &sel_rel);
     }
 
-    /// `{ printf … } >"$NEW_STATE/snapshot/taskmd.txt"` :2597-2601。
+    /// `{ printf … } >"$NEW_STATE/snapshot/taskmd.txt"` :2663-2667。
     fn taskmd_txt(&mut self) -> Flow<()> {
         let path = [
             self.shell.take.new_state.as_slice(),
@@ -992,7 +1055,7 @@ impl Take<'_> {
         Ok(())
     }
 
-    /// 退避: タスク MD の実体 :2635-2647。
+    /// 退避: タスク MD の実体 :2701-2713。
     fn backup_taskmd(&mut self) -> Flow<()> {
         let new_state = self.shell.take.new_state.clone();
         let work = self.shell.work.clone().unwrap_or_default();
@@ -1076,7 +1139,7 @@ impl Take<'_> {
         Ok(())
     }
 
-    /// 終わり :2659-2673。
+    /// 終わり :2725-2739。
     fn finish_take(&mut self, entries: u64, total: u64, unreadable: u64) -> Flow<()> {
         let new_state = self.shell.take.new_state.clone();
         let work = self.shell.work.clone().unwrap_or_default();
@@ -1096,10 +1159,10 @@ impl Take<'_> {
             .sha256_file_loud(&manifest, "manifest")?
             .unwrap_or_default();
         if man_sha.is_empty() {
-            // 旧版 `man_sha="$(sha256_file …)"`(:2661): コマンド置換の中の `sha256sum <… | …`(:386)が失敗し、
-            // 受け継いだ ERR の罠が子で先に動いて(終了コード 1)exit 20。外の代入の失敗で ERR(:2661・20)。
+            // 旧版 `man_sha="$(sha256_file …)"`(:2727): コマンド置換の中の `sha256sum <… | …`(:386)が失敗し、
+            // 受け継いだ ERR の罠が子で先に動いて(終了コード 1)exit 20。外の代入の失敗で ERR(:2727・20)。
             self.shell.err_echo(1, 386);
-            return Err(self.shell.err_trap(20, 2661));
+            return Err(self.shell.err_trap(20, 2727));
         }
         self.set("man_sha", &man_sha);
         let snapshot = [new_state.as_slice(), b"/snapshot"].concat();
@@ -1114,12 +1177,12 @@ impl Take<'_> {
         let snap_sha = match digest {
             Ok(sha) => sha.into_bytes(),
             Err(_) => {
-                // 旧版 `snap_sha="$(snapshot_digest …)"`(:2662): 通常でない物(`exit 1`)も、読めないファイル
+                // 旧版 `snap_sha="$(snapshot_digest …)"`(:2728): 通常でない物(`exit 1`)も、読めないファイル
                 // (`h="$(sha256_file "$f")" || exit 1`。`||` の中なので内側の子の ERR は動かない)も、
                 // `{ … } | sha256_stdin` が 1 で終わり、コマンド置換の子で ERR(:682・1)。外の代入の失敗で
-                // ERR(:2662・20)。基準の容器で測った。
+                // ERR(:2728・20)。基準の容器で測った。
                 self.shell.err_echo(1, 682);
-                return Err(self.shell.err_trap(20, 2662));
+                return Err(self.shell.err_trap(20, 2728));
             }
         };
         self.set("snap_sha", &snap_sha);
@@ -1159,7 +1222,7 @@ impl Take<'_> {
     }
 }
 
-/// `needs_quote` の結果で `pf` を作る(:2650)。
+/// `needs_quote` の結果で `pf` を作る(:2716)。
 pub fn manifest_field(name: &[u8]) -> Vec<u8> {
     if needs_quote(name) {
         super::text::cquote(name)

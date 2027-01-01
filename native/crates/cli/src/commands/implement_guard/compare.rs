@@ -1,6 +1,6 @@
-//! S3I-C2: `compare` の取り直しと判定(`retake_elements` :2743-2756・`compare_scalar`・`compare_meta` :2757-2798・
-//! `compare_stash` :2799-2814・`compare_manifest` :2815-2850・`compare_taskmd_row` :2851-2876・`cmd_compare` の残り
-//! :2888-2925、`verify_backup`・`add_base` :2229-2250)。
+//! S3I-C2: `compare` の取り直しと判定(`retake_elements` :2809-2822・`compare_scalar`・`compare_meta` :2823-2864・
+//! `compare_stash` :2865-2880・`compare_manifest` :2881-2916・`compare_taskmd_row` :2917-2942・`cmd_compare` の残り
+//! :2955-2992、`verify_backup`・`add_base` :2294-2315)。
 //!
 //! - 取り直しは take と同じ部品(`collect_git`・`enumerate_untracked`)を使い、`.work-*/new` へ書く。
 //! - 取り直しの後は、git を 1 回も起動しない。だから、子の環境に出る変数の写しは `retake_elements` の終わりまで。
@@ -106,7 +106,7 @@ impl Take<'_> {
         [work.as_slice(), b"/", name.as_bytes()].concat()
     }
 
-    /// `cmd_compare` の取り直しから終わりまで(:2888-2925)。終わり方を返す。
+    /// `cmd_compare` の取り直しから終わりまで(:2955-2992)。終わり方を返す。
     pub fn compare_elements(&mut self, meta: &Meta) -> Flow<Exit> {
         self.retake_elements()?;
         for (name, label, class, site) in ELEMENTS {
@@ -227,7 +227,7 @@ impl Take<'_> {
         }
         let Some(digest) = self.sha256_file_loud(&new, &format!("new-{label}"))? else {
             // コマンド置換の中の `sha256sum <… | …`(:386)の失敗: 受け継いだ ERR の罠が子で先に動き、
-            // 外の代入の失敗でもう一度動く(take の :2661 と同じ形)。
+            // 外の代入の失敗でもう一度動く(take の :2727 と同じ形)。
             self.shell.err_echo(1, sites::SHA256_FILE.line);
             return Err(self.shell.err_trap(20, site.err_line));
         };
@@ -533,7 +533,7 @@ impl Take<'_> {
 
     // ---- 判定 ----
 
-    /// 決定表 :2911-2924。`--run-rc` が i64 に収まらなければ、bash の `[` の文を出し、`normal` にしない。
+    /// 決定表 :2978-2991。`--run-rc` が i64 に収まらなければ、bash の `[` の文を出し、`normal` にしない。
     fn judge(&mut self) -> Flow<Exit> {
         let run_rc = self.context.args.run_rc.clone();
         let changed = self.g.wt_changed || self.g.meta_changed;

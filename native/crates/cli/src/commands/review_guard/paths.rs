@@ -1,4 +1,4 @@
-//! 管理ルートとパスの検査(旧版 191〜238・604〜612 行)と、旧 `pathlib` の OS を呼ぶ関数。
+//! 管理ルートとパスの検査(旧版 242〜289・655〜663 行)と、旧 `pathlib` の OS を呼ぶ関数。
 use super::child::{excluded_paths, git};
 use super::{Cps, Guard, caused, guard_error};
 use crate::commands::environment_guard::error::{PyException, from_io};
@@ -125,7 +125,7 @@ pub fn is_symlink(guard: &mut Guard<'_>, path: &PyPath) -> Result<bool, PyExcept
     Ok(metadata(guard, path, false)?.is_some_and(|found| found.is_symlink()))
 }
 
-/// 旧版 191 行。
+/// 旧版 242 行。
 pub fn repo_root(guard: &mut Guard<'_>, cwd: &PyPath) -> Result<PyPath, PyException> {
     let output = git(guard, cwd, &["rev-parse", "--show-toplevel"], None, false)?;
     let top = PyPath::new(strip(&decode_utf8(&output, false)?));
@@ -137,7 +137,7 @@ pub fn repo_root(guard: &mut Guard<'_>, cwd: &PyPath) -> Result<PyPath, PyExcept
     Ok(root)
 }
 
-/// 旧版 198 行。
+/// 旧版 249 行。
 pub fn rel_path(root: &PyPath, candidate: &PyPath, label: &str) -> Result<Cps, PyException> {
     let path = absolute(candidate)?;
     let (above, parts) = (root.parts(), path.parts());
@@ -160,7 +160,7 @@ pub fn rel_path(root: &PyPath, candidate: &PyPath, label: &str) -> Result<Cps, P
     Ok(rest.join(&SLASH))
 }
 
-/// 旧版 208 行。
+/// 旧版 259 行。
 pub fn real_under_root(
     guard: &mut Guard<'_>,
     root: &PyPath,
@@ -180,7 +180,7 @@ pub fn real_under_root(
     Ok(())
 }
 
-/// 旧版 604 行。
+/// 旧版 655 行。
 pub fn public_path(
     guard: &mut Guard<'_>,
     root: &PyPath,

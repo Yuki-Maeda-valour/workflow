@@ -1693,16 +1693,55 @@ def preflight_trusted_configs(top: str, trusted: dict[str, Any] | None,
                 raise Stop("config の新しい origin は基準が無いため開けない")
 
 
+def observation_env(worktree: str, budget: Budget) -> dict[str, str]:
+    """Environment for a Git process that reads the worktree and its submodules.
+
+    The single source is `diff-snapshot.sh --git-env`.  Only the one Git process
+    that needs it receives the result: configuration readers must see the
+    repository's own configuration, not these additions.
+    """
+    script = Path(__file__).resolve().parents[2] / "do-task/scripts/diff-snapshot.sh"
+    try:
+        proc = subprocess.run(["bash", str(script), "--git-env", "--cwd", worktree,
+                               "--with-submodules"], stdin=subprocess.DEVNULL,
+                              stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=min(15, budget.remaining()),
+                              env={**os.environ, "GIT_NO_LAZY_FETCH": "1"})
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise Stop("git に渡す環境を作れない") from exc
+    fields = proc.stdout.split(b"\0")
+    if proc.returncode != 0 or fields.pop() != b"":
+        raise Stop("git に渡す環境を作れない")
+    try:
+        start = int(os.environ.get("GIT_CONFIG_COUNT") or "0")
+        pairs, odd = divmod(len(fields) - 2, 2)
+        valid = (pairs > 0 and not odd and fields[0] == b"GIT_CONFIG_COUNT=%d" % (start + pairs)
+                 and fields[-1] == b"GIT_ALLOW_PROTOCOL=none")
+    except ValueError:
+        valid = False
+    if not valid:
+        raise Stop("git に渡す環境の形が不正")
+    for offset in range(pairs):
+        key, value = fields[1 + 2 * offset:3 + 2 * offset]
+        head, tail = b"GIT_CONFIG_KEY_%d=" % (start + offset), b"GIT_CONFIG_VALUE_%d=" % (start + offset)
+        if not key.startswith(head) or not value.startswith(tail) or not re.fullmatch(
+                rb"hook\..*\.enabled=false|core\.alternateRefsCommand=|log\.showSignature=false"
+                rb"|filter\..*\.(?:clean|smudge|process)=|filter\..*\.required=false",
+                key[len(head):] + b"=" + value[len(tail):], re.DOTALL):
+            raise Stop("git に渡す環境の形が不正")
+    return dict(os.fsdecode(item).split("=", 1) for item in fields)
+
+
 def index_snapshot(admin: str, worktree: str, budget: Budget) -> dict[str, Any]:
     path = os.path.join(admin, "index")
     result = {"state": "absent"} if not os.path.lexists(path) else entry(path, "index", [], budget)
     # Raw index bytes catch all human worktrees.  For the loop's own checkout a
     # commit necessarily rewrites them, so record whether that rewrite is clean
     # and only then allow its exact ref/HEAD transition in compare().
+    env = {**os.environ, "GIT_NO_LAZY_FETCH": "1", **observation_env(worktree, budget)}
     proc = subprocess.run(["git", "-C", worktree, *SAFE_GIT_PREFIX,
                            "diff-index", "--quiet", "HEAD", "--"], stdin=subprocess.DEVNULL,
                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=min(10, budget.remaining()),
-                          env={**os.environ, "GIT_NO_LAZY_FETCH": "1"})
+                          env=env)
     if proc.returncode not in (0, 1): raise Stop("index の整合を読めない")
     result["head_clean"] = proc.returncode == 0
     return result

@@ -1,5 +1,5 @@
 //! S3I-C: 記録と今の設定の照合(`load_config_plan_roots`・`rebuild_config_plan` :926-966・`context_load`
-//! :1303-1331・`check_context_plan` :1392-1404・`verify_config_origins`・`check_config_origins` :1908-1942)。
+//! :1303-1331・`check_context_plan` :1392-1403・`verify_config_origins`・`check_config_origins` :1964-1998)。
 //!
 //! - `check_config_origins` は Git を 1 回も起動しない(ファイルを読むだけ)。
 //! - `check_context_plan` は、通常の設定が同じと分かった後にだけ呼ぶ。ここから先の Git は隔離したものだけ。
@@ -170,7 +170,7 @@ impl Take<'_> {
         number
     }
 
-    /// `check_config_origins` :1936-1942。
+    /// `check_config_origins` :1992-1998。
     pub fn check_config_origins(&mut self) -> Flow<Origins> {
         let record = self.held_file("config-origins.txt");
         let contexts = self.held_file("config-contexts.txt");
@@ -190,7 +190,7 @@ impl Take<'_> {
         result
     }
 
-    /// `verify_config_origins` :1908-1935。FD 4 の残りの行は `State::expected`(歩きも同じ列から読む)。
+    /// `verify_config_origins` :1964-1991。FD 4 の残りの行は `State::expected`(歩きも同じ列から読む)。
     fn verify_config_origins(&mut self) -> Flow<Origins> {
         if self.config.expected.pop_front().as_deref() != Some(b"config-origins-v3") {
             return Ok(Origins::Missing);
@@ -500,7 +500,7 @@ impl Take<'_> {
         true
     }
 
-    /// `check_context_plan` :1392-1404。通常の設定と hooks が同じと分かった後にだけ呼ぶ。
+    /// `check_context_plan` :1392-1403。通常の設定と hooks が同じと分かった後にだけ呼ぶ。
     pub fn check_context_plan(&mut self) -> Flow<bool> {
         // local id rc=0
         self.vars.enter();

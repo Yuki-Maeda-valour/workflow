@@ -223,7 +223,7 @@
    "fault": "罠の中の rm の rmdir が EACCES(.work)",
    "layout": "unmerged",
    "marks": 1,
-   "old": "preload:rmdir:.work",
+   "old": "preload:rmdir:.work$",
    "point": "fail:rm-rmdir:.work",
    "rc": 1,
    "side": "",
@@ -241,7 +241,7 @@
    "rc": 20,
    "side": "",
    "states": 0,
-   "stderr": "implement-guard.sh: line 2089: <base>/state/dev-workflow/guard-<id>/.work/stage.z: Permission denied\nERROR [internal] スナップショットを取れない: ls-files -s が失敗した\n",
+   "stderr": "implement-guard.sh: line 2150: <base>/state/dev-workflow/guard-<id>/.work/stage.z: Permission denied\nERROR [internal] スナップショットを取れない: ls-files -s が失敗した\n",
    "stdout": ""
   },
   {
@@ -250,7 +250,7 @@
    "layout": "clean",
    "marks": 1,
    "meta": "toplevel\t<base>/repo\ncwd\t<base>/repo\nexclude\t.claude/reviews\nhead\t<oid>\nindex-tree\t<oid>\nbranch\trefs/heads/main\nhooks-path\t<base>/repo/.git/hooks\nhooks-real\t(無し)\nhooks-digest\t(無し)\nconfig-path\t<base>/repo/.git/config\nconfig-digest\t(読めない)\nconfig-worktree-path\t<base>/repo/.git/config.worktree\nconfig-worktree-digest\t(無し)\nref\t<oid> refs/heads/main\n",
-   "old": "nth:sha256sum@1964",
+   "old": "nth:sha256sum@2020",
    "point": "fail:sha256:config-digest",
    "rc": 0,
    "side": "",
@@ -264,12 +264,12 @@
    "layout": "clean",
    "marks": 0,
    "meta": "",
-   "old": "nth:sha256sum@2660",
+   "old": "nth:sha256sum@2726",
    "point": "fail:sha256:manifest",
    "rc": 20,
    "side": "",
    "states": 0,
-   "stderr": "ERROR [internal] 予期しない失敗(終了コード 1・行 386)\nERROR [internal] 予期しない失敗(終了コード 20・行 2661)\n",
+   "stderr": "ERROR [internal] 予期しない失敗(終了コード 1・行 386)\nERROR [internal] 予期しない失敗(終了コード 20・行 2727)\n",
    "stdout": ""
   },
   {
@@ -282,7 +282,7 @@
    "rc": 20,
    "side": "",
    "states": 0,
-   "stderr": "ERROR [internal] 予期しない失敗(終了コード 1・行 682)\nERROR [internal] 予期しない失敗(終了コード 20・行 2662)\n",
+   "stderr": "ERROR [internal] 予期しない失敗(終了コード 1・行 682)\nERROR [internal] 予期しない失敗(終了コード 20・行 2728)\n",
    "stdout": ""
   },
   {
@@ -295,7 +295,7 @@
    "rc": 20,
    "side": "fifo",
    "states": 0,
-   "stderr": "ERROR [internal] 予期しない失敗(終了コード 1・行 682)\nERROR [internal] 予期しない失敗(終了コード 20・行 2662)\n",
+   "stderr": "ERROR [internal] 予期しない失敗(終了コード 1・行 682)\nERROR [internal] 予期しない失敗(終了コード 20・行 2728)\n",
    "stdout": ""
   },
   {
@@ -303,12 +303,12 @@
    "fault": "config-origins.txt",
    "layout": "clean",
    "marks": 1,
-   "old": "nthopen:config-origins.txt@1515",
+   "old": "nthopen:config-origins.txt@1571",
    "point": "fail:open:config-record#15",
    "rc": 0,
    "side": "",
    "states": 1,
-   "stderr": "implement-guard.sh: line 1515: <base>/state/dev-workflow/guard-<id>/snapshot/config-origins.txt: No space left on device\n",
+   "stderr": "implement-guard.sh: line 1571: <base>/state/dev-workflow/guard-<id>/snapshot/config-origins.txt: No space left on device\n",
    "stdout": "STATE_DIR=<base>/state/dev-workflow/guard-<id>\nMANIFEST_SHA256=<sha>\nSNAPSHOT_SHA256=<sha>\nENTRIES=3\nBYTES=47\nUNREADABLE=0\nTASKMD_REAL=<base>/repo/task/t.md\nOWNER_MARK=yes\n"
   },
   {
@@ -321,7 +321,7 @@
    "rc": 20,
    "side": "",
    "states": 0,
-   "stderr": "implement-guard.sh: line 1718: <base>/state/dev-workflow/guard-<id>/.work/config-keys.z: Permission denied\nERROR [internal] 設定の出典を安全に収集・保存できない: 保持候補に無い設定ファイルを Git が読む: <base>/inc.cfg\nNOTE: 選べる実行条件 1: その読み込み先が system 設定として読まれるなら、system 設定を外す影響を確かめたうえで、take から cleanup までを同じ GIT_CONFIG_NOSYSTEM=1 の環境で実行する\nNOTE: 選べる実行条件 2: 設定の読み込み先をすべて保持候補にできる Git を PATH で選ぶ\n",
+   "stderr": "implement-guard.sh: line 1774: <base>/state/dev-workflow/guard-<id>/.work/config-keys.z: Permission denied\nERROR [internal] 設定の出典を安全に収集・保存できない: 保持候補に無い設定ファイルを Git が読む: <base>/inc.cfg\nNOTE: 選べる実行条件 1: その読み込み先が system 設定として読まれるなら、system 設定を外す影響を確かめたうえで、take から cleanup までを同じ GIT_CONFIG_NOSYSTEM=1 の環境で実行する\nNOTE: 選べる実行条件 2: 設定の読み込み先をすべて保持候補にできる Git を PATH で選ぶ\n",
    "stdout": ""
   },
   {
@@ -334,7 +334,7 @@
    "rc": 20,
    "side": "",
    "states": 0,
-   "stderr": "implement-guard.sh: line 2177: <base>/state/dev-workflow/guard-<id>/.work/untracked.raw.z: Permission denied\nimplement-guard.sh: line 2187: <base>/state/dev-workflow/guard-<id>/.work/untracked.sel.z: No such file or directory\nERROR [internal] 未追跡ファイルを列挙できない: 一覧を並べ替えられない\n",
+   "stderr": "implement-guard.sh: line 2239: <base>/state/dev-workflow/guard-<id>/.work/untracked.raw.z: Permission denied\nimplement-guard.sh: line 2249: <base>/state/dev-workflow/guard-<id>/.work/untracked.sel.z: No such file or directory\nERROR [internal] 未追跡ファイルを列挙できない: 一覧を並べ替えられない\n",
    "stdout": ""
   },
   {
@@ -386,7 +386,7 @@
    "rc": 254,
    "side": "",
    "states": 0,
-   "stderr": "implement-guard.sh: fork: Cannot allocate memory\nimplement-guard.sh: line 299: wait_for: No record of process <pid>\n",
+   "stderr": "implement-guard.sh: line 299: wait_for: No record of process <pid>\n",
    "stdout": ""
   }
  ],

@@ -189,7 +189,7 @@ class SafeGitCallersTest(unittest.TestCase):
         text=LOOP.read_text(encoding='utf-8')
         definition=text.split('GIT_PRE=',1)[1].split('\n',1)[0]
         for key in REQUIRED: self.assertIn(key, definition)
-        self.assertIn('G() { git "${GIT_PRE[@]}"', text)
+        self.assertIn('G() { GIT_ALLOW_PROTOCOL=none git "${GIT_PRE[@]}"', text)
         self.assertEqual([], shell_bare_calls(text))
 
     def test_python_inventory_uses_starred_safe_prefix_per_call(self):

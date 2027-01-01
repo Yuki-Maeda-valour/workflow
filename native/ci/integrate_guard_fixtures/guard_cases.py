@@ -233,12 +233,12 @@ def group_b():
     # Mac の期待(流す前に固定し、run 52449033355 の 2 機種で一致した): 旧版が子の本当の終了値を見て、下の行で止まる。Rust も同じ所で止まる。`head-fails` だけは、旧版の
     # `rev_parse` が失敗を「無い」と読むので、終了 0 のまま `head` が null になる(Linux の旧版は、失敗を 0 と読んで番号を返す)。
     expected = {
-        'precheck-refused': foretold('check', PRECHECK_TEXT, 126), 'precheck-killed': foretold('check', PRECHECK_TEXT, 126),
-        'diff-tree-fails': foretold('check', 'git diff-tree が失敗した', 110), 'merge-base-fails': foretold('check', 'git merge-base が失敗した', 282),
-        'diff-fails': foretold('check', 'git diff が失敗した', 110), 'grep-fails': foretold('check', '機密除外 ERE が不正', 190),
-        'secret-fails': foretold('exclude', '機密の指定(profile)を読めない', 206), 'ere-fails-after-output': foretold('exclude', '機密の glob を ERE に変えられない', 215),
+        'precheck-refused': foretold('check', PRECHECK_TEXT, 189), 'precheck-killed': foretold('check', PRECHECK_TEXT, 189),
+        'diff-tree-fails': foretold('check', 'git diff-tree が失敗した', 173), 'merge-base-fails': foretold('check', 'git merge-base が失敗した', 345),
+        'diff-fails': foretold('check', 'git diff が失敗した', 173), 'grep-fails': foretold('check', '機密除外 ERE が不正', 253),
+        'secret-fails': foretold('exclude', '機密の指定(profile)を読めない', 269), 'ere-fails-after-output': foretold('exclude', '機密の glob を ERE に変えられない', 278),
         'head-fails': foretold('exclude', result='excluded', exclude_ere=[r'(^|/)\.env($|/)', r'(^|/)\.env\.[^/]*($|/)', r'(^|/)\.dev\.vars($|/)'], exclude_globs=DEFAULT_GLOBS, added_globs=DEFAULT_GLOBS),
-        'commit-missing': foretold('check', 'commit が見つからない', 169)}
+        'commit-missing': foretold('check', 'commit が見つからない', 232)}
     failing = {
         'precheck-refused': (check, dict(stub='echo no >&2\nexit 7\n'), PRECHECK_TEXT, ('git', 'grep'), ()),
         'precheck-killed': (check, dict(stub='kill -KILL $$\n'), PRECHECK_TEXT, ('git', 'grep'), ()),
@@ -934,7 +934,7 @@ def group_i():
         i(f'cwd-removed-{name}', make(raw=True, launch=lambda w: {'cwd': str(w.root / 'gone'), 'remove_cwd': True}), setup=both(ready, lambda w: (w.root / 'gone').mkdir()), linux_only='削除した今のフォルダの扱いが、Mac の OS で違う')
         # 権限 0 の作業場所と、権限 0 の親の下: Linux では両版とも進む(#593 で S3D の部品を直した)。
         # Mac の期待(流す前に固定し、run 52449033355 の 2 機種で一致した): Mac の `getcwd` は、今のフォルダか親を読めないと失敗する。旧版が起動する `diff-snapshot.sh` は事前検査の
-        # 途中で止まり、旧版は 126 行の文で終了 1。R4V の `B-launch-unreadable-cwd`・`-parent` が、同じ子の同じ起動で、Mac の実測で止まった。
+        # 途中で止まり、旧版は 189 行の文で終了 1。R4V の `B-launch-unreadable-cwd`・`-parent` が、同じ子の同じ起動で、Mac の実測で止まった。
         # Rust の子も同じ理由で止まる。子の文はどちらの版も出さないので、両版は全バイト同じになる。包みなしの起動なので、型と行は残らない。
         for label, inner in (('cwd-unreadable', 'closed'), ('cwd-parent-unreadable', 'closed/inner')):
             i(f'{label}-{name}', make(raw=True, launch=lambda w, p=inner: {'cwd': str(w.root / p), 'chmod': [[str(w.root / 'closed'), 0]]}),
@@ -970,7 +970,7 @@ def legacy_merge(secret=None):
         w.git('clone', '-q', '--bare', str(w.repo), str(origin), cwd=w.root)
         w.git('update-ref', 'refs/heads/main', w.oid('theirs'), cwd=origin)
         w.git('remote', 'add', 'origin', str(origin))
-        fake = w.write('fake/git', "#!/bin/sh\ncase \" $* \" in *' remote get-url '*) echo https://github.com/o/r.git; exit 0;; esac\nPATH=${PATH#*:} exec git \"$@\"\n", 0o755)
+        fake = w.write('fake/git', "#!/bin/sh\ncase \" $* \" in *' remote get-url '*) echo https://github.com/o/r.git; exit 0;; *' fetch '*) [ \"$GIT_ALLOW_PROTOCOL\" != https:ssh ] || export GIT_ALLOW_PROTOCOL=file;; esac\nPATH=${PATH#*:} exec git \"$@\"\n", 0o755)
         person = {f'GIT_{role}_{key}': value for role in ('AUTHOR', 'COMMITTER') for key, value in (('NAME', 't'), ('EMAIL', 't@example.invalid'))}
         env = {**w.slot.git_env(), **person}
         done = subprocess.run([PY, '-B', str(LEGACY), 'merge', '--dir', str(w.repo), '--branch', 'task/x', '--reviewed-sha', w.oid('work'), '--base', 'main', '--repo', 'github.com/o/r', '--exclude-ere', EXCLUDE],

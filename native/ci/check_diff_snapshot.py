@@ -38,7 +38,7 @@ def manifest():
         raise AssertionError('未承認の比較例外または未知の台帳形式です')
     if value['source_sha256'] != legacy_adapter.SOURCE_SHA256:
         raise AssertionError('台帳の旧自己テストSHAが違います')
-    exact_ids([f'group-{i:02d}' for i in range(1, 72)], [item['id'] for item in value['groups']])
+    exact_ids([f'group-{i:02d}' for i in range(1, 73)], [item['id'] for item in value['groups']])
     if value['vectors'] != vectors():
         raise AssertionError('固定342入力が正式な入力集合と違います')
     source = legacy_adapter.verified_source(SELFTEST)
@@ -64,13 +64,13 @@ def manifest():
     if value.get('review_cases')!=review_cases.cases() or value.get('partial_outputs')!=review_cases.partial_cases():
         raise AssertionError('先行点検と部分出力の入力集合が違います')
     inventory=json.loads((FIXTURES/'legacy_ids.json').read_text())
-    if inventory['source_sha256']!=legacy_adapter.SOURCE_SHA256 or len(inventory['ids'])!=926:
+    if inventory['source_sha256']!=legacy_adapter.SOURCE_SHA256 or len(inventory['ids'])!=1094:
         raise AssertionError('旧assertionの厳密ID集合が違います')
     mapped=coverage.groups(inventory['ids'],[case['id'] for case in value['typed_assertions']])
     if inventory['groups']!=mapped or value.get('legacy_assertion_ids')!=inventory['ids']:
-        raise AssertionError('旧71観点の到達記録と厳密ID集合が違います')
+        raise AssertionError('旧72観点の到達記録と厳密ID集合が違います')
     if any(group.get('case_ids')!=mapped[group['id']] for group in value['groups']):
-        raise AssertionError('旧71観点と各実行IDの対応が違います')
+        raise AssertionError('旧72観点と各実行IDの対応が違います')
     return value
 
 
@@ -890,7 +890,7 @@ def compare_all(args, runner=None):
                 exact_ids(data['legacy_assertion_ids'],result['legacy'])
                 result['coverage']=coverage.groups(result['legacy'],result['typed_assertions_required'])
                 if any(result['coverage'][group['id']]!=group['case_ids'] for group in data['groups']):
-                    raise AssertionError('実行済みの71観点が固定した記録と一致しません')
+                    raise AssertionError('実行済みの72観点が固定した記録と一致しません')
         with attempt('input-unchanged', group=False):
             unchanged(before, file_state(binary))
         if args.part is not None:

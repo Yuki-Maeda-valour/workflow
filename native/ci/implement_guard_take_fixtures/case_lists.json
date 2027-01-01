@@ -1,8 +1,8 @@
 {
  "full": {
   "信号": {
-   "count": 153,
-   "labels_sha256": "77bc6aa9e293908ab4559a0b4a1e43ab8deb765bb2bf390abba2590046acd3ca"
+   "count": 159,
+   "labels_sha256": "0d3b737accfc1c7a71a8a9769e2e09678ee779770e8a79295cc6508e4ca10611"
   },
   "元のリポジトリ": {
    "count": 4,
@@ -29,8 +29,8 @@
    "labels_sha256": "f5232182b84f3f60f71a52be0714ee8603a3fe91d9065d4ee684a2a36ad3e29f"
   },
   "設定の出典": {
-   "count": 56,
-   "labels_sha256": "0241c3973869179677007a97830432ab81bea09813444c97b8893f218d22d599"
+   "count": 68,
+   "labels_sha256": "51d2f915b366339baf6fbdaa206703d4884ffecb4d6a31b7b5b191d4b7073358"
   }
  },
  "mac": {
@@ -55,8 +55,8 @@
    "labels_sha256": "87e3c91b9040bbde3d82624c9d3083853fa2ae9d29b820a4c53f4d04791014a3"
   },
   "設定の出典": {
-   "count": 56,
-   "labels_sha256": "0241c3973869179677007a97830432ab81bea09813444c97b8893f218d22d599"
+   "count": 68,
+   "labels_sha256": "51d2f915b366339baf6fbdaa206703d4884ffecb4d6a31b7b5b191d4b7073358"
   }
  }
 }

@@ -13,6 +13,7 @@ pub(crate) const BLOCKING_PROBLEM: &str = "見送りの行を確認し、削除�
 pub(crate) const NOT_A_CANDIDATE_NAME: &str = "候補_{名}.md を指定する";
 pub(crate) const INVALID_ADOPT_NAME: &str = "採用名が不正";
 pub(crate) const NAME_COLLISION: &str = "同じ名の状態ファイルがある";
+pub(crate) const GIT_ENV_REFUSED: &str = "git に渡す環境を作れない";
 pub(crate) const PRECHECK_REFUSED: &str = "git の事前検査に通らない: ";
 pub(crate) const WORKTREE_UNKNOWN: &str = "git の作業ツリーを確認できない";
 pub(crate) const CHANGED_BEFORE_ADOPT: &str = "採用直前に候補が変わった";

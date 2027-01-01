@@ -1401,13 +1401,64 @@ check_context_plan() { # 既知通常設定は呼出前にGit0で照合済み。
   # config-checkは元repo Gitを起動しない。形式検証はtake時に済み、通常設定は不変。
   return 0
 }
-context_real_git() { # 下のリポジトリのODB環境は親から持ち込まない
+# ── 状態を集める git に渡す環境 ──
+# 作り方の正本は、隣の `diff-snapshot.sh --git-env`(中で設定を読む git は GUARD_ENV_READS 回)
+GUARD_ENV_READS=4
+GUARD_ENV=()   # 直近に作った組(NAME=VALUE の並び)
+TOP_ENV=()     # 親のリポジトリの組
+unset GUARD_SELF_DIR; GUARD_SELF_DIR=""   # このスクリプトのあるフォルダ(子には渡さない)。相対パスの起動でも動くように、対象のリポジトリへ移る前に決める
+resolve_self_dir() {
+  split_path "${BASH_SOURCE[0]}"
+  if abs_existing_dir "$SP_DIR"; then GUARD_SELF_DIR="$RP"; fi; SP_DIR=""; SP_BASE=""; CAP=""; RP=""
+}
+make_guard_env() { # $1=場所 → GUARD_ENV
+  local helper out="$WORK/git-env.z" rec n i k v
+  GUARD_ENV=()
+  [ -n "$GUARD_SELF_DIR" ] || return 1
+  helper="$GUARD_SELF_DIR/diff-snapshot.sh"
+  if [ -L "$helper" ] || [ ! -f "$helper" ] || [ ! -r "$helper" ]; then return 1; fi
+  GIT_USED=1
+  env -u GIT_OBJECT_DIRECTORY -u GIT_ALTERNATE_OBJECT_DIRECTORIES TMPDIR="$WORK" \
+    "$BASH" "$helper" --git-env --cwd "$1" --with-filters >"$out" || return 1
+  while IFS= read -r -d '' rec; do GUARD_ENV[${#GUARD_ENV[@]}]="$rec"; done <"$out"
+  # 受け取る形を固定する: 件数・番号の連続・決めたキーと値だけ・末尾は接続の種類
+  if [ -n "$rec" ] || [ ${#GUARD_ENV[@]} -lt 4 ]; then return 1; fi
+  n=$(((${#GUARD_ENV[@]} - 2) / 2))
+  if [ "${GUARD_ENV[0]}" != "GIT_CONFIG_COUNT=$n" ] || [ "${GUARD_ENV[$((2 * n + 1))]-}" != GIT_ALLOW_PROTOCOL=none ] \
+     || [ ${#GUARD_ENV[@]} -ne $((2 * n + 2)) ]; then return 1; fi
+  for ((i = 0; i < n; i++)); do
+    k="${GUARD_ENV[$((2 * i + 1))]}"; v="${GUARD_ENV[$((2 * i + 2))]}"
+    case "$k" in "GIT_CONFIG_KEY_$i="*) k="${k#*=}" ;; *) return 1 ;; esac
+    case "$v" in "GIT_CONFIG_VALUE_$i="*) v="${v#*=}" ;; *) return 1 ;; esac
+    case "$k=$v" in
+      hook.*.enabled=false|core.alternateRefsCommand=|log.showSignature=false) : ;;
+      filter.*.clean=|filter.*.smudge=|filter.*.process=|filter.*.required=false) : ;;
+      *) return 1 ;; # MUT:ag
+    esac
+  done
+  return 0
+}
+same_guard_env() { # $1=場所 残り=前に作った組。作り直して同じなら 0(名前は初回に知らせたので、ここでは出さない)
+  local dir="$1" i; shift
+  local -a before=("$@")
+  make_guard_env "$dir" 2>/dev/null || return 1
+  # MUT:ac
+  [ ${#GUARD_ENV[@]} -eq ${#before[@]} ] || return 1
+  for ((i = 0; i < ${#before[@]}; i++)); do [ "${GUARD_ENV[$i]}" = "${before[$i]}" ] || return 1; done
+  return 0
+}
+guard_git() { # 親のリポジトリの状態を集める git。組が無いまま起動しない
+  [ ${#TOP_ENV[@]} -gt 0 ] || return 125
+  env "${TOP_ENV[@]}" git "$@" # MUT:aa
+}
+context_real_git() { # 下のリポジトリのODB環境は親から持ち込まない。組は、その場所で作った GUARD_ENV
   local id="$1"; shift
-  env -u GIT_OBJECT_DIRECTORY -u GIT_ALTERNATE_OBJECT_DIRECTORIES \
-    git "${GIT_PRE[@]}" -C "${CTX_WT[$id]}" "$@"
+  [ ${#GUARD_ENV[@]} -gt 0 ] || return 125
+  env -u GIT_OBJECT_DIRECTORY -u GIT_ALTERNATE_OBJECT_DIRECTORIES "${GUARD_ENV[@]}" git "${GIT_PRE[@]}" -C "${CTX_WT[$id]}" "$@" # MUT:ab
 }
 collect_context_snapshots() { # 親から隠したdirty情報を下のリポジトリ自身の観測で補う
-  local out="$1" id base rc file hash part
+  local out="$1" id base rc file hash part i
+  local -a made=()
   : >"$out/6-contexts.txt" || return 1
   for ((id=1; id<${#CTX_WT[@]}; id++)); do
     [ "${CTX_ACTIVE[$id]}" -eq 1 ] || continue
@@ -1416,6 +1467,9 @@ collect_context_snapshots() { # 親から隠したdirty情報を下のリポジ�
     # stage別OIDは隔離indexから取得済み。同じMM状態のstaged A→Bも検出する。
     hash="$(sha256_file "$WORK/context-$id-stage.z")" || return 1
     printf 'index\t%s\n' "$hash" >>"$out/6-contexts.txt"
+    for ((i = 0; i < GUARD_ENV_READS; i++)); do context_reserve_command "$id" || return 1; done
+    make_guard_env "${CTX_WT[$id]}" || return 1
+    made=("${GUARD_ENV[@]}")
     base="${CTX_HEAD[$id]}"
     if [ "$base" = - ]; then
       context_reserve_command "$id" || return 1
@@ -1429,6 +1483,8 @@ collect_context_snapshots() { # 親から隠したdirty情報を下のリポジ�
     file="$WORK/context-status.z"
     context_real_git "$id" -c core.ignoreStat=false status --porcelain=v1 -z -uall --ignore-submodules=dirty -- . >"$file" 2>/dev/null || return 1
     hash="$(sha256_file "$file")" || return 1; printf 'status\t%s\n' "$hash" >>"$out/6-contexts.txt"
+    for ((i = 0; i < GUARD_ENV_READS; i++)); do context_reserve_command "$id" || return 1; done
+    same_guard_env "${CTX_WT[$id]}" "${made[@]}" || return 1
   done
 }
 
@@ -2054,7 +2110,7 @@ git_path_abs() { # $1=前置きの種類(hooks|std)$2=名前 → 絶対パスを
     if [ "$which" = hooks ]; then
       capture_path git "${GIT_PRE_HOOKS[@]}" rev-parse $fmt --git-path "$name" || rc=$? # MUT:j
     else
-      capture_path git "${GIT_PRE[@]}" rev-parse $fmt --git-path "$name" || rc=$?
+      capture_path guard_git "${GIT_PRE[@]}" rev-parse $fmt --git-path "$name" || rc=$?
     fi
     p="$CAP"
     # `--path-format` を知らない古い git は、その引数を 1 行目にそのまま出して rc 0 で返す
@@ -2072,11 +2128,16 @@ collect_git() { # $1=出力先ディレクトリ $2=take|compare → 0 / 1(COLLE
   COLLECT_ERR=""
   COLLECT_UNMERGED=0
 
+  # git に渡す環境は、集め始める前に 1 回作って使い回す
+  reserve_config_git "$GUARD_ENV_READS" || { COLLECT_ERR="設定本文の読取予算を超える"; return 1; }
+  if ! make_guard_env "$TOP"; then COLLECT_ERR="git に渡す環境を作れない"; return 1; fi
+  TOP_ENV=("${GUARD_ENV[@]}")
+
 
   # ④ HEAD(コミット 0 の repo は値として記録する。縮退にしない)
   rc=0
   reserve_config_git 1 || { COLLECT_ERR="設定本文の読取予算を超える"; return 1; }
-  head="$(git "${GIT_PRE[@]}" rev-parse --verify --quiet HEAD 2>/dev/null)" || rc=$?
+  head="$(guard_git "${GIT_PRE[@]}" rev-parse --verify --quiet HEAD 2>/dev/null)" || rc=$?
   case "$rc" in
     0) if [ -z "$head" ]; then COLLECT_ERR="rev-parse HEAD が空を返した"; return 1; fi ;;
     1) head="(HEAD 無し)" ;;
@@ -2086,20 +2147,21 @@ collect_git() { # $1=出力先ディレクトリ $2=take|compare → 0 / 1(COLLE
   # ④ index の tree。ユーザーの index は読むだけにして、使い捨ての index で write-tree する
   # (素の write-tree は cache-tree を書き込んで .git/index のバイト列を変える)
   reserve_config_git 1 || { COLLECT_ERR="設定本文の読取予算を超える"; return 1; }
-  if ! git "${GIT_PRE[@]}" ls-files -s -z >"$WORK/stage.z" 2>"$WORK/git.err"; then
+  if ! guard_git "${GIT_PRE[@]}" ls-files -s -z >"$WORK/stage.z" 2>"$WORK/git.err"; then
     COLLECT_ERR="ls-files -s が失敗した"; return 1
   fi
   rm -f -- "$WORK/index.tmp"
   reserve_config_git 1 || { COLLECT_ERR="設定本文の読取予算を超える"; return 1; }
-  if ! GIT_INDEX_FILE="$WORK/index.tmp" git "${GIT_PRE[@]}" update-index -z --index-info <"$WORK/stage.z" 2>"$WORK/git.err"; then
+  if ! GIT_INDEX_FILE="$WORK/index.tmp" guard_git "${GIT_PRE[@]}" update-index -z --index-info <"$WORK/stage.z" 2>"$WORK/git.err"; then # MUT:ad
     COLLECT_ERR="使い捨ての index を作れない"; return 1
   fi
   rc=0
   reserve_config_git 1 || { COLLECT_ERR="設定本文の読取予算を超える"; return 1; }
-  tree="$(GIT_INDEX_FILE="$WORK/index.tmp" git "${GIT_PRE[@]}" write-tree 2>"$WORK/git.err")" || rc=$? # MUT:d
+  local tree_git=guard_git # MUT:ae
+  tree="$(GIT_INDEX_FILE="$WORK/index.tmp" "$tree_git" "${GIT_PRE[@]}" write-tree 2>"$WORK/git.err")" || rc=$? # MUT:d
   if [ "$rc" -ne 0 ] || [ -z "$tree" ]; then
     reserve_config_git 1 || { COLLECT_ERR="設定本文の読取予算を超える"; return 1; }
-    if ! git "${GIT_PRE[@]}" ls-files -u -z >"$WORK/unmerged.z" 2>/dev/null; then
+    if ! guard_git "${GIT_PRE[@]}" ls-files -u -z >"$WORK/unmerged.z" 2>/dev/null; then
       COLLECT_ERR="write-tree が失敗した(rc=$rc)"; return 1
     fi
     if [ ! -s "$WORK/unmerged.z" ]; then COLLECT_ERR="write-tree が失敗した(rc=$rc)"; return 1; fi
@@ -2111,14 +2173,14 @@ collect_git() { # $1=出力先ディレクトリ $2=take|compare → 0 / 1(COLLE
   # ④ ブランチ名と refs 全体(同コミット別ブランチへの切替・新しい ref を検出する)
   rc=0
   reserve_config_git 1 || { COLLECT_ERR="設定本文の読取予算を超える"; return 1; }
-  branch="$(git "${GIT_PRE[@]}" symbolic-ref -q HEAD 2>/dev/null)" || rc=$?
+  branch="$(guard_git "${GIT_PRE[@]}" symbolic-ref -q HEAD 2>/dev/null)" || rc=$?
   case "$rc" in
     0) : ;;
     1) branch="(detached)" ;;
     *) COLLECT_ERR="symbolic-ref HEAD が失敗した(rc=$rc)"; return 1 ;;
   esac
   reserve_config_git 1 || { COLLECT_ERR="設定本文の読取予算を超える"; return 1; }
-  if ! git "${GIT_PRE[@]}" for-each-ref --format='%(objectname) %(refname)' >"$WORK/refs.txt" 2>"$WORK/git.err"; then
+  if ! guard_git "${GIT_PRE[@]}" for-each-ref --format='%(objectname) %(refname)' >"$WORK/refs.txt" 2>"$WORK/git.err"; then
     COLLECT_ERR="for-each-ref が失敗した"; return 1
   fi
 
@@ -2143,27 +2205,27 @@ collect_git() { # $1=出力先ディレクトリ $2=take|compare → 0 / 1(COLLE
 
   # ① 追跡分の未コミット差分
   base="HEAD"
-  if [ "$head" = "(HEAD 無し)" ]; then reserve_config_git 1 || return 1; base="$(git "${GIT_PRE[@]}" hash-object -t tree /dev/null 2>/dev/null)" || base=""; fi # MUT:h
+  if [ "$head" = "(HEAD 無し)" ]; then reserve_config_git 1 || return 1; base="$(guard_git "${GIT_PRE[@]}" hash-object -t tree /dev/null 2>/dev/null)" || base=""; fi # MUT:h
   if [ -z "$base" ]; then COLLECT_ERR="空ツリーの ID を計算できない"; return 1; fi
   reserve_config_git 1 || { COLLECT_ERR="設定本文の読取予算を超える"; return 1; }
-  if ! git "${GIT_PRE[@]}" "${DIFF_CFG[@]}" diff --binary --no-ext-diff --no-textconv --submodule=short --ignore-submodules=dirty "$base" -- . ":(exclude,literal)$EXCL" >"$out/1-diff.bin" 2>"$WORK/git.err"; then
+  if ! guard_git "${GIT_PRE[@]}" "${DIFF_CFG[@]}" diff --binary --no-ext-diff --no-textconv --submodule=short --ignore-submodules=dirty "$base" -- . ":(exclude,literal)$EXCL" >"$out/1-diff.bin" 2>"$WORK/git.err"; then
     COLLECT_ERR="diff が失敗した: $(head -n 1 "$WORK/git.err" 2>/dev/null | tr '[:cntrl:]' '?')"; return 1
   fi
 
   # ② 全状態の一覧
   reserve_config_git 1 || { COLLECT_ERR="設定本文の読取予算を超える"; return 1; }
-  if ! GIT_OPTIONAL_LOCKS=0 git "${GIT_PRE[@]}" -c core.ignoreStat=false status --porcelain=v1 -z -uall --ignore-submodules=dirty -- . ":(exclude,literal)$EXCL" >"$out/2-status.z" 2>"$WORK/git.err"; then
+  if ! GIT_OPTIONAL_LOCKS=0 guard_git "${GIT_PRE[@]}" -c core.ignoreStat=false status --porcelain=v1 -z -uall --ignore-submodules=dirty -- . ":(exclude,literal)$EXCL" >"$out/2-status.z" 2>"$WORK/git.err"; then
     COLLECT_ERR="status が失敗した: $(head -n 1 "$WORK/git.err" 2>/dev/null | tr '[:cntrl:]' '?')"; return 1
   fi
 
   # ⑤ stash の二段取得(書式は固定する。既定の書式は log.date / core.abbrev で変わる)
   rc=0
   reserve_config_git 1 || { COLLECT_ERR="設定本文の読取予算を超える"; return 1; }
-  git "${GIT_PRE[@]}" rev-parse --verify --quiet refs/stash >/dev/null 2>&1 || rc=$?
+  guard_git "${GIT_PRE[@]}" rev-parse --verify --quiet refs/stash >/dev/null 2>&1 || rc=$?
   case "$rc" in
     0)
       reserve_config_git 1 || { COLLECT_ERR="設定本文の読取予算を超える"; return 1; }
-      if ! git "${GIT_PRE[@]}" reflog show --format='%H %gd %gs' refs/stash >"$out/5-stash.txt" 2>"$WORK/git.err"; then
+      if ! guard_git "${GIT_PRE[@]}" reflog show --format='%H %gd %gs' refs/stash >"$out/5-stash.txt" 2>"$WORK/git.err"; then # MUT:af
         COLLECT_ERR="reflog show refs/stash が失敗した"; return 1
       fi ;;
     1) printf 'stash 無し\n' >"$out/5-stash.txt" || { COLLECT_ERR="5-stash.txt を書けない"; return 1; } ;;
@@ -2177,7 +2239,7 @@ collect_git() { # $1=出力先ディレクトリ $2=take|compare → 0 / 1(COLLE
 enumerate_untracked() {
   local out="$1" f
   reserve_config_git 1 || { COLLECT_ERR="設定本文の読取予算を超える"; return 1; }
-  if ! git "${GIT_PRE[@]}" ls-files -o --exclude-standard -z >"$WORK/untracked.raw.z" 2>"$WORK/git.err"; then
+  if ! guard_git "${GIT_PRE[@]}" ls-files -o --exclude-standard -z >"$WORK/untracked.raw.z" 2>"$WORK/git.err"; then
     COLLECT_ERR="ls-files -o が失敗した"; return 1
   fi
   # 一覧は FD 3 から読み、ループ本体の stdin は /dev/null にする
@@ -2185,6 +2247,9 @@ enumerate_untracked() {
     if in_scope "$f"; then printf '%s\0' "$f"; fi
   done 3<"$WORK/untracked.raw.z" </dev/null >"$WORK/untracked.sel.z"
   if ! LC_ALL=C sort -z <"$WORK/untracked.sel.z" >"$out"; then COLLECT_ERR="一覧を並べ替えられない"; return 1; fi
+  # 集め終えた後に作り直し、集めている間に設定の名前が変わっていないことを確かめる
+  reserve_config_git "$GUARD_ENV_READS" || { COLLECT_ERR="設定本文の読取予算を超える"; return 1; }
+  if ! same_guard_env "$TOP" "${TOP_ENV[@]}"; then COLLECT_ERR="集めている間に git の設定が変わった"; return 1; fi
   return 0
 }
 
@@ -2546,6 +2611,7 @@ cmd_take() {
   local rc f sz n_ent=0 total=0 unreadable=0 t_kind t_sha t_mode pf man_sha snap_sha
 
   resolve_tools
+  resolve_self_dir
   init_excl
 
   # toplevel の自前解決(--cwd は toplevel かその配下)
@@ -2878,6 +2944,7 @@ cmd_compare() {
   local c h result code
 
   resolve_tools
+  resolve_self_dir
   init_excl
   # ① 保護領域の検査 ② ダイジェスト照合 ③ hooks と config の検査 — ここまで git を 1 回も呼ばない
   open_state

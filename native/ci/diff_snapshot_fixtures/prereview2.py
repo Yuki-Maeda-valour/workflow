@@ -27,12 +27,12 @@ def cases():
 
     def add(name, kind, **values):
         items.append(dict(id='pr2-' + name, group=GROUP, kind='pr2', variant=kind, **values))
-    # 1: 呼出元の場所はbashの論理PWD(601行のCALLER_PWD="$PWD")。
+    # 1: 呼出元の場所はbashの論理PWD(834行のCALLER_PWD="$PWD")。
     add('logical-pwd-symlink-out', 'logical-pwd', pwd='lnk', out='o.md', code=2)
     add('logical-pwd-dot-dot', 'logical-pwd', pwd='lnk/../lnk', out='o.md', code=2)
     add('logical-pwd-dir-out', 'logical-pwd-dir', code=2)
     add('logical-pwd-other-dir', 'logical-pwd-other', code=0)
-    # 2: 610行のcd -P -- "$TOP"の後のmktemp(相対のTMPDIRはTOPから解く)。
+    # 2: 843行のcd -P -- "$TOP"の後のmktemp(相対のTMPDIRはTOPから解く)。
     add('relative-tmpdir-in-sub', 'relative-tmpdir', where='sub', inside_top=False, code=20)
     add('relative-tmpdir-outside-missing', 'relative-tmpdir', where='outside', inside_top=False, code=20)
     add('relative-tmpdir-in-top', 'relative-tmpdir', where='outside', inside_top=True, code=2)
@@ -46,7 +46,7 @@ def cases():
     # 6: SHLVLはbashのintで桁あふれする。
     add('shlvl-int-max', 'shlvl', value='2147483647')
     add('shlvl-wrap-to-one', 'shlvl', value='4294967296')
-    # 7: 1652行のgrep(GNU grep 3.11)はNULを含むバッファから後を出さない。
+    # 7: 1891行のgrep(GNU grep 3.11)はNULを含むバッファから後を出さない。
     add('grep-nul-same-buffer', 'grep', body='nul-same', code=0)
     add('grep-nul-later-buffer', 'grep', body='nul-later', code=22)
     add('grep-short-second-read', 'grep', body='short-second', code=22)
@@ -154,7 +154,7 @@ def _relative_tmpdir(case, f, binary, legacy):
             raise AssertionError('リポジトリ内の一時ディレクトリが残りました')
     old, _ = _pair(f, binary, legacy, args, cwd=cwd, code=case['code'], env_update={'TMPDIR': 'tmprel'}, after=left)
     if case['code'] == 20 and b"via template 'tmprel/tmp.XXXXXXXXXX': No such file or directory" not in old.stderr:
-        raise AssertionError('旧版が613行のmktempで止まっていません')
+        raise AssertionError('旧版が810行のmktempで止まっていません')
 
 
 def _tmpdir_slashes(case, f, binary, legacy):
@@ -218,10 +218,10 @@ def _proc(case, f, binary, legacy):
             raise AssertionError('別のプロセスの/proc/PID/memが開けました(ptraceの制限が無い機械)')
         if case['variant'] == 'proc-pre-list':
             args = _args(f, '--pre-untracked', mem, '--pre-untracked-sha256', '0' * 64)
-            rows = [dict(position=0, line=279, detail=mem.encode() + b': Permission denied')]
+            rows = [dict(position=0, line=311, detail=mem.encode() + b': Permission denied')]
             old, _ = _pair(f, binary, legacy, args, cwd=f.root, code=20, rows=rows)
-            expected = (b'diff-snapshot.sh: line 279: ' + mem.encode() + b': Permission denied\n'
-                        + review_cases.internal(1, 279) + review_cases.internal(20, 694))
+            expected = (b'diff-snapshot.sh: line 311: ' + mem.encode() + b': Permission denied\n'
+                        + review_cases.internal(1, 311) + review_cases.internal(20, 927))
         else:
             (f.repo / 'd').mkdir()
             (f.repo / 'd/mem').write_bytes(b'tracked\n')
@@ -231,11 +231,11 @@ def _proc(case, f, binary, legacy):
             shutil.rmtree(f.repo / 'd')
             (f.repo / 'd').symlink_to(f'/proc/{sleeper.pid}')
             rows = [dict(position=i, line=line, detail=b'd/mem: Permission denied')
-                    for i, line in enumerate((1314, 1315, 1347))]
+                    for i, line in enumerate((1553, 1554, 1586))]
             old, _ = _pair(f, binary, legacy, _args(f), cwd=f.root, code=20, rows=rows)
             expected = b''.join(b'diff-snapshot.sh: line %d: d/mem: Permission denied\n' % line
-                                for line in (1314, 1315, 1347)) + review_cases.internal(1, 1347) \
-                + review_cases.internal(20, 1347)
+                                for line in (1553, 1554, 1586)) + review_cases.internal(1, 1586) \
+                + review_cases.internal(20, 1586)
         if old.stderr != expected:
             raise AssertionError('旧版が予定の地点の診断で止まっていません')
     finally:
@@ -251,7 +251,7 @@ GREP_LINE = b'Binary files a/seed.txt and b/seed.txt differ\n'
 
 
 def _grep_body(kind):
-    """スタブのgitが本文(1389行の追跡差分)として返す内容。"""
+    """スタブのgitが本文(1628行の追跡差分)として返す内容。"""
     filler = b''.join(b'+filler line %06d with some width to the right\n' % i for i in range(5000))
     if kind == 'nul-same':
         return b'diff --git a/seed.txt b/seed.txt\n+x\0y\n' + GREP_LINE
@@ -293,7 +293,7 @@ os.execv(spec['real'],['git',*args])
 
 
 def _grep(case, f, binary, legacy):
-    """1389行の追跡差分(と1490行の未追跡の差分)の出力をスタブのgitで決め、1652行のgrepの結果を比べる。
+    """1628行の追跡差分(と1684行の未追跡の差分)の出力をスタブのgitで決め、1891行のgrepの結果を比べる。
     本文は128 KiBを超えるので、環境変数ではなくファイルで渡す。"""
     (f.repo / 'seed.txt').write_bytes(b'grep change\n')
     stub = f.root / 'stub-grep'

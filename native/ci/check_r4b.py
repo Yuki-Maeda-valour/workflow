@@ -31,6 +31,8 @@ from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'scripts'))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import stages  # noqa: E402
 from support_native import RunResult, run_command, snapshot_tree
 from support_proc import assert_absent_now, wait_absent, command_line, signal_group
 
@@ -1027,10 +1029,12 @@ def main(argv=None):
     # 専用判定そのものの検査を先に通す。
     module=load(Path(__file__).with_name('test_r4b.py'),'r4b_comparator_tests')
     module.subject=sys.modules[__name__]
-    run_suite(unittest.defaultTestLoader.loadTestsFromModule(module))
+    steps=stages.Stages('R4B')
+    steps.run('自己検査',lambda:run_suite(unittest.defaultTestLoader.loadTestsFromModule(module)))
     with subreaper():
-        run_suite(existing_suite())
-        run_suite(unittest.defaultTestLoader.loadTestsFromTestCase(Contract))
+        steps.run('既存のテスト',lambda:run_suite(existing_suite()))
+        steps.run('比較',lambda:run_suite(unittest.defaultTestLoader.loadTestsFromTestCase(Contract)))
+    steps.finish()
     print('R4B: 合格')
     return 0
 

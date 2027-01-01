@@ -458,7 +458,10 @@ class D3:
                 del row['起動した番号が親']
                 # Mac では、旧版の Python の子にだけ付く(2026-11-12 02:41 の決定)
                 row['環境'] = [entry for entry in row['環境'] if not (old and sys.platform == 'darwin' and entry.startswith(CF_ENCODING))]
-                if self.bash != BASELINE_BASH:
+                # git に渡す環境を作る git(TMPDIR が作業フォルダ)を、旧版は 1 段深い子の bash から起動する。Rust は同じプロセスの中で
+                # 作る(設計の「git に渡す環境」)。その起動だけ、SHLVL を比べない。
+                helper = any(re.search(rb'\ATMPDIR=.*/\.work(?:-[^/]+)?\Z', entry, re.DOTALL) for entry in row['環境'])
+                if self.bash != BASELINE_BASH or helper:
                     row['環境'] = [entry for entry in row['環境'] if not entry.startswith(b'SHLVL=')]
             rows.append(row)
         return sorted(rows, key=repr)
@@ -798,63 +801,70 @@ def e5(d):
     # 1. 変数が空文字か知らない値: 入口が止める(旧版の直接の起動は、変数を読まない)
     for scene in pair:
         for value in ('', 'python', 'RUST'):
-            fixed(scene, d.run(scene, f'old={value}'))
-            new = d.run(scene, f'={value}')
-            if (new.code, new.out, new.err, new.children) != (2, b'', ENGINE_LINE, []) or made_something(d, new):
-                raise Mismatch(f'e5 {scene.name} 値 {value!r}: 入口が決めた形で止まらない: {new.code} {clip(new.err)}')
-            d.add('e5')
-    # 2. BASH_ENV: 旧版の直接は 1 回、入口は 2 回読まれる。ほかは同じ
+            with d.gather():
+                fixed(scene, d.run(scene, f'old={value}'))
+                new = d.run(scene, f'={value}')
+                if (new.code, new.out, new.err, new.children) != (2, b'', ENGINE_LINE, []) or made_something(d, new):
+                    raise Mismatch(f'e5 {scene.name} 値 {value!r}: 入口が決めた形で止まらない: {new.code} {clip(new.err)}')
+                d.add('e5')
+    # 2. BASH_ENV: 入口は、旧版の直接より 1 回だけ多く読まれる。ほかは同じ。take は、組を作る補助の bash の 2 回も読む
+    reads = {'take': 3, 'snapshot': 1}
     log = d.folder / 'bash-env.log'
     startup = d.folder / 'bash-env.sh'
     startup.write_text(f"echo read >> '{log}'\n")
     for scene in pair:
         scene = dataclasses.replace(scene, env=lambda w: {'BASH_ENV': str(startup)})
         for side in ('unset', 'legacy'):
-            log.write_text('')
-            d.run(scene, 'old')
-            direct = log.read_text()
-            log.write_text('')
-            d.run(scene, side)
-            if (direct, log.read_text()) != ('read\n', 'read\nread\n'):
-                raise Mismatch(f'e5 {scene.name} BASH_ENV {side}: 旧版で {direct!r}、入口で {log.read_text()!r} と読まれた')
-            d.pair('e5', f'{scene.name} BASH_ENV', scene, side)
+            with d.gather():
+                log.write_text('')
+                d.run(scene, 'old')
+                direct = log.read_text()
+                log.write_text('')
+                d.run(scene, side)
+                if (direct, log.read_text()) != ('read\n' * reads[scene.name], 'read\n' * (reads[scene.name] + 1)):
+                    raise Mismatch(f'e5 {scene.name} BASH_ENV {side}: 旧版で {direct!r}、入口で {log.read_text()!r} と読まれた')
+                d.pair('e5', f'{scene.name} BASH_ENV', scene, side)
     # 3. 起動の前に消えた作業場所: bash の警告が 1 行増える。終了値は同じ
     for scene in gone_scenes():
         for side in ('unset', 'legacy'):
-            old, _ = d.pair('e5', scene.name, scene, side,
-                            err=lambda old, new: b''.join(old.err.splitlines(keepends=True)[:1]) + old.err)
-            fixed(scene, old)
-            if not old.err.startswith(b'shell-init: '):
-                raise Mismatch(f'e5 {scene.name}: 旧版の警告が無い: {clip(old.err)}')
+            with d.gather():
+                old, _ = d.pair('e5', scene.name, scene, side,
+                                err=lambda old, new: b''.join(old.err.splitlines(keepends=True)[:1]) + old.err)
+                fixed(scene, old)
+                if not old.err.startswith(b'shell-init: '):
+                    raise Mismatch(f'e5 {scene.name}: 旧版の警告が無い: {clip(old.err)}')
     # 4. bash の起動時の表示: 入口の分が前に付く。終了値は同じ
     for scene in pair:
         for label, extra in (('地域設定', {'LC_ALL': 'xx_NONE.UTF-8'}), ('BASH_COMPAT', {'BASH_COMPAT': '99'}),
                              ('BASH_XTRACEFD', {'BASH_XTRACEFD': '99'})):
             changed = dataclasses.replace(scene, env=lambda w, extra=extra: extra)
             for side in ('unset', 'legacy'):
-                old, new = d.pair('e5', f'{scene.name} {label}', changed, side, err=lambda old, new: new.err)
-                fixed(scene, old)
-                added = entry_part(f'e5 {scene.name} {label} {side}', old, new)
-                if not added or added.count(b'\n') > 2 or not old.err.startswith(added):
-                    raise Mismatch(f'e5 {scene.name} {label} {side}: 足された表示が、旧版の表示と違う: {clip(added)}')
+                with d.gather():
+                    old, new = d.pair('e5', f'{scene.name} {label}', changed, side, err=lambda old, new: new.err)
+                    fixed(scene, old)
+                    added = entry_part(f'e5 {scene.name} {label} {side}', old, new)
+                    if not added or added.count(b'\n') > 2 or not old.err.startswith(added):
+                        raise Mismatch(f'e5 {scene.name} {label} {side}: 足された表示が、旧版の表示と違う: {clip(added)}')
     text = (d.plugin / 'bin/dev-workflow/launch.sh').read_bytes()
     # パイプの無い場面だけを使う(パイプの両端の表示は、流すたびに順が変わる。使い方の表示にもパイプがある)
     for scene in (pick['snapshot-empty'], pick['take-not-git']):
         for option in ('xtrace', 'verbose'):
             changed = dataclasses.replace(scene, env=lambda w, option=option: {'SHELLOPTS': option})
             for side in ('unset', 'legacy'):
-                old, new = d.pair('e5', f'{scene.name} {option}', changed, side, err=lambda old, new: new.err)
-                fixed(scene, old)
-                added = entry_part(f'e5 {scene.name} {option} {side}', old, new)
-                good = (all(line.startswith(b'+') for line in added.splitlines()) if option == 'xtrace' else text.startswith(added))
-                if not added or not good:
-                    raise Mismatch(f'e5 {scene.name} {option} {side}: 足された表示が、入口の分だけでない: {clip(added)}')
+                with d.gather():
+                    old, new = d.pair('e5', f'{scene.name} {option}', changed, side, err=lambda old, new: new.err)
+                    fixed(scene, old)
+                    added = entry_part(f'e5 {scene.name} {option} {side}', old, new)
+                    good = (all(line.startswith(b'+') for line in added.splitlines()) if option == 'xtrace' else text.startswith(added))
+                    if not added or not good:
+                        raise Mismatch(f'e5 {scene.name} {option} {side}: 足された表示が、入口の分だけでない: {clip(added)}')
         changed = dataclasses.replace(scene, env=lambda w: {'SHELLOPTS': 'xtrace', 'BASH_XTRACEFD': '1'})
         for side in ('unset', 'legacy'):
-            new = d.run(changed, side)
-            if new.code != 1 or LOCATION_LINE not in new.err or new.children or made_something(d, new):
-                raise Mismatch(f'e5 {scene.name} xtrace と BASH_XTRACEFD=1 {side}: {new.code} {clip(new.err)}')
-            d.add('e5')
+            with d.gather():
+                new = d.run(changed, side)
+                if new.code != 1 or LOCATION_LINE not in new.err or new.children or made_something(d, new):
+                    raise Mismatch(f'e5 {scene.name} xtrace と BASH_XTRACEFD=1 {side}: {new.code} {clip(new.err)}')
+                d.add('e5')
 
 
 def made_something(d, run):
@@ -884,18 +894,19 @@ def broken(d):
             ('binary', lambda: binary.unlink()))
     for scene in (pick['take'], pick['snapshot']):
         for label, spoil in ways:
-            spoil()
-            try:
-                old, _ = d.pair('broken', f'{scene.name} {label}', scene, 'unset')
-                fixed(scene, old)
-                new = d.run(scene, 'rust')
-            finally:
-                for path, (data, mode) in kept.items():
-                    replace(path, data, mode)
-            if new.code != 1 or new.out or not new.err.startswith(f'ERROR [{label}] '.encode()) or new.children \
-                    or made_something(d, new):
-                raise Mismatch(f'broken {scene.name} {label} rust: 決めた形で止まらない: {new.code} {clip(new.err)}')
-            d.add('broken')
+            with d.gather():
+                spoil()
+                try:
+                    old, _ = d.pair('broken', f'{scene.name} {label}', scene, 'unset')
+                    fixed(scene, old)
+                    new = d.run(scene, 'rust')
+                finally:
+                    for path, (data, mode) in kept.items():
+                        replace(path, data, mode)
+                if new.code != 1 or new.out or not new.err.startswith(f'ERROR [{label}] '.encode()) or new.children \
+                        or made_something(d, new):
+                    raise Mismatch(f'broken {scene.name} {label} rust: 決めた形で止まらない: {new.code} {clip(new.err)}')
+                d.add('broken')
 
 
 PROFILES = (

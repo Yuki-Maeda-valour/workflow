@@ -1,7 +1,7 @@
 {
  "note": "rest は、#596 より前の旧版と Rust の間にもあった残り方の違い([旧版, Rust] の種類。同じ種類は中身の違い)。stream は、種類をそろえた config-stream の数",
  "subs": {
-  "compare": {"gits": [19, 19], "points": [
+  "compare": {"gits": [25, 25], "points": [
    {"at": 1, "rc": 1, "rest": {"guard-<n>/.work-<n>/fsmeta.new": ["file", null], "guard-<n>/.work-<n>/fsmeta.old": ["file", null], "guard-<n>/.work-<n>/fsmeta.raw": ["file", null], "guard-<n>/.work-<n>/hooks.list": ["file", null]}, "stream": 1},
    {"at": 2, "rc": 1, "rest": {"guard-<n>/.work-<n>/fsmeta.new": ["file", null], "guard-<n>/.work-<n>/fsmeta.old": ["file", null], "guard-<n>/.work-<n>/fsmeta.raw": ["file", null], "guard-<n>/.work-<n>/hooks.list": ["file", null]}, "stream": 1},
    {"at": 3, "rc": 1, "rest": {"guard-<n>/.work-<n>/fsmeta.new": ["file", null], "guard-<n>/.work-<n>/fsmeta.old": ["file", null], "guard-<n>/.work-<n>/fsmeta.raw": ["file", null], "guard-<n>/.work-<n>/hooks.list": ["file", null]}, "stream": 1},
@@ -20,7 +20,13 @@
    {"at": 16, "rc": 1, "rest": {"guard-<n>/.work-<n>/config-after-1": ["file", null], "guard-<n>/.work-<n>/config-before-1": ["file", null], "guard-<n>/.work-<n>/config-plan-record": ["file", null], "guard-<n>/.work-<n>/fsmeta.new": ["file", null], "guard-<n>/.work-<n>/fsmeta.old": ["file", null], "guard-<n>/.work-<n>/fsmeta.raw": ["file", null], "guard-<n>/.work-<n>/hooks.list": ["file", null]}, "stream": 0},
    {"at": 17, "rc": 1, "rest": {"guard-<n>/.work-<n>/config-after-1": ["file", null], "guard-<n>/.work-<n>/config-before-1": ["file", null], "guard-<n>/.work-<n>/config-plan-record": ["file", null], "guard-<n>/.work-<n>/fsmeta.new": ["file", null], "guard-<n>/.work-<n>/fsmeta.old": ["file", null], "guard-<n>/.work-<n>/fsmeta.raw": ["file", null], "guard-<n>/.work-<n>/hooks.list": ["file", null]}, "stream": 0},
    {"at": 18, "rc": 1, "rest": {"guard-<n>/.work-<n>/config-after-1": ["file", null], "guard-<n>/.work-<n>/config-before-1": ["file", null], "guard-<n>/.work-<n>/config-plan-record": ["file", null], "guard-<n>/.work-<n>/fsmeta.new": ["file", null], "guard-<n>/.work-<n>/fsmeta.old": ["file", null], "guard-<n>/.work-<n>/fsmeta.raw": ["file", null], "guard-<n>/.work-<n>/hooks.list": ["file", null]}, "stream": 0},
-   {"at": 19, "rc": 1, "rest": {"guard-<n>/.work-<n>/config-after-1": ["file", null], "guard-<n>/.work-<n>/config-before-1": ["file", null], "guard-<n>/.work-<n>/config-plan-record": ["file", null], "guard-<n>/.work-<n>/fsmeta.new": ["file", null], "guard-<n>/.work-<n>/fsmeta.old": ["file", null], "guard-<n>/.work-<n>/fsmeta.raw": ["file", null], "guard-<n>/.work-<n>/hooks.list": ["file", null]}, "stream": 0}
+   {"at": 19, "rc": 1, "rest": {"guard-<n>/.work-<n>/config-after-1": ["file", null], "guard-<n>/.work-<n>/config-before-1": ["file", null], "guard-<n>/.work-<n>/config-plan-record": ["file", null], "guard-<n>/.work-<n>/fsmeta.new": ["file", null], "guard-<n>/.work-<n>/fsmeta.old": ["file", null], "guard-<n>/.work-<n>/fsmeta.raw": ["file", null], "guard-<n>/.work-<n>/hooks.list": ["file", null]}, "stream": 0},
+   {"at": 20, "rc": 1, "rest": {"guard-<n>/.work-<n>/config-after-1": ["file", null], "guard-<n>/.work-<n>/config-before-1": ["file", null], "guard-<n>/.work-<n>/config-plan-record": ["file", null], "guard-<n>/.work-<n>/fsmeta.new": ["file", null], "guard-<n>/.work-<n>/fsmeta.old": ["file", null], "guard-<n>/.work-<n>/fsmeta.raw": ["file", null], "guard-<n>/.work-<n>/hooks.list": ["file", null]}, "stream": 0},
+   {"at": 21, "rc": 1, "rest": {"guard-<n>/.work-<n>/config-after-1": ["file", null], "guard-<n>/.work-<n>/config-before-1": ["file", null], "guard-<n>/.work-<n>/config-plan-record": ["file", null], "guard-<n>/.work-<n>/fsmeta.new": ["file", null], "guard-<n>/.work-<n>/fsmeta.old": ["file", null], "guard-<n>/.work-<n>/fsmeta.raw": ["file", null], "guard-<n>/.work-<n>/hooks.list": ["file", null]}, "stream": 0},
+   {"at": 22, "rc": 1, "rest": {"guard-<n>/.work-<n>/config-after-1": ["file", null], "guard-<n>/.work-<n>/config-before-1": ["file", null], "guard-<n>/.work-<n>/config-plan-record": ["file", null], "guard-<n>/.work-<n>/fsmeta.new": ["file", null], "guard-<n>/.work-<n>/fsmeta.old": ["file", null], "guard-<n>/.work-<n>/fsmeta.raw": ["file", null], "guard-<n>/.work-<n>/hooks.list": ["file", null]}, "stream": 0},
+   {"at": 23, "rc": 1, "rest": {"guard-<n>/.work-<n>/config-after-1": ["file", null], "guard-<n>/.work-<n>/config-before-1": ["file", null], "guard-<n>/.work-<n>/config-plan-record": ["file", null], "guard-<n>/.work-<n>/fsmeta.new": ["file", null], "guard-<n>/.work-<n>/fsmeta.old": ["file", null], "guard-<n>/.work-<n>/fsmeta.raw": ["file", null], "guard-<n>/.work-<n>/hooks.list": ["file", null], "guard-<n>/.work-<n>/untracked.sel.z": ["file", null]}, "stream": 0},
+   {"at": 24, "rc": 1, "rest": {"guard-<n>/.work-<n>/config-after-1": ["file", null], "guard-<n>/.work-<n>/config-before-1": ["file", null], "guard-<n>/.work-<n>/config-plan-record": ["file", null], "guard-<n>/.work-<n>/fsmeta.new": ["file", null], "guard-<n>/.work-<n>/fsmeta.old": ["file", null], "guard-<n>/.work-<n>/fsmeta.raw": ["file", null], "guard-<n>/.work-<n>/hooks.list": ["file", null], "guard-<n>/.work-<n>/untracked.sel.z": ["file", null]}, "stream": 0},
+   {"at": 25, "rc": 1, "rest": {"guard-<n>/.work-<n>/config-after-1": ["file", null], "guard-<n>/.work-<n>/config-before-1": ["file", null], "guard-<n>/.work-<n>/config-plan-record": ["file", null], "guard-<n>/.work-<n>/fsmeta.new": ["file", null], "guard-<n>/.work-<n>/fsmeta.old": ["file", null], "guard-<n>/.work-<n>/fsmeta.raw": ["file", null], "guard-<n>/.work-<n>/hooks.list": ["file", null], "guard-<n>/.work-<n>/untracked.sel.z": ["file", null]}, "stream": 0}
   ]},
   "config-check": {"gits": [6, 6], "points": [
    {"at": 1, "rc": 1, "rest": {}, "stream": 1},
@@ -30,7 +36,7 @@
    {"at": 5, "rc": 1, "rest": {"guard-<n>/.work-<n>/config-after-1": ["file", null], "guard-<n>/.work-<n>/config-before-1": ["file", null], "guard-<n>/.work-<n>/config-plan-record": ["file", null]}, "stream": 0},
    {"at": 6, "rc": 1, "rest": {"guard-<n>/.work-<n>/config-after-1": ["file", null], "guard-<n>/.work-<n>/config-before-1": ["file", null], "guard-<n>/.work-<n>/config-plan-record": ["file", null]}, "stream": 0}
   ]},
-  "take": {"gits": [30, 30], "points": [
+  "take": {"gits": [36, 36], "points": [
    {"at": 1, "rc": 0, "rest": {}, "stream": 0},
    {"at": 2, "rc": 0, "rest": {}, "stream": 0},
    {"at": 3, "rc": 1, "rest": {}, "stream": 0},
@@ -53,14 +59,20 @@
    {"at": 20, "rc": 1, "rest": {"guard-<n>/.work/config-after-1": ["file", null], "guard-<n>/.work/config-before-1": ["file", null]}, "stream": 0},
    {"at": 21, "rc": 1, "rest": {"guard-<n>/.work/config-after-1": ["file", null], "guard-<n>/.work/config-before-1": ["file", null]}, "stream": 0},
    {"at": 22, "rc": 1, "rest": {"guard-<n>/.work/config-after-1": ["file", null], "guard-<n>/.work/config-before-1": ["file", null]}, "stream": 0},
-   {"at": 23, "rc": 1, "rest": {"guard-<n>/.work/config-after-1": ["file", null], "guard-<n>/.work/config-before-1": ["file", null], "guard-<n>/snapshot/4-meta.txt": ["file", "file"]}, "stream": 0},
-   {"at": 24, "rc": 1, "rest": {"guard-<n>/.work/config-after-1": ["file", null], "guard-<n>/.work/config-before-1": ["file", null], "guard-<n>/snapshot/4-meta.txt": ["file", "file"]}, "stream": 0},
-   {"at": 25, "rc": 1, "rest": {"guard-<n>/.work/config-after-1": ["file", null], "guard-<n>/.work/config-before-1": ["file", null], "guard-<n>/snapshot/4-meta.txt": ["file", "file"]}, "stream": 0},
+   {"at": 23, "rc": 1, "rest": {"guard-<n>/.work/config-after-1": ["file", null], "guard-<n>/.work/config-before-1": ["file", null]}, "stream": 0},
+   {"at": 24, "rc": 1, "rest": {"guard-<n>/.work/config-after-1": ["file", null], "guard-<n>/.work/config-before-1": ["file", null]}, "stream": 0},
+   {"at": 25, "rc": 1, "rest": {"guard-<n>/.work/config-after-1": ["file", null], "guard-<n>/.work/config-before-1": ["file", null]}, "stream": 0},
    {"at": 26, "rc": 1, "rest": {"guard-<n>/.work/config-after-1": ["file", null], "guard-<n>/.work/config-before-1": ["file", null], "guard-<n>/snapshot/4-meta.txt": ["file", "file"]}, "stream": 0},
-   {"at": 27, "rc": 1, "rest": {"guard-<n>/.work/config-after-1": ["file", null], "guard-<n>/.work/config-before-1": ["file", null], "guard-<n>/.work/hooks.list": ["file", null]}, "stream": 0},
-   {"at": 28, "rc": 1, "rest": {"guard-<n>/.work/config-after-1": ["file", null], "guard-<n>/.work/config-before-1": ["file", null], "guard-<n>/.work/hooks.list": ["file", null]}, "stream": 0},
-   {"at": 29, "rc": 1, "rest": {"guard-<n>/.work/config-after-1": ["file", null], "guard-<n>/.work/config-before-1": ["file", null], "guard-<n>/.work/hooks.list": ["file", null]}, "stream": 0},
-   {"at": 30, "rc": 1, "rest": {"guard-<n>/.work/config-after-1": ["file", null], "guard-<n>/.work/config-before-1": ["file", null], "guard-<n>/.work/hooks.list": ["file", null]}, "stream": 0}
+   {"at": 27, "rc": 1, "rest": {"guard-<n>/.work/config-after-1": ["file", null], "guard-<n>/.work/config-before-1": ["file", null], "guard-<n>/snapshot/4-meta.txt": ["file", "file"]}, "stream": 0},
+   {"at": 28, "rc": 1, "rest": {"guard-<n>/.work/config-after-1": ["file", null], "guard-<n>/.work/config-before-1": ["file", null], "guard-<n>/snapshot/4-meta.txt": ["file", "file"]}, "stream": 0},
+   {"at": 29, "rc": 1, "rest": {"guard-<n>/.work/config-after-1": ["file", null], "guard-<n>/.work/config-before-1": ["file", null], "guard-<n>/snapshot/4-meta.txt": ["file", "file"]}, "stream": 0},
+   {"at": 30, "rc": 1, "rest": {"guard-<n>/.work/config-after-1": ["file", null], "guard-<n>/.work/config-before-1": ["file", null], "guard-<n>/.work/hooks.list": ["file", null]}, "stream": 0},
+   {"at": 31, "rc": 1, "rest": {"guard-<n>/.work/config-after-1": ["file", null], "guard-<n>/.work/config-before-1": ["file", null], "guard-<n>/.work/hooks.list": ["file", null]}, "stream": 0},
+   {"at": 32, "rc": 1, "rest": {"guard-<n>/.work/config-after-1": ["file", null], "guard-<n>/.work/config-before-1": ["file", null], "guard-<n>/.work/hooks.list": ["file", null]}, "stream": 0},
+   {"at": 33, "rc": 1, "rest": {"guard-<n>/.work/config-after-1": ["file", null], "guard-<n>/.work/config-before-1": ["file", null], "guard-<n>/.work/hooks.list": ["file", null]}, "stream": 0},
+   {"at": 34, "rc": 1, "rest": {"guard-<n>/.work/config-after-1": ["file", null], "guard-<n>/.work/config-before-1": ["file", null], "guard-<n>/.work/hooks.list": ["file", null], "guard-<n>/.work/untracked.sel.z": ["file", null]}, "stream": 0},
+   {"at": 35, "rc": 1, "rest": {"guard-<n>/.work/config-after-1": ["file", null], "guard-<n>/.work/config-before-1": ["file", null], "guard-<n>/.work/hooks.list": ["file", null], "guard-<n>/.work/untracked.sel.z": ["file", null]}, "stream": 0},
+   {"at": 36, "rc": 1, "rest": {"guard-<n>/.work/config-after-1": ["file", null], "guard-<n>/.work/config-before-1": ["file", null], "guard-<n>/.work/hooks.list": ["file", null], "guard-<n>/.work/untracked.sel.z": ["file", null]}, "stream": 0}
   ]}
  }
 }

@@ -1,9 +1,9 @@
 use super::*;
 use bytes::sanitize;
 pub fn apply(s: &mut Snapshot) -> Result<()> {
-    // `LC_ALL=C sort -z <dg >dgs` (1016): the temporary assignment is disposed
+    // `LC_ALL=C sort -z <dg >dgs` (1246): the temporary assignment is disposed
     // of after the command, and Bash rebuilds its export environment there.
-    process::remake(1016);
+    process::remake(1246);
     let mut records = Vec::new();
     let mut bad = 0;
     for r in &s.rows {
@@ -43,6 +43,12 @@ pub fn apply(s: &mut Snapshot) -> Result<()> {
                     // ${ap_key%.*}: without a dot, the whole key is the name.
                     let end = key.iter().rposition(|b| *b == b'.').unwrap_or(key.len());
                     names.push(key[..end].to_vec());
+                } else if row
+                    .two
+                    .starts_with("ローカル設定: lfs.extension.".as_bytes())
+                {
+                    // 拡張は git-lfs が動かすので、Git LFS ごと無効にする。
+                    names.push(b"lfs".to_vec());
                 } else if let Some(name) = row.two.strip_prefix("filter 属性: ".as_bytes()) {
                     names.push(name.to_vec());
                 }
@@ -86,18 +92,18 @@ pub fn apply(s: &mut Snapshot) -> Result<()> {
                 ));
             }
         }
-        // `export GIT_CONFIG_COUNT=…` (1067) marks the export environment.
+        // `export GIT_CONFIG_COUNT=…` (1300) marks the export environment.
         for (key, value) in &s.git.env {
             process::export(&key.to_string_lossy(), Some(value.clone()));
         }
         for name in &names {
             for field in [b"clean".as_slice(), b"smudge", b"process"] {
                 let key = joined(&[b"filter.", name, b".", field]);
-                let out = s.git.at(1068).run(
+                let out = s.git.at(1301).run(
                     &[words(&["config", "--get"]), vec![key.clone()]].concat(),
                     b"",
                 )?;
-                let answer = git::substituted(out.stdout, 1068)?;
+                let answer = git::substituted(out.stdout, 1301)?;
                 if out.code != 0 || !answer.is_empty() {
                     return Err(Failure::raw(
                         22,
@@ -150,11 +156,11 @@ pub fn notes(s: &Snapshot) -> Result<()> {
     }
     Ok(())
 }
-pub fn tokens(s: &Snapshot) -> Result<()> {
-    for (i, (k, v)) in s.git.env.iter().enumerate() {
+pub fn tokens(env: &[(OsString, OsString)]) -> Result<()> {
+    for (i, (k, v)) in env.iter().enumerate() {
         output::stdout(
             &joined(&[raw(k), b"=", raw(v), b"\0"]),
-            if i == 0 { 1092 } else { 1093 },
+            if i == 0 { 1325 } else { 1326 },
         )?;
     }
     Ok(())

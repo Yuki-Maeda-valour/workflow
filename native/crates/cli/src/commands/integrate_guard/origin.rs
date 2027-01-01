@@ -1,9 +1,9 @@
-//! origin の送信先の確かめ(旧版 504〜511 行)。判定は、R4N の部品を子として起動して受け取る。
+//! origin の送信先の確かめ(旧版 567〜574 行)。判定は、R4N の部品を子として起動して受け取る。
 use super::child::origin_repo;
 use super::{Guard, PyDict, PyValue, Result, fail, fail_from, holds};
 use crate::commands::environment_guard::pyjson::{Hooks, PyCtx, loads_bytes};
 
-/// 旧版 `origin_checked`(504 行)。
+/// 旧版 `origin_checked`(567 行)。
 pub fn origin_checked(guard: &mut Guard<'_>, repo: &str) -> Result<()> {
     let out = origin_repo(guard)?;
     let context = PyCtx {

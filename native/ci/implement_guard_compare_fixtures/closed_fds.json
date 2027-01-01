@@ -32,7 +32,7 @@
   "compare hooks の違い: fd 1 を閉じた": {
    "old": {
     "code": 20,
-    "stderr": "ERROR [hooks-changed] hooks が起動前から変わっている(以後の git を実行しない)\nimplement-guard.sh: line 2680: printf: write error: Bad file descriptor\nERROR [internal] 予期しない失敗(終了コード 1・行 2680)\n",
+    "stderr": "ERROR [hooks-changed] hooks が起動前から変わっている(以後の git を実行しない)\nimplement-guard.sh: line 2746: printf: write error: Bad file descriptor\nERROR [internal] 予期しない失敗(終了コード 1・行 2746)\n",
     "stdout": "",
     "work_left": 0
    },
@@ -88,7 +88,7 @@
   "compare 同じ: fd 1 を閉じた": {
    "old": {
     "code": 20,
-    "stderr": "implement-guard.sh: line 2915: printf: write error: Bad file descriptor\nERROR [internal] 予期しない失敗(終了コード 1・行 2915)\n",
+    "stderr": "implement-guard.sh: line 2982: printf: write error: Bad file descriptor\nERROR [internal] 予期しない失敗(終了コード 1・行 2982)\n",
     "stdout": "",
     "work_left": 0
    },
@@ -144,7 +144,7 @@
   "compare 変化あり: fd 1 を閉じた": {
    "old": {
     "code": 20,
-    "stderr": "implement-guard.sh: line 2915: printf: write error: Bad file descriptor\nERROR [internal] 予期しない失敗(終了コード 1・行 2915)\n",
+    "stderr": "implement-guard.sh: line 2982: printf: write error: Bad file descriptor\nERROR [internal] 予期しない失敗(終了コード 1・行 2982)\n",
     "stdout": "",
     "work_left": 0
    },
@@ -200,7 +200,7 @@
   "compare 変化なし(--run-rc 1): fd 1 を閉じた": {
    "old": {
     "code": 20,
-    "stderr": "implement-guard.sh: line 2915: printf: write error: Bad file descriptor\nERROR [internal] 予期しない失敗(終了コード 1・行 2915)\n",
+    "stderr": "implement-guard.sh: line 2982: printf: write error: Bad file descriptor\nERROR [internal] 予期しない失敗(終了コード 1・行 2982)\n",
     "stdout": "",
     "work_left": 0
    },
@@ -256,7 +256,7 @@
   "config-check 同じ: fd 1 を閉じた": {
    "old": {
     "code": 20,
-    "stderr": "implement-guard.sh: line 2739: printf: write error: Bad file descriptor\nERROR [internal] 予期しない失敗(終了コード 1・行 2739)\n",
+    "stderr": "implement-guard.sh: line 2805: printf: write error: Bad file descriptor\nERROR [internal] 予期しない失敗(終了コード 1・行 2805)\n",
     "stdout": "",
     "work_left": 0
    },
@@ -312,7 +312,7 @@
   "config-check 設定の違い: fd 1 を閉じた": {
    "old": {
     "code": 20,
-    "stderr": "ERROR [config-changed] 起動前の設定候補が変わっている(以後の git を実行しない)\nimplement-guard.sh: line 2729: printf: write error: Bad file descriptor\nERROR [internal] 予期しない失敗(終了コード 1・行 2729)\n",
+    "stderr": "ERROR [config-changed] 起動前の設定候補が変わっている(以後の git を実行しない)\nimplement-guard.sh: line 2795: printf: write error: Bad file descriptor\nERROR [internal] 予期しない失敗(終了コード 1・行 2795)\n",
     "stdout": "",
     "work_left": 0
    },

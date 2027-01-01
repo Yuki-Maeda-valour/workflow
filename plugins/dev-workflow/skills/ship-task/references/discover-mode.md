@@ -96,6 +96,9 @@ ship-task の Phase 0 の 2′ で、ブランチを作る前に、何も書き�
 - 発見元が §1 の列にある
 - parent-child 構成でない(管理ルート = profile の `root`。タスクのイテレーションと同じ — unattended-mode.md §1)
 - 開始時の HEAD が、デフォルトブランチか detached HEAD で、ローカルのデフォルトブランチの履歴の中にある(判定と起点の確認は、タスクのイテレーションと同じ — unattended-mode.md §1)。S0 = 開始時の HEAD の sha と、開始時の ref(`git symbolic-ref --quiet HEAD` の値か、detached HEAD)を控える
+- **事前検査と hook の名前**: 次の「作業ツリーが清潔」より先に行う
+  - [base-commit.md](../../do-task/references/base-commit.md) の事前検査(`--precheck`。`--accept` は付けない)が exit 0 で、出力が空
+  - 同じ文書の「設定の hook の打ち消しと、git の形」のとおり hook の名前を読めた。以後のすべての git に、名前ごとの `-c hook.<名前>.enabled=false` を足し、同じ節の表の形だけを使う。工程 D3 で作業ブランチを作った後に、もう一度読む
 - 作業ツリーが清潔(ship-task の Phase 0 の 3 と同じ。無人では S1)
 - **状態ファイルが ignore されていて、追跡されていない**: `.claude/reviews/x.md`・`.claude/grasp.md`・`.claude/.understand-project-done` の 3 つを、それぞれ `git check-ignore -q -- <パス>` で確かめ、rc 1 のもの(ignore されていない。追跡済みも 1)が無い。`.claude` か `.claude/reviews` が symlink なら欠け(この層には置き場の検査が無い)。そのほかの 0 と 1 以外(サブモジュールの中など)は判定できないので数えない(loop.md §3 の 2a と同じ。2a では symlink は 2b で止まる)
   - `--no-index` を付けない(付けると、追跡済みのファイルも ignore 済みと答える)
@@ -141,17 +144,17 @@ ship-task の Phase 0 の 1(把握)・2(profile 解決)は、そのまま行う�
 
 - origin の判定と git 設定のダイジェストは、§4 の前提(工程 D1 の前。git 設定のダイジェストを先に)で取る
 - 最後に知る HEAD は、ブランチを作ったときに S0 にし、commit の直後の照合に通ったら、その HEAD に更新する
-- 照合の git 呼び出しには、[base-commit.md](../../do-task/references/base-commit.md) の安全用のオプション(`--no-pager --no-replace-objects` ほか)を付ける(unattended-mode.md §7 と同じ)
+- 照合の git 呼び出しには、[base-commit.md](../../do-task/references/base-commit.md) の安全用のオプション(`--no-pager --no-replace-objects` ほか)と、§4 で読んだ hook の名前の打ち消しを付ける(unattended-mode.md §7 と同じ)
 
 **照合**: 1 つでも通らなければ失敗扱い(G2)。算出できない(helper の exit 1・2 など)も、通らないとみなす。
 
 | 時点 | 照合 |
 |---|---|
-| 工程 D2(発見元から戻った直後) | ① git 設定のダイジェスト: `python3 {ship-task の}scripts/git-config-digest.py --dir=<管理ルート> --expect=<控える値>` を単独で実行し、exit 0(書き換えた設定に git が従う前〈照合の `git status` でも、安全用のオプションが無効にしない `filter.<名>.clean` などのコマンドが動く前〉に止めるため。この行の最初に実行する) ② HEAD の ref が開始時のまま・`HEAD` = S0 ③ index が空(`git diff --cached --name-only -z` が空) ④ `git status --porcelain=v1 -z --untracked-files=all` の項目が、すべて `?? <task_dir>/候補_<名>.md`(状態ファイルは ignore 済みか、サブモジュールの中なので出ない) ⑤ ④ の候補の集合 C = 発見元が返した一覧で、結果の行の種類と件数が C と合う(`書き出し` なら N = C の件数で 1 以上、`候補なし` なら C が空。`失敗扱い` か、結果の行が無ければ失敗扱い) ⑥ C の各ファイル: 通常ファイルで symlink でない・`{名}` が空でなく、`-` で始まらず、[loop.md](loop.md) §3 の文字の制限と `git check-ref-format --branch 'task/{名}'` を満たす・同じディレクトリに同じ `{名}` の別の状態名の MD が無い・`python3 {create-task の}scripts/candidate-keys.py --check --source=<S> <パス>` が exit 0・`secret_paths`(unattended-mode.md §7 の除外対象の和集合)に当たらない |
+| 工程 D2(発見元から戻った直後) | ① git 設定のダイジェスト: `python3 {ship-task の}scripts/git-config-digest.py --dir=<管理ルート> --expect=<控える値>` を単独で実行し、exit 0(書き換えた設定に git が従う前〈照合の `git status` でも、安全用のオプションが無効にしない `filter.<名>.clean` などのコマンドが動く前〉に止めるため。この行の最初に実行する) ② HEAD の ref が開始時のまま・`HEAD` = S0 ③ index が空(`git diff --cached --name-only -z` が空) ④ `git status --porcelain=v1 -z --untracked-files=all --ignore-submodules=dirty` の項目が、すべて `?? <task_dir>/候補_<名>.md`(状態ファイルは ignore 済みか、サブモジュールの中なので出ない) ⑤ ④ の候補の集合 C = 発見元が返した一覧で、結果の行の種類と件数が C と合う(`書き出し` なら N = C の件数で 1 以上、`候補なし` なら C が空。`失敗扱い` か、結果の行が無ければ失敗扱い) ⑥ C の各ファイル: 通常ファイルで symlink でない・`{名}` が空でなく、`-` で始まらず、[loop.md](loop.md) §3 の文字の制限と `git check-ref-format --branch 'task/{名}'` を満たす・同じディレクトリに同じ `{名}` の別の状態名の MD が無い・`python3 {create-task の}scripts/candidate-keys.py --check --source=<S> <パス>` が exit 0・`secret_paths`(unattended-mode.md §7 の除外対象の和集合)に当たらない |
 | ブランチを作った直後 | 現在のブランチ = 作業ブランチ・`HEAD` = S0 |
-| stage の直前 | git 設定のダイジェスト: `python3 {ship-task の}scripts/git-config-digest.py --dir=<管理ルート> --expect=<控える値>` を単独で実行し、exit 0(`git add` で差し替えた hook が動く前に止めるため。この行の最初に実行する)・現在のブランチ = 作業ブランチ・`HEAD` = S0・`git status --porcelain=v1 -z --untracked-files=all` の項目が、ちょうど C の `??` だけ(工程 D2 の後に増えていない) |
-| commit の直前(stage の後) | 現在のブランチ = 作業ブランチ・`HEAD` = 最後に知る HEAD・`git diff --cached --name-status -z --no-renames` が C の `A` だけ・`git status --porcelain=v1 -z --untracked-files=all` の項目が、ちょうど C の `A `(未追跡と、stage していない変更が無い)。通ったら `git write-tree` を控える。commit は §8 の `--expect` つきの 1 行で実行する |
-| commit の直後 | `HEAD^{tree}` = 控えた tree・`git diff --name-status -z --no-renames S0 HEAD` が C の `A` だけ・`git rev-list --count S0..HEAD` = 1・C の各パスを `git show HEAD:./<パス> \| python3 {create-task の}scripts/candidate-keys.py --check --source=<S> -` で確かめる・現在のブランチ = 作業ブランチ・`git status --porcelain=v1 -z --untracked-files=all` が空 |
+| stage の直前 | git 設定のダイジェスト: `python3 {ship-task の}scripts/git-config-digest.py --dir=<管理ルート> --expect=<控える値>` を単独で実行し、exit 0(`git add` で差し替えた hook が動く前に止めるため。この行の最初に実行する)・現在のブランチ = 作業ブランチ・`HEAD` = S0・`git status --porcelain=v1 -z --untracked-files=all --ignore-submodules=dirty` の項目が、ちょうど C の `??` だけ(工程 D2 の後に増えていない) |
+| commit の直前(stage の後) | 現在のブランチ = 作業ブランチ・`HEAD` = 最後に知る HEAD・`git diff --cached --name-status -z --no-renames` が C の `A` だけ・`git status --porcelain=v1 -z --untracked-files=all --ignore-submodules=dirty` の項目が、ちょうど C の `A `(未追跡と、stage していない変更が無い)。通ったら `git write-tree` を控える。commit は §8 の `--expect` つきの 1 行で実行する |
+| commit の直後 | `HEAD^{tree}` = 控えた tree・`git diff --name-status -z --no-renames S0 HEAD` が C の `A` だけ・`git rev-list --count S0..HEAD` = 1・C の各パスを `git show HEAD:./<パス> \| python3 {create-task の}scripts/candidate-keys.py --check --source=<S> -` で確かめる・現在のブランチ = 作業ブランチ・`git status --porcelain=v1 -z --untracked-files=all --ignore-submodules=dirty` が空 |
 | push の直前 | unattended-mode.md §7 の「push の直前」と同じ(① git 設定のダイジェストを単独の `--expect` で照らす ② `origin-repo.py` をもう一度実行して 6 欄が控える値と一致・`refs/heads/<作業ブランチ>` = 最後に知る HEAD・現在のブランチ = 作業ブランチ ③ push/PR は §8 の `publish-guard.py` で実行する) |
 
 - 表の `<S>` は発見元。「現在のブランチ」は `git symbolic-ref --quiet HEAD` で見る

@@ -2,8 +2,8 @@ use super::*;
 use bytes::{display_value, lower, path_field, sanitize, zrecords};
 use git::at_path;
 pub fn run(s: &mut Snapshot) -> Result<()> {
-    // 720: >"$TMPD/cfg.z" 2>"$TMPD/cfg.err"
-    let cfg = s.git.at(720).to_file(
+    // 950: >"$TMPD/cfg.z" 2>"$TMPD/cfg.err"
+    let cfg = s.git.at(950).to_file(
         &words(&["config", "--show-scope", "--includes", "--list", "-z"]),
         &s.temp.0,
         "cfg.z",
@@ -23,7 +23,7 @@ pub fn run(s: &mut Snapshot) -> Result<()> {
             ]),
         ));
     }
-    // `while IFS= read … cf_scope && IFS= read … cf_kv; do … done <cfg.z` (722).
+    // `while IFS= read … cf_scope && IFS= read … cf_kv; do … done <cfg.z` (952).
     process::mark();
     let mut disabled: [Vec<Vec<u8>>; 3] = std::array::from_fn(|_| vec![]);
     let mut promisor = Vec::new();
@@ -97,6 +97,7 @@ pub fn run(s: &mut Snapshot) -> Result<()> {
         ]
         .contains(&low.as_slice())
             || low.starts_with(b"filter.")
+            || low.starts_with(b"lfs.extension.")
             || glob_middle(&low, b"diff.", b".textconv")
             || glob_middle(&low, b"diff.", b".command")
         {
@@ -112,8 +113,8 @@ pub fn run(s: &mut Snapshot) -> Result<()> {
     for (i, group) in disabled.iter().enumerate() {
         if !group.is_empty() {
             if i == 2 {
-                // add_note "…$(sanitize "${DIS3[*]}")" (758).
-                process::fork(758);
+                // add_note "…$(sanitize "${DIS3[*]}")" (988).
+                process::fork(988);
             }
             let names = group.join(&b' ');
             s.note(joined(&[
@@ -123,10 +124,10 @@ pub fn run(s: &mut Snapshot) -> Result<()> {
         }
     }
     if !promisor.is_empty() {
-        // pnames="$pnames $(sanitize …)" (767), then git_ge_245's
-        // v="$(git … version …)" (625).
-        process::fork(767);
-        let version = s.git.at(625).words(&["version"])?;
+        // pnames="$pnames $(sanitize …)" (997), then git_ge_245's
+        // v="$(git … version …)" (858).
+        process::fork(997);
+        let version = s.git.at(858).words(&["version"])?;
         if git::ge_245(version.stdout)? {
             let names = promisor
                 .iter()
@@ -158,8 +159,8 @@ pub fn run(s: &mut Snapshot) -> Result<()> {
             return Err(Failure::raw(22, err));
         }
     }
-    // 784: >"$TMPD/replace.txt" 2>/dev/null
-    let replace = s.git.at(784).to_file(
+    // 1014: >"$TMPD/replace.txt" 2>/dev/null
+    let replace = s.git.at(1014).to_file(
         &words(&["for-each-ref", "refs/replace/"]),
         &s.temp.0,
         "replace.txt",
@@ -179,7 +180,7 @@ pub fn run(s: &mut Snapshot) -> Result<()> {
             }
             let o = s
                 .git
-                .at(if name == "--base" { 790 } else { 794 })
+                .at(if name == "--base" { 1020 } else { 1024 })
                 .foreground(
                     &[
                         words(&["rev-parse", "--verify", "--quiet"]),
@@ -201,13 +202,13 @@ pub fn run(s: &mut Snapshot) -> Result<()> {
             }
         }
     }
-    let info = s.git.at(801).words(&[
+    let info = s.git.at(1031).words(&[
         "rev-parse",
         "--path-format=absolute",
         "--git-path",
         "info/attributes",
     ])?;
-    let info = PathBuf::from(os(&git::substituted(info.stdout, 801)?));
+    let info = PathBuf::from(os(&git::substituted(info.stdout, 1031)?));
     if !info.as_os_str().is_empty() && sfs::exists_or_link(&info) {
         if !info.is_file() || sfs::symlink(&info) {
             s.row(
@@ -219,11 +220,11 @@ pub fn run(s: &mut Snapshot) -> Result<()> {
             );
             s.stop = true;
         } else {
-            // ia_sha="$(sha256_file "$INFO_ATTR")" (807).
-            process::fork(807);
+            // ia_sha="$(sha256_file "$INFO_ATTR")" (1037).
+            process::fork(1037);
             let data = sfs::read(&info, None, "info-attributes", &mut NoAudit)
-                .map_err(|failure| super::sha_failure(raw(info.as_os_str()), failure, 807))?;
-            // `while IFS= read -r ia_line || …; done <"$INFO_ATTR"` (809).
+                .map_err(|failure| super::sha_failure(raw(info.as_os_str()), failure, 1037))?;
+            // `while IFS= read -r ia_line || …; done <"$INFO_ATTR"` (1039).
             process::mark();
             let hit = data.split(|b| *b == b'\n').any(attribute_line);
             if hit {
@@ -240,47 +241,47 @@ pub fn run(s: &mut Snapshot) -> Result<()> {
     if s.stop {
         return Ok(());
     }
-    // 853・856・859: >"$TMPD/NAME.z" 2>"$TMPD/NAME.err"
+    // 1083・1086・1089: >"$TMPD/NAME.z" 2>"$TMPD/NAME.err"
     let temp = s.temp.0.clone();
-    s.tracked = zrecords(&s.git.at(853).checked_to(
+    s.tracked = zrecords(&s.git.at(1083).checked_to(
         &words(&["ls-files", "-z"]),
         &temp,
         "tracked.z",
         "tracked.err",
     )?);
-    s.untracked = zrecords(&s.git.at(856).checked_to(
+    s.untracked = zrecords(&s.git.at(1086).checked_to(
         &words(&["ls-files", "-o", "--exclude-standard", "-z"]),
         &temp,
         "untracked.z",
         "untracked.err",
     )?);
-    s.stage = zrecords(&s.git.at(859).checked_to(
+    s.stage = zrecords(&s.git.at(1089).checked_to(
         &words(&["ls-files", "-s", "-z"]),
         &temp,
         "stage.z",
         "stage.err",
     )?);
     gitlinks(s)?;
-    // `while IFS= read … gl_rec; do … done <stage.z` (866).
+    // `while IFS= read … gl_rec; do … done <stage.z` (1096).
     process::mark();
     let join = |v: &[Vec<u8>]| {
         v.iter()
             .flat_map(|p| p.iter().copied().chain([0]))
             .collect::<Vec<u8>>()
     };
-    // 897: cat "$TMPD/tracked.z" "$TMPD/untracked.z" >"$TMPD/attrin.z"
-    // 900: <attrin.z >attr.z 2>attr.err
+    // 1127: cat "$TMPD/tracked.z" "$TMPD/untracked.z" >"$TMPD/attrin.z"
+    // 1130: <attrin.z >attr.z 2>attr.err
     let attrin = s.temp.0.join("attrin.z");
-    process::fork(897);
+    process::fork(1127);
     git::cat_into(
         &attrin,
         &[
             (&s.temp.0.join("tracked.z"), &join(&s.tracked)),
             (&s.temp.0.join("untracked.z"), &join(&s.untracked)),
         ],
-        897,
+        1127,
     )?;
-    let attrs = zrecords(&git::check(s.git.at(900).to_file(
+    let attrs = zrecords(&git::check(s.git.at(1130).to_file(
         &words(&[
             "check-attr",
             "--stdin",
@@ -294,7 +295,7 @@ pub fn run(s: &mut Snapshot) -> Result<()> {
         git::Errors::File("attr.err"),
         Some(&attrin),
     )?)?);
-    // `while IFS= read … at_path && … at_name && … at_val; do … done <attr.z` (904).
+    // `while IFS= read … at_path && … at_name && … at_val; do … done <attr.z` (1134).
     process::mark();
     let mut pending = vec![];
     for row in attrs.as_chunks::<3>().0 {
@@ -329,8 +330,8 @@ pub fn run(s: &mut Snapshot) -> Result<()> {
         }
     }
     if !pending.is_empty() {
-        // 929: >"$TMPD/unsetf.txt" 2>/dev/null
-        let o = s.git.at(929).to_file(
+        // 1159: >"$TMPD/unsetf.txt" 2>/dev/null
+        let o = s.git.at(1159).to_file(
             &words(&["config", "--get-regexp", r"^filter\.(unset|unspecified)\."]),
             &s.temp.0,
             "unsetf.txt",
@@ -338,7 +339,7 @@ pub fn run(s: &mut Snapshot) -> Result<()> {
             None,
         )?;
         if o.code == 0 {
-            // `while IFS= read -r uf_line; do … done <unsetf.txt` (932).
+            // `while IFS= read -r uf_line; do … done <unsetf.txt` (1162).
             process::mark();
             let defined = o
                 .stdout
@@ -470,8 +471,8 @@ fn gitlinks(s: &mut Snapshot) -> Result<()> {
     Ok(())
 }
 fn flags(s: &mut Snapshot) -> Result<()> {
-    // 950: >"$TMPD/flags.z" 2>"$TMPD/flags.err"
-    let flags = zrecords(&s.git.at(950).checked_to(
+    // 1180: >"$TMPD/flags.z" 2>"$TMPD/flags.err"
+    let flags = zrecords(&s.git.at(1180).checked_to(
         &words(&["ls-files", "-v", "-z"]),
         &s.temp.0,
         "flags.z",
@@ -479,21 +480,21 @@ fn flags(s: &mut Snapshot) -> Result<()> {
     )?);
     let sp = s
         .git
-        .at(954)
+        .at(1184)
         .words(&["config", "--get", "core.sparsecheckout"])?;
-    let sparse = git::substituted(sp.stdout, 954)?;
+    let sparse = git::substituted(sp.stdout, 1184)?;
     let enabled = if sp.code == 0 && sparse == b"true" {
-        let p = s.git.at(956).words(&[
+        let p = s.git.at(1186).words(&[
             "rev-parse",
             "--path-format=absolute",
             "--git-path",
             "info/sparse-checkout",
         ])?;
-        Path::new(&os(&git::substituted(p.stdout, 956)?)).exists()
+        Path::new(&os(&git::substituted(p.stdout, 1186)?)).exists()
     } else {
         false
     };
-    // `while IFS= read … fl_rec; do … done <flags.z` (960).
+    // `while IFS= read … fl_rec; do … done <flags.z` (1190).
     process::mark();
     let mut entries = vec![];
     let mut candidates = vec![];
@@ -520,11 +521,11 @@ fn flags(s: &mut Snapshot) -> Result<()> {
             .iter()
             .flat_map(|p| p.iter().copied().chain([0]))
             .collect::<Vec<_>>();
-        // 977: : >"$TMPD/cand.z"; 978: printf … >>"$TMPD/cand.z"; 980: <cand.z >rules.z 2>/dev/null
+        // 1207: : >"$TMPD/cand.z"; 1208: printf … >>"$TMPD/cand.z"; 1210: <cand.z >rules.z 2>/dev/null
         let cand = s.temp.0.join("cand.z");
         sfs::write_input(&cand, &input, "cand.z")
-            .map_err(|e| git::Writer::Printf(978).failure(&e))?;
-        let o = s.git.at(980).to_file(
+            .map_err(|e| git::Writer::Printf(1208).failure(&e))?;
+        let o = s.git.at(1210).to_file(
             &words(&["sparse-checkout", "check-rules", "-z"]),
             &s.temp.0,
             "rules.z",
@@ -532,7 +533,7 @@ fn flags(s: &mut Snapshot) -> Result<()> {
             Some(&cand),
         )?;
         if o.code == 0 {
-            // `while IFS= read … p; do IN_RULES["$p"]=1; done <rules.z` (983).
+            // `while IFS= read … p; do IN_RULES["$p"]=1; done <rules.z` (1213).
             process::mark();
             let inside = zrecords(&o.stdout).into_iter().collect::<HashSet<_>>();
             for p in candidates {
@@ -550,8 +551,8 @@ fn flags(s: &mut Snapshot) -> Result<()> {
         }
     }
     if !s.sparse.is_empty() {
-        // sp_list="$sp_list $(path_field …)" (998).
-        process::fork(998);
+        // sp_list="$sp_list $(path_field …)" (1228).
+        process::fork(1228);
         let names = s
             .sparse
             .iter()

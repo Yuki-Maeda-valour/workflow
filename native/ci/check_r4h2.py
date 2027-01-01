@@ -34,6 +34,8 @@ import unittest
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 sys.path.insert(0, str(ROOT / 'scripts'))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import stages  # noqa: E402
 from support_native import run_command  # noqa: E402
 
 FIXTURES = HERE / 'r4h_fixtures'
@@ -848,7 +850,8 @@ def main(argv=None):
     DEADLINE = started + INNER_TIMEOUT if args.seed is None else None
     fixed = args.seed is None
     seed = SEED if fixed else args.seed
-    self_checks, mutants = (0, 0) if args.write_d5 else run_self_checks()
+    steps = stages.Stages('R4H-2')
+    self_checks, mutants = (0, 0) if args.write_d5 else steps.run('自己検査', run_self_checks, (0, 0))
     self_elapsed = time.monotonic() - started
     counts, d5_all, lines, kinds = collections.Counter(), {}, set(), collections.Counter()
     refused_marks = depth_sides = 0
@@ -880,6 +883,7 @@ def main(argv=None):
                 refused_marks += mark_hex in text or mark_points in text
         if not fixed:
             print(f'R4H-2: 種 {seed}: {name} {counts[name]} 件まで不一致 0({time.monotonic() - started:.1f} 秒)', flush=True)
+    steps.finish()
     check_kinds(kinds)
     reached = check_raises(lines, raise_sites(LEGACY.read_text(encoding='utf-8')))
     if refused_marks == 0:

@@ -85,6 +85,40 @@ def validate_candidate(data, digest):
     return problems
 
 
+GIT_ENV_PAIR = re.compile(
+    rb"hook\..*\.enabled=false|core\.alternateRefsCommand=|log\.showSignature=false|branch\..*\.mergeOptions="
+    rb"|filter\..*\.(?:clean|smudge|process)=|filter\..*\.required=false", re.DOTALL)
+
+
+def git_env(script, directory, env, *flags):
+    """Return env plus the additions for the Git processes started here, or raise ValueError.
+
+    The single source is `diff-snapshot.sh --git-env`.  Never pass the result to
+    a Git process that reads the configuration itself: it must see the
+    repository's own values.
+    """
+    try:
+        done = subprocess.run(["bash", str(script), "--git-env", "--cwd", str(directory), *flags], env=env,
+                              stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=15)
+        fields = done.stdout.split(b"\0")
+        start = int(env.get("GIT_CONFIG_COUNT") or "0")
+    except (OSError, ValueError, subprocess.SubprocessError) as exc:
+        raise ValueError("git に渡す環境を作れない") from exc
+    pairs, odd = divmod(len(fields) - 3, 2)
+    protocols = (b"none", b"https", b"ssh", b"https:ssh") if "--net" in flags else (b"none",)
+    valid = (done.returncode == 0 and fields.pop() == b"" and pairs > 0 and not odd
+             and fields[0] == b"GIT_CONFIG_COUNT=%d" % (start + pairs)
+             and fields[-1] in [b"GIT_ALLOW_PROTOCOL=" + name for name in protocols])
+    for offset in range(pairs if valid else 0):
+        key, value = fields[1 + 2 * offset:3 + 2 * offset]
+        head, tail = b"GIT_CONFIG_KEY_%d=" % (start + offset), b"GIT_CONFIG_VALUE_%d=" % (start + offset)
+        valid = (valid and key.startswith(head) and value.startswith(tail)
+                 and GIT_ENV_PAIR.fullmatch(key[len(head):] + b"=" + value[len(tail):]) is not None)
+    if not valid:
+        raise ValueError("git に渡す環境を作れない")
+    return {**env, **dict(os.fsdecode(item).split("=", 1) for item in fields)}
+
+
 def root_run(root_fd, argv, env, timeout):
     """/proc の cwd 表現を使わず、保持済み root fd だけから子プロセスの cwd を決める。"""
     def enter_root():
@@ -222,6 +256,7 @@ def adopt(root, source, name, digest, accept=None):
             result = root_run(root_fd, precheck, env, 60)
             if result.returncode:
                 raise ValueError('git の事前検査に通らない: ' + result.stderr.decode('utf-8', 'replace'))
+            env = git_env(guard, root, env)
             if git('rev-parse', '--show-toplevel').returncode:
                 raise ValueError('git の作業ツリーを確認できない')
             tracked = git('--literal-pathspecs', 'ls-files', '--error-unmatch', '--', str(relative)).returncode == 0

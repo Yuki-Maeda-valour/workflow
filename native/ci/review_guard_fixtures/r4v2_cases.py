@@ -756,7 +756,7 @@ def group_e():
         checked('E-check-hold', 'mini', template='mini-hold'),
     ])
 
-    # ステージの後と commit の後。どちらの段階でも、作業ツリーと機密の index の変化は 1023 行が見つける。
+    # ステージの後と commit の後。どちらの段階でも、作業ツリーと機密の index の変化は 1074 行が見つける。
     def later(mode, name, change=None, flow=FLOW, level=None, at=None):
         level = level or {'pre-stage': 'moved', 'stage': 'staged', 'commit': 'committed'}[mode]
         e(name, verify(proof=True, moved=flow.move, mode=mode, flow=flow, at=at), setup=both(flow.at(level), change), hidden=leaks)
@@ -801,7 +801,7 @@ def group_e():
         apply([act('write', w.stage / 'actions.json', data=json.dumps(set_head(w, commit_tree(w, tree_of(w), head(w)))))])
     # HEAD の名前を読んだ後、tree を読む前に HEAD が動く。
     later('stage', 'stage-head-moves-between', other_tree, at=lambda w: [point('tree', 'before', 1, *w.json(w.stage / 'actions.json'))])
-    # 機密のパスだけを、記録より前にステージしてあった物。作業ツリーの集合とは一致するので、`stage` では 1030 行だけが見つける。
+    # 機密のパスだけを、記録より前にステージしてあった物。作業ツリーの集合とは一致するので、`stage` では 1081 行だけが見つける。
     for change in SECRET_INDEX:
         for when in ('before', 'between'):
             flow = Flow('flow', hook=f'secret-{change}-{when}')
@@ -854,7 +854,7 @@ def group_e():
     e('moved-hold-as-complete', verify(proof=True, moved='complete'), template='mini-hold', setup=both(prove(), expect('pending'), move('complete')))
     e('moved-not-given', verify(), template='mini-sealed', setup=ready)
 
-    # 一覧の入れ替えの確かめの条件ごと。1010 行の後ろの 2 つは、外しても 1023 行が同じ結果にするので、元の項目の権限も消して分ける。
+    # 一覧の入れ替えの確かめの条件ごと。1061 行の後ろの 2 つは、外しても 1074 行が同じ結果にするので、元の項目の権限も消して分ける。
     def without_mode(also=None):
         def edit(data):
             for item in data['worktree']:
@@ -1228,7 +1228,7 @@ def group_i():
 
 # ---------------------------------------------------------------- 条件の一覧の確かめ
 
-RANGES = ((902, 1064), (1302, 1376))
+RANGES = ((953, 1115), (1353, 1427))
 FAILS = {'guard': r'\braise GuardError\(', 'public_path': r'^\s+public_path\('}
 
 
@@ -1265,7 +1265,7 @@ def check_conditions():
                     continue
                 if not value['cases'] or not value['mutations']:
                     raise AssertionError(f'{where}: 場面か変異が無い')
-                result = (612, 'GuardError', 2) if key == 'public_path' else (int(number), 'GuardError', 2) if key == 'guard' else (int(number), None, 1)
+                result = (663, 'GuardError', 2) if key == 'public_path' else (int(number), 'GuardError', 2) if key == 'guard' else (int(number), None, 1)
                 for name in value['cases']:
                     if name not in named or not any((item['line'], item['type'], item['exit']) == result for item in expected.get(name, ())):
                         raise AssertionError(f'{where}: 場面 {name} が、この行で落ちていない')

@@ -78,18 +78,31 @@ class PublishGuardTest(unittest.TestCase):
         path = self.fakebin / "git"
         path.write_text(
             "#!/bin/sh\n"
+            "if [ -n \"${PG_ENV_LOG:-}\" ]; then for a in \"$@\"; do case \"$a\" in push|symbolic-ref|rev-parse|cat-file|config) "
+            "printf '%s %s %s %s\\n' \"$a\" \"${GIT_ALLOW_PROTOCOL-unset}\" \"${GIT_CONFIG_COUNT-unset}\" \"$(IFS=; printf '%s' \"$*\")\" >>\"$PG_ENV_LOG\"; break;; esac; done; fi\n"
+            "case \"${GIT_ALLOW_PROTOCOL-}\" in https:ssh) GIT_ALLOW_PROTOCOL=file; export GIT_ALLOW_PROTOCOL;; esac\n"
             "case \" $* \" in\n"
             "  *' remote get-url --all origin '*|*' remote get-url --push --all origin '*)\n"
             "    if [ -n \"${PG_PUSH_ONLY:-}\" ]; then printf '%s\\n' \"${PG_PUSH_URLS:-${PG_PUSH_URL}}\"; else printf '%s\\n' https://github.com/o/r.git; fi; exit 0;;\n"
             "  *' push --dry-run --porcelain --no-follow-tags --recurse-submodules=no origin '*refs/heads/task/publish-test*)\n"
             "    if [ \"${PG_REMOTE_MODE:-}\" = bad ]; then printf ' \\t%s\\t%s\\n' \"${PG_REMOTE_BAD_SHA:-0000000000000000000000000000000000000000}:refs/heads/task/publish-test\" rejected; else printf '=\\t%s\\t[up to date]\\n' \"${PG_REMOTE_EXPECT_SHA}:refs/heads/task/publish-test\"; fi; exit 0;;\n"
             "esac\n"
+            "case \" $* \" in *' push --no-follow-tags '*) if [ -n \"${PG_LATE:-}\" ]; then "
+            + self.real_git + " -C \"${PG_SWAP_WT}\" config \"$PG_LATE\" x; fi;; esac\n"
             "case \" $* \" in *' cat-file -e '*)\n"
             "  if [ -n \"${PG_SWAP_SHA:-}\" ]; then " + self.real_git + " -C \"${PG_SWAP_WT}\" update-ref refs/heads/task/publish-test \"${PG_SWAP_SHA}\"; fi;; esac\n"
             f"exec {self.real_git} \"$@\"\n",
             encoding="utf-8",
         )
         path.chmod(0o755)
+        # 本物の答えのまま、手元の bare リポジトリへ送れるようにするだけの git
+        self.localbin = self.root / "localbin"
+        self.localbin.mkdir()
+        (self.localbin / "git").write_text(
+            "#!/bin/sh\n"
+            "case \"${GIT_ALLOW_PROTOCOL-}\" in https:ssh) GIT_ALLOW_PROTOCOL=file; export GIT_ALLOW_PROTOCOL;; esac\n"
+            f"exec {self.real_git} \"$@\"\n", encoding="utf-8")
+        (self.localbin / "git").chmod(0o755)
 
     def make_gh_stub(self) -> None:
         path = self.root / "gh"
@@ -132,7 +145,7 @@ class PublishGuardTest(unittest.TestCase):
               push_only: bool = False, push_url_digest: str | None = None, stub_push_url: str | None = None,
               stub_push_urls: str | None = None, use_git_stub: bool = True,
               extra_env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
-        env = {**os.environ, "PATH": f"{self.fakebin}:{os.environ['PATH']}" if use_git_stub else os.environ['PATH'], "PG_GH_LOG": str(self.log),
+        env = {**os.environ, "PATH": f"{self.fakebin if use_git_stub else self.localbin}:{os.environ['PATH']}", "PG_GH_LOG": str(self.log),
                "PG_GH_MODE": mode, "PG_REMOTE_MODE": remote_mode, "GH_REPO": "evil/default",
                "PG_SWAP_SHA": swap_sha, "PG_SWAP_WT": str(self.wt), "PG_REMOTE_EXPECT_SHA": sha or self.sha}
         if push_only:
@@ -164,6 +177,40 @@ class PublishGuardTest(unittest.TestCase):
         self.assertEqual(["pr create -R github.com/o/r --base main --head task/publish-test --title title --body-file -",
                           "api --hostname github.com repos/o/r/pulls/17"],
                          self.log.read_text(encoding="utf-8").splitlines())
+
+    def test_programs_set_in_the_configuration_do_not_run(self) -> None:
+        program = support_git.ConfiguredProgram(self.root)
+        if not program.armed(self.root):
+            self.skipTest("この git は、設定の hook を動かさない")
+        program.configure(self.wt)
+        for push_only in (True, False):
+            with self.subTest(push_only=push_only):
+                result = self.guard(push_only=push_only)
+                self.assertEqual(0, result.returncode, result.stderr)
+                self.assertFalse(program.ran())
+        self.assertEqual(self.sha, self.git("rev-parse", "refs/heads/task/publish-test", cwd=self.remote).stdout.strip())
+
+    def test_only_the_push_may_connect(self) -> None:
+        log = self.root / "env.log"
+        self.assertEqual(0, self.guard(upstream=True, extra_env={"PG_ENV_LOG": str(log)}).returncode)
+        seen = [line.split(None, 3) for line in log.read_text().splitlines()]
+        self.assertEqual({"https:ssh"}, {kind for name, kind, *_ in seen if name == "push"})
+        local = [item for item in seen if item[0] == "cat-file"]
+        self.assertTrue(local)
+        self.assertEqual({"none"}, {kind for _, kind, *_ in local})
+        self.assertNotIn("unset", {count for name, _, count, _ in seen if name in ("push", "cat-file")})
+        written = [item for item in seen if item[0] == "config" and "--replace-all" in item[3]]
+        self.assertEqual(2, len(written))
+        self.assertEqual({"unset"}, {count for _, _, count, _ in written})
+
+    def test_a_setting_added_during_the_push_stops_before_pr(self) -> None:
+        for push_only in (True, False):
+            with self.subTest(push_only=push_only):
+                result = self.guard(push_only=push_only, extra_env={"PG_LATE": "hook.late.command"})
+                self.assertEqual(1, result.returncode, result.stderr)
+                self.assertIn("Git の設定が公開の間に変わった(送信は済んでいる)", result.stderr)
+                self.assertFalse(self.log.exists())
+                self.git("config", "--remove-section", "hook.late", cwd=self.wt)
 
     def test_config_or_origin_change_stops_before_pr(self) -> None:
         expected = self.digest()

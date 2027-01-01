@@ -142,6 +142,19 @@ class AdoptionTest(unittest.TestCase):
         self.assertIn(self.dest.name.encode(), self.git('ls-files', '-z').stdout)
         self.assertNotIn(self.source.name.encode(), self.git('ls-files', '-z').stdout)
 
+    def test_programs_set_in_the_configuration_do_not_run(self):
+        program = support_git.ConfiguredProgram(self.root)
+        if not program.armed(self.root):
+            self.skipTest("この git は、設定の hook を動かさない")
+        self.git('init', '-q')
+        self.git('add', '--', self.source.name)
+        self.git('-c', 'user.name=test', '-c', 'user.email=test@example.invalid', 'commit', '-qm', 'base')
+        program.configure(self.root)
+        result = self.run_adopt()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn(self.dest.name.encode(), self.git('ls-files', '-z').stdout)
+        self.assertFalse(program.ran())
+
     def test_tracked_unstaged_candidate_edit_keeps_held_index_blob(self):
         self.git('init', '-q')
         self.git('add', '--', self.source.name)

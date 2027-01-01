@@ -204,6 +204,40 @@ def run_git(cwd, env, *args):
         fail("ERROR [git] Git を実行できない: %s" % exc)
 
 
+GIT_ENV_PAIR = re.compile(
+    rb"hook\..*\.enabled=false|core\.alternateRefsCommand=|log\.showSignature=false|branch\..*\.mergeOptions="
+    rb"|filter\..*\.(?:clean|smudge|process)=|filter\..*\.required=false", re.DOTALL)
+
+
+def git_env(script, directory, env, *flags):
+    """Return env plus the additions for the Git processes started here, or raise ValueError.
+
+    The single source is `diff-snapshot.sh --git-env`.  Never pass the result to
+    a Git process that reads the configuration itself: it must see the
+    repository's own values.
+    """
+    try:
+        done = subprocess.run(["bash", str(script), "--git-env", "--cwd", str(directory), *flags], env=env,
+                              stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=15)
+        fields = done.stdout.split(b"\0")
+        start = int(env.get("GIT_CONFIG_COUNT") or "0")
+    except (OSError, ValueError, subprocess.SubprocessError) as exc:
+        raise ValueError("git に渡す環境を作れない") from exc
+    pairs, odd = divmod(len(fields) - 3, 2)
+    protocols = (b"none", b"https", b"ssh", b"https:ssh") if "--net" in flags else (b"none",)
+    valid = (done.returncode == 0 and fields.pop() == b"" and pairs > 0 and not odd
+             and fields[0] == b"GIT_CONFIG_COUNT=%d" % (start + pairs)
+             and fields[-1] in [b"GIT_ALLOW_PROTOCOL=" + name for name in protocols])
+    for offset in range(pairs if valid else 0):
+        key, value = fields[1 + 2 * offset:3 + 2 * offset]
+        head, tail = b"GIT_CONFIG_KEY_%d=" % (start + offset), b"GIT_CONFIG_VALUE_%d=" % (start + offset)
+        valid = (valid and key.startswith(head) and value.startswith(tail)
+                 and GIT_ENV_PAIR.fullmatch(key[len(head):] + b"=" + value[len(tail):]) is not None)
+    if not valid:
+        raise ValueError("git に渡す環境を作れない")
+    return {**env, **dict(os.fsdecode(item).split("=", 1) for item in fields)}
+
+
 def precheck(cwd, env, accept):
     script = Path(__file__).with_name("diff-snapshot.sh")
     if not script.is_file() or not os.access(str(script), os.R_OK):
@@ -368,6 +402,10 @@ def main(argv):
         fail("ERROR [context] 承認情報または設定が一致しない。委託元へ戻す", 22)
     apply_filters(env, pairs)
     verify(args.cwd, env, filters)
+    try:
+        env = git_env(Path(__file__).with_name("diff-snapshot.sh"), args.cwd, env)
+    except ValueError as exc:
+        fail("ERROR [git] %s" % exc)
     if args.mode == "prepare":
         print(json.dumps({"version": VERSION, "cwd": args.cwd, "accept": args.accept,
                           "context_sha256": digest}, ensure_ascii=True, sort_keys=True, separators=(",", ":")))

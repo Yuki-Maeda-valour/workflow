@@ -165,6 +165,8 @@ class SubprocessProxy:
             site, subject, limit = 'secret_git:run', git_command(command), 'SECRET_GIT'
         elif function == 'excluded_paths':
             site, subject, limit = 'excluded_paths:run', 'grep', 'GREP'
+        elif function == 'git_env':  # git に渡す組を作る子は、代わりも差し込みも当てず、数えない(Rust も同じ)
+            return subprocess.run(command, *args, **kwargs)
         elif command[0] == 'git':
             site, subject = 'run', git_command(command)
             limit = 'NET' if subject in NET else 'GIT'

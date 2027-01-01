@@ -70,8 +70,8 @@ mutate('path-output', 'git.rs', '`format-patch -o` の出力先を見ない', ('
 mutate('path-output-joined', 'git.rs', '`-o` に続けた出力先を見ない', ('check_output_dir(ctx, d + 1, &text[2..], false)?;', 'let _ = check_output_dir(ctx, d + 1, &text[2..], false);'), group='G2')
 
 # ---------------------------------------------------------------- 起動する `git`
-mutate('git-lazy', 'git_child.rs', '子の環境に、取りに行かない指定を入れない', ('Some(slot) => slot.1 = b"1".to_vec(),', 'Some(_) => {}'), group='G3', expect=OTHER)
-mutate('git-lazy-new', 'git_child.rs', '指定が無いときに足さない', ('None => env.push((name.to_vec(), b"1".to_vec())),', 'None => {}'), group='G3', expect=OTHER)
+mutate('git-lazy', 'git_child.rs', '子の環境に、取りに行かない指定を入れない', ('Some(slot) => slot.1 = value.to_vec(),', 'Some(_) => {}'), group='G3', expect=OTHER)
+mutate('git-lazy-new', 'git_child.rs', '指定が無いときに足さない', ('None => env.push((name.to_vec(), value.to_vec())),', 'None => {}'), group='G3', expect=OTHER)
 mutate('git-prefix', 'git_child.rs', '子の `git` に、安全用のオプションを付けない', ('let words = SAFE_GIT_PREFIX.iter().chain(query);', 'let words = SAFE_GIT_PREFIX[..1].iter().chain(query);'), group='G3', expect=OTHER)
 mutate('git-exit', 'git_child.rs', '失敗した答えを使う', ('if index.0 != 0 {', 'if index.0 != 0 && index.1.is_empty() {'), group='G3')
 mutate('git-index', 'git_child.rs', '索引の別の名前を見ない', ('if tab.is_none_or(|at| record[at + 1..] != target[..]) {', 'if tab.is_none() {'), group='G3')
@@ -173,6 +173,25 @@ mutate('lazy-value', 'words.rs', '`GIT_NO_LAZY_FETCH` の値を見ない', ('if 
 mutate('long-word', 'words.rs', '長い単語の後ろを見ない', ('if start > 2 && bare && candidate.len() > PATH_LIMIT {', 'if start > 2 && bare && word.text.len() > PATH_LIMIT {'))
 mutate('long-home', 'words.rs', '長い単語の途中の `~` を見ない', ('!matches!(candidate[0], 0x2e | 0x7e)', '!matches!(candidate[0], 0x2e)'))
 mutate('long-name', 'paths.rs', '長い保護の名前を見ない', ('const NAME_LIMIT: usize = 32;', 'const NAME_LIMIT: usize = 10;'))
+
+# ---------------------------------------------------------------- 設定の hook
+mutate('hook-names', 'effect.rs', '打ち消していない hook を見ない', ('Ok(!settings.hooks.is_subset(off)\n        || settings', 'Ok(settings.hooks.len() > 9999\n        || settings'), group='G3')
+mutate('hook-sources', 'effect.rs', '前の部分が設定を変えうることを見ない', ('.any(|source| ctx.may_change(source, false)))', '.any(|source| source.is_empty()))'), group='G3')
+mutate('hook-off-separate', 'effect.rs', '`-c` の次の単語の打ち消しを数えない', ('off.extend(hook_turned_off(&value.text).map(<[u32]>::to_vec));', 'let _ = &mut off;'), group='G3', expect=STRICT)
+mutate('hook-off-joined', 'effect.rs', '`-c` に続けた打ち消しを数えない', ('off.extend(hook_turned_off(&word[2..]).map(<[u32]>::to_vec));', 'let _ = &mut off;'), group='G3', expect=STRICT)
+mutate('hook-place', 'effect.rs', '`-C` の行き先の設定を読まない', ('git_hooks_left(ctx, d + 1, place, &off)?', 'git_hooks_left(ctx, d + 1, ctx.cwd.clone(), &off)?'), group='G3', expect=OTHER)
+mutate('hook-value', 'git_child.rs', '打ち消しでない値を許す', ('.strip_suffix(&lit(".enabled=false")[..])?;', '.strip_suffix(&lit(".enabled=false")[..])\n        .or_else(|| value.strip_prefix(&lit("hook.")[..])?.strip_suffix(&lit(".enabled=true")[..]))?;'), group='G4')
+mutate('hook-chars', 'git_child.rs', '打ち消しの名前の文字を見ない', ('(!name.is_empty() && name.iter().all(plain)).then_some(name)', '(!name.is_empty() && (name.iter().all(plain) || name.len() < 9999)).then_some(name)'), group='G4')
+mutate('hook-include', 'git_child.rs', '読み込む先の設定を、出どころに数えない', ('add(&join(dirname(&source.unwrap_or_default()), &value))?;', 'let _ = source;'), group='G3')
+mutate('hook-include-if', 'git_child.rs', '条件つきの読み込みを見ない', ('(eq(section, "includeif") && eq(variable, "path"))', '(eq(section, "includeif") && eq(variable, "path-"))'), group='G3')
+mutate('hook-source', 'git_child.rs', '設定のファイル自体を、出どころに数えない', ('        if let Some(source) = &source {\n            add(source)?;\n        }\n', ''), group='G3')
+mutate('hook-unreadable', 'git_child.rs', '設定を読めないときに、設定が無いことにする', ('    let Some((0, output)) = done else {\n        return Err(unreadable());\n    };\n    // 値の文字コードは問わない。読めないバイトは、そのまま持つ。\n    let output = decode_fs(&output);', '    let output = match done {\n        Some((0, output)) => output,\n        _ => Vec::new(),\n    };\n    // 値の文字コードは問わない。読めないバイトは、そのまま持つ。\n    let output = decode_fs(&output);'), group='G3')
+mutate('hook-odd', 'git_child.rs', '答えの組がそろわなくても読む', (' || !fields.len().is_multiple_of(2) {', ' {'), group='G3', expect=OTHER)
+mutate('hook-protocol', 'git_child.rs', '接続を止める指定を渡さない', ('        (b"GIT_ALLOW_PROTOCOL", b"none"),\n', ''), group='G3', expect=OTHER)
+mutate('hook-push', 'git_child.rs', '打ち消しの `-c` を除かずに、共通の並びと比べる', ('kept.last().is_some_and(|last| eq(last, "-c")) && hook_turned_off(word).is_some()', 'kept.last().is_some_and(|last| eq(last, "-c-")) && hook_turned_off(word).is_some()'), group='G4', expect=STRICT)
+mutate('hook-name-bytes', 'git_child.rs', '読めない hook の名前を通す', ('if name.iter().any(|c| (0xdc80..=0xdcff).contains(c)) {', 'if name.len() > 99_999 {'), group='G3')
+mutate('hook-include-user', 'git_child.rs', 'ほかの利用者のフォルダの読み込みを見ない', ('                found.hooks.insert(value.clone());\n', ''), group='G3')
+mutate('hook-sed', 'scripts.rs', '`sed -i` の書き込み先を控えない', ('            ctx.note_changed(d + 1, &[target], false)?;\n        } else {\n            ctx.check_path_word', '        } else {\n            ctx.check_path_word'), group='G3')
 
 
 # ---------------------------------------------------------------- 流す

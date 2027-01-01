@@ -71,6 +71,7 @@ MERGE_FLAGS = ("-c", "rerere.enabled=false", "-c", "merge.conflictStyle=diff3",
 FS_FLAGS = ("-c", "core.filemode=true", "-c", "core.symlinks=true")
 
 STATE: dict = {}
+GIT_ENVS: dict = {}
 
 
 class Stop(Exception):
@@ -85,12 +86,70 @@ def fail(message: str, **fields) -> Stop:
 
 # ---------------------------------------------------------------- processes
 
-def run(argv: list[str], *, timeout: int) -> subprocess.CompletedProcess:
+GIT_ENV_PAIR = re.compile(
+    rb"hook\..*\.enabled=false|core\.alternateRefsCommand=|log\.showSignature=false|branch\..*\.mergeOptions="
+    rb"|filter\..*\.(?:clean|smudge|process)=|filter\..*\.required=false", re.DOTALL)
+
+
+def git_env(script, directory, env, *flags):
+    """Return env plus the additions for the Git processes started here, or raise ValueError.
+
+    The single source is `diff-snapshot.sh --git-env`.  Never pass the result to
+    a Git process that reads the configuration itself: it must see the
+    repository's own values.
+    """
+    try:
+        done = subprocess.run(["bash", str(script), "--git-env", "--cwd", str(directory), *flags], env=env,
+                              stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=15)
+        fields = done.stdout.split(b"\0")
+        start = int(env.get("GIT_CONFIG_COUNT") or "0")
+    except (OSError, ValueError, subprocess.SubprocessError) as exc:
+        raise ValueError("git に渡す環境を作れない") from exc
+    pairs, odd = divmod(len(fields) - 3, 2)
+    protocols = (b"none", b"https", b"ssh", b"https:ssh") if "--net" in flags else (b"none",)
+    valid = (done.returncode == 0 and fields.pop() == b"" and pairs > 0 and not odd
+             and fields[0] == b"GIT_CONFIG_COUNT=%d" % (start + pairs)
+             and fields[-1] in [b"GIT_ALLOW_PROTOCOL=" + name for name in protocols])
+    for offset in range(pairs if valid else 0):
+        key, value = fields[1 + 2 * offset:3 + 2 * offset]
+        head, tail = b"GIT_CONFIG_KEY_%d=" % (start + offset), b"GIT_CONFIG_VALUE_%d=" % (start + offset)
+        valid = (valid and key.startswith(head) and value.startswith(tail)
+                 and GIT_ENV_PAIR.fullmatch(key[len(head):] + b"=" + value[len(tail):]) is not None)
+    if not valid:
+        raise ValueError("git に渡す環境を作れない")
+    return {**env, **dict(os.fsdecode(item).split("=", 1) for item in fields)}
+
+
+def base_env() -> dict[str, str]:
+    return {**os.environ, "GIT_NO_LAZY_FETCH": "1", "GIT_TERMINAL_PROMPT": "0", "GIT_LITERAL_PATHSPECS": "1"}
+
+
+def git_env_for(root: str, flags: tuple[str, ...], fresh: bool = False) -> dict[str, str]:
+    key = (root, *flags)
+    try:
+        if fresh or key not in GIT_ENVS:
+            GIT_ENVS[key] = git_env(SKILLS / "do-task/scripts/diff-snapshot.sh", root, base_env(), *flags)
+    except ValueError as exc:
+        raise fail(str(exc)) from exc
+    return GIT_ENVS[key]
+
+
+def git_env_unchanged() -> None:
+    """The additions name what the configuration held before Git ran; a later change makes them stale."""
+    for key, held in list(GIT_ENVS.items()):
+        try:
+            same = git_env(SKILLS / "do-task/scripts/diff-snapshot.sh", key[0], base_env(), *key[1:]) == held
+        except ValueError:
+            same = False
+        if not same:
+            raise fail("git の設定が取り込みの間に変わった")
+
+
+def run(argv: list[str], *, timeout: int, env: dict[str, str] | None = None) -> subprocess.CompletedProcess:
     try:
         return subprocess.run(
             argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=timeout,
-            env={**os.environ, "GIT_NO_LAZY_FETCH": "1", "GIT_TERMINAL_PROMPT": "0", "GIT_LITERAL_PATHSPECS": "1"},
-            check=False,
+            env=base_env() if env is None else env, check=False,
         )
     except subprocess.TimeoutExpired as exc:
         raise fail("外部コマンドが時間切れ") from exc
@@ -98,23 +157,27 @@ def run(argv: list[str], *, timeout: int) -> subprocess.CompletedProcess:
         raise fail("外部コマンドを起動できない") from exc
 
 
-def git_rc(root: str, *args: str, timeout: int = GIT_TIMEOUT, extra: tuple[str, ...] = ()) -> tuple[int, bytes]:
+def git_rc(root: str, *args: str, timeout: int = GIT_TIMEOUT, extra: tuple[str, ...] = (),
+           flags: tuple[str, ...] = (), fresh: bool = False) -> tuple[int, bytes]:
     # stderr can contain an authenticated remote URL; it is never relayed.
-    done = run(["git", "-C", root, *SAFE_GIT_PREFIX, *extra, *args], timeout=timeout)
+    # `config` must see the repository's own configuration, without the additions.
+    env = None if args[0] == "config" else git_env_for(root, flags, fresh)
+    done = run(["git", "-C", root, *SAFE_GIT_PREFIX, *extra, *args], timeout=timeout, env=env)
     return done.returncode, done.stdout
 
 
-def git(root: str, *args: str, timeout: int = GIT_TIMEOUT, extra: tuple[str, ...] = ()) -> bytes:
-    code, out = git_rc(root, *args, timeout=timeout, extra=extra)
+def git(root: str, *args: str, timeout: int = GIT_TIMEOUT, extra: tuple[str, ...] = (),
+        flags: tuple[str, ...] = ()) -> bytes:
+    code, out = git_rc(root, *args, timeout=timeout, extra=extra, flags=flags)
     if code:
         raise fail(f"git {args[0]} が失敗した")
     return out
 
 
-def tool(root: str, script: str, *args: str) -> bytes:
+def tool(root: str, script: str, *args: str, failure: str = "ローカル照合が失敗した") -> bytes:
     done = run([sys.executable, "-B", str(Path(__file__).with_name(script)), "--dir", root, *args], timeout=GIT_TIMEOUT)
     if done.returncode:
-        raise fail("ローカル照合が失敗した")
+        raise fail(failure)
     return done.stdout
 
 
@@ -583,7 +646,7 @@ def abort_if_merging(root: str) -> None:
     if merge_head(root) is None:
         return
     try:
-        code, _ = git_rc(root, "merge", "--abort", timeout=NET_TIMEOUT, extra=MERGE_FLAGS)
+        code, _ = git_rc(root, "merge", "--abort", timeout=NET_TIMEOUT, extra=MERGE_FLAGS, fresh=True)
     except Stop:
         code = -1
     if code:
@@ -649,18 +712,34 @@ def commit_merge(root: str, branch: str, d: str, b: str, patterns: list[str], re
     if (head is None or code or ref.decode().strip() != f"refs/heads/{branch}" or parents[1:] != [d, b]
             or rev_parse(root, "HEAD^{tree}") != tree):
         raise fail("取り込みの commit の親か tree が想定と違う")
+    git_env_unchanged()
     return head
 
 
 def merge_driver_refused(root: str) -> None:
     """A configured merge driver would run arbitrary local code inside `git merge`."""
-    code, out = git_rc(root, "config", "--get-regexp", r"^merge\.")
+    code, out = git_rc(root, "config", "--null", "--name-only", "--get-regexp", r"^merge\.")
     if code not in (0, 1):
         raise fail("git config を読めない")
-    for line in out.decode("utf-8", "replace").splitlines():
-        key = line.split(" ", 1)[0].lower()
+    for name in nul_list(out):
+        key = name.lower()
         if key == "merge.default" or (key.startswith("merge.") and key.endswith(".driver")):
             raise fail("merge driver の設定がある(人が取り込む)")
+
+
+def fetch_settings_checked(root: str, expected: str | None) -> None:
+    """The settings `fetch` consults must be the ones held before the work started."""
+    if expected is not None:
+        tool(root, "git-config-digest.py", "--expect", expected, failure="git の設定が控えた値と違うか、確かめられない")
+        return
+    items = nul_list(git(root, "config", "--null", "--show-scope", "--includes", "--list"))
+    if len(items) % 2:
+        raise fail("git config を読めない")
+    for scope, item in zip(items[::2], items[1::2]):
+        key = item.split("\n", 1)[0].lower()
+        if scope in ("local", "worktree") and (key in ("core.askpass", "core.gitproxy")
+                                               or (key.startswith("credential.") and key.endswith(".helper"))):
+            raise fail("接続の補助の設定がリポジトリの中にある(--config-digest を渡すか、人が取り込む)")
 
 
 def cmd_merge(args: argparse.Namespace) -> int:
@@ -672,6 +751,8 @@ def cmd_merge(args: argparse.Namespace) -> int:
     check_eres(patterns)
     if not REPO.fullmatch(args.repo):
         raise fail("--repo が host/owner/name の形でない")
+    if args.config_digest is not None and not re.fullmatch(r"sha256:[0-9a-f]{64}", args.config_digest):
+        raise fail("--config-digest が固定設定ダイジェストの形でない")
     STATE.update(base=base, reviewed_sha=d, exclude_ere=patterns)
     precheck(root)
     head_checked(root, branch, d)
@@ -683,8 +764,9 @@ def cmd_merge(args: argparse.Namespace) -> int:
     require_clean_content(root, d, patterns)
     # 6-7
     origin_checked(root, args.repo)
+    fetch_settings_checked(root, args.config_digest)
     git(root, "fetch", "--no-tags", "--no-recurse-submodules", "--no-write-fetch-head", "origin",
-        f"+refs/heads/{base}:refs/remotes/origin/{base}", timeout=NET_TIMEOUT, extra=MERGE_FLAGS)
+        f"+refs/heads/{base}:refs/remotes/origin/{base}", timeout=NET_TIMEOUT, extra=MERGE_FLAGS, flags=("--net",))
     b = rev_parse(root, f"refs/remotes/origin/{base}^{{commit}}")
     if b is None:
         raise fail("取り込み先の最新を取れない")
@@ -719,11 +801,12 @@ def cmd_merge(args: argparse.Namespace) -> int:
     collisions = name_collisions(root, d, b, bases)
     if collisions:
         raise fail("取り込み先が足すファイルと同じ名前のものが作業ツリーにある", problem_paths=collisions)
-    # 13
+    git_env_for(root, ("--merge-branch", branch))  # 13: a failure here must not look like a started merge
     message = f"Merge remote-tracking branch 'origin/{base}' into {branch}"
     try:
-        code, _ = git_rc(root, "merge", "--no-ff", "--no-commit", "--no-squash", "--no-autostash",
-                         "--no-verify-signatures", "-m", message, b, timeout=NET_TIMEOUT, extra=MERGE_FLAGS)
+        code, _ = git_rc(root, "merge", "-s", "ort", "--no-ff", "--no-commit", "--no-squash", "--no-autostash",
+                         "--no-verify-signatures", "-m", message, b, timeout=NET_TIMEOUT, extra=MERGE_FLAGS,
+                         flags=("--merge-branch", branch))
         timed_out = False
     except Stop:
         code, timed_out = -1, True  # timed out or could not start: look at what was left behind
@@ -734,6 +817,7 @@ def cmd_merge(args: argparse.Namespace) -> int:
     try:
         if timed_out:
             raise fail("取り込みの途中で失敗した")
+        git_env_unchanged()
         if merge_head(root) != b or (code and not unmerged_paths(root)):
             raise fail("merge の状態が想定と違う")
         # 14-15
@@ -943,7 +1027,7 @@ def build_parser() -> argparse.ArgumentParser:
             item.add_argument(f"--{option}")
         return item
 
-    merge = add("merge", cmd_merge, "dir", "branch", "reviewed-sha", "base", "repo")
+    merge = add("merge", cmd_merge, "dir", "branch", "reviewed-sha", "base", "repo", optional=("config-digest",))
     merge.add_argument("--exclude-ere", action="append", required=True)
     for name, handler in (("stage-resolved", cmd_stage_resolved), ("commit", cmd_commit)):
         item = add(name, handler, "dir", "branch", "reviewed-sha", "base-sha", "merge-result",

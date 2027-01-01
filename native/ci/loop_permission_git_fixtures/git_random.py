@@ -14,6 +14,9 @@ READS = ('status', 'status --short', 'status --porcelain=v1 -z', 'diff', 'diff -
 WRITES = ('add', 'add --', 'rm --cached', 'rm -f --', 'checkout --', 'restore --staged --', 'restore --source=HEAD --worktree --', 'reset --', 'reset --mixed --')
 OTHERS = ('echo a', 'ls sub', 'npm test', 'touch sub/n', 'touch place/b8/HEAD', 'mkdir q', 'mkdir -p place/b8/refs', 'cp safe.txt sub/c', 'cp -P link sub/l', 'mv safe.txt sub/z', 'rm -rf sub', 'rm link', 'cat safe.txt', 'cat .npmrc', 'sed -n p safe.txt', 'CDPATH= cd -P -- sub', 'python3 -B {pr}/skills/create-task/scripts/task-digest.py safe.txt', 'bash {pr}/skills/do-task/scripts/diff-snapshot.sh --cwd sub',
           'bash {pr}/skills/do-task/scripts/diff-snapshot.sh --cwd place/a1 --out x', 'python3 {pr}/skills/ship-task/scripts/review-guard.py --root .', 'gh auth status', 'gh pr view 12 --json state', f'{git_cases.CREATE} < .claude/reviews/msg.md', f'{git_cases.CREATE} < safe.txt', 'gh repo view a/b --json name -q .name', 'gh pr merge 1')
+HOOKS_OFF = ('hook.a.enabled=false', 'hook.b.c.enabled=false')
+SETTINGS = tuple({'GIT_CONFIG_COUNT': str(len(rows)), **{f'GIT_CONFIG_{part}_{at}': text for at, row in enumerate(rows) for part, text in zip(('KEY', 'VALUE'), row)}} for rows in (
+    (('hook.a.command', 'x'),), (('hook.a.command', 'x'), ('hook.b.c.event', 'pre-commit')), (('core.x', 'y'),)))
 JOINTS = (' && ', ' && ', ' && ', '; ', ' | ', ' || ', '\n')
 
 
@@ -26,7 +29,7 @@ def front(rng, legacy, damaged):
         elif kind < 0.7:
             words.append(rng.choice(sorted(legacy.SAFE_GIT_GLOBALS)))
         else:
-            value = rng.choice(sorted(legacy.SAFE_GIT_CONFIGS))
+            value = rng.choice((*sorted(legacy.SAFE_GIT_CONFIGS), *HOOKS_OFF * 3))
             words += ['-c', quote(value)] if rng.random() < 0.7 else [quote('-c' + value)]
     if damaged and rng.random() < 0.5:
         words += rng.choice((['-C', rng.choice(FOLDERS_BAD)], ['-C', rng.choice(FOLDERS_BAD)], ['-c', 'alias.x=!y'], ['--git-dir=x'], ['-Csub'], ['-p'], ['-c'], ['-C']))
@@ -65,5 +68,6 @@ def generate(world, legacy, seed, count, start=0):
         text = parts[0]
         for part in parts[1:]:
             text += rng.choice(JOINTS) + part
-        out.add(str(start + index), text, cwd=rng.choice(('', '', '', '', 'sub', 'ordinary/deep', '.claude/reviews', 'place/b8', 'place/a1' if damaged else '')))
+        env = rng.choice((*[{}] * 5, *SETTINGS))
+        out.add(str(start + index), text, **env, cwd=rng.choice(('', '', '', '', 'sub', 'ordinary/deep', '.claude/reviews', 'place/b8', 'place/a1' if damaged else '')))
     return out.rows

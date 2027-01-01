@@ -1,5 +1,5 @@
 //! S3I-B: 置き場の解決と記録の作成(Task 2.2)。`resolve_state_base` :615-643・`resolve_future_path`
-//! :591-614・`norm_rest` :568-590・`forbidden_base` :565-567、`cmd_take` の :2569-2575(`mktemp -d`・
+//! :591-614・`norm_rest` :568-590・`forbidden_base` :565-567、`cmd_take` の :2635-2641(`mktemp -d`・
 //! `chmod 700`・`mkdir --`)。`mkdir`・`chmod`・`mktemp` は起動せず、旧版の地点で見える文(道具の文と
 //! ERR の行)は Rust が作る。
 use super::paths;
@@ -190,7 +190,7 @@ impl Take<'_> {
         Ok(())
     }
 
-    /// `mktemp -d "$STATE_BASE/guard-XXXXXX"`・`chmod 700`・`mkdir -- .work snapshot files` :2571-2574。
+    /// `mktemp -d "$STATE_BASE/guard-XXXXXX"`・`chmod 700`・`mkdir -- .work snapshot files` :2637-2640。
     pub fn make_state(&mut self) -> Flow<()> {
         let base = self.g.state_base.clone();
         let mut template = base.clone();

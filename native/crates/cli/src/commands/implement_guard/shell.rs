@@ -181,8 +181,19 @@ impl Shell {
     /// 測った)。SIGINT と SIGPIPE は出さない。SIGTERM と、罠を置けた信号(HUP。起動時に無視されていれば置けない)
     /// は語だけの 1 行、ほかは行番号・番号・文・命令の字面。
     pub fn job_notice(&mut self, notice: super::sites::Notice, killed: super::git::Killed) {
+        if let Some(text) = self.job_text(notice, killed) {
+            self.raw_stderr_line(text.strip_suffix(b"\n").unwrap_or(&text));
+        }
+    }
+
+    /// 知らせの文(改行つき)。出さない信号なら `None`。
+    pub fn job_text(
+        &self,
+        notice: super::sites::Notice,
+        killed: super::git::Killed,
+    ) -> Option<Vec<u8>> {
         if [os::SIGINT, os::SIGPIPE].contains(&killed.signal) {
-            return;
+            return None;
         }
         let description = super::strsignal(killed.signal);
         let trapped = os::TRAP_SIGNALS
@@ -191,12 +202,18 @@ impl Shell {
             .any(|(signal, installed)| *signal == killed.signal && installed)
             && notice != super::sites::NOTICE_EFFECTIVE;
         if trapped || killed.signal == os::SIGTERM {
-            self.raw_stderr_line(description.as_bytes());
-            return;
+            return Some(format!("{description}\n").into_bytes());
         }
         let core = if killed.core { "(core dumped) " } else { "" };
-        let text = format!("{:5} {description:<24}{core}{}", killed.pid, notice.command);
-        self.builtin_error(notice.line, b"", text.as_bytes());
+        let mut out = SCRIPT_NAME.to_vec();
+        out.extend_from_slice(
+            format!(
+                ": line {}: {:5} {description:<24}{core}{}\n",
+                notice.line, killed.pid, notice.command
+            )
+            .as_bytes(),
+        );
+        Some(out)
     }
 
     /// 作業ファイルを読むループ(`while read … done <ファイル`)の失敗の文。開けなければ bash のリダイレクトの文、
@@ -515,6 +532,28 @@ impl Shell {
             self.boundary = "tool";
         }
         self.checkpoint()
+    }
+
+    /// リダイレクトの付いた関数の中で、前景の子を待っている間に罠の信号を受けたとき。bash は、関数から戻る前
+    /// (リダイレクトを戻す前)に罠を動かすので、罠と後始末の文は、画面ではなく `file`(`None` は `/dev/null`)へ入る。
+    /// 受けていなければ何もしない。受けていれば、次の区切りで必ず終わるので、戻さない。
+    pub fn divert_errors(&mut self, file: Option<&[u8]>) {
+        if !self.trap_waiting() {
+            return;
+        }
+        self.replace_errors(
+            file.and_then(|path| os::open_redirect(path, os::Redirect::Append).ok()),
+        );
+    }
+
+    /// `2>/dev/null` の中で終わるとき。後始末の文も捨てる。戻さない。
+    pub fn discard_errors(&mut self) {
+        self.replace_errors(None);
+    }
+
+    fn replace_errors(&mut self, to: Option<std::os::fd::OwnedFd>) {
+        let inner = std::mem::replace(&mut self.io, Box::new(super::stdio::RealIo));
+        self.io = Box::new(super::stdio::Diverted { inner, to });
     }
 
     /// 処理を置いた信号(子の中で既定へ戻す)。

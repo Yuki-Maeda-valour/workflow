@@ -5,7 +5,7 @@ from pathlib import Path
 import re
 import shlex
 
-SOURCE_SHA256 = '2b1da69392e4e1146bf18381add8148d736189a18c8c1bf5b1bd37814ff5b0bb'
+SOURCE_SHA256 = '754b7a3ca3071765a766c402d3d6c15448d0eaa719a3adeef310aeb1e644d2a6'
 
 # 開始/終了は完全な1行。範囲内の各assertionはmanifestのtyped_assertionsへ残す。
 # 終了行は残す。行数を変えないため、実行記録の行番号は旧版の行番号と一致する。

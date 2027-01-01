@@ -63,12 +63,29 @@
 #   --patch-base <tree-ish>      任意。パッチの基点(既定 HEAD)。--patch-out と対でのみ指定できる
 #   --print-exclude-ere          任意。結合した除外 ERE を 1 行出して終わる(リポジトリ不要)
 #   --precheck                   任意。改竄の事前検査だけを行う(--cwd だけ必須)
+#   --git-env                    任意。ほかの補助が起動する git に渡す環境(NAME=VALUE の NUL 区切り)だけを出す
+#                                (--cwd だけ必須。--with-filters・--with-submodules・--merge-branch・--net・
+#                                --shell-names と組み合わせる)
+#   --with-filters               任意。--git-env の組に、--cwd のリポジトリの filter の無効化を足す
+#   --with-submodules            任意。--git-env の組に、中のリポジトリ(入れ子を含む)の hook と filter の
+#                                無効化を足す
+#   --merge-branch <名>          任意。--git-env の組に、`branch.<名>.mergeOptions` の無効化を足す
+#   --net                        任意。--git-env の組の接続の種類を、https と ssh のうち使えるものにする
 #   --accept <承認ダイジェスト>  任意・1 回だけ。ユーザーが承認した疑いの一覧を疑いから外す
 #   -h / --help                  この使い方を出す
 #
+# `--git-env` の出力:
+#   `GIT_CONFIG_COUNT=<数>`・`GIT_CONFIG_KEY_<n>=<キー>`・`GIT_CONFIG_VALUE_<n>=<値>`・`GIT_ALLOW_PROTOCOL=<種類>`。
+#   種類は `none`(--net のときは、`https`・`ssh` のうち、起動時の環境と git の設定が断っていないもの。無ければ `none`)。
+#   番号は、起動時の環境の GIT_CONFIG_COUNT の続きから付ける。git の設定にある hook は、範囲を問わず名前ごとに無効にする。
+#   filter は、リポジトリの範囲にある物を無効にし、利用者全体・機械全体だけにある物は残す。Git LFS は、範囲を問わず、標準の構成なら残す。
+#   hook・filter を無効にした名前は、標準エラーに NOTE で出す。--shell-names のときは、組の代わりに hook の名前だけを 1 行に 1 つ出す(英数字と . _ - のほかを含む名前があれば exit 20)。
+#   全体の上限は 10 秒(`timeout` か `gtimeout` を使う)。設定を読めないときは exit 20 で、何も出さない。
+#
 # 前提:
 #   bash 4.0 以上(連想配列を使う)。満たさないときは起動直後に exit 2。
-#   promisor remote の遅延取得は `GIT_NO_LAZY_FETCH=1` で止める(git 2.45 以上)。
+#   promisor remote の遅延取得は、`GIT_NO_LAZY_FETCH=1`(git 2.45 から)と、接続の種類をすべて断る
+#   `GIT_ALLOW_PROTOCOL=none` の 2 つを併用して止める。
 #   2.45 未満で promisor 構成のリポジトリは、起動時のローカル設定検査で見つけた時点で
 #   stderr へ `## 改竄の疑い` と同じ書式の行を出して exit 22(承認の対象外。`--out` は作らない。
 #   属性検査・index フラグ検査・置換参照・`--base` の解決より前に止める)。
@@ -192,6 +209,8 @@ if [ "${BASH_VERSINFO[0]:-0}" -lt 4 ]; then
 fi
 # promisor remote の遅延取得を止める(取得は `remote.<名>.uploadpack` で任意コマンドを起動できる)
 export GIT_NO_LAZY_FETCH=1
+GE_PROTO_SET="${GIT_ALLOW_PROTOCOL+x}"; GE_PROTO="${GIT_ALLOW_PROTOCOL-}"   # 起動時の値(--git-env --net だけが使う)
+export GIT_ALLOW_PROTOCOL=none
 
 # ── 引数の受け皿 ──
 CWD=""
@@ -213,12 +232,25 @@ PATCH_BASE="HEAD"
 PATCH_BASE_GIVEN=0
 PRINT_ERE=0
 PRECHECK=0
+GIT_ENV=0
+WITH_FILTERS=0
+WITH_SUBMODULES=0
+WITH_NET=0; SHELL_NAMES=0
+MERGE_BRANCH=""
 ACCEPT=""
 ACCEPT_GIVEN=0
 
 # LFS の clean フィルタを通さず実内容で比較するための上書き。**この 4 つだけ**変数に置き、
 # 本文・パッチ・未追跡の diff の行でだけ展開する(git 前置きをリテラルで書く規約の例外)。
 LFS_OFF='-c filter.lfs.clean= -c filter.lfs.smudge= -c filter.lfs.process= -c filter.lfs.required=false'
+
+# Git LFS の標準の構成(`git lfs install` が書く値)
+LFS_STD_CLEAN='git-lfs clean -- %f'
+LFS_STD_SMUDGE='git-lfs smudge -- %f'
+LFS_STD_PROCESS='git-lfs filter-process'
+# `git lfs install --skip-smudge` が書く値(--git-env だけが使う)
+LFS_SKIP_SMUDGE='git-lfs smudge --skip -- %f'
+LFS_SKIP_PROCESS='git-lfs filter-process --skip'
 
 TOP=""
 TMPD=""
@@ -405,6 +437,11 @@ while [ $# -gt 0 ]; do
     --patch-base) need_val "$1" "$#"; PATCH_BASE="$2"; PATCH_BASE_GIVEN=1; shift 2 ;;
     --print-exclude-ere) PRINT_ERE=1; shift ;;
     --precheck) PRECHECK=1; shift ;;
+    --git-env) GIT_ENV=1; shift ;;
+    --with-filters) WITH_FILTERS=1; shift ;;
+    --with-submodules) WITH_SUBMODULES=1; shift ;;
+    --merge-branch) need_val "$1" "$#"; [ -n "$2" ] || fail_usage "--merge-branch に空の値は指定できない"; MERGE_BRANCH="$2"; shift 2 ;;
+    --net|--shell-names) if [ "$1" = --net ]; then WITH_NET=1; else SHELL_NAMES=1; fi; shift ;;
     --accept)
       need_val "$1" "$#"
       if [ "$ACCEPT_GIVEN" -eq 1 ]; then fail_usage "--accept は 1 回だけ指定できる"; fi
@@ -413,6 +450,202 @@ while [ $# -gt 0 ]; do
     *) echo "ERROR [usage] 不明な引数: $1" >&2; usage; trap - ERR; exit 2 ;;
   esac
 done
+
+# ── --git-env: ほかの補助が起動する git に渡す環境 ──
+# git の `githooks` の文書にあるイベント(`git p4` だけが使う 4 つを除く)
+GE_EVENTS='applypatch-msg pre-applypatch post-applypatch pre-commit pre-merge-commit prepare-commit-msg commit-msg
+post-commit pre-rebase post-checkout post-merge pre-push pre-receive update proc-receive post-receive post-update
+reference-transaction push-to-checkout pre-auto-gc post-rewrite sendemail-validate fsmonitor-watchman post-index-change'
+GE_MAX_REPOS=2000         # たどる中のリポジトリの数の上限
+GE_SECONDS=10             # 全体の上限(秒)
+GE_START=0                # 続きの番号の始まり(起動時の環境の GIT_CONFIG_COUNT)
+GE_KEYS=(); GE_VALS=()    # 足す組
+GE_HOOKS=(); GE_FILTERS=(); GE_DIRS=(); GE_TMO=(); GE_OUT=""; GE_LFS_OFF=0
+declare -A GE_ALLOW=()    # --cwd のリポジトリの protocol の設定(後の行が勝つ)
+declare -A GE_SEEN=()
+ge_git() { # $1=場所 残り=git の引数。全体の残り時間で打ち切る
+  local dir="$1" left; shift
+  if [ ${#GE_TMO[@]} -gt 0 ]; then
+    left=$((GE_SECONDS - (SECONDS - GE_FROM))); [ "$left" -gt 0 ] || return 124
+    "${GE_TMO[@]}" "$left" git --no-pager --no-replace-objects -c core.quotePath=false -c core.fsmonitor= -c core.hooksPath=/dev/null -c core.ignoreCase=false -c core.splitIndex=false -C "$dir" "$@"
+  else
+    git --no-pager --no-replace-objects -c core.quotePath=false -c core.fsmonitor= -c core.hooksPath=/dev/null -c core.ignoreCase=false -c core.splitIndex=false -C "$dir" "$@"
+  fi
+}
+ge_path() { # git の rev-parse の 1 行の答えを、末尾の改行を含む名前でも崩さずに GE_OUT へ
+  local rc=0
+  GE_OUT="$(ge_git "$@" 2>/dev/null && printf x)" || rc=$?
+  [ "$rc" -eq 0 ] || return "$rc"
+  GE_OUT="${GE_OUT%x}"; GE_OUT="${GE_OUT%$'\n'}"
+  [ -n "$GE_OUT" ]
+}
+ge_config() { # $1=場所 $2=保存先
+  ge_git "$1" config --null --show-scope --includes --list >"$2" 2>/dev/null || fail_internal "git の設定を読めない(--git-env)"
+}
+ge_scan() { # $1=設定の一覧 $2=filter も集めるか(1/0) $3=protocol の設定も集めるか(1/0)
+  local scope kv key val kind name var clean="" smudge="" process="" has=0 ext=0
+  while IFS= read -r -d '' scope; do
+    IFS= read -r -d '' kv || fail_internal "git の設定の一覧が途中で切れた(--git-env)"
+    key="${kv%%$'\n'*}"
+    if [ "$key" = "$kv" ]; then val=""; else val="${kv#*$'\n'}"; fi
+    kind="${key%%.*}"; name="${key#*.}"; var="${name##*.}"
+    case "$key" in protocol.allow|protocol.https.allow|protocol.ssh.allow) if [ "$3" -eq 1 ]; then GE_ALLOW["$key"]="${val,,}"; fi; continue ;; esac
+    case "$name" in *.*) name="${name%.*}" ;; *) continue ;; esac
+    case "$kind" in
+      hook)
+        if [ -z "${GE_SEEN["hook.$name"]+x}" ]; then GE_SEEN["hook.$name"]=1; GE_HOOKS[${#GE_HOOKS[@]}]="$name"; fi ;;
+      lfs)
+        case "$name" in extension.*) ext=1 ;; esac ;;
+      filter)
+        if [ "$name" = lfs ]; then
+          has=1
+          case "$var" in clean) clean="$val" ;; smudge) smudge="$val" ;; process) process="$val" ;; esac
+        elif [ "$2" -eq 1 ]; then
+          # 利用者全体・機械全体だけにある filter は残す(事前検査と同じ線)
+          case "$scope" in local|worktree|command) ;; *) continue ;; esac
+          if [ -z "${GE_SEEN["filter.$name"]+x}" ]; then GE_SEEN["filter.$name"]=1; GE_FILTERS[${#GE_FILTERS[@]}]="$name"; fi
+        fi ;;
+    esac
+  done <"$1"
+  [ -z "$scope" ] || fail_internal "git の設定の一覧が途中で切れた(--git-env)"
+  if [ "$2" -eq 1 ] && [ "$has" -eq 1 ]; then
+    # 未設定か空なら、起動する物が無い
+    case "$clean" in ''|"$LFS_STD_CLEAN") ;; *) ext=1 ;; esac
+    case "$smudge" in ''|"$LFS_STD_SMUDGE"|"$LFS_SKIP_SMUDGE") ;; *) ext=1 ;; esac
+    case "$process" in ''|"$LFS_STD_PROCESS"|"$LFS_SKIP_PROCESS") ;; *) ext=1 ;; esac
+    if [ "$ext" -eq 1 ]; then GE_LFS_OFF=1; fi
+  fi
+}
+ge_submodules() { # $1=場所。登録済みで中身のある中のリポジトリを GE_DIRS に足す
+  local rec path child base list="$TMPD/stage.z"
+  # git と同じ起点から下る(作業ツリーのルートは、設定で場所が変わる)
+  ge_path "$1" rev-parse --show-toplevel || fail_internal "中のリポジトリを読めない(--git-env)"
+  base="$GE_OUT"
+  ge_git "$1" ls-files -s -z --full-name -- :/ >"$list" 2>/dev/null || fail_internal "中のリポジトリの一覧を読めない(--git-env)"
+  LC_ALL=C grep -az '^160000 ' "$list" >"$TMPD/gitlinks.z" || [ $? -eq 1 ] || fail_internal "中のリポジトリの一覧を読めない(--git-env)"
+  while IFS= read -r -d '' rec; do
+    case "$rec" in 160000\ *) ;; *) continue ;; esac; path="${rec#*$'\t'}"; child="$base/$path"
+    # git が「中身のあるサブモジュール」と見なすかと同じ見方(`.git` がリポジトリを指しているか)
+    [ -e "$child/.git" ] || continue
+    if ! ge_git "$1" rev-parse --resolve-git-dir "$child/.git" >/dev/null 2>&1; then
+      [ ${#GE_TMO[@]} -eq 0 ] || [ $((SECONDS - GE_FROM)) -lt "$GE_SECONDS" ] || fail_internal "時間の上限を超えた(--git-env)"
+      continue
+    fi
+    [ -z "${GE_SEEN["dir.$child"]+x}" ] || continue
+    GE_SEEN["dir.$child"]=1
+    GE_DIRS[${#GE_DIRS[@]}]="$child"
+    [ ${#GE_DIRS[@]} -le "$GE_MAX_REPOS" ] || fail_internal "中のリポジトリが多すぎる(--git-env)"
+  done <"$TMPD/gitlinks.z"
+}
+ge_add() { GE_KEYS[${#GE_KEYS[@]}]="$1"; GE_VALS[${#GE_VALS[@]}]="$2"; }
+ge_verify() { # $1=場所 $2=filter も見るか(1/0)。組を渡した実効値を読み直し、無効にした物が無効のままか・新しい名前が無いかを見る
+  local i scope kv key val low before
+  local -A eff=()
+  local pairs=("GIT_CONFIG_COUNT=$((GE_START + ${#GE_KEYS[@]}))")
+  for ((i = 0; i < ${#GE_KEYS[@]}; i++)); do pairs+=("GIT_CONFIG_KEY_$((GE_START + i))=${GE_KEYS[$i]}" "GIT_CONFIG_VALUE_$((GE_START + i))=${GE_VALS[$i]}"); done
+  ( export "${pairs[@]}"; ge_config "$1" "$TMPD/after.z" ) || { trap - ERR; exit 20; }
+  while IFS= read -r -d '' scope && IFS= read -r -d '' kv; do
+    key="${kv%%$'\n'*}"
+    if [ "$key" = "$kv" ]; then val=true; else val="${kv#*$'\n'}"; fi
+    eff["$key"]="$val"
+  done <"$TMPD/after.z"
+  before="${#GE_HOOKS[@]}/${#GE_FILTERS[@]}/$GE_LFS_OFF"
+  ge_scan "$TMPD/after.z" "$2" 0
+  [ "$before" = "${#GE_HOOKS[@]}/${#GE_FILTERS[@]}/$GE_LFS_OFF" ] || fail_internal "git の設定が読んでいる間に変わった(--git-env)"
+  for ((i = 0; i < ${#GE_KEYS[@]}; i++)); do
+    key="${GE_KEYS[$i]}"
+    # 一覧のキーは、最初の節と最後の変数名が小文字になる
+    low="${key##*.}"; low="${key%.*}.${low,,}"
+    [ "${eff["$low"]-}" = "${GE_VALS[$i]}" ] || fail_internal "無効化した設定が効いていない(--git-env)"
+  done
+}
+ge_protocols() { # --net のときに許す接続の種類 → GE_OUT(`https`・`ssh`・`https:ssh`・`none`)。元の制限は緩めない
+  local t how acc=""
+  for t in https ssh; do
+    if [ -n "$GE_PROTO_SET" ]; then
+      case ":$GE_PROTO:" in *":$t:"*) ;; *) continue ;; esac
+    else
+      how="${GE_ALLOW["protocol.$t.allow"]-${GE_ALLOW[protocol.allow]-always}}"
+      case "$how" in
+        always) ;;
+        user) case "${GIT_PROTOCOL_FROM_USER-1}" in 1|[Tt][Rr][Uu][Ee]|[Yy][Ee][Ss]|[Oo][Nn]) ;; *) continue ;; esac ;;
+        never) continue ;;
+        *) fail_internal "protocol の設定が不正(--git-env)" ;;
+      esac
+    fi
+    acc="${acc:+$acc:}$t"
+  done
+  GE_OUT="${acc:-none}"
+}
+ge_note() { # $1=種類 $2=名前。--git-env は標準エラーへ、本体は NOTE の一覧へ
+  local text="git の設定にある $1 を無効にして実行: $(sanitize "$2")"
+  if [ "$GIT_ENV" -eq 1 ]; then echo "NOTE: $text" >&2; else add_note "$text"; fi
+}
+ge_build() { # $1=場所。足す組を GE_KEYS・GE_VALS に作る
+  local i n t ev cfg
+  case "${GIT_CONFIG_COUNT:-0}" in *[!0-9]*|?????*) fail_internal "GIT_CONFIG_COUNT が不正(--git-env)" ;; esac
+  GE_START=$((10#${GIT_CONFIG_COUNT:-0}))
+  for t in timeout gtimeout; do
+    if "$t" -k 1 5 true >/dev/null 2>&1; then GE_TMO=("$t" -k 1); break; fi
+  done
+  GE_FROM=$SECONDS   # 子の環境に出ることがあるので、SECONDS 自体は変えない
+  ge_path "$1" rev-parse --show-toplevel || fail_internal "作業ツリーのルートを読めない(--git-env)"
+  # 対象の git と同じ場所から読む(ルートへ移ると、別の設定を読む構成がある)
+  GE_DIRS=("$1")
+  cfg="$TMPD/config.z"
+  i=0
+  while [ "$i" -lt ${#GE_DIRS[@]} ]; do
+    ge_config "${GE_DIRS[$i]}" "$cfg"
+    if [ "$i" -eq 0 ]; then ge_scan "$cfg" "$WITH_FILTERS" 1; else ge_scan "$cfg" 1 0; fi
+    if [ "$WITH_SUBMODULES" -eq 1 ]; then ge_submodules "${GE_DIRS[$i]}"; fi
+    i=$((i + 1))
+  done
+  for n in ${GE_HOOKS[@]+"${GE_HOOKS[@]}"}; do ge_add "hook.$n.enabled" false; ge_note hook "$n"; done
+  for ev in $GE_EVENTS; do
+    if [ -z "${GE_SEEN["hook.$ev"]+x}" ]; then GE_SEEN["hook.$ev"]=1; ge_add "hook.$ev.enabled" false; fi
+  done
+  ge_add core.alternateRefsCommand ""
+  ge_add log.showSignature false
+  if [ -n "$MERGE_BRANCH" ]; then ge_add "branch.$MERGE_BRANCH.mergeOptions" ""; fi
+  if [ "$GE_LFS_OFF" -eq 1 ]; then GE_FILTERS[${#GE_FILTERS[@]}]=lfs; fi
+  for n in ${GE_FILTERS[@]+"${GE_FILTERS[@]}"}; do
+    ge_add "filter.$n.clean" ""; ge_add "filter.$n.smudge" ""; ge_add "filter.$n.process" ""; ge_add "filter.$n.required" false
+    ge_note filter "$n"
+  done
+  for ((i = 0; i < ${#GE_DIRS[@]}; i++)); do
+    if [ "$i" -eq 0 ]; then ge_verify "${GE_DIRS[$i]}" "$WITH_FILTERS"; else ge_verify "${GE_DIRS[$i]}" 1; fi
+  done
+}
+git_env_main() {
+  local i n; [ -d "$CWD" ] || fail_usage "--cwd が存在しない: $CWD"
+  # 場所を環境で決めてあると、--cwd と中のリポジトリの設定を読めない
+  for n in GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE; do
+    [ -z "${!n+x}" ] || fail_internal "$n を外して起動する(--git-env)"
+  done
+  TMPD="$(mktemp -d)"
+  ge_build "$CWD"
+  if [ "$SHELL_NAMES" -eq 1 ]; then for n in ${GE_HOOKS[@]+"${GE_HOOKS[@]}"}; do case "$n" in ''|*[!A-Za-z0-9._-]*) fail_internal "hook の名前に、git の引数へそのまま書けない文字がある(--shell-names)" ;; esac; done; for n in ${GE_HOOKS[@]+"${GE_HOOKS[@]}"}; do printf '%s\n' "$n"; done; return 0; fi
+  if [ "$WITH_NET" -eq 1 ]; then ge_protocols; else GE_OUT=none; fi
+  printf '%s\0' "GIT_CONFIG_COUNT=$((GE_START + ${#GE_KEYS[@]}))"
+  for ((i = 0; i < ${#GE_KEYS[@]}; i++)); do
+    printf '%s\0' "GIT_CONFIG_KEY_$((GE_START + i))=${GE_KEYS[$i]}" "GIT_CONFIG_VALUE_$((GE_START + i))=${GE_VALS[$i]}"
+  done
+  printf '%s\0' "GIT_ALLOW_PROTOCOL=$GE_OUT"
+}
+if [ "$GIT_ENV" -eq 1 ]; then
+  if [ "$PRINT_ERE" -eq 1 ] || [ "$PRECHECK" -eq 1 ] || [ -n "$BASE" ] || [ -n "$OUT" ] || [ -n "$PATCH_OUT" ] || [ -n "$PRE_LIST" ] \
+     || [ "$PRE_SHA_GIVEN" -eq 1 ] || [ "$PATCH_BASE_GIVEN" -eq 1 ] || [ "$ACCEPT_GIVEN" -eq 1 ] \
+     || [ ${#INCLUDES[@]} -gt 0 ] || [ ${#GLOBS[@]} -gt 0 ] || [ ${#ERES[@]} -gt 0 ] \
+     || [ ${#SECRET_PROFILE_REFS[@]} -gt 0 ] || [ -n "$SECRET_PROFILE_UNION_SHA256" ] || [ "$MAX_BYTES" != 8388608 ]; then
+    fail_usage "--git-env は --cwd・--with-filters・--with-submodules・--merge-branch・--net・--shell-names 以外の引数と併用できない"
+  fi
+  [ -n "$CWD" ] || fail_usage "--cwd が必要です"
+  git_env_main
+  trap - ERR
+  exit 0
+fi
+if [ "$WITH_FILTERS" -eq 1 ] || [ "$WITH_SUBMODULES" -eq 1 ]; then fail_usage "--with-filters と --with-submodules は --git-env と対でのみ指定できる"; fi
+if [ "$WITH_NET" -eq 1 ] || [ -n "$MERGE_BRANCH" ] || [ "$SHELL_NAMES" -eq 1 ]; then fail_usage "--merge-branch・--net・--shell-names は --git-env と対でのみ指定できる"; fi
 
 if [ "$PRINT_ERE" -eq 1 ] && [ "$PRECHECK" -eq 1 ]; then fail_usage "--print-exclude-ere と --precheck は併用できない"; fi
 
@@ -712,9 +945,6 @@ lfs_diag_or_fail() { # $1=rc $2=stderr を捨てたファイル
 }
 
 # ── 改竄耐性 ①: 起動時のローカル設定検査 ──
-LFS_STD_CLEAN='git-lfs clean -- %f'
-LFS_STD_SMUDGE='git-lfs smudge -- %f'
-LFS_STD_PROCESS='git-lfs filter-process'
 DIS1=(); DIS2=(); DIS3=(); PROMISOR=(); PROMISOR_SHA=(); PROMISOR_VAL=()
 rc=0
 git --no-pager --no-replace-objects -c core.quotePath=false -c core.fsmonitor= -c core.hooksPath=/dev/null -c core.ignoreCase=false -c core.splitIndex=false config --show-scope --includes --list -z >"$TMPD/cfg.z" 2>"$TMPD/cfg.err" || rc=$?
@@ -749,15 +979,15 @@ while IFS= read -r -d '' cf_scope && IFS= read -r -d '' cf_kv; do
     filter.lfs.required) if [ "$cf_val" = true ]; then continue; fi ;;
   esac
   case "$cf_low" in
-    core.excludesfile|core.attributesfile|core.bigfilethreshold|diff.external|filter.*|diff.*.textconv|diff.*.command)
+    core.excludesfile|core.attributesfile|core.bigfilethreshold|diff.external|filter.*|lfs.extension.*|diff.*.textconv|diff.*.command)
       add_tamper "$cf_key" "ローカル設定: $cf_key" "$cf_sha" "$(disp_val "$cf_val")" 1 ;;
   esac
 done <"$TMPD/cfg.z"
 if [ ${#DIS1[@]} -gt 0 ]; then add_note "無効化して実行: ${DIS1[*]}"; fi
 if [ ${#DIS2[@]} -gt 0 ]; then add_note "無効化して実行: ${DIS2[*]}"; fi
 if [ ${#DIS3[@]} -gt 0 ]; then add_note "無効化して実行: $(sanitize "${DIS3[*]}")"; fi
-# promisor 構成で git が 2.45 未満なら遅延取得(= `remote.<名>.uploadpack` の起動)を
-# 止められない。**この場で** exit 22 にする(①′ の core.worktree と同じ形)。
+# promisor 構成で git が 2.45 未満なら、遅延取得(= `remote.<名>.uploadpack` の起動)を止める
+# 2 つの指定のうち 1 つが効かない。**この場で** exit 22 にする(①′ の core.worktree と同じ形)。
 # 検出のあとに回す ④ の check-attr も見出しの git も欠落オブジェクトを読みに行くので、
 # 続行すると同じ穴が開く。`--out` は作らず、承認の対象外なので承認ダイジェストも出さない
 if [ ${#PROMISOR[@]} -gt 0 ]; then
@@ -1033,6 +1263,9 @@ if [ "$TAMPER" -eq 1 ] && [ "$ACCEPT_GIVEN" -eq 1 ]; then
           ap_key="${ap_key#filter.}"
           ap_name="${ap_key%.*}"
           APPROVED_NAMES[${#APPROVED_NAMES[@]}]="$ap_name" ;;
+        'ローカル設定: lfs.extension.'*)
+          # 拡張は git-lfs が動かすので、Git LFS ごと無効にする
+          APPROVED_NAMES[${#APPROVED_NAMES[@]}]=lfs ;;
         'filter 属性: '*)
           APPROVED_NAMES[${#APPROVED_NAMES[@]}]="${TC2[$i]#filter 属性: }" ;;
       esac
@@ -1107,6 +1340,12 @@ if [ "$PRECHECK" -eq 1 ]; then
   trap - ERR
   exit 0
 fi
+
+# ── 本体が起動する git の環境(承認した filter の無効化の続きの番号で足す)──
+ge_build "$PWD"
+GE_PAIRS=()
+for ((i = 0; i < ${#GE_KEYS[@]}; i++)); do GE_PAIRS+=("GIT_CONFIG_KEY_$((GE_START + i))=${GE_KEYS[$i]}" "GIT_CONFIG_VALUE_$((GE_START + i))=${GE_VALS[$i]}"); done
+export GIT_CONFIG_COUNT="$((GE_START + ${#GE_KEYS[@]}))" "${GE_PAIRS[@]}"
 
 # ── 節ファイルの用意 ──
 SEC_STAT="$TMPD/s_stat"; SEC_BODY="$TMPD/s_body"; SEC_UNTRACKED="$TMPD/s_untracked"

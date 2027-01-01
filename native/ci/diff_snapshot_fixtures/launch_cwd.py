@@ -26,7 +26,7 @@ REPORT_NAMES = ('out.md', 'o.md')
 # Macの期待(2026-12-29のIntel Macの実測。bash 5.3.20)。どれにも無い件は、期待が未定なのでMacでは失敗にする
 # (黙って合格にしない)。`MAC_CODES`はLinuxと終了値が違う件、`MAC_SAME`はLinuxと同じと測った件、
 # `MAC_NOT_RUN`はMacで場面を作れない件(理由`launch-cwd`の未実施として記録する)。
-# `parent-no-pwd`は、Macの旧版が601行の`PWD: unbound variable`で止まる。
+# `parent-no-pwd`は、Macの旧版が834行の`PWD: unbound variable`で止まる。
 MAC_CODES = {'parent-no-pwd': 1}
 # 名前を並べて書く(`SCENES`から作らない。場面を足したときに、測っていない件が合格にならないため)。
 MAC_SAME = frozenset({
@@ -318,9 +318,9 @@ def reorder(result):
 
 
 def old_location(result, legacy):
-    """旧版の`<スクリプトの絶対パス>: line 601: PWD: unbound variable`の頭だけを置き換える。"""
+    """旧版の`<スクリプトの絶対パス>: line 834: PWD: unbound variable`の頭だけを置き換える。"""
     head = os.fsencode(str(legacy)) + b': line '
-    rows = [{'position': index, 'line': 601, 'detail': b'PWD: unbound variable'}
+    rows = [{'position': index, 'line': 834, 'detail': b'PWD: unbound variable'}
             for index, line in enumerate(result.stderr.splitlines(keepends=True)) if line.startswith(head)]
     if len(rows) != 1:
         raise AssertionError(f'旧版のline 601の行が1行ではありません: {len(rows)}')
@@ -376,7 +376,7 @@ def compare_case(name, root, binary, legacy, code):
     for files, result in ((old_files, old), (new_files, new)):
         check_secrets(files, result)
         check_outputs(files, scene)
-    # 終了1の件は、旧版が601行で止まる。期待の終了値(この機械の固定値)で決め、旧版の実際の結果からは決めない。
+    # 終了1の件は、旧版が834行で止まる。期待の終了値(この機械の固定値)で決め、旧版の実際の結果からは決めない。
     if scene.get('location') or code == 1:
         old = old_location(old, legacy)
     if scene.get('unordered'):

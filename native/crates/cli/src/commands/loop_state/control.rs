@@ -168,7 +168,7 @@ pub fn held(args: &Arguments, int_limit: usize, raw: &mut Vec<u8>) -> Result<()>
                 r#"return {"worktree": os.path.realpath(worktree), "rel": rel, "new_dirs": dirs}"#,
             )
         })?;
-    // 旧 main の value.encode("utf-8", "surrogateescape")(2155 行)で符号化する。
+    // 旧 main の value.encode("utf-8", "surrogateescape")(2194 行)で符号化する。
     raw.extend(runtime::bytes(&worktree)?);
     raw.push(0);
     for value in std::iter::once(control.get("rel")).chain(dirs.iter()) {

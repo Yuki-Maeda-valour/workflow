@@ -223,13 +223,17 @@ pub fn substituted(value: Vec<u8>, line: u32) -> Result<Vec<u8>> {
     if !value.contains(&0) {
         return Ok(trim_lf(value));
     }
+    nul_warning(line)?;
+    Ok(without_nul(value))
+}
+/// The warning alone, for an answer whose newlines the caller handles.
+pub fn nul_warning(line: u32) -> Result<()> {
     super::output::stderr(
         format!(
             "diff-snapshot.sh: line {line}: warning: command substitution: ignored null byte in input\n"
         )
         .as_bytes(),
-    )?;
-    Ok(without_nul(value))
+    )
 }
 /// `"$(git … | tr -d '\000')"`: no NUL reaches Bash, so it has nothing to warn of.
 pub fn without_nul(mut value: Vec<u8>) -> Vec<u8> {
@@ -248,9 +252,9 @@ pub fn test_number(value: &[u8], line: u32) -> Result<Option<i64>> {
     }
     Ok(number)
 }
-/// The old `git_ge_245` (623-637) on `git version`'s answer.
+/// The old `git_ge_245` (856-868) on `git version`'s answer.
 pub fn ge_245(answer: Vec<u8>) -> Result<bool> {
-    let answer = substituted(answer, 625)?;
+    let answer = substituted(answer, 858)?;
     let v = answer.strip_prefix(b"git version ").unwrap_or(&answer);
     if !v.first().is_some_and(u8::is_ascii_digit) {
         return Ok(false);
@@ -262,10 +266,10 @@ pub fn ge_245(answer: Vec<u8>) -> Result<bool> {
     if minor.is_empty() || !minor.iter().all(u8::is_ascii_digit) {
         return Ok(false);
     }
-    if test_number(major, 632)?.is_some_and(|n| n > 2) {
+    if test_number(major, 865)?.is_some_and(|n| n > 2) {
         return Ok(true);
     }
-    Ok(test_number(major, 633)? == Some(2) && test_number(minor, 633)?.is_some_and(|n| n >= 45))
+    Ok(test_number(major, 866)? == Some(2) && test_number(minor, 866)?.is_some_and(|n| n >= 45))
 }
 fn job_status(o: &process::Output) {
     super::job_status(o.signal);
@@ -281,7 +285,7 @@ pub enum Errors {
     Shown,
 }
 /// The old command that wrote a Git input file into `$TMPD` with Bash's
-/// `printf '%s\0' "$p" >>"$TMPD/NAME"` (978・1248).
+/// `printf '%s\0' "$p" >>"$TMPD/NAME"` (1208・1487).
 #[derive(Clone, Copy)]
 pub enum Writer {
     Printf(usize),

@@ -58,8 +58,8 @@ _COMMON = {
     'raw-env': (200, '85e77c1f5544c34ae79bacceecd78a03539c847d5f879d00b9e64eaf3ad5af3a'),
 }
 EXPECTED = {
-    'Linux': dict(_COMMON, small=(323, '9ada49a5018677e82c903ebf788b10f0b6855a3307de440fda61a1d30d5b8bc9')),
-    'Darwin': dict(_COMMON, small=(311, 'bcce60fc5b8d89e57dff9dee2ffb0c10b2f7fad38f7f4b23f94d93fbcc99776b')),
+    'Linux': dict(_COMMON, small=(323, '1da36556ccb29721ab78be2bee28d797ba1ebb8aeeceb04937c8edb6e947ec23')),
+    'Darwin': dict(_COMMON, small=(311, '898398b8ccd7b2779fbef986c949e14aa31e19e2ac61f6fe5ceabd9c72eb291f')),
 }
 # 同時に流す数の上限。
 MAX_JOBS = 4

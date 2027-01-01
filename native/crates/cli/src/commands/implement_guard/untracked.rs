@@ -1,5 +1,5 @@
-//! S3I-B: 未追跡の列挙・上限・退避(Task 2.6)。`enumerate_untracked` :2177-2189・上限の検査 :2617-2632・
-//! `build_row … take|compare` :2193-2228・退避のループ :2645-2656。
+//! S3I-B: 未追跡の列挙・上限・退避(Task 2.6)。`enumerate_untracked` :2239-2254・上限の検査 :2683-2698・
+//! `build_row … take|compare` :2258-2293・退避のループ :2711-2722。
 //!
 //! 退避の `cp -a` は、旧版と同じ引数・環境・入出力の向きで起動する(決定 Q1)。ループの中の cp には、
 //! fd 3 に `untracked.z` を、その要素の NUL の直後の位置で `O_RDONLY` で渡す。cp が無い・起動できない・
@@ -125,13 +125,13 @@ impl Take<'_> {
         let raw = [work.as_slice(), b"/untracked.raw.z"].concat();
         let mut launch = Launch::new(
             sites::UNTRACKED_LS_FILES.line,
-            Form::Foreground,
+            self.guard_form(false),
             b"git",
             argv(&[GIT_PRE, &[b"ls-files", b"-o", b"--exclude-standard", b"-z"]]),
         );
         launch.stdout = Out::File(raw.clone());
         launch.stderr = Out::File([work.as_slice(), b"/git.err"].concat());
-        launch.notice = Some(sites::NOTICE_LS_OTHER);
+        launch.fork_line = sites::GUARD_GIT.line;
         if self.foreground(launch, "ls-files-other")? != 0 {
             self.g.collect_err = "ls-files -o が失敗した".as_bytes().to_vec();
             let err = self.g.collect_err.clone();
@@ -204,22 +204,35 @@ impl Take<'_> {
             self.set("COLLECT_ERR", &err);
             return Ok(false);
         }
-        Ok(true)
+        // 集め終えた後に作り直し、集めている間に設定の名前が変わっていないことを確かめる。
+        let reason = if !self.reserve_guard_env() {
+            "設定本文の読取予算を超える"
+        } else {
+            let (top, before) = (self.g.top.clone(), self.g.top_env.clone());
+            if self.same_guard_env(&top, &before)? {
+                return Ok(true);
+            }
+            "集めている間に git の設定が変わった"
+        };
+        self.g.collect_err = reason.as_bytes().to_vec();
+        self.set("COLLECT_ERR", reason);
+        Ok(false)
     }
 
-    /// 上限の検査 :2617-2632(`n_ent`・`total`)。
+    /// `done 3<"$WORK/untracked.z" </dev/null` の一覧。開けなければ ERR の罠で終わる。途中で読めなければ、
+    /// `read` の文を出して、読めた所までで続ける(一覧を作った後にも git を起動するので、替わりうる)。
+    fn listed(&mut self, site: sites::Site, lines: sites::Loop, list: &[u8]) -> Flow<Vec<u8>> {
+        let read = read_data(list, None);
+        self.shell.loop_notice(lines, list, &read);
+        match read {
+            Data::Read(data, _) => Ok(data),
+            Data::Open(_) => Err(self.shell.err_trap(1, site.err_line)),
+        }
+    }
+
+    /// 上限の検査 :2683-2698(`n_ent`・`total`)。
     pub fn limit_check(&mut self, list: &[u8]) -> Flow<(u64, u64)> {
-        let data = match std::fs::read(path(list)) {
-            Ok(data) => data,
-            Err(error) => {
-                let errno = error
-                    .raw_os_error()
-                    .unwrap_or(dev_workflow_platform::implement_guard::errno::EIO);
-                self.shell
-                    .redirect_error(sites::TAKE_LIMIT_LOOP.line, list, errno);
-                return Err(self.shell.err_trap(1, sites::TAKE_LIMIT_LOOP.err_line));
-            }
-        };
+        let data = self.listed(sites::TAKE_LIMIT_LOOP, sites::LOOP_TAKE_LIMIT, list)?;
         let mut entries: u64 = 0;
         let mut total: u64 = 0;
         for (f, _) in nul_entries(&data) {
@@ -230,7 +243,7 @@ impl Take<'_> {
             if f.last() != Some(&b'/') {
                 let p = [b"./".as_slice(), f.as_slice()].concat();
                 if !paths::is_link(&p) && paths::is_file(&p) {
-                    self.parent_fork(2626);
+                    self.parent_fork(2692);
                     let size = self.stat_size(&p, "limit")?.unwrap_or(0);
                     self.set_num("sz", size);
                     total += size;
@@ -287,7 +300,7 @@ impl Take<'_> {
     /// `ROW_KIND=l; ROW_VAL="$(path_field "$lnk")"`。
     fn set_link_row(&mut self, link: &[u8]) {
         self.set_row(b"l", None);
-        self.parent_fork(2212);
+        self.parent_fork(2277);
         self.g.row_val = path_field(link);
         let val = self.g.row_val.clone();
         self.set("ROW_VAL", &val);
@@ -305,7 +318,7 @@ impl Take<'_> {
     fn build_row_body(&mut self, f: &[u8], p: &[u8], how: How) -> Flow<()> {
         self.set_row(b"u", Some(b"-"));
         // ROW_MODE="$(stat_mode …)"(コマンド置換の fork で export の配列を作り直す)。
-        self.parent_fork(2197);
+        self.parent_fork(2262);
         let mode = self.stat_mode(p, "row")?.unwrap_or_else(|| b"-".to_vec());
         self.g.row_mode.clone_from(&mode);
         self.set("ROW_MODE", &mode);
@@ -331,7 +344,7 @@ impl Take<'_> {
         } else if !paths::is_file(p) {
             self.set_row(b"o", None);
         } else if paths::readable(p) {
-            self.parent_fork(2221);
+            self.parent_fork(2286);
             let digest = self.sha256_file(p, "row")?.unwrap_or_default();
             self.set("h", &digest);
             if !digest.is_empty() {
@@ -353,7 +366,7 @@ impl Take<'_> {
         let made = self.g.made_dir.get_or_insert_with(Assoc::new);
         let key = [b":".as_slice(), ddir.as_slice()].concat();
         if !made.contains(&key) {
-            if !self.mkdir_p(2203, std::slice::from_ref(&ddir), "row", true)? {
+            if !self.mkdir_p(2268, std::slice::from_ref(&ddir), "row", true)? {
                 return Ok(());
             }
             self.g
@@ -394,7 +407,7 @@ impl Take<'_> {
                 "file",
             )? != 0
             {
-                self.parent_fork(2218);
+                self.parent_fork(2283);
                 let _ = std::fs::remove_file(path(&dest));
                 self.shell.tool_point("rm-row")?;
                 return Ok(());
@@ -409,19 +422,9 @@ impl Take<'_> {
         Ok(())
     }
 
-    /// 退避のループ :2648-2656(`done 3<"$WORK/untracked.z" </dev/null`)。`UNREADABLE` を返す。
+    /// 退避のループ :2714-2722(`done 3<"$WORK/untracked.z" </dev/null`)。`UNREADABLE` を返す。
     pub fn backup_entries(&mut self, list: &[u8]) -> Flow<u64> {
-        let data = match std::fs::read(path(list)) {
-            Ok(data) => data,
-            Err(error) => {
-                let errno = error
-                    .raw_os_error()
-                    .unwrap_or(dev_workflow_platform::implement_guard::errno::EIO);
-                self.shell
-                    .redirect_error(sites::TAKE_BACKUP_LOOP.line, list, errno);
-                return Err(self.shell.err_trap(1, sites::TAKE_BACKUP_LOOP.err_line));
-            }
-        };
+        let data = self.listed(sites::TAKE_BACKUP_LOOP, sites::LOOP_TAKE_BACKUP, list)?;
         let reader = open_high_read(list);
         let manifest = [self.shell.take.new_state.as_slice(), b"/manifest.tsv"].concat();
         let mut unreadable: u64 = 0;

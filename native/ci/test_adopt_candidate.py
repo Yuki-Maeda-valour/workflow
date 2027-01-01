@@ -242,8 +242,8 @@ class Comparator(unittest.TestCase):
 
     def test_map_covers_every_old_method_exactly_once(self):
         methods = self.m.old_test_methods()
-        self.assertEqual(len(methods), 26)
-        self.assertEqual(self.m.verify_map(), (26, 27))
+        self.assertEqual(len(methods), 27)
+        self.assertEqual(self.m.verify_map(), (27, 27))
         table = list(self.m.OLD_TEST_MAP)
         broken = {
             'missing': (table[1:], methods),

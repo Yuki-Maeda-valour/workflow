@@ -74,7 +74,7 @@ def run(fixture):
         left=root/'before';right=root/'after';left.write_bytes(contracts.canonical(contracts.BASE));right.write_bytes(contracts.canonical({**contracts.BASE,'config':['changed']}));env=arguments.environment();env[b'PYTHONIOENCODING']=b'ascii:s2l_no_handler'
         argv=['compare','--before',str(left),'--after',str(right)];check.start_case('unknown-handler-write');old=contracts.invoke([sys.executable,'-B',str(check.LEGACY),*argv],env,root);new=contracts.invoke([*check.new_command(fixture),*argv],env,root);check.remember('unknown-handler-write',old,new)
         source=str(check.LEGACY)
-        expected=('Traceback (most recent call last):\n'+f'  File "{source}", line 2201, in <module>\n    raise SystemExit(main())\n'+f'  File "{source}", line 2194, in main\n    return compare(args)\n'+f'  File "{source}", line 2040, in compare\n    for line in diagnostic_diffs(before, after, required): print("差分: " + line)\n'+"LookupError: unknown error handler name 's2l_no_handler'\n").encode('ascii','backslashreplace')
+        expected=('Traceback (most recent call last):\n'+f'  File "{source}", line 2240, in <module>\n    raise SystemExit(main())\n'+f'  File "{source}", line 2233, in main\n    return compare(args)\n'+f'  File "{source}", line 2079, in compare\n    for line in diagnostic_diffs(before, after, required): print("差分: " + line)\n'+"LookupError: unknown error handler name 's2l_no_handler'\n").encode('ascii','backslashreplace')
         assert old.returncode==1 and old.stdout==b'' and old.stderr==expected,'ENCODING_UNKNOWN_HANDLER_WRITE'
         assert new.returncode==1 and new.stderr==b'' and new.stdout=='差分: config が変わった\n'.encode(),'ENCODING_UNKNOWN_HANDLER_IGNORED'
     assert count==126

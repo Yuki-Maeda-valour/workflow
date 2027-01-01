@@ -1,4 +1,4 @@
-//! 安全なファイルの読み書き(旧版 50〜166 行)。親をルートから 1 段ずつ、リンクをたどらずに開く。
+//! 安全なファイルの読み書き(旧版 53〜169 行)。親をルートから 1 段ずつ、リンクをたどらずに開く。
 use super::inject::sites;
 use super::paths::{absolute, fs_bytes};
 use super::{Guard, exception, guard_error};
@@ -11,7 +11,7 @@ use dev_workflow_platform::review_guard::Listing;
 use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
 use std::time::Instant;
 
-/// 旧版 `open_directory`(58 行)。
+/// 旧版 `open_directory`(61 行)。
 pub fn open_directory(guard: &mut Guard<'_>, path: &PyPath) -> Result<OwnedFd, PyException> {
     guard.through(sites::OPEN_DIRECTORY, Some(path), |guard| {
         let absolute = absolute(path)?;
@@ -31,7 +31,7 @@ pub fn open_directory(guard: &mut Guard<'_>, path: &PyPath) -> Result<OwnedFd, P
     })
 }
 
-/// 旧版 `same_directory`(76 行)。
+/// 旧版 `same_directory`(79 行)。
 pub fn same_directory(
     guard: &mut Guard<'_>,
     path: &PyPath,
@@ -49,7 +49,7 @@ pub fn same_directory(
     })
 }
 
-/// 旧版 `safe_lstat`(86 行)。
+/// 旧版 `safe_lstat`(89 行)。
 pub fn safe_lstat(guard: &mut Guard<'_>, path: &PyPath) -> Result<os::Stat, PyException> {
     guard.through(sites::SAFE_LSTAT, Some(path), |guard| {
         let fd = open_directory(guard, &path.parent())?;
@@ -59,7 +59,7 @@ pub fn safe_lstat(guard: &mut Guard<'_>, path: &PyPath) -> Result<os::Stat, PyEx
     })
 }
 
-/// 旧版 `safe_readlink`(94 行)。生バイトを返す。
+/// 旧版 `safe_readlink`(97 行)。生バイトを返す。
 pub fn safe_readlink(guard: &mut Guard<'_>, path: &PyPath) -> Result<Vec<u8>, PyException> {
     guard.through(sites::SAFE_READLINK, Some(path), |guard| {
         let fd = open_directory(guard, &path.parent())?;
@@ -85,7 +85,7 @@ pub fn os_failure(message: &str, error: PyException) -> PyException {
     wrapped
 }
 
-/// 旧版 `regular`(102 行)。
+/// 旧版 `regular`(105 行)。
 pub fn regular(guard: &mut Guard<'_>, path: &PyPath, label: &str) -> Result<(), PyException> {
     let info = safe_lstat(guard, path)
         .map_err(|error| os_failure(&format!("{label}を検査できない"), error))?;
@@ -109,7 +109,7 @@ fn identity(stat: &os::Stat) -> Identity {
     )
 }
 
-/// 旧版 `read_regular`(111 行)。
+/// 旧版 `read_regular`(114 行)。
 pub fn read_regular(
     guard: &mut Guard<'_>,
     path: &PyPath,
@@ -211,7 +211,7 @@ pub fn write_new(
     guard.call(sites.fsync, Some(subject), None, || os::fsync(fd.as_fd()))
 }
 
-/// 旧版 `create_bytes`(154 行)。
+/// 旧版 `create_bytes`(157 行)。
 pub fn create_bytes(guard: &mut Guard<'_>, path: &PyPath, raw: &[u8]) -> Result<(), PyException> {
     guard.through(sites::CREATE_BYTES, Some(path), |guard| {
         if raw.len() as i64 > guard.limits.max_file_bytes {

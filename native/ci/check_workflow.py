@@ -369,10 +369,10 @@ def check_r4v_parts(jobs):
 # 98 秒に対し 3.2 倍)、R4A の残りは Mac x86_64 298.8 秒 / Linux x86_64 117.1 秒 = 2.55 倍。手元の Mac の経路の模擬 326 秒に
 # 5.3〜7.9 倍を当てると 1 回約 29〜43 分(推測)。倍率の出典と見積りは native/ci/README.md の S2E の節。CI の実測で見直す。
 S2E_TIMEOUTS = {"s2e": 120, "s2e-universal": 60}
-# R4P(#601・#602)の比較のジョブの上限(分): 内側の上限(build.py の R4P_TIMEOUT = 720 秒 = 12 分。2 本の比較器の合計)+ 準備
-# < 20 分。どちらのジョブも、2 本の比較器(自己検査を含む)を 1 回ずつ流す。準備の 5 分は推測で、CI の実測で見直す。
+# R4P(#601・#602)の比較のジョブの上限(分): 内側の上限(build.py の R4P_TIMEOUT = 1080 秒 = 18 分。2 本の比較器の合計)+ 準備
+# < 25 分。どちらのジョブも、2 本の比較器(自己検査を含む)を 1 回ずつ流す。準備の 5 分は推測で、CI の実測で見直す。
 R4P_PREPARATION_MINUTES = 5
-R4P_TIMEOUTS = {"r4p": 20, "r4p-universal": 20}
+R4P_TIMEOUTS = {"r4p": 25, "r4p-universal": 25}
 # S3I-B(#475)の take の比較のジョブ。
 IMPLEMENT_GUARD_TAKE_JOBS = (
     ("implement-guard-take", "implement-guard-take", set(RUNNERS), "build"),

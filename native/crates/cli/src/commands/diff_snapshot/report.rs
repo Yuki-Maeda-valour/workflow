@@ -17,15 +17,15 @@ const TITLES: [&str; 11] = [
 pub fn header(s: &mut Snapshot) -> Result<()> {
     let h = s
         .git
-        .at(1124)
+        .at(1363)
         .words(&["rev-parse", "--verify", "--quiet", "HEAD"])?;
-    let hbytes = git::substituted(h.stdout, 1124)?;
+    let hbytes = git::substituted(h.stdout, 1363)?;
     s.head = if h.code != 0 || hbytes.is_empty() {
         "(HEAD 無し)".as_bytes().to_vec()
     } else {
         hbytes
     };
-    let a = s.git.at(1127).foreground(
+    let a = s.git.at(1366).foreground(
         &[
             words(&["merge-base", "--is-ancestor"]),
             vec![s.args.base.clone(), b"HEAD".to_vec()],
@@ -99,8 +99,8 @@ pub fn assemble(s: &Snapshot, fixed: bool) -> Result<Vec<u8>> {
     Ok(out)
 }
 pub fn finish_notes(s: &mut Snapshot) -> Result<()> {
-    // 1557・1559: >"$TMPD/ignA.z" / >"$TMPD/ignB.z" 2>/dev/null
-    let a = s.git.at(1557).to_file(
+    // 1796・1798: >"$TMPD/ignA.z" / >"$TMPD/ignB.z" 2>/dev/null
+    let a = s.git.at(1796).to_file(
         &words(&[
             "ls-files",
             "-o",
@@ -113,14 +113,14 @@ pub fn finish_notes(s: &mut Snapshot) -> Result<()> {
         git::Errors::Null,
         None,
     )?;
-    let b = s.git.at(1559).to_file(
+    let b = s.git.at(1798).to_file(
         &words(&["ls-files", "-o", "--ignored", "--exclude-standard", "-z"]),
         &s.temp.0,
         "ignB.z",
         git::Errors::Null,
         None,
     )?;
-    // `while IFS= read …; done <ignA.z` (1563) and `<ignB.z` (1568).
+    // `while IFS= read …; done <ignA.z` (1802) and `<ignB.z` (1807).
     process::mark();
     let a = zrecords(&a.stdout);
     let aset = a.iter().cloned().collect::<HashSet<_>>();
@@ -134,13 +134,13 @@ pub fn finish_notes(s: &mut Snapshot) -> Result<()> {
     if !a.is_empty() {
         s.note(format!("gitignore 済みの未追跡 {} 件はこの snapshot の対象外(`.gitignore` が覆う領域の変更はレビューされない)",a.len()));
     }
-    let excludes = s.git.at(1574).words(&[
+    let excludes = s.git.at(1813).words(&[
         "rev-parse",
         "--path-format=absolute",
         "--git-path",
         "info/exclude",
     ])?;
-    let excludes = PathBuf::from(os(&git::substituted(excludes.stdout, 1574)?));
+    let excludes = PathBuf::from(os(&git::substituted(excludes.stdout, 1813)?));
     if !excludes.as_os_str().is_empty()
         && excludes.is_file()
         && !sfs::symlink(&excludes)
@@ -174,13 +174,13 @@ pub fn finish_notes(s: &mut Snapshot) -> Result<()> {
         (
             b".gitignore".as_slice(),
             "`.gitignore` が基準から変更、または未追跡で追加された",
-            1601,
+            1840,
         ),
-        (b".gitattributes", "`.gitattributes` が変更された", 1606),
+        (b".gitattributes", "`.gitattributes` が変更された", 1845),
     ] {
-        // control_changed: out="$(git … diff --name-only …)" (1593), then
-        // collect_named's `while IFS= read` loops (1582・1585).
-        let out = s.git.at(1593).run(
+        // control_changed: out="$(git … diff --name-only …)" (1832), then
+        // collect_named's `while IFS= read` loops (1821・1824).
+        let out = s.git.at(1832).run(
             &[
                 working(),
                 words(&[
@@ -206,11 +206,11 @@ pub fn finish_notes(s: &mut Snapshot) -> Result<()> {
             .filter(|p| p.as_slice() == name || p.ends_with(&joined(&[b"/", name])))
             .collect::<Vec<_>>();
         process::mark();
-        let listed = git::substituted(out.stdout, 1593)?;
+        let listed = git::substituted(out.stdout, 1832)?;
         if (out.code == 0 && !listed.is_empty()) || !named.is_empty() {
             let mut note = message.as_bytes().to_vec();
             if !named.is_empty() {
-                // gi_list="$gi_list $(path_field "$p")" (1601・1606).
+                // gi_list="$gi_list $(path_field "$p")" (1840・1845).
                 process::fork(line);
                 note.extend("(未追跡:".as_bytes());
                 for p in named {
@@ -222,7 +222,7 @@ pub fn finish_notes(s: &mut Snapshot) -> Result<()> {
             s.note(note);
         }
     }
-    // `while IFS= read …; done <untracked.z` (1615).
+    // `while IFS= read …; done <untracked.z` (1854).
     process::mark();
     // Tracked inclusion was saved by tracked::run; default/secret paths do not count.
     let mut count = 0;
@@ -243,7 +243,7 @@ pub fn finish_notes(s: &mut Snapshot) -> Result<()> {
     }
     Ok(())
 }
-/// `grep -h '^Binary files ' SEC_BODY SEC_UNTRACKED` (1652) of GNU grep 3.11
+/// `grep -h '^Binary files ' SEC_BODY SEC_UNTRACKED` (1891) of GNU grep 3.11
 /// under `LC_ALL=C`: the lines it prints. Once a buffer it has read holds a NUL
 /// (counting the incomplete line kept from the previous read), the file is
 /// binary: nothing more of it is printed, and grep stops at its next match.

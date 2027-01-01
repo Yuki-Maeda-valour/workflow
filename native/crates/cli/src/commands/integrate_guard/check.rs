@@ -1,4 +1,4 @@
-//! `check`(旧版 828〜840 行)。取り込みの commit が、レビュー済みの変更と取り込み先だけからできているかを照らす。
+//! `check`(旧版 912〜924 行)。取り込みの commit が、レビュー済みの変更と取り込み先だけからできているかを照らす。
 use super::args::Args;
 use super::child::precheck;
 use super::readers::{commit_exists, verify_integration};

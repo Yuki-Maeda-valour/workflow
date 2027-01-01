@@ -34,6 +34,7 @@ fn git(run: &mut Component<'_>, args: &[&str]) -> Result<Vec<u8>, PyException> {
     argv.extend(fixed.iter().chain(args).map(|arg| arg.as_bytes().to_vec()));
     let mut env = run.environ.clone();
     env.insert(b"GIT_NO_LAZY_FETCH", b"1");
+    env.insert(b"GIT_ALLOW_PROTOCOL", b"none");
     let spec = Launch {
         args: &argv,
         env: &env,

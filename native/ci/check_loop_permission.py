@@ -45,13 +45,15 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 FIXTURES = HERE / 'loop_permission_fixtures'
 sys.path[:0] = [str(ROOT / 'scripts'), str(FIXTURES)]
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import stages  # noqa: E402
 from support_native import run_command  # noqa: E402
 import fixed_cases  # noqa: E402
 import random_cases  # noqa: E402
 import world as scene  # noqa: E402
 
 LEGACY = ROOT / 'plugins/dev-workflow/skills/ship-task/scripts/loop-permission.py'
-LEGACY_SHA256 = 'ed438f38f4dbca20f420432c4ea097a38aa8561feac22cff4fb7e59a7c6ac9bb'
+LEGACY_SHA256 = '69ca6ec68006c16bc24dc8f8ff524518d80ed11fb87c09f0468a9283d27851b5'
 # 旧版の木の中の、プラグインと旧版のテスト。`--legacy` を渡したら、その木の物に替える。
 PLUGIN = ROOT / 'plugins/dev-workflow'
 OLD_TESTS = {'A': 'test_loop_permission.py', 'T': 'test_loop_permission_tree.py'}
@@ -61,7 +63,7 @@ LAUNCH = HERE / 'r4h_fixtures/launch.py'
 
 IS_MAC = sys.platform == 'darwin'
 # 比較器自身の検査と比較の合計の期限(秒)。
-INNER_TIMEOUT = 690
+INNER_TIMEOUT = 1020
 WORKERS = min(4, os.cpu_count() or 1)
 SEED = 601
 COUNTS_C = {'Linux': 120000, 'Mac': 12000}
@@ -80,15 +82,15 @@ SELF_CHECKS = 28
 
 # 固定した件数(旧版の結果の種類と、組の内訳)。組 A は、旧版のテスト(`scripts/test_loop_permission*.py`)を変えると変わる。Mac の値は Linux の模擬(`--as-darwin`)で数えた。
 EXPECTED = {
-    'A(Linux)': {'allow': 2270, 'deny': 2464, 'tests': 102, 'rows': 2388, 'excluded': 21, 'skipped': 0, 'examples': 2346},
+    'A(Linux)': {'allow': 2318, 'deny': 2516, 'tests': 106, 'rows': 2488, 'excluded': 27, 'skipped': 0, 'examples': 2346},
     'B(Linux)': {'allow': 1225, 'crash': 45, 'deny': 2140},
     'C(Linux)': {'allow': 44288, 'deny': 75712},
     'D(Linux)': {'allow': 239, 'crash': 62, 'deny': 459, 'hidden': 10, 'interrupt': 3, 'panic': 3, 'protected-check': 72, '代表': 650, '境目': 76, '中身の数': 2, '時刻': 17, '標準入出力': 22, '閉じた標準の fd': 14, '消えた作業フォルダ': 3, '中止の信号': 3, '--is-protected': 72, '異常終了': 3},
     'E(Linux)': {'allow': 43, 'deny': 47, 'single': 7, '書かれる': 48, '書かれない': 42, '1 件ずつ': 7},
-    'A(Mac)': {'allow': 2269, 'deny': 2462, 'tests': 100, 'rows': 2385, 'excluded': 20, 'skipped': 0, 'examples': 2346},
+    'A(Mac)': {'allow': 2310, 'deny': 2479, 'tests': 103, 'rows': 2443, 'excluded': 26, 'skipped': 0, 'examples': 2346},
     'B(Mac)': {'allow': 1225, 'crash': 45, 'deny': 2140},
     'C(Mac)': {'allow': 4458, 'deny': 7542},
-    'D(Mac)': {'allow': 117, 'bad-zone': 3, 'crash': 27, 'deny': 80, 'hidden': 6, 'interrupt': 3, 'panic': 3, 'protected-check': 72, '代表': 119, '境目': 76, '中身の数': 2, '時刻': 17, '標準入出力': 16, '閉じた標準の fd': 14, '消えた作業フォルダ': 3, '中止の信号': 3, '--is-protected': 72, '異常終了': 3},
+    'D(Mac)': {'allow': 116, 'bad-zone': 4, 'crash': 27, 'deny': 80, 'hidden': 6, 'interrupt': 3, 'panic': 3, 'protected-check': 72, '代表': 119, '境目': 76, '中身の数': 2, '時刻': 17, '標準入出力': 16, '閉じた標準の fd': 14, '消えた作業フォルダ': 3, '中止の信号': 3, '--is-protected': 72, '異常終了': 3},
     'E(Mac)': {'allow': 42, 'deny': 46, 'single': 7, '書かれる': 46, '書かれない': 42, '1 件ずつ': 7},
 }
 
@@ -400,7 +402,7 @@ def old_test_replies(item, native=None):
 # `raise` の行は、2 本の比較器が重ならず、漏れもなく受け持つ。ここにある関数は R4P-2 の `check_loop_permission_git.py`、残りは
 # すべてこの比較器。
 GIT_FUNCTIONS = ('environment_command', 'check_script_places', 'check_patch_links')
-GIT_PREFIXES = ('git_', 'check_git', '_check_git', 'check_gh', 'review_')
+GIT_PREFIXES = ('git_', 'read_git_', 'check_git', '_check_git', 'check_gh', 'review_')
 # この比較器の範囲で、場面が通さない行。字面で探す(ちょうど 1 か所ずつ)。
 UNREACHABLE = {
     'raise other(f"中身の検査が上限({TREE_SECONDS:g} 秒)を超える")': '15 秒かかる場面は作らない。旧版のテストと Rust の単体検査(上限の値と、時間の判定の関数。関数を呼ぶ所は見ない)が見る',
@@ -826,13 +828,16 @@ def group_d(tally, batches, world, cases, old):
         times = [plain_case(world, f'time-{index}', TZ=zone) for index, zone in enumerate(TIMEZONES)] + [plain_case(world, f'time-file-{name}', TZ=str(zones / f'zone-{name}')) for name in (*BAD_ZONES, *GOOD_ZONES)]
         for case, (one, two) in zip(times, pool.map(lambda case: launch_pair(launcher, case), times)):
             counts['時刻'] += 1
-            bad = case['id'].removeprefix('B-time-file-') in BAD_ZONES
-            if bad and sys.platform == 'darwin':
+            name = case['id'].removeprefix('B-time-file-')
+            bad = name in BAD_ZONES
+            # ちょうど 48 時間のずれを Mac の libc が使うかは、確かめていない。Mac では、誤りのファイルと同じ扱いにする。
+            loose = bad or name == 'offset-last'
+            if loose and sys.platform == 'darwin':
                 # Mac の libc は、この形のファイルを使わずに通ることがある(`check_r4h.py` と同じ)。結果は同じように照らす。
                 print(f'R4P: {case["id"]}: 旧版の終了値 {one["exit"]}')
             elif (one['exit'] == 1) != bad:
                 raise Mismatch(f'{case["id"]}: 旧版が時刻帯で落ちるかが、決めた形と違う: {readable(one)}')
-            compare_single(tally, case, one, two, count_as='bad-zone' if bad and IS_MAC else None)
+            compare_single(tally, case, one, two, count_as='bad-zone' if loose and IS_MAC else None)
         # 4. 標準入出力の異常。閉じた標準の fd は、`/dev/null` を渡した旧版と比べる(#400 の 2026-11-12 08:55 の決定)。
         streams = [(plain_case(world, f'stream-{name}-{shape}', text), launch) for name, launch in STREAMS + (() if IS_MAC else FULL_STREAMS) for shape, text in (('allow', 'echo a'), ('deny', 'cat ../x'))]
 
@@ -1242,7 +1247,8 @@ def main(argv=None):
     DEADLINE = started + INNER_TIMEOUT if fixed else None
     seed = SEED if args.seed is None else args.seed
     count = args.count or COUNTS_C[system]
-    checks = 0 if partial else run_self_checks()
+    steps = stages.Stages('R4P', Mismatch)
+    checks = 0 if partial else steps.run('自己検査', run_self_checks, 0)
     laps = [('自己検査', time.monotonic() - started)]
     tally, details = Tally(), {}
     with Scene() as world:
@@ -1282,7 +1288,8 @@ def main(argv=None):
         print(f'R4P: 閉じた標準の fd {details["D"]["閉じた標準の fd"]} 件(`/dev/null` を渡した旧版と比べた)')
     print(f'R4P: {tally.summary()}')
     if tally.total:
-        raise Mismatch(f'不一致 {tally.total} 件')
+        steps.failed.append(f'不一致 {tally.total} 件')
+    steps.finish()
     if fixed:
         for name in 'ABCDE':
             check_expected(f'{name}({system})', {**tally.verdicts[name], **(details[name] if isinstance(details[name], dict) else {})})

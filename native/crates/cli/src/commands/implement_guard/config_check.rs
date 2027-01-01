@@ -1,5 +1,5 @@
-//! S3I-C: `cmd_config_check` :2714-2742 と、`cmd_compare` :2877-2886(`check_hooks_config` が戻るまで)。
-//! `compare` の取り直しと判定(:2888-2925)は `compare`(S3I-C2)。
+//! S3I-C: `cmd_config_check` :2780-2808 と、`cmd_compare` :2943-2953(`check_hooks_config` が戻るまで)。
+//! `compare` の取り直しと判定(:2955-2992)は `compare`(S3I-C2)。
 use super::Context;
 use super::config_origins::verify::Origins;
 use super::meta::{Meta, load_meta};
@@ -31,6 +31,7 @@ fn compare_body(shell: &mut Shell, context: &mut Context) -> Flow<Exit> {
     let mut take = Take::new(shell, context, Sub::Compare);
     take.vars.enter();
     take.vars.local(&["c", "h", "result", "code"]);
+    take.resolve_self_dir();
     take.assume_opened(&meta)?;
     take.check_hooks_config(&meta)?;
     take.compare_elements(&meta)

@@ -949,11 +949,11 @@ pub(super) fn context_with_operations(
     Ok(())
 }
 pub fn run(args: &Arguments, int_limit: usize) -> Result<()> {
-    let mut budget = Budget::new(args.limits.clone()).map_err(|e|e.at("preflight",1927,"budget = Budget(args.max_items, args.max_bytes, args.max_file_bytes, args.max_seconds)"))?;
+    let mut budget = Budget::new(args.limits.clone()).map_err(|e|e.at("preflight",1966,"budget = Budget(args.max_items, args.max_bytes, args.max_file_bytes, args.max_seconds)"))?;
     let prior = state::read(Path::new(args.raw("state")), &args.limits, int_limit).map_err(|e| {
         e.at(
             "preflight",
-            1928,
+            1967,
             "prior = read_state(args.state, args.max_items, args.max_bytes, args.max_file_bytes, args.max_seconds)",
         )
     })?;
@@ -964,14 +964,14 @@ pub fn run(args: &Arguments, int_limit: usize) -> Result<()> {
         Path::new(args.raw("top")),
         3,
         "preflight",
-        1931,
+        1970,
         r#"top = os.path.realpath(args.top)"#,
     )?;
     let common = control::real_at(
         Path::new(args.raw("common")),
         3,
         "preflight",
-        1932,
+        1971,
         r#"common = os.path.realpath(args.common)"#,
     )?;
     let admin = state::absolute(Path::new(args.raw("repo-admin")))?;
@@ -1036,7 +1036,7 @@ pub fn run(args: &Arguments, int_limit: usize) -> Result<()> {
         context_path.map_err(|e| {
             e.at(
                 "preflight",
-                1955,
+                1994,
                 "preflight_trusted_configs(context, trusted, candidates, budget, expected,",
             )
         })?;

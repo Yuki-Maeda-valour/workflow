@@ -9,12 +9,15 @@ No network is used.  A fake `git` answers only the `remote get-url` questions
 from __future__ import annotations
 
 import hashlib
+import http.server
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 
@@ -73,14 +76,25 @@ class Base(unittest.TestCase):
         stub = self.fakebin / "git"
         stub.write_text(
             "#!/bin/sh\n"
+            "if [ -n \"${IG_LOG:-}\" ]; then for a in \"$@\"; do case \"$a\" in fetch|merge|commit|write-tree) case \" $* \" in *' --abort '*) a=abort;; esac; printf '%s %s %s %s\\n' \"$a\" \"${GIT_ALLOW_PROTOCOL-unset}\" \"${GIT_CONFIG_COUNT-unset}\" \"$(env | grep -c '=hook[.]late[.]enabled$')\" >>\"$IG_LOG\"; break;; esac; done; fi\n"
+            "case \"${GIT_ALLOW_PROTOCOL-}\" in https:ssh) GIT_ALLOW_PROTOCOL=${IG_KIND:-file}; export GIT_ALLOW_PROTOCOL;; esac\n"
             "case \" $* \" in\n"
             "  *' remote get-url --push --all origin '*) printf '%s\\n' \"${IG_PUSH_URL:-${IG_URL:-https://github.com/o/r.git}}\"; exit 0;;\n"
             "  *' remote get-url --all origin '*) printf '%s\\n' \"${IG_URL:-https://github.com/o/r.git}\"; exit 0;;\n"
             "esac\n"
-            "case \" $* \" in *' merge --no-ff --no-commit '*) if [ -n \"${IG_FAIL_MERGE:-}\" ]; then exit 128; fi\n"
+            "case \" $* \" in *' merge -s ort --no-ff --no-commit '*) if [ -n \"${IG_FAIL_MERGE:-}\" ]; then exit 128; fi\n"
             "  if [ -n \"${IG_HANG_MERGE:-}\" ]; then " + self.real_git + " \"$@\"; [ -e \"${IG_MERGE_HEAD_FILE:-/nonexistent}\" ] && touch \"${IG_MERGE_MARK:-/dev/null}\"; exec sleep 60; fi;; esac\n"
-            "case \" $* \" in *' merge --no-ff --no-commit '*) if [ -n \"${IG_SLEEP_MERGE:-}\" ]; then exec sleep 60; fi;; esac\n"
+            "case \" $* \" in *' merge -s ort --no-ff --no-commit '*) if [ -n \"${IG_SLEEP_MERGE:-}\" ]; then exec sleep 60; fi;; esac\n"
             "case \" $* \" in *' merge --abort '*) if [ -n \"${IG_HANG_ABORT:-}\" ]; then exec sleep 60; fi;; esac\n"
+            "case \" $* \" in *' merge -s ort --no-ff --no-commit '*) if [ -n \"${IG_LATE:-}\" ]; then " + self.real_git + " \"$@\"; rc=$?; "
+            + self.real_git + " -C " + shlex.quote(str(self.wt)) + " config \"$IG_LATE\" x; exit $rc; fi;; esac\n"
+            # 取り込みの途中だけ、組の読み取りを失敗させる
+            "case \" $* \" in *' --show-scope '*) if [ -n \"${IG_SPOIL:-}\" ] && [ -e " + shlex.quote(str(self.wt / ".git/MERGE_HEAD")) + " ]; then exit 128; fi;; esac\n"
+            # commit の後に設定を足す・fetch の後の組の読み取りを失敗させる
+            "case \" $* \" in *' commit --no-edit '*) if [ -n \"${IG_LATE_COMMIT:-}\" ]; then " + self.real_git + " \"$@\"; rc=$?; "
+            + self.real_git + " -C " + shlex.quote(str(self.wt)) + " config \"$IG_LATE_COMMIT\" x; exit $rc; fi;; esac\n"
+            "if [ -n \"${IG_BREAK_PAIRS:-}\" ]; then case \" $* ${GIT_CONFIG_COUNT:-} \" in *' --show-scope '*) "
+            "if env | grep -q '=branch[.]task/x[.]mergeOptions$'; then exit 128; fi;; esac; fi\n"
             f"exec {self.real_git} \"$@\"\n", encoding="utf-8")
         stub.chmod(0o755)
 
@@ -953,6 +967,169 @@ class StageResolvedTest(Base):
         self.reject(self.stage(d, b, saved, eres=[ERE]))
         done = self.stage(d, b, saved, eres=result.data["exclude_ere"])
         self.assertEqual(0, done.rc, done.err)
+
+
+class ConfiguredProgramTest(Base):
+    """設定に書いたプログラムの印が、どの入口でも付かないことを確かめる。"""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.program = support_git.ConfiguredProgram(self.root)
+        if not self.program.armed(self.root):
+            self.skipTest("この git は、設定の hook を動かさない")
+
+    def arm(self) -> None:
+        self.program.configure(self.wt)
+        self.git("config", "branch.task/x.mergeOptions", "-s ours")
+        self.git("config", "pull.twohead", "ours")
+        self.program.reset()
+
+    def test_merge(self) -> None:
+        d = self.D()
+        b = self.advance({"other.txt": "other\n"})
+        self.arm()
+        result = self.merge()
+        self.assertEqual((0, "merged"), (result.rc, result.data and result.data["result"]), result.err)
+        self.assertEqual([d, b], self.parents())
+        self.assertEqual("other\n", (self.wt / "other.txt").read_text())
+        self.assertFalse(self.program.ran())
+
+    def test_resolved_conflict(self) -> None:
+        d, b, _r, saved = self.conflict_f()
+        self.resolve_f()
+        self.arm()
+        for sub, name in (("stage-resolved", None), ("commit", "committed")):
+            result = self.guard(self.rargs(sub, saved, d, b))
+            self.assertEqual(0, result.rc, result.err)
+            if name:
+                self.assertEqual(name, result.data["result"])
+            self.assertFalse(self.program.ran(), sub)
+
+    def test_worktree_and_check(self) -> None:
+        self.arm()
+        result = self.guard(["worktree", "--dir", str(self.wt), "--branch", "task/x", "--head", self.D(), *self.ere_args()])
+        self.assertEqual(0, result.rc, result.err)
+        self.assertFalse(self.program.ran())
+
+
+class FetchSettingsTest(Base):
+    """fetch が使う接続の設定は、作業の前に控えた物か、リポジトリの外の物だけを使う。"""
+
+    def digest(self) -> str:
+        return run_python(str(GUARD.with_name("git-config-digest.py")), "--dir", str(self.wt), stdin=None).stdout.strip()
+
+    def merge_with(self, digest: str | None, **kw) -> Run:
+        return self.guard([*self.margs(), *(["--config-digest", digest] if digest is not None else [])], **kw)
+
+    def test_the_held_digest_is_required_to_match(self) -> None:
+        self.advance({"other.txt": "other\n"})
+        self.git("config", "credential.helper", "held")
+        held = self.digest()
+        self.git("config", "core.sshCommand", "late")
+        d, refs = self.D(), self.refs()
+        self.reject(self.merge_with(held))
+        self.assert_untouched(d, refs)
+        self.git("config", "--unset", "core.sshCommand")
+        result = self.merge_with(held)
+        self.assertEqual((0, "merged"), (result.rc, result.data["result"]), result.err)
+
+    def test_malformed_digest_is_refused(self) -> None:
+        d, refs = self.D(), self.refs()
+        for value in ("", "x", "sha256:" + "0" * 63):
+            self.reject(self.merge_with(value))
+        self.assert_untouched(d, refs)
+
+    def test_helpers_in_the_repository_need_the_digest(self) -> None:
+        self.advance({"other.txt": "other\n"})
+        d, refs = self.D(), self.refs()
+        for key in ("credential.helper", "credential.https://github.com.helper", "core.askPass", "core.gitProxy"):
+            with self.subTest(key=key):
+                self.git("config", key, "x")
+                self.reject(self.merge(), message="--config-digest")
+                self.assert_untouched(d, refs)
+                self.git("config", "--unset", key)
+        user = self.root / "user-config"
+        user.write_text("[credential]\n\thelper = x\n[core]\n\taskPass = x\n")
+        result = self.merge(env={"GIT_CONFIG_GLOBAL": str(user)})
+        self.assertEqual((0, "merged"), (result.rc, result.data["result"]), result.err)
+
+    def test_a_server_asking_for_a_password_reaches_only_the_held_helper(self) -> None:
+        requests = []
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_GET(self) -> None:
+                requests.append(self.path)
+                self.send_response(401)
+                self.send_header("WWW-Authenticate", 'Basic realm="t"')
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+
+            def log_message(self, *args) -> None:
+                pass
+
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.addCleanup(server.server_close)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.shutdown)
+        self.git("config", "remote.origin.url", f"http://127.0.0.1:{server.server_port}/o/r.git")
+        ran = self.root / "helper-ran"
+        env = {"IG_KIND": "http", "no_proxy": "127.0.0.1"}
+        d, refs = self.D(), self.refs()
+        plain = self.digest()
+        self.git("config", "credential.helper", f"!echo x >>{shlex.quote(str(ran))}; :")
+        held = self.digest()
+        for name, digest, asked, helped in (("none", None, False, False), ("changed", plain, False, False),
+                                            ("held", held, True, True)):
+            with self.subTest(name=name):
+                requests.clear()
+                ran.unlink(missing_ok=True)
+                self.reject(self.merge_with(digest, env=env))
+                self.assertEqual((asked, helped), (bool(requests), ran.exists()))
+                self.assert_untouched(d, refs)
+
+    def test_only_fetch_may_connect(self) -> None:
+        self.advance({"other.txt": "other\n"})
+        log = self.root / "log"
+        self.assertEqual(0, self.merge(env={"IG_LOG": str(log)}).rc)
+        seen = [line.split() for line in log.read_text().splitlines()]
+        self.assertEqual({"https:ssh"}, {kind for name, kind, *_ in seen if name == "fetch"})
+        rest = [item for item in seen if item[0] != "fetch"]
+        self.assertLessEqual({"merge", "commit", "write-tree"}, {name for name, *_ in rest})
+        self.assertEqual({"none"}, {kind for _, kind, *_ in rest}, rest)
+        self.assertNotIn("unset", {count for _, _, count, _ in seen})
+
+    def test_a_setting_added_during_the_merge_stops_it(self) -> None:
+        for name, changes in (("merged", {"other.txt": "other\n"}), ("conflict", {"f.txt": f_text({10: "theirs"})})):
+            with self.subTest(name=name):
+                self.build()
+                self.commit_work({"f.txt": f_text({10: "mine"})})
+                self.advance(changes)
+                log = self.root / f"late-{name}"
+                self.reject(self.merge(env={"IG_LATE": "hook.late.command", "IG_LOG": str(log)}),
+                            message="git の設定が取り込みの間に変わった")
+                # 取り消しは、変わった後の設定で組を作り直してから流す
+                self.assertEqual([["abort", "none", "1"]],
+                                 [[a, kind, late] for a, kind, _, late in map(str.split, log.read_text().splitlines())
+                                  if a == "abort"])
+
+    def test_a_setting_added_during_the_commit_stops_it(self) -> None:
+        self.advance({"other.txt": "other\n"})
+        self.reject(self.merge(env={"IG_LATE_COMMIT": "hook.late.command"}), message="git の設定が取り込みの間に変わった")
+
+    def test_an_undo_without_the_additions_is_not_started(self) -> None:
+        self.advance({"other.txt": "other\n"})
+        log = self.root / "log"
+        self.reject(self.merge(env={"IG_SPOIL": "1", "IG_LATE": "hook.late.command", "IG_LOG": str(log)}),
+                    message="取り込みの途中の状態が残った")
+        self.assertNotIn("abort", log.read_text())
+        self.assertTrue((self.wt / ".git/MERGE_HEAD").exists())
+
+    def test_additions_that_cannot_be_made_do_not_look_like_a_started_merge(self) -> None:
+        self.advance({"other.txt": "other\n"})
+        d = self.D()
+        self.git("config", "branch.task/x.mergeOptions", "-s ours")
+        self.reject(self.merge(env={"IG_BREAK_PAIRS": "1"}), message="git に渡す環境を作れない")
+        self.assertEqual(d, self.D())
 
 
 class CommitTest(Base):

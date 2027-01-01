@@ -1,4 +1,4 @@
-//! 完了か保留を書き込んだ後の、タスクの本文(旧版 942〜980・1342〜1353 行)。
+//! 完了か保留を書き込んだ後の、タスクの本文(旧版 993〜1031・1393〜1404 行)。
 use super::args::Args;
 use super::check::{check_current, is, new_task_path};
 use super::evidence::{evidence, is_hold, push};
@@ -87,7 +87,7 @@ fn next_heading(lines: &[Cps], from: usize) -> usize {
     found.map_or(lines.len(), |index| from + index)
 }
 
-/// 旧版 `final_bytes`(942 行)。ヘッダの状態の 1 行と、追加修正記録の節の最後への追記だけを変える。
+/// 旧版 `final_bytes`(993 行)。ヘッダの状態の 1 行と、追加修正記録の節の最後への追記だけを変える。
 /// `mode` は `complete` か `pending`。
 pub fn final_bytes(
     guard: &mut Guard<'_>,
@@ -171,7 +171,7 @@ fn convert(
     Ok(result)
 }
 
-/// 旧版 `finalize`(1342 行)。
+/// 旧版 `finalize`(1393 行)。
 pub fn finalize(guard: &mut Guard<'_>, args: &Args) -> Result<i64, PyException> {
     let _frame = frame();
     let context = read_context(guard, args)?;

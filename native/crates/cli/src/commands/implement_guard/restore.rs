@@ -1,4 +1,4 @@
-//! `restore-taskmd` :2977-3038。旧版が exec で旧 helper へ渡す所から先は、R4R の部品を同じプロセスで
+//! `restore-taskmd` :3044-3105。旧版が exec で旧 helper へ渡す所から先は、R4R の部品を同じプロセスで
 //! 呼ぶ(`examples/r4r_contract.rs` と同じ順)。exec の時点の状態(罠の戻し・`SIGCHLD`・環境・
 //! `SIGPIPE`・`SIGINT`・stdout と stderr の種類)は、旧 bash と CPython 3.10 の起動を再現する。
 use super::childenv::{self, ScriptValues};

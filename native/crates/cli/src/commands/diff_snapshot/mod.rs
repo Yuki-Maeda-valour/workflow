@@ -4,6 +4,7 @@ mod args;
 pub mod bytes;
 mod ere;
 mod git;
+mod git_env;
 mod helper_args;
 mod legacy_text;
 mod output;
@@ -115,7 +116,7 @@ pub fn sha(bytes: &[u8]) -> Vec<u8> {
     format!("{:x}", Sha256::digest(bytes)).into_bytes()
 }
 pub struct Temp(PathBuf, usize);
-/// The first failing removal of the old EXIT trap `cleanup` (242・245〜247):
+/// The first failing removal of the old EXIT trap `cleanup` (274・277〜279):
 /// `set -e` ends the trap there, so later removals do not run.
 struct Stop {
     diagnostic: Vec<u8>,
@@ -203,9 +204,9 @@ pub fn temp(template: Option<&Path>, line: usize) -> Result<Temp> {
     let created = tools::mktemp_dir(template.map(|p| raw(p.as_os_str())));
     // The directory exists as soon as it is made; own it before a pending signal.
     let cleanup_line = match line {
-        1186 => 245,
-        1190 => 246,
-        _ => 247,
+        1425 => 277,
+        1429 => 278,
+        _ => 279,
     };
     let created = created.map(|path| Temp(path, cleanup_line));
     signal_checkpoint()?;
@@ -235,13 +236,13 @@ fn open_size(path: &Path, shown: &[u8], point: &'static str, line: usize) -> Res
         )
     })
 }
-/// `VAR="$(sha256_file FILE)"` at `line`: the redirection `<"$1"` at 279
+/// `VAR="$(sha256_file FILE)"` at `line`: the redirection `<"$1"` at 311
 /// fails (Bash's diagnostic) or sha256sum's read fails (its own), then the
-/// ERR traps of the substitution (279) and of the assignment (`line`).
+/// ERR traps of the substitution (311) and of the assignment (`line`).
 pub fn sha_failure(shown: &[u8], failure: sfs::ReadFailure, line: usize) -> Failure {
     let diagnostic = match failure {
         sfs::ReadFailure::Open(e) => joined(&[
-            b"diff-snapshot.sh: line 279: ",
+            b"diff-snapshot.sh: line 311: ",
             shown,
             b": ",
             tools::strerror(&e).as_bytes(),
@@ -256,14 +257,14 @@ pub fn sha_failure(shown: &[u8], failure: sfs::ReadFailure, line: usize) -> Fail
         Failure::raw(
             20,
             joined(&[
-                &Failure::unexpected(1, 279).stderr,
+                &Failure::unexpected(1, 311).stderr,
                 &Failure::unexpected(20, line).stderr,
             ]),
         ),
     )
 }
-/// `if head_has_nul FILE` (1312-1317): both `head -c 8000 <"$1"` pipelines
-/// (1314・1315) report the failure, the condition context keeps the ERR trap
+/// `if head_has_nul FILE` (1551-1556): both `head -c 8000 <"$1"` pipelines
+/// (1553・1554) report the failure, the condition context keeps the ERR trap
 /// quiet, and the counts of what was read decide (no NUL: not binary).
 fn head_has_nul(path: &Path, shown: &[u8], phase: &'static str) -> Result<bool> {
     match sfs::read(path, Some(8000), phase, &mut NoAudit) {
@@ -283,7 +284,7 @@ fn head_has_nul(path: &Path, shown: &[u8], phase: &'static str) -> Result<bool> 
                             b"\n",
                         ])
                     };
-                    (joined(&[&at(b"1314"), &at(b"1315")]), vec![])
+                    (joined(&[&at(b"1553"), &at(b"1554")]), vec![])
                 }
                 sfs::ReadFailure::Read(e, data) => {
                     let line = joined(&[
@@ -309,7 +310,7 @@ fn external_absolute(path: &Path, missing: bool) -> Result<Option<PathBuf>> {
     };
     Ok(value.or_else(|| path.canonicalize().ok()))
 }
-/// abs_existing_dir (375): one job for `realpath`, one more for `readlink`
+/// abs_existing_dir (400): one job for `realpath`, one more for `readlink`
 /// when that failed.
 fn existing_directory(path: &Path) -> Result<Option<PathBuf>> {
     job();
@@ -538,7 +539,7 @@ fn working_directory_line(who: &str) -> Vec<u8> {
     }
 }
 /// Bash records the working directory of every job it makes: without `$PWD` it
-/// asks `getcwd` each time. Called where the old script made a job before 601.
+/// asks `getcwd` each time. Called where the old script made a job before 798.
 fn job_line() -> Vec<u8> {
     if LOST.get() == Lost::Unset {
         working_directory_line("job-working-directory")
@@ -551,7 +552,7 @@ fn job() {
     let _ = output::stderr(&job_line());
 }
 /// `cd` asks for the directory it leaves, which the start-up did not find.
-/// Only reached with `$PWD`: without it the old script stopped at line 601.
+/// Only reached with `$PWD`: without it the old script stopped at line 798.
 fn leave_directory() {
     if LOST.get() == Lost::Inherited {
         let _ = output::stderr(&working_directory_line("chdir"));
@@ -609,6 +610,7 @@ fn start_shell() -> Option<OsString> {
     // environment (`process::Lineno`): each site below names its old line.
     let mut exported: Vec<(OsString, Option<OsString>)> = vec![
         ("GIT_NO_LAZY_FETCH".into(), Some("1".into())),
+        ("GIT_ALLOW_PROTOCOL".into(), Some("none".into())),
         ("PWD".into(), pwd.clone()),
         ("OLDPWD".into(), oldpwd),
     ];
@@ -751,13 +753,16 @@ fn setlocale_warning() {
 fn run(input: Vec<OsString>, signals: Signals) -> Result<u8> {
     let caller_pwd = start_shell();
     let a = Args::parse(input.iter().map(|s| raw(s).to_vec()).collect())?;
+    if a.git_env {
+        return git_env::run(&a);
+    }
     let ere = if (!a.globs.is_empty() || !a.eres.is_empty()) && a.refs.is_empty() {
         ere::build(&a.globs, &a.eres)?
     } else {
         vec![]
     };
     if a.print {
-        output::stdout(&joined(&[&ere, b"\n"]), 567)?;
+        output::stdout(&joined(&[&ere, b"\n"]), 800)?;
         return Ok(0);
     }
     let cwd = PathBuf::from(os(&a.cwd));
@@ -769,7 +774,7 @@ fn run(input: Vec<OsString>, signals: Signals) -> Result<u8> {
     }
     let mut initial = Git::new(None);
     job();
-    let top = initial.at(576).run(
+    let top = initial.at(809).run(
         &[
             words(&["-C"]),
             vec![a.cwd.clone()],
@@ -778,7 +783,7 @@ fn run(input: Vec<OsString>, signals: Signals) -> Result<u8> {
         .concat(),
         b"",
     )?;
-    let topraw = git::substituted(top.stdout, 576)?;
+    let topraw = git::substituted(top.stdout, 809)?;
     if top.code != 0 || topraw.is_empty() {
         return Err(Failure::usage_bytes(joined(&[
             "--cwd が git リポジトリの中でない: ".as_bytes(),
@@ -794,7 +799,7 @@ fn run(input: Vec<OsString>, signals: Signals) -> Result<u8> {
     let cwdphys = existing_directory(&cwd)?;
     if !cwdphys.as_ref().is_some_and(|p| inside(p, &root)) {
         job();
-        let val = initial.at(587).run(
+        let val = initial.at(820).run(
             &[
                 words(&["-C"]),
                 vec![a.cwd.clone()],
@@ -803,55 +808,55 @@ fn run(input: Vec<OsString>, signals: Signals) -> Result<u8> {
             .concat(),
             b"",
         )?;
-        let answer = git::substituted(val.stdout, 587)?;
+        let answer = git::substituted(val.stdout, 820)?;
         let val = if val.code == 0 { answer } else { vec![] };
-        // WT_TMP="$(mktemp -d)" (589) and `rm -rf -- "$WT_TMP"` (594). The
+        // WT_TMP="$(mktemp -d)" (822) and `rm -rf -- "$WT_TMP"` (827). The
         // value written there is hashed in memory (00:35).
         job();
         let scratch = tools::mktemp_dir(None)
-            .map_err(|d| Failure::after(&d, Failure::substitution(1, 589)))?;
-        // sha256_file (593) and `rm` (594).
+            .map_err(|d| Failure::after(&d, Failure::substitution(1, 822)))?;
+        // sha256_file (826) and `rm` (827).
         job();
         job();
         let removed = tools::remove_tree(&scratch);
         if !removed.is_empty() {
-            return Err(tool_failure(&removed, 594));
+            return Err(tool_failure(&removed, 827));
         }
-        // disp_val (595).
+        // disp_val (828).
         job();
         return Err(Failure::raw(22,joined(&[b"core.worktree\t","ローカル設定: core.worktree\t".as_bytes(),&sha(&val),b"\t",&bytes::display_value(&val),"\nWARNING: 作業ツリーが差し替えられている疑いがある(--cwd が toplevel の配下にない)\n".as_bytes()])));
     }
-    // CALLER_PWD="$PWD" (601): Bash's logical directory, as start_shell found it.
+    // CALLER_PWD="$PWD" (834): Bash's logical directory, as start_shell found it.
     let caller = caller_pwd.clone().map(PathBuf::from).ok_or_else(|| {
         Failure::raw(
             1,
-            b"diff-snapshot.sh: line 601: PWD: unbound variable\n".to_vec(),
+            b"diff-snapshot.sh: line 834: PWD: unbound variable\n".to_vec(),
         )
     })?;
-    // SCRIPT_DIR="$(CDPATH= cd -P -- …)" (604): its `cd` runs in a subshell.
+    // SCRIPT_DIR="$(CDPATH= cd -P -- …)" (837): its `cd` runs in a subshell.
     leave_directory();
     initial.root = Some(root.clone());
-    // CDPATH= cd -P -- "$TOP" (610): later relative paths (a relative TMPDIR
+    // CDPATH= cd -P -- "$TOP" (843): later relative paths (a relative TMPDIR
     // for mktemp, GIT_INDEX_FILE under it) are resolved from TOP.
     leave_directory();
     if let Err(e) = std::env::set_current_dir(&root) {
         return Err(Failure::after(
             &joined(&[
-                b"diff-snapshot.sh: line 610: cd: ",
+                b"diff-snapshot.sh: line 843: cd: ",
                 raw(root.as_os_str()),
                 b": ",
                 tools::strerror(&e).as_bytes(),
                 b"\n",
             ]),
-            Failure::unexpected(1, 610),
+            Failure::unexpected(1, 843),
         ));
     }
     process::export("OLDPWD", caller_pwd);
     process::export("PWD", Some(root.clone().into_os_string()));
     // The temporary `CDPATH=` is disposed of after the command: Bash rebuilds
-    // its export environment there (610).
-    process::remake(610);
-    let temp = temp(None, 613)?;
+    // its export environment there (843).
+    process::remake(843);
+    let temp = temp(None, 846)?;
     if external_absolute(&temp.0, false)?.is_some_and(|p| inside(&p, &root)) {
         return Err(Failure::usage("一時ディレクトリがリポジトリ内にある"));
     }
@@ -931,9 +936,9 @@ fn run(input: Vec<OsString>, signals: Signals) -> Result<u8> {
                 pbytes,
             ])));
         }
-        // GOT_SHA="$(sha256_file "$PRE_LIST")" (694), then `done <"$PRE_LIST"`.
+        // GOT_SHA="$(sha256_file "$PRE_LIST")" (927), then `done <"$PRE_LIST"`.
         let data = sfs::read(&p, None, "pre-list", &mut NoAudit)
-            .map_err(|failure| sha_failure(pbytes, failure, 694))?;
+            .map_err(|failure| sha_failure(pbytes, failure, 927))?;
         if sha(&data) != s.args.pre_sha {
             return Err(Failure::usage("未追跡一覧のダイジェストが一致しない"));
         }
@@ -943,7 +948,7 @@ fn run(input: Vec<OsString>, signals: Signals) -> Result<u8> {
             }
             s.pre.insert(p);
         }
-        // `while IFS= read …; done <"$PRE_LIST"` (696).
+        // `while IFS= read …; done <"$PRE_LIST"` (929).
         process::mark();
     }
     precheck::run(&mut s)?;
@@ -959,9 +964,11 @@ fn finish(mut s: Snapshot) -> Result<u8> {
             output::stderr(&approval::rows(&s))?;
             return Ok(22);
         }
-        approval::tokens(&s)?;
+        approval::tokens(&s.git.env)?;
         return Ok(0);
     }
+    let held = s.git.env.clone();
+    git_env::apply(&mut s)?;
     report::header(&mut s)?;
     if s.tamper {
         approval::mismatch(&s)?;
@@ -971,7 +978,7 @@ fn finish(mut s: Snapshot) -> Result<u8> {
         publish::publish(&s, &body, &mut publish::Native)?;
         return Ok(22);
     }
-    approval::tokens(&s)?;
+    approval::tokens(&held)?;
     secret_profiles::union(&mut s)?;
     s.checkpoint()?;
     tracked::run(&mut s)?;

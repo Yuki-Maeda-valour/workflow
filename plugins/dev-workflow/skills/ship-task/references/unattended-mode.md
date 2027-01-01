@@ -261,7 +261,7 @@ ship-task・do-task・update-doc と、do-task の references(base-commit.md・d
      - 作業ツリーにも index にも無いパス(`[ -e ] || [ -L ]` が偽で、`git ls-files --error-unmatch -- ':(literal)<パス>'` も失敗する。implementer の `git mv` の旧パスなど。削除は既に stage されている)
    - 残りを `git add -- ':(literal)<パス>' …` で stage する。作業ツリーから消えた追跡ファイルは、これで削除として stage される
 6. commit の直前の照合(§7。index に除外対象が無いことを含む)を通してから、§7 の `--expect` つきの commit の 1 行で commit する。メッセージは実装 commit と同じ規約で推定する。直後の照合(§7)も行う。push はしない
-7. `git status --porcelain` が空でなければ、残ったパスを報告する(`loop.sh` はその worktree を残す)
+7. `git status --porcelain=v1 --ignore-submodules=dirty` が空でなければ、残ったパスを報告する(`loop.sh` はその worktree を残す)
 
 **無人の実装 commit・doc commit の集合**
 

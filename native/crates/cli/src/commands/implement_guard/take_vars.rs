@@ -1,4 +1,4 @@
-//! S3I-B: 旧版の大域の初期化(:204-297 と、その後の大域の代入)と引数の解析(:3055-3094)の変数を、
+//! S3I-B: 旧版の大域の初期化(:204-297 と、その後の大域の代入)と引数の解析(:3122-3161)の変数を、
 //! 旧版の順に `Vars` へ写す(呼出元が同じ名前を export したとき、子の環境に出る値。追加の決定 4)。
 use super::Context;
 use super::args;
@@ -126,6 +126,9 @@ const GLOBALS: &[(&str, Option<&str>)] = &[
     ("SELECT_GENERATED", Some("0")),
     ("CTX_ACTIVE", None),
     ("MODULE_NAME", None),
+    ("GUARD_ENV_READS", Some("4")),
+    ("GUARD_ENV", None),
+    ("TOP_ENV", None),
     ("MADE_DIR", None),
     ("T_MODE", Some("")),
     ("T_SHA", Some("")),
@@ -149,6 +152,8 @@ pub fn initial(vars: &mut Vars, context: &Context, sub: Sub) {
             None => vars.set_array(name),
         }
     }
+    // 自分の場所の変数は、受け継いだ印を外してから使う(子に渡さない)。
+    vars.unset("GUARD_SELF_DIR");
     // 引数の解析。
     let parsed = &context.args;
     vars.set("SUB", sub.name());

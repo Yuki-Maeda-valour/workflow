@@ -30,6 +30,9 @@ import sys
 import tempfile
 import time
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import stages  # noqa: E402
+
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPTS = ROOT / 'plugins/dev-workflow/skills/ship-task/scripts'
 LOOP_SH = SCRIPTS / 'loop.sh'
@@ -257,6 +260,10 @@ class D2:
         scripts.mkdir(parents=True)
         shutil.copyfile(GUARD, scripts / 'environment-guard.py')
         shutil.copyfile(LOOP_STATE, scripts / 'loop-state.py')
+        # 旧 loop-state が、git に渡す環境を作るために流す補助
+        helper = self.dist / 'skills/do-task/scripts'
+        helper.mkdir(parents=True)
+        shutil.copyfile(LOOP_STATE.parents[2] / 'do-task/scripts/diff-snapshot.sh', helper / 'diff-snapshot.sh')
         (self.dist / '.claude-plugin').mkdir()
         (self.dist / '.claude-plugin/plugin.json').write_text('{"name":"dev-workflow"}')
         (self.dist / 'README.md').write_text('hello\n')
@@ -955,12 +962,12 @@ def main(argv=None):
     folder = Path(os.path.realpath(tempfile.mkdtemp(prefix='d2-')))
     try:
         d = D2(folder, product)
-        seconds = {}
+        seconds, steps = {}, stages.Stages('D2')
         for name, function in GROUPS:
             if args.only and name not in args.only:
                 continue
             begin = time.monotonic()
-            function(d)
+            steps.run(name, lambda: function(d))
             seconds[name] = time.monotonic() - begin
         if args.standalone_python is not None:
             begin = time.monotonic()
@@ -969,6 +976,7 @@ def main(argv=None):
         tally = d.tally
     finally:
         remove(folder)
+    steps.finish()
     expected = {name: count for name, count in EXPECTED.items() if not args.only or name in args.only}
     if args.standalone_python is not None:
         expected['standalone'] = EXPECTED_STANDALONE

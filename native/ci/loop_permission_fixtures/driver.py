@@ -134,8 +134,8 @@ def batch(path, now):
 
 # 1,200 段のフォルダは Mac のパスの上限を超える。
 DARWIN_SKIP = ('test_h26_recursive_remove_denies_uninspectable_descendants_without_recursion_limit',)
-# Mac では、旧版のテストが自分で飛ばす(inotify を使う)。実機と模擬の数がそろうように、どちらでも先に外す。
-DARWIN_SELF_SKIP = ('test_guard_fifo_and_oversize_are_denied_without_open',)
+# Mac では、旧版のテストが自分で飛ばす(inotify か /proc を使う)。実機と模擬の数がそろうように、どちらでも先に外す。
+DARWIN_SELF_SKIP = ('test_guard_fifo_and_oversize_are_denied_without_open', 'test_places_that_differ_by_process_are_denied')
 
 
 def replaceable(module):
@@ -156,11 +156,13 @@ def old_tests(legacy, tests, fixture, work, now, as_darwin):
     rows, excluded, current = [], [], ['']
 
     def decide(inp, env):
-        # 子の起動だけを差し替えた呼出しは、子を 1 つも起動しなかったなら、同じ条件になる。
+        # 子の起動だけを差し替えた呼出しは、差し替えた子を 1 つも起動しなかったなら、同じ条件になる。
         fake = None if subprocess.run is started else subprocess.run
-        calls = fake and fake.call_count
+        real_git = fake and getattr(fake.side_effect, 'only_origin', False)   # `git` は本物のまま
+        calls = lambda: sum(not real_git or call.args[0][0] != 'git' for call in fake.call_args_list) if fake else 0
+        before = calls()
         result = original(inp, env)
-        if replaceable(permission) != kept or (fake and fake.call_count != calls):
+        if replaceable(permission) != kept or calls() != before:
             excluded.append(current[0])
             return result
         log = os.path.join(work, f'a-{len(rows)}.log')

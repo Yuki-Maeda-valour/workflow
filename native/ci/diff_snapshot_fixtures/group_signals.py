@@ -1,7 +1,7 @@
 """プロセスグループへの信号(TERM・INT・HUP)。gitのスタブを止め、その間にグループへ送る。
 
 区間は2つ。profileの和集合を作る区間(旧版はhelperの起動から終了まで。止めるのはhelperの最初のgit)と、
-通常のgitの実行中(856行の名前の列挙)。スタブは本物のgitと同じく信号の既定の動作のまま待つので、
+通常のgitの実行中(1086行の名前の列挙)。スタブは本物のgitと同じく信号の既定の動作のまま待つので、
 グループへの信号で止まる。旧helperも止まる(SIGINTでは呼出履歴を自分の標準エラーのファイルへ書く)。
 旧版のbashは、TERMとHUPで止まった前面の子を`Terminated`・`Hangup`の行で知らせる(INTは知らせない)。
 比べるのは、終了値・標準出力・標準エラー・公開と一時領域で、呼出履歴が出力へ出ないことと、
@@ -48,14 +48,14 @@ sys.exit(code)
 AREAS = {'profile-union': '--show-object-format', 'git-run': '--exclude-standard'}
 # 起動の形ごとの区間: (止める道具, 引数の正規表現, 旧版の行と形, TERM・HUPで知らせの行が出るか)。
 SITES = {
-    'comsub-git': ('git', r'rev-parse --show-toplevel$', '576 $(git …)', False),
-    'comsub-pipe-git': ('git', r'(^| )ls-tree -z ', '1321 $(git … | tr)', False),
-    'discarded-git': ('git', r'\^\{tree\}$', '790 git … >/dev/null', True),
-    'merge-base-git': ('git', r'merge-base --is-ancestor ', '1127 git … >/dev/null', True),
-    'pipe-last-git': ('git', r'update-index -z --index-info$', '1245 git … | git …', True),
-    'pipe-head-git': ('git', r'cat-file blob ', '1339 git … | head -c 8000', True),
-    'pipe-validate-grep': ('grep', r'^-Eqz -- ', "556 printf '' | grep", True),
-    'pipe-hit-grep': ('grep', r'^-Eiqz -- ', "372 printf … | grep", True),
+    'comsub-git': ('git', r'rev-parse --show-toplevel$', '809 $(git …)', False),
+    'comsub-pipe-git': ('git', r'(^| )ls-tree -z ', '1560 $(git … | tr)', False),
+    'discarded-git': ('git', r'\^\{tree\}$', '1020 git … >/dev/null', True),
+    'merge-base-git': ('git', r'merge-base --is-ancestor ', '1366 git … >/dev/null', True),
+    'pipe-last-git': ('git', r'update-index -z --index-info$', '1484 git … | git …', True),
+    'pipe-head-git': ('git', r'cat-file blob ', '1578 git … | head -c 8000', True),
+    'pipe-validate-grep': ('grep', r'^-Eqz -- ', "789 printf '' | grep", True),
+    'pipe-hit-grep': ('grep', r'^-Eiqz -- ', "404 printf … | grep", True),
 }
 
 

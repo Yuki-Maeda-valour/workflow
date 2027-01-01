@@ -1,5 +1,5 @@
-//! 記録の読み取り: `load_meta` :2281-2320、`set_taskmd_rel` :2321-2329、`verify_taskmd_body`
-//! :2330-2346、`field_value` :492。bash の `read -r` と `IFS=$'\t'` の規則で読む。
+//! 記録の読み取り: `load_meta` :2346-2385、`set_taskmd_rel` :2386-2394、`verify_taskmd_body`
+//! :2395-2411、`field_value` :492。bash の `read -r` と `IFS=$'\t'` の規則で読む。
 use super::paths;
 use super::shell::{Flow, Shell};
 use super::sites::{self, Site};
@@ -245,7 +245,7 @@ fn read_records(
 pub fn load_meta(shell: &mut Shell, state: &[u8], cwd_arg: &[u8]) -> Flow<Meta> {
     let mut meta = Meta::default();
     let path = [state, b"/snapshot/4-meta.txt"].concat();
-    let records = read_records(shell, &path, sites::LOAD_META_OPEN_META, 2284)?;
+    let records = read_records(shell, &path, sites::LOAD_META_OPEN_META, 2349)?;
     for (key, val) in records {
         let slot: Option<&mut Vec<u8>> = match key.as_slice() {
             b"toplevel" => Some(&mut meta.toplevel),
@@ -275,7 +275,7 @@ pub fn load_meta(shell: &mut Shell, state: &[u8], cwd_arg: &[u8]) -> Flow<Meta> 
         }
     }
     let path = [state, b"/snapshot/taskmd.txt"].concat();
-    let records = read_records(shell, &path, sites::LOAD_META_OPEN_TASKMD, 2291)?;
+    let records = read_records(shell, &path, sites::LOAD_META_OPEN_TASKMD, 2356)?;
     for (key, val) in records {
         match key.as_slice() {
             b"selected" | b"real" => {

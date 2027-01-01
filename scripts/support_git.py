@@ -59,6 +59,72 @@ def git(*args, cwd=None, env=None, check=True, text=True, binary='git', options=
     return done
 
 
+# git の設定に書ける hook のイベント(git p4 の 4 つを除く)。
+HOOK_EVENTS = ('applypatch-msg', 'pre-applypatch', 'post-applypatch', 'pre-commit', 'pre-merge-commit',
+               'prepare-commit-msg', 'commit-msg', 'post-commit', 'pre-rebase', 'post-checkout', 'post-merge', 'pre-push',
+               'pre-receive', 'update', 'proc-receive', 'post-receive', 'post-update', 'reference-transaction',
+               'push-to-checkout', 'pre-auto-gc', 'post-rewrite', 'sendemail-validate', 'fsmonitor-watchman',
+               'post-index-change')
+
+
+class ConfiguredProgram:
+    """印を付けるプログラムを git の設定に 1 つ書き、印が付いたかを見る。
+
+    設定の hook は git 2.54 から動く。古い git では、設定していても動かないので、armed() の対照で分かる。
+    """
+
+    def __init__(self, folder):
+        self.mark = Path(folder) / 'configured-program-ran'
+        self.program = Path(folder) / 'configured-program'
+        self.program.write_text(f"#!/bin/sh\necho x >>{shlex.quote(str(self.mark))}\ncat\n")
+        self.program.chmod(0o755)
+
+    def configure(self, repo, env=None):
+        """名前に `=` と `.` を含む hook を、全部のイベントに付ける。"""
+        for key, value in [('command', self.program), *[('event', name) for name in HOOK_EVENTS]]:
+            git('config', '--add', f'hook.a=b.c.{key}', str(value), cwd=repo, env=env)
+        git('config', 'core.alternateRefsCommand', str(self.program), cwd=repo, env=env)
+
+    def armed(self, folder, env=None):
+        """対照: 環境をそろえない git では印が付くことを、別の場所で確かめる。付かない版なら False。"""
+        repo = Path(folder) / 'configured-program-control'
+        repo.mkdir()
+        git('init', '-q', cwd=repo, env=env)
+        self.configure(repo, env)
+        git('-c', 'user.name=t', '-c', 'user.email=t@example.invalid', 'commit', '-q', '--allow-empty', '-m', 'c',
+            cwd=repo, env=env)
+        ran = self.ran()
+        self.reset()
+        return ran
+
+    def ran(self):
+        return self.mark.exists()
+
+    def reset(self):
+        self.mark.unlink(missing_ok=True)
+
+
+class RecordedEnvironment:
+    """git の起動ごとに、副コマンドと、渡された接続の種類と、足した設定の数を記録する包み。"""
+
+    def __init__(self, folder, real):
+        folder = Path(folder) / 'recorded-environment'
+        folder.mkdir()
+        self.log = folder / 'log'
+        self.path = f'{folder}{os.pathsep}{os.environ["PATH"]}'
+        (folder / 'git').write_text(
+            '#!/bin/sh\nskip=; name=; scope=\nfor a in "$@"; do\n'
+            '  if [ -n "$skip" ]; then skip=; continue; fi\n'
+            '  case "$a" in -C|-c) skip=1 ;; --show-scope) scope=1 ;; -*) ;; *) name=${name:-$a} ;; esac\ndone\n'
+            # 組を作る補助の読み取り(2 回目は組を渡して確かめる)は数えない
+            f'[ -n "$scope" ] || printf \'%s %s %s\\n\' "$name" "${{GIT_ALLOW_PROTOCOL-unset}}" "${{GIT_CONFIG_COUNT-unset}}" >>{shlex.quote(str(self.log))}\n'
+            f'exec {shlex.quote(os.path.abspath(real))} "$@"\n')
+        (folder / 'git').chmod(0o755)
+
+    def seen(self):
+        return [line.split() for line in self.log.read_text().splitlines()]
+
+
 Seen = collections.namedtuple('Seen', 'commits maintenance control')
 
 

@@ -110,7 +110,7 @@ pub fn interrupt() -> PyException {
     PyException::new("KeyboardInterrupt", "")
 }
 
-/// `main` の `except` が捕まえる型(1444 行)。`RecursionError` などの `RuntimeError` は捕まえない。
+/// `main` の `except` が捕まえる型(1495 行)。`RecursionError` などの `RuntimeError` は捕まえない。
 fn caught_by_main(error: &PyException) -> bool {
     // `binascii.Error`(base64 の誤り)は `ValueError` の下位の型。共通の型の表には無い。
     [
@@ -188,13 +188,13 @@ impl std::fmt::Display for Limit {
 /// 旧版の上限の値。短くできるのは、検査専用の入口だけ。
 #[derive(Clone, Copy, Debug)]
 pub struct Limits {
-    /// 旧版の `MAX_FILE_BYTES`(54 行)。
+    /// 旧版の `MAX_FILE_BYTES`(57 行)。
     pub max_file_bytes: i64,
-    /// 旧版の `MAX_READ_SECONDS`(55 行)。
+    /// 旧版の `MAX_READ_SECONDS`(58 行)。
     pub max_read_seconds: f64,
-    /// 事前検査の子(590 行)。
+    /// 事前検査の子(641 行)。
     pub precheck_timeout: Limit,
-    /// `git` と `grep`(173・251 行)。
+    /// `git` と `grep`(224・302 行)。
     pub child_timeout: Limit,
 }
 
@@ -219,6 +219,13 @@ pub struct Guard<'a> {
     pub task_root: Option<PyPath>,
     pub stdout: PyStream<'a>,
     pub stderr: PyStream<'a>,
+    /// 起動の直後に控えた、自分の実行ファイル。
+    pub executable: &'a precheck::Executable,
+    /// git に渡す組の控え(旧 `GIT_ENVS`)。
+    pub git_envs: dev_workflow_core::git_env::Held,
+    /// 単体検査だけ: 組を作る子を起動しない。
+    #[cfg(test)]
+    pub without_git_env: bool,
 }
 
 impl Guard<'_> {
@@ -353,7 +360,7 @@ fn time_env_of(environ: &PythonEnviron) -> HostEnv {
     }
 }
 
-/// 旧版 `main`(1437 行)。戻り値は終了値。
+/// 旧版 `main`(1488 行)。戻り値は終了値。
 fn main(
     guard: &mut Guard<'_>,
     executable: &precheck::Executable,
@@ -569,6 +576,10 @@ fn run_process_inner(arguments: &[std::ffi::OsString], mut hooks: Hooks<'_>) -> 
             err_block,
             false,
         ),
+        executable: &executable,
+        git_envs: Default::default(),
+        #[cfg(test)]
+        without_git_env: false,
     };
     if locale.legacy_warning {
         let text = os::LEGACY_LOCALE_WARNING;

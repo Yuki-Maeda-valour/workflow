@@ -111,6 +111,11 @@ pub fn guard<'a>() -> Guard<'a> {
         task_root: None,
         stdout: sink(StreamKind::Stdout),
         stderr: sink(StreamKind::Stderr),
+        executable: Box::leak(Box::new(super::precheck::Executable::capture(
+            &mut inject::Plain,
+        ))),
+        git_envs: Default::default(),
+        without_git_env: true,
     }
 }
 

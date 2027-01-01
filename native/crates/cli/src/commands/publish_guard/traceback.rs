@@ -26,12 +26,12 @@ const LEGACY: &str = "publish-guard.py";
 const ARGPARSE: &str = "argparse.py";
 const GENERICPATH: &str = "genericpath.py";
 
-pub const MODULE: Frame = frame(LEGACY, 329, "<module>", "raise SystemExit(main())");
-pub const MAIN_PARSE: Frame = frame(LEGACY, 315, "main", "args = parser.parse_args()");
-pub const MAIN_ISDIR: Frame = frame(LEGACY, 318, "main", "if not os.path.isdir(args.dir):");
+pub const MODULE: Frame = frame(LEGACY, 397, "<module>", "raise SystemExit(main())");
+pub const MAIN_PARSE: Frame = frame(LEGACY, 383, "main", "args = parser.parse_args()");
+pub const MAIN_ISDIR: Frame = frame(LEGACY, 386, "main", "if not os.path.isdir(args.dir):");
 pub const MAIN_DIR_PRINT: Frame = frame(
     LEGACY,
-    319,
+    387,
     "main",
     "print(\"--dir がディレクトリでない\", file=sys.stderr)",
 );
@@ -143,145 +143,145 @@ pub const ISDIR: Frame = frame(GENERICPATH, 42, "isdir", "st = os.stat(s)");
 const SUBPROCESS: &str = "subprocess.py";
 const RE: &str = "re.py";
 
-pub const MAIN_PUBLISH: Frame = frame(LEGACY, 322, "main", "return publish(args)");
-pub const MAIN_FAILED_PRINT: Frame = frame(LEGACY, 324, "main", "print(str(exc), file=sys.stderr)");
+pub const MAIN_PUBLISH: Frame = frame(LEGACY, 390, "main", "return publish(args)");
+pub const MAIN_FAILED_PRINT: Frame = frame(LEGACY, 392, "main", "print(str(exc), file=sys.stderr)");
 pub const PUBLISH_LOCAL: Frame = frame(
     LEGACY,
-    269,
+    335,
     "publish",
     "local_checked_sha(args.dir, args.branch, args.sha)",
 );
 pub const LOCAL_OID: Frame = frame(
     LEGACY,
-    96,
+    162,
     "local_checked_sha",
     "if not OID.fullmatch(held_sha):",
 );
 pub const LOCAL_REV_PARSE: Frame = frame(
     LEGACY,
-    100,
+    166,
     "local_checked_sha",
     "actual = git(directory, \"rev-parse\", \"--verify\", \"--quiet\", f\"refs/heads/{branch}\").strip()",
 );
 pub const LOCAL_CAT_FILE: Frame = frame(
     LEGACY,
-    103,
+    169,
     "local_checked_sha",
     "git(directory, \"cat-file\", \"-e\", f\"{held_sha}^{{commit}}\")",
 );
 pub const PUBLISH_PUSH_CONFIG: Frame = frame(
     LEGACY,
-    275,
+    341,
     "publish",
     "config_checked(args.dir, args.config_digest)",
 );
 pub const PUBLISH_PUSH_URL: Frame = frame(
     LEGACY,
-    276,
+    342,
     "publish",
     "effective_push_url_checked(args.dir, args.push_url_digest)",
 );
 pub const PUBLISH_PR_ORIGIN: Frame = frame(
     LEGACY,
-    288,
+    355,
     "publish",
     "origin_checked(args.dir, args.repo)",
 );
 pub const PUBLISH_PR_CONFIG: Frame = frame(
     LEGACY,
-    289,
+    356,
     "publish",
     "config_checked(args.dir, args.config_digest)",
 );
 pub const PUBLISH_PUSH_ONLY_PUSH: Frame = frame(
     LEGACY,
-    278,
+    344,
     "publish",
     "git(args.dir, \"push\", \"--no-follow-tags\", \"--recurse-submodules=no\", \"origin\", f\"{args.sha}:{destination}\")",
 );
 pub const PUBLISH_PUSH_ONLY_REMOTE: Frame = frame(
     LEGACY,
-    279,
+    345,
     "publish",
     "remote_checked(args.dir, args.branch, args.sha)",
 );
-pub const PUBLISH_PUSH_ONLY_PRINT: Frame = frame(LEGACY, 280, "publish", "print(\"PUSH_ONLY\")");
+pub const PUBLISH_PUSH_ONLY_PRINT: Frame = frame(LEGACY, 347, "publish", "print(\"PUSH_ONLY\")");
 pub const PUBLISH_PR_PUSH: Frame = frame(
     LEGACY,
-    291,
+    358,
     "publish",
     "git(args.dir, \"push\", \"--no-follow-tags\", \"--recurse-submodules=no\", \"origin\", f\"{args.sha}:{destination}\")",
 );
 pub const PUBLISH_PR_REMOTE: Frame = frame(
     LEGACY,
-    292,
+    359,
     "publish",
     "remote_checked(args.dir, args.branch, args.sha)",
 );
 pub const PUBLISH_PR_TRACKING: Frame = frame(
     LEGACY,
-    294,
+    362,
     "publish",
     "set_tracking(args.dir, args.branch)",
 );
-/// 2 行にまたがる呼出し(:157-158)。Python 3.10 の段の行番号は、呼出しの始めの行(群 `decode` が旧版と照らす)。
+/// 2 行にまたがる呼出し(:223-224)。Python 3.10 の段の行番号は、呼出しの始めの行(群 `decode` が旧版と照らす)。
 pub const REMOTE_GIT: Frame = frame(
     LEGACY,
-    157,
+    223,
     "remote_checked",
     "output = git(directory, \"push\", \"--dry-run\", \"--porcelain\", \"--no-follow-tags\",",
 );
 pub const TRACKING_REMOTE: Frame = frame(
     LEGACY,
-    170,
+    236,
     "set_tracking",
     "git(directory, \"config\", \"--local\", \"--replace-all\", f\"branch.{branch}.remote\", \"origin\")",
 );
 pub const TRACKING_MERGE: Frame = frame(
     LEGACY,
-    171,
+    237,
     "set_tracking",
     "git(directory, \"config\", \"--local\", \"--replace-all\", f\"branch.{branch}.merge\", f\"refs/heads/{branch}\")",
 );
 pub const DECISION_TOOL: Frame = frame(
     LEGACY,
-    108,
+    174,
     "origin_decision",
     "data = json.loads(tool(directory, \"origin-repo.py\"))",
 );
 pub const ORIGIN_DECISION: Frame = frame(
     LEGACY,
-    117,
+    183,
     "origin_checked",
     "data = origin_decision(directory)",
 );
 pub const CONFIG_FORM: Frame = frame(
     LEGACY,
-    124,
+    190,
     "config_checked",
     "if not re.fullmatch(r\"sha256:[0-9a-f]{64}\", expected):",
 );
 pub const CONFIG_TOOL: Frame = frame(
     LEGACY,
-    126,
+    192,
     "config_checked",
     "tool(directory, \"git-config-digest.py\", \"--expect\", expected)",
 );
 pub const PUSH_URL_DECISION: Frame = frame(
     LEGACY,
-    138,
+    204,
     "effective_push_url_checked",
     "data = origin_decision(directory)",
 );
 pub const PUSH_URL_GIT: Frame = frame(
     LEGACY,
-    141,
+    207,
     "effective_push_url_checked",
     "urls = [line for line in git(directory, \"remote\", \"get-url\", \"--push\", \"--all\", \"origin\").splitlines() if line]",
 );
 pub const TOOL_RUN: Frame = frame(
     LEGACY,
-    76,
+    142,
     "tool",
     "done = run([sys.executable, \"-B\", str(Path(__file__).with_name(script)), \"--dir\", directory, *args],",
 );
@@ -293,11 +293,11 @@ pub const RE_FULLMATCH: Frame = frame(
 );
 pub const GIT_RUN: Frame = frame(
     LEGACY,
-    68,
+    134,
     "git",
-    "done = run([\"git\", \"-C\", directory, *SAFE_GIT_PREFIX, *args], timeout=GIT_TIMEOUT)",
+    "done = run([\"git\", \"-C\", directory, *SAFE_GIT_PREFIX, *args], timeout=GIT_TIMEOUT, env=env)",
 );
-pub const RUN_SUBPROCESS: Frame = frame(LEGACY, 56, "run", "return subprocess.run(");
+pub const RUN_SUBPROCESS: Frame = frame(LEGACY, 120, "run", "return subprocess.run(");
 pub const SUBPROCESS_RUN: Frame = frame(
     SUBPROCESS,
     505,
@@ -337,59 +337,59 @@ const POSIXPATH: &str = "posixpath.py";
 
 pub const PUBLISH_CREATED: Frame = frame(
     LEGACY,
-    295,
+    363,
     "publish",
     "url = created_pr_checked(args.dir, args.gh, args.repo, args.branch, args.base, args.sha, args.body_file, args.title)",
 );
-pub const PUBLISH_URL_PRINT: Frame = frame(LEGACY, 296, "publish", "print(url)");
+pub const PUBLISH_URL_PRINT: Frame = frame(LEGACY, 364, "publish", "print(url)");
 pub const CREATED_BODY: Frame = frame(
     LEGACY,
-    235,
+    301,
     "created_pr_checked",
     "body_text = read_body(directory, body)",
 );
 pub const CREATED_CREATE: Frame = frame(
     LEGACY,
-    236,
+    302,
     "created_pr_checked",
     "create = run([gh, \"pr\", \"create\", \"-R\", repo, \"--base\", base, \"--head\", branch,",
 );
 pub const CREATED_URL: Frame = frame(
     LEGACY,
-    240,
+    306,
     "created_pr_checked",
     "url, number = exact_pr_url(create.stdout, repo)",
 );
 pub const CREATED_API: Frame = frame(
     LEGACY,
-    242,
+    308,
     "created_pr_checked",
     "view = run([gh, \"api\", \"--hostname\", host, f\"repos/{owner}/{name}/pulls/{number}\"], timeout=GH_TIMEOUT)",
 );
 pub const CREATED_JSON: Frame = frame(
     LEGACY,
-    246,
+    312,
     "created_pr_checked",
     "data = json.loads(view.stdout)",
 );
 pub const CREATED_HEAD: Frame = frame(
     LEGACY,
-    250,
+    316,
     "created_pr_checked",
     "head = data.get(\"head\") or {}",
 );
-pub const BODY_FIRST_FSTAT: Frame = frame(LEGACY, 195, "read_body", "found = os.fstat(leaf)");
+pub const BODY_FIRST_FSTAT: Frame = frame(LEGACY, 261, "read_body", "found = os.fstat(leaf)");
 pub const BODY_READ: Frame = frame(
     LEGACY,
-    201,
+    267,
     "read_body",
     "piece = os.read(leaf, min(65536, remaining))",
 );
-pub const BODY_LAST_FSTAT: Frame = frame(LEGACY, 207, "read_body", "after = os.fstat(leaf)");
-pub const URL_PARSE: Frame = frame(LEGACY, 224, "exact_pr_url", "parsed = urlparse(url)");
+pub const BODY_LAST_FSTAT: Frame = frame(LEGACY, 273, "read_body", "after = os.fstat(leaf)");
+pub const URL_PARSE: Frame = frame(LEGACY, 290, "exact_pr_url", "parsed = urlparse(url)");
 pub const URL_NUMBER: Frame = frame(
     LEGACY,
-    229,
+    295,
     "exact_pr_url",
     "or not pieces[4].isdigit() or int(pieces[4]) <= 0):",
 );
@@ -543,51 +543,51 @@ pub const ALL: &[Frame] = &[
 /// 子を起動する呼出元(旧版の行)。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CallSite {
-    /// `local_checked_sha` の `git rev-parse`(:100)。
+    /// `local_checked_sha` の `git rev-parse`(:166)。
     RevParse,
-    /// `local_checked_sha` の `git cat-file -e`(:103)。
+    /// `local_checked_sha` の `git cat-file -e`(:169)。
     CatFile,
-    /// `effective_push_url_checked` の `git remote get-url --push --all origin`(:141。push-only の順 9)。
+    /// `effective_push_url_checked` の `git remote get-url --push --all origin`(:207。push-only の順 9)。
     PushUrl,
-    /// push-only の経路の `git push`(:278)。
+    /// push-only の経路の `git push`(:344)。
     PushOnlyPush,
-    /// push-only の経路の `remote_checked` の `git push --dry-run --porcelain`(:279 → :157)。
+    /// push-only の経路の `remote_checked` の `git push --dry-run --porcelain`(:345 → :223)。
     PushOnlyDryRun,
-    /// PR の経路の `git push`(:291)。
+    /// PR の経路の `git push`(:358)。
     PrPush,
-    /// PR の経路の `remote_checked` の `git push --dry-run --porcelain`(:292 → :157)。
+    /// PR の経路の `remote_checked` の `git push --dry-run --porcelain`(:359 → :223)。
     PrDryRun,
-    /// `set_tracking` の `branch.<B>.remote` の書込み(:294 → :170)。
+    /// `set_tracking` の `branch.<B>.remote` の書込み(:362 → :236)。
     TrackingRemote,
-    /// `set_tracking` の `branch.<B>.merge` の書込み(:294 → :171)。
+    /// `set_tracking` の `branch.<B>.merge` の書込み(:362 → :237)。
     TrackingMerge,
-    /// 確かめの子(`tool` :76)。
+    /// 確かめの子(`tool` :142)。
     Tool(ToolCall),
-    /// `created_pr_checked` の `gh pr create`(:236)。
+    /// `created_pr_checked` の `gh pr create`(:302)。
     GhCreate,
-    /// `created_pr_checked` の `gh api`(:242)。
+    /// `created_pr_checked` の `gh api`(:308)。
     GhApi,
 }
 
 /// 確かめの子を起動する経路。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ToolCall {
-    /// PR の経路の origin の判定(:288 → :117 → :108)。
+    /// PR の経路の origin の判定(:355 → :183 → :174)。
     PrOrigin,
-    /// PR の経路の設定の確認値(:289 → :126)。
+    /// PR の経路の設定の確認値(:356 → :192)。
     PrConfig,
-    /// push-only の経路の設定の確認値(:275 → :126)。
+    /// push-only の経路の設定の確認値(:341 → :192)。
     PushConfig,
-    /// push-only の経路の origin の判定(:276 → :138 → :108)。
+    /// push-only の経路の origin の判定(:342 → :204 → :174)。
     PushOrigin,
 }
 
 /// 設定の確認値の確かめ(`config_checked`)を呼ぶ経路。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ConfigCall {
-    /// PR の経路(:289)。
+    /// PR の経路(:356)。
     Pr,
-    /// push-only の経路(:275)。
+    /// push-only の経路(:341)。
     Push,
 }
 
@@ -647,11 +647,11 @@ impl CallSite {
 /// 本文の読み込み(`read_body`)の途中の例外の所。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BodyCall {
-    /// 読む前の `os.fstat`(:195)。
+    /// 読む前の `os.fstat`(:261)。
     FirstFstat,
-    /// `os.read`(:201)。
+    /// `os.read`(:267)。
     Read,
-    /// 読んだ後の `os.fstat`(:207)。
+    /// 読んだ後の `os.fstat`(:273)。
     LastFstat,
     /// 途中の SIGINT(比べるのは呼出履歴の最初の行と最後の行だけ)。
     Interrupt,
@@ -660,15 +660,15 @@ pub enum BodyCall {
 /// PR の URL の分解と番号の例外の所。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum UrlCall {
-    /// `Invalid IPv6 URL`(:224 → parse.py 392 → 483)。
+    /// `Invalid IPv6 URL`(:290 → parse.py 392 → 483)。
     Ipv6,
-    /// NFKC の確かめ(:224 → parse.py 392 → 488 → 433)。
+    /// NFKC の確かめ(:290 → parse.py 392 → 488 → 433)。
     Nfkc,
-    /// 番号の `int()`(:229)。
+    /// 番号の `int()`(:295)。
     Number,
 }
 
-/// 照合の JSON の読み込み(:246)の、捕まえない例外の所。
+/// 照合の JSON の読み込み(:312)の、捕まえない例外の所。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum JsonCall {
     /// C の走査の中(decoder.py 353)。
@@ -730,29 +730,29 @@ pub enum Site {
     IsDir,
     /// `--dir がディレクトリでない` の print。
     DirPrint,
-    /// `Failed` の文の print(:324)。
+    /// `Failed` の文の print(:392)。
     FailedPrint,
-    /// push-only の成功の `print("PUSH_ONLY")`(:280。PYTHONUNBUFFERED のときに書込みの例外が出る)。
+    /// push-only の成功の `print("PUSH_ONLY")`(:347。PYTHONUNBUFFERED のときに書込みの例外が出る)。
     PushOnlyPrint,
-    /// `--sha=--` の `[]` を `OID.fullmatch` に渡したとき(:96)。
+    /// `--sha=--` の `[]` を `OID.fullmatch` に渡したとき(:162)。
     ShaType,
-    /// `--config-digest=--` の `[]` を `re.fullmatch` に渡したとき(:124。re.py の `fullmatch` の中で TypeError)。
+    /// `--config-digest=--` の `[]` を `re.fullmatch` に渡したとき(:190。re.py の `fullmatch` の中で TypeError)。
     ConfigType(ConfigCall),
     /// 子の出力の厳密な UTF-8 の復号の失敗(`_translate_newlines`)。
     Decode(CallSite, Stream),
     /// 子を待つ間か、起動の前の SIGINT(比べるのは呼出履歴の最初の行と最後の行だけ)。
     Interrupt(CallSite),
-    /// 本文の読み込みの途中(:235 → `read_body`)。
+    /// 本文の読み込みの途中(:301 → `read_body`)。
     Body(BodyCall),
-    /// PR の URL(:240 → `exact_pr_url`)。
+    /// PR の URL(:306 → `exact_pr_url`)。
     Url(UrlCall),
-    /// 照合の JSON の読み込み(:246)。
+    /// 照合の JSON の読み込み(:312)。
     Json(JsonCall),
-    /// 照合の JSON が dict でない(:250 の `data.get`)。
+    /// 照合の JSON が dict でない(:316 の `data.get`)。
     ViewType,
-    /// `--gh=--` の `[]` を `subprocess.run` に渡したとき(:236)。
+    /// `--gh=--` の `[]` を `subprocess.run` に渡したとき(:302)。
     GhType,
-    /// 成功の URL の print(:296)。
+    /// 成功の URL の print(:364)。
     UrlPrint,
 }
 

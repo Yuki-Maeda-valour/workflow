@@ -32,18 +32,18 @@ ROOT = HERE.parents[1]
 FIXTURES = HERE / 'integrate_guard_fixtures'
 PREFIX = 'R4M 変異'
 # 行のほかに、必ず入れる種類。
-REQUIRED = {'nofollow-file', 'nofollow-folder', 'nonblock-file', 'entry-before', 'entry-after', 'entry-named', 'line-434', 'secret-content', 'secret-allowed',
-            'secret-overlap', 'size-entry', 'size-json', 'limit-file', 'limit-json', 'line-442', 'exe-compare', 'exe-before', 'exe-after', 'order-globs',
+REQUIRED = {'nofollow-file', 'nofollow-folder', 'nonblock-file', 'entry-before', 'entry-after', 'entry-named', 'line-497', 'secret-content', 'secret-allowed',
+            'secret-overlap', 'size-entry', 'size-json', 'limit-file', 'limit-json', 'line-505', 'exe-compare', 'exe-before', 'exe-after', 'order-globs',
             'order-eres', 'order-fields', 'zone', 'sigchld-lost', 'sigchld-reset', 'env-git-no-lazy-fetch', 'env-git-terminal-prompt',
             'env-git-literal-pathspecs', 'secret-depth-less', 'secret-depth-more', 'secret-depth-quoted',
             'secret-depth-block', 'secret-depth-escaped', 'secret-depth-escaped-more', 'secret-depth-pending'}
 # リポジトリを変える 3 コマンド(R4M-2)の、必ず入れる種類。
 REQUIRED |= {
     # 中断の範囲と、終わり方の置き換え。
-    'scope-first-look', 'scope-none', 'line-769', 'line-771', 'line-774', 'abort-on-timeout', 'abort-failure', 'abort-look', 'sigint-in-merge', 'sigint-after-merge', 'sigint-in-abort',
-    'line-732', 'line-733', 'untouched-timeout', 'untouched-head', 'untouched-branch', 'untouched-tracked',
+    'scope-first-look', 'scope-none', 'line-853', 'line-855', 'line-858', 'abort-on-timeout', 'abort-failure', 'abort-look', 'sigint-in-merge', 'sigint-after-merge', 'sigint-in-abort',
+    'line-815', 'line-816', 'untouched-timeout', 'untouched-head', 'untouched-branch', 'untouched-tracked',
     # 取り込みの後と、commit の前後の照合。
-    'precheck-again', 'line-743', 'secret-stages', 'secret-ours', 'secret-theirs', 'secret-listed', 'index-digest-mode', 'index-digest-skip', 'index-sha256', 'line-638', 'line-804', 'marker-open', 'marker-middle', 'marker-close',
+    'precheck-again', 'line-827', 'secret-stages', 'secret-ours', 'secret-theirs', 'secret-listed', 'index-digest-mode', 'index-digest-skip', 'index-sha256', 'line-701', 'line-888', 'marker-open', 'marker-middle', 'marker-close',
     'verify-head', 'verify-branch', 'verify-parents', 'verify-parents-order', 'verify-parents-more', 'verify-tree',
     # 名前のぶつかり・origin の 4 つの条件・答えの桁と深さの上限。
     'collision-any', 'collision-changed', 'collision-ours', 'collision-link', 'collision-unreadable', 'collision-parent', 'origin-origin', 'origin-same', 'origin-vcs', 'origin-repo', 'emit-digits', 'emit-depth', 'read-depth',
@@ -51,7 +51,7 @@ REQUIRED |= {
     # git へ渡す引数の要素ごとと、通信の上限。
     'merge-flag-rerere-enabled', 'merge-flag-merge-conflictstyle', 'merge-flag-maintenance-auto', 'merge-flag-gc-auto', 'fs-flag-core-filemode', 'fs-flag-core-symlinks', 'add-flags', 'merge-arg-no-ff', 'merge-arg-no-commit',
     'merge-arg-no-squash', 'merge-arg-no-autostash', 'merge-arg-no-verify-signatures', 'merge-arg-message', 'fetch-arg-no-tags', 'fetch-arg-no-recurse-submodules', 'fetch-arg-no-write-fetch-head', 'fetch-arg-refspec',
-    'commit-arg-cleanup', 'commit-arg-no-edit', 'net-limit', 'net-limit-merge', 'origin-limit'}
+    'commit-arg-cleanup', 'commit-arg-no-edit', 'net-limit', 'net-limit-merge', 'net-flag', 'config-digest', 'setting-worktree', 'origin-limit'}
 
 
 def mutate(text, item):

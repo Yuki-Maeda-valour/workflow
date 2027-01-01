@@ -47,16 +47,80 @@ SAFE_GIT_PREFIX = (
 )
 
 
+GIT_ENV_SCRIPT = Path(__file__).parents[2] / "do-task/scripts/diff-snapshot.sh"
+GIT_ENVS: dict[tuple[str, ...], dict[str, str]] = {}
+
+
 class Failed(RuntimeError):
     pass
 
 
-def run(argv: list[str], *, timeout: int, input_data: str | None = None) -> subprocess.CompletedProcess[str]:
+GIT_ENV_PAIR = re.compile(
+    rb"hook\..*\.enabled=false|core\.alternateRefsCommand=|log\.showSignature=false|branch\..*\.mergeOptions="
+    rb"|filter\..*\.(?:clean|smudge|process)=|filter\..*\.required=false", re.DOTALL)
+
+
+def git_env(script, directory, env, *flags):
+    """Return env plus the additions for the Git processes started here, or raise ValueError.
+
+    The single source is `diff-snapshot.sh --git-env`.  Never pass the result to
+    a Git process that reads the configuration itself: it must see the
+    repository's own values.
+    """
+    try:
+        done = subprocess.run(["bash", str(script), "--git-env", "--cwd", str(directory), *flags], env=env,
+                              stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=15)
+        fields = done.stdout.split(b"\0")
+        start = int(env.get("GIT_CONFIG_COUNT") or "0")
+    except (OSError, ValueError, subprocess.SubprocessError) as exc:
+        raise ValueError("git に渡す環境を作れない") from exc
+    pairs, odd = divmod(len(fields) - 3, 2)
+    protocols = (b"none", b"https", b"ssh", b"https:ssh") if "--net" in flags else (b"none",)
+    valid = (done.returncode == 0 and fields.pop() == b"" and pairs > 0 and not odd
+             and fields[0] == b"GIT_CONFIG_COUNT=%d" % (start + pairs)
+             and fields[-1] in [b"GIT_ALLOW_PROTOCOL=" + name for name in protocols])
+    for offset in range(pairs if valid else 0):
+        key, value = fields[1 + 2 * offset:3 + 2 * offset]
+        head, tail = b"GIT_CONFIG_KEY_%d=" % (start + offset), b"GIT_CONFIG_VALUE_%d=" % (start + offset)
+        valid = (valid and key.startswith(head) and value.startswith(tail)
+                 and GIT_ENV_PAIR.fullmatch(key[len(head):] + b"=" + value[len(tail):]) is not None)
+    if not valid:
+        raise ValueError("git に渡す環境を作れない")
+    return {**env, **dict(os.fsdecode(item).split("=", 1) for item in fields)}
+
+
+def base_env() -> dict[str, str]:
+    return {**os.environ, "GIT_NO_LAZY_FETCH": "1", "GIT_TERMINAL_PROMPT": "0"}
+
+
+def git_env_for(directory: str, *flags: str) -> dict[str, str]:
+    key = (directory, *flags)
+    try:
+        if key not in GIT_ENVS:
+            GIT_ENVS[key] = git_env(GIT_ENV_SCRIPT, directory, base_env(), *flags)
+    except ValueError as exc:
+        raise Failed(str(exc)) from exc
+    return GIT_ENVS[key]
+
+
+def git_env_unchanged() -> None:
+    """The additions name what the configuration held before Git ran; a later change makes them stale."""
+    for key, held in list(GIT_ENVS.items()):
+        try:
+            same = git_env(GIT_ENV_SCRIPT, key[0], base_env(), *key[1:]) == held
+        except ValueError:
+            same = False
+        if not same:
+            raise Failed("Git の設定が公開の間に変わった(送信は済んでいる)")
+
+
+def run(argv: list[str], *, timeout: int, input_data: str | None = None,
+        env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
     try:
         return subprocess.run(
             argv, input=input_data, stdin=subprocess.DEVNULL if input_data is None else None,
             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=timeout,
-            env={**os.environ, "GIT_NO_LAZY_FETCH": "1", "GIT_TERMINAL_PROMPT": "0"}, check=False,
+            env=base_env() if env is None else env, check=False,
         )
     except subprocess.TimeoutExpired as exc:
         raise Failed("外部コマンドが時間切れ") from exc
@@ -65,7 +129,9 @@ def run(argv: list[str], *, timeout: int, input_data: str | None = None) -> subp
 
 
 def git(directory: str, *args: str) -> str:
-    done = run(["git", "-C", directory, *SAFE_GIT_PREFIX, *args], timeout=GIT_TIMEOUT)
+    # Only a transport command may open a connection; `config` must see and write the plain configuration.
+    env = None if args[0] == "config" else git_env_for(directory, *(("--net",) if args[0] == "push" else ()))
+    done = run(["git", "-C", directory, *SAFE_GIT_PREFIX, *args], timeout=GIT_TIMEOUT, env=env)
     if done.returncode:
         # stderr can contain an authenticated remote URL; do not relay it.
         raise Failed("Git の公開前後の照合または送信が失敗した")
@@ -277,6 +343,7 @@ def publish(args: argparse.Namespace) -> int:
         destination = f"refs/heads/{args.branch}"
         git(args.dir, "push", "--no-follow-tags", "--recurse-submodules=no", "origin", f"{args.sha}:{destination}")
         remote_checked(args.dir, args.branch, args.sha)
+        git_env_unchanged()
         print("PUSH_ONLY")
         return 0
     if not args.repo or not args.base or not args.body_file or not args.title:
@@ -290,6 +357,7 @@ def publish(args: argparse.Namespace) -> int:
     destination = f"refs/heads/{args.branch}"
     git(args.dir, "push", "--no-follow-tags", "--recurse-submodules=no", "origin", f"{args.sha}:{destination}")
     remote_checked(args.dir, args.branch, args.sha)
+    git_env_unchanged()
     if args.set_upstream:
         set_tracking(args.dir, args.branch)
     url = created_pr_checked(args.dir, args.gh, args.repo, args.branch, args.base, args.sha, args.body_file, args.title)

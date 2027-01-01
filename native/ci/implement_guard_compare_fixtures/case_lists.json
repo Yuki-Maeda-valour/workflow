@@ -50,7 +50,7 @@
   },
   "H 信号": {
    "cases": 48,
-   "reads": 432,
+   "reads": 540,
    "skipped": {
     "compare": 0,
     "config-check": 0
@@ -82,7 +82,7 @@
   },
   "I 予算": {
    "cases": 9,
-   "reads": 152,
+   "reads": 160,
    "skipped": {
     "compare": 0,
     "config-check": 0
@@ -130,7 +130,7 @@
   },
   "O 予算": {
    "cases": 4,
-   "reads": 80,
+   "reads": 88,
    "skipped": {
     "compare": 0,
     "config-check": 0
@@ -224,7 +224,7 @@
   },
   "K 計画だけが変わる": {
    "count": 7,
-   "labels_sha256": "9a2b21d57f100a68221b447ea03f597dab6387258a3f38f2d797370ad34f4333"
+   "labels_sha256": "fe4adc15bee07d411964b47fa3f6b7ae0e1fbce151519fae1a252ff01112bd6e"
   },
   "L 判定": {
    "count": 4,
@@ -256,7 +256,7 @@
   },
   "O 特別なファイル(比較の前提の外)": {
    "count": 14,
-   "labels_sha256": "c5444331d1b04573cfe3e64aad591562e714972747f6f899430612ac42053f6b"
+   "labels_sha256": "dcf5076d5ef206105a1ff26008b7974ed430e169dfbb846d4429b96b817ac33f"
   },
   "O 読めない作業ファイル": {
    "count": 24,

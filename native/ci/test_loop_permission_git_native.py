@@ -57,14 +57,14 @@ class ComparatorTest(unittest.TestCase):
         cases = self.cases('git add safe.txt', 'git status', PATH=path, FAKE_GIT_PLAN=plan)
         quiet = lambda rows, cwd: [{'id': row['id'], **{key: value for key, value in reply('allow').items() if key != 'started'}} for row in rows]
         old, new = subject.Batches(self.world, native=quiet)(cases)
-        self.assertEqual([len(item['started']) for item in old], [2, 0])
+        self.assertEqual([len(item['started']) for item in old], [2, 1])
         self.assertEqual([len(item['started']) for item in new], [0, 0])
         first = [bytes.fromhex(word).decode() for word in old[0]['started'][0]['argv']]
         self.assertEqual((first[:2], first[-4:]), (['-C', str(self.world.wt)], ['--stage', '-z', '--', 'safe.txt']))
         self.assertIn(['GIT_NO_LAZY_FETCH'.encode().hex(), b'1'.hex()], old[0]['started'][0]['env'])
         tally = subject.base.Tally()
         subject.compare(tally, 'T', cases, old, new)
-        self.assertEqual(len([item for item in tally.found[subject.CATEGORIES[-1]] if '起動した git' in item[0]['id']]), 1)
+        self.assertEqual(len([item for item in tally.found[subject.CATEGORIES[-1]] if '起動した git' in item[0]['id']]), 2)
 
     def test_the_fake_tool_follows_the_plan(self):
         log = self.world.base / 'fake-check'

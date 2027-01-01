@@ -4,18 +4,18 @@ use dev_workflow_platform::diff_snapshot::process;
 use std::process::Command;
 const REPRESENTATIVE: [&[u8]; 5] = [b"x", b"a/b/c.ts", b".claude/x", b"src/app.ts", b"README.md"];
 pub fn matches(path: &[u8], ere: &[u8]) -> Result<bool> {
-    // `printf '%s' PATH | LC_ALL=C grep -Eiqz -- ERE` (372): the shell forks the
+    // `printf '%s' PATH | LC_ALL=C grep -Eiqz -- ERE` (404): the shell forks the
     // pipeline there, and grep's own assignment gives it that line.
-    process::fork(372);
+    process::fork(404);
     super::job();
     let mut grep = Command::new("grep");
     grep.args(["-Eiqz", "--"]).arg(os(ere)).env("LC_ALL", "C");
-    grep.envs(process::own_line(372));
+    grep.envs(process::own_line(404));
     process::pipeline_element(&mut grep);
     Ok(super::foreground(&mut grep, path)?.is_ok_and(|o| o.code == 0))
 }
 fn validate(ere: &[u8], line: u32) -> Result<()> {
-    // `printf '' | grep -Eqz -- ERE 2>/dev/null` (519 for one element, 556 for
+    // `printf '' | grep -Eqz -- ERE 2>/dev/null` (752 for one element, 789 for
     // the combined ERE).
     process::fork(line);
     super::job();
@@ -100,10 +100,10 @@ pub fn build(globs: &[Vec<u8>], eres: &[Vec<u8>]) -> Result<Vec<u8>> {
     }
     let mut parts = Vec::new();
     for g in globs {
-        // one="$(glob_to_ere "$g")" (536).
-        process::fork(536);
+        // one="$(glob_to_ere "$g")" (769).
+        process::fork(769);
         let one = glob(g);
-        validate(&one, 519)?;
+        validate(&one, 752)?;
         if all(&one)? {
             return Err(Failure::usage_bytes(joined(&[
                 "secret_paths が全パスに当たる: ".as_bytes(),
@@ -116,7 +116,7 @@ pub fn build(globs: &[Vec<u8>], eres: &[Vec<u8>]) -> Result<Vec<u8>> {
         if e.is_empty() {
             return Err(Failure::usage("--exclude に空の値は指定できない"));
         }
-        validate(e, 519)?;
+        validate(e, 752)?;
         if all(e)? {
             return Err(Failure::usage_bytes(joined(&[
                 "secret_paths が全パスに当たる: ".as_bytes(),
@@ -126,7 +126,7 @@ pub fn build(globs: &[Vec<u8>], eres: &[Vec<u8>]) -> Result<Vec<u8>> {
         parts.push(e.clone());
     }
     let combined = parts.join(&b'|');
-    validate(&combined, 556)?;
+    validate(&combined, 789)?;
     if all(&combined)? {
         return Err(Failure::usage_bytes(joined(&[
             "secret_paths が全パスに当たる: ".as_bytes(),

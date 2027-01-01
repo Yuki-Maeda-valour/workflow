@@ -9,6 +9,7 @@ use super::output::PyJson;
 use super::paths::PyPath;
 use super::plan::{Plan, Stop, Uncaught};
 use dev_workflow_platform::adopt_candidate::Entry;
+use std::cell::RefCell;
 
 pub(crate) const MAX_CANDIDATE: i64 = 8 * 1024 * 1024;
 pub(crate) const GIT_TIMEOUT: u32 = 30;
@@ -141,6 +142,14 @@ pub(crate) trait Precheck<D> {
         accept: Option<&[u8]>,
         env: &[(Vec<u8>, Vec<u8>)],
     ) -> Result<Child, Vec<u8>>;
+
+    /// 旧 `git_env`: git に渡す組。作れなければ旧版の停止の文。
+    fn git_env(
+        &self,
+        dir: &D,
+        root: &[u8],
+        env: &[(Vec<u8>, Vec<u8>)],
+    ) -> Result<Vec<dev_workflow_core::git_env::Pair>, Vec<u8>>;
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -279,12 +288,13 @@ pub(crate) fn adopt<O: Ops, C: Candidates, P: Precheck<O::Dir>>(
     ] {
         env.push((key.as_bytes().to_vec(), value.as_bytes().to_vec()));
     }
+    let env = RefCell::new(env);
     let git = |ops: &O, dir: &O::Dir, args: &[&[u8]]| -> Result<Child, Vec<u8>> {
         let mut argv = vec![b"git".to_vec()];
         argv.extend(SAFE_GIT_PREFIX.iter().map(|item| item.as_bytes().to_vec()));
         argv.extend(SAFE_GIT_TAIL.iter().map(|item| item.as_bytes().to_vec()));
         argv.extend(args.iter().map(|item| item.to_vec()));
-        ops.run(dir, &argv, &env, GIT_TIMEOUT)
+        ops.run(dir, &argv, &env.borrow(), GIT_TIMEOUT)
     };
     let relative = plan.relative.to_bytes();
     let mut repository = false;
@@ -305,12 +315,15 @@ pub(crate) fn adopt<O: Ops, C: Candidates, P: Precheck<O::Dir>>(
             Some(ArgValue::Text(value)) if !value.is_empty() => Some(value.as_slice()),
             _ => None,
         };
-        let result = convert(precheck.run(&root_dir, &plan.root.to_bytes(), accept, &env))?;
+        let root = plan.root.to_bytes();
+        let result = convert(precheck.run(&root_dir, &root, accept, &env.borrow()))?;
         if result.code != 0 {
             return Err(Stop::Caught(
                 [text::PRECHECK_REFUSED.as_bytes(), &lossy(&result.stderr)].concat(),
             ));
         }
+        let added = convert(precheck.git_env(&root_dir, &root, &env.borrow()))?;
+        env.borrow_mut().extend(added);
         if convert(git(ops, &root_dir, &[b"rev-parse", b"--show-toplevel"]))?.code != 0 {
             return Err(caught(text::WORKTREE_UNKNOWN));
         }

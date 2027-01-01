@@ -1,4 +1,4 @@
-//! 除外の判定・glob から ERE への変換・除外の列を増やす処理(旧版 174〜228 行)。
+//! 除外の判定・glob から ERE への変換・除外の列を増やす処理(旧版 237〜291 行)。
 use super::child::{self, grep, print_exclude_ere};
 use super::readers::{fs_bytes, nul_list};
 use super::{Cps, Guard, Result, fail};
@@ -6,7 +6,7 @@ use crate::commands::environment_guard::pystr::{cps, decode_fs};
 use crate::commands::host_check::py::splitlines;
 use std::collections::{BTreeSet, HashSet};
 
-/// 旧版 `excluded_paths`(174 行)。GNU の ERE・`LC_ALL=C`・大文字小文字の無視で、一度に分類する。
+/// 旧版 `excluded_paths`(237 行)。GNU の ERE・`LC_ALL=C`・大文字小文字の無視で、一度に分類する。
 pub fn excluded_paths(
     guard: &mut Guard<'_>,
     paths: impl IntoIterator<Item = Cps>,
@@ -45,7 +45,7 @@ pub fn excluded_paths(
     Ok(found)
 }
 
-/// 旧版 `secret_globs`(200 行)。`commit` が無ければ、今の profile だけの和集合。
+/// 旧版 `secret_globs`(263 行)。`commit` が無ければ、今の profile だけの和集合。
 pub fn secret_globs(guard: &mut Guard<'_>, commit: Option<&str>) -> Result<Vec<Cps>> {
     let done = child::secret_profiles(guard, commit)?;
     if done.returncode != 0 {
@@ -54,7 +54,7 @@ pub fn secret_globs(guard: &mut Guard<'_>, commit: Option<&str>) -> Result<Vec<C
     nul_list(&done.stdout)
 }
 
-/// 旧版 `glob_to_ere`(210 行)。
+/// 旧版 `glob_to_ere`(273 行)。
 fn glob_to_ere(guard: &mut Guard<'_>, glob: &[u32]) -> Result<Cps> {
     let glob = fs_bytes(glob)?;
     let done = print_exclude_ere(guard, &glob)?;
@@ -86,7 +86,7 @@ pub struct Columns {
     pub added: Vec<Cps>,
 }
 
-/// 旧版 `extend_columns`(219 行)。新しい glob だけを後ろに足す。前の項目は、並べ替えず、落とさない。
+/// 旧版 `extend_columns`(282 行)。新しい glob だけを後ろに足す。前の項目は、並べ替えず、落とさない。
 pub fn extend_columns(
     guard: &mut Guard<'_>,
     previous_globs: &[Cps],

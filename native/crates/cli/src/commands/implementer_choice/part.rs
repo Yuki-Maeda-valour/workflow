@@ -78,8 +78,9 @@ const REMOVED_ENV: [&str; 12] = [
 /// 子の環境から外す名前の始まり。
 const REMOVED_ENV_PREFIXES: [&str; 2] = ["GIT_CONFIG_KEY_", "GIT_CONFIG_VALUE_"];
 /// 子の環境へ足す値(遅延取得・任意のロック・入力の催促を止める)。
-const ADDED_ENV: [(&str, &str); 3] = [
+const ADDED_ENV: [(&str, &str); 4] = [
     ("GIT_NO_LAZY_FETCH", "1"),
+    ("GIT_ALLOW_PROTOCOL", "none"),
     ("GIT_OPTIONAL_LOCKS", "0"),
     ("GIT_TERMINAL_PROMPT", "0"),
 ];

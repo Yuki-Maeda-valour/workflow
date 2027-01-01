@@ -2018,5 +2018,13 @@
 "P-kind-link",
 "P-marker-start",
 "P-solve-names",
-"P-solve-not-utf8"
+"P-solve-not-utf8",
+"H-fetch-setting-worktree",
+"L-digest-same",
+"L-digest-other",
+"L-fetch-setting-credential",
+"L-git-env-hook",
+"L-git-env-word",
+"L-late-setting-fetch",
+"L-late-setting-merge"
 ]

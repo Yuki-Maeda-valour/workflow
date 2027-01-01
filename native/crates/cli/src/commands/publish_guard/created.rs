@@ -1,7 +1,7 @@
-//! 旧版の `created_pr_checked`(publish-guard.py:234-265)。本文を読み、`gh pr create` で PR を作り、`gh api` で照らす。
+//! 旧版の `created_pr_checked`(publish-guard.py:300-331)。本文を読み、`gh pr create` で PR を作り、`gh api` で照らす。
 //!
-//! - `gh` は 2 回だけ起動する(作成と照合)。再試行せず、違う PR を閉じない(:263)。
-//! - 照合の JSON は R4A の `json.rs`(Python の `json.loads` の写し)で読む。入れ子の上限は、旧版の :246 の深さで通る
+//! - `gh` は 2 回だけ起動する(作成と照合)。再試行せず、違う PR を閉じない(:329)。
+//! - 照合の JSON は R4A の `json.rs`(Python の `json.loads` の写し)で読む。入れ子の上限は、旧版の :312 の深さで通る
 //!   992 段(本家 3.10.11 の実測)。値の等価は Python の `==` と同じ(`True == 1`・`17.0 == 17`・符号位置の列)。
 use super::args::{Namespace, Value};
 use super::body;
@@ -18,7 +18,7 @@ use super::url::{self, PrUrl};
 
 const CREATE_FAILED: &str = "PR を作成できない";
 
-/// :246 の `json.loads` で通る入れ子の段の数(本家 3.10.11 の実測。993 段で `RecursionError`)。
+/// :312 の `json.loads` で通る入れ子の段の数(本家 3.10.11 の実測。993 段で `RecursionError`)。
 const JSON_DEPTH: usize = 992;
 
 /// `created_pr_checked` の引数(`publish` が形を確かめた後の値)。
@@ -33,7 +33,7 @@ struct Request<'a> {
     title: &'a [u32],
 }
 
-/// PR の経路の終わり(:295-297): PR を作って照らし、URL を標準出力へ出す。戻り値は終了値。
+/// PR の経路の終わり(:363-365): PR を作って照らし、URL を標準出力へ出す。戻り値は終了値。
 pub fn publish_created(
     py: &mut Py,
     context: &Context,
@@ -112,7 +112,7 @@ fn open_containers(text: &[u32], position: usize) -> usize {
     depth
 }
 
-/// :246 の `json.loads(view.stdout)`。
+/// :312 の `json.loads(view.stdout)`。
 ///
 /// C の走査の中で見つけた誤りは、その深さで `JSONDecodeError` を作る(Python の `__init__` を呼ぶ)ので、上限の近くの
 /// 3 段(990〜992)では、作る途中で `RecursionError` になる(本家 3.10.11 の実測)。`Expecting value` は、走査から
@@ -203,7 +203,7 @@ fn equals_number(value: Option<&PyJson>, number: &[u8]) -> bool {
     }
 }
 
-/// 照合(:249-262)。違えば偽。`data` は JSON の dict。
+/// 照合(:315-328)。違えば偽。`data` は JSON の dict。
 fn matches_request(data: &Items, found: &PrUrl, request: &Request, repo: [&[u32]; 3]) -> bool {
     let [_, owner, name] = repo;
     let expected_name = [owner, &[u32::from(b'/')], name].concat();
@@ -227,7 +227,7 @@ fn matches_request(data: &Items, found: &PrUrl, request: &Request, repo: [&[u32]
     check().unwrap_or(false)
 }
 
-/// `gh api` の標準出力を読んで照らす(:245-265)。
+/// `gh api` の標準出力を読んで照らす(:311-331)。
 fn check_view(
     context: &Context,
     output: &[u32],
@@ -242,7 +242,7 @@ fn check_view(
         }
     })?;
     let PyJson::Object(items) = &data else {
-        // `data.get("head")`(:250)。
+        // `data.get("head")`(:316)。
         return Err(Stop::Raised(Raised::single(
             Site::ViewType,
             Exception {
@@ -411,6 +411,7 @@ mod tests {
                 limits: super::super::Limits::PRODUCT,
                 child_limits: None,
                 executable: None,
+                git_envs: Default::default(),
             };
             let found = PrUrl {
                 url: text::lit(&format!("{}{number}", fixture.url)),

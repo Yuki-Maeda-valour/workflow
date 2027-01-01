@@ -1,4 +1,4 @@
-//! 子の起動(旧版 88〜118・121〜126 行)。外部のプログラムは `git` と `grep` だけで、旧版が起動する 3 つのスクリプトの
+//! 子の起動(旧版 148〜181・184〜189 行)。外部のプログラムは `git` と `grep` だけで、旧版が起動する 3 つのスクリプトの
 //! 代わりに、自分の実行ファイルを `argv[0]` を変えて起動する。
 //!
 //! 子の標準エラーは、認証の入った URL を含みうるので、どの経路でも利用者へ出さない。
@@ -8,7 +8,9 @@ use crate::commands::environment_guard::error::PyException;
 use crate::commands::environment_guard::pystr::cps;
 use crate::commands::secret_profiles::NAME as SECRET_PROFILES;
 use crate::commands::secret_profiles::process::{Launch, is_child_failure, launch, point, through};
+use dev_workflow_core::git_env::{self, Pair, Refusal};
 use dev_workflow_platform::adopt_candidate::own_executable_path;
+use dev_workflow_platform::environment_guard::take_sigint;
 use dev_workflow_platform::publish_guard::{Completed, PythonEnviron};
 use std::ffi::OsStr;
 use std::os::unix::ffi::OsStrExt;
@@ -19,6 +21,8 @@ use std::path::Path;
 pub const DIFF_SNAPSHOT: &str = "diff-snapshot.sh";
 /// origin の確かめの子の `argv[0]`。同じく、完全に一致するときだけ R4N の部品の入口へ入る。
 pub const ORIGIN_REPO: &str = "origin-repo.py";
+/// 設定の確認値の子の `argv[0]`。同じく R4N の部品の入口へ入る。
+pub const CONFIG_DIGEST: &str = "git-config-digest.py";
 
 /// 旧版の `SAFE_GIT_PREFIX`(51 行)。
 pub const SAFE_GIT_PREFIX: [&str; 26] = [
@@ -131,7 +135,7 @@ fn running_file_matches(found: &Identity) -> std::result::Result<(), &'static st
 
 // ---------------------------------------------------------------- 起動
 
-/// `run` を通す子の環境(92 行)。
+/// `run` を通す子の環境(152 行)。
 fn child_environ(environ: &PythonEnviron) -> PythonEnviron {
     let mut env = environ.clone();
     env.insert(b"GIT_NO_LAZY_FETCH", b"1");
@@ -140,7 +144,63 @@ fn child_environ(environ: &PythonEnviron) -> PythonEnviron {
     env
 }
 
-/// 旧版 `run`(88 行)の `except`。
+/// 組を作れたか、作れなかったか。
+const GIT_ENV_FAILED: &str = "git に渡す環境を作れない";
+
+/// 旧版 `git_env`。作れなければ `None`。前後で、自分の実行ファイルの実体を照らす。
+fn make_git_env(
+    executable: &Executable,
+    env: &PythonEnviron,
+    root: &[u8],
+    flags: &[&[u8]],
+) -> Result<Option<Vec<Pair>>> {
+    let path = executable.verified()?;
+    let made = git_env::from_child(&path, root, env, flags, &mut take_sigint);
+    crate::commands::secret_profiles::process::check()?;
+    let pairs = match made {
+        Ok(pairs) => Some(pairs),
+        Err(Refusal::Refused) => None,
+        Err(Refusal::Interrupted) => {
+            return Err(crate::commands::secret_profiles::process::interrupt().into());
+        }
+    };
+    executable.verified()?;
+    Ok(pairs)
+}
+
+/// 旧版 `git_env_for`。`run` の環境に足す組。
+fn git_env_for(guard: &mut Guard<'_>, env: &PythonEnviron, flags: &[&[u8]]) -> Result<Vec<Pair>> {
+    #[cfg(test)]
+    if guard.without_git_env {
+        return Ok(Vec::new());
+    }
+    if let Some(held) = guard.git_envs.get(&guard.root, env, flags) {
+        return Ok(held.to_vec());
+    }
+    let pairs = make_git_env(&guard.executable, env, &guard.root, flags)?
+        .ok_or_else(|| fail(GIT_ENV_FAILED))?;
+    guard.git_envs.keep(&guard.root, env, flags, pairs.clone());
+    Ok(pairs)
+}
+
+/// 組を先に作って控える。
+pub fn prepare_git_env(guard: &mut Guard<'_>, flags: &[&[u8]]) -> Result<()> {
+    let env = child_environ(&guard.environ);
+    git_env_for(guard, &env, flags).map(drop)
+}
+
+/// 旧版 `git_env_unchanged`。組は git を動かす前の設定の名前なので、後で変わっていれば止まる。
+pub fn git_env_unchanged(guard: &mut Guard<'_>) -> Result<()> {
+    let env = child_environ(&guard.environ);
+    let make = |root: &[u8], flags: &[&[u8]]| make_git_env(&guard.executable, &env, root, flags);
+    if guard.git_envs.unchanged(make)? {
+        Ok(())
+    } else {
+        Err(fail("git の設定が取り込みの間に変わった"))
+    }
+}
+
+/// 旧版 `run`(89 行)の `except`。
 fn run_failure(error: PyException) -> Failure {
     if error.is_instance("TimeoutExpired") {
         fail_from("外部コマンドが時間切れ", error)
@@ -151,18 +211,34 @@ fn run_failure(error: PyException) -> Failure {
     }
 }
 
-/// 旧版 `git_rc`(101 行)。`extra` は安全用のオプションの後に足す引数。
+/// 旧版 `git_rc`(160 行)。`extra` は安全用のオプションの後に足す引数。
 pub fn git_rc<A: AsRef<[u8]>>(
     guard: &mut Guard<'_>,
     extra: &[&str],
     args: &[A],
     seconds: f64,
 ) -> Result<(i32, Vec<u8>)> {
+    git_rc_with(guard, extra, args, seconds, &[])
+}
+
+/// `git_rc` の、組を作る子に `flags` を渡す形。`config` は、組の無い元の設定を読む。
+fn git_rc_with<A: AsRef<[u8]>>(
+    guard: &mut Guard<'_>,
+    extra: &[&str],
+    args: &[A],
+    seconds: f64,
+    flags: &[&[u8]],
+) -> Result<(i32, Vec<u8>)> {
     let mut argv = vec![b"git".to_vec(), b"-C".to_vec(), guard.root.clone()];
     let options = SAFE_GIT_PREFIX.iter().chain(extra);
     argv.extend(options.map(|arg| arg.as_bytes().to_vec()));
     argv.extend(args.iter().map(|arg| arg.as_ref().to_vec()));
-    let env = child_environ(&guard.environ);
+    let mut env = child_environ(&guard.environ);
+    if args.first().map(AsRef::as_ref) != Some(b"config") {
+        for (name, value) in git_env_for(guard, &env, flags)? {
+            env.insert(&name, &value);
+        }
+    }
     let spec = Launch {
         args: &argv,
         env: &env,
@@ -182,7 +258,7 @@ fn command_name<A: AsRef<[u8]>>(args: &[A]) -> String {
     String::from_utf8_lossy(name).into_owned()
 }
 
-/// 旧版 `git`(107 行)。0 でない終了値は失敗。
+/// 旧版 `git`(169 行)。0 でない終了値は失敗。
 pub fn git<A: AsRef<[u8]>>(guard: &mut Guard<'_>, extra: &[&str], args: &[A]) -> Result<Vec<u8>> {
     let done = git_rc(guard, extra, args, guard.limits.git)?;
     succeeded(args, done)
@@ -196,14 +272,14 @@ fn succeeded<A: AsRef<[u8]>>(args: &[A], (code, out): (i32, Vec<u8>)) -> Result<
 }
 
 /// 通信の上限と `MERGE_FLAGS` を使う `git_rc`(取り込みと、その中断)。
-pub fn net_rc<A: AsRef<[u8]>>(guard: &mut Guard<'_>, args: &[A]) -> Result<i32> {
-    let (code, _) = git_rc(guard, &MERGE_FLAGS, args, guard.limits.net)?;
+pub fn net_rc<A: AsRef<[u8]>>(guard: &mut Guard<'_>, args: &[A], flags: &[&[u8]]) -> Result<i32> {
+    let (code, _) = git_rc_with(guard, &MERGE_FLAGS, args, guard.limits.net, flags)?;
     Ok(code)
 }
 
 /// 通信の上限と `MERGE_FLAGS` を使う `git`(fetch と commit)。
-pub fn net<A: AsRef<[u8]>>(guard: &mut Guard<'_>, args: &[A]) -> Result<()> {
-    let done = git_rc(guard, &MERGE_FLAGS, args, guard.limits.net)?;
+pub fn net<A: AsRef<[u8]>>(guard: &mut Guard<'_>, args: &[A], flags: &[&[u8]]) -> Result<()> {
+    let done = git_rc_with(guard, &MERGE_FLAGS, args, guard.limits.net, flags)?;
     succeeded(args, done).map(drop)
 }
 
@@ -234,7 +310,7 @@ pub fn own(guard: &mut Guard<'_>, name: &str, args: &[&[u8]], seconds: f64) -> R
     Ok(done)
 }
 
-/// 旧版 `precheck`(121 行)。承認の要る物が 1 つでもあれば止まる。
+/// 旧版 `precheck`(184 行)。承認の要る物が 1 つでもあれば止まる。
 pub fn precheck(guard: &mut Guard<'_>) -> Result<()> {
     let root = guard.root.clone();
     let args = [&b"--cwd"[..], &root, b"--precheck"];
@@ -243,6 +319,17 @@ pub fn precheck(guard: &mut Guard<'_>) -> Result<()> {
         return Err(fail(
             "事前検査が止めた(filter・include・textconv・インデックスの印など、承認が要る設定がある。人が取り込む)",
         ));
+    }
+    Ok(())
+}
+
+/// `git-config-digest.py --dir <root> --expect <digest>`。設定が、控えた値のままかを確かめる。
+pub fn config_digest(guard: &mut Guard<'_>, expected: &[u8]) -> Result<()> {
+    let root = guard.root.clone();
+    let args = [&b"--dir"[..], &root, b"--expect", expected];
+    let done = own(guard, CONFIG_DIGEST, &args, guard.limits.tool)?;
+    if done.returncode != 0 {
+        return Err(fail("git の設定が控えた値と違うか、確かめられない"));
     }
     Ok(())
 }
@@ -274,7 +361,7 @@ pub fn origin_repo(guard: &mut Guard<'_>) -> Result<Vec<u8>> {
     Ok(done.stdout)
 }
 
-/// `grep -Eiz -- <expression>`(183 行)。子の環境には `LC_ALL=C` だけを足す。
+/// `grep -Eiz -- <expression>`(246 行)。子の環境には `LC_ALL=C` だけを足す。
 pub fn grep(guard: &mut Guard<'_>, expression: Vec<u8>, input: &[u8]) -> Result<Completed> {
     let argv = [
         b"grep".to_vec(),
@@ -351,7 +438,7 @@ mod tests {
         assert_eq!(seen(&dir), expected);
         let failure = message(git(&mut guard, &[], &["show", "x"]));
         assert_eq!(failure, "git show が失敗した");
-        assert_eq!(message(net(&mut guard, &["show", "x"])), failure);
+        assert_eq!(message(net(&mut guard, &["show", "x"], &[])), failure);
         let options = [&SAFE_GIT_PREFIX[..], &MERGE_FLAGS].concat().join(",");
         let expected = format!("1|0|1||kept|-C,{},{options},show,x,\n", root.display());
         assert_eq!(seen(&dir), expected);
@@ -431,8 +518,8 @@ mod tests {
         assert_eq!(message(origin_repo(&mut held)), late);
         let mut held = guard();
         held.limits.net = 0.2;
-        assert_eq!(message(net(&mut held, &["x"])), late);
-        assert_eq!(message(net_rc(&mut held, &["x"])), late);
+        assert_eq!(message(net(&mut held, &["x"], &[])), late);
+        assert_eq!(message(net_rc(&mut held, &["x"], &[])), late);
         let mut held = guard();
         held.limits.grep = 0.2;
         let failure = message(grep(&mut held, b"x".to_vec(), b"x"));

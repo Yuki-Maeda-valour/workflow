@@ -79,7 +79,7 @@
 **下準備**(環境検査を通った後に行う)
 
 - `git` の有無を確かめ(無ければ理由コード `tool-missing`)、git のローカルな環境変数(`git rev-parse --local-env-vars` の列と `GIT_CONFIG_KEY_<n>`・`GIT_CONFIG_VALUE_<n>`)を外し、`GIT_NO_LAZY_FETCH=1` を付ける。`GIT_CONFIG_GLOBAL`・`GIT_CONFIG_SYSTEM`・`GIT_CONFIG_NOSYSTEM` は利用者の側の値として残す
-- `loop.sh` 自身の git には [base-commit.md](../../do-task/references/base-commit.md) の安全用のオプション(`-c core.hooksPath=/dev/null -c core.fsmonitor=` ほか)を付ける。このオプションが無いと `git worktree add` が post-checkout hook を実行する
+- `loop.sh` 自身の git には [base-commit.md](../../do-task/references/base-commit.md) の安全用のオプション(`-c core.hooksPath=/dev/null -c core.fsmonitor=` ほか)を付ける。このオプションが無いと `git worktree add` が post-checkout hook を実行する。設定にある hook は、`diff-snapshot.sh --git-env` が作る環境で無効にする
 - ネットワークに出うる git(`ls-remote`・`worktree add`〈LFS の checkout が取りに行く〉)は、`GIT_TERMINAL_PROMPT=0`・stdin を `/dev/null`・`setsid`・タイムアウト(`--net-timeout`。`worktree add` は 600 秒で固定)で実行する(夜中に認証を尋ねられて固まらないように)。以下「ネットワークの規則」と呼ぶ
 
 **検査**
@@ -604,6 +604,11 @@ H47 の起動前検査は危険な直接 allow を拒否するもので、すべ
   - 裸のコマンド名は PATH で探すため追加判定から除く。書き込み先だけが拒否理由なら `protected`、用途が確定しない引数の拒否は `other` とする。既存のリンク検査も維持する。
   - W の例外は維持する。`.claude/reviews` 内の cwd からの操作、通常 cwd から W を指定する操作、`.claude` からの `touch grasp.md`・`touch reviews/out`・`echo > reviews/out` は許す。`.claude/worktrees` の保護判定の除外も維持する。
   - 任意コマンドの引数の意味は推測しない。そのため `.claude` 内の `git checkout -- grasp.md` は `checkout`、`echo data > reviews/out` は `data` も保護パス候補となり、保守的に拒否する。通常 cwd の裸名を一律にパス扱いする変更はしない。短いオプションに連結した値の一般解析や、任意プログラム内部のアクセス・検査後の差し替えは保証しない(§10)。
+- **設定にある hook の扱い**: git 2.54 以上では、設定(`hook.<名前>.command`)でも hook を足せる。
+  - 受け付ける `-c` に、`hook.<名前>.enabled=false` の形を足す。名前は英数字と `.`・`_`・`-` だけで、値は `false` だけ。`push` の共通オプションは、この形を除いてから固定の並びと比べる。
+  - 打ち消していない hook があるときなどは、Git と同じ行に並べた部分を厳しく判定する。Git とほかの操作を、別々の呼び出しに分ける。
+  - 設定を 3 秒以内に読めないとき・答えの形が違うとき・hook の名前を UTF-8 で読めないときは `deny(other)` にする(ほかの設定の値の文字コードは問わない)。
+  - hook の打ち消しは、[base-commit.md](../../do-task/references/base-commit.md) の「設定の hook の打ち消しと、git の形」のとおりに行う。
 - **再帰削除の対象と子孫の検査**([Issue #173](https://github.com/Yuki-Maeda-valour/workflow/issues/173)、#107 H26): `rm -r`・`-R` は、対象だけでなく削除される子孫にも既存の保護パスと W の規則を適用する。worktree 自体は `deny(other)`、許されない保護対象を含む場合は `deny(protected)` にする。絶対・相対パス、末尾 `/`、`.`・`..`、親リンクを解決した場所で判定する。
   - 子孫は明示的なスタックで列挙し、symlink の先を辿らない。末尾 `/` の無い最終リンクもリンク自体の削除として扱う。通常領域のリンクが保護先を指すだけなら、そのリンクを含む通常ディレクトリの削除は許す。保護領域内のリンク自体には W の例外を与えない。
   - 末尾 `/` 付きの最終リンクは実体を対象として検査する。GNU rm は `rm -rf link/`・`link//` でリンク先の内容を消し得るためで、多段リンクも同じ。元のリンクの置き場所とリンク先の両方が worktree 内でなければ拒否する。`link/.`・`link/..` も実体側で判定する。コマンドの実行成功を保証するものではない。

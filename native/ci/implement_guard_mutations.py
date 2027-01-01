@@ -314,8 +314,10 @@ def retake_failures(group, stdout, stderr):
     count = compare_failures(group, stdout, stderr)
     rows = re.findall(r'^  異常: (.*)$', stdout, re.M)
     other = [row for row in rows if not re.search(r'compare(?: --run-rc \d+)?\(記録 [OR]\)', row)]
-    if other or len(rows) != count:
-        raise AssertionError(f'変異の誤り: compare の読みの違いでない失敗がある(失敗 {count} 件・行 {len(rows)}): {other[:3]}')
+    # 新しい git の件(reftable)は、群を絞っても流れる。失敗の行は、全部の群の失敗の数と比べる
+    total = sum(int(failed) for failed in re.findall(r'^S3I-C: 群 .*: \d+ 件・組 \d+・失敗 (\d+) 件', stdout, re.M))
+    if other or len(rows) != total:
+        raise AssertionError(f'変異の誤り: compare の読みの違いでない失敗がある(失敗 {total} 件・行 {len(rows)}): {other[:3]}')
     return count
 
 

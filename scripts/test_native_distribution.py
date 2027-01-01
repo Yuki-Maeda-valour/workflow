@@ -568,8 +568,8 @@ class LegacyScriptBytesTest(unittest.TestCase):
         actual = {name: hashlib.sha256((folder / name).read_bytes()).hexdigest()
                   for name in ("implement-guard.sh", "diff-snapshot.sh")}
         self.assertEqual(actual, {
-            "implement-guard.sh": "42f34a93deebac59b6a6d36fb7a88b5ee408cc24fbf101da93acdd65dcaebf1a",
-            "diff-snapshot.sh": "aa6c5b71368ddd7b9a12d4af62d6ead8518a6560fe05b7b23f03a512e84f04fe"})
+            "implement-guard.sh": "3f31dad7cf30390ade65d3490476dfe65b0568cb9b891b50508483756911b4e9",
+            "diff-snapshot.sh": "fb5cd51906780495d0af7bb87a187c4b90cd10df8fdb94712d46607f9538414e"})
 
 
 class NativeGitModeTest(unittest.TestCase):

@@ -1,5 +1,5 @@
-//! S3I-B: Git で取る 5 要素(Task 2.5)。`collect_git … take|compare` :2070-2174・`git_path_abs` :2049-2069・
-//! `fs_meta_lines` :1968-1998・`hooks_listing` :1945-1959・`config_file_digest` :1960-1967。
+//! S3I-B: Git で取る 5 要素(Task 2.5)。`collect_git … take|compare` :2126-2236・`git_path_abs` :2105-2125・
+//! `fs_meta_lines` :2024-2054・`hooks_listing` :2001-2015・`config_file_digest` :2016-2023。
 //! 使い捨てのインデックス(`GIT_INDEX_FILE=.work/index.tmp`)を必ず通す。`hooks.list` はメモリに持つ。
 //! `collect_git` は `||` の左辺で呼ばれるので、中では errexit が効かない(失敗は 1 つずつ拾う)。
 use super::git::{Form, In, Launch, Out};
@@ -125,6 +125,13 @@ impl Take<'_> {
         ok
     }
 
+    /// 組を 1 回作る分の予約。
+    pub fn reserve_guard_env(&mut self) -> bool {
+        let ok = self.config.budget.reserve_git(super::guard_env::READS);
+        self.sync_budget();
+        ok
+    }
+
     fn collect_fail(&mut self, text: &str) -> Flow<bool> {
         self.g.collect_err = text.as_bytes().to_vec();
         let err = self.g.collect_err.clone();
@@ -139,7 +146,7 @@ impl Take<'_> {
         Ok(false)
     }
 
-    /// `git_path_abs` :2049-2069(`RP` に入れる)。
+    /// `git_path_abs` :2105-2125(`RP` に入れる)。
     fn git_path_abs(&mut self, hooks: bool, name: &[u8]) -> Flow<bool> {
         // local which="$1" name="$2" fmt p rc
         self.vars.enter();
@@ -171,7 +178,12 @@ impl Take<'_> {
             } else {
                 sites::GIT_PATH_STD.line
             };
-            let mut rc = self.capture_path(line, args, "git-path")?;
+            let form = if hooks {
+                Form::Substitution
+            } else {
+                self.guard_form(true)
+            };
+            let mut rc = self.capture_form(line, form, args, "git-path")?;
             let p = self.g.cap.clone();
             self.set("p", &p);
             if p.first() == Some(&b'-') {
@@ -201,7 +213,7 @@ impl Take<'_> {
         let mut listing = Vec::new();
         // 旧版は `done 3< <(find … | sort -z)`。find と sort の地点で罠が動くと、親が終わった後にプロセス置換の
         // 子が閉じた読み口へ書いて SIGPIPE(141)で止まり、受け継いだ ERR の罠の文を出す(基準の容器で測った)。
-        self.shell.take.orphan_err = "ERROR [internal] 予期しない失敗(終了コード 141・行 1945)"
+        self.shell.take.orphan_err = "ERROR [internal] 予期しない失敗(終了コード 141・行 2001)"
             .as_bytes()
             .to_vec();
         self.shell.tool_point("find-hooks")?;
@@ -213,7 +225,7 @@ impl Take<'_> {
         if failed {
             // `find … 2>/dev/null | sort -z` が pipefail で 1 になり、プロセス置換の子で ERR の罠が文を出して終わる。
             // 親のループは、届いた名前で続く(終了値と記録は変わらない。基準の容器で測った)。
-            self.shell.child_err_echo(1, 1945);
+            self.shell.child_err_echo(1, 2001);
         }
         for p in found {
             self.set("p", &p);
@@ -316,7 +328,7 @@ impl Take<'_> {
         self.shell.after(site, true, 0)
     }
 
-    /// `fs_meta_lines` :1968-1998。
+    /// `fs_meta_lines` :2024-2054。
     fn fs_meta_lines(
         &mut self,
         hp: &[u8],
@@ -389,7 +401,7 @@ impl Take<'_> {
             ],
         )?;
         // cat "$list"(1 回の書き出し)。
-        self.parent_fork(1984);
+        self.parent_fork(2040);
         if fault(self.shell, "fail:cat-hooks").is_some() {
             // 何も書かずに失敗した形。行が欠けるので、hooks の違いになる。
         } else if let Some(sink) = self.meta_sink.as_mut() {
@@ -446,23 +458,19 @@ impl Take<'_> {
         Ok(())
     }
 
-    /// git の起動(前景・stdout と stderr をファイルへ)。`io` は (stdin, stdout, stderr)。`notice` は、git が
-    /// 信号で終わったときに bash が出す知らせ。
+    /// git の起動(前景・stdout と stderr をファイルへ。関数 `guard_git` を通す)。`io` は (stdin, stdout, stderr)。
     fn git_to_files(
         &mut self,
         line: u32,
-        notice: sites::Notice,
         args: Vec<Vec<u8>>,
         io: (In, Out, Out),
         temp: Vec<(&'static str, Vec<u8>)>,
         label: &str,
     ) -> Flow<i32> {
-        let mut launch = Launch::new(line, Form::Foreground, b"git", args);
+        let mut launch = Launch::new(line, self.guard_form(false), b"git", args);
+        launch.fork_line = sites::GUARD_GIT.line;
         (launch.stdin, launch.stdout, launch.stderr) = io;
         launch.temp = temp;
-        launch.notice = Some(notice);
-        // collect_git の中の一時の代入つきの命令の後は、関数の始まりの行(:2070)で作り直す。
-        launch.restore_line = sites::COLLECT_META_BLOCK.line;
         self.foreground(launch, label)
     }
 
@@ -499,6 +507,16 @@ impl Take<'_> {
         self.set("COLLECT_UNMERGED", "0");
         let work = self.shell.work.clone().unwrap_or_default();
         let budget_text = "設定本文の読取予算を超える";
+        // git に渡す環境は、集め始める前に 1 回作って使い回す。
+        if !self.reserve_guard_env() {
+            return self.collect_fail(budget_text);
+        }
+        let top = self.g.top.clone();
+        if !self.new_guard_env(&top)? {
+            return self.collect_fail("git に渡す環境を作れない");
+        }
+        self.g.top_env = self.g.guard_env.clone();
+        self.vars.set_array("TOP_ENV");
         // ④ HEAD
         self.set("rc", "0");
         if !self.reserve_git_one() {
@@ -507,7 +525,7 @@ impl Take<'_> {
         let args = argv(&[GIT_PRE, &[b"rev-parse", b"--verify", b"--quiet", b"HEAD"]]);
         let (rc, mut head) = self.substitution(
             sites::COLLECT_HEAD.line,
-            Form::Substitution,
+            self.guard_form(true),
             args,
             Out::DevNull,
             Vec::new(),
@@ -542,7 +560,6 @@ impl Take<'_> {
         let args = argv(&[GIT_PRE, &[b"ls-files", b"-s", b"-z"]]);
         if self.git_to_files(
             sites::COLLECT_LS_FILES.line,
-            sites::NOTICE_LS_FILES,
             args,
             (
                 In::Inherit,
@@ -556,7 +573,7 @@ impl Take<'_> {
             return self.collect_fail("ls-files -s が失敗した");
         }
         let index_tmp = [work.as_slice(), b"/index.tmp"].concat();
-        self.parent_fork(2092);
+        self.parent_fork(2153);
         if fault(self.shell, "fail:rm-index-tmp").is_none()
             && let Err(error) = std::fs::remove_file(path(&index_tmp))
         {
@@ -572,7 +589,6 @@ impl Take<'_> {
         let args = argv(&[GIT_PRE, &[b"update-index", b"-z", b"--index-info"]]);
         if self.git_to_files(
             sites::COLLECT_UPDATE_INDEX.line,
-            sites::NOTICE_UPDATE_INDEX,
             args,
             (
                 In::File(stage.clone()),
@@ -589,10 +605,11 @@ impl Take<'_> {
         if !self.reserve_git_one() {
             return self.collect_fail(budget_text);
         }
+        self.vars.local_set("tree_git", "guard_git");
         let args = argv(&[GIT_PRE, &[b"write-tree"]]);
         let (rc, mut tree) = self.substitution(
             sites::COLLECT_WRITE_TREE.line,
-            Form::Substitution,
+            self.guard_form(true),
             args,
             Out::File(git_err.clone()),
             vec![("GIT_INDEX_FILE", index_tmp.clone())],
@@ -610,7 +627,6 @@ impl Take<'_> {
             let args = argv(&[GIT_PRE, &[b"ls-files", b"-u", b"-z"]]);
             let failed = self.git_to_files(
                 sites::COLLECT_LS_UNMERGED.line,
-                sites::NOTICE_LS_UNMERGED,
                 args,
                 (In::Inherit, Out::File(unmerged.clone()), Out::DevNull),
                 Vec::new(),
@@ -640,7 +656,7 @@ impl Take<'_> {
         let args = argv(&[GIT_PRE, &[b"symbolic-ref", b"-q", b"HEAD"]]);
         let (rc, mut branch) = self.substitution(
             sites::COLLECT_SYMBOLIC_REF.line,
-            Form::Substitution,
+            self.guard_form(true),
             args,
             Out::DevNull,
             Vec::new(),
@@ -672,7 +688,6 @@ impl Take<'_> {
         ]);
         if self.git_to_files(
             sites::COLLECT_FOR_EACH_REF.line,
-            sites::NOTICE_FOR_EACH_REF,
             args,
             (
                 In::Inherit,
@@ -798,7 +813,7 @@ impl Take<'_> {
             let args = argv(&[GIT_PRE, &[b"hash-object", b"-t", b"tree", b"/dev/null"]]);
             let (rc, value) = self.substitution(
                 sites::COLLECT_HASH_OBJECT.line,
-                Form::Substitution,
+                self.guard_form(true),
                 args,
                 Out::DevNull,
                 Vec::new(),
@@ -832,7 +847,6 @@ impl Take<'_> {
         args.push(exclude.clone());
         if self.git_to_files(
             sites::COLLECT_DIFF.line,
-            sites::NOTICE_DIFF,
             args,
             (
                 In::Inherit,
@@ -868,7 +882,6 @@ impl Take<'_> {
         args.push(exclude);
         if self.git_to_files(
             sites::COLLECT_STATUS.line,
-            sites::NOTICE_STATUS,
             args,
             (
                 In::Inherit,
@@ -894,7 +907,6 @@ impl Take<'_> {
         ]);
         let rc = self.git_to_files(
             sites::COLLECT_STASH_VERIFY.line,
-            sites::NOTICE_STASH_VERIFY,
             args,
             (In::Inherit, Out::DevNull, Out::DevNull),
             Vec::new(),
@@ -915,7 +927,6 @@ impl Take<'_> {
                 ]);
                 if self.git_to_files(
                     sites::COLLECT_STASH_REFLOG.line,
-                    sites::NOTICE_STASH_REFLOG,
                     args,
                     (In::Inherit, Out::File(stash), Out::File(git_err)),
                     Vec::new(),

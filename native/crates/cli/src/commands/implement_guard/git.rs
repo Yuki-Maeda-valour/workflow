@@ -35,6 +35,8 @@ pub enum Form {
         unset: Vec<&'static str>,
         set: Vec<(&'static str, Vec<u8>)>,
         in_subshell: bool,
+        /// 状態を集める git に渡す組(関数 `guard_git`・`context_real_git` を通す起動)。空なら起動しない。
+        pairs: Option<Vec<dev_workflow_core::git_env::Pair>>,
     },
     /// `env -i <名前>=<値>… git …`。
     EnvClear { set: Vec<(&'static str, Vec<u8>)> },
@@ -87,6 +89,8 @@ pub struct Launch {
     pub fork_line: u32,
     /// 前景の子が信号で終わったとき、bash が知らせの行を出す起動(行と、命令の字面)。出ない起動は `None`。
     pub notice: Option<sites::Notice>,
+    /// この時刻を過ぎたら止めて、終了値 124 にする(stdout を取る起動だけ)。
+    pub deadline: Option<std::time::Instant>,
 }
 
 impl Launch {
@@ -104,7 +108,13 @@ impl Launch {
             restore_line: 0,
             fork_line: 0,
             notice: None,
+            deadline: None,
         }
+    }
+
+    /// 旧版の関数(`guard_git`・`context_real_git`)を通す起動か。
+    pub fn guarded(&self) -> bool {
+        matches!(&self.form, Form::EnvUnset { pairs: Some(_), .. })
     }
 }
 
@@ -378,12 +388,26 @@ impl Runner {
                 map.remove(b"_".as_slice());
             }
         }
-        if let Form::EnvUnset { unset, set, .. } = form {
+        if let Form::EnvUnset {
+            unset, set, pairs, ..
+        } = form
+        {
             for name in unset {
                 map.remove(name.as_bytes());
             }
+            // 組を作る git は、旧版では隣の bash の子。その bash は起動の時に、フォルダでない `OLDPWD` を捨て、
+            // `PWD` をいつも渡す。
+            if set.iter().any(|(name, _)| *name == "GIT_ALLOW_PROTOCOL") {
+                map.retain(|name, old| name != b"OLDPWD" || super::paths::is_dir(old));
+                if let Some(pwd) = &self.pwd {
+                    map.insert(b"PWD".to_vec(), pwd.clone());
+                }
+            }
             for (name, value) in set {
                 map.insert(name.as_bytes().to_vec(), value.clone());
+            }
+            for (name, value) in pairs.iter().flatten() {
+                map.insert(name.clone(), value.clone());
             }
         }
         map.into_iter().map(|(n, v)| entry(&n, &v)).collect()
@@ -813,7 +837,17 @@ pub fn run(
         };
         Box::new(move || os::spawn_child(&spec))
     };
-    let pid = make_child(shell, fork_point, &mut spawn);
+    // 前景の `guard_git` は関数なので、bash の fork の文は、関数のリダイレクトの先へ入る。
+    let redirected = launch.guarded()
+        && !matches!(
+            launch.form,
+            Form::EnvUnset {
+                in_subshell: true,
+                ..
+            }
+        );
+    let messages = redirected.then_some(&launch.stderr);
+    let pid = make_child(shell, fork_point, messages, &mut spawn);
     drop(spawn);
     drop(opened);
     let pid = match pid {
@@ -837,10 +871,17 @@ pub fn run(
         };
     }
     let mut stdout = Vec::new();
+    let mut stopped = false;
     if let Some((read, write)) = capture {
         drop(write);
         let mut buffer = vec![0u8; 65536];
+        let mut stop = launch.deadline.map(|end| Stop { end, sent: 0 });
         loop {
+            if let Some(stop) = stop.as_mut()
+                && !stop.wait(read.as_fd(), pid)
+            {
+                break;
+            }
             match os::read_once(read.as_fd(), &mut buffer) {
                 Ok(0) => break,
                 Ok(n) => stdout.extend_from_slice(buffer.get(..n).unwrap_or_default()),
@@ -848,10 +889,19 @@ pub fn run(
                 Err(_) => break,
             }
         }
+        stopped = stop.is_some_and(|stop| stop.sent > 0);
     }
-    let (status, killed) = wait_foreground(pid);
-    if launch.restore_line != 0 && !launch.temp.is_empty() && !subshell {
-        vars.remake_at(launch.restore_line);
+    let (mut status, mut killed) = wait_foreground(pid);
+    if stopped {
+        (status, killed) = (124, None);
+    }
+    if !launch.temp.is_empty() && !subshell {
+        if launch.guarded() {
+            // 関数の一時の代入は、関数を出るときに消える(次の fork で作り直す)。
+            vars.mark();
+        } else if launch.restore_line != 0 {
+            vars.remake_at(launch.restore_line);
+        }
     }
     Done {
         status,
@@ -859,6 +909,36 @@ pub fn run(
         pid: None,
         killed,
         fork_failed: None,
+    }
+}
+
+/// 上限の時刻を過ぎた子の止め方(`timeout -k 1`: SIGTERM の 1 秒後に SIGKILL)。
+struct Stop {
+    end: std::time::Instant,
+    sent: u8,
+}
+
+impl Stop {
+    /// 読めるようになるまで待つ。子を止め切ったら偽。
+    fn wait(&mut self, fd: std::os::fd::BorrowedFd<'_>, pid: i32) -> bool {
+        use dev_workflow_platform::runner_process::wait_readable;
+        loop {
+            let now = std::time::Instant::now();
+            if self.end > now {
+                if wait_readable(fd, self.end - now) {
+                    return true;
+                }
+                continue;
+            }
+            let signal = match self.sent {
+                0 => os::SIGTERM,
+                1 => os::SIGKILL,
+                _ => return false,
+            };
+            self.sent += 1;
+            self.end = now + std::time::Duration::from_secs(1);
+            let _ = os::send_signal(pid, signal);
+        }
     }
 }
 
@@ -870,6 +950,7 @@ pub const FORK_FAILED: i32 = 254;
 fn make_child(
     shell: &mut Shell,
     point: &str,
+    messages: Option<&Out>,
     spawn: &mut dyn FnMut() -> std::io::Result<i32>,
 ) -> Result<i32, i32> {
     let mut wait = 1u64;
@@ -883,24 +964,33 @@ fn make_child(
             Err(error) => error.raw_os_error().unwrap_or(os::errno::EIO),
         };
         if errno == os::errno::EAGAIN && wait < 16 {
-            fork_message(shell, "fork: retry: ", errno);
+            fork_message(shell, messages, "fork: retry: ", errno);
             if pause(shell, wait) {
                 wait *= 2;
                 continue;
             }
         }
-        fork_message(shell, "fork: ", errno);
+        fork_message(shell, messages, "fork: ", errno);
         return Err(errno);
     }
 }
 
-/// bash の `sys_error`(行の番号を付けない形)。
-fn fork_message(shell: &mut Shell, head: &str, errno: i32) {
+/// bash の `sys_error`(行の番号を付けない形)。`messages` は、関数のリダイレクトの先。
+fn fork_message(shell: &mut Shell, messages: Option<&Out>, head: &str, errno: i32) {
     let mut text = SCRIPT_NAME.to_vec();
     text.extend_from_slice(b": ");
     text.extend_from_slice(head.as_bytes());
     text.extend_from_slice(super::strerror(errno).as_bytes());
-    shell.raw_stderr_line(&text);
+    match messages {
+        Some(Out::DevNull) => {}
+        Some(Out::File(path)) => {
+            text.push(b'\n');
+            if let Ok(file) = os::open_redirect(path, os::Redirect::Append) {
+                let _ = os::write_once(std::os::fd::AsFd::as_fd(&file), &text);
+            }
+        }
+        _ => shell.raw_stderr_line(&text),
+    }
 }
 
 /// `sleep(<秒>)`。罠の信号を受けたら途中で戻り、偽を返す。
@@ -1012,6 +1102,7 @@ mod tests {
             unset: vec!["GIT_OBJECT_DIRECTORY"],
             set: Vec::new(),
             in_subshell: false,
+            pairs: None,
         };
         let clear = |set| Form::EnvClear { set };
         // 受け継いだ PATH は、そのまま使う。

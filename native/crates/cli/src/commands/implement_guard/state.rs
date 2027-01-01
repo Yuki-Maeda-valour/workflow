@@ -1,5 +1,5 @@
-//! 保護領域の確かめ: `init_excl` :559-564、`check_state_dir` :644-671、`open_state` :2271-2280、
-//! `verify_digests` :2264-2270、`snapshot_digest` :673-684、`state_fail` :2253-2262、`WORK` の作成
+//! 保護領域の確かめ: `init_excl` :559-564、`check_state_dir` :644-671、`open_state` :2336-2345、
+//! `verify_digests` :2329-2335、`snapshot_digest` :673-684、`state_fail` :2318-2327、`WORK` の作成
 //! (`mktemp -d "$STATE/.work-XXXXXX"`)。
 use super::paths;
 use super::shell::{Exit, Flow, Part, Shell, Sub};
@@ -160,7 +160,7 @@ fn state_fail_output(shell: &mut Shell, reason: &str, text: &[u8]) -> Flow<()> {
     Ok(())
 }
 
-/// `emit_incomparable` :2677-2686 の出力(`git_used` は `GIT_USED`、`changes` は `CHANGES`)。
+/// `emit_incomparable` :2743-2752 の出力(`git_used` は `GIT_USED`、`changes` は `CHANGES`)。
 pub fn emit_incomparable(
     shell: &mut Shell,
     reason: &str,

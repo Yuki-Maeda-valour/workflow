@@ -539,7 +539,7 @@ fn common_admin(common: &Path, budget: &mut Budget) -> Result<V> {
                     .map_err(|e| {
                         e.at(
                             "common_admin_snapshot",
-                            1796,
+                            1835,
                             r#"hooks_value = {"state": "dir", "entries": tree(hooks, [], budget)}"#,
                         )
                     })?,
@@ -550,7 +550,7 @@ fn common_admin(common: &Path, budget: &mut Budget) -> Result<V> {
         scan::optional(&path, "common:hooks", budget).map_err(|e| {
             e.at(
                 "common_admin_snapshot",
-                1798,
+                1837,
                 r#"hooks_value = optional_entry(hooks, "common:hooks", budget)"#,
             )
         })?
@@ -565,8 +565,8 @@ fn common_admin(common: &Path, budget: &mut Budget) -> Result<V> {
                 budget,
             )
             .map_err(|e| {
-                e.at("<dictcomp>", 1799, INFO_LINE)
-                    .at("common_admin_snapshot", 1799, INFO_LINE)
+                e.at("<dictcomp>", 1838, INFO_LINE)
+                    .at("common_admin_snapshot", 1838, INFO_LINE)
             })?,
         );
     }
@@ -577,7 +577,7 @@ fn private(admin: &Path, budget: &mut Budget) -> Result<V> {
     let head = scan::entry(&admin.join("HEAD"), "private:HEAD", budget).map_err(|e| {
         e.at(
             "private_ref_snapshot",
-            1806,
+            1845,
             r#"head = entry(os.path.join(git_dir, "HEAD"), "private:HEAD", [], budget)"#,
         )
     })?;
@@ -588,7 +588,7 @@ fn private(admin: &Path, budget: &mut Budget) -> Result<V> {
                 .map_err(|e| {
                     e.at(
                         "private_ref_snapshot",
-                        1810,
+                        1849,
                         "refs = tree(refs_path, [], budget)",
                     )
                 })?,
@@ -599,7 +599,7 @@ fn private(admin: &Path, budget: &mut Budget) -> Result<V> {
     Ok(V::object([("head", head), ("refs", refs)]))
 }
 pub fn run(args: &Arguments, int_limit: usize) -> Result<()> {
-    let mut budget = Budget::new(args.limits.clone()).map_err(|e|e.at("snapshot",1826,"budget = Budget(args.max_items, args.max_bytes, args.max_file_bytes, args.max_seconds)"))?;
+    let mut budget = Budget::new(args.limits.clone()).map_err(|e|e.at("snapshot",1865,"budget = Budget(args.max_items, args.max_bytes, args.max_file_bytes, args.max_seconds)"))?;
     let top = Path::new(args.raw("top"));
     let common = Path::new(args.raw("common"));
     let repo_admin = Path::new(args.raw("repo-admin"));
@@ -621,7 +621,7 @@ pub fn run(args: &Arguments, int_limit: usize) -> Result<()> {
             )
             .at(
                 "snapshot",
-                1827,
+                1866,
                 "prior = without_exact_removed_parent_worktree(prior_state(args), args)",
             )
         })?;
@@ -651,11 +651,11 @@ pub fn run(args: &Arguments, int_limit: usize) -> Result<()> {
         .map_err(|e| {
             e.at(
                 "snapshot",
-                1827,
+                1866,
                 r#"prior = without_exact_removed_parent_worktree(prior_state(args), args)"#,
             )
         })?;
-        if removed.as_os_str() != control::real_at(Path::new(args.raw("exclude-worktree")),4,"without_exact_removed_parent_worktree",1479,r#"if removed != os.path.realpath(args.exclude_worktree) or os.path.lexists(removed):"#).map_err(|e|e.at("snapshot",1827,r#"prior = without_exact_removed_parent_worktree(prior_state(args), args)"#))?.as_os_str()
+        if removed.as_os_str() != control::real_at(Path::new(args.raw("exclude-worktree")),4,"without_exact_removed_parent_worktree",1479,r#"if removed != os.path.realpath(args.exclude_worktree) or os.path.lexists(removed):"#).map_err(|e|e.at("snapshot",1866,r#"prior = without_exact_removed_parent_worktree(prior_state(args), args)"#))?.as_os_str()
             || removed.symlink_metadata().is_ok()
         {
             return Err(stop("親が削除した worktree の記録が基準と一致しない"));
@@ -665,7 +665,7 @@ pub fn run(args: &Arguments, int_limit: usize) -> Result<()> {
         let frame = |e: E| {
             e.at(
                 "snapshot",
-                1827,
+                1866,
                 "prior = without_exact_removed_parent_worktree(prior_state(args), args)",
             )
         };
@@ -705,7 +705,7 @@ pub fn run(args: &Arguments, int_limit: usize) -> Result<()> {
     let (previous, by_admin) = prior_patterns(&prior).map_err(|e| {
         e.at(
             "snapshot",
-            1828,
+            1867,
             r#"previous_patterns, previous_patterns_by_git_dir = prior_secret_patterns(prior)"#,
         )
     })?;
@@ -727,12 +727,12 @@ pub fn run(args: &Arguments, int_limit: usize) -> Result<()> {
     .map_err(|e| {
         e.at(
             "snapshot",
-            1836,
+            1875,
             "preflight_trusted_configs(args.top, trusted_configs, trusted_candidates, budget, top_expected,",
         )
     })?;
     let wts = worktrees(top, &mut budget)?;
-    let control=stop_control(args,&prior,&wts,&mut budget).map_err(|e|e.at("snapshot",1839,r#"control = stop_control_from_args(args, prior, {row["worktree"] for row in wts}, budget)"#))?;
+    let control=stop_control(args,&prior,&wts,&mut budget).map_err(|e|e.at("snapshot",1878,r#"control = stop_control_from_args(args, prior, {row["worktree"] for row in wts}, budget)"#))?;
     if !matches!(prior, V::Null) && !fresh {
         let old = prior
             .get("worktrees")
@@ -754,7 +754,7 @@ pub fn run(args: &Arguments, int_limit: usize) -> Result<()> {
                 Path::new(args.raw("exclude-worktree")),
                 3,
                 "snapshot",
-                1845,
+                1884,
                 r#"own = os.path.realpath(args.exclude_worktree) if args.exclude_worktree else None"#,
             )?)
         };
@@ -767,7 +767,7 @@ pub fn run(args: &Arguments, int_limit: usize) -> Result<()> {
                             &path,
                             3,
                             "snapshot",
-                            1848,
+                            1887,
                             r#"if path not in old_paths and os.path.realpath(path) != own:"#,
                         )?
                         .as_os_str(),
@@ -783,7 +783,7 @@ pub fn run(args: &Arguments, int_limit: usize) -> Result<()> {
         top,
         3,
         "snapshot",
-        1855,
+        1894,
         r#"top_real = os.path.realpath(args.top)"#,
     )?;
     for wt in &wts {
@@ -792,7 +792,7 @@ pub fn run(args: &Arguments, int_limit: usize) -> Result<()> {
             &path,
             3,
             "snapshot",
-            1858,
+            1897,
             r#"if os.path.realpath(path) == top_real:"#,
         )?
         .as_os_str()
@@ -805,7 +805,7 @@ pub fn run(args: &Arguments, int_limit: usize) -> Result<()> {
                 &path,
                 3,
                 "snapshot",
-                1861,
+                1900,
                 r#"own_path = bool(args.exclude_worktree and os.path.realpath(path) == os.path.realpath(args.exclude_worktree))"#,
             )?
             .as_os_str()
@@ -813,7 +813,7 @@ pub fn run(args: &Arguments, int_limit: usize) -> Result<()> {
                     Path::new(args.raw("exclude-worktree")),
                     3,
                     "snapshot",
-                    1861,
+                    1900,
                     r#"own_path = bool(args.exclude_worktree and os.path.realpath(path) == os.path.realpath(args.exclude_worktree))"#,
                 )?
                 .as_os_str();
@@ -842,7 +842,7 @@ pub fn run(args: &Arguments, int_limit: usize) -> Result<()> {
         .map_err(|e| {
             e.at(
                 "snapshot",
-                1870,
+                1909,
                 "preflight_trusted_configs(path, trusted_configs, trusted_candidates, budget, expected,",
             )
         })?;
@@ -856,15 +856,15 @@ pub fn run(args: &Arguments, int_limit: usize) -> Result<()> {
             &mut budget,
         )?;
         let admin = PathBuf::from(
-            runtime::strict_utf8(&raw).map_err(|e|e.at("snapshot",1880,r#"git_dir = run_git(path, "rev-parse", "--path-format=absolute", "--git-dir", budget=budget).decode().strip()"#))?
+            runtime::strict_utf8(&raw).map_err(|e|e.at("snapshot",1919,r#"git_dir = run_git(path, "rev-parse", "--path-format=absolute", "--git-dir", budget=budget).decode().strip()"#))?
                 .trim_matches(|c: char| runtime::py_isspace(u32::from(c))),
         );
-        let inherited=match previous.get(&runtime::os_text(path.as_os_str())){Some(value)=>value.clone(),None if fresh=>by_admin.get(&runtime::os_text(control::real_at(&admin,3,"snapshot",1886,r#"inherited = previous_patterns_by_git_dir.get(os.path.realpath(git_dir), [])"#)?.as_os_str())).cloned().unwrap_or_default(),None=>Vec::new()};
+        let inherited=match previous.get(&runtime::os_text(path.as_os_str())){Some(value)=>value.clone(),None if fresh=>by_admin.get(&runtime::os_text(control::real_at(&admin,3,"snapshot",1925,r#"inherited = previous_patterns_by_git_dir.get(os.path.realpath(git_dir), [])"#)?.as_os_str())).cloned().unwrap_or_default(),None=>Vec::new()};
         let mut patterns = inherited;
         for pattern in scan::profile(&path, &mut budget, int_limit).map_err(|e| {
             e.at(
                 "snapshot",
-                1887,
+                1926,
                 "patterns = list(dict.fromkeys((inherited or []) + profile_patterns(path, budget)))",
             )
         })? {
@@ -885,14 +885,14 @@ pub fn run(args: &Arguments, int_limit: usize) -> Result<()> {
             &mut budget,
             Some((
                 "index_snapshot",
-                1698,
+                1736,
                 r#"result = {"state": "absent"} if not os.path.lexists(path) else entry(path, "index", [], budget)"#,
             )),
         )
         .map_err(|e| {
             e.at(
                 "snapshot",
-                1889,
+                1928,
                 r#"content: dict[str, Any] = {"path": path, "index": index_snapshot(git_dir, path, budget)}"#,
             )
         })?;
@@ -901,7 +901,7 @@ pub fn run(args: &Arguments, int_limit: usize) -> Result<()> {
             V::from(process::index(path.as_os_str(), &budget).map_err(|e| {
                 e.at(
                     "snapshot",
-                    1889,
+                    1928,
                     r#"content: dict[str, Any] = {"path": path, "index": index_snapshot(git_dir, path, budget)}"#,
                 )
             })?),
@@ -913,7 +913,7 @@ pub fn run(args: &Arguments, int_limit: usize) -> Result<()> {
             &mut budget,
             Some((
                 "snapshot",
-                1891,
+                1930,
                 r#""config_worktree": (entry(os.path.join(git_dir, "config.worktree"), "config.worktree", [], budget)"#,
             )),
         )?;
@@ -921,7 +921,7 @@ pub fn run(args: &Arguments, int_limit: usize) -> Result<()> {
             &admin,
             3,
             "snapshot",
-            1897,
+            1936,
             r#"if os.path.realpath(git_dir) != os.path.realpath(args.common)"#,
         )?
         .as_os_str()
@@ -929,7 +929,7 @@ pub fn run(args: &Arguments, int_limit: usize) -> Result<()> {
                 common,
                 3,
                 "snapshot",
-                1897,
+                1936,
                 r#"if os.path.realpath(git_dir) != os.path.realpath(args.common)"#,
             )?
             .as_os_str()
@@ -937,7 +937,7 @@ pub fn run(args: &Arguments, int_limit: usize) -> Result<()> {
             private(&admin, &mut budget).map_err(|e| {
                 e.at(
                     "snapshot",
-                    1896,
+                    1935,
                     r#""private_refs": (private_ref_snapshot(git_dir, budget)"#,
                 )
             })?
@@ -948,7 +948,7 @@ pub fn run(args: &Arguments, int_limit: usize) -> Result<()> {
             .map_err(|e| {
                 e.at(
                     "snapshot",
-                    1899,
+                    1938,
                     r#""effective": config_snapshot(path, args.common, budget, trusted_configs, git_dir=git_dir)})"#,
                 )
             })?;
@@ -963,7 +963,7 @@ pub fn run(args: &Arguments, int_limit: usize) -> Result<()> {
             &path,
             3,
             "snapshot",
-            1900,
+            1939,
             r#"if os.path.realpath(path) != os.path.realpath(args.exclude_worktree or ""):"#,
         )?
         .as_os_str()
@@ -971,13 +971,13 @@ pub fn run(args: &Arguments, int_limit: usize) -> Result<()> {
                 Path::new(args.raw("exclude-worktree")),
                 3,
                 "snapshot",
-                1900,
+                1939,
                 r#"if os.path.realpath(path) != os.path.realpath(args.exclude_worktree or ""):"#,
             )?
             .as_os_str()
         {
             let matching = if let Some(value) = control.as_ref() {
-                if V::from(runtime::os_text(control::real_at(&path,3,"snapshot",1901,r#"matching_control = control if control is not None and os.path.realpath(path) == control["worktree"] else None"#)?.as_os_str()))==*value.get("worktree"){Some(value)}else{None}
+                if V::from(runtime::os_text(control::real_at(&path,3,"snapshot",1940,r#"matching_control = control if control is not None and os.path.realpath(path) == control["worktree"] else None"#)?.as_os_str()))==*value.get("worktree"){Some(value)}else{None}
             } else {
                 None
             };
@@ -987,7 +987,7 @@ pub fn run(args: &Arguments, int_limit: usize) -> Result<()> {
                     scan::tree(&path, &patterns, &mut budget, matching).map_err(|e| {
                         e.at(
                             "snapshot",
-                            1902,
+                            1941,
                             r#"content["files"] = tree(path, patterns, budget, matching_control)"#,
                         )
                     })?,
@@ -1003,7 +1003,7 @@ pub fn run(args: &Arguments, int_limit: usize) -> Result<()> {
     }
     let state = V::object([
         ("schema", V::from(7i128)),
-        ("refs", V::List(refs(top, &mut budget).map_err(|e|e.at("snapshot",1906,r#"state = {"schema": SCHEMA, "refs": refs(args.top, budget), "worktrees": wts,"#))?)),
+        ("refs", V::List(refs(top, &mut budget).map_err(|e|e.at("snapshot",1945,r#"state = {"schema": SCHEMA, "refs": refs(args.top, budget), "worktrees": wts,"#))?)),
         ("worktrees", V::List(wts)),
         ("worktree_contents", V::List(contents)),
         ("worktree_configs", V::List(configs)),
@@ -1014,7 +1014,7 @@ pub fn run(args: &Arguments, int_limit: usize) -> Result<()> {
             config::snapshot(top, common, repo_admin, &mut budget, trusted.as_ref()).map_err(|e| {
                 e.at(
                     "snapshot",
-                    1910,
+                    1949,
                     r#""config": config_snapshot(args.top, args.common, budget, trusted_configs, git_dir=args.repo_admin),"#,
                 )
             })?,
@@ -1024,7 +1024,7 @@ pub fn run(args: &Arguments, int_limit: usize) -> Result<()> {
             common_admin(common, &mut budget).map_err(|e| {
                 e.at(
                     "snapshot",
-                    1911,
+                    1950,
                     r#""common_admin": common_admin_snapshot(args.common, budget),"#,
                 )
             })?,
@@ -1067,5 +1067,5 @@ pub fn run(args: &Arguments, int_limit: usize) -> Result<()> {
         ),
     ]);
     state::write(Path::new(args.raw("out")), &state)
-        .map_err(|e| e.at("snapshot", 1916, "write_state(args.out, state)"))
+        .map_err(|e| e.at("snapshot", 1955, "write_state(args.out, state)"))
 }

@@ -50,6 +50,8 @@ import unittest
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 sys.path.insert(0, str(ROOT / 'scripts'))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import stages  # noqa: E402
 from support_native import RunResult, run_command  # noqa: E402
 import support_proc  # noqa: E402
 
@@ -2530,7 +2532,8 @@ def main(argv=None):
                 print(item.line())
             print(f'R4H-1: 絞り込み {len(only)} 件・一致 {len(done)} 件・未実施 {len(not_run)} 件・不一致 {len(failures)} 件(合格の判定はしない)')
             return 1 if failures or not only else 2
-        self_checks = run_self_checks(args.no_selftest)
+        steps = stages.Stages('R4H-1')
+        self_checks = steps.run('自己検査', lambda: run_self_checks(args.no_selftest), 0)
         mapped = check_mapping([case.name for case in cases])
         print(f'R4H-1: 場面 {len(selected)} 件を流す(並び {args.jobs}・{MACHINE})')
         run_started = time.monotonic()
@@ -2541,12 +2544,13 @@ def main(argv=None):
         for name, message in sorted(failures):
             print(f'R4H-1: 不一致: {name}: {message}')
         if failures:
-            raise AssertionError(f'不一致が {len(failures)} 件ある')
+            steps.failed.append(f'場面の不一致 {len(failures)} 件')
         special_started = time.monotonic()
-        cross = cross_reading(base, FIXTURE)
-        approved, approved_not_run = run_approved(base, FIXTURE)
-        outside = run_outside(base, FIXTURE) if IS_LINUX else None
-        startup = startup_sigint(base, FIXTURE) if IS_LINUX else None
+        cross = steps.run('相互の読み', lambda: cross_reading(base, FIXTURE))
+        approved, approved_not_run = steps.run('差を認めた場面', lambda: run_approved(base, FIXTURE), (0, []))
+        outside = steps.run('比較の前提の外', lambda: run_outside(base, FIXTURE)) if IS_LINUX else None
+        startup = steps.run('起動の途中の SIGINT', lambda: startup_sigint(base, FIXTURE)) if IS_LINUX else None
+        steps.finish()
         special_elapsed = time.monotonic() - special_started
     check_not_run(not_run + approved_not_run, simulated=simulated)
     counts, skipped_counts, totals = counts_with_not_run(done, not_run, cases, MACHINE)

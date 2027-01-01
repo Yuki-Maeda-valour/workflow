@@ -54,7 +54,7 @@ class UnitsTest(unittest.TestCase):
     def test_list_prints_every_unit_once(self):
         self.assertEqual(0, self.listed.returncode, self.listed.stderr)
         self.assertEqual("", self.listed.stderr)
-        self.assertEqual(79, len(self.units))
+        self.assertEqual(86, len(self.units))
         self.assertEqual(len(self.units), len(set(self.units)))
         for unit in self.units:
             self.assertRegex(unit, r"^[A-Za-z0-9-]+$")
@@ -64,11 +64,11 @@ class UnitsTest(unittest.TestCase):
         self.assertEqual(12, len(groups))
         self.assertEqual(27, len([u for u in self.units if re.fullmatch(r"M[0-9]+", u)]))
         self.assertEqual(14, len([u for u in self.units if re.fullmatch(r"N[0-9]+", u)]))
-        self.assertEqual(26, len([u for u in self.units if u.startswith("L-")]))
+        self.assertEqual(33, len([u for u in self.units if u.startswith("L-")]))
 
     def test_mutant_units_match_the_marks_in_the_target(self):
-        marks = set(re.findall(r"# MUT:([a-z])\s*$", TARGET.read_text(encoding="utf-8"), re.M))
-        self.assertEqual(25, len(marks))
+        marks = set(re.findall(r"# MUT:([a-z]{1,2})\s*$", TARGET.read_text(encoding="utf-8"), re.M))
+        self.assertEqual(32, len(marks))
         listed = {u[2:] for u in self.units if u.startswith("L-")}
         self.assertEqual(marks | {MARKLESS_MUTANT}, listed)
 

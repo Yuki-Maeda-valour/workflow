@@ -46,10 +46,10 @@ class AdoptCandidateComparator(unittest.TestCase):
         self.assertEqual([], result.skipped)
         self.assertTrue(result.wasSuccessful(), [text for _, text in result.failures + result.errors])
 
-    def test_old_test_map_covers_all_26_old_methods(self):
+    def test_old_test_map_covers_all_27_old_methods(self):
         checker = load(CHECKER, 'r4c_checker_loaded')
-        self.assertEqual(len(checker.old_test_methods()), 26)
-        self.assertEqual(checker.verify_map(), (26, 27))
+        self.assertEqual(len(checker.old_test_methods()), 27)
+        self.assertEqual(checker.verify_map(), (27, 27))
 
     def run_checker(self, *args):
         return subprocess.run([sys.executable, '-B', str(CHECKER), *args], capture_output=True, text=True,

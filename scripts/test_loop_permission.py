@@ -3,6 +3,7 @@
 import importlib.util
 import json
 import os
+import pwd
 import subprocess
 import shutil
 import sys
@@ -24,6 +25,16 @@ SPEC = importlib.util.spec_from_file_location("loop_permission", SCRIPT)
 PERMISSION = importlib.util.module_from_spec(SPEC)
 assert SPEC.loader is not None
 SPEC.loader.exec_module(PERMISSION)
+
+
+def origin_answers(answer):
+    """origin の確かめの子だけを answer に替え、git は本物を起動する。`only_origin` は、Rust との比較の driver.py が読む。"""
+    run = subprocess.run
+
+    def child(argv, **options):
+        return run(argv, **options) if argv[0] == "git" else answer
+    child.only_origin = True
+    return child
 
 
 class LoopPermissionSymlinkTest(unittest.TestCase):
@@ -924,8 +935,11 @@ class LoopPermissionSymlinkTest(unittest.TestCase):
         normal = (f"git {prefix} push --no-follow-tags --recurse-submodules=no origin "
                   "refs/heads/task/normal:refs/heads/task/normal")
         origin_ok = type("Done", (), {"returncode": 0, "stdout": '{"origin":true,"same":true,"vcs":false,"repo":"github.com/o/r"}'})()
-        with mock.patch.object(PERMISSION.subprocess, "run", return_value=origin_ok):
+        with mock.patch.object(PERMISSION.subprocess, "run", side_effect=origin_answers(origin_ok)):
             self.expect(normal, "allow")
+            self.expect(normal.replace(" push ", " -c hook.a.b.enabled=false -chook.c.enabled=false push ", 1), "allow")
+            self.expect(normal.replace("git ", "git -c hook.a.enabled=false ", 1), "allow")
+            self.expect(normal.replace(" push ", " -c hook.a.enabled=true push ", 1), "deny", "other")
         for command in (
             "git push origin refs/heads/task/normal:refs/heads/task/normal",
             f"git {prefix} push --no-follow-tags --recurse-submodules=no origin refs/heads/main:refs/heads/main",
@@ -1215,7 +1229,7 @@ class GitPlaceTest(unittest.TestCase):
         with self.subTest(command=command, cwd=cwd):
             origin = subprocess.CompletedProcess([], 0, json.dumps(
                 {"origin": True, "same": True, "vcs": False, "repo": "github.com/o/r"}))
-            with mock.patch.object(PERMISSION.subprocess, "run", return_value=origin):
+            with mock.patch.object(PERMISSION.subprocess, "run", side_effect=origin_answers(origin)):
                 got = PERMISSION.decide({"tool_name": "Bash", "tool_input": {"command": command},
                                          "cwd": str(self.wt / cwd)}, self.env)
             self.assertEqual(behavior, got[0], got)
@@ -1485,6 +1499,95 @@ class GitPlaceTest(unittest.TestCase):
             got = PERMISSION.decide({"tool_name": "Bash", "tool_input": {"command": command},
                                      "cwd": str(self.wt / cwd)}, self.env)
             self.assertEqual(want, got[0], got)
+
+    def test_configured_hooks_are_treated_as_changing_the_tree(self):
+        """打ち消していない設定の hook があるとき、git の後ろの書き込みを拒否することを確かめる。"""
+        config = self.wt.parent / "config"
+        config.write_text("")
+        off = "-c core.hooksPath=/dev/null"
+        one, two = "-c hook.a.b.enabled=false", "-chook.Z-1_x.enabled=false"
+        forms = ("git {} status", "git {} diff", "git {} rev-parse HEAD", "git {} hash-object f", f"git {off} {{}} add -- f",
+                 "git {} -C sub status")
+        for form in forms:
+            self.patch("allow", form.format("") + " && echo x > new", ".", config)
+            self.patch("allow", form.format(one) + " && echo x > new", ".", config)
+        config.write_text('[hook "a.b"]\n\tcommand = x\n')
+        for form in forms:
+            self.patch("allow", form.format(""), ".", config)
+            self.patch("deny", form.format("") + " && echo x > new", ".", config)
+            self.patch("allow", form.format(one) + " && echo x > new", ".", config)
+        self.patch("deny", "echo x | git status | tee new", ".", config)
+        self.patch("allow", f"echo x | git {one} status | tee new", ".", config)
+        with config.open("a") as out:
+            out.write('[hook "Z-1_x"]\n\tevent = pre-commit\n')
+        for form in forms:
+            self.patch("deny", form.format(one) + " && echo x > new", ".", config)
+            self.patch("allow", form.format(f"{one} {two}") + " && echo x > new", ".", config)
+        for value in ("hook.a.b.enabled=true", "hook.a.b.enabled=", "hook.a.b.enabled=False", "hook.a.b.command=x", "hook.enabled=false",
+                      "hook..enabled=false", "hook.a=b.enabled=false", "hook.a b.enabled=false", "hook.あ.enabled=false",
+                      "Hook.a.enabled=false", "hook.a.enabled=false\n"):
+            for form in (f"git -c '{value}' status", f"git '-c{value}' status"):
+                self.patch("deny", form, ".", config)
+        config.write_text("[hook")
+        self.patch("deny", "git status", ".", config)
+        config.write_bytes(b'[hook "\xff"]\n\tcommand = x\n')
+        self.patch("deny", "git status", ".", config)
+        # hook の名前のほかの値の文字コードは問わない
+        # Mac のファイルシステムは、UTF-8 でない名前を「無い」ではなく誤りにし、git が止まる見込み(実機では未確認)
+        config.write_bytes(b'[user]\n\tname = \xc1\xb0\xc5\xc4\n' + (b'' if sys.platform == "darwin" else b'[include]\n\tpath = \xc1\xb0.cfg\n'))
+        for form in forms:
+            self.patch("allow", form.format("") + " && echo x > new", ".", config)
+
+    def test_a_write_to_the_configuration_counts_as_a_configured_hook(self):
+        """設定の出どころ(まだ無い include 先を含む)へ書く部分の後ろも、hook があるときと同じ判定になることを確かめる。"""
+        config = self.wt.parent / "config"
+        config.write_text(f'[include]\n\tpath = {self.wt}/late.cfg\n[includeIf "onbranch:x"]\n\tpath = {self.wt}/sub/cond.cfg\n')
+        subprocess.run(["git", "-C", str(self.wt), "config", "include.path", "../own.cfg"], check=True)
+        subprocess.run(["git", "-C", str(self.wt), "config", "--add", "include.path", "../.claude/reviews/r.cfg"], check=True)
+        (self.wt / "own.cfg").write_text("[include]\n\tpath = nested.cfg\n")
+        for name in ("late.cfg", "sub/cond.cfg", "own.cfg", "nested.cfg", ".claude/reviews/r.cfg"):
+            self.patch("deny", f"echo x > {name} && git status && echo x > new", ".", config)
+            self.patch("allow", f"echo x > {name} && git status", ".", config)
+            self.patch("deny", f"echo x > {name} && git -C sub status && echo x > new", ".", config)
+        self.patch("deny", "sed -i s/a/b/ own.cfg && git status && echo x > new", ".", config)
+        self.patch("allow", "sed -n p own.cfg && git status && echo x > new", ".", config)
+        self.patch("allow", "echo x > other.cfg && git status && echo x > new", ".", config)
+        self.patch("allow", "sort f && git status && echo x > new", ".", config)
+        self.patch("deny", "rm -r sub && git status && echo x > new", ".", config)
+        # `~/` は利用者のフォルダ。ほかの利用者のフォルダは解かずに、hook があるものとして扱う
+        config.write_text("[include]\n\tpath = ~/home.cfg\n")
+        with mock.patch.dict(os.environ, {"HOME": str(self.wt)}):
+            self.patch("deny", "echo x > home.cfg && git status && echo x > new", ".", config)
+            self.patch("allow", "echo x > other.cfg && git status && echo x > new", ".", config)
+        config.write_text(f"[include]\n\tpath = ~{pwd.getpwuid(os.getuid()).pw_name}/r4p-none.cfg\n")
+        self.patch("deny", "git status && echo x > new", ".", config)
+        self.patch("allow", "git status", ".", config)
+
+    def test_the_configuration_is_read_within_the_time_limit(self):
+        """設定を時間内に読めないとき・答えの組がそろわないときは拒否する。読む git には、接続を止める指定を渡す。"""
+        config = self.wt.parent / "config"
+        config.write_text("")
+        real, calls = subprocess.run, []
+
+        def run(argv, **options):
+            if "--list" not in argv:
+                return real(argv, **options)
+            calls.append((argv, options))
+            if isinstance(answer, bytes):
+                return subprocess.CompletedProcess(argv, 0, answer, None)
+            raise answer
+        for answer in (subprocess.TimeoutExpired("git", 3), OSError(), b"file:.git/config\0", b"file:x\0core.x\ny"):
+            with mock.patch.object(PERMISSION.subprocess, "run", side_effect=run):
+                self.patch("deny", "git status", ".", config)
+        for argv, options in calls:
+            self.assertEqual((3, "none", str(self.wt)), (options["timeout"], options["env"]["GIT_ALLOW_PROTOCOL"], argv[2]))
+        self.assertEqual(4, len(calls))
+
+    def test_the_names_can_be_read(self):
+        script = Path(self.env["plugin_root"]) / "bin/dev-workflow/launch.sh"
+        script.parent.mkdir(parents=True)
+        script.write_text("")
+        self.check("allow", f"bash {script} diff-snapshot --cwd . --git-env --with-submodules --shell-names")
 
     def test_links_placed_by_copy_and_move(self):
         """置いたリンクは判定のときには無いので、同じ行のほかのコマンドが裸の名前で使う形も拒否する。"""

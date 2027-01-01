@@ -107,7 +107,8 @@ class ComparisonTest(unittest.TestCase):
         self.assertGreater(len(found), 60)
         trees = {}
         # SIGINT の途中のフレームは比べない(22:31 の決定)ので、対応表に無くてよい。
-        uncompared = {("selectors.py", 469, "select"), ("subprocess.py", 1953, "_wait")}
+        uncompared = {("selectors.py", 469, "select"), ("subprocess.py", 1953, "_wait"),
+                      ("selectors.py", 416, "select"), ("subprocess.py", 2021, "_communicate")}
         for module, function, line, text in found:
             with self.subTest(frame=(module, function, line)):
                 path = Path(CHECK.sysconfig.get_path("stdlib")) / module
@@ -123,15 +124,15 @@ class ComparisonTest(unittest.TestCase):
     def test_legacy_frame_uses_fixed_name_only_in_traceback_frames(self):
         legacy = os.fsencode(CHECK.LEGACY)
         header = b"Traceback (most recent call last):\n"
-        frame = b'  File "' + legacy + b'", line 2201, in <module>\n    raise SystemExit(main())\n'
-        fixed = b'  File "loop-state.py", line 2201, in <module>\n    raise SystemExit(main())\n'
+        frame = b'  File "' + legacy + b'", line 2240, in <module>\n    raise SystemExit(main())\n'
+        fixed = b'  File "loop-state.py", line 2240, in <module>\n    raise SystemExit(main())\n'
         tail = b"ValueError: x\n"
         self.assertEqual(CHECK.exception_locations(header + frame + tail, header + fixed + tail), header + fixed + tail)
         CHECK.compare_result("fixed", subprocess.CompletedProcess([], 1, b"", header + frame + tail),
                              subprocess.CompletedProcess([], 1, b"", header + fixed + tail))
         # 誤った固定名・利用者のパス・理由の中の字面・擬似 Traceback は写さない。
-        for wrong in [b'  File "loop_state.py", line 2201, in <module>\n    raise SystemExit(main())\n',
-                      b'  File "/x/loop-state.py", line 2201, in <module>\n    raise SystemExit(main())\n']:
+        for wrong in [b'  File "loop_state.py", line 2240, in <module>\n    raise SystemExit(main())\n',
+                      b'  File "/x/loop-state.py", line 2240, in <module>\n    raise SystemExit(main())\n']:
             with self.assertRaisesRegex(CHECK.Mismatch, "S2L_STDERR"):
                 CHECK.compare_result("wrong", subprocess.CompletedProcess([], 1, b"", header + frame + tail),
                                      subprocess.CompletedProcess([], 1, b"", header + wrong + tail))
@@ -146,8 +147,8 @@ class ComparisonTest(unittest.TestCase):
         # 書込みが途中で切れた出力(改行の無い最後の行・途中で切れたパス)は対応づけない。
         legacy = os.fsencode(CHECK.LEGACY)
         header = b"Traceback (most recent call last):\n"
-        whole = b'  File "' + legacy + b'", line 2201, in <module>\n'
-        fixed = b'  File "loop-state.py", line 2201, in <module>\n'
+        whole = b'  File "' + legacy + b'", line 2240, in <module>\n'
+        fixed = b'  File "loop-state.py", line 2240, in <module>\n'
         for cut in [whole[:-1], whole[: len(whole) // 2]]:
             self.assertEqual(CHECK.exception_locations(header + cut, header + fixed[: len(cut)]), header + cut)
             with self.assertRaisesRegex(CHECK.Mismatch, "S2L_STDERR"):

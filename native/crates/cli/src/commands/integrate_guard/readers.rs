@@ -1,4 +1,4 @@
-//! `git` の出力の読み取りと、取り込みの照合(旧版 129〜133・162〜169・233〜239・267〜339・496〜497 行)。
+//! `git` の出力の読み取りと、取り込みの照合(旧版 192〜196・225〜232・296〜302・330〜402・559〜560 行)。
 use super::child::{FS_FLAGS, git, git_rc};
 use super::secrets::excluded_paths;
 use super::{Cps, Guard, Result, fail};
@@ -33,7 +33,7 @@ pub fn fs_bytes(path: &[u32]) -> Result<Vec<u8>> {
     Ok(encode_fs(path).map_err(|failure| encode_error(&failure))?)
 }
 
-/// 旧版 `nul_list`(129 行)。
+/// 旧版 `nul_list`(192 行)。
 pub fn nul_list(data: &[u8]) -> Result<Vec<Cps>> {
     let mut parts: Vec<&[u8]> = data.split(|&byte| byte == 0).collect();
     if parts.pop() != Some(b"") {
@@ -49,7 +49,7 @@ pub fn records(data: &[u8]) -> Vec<&[u8]> {
     parts
 }
 
-/// 旧版 `rev_parse`(162 行)。無ければ `None`。UTF-8 でない参照の名前は、元のバイト列で渡す。
+/// 旧版 `rev_parse`(225 行)。無ければ `None`。UTF-8 でない参照の名前は、元のバイト列で渡す。
 ///
 /// Linux で `SIGCHLD` を無視して起動されたとき、旧版は子の終了値を 0 と読み、無い参照を空の文字列にする。
 /// `MERGE_HEAD` が無いという答えを合格に変えないよう、同じ値にする。
@@ -62,7 +62,7 @@ pub fn rev_parse(guard: &mut Guard<'_>, rev: impl AsRef<[u8]>) -> Result<Option<
     stripped(&out).map(Some)
 }
 
-/// 旧版 `commit_exists`(167 行)。
+/// 旧版 `commit_exists`(230 行)。
 pub fn commit_exists(guard: &mut Guard<'_>, oid: &str) -> Result<()> {
     if rev_parse(guard, format!("{oid}^{{commit}}"))?.as_deref() != Some(oid) {
         return Err(fail("commit が見つからない"));
@@ -70,7 +70,7 @@ pub fn commit_exists(guard: &mut Guard<'_>, oid: &str) -> Result<()> {
     Ok(())
 }
 
-/// 旧版 `merge_head`(496 行)。
+/// 旧版 `merge_head`(559 行)。
 pub fn merge_head(guard: &mut Guard<'_>) -> Result<Option<String>> {
     rev_parse(guard, "MERGE_HEAD")
 }
@@ -90,7 +90,7 @@ pub fn at_tab(record: &[u8]) -> (&[u8], &[u8]) {
     }
 }
 
-/// 旧版 `tree_entries`(233 行)。順は文字番号の順。
+/// 旧版 `tree_entries`(296 行)。順は文字番号の順。
 pub fn tree_entries(guard: &mut Guard<'_>, rev: &str) -> Result<BTreeMap<Cps, TreeEntry>> {
     let out = git(guard, &[], &["ls-tree", "-r", "-z", "--full-tree", rev])?;
     let mut entries = BTreeMap::new();
@@ -118,7 +118,7 @@ pub struct StatusEntry {
     pub path: Cps,
 }
 
-/// 旧版 `status_entries`(267 行)。
+/// 旧版 `status_entries`(330 行)。
 pub fn status_entries(guard: &mut Guard<'_>) -> Result<Vec<StatusEntry>> {
     let args = [
         "status",
@@ -144,7 +144,7 @@ fn status_entry(record: &[u8]) -> Result<StatusEntry> {
     }
 }
 
-/// 旧版 `merge_bases`(279 行)。
+/// 旧版 `merge_bases`(342 行)。
 pub fn merge_bases(guard: &mut Guard<'_>, work: &str, base: &str) -> Result<Vec<String>> {
     let args = ["merge-base", "--all", work, base];
     let (code, out) = git_rc(guard, &[], &args, guard.limits.git)?;
@@ -157,7 +157,7 @@ pub fn merge_bases(guard: &mut Guard<'_>, work: &str, base: &str) -> Result<Vec<
 /// `diff-tree --raw` の 1 項目の欄(前の権限・後の権限・前の番号・後の番号・種類)。欄の数は使う所で確かめる。
 pub type RawRow = Vec<String>;
 
-/// 旧版 `raw_diff`(286 行)。
+/// 旧版 `raw_diff`(349 行)。
 pub fn raw_diff(guard: &mut Guard<'_>, old: &str, new: &str) -> Result<BTreeMap<Cps, RawRow>> {
     let args = [
         "diff-tree",
@@ -183,7 +183,7 @@ pub fn raw_diff(guard: &mut Guard<'_>, old: &str, new: &str) -> Result<BTreeMap<
     Ok(rows)
 }
 
-/// 旧版 `normalize_diff`(297 行)。取り込みで変わる行(`index` の番号と、行番号)だけを落とす。
+/// 旧版 `normalize_diff`(360 行)。取り込みで変わる行(`index` の番号と、行番号)だけを落とす。
 pub fn normalize_diff(text: &[u8]) -> Vec<u8> {
     let lines: Vec<&[u8]> = text
         .split(|&byte| byte == b'\n')
@@ -193,7 +193,7 @@ pub fn normalize_diff(text: &[u8]) -> Vec<u8> {
     lines.join(&b'\n')
 }
 
-/// 旧版 `diff_body`(306 行)。
+/// 旧版 `diff_body`(369 行)。
 fn diff_body(guard: &mut Guard<'_>, old: &str, new: &str, path: &[u32]) -> Result<Vec<u8>> {
     let path = fs_bytes(path)?;
     let args: [&[u8]; 11] = [
@@ -212,7 +212,7 @@ fn diff_body(guard: &mut Guard<'_>, old: &str, new: &str, path: &[u32]) -> Resul
     Ok(normalize_diff(&git(guard, &[], &args)?))
 }
 
-/// 通常ファイルの中身だけの変更か(旧版 335 行の `all(…)`)。欄が足りなければ `IndexError`。
+/// 通常ファイルの中身だけの変更か(旧版 398 行の `all(…)`)。欄が足りなければ `IndexError`。
 fn plain_edits(rows: [&RawRow; 3]) -> Result<bool> {
     for row in rows {
         let field = |at: usize| {
@@ -229,7 +229,7 @@ fn plain_edits(rows: [&RawRow; 3]) -> Result<bool> {
     Ok(true)
 }
 
-/// 旧版 `verify_integration`(311 行)。一致すれば `None`、違えば違うパス(空もある)。
+/// 旧版 `verify_integration`(374 行)。一致すれば `None`、違えば違うパス(空もある)。
 ///
 /// `parents` は、`target` の親が `work`・`base` の順の 2 つかも確かめるか。
 pub fn verify_integration(

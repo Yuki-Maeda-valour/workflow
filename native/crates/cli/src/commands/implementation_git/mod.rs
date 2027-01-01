@@ -14,6 +14,7 @@ pub mod path;
 
 use super::r4g_support as support;
 use args::{Arg, Namespace, Number, ParserId, Stop};
+use dev_workflow_core::git_env;
 use dev_workflow_platform::r4g::process::{
     self, Completed, PythonCommand, PythonEnviron, RunError, SpawnError, TimeoutStage, ValueError,
 };
@@ -86,6 +87,14 @@ impl Deadline {
         }
     }
 
+    /// `--git-env`の期限(時間切れの文には出ない)。
+    pub fn git_env() -> Self {
+        Self {
+            seconds: 15.0,
+            text: "15".to_string(),
+        }
+    }
+
     pub fn git() -> Self {
         Self {
             seconds: 30.0,
@@ -99,6 +108,7 @@ pub struct Settings {
     /// 旧版の`Path(__file__).with_name("diff-snapshot.sh")`(`str()`の後のパス)。
     pub precheck_script: Vec<u8>,
     pub precheck: Deadline,
+    pub git_env: Deadline,
     pub git: Deadline,
     /// 検査専用の変異(旧版の既存テストのコピーの書き換え`run_git(cwd, clean_env(), *command)`)。
     pub operation_clean_env: bool,
@@ -569,6 +579,33 @@ impl Context<'_> {
             ));
         }
         Ok(result.stdout)
+    }
+
+    /// 旧版の`git_env`。承認したfilterの無効化の続きの番号で、gitに渡す組を足す。
+    fn add_git_env(&self, env: &mut PythonEnviron) -> Result<()> {
+        let refused = || fail("ERROR [git] git に渡す環境を作れない", 20);
+        let start = git_env::start_number(env.get(b"GIT_CONFIG_COUNT")).ok_or_else(refused)?;
+        let command: Vec<Vec<u8>> = vec![
+            b"bash".to_vec(),
+            path::pathlib_str(&self.settings.precheck_script),
+            b"--git-env".to_vec(),
+            b"--cwd".to_vec(),
+            env_text(&self.cwd),
+        ];
+        let result = match run_child(&command, env, &self.settings.git_env) {
+            Ok(result) => result,
+            Err(RunError::Interrupted) => return Err(Exc::Interrupt),
+            Err(_) => return Err(refused()),
+        };
+        check()?;
+        let pairs = (result.returncode == 0)
+            .then(|| git_env::parse(&result.stdout, start, false))
+            .flatten()
+            .ok_or_else(refused)?;
+        for (key, value) in pairs {
+            env.insert(&key, &value);
+        }
+        Ok(())
     }
 
     /// 旧版の`precheck`。
@@ -1160,6 +1197,7 @@ fn main_body(
     }
     apply_filters(&mut env, &filters.pairs);
     verify(&context, stdio, &env, &filters)?;
+    context.add_git_env(&mut env)?;
     if ns.mode.as_deref() == Some("prepare") {
         let line = json::dumps(&Value::Object(vec![
             (from_str("version"), Value::int(VERSION)),

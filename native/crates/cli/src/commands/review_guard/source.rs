@@ -1,4 +1,4 @@
-//! 本文の出どころ(ローカルの MD か、外部の本文の控え)と、本文ダイジェスト(旧版 679〜684・713〜768 行)。
+//! 本文の出どころ(ローカルの MD か、外部の本文の控え)と、本文ダイジェスト(旧版 730〜735・764〜819 行)。
 use super::args::Args;
 use super::files::read_regular;
 use super::paths::{absolute, is_dir, path_of, public_path, rel_path, resolve};
@@ -29,7 +29,7 @@ impl TaskSource {
     }
 }
 
-/// 旧版 `body_digest`(679 行)。
+/// 旧版 `body_digest`(730 行)。
 pub fn body_digest(raw: &[u8]) -> Result<String, PyException> {
     let failed = |error: PyException| {
         let reason = super::lossy(error.message.as_codepoints());
@@ -52,7 +52,7 @@ pub fn checked_digest(guard: &mut Guard<'_>, raw: &[u8]) -> Result<PyValue, PyEx
     })
 }
 
-/// 旧版 `task_bytes`(713 行)。
+/// 旧版 `task_bytes`(764 行)。
 pub fn task_bytes(guard: &mut Guard<'_>, data: &PyDict) -> Result<Vec<u8>, PyException> {
     let path = match &guard.task_source {
         Some(source) => PyPath::new(&source.body_path),
@@ -65,7 +65,7 @@ pub fn task_bytes(guard: &mut Guard<'_>, data: &PyDict) -> Result<Vec<u8>, PyExc
     Ok(raw)
 }
 
-/// 旧版 `source_identity`(767 行)。
+/// 旧版 `source_identity`(818 行)。
 pub fn source_identity(guard: &Guard<'_>) -> PyValue {
     guard.task_source.as_ref().map_or(PyValue::None, |source| {
         let mut found = PyDict::new();
@@ -91,7 +91,7 @@ fn is_task_id(value: &PyValue) -> bool {
     })
 }
 
-/// 旧版 `configure_source`(721 行)。`guard` の `task_source` と `task_root` を決め、本文のパスを返す。
+/// 旧版 `configure_source`(772 行)。`guard` の `task_source` と `task_root` を決め、本文のパスを返す。
 pub fn configure_source(
     guard: &mut Guard<'_>,
     args: &Args,

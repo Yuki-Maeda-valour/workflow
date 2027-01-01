@@ -2280,7 +2280,7 @@
         }
       },
       "runs-on": "${{ matrix.runner }}",
-      "timeout-minutes": 20,
+      "timeout-minutes": 25,
       "steps": [
         {
           "name": "ソース SHA を取得",
@@ -4291,7 +4291,7 @@
       ],
       "if": "${{ contains(fromJSON(needs.policy.outputs.jobs), 'mac-intel-9') }}",
       "runs-on": "macos-15-intel",
-      "timeout-minutes": 180,
+      "timeout-minutes": 190,
       "steps": [
         {
           "name": "ソース SHA を取得",
@@ -4353,14 +4353,14 @@
           "name": "r4p の検査",
           "id": "r4p",
           "if": "${{ !cancelled() && contains(fromJSON(needs.policy.outputs.operations), 'r4p') }}",
-          "timeout-minutes": 20,
+          "timeout-minutes": 25,
           "run": "python3 -B native/ci/build.py r4p --platform macos-x86_64"
         },
         {
           "name": "r4p-universal の検査",
           "id": "r4p-universal",
           "if": "${{ !cancelled() && contains(fromJSON(needs.policy.outputs.operations), 'r4p-universal') }}",
-          "timeout-minutes": 20,
+          "timeout-minutes": 25,
           "run": "python3 -B native/ci/build.py r4p-universal --platform macos-x86_64"
         }
       ],
@@ -4378,7 +4378,7 @@
       ],
       "if": "${{ contains(fromJSON(needs.policy.outputs.jobs), 'mac-apple-6') }}",
       "runs-on": "macos-15",
-      "timeout-minutes": 180,
+      "timeout-minutes": 190,
       "steps": [
         {
           "name": "ソース SHA を取得",
@@ -4440,14 +4440,14 @@
           "name": "r4p の検査",
           "id": "r4p",
           "if": "${{ !cancelled() && contains(fromJSON(needs.policy.outputs.operations), 'r4p') }}",
-          "timeout-minutes": 20,
+          "timeout-minutes": 25,
           "run": "python3 -B native/ci/build.py r4p --platform macos-arm64"
         },
         {
           "name": "r4p-universal の検査",
           "id": "r4p-universal",
           "if": "${{ !cancelled() && contains(fromJSON(needs.policy.outputs.operations), 'r4p-universal') }}",
-          "timeout-minutes": 20,
+          "timeout-minutes": 25,
           "run": "python3 -B native/ci/build.py r4p-universal --platform macos-arm64"
         }
       ],

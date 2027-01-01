@@ -1,4 +1,4 @@
-//! 旧版の引数の表(1379〜1428 行)と、旧版が引数の値を使うときの読み方。解析の本体は `commands/environment_guard/subcommand_args.rs`。
+//! 旧版の引数の表(1430〜1479 行)と、旧版が引数の値を使うときの読み方。解析の本体は `commands/environment_guard/subcommand_args.rs`。
 use super::Cps;
 use super::paths::path_of;
 use crate::commands::environment_guard::error::PyException;
@@ -180,7 +180,7 @@ impl Args {
         path_of(&self.value(name))
     }
 
-    /// `main` の `args.reviewer = ["reviewer"]`(1441〜1442 行)。
+    /// `main` の `args.reviewer = ["reviewer"]`(1492〜1493 行)。
     pub(super) fn default_reviewer(&mut self) {
         if self.command() == "take" && self.values("reviewer").is_empty() {
             let value = ArgValue::Str(CodepointString::from("reviewer"));

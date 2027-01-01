@@ -12,7 +12,7 @@ from . import closed_env
 from .compare import note_versions, Result, rust_argv, same_result, tail, unchanged
 from .diagnostics import bash_locations
 
-SOURCE_SHA256='aa6c5b71368ddd7b9a12d4af62d6ead8518a6560fe05b7b23f03a512e84f04fe'
+SOURCE_SHA256='fb5cd51906780495d0af7bb87a187c4b90cd10df8fdb94712d46607f9538414e'
 
 
 def cases():
@@ -119,7 +119,7 @@ def compare_case(case,fixture,binary,legacy):
     old,new=values
     if case['mode']=='print' and case['code']==20:
         detail=b'printf: write error: '+{'closed':b'Bad file descriptor','pipe':b'Broken pipe','full':b'No space left on device'}[case['failure']]
-        mapped=bash_locations(old.stderr,invocation=invocation,rows=[{'position':0,'line':567,'detail':detail}],case=old.case)
+        mapped=bash_locations(old.stderr,invocation=invocation,rows=[{'position':0,'line':800,'detail':detail}],case=old.case)
         old=dataclasses.replace(old,stderr=mapped)
     same_result(old,new)
     if target is not None and (target.exists() or (fixture.root/'nowhere').exists() or list((shut/'d').iterdir())):raise AssertionError('作れない出力先に物ができました')

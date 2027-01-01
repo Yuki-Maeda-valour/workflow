@@ -11,7 +11,7 @@
  "sites": [
   {
    "lines": [
-    576
+    809
    ],
    "tool": "git",
    "launched": true,
@@ -22,7 +22,7 @@
   },
   {
    "lines": [
-    587
+    820
    ],
    "tool": "git",
    "launched": true,
@@ -33,7 +33,19 @@
   },
   {
    "lines": [
-    625
+    470,
+    472
+   ],
+   "tool": "git",
+   "launched": true,
+   "match": "^(?:--no-pager |--no-replace-objects |-c \\S* |-C \\S+ )*(?:config --null --show-scope --includes --list|ls-files -s -z --full-name -- :/|rev-parse --resolve-git-dir .*)$",
+   "stdio": "file, stderr discarded",
+   "note": "--git-env の ge_git。rev-parse --show-toplevel は site-01-git と同じ形",
+   "id": "site-59-git"
+  },
+  {
+   "lines": [
+    858
    ],
    "tool": "git",
    "launched": true,
@@ -44,7 +56,7 @@
   },
   {
    "lines": [
-    720
+    950
    ],
    "tool": "git",
    "launched": true,
@@ -55,7 +67,7 @@
   },
   {
    "lines": [
-    784
+    1014
    ],
    "tool": "git",
    "launched": true,
@@ -66,8 +78,8 @@
   },
   {
    "lines": [
-    790,
-    794
+    1020,
+    1024
    ],
    "tool": "git",
    "launched": true,
@@ -78,7 +90,7 @@
   },
   {
    "lines": [
-    801
+    1031
    ],
    "tool": "git",
    "launched": true,
@@ -89,8 +101,8 @@
   },
   {
    "lines": [
-    853,
-    1245
+    1083,
+    1484
    ],
    "tool": "git",
    "launched": true,
@@ -101,7 +113,7 @@
   },
   {
    "lines": [
-    856
+    1086
    ],
    "tool": "git",
    "launched": true,
@@ -112,7 +124,7 @@
   },
   {
    "lines": [
-    859
+    1089
    ],
    "tool": "git",
    "launched": true,
@@ -123,7 +135,7 @@
   },
   {
    "lines": [
-    900
+    1130
    ],
    "tool": "git",
    "launched": true,
@@ -134,7 +146,7 @@
   },
   {
    "lines": [
-    929
+    1159
    ],
    "tool": "git",
    "launched": true,
@@ -145,8 +157,8 @@
   },
   {
    "lines": [
-    950,
-    1254
+    1180,
+    1493
    ],
    "tool": "git",
    "launched": true,
@@ -157,7 +169,7 @@
   },
   {
    "lines": [
-    954
+    1184
    ],
    "tool": "git",
    "launched": true,
@@ -168,7 +180,7 @@
   },
   {
    "lines": [
-    956
+    1186
    ],
    "tool": "git",
    "launched": true,
@@ -179,7 +191,7 @@
   },
   {
    "lines": [
-    980
+    1210
    ],
    "tool": "git",
    "launched": true,
@@ -190,7 +202,7 @@
   },
   {
    "lines": [
-    1068
+    1301
    ],
    "tool": "git",
    "launched": true,
@@ -201,7 +213,7 @@
   },
   {
    "lines": [
-    1124
+    1363
    ],
    "tool": "git",
    "launched": true,
@@ -212,7 +224,7 @@
   },
   {
    "lines": [
-    1127
+    1366
    ],
    "tool": "git",
    "launched": true,
@@ -223,7 +235,7 @@
   },
   {
    "lines": [
-    1245
+    1484
    ],
    "tool": "git",
    "launched": true,
@@ -234,7 +246,7 @@
   },
   {
    "lines": [
-    1249
+    1488
    ],
    "tool": "git",
    "launched": true,
@@ -245,9 +257,9 @@
   },
   {
    "lines": [
-    1297,
-    1593,
-    1626
+    1536,
+    1832,
+    1865
    ],
    "tool": "git",
    "launched": true,
@@ -258,7 +270,7 @@
   },
   {
    "lines": [
-    1321
+    1560
    ],
    "tool": "git",
    "launched": true,
@@ -269,7 +281,7 @@
   },
   {
    "lines": [
-    1324
+    1563
    ],
    "tool": "git",
    "launched": true,
@@ -280,7 +292,7 @@
   },
   {
    "lines": [
-    1339
+    1578
    ],
    "tool": "git",
    "launched": true,
@@ -291,7 +303,7 @@
   },
   {
    "lines": [
-    1342
+    1581
    ],
    "tool": "git",
    "launched": true,
@@ -302,10 +314,10 @@
   },
   {
    "lines": [
-    1373,
-    1389,
-    1490,
-    1644
+    1612,
+    1628,
+    1729,
+    1883
    ],
    "tool": "git",
    "launched": true,
@@ -316,8 +328,8 @@
   },
   {
    "lines": [
-    1557,
-    1559
+    1796,
+    1798
    ],
    "tool": "git",
    "launched": true,
@@ -328,7 +340,7 @@
   },
   {
    "lines": [
-    1574
+    1813
    ],
    "tool": "git",
    "launched": true,
@@ -350,7 +362,7 @@
   },
   {
    "lines": [
-    372
+    404
    ],
    "tool": "grep",
    "launched": true,
@@ -360,8 +372,8 @@
   },
   {
    "lines": [
-    519,
-    556
+    752,
+    789
    ],
    "tool": "grep",
    "launched": true,
@@ -371,7 +383,7 @@
   },
   {
    "lines": [
-    255
+    287
    ],
    "tool": "sed",
    "launched": false,
@@ -381,14 +393,14 @@
   },
   {
    "lines": [
-    272,
-    273,
-    274,
-    279,
-    280,
-    281,
-    733,
-    807
+    304,
+    305,
+    306,
+    311,
+    312,
+    313,
+    963,
+    1037
    ],
    "tool": "sha256sum",
    "launched": false,
@@ -415,11 +427,11 @@
   },
   {
    "lines": [
-    335,
-    731,
-    1321,
-    1395,
-    1467
+    367,
+    961,
+    1560,
+    1634,
+    1706
    ],
    "tool": "tr",
    "launched": false,
@@ -429,8 +441,8 @@
   },
   {
    "lines": [
-    377,
-    384
+    409,
+    416
    ],
    "tool": "realpath",
    "launched": false,
@@ -440,10 +452,10 @@
   },
   {
    "lines": [
-    378,
-    385,
-    1411,
-    1462
+    410,
+    417,
+    1650,
+    1701
    ],
    "tool": "readlink",
    "launched": false,
@@ -453,8 +465,8 @@
   },
   {
    "lines": [
-    589,
-    613
+    822,
+    846
    ],
    "tool": "mktemp",
    "launched": false,
@@ -474,10 +486,10 @@
   },
   {
    "lines": [
-    594,
-    245,
-    246,
-    247
+    827,
+    277,
+    278,
+    279
    ],
    "tool": "rm",
    "launched": false,
@@ -497,8 +509,8 @@
   },
   {
    "lines": [
-    242,
-    1195
+    274,
+    1434
    ],
    "tool": "rm",
    "launched": false,
@@ -517,7 +529,7 @@
   },
   {
    "lines": [
-    604
+    837
    ],
    "tool": "dirname",
    "launched": false,
@@ -527,10 +539,10 @@
   },
   {
    "lines": [
-    641,
-    642,
-    1185,
-    1189
+    874,
+    875,
+    1424,
+    1428
    ],
    "tool": "dirname",
    "launched": false,
@@ -540,7 +552,7 @@
   },
   {
    "lines": [
-    668
+    901
    ],
    "tool": "mkdir",
    "launched": false,
@@ -567,7 +579,7 @@
   },
   {
    "lines": [
-    705
+    938
    ],
    "tool": "grep",
    "launched": false,
@@ -577,11 +589,11 @@
   },
   {
    "lines": [
-    710,
-    721,
-    897,
-    1137,
-    1492
+    943,
+    951,
+    1127,
+    1376,
+    1731
    ],
    "tool": "cat",
    "launched": false,
@@ -600,8 +612,8 @@
   },
   {
    "lines": [
-    978,
-    1248
+    1208,
+    1487
    ],
    "tool": "printf",
    "launched": false,
@@ -620,7 +632,7 @@
   },
   {
    "lines": [
-    888
+    1118
    ],
    "tool": "find",
    "launched": false,
@@ -640,7 +652,7 @@
   },
   {
    "lines": [
-    1016
+    1246
    ],
    "tool": "sort",
    "launched": false,
@@ -650,7 +662,7 @@
   },
   {
    "lines": [
-    1145
+    1385
    ],
    "tool": "date",
    "launched": false,
@@ -660,8 +672,8 @@
   },
   {
    "lines": [
-    1186,
-    1190
+    1425,
+    1429
    ],
    "tool": "mktemp",
    "launched": false,
@@ -681,8 +693,8 @@
   },
   {
    "lines": [
-    1187,
-    1191
+    1426,
+    1430
    ],
    "tool": "cp",
    "launched": false,
@@ -709,8 +721,8 @@
   },
   {
    "lines": [
-    1192,
-    1194
+    1431,
+    1433
    ],
    "tool": "mv",
    "launched": false,
@@ -737,7 +749,7 @@
   },
   {
    "lines": [
-    1226
+    1465
    ],
    "tool": "python3",
    "launched": false,
@@ -747,14 +759,14 @@
   },
   {
    "lines": [
-    1314,
-    1315,
-    1339
+    1553,
+    1554,
+    1578
    ],
    "tool": "head",
    "launched": false,
    "args": "head -c 8000",
-   "rust": "in process (1339 reads Git's output); at 1314・1315 (head_has_nul in an if) both pipelines report a failed open (Bash) or read (head), the ERR trap stays quiet and what was read decides",
+   "rust": "in process (1533 reads Git's output); at 1508・1509 (head_has_nul in an if) both pipelines report a failed open (Bash) or read (head), the ERR trap stays quiet and what was read decides",
    "id": "site-53-head",
    "diagnostics": [
     {
@@ -776,9 +788,9 @@
   },
   {
    "lines": [
-    1347,
-    1416,
-    1472
+    1586,
+    1655,
+    1711
    ],
    "tool": "wc",
    "launched": false,
@@ -798,7 +810,7 @@
   },
   {
    "lines": [
-    1526
+    1765
    ],
    "tool": "find",
    "launched": false,
@@ -808,7 +820,7 @@
   },
   {
    "lines": [
-    1576
+    1815
    ],
    "tool": "grep",
    "launched": false,
@@ -818,7 +830,7 @@
   },
   {
    "lines": [
-    1652
+    1891
    ],
    "tool": "grep",
    "launched": false,
@@ -829,6 +841,7 @@
  ],
  "temp_files": {
   ".sha.in": "memory",
+  "after.z": "memory",
   "attr.err": "git-output-file",
   "attr.z": "git-output-file",
   "attrin.z": "git-stdin-file",
@@ -839,6 +852,7 @@
   "cfg.err": "git-output-file",
   "cfg.z": "git-output-file",
   "cfgval": "memory",
+  "config.z": "memory",
   "dg": "memory",
   "dgs": "memory",
   "find.z": "memory",
@@ -846,6 +860,7 @@
   "flags.z": "git-output-file",
   "gitlink-children.err": "memory",
   "gitlink-children.z": "memory",
+  "gitlinks.z": "memory",
   "idxflags.z": "git-output-file",
   "ignA.z": "git-output-file",
   "ignB.z": "git-output-file",

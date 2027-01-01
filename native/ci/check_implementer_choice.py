@@ -52,9 +52,9 @@ import support_proc  # noqa: E402
 SCRIPTS = ROOT / 'plugins/dev-workflow/skills/do-task/scripts'
 LEGACY = SCRIPTS / 'implementer-choice.py'
 LEGACY_SHA256 = {
-    'implementer-choice.py': 'bc956d49d981029c80af8a0e0861e1b888ae49bc801483ecedcea09559c501fc',
-    'secret-profiles.py': '974fa799a14250966f64591f100c971b1cc43288b822be948b58c849944fee7a',
-    'diff-snapshot.sh': 'aa6c5b71368ddd7b9a12d4af62d6ead8518a6560fe05b7b23f03a512e84f04fe',
+    'implementer-choice.py': '1d5ae653a25e7345932532c483aae2219a86518cdb2c0dc7a94159d42c2c45fb',
+    'secret-profiles.py': '5f0b2dbb4ebbe48bbbab45745b666b29f3e76700c914efbbf598baf453b45794',
+    'diff-snapshot.sh': 'fb5cd51906780495d0af7bb87a187c4b90cd10df8fdb94712d46607f9538414e',
 }
 EXPECTATIONS = FIXTURES / 'cases.json'
 REAL_MAC = sys.platform == 'darwin'

@@ -1,13 +1,14 @@
 /* R4M-2 の比較の中継。記録用の包み(`probe.c`)が本物の `git` として起動する。`ssh` の名前で置くと、記録して決めた答えを返す。
 
    ビルド: cc -O1 -DREAL_GIT='"<絶対パス>"' -DREAL_GREP='""' -o relay guard_relay.c
-   - 決めた動作が無い起動では、何も変えずに本物の `git` を exec する。シェルは信号の扱いと環境を変えるので使わない。
+   - 決めた動作が無い起動では、何も変えずに本物の `git` を exec する(fetch だけは、手元の origin を読めるように通信の種類を足す)。シェルは信号の扱いと環境を変えるので使わない。
    - R4M_RELAY は指定のファイル。1 行はタブ区切り:
      `url <fetch|push> <URL>`: `git … remote get-url [--push] --all origin` への答え(書いた順に全部)。
      `ssh <終了値> <出力の 16 進>`: `ssh` の答え。無ければ終了 255。
-     `rule <回数> <引数に含まれる文字> <before|after> <exit|sleep|signal|index> <値>`: 本体(R4M_RELAY_MAIN の番号)が直に起動した git だけに
+     `rule <回数> <引数に含まれる文字> <before|after> <exit|sleep|signal|index|config> <値>`: 本体(R4M_RELAY_MAIN の番号)が直に起動した git だけに
      当てる。`after` は本物の git を流し終えてから、`before` は流さずに行う。`signal` は本体へ送り、終了値 0 で終わる。
      SIGINT だけは、0.5 秒待ってから送り、本体がこの中継を止めるまで待つ。`index` は、ファイル <値> のとおりに index を変えてから、流していなければ本物の git へ進む。
+     `config` は、`<名前>=<値>` を共有の設定に書いてから、同じように進む。
      `child <回数> <引数に含まれる文字> <値>`: 本体の子の中の git(本体が直に起動していない物)だけに当てる。0.5 秒待ち、親をたどって
      見つけた本体の直接の子だけへ信号 <値> を送り、1 秒待ってから本物の git へ進む。送る前に `<指定のファイル>.child` へ 1 行書く:
      行の番号・本体の番号・この起動のセッションの番号・送り先の親の番号・送り先の最後の引数。/proc を読むので Linux だけで使う。
@@ -87,6 +88,21 @@ static void change_index(char **argv, const char *path) {
         die("r4m_relay: exec\n");
     }
     if (waitpid(child, &result, 0) != child || result) die("r4m_relay: index\n");
+}
+
+/* `-C <フォルダ>` のリポジトリの設定に、`<名前>=<値>` を書く。 */
+static void change_config(char **argv, char *pair) {
+    int result;
+    char *value = strchr(pair, '=');
+    if (!value) bad();
+    *value++ = 0;
+    pid_t child = fork();
+    if (child < 0) die("r4m_relay: fork\n");
+    if (child == 0) {
+        execl(REAL_GIT, "git", "-C", argv[2], "config", pair, value, (char *)NULL);
+        die("r4m_relay: exec\n");
+    }
+    if (waitpid(child, &result, 0) != child || result) die("r4m_relay: config\n");
 }
 
 static void act(const char *what, const char *value) {
@@ -186,6 +202,10 @@ int main(int argc, char **argv) {
         memcpy(joined + length, argv[i], size + 1);
         length += size;
     }
+    /* origin は手元のフォルダなので、通信の種類が決めた値のときだけ、fetch に手元の接続も許す。違う値なら、本物の git が拒んで見つかる。
+       子の環境の記録は、手前の包みが終えている。 */
+    const char *kinds = getenv("GIT_ALLOW_PROTOCOL");
+    if (!is_ssh && strstr(joined, " fetch ") && kinds && !strcmp(kinds, "https:ssh") && setenv("GIT_ALLOW_PROTOCOL", "https:ssh:file", 1)) die("r4m_relay: protocol\n");
     const char *asked = strstr(joined, " remote get-url --push --all origin") ? "push" : strstr(joined, " remote get-url --all origin") ? "fetch" : NULL;
     int direct = main_pid && atol(main_pid) == (long)getppid(), number = 0, answered = 0;
     while (file && fgets(line, sizeof line, file)) {
@@ -232,8 +252,10 @@ int main(int argc, char **argv) {
                 else if (errno != ECHILD) die("r4m_relay: wait\n");
             } else if (strcmp(part[2], "before")) bad();
             fired(spec, number, argv, status);
-            if (!strcmp(part[3], "index")) {
-                change_index(argv, part[4]);
+            int setting = !strcmp(part[3], "config");
+            if (setting || !strcmp(part[3], "index")) {
+                if (setting) change_config(argv, part[4]);
+                else change_index(argv, part[4]);
                 if (status[0] != '-') _exit(atoi(status));
                 break;
             }

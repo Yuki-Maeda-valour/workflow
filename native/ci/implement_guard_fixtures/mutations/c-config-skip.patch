@@ -11,4 +11,4 @@
 +        })
      }
  
-     /// `verify_config_origins` :1908-1935。FD 4 の残りの行は `State::expected`(歩きも同じ列から読む)。
+     /// `verify_config_origins` :1964-1991。FD 4 の残りの行は `State::expected`(歩きも同じ列から読む)。

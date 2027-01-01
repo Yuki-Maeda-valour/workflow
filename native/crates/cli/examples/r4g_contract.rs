@@ -500,6 +500,7 @@ mod python {
                     .as_bytes(),
                 b"diff-snapshot.sh",
             ),
+            git_env: ig::Deadline::git_env(),
             precheck: options
                 .deadlines
                 .as_ref()

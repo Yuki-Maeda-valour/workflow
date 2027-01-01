@@ -203,6 +203,8 @@ except (Exception, SystemExit) as exc:
      - 作成時の HEAD の sha(コミットのハッシュ値)/
      - 起点の確認(その sha がローカルのデフォルトブランチの履歴の中にあるか。`git rev-list --count refs/heads/<DEF_NAME>..<sha>` が終了コード 0 で `0` を出せば「中にある」) /
      - 起点が中にあるときだけ、`git rev-list refs/remotes/origin/<DEF_NAME>..<sha>` の一覧(レビュー差分の外で PR に入る commit。PR の取り込み先(base)のリモート追跡ブランチと比べる。`refs/remotes/origin/<DEF_NAME>` が無ければ、比べられないことを報告する)
+   - **git 設定のダイジェスト**: 作業ブランチへ切り替えた直後(Phase 1 の後に作るときは、そのとき。どちらも実装の前)に、references/integration.md §3 の「git 設定の照合」のとおり、初めの値を控える(push・PR をしない実行では控えない)。
+     - Phase 4.5 の取り込みと Phase 5 の公開の直前に、そのつど初めの値と照らし、出た値を `<控える値>` に入れて `--config-digest` で渡す。実装の後に初めの値を取り直さない(無人の控え方は 2′ のまま)。
    - **一覧の確認(S8)**: 一覧が空でなければ、base-commit.md の代替基準の候補の提示と同じ形式(`git log --no-show-signature --no-decorate --format='%H %s'`。同じ置換と上限)で示し、続行するかを確かめる。
      - 「続行しない」なら停止する。ブランチは残し、手動の再開(/do-task で基準を指定する、またはブランチを消して先行する commit を整理してからやり直す)と、このブランチには条件 ⑤ の例外を当てないことを報告に残す。
      - 無人では確かめず、報告と PR 本文に載せて続ける。
@@ -333,7 +335,7 @@ Issue 方式は完了本文を取り直して検査し、doc 用の別 `start` �
 1. 公開するルートで `origin-repo.py` の判定を取って保持する。`repo` が null なら行わない(手順 0)。
 2. 最後の commit の状態の記録で `verify --mode commit` と `pr-evidence` を行い、出力と、その commit の SHA(D)を保持する(手順 1)。
 3. 取り込み先の最新(B)を fetch して、作業ブランチへ merge する(rebase は使わない。手順 2)。
-   - `python3 {ship-task の}scripts/integrate-guard.py merge --dir=<管理ルート> --branch=<作業ブランチ> --reviewed-sha=<D> --base=<デフォルトブランチ> --repo=<repo> --exclude-ere=<ERE>`
+   - `python3 {ship-task の}scripts/integrate-guard.py merge --dir=<管理ルート> --branch=<作業ブランチ> --reviewed-sha=<D> --base=<デフォルトブランチ> --repo=<repo> --config-digest=<控える値> --exclude-ere=<ERE>`
    - `up-to-date` と `merged`(作業の差分が変わらず、取り込みの commit M を作った)は、この枠の 5 へ進む。
    - 終了コード 1・2・4 は止める(事前検査で承認が要るもの〈filter など〉が見つかったとき・機密の除外に当たるファイルを両方が変えたときを含む)。
 4. `needs-review`(衝突した・取り込むと作業の差分が変わる)では、理由が `conflict` のときは内蔵の implementer に衝突を解かせ、`integrate-guard.py stage-resolved` を通す。どの理由でも `integrate-guard.py commit` で M を作る(手順 3)。
@@ -356,9 +358,10 @@ Issue 方式は Issue 方式の契約 §6 に従い、公開直前に本文と R
 
 1. push 先を origin の判定から固定し、Phase 4.5 で決めた公開する SHA(行わないときは保持したレビュー済み SHA)を、references/integration.md §7 の push の直前の照合の後に `publish-guard.py` へ渡す。
    - Phase 4.5 を行ったときの origin の判定は、references/integration.md §3 の手順 0 で保持したものを使う(行わないときは今のまま)。
-   - 対話は `--set-upstream` を付け、SHA を完全に指定した push と、リモートの SHA の照合の後にだけ既存の `-u` 相当の追跡設定を記録する。
+   - 対話は、直前に references/integration.md §3 の「git 設定の照合」を行い、出た値を `--config-digest` に渡す(Phase 4.5 を行わないときも)。`--set-upstream` も付け、SHA を完全に指定した push と、リモートの SHA の照合の後にだけ既存の `-u` 相当の追跡設定を記録する。
 2. `publish-guard.py` がレビュー済み本文を安全に一度だけ読み、`gh pr create -R {repo} --base {デフォルトブランチ} --head {ブランチ名} --body-file -` の stdin(標準入力)へ渡す。
    作成後は `gh api --hostname <host> repos/<owner>/<repo>/pulls/<番号>` でリポジトリ・PR の元(head)・取り込み先(base)・SHA を照合してから成功にする(下書き〈draft〉にしない。レビュアー・アサインは付けない)。
+   - `Git の設定が公開の間に変わった(送信は済んでいる)` で止まったら、push は済んでいて PR は無い。人が設定を確かめるまで続けない。
    - 本文はファイルで渡さない(snap 版の gh は `/tmp` と隠しディレクトリを読めない)。
    - `publish-guard.py` は `reviews` 下の非 symlink の通常ファイルを自分で一度だけ読み、stdin に渡す。対話と無人の本文経路は同じで、どちらも `-R` を固定する。
 3. PR 本文は作成前に用意し、次を含める。目的・スコープはタスク本文から、検証とレビューは直接取得して保持した根拠だけから作る:
@@ -487,6 +490,8 @@ Issue 方式で push より前の公開失敗のときは、公開停止を記�
 ## Git の共通の安全用のオプション
 
 対話・無人を問わず、読み取り・インデックスと作業ツリーの変更・commit・ネットワークを使う Git 呼出は `base-commit.md` の Git の安全用のオプションを付ける。
+- 手順 3 の事前検査の直後に(発見のイテレーションでは、前提の確かめの中で)、同じ文書の「設定の hook の打ち消しと、git の形」のとおり hook の名前を読む。以後のすべての git に、名前ごとの `-c hook.<名前>.enabled=false` を足す。読めなければ止める(無人では失敗扱い)。
+- ステージ・commit・ブランチの移動は、同じ節の表の形だけを使う。
 - 品質確認は hook に依存させない。
 - フィルターの例外は `base-commit.md` の `precheck` が許したものだけを明示無効化する。
 - 公開はこの規則に加えて `publish-guard.py` を通す。

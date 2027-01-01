@@ -1,12 +1,12 @@
 {
  "guard": {
-  "1189": {
+  "1240": {
    "0": {
     "cases": [
      "D-timeout-zero"
     ],
     "mutations": [
-     "cond-1189-zero"
+     "cond-1240-zero"
     ]
    },
    "負の値": {
@@ -14,7 +14,7 @@
      "D-timeout-negative"
     ],
     "mutations": [
-     "cond-1189-negative"
+     "cond-1240-negative"
     ]
    },
    "大きすぎて `float` にできない値": {
@@ -23,25 +23,25 @@
      "D-timeout-over-float"
     ],
     "mutations": [
-     "cond-1189-too-large"
+     "cond-1240-too-large"
     ]
    },
    "整数でない値": {
     "unreachable": "引数の解析(`type=int`)が、`run_checks` より先に止める"
    }
   },
-  "1192": {
+  "1243": {
    "流す前の集合の変化": {
     "cases": [
      "D-changed-before",
      "E-before-content"
     ],
     "mutations": [
-     "cond-1192-first-check"
+     "cond-1243-first-check"
     ]
    }
   },
-  "1197": {
+  "1248": {
    "`commands` がリストでない": {
     "cases": [
      "D-commands-null",
@@ -50,7 +50,7 @@
      "D-commands-number"
     ],
     "mutations": [
-     "cond-1197-not-a-list"
+     "cond-1248-not-a-list"
     ]
    },
    "`commands` が空": {
@@ -58,11 +58,11 @@
      "D-commands-empty"
     ],
     "mutations": [
-     "cond-1197-empty"
+     "cond-1248-empty"
     ]
    }
   },
-  "1224": {
+  "1275": {
    "コピーの外を指すリンク": {
     "cases": [
      "D-link-outside",
@@ -70,7 +70,7 @@
      "D-link-through-a-copied-link"
     ],
     "mutations": [
-     "cond-1224-outside"
+     "cond-1275-outside"
     ]
    },
    "コピーの根を指すリンク": {
@@ -79,29 +79,29 @@
      "D-link-to-the-root-by-parent"
     ],
     "mutations": [
-     "cond-1224-root"
+     "cond-1275-root"
     ]
    }
   },
-  "1229": {
+  "1280": {
    "写す途中の中身の変化": {
     "cases": [
      "D-changed-while-copying",
      "E-copying-content"
     ],
     "mutations": [
-     "cond-1229-copied-content"
+     "cond-1280-copied-content"
     ]
    }
   },
-  "1253": {
+  "1304": {
    "要素が辞書でない": {
     "cases": [
      "D-command-not-object",
      "D-command-list"
     ],
     "mutations": [
-     "cond-1253-not-an-object"
+     "cond-1304-not-an-object"
     ]
    },
    "`name` が文字列でない": {
@@ -111,7 +111,7 @@
      "D-command-name-null"
     ],
     "mutations": [
-     "cond-1253-name-type"
+     "cond-1304-name-type"
     ]
    },
    "`name` が空": {
@@ -119,7 +119,7 @@
      "D-command-name-empty"
     ],
     "mutations": [
-     "cond-1253-name-empty"
+     "cond-1304-name-empty"
     ]
    },
    "`argv` がリストでない": {
@@ -130,7 +130,7 @@
      "D-command-argv-object"
     ],
     "mutations": [
-     "cond-1253-argv-type"
+     "cond-1304-argv-type"
     ]
    },
    "`argv` が空": {
@@ -139,7 +139,7 @@
      "D-command-second-is-broken"
     ],
     "mutations": [
-     "cond-1253-argv-empty"
+     "cond-1304-argv-empty"
     ]
    },
    "引数が文字列でない": {
@@ -148,7 +148,7 @@
      "D-command-argv-nested"
     ],
     "mutations": [
-     "cond-1253-argument-type"
+     "cond-1304-argument-type"
     ]
    },
    "引数に NUL がある": {
@@ -157,11 +157,11 @@
      "D-command-argv-only-nul"
     ],
     "mutations": [
-     "cond-1253-argument-nul"
+     "cond-1304-argument-nul"
     ]
    }
   },
-  "1273": {
+  "1324": {
    "回収を確かめられない": {
     "cases": [
      "D-recovery",
@@ -169,7 +169,7 @@
      "I-recovery-record-removed"
     ],
     "mutations": [
-     "cond-1273-recovery"
+     "cond-1324-recovery"
     ]
    },
    "コマンドの途中の信号": {
@@ -188,7 +188,7 @@
      "I-sigint-after-git-commit"
     ],
     "mutations": [
-     "cond-1273-signal-before"
+     "cond-1324-signal-before"
     ]
    },
    "コマンドの後と最後の信号": {
@@ -197,17 +197,17 @@
      "I-sigint-after-last-command"
     ],
     "mutations": [
-     "cond-1273-signal-after"
+     "cond-1324-signal-after"
     ]
    }
   },
-  "1276": {
+  "1327": {
    "信号の後の `OSError`": {
     "cases": [
      "D-stopped-with-an-error"
     ],
     "mutations": [
-     "cond-1276-stopped"
+     "cond-1327-stopped"
     ]
    },
    "信号の後の `SubprocessError`": {
@@ -215,7 +215,7 @@
      "I-signal-int-in-git-init"
     ],
     "mutations": [
-     "cond-1276-stopped"
+     "cond-1327-stopped"
     ]
    },
    "信号の後の `ValueError`": {
@@ -225,7 +225,7 @@
     "unreachable": "`run_command` が、`OSError`・`ValueError`・`SubprocessError` を全部 `RecoveryError` に替えるので、1273 行で止まる"
    }
   },
-  "1283": {
+  "1334": {
    "流す間の集合の変化": {
     "cases": [
      "D-changed-by-the-command-changed",
@@ -233,7 +233,7 @@
      "E-after-review"
     ],
     "mutations": [
-     "cond-1283-second-check"
+     "cond-1334-second-check"
     ]
    }
   }

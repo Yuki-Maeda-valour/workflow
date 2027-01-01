@@ -1,5 +1,5 @@
-//! S3I-C: hooks と設定の照合(`check_hooks_config` :2687-2713・`fs_meta_filter`・`add_change`・
-//! `diff_fs_meta` :1999-2046)。
+//! S3I-C: hooks と設定の照合(`check_hooks_config` :2753-2779・`fs_meta_filter`・`add_change`・
+//! `diff_fs_meta` :2055-2102)。
 //!
 //! 通常の設定か hooks が記録と違えば、Git を 1 回も起動せずに終わる(`GIT_SKIPPED=yes`)。同じだったときだけ、
 //! 隔離した Git で使用先を確かめる(`check_context_plan`)。

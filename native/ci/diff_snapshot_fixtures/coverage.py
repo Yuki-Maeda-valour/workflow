@@ -1,4 +1,4 @@
-"""固定した旧自己テストの行と71観点を一対一で結ぶ。"""
+"""固定した旧自己テストの行と72観点を一対一で結ぶ。"""
 from .compare import exact_ids
 
 # H1とrename機密は旧ソース上で節が分かれるため、複数の閉区間を持つ。
@@ -16,7 +16,7 @@ RANGES={1:[(338,365),(398,411)],2:[(366,397)],3:[(412,435)],4:[(436,461)],
  52:[(2609,2690)],53:[(2691,2737)],54:[(2738,2827)],55:[(2828,2913)],56:[(2914,3045)],
  57:[(3046,3092)],58:[(3093,3143)],59:[(3144,3216)],60:[(3217,3286)],61:[(3287,3341)],
  62:[(3342,3377)],63:[(3378,3409)],64:[(3410,3471)],65:[(3472,3496)],66:[(3497,3609)],
- 67:[(3610,3659)],68:[(3660,3845)],69:[(3846,3883)],70:[(3884,3981)],71:[(3982,4022)]}
+ 67:[(3610,3659)],68:[(3660,3845)],69:[(3846,3883)],70:[(3884,3981)],71:[(4274,4314)],72:[(3982,4273)]}
 
 
 def groups(external,typed):
@@ -26,6 +26,6 @@ def groups(external,typed):
         selected=[number for number,intervals in RANGES.items() if any(first<=line<=last for first,last in intervals)]
         if len(selected)!=1:raise AssertionError(f'旧観点の対応が一意でありません: {case_id}')
         result[f'group-{selected[0]:02d}'].append(case_id)
-    exact_ids([f'group-{i:02d}' for i in range(1,72)],result)
-    if any(not values for values in result.values()):raise AssertionError('旧71観点の到達記録に空欄があります')
+    exact_ids([f'group-{i:02d}' for i in range(1,73)],result)
+    if any(not values for values in result.values()):raise AssertionError('旧72観点の到達記録に空欄があります')
     return result

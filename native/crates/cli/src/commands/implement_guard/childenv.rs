@@ -9,7 +9,7 @@
 use super::paths;
 
 /// 旧版の exec の行(`LINENO`)。
-pub const EXEC_LINE: &[u8] = b"3034";
+pub const EXEC_LINE: &[u8] = b"3101";
 /// 基準の bash の版(00:35 の決定)。
 pub const BASH_VERSION: &[u8] = b"5.2.21(1)-release";
 
@@ -181,6 +181,8 @@ pub struct Startup {
     pub bash: Vec<u8>,
     /// 実効の uid が 0 か(`PS4`)。
     pub root: bool,
+    /// `BASH_XTRACEFD`・`BASH_COMPAT` の警告の文(呼出名を除く)。
+    pub value_warnings: Vec<Vec<u8>>,
 }
 
 /// 識別子か(`legal_identifier`)。

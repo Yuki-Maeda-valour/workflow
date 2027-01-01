@@ -117,7 +117,7 @@ def clean_env():
             del env[key]
     for key in PATHSPEC_ENV + TARGET_ENV:
         env.pop(key, None)
-    env.update(GIT_NO_LAZY_FETCH="1", GIT_OPTIONAL_LOCKS="0", GIT_TERMINAL_PROMPT="0")
+    env.update(GIT_NO_LAZY_FETCH="1", GIT_ALLOW_PROTOCOL="none", GIT_OPTIONAL_LOCKS="0", GIT_TERMINAL_PROMPT="0")
     return env
 
 

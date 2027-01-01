@@ -139,7 +139,8 @@ def scenarios():
     add('E10-after-mv-ls-files-spawn-failure', 'E10', [{'point': 'run', 'match': '--stage', 'nth': 2, 'spawn_errno': 2}], tracked)
     add('E10-before-mv-ls-files-spawn-failure', 'E10', [{'point': 'run', 'match': '--stage', 'nth': 1, 'spawn_errno': 2}], tracked)
     add('E10-tracked-check-spawn-failure', 'E10', [{'point': 'run', 'match': '--error-unmatch', 'spawn_errno': 2}], tracked)
-    add('E10-mv-under-fsize-limit', 'E10', [rule('precheck', result=result(0))], tracked, rlimit_fsize=100)
+    # 上限は、git の設定の一覧(旧 `git_env` が一時ファイルに書く)より大きく、index より小さくする。
+    add('E10-mv-under-fsize-limit', 'E10', [rule('precheck', result=result(0))], {**tracked, 'index_names': 200}, rlimit_fsize=4000)
     add('E06-parent-git-environment-removed', 'E06', [], tracked, env={'GIT_DIR': '/nonexistent-r4c', 'GIT_WORK_TREE': '/nonexistent-r4c', 'GIT_INDEX_FILE': '/nonexistent-r4c/index', 'GIT_CONFIG_COUNT': '1', 'GIT_CONFIG_KEY_0': 'core.bare', 'GIT_CONFIG_VALUE_0': 'true'})
     add('E06-no-path-uses-the-default-search', 'E06', [], tracked, env={'PATH': None})
     add('E10-git-timeout', 'E10', [{'point': 'run', 'match': 'rev-parse', 'timeout': True}], tracked)

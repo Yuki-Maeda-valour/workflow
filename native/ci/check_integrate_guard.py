@@ -35,6 +35,8 @@ import unittest
 HERE = Path(__file__).resolve().parent
 FIXTURES = HERE / 'integrate_guard_fixtures'
 sys.path.insert(0, str(FIXTURES))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import stages  # noqa: E402
 
 import guard_args_cases  # noqa: E402
 import guard_cases  # noqa: E402
@@ -146,10 +148,10 @@ def check_accepted(cases, expected):
 
 
 def raise_lines(path):
-    """旧版の、止まる行の番号。`integrate-guard.py` は、外部コマンドの起動(88 行)から後の全部。"""
+    """旧版の、止まる行の番号。`integrate-guard.py` は、外部コマンドの起動(89 行)から後の全部。"""
     lines = path.read_text(encoding='utf-8').split('\n')
     if path == harness.LEGACY:
-        return [number for number in range(88, len(lines) + 1) if re.search(r'\bfail\(|\braise (?!SystemExit)\w|\braise$|\bparser\.error\(', lines[number - 1]) and not lines[number - 1].startswith('def ')]
+        return [number for number in range(88, len(lines) + 1) if re.search(r'\bfail\(|\braise (?!SystemExit)\w|\braise$|\bparser\.error\(', lines[number - 1]) and not lines[number - 1].lstrip().startswith(('def ', '"""'))]
     return [number for number, line in enumerate(lines, 1) if re.search(r'\braise (?!SystemExit)\w|\breturn 2\b', line)]
 
 
@@ -535,7 +537,9 @@ def main(argv=None):
         print(f'R4M: 部分実行(合格に数えない): {total} 件・不一致 {len(failures)} 件・未実施 {len(outcome.not_run)} 件・{time.monotonic() - started:.1f} 秒')
         return 1 if failures or not total else 2
     counts, accepted = startup_checks(cases, items, machine)
-    print(f'R4M: 自己検査 {self_checks()} 件・{time.monotonic() - started:.1f} 秒・内側の上限 {deadline - started:.0f} 秒')
+    steps = stages.Stages('R4M')
+    checks = steps.run('自己検査', self_checks, 0)
+    print(f'R4M: 自己検査 {checks} 件・{time.monotonic() - started:.1f} 秒・内側の上限 {deadline - started:.0f} 秒')
     print(f'R4M: 場面 {len(selected)} 件とまとめて流す引数 {len(batch)} 件と境目 {len(edges)} 件を流す(並び {args.jobs}・{machine})', flush=True)
     count, failures = run_arguments(batch, fixture, args.jobs, deadline)
     print(f'R4M: まとめて流す引数を流し終えた: {count} 件・始めてから {time.monotonic() - started:.1f} 秒')
@@ -547,7 +551,8 @@ def main(argv=None):
         print(f'R4M: Mac で未測定: {name}')
     if failures:
         accepted, refused = one_sided(failures)
-        raise AssertionError(f'不一致が {len(failures)} 件ある(旧版が拒否して Rust が成功した件 {accepted}・旧版が成功して Rust が拒否した件 {refused})')
+        steps.failed.append(f'不一致が {len(failures)} 件ある(旧版が拒否して Rust が成功した件 {accepted}・旧版が成功して Rust が拒否した件 {refused})')
+    steps.finish()
     check_not_run(outcome.not_run, cases)
     own = counts['mac-part' if args.part else 'all']
     if count + edge_count + len(outcome.done) + len(outcome.not_run) != sum(own.values()):

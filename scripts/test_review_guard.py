@@ -185,6 +185,29 @@ class ReviewGuardTest(GuardCliFixture, unittest.TestCase):
         self.assertIn("REVIEW_BINDING_SHA256=", out)
         self.verify()
 
+    def test_programs_set_in_the_configuration_do_not_run(self):
+        program = support_git.ConfiguredProgram(self.root)
+        if not program.armed(self.root):
+            self.skipTest("この git は、設定の hook を動かさない")
+        program.configure(self.repo)
+        self.take()
+        self.verify()
+        self.assertFalse(program.ran())
+
+    def test_every_git_but_the_plain_readers_gets_the_additions(self):
+        recorded = support_git.RecordedEnvironment(self.root, shutil.which("git"))
+        guard = support_load.load_script(SCRIPT, "review_guard_environment")
+        calls = [("rev-parse", "HEAD"), ("ls-files", "-z"), ("write-tree",), ("config", "--get", "user.name"),
+                 ("hash-object", "--stdin")]
+        with mock.patch.dict(os.environ, {"PATH": recorded.path}):
+            guard.git_env_for(self.repo)   # 組を作る補助の git は数えない
+            recorded.log.write_text("")
+            for call in calls:
+                guard.git(self.repo, *call, input_data=b"x" if call[0] == "hash-object" else None)
+        seen = {name: (kind, count != "unset") for name, kind, count in recorded.seen()}
+        self.assertEqual({"rev-parse": ("none", True), "ls-files": ("none", True), "write-tree": ("none", True),
+                          "config": ("unset", False), "hash-object": ("unset", False)}, seen)
+
     def test_cli_run_checks_keeps_exit_codes_and_output_hashes(self):
         # 実 CLI の start → take → seal → run-checks。状態の認証を置き換えない。
         self.begin()

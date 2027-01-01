@@ -20,6 +20,7 @@ from binary_tools import check_static_elf, pack_tar, sha256, unpack_tar
 from make_dist import BINARY_PATHS, make_dist, read_json, write_json
 from source_input_hash import ROOT, git, source_input_hash
 import s3d_ci
+import stages
 import check_workflow
 import mac_tools
 
@@ -152,6 +153,14 @@ def run(args, *, env=None, capture=False, timeout=1800, cwd=None):
         text=capture, timeout=timeout,
     )
     return result.stdout.strip() if capture else None
+
+
+def run_each(label, calls):
+    """(名前, 呼び出し)を順に流す。1 つが落ちても残りを流し、最後にまとめて失敗にする(1 回の CI で原因をできるだけ多く見つけるため)。"""
+    steps = stages.Stages(label, None)
+    for name, call in calls:
+        steps.run(name, call)
+    steps.finish()
 
 
 def stream_command(args, *, env, timeout, join_timeout, cwd=None):
@@ -562,72 +571,81 @@ def tool_record(name, env):
 
 
 def quality(name, work):
+    """書式・clippy・単体検査を順に流す。1 つが落ちても残りを流し、最後にまとめて失敗にする。"""
+    steps = stages.Stages("quality", None)
+
+    def step(args, *, env):
+        shown = [Path(item).name if isinstance(item, Path) else str(item) for item in args if item not in (sys.executable, "-B")]
+        steps.run(" ".join(shown[:8]), lambda: run(args, env=env))
     with tempfile.TemporaryDirectory(prefix="quality-", dir=work) as temporary:
         env = build_environment(Path(temporary), name)
-        run(["cargo", "fmt", "--check"], env=env)
-        run(["cargo", "clippy", "--all-targets", "--locked", "--", "-D", "warnings"], env=env)
-        run(["cargo", "test", "--locked"], env=env)
-        run(["cargo", "test", "--locked", "-p", "dev-workflow-cli", "--example", "r4b_contract"], env=env)
-        run(["cargo", "test", "--locked", "-p", "dev-workflow-cli", "--example", "r4r_contract"], env=env)
-        run(["cargo", "test", "--locked", "-p", "dev-workflow-cli", "--example", "r4g_contract"], env=env)
-        run(["cargo", "test", "--locked", "-p", "dev-workflow-cli", "--example", "r4e_contract"], env=env)
-        run(["cargo", "test", "--locked", "-p", "dev-workflow-cli", "--example", "implement_guard_contract"], env=env)
+        step(["cargo", "fmt", "--check"], env=env)
+        step(["cargo", "clippy", "--all-targets", "--locked", "--", "-D", "warnings"], env=env)
+        step(["cargo", "test", "--locked", "--no-fail-fast"], env=env)
+        step(["cargo", "test", "--locked", "-p", "dev-workflow-cli", "--example", "r4b_contract"], env=env)
+        step(["cargo", "test", "--locked", "-p", "dev-workflow-cli", "--example", "r4r_contract"], env=env)
+        step(["cargo", "test", "--locked", "-p", "dev-workflow-cli", "--example", "r4g_contract"], env=env)
+        step(["cargo", "test", "--locked", "-p", "dev-workflow-cli", "--example", "r4e_contract"], env=env)
+        step(["cargo", "test", "--locked", "-p", "dev-workflow-cli", "--example", "implement_guard_contract"], env=env)
         # R4A 残り 5 本の専用 example の単体検査(専用比較は、新しい必須ジョブ r4a-rest・r4a-rest-universal で流す)。
-        run(["cargo", "test", "--locked", "-p", "dev-workflow-cli", "--example", "r4a_rest_contract"], env=env)
-        run(["cargo", "test", "--locked", "-p", "dev-workflow-platform", "--example", "r4a_rest_platform"], env=env)
-        r4r_map(env, Path(temporary))
+        step(["cargo", "test", "--locked", "-p", "dev-workflow-cli", "--example", "r4a_rest_contract"], env=env)
+        step(["cargo", "test", "--locked", "-p", "dev-workflow-platform", "--example", "r4a_rest_platform"], env=env)
+        steps.run("R4R の対応表", lambda: r4r_map(env, Path(temporary)))
         # 同じソースの各OS品質工程で一度。release各回はCLI比較と自己検査を行う。
-        run([sys.executable, "-B", ROOT / "native/ci/check_loop_state_units.py"], env=env)
-        run([sys.executable, "-B", ROOT / "native/ci/check_loop_state_mutations.py"], env=env)
+        step([sys.executable, "-B", ROOT / "native/ci/check_loop_state_units.py"], env=env)
+        step([sys.executable, "-B", ROOT / "native/ci/check_loop_state_mutations.py"], env=env)
         # S3D の example の単体検査。全体の比較は s3d・s3d-universal のジョブで流す。
         # Linux だけで流す(12:59 の決定の CI の時間。Mac は brew が要るので、s3d ジョブの型検査の記録で兼ねる)。
         if name.startswith("linux-"):
-            s3d_ci.unit_test(name, work, env, run=run)
+            steps.run("S3D の example の単体検査", lambda: s3d_ci.unit_test(name, work, env, run=run))
         # 取り込んだ S3D のモジュールの単体検査(diff_snapshot::)は s3d の検査に、取り込んだ R4A のモジュールの単体検査
         # (candidate_keys・r4a_rest_support・resolve_task_dir_definition・task_digest_definition。`ADOPT_IMPORTED_SKIPS`)は
         # R4A の example の検査に残し、R4C の example の単体検査からは外す。
-        run(["cargo", "test", "--locked", "-p", "dev-workflow-cli", "--example", "adopt_candidate_contract", "--",
+        step(["cargo", "test", "--locked", "-p", "dev-workflow-cli", "--example", "adopt_candidate_contract", "--",
              *[argument for module in ADOPT_IMPORTED_SKIPS for argument in ("--skip", module)]], env=env)
         # S2E の example の単体検査(比較は、新しい必須ジョブ s2e・s2e-universal で流す)。
-        run(["cargo", "test", "--locked", "-p", "dev-workflow-cli", "--example", "s2e_contract"], env=env)
+        step(["cargo", "test", "--locked", "-p", "dev-workflow-cli", "--example", "s2e_contract"], env=env)
         # R4H-1 の example の単体検査(比較は、新しい必須ジョブ r4h・r4h-universal で流す)。同じ example に入った S2E の写しの
         # 検査(environment_guard::)は、S2E の example の検査に残して外す(r4h_contract は S2E の入口の信号の扱いを持たないので、
         # 写しの一部が落ちる)。
-        run(["cargo", "test", "--locked", "-p", "dev-workflow-cli", "--example", "r4h_contract", "--", "--skip", "environment_guard::"],
+        step(["cargo", "test", "--locked", "-p", "dev-workflow-cli", "--example", "r4h_contract", "--", "--skip", "environment_guard::"],
             env=env)
         # R4K(#588)の example の単体検査(比較は、必須ジョブ r4k・r4k-universal で流す)。取り込んだ部品の検査
         # (`R4K_IMPORTED_SKIPS`)は、元の example の検査に残して外す。
-        run(["cargo", "test", "--locked", "-p", "dev-workflow-cli", "--example", "implementer_choice_contract", "--",
+        step(["cargo", "test", "--locked", "-p", "dev-workflow-cli", "--example", "implementer_choice_contract", "--",
              *[argument for module in R4K_IMPORTED_SKIPS for argument in ("--skip", module)]], env=env)
         # R4X-1(#545)・R4X-2(#565)の example の単体検査(比較は、必須ジョブ implement-agent・implement-agent-universal で流す)。
         # 時刻帯のために取り込んだ S2E・R4H のモジュールの検査(environment_guard::・host_check::)は、それぞれの example の
         # 検査に残して外す。
-        run(["cargo", "test", "--locked", "-p", "dev-workflow-cli", "--example", "implement_agent_contract", "--",
+        step(["cargo", "test", "--locked", "-p", "dev-workflow-cli", "--example", "implement_agent_contract", "--",
              "--skip", "environment_guard::", "--skip", "host_check::"], env=env)
-        # R4N(#546)の example の単体検査(比較は、必須ジョブ r4n・r4n-universal で流す)。
-        run(["cargo", "test", "--locked", "-p", "dev-workflow-cli", "--example", "publish_guard_contract"], env=env)
+        # R4N(#546)の example の単体検査(比較は、必須ジョブ r4n・r4n-universal で流す)。取り込んだ S3D のモジュールの検査
+        # (diff_snapshot::)は、S3D の example の検査に残して外す。
+        step(["cargo", "test", "--locked", "-p", "dev-workflow-cli", "--example", "publish_guard_contract", "--",
+             "--skip", "diff_snapshot::"], env=env)
         # R4P(#601・#602)の example の単体検査(比較は、必須ジョブ r4p・r4p-universal で流す)と、文字の表の照らし合わせ。
         # 取り込んだ S2E・R4H・R4N のモジュールの検査(environment_guard::・host_check::・publish_guard::)は、それぞれの example の
         # 検査に残して外す。
-        run(["cargo", "test", "--locked", "-p", "dev-workflow-cli", "--example", "loop_permission_contract", "--",
+        step(["cargo", "test", "--locked", "-p", "dev-workflow-cli", "--example", "loop_permission_contract", "--",
              "--skip", "environment_guard::", "--skip", "host_check::", "--skip", "publish_guard::"], env=env)
-        run([sys.executable, "-B", ROOT / "native/ci/loop_permission_fixtures/gen_char_tables.py", "--check"], env=env)
+        step([sys.executable, "-B", ROOT / "native/ci/loop_permission_fixtures/gen_char_tables.py", "--check"], env=env)
         # R4L の example の単体検査(比較は、新しい必須ジョブ r4l・r4l-universal で流す)。取り込んだ R4G・S2E の部品の単体検査
         # (`R4L_IMPORTED_SKIPS`)は、R4G・S2E の example の検査に残し、ここからは外す。
-        run(["cargo", "test", "--locked", "-p", "dev-workflow-cli", "--example", "loop_startup_contract", "--",
+        step(["cargo", "test", "--locked", "-p", "dev-workflow-cli", "--example", "loop_startup_contract", "--",
              *[argument for module in R4L_IMPORTED_SKIPS for argument in ("--skip", module)]], env=env)
         # R4X-4(#567)の example の単体検査(比較は、必須ジョブ review-agent・review-agent-universal で流す)。取り込んだ S2E・R4H の
         # モジュールの検査は、R4X-1 と同じく、それぞれの example の検査に残して外す。
-        run(["cargo", "test", "--locked", "-p", "dev-workflow-cli", "--example", "review_agent_contract", "--",
+        step(["cargo", "test", "--locked", "-p", "dev-workflow-cli", "--example", "review_agent_contract", "--",
              "--skip", "environment_guard::", "--skip", "host_check::"], env=env)
         # R4V の example の単体検査(比較は、必須ジョブ r4v・r4v-universal で流す)。取り込んだ部品の単体検査(`R4V_IMPORTED_SKIPS`)は、
         # それぞれの検査に残し、ここからは外す。
-        run(["cargo", "test", "--locked", "-p", "dev-workflow-cli", "--example", "review_guard_contract", "--",
+        step(["cargo", "test", "--locked", "-p", "dev-workflow-cli", "--example", "review_guard_contract", "--",
              *[argument for module in R4V_IMPORTED_SKIPS for argument in ("--skip", module)]], env=env)
         # R4M の example の単体検査(比較は、必須ジョブ r4m・r4m-universal で流す)。取り込んだ部品の単体検査(`R4M_IMPORTED_SKIPS`)は、
         # それぞれの検査に残し、ここからは外す。
-        run(["cargo", "test", "--locked", "-p", "dev-workflow-cli", "--example", "integrate_guard_contract", "--",
+        step(["cargo", "test", "--locked", "-p", "dev-workflow-cli", "--example", "integrate_guard_contract", "--",
              *[argument for module in R4M_IMPORTED_SKIPS for argument in ("--skip", module)]], env=env)
+    steps.finish()
 
 
 def r4r_map(env, folder):
@@ -681,8 +699,8 @@ def reproduce(name, work):
 
 def probe(binary):
     env = {**os.environ, "DEV_WORKFLOW_TEST_NATIVE_BINARY": str(binary)}
-    run([sys.executable, "-B", ROOT / "native/ci/check_probe.py"], env=env)
-    run([sys.executable, "-B", ROOT / "native/ci/check_resolve_task_dir.py"], env=env)
+    run_each("probe", [(checker, lambda checker=checker: run([sys.executable, "-B", ROOT / "native/ci" / checker], env=env))
+                       for checker in ("check_probe.py", "check_resolve_task_dir.py")])
 
 
 def r4b_probe(fixture):
@@ -705,8 +723,8 @@ def r4g_probe(fixture):
 
 
 def loop_state_probe(fixture):
-    run([sys.executable, "-B", ROOT / "native/ci/check_loop_state.py", "--fixture", fixture])
-    run([sys.executable, "-B", ROOT / "native/ci/test_loop_state.py", "--fixture", fixture])
+    run_each("loop-state", [(checker, lambda checker=checker: run([sys.executable, "-B", ROOT / "native/ci" / checker, "--fixture", fixture]))
+                            for checker in ("check_loop_state.py", "test_loop_state.py")])
 
 
 def r4a_rest_probe(fixture, selftest=True):
@@ -780,11 +798,11 @@ def read_record(folder):
 
 def probe_builds(folder):
     """1 本目と 2 本目のビルドのそれぞれに、4 つの比較を順に流す。"""
-    for number in (1, 2):
-        probe(folder / f"{number}/dev-workflow")
-        r4b_probe(folder / f"{number}/r4b_contract")
-        r4r_probe(folder / f"{number}/r4r_contract")
-        loop_state_probe(folder / f"{number}/loop_state_fixture")
+    run_each("build-probe", [
+        (f"{name}({number} 回目のビルド)", lambda check=check, number=number, filename=filename: check(folder / f"{number}/{filename}"))
+        for number in (1, 2) for name, check, filename in (
+            ("probe", probe, "dev-workflow"), ("R4B", r4b_probe, "r4b_contract"), ("R4R", r4r_probe, "r4r_contract"),
+            ("loop-state", loop_state_probe, "loop_state_fixture"))])
 
 
 # 操作 build を 3 つに分けた物(#603)。後ろのジョブが、品質の検査と比較の終わりを待たずに tar を受け取れるようにする。
@@ -859,10 +877,11 @@ def verify_universal(downloads, work):
         if sorted(run(["lipo", "-archs", folder / filename], capture=True).split()) != ["arm64", "x86_64"]:
             raise ValueError("Mac の最終ファイルの CPU が違います")
     # 署名後の同じ4実行物を、各CPUの必須ジョブで検査する。
-    probe(folder / "dev-workflow")
-    r4b_probe(folder / "r4b_contract")
-    r4r_probe(folder / "r4r_contract")
-    loop_state_probe(folder / "loop_state_fixture")
+    run_each("verify-universal", [
+        ("probe", lambda: probe(folder / "dev-workflow")),
+        ("R4B", lambda: r4b_probe(folder / "r4b_contract")),
+        ("R4R", lambda: r4r_probe(folder / "r4r_contract")),
+        ("loop-state", lambda: loop_state_probe(folder / "loop_state_fixture"))])
 
 
 # S3D(#472)の比較は、build と verify-universal の時間の枠に入らないので、別のジョブで流す。
@@ -908,9 +927,9 @@ def r4c(platform, downloads, work):
     """R4C の比較。build の 2 回分の実行物を、build とは別のジョブで検査する(CI の時間を分けるため)。"""
     env = prepare_r4c(platform, work)
     folder, _ = extract_build(platform, downloads, work)
-    for number in (1, 2):
-        adopt_probe(folder / f"{number}/adopt_candidate_contract", folder / f"{number}/diff_snapshot_contract", env,
-                    require_userns=platform.startswith("linux-"))
+    run_each("r4c", [(f"{number} 回目のビルド", lambda number=number: adopt_probe(
+        folder / f"{number}/adopt_candidate_contract", folder / f"{number}/diff_snapshot_contract", env,
+        require_userns=platform.startswith("linux-"))) for number in (1, 2)])
 
 
 def r4c_universal(platform, downloads, work):
@@ -946,8 +965,8 @@ def s2e(name, downloads, work):
     """build の tar を受け取り、2 回のビルドの s2e_contract のそれぞれで比較する。"""
     target_config(name)
     folder, _ = extract_build(name, downloads, work)
-    for number in (1, 2):
-        s2e_probe(folder / str(number) / "s2e_contract", selftest=number == 1)
+    run_each("s2e", [(f"{number} 回目のビルド", lambda number=number: s2e_probe(folder / str(number) / "s2e_contract", selftest=number == 1))
+                     for number in (1, 2)])
 
 
 def s2e_universal(name, downloads, work):
@@ -1001,13 +1020,13 @@ def r4h_prepare(name):
 
 def r4h_probe(fixture):
     """R4H-2(check_r4h2.py)→ R4H-3(check_r4h3.py)→ R4H-1(check_r4h.py)の順に、専用の比較を流す。どれも比較器自身の検査を
-    含む。1 つでも失敗したら、残りを流さずに失敗にする。R4H-1 の Linux は、`/etc/localtime` を差し替える名前空間を作れなければ
+    含む。1 つが失敗しても残りを流し、最後に失敗にする。R4H-1 の Linux は、`/etc/localtime` を差し替える名前空間を作れなければ
     未実施にせず失敗にする(--require-userns)。最後の行が `R4H-2: 合格`・`R4H-3: 合格`・`R4H-1: 合格` で、どれも終了 0 のときだけ合格。"""
     linux = platform.system() == "Linux"
-    run([sys.executable, "-B", ROOT / "native/ci/check_r4h2.py", "--fixture", fixture], timeout=R4H2_TIMEOUT)
-    run([sys.executable, "-B", ROOT / "native/ci/check_r4h3.py", "--fixture", fixture], timeout=R4H3_TIMEOUT)
-    run([sys.executable, "-B", ROOT / "native/ci/check_r4h.py", "--fixture", fixture, *(["--require-userns"] if linux else [])],
-        timeout=R4H_TIMEOUT)
+    run_each("r4h", [(unit, lambda checker=checker, extra=extra, limit=limit: run(
+        [sys.executable, "-B", ROOT / "native/ci" / checker, "--fixture", fixture, *extra], timeout=limit)) for unit, checker, extra, limit in (
+            ("R4H-2", "check_r4h2.py", [], R4H2_TIMEOUT), ("R4H-3", "check_r4h3.py", [], R4H3_TIMEOUT),
+            ("R4H-1", "check_r4h.py", ["--require-userns"] if linux else [], R4H_TIMEOUT))])
 
 
 def r4h(name, downloads, work):
@@ -1049,15 +1068,15 @@ def d2_probe(product, s2e_fixture, *, linux):
     S2E の比較器自身の検査は s2e ジョブで流すので省く。S2E の Mac の経路の模擬の変数は渡さない。"""
     env = {key: value for key, value in os.environ.items() if key != "S2E_SIMULATE_MAC"}
     env["DEV_WORKFLOW_TEST_NATIVE_BINARY"] = str(product)
-    run([sys.executable, "-B", ROOT / "native/ci/check_s2e.py", "--fixture", s2e_fixture, "--product", "--no-selftest"],
-        env=env, timeout=S2E_TIMEOUT)
+    s2e = [sys.executable, "-B", ROOT / "native/ci/check_s2e.py", "--fixture", s2e_fixture, "--product"]
+    calls = [("S2E の直接の形", lambda: run([*s2e, "--no-selftest"], env=env, timeout=S2E_TIMEOUT))]
     if linux:
         # 読み込み器を経た形(新しい読み込み器を経た製品の environment-guard-held と、loop.sh の py environment-run の形)。memfd を使うので Linux だけ。
-        run([sys.executable, "-B", ROOT / "native/ci/check_s2e.py", "--fixture", s2e_fixture, "--product", "--form", "held", "--no-selftest"],
-            env=env, timeout=D2_HELD_TIMEOUT)
-    run([sys.executable, "-B", ROOT / "native/ci/check_loop_state.py", "--product"], env=env)
+        calls.append(("S2E の読み込み器を経た形", lambda: run([*s2e, "--form", "held", "--no-selftest"], env=env, timeout=D2_HELD_TIMEOUT)))
+    calls.append(("S2L", lambda: run([sys.executable, "-B", ROOT / "native/ci/check_loop_state.py", "--product"], env=env)))
     if linux:
-        run([sys.executable, "-B", ROOT / "native/ci/check_d2.py"], env=env, timeout=D2_TIMEOUT)
+        calls.append(("D2", lambda: run([sys.executable, "-B", ROOT / "native/ci/check_d2.py"], env=env, timeout=D2_TIMEOUT)))
+    run_each("d2", calls)
 
 
 def d2(name, downloads, work):
@@ -1099,15 +1118,20 @@ def d3_guard_probe(name, product, work):
     Mac の bash 4 以上は、3 本を今までと同じ道具で流し終えてから用意する。"""
     linux = name.startswith("linux-")
     env = {**os.environ, "DEV_WORKFLOW_TEST_NATIVE_BINARY": str(product)}
+    calls = []
     for checker in D3_GUARD_CHECKERS:
         args = [sys.executable, "-B", ROOT / "native/ci" / checker, "--product", "--scope", "full" if linux else "signed"]
         if linux and checker != "check_implement_guard.py":
             args.append("--require-strace")
-        run(args, env=env, timeout=IMPLEMENT_GUARD_COMPARE_TIMEOUT if linux else IMPLEMENT_GUARD_COMPARE_UNIVERSAL_TIMEOUT)
-    s3d_ci.prepare_tools(name, work)
-    run([sys.executable, "-B", ROOT / "native/ci/check_d3.py", "--parallel"],
-        env={**s3d_ci.environment(work), "DEV_WORKFLOW_TEST_NATIVE_BINARY": str(product)},
-        timeout=D3_TIMEOUT if linux else D3_UNIVERSAL_TIMEOUT)
+        calls.append((checker, lambda args=args: run(
+            args, env=env, timeout=IMPLEMENT_GUARD_COMPARE_TIMEOUT if linux else IMPLEMENT_GUARD_COMPARE_UNIVERSAL_TIMEOUT)))
+
+    def entry():
+        s3d_ci.prepare_tools(name, work)
+        run([sys.executable, "-B", ROOT / "native/ci/check_d3.py", "--parallel"],
+            env={**s3d_ci.environment(work), "DEV_WORKFLOW_TEST_NATIVE_BINARY": str(product)},
+            timeout=D3_TIMEOUT if linux else D3_UNIVERSAL_TIMEOUT)
+    run_each("d3-guard", [*calls, ("check_d3.py", entry)])
 
 
 def d3_linux_product(command, name, downloads, work):
@@ -1295,9 +1319,9 @@ def r4g_universal(name, downloads, work):
 
 # R4P(#601・#602)の比較は、build と verify-universal の時間の枠に入れず、別のジョブ(r4p・r4p-universal)で流す
 # (2026-11-12 12:59 の決定)。どちらも、2 本の比較器(比較器自身の検査を含む)を 1 回ずつ、続けて流す。追加の道具は要らない。
-# R4P_TIMEOUT は、build.py が 2 本の起動の合計に掛ける上限(比較器の内側の期限は、これより短い 690 秒と 420 秒)。
+# R4P_TIMEOUT は、build.py が 2 本の起動の合計に掛ける上限(比較器の内側の期限は、これより短い 1020 秒と 660 秒)。
 # ジョブの上限(分)は check_workflow.py の `R4P_TIMEOUTS` にあり、この上限と準備の時間を足した値より大きくする。
-R4P_TIMEOUT = 720
+R4P_TIMEOUT = 1080
 R4P_UNIVERSAL_PLATFORMS = ("macos-x86_64", "macos-arm64")
 
 
@@ -1305,9 +1329,9 @@ def r4p_probe(fixture):
     """R4P-1(check_loop_permission.py)と R4P-2(check_loop_permission_git.py)の専用比較。比較器自身の検査を含む。Mac の場面と
     件数は、比較器が OS を見て選ぶ。どちらも終了 0(最後の行が `R4P: 合格`・`R4P-2: 合格`)のときだけ合格。"""
     deadline = time.monotonic() + R4P_TIMEOUT
-    for checker in ("check_loop_permission.py", "check_loop_permission_git.py"):
-        left = max(1, deadline - time.monotonic())
-        run([sys.executable, "-B", ROOT / "native/ci" / checker, "--fixture", fixture], timeout=left)
+    run_each("r4p", [(checker, lambda checker=checker: run([sys.executable, "-B", ROOT / "native/ci" / checker, "--fixture", fixture],
+                                                           timeout=max(1, deadline - time.monotonic())))
+                     for checker in ("check_loop_permission.py", "check_loop_permission_git.py")])
 
 
 def r4p(name, downloads, work):
@@ -1750,7 +1774,8 @@ def implement_agent_probe(fixture, scope=None, *, linux=False, job="implement-ag
     # Mac の経路の模擬(R4X1_SIMULATE_MAC=1)は手元の確かめだけに使う。CI の比較には渡さない(合格に数えないため)。
     env = {key: value for key, value in os.environ.items() if key != "R4X1_SIMULATE_MAC"}
     deadline = time.monotonic() + implement_agent_timeout(job)
-    for unit, checker in IMPLEMENT_AGENT_CHECKERS:
+
+    def compare(unit, checker):
         args = [sys.executable, "-B", ROOT / "native/ci" / checker, "--fixture", fixture]
         if scope is not None:
             args += ["--scope", scope]
@@ -1758,12 +1783,14 @@ def implement_agent_probe(fixture, scope=None, *, linux=False, job="implement-ag
         lines = [line for line in output.splitlines() if line.strip()]
         if linux and (not lines or not IMPLEMENT_AGENT_FULL_LINE.match(lines[-1])):
             raise ValueError(f"{unit} の比較の最後の行が「合格: <N> 件(未実施 0 件)」でない: " + (lines[-1] if lines else "(無い)"))
+    calls = [(unit, lambda unit=unit, checker=checker: compare(unit, checker)) for unit, checker in IMPLEMENT_AGENT_CHECKERS]
     test_env = dict(env)
     if linux:
         # Linux の機種では、自己検査が、この実行物で Mac の経路の模擬も流す(test_implement_agent*.py)。
         test_env["R4X1_TEST_FIXTURE"] = str(fixture)
-    run([sys.executable, "-B", "-m", "unittest", "discover", "-s", ROOT / "native/ci", "-p", "test_implement_agent*.py"],
-        env=test_env)
+    calls.append(("自己検査", lambda: run([sys.executable, "-B", "-m", "unittest", "discover", "-s", ROOT / "native/ci", "-p", "test_implement_agent*.py"],
+                                      env=test_env)))
+    run_each(job, calls)
 
 
 def implement_agent(name, downloads, work):
@@ -2141,21 +2168,21 @@ def review_agent_probe(fixture, scope=None, *, linux=False, job="review-agent"):
     # Mac の経路の模擬(R4X4_SIMULATE_MAC・R4X5_SIMULATE_MAC が 1)は手元の確かめだけに使う。CI の比較には渡さない(合格に数えないため)。
     env = {key: value for key, value in os.environ.items() if key not in ("R4X4_SIMULATE_MAC", "R4X5_SIMULATE_MAC")}
     side = ["--bash", REVIEW_AGENT_BASH] if linux else ["--expected", REVIEW_AGENT_MAC_TEXT]
-    review_agent_compare("R4X-4 の字の扱いの突き合わせ", [ROOT / "native/ci/check_bash_text.py", "--fixture", fixture, *side],
-                         REVIEW_AGENT_TEXT_LINE, env, deadline)
-    for unit, checker in REVIEW_AGENT_CHECKERS:
-        review_agent_compare(f"{unit} の比較", [ROOT / "native/ci" / checker, "--fixture", fixture,
-                                            *(["--scope", scope] if scope is not None else [])],
-                             REVIEW_AGENT_FULL_LINE if linux else REVIEW_AGENT_MAC_LINE, env, deadline)
+    compares = [("R4X-4 の字の扱いの突き合わせ", [ROOT / "native/ci/check_bash_text.py", "--fixture", fixture, *side], REVIEW_AGENT_TEXT_LINE)]
+    compares += [(f"{unit} の比較", [ROOT / "native/ci" / checker, "--fixture", fixture, *(["--scope", scope] if scope is not None else [])],
+                  REVIEW_AGENT_FULL_LINE if linux else REVIEW_AGENT_MAC_LINE) for unit, checker in REVIEW_AGENT_CHECKERS]
     if linux:
-        review_agent_compare("R4X-5 の gawk の旧版の検査", [ROOT / "native/ci/check_review_agent_run.py", "--fixture", fixture, "--awk", "gawk"],
-                             REVIEW_AGENT_GAWK_LINE, env, deadline)
+        compares.append(("R4X-5 の gawk の旧版の検査", [ROOT / "native/ci/check_review_agent_run.py", "--fixture", fixture, "--awk", "gawk"],
+                         REVIEW_AGENT_GAWK_LINE))
+    calls = [(label, lambda label=label, args=args, line=line: review_agent_compare(label, args, line, env, deadline)) for label, args, line in compares]
     test_env = dict(env)
     if linux:
         # Linux の機種では、自己検査が、この実行物で Mac の経路の模擬も流す(test_review_agent.py)。
         test_env["R4X4_TEST_FIXTURE"] = str(fixture)
-    for pattern in ("test_check_bash_text.py", "test_review_agent.py", "test_review_agent_run.py"):
-        run([sys.executable, "-B", "-m", "unittest", "discover", "-s", ROOT / "native/ci", "-p", pattern], env=test_env)
+    calls += [(pattern, lambda pattern=pattern: run(
+        [sys.executable, "-B", "-m", "unittest", "discover", "-s", ROOT / "native/ci", "-p", pattern], env=test_env))
+              for pattern in ("test_check_bash_text.py", "test_review_agent.py", "test_review_agent_run.py")]
+    run_each(job, calls)
 
 
 def review_agent(name, downloads, work):

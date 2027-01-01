@@ -10,14 +10,14 @@ const MANIFEST: &str = include_str!(concat!(
     "/../../ci/diff_snapshot_fixtures/cases.json"
 ));
 pub(super) fn snapshot(root: &Path) -> Snapshot {
-    // A run exports its throw-away index (1260) for the rest of that run; an
+    // A run exports its throw-away index (1499) for the rest of that run; an
     // earlier in-process run must not lend it to this snapshot's Git children.
     process::export("GIT_INDEX_FILE", None);
     Snapshot {
         args: Args::default(),
         git: Git::new(Some(root.into())),
         root: root.into(),
-        temp: temp(None, 613).unwrap(),
+        temp: temp(None, 846).unwrap(),
         out: root.join("out.md"),
         patch: Some(root.join("out.patch")),
         ere: vec![],
@@ -254,7 +254,7 @@ fn signal_child(case: &Value) -> Value {
     json!({"case_id":case["id"],"code":if received.is_some(){20}else{0},"received":received,"child_completed":child_completed})
 }
 fn run_child(case: &Value) -> Value {
-    let root = temp(None, 613).unwrap();
+    let root = temp(None, 846).unwrap();
     let python = std::env::var_os("DEV_WORKFLOW_S3D_PYTHON").unwrap_or_else(|| "python3".into());
     let setup = "import os,signal,sys; [signal.signal(s,signal.SIG_DFL) for s in (signal.SIGTERM,signal.SIGINT,signal.SIGHUP)]; signal.signal(getattr(signal,'SIG'+sys.argv[1]),signal.SIG_IGN) if sys.argv[1] else None; os.execv(sys.argv[2],sys.argv[2:])";
     let ignored = if case["state"] == "ignored" {
@@ -422,7 +422,7 @@ fn complete_legacy(passed: &mut Vec<String>, observations: &[Value]) {
             passed.push(format!("legacy-typed-{line:04}"));
         }
     }
-    let directory = temp(None, 613).unwrap();
+    let directory = temp(None, 846).unwrap();
     let mut s = snapshot(&directory.0);
     let controls = (1u8..=31).chain([127]).collect::<Vec<_>>();
     assert_eq!(bytes::sanitize(&controls), vec![b'?'; 32]);
@@ -487,7 +487,7 @@ fn fixture_git(root: &Path, args: &[&str]) -> Vec<u8> {
     output.stdout
 }
 fn repository() -> Temp {
-    let root = temp(None, 613).unwrap();
+    let root = temp(None, 846).unwrap();
     fixture_git(&root.0, &["init", "--quiet"]);
     std::fs::write(root.0.join("public.txt"), b"before\n").unwrap();
     fixture_git(&root.0, &["add", "--", "public.txt"]);
@@ -663,7 +663,7 @@ fn profile_replacements(passed: &mut Vec<String>) -> Vec<Value> {
             "mode",
             "grow",
         ] {
-            let root = temp(None, 613).unwrap();
+            let root = temp(None, 846).unwrap();
             std::fs::create_dir(root.0.join(".claude")).unwrap();
             std::fs::write(root.0.join(".claude/project-profile.yml"), &original).unwrap();
             let mut ops = ProfileOps {
@@ -979,7 +979,7 @@ impl Operations for ToolOps {
     }
 }
 fn publication_failure(action: &'static str) -> (Failure, ToolOps, PathBuf, Temp) {
-    let root = temp(None, 613).unwrap();
+    let root = temp(None, 846).unwrap();
     std::fs::write(root.0.join("out.md"), b"OLD_REPORT\n").unwrap();
     let s = snapshot(&root.0);
     let mut ops = ToolOps {
@@ -1016,11 +1016,11 @@ fn tool_failures(passed: &mut Vec<String>) -> Vec<Value> {
             .push(json!({"case_id":id,"code":failure.code,"stderr_hex":hex(&failure.stderr)}));
         passed.push(id.into());
     };
-    // 1187: cp cannot create PUB/out.tmp.
+    // 1426: cp cannot create PUB/out.tmp.
     let (failure, ops, _, root) = publication_failure("cp-1187");
     let expected = joined(&[
-        &site_text(1187, "create", &[("dest", quoted(&ops.copies[0].1))]),
-        &Failure::unexpected(1, 1187).stderr,
+        &site_text(1426, "create", &[("dest", quoted(&ops.copies[0].1))]),
+        &Failure::unexpected(1, 1426).stderr,
     ]);
     record("tool-n-cp-1187", &failure, &expected, passed);
     assert_eq!(
@@ -1028,17 +1028,17 @@ fn tool_failures(passed: &mut Vec<String>) -> Vec<Value> {
         b"OLD_REPORT\n"
     );
     assert!(!root.0.join("out.patch").exists());
-    // 1191: cp fails while writing PUB2/patch.tmp (EFBIG).
+    // 1430: cp fails while writing PUB2/patch.tmp (EFBIG).
     let (failure, ops, tmpd, root) = publication_failure("cp-1191");
     let (from, to) = &ops.copies[1];
     assert_eq!(from, &tmpd.join("patch.raw"));
     let expected = joined(&[
         &site_text(
-            1191,
+            1430,
             "write",
             &[("source", quoted(from)), ("dest", quoted(to))],
         ),
-        &Failure::unexpected(1, 1191).stderr,
+        &Failure::unexpected(1, 1430).stderr,
     ]);
     record("tool-n-cp-1191", &failure, &expected, passed);
     assert_eq!(
@@ -1046,12 +1046,12 @@ fn tool_failures(passed: &mut Vec<String>) -> Vec<Value> {
         b"OLD_REPORT\n"
     );
     assert!(!root.0.join("out.patch").exists());
-    // 1192: mv of the patch is refused.
+    // 1431: mv of the patch is refused.
     let (failure, ops, _, root) = publication_failure("mv-1192");
     let (from, to) = &ops.renames[0];
     let expected = joined(&[
         &site_text(
-            1192,
+            1431,
             "denied",
             &[("source", quoted(from)), ("dest", quoted(to))],
         ),
@@ -1063,26 +1063,26 @@ fn tool_failures(passed: &mut Vec<String>) -> Vec<Value> {
         b"OLD_REPORT\n"
     );
     assert!(!root.0.join("out.patch").exists());
-    // 1194: a directory replaced --out; mv cannot overwrite out.md/out.tmp.
+    // 1433: a directory replaced --out; mv cannot overwrite out.md/out.tmp.
     let (failure, _, _, root) = publication_failure("mv-1194");
     let target = root.0.join("out.md/out.tmp");
     let expected = joined(&[
-        &site_text(1194, "directory", &[("dest", quoted(&target))]),
+        &site_text(1433, "directory", &[("dest", quoted(&target))]),
         "ERROR [internal] 出力の公開に失敗した\n".as_bytes(),
     ]);
     record("tool-n-mv-1194", &failure, &expected, passed);
     assert!(target.is_dir());
     assert!(
         !root.0.join("out.patch").exists(),
-        "1195 removes the published patch"
+        "1434 removes the published patch"
     );
-    // 247: rm -rf "$TMPD" in the EXIT trap after a normal exit.
+    // 279: rm -rf "$TMPD" in the EXIT trap after a normal exit.
     use std::os::unix::fs::PermissionsExt;
     let mut routes = vec![];
     for route in [Route::Normal, Route::Trapped, Route::Signal] {
         CLEANUP_STOP.with(|s| s.borrow_mut().take());
         CLEANUP_ACTIVE.with(|a| a.set(true));
-        let t = temp(None, 613).unwrap();
+        let t = temp(None, 846).unwrap();
         let blocked = t.0.join("b");
         std::fs::create_dir(&blocked).unwrap();
         std::fs::write(blocked.join("f"), b"x").unwrap();
@@ -1096,9 +1096,9 @@ fn tool_failures(passed: &mut Vec<String>) -> Vec<Value> {
         };
         std::fs::set_permissions(&blocked, std::fs::Permissions::from_mode(0o755)).unwrap();
         std::fs::remove_dir_all(&path).unwrap();
-        let diagnostic = site_text(247, "unremovable", &[("path", quoted(&blocked.join("f")))]);
+        let diagnostic = site_text(279, "unremovable", &[("path", quoted(&blocked.join("f")))]);
         let failure = result.unwrap_err();
-        let trap = Failure::unexpected(1, 247).stderr;
+        let trap = Failure::unexpected(1, 279).stderr;
         match route {
             Route::Normal => {
                 record(
@@ -1123,11 +1123,12 @@ fn tool_failures(passed: &mut Vec<String>) -> Vec<Value> {
         routes.push(failure.code);
     }
     assert_eq!(routes, [20, 1, 1]);
-    // 1347・1416・1472: the size read `wc -c <FILE` cannot open FILE.
-    for (line, point, name) in [
-        (1347u32, "tracked-size", "public.txt"),
-        (1416, "outside-size", "outside.txt"),
-        (1472, "untracked-size", "fresh.txt"),
+    // 1586・1655・1711: the size read `wc -c <FILE` cannot open FILE.
+    // 件の名前の番号は、最初に測った版の行。
+    for (id, line, point, name) in [
+        (1347, 1586u32, "tracked-size", "public.txt"),
+        (1416, 1655, "outside-size", "outside.txt"),
+        (1472, 1711, "untracked-size", "fresh.txt"),
     ] {
         let root = repository();
         std::fs::write(root.0.join("public.txt"), b"changed\n").unwrap();
@@ -1153,7 +1154,7 @@ fn tool_failures(passed: &mut Vec<String>) -> Vec<Value> {
             &Failure::substitution(1, line as usize).stderr,
         ]);
         record(
-            &format!("tool-n-redirect-{line}"),
+            &format!("tool-n-redirect-{id}"),
             &failure,
             &expected,
             passed,
@@ -1183,15 +1184,15 @@ fn redirect_text(line: u32, path: &[u8]) -> Vec<u8> {
     )
 }
 /// The diagnostic for a fault at a `sha256_file` site, then the ERR traps of
-/// the substitution (279) and of the assignment.
+/// the substitution (311) and of the assignment.
 fn sha_text(stage: FaultStage, path: &[u8], line: usize) -> Vec<u8> {
     let diagnostic = match stage {
-        FaultStage::Open => redirect_text(279, path),
-        FaultStage::Read => site_text(279, "read", &[]),
+        FaultStage::Open => redirect_text(311, path),
+        FaultStage::Read => site_text(311, "read", &[]),
     };
     joined(&[
         &diagnostic,
-        &Failure::unexpected(1, 279).stderr,
+        &Failure::unexpected(1, 311).stderr,
         &Failure::unexpected(20, line).stderr,
     ])
 }
@@ -1220,7 +1221,7 @@ fn read_failures(passed: &mut Vec<String>) -> Vec<Value> {
         } else {
             EISDIR
         };
-        // 694: GOT_SHA="$(sha256_file "$PRE_LIST")".
+        // 927: GOT_SHA="$(sha256_file "$PRE_LIST")".
         let root = repository();
         let list = root.0.join("pre.list");
         std::fs::write(&list, b"").unwrap();
@@ -1244,7 +1245,7 @@ fn read_failures(passed: &mut Vec<String>) -> Vec<Value> {
             execute(args, Signals::install().unwrap())
         });
         let stderr = joined(&[&written, &result.stderr]);
-        let expected = sha_text(stage, raw(list.as_os_str()), 694);
+        let expected = sha_text(stage, raw(list.as_os_str()), 927);
         record(
             format!("tool-n-read-0694-{}", stage_name(stage)),
             result.code.as_u8(),
@@ -1252,7 +1253,7 @@ fn read_failures(passed: &mut Vec<String>) -> Vec<Value> {
             20,
             &expected,
         );
-        // 807: ia_sha="$(sha256_file "$INFO_ATTR")".
+        // 1037: ia_sha="$(sha256_file "$INFO_ATTR")".
         let root = repository();
         let info = root.0.join(".git/info/attributes");
         std::fs::create_dir_all(info.parent().unwrap()).unwrap();
@@ -1267,11 +1268,11 @@ fn read_failures(passed: &mut Vec<String>) -> Vec<Value> {
             failure.code,
             &failure.stderr,
             20,
-            // 実体のパス: 旧 801 行は `git rev-parse --path-format=absolute --git-path` の出力を使い、git が
-            // シンボリックリンクを実体へ解決する(0694 の一覧は渡したままのパスなので `raw(list)`)。
-            &sha_text(stage, raw(info.canonicalize().unwrap().as_os_str()), 807),
+            // 実体のパス: 旧 1031 行は `git rev-parse --path-format=absolute --git-path` の出力を使い、git が
+            // シンボリックリンクを実体へ解決する(927 の一覧は渡したままのパスなので `raw(list)`)。
+            &sha_text(stage, raw(info.canonicalize().unwrap().as_os_str()), 1037),
         );
-        // 1418: sha="$(sha256_file "$f")" of a file present before (outside).
+        // 1657: sha="$(sha256_file "$f")" of a file present before (outside).
         let root = repository();
         std::fs::write(root.0.join("outside.txt"), b"outside\n").unwrap();
         let mut s = repository_snapshot(&root.0);
@@ -1286,12 +1287,12 @@ fn read_failures(passed: &mut Vec<String>) -> Vec<Value> {
             failure.code,
             &failure.stderr,
             20,
-            &sha_text(stage, b"outside.txt", 1418),
+            &sha_text(stage, b"outside.txt", 1657),
         );
-        // 1346・1474: `if head_has_nul FILE`: both pipelines (1314・1315) report,
+        // 1585・1713: `if head_has_nul FILE`: both pipelines (1553・1554) report,
         // nothing stops, and the file is not binary.
-        for (line, point, name) in [
-            (1346u32, "tracked-binary", "public.txt"),
+        for (id, point, name) in [
+            (1346, "tracked-binary", "public.txt"),
             (1474, "untracked-binary", "fresh.txt"),
         ] {
             let root = repository();
@@ -1314,17 +1315,17 @@ fn read_failures(passed: &mut Vec<String>) -> Vec<Value> {
             });
             let one = match stage {
                 FaultStage::Open => joined(&[
-                    &redirect_text(1314, name.as_bytes()),
-                    &redirect_text(1315, name.as_bytes()),
+                    &redirect_text(1553, name.as_bytes()),
+                    &redirect_text(1554, name.as_bytes()),
                 ]),
                 FaultStage::Read => {
-                    let text = site_text(1314, "read", &[]);
+                    let text = site_text(1553, "read", &[]);
                     joined(&[&text, &text])
                 }
             };
             let code = result.as_ref().map_or_else(|f| f.code, |c| *c);
             record(
-                format!("tool-n-head-{line}-{}", stage_name(stage)),
+                format!("tool-n-head-{id}-{}", stage_name(stage)),
                 code,
                 &written,
                 0,
@@ -1337,12 +1338,12 @@ fn read_failures(passed: &mut Vec<String>) -> Vec<Value> {
                     && !report
                         .windows("バイナリ".len())
                         .any(|w| w == "バイナリ".as_bytes()),
-                "tool-n-head-{line}: the file was taken as binary: {}",
+                "tool-n-head-{id}: the file was taken as binary: {}",
                 String::from_utf8_lossy(&report)
             );
         }
     }
-    // 1346 then 1347: a file that cannot be opened at all (`/proc/PID/mem` of
+    // 1585 then 1586: a file that cannot be opened at all (`/proc/PID/mem` of
     // another process): the two head diagnostics, then the size read stops.
     let root = repository();
     std::fs::write(root.0.join("public.txt"), b"changed\n").unwrap();
@@ -1357,10 +1358,10 @@ fn read_failures(passed: &mut Vec<String>) -> Vec<Value> {
     });
     let failure = result.unwrap_err();
     let expected = joined(&[
-        &redirect_text(1314, b"public.txt"),
-        &redirect_text(1315, b"public.txt"),
-        &redirect_text(1347, b"public.txt"),
-        &Failure::substitution(1, 1347).stderr,
+        &redirect_text(1553, b"public.txt"),
+        &redirect_text(1554, b"public.txt"),
+        &redirect_text(1586, b"public.txt"),
+        &Failure::substitution(1, 1586).stderr,
     ]);
     record(
         "tool-n-head-size-1347".into(),
@@ -1369,8 +1370,8 @@ fn read_failures(passed: &mut Vec<String>) -> Vec<Value> {
         20,
         &expected,
     );
-    // 978: `for p in …; do printf '%s\0' "$p" >>"$TMPD/cand.z"; done` cannot write:
-    // Bash reports the `for` line (977 only truncates the file).
+    // 1208: `for p in …; do printf '%s\0' "$p" >>"$TMPD/cand.z"; done` cannot write:
+    // Bash reports the `for` line (1207 only truncates the file).
     let root = repository();
     fixture_git(&root.0, &["update-index", "--skip-worktree", "public.txt"]);
     fixture_git(&root.0, &["config", "core.sparseCheckout", "true"]);
@@ -1384,14 +1385,14 @@ fn read_failures(passed: &mut Vec<String>) -> Vec<Value> {
     };
     let expected = joined(&[
         &site_text(
-            978,
+            1208,
             "write",
             &[
                 ("script", b"diff-snapshot.sh".to_vec()),
-                ("line", b"978".to_vec()),
+                ("line", b"1208".to_vec()),
             ],
         ),
-        &Failure::unexpected(1, 978).stderr,
+        &Failure::unexpected(1, 1208).stderr,
     ]);
     record(
         "tool-n-printf-0978".into(),
@@ -1400,7 +1401,7 @@ fn read_failures(passed: &mut Vec<String>) -> Vec<Value> {
         20,
         &expected,
     );
-    // 1411・1462: `lnk="$(readlink -- "$f" 2>/dev/null; printf x)"`: a failed
+    // 1650・1701: `lnk="$(readlink -- "$f" 2>/dev/null; printf x)"`: a failed
     // readlink leaves the value empty and nothing is reported.
     for (point, id) in [
         ("outside-readlink", "tool-n-readlink-1411"),
@@ -1470,11 +1471,11 @@ fn top_containment_follows_the_case_patterns() {
 #[test]
 fn reasons_use_the_fixed_strerror_table() {
     let eio = std::io::Error::from_raw_os_error(5);
-    let failure = output::write_failure(&eio, 567);
+    let failure = output::write_failure(&eio, 800);
     assert!(
         failure
             .stderr
-            .starts_with(b"diff-snapshot.sh: line 567: printf: write error: Input/output error\n")
+            .starts_with(b"diff-snapshot.sh: line 800: printf: write error: Input/output error\n")
     );
     let profile = sfs::ProfileError::Os(
         "profile の親を安全に開けない",
@@ -1488,11 +1489,11 @@ fn reasons_use_the_fixed_strerror_table() {
     let failure = sha_failure(
         b".git/info/attributes",
         sfs::ReadFailure::Open(std::io::Error::from_raw_os_error(5)),
-        807,
+        1037,
     );
     assert!(
         failure
             .stderr
-            .starts_with(b"diff-snapshot.sh: line 279: .git/info/attributes: Input/output error\n")
+            .starts_with(b"diff-snapshot.sh: line 311: .git/info/attributes: Input/output error\n")
     );
 }

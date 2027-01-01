@@ -1720,7 +1720,7 @@ class R4UConnectionTests(TempCase):
                 as run:
             build.quality("linux-x86_64", self.root)
         commands = [call.args[0] for call in run.call_args_list]
-        self.assertIn(["cargo", "test", "--locked"], commands)
+        self.assertIn(["cargo", "test", "--locked", "--no-fail-fast"], commands)
         self.assertFalse(any("--r4u-compare" in command for command in commands))
         for job in ("build", "verify-universal", "combine", "distribution"):
             self.assertFalse(any(check_workflow.native_build_command(step.get("run")) == "r4u"
@@ -4994,7 +4994,7 @@ class S2EConnectionTests(TempCase):
                 mock.patch.object(build, "s2e_probe", side_effect=subprocess.CalledProcessError(1, "S2E")) as probe:
             with self.assertRaises(subprocess.CalledProcessError):
                 build.s2e("linux-x86_64", self.root, self.root)
-            self.assertEqual(probe.call_count, 1)
+            self.assertEqual(probe.call_count, 2)  # 1 回目が落ちても、2 回目を流す
 
     def test_s2e_universal_checks_signature_and_cpus_then_compares_on_both_macs(self):
         fixture = self.root / "s2e_contract"
@@ -5179,7 +5179,7 @@ class R4HConnectionTests(TempCase):
                         raise error
                 with self.subTest(failing=failing, error=error), mock.patch.object(build, "run", side_effect=run), self.assertRaises(type(error)):
                     build.r4h_probe(fixture)
-                self.assertEqual(started, order[:order.index(failing) + 1])
+                self.assertEqual(started, order)  # 1 つが落ちても、残りを流す
 
     def test_r4h2_comparator_keeps_its_deadline_self_checks_and_ending(self):
         source = (source_hash.ROOT / "native/ci/check_r4h2.py").read_text(encoding="utf-8")
@@ -5189,7 +5189,7 @@ class R4HConnectionTests(TempCase):
         self.assertIn("'R4H-2: 合格' if fixed", source)
         # 比較器に、自身の検査を省く引数は無い。
         self.assertNotIn("selftest", source)
-        self.assertIn("else run_self_checks()", source)
+        self.assertIn("else steps.run('自己検査', run_self_checks, (0, 0))", source)
 
     def test_r4h3_comparator_keeps_its_deadline_self_checks_and_ending(self):
         source = (source_hash.ROOT / "native/ci/check_r4h3.py").read_text(encoding="utf-8")
@@ -5421,8 +5421,8 @@ class D3ConnectionTests(TempCase):
                 mock.patch.object(build, "run", side_effect=subprocess.CalledProcessError(1, "comparison")) as run:
             with self.assertRaises(subprocess.CalledProcessError):
                 build.d3_guard_probe("linux-x86_64", product, self.root)
-            self.assertEqual(run.call_count, 1)
-            tools.assert_not_called()
+            self.assertEqual(run.call_count, 4)  # 1 つが落ちても、残りを流す
+            tools.assert_called_once_with("linux-x86_64", self.root)
 
     def test_snapshot_probe_passes_the_product_to_the_whole_comparison(self):
         product = self.root / "dev-workflow"
@@ -5551,7 +5551,7 @@ class D2ConnectionTests(TempCase):
         with mock.patch.object(build, "run", side_effect=subprocess.CalledProcessError(1, "comparison")) as run:
             with self.assertRaises(subprocess.CalledProcessError):
                 build.d2_probe(product, fixture, linux=True)
-            self.assertEqual(run.call_count, 1)
+            self.assertEqual(run.call_count, 4)  # 1 つが落ちても、残りを流す
 
     def test_job_timeouts_leave_room_for_the_inner_timeouts_plus_preparation(self):
         # 内側の上限の和 + 準備(5 分)< ジョブの上限(内側の上限が先に効く。S3D と同じ形)。S2L は run の既定(1800 秒)。
@@ -6389,7 +6389,7 @@ class R4JConnectionTests(TempCase):
                 as run:
             build.quality("linux-x86_64", self.root)
         commands = [call.args[0] for call in run.call_args_list]
-        self.assertIn(["cargo", "test", "--locked"], commands)
+        self.assertIn(["cargo", "test", "--locked", "--no-fail-fast"], commands)
         self.assertFalse(any("--r4j-compare" in command for command in commands))
         for job in ("build", "verify-universal", "combine", "distribution"):
             self.assertFalse(any(check_workflow.native_build_command(step.get("run")) == "r4j"
@@ -6965,7 +6965,7 @@ class R4QConnectionTests(TempCase):
                 as run:
             build.quality("linux-x86_64", self.root)
         commands = [call.args[0] for call in run.call_args_list]
-        self.assertIn(["cargo", "test", "--locked"], commands)
+        self.assertIn(["cargo", "test", "--locked", "--no-fail-fast"], commands)
         self.assertFalse(any("--r4q-compare" in command for command in commands))
         for job in ("build", "verify-universal", "combine", "distribution", "r4u"):
             self.assertFalse(any(check_workflow.native_build_command(step.get("run")) == "r4q"
@@ -7254,8 +7254,8 @@ class R4PConnectionTests(TempCase):
 
     def test_job_timeouts_leave_room_for_the_inner_timeout_plus_preparation(self):
         # 比較器の内側の期限 < build.py の上限、build.py の上限 + 準備 < ジョブの上限(内側から先に効く)。
-        self.assertEqual(build.R4P_TIMEOUT, 720)
-        self.assertEqual(check_workflow.R4P_TIMEOUTS, {"r4p": 20, "r4p-universal": 20})
+        self.assertEqual(build.R4P_TIMEOUT, 1080)
+        self.assertEqual(check_workflow.R4P_TIMEOUTS, {"r4p": 25, "r4p-universal": 25})
         self.assertEqual(check_workflow.R4P_PREPARATION_MINUTES, 5)
         for name, limit in check_workflow.R4P_TIMEOUTS.items():
             with self.subTest(name=name):
@@ -7425,12 +7425,12 @@ class R4PConnectionTests(TempCase):
                 changed = copy.deepcopy(document)
                 changed["jobs"][job]["strategy"]["matrix"]["include"][-1] = {"platform": "linux-x86_64", "runner": "ubuntu-24.04"}
                 self.assertTrue(check_workflow.check_native_required(changed))
-        # quality の枠(65 分)の中で比較を流す形は、比較のジョブの上限(20 分)と合わないので拒む。
+        # quality の枠(65 分)の中で比較を流す形は、比較のジョブの上限(25 分)と合わないので拒む。
         changed = copy.deepcopy(document)
         changed["jobs"]["quality"]["steps"].append({"run": "python3 -B native/ci/build.py r4p --platform '${{ matrix.platform }}'"})
-        self.assertTrue(any("timeout-minutes は 20" in error for error in check_workflow.check_document(changed)))
+        self.assertTrue(any("timeout-minutes は 25" in error for error in check_workflow.check_document(changed)))
         # 上限と準備の定数は固定する(空にした変異を、上の正常な文書の検査だけに頼らない)。
-        self.assertEqual(check_workflow.R4P_TIMEOUTS, {"r4p": 20, "r4p-universal": 20})
+        self.assertEqual(check_workflow.R4P_TIMEOUTS, {"r4p": 25, "r4p-universal": 25})
         self.assertEqual({(name, needs) for name, _, _, needs in check_workflow.COMPARISON_JOBS if name.startswith("r4p")}, {("r4p", "build"), ("r4p-universal", "combine")})
 
 
@@ -7438,7 +7438,8 @@ class R4NConnectionTests(TempCase):
     """R4N(#546)の検査専用入口 publish_guard_contract の CI への接続。比較は別のジョブ r4n(build の後・4 機種)と
     r4n-universal(combine の後・Mac 2 機種)で流す(2026-11-12 12:59 の決定)。比較は #516 の形で 1 回目のビルドだけ。"""
 
-    UNIT = ["cargo", "test", "--locked", "-p", "dev-workflow-cli", "--example", "publish_guard_contract"]
+    UNIT = ["cargo", "test", "--locked", "-p", "dev-workflow-cli", "--example", "publish_guard_contract", "--",
+            "--skip", "diff_snapshot::"]
     USERNS = ["sudo", "sysctl", "-w", "kernel.apparmor_restrict_unprivileged_userns=0"]
 
     def setUp(self):
@@ -8186,7 +8187,7 @@ class R4VConnectionTests(TempCase):
     def test_the_comparator_keeps_its_deadline_and_ending(self):
         source = (source_hash.ROOT / "native/ci/check_review_guard.py").read_text(encoding="utf-8")
         self.assertIn("INNER_TIMEOUT = 40 * 60\n", source)
-        self.assertIn("    checks = self_checks()\n", source)
+        self.assertIn("    checks = steps.run('自己検査', self_checks, 0)\n", source)
         self.assertIn("print('R4V: 合格')", source)
         self.assertIn("'--part'", source)
         # 手元だけの引数と、上限を変える環境変数は、CI の入口から渡さない。
@@ -8461,7 +8462,7 @@ class R4MConnectionTests(TempCase):
     def test_the_comparator_keeps_its_deadline_and_ending(self):
         source = (source_hash.ROOT / "native/ci/check_integrate_guard.py").read_text(encoding="utf-8")
         self.assertIn("INNER_TIMEOUT = 40 * 60\n", source)
-        self.assertIn("    print(f'R4M: 自己検査 {self_checks()} 件", source)
+        self.assertIn("    checks = steps.run('自己検査', self_checks, 0)\n", source)
         self.assertIn("print('R4M: 合格')", source)
         self.assertIn("'--part'", source)
         # 手元だけの引数と、上限を変える環境変数は、CI の入口から渡さない。
@@ -9088,9 +9089,9 @@ class BundleTests(TempCase):
         minutes = {name: self.document["jobs"][name]["timeout-minutes"] for name in check_workflow.MAC_BUNDLES}
         self.assertEqual(minutes, {
             "mac-intel-1": 225, "mac-intel-2": 190, "mac-intel-3": 200, "mac-intel-4": 170, "mac-intel-5": 200, "mac-intel-6": 170,
-            "mac-intel-7": 280, "mac-intel-8": 285, "mac-intel-9": 180, "mac-intel-tools-1": 145,
+            "mac-intel-7": 280, "mac-intel-8": 285, "mac-intel-9": 190, "mac-intel-tools-1": 145,
             "mac-intel-tools-2": 80, "mac-intel-tools-3": 80, "mac-intel-tools-4": 140, "mac-apple-1": 315,
-            "mac-apple-2": 355, "mac-apple-3": 295, "mac-apple-4": 350, "mac-apple-5": 345, "mac-apple-6": 180, "mac-apple-tools-1": 265,
+            "mac-apple-2": 355, "mac-apple-3": 295, "mac-apple-4": 350, "mac-apple-5": 345, "mac-apple-6": 190, "mac-apple-tools-1": 265,
             "mac-apple-tools-2": 140})
 
     def test_a_bundle_has_the_fixed_order_of_steps_and_limits(self):

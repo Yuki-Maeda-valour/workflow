@@ -43,6 +43,9 @@ TASK_SOURCE: dict = {}
 TASK_ROOT: Path | None = None
 
 
+GIT_ENVS: dict[tuple, dict[str, str]] = {}
+
+
 class GuardError(Exception):
     pass
 
@@ -166,9 +169,57 @@ def create_bytes(path: Path, raw: bytes) -> None:
         os.close(parent_fd)
 
 
+GIT_ENV_PAIR = re.compile(
+    rb"hook\..*\.enabled=false|core\.alternateRefsCommand=|log\.showSignature=false|branch\..*\.mergeOptions="
+    rb"|filter\..*\.(?:clean|smudge|process)=|filter\..*\.required=false", re.DOTALL)
+
+
+def git_env(script, directory, env, *flags):
+    """Return env plus the additions for the Git processes started here, or raise ValueError.
+
+    The single source is `diff-snapshot.sh --git-env`.  Never pass the result to
+    a Git process that reads the configuration itself: it must see the
+    repository's own values.
+    """
+    try:
+        done = subprocess.run(["bash", str(script), "--git-env", "--cwd", str(directory), *flags], env=env,
+                              stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=15)
+        fields = done.stdout.split(b"\0")
+        start = int(env.get("GIT_CONFIG_COUNT") or "0")
+    except (OSError, ValueError, subprocess.SubprocessError) as exc:
+        raise ValueError("git に渡す環境を作れない") from exc
+    pairs, odd = divmod(len(fields) - 3, 2)
+    protocols = (b"none", b"https", b"ssh", b"https:ssh") if "--net" in flags else (b"none",)
+    valid = (done.returncode == 0 and fields.pop() == b"" and pairs > 0 and not odd
+             and fields[0] == b"GIT_CONFIG_COUNT=%d" % (start + pairs)
+             and fields[-1] in [b"GIT_ALLOW_PROTOCOL=" + name for name in protocols])
+    for offset in range(pairs if valid else 0):
+        key, value = fields[1 + 2 * offset:3 + 2 * offset]
+        head, tail = b"GIT_CONFIG_KEY_%d=" % (start + offset), b"GIT_CONFIG_VALUE_%d=" % (start + offset)
+        valid = (valid and key.startswith(head) and value.startswith(tail)
+                 and GIT_ENV_PAIR.fullmatch(key[len(head):] + b"=" + value[len(tail):]) is not None)
+    if not valid:
+        raise ValueError("git に渡す環境を作れない")
+    return {**env, **dict(os.fsdecode(item).split("=", 1) for item in fields)}
+
+
+def git_env_for(cwd: Path) -> dict[str, str]:
+    env = {**os.environ, "GIT_NO_LAZY_FETCH": "1"}
+    # precheck() publishes approved filters through GIT_CONFIG_*; the additions continue their numbering.
+    key = (str(cwd), *(item for item in sorted(env.items()) if item[0].startswith("GIT_")))
+    try:
+        if key not in GIT_ENVS:
+            GIT_ENVS[key] = git_env(Path(__file__).parents[2] / "do-task/scripts/diff-snapshot.sh", cwd, env)
+    except ValueError as exc:
+        raise GuardError(str(exc)) from exc
+    return GIT_ENVS[key]
+
+
 def git(cwd: Path, *args: str, input_data: bytes | None = None, binary: bool = True, missing_ok: bool = False) -> bytes:
-    env = dict(os.environ)
-    env["GIT_NO_LAZY_FETCH"] = "1"
+    # `config` must see the repository's own configuration, without the additions.  `hash-object --stdin` reads
+    # only the bytes given to it, and also runs for a task root that is no work tree.
+    plain = args[0] == "config" or args[:2] == ("hash-object", "--stdin")
+    env = {**os.environ, "GIT_NO_LAZY_FETCH": "1"} if plain else git_env_for(cwd)
     options: dict[str, object] = {"stdout": subprocess.PIPE, "stderr": subprocess.PIPE, "env": env,
                                   "timeout": 30, "check": False}
     if input_data is None:

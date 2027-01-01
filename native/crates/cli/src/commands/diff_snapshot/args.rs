@@ -21,6 +21,12 @@ pub struct Args {
     pub patch_base_given: bool,
     pub print: bool,
     pub precheck: bool,
+    pub git_env: bool,
+    pub with_filters: bool,
+    pub with_submodules: bool,
+    pub with_net: bool,
+    pub shell_names: bool,
+    pub merge_branch: Vec<u8>,
     pub accept: Vec<u8>,
     pub accept_given: bool,
 }
@@ -46,6 +52,12 @@ impl Default for Args {
             patch_base_given: false,
             print: false,
             precheck: false,
+            git_env: false,
+            with_filters: false,
+            with_submodules: false,
+            with_net: false,
+            shell_names: false,
+            merge_branch: vec![],
             accept: vec![],
             accept_given: false,
         }
@@ -72,6 +84,18 @@ impl Args {
                     i += 1;
                     continue;
                 }
+                b"--git-env" | b"--with-filters" | b"--with-submodules" | b"--net"
+                | b"--shell-names" => {
+                    match key.as_slice() {
+                        b"--git-env" => a.git_env = true,
+                        b"--with-filters" => a.with_filters = true,
+                        b"--net" => a.with_net = true,
+                        b"--shell-names" => a.shell_names = true,
+                        _ => a.with_submodules = true,
+                    }
+                    i += 1;
+                    continue;
+                }
                 b"--cwd"
                 | b"--base"
                 | b"--out"
@@ -85,6 +109,7 @@ impl Args {
                 | b"--max-untracked-bytes"
                 | b"--patch-out"
                 | b"--patch-base"
+                | b"--merge-branch"
                 | b"--accept" => (),
                 _ => {
                     return Err(Failure::raw(
@@ -139,6 +164,12 @@ impl Args {
                     a.pre_sha_given = true;
                 }
                 b"--include-untracked" => a.includes.push(v),
+                b"--merge-branch" => {
+                    if v.is_empty() {
+                        return Err(Failure::usage("--merge-branch に空の値は指定できない"));
+                    }
+                    a.merge_branch = v;
+                }
                 b"--max-untracked-bytes" => a.max_bytes = v,
                 b"--patch-out" => a.patch = v,
                 b"--patch-base" => {
@@ -155,11 +186,6 @@ impl Args {
                 _ => unreachable!(),
             }
         }
-        if a.print && a.precheck {
-            return Err(Failure::usage(
-                "--print-exclude-ere と --precheck は併用できない",
-            ));
-        }
         let forbidden = !a.base.is_empty()
             || !a.out.is_empty()
             || !a.patch.is_empty()
@@ -170,6 +196,38 @@ impl Args {
             || !a.refs.is_empty()
             || !a.union.is_empty()
             || a.max_bytes != b"8388608";
+        if a.git_env {
+            if forbidden
+                || a.print
+                || a.precheck
+                || a.accept_given
+                || !a.globs.is_empty()
+                || !a.eres.is_empty()
+            {
+                return Err(Failure::usage(
+                    "--git-env は --cwd・--with-filters・--with-submodules・--merge-branch・--net・--shell-names 以外の引数と併用できない",
+                ));
+            }
+            if a.cwd.is_empty() {
+                return Err(Failure::usage("--cwd が必要です"));
+            }
+            return Ok(a);
+        }
+        if a.with_filters || a.with_submodules {
+            return Err(Failure::usage(
+                "--with-filters と --with-submodules は --git-env と対でのみ指定できる",
+            ));
+        }
+        if a.with_net || a.shell_names || !a.merge_branch.is_empty() {
+            return Err(Failure::usage(
+                "--merge-branch・--net・--shell-names は --git-env と対でのみ指定できる",
+            ));
+        }
+        if a.print && a.precheck {
+            return Err(Failure::usage(
+                "--print-exclude-ere と --precheck は併用できない",
+            ));
+        }
         if a.print {
             if forbidden || !a.cwd.is_empty() || a.accept_given {
                 return Err(Failure::usage(

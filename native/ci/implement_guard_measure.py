@@ -63,7 +63,7 @@ RUST_REPEAT = 3
 
 FAKE_C = r'''/* 偽の道具(測る道具の観測器)。自分の置き場所の count で起動を数え、calls に「名前<TAB>引数」を足す。
    block に書いた回なら ready を作り、release ができるまで待つ。そのあと本物(REAL)を同じ引数で exec する。
-   信号の扱いと止め(mask)は変えない。 */
+   信号の扱いと止め(mask)は変えない。旧版が起動する補助(diff-snapshot.sh)の中の起動は、数えずに本物を動かす。 */
 #include <fcntl.h>
 #include <limits.h>
 #include <stdio.h>
@@ -80,8 +80,22 @@ static long read_number(const char *path) {
     return value;
 }
 
+/* 親が補助のスクリプトの bash か。 */
+static int from_helper(void) {
+    static char text[1 << 14];
+    char path[64];
+    snprintf(path, sizeof path, "/proc/%ld/cmdline", (long)getppid());
+    int fd = open(path, O_RDONLY | O_CLOEXEC);
+    if (fd < 0) return 0;
+    ssize_t n = read(fd, text, sizeof text - 1);
+    close(fd);
+    for (ssize_t i = 0; i < n; i++) if (text[i] == 0) text[i] = ' ';
+    return n > 0 && strstr(text, "/diff-snapshot.sh --git-env ") != NULL;
+}
+
 int main(int argc, char **argv) {
     char self[PATH_MAX], path[PATH_MAX + 32];
+    if (from_helper()) { execv(REAL, argv); return 127; }
     ssize_t len = readlink("/proc/self/exe", self, sizeof self - 1);
     if (len <= 0) return 126;
     self[len] = 0;
@@ -160,7 +174,11 @@ static int match(const char *op, const char *path) {
     if (n >= sizeof(want)) return 0;
     memcpy(want, tail, n);
     want[n] = 0;
-    if (!strstr(path, want)) return 0;
+    if (n && want[n - 1] == '$') {      /* 終わりの $: パスの最後の名前に含む物だけ(その中の物は数えない) */
+        want[n - 1] = 0;
+        const char *last = strrchr(path, '/');
+        if (!strstr(last ? last + 1 : path, want)) return 0;
+    } else if (!strstr(path, want)) return 0;
     errno = atoi(colon + 1);
     return 1;
 }
@@ -579,24 +597,24 @@ TAKE_FAULTS = (
     ('印の一時ファイルを消せない', 'clean', ('fake', 'rm-mark-temp'), 'fail:rm-mark-temp', 5, ''),
     ('印の名前にフォルダ', 'clean', ('fixedtmp', 'dir'), 'fail:stat:owner-guard', 0, 'dir'),
     ('印の名前にリンク', 'clean', ('fixedtmp', 'link'), 'fail:stat:owner-guard', 0, 'link'),
-    ('罠の中の rm の rmdir が EACCES(.work)', 'unmerged', ('preload', 'rmdir:.work', 'rm'), 'fail:rm-rmdir:.work', 13, ''),
+    ('罠の中の rm の rmdir が EACCES(.work)', 'unmerged', ('preload', 'rmdir:.work$', 'rm'), 'fail:rm-rmdir:.work', 13, ''),
     ('リダイレクトが開けない(stage.z)', 'clean', ('preload', 'open:/.work/stage.z', 'bash'), 'fail:open:ls-files-stage',
      13, ''),
-    # 4-meta.txt の config-digest の (読めない): config_file_digest(1964 行)の sha256sum だけを失敗させる。旧版の
-    # sha256sum は標準入力から読むので、bash -x で 1964 行から呼ばれた回を数えて、その回の偽だけが失敗する。
-    ('config の sha256 が失敗する(config-digest)', 'clean', ('nth', 'sha256sum@1964'), 'fail:sha256:config-digest', 5, ''),
-    # ダイジェストの失敗(設計の「罠と失敗の場所」): man_sha は :386 → :2661、snap_sha は(読めないファイルなら :386 →)
-    # :682 → :2662 の ERR の文。sha256sum の失敗は偽の sha256sum、通常でない物は、終わりの rm -rf "$WORK" の偽が
+    # 4-meta.txt の config-digest の (読めない): config_file_digest(2020 行)の sha256sum だけを失敗させる。旧版の
+    # sha256sum は標準入力から読むので、bash -x で 2020 行から呼ばれた回を数えて、その回の偽だけが失敗する。
+    ('config の sha256 が失敗する(config-digest)', 'clean', ('nth', 'sha256sum@2020'), 'fail:sha256:config-digest', 5, ''),
+    # ダイジェストの失敗(設計の「罠と失敗の場所」): man_sha は :386 → :2727、snap_sha は(読めないファイルなら :386 →)
+    # :682 → :2728 の ERR の文。sha256sum の失敗は偽の sha256sum、通常でない物は、終わりの rm -rf "$WORK" の偽が
     # snapshot に FIFO を置く(Rust は rm-work-end の地点の差し込みで同じ物を置く)。
-    ('manifest の sha256 が失敗する', 'clean', ('nth', 'sha256sum@2660'), 'fail:sha256:manifest', 5, ''),
+    ('manifest の sha256 が失敗する', 'clean', ('nth', 'sha256sum@2726'), 'fail:sha256:manifest', 5, ''),
     ('snapshot のファイルの sha256 が失敗する', 'clean', ('fake', 'sha-snapshot'), 'fail:sha256:snapshot', 5, ''),
     ('snapshot に通常でない物がある', 'clean', ('fake', 'rm-fifo'), 'rm-work-end', 0, 'fifo'),
-    # candidate_row(:1515)の追記の失敗: 旧版は bash の文を出して `return 0` で続ける。記録の n 回目の書き込みの
-    # open だけを ENOSPC にする(n は bash -x で、最初の :1515 の追記までの記録の書き込みを数えて決める)。
-    ('設定の記録の追記が ENOSPC(candidate_row)', 'clean', ('nthopen', 'config-origins.txt@1515'),
+    # candidate_row(:1571)の追記の失敗: 旧版は bash の文を出して `return 0` で続ける。記録の n 回目の書き込みの
+    # open だけを ENOSPC にする(n は bash -x で、最初の :1571 の追記までの記録の書き込みを数えて決める)。
+    ('設定の記録の追記が ENOSPC(candidate_row)', 'clean', ('nthopen', 'config-origins.txt@1571'),
      'fail:open:config-record', 28, ''),
-    # 読み取りの一覧を開けない: config-keys.z(:1767 の `done 3<`。ループの失敗は `||` の中なので無視して進む)と
-    # untracked.raw.z(:2186 の `done 3<`。続く sort の < も開けず「一覧を並べ替えられない」)。読む open だけを失敗。
+    # 読み取りの一覧を開けない: config-keys.z(:1823 の `done 3<`。ループの失敗は `||` の中なので無視して進む)と
+    # untracked.raw.z(:2248 の `done 3<`。続く sort の < も開けず「一覧を並べ替えられない」)。読む open だけを失敗。
     ('config-keys.z を読めない', 'include と includeIf', ('readfail', 'config-keys.z'), 'fail:open:config-keys#0', 13, ''),
     ('untracked.raw.z を読めない', 'clean', ('readfail', 'untracked.raw.z'), 'fail:open:untracked-raw#0', 13, ''),
     # fork の失敗: bash は `fork: <文>` を出して 254 で終わる(EXIT の罠は動く)。EAGAIN は 1・2・4・8 秒待って 4 回
@@ -707,7 +725,7 @@ int openat(int dir, const char *path, int flags, ...) {
     return real(dir, path, flags, mode);
 }
 '''
-RECORD_WRITE_LINES = (1885, 1889, 1893, 1898, 1101, 1515)
+RECORD_WRITE_LINES = (1941, 1945, 1949, 1954, 1101, 1571)
 TAKE_UNMEASURED = (
     ('道具の地点の信号の 2 回目からの回', '2026-11-27 の決定で、旧版の行ごとに最初の 1 回だけを測る'
      '(--write-take-signals。expected_old_take_signals.json)。git と退避の cp の地点の信号は、比較器の群「信号」で'
@@ -1044,16 +1062,21 @@ def rust_child(binary, world, point, number, side, root):
     return done.returncode, out.read_bytes() if out.exists() else b'', err.read_bytes() if err.exists() else b''
 
 
+def own_folder(tool, args):
+    """旧版だけが起動する、自分のスクリプトのフォルダを求める realpath か(Rust には地点が無い)。"""
+    return tool == 'realpath' and args.strip() == f'-- {os.path.dirname(base.OLD)}'
+
+
 def align_points(trace_seq, rust_names):
     """旧版の道具の起動(bash -x の並び)を Rust の差し込み点(名前・何回目)へ対応づける。git の地点と失敗の
     差し込み点は数えない。パイプの 2 つ(od と tr・find と sort)は 1 つの地点、snapshot のダイジェストの
     sha256sum の全部は 1 つの地点。退避の cp -a は Rust も起動するので地点にしない(None)。"""
-    # mkfifo は Rust だけにある地点(旧版は普通のパイプを使う。#596)
-    rust = [n for n in rust_names if not n.startswith(('fail:', 'git:')) and n != 'mkfifo']
+    # mkfifo は Rust だけにある地点(旧版は普通のパイプを使う。#596)。git-env は、旧版では env の起動なので、compare で測る
+    rust = [n for n in rust_names if not n.startswith(('fail:', 'git:')) and n not in ('mkfifo', 'git-env')]
     out, counts, j = [], collections.Counter(), 0
     last, pair, digest = None, False, None
     for tool, line, args in trace_seq:
-        if tool == 'cp' and args.startswith(' -a'):
+        if tool == 'cp' and args.startswith(' -a') or own_folder(tool, args):
             out.append(None)
             continue
         if tool in ('od', 'tr', 'find', 'sort') and pair and last and last[0].startswith(('od:', 'find')):
@@ -1254,7 +1277,8 @@ def measure_take_bounded(root):
             library = case_root / 'nth.so'
             subprocess.run([base.compiler(), '-shared', '-fPIC', '-O1', '-o', str(library), str(source), '-ldl'], check=True)
             env.update({'LD_PRELOAD': str(library), 'S3IB_NTH_PATH': '/dev/null', 'S3IB_NTH': '1', 'S3IB_NTH_COMM': 'bash',
-                        'S3IB_NTH_FILE': str(case_root / 'nth.count'), 'S3IB_NTH_ERRNO': '5'})
+                        # 読み手も同時に /dev/null を書き込みで開くので、書き手の `</dev/null` だけを数える
+                        'S3IB_NTH_MODE': 'read', 'S3IB_NTH_FILE': str(case_root / 'nth.count'), 'S3IB_NTH_ERRNO': '5'})
         if old_fault == 'dd':
             fakes = case_root / 'fakes'
             fakes.mkdir()
@@ -1270,7 +1294,7 @@ def measure_take_bounded(root):
         records.append({'limit': limit, 'n': n, 'old_fault': old_fault, 'rust_fault': rust_fault, 'rc': int(rc),
                         'bounded_size': size, 'out_len': int(length),
                         # 関数だけを取り出して流すので、bash の文の「<名前>: line <行>: 」は取り出した写しの行になる。
-                        # 先頭のそれを外して比べる(Rust の単体テストは、行が旧版の 1687 行であることも確かめる)。
+                        # 先頭のそれを外して比べる(Rust の単体テストは、行が旧版の 1743 行であることも確かめる)。
                         'stderr': re.sub(r'(?m)^[^\n]*?: line \d+: ', '',
                                          done.stderr.decode('utf-8', 'surrogateescape').replace(str(work), '<work>'))})
     return records
@@ -1499,9 +1523,10 @@ COMPARE_SIGNAL_EXPECTED = COMPARE_FIXTURES / 'expected_old_compare_signals.json'
 COMPARE_CHILD = 'implement_guard::verify_tests::reader_child'
 COMPARE_POINT_CLASS = dict(TAKE_POINT_CLASS, sha256sum=('sha256',), cat=('cat',), stat=('stat', 'resolve-stat'),
                            find=('find-hooks',), sort=('find-hooks', 'sort'), tr=('tr-', 'head-tr'), head=('head-tr',),
-                           readlink=('readlink',), env=('git:',), git=('git:',))
-# 取り直し(retake_elements)から後だけで地点にする道具。前の起動は、何回目かだけを数える。env は、下のリポジトリの git の
-# 起動の道具で、Rust は git をそのまま起動する。だから Rust の側は、その git の地点で信号を起こす。
+                           readlink=('readlink',), env=('git:', 'git-env'), git=('git:',))
+# 取り直し(retake_elements)から後だけで地点にする道具。前の起動は、何回目かだけを数える。env は、git と、
+# git に渡す環境を作る補助の起動の道具で、Rust は git をそのまま起動する。だから Rust の側は、その git の地点(補助は git-env)で
+# 信号を起こす。
 COMPARE_LATE_TOOLS = ('readlink', 'head', 'env')
 COMPARE_SIGNAL_TOOLS = TAKE_SIGNAL_TOOLS + COMPARE_LATE_TOOLS
 COMPARE_SCENES = (('config-check', 'same'), ('compare', 'same'), ('compare', 'hooks'), ('compare', 'worktree'),
@@ -1515,9 +1540,9 @@ COMPARE_FAULTS = (
     # ('preload', 操作, 道具) は LD_PRELOAD で道具のシステムコールだけを失敗させる(道具の文も旧版のまま出る)。
     ('作業用のフォルダの mktemp が EACCES', 'config-check', 'same', ('preload', 'mkdir:.work-', 'mktemp'), 'fail:mktemp', 13),
     ('作業用のフォルダの mktemp が EACCES', 'compare', 'same', ('preload', 'mkdir:.work-', 'mktemp'), 'fail:mktemp', 13),
-    ('終わりの rm の rmdir が EACCES(同じ)', 'config-check', 'same', ('preload', 'rmdir:.work-', 'rm'),
+    ('終わりの rm の rmdir が EACCES(同じ)', 'config-check', 'same', ('preload', 'rmdir:.work-$', 'rm'),
      'fail:rm-rmdir:.work-*#0', 13),
-    ('終わりの rm の rmdir が EACCES(hooks の違い)', 'compare', 'hooks', ('preload', 'rmdir:.work-', 'rm'),
+    ('終わりの rm の rmdir が EACCES(hooks の違い)', 'compare', 'hooks', ('preload', 'rmdir:.work-$', 'rm'),
      'fail:rm-rmdir:.work-*#0', 13),
     ('候補の stat が失敗する', 'config-check', 'same', ('nth', 'stat-identity:candidate'), 'fail:stat:candidate', 5),
     ('候補の sha256sum が失敗する', 'config-check', 'same', ('nth', 'sha256:candidate'), 'fail:sha256:candidate', 5),
@@ -1550,7 +1575,7 @@ COMPARE_FAULTS = (
     ('タスク本文の stat が失敗する', 'compare', 'worktree', ('nth', 'stat-mode:taskmd-now'), 'fail:stat:taskmd-now', 5),
     ('タスク本文の sha256sum が失敗する', 'compare', 'worktree', ('nth', 'sha256:taskmd-now'), 'fail:sha256:taskmd-now', 5),
     ('表示の tr が失敗する', 'compare', 'gitmeta', ('nth', 'tr-sanitize'), 'fail:tr:sanitize', 5),
-    ('終わりの rm の rmdir が EACCES(変化あり)', 'compare', 'worktree', ('preload', 'rmdir:.work-', 'rm'), 'fail:rm-rmdir:.work-*#0', 13),
+    ('終わりの rm の rmdir が EACCES(変化あり)', 'compare', 'worktree', ('preload', 'rmdir:.work-$', 'rm'), 'fail:rm-rmdir:.work-*#0', 13),
     # Rust は fsmeta.old2 と fsmeta.new2 をファイルにせずメモリに持つので、差し込み点が無い。旧版の結果だけを固定する
     ('hooks と設定の 2 回目の cmp が読めない', 'compare', 'same', ('preload', 'read:/fsmeta.old2', 'cmp'), '', 5),
     ('リンクの readlink が失敗する', 'compare', 'worktree', ('nth', 'readlink'), 'fail:readlink', 5),
@@ -1765,7 +1790,10 @@ def align_compare_points(trace_seq, rust_names):
             rust.append(name)
     out, counts, at = [], collections.Counter(), 0
     last, pair, digest, digest_line = None, '', False, None
-    for tool, line, _, late in trace_seq:
+    for tool, line, args, late in trace_seq:
+        if own_folder(tool, args):
+            out.append(None)
+            continue
         if tool == 'git' or tool in COMPARE_LATE_TOOLS and not late:
             if tool == 'git' and late:
                 if at >= len(rust) or not rust[at].startswith('git:'):
@@ -1835,6 +1863,7 @@ def compare_sites(held, root, sub, binary):
         if point is None:
             continue
         text = re.sub(r'\.work-[A-Za-z0-9]{6}', '.work-<name>', normalize_take_text(args.strip().encode(), [held.world.base]))
+        text = text.replace(os.path.dirname(base.OLD), '<scripts>')
         out.append((tool, line, text, counts[tool], late, *point))
     return out
 
@@ -2045,8 +2074,10 @@ def measure_compare_faults(root, binary):
             site = next(s for s in compare_sites(held, place, sub, binary) if (s[5], s[6]) == (wanted, int(number or 1)))
             fakes = fresh(place / 'fail')
             target = fakes / site[0]
-            # パイプラインでは同じ道具が同時に動くので、数えるのを排他にする
-            target.write_text(f'#!/bin/sh\nexec 9>"{fakes}/lock"; "{shutil.which("flock")}" 9\n'
+            # パイプラインでは同じ道具が同時に動くので、数えるのを排他にする。補助(diff-snapshot.sh)の中の起動は、FAKE_C と同じく数えない
+            target.write_text(f'#!/bin/sh\ncase "$("{shutil.which("tr")}" "\\0" " " <"/proc/$PPID/cmdline")" in *"/diff-snapshot.sh --git-env "*) '
+                              f'exec "{shutil.which(site[0])}" "$@" ;; esac\n'
+                              f'exec 9>"{fakes}/lock"; "{shutil.which("flock")}" 9\n'
                               f'n=$("{shutil.which("cat")}" "{fakes}/n" 2>/dev/null || echo 0); n=$((n + 1)); echo "$n" > "{fakes}/n"; exec 9>&-\n'
                               f'[ "$n" -eq {site[3]} ] && exit 1\nexec "{shutil.which(site[0])}" "$@"\n')
             target.chmod(0o755)

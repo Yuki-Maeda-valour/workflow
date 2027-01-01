@@ -125,7 +125,7 @@ fn the_verdict_follows_the_table() {
             let mut err = String::new();
             if run_rc == over {
                 err = format!(
-                    "implement-guard.sh: line 2911: [: {over}: integer expression expected\n"
+                    "implement-guard.sh: line 2978: [: {over}: integer expression expected\n"
                 );
             }
             match code {
@@ -579,10 +579,10 @@ fn unreadable_files_are_never_the_same() {
     }
     // 読めた所までで続けるループ: 読めなかった行は、違いになる。
     for (point, line) in [
-        ("fail:read:manifest.tsv", 2819),
-        ("fail:read:untracked.z", 2825),
-        ("fail:read:4-meta.txt#2", 2767),
-        ("fail:read:4-meta.txt#3", 2773),
+        ("fail:read:manifest.tsv", 2885),
+        ("fail:read:untracked.z", 2891),
+        ("fail:read:4-meta.txt#2", 2833),
+        ("fail:read:4-meta.txt#3", 2839),
     ] {
         let ran = held.run_rc("compare", point, eio, "", "1");
         let text =
@@ -613,11 +613,11 @@ fn a_failed_tool_leaves_no_verdict() {
         ran.err,
         format!(
             "mkdir: cannot create directory '{PLACE}/.work-<name>/new': Permission denied\n{}",
-            trap(1, 2745)
+            trap(1, 2811)
         )
     );
     // 記録とのバイト比較の後の sha256。
-    for (label, line) in [("new-diff", 2892), ("new-status", 2896)] {
+    for (label, line) in [("new-diff", 2959), ("new-status", 2963)] {
         let ran = failed(&format!("fail:sha256:{label}"));
         assert_eq!((ran.code, ran.out.as_str()), (20, ""), "{label}");
         assert_eq!(ran.err, trap(1, 386) + &trap(20, line), "{label}");
@@ -692,7 +692,7 @@ fn a_signal_at_any_tool_after_the_retake_leaves_no_output() {
         let ran = held.run_rc("compare", point, number, "signal", "0");
         // hooks の一覧の find は、パイプの失敗の文が先に出る(take と同じ。旧版の測定にも在る形)。
         let err = if point.starts_with("find-hooks#") {
-            format!("{TRAP}141・行 1945)\n")
+            format!("{TRAP}141・行 2001)\n")
         } else {
             String::new()
         };
@@ -721,23 +721,31 @@ fn a_killed_foreground_git_is_announced_before_the_error() {
         assert_eq!(ran.work, 0, "{pattern}");
         (ran, pid.trim().to_string())
     };
-    for (pattern, notice) in [
-        ("*' ls-files -s -z '*", sites::NOTICE_LS_FILES),
-        ("*' update-index '*", sites::NOTICE_UPDATE_INDEX),
-        ("*' for-each-ref '*", sites::NOTICE_FOR_EACH_REF),
-        ("*' diff '*'exclude,literal'*", sites::NOTICE_DIFF),
-        ("*' status '*'exclude,literal'*", sites::NOTICE_STATUS),
-        ("*' refs/stash '*", sites::NOTICE_STASH_VERIFY),
-        ("*' ls-files -o '*", sites::NOTICE_LS_OTHER),
+    // 関数 `guard_git` の中の起動なので、知らせは関数の `2>` の先へ入る。画面に出るのは、その 1 行目を引用する
+    // `diff` と `status` だけ。
+    for (pattern, quoted) in [
+        ("*' ls-files -s -z '*", None),
+        ("*' update-index '*", None),
+        ("*' for-each-ref '*", None),
+        ("*' diff '*'exclude,literal'*", Some("diff")),
+        ("*' status '*'exclude,literal'*", Some("status")),
+        ("*' refs/stash '*", None),
+        ("*' ls-files -o '*", None),
     ] {
         let (ran, pid) = kill(pattern, "compare");
+        let notice = sites::NOTICE_GUARD_GIT;
         let line = format!(
-            "implement-guard.sh: line {}: {pid:>5} {:<24}{}\nERROR [retake-failed] ",
+            "implement-guard.sh: line {}: {pid:>5} {:<24}{}?\n",
             notice.line,
             super::strsignal(9),
             notice.command
         );
-        assert!(ran.err.starts_with(&line), "{pattern}: {}", ran.err);
+        let head = "ERROR [retake-failed] 5 要素を取り直せない: ";
+        assert!(ran.err.starts_with(head), "{pattern}: {}", ran.err);
+        match quoted {
+            Some(name) => assert_eq!(ran.err, format!("{head}{name} が失敗した: {line}")),
+            None => assert!(!ran.err.contains("Killed"), "{pattern}: {}", ran.err),
+        }
         assert_eq!(ran.code, 33, "{pattern}");
     }
     for pattern in [
@@ -773,7 +781,8 @@ fn unreadable_context_files_are_reported_like_the_old_version() {
             state.display()
         ));
         let ran = held.run_rc("compare", "", 0, "", "0");
-        assert_eq!((ran.code, ran.work), (33, 0), "{file} {action}");
+        let want = if file.starts_with("new/") { 20 } else { 33 };
+        assert_eq!((ran.code, ran.work), (want, 0), "{file} {action}");
         ran.err
     };
     let failed = "ERROR [retake-failed] 5 要素を取り直せない: 下のリポジトリの状態を取得できない\n";
@@ -793,7 +802,8 @@ fn unreadable_context_files_are_reported_like_the_old_version() {
             format!("sha256sum: -: Is a directory\n{failed}")
         );
     }
-    // 一覧の最後の行を書けなければ、取り直しの失敗になる(関数の終了値は、最後の命令の終了値)。
+    // 一覧の最後の行を書けなくても、組の照合まで進む。照合の `cmp` と sha256 で止まる(基準の容器の旧版で測った)。
+    let place = format!("{PLACE}/.work-<name>/new/6-contexts.txt: Is a directory\n");
     assert_eq!(
         run(
             "*' status '*' -- . '",
@@ -801,9 +811,103 @@ fn unreadable_context_files_are_reported_like_the_old_version() {
             "rm \"$f\"; mkdir \"$f\""
         ),
         format!(
-            "implement-guard.sh: line 1431: {PLACE}/.work-<name>/new/6-contexts.txt: Is a directory\n{failed}"
+            "implement-guard.sh: line 1485: {place}cmp: {place}sha256sum: -: Is a directory\n\
+             ERROR [internal] 予期しない失敗(終了コード 1・行 386)\n\
+             ERROR [internal] 予期しない失敗(終了コード 20・行 2967)\n"
         )
     );
+}
+
+/// 状態を集める git には、どれも組が渡る。設定を調べる git と、組を作る git には渡らない。
+#[test]
+fn every_collecting_git_receives_the_pairs() {
+    let world = signal_world("include と下のリポジトリ");
+    // stash があるときだけ、一覧を読む git(reflog show)が動く。
+    std::fs::write(world.repo.join("a.txt"), b"stashed\n").unwrap();
+    git_in(&world.repo, &["stash", "push", "-q", "-m", "s"], true);
+    let mut held = held_in(world);
+    let log = held.world.base.join("env-log");
+    held.before_git(&format!(
+        "printf '%s|%s|%s\\n' \"${{GIT_CONFIG_COUNT-}}\" \"${{GIT_ALLOW_PROTOCOL-}}\" \" $* \" >> '{}'",
+        log.display()
+    ));
+    let ran = held.run_rc("compare", "", 0, "", "0");
+    assert_eq!(ran.code, 0, "{}", ran.err);
+    let text = std::fs::read_to_string(log).unwrap();
+    let collecting = [
+        " rev-parse --verify ",
+        " ls-files ",
+        " update-index ",
+        " write-tree ",
+        " symbolic-ref ",
+        " for-each-ref ",
+        " diff ",
+        " status ",
+        " hash-object ",
+        " reflog show ",
+        " --path-format=absolute --git-path config",
+    ];
+    let mut seen = 0;
+    for line in text.lines() {
+        let mut parts = line.splitn(3, '|');
+        let (count, protocol, args) = (
+            parts.next().unwrap(),
+            parts.next().unwrap(),
+            parts.next().unwrap(),
+        );
+        if count == "0" {
+            // 隔離した読み取り。
+            continue;
+        }
+        if collecting.iter().any(|name| args.contains(name)) {
+            assert_eq!((count, protocol), ("26", "none"), "{args}");
+            seen += 1;
+        } else if !args.contains(" --show-scope ") {
+            assert_eq!(count, "", "{args}");
+        }
+    }
+    assert!(seen >= 12, "{seen}\n{text}");
+    assert!(text.contains(" reflog show "), "{text}");
+}
+
+/// 集めている間に設定の名前が増えるか、設定を読めなくなったら、結果を使わない。
+#[test]
+fn a_changed_setting_while_collecting_stops_the_guard() {
+    for (pattern, action, reason) in [
+        (
+            "*' diff '*'exclude,literal'*",
+            "[ -e \"$BASE/done\" ] || { : > \"$BASE/done\"; printf '[hook \"late\"]\\n command = x\\n' >> \"$BASE/repo/.git/config\"; }",
+            "集めている間に git の設定が変わった",
+        ),
+        (
+            "*' status '*' -- . '",
+            "[ -e \"$BASE/done\" ] || { : > \"$BASE/done\"; printf '[hook \"late\"]\\n command = x\\n' >> \"$BASE/repo/.git/modules/sub/config\"; }",
+            "下のリポジトリの状態を取得できない",
+        ),
+        ("*' --show-scope '*", "exit 9", "git に渡す環境を作れない"),
+    ] {
+        let mut held = held_in(signal_world("include と下のリポジトリ"));
+        let base = held.world.base.display().to_string();
+        held.before_git(&format!(
+            "BASE='{base}'; case \" $* \" in {pattern}) {action};; esac"
+        ));
+        let ran = held.run_rc("compare", "", 0, "", "0");
+        assert_eq!(ran.code, 33, "{reason}: {}", ran.err);
+        assert!(ran.err.contains(reason), "{reason}: {}", ran.err);
+    }
+}
+
+/// 終わらない読み取りは、時間の上限で止める。
+#[test]
+fn a_reading_git_that_never_ends_is_stopped() {
+    let mut held = held_in(signal_world("include と下のリポジトリ"));
+    held.before_git("case \" $* \" in *' --show-scope '*) trap '' TERM; exec sleep 60;; esac");
+    let begin = std::time::Instant::now();
+    let ran = held.run_rc("compare", "", 0, "", "0");
+    assert_eq!(ran.code, 33, "{}", ran.err);
+    assert!(ran.err.contains("git に渡す環境を作れない"), "{}", ran.err);
+    let spent = begin.elapsed().as_secs();
+    assert!((10..40).contains(&spent), "{spent}");
 }
 
 /// 照合と取り直しの作業ファイルが途中で読めなくなると、旧版の bash と `cat` の文を出す。行と終了値は、基準の容器の
@@ -865,13 +969,13 @@ fn unreadable_work_files_are_reported_like_the_old_version() {
     assert_eq!(code, 33);
     assert_eq!(
         err,
-        open(2070, "refs.txt")
+        open(2126, "refs.txt")
             + "ERROR [retake-failed] 5 要素を取り直せない: 4-meta.txt を書けない\n"
     );
-    assert_eq!(run("compare", hooks, "refs.txt", folder), (0, read(2141)));
+    assert_eq!(run("compare", hooks, "refs.txt", folder), (0, read(2203)));
     // 未追跡の一覧は、読めた所まで(ここでは無し)で続ける。消えたと報告する(「同じ」にはしない)。
     let (code, err) = run("compare", "*' ls-files -o '*", "untracked.raw.z", folder);
-    assert_eq!((code, err), (0, read(2184)));
+    assert_eq!((code, err), (0, read(2246)));
     assert_eq!(
         run("config-check", head, sub_index, gone).1,
         open(1226, sub_index) + &open(1157, sub_index)
@@ -908,7 +1012,7 @@ fn unwritable_work_files_are_reported_like_the_old_version() {
     );
     let list = "*' ls-files -o '*";
     let open = |why: &str| {
-        format!("implement-guard.sh: line 2187: {PLACE}/.work-<name>/untracked.z: {why}\n")
+        format!("implement-guard.sh: line 2249: {PLACE}/.work-<name>/untracked.z: {why}\n")
             + &failed("一覧を並べ替えられない")
     };
     assert_eq!(

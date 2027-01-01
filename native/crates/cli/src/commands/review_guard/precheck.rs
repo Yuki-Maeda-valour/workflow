@@ -108,7 +108,7 @@ fn text_argument(value: &PyValue) -> Result<Cps, PyException> {
     Ok(as_text(value).expect("文字列").to_vec())
 }
 
-/// 旧版 `precheck`(584 行)。
+/// 旧版 `precheck`(635 行)。
 pub fn precheck(
     guard: &mut Guard<'_>,
     executable: &Executable,

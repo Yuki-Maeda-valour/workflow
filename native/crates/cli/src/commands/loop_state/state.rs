@@ -405,7 +405,7 @@ pub fn read_bytes(path: &Path, limits: &Limits) -> Result<Vec<u8>> {
     let (parent, name) = parent(path).map_err(|e| {
         e.at(
             "read_state_bytes",
-            1714,
+            1753,
             "parent = open_dir_path(parent_path)",
         )
     })?;
@@ -422,13 +422,13 @@ pub fn read_bytes(path: &Path, limits: &Limits) -> Result<Vec<u8>> {
         LegacyException::stop("状態を読めない")
             .trace(
                 "read_state_bytes",
-                1719,
+                1758,
                 "raise Stop(\"状態を読めない\") from exc",
             )
             .contextual(
                 cause.trace(
                     "read_state_bytes",
-                    1717,
+                    1756,
                     "before = os.stat(name, dir_fd=parent, follow_symlinks=False)",
                 ),
                 true,
@@ -437,14 +437,14 @@ pub fn read_bytes(path: &Path, limits: &Limits) -> Result<Vec<u8>> {
     if !before.is_regular() {
         return Err(LegacyException::stop("状態が通常ファイルでない").trace(
             "read_state_bytes",
-            1721,
+            1760,
             r#"raise Stop("状態が通常ファイルでない")"#,
         ));
     }
     if limits.total.cmp_u128(before.size.max(0) as u128) == Ordering::Less {
         return Err(LegacyException::stop("状態の読取量が上限を超えた").trace(
             "read_state_bytes",
-            1728,
+            1767,
             r#"raise Stop("状態の読取量が上限を超えた")"#,
         ));
     }
@@ -455,11 +455,11 @@ pub fn read_bytes(path: &Path, limits: &Limits) -> Result<Vec<u8>> {
     let mut budget = Budget::new(limits).map_err(|e| {
         e.at(
             "read_state_bytes",
-            1732,
+            1771,
             "raw = read_at(parent, name, before, Budget(items, total, max(total, one), seconds))",
         )
     })?;
-    Ok(read_at(&parent, &name, &before, &mut budget).map_err(|e|e.at("read_state_bytes",1732,"raw = read_at(parent, name, before, Budget(items, total, max(total, one), seconds))"))?.1)
+    Ok(read_at(&parent, &name, &before, &mut budget).map_err(|e|e.at("read_state_bytes",1771,"raw = read_at(parent, name, before, Budget(items, total, max(total, one), seconds))"))?.1)
 }
 pub fn read(path: &Path, limits: &Limits, int_limit: usize) -> Result<PyValue> {
     read_at_depth(path, limits, int_limit, 4)
@@ -473,7 +473,7 @@ pub fn read_at_depth(
     let raw = read_bytes(path, limits).map_err(|e| {
         e.at(
             "read_state",
-            1745,
+            1784,
             "raw = read_state_bytes(path, items, total, one, seconds)",
         )
     })?;
@@ -486,11 +486,11 @@ pub fn read_at_depth(
         json::LoadError::Invalid(cause) => LegacyException::stop("状態を読めない")
             .trace(
                 "read_state",
-                1749,
+                1788,
                 r#"raise Stop("状態を読めない") from exc"#,
             )
             .contextual(
-                cause.trace("read_state", 1747, "value = json.loads(raw)"),
+                cause.trace("read_state", 1786, "value = json.loads(raw)"),
                 true,
             ),
         json::LoadError::Recursion(reason, init) => {
@@ -528,13 +528,13 @@ pub fn read_at_depth(
                     346,
                     "return _default_decoder.decode(s)",
                 )
-                .trace("read_state", 1747, "value = json.loads(raw)")
+                .trace("read_state", 1786, "value = json.loads(raw)")
         }
     })?;
     if !value.is_dict() {
         return Err(LegacyException::stop("状態がオブジェクトでない").trace(
             "read_state",
-            1751,
+            1790,
             r#"raise Stop("状態がオブジェクトでない")"#,
         ));
     }
@@ -547,7 +547,7 @@ pub fn digest(path: &Path, limits: &Limits) -> Result<String> {
     Ok(hash(&read_bytes(path, limits).map_err(|e| {
         e.at(
             "state_digest",
-            1740,
+            1779,
             "return hashlib.sha256(read_state_bytes(path, items, total, one, seconds)).hexdigest()",
         )
     })?))
@@ -562,7 +562,7 @@ fn output_error(error: std::io::Error) -> LegacyException {
 /// 失敗を「During handling」の連なりで E0 の後へつなぐ(textio.c・bufferedio.c の順)。
 fn close_with(file: super::legacy_file::LegacyTextFile, body: Result<()>) -> Result<()> {
     let (text, buffer) = file.close();
-    let raised = |error: std::io::Error| output_error(error).trace("write_state", 1766, WITH_LINE);
+    let raised = |error: std::io::Error| output_error(error).trace("write_state", 1805, WITH_LINE);
     match (body, text, buffer) {
         (body, None, None) => body,
         (Ok(()), Some(text), None) => Err(raised(text)),
@@ -591,11 +591,11 @@ pub fn write(path: &Path, value: &PyValue) -> Result<()> {
             super::interrupt::check()?;
             file.write(chunk.as_bytes()).map_err(output_error)
         })
-        .map_err(|e| e.trace("write_state", 1767, DUMP_LINE))?;
+        .map_err(|e| e.trace("write_state", 1806, DUMP_LINE))?;
         file.flush()
-            .map_err(|e| output_error(e).trace("write_state", 1768, "fh.flush()"))?;
+            .map_err(|e| output_error(e).trace("write_state", 1807, "fh.flush()"))?;
         file.sync()
-            .map_err(|e| output_error(e).trace("write_state", 1769, "os.fsync(fh.fileno())"))
+            .map_err(|e| output_error(e).trace("write_state", 1808, "os.fsync(fh.fileno())"))
     })();
     let result = close_with(file, body);
     if let Err(error) = result {

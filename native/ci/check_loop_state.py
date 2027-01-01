@@ -9,6 +9,7 @@ import json
 import os
 import stat
 import sysconfig
+import tempfile
 from pathlib import Path
 import subprocess
 import sys
@@ -18,9 +19,13 @@ import platform
 import re
 from unittest import mock
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import git_env_standin  # noqa: E402
+import stages  # noqa: E402
+
 ROOT = Path(__file__).resolve().parents[2]
 LEGACY = ROOT / "plugins/dev-workflow/skills/ship-task/scripts/loop-state.py"
-LEGACY_SHA256 = "bc85c2f6b0060371d204f057c7183bd13fbdc04e8523de949d1ccbbfe9a9ea10"
+LEGACY_SHA256 = "ceab296d55be3322fd9fe24df2e82c5ab23c33987232ad2d2ef16d7da6eaed1a"
 _RUN = subprocess.run
 
 
@@ -47,6 +52,14 @@ def remember(label, old, new):
         start_case(label)
     LAST_CASE.update(old=old, new=new)
 
+
+def with_last_case(call,fixture):
+    """群を流す。落ちたら、その時点の最後の case を出してから例外を上げ直す(次の群へ進むと変わるため)。"""
+    try:return call(fixture)
+    except Exception:
+        context=last_case_text()
+        if context:print(context,file=sys.stderr)
+        raise
 
 def last_case_text(modules=None):
     """いちばん新しく記録した 1 件の case の label と、旧新の結果の末尾。
@@ -626,6 +639,17 @@ def require_full_coverage(report):
     return True
 
 def main():
+    """bash 4.0 以上が無い機械(Mac)では、PATH の先頭に `bash` の代わりを置いて比べる。"""
+    if not git_env_standin.needed():
+        return compare()
+    git_env_standin.report("S2L")
+    with tempfile.TemporaryDirectory(prefix="s2l-bash-") as directory:
+        git_env_standin.write_bash(directory)
+        with mock.patch.dict(os.environ,{"PATH":os.pathsep.join([directory,os.environ.get("PATH",os.defpath)])}):
+            return git_env_standin.exit_code(compare())
+
+
+def compare():
     parser=argparse.ArgumentParser(description=__doc__)
     target=parser.add_mutually_exclusive_group(required=True)
     target.add_argument("--fixture",type=Path)
@@ -651,13 +675,17 @@ def main():
             report["legacy_class_applicability"]="Linux固定期待57件はRustの22観測/共通8性質へ対応付ける。Macは全7CLIの実拒否/成功を個別期待で比較する"
         if not args.case:
             import loop_state_arguments,loop_state_contract_cases,loop_state_encoding,loop_state_yaml_cases,loop_state_encoding_matrix,loop_state_decision_cases
+            steps=stages.Stages("S2L",Mismatch)
             # 群の準備(case の前)で止まったときも、前の群の case を出さないよう、群の名前を先に記録する。
             for group,call in [("arguments",loop_state_arguments.arguments),("terminals",loop_state_arguments.terminals),
                                ("contracts",loop_state_contract_cases.run),("encoding",loop_state_encoding.run),
                                ("yaml",loop_state_yaml_cases.run),("encoding_matrix",loop_state_encoding_matrix.run),
                                ("decisions",loop_state_decision_cases.run)]:
                 start_case(group+" の準備(case の前)")
-                report[group]=call(fixture)
+                steps.run(group,lambda:report.__setitem__(group,with_last_case(call,fixture)))
+            # 落ちた段の case は、with_last_case が出している。ここから先の失敗に、関係の無い case を添えない。
+            start_case("群のまとめ(落ちた群の case は上に出ている)")
+            steps.finish()
             require_full_coverage(report)
         if hashlib.sha256(fixture.read_bytes()).hexdigest()!=before:raise Mismatch("S2L_BINARY_CHANGED_DURING_COMPARISON")
         report["seconds"]=round(time.monotonic()-start,3);print(json.dumps(report,ensure_ascii=False));return 0

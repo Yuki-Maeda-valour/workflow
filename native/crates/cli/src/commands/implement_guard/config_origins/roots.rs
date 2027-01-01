@@ -1,4 +1,4 @@
-//! 設定の root の候補(`config_env_row` :1494-1498・`add_config_roots` :1774-1841)。fd 1 は
+//! 設定の root の候補(`config_env_row` :1550-1554・`add_config_roots` :1830-1897)。fd 1 は
 //! `CONFIG_RECORD`(`add_config_roots >>"$CONFIG_RECORD"`)。
 use super::super::git::{Form, Out};
 use super::super::shell::{Flow, Part};
@@ -161,7 +161,7 @@ impl Take<'_> {
         }
     }
 
-    /// `add_config_roots` :1774-1841(真は `return 0`)。
+    /// `add_config_roots` :1830-1897(真は `return 0`)。
     pub fn add_config_roots(&mut self) -> Flow<bool> {
         // local v p common gitdir system rc=0 i count="${GIT_CONFIG_COUNT:-0}" bool=""
         // local apple_re=… man_re=…
@@ -366,6 +366,7 @@ impl Take<'_> {
                     ],
                     set,
                     in_subshell: true,
+                    pairs: None,
                 };
                 let mut config_arg = b"config.guard.bool=".to_vec();
                 config_arg.extend_from_slice(&value);

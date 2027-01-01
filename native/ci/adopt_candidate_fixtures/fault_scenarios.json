@@ -2426,7 +2426,8 @@
    "id": "E10-mv-under-fsize-limit",
    "group": "E10",
    "prep": {
-    "git": true
+    "git": true,
+    "index_names": 200
    },
    "rules": [
     {
@@ -2438,7 +2439,7 @@
      }
     }
    ],
-   "rlimit_fsize": 100,
+   "rlimit_fsize": 4000,
    "expect": {
     "code": 2,
     "stdout": "",
@@ -2452,7 +2453,7 @@
       "nlink": 1
      }
     },
-    "index": "f01ffab20c84cae8b569cd4cf7cbc23c269986e597d885fcea9cf10f15c6acc8"
+    "index": "018b6f3387321f64d5eb276d418b6d7869007414a469e3e05583c6068fe61e89"
    }
   },
   {

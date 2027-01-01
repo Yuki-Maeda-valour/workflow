@@ -53,6 +53,15 @@ impl StubPrecheck {
     }
 }
 impl<D> Precheck<D> for StubPrecheck {
+    fn git_env(
+        &self,
+        _dir: &D,
+        _root: &[u8],
+        _env: &[(Vec<u8>, Vec<u8>)],
+    ) -> Result<Vec<dev_workflow_core::git_env::Pair>, Vec<u8>> {
+        Ok(Vec::new())
+    }
+
     fn run(
         &self,
         _dir: &D,
@@ -928,8 +937,10 @@ fn missing_git_command_is_the_old_file_not_found_text() {
 fn recording_executable(exe: &Tmp, log: &Tmp, body: &str) -> Vec<u8> {
     let record = log.root().join("record");
     let script = format!(
-        "#!/bin/sh\n{{\n  printf 'ARGS:'; for a in \"$@\"; do printf '[%s]' \"$a\"; done; echo\n  pwd -P\n  \
-         readlink /proc/$$/fd/0 2>/dev/null || echo no-proc\n  env | sort\n}} > '{}'\n{body}\n",
+        "#!/bin/sh\nif [ \"$1\" = --git-env ]; then\n  printf '[%s]' \"$@\" \"$(pwd -P)\" \"${{GIT_DIR-unset}}\" > '{0}.git-env'\n  \
+         printf '%s\\0' GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=log.showSignature GIT_CONFIG_VALUE_0=false GIT_ALLOW_PROTOCOL=none\n  exit 0\nfi\n\
+         {{\n  printf 'ARGS:'; for a in \"$@\"; do printf '[%s]' \"$a\"; done; echo\n  pwd -P\n  \
+         readlink /proc/$$/fd/0 2>/dev/null || echo no-proc\n  env | sort\n}} > '{0}'\n{body}\n",
         record.display()
     );
     exe.write("precheck.sh", &script);
@@ -1030,6 +1041,10 @@ fn precheck_child_gets_the_arguments_cwd_and_only_the_git_cleaned_environment() 
     let record = std::fs::read_to_string(log.root().join("record")).unwrap();
     let mut lines = record.lines();
     let root = tmp.root().to_str().unwrap();
+    assert_eq!(
+        std::fs::read_to_string(log.root().join("record.git-env")).unwrap(),
+        format!("[--git-env][--cwd][{root}][{root}][unset]")
+    );
     assert_eq!(
         lines.next().unwrap(),
         format!("ARGS:[--cwd][{root}][--precheck][--accept][ok]")

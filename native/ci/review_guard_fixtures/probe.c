@@ -1,5 +1,5 @@
 /* R4V の比較の、`git` と `grep` の記録用の包み。`PATH` の先頭に `git`・`grep` の名前で置く。
-   `bash` の名前で置くと、事前検査の代わりになる: 記録(渡った SIGCHLD の扱い)だけを残して、終了 0 で終わる。
+   `bash` の名前で置くと、事前検査の代わりになる: 記録(渡った SIGCHLD の扱い)だけを残して、終了 0 で終わる。`--git-env` のときだけ、本物の bash へ進む。
 
    ビルド: cc -O1 -DREAL_GIT='"<絶対パス>"' -DREAL_GREP='"<絶対パス>"' -o probe probe.c
    - R4V_PROBE_LOG があれば、1 回の起動ごとに 1 つの記録を追記する。記録は、名前の付いた欄を
@@ -131,6 +131,11 @@ int main(int argc, char **argv) {
     int stands_in = !strcmp(tool, "bash");
     const char *log = getenv("R4V_PROBE_LOG");
     if (!real && !stands_in) die("r4v_probe: name\n");
+    /* git に渡す組を作る呼出しは、事前検査ではない。記録せず、本物の bash で動かす。 */
+    for (int i = 1; stands_in && i < argc; i++) if (!strcmp(argv[i], "--git-env")) {
+        execv(REAL_BASH, argv);
+        die("r4v_probe: bash\n");
+    }
     if (log) {
         char number[32];
         struct stat in, null;

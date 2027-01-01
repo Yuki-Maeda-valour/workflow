@@ -1,4 +1,4 @@
-//! 作業ツリーと JSON の安全な読み取り・中身の照合(旧版 344〜477 行)。
+//! 作業ツリーと JSON の安全な読み取り・中身の照合(旧版 407〜540 行)。
 use super::inject::sites;
 use super::readers::{fs_bytes, stripped, tree_entries};
 use super::secrets::excluded_paths;
@@ -22,7 +22,7 @@ type Py<T> = std::result::Result<T, PyException>;
 
 const ENOENT: &str = "FileNotFoundError";
 
-/// 旧版 `open_parent`(344 行)。`root` の下の親を、リンクをたどらずに 1 段ずつ開く。
+/// 旧版 `open_parent`(407 行)。`root` の下の親を、リンクをたどらずに 1 段ずつ開く。
 fn open_parent(guard: &mut Guard<'_>, parts: &[&[u32]]) -> Result<OwnedFd> {
     let site = sites::OPEN_PARENT_OPEN;
     let root = guard.root.clone();
@@ -34,7 +34,7 @@ fn open_parent(guard: &mut Guard<'_>, parts: &[&[u32]]) -> Result<OwnedFd> {
     Ok(fd)
 }
 
-/// 読む間に変わらないことを確かめる値(旧版 `identity`〈359 行〉)。
+/// 読む間に変わらないことを確かめる値(旧版 `identity`〈422 行〉)。
 fn identity(stat: &os::Stat) -> (u64, u64, u32, i64, i128, i128) {
     (
         stat.dev,
@@ -59,7 +59,7 @@ pub enum Entry {
     },
 }
 
-/// 旧版 `read_entry`(363 行)。リンクをたどらず、変換もしない。
+/// 旧版 `read_entry`(426 行)。リンクをたどらず、変換もしない。
 pub fn read_entry(guard: &mut Guard<'_>, rel: &[u32]) -> Result<Entry> {
     let parts: Vec<&[u32]> = rel.split(|&code| code == 0x2f).collect();
     let parent = match open_parent(guard, &parts) {
@@ -173,7 +173,7 @@ fn absolute(path: &[u32]) -> Py<(Cps, Cps)> {
     Ok((parent, name))
 }
 
-/// 旧版 `read_json_file`(409 行)。`label` は文に出す名前。
+/// 旧版 `read_json_file`(472 行)。`label` は文に出す名前。
 pub fn read_json_file(
     guard: &mut Guard<'_>,
     path: impl FnOnce() -> Py<Cps>,
@@ -264,7 +264,7 @@ fn json_bytes(
     Ok(data)
 }
 
-/// 旧版 `str_list`(452 行)。
+/// 旧版 `str_list`(515 行)。
 pub fn str_list(value: &PyDict, key: &str, label: &str) -> Result<Vec<Cps>> {
     let items = value.get_str(key).and_then(PyValue::as_list);
     items
@@ -287,7 +287,7 @@ fn blob_id(algorithm: &str, data: &[u8]) -> String {
     sha_hex(&[header.as_bytes(), data].concat())
 }
 
-/// 旧版 `content_mismatches`(459 行)。作業ツリーのバイト列と HEAD の blob を、git の filter を通さずに比べる。
+/// 旧版 `content_mismatches`(522 行)。作業ツリーのバイト列と HEAD の blob を、git の filter を通さずに比べる。
 /// 機密のパス・`skip`・gitlink は開かない。
 pub fn content_mismatches(
     guard: &mut Guard<'_>,

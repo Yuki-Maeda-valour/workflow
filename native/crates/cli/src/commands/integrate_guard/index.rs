@@ -1,4 +1,4 @@
-//! index の読み取り(旧版 242〜264 行)。
+//! index の読み取り(旧版 305〜327 行)。
 use super::child::git;
 use super::readers::{at_tab, decoded, fs_bytes, records};
 use super::{Cps, Guard, Result};
@@ -19,7 +19,7 @@ pub struct IndexEntry {
 /// 負の値と大きい値の段。旧版が見分けるのは 0 と 2 と 3 だけなので、1 つの値にまとめる。
 const OTHER_STAGE: u32 = u32::MAX;
 
-/// 旧版 `index_entries`(242 行)。
+/// 旧版 `index_entries`(305 行)。
 pub fn index_entries(guard: &mut Guard<'_>) -> Result<Vec<IndexEntry>> {
     let out = git(guard, &[], &["ls-files", "-s", "-z", "--full-name"])?;
     let limit = guard.max_str_digits;
@@ -50,7 +50,7 @@ fn stage_number(text: &str, max_digits: usize) -> Result<u32> {
     Ok(value.to_decimal(0)?.parse().unwrap_or(OTHER_STAGE))
 }
 
-/// 旧版 `index_digest`(251 行)。衝突の項目と `skip` を除いた index の要約。
+/// 旧版 `index_digest`(314 行)。衝突の項目と `skip` を除いた index の要約。
 pub fn index_digest(guard: &mut Guard<'_>, skip: &[Cps]) -> Result<String> {
     let skip: BTreeSet<&Cps> = skip.iter().collect();
     let mut material = Vec::new();
@@ -64,7 +64,7 @@ pub fn index_digest(guard: &mut Guard<'_>, skip: &[Cps]) -> Result<String> {
     Ok(sha_hex(&material))
 }
 
-/// 旧版 `unmerged_paths`(259 行)。衝突のパスと、ある段の集まり。
+/// 旧版 `unmerged_paths`(322 行)。衝突のパスと、ある段の集まり。
 pub fn unmerged_paths(guard: &mut Guard<'_>) -> Result<BTreeMap<Cps, BTreeSet<u32>>> {
     let mut found: BTreeMap<Cps, BTreeSet<u32>> = BTreeMap::new();
     for entry in index_entries(guard)? {

@@ -228,7 +228,7 @@ under() { case "$1" in "$2"|"$2"/*) return 0 ;; esac; return 1; }
 # 人のチェックアウト(--repo のトップと main の worktree)の中か。$1 は物理パス(realpath -m で正規化したもの)
 inside_checkout() { under "$1" "$TOP" || under "$1" "$MAIN_WT"; }
 
-G() { git "${GIT_PRE[@]}" "$@"; }
+G() { GIT_ALLOW_PROTOCOL=none git "${GIT_PRE[@]}" "$@"; }   # 手元だけを読み書きする。通信は net_git だけ
 
 # 待ち。ロックの fd を閉じて実行する(loop.sh が KILL されたとき、残った sleep がロックを握り続けないように)
 nap() { sleep "$1" 7>&-; }
@@ -246,11 +246,12 @@ run_detached() { # $1=秒 残り=コマンド
 }
 
 # ネットワークに出うる git(ls-remote・worktree add): 端末から切り離し、認証を尋ねず、時間で打ち切る
+NET_ENV=()   # この 1 回の git に渡す環境(worktree add だけ)
 net_git() { # $1=秒 残り=git の引数
   local secs="$1"
   shift
   verify_environment || die 20 environment "network Git の前に環境が変わった"
-  GIT_TERMINAL_PROMPT=0 run_detached "$secs" git "${GIT_PRE[@]}" "$@"
+  GIT_TERMINAL_PROMPT=0 run_detached "$secs" env ${NET_ENV[@]+"${NET_ENV[@]}"} git "${GIT_PRE[@]}" "$@"
 }
 
 # ── Python の補助(YAML・JSON・/proc の走査)──
@@ -1219,7 +1220,8 @@ bind_environment() { # bootstrap の出力だけから保持する。過去の�
   HOST_ARGV_PY="$PLUGIN_ROOT/skills/ship-task/scripts/host-argv.py"
   SUPERVISOR="$PLUGIN_ROOT/skills/ship-task/scripts/loop-supervisor.py"
   HOST_CHECK_PY="$PLUGIN_ROOT/skills/ship-task/scripts/host-check.py"
-  for f in "$RESOLVER" "$LEGACY_RESOLVER" "$PERM_SCRIPT" "$ORIGIN_REPO_PY" "$GIT_CONFIG_DIGEST_PY" "$LOOP_STATE_PY" "$LOOP_STARTUP_PY" "$HOST_ARGV_PY" "$SUPERVISOR" "$HOST_CHECK_PY"; do
+  GIT_ENV_SH="$PLUGIN_ROOT/skills/do-task/scripts/diff-snapshot.sh"
+  for f in "$RESOLVER" "$LEGACY_RESOLVER" "$PERM_SCRIPT" "$ORIGIN_REPO_PY" "$GIT_CONFIG_DIGEST_PY" "$LOOP_STATE_PY" "$LOOP_STARTUP_PY" "$HOST_ARGV_PY" "$SUPERVISOR" "$HOST_CHECK_PY" "$GIT_ENV_SH"; do
     [ -f "$f" ] || die 20 plugin-root "${f##*/} が無い: $f"
   done
   HOOK_SETTINGS="$(py hook-settings "$PY_ABS" "$PERM_SCRIPT" "$ENV_GUARD_SHA" "$TRUSTED_ENV_GUARD" "$ENVIRONMENT_STATE" "$ENVIRONMENT_SHA" "$FIXED_POLICY")"
@@ -1667,7 +1669,13 @@ remove_selection_worktree() {
   local wt="$SEL_WT"
   SEL_WT=""
   G -C "$TOP" worktree unlock "$wt" >/dev/null 2>&1 || true
-  G -C "$TOP" worktree remove "$wt" >/dev/null 2>&1 || true
+  remove_worktree "$wt" >/dev/null 2>&1 || true
+}
+
+# 登録を消す前に git が中の状態を読むので、作業ツリーを読む git と同じ環境を渡す。作れなければ消さない
+remove_worktree() { # $1=worktree
+  make_git_env "$1" remove --with-submodules || { echo "git に渡す環境を作れない" >&2; return 1; }
+  env "${GIT_ENV[@]}" git "${GIT_PRE[@]}" -C "$TOP" worktree remove "$1"
 }
 
 load_worktrees() { # LOCKED_REASON[worktree のパス]=lock の理由
@@ -2284,9 +2292,12 @@ make_selection_worktree() {
   wt="$WT_ROOT/$RUN_ID-$SEQ"
   mkdir -p "$WT_ROOT"
   # 2. 固定した sha からイテレーションの worktree を作る(前置き・ネットワークの規則つき)
+  make_git_env "$TOP" add || die 20 git-env "worktree を作る git に渡す環境を作れない($RUN_DIR/git-env.add.err)"
+  NET_ENV=("${GIT_ENV[@]:0:${#GIT_ENV[@]}-1}")   # 接続の種類は決めない(LFS の取り出しが origin から取りに行く)
   rc=0
   net_git "$WORKTREE_ADD_TIMEOUT" -C "$TOP" worktree add --detach --lock --reason "dev-workflow-loop: 選定中" "$wt" "$DEF_SHA" \
     >>"$RUN_DIR/worktree.log" 2>&1 || rc=$?
+  NET_ENV=()
   [ "$rc" -eq 0 ] || die 30 worktree-add "worktree を作れない(終了コード $rc。$RUN_DIR/worktree.log)"
   SEL_WT="$wt"
   # 状態ファイルの ignore の検査(両モード。.claude/reviews/ を作る前。外れたら worktree を消して exit 20)
@@ -2598,11 +2609,41 @@ judge() { # $1=終了コード $2=時間切れか → JUDGE・JUDGE_OK・OUTCOME
   JUDGE_OK=1
 }
 
+# 作業ツリーと中のリポジトリを読む git に渡す環境を作る → GIT_ENV(NAME=VALUE の並び)。作れなければ 1。
+# 作り方の正本は `diff-snapshot.sh --git-env`。設定そのものを調べる git には渡さない
+GIT_ENV=()
+make_git_env() { # $1=場所 $2=控えの名 残り=範囲
+  local top="$1" f="$RUN_DIR/git-env.$2" rec="" n i k v
+  shift 2
+  GIT_ENV=()
+  bash "$GIT_ENV_SH" --git-env --cwd "$top" "$@" \
+    >"$f" 2>"$f.err" </dev/null 7>&- || return 1
+  while IFS= read -r -d '' rec; do GIT_ENV+=("$rec"); done <"$f"
+  if [ -n "$rec" ] || [ ${#GIT_ENV[@]} -lt 4 ]; then return 1; fi
+  n=$(((${#GIT_ENV[@]} - 2) / 2))
+  if [ "${GIT_ENV[0]}" != "GIT_CONFIG_COUNT=$n" ] || [ "${GIT_ENV[2 * n + 1]}" != GIT_ALLOW_PROTOCOL=none ] \
+     || [ ${#GIT_ENV[@]} -ne $((2 * n + 2)) ]; then return 1; fi
+  for ((i = 0; i < n; i++)); do
+    k="${GIT_ENV[2 * i + 1]}"; v="${GIT_ENV[2 * i + 2]}"
+    case "$k" in "GIT_CONFIG_KEY_$i="*) k="${k#*=}" ;; *) return 1 ;; esac
+    case "$v" in "GIT_CONFIG_VALUE_$i="*) v="${v#*=}" ;; *) return 1 ;; esac
+    case "$k=$v" in
+      hook.*.enabled=false|core.alternateRefsCommand=|log.showSignature=false) : ;;
+      filter.*.clean=|filter.*.smudge=|filter.*.process=|filter.*.required=false) : ;;
+      *) return 1 ;;
+    esac
+  done
+}
+
 # イテレーションの worktree に未追跡・未 commit が無い(ignore 済みは除く)→ 0。あるか、読めなければ 1(ITER_WT_DIRTY に最初の項目)
 iter_wt_clean() {
   local f="$RUN_DIR/iter-$ITER_SEQ.status"
   ITER_WT_DIRTY=""
-  if ! G -C "$ITER_WT" status --porcelain=v1 -z --untracked-files=all >"$f" 2>/dev/null; then
+  if ! make_git_env "$ITER_WT" "iter-$ITER_SEQ" --with-submodules; then
+    ITER_WT_DIRTY="(git に渡す環境を作れない)"
+    return 1
+  fi
+  if ! env "${GIT_ENV[@]}" git "${GIT_PRE[@]}" -C "$ITER_WT" status --porcelain=v1 -z --untracked-files=all >"$f" 2>/dev/null; then
     ITER_WT_DIRTY="(git status が失敗した)"
     return 1
   fi
@@ -2822,7 +2863,7 @@ remove_iteration_worktree() {
     fi
   fi
   G -C "$TOP" worktree unlock "$ITER_WT" >/dev/null 2>&1 || true
-  if G -C "$TOP" worktree remove "$ITER_WT" >/dev/null 2>"$err"; then
+  if remove_worktree "$ITER_WT" >/dev/null 2>"$err"; then
     rep "- worktree: 消した"
     REMOVED_PARENT_WORKTREES+=("$ITER_WT")
   else
@@ -3263,7 +3304,7 @@ PJ="$(py plugin-json "$PLUGIN_JSON")" || die 20 plugin-root "plugin.json を読�
 PLUGIN_NAME="$(printf '%s\n' "$PJ" | sed -n 1p)"
 PLUGIN_VERSION="$(printf '%s\n' "$PJ" | sed -n 2p)"
 [ "$PLUGIN_NAME" = dev-workflow ] || die 20 plugin-root "プラグインの名前が dev-workflow でない"
-for f in "$RESOLVER" "$LEGACY_RESOLVER" "$PERM_SCRIPT" "$ORIGIN_REPO_PY" "$GIT_CONFIG_DIGEST_PY" "$LOOP_STATE_PY" "$LOOP_STARTUP_PY" "$HOST_ARGV_PY" "$SUPERVISOR" "$HOST_CHECK_PY"; do
+for f in "$RESOLVER" "$LEGACY_RESOLVER" "$PERM_SCRIPT" "$ORIGIN_REPO_PY" "$GIT_CONFIG_DIGEST_PY" "$LOOP_STATE_PY" "$LOOP_STARTUP_PY" "$HOST_ARGV_PY" "$SUPERVISOR" "$HOST_CHECK_PY" "$GIT_ENV_SH"; do
   [ -f "$f" ] || die 20 plugin-root "${f##*/} が無い: $f"
 done
 

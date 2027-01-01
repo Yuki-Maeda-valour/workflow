@@ -8,7 +8,7 @@
 +    paths::is_dir(path)
  }
  
- /// `missing_leaf_still_missing` :1499-1512。`first` は開始時に無かった最初のパス、`current` は今の無い所。
+ /// `missing_leaf_still_missing` :1555-1568。`first` は開始時に無かった最初のパス、`current` は今の無い所。
 @@ -179,7 +179,11 @@
              let mut link: Vec<u8> = b"-".to_vec();
              self.set("link", "-");

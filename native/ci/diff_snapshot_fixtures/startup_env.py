@@ -66,17 +66,17 @@ def cases():
 
 # LINENO の組み直しの印・行が通常の流れと変わる流れ(旧版の行)。基準の容器の旧版の値と全バイトで比べる。
 LINENO_SETUPS = (
-    'precheck',         # build_ere が無い: 最初の組み直しは 576
-    'exclude-only',     # --exclude だけ: 519 の printf|grep
-    'pre-untracked',    # 696 の read が印を付け、720 で組み直す
-    'pager',            # 758 の $(sanitize …) で組み直し、784 からはその値
-    'promisor',         # 767 の $(sanitize …) で組み直し、625 の git version もその値
-    'info-attributes',  # 809 の read が印を付け、853 で組み直す
-    'filter-unset',     # 932 の read が印を付け、950 で組み直す(改竄の疑いで 22)
-    'sparse',           # 980・983・998・1249(子の一時の代入)・1250
-    'accept',           # 1067 の export が印を付け、1068 で組み直す
-    'subgit',           # 1551 の $(path_field …) で組み直し、1557 からはその値
-    'gitignore',        # 1601 の $(path_field …) で組み直し、2 回目の 1593 はその値
+    'precheck',         # build_ere が無い: 最初の組み直しは 809
+    'exclude-only',     # --exclude だけ: 752 の printf|grep
+    'pre-untracked',    # 929 の read が印を付け、950 で組み直す
+    'pager',            # 988 の $(sanitize …) で組み直し、1014 からはその値
+    'promisor',         # 997 の $(sanitize …) で組み直し、858 の git version もその値
+    'info-attributes',  # 1039 の read が印を付け、1083 で組み直す
+    'filter-unset',     # 1162 の read が印を付け、1180 で組み直す(改竄の疑いで 22)
+    'sparse',           # 1210・1213・1228・1488(子の一時の代入)・1489
+    'accept',           # 1300 の export が印を付け、1301 で組み直す
+    'subgit',           # 1790 の $(path_field …) で組み直し、1796 からはその値
+    'gitignore',        # 1840 の $(path_field …) で組み直し、2 回目の 1832 はその値
 )
 
 

@@ -392,7 +392,7 @@ def file_write_case(case, f, binary, legacy):
         size = len(f.git('ls-files', '-s', '-z'))
         # check-attrの出力(1パスに3件)はindexより大きいので、空を返すスタブで先に切れないようにする。
         rules = [dict(tool='git', args=['check-attr', '--stdin'], code=0)]
-        tail = review_cases.internal(128, 1245)
+        tail = review_cases.internal(128, 1484)
     else:
         for i in range(200):
             (f.repo / f'untracked-{i:04d}-with-a-long-long-long-name.txt').write_bytes(b'u\n')
@@ -401,7 +401,7 @@ def file_write_case(case, f, binary, legacy):
         size = listed - 100 if target == 'git-output' else listed
         # git-stdinの文はcatの版に依る(基準のcoreutils 9.4は入力の名前を出す。8.32は`write error`)。
         tail = ('ERROR [internal] git の呼び出しに失敗した(終了コード 128)\n'.encode() if target == 'git-output'
-                else review_cases.internal(1, 897))
+                else review_cases.internal(1, 1127))
     env = review_cases.stubs(f, 'shared', rules)
     scratch = f.root / 'tmp-shared'
     scratch.mkdir()
@@ -440,7 +440,7 @@ def run_case(case, fixture, binary, legacy):
         missing = str(f.root / 'missing-tmp')
         expected = ("mktemp: failed to create directory via template '" + missing
                     + "/tmp.XXXXXXXXXX': No such file or directory\n").encode() \
-            + review_cases.internal(1, 589) + review_cases.internal(20, 589)
+            + review_cases.internal(1, 822) + review_cases.internal(20, 822)
         values = []
         for command in (['bash', str(legacy)], rust_argv(binary)):
             f.clean_outputs()
@@ -499,7 +499,7 @@ def run_case(case, fixture, binary, legacy):
         (f.repo / 'seed.txt').write_bytes(b'info exclude change\n')
         return review_cases.pair(f, binary, legacy, normal(f), code=0)
     if kind == 'lfs-diagnostic':
-        # 705行: 列挙の失敗の診断にgit-lfsかfilter-processがあるか(ERE照合でないgrep)。
+        # 938行: 列挙の失敗の診断にgit-lfsかfilter-processがあるか(ERE照合でないgrep)。
         text = 'git-lfs filter-process: git-lfs: command not found\n' if case['present'] else 'stub: other failure\n'
         return review_cases.pair(f, binary, legacy, normal(f), code=20,
                                  rules=[dict(tool='git', args=['ls-files', '-z'], code=1, stderr=text)])

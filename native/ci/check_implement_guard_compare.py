@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""S3I-C・S3I-C2 の専用比較。旧版 implement-guard.sh(sha256 42f34a93…)の config-check と compare の全部を変えずに
+"""S3I-C・S3I-C2 の専用比較。旧版 implement-guard.sh(sha256 3f31dad7…)の config-check と compare の全部を変えずに
 流し、検査専用入口 implement_guard_contract と比べる。
 
 - 1 つの配置で、旧版と Rust の take を続けて流して記録 O と R を作り、変更を 1 回だけ当て、写さずに 4 通り
@@ -551,7 +551,10 @@ def read_pair(world, watch, records, record, sub, env, before, problems, *, grow
         problems.append(f'足した objects: 旧版だけ {sorted(added[True] - added[False])} / Rust だけ {sorted(added[False] - added[True])}')
     if grows and not added[True]:
         problems.append('旧版が objects を足さない(ステージの後の write-tree を見ていない)')
-    judge_pair(out[True], out[False], sub, problems, extra)
+    old = out[True]
+    if sub == 'compare':
+        old = dataclasses.replace(old, text=(old.text[0], T.without_level_warning(old.text[1], out[False].records, problems)))
+    judge_pair(old, out[False], sub, problems, extra)
     return out[True], out[False]
 
 
@@ -957,8 +960,8 @@ def group_plan():
     add('HEAD が無い所に commit ができる', run_git('commit', '-q', '-m', 'first'), T.layout_no_head)
     switch = run_git('symbolic-ref', 'HEAD', 'refs/heads/big')
     add('onbranch の枝へ移る(小さい include 先)', switch, layout_onbranch(1024))
-    add('onbranch の枝へ移る(1 MiB の include 先。元のリポジトリへの git の途中で予算が尽きる)', switch,
-        layout_onbranch(1 << 20), want=('same', failed('設定本文の読取予算を超える')))
+    add('onbranch の枝へ移る(800 KiB の include 先。元のリポジトリへの git の途中で予算が尽きる)', switch,
+        layout_onbranch(800 << 10), want=('same', failed('設定本文の読取予算を超える')))
     add('onbranch の枝へ移る(13 MiB の include 先。最初の git の前に予算が尽きる)', switch,
         layout_onbranch(13 << 20), want=('same', failed('設定本文の読取予算を超える')))
     return cases
@@ -1891,7 +1894,7 @@ def group_retake():
     apply, undo = keep_and(chmod('repo', 0), 'repo')
     add('toplevel へ移れない', failed('toplevel へ移動できない'), midway=Midway('last', apply, undo), rcs=('0', '1'))
     for label, reason, rel, data in (
-            ('HEAD を壊す', 'rev-parse --verify HEAD が失敗した(rc=128)', 'repo/.git/HEAD', b'broken\n'),
+            ('HEAD を壊す', 'git に渡す環境を作れない', 'repo/.git/HEAD', b'broken\n'),
             ('index を壊す', 'ls-files -s が失敗した', 'repo/.git/index', b'XXXX'),
             ('packed-refs を壊す', 'rev-parse --verify HEAD が失敗した(rc=128)', 'repo/.git/packed-refs', b'broken\n')):
         apply, undo = keep_and(write(rel, data), rel)
@@ -2120,8 +2123,8 @@ def into_self_mem(path):
 
 
 # (作業ファイル, 差し替える時点の名前, 止める git, その番号)。後の git が同じ名前へ書かない時点に替える
-SPECIAL_WORKS = (('context-status.z', '下の status', Site((b'status',), -1), 31), ('context-diff.bin', '下の diff', Site((b'diff',), -1), 30),
-                 *((f'context-{number}-stage.z', 'rev-parse HEAD', SITE_OF['rev-parse HEAD'], 16) for number in (2, 1)))
+SPECIAL_WORKS = (('context-status.z', '下の status', Site((b'status',), -1), 43), ('context-diff.bin', '下の diff', Site((b'diff',), -1), 42),
+                 *((f'context-{number}-stage.z', 'rev-parse HEAD', SITE_OF['rev-parse HEAD'], 19) for number in (2, 1)))
 
 
 def layout_clean_submodule(base):
@@ -2161,7 +2164,7 @@ def group_special():
             rust=(KILLED_CONTEXTS, SPECIAL_WORK_STDOUT, SPECIAL_WORK_STDERR), retakes=True)
     for work in ('context-status.z', 'context-diff.bin'):
         add(f'rev-parse HEAD)の途中で、まだ書いていない作業ファイルの {work}', layout_clean_submodule, (named(run_rc='0'), named()),
-            Midway(SITE_OF['rev-parse HEAD'], new_in_work(work, lambda path: path.symlink_to('/proc/self/mem')), lambda _world: None), 12,
+            Midway(SITE_OF['rev-parse HEAD'], new_in_work(work, lambda path: path.symlink_to('/proc/self/mem')), lambda _world: None), 15,
             rust=(KILLED_CONTEXTS, SPECIAL_WORK_STDOUT, SPECIAL_WORK_STDERR), retakes=True, opened=True)
     return cases
 
@@ -2349,7 +2352,7 @@ def run_child(case, base, watch, outcome):
 # ---- 群 H(出力の故障・起動の状態・子の環境・信号・閉じた fd) ----
 
 SCRIPT_NAMES = FIXTURES / 'script_names.json'
-SCRIPT_NAMES_FIXED = (385, 'f78d9e7cd6cbacafcc71d2042e7a444c742a381ea4ce60ed2d9f1323cedcb476')  # (件数, sha256)
+SCRIPT_NAMES_FIXED = (392, '57c189a3cb9b710df817aa2e8e19df37602ca9d59339f190bf9906f8407c0e30')  # (件数, sha256)
 
 
 def script_names():
@@ -2650,8 +2653,8 @@ class Signals:
 
 
 # 配置ごとの地点の数(実測。旧版と Rust で同じ)。値は (隔離した git, 取り直しの、元のリポジトリへの git)
-SIGNAL_POINTS = {'清潔': (7, 13), '下のリポジトリと include': (14, 15), '清潔・system の設定なし': (6, 13),
-                 '下のリポジトリと include・system の設定なし': (13, 15)}
+SIGNAL_POINTS = {'清潔': (7, 19), '下のリポジトリと include': (14, 27), '清潔・system の設定なし': (6, 19),
+                 '下のリポジトリと include・system の設定なし': (13, 27)}
 
 
 def group_signal():
@@ -3085,11 +3088,11 @@ def run_signed(root, outcome):
 
 # ---- 旧 selftest(config-check と compare を Rust へ) ----
 
-SELFTEST_IDS = ('A', 'B1', 'B2', 'B3', 'B4', 'B5', 'B6', 'B7', 'B8', 'B9', 'B10', 'B11', 'B12', 'C10', 'D1', 'D2', 'D3', 'D4', 'D5',
+SELFTEST_IDS = ('A', 'B1', 'B2', 'B3', 'B4', 'B5', 'B6', 'B7', 'B8', 'B9', 'B10', 'B11', 'B12', 'B13', 'B14', 'B15', 'B16', 'B18', 'B19', 'C10', 'D1', 'D2', 'D3', 'D4', 'D5',
                 'D6', 'E1', 'E2', 'E3', 'E4', 'E5', 'E6', 'E7', 'E8', 'E9', 'E10', 'F1', 'F2', 'F3', 'F4', 'F5', 'F6', 'G',
                 'H1', 'I', 'K', 'M1', 'M2', 'M3', 'M4', 'M5', 'M6', 'M7', 'M9', 'M10', 'M11', 'M12', 'M14', 'M15', 'M16',
                 'M18', 'M20', 'M21', 'M22', 'M23', 'M24', 'M25', 'M26', 'N1', 'N2', 'N3', 'N6', 'N7', 'N8', 'N10', 'N11', 'N12')
-SELFTEST_MIN_RUST_LINES = 1168         # Rust を通った起動を含む確かめの行の最低件数(基準の容器の実測)
+SELFTEST_MIN_RUST_LINES = 1212         # Rust を通った起動を含む確かめの行の最低件数(基準の容器の実測)
 WRAPPER = """#!/usr/bin/env bash
 # S3I-C の Rust 流しの包み。決めたサブコマンドは Rust の検査専用入口だけへ渡す(旧版へは回さない)。ほかのサブコマンドは
 # 旧版へ渡す(Rust 流しは S3I-A と S3I-B の比較器で見る)。
@@ -3159,9 +3162,9 @@ def run_no_mark(_root, outcome):
 
 # 固定ファイルの sha256。ファイルだけを書き換えても通らないようにする。
 FIXED_PINS = {
-    'case_lists.json': 'c064b85eea67a0d53aae5ffec2390c3dc8bbfb3ecf562a23f0ed93dc56a30ce7',
-    'verdicts.json': 'df2f346ef1f5d4096f1ad9bee903cb6790c6d16c585178c6aa72e97ecc3ff47e',
-    'closed_fds.json': '6da6951b2ee64f6d297b2dddfffbabad22f71259f9c60900a33819344f394122',
+    'case_lists.json': 'f46b65510a4c6029abe059a4e5804ec399726f089bc6b3db50f7bf8a88320d5a',
+    'verdicts.json': '9f50611d779e2c13891aace45e65b5127e4fa91d7c420542dae22e62dd4f2623',
+    'closed_fds.json': 'b37f8a9cf2cf742bb0720ee507d6e464a93fee7cf816730177aa95f4b3f30960',
     'mac_fixed.json': 'c458cf62bb6ce3802b3efaba5d4a4326528ec360a073c89aab7eb947e286aba5',
     'old_git.json': 'e7a68030ccbfa4d941e57db3bf1f0188f6bbee95214dc40a95a4f38758776050',
     'selftest_allowed.json': '81f51b8471339f8198d103c83834b1566f8ac8ae4fe35cb77f870558ec0e262b',

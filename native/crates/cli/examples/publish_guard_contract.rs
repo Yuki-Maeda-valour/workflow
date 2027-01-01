@@ -5,6 +5,7 @@
 //! - `argv[0]` が `origin-repo.py` か `git-config-digest.py` に完全に一致するときだけ、`main` の最初で確かめの子の
 //!   入口へ入る(親が自分の実行物を確かめの子として起動したとき)。`R4N_TEST_CHILD_LIMITS` があれば検査用の入口
 //!   (その値を上限にし、写しから消す)、無ければ固定の上限の入口を使う。
+//! - `argv[0]` が `diff-snapshot.sh` に完全に一致するときは、S3D の入口へ入る(git に渡す組を作る子)。
 //! - `R4N_TEST_LIMITS`(検査だけの短い時間の上限)があれば `run_with_limits`、無ければ `run` を呼ぶ。
 //!   形が違えば `run` を呼ばずに、標準出力なし・終了 2・標準エラーに 1 行で止まる。
 //! - `R4N_FAULT`(検査だけの故障の規則)があれば、書込み・読込み・`fstat` の包みへ渡す。形が違えば同じく 1 行と終了 2。
@@ -14,6 +15,9 @@
 //!   unsafe の属性なので、このファイルは `forbid` ではなく `deny(unsafe_code)` にし、その static だけを許す。
 //!   この example は製品とは別の実行ファイルなので、製品の `dev-workflow` の起動前の関数は増えない。
 
+#[allow(dead_code)]
+#[path = "../src/commands/diff_snapshot/mod.rs"]
+mod diff_snapshot;
 #[path = "../src/commands/publish_guard/mod.rs"]
 mod publish_guard;
 
@@ -38,6 +42,14 @@ static CAPTURE_BEFORE_MAIN: unsafe extern "C" fn() = capture_before_main;
 #[used]
 #[unsafe(link_section = "__DATA,__mod_init_func,mod_init_funcs")]
 static CAPTURE_BEFORE_MAIN: unsafe extern "C" fn() = capture_before_main;
+
+// `diff-snapshot.sh` の子(git に渡す組を作る)のための、S3D の example と同じ控え。
+#[allow(unsafe_code)]
+#[used]
+#[cfg_attr(target_os = "linux", unsafe(link_section = ".init_array"))]
+#[cfg_attr(target_os = "macos", unsafe(link_section = "__DATA,__mod_init_func"))]
+static REMEMBER_STARTUP_STATE: extern "C" fn() =
+    dev_workflow_platform::diff_snapshot::signals::remember_startup_state;
 
 const LIMITS_NAME: &str = "R4N_TEST_LIMITS";
 const FAULT_NAME: &str = "R4N_FAULT";
@@ -76,6 +88,12 @@ fn refuse(message: &str) -> std::process::ExitCode {
 }
 
 fn main() -> std::process::ExitCode {
+    if std::env::args_os()
+        .next()
+        .is_some_and(|name| name == "diff-snapshot.sh")
+    {
+        return diff_snapshot::main_entry().into();
+    }
     let mut all = std::env::args_os();
     if let Some(helper) = all
         .next()

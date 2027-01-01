@@ -69,7 +69,7 @@ const FAILURE_DEPTH: usize = 3;
 
 // ---------------------------------------------------------------- 失敗
 
-/// 旧版の `Stop`(76 行)。
+/// 旧版の `Stop`(77 行)。
 #[derive(Clone, Debug)]
 pub struct Stop {
     pub code: i64,
@@ -96,7 +96,7 @@ impl Stop {
         }
     }
 
-    /// 旧版の `fail(message, …)`(82 行)。
+    /// 旧版の `fail(message, …)`(83 行)。
     pub fn refused(message: &str) -> Self {
         Self::new(1, message, "error")
     }
@@ -188,7 +188,7 @@ pub fn fail_from(message: &str, cause: PyException) -> Failure {
     stop.into()
 }
 
-/// 旧版の `main` が「予期しない失敗」として捕まえる型(986 行)。
+/// 旧版の `main` が「予期しない失敗」として捕まえる型(1070 行)。
 fn is_unexpected(error: &PyException) -> bool {
     ["OSError", "ValueError", "KeyError", "IndexError"]
         .iter()
@@ -243,6 +243,11 @@ pub struct Guard<'a> {
     pub depth: usize,
     /// 解決した `--dir`。
     pub root: Vec<u8>,
+    /// git に渡す組の控え(旧 `GIT_ENVS`)。
+    pub git_envs: dev_workflow_core::git_env::Held,
+    /// 単体検査だけ: 組を作る子を起動しない。
+    #[cfg(test)]
+    pub without_git_env: bool,
 }
 
 impl Guard<'_> {
@@ -275,7 +280,7 @@ impl Guard<'_> {
         })
     }
 
-    /// 旧版 `emit`(925 行)。`depth` は `emit` 自身の呼出しの深さ。`merge` の結果のファイルから来た値は、
+    /// 旧版 `emit`(1009 行)。`depth` は `emit` 自身の呼出しの深さ。`merge` の結果のファイルから来た値は、
     /// 深い入れ子や大きな数を含みうるので、書けるかどうかが深さと桁の上限で決まる。
     fn emit(
         &mut self,
@@ -311,7 +316,7 @@ impl Guard<'_> {
         })
     }
 
-    /// 旧版 `finish`(920 行)。
+    /// 旧版 `finish`(1004 行)。
     pub fn finish(
         &mut self,
         code: i64,
@@ -336,7 +341,7 @@ pub fn holds(data: &PyDict, key: &str, value: &str) -> bool {
 
 // ---------------------------------------------------------------- 引数の形
 
-/// 旧版 `valid_ref_name`(138 行)。
+/// 旧版 `valid_ref_name`(201 行)。
 fn valid_ref_name(name: &[u32]) -> bool {
     let is = |item: Option<&u32>, set: &str| {
         item.and_then(|&code| char::from_u32(code))
@@ -366,7 +371,7 @@ fn is_lower_hex(value: &[u32]) -> bool {
     value.iter().all(digit)
 }
 
-/// 旧版 `check_oids`(144 行)。渡した順に確かめて返す。
+/// 旧版 `check_oids`(207 行)。渡した順に確かめて返す。
 pub fn check_oids<const N: usize>(args: &Args, names: [&str; N]) -> Result<[String; N]> {
     let mut found = [const { String::new() }; N];
     for (slot, name) in found.iter_mut().zip(names) {
@@ -380,7 +385,7 @@ pub fn check_oids<const N: usize>(args: &Args, names: [&str; N]) -> Result<[Stri
     Ok(found)
 }
 
-/// 旧版 `check_names`(150 行)の 1 つ分。`name` は `branch` か `base`。
+/// 旧版 `check_names`(213 行)の 1 つ分。`name` は `branch` か `base`。
 pub fn check_name(args: &Args, name: &str) -> Result<Cps> {
     as_text(&args.value(name))
         .filter(|value| valid_ref_name(value))
@@ -388,7 +393,7 @@ pub fn check_name(args: &Args, name: &str) -> Result<Cps> {
         .ok_or_else(|| fail(&format!("--{name} が参照の名前の形でない")))
 }
 
-/// 旧版 `check_eres`(157 行)。
+/// 旧版 `check_eres`(220 行)。
 pub fn check_eres(args: &Args) -> Result<Vec<Cps>> {
     let values = args.values("exclude_ere");
     let good = |value: &[u32]| !value.is_empty() && !value.contains(&0) && !value.contains(&0x0a);
@@ -447,7 +452,7 @@ fn dispatch(guard: &mut Guard<'_>, args: &Args) -> Result<i64> {
     }
 }
 
-/// 旧版の `main` の `except`(982〜989 行)。
+/// 旧版の `main` の `except`(1066〜1073 行)。
 fn report(guard: &mut Guard<'_>, failure: Failure) -> std::result::Result<i64, PyException> {
     let (stop, original) = match failure {
         Failure::Stop(stop) => ((*stop).clone(), stop.exception()),
@@ -463,7 +468,7 @@ fn report(guard: &mut Guard<'_>, failure: Failure) -> std::result::Result<i64, P
     Ok(stop.code)
 }
 
-/// 旧版 `main`(961 行)の、`--dir` の確かめから後。
+/// 旧版 `main`(1045 行)の、`--dir` の確かめから後。
 fn guarded(guard: &mut Guard<'_>, args: &Args) -> std::result::Result<i64, PyException> {
     let dir = args.value("dir");
     let Some(dir) = as_text(&dir) else {
@@ -495,7 +500,7 @@ fn guarded(guard: &mut Guard<'_>, args: &Args) -> std::result::Result<i64, PyExc
     dispatch(guard, args).or_else(|failure| report(guard, failure))
 }
 
-/// 旧版 `main`(961 行)。
+/// 旧版 `main`(1045 行)。
 fn main(
     startup: Startup,
     streams: &mut Streams,
@@ -529,6 +534,9 @@ fn main(
                 max_str_digits: startup.max_str_digits,
                 depth: 3,
                 root: Vec::new(),
+                git_envs: Default::default(),
+                #[cfg(test)]
+                without_git_env: false,
             };
             let code = guarded(&mut guard, &args)?;
             hooks.inject = guard.inject;

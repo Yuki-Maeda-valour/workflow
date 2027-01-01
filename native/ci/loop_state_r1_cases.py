@@ -200,5 +200,5 @@ def state_stops(pair):
                 result,_=pair.run(f'R1-state-stop-{name}-{after}-{route}',argv,1,delta={'PYTHONUNBUFFERED':'1'},group='r1_state_stop',out_route=route)
                 if route!='pipe':
                     assert b'in read_state_bytes\n' in result.stderr and b'in read_state\n' in result.stderr,'R1_STATE_STOP_TRACE'
-                    assert (b'line 1962, in compare'if after else b'line 1961, in compare')in result.stderr,'R1_STATE_STOP_READ_ORDER'
+                    assert (b'line 2001, in compare'if after else b'line 2000, in compare')in result.stderr,'R1_STATE_STOP_READ_ORDER'
     assert before==identities(),'R1_STATE_STOP_INPUT_CHANGED'

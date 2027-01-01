@@ -55,7 +55,9 @@ def own_file(text):
 
 
 def no_exec(text):
-    return replaced(text, EXEC, EXEC.replace('exec ', '', 1) + '\n    exit $?')
+    """`exec` を外して、旧版を入口の子にする。入口の bash は `exec` のときだけ `SHLVL` を 1 減らすので、同じ値にして渡す
+    (違ったままだと、どの場面も `SHLVL` の違いで落ち、親の番号の比べが効くかが分からない)。"""
+    return replaced(text, EXEC, EXEC.replace('exec ', 'SHLVL=$((SHLVL - 1)) ', 1) + '\n    exit $?')
 
 
 def switch_closed(text):
@@ -156,8 +158,10 @@ def main(argv=None):
                 done = check(plugin, use, [group])
             finally:
                 source.write_text(before)
-            line = done.stderr.partition('D3: 不合格: ')[2]
-            if done.returncode != 1 or not re.match(pattern, line, re.S):
+            # 群の違いは、場面ごとに 1 行目から並ぶ(`D3.settle`)。どれか 1 つに、決めた文があること。
+            text = done.stderr.partition('D3: 不合格: ')[2]
+            line = next((text[at.start():] for at in re.finditer(r'^', text, re.M) if re.match(pattern, text[at.start():], re.S)), '')
+            if done.returncode != 1 or not line:
                 raise AssertionError(f'{name}: 決めた場面で落ちない(終了値 {done.returncode}): {done.stderr[-2000:]}')
             print(f'{name}: 見つけた({" ".join(line.split())[:150]})', flush=True)
     print(f'結果: 合格 / 変異 {len(chosen)} 個・{time.monotonic() - started:.1f} 秒')

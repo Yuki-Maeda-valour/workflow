@@ -1,4 +1,4 @@
-//! 旧版の `read_body(directory, path)`(publish-guard.py:174-216)。
+//! 旧版の `read_body(directory, path)`(publish-guard.py:240-282)。
 //!
 //! 送った後に読む PR の本文を、`--dir` から symlink を辿らずに 1 段ずつ開いて読む。OS の呼び出しは platform の
 //! `publish_guard`(1 回ずつ)にあり、本文の `read` と `fstat` は検査入口の故障の規則の包み(`fault`)を通す。
@@ -22,7 +22,7 @@ const NOT_REGULAR: &str = "PR 本文が通常ファイルでない";
 const TOO_LARGE: &str = "PR 本文が上限を超える";
 const NOT_UTF8: &str = "PR 本文が UTF-8 でない";
 
-/// `path.split("/")` の部分。形が違えば None(:176-179)。
+/// `path.split("/")` の部分。形が違えば None(:242-245)。
 fn parts(path: &[u8]) -> Option<Vec<&[u8]>> {
     // `os.path.isabs(path)` の形は、最初の部分が空になるので、下の比べ方で同じ文になる。
     let parts: Vec<&[u8]> = path.split(|&byte| byte == b'/').collect();
@@ -56,7 +56,7 @@ fn retry<T>(mut call: impl FnMut() -> Result<T, Errno>) -> Result<Result<T, Errn
     }
 }
 
-/// 本文のファイルを開く(:180-193)。
+/// 本文のファイルを開く(:246-259)。
 fn open(directory: &[u8], parts: &[&[u8]]) -> Result<OwnedFd, Stop> {
     let unreadable = |_| Stop::Failed(UNREADABLE);
     let (leaf, folders) = parts.split_last().expect("部分は 3 つ以上");

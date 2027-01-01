@@ -86,7 +86,7 @@
    "scenario": "taskmd-diff same",
    "spec": "read:/snapshot/4-meta.txt",
    "state_exists": true,
-   "stderr": "implement-guard.sh: line 2284: read: read error: 0: Input/output error\nERROR [internal] 保護領域の記録に必要な項目が無い\n",
+   "stderr": "implement-guard.sh: line 2349: read: read error: 0: Input/output error\nERROR [internal] 保護領域の記録に必要な項目が無い\n",
    "stdout": "",
    "timed_out": false,
    "work_left": 0
@@ -101,7 +101,7 @@
    "scenario": "taskmd-diff same",
    "spec": "read:/snapshot/taskmd.txt",
    "state_exists": true,
-   "stderr": "implement-guard.sh: line 2291: read: read error: 0: Input/output error\nERROR [internal] 保護領域の記録に必要な項目が無い\n",
+   "stderr": "implement-guard.sh: line 2356: read: read error: 0: Input/output error\nERROR [internal] 保護領域の記録に必要な項目が無い\n",
    "stdout": "",
    "timed_out": false,
    "work_left": 0
@@ -116,7 +116,7 @@
    "scenario": "taskmd-diff same",
    "spec": "read:/manifest.tsv",
    "state_exists": true,
-   "stderr": "implement-guard.sh: line 2333: read: read error: 0: Input/output error\nERROR [taskmd-body] 退避したタスク MD が記録と一致しない(完了条件の基準を信頼できない)\n",
+   "stderr": "implement-guard.sh: line 2398: read: read error: 0: Input/output error\nERROR [taskmd-body] 退避したタスク MD が記録と一致しない(完了条件の基準を信頼できない)\n",
    "stdout": "REASON=taskmd-body\n",
    "timed_out": false,
    "work_left": 0
@@ -131,7 +131,7 @@
    "scenario": "restore-taskmd",
    "spec": "read:/manifest.tsv",
    "state_exists": true,
-   "stderr": "implement-guard.sh: line 3002: read: read error: 0: Input/output error\nERROR [taskmd-body] 退避した本文の記録を読めない\n",
+   "stderr": "implement-guard.sh: line 3069: read: read error: 0: Input/output error\nERROR [taskmd-body] 退避した本文の記録を読めない\n",
    "stdout": "RESTORED=no\nTOUCHED=none\nTEMP=none\nREASON=taskmd-body\n",
    "timed_out": false,
    "work_left": 0
@@ -146,7 +146,7 @@
    "scenario": "taskmd-diff checks-only",
    "spec": "read:/taskmd-body",
    "state_exists": true,
-   "stderr": "sed: read error on stdin: Input/output error\nERROR [internal] 予期しない失敗(終了コード 4・行 2963)\n",
+   "stderr": "sed: read error on stdin: Input/output error\nERROR [internal] 予期しない失敗(終了コード 4・行 3030)\n",
    "stdout": "",
    "timed_out": false,
    "work_left": 0
@@ -161,7 +161,7 @@
    "scenario": "taskmd-diff checks-only",
    "spec": "read:/task/t.md",
    "state_exists": true,
-   "stderr": "sed: read error on stdin: Input/output error\nERROR [internal] 予期しない失敗(終了コード 4・行 2964)\n",
+   "stderr": "sed: read error on stdin: Input/output error\nERROR [internal] 予期しない失敗(終了コード 4・行 3031)\n",
    "stdout": "",
    "timed_out": false,
    "work_left": 0
@@ -198,7 +198,7 @@
   }
  ],
  "max_repeat": 30,
- "old_sha256": "42f34a93deebac59b6a6d36fb7a88b5ee408cc24fbf101da93acdd65dcaebf1a",
+ "old_sha256": "3f31dad7cf30390ade65d3490476dfe65b0568cb9b891b50508483756911b4e9",
  "repeat": 6,
  "rust_repeat": 3,
  "signals": [

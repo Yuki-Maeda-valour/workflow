@@ -124,6 +124,7 @@ pub fn check_sed(ctx: &mut Ctx<'_>, d: usize, args: &[Word]) -> Outcome<()> {
         let target = ctx.resolve(&file.text, file.tilde())?;
         if in_place {
             ctx.check_write(d + 1, &target, "sed -i の対象", WriteOptions::default())?;
+            ctx.note_changed(d + 1, &[target], false)?;
         } else {
             ctx.check_path_word(d + 1, &target)?;
         }

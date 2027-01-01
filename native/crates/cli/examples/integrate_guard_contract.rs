@@ -46,7 +46,7 @@ use environment_guard::pyops::{as_text, text, text_of};
 use environment_guard::pystr::{encode_fs, to_string};
 use environment_guard::pyvalue::{PyDict, PyValue};
 use integrate_guard::Limits;
-use integrate_guard::child::{DIFF_SNAPSHOT, ORIGIN_REPO};
+use integrate_guard::child::{CONFIG_DIGEST, DIFF_SNAPSHOT, ORIGIN_REPO};
 use integrate_guard::inject::{Inject, Phase, known, sites};
 use std::ffi::OsString;
 use std::io::Write;
@@ -425,6 +425,9 @@ fn main() -> std::process::ExitCode {
     let name = arguments.next().unwrap_or_default();
     let arguments: Vec<OsString> = arguments.collect();
     if name == DIFF_SNAPSHOT {
+        if arguments.iter().any(|argument| argument == "--git-env") {
+            return diff_snapshot::main_entry().into();
+        }
         let precheck = arguments.iter().any(|argument| argument == "--precheck");
         replaced(
             if precheck {
@@ -439,6 +442,10 @@ fn main() -> std::process::ExitCode {
     if name == ORIGIN_REPO {
         replaced("ORIGIN_STUB", &arguments);
         let helper = publish_guard::helper::Helper::Origin;
+        return publish_guard::helper::run(helper, &arguments).into();
+    }
+    if name == CONFIG_DIGEST {
+        let helper = publish_guard::helper::Helper::Digest;
         return publish_guard::helper::run(helper, &arguments).into();
     }
     let show_arguments = variable("ARGS").is_some_and(|value| value == "1");

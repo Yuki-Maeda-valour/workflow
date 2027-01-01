@@ -32,7 +32,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
 SCRIPTS = ROOT / 'plugins/dev-workflow/skills/ship-task/scripts'
 LEGACY = SCRIPTS / 'review-guard.py'
-LEGACY_SHA256 = '99da00947eeb4c31fcad3660d3d4ee7e4cb25f64be3eb5be229737d02872e392'
+LEGACY_SHA256 = '12a02062cbf9d89970bd9decae0a4031ed30a13a64caf77187ecd3264688ead1'
 DIFF_SNAPSHOT = ROOT / 'plugins/dev-workflow/skills/do-task/scripts/diff-snapshot.sh'
 WRAP = HERE / 'wrap.py'
 LAUNCH = HERE / 'launch.py'
@@ -376,7 +376,7 @@ class Tools:
         for name in ('git', 'grep'):
             real = os.path.realpath(found[name]) if IS_LINUX else found[name]
             found[name] = real
-        subprocess.run(['cc', '-O1', f'-DREAL_GIT="{found["git"]}"', f'-DREAL_GREP="{found["grep"]}"', '-o', str(self.bin / 'git'),
+        subprocess.run(['cc', '-O1', f'-DREAL_GIT="{found["git"]}"', f'-DREAL_GREP="{found["grep"]}"', f'-DREAL_BASH="{found["bash"]}"', '-o', str(self.bin / 'git'),
                         str(HERE / 'probe.c')], check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         shutil.copy2(self.bin / 'git', self.bin / 'grep')
 
@@ -520,7 +520,9 @@ def environment(step, work, side):
         if step.stub is PROBE_STUB:
             shutil.copy2(slot.tools.bin / 'git', folder / 'bash')
         else:
-            (folder / 'bash').write_text('#!/bin/sh\n' + step.stub, encoding='utf-8')
+            # git に渡す組を作る呼出しは、事前検査ではないので、本物へ通す。
+            real = tool_requirements()['bash']
+            (folder / 'bash').write_text(f'#!/bin/sh\nfor word; do [ "$word" != --git-env ] || exec "{real}" "$@"; done\n' + step.stub, encoding='utf-8')
             (folder / 'bash').chmod(0o755)
         env['PATH'] = str(folder) + ':' + env['PATH']
         env['R4V_CONTRACT_PRECHECK_STUB'] = str(folder / 'bash')
@@ -1015,7 +1017,7 @@ def check_odd_name(slot):
 SIGNALED, FINISHED = '信号で終わった', '終わった後に届いた'
 # 旧版だけの種類。初めの 2 つは Python の起動と終わりの処理の中で、旧版のスクリプトの外。
 STARTING, DROPPED, LEFT = 'Python の起動の途中', 'Python が捨てた', '信号で終わり、一時ファイルが残った'
-# 旧版の `open_directory` は、`os.close(fd)`(68 行)の直後・`fd = child`(69 行)の前に信号が届くと、後始末(72 行)が同じ番号を
+# 旧版の `open_directory` は、`os.close(fd)`(71 行)の直後・`fd = child`(72 行)の前に信号が届くと、後始末(75 行)が同じ番号を
 # もう一度閉じる。その EBADF が KeyboardInterrupt を隠し、呼び出し側が GuardError にして終了 2 で止まる(R4V-1 の単位の判断。2026-12-28)。
 TWICE = '二重に閉じて、信号が隠れた'
 CLOSED_TWICE = re.compile(rb'ERROR: [^\n]*\[Errno 9\] Bad file descriptor\n')

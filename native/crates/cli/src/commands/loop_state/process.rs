@@ -224,16 +224,17 @@ fn index_interrupt(child: &mut LoopChild, left: f64) -> LegacyException {
             505,
             "stdout, stderr = process.communicate(input, timeout=timeout)",
         )
-        .trace("index_snapshot", 1702, INDEX_LINE)
+        .trace("index_snapshot", 1741, INDEX_LINE)
 }
 const INDEX_LINE: &str = r#"proc = subprocess.run(["git", "-C", worktree, *SAFE_GIT_PREFIX,"#;
 pub fn index(top: &OsStr, budget: &Budget) -> Result<bool> {
     let args = strings(&["diff-index", "--quiet", "HEAD", "--"]);
     let refs = args.iter().map(|s| LoopArg::Raw(s)).collect::<Vec<_>>();
-    // timeout=min(10, budget.remaining())。
+    // env の observation_env が先。その後に timeout=min(10, budget.remaining())。
+    let extra = super::observation_env::build(top, budget)?;
     let seconds = budget.remaining()?.min(10.0);
     super::observe::spawn(top, &args, true)?;
-    let mut child = LoopChild::spawn_quiet(command(top, &[]), &refs)?;
+    let mut child = LoopChild::spawn_quiet(command(top, &extra), &refs)?;
     super::observe::spawned(child.id(), true)?;
     let start = Instant::now();
     // communicate が endtime を決めた後、Popen.wait へ渡す残り(float)が TimeoutExpired の秒になる。
@@ -294,7 +295,7 @@ pub fn index(top: &OsStr, budget: &Budget) -> Result<bool> {
                 505,
                 "stdout, stderr = process.communicate(input, timeout=timeout)",
             )
-            .trace("index_snapshot", 1702, INDEX_LINE));
+            .trace("index_snapshot", 1741, INDEX_LINE));
         }
         std::thread::sleep(Duration::from_millis(1));
     }

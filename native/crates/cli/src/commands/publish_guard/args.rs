@@ -1,4 +1,4 @@
-//! 旧版の parser(publish-guard.py:301-313)の `parse_args()`。本家 3.10.11 の `argparse.py` の分類と消費の順を写した。
+//! 旧版の parser(publish-guard.py:369-381)の `parse_args()`。本家 3.10.11 の `argparse.py` の分類と消費の順を写した。
 //!
 //! 文字は符号位置の列(`PyStr`。引数は surrogateescape で復号したもの)で扱う。
 //! - 分類(`_parse_known_args` の最初の for。1880-1916 行): `--` の後は全部が値。ほかは `_parse_optional` で名前か値かを

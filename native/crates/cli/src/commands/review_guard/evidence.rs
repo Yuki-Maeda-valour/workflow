@@ -1,4 +1,4 @@
-//! 根拠の読み取りと `pr-evidence`(旧版 929〜939・1356〜1376 行)。
+//! 根拠の読み取りと `pr-evidence`(旧版 980〜990・1407〜1427 行)。
 use super::args::Args;
 use super::check::{check_current, is};
 use super::inject::sites;
@@ -56,7 +56,7 @@ fn repr_of(value: &PyValue) -> Result<Cps, PyException> {
     Ok(out)
 }
 
-/// 旧版 `evidence`(929 行)。呼び出し側が持つ sha256 で、毎回読み直す。
+/// 旧版 `evidence`(980 行)。呼び出し側が持つ sha256 で、毎回読み直す。
 pub fn evidence(
     guard: &mut Guard<'_>,
     args: &Args,
@@ -108,7 +108,7 @@ fn json(value: &PyValue) -> Result<Cps, PyException> {
     dumps(value, DumpOptions::RECEIPT, json_context())
 }
 
-/// 旧版 `pr_evidence`(1356 行)。
+/// 旧版 `pr_evidence`(1407 行)。
 pub fn pr_evidence(guard: &mut Guard<'_>, args: &Args) -> Result<i64, PyException> {
     let _frame = frame();
     let context = read_context(guard, args)?;

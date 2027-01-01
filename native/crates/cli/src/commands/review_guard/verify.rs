@@ -1,4 +1,4 @@
-//! `verify`(旧版 1056〜1064 行)。今の対象が、レビューした記録と同じかを答える。
+//! `verify`(旧版 1107〜1115 行)。今の対象が、レビューした記録と同じかを答える。
 use super::args::Args;
 use super::check::check_current;
 use super::seal::read_context;

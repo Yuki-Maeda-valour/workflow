@@ -1000,7 +1000,7 @@ class SelfCheckGate(unittest.TestCase):
 
     def test_main_passes_the_no_selftest_flag_to_run_self_checks(self):
         """main が --no-selftest の値をそのまま run_self_checks へ渡すこと(例外で main を止め、その後の比較は流さない)。"""
-        class Stop(Exception):
+        class Stop(BaseException):  # 段の失敗として控えられず、そのまま上がる(stages.py)
             pass
 
         for argv, expected in ((['--fixture', '/x'], False), (['--fixture', '/x', '--no-selftest'], True)):

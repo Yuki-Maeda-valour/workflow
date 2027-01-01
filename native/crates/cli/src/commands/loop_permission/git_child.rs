@@ -1,14 +1,18 @@
 //! Git の判定のために起動する子(書き込みの対象の照らしと、origin の確かめ)。
 //!
-//! - 起動するのは、`git` の 3 つの形と、自分の実行物を `argv[0]` = `origin-repo.py` で動かす子だけ。
+//! - 起動するのは、`git` の 4 つの形と、自分の実行物を `argv[0]` = `origin-repo.py` で動かす子だけ。
 //! - 時間切れ・起動の失敗・読めない出力は、旧版と同じく「合わない」にする。`SIGINT` は、子を止めてから上へ返す。
 use super::input::EnvList;
-use super::paths::{Ctx, Outcome, Stop, eq, exists, is_protected, join, lexists, one_of};
+use super::paths::{
+    Ctx, GitSettings, Outcome, Stop, dirname, eq, exists, is_protected, isabs, join, lexists,
+    one_of, refuse,
+};
 use crate::commands::environment_guard::error::PyException;
 use crate::commands::environment_guard::fsio::enc;
 use crate::commands::environment_guard::gitconfig::SAFE_GIT_PREFIX;
 use crate::commands::environment_guard::pyjson::{Hooks, PyCtx, decode_utf8, loads_str};
-use crate::commands::environment_guard::pyops::{lit, starts_with};
+use crate::commands::environment_guard::pyops::{concat, lit, starts_with};
+use crate::commands::environment_guard::pystr::decode_fs;
 use crate::commands::environment_guard::pyvalue::{PyDict, PyValue};
 use crate::commands::environment_guard::runtime::int_max_str_digits_from;
 use crate::commands::environment_guard::startup::hash_seed_is_valid;
@@ -16,6 +20,7 @@ use crate::commands::publish_guard::helper::Helper;
 use dev_workflow_platform::environment_guard as os;
 use dev_workflow_platform::publish_guard::{self as origin_os, ChildCommand, RunError};
 use dev_workflow_platform::r4g::process::PythonEnviron;
+use std::collections::HashSet;
 use std::io;
 use std::os::fd::AsFd;
 use std::time::{Duration, Instant};
@@ -119,13 +124,17 @@ fn records(output: &[u8]) -> impl Iterator<Item = &[u8]> {
     output.split(|c| *c == 0).filter(|item| !item.is_empty())
 }
 
-/// 受け取った環境に、欠けた物を取りに行かない指定を入れた物。
+/// 受け取った環境に、欠けた物を取りに行かない指定を入れた物(接続の種類の指定は、古い git のため)。
 fn without_lazy_fetch(ctx: &Ctx<'_>) -> EnvList {
     let mut env = ctx.settings.environ.clone();
-    let name = b"GIT_NO_LAZY_FETCH";
-    match env.iter_mut().find(|(key, _)| key == name) {
-        Some(slot) => slot.1 = b"1".to_vec(),
-        None => env.push((name.to_vec(), b"1".to_vec())),
+    for (name, value) in [
+        (&b"GIT_NO_LAZY_FETCH"[..], &b"1"[..]),
+        (b"GIT_ALLOW_PROTOCOL", b"none"),
+    ] {
+        match env.iter_mut().find(|(key, _)| key == name) {
+            Some(slot) => slot.1 = value.to_vec(),
+            None => env.push((name.to_vec(), value.to_vec())),
+        }
     }
     env
 }
@@ -144,6 +153,70 @@ pub fn configures_patch_folder(ctx: &Ctx<'_>) -> Outcome<bool> {
     let argv = git_argv(&enc(&ctx.cwd)?, &query);
     let done = run_git(&without_lazy_fetch(ctx), &argv, os::Stdio::DevNull)?;
     Ok(done.is_none_or(|(code, _)| code != 1))
+}
+
+/// `place` で動く Git の設定(旧版の `read_git_settings`)。読めなければ拒否する。
+pub fn read_git_settings(ctx: &Ctx<'_>, d: usize, place: &[u32]) -> Outcome<GitSettings> {
+    let query = ["config", "--null", "--show-origin", "--includes", "--list"];
+    let done = run_git(
+        &without_lazy_fetch(ctx),
+        &git_argv(&enc(place)?, &query),
+        os::Stdio::Pipe,
+    )?;
+    let unreadable = || refuse("Git の設定を読めない");
+    let Some((0, output)) = done else {
+        return Err(unreadable());
+    };
+    // 値の文字コードは問わない。読めないバイトは、そのまま持つ。
+    let output = decode_fs(&output);
+    let mut fields: Vec<&[u32]> = output.split(|c| *c == 0).collect();
+    if fields.pop().is_none_or(|last| !last.is_empty()) || !fields.len().is_multiple_of(2) {
+        return Err(unreadable());
+    }
+    let mut found = GitSettings {
+        hooks: HashSet::new(),
+        sources: HashSet::new(),
+    };
+    let mut add = |path: &[u32]| -> Outcome<()> {
+        let at = ctx.locate(d + 1, path)?;
+        found.sources.extend([at.loc, at.full]);
+        Ok(())
+    };
+    let dot = u32::from('.');
+    for pair in fields.chunks(2) {
+        let end = pair[1].iter().position(|c| *c == u32::from('\n'));
+        let (key, value) = pair[1].split_at(end.unwrap_or(pair[1].len()));
+        let mut value = value.get(1..).unwrap_or_default().to_vec();
+        let at = key.iter().position(|c| *c == dot).unwrap_or(key.len());
+        let (section, rest) = (&key[..at], key.get(at + 1..).unwrap_or_default());
+        let last = rest.iter().rposition(|c| *c == dot);
+        let (name, variable) = last.map_or((&[][..], rest), |at| (&rest[..at], &rest[at + 1..]));
+        // 相対の場所は、git が作業ツリーの直下から読んだ形で出る。
+        let source =
+            starts_with(pair[0], "file:").then(|| join(&ctx.wt, &pair[0]["file:".len()..]));
+        if let Some(source) = &source {
+            add(source)?;
+        }
+        if eq(section, "hook") && !name.is_empty() {
+            if name.iter().any(|c| (0xdc80..=0xdcff).contains(c)) {
+                return Err(refuse("Git の設定の hook の名前を読めない"));
+            }
+            found.hooks.insert(name.to_vec());
+        } else if (eq(key, "include.path") || (eq(section, "includeif") && eq(variable, "path")))
+            && !value.is_empty()
+        {
+            if starts_with(&value, "~/") {
+                value = concat(&[&ctx.settings.home, &value[1..]]);
+            } else if starts_with(&value, "~") {
+                // ほかの利用者のフォルダは解かない。打ち消せない名前を入れて、hook があるものとして扱う。
+                found.hooks.insert(value.clone());
+            }
+            if source.is_some() || isabs(&value) {
+                add(&join(dirname(&source.unwrap_or_default()), &value))?;
+            }
+        }
+    }
+    Ok(found)
 }
 
 /// Git の pathspec が、索引と HEAD の 1 ファイルだけを指すか(旧版の `git_source_pathspec_safe`)。
@@ -277,8 +350,17 @@ fn legacy_child_starts(ctx: &Ctx<'_>, env: &PythonEnviron) -> Outcome<bool> {
 
 /// push の前置きの単語が、固定の形か。
 pub fn is_safe_prefix(words: &[&[u32]]) -> bool {
-    words.len() == SAFE_GIT_PREFIX.len()
-        && words
+    // 設定の hook を無効にする `-c` は、除いてから比べる。
+    let mut kept: Vec<&[u32]> = Vec::new();
+    for word in words {
+        if kept.last().is_some_and(|last| eq(last, "-c")) && hook_turned_off(word).is_some() {
+            kept.pop();
+        } else if !(starts_with(word, "-c") && hook_turned_off(&word[2..]).is_some()) {
+            kept.push(word);
+        }
+    }
+    kept.len() == SAFE_GIT_PREFIX.len()
+        && kept
             .iter()
             .zip(SAFE_GIT_PREFIX)
             .all(|(word, fixed)| eq(word, fixed))
@@ -309,5 +391,16 @@ const SAFE_GIT_CONFIGS: [&str; 20] = [
 ];
 
 pub fn is_safe_config(value: &[u32]) -> bool {
-    one_of(value, &SAFE_GIT_CONFIGS)
+    one_of(value, &SAFE_GIT_CONFIGS) || hook_turned_off(value).is_some()
+}
+
+/// `hook.<名前>.enabled=false` の名前。名前は、`--git-env --shell-names` が出す形だけ。
+pub fn hook_turned_off(value: &[u32]) -> Option<&[u32]> {
+    let name = value
+        .strip_prefix(&lit("hook.")[..])?
+        .strip_suffix(&lit(".enabled=false")[..])?;
+    let plain = |c: &u32| {
+        char::from_u32(*c).is_some_and(|c| c.is_ascii_alphanumeric() || "._-".contains(c))
+    };
+    (!name.is_empty() && name.iter().all(plain)).then_some(name)
 }
