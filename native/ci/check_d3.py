@@ -230,6 +230,7 @@ class Scene:
     children: int = 0                  # 旧版が起動する git の回数の下限(観測が効いていることの確かめ)
     options: dict = dataclasses.field(default_factory=dict)
     note: str = ''
+    text: bytes = b''                  # 旧版の標準出力に入る字(止まった理由の固定)
 
 
 class World:
@@ -461,6 +462,8 @@ def scenes():
     guard, snap = 'implement-guard', 'diff-snapshot'
     take = lambda w: ['take', '--cwd', str(w.repo), '--task-md', 'task/t.md']  # noqa: E731
     bad = ('0' * 64, '0' * 64)
+    # Mac は fd の別名からコピーできないので、旧版は本文を戻さずに 33 で止まる(R4R の比較と同じ期待。check_r4r.py)。
+    restored, reason = (0, b'') if sys.platform == 'linux' else (33, b'REASON=fd-copy-unavailable\n')
     names = lambda w: {name: f'mine-{name}' for name in ENTRY_NAMES}  # noqa: E731
     functions = lambda w: {f'BASH_FUNC_{name}%%': f'() {{  echo mine-{name}\n}}' for name in ENTRY_FUNCTIONS}  # noqa: E731
     dotted = lambda w: {'a.b': 'dotted value', 'A-B': 'x\ny'}  # noqa: E731
@@ -476,7 +479,7 @@ def scenes():
         Scene('compare-fallback', guard, lambda w: w.held('compare', '--run-rc', '1'), 32, before=held(), children=5),
         Scene('taskmd-diff', guard, lambda w: w.held('taskmd-diff'), 0, before=held(edit_task)),
         Scene('taskmd-diff-body', guard, lambda w: w.held('taskmd-diff'), 34, before=held(edit_body)),
-        Scene('restore-taskmd', guard, lambda w: w.held('restore-taskmd'), 0, before=held(edit_body)),
+        Scene('restore-taskmd', guard, lambda w: w.held('restore-taskmd'), restored, before=held(edit_body), text=reason),
         Scene('restore-taskmd-digest', guard, lambda w: w.held('restore-taskmd', digests=bad), 33, before=held(edit_body)),
         Scene('cleanup', guard, lambda w: w.held('cleanup', cwd=False), 0, before=held()),
         Scene('cleanup-usage', guard, lambda w: ['cleanup', '--state', str(w.repo)], 2, before=held()),
@@ -536,6 +539,8 @@ def e1(d):
 def fixed(scene, old):
     if old.code != scene.code:
         raise Mismatch(f'{scene.name}: 旧版の終了値 {old.code} が、決めた {scene.code} と違う: {clip(old.out)} {clip(old.err)}')
+    if scene.text not in old.out:
+        raise Mismatch(f'{scene.name}: 旧版の標準出力に {scene.text!r} が無い: {clip(old.out)}')
     if len(old.children) < scene.children:
         raise Mismatch(f'{scene.name}: 旧版の子の起動が {len(old.children)} 回しか観測できない')
 
