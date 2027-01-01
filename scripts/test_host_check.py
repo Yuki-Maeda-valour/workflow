@@ -685,7 +685,9 @@ class GrantsTests(Base):
         p = self.grants(self.boot())
         self.assertEqual(p.returncode, 0, p.stderr)
         # 名前の似た物・別の場所の物・ほかの配布物は、4 MiB のまま
-        for relative in ('linux-x86_64/dev-workflow2', 'linux-x86_64/dev-workflow/../Dev-Workflow', 'linux-x86_64/x/dev-workflow',
+        # 大文字の名前は、Mac では同じファイルになるので、一覧だけを見る
+        self.assertNotIn('plugin/bin/dev-workflow/linux-x86_64/Dev-Workflow', HC.BUNDLED_BINARIES)
+        for relative in ('linux-x86_64/dev-workflow2', 'linux-x86_64/dev-workflow.bak', 'linux-x86_64/x/dev-workflow',
                          'linux-riscv64/dev-workflow', 'dev-workflow', 'SHA256SUMS', '../../x/bin/dev-workflow/linux-x86_64/dev-workflow',
                          '../../skills/a/big.bin'):
             with self.subTest(relative=relative):
