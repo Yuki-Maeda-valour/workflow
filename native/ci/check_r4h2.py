@@ -38,7 +38,7 @@ from support_native import run_command  # noqa: E402
 
 FIXTURES = HERE / 'r4h_fixtures'
 LEGACY = ROOT / 'plugins/dev-workflow/skills/ship-task/scripts/host-check.py'
-LEGACY_SHA256 = '167012bcc5758c157af22b26d10b1142fe9149c2c0b0845cec1a4d09229c5923'
+LEGACY_SHA256 = '62f3bed9364717214563661298d1d148209d9d75f125cd149e9ae515b923a68d'
 OLD_TESTS = ROOT / 'scripts/test_host_check.py'
 DRIVER = FIXTURES / 'r4h2_driver.py'
 CASES_JSON = FIXTURES / 'r4h2_cases.json'

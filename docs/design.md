@@ -3540,6 +3540,7 @@ Rustは、コピーの読み取りとSHA-256の照合を、旧版と同じ順・
 | 内部readerの失敗 | 設定18組・部品3組・確認用の値1つの対応表で、固定の理由へ置き換える。表に無い文も、固定の1文にする |
 | 秘匿 | 規則・値・欄の中身は、旧版が出さない所に出さない。印の文字列を入れた場面で確かめる |
 | 呼び出しの深さ | Pythonの上限1,000に当たる段を、旧版と同じにする。`grants`と`component_policy`は3、控えの照合は4から数える |
+| 控えたpluginの読み取り | 1ファイル4 MiBまで。配る実行ファイル3本(`plugin/bin/dev-workflow/<linux-x86_64・linux-arm64・macos-universal>/dev-workflow`)だけは16 MiBまで(#642) |
 | 標準入力 | 4 MiBまで。待たずに読むパイプは、読めた分だけを読む。待たずに読む空のパイプは、旧版と同じ`TypeError`の文になる |
 | 子の起動 | 保持したGit設定に`include`があると、内部readerが`git config`を起動する。子の環境は旧版に合わせる。Cの地域設定のときの`LC_CTYPE`の書き換えも、旧Pythonと同じ条件で行う |
 
@@ -3657,6 +3658,7 @@ flowchart LR
 | K11 | 入口が無い配置では、未設定と`legacy`のときだけ旧版を直接起動する。`rust`・空文字・ほかの値は止める | 今動いている配置を止めず、`rust`を選んだ人を黙って旧版で動かさない |
 | K13 | `launch.sh`の変数と関数の名前を、`dwl_`で始まる名前に変える | 利用者がexportした同じ名前を書き換えない |
 | K14 | `restore_taskmd_supervised`は、第1引数のファイル名が`launch.sh`なら`implement-guard restore-taskmd`を、ほかなら今までどおり`restore-taskmd`を足す | 入口の無い配置と、旧版を直接調べる自己テストが、今のまま動く |
+| K15 | 無人ループの`grants`(旧`host-check.py`と、未配布のRust)は、配る実行ファイル3本の決まったパスだけを16 MiBまで読む。ほかのファイルは4 MiBのまま(#642) | Mac共通の実行ファイルが4 MiBを超え、設定しない人の無人ループも始まらなくなる。上限は、控えを作る側(`environment-guard.py`の`MAX_FILE`)と同じにする |
 
 #### 新しく認めた差(D3)
 

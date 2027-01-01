@@ -31,6 +31,7 @@ v4.2.0 以前は commit 履歴を参照。
 
 ### 修正
 
+- 実行ファイルが 4 MiB を超えると無人ループが始まらなくなるのを防ぐ。([Issue #642](https://github.com/Yuki-Maeda-valour/workflow/issues/642))
 - `DEV_WORKFLOW_ENGINE=rust` の無人ループが、`.claude/project-profile.yml` のまれな書き方で、旧版と違う結果になることがあったのを直した。([Issue #574](https://github.com/Yuki-Maeda-valour/workflow/issues/574))
 - `DEV_WORKFLOW_ENGINE=rust` の無人ループが、まれな条件で、旧版と同じように止まるようにした。
 - 新しい Claude Code で、無人ループが始めで必ず止まっていたのを直した。Claude Code の本体に入っているプラグインが一覧に載り、導入先のパスを持たないためだった。([Issue #634](https://github.com/Yuki-Maeda-valour/workflow/issues/634))

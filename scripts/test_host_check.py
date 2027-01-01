@@ -669,6 +669,54 @@ class GrantsTests(Base):
         self.assertEqual(p.returncode, 20)
         self.assertIn('allowed-tools', p.stderr)
 
+    def big(self, relative, size):
+        """中身の無い `size` バイトのファイルを、控える前の plugin に置く。"""
+        target = self.root / relative
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(b'')
+        os.truncate(target, size)
+        return target
+
+    def test_only_the_three_bundled_binaries_may_exceed_the_text_limit(self):
+        bundle = 'bin/dev-workflow/'
+        # 4.57.0 の配布物の大きさ・1 本の上限・4 MiB のすぐ上。3 本が同時に在っても通る
+        for target, size in (('linux-x86_64', HC.MAX_TEXT + 1), ('linux-arm64', HC.MAX_BUNDLED_BINARY), ('macos-universal', 5444192)):
+            self.big(bundle + target + '/dev-workflow', size)
+        p = self.grants(self.boot())
+        self.assertEqual(p.returncode, 0, p.stderr)
+        # 名前の似た物・別の場所の物・ほかの配布物は、4 MiB のまま
+        for relative in ('linux-x86_64/dev-workflow2', 'linux-x86_64/dev-workflow/../Dev-Workflow', 'linux-x86_64/x/dev-workflow',
+                         'linux-riscv64/dev-workflow', 'dev-workflow', 'SHA256SUMS', '../../x/bin/dev-workflow/linux-x86_64/dev-workflow',
+                         '../../skills/a/big.bin'):
+            with self.subTest(relative=relative):
+                target = self.big(os.path.normpath(bundle + relative), HC.MAX_TEXT + 1)
+                p = self.grants(self.boot())
+                self.assertEqual(p.returncode, 20)
+                self.assertIn('読み取りの上限を超える', p.stderr)
+                os.truncate(target, HC.MAX_TEXT)
+                p = self.grants(self.boot())
+                self.assertEqual(p.returncode, 0, p.stderr)
+                target.unlink()
+
+    def test_changed_bundled_binary_and_one_above_the_held_limit_stop(self):
+        relative = 'bin/dev-workflow/macos-universal/dev-workflow'
+        self.big(relative, 5444192)
+        for name, change in (('大きさ', lambda f: os.truncate(f, HC.MAX_BUNDLED_BINARY + 1)),
+                             ('中身', lambda f: f.write_bytes(b'x' + f.read_bytes()[1:])),
+                             ('リンク', lambda f: (f.unlink(), f.symlink_to(self.root / relative)))):
+            with self.subTest(name=name):
+                receipt = self.boot()
+                held = Path(json.loads(Path(receipt['state']).read_text())['copy']) / relative
+                held.parent.chmod(0o700)
+                held.chmod(0o700)
+                change(held)
+                p = self.grants(receipt)
+                self.assertEqual(p.returncode, 20, p.stderr)
+        # 控えを作る側は、1 ファイル 16 MiB で止まる
+        os.truncate(self.root / relative, HC.MAX_BUNDLED_BINARY + 1)
+        p = guard('bootstrap', '--root', self.root, '--output', self.base / 'too-large', '--inventory', self.inventory, env=self.env)
+        self.assertEqual(p.returncode, 20, p.stderr)
+
     def test_installed_plugin_command_stops(self):
         plug = self.base / 'cache/codex/1.0'
         (plug / 'commands').mkdir(parents=True)

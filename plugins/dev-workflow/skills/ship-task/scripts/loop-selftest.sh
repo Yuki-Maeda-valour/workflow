@@ -6049,6 +6049,47 @@ has "H47 recheck: 保持設定の照合失敗" "$(report_of "$OUT")" 'plugin ま
 check "H47 recheck: 2 回目のイテレーションを起動しない" pr-a "$(calls)"
 fi
 
+if want binsize; then
+# 配る実行ファイルの大きさ: 配れる上限(1 本 8 MiB。validate.py)の 3 本で、証明から dry-run まで通る。
+# 3 本のほかのファイルは 4 MiB、3 本も 16 MiB を超えれば止まる
+newrepo binsize
+addtask pr-a
+commit
+# binsize_plug <名前> <大きさ> [<足すファイル> <大きさ>] → LOOP_BIN。3 本を後ろに 0 を足して広げ、SHA256SUMS を作り直す
+binsize_plug() {
+  local root="$W/plug-$1" target
+  rm -rf "$root"; cp -a "$PLUG" "$root"
+  for target in linux-x86_64 linux-arm64 macos-universal; do
+    truncate -s "$2" "$root/bin/dev-workflow/$target/dev-workflow" || return 1
+  done
+  ( cd "$root/bin/dev-workflow" && sed -E 's/^[0-9a-f]{64}  //' SHA256SUMS >"$root.names" \
+      && tr '\n' '\0' <"$root.names" | xargs -0 sha256sum -- >"$root.sums" && cat "$root.sums" >SHA256SUMS ) || return 1
+  if [ $# -gt 2 ]; then mkdir -p "$root/${3%/*}"; truncate -s "$4" "$root/$3" || return 1; fi
+  LOOP_BIN="$root/skills/ship-task/scripts/loop.sh"
+}
+newrec binsize
+t "大きさ: 3 本が 8 MiB の配布物を作れる" binsize_plug binsize 8388608
+run_loop binsize -- --repo "$R" --prove-host "${COMMON_ARGS[@]}"
+check "大きさ: 3 本が 8 MiB でも証明できる" 0 "$RC"
+run_loop binsize -- --repo "$R" --dry-run "${COMMON_ARGS[@]}"
+check "大きさ: 3 本が 8 MiB でも dry-run が最後まで通る" 0 "$RC"
+hasnt "大きさ: 権限の検査で止まらない" "$OUT" "[skill-grants]"
+# 3 本と名前の似た物
+t "大きさ: 名前の似た 4 MiB + 1 のファイルを足せる" binsize_plug binsize-other 5444192 bin/dev-workflow/macos-universal/dev-workflow2 4194305
+newrec binsize-other
+run_loop binsize -- --repo "$R" --dry-run "${COMMON_ARGS[@]}"
+check "大きさ: 3 本のほかが 4 MiB を超えれば止まる" 20 "$RC"
+has "大きさ: 3 本のほか: 理由" "$OUT" "[skill-grants]"
+has "大きさ: 3 本のほか: 上限" "$OUT" "読み取りの上限を超える"
+t "大きさ: 3 本が 16 MiB + 1 の配布物を作れる" binsize_plug binsize-over 16777217
+newrec binsize-over
+run_loop binsize -- --repo "$R" --dry-run "${COMMON_ARGS[@]}"
+check "大きさ: 3 本が 16 MiB を超えれば止まる" 20 "$RC"
+check "大きさ: 3 本が 16 MiB を超えれば補助の CLI も起動しない" "" "$(cat "$REC/aux.log" 2>/dev/null)"
+LOOP_BIN="$LOOP"
+rm -rf "$W/plug-binsize" "$W/plug-binsize-other" "$W/plug-binsize-over"
+fi
+
 # ════════════════ 後片付け ════════════════
 # 短命のもの(git の後始末など)が消えるのを少し待ってから確かめる
 i=0

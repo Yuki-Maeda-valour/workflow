@@ -2088,6 +2088,13 @@ def manifest_grants(raw):
     return out
 
 
+# 配る実行ファイルは MAX_TEXT を超える。この 3 つだけ、控えを作る側の 1 ファイルの上限(environment-guard.py の
+# MAX_FILE)まで読む。名前の似た物・別の場所の物は含めない。
+MAX_BUNDLED_BINARY = 16 * 1024 * 1024
+BUNDLED_BINARIES = tuple(f'plugin/bin/dev-workflow/{target}/dev-workflow'
+                         for target in ('linux-x86_64', 'linux-arm64', 'macos-universal'))
+
+
 def grants(state_path, expected, user_settings, allowed_tools, classifier=False):
     value = load_state(state_path, expected)
     settings = verified_host_settings(state_path, expected)
@@ -2104,7 +2111,7 @@ def grants(state_path, expected, user_settings, allowed_tools, classifier=False)
         for key, entry in value.get('entries', {}).items():
             if not key.startswith('plugin/') or not isinstance(entry, list) or entry[:1] != ['file']:
                 continue
-            raw = read_regular(copy + key[len('plugin'):], MAX_TEXT)
+            raw = read_regular(copy + key[len('plugin'):], MAX_BUNDLED_BINARY if key in BUNDLED_BINARIES else MAX_TEXT)
             if sha256(raw) != entry[2]:
                 raise Stop(f'控えた時から内容が変わった: {one_line(key, 300)}')
             components.append({'key': key, 'kind': 'plugin', 'root': copy, 'relative': key[len('plugin/'):],

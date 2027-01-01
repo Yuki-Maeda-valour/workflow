@@ -81,7 +81,7 @@ SCRIPTS = ROOT / 'plugins/dev-workflow/skills/ship-task/scripts'
 LEGACY = SCRIPTS / 'host-check.py'
 GUARD = SCRIPTS / 'environment-guard.py'
 LEGACY_SHA256 = {
-    LEGACY: '167012bcc5758c157af22b26d10b1142fe9149c2c0b0845cec1a4d09229c5923',
+    LEGACY: '62f3bed9364717214563661298d1d148209d9d75f125cd149e9ae515b923a68d',
     GUARD: '69be485e8cad2433503123d3027154ad0aba4e87c4ad3f68203ab9ae4d7486b9',
 }
 CASES_JSON = HERE / 'r4h_fixtures/r4h3_cases.json'
@@ -106,6 +106,7 @@ MARK = 'SECRET_R4H3'
 KIB = 1024
 MIB = 1024 * KIB
 MAX_TEXT = 4 * MIB
+MAX_BUNDLED_BINARY = 16 * MIB
 MAX_STATE = 64 * MIB
 
 
@@ -1582,7 +1583,7 @@ FLOORS = {
     'component_security': {'Unclear@1124': 2, 'Unclear@1132': 17, 'Unclear@1229': 14, 'Unclear@1257': 4, 'Unclear@1268': 3, 'Unclear@1273': 11, 'Unclear@1980': 17, 'Unclear@2028': 49, 'Unclear@2030': 7, 'Unclear@2034': 82, 'Unclear@2041': 90, 'ok': 458},
     'fixed_host_policy': {'ok': 900},
     'held_reference': {'Unclear@1376': 133, 'Unclear@1384': 604, 'ok': 109, 'ok(空)': 28},
-    'judge_components': {'Stop@2144': 71, 'Unclear@1308': 15, 'Unclear@1376': 17, 'Unclear@1384': 203, 'Unclear@1467': 4, 'Unclear@1511': 2, 'Unclear@1666': 7, 'Unclear@1668': 64, 'Unclear@1980': 70, 'ok': 163, 'ok(空)': 55},
+    'judge_components': {'Stop@2151': 71, 'Unclear@1308': 15, 'Unclear@1376': 17, 'Unclear@1384': 203, 'Unclear@1467': 4, 'Unclear@1511': 2, 'Unclear@1666': 7, 'Unclear@1668': 64, 'Unclear@1980': 70, 'ok': 163, 'ok(空)': 55},
     'manifest_grants': {'Unclear@1132': 2, 'Unclear@2068': 51, 'ok': 89, 'ok(空)': 706},
     'manifest_paths_ok': {'ok': 532, 'ok(空)': 357},
     'manifest_reference': {'Unclear@1376': 31, 'Unclear@1384': 325, 'Unclear@1799': 271, 'ok': 253},
@@ -2098,6 +2099,18 @@ def body_rows(bed):
     for value in entries:
         for where in (str(copy), None, 1, str(copy) + '/', '', 'copy', '/none'):
             yield case('judge_components', held=value_out({'copy': where, 'entries': value}), components=[], allow=[], classifier=False, depth=3)
+    # 配る実行ファイルの 3 つだけは 16 MiB まで、ほかは 4 MiB まで読む。名前の似た物・字面の違う同じファイルは 4 MiB のまま。
+    bundle = 'bin/dev-workflow/'
+    sizes = {'linux-x86_64/dev-workflow': MAX_TEXT + 1, 'linux-arm64/dev-workflow': MAX_BUNDLED_BINARY, 'macos-universal/dev-workflow': MAX_BUNDLED_BINARY + 1,
+             'linux-x86_64/dev-workflow2': MAX_TEXT + 1, 'linux-x86_64/x/dev-workflow': MAX_TEXT + 1, 'dev-workflow': MAX_TEXT + 1, 'SHA256SUMS': MAX_TEXT}
+    for name, size in sizes.items():
+        write(copy / (bundle + name), b'')
+        os.truncate(copy / (bundle + name), size)
+    held = [{f'plugin/{bundle}{name}': good(bundle + name)} for name in sizes]
+    held += [{f'plugin/{key}': good(bundle + 'linux-x86_64/dev-workflow')} for key in (f'/{bundle}linux-x86_64/dev-workflow', f'{bundle}./linux-x86_64/dev-workflow')]
+    held.append({f'plugin/{bundle}linux-x86_64/dev-workflow': ['file', 493, HEX_A]})
+    for value in held:
+        yield case('judge_components', held=value_out({'copy': str(copy), 'entries': value}), components=[], allow=[], classifier=False, depth=3)
     yield case('judge_components', held=value_out({'entries': entries[1]}), components=[], allow=[], classifier=False, depth=3)
 
 
@@ -3193,8 +3206,8 @@ def main_mutants(checker, source, bed):
 
 # 組ごとの件数(組 C は `--scale` に比べて増える)。組 D と「深さ」は、旧版で測った境目で決まる。
 EXPECTED_COUNTS = {
-    'A': 224, 'B': 30104, 'D': 3336, 'E': 1571, 'F(対応表)': 156, 'F(戻りの形)': 238,
-    'G(旧テスト)': 509, 'G(loop)': 411, 'G(控えで止まる)': 11, 'G(変化)': 150, 'G(差し込み)': 133, 'G(コピー)': 39,
+    'A': 224, 'B': 30104, 'D': 3336, 'E': 1581, 'F(対応表)': 156, 'F(戻りの形)': 238,
+    'G(旧テスト)': 529, 'G(loop)': 411, 'G(控えで止まる)': 11, 'G(変化)': 150, 'G(差し込み)': 133, 'G(コピー)': 39,
     'G(標準入力)': 42, 'G(git)': 51, 'G(PyYAML)': 27, 'G(PyYAML なし)': 27, 'G(秘匿)': 42, 'G(名前)': 6, 'G(深さ)': 50,
 }
 # Mac で違う件数。UTF-8 でない名前を作れないので、その場面を流せない(実機と模擬で同じ)。
@@ -3203,8 +3216,8 @@ EXPECTED_COUNTS_MAC = {'G(名前)': 0}
 APPROVED_CASES = {'閉じた fd 0': 1, 'PyYAML が無い旧版: `yaml=on` と `yaml=off`': 3, 'PyYAML が無い旧版: 照らし合わせが止める入力': 3}
 # コピーだけの書き換え: 呼び出しごとの件数。
 COPY_CASES = {'digest(関数)': 13, 'digest(コマンド)': 2, '設定(関数)': 13, '設定(コマンド)': 13, '部品(関数)': 13, '部品(コマンド)': 26}
-OLD_TEST_SCENES = 55
-MUTANTS = {'always': 58, 'all': 186}
+OLD_TEST_SCENES = 57
+MUTANTS = {'always': 59, 'all': 187}
 
 
 def check_counts(checker, scale, mutants='always'):
