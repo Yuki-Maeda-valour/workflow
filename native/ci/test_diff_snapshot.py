@@ -1207,8 +1207,9 @@ class StageC5(unittest.TestCase):
     def test_mutation_input_survives_a_second_boundary(self):
         """commitとハードリンクの間に秒をまたいでも、余分なgit diffがindexを変えない。そろえないと変わることも見る。"""
         def cross(secret):
+            # ファイルの時刻は`time.time()`より少し遅れることがあるので、秒の変わり目から0.1秒の余裕を置く。
             changed = int(secret.stat().st_ctime)
-            while int(time.time()) <= changed:
+            while time.time() < changed + 1.1:
                 time.sleep(0.01)
         original = subject.Fixture.git
         def skip(fixture, *args, **options):

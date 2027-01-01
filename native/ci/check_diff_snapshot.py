@@ -461,7 +461,7 @@ def selftest(binary):
 def mutation_fixture(root, committed=None):
     """変異の入力(commitした機密と、そのハードリンク)を作る。`committed`は、commitの後・リンクの前に呼ぶ(自己検査用)。
 
-    リンクを作るとctimeが変わる。commitと秒が違うと、変異`extra-git`の素の`git diff`がindexを書き直し、狙った違いより先に
+    リンクを作るとctimeが変わる。indexが記録したctimeと秒が違うと、変異`extra-git`の素の`git diff`がindexを書き直し、狙った違いより先に
     「indexが変わった」で落ちる。そのため、リンクの後にindexをそろえる。
     """
     fixture = Fixture(root)
