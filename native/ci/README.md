@@ -1642,7 +1642,7 @@ Intel Macの2本は合格しました(2026-12-28)。Appleは、#592の版でま�
 
 - R4V-2の場面は、Linuxが888件、Macが872件です。R4V-2の時点の全件は、Linuxが5,657件、Macが5,633件で、Macの1本は、`thin`が4,119件、`universal`が5,007件でした。今の件数は[R4V-3の必須比較](#r4v-3の必須比較)にあります。
 - R4V-2の担当のファイルは、`r4v2_cases.py`・`r4v2_wrap.py`・`r4v2_lines.json`・`expected/r4v2.json`・`mutations/r4v2.json`です。
-- `r4v2_lines.json`は、止まる条件・機密のパスの守り・不一致を返す条件ごとの、場面と変異の一覧です。比較器が、流す前に旧版・固定の期待・変異と照らします。
+- `r4v2_lines.json`は、止まる条件・機密のパスの確かめ・不一致を返す条件ごとの、場面と変異の一覧です。比較器が、流す前に旧版・固定の期待・変異と照らします。
 - 群ごとの件数・変異・時間は [testing.md](../../docs/testing.md#r4v-2の比較)、契約は [設計のR4V-2の節](../../docs/design.md#review-guardのverifyattestfinalizepr-evidencer4v-2)にあります。
 
 ## R4V-3の必須比較

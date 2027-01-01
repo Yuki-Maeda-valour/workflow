@@ -1119,6 +1119,62 @@ class ValidateTest(unittest.TestCase):
         self.assertIn("'打ち直す'", mine[0])
         self.assertNotIn(self.WORD_OF_426, mine[0])
 
+    # 名詞の「守り」「守り役」(#637)。ERROR に出る語の表示は MAMORI
+    MAMORI = "守り(名詞。守り役も)"
+    MAMORI_FORMS = ("守り", "守りを外した版", "守り役", "二重の守り、", "守りの判定")
+
+    def test_replaced_words_of_637_are_errors(self):
+        # 直す前の文書にあった言い方と、読点・「を」・文末の前後の形
+        word = f"'{self.MAMORI}'"
+        texts = (
+            "守りを外した版", "機密のファイルを外部の AI に見せない守り", "機密のファイルを外部の AI に見せない守り。見せずに",
+            "守りはそちらにある", "作業ツリーの書き換えに守りが無い", "- 守り: 表に無いランナー", "#### 守り(R4V-1)",
+            "守りの判定を緩めず", "gitdir だけの守り忘れ", "土台・守り・決定の当て方", "二重の守り", "二重の守り、", "検査・守り、記録",
+            "これは守りです", "守りまで外す", "守りになる", "守りと検査", "守りにくわえて", "守りとおなじ", "[守り](#x)", "**守り**",
+            "守り役", "変更の守り役が止める", "道具を守り役にする", "守り役、レビュアー",
+        )
+        self.assert_line_cases(
+            [flagged_line(text, "置き換える語", word, "検査を外した版") for text in texts]
+            + [
+                flagged_line("差し替えの守りを落とさない", word, relpath="docs/design.md"),
+                flagged_line("# 守りを外さない", word,
+                             relpath="plugins/dev-workflow/skills/init-project/templates/project-profile.yml.template"),
+            ]
+        )
+
+    def test_replaced_words_of_637_lookalikes_are_not_flagged(self):
+        # 動詞の「守る」の活用と、別の語(見守り・お守り・子守り)と、新しい言い方
+        lines = ("決まりを守る", "決まりを守ります", "この決まりは守ります", "必ず守りました", "守りません", "守りましょう",
+                 "字面を守り、同じ行に何も足さない", "順を必ず守り、精査を通過するまで", "字面を守り同じ行に足さない",
+                 "決まりを守りながら", "順は守りながら", "順は守りつつ", "守りなさい", "守りたい", "守りやすい形", "守りにくい決まり",
+                 "守り続ける", "守り抜く", "守り切る", "守りきれない", "守り通す", "守りとおす", "守りすぎる", "守り直す", "守り終える", "守りぬく", "守りつづける", "守り始める", "守り得る", "守り合う", "守りきる", "守りきった", "必ず守り, 同じ行に", "守りづらい", "守りがたい", "決まりの守り方", "守らせる", "守って", "守られる", "守れば",
+                 "見守り", "お守り", "子守り", "墓守り", "検査を外した版", "機密のファイルを外部の AI に見せない仕組み", "変更を確かめる道具")
+        target = self.repo / self.REPLACED_TARGET
+        with target.open("a", encoding="utf-8") as stream:
+            stream.write("\n" + "\n".join(lines) + "\n")
+        self.assert_clean()
+
+    def test_replaced_words_of_637_allowed_in_writing_for_people(self):
+        self.append_to_checked_file(
+            "| " + " | ".join(self.MAMORI_FORMS) + " |",
+            relpath="plugins/dev-workflow/skills/do-task/references/writing-for-people.md",
+            prefix="",
+        )
+        self.assert_clean()
+
+    def test_replaced_words_of_637_are_exempt_only_on_their_definition_line(self):
+        target = self.repo / "docs" / "design.md"
+        original = target.read_bytes()
+        add = "例: " + "・".join(self.MAMORI_FORMS)
+        try:
+            self.edit_definition_line("- **文書の中で置き換える語**", add)
+            self.assert_clean()
+            target.write_bytes(original)
+            no = self.edit_definition_line("- **置き換える語**", add)
+            self.assert_error([f"docs/design.md:{no}:", "置き換える語", f"'{self.MAMORI}'"])
+        finally:
+            target.write_bytes(original)
+
     # ----------------------------------------------- V1: 禁止パターンの免除マーカー
 
     def test_v1_exemption_word_alone_does_not_exempt(self):

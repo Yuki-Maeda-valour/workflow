@@ -123,7 +123,7 @@ mkdir -p ~/dev/新プロジェクト                     # 配置先は事前に
     - 一度選ぶと、利用者の設定(既定は `~/.config/dev-workflow/implementer-choice.json`)に保存し、次のセッションからは聞かない。
     - 会話で「codex で実装して」「内蔵で実装して」と言うと切り替わり、保存した既定も変わる。
     - 安全に関わる変化(起動の形・外部 CLI のリポジトリの設定・機密ファイルの集合・初めて使うリポジトリ)では聞き直す。
-  - **契約の正本**(ほかが合わせる元。使えるランナー・判定順序・終了コード・機密ガード〈機密のファイルを外部の AI に見せない守り〉)は [external-runners.md](plugins/dev-workflow/skills/do-task/references/external-runners.md) の 1 ファイルだけで、README や design はそれを参照する
+  - **契約の正本**(ほかが合わせる元。使えるランナー・判定順序・終了コード・機密ガード〈機密のファイルを外部の AI に見せない仕組み〉)は [external-runners.md](plugins/dev-workflow/skills/do-task/references/external-runners.md) の 1 ファイルだけで、README や design はそれを参照する
 - **委託はホスト非依存に書く**: skill 本文は役割語(`researcher`〈調べものを受け持つ AI〉/ `implementer`〈実装を受け持つ AI〉/ `reviewer`〈変更を確かめる AI〉/ `checker`〈設計書を点検する AI〉)で委託を書き、どのバックエンドの何で実行するかは 1 箇所に集約する。
   - **解決の正本**(役割語の一覧・派生名の体系〈役割の名前に印を足して、同じ役割の AI を分ける付け方〉・属性軸〈AI に任せるときの条件の種類〉・解決順〈AI に任せる手段を並べる、決まった順〉・ホストでの解決・解決できないときにすること)は [delegation-map.md](plugins/dev-workflow/skills/do-task/references/delegation-map.md) の 1 ファイルだけで、README や design はそれを参照する。
   - **移行は完了している**(新規混入は `scripts/validate.py` が ERROR で止める)。

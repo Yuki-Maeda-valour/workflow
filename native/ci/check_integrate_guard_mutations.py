@@ -3,7 +3,7 @@
 確かめる。CI では流さない。手元で流す。作業ツリーは書き換えない(一時フォルダのコピーで行う)。
 
 変異の一覧は `integrate_guard_fixtures/mutations/<旧版の名前>.json`。欄(`name`・`file`・`edits`・`cases`・`about`・`line`)と、
-殺したと数える条件は、R4V の `check_review_guard_mutations.py` と同じ。`line` は、外した守りの、その旧版の行。
+殺したと数える条件は、R4V の `check_review_guard_mutations.py` と同じ。`line` は、外した確かめの、その旧版の行。
 `no_line` は、変異を作れない行と理由: `lines.json` の到達できない行の全部と、Rust に当たる処理が無い行。
 
 使い方(リポジトリ直下。必要な環境は `check_integrate_guard.py` と同じ。ほかに cargo 1.99.1):

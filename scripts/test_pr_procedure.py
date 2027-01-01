@@ -700,7 +700,7 @@ class MergeCheckTest(ScratchRepo):
         reviewed = self.normal(extra=lambda: (self.repo / ICON).write_bytes(b"\x00\x01sneaked!\x00"))
         # そのままでは、diff-snapshot.sh --precheck がテキストへの変換の設定を見つけて止める。
         self.assert_merge(reviewed, 1, "不合格 ⓪: diff-snapshot.sh --precheck が止めた")
-        # --precheck を外しても、--no-textconv で見逃さないこと(守りの 2 段目)を確かめる。
+        # --precheck を外しても、--no-textconv で見逃さないこと(2 段目の確かめ)を確かめる。
         lines = self.merge_script.split("\n")
         pre = [l for l in lines if l.startswith('bash "$t/ds.sh" --cwd . --precheck') or l.startswith('[ ! -s "$t/pre" ]')]
         self.assertEqual(2, len(pre), pre)

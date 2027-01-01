@@ -2382,7 +2382,7 @@ def _(case):
 
 @condition('entry', 'places-gitdir')
 def _(case):
-    # gitdir が common の外に在る linked worktree。gitdir だけを守り忘れても見つかる形にする。
+    # gitdir が common の外に在る linked worktree。gitdir だけを守る場所に入れ忘れても見つかる形にする。
     linked_repo(case)
     gitdir = case.work / 'gitdir'
     (case.repo / '.git/worktrees/linked').rename(gitdir)

@@ -667,7 +667,7 @@ def group_d():
     d('pr-changed', pr_evidence(), setup=both(proved, record_commit, edited))
     d('pr-other-mode', pr_evidence(mode='pre-stage'), setup=proved)
     d('pr-other-mode-changed', pr_evidence(mode='pre-stage'), setup=both(proved, edited))
-    # 機密のパス。`.claude/reviews` の中は変化に数えないので、守りを外すと最後まで進む。
+    # 機密のパス。`.claude/reviews` の中は変化に数えないので、確かめを外すと最後まで進む。
     for name, path in {**SECRET_PLACES, 'open': OPEN_PLACE}.items():
         sealed = AREA.at('sealed')
         d = lambda name, *steps, path=path, **kw: add('D-' + name, 'D', *steps, template='mini-sealed', hidden=lambda w: [(w.root / path).read_bytes()[:40]], **kw)

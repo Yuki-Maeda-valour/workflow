@@ -4,7 +4,7 @@
 
 変異の一覧は `review_guard_fixtures/mutations/<単位>.json`:
 - `mutations`: `name`・`file`(リポジトリ直下から)・`edits`(`old` はちょうど 1 か所)・`cases`(狙いの場面)・`about`。
-  `line` は、外した守りの、旧版の行。`by: point` は、地点を通った記録で見つけてよい変異(`fsync` を呼ばないなど)。
+  `line` は、外した確かめの、旧版の行。`by: point` は、地点を通った記録で見つけてよい変異(`fsync` を呼ばないなど)。
 - `no_line`: 到達できない行と理由(`lines.json` と同じ)。`no_compare`: 変化の比べだけから外す変異を作れない `observation` の欄と理由。
 
 殺したと数えるのは、狙いの場面で、比べた結果が違ったときだけ。次は数えず、不合格にする: 字面が 1 か所に無い・組めない・

@@ -722,7 +722,7 @@ class RetryTest(unittest.TestCase):
 
 
 class MacTest(unittest.TestCase):
-    """Mac の実機(2026-12-27)で見つけた比較器の誤りと、認めた Mac だけの差の守り。"""
+    """Mac の実機(2026-12-27)で見つけた比較器の誤りが戻らないことと、認めた Mac だけの差を広げないことの確かめ。"""
 
     LINES = [b"rm: cannot remove '/r/%s': Permission denied\n" % name for name in (b'raw.txt', b'probe.err', b'help.txt')]
 

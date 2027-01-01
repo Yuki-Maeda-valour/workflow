@@ -268,7 +268,7 @@ fn timed(shell: &mut Shell, seconds: &[u8], argv: &[Vec<u8>], to: &Redirect<'_>)
 /// `build_cmd` から `cd "$ORIG_PWD"` まで(934〜940・958〜963 行)。終了値を返す。
 fn turn(shell: &mut Shell, context: &Context, turn: &Turn<'_>) -> Flow<i32> {
     let argv = state::build_cmd(shell, &context.template, turn.prompt)?;
-    // 判定した並びを起動する(安全の性質 1)。同じ関数と同じ値から作るので、入力からは届かない守り。
+    // 判定した並びを起動する(安全の性質 1)。同じ関数と同じ値から作るので、どの入力でも食い違わない。念のための確かめ。
     if !judge::same_command(&context.judged, &argv, turn.prompt) {
         let message = "起動する引数の並びが、判定した並びと違う".as_bytes();
         return Err(shell.die(20, "internal", message));
