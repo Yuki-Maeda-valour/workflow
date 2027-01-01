@@ -5386,8 +5386,8 @@ class D3ConnectionTests(TempCase):
 
     def test_guard_probe_runs_the_three_comparisons_then_the_entry(self):
         product, ci = self.root / "dev-workflow", source_hash.ROOT / "native/ci"
-        for name, scope, limit in (("linux-arm64", "full", build.IMPLEMENT_GUARD_COMPARE_TIMEOUT),
-                                   ("macos-arm64", "signed", build.IMPLEMENT_GUARD_COMPARE_UNIVERSAL_TIMEOUT)):
+        for name, scope, limit, last in (("linux-arm64", "full", build.IMPLEMENT_GUARD_COMPARE_TIMEOUT, build.D3_TIMEOUT),
+                                         ("macos-arm64", "signed", build.IMPLEMENT_GUARD_COMPARE_UNIVERSAL_TIMEOUT, build.D3_UNIVERSAL_TIMEOUT)):
             strace = ["--require-strace"] if scope == "full" else []
             order = []
             with self.subTest(name=name), mock.patch.dict(os.environ, {"KEEP": "x"}), \
@@ -5402,7 +5402,7 @@ class D3ConnectionTests(TempCase):
                     [sys.executable, "-B", ci / "check_implement_guard_compare.py", "--product", "--scope", scope, *strace],
                     [sys.executable, "-B", ci / "check_d3.py", "--parallel"]])
                 self.assertEqual(order, [*build.D3_GUARD_CHECKERS, "tools", "check_d3.py"])
-                self.assertEqual([call.kwargs["timeout"] for call in run.call_args_list], [limit] * 3 + [build.D3_TIMEOUT])
+                self.assertEqual([call.kwargs["timeout"] for call in run.call_args_list], [limit] * 3 + [last])
                 self.assertTrue(all(call.kwargs["env"]["DEV_WORKFLOW_TEST_NATIVE_BINARY"] == str(product) for call in run.call_args_list))
                 self.assertEqual([call.kwargs["env"].get("KEEP") for call in run.call_args_list], ["x"] * 3 + [None])
                 self.assertEqual(run.call_args_list[3].kwargs["env"]["TOOLS"], "gnu")
@@ -5424,10 +5424,9 @@ class D3ConnectionTests(TempCase):
 
     def test_job_timeouts_leave_room_for_the_inner_timeouts_plus_preparation(self):
         limits = check_workflow.D3_TIMEOUTS
-        self.assertEqual(limits, {"d3-guard": 180, "d3-guard-universal": 90, "d3-snapshot": 150, "d3-snapshot-universal": 150})
-        d3 = build.D3_TIMEOUT / 60
-        self.assertLess(3 * build.IMPLEMENT_GUARD_COMPARE_TIMEOUT / 60 + d3 + 5, limits["d3-guard"])
-        self.assertLess(3 * build.IMPLEMENT_GUARD_COMPARE_UNIVERSAL_TIMEOUT / 60 + d3 + 15, limits["d3-guard-universal"])
+        self.assertEqual(limits, {"d3-guard": 180, "d3-guard-universal": 120, "d3-snapshot": 150, "d3-snapshot-universal": 150})
+        self.assertLess(3 * build.IMPLEMENT_GUARD_COMPARE_TIMEOUT / 60 + build.D3_TIMEOUT / 60 + 5, limits["d3-guard"])
+        self.assertLess(3 * build.IMPLEMENT_GUARD_COMPARE_UNIVERSAL_TIMEOUT / 60 + build.D3_UNIVERSAL_TIMEOUT / 60 + 15, limits["d3-guard-universal"])
         self.assertLessEqual((build.s3d_ci.COMPARISON_LIMITS["Linux"] + build.s3d_ci.JOB_OVERHEAD_SECONDS) / 60, limits["d3-snapshot"])
         self.assertLessEqual((build.s3d_ci.COMPARISON_LIMITS["Darwin"] + build.s3d_ci.JOB_OVERHEAD_SECONDS) / 60, limits["d3-snapshot-universal"])
 
@@ -8740,8 +8739,8 @@ class BundleTests(TempCase):
         self.assertEqual(minutes, {
             "mac-intel-1": 225, "mac-intel-2": 190, "mac-intel-3": 200, "mac-intel-4": 170, "mac-intel-5": 200, "mac-intel-6": 170,
             "mac-intel-7": 280, "mac-intel-8": 285, "mac-intel-9": 140, "mac-intel-tools-1": 145,
-            "mac-intel-tools-2": 80, "mac-intel-tools-3": 80, "mac-intel-tools-4": 110, "mac-apple-1": 315,
-            "mac-apple-2": 355, "mac-apple-3": 295, "mac-apple-4": 350, "mac-apple-5": 345, "mac-apple-6": 140, "mac-apple-tools-1": 235,
+            "mac-intel-tools-2": 80, "mac-intel-tools-3": 80, "mac-intel-tools-4": 140, "mac-apple-1": 315,
+            "mac-apple-2": 355, "mac-apple-3": 295, "mac-apple-4": 350, "mac-apple-5": 345, "mac-apple-6": 140, "mac-apple-tools-1": 265,
             "mac-apple-tools-2": 140})
 
     def test_a_bundle_has_the_fixed_order_of_steps_and_limits(self):

@@ -3153,7 +3153,7 @@
         "mac-tools"
       ],
       "runs-on": "macos-15-intel",
-      "timeout-minutes": 110,
+      "timeout-minutes": 140,
       "steps": [
         {
           "name": "ソース SHA を取得",
@@ -3209,7 +3209,7 @@
         {
           "name": "d3-guard-universal の検査",
           "if": "${{ !cancelled() }}",
-          "timeout-minutes": 90,
+          "timeout-minutes": 120,
           "run": "python3 -B native/ci/build.py d3-guard-universal --platform macos-x86_64"
         }
       ]
@@ -3663,7 +3663,7 @@
         "mac-tools"
       ],
       "runs-on": "macos-15",
-      "timeout-minutes": 235,
+      "timeout-minutes": 265,
       "steps": [
         {
           "name": "ソース SHA を取得",
@@ -3737,7 +3737,7 @@
         {
           "name": "d3-guard-universal の検査",
           "if": "${{ !cancelled() }}",
-          "timeout-minutes": 90,
+          "timeout-minutes": 120,
           "run": "python3 -B native/ci/build.py d3-guard-universal --platform macos-arm64"
         }
       ]
