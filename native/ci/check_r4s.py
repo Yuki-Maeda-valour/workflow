@@ -15,13 +15,13 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
 FIXTURES = ROOT / 'native/fixtures/r4s'
-SOURCE_SHA256 = '314d0b82398237a6e481da3e0cee64c4d84b07257db2679c099dc3c7f659e289'
+SOURCE_SHA256 = 'a5dfdefa28e7eac9b69e9126249e3ad6f2a9b6560bc6c05cc8f959c563491260'
 FIXTURE_HASHES = {
-    'coverage.json': '29cdad37a631735ed87b1e5c0de91319337811c7ccf0bea3ae2f7e12aff0c1ba',
+    'coverage.json': '1423defcdfd76f202c711d56923e7d74abb1ea2d1ce26ec68bc91faa298f5e29',
     'unicode13.json': '83d260f157552f31aca405bd5afafda6d821870382e1216878eb4bc973683069',
     'mutations.json': '1a8e9f7dad00b79a8af81b2df8f1e6d26026c5300a28eba7b09b39490623d328',
     'approved-differences.json': '49f8bc7916e64bc6cd1a9c0204ceabcc9d499fafccbfddf231f44ea7f7046b18',
-    'legacy-rejections.json': 'b8717d4cd2b6a6767c6211e8733e25d82af37aadd5a80cc432aeb48850ad4c13',
+    'legacy-rejections.json': 'b77a8016f0ba932f3c6fcd758968c7df758a09278fb1c9f02e5be960dc06495f',
     'regressions.json': 'd515204b4140e3b9cdfe2d021a079838ee441740dfdf8d0cd2987d7321e7708d',
     'manager-regressions.json': 'fe9c4dd05d88120be261b89e35663e7c38ed2a91a543bf2d43e32f11ec220a25',
 }
