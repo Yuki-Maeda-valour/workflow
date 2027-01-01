@@ -81,8 +81,8 @@ SCRIPTS = ROOT / 'plugins/dev-workflow/skills/ship-task/scripts'
 LEGACY = SCRIPTS / 'host-check.py'
 GUARD = SCRIPTS / 'environment-guard.py'
 LEGACY_SHA256 = {
-    LEGACY: '7e89c17323e6c40401c02545cf75a1bda6d98a7cf4861194de26ef048c3f909f',
-    GUARD: '5770210377a1c5ef79effbcbf8f5f0678946f14ad9f75143fd1c219daf64d796',
+    LEGACY: '62f3bed9364717214563661298d1d148209d9d75f125cd149e9ae515b923a68d',
+    GUARD: '69be485e8cad2433503123d3027154ad0aba4e87c4ad3f68203ab9ae4d7486b9',
 }
 CASES_JSON = HERE / 'r4h_fixtures/r4h3_cases.json'
 OLD_TESTS = ROOT / 'scripts/test_host_check.py'
@@ -106,6 +106,7 @@ MARK = 'SECRET_R4H3'
 KIB = 1024
 MIB = 1024 * KIB
 MAX_TEXT = 4 * MIB
+MAX_BUNDLED_BINARY = 16 * MIB
 MAX_STATE = 64 * MIB
 
 
@@ -955,6 +956,10 @@ def exemption_rows():
             [own[0], part('hooks/hooks.json', '{}', source='workflow'), *twin()], twin(), own + twin(root='/r/skills'), [dict(item, kind=points('personal-skill')) for item in own] + twin()]
     sets += [own + twin(manifest=raw) for raw in ('', '{', '[]', 'null', '"dev-workflow"', '{}', '{"name": 1}', '{"name": "Dev-workflow"}', '{"name": "dev-workflow", "name": "dev-workflow"}', '{"name": "x", "z": {"name": "dev-workflow"}}')]
     sets += [own + twin() + twin(root='/t') + twin(root='/u', script='z')]
+    entry = lambda raw=same: [part(PLUGIN_JSON, raw, root='/s', source='selected-entry', key='entry')]
+    sets += [own + twin() + entry(), own + entry() + twin(), own + twin()[1:] + entry(), own + twin()[1:] + entry() * 2, own + twin() + twin()[:1] + entry(), own + twin() + entry() * 2, own + twin(source='skill-folder-plugin') + entry(),
+             own + twin(manifest='{') + entry(), own + twin(manifest='{"name": "x"}') + entry(), own + twin() + entry('{') + entry('[]'), own + entry('[]') + twin(manifest='{')]
+    sets += [own + twin() + entry(raw) for raw in ('', '{', '[]', 'null', '{}', '{"name": 1}', '{"name": "other"}', '{"name": "dev-workflow", "name": "dev-workflow"}', '{"name": "dev-workflow", "hooks": {"a": 1}}')]
     for components in sets:
         yield case('workflow_hook_exemptions', components=components, depth=4)
 
@@ -1314,6 +1319,8 @@ def make_exemption(rng):
         for name, body in (('hooks/hooks.json', hooks), ('hooks/t.sh', b'x'), ('skills/a/SKILL.md', b'y')):
             if rng.random() < 0.96:
                 parts.append(part(name, body if rng.random() < 0.95 else body + b' ', **values))
+        if rng.random() < 0.3:
+            parts.append(part(PLUGIN_JSON, manifest if rng.random() < 0.8 else rng.choice(('{"name": "dev-workflow"}', '{"name": "x"}', '{')), **{**values, 'source': 'selected-entry'}))
         if rng.random() < 0.05:
             parts.append(part(rng.choice((PLUGIN_JSON, 'hooks/new')), rng.choice(('{}', manifest)), **values))
     rng.shuffle(parts)
@@ -1576,7 +1583,7 @@ FLOORS = {
     'component_security': {'Unclear@1124': 2, 'Unclear@1132': 17, 'Unclear@1229': 14, 'Unclear@1257': 4, 'Unclear@1268': 3, 'Unclear@1273': 11, 'Unclear@1980': 17, 'Unclear@2028': 49, 'Unclear@2030': 7, 'Unclear@2034': 82, 'Unclear@2041': 90, 'ok': 458},
     'fixed_host_policy': {'ok': 900},
     'held_reference': {'Unclear@1376': 133, 'Unclear@1384': 604, 'ok': 109, 'ok(空)': 28},
-    'judge_components': {'Stop@2144': 71, 'Unclear@1308': 15, 'Unclear@1376': 17, 'Unclear@1384': 203, 'Unclear@1467': 4, 'Unclear@1511': 2, 'Unclear@1666': 7, 'Unclear@1668': 64, 'Unclear@1980': 70, 'ok': 163, 'ok(空)': 55},
+    'judge_components': {'Stop@2151': 71, 'Unclear@1308': 15, 'Unclear@1376': 17, 'Unclear@1384': 203, 'Unclear@1467': 4, 'Unclear@1511': 2, 'Unclear@1666': 7, 'Unclear@1668': 64, 'Unclear@1980': 70, 'ok': 163, 'ok(空)': 55},
     'manifest_grants': {'Unclear@1132': 2, 'Unclear@2068': 51, 'ok': 89, 'ok(空)': 706},
     'manifest_paths_ok': {'ok': 532, 'ok(空)': 357},
     'manifest_reference': {'Unclear@1376': 31, 'Unclear@1384': 325, 'Unclear@1799': 271, 'ok': 253},
@@ -2092,6 +2099,18 @@ def body_rows(bed):
     for value in entries:
         for where in (str(copy), None, 1, str(copy) + '/', '', 'copy', '/none'):
             yield case('judge_components', held=value_out({'copy': where, 'entries': value}), components=[], allow=[], classifier=False, depth=3)
+    # 配る実行ファイルの 3 つだけは 16 MiB まで、ほかは 4 MiB まで読む。名前の似た物・字面の違う同じファイルは 4 MiB のまま。
+    bundle = 'bin/dev-workflow/'
+    sizes = {'linux-x86_64/dev-workflow': MAX_TEXT + 1, 'linux-arm64/dev-workflow': MAX_BUNDLED_BINARY, 'macos-universal/dev-workflow': MAX_BUNDLED_BINARY + 1,
+             'linux-x86_64/dev-workflow2': MAX_TEXT + 1, 'linux-x86_64/x/dev-workflow': MAX_TEXT + 1, 'dev-workflow': MAX_TEXT + 1, 'SHA256SUMS': MAX_TEXT}
+    for name, size in sizes.items():
+        write(copy / (bundle + name), b'')
+        os.truncate(copy / (bundle + name), size)
+    held = [{f'plugin/{bundle}{name}': good(bundle + name)} for name in sizes]
+    held += [{f'plugin/{key}': good(bundle + 'linux-x86_64/dev-workflow')} for key in (f'/{bundle}linux-x86_64/dev-workflow', f'{bundle}./linux-x86_64/dev-workflow')]
+    held.append({f'plugin/{bundle}linux-x86_64/dev-workflow': ['file', 493, HEX_A]})
+    for value in held:
+        yield case('judge_components', held=value_out({'copy': str(copy), 'entries': value}), components=[], allow=[], classifier=False, depth=3)
     yield case('judge_components', held=value_out({'entries': entries[1]}), components=[], allow=[], classifier=False, depth=3)
 
 
@@ -2346,7 +2365,7 @@ def files(texts, inventory=None):
         for name, raw in texts.items():
             write(bed.base / name, raw.replace('{base}', str(bed.base)))
         if inventory:
-            write(bed.base / 'inventory.json', json.dumps([{'scope': 'user', 'enabled': True, **item, 'installPath': str(bed.base / item['installPath'])} for item in inventory]))
+            write(bed.base / 'inventory.json', json.dumps([{'scope': 'user', 'enabled': True, **item, **({'installPath': str(bed.base / item['installPath'])} if item.get('installPath') else {})} for item in inventory]))
     return prepare
 
 
@@ -2430,10 +2449,26 @@ def loop_scenes():
     add('h46/有効な plugin の既定の hook', files({f'active/{PLUGIN_JSON}': local(), 'active/hooks/hooks.json': json.dumps({'hooks': hook})}, active), 'component-policy')
     add('h46/有効な plugin が安全', files({f'active/{PLUGIN_JSON}': local(), 'active/skills/safe/SKILL.md': '---\nname: safe\n---\nplain\n'}, active))
     add('h46/有効な plugin の本文を変えて控え直す', files({f'active/{PLUGIN_JSON}': local(), 'active/skills/safe/SKILL.md': '---\nname: safe\n---\nplain\n\nchanged\n'}, active))
+    safe = {f'active/{PLUGIN_JSON}': local(), 'active/skills/safe/SKILL.md': '---\nname: safe\n---\nplain\n'}
+    one, two = {'id': 'cc-plugin-one@builtin', 'version': 'unknown'}, {'id': 'cc-plugin-two@builtin', 'version': 'unknown'}
+    add('h46/内蔵の plugin がある一覧', files(safe, [one, *active]))
+    add('h46/内蔵の plugin の一覧の違い version', files(safe, [{**one, 'version': '2'}, *active]))
+    add('h46/内蔵の plugin の一覧の違い added', files(safe, [one, *active, two]))
+    add('h46/内蔵の plugin の一覧の違い null', files(safe, [one, *active, {**two, 'installPath': None}]), '控え')
+    add('h46/内蔵の plugin の一覧の違い other', files(safe, [one, *active, {**two, 'id': 'cc-plugin-two@builtin2'}]), '控え')
     fixed = bytes.fromhex(driver.HOOKS_HEX).decode()
     others = {f'{{}}hooks/{name}': (ROOT / 'plugins/dev-workflow/hooks' / name).read_text(encoding='utf-8') for name in ('tool-versions.sh', 'tool-requirements.tsv')}
     own = lambda root, raw=fixed: {f'{root}/hooks/hooks.json': raw, **{name.replace('{}', f'{root}/'): body for name, body in others.items()}}
     add('h46/自身の決まった hook', files(own('plugin')))
+    market = {**own('plugin'), **own('market/own'), **own('installed'), f'market/own/{PLUGIN_JSON}': '{"name":"dev-workflow"}', f'installed/{PLUGIN_JSON}': '{"name":"dev-workflow"}',
+              'market/.claude-plugin/marketplace.json': '{"plugins":[{"name":"dev-workflow","source":"./own"}]}', 'config/plugins/known_marketplaces.json': '{"m": {"installLocation": "{base}/market"}}',
+              'config/plugins/installed_plugins.json': '{"plugins": {"dev-workflow@m": [{"scope": "user", "installPath": "{base}/installed"}]}}'}
+    listed = [{'id': 'dev-workflow@m', 'version': '1', 'installPath': 'installed'}]
+    add('h46/導入元から入れた自身の hook', files(market, listed))
+    recorded = {**market, 'config/plugins/installed_plugins.json': '{"plugins": {"dev-workflow@m": [{"scope": "user", "installPath": "{base}/installed"}, {"scope": "project", "installPath": "{base}/installed"}]}}'}
+    add('h46/2 つの範囲に導入した自身の plugin', files(recorded, [*listed, {**listed[0], 'scope': 'project'}, one]))
+    add('h46/知らない範囲の重なり', files(recorded, [*listed, {**listed[0], 'scope': 'managed'}, one]), '控え')
+    add('h46/導入元から入れた自身の hook に余分なファイル', files({**market, 'installed/hooks/extra.sh': 'echo extra\n'}, listed), 'component-policy')
     add('h46/自身の hook の写し', files({**own('plugin'), **own('active'), f'active/{PLUGIN_JSON}': local()}, active), 'component-policy')
     add('h46/自身の hook の字面が違う', files(own('plugin', fixed + '\n')), 'component-policy')
     folder = {f'{PLUGIN_JSON}': '{"name":"safe-plugin","mcpServers":{"safe":{"command":"must-not-start"}}}', 'SKILL.md': 'root skill\n', 'skills/nested/SKILL.md': 'nested skill\n'}
@@ -3171,8 +3206,8 @@ def main_mutants(checker, source, bed):
 
 # 組ごとの件数(組 C は `--scale` に比べて増える)。組 D と「深さ」は、旧版で測った境目で決まる。
 EXPECTED_COUNTS = {
-    'A': 224, 'B': 30084, 'D': 3336, 'E': 1571, 'F(対応表)': 156, 'F(戻りの形)': 238,
-    'G(旧テスト)': 492, 'G(loop)': 393, 'G(控えで止まる)': 8, 'G(変化)': 150, 'G(差し込み)': 133, 'G(コピー)': 39,
+    'A': 224, 'B': 30104, 'D': 3336, 'E': 1581, 'F(対応表)': 156, 'F(戻りの形)': 238,
+    'G(旧テスト)': 529, 'G(loop)': 411, 'G(控えで止まる)': 11, 'G(変化)': 150, 'G(差し込み)': 133, 'G(コピー)': 39,
     'G(標準入力)': 42, 'G(git)': 51, 'G(PyYAML)': 27, 'G(PyYAML なし)': 27, 'G(秘匿)': 42, 'G(名前)': 6, 'G(深さ)': 50,
 }
 # Mac で違う件数。UTF-8 でない名前を作れないので、その場面を流せない(実機と模擬で同じ)。
@@ -3181,8 +3216,8 @@ EXPECTED_COUNTS_MAC = {'G(名前)': 0}
 APPROVED_CASES = {'閉じた fd 0': 1, 'PyYAML が無い旧版: `yaml=on` と `yaml=off`': 3, 'PyYAML が無い旧版: 照らし合わせが止める入力': 3}
 # コピーだけの書き換え: 呼び出しごとの件数。
 COPY_CASES = {'digest(関数)': 13, 'digest(コマンド)': 2, '設定(関数)': 13, '設定(コマンド)': 13, '部品(関数)': 13, '部品(コマンド)': 26}
-OLD_TEST_SCENES = 53
-MUTANTS = {'always': 56, 'all': 184}
+OLD_TEST_SCENES = 57
+MUTANTS = {'always': 59, 'all': 187}
 
 
 def check_counts(checker, scale, mutants='always'):

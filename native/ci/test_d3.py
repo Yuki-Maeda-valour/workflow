@@ -74,6 +74,94 @@ class Masks(unittest.TestCase):
         self.assertEqual(D3.own_lines(gone + b'ERROR [x] y\n'), [b'ERROR [x] y\n'])
 
 
+class Gather(unittest.TestCase):
+    def make(self, **values):
+        d = object.__new__(D3.D3)
+        vars(d).update(problems=[], bash=D3.BASELINE_BASH, **values)
+        return d
+
+    def test_every_difference_is_kept_and_fails_the_group(self):
+        d = self.make()
+        d.settle()
+        for text in ('一つ目', '二つ目'):
+            with d.gather():
+                raise D3.Mismatch(text)
+        with self.assertRaisesRegex(D3.Mismatch, '(?s)2 件.*一つ目.*二つ目'):
+            d.settle()
+        with self.assertRaises(KeyError), d.gather():
+            raise KeyError('違いでない失敗は隠さない')
+
+    def test_only_the_mac_variable_of_the_old_python_is_dropped_against_rust(self):
+        row = {'環境': [b'A=1', b'__CF_USER_TEXT_ENCODING=0x1F5:0x0:0x0'], '起動した番号が親': True}
+        run = D3.Run(0, b'', b'', 1, children=[row])
+        for system, parent, old, kept in (('darwin', False, True, 1), ('darwin', False, False, 2), ('darwin', True, True, 2), ('linux', False, True, 2)):
+            with self.subTest(system=system, parent=parent, old=old), mock.patch.object(D3.sys, 'platform', system):
+                self.assertEqual(len(self.make().children(run, parent, old=old)[0]['環境']), kept)
+
+    def test_state_is_found_only_when_there_is_one(self):
+        with tempfile.TemporaryDirectory() as folder:
+            d = self.make(world=mock.Mock(base=Path(folder)))
+            self.assertEqual(d.made_state(), '')
+            for name, found in (('guard-other', ''), ('guard-Ab1234', 'guard-Ab1234'), ('guard-Cd5678', '')):
+                (Path(folder) / 'xdg/dev-workflow' / name).mkdir(parents=True)
+                self.assertEqual(d.made_state(), found)
+
+
+class Parallel(unittest.TestCase):
+    def test_shards_take_every_scene_exactly_once(self):
+        for count in {1, *D3.SHARDS.values()}:
+            taken = []
+            for index in range(count):
+                d = D3.D3.__new__(D3.D3)
+                d.shard, d.unit = (index, count), 0
+                taken += [unit for unit in range(37) if d.mine()]
+            self.assertEqual(sorted(taken), list(range(37)))
+
+    def run_parallel(self, outcomes, expected):
+        """子の代わりに、決めた終了値と件数を返す物を流す。"""
+        started = []
+
+        class Child:
+            def __init__(self, argv, **_):
+                name, part = argv[argv.index('--only') + 1], argv[argv.index('--shard') + 1]
+                started.append((name, part))
+                self.returncode, count = outcomes.get((name, part), (3, 1))
+                Path(argv[argv.index('--counts') + 1]).write_text(D3.json.dumps({name: count}))
+
+            def poll(self):
+                return self.returncode
+        out = io.StringIO()
+        with tempfile.NamedTemporaryFile() as product, mock.patch.object(D3.subprocess, 'Popen', Child), \
+                mock.patch.object(D3, 'EXPECTED', expected), contextlib.redirect_stdout(out):
+            try:
+                result = D3.parallel(3, Path(product.name), D3.sha256(product.name))
+            except D3.Mismatch as error:
+                result = str(error)
+        return result, started, out.getvalue()
+
+    def test_every_part_runs_even_after_a_failure(self):
+        whole = {name: D3.SHARDS.get(name, 1) for name in D3.GROUPS}
+        parts = {(name, f'{index}/{count}') for name, count in whole.items() for index in range(count)}
+        result, started, out = self.run_parallel({}, whole)
+        self.assertEqual((result, set(started), len(started)), (0, parts, len(parts)))
+        self.assertIn('D3: 合格\n', out)
+        for code in (0, 1, -9):     # 絞った子は 3 で終わる。0 も合格にしない
+            with self.subTest(code=code):
+                result, started, out = self.run_parallel({('e1', '0/2'): (code, 1)}, whole)
+                self.assertIn('落ちた組: e1 1/2', result)
+                self.assertEqual(set(started), parts)
+                self.assertNotIn('D3: 合格', out)
+        result, _, out = self.run_parallel({('e3', '1/4'): (3, 2)}, whole)
+        self.assertIn('件数が決めた数と違う', result)
+        self.assertNotIn('D3: 合格', out)
+
+    def test_parallel_refuses_narrowing(self):
+        for argv in (['--parallel', '--only', 'e1'], ['--parallel', '--shard', '0/2'], ['--parallel', '--jobs', '0'],
+                     ['--shard', '0/2'], ['--only', 'e2', '--shard', '0/2'], ['--only', 'e1', '--shard', '2/2']):
+            with self.subTest(argv=argv), contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+                D3.main(argv)
+
+
 class Tables(unittest.TestCase):
     def test_scenes_cover_every_command_with_success_and_stop(self):
         scenes = D3.scenes()
@@ -89,7 +177,7 @@ class Tables(unittest.TestCase):
         self.assertEqual(D3.EXPECTED['e1'], len(scenes) * 2)
         self.assertEqual(D3.EXPECTED['e2'], sum(not s.entry_only for s in scenes) + 2 * len(D3.GONE))
         self.assertEqual(D3.EXPECTED['e3'], 10 * len(D3.CLOSED) * 3 + 2 * (len(D3.CLOSED) - 1) + 1
-                         + sum(not s.entry_only for s in scenes) - 9)
+                         + sum(not s.entry_only for s in scenes) - 9 + 3 * 2 * 6)
         self.assertEqual(D3.EXPECTED['yaml'], len(D3.PROFILES))
         self.assertEqual(list(D3.EXPECTED), list(D3.GROUPS))
         self.assertEqual(len(D3.CLOSED), 7)
@@ -105,11 +193,9 @@ class Partial(unittest.TestCase):
     """一部だけの実行と、件数の違いを、合格にしない。"""
 
     def run_main(self, argv, counts, groups=None):
-        class Fake:
-            bash = D3.BASELINE_BASH
-
+        class Fake(D3.D3):
             def __init__(self, *_):
-                self.groups = {}
+                self.groups, self.problems, self.bash = {}, [], D3.BASELINE_BASH
 
         def group(name):
             return lambda d: d.groups.update({name: counts[name]}) if counts[name] else None

@@ -723,6 +723,27 @@ class NativeD2DistributionTest(unittest.TestCase):
                            if command not in data]
                 self.assertEqual(missing, [], f"{name} に D2 のコマンドの名前が無い")
 
+    def test_unattended_loop_can_read_every_distributed_file(self):
+        """無人ループは、plugin の全部のファイルを読む。配れる上限の実行ファイルを含めて、どれも読める上限の中にある。"""
+        scripts = self.LOOP.parent
+        check = load_script(scripts / "host-check.py", "distribution_host_check")
+        guard = load_script(scripts / "environment-guard.py", "distribution_environment_guard")
+        root = SOURCE_REPO / "plugins/dev-workflow"
+        binaries = {f"plugin/{(SOURCE_REPO / DISTRIBUTION).relative_to(root).as_posix()}/{name}" for name in BINARIES}
+        self.assertEqual(set(check.BUNDLED_BINARIES), binaries)
+        self.assertEqual(check.MAX_BUNDLED_BINARY, guard.MAX_FILE)
+        self.assertLessEqual(LIMIT, check.MAX_BUNDLED_BINARY)
+        total = 0
+        for path in sorted(root.rglob("*")):
+            if "__pycache__" in path.parts or not path.is_file():
+                continue
+            size, key = path.stat().st_size, "plugin/" + path.relative_to(root).as_posix()
+            total += LIMIT if key in binaries else size
+            with self.subTest(name=key):
+                self.assertLessEqual(size, LIMIT if key in binaries else check.MAX_TEXT)
+        # 1 回の観測で、配布元・導入先・marketplace の配布元の 3 つを読むことがある(docs/testing.md の D2 の検査)
+        self.assertLessEqual(3 * total, guard.MAX_TOTAL)
+
 
 if __name__ == "__main__":
     unittest.main()

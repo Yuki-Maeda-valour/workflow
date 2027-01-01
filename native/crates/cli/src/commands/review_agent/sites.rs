@@ -21,8 +21,7 @@ pub const HOST_CLI_LINE: u32 = 874;
 pub const KILL_CHILDREN_LINE: u32 = 468;
 /// `if [ "$(( $(date +%s) - rt_start ))" -ge "$rt_secs" ]`(`timeout` の KILL で終わったときだけ)。
 pub const RUN_ELAPSED_LINE: u32 = 494;
-/// `extract_json_block` の 2 つの `awk`。
-pub const AWK_FENCE_LINE: u32 = 1095;
+/// `extract_json_block` の 2 つ目の `awk`(1 つ目はパイプの中)。
 pub const AWK_BLOCK_LINE: u32 = 1099;
 /// `norm_shape_ok` の `python3 -I -B -c`。
 pub const SHAPE_PYTHON_LINE: u32 = 1176;
@@ -499,13 +498,13 @@ pub const JQ_PICK: Site = site("jq-pick", 1118, "if ! jq -s 'map(select(", false
 pub const JQ_VERDICT: Site = site(
     "jq-verdict",
     1123,
-    "jq -r '(.verdict? // \"\") | tostring' <\"$TMP_DIR/picked.json\"",
+    "jq -r '(.[0].verdict? // \"\") | tostring' <\"$TMP_DIR/picked.json\"",
     false,
 );
 pub const JQ_MAP: Site = site(
     "jq-map",
     1125,
-    "if ! jq \"$JQ_MAP\" <\"$TMP_DIR/picked.json\" >\"$NORM_OUT\"",
+    "|| ! jq \"$JQ_MAP\" --rawfile raw \"$TMP_DIR/names.txt\" <\"$TMP_DIR/picked.json\" >\"$NORM_OUT\"",
     false,
 );
 pub const JQ_NORMALIZE_FUNCTION: Site = site(

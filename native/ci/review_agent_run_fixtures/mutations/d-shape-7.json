@@ -1,0 +1,11 @@
+{
+ "name": "d-shape-7",
+ "group": "Python の道",
+ "case": "返答の形[",
+ "required": "返答の形の確かめ 7 を外す",
+ "about": "返答の形の確かめを 1 つ外す(その 7)",
+ "file": "native/crates/cli/src/commands/review_agent/normalize/python.rs",
+ "function": "Search::search",
+ "old": "if names(text.get(done..at).unwrap_or_default()) > 0 {",
+ "new": "if names(text.get(done..at).unwrap_or_default()) > 0 && false {"
+}

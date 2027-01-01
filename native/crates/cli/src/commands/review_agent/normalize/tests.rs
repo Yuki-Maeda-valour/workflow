@@ -1,4 +1,4 @@
-//! 正規化の単体テスト。旧版との比較で見えない部分(行と字面の表・フェンスの手順・深さの式・`upper()` の 3 字・`awk` の
+//! 正規化の単体テスト。旧版との比較で見えない部分(行と字面の表・名前の数え方・深さの式・`upper()` の 3 字・`awk` の
 //! 2 つの処理・正規化で作るファイルの開き方)を確かめる。
 use super::super::shell::{Exit, Shell};
 use super::super::stdio::Io;
@@ -69,7 +69,10 @@ fn the_python_frames_point_at_the_legacy_lines() {
     for frame in trace::BODY {
         assert_eq!(frame.file, trace::STDIN);
         assert_eq!(old_line(start + frame.line).trim(), frame.source);
-        assert_eq!(functions[frame.line as usize - 1], frame.function);
+        // 内包表記は、名前の違うフレームになる。
+        if frame.function != "<listcomp>" {
+            assert_eq!(functions[frame.line as usize - 1], frame.function);
+        }
     }
 }
 
@@ -91,124 +94,101 @@ fn the_jq_programs_match_the_legacy_text() {
 
 // ---- 取り出し方 ----
 
-/// 986 行の正規表現を、後戻りのとおりに試す総当たり。
-fn slow_fences(text: &[u32]) -> Vec<(usize, usize)> {
-    let fence = |at: usize| {
-        text.get(at..at + 3)
-            .is_some_and(|t| t.iter().all(|c| *c == 0x60))
-    };
-    let search = |start: usize| -> Option<((usize, usize), usize)> {
-        if !fence(start) {
-            return None;
-        }
-        let named = text.get(start + 3..start + 7) == Some(&pystr::cps("json"));
-        for after in [named.then_some(start + 7), Some(start + 3)]
-            .into_iter()
-            .flatten()
-        {
-            let blanks = text[after.min(text.len())..]
-                .iter()
-                .take_while(|c| pystr::is_space(**c))
-                .count();
-            for word in (after..=after + blanks).rev() {
-                for end in word + 1..text.len() {
-                    if fence(end) {
-                        return Some(((word, end), end + 3));
-                    }
-                }
-            }
-        }
-        None
-    };
-    let mut out = Vec::new();
-    let mut at = 0;
-    while at < text.len() {
-        match search(at) {
-            Some((range, next)) => {
-                out.push(range);
-                at = next;
-            }
-            None => at += 1,
-        }
+#[test]
+fn the_names_are_counted_as_the_legacy_patterns_do() {
+    for (text, expect) in [
+        ("", 0),
+        (r#""verdict":"#, 1),
+        (r#""issues" :"#, 1),
+        ("\"verdict\" \r\n\t:", 1),
+        // JSON の 4 字のほかは、空白に数えない。
+        ("\"verdict\"\u{3000}:", 0),
+        ("\"verdict\"\u{a0}:", 0),
+        ("\"verdict\"\u{b}:", 0),
+        (r#"\\u\u0030041"#, 1),
+        (r#"\u0030\u0039\u003a\u002f"#, 2),
+        (r#""verdict""#, 0),
+        (r#"verdict":"#, 0),
+        (r#""verdicts":"#, 0),
+        (r#""verdict"issues":"#, 1),
+        (r#"{\"verdict\":\"APPROVED\",\"issues\":[]}"#, 2),
+        (r#"\\\"verdict\\\":"#, 1),
+        (r#"\u0022verdict\u0022\u003a"#, 1),
+        (r#"\u0022issues\\u0022\u0020\\n\\\u000A\\u003A"#, 1),
+        (r#"\"verdict\" \x:"#, 0),
+        (r#"\"verdict\"\\:"#, 0),
+        (r#"\u0076erdict"#, 1),
+        (r#"\u0041\u005a\u0061\u007A\u005c"#, 5),
+        (r#"\u0040\u005b\u0060\u007b\u0022\u00e1\u00"#, 0),
+        (r#"\u0041"verdict":"#, 2),
+    ] {
+        assert_eq!(python::size(&pystr::cps(text)), expect, "{text}");
     }
-    out
 }
 
 #[test]
-fn the_fence_steps_match_the_backtracking_search() {
-    let mut count = 0;
-    let mut check = |text: &[u32]| {
-        // 中身は、使う側で前後の空白を落とす。
-        let trimmed = |ranges: Vec<(usize, usize)>| -> Vec<Vec<u32>> {
-            ranges
-                .into_iter()
-                .map(|(start, end)| pystr::strip(&text[start..end]).to_vec())
-                .collect()
-        };
-        assert_eq!(
-            trimmed(python::Fences::new(text).collect()),
-            trimmed(slow_fences(text)),
-            "{:?}",
-            pystr::to_string(text)
-        );
-        count += 1;
-    };
-    // 5 種類の部品の、6 個までの全部の並び。
-    let parts = ["```", "`", " ", "json", "x"].map(pystr::cps);
-    for length in 0..=6u32 {
-        for mut number in 0..5usize.pow(length) {
-            let mut text = Vec::new();
-            for _ in 0..length {
-                text.extend_from_slice(&parts[number % 5]);
-                number /= 5;
-            }
-            check(&text);
-        }
-    }
-    // 1 字ずつの、固定の種の乱数。
-    let letters = pystr::cps("````` \njsonx{}");
-    let mut seed = 0x2545_f491_4f6c_dd1du64;
-    for _ in 0..20_000 {
-        let mut next = || {
-            seed ^= seed << 13;
-            seed ^= seed >> 7;
-            seed ^= seed << 17;
-            seed as usize
-        };
-        let length = next() % 40;
-        let text: Vec<u32> = (0..length)
-            .map(|_| letters[next() % letters.len()])
-            .collect();
-        check(&text);
-    }
-    assert_eq!(count, 19_531 + 20_000);
-}
-
-#[test]
-fn the_candidates_follow_the_legacy_order() {
+fn the_accepted_shapes_follow_the_legacy_script() {
     let good = r#"{"verdict":"APPROVED","issues":[]}"#;
-    let bad = r#"{"verdict":"x","issues":[]}"#;
+    let bad = r#"{"verdict":"CHANGES_REQUESTED","issues":[{"file":"a"}]}"#;
     let quoted = |text: &str| pystr::to_string(&pyjson_text(text));
     for (text, verdict) in [
         (good.to_owned(), "APPROVED"),
-        (format!("前 {good} 後 {bad}"), "APPROVED"),
-        // フェンスの中が、`{` ごとの読み取りより先。
-        (format!("{bad}\n```json\n{good}\n```"), "APPROVED"),
-        // 封筒の鍵が、ほかの鍵より先。
-        (format!(r#"{{"a":{bad},"stdout":{good}}}"#), "APPROVED"),
-        (format!(r#"{{"stdout":{bad},"result":{good}}}"#), "APPROVED"),
-        // 文字列の封筒は 1 重まで。
+        (format!("前 {good} 後"), "APPROVED"),
+        (format!("{good}\n```json\n{good}\n```"), "APPROVED"),
+        (format!("f() {{ x }}\n{bad}"), "CHANGES_REQUESTED"),
+        (format!(r#"{{"a":{good},"b":1}}"#), "APPROVED"),
         (format!(r#"{{"result":{}}}"#, quoted(good)), "APPROVED"),
-        ("{\"issues\":null}".to_owned(), ""),
+        (r#"{"verdict":"approved"}"#.to_owned(), "approved"),
+        (
+            r#"{"verdict":"APPROVED","issues":null}"#.to_owned(),
+            "APPROVED",
+        ),
+        (
+            format!(
+                r#"{{"verdict":"APPROVED","issues":[{{"issue":{}}}]}}"#,
+                quoted(bad)
+            ),
+            "APPROVED",
+        ),
+        // 深い所の文字列は、内側の `{` から読み直して見つける。
+        (
+            format!(r#"{{"a":{{"b":[{{"text":{}}}]}}}}"#, quoted(good)),
+            "APPROVED",
+        ),
     ] {
         assert_eq!(found(&text).0, verdict, "{text}");
     }
-    for text in ["", "指摘なし", "[]", "{}", "{\"a\":1}"] {
-        assert!(matches!(outcome(text), Outcome::Missing), "{text}");
-    }
     let once = format!(r#"{{"result":{}}}"#, quoted(good));
-    let twice = format!(r#"{{"result":{}}}"#, quoted(&once));
-    assert!(matches!(outcome(&twice), Outcome::Missing));
+    for text in [
+        String::new(),
+        "指摘なし".to_owned(),
+        "[]".to_owned(),
+        "{}".to_owned(),
+        "{\"a\":1}".to_owned(),
+        // 文字列の封筒は 1 重まで。
+        format!(r#"{{"result":{}}}"#, quoted(&once)),
+        format!("{good}{bad}"),
+        format!("{bad}\n```json\n{good}\n```"),
+        format!(r#"{{"a":{bad},"stdout":{good}}}"#),
+        format!(r#"{{"verdict":"APPROVED","issues":[],"more":[{bad}]}}"#),
+        format!(r#"{{"a":{},"a":{}}}"#, quoted(bad), quoted(good)),
+        format!("{good}\n{}", &bad[..40]),
+        format!("{}\n{good}", &bad[..40]),
+        r#"{"verdict":"REJECTED","issues":[]}"#.to_owned(),
+        r#"{"verdict":["APPROVED"],"issues":[]}"#.to_owned(),
+        r#"{"issues":[]}"#.to_owned(),
+        r#"{"verdict":"APPROVED","issues":["a"]}"#.to_owned(),
+        r#"{"verdict":"APPROVED","issues":{}}"#.to_owned(),
+        r#"{"verdict":"APPROVED","issues":false}"#.to_owned(),
+        r#"{"verdict":"CHANGES_REQUESTED","verdict":"APPROVED"}"#.to_owned(),
+        r#"{"\u0076erdict":"CHANGES_REQUESTED","verdict":"APPROVED"}"#.to_owned(),
+        // 名前の数え方の組。
+        r#"{"verdict":"CHANGES_REQUESTED","verdict":"APPROVED","note":"\"verdict\"\u3000: "}"#
+            .to_owned(),
+        r#"{"verdict":"CHANGES_REQUESTED","verdict":"APPROVED","note":"\\u\u0030041"}"#.to_owned(),
+    ] {
+        assert!(matches!(outcome(&text), Outcome::Missing), "{text}");
+    }
 }
 
 /// JSON の文字列にする。
@@ -222,9 +202,9 @@ fn pyjson_text(text: &str) -> Vec<u32> {
 #[test]
 fn the_printed_json_has_the_legacy_shape() {
     let (verdict, json) = found(
-        r#"{"issues":[1,{"path":"a\u00e9\n","file":0,"line":[],"severity":false,"issue":{"b":[1,-0.0]},"fix":true},{"line":1e400}]}"#,
+        r#"{"verdict":"changes_requested","issues":[{"path":"a\u00e9\n","file":0,"line":[],"severity":false,"issue":{"b":[1,-0.0]},"fix":true},{"line":1e400}]}"#,
     );
-    assert_eq!(verdict, "");
+    assert_eq!(verdict, "changes_requested");
     assert_eq!(
         json,
         r#"{
@@ -302,20 +282,33 @@ fn the_depth_limits_follow_the_measured_table() {
         let dict = |n: usize| format!("{}1{}", "{\"a\":".repeat(n), "}".repeat(n));
         missing(list(994));
         assert_eq!(last(list(995)), array);
-        missing(dict(993));
-        assert_eq!(last(dict(994)), encode);
+        missing(dict(994));
         assert_eq!(last(dict(995)), object);
-        missing(format!("x {}", dict(993)));
-        assert_eq!(last(format!("x {}", dict(994))), encode);
-        assert_eq!(last(format!("x {}", dict(995))), encode);
-        assert_eq!(last(format!("x {}", dict(996))), object);
+        missing(format!("x {}", dict(996)));
+        assert_eq!(last(format!("x {}", dict(997))), object);
+        // 書き出すのは、見つけた物だけ。
+        let judge = |n: usize| {
+            format!(
+                r#"{{"verdict":"APPROVED","issues":[{{"line":{}}}]}}"#,
+                list(n)
+            )
+        };
+        assert_eq!(found(&judge(989)).0, "APPROVED");
+        assert_eq!(last(judge(990)), encode);
+        assert_eq!(last(judge(992)), array);
+        assert_eq!(found(&format!("x {}", judge(989))).0, "APPROVED");
+        assert_eq!(last(format!("x {}", judge(990))), encode);
+        assert_eq!(last(format!("x {}", judge(994))), array);
         missing(format!("x {}", list(2000)));
-        // 文字列の封筒を 1 つ入ると、2 段早い。
+        // 文字列の封筒を 1 つ入ると、3 段早い。
         let wrap =
             |text: String| format!("{{\"result\":{}}}", pystr::to_string(&pyjson_text(&text)));
-        missing(wrap(list(992)));
-        assert_eq!(last(wrap(list(993))), array);
-        assert_eq!(last(wrap(dict(992))), encode);
+        missing(wrap(list(991)));
+        assert_eq!(last(wrap(list(992))), array);
+        assert_eq!(last(wrap(dict(992))), object);
+        assert_eq!(found(&wrap(judge(986))).0, "APPROVED");
+        assert_eq!(last(wrap(judge(987))), encode);
+        assert_eq!(last(wrap(judge(989))), array);
         // 上限ちょうどの段の定数と、手前の 3 段の構文の誤り。
         let leaf = |n: usize, leaf: &str| format!("{}{leaf}{}", "[".repeat(n), "]".repeat(n));
         assert_eq!(last(leaf(994, "NaN")), call);
@@ -338,16 +331,17 @@ fn the_depth_limits_follow_the_measured_table() {
 #[test]
 fn the_call_history_has_the_legacy_frames() {
     deep(|| {
-        let deep = format!("{}1{}", "{\"a\":".repeat(992), "}".repeat(992));
+        let deep = format!("{}1{}", "{\"a\":".repeat(995), "}".repeat(995));
         let text = format!("[[{}]]", pystr::to_string(&pyjson_text(&deep)));
         assert_eq!(
             raised(&text),
             r#"Traceback (most recent call last):
-  File "<stdin>", line 69, in <module>
-  File "<stdin>", line 51, in find_in_text
-  File "<stdin>", line 34, in find
-  File "<stdin>", line 34, in find
-  File "<stdin>", line 48, in find_in_text
+  File "<stdin>", line 71, in <module>
+  File "<stdin>", line 41, in search
+  File "<stdin>", line 31, in held
+  File "<stdin>", line 27, in find
+  File "<stdin>", line 25, in find
+  File "<stdin>", line 41, in search
   File "json/__init__.py", line 346, in loads
     return _default_decoder.decode(s)
   File "json/decoder.py", line 337, in decode
@@ -355,6 +349,25 @@ fn the_call_history_has_the_legacy_frames() {
   File "json/decoder.py", line 353, in raw_decode
     obj, end = self.scan_once(s, idx)
 RecursionError: maximum recursion depth exceeded while decoding a JSON object from a unicode string
+"#
+        );
+        let line = format!("{}{}", "[".repeat(992), "]".repeat(992));
+        assert_eq!(
+            raised(&format!(
+                r#"x {{"verdict":"APPROVED","issues":[{{"line":{line}}}]}}"#
+            )),
+            r#"Traceback (most recent call last):
+  File "<stdin>", line 71, in <module>
+  File "<stdin>", line 53, in search
+  File "<stdin>", line 32, in held
+  File "<stdin>", line 32, in <listcomp>
+  File "json/__init__.py", line 238, in dumps
+    **kw).encode(obj)
+  File "json/encoder.py", line 199, in encode
+    chunks = self.iterencode(o, _one_shot=True)
+  File "json/encoder.py", line 257, in iterencode
+    return _iterencode(o, 0)
+RecursionError: maximum recursion depth exceeded while encoding a JSON object
 "#
         );
     });
@@ -398,13 +411,15 @@ fn the_two_awk_steps_match_mawk() {
         ("a", "a\n"),
         ("a\n", "a\n"),
         ("a\n\n", "a\n\n"),
-        ("```json\n{}\n ```\nx```\n", "{}\nx```\n"),
-        ("\t\r\u{b}\u{c}```\n``\n", "``\n"),
-        ("a\0b\n", "a\0b\n"),
+        ("```json\n{}\n ```\nx```\n", "`\n{}\n`\nx```\n"),
+        ("\t\r\u{b}\u{c}```\n``\n", "`\n``\n"),
+        ("a\0b\n", "a\u{1}b\n"),
+        ("\0```\n", "\u{1}```\n"),
     ] {
         let out = jq::drop_fences(input.as_bytes());
         assert_eq!(out, expect.as_bytes(), "{input:?}");
     }
+    assert_eq!(jq::countable(b"a\0\x7f\x80\xf0\"\xff\n"), b"a?\x7f??\"?\n");
     for (input, expect) in [
         ("", ""),
         ("x\ny\n", ""),

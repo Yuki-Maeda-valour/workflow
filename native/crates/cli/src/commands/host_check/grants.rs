@@ -1,4 +1,4 @@
-//! `grants` と `component-policy` の本体(`host-check.py`:1780-1794・:2091-2145)。
+//! `grants` と `component-policy` の本体(`host-check.py`:1780-1794・:2091-2152)。
 //!
 //! - 検査の順は、出る理由を決めるので、旧版のまま変えない。
 //! - `grants` の部品ごとの検査では、`Unclear` だけを固定の 1 行に置き換える(規則の値を出さない)。ほかの失敗は外へ出す。
@@ -54,6 +54,24 @@ fn is_absolute(path: &PyValue) -> Result<bool, PyException> {
     }
 }
 
+/// 旧版の `MAX_BUNDLED_BINARY`(控えを作る側の 1 ファイルの上限と同じ)。
+const MAX_BUNDLED_BINARY: i64 = 16 * 1024 * 1024;
+/// 旧版の `BUNDLED_BINARIES`(配る実行ファイル)。この 3 つだけ、`MAX_TEXT` を超えて読む。
+const BUNDLED_BINARIES: [&str; 3] = [
+    "plugin/bin/dev-workflow/linux-x86_64/dev-workflow",
+    "plugin/bin/dev-workflow/linux-arm64/dev-workflow",
+    "plugin/bin/dev-workflow/macos-universal/dev-workflow",
+];
+
+/// 控えの中の plugin の 1 ファイルを読む上限。
+fn held_limit(key: &[u32]) -> i64 {
+    if BUNDLED_BINARIES.iter().any(|name| lit(name) == key) {
+        MAX_BUNDLED_BINARY
+    } else {
+        MAX_TEXT
+    }
+}
+
 /// 控えの中の plugin(ホストに付いてくる物の写し)のファイルを、控えたハッシュ値と照らして読む。
 fn held_copies(cx: &Cx<'_>, state: &PyDict, found: &mut Vec<Component>) -> Result<(), PyException> {
     let Some(copy) = state.get_str("copy").and_then(as_text) else {
@@ -72,7 +90,7 @@ fn held_copies(cx: &Cx<'_>, state: &PyDict, found: &mut Vec<Component>) -> Resul
             continue;
         }
         let path = concat(&[copy, &[0x2f], relative]);
-        let raw = read_regular(cx, &text(path.clone()), MAX_TEXT)?;
+        let raw = read_regular(cx, &text(path.clone()), held_limit(key))?;
         let held = entry
             .get(2)
             .ok_or_else(|| PyException::new("IndexError", "list index out of range"))?;
@@ -276,6 +294,25 @@ mod tests {
 
     const HEAD: &str =
         "Stop: skill・command の allowed-tools が無人のイテレーションの権限を広げうる:";
+
+    #[test]
+    fn only_the_three_bundled_binaries_have_the_larger_limit() {
+        for name in BUNDLED_BINARIES {
+            assert_eq!(held_limit(&cps(name)), 16 * 1024 * 1024, "{name}");
+        }
+        for name in [
+            "plugin/bin/dev-workflow/linux-x86_64/dev-workflow2",
+            "plugin/bin/dev-workflow/linux-x86_64/x/dev-workflow",
+            "plugin/bin/dev-workflow/linux-riscv64/dev-workflow",
+            "plugin/x/bin/dev-workflow/linux-x86_64/dev-workflow",
+            "plugin/bin/dev-workflow/SHA256SUMS",
+            "plugin//bin/dev-workflow/linux-x86_64/dev-workflow",
+            "bin/dev-workflow/linux-x86_64/dev-workflow",
+            "",
+        ] {
+            assert_eq!(held_limit(&cps(name)), MAX_TEXT, "{name}");
+        }
+    }
 
     #[test]
     fn at_most_fifty_lines_are_shown() {

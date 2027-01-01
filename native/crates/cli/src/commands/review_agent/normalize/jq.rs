@@ -19,28 +19,33 @@ use std::os::fd::{AsFd, OwnedFd};
 const PICKED: &[u8] = b"picked.json";
 const ERRORS: &[u8] = b"jq.err";
 const INNER: &[u8] = b"inner.txt";
+/// 名前を数えるための、生出力の写し(1125 行の `tr`)。
+const NAMES: &[u8] = b"names.txt";
 
-/// 写像(1077〜1091 行の `JQ_MAP` の値)。
+/// 写像(1074〜1092 行の `JQ_MAP` の値)。
 pub const MAP: &str = r#"
-  (if (.issues? | type) == "array" then .issues else [] end) as $iss
-| ([ $iss[] | select(type == "object") |
-     { file: ((.file // .path // "") | tostring),
-       line: (.line? // null),
-       category: ((.category // "") | tostring),
-       severity: ((.severity // "minor") | tostring),
+def names($w): split($w) as $p | reduce range(1; $p | length) as $i (0;
+  if ($p[$i - 1] | test("(?:\"|\\\\u0022)\\z")) and ($p[$i] | test("\\A\\\\*(?:\"|u0022)(?:[ \t\r\n]|\\\\+(?:[nrt]|u00(?:20|09|0[aAdD])))*(?::|\\\\+u003[aA])")) then . + 1 else . end);
+def size: names("verdict") + names("issues")
+  + ([split("\\u00")[1:][] | select(test("\\A(?:3[0-9]|4[1-9a-fA-F]|5[0-9aAcC]|6[1-9a-fA-F]|7[0-9aA])"))] | length);
+if ($raw | size) > (map(tojson | size) | add) then error("size") else . end
+| if ([.. | objects | select(has("verdict") or has("issues"))] | length) > length then error("nest") else . end
+| map((.verdict | tostring | ascii_upcase) as $verdict
+  | (if .issues == null then [] else .issues end) as $issues
+  | if ($verdict == "APPROVED" or $verdict == "CHANGES_REQUESTED")
+      and ($issues | type) == "array" and all($issues[]; type == "object") then . else error("shape") end
+  | { verdict: $verdict, issues: [ $issues[] |
+     { file: ((.file // .path // "") | tostring), line: (.line? // null),
+       category: ((.category // "") | tostring), severity: ((.severity // "minor") | tostring),
        description: ((.description // .issue // "") | tostring),
-       suggestion: ((.suggestion // .fix // "") | tostring) } ]) as $norm
-| ((.verdict? // "") | tostring | ascii_upcase) as $rawv
-| { verdict: (if $rawv == "APPROVED" or $rawv == "CHANGES_REQUESTED" then $rawv
-              elif ($norm | length) > 0 then "CHANGES_REQUESTED"
-              else "APPROVED" end),
-    issues: $norm }
+       suggestion: ((.suggestion // .fix // "") | tostring) } ] })
+| . as $all | if all(.[]; . == $all[0]) then .[0] else error("differ") end
 "#;
-/// 指摘の JSON らしい最初の 1 個を選ぶ(1118 行)。
+/// `verdict` か `issues` を持つ物だけの配列にする(1118 行)。
 pub const PICK: &str =
-    r#"map(select(type == "object" and (has("verdict") or has("issues")))) | first // empty"#;
+    r#"map(select(type == "object" and (has("verdict") or has("issues")))) | select(length > 0)"#;
 /// 元の verdict(1123 行)。
-pub const ORIGINAL: &str = r#"(.verdict? // "") | tostring"#;
+pub const ORIGINAL: &str = r#"(.[0].verdict? // "") | tostring"#;
 /// 封筒の中の文字列(1136 行)。
 pub const OPEN: &str = r#"map(select(type == "object" and (has("result") or has("response") or has("output") or has("text") or has("message") or has("content")))) | first // {} | (.result // .response // .output // .text // .message // .content // empty)"#;
 /// 形の確かめ(1180 行)。
@@ -76,6 +81,8 @@ struct Call {
     site: Site,
     notice: Notice,
     arguments: &'static [&'static str],
+    /// `arguments` の後ろにパスを付ける、正規化で作ったファイル。
+    last: Option<&'static [u8]>,
     input: Input,
     output: Output,
     errors: Errors,
@@ -83,15 +90,15 @@ struct Call {
 
 const PICK_NOTICE: Notice = notice(
     sites::JQ_FUNCTION,
-    br#"jq -s 'map(select(type == "object" and (has("verdict") or has("issues")))) | first // empty' < "$1" > "$TMP_DIR/picked.json" 2>> "$TMP_DIR/jq.err""#,
+    br#"jq -s 'map(select(type == "object" and (has("verdict") or has("issues")))) | select(length > 0)' < "$1" > "$TMP_DIR/picked.json" 2>> "$TMP_DIR/jq.err""#,
 );
 const VERDICT_NOTICE: Notice = notice(
     sites::JQ_FUNCTION,
-    br#"jq -r '(.verdict? // "") | tostring' < "$TMP_DIR/picked.json" > "$TMP_DIR/raw_verdict.txt" 2> /dev/null"#,
+    br#"jq -r '(.[0].verdict? // "") | tostring' < "$TMP_DIR/picked.json" > "$TMP_DIR/raw_verdict.txt" 2> /dev/null"#,
 );
 const MAP_NOTICE: Notice = notice(
     sites::JQ_FUNCTION,
-    br#"jq "$JQ_MAP" < "$TMP_DIR/picked.json" > "$NORM_OUT" 2>> "$TMP_DIR/jq.err""#,
+    br#"jq "$JQ_MAP" --rawfile raw "$TMP_DIR/names.txt" < "$TMP_DIR/picked.json" > "$NORM_OUT" 2>> "$TMP_DIR/jq.err""#,
 );
 const OPEN_NOTICE: Notice = notice(
     sites::JQ_NORMALIZE_FUNCTION,
@@ -156,6 +163,7 @@ fn convert(shell: &mut Shell, room: &mut Room<'_>, tool: &mut Tool) -> Flow<bool
             site: sites::JQ_INNER,
             notice: OPEN_NOTICE,
             arguments: &["-r", "-s", OPEN],
+            last: None,
             input: Input::Raw,
             output: Output::Made(INNER),
             errors: Errors::Null,
@@ -193,6 +201,7 @@ fn pick(shell: &mut Shell, room: &mut Room<'_>, tool: &mut Tool, input: Input) -
             site: sites::JQ_PICK,
             notice: PICK_NOTICE,
             arguments: &["-s", PICK],
+            last: None,
             input,
             output: Output::Made(PICKED),
             errors: Errors::Kept,
@@ -209,6 +218,7 @@ fn pick(shell: &mut Shell, room: &mut Room<'_>, tool: &mut Tool, input: Input) -
             site: sites::JQ_VERDICT,
             notice: VERDICT_NOTICE,
             arguments: &["-r", ORIGINAL],
+            last: None,
             input: Input::Made(PICKED),
             output: Output::Made(VERDICT),
             errors: Errors::Null,
@@ -222,6 +232,10 @@ fn pick(shell: &mut Shell, room: &mut Room<'_>, tool: &mut Tool, input: Input) -
         }
         shell.checkpoint()?;
     }
+    // 旧版の `tr` は副シェルの中なので、親の環境は作り直さない。
+    if !step(shell, room, Input::Raw, NAMES, countable)? {
+        return Ok(false);
+    }
     let mapped = run(
         shell,
         room,
@@ -229,7 +243,8 @@ fn pick(shell: &mut Shell, room: &mut Room<'_>, tool: &mut Tool, input: Input) -
         &Call {
             site: sites::JQ_MAP,
             notice: MAP_NOTICE,
-            arguments: &[MAP],
+            arguments: &[MAP, "--rawfile", "raw"],
+            last: Some(NAMES),
             input: Input::Made(PICKED),
             output: Output::Made(NORMALIZED),
             errors: Errors::Kept,
@@ -250,6 +265,7 @@ pub fn shape_ok(shell: &mut Shell, room: &mut Room<'_>) -> Flow<bool> {
             site: sites::SHAPE_JQ,
             notice: SHAPE_NOTICE,
             arguments: &["-e", SHAPE],
+            last: None,
             input: Input::Made(NORMALIZED),
             output: Output::Null,
             errors: Errors::Null,
@@ -316,7 +332,14 @@ fn run(shell: &mut Shell, room: &mut Room<'_>, tool: &mut Tool, call: &Call) -> 
         (Ok(output), Ok(errors)) => (output, errors),
         (Err(errno), _) | (_, Err(errno)) => return refused(shell, b"/dev/null", errno),
     };
-    let pid = launch(shell, tool, call, [&input, &output, &errors])?;
+    let last = match call.last {
+        Some(name) => {
+            room.has_content(shell, name)?;
+            Some(room.path(name))
+        }
+        None => None,
+    };
+    let pid = launch(shell, tool, call, last, [&input, &output, &errors])?;
     drop((input, output, errors));
     let status = runner::wait_foreground(shell, pid)?;
     shell.run.last = Some(call.notice.command);
@@ -331,11 +354,18 @@ fn run(shell: &mut Shell, room: &mut Room<'_>, tool: &mut Tool, call: &Call) -> 
 }
 
 /// `jq` を起動する(起動はここだけ)。起動の失敗の文は、旧版の子と同じく、替えた後の標準エラーへ出る。
-fn launch(shell: &mut Shell, tool: &mut Tool, call: &Call, stdio: [&OwnedFd; 3]) -> Flow<i32> {
+fn launch(
+    shell: &mut Shell,
+    tool: &mut Tool,
+    call: &Call,
+    last: Option<Vec<u8>>,
+    stdio: [&OwnedFd; 3],
+) -> Flow<i32> {
     let path = tool.find(shell);
     let argv: Vec<Vec<u8>> = std::iter::once("jq")
         .chain(call.arguments.iter().copied())
         .map(|word| word.as_bytes().to_vec())
+        .chain(last)
         .collect();
     let mode = Mode {
         line: call.site.line,
@@ -377,24 +407,25 @@ fn extract(
     unfenced: &'static [u8],
     block: &'static [u8],
 ) -> Flow<bool> {
-    shell.world.rebuild_environment(sites::AWK_FENCE_LINE);
+    // 1 つ目の `awk` はパイプの中なので、親の環境は作り直さない。
     step(shell, room, input, unfenced, drop_fences)?;
     shell.world.rebuild_environment(sites::AWK_BLOCK_LINE);
     step(shell, room, Input::Made(unfenced), block, first_block)?;
     room.has_content(shell, block)
 }
 
-/// `awk '…' <入力> ><出力>`。出力を開けなければ何もしない。入力を読めなければ、読めた所までを処理する。
+/// `awk '…' <入力> ><出力>`。出力を開けなければ何もしない。入力を読めなければ、読めた所までを処理する。全部できたかを返す。
 fn step(
     shell: &mut Shell,
     room: &mut Room<'_>,
     input: Input,
     name: &[u8],
     work: fn(&[u8]) -> Vec<u8>,
-) -> Flow<()> {
+) -> Flow<bool> {
     let Ok(output) = room.create(shell, name, false)? else {
-        return shell.checkpoint();
+        return shell.checkpoint().map(|()| false);
     };
+    let mut whole = true;
     let mut data = Vec::new();
     match input {
         Input::Raw => {
@@ -404,20 +435,24 @@ fn step(
                 true
             })?;
             if !matches!(end, End::Done) {
-                return shell.checkpoint();
+                return shell.checkpoint().map(|()| false);
             }
         }
         Input::Made(name) => match room.reopen(shell, name)? {
             Ok(file) => {
                 data = match read_all(&file) {
-                    Ok(data) | Err((data, _)) => data,
+                    Ok(data) => data,
+                    Err((data, _)) => {
+                        whole = false;
+                        data
+                    }
                 };
             }
-            Err(_) => return shell.checkpoint(),
+            Err(_) => return shell.checkpoint().map(|()| false),
         },
     }
-    write_all(&output, &work(&data));
-    shell.checkpoint()
+    whole &= write_all(&output, &work(&data));
+    shell.checkpoint().map(|()| whole)
 }
 
 /// 行(`awk` の記録。最後の改行の後が空なら、行に数えない)。
@@ -426,7 +461,14 @@ fn records(data: &[u8]) -> impl Iterator<Item = &[u8]> {
         .map(|line| line.strip_suffix(b"\n").unwrap_or(line))
 }
 
-/// `/^[[:space:]]*```/ { next } { print }`。
+/// `tr '\000\200-\377' '?'`(1125 行。バイトごと)。
+pub fn countable(data: &[u8]) -> Vec<u8> {
+    data.iter()
+        .map(|b| if matches!(b, 1..=0x7f) { *b } else { b'?' })
+        .collect()
+}
+
+/// ``tr '\000' '\001' | awk '/^[[:space:]]*```/ { print "`"; next } { print }'``。
 pub fn drop_fences(data: &[u8]) -> Vec<u8> {
     let mut out = Vec::with_capacity(data.len() + 1);
     for line in records(data) {
@@ -436,9 +478,10 @@ pub fn drop_fences(data: &[u8]) -> Vec<u8> {
             .get(start..)
             .is_some_and(|rest| rest.starts_with(b"```"))
         {
+            out.extend_from_slice(b"`\n");
             continue;
         }
-        out.extend_from_slice(line);
+        out.extend(line.iter().map(|b| if *b == 0 { 1 } else { *b }));
         out.push(b'\n');
     }
     out

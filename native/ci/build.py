@@ -1091,6 +1091,7 @@ D3_PLATFORMS = ("linux-x86_64", "linux-arm64")
 D3_UNIVERSAL_PLATFORMS = ("macos-x86_64", "macos-arm64")
 D3_GUARD_CHECKERS = ("check_implement_guard.py", "check_implement_guard_take.py", "check_implement_guard_compare.py")
 D3_TIMEOUT = 1200
+D3_UNIVERSAL_TIMEOUT = 3000     # Intel の Mac の実測は 1,643 秒(run 53164201472・607 項目・4 つずつ並べた)
 
 
 def d3_guard_probe(name, product, work):
@@ -1104,8 +1105,9 @@ def d3_guard_probe(name, product, work):
             args.append("--require-strace")
         run(args, env=env, timeout=IMPLEMENT_GUARD_COMPARE_TIMEOUT if linux else IMPLEMENT_GUARD_COMPARE_UNIVERSAL_TIMEOUT)
     s3d_ci.prepare_tools(name, work)
-    run([sys.executable, "-B", ROOT / "native/ci/check_d3.py"],
-        env={**s3d_ci.environment(work), "DEV_WORKFLOW_TEST_NATIVE_BINARY": str(product)}, timeout=D3_TIMEOUT)
+    run([sys.executable, "-B", ROOT / "native/ci/check_d3.py", "--parallel"],
+        env={**s3d_ci.environment(work), "DEV_WORKFLOW_TEST_NATIVE_BINARY": str(product)},
+        timeout=D3_TIMEOUT if linux else D3_UNIVERSAL_TIMEOUT)
 
 
 def d3_linux_product(command, name, downloads, work):

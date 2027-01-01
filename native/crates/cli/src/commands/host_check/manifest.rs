@@ -671,7 +671,8 @@ fn marketplace_entry(entry: &PyDict, depth: usize) -> Result<(), Refuse> {
 ///
 /// 外すのは、次のすべてが成り立つ plugin の root の `hooks/hooks.json` だけ。
 /// 1. skill の中の plugin でなく、中身が [`WORKFLOW_HOOKS_JSON`] とバイトで同じ。
-/// 2. 同じ root の plugin.json が 1 つで、`name` が `dev-workflow`(読めない JSON は、理由を出さずに見送る)。
+/// 2. 同じ root の本物の plugin.json がちょうど 1 つで、`name` が `dev-workflow`(仮の `selected-entry` は数えず、`name` だけ見る。
+///    読めない JSON は、理由を出さずに見送る)。
 /// 3. 同じ root の `hooks/` の下のファイルの集合と中身が、`source` が `workflow` のただ 1 つの root と同じで、
 ///    その root の `hooks/hooks.json` も [`WORKFLOW_HOOKS_JSON`] と同じ。
 pub fn workflow_hook_exemptions(
@@ -717,22 +718,38 @@ pub fn workflow_hook_exemptions(
         {
             continue;
         }
-        let manifests: Vec<&&Component> = plugins
+        let held: Vec<&&Component> = plugins
             .iter()
             .filter(|other| other.root == item.root && other.relative == cps(MANIFEST_RELATIVE))
             .collect();
-        let [manifest] = manifests[..] else { continue };
-        let manifest = match strict_json(&manifest.raw, Label::PLUGIN_JSON, depth + 1) {
-            Ok(manifest) => manifest,
-            Err(Refuse::Unclear(_)) => continue,
-            Err(error) => return Err(error),
-        };
-        if manifest.as_dict().is_some_and(|manifest| {
-            manifest
-                .get_str("name")
-                .and_then(as_text)
-                .is_some_and(|name| name == cps(WORKFLOW_PLUGIN_NAME))
-        }) {
+        // 導入元の一覧の項目から作った仮の plugin.json(selected-entry)は数えない。名前だけは同じ条件を求める。
+        let real = held
+            .iter()
+            .filter(|other| !other.source_is("selected-entry"));
+        if real.count() != 1 {
+            continue;
+        }
+        let mut named = true;
+        for other in held {
+            let manifest = match strict_json(&other.raw, Label::PLUGIN_JSON, depth + 1) {
+                Ok(manifest) => manifest,
+                Err(Refuse::Unclear(_)) => {
+                    named = false;
+                    break;
+                }
+                Err(error) => return Err(error),
+            };
+            named = manifest.as_dict().is_some_and(|manifest| {
+                manifest
+                    .get_str("name")
+                    .and_then(as_text)
+                    .is_some_and(|name| name == cps(WORKFLOW_PLUGIN_NAME))
+            });
+            if !named {
+                break;
+            }
+        }
+        if named {
             exempt.insert(item.key.clone());
         }
     }

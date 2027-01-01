@@ -8,7 +8,7 @@
 //! - 子の環境は、`GIT_CONFIG_KEY_*`・`GIT_CONFIG_VALUE_*`・`GIT_CONFIG_COUNT`・`GIT_CONFIG_PARAMETERS` を除き、
 //!   `GIT_CONFIG_NOSYSTEM=1`・`GIT_CONFIG_GLOBAL`・`GIT_CONFIG_SYSTEM`(`/dev/null`)・`GIT_TERMINAL_PROMPT=0`・
 //!   `GIT_NO_LAZY_FETCH=1` を足す。Mac の旧 Python が子の環境へ自分で足す `__CF_USER_TEXT_ENCODING` は再現しない。
-use super::budget::{EnvBudget, MAX_ENTRIES, MAX_FILE};
+use super::budget::{EnvBudget, MAX_ENTRIES, MAX_GIT_OUTPUT};
 use super::error::{PyException, from_io};
 use super::fsio::{absolute, site};
 use super::pyops::Cps;
@@ -235,14 +235,14 @@ fn exchange(
                 }
             } else {
                 let Some(out) = &child.stdout else { continue };
-                let room = (MAX_FILE as usize + 1).saturating_sub(output.len());
+                let room = (MAX_GIT_OUTPUT as usize + 1).saturating_sub(output.len());
                 let mut buffer = vec![0u8; CHUNK.min(room)];
                 let got = os::retry(|| os::read(out.as_fd(), &mut buffer)).map_err(os_failure)?;
                 if got == 0 {
                     child.close_stdout();
                 } else {
                     output.extend_from_slice(&buffer[..got]);
-                    if output.len() as u64 > MAX_FILE {
+                    if output.len() as u64 > MAX_GIT_OUTPUT {
                         return Err(stop("Git 設定の解析出力がバイト上限を超える"));
                     }
                 }
@@ -695,15 +695,15 @@ mod tests {
         let exact = write_script(
             &dir.0,
             "exact",
-            &format!("#!/bin/sh\nhead -c {MAX_FILE} /dev/zero\n"),
+            &format!("#!/bin/sh\nhead -c {MAX_GIT_OUTPUT} /dev/zero\n"),
         );
         let mut budget = EnvBudget::new();
         let out = git_config_output(&argv_of(&exact), b"", &sh_env(), &mut budget).unwrap();
-        assert_eq!(out.len() as u64, MAX_FILE);
+        assert_eq!(out.len() as u64, MAX_GIT_OUTPUT);
         let over = write_script(
             &dir.0,
             "over",
-            &format!("#!/bin/sh\nhead -c {} /dev/zero\n", MAX_FILE + 1),
+            &format!("#!/bin/sh\nhead -c {} /dev/zero\n", MAX_GIT_OUTPUT + 1),
         );
         let error = git_config_output(&argv_of(&over), b"", &sh_env(), &mut budget).unwrap_err();
         assert_eq!(message(&error), "Git 設定の解析出力がバイト上限を超える");

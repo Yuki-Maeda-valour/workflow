@@ -5610,6 +5610,29 @@ check "H46 安全なactive定義: prove" 0 "$RC"
 newrec h46-active-dry
 run_loop h46-active-dry "SELFTEST_PLUGINS_FILE=$W/h46-active.json" -- --repo "$R" --dry-run "${COMMON_ARGS[@]}"
 check "H46 安全なactive定義: 別runの証明一致" 0 "$RC"
+# #634: ホスト CLI の本体に入っている plugin(id が `<名>@builtin` で installPath のキーが無い)は通し、証明に結び付ける。
+h46_builtin() { # $1=出力 $2=版 $3=足す項目
+  printf '[{"id":"cc-plugin-one@builtin","version":"%s","scope":"user","enabled":true,"defaultEnabled":true},{"id":"h46-local","scope":"user","enabled":true,"installPath":"%s"}%s]' "$2" "$H46PLUGIN" "$3" >"$1"
+}
+h46_builtin "$W/h46-builtin.json" unknown ''
+newrec h46-builtin-prove
+run_loop h46-builtin-prove "SELFTEST_PLUGINS_FILE=$W/h46-builtin.json" -- --repo "$R" --prove-host "${COMMON_ARGS[@]}"
+check "H46 内蔵の plugin がある一覧: prove" 0 "$RC"
+newrec h46-builtin-dry
+run_loop h46-builtin-dry "SELFTEST_PLUGINS_FILE=$W/h46-builtin.json" -- --repo "$R" --dry-run "${COMMON_ARGS[@]}"
+check "H46 内蔵の plugin がある一覧: 別runの証明一致" 0 "$RC"
+h46_builtin "$W/h46-builtin-version.json" 2 ''
+h46_builtin "$W/h46-builtin-added.json" unknown ',{"id":"cc-plugin-two@builtin","version":"unknown","scope":"user","enabled":true}'
+h46_builtin "$W/h46-builtin-null.json" unknown ',{"id":"cc-plugin-two@builtin","enabled":true,"installPath":null}'
+h46_builtin "$W/h46-builtin-other.json" unknown ',{"id":"cc-plugin-two@builtin2","enabled":true}'
+for kind in version added null other; do
+  newrec "h46-builtin-$kind"
+  run_loop "h46-builtin-$kind" "SELFTEST_PLUGINS_FILE=$W/h46-builtin-$kind.json" -- --repo "$R" --dry-run "${COMMON_ARGS[@]}"
+  check "H46 内蔵の plugin の一覧の違い($kind): 拒否" 20 "$RC"
+  case "$kind" in version|added) want_reason=host-proof ;; *) want_reason=environment ;; esac
+  has "H46 内蔵の plugin の一覧の違い($kind): 理由" "$OUT" "ERROR [$want_reason]"
+  check "H46 内蔵の plugin の一覧の違い($kind): session 0件" "" "$(cat "$REC/child-starts.log" 2>/dev/null)"
+done
 printf '\nchanged\n' >>"$H46PLUGIN/skills/safe/SKILL.md"
 newrec h46-active-changed
 run_loop h46-active-changed "SELFTEST_PLUGINS_FILE=$W/h46-active.json" -- --repo "$R" --dry-run "${COMMON_ARGS[@]}"
@@ -5627,6 +5650,47 @@ check "H46 自身の決まった hook: prove" 0 "$RC"
 newrec h46-own-hook-dry
 run_loop h46-own-hook-dry -- --repo "$R" --dry-run "${COMMON_ARGS[@]}"
 check "H46 自身の決まった hook: 別runの証明一致" 0 "$RC"
+# 導入元の一覧(marketplace)から入れた形。選んだ項目から作る仮の plugin.json は数えない。
+H46OCFG="$W/h46-own-config"; H46OMARKET="$W/h46-own-market"; H46OINSTALL="$W/h46-own-installed"
+mkdir -p "$H46OCFG/plugins" "$H46OMARKET/.claude-plugin"
+for root in "$H46OMARKET/own" "$H46OINSTALL"; do
+  mkdir -p "$root/.claude-plugin"
+  printf '{"name":"dev-workflow"}' >"$root/.claude-plugin/plugin.json"
+  cp -R "$PLUG/hooks" "$root/hooks"
+done
+printf '{"plugins":[{"name":"dev-workflow","source":"./own"}]}' >"$H46OMARKET/.claude-plugin/marketplace.json"
+printf '{"m":{"installLocation":"%s"}}' "$H46OMARKET" >"$H46OCFG/plugins/known_marketplaces.json"
+printf '{"plugins":{"dev-workflow@m":[{"scope":"user","installPath":"%s"}]}}' "$H46OINSTALL" >"$H46OCFG/plugins/installed_plugins.json"
+# 版は loop.sh 自身と同じにする(違えば、版の照合で先に止まる)。
+printf '[{"id":"dev-workflow@m","scope":"user","enabled":true,"version":"%s","installPath":"%s"}]' "$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["version"])' "$PLUG/.claude-plugin/plugin.json")" "$H46OINSTALL" >"$W/h46-own-active.json"
+H46OENV=("CLAUDE_CONFIG_DIR=$H46OCFG" "SELFTEST_PLUGINS_FILE=$W/h46-own-active.json")
+newrec h46-own-market
+run_loop h46-own-market "${H46OENV[@]}" -- --repo "$R" --prove-host "${COMMON_ARGS[@]}"
+check "H46 導入元から入れた自身の hook: prove" 0 "$RC"
+# #634: 同じ版と場所のまま、利用者の範囲とプロジェクトの範囲の両方に導入した形。内蔵の plugin も一覧にある。
+python3 - "$W/h46-own-active.json" "$H46OCFG/plugins/installed_plugins.json" "$W/h46-own-scopes" <<'PY_SCOPES'
+import json,sys
+one=json.load(open(sys.argv[1]))[0]
+two={**one,'scope':'project'}
+builtin={'id':'cc-plugin-one@builtin','version':'unknown','scope':'user','enabled':True}
+json.dump({'plugins':{one['id']:[{'scope':scope,'installPath':one['installPath']} for scope in ('user','project')]}},open(sys.argv[2],'w'))
+for name,items in (('both',[one,two,builtin]),('unknown',[one,{**two,'scope':'managed'},builtin])):
+    json.dump(items,open(sys.argv[3]+'-'+name+'.json','w'))
+PY_SCOPES
+for mode in --prove-host --dry-run; do
+  newrec "h46-own-scopes$mode"
+  run_loop "h46-own-scopes$mode" "CLAUDE_CONFIG_DIR=$H46OCFG" "SELFTEST_PLUGINS_FILE=$W/h46-own-scopes-both.json" -- --repo "$R" "$mode" "${COMMON_ARGS[@]}"
+  check "H46 2 つの範囲に導入した自身の plugin: $mode" 0 "$RC"
+done
+newrec h46-own-scopes-unknown
+run_loop h46-own-scopes-unknown "CLAUDE_CONFIG_DIR=$H46OCFG" "SELFTEST_PLUGINS_FILE=$W/h46-own-scopes-unknown.json" -- --repo "$R" --prove-host "${COMMON_ARGS[@]}"
+check "H46 知らない範囲の重なり: 拒否" 20 "$RC"
+check "H46 知らない範囲の重なり: session 0件" "" "$(cat "$REC/child-starts.log" 2>/dev/null)"
+printf 'echo extra\n' >"$H46OINSTALL/hooks/extra.sh"
+newrec h46-own-market-extra
+run_loop h46-own-market-extra "${H46OENV[@]}" -- --repo "$R" --prove-host "${COMMON_ARGS[@]}"
+check "H46 導入元から入れた自身の hook に余分なファイル: 拒否" 20 "$RC"
+check "H46 導入元から入れた自身の hook に余分なファイル: session 0件" "" "$(cat "$REC/child-starts.log" 2>/dev/null)"
 cp "$PLUG/hooks/hooks.json" "$PLUG/hooks/tool-versions.sh" "$PLUG/hooks/tool-requirements.tsv" "$H46PLUGIN/hooks/"
 newrec h46-own-hook-copy
 run_loop h46-own-hook-copy "SELFTEST_PLUGINS_FILE=$W/h46-active.json" -- --repo "$R" --prove-host "${COMMON_ARGS[@]}"
@@ -5983,6 +6047,47 @@ run_loop h47-recheck "${H47PENV[@]}" SELFTEST_ENV_ATTACK=allow "SELFTEST_ALLOW_P
 check "H47 recheck: 設定変更で停止" 10 "$RC"
 has "H47 recheck: 保持設定の照合失敗" "$(report_of "$OUT")" 'plugin または利用者設定の照合に失敗'
 check "H47 recheck: 2 回目のイテレーションを起動しない" pr-a "$(calls)"
+fi
+
+if want binsize; then
+# 配る実行ファイルの大きさ: 配れる上限(1 本 8 MiB。validate.py)の 3 本で、証明から dry-run まで通る。
+# 3 本のほかのファイルは 4 MiB、3 本も 16 MiB を超えれば止まる
+newrepo binsize
+addtask pr-a
+commit
+# binsize_plug <名前> <大きさ> [<足すファイル> <大きさ>] → LOOP_BIN。3 本を後ろに 0 を足して広げ、SHA256SUMS を作り直す
+binsize_plug() {
+  local root="$W/plug-$1" target
+  rm -rf "$root"; cp -a "$PLUG" "$root"
+  for target in linux-x86_64 linux-arm64 macos-universal; do
+    truncate -s "$2" "$root/bin/dev-workflow/$target/dev-workflow" || return 1
+  done
+  ( cd "$root/bin/dev-workflow" && sed -E 's/^[0-9a-f]{64}  //' SHA256SUMS >"$root.names" \
+      && tr '\n' '\0' <"$root.names" | xargs -0 sha256sum -- >"$root.sums" && cat "$root.sums" >SHA256SUMS ) || return 1
+  if [ $# -gt 2 ]; then mkdir -p "$root/${3%/*}"; truncate -s "$4" "$root/$3" || return 1; fi
+  LOOP_BIN="$root/skills/ship-task/scripts/loop.sh"
+}
+newrec binsize
+t "大きさ: 3 本が 8 MiB の配布物を作れる" binsize_plug binsize 8388608
+run_loop binsize -- --repo "$R" --prove-host "${COMMON_ARGS[@]}"
+check "大きさ: 3 本が 8 MiB でも証明できる" 0 "$RC"
+run_loop binsize -- --repo "$R" --dry-run "${COMMON_ARGS[@]}"
+check "大きさ: 3 本が 8 MiB でも dry-run が最後まで通る" 0 "$RC"
+hasnt "大きさ: 権限の検査で止まらない" "$OUT" "[skill-grants]"
+# 3 本と名前の似た物
+t "大きさ: 名前の似た 4 MiB + 1 のファイルを足せる" binsize_plug binsize-other 5444192 bin/dev-workflow/macos-universal/dev-workflow2 4194305
+newrec binsize-other
+run_loop binsize -- --repo "$R" --dry-run "${COMMON_ARGS[@]}"
+check "大きさ: 3 本のほかが 4 MiB を超えれば止まる" 20 "$RC"
+has "大きさ: 3 本のほか: 理由" "$OUT" "[skill-grants]"
+has "大きさ: 3 本のほか: 上限" "$OUT" "読み取りの上限を超える"
+t "大きさ: 3 本が 16 MiB + 1 の配布物を作れる" binsize_plug binsize-over 16777217
+newrec binsize-over
+run_loop binsize -- --repo "$R" --dry-run "${COMMON_ARGS[@]}"
+check "大きさ: 3 本が 16 MiB を超えれば止まる" 20 "$RC"
+check "大きさ: 3 本が 16 MiB を超えれば補助の CLI も起動しない" "" "$(cat "$REC/aux.log" 2>/dev/null)"
+LOOP_BIN="$LOOP"
+rm -rf "$W/plug-binsize" "$W/plug-binsize-other" "$W/plug-binsize-over"
 fi
 
 # ════════════════ 後片付け ════════════════

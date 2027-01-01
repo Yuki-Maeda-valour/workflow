@@ -3583,7 +3583,7 @@
       ],
       "if": "${{ contains(fromJSON(needs.policy.outputs.jobs), 'mac-intel-tools-4') }}",
       "runs-on": "macos-15-intel",
-      "timeout-minutes": 110,
+      "timeout-minutes": 140,
       "steps": [
         {
           "name": "ソース SHA を取得",
@@ -3640,7 +3640,7 @@
           "name": "d3-guard-universal の検査",
           "id": "d3-guard-universal",
           "if": "${{ !cancelled() && contains(fromJSON(needs.policy.outputs.operations), 'd3-guard-universal') }}",
-          "timeout-minutes": 90,
+          "timeout-minutes": 120,
           "run": "python3 -B native/ci/build.py d3-guard-universal --platform macos-x86_64"
         }
       ],
@@ -4195,7 +4195,7 @@
       ],
       "if": "${{ contains(fromJSON(needs.policy.outputs.jobs), 'mac-apple-tools-1') }}",
       "runs-on": "macos-15",
-      "timeout-minutes": 235,
+      "timeout-minutes": 265,
       "steps": [
         {
           "name": "ソース SHA を取得",
@@ -4273,7 +4273,7 @@
           "name": "d3-guard-universal の検査",
           "id": "d3-guard-universal",
           "if": "${{ !cancelled() && contains(fromJSON(needs.policy.outputs.operations), 'd3-guard-universal') }}",
-          "timeout-minutes": 90,
+          "timeout-minutes": 120,
           "run": "python3 -B native/ci/build.py d3-guard-universal --platform macos-arm64"
         }
       ],

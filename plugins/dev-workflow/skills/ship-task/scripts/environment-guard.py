@@ -17,8 +17,9 @@ import sys
 import time
 import unicodedata
 
-MAX_FILE = 8 * 1024 * 1024
-MAX_TOTAL = 64 * 1024 * 1024
+MAX_FILE = 16 * 1024 * 1024
+MAX_TOTAL = 128 * 1024 * 1024
+MAX_GIT_OUTPUT = 8 * 1024 * 1024
 MAX_ENTRIES = 10000
 MAX_SECONDS = 15.0
 
@@ -599,12 +600,12 @@ def git_config_output(argv, raw, env, budget):
                     if not pending:
                         poll.unregister(stream); stream.close()
                 else:
-                    chunk = os.read(stream.fileno(), min(65536, MAX_FILE - len(output) + 1))
+                    chunk = os.read(stream.fileno(), min(65536, MAX_GIT_OUTPUT - len(output) + 1))
                     if not chunk:
                         poll.unregister(stream); stream.close()
                     else:
                         output.extend(chunk)
-                        if len(output) > MAX_FILE:
+                        if len(output) > MAX_GIT_OUTPUT:
                             raise Stop('Git 設定の解析出力がバイト上限を超える')
         try:
             code = proc.wait(timeout=max(.01, deadline - time.monotonic()))
@@ -905,19 +906,30 @@ def plugin_inventory(raw):
                        parse_constant=lambda unused: (_ for _ in ()).throw(Stop('plugin 一覧の形式が不正')))
     if not isinstance(value, list):
         raise Stop('有効 plugin 一覧が配列でない')
-    active, ids = [], set()
+    active, ids, scopes = [], {}, ('user', 'project', 'local')
     for item in value:
         if not isinstance(item, dict) or not isinstance(item.get('enabled', True), bool):
             raise Stop('plugin 一覧の項目が不正')
         if not item.get('enabled', True):
             continue
-        install = item.get('installPath')
-        if not isinstance(install, str) or not Path(install).is_absolute():
+        install, plugin_id = item.get('installPath'), item.get('id')
+        # ホスト CLI の本体に入っている plugin だけは installPath のキーが無い(id は `<名>@builtin`。#634)。
+        builtin = ('installPath' not in item and isinstance(plugin_id, str) and plugin_id.count('@') == 1
+                   and plugin_id.endswith('@builtin') and plugin_id != '@builtin')
+        if not builtin and (not isinstance(install, str) or not Path(install).is_absolute()):
             raise Stop('有効 plugin の installPath を解決できない')
-        plugin_id = item.get('id')
-        if not isinstance(plugin_id, str) or not plugin_id or plugin_id in ids:
+        if not isinstance(plugin_id, str) or not plugin_id:
             raise Stop('有効 plugin の ID が一意でない')
-        ids.add(plugin_id)
+        # 同じ plugin を別の範囲にも導入した形(#634)。版と installPath が同じで、範囲だけが違う項目を通す。どの項目も一覧の控えに残す。
+        version, scope = item.get('version'), item.get('scope')
+        if plugin_id in ids:
+            first_install, first_version, seen = ids[plugin_id]
+            if plugin_id.endswith('@builtin') or not isinstance(version, str) or version != first_version or install != first_install \
+                    or scope not in scopes or seen[0] not in scopes or scope in seen:
+                raise Stop('有効 plugin の ID が一意でない')
+            seen.append(scope)
+        else:
+            ids[plugin_id] = (install, version, [scope])
         active.append(item)
     return sorted(active, key=lambda x: json.dumps(x, sort_keys=True))
 
@@ -935,6 +947,9 @@ def _component_inventory(specs, inventory, budget, entries, blobs):
 
     config = specs.get('host_paths', {}).get('config')
     for item in inventory or []:
+        # 内蔵の plugin には控えるフォルダが無い。一覧の項目だけを控え、本体はホスト CLI の実体の照合に任せる。
+        if isinstance(item, dict) and 'installPath' not in item and str(item.get('id')).endswith('@builtin'):
+            continue
         path = str(absolute(item['installPath']))
         plugin = item.get('id')
         if not isinstance(plugin, str) or not plugin:

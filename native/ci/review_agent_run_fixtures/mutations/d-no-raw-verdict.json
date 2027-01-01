@@ -1,7 +1,7 @@
 {
  "name": "d-no-raw-verdict",
  "group": "Python の道",
- "case": "別の語",
+ "case": "長いs",
  "required": "元の verdict の行を落とす",
  "about": "ログに、元の verdict の行を書かない",
  "file": "native/crates/cli/src/commands/review_agent/normalize/mod.rs",

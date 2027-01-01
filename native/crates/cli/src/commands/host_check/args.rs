@@ -100,7 +100,7 @@ fn sub(name: &'static str, options: Vec<Opt>) -> subcommand_args::Command {
     }
 }
 
-/// 旧版の `main` が作る parser の並び(`host-check.py`:2148-2186。登録の順が、選択肢の表示の順になる)。
+/// 旧版の `main` が作る parser の並び(`host-check.py`:2155-2193。登録の順が、選択肢の表示の順になる)。
 fn table() -> Table {
     let commands = vec![
         sub("identity", vec![required("--host")]),

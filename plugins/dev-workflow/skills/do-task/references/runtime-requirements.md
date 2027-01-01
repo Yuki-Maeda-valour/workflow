@@ -16,7 +16,7 @@ hook は配置しないので、一覧と確かめのスクリプトは、この
 | bash | 4.4 | 条件つき | 無人ループ(loop.sh) |
 | python3 | 3.10 | 必須 | 補助スクリプト全般と診断 |
 | PyYAML | - | 条件つき | profile(.claude/project-profile.yml)があるとき |
-| jq | 1.5 | 任意 | python3 が無いときだけ、外部のレビュアーの出力を読む |
+| jq | 1.6 | 任意 | python3 が無いときだけ、外部のレビュアーの出力を読む |
 | GNU coreutils | - | 必須 | 補助スクリプト全般 |
 | GNU coreutils | 8.30 | 条件つき | タスク本文の復元(restore-taskmd) |
 | GNU findutils | - | 必須 | 補助スクリプト全般 |
@@ -170,7 +170,7 @@ bash "<プラグインルート>/bin/dev-workflow/launch.sh" implement-guard <�
 | 終了値 1(未設定)か、出力が `legacy` | 旧版を直接起動する(`bash {do-task の}scripts/diff-snapshot.sh …`・`bash {do-task の}scripts/implement-guard.sh …`)。報告に「共通入口が無いので、旧版を直接起動した」と書く |
 | `rust`・空文字・ほかの値 | 起動せずに止め、入口が無いことを報告する |
 
-`DEV_WORKFLOW_ENGINE` を設定していない人に変わるのは、次の 6 つである。
+`DEV_WORKFLOW_ENGINE` を設定していない人に変わるのは、次の 7 つである。
 
 | 変わる所 | 前(旧版の直接の起動) | 今(共通入口) |
 |---|---|---|
@@ -178,8 +178,9 @@ bash "<プラグインルート>/bin/dev-workflow/launch.sh" implement-guard <�
 | `BASH_ENV`(bash が起動時に読むファイル)を設定している | 1 回読まれる | 入口と旧版で 2 回読まれる |
 | 起動の前に作業場所が消えた | bash の警告が 1 行 | 2 行。終了値は同じ |
 | bash の起動時の表示を増やす設定をしている(入っていない地域設定・範囲外の `BASH_COMPAT`・無効な `BASH_XTRACEFD`・`xtrace` か `verbose` を入れて export した `SHELLOPTS`) | 旧版の分だけが標準エラーに出る | 入口の分も出る。終了値は同じ。`xtrace` と `BASH_XTRACEFD=1` を重ねると、入口が終了 1 で止まる |
-| 旧版の `.sh` の字面だけを許す許可の設定をしている | 許される | `bash "<プラグインルート>/bin/dev-workflow/launch.sh" …` を許す設定が要る |
-| 無人ループの環境の照合で読む量 | 最大 37.4 MiB(4.56.0) | 実行ファイルが大きくなった分だけ増える。上限の 64 MiB は同じ(ほかのプラグインの分も入る) |
+| 旧版の `.sh` の字面だけを許す許可の設定をしている | 許される | 道具の名前まで書いて許す設定が要る(`bash "<プラグインルート>/bin/dev-workflow/launch.sh" diff-snapshot …` と `bash "<プラグインルート>/bin/dev-workflow/launch.sh" implement-guard …`。使う道具の分だけ)。入口はほかの道具も起動するので、名前を省いて許さない |
+| 旧版の名前(`diff-snapshot.sh`・`implement-guard.sh`)を書いて止める設定をしている(拒否・毎回の確認・コマンドの字面を見る hook) | 止まる | 起動の字面に旧版の名前が出ないので、当たらなくなる見込み(実際のホストでは未確認)。止め続けるには、上の行の 2 つの形を止める規則を足す。旧版の名前の規則も残す |
+| 無人ループの環境の照合で読む量 | 最大 37.4 MiB(4.56.0) | 実行ファイルが大きくなった分だけ増える。上限は、合計 64 MiB から 128 MiB へ、1 ファイル 8 MiB から 16 MiB へ上げた(ほかのプラグインの分も入る) |
 
 ### 失敗したときに戻す手順
 

@@ -1204,6 +1204,30 @@ class StageC5(unittest.TestCase):
         self.assertEqual(len(commits), 1)
         self.assertIn('*QUIET', commits[0][:commits[0].index("'commit'")])
 
+    def test_mutation_input_survives_a_second_boundary(self):
+        """commitとハードリンクの間に秒をまたいでも、余分なgit diffがindexを変えない。そろえないと変わることも見る。"""
+        def cross(secret):
+            # ファイルの時刻は`time.time()`より少し遅れることがあるので、秒の変わり目から0.1秒の余裕を置く。
+            changed = int(secret.stat().st_ctime)
+            while time.time() < changed + 1.1:
+                time.sleep(0.01)
+        original = subject.Fixture.git
+        def skip(fixture, *args, **options):
+            return b'' if args[0] == 'update-index' else original(fixture, *args, **options)
+        for aligned in (True, False):
+            with self.subTest(aligned=aligned), tempfile.TemporaryDirectory() as root, self.closed(), \
+                    mock.patch.object(subject.Fixture, 'git', original if aligned else skip):
+                fixture, secret, alias = subject.mutation_fixture(root, committed=cross)
+                self.assertEqual(secret.stat().st_ino, alias.stat().st_ino)
+                before = fixture.input_state()
+                subprocess.run(['git', '-C', str(fixture.repo), 'diff', '--name-only', 'HEAD', '--', '.env'],
+                               env=fixture.env, stdout=subprocess.DEVNULL, check=True)
+                if aligned:
+                    unchanged(before, fixture.input_state())
+                else:
+                    with self.assertRaisesRegex(AssertionError, 'index・設定・入力の実体または内容'):
+                        unchanged(before, fixture.input_state())
+
     def test_launch_before_closing_is_rejected(self):
         from diff_snapshot_fixtures import closed_env, compare
         with mock.patch.dict(closed_env._state, {'closed': False}):
@@ -2518,7 +2542,22 @@ class PartProcesses(unittest.TestCase):
     def kill_recorded(self, pids):
         """このテストが起動し、番号を記録したプロセスだけを片付ける(後始末の試しが落ちたときに残さない)。"""
         for pid in self.alive(pids):
-            os.kill(pid, signal.SIGKILL)
+            # 一覧を取った後に自分で終わったプロセスだけは済みと扱う。ほかの失敗(権限など)は隠さない。
+            with contextlib.suppress(ProcessLookupError):
+                os.kill(pid, signal.SIGKILL)
+
+    def test_cleanup_skips_only_a_process_that_already_ended(self):
+        # 一覧を取ってから止めるまでの間に終わった子(回収まで済ませるので、番号はもう無い)。
+        ended = subprocess.Popen(['true'])
+        ended.wait()
+        left = subprocess.Popen(['sleep', '300'])
+        self.addCleanup(lambda: (left.kill(), left.wait()))
+        order = [ended.pid, left.pid]
+        with mock.patch.object(self, 'alive', return_value=order):
+            self.kill_recorded(set(order))
+            self.assertEqual(-signal.SIGKILL, left.wait(timeout=30))
+            with mock.patch.object(os, 'kill', side_effect=PermissionError), self.assertRaises(PermissionError):
+                self.kill_recorded(set(order))
 
     def test_limit_in_a_part_or_in_the_parent_fails_and_leaves_no_descendant(self):
         (self.work / 'mode').write_text('hang')

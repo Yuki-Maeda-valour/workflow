@@ -410,8 +410,8 @@ D3_JOBS = (
     ("d3-snapshot-universal", "d3-snapshot-universal", {"macos-x86_64", "macos-arm64"}, ["combine", "mac-tools"]),
 )
 # 上限(分)= 内側の上限の和 + 準備 < ジョブの上限。d3-guard は 50 × 3 + 20 + 5 = 175 < 180 分、
-# d3-guard-universal は 15 × 3 + 20 + 15(道具の用意)= 80 < 90 分。d3-snapshot の 2 つは、S3D の 1 回分と同じ 120 + 30 = 150 分。
-D3_TIMEOUTS = {"d3-guard": 180, "d3-guard-universal": 90, "d3-snapshot": 150, "d3-snapshot-universal": 150}
+# d3-guard-universal は 15 × 3 + 50 + 15(道具の用意)= 110 < 120 分。d3-snapshot の 2 つは、S3D の 1 回分と同じ 120 + 30 = 150 分。
+D3_TIMEOUTS = {"d3-guard": 180, "d3-guard-universal": 120, "d3-snapshot": 150, "d3-snapshot-universal": 150}
 # R4X-1(#545)の比較のジョブの上限(分)。基準の容器の 3 回の最長と CI の 1 回目の run の機種ごとの時間の、最長の 2 倍を
 # 5 分単位に切り上げる(根拠は docs/testing.md の R4X-1 の節)。run 46088618352 の最長は implement-agent 82 秒・
 # implement-agent-universal 89 秒で、2 倍の 164 秒・178 秒は、どちらも 5 分に切り上がる。
