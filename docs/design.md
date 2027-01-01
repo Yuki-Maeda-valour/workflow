@@ -416,6 +416,17 @@ push の直前の照合は、取り込みの後の review の commit があれ�
 どちらも無ければ最後の commit の state で `verify --mode commit`。
 正本は [integration.md](../plugins/dev-workflow/skills/ship-task/references/integration.md) §7。
 
+対話の ship-task は、作業の途中で git の設定が変わると、取り込みと公開の前に止まる。別のブランチの追跡の設定の変化では止まらない。
+- 理由: 同じリポジトリの別の worktree でブランチを作るだけで、共有の設定に行が足される。そのたびに止めると、中身を見ない承認が習慣になる。
+- 照らすのは `git-config-tracking.py`。比べない行の決まりは integration.md §3 の「git 設定の照合」が正本。作業に使うブランチの名前は、引数でなく `HEAD` から読む。
+- 照らすときは、ブランチの名前だけを読み、中身は読まない。まだ確かめていない設定で、外のプログラムを動かさないためである。
+- 通ったときは、同じ読み取りから作った `git-config-digest.py` と同じ値を返す。`integrate-guard.py` と `publish-guard.py` は、それを今までどおり照らす。
+- `branch.<名前>.vscode-merge-base` は、どのブランチの行も比べない。VS Code は、開いているブランチにこの行が無いと、元のブランチを調べて書く(2027-01-01 に、公開のソースの `extensions/git/src/repository.ts` の `getBranchBase` で確かめた)。比べると、作業中の場所を VS Code で開くだけで止まる。
+- `branch.<名前>.gh-merge-base` は、ほかのブランチの行だけを比べない。`gh` が、作業ブランチの PR の取り込み先を決めるときに読みうるためである。`publish-guard.py` は、取り込み先と元のブランチを名指しする。
+- `git` はこの 2 つを読まない(2027-01-01 に git 2.56.1 で、名前が `git` の本体に無いことと、付けても push・取り込み・表示の結果が変わらないことを確かめた)。
+- 止まるふつうの操作もある: 利用者の設定に `branch.autoSetupRebase` があるときのブランチの作成・手元のブランチを追跡するブランチの作成(`remote` の値が `.` になる)・`refs/pull/…` を指す `merge` の行。
+- 無人ループの照合は変えていない。このスクリプトは旧版だけで、Rust 版は無い。段階4の対象にも入れない。Rust 版を作るかは、段階5の前に決める。
+
 品質コマンドは、起動した処理の停止を確認してから次へ進み、検証用コピーを削除する。
 時間切れは計画を打ち切る。中断や停止確認の失敗ではコピーを保持する([Issue #220](https://github.com/Yuki-Maeda-valour/workflow/issues/220))。
 落ちたコマンド(終了値が 0 以外か時間切れ)の出力は、末尾 1 MiB を、8 バイト以上の環境変数の値と検証用コピーの場所を決まった字に置き換えてから、結果の JSON の隣に残す([Issue #368](https://github.com/Yuki-Maeda-valour/workflow/issues/368))。
@@ -2423,7 +2434,7 @@ APIは [native/README.md](../native/README.md#保護記録の探索reviewsの配
 
 ### implement-guardのGitを呼ばない3コマンドと記録の読み取り(S3I-A)
 
-[Issue #474](https://github.com/Yuki-Maeda-valour/workflow/issues/474)で、`plugins/dev-workflow/skills/do-task/scripts/implement-guard.sh`(以下「旧版」。sha256 `42f34a93deebac59b6a6d36fb7a88b5ee408cc24fbf101da93acdd65dcaebf1a`)のうち、Gitを呼ばない部分を開発用Rustソースへ移した(commit `c4ded694`)。
+[Issue #474](https://github.com/Yuki-Maeda-valour/workflow/issues/474)で、`plugins/dev-workflow/skills/do-task/scripts/implement-guard.sh`(以下「旧版」。sha256 `3f31dad7cf30390ade65d3490476dfe65b0568cb9b891b50508483756911b4e9`)のうち、Gitを呼ばない部分を開発用Rustソースへ移した(commit `c4ded694`)。
 開発中で、配る実行物に入っていない。製品CLIの登録表・help・既存の呼出元(do-task の SKILL.md と references・`implement-agent.sh`・`diagnostic-state.py`)は変えていない。
 `take` の本体は S3I-B #475 で移した([次の節](#implement-guardのtakes3i-b))。`config-check` の全部と、`compare` のGitを呼ぶ前の照合は、S3I-C #476 で移した([S3I-Cの節](#implement-guardのconfig-checkとcompareの照合s3i-c))。`compare` の取り直しと判定は、S3I-C2 #579 で移した([S3I-C2の節](#implement-guardのcompareの取り直しと判定s3i-c2))。
 
@@ -2565,6 +2576,7 @@ APIは [native/README.md](../native/README.md#implement-guardのgitを呼ばな�
   - 置き場に書けず、片付けもできないときに、作業用のフォルダに残る `config-stream-<番号>-<pid>` の種類(旧版は普通のファイル、RustはFIFO)。旧版のファイルに入るのは大きさの数字だけで、設定の中身は入らない。
 - 記録の権限の欄: 旧版は権限000を `0` と書く。Rustも同じに書く(差ではない)。読む側の扱いは #543 で決める。
 - 連想配列の並びは、機械の文字の符号で変わる。Linux aarch64は符号なしで、x86_64とMacは符号つきである。変わるのはASCIIでない名前の位置だけで、Rustはその機械の符号に従う。bash 5.2.21で両方を測り(aarch64はCPUの模擬で流した)、両方を固定期待にした。
+- gitに渡す環境の組を作る途中で、作業用のフォルダへ書けなくなったとき(`take`・`compare`): 終了値・標準出力・最後の `ERROR` の行は同じ。旧版の補助だけが出す途中の文(`予期しない失敗` の行・`write error` の行)は、Rustには出ない。
 
 #### 後で直した差(S3I-B)
 
@@ -2580,7 +2592,7 @@ APIは [native/README.md](../native/README.md#implement-guardのgitを呼ばな�
 | 作業用のファイルが空かを見る | リンクの先で見る |
 | `6-contexts.txt` の最後の行を書けない(`take`) | そこで止まる |
 | 信号の罠の中か、終わりの `rm` の最中の信号で、作業用のフォルダを消せない | 終了値は同じで、`行 300`・`行 301` の文か、bashの内部の文 `pop_var_context: …` が出る |
-| gitの出力にNULが混じる | 警告の行番号は、コマンド置換の最後の行である(503・1186・1188・1235・1377・1809 と、2079・2099・2114・2146 など) |
+| gitの出力にNULが混じる | 警告の行番号は、コマンド置換の最後の行である(503・1186・1188・1235・1377・1865 と、2140・2161・2176・2208 など) |
 
 - 子の環境: bashは、export された変数が変わった後の最初の起動かコマンド置換で、環境をまとめて作り直す。次に作り直すまで、子は古い値を見る。Rustは、作り直す地点と、古い値のままの間を旧版と合わせた(`vars.rs`)。
   - 値を入れた変数・`local` の変数がある関数を出ること・`unset` は、作り直しの印を立てる。配列の `local x=()` は立てない。
@@ -2607,7 +2619,7 @@ APIは [native/README.md](../native/README.md#implement-guardのgitを呼ばな�
 | `config-stream-<番号>-<pid>`(読めた大きさ) | 3つ | **メモリ**(同じ名前は名前つきパイプに使う) | 「途中」10件 | フォルダに替えた形は、どちらの版も止まる(文だけが違う) |
 | `config-stream-<番号>-<pid>-rc`(gitの終了値) | 3つ | **メモリ** | 「途中」10件 | — |
 | `hooks.list` | `take`・`compare` | **メモリ** | 「途中」4件(`take` 1・`compare` 3) | `take` は、先にフォルダを置く形だけ(理由1) |
-| `untracked.sel.z` | `take`・`compare` | **メモリ** | 「途中」2件(先にフォルダを置く) | ほかの形は理由1 |
+| `untracked.sel.z` | `take`・`compare` | **メモリ** | 「途中」4件(先にフォルダを置く2件と、本当の変化との組み合わせの2件) | ほかの形は理由1 |
 | `fsmeta.old`・`fsmeta.raw`・`fsmeta.new` | `compare` | **メモリ** | 元の記録が違う形: 群「F 記録の形」の `4-meta.txt: hooks-digest が違う` など | 旧版はgitを1回も起動しないうちに書いて読むので、先に置く形も作れない |
 | `fsmeta.old2`・`fsmeta.new2` | `compare` | **メモリ** | 元の記録が途中で変わる形: 群「O 取り直しの失敗」の `検査と取り直しの間に、記録の 4-meta.txt の hooks-digest が変わる`。「途中」2件(先にフォルダを置く) | ほかの形は理由1 |
 | `before.norm`・`after.norm` | `taskmd-diff` | **メモリ** | 無し | gitを起動しないコマンドなので、途中で止められない |
@@ -2624,7 +2636,9 @@ APIは [native/README.md](../native/README.md#implement-guardのgitを呼ばな�
 | `selector-<n>.git/` のほかの物(`config`・`refs/`・`objects/`・`sharedindex.*`・`reftable/`)と `config-parse/repo.git/` のほかの物・`selector-home` | 3つ | ファイル | 無し | 理由3 |
 | `stage.z`・`index.tmp`・`refs.txt`・`untracked.raw.z`・`git.err` | `take`・`compare` | ファイル | 「途中」11件(`take`)・群「O 読めない作業ファイル」 | — |
 | `unmerged.z` | `take`・`compare` | ファイル | 「途中」1件(`take`) | — |
-| `untracked.z` | `take`・`compare` | ファイル | 群「O 読めない作業ファイル」の3件(先に別の物を置く) | 書いた後は理由1 |
+| `untracked.z` | `take`・`compare` | ファイル | 「途中」2件(`take`)・群「O 読めない作業ファイル」の3件(先に別の物を置く) | — |
+| `git-env.z`(gitに渡す環境の組) | `take`・`compare` | ファイル(書いた物と同じ中身を読めたときだけ使う) | 「途中」28件(`take` 14・`compare` 14) | 補助が動いている間に消すかフォルダに替えると、両版とも、読み直す所で終了1で止まる。補助が動いていない時点では、消しても次に作り直すので、結果は変わらない。途中で外から別の中身に替える形は、比較の前提の外である |
+| `tmp.<英数字>/`(組を作る補助の一時のフォルダ。中は設定の一覧) | `take`・`compare` | **メモリ**(空の `git-env.d/` だけを作る) | 無し | 旧版だけがファイルに置く。途中で外から替える形は、比較の前提の外である(2026-12-30の決定) |
 | `new/` の5つのファイル | `compare` | ファイル | 「途中」18件 | — |
 | `owner-mark`・`cp.err` | `take` | ファイル | 無し | 理由1 |
 
@@ -3667,7 +3681,7 @@ flowchart LR
 - Macだけの差: 標準出力の読み手がいなくなり、`SIGPIPE`で終わるとき、旧版はその回に作りかけた物を残し、Rustは消す。
   - `take`では作りかけの記録と所属の印、`compare`では記録の中の作業用のフォルダ(`.work-`で始まる名前)である。先に在った記録は消さない。
   - 原因は、Macのbashがこの信号で終わるときに後始末をしないためと推測する(未確認)。Linuxのbash 5.2.21と5.3.15は、後始末をする。
-  - 旧版は信号で終わる(異常終了)。Rustも同じ信号で終わり、消すのは自分がその回に作った物だけなので、守りの判定は緩まない。
+  - 旧版は信号で終わる(異常終了)。Rustも同じ信号で終わり、消すのは自分がその回に作った物だけなので、検査の判定は緩まない。
   - `check_d3.py`の`e4`が、旧版だけに残る物の場所を固定して比べる。別のコマンドの同じ種類の差は「文字コードの扱い(#583)」の13件にある。
 - 移した2つの道具の差は、それぞれの移植で認めた差([S3I-A〜S3I-C2](#認めた差と比較の前提の外s3i-b)・[S3D](#s3dに限る承認済みの差))のままである。
 - 実行ファイルを、入口を通さずに直接起動する形は、使い方として案内しない。この形では、閉じた標準入出力の差(2026-11-12 08:55の決定)が残る。
@@ -5404,9 +5418,9 @@ APIは [native/README.md](../native/README.md#issue本文の取得更新作成r4
 - 移していない物: 製品への登録・`launch.sh`・skillからの呼出しの切り替え・`secret-profiles.py`の`--ref`の形。
 - 契約の正本(ほかが合わせる元)は、[external-runners.md](../plugins/dev-workflow/skills/do-task/references/external-runners.md)の§12-10である。移し方の正本は、Issue #588の本文である。ここには要点と、実装で決めたことだけを書く。
 - 比較の基準にした旧版(`plugins/dev-workflow/skills/do-task/scripts/`)のSHA-256は次のとおり。
-  - `implementer-choice.py`: `bc956d49d981029c80af8a0e0861e1b888ae49bc801483ecedcea09559c501fc`
-  - `secret-profiles.py`: `974fa799a14250966f64591f100c971b1cc43288b822be948b58c849944fee7a`
-  - `diff-snapshot.sh`: `aa6c5b71368ddd7b9a12d4af62d6ead8518a6560fe05b7b23f03a512e84f04fe`
+  - `implementer-choice.py`: `1d5ae653a25e7345932532c483aae2219a86518cdb2c0dc7a94159d42c2c45fb`
+  - `secret-profiles.py`: `5f0b2dbb4ebbe48bbbab45745b666b29f3e76700c914efbbf598baf453b45794`
+  - `diff-snapshot.sh`: `fb5cd51906780495d0af7bb87a187c4b90cd10df8fdb94712d46607f9538414e`
 
 | 場所 | 責務 |
 |---|---|
@@ -5752,7 +5766,7 @@ R4Q で認めた旧版との差は、`__CF_USER_TEXT_ENCODING`(02:41)と、閉�
 - 移していない物: 製品への登録・`launch.sh`・skillからの呼出しの切り替え。
 - 契約の正本(ほかが合わせる元)は、Issue #546の本文である。ここには要点と、実装で決めたことだけを書く。
 - 比較の基準にした旧版(`plugins/dev-workflow/skills/ship-task/scripts/`)のSHA-256は次のとおり。
-  - `publish-guard.py`: `85f9c2a9b35b301e8225b488af8d5608bb49bf977a29c7193ec81a969248d59a`
+  - `publish-guard.py`: `413f2f6123f50827b3048bc0b971a9845cd34bda73f14876e628c1968cbcf45d`(397行。この節の行番号は、移した時の329行の版〈`85f9c2a9…`〉の番号である)
   - `origin-repo.py`: `e79358bbae40561296c1bee56954fea59da5f8af867c1cb86846d4ebf4ffd64e`
   - `git-config-digest.py`: `811e7e50d5ba4e82bcf1709e72c1649e725d7bcc10dbf1b60c1c378f3370526a`
 
@@ -6146,7 +6160,7 @@ flowchart TD
 
 #### 比較のジョブ(R4P-1)
 
-- 比較は`build`と`verify-universal`に入れず、必須ジョブ`r4p`(4機種)と`r4p-universal`(Mac 2機種)で流す(2026-11-12 12:59の決定)。上限は20分ずつである。Macの分は、まとめたジョブの`mac-intel-9`・`mac-apple-6`の中で流す。`distribution`は、`r4p`とこの2つのジョブを待つ。
+- 比較は`build`と`verify-universal`に入れず、必須ジョブ`r4p`(4機種)と`r4p-universal`(Mac 2機種)で流す(2026-11-12 12:59の決定)。上限は25分ずつである。Macの分は、まとめたジョブの`mac-intel-9`・`mac-apple-6`の中で流す。`distribution`は、`r4p`とこの2つのジョブを待つ。
 - 流し方・件数・時間は [testing.md](testing.md#r4p-1の比較)、APIは [native/README.md](../native/README.md#許可の仲介の判定r4p-1)、CIの入口は [native/ci/README.md](../native/ci/README.md#r4p-1の必須比較と検査用実行物)に記す。
 
 ### 許可の仲介の判定の残り(R4P-2)
@@ -6187,7 +6201,7 @@ flowchart TD
 
 R4P-1の5つの契約を、そのまま守る。加えて、次を守る。
 
-1. 起動する子は、下の表の4つの形だけである。引数・環境・時間の上限は、旧版と同じにする。
+1. 起動する子は、下の表の5つの形だけである。引数・環境・時間の上限は、旧版と同じにする。
 2. 子の時間切れ・起動の失敗・0でない終了・読めない出力は、`deny`にする。設定の問い合わせだけは、終了コード1(設定なし)で先へ進み、0とほかの値を`deny`にする。
 3. 子の途中で`SIGINT`が届いたら、子を止めて回収し、応答を書かずに信号で終わる。
 4. 環境の照合の例外は、許可リストを通さずに`allow`にする。固定の本文と、保持した値に一致する`verify`だけが当たる。
@@ -6197,10 +6211,15 @@ R4P-1の5つの契約を、そのまま守る。加えて、次を守る。
 | 索引の問い合わせ | `git -C <worktree> <安全用のオプション> ls-files --stage -z -- <相対パス>` | 3秒 |
 | HEADの問い合わせ | `git -C <worktree> <安全用のオプション> ls-tree -r -z HEAD -- <相対パス>` | 3秒 |
 | 設定の問い合わせ | `git -C <作業フォルダ> <安全用のオプション> config --get format.outputDirectory` | 3秒 |
+| 設定の一覧 | `git -C <Gitが動く場所> <安全用のオプション> config --null --show-origin --includes --list` | 3秒 |
 | originの確かめ | 自分の実行物を、`argv[0]`を`origin-repo.py`にして`--dir <worktree>`で起動する | 10秒 |
 
-- `git`の子には、受け取った環境の全部を渡し、`GIT_NO_LAZY_FETCH`だけは`1`にする(あれば置き換える)。標準入力と標準エラーは`/dev/null`である。
+- `git`の子には、受け取った環境の全部を渡し、`GIT_NO_LAZY_FETCH`は`1`、`GIT_ALLOW_PROTOCOL`は`none`にする(あれば置き換える)。標準入力と標準エラーは`/dev/null`である。
 - 設定の問い合わせは、`format-patch`に`-o`も`--stdout`も無いときだけ流す。標準出力も`/dev/null`にし、終了コードだけを見る。
+- 設定の一覧は、`git`が前後の部分の判定に関わるときに、`git`が動く場所ごとに1回だけ流す。0でない終了・時間切れ・形の違う答え・UTF-8でないhookの名前は`deny`にする。ほかの値の文字コードは問わない。
+  - 答えから、設定にあるhookの名前と、設定を読んだファイル(`include`の先を含む。まだ無い先も含む)を取り出す。
+  - 打ち消していないhookがあるときなどは、`git`の前後の部分を厳しく判定する。条件は旧版と同じである。
+  - 打ち消しは、`-c hook.<名前>.enabled=false`の形だけを受け付ける。名前は、ASCIIの英数字と`.`・`_`・`-`だけである。`push`の共通オプションは、この形を除いてから、固定の並びと比べる。
 - 索引とHEADの問い合わせは、1つ目の終わりを待ってから、2つ目を起動する。答えの中身は、2つとも動かした後に見る。1つ目が時間切れか起動の失敗なら、2つ目は起動しない。
 - originの子は、自分の実行ファイルのパスを直接起動する。PATHを探さない。中身はR4N(#546)の確かめの子である。
 - 旧版の子がPythonの起動の失敗で落ちる環境(不正な`PYTHONHASHSEED`・`PYTHONINTMAXSTRDIGITS`)と、旧版の子のファイルが読めない配置では、`deny`にする。
@@ -6218,7 +6237,7 @@ R4P-1の5つの契約を、そのまま守る。加えて、次を守る。
 
 #### 比較のジョブ(R4P-2)
 
-- R4P-1の必須ジョブ`r4p`・`r4p-universal`の中で、R4P-1の比較器の次に流す。ジョブの上限は20分のまま変えない。
+- R4P-1の必須ジョブ`r4p`・`r4p-universal`の中で、R4P-1の比較器の次に流す。ジョブの上限は25分である(足した時は20分のままだった)。
 - 流し方・件数・時間は [testing.md](testing.md#r4p-2の比較)、APIは [native/README.md](../native/README.md#許可の仲介の判定の残りr4p-2)、CIの入口は [native/ci/README.md](../native/ci/README.md#r4p-1の必須比較と検査用実行物)に記す。
 
 ### review-guardの土台とstart・take・seal(R4V-1)
@@ -6229,7 +6248,8 @@ R4P-1の5つの契約を、そのまま守る。加えて、次を守る。
 - 移した物: 安全なファイルの読み書き・`git`と`grep`の起動・記録の形・対象の集合の取り方・`start`・`take`・`seal`と、8コマンド全部の引数の解析(誤りの文とhelpを含む)。
 - R4V-1で移していない物: 残りの5コマンド(`verify`・`run-checks`・`attest`・`finalize`・`pr-evidence`)の本体と、製品への接続。
   - このうち4コマンドは[R4V-2](#review-guardのverifyattestfinalizepr-evidencer4v-2)、`run-checks`は[R4V-3](#review-guardのrun-checksr4v-3)で移した。今は、8コマンドとも本体がある。
-- 旧版は変えていない。1,450行で、SHA-256は`99da00947eeb4c31fcad3660d3d4ee7e4cb25f64be3eb5be229737d02872e392`である。比較器は、この値と違えば比較の前に止まる。
+- 旧版は、移植では変えていない。今の旧版は1,501行で、SHA-256は`12a02062cbf9d89970bd9decae0a4031ed30a13a64caf77187ecd3264688ead1`である。比較器は、この値と違えば比較の前に止まる。
+  - R4V-1〜3の節の行番号は、移した時の1,450行の版(`99da0094…`)の番号である。今の番号は、Rustの注釈と`native/ci/review_guard_fixtures/`の一覧にある。
 - 契約の正本は、Issue #590の本文と、[review-protocol.md](../plugins/dev-workflow/skills/do-task/references/review-protocol.md)の「review/commit 照合」である。R4V-2・R4V-3へ渡す入口の表・ファイルの分担・受領書の形は、この節も正本である。
 - Rustの標準出力・標準エラー・終了コード・作ったファイルは、旧版と同じにする。差は、下の「決定の当て方」と「認めた差」の表にあるものだけである。
 - `#418`・`#506`(旧版の不具合のIssue)は、この移植では直していない。旧版と同じ動きのままである。
@@ -6661,7 +6681,7 @@ flowchart TD
 - 移した物: 引数(6コマンド全部)・`git`と`grep`の起動・取り込みの照合・作業ツリーとJSONの安全な読み取り・`check`・`exclude`・`worktree`。
 - 一緒に移した物: 機密のパスの一覧を作る`secret-profiles.py --cwd <フォルダ> [--ref <SHA>]…`。独立した部品`secret_profiles`にした。診断が使う`inspected`と`check`の差し込み口は移していない。
 - この単位で移していない物: `merge`・`stage-resolved`・`commit`の本体と、originの確かめ。[R4M-2](#integrate-guardのmergestage-resolvedcommitr4m-2)(#606)で移した。
-- 旧版は993行で、SHA-256は`541d66aff51c177ba1e18a0339325ec7287736bdf0b93e0cbe822dcb1103953f`である。旧`secret-profiles.py`のSHA-256は`974fa799a14250966f64591f100c971b1cc43288b822be948b58c849944fee7a`である。比較器は、どちらかが違えば比較の前に止まる。
+- 今の旧版は1,077行で、SHA-256は`ce5c14a601adf87f455edee6cd9f6766715efde12aa7225ae6131cfd7247becd`である。R4M-1・R4M-2の節の行番号は、移した時の993行の版(`541d66af…`)の番号である。旧`secret-profiles.py`のSHA-256は`5f0b2dbb4ebbe48bbbab45745b666b29f3e76700c914efbbf598baf453b45794`である。比較器は、どちらかが違えば比較の前に止まる。
 - 契約の正本は、[integration.md](../plugins/dev-workflow/skills/ship-task/references/integration.md)の§4と、Issue #605の本文である。
 - Macの比較は、IntelとAppleの2機種とも、`--part mac`の1,876件のうち1,869件(認めた差の38件を含む)が合格し、不一致は0件である。残りの7件は、OSがUTF-8でない名前を拒んだので未実施である。その後のMacの全件とMac共通の実行ファイルの結果は、[R4M-2の節](#integrate-guardのmergestage-resolvedcommitr4m-2)にある([R4M-1の実測](testing.md#r4m-1のmac))。
 

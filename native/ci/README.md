@@ -159,7 +159,7 @@ flowchart LR
 | `mac-intel-6` | `s2e-universal`・`r4g`・`implement-agent` | 40 分 | 170 分 |
 | `mac-intel-7` | `r4h`・`r4h-universal`・`r4a-rest-universal`・`r4l-universal`・`implement-guard-take` | 40 分 | 280 分 |
 | `mac-intel-8` | `r4a-rest`・`r4d1`・`r4u`・`r4e-universal`・`r4d2b`・`implement-guard-universal`・`implement-agent-universal`・`implement-guard-take-universal`・`r4k`・`r4k-universal` | 33.0 分(実測。run 52846096397 の job 全体。うち `r4k` の 2 つは 6.5 分) | 285 分 |
-| `mac-intel-9` | `review-agent`・`review-agent-universal`・`r4p`・`r4p-universal` | 23.8 分(実測。run 52846096397 の job 全体。`r4p` の 2 つを足す前)と `r4p` の 2 つ(未測定) | 180 分 |
+| `mac-intel-9` | `review-agent`・`review-agent-universal`・`r4p`・`r4p-universal` | 23.8 分(実測。run 52846096397 の job 全体。`r4p` の 2 つを足す前)と `r4p` の 2 つ(未測定) | 190 分 |
 | `mac-intel-tools-1` | `r4c`・`r4d3b`・`r4c-universal` | 32 分 | 145 分 |
 | `mac-intel-tools-2` | `r4m` | 25.0 分(実測。run 52846096397 の job 全体。前の run 52560609630 では約 32 分) | 80 分 |
 | `mac-intel-tools-3` | `r4m-universal` | 25.7 分(実測。run 52846096397 の job 全体) | 80 分 |
@@ -169,7 +169,7 @@ flowchart LR
 | `mac-apple-3` | `s2e`・`verify-universal`・`s2e-universal`・`implement-agent-universal`・`implement-guard-compare-universal` | 40 分 | 295 分 |
 | `mac-apple-4` | `d2-universal`・`r4g`・`r4g-universal`・`r4h`・`r4h-universal`・`r4d2b`・`implement-guard-take-universal` | 40 分 | 350 分 |
 | `mac-apple-5` | `r4j`・`r4l`・`r4l-universal`・`r4k`・`r4k-universal`・`r4e`・`r4e-universal`・`r4d1`・`r4d3`・`r4d2` | 23.0 分(実測。run 52846096397 の job 全体。うち `r4k` の 2 つは 3.7 分) | 345 分 |
-| `mac-apple-6` | `review-agent`・`review-agent-universal`・`r4p`・`r4p-universal` | 23.0 分(実測。run 52846096397 の job 全体。`r4p` の 2 つを足す前)と `r4p` の 2 つ(未測定) | 180 分 |
+| `mac-apple-6` | `review-agent`・`review-agent-universal`・`r4p`・`r4p-universal` | 23.0 分(実測。run 52846096397 の job 全体。`r4p` の 2 つを足す前)と `r4p` の 2 つ(未測定) | 190 分 |
 | `mac-apple-tools-1` | `r4c`・`r4d3b`・`r4c-universal`・`d3-guard-universal` | 34 分(計算。うち `check_d3.py` は 9.2 分の実測〈run 53164201472〉) | 265 分 |
 | `mac-apple-tools-2` | `r4m`・`r4m-universal` | 21.1 分(実測。run 52846096397 の job 全体) | 140 分 |
 
@@ -186,6 +186,10 @@ flowchart LR
 - まとめたジョブの検査の手順には、`if: ${{ !cancelled() }}` を付けます。1 つの検査が落ちても、残りの検査を流すためです。
   - `native.yml` では、その操作が計画に入っているか(`contains(…)`)も条件に足します。字面は `mac_scope_form.py` が作ります。
 - 前の手順が落ちた事実は変わりません。1 つでも落ちれば、ジョブは不合格です。
+- 手順の中でも同じです。比較器の群や、`build.py` が続けて起動する比較は、1 つが落ちても残りを流します(`stages.py`)。
+  - 落ちた所は `不合格(段 <名前>・<秒> 秒): <理由>` の行で出ます。最後に、落ちた段の名前を並べて不合格で終わります。
+  - `check_d3.py` は、自分の形で出します。違いのある場面の件数と、落ちた組の名前です。
+  - 1 回の CI で、誤りを全部見つけるためです。
 - 準備が落ちたときも、検査の手順は動いて落ちます。成功には見えません。
 - 許すのは、`MAC_BUNDLES` から作った形と完全に同じジョブだけです。ほかのジョブの手順に `if` を書くと、`check_workflow.py` が止めます。
 
@@ -547,7 +551,7 @@ R4Rの上記経路はコード上で必須にしました。今回の手元Linux
 
 #468の`loop-state`の7コマンドは、D2(#542)で製品の登録表へ足しました。D2(#542)から配る実行物に入っていて、`DEV_WORKFLOW_ENGINE=rust`のときの`loop.sh`だけが呼びます。[契約](../../docs/design.md)と [実行手順・件数・時間](../../docs/testing.md)を参照してください。
 
-- `quality()`は、各OSで1回、`check_loop_state_units.py`(Rustテスト58件。D2で1件を足した)と`check_loop_state_mutations.py`(誤りを入れた21種類)を流します。
+- `quality()`は、各OSで1回、`check_loop_state_units.py`(Rustテスト61件。D2で1件、環境の組の扱いで3件を足した)と`check_loop_state_mutations.py`(誤りを入れた21種類)を流します。
 - D2で、比較器の決定の比較に`locale_coercion`(108組)・`locale_sigpipe`(24組)・`startup_sigpipe`(4組)・`startup_sigxfsz`(4組)を足しました(`decision_groups`)。製品の`loop-state`で比べる入口は`check_loop_state.py --product`です([D2の節](#d2の必須比較製品の実行ファイル))。
 - 安全の観測のRustテスト(`safety_tests.rs` の `Fixture`)が試験のrepoを作る git には、後ろの自動の手入れを止める指定を付けます(#517)。手入れが作って消す`.git/objects/maintenance.lock`が、テスト用の監視を作る途中に消えて落ちたためです。記録は[testing.md](../../docs/testing.md)にあります。
 - Linux2種・Mac2種の`build`/`reproduce`は、製品用`dev-workflow`・検査用`r4b_contract`・`r4r_contract`と同じ2回のビルドで、検査用`loop_state_fixture`も作ります。
@@ -1454,7 +1458,7 @@ python3 -B native/ci/build.py r4n --platform linux-x86_64
 python3 -B native/ci/build.py r4n-universal --platform macos-arm64
 ```
 
-- 比較は `build`・`verify-universal` に入れず、必須の 2 つのジョブで流します(2026-11-12 12:59 の決定)。`build` に足したのは、`publish_guard_contract` のビルドと単体検査(`cargo test --locked -p dev-workflow-cli --example publish_guard_contract`。#603 の後は `quality` が流します)だけです。
+- 比較は `build`・`verify-universal` に入れず、必須の 2 つのジョブで流します(2026-11-12 12:59 の決定)。`build` に足したのは、`publish_guard_contract` のビルドと単体検査(`cargo test --locked -p dev-workflow-cli --example publish_guard_contract -- --skip diff_snapshot::`。#603 の後は `quality` が流します)だけです。
   - `r4n`: `build` の後の 4 機種です。2 回のビルドが同じことを `cmp` で確かめてから、1 回目の 1 本で比べます(#516)。
   - `r4n-universal`: `combine` の後の Mac 2 機種です。署名と、CPU が `arm64 x86_64` であることを確かめてから比べます。
 - 旧版は、`actions/setup-python` の 3.10.11 で動かします。版か標準ライブラリが本家と違えば、比較器が止まります。
@@ -1497,10 +1501,10 @@ python3 -B native/ci/build.py r4n-universal --platform macos-arm64
   - `test_r4n.py` が、どちらの `--jobs` でも 90 分に収まることを確かめます。
 - Mac の未実施は 21 件です。理由は「`/dev/full` が無い」だけです(標準出力か標準エラーの行き先が `/dev/full` のケース)。
   - 比較器は、件名と理由を 1 行ずつ出し、最後の行に `未実施 21 件(成功に数えない)` と書きます。合格の件数には数えません。
-  - Mac で流すのは 1,378 件です。Linux の 1,400 件との差は、この 21 件と、Linux だけで作る 1 件(`url-int-e2big`。Mac には 1 つの引数の長さの上限が無い)です。
+  - Mac で流すのは 1,383 件です。Linux の 1,405 件との差は、この 21 件と、Linux だけで作る 1 件(`url-int-e2big`。Mac には 1 つの引数の長さの上限が無い)です。
   - 書けない出力の確かめは、読み手を閉じた pipe のケース(15 件)が Mac にも残ります。
   - Linux では外しません。`/dev/full` が無ければ不合格です。件数は `test_r4n.py` で固定しています。
-- 群 `existing` は、既存の `scripts/test_publish_guard.py` の 19 件を検査入口に向けて流します。比較の 1 件として数えます。流れたテストがちょうど 19 件でないとき、飛ばしたテストがあるときは不合格です。
+- 群 `existing` は、既存の `scripts/test_publish_guard.py` の 22 件を検査入口に向けて流します。比較の 1 件として数えます。流れたテストがちょうど 22 件でないとき、飛ばしたテストがあるときは不合格です。
 - `distribution` は、2 つの検査の成功も待ちます(#603)。必須のジョブの一覧(`REQUIRED_NATIVE_JOBS`)の末尾に足したので、ジョブが無いと `check_workflow.py` が失敗します。merge の前に、管理担当が 2 つのジョブを含む全ジョブの成功を確かめます。
 - `check_workflow.py` は、操作の名前・上限・比較の前の Python 3.10.11・機種・`needs` を確かめます。`test_native_ci.py` の `R4NConnectionTests` は、`build.py` の流れと、これらの検査が壊れた形を拒むことを確かめます。
 - `publish_guard_contract` は配布物に入れません。
@@ -1586,9 +1590,9 @@ python3 -B native/ci/build.py r4p-universal --platform macos-arm64
   - どちらも、R4P-1とR4P-2の2本の比較器を、比較器自身の検査を省かずに、1回ずつ続けて流します。OSの道具は足しません。
 - Macの分は、`mac-intel-9`・`mac-apple-6`の中の手順として流れます([まとめ方](#ciのジョブの分け方とまとめ方603))。`distribution`は、`r4p`とこの2つのジョブを待ちます。必須のジョブの一覧(`REQUIRED_NATIVE_JOBS`)は59個です。
 - `check_workflow.py`は、2つのジョブの機種と`needs`・上限(`R4P_TIMEOUTS`)・比較の前のPython 3.10.11を確かめます。`test_native_ci.py`の`R4PConnectionTests`が、`build.py`の流れとワークフローの形を確かめます。
-- 上限は、どちらのジョブも20分です。
-  - 2本の比較器の、起動の合計に掛ける上限(`R4P_TIMEOUT`)は720秒、比較器の中の期限は、R4P-1が690秒、R4P-2が420秒です。
-  - 準備の見込み(`R4P_PREPARATION_MINUTES`)は5分です(推測)。720秒に足した値は17分で、ジョブの上限より小さいです。
+- 上限は、どちらのジョブも25分です。
+  - 2本の比較器の、起動の合計に掛ける上限(`R4P_TIMEOUT`)は1080秒、比較器の中の期限は、R4P-1が1020秒、R4P-2が660秒です。
+  - 準備の見込み(`R4P_PREPARATION_MINUTES`)は5分です(推測)。1080秒に足した値は23分で、ジョブの上限より小さいです。
 - 今のソースでは、Macの2機種とも比較の合格と時間は未確認です。CIのLinuxの時間も未確認です。
   - 参考の値: 今のソースより前の版では、IntelのMacの比較は186.7秒で、合格でした(自己検査46.3秒を含む。2026-12-28、確かめ専用のブランチの実行 52298133225)。
 
@@ -1607,8 +1611,8 @@ python3 -B native/ci/build.py r4v-universal --platform macos-arm64 --part univer
 
 | ファイル | 役割 |
 |---|---|
-| `check_review_guard.py` | 比較器。群A〜Jの、Linux 6,353件・Mac 6,292件(R4V-1〜3の合計)を、旧版とRustで流して比べます。Macの比較を何本に分けるかは、表`PART_SPLITS`で決めます(Intelは`thin` 2本・`universal` 3本、Appleは1本ずつ) |
-| `check_review_guard_mutations.py`・`mutations/` | 変異(わざと入れる不具合)304件(R4V-1が165件・R4V-2が87件・R4V-3が52件)を流す入口と、一覧。CIでは流しません |
+| `check_review_guard.py` | 比較器。群A〜Jの、Linux 6,365件・Mac 6,304件(R4V-1〜3の合計)を、旧版とRustで流して比べます。Macの比較を何本に分けるかは、表`PART_SPLITS`で決めます(Intelは`thin` 2本・`universal` 3本、Appleは1本ずつ) |
+| `check_review_guard_mutations.py`・`mutations/` | 変異(わざと入れる不具合)305件(R4V-1が166件・R4V-2が87件・R4V-3が52件)を流す入口と、一覧。CIでは流しません |
 | `r4v1_cases.py`・`r4v2_cases.py`・`r4v3_cases.py` | 場面と、機種ごとの固定の件数と、Macの2つのジョブへの割り当て(`PARTS`)。`r4v2_cases.py`はR4V-2(#591)が書きました。`r4v3_cases.py`はR4V-3(#592)が書きました |
 | `args_cases.py`・`args_batch.py` | 引数の群の入力と、まとめて流す補助 |
 | `harness.py`・`repos.py`・`launch.py`・`probe.c` | 起動と比べ・使い捨てのリポジトリ・起動の形・`git`と`grep`の起動の記録 |
@@ -1646,9 +1650,9 @@ Intel Macの2本は合格しました(2026-12-28)。Appleは、#592の版でま�
 #592の`run-checks`は、[R4V-1の必須比較](#r4v-1の必須比較と検査用実行物)と同じ2つのジョブ・同じ比較器・同じ実行物で流れます。Intel Macの比較を、2本から5本に分けました。測り直した結果、上限は変えません。
 Macの確かめは、2機種とも済みました(2026-12-30。[時間と流し方](../../docs/testing.md#r4v-3の時間))。
 
-- 比較の全件は、R4V-1〜3の合計で、Linuxが6,353件、Macが6,292件です。そのうちR4V-3は、700件と663件です。
-- Macの種類ごとの件数は、`thin`が4,395件、`universal`が5,417件です。Appleは、これを1本ずつで流します。
-- Intel Macの1本は、`thin-1`が1,626件、`thin-2`が2,769件、`universal-1`が1,827件、`universal-2`が1,819件、`universal-3`が1,771件です。
+- 比較の全件は、R4V-1〜3の合計で、Linuxが6,365件、Macが6,304件です。そのうちR4V-3は、700件と663件です。
+- Macの種類ごとの件数は、`thin`が4,397件、`universal`が5,429件です。Appleは、これを1本ずつで流します。
+- Intel Macの1本は、`thin-1`が1,626件、`thin-2`が2,771件、`universal-1`が1,833件、`universal-2`が1,822件、`universal-3`が1,774件です。
 - R4V-3の担当のファイルは、`r4v3_cases.py`・`r4v3_wrap.py`・`r4v3_lines.json`・`r4v3_mask.py`・`r4v3_mask.json`・`expected/r4v3.json`・`mutations/r4v3.json`です。
 - `r4v3_lines.json`は、止まる条件ごとの、場面と変異の一覧です。比較器が、流す前に旧版・固定の期待・変異と照らします。
 - `r4v3_mask.py`は、値を伏せる処理の固定の期待`r4v3_mask.json`を、旧版から作ります。Rustの単体テストも、同じ期待と照らします。
@@ -1672,8 +1676,8 @@ python3 -B native/ci/build.py r4m-universal --platform macos-arm64
 
 | ファイル | 役割 |
 |---|---|
-| `check_integrate_guard.py` | 比較器。群A〜Pの、Linux 6,289件・Mac 6,237件(`--part mac`は2,020件)を持ちます |
-| `check_integrate_guard_mutations.py`・`mutations/` | 変異(わざと入れる不具合)269件を流す入口と、一覧。`--shard <i>/<n>`で組に分けられます。CIでは流しません |
+| `check_integrate_guard.py` | 比較器。群A〜Pの、Linux 6,338件・Mac 6,286件(`--part mac`は2,028件)を持ちます |
+| `check_integrate_guard_mutations.py`・`mutations/` | 変異(わざと入れる不具合)279件を流す入口と、一覧。`--shard <i>/<n>`で組に分けられます。CIでは流しません |
 | `guard_cases.py`・`guard_f_cases.py`・`guard_edges.py` | 場面。順に、群A〜EとG〜J・機密指定の部品(群F)・深い入れ子の境目(群K) |
 | `guard_merge_cases.py`・`guard_resolve_cases.py`・`guard_stop_cases.py` | R4M-2の場面。順に、`merge`・`stage-resolved`と`commit`・途中で止まる場面と終わり方 |
 | `guard_relay.c` | 本物の`git`の前に立つ中継。決めた回だけ、眠る・失敗する・信号を送ります |

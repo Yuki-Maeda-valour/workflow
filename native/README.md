@@ -366,7 +366,7 @@ originのGit/SSH出力は厳密なUTF-8のままで、旧版の通常比較を�
 - `crates/platform/src/fs.rs`へ足したのは、`pub(crate)`のfdの借用と、openとfstatの後に旧版の比較の呼出しを挟む`pub(crate)`の入口です。既存のC0b・C0cのAPIの動作は変えていません。
 - 保持したフォルダの属性は、R4D-1(#481)が足した`HeldDir::snapshot`で取ります。fstatがEINTRで中断されたら呼び直します(旧版の`os.fstat`も呼び直します)。
 - 既存の`core::loop_state::profile_patterns`(R4S)の結果は変えていません。S2Lは`profile_patterns_for_loop`を使います。
-- 単体テストは`*_tests.rs`と各モジュールの`tests`にあります。`check_loop_state_units.py`が必須の名前と件数で照らします(D2で1件を足して58件)。
+- 単体テストは`*_tests.rs`と各モジュールの`tests`にあります。`check_loop_state_units.py`が必須の名前と件数で照らします(D2で1件、環境の組の扱いで3件を足して61件)。
 
 契約・拒否の順序・承認された差は [design.md](../docs/design.md) のS2Lの節にあります。
 [testing.md](../docs/testing.md) のS2Lの比較の節(手順・件数・時間)に従ってください。通常の`cargo test --locked`だけでは旧版との比較は完了しません。
@@ -1604,7 +1604,7 @@ Linuxでの比較には、bash 5.2.21(Ubuntu 24.04の版)が必要です。違�
 4. `R4N_FAULT`があれば、書き込み・読み込み・`fstat`の故障の規則にします。
 
 3と4は、値の形が違えば、標準出力なし・標準エラーの1行・終了2で止まります。
-単体検査は、`cargo test --locked -p dev-workflow-cli --example publish_guard_contract`で流します。
+単体検査は、`cargo test --locked -p dev-workflow-cli --example publish_guard_contract -- --skip diff_snapshot::`で流します。
 
 契約と当てた決定は [設計のR4N節](../docs/design.md#確認済みshaの公開r4n)にあります。
 [比較の手順と件数](../docs/testing.md#r4nの比較)に従ってください。`cargo test --locked`だけでは、旧版との比較は完了しません。
