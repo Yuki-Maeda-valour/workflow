@@ -36,8 +36,9 @@ v4.2.0 以前は commit 履歴を参照。
 - 新しい Claude Code で、無人ループが始めで必ず止まっていたのを直した。Claude Code の本体に入っているプラグインが一覧に載り、導入先のパスを持たないためだった。([Issue #634](https://github.com/Yuki-Maeda-valour/workflow/issues/634))
 - 同じプラグインを、同じ版と場所のまま複数の範囲(`user`・`project`・`local`)に導入していると、無人ループが始めで止まっていたのを直した。([Issue #634](https://github.com/Yuki-Maeda-valour/workflow/issues/634))
 - この dev-workflow をプラグインとして導入していると、4.48.0 で足した知らせの hook のために、無人ループが始めで止まることがあったのを直した。([Issue #431](https://github.com/Yuki-Maeda-valour/workflow/issues/431))
-  - 無人ループが始めで止まる形は、まだ残っている(4.56.2 でも同じ)。設定フォルダ(`CLAUDE_CONFIG_DIR`。無ければ `~/.claude`)自身・そこまでの途中のフォルダ・その下の `plugins`・`skills`・`commands`・`agents` のどれかがリンクの環境と、導入の記録にあるプラグインの置き場がリンクを通る環境では、始めの検査が終了 20 で止まる(本物のホスト CLI では未確認)。
+- 無人ループが始めで止まる形は、まだ残っている(4.56.2 でも同じ)。設定フォルダ(`CLAUDE_CONFIG_DIR`。無ければ `~/.claude`)自身・そこまでの途中のフォルダ・その下の `plugins`・`skills`・`commands`・`agents` のどれかがリンクの環境と、導入の記録にあるプラグインの置き場がリンクを通る環境では、始めの検査が終了 20 で止まる(本物のホスト CLI では未確認)。
   - 避けるには、途中にも中にもリンクの無い、ループ専用の設定フォルダを作り、そこへ 1 回ログインして、`--prove-host` → `--dry-run` の順に確かめる。ログインの情報のファイルはコピーしない。詳しくは `loop.md` の「置き場所と起動」にある。
+  - 導入元として登録したフォルダの中の `loop.sh` を起動した場合も、始めで止まる。導入したコピーの `loop.sh` を起動する。([Issue #635](https://github.com/Yuki-Maeda-valour/workflow/issues/635))
 - 道具の版の確かめ(`tool-versions.sh`)が、起動できない道具を「足りる」と出すことがあったのを直した。([Issue #609](https://github.com/Yuki-Maeda-valour/workflow/issues/609))
 - 外部のレビュアーの返答の読み取りを厳しくした。決まった形に合わない返答は `parse-failed`(終了 10)で止まり、今までより止まる形が増える。外部のレビュアーを使っている場合は更新を勧める。`python3` が無く `jq` だけの環境では `jq` 1.6 以上が要る。
 
