@@ -18,6 +18,7 @@ import contextlib
 import dataclasses
 import datetime
 import hashlib
+import json
 import os
 from pathlib import Path
 import platform
@@ -320,11 +321,17 @@ class D3:
         self.observer = OBS.Observer(self.folder / 'observer', tools=('git',))
         self.world = World(self.folder / 'world', self.observer, self)
         self.groups = {}
+        self.shard, self.unit = (0, 1), 0
         self.bash = subprocess.run(['bash', '-c', 'printf %s "${BASH_VERSINFO[*]:0:3}"'], capture_output=True, check=True,
                                    text=True).stdout.replace(' ', '.')
 
     def add(self, group):
         self.groups[group] = self.groups.get(group, 0) + 1
+
+    def mine(self):
+        """分けて流すとき(`--shard`)、この場面を自分が流すか。場面の並びの順に割り当てる。"""
+        self.unit += 1
+        return (self.unit - 1) % self.shard[1] == self.shard[0]
 
     def old(self, command, args):
         return ['bash', str(self.plugin / f'skills/do-task/scripts/{command}.sh'), *args]
@@ -528,6 +535,8 @@ def e1(d):
     """未設定と `legacy` は、旧版の直接の起動と全部同じ。"""
     own = 0
     for scene in scenes():
+        if not d.mine():
+            continue
         for side in ('unset', 'legacy'):
             old, _ = d.pair('e1', scene.name, scene, side)
             fixed(scene, old)
@@ -591,6 +600,8 @@ def e3(d):
     failed = 0
     for scene in chosen:
         for close in CLOSED:
+            if not d.mine():
+                continue
             where = f'{scene.name} 閉じた {close}'
             for side in ('unset', 'legacy'):
                 d.pair('e3', where, scene, side, close=close)
@@ -601,18 +612,22 @@ def e3(d):
     # 標準入力だけを閉じた形は、入口が止めない。残りの場面も全部、製品の形で旧版と比べる
     names = {scene.name for scene in chosen}
     for scene in scenes():
-        if not scene.entry_only and scene.name not in names:
+        if not scene.entry_only and scene.name not in names and d.mine():
             old, new = (d.run(scene, side, close=(0,)) for side in ('old=rust', 'rust'))
             stops_like_old(f'e3 {scene.name} 閉じた (0,)', scene, (0,), old, new, d)
             d.add('e3')
     # `sh` で起動しても同じ形で止まる(bash は、閉じた 2 に入口のファイル自身を開くので、見つけ方が違う)
     for name in ('take', 'ere'):
         for close in CLOSED[1:]:
+            if not d.mine():
+                continue
             old, new = d.run(pick[name], 'old=rust', close=close), d.run(pick[name], 'rust', shell='sh', close=close)
             stops_like_old(f'e3 {name} sh 閉じた {close}', pick[name], close, old, new, d)
             d.add('e3')
     if not failed:
         raise Mismatch('e3: 旧版が 0 以外で終わる場面が 1 つも無い')
+    if not d.mine():
+        return
     # 無効な追跡の先(BASH_XTRACEFD=0)と閉じた標準入力。旧版の bash の警告 1 行だけが違う。
     scene = dataclasses.replace(pick['ere'], env=lambda w: {'BASH_XTRACEFD': '0'})
     old, new = (d.run(scene, side, close=(0,)) for side in ('old=rust', 'rust'))
@@ -749,7 +764,13 @@ def broken(d):
     bundle = d.plugin / 'bin/dev-workflow'
     binary, sums = bundle / artifact(), bundle / 'SHA256SUMS'
     kept = {path: (path.read_bytes(), stat.S_IMODE(path.stat().st_mode)) for path in (binary, sums)}
-    ways = (('hash-mismatch', lambda: binary.write_bytes(kept[binary][0] + b'x')), ('manifest', lambda: sums.write_bytes(b'')),
+
+    def replace(path, data, mode):
+        """新しいファイルに替える。Mac は、一度起動した実行ファイルを同じ実体のまま書き換えると、中身を戻しても起動を止めうる。"""
+        path.unlink(missing_ok=True)
+        path.write_bytes(data)
+        path.chmod(mode)
+    ways = (('hash-mismatch', lambda: replace(binary, kept[binary][0] + b'x', kept[binary][1])), ('manifest', lambda: sums.write_bytes(b'')),
             ('binary', lambda: binary.unlink()))
     for scene in (pick['take'], pick['snapshot']):
         for label, spoil in ways:
@@ -760,8 +781,7 @@ def broken(d):
                 new = d.run(scene, 'rust')
             finally:
                 for path, (data, mode) in kept.items():
-                    path.write_bytes(data)
-                    path.chmod(mode)
+                    replace(path, data, mode)
             if new.code != 1 or new.out or not new.err.startswith(f'ERROR [{label}] '.encode()) or new.children \
                     or made_something(d, new):
                 raise Mismatch(f'broken {scene.name} {label} rust: 決めた形で止まらない: {new.code} {clip(new.err)}')
@@ -836,6 +856,64 @@ def selftest(d):
 GROUPS = {'e1': e1, 'e2': e2, 'e3': e3, 'e4': e4, 'e5': e5, 'broken': broken, 'yaml': profiles, 'selftest': selftest}
 # 群ごとの項目の数。Linux と Mac で同じ(Mac で流さない場面は無い)。
 EXPECTED = {'e1': 90, 'e2': 64, 'e3': 258, 'e4': 60, 'e5': 74, 'broken': 12, 'yaml': 3, 'selftest': 10}
+# 並べて流すとき(`--parallel`)の分け方。長い群だけを、場面ごとに分ける(ほかの群は、群の中で前の場面の結果も見る)。
+SHARDS = {'e1': 2, 'e3': 4}
+
+
+def check_counts(groups, expected):
+    if groups != expected:
+        raise Mismatch(f'群ごとの件数が決めた数と違う: {groups} 期待 {expected}')
+
+
+def parallel(jobs, product, before):
+    """群を別々のプロセスで並べて流す。1 つが落ちても残りを最後まで流し、全部の結果を出してから合否を決める。"""
+    tasks = [(name, index, SHARDS.get(name, 1)) for name in GROUPS for index in range(SHARDS.get(name, 1))]
+    tasks.sort(key=lambda task: list(GROUPS).index(task[0]) if task[0] != 'e3' else -1)     # 長い物から始める
+    started = time.monotonic()
+    totals, failures = {}, []
+    running = {}
+    with tempfile.TemporaryDirectory(prefix='d3-parallel-') as folder:
+        try:
+            while tasks or running:
+                while tasks and len(running) < jobs:
+                    name, index, count = task = tasks.pop(0)
+                    base = Path(folder) / f'{name}-{index}'
+                    with open(f'{base}.log', 'wb') as log:
+                        process = subprocess.Popen([sys.executable, '-B', str(Path(__file__).resolve()), '--only', name, '--shard',
+                                                    f'{index}/{count}', '--counts', f'{base}.json'], stdin=subprocess.DEVNULL,
+                                                   stdout=log, stderr=subprocess.STDOUT)
+                    running[process] = (task, base)
+                for process in [process for process in running if process.poll() is not None]:
+                    (name, index, count), base = running.pop(process)
+                    print(f'--- {name} {index + 1}/{count}: 終了 {process.returncode}', flush=True)
+                    print(Path(f'{base}.log').read_text(errors='replace'), end='', flush=True)
+                    if process.returncode != 3:
+                        failures.append(f'{name} {index + 1}/{count}')
+                    else:
+                        totals[name] = totals.get(name, 0) + json.loads(Path(f'{base}.json').read_text())[name]
+                time.sleep(0.2)
+        finally:
+            for process in running:
+                process.terminate()
+            for process in running:
+                process.wait()
+    if failures:
+        raise Mismatch(f'落ちた組: {", ".join(failures)}(合格した組の件数: {totals})')
+    check_counts(totals, EXPECTED)
+    if sha256(product) != before:
+        raise Mismatch('比較の途中で製品の実行ファイルが変わった')
+    print(f'D3: {sum(totals.values())} 項目・製品 {product}(SHA-256 {before}・{product.stat().st_size} B)'
+          f'・同時 {jobs}・所要時間 {time.monotonic() - started:.1f} 秒')
+    print('D3: 合格')
+    return 0
+
+
+def shard(text):
+    index, _, count = text.partition('/')
+    index, count = int(index), int(count)
+    if not 0 <= index < count:
+        raise ValueError('--shard は <0 から始まる番号>/<数> で指定してください')
+    return index, count
 
 
 def main(argv=None):
@@ -843,13 +921,24 @@ def main(argv=None):
     parser.add_argument('--only', action='append', choices=list(GROUPS),
                         help='一部の群だけを流す(件数の照合をその群に限る。合格には数えない)')
     parser.add_argument('--plugin', type=Path, help='写し元のプラグイン(変異の確かめが使う。合格には数えない)')
+    parser.add_argument('--parallel', action='store_true', help='全部の群を、別々のプロセスで並べて流す(合格に数える)')
+    parser.add_argument('--jobs', type=int, default=os.cpu_count() or 1, help='--parallel で同時に流す数(既定は CPU の数)')
+    parser.add_argument('--shard', type=shard, default=(0, 1), help='--parallel が使う。1 つの群を分けた組')
+    parser.add_argument('--counts', type=Path, help='--parallel が使う。件数の書き出し先')
     args = parser.parse_args(argv)
+    if args.parallel and (args.only or args.plugin or args.counts or args.shard != (0, 1) or args.jobs < 1):
+        parser.error('--parallel は、ほかの絞り込みと一緒に使えません')
+    if args.shard != (0, 1) and (not args.only or any(SHARDS.get(name) != args.shard[1] for name in args.only)):
+        parser.error('--shard は、分け方を決めた群の --only と一緒に使います')
     if sys.version_info[:2] != (3, 10) or os.geteuid() == 0:
         raise ValueError('D3 の比較は Python 3.10 系・非 root で実行してください')
     if any(name == ENGINE or name.startswith('BASH_FUNC_') for name in os.environ):
         raise ValueError(f'{ENGINE} と export した関数を外して実行してください')
     product = product_path()
     before = sha256(product)
+    if args.parallel:
+        signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
+        return parallel(args.jobs, product, before)
     started = time.monotonic()
     # `/tmp` の下の置き場は `take` が選ばないので、HOME の下に作る
     folder = Path(os.path.realpath(tempfile.mkdtemp(prefix='d3-check-', dir=str(Path.home()))))
@@ -862,14 +951,17 @@ def main(argv=None):
             if args.only and name not in args.only:
                 continue
             begin = time.monotonic()
+            d.shard, d.unit = args.shard, 0
             function(d)
             seconds[name] = time.monotonic() - begin
             print(f'D3:   {name}: {d.groups.get(name, 0)} 項目・{seconds[name]:.1f} 秒', flush=True)
     finally:
         remove(folder)
     expected = {name: count for name, count in EXPECTED.items() if not args.only or name in args.only}
-    if d.groups != expected:
-        raise Mismatch(f'群ごとの件数が決めた数と違う: {d.groups} 期待 {expected}')
+    if args.shard == (0, 1):
+        check_counts(d.groups, expected)
+    if args.counts:
+        args.counts.write_text(json.dumps(d.groups))
     if sha256(product) != before:
         raise Mismatch('比較の途中で製品の実行ファイルが変わった')
     if d.bash != BASELINE_BASH:
