@@ -458,6 +458,27 @@ def selftest(binary):
     return list(observed[1])
 
 
+def mutation_fixture(root, committed=None):
+    """変異の入力(commitした機密と、そのハードリンク)を作る。`committed`は、commitの後・リンクの前に呼ぶ(自己検査用)。
+
+    リンクを作るとctimeが変わる。commitと秒が違うと、変異`extra-git`の素の`git diff`がindexを書き直し、狙った違いより先に
+    「indexが変わった」で落ちる。そのため、リンクの後にindexをそろえる。
+    """
+    fixture = Fixture(root)
+    secret = fixture.repo / '.env'
+    secret.write_bytes(SECRET + b'\n')
+    fixture.git('add', '.env')
+    fixture.git('commit', '-q', '-m', 'synthetic secret')
+    fixture.base = fixture.git('rev-parse', 'HEAD').strip().decode()
+    if committed is not None:
+        committed(secret)
+    alias = fixture.repo / 'nested/.env'
+    alias.parent.mkdir()
+    os.link(secret, alias)
+    fixture.git('update-index', '-q', '--refresh')
+    return fixture, secret, alias
+
+
 def read_audits(binary):
     if sys.platform != 'linux':
         # Macでは型監査が必須。Linux上のDarwinスタブで成功に置換しない。
@@ -498,15 +519,7 @@ def read_audits(binary):
         mutations = []
         root = Path(temporary) / 'mutations'
         root.mkdir()
-        fixture = Fixture(root)
-        secret = fixture.repo / '.env'
-        secret.write_bytes(SECRET + b'\n')
-        fixture.git('add', '.env')
-        fixture.git('commit', '-q', '-m', 'synthetic secret')
-        fixture.base = fixture.git('rev-parse', 'HEAD').strip().decode()
-        alias = fixture.repo / 'nested/.env'
-        alias.parent.mkdir()
-        os.link(secret, alias)
+        fixture, secret, alias = mutation_fixture(root)
         for name in ('read', 'hash', 'extra-git', 'hardlink-read', 'hardlink-hash', 'dynamic-hardlink', 'fd-inherit', 'mmap'):
             executable = root / ('mutant-' + name)
             # 検査器の故障検出専用。実行物が不在のときの代替入口ではない。

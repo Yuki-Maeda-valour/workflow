@@ -1204,6 +1204,29 @@ class StageC5(unittest.TestCase):
         self.assertEqual(len(commits), 1)
         self.assertIn('*QUIET', commits[0][:commits[0].index("'commit'")])
 
+    def test_mutation_input_survives_a_second_boundary(self):
+        """commitとハードリンクの間に秒をまたいでも、余分なgit diffがindexを変えない。そろえないと変わることも見る。"""
+        def cross(secret):
+            changed = int(secret.stat().st_ctime)
+            while int(time.time()) <= changed:
+                time.sleep(0.01)
+        original = subject.Fixture.git
+        def skip(fixture, *args, **options):
+            return b'' if args[0] == 'update-index' else original(fixture, *args, **options)
+        for aligned in (True, False):
+            with self.subTest(aligned=aligned), tempfile.TemporaryDirectory() as root, self.closed(), \
+                    mock.patch.object(subject.Fixture, 'git', original if aligned else skip):
+                fixture, secret, alias = subject.mutation_fixture(root, committed=cross)
+                self.assertEqual(secret.stat().st_ino, alias.stat().st_ino)
+                before = fixture.input_state()
+                subprocess.run(['git', '-C', str(fixture.repo), 'diff', '--name-only', 'HEAD', '--', '.env'],
+                               env=fixture.env, stdout=subprocess.DEVNULL, check=True)
+                if aligned:
+                    unchanged(before, fixture.input_state())
+                else:
+                    with self.assertRaisesRegex(AssertionError, 'index・設定・入力の実体または内容'):
+                        unchanged(before, fixture.input_state())
+
     def test_launch_before_closing_is_rejected(self):
         from diff_snapshot_fixtures import closed_env, compare
         with mock.patch.dict(closed_env._state, {'closed': False}):
