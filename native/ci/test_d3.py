@@ -74,6 +74,39 @@ class Masks(unittest.TestCase):
         self.assertEqual(D3.own_lines(gone + b'ERROR [x] y\n'), [b'ERROR [x] y\n'])
 
 
+class Gather(unittest.TestCase):
+    def make(self, **values):
+        d = object.__new__(D3.D3)
+        vars(d).update(problems=[], bash=D3.BASELINE_BASH, **values)
+        return d
+
+    def test_every_difference_is_kept_and_fails_the_group(self):
+        d = self.make()
+        d.settle()
+        for text in ('一つ目', '二つ目'):
+            with d.gather():
+                raise D3.Mismatch(text)
+        with self.assertRaisesRegex(D3.Mismatch, '(?s)2 件.*一つ目.*二つ目'):
+            d.settle()
+        with self.assertRaises(KeyError), d.gather():
+            raise KeyError('違いでない失敗は隠さない')
+
+    def test_only_the_mac_variable_of_the_old_python_is_dropped_against_rust(self):
+        row = {'環境': [b'A=1', b'__CF_USER_TEXT_ENCODING=0x1F5:0x0:0x0'], '起動した番号が親': True}
+        run = D3.Run(0, b'', b'', 1, children=[row])
+        for system, parent, kept in (('darwin', False, 1), ('darwin', True, 2), ('linux', False, 2)):
+            with self.subTest(system=system, parent=parent), mock.patch.object(D3.sys, 'platform', system):
+                self.assertEqual(len(self.make().children(run, parent)[0]['環境']), kept)
+
+    def test_state_is_found_only_when_there_is_one(self):
+        with tempfile.TemporaryDirectory() as folder:
+            d = self.make(world=mock.Mock(base=Path(folder)))
+            self.assertEqual(d.made_state(), '')
+            for name, found in (('guard-other', ''), ('guard-Ab1234', 'guard-Ab1234'), ('guard-Cd5678', '')):
+                (Path(folder) / 'xdg/dev-workflow' / name).mkdir(parents=True)
+                self.assertEqual(d.made_state(), found)
+
+
 class Parallel(unittest.TestCase):
     def test_shards_take_every_scene_exactly_once(self):
         for count in {1, *D3.SHARDS.values()}:
@@ -160,11 +193,9 @@ class Partial(unittest.TestCase):
     """一部だけの実行と、件数の違いを、合格にしない。"""
 
     def run_main(self, argv, counts, groups=None):
-        class Fake:
-            bash = D3.BASELINE_BASH
-
+        class Fake(D3.D3):
             def __init__(self, *_):
-                self.groups = {}
+                self.groups, self.problems, self.bash = {}, [], D3.BASELINE_BASH
 
         def group(name):
             return lambda d: d.groups.update({name: counts[name]}) if counts[name] else None

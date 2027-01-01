@@ -47,6 +47,7 @@ STDIO = {1: 'ERROR [stdio] 標準出力が閉じています。開いた状態�
 ENGINE_LINE = f'ERROR [engine] {ENGINE} は未設定・legacy・rust のいずれかにしてください。\n'.encode()
 LOCATION_LINE = 'ERROR [location] 入口の物理的な位置を読み取れません。'.encode()
 # 入口が使っていた変数の名前(今は `dwl_` を付ける)。利用者が export した同じ名前の値を、入口が書き換えないこと。
+CF_ENCODING = b'__CF_USER_TEXT_ENCODING='
 ENTRY_NAMES = ('engine', 'parent', 'bundle', 'root', 'legacy', 'os', 'cpu', 'relative', 'version', 'checksums', 'directory',
                'binary', 'size', 'expected', 'hash_tool', 'hash_status', 'actual')
 ENTRY_FUNCTIONS = ('fail', 'hash_input')
@@ -321,12 +322,25 @@ class D3:
         self.observer = OBS.Observer(self.folder / 'observer', tools=('git',))
         self.world = World(self.folder / 'world', self.observer, self)
         self.groups = {}
+        self.problems = []
         self.shard, self.unit = (0, 1), 0
         self.bash = subprocess.run(['bash', '-c', 'printf %s "${BASH_VERSINFO[*]:0:3}"'], capture_output=True, check=True,
                                    text=True).stdout.replace(' ', '.')
 
     def add(self, group):
         self.groups[group] = self.groups.get(group, 0) + 1
+
+    @contextlib.contextmanager
+    def gather(self):
+        """違いが出ても残りの場面を流し、全部を集めてから群を不合格にする(`settle`)。"""
+        try:
+            yield
+        except Mismatch as error:
+            self.problems.append(str(error))
+
+    def settle(self):
+        if self.problems:
+            raise Mismatch(f'違いのある場面 {len(self.problems)} 件\n' + '\n'.join(self.problems))
 
     def mine(self):
         """分けて流すとき(`--shard`)、この場面を自分が流すか。場面の並びの順に割り当てる。"""
@@ -358,7 +372,7 @@ class D3:
         options = {**scene.options, **more}
         run = launch(argv, env=env, cwd=str(scene.cwd(w) if scene.cwd else w.repo), **options)
         found = STATE_LINE.search(run.out)
-        state = os.path.basename(w.state or os.fsdecode(found.group(1)).strip('"') if found else w.state)
+        state = os.path.basename(w.state or os.fsdecode(found.group(1)).strip('"') if found else w.state) or self.made_state()
         run.state = os.fsencode(state[len('guard-'):])
         run.children = [self.child(record, run) for record in self.observer.records()]
         run.out, run.err = mask(run.out, run.state), mask(run.err, run.state)
@@ -366,6 +380,11 @@ class D3:
             run.out, run.err = (v.replace(digest.encode(), label) for v in (run.out, run.err))
         run.made = tree(w.base, run.state, w.numbers)
         return run
+
+    def made_state(self):
+        """標準出力を読めない起動が作った記録の名前。番号(inode)を記録と照らしてから伏せるために、置き場から探す。"""
+        found = {path.name for path in self.world.base.rglob('dev-workflow/guard-*') if re.fullmatch('guard-[A-Za-z0-9]{6}', path.name)}
+        return found.pop() if len(found) == 1 else ''
 
     def child(self, record, run):
         env = [mask(entry, run.state) for entry in record['env'] if entry.partition(b'=')[0] != b'_']
@@ -393,6 +412,8 @@ class D3:
             row = dict(child)
             if not parent:
                 del row['起動した番号が親']
+                # Mac では、旧版の Python の子にだけ付く(2026-11-12 02:41 の決定)
+                row['環境'] = [entry for entry in row['環境'] if sys.platform != 'darwin' or not entry.startswith(CF_ENCODING)]
                 if self.bash != BASELINE_BASH:
                     row['環境'] = [entry for entry in row['環境'] if not entry.startswith(b'SHLVL=')]
             rows.append(row)
@@ -538,9 +559,11 @@ def e1(d):
         if not d.mine():
             continue
         for side in ('unset', 'legacy'):
-            old, _ = d.pair('e1', scene.name, scene, side)
-            fixed(scene, old)
-            own += sum(child['起動した番号が親'] for child in old.children)
+            with d.gather():
+                old, _ = d.pair('e1', scene.name, scene, side)
+                fixed(scene, old)
+                own += sum(child['起動した番号が親'] for child in old.children)
+    d.settle()
     if not own:
         raise Mismatch('e1: 旧版の本体が直接起動した子が 1 つも無い(プロセス番号の比べが効かない)')
 
@@ -559,13 +582,15 @@ def e2(d):
     for scene in scenes():
         if scene.entry_only:
             continue
-        old, _ = d.pair('e2', scene.name, scene, 'rust')
-        fixed(scene, old)
+        with d.gather():
+            old, _ = d.pair('e2', scene.name, scene, 'rust')
+            fixed(scene, old)
     for scene in gone_scenes():
-        old, new = d.pair('e2', scene.name, scene, 'rust', err=lambda old, new: new.err)
-        fixed(scene, old)
-        if own_lines(old.err) != own_lines(new.err):
-            raise Mismatch(f'e2 {scene.name}: 標準エラー: 旧版 {clip(own_lines(old.err))} / rust {clip(own_lines(new.err))}')
+        with d.gather():
+            old, new = d.pair('e2', scene.name, scene, 'rust', err=lambda old, new: new.err)
+            fixed(scene, old)
+            if own_lines(old.err) != own_lines(new.err):
+                raise Mismatch(f'e2 {scene.name}: 標準エラー: 旧版 {clip(own_lines(old.err))} / rust {clip(own_lines(new.err))}')
 
 
 GONE = {'take': 0, 'compare': 0, 'config-check': 0, 'taskmd-diff': 0, 'cleanup': 0, 'take-taskmd': 30, 'snapshot': 0,
@@ -604,26 +629,31 @@ def e3(d):
                 continue
             where = f'{scene.name} 閉じた {close}'
             for side in ('unset', 'legacy'):
-                d.pair('e3', where, scene, side, close=close)
-            old, new = (d.run(scene, side, close=close) for side in ('old=rust', 'rust'))
-            failed += old.code != 0
-            stops_like_old(f'e3 {where}', scene, close, old, new, d)
-            d.add('e3')
+                with d.gather():
+                    d.pair('e3', where, scene, side, close=close)
+            with d.gather():
+                old, new = (d.run(scene, side, close=close) for side in ('old=rust', 'rust'))
+                failed += old.code != 0
+                stops_like_old(f'e3 {where}', scene, close, old, new, d)
+                d.add('e3')
     # 標準入力だけを閉じた形は、入口が止めない。残りの場面も全部、製品の形で旧版と比べる
     names = {scene.name for scene in chosen}
     for scene in scenes():
         if not scene.entry_only and scene.name not in names and d.mine():
-            old, new = (d.run(scene, side, close=(0,)) for side in ('old=rust', 'rust'))
-            stops_like_old(f'e3 {scene.name} 閉じた (0,)', scene, (0,), old, new, d)
-            d.add('e3')
+            with d.gather():
+                old, new = (d.run(scene, side, close=(0,)) for side in ('old=rust', 'rust'))
+                stops_like_old(f'e3 {scene.name} 閉じた (0,)', scene, (0,), old, new, d)
+                d.add('e3')
     # `sh` で起動しても同じ形で止まる(bash は、閉じた 2 に入口のファイル自身を開くので、見つけ方が違う)
     for name in ('take', 'ere'):
         for close in CLOSED[1:]:
             if not d.mine():
                 continue
-            old, new = d.run(pick[name], 'old=rust', close=close), d.run(pick[name], 'rust', shell='sh', close=close)
-            stops_like_old(f'e3 {name} sh 閉じた {close}', pick[name], close, old, new, d)
-            d.add('e3')
+            with d.gather():
+                old, new = d.run(pick[name], 'old=rust', close=close), d.run(pick[name], 'rust', shell='sh', close=close)
+                stops_like_old(f'e3 {name} sh 閉じた {close}', pick[name], close, old, new, d)
+                d.add('e3')
+    d.settle()
     if not failed:
         raise Mismatch('e3: 旧版が 0 以外で終わる場面が 1 つも無い')
     if not d.mine():
@@ -668,15 +698,18 @@ def e4(d):
         for name in ('take', 'compare', 'snapshot', 'precheck'):
             scene = pick[name]
             for side in ('unset', 'legacy', 'rust'):
-                old, _ = d.pair('e4', f'{name} 無視={ignore}', scene, side, ignore_pipe=ignore)
-                fixed(scene, old)
-                gits = {c['SIGPIPE の無視'] for c in old.children}
-                if gits != {ignore}:
-                    raise Mismatch(f'e4 {name}: 旧版の子の SIGPIPE の扱いが {gits}(受け継いだのは {ignore})')
+                with d.gather():
+                    old, _ = d.pair('e4', f'{name} 無視={ignore}', scene, side, ignore_pipe=ignore)
+                    fixed(scene, old)
+                    gits = {c['SIGPIPE の無視'] for c in old.children}
+                    if gits != {ignore}:
+                        raise Mismatch(f'e4 {name}: 旧版の子の SIGPIPE の扱いが {gits}(受け継いだのは {ignore})')
         for name in ('ere', 'guard-help', 'snapshot-help', 'take', 'compare', 'cleanup'):
             for side in ('unset', 'legacy', 'rust'):
-                old, _ = d.pair('e4', f'{name} 読み手なし 無視={ignore}', pick[name], side, ignore_pipe=ignore, reader_closed=True)
-                ways[name, ignore] = old.code
+                with d.gather():
+                    old, _ = d.pair('e4', f'{name} 読み手なし 無視={ignore}', pick[name], side, ignore_pipe=ignore, reader_closed=True)
+                    ways[name, ignore] = old.code
+    d.settle()
     if ways['ere', False] != -signal.SIGPIPE or ways['ere', True] in (0, -signal.SIGPIPE):
         raise Mismatch(f'e4: 読み手が閉じたときの旧版の終わり方が想定と違う: {ways}')
 
@@ -790,7 +823,9 @@ def broken(d):
 
 PROFILES = (
     # (名前, 設定, 終了値, 旧版の文か保存した状態に入る字)
-    ('nested-merge', b'z: [k: &m {x, ? secret_paths : [private/*]}]\n<<: *m\n', 0, b'private/*'),
+    # Mac の旧版は、`/proc/self/fd` を渡す git config の所で止まる(S2L の比較と同じ期待。check_loop_state.py)。機密の指定は、その前に読む
+    ('nested-merge', b'z: [k: &m {x, ? secret_paths : [private/*]}]\n<<: *m\n',
+     *((0, b'private/*') if sys.platform == 'linux' else (20, 'git の状態読取に失敗した'.encode()))),
     ('nested-duplicate', b'secret_paths: [a]\nz: [k: {? secret_paths : 1, ? secret_paths : 2}]\n', 20,
      'secret_paths を安全に読めない'.encode()),
     ('nested-not-list', b'z: [k: &m {a, secret_paths}]\n<<: *m\n', 20, 'secret_paths が文字列配列でない'.encode()),
@@ -804,27 +839,28 @@ def profiles(d):
     path = w.repo / '.claude/project-profile.yml'
     try:
         for name, body, code, text in PROFILES:
-            results = []
-            for side in ('old', 'rust'):
-                w.reset()
-                write(path, body)
-                out = w.out / 'state.json'
-                args = ['snapshot', '--out', str(out), '--top', str(w.repo), '--common', str(w.repo / '.git'), '--repo-admin',
-                        str(w.repo / '.git'), '--wt-admin', '-']
-                env = {**w.env(), 'PATH': os.pathsep.join([str(Path(sys.executable).parent), os.environ['PATH']])}
-                if side == 'old':
-                    argv = ['bash', '-c', 'exec "$@"', 'bash', sys.executable, '-B', str(script), *args]
-                else:
-                    env[ENGINE] = 'rust'
-                    argv = d.entry('loop-state', args)
-                run = launch(argv, env=env, cwd=str(w.repo))
-                results.append((run.code, run.out, run.err, out.read_bytes() if out.exists() else None))
-            if results[0] != results[1]:
-                raise Mismatch(f'yaml {name}: 旧版 {clip(results[0])} / 入口 {clip(results[1])}')
-            found = results[1][3] if code == 0 else results[1][2]
-            if results[1][0] != code or text not in (found or b''):
-                raise Mismatch(f'yaml {name}: 決めた結果と違う: {clip(results[1])}')
-            d.add('yaml')
+            with d.gather():
+                results = []
+                for side in ('old', 'rust'):
+                    w.reset()
+                    write(path, body)
+                    out = w.out / 'state.json'
+                    args = ['snapshot', '--out', str(out), '--top', str(w.repo), '--common', str(w.repo / '.git'), '--repo-admin',
+                            str(w.repo / '.git'), '--wt-admin', '-']
+                    env = {**w.env(), 'PATH': os.pathsep.join([str(Path(sys.executable).parent), os.environ['PATH']])}
+                    if side == 'old':
+                        argv = ['bash', '-c', 'exec "$@"', 'bash', sys.executable, '-B', str(script), *args]
+                    else:
+                        env[ENGINE] = 'rust'
+                        argv = d.entry('loop-state', args)
+                    run = launch(argv, env=env, cwd=str(w.repo))
+                    results.append((run.code, run.out, run.err, out.read_bytes() if out.exists() else None))
+                if results[0] != results[1]:
+                    raise Mismatch(f'yaml {name}: 旧版 {clip(results[0])} / 入口 {clip(results[1])}')
+                found = results[1][3] if code == 0 else results[1][2]
+                if results[1][0] != code or text not in (found or b''):
+                    raise Mismatch(f'yaml {name}: 決めた結果と違う: {clip(results[1])}')
+                d.add('yaml')
     finally:
         path.unlink(missing_ok=True)
         with contextlib.suppress(OSError):
@@ -953,6 +989,7 @@ def main(argv=None):
             begin = time.monotonic()
             d.shard, d.unit = args.shard, 0
             function(d)
+            d.settle()
             seconds[name] = time.monotonic() - begin
             print(f'D3:   {name}: {d.groups.get(name, 0)} 項目・{seconds[name]:.1f} 秒', flush=True)
     finally:
