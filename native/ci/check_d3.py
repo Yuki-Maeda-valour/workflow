@@ -115,16 +115,30 @@ class Run:
     state: bytes = b''
 
 
-def launch(argv, *, env, cwd, close=(), ignore_pipe=False, reader_closed=False, remove_cwd=False, timeout=TIMEOUT):
+def launch(argv, *, env, cwd, close=(), ignore_pipe=False, reader_closed=False, remove_cwd=False, streams='', timeout=TIMEOUT):
     """別のセッションで起動する。`close` は閉じる fd、`ignore_pipe` は `SIGPIPE` を無視にして受け継がせる、
-    `reader_closed` は標準出力の読み手を閉じておく、`remove_cwd` は起動の直前に作業場所を消す。"""
+    `reader_closed` は標準出力の読み手を閉じておく、`remove_cwd` は起動の直前に作業場所を消す。
+    `streams` は出力先の形(`file`・`append` は先に字のあるファイル、`null` は `/dev/null`、`same` は `2>&1`)。"""
+    if streams in ('file', 'append'):
+        with tempfile.TemporaryDirectory() as folder:
+            paths = [Path(folder) / name for name in ('out', 'err')]
+            for path in paths:
+                path.write_bytes(b'kept\n')
+            with open(paths[0], 'ab' if streams == 'append' else 'r+b') as first, open(paths[1], 'ab' if streams == 'append' else 'r+b') as second:
+                first.seek(0, os.SEEK_END)
+                second.seek(0, os.SEEK_END)
+                run = subprocess.run(argv, executable=shutil.which(argv[0]), env=env, cwd=cwd, stdin=subprocess.DEVNULL, stdout=first,
+                                     stderr=second, start_new_session=True, timeout=timeout)
+            # 記録の番号を読めるように、親の番号は使わない(この形では、子の親を比べない)
+            return Run(run.returncode, paths[0].read_bytes(), paths[1].read_bytes(), 0)
     def child():
         signal.signal(signal.SIGPIPE, signal.SIG_IGN if ignore_pipe else signal.SIG_DFL)
         if remove_cwd:
             os.rmdir(cwd)
         for fd in close:
             os.close(fd)
-    out = subprocess.PIPE
+    out, err = {'null': (subprocess.DEVNULL, subprocess.DEVNULL), 'same': (subprocess.PIPE, subprocess.STDOUT)}.get(
+        streams, (subprocess.PIPE, subprocess.PIPE))
     handle = None
     if reader_closed:
         read_end, handle = os.pipe()
@@ -132,7 +146,7 @@ def launch(argv, *, env, cwd, close=(), ignore_pipe=False, reader_closed=False, 
         out = handle
     try:
         process = subprocess.Popen(argv, executable=shutil.which(argv[0]), env=env, cwd=cwd, stdin=subprocess.DEVNULL, stdout=out,
-                                   stderr=subprocess.PIPE, start_new_session=True, restore_signals=False, preexec_fn=child)
+                                   stderr=err, start_new_session=True, restore_signals=False, preexec_fn=child)
     finally:
         if handle is not None:
             os.close(handle)
@@ -317,6 +331,8 @@ class D3:
         self.folder = Path(folder)
         self.plugin = self.folder / 'copy/dev-workflow'
         install(plugin, self.plugin, product)
+        self.launcher = self.plugin / 'bin/dev-workflow/launch.sh'
+        self.launcher_bytes = self.launcher.read_bytes()
         self.link = self.folder / 'linked'
         self.link.symlink_to(self.plugin / 'bin')
         self.observer = OBS.Observer(self.folder / 'observer', tools=('git',))
@@ -371,6 +387,8 @@ class D3:
         self.observer.reset()
         options = {**scene.options, **more}
         run = launch(argv, env=env, cwd=str(scene.cwd(w) if scene.cwd else w.repo), **options)
+        if self.launcher.read_bytes() != self.launcher_bytes:
+            raise Mismatch(f'{scene.name} {side}: 入口のファイルが書き換わった')
         found = STATE_LINE.search(run.out)
         state = os.path.basename(w.state or os.fsdecode(found.group(1)).strip('"') if found else w.state) or self.made_state()
         run.state = os.fsencode(state[len('guard-'):])
@@ -653,6 +671,18 @@ def e3(d):
                 old, new = d.run(pick[name], 'old=rust', close=close), d.run(pick[name], 'rust', shell='sh', close=close)
                 stops_like_old(f'e3 {name} sh 閉じた {close}', pick[name], close, old, new, d)
                 d.add('e3')
+    # 閉じていない出力先では、止まらない(閉じていることの見つけ方が、ふつうの形に当たらない)
+    for name in ('ere', 'ere-usage', 'take'):
+        for shell in ('bash', 'sh'):
+            for streams in ('file', 'append', 'null', 'same'):
+                if not d.mine():
+                    continue
+                with d.gather():
+                    old, new = d.run(pick[name], 'old=rust', streams=streams), d.run(pick[name], 'rust', shell=shell, streams=streams)
+                    if old.code != pick[name].code:
+                        raise Mismatch(f'e3 {name} {streams}: 旧版の終了値 {old.code}')
+                    d.same(f'e3 {name} {shell} 出力先 {streams}', old, new, parent=False)
+                    d.add('e3')
     d.settle()
     if not failed:
         raise Mismatch('e3: 旧版が 0 以外で終わる場面が 1 つも無い')
@@ -690,6 +720,23 @@ def stops_like_old(where, scene, close, old, new, d):
                        f'{sorted(set(new.made.items()) ^ set(untouched.items()))[:4]}')
 
 
+# Mac の bash は、SIGPIPE で終わるときに後始末をしない。旧版は作りかけの物を残し、Rust は消す(docs/design.md の「文字コードの扱い(#583)」の 13 件と同じ種類)。
+# 認めるのは、自分が作った物の次の場所だけ。
+LEFT = {'take': re.compile(rb'xdg/dev-workflow/(guard|owner)-<six>(/.*)?', re.S),
+        'compare': re.compile(rb'xdg/dev-workflow/guard-<six>/\.work-<random>(/.*)?', re.S)}
+
+
+def left_by_old(where, scene, d):
+    """旧版だけに残った物が、決めた場所の物だけであること。ほかは全部同じ。"""
+    old, new = (d.run(scene, side, reader_closed=True) for side in ('old=rust', 'rust'))
+    extra = {name for name in old.made if name not in new.made}
+    if old.code != -signal.SIGPIPE or not extra or not all(LEFT[scene.name].fullmatch(name) for name in extra):
+        raise Mismatch(f'e4 {where} rust: 旧版だけに残った物が想定と違う: {old.code} {sorted(extra)[:4]}')
+    d.same(f'e4 {where} rust', dataclasses.replace(old, made={k: v for k, v in old.made.items() if k not in extra}), new, parent=False)
+    d.add('e4')
+    return old
+
+
 def e4(d):
     """`SIGPIPE` を既定と無視の 2 通りで受け継いだときの、子の `git` の扱いと、読み手が閉じたときの終わり方。"""
     pick = {s.name: s for s in scenes()}
@@ -707,7 +754,11 @@ def e4(d):
         for name in ('ere', 'guard-help', 'snapshot-help', 'take', 'compare', 'cleanup'):
             for side in ('unset', 'legacy', 'rust'):
                 with d.gather():
-                    old, _ = d.pair('e4', f'{name} 読み手なし 無視={ignore}', pick[name], side, ignore_pipe=ignore, reader_closed=True)
+                    where = f'{name} 読み手なし 無視={ignore}'
+                    if sys.platform == 'darwin' and side == 'rust' and not ignore and name in LEFT:
+                        old = left_by_old(where, pick[name], d)
+                    else:
+                        old, _ = d.pair('e4', where, pick[name], side, ignore_pipe=ignore, reader_closed=True)
                     ways[name, ignore] = old.code
     d.settle()
     if ways['ere', False] != -signal.SIGPIPE or ways['ere', True] in (0, -signal.SIGPIPE):
@@ -891,7 +942,7 @@ def selftest(d):
 
 GROUPS = {'e1': e1, 'e2': e2, 'e3': e3, 'e4': e4, 'e5': e5, 'broken': broken, 'yaml': profiles, 'selftest': selftest}
 # 群ごとの項目の数。Linux と Mac で同じ(Mac で流さない場面は無い)。
-EXPECTED = {'e1': 90, 'e2': 64, 'e3': 258, 'e4': 60, 'e5': 74, 'broken': 12, 'yaml': 3, 'selftest': 10}
+EXPECTED = {'e1': 90, 'e2': 64, 'e3': 282, 'e4': 60, 'e5': 74, 'broken': 12, 'yaml': 3, 'selftest': 10}
 # 並べて流すとき(`--parallel`)の分け方。長い群だけを、場面ごとに分ける(ほかの群は、群の中で前の場面の結果も見る)。
 SHARDS = {'e1': 2, 'e3': 4}
 

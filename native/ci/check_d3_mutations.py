@@ -45,7 +45,8 @@ def physical(text):
 
 def closed_check(number):
     """閉じているかの検査を、いつも通る形にする。"""
-    return lambda text: replaced(text, f'{{ [ ! /dev/fd/{number} -ef "$0" ] && (: 3>&{number}); }}', ':')
+    return lambda text: replaced(text, f'{{ [ ! /dev/fd/{number} -ef "$0" ] && (: 3>&{number}) &&\n'
+                                         f'                    {{ [ -e /proc/self/fd ] || [ ! -e /dev/fd/{number} ] || (: 3>>/dev/fd/{number}); }}; }}', ':')
 
 
 def own_file(text):
