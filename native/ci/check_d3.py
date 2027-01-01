@@ -26,11 +26,13 @@ import platform
 import re
 import shutil
 import signal
+import socket
 import stat
 import subprocess
 import sys
 import tempfile
 import time
+import tty
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(Path(__file__).resolve().parent), str(ROOT / 'scripts')]
@@ -119,7 +121,8 @@ class Run:
 def launch(argv, *, env, cwd, close=(), ignore_pipe=False, reader_closed=False, remove_cwd=False, streams='', timeout=TIMEOUT):
     """別のセッションで起動する。`close` は閉じる fd、`ignore_pipe` は `SIGPIPE` を無視にして受け継がせる、
     `reader_closed` は標準出力の読み手を閉じておく、`remove_cwd` は起動の直前に作業場所を消す。
-    `streams` は出力先の形(`file`・`append` は先に字のあるファイル、`null` は `/dev/null`、`same` は `2>&1`)。"""
+    `streams` は出力先の形(`file`・`append` は先に字のあるファイル、`null` は `/dev/null`、`same` は `2>&1`、
+    `socket` は出力先ごとのソケット、`tty` は 1 つの端末)。"""
     if streams in ('file', 'append'):
         with tempfile.TemporaryDirectory() as folder:
             paths = [Path(folder) / name for name in ('out', 'err')]
@@ -130,8 +133,30 @@ def launch(argv, *, env, cwd, close=(), ignore_pipe=False, reader_closed=False, 
                 second.seek(0, os.SEEK_END)
                 run = subprocess.run(argv, executable=shutil.which(argv[0]), env=env, cwd=cwd, stdin=subprocess.DEVNULL, stdout=first,
                                      stderr=second, start_new_session=True, timeout=timeout)
-            # 記録の番号を読めるように、親の番号は使わない(この形では、子の親を比べない)
+            # 親の番号は使わない(この形では、子の親を比べない)
             return Run(run.returncode, paths[0].read_bytes(), paths[1].read_bytes(), 0)
+    if streams in ('socket', 'tty'):
+        if streams == 'socket':
+            pairs = [tuple(end.detach() for end in socket.socketpair()) for _ in range(2)]
+        else:
+            pairs = [os.openpty()]
+            tty.setraw(pairs[0][1])
+        try:
+            run = subprocess.run(argv, executable=shutil.which(argv[0]), env=env, cwd=cwd, stdin=subprocess.DEVNULL, stdout=pairs[0][1],
+                                 stderr=pairs[-1][1], start_new_session=True, timeout=timeout)
+            texts = []
+            for reader, _ in pairs:       # どの場面の出力も、溜め(数 KB)に収まる
+                os.set_blocking(reader, False)
+                text = b''
+                with contextlib.suppress(BlockingIOError):
+                    while chunk := os.read(reader, 65536):
+                        text += chunk
+                texts.append(text)
+            return Run(run.returncode, texts[0], texts[1] if len(texts) > 1 else b'', 0)
+        finally:
+            for pair in pairs:
+                for fd in pair:
+                    os.close(fd)
     def child():
         signal.signal(signal.SIGPIPE, signal.SIG_IGN if ignore_pipe else signal.SIG_DFL)
         if remove_cwd:
@@ -675,7 +700,7 @@ def e3(d):
     # 閉じていない出力先では、止まらない(閉じていることの見つけ方が、ふつうの形に当たらない)
     for name in ('ere', 'ere-usage', 'take'):
         for shell in ('bash', 'sh'):
-            for streams in ('file', 'append', 'null', 'same'):
+            for streams in ('file', 'append', 'null', 'same', 'socket', 'tty'):
                 if not d.mine():
                     continue
                 with d.gather():
@@ -943,7 +968,7 @@ def selftest(d):
 
 GROUPS = {'e1': e1, 'e2': e2, 'e3': e3, 'e4': e4, 'e5': e5, 'broken': broken, 'yaml': profiles, 'selftest': selftest}
 # 群ごとの項目の数。Linux と Mac で同じ(Mac で流さない場面は無い)。
-EXPECTED = {'e1': 90, 'e2': 64, 'e3': 282, 'e4': 60, 'e5': 74, 'broken': 12, 'yaml': 3, 'selftest': 10}
+EXPECTED = {'e1': 90, 'e2': 64, 'e3': 294, 'e4': 60, 'e5': 74, 'broken': 12, 'yaml': 3, 'selftest': 10}
 # 並べて流すとき(`--parallel`)の分け方。長い群だけを、場面ごとに分ける(ほかの群は、群の中で前の場面の結果も見る)。
 SHARDS = {'e1': 2, 'e3': 4}
 

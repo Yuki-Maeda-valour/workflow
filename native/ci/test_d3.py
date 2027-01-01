@@ -177,7 +177,7 @@ class Tables(unittest.TestCase):
         self.assertEqual(D3.EXPECTED['e1'], len(scenes) * 2)
         self.assertEqual(D3.EXPECTED['e2'], sum(not s.entry_only for s in scenes) + 2 * len(D3.GONE))
         self.assertEqual(D3.EXPECTED['e3'], 10 * len(D3.CLOSED) * 3 + 2 * (len(D3.CLOSED) - 1) + 1
-                         + sum(not s.entry_only for s in scenes) - 9 + 3 * 2 * 4)
+                         + sum(not s.entry_only for s in scenes) - 9 + 3 * 2 * 6)
         self.assertEqual(D3.EXPECTED['yaml'], len(D3.PROFILES))
         self.assertEqual(list(D3.EXPECTED), list(D3.GROUPS))
         self.assertEqual(len(D3.CLOSED), 7)
