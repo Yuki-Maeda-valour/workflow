@@ -5400,7 +5400,7 @@ class D3ConnectionTests(TempCase):
                     [sys.executable, "-B", ci / "check_implement_guard.py", "--product", "--scope", scope],
                     [sys.executable, "-B", ci / "check_implement_guard_take.py", "--product", "--scope", scope, *strace],
                     [sys.executable, "-B", ci / "check_implement_guard_compare.py", "--product", "--scope", scope, *strace],
-                    [sys.executable, "-B", ci / "check_d3.py"]])
+                    [sys.executable, "-B", ci / "check_d3.py", "--parallel"]])
                 self.assertEqual(order, [*build.D3_GUARD_CHECKERS, "tools", "check_d3.py"])
                 self.assertEqual([call.kwargs["timeout"] for call in run.call_args_list], [limit] * 3 + [build.D3_TIMEOUT])
                 self.assertTrue(all(call.kwargs["env"]["DEV_WORKFLOW_TEST_NATIVE_BINARY"] == str(product) for call in run.call_args_list))

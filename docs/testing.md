@@ -7003,7 +7003,7 @@ D2で足したか直した「プロセスと時間を扱う自己検査」を、
 
 ```bash
 export DEV_WORKFLOW_TEST_NATIVE_BINARY=<配る実行ファイルの絶対パス>
-python3 -B native/ci/check_d3.py                    # 全部の群。--only <群> は終了コード 3 で、合格に数えない
+python3 -B native/ci/check_d3.py --parallel         # 全部の群を、組に分けて並べて流す。--only <群> は終了コード 3 で、合格に数えない
 python3 -B native/ci/check_implement_guard.py --product --scope full
 python3 -B native/ci/check_implement_guard_take.py --product --scope full --require-strace
 python3 -B native/ci/check_implement_guard_compare.py --product --scope full --require-strace

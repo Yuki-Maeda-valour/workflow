@@ -1095,7 +1095,7 @@ def d3_guard_probe(name, product, work):
             args.append("--require-strace")
         run(args, env=env, timeout=IMPLEMENT_GUARD_COMPARE_TIMEOUT if linux else IMPLEMENT_GUARD_COMPARE_UNIVERSAL_TIMEOUT)
     s3d_ci.prepare_tools(name, work)
-    run([sys.executable, "-B", ROOT / "native/ci/check_d3.py"],
+    run([sys.executable, "-B", ROOT / "native/ci/check_d3.py", "--parallel"],
         env={**s3d_ci.environment(work), "DEV_WORKFLOW_TEST_NATIVE_BINARY": str(product)}, timeout=D3_TIMEOUT)
 
 

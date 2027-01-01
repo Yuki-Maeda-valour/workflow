@@ -1042,7 +1042,7 @@ python3 -B native/ci/build.py d3-snapshot-universal --platform macos-arm64
 
 | 操作 | 機種 | 使う実行ファイル | 流す比較 |
 |---|---|---|---|
-| `d3-guard` | Linux 2 種 | `build`の1回目の`dev-workflow`(2回が同じことを`cmp`で確かめる) | `check_implement_guard.py`・`check_implement_guard_take.py`・`check_implement_guard_compare.py`の`--product`、`check_d3.py` |
+| `d3-guard` | Linux 2 種 | `build`の1回目の`dev-workflow`(2回が同じことを`cmp`で確かめる) | `check_implement_guard.py`・`check_implement_guard_take.py`・`check_implement_guard_compare.py`の`--product`、`check_d3.py --parallel` |
 | `d3-guard-universal` | Mac 2 種 | 署名後のMac共通の`dev-workflow`(署名と2種類のCPUを確かめる) | 同じ。比較の範囲は`signed` |
 | `d3-snapshot` | Linux 2 種 | `d3-guard`と同じ | `check_diff_snapshot.py --product`の全件 |
 | `d3-snapshot-universal` | Mac 2 種 | `d3-guard-universal`と同じ | 同じ |
