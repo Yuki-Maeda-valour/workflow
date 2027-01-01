@@ -9,8 +9,9 @@
   環境変数(値まで)・作業場所・`SIGPIPE` の扱い。E1 では、子から見た親のプロセス番号が、起動した番号と同じかも比べる。
 - 伏せる物は、`mktemp` が毎回変える名前の部分・`implement-guard` の名前つきパイプの番号・`diff-snapshot` の
   `生成日時` の行(形を確かめてから伏せる)・子の環境の `_` だけ。
-- `rust` で認めた差は 4 つだけ: 閉じた標準出力・標準エラーで入口が止まる(E3 が形を固定する)・消えた作業場所での
-  シェルの表示の行・bash の文の頭の `$0` のフォルダ・基準でない版の bash での子の `SHLVL`。
+- `rust` で認めた差は 6 つだけ: 閉じた標準出力・標準エラーで入口が止まる(E3 が形を固定する)・消えた作業場所での
+  シェルの表示の行・bash の文の頭の `$0` のフォルダ・基準でない版の bash での子の `SHLVL`・
+  Mac の旧版の Python の子にだけ付く `__CF_USER_TEXT_ENCODING`・Mac の旧版が `SIGPIPE` で終わるときに残す作りかけの物(E4 が場所を固定する)。
 - 群と OS ごとに件数を固定し、1 件でも違えば失敗。0 件・時間切れ・未起動を合格にしない。
 """
 import argparse
@@ -422,7 +423,7 @@ class D3:
         self.add(group)
         return old, new
 
-    def children(self, run, parent):
+    def children(self, run, parent, old=False):
         """比べる形の子の並び。パイプの両端の `git` は同時に動くので、起動の順ではなく中身で並べる。
         Rust は bash 5.2.21 の `SHLVL` を再現する(2026-11-12 00:35)。違う版の bash では、旧版と Rust の比べから外す。"""
         rows = []
@@ -431,7 +432,7 @@ class D3:
             if not parent:
                 del row['起動した番号が親']
                 # Mac では、旧版の Python の子にだけ付く(2026-11-12 02:41 の決定)
-                row['環境'] = [entry for entry in row['環境'] if sys.platform != 'darwin' or not entry.startswith(CF_ENCODING)]
+                row['環境'] = [entry for entry in row['環境'] if not (old and sys.platform == 'darwin' and entry.startswith(CF_ENCODING))]
                 if self.bash != BASELINE_BASH:
                     row['環境'] = [entry for entry in row['環境'] if not entry.startswith(b'SHLVL=')]
             rows.append(row)
@@ -448,7 +449,7 @@ class D3:
         for name in sorted(set(old.made) | set(new.made)):
             if old.made.get(name) != new.made.get(name):
                 problems.append(f'作った物 {name!r}: 旧版 {clip(old.made.get(name))} / 入口 {clip(new.made.get(name))}')
-        left, right = (self.children(run, parent) for run in (old, new))
+        left, right = self.children(old, parent, old=True), self.children(new, parent)
         if len(left) != len(right):
             problems.append(f'子の数: 旧版 {len(left)} / 入口 {len(right)}')
         for index, (a, b) in enumerate(zip(left, right)):
@@ -720,7 +721,7 @@ def stops_like_old(where, scene, close, old, new, d):
                        f'{sorted(set(new.made.items()) ^ set(untouched.items()))[:4]}')
 
 
-# Mac の bash は、SIGPIPE で終わるときに後始末をしない。旧版は作りかけの物を残し、Rust は消す(docs/design.md の「文字コードの扱い(#583)」の 13 件と同じ種類)。
+# Mac の bash は、SIGPIPE で終わるときに後始末をしない。旧版は作りかけの物を残し、Rust は消す(docs/design.md の「新しく認めた差(D3)」)。
 # 認めるのは、自分が作った物の次の場所だけ。
 LEFT = {'take': re.compile(rb'xdg/dev-workflow/(guard|owner)-<six>(/.*)?', re.S),
         'compare': re.compile(rb'xdg/dev-workflow/guard-<six>/\.work-<random>(/.*)?', re.S)}

@@ -94,9 +94,9 @@ class Gather(unittest.TestCase):
     def test_only_the_mac_variable_of_the_old_python_is_dropped_against_rust(self):
         row = {'環境': [b'A=1', b'__CF_USER_TEXT_ENCODING=0x1F5:0x0:0x0'], '起動した番号が親': True}
         run = D3.Run(0, b'', b'', 1, children=[row])
-        for system, parent, kept in (('darwin', False, 1), ('darwin', True, 2), ('linux', False, 2)):
-            with self.subTest(system=system, parent=parent), mock.patch.object(D3.sys, 'platform', system):
-                self.assertEqual(len(self.make().children(run, parent)[0]['環境']), kept)
+        for system, parent, old, kept in (('darwin', False, True, 1), ('darwin', False, False, 2), ('darwin', True, True, 2), ('linux', False, True, 2)):
+            with self.subTest(system=system, parent=parent, old=old), mock.patch.object(D3.sys, 'platform', system):
+                self.assertEqual(len(self.make().children(run, parent, old=old)[0]['環境']), kept)
 
     def test_state_is_found_only_when_there_is_one(self):
         with tempfile.TemporaryDirectory() as folder:
