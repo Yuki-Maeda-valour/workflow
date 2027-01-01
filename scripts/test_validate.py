@@ -1131,7 +1131,7 @@ class ValidateTest(unittest.TestCase):
             "守りはそちらにある", "作業ツリーの書き換えに守りが無い", "- 守り: 表に無いランナー", "#### 守り(R4V-1)",
             "守りの判定を緩めず", "gitdir だけの守り忘れ", "土台・守り・決定の当て方", "二重の守り", "二重の守り、", "検査・守り、記録",
             "これは守りです", "守りまで外す", "守りになる", "守りと検査", "守りにくわえて", "守りとおなじ", "[守り](#x)", "**守り**",
-            "守り役", "変更の守り役が止める", "道具を守り役にする", "守り役、レビュアー",
+            "守り役", "変更の守り役が止める", "スクリプトを守り役にする", "守り役、レビュアー",
         )
         self.assert_line_cases(
             [flagged_line(text, "置き換える語", word, "検査を外した版") for text in texts]
@@ -1148,7 +1148,7 @@ class ValidateTest(unittest.TestCase):
                  "字面を守り、同じ行に何も足さない", "順を必ず守り、精査を通過するまで", "字面を守り同じ行に足さない",
                  "決まりを守りながら", "順は守りながら", "順は守りつつ", "守りなさい", "守りたい", "守りやすい形", "守りにくい決まり",
                  "守り続ける", "守り抜く", "守り切る", "守りきれない", "守り通す", "守りとおす", "守りすぎる", "守り直す", "守り終える", "守りぬく", "守りつづける", "守り始める", "守り得る", "守り合う", "守りきる", "守りきった", "必ず守り, 同じ行に", "守りづらい", "守りがたい", "決まりの守り方", "守らせる", "守って", "守られる", "守れば",
-                 "見守り", "お守り", "子守り", "墓守り", "検査を外した版", "機密のファイルを外部の AI に見せない仕組み", "変更を確かめる道具")
+                 "見守り", "お守り", "子守り", "墓守り", "検査を外した版", "機密のファイルを外部の AI に見せない仕組み", "変更を確かめるスクリプト")
         target = self.repo / self.REPLACED_TARGET
         with target.open("a", encoding="utf-8") as stream:
             stream.write("\n" + "\n".join(lines) + "\n")
@@ -1228,6 +1228,66 @@ class ValidateTest(unittest.TestCase):
                 self.assert_error([f"docs/design.md:{no}:", "置き換える語", f"'{word}'"])
         finally:
             target.write_bytes(original)
+
+    # 「道具」と、利用者が読む文書への広げ方(#639)
+    TOOL_WORD = "'道具'"
+
+    def test_replaced_words_of_639_are_errors(self):
+        texts = ("使う道具の版", "道具", "変更を確かめる道具", "GNU 道具", "必要道具", "**道具**", "道具名だけの規則")
+        self.assert_line_cases(
+            [flagged_line(text, "置き換える語", self.TOOL_WORD, "スクリプト") for text in texts]
+            + [flagged_line("# 使う道具", self.TOOL_WORD,
+                            relpath="plugins/dev-workflow/skills/init-project/templates/project-profile.yml.template")]
+        )
+
+    def test_replaced_words_of_639_lookalikes_are_not_flagged(self):
+        target = self.repo / self.REPLACED_TARGET
+        with target.open("a", encoding="utf-8") as stream:
+            stream.write("\n小道具\n大道具\n使うツール\n変更を確かめるスクリプト\n質問の仕組み\n")
+        self.assert_clean()
+
+    def test_replaced_words_of_639_are_not_checked_in_development_docs(self):
+        for relpath in ("docs/design.md", "docs/testing.md", "AGENTS.md", "native/README.md"):
+            self.append_to_checked_file("使う道具の版", relpath=relpath, prefix="")
+        self.append_to_checked_file("使う道具の版", relpath="scripts/validate.py")
+        self.assert_clean()
+
+    def test_replaced_words_are_checked_in_user_docs(self):
+        # 利用者が読む文書では、「道具」も、ほかの置き換える語も探す
+        for text, word in (("使う道具", self.TOOL_WORD), ("環境の照合", "'環境の照合・環境照合'")):
+            with self.subTest(file="README.md", word=word):
+                target = self.repo / "README.md"
+                original = target.read_bytes()
+                self.append_to_checked_file(text, relpath="README.md", prefix="")
+                self.assert_error(["README.md:", "置き換える語", word])
+                target.write_bytes(original)
+        plugin = "plugins/dev-workflow/.claude-plugin/plugin.json"
+        for relpath in (plugin, ".claude-plugin/marketplace.json"):
+            with self.subTest(file=relpath):
+                target = self.repo / relpath
+                original = target.read_bytes()
+                target.write_text(target.read_text(encoding="utf-8").replace('"description": "', '"description": "道具の', 1),
+                                  encoding="utf-8")
+                self.assert_error([f"{relpath}:", "置き換える語", self.TOOL_WORD])
+                target.write_bytes(original)
+
+    def test_replaced_words_are_checked_only_in_newer_changelog_sections(self):
+        target = self.repo / "CHANGELOG.md"
+        original = target.read_text(encoding="utf-8")
+        past = "\n## v4.57.0\n"
+        self.assertEqual(1, original.count(past))
+
+        def write(newer, older=""):
+            target.write_text(original.replace(past, f"\n{newer}\n{past}\n{older}\n"), encoding="utf-8")
+
+        write("## (次の版)\n\n- 「道具」と「環境の照合」を言い換えた。", "- 使う道具の版")
+        self.assert_clean()
+        write("## (次の版)\n\n- 使う道具の版を変えた。")
+        errors = self.assert_error(["CHANGELOG.md:", "置き換える語", self.TOOL_WORD])
+        no = target.read_text(encoding="utf-8").split("\n").index("- 使う道具の版を変えた。") + 1
+        self.assertTrue(any(f"CHANGELOG.md:{no}:" in error for error in errors), errors)
+        target.write_text(original.replace(past, "\n## v4.57\n"), encoding="utf-8")
+        self.assert_error(["CHANGELOG.md: 見出し「## v4.57.0」が無い"])
 
     # ----------------------------------------------- V1: 禁止パターンの免除マーカー
 
@@ -1911,7 +1971,7 @@ class ValidateTest(unittest.TestCase):
                 self.assert_host_cli_question_guidance(hits[0])
 
     def test_host_cli_question_marker(self):
-        reason = "<!-- validate-allow: 質問の道具の名前を例として示す -->"
+        reason = "<!-- validate-allow: 質問のツールの名前を例として示す -->"
         cases = []
         for word in HOST_CLI_QUESTION_WORDS:
             for marker, detected in (

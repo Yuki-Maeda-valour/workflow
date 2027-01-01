@@ -172,7 +172,7 @@ except (Exception, SystemExit) as exc:
 - 同じ ship-task から入るときも再走査する。その会話で確認済みの同じ作業ディレクトリと一覧に限り、引き継いだ方の値を対応する引数へ渡せる。ログから復元しない。
 - この入口は Phase 0 だけ。Phase 3 の take 後・Phase 4・差戻し・内蔵への引継ぎでは再走査しない。同じ実行の反復で Phase 0 へ戻さない。
 
-最初に [references/runtime-requirements.md](references/runtime-requirements.md) を読み、`PATH` 上の `bash` 4.0 以上と GNU 系の道具の実体・版を確認する。手順 3 の事前検査より前に適用する。
+最初に [references/runtime-requirements.md](references/runtime-requirements.md) を読み、`PATH` 上の `bash` 4.0 以上と GNU 系のツールの実体・版を確認する。手順 3 の事前検査より前に適用する。
 
 1. **管理ルートと対象タスク**: 本体 `root` へ移動する前に管理ルートを固定する。Issue 方式は [Issue 方式の契約](references/github-issue.md) §2「対象と書き込み前の確認」・§5「do-task の読み替え」で選び、以下のパスの処理を通らない。
    - 引数のパスがあれば管理ルート相対として最優先し、profile の `task_dir` が不正でも保存先の再解決を行わない。

@@ -31,11 +31,11 @@
 
 ## 導入方法
 
-Rust 版を試す実行ファイル 3 本と、起動する入口 `bin/dev-workflow/launch.sh` を同梱しています。利用者による Rust・Cargo の導入は不要です。保存先の解決は共通入口を使い、未設定では旧 Python、`DEV_WORKFLOW_ENGINE=rust` のときだけ Rust を使います。diff スナップショット(基準からの変更をまとめる道具)・実装の前後の保護・無人ループの一部も同じです。ほかの機能は旧版を使います。試し方は下の「Rust 版を試す(段階 1b)」にあります。
+Rust 版を試す実行ファイル 3 本と、起動する入口 `bin/dev-workflow/launch.sh` を同梱しています。利用者による Rust・Cargo の導入は不要です。保存先の解決は共通入口を使い、未設定では旧 Python、`DEV_WORKFLOW_ENGINE=rust` のときだけ Rust を使います。diff スナップショット(基準からの変更をまとめるコマンド `diff-snapshot`)・実装の前後の保護・無人ループの一部も同じです。ほかの機能は旧版を使います。試し方は下の「Rust 版を試す(段階 1b)」にあります。
 
 do-task の補助スクリプトは Python 3.10 以上・bash 4.0 以上と GNU 系ツール(Linux で標準の版のコマンド)を使います。実行前に [必要環境と確認手順](plugins/dev-workflow/skills/do-task/references/runtime-requirements.md) で PATH(コマンドを探しに行くフォルダの並びを持つ設定)上の実体を確認してください。macOS 26.6.2 / arm64 で実機検証を行いました。必要な GNU 系ツール・物理パス・Git 設定の条件と、停止直後の不在確認の注意は同文書を参照してください。ほかの macOS 版や BSD コマンド全般の互換性は保証しません。無人ループは Linux 専用です。
 
-プラグインを入れた後と、版を上げた後の最初の起動で、使う道具(git・bash・python3 など)の版の表が出ます。足りない道具があれば、直し方も出ます(起動は止めません)。2 回目の起動からは出ません。手で確かめるには `sh plugins/dev-workflow/hooks/tool-versions.sh` を流します。道具と最低の版の一覧は、[必要環境と確認手順](plugins/dev-workflow/skills/do-task/references/runtime-requirements.md) の「道具の最低の版と、確かめる時」にあります。
+プラグインを入れた後と、版を上げた後の最初の起動で、使うツール(git・bash・python3 など)の版の表が出ます。足りないツールがあれば、直し方も出ます(起動は止めません)。2 回目の起動からは出ません。手で確かめるには `sh plugins/dev-workflow/hooks/tool-versions.sh` を流します。ツールと最低の版の一覧は、[必要環境と確認手順](plugins/dev-workflow/skills/do-task/references/runtime-requirements.md) の「ツールの最低の版と、確かめる時」にあります。
 
 ### A. plugin marketplace(推奨)
 
@@ -55,7 +55,7 @@ do-task の補助スクリプトは Python 3.10 以上・bash 4.0 以上と GNU 
 
 ### B. setup.sh(プロジェクト単位のコピー / symlink〈別の場所にあるファイルやフォルダを指す、目印のファイル〉)
 
-プラグインを使わず、対象プロジェクトの `.claude/skills/` と `.claude/bin/dev-workflow/` に直接置く方式です。導入の最後に、使う道具の版の表を出します。
+プラグインを使わず、対象プロジェクトの `.claude/skills/` と `.claude/bin/dev-workflow/` に直接置く方式です。導入の最後に、使うツールの版の表を出します。
 
 ```bash
 cd ~/dev/workflow
@@ -132,7 +132,7 @@ mkdir -p ~/dev/新プロジェクト                     # 配置先は事前に
     - 人の答えを待つ間は閉じない(閉じた委託先には送れず、同じ名前へ差し戻せなくなるため)。
     - 無人(`--unattended`)でも閉じない。`loop.sh` の 1 回分はセッションごと終わるので、委託先は残らない。`loop.sh` を使わない無人では残るが、無人の手順を増やさないため閉じない。
     - いつ閉じるかの決まりは [docs/design.md](docs/design.md) §5-17(用途 4)、閉じる手段は [delegation-map.md](plugins/dev-workflow/skills/do-task/references/delegation-map.md) の軸 11、各 skill の区切りは各 SKILL.md、実測は [docs/design.md](docs/design.md) §7-3 にある。
-- **人に聞く場面もホスト非依存に書く**: skill 本文は「質問で確認する」「複数選択の質問」などと書き、ホストの質問の道具への対応づけは [delegation-map.md](plugins/dev-workflow/skills/do-task/references/delegation-map.md) の §8 に置く。
+- **人に聞く場面もホスト非依存に書く**: skill 本文は「質問で確認する」「複数選択の質問」などと書き、ホストの質問の仕組みへの対応づけは [delegation-map.md](plugins/dev-workflow/skills/do-task/references/delegation-map.md) の §8 に置く。
   - 質問の仕組みが無いホストでは、同じ内容を文で聞く(聞き方の決まりの正本は [writing-for-people.md](plugins/dev-workflow/skills/do-task/references/writing-for-people.md) の 7 節)。
   - `AskUserQuestion`・`multiSelect`(大小を問わない)の新規混入は、`scripts/validate.py` のホスト CLI 語検査(ホストに結びつく名前を見つける検査)が ERROR で止める(語彙・検査範囲・除外は [docs/design.md](docs/design.md) §7-7-1 が正本)
 - **MCP のツール接続は宣言駆動**: profile の `mcp_servers` で 1 回宣言し、`/init-project` が `.mcp.json`(Claude Code)と `.codex/config.toml`(Codex)の 2 形式を生成する。
@@ -156,12 +156,12 @@ mkdir -p ~/dev/新プロジェクト                     # 配置先は事前に
 既存の Python・PyYAML・bash の要件は変わりません。
 段階 1b([Issue #450](https://github.com/Yuki-Maeda-valour/workflow/issues/450))では、段階 1a の `resolve-task-dir` を配布し、対象の skill と `loop.sh` から共通入口を呼びます。
 
-- 設定が未設定・`legacy` なら、`resolve-task-dir` は同梱の旧 Python を使います。この経路では Rust の配布物・OS の下限・ハッシュ道具を検査しません。Python または旧スクリプトが無ければ終了 1 になります。
+- 設定が未設定・`legacy` なら、`resolve-task-dir` は同梱の旧 Python を使います。この経路では Rust の配布物・OS の下限・ハッシュを計算するツールを検査しません。Python または旧スクリプトが無ければ終了 1 になります。
 - `probe` に旧版は無いため、未設定・`legacy` では `ERROR [legacy-unavailable]` を出して終了 2 になります。入口全体の `--version`・`--help` も同じです。`resolve-task-dir --help` は選んだ実装へ渡します。
 - 空文字・ほかの値は `ERROR [engine]` を出して終了 2 になります。設定を profile から読まず、Rust の失敗後に旧版を自動で実行しません。
 - 試せる環境は Linux カーネル 5.6 以上の x86_64・arm64 と、macOS 11 以上の Intel・Apple Silicon です。Mac は両 CPU で動く 1 本を使います。Windows は対象外です。
-- ハッシュ(SHA256。内容の違いを確かめるための値)は、Linux では `sha256sum`、Mac では `shasum -a 256` を使います。その道具が無いときだけ `openssl dgst -sha256` を使います。
-- Rust の選択で、道具が無い・計算できない・配布物が壊れている・OS の条件を満たさない場合は、起動せず終了 1 になります。ハッシュは破損の検出用です。配布者の身元や、同じ利用者権限による検査後の差し替えを防ぐ保証はありません。
+- ハッシュ(SHA256。内容の違いを確かめるための値)は、Linux では `sha256sum`、Mac では `shasum -a 256` を使います。そのツールが無いときだけ `openssl dgst -sha256` を使います。
+- Rust の選択で、ツールが無い・計算できない・配布物が壊れている・OS の条件を満たさない場合は、起動せず終了 1 になります。ハッシュは破損の検出用です。配布者の身元や、同じ利用者権限による検査後の差し替えを防ぐ保証はありません。
 
 プラグイン導入では `claude plugin list --json` で実際の導入先を確認し、`installed_plugin` に入れます。
 setup では `.claude` または `.agents` の設定フォルダを入れます。
@@ -194,10 +194,10 @@ D2([Issue #542](https://github.com/Yuki-Maeda-valour/workflow/issues/542))では
 - 空文字・ほかの値の `DEV_WORKFLOW_ENGINE` では、`loop.sh` は起動の最初に `ERROR [engine]` と終了 2 で止まります(段階 1b の版では終了 30)。
 - hook・ホスト CLI の検査・SKILL.md の固定の読み込み器は、`rust` でも旧 Python のままです。必要な環境(Linux 5.6 以上・memfd から実行できること・書けるファイルの大きさの上限)は [必要環境と確認手順](plugins/dev-workflow/skills/do-task/references/runtime-requirements.md#無人ループで試す条件d2) にあります。
 
-D3([Issue #626](https://github.com/Yuki-Maeda-valour/workflow/issues/626))では、`diff-snapshot`(基準からの変更を 1 つの Markdown にまとめる道具)と `implement-guard`(外部の AI に実装を任せる前後で、作業フォルダの変化を調べる道具)も、`DEV_WORKFLOW_ENGINE=rust` のときだけ Rust 版を使います。
+D3([Issue #626](https://github.com/Yuki-Maeda-valour/workflow/issues/626))では、`diff-snapshot`(基準からの変更を 1 つの Markdown にまとめるコマンド)と `implement-guard`(外部の AI に実装を任せる前後で、作業フォルダの変化を調べるコマンド)も、`DEV_WORKFLOW_ENGINE=rust` のときだけ Rust 版を使います。
 
-- do-task と ship-task は、どちらの道具も共通入口 `bin/dev-workflow/launch.sh` から起動します。未設定・`legacy` では、同梱の旧版(`diff-snapshot.sh`・`implement-guard.sh`)が今までどおり動きます。
-- 許可の設定で旧版の `.sh` の起動だけを許している場合は、道具の名前まで書いて許してください(`bash "<プラグインルート>/bin/dev-workflow/launch.sh" diff-snapshot …` と `bash "<プラグインルート>/bin/dev-workflow/launch.sh" implement-guard …`。使う道具の分だけ)。共通入口はほかの道具も起動するので、名前を省いた許し方はしないでください。
+- do-task と ship-task は、どちらのコマンドも共通入口 `bin/dev-workflow/launch.sh` から起動します。未設定・`legacy` では、同梱の旧版(`diff-snapshot.sh`・`implement-guard.sh`)が今までどおり動きます。
+- 許可の設定で旧版の `.sh` の起動だけを許している場合は、コマンドの名前まで書いて許してください(`bash "<プラグインルート>/bin/dev-workflow/launch.sh" diff-snapshot …` と `bash "<プラグインルート>/bin/dev-workflow/launch.sh" implement-guard …`。使うコマンドの分だけ)。共通入口はほかのコマンドも起動するので、名前を省いた許し方はしないでください。
 - 許可の設定で旧版の名前(`diff-snapshot.sh`・`implement-guard.sh`)を書いて止めている場合は、新しい起動に当たらなくなる見込みです(実際のホストでは未確認)。止め続けるには、同じ 2 つの形を止める規則を足してください。
 - 設定していない人に変わる 7 つと、入口が無い配置の扱いは [必要環境と確認手順](plugins/dev-workflow/skills/do-task/references/runtime-requirements.md#diff-スナップショットと実装の前後の保護の起動) にあります。
 - 戻すには `unset DEV_WORKFLOW_ENGINE` を実行します。途中の記録は、旧版でもそのまま使えます。
@@ -251,7 +251,7 @@ PATH=/home/<利用者>/.local/bin:/snap/bin:/usr/local/bin:/usr/bin:/bin
 - **起動の場所**: 人のシェルか cron(決まった時刻に、コマンドを自動で動かす仕組み)から、利用者が持つこのリポジトリの clone(リポジトリを、まるごと手元にコピーしたもの)のパスで呼ぶ。導入先のキャッシュは版ごとのパスなので、そこから呼ぶとプラグインを更新しても古い版が走る。ホストのセッションの中から起動されたと判定したら止まる
 - **cron と手動の起動で環境を揃える**: `HOME`・`XDG_STATE_HOME`・`XDG_CONFIG_HOME` を同じにする。`HOME`・`XDG_STATE_HOME` が揃わないと状態ディレクトリ(`loop.sh` が実行の記録やロックを置くフォルダ)が別になり、ロックと止める印(人が消すまで無人ループを止めておくファイル)が共有されない(二重起動を防げず、止める印があっても cron の起動が進む)。`XDG_CONFIG_HOME` が揃わないと、手動で書いたホスト CLI の証明(ホストのコマンドの実行ファイルと起動の形ごとに、操作を拒む仕組みが実際に効くことを `--prove-host` で確かめた記録)が見つからず exit 20(`host-proof`)で止まる。ループ用の `CLAUDE_CONFIG_DIR` で起動するなら、cron にも同じ値を渡す(正本は loop.md §1)。PATH は上の例のように crontab(決まった時刻に動かすコマンドと、その時刻を書く設定)に書く
 - **ホスト CLI の証明**: `loop.sh` は、`--prove-host` で確かめた実体(実行ファイルの中身と置き場)と起動の形(`loop.sh` が足す隔離・権限・hook のフラグ)でしかホスト CLI を起動しない(`--dry-run` も)。この版へ初めて上げたとき(証明がまだ無い)・ホスト CLI を更新したとき(自動更新を含む)・`loop.sh` の起動の形が変わる版に上げたときは、`--prove-host` を実行する(実行するまで `--dry-run` も止まる)。実行する前に、更新が正規のものかを確かめる(例: native の導入(ホスト CLI を単体の実行ファイルとして入れる導入)なら、実体が `~/.local/share/claude/versions/<版>` のファイルそのもので、その版が `--version` の値と同じこと)。`--prove-host` は実行した時点の実体を信頼する。`--allow-classifier` の形は、分類器(操作を自動で許すかを AI が判定する仕組み)が許可の仲介(無人の実行で、操作を許すかをその場で判定する仕組み)を通さずに書き込みを許した(Claude Code 2.1.289 の実測)ため証明を書けず、今は起動しない。証明は署名ではない(正本は loop.md §2 の 12・§10)
-- **skill・plugin の allowed-tools**: 有効な plugin・利用者の skill と command の `allowed-tools` が許可リスト(無人の実行で、使ってよい道具やコマンドと、その範囲を決めた一覧)より広いと、起動時に止まる(`--dry-run` も)。その plugin・skill を無効にするか、ループ用の設定ディレクトリ(`CLAUDE_CONFIG_DIR`)で起動する。許可リストより広いだけの規則なら、同じ規則を許可リストに足してもよい(人が決める。Bash の全体・解釈できない形などは足しても止まる。正本は loop.md §4)
+- **skill・plugin の allowed-tools**: 有効な plugin・利用者の skill と command の `allowed-tools` が許可リスト(無人の実行で、使ってよいツールやコマンドと、その範囲を決めた一覧)より広いと、起動時に止まる(`--dry-run` も)。その plugin・skill を無効にするか、ループ用の設定ディレクトリ(`CLAUDE_CONFIG_DIR`)で起動する。許可リストより広いだけの規則なら、同じ規則を許可リストに足してもよい(人が決める。Bash の全体・解釈できない形などは足しても止まる。正本は loop.md §4)
 - **導入済みの版との関係**: `loop.sh` は自分が置かれたプラグイン(clone)をイテレーションのセッションに渡す。導入済みの `dev-workflow` が有効で版が違えば、起動時に止まる(導入済みを更新するか、無効にする)。同じ版なら中身が同じとみなす
 - **許可リスト**: 全許可のモードは使わない。
   - 許可リストはホストの利用者設定か `--allowed-tools` で渡し(profile では受け付けない)、コマンド単位で列挙する(git・gh・python3・bash・判定と照合〈照らし合わせて確かめること。test・echo・sha256sum〉・読み取り系・品質ゲートのコマンドなど)。

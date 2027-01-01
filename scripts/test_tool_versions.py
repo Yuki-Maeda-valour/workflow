@@ -336,7 +336,7 @@ class ListTests(unittest.TestCase):
         self.assertEqual(1, text.count(TABLE_START))
         section = text.split(TABLE_START, 1)[1].split(TABLE_END, 1)[0]
         lines = [line for line in section.splitlines() if line.startswith('|')]
-        self.assertEqual('| 道具 | 最低の版 | 区分 | 使う所 |', lines[0])
+        self.assertEqual('| ツール | 最低の版 | 区分 | 使う所 |', lines[0])
         table = [[cell.strip() for cell in line.strip('|').split('|')] for line in lines[2:]]
         self.assertEqual([[row[0], row[2], row[3], row[4]] for row in list_rows()], table)
 

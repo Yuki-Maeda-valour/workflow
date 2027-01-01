@@ -1,15 +1,15 @@
 # 必要環境と確認手順
 
-Phase 0 の事前検査より前に、使用するシェルと道具を確認する。profile の有無によらず適用する。
+Phase 0 の事前検査より前に、使用するシェルとツールを確認する。profile の有無によらず適用する。
 
-## 道具の最低の版と、確かめる時
+## ツールの最低の版と、確かめる時
 
-道具と最低の版は、プラグインの [`hooks/tool-requirements.tsv`](../../../hooks/tool-requirements.tsv) に 1 つにまとめてある。確かめのスクリプトはこの一覧を読む。下の表は、この一覧のコピーで、`scripts/test_tool_versions.py` が一覧と同じかを確かめる。
+ツールと最低の版は、プラグインの [`hooks/tool-requirements.tsv`](../../../hooks/tool-requirements.tsv) に 1 つにまとめてある。確かめのスクリプトはこの一覧を読む。下の表は、この一覧のコピーで、`scripts/test_tool_versions.py` が一覧と同じかを確かめる。
 プラグインを使わない導入(`setup.sh`)では、skills と共通実行ファイルの `bin/dev-workflow/` を置く。
 hook は配置しないので、一覧と確かめのスクリプトは、このリポジトリの `plugins/dev-workflow/hooks/` にある。
 
 <!-- tool-requirements:start -->
-| 道具 | 最低の版 | 区分 | 使う所 |
+| ツール | 最低の版 | 区分 | 使う所 |
 |---|---|---|---|
 | git | 2.42 | 必須 | 全体。2.42 は無人ループと外部の実装担当 |
 | bash | 4.0 | 必須 | do-task の補助スクリプト |
@@ -24,7 +24,7 @@ hook は配置しないので、一覧と確かめのスクリプトは、この
 | flock・setsid | - | 条件つき | 無人ループ(Linux だけ) |
 <!-- tool-requirements:end -->
 
-- `-` は、版を問わないこと。GNU の道具は、GNU の版であることだけを確かめる(`--version` の最初の行に `(GNU <パッケージ>)` がある)。
+- `-` は、版を問わないこと。GNU のツールは、GNU の版であることだけを確かめる(`--version` の最初の行に `(GNU <パッケージ>)` がある)。
 - 区分: `必須` は誰でも要る。`条件つき` は、使う所の条件に当たる人だけ要る。`任意` は、無くても代わりの道がある(無くても足りない数に数えない)。
 - 確かめる時:
   - プラグインを入れた後と、版を上げた後の、最初の起動。プラグインの `SessionStart` の hook(`hooks/hooks.json`)が、`hooks/tool-versions.sh --session-start` を呼ぶ。2 回目の起動からは確かめない。
@@ -58,15 +58,15 @@ Python 3.10 以上・PyYAML・bash など、上の条件は引き続き適用す
 | Rust 起動後 | Rust の出力と終了コードをそのまま返す。不明なコマンド・不正な引数は終了 2 |
 
 - 旧版の `diff-snapshot` と `implement-guard` は、旧版のファイルが読めるかだけを入口が確かめる。bash の版などは旧版が確かめる。
-- 旧版の `resolve-task-dir` は Python だけを必要とし、Rust 用の OS・CPU・ハッシュ道具や配布バイナリを検査しない。Python または旧スクリプトが無ければ終了 1 で止める。
+- 旧版の `resolve-task-dir` は Python だけを必要とし、Rust 用の OS・CPU・ハッシュを計算するツールや配布バイナリを検査しない。Python または旧スクリプトが無ければ終了 1 で止める。
 - `resolve-task-dir --help` と解決後の出力・終了値は選んだ実装からそのまま返す。保存先の契約は [task-directory.md](../../create-task/references/task-directory.md) に従う。
 - `probe` に旧版は無い。入口の `--version`・`--help` も未設定・`legacy` では終了 2 になる。
 - 起動前に止まるとき、標準出力は空である。Rust が失敗しても旧版を自動で実行しない。
 - profile から選択を読まない。任意の実行ファイルを指定する設定も無い。テスト専用の `DEV_WORKFLOW_TEST_NATIVE_BINARY` は入口から読まない。
 
-### OS・CPU とハッシュの道具
+### OS・CPU と、ハッシュを計算するツール
 
-| OS と最低の版 | `uname -m` の値 | `bin/dev-workflow/` 内で選ぶ実行ファイル | 第一候補の道具 |
+| OS と最低の版 | `uname -m` の値 | `bin/dev-workflow/` 内で選ぶ実行ファイル | 第一候補のツール |
 |---|---|---|---|
 | Linux カーネル 5.6 以上 | `x86_64` | `linux-x86_64/dev-workflow` | `sha256sum` |
 | Linux カーネル 5.6 以上 | `aarch64`・`arm64` | `linux-arm64/dev-workflow` | `sha256sum` |
@@ -75,8 +75,8 @@ Python 3.10 以上・PyYAML・bash など、上の条件は引き続き適用す
 - Mac の 1 本は universal(Intel と Apple Silicon の両方で動く形)である。Windows と、表に無い OS・CPU は使えない。
 - 入口は POSIX sh(共通の仕様に従う `sh`)と `uname`・`awk`・`wc` を使う。Mac では `sw_vers` も使う。この入口だけのために GNU 系ツールを加える必要は無い。
 - OS の版は Linux で `uname -r`、Mac で `sw_vers -productVersion` から読む。読めない場合も終了 1 で止める。
-- SHA256(ファイルの内容の違いを確かめるための値)は、表の道具が無いときだけ `openssl dgst -sha256` で計算する。両方とも無ければ止める。
-- 選んだ道具の計算失敗や不正な出力でも止める。失敗後に別の道具へ切り替えない。
+- SHA256(ファイルの内容の違いを確かめるための値)は、表のツールが無いときだけ `openssl dgst -sha256` で計算する。両方とも無ければ止める。
+- 選んだツールの計算失敗や不正な出力でも止める。失敗後に別のツールへ切り替えない。
 - `SHA256SUMS` は固定の 3 行を検査する。各行は小文字の 16 進数 64 桁・半角空白 2 個・表の相対パスで、表の順に並ぶ。改行は LF で、末尾にも改行を置く。
 - 起動時に内容のハッシュを計算するのは、選んだ 1 本だけである。通常ファイルで実行権限を持ち、一覧とハッシュが一致した場合だけ起動する。
 - setup のリンク方式では `bin/dev-workflow` 自体がリンクでもよい。その物理的な位置を基準にする。その下の `SHA256SUMS`・3 種類の OS と CPU のフォルダ・実行ファイルにリンクがあれば止める。
@@ -149,7 +149,7 @@ DEV_WORKFLOW_ENGINE=rust sh "$installed_plugin/bin/dev-workflow/launch.sh" probe
 
 ### diff スナップショットと、実装の前後の保護の起動
 
-`diff-snapshot`(基準からの変更を 1 つの Markdown にまとめる道具)と `implement-guard`(外部の実装担当の前後で、作業ツリーの変化を調べる道具)の起動の形は、ここを正本(ほかが合わせる元)とする。
+`diff-snapshot`(基準からの変更を 1 つの Markdown にまとめるコマンド)と `implement-guard`(外部の実装担当の前後で、作業ツリーの変化を調べるコマンド)の起動の形は、ここを正本(ほかが合わせる元)とする。
 
 ```bash
 bash "<プラグインルート>/bin/dev-workflow/launch.sh" diff-snapshot <引数...>
@@ -157,11 +157,11 @@ bash "<プラグインルート>/bin/dev-workflow/launch.sh" implement-guard <�
 ```
 
 - `<プラグインルート>` は、do-task のフォルダ(`SKILL.md` があるフォルダ)の 2 つ上の絶対パスである。`setup.sh` で入れたときも同じ形になる。
-- 引数・標準出力・終了値は、旧版の `diff-snapshot.sh`・`implement-guard.sh` の直接の起動と同じである。文書の中の `diff-snapshot.sh`・`implement-guard.sh`・`diff-snapshot`・`implement-guard`(`implement-guard cleanup` のように後ろに引数が付く書き方も)は、道具の名前として読み、起動はこの形で行う。
+- 引数・標準出力・終了値は、旧版の `diff-snapshot.sh`・`implement-guard.sh` の直接の起動と同じである。文書の中の `diff-snapshot.sh`・`implement-guard.sh`・`diff-snapshot`・`implement-guard`(`implement-guard cleanup` のように後ろに引数が付く書き方も)は、コマンドの名前として読み、起動はこの形で行う。
 - `sh` ではなく `bash` で起動する。`sh` の実体によっては、名前に `.` を含む環境変数と、export した bash の関数が、旧版へ渡らない。無人ループの許可の判定も、`bash` の形なら旧版の直接の起動と同じになる。
 - 入口が止めたときの終了値は 1 か 2 で、標準エラーが `ERROR [<理由>]` で始まる。各手順の表に無い終了値として、止めて報告する。旧版へ切り替えない。
 - 途中で `DEV_WORKFLOW_ENGINE` が変わってもよい。記録の形・承認の値・機密指定の確認の値は、両方の版で同じである。
-- `review-guard.py`・`integrate-guard.py`・`publish-guard.py`・`implementer-choice.py`・`adopt-candidate.py`・`implementation-git.py` が中で使う `diff-snapshot.sh` は、`rust` を設定しても旧版である。そのため、これらには bash 4.0 以上と `mktemp`・`rm` などの基本の道具が要る。
+- `review-guard.py`・`integrate-guard.py`・`publish-guard.py`・`implementer-choice.py`・`adopt-candidate.py`・`implementation-git.py` が中で使う `diff-snapshot.sh` は、`rust` を設定しても旧版である。そのため、これらには bash 4.0 以上と `mktemp`・`rm` などの基本のツールが要る。
 
 手で一部だけをコピーしたなどで `<プラグインルート>/bin/dev-workflow/launch.sh` が無いときは、`printenv DEV_WORKFLOW_ENGINE` の終了値と出力で分ける。
 
@@ -178,7 +178,7 @@ bash "<プラグインルート>/bin/dev-workflow/launch.sh" implement-guard <�
 | `BASH_ENV`(bash が起動時に読むファイル)を設定している | 1 回読まれる | 入口の分が 1 回増える。旧版の `implement-guard take` では、git に渡す環境を作る補助も読むので、合わせて 4 回になり、中のリポジトリ(サブモジュール)1 個ごとに 2 回増える |
 | 起動の前に作業場所が消えた | bash の警告が 1 行 | 2 行。終了値は同じ |
 | bash の起動時の表示を増やす設定をしている(入っていない地域設定・範囲外の `BASH_COMPAT`・無効な `BASH_XTRACEFD`・`xtrace` か `verbose` を入れて export した `SHELLOPTS`) | 旧版の分だけが標準エラーに出る | 入口の分も出る。終了値は同じ。`xtrace` と `BASH_XTRACEFD=1` を重ねると、入口が終了 1 で止まる |
-| 旧版の `.sh` の字面だけを許す許可の設定をしている | 許される | 道具の名前まで書いて許す設定が要る(`bash "<プラグインルート>/bin/dev-workflow/launch.sh" diff-snapshot …` と `bash "<プラグインルート>/bin/dev-workflow/launch.sh" implement-guard …`。使う道具の分だけ)。入口はほかの道具も起動するので、名前を省いて許さない |
+| 旧版の `.sh` の字面だけを許す許可の設定をしている | 許される | コマンドの名前まで書いて許す設定が要る(`bash "<プラグインルート>/bin/dev-workflow/launch.sh" diff-snapshot …` と `bash "<プラグインルート>/bin/dev-workflow/launch.sh" implement-guard …`。使うコマンドの分だけ)。入口はほかのコマンドも起動するので、名前を省いて許さない |
 | 旧版の名前(`diff-snapshot.sh`・`implement-guard.sh`)を書いて止める設定をしている(拒否・毎回の確認・コマンドの字面を見る hook) | 止まる | 起動の字面に旧版の名前が出ないので、当たらなくなる見込み(実際のホストでは未確認)。止め続けるには、上の行の 2 つの形を止める規則を足す。旧版の名前の規則も残す |
 | 無人ループの設定とスクリプトの比較で読む量 | 最大 37.4 MiB(4.56.0) | 実行ファイルが大きくなった分だけ増える。上限は、合計 64 MiB から 128 MiB へ、1 ファイル 8 MiB から 16 MiB へ上げた(ほかのプラグインの分も入る) |
 
@@ -223,7 +223,7 @@ PYTHON
 <!-- implementation-git-runtime-check:end -->
 
   使う標準ライブラリが増えたら、この import 一覧も更新する。現在の `--precheck` は他の同梱 helper を呼ばないため、必須ファイルは上の2本とする。
-  `secret-profiles.py` は通常の snapshot の `--secret-profile-ref` 用であり、この入口の必要条件には含めない。事前検査は bash 経由で読むため実行ビットは要求しない。bash・GNU 道具は下記の既存確認も通す。
+  `secret-profiles.py` は通常の snapshot の `--secret-profile-ref` 用であり、この入口の必要条件には含めない。事前検査は bash 経由で読むため実行ビットは要求しない。bash・GNU のツールは下記の既存確認も通す。
   Python の不在・起動不能・import や構文確認の失敗、依存の不在・読み込みの失敗・起動不能では、理由を報告する。内蔵 implementer の起動・再依頼をせず停止する。
   本文の照合(照らし合わせて確かめること)にある「Python が無ければ報告して続行」の例外は適用しない。補助スクリプトを通さない Git の直接の実行、shell での代行、外部実装への切り替えでは続行しない。環境の修復後に確認からやり直す。
   `prepare` または `run` で後から必要環境の喪失が判明しても、その読取りは停止して委託元へ報告する。既に動く担当や子孫の自動停止を保証しない。
@@ -237,9 +237,9 @@ PYTHON
   - 満たさないときは、0 以外の終了コード(多くは 20)か、`secret-set` の失敗(機密の集合が `unknown`)になる。どちらのときも、外部の実装担当を使うかを質問で聞く(聞かずに外部で実装しない)。
 
 - `diff-snapshot.sh` と `implement-guard.sh` は連想配列を使うため **bash 4.0 以上**が必要。`--help` と `--precheck` にも同じ要件がかかる。`command -v bash` と `bash --version` で、PATH から選ぶ実体と版を確認する。ログインシェルの版だけでは判断しない。
-- 本体の必要道具は GNU coreutils・GNU findutils・GNU grep。実行名 `realpath`・`readlink`・`sha256sum`・`sort`・`grep`・`find` などで PATH から選ぶ。特に `grep -z`・`sort -z` と、gitlink 検査の `find -mindepth/-maxdepth/-quit` が必要。導入しても別名や PATH の後ろにあれば選ばれないため、`command -v <実行名>` と `<実行名> --version` を記録する。
+- 本体の必要なツールは GNU coreutils・GNU findutils・GNU grep。実行名 `realpath`・`readlink`・`sha256sum`・`sort`・`grep`・`find` などで PATH から選ぶ。特に `grep -z`・`sort -z` と、gitlink 検査の `find -mindepth/-maxdepth/-quit` が必要。導入しても別名や PATH の後ろにあれば選ばれないため、`command -v <実行名>` と `<実行名> --version` を記録する。
   - `implement-guard.sh take` は、記録の外に所属の印を書くのに `link`(GNU coreutils・macOS の `/bin/link`)と `od` を PATH から選ぶ。無ければ印を書かず、`NOTE: 所属の印を書けない:` を出して `OWNER_MARK=no` で続ける。
-- `diff-snapshot-selftest.sh` は bash 4.0 以上と GNU coreutils・GNU findutils・GNU grep が必要。冒頭で `sha256sum`・`touch -d`・`find -maxdepth/-quit`・`head -c`・`grep -z`・`sort -z` を検査し、不足は rc 2 / `ERROR [requirements]` で止まる。後で時刻固定が失敗しても rc 2 で停止する。必要道具の不足と、時刻を固定できても stat キャッシュの隠蔽を再現できない正当な fixture 不成立を区別する。
+- `diff-snapshot-selftest.sh` は bash 4.0 以上と GNU coreutils・GNU findutils・GNU grep が必要。冒頭で `sha256sum`・`touch -d`・`find -maxdepth/-quit`・`head -c`・`grep -z`・`sort -z` を検査し、不足は rc 2 / `ERROR [requirements]` で止まる。後で時刻固定が失敗しても rc 2 で停止する。必要なツールの不足と、時刻を固定できても stat キャッシュの隠蔽を再現できない正当な fixture 不成立を区別する。
 - 回帰テスト一式の必要環境は **Linux と GNU 系ツール**。無人ループ `loop.sh` は **Linux・bash 4.4 以上**が必要で、`setsid`・`flock`・`/proc` を使う。詳しくは [../../ship-task/references/loop.md](../../ship-task/references/loop.md) を読む。
 
 ## 設定を戻さずに使う診断
@@ -346,7 +346,7 @@ restore_taskmd_supervised() {
 
 - snapshot の `abs_maybe` は `realpath -m` → `readlink -f` → `cd -P` の順で試す。`cd -P` はディレクトリ専用で、通常ファイルや不存在の末尾には同じ結果を保証しない。ただし通常の出力親は `mkdir -p` の後に正規化するため、新規の親がこの差だけで失敗するとは限らない。
 - guard の `real_path` は通常ファイルを扱うため `cd -P` を代替にしない。`realpath` と `readlink -f` の両方が使えず正規化できなければ `take` は rc 30 / `ERROR [taskmd]` で安全側に停止する。
-- これらは既存の best-effort の代替。bash だけを導入しても BSD コマンド全体の互換性を保証しない。必要道具が不足する場合は実行を止め、選ばれた実体を確認する。
+- これらは既存の best-effort の代替。bash だけを導入しても BSD コマンド全体の互換性を保証しない。必要なツールが不足する場合は実行を止め、選ばれた実体を確認する。
 
 ## macOS の実測と再確認手順
 
@@ -469,7 +469,7 @@ Python 3.14.4、Git 2.54.0 / Apple Git-157、Bash 5.3.20、GNU coreutils 9.12・
 
 再確認は使い捨てリポジトリで次の順に行う。
 
-1. 実機の OS 版、`command -v bash`・`bash --version`、GNU 道具の実行パスと版を記録し、PATH を選ぶ。
+1. 実機の OS 版、`command -v bash`・`bash --version`、GNU のツールの実行パスと版を記録し、PATH を選ぶ。
 2. scratch リポジトリで do-task の事前検査 → snapshot(新規出力親 1 階層・複数階層・既存 symlink 拒否) → guard の `take` / `compare` / `cleanup` を確認する。create-task の保存先 resolver と本文 digest も scratch で確認する。system 設定は有効のまま(`GIT_CONFIG_NOSYSTEM` を指定しない)で確かめ、`take` が終了値 0 で通ること、`snapshot/config-origins.txt` に Apple Git の追加の設定の行があることも見る。
 3. 標準 bash では do-task の bash 要件が明示されること、標準・導入 bash の両方で loop が Linux 専用エラー rc 20 となり、状態生成・git 操作・ホスト起動がないことを確認する。macOS 上で loop 本体や loop-selftest の成功は要求しない。
 4. 品質検証(手順 4〜6)は、上の「品質コマンドの監督と検証用コピーの回帰テストを Mac で回す手順」のコマンドで確かめられる。Python の版も記録する。手で行う確認は、回帰テストで足りないとき(新しい OS 版の初回など)の補助として残す。手で行うときは、同じ scratch で [review-protocol.md](review-protocol.md#reviewcommit-照合) の `start` → `take` → `seal` → `run-checks` を行う。終了値 0 と 7 の計画で、終了値と出力の hash が保たれることを確認する。

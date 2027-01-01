@@ -87,7 +87,7 @@
 1. 引数の検査(使い方の誤りは exit 2。`--mcp-config` のファイルが無いときを含む)
    - 続けて、環境変数 `DEV_WORKFLOW_ENGINE` を、共通入口 `launch.sh` と同じ規則で読む(未設定と空文字は別の設定)。未設定・`legacy` は旧 Python のまま動く。`rust` は下の「rust の経路」で動く。空文字・ほかの値は、`--prove-host`・`--dry-run` でも、ここで `ERROR [engine] DEV_WORKFLOW_ENGINE は未設定・legacy・rust のいずれかにしてください。` と exit 2 で止まる(2 のホストの判定より先。段階 1b の版では、保存先の解決で exit 30 だった)
 2. ホストのセッションの中でない: [external-runners.md](../../do-task/references/external-runners.md) §3 判定 2 の環境変数の列のどれか 1 つでも立っていれば止まる。`DEV_WORKFLOW_HOST_CLI` は非空なら止まる向きに読む(判定 2 では「どのホストか」を知るための上書きだが、`loop.sh` には「ホストの中か」だけが要る)。判定はベストエフォートで、判定できないホストでは確認が働かない(決定録 2026-09-23 の決定 12)。列が external-runners.md と一致することは `loop-selftest.sh` が照合(照らし合わせて確かめること)する
-3. 道具(OS・`bash` は最優先で検査済み): `setsid`・`flock`・`python3`・`timeout`・`realpath`・`stat` がある(無ければ理由コード `tool-missing`。`git` は下準備で確かめる。ホスト CLI の実在は 12)。初回の状態取得で system config の既定パスを使うときは、同じ `git` の `git var GIT_CONFIG_SYSTEM` が実パスを返せることも要る。返せなければイテレーションを始めず、利用者が `GIT_CONFIG_SYSTEM` に実パスを明示してからやり直す。
+3. ツール(OS・`bash` は最優先で検査済み): `setsid`・`flock`・`python3`・`timeout`・`realpath`・`stat` がある(無ければ理由コード `tool-missing`。`git` は下準備で確かめる。ホスト CLI の実在は 12)。初回の状態取得で system config の既定パスを使うときは、同じ `git` の `git var GIT_CONFIG_SYSTEM` が実パスを返せることも要る。返せなければイテレーションを始めず、利用者が `GIT_CONFIG_SYSTEM` に実パスを明示してからやり直す。
 4. プラグインのルートと名前(§1)。兄弟の `host-argv.py`・`loop-supervisor.py`・`host-check.py`(12 のホスト CLI の証明と `allowed-tools` の検査)・共通入口 `bin/dev-workflow/launch.sh` と旧版 `create-task/scripts/resolve-task-dir.py`・許可の仲介の `loop-permission.py`・`origin-repo.py`(10 の後の origin の URL の検査で実行する。イテレーションの skill も使う)・`git-config-digest.py`(イテレーションの skill がローカルの git 設定の照合に使う。`loop.sh` は実行しない)が在る(無ければ理由コード `plugin-root`)。`python3` を絶対パスに解決する(`/` で始まらなければ `tool-missing`。許可の仲介の hook のコマンドに使う — §9)
 5. `--host` が既定表にある。`host-argv.py` で既定または上書きの引数を検査する。実行ファイルの後ろは §1 の許可表だけを受け付ける。値は `=` で同じトークンに書く。`effort` は `low`・`medium`・`high`・`xhigh`・`max`、予算は非負の数、回数は正の整数に限る。継続・再開・遠隔実行・plugin 追加・hook 無効化を含む未知の引数、短い別名と束ね書き、重複、値の欠落は、`loop.sh` が CLI を起動する前に拒否する。この引数検査はホスト起動・認証・YAML 読取を行わない。隔離と判定に要る固定引数は従来どおり親が後ろに足す。
    - ホスト CLI へ渡す argv の順は、雛形か `--host-argv` のトークン → 許可リストの値(`--allowed-tools`。`-` で始まる値は使い方の誤り)→ MCP の設定 → 隔離と権限のフラグ(と、許可の仲介の hook を渡す設定を足す起動引数。§9)。隔離と権限のフラグを argv の最後に置く
@@ -117,7 +117,7 @@
 - 2 の直後に、ホストの読み込みを変える環境変数(`CLAUDE_CODE_SIMPLE`〈hook の自動の読み込みを飛ばし、保存したログイン(OAuth・keychain)を読まない起動に当たる〉・`CLAUDE_CODE_SAFE_MODE`〈hook などを読み込まない安全モード〉)が立っていれば、証明の形の外の起動になるので、ホスト CLI を起動せずに止まる(exit 20・`hooks-disabled`)。起動引数で渡す許可の仲介の hook がこの起動で動くかは未確認(事実と出典は design §7-3)
 - その直後に、起動時の環境の `CLAUDE_CODE_SHELL_PREFIX` が非空なら止まる(exit 20・`shell-prefix`)。この値は、hook のコマンドを別のプログラムで包む指定であり、許可の仲介を確かめた起動と形が違う。値は出さず、外してから起動するよう案内する。未設定と空文字は通す。`--dry-run` と `--prove-host` も同じ検査を通し、`--help` は引数の検査で先に終了する。
 - 既知の設定入口を変える `CLAUDE_CODE_REMOTE_SETTINGS_PATH`・`CLAUDE_CODE_MANAGED_SETTINGS_PATH`・`CLAUDE_CODE_MOCK_REMOTE_SETTINGS` が起動時に非空なら、exit 20(`host-config-source`)で止まる。
-- 道具と配布元を確認した後、ホスト CLI を確認する前に、HOME と設定ディレクトリのパスを検査する。不正なら設定本文と補助のホスト CLI を読まず、exit 20(`host-config-path`)で止まる。既存の止める印と `inflight` は設定本文を読む前に保全して停止する。印が無ければ利用者環境を控え、最初の補助のホスト CLI より前に §9 の設定を検査する。有効 plugin を控え直した後も同じ検査を行い、その利用者設定から許可リストを作る。通常・発見・`--dry-run`・`--prove-host` は共通の検査を通る。
+- ツールと配布元を確認した後、ホスト CLI を確認する前に、HOME と設定ディレクトリのパスを検査する。不正なら設定本文と補助のホスト CLI を読まず、exit 20(`host-config-path`)で止まる。既存の止める印と `inflight` は設定本文を読む前に保全して停止する。印が無ければ利用者環境を控え、最初の補助のホスト CLI より前に §9 の設定を検査する。有効 plugin を控え直した後も同じ検査を行い、その利用者設定から許可リストを作る。通常・発見・`--dry-run`・`--prove-host` は共通の検査を通る。
 - 補助の CLI(`--version`・`--help`・プラグイン一覧・認証の確認)は、cwd を状態ディレクトリにして(リポジトリの設定を読ませない)、stdin を `/dev/null`・`setsid`・タイムアウト(`--net-timeout`)で実行する。`--host-argv` で置き換えたときは、置き換え後の実行ファイルで実行する
 - 追跡外のタスクの検査(決定録 2026-09-23 の決定 10)は、task_dir の解決に worktree が要るので、最初のイテレーションの §3 の 3a で行う(止まるときは worktree を消してから exit 20)。発見モードでは行わない(§11)
 - **origin の URL の検査**(両方のモード。10 の後・11 の `ls-remote` より前): イテレーションの前提(unattended-mode.md §1 のタスクのイテレーション・discover-mode.md §4)と同じ検査を起動時に行い、食い違う構成でイテレーションを失敗させ続けないようにする。どの理由にも URL の字面を出さない(認証情報を含みうる。stderr は状態ディレクトリの `origin-repo.err` に置く)
@@ -257,7 +257,7 @@ Permission hook の `permlog` は報告用で、制御判断の根拠にしな�
 - 許可リストはホストの利用者設定か起動引数だけで受け付け、profile では受け付けない
 - 保護パス(`.claude/`・`.git` など)への書き込みは、編集の自動許可でも許可リストでも通らず確認に回り、確認は自動で拒否になる。イテレーションの中の skill が状態ファイルに書く分だけを、許可の仲介(§9)で通す
 - 推奨: 許可リストはコマンド単位で列挙する。Bash の許可を、ship-task の無人のイテレーションが使うコマンド(git・gh・python3・bash〈同梱スクリプト〉・判定と照合〈test・echo・sha256sum。unattended-mode.md の「許可の仲介の構文」。echo は真偽と終了コードを出力に出すため〉・読み取り系〈grep・sed・awk・find・wc・ls・cat・head・tail・sort・diff など〉・対象の品質ゲートのコマンド)に限って列挙する。イテレーションの報告に `G1`(許可の拒否)の保留が出たら足す。値の書式と実走で使った値は design §7-3
-- 推奨: 検索のツール(Glob・Grep)が既定で無いホストでは、`--allowed-tools` の CLI 指定に、例えば `Glob(docs/**)` を足して検索道具を戻す。利用者設定の `allow` への追加では戻らない。括弧の内容は許可するファイル範囲を表さず、読む対象はホストと仲介の判定を受ける。scoped Grep も既存どおり受理するが、指定範囲の読取りを許可する規則として推奨しない。道具名だけの `Glob`・`Grep` と `Glob(*)`・`Grep(*)` は起動前に拒否する。cwd 内の既定読取、明示 scope の Read/Edit、仲介が許す plugin root の読取は維持する。ホストの観察と出典は design §7-3。
+- 推奨: 検索のツール(Glob・Grep)が既定で無いホストでは、`--allowed-tools` の CLI 指定に、例えば `Glob(docs/**)` を足して検索のツールを戻す。利用者設定の `allow` への追加では戻らない。括弧の内容は許可するファイル範囲を表さず、読む対象はホストと仲介の判定を受ける。scoped Grep も既存どおり受理するが、指定範囲の読取りを許可する規則として推奨しない。ツール名だけの `Glob`・`Grep` と `Glob(*)`・`Grep(*)` は起動前に拒否する。cwd 内の既定読取、明示 scope の Read/Edit、仲介が許す plugin root の読取は維持する。ホストの観察と出典は design §7-3。
 
 **隔離**
 
@@ -269,22 +269,22 @@ Permission hook の `permlog` は報告用で、制御判断の根拠にしな�
 **直接 allow の検査**(#107 H47。#232)
 
 - CLI `--allowed-tools`、H50 が保持した user・Linux managed・managed drop-in・cache の `permissions.allow`、H46 の全追加定義の許可フィールドを同じ判定に通す。設定の `permissions` は mapping、`allow` は文字列配列に限る。不在は空として扱うが、明示 null・scalar・混在配列を無視しない。`deny`・`ask` の併記や親と同じ規則で危険な allow を免除しない
-- Read・Grep・Glob・Write・Edit・NotebookEdit・旧 MultiEdit の道具名だけの allow と、同じ全体指定になる `Tool(*)` を拒否する。空括弧、崩れた括弧や空白、対象 tool の既知の入力欄を照合する形も拒否する。例えば `Read(file_path:*)` は path として扱わない。通常の path 中の `:` を一律に入力欄と推定せず、字面と起点を変換しない
+- Read・Grep・Glob・Write・Edit・NotebookEdit・旧 MultiEdit のツール名だけの allow と、同じ全体指定になる `Tool(*)` を拒否する。空括弧、崩れた括弧や空白、対象 tool の既知の入力欄を照合する形も拒否する。例えば `Read(file_path:*)` は path として扱わない。通常の path 中の `:` を一律に入力欄と推定せず、字面と起点を変換しない
 - scoped Read/Edit と既存の包含判定は維持する。CLI の単独 `/` の起点を別の場所へ書き換えず、利用者が明示した外部 scope を cwd 限定にも変えない。追加定義の包含を確定できない形の既存拒否は残る。scoped Write/NotebookEdit/MultiEdit は裸の規則へ変換せず、有効な path 制限として推奨しない
-- agent の `tools`・`disallowedTools` は利用可能な道具の指定であり、この allow 検査へ入れない。未知の直接入力を包含 parser の unknown という理由だけで一律拒否する変更でもない。既存の Bash・MCP・分類器の制限は維持する
+- agent の `tools`・`disallowedTools` は利用可能なツールの指定であり、この allow 検査へ入れない。未知の直接入力を包含 parser の unknown という理由だけで一律拒否する変更でもない。既存の Bash・MCP・分類器の制限は維持する
 - Bash 許可リストと追加定義の包含の根拠は従来どおり user と CLI だけ。管理設定と cache の直接 allow も検査するが、それらの Bash 規則を根拠へ追加しない。設定は照合済みの同じ本文を使い、診断は出所の種類と固定理由だけを示す
 - 拒否された裸の規則は対象の CLI・設定・追加定義から人が除き、必要な Read/Edit の明示 scope や検索復帰の指定へ置き換える。設定を自動書換しない。変更後の同じ CLI・設定で `--prove-host` を実行し、証明を取り直す
 
 **skill・command・agent の権限の追加**(#107 H34・H46・H47。#193・#231・#232)
 
-- 公式文書は、skill の frontmatter の `allowed-tools` を「その skill を呼んだターンの間、確認なしで使える道具を足す」とする。command のファイルも同じ鍵を持てる
+- 公式文書は、skill の frontmatter の `allowed-tools` を「その skill を呼んだターンの間、確認なしで使えるツールを足す」とする。command のファイルも同じ鍵を持てる
   - ヘッドレスのイテレーションは全体が 1 ターン。公式文書の記載からは、イテレーションのモデルがその skill を呼ぶと、イテレーションの残りで許可リストと許可の仲介の外へ許可が広がりうる
   - リポジトリ側の skill はこの起動で読まれない(上の隔離)。利用者の側の skill・command と、利用者の設定で有効な plugin は読まれる
 - 実ホストでの確認(2.1.289。§8・design §7-3)
   - 利用者の skill の `allowed-tools` は、その skill をスラッシュコマンドで呼んだターンで、skill が指示したコマンドを許可の仲介の hook を通さずに通した。`Bash(python3:*)` と字面どおりの規則では `python3` のコマンドが、`Bash` では `touch` が通った
   - cwd の外への `touch` は、prefix・字面どおりの規則では通らず hook に届き、`Bash` の全体なら通った。許可がどの呼び出しで効くかはコマンドで分かれ、分けて確かめきれていない(このため、許可リストより広い規則は効くものとみなして止める)
-  - `allowed-tools` を持つ skill を Skill の道具で呼ぶと、その呼び出し自体が確認に回った(持たない skill は回らない)。許可されると、同じく効いた
-  - 今の許可の仲介は Skill の道具を「扱わないツール」で拒否する。このため、イテレーションのモデルが呼ぶ経路では効かなかった
+  - `allowed-tools` を持つ skill を Skill のツールで呼ぶと、その呼び出し自体が確認に回った(持たない skill は回らない)。許可されると、同じく効いた
+  - 今の許可の仲介は Skill のツールを「扱わないツール」で拒否する。このため、イテレーションのモデルが呼ぶ経路では効かなかった
   - この検査は、許可リストや仲介の判定が変わっても権限が広がらないように、重ねて確かめるもの
 - 起動時(§2 の 12。`--dry-run`・`--prove-host` を含む)に、`host-check.py grants` が次を調べる。環境の控え(§4 の信頼境界)と同じバイトだけを読む
   - 対象の置き場: 配布 plugin のコピー、有効 plugin の導入先、利用者と Linux 管理側の `skills/`・`commands/`・`agents/`。有効 plugin の選択された marketplace 項目とその source も含む。無効 plugin と未選択の項目の全ツリーを無差別には読まない
@@ -295,13 +295,13 @@ Permission hook の `permlog` は報告用で、制御判断の根拠にしな�
   - `--allowed-tools` の値は、ホストと同じく ' ' と ',' で区切る。タブ・改行・入れ子の括弧で区切り方が分かれる値は止める
   - 設定の規則は字面のまま使う。H47 対象 tool の前後空白や曖昧な形は、包含判定より前に拒否する。それ以外も、ホストの読み方と一致しない規則を包含の根拠にはしない。
 - 包含の判定: skill の各規則が、実効許可リストの規則と同値か狭いときだけ通す
-  - 先に H47 の危険規則検査を通すため、対象7 tool の裸の規則や `Tool(*)` は、同じ親規則があっても包含の対象へ進まない。ほかの道具名だけの規則は同じ名だけの規則に、指定つきの規則(Bash 以外)は同じ道具名だけか同じ字面の規則に含める。
+  - 先に H47 の危険規則検査を通すため、対象7 tool の裸の規則や `Tool(*)` は、同じ親規則があっても包含の対象へ進まない。ほかのツール名だけの規則は同じ名だけの規則に、指定つきの規則(Bash 以外)は同じツール名だけか同じ字面の規則に含める。
   - Bash の規則には、字面どおりに一致する規則(exact)と、頭の語に一致する規則(prefix。`:*` と末尾の ` *` は同値)がある。exact は同じ exact にだけ含める(prefix は `exec` の包み・`find` の `-exec`/`-delete` を承認しないが、exact は承認できるため)。prefix は、同じ prefix か、語の単位で長い prefix だけを含める
   - 許可リストに Bash の全体(`Bash`)があれば、Bash の exact・prefix の規則は新しい許可にならないので通す(分類器の起動を除く)
   - `--allow-classifier` の起動は今は拒否する(§2 の 12)。包含の判定では、ホストが広い規則を外すので、許可リストのシェルの規則(exact を含む)と `Monitor` を根拠にしない
 - 止める形
   - Bash の全体(`Bash`・`Bash(*)`)。許可リストに同じものがあっても止める
-  - 未知の道具(公式文書の組み込みの道具と `mcp__<server>__<tool>` の形のほか)。委託(作業を別の AI に任せること)の道具(サブエージェントを束ねる道具とその返答の道具を含む)も、未知の道具と同じく止める
+  - 未知のツール(公式文書の組み込みのツールと `mcp__<server>__<tool>` の形のほか)。委託(作業を別の AI に任せること)のツール(サブエージェントを束ねるツールとその返答のツールを含む)も、未知のツールと同じく止める
   - 解釈できない形: シェルの記号・引用・`$`・途中の `*`・空白の崩れ・先頭の語が包み(`timeout`・`watch`・`find`・`xargs`・`env` など)か代入のもの・頭が入力の欄の名のもの(`Bash(description:*)` など)・括弧が 2 つ以上あるもの・単独の `/` で始まる path(定義した場所で起点が変わる)
   - 同じ規則の重複
 - frontmatter(ファイルの先頭の `---` で挟んだ設定)の読み方
@@ -322,7 +322,7 @@ Permission hook の `permlog` は報告用で、制御判断の根拠にしな�
   - `setup.sh --agents-global` の `~/.agents/skills` は、ホストが読まない置き場なので検査しない
 - 止まったら(報告は出所の種類と固定した理由を示し、元のパス・command 名・規則・本文は出さない)
   - H47 の直接 allow 検査を通り、許可リストより広いだけの規則: その plugin・skill を無効にするか、ループ用の設定ディレクトリ(`CLAUDE_CONFIG_DIR`)で起動する。または、同じ規則を `--allowed-tools` か利用者の設定の `permissions.allow` に足す(権限を広げるかは人が決める)
-  - Bash の全体・未知の道具・解釈できない形・重複: 許可リストに足しても止まる。その skill を直すか無効にするか、ループ用の設定ディレクトリで起動する
+  - Bash の全体・未知のツール・解釈できない形・重複: 許可リストに足しても止まる。その skill を直すか無効にするか、ループ用の設定ディレクトリで起動する
 
 **追加定義・固定設定と公開名**(#107 H46。#231)
 
@@ -337,7 +337,7 @@ Permission hook の `permlog` は報告用で、制御判断の根拠にしな�
   - 通すのは、版と `installPath` が完全に同じで、範囲(`scope`)が `user`・`project`・`local` のどれかで、互いに違う項目だけ。ホスト CLI の本体に入っている plugin の重なりは止める
   - どの項目も一覧の記録と証明に残し、導入の記録(`installed_plugins.json`)とは範囲ごとに照らす。片方が消える・版が変わるなどの変化は止まる
 - skill・command・利用者と管理側の agent の非空の hook、plugin の非空の hook と `modules` は拒否する。空の容器は許すが、型や参照を確定できなければ止める。plugin hook の参照先も同じ保持 root 内に限る
-  - 例外は 1 つだけ: dev-workflow 自身の `SessionStart` の hook(使う道具の版を確かめて知らせる。#431)。plugin の root の `hooks/hooks.json` が、次のすべてを満たすときだけ通す(`host-check.py` の `workflow_hook_exemptions`)。
+  - 例外は 1 つだけ: dev-workflow 自身の `SessionStart` の hook(使うツールの版を確かめて知らせる。#431)。plugin の root の `hooks/hooks.json` が、次のすべてを満たすときだけ通す(`host-check.py` の `workflow_hook_exemptions`)。
     - 中身が、`host-check.py` の `WORKFLOW_HOOKS_JSON` とバイトで同じ(`sh "${CLAUDE_PLUGIN_ROOT}/hooks/tool-versions.sh" --session-start` を呼ぶだけ)。
     - 同じ root の本物の `.claude-plugin/plugin.json` がちょうど 1 つで、その `name` が `dev-workflow`。
     - 導入元の一覧(marketplace)から入れた plugin では、選んだ項目から仮の `plugin.json` を作って検査する。この仮の物は、上の「ちょうど 1 つ」に数えない。ただし `name` は同じく `dev-workflow` であることを求める。仮の物の `hooks` などの検査は、今までどおり別に行う。
@@ -520,7 +520,7 @@ stdout の JSON は、利用者の設定(`verbose`)によっては結果 1 つ�
   4. `--dry-run --only <名>` で、そのタスクが対象の一覧に戻ったことを確かめる
   - 手順が通らないときは、ログを保存してから、使い捨てのリポジトリを組み立て直す。T2 のイテレーションが上限より前に終わって時間切れを見られなかったときも、イテレーションのログを保存してから時間切れ用のリポジトリを組み立て直し、値を下げてやり直す(同じリポジトリでは、作業ブランチか残った worktree があるので拾われない)
 - **実測が前提と食い違ったら**(疎通の返り方・リポジトリ側の skill などが読まれるか・イテレーションが共有の `config` に書かないこと・起動引数と設定の優先・許可の仲介の効き方): `loop.sh` か skill を直し、再レビューしてから merge する
-- **ホスト CLI の証明と `allowed-tools`(#193)**: ホスト CLI のコピーを使い捨ての置き場に置き、専用の設定ディレクトリ(`CLAUDE_CONFIG_DIR`)に人がログインし、自動更新を止めて、`HOME`・状態ディレクトリ・証明の置き場を scratch へ向けて実行する。確かめること: 証明の無い実体・別の版の実体・同じ置き場の書き換えで、ホスト CLI を起動せずに止まる / 未ログインの `--prove-host` が認証の確認で止まる / `--prove-host` が実 hook の拒否を観測して証明を書き、`--dry-run` が通る / hook を渡さない起動と、hook の自動の読み込みを飛ばし、保存したログイン(OAuth・keychain)を読まない起動では、判定が証明を書かない / 権限を足す利用者の skill で起動前に止まる / 許可リストに含まれる skill と正規導入のリンクは通る。あわせて、skill の `allowed-tools` が同じターンで hook を通らずに効くこと(攻撃の成立)と、本番の許可の仲介のもとでの Skill の道具の扱いを、比べるための起動を添えた直接の起動で記録する。結果と版は Issue #193 と design §7-3
+- **ホスト CLI の証明と `allowed-tools`(#193)**: ホスト CLI のコピーを使い捨ての置き場に置き、専用の設定ディレクトリ(`CLAUDE_CONFIG_DIR`)に人がログインし、自動更新を止めて、`HOME`・状態ディレクトリ・証明の置き場を scratch へ向けて実行する。確かめること: 証明の無い実体・別の版の実体・同じ置き場の書き換えで、ホスト CLI を起動せずに止まる / 未ログインの `--prove-host` が認証の確認で止まる / `--prove-host` が実 hook の拒否を観測して証明を書き、`--dry-run` が通る / hook を渡さない起動と、hook の自動の読み込みを飛ばし、保存したログイン(OAuth・keychain)を読まない起動では、判定が証明を書かない / 権限を足す利用者の skill で起動前に止まる / 許可リストに含まれる skill と正規導入のリンクは通る。あわせて、skill の `allowed-tools` が同じターンで hook を通らずに効くこと(攻撃の成立)と、本番の許可の仲介のもとでの Skill のツールの扱いを、比べるための起動を添えた直接の起動で記録する。結果と版は Issue #193 と design §7-3
 - **発見モードと実装モードを毎晩回す**: 1 回の実行はどちらかのモードだけ(§11)。状態ディレクトリのロックが共通なので、並べて起動せず、cron の 1 行に順に書く(例 `bash <clone>/…/loop.sh --repo <対象> --discover; bash <clone>/…/loop.sh --repo <対象>`)。発見モードの実走は §11
 
 ### 自動メモリの無効化の実機での確認(H32)
@@ -545,7 +545,7 @@ H47 の起動前検査は危険な直接 allow を拒否するもので、すべ
 **② スクリプトに寄せる**
 
 - `.claude/reviews/` の作成と未追跡一覧の保存は、同梱の `do-task/scripts/reviews-dir.sh`(`ensure` / `save-untracked`)が行う(base-commit.md の ①〜③ と do-task Phase 0 の手順 5。対話でも同じ)。スクリプトの中の書き込みは、ホストの保護パスの検査(出力のリダイレクト先と、編集の自動許可が許すファイル操作のコマンドの引数)に掛からない。公開は rename(2)(python3 の `os.replace`、無ければ `mv -f -T`)。sha256 は `sha256sum`・`shasum`・`openssl` の順
-- `reviews-dir.sh` の終了コード: 0 = 成功(`save-untracked` は stdout に一覧の sha256)/ 2 = 使い方の誤り(`--list` が `--root` の `<管理ルート>/.claude/reviews/` の直下でないときを含む)/ 3 = 検査で止まる(symlink・通常のディレクトリでない・`LIST` が symlink か通常ファイルでない)/ 4 = git の失敗 / 20 = 内部の失敗・sha256 を計算する道具が無い(tool-missing)。止まるときは何も公開せず(一時ファイルは消す)、stderr に `ERROR [理由コード]` を出す。呼び出し側(base-commit.md・do-task)は exit 0 以外で停止して報告する
+- `reviews-dir.sh` の終了コード: 0 = 成功(`save-untracked` は stdout に一覧の sha256)/ 2 = 使い方の誤り(`--list` が `--root` の `<管理ルート>/.claude/reviews/` の直下でないときを含む)/ 3 = 検査で止まる(symlink・通常のディレクトリでない・`LIST` が symlink か通常ファイルでない)/ 4 = git の失敗 / 20 = 内部の失敗・sha256 を計算するツールが無い(tool-missing)。止まるときは何も公開せず(一時ファイルは消す)、stderr に `ERROR [理由コード]` を出す。呼び出し側(base-commit.md・do-task)は exit 0 以外で停止して報告する
 
 **③ hook**
 

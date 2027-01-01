@@ -1,4 +1,4 @@
-# dev-workflow が使う道具と、最低の版の一覧(正本)。
+# dev-workflow が使うツールと、最低の版の一覧(正本)。
 # 確かめのスクリプト(tool-versions.sh)と、skills/do-task/references/runtime-requirements.md の表が、この一覧を使う。
 # データの行は、タブで区切った 6 列: 名前 / 確かめ方 / 最低の版(- は版を問わない)/ 区分 / 使う所 / 足りないときの直し方
 # 区分: 必須 = 誰でも要る / 条件つき = 使う所の条件に当たる人だけ要る / 任意 = 無くても代わりの道がある
@@ -6,7 +6,7 @@
 #           gnu:<パッケージ>:<実行名>,… = 各実行名の `--version` の最初の行に `(GNU <パッケージ>)` があり、その後ろの版の数字
 #           python-module:<名前> = PATH の python3 で読み込めること(版は `__version__`)
 #           command:<実行名>,… = PATH にあること(版は見ない)
-# 空の列は作らない(- を書く)。根拠は runtime-requirements.md の「道具の最低の版と、確かめる時」と Issue #431。
+# 空の列は作らない(- を書く)。根拠は runtime-requirements.md の「ツールの最低の版と、確かめる時」と Issue #431。
 git	version:git	2.42	必須	全体。2.42 は無人ループと外部の実装担当	Ubuntu: sudo add-apt-repository ppa:git-core/ppa の後に sudo apt install git。macOS: brew install git
 bash	version:bash	4.0	必須	do-task の補助スクリプト	macOS: brew install bash で入れ、PATH の前に置く
 bash	version:bash	4.4	条件つき	無人ループ(loop.sh)	Linux の bash を 4.4 以上にする

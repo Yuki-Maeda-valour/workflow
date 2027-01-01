@@ -60,8 +60,10 @@
      動詞の形と同じ字が続く名詞(守り方針 など)は見逃す限界がある。「守りはしない」「守り忘れる」など、まれな動詞の形は見つける限界がある)
      「環境の照合」「環境照合」「型伝播」「型の伝播」「操作カバレッジ」「操作のカバレッジ」(「環境」「型」の前に漢字が付く形と、
      動詞の形「環境を照合する」は探さない。前がカタカナ・英字・空白の形〈「テスト環境の照合」など〉は、ふつうの意味でも見つける限界がある)
+     「道具」(「小道具」「大道具」は除く。利用者が読む文書だけで探し、docs/design.md では探さない)
      「止めの印」「守る値」「対話点」「報告点」を skill の文書(SKILLS_DIR 配下の *.md と
-     templates/ 配下)と docs/design.md から探し、見つけたら言い換え先を添えて ERROR にする。
+     templates/ 配下)・README.md・プラグインの説明(.claude-plugin/marketplace.json と plugin.json)・
+     CHANGELOG.md の 4.57.0 より新しい節(「」の中は除く)・docs/design.md から探し、見つけたら言い換え先を添えて ERROR にする。
      除外は `do-task/references/writing-for-people.md`(言い換え表)と、docs/design.md の
      「- **文書の中で置き換える語**」「- **置き換える語**」で始まる定義の行だけ。定義の行で除くのは、
      その行で定義する語の組だけ(「- **置き換える語**」の行は止めの印・守る値・対話点・報告点、
@@ -1220,6 +1222,7 @@ _MAMORI = (
 # 4 つ目の要素は、その語を定義する docs/design.md §6 の行(語の組)。定義の行で除くのは、その行の組の語だけ
 _DOC = "- **文書の中で置き換える語**"
 _FOUR = "- **置き換える語**"
+_USER_DOCS_ONLY_WORD = "道具"  # 利用者が読む文書だけで探す語(docs/design.md では探さない。#639)
 _REPLACED_WORDS = (
     ("継承枠", "継承枠", "「継承の持ち場」または「モデルを指定しない持ち場」", _DOC),
     ("枡", "枡", "「持ち場」", _DOC),
@@ -1276,12 +1279,15 @@ _REPLACED_WORDS = (
      "止めてはいけない正常な例)", _DOC),
     (_MAMORI, "守り(名詞。守り役も)",
      "何を、何から、どう防ぐのかが分かる言い方(「検査」「確かめ」「仕組み」「安全の性質」など。守りを外した版 →「検査を外した版」、"
-     "機密を見せない守り →「機密を見せない仕組み」、守り役 →「変更を確かめる道具」)", _DOC),
+     "機密を見せない守り →「機密を見せない仕組み」、守り役 →「変更を確かめるスクリプト `implement-guard.sh`」など)", _DOC),
     ("(?<![一-鿿])環境の?照合", "環境の照合・環境照合",
      "「設定とスクリプトの比較」(無人ループを始めたときと今で、設定とスクリプトが同じかを比べる検査)", _DOC),
     ("(?<![一-鿿])型の?伝播", "型伝播", "「型の変更で直す順番」(型を変えたときに、続けて直す場所の順番)", _DOC),
     ("操作の?カバレッジ", "操作カバレッジ",
      "「操作の一覧表」(作成・参照・更新・削除などの操作のうち、今回どれを直すかの表)", _DOC),
+    ("(?<![小大])道具", _USER_DOCS_ONLY_WORD,
+     "何のことかが分かる言い方と名前(プラグインの中の物は「スクリプト」か「コマンド」、git・bash・Python などは「ツール」、"
+     "ホストの AI が使う物は「ツール」か「仕組み」)", _DOC),
     ("止めの印", "止めの印", "「止める印」", _FOUR),
     ("守る値", "守る値", "「控える値」", _FOUR),
     ("対話点", "対話点", "「人に確かめる場面」(対話点番号は「人に確かめる場面の番号」)", _FOUR),
@@ -1289,6 +1295,15 @@ _REPLACED_WORDS = (
 )
 # docs/design.md の §6 で語を定義する行の行頭。それぞれちょうど 1 行であること(0 行・2 行以上は ERROR)
 _REPLACED_WORDS_DEFINITION_PREFIXES = (_DOC, _FOUR)
+# skill の文書のほかに調べる、利用者が読む文書
+_CHANGELOG = REPO / "CHANGELOG.md"
+_CHANGELOG_PAST = "## v4.57.0"  # この見出しから下は当時の記録なので調べない
+_REPLACED_WORDS_USER_DOCS = (
+    REPO / "README.md",
+    _CHANGELOG,
+    REPO / ".claude-plugin" / "marketplace.json",
+    REPO / "plugins" / "dev-workflow" / ".claude-plugin" / "plugin.json",
+)
 _REPLACED_WORDS_EXEMPT = SKILLS_DIR / "do-task" / "references" / "writing-for-people.md"
 
 
@@ -1296,8 +1311,9 @@ def check_replaced_words():
     """design.md §6 の置き換える語(枡・継承枠・能力帯・私有・素通り・塞ぐ・git 出口・写し・宛先・前置き・
     フル段階・標準段階・最小段階・段階判定・実行段階・結末の行・サイレント・レビュー役・実装役・まとめ役・検証役・
     全回帰・試験・直読み・峻別・一時物・子起動・非ファイルタスク・退行・追随・起票・担保・倒す・素の・打ち直す・打つ・読込・書込・
-    陽性対照・陰性対照・正常対照・守り・環境の照合・型伝播・操作カバレッジ・止めの印・守る値・対話点・報告点)の検査。
-    skill の文書と docs/design.md が対象。
+    陽性対照・陰性対照・正常対照・守り・環境の照合・型伝播・操作カバレッジ・道具・止めの印・守る値・対話点・報告点)の検査。
+    skill の文書・README.md・プラグインの説明・CHANGELOG.md の 4.57.0 より新しい節・docs/design.md が対象。
+    「道具」は docs/design.md では探さない(開発用の文書に前からある分は、後で直す。#639)。
     言い換え表(writing-for-people.md)と、docs/design.md の定義の行だけを除く(免除の印は使わない)。
     定義の行で除くのは、その行で定義する語の組だけ。定義の行が design にちょうど 1 行ずつでなければ ERROR。"""
     targets = []
@@ -1309,11 +1325,21 @@ def check_replaced_words():
             if f.suffix == ".md" or (len(rel) > 2 and rel[1] == "templates"):
                 targets.append(f)
     design = REPO / "docs" / "design.md"
-    if design.is_file():
-        targets.append(design)
+    targets.extend(f for f in (*_REPLACED_WORDS_USER_DOCS, design) if f.is_file())
     for f in targets:
         text = f.read_text(encoding="utf-8", errors="replace")
+        if f == _CHANGELOG:
+            text = _changelog_newer_text(text)
         _reuse_file_result("replaced_words", f, text, (), lambda: _replaced_words_in(f, text, f == design))
+
+
+def _changelog_newer_text(text):
+    """CHANGELOG.md の、過去の節(_CHANGELOG_PAST の見出しから下)を除いた文。「」の中は、変えた言葉の紹介なので除く。"""
+    newer, mark, _ = ("\n" + text).partition(f"\n{_CHANGELOG_PAST}\n")
+    if not mark:
+        ERRORS.append(f"{_CHANGELOG.relative_to(REPO)}: 見出し「{_CHANGELOG_PAST}」が無い(置き換える語を調べる範囲を決められない。design.md §6)")
+        return ""
+    return re.sub("「[^「」\n]*」", "「」", newer[1:])
 
 
 def _replaced_words_in(f, text, is_design):
@@ -1334,6 +1360,8 @@ def _replaced_words_in(f, text, is_design):
         hits = []
         rest = line
         for pattern, word, repl, group in _REPLACED_WORDS:
+            if is_design and word == _USER_DOCS_ONLY_WORD:
+                continue
             if group == own:
                 # 定義の行では、その行で定義する語だけを除く(ほかの組の語は探す)
                 rest = re.sub(pattern, "", rest)
