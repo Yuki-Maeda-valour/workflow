@@ -495,7 +495,7 @@ pub(super) mod tests {
     struct Scene {
         scratch: Scratch,
         allow: String,
-        /// 環境の照合の、保持した 4 つの値(控え・その値・照合器・その値)。
+        /// 設定とスクリプトの比較の、保持した 4 つの値(控え・その値・照合器・その値)。
         held: Option<[String; 4]>,
     }
 

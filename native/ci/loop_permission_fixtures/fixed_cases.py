@@ -259,7 +259,7 @@ def environments(build):
     build.bash('crash-allow-fall-sed', 'sed p safe.txt', allow=fallen)
     build.bash('crash-allow-fall-after-write', 'touch .git/x; echo a', allow=fallen)
     build.bash('crash-allow-fall-cd', 'CDPATH= cd -P -- sub && echo a; cat ../../x', allow=fallen)
-    # 環境の照合の 4 つの変数
+    # 設定とスクリプトの比較の 4 つの変数
     guard, state = str(build.world.base / 'held/guard.py'), str(build.world.base / 'held/state.json')
     held = {'guard': guard, 'state': state, 'guard_sha': 'a' * 64, 'state_sha': 'b' * 64}
     texts = (f'python3 -B {guard} verify', f'echo {guard}', f'sha256sum -- {guard}', f'cat {state}', 'echo a', f'echo {guard}x', f'python3 -c x {guard} > ../x', f'touch {guard}', f'sed p {guard}', f'find . {guard}', f'find . -delete {guard}', f'LANG=C echo {guard}', f'command -v {guard}', f'export LANG={guard}', f"echo '{guard}'", f'echo --x={guard}')

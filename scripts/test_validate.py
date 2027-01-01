@@ -1175,6 +1175,60 @@ class ValidateTest(unittest.TestCase):
         finally:
             target.write_bytes(original)
 
+    # 環境の照合・型伝播・操作カバレッジ(#638)。(ERROR に出る語の表示, 案内, 止める形)
+    WORDS_OF_638 = (
+        ("環境の照合・環境照合", "設定とスクリプトの比較",
+         ("環境の照合", "環境照合", "終わりの環境の照合が通らない", "§0 の環境照合で守る", "環境照合器", "**環境の照合**")),
+        ("型伝播", "型の変更で直す順番",
+         ("型伝播チェーン", "型伝播の全径路", "データフロー / 型伝播", "型の伝播", "**型伝播チェーン**")),
+        ("操作カバレッジ", "操作の一覧表",
+         ("操作カバレッジ", "操作カバレッジ表", "新機能は操作カバレッジ+ER 図", "操作のカバレッジ")),
+    )
+
+    def test_replaced_words_of_638_are_errors(self):
+        self.assert_line_cases(
+            [flagged_line(text, "置き換える語", f"'{word}'", guide)
+             for word, guide, texts in self.WORDS_OF_638 for text in texts]
+            + [
+                flagged_line("環境の照合の例外", "'環境の照合・環境照合'", relpath="docs/design.md"),
+                flagged_line("# 型伝播チェーン", "'型伝播'",
+                             relpath="plugins/dev-workflow/skills/init-project/templates/project-profile.yml.template"),
+            ]
+        )
+
+    def test_replaced_words_of_638_lookalikes_are_not_flagged(self):
+        # ふつうの意味で使う文と、変えない名前と、新しい言い方
+        lines = ("環境を確かめる", "環境を照合する", "環境と設定の確かめ", "本番環境の照合", "実行環境の違い", "環境変数の照合",
+                 "型の定義", "型を変える", "変更が自動で伝播する", "エラーの伝播", "新型の伝播", "大型伝播",
+                 "テストのカバレッジ", "カバレッジ", "操作の一覧", "操作とカバレッジ",
+                 "`environment-guard.py`", "`type_propagation_chain`", "設定とスクリプトの比較", "型の変更で直す順番", "操作の一覧表")
+        target = self.repo / self.REPLACED_TARGET
+        with target.open("a", encoding="utf-8") as stream:
+            stream.write("\n" + "\n".join(lines) + "\n")
+        self.assert_clean()
+
+    def test_replaced_words_of_638_allowed_in_writing_for_people(self):
+        self.append_to_checked_file(
+            "| " + " | ".join(text for _, _, texts in self.WORDS_OF_638 for text in texts) + " |",
+            relpath="plugins/dev-workflow/skills/do-task/references/writing-for-people.md",
+            prefix="",
+        )
+        self.assert_clean()
+
+    def test_replaced_words_of_638_are_exempt_only_on_their_definition_line(self):
+        target = self.repo / "docs" / "design.md"
+        original = target.read_bytes()
+        add = "例: " + "・".join(texts[0] for _, _, texts in self.WORDS_OF_638)
+        try:
+            self.edit_definition_line("- **文書の中で置き換える語**", add)
+            self.assert_clean()
+            target.write_bytes(original)
+            no = self.edit_definition_line("- **置き換える語**", add)
+            for word, _, _ in self.WORDS_OF_638:
+                self.assert_error([f"docs/design.md:{no}:", "置き換える語", f"'{word}'"])
+        finally:
+            target.write_bytes(original)
+
     # ----------------------------------------------- V1: 禁止パターンの免除マーカー
 
     def test_v1_exemption_word_alone_does_not_exempt(self):

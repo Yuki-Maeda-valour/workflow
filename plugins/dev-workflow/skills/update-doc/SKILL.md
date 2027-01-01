@@ -15,7 +15,7 @@ argument-hint: "[--task=<完了タスクMD | #番号 | Issue URL> | --analyze-on
 - 親の保持値が無い単独の無人入口は、現在の配布元の `../ship-task/scripts/environment-guard.py` を `python3 -B` で一度だけ使う。`bootstrap --root <pluginルート> --output <外部の新規ディレクトリ> --inventory <有効plugin一覧JSON>` を渡す。
   - 使用ホストの設定ファイル・設定ディレクトリ・skill/command の保存先を動的に解決し、`--setting`・`--settings-dir`・`--skills-dir` へすべて渡す。追加の Git/shell 設定は `--config`・`--shell` へ渡す。
   - 一覧は正式な手段で確定した `installPath` 付き配列とする。取得不能なら失敗扱いにする。出力の `state`・`sha256`・`guard`・`guard_sha256`・`plugin` とコピーの plugin ルートを保持する。
-- **どちらの入口も、文書を読む前に照合(照らし合わせて確かめること)する**。下の固定本文で、`environment-guard.py` のコピー(値 `guard`)の保持したハッシュ値と環境を照合し、終了コード 0 のときだけコピー内の文書を読む。
+- **どちらの入口も、文書を読む前に照合(照らし合わせて確かめること)する**。下の固定本文で、`environment-guard.py` のコピー(値 `guard`)が保持したハッシュ値と同じかと、設定とスクリプトが控えたときと同じかを照合し、終了コード 0 のときだけコピー内の文書を読む。
 - 以後の helper 実行・文書読取はコピーだけを使う。使用直前にも同じ hash と `verify` の照合を行い、元の helper を import/source しない。
   - 詳細・有効なプラグインの一覧の再照合・update-doc が作業を任せる AI へ引き継ぐことは、コピー内の [../ship-task/references/unattended-mode.md](../ship-task/references/unattended-mode.md) §0 に従う。
 

@@ -137,7 +137,7 @@ mutate('review-link', 'gh.rs', 'リンクの入力を許す', ('found.link || fo
 mutate('review-place', 'gh.rs', '入力の場所を見ない', (' || !starts_with(&rel, &format!("{REVIEWS}/"))', ' || !starts_with(&rel, &REVIEWS[..7])'), group='G5')
 mutate('review-kind', 'gh.rs', '入力の種類を見ない', ('if !meta.is_file() {', 'if meta.is_dir() && !meta.is_file() {'), group='G5')
 
-# ---------------------------------------------------------------- 環境の照合
+# ---------------------------------------------------------------- 設定とスクリプトの比較
 mutate('held-verify', 'environment.rs', '副コマンドを見ない', ('&& fixed(7, "verify")', '&& !fixed(7, "")'), group='G6')
 mutate('held-loader', 'environment.rs', '読み込みの本文を見ない', ('["python3", "-I", "-B", "-c", LOADER]', '["python3", "-I", "-B", "-c"]'), group='G6')
 mutate('held-assign', 'environment.rs', '代入を許す', ('if !command.assigns.is_empty() || !command.redirects.is_empty() {', 'if !command.redirects.is_empty() {'), group='G6')

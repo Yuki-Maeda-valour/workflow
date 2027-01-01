@@ -61,7 +61,7 @@ quality:
 #   frontend: ["src/app/", "src/components/"]
 #   database: ["prisma/", "drizzle/"]
 
-# 型伝播チェーン(create-task の影響範囲調査で使用)
+# 型の変更で直す順番(型を変えたときに、続けて直す場所の順番。create-task の影響範囲調査で使用)
 # type_propagation_chain: "DB schema → server functions → API routes → frontend hooks → components"
 
 # ドメイン固有リスク(create-task / do-task がチェックリストに反映)

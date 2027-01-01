@@ -1066,9 +1066,9 @@ python3 -B native/ci/build.py implement-guard-compare-universal --platform macos
 
 ## S2Eの必須比較と検査用実行物
 
-#470の環境照合9コマンドは、D2(#542)で製品の登録表へ足しました(`environment-guard`・`environment-guard-held`)。D2(#542)から配る実行物に入っていて、`DEV_WORKFLOW_ENGINE=rust`のときの`loop.sh`だけが呼びます。内部readerは製品に入れていません。検査用の入口は`s2e_contract`(cargoのexample)です。比較器は`check_s2e.py`(部品は`s2e_commands.py`。自己検査は`test_s2e.py`。固定期待は`s2e_fixtures/`)です。製品で比べる入口は`check_s2e.py --product`(直接の形)と`--product --form held`(読み込み器を経た形)です([D2の節](#d2の必須比較製品の実行ファイル))。
+#470の設定とスクリプトの比較(無人ループを始めたときと今で、設定とスクリプトが同じかを比べる検査)の9コマンドは、D2(#542)で製品の登録表へ足しました(`environment-guard`・`environment-guard-held`)。D2(#542)から配る実行物に入っていて、`DEV_WORKFLOW_ENGINE=rust`のときの`loop.sh`だけが呼びます。内部readerは製品に入れていません。検査用の入口は`s2e_contract`(cargoのexample)です。比較器は`check_s2e.py`(部品は`s2e_commands.py`。自己検査は`test_s2e.py`。固定期待は`s2e_fixtures/`)です。製品で比べる入口は`check_s2e.py --product`(直接の形)と`--product --form held`(読み込み器を経た形)です([D2の節](#d2の必須比較製品の実行ファイル))。
 
-- 契約は [設計のS2E節](../../docs/design.md)、APIは [native/README.md](../README.md#environment-guardの環境照合s2e)、手順と件数は [testing.md](../../docs/testing.md)にあります。
+- 契約は [設計のS2E節](../../docs/design.md)、APIは [native/README.md](../README.md#environment-guardの設定とスクリプトの比較s2e)、手順と件数は [testing.md](../../docs/testing.md)にあります。
 
 ```bash
 python3 -B native/ci/build.py s2e --platform linux-x86_64

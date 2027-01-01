@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""R4P-2(#602)専用の比較器。旧版 loop-permission.py の `git`・`gh`・環境の照合の判定を、Rust の検査専用の入口と比べる。
+"""R4P-2(#602)専用の比較器。旧版 loop-permission.py の `git`・`gh`・設定とスクリプトの比較の判定を、Rust の検査専用の入口と比べる。
 
   <本家 CPython 3.10.11> -B native/ci/check_loop_permission_git.py --fixture <loop_permission_contract の絶対パス>
   <…> --fixture <…> --seed <数>                    # 組 G7 を別の種で流す(ほかの組は流さない)
   <…> --fixture <…> --groups G1,G4 [--count <数>]  # 一部だけを流す(合格に数えない。変異の確かめで使う)
   <…> --fixture <…> --as-darwin                    # Mac の件数を Linux で流す(模擬。終了 3)
 
-- 組: G1 副コマンドとオプション・G2 書き込みの対象・G3 偽の `git`・G4 push・G5 `gh` とレビュー入力・G6 環境の照合・
+- 組: G1 副コマンドとオプション・G2 書き込みの対象・G3 偽の `git`・G4 push・G5 `gh` とレビュー入力・G6 設定とスクリプトの比較・
   G7 決まった種から作る場面・G8 1 件ずつの起動と中止の信号とリンクの連なり。
 - 場面のコマンドの文字列は判定させるだけで、実行しない。場面は使い捨ての Git のリポジトリで流す。通信しない。本物の無人ループの
   記録・状態・設定に触らない。
@@ -333,13 +333,13 @@ def plain(case):
 # ---------------------------------------------------------------- ソースの照らし
 
 def held_text(source, legacy):
-    """環境の照合の固定の本文が、旧版の値と同じか。Rust の生の文字列をそのまま読む。"""
+    """設定とスクリプトの比較の固定の本文が、旧版の値と同じか。Rust の生の文字列をそのまま読む。"""
     opening, closing = 'r##"', '"##'
     if source.count(opening) != 1:
         raise Mismatch('固定の本文が、Rust のソースにちょうど 1 つ無い')
     start = source.index(opening) + len(opening)
     if source[start:source.index(closing, start)] != legacy.ENVIRONMENT_LOADER:
-        raise Mismatch('環境の照合の固定の本文が、旧版と違う')
+        raise Mismatch('設定とスクリプトの比較の固定の本文が、旧版と違う')
 
 
 def check_raises(reached, source):

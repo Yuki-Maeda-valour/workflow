@@ -21,7 +21,7 @@ pub struct Environ {
     plugin_root: Vec<u8>,
     allow: Vec<u8>,
     home: Vec<u8>,
-    /// 環境の照合の 4 つの変数(控え・その SHA-256・照合器・その SHA-256 の順)。
+    /// 設定とスクリプトの比較の 4 つの変数(控え・その SHA-256・照合器・その SHA-256 の順)。
     environment: [Vec<u8>; 4],
     /// 親が固定した、push の送信先(リポジトリ・参照の順)。
     push: [Vec<u8>; 2],
@@ -73,7 +73,7 @@ impl Environ {
     }
 }
 
-/// 環境の照合の、保持した値。
+/// 設定とスクリプトの比較の、保持した値。
 #[derive(Clone, Debug)]
 pub struct Environment {
     pub state: Cps,

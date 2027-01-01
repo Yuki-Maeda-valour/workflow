@@ -32,9 +32,9 @@ flowchart TD
 （主要ディレクトリとその役割。詳細は /understand-project で実測できるため要点のみ）
 ```
 
-## データフロー / 型伝播
+## データフロー / 型の変更で直す順番
 
-（データがどこで生まれ、どのレイヤを通って UI に届くか。確定したら .claude/project-profile.yml の type_propagation_chain にも反映する）
+（データがどこで生まれ、どのレイヤを通って UI に届くか。型を変えたときに、続けて直す場所の順番も書く。確定したら .claude/project-profile.yml の type_propagation_chain にも反映する）
 
 ```mermaid
 flowchart LR

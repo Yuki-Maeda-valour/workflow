@@ -3,7 +3,7 @@
 このフォルダには、段階 0a(#442)の土台、段階 1a(#448)の保存先解決、C0a(#453)の共通入出力、C0b(#456)の上限と保持実体の検査、C0c(#458)の単一子の実行と回収を実装しています。
 R4Sのうちloop-state用YAML・機密指定・globの純粋部品は、#454の調査を基に#462で追加しました。
 S3I(#474・#475・#476・#579)の`implement-guard`の6サブコマンドと、S3D(#472)の`diff-snapshot`の全モードは、D3(#626)で製品の登録表に足しました([D3の節](#diff-snapshotとimplement-guardの製品への登録d3))。
-`resolve-task-dir` は段階 1b で配布済みです。S2Lの`loop-state`とS2Eの環境照合は、製品の登録表に接続済みです(下の段落)。
+`resolve-task-dir` は段階 1b で配布済みです。S2Lの`loop-state`とS2Eの設定とスクリプトの比較(無人ループを始めたときと今で、設定とスクリプトが同じかを比べる検査。`environment-guard`)は、製品の登録表に接続済みです(下の段落)。
   - D2(#542)からは、この2つが使う次の部品も配る実行物に入っています: C0aの共通入出力・C0bの`Budget`と保持実体の部品(`dev_workflow_platform::fs`)・R4Sの純粋部品と`workflow-yaml-parser`・task-digestとR4Bの`stdout_columns`・R4Bの`r4b_support/unicode.rs`・R4Rの`coerce_c_locale`と`S_IF*`の定数・S3DのYAMLの再帰の上限の部品(`s3d_profile/parser_budget.rs`。R4Sの部品が読み込む。製品では動かない)。
   - D3(#626)からは、S3DとS3Iの部品と、S3Iが使うR4Rの部品(`commands/restore_taskmd`)・R4Xの`wait_once`も入っています。
   - C0cの部品と、task-digest・R4B・R4Rのコマンド(`restore-taskmd`)と、R4Gの部品は、開発用ソースだけにあり、製品の登録表にも配る実行物にも入っていません。どれも既存のCLIへ未接続です。
@@ -930,7 +930,7 @@ unsafe の置き場は、次の 2 つだけです。
 契約は [設計のR4C節](../docs/design.md#候補の採用と改名r4c)にあります。
 [比較の手順と件数](../docs/testing.md#r4cの比較)に従ってください。通常の`cargo test --locked`だけでは、旧版との比較は完了しません。
 
-## environment-guardの環境照合(S2E)
+## environment-guardの設定とスクリプトの比較(S2E)
 
 #470で、旧`environment-guard.py`(以下、旧guard)の9コマンドと内部reader(`host-check.py`が使う3つの関数)と同じ結果を返す部品を実装しました。
 D2(#542)で、製品の登録表へ2つの起動の形を足しました(`run_product`)。内部readerは製品へ入れていません(呼び出し元の`host-check.py`は、控えの隣の旧guardのコピーのreaderを使います)。
@@ -1650,7 +1650,7 @@ Linuxでの比較には、bash 5.2.21(Ubuntu 24.04の版)が必要です。違�
 
 ## 許可の仲介の判定(R4P-1)
 
-#601で、旧`loop-permission.py`(無人ループの許可の仲介)の判定のうち、`git`・`gh`・環境の照合の例外を除く部分の部品を実装しました。残りはR4P-2(#602)で移しました([次の節](#許可の仲介の判定の残りr4p-2))。
+#601で、旧`loop-permission.py`(無人ループの許可の仲介)の判定のうち、`git`・`gh`・設定とスクリプトの比較の例外を除く部分の部品を実装しました。残りはR4P-2(#602)で移しました([次の節](#許可の仲介の判定の残りr4p-2))。
 製品CLIの登録表・help・配布・既存呼出元は変えていません。未登録・未配布です。版と`CHANGELOG.md`も変えていません。
 
 - 本体は`crates/cli/src/commands/loop_permission/`にあります。役割は次のとおりです。
@@ -1680,13 +1680,13 @@ Linuxでの比較には、bash 5.2.21(Ubuntu 24.04の版)が必要です。違�
 
 ## 許可の仲介の判定の残り(R4P-2)
 
-#602で、旧`loop-permission.py`の`git`・`gh`・環境の照合の例外の判定を実装しました。未登録・未配布です。版と`CHANGELOG.md`も変えていません。
+#602で、旧`loop-permission.py`の`git`・`gh`・設定とスクリプトの比較の例外の判定を実装しました。未登録・未配布です。版と`CHANGELOG.md`も変えていません。
 
 - 本体は`crates/cli/src/commands/loop_permission/`にあります。
   - `git`: `git`の判定(`check_git`)と、`git`の単語をパスとして読む検査(`check_git_words_as_paths`)。
   - `git_child`: 書き込みの対象の問い合わせ(`is_single_source`)・設定の問い合わせ(`configures_patch_folder`)・originの確かめ(`origin_is`)。
   - `gh`: `gh`の判定(`check_gh`)と、レビュー入力の確かめ(`review_input`)。
-  - `environment`: 環境の照合の例外(`environment_command`)と、固定の本文(`LOADER`)。
+  - `environment`: 設定とスクリプトの比較の例外(`environment_command`)と、固定の本文(`LOADER`)。
   - `place`: `git`とスクリプトが動く場所の確かめ。
 - `git`の子の起動・時間の上限・回収は、S2Eの`dev_workflow_platform::environment_guard`を使います。originの確かめの子は、R4Nの`dev_workflow_platform::publish_guard::run`と`commands/publish_guard/helper.rs`を使います。どちらも変えていません。
 - originの確かめでは、自分の実行ファイルを`argv[0]` = `origin-repo.py`で起動します。そのため、入口の`main`は、最初に`argv[0]`を見て`publish_guard::helper::run`へ入る必要があります。exampleは、そうしています。

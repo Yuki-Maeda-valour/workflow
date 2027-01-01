@@ -50,7 +50,7 @@ argument-hint: "[タスクMDパス | --issue=<番号>] [--max-iter=<N>] [--revie
 
 /ship-task の無人モードが渡す(単独で呼んでもよい)。
 - **文書を読む前の入口**: 親の保持値が1つでも渡された入口は、`state`・`sha256`・`guard`・`guard_sha256`・`plugin` の5値を継承する。欠けていれば停止し、新しい控えに置き換えない。
-  下の固定本文で、`environment-guard.py` のコピー(値 `guard`)の保持したハッシュ値と環境を照合(照らし合わせて確かめること)し、終了コード 0 のときだけコピー内の文書を読む。
+  下の固定本文で、`environment-guard.py` のコピー(値 `guard`)が保持したハッシュ値と同じかと、設定とスクリプトが控えたときと同じかを照合(照らし合わせて確かめること)し、終了コード 0 のときだけコピー内の文書を読む。
 - 親の保持値が全て無い単独入口だけは、現在の配布元の `../ship-task/scripts/environment-guard.py` を `python3 -B` で一度使う。
   引数は `bootstrap --root <pluginルート> --output <外部の新規ディレクトリ> --inventory <有効plugin一覧JSON>`。
   使用ホストの設定ファイル・設定ディレクトリ・skill/command の保存先も動的に解決し、`--setting`・`--settings-dir`・`--skills-dir` へ渡す。
@@ -59,7 +59,7 @@ argument-hint: "[タスクMDパス | --issue=<番号>] [--max-iter=<N>] [--revie
 - 人に確かめる場面ごとの扱い(D1〜D19)・イテレーションの中で控える値と照合の表・限界の正本は [../ship-task/references/unattended-mode.md](../ship-task/references/unattended-mode.md)。
 - 以下の各所には 1 行の分岐だけを置く。
 - `loop.sh` のイテレーションでは、この skill と references(base-commit.md・diff-snapshot-call.md など)の `$` を含むコマンドの例を字面どおりに実行せず、unattended-mode.md の「`loop.sh` のイテレーションの Bash の書き方」で実行する。
-- 下の前提に含む Git 調査より先に、環境の照合後、Phase 0 の「開始前の確認」を通す。
+- 下の前提に含む Git 調査より先に、設定とスクリプトの比較(控えたときと今で同じかを比べる検査)の後、Phase 0 の「開始前の確認」を通す。
 - **前提**(候補の選択より前に検査する。満たさなければ失敗扱い): タスク MD のパスがある(D4)/
   - parent-child 構成でない(照合をどのリポジトリで行うかが決まらないため)/
   - 検証のみモードでない(D3)/

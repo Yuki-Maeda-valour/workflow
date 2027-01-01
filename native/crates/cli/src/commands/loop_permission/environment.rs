@@ -1,4 +1,4 @@
-//! 環境の照合の例外(旧版の `environment_command`)。固定の本文と、保持した値に一致する `verify` だけを、許可リストを
+//! 設定とスクリプトの比較(無人ループを始めたときと今で、設定とスクリプトが同じかを比べる検査)の例外(旧版の `environment_command`)。固定の本文と、保持した値に一致する `verify` だけを、許可リストを
 //! 通さずに許す。控えと照合器は、保持した確認用の値と同じ中身かを、開いて確かめる。
 use super::input::Environment;
 use super::lex::Command;
@@ -84,7 +84,7 @@ except (Exception, SystemExit) as exc:
     raise SystemExit(20)
 "##;
 
-/// 環境の照合のコマンドか。名前が一致する照合器を、ほかの形で呼ぶ物は拒否する。
+/// 設定とスクリプトの比較のコマンドか。名前が一致する照合器を、ほかの形で呼ぶ物は拒否する。
 pub fn environment_command(ctx: &Ctx<'_>, command: &Command) -> Outcome<bool> {
     let Some(held) = &ctx.settings.environment else {
         return Ok(false);

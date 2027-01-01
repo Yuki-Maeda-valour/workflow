@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """R4P-1(#601)専用の比較器。旧版 loop-permission.py の判定・応答・記録を、Rust の検査専用の入口と比べる。
-`git`・`gh`・環境の照合の細かい場面は、R4P-2 の `check_loop_permission_git.py` が受け持つ。
+`git`・`gh`・設定とスクリプトを比べるコマンドの細かい場面は、R4P-2 の `check_loop_permission_git.py` が受け持つ。
 
   <本家 CPython 3.10.11> -B native/ci/check_loop_permission.py --fixture <loop_permission_contract の絶対パス>
   <…> --fixture <…> --seed <数>          # 組 C を別の種で流す(ほかの組は流さない)。最後の行は `R4P(別の種): 不一致 0`

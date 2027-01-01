@@ -1719,7 +1719,7 @@ class PendingDocumentContractTests(unittest.TestCase):
             self.assertIn('タスク本文', text)
             self.assertIn('環境', text[:phase])
         self.assertIn('`OWNER_MARK=no` なら、「この記録は、ほかのセッションの開始前の確認で止まりうる」と報告に書く', do)
-        self.assertLess(do.index('環境の照合後、Phase 0'), do.index('**前提**(候補の選択'))
+        self.assertLess(do.index('同じかを比べる検査)の後、Phase 0'), do.index('**前提**(候補の選択'))
         self.assertIn('Phase 3 の take 後・Phase 4・差戻し・内蔵への引継ぎでは再走査しない', do)
         self.assertIn('タスク名や `--task` の有無を待たない', ship)
         # 5導線の意味は既存test_implementation_gitと独立レビューが扱う。

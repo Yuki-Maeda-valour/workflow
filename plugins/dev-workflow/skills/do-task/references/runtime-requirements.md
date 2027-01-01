@@ -126,7 +126,7 @@ DEV_WORKFLOW_ENGINE=rust sh "$installed_plugin/bin/dev-workflow/launch.sh" probe
 
 ### 無人ループで試す条件(D2)
 
-`loop.sh` は、`DEV_WORKFLOW_ENGINE=rust` のときだけ、環境の照合(照らし合わせて確かめること。`environment-guard`)と状態の観測(`loop-state`)に Rust 版を使う。未設定・`legacy` では、今までどおり旧 Python を使う。
+`loop.sh` は、`DEV_WORKFLOW_ENGINE=rust` のときだけ、設定とスクリプトの比較(無人ループを始めたときと今で、設定とスクリプトが同じかを比べる検査。`environment-guard`)と状態の観測(`loop-state`)に Rust 版を使う。未設定・`legacy` では、今までどおり旧 Python を使う。
 
 | 設定・状況 | `loop.sh` の動き |
 |---|---|
@@ -134,7 +134,7 @@ DEV_WORKFLOW_ENGINE=rust sh "$installed_plugin/bin/dev-workflow/launch.sh" probe
 | `rust` | 起動時に、元の配布物で `launch.sh` と同じ検査をし、選んだ 1 本の SHA256 を控える。以後は、照らした実行ファイルのバイト列をメモリ上の封をしたファイルへコピーし、そのファイルから起動する |
 | 空文字・ほかの値 | 起動の最初で `ERROR [engine]` と終了 2(`--prove-host`・`--dry-run` も同じ)。段階 1b では終了 30 だった |
 | 起動時の検査の失敗 | `launch.sh` と同じ文を `ERROR [native]` で出して終了 20 |
-| 照らした実行ファイルを起動できない | 決めた 1 行と終了 20。環境の照合は `ERROR [environment-guard] 保持した検査用コピーを安全に実行できない`、状態の観測は `ERROR [dev-workflow] 保持した実行ファイルを安全に起動できない`。旧 Python へ戻さない |
+| 照らした実行ファイルを起動できない | 決めた 1 行と終了 20。設定とスクリプトの比較は `ERROR [environment-guard] 保持した検査用コピーを安全に実行できない`、状態の観測は `ERROR [dev-workflow] 保持した実行ファイルを安全に起動できない`。旧 Python へ戻さない |
 
 `rust` の条件は次のとおりである。足りないときは、上の 1 行か `native` で止まる。
 
@@ -180,7 +180,7 @@ bash "<プラグインルート>/bin/dev-workflow/launch.sh" implement-guard <�
 | bash の起動時の表示を増やす設定をしている(入っていない地域設定・範囲外の `BASH_COMPAT`・無効な `BASH_XTRACEFD`・`xtrace` か `verbose` を入れて export した `SHELLOPTS`) | 旧版の分だけが標準エラーに出る | 入口の分も出る。終了値は同じ。`xtrace` と `BASH_XTRACEFD=1` を重ねると、入口が終了 1 で止まる |
 | 旧版の `.sh` の字面だけを許す許可の設定をしている | 許される | 道具の名前まで書いて許す設定が要る(`bash "<プラグインルート>/bin/dev-workflow/launch.sh" diff-snapshot …` と `bash "<プラグインルート>/bin/dev-workflow/launch.sh" implement-guard …`。使う道具の分だけ)。入口はほかの道具も起動するので、名前を省いて許さない |
 | 旧版の名前(`diff-snapshot.sh`・`implement-guard.sh`)を書いて止める設定をしている(拒否・毎回の確認・コマンドの字面を見る hook) | 止まる | 起動の字面に旧版の名前が出ないので、当たらなくなる見込み(実際のホストでは未確認)。止め続けるには、上の行の 2 つの形を止める規則を足す。旧版の名前の規則も残す |
-| 無人ループの環境の照合で読む量 | 最大 37.4 MiB(4.56.0) | 実行ファイルが大きくなった分だけ増える。上限は、合計 64 MiB から 128 MiB へ、1 ファイル 8 MiB から 16 MiB へ上げた(ほかのプラグインの分も入る) |
+| 無人ループの設定とスクリプトの比較で読む量 | 最大 37.4 MiB(4.56.0) | 実行ファイルが大きくなった分だけ増える。上限は、合計 64 MiB から 128 MiB へ、1 ファイル 8 MiB から 16 MiB へ上げた(ほかのプラグインの分も入る) |
 
 ### 失敗したときに戻す手順
 

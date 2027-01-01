@@ -45,7 +45,7 @@ argument-hint: "<タスク内容の説明> | --task=<タスク MD | #番号 | Is
 ## 無人入口
 
 親の保持値が1つでも渡された入口は、`DEV_WORKFLOW_ENV_STATE`・`DEV_WORKFLOW_ENV_SHA256`・`DEV_WORKFLOW_ENV_GUARD`・`DEV_WORKFLOW_ENV_GUARD_SHA256`・`DEV_WORKFLOW_LOOP_PLUGIN_ROOT` の5値を継承する。欠けていれば停止し、新しい控えに置き換えない。
-下の固定本文で、`environment-guard.py` のコピー(値 `guard`)の保持したハッシュ値と環境を照合し、終了コード 0 のときだけコピー内の無人契約を読む。
+下の固定本文で、`environment-guard.py` のコピー(値 `guard`)が保持したハッシュ値と同じかと、設定とスクリプトが控えたときと同じかを照合し、終了コード 0 のときだけコピー内の無人契約を読む。
 親の保持値が全て無い単独入口だけは、現在の配布元の `scripts/environment-guard.py bootstrap --root <pluginルート> --output <外部の新規ディレクトリ> --inventory <有効plugin一覧JSON>` を `python3 -B` で一度実行する。
 使用ホストの設定ファイル・設定ディレクトリ・skill/command の保存先も動的に解決し、`--setting`・`--settings-dir`・`--skills-dir` へ渡す。
 返る `state`・`sha256`・`guard`・`guard_sha256`・`plugin` を保持し、同じ照合を行う。一覧はホストの正式な手段で確定した `installPath` 付き配列とし、取得不能なら失敗扱い。

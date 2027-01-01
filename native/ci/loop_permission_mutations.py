@@ -77,7 +77,7 @@ mutate('tool-sandbox-true', 'mod.rs', '囲いを外す指定を許す', ('return
 mutate('tool-sandbox-other', 'mod.rs', '囲いを外す指定の、真偽でない値を許す', ('return Err(paths::refuse("dangerouslyDisableSandbox が boolean でない"));', ''))
 mutate('env-required', 'input.rs', '環境変数が足りなくても判定する', ('if required.iter().any(|value| value.is_empty()) {', 'if required.iter().all(|value| value.is_empty()) {'), group='E')
 mutate('env-rule', 'input.rs', '許可リストの形の違う規則を飛ばす', ('let PyValue::Dict(rule) = rule else {\n            return Ok(None);', 'let PyValue::Dict(rule) = rule else {\n            continue;'))
-mutate('env-guard', 'input.rs', '環境の照合の 4 つの変数がそろわなくても照合へ進む', ('held.iter().all(|value| !value.is_empty())', 'held.iter().any(|value| !value.is_empty())'), expect=STRICT)
+mutate('env-guard', 'input.rs', '設定とスクリプトの比較の 4 つの変数がそろわなくても照合へ進む', ('held.iter().all(|value| !value.is_empty())', 'held.iter().any(|value| !value.is_empty())'), expect=STRICT)
 mutate('json-crash', 'input.rs', '深すぎる JSON を、読めない JSON と同じにする', ('Err(Stop::Caught(_)) => Ok(None),\n        Err(stop) => Err(stop),', 'Err(_) => Ok(None),'), expect=OTHER)
 
 # ---------------------------------------------------------------- パス

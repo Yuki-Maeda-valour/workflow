@@ -187,7 +187,7 @@ DEV_WORKFLOW_ENGINE=rust sh "$installed_plugin/bin/dev-workflow/launch.sh" probe
 setup の更新前には上書きする管理対象を控え、元のモードに `--force` を付けて skills と `bin/dev-workflow/` を同じ版にそろえます。他の `bin/` は削除しません。
 Mac の隔離属性(ダウンロードしたファイルに macOS が付ける印)で止まった場合は、属性を消して合格にしません。
 
-D2([Issue #542](https://github.com/Yuki-Maeda-valour/workflow/issues/542))では、無人ループ `loop.sh` の環境の照合と状態の観測も、`DEV_WORKFLOW_ENGINE=rust` のときだけ Rust 版を使います。
+D2([Issue #542](https://github.com/Yuki-Maeda-valour/workflow/issues/542))では、無人ループ `loop.sh` の、設定とスクリプトの比較(始めたときと今で、設定とスクリプトが同じかを比べる検査)と状態の観測も、`DEV_WORKFLOW_ENGINE=rust` のときだけ Rust 版を使います。
 
 - 実行ファイルに `loop-state`・`environment-guard`・`environment-guard-held` の 3 コマンドを足しました。`loop.sh` は、起動時に配布物を共通入口と同じく検査し、照らした実行ファイルのバイト列から起動します。
 - 未設定・`legacy` の `loop.sh` は、今までどおり旧 Python を使います。共通入口で 3 コマンドを呼ぶと、未設定・`legacy` では終了 2 になります。

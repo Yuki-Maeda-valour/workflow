@@ -20,7 +20,7 @@ rustix = { version = "=1.1.6", features = ["fs", "event", "termios"] }
 
 [profile.release]
 codegen-units = 1
-# 配る 3 本の大きさは、無人ループの環境の照合で読む量に入る(上限 64 MiB)。大きさを優先する(D3・#626)。
+# 配る 3 本の大きさは、無人ループの設定とスクリプトの比較で読む量に入る(上限 64 MiB)。大きさを優先する(D3・#626)。
 opt-level = "s"
 lto = "fat"
 strip = "symbols"
