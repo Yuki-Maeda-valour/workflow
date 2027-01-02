@@ -501,6 +501,12 @@ pub(super) mod tests {
 
     impl Scene {
         fn new(name: &str) -> Self {
+            // 起動した後の最初の 1 回は、判定の時間の上限(3 秒)より長くかかる機械がある。上限の外で先に 1 回動かす。
+            static WARM: std::sync::Once = std::sync::Once::new();
+            WARM.call_once(|| {
+                let git = std::process::Command::new("git").arg("--version").output();
+                assert!(git.unwrap().status.success());
+            });
             let scratch = Scratch::new(name);
             for rel in ["wt/.claude/reviews/d", "wt/.git", "wt/sub", "pr", "out"] {
                 std::fs::create_dir_all(scratch.path(rel)).unwrap();
@@ -527,6 +533,8 @@ pub(super) mod tests {
                 ("DEV_WORKFLOW_LOOP_PERMLOG", self.scratch.text("log")),
                 ("DEV_WORKFLOW_LOOP_ALLOW", self.allow.clone()),
                 ("TZ", "UTC0".to_owned()),
+                // 無いと、Mac では `/usr/bin/git`(本物の git を探してから起動する仲介)を使い、探す時間が上限に入る。
+                ("PATH", std::env::var("PATH").unwrap()),
             ];
             let entry = |(name, value): (&str, String)| (name.into(), value.into_bytes());
             let mut entries = entries.map(entry).to_vec();
