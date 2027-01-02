@@ -7049,7 +7049,43 @@ python3 -B native/ci/check_d3_mutations.py          # わざと壊した版の�
 - 上の3つの`check_implement_guard*.py`は並べて流したので、時間は単独で流すより長い。
 - `check_diff_snapshot.py`の行は、#628の直しの後に流し直した結果である(実行ファイルは3,110,056バイト)。ほかの4行は、直す前の実行ファイルの結果である。#628で変えたのは`diff-snapshot`のソースだけである。
 - 負荷の下の確かめ(容器ではなく作業機。bash 5.1.16): `check_d3.py --only e4`を、8本ずつ同時に合わせて104回流し、失敗は0回だった(719秒)。`diff-snapshot`の子の待ちの単体の検査も100回流し、失敗は0回だった。
-- 未実施: Mac・arm64・CIで作った配布物での比較。
+- Mac・arm64と、CIで作った配布物での比較は、次の「配る実行物の出所(D3)」に書いた。
+
+#### 配る実行物の出所(D3)
+
+配布元は [Native CI run 53190094654](https://github.com/Yuki-Maeda-valour/workflow/actions/runs/53190094654) の `native-dist.tar`(成果物の番号 18437785536・attempt 2)である。ソースは task/release-stage3 の `1a9db057593441f197ed657055933fa97cc2c1aa`。5 ファイルを同時に取り込み、手元で作ったファイルは混ぜていない。`SHA256SUMS` との照合に通ることと、ソース入力の SHA256 が作業ツリーの値と同じことを確かめた。
+- 必須ジョブの結果: 114 ジョブすべて成功した。1 回目の `s3d (macos-arm64)` だけは、機械の割り当てに失敗して手順が 1 つも始まらなかったので、run の完了後に、失敗したジョブだけを流し直した(attempt 2)。
+
+| `plugins/dev-workflow/bin/dev-workflow/` 内のファイル | 権限 | 大きさ | SHA256 |
+|---|---|---|---|
+| `linux-x86_64/dev-workflow` | `0755` | 3,118,248 B | `d0b3737bfd0d3a272a7c2c5e2c9f9f61efe20769fd051467ac2ec67af06a77b1` |
+| `linux-arm64/dev-workflow` | `0755` | 2,626,192 B | `c9594cf23c1b156f198efa45b48ac8e5675d021f2febf380548a1510da201e0c` |
+| `macos-universal/dev-workflow` | `0755` | 5,444,192 B | `b2e931791db42f3319c6c0865fd0e43ce95d68450cf4ad2b9527c99b92d43f6d` |
+| `SHA256SUMS` | `0644` | 278 B | `7c9b6161066df6ce4fee61c49ad98ad75209c9c185322b82cd18eb140ac21bff` |
+| `build-info.json` | `0644` | 13,362 B | `240e59a7833e47eb62492062f5607b9d4b81bf14b6053b1a4a7c7e7203330e47` |
+
+| 出所の記録 | 値 |
+|---|---|
+| ソースの commit | `1a9db057593441f197ed657055933fa97cc2c1aa` |
+| `native/` のソース入力の SHA256 | `fe9555440fd9f86d70b01ff8a0ffe46fe2139d6cd9df5d207893578bc4712756` |
+| `native/Cargo.lock` の SHA256 | `de49321f39814160446e77b1b7068d7b962dc58265ae6fc1f3ac7129b0faf211` |
+| `rustc` | `rustc 1.99.1 (58cf8f9c3 2026-10-13)` |
+| `native-dist.tar` の SHA256 | `94fc6500aff067874a9d8dbc65a57807018a3158257b5b07f437506ca58a9860` |
+
+- 3 本の合計は 11,188,632 B で、4.56.0(8,651,984 B)より 2,536,648 B 増えた。Mac 共通は 5,444,192 B で、読み込み器の上限 8 MiB(8,388,608 B)以下である。
+- 取り込んだ後のプラグインのファイルは 114 個・15,663,360 B(`__pycache__` を除く)。環境の照合 1 回で数える量の最大は、その 3 倍の 46,990,080 B(44.81 MiB)で、上限の 128 MiB まで 83.19 MiB の余裕がある。
+- この CI で、配る物と同じ実行ファイルを 4 種類の機械で旧版と比べた。全部合格した。
+
+| ジョブ | 比べた物 | 時間 |
+|---|---|---|
+| `d3-guard (linux-x86_64)` | `implement-guard` の比較器 3 本と `check_d3.py` | 58分29秒 |
+| `d3-guard (linux-arm64)` | 同じ | 73分26秒 |
+| `mac-intel-tools-4`(`d3-guard-universal`) | 同じ(Mac 共通の実行ファイル。比較の範囲は `signed`) | 23分53秒 |
+| `mac-apple-tools-1`(`d3-guard-universal` を含む 4 組) | 同じ(Mac 共通の実行ファイル。比較の範囲は `signed`) | 29分21秒 |
+| `d3-snapshot (linux-x86_64)` | `check_diff_snapshot.py --product` の全件 | 15分29秒 |
+| `d3-snapshot (linux-arm64)` | 同じ | 9分20秒 |
+| `d3-snapshot-universal (macos-x86_64)` | 同じ(Mac 共通の実行ファイル) | 61分46秒 |
+| `d3-snapshot-universal (macos-arm64)` | 同じ(Mac 共通の実行ファイル) | 24分32秒 |
 
 #### 旧版との時間の比べ(2026-12-31)
 
