@@ -2,6 +2,41 @@
 
 v4.2.0 以前は commit 履歴を参照。
 
+## v4.57.1
+
+### 先に確かめること
+
+- 変更の確かめ・取り込み・公開・無人ループのスクリプト(`implement-guard.sh`・`integrate-guard.py`・`publish-guard.py`・`loop.sh` など)と、その Rust 版で、git の呼び方をそろえた。今までより厳しくなる。安全のための変更を含むので、この版への更新を勧める。
+- git の設定と環境が標準のままなら、ほとんど変わらない。次の「変更」に、当たる使い方と、する操作を並べた。
+
+### 変更
+
+- git の設定(`hook.<名前>.command`。git 2.54 以上)に自分の hook を登録している人:
+  - dev-workflow のスクリプトとコマンドが呼ぶ git では、その hook が動かない。do-task・ship-task で AI が実行する git も、その hook を無効にして実行する手順にした。フォルダに置く hook(`.git/hooks`)の今までの扱いと同じになる。自分で実行する git では、今までどおり動く。hook の中の確かめが要るなら、作業の後に自分で流す。
+  - hook の名前に、英数字と `.`・`_`・`-` のほかの字(空白・日本語など)があると、do-task と ship-task は最初の確かめで止まる。名前を変える。
+  - 無人ループで、git と書き込みなどを同じ行に続けたコマンドが、拒否されることがある。別々の呼び出しに分ける。
+- 中のリポジトリ(サブモジュールなど)の設定に、Git LFS 以外の filter がある人: dev-workflow のスクリプトは、その filter を通さずに中のファイルを読む。
+  - 変えていないファイルが「変更あり」と読まれ、外部の実装の前後の比べか無人ループが止まることがある。止まったら、そのファイルに本当に変更が無いかを確かめる。続けて使うなら、中のリポジトリの filter の設定を外す。
+  - 無人ループでは、親のリポジトリの filter も使われないことがある。中のリポジトリに同じ名前の filter があるときである。利用者全体の Git LFS の設定が標準の書き方でなく、中のリポジトリもあるときも、同じになる見込みである(未確認)。filter の名前を分けるか、`git lfs install` の標準の書き方に戻す。
+- Git LFS の拡張(`lfs.extension.<名前>`)を使っている人: 標準の設定のままの Git LFS は変わらない。
+  - リポジトリの設定にあると、事前検査が承認を求めて止まる(終了 22)。中身を確かめて承認する。無人の実行は承認できないので、使わないなら設定を外す。
+  - ほかの場合も、Git LFS を通さずに読むことがある。上と同じ形で「変更あり」と読まれることがある。
+- 送り先(origin)が `https` と `ssh` のほか(手元のフォルダ・`git://`・`file://`・`http://`)の人: `publish-guard.py --push-only` の送信と、`integrate-guard.py merge` の取得が止まる。送り先を `https` か `ssh` にする。
+- `integrate-guard.py merge` を手で直に流す人: リポジトリの中の設定に、接続の補助(`credential.*.helper`・`core.askPass`・`core.gitProxy`)があると、`--config-digest` が無ければ止まる。`git-config-digest.py` の出力を渡す。ship-task の手順では自動で渡す。利用者全体の設定にある補助は、今までどおり使う。
+- 自分で足したマージの方法(`merge.<名前>.driver`)がある人: `integrate-guard.py merge` が止まる。名前に空白などの字があるときも止まる。この設定を外して流す。
+- 取り込みの方式を、設定(`pull.twohead`・`branch.<名前>.mergeOptions`)で変えている人: `integrate-guard.py merge` はこの設定を使わず、いつも `ort` で取り込む。衝突の出方が変わることがある。別の方式が要るときは、自分で取り込む。
+- 作業の途中で git の設定を変えた人: 対話の ship-task は、取り込みと公開の直前に、git の設定が作業の初めと同じかを確かめ、変わっていれば止まる。設定の中身を確かめ、問題が無ければ続けてよいと答える。
+  - ほかのブランチの追跡の設定の変化(worktree を作る・`git push -u` など)では、ふつうは止まらない。
+  - 無人ループの確かめ方は変えていない。
+- 中のリポジトリが partial clone(中身の一部だけを取ってくる形)で、古い git(2.43 で確かめた)を使う人: 欠けた中身が要るとき、取りに行かずに止まる。先に中身を全部取ってくる。
+- `GIT_DIR`・`GIT_INDEX_FILE` のような環境変数がある所(git の hook の中など)から、`publish-guard.py`・`integrate-guard.py`・`review-guard.py` を起動する人: `git に渡す環境を作れない` で止まる。その環境変数を外して流す。
+- `publish-guard.py` と、無人ループの状態を記録するスクリプト(`loop-state.py`)は、bash 4.0 以上と `mktemp`・`rm` などの基本のコマンドを使う。無ければ止まる。ほかのスクリプトは前から同じ物を使っている。
+- 無人ループで、git の設定の読み込み(`include.path`)の先が、ほかの利用者のフォルダ(`~名前/…`)の人: git と書き込みなどを同じ行に続けたコマンドが、拒否されることがある。別々の呼び出しに分ける。`~/…` と普通のパスは変わらない。
+- git の設定がとても大きい人: `implement-guard` が、今までより小さい大きさで止まることがある(境目は未確認)。
+- `BASH_ENV` を設定している人: 読まれる回数が増える。旧版の `implement-guard take` では、共通の入口の分と合わせて 4 回(4.57.0 では 2 回)で、中のリポジトリ 1 個ごとに 2 回増える。ほかのスクリプトでも増える。読むたびに何かを書き足す形なら、`BASH_ENV` を外す。
+- `rust` の `diff-snapshot`・`implement-guard`・`loop-state` も、同じ決まりにした。
+- 文書の分かりにくい言葉を、読んで意味が分かる言い方に置き換えた。無人ループの「環境の照合」は「設定とスクリプトの比較」と書く。言い換え表にも足し、init-project の雛形から表の場所が分かるようにした。([Issue #637](https://github.com/Yuki-Maeda-valour/workflow/issues/637)・[Issue #638](https://github.com/Yuki-Maeda-valour/workflow/issues/638)・[Issue #639](https://github.com/Yuki-Maeda-valour/workflow/issues/639))
+
 ## v4.57.0
 
 ### 先に確かめること
