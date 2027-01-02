@@ -563,6 +563,19 @@ class RealDistLaunchTest(unittest.TestCase):
             self.assertTrue(linked.is_symlink())
 
 
+    def test_guard_commands_pass_when_git_records_ignorecase(self):
+        """Mac の git は、リポジトリの設定に core.ignorecase=true を書く。その形のリポジトリでも、固定の期待と一致する(PR #643 の CI)。"""
+        make = checker.make_repository
+
+        def recorded(path, files, *, env):
+            make(path, files, env=env)
+            checker.run(["git", "config", "--local", "core.ignorecase", "true"], cwd=path, env=env)
+
+        plugin = checker.ROOT / "plugins/dev-workflow"
+        with mock.patch.object(checker, "make_repository", side_effect=recorded):
+            self.assertEqual(checker.check_guard_commands(plugin, plugin / "bin/dev-workflow/launch.sh", env=dict(os.environ)), 9)
+
+
 class DistWorkflowTest(unittest.TestCase):
     def test_source_commit_shallow_checkout_and_three_runners(self):
         workflow = json.loads((checker.ROOT / ".github/workflows/dist-check.yml").read_text())
