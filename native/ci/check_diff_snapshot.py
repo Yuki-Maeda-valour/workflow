@@ -19,7 +19,7 @@ from diff_snapshot_fixtures import closed_env
 from diff_snapshot_fixtures import compare as compare_module
 from diff_snapshot_fixtures import legacy_adapter, profile_cases, parser_cases, platform_cases, publication, profile_races, output_faults, fd_cases, raw_env, typed_audit, coverage, entry_signals, review_cases, launch_sites, path_reduction, fixed_extra, launch_cwd, parts
 from diff_snapshot_fixtures.diagnostics import APPROVED_DIFFERENCES, typed_report
-from diff_snapshot_fixtures.compare import binary_path, exact_ids, file_state, fixed, run, same_result, unchanged
+from diff_snapshot_fixtures.compare import binary_path, exact_ids, file_state, fixed, run, rust_argv, same_result, unchanged
 from diff_snapshot_fixtures.vectors import PATHS, vectors
 from diff_snapshot_fixtures.read_audit import traced_pair
 
@@ -175,7 +175,7 @@ class Fixture:
 
     def pair(self, binary, args, *, code, markers=(), env=None):
         values = []
-        for command in (['bash', str(LEGACY)], [str(binary)]):
+        for command in (['bash', str(LEGACY)], rust_argv(binary)):
             self.clean_outputs()
             before = self.input_state()
             result = run([*command, *args], cwd=self.root, env=env or self.env,
@@ -424,7 +424,7 @@ def selftest(binary):
         # 旧自己テストが実際に使う2つの置き場(base・short)を確かめて、許可を決める。
         listed = case_dependent_ids()
         tolerated = set(listed) if case_store_state(folders=[base, short])['allowed'] else set()
-        for name, command in (('legacy', ['bash', str(LEGACY)]), ('rust', [str(binary)])):
+        for name, command in (('legacy', ['bash', str(LEGACY)]), ('rust', rust_argv(binary))):
             result_log, pid_log = base / (name + '.results'), base / (name + '.pids')
             script, wrapper = base / (name + '.selftest.sh'), base / (name + '.target.sh')
             script.write_text(legacy_adapter.adapt(source, result_log=result_log))
@@ -456,6 +456,27 @@ def selftest(binary):
         if observed[0][case_id][0] != observed[1][case_id][0]:
             raise AssertionError(f'自己テストの合否が一致しません: {case_id}')
     return list(observed[1])
+
+
+def mutation_fixture(root, committed=None):
+    """変異の入力(commitした機密と、そのハードリンク)を作る。`committed`は、commitの後・リンクの前に呼ぶ(自己検査用)。
+
+    リンクを作るとctimeが変わる。indexが記録したctimeと秒が違うと、変異`extra-git`の素の`git diff`がindexを書き直し、狙った違いより先に
+    「indexが変わった」で落ちる。そのため、リンクの後にindexをそろえる。
+    """
+    fixture = Fixture(root)
+    secret = fixture.repo / '.env'
+    secret.write_bytes(SECRET + b'\n')
+    fixture.git('add', '.env')
+    fixture.git('commit', '-q', '-m', 'synthetic secret')
+    fixture.base = fixture.git('rev-parse', 'HEAD').strip().decode()
+    if committed is not None:
+        committed(secret)
+    alias = fixture.repo / 'nested/.env'
+    alias.parent.mkdir()
+    os.link(secret, alias)
+    fixture.git('update-index', '-q', '--refresh')
+    return fixture, secret, alias
 
 
 def read_audits(binary):
@@ -498,15 +519,7 @@ def read_audits(binary):
         mutations = []
         root = Path(temporary) / 'mutations'
         root.mkdir()
-        fixture = Fixture(root)
-        secret = fixture.repo / '.env'
-        secret.write_bytes(SECRET + b'\n')
-        fixture.git('add', '.env')
-        fixture.git('commit', '-q', '-m', 'synthetic secret')
-        fixture.base = fixture.git('rev-parse', 'HEAD').strip().decode()
-        alias = fixture.repo / 'nested/.env'
-        alias.parent.mkdir()
-        os.link(secret, alias)
+        fixture, secret, alias = mutation_fixture(root)
         for name in ('read', 'hash', 'extra-git', 'hardlink-read', 'hardlink-hash', 'dynamic-hardlink', 'fd-inherit', 'mmap'):
             executable = root / ('mutant-' + name)
             # 検査器の故障検出専用。実行物が不在のときの代替入口ではない。
@@ -604,6 +617,21 @@ class GroupFailures:
 
 
 FIXED_EXTRA_PREREQUISITES = {'vectors', 'review', 'profile', 'parser', 'raw-env'}
+# D3(#626): 製品の形(--product)で流さない件数。標準入出力を閉じた起動だけで、入口(launch.sh)を経てcheck_d3.pyが比べる。
+# 製品は起動前に閉じていたfdを控えない(検査専用の実行物だけが控える)ので、直接の起動では旧版と違う。
+ENTRY_COMPARED = {'fd': 36, 'output-faults': 9}
+
+
+def entry_compared(product):
+    """製品の形で流さない(群, ID)。件数が固定と違えば失敗にする(黙って増えも減りもしない)。"""
+    if not product:
+        return {scope: [] for scope in ENTRY_COMPARED}
+    found = {'fd': fd_cases.entry_ids(), 'output-faults': output_faults.entry_ids()}
+    if {scope: len(ids) for scope, ids in found.items()} != ENTRY_COMPARED:
+        raise AssertionError('製品の形で流さない件数が、固定した件数と違います')
+    return found
+
+
 SCOPES = ['vectors', 'selftest', 'read-audit', 'profile', 'parser', 'platform', 'publication', 'output-faults', 'fd',
           'raw-env', 'entry-signals', 'review', 'partial', 'launch-table', 'path-reduced', 'fixed-extra', 'launch-cwd']
 
@@ -662,6 +690,8 @@ def run_in_parallel(runner, result, collector):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--report', type=Path)
+    parser.add_argument('--product', action='store_true',
+                        help=f'{compare_module.PRODUCT_VARIABLE}の製品をdiff-snapshotで起動して比べる')
     entrance = parser.add_mutually_exclusive_group()
     entrance.add_argument('--only', choices=SCOPES)
     entrance.add_argument('--part', choices=parts.NAMES, help='1つの組だけを流し、親が合わせるための記録を書く')
@@ -670,7 +700,7 @@ def main(argv=None):
     if not args.parallel:
         return compare_all(args)
     # 組は親と同じ環境で始める(縮めるのは組が自分で行う)。
-    runner = parts.Runner([sys.executable, '-B', Path(__file__).resolve()], dict(os.environ), jobs=parts.job_count()[0])
+    runner = parts.Runner([sys.executable, '-B', Path(__file__).resolve(), *(['--product'] if args.product else [])], dict(os.environ), jobs=parts.job_count()[0])
     with parts.stop_on_sigterm(runner):
         return compare_all(args, runner)
 
@@ -688,7 +718,11 @@ def compare_all(args, runner=None):
         parts.check_table(SCOPES)
         if args.parallel:
             parts.process_table()  # 後始末に使うpsが無い機械では、始める前に止める。
-        binary = binary_path(os.environ.get('DEV_WORKFLOW_TEST_DIFF_SNAPSHOT_BINARY'))
+        if args.product:
+            binary = compare_module.product_path()
+        else:
+            binary = binary_path(os.environ.get('DEV_WORKFLOW_TEST_DIFF_SNAPSHOT_BINARY'))
+        entry = entry_compared(args.product)
         typed_path = os.environ.get('DEV_WORKFLOW_S3D_TYPED_REPORT')
         # 周囲の変数を子へ渡さないよう、比較器の環境を許可一覧へ縮める(外した名前は記録する)。
         closed_env.close_process()
@@ -700,6 +734,8 @@ def compare_all(args, runner=None):
                       typed_required=[case['id'] for case in data['vectors'] if case['executor'] == 'typed'],
                       typed_assertions_required=[case['id'] for case in data['typed_assertions']],
                       typed_extra_required=data['typed_extra_required'], additional=[], platform=[], publication=[], signals=[], profile_replacements=[], output_faults=[], fd=[], entry_signals=[], review=[], partial_outputs=[], launch_cwd=[], version_failures=[], not_run=[])
+        result['rust_entry'] = 'product diff-snapshot' if args.product else 'example'
+        result['entry_compared'] = [{'id': case_id, 'scope': scope} for scope, ids in entry.items() if wanted(scope) for case_id in ids]
         base, versions = launch_sites.is_base(launch_sites.load())
         darwin = platform.system() == 'Darwin'
         result['tool_versions'], result['tool_versions_base'] = versions, base
@@ -776,14 +812,14 @@ def compare_all(args, runner=None):
         if wanted('output-faults'):
             with attempt('output-faults'):
                 compare_module.CURRENT_SCOPE[0] = 'output-faults'
-                result['output_faults'] = output_faults.run_cases(binary, fixture_type=Fixture, legacy=LEGACY)
+                result['output_faults'] = output_faults.run_cases(binary, fixture_type=Fixture, legacy=LEGACY, skip=entry['output-faults'])
             # /dev/fullが無い機械(Mac)で作れない故障は、未実施として記録する(成功に数えない。Linuxでは失敗にする)。
             result['not_run'] += [{'id': item['id'], 'reason': 'no-dev-full', 'scope': 'output-faults'} for item in result['output_faults']
                                   if item.get('status') == 'input-unavailable']
         if wanted('fd'):
             with attempt('fd'):
                 compare_module.CURRENT_SCOPE[0] = 'fd'
-                result['fd'] = fd_cases.run_cases(binary, fixture_type=Fixture, legacy=LEGACY)
+                result['fd'] = fd_cases.run_cases(binary, fixture_type=Fixture, legacy=LEGACY, skip=entry['fd'])
                 result['not_run'] += [dict(item, scope='fd') for item in compare_module.CASE_STORE_NOT_RUN]
                 compare_module.CASE_STORE_NOT_RUN.clear()
         if wanted('raw-env'):
@@ -879,7 +915,8 @@ def compare_all(args, runner=None):
         scopes = [scope for scope in scopes if scope not in failed_scopes and not (scope == 'full' and failures)]
         try:
             excluded = compare_module.check_versions(launch_cwd.version_fields(data['version_fields'], platform.system()), scopes,
-                                                     not_run={(item['scope'], item['id']) for item in result['not_run'] if 'scope' in item})
+                                                     not_run={(item['scope'], item['id']) for item in result['not_run'] + result['entry_compared']
+                                                              if 'scope' in item})
             version_error = None
         except AssertionError as error:
             version_error = str(error)
@@ -915,6 +952,8 @@ def compare_all(args, runner=None):
             raise AssertionError(version_error)
         print(f'外部比較: 成功 {len(result["external"])} / 追加 {len(result["additional"])} / 旧assertion {len(result["legacy"])} / 入口の信号 {len(result["entry_signals"])} / 点検 {len(result["review"])} / 部分出力 {len(result["partial_outputs"])} / 起動元の場面 {len(result["launch_cwd"])} / {result["seconds"]} 秒')
         print(f'型検査は別実行: 入力 {len(result["typed_required"])} / 旧assertion {len(result["typed_assertions_required"])}')
+        if result['entry_compared']:
+            print(f'入口で比べる(check_d3.py): 標準入出力を閉じた起動 {len(result["entry_compared"])} 件(製品の形では流さない)')
         if result['not_run']:
             print(f'未実施(成功に数えない): {len(result["not_run"])} 件: '
                   + ', '.join(f'{item["id"]}({item["reason"]})' for item in result['not_run']))

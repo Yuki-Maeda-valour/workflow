@@ -2,12 +2,11 @@
 
 このフォルダには、段階 0a(#442)の土台、段階 1a(#448)の保存先解決、C0a(#453)の共通入出力、C0b(#456)の上限と保持実体の検査、C0c(#458)の単一子の実行と回収を実装しています。
 R4Sのうちloop-state用YAML・機密指定・globの純粋部品は、#454の調査を基に#462で追加しました。
-S3I-A(#474)の `implement-guard.sh` のGitを呼ばない3コマンドと記録の読み取りも、開発用ソースだけにあります(未登録・未配布)。
-S3I-B(#475)の `implement-guard.sh` の `take` も、開発用ソースだけにあります(未登録・未配布)。
-S3I-C(#476)の `config-check` と `compare` の照合、S3I-C2(#579)の `compare` の取り直しと判定も、開発用ソースだけにあります(未登録・未配布)。
+S3I(#474・#475・#476・#579)の`implement-guard`の6サブコマンドと、S3D(#472)の`diff-snapshot`の全モードは、D3(#626)で製品の登録表に足しました([D3の節](#diff-snapshotとimplement-guardの製品への登録d3))。
 `resolve-task-dir` は段階 1b で配布済みです。S2Lの`loop-state`とS2Eの環境照合は、製品の登録表に接続済みです(下の段落)。
   - D2(#542)からは、この2つが使う次の部品も配る実行物に入っています: C0aの共通入出力・C0bの`Budget`と保持実体の部品(`dev_workflow_platform::fs`)・R4Sの純粋部品と`workflow-yaml-parser`・task-digestとR4Bの`stdout_columns`・R4Bの`r4b_support/unicode.rs`・R4Rの`coerce_c_locale`と`S_IF*`の定数・S3DのYAMLの再帰の上限の部品(`s3d_profile/parser_budget.rs`。R4Sの部品が読み込む。製品では動かない)。
-  - C0cの部品と、task-digest・R4B・R4R・S3Dのコマンドと、R4Gの部品は、開発用ソースだけにあり、製品の登録表にも配る実行物にも入っていません。どれも既存のCLIへ未接続です。
+  - D3(#626)からは、S3DとS3Iの部品と、S3Iが使うR4Rの部品(`commands/restore_taskmd`)・R4Xの`wait_once`も入っています。
+  - C0cの部品と、task-digest・R4B・R4Rのコマンド(`restore-taskmd`)と、R4Gの部品は、開発用ソースだけにあり、製品の登録表にも配る実行物にも入っていません。どれも既存のCLIへ未接続です。
 R4U(#480)の文書のリンク検査の部品も開発用ソースだけにあり、既存のCLIへ未接続・未配布です。
 R4Aの残り5本(#471)の解析補助も開発用ソースだけにあり、既存のCLIへ未接続・未配布です。
 D2(#542)で、S2Lの`loop-state`とS2Eの`environment-guard`(直接の形)・`environment-guard-held`(読み込み器を経た形)を、製品の登録表に足しました([D2の節](#製品への登録と新しい読み込み器d2))。
@@ -755,7 +754,7 @@ unsafe の置き場は、次の 2 つだけです。
 
 ## implement-guardのGitを呼ばない3コマンド(S3I-A)
 
-#474で、`implement-guard.sh` のうちGitを呼ばない `taskmd-diff`・`restore-taskmd`・`cleanup` の3つと、全6サブコマンドの使い方・引数の検査・保護領域の確かめ・記録の読み取りを実装しました。製品CLIの登録表・help・配布・既存の呼出元は変えていません。`take` は S3I-B #475 で移しました([下の節](#implement-guardのtakes3i-b))。`config-check` の全部と `compare` の照合は、[S3I-C #476](#implement-guardのconfig-checkとcompareの照合s3i-c) で移しました。`compare` の残りは、[S3I-C2 #579](#implement-guardのcompareの取り直しと判定s3i-c2) で移しました。
+#474で、`implement-guard.sh` のうちGitを呼ばない `taskmd-diff`・`restore-taskmd`・`cleanup` の3つと、全6サブコマンドの使い方・引数の検査・保護領域の確かめ・記録の読み取りを実装しました。D3(#626)で製品の登録表に足しました([D3の節](#diff-snapshotとimplement-guardの製品への登録d3))。`take` は S3I-B #475 で移しました([下の節](#implement-guardのtakes3i-b))。`config-check` の全部と `compare` の照合は、[S3I-C #476](#implement-guardのconfig-checkとcompareの照合s3i-c) で移しました。`compare` の残りは、[S3I-C2 #579](#implement-guardのcompareの取り直しと判定s3i-c2) で移しました。
 
 - `crates/cli/src/commands/implement_guard/` に部品があります。
   - `mod.rs`: 入口 `main_entry` と、旧版の関数との対応表(先頭)。
@@ -781,7 +780,7 @@ unsafe の置き場は、次の 2 つだけです。
 
 ## implement-guardのtake(S3I-B)
 
-#475で、`implement-guard.sh`(以下「旧版」)の `take`(実装を任せる前の状態を保護領域に記録するサブコマンド)の本体を実装しました。開発用ソースだけにあり、未登録・未配布です。製品CLIの登録表・help・配布・既存の呼出元は変えていません。`config-check` の全部と `compare` の照合は、[S3I-C #476](#implement-guardのconfig-checkとcompareの照合s3i-c) で移しました。
+#475で、`implement-guard.sh`(以下「旧版」)の `take`(実装を任せる前の状態を保護領域に記録するサブコマンド)の本体を実装しました。D3(#626)で製品の登録表に足しました([D3の節](#diff-snapshotとimplement-guardの製品への登録d3))。`config-check` の全部と `compare` の照合は、[S3I-C #476](#implement-guardのconfig-checkとcompareの照合s3i-c) で移しました。
 
 - `crates/cli/src/commands/implement_guard/` に、S3I-Aの部品と並べて置きました。
   - `take.rs`: `take` の本体。旧版と同じ順に進みます。
@@ -802,7 +801,7 @@ unsafe の置き場は、次の 2 つだけです。
 
 ## implement-guardのconfig-checkとcompareの照合(S3I-C)
 
-#476で、`implement-guard.sh`(以下「旧版」)の `config-check` の全部と、`compare` のGitを呼ぶ前の照合を実装しました。記録と今のhooks・設定を比べ、違えばgitを1回も起動せずに止まる部分です。開発用ソースだけにあり、未登録・未配布です。`compare` の取り直しと判定は、[S3I-C2 #579](#implement-guardのcompareの取り直しと判定s3i-c2) で移しました。
+#476で、`implement-guard.sh`(以下「旧版」)の `config-check` の全部と、`compare` のGitを呼ぶ前の照合を実装しました。記録と今のhooks・設定を比べ、違えばgitを1回も起動せずに止まる部分です。D3(#626)で製品の登録表に足しました([D3の節](#diff-snapshotとimplement-guardの製品への登録d3))。`compare` の取り直しと判定は、[S3I-C2 #579](#implement-guardのcompareの取り直しと判定s3i-c2) で移しました。
 
 - `crates/cli/src/commands/implement_guard/` に、次の部品を足しました。
   - `config_check.rs`: `config-check` の本体と、`compare` の入口。照合が同じだった `compare` は、`compare.rs` へ進みます。
@@ -819,7 +818,7 @@ unsafe の置き場は、次の 2 つだけです。
 
 ## implement-guardのcompareの取り直しと判定(S3I-C2)
 
-#579で、`implement-guard.sh`(以下「旧版」)の `compare` の残りを実装しました。作業ツリーとGitの情報をもう一度記録し、`take` の記録と比べて、`RESULT=` と終了値を決める部分です。開発用ソースだけにあり、未登録・未配布です。
+#579で、`implement-guard.sh`(以下「旧版」)の `compare` の残りを実装しました。作業ツリーとGitの情報をもう一度記録し、`take` の記録と比べて、`RESULT=` と終了値を決める部分です。D3(#626)で製品の登録表に足しました([D3の節](#diff-snapshotとimplement-guardの製品への登録d3))。
 
 - `crates/cli/src/commands/implement_guard/` に、次の部品を足しました。
   - `compare.rs`: 取り直し・要素ごとの比較・退避の確かめ・判定。
@@ -833,7 +832,7 @@ unsafe の置き場は、次の 2 つだけです。
 
 ## diff-snapshotの全モード(S3D)
 
-#472で、旧`diff-snapshot.sh`の全モードに対応する専用モジュールを実装しました。製品CLIの登録・help・配布・既存呼出元は変えていません。D2(#542)からは、R4Sの部品が`#[path]`で読み込むYAMLの再帰の上限の部品(`core/src/s3d_profile/parser_budget.rs`と、その中の`legacy_parser.rs`・`legacy_scanner.rs`)が、製品の`loop-state`の中に組み込まれます。製品の`loop-state`はこの部品の入力(`snapshot`)に`None`を渡すので、この部品は動きません。
+#472で、旧`diff-snapshot.sh`の全モードに対応する専用モジュールを実装しました。D3(#626)で製品の登録表に足しました([D3の節](#diff-snapshotとimplement-guardの製品への登録d3))。D2(#542)からは、R4Sの部品が`#[path]`で読み込むYAMLの再帰の上限の部品(`core/src/s3d_profile/parser_budget.rs`と、その中の`legacy_parser.rs`・`legacy_scanner.rs`)が、製品の`loop-state`の中に組み込まれます。製品の`loop-state`はこの部品の入力(`snapshot`)に`None`を渡すので、この部品は動きません。
 
 - `crates/cli/src/commands/diff_snapshot::execute(Vec<OsString>, Signals)`は、`CommandOutput`を返します。`main_entry()`は引数を`args_os()`から取り、信号の受け口を入れて最終の標準エラーを出します。
 - `crates/cli/examples/diff_snapshot_contract.rs`が`main_entry()`だけを呼びます。製品の`dev-workflow`には登録しません。`#![deny(unsafe_code)]`で、起動前の信号とfdの状態を記録する`.init_array`の初期化子だけを例外にしています。
@@ -948,7 +947,7 @@ D2(#542)で、製品の登録表へ2つの起動の形を足しました(`run_pr
 - 本体は`crates/cli/src/commands/environment_guard/`にあります。役割は次のとおりです。
   - `args`・`output`・`runtime`・`error`・`errno_table`・`startup`: 旧`argparse`(Python 3.10)相当の引数の解析・usage・help、旧Pythonのbuffering・途中のflush・終了時のflush失敗(終了コード120)、旧版の例外の型名と理由、`errno`の文(Linuxはglibcの表)、`PYTHONUNBUFFERED`・`PYTHONINTMAXSTRDIGITS`・`PYTHONHASHSEED`の扱い、旧Pythonが起動時に止まる経路(診断を標準エラーへ書き、終了コード1)。
   - `pyvalue`・`pyjson`・`pyops`・`pystr`・`pypath`・`unicode_tables`: Pythonの値と等しさ、JSONの読み書き(用途ごとの読取り3種と書き出し5種)、文字列(空白・NFC・切り詰め)、`Path`と`expanduser`。Unicodeの表は、Python 3.10(Unicode 13.0.0)から作ります。
-  - `budget`・`fsio`・`depth`: 観測1回ごとの予算(項目10,000・1ファイル8MiB・総量64MiB・15秒)、リンクを辿らないファイル操作と親の照らし直し、旧Pythonの再帰の深さの数え方。
+  - `budget`・`fsio`・`depth`: 観測1回ごとの予算(項目10,000・1ファイル16MiB・総量128MiB・15秒)、リンクを辿らないファイル操作と親の照らし直し、旧Pythonの再帰の深さの数え方。
   - `component`・`record`・`gitconfig`・`specs`・`inventory`・`settings`・`snapshot`・`state`・`entry`: 部品の木・記録・Git設定の解析(旧版と同じ順序の観測と拒否)・控え`version 3`の値と照合。
   - `bootstrap`・`copy`・`pair`・`dispatch`: `bootstrap`、`read`・`exec`・`hook`、`verify-pair`と、コマンドの振り分け。
   - `reader`: 内部reader3つ(`read_host_settings`・`read_components`・`component_policy_digest`)のAPI。Pythonの値と同じ意味の型(`PyValue`)か、旧版の例外と同じ型名と理由を持つエラーを返します。
@@ -1037,6 +1036,21 @@ D2(#542)で、製品の登録表へ2つの起動の形を足しました(`run_pr
   - `d2`: Linux 2機種・`build`の後。直接の形と読み込み器を経た形のS2E・S2L・`check_d2.py`を流します。上限は150分です。
   - `d2-universal`: Mac 2機種・`combine`の後。直接の形のS2EとS2Lだけを流します。上限は90分です。
   - 上限は、内側の上限の和と準備の5分より長くしました。
+
+## diff-snapshotとimplement-guardの製品への登録(D3)
+
+#626(D3)で、S3DとS3Iを製品の登録表に足しました。契約と決めたことは[設計書](../docs/design.md#diff-snapshotとimplement-guardの配布d3)にあります。
+
+| コマンド | 呼ぶ部品 | 引数 |
+|---|---|---|
+| `dev-workflow diff-snapshot [ARGS...]` | `diff_snapshot::main_entry_with(argv)` | コマンド名を除いた引数を渡します。検査専用の入口は、起動時の引数を自分で読む`main_entry()`のままです |
+| `dev-workflow implement-guard COMMAND [ARGS...]` | `implement_guard::main_entry(argv)` | 同じ |
+
+- 標準出力と標準エラーは、部品が旧版と同じ順に直接書きます。登録表は終了コードだけを受け取ります。
+- 受け継いだ`SIGPIPE`の扱いは、製品の入口が控えた値(`environment_guard::inherited_sigpipe()`)を、`adopt_inherited_pipe`で2つの部品へ渡します。控えが無いときは、部品の既定のままです。
+- 閉じた標準出力と標準エラーは、共通入口`launch.sh`が止める前提です。直接起動すると、旧版が0以外で終わる場面で0を返すことがあります。
+- `restore_taskmd`は部品として実行ファイルに入りますが、単独のコマンドとしては登録しません。
+- 比較器の流し方は[docs/testing.md](../docs/testing.md#d3の検査)、CIのジョブは[native/ci/README.md](ci/README.md)にあります。
 
 ## host-checkの実体の確かめと証明(R4H-1)
 
@@ -1755,7 +1769,7 @@ Linuxでの比較には、bash 5.2.21(Ubuntu 24.04の版)が必要です。違�
 | `R4M_CONTRACT_PRECHECK_STUB`・`_ERE_STUB`・`_SECRET_STUB` | 子が、部品の代わりに実行するファイルの絶対パス(後の2つも`R4M_CONTRACT`で始まります) |
 | `R4M_CONTRACT_ARGS=1` | 解析の結果をJSONの1行で出して終わる |
 
-- YAMLの読み取りは、S3Dの`core/src/s3d_profile/`を使います。深さの数え方を5か所(`legacy_scanner.rs`の1ファイルだけ)直したので、S3D(未配布)の動きも境目の1段で変わります。`loop-state`の動きは変わりません([直し](../docs/design.md#yamlの深い入れ子の1段の差の直し605))。
+- YAMLの読み取りは、S3Dの`core/src/s3d_profile/`を使います。深さの数え方を5か所(`legacy_scanner.rs`の1ファイルだけ)直したので、S3D(#605の時点では未配布)の動きも境目の1段で変わります。`loop-state`の動きは変わりません([直し](../docs/design.md#yamlの深い入れ子の1段の差の直し605))。
 - Rustの単体テストは、R4M-1の時点で`integrate_guard_contract`の63件です(Linux・2026-12-29)。
 
 契約・認めた差・R4M-2へ渡す入口は [設計のR4M-1の節](../docs/design.md#integrate-guardの土台とcheckexcludeworktreer4m-1)、流し方と件数は [testing.md](../docs/testing.md#r4m-1の比較)にあります。
@@ -1859,7 +1873,7 @@ Cコンパイラ `cc` も必須です。`platform` の単体検査が、小さ�
 R4Uの比較は、`--r4u-compare` を付けない `cargo test --locked` では流れません(`check_links` のテストは `R4U の比較は流していない: ` で始まる1行を出して終了0)。流すときは `R4U_PYTHON` に本家(CPythonの公式の版)と同じ中身の Python 3.10.11 を渡し、Cコンパイラ `cc` を用意して、`cargo test --locked -p dev-workflow-cli --test check_links -- --r4u-compare` を流してください。渡さずに作業機の Ubuntu の 3.10.12 で流すと失敗します。CIでは必須ジョブ `r4u` が流します。[手順](../docs/testing.md#check_links-の比較r4u)を参照してください。
 R4Jの比較は、`--r4j-compare` を付けない `cargo test --locked` では流れません(`issue_body` のテストは `R4J の比較は流していない: ` で始まる1行を出して終了0)。流すときは `R4J_PYTHON` に本家と同じ中身の Python 3.10.11 を渡し(必須。PATHの`python3`では代えません)、Cコンパイラ `cc` を用意して、`cargo test --locked -p dev-workflow-cli --test issue_body -- --r4j-compare` を流してください。CIでは必須ジョブ `r4j` が流します。[手順](../docs/testing.md#r4jの比較)を参照してください。
 
-release の設定は `codegen-units=1`・`opt-level=3`・`lto="fat"`・`strip="symbols"`・`debug=0`・`incremental=false` です。
+release の設定は `codegen-units=1`・`opt-level="s"`(大きさ優先。D3〈#626〉まで`3`)・`lto="fat"`・`strip="symbols"`・`debug=0`・`incremental=false` です。
 panic の設定は既定のままです。Linux のリンカーは Rust の musl 向けの既定を使います。
 `.cargo/config.toml` と `.cargo/rustc-wrapper.sh` がソース・依存・出力先の絶対パスを固定名へ置き換えます。
 wrapper は bash 3.2 以上で動きます。Cargo が渡す `CARGO_BIN_EXE_dev-workflow` もコンパイラへ引き継ぎます。

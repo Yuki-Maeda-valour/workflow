@@ -177,8 +177,8 @@ class Comparator(unittest.TestCase):
 
     def test_mapping_covers_every_existing_test_exactly_once(self):
         summary = self.m.check_mapping()
-        self.assertEqual(summary['total'], 117)
-        self.assertEqual(sum(summary['counts'].values()), 117)
+        self.assertEqual(summary['total'], 120)
+        self.assertEqual(sum(summary['counts'].values()), 120)
         self.assertEqual(self.m.MAPPING_MD.read_text(encoding='utf-8'), self.m.mapping_markdown())
         saved = list(self.m.TEST_MAPPING)
         try:
@@ -272,7 +272,7 @@ class Comparator(unittest.TestCase):
 
     def test_mapping_summary_separates_planned_from_done(self):
         summary = self.m.check_mapping()
-        self.assertEqual(summary['compared'] + summary['planned'], 117)
+        self.assertEqual(summary['compared'] + summary['planned'], 120)
         self.assertLessEqual(summary['done'], summary['compared'])
         rows = {row[0]: row for row in self.m.TEST_MAPPING}
         self.assertEqual(summary['done'], sum(1 for row in rows.values() if '実装済み' in row[2] and '予定' not in row[2]))

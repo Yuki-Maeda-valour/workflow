@@ -17,7 +17,7 @@ loop の有無にかかわらず、無人の入口はこの手順から始める
   コピーの plugin ルートは `DEV_WORKFLOW_LOOP_PLUGIN_ROOT`。これは同じ UID に対する秘密や隔離ではない。
 - loop なし: 配布元の `skills/ship-task/scripts/environment-guard.py` を起動時に一度だけ使う。
   ホストの正式な一覧取得手段で有効 plugin の配列を取り、通常ファイルの JSON に保存する。
-  各有効項目に絶対 `installPath` が必要。配列が空であることも確認する。一覧を確定できなければ失敗扱い。
+  各有効項目に絶対 `installPath` が必要(ホスト CLI の本体に入っている plugin の例外は `loop.md` §4)。配列が空であることも確認する。一覧を確定できなければ失敗扱い。
   同じホストの CLI をセッション内から起動する制限は緩めない。利用可能な一覧取得手段がなければ止まる。
   `python3 -B <配布元helper> bootstrap --root <配布元plugin> --output <外部の新規ディレクトリ> --inventory <一覧JSON>` を実行する。
   呼出側は使用ホストの利用者設定・skill/command の保存先を動的に解決し、設定ファイルは `--setting`、
@@ -134,7 +134,7 @@ ship-task が呼ぶ skill と委託先へ保持値・コピーのルート・使
 8. ファイル操作のコマンド(`mkdir`・`touch`・`rm`・`rmdir`・`mv`・`cp`・`tee`)のオプションは、許可の仲介の列だけ: `rm` は `-f`・`-r`・`-R`・`-v` / `cp`・`mv` は `-f`・`-r`・`-R`・`-p`・`-v` / `tee` は `-a` / `mkdir`・`touch`・`rmdir` はオプションなし(`mkdir -p` を使わない)。どれも `--` は使える
    - `mv` と `cp -r` の元は、同じ行の前の部分で作ったり変えたりしない。作る操作と移す操作は、別々の呼び出しにする(例: `cp a.txt b.txt` と `mv b.txt doc` を 2 回に分ける)。Git の書き込みの操作(`add`・`commit`・`switch`・戻す・消す・名前を変える)と、その後の書き込みも、同じ行に並べない
 9. それ以外のコマンドは、許可リスト(`--allowed-tools` か利用者の設定の `permissions.allow`。推奨の列は loop.md §4 の権限。`test`・`echo`・`sha256sum` を含む)に一致するものだけ
-10. 終了コードで判断するときは、複数の値で分岐するコマンド(`diff-snapshot.sh`・`review-agent.sh`・`reviews-dir.sh` など)は後ろに `&&`・`||` を付けずに単独で実行し、ツールの結果の終了コードで見る。0 か 0 以外かだけで決まる判断は、`<コマンド> && echo ok || echo ng` の形で出力に出してよい(4 と同じ理由で、ホストが偽を隠すコマンドがあるため)。
+10. 終了コードで判断するときは、複数の値で分岐するコマンド(`diff-snapshot.sh`・`review-agent.sh`・`reviews-dir.sh` など。共通入口 `launch.sh` から起動する形でも同じ)は後ろに `&&`・`||` を付けずに単独で実行し、ツールの結果の終了コードで見る。0 か 0 以外かだけで決まる判断は、`<コマンド> && echo ok || echo ng` の形で出力に出してよい(4 と同じ理由で、ホストが偽を隠すコマンドがあるため)。
     - 一時ファイルや本文のファイルは `Write` で `.claude/reviews/` の下に置き、`< <ファイル>` か `-F <ファイル>` で渡す
     - PR の本文: `gh pr create -R '<repo>' … --body-file - < .claude/reviews/<名>`
     - commit のメッセージ: `-m` を段落ごとに重ねるか、`-F <ファイル>`

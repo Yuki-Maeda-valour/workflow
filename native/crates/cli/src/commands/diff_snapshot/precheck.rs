@@ -127,18 +127,7 @@ pub fn run(s: &mut Snapshot) -> Result<()> {
         // v="$(git … version …)" (625).
         process::fork(767);
         let version = s.git.at(625).words(&["version"])?;
-        let v = trim_lf(version.stdout);
-        let v = v.strip_prefix(b"git version ").unwrap_or(&v);
-        let parts = v.split(|b| *b == b'.').collect::<Vec<_>>();
-        let n = |b: Option<&&[u8]>| {
-            b.and_then(|b| std::str::from_utf8(b).ok())
-                .and_then(|s| s.parse::<u64>().ok())
-        };
-        let major = n(parts.first());
-        let minor = n(parts.get(1));
-        let supported =
-            major.is_some_and(|n| n > 2) || (major == Some(2) && minor.is_some_and(|n| n >= 45));
-        if supported {
+        if git::ge_245(version.stdout)? {
             let names = promisor
                 .iter()
                 .map(|(k, _, _)| sanitize(k))
@@ -218,7 +207,7 @@ pub fn run(s: &mut Snapshot) -> Result<()> {
         "--git-path",
         "info/attributes",
     ])?;
-    let info = PathBuf::from(os(&trim_lf(info.stdout)));
+    let info = PathBuf::from(os(&git::substituted(info.stdout, 801)?));
     if !info.as_os_str().is_empty() && sfs::exists_or_link(&info) {
         if !info.is_file() || sfs::symlink(&info) {
             s.row(
@@ -492,14 +481,15 @@ fn flags(s: &mut Snapshot) -> Result<()> {
         .git
         .at(954)
         .words(&["config", "--get", "core.sparsecheckout"])?;
-    let enabled = if sp.code == 0 && trim_lf(sp.stdout) == b"true" {
+    let sparse = git::substituted(sp.stdout, 954)?;
+    let enabled = if sp.code == 0 && sparse == b"true" {
         let p = s.git.at(956).words(&[
             "rev-parse",
             "--path-format=absolute",
             "--git-path",
             "info/sparse-checkout",
         ])?;
-        Path::new(&os(&trim_lf(p.stdout))).exists()
+        Path::new(&os(&git::substituted(p.stdout, 956)?)).exists()
     } else {
         false
     };

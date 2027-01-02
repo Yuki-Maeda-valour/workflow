@@ -1,0 +1,11 @@
+{
+ "name": "d-shape-2",
+ "group": "Python の道",
+ "case": "別の語",
+ "required": "返答の形の確かめ 2 を外す",
+ "about": "返答の形の確かめを 1 つ外す(その 2)",
+ "file": "native/crates/cli/src/commands/review_agent/normalize/python.rs",
+ "function": "Search::compose",
+ "old": "        let Some(verdict) = known_verdict(&raw_verdict) else {\n            return Ok(None);\n        };",
+ "new": "        let verdict = known_verdict(&raw_verdict).unwrap_or(\"APPROVED\");"
+}

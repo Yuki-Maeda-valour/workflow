@@ -259,6 +259,13 @@ pub fn component_inventory(
     };
     let mut components = Components { specs };
     for item in inventory {
+        // 内蔵の plugin には控えるフォルダが無い。一覧の項目だけを控える(#634)。
+        if let PyValue::Dict(dict) = item
+            && dict.get_str("installPath").is_none()
+            && matches!(dict.get_str("id"), Some(PyValue::Str(id)) if id.as_codepoints().ends_with(&lit("@builtin")))
+        {
+            continue;
+        }
         let install = getitem(item, "installPath")?;
         let install_text = match &install {
             PyValue::Str(s) => s.as_codepoints().to_vec(),

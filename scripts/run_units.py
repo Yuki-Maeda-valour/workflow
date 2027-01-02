@@ -150,6 +150,7 @@ class Unit:
       組み立て直すのに使う(unittest はジョブ、loop は節の名前〈節の外だけは None〉、4 本の selftest は鍵)。
     - entry: 単位が起動するファイルの、リポジトリ直下からの相対パス(None なら分からない)。run-all.py が、
       使い回しの範囲の中にあるかを確かめる。
+    - problems_of(result): 落ちるはずの行がある単位(入口を経た selftest)の、一覧との違い。run-all.py の集計が使う。
     """
 
     key: str
@@ -164,6 +165,7 @@ class Unit:
     output_of: Optional[Callable[[Any], str]] = None
     ident: Any = None
     entry: Optional[str] = None
+    problems_of: Optional[Callable[[Any], list]] = None
 
 
 def effective_weight(unit):

@@ -6,7 +6,7 @@ import os
 from pathlib import Path
 import tempfile
 from . import closed_env
-from .compare import fixed,run,same_result,unchanged
+from .compare import fixed,run,rust_argv,same_result,unchanged
 from .fd_cases import fixed_thread
 from .output_faults import SOURCE_SHA256
 from . import utf8_fixed
@@ -71,13 +71,13 @@ def run_cases(binary,*,fixture_type,legacy):
                 old=execute(['bash',str(legacy)],args,env,fixture)
                 if utf8_fixed.has_settings({case['key']:''}):
                     reference=utf8_fixed.reference_env(env);utf8_fixed.check_difference(env,reference);utf8_fixed.check_effective(reference)
-                    ref=execute(['bash',str(legacy)],args,reference,fixture);new=execute([str(binary)],args,env,fixture)
+                    ref=execute(['bash',str(legacy)],args,reference,fixture);new=execute(rust_argv(binary),args,env,fixture)
                     closed_env.check_recorded_difference(fixture.root,-3,-2,utf8_fixed.SETTINGS)
                     fixed(old,case['expected'])
                     if 'thread_before_hex' in case:fixed_thread(old.stderr,bytes.fromhex(case['thread_before_hex']),bytes.fromhex(case['thread_after_hex']))
                     elif old.stderr.hex()!=case['stderr_hex']:raise AssertionError(f'生byte環境の固定された旧診断が違います: 期待hex={case["stderr_hex"][-300:]} 実際hex={old.stderr.hex()[-300:]}')
                     utf8_fixed.same_with_thread(utf8_fixed.expectation(case['id'],old,ref),new,same_result)
-                else:compare(case,old,execute([str(binary)],args,env,fixture))
+                else:compare(case,old,execute(rust_argv(binary),args,env,fixture))
             except Exception as error:raise AssertionError(f'{case["id"]}: {error}') from error
             done.append(case['id'])
     return done

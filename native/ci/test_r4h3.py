@@ -82,7 +82,7 @@ class CountTests(Base):
                 checker = self.full()
                 getattr(checker, field)['新しい種類'] += 1
                 self.fails('違う', subject.check_counts, checker, 1)
-            for change in ({'scenes': 0}, {'scenes': 52}, {'mutants': (0, 184)}, {'mutants': (55, 184)}, {'mutants': (56, 183)}, {'not_run': ['x']}):
+            for change in ({'scenes': 0}, {'scenes': 54}, {'mutants': (0, 186)}, {'mutants': (57, 186)}, {'mutants': (58, 185)}, {'not_run': ['x']}):
                 checker = self.full()
                 vars(checker).update(change)
                 with self.subTest(change=change):

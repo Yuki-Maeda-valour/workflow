@@ -816,7 +816,12 @@ fn run_group(load: fn() -> Value, keep: fn(&str) -> bool, at_least: usize) {
 fn group_of(name: &str) -> &'static str {
     if matches!(
         name,
-        "basic" | "options" | "bootstrap-refusals" | "settings-link"
+        "basic"
+            | "options"
+            | "bootstrap-refusals"
+            | "settings-link"
+            | "builtin-inventory"
+            | "scopes-inventory"
     ) {
         "flows"
     } else if name.starts_with("verify-") {
@@ -840,7 +845,7 @@ fn group_of(name: &str) -> &'static str {
 #[cfg(target_os = "linux")]
 #[test]
 fn bootstrap_and_verify_flows_match_the_old_python_3_10() {
-    run_group(commands, |name| group_of(name) == "flows", 4);
+    run_group(commands, |name| group_of(name) == "flows", 6);
 }
 
 #[cfg(target_os = "linux")]
@@ -897,8 +902,8 @@ fn the_fixture_has_the_expected_number_of_cases() {
     );
 }
 
-const EXPECTED_CASES: usize = 100;
-const EXPECTED_RUNS: usize = 413;
+const EXPECTED_CASES: usize = 102;
+const EXPECTED_RUNS: usize = 454;
 
 /// Mac では、既定の監視先の `/etc` がリンクなので、旧版と同じく `bootstrap` が止まる(設計書の「比較と検査の設計」。
 /// Mac 実機での確認は未実施。型名は OS の errno で変わるので、終了コードと標準出力が空であることだけを見る)。

@@ -97,7 +97,8 @@ pub fn apply(s: &mut Snapshot) -> Result<()> {
                     &[words(&["config", "--get"]), vec![key.clone()]].concat(),
                     b"",
                 )?;
-                if out.code != 0 || !trim_lf(out.stdout).is_empty() {
+                let answer = git::substituted(out.stdout, 1068)?;
+                if out.code != 0 || !answer.is_empty() {
                     return Err(Failure::raw(
                         22,
                         joined(&[

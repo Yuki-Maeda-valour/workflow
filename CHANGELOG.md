@@ -2,6 +2,47 @@
 
 v4.2.0 以前は commit 履歴を参照。
 
+## v4.57.0
+
+### 先に確かめること
+
+- 許可の設定か hook に、旧版の名前(`diff-snapshot.sh`・`implement-guard.sh`)を書いて止めている人は、更新の前に規則を足す。この版から起動するコマンドの書き方が変わり、今の規則は当たらなくなる見込みである(実際のホストでは未確認)。
+  - 足すのは、次の 2 つの形を止める規則である。hook で字面を見ているなら、`launch.sh` とコマンドの名前(`diff-snapshot`・`implement-guard`)の組を見る。
+    - `bash "<プラグインルート>/bin/dev-workflow/launch.sh" diff-snapshot …`
+    - `bash "<プラグインルート>/bin/dev-workflow/launch.sh" implement-guard …`
+  - 旧版の名前の規則も残す。
+
+### 追加
+
+- 段階 3 の 2 つのスクリプト(変更の差分を書き出す `diff-snapshot.sh` と、変更を確かめる `implement-guard.sh`)の Rust 版を、実行ファイル `dev-workflow` のコマンド `diff-snapshot` と `implement-guard` として配布する。`DEV_WORKFLOW_ENGINE=rust` のときだけ使う。未設定と `legacy` は、今までどおり同梱の旧版(`.sh`)で動く。([Issue #626](https://github.com/Yuki-Maeda-valour/workflow/issues/626))
+
+### 変更
+
+- do-task と ship-task は、この 2 つのスクリプト(Rust 版ではコマンド)を共通入口 `bin/dev-workflow/launch.sh` から起動する。`DEV_WORKFLOW_ENGINE` を設定していない人に変わるのは、上の「先に確かめること」と、次の 6 つである。
+  - `DEV_WORKFLOW_ENGINE` が空文字か知らない値のとき、2 つのスクリプトも終了 2 で止まる(今までは旧版で動いた)。
+  - `BASH_ENV` を設定していると、2 回読まれる。
+  - 起動の前に作業場所が消えていると、bash の警告が 2 行になる。終了値は同じ。
+  - bash の起動時の表示を増やす設定をしていると、入口の分も標準エラーに出る。`xtrace` と `BASH_XTRACEFD=1` を重ねると、入口が終了 1 で止まる。
+  - 旧版の `.sh` の起動だけを許す許可の設定では、コマンドの名前まで書いて許す設定が要る(上の「先に確かめること」の 2 つの形のうち、使うコマンドの分だけ)。入口はほかのコマンドも起動するので、名前を省いて許さない。
+  - 無人ループを始めた後に、設定やスクリプトが変わっていないかの確かめ(環境の照合)で読む量が、実行ファイルが大きくなった分だけ増える。
+- 無人ループの環境の照合で読む量の上限を、1 ファイル 8 MiB から 16 MiB へ、合計 64 MiB から 128 MiB へ上げる。設定ファイルの 1 ファイルの上限も 16 MiB になる。照合の中身と、時間と項目数の上限は変えない。
+- `rust` の 2 つのコマンドは、標準出力か標準エラーが閉じていれば、何もせずに終了 1 で止まる。旧版が成功で終わる場面でも止まる。
+- 実行ファイルを、大きさを優先する設定で作る。
+
+### 修正
+
+- 実行ファイルが 4 MiB を超えると無人ループが始まらなくなるのを防ぐ。([Issue #642](https://github.com/Yuki-Maeda-valour/workflow/issues/642))
+- `DEV_WORKFLOW_ENGINE=rust` の無人ループが、`.claude/project-profile.yml` のまれな書き方で、旧版と違う結果になることがあったのを直した。([Issue #574](https://github.com/Yuki-Maeda-valour/workflow/issues/574))
+- `DEV_WORKFLOW_ENGINE=rust` の無人ループが、まれな条件で、旧版と同じように止まるようにした。
+- 新しい Claude Code で、無人ループが始めで必ず止まっていたのを直した。Claude Code の本体に入っているプラグインが一覧に載り、導入先のパスを持たないためだった。([Issue #634](https://github.com/Yuki-Maeda-valour/workflow/issues/634))
+- 同じプラグインを、同じ版と場所のまま複数の範囲(`user`・`project`・`local`)に導入していると、無人ループが始めで止まっていたのを直した。([Issue #634](https://github.com/Yuki-Maeda-valour/workflow/issues/634))
+- この dev-workflow をプラグインとして導入していると、4.48.0 で足した知らせの hook のために、無人ループが始めで止まることがあったのを直した。([Issue #431](https://github.com/Yuki-Maeda-valour/workflow/issues/431))
+- 無人ループが始めで止まる形は、まだ残っている(4.56.2 でも同じ)。設定フォルダ(`CLAUDE_CONFIG_DIR`。無ければ `~/.claude`)自身・そこまでの途中のフォルダ・その下の `plugins`・`skills`・`commands`・`agents` のどれかがリンクの環境と、導入の記録にあるプラグインの置き場がリンクを通る環境では、始めの検査が終了 20 で止まる(本物のホスト CLI では未確認)。
+  - 避けるには、途中にも中にもリンクの無い、ループ専用の設定フォルダを作り、そこへ 1 回ログインして、`--prove-host` → `--dry-run` の順に確かめる。ログインの情報のファイルはコピーしない。詳しくは `loop.md` の「置き場所と起動」にある。
+  - 導入元として登録したフォルダの中の `loop.sh` を起動した場合も、始めで止まる。導入したコピーの `loop.sh` を起動する。([Issue #635](https://github.com/Yuki-Maeda-valour/workflow/issues/635))
+- ツールの版の確かめ(`tool-versions.sh`)が、起動できないツールを「足りる」と出すことがあったのを直した。([Issue #609](https://github.com/Yuki-Maeda-valour/workflow/issues/609))
+- 外部のレビュアーの返答の読み取りを厳しくした。決まった形に合わない返答は `parse-failed`(終了 10)で止まり、今までより止まる形が増える。外部のレビュアーを使っている場合は更新を勧める。`python3` が無く `jq` だけの環境では `jq` 1.6 以上が要る。
+
 ## v4.56.2
 
 ### 修正

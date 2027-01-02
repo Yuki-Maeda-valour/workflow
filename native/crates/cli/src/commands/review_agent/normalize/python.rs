@@ -1,11 +1,9 @@
 //! Python の道(978〜1072 行)の計算。旧版の Python の本文を、CPython 3.10.11 と同じ結果になるように Rust で行う。
 //! ファイルにも標準の入出力にも触れない(読み書きは `normalize::with_python`)。
 //!
-//! - 候補の順: 全文 → コードフェンスの中 → `{` ごとの読み取り。
-//! - フェンスの正規表現(986 行)は、後戻りの無い手順に置き換えた(`Fences`)。
-//! - `{` ごとの読み取りは、旧版のように文字列へ直してから読み直さない。往復で値は変わらず、読み直しの深さの上限は、
-//!   直すとき(`json.dumps`)の上限より緩い。直すときの上限だけを、別に確かめる。
-//! - 再帰の上限: `find_in_text` の深さ d のフレームは 2 + d。`json` の部品(`pyjson`)に、呼ぶフレームの深さを渡す。
+//! - `verdict` か `issues` を持つ辞書を全部集める(`Search::found`)。どれも決まった形で、結果が同じときだけ返す。
+//! - 文字列の中の名前の数え方(981〜988 行の正規表現)は、後戻りの無い手順に置き換えた(`names`・`size`)。
+//! - 再帰の上限: `<module>` のフレームの深さが 1。`json` の部品(`pyjson`)に、呼ぶフレームの深さを渡す。
 use super::trace::{self, Frame, Raised};
 use crate::commands::environment_guard::error::PyException;
 use crate::commands::environment_guard::pyjson::{self, DumpOptions, Hooks, PyCtx, RawError};
@@ -13,19 +11,17 @@ use crate::commands::environment_guard::pystr;
 use crate::commands::environment_guard::pyvalue::{PyDict, PyValue};
 use std::sync::atomic::{AtomicBool, Ordering};
 
-/// 封筒の鍵(981 行)。
-pub const ENVELOPE_KEYS: [&str; 7] = [
-    "result", "response", "output", "text", "content", "message", "stdout",
-];
-/// 封筒をたどる深さの上限(1000・1021 行)。
+/// 辞書と列をたどる深さの上限(991 行)。
 const LIMIT: usize = 4;
-/// `find_in_text` の深さ 0 のフレームの深さ(`<module>` が 1)。
+/// 文字列の中を探す深さの上限(1016 行)。
+const TEXT_LIMIT: usize = 3;
+/// 最初の `search` のフレームの深さ(`<module>` が 1)。
 const TEXT_FRAME: usize = 2;
 
 /// 旧版の Python の終わり方。
 #[derive(Debug)]
 pub enum Outcome {
-    /// 見つからない(`sys.exit(1)`)。
+    /// 結果を 1 つに決められない(`sys.exit(1)`)。
     Missing,
     /// 捕まえない例外。
     Raised(Raised),
@@ -41,8 +37,8 @@ pub enum Outcome {
 #[derive(Debug)]
 enum Halt {
     Raised(Raised),
-    /// 取り消された。
-    Cancelled,
+    /// `sys.exit(1)` か、取り消された。
+    Stopped,
 }
 
 type Step<T> = Result<T, Halt>;
@@ -73,33 +69,47 @@ pub fn read_text(data: &[u8]) -> Vec<u32> {
     out
 }
 
-/// `find_in_text` と、その後の組み立て。`max_digits` は整数の桁の上限。
+/// `search` と、その後の組み立て。`max_digits` は整数の桁の上限。
 pub fn normalize(text: &[u32], max_digits: usize, cancelled: &AtomicBool) -> Outcome {
-    let search = Search {
+    let mut search = Search {
         max_digits,
         cancelled,
+        found: Vec::new(),
     };
-    let found = match search.find_in_text(text, 0) {
-        Ok(Some(found)) => found,
-        // 取り消した側は、結果を見ない。
-        Ok(None) | Err(Halt::Cancelled) => return Outcome::Missing,
-        Err(halt) => {
-            return match within(halt, trace::MODULE_FIND) {
-                Halt::Raised(raised) => Outcome::Raised(raised),
-                Halt::Cancelled => Outcome::Missing,
-            };
-        }
-    };
-    match search.compose(&found) {
-        Ok((verdict, json)) => Outcome::Found { verdict, json },
-        // 読めた値の深さと桁は、書き直しの上限より手前なので、ここへは来ない(実測)。来ても、指摘 0 件にはしない。
-        Err(_) => Outcome::Missing,
+    if let Err(halt) = search.search(text, 0, TEXT_FRAME) {
+        return match within(halt, trace::MODULE_SEARCH) {
+            Halt::Raised(raised) => Outcome::Raised(raised),
+            // 取り消した側は、結果を見ない。
+            Halt::Stopped => Outcome::Missing,
+        };
     }
+    // 組み立ての例外: 読めた値の深さと桁は、書き直しの上限より手前なので、ここへは来ない。来ても、止まる側にする。
+    let made: Option<Vec<_>> = search
+        .found
+        .iter()
+        .map(|found| search.compose(found).ok().flatten())
+        .collect();
+    let mut made = made.unwrap_or_default().into_iter();
+    match made.next() {
+        Some((verdict, json)) if made.all(|(_, other)| other == json) => {
+            Outcome::Found { verdict, json }
+        }
+        _ => Outcome::Missing,
+    }
+}
+
+/// `verdict` か `issues` を持つ辞書か。
+fn judges(value: &PyValue) -> Option<&PyDict> {
+    value
+        .as_dict()
+        .filter(|dict| dict.contains_str("verdict") || dict.contains_str("issues"))
 }
 
 struct Search<'a> {
     max_digits: usize,
     cancelled: &'a AtomicBool,
+    /// 見つけた辞書(旧版の `found`)。
+    found: Vec<PyDict>,
 }
 
 impl Search<'_> {
@@ -110,166 +120,162 @@ impl Search<'_> {
         }
     }
 
-    /// `find`(1000〜1016 行)。
-    fn find(&self, value: &PyValue, depth: usize) -> Step<Option<PyDict>> {
-        if depth > LIMIT {
-            return Ok(None);
+    fn check(&self) -> Step<()> {
+        if self.cancelled.load(Ordering::Relaxed) {
+            return Err(Halt::Stopped);
         }
-        let look = |inner: &PyValue, frame: Frame| {
-            match inner {
-                PyValue::Str(text) => self.find_in_text(text.as_codepoints(), depth + 1),
-                _ => self.find(inner, depth + 1),
+        Ok(())
+    }
+
+    /// `find`(990〜1005 行)。`frame` は、このフレームの深さ。
+    fn find(&mut self, value: &PyValue, depth: usize, frame: usize) -> Step<()> {
+        if depth > LIMIT {
+            return Ok(());
+        }
+        if let Some(dict) = judges(value) {
+            let mut rest: Vec<&PyValue> = dict.values().collect();
+            while let Some(inner) = rest.pop() {
+                if judges(inner).is_some() {
+                    return Err(Halt::Stopped);
+                }
+                match inner {
+                    PyValue::Dict(dict) => rest.extend(dict.values()),
+                    PyValue::List(items) => rest.extend(items),
+                    _ => {}
+                }
             }
-            .map_err(|halt| within(halt, frame))
+            self.found.push(dict.clone());
+            return Ok(());
+        }
+        let mut look = |inner: &PyValue| match inner {
+            PyValue::Str(text) => self
+                .search(text.as_codepoints(), depth + 1, frame + 1)
+                .map_err(|halt| within(halt, trace::FIND_SEARCH)),
+            _ => self
+                .find(inner, depth + 1, frame + 1)
+                .map_err(|halt| within(halt, trace::FIND_FIND)),
         };
         match value {
-            PyValue::Dict(dict) => {
-                if dict.contains_str("verdict") || dict.contains_str("issues") {
-                    return Ok(Some(dict.clone()));
-                }
-                let envelope = ENVELOPE_KEYS.iter().filter_map(|key| dict.get_str(key));
-                for inner in envelope {
-                    if let Some(got) = look(inner, trace::FIND_IN_DICT)? {
-                        return Ok(Some(got));
-                    }
-                }
-                for (key, inner) in dict.iter() {
-                    let known = key.as_str().is_some_and(|key| {
-                        ENVELOPE_KEYS
-                            .iter()
-                            .any(|name| is(key.as_codepoints(), name))
-                    });
-                    if known {
-                        continue;
-                    }
-                    if let Some(got) = look(inner, trace::FIND_IN_DICT)? {
-                        return Ok(Some(got));
-                    }
-                }
-                Ok(None)
-            }
-            PyValue::List(items) => {
-                for inner in items {
-                    if let Some(got) = look(inner, trace::FIND_IN_LIST)? {
-                        return Ok(Some(got));
-                    }
-                }
-                Ok(None)
-            }
-            _ => Ok(None),
+            PyValue::Dict(dict) => dict.values().try_for_each(&mut look),
+            PyValue::List(items) => items.iter().try_for_each(&mut look),
+            _ => Ok(()),
         }
     }
 
-    /// `find_in_text`(1019〜1034 行)。
-    fn find_in_text(&self, text: &[u32], depth: usize) -> Step<Option<PyDict>> {
-        if depth > LIMIT {
-            return Ok(None);
+    /// `held`(1007〜1013 行)。
+    fn held(&mut self, value: &PyValue, text: &[u32], depth: usize, frame: usize) -> Step<bool> {
+        let before = self.found.len();
+        self.find(value, depth, frame + 1)
+            .map_err(|halt| within(halt, trace::HELD_FIND))?;
+        let kept = self.found.get(before..).unwrap_or_default();
+        if kept.is_empty() {
+            return Ok(false);
         }
-        if let Some(got) = self.try_text(text, depth)? {
-            return Ok(Some(got));
-        }
-        for (start, end) in Fences::new(text) {
-            let inner = text.get(start..end).unwrap_or_default();
-            if let Some(got) = self.try_text(inner, depth)? {
-                return Ok(Some(got));
-            }
-        }
-        for (at, _) in text.iter().enumerate().filter(|(_, c)| **c == BRACE) {
-            if self.cancelled.load(Ordering::Relaxed) {
-                return Err(Halt::Cancelled);
-            }
-            let rest = text.get(at..).unwrap_or_default();
-            let ctx = self.ctx(TEXT_FRAME + depth + 1);
-            let value = match pyjson::raw_decode(rest, ctx) {
-                Ok((value, _)) => value,
-                Err(RawError::Decode(_)) => continue,
-                Err(RawError::Raised(error)) if error.is_instance("ValueError") => continue,
-                Err(RawError::Raised(error)) => {
-                    let mut frames = Vec::new();
-                    if fails_in_init(
-                        &error,
-                        rest,
-                        ctx.depth + 2,
-                        &|ctx| match pyjson::raw_decode(rest, ctx) {
-                            Err(RawError::Decode(at)) => Some(at),
-                            _ => None,
-                        },
-                        ctx,
-                    ) {
-                        frames.push(trace::ERROR_INIT);
-                    }
-                    frames.extend([
-                        trace::RAW_DECODE,
-                        trace::CANDIDATES_DECODE,
-                        trace::TEXT_CANDIDATES,
-                    ]);
-                    return Err(Halt::Raised(Raised::new(error, &frames)));
-                }
-            };
-            // `json.dumps` が通る段の数(993 - d)。
-            if nesting(&value) > pyjson::RECURSION_LIMIT - (ctx.depth + 4) {
-                let error = PyException::recursion(" while encoding a JSON object");
-                return Err(Halt::Raised(Raised::new(
+        let mut written = 0;
+        for dict in kept {
+            // 書き出すのは、内包表記のフレームの中。
+            let value = PyValue::Dict(dict.clone());
+            let json = pyjson::dumps(&value, DumpOptions::ALLOWLIST, self.ctx(frame + 1));
+            written += size(&json.map_err(|error| {
+                Halt::Raised(Raised::new(
                     error,
                     &[
                         trace::ITERENCODE,
                         trace::ENCODE,
                         trace::DUMPS,
-                        trace::CANDIDATES_DUMPS,
-                        trace::TEXT_CANDIDATES,
+                        trace::HELD_EACH,
+                        trace::HELD_DUMPS,
                     ],
-                )));
-            }
-            if let Some(got) = self.descend(&value, depth)? {
-                return Ok(Some(got));
-            }
+                ))
+            })?);
         }
-        Ok(None)
+        if size(text) > written {
+            return Err(Halt::Stopped);
+        }
+        Ok(true)
     }
 
-    /// 1 つの候補(1023〜1033 行)。
-    fn try_text(&self, candidate: &[u32], depth: usize) -> Step<Option<PyDict>> {
-        if self.cancelled.load(Ordering::Relaxed) {
-            return Err(Halt::Cancelled);
+    /// `search`(1015〜1036 行)。
+    fn search(&mut self, text: &[u32], depth: usize, frame: usize) -> Step<()> {
+        if depth > TEXT_LIMIT {
+            return Ok(());
         }
-        let candidate = pystr::strip(candidate);
-        if candidate.is_empty() {
-            return Ok(None);
+        self.check()?;
+        if let Some(value) = self.whole(pystr::strip(text), frame)? {
+            let held = self.held(&value, text, depth + 1, frame + 1);
+            if held.map_err(|halt| within(halt, trace::SEARCH_WHOLE))? {
+                return Ok(());
+            }
         }
-        let ctx = self.ctx(TEXT_FRAME + depth);
-        let value = match pyjson::loads_str(candidate, Hooks::None, ctx) {
-            Ok(value) => value,
-            Err(error) if error.is_instance("ValueError") => return Ok(None),
-            Err(error) => {
-                let mut frames = Vec::new();
-                if fails_in_init(
-                    &error,
-                    candidate,
-                    ctx.depth + 4,
-                    &|ctx| decode_error_at(&pyjson::loads_str(candidate, Hooks::None, ctx).err()?),
-                    ctx,
-                ) {
-                    frames.push(trace::ERROR_INIT);
+        let mut done = 0;
+        for (at, _) in text.iter().enumerate().filter(|(_, c)| **c == BRACE) {
+            if at < done {
+                continue;
+            }
+            self.check()?;
+            let rest = text.get(at..).unwrap_or_default();
+            let Some((value, length)) = self.piece(rest, frame)? else {
+                continue;
+            };
+            let read = rest.get(..length).unwrap_or_default();
+            let held = self.held(&value, read, depth + 1, frame + 1);
+            if held.map_err(|halt| within(halt, trace::SEARCH_HELD))? {
+                if names(text.get(done..at).unwrap_or_default()) > 0 {
+                    return Err(Halt::Stopped);
                 }
-                frames.extend([
-                    trace::RAW_DECODE,
-                    trace::DECODE,
-                    trace::LOADS,
-                    trace::TEXT_LOADS,
-                ]);
-                return Err(Halt::Raised(Raised::new(error, &frames)));
+                done = at + length;
             }
+        }
+        if names(text.get(done..).unwrap_or_default()) > 0 {
+            return Err(Halt::Stopped);
+        }
+        Ok(())
+    }
+
+    /// `json.loads(text.strip())`。`ValueError` なら `None`。
+    fn whole(&self, text: &[u32], frame: usize) -> Step<Option<PyValue>> {
+        let ctx = self.ctx(frame);
+        let error = match pyjson::loads_str(text, Hooks::None, ctx) {
+            Ok(value) => return Ok(Some(value)),
+            Err(error) if error.is_instance("ValueError") => return Ok(None),
+            Err(error) => error,
         };
-        self.descend(&value, depth)
+        let again = |ctx| decode_error_at(&pyjson::loads_str(text, Hooks::None, ctx).err()?);
+        let mut frames = Vec::new();
+        if fails_in_init(&error, text, ctx.depth + 4, &again, ctx) {
+            frames.push(trace::ERROR_INIT);
+        }
+        frames.extend([
+            trace::RAW_DECODE,
+            trace::DECODE,
+            trace::LOADS,
+            trace::SEARCH_WHOLE,
+        ]);
+        Err(Halt::Raised(Raised::new(error, &frames)))
     }
 
-    /// `got = find(obj, depth + 1)` と `if got:`。
-    fn descend(&self, value: &PyValue, depth: usize) -> Step<Option<PyDict>> {
-        self.find(value, depth + 1)
-            .map_err(|halt| within(halt, trace::TEXT_FIND))
+    /// `DECODER.raw_decode(text[m.start():])`。値と読んだ長さ。`ValueError` なら `None`。
+    fn piece(&self, rest: &[u32], frame: usize) -> Step<Option<(PyValue, usize)>> {
+        let ctx = self.ctx(frame);
+        let error = match pyjson::raw_decode(rest, ctx) {
+            Ok(read) => return Ok(Some(read)),
+            Err(RawError::Decode(_)) => return Ok(None),
+            Err(RawError::Raised(error)) if error.is_instance("ValueError") => return Ok(None),
+            Err(RawError::Raised(error)) => error,
+        };
+        let again = |ctx| match pyjson::raw_decode(rest, ctx) {
+            Err(RawError::Decode(at)) => Some(at),
+            _ => None,
+        };
+        let mut frames = Vec::new();
+        if fails_in_init(&error, rest, ctx.depth + 2, &again, ctx) {
+            frames.push(trace::ERROR_INIT);
+        }
+        frames.extend([trace::RAW_DECODE, trace::SEARCH_DECODE]);
+        Err(Halt::Raised(Raised::new(error, &frames)))
     }
 
-    /// `as_text`(1037〜1045 行)。`None` は空の文字列。
+    /// `as_text`(1038〜1046 行)。`None` は空の文字列。
     fn as_text(&self, value: &PyValue) -> Result<Vec<u32>, PyException> {
         Ok(match value {
             PyValue::None => Vec::new(),
@@ -280,15 +286,23 @@ impl Search<'_> {
         })
     }
 
-    /// 1051〜1072 行: (元の verdict, 印字する JSON)。
-    fn compose(&self, found: &PyDict) -> Result<(Vec<u32>, Vec<u32>), PyException> {
+    /// 1050〜1064 行: (元の verdict, 印字する JSON)。決まった形でなければ `None`。
+    #[allow(clippy::type_complexity)]
+    fn compose(&self, found: &PyDict) -> Result<Option<(Vec<u32>, Vec<u32>)>, PyException> {
+        let raw_verdict = self.as_text(found.get_str("verdict").unwrap_or(&PyValue::None))?;
+        let Some(verdict) = known_verdict(&raw_verdict) else {
+            return Ok(None);
+        };
+        let items = match found.get_str("issues") {
+            None | Some(PyValue::None) => &[],
+            Some(PyValue::List(items)) => items.as_slice(),
+            Some(_) => return Ok(None),
+        };
         let mut norm = Vec::new();
-        let issues = found.get_str("issues").and_then(PyValue::as_list);
-        for item in issues
-            .unwrap_or_default()
-            .iter()
-            .filter_map(PyValue::as_dict)
-        {
+        for item in items {
+            let Some(item) = item.as_dict() else {
+                return Ok(None);
+            };
             // `it.get(a) or it.get(b) or <既定>`。
             let text = |keys: &[&str], default: &str| -> Result<PyValue, PyException> {
                 let default = PyValue::from(default);
@@ -309,18 +323,12 @@ impl Search<'_> {
             issue.insert_str("suggestion", text(&["suggestion", "fix"], "")?);
             norm.push(PyValue::Dict(issue));
         }
-        let raw_verdict = self.as_text(found.get_str("verdict").unwrap_or(&PyValue::None))?;
-        let verdict = match known_verdict(&raw_verdict) {
-            Some(verdict) => verdict,
-            None if norm.is_empty() => "APPROVED",
-            None => "CHANGES_REQUESTED",
-        };
         let mut result = PyDict::new();
         result.insert_str("verdict", PyValue::from(verdict));
         result.insert_str("issues", PyValue::List(norm));
         let mut json = Vec::new();
         self.indented(&PyValue::Dict(result), 0, &mut json)?;
-        Ok((raw_verdict, json))
+        Ok(Some((raw_verdict, json)))
     }
 
     /// `json.dumps(…, ensure_ascii=False, indent=2)`。深さの上限には届かない(実測)。
@@ -370,6 +378,8 @@ impl Search<'_> {
 }
 
 const BRACE: u32 = 0x7b;
+const QUOTE: u32 = 0x22;
+const SLASH: u32 = 0x5c;
 
 /// 文字番号の列が、その ASCII の語と同じか。
 fn is(text: &[u32], word: &str) -> bool {
@@ -386,13 +396,82 @@ fn string(text: Vec<u32>) -> Result<PyValue, PyException> {
         .map_err(|_| PyException::value_error("文字番号が範囲の外"))
 }
 
-/// 入れ物の段の数。
-fn nesting(value: &PyValue) -> usize {
-    match value {
-        PyValue::List(items) => 1 + items.iter().map(nesting).max().unwrap_or(0),
-        PyValue::Dict(dict) => 1 + dict.values().map(nesting).max().unwrap_or(0),
-        _ => 0,
+/// 文字列の頭が、その ASCII の語か。続きを返す。
+fn after<'a>(text: &'a [u32], word: &str) -> Option<&'a [u32]> {
+    let (head, tail) = text.split_at_checked(word.len())?;
+    is(head, word).then_some(tail)
+}
+
+/// 頭の `\` を飛ばした続きと、飛ばした数。
+fn slashes(text: &[u32]) -> (&[u32], usize) {
+    let count = text.iter().take_while(|c| **c == SLASH).count();
+    (text.get(count..).unwrap_or_default(), count)
+}
+
+/// 頭が、どれかの語か。続きを返す。
+fn any<'a>(text: &'a [u32], words: &[&str]) -> Option<&'a [u32]> {
+    words.iter().find_map(|word| after(text, word))
+}
+
+/// `SPACE` の 1 回分。空白は JSON の 4 字だけ。
+fn space(text: &[u32]) -> Option<&[u32]> {
+    match text.split_first() {
+        Some((c, rest)) if matches!(*c, 0x20 | 0x09 | 0x0a | 0x0d) => return Some(rest),
+        _ => {}
     }
+    const WORDS: [&str; 9] = [
+        "n", "r", "t", "u0020", "u0009", "u000a", "u000A", "u000d", "u000D",
+    ];
+    let (rest, count) = slashes(text);
+    (count > 0).then(|| any(rest, &WORDS)).flatten()
+}
+
+/// `NAMES` が、ここから当たるか。当たれば続きを返す。
+fn name(text: &[u32]) -> Option<&[u32]> {
+    let rest = any(text, &["\"", "\\u0022"])?;
+    let rest = any(rest, &["verdict", "issues"])?;
+    let mut rest = any(slashes(rest).0, &["\"", "u0022"])?;
+    while let Some(next) = space(rest) {
+        rest = next;
+    }
+    after(rest, ":").or_else(|| {
+        let (rest, count) = slashes(rest);
+        (count > 0)
+            .then(|| any(rest, &["u003a", "u003A"]))
+            .flatten()
+    })
+}
+
+/// `len(NAMES.findall(text))`。
+fn names(text: &[u32]) -> usize {
+    let mut count = 0;
+    let mut rest = text;
+    while let Some((c, next)) = rest.split_first() {
+        rest = next;
+        if matches!(*c, QUOTE | SLASH)
+            && let Some(end) = name(text.get(text.len() - next.len() - 1..).unwrap_or_default())
+        {
+            count += 1;
+            rest = end;
+        }
+    }
+    count
+}
+
+/// 名前の数と、`\u00XX` で逃がした英数字と `\` の数(`size`。987〜988 行)。
+pub fn size(text: &[u32]) -> usize {
+    let escaped = |at: &[u32]| {
+        let digits = after(at, "\\u00").and_then(|rest| rest.get(..2))?;
+        let digit = |c: &u32| char::from_u32(*c).and_then(|c| c.to_digit(16));
+        let code = digit(digits.first()?)? * 16 + digit(digits.get(1)?)?;
+        let code = u8::try_from(code).ok()?;
+        (code.is_ascii_alphanumeric() || code == b'\\').then_some(())
+    };
+    let escapes = text
+        .iter()
+        .enumerate()
+        .filter(|(at, c)| **c == SLASH && escaped(text.get(*at..).unwrap_or_default()).is_some());
+    names(text) + escapes.count()
 }
 
 /// `raw_verdict.upper()` が当たる語。大文字にすると 2 つの語の字になるのは、ASCII のほかに `ſ`・`ﬅ`・`ﬆ` だけ。
@@ -468,75 +547,6 @@ fn fails_in_init(
         }
     }
     true
-}
-
-/// ```` ```(?:json)?\s*(.+?)``` ````(986 行)の、1 つ目の括弧の範囲。後戻りをしない。
-///
-/// 1. 次の ```` ``` ```` を s とする。`json` が続けば s + 7 を先に、だめなら s + 3 を、中身の始まりの候補 a とする。
-/// 2. a から空白を全部飛ばして w。w + 1 から後の最初の ```` ``` ```` を e とし、在れば、中身は w から e まで。
-/// 3. e が無く、w に ```` ``` ```` が在り、空白が 1 字以上在れば、中身は最後の空白の 1 字。
-/// 4. どちらの a でもだめなら、s + 1 から続ける。
-pub struct Fences<'a> {
-    text: &'a [u32],
-    at: usize,
-}
-
-const FENCE: [u32; 3] = [0x60; 3];
-const JSON: [u32; 4] = [0x6a, 0x73, 0x6f, 0x6e];
-
-impl<'a> Fences<'a> {
-    pub fn new(text: &'a [u32]) -> Self {
-        Self { text, at: 0 }
-    }
-
-    fn fence_from(&self, start: usize) -> Option<usize> {
-        self.text
-            .get(start..)?
-            .windows(FENCE.len())
-            .position(|window| window == FENCE)
-            .map(|found| start + found)
-    }
-
-    /// 中身の範囲と、次に探す位置。
-    fn content(&self, start: usize) -> Option<((usize, usize), usize)> {
-        let rest = self.text.get(start..)?;
-        let blank = rest
-            .iter()
-            .position(|c| !pystr::is_space(*c))
-            .unwrap_or(rest.len());
-        let word = start + blank;
-        if let Some(end) = self.fence_from(word + 1) {
-            return Some(((word, end), end + FENCE.len()));
-        }
-        let closed = self.text.get(word..).is_some_and(|t| t.starts_with(&FENCE));
-        (closed && blank > 0).then(|| ((word - 1, word), word + FENCE.len()))
-    }
-}
-
-impl Iterator for Fences<'_> {
-    type Item = (usize, usize);
-
-    fn next(&mut self) -> Option<(usize, usize)> {
-        loop {
-            let start = self.fence_from(self.at)?;
-            let after = start + FENCE.len();
-            let named = self
-                .text
-                .get(after..)
-                .is_some_and(|rest| rest.starts_with(&JSON));
-            let found = named
-                .then(|| self.content(after + JSON.len()))
-                .flatten()
-                .or_else(|| self.content(after));
-            match found {
-                Some((range, next)) => {
-                    self.at = next;
-                    return Some(range);
-                }
-                None => self.at = start + 1,
-            }
-        }
-    }
 }
 
 /// 形の確かめ(1177〜1179 行)の Python: UTF-8 の JSON で、辞書で、`verdict` が文字列で、`issues` が列か。

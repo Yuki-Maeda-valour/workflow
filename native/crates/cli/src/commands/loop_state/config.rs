@@ -467,6 +467,15 @@ pub fn probe(
         _ => Err(stop("includeIf の条件を Git で判定できない")),
     }
 }
+/// 旧 config_candidate_paths の中の os.path.abspath(環境変数の値)。
+fn candidate_absolute(value: &OsStr, line: u32, source: &'static str) -> Result<PathBuf> {
+    let path = Path::new(value);
+    if path.is_relative() {
+        std::env::current_dir()
+            .map_err(|e| state::getcwd_failed(e).at("config_candidate_paths", line, source))?;
+    }
+    state::absolute(path)
+}
 pub fn candidates_paths(
     common: &Path,
     git_dir: &Path,
@@ -488,7 +497,11 @@ pub fn candidates_paths(
         if global != "/dev/null" {
             paths.push((
                 "global".into(),
-                path_text(&state::absolute(Path::new(&global))?),
+                path_text(&candidate_absolute(
+                    &global,
+                    1100,
+                    r#"paths.append(("global", os.path.abspath(global_config)))"#,
+                )?),
             ));
         }
     } else if let Some(home) = std::env::var_os("HOME").filter(|s| !s.is_empty()) {
@@ -508,7 +521,11 @@ pub fn candidates_paths(
         let system = if let Some(value) =
             std::env::var_os("GIT_CONFIG_SYSTEM").filter(|s| !s.is_empty())
         {
-            path_text(&state::absolute(Path::new(&value))?)
+            path_text(&candidate_absolute(
+                &value,
+                1108,
+                "system_path = os.path.abspath(explicit)",
+            )?)
         } else if let Some(path) = held_system {
             path.clone()
         } else {
@@ -529,7 +546,13 @@ pub fn candidates_paths(
     let mut result = Vec::new();
     for (kind, path) in paths {
         // dict.fromkeys((kind, os.path.abspath(path)) ...): str の組で重複を除く。
-        let pair = (kind, state::abspath_text(&path));
+        let path = state::abspath_text(&path).map_err(|e| {
+            const SOURCE: &str =
+                "return list(dict.fromkeys((kind, os.path.abspath(path)) for kind, path in paths))";
+            e.at("<genexpr>", 1122, SOURCE)
+                .at("config_candidate_paths", 1122, SOURCE)
+        })?;
+        let pair = (kind, path);
         if !result.contains(&pair) {
             result.push(pair)
         }
@@ -543,7 +566,13 @@ pub fn lexists_text(path: &Text) -> bool {
 pub fn candidates(top: &Path, common: &Path, git_dir: &Path, budget: &mut Budget) -> Result<V> {
     super::observe::budget("candidates", budget)?;
     let mut result = Vec::new();
-    for (kind, text) in candidates_paths(common, git_dir, budget, None)? {
+    for (kind, text) in candidates_paths(common, git_dir, budget, None).map_err(|e| {
+        e.at(
+            "config_candidates",
+            1127,
+            "for kind, path in config_candidate_paths(common, git_dir, budget):",
+        )
+    })? {
         let mut row = V::object([("kind", V::from(kind)), ("path", V::from(text.clone()))]);
         // 保存状態を使わない候補は OS から得たパスなので、必ず符号化できる。
         let path = PathBuf::from(runtime::os(&text)?);
@@ -786,7 +815,13 @@ impl Operations for RealOperations {
         git_dir: &Path,
         budget: &mut Budget,
     ) -> Result<V> {
-        candidates(top, common, git_dir, budget)
+        candidates(top, common, git_dir, budget).map_err(|e| {
+            e.at(
+                "config_snapshot",
+                1345,
+                r#""candidates": config_candidates(top, common, git_dir or common, budget)}"#,
+            )
+        })
     }
 }
 type ParentIdentity = (i128, i128);

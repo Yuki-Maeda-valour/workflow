@@ -9,6 +9,7 @@ Rust を通った行の不足を与え、すべて失敗になることを確か
 (または起動の前に)1 か所だけを変える。詰めた FIFO の段の見分け方(偽の /proc)と、段の始めの試しの各経路・
 待ち切りの上限・main の配線(試しの失敗は問題、write の番号を持たない機械は未実施)も確かめる。
 """
+import argparse
 import contextlib
 import dataclasses
 import importlib.util
@@ -342,6 +343,59 @@ class Broken(unittest.TestCase):
         self.assertEqual(subject.normalize(own, False).stderr, own.stderr)
 
 
+class ProductForm(unittest.TestCase):
+    """D3(#626): 製品の形(--product)。実行ファイルの渡し方・起動の先頭・流さない群の件数。"""
+
+    def setUp(self):
+        get_subject()
+        kept = subject.PREFIX
+        self.addCleanup(lambda: setattr(subject, 'PREFIX', kept))
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.dir = Path(directory.name)
+        self.target = self.dir / 'dev-workflow'
+        self.target.write_text('#!/bin/sh\n')
+        self.target.chmod(0o755)
+
+    def parse(self, *argv):
+        parser = argparse.ArgumentParser()
+        subject.add_target(parser)
+        with contextlib.redirect_stderr(io.StringIO()):
+            return parser.parse_args(argv)
+
+    def test_product_path_rejects_every_unusable_value(self):
+        plain, link = self.dir / 'plain', self.dir / 'link'
+        plain.write_text('x')
+        link.symlink_to(self.target)
+        values = [{}] + [{subject.PRODUCT_VARIABLE: str(value)} for value in
+                         ('', 'dev-workflow', self.dir / 'missing', plain, link, self.dir)]
+        for environ in values:
+            with self.subTest(environ=environ), self.assertRaises(ValueError):
+                subject.product_path(environ)
+        self.assertEqual(subject.product_path({subject.PRODUCT_VARIABLE: str(self.target)}), self.target)
+
+    def test_exactly_one_target_is_required(self):
+        for argv in ((), ('--product', '--fixture', '/x')):
+            with self.subTest(argv=argv), self.assertRaises(SystemExit):
+                self.parse(*argv)
+
+    def test_the_command_name_is_put_only_in_the_product_form(self):
+        with mock.patch.dict(os.environ, {subject.PRODUCT_VARIABLE: str(self.target)}):
+            self.assertEqual(subject.use_target(self.parse('--product')), self.target)
+        with mock.patch.object(subject, 'FIXTURE', self.target):
+            self.assertEqual(subject.rust_command(), (self.target, str(self.target), ['implement-guard']))
+        self.assertEqual(subject.wrapped_command('/p/dev-workflow'), "/p/dev-workflow' 'implement-guard")
+        self.assertEqual(subject.use_target(self.parse('--fixture', str(self.target))), self.target)
+        with mock.patch.object(subject, 'FIXTURE', self.target):
+            self.assertEqual(subject.rust_command(), (self.target, str(self.target), []))
+        self.assertEqual(subject.wrapped_command('/p/fixture'), '/p/fixture')
+
+    def test_the_count_left_to_the_entry_is_fixed(self):
+        # 製品の形で流さない閉じた標準入出力の起動。固定期待(旧版と Rust で 2 つずつ)と同じ数。
+        self.assertEqual(len(subject.CLOSED_FD_CASES) * len(subject.CLOSED_FD_SETS), 16)
+        self.assertEqual(subject.CLOSED_FDS_FIXED[0], 2 * 16)
+
+
 FAKE_BASH32 = '''#!/bin/sh
 # 偽の bash 3.2(GitHub の macOS の実行機の /bin/bash の版)。版の問い合わせには 3 を返し、ほかの起動(旧版の
 # implement-guard.sh の take など)には、旧版が bash 3.2 で出す行と終了値 2 を返す。
@@ -375,8 +429,9 @@ class NoBash4(unittest.TestCase):
             (fake / 'bash').chmod(0o755)
             env = {**os.environ, 'PATH': f'{fake}:{os.environ.get("PATH", "")}', NESTED: '1'}
             for scope in ('mac', 'signed'):
-                done = subprocess.run([sys.executable, '-B', str(Path(subject.__file__).resolve()), '--fixture',
-                                       str(subject.FIXTURE), '--scope', scope], env=env, capture_output=True,
+                target = ['--product'] if subject.PREFIX else ['--fixture', str(subject.FIXTURE)]
+                done = subprocess.run([sys.executable, '-B', str(Path(subject.__file__).resolve()), *target,
+                                       '--scope', scope], env=env, capture_output=True,
                                       stdin=subprocess.DEVNULL, timeout=1200)
                 out = done.stdout.decode(errors='replace')
                 err = done.stderr.decode(errors='replace')

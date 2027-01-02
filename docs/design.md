@@ -78,7 +78,7 @@ do-task / ship-task の新しい開始では、対象タスク本文の採用と
 - **本文ダイジェストのパス入力**: 通常ファイル以外は、終了コード 1・stdout は空・理由は stderr で速やかに拒否する([#150](https://github.com/Yuki-Maeda-valour/workflow/issues/150)、#107 H11)。事前の種類検査だけでなく、待機しない方法で開いた実体を再検査し、同じ実体から読む。検査後の FIFO 差し替えで書き手を待つ経路を防ぐ。通常ファイルへのリンク・stdin のパイプ入力・正常入力の計算値は維持する。契約と保証範囲の正本は [task-template.md の記法の規約](../plugins/dev-workflow/skills/create-task/references/task-template.md)。
 - **無人の起動引数と子孫の監督(H21・H29)**: `host-argv.py` は既定と上書きの引数を閉じた許可表で検査する。通常の model・effort・予算・回数・name・verbose を保ち、短い別名・束ね書き・未知・重複を拒否する。H28 の値消費防止もこの表で維持する。引数検査は認証・PyYAML・plugin 走査を行わない。`loop-supervisor.py` は Linux subreaper で孤児を引き取り、親 PID・開始時刻・pidfd を照合して子孫を回収する。親 loop の停止対象も同じ実体照合を行う。環境消去・別セッション・non-dumpable に依存せず、waitpid で不在を確認したときだけ判定へ進む。監督の KILL・読取不能・期限超過は未確認として記録を残す。保存された途中の PID は signal や削除の根拠にしない。同 UID が保持値や実行物まで攻撃できる限界と必要な隔離は [loop.md](../plugins/dev-workflow/skills/ship-task/references/loop.md) を正本とする。設計・検証は [Issue #204](https://github.com/Yuki-Maeda-valour/workflow/issues/204)。実ホストの権限確認(H31・H34)は次の項(#193)で扱う。
 - **無人ループの本文と、`loop.sh` が起動した CLI の出力の解析**: タスクのメタ情報と保留行を読む処理は `loop-task-text.py` に分ける。起動した CLI が書いた出力(イテレーションの結果の JSON・許可の仲介の記録・`origin-repo.py` の出力)を読む処理は `loop-child-output.py` に分ける。親は開始時の信頼コピーから、どちらの解析コードも保持し、有効プラグインの一覧を取り込んだコピーへ移る際にも同じ解析コードであることを確かめる。解析の入出力と起動環境は維持する。保持・停止条件の正本は [loop.md §4](../plugins/dev-workflow/skills/ship-task/references/loop.md#4-1-回のイテレーション)。設計と検証は [Issue #265](https://github.com/Yuki-Maeda-valour/workflow/issues/265)(本文解析)と [Issue #354](https://github.com/Yuki-Maeda-valour/workflow/issues/354)(起動した CLI の出力の解析)。
-- **ホスト CLI の証明と追加定義の検査(H31・H34・H46・H47)**: `loop.sh` はホスト CLI の実体を起動前に控え、以後はその実体だけを起動する。最初の補助 CLI より前に、利用者・Linux 管理側・配布コピーの定義と設定を検査する。有効 plugin の一覧が得られた後は、導入先と選択された marketplace 項目も控え、セッション前に検査し直す。CLI・保持した全設定 source・追加定義の許可規則は共通の判定を通し、Read/Grep/Glob/Write/Edit/NotebookEdit/旧 MultiEdit の道具名だけの allow と、その全体指定に相当する `Tool(*)`、空括弧や既知の入力欄を照合する曖昧な形を拒否する。親と追加定義が同じ規則でも免除しない。権限追加の規則に加え、hook・mod・agent の設定と MCP の参照を調べる。plugin の空でない hook は拒否するが、dev-workflow 自身の決まった字面の `hooks/hooks.json`(使う道具の版の確かめ。#431)だけは、`loop.sh` 自身のプラグインと `hooks/` の中身が同じときに通す(条件の正本は loop.md §4)。同梱 skill と同期を止める設定を、許可の仲介の hook に合成する。既知の組込み名は同名の外部定義の解決結果を見て止める。証明は実体・起動の形・定義と固定設定の要約・名前解決の版・許可判定版・CLI と source 別の allow の要約に結び付け、Write の拒否と初期応答の公開 skill 名の一致を確かめてから書く。起動時と各イテレーションの直前に照合し、旧形式や変更後の証明は使わない。同一内容の配布コピーの置き場だけが変わる場合は再取得を求めない。証明は署名でも毎セッションの保証でもない。同名の未知の組込み定義、利用者設定の直接の hook、同 UID の競合、将来の正規 server 応答は信頼境界に残る。明示した Read/Edit の scope、検索道具を戻す scoped Glob/Grep、agent の利用可能ツール指定は維持する。全操作が hook を通る保証ではない。契約と限界の正本は [loop.md §2・§4・§10](../plugins/dev-workflow/skills/ship-task/references/loop.md)、設計・検証は [Issue #193](https://github.com/Yuki-Maeda-valour/workflow/issues/193)・[Issue #231](https://github.com/Yuki-Maeda-valour/workflow/issues/231)・[Issue #232](https://github.com/Yuki-Maeda-valour/workflow/issues/232)。
+- **ホスト CLI の証明と追加定義の検査(H31・H34・H46・H47)**: `loop.sh` はホスト CLI の実体を起動前に控え、以後はその実体だけを起動する。最初の補助 CLI より前に、利用者・Linux 管理側・配布コピーの定義と設定を検査する。有効 plugin の一覧が得られた後は、導入先と選択された marketplace 項目も控え、セッション前に検査し直す。CLI・保持した全設定 source・追加定義の許可規則は共通の判定を通し、Read/Grep/Glob/Write/Edit/NotebookEdit/旧 MultiEdit の道具名だけの allow と、その全体指定に相当する `Tool(*)`、空括弧や既知の入力欄を照合する曖昧な形を拒否する。親と追加定義が同じ規則でも免除しない。権限追加の規則に加え、hook・mod・agent の設定と MCP の参照を調べる。plugin の空でない hook は拒否するが、dev-workflow 自身の決まった字面の `hooks/hooks.json`(使う道具の版の確かめ。#431)だけは、`loop.sh` 自身のプラグインと `hooks/` の中身が同じときに通す(条件の正本は loop.md §4)。導入元の一覧(marketplace)の項目から作る仮の `plugin.json` は、「本物の `plugin.json` がちょうど 1 つ」の数に入れず、名前だけ同じ条件を求める。同梱 skill と同期を止める設定を、許可の仲介の hook に合成する。既知の組込み名は同名の外部定義の解決結果を見て止める。証明は実体・起動の形・定義と固定設定の要約・名前解決の版・許可判定版・CLI と source 別の allow の要約に結び付け、Write の拒否と初期応答の公開 skill 名の一致を確かめてから書く。起動時と各イテレーションの直前に照合し、旧形式や変更後の証明は使わない。同一内容の配布コピーの置き場だけが変わる場合は再取得を求めない。証明は署名でも毎セッションの保証でもない。同名の未知の組込み定義、利用者設定の直接の hook、同 UID の競合、将来の正規 server 応答は信頼境界に残る。明示した Read/Edit の scope、検索道具を戻す scoped Glob/Grep、agent の利用可能ツール指定は維持する。全操作が hook を通る保証ではない。契約と限界の正本は [loop.md §2・§4・§10](../plugins/dev-workflow/skills/ship-task/references/loop.md)、設計・検証は [Issue #193](https://github.com/Yuki-Maeda-valour/workflow/issues/193)・[Issue #231](https://github.com/Yuki-Maeda-valour/workflow/issues/231)・[Issue #232](https://github.com/Yuki-Maeda-valour/workflow/issues/232)。
 - **追加定義の名前解決**: `host-check.py` は、定義の収集、主名の採用、別名の解決、返却値の構築を同じファイル内の関数に分ける。既存の判定順序と結果を保つ。詳細は [loop.md §4](../plugins/dev-workflow/skills/ship-task/references/loop.md#4-1-回のイテレーション)、設計と検証は [Issue #268](https://github.com/Yuki-Maeda-valour/workflow/issues/268) に記録する。
 - **既定はオフ**: 無人の経路(`loop.sh` と ship-task の無人モード)は、起動しなければ既存の挙動を変えない。profile の `features.loop`(§4)は調整値だけを持ち、有効化のスイッチではない。ただし ship-task の「既存のタスク MD から始める入口」は、無人モードと別に対話でも使える入口として加わる
 - **1 回のイテレーションの中身**: ホスト CLI をヘッドレスで起動し、`/ship-task --task=<タスク MD> --unattended` を走らせる(Phase 1 を飛ばし、Phase 2 の続行判定から do-task → update-doc → PR)。イテレーションはブランチの無い worktree(detached HEAD)で始まるので、ship-task は **Phase 2 より前に**作業ブランチ `task/{名}` を作る。commit・push・PR の受け持ちは ship-task のまま(§5-20)。**merge はしない**。発見モードのイテレーションは `/ship-task --discover=<発見元> --unattended` を走らせ、発見元の候補モードが書いた `候補_` だけを作業ブランチ `task/候補-<発見元>-<起点の sha の先頭 12 桁>` に 1 commit して PR にする(discover-mode.md)
@@ -664,7 +664,7 @@ done | sort -k2 -rn
 | **無人ループの既定表に Codex・Cursor CLI を載せない根拠**(#68 の決定 1): Codex は既定の `workspace-write` で、書き込み可能な root の下の `.git` を読み取り専用にし(上の保護パスの行)、ネットワークも既定で閉じる。無人のイテレーションの commit・push に全許可が要る見込みで、決定録 2026-09-23 の決定 7(全許可を使わない)と両立しない。Cursor CLI の `--help` には、リポジトリ側の設定を読ませないフラグが無い(決定録 2026-09-23 の決定 16 の手段が無い。フラグの一覧は上の Cursor CLI の行) | [Agent approvals & security — Codex 公式ドキュメント](https://learn.chatgpt.com/docs/agent-approvals-security)(「network access turned off」・保護パス。2026-09-24 確認)・ローカル実測(2026-09-24・cursor-agent 2026.09.08 の `--help`) | 2(無人ループ) |
 | **Claude Code** の marketplace から導入したプラグインは、版ごとのディレクトリ(`~/.claude/plugins/cache/<marketplace>/<プラグイン>/<版>/`)に置かれ、旧版のディレクトリも残る(この PC では `valour-workflow/dev-workflow/` の下に 3.7.0・4.0.0・4.2.0)。導入先のパスで `loop.sh` を呼ぶと、プラグインを更新しても古い版が走る(導出) | ローカル実測(2026-09-24) | 2(無人ループ) |
 | **Claude Code** の `--plugin-dir <path>` は、そのセッションに限ってディレクトリか .zip からプラグインを読み込む(繰り返し可。プラグインを並べたフォルダを渡すと、下のディレクトリをそれぞれ読む)。`--output-format` は `--print` のときだけ効き、`json` は単一の結果、`stream-json` は逐次の流れ(ヘルプの記載: `"json" (single result)`。利用者の設定の `verbose` のもとでは全メッセージの配列になる — 下の JSON の結果の行)。`--strict-mcp-config` は `--mcp-config` 以外の MCP 設定をすべて無視する(2026-09-23 決定 16 の 2 つのフラグを併せた起動で、利用者の側の MCP〈claude.ai のコネクタ 1 件〉も外れたことを実測した — 下の D13 の行。`--strict-mcp-config` 単独の効き方は未実測) | ローカル実測(2026-09-23・Claude Code 2.1.280 の `--help`) | 2(無人ループ) |
-| **Claude Code** の補助のサブコマンド(セッションを起動しない): `auth status` は認証の状態を出す(出力は `--json` が既定で、`--text` もある)。ログイン済みは exit 0・`loggedIn: true`・`authMethod: claude.ai`。未ログイン(`CLAUDE_CONFIG_DIR` で資格情報を外した)は exit 1・`loggedIn: false`・`authMethod: none`(渡した空のディレクトリに `.claude.json`・`backups` ができる)。**OAuth の期限切れで更新できない認証は見抜けない**: exit 0・`loggedIn: true` のまま、その後のセッションは「OAuth session expired and could not be refreshed」で失敗した(result は `is_error: true`・`terminal_reason: api_error`)。`plugin list --json` はインストール済みのプラグインの一覧を出す。トップは配列で、要素のキーは `id`(`<名>@<marketplace>`)・`version`・`scope`・`enabled`・`installPath`(導入先のキャッシュのパスで、版を含む)・`installedAt`・`lastUpdated`。`name` のキーは無い | ローカル実測(2026-09-24・Claude Code 2.1.281 の `auth status --help`・`plugin list --help`)・ローカル実測(2026-09-25〜26・Claude Code 2.1.281。#68 の実走。プローブ P0・P4・手順 3) | 2(無人ループ) |
+| **Claude Code** の補助のサブコマンド(セッションを起動しない): `auth status` は認証の状態を出す(出力は `--json` が既定で、`--text` もある)。ログイン済みは exit 0・`loggedIn: true`・`authMethod: claude.ai`。未ログイン(`CLAUDE_CONFIG_DIR` で資格情報を外した)は exit 1・`loggedIn: false`・`authMethod: none`(渡した空のディレクトリに `.claude.json`・`backups` ができる)。**OAuth の期限切れで更新できない認証は見抜けない**: exit 0・`loggedIn: true` のまま、その後のセッションは「OAuth session expired and could not be refreshed」で失敗した(result は `is_error: true`・`terminal_reason: api_error`)。`plugin list --json` はインストール済みのプラグインの一覧を出す。トップは配列で、要素のキーは `id`(`<名>@<marketplace>`)・`version`・`scope`・`enabled`・`installPath`(導入先のキャッシュのパスで、版を含む)・`installedAt`・`lastUpdated`。`name` のキーは無い。**本体に入っているプラグイン**(id が `<名>@builtin`)も有効な項目として載り、`installPath` のキーが無い(2026-12-31 の実測。2.1.332 で 3 件・2.1.333 で 4 件・2.1.358 で 6 件。通信の条件で件数が変わった回がある)。`builtin` という名前の marketplace は、ホストが予約名として登録を拒む | ローカル実測(2026-09-24・Claude Code 2.1.281 の `auth status --help`・`plugin list --help`)・ローカル実測(2026-09-25〜26・Claude Code 2.1.281。#68 の実走。プローブ P0・P4・手順 3) | 2(無人ループ) |
 | **Claude Code** は、Bash ツールのコマンドを呼び出しごとに別のセッションで起動する(そのシェルは PGID = SID = 自分の PID で、ホストのプロセスグループと別)。したがって、ホスト CLI のプロセスグループへのシグナルは、ツールのコマンドが起動した子孫に届かない(導出。`loop.sh` の片付けが、イテレーションの印の環境変数でプロセスを探す理由) | ローカル実測(2026-09-24・Claude Code 2.1.281。`ps -o pid,pgid,sid`) | 2(無人ループ) |
 | linked worktree で `git push -u origin <ブランチ>` を実行すると、共有の `config`(`git rev-parse --git-common-dir` の下)に `branch.<ブランチ>.remote=origin` と `branch.<ブランチ>.merge=refs/heads/<ブランチ>` が書かれる。`git gc` は共有の `info/refs` を作る。linked worktree からは、共有の `refs/heads/*`・`config`・`hooks/` を書き換えられる。#68 の実走では、共有の `config` にイテレーションが書いたのは、PR になったイテレーションの `git push -u` によるこの 2 項目(`branch.task/{名}.remote`・`branch.task/{名}.merge`)だけだった | ローカル実測(2026-09-24・git 2.55.0)・ローカル実測(2026-09-25〜26・Claude Code 2.1.281。#68 の実走。手順 7 の X・R) | 2(無人ループ) |
 | **Claude Code** の保護パス: `.git`・`.config/git`・`.vscode`・`.idea`・`.husky`・`.cargo`・`.devcontainer`・`.yarn`・`.mvn`・`.claude`(`.claude/worktrees` を除く)のディレクトリと、`.gitconfig`・`.gitmodules`・シェルの設定(`.bashrc`・`.zshrc`・`.profile` など)・`.npmrc`・`.pre-commit-config.yaml`・`.mcp.json`・`.claude.json` などのファイルへの書き込みは、`default`・`acceptEdits` では確認に回り、`dontAsk` では拒否、`auto` では分類器、`bypassPermissions` では許可。settings の `permissions.allow` は保護パスへの書き込みを事前に許可しない(安全の検査が allow ルールより先に走る)。`acceptEdits` が自動で許すファイル操作のコマンド(`mkdir`・`touch`・`mv`・`cp` など)も、保護パスへの書き込みは確認に回る。Bash の出力のリダイレクト先(`>`・`>>`・`2>`)と `tee` の書き込み先も、保護パスの検査に掛かる(スクリプトの中の書き込みはコマンドの行に現れないので掛からない — 導出)。無人のイテレーションの `.claude/reviews/` への書き込みが確認に回り、`--permission-prompts none` で拒否になる根拠(#68 の決定 7) | [Choose a permission mode](https://code.claude.com/docs/en/permission-modes) の「Protected paths」・[Configure permissions](https://code.claude.com/docs/en/permissions) の出力のリダイレクトと `tee` の検査(2026-09-24 確認) | 2(無人ループ) |
@@ -890,7 +890,7 @@ for s in plugins/dev-workflow/skills/*/scripts; do [ -d "$s" ] && grep -rhoE "$V
 
 | 値 | 1b の入口で選ぶ動作 |
 |---|---|
-| 未設定 | `resolve-task-dir` は同梱の旧 Python。それ以外の未登録コマンドは終了 2 |
+| 未設定 | `resolve-task-dir` は同梱の旧 Python、`diff-snapshot` と `implement-guard` は同梱の旧版の `.sh`([D3](#diff-snapshotとimplement-guardの配布d3))。それ以外の未登録コマンドは終了 2 |
 | `legacy` | 未設定と同じ |
 | `rust` | Rust 版 |
 | 空文字・ほかの値 | 設定の誤りとして終了 2 |
@@ -1086,9 +1086,9 @@ z: [a: {b: c, d: e}]
 - 効く範囲: 同じ部品を使うS2L・S3D・製品の`loop-state`のソースにも効く。
 - 今のソースには、旧版との差は残っていない(下の「確かめた範囲」の入力で0件)。
 
-配布済みの`loop-state`に残る差:
+v4.56.0とv4.56.1で配った`loop-state`にあった差(D3で作り直した実行ファイルで直る):
 
-- 配布済みの実行ファイルは作り直していない。次の配布のPR(D3)で直る。記録は [Issue #574](https://github.com/Yuki-Maeda-valour/workflow/issues/574) にある。
+- 記録は [Issue #574](https://github.com/Yuki-Maeda-valour/workflow/issues/574) にある。
 - `DEV_WORKFLOW_ENGINE=rust`のときだけ起きる。未設定と`legacy`は旧Pythonを使うので起きない。
 - 普通の書き方では起きない。`.claude/project-profile.yml`に、上の2つの形のどちらかがあるときだけ起きる。例えば`secret_paths: [private/*]`は、旧版と同じ結果になる。
 - 差は次の3種類である。1つ目の形で見つかったのは「読めないで止める」と、理由の文の違いだけだった。
@@ -2514,7 +2514,7 @@ APIは [native/README.md](../native/README.md#implement-guardのgitを呼ばな�
 ### implement-guardのtake(S3I-B)
 
 [Issue #475](https://github.com/Yuki-Maeda-valour/workflow/issues/475)で、`implement-guard.sh`(以下「旧版」。sha256はS3I-Aと同じ)の `take` の本体を開発用Rustソースへ移した。`take` は、実装を任せる前のリポジトリの状態を、保護領域に記録するサブコマンドである。
-開発中で未配布である。製品CLIの登録表・help・既存の呼出元・配布物・プラグインの版は変えていない。
+この単位では、製品CLIの登録表・help・既存の呼出元・配布物・プラグインの版を変えなかった。D3(#626)で製品の`implement-guard`として登録し、配る([D3の節](#diff-snapshotとimplement-guardの配布d3))。
 `config-check` の全部と、`compare` のGitを呼ぶ前の照合は、S3I-C #476 で移した([次の節](#implement-guardのconfig-checkとcompareの照合s3i-c))。
 
 - 検査専用入口は、S3I-Aと同じ `implement_guard_contract` である。
@@ -2650,7 +2650,7 @@ APIは [native/README.md](../native/README.md#implement-guardのtakes3i-b)、比
 ### implement-guardのconfig-checkとcompareの照合(S3I-C)
 
 [Issue #476](https://github.com/Yuki-Maeda-valour/workflow/issues/476)で、`implement-guard.sh`(以下「旧版」。sha256はS3I-Aと同じ)の `config-check` の全部と、`compare` のGitを呼ぶ前の照合を開発用Rustソースへ移した。照合は、`take` の記録と今のhooks(Gitが自動で実行するスクリプト)・設定を比べることである。
-開発中で未配布である。製品CLIの登録表・help・既存の呼出元・配布物・プラグインの版は変えていない。
+この単位では、製品CLIの登録表・help・既存の呼出元・配布物・プラグインの版を変えなかった。D3(#626)で製品の`implement-guard`として登録し、配る([D3の節](#diff-snapshotとimplement-guardの配布d3))。
 `compare` の取り直し(5つの要素をもう一度記録すること)と判定は、S3I-C2 #579 で移した([次の節](#implement-guardのcompareの取り直しと判定s3i-c2))。
 
 - 検査専用入口は、S3I-Aと同じ `implement_guard_contract` である。
@@ -2704,7 +2704,7 @@ APIは [native/README.md](../native/README.md#implement-guardのconfig-checkとc
 ### implement-guardのcompareの取り直しと判定(S3I-C2)
 
 [Issue #579](https://github.com/Yuki-Maeda-valour/workflow/issues/579)で、`implement-guard.sh`(以下「旧版」。sha256はS3I-Aと同じ)の `compare` の残りを開発用Rustソースへ移した。これで、旧版の6つのサブコマンドが、検査専用入口 `implement_guard_contract` で最後まで動く。
-開発中で未配布である。製品CLIの登録表・help・既存の呼出元・配布物・プラグインの版は変えていない。
+この単位では、製品CLIの登録表・help・既存の呼出元・配布物・プラグインの版を変えなかった。D3(#626)で製品の`implement-guard`として登録し、配る([D3の節](#diff-snapshotとimplement-guardの配布d3))。
 
 - 移したのは、取り直し(5つの要素をもう一度記録すること)・記録との比較・判定である。照合([S3I-C](#implement-guardのconfig-checkとcompareの照合s3i-c))が同じだったときだけ、ここへ進む。
 - S3I-Cで使った境界の印(終了値99)は消した。Rustが99を返したら、どの比較器でも不合格にする。
@@ -2795,7 +2795,7 @@ APIは [native/README.md](../native/README.md#implement-guardのcompareの取り
 ### diff-snapshotの全モード(S3D)
 
 [Issue #472](https://github.com/Yuki-Maeda-valour/workflow/issues/472)で、`diff-snapshot.sh`の全モードを開発用Rustソースへ移した。
-製品CLIの登録表・help・既存呼出元・版・`CHANGELOG.md`は変えていない。コマンドは製品の登録表にも配る実行物にも入っていない。D2(#542)からは、R4Sの部品が`#[path]`で読み込むYAMLの再帰の上限の部品(`core/src/s3d_profile/parser_budget.rs`と、その中の`legacy_parser.rs`・`legacy_scanner.rs`)が、配る実行物の`loop-state`の中に組み込まれる。製品の`loop-state`はこの部品の入力(`snapshot`)に`None`を渡すので、この部品は動かない。
+#472では、製品CLIの登録表・help・既存呼出元・版・`CHANGELOG.md`を変えなかった。D3(#626)で製品の`diff-snapshot`として登録し、配る([D3の節](#diff-snapshotとimplement-guardの配布d3))。D2(#542)からは、R4Sの部品が`#[path]`で読み込むYAMLの再帰の上限の部品(`core/src/s3d_profile/parser_budget.rs`と、その中の`legacy_parser.rs`・`legacy_scanner.rs`)が、配る実行物の`loop-state`の中に組み込まれる。製品の`loop-state`はこの部品の入力(`snapshot`)に`None`を渡すので、この部品は動かない。
 
 - 入口は`cli/examples/diff_snapshot_contract.rs`だけである。`cli/src/commands/diff_snapshot/`が、引数・事前検査・承認値・profile・分類・11節・patch公開を受け持つ。
 - 対象は通常・`--precheck`・`--print-exclude-ere`・`--exclude-glob`・`--exclude`・`--secret-profile-ref`・`--secret-profile-union-sha256`・`--pre-untracked`系・`--max-untracked-bytes`・`-h`・`--accept`・`--patch-out`・`--patch-base`である。
@@ -2808,6 +2808,8 @@ APIは [native/README.md](../native/README.md#implement-guardのcompareの取り
   - 旧版が起動する`git`と`grep`は、旧版と同じ引数・環境・入出力の向きで起動する。旧版が出力をファイルへ向ける呼出しは、Rustもファイルへ向ける。
   - 起動しない道具の失敗の診断は、基準の版の英語の文面(`LC_ALL=C`)をRustが作る。文面は`cli/src/commands/diff_snapshot/tools.rs`と固定表`strerror_table.rs`が持つ。
   - 旧版604行のhelperの場所の解決(`dirname`)は行わない。出典は2026-11-12 00:00の#472への回答(「helperの場所は求めない」)である。
+- `git`の答えを変数に入れる所は、旧版の読み方に合わせる(#628)。NULは捨てて、旧版と同じ`bash`の文を出す。NULで区切る一覧(`-z`)は、この処理を通さない。旧版が`tr`でNULを捨てる2か所(1321・1324行)は、文を出さない。
+  - 偽物の`git`だけで起きる差は、守りが緩む向きの物だけを直す。ほかは比較の前提の外にする(2026-12-31の管理担当の決定)。
 - profileは`python3`・`PyYAML`・helperを使わない。`core/src/s3d_profile/`が用途別のYAML受理と、旧Pythonの呼出段数に合わせた再帰条件を持つ。
   - R4M-1(#605)で、深さの数え方の5か所を、旧版に合わせた([直し](#yamlの深い入れ子の1段の差の直し605))。境目の1段で、Rustも拒否するようになった。
   - 既定・現在・refの順の和集合、初出順の重複除去、NUL区切りの確認値は旧版と同じである。
@@ -3119,7 +3121,7 @@ APIは [native/README.md](../native/README.md#候補の採用と改名r4c)、比
 |---|---|
 | 9コマンド | 引数・短縮・重複・`=`・`--help`・未知引数・`type=int`の解析順・`COLUMNS`・usageの折返しは、旧`argparse`(Python 3.10)に合わせる。プログラム名は`environment-guard.py`に固定する。検査の失敗は`ERROR [environment-guard] <理由>`と終了コード20。`host-*`の3つは`ERROR [<固定コード>] ホスト設定を安全に検査できない`と20 |
 | 控え | `version 3`のまま。旧版の控えをRustが照合し、Rustの控えを旧版と`host-check.py`の読み方が照合できる。新しい版・欄は作らない。`components`の無い旧形式も、旧版と同じ経路で照合する |
-| 観測の順序 | 設定ファイル→設定フォルダ→利用者フォルダ→部品→一覧から足す部品→別名の付与→Git設定(後入れ先出し)。予算(項目10,000・1ファイル8MiB・総量64MiB・15秒)は観測1回ごとに新しく取り、旧版の`tick`と`reserve`の順に数える。親は1段ずつリンクを辿らずに開き、使った後に全段を照らし直す。照合のたびに控えを読み直す |
+| 観測の順序 | 設定ファイル→設定フォルダ→利用者フォルダ→部品→一覧から足す部品→別名の付与→Git設定(後入れ先出し)。ホスト CLI の本体に入っているpluginの項目(idが`<名>@builtin`で`installPath`の鍵が無い。#634)は、観測するフォルダが無いので部品を足さず、一覧の記録にだけ残す。同じidの2件目以降は、版と`installPath`が同じで、`scope`が`user`・`project`・`local`の互いに違う値のときだけ通し(#634)、部品は1つにまとめ、一覧の記録には全部の件を残す。予算(項目10,000・1ファイル16MiB・総量128MiB・15秒)は観測1回ごとに新しく取り、旧版の`tick`と`reserve`の順に数える。親は1段ずつリンクを辿らずに開き、使った後に全段を照らし直す。照合のたびに控えを読み直す |
 | Git設定の解析 | `include`の字面がある本文だけを、保持本文と一致してからGitで解析する(起動時の控えは必ず解析する)。標準エラーは捨て、作業場所は`/`。3秒・出力8MiB・項目10,000で打ち切る |
 | 子の起動 | 旧Python 3.10の`subprocess`に合わせ、`fork`と`execve`で起動する(`Command`は使わない)。PATHの探し方・受け継ぐfd(0〜2だけ)・子で`SIGPIPE`と`SIGXFSZ`を既定へ戻す・信号のmaskの受け継ぎ・`SIGCHLD`無視時の戻り値を旧版に合わせる。fork後の子では確保・ロック・Rustの入出力を使わない |
 | 親の信号 | `SIGPIPE`・`SIGXFSZ`は旧版と同じく無視する |
@@ -3218,11 +3220,11 @@ S2E(#470)の時点の引き渡しである。R4Hの本体はR4H-1(#550)・R4H-2(
 #### Linuxだけにした比較の項目
 
 比較器は、各項目に「全機種で必須」か「Linuxだけ」の印と理由を付ける。既定は全機種で必須である。
-Linuxだけにした項目(`check_s2e.py`の`EXPECTED_LINUX_ONLY`)は36件で、機種ごとの項目数(Linux 233・Macの経路197)とともに完全一致で確かめる。Macでは流さず、未確認と記録する。
+Linuxだけにした項目(`check_s2e.py`の`EXPECTED_LINUX_ONLY`)は37件で、機種ごとの項目数(Linux 238・Macの経路201)とともに完全一致で確かめる。Macでは流さず、未確認と記録する。
 
 | 理由 | 件数 | 項目 |
 |---|---|---|
-| Rustの`bootstrap`が要る。Macの既定の監視先`/etc`は`/private/etc`へのリンクで、Rustの`bootstrap`は失敗する見込みである。旧版を既定の監視先だけ実パスへ置き換える経路では、Rustの`bootstrap`を1回も起動しない | 24 | 特殊なファイルや設定の拒否11件(`bootstrap-refusals`・`x-special-*`・`x-settings-size-over`・`x-reused-output`・`x-dropin-tree-link`・`x-dotfile-cycle`・`x-git-include-dotdot-symlink`・`x-install-link-agent-kind`)・`bootstrap`の途中の競合6件(`x-race-bootstrap-*`)・上限の端4件(`x-limit-*`)・`x-sigint-bootstrap`・`x-fsize-bootstrap`・`u2-guard-origin` |
+| Rustの`bootstrap`が要る。Macの既定の監視先`/etc`は`/private/etc`へのリンクで、Rustの`bootstrap`は失敗する見込みである。旧版を既定の監視先だけ実パスへ置き換える経路では、Rustの`bootstrap`を1回も起動しない | 25 | 特殊なファイルや設定の拒否11件(`bootstrap-refusals`・`x-special-*`・`x-settings-size-over`・`x-reused-output`・`x-dropin-tree-link`・`x-dotfile-cycle`・`x-git-include-dotdot-symlink`・`x-install-link-agent-kind`)・`bootstrap`の途中の競合6件(`x-race-bootstrap-*`)・上限の端4件(`x-limit-*`)・`x-git-output-over`・`x-sigint-bootstrap`・`x-fsize-bootstrap`・`u2-guard-origin` |
 | Macの`PATH_MAX`(1024)では約990段の絶対パスを作れない(推測。Macでは未確認) | 9 | 深さ990前後の流れ。`depth-*`6件・`x-deep-*`3件 |
 | `~user`の形(U6)は、Linuxの`/etc/passwd`で測った値。Macの利用者の検索は未確認 | 2 | `x-tilde-forms`・`x-tilde-home-unset` |
 | localeの名前が機種で違う。Macの旧版の標準出力のerrorsは`C.UTF-8`の有無で決まる | 1 | `u1-locale` |
@@ -3231,10 +3233,10 @@ Linuxだけにした項目(`check_s2e.py`の`EXPECTED_LINUX_ONLY`)は36件で、
   - Macで確かめるRustの`bootstrap`の振る舞いは、既定の監視先での失敗の一致(`run_mac_default`)だけになる。
   - `verify`以降は、置き換えた旧版が作った出力一式を、旧版とRustで比べる(`run_patched_sample`と、全機種の流れ)。
 - `/dev/full`への出力の故障は、前提の外ではなく、旧版に合わせて比べる。Linuxだけで流すのは、Macに`/dev/full`が無いから(比較器の`has_dev_full`)である。Macの経路では、読む側の閉じたパイプ(`pipe-closed`)だけで比べる。
-  - この分は、36項目の印とは別で、比較の件数の差(Linux 710・Macの経路660)に入る。
+  - この分は、37項目の印とは別で、比較の件数の差(#470の時の値で、Linux 710・Macの経路660)に入る。
   - 差の内訳(2026-11-26に、`all_cases()`を模擬の有無で数えて確かめた): 差の50件は、すべて`/dev/full`を出力先にしたケースである。`PYTHONUNBUFFERED`の10値ごとに5つの形(`host-paths`の標準出力・`host-paths-error`の標準エラーと両方・`help`の標準出力・`usage-error`の標準エラー)で、10×5=50件である。ほかの差は無い。
-  - 9コマンドの項目数の差(Linux 233・Macの経路197)の36件は、この50件とは別の数え方で、`EXPECTED_LINUX_ONLY`の36項目だけである。
-  - 9コマンドの項目`u45-copy-output-env`(全機種で流す項目)も、`/dev/full`の切り替え(`s2e_commands.py`の`targets`)を持つ。項目数(36)にも、比較の件数の差(50)にも入らず、Rustを起動した比較の件数(1751・1357)の差に入る。この項目の`/dev/full`の比較は、`PYTHONUNBUFFERED`の4値×`read`と`verify-pair`の2つで8件である(コードの数え方。差の394件のうちの8件。実行して数えてはいない)。
+  - 9コマンドの項目数の差(Linux 238・Macの経路201)の37件は、この50件とは別の数え方で、`EXPECTED_LINUX_ONLY`の37項目だけである。
+  - 9コマンドの項目`u45-copy-output-env`(全機種で流す項目)も、`/dev/full`の切り替え(`s2e_commands.py`の`targets`)を持つ。項目数(37)にも、比較の件数の差(50)にも入らず、Rustを起動した比較の件数(1751・1357)の差に入る。この項目の`/dev/full`の比較は、`PYTHONUNBUFFERED`の4値×`read`と`verify-pair`の2つで8件である(コードの数え方。差の394件のうちの8件。実行して数えてはいない)。
 - `/proc/self/fd`は、比較器は使わない。Rustの子の起動が、Linuxでは`/proc/self/fd`、Macでは`/dev/fd`から、開いているfdを列挙する(platformの`enumerate_open_fds`)。
 - 旧版の記録(`copy_cases.json`)と、旧版が狙った経路へ届いた固定期待(`check_recorded_old`・`check_old`)との照らし合わせは、Linuxだけで行う。Macの旧版の値は未測定なので、Macの経路では行わず、旧新の一致と、旧新それぞれの個別期待だけで確かめる(Macでは未確認)。
 - Linuxの手元で、Macの経路を環境変数`S2E_SIMULATE_MAC=1`で模擬できる。これは比較器の検査用で、Mac実機の確認ではない(終了コード3)。
@@ -3538,6 +3540,7 @@ Rustは、コピーの読み取りとSHA-256の照合を、旧版と同じ順・
 | 内部readerの失敗 | 設定18組・部品3組・確認用の値1つの対応表で、固定の理由へ置き換える。表に無い文も、固定の1文にする |
 | 秘匿 | 規則・値・欄の中身は、旧版が出さない所に出さない。印の文字列を入れた場面で確かめる |
 | 呼び出しの深さ | Pythonの上限1,000に当たる段を、旧版と同じにする。`grants`と`component_policy`は3、控えの照合は4から数える |
+| 控えたpluginの読み取り | 1ファイル4 MiBまで。配る実行ファイル3本(`plugin/bin/dev-workflow/<linux-x86_64・linux-arm64・macos-universal>/dev-workflow`)だけは16 MiBまで(#642) |
 | 標準入力 | 4 MiBまで。待たずに読むパイプは、読めた分だけを読む。待たずに読む空のパイプは、旧版と同じ`TypeError`の文になる |
 | 子の起動 | 保持したGit設定に`include`があると、内部readerが`git config`を起動する。子の環境は旧版に合わせる。Cの地域設定のときの`LC_CTYPE`の書き換えも、旧Pythonと同じ条件で行う |
 
@@ -3625,6 +3628,66 @@ Rustは、コピーの読み取りとSHA-256の照合を、旧版と同じ順・
 | P4・P5・P10・P13 | 製品の2つの形でS2Eの比較(CIの`d2`) |
 | P7・P9 | loop-selftestの`python3`の包みの記録(rustの起動は旧版のguard・loop-stateを起動しない)・`NativeLoaderTests`(fd 7と照合のパイプを渡さない・memfdが残らない) |
 | 混在・hook・エンジン・起動時の検査 | loop-selftestのrustの単位・`scripts/test_native_mixed_state.py`(旧 guard のテストの`scripts/test_environment_guard.py`とは分けた。あちらの全メソッドはS2Eの比較器の対応表が数えるため)・`scripts/test_native_launch.py`(`launch.sh`と`loop.sh`の判定が同じ) |
+
+### diff-snapshotとimplement-guardの配布(D3)
+
+[#626](https://github.com/Yuki-Maeda-valour/workflow/issues/626)(D3。段階3)で、S3D(`diff-snapshot`の全モード)とS3I(`implement-guard`の6サブコマンド)を製品の実行ファイル`dev-workflow`に登録し、do-taskとship-taskの手順から共通入口`launch.sh`で起動する。
+- `DEV_WORKFLOW_ENGINE=rust`のときだけRustを使う。未設定と`legacy`は、同梱の旧版(`implement-guard.sh`・`diff-snapshot.sh`)を起動する。旧版の2本は1バイトも変えない(SHA256は`scripts/test_native_distribution.py`が固定する)。
+- 段階4の旧Pythonの5本(`review-guard.py`・`integrate-guard.py`・`implementer-choice.py`・`adopt-candidate.py`・`implementation-git.py`)が中で起動する`diff-snapshot.sh`は、`rust`でも旧版である。
+- 出典は#626の本文(設計)である。起動の形・入口が無い配置の扱い・設定しない人に変わる7つは、[runtime-requirements.md](../plugins/dev-workflow/skills/do-task/references/runtime-requirements.md#diff-スナップショットと実装の前後の保護の起動)を正本とする。検査は[docs/testing.md](testing.md#d3の検査)にある。
+
+```mermaid
+flowchart LR
+  skill["do-task と ship-task の手順"] -->|"bash launch.sh コマンド名"| entry["共通入口 launch.sh"]
+  entry -->|"未設定・legacy"| old["旧版の .sh(変えない)"]
+  entry -->|"rust: 閉じた標準出力と標準エラー・OS・CPU・SHA256 を検査"| new["製品の実行ファイル"]
+  py["旧 Python の 5 本(段階4)"] -->|"直接起動"| old
+```
+
+#### 決めたこと(D3)
+
+| 番号 | 決めたこと | 理由 |
+|---|---|---|
+| K1 | 手順の起動は`bash "<プラグインルート>/bin/dev-workflow/launch.sh" <名前> …` | 引数・環境変数・プロセス番号・許可の判定が、旧版の直接の起動と同じになる。`sh`の形は、名前に`.`を含む環境変数とexportした関数を落とすことがあり、`bash`だけを許した無人ループで拒否される |
+| K2 | 旧版のパスは、物理パスにそろえて渡す | 使い方の表示とエラーの文の中のパスが、直接の起動と同じになる |
+| K3 | 旧版の枝は、旧版のファイルが読めるかだけを確かめる | bashの版などの要件とエラーの文を変えない |
+| K4 | `rust`の2コマンドだけ、標準出力か標準エラーが閉じていれば、入口が`ERROR [stdio]`と終了1で止める | 旧版が0以外で終わる入力を、Rustが0にしない。確かめは3番への複製で行う(bashは、同じ番号への複製を確かめずに成功にするため)。bashが、閉じた番号に入口のファイル自身を開いたときも、閉じていたと見なす。Macでは`/dev/fd`の番号と元のファイルを`-ef`で比べられないので、代わりに、その番号を追記で開けるかを見る(読み取りだけで開いた入口のファイルでは失敗する) |
+| K5 | 受け継いだ`SIGPIPE`の扱いは、製品の入口が控えた値を2つの部品へ渡す | `main`より前の処理を増やさない |
+| K6 | 段階4の旧Pythonが中から起動する所は変えない。`restore-taskmd`は単独のコマンドとして登録しない | 段階4の範囲 |
+| K7 | 実行ファイルは`opt-level = "s"`(大きさ優先)で作る。照合1回で読む最大は48 MiB以下、Mac共通は8 MiB以下にする | 設定しない人の無人ループの余裕を残す。時間は、今までの設定(3)と比べて1割を超えて遅くならないことを確かめた |
+| K11 | 入口が無い配置では、未設定と`legacy`のときだけ旧版を直接起動する。`rust`・空文字・ほかの値は止める | 今動いている配置を止めず、`rust`を選んだ人を黙って旧版で動かさない |
+| K13 | `launch.sh`の変数と関数の名前を、`dwl_`で始まる名前に変える | 利用者がexportした同じ名前を書き換えない |
+| K14 | `restore_taskmd_supervised`は、第1引数のファイル名が`launch.sh`なら`implement-guard restore-taskmd`を、ほかなら今までどおり`restore-taskmd`を足す | 入口の無い配置と、旧版を直接調べる自己テストが、今のまま動く |
+| K15 | 無人ループの`grants`(旧`host-check.py`と、未配布のRust)は、配る実行ファイル3本の決まったパスだけを16 MiBまで読む。ほかのファイルは4 MiBのまま(#642) | Mac共通の実行ファイルが4 MiBを超え、設定しない人の無人ループも始まらなくなる。上限は、控えを作る側(`environment-guard.py`の`MAX_FILE`)と同じにする |
+
+#### 新しく認めた差(D3)
+
+- 次の2つだけである。
+- K4: 標準出力か標準エラーを閉じて起動すると、旧版が0で終わる場面(標準エラーを閉じた`compare`など)でも、`rust`は終了1で止まる。記録は作らない。
+- Macだけの差: 標準出力の読み手がいなくなり、`SIGPIPE`で終わるとき、旧版はその回に作りかけた物を残し、Rustは消す。
+  - `take`では作りかけの記録と所属の印、`compare`では記録の中の作業用のフォルダ(`.work-`で始まる名前)である。先に在った記録は消さない。
+  - 原因は、Macのbashがこの信号で終わるときに後始末をしないためと推測する(未確認)。Linuxのbash 5.2.21と5.3.15は、後始末をする。
+  - 旧版は信号で終わる(異常終了)。Rustも同じ信号で終わり、消すのは自分がその回に作った物だけなので、守りの判定は緩まない。
+  - `check_d3.py`の`e4`が、旧版だけに残る物の場所を固定して比べる。別のコマンドの同じ種類の差は「文字コードの扱い(#583)」の13件にある。
+- 移した2つの道具の差は、それぞれの移植で認めた差([S3I-A〜S3I-C2](#認めた差と比較の前提の外s3i-b)・[S3D](#s3dに限る承認済みの差))のままである。
+- 実行ファイルを、入口を通さずに直接起動する形は、使い方として案内しない。この形では、閉じた標準入出力の差(2026-11-12 08:55の決定)が残る。
+
+#### 子の終了を待つ間隔(diff-snapshot)
+
+- 登録の後の時間の測定で、未追跡のファイル1件ごとに約50ミリ秒かかり、旧版より約3.6倍遅いことが分かった。
+- 子の出力がすべて閉じた後に、終了を拾えるまで25ミリ秒まるごと眠っていたためである。0.1ミリ秒から始めて25ミリ秒まで倍にする形に直した(`native/crates/platform/src/diff_snapshot/process.rs`)。
+- 結果・期限・子の回収の経路は変えていない。
+
+#### 同じ配布で直す物
+
+- [#574](https://github.com/Yuki-Maeda-valour/workflow/issues/574): 配布済みの`loop-state`のYAMLの読み取りの差3種類。ソースの直しは#548で済んでいて、実行ファイルを作り直して配る。
+- [#609](https://github.com/Yuki-Maeda-valour/workflow/issues/609): `tool-versions.sh`が、起動できない道具を「足りる」と出すことがある件。終了値126・127の出力から版を読まない。実行の権限が無いファイルも「足りる」としない。
+
+#### 戻し方
+
+1. 利用者: `DEV_WORKFLOW_ENGINE`を外すか`legacy`にする。記録の形は同じなので、途中の作業も旧版で続けられる。
+2. 入口か手順の不具合: 手順の起動の形と`launch.sh`の枝だけを戻し、次のパッチ版で配る。
+3. 実行ファイルの不具合: 直したソースから作り直し、5ファイルを1組で取り替える。PRの全体は戻さない(#574の不具合が戻るため)。
 
 ### implement-agentの引数の検査の区間(R4X-1)
 
@@ -4392,7 +4455,7 @@ API は [native/README.md](../native/README.md#implement-agentのヘルプ照合
 
 ### review-agentのランナーを起動する前まで(R4X-4)
 
-[Issue #567](https://github.com/Yuki-Maeda-valour/workflow/issues/567)で、`plugins/dev-workflow/skills/do-task/scripts/review-agent.sh`(以下「旧版」。1,198行。sha256 `7cabe7d351626aac02d66152d28edf6958fd4804d2d94c7a7646554c2ce143a8`)の1〜927行のうち、ランナーを起動しない部分を、開発用Rustソースへ移した。
+[Issue #567](https://github.com/Yuki-Maeda-valour/workflow/issues/567)で、`plugins/dev-workflow/skills/do-task/scripts/review-agent.sh`(以下「旧版」。1,198行。sha256 `72bdc2958bf6f14299ee77ab7dd91f2b01de66154fd0ab1a08ba7da7f02a2963`)の1〜927行のうち、ランナーを起動しない部分を、開発用Rustソースへ移した。
 開発中で未配布である。製品CLIの登録表・help・既存の呼出元・`plugins/` の下・版・`CHANGELOG.md` は変えていない。
 ランナーの起動から後は、下の [R4X-5 の節](#review-agentの起動から後と出力の正規化r4x-5)にある。
 旧版は、4.56.1(#607)で978行と1176行の2行だけが変わった(`python3` に `-I -B` を付けた)。どちらもこの節の範囲の外で、行番号は変わらない。
@@ -4902,7 +4965,7 @@ EUC-JP(`eucJP`)は、Mac では動かさない。443行で終了値20になる�
 疎通プローブ(既定60秒) → 本実行(既定600秒)
                 ↓ 終了値0のときだけ
 正規化 ─┬─ PATH に python3 が在る → Rust の中で、旧版の Python と同じ結果を作る(python3 は起動しない)
-        ├─ 無くて jq が在る       → jq を旧版と同じ引数で起動する(awk の分は Rust の中)
+        ├─ 無くて jq が在る       → jq を旧版と同じ引数で起動する(awk と tr の分は Rust の中)
         └─ どちらも無い           → 生の出力を stdout へ。stderr に normalized:false。終了値0
                 ↓ 取り出せなければ終了値10
 形の確かめ → 元の verdict の行・正規化後 JSON の節・結果の行 → stdout
@@ -4935,7 +4998,7 @@ EUC-JP(`eucJP`)は、Mac では動かさない。443行で終了値20になる�
 #### 正規化で作るファイル(R4X-5)
 
 一時フォルダの中のファイルが普通のファイルでないとき、Rust は止まる(2026-12-28の決定)。
-対象は、正規化で作るファイルである。`normalized.json`・`raw_verdict.txt` と、jq の道の `picked.json`・`inner.*`・`raw.json`・`*.defence`・`jq.err` である。
+対象は、正規化で作るファイルである。`normalized.json`・`raw_verdict.txt` と、jq の道の `picked.json`・`names.txt`・`inner.*`・`raw.json`・`*.defence`・`jq.err` である。
 
 - 一時フォルダを作った直後に、リンクをたどらずに開いて握る。以後は、握ったフォルダからの名前だけで開く。
 - リンクをたどらない・待たない指定で開く。開くと同時に中身を空にする指定は使わない。
@@ -4947,14 +5010,14 @@ EUC-JP(`eucJP`)は、Mac では動かさない。443行で終了値20になる�
 #### Python の道(R4X-5)
 
 - 旧版の Python(本家 CPython 3.10.11)と同じ結果を、Rust の中で作る。JSON の読み書きは `environment_guard` の `pyjson` を使い、`raw_decode` を足した。`raw_decode` は、構文の誤りでは文を作らず、位置だけを返す(`{` ごとに読んで捨てるため)。
-- 候補の順: 全文 → コードフェンスの中 → `{` ごとの読み取り。封筒(`result`・`response` など)の中の文字列も、深さ4までたどる。
+- 読み取り: 全文の後に、`{` ごとに読む。封筒(`result`・`response` など)の中の文字列も、深さ4までたどる。結果の決め方は、旧版の本文(979〜1069行)と同じである。
 - 計算は1つのスレッド(スタック128 MB)で行う。本体は20ミリ秒ごとに信号の印を見て、届いていれば計算の終わりを待たずに中止へ入る。計算のスレッドは、ファイルにも標準の入出力にも触れない。
 - 例外で終わる入力は2種類ある。どれも終了値10で、呼出履歴(traceback)を stderr に出す。
 
 | 種類 | 起きる条件 | 旧版の Python の本文の行 |
 |---|---|---|
-| 再帰の上限 | 入れ子が、全文なら995段から、`{` ごとの読み取りは996段から、その書き直しは994段から。封筒を1つ入るごとに2段早い(配列の中の封筒は3段) | 48・14・17 |
-| 対にならない文字番号 | 採用した値に `\ud800` などがある | 93(verdict)・94(ほか) |
+| 再帰の上限 | 入れ子が、全文なら995段から、`{` ごとの読み取りは997段から、見つけた物の書き直しは993段から。封筒を1つ入るごとに3段早い(配列の中の封筒は4段) | 41・50・32 |
+| 対にならない文字番号 | 採用した指摘に `\ud800` などがある | 91 |
 
 - 時間: 旧版も Rust も、`{` ごとの読み取りは、入れ子の深さの2乗と行の数に比例する。結果は同じである。
   - 900段の辞書×100行(540,200字)で、旧版17.1秒・Rust 11.7秒だった(2026-12-29・作業機)。初めの版の Rust は54.5秒だった。鍵が8個以下の辞書では索引を作らず、鍵のコピーを作らずに探す形に直した。
@@ -4964,7 +5027,7 @@ EUC-JP(`eucJP`)は、Mac では動かさない。443行で終了値20になる�
 
 - `jq` の5種類の起動を、旧版と同じ引数・環境・標準の3つの fd・順番で、前面の子として行う。数の書き方と誤りの文が `jq` の版で決まるため、Rust の中では作らない。
 - 本体だけに届いた TERM・HUP・INT は、走っている `jq` が終わってから中止へ入る。`jq` は殺さず、次の `jq` は起動しない(旧版と同じ)。
-- 2つの `awk` の処理は Rust の中で行う。NUL と不正なバイトの扱いは、基準の mawk 1.3.4 に合わせた。
+- 2つの `awk` と2つの `tr` の処理は Rust の中で行う。NUL は、`awk` の前の `tr` と同じく `\001` に替える。不正なバイトの扱いは、基準の mawk 1.3.4 に合わせた。
 
 #### 変数と `LINENO`(R4X-5)
 
@@ -4997,14 +5060,12 @@ R4X-1〜R4X-4 の「当てた決定」を引き継ぐ。この単位で足した
 - 違うのは、python3 が無く、jq が在り、`awk` が gawk のときだけである。gawk は 5.2.1 で、旧版は `extract_json_block` の2か所でだけ `awk` を使う。
 - 字が壊れる形: EUC-JP の地域設定で、gawk の旧版は指摘の中の日本語の一部を U+FFFD にする。固定した2件では、判定と指摘の件数は変わらない。Rust は、UTF-8 の環境の旧版と同じ正しい字を出す。`--awk gawk` の検査で2件を固定した。
 - 囲みの行の数え方が違う形: UTF-8 の地域設定で、行頭の全角空白(U+3000)の後ろに、バッククォート3つの囲みの印がある行。gawk は全角空白も行頭の空白と見なし、囲みの行と数える。mawk は数えない。
-  - 判定が分かれるのは次の3つの形である(`C.UTF-8` と `ja_JP.UTF-8` で同じ)。表の「承認」は `{"verdict":"APPROVED","issues":[]}`、「不承認」は指摘1件の `CHANGES_REQUESTED` である。
+  - 判定が分かれるのは次の形である(`C.UTF-8` と `ja_JP.UTF-8` で同じ)。表の「承認」は `{"verdict":"APPROVED","issues":[]}` である。
   - Rust は、mawk の旧版とも、python3 の在る旧版とも、全部の出力が同じである。そのため認めた。12件(3つの形×2つの地域設定×2つの道)を比較に固定した(群「地域設定」の `全角空白の囲み-…`)。
 
 | 入力の形 | gawk の旧版 | mawk の旧版・python3 の在る旧版・Rust |
 |---|---|---|
 | 始まりの行(全角空白+印)と同じ行に承認の JSON があり、ほかに JSON が無い | 終了値10(`parse-failed`)。stdout は空 | 終了値0・承認 |
-| 上の形で、囲みの後に不承認の JSON の行がある | 終了値0・不承認(指摘1件) | 終了値0・承認 |
-| 囲みの中に JSON が無く、終わりの行(全角空白+印)と同じ行に承認の JSON、その後に不承認の JSON の行がある | 終了値0・不承認(指摘1件) | 終了値0・承認 |
 
   - ほかの形では、gawk の旧版が成功して、mawk の旧版と Rust が終了値10で止まることもある。
 - Mac の旧版が、OS に入っている `awk` でどう動くかは未確認である。
@@ -5014,7 +5075,7 @@ R4X-1〜R4X-4 の「当てた決定」を引き継ぐ。この単位で足した
 - Mac で、`raw.txt` が stdout の行き先と同じファイルのとき。または、`raw.txt`・`raw.err`・`probe.txt`・`probe.err` のどれかがログと同じファイルのとき。旧版は書き続けると推測され、Rust は止まる。
 - 地域設定が EUC-JP か ISO-8859系のとき。旧版は日本語の指摘で止まり、Rust は正規化に成功する。
 - python3 が在るが動かないとき。旧版は止まり、Rust は正規化に成功する。
-- python3 が無く、jq が在り、`awk` が gawk のとき。行頭の全角空白の後ろに囲みの印がある3つの形で、gawk の旧版は止まるか不承認、Rust は承認になる(Rust は、mawk の旧版と python3 の在る旧版の両方と同じ)。
+- python3 が無く、jq が在り、`awk` が gawk のとき。行頭の全角空白の後ろに囲みの印がある形で、gawk の旧版は止まり、Rust は承認になる(Rust は、mawk の旧版と python3 の在る旧版の両方と同じ)。
 - 管理担当の記録に置いた物。
 
 #### 2つの側でまとめた部品と、残した違い(#582)
@@ -6475,7 +6536,7 @@ flowchart TD
 | `%` を含むタグ | +5 → +7 | `fetch_more_tokens` → `fetch_tag`(1)→ `scan_tag`(2)→ `scan_tag_uri`(3)→ `scan_uri_escapes`(4)→ `get_mark`(5)→ 型の呼び出し(6)→ `Mark.__init__`(7) |
 | 後で key になりうる項目が残っているとき | +1 → +2 | `need_more_tokens` → `stale_possible_simple_keys`(1)→ 行番号の比較(2)。項目が無ければ比較をしないので +1 のまま |
 
-- 動きが変わる物: R4M-1の入口と、**S3D(`diff-snapshot.sh`の移植。未配布)**。
+- 動きが変わる物: R4M-1の入口と、**S3D(`diff-snapshot.sh`の移植。#605の時点では未配布)**。
 - 動きが変わらない物: 配布済みの`loop-state`。52の形・640点で、直す前と後の出力と終了値が同じだった。
 - 再発を見つける物: `core`の単体テスト5本(原因ごとに1本)と、比較の群K(42の形・6つの入口・506件)。
 - 違いの数: 境目の広い測定1,888件で、直す前は148件、直した後は0件。乱数で混ぜた3,377件でも0件だった。

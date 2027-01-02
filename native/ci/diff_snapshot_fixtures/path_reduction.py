@@ -8,7 +8,7 @@ import os
 from pathlib import Path
 import shutil
 
-from .compare import NotRun, exact_ids
+from .compare import NotRun, exact_ids, rust_argv
 
 # 固定入力の群ごとに、縮めたPATHで流すケース。型検査だけの群は外部のRust実行が無い。
 SELECTED = {
@@ -44,11 +44,12 @@ def wrapper(root, binary, folder, *, hidden_tool=None):
     name = 'reduced-' + (hidden_tool or 'binary')
     path = Path(root) / name
     quoted = lambda value: "'" + str(value).replace("'", "'\\''") + "'"
+    command = ' '.join(quoted(value) for value in rust_argv(binary))
     body = '#!/bin/sh\nPATH=' + quoted(folder) + '\nexport PATH\n'
     if hidden_tool:
-        body += quoted(binary) + ' "$@"\nrc=$?\n' + hidden_tool + ' >/dev/null 2>&1 || exit 99\nexit $rc\n'
+        body += command + ' "$@"\nrc=$?\n' + hidden_tool + ' >/dev/null 2>&1 || exit 99\nexit $rc\n'
     else:
-        body += 'exec ' + quoted(binary) + ' "$@"\n'
+        body += 'exec ' + command + ' "$@"\n'
     path.write_text(body)
     path.chmod(0o700)
     return path

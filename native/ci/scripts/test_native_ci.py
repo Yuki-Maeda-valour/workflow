@@ -5381,6 +5381,134 @@ class R4HConnectionTests(TempCase):
         self.assertFalse(any("r4h" in path for path in make_dist.BINARY_PATHS))
 
 
+class D3ConnectionTests(TempCase):
+    """D3(#626)の、配る実行ファイルでの implement-guard と diff-snapshot の比較の CI への接続。"""
+
+    def test_guard_probe_runs_the_three_comparisons_then_the_entry(self):
+        product, ci = self.root / "dev-workflow", source_hash.ROOT / "native/ci"
+        for name, scope, limit, last in (("linux-arm64", "full", build.IMPLEMENT_GUARD_COMPARE_TIMEOUT, build.D3_TIMEOUT),
+                                         ("macos-arm64", "signed", build.IMPLEMENT_GUARD_COMPARE_UNIVERSAL_TIMEOUT, build.D3_UNIVERSAL_TIMEOUT)):
+            strace = ["--require-strace"] if scope == "full" else []
+            order = []
+            with self.subTest(name=name), mock.patch.dict(os.environ, {"KEEP": "x"}), \
+                    mock.patch.object(build.s3d_ci, "prepare_tools", side_effect=lambda *args: order.append("tools")) as tools, \
+                    mock.patch.object(build.s3d_ci, "environment", return_value={"TOOLS": "gnu"}), \
+                    mock.patch.object(build, "run", side_effect=lambda args, **kwargs: order.append(args[2].name)) as run:
+                build.d3_guard_probe(name, product, self.root)
+                tools.assert_called_once_with(name, self.root)
+                self.assertEqual([call.args[0] for call in run.call_args_list], [
+                    [sys.executable, "-B", ci / "check_implement_guard.py", "--product", "--scope", scope],
+                    [sys.executable, "-B", ci / "check_implement_guard_take.py", "--product", "--scope", scope, *strace],
+                    [sys.executable, "-B", ci / "check_implement_guard_compare.py", "--product", "--scope", scope, *strace],
+                    [sys.executable, "-B", ci / "check_d3.py", "--parallel"]])
+                self.assertEqual(order, [*build.D3_GUARD_CHECKERS, "tools", "check_d3.py"])
+                self.assertEqual([call.kwargs["timeout"] for call in run.call_args_list], [limit] * 3 + [last])
+                self.assertTrue(all(call.kwargs["env"]["DEV_WORKFLOW_TEST_NATIVE_BINARY"] == str(product) for call in run.call_args_list))
+                self.assertEqual([call.kwargs["env"].get("KEEP") for call in run.call_args_list], ["x"] * 3 + [None])
+                self.assertEqual(run.call_args_list[3].kwargs["env"]["TOOLS"], "gnu")
+        with mock.patch.object(build.s3d_ci, "prepare_tools") as tools, \
+                mock.patch.object(build, "run", side_effect=subprocess.CalledProcessError(1, "comparison")) as run:
+            with self.assertRaises(subprocess.CalledProcessError):
+                build.d3_guard_probe("linux-x86_64", product, self.root)
+            self.assertEqual(run.call_count, 1)
+            tools.assert_not_called()
+
+    def test_snapshot_probe_passes_the_product_to_the_whole_comparison(self):
+        product = self.root / "dev-workflow"
+        with mock.patch.object(build.s3d_ci, "prepare_tools") as tools, mock.patch.object(build.s3d_ci, "typed_report", return_value="report") as typed, \
+                mock.patch.object(build.s3d_ci, "probe") as probe:
+            build.d3_snapshot_probe("linux-x86_64", product, self.root)
+        tools.assert_called_once_with("linux-x86_64", self.root)
+        self.assertEqual(typed.call_args.args, ("linux-x86_64", self.root))
+        probe.assert_called_once_with(product, "report", self.root, root=build.ROOT, product=True)
+
+    def test_job_timeouts_leave_room_for_the_inner_timeouts_plus_preparation(self):
+        limits = check_workflow.D3_TIMEOUTS
+        self.assertEqual(limits, {"d3-guard": 180, "d3-guard-universal": 120, "d3-snapshot": 150, "d3-snapshot-universal": 150})
+        self.assertLess(3 * build.IMPLEMENT_GUARD_COMPARE_TIMEOUT / 60 + build.D3_TIMEOUT / 60 + 5, limits["d3-guard"])
+        self.assertLess(3 * build.IMPLEMENT_GUARD_COMPARE_UNIVERSAL_TIMEOUT / 60 + build.D3_UNIVERSAL_TIMEOUT / 60 + 15, limits["d3-guard-universal"])
+        self.assertLessEqual((build.s3d_ci.COMPARISON_LIMITS["Linux"] + build.s3d_ci.JOB_OVERHEAD_SECONDS) / 60, limits["d3-snapshot"])
+        self.assertLessEqual((build.s3d_ci.COMPARISON_LIMITS["Darwin"] + build.s3d_ci.JOB_OVERHEAD_SECONDS) / 60, limits["d3-snapshot-universal"])
+
+    def test_the_linux_jobs_check_the_two_builds_and_refuse_the_mac_files_that_are_not_shipped(self):
+        for function, probe_name in ((build.d3_guard, "d3_guard_probe"), (build.d3_snapshot, "d3_snapshot_probe")):
+            for name in build.D3_PLATFORMS:
+                with mock.patch.object(build, "target_config") as config, mock.patch.object(build, "extract_build", return_value=(self.root, {})), \
+                        mock.patch.object(build, "run") as run, mock.patch.object(build, probe_name) as probe:
+                    function(name, self.root, self.root)
+                config.assert_called_once_with(name)
+                self.assertEqual([call.args[0] for call in run.call_args_list],
+                                 [["cmp", self.root / "1" / "dev-workflow", self.root / "2" / "dev-workflow"]])
+                probe.assert_called_once_with(name, self.root / "1" / "dev-workflow", self.root)
+            for name in build.D3_UNIVERSAL_PLATFORMS:
+                with mock.patch.object(build, "extract_build") as extract, self.assertRaises(ValueError):
+                    function(name, self.root, self.root)
+                extract.assert_not_called()
+            with mock.patch.object(build, "target_config"), mock.patch.object(build, "extract_build", return_value=(self.root, {})), \
+                    mock.patch.object(build, "run", side_effect=subprocess.CalledProcessError(1, "cmp")), \
+                    mock.patch.object(build, probe_name) as probe, self.assertRaises(subprocess.CalledProcessError):
+                function("linux-x86_64", self.root, self.root)
+            probe.assert_not_called()
+
+    def test_the_mac_jobs_check_the_signature_and_both_cpus_first(self):
+        for function, probe_name in ((build.d3_guard_universal, "d3_guard_probe"), (build.d3_snapshot_universal, "d3_snapshot_probe")):
+            for name in build.D3_UNIVERSAL_PLATFORMS:
+                with mock.patch.object(build, "target_config"), mock.patch.object(build, "extract_universal", return_value=(self.root, {})), \
+                        mock.patch.object(build, "run", return_value="arm64 x86_64") as run, mock.patch.object(build, probe_name) as probe:
+                    function(name, self.root, self.root)
+                self.assertEqual([call.args[0] for call in run.call_args_list], [
+                    ["codesign", "--verify", "--strict", "--verbose=2", self.root / "dev-workflow"], ["lipo", "-archs", self.root / "dev-workflow"]])
+                probe.assert_called_once_with(name, self.root / "dev-workflow", self.root)
+            with mock.patch.object(build, "target_config"), mock.patch.object(build, "extract_universal", return_value=(self.root, {})), \
+                    mock.patch.object(build, "run", return_value="arm64"), mock.patch.object(build, probe_name) as probe, self.assertRaises(ValueError):
+                function("macos-arm64", self.root, self.root)
+            probe.assert_not_called()
+            for name in build.D3_PLATFORMS:
+                with mock.patch.object(build, "extract_universal") as extracted, self.assertRaises(ValueError):
+                    function(name, self.root, self.root)
+                extracted.assert_not_called()
+
+    def test_main_dispatches_and_requires_a_platform(self):
+        for command in check_workflow.D3_TIMEOUTS:
+            platform_name = "macos-arm64" if command.endswith("universal") else "linux-arm64"
+            with mock.patch.object(sys, "argv", ["build.py", command, "--platform", platform_name]), \
+                    mock.patch.object(build, "workspace", return_value=self.root), mock.patch.object(build, command.replace("-", "_")) as called:
+                self.assertEqual(build.main(), 0)
+                called.assert_called_once_with(platform_name, self.root / "downloads", self.root)
+            with mock.patch.object(sys, "argv", ["build.py", command]), self.assertRaises(SystemExit):
+                build.main()
+
+    def test_workflow_runs_the_four_operations_and_the_checker_rejects_changes(self):
+        document = opened_workflow()
+        jobs = document["jobs"]
+        self.assertEqual(check_workflow.check_document(document), [])
+        self.assertEqual(check_workflow.check_native_required(document), [])
+        for name, operation, platforms, needs in check_workflow.D3_JOBS:
+            with self.subTest(name=name):
+                self.assertEqual((name, jobs[name]["needs"], jobs[name]["timeout-minutes"]), (operation, needs, check_workflow.D3_TIMEOUTS[name]))
+                self.assertEqual({row["platform"] for row in jobs[name]["strategy"]["matrix"]["include"]}, platforms)
+                self.assertEqual(jobs[name]["steps"][-1]["run"], f"python3 -B native/ci/build.py {name} --platform '${{{{ matrix.platform }}}}'")
+                self.assertIn({"universal": "native-universal"}.get(name.rsplit("-", 1)[-1], "native-build-${{ matrix.platform }}"),
+                              [step.get("with", {}).get("name") for step in jobs[name]["steps"]])
+                self.assertEqual(check_workflow.native_build_command("python3 -B native/ci/build.py " + name), name)
+                self.assertIsNone(check_workflow.native_build_command("python3 -B native/ci/build.py " + name + "x"))
+            for case in ("timeout", "python", "removed", "platform", "needs"):
+                with self.subTest(name=name, case=case):
+                    changed = copy.deepcopy(document)
+                    job = changed["jobs"][name]
+                    if case == "timeout":
+                        job["timeout-minutes"] += 1
+                    elif case == "python":
+                        del job["steps"][2]
+                    elif case == "removed":
+                        del changed["jobs"][name]
+                    elif case == "platform":
+                        del job["strategy"]["matrix"]["include"][-1]
+                    else:
+                        job["needs"] = "policy"
+                    self.assertTrue(check_workflow.check_document(changed) + check_workflow.check_native_required(changed))
+
+
 class D2ConnectionTests(TempCase):
     """D2(#542)の製品の実行ファイルでの比較の CI への接続。比較は別のジョブ d2(Linux 2 機種)・d2-universal(Mac 2 機種)で流す
     (2026-11-12 12:59 の決定)。build・verify-universal には入れない。"""
@@ -8187,7 +8315,8 @@ class MacToolsConnectionTests(TempCase):
 
     JOBS = {"s3d": "build", "s3d-universal": "combine", "r4c": "build", "r4c-universal": "combine", "r4d3b": "build",
             "r4d4": "build", "r4d5": "build", "r4v": "build", "r4v-universal": "combine",
-            "r4m": "build", "r4m-universal": "combine"}
+            "r4m": "build", "r4m-universal": "combine",
+            "d3-guard-universal": "combine", "d3-snapshot-universal": "combine"}
     RUN = "python3 -B native/ci/build.py mac-tools --platform macos-x86_64"
 
     def setUp(self):
@@ -8219,7 +8348,7 @@ class MacToolsConnectionTests(TempCase):
                 self.assertEqual(jobs[name]["steps"][-2], MAC_TOOLS_STEP)
                 self.assertEqual(jobs[name]["steps"].count(MAC_TOOLS_STEP), 1)
         # 必須ジョブの一覧に mac-tools は足さない(mac-tools が必須であることは check_mac_tools が確かめる)。
-        self.assertEqual(len(check_workflow.REQUIRED_NATIVE_JOBS), 53)
+        self.assertEqual(len(check_workflow.REQUIRED_NATIVE_JOBS), 57)
         self.assertNotIn("mac-tools", check_workflow.REQUIRED_NATIVE_JOBS)
 
     def test_paths_in_the_workflow_match_the_scripts(self):
@@ -8400,7 +8529,10 @@ class MacToolsConnectionTests(TempCase):
                 if reaches(referenced(node.body)):
                     found |= names
         self.assertLessEqual({"build", "test", "package", "mac-tools", *self.JOBS}, operations)
-        self.assertEqual(found, set(check_workflow.MAC_TOOLS_JOBS))
+        # Linux だけで流す D3(#626)の 2 つは、同じ準備の関数で Linux の道具を入れる。Mac の道具は受け取らない。
+        linux_only = {name for name in found if not check_workflow.NATIVE_OPERATIONS[name][0] & check_workflow.MAC_PLATFORMS}
+        self.assertEqual(linux_only, {"d3-guard", "d3-snapshot"})
+        self.assertEqual(found - linux_only, set(check_workflow.MAC_TOOLS_JOBS))
 
     def test_intel_mac_places_the_tools_without_brew_install(self):
         def which(tool):
@@ -8576,7 +8708,7 @@ class BundleTests(TempCase):
     def test_the_operation_table_matches_the_older_tables(self):
         table = check_workflow.NATIVE_OPERATIONS
         rows = (*check_workflow.COMPARISON_JOBS, *check_workflow.R4G_JOBS, *check_workflow.R4C_JOBS, *check_workflow.S2E_JOBS,
-                *check_workflow.D2_JOBS, *check_workflow.IMPLEMENT_GUARD_TAKE_JOBS, *check_workflow.R4L_JOBS,
+                *check_workflow.D2_JOBS, *check_workflow.D3_JOBS, *check_workflow.IMPLEMENT_GUARD_TAKE_JOBS, *check_workflow.R4L_JOBS,
                 *check_workflow.R4V_JOBS, *check_workflow.R4M_JOBS, *check_workflow.BUILD_JOBS)
         for _, operation, platforms, needs in rows:
             with self.subTest(operation=operation):
@@ -8596,18 +8728,19 @@ class BundleTests(TempCase):
         self.assertLessEqual(set(table), set(check_workflow.operation_timeouts()))
 
     def test_every_short_mac_check_is_bundled_once_per_machine(self):
-        alone = {"build-only", "quality", "build-probe", "s3d", "s3d-universal", "r4d4", "r4d5", "r4v", "r4v-universal", "d2"}
+        alone = {"build-only", "quality", "build-probe", "s3d", "s3d-universal", "r4d4", "r4d5", "r4v", "r4v-universal", "d2",
+                 "d3-guard", "d3-snapshot", "d3-snapshot-universal"}
         for platform in ("macos-x86_64", "macos-arm64"):
             operations = [operation for machine, bundled in check_workflow.MAC_BUNDLES.values() if machine == platform
                           for operation in bundled]
-            self.assertEqual(len(operations), 40)
+            self.assertEqual(len(operations), 41)
             self.assertEqual(set(operations), set(check_workflow.NATIVE_OPERATIONS) - alone)
         minutes = {name: self.document["jobs"][name]["timeout-minutes"] for name in check_workflow.MAC_BUNDLES}
         self.assertEqual(minutes, {
             "mac-intel-1": 225, "mac-intel-2": 190, "mac-intel-3": 200, "mac-intel-4": 170, "mac-intel-5": 200, "mac-intel-6": 170,
             "mac-intel-7": 280, "mac-intel-8": 285, "mac-intel-9": 140, "mac-intel-tools-1": 145,
-            "mac-intel-tools-2": 80, "mac-intel-tools-3": 80, "mac-apple-1": 315,
-            "mac-apple-2": 355, "mac-apple-3": 295, "mac-apple-4": 350, "mac-apple-5": 345, "mac-apple-6": 140, "mac-apple-tools-1": 145,
+            "mac-intel-tools-2": 80, "mac-intel-tools-3": 80, "mac-intel-tools-4": 140, "mac-apple-1": 315,
+            "mac-apple-2": 355, "mac-apple-3": 295, "mac-apple-4": 350, "mac-apple-5": 345, "mac-apple-6": 140, "mac-apple-tools-1": 265,
             "mac-apple-tools-2": 140})
 
     def test_a_bundle_has_the_fixed_order_of_steps_and_limits(self):
@@ -9018,7 +9151,7 @@ class MacCoverageTests(unittest.TestCase):
                     contextlib.redirect_stdout(io.StringIO()) as output:
                 self.assertEqual(mac_coverage.main(), code)
             self.assertIn(text, output.getvalue())
-            self.assertIn("macos-x86_64(50): ", output.getvalue())
+            self.assertIn("macos-x86_64(52): ", output.getvalue())
         for arguments in ([], ["--before=--output=x"]):
             with self.subTest(arguments=arguments), mock.patch.object(sys, "argv", ["mac_coverage.py", *arguments]), \
                     contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):

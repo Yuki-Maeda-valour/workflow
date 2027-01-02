@@ -97,9 +97,13 @@ class Runner:
         return env
 
     def launch(self, argv, env, *, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-               fsize=None, ignore_int=False, signal_after_mark=None, timeout=20, ignore_pipe=False):
+               fsize=None, ignore_int=False, signal_after_mark=None, timeout=20, ignore_pipe=False,
+               directory=None, remove_directory=False):
         """1 回の起動。信号を送る case は、止まる git の印を待ってからプロセスグループへ送る。
-        `ignore_pipe` は、子を `SIGPIPE` を無視にして起動する(D2 の決めたことの 8。Python の subprocess は既定へ戻して起動する)。"""
+        `ignore_pipe` は、子を `SIGPIPE` を無視にして起動する(D2 の決めたことの 8。Python の subprocess は既定へ戻して起動する)。
+        `directory` は子の作業場所(無ければ作る)。`remove_directory` は、子が起動の直前に自分の作業場所を消す。"""
+        if directory is not None:
+            directory.mkdir(exist_ok=True)
         if self.mark.exists():
             self.mark.unlink()
         def prepare():
@@ -109,9 +113,11 @@ class Runner:
                 signal.signal(signal.SIGINT, signal.SIG_IGN)
             if ignore_pipe:
                 signal.signal(signal.SIGPIPE, signal.SIG_IGN)
+            if remove_directory:
+                os.rmdir(directory)
         check.verify_child_environment(env, {})
         started = time.monotonic()
-        child = subprocess.Popen(argv, cwd=self.work, env=env, stdin=stdin, stdout=stdout, stderr=stderr,
+        child = subprocess.Popen(argv, cwd=directory or self.work, env=env, stdin=stdin, stdout=stdout, stderr=stderr,
                                  start_new_session=True, preexec_fn=prepare)
         try:
             if signal_after_mark is not None:
@@ -1008,6 +1014,56 @@ def r7_path_equality(runner):
         assert old.returncode == 20, (label, old.stderr)
 
 
+def r8_directory(runner):
+    """r8: 環境変数と引数の相対パスを、旧版と同じ時点に、同じ作業場所で絶対パスにする。"""
+    directory = runner.work / "r8-directory"
+    other = runner.work / "r8-other"
+    (other / "git").mkdir(parents=True)
+    for path in (other / ".gitconfig", other / "git" / "config"):
+        path.write_bytes(b"[s2l]\n\tr8 = 1\n")
+    settings = {"home": {"HOME": "rel", "XDG_CONFIG_HOME": None}, "xdg": {"XDG_CONFIG_HOME": "rel"},
+                "parent": {"XDG_CONFIG_HOME": "../r8-other"}, "global": {"GIT_CONFIG_GLOBAL": "rel"},
+                "system": {"GIT_CONFIG_SYSTEM": "rel", "GIT_CONFIG_NOSYSTEM": "0"}, "absolute": {}}
+    for name, delta in settings.items():
+        if name not in ("global", "system"):
+            delta = {"GIT_CONFIG_GLOBAL": None, **delta}
+        for removed in (False, True):
+            label = f"r8-{name}-{'removed' if removed else 'present'}"
+            repo, shared = repository(runner, label)
+            out = runner.work / (label + "-out")
+            argv = ["snapshot", "--out", out, *shared, "--exclude-worktree", repo]
+            options = {"delta": delta, "output": out, "directory": directory, "remove_directory": removed}
+            old, new, _ = runner.pair(label + "-first", argv, "r8_directory", **options)
+            if sys.platform == "darwin":
+                continue
+            expected = 1 if removed and name != "absolute" else 0
+            assert (old.returncode, new.returncode) == (expected, expected), (label, old.stderr[-300:], new.stderr[-300:])
+            prior = runner.work / (label + "-prior")
+            directory.mkdir(exist_ok=True)
+            result = arguments.run([sys.executable, "-B", str(check.LEGACY), "snapshot", "--out", str(prior),
+                                    *map(os.fspath, shared)], runner.env(delta), directory)
+            assert result.returncode == 0, result.stderr
+            old, new, _ = runner.pair(label + "-prior", [*argv, "--secret-patterns-from", prior], "r8_directory", **options)
+            assert (old.returncode, new.returncode) == (expected, expected), (label, old.stderr[-300:], new.stderr[-300:])
+    if sys.platform == "darwin":
+        return
+    for removed in (False, True):
+        label = f"r8-admin-{'removed' if removed else 'present'}"
+        repo, shared = repository(runner, label)
+        prior = prior_state(runner, repo, shared, label + "-prior")
+        linked = runner.work / (label + "-linked")
+        result = arguments.run([REAL_GIT, "-C", str(repo), "worktree", "add", "-q", "--detach", str(linked)],
+                               runner.env(), runner.work)
+        assert result.returncode == 0, result.stderr
+        out = runner.work / (label + "-out")
+        admin = os.path.relpath(repo / ".git" / "worktrees" / linked.name, directory)
+        old, new, _ = runner.pair(label, ["snapshot", "--out", out, *shared, "--secret-patterns-from", prior,
+                                          "--exclude-worktree", linked, "--wt-admin", admin], "r8_directory",
+                                  output=out, directory=directory, remove_directory=removed)
+        expected = 1 if removed else 0
+        assert (old.returncode, new.returncode) == (expected, expected), (label, old.stderr[-300:], new.stderr[-300:])
+
+
 def tree_permissions(runner):
     """r3: 保持fdからの列挙(mode 0400)と、非UTF-8名の lstat の診断(資源の上限に依らない権限の失敗)。"""
     repo, shared = repository(runner, "permission-repo")
@@ -1313,6 +1369,7 @@ def run(fixture, full=True):
         r7_held_errors(runner)
         r7_exception_audit(runner)
         r7_path_equality(runner)
+        r8_directory(runner)
         sources = git_only(runner)
         locale_coercion(runner)
         return {"decision_cases": len(runner.cases), "groups": runner.groups, "st_blksize": blocksize,

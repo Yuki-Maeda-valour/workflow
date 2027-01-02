@@ -891,6 +891,19 @@ class RestoreTests(unittest.TestCase):
                          ['--signal=TERM', '--kill-after=5s', '330s', 'bash', str(guard),
                           'restore-taskmd', '--cwd', unusual])
         self.assertFalse(marker.exists()); self.unchanged()
+        # 共通入口なら、コマンド名を足す。名前の一部だけが同じファイルは、旧版の形のままにする(#626)。
+        for name, expected in (('launch.sh', ['implement-guard', 'restore-taskmd']),
+                               ('my-launch.sh', ['restore-taskmd']),
+                               ('launch.sh.old', ['restore-taskmd'])):
+            with self.subTest(guard=name):
+                entry = self.root / '入口 の\n場所' / name
+                entry.parent.mkdir(exist_ok=True); entry.write_text('exit 99\n'); log.unlink()
+                result = subprocess.run(['/bin/bash', str(runner), str(entry), '--cwd', unusual],
+                                        env=env, capture_output=True, timeout=30)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(json.loads(log.read_text()),
+                                 ['--signal=TERM', '--kill-after=5s', '330s', 'bash', str(entry),
+                                  *expected, '--cwd', unusual])
         # GNU表記でも必要オプションを処理できなければ、起動しない。
         log.unlink(); text = timeout.read_text().replace("elif sys.argv[3] == '1s': sys.exit(0)",
                                                       "elif sys.argv[3] == '1s': sys.exit(2)")
@@ -898,6 +911,49 @@ class RestoreTests(unittest.TestCase):
         result = subprocess.run(['/bin/bash', str(runner), str(guard)],
                                 env=env, capture_output=True, timeout=30)
         self.assertEqual(result.returncode, 125); self.assertFalse(log.exists())
+
+    def test_real_restore_through_the_entry_and_without_it(self):
+        """共通入口を経た形と、`bin/` が無い配置で旧版を直接渡す形の両方で、実際に本文が戻る(#626 の L7)。"""
+        plugin = ROOT / 'plugins/dev-workflow'
+        installed, bare = self.root / 'plugin', self.root / 'bare'
+        scripts = 'skills/do-task/scripts'
+        shutil.copytree(plugin / scripts, installed / scripts)
+        shutil.copytree(plugin / scripts, bare / scripts)
+        entry = installed / 'bin/dev-workflow/launch.sh'
+        entry.parent.mkdir(parents=True); shutil.copy2(plugin / 'bin/dev-workflow/launch.sh', entry)
+        runner = self.root / 'restore'
+        runner.write_text(self.supervision_code() + '\nrestore_taskmd_supervised "$@"\n')
+        env = {key: value for key, value in os.environ.items()
+               if key != 'DEV_WORKFLOW_ENGINE' and not key.startswith('GIT_')}
+        # /tmp の下の置き場は take が退け、次の候補の HOME の下へ書く。だから専用のフォルダをホームの下に作り、終われば消す。
+        # HOME も一時の場所にして、利用者の置き場の直下に記録を残さない。
+        states = Path.home() / '.local/state/dev-workflow'
+        states.mkdir(parents=True, exist_ok=True)
+        scratch = tempfile.TemporaryDirectory(prefix='selftest-restore-', dir=states)
+        self.addCleanup(scratch.cleanup)
+        state = Path(os.path.realpath(scratch.name))
+        env.update(HOME=str(self.root), XDG_STATE_HOME=str(state), GIT_CONFIG_NOSYSTEM='1', GIT_CONFIG_GLOBAL=os.devnull)
+        for name, guard, take in (('entry', entry, ['bash', str(entry), 'implement-guard']),
+                                  ('bare', bare / scripts / 'implement-guard.sh',
+                                   ['bash', str(bare / scripts / 'implement-guard.sh')])):
+            with self.subTest(form=name):
+                work = self.root / ('work-' + name); work.mkdir()
+                subprocess.run(['git', 'init', '-q', str(work)], env=env, check=True, timeout=60)
+                task = work / 'task.md'; task.write_text('# 前\n')
+                taken = subprocess.run([*take, 'take', '--cwd', str(work), '--task-md', str(task)],
+                                       env=env, capture_output=True, text=True, timeout=120)
+                self.assertEqual(taken.returncode, 0, taken.stderr)
+                record = dict(line.split('=', 1) for line in taken.stdout.splitlines())
+                self.assertEqual(Path(record['STATE_DIR']).parent, state / 'dev-workflow')
+                task.write_text('# 後\n')
+                result = subprocess.run(['/bin/bash', str(runner), str(guard), '--cwd', str(work),
+                                         '--state', record['STATE_DIR'],
+                                         '--manifest-sha256', record['MANIFEST_SHA256'],
+                                         '--snapshot-sha256', record['SNAPSHOT_SHA256']],
+                                        env=env, capture_output=True, text=True, timeout=120)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn('RESTORED=yes', result.stdout)
+                self.assertEqual(task.read_text(), '# 前\n')
 
     def test_caller_terminates_real_full_pipe_and_reaps_fixture(self):
         # timeoutが送出中のmask区間をKILLできることを、実際に満杯のpipeで検査。

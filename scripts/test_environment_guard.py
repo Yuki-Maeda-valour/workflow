@@ -54,14 +54,14 @@ class NativeDistributionEnvironmentTests(unittest.TestCase):
             spec = importlib.util.spec_from_file_location('native_environment_guard', SCRIPT)
             guard = importlib.util.module_from_spec(spec)
             spec.loader.exec_module(guard)
-            self.assertEqual((guard.MAX_FILE, guard.MAX_TOTAL, guard.MAX_ENTRIES, guard.MAX_SECONDS),
-                             (8 * 1024 * 1024, 64 * 1024 * 1024, 10_000, 15.0))
+            self.assertEqual((guard.MAX_FILE, guard.MAX_TOTAL, guard.MAX_GIT_OUTPUT, guard.MAX_ENTRIES, guard.MAX_SECONDS),
+                             (16 * 1024 * 1024, 128 * 1024 * 1024, 8 * 1024 * 1024, 10_000, 15.0))
             paths = list(root.rglob('*'))
             file_bytes = {path.relative_to(root).as_posix(): path.stat().st_size
                           for path in paths if path.is_file()}
             self.assertLessEqual(max(file_bytes.values()), 8 * 1024 * 1024)
             plugin_bytes = sum(file_bytes.values())
-            self.assertLessEqual(plugin_bytes, 64 * 1024 * 1024)
+            self.assertLessEqual(plugin_bytes, 128 * 1024 * 1024)
             self.assertLessEqual(len(paths), 10_000)
             bundle = base / 'retained'
             boot, bootstrap_seconds = run('bootstrap', '--root', root, '--output', bundle)
@@ -92,7 +92,7 @@ class NativeDistributionEnvironmentTests(unittest.TestCase):
                 current = guard.snapshot(root, held['specs'], held['inventory'], expected=held['entries'])
             self.assertEqual(current, held['entries'])
             self.assertGreaterEqual(budget.bytes, plugin_bytes + settings.stat().st_size + config.stat().st_size)
-            self.assertLessEqual(budget.bytes, 64 * 1024 * 1024)
+            self.assertLessEqual(budget.bytes, 128 * 1024 * 1024)
             self.assertLessEqual(budget.entries, 10_000)
 
             # 実行前に一致した保持コピーの共通入口を、両版で実行する。
@@ -276,6 +276,55 @@ class EnvironmentGuardMoreTests(unittest.TestCase):
         self.boot('--inventory',inventory); self.assertEqual(self.verify('--current-inventory',inventory).returncode,0)
         inventory.write_text('[]'); self.assertEqual(self.verify('--current-inventory',inventory).returncode,20)
         (other/'SKILL.md').write_text('changed'); self.assertEqual(self.verify().returncode,20)
+    def test_builtin_plugins_without_install_path(self):
+        # #634: ホスト CLI の本体に入っている plugin は、一覧の項目だけを控える
+        other=self.base/'other'; other.mkdir(); (other/'SKILL.md').write_text('normal')
+        inventory=self.base/'plugins.json'
+        local={'id':'other','enabled':True,'installPath':str(other)}
+        one={'id':'cc-plugin-one@builtin','version':'unknown','scope':'user','enabled':True,'displayName':'One'}
+        two={**one,'id':'cc-plugin-two@builtin'}
+        write=lambda *items: inventory.write_text(json.dumps(items))
+        write(local,one,two); self.boot('--inventory',inventory)
+        state=json.loads((self.bundle/'environment.json').read_text())
+        self.assertEqual(state['inventory'],[two,one,local] if json.dumps(two,sort_keys=True)<json.dumps(one,sort_keys=True) else [one,two,local])
+        self.assertFalse([item for item in state['specs']['components'] if '@builtin' in str(item.get('plugin'))])
+        self.assertEqual(self.verify('--current-inventory',inventory).returncode,0)
+        write(two,local,one); self.assertEqual(self.verify('--current-inventory',inventory).returncode,0)
+        for changed in ([local,one],[local,one,two,{**one,'id':'cc-plugin-three@builtin'}],[local,one,{**two,'version':'2'}],
+                        [local,one,{**two,'scope':'managed'}],[local,one,{**two,'enabled':False}],[local,one,{**two,'displayName':'x'}],
+                        [local,one,{**two,'installPath':str(other)}]):
+            with self.subTest(changed=changed):
+                write(*changed); rejected=self.verify('--current-inventory',inventory)
+                self.assertEqual(rejected.returncode,20); self.assertIn('有効 plugin の一覧が変わった',rejected.stderr)
+        (other/'SKILL.md').write_text('changed'); self.assertEqual(self.verify().returncode,20)
+    def test_only_exact_builtin_id_may_omit_install_path(self):
+        module=EnvironmentGuardMoreTests.module(self)
+        read=lambda *items: module.plugin_inventory(json.dumps(items).encode())
+        self.assertEqual(read({'id':'a@builtin'}),[{'id':'a@builtin'}])
+        self.assertEqual(read({'id':'a@builtin','enabled':False}),[])
+        for item in ({'id':'@builtin'},{'id':'builtin'},{'id':'a@b@builtin'},{'id':'a@@builtin'},{'id':'a@builtin2'},{'id':'a@Builtin'},
+                     {'id':'a@builtin '},{'id':'a@builtin\n'},{'id':'a@market'},{'id':1},{},{'id':None},{'id':['a@builtin']},
+                     {'id':'a@builtin','installPath':None},{'id':'a@builtin','installPath':''},{'id':'a@builtin','installPath':'rel'}):
+            with self.subTest(item=item), self.assertRaisesRegex(module.Stop,'installPath を解決できない'):
+                read(item)
+        with self.assertRaisesRegex(module.Stop,'ID が一意でない'):
+            read({'id':'a@builtin'},{'id':'a@builtin'})
+        # 絶対パスがあれば、名前が builtin でも、今までどおりほかの plugin と同じに扱う
+        self.assertEqual(read({'id':'a@builtin','installPath':'/x'}),[{'id':'a@builtin','installPath':'/x'}])
+    def test_same_plugin_in_other_scopes_is_accepted_only_when_identical(self):
+        # #634: 同じ plugin を別の範囲にも導入した形。版と installPath が同じで、範囲だけが違う項目を通す
+        module=EnvironmentGuardMoreTests.module(self)
+        read=lambda *items: module.plugin_inventory(json.dumps(items).encode())
+        user={'id':'p@m','version':'1','scope':'user','installPath':'/x'}
+        project,local={**user,'scope':'project'},{**user,'scope':'local'}
+        by_text=lambda items: sorted(items,key=lambda item: json.dumps(item,sort_keys=True))
+        for items in ([user,project],[project,user],[local,user,project]):
+            with self.subTest(items=items): self.assertEqual(read(*items),by_text(items))
+        for items in ([user,user],[user,project,project],[user,{**project,'version':'2'}],[user,{**project,'installPath':'/y'}],
+                      [user,{**project,'scope':'managed'}],[user,{**project,'scope':'synced'}],[{**user,'scope':'managed'},project],
+                      [user,{key:value for key,value in user.items() if key!='scope'}],[{**user,'version':None},{**project,'version':None}],
+                      [{**user,'id':'a@builtin'},{**project,'id':'a@builtin'}]):
+            with self.subTest(items=items), self.assertRaisesRegex(module.Stop,'ID が一意でない'): read(*items)
     def test_direct_read_exec_no_original_import(self):
         (self.root/'skills/x/scripts/sibling.py').write_text('VALUE="copied"\n')
         self.file.write_text('from sibling import VALUE\nprint(VALUE)\n')
@@ -588,7 +637,7 @@ class HostSettingsTests(unittest.TestCase):
         self.assertEqual(p.returncode, 20, p.stderr)
 
         large_cfg = self.home / 'large-config'; large_cfg.mkdir()
-        (large_cfg / 'settings.json').write_bytes(b'x' * (8 * 1024 * 1024 + 1))
+        (large_cfg / 'settings.json').write_bytes(b'x' * (16 * 1024 * 1024 + 1))
         self.bundle = self.base / 'large-bundle'
         self.env['CLAUDE_CONFIG_DIR'] = str(large_cfg)
         p = self.run_guard('bootstrap', '--root', self.root, '--output', self.bundle)
@@ -937,7 +986,7 @@ class GitConfigOutputTests(unittest.TestCase):
             raw = real_read(fd, size); lengths.append(len(raw)); return raw
         def start(*args, **kwargs):
             p = real_popen(*args, **kwargs); processes.append(p); return p
-        with mock.patch.dict(os.environ, {'HOME':'/'+'x'*2000}), mock.patch.object(mod,'MAX_FILE',1024), mock.patch.object(mod.os,'read',side_effect=read), mock.patch.object(mod.subprocess,'Popen',side_effect=start):
+        with mock.patch.dict(os.environ, {'HOME':'/'+'x'*2000}), mock.patch.object(mod,'MAX_GIT_OUTPUT',1024), mock.patch.object(mod.os,'read',side_effect=read), mock.patch.object(mod.subprocess,'Popen',side_effect=start):
             with self.assertRaises(mod.Stop):
                 mod.includes(self.home/'config', b'[include]\n'+b'path=~\n'*10)
         self.assertLessEqual(sum(lengths), 1025 + 150)

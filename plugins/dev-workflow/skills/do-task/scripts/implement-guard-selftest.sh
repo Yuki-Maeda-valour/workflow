@@ -393,7 +393,8 @@ else id_of() { stat -f '%d %i' -- "$1"; }; fi                  # $1=パス(リ�
 
 # ── scratch リポジトリ ──
 # 準備・観測側の git も fsmonitor / フックを起動しない(痕跡の検査が観測側の発火で汚れないため)
-GIT() { local d="$1"; shift; git -c user.email=t@t -c user.name=t -c init.defaultBranch=main -c core.fsmonitor= -c core.hooksPath=/dev/null -C "$d" "$@"; }
+# 裏の手入れを止める 3 つは、準備の後で .git を動かす場面と競り合わないため(#600・#609)。
+GIT() { local d="$1"; shift; git -c maintenance.auto=false -c gc.auto=0 -c maintenance.autoDetach=false -c user.email=t@t -c user.name=t -c init.defaultBranch=main -c core.fsmonitor= -c core.hooksPath=/dev/null -C "$d" "$@"; }
 # index を書き直さない観測(status は日和見的に index を書き直すので、観測自体が結果を汚す)
 status_of() { GIT_OPTIONAL_LOCKS=0 GIT "$1" status --porcelain=v1 -uall; }
 R=""

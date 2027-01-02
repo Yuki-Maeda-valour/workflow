@@ -7,7 +7,7 @@
   U4(traceback の途中の行)・旧版の実行環境のパス・Current thread の値・U7(閉じた標準の fd)。
   認めた差は通常の一致の件数に混ぜず、旧新それぞれの固定期待を別に確かめる。
 - 未起動・時間切れ・件数 0 は合格にしない。本体がまだ無い経路は「未実装の印」で件数から外し、一覧に出す(今は 0 件)。
-- 既存の 117 テストの対応表は `TEST_MAPPING`(と `native/ci/s2e_fixtures/test_mapping.md`)。
+- 既存の 120 テストの対応表は `TEST_MAPPING`(と `native/ci/s2e_fixtures/test_mapping.md`)。
 - 9 コマンドのうち bootstrap・verify・host-settings・host-allowlist と内部 reader の旧新比較(同じ物理入力を実際に順に流す。bootstrap の出力一式の
   バイト比較・読取りだけの前後確認・相互読取り・競合・上限の端(旧版で測る)・SIGINT・書込みの失敗・U1・U2・U6)は `s2e_commands.py`。
   各項目に「全機種で必須」か「Linux だけ」の印(と理由)を付け、機種ごとの項目数を完全一致で確かめる。どの項目も Rust を起動した比較が 1 件以上
@@ -36,7 +36,7 @@ from support_native import RunResult  # noqa: E402
 import support_proc  # noqa: E402
 
 GUARD = ROOT / 'plugins/dev-workflow/skills/ship-task/scripts/environment-guard.py'
-GUARD_SHA256 = '5770210377a1c5ef79effbcbf8f5f0678946f14ad9f75143fd1c219daf64d796'
+GUARD_SHA256 = '69be485e8cad2433503123d3027154ad0aba4e87c4ad3f68203ab9ae4d7486b9'
 EXISTING_TESTS = ROOT / 'scripts/test_environment_guard.py'
 MAPPING_MD = Path(__file__).resolve().parent / 's2e_fixtures/test_mapping.md'
 FIXTURE = None
@@ -662,6 +662,9 @@ TEST_MAPPING = [
     ('test_source_fixed_output_and_skill_change', B, '比較[verify-edit-plugin-file, verify-edit-plugin-file-same-size, verify-skill-edit, x-source-guard-changed]', ''),
     ('test_copy_modified', B, '比較[verify-copy-edit, verify-copy-remove, verify-copy-add, verify-copy-chmod, verify-copy-dir-chmod]', ''),
     ('test_manifest_and_hash_forgery', B, '比較[x-forged-state, verify-state-edit, verify-state-remove]', ''),
+    ('test_builtin_plugins_without_install_path', B, '比較[builtin-inventory](内蔵の項目の控え・増減・版や範囲の変化・installPath のある重なり)', ''),
+    ('test_only_exact_builtin_id_may_omit_install_path', B, '比較[builtin-inventory] と 実装済み: pyjson.rs の一覧の固定期待(json_text_cases.json の id の形)', ''),
+    ('test_same_plugin_in_other_scopes_is_accepted_only_when_identical', B, '比較[scopes-inventory](範囲だけが違う項目・版や場所の違い・知らない範囲・導入の記録との照らし)', ''),
     ('test_new_and_removed_empty_directories', B, '比較[x-empty-dir-plugin-add, x-empty-dir-plugin-remove, x-empty-dir-copy-add, x-empty-dir-copy-remove, x-empty-dir-skills-add, x-empty-dir-skills-remove]', ''),
     ('test_missing_then_added_user_setting', B, '比較[verify-cache-created, verify-shell-created, verify-xdg-config-created]', ''),
     ('test_quoted_continued_include_normal_and_change', B, '比較[include-quoted, include-plain, include-chain, git-duplicate-include]', ''),
@@ -867,23 +870,23 @@ def check_command_totals(tally, per_group):
 # 9 コマンドの比較の項目の数。機種ごとに完全一致で確かめる(0 でないことだけ確かめない)。
 # 'linux': Linux で流す全項目。'mac': Mac の経路(Linux だけの印の項目を流さない)の項目。キーは (グループ, 印)。値は項目の数。
 EXPECTED_ITEMS = {
-    'linux': {'total': 234, 'groups': {
-        ('copy', 'all'): 32, ('extra', 'all'): 38, ('extra', 'linux'): 12, ('failure', 'linux'): 1, ('flow', 'all'): 99, ('flow', 'linux'): 1,
+    'linux': {'total': 238, 'groups': {
+        ('copy', 'all'): 32, ('extra', 'all'): 39, ('extra', 'linux'): 13, ('failure', 'linux'): 1, ('flow', 'all'): 101, ('flow', 'linux'): 1,
         ('flow-deep', 'linux'): 9, ('limit', 'linux'): 4, ('mac', 'all'): 2, ('race', 'all'): 21, ('race', 'linux'): 6, ('signal', 'all'): 3,
         ('signal', 'linux'): 1, ('u1', 'linux'): 1, ('u2', 'linux'): 1, ('u45', 'all'): 1, ('u7', 'all'): 1, ('locale', 'all'): 1}},
-    'mac': {'total': 198, 'groups': {
-        ('copy', 'all'): 32, ('extra', 'all'): 38, ('flow', 'all'): 99, ('mac', 'all'): 2, ('race', 'all'): 21, ('signal', 'all'): 3,
+    'mac': {'total': 201, 'groups': {
+        ('copy', 'all'): 32, ('extra', 'all'): 39, ('flow', 'all'): 101, ('mac', 'all'): 2, ('race', 'all'): 21, ('signal', 'all'): 3,
         ('u45', 'all'): 1, ('u7', 'all'): 1, ('locale', 'all'): 1}},
 }
 # 読み込み器を経た形の比較(D2・`--form held`。Linux だけ)で流す項目の数(9 コマンドの流れと、read・exec・hook・verify-pair の流れ)と、
 # 出力の故障の比較のケースの数(`output_failure_cases`。Linux は /dev/full も使う)。
-EXPECTED_ITEMS_HELD = {'total': 136, 'groups': {('copy', 'all'): 32, ('flow', 'all'): 99, ('flow', 'linux'): 1, ('limit', 'linux'): 4}}
+EXPECTED_ITEMS_HELD = {'total': 138, 'groups': {('copy', 'all'): 32, ('flow', 'all'): 101, ('flow', 'linux'): 1, ('limit', 'linux'): 4}}
 EXPECTED_HELD_CASES = 114
-# Linux だけの印を付けた項目の名前(Mac の経路では流さない)。36 件。
+# Linux だけの印を付けた項目の名前(Mac の経路では流さない)。37 件。
 EXPECTED_LINUX_ONLY = (
     'bootstrap-refusals', 'depth-990', 'depth-991', 'depth-992-after-state', 'depth-992-bootstrap', 'depth-copy-992', 'depth-copy-993', 'u1-locale',
     'u2-guard-origin', 'x-deep-managed-989', 'x-deep-managed-990', 'x-deep-settings-989', 'x-dotfile-cycle', 'x-dropin-tree-link',
-    'x-fsize-bootstrap', 'x-git-include-dotdot-symlink', 'x-install-link-agent-kind', 'x-limit-bytes-after',
+    'x-fsize-bootstrap', 'x-git-include-dotdot-symlink', 'x-git-output-over', 'x-install-link-agent-kind', 'x-limit-bytes-after',
     'x-limit-bytes-before', 'x-limit-entries-after', 'x-limit-entries-before', 'x-race-bootstrap-gitconfig-edit', 'x-race-bootstrap-include-target-edit',
     'x-race-bootstrap-new-include-target', 'x-race-bootstrap-new-managed-dropin', 'x-race-bootstrap-plugin-edit', 'x-race-bootstrap-settings-edit',
     'x-reused-output', 'x-settings-size-over', 'x-sigint-bootstrap', 'x-special-fifo-in-plugin', 'x-special-parent-symlink', 'x-special-settings-fifo',

@@ -305,6 +305,38 @@ class SelfTestCallTests(unittest.TestCase):
             self.assertEqual((C.FIXTURE, C.SITE_HITS), ('前の値', {'take-01-git'}))
 
 
+class ProductForm(unittest.TestCase):
+    """D3(#626): 製品の形(--product)では、take と読み手と包みの起動の先頭に、コマンドの名前が付くこと。"""
+
+    def test_take_and_the_readers_put_the_command_name_first(self):
+        base = Path('/x')
+        world = C.World(base, base, base, base, base, 't.md')
+        observer = mock.Mock()
+        observer.records.return_value = []
+        for prefix in ((), ('implement-guard',)):
+            result = C.A.Result(0, b'', b'', False, 1.0)
+            want = [name.encode() for name in prefix]
+            with self.subTest(prefix=prefix), mock.patch.object(C.A, 'PREFIX', prefix), mock.patch.object(C, 'FIXTURE', base), \
+                    mock.patch.object(C.A, 'launch', return_value=result) as launched:
+                C.run_reader(world, False, ['cleanup'], [])
+                self.assertEqual(launched.call_args.args[:3], (base, '/x', want + [b'cleanup']))
+                try:
+                    C.run_take(world, False, observer, env_entries=[])
+                except (C.Mismatch, OSError):
+                    pass        # 起動の後の確かめは、この件では見ない
+                self.assertEqual(launched.call_args.args[2][:len(want) + 1], want + [b'take'])
+
+    def test_the_wrapper_starts_the_product_with_its_command_name(self):
+        with tempfile.TemporaryDirectory() as temp:
+            target, wrapper = Path(temp) / 'dev-workflow', Path(temp) / 'wrapper.sh'
+            target.write_text('#!/bin/sh\nprintf "<%s>" "$@"\n')
+            target.chmod(0o755)
+            with mock.patch.object(C.A, 'PREFIX', ('implement-guard',)):
+                C.write_wrapper(wrapper, target, Path(temp) / 'log')
+            done = subprocess.run(['bash', str(wrapper), 'take', 'a b'], capture_output=True)
+        self.assertEqual((done.returncode, done.stdout), (0, b'<implement-guard><take><a b>'))
+
+
 class LeftoverTests(unittest.TestCase):
     """終わった後の置き場に残った物を見つけること(作りかけの記録・.work・印)。"""
 

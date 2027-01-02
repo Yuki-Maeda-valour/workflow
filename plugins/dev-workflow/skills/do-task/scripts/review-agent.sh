@@ -978,59 +978,62 @@ normalize_with_python() {
   python3 -I -B - "$RAW_OUT" "$TMP_DIR/raw_verdict.txt" >"$NORM_OUT" <<'PY'
 import json, re, sys
 
-ENVELOPE_KEYS = ("result", "response", "output", "text", "content", "message", "stdout")
+QUOTE, SPACE, COLON = r'(?:"|\\u0022)', r"(?:[ \t\r\n]|\\+(?:[nrt]|u00(?:20|09|0[aAdD])))*", r"(?::|\\+u003[aA])"
+NAMES = re.compile(QUOTE + r"(?:verdict|issues)\\*" + r'(?:"|u0022)' + SPACE + COLON)
+ESCAPED = re.compile(r"\\u00(?:3[0-9]|4[1-9a-fA-F]|5[0-9aAcC]|6[1-9a-fA-F]|7[0-9aA])")
+DECODER = json.JSONDecoder()
+found = []
 
+def size(text):
+    return len(NAMES.findall(text)) + len(ESCAPED.findall(text))
 
-def candidates(text):
-    yield text
-    for m in re.finditer(r"```(?:json)?\s*(.+?)```", text, re.S):
-        yield m.group(1)
-    dec = json.JSONDecoder()
-    for i, ch in enumerate(text):
-        if ch == "{":
-            try:
-                obj, _ = dec.raw_decode(text[i:])
-            except ValueError:
-                continue
-            yield json.dumps(obj, ensure_ascii=False)
-
-
-def find(obj, depth=0):
+def find(obj, depth):
     if depth > 4:
-        return None
-    if isinstance(obj, dict):
-        if "verdict" in obj or "issues" in obj:
-            return obj
-        keys = [k for k in ENVELOPE_KEYS if k in obj] + [k for k in obj if k not in ENVELOPE_KEYS]
-        for k in keys:
-            v = obj[k]
-            got = find_in_text(v, depth + 1) if isinstance(v, str) else find(v, depth + 1)
-            if got:
-                return got
-    elif isinstance(obj, list):
-        for v in obj:
-            got = find_in_text(v, depth + 1) if isinstance(v, str) else find(v, depth + 1)
-            if got:
-                return got
-    return None
+        return
+    if isinstance(obj, dict) and ("verdict" in obj or "issues" in obj):
+        rest = list(obj.values())
+        for v in rest:
+            if isinstance(v, dict) and ("verdict" in v or "issues" in v):
+                sys.exit(1)
+            rest.extend(v.values() if isinstance(v, dict) else v if isinstance(v, list) else ())
+        found.append(obj)
+    elif isinstance(obj, (dict, list)):
+        for v in list(obj.values()) if isinstance(obj, dict) else obj:
+            if isinstance(v, str):
+                search(v, depth + 1)
+            else:
+                find(v, depth + 1)
 
+def held(obj, text, depth):  # obj の中で見つけたか。text の中の名前が、見つけた物より多ければ終わる
+    before = len(found)
+    find(obj, depth)
+    written = [json.dumps(kept, ensure_ascii=False) for kept in found[before:]]
+    if written and size(text) > sum(map(size, written)):
+        sys.exit(1)
+    return bool(written)
 
-def find_in_text(text, depth=0):
-    if depth > 4 or not isinstance(text, str):
-        return None
-    for cand in candidates(text):
-        cand = cand.strip()
-        if not cand:
+def search(text, depth):
+    if depth > 3:
+        return
+    try:
+        if held(json.loads(text.strip()), text, depth + 1):
+            return
+    except ValueError:
+        pass
+    done = 0
+    for m in re.finditer(r"\{", text):
+        if m.start() < done:
             continue
         try:
-            obj = json.loads(cand)
+            obj, end = DECODER.raw_decode(text[m.start():])
         except ValueError:
             continue
-        got = find(obj, depth + 1)
-        if got:
-            return got
-    return None
-
+        if held(obj, text[m.start():][:end], depth + 1):
+            if NAMES.search(text[done:m.start()]):
+                sys.exit(1)
+            done = m.start() + end
+    if NAMES.search(text[done:]):
+        sys.exit(1)
 
 def as_text(v, default=""):
     """jq の tostring と同じ結果にそろえる(数値・真偽値も文字列化)"""
@@ -1042,60 +1045,57 @@ def as_text(v, default=""):
         return v
     return json.dumps(v, ensure_ascii=False)
 
-
 raw = open(sys.argv[1], encoding="utf-8", errors="replace").read()
-found = find_in_text(raw)
-if found is None:
-    sys.exit(1)
-
-issues = found.get("issues")
-if not isinstance(issues, list):
-    issues = []
-norm = []
-for it in issues:
-    if not isinstance(it, dict):
-        continue
-    norm.append({
+search(raw, 0)
+results = []
+for obj in found:
+    verdict = as_text(obj.get("verdict")).upper()
+    issues = [] if obj.get("issues") is None else obj["issues"]
+    if verdict not in ("APPROVED", "CHANGES_REQUESTED") or type(issues) is not list or not all(type(it) is dict for it in issues):
+        sys.exit(1)
+    norm = [{
         "file": as_text(it.get("file") or it.get("path") or ""),
-        "line": it.get("line") if it.get("line") is not None else None,
+        "line": it.get("line"),
         "category": as_text(it.get("category") or ""),
         "severity": as_text(it.get("severity") or "minor"),
         "description": as_text(it.get("description") or it.get("issue") or ""),
         "suggestion": as_text(it.get("suggestion") or it.get("fix") or ""),
-    })
-raw_verdict = as_text(found.get("verdict"), "")
-verdict = raw_verdict.upper()
-if verdict not in ("APPROVED", "CHANGES_REQUESTED"):
-    verdict = "CHANGES_REQUESTED" if norm else "APPROVED"
+    } for it in issues]
+    results.append(json.dumps({"verdict": verdict, "issues": norm}, ensure_ascii=False, indent=2))
+if len(set(results)) != 1:
+    sys.exit(1)
 with open(sys.argv[2], "w", encoding="utf-8") as f:
-    f.write(raw_verdict)
-print(json.dumps({"verdict": verdict, "issues": norm}, ensure_ascii=False, indent=2))
+    f.write(as_text(found[0].get("verdict")))
+print(results[0])
 PY
 }
 
-# jq 用の写像。issues が配列でない場合は空配列に落とし、verdict は列挙値へ寄せる
+# jq 用の写像。入力は picked.json の配列、$raw はランナーの生出力(ASCII でないバイトと NUL は ?)。決まりは python3 の側と同じ
 JQ_MAP='
-  (if (.issues? | type) == "array" then .issues else [] end) as $iss
-| ([ $iss[] | select(type == "object") |
-     { file: ((.file // .path // "") | tostring),
-       line: (.line? // null),
-       category: ((.category // "") | tostring),
-       severity: ((.severity // "minor") | tostring),
+def names($w): split($w) as $p | reduce range(1; $p | length) as $i (0;
+  if ($p[$i - 1] | test("(?:\"|\\\\u0022)\\z")) and ($p[$i] | test("\\A\\\\*(?:\"|u0022)(?:[ \t\r\n]|\\\\+(?:[nrt]|u00(?:20|09|0[aAdD])))*(?::|\\\\+u003[aA])")) then . + 1 else . end);
+def size: names("verdict") + names("issues")
+  + ([split("\\u00")[1:][] | select(test("\\A(?:3[0-9]|4[1-9a-fA-F]|5[0-9aAcC]|6[1-9a-fA-F]|7[0-9aA])"))] | length);
+if ($raw | size) > (map(tojson | size) | add) then error("size") else . end
+| if ([.. | objects | select(has("verdict") or has("issues"))] | length) > length then error("nest") else . end
+| map((.verdict | tostring | ascii_upcase) as $verdict
+  | (if .issues == null then [] else .issues end) as $issues
+  | if ($verdict == "APPROVED" or $verdict == "CHANGES_REQUESTED")
+      and ($issues | type) == "array" and all($issues[]; type == "object") then . else error("shape") end
+  | { verdict: $verdict, issues: [ $issues[] |
+     { file: ((.file // .path // "") | tostring), line: (.line? // null),
+       category: ((.category // "") | tostring), severity: ((.severity // "minor") | tostring),
        description: ((.description // .issue // "") | tostring),
-       suggestion: ((.suggestion // .fix // "") | tostring) } ]) as $norm
-| ((.verdict? // "") | tostring | ascii_upcase) as $rawv
-| { verdict: (if $rawv == "APPROVED" or $rawv == "CHANGES_REQUESTED" then $rawv
-              elif ($norm | length) > 0 then "CHANGES_REQUESTED"
-              else "APPROVED" end),
-    issues: $norm }
+       suggestion: ((.suggestion // .fix // "") | tostring) } ] })
+| . as $all | if all(.[]; . == $all[0]) then .[0] else error("differ") end
 '
 
-# フェンス除去 + 最初の平衡した {...} を抜き出す(python3 が無い環境向けの近似)
+# フェンスの行を ` だけに替え、最初の平衡した {...} を抜き出す(python3 が無い環境向けの近似)
 extract_json_block() { # $1=入力ファイル $2=出力ファイル
-  awk '
-    /^[[:space:]]*```/ { next }
+  LC_ALL=C tr '\000' '\001' <"$1" | awk '
+    /^[[:space:]]*```/ { print "`"; next }
     { print }
-  ' "$1" >"$2.defence"
+  ' >"$2.defence"
   awk '
     BEGIN { depth = 0; started = 0 }
     {
@@ -1114,15 +1114,15 @@ extract_json_block() { # $1=入力ファイル $2=出力ファイル
 }
 
 jq_pick_and_map() { # $1=入力ファイル。成功時のみ NORM_OUT を作る
-  # 複数ドキュメント(JSONL)でも「指摘 JSON らしい最初の 1 個」だけに絞る
-  if ! jq -s 'map(select(type == "object" and (has("verdict") or has("issues")))) | first // empty' \
+  # 複数ドキュメント(JSONL)から、`verdict` か `issues` を持つ物だけの配列を作る
+  if ! jq -s 'map(select(type == "object" and (has("verdict") or has("issues")))) | select(length > 0)' \
         <"$1" >"$TMP_DIR/picked.json" 2>>"$TMP_DIR/jq.err"; then
     return 1
   fi
   [ -s "$TMP_DIR/picked.json" ] || return 1
-  jq -r '(.verdict? // "") | tostring' <"$TMP_DIR/picked.json" >"$TMP_DIR/raw_verdict.txt" 2>/dev/null || : >"$TMP_DIR/raw_verdict.txt"
+  jq -r '(.[0].verdict? // "") | tostring' <"$TMP_DIR/picked.json" >"$TMP_DIR/raw_verdict.txt" 2>/dev/null || : >"$TMP_DIR/raw_verdict.txt"
   # jq の失敗(型不一致など)を必ず拾う。空出力のまま exit 0 にしない
-  if ! jq "$JQ_MAP" <"$TMP_DIR/picked.json" >"$NORM_OUT" 2>>"$TMP_DIR/jq.err"; then
+  if ! (export LC_ALL=C; tr '\000\200-\377' '?' 2>/dev/null <"$RAW_OUT" >"$TMP_DIR/names.txt") || ! jq "$JQ_MAP" --rawfile raw "$TMP_DIR/names.txt" <"$TMP_DIR/picked.json" >"$NORM_OUT" 2>>"$TMP_DIR/jq.err"; then
     return 1
   fi
   [ -s "$NORM_OUT" ] || return 1
@@ -1139,7 +1139,7 @@ normalize_with_jq() {
       if jq_pick_and_map "$TMP_DIR/inner.json"; then return 0; fi
     fi
   fi
-  # 生テキストからフェンス除去 + ブロック抽出
+  # 生テキストからブロック抽出
   if extract_json_block "$RAW_OUT" "$TMP_DIR/raw.json" 2>/dev/null; then
     if jq_pick_and_map "$TMP_DIR/raw.json"; then return 0; fi
   fi
@@ -1188,7 +1188,7 @@ if [ -s "$TMP_DIR/raw_verdict.txt" ]; then
   RAW_VERDICT="$(cat "$TMP_DIR/raw_verdict.txt")"
   case "$(printf '%s' "$RAW_VERDICT" | tr '[:lower:]' '[:upper:]')" in
     APPROVED|CHANGES_REQUESTED) : ;;
-    *) log_line "- 元の verdict: '$RAW_VERDICT'(列挙値ではないため issues の有無から導出した)" ;;
+    *) log_line "- 元の verdict: '$RAW_VERDICT'(列挙値の書き方へ読み替えた)" ;;
   esac
 fi
 log_block "正規化後 JSON" "$NORM_OUT"

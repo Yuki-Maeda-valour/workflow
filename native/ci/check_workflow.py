@@ -99,6 +99,8 @@ def native_build_command(command):
     match = match or re.match(r"python3 -B native/ci/build\.py" r" (r4h-universal|r4h)(?: |$)", command)
     # D2(#542)の製品の実行ファイルでの比較も、別のジョブ(d2・d2-universal)で流す。
     match = match or re.match(r"python3 -B native/ci/build\.py" r" (d2-universal|d2)(?: |$)", command)
+    # D3(#626)の製品の implement-guard と diff-snapshot の比較も、別のジョブで流す。
+    match = match or re.match(r"python3 -B native/ci/build\.py" r" (d3-guard-universal|d3-guard|d3-snapshot-universal|d3-snapshot)(?: |$)", command)
     # R4X-1(#545)の比較も、別のジョブ(implement-agent・implement-agent-universal)で流す。
     match = match or re.match(r"python3 -B native/ci/build\.py" r" (implement-agent-universal|implement-agent)(?: |$)", command)
     # R4J(#498)の比較も、別のジョブ(r4j)で流す。
@@ -172,6 +174,10 @@ REQUIRED_NATIVE_JOBS = (
     "r4q",
     "r4l",
     "r4l-universal",
+    "d3-guard",
+    "d3-guard-universal",
+    "d3-snapshot",
+    "d3-snapshot-universal",
     "d2",
     "d2-universal",
     "implement-agent",
@@ -384,6 +390,16 @@ D2_JOBS = (
 # D2_HELD_TIMEOUT・run の既定・D2_TIMEOUT)+ 準備(約 5 分)< ジョブの上限。d2 は 50 + 30 + 30 + 20 + 5 = 135 < 150 分、
 # d2-universal は 50 + 30 + 5 = 85 < 90 分(Mac は、読み込み器を経た形と D2 を流さない)。
 D2_TIMEOUTS = {"d2": 150, "d2-universal": 90}
+# D3(#626)の、配る実行ファイルでの implement-guard と diff-snapshot の比較のジョブ。
+D3_JOBS = (
+    ("d3-guard", "d3-guard", {"linux-x86_64", "linux-arm64"}, "build"),
+    ("d3-guard-universal", "d3-guard-universal", {"macos-x86_64", "macos-arm64"}, ["combine", "mac-tools"]),
+    ("d3-snapshot", "d3-snapshot", {"linux-x86_64", "linux-arm64"}, "build"),
+    ("d3-snapshot-universal", "d3-snapshot-universal", {"macos-x86_64", "macos-arm64"}, ["combine", "mac-tools"]),
+)
+# 上限(分)= 内側の上限の和 + 準備 < ジョブの上限。d3-guard は 50 × 3 + 20 + 5 = 175 < 180 分、
+# d3-guard-universal は 15 × 3 + 50 + 15(道具の用意)= 110 < 120 分。d3-snapshot の 2 つは、S3D の 1 回分と同じ 120 + 30 = 150 分。
+D3_TIMEOUTS = {"d3-guard": 180, "d3-guard-universal": 120, "d3-snapshot": 150, "d3-snapshot-universal": 150}
 # R4X-1(#545)の比較のジョブの上限(分)。基準の容器の 3 回の最長と CI の 1 回目の run の機種ごとの時間の、最長の 2 倍を
 # 5 分単位に切り上げる(根拠は docs/testing.md の R4X-1 の節)。run 46088618352 の最長は implement-agent 82 秒・
 # implement-agent-universal 89 秒で、2 倍の 164 秒・178 秒は、どちらも 5 分に切り上がる。
@@ -420,7 +436,8 @@ R4X4_TIMEOUTS = {"review-agent": 85, "review-agent-universal": 35}
 # 道具を使ってよいジョブ(build.py の操作と同じ名前)と、mac-tools のほかに待つジョブ。道具を使うジョブを足すときは、ここへ足す。
 MAC_TOOLS_JOBS = {"s3d": "build", "s3d-universal": "combine", "r4c": "build", "r4c-universal": "combine", "r4d3b": "build",
                   "r4d4": "build", "r4d5": "build", "r4v": "build", "r4v-universal": "combine",
-                  "r4m": "build", "r4m-universal": "combine"}
+                  "r4m": "build", "r4m-universal": "combine",
+                  "d3-guard-universal": "combine", "d3-snapshot-universal": "combine"}
 # 上限(分)は、道具の準備の最長 27.6 分(run 51951514854 の r4c)の 2 倍の 55.2 分を、5 分単位に切り上げる。
 MAC_TOOLS_TIMEOUTS = {"mac-tools": 60}
 MAC_TOOLS_FOLDER = "${{ runner.temp }}/native-ci/mac-tools"
@@ -551,6 +568,10 @@ NATIVE_OPERATIONS = {
     "r4h-universal": (MAC_PLATFORMS, "combine", "universal", False),
     "d2": ({"linux-x86_64", "linux-arm64"}, "build", "cpu", False),
     "d2-universal": (MAC_PLATFORMS, "combine", "universal", False),
+    "d3-guard": ({"linux-x86_64", "linux-arm64"}, "build", "cpu", False),
+    "d3-guard-universal": (MAC_PLATFORMS, "combine", "universal", True),
+    "d3-snapshot": ({"linux-x86_64", "linux-arm64"}, "build", "cpu", False),
+    "d3-snapshot-universal": (MAC_PLATFORMS, "combine", "universal", True),
     "r4k": (set(RUNNERS), "build", "cpu", False),
     "r4k-universal": (MAC_PLATFORMS, "combine", "universal", False),
     "r4n": (set(RUNNERS), "build", "cpu", False),
@@ -582,6 +603,7 @@ MAC_BUNDLES = {
     # R4M は Intel の比較 1 回が 24 分(1,440 秒)なので、2 つを同じジョブに入れず、ほかの操作とも混ぜない。
     "mac-intel-tools-2": ("macos-x86_64", ("r4m",)),
     "mac-intel-tools-3": ("macos-x86_64", ("r4m-universal",)),
+    "mac-intel-tools-4": ("macos-x86_64", ("d3-guard-universal",)),
     "mac-apple-1": ("macos-arm64", ("r4n", "r4a-rest-universal", "r4u", "implement-agent", "implement-guard-universal",
                                     "implement-guard-compare")),
     "mac-apple-2": ("macos-arm64", ("r4n-universal", "r4a-rest", "r4q", "implement-guard", "implement-guard-take")),
@@ -592,7 +614,7 @@ MAC_BUNDLES = {
     "mac-apple-5": ("macos-arm64", ("r4j", "r4l", "r4l-universal", "r4k", "r4k-universal", "r4e", "r4e-universal",
                                     "r4d1", "r4d3", "r4d2")),
     "mac-apple-6": ("macos-arm64", ("review-agent", "review-agent-universal")),
-    "mac-apple-tools-1": ("macos-arm64", ("r4c", "r4d3b", "r4c-universal")),
+    "mac-apple-tools-1": ("macos-arm64", ("r4c", "r4d3b", "r4c-universal", "d3-guard-universal")),
     "mac-apple-tools-2": ("macos-arm64", ("r4m", "r4m-universal")),
 }
 BUNDLE_NAME = re.compile(r"mac-(intel|apple)-(tools-)?[0-9]+")
@@ -881,7 +903,7 @@ def check_native_required(document):
     jobs = open_bundles(document)[0]["jobs"]
     problems += [f"必須のジョブがありません: {name}" for name in REQUIRED_NATIVE_JOBS if name not in jobs]
     # 比較のジョブの一覧を足すときは、この並びに足す。
-    for name, subcommand, platforms, needs in (*COMPARISON_JOBS, *R4G_JOBS, *R4C_JOBS, *S2E_JOBS, *D2_JOBS, *IMPLEMENT_GUARD_TAKE_JOBS, *R4L_JOBS, *R4V_JOBS, *R4M_JOBS, *BUILD_JOBS):
+    for name, subcommand, platforms, needs in (*COMPARISON_JOBS, *R4G_JOBS, *R4C_JOBS, *S2E_JOBS, *D2_JOBS, *D3_JOBS, *IMPLEMENT_GUARD_TAKE_JOBS, *R4L_JOBS, *R4V_JOBS, *R4M_JOBS, *BUILD_JOBS):
         job = jobs.get(name)
         if not isinstance(job, dict):
             continue
@@ -957,6 +979,8 @@ def operation_timeouts():
     native_timeouts.update(R4H_TIMEOUTS)
     # D2(#542)の製品の実行ファイルでの比較も別のジョブ(d2・d2-universal)で流す。
     native_timeouts.update(D2_TIMEOUTS)
+    # D3(#626)の、配る実行ファイルでの 2 つの道具の比較も別のジョブで流す。
+    native_timeouts.update(D3_TIMEOUTS)
     # R4X-1(#545)の比較も別のジョブ(implement-agent・implement-agent-universal)で流す。根拠は docs/testing.md の R4X-1 の節。
     native_timeouts.update(R4X1_TIMEOUTS)
     # R4J(#498)の比較のジョブ r4j(上限の式は build.py の R4J_COMMAND の横)。
@@ -1106,6 +1130,8 @@ def check_document(document):
                                and native_build_command(step.get("run")) in R4H_TIMEOUTS]
         comparison_indices += [index for index, step in enumerate(steps) if isinstance(step, dict)
                                and native_build_command(step.get("run")) in D2_TIMEOUTS]
+        comparison_indices += [index for index, step in enumerate(steps) if isinstance(step, dict)
+                               and native_build_command(step.get("run")) in D3_TIMEOUTS]
         comparison_indices += [index for index, step in enumerate(steps) if isinstance(step, dict)
                                and native_build_command(step.get("run")) in R4X1_TIMEOUTS]
         comparison_indices += [index for index, step in enumerate(steps) if isinstance(step, dict)

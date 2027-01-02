@@ -13,7 +13,7 @@ import subprocess
 import tempfile
 
 from . import closed_env, compare
-from .compare import exact_ids, fixed, report_time, run, same_result
+from .compare import exact_ids, fixed, report_time, run, rust_argv, same_result
 from .diagnostics import bash_locations
 
 GROUP = 'launch-cwd'
@@ -372,7 +372,7 @@ def compare_case(name, root, binary, legacy, code):
     scene = SCENES[name]
     old, old_files, old_modes = _one(name, root, ['bash', str(legacy)], legacy=legacy)
     fixed(old, code, version_kind=None)
-    new, new_files, new_modes = _one(name, root, [str(binary)], legacy=legacy)
+    new, new_files, new_modes = _one(name, root, rust_argv(binary), legacy=legacy)
     for files, result in ((old_files, old), (new_files, new)):
         check_secrets(files, result)
         check_outputs(files, scene)

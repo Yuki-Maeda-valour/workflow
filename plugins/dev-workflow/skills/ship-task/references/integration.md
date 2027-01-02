@@ -109,7 +109,7 @@ ship-task の Phase 4.5(PR を開く前に、取り込み先の最新を作業�
    - `take` の直前に、§11 の「作り直し」で今の列を作り直す。続けて `integrate-guard.py worktree` を、基準 U0(`--baseline` とその SHA-256)・許すパス(`--allow-path` の繰り返し。無ければ付けない)・今の列で実行し、終了コード 0 を確かめる。
    - `take` には今の列を渡す。`take` の後は、その状態の記録の入口(`seal`・`run-checks`・`attest`・`verify`・`pr-evidence`)に、その列をそのまま渡す。
    - スナップショット(ある時点の内容をそのまま控えたもの)は、HEAD を基準にした差分(節のファイルの変更。無ければ空)にする。
-     - `diff-snapshot.sh` には、`take` に渡したのと同じ列を `--exclude` の繰り返しで渡す。`--secret-profile-ref` は渡さない(その時点の profile から作り直されて、状態の記録の列と食い違わないようにする)。
+     - `diff-snapshot`([起動の形](../../do-task/references/runtime-requirements.md#diff-スナップショットと実装の前後の保護の起動))には、`take` に渡したのと同じ列を `--exclude` の繰り返しで渡す。`--secret-profile-ref` は渡さない(その時点の profile から作り直されて、状態の記録の列と食い違わないようにする)。
      - `needs-review` だったか、節の確かめが求めるときは、B を基準にした差分(取り込み先から見た作業の差分の全体)と、`merge` の JSON も足す。
      - 準備ができたら `seal` する。
    - レビューが要るのは、`needs-review` だった・節のファイルの変更がある・節の確かめが求める、のどれかのとき。
@@ -174,7 +174,7 @@ ship-task の Phase 4.5(PR を開く前に、取り込み先の最新を作業�
 - `stage-resolved`・`commit` は、渡した `--exclude-ere` が merge の結果のファイルの `exclude_ere` をすべて含むことを確かめる。
 - `worktree` は、`--baseline` を付けたとき、基準の JSON の `exclude_ere` をすべて含むことを確かめる。
 
-**事前検査**: `diff-snapshot.sh --precheck` を `--accept` なしで通す。
+**事前検査**: `diff-snapshot --precheck` を `--accept` なしで通す([起動の形](../../do-task/references/runtime-requirements.md#diff-スナップショットと実装の前後の保護の起動))。
 
 - どのサブコマンドも、作業ツリーや保存済みの中身を読む前に行う。`merge` は merge の後にも行い、通らなければ merge を中断する。
 - 止めるときの文: `事前検査が止めた`・`取り込みを始められない`(作業ツリーは変わっていない)・`取り込みの途中の状態が残った`・`取り込み先が足すファイルと同じ名前のものが作業ツリーにある`・`印の無い衝突`・`作業ツリーの中身が HEAD と違う`。
@@ -336,5 +336,5 @@ Phase 5 の 1 の前に行う。
 - 手順 3 からの `integrate-guard.py` の各サブコマンド(`check` を含む)と、手順 6 からの状態の記録には、今の列を渡す。
   - 状態の記録の列は、その `take` の後は固定する(`review-guard.py` は、入口に渡す列が保存した列と完全に同じことを求める)。
   - 後で列が増えたら、同じ `start` から `take` をやり直す。
-- `diff-snapshot.sh` には、`take` に渡したのと同じ列を `--exclude` で渡し、`--secret-profile-ref` は渡さない。
+- `diff-snapshot`(起動の形は §3 と同じ)には、`take` に渡したのと同じ列を `--exclude` で渡し、`--secret-profile-ref` は渡さない。
 - 機密の指定が足されたパスの中身は、どの処理も読まず、検査用のコピーにも入れない。そのパスを変えた修正は、`worktree` の確かめで止まる(機密のパスを変えた)。

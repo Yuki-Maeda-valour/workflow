@@ -866,7 +866,7 @@ class ListTest(Base):
         wanted = check.load_json(check.RUST_EXPECTED)['cases']
         made = {c.name: c for c in self.cases if c.name in wanted}
         plain = [name for name in made if not name.endswith(check.SECOND_ROAD)]
-        self.assertEqual((len(plain), len(check.rust_only(self.cases))), (127, 127))
+        self.assertEqual((len(plain), len(check.rust_only(self.cases))), (135, 135))
         for name in plain:
             first, second, second_case = wanted[name], wanted[name + check.SECOND_ROAD], made[name + check.SECOND_ROAD]
             self.assertEqual((made[name].road, second_case.road, check.static_reason(second_case)), (1, 2, None), name)
@@ -970,7 +970,7 @@ class MutationTest(unittest.TestCase):
 
     def test_the_list_covers_every_group_and_every_required_item(self):
         self.assertEqual(set(mutations.RUN_GROUPS), set(check.load_json(check.CASE_LISTS)))
-        self.assertEqual((len(self.items), len(mutations.RUN_REQUIRED)), (56, 40))
+        self.assertEqual((len(self.items), len(mutations.RUN_REQUIRED)), (68, 52))
 
     def test_every_filter_names_a_case(self):
         names = [c.name for c in check.all_cases()]

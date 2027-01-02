@@ -4,6 +4,7 @@ import ast
 import contextlib
 import dataclasses
 import datetime
+import hashlib
 import io
 import json
 import os
@@ -17,6 +18,7 @@ import unittest
 from unittest import mock
 
 import check_diff_snapshot as subject
+from diff_snapshot_fixtures import compare as compare_module
 from diff_snapshot_fixtures import legacy_adapter
 from diff_snapshot_fixtures.diagnostics import SOURCE_LINES, INTERNAL, SURROGATE_FRAMES, APPROVED_DIFFERENCES, bash_locations, compare_surrogate, compare_unknown_codec, thread_field, typed_report
 from diff_snapshot_fixtures.compare import AuditEvent, Result, audit_reads, binary_path, exact_ids, fixed, report_time, same_result, unchanged, high_fd
@@ -1093,6 +1095,53 @@ class StageC4(unittest.TestCase):
             self.assertFalse(fixed_extra.typed_timeout([good]))
 
 
+class ProductForm(unittest.TestCase):
+    """D3(#626): 製品の形(--product)。実行ファイルの渡し方・起動の先頭・流さない件数。"""
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name)
+        self.target = self.root / "dev work'flow"
+        self.target.write_text('#!/bin/sh\nprintf "<%s>" "$@"\n')
+        self.target.chmod(0o700)
+
+    def test_product_path_rejects_every_unusable_value(self):
+        plain = self.root / 'plain'
+        plain.write_text('x')
+        variable = compare_module.PRODUCT_VARIABLE
+        for environ in [{}] + [{variable: str(value)} for value in ('', 'dev-workflow', self.root / 'missing', plain, self.root)]:
+            with self.subTest(environ=environ), self.assertRaises(ValueError):
+                compare_module.product_path(environ)
+        self.assertEqual(compare_module.product_path({variable: str(self.target)}), self.target)
+
+    def test_only_the_product_starts_with_the_command_name(self):
+        product = compare_module.Product(self.target)
+        self.assertEqual(compare_module.rust_argv(self.target), [str(self.target)])
+        self.assertEqual(compare_module.rust_argv(product), [str(self.target), 'diff-snapshot'])
+        # 包みは、自分の中でコマンドの名前を付ける。包みの起動の先頭には付けない。
+        from diff_snapshot_fixtures import path_reduction
+        folder = path_reduction.reduced_folder(self.root, os.environ['PATH'])
+        for binary, want in ((self.target, b'<a b>'), (product, b'<diff-snapshot><a b>')):
+            wrapped = path_reduction.wrapper(self.root, binary, folder)
+            self.assertEqual(compare_module.rust_argv(wrapped), [str(wrapped)])
+            self.assertEqual(subprocess.run([str(wrapped), 'a b'], stdout=subprocess.PIPE, check=True).stdout, want)
+
+    def test_the_count_left_to_the_entry_is_fixed(self):
+        self.assertEqual({'fd': [], 'output-faults': []}, subject.entry_compared(False))
+        found = subject.entry_compared(True)
+        self.assertEqual({'fd': 36, 'output-faults': 9}, {scope: len(ids) for scope, ids in found.items()})
+        self.assertTrue(all('-closed-' in case_id for case_id in found['fd']))
+        self.assertTrue(all('closed' in case_id for case_id in found['output-faults']))
+        with mock.patch.object(subject.fd_cases, 'entry_ids', return_value=found['fd'][1:]), self.assertRaisesRegex(AssertionError, '流さない件数'):
+            subject.entry_compared(True)
+
+    def test_skipped_cases_do_not_start_anything(self):
+        for module in (subject.fd_cases, subject.output_faults):
+            with mock.patch.object(module, 'execute', side_effect=AssertionError('起動した')), \
+                    mock.patch.object(module, 'cases', return_value=[case for case in module.cases() if case['id'] in module.entry_ids()]):
+                self.assertEqual([], module.run_cases(self.target, fixture_type=None, legacy=subject.LEGACY, skip=module.entry_ids()))
+
+
 class PathReduction(unittest.TestCase):
     def test_wrapper_reduces_path_and_mutant_runs_hidden_tool(self):
         from diff_snapshot_fixtures import path_reduction
@@ -1154,6 +1203,30 @@ class StageC5(unittest.TestCase):
                    for names in [[ast.unparse(item) for item in node.elts]] if names[:1] == ["'git'"] and "'commit'" in names]
         self.assertEqual(len(commits), 1)
         self.assertIn('*QUIET', commits[0][:commits[0].index("'commit'")])
+
+    def test_mutation_input_survives_a_second_boundary(self):
+        """commitとハードリンクの間に秒をまたいでも、余分なgit diffがindexを変えない。そろえないと変わることも見る。"""
+        def cross(secret):
+            # ファイルの時刻は`time.time()`より少し遅れることがあるので、秒の変わり目から0.1秒の余裕を置く。
+            changed = int(secret.stat().st_ctime)
+            while time.time() < changed + 1.1:
+                time.sleep(0.01)
+        original = subject.Fixture.git
+        def skip(fixture, *args, **options):
+            return b'' if args[0] == 'update-index' else original(fixture, *args, **options)
+        for aligned in (True, False):
+            with self.subTest(aligned=aligned), tempfile.TemporaryDirectory() as root, self.closed(), \
+                    mock.patch.object(subject.Fixture, 'git', original if aligned else skip):
+                fixture, secret, alias = subject.mutation_fixture(root, committed=cross)
+                self.assertEqual(secret.stat().st_ino, alias.stat().st_ino)
+                before = fixture.input_state()
+                subprocess.run(['git', '-C', str(fixture.repo), 'diff', '--name-only', 'HEAD', '--', '.env'],
+                               env=fixture.env, stdout=subprocess.DEVNULL, check=True)
+                if aligned:
+                    unchanged(before, fixture.input_state())
+                else:
+                    with self.assertRaisesRegex(AssertionError, 'index・設定・入力の実体または内容'):
+                        unchanged(before, fixture.input_state())
 
     def test_launch_before_closing_is_rejected(self):
         from diff_snapshot_fixtures import closed_env, compare
@@ -2179,6 +2252,27 @@ class Parts(unittest.TestCase):
                 with self.assertRaisesRegex(AssertionError, '最後まで流れた群'):
                     subject.check_finished(args, changed, base=True, result=result)
 
+    def test_the_product_form_records_what_the_entry_compares(self):
+        with tempfile.TemporaryDirectory() as folder:
+            product = Path(folder) / 'dev-workflow'
+            product.write_bytes(b'#!/bin/sh\n# product\n')
+            product.chmod(0o700)
+            with mock.patch.dict(os.environ, {compare_module.PRODUCT_VARIABLE: str(product)}):
+                for argv, count in ((['--product'], 45), (['--product', '--parallel'], 45), (['--product', '--only', 'fd'], 36),
+                                    (['--product', '--only', 'review'], 0)):
+                    with self.subTest(argv=argv):
+                        code, value, _, _, errors = self.entrance(argv)
+                        self.assertEqual((0, ''), (code, errors))
+                        self.assertEqual(('product diff-snapshot', count), (value['rust_entry'], len(value['entry_compared'])))
+                        self.assertEqual(hashlib.sha256(product.read_bytes()).hexdigest(), value['binary_sha256'])
+            # 製品を渡さなければ、検査専用の実行物へ切り替えずに止める。
+            with mock.patch.dict(os.environ, {compare_module.PRODUCT_VARIABLE: ''}):
+                code, value, ran, _, errors = self.entrance(['--product'])
+                self.assertEqual((1, None, []), (code, value, ran))
+                self.assertIn(compare_module.PRODUCT_VARIABLE, errors)
+        code, value, _, _, _ = self.entrance([])
+        self.assertEqual((0, 'example', []), (code, value['rust_entry'], value['entry_compared']))
+
     def test_mac_keeps_the_launch_table_field_as_not_run(self):
         for argv in ([], ['--parallel']):
             code, value, _, _, errors = self.entrance(argv, base=False, system='Darwin')
@@ -2425,7 +2519,22 @@ class PartProcesses(unittest.TestCase):
     def kill_recorded(self, pids):
         """このテストが起動し、番号を記録したプロセスだけを片付ける(後始末の試しが落ちたときに残さない)。"""
         for pid in self.alive(pids):
-            os.kill(pid, signal.SIGKILL)
+            # 一覧を取った後に自分で終わったプロセスだけは済みと扱う。ほかの失敗(権限など)は隠さない。
+            with contextlib.suppress(ProcessLookupError):
+                os.kill(pid, signal.SIGKILL)
+
+    def test_cleanup_skips_only_a_process_that_already_ended(self):
+        # 一覧を取ってから止めるまでの間に終わった子(回収まで済ませるので、番号はもう無い)。
+        ended = subprocess.Popen(['true'])
+        ended.wait()
+        left = subprocess.Popen(['sleep', '300'])
+        self.addCleanup(lambda: (left.kill(), left.wait()))
+        order = [ended.pid, left.pid]
+        with mock.patch.object(self, 'alive', return_value=order):
+            self.kill_recorded(set(order))
+            self.assertEqual(-signal.SIGKILL, left.wait(timeout=30))
+            with mock.patch.object(os, 'kill', side_effect=PermissionError), self.assertRaises(PermissionError):
+                self.kill_recorded(set(order))
 
     def test_limit_in_a_part_or_in_the_parent_fails_and_leaves_no_descendant(self):
         (self.work / 'mode').write_text('hang')

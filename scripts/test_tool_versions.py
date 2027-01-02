@@ -92,11 +92,11 @@ class ToolVersionsTests(unittest.TestCase):
             path.chmod(0o755)
         return str(bin_dir)
 
-    def run_script(self, *args, path=None, **env_changes):
+    def run_script(self, *args, path=None, script=SCRIPT, **env_changes):
         env = {'PATH': path or self.tools(), 'HOME': str(self.home), 'XDG_STATE_HOME': str(self.state)}
         env.update(env_changes)
         env = {key: value for key, value in env.items() if value is not None}
-        return subprocess.run([SH, str(SCRIPT), *args], cwd=self.base, env=env, stdin=subprocess.DEVNULL,
+        return subprocess.run([SH, str(script), *args], cwd=self.base, env=env, stdin=subprocess.DEVNULL,
                               stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=60,
                               encoding='utf-8')
 
@@ -152,17 +152,17 @@ class ToolVersionsTests(unittest.TestCase):
         result = self.run_script(path=self.tools(git=None, jq=None, setsid=None))
         self.assertEqual(0, result.returncode, result.stderr)
         self.row(result.stdout, 'git', '-', '2.42 以上', '無い')
-        self.row(result.stdout, 'jq', '-', '1.5 以上', '無い(任意)')
+        self.row(result.stdout, 'jq', '-', '1.6 以上', '無い(任意)')
         self.row(result.stdout, 'flock・setsid', '-', '-', '無い(setsid)(条件つき)')
         self.assertIn('足りない道具が 2 件あります(うち 1 件は条件つき。使う所に当たるときだけ要ります)。', result.stdout)
         self.assertNotIn('- jq(', result.stdout)
 
     def test_optional_tool_is_never_counted(self):
         result = self.run_script(path=self.tools(jq=stub('jq-1.4')))
-        self.row(result.stdout, 'jq', '1.4', '1.5 以上', '足りない(任意)')
+        self.row(result.stdout, 'jq', '1.4', '1.6 以上', '足りない(任意)')
         self.assertIn('足りない道具はありません。', result.stdout)
         result = self.run_script(path=self.tools(jq=stub('jq version unknown')))
-        self.row(result.stdout, 'jq', '-', '1.5 以上', '版を読めない(任意)')
+        self.row(result.stdout, 'jq', '-', '1.6 以上', '版を読めない(任意)')
         self.assertIn('足りない道具はありません。', result.stdout)
 
     def test_unreadable_and_not_gnu(self):
@@ -174,6 +174,54 @@ class ToolVersionsTests(unittest.TestCase):
         self.row(result.stdout, 'bash', '-', '4.4 以上', '版を読めない(条件つき)')
         self.row(result.stdout, 'GNU coreutils', '-', '-', 'GNU の版でない(sort)')
         self.row(result.stdout, 'GNU findutils', '-', '-', '版を読めない(find)')
+
+    def unstartable(self, name, body, mode):
+        """起動できない道具を 1 つ置いた PATH を作る。"""
+        path = self.tools(**{name: None})
+        target = Path(path) / name
+        target.write_text(body)
+        target.chmod(mode)
+        return path
+
+    def test_unstartable_tool_is_not_read_as_a_version(self):
+        """起動できない道具の版を、sh のエラー文(置き場のパス・行番号)の数字から読まない(#609)。"""
+        dated = self.base / '2026-12-29' / 'plugin'
+        (dated / 'hooks').mkdir(parents=True)
+        (dated / '.claude-plugin').mkdir()
+        for source, target in ((SCRIPT, 'hooks/tool-versions.sh'), (LIST, 'hooks/tool-requirements.tsv'),
+                               (MANIFEST, '.claude-plugin/plugin.json')):
+            shutil.copy2(source, dated / target)
+        for script in (SCRIPT, dated / 'hooks/tool-versions.sh'):
+            for label, body, mode in (('no-permission', GOOD['git'], 0o644),
+                                      ('no-interpreter', '#!/nonexistent/2.99/sh\n', 0o755)):
+                with self.subTest(script=str(script), git=label):
+                    result = self.run_script(path=self.unstartable('git', body, mode), script=script)
+                    self.assertEqual(0, result.returncode, result.stderr)
+                    self.row(result.stdout, 'git', '-', '2.42 以上', '版を読めない')
+                    self.assertIn('足りない道具が 1 件あります。', result.stdout)
+
+    def test_unstartable_gnu_tool_is_not_called_another_implementation(self):
+        for body, mode in ((GOOD['sort'], 0o644), ('#!/nonexistent/2.99/sh\n', 0o755)):
+            with self.subTest(mode=oct(mode)):
+                result = self.run_script(path=self.unstartable('sort', body, mode))
+                self.assertEqual(0, result.returncode, result.stderr)
+                self.row(result.stdout, 'GNU coreutils', '-', '-', '版を読めない(sort)')
+
+    def test_other_exit_values_still_show_the_version(self):
+        for code in (1, 3, 125, 128):
+            with self.subTest(code=code):
+                result = self.run_script(path=self.tools(git=GOOD['git'] + 'exit %d\n' % code,
+                                                         sort=GOOD['sort'] + 'exit %d\n' % code))
+                self.assertEqual(0, result.returncode, result.stderr)
+                self.row(result.stdout, 'git', '2.56.0', '2.42 以上', '足りる')
+                self.assertIn('足りない道具はありません。', result.stdout)
+
+    def test_command_without_permission_is_not_enough(self):
+        result = self.run_script(path=self.unstartable('setsid', GOOD['setsid'], 0o644))
+        self.assertEqual(0, result.returncode, result.stderr)
+        # sh によって、権限の無いファイルを見つける(実行できない)か、見つけない(無い)かが違う。どちらも足りない。
+        self.assertRegex(result.stdout, r'\| flock・setsid \| - \| - \| (?:実行できない|無い)\(setsid\)\(条件つき\) \|')
+        self.assertIn('足りない道具が 1 件あります(うち 1 件は条件つき。', result.stdout)
 
     def test_lowest_gnu_version_is_compared(self):
         result = self.run_script(path=self.tools(cp=stub('cp (GNU coreutils) 8.28')))

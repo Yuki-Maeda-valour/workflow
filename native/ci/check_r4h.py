@@ -55,7 +55,7 @@ import support_proc  # noqa: E402
 
 FIXTURES = HERE / 'r4h_fixtures'
 LEGACY = ROOT / 'plugins/dev-workflow/skills/ship-task/scripts/host-check.py'
-LEGACY_SHA256 = '7e89c17323e6c40401c02545cf75a1bda6d98a7cf4861194de26ef048c3f909f'
+LEGACY_SHA256 = '62f3bed9364717214563661298d1d148209d9d75f125cd149e9ae515b923a68d'
 WRAP = FIXTURES / 'wrap.py'
 LAUNCH = FIXTURES / 'launch.py'
 GEN_ARGS = FIXTURES / 'gen_args.py'

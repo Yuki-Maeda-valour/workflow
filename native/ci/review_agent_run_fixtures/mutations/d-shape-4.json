@@ -1,0 +1,11 @@
+{
+ "name": "d-shape-4",
+ "group": "Python の道",
+ "case": "issues[",
+ "required": "返答の形の確かめ 4 を外す",
+ "about": "返答の形の確かめを 1 つ外す(その 4)",
+ "file": "native/crates/cli/src/commands/review_agent/normalize/python.rs",
+ "function": "Search::compose",
+ "old": "            let Some(item) = item.as_dict() else {\n                return Ok(None);\n            };",
+ "new": "            let Some(item) = item.as_dict() else {\n                continue;\n            };"
+}

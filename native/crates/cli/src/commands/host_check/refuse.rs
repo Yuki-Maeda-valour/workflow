@@ -1,6 +1,6 @@
 //! 旧版の `Unclear`(`Stop` の子。`host-check.py`:435)と、ほかの例外を区別する型。
 //!
-//! 旧版の `grants`(:2126-2135)と `workflow_hook_exemptions`(:1753)は、`Unclear` だけを捕まえる。`main` は
+//! 旧版の `grants`(:2133-2142)と `workflow_hook_exemptions`(:1753)は、`Unclear` だけを捕まえる。`main` は
 //! `Unclear` を `Stop` と同じに扱うので、そこまで上げる側は [`Refuse::into_exception`] で区別を落とす。
 use super::frontmatter::Refusal;
 use crate::commands::environment_guard::error::PyException;

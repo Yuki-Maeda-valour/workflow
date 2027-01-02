@@ -19,7 +19,7 @@ pub fn header(s: &mut Snapshot) -> Result<()> {
         .git
         .at(1124)
         .words(&["rev-parse", "--verify", "--quiet", "HEAD"])?;
-    let hbytes = trim_lf(h.stdout);
+    let hbytes = git::substituted(h.stdout, 1124)?;
     s.head = if h.code != 0 || hbytes.is_empty() {
         "(HEAD 無し)".as_bytes().to_vec()
     } else {
@@ -140,7 +140,7 @@ pub fn finish_notes(s: &mut Snapshot) -> Result<()> {
         "--git-path",
         "info/exclude",
     ])?;
-    let excludes = PathBuf::from(os(&trim_lf(excludes.stdout)));
+    let excludes = PathBuf::from(os(&git::substituted(excludes.stdout, 1574)?));
     if !excludes.as_os_str().is_empty()
         && excludes.is_file()
         && !sfs::symlink(&excludes)
@@ -206,7 +206,8 @@ pub fn finish_notes(s: &mut Snapshot) -> Result<()> {
             .filter(|p| p.as_slice() == name || p.ends_with(&joined(&[b"/", name])))
             .collect::<Vec<_>>();
         process::mark();
-        if (out.code == 0 && !trim_lf(out.stdout).is_empty()) || !named.is_empty() {
+        let listed = git::substituted(out.stdout, 1593)?;
+        if (out.code == 0 && !listed.is_empty()) || !named.is_empty() {
             let mut note = message.as_bytes().to_vec();
             if !named.is_empty() {
                 // gi_list="$gi_list $(path_field "$p")" (1601・1606).

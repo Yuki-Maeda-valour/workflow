@@ -1,4 +1,4 @@
-//! 旧版の `main` の `try` の中(`host-check.py`:2187-2220)。引数の値を Python の値にして、各コマンドの本体を呼ぶ。
+//! 旧版の `main` の `try` の中(`host-check.py`:2194-2227)。引数の値を Python の値にして、各コマンドの本体を呼ぶ。
 //!
 //! 引数の評価の順は旧版のまま(例: `same(a.host, parse_identity(a.identity), a.hash)` は `parse_identity` が先に止まる)。
 //! `--x=--` の値は旧版で空の list になり、その値のまま各関数へ渡る(`AttributeError`・`TypeError` などになる)。

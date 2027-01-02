@@ -99,6 +99,50 @@ class LoopPermissionSymlinkTest(unittest.TestCase):
         self.expect("git status", "allow")
         self.expect("./command-link status", "deny", "other")
 
+    def test_guard_scripts_get_the_same_decision_through_the_common_launcher(self):
+        """#626: 旧版を直接起動する形と、共通の入口から起動する形で、許可の判定が同じ(許す設定は bash だけ・全部・無し)。"""
+        os.symlink(".claude/settings.json", self.wt / "one")
+        (self.wt / "plain").mkdir()
+        for part in ("objects", "refs"):
+            (self.wt / "nested" / part).mkdir(parents=True)
+        (self.wt / "nested/HEAD").write_text("ref: refs/heads/main\n")
+        launch = f"{self.pr}/bin/dev-workflow/launch.sh"
+        arguments = (("diff-snapshot", "--cwd . --precheck"),
+                     ("diff-snapshot", "--cwd . --base HEAD --out .claude/reviews/x.md --exclude-glob '.env'"),
+                     ("diff-snapshot", "--cwd . --base HEAD --out .claude/settings.json --exclude-glob '.env'"),
+                     ("diff-snapshot", "--cwd . --precheck > .claude/settings.json"),
+                     ("diff-snapshot", "--cwd . --out ./one"),
+                     ("implement-guard", "take --cwd . --task-md ordinary/deep/file.txt"),
+                     ("implement-guard", "take --cwd . --task-md /outside/t.md"),
+                     ("implement-guard", "compare --cwd . --state .claude/reviews/s --run-rc 0 | cat"),
+                     ("implement-guard", "cleanup --state $(cat .claude/settings.json)"),
+                     ("diff-snapshot", "--cwd plain --precheck"),
+                     ("diff-snapshot", "--cwd nested --precheck"),
+                     ("implement-guard", "config-check --cwd=nested --state .claude/reviews/s"))
+        settings = {"bash だけ": [{"kind": "prefix", "words": ["bash"]}], "全部": [{"kind": "all", "words": []}], "無し": []}
+        # フォルダを移る形は、移った後の場所の検査まで進むこと(決まった形でない cd として、先に拒まれないこと)。
+        self.env["allow"] = settings["bash だけ"]
+        for where, behavior in (("plain", "allow"), ("nested", "deny")):
+            got = self.bash(f"CDPATH= cd -P -- {where} && bash {launch} diff-snapshot --cwd . --precheck")
+            self.assertEqual(behavior, got[0], got)
+            if behavior == "deny":
+                self.assertIn("別のリポジトリの形", str(got))
+        seen = {}
+        for setting, allow in settings.items():
+            self.env["allow"] = allow
+            for prefix in ("", "DEV_WORKFLOW_ENGINE=rust ", f"cd {self.wt} && ", f"CDPATH= cd -P -- {self.wt} && ",
+                           "CDPATH= cd -P -- plain && ", "CDPATH= cd -P -- nested && ",
+                           "touch plain/HEAD && ", "mkdir made && ", "git add safe.txt && "):
+                for name, rest in arguments:
+                    old = f"{prefix}bash {self.pr}/skills/do-task/scripts/{name}.sh {rest}"
+                    new = f"{prefix}bash {launch} {name} {rest}"
+                    with self.subTest(setting=setting, command=new):
+                        got = self.bash(old)[:2]
+                        self.assertEqual(got, self.bash(new)[:2])
+                        seen.setdefault(setting, set()).add(got[0])
+        # 比べた形に、許す判定と拒む判定の両方が入っている(全部が同じ判定に偏った比べにしない)。
+        self.assertEqual({"bash だけ": {"allow", "deny"}, "全部": {"allow", "deny"}, "無し": {"deny"}}, seen)
+
     def test_safe_paths_and_state_area_remain_allowed(self):
         os.symlink("safe.txt", self.wt / "safe-link")
         self.expect("cat safe-link", "allow")
