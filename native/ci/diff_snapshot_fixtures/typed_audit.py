@@ -14,7 +14,8 @@ def ids():
 
 
 def git_calls(events,root):
-    calls=[]
+    # Gitが返す場所は実パスなので、一時フォルダの途中がリンクの機械(Mac)では、渡したrootと字面が違う。別の印へ対応づける。
+    marks={os.path.realpath(root):b'<fixture-root-real>',root:b'<fixture-root>'};calls=[]
     for event in events:
         if event['operation'] not in ('Open','Read','Hash','Spawn'):raise AssertionError('型監査に未知の操作があります')
         if event['operation']!='Spawn':continue
@@ -26,9 +27,9 @@ def git_calls(events,root):
         if Path(os.fsdecode(path)).name!='git':raise AssertionError('Gitの実行実体とargv0が違います')
         mapped=[]
         for index,arg in enumerate(args):
-            if arg==root:
+            if arg in marks:
                 if index==0 or args[index-1]!=b'-C':raise AssertionError('未確認の引数へrootを対応づけようとしました')
-                arg=b'<fixture-root>'
+                arg=marks[arg]
             mapped.append(arg)
         calls.append((path,tuple(mapped)))
     for i in range(len(calls)-1):

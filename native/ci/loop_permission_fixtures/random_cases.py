@@ -5,7 +5,7 @@
 import json
 import random
 
-from fixed_cases import ALL, ENV, PROTECTED, RESERVED, SOME, TZ, rule
+from fixed_cases import ALL, ENV, PATH, PROTECTED, RESERVED, SOME, TZ, rule
 
 NAMES = ('echo', 'cat', 'ls', 'grep', 'test', 'python3')
 PLAIN = ('a', 'b.txt', 'x-y', '-n', '-la', '-v', '--color', '--x=y', '--depth=3', '12', '0', "'a b'", '"c d"', 'e\\ f', '日本', 'é', "'*'", '"[a]"', "'$x'", 'a=b', 'a:b', '%s', '-', '-1', "'(x)'", "'{a}'", "''", 'é\u3000x', 'a\u00a0b', '😀', '@{upstream}', 'x,y', '+x', 'if', 'cd')
@@ -171,6 +171,6 @@ def generate(world, seed, count, start=0):
             for key, value in names.items():
                 text = text.replace('{' + key + '}', value)
             payload = {{'NotebookEdit': 'notebook_path', 'Glob': 'path', 'Grep': 'path'}.get(tool, 'file_path'): text}
-        env = {ENV['worktree']: wt, ENV['plugin']: names['pr'], ENV['allow']: allows[pick(rng, LIMIT_WEIGHTS)], 'HOME': wt + '/sub', 'TZ': TZ}
+        env = {ENV['worktree']: wt, ENV['plugin']: names['pr'], ENV['allow']: allows[pick(rng, LIMIT_WEIGHTS)], 'HOME': wt + '/sub', 'TZ': TZ, 'PATH': PATH}
         out.append({'id': f'C-{start + index}', 'env': env, 'stdin': json.dumps({'tool_name': tool, 'tool_input': payload, 'cwd': cwd}, ensure_ascii=rng.random() < 0.5).encode()})
     return out

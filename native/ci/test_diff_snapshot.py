@@ -710,6 +710,19 @@ class TypedEvidence(unittest.TestCase):
         changed=dict(event,arguments_hex=[v.hex() for v in (b'git',b'-C',b'/fixture',b'diff',b'HEAD~1')])
         self.assertNotEqual(expected,audit.git_calls([changed],b'/fixture'))
 
+    def test_git_arguments_map_the_real_root_to_another_mark(self):
+        # Mac の一時フォルダは `/var/…` で、git が返す場所は `/private/var/…` になる。
+        from diff_snapshot_fixtures import typed_audit as audit
+        with tempfile.TemporaryDirectory() as folder:
+            top=Path(folder).resolve();(top/'real/repo').mkdir(parents=True);(top/'link').symlink_to('real')
+            event=lambda place:{'operation':'Spawn','child_pid':20,'dev':1,'ino':2,'path_hex':b'/usr/bin/git'.hex(),
+                                'arguments_hex':[v.hex() for v in (b'git',b'-C',os.fsencode(place),b'diff')]}
+            mark=lambda place,root:audit.git_calls([event(place)],os.fsencode(root))[0][1][2]
+            self.assertEqual(b'<fixture-root>',mark(top/'link/repo',top/'link/repo'))
+            self.assertEqual(b'<fixture-root-real>',mark(top/'real/repo',top/'link/repo'))
+            self.assertEqual(b'<fixture-root>',mark(top/'real/repo',top/'real/repo'))
+            self.assertEqual(os.fsencode(top/'real'),mark(top/'real',top/'link/repo'))
+
     def test_leaf_same_tick_and_metadata_change_have_different_expected_results(self):
         import hashlib
         from diff_snapshot_fixtures.profile_races import validate_leaf

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """全7コマンド×5文字設定の通常処理。承認差は旧新それぞれの期待を検査する。"""
-import copy,datetime,hashlib,json,os,pathlib,re,signal,stat,subprocess,sys,tempfile,time
+import copy,datetime,hashlib,json,os,pathlib,re,shlex,shutil,signal,stat,subprocess,sys,tempfile,time
 import check_loop_state as check
 import check_loop_state as s2l_comparator
 import loop_state_arguments
@@ -37,14 +37,17 @@ def _run(TMP,NEW):
  global_config=home/fs('global-\udcff');global_config.write_bytes('[s2l]\nlabel = 漢字-'.encode()+b'\xff\n')
  system_config=TMP/'system.cfg';system_config.write_bytes(b'')
  gitlog=TMP/'git-events.bin'
+ # Mac の /usr/bin/git は、本物の git を探してから起動する中継ぎのコマンドで、最初の起動が遅い。PATH で見つかる git を使う。
+ real_git=shutil.which('git')
+ assert real_git,'git が PATH に無い'
  wrapper=bindir/'git'
- wrapper.write_text('#!/bin/sh\nprintf \'%s\\000\' S2L-BEGIN "$S2L_PROBE_BYTES" "$HOME" "$GIT_CONFIG_GLOBAL" "$GIT_CONFIG_VALUE_0" "$@" S2L-END >> "$S2L_GIT_LOG"\nexec /usr/bin/git "$@"\n',encoding='ascii');wrapper.chmod(0o700)
+ wrapper.write_text('#!/bin/sh\nprintf \'%s\\000\' S2L-BEGIN "$S2L_PROBE_BYTES" "$HOME" "$GIT_CONFIG_GLOBAL" "$GIT_CONFIG_VALUE_0" "$@" S2L-END >> "$S2L_GIT_LOG"\nexec '+shlex.quote(real_git)+' "$@"\n',encoding='utf-8');wrapper.chmod(0o700)
  base={k:v for k,v in os.environb.items() if not k.startswith(b'PYTHON') and not k.startswith(b'GIT_') and k not in (b'HOME',b'XDG_CONFIG_HOME',b'LC_ALL',b'LC_CTYPE',b'LANG')}
  base[b'PYTHONPATH']=loop_state_arguments.environment()[b'PYTHONPATH']
  base.update({b'HOME':raw(home),b'XDG_CONFIG_HOME':raw(xdg),b'LC_ALL':b'C',b'LANG':b'C',b'PYTHONUTF8':b'1',b'PYTHONCOERCECLOCALE':b'0',b'PYTHONIOENCODING':b'utf-8:surrogateescape',b'COLUMNS':b'80',b'GIT_CONFIG_GLOBAL':raw(global_config),b'GIT_CONFIG_SYSTEM':raw(system_config),b'GIT_CONFIG_COUNT':b'1',b'GIT_CONFIG_KEY_0':b's2l.env',b'GIT_CONFIG_VALUE_0':'環境-'.encode()+b'\xff',b'S2L_PROBE_BYTES':'子環境-'.encode()+b'\xff',b'S2L_GIT_LOG':raw(gitlog),b'PATH':raw(bindir)+b':'+base.get(b'PATH',b'/usr/bin:/bin')})
  setup=[]
  def git(*args):
-  command=[b'/usr/bin/git',b'-c',b'maintenance.auto=false',b'-c',b'gc.auto=0',b'-c',b'maintenance.autoDetach=false',b'-C',raw(repo),*[raw(a) for a in args]]
+  command=[raw(real_git),b'-c',b'maintenance.auto=false',b'-c',b'gc.auto=0',b'-c',b'maintenance.autoDetach=false',b'-C',raw(repo),*[raw(a) for a in args]]
   p=subprocess.Popen(command,env=base,stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.PIPE,start_new_session=True)
   try:out,err=p.communicate(timeout=10)
   except subprocess.TimeoutExpired:os.killpg(p.pid,signal.SIGKILL);p.communicate(timeout=2);raise

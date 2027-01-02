@@ -17,6 +17,11 @@ sys.dont_write_bytecode = True
 SCRIPT = Path(__file__).resolve().parents[1] / 'plugins/dev-workflow/skills/ship-task/scripts/environment-guard.py'
 
 
+def setUpModule():
+    # 機械を起動した後の最初の `git` は、判定の時間の上限(3 秒)より長くかかる機械がある。上限の外で先に 1 回動かす。
+    subprocess.run(['git', '--version'], stdout=subprocess.DEVNULL, check=True)
+
+
 class NativeDistributionEnvironmentTests(unittest.TestCase):
     """配布全体と設定を、変更していない容量・項目数・時間の上限で保持する。"""
 

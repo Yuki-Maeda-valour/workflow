@@ -121,6 +121,15 @@ use super::pyvalue::{PyDict, PyInt};
 use super::specs::Host;
 use std::collections::HashMap;
 
+/// 機械を起動した後の最初の `git` は、判定の時間の上限(3 秒)より長くかかる機械がある。上限の外で先に 1 回動かす。
+pub fn start_git_once() {
+    static STARTED: std::sync::Once = std::sync::Once::new();
+    STARTED.call_once(|| {
+        let git = std::process::Command::new("git").arg("--version").output();
+        assert!(git.unwrap().status.success());
+    });
+}
+
 /// `to_typed` の逆。固定期待の「型の印つき」の形から値を作る。
 pub fn from_typed(value: &Value) -> PyValue {
     match value["t"].as_str().expect("t") {

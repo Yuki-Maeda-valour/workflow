@@ -43,6 +43,7 @@ pub struct TestHost {
 
 impl TestHost {
     pub fn new(pairs: &[(String, String)], cwd: &Path) -> Self {
+        super::testing::start_git_once();
         Self {
             env: pairs
                 .iter()

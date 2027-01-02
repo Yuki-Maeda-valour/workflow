@@ -106,13 +106,17 @@ def nested(count, square=True):
     return ('[' * count + ']' * count) if square else ('{"a":' * count + '1' + '}' * count)
 
 
+# 判定が起動する `git` を探す所。無いと、Mac では `/usr/bin/git`(本物の git を探してから起動する中継ぎのコマンド)を使い、探す時間が判定の上限(3 秒)に入る。
+PATH = os.environ.get('PATH', '/usr/bin:/bin')
+
+
 class Builder:
     def __init__(self, world):
         self.world = world
         self.cases = []
         self.names = {'wt': world.wt, 'pr': world.pr, 'near': world.base / 'worktree-near', 'prnear': world.base / 'plugin-near', 'alias': world.base / 'wt-alias', 'pralias': world.base / 'pr-alias',
                       'outwt': world.outside / 'to-wt', 'long': './' + 'd' * 200 + ('/' + 'd' * 200) * 24}
-        self.env = {ENV['worktree']: str(world.wt), ENV['plugin']: str(world.pr), ENV['allow']: json.dumps(SOME), 'HOME': str(world.wt / 'sub'), 'TZ': TZ}
+        self.env = {ENV['worktree']: str(world.wt), ENV['plugin']: str(world.pr), ENV['allow']: json.dumps(SOME), 'HOME': str(world.wt / 'sub'), 'TZ': TZ, 'PATH': PATH}
 
     def fill(self, text):
         for name, value in self.names.items():

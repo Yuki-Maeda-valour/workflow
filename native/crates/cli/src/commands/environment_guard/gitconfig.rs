@@ -338,7 +338,7 @@ mod tests {
     use super::super::pystr::{cps, to_string};
     use super::super::pyvalue::PyDict;
     use super::super::record::{RecordOptions, record};
-    use super::super::testing::{FakeHost, fixture};
+    use super::super::testing::{FakeHost, fixture, start_git_once};
     use super::*;
     use serde_json::{Value, json};
     use std::collections::HashMap;
@@ -388,6 +388,7 @@ mod tests {
 
     /// 記録用の偽の git(固定期待の `recorder`)を作る。呼び出しは `<out>/calls.jsonl` に 1 行ずつ残る。
     fn install_recorder(dir: &Path, template: &str) -> String {
+        start_git_once();
         let bin = dir.join("bin");
         std::fs::create_dir(&bin).unwrap();
         let text = template
@@ -912,6 +913,7 @@ mod tests {
 
     #[test]
     fn a_config_changed_while_git_parses_is_found_by_the_next_record() {
+        start_git_once();
         let dir = Dir::new("git-race");
         let root = dir.0.join("r");
         std::fs::create_dir_all(root.join("cfg")).unwrap();

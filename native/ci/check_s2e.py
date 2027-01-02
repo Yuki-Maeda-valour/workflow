@@ -1040,6 +1040,8 @@ def main(argv=None):
     simulated = is_simulation()
     if simulated:
         print(SIMULATION_NOTICE)
+    # 機械を起動した後の最初の `git` は、判定の時間の上限(3 秒)より長くかかる機械がある。上限の外で先に 1 回動かす。
+    subprocess.run(['git', '--version'], stdout=subprocess.DEVNULL, check=True)
     started = time.monotonic()
     steps = stages.Stages('S2E')
     self_checks = steps.run('自己検査', lambda: run_self_checks(args.no_selftest), 0)

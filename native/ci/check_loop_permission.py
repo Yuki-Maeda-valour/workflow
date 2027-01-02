@@ -85,12 +85,12 @@ EXPECTED = {
     'A(Linux)': {'allow': 2318, 'deny': 2516, 'tests': 106, 'rows': 2488, 'excluded': 27, 'skipped': 0, 'examples': 2346},
     'B(Linux)': {'allow': 1225, 'crash': 45, 'deny': 2140},
     'C(Linux)': {'allow': 44288, 'deny': 75712},
-    'D(Linux)': {'allow': 239, 'crash': 62, 'deny': 459, 'hidden': 10, 'interrupt': 3, 'panic': 3, 'protected-check': 72, '代表': 650, '境目': 76, '中身の数': 2, '時刻': 17, '標準入出力': 22, '閉じた標準の fd': 14, '消えた作業フォルダ': 3, '中止の信号': 3, '--is-protected': 72, '異常終了': 3},
+    'D(Linux)': {'allow': 241, 'crash': 62, 'deny': 460, 'hidden': 10, 'interrupt': 3, 'panic': 3, 'protected-check': 72, '代表': 650, '境目': 76, '中身の数': 2, '時刻': 17, '標準入出力': 22, '閉じた標準の fd': 14, '消えた作業フォルダ': 3, 'PATH なし': 3, '中止の信号': 3, '--is-protected': 72, '異常終了': 3},
     'E(Linux)': {'allow': 43, 'deny': 47, 'single': 7, '書かれる': 48, '書かれない': 42, '1 件ずつ': 7},
     'A(Mac)': {'allow': 2310, 'deny': 2479, 'tests': 103, 'rows': 2443, 'excluded': 26, 'skipped': 0, 'examples': 2346},
     'B(Mac)': {'allow': 1225, 'crash': 45, 'deny': 2140},
     'C(Mac)': {'allow': 4458, 'deny': 7542},
-    'D(Mac)': {'allow': 116, 'bad-zone': 4, 'crash': 27, 'deny': 80, 'hidden': 6, 'interrupt': 3, 'panic': 3, 'protected-check': 72, '代表': 119, '境目': 76, '中身の数': 2, '時刻': 17, '標準入出力': 16, '閉じた標準の fd': 14, '消えた作業フォルダ': 3, '中止の信号': 3, '--is-protected': 72, '異常終了': 3},
+    'D(Mac)': {'allow': 117, 'bad-zone': 4, 'crash': 27, 'deny': 81, 'hidden': 6, 'interrupt': 3, 'panic': 3, 'protected-check': 72, '代表': 119, '境目': 76, '中身の数': 2, '時刻': 17, '標準入出力': 16, '閉じた標準の fd': 14, '消えた作業フォルダ': 3, 'PATH なし': 2, '中止の信号': 3, '--is-protected': 72, '異常終了': 3},
     'E(Mac)': {'allow': 42, 'deny': 46, 'single': 7, '書かれる': 46, '書かれない': 42, '1 件ずつ': 7},
 }
 
@@ -313,6 +313,9 @@ class Batches:
         self.source = source
         self.native = native
         self.serial = 0
+        # 機械を起動した後の最初の `git` は、判定の時間の上限(3 秒)より長くかかる機械がある。上限の外で先に 1 回動かす。
+        if run(['git', '--version'], cwd=world.start, env={'PATH': fixed_cases.PATH}).returncode:
+            raise Mismatch('git を起動できない')
 
     def __call__(self, cases):
         self.serial += 1
@@ -335,8 +338,9 @@ def shuffled(batches, cases, old, new):
     random.Random(f'{SEED}-shuffle').shuffle(order)
     again_old, again_new = batches([cases[index] for index in order])
     for index, second_old, second_new in zip(order, again_old, again_new):
-        if second_old != old[index] or second_new != new[index]:
-            raise Mismatch(f'{cases[index]["id"]}: 件の順を入れ替えると結果が変わる(前の件の状態が残っている)')
+        for side, first, second in (('旧版', old[index], second_old), ('Rust', new[index], second_new)):
+            if second != first:
+                raise Mismatch(f'{cases[index]["id"]}: 件の順を入れ替えると{side}の結果が変わる(前の件の状態が残っているか、子の git が時間切れ): {readable(first)} / {readable(second)}')
     return len(order)
 
 
@@ -855,21 +859,31 @@ def group_d(tally, batches, world, cases, old):
             if (one['exit'] == 1) != ('neither' not in case['id']):
                 raise Mismatch(f'{case["id"]}: 旧版が落ちるかが、決めた形と違う')
             compare_single(tally, case, one, two, clock=False)
-        # 6. 中止の信号
+        # 6. PATH の無い環境。`git` の件は、数の読めない `GIT_CONFIG_COUNT` で git がいつも失敗するので、起動が遅くて時間切れになっても答えは同じ。
+        bare = [(plain_case(world, 'no-path-allow', PATH=None), 'allow'), (plain_case(world, 'no-path-git', 'git status', allow=json.dumps(fixed_cases.ALL), PATH=None, GIT_CONFIG_COUNT='x'), 'deny')]
+        if not IS_MAC:
+            # git が見つかって動くと `allow` になる件。Mac の `/usr/bin/git` は、最初の起動が遅いので入れない。
+            bare.append((plain_case(world, 'no-path-git-runs', 'git status', allow=json.dumps(fixed_cases.ALL), PATH=None), 'allow'))
+        for (case, wanted), (one, two) in zip(bare, pool.map(lambda item: launch_pair(launcher, item[0]), bare)):
+            counts['PATH なし'] += 1
+            if 'PATH' in case['env'] or verdict(one) != wanted:
+                raise Mismatch(f'{case["id"]}: 旧版の答えが、決めた形と違う: {readable(one)}')
+            compare_single(tally, case, one, two)
+        # 7. 中止の信号
         for name, lead, ignore in (('empty', b'', False), ('part', b'{"tool_name": "Bash"', False), ('ignored', None, True)):
             case = plain_case(world, f'interrupt-{name}')
             one, two = (interrupted(launcher, side, case, lead, ignore) for side in ('legacy', 'native'))
             counts['中止の信号'] += 1
             tally.verdicts['D']['interrupt'] += 1
             compare_interrupt(tally, case, one, two, ignore)
-        # 7. --is-protected
+        # 8. --is-protected
         protected = protected_cases(world, launcher)
         for case, (one, two, raw) in zip(protected, pool.map(lambda item: launch_closed(launcher, item, item['launch'], args=item['args'], isolated=False), protected)):
             counts['--is-protected'] += 1
             counts['閉じた標準の fd'] += raw is not None
             tally.verdicts['D']['protected-check'] += 1
             compare_protected(tally, case, one, two)
-        # 8. わざと起こす異常終了
+        # 9. わざと起こす異常終了
         for point, args in (('decide', ()), ('record', ()), ('is-protected', ('--is-protected', '.git'))):
             case = plain_case(world, f'panic-{point}')
             reply = launcher('native', case, args=args, extra={'LOOP_PERMISSION_CONTRACT_PANIC': point})

@@ -3365,6 +3365,8 @@ def main(argv=None):
         print(f'記録した件数: {record_cases()}')
         return 0
     fixture = fixture_path(options.fixture or '')
+    # 機械を起動した後の最初の `git` は、判定の時間の上限(3 秒)より長くかかる機械がある。上限の外で先に 1 回動かす。
+    subprocess.run(['git', '--version'], stdout=subprocess.DEVNULL, check=True)
     driver.load_legacy(LEGACY)
     context = multiprocessing.get_context('fork')
     # 親のフォルダのリンクを通らない実パスにする(旧版は、途中のリンクを拒む)。

@@ -37,6 +37,11 @@ def origin_answers(answer):
     return child
 
 
+def setUpModule():
+    # 機械を起動した後の最初の `git` は、判定の時間の上限(3 秒)より長くかかる機械がある。上限の外で先に 1 回動かす。
+    subprocess.run(['git', '--version'], stdout=subprocess.DEVNULL, check=True)
+
+
 class LoopPermissionSymlinkTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
