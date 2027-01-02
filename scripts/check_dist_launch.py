@@ -271,6 +271,9 @@ GUARD_FILES = {".claude/project-profile.yml": b"secret_paths:\n  - private/*\n",
                "docs/t.md": b"# t\n", "private/key.txt": b"old-secret\n"}
 GUARD_CHANGES = {"a.txt": b"two\n", "private/key.txt": b"new-secret\n", "u.txt": b"u\n"}
 GUARD_HEAD = "@HEAD@"
+# Mac の git は、大文字と小文字を区別しないディスクで作ったリポジトリの設定に core.ignorecase=true を書く。
+# diff-snapshot は(旧版も)それを無効にして動き、この 1 行を差分の写しと --precheck の標準エラーに出す。
+IGNORE_CASE_NOTE = "NOTE: 無効化して実行: core.ignorecase\n"
 SNAPSHOT_MD = """# diff スナップショット
 
 - 基準: HEAD
@@ -280,7 +283,7 @@ SNAPSHOT_MD = """# diff スナップショット
 - 祖先判定: 基準は HEAD の祖先
 - 基準時点の未追跡一覧: なし
 - 件数の数え方: 要約行の件数は未追跡だけを数える(追跡の除外はパスだけ各節に載る)
-- NOTE: `--pre-untracked` の指定が無く全未追跡を対象にした
+@NOTE@- NOTE: `--pre-untracked` の指定が無く全未追跡を対象にした
 
 要約: 未追跡 1 件(本文 1 / 除外(機密) 0 / 除外(既定) 0 / 対象外 0 / 省略 0 / 含められず 0) / gitignore 外 0
 
@@ -375,9 +378,13 @@ def check_guard_commands(plugin_root, launch, *, env, engine="rust"):
                                                "--exclude-glob", ".env", "--exclude-glob", "private/*"), b"")
         text, dated = re.subn(r"(?m)^- 生成日時: \d{4}-\d\d-\d\d \d\d:\d\d:\d\d$", "- 生成日時: <日時>",
                               output.read_bytes().decode("utf-8"))
-        if dated != 1 or text != SNAPSHOT_MD.replace(GUARD_HEAD, head):
+        ignore_case = b"core.ignorecase=true\n" in run(["git", "config", "--local", "--list"], cwd=repository, env=selected).stdout
+        note = IGNORE_CASE_NOTE if ignore_case else ""
+        expected = SNAPSHOT_MD.replace(GUARD_HEAD, head).replace("@NOTE@", "- " + note if note else "")
+        if dated != 1 or text != expected:
             raise ValueError(f"diff-snapshot の差分の写しが固定の期待と違います: {text!r}")
-        expect_output("diff-snapshot --precheck", command("diff-snapshot", "--cwd", repository, "--precheck"), b"")
+        expect_output("diff-snapshot --precheck", command("diff-snapshot", "--cwd", repository, "--precheck"), b"",
+                      note.encode())
         expect_output("diff-snapshot --print-exclude-ere",
                       command("diff-snapshot", "--print-exclude-ere", "--exclude-glob", ".env"), b"(^|/)\\.env($|/)\n")
         owner = record.replace("/guard-", "/owner-")
@@ -425,8 +432,10 @@ def check_guard_legacy(launch, *, env):
 
 
 # #574 の 3 つの入力(profile の中身)と、旧版と同じ固定の期待(終了値・標準エラー)。
+# 1 つ目は、Mac では機密指定を読んだ後の、git の設定を読む所で止まる(/proc が無いため。旧版も同じ。#641)。
 ISSUE_574 = (
-    (b"z: [k: &m {x, ? secret_paths : [private/*]}]\n<<: *m\n", 0, ""),
+    (b"z: [k: &m {x, ? secret_paths : [private/*]}]\n<<: *m\n",
+     *((20, "ERROR [loop-state] git の状態読取に失敗した\n") if sys.platform == "darwin" else (0, ""))),
     (b"secret_paths: [a]\nz: [k: {? secret_paths : 1, ? secret_paths : 2}]\n", 20,
      "ERROR [loop-state] secret_paths を安全に読めない\n"),
     (b"z: [k: &m {a, secret_paths}]\n<<: *m\n", 20, "ERROR [loop-state] secret_paths が文字列配列でない\n"),
